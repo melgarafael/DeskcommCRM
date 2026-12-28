@@ -425,6 +425,14 @@ export const MODULOS_NA_TELA: ReadonlyArray<{
     foraDoMenu: "Não cria porta no menu do CRM: a régua é declarada por funil, em pipelines.settings.revisao_por_km, e ainda não há tela para declará-la.",
   },
   {
+    modulo: "faturacao_do_negocio",
+    id: "modulo-faturacao-do-negocio",
+    rotulo: "Faturamento do negócio",
+    descricao:
+      "Ligado, o negócio ganha a opção Faturar a: o próprio contato ou uma empresa, com razão social, número fiscal e endereço fiscal separado do de entrega. Desligado, a seção some da tela e a API recusa campos de faturamento; os dados já gravados ficam guardados.",
+    foraDoMenu: "Não cria porta no menu do CRM: a seção aparece no diálogo do negócio e no dossiê, e a API aceita os campos de faturamento.",
+  },
+  {
     modulo: "menu_de_atendimento",
     id: "modulo-menu-de-atendimento",
     rotulo: "Menu de atendimento sem IA",
@@ -465,6 +473,13 @@ export const MODULOS_NA_TELA: ReadonlyArray<{
       "Ligado, cada empresa ganha em Conexões uma aba para conectar um número de SMS, com a conta e a chave do fornecedor. As mensagens que chegam ao número caem no Inbox, e a resposta sai pelo mesmo número, também pela IA, pelos follow-ups e pelas automações; campanhas não passam por ele. Desligado, a aba some e ninguém conecta um número novo; um número já conectado segue atendendo até a empresa desconectá-lo.",
     foraDoMenu: "Não cria porta no menu do CRM: ele libera uma aba em",
     painelEm: "/app/connections",
+  },
+  {
+    modulo: "yampi",
+    id: "modulo-yampi",
+    rotulo: "Conector nativo Yampi",
+    descricao:
+      "Ligado, libera a tela de integração da Yampi, o receptor de webhooks e os gatilhos de pedidos, PIX pendente, pagamento recusado, rastreio e carrinho abandonado nas automações. Desligado, quem não usa Yampi não vê a tela nem os gatilhos, e o receptor recusa webhooks com 404.",
   },
 ];
 

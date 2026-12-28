@@ -70,6 +70,21 @@ describe("travasDoComposer", () => {
     expect(tr.agendamentoLigado).toBe(false);
   });
 
+  it("comentário do YouTube bloqueia o texto direto e diz quem responde em público", () => {
+    const tr = travasDoComposer(
+      {
+        ...base,
+        channel_session_id: "sess-youtube",
+        metadata: { origem_da_conversa: "comentario_do_youtube" },
+      },
+      ctx(),
+    );
+    expect(tr.blockedReason).toBe(
+      "Comentário público do YouTube não recebe mensagem direta. A resposta pública fica com gerente ou administrador.",
+    );
+    expect(tr.agendamentoLigado).toBe(false);
+  });
+
   it("conversa encerrada desabilita", () => {
     expect(travasDoComposer({ ...base, status: "closed" }, ctx()).disabled).toBe(true);
   });

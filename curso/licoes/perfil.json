@@ -62,7 +62,7 @@
         {
           "id": "p3",
           "titulo": "Sua conta",
-          "texto": "Logo acima fica \"Sua conta\", com o que vale só para você: \"Perfil\" (nome, idioma, fuso e foto), \"Segurança\" (verificação em duas etapas e sessões), \"Notificações\" (sobre o que você quer ser avisado) e \"App no celular\" (instalar o sistema no telefone). Cada pessoa da equipe ajusta o seu, sem mexer no dos colegas. Para seguir, clique em \"Perfil\".",
+          "texto": "Logo acima fica \"Sua conta\", com o que vale só para você: \"Perfil\" (nome, idioma, fuso e foto), \"Segurança\" (verificação em duas etapas e sessões), \"Notificações\" (sobre o que você quer ser avisado) e \"Instalar o aplicativo\" (instalar o sistema no telefone ou no computador). Cada pessoa da equipe ajusta o seu, sem mexer no dos colegas. Para seguir, clique em \"Perfil\".",
           "antes": [],
           "destaques": [
             {

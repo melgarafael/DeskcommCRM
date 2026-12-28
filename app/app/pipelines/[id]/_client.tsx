@@ -379,10 +379,19 @@ export function PipelinePageClient({
       {/* #6466: no celular o cabeçalho vira UMA linha — nome do funil, abas,
           menu «⋯» — para o quadro começar mais alto. O `flex-nowrap` é o que
           impede as abas de caírem para a segunda linha (o nome trunca). De
-          `md:` para cima o desenho é o mesmo de sempre, com as ações visíveis. */}
+          `md:` para cima o desenho é o mesmo de sempre, com as ações visíveis.
+
+          #6562: entre `md` e `lg` (768–1023 px) a janela é larga o bastante
+          para sair do desenho de celular mas a barra lateral ainda come 240 px.
+          Com o cabeçalho em `flex-nowrap` e as ações em `shrink-0`, o título
+          encolhia até largura ZERO e «Novo negócio» saía da tela. Nessa faixa o
+          cabeçalho passa a QUEBRAR em duas linhas: o título fica na primeira e o
+          grupo de ações desce inteiro para a segunda, onde também pode encolher
+          e quebrar por dentro. Em `lg:` (1024 px ou mais) o `flex-nowrap` de
+          sempre volta — o desktop não muda. */}
       <header
         data-testid="cabecalho-do-funil"
-        className="flex flex-nowrap items-center gap-2 md:justify-between md:gap-3"
+        className="flex flex-nowrap items-center gap-2 md:flex-wrap md:justify-between md:gap-3 lg:flex-nowrap"
       >
         {/*
           O TÍTULO É O SELETOR. Com um funil só, `h1` puro (nada para trocar);
@@ -439,9 +448,13 @@ export function PipelinePageClient({
           (#3172, item 4 do CR), e é o endereço que faz a aba ser alcançável sem
           passar pelo quadro.
         */}
+        {/* #6562: entre `md` e `lg` o grupo de ações pode encolher
+            (`min-w-0`/`shrink`) para caber na área de conteúdo e quebrar por
+            dentro; de `lg:` para cima volta o `shrink-0` de sempre, com as ações
+            numa linha só. */}
         <div
           data-testid="acoes-do-cabecalho"
-          className="flex shrink-0 flex-wrap items-center justify-end gap-2 max-md:contents"
+          className="flex shrink-0 flex-wrap items-center justify-end gap-2 max-md:contents max-lg:min-w-0 max-lg:shrink"
         >
           {verTodosOsFunis && (
             <Link

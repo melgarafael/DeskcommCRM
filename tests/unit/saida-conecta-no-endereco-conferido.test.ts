@@ -32,6 +32,13 @@ vi.mock("node:dns/promises", () => {
   return { lookup, default: { lookup } };
 });
 
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
+vi.mock("@/lib/channels/zernio/credentials", () => ({
+  resolveZernioCreds: async () => ({ accountId: "conta", apiKey: "sk_test", baseUrl: "https://zernio.com/api" }),
+}));
+
+import { zernioAdapter } from "@/lib/channels/adapters/zernio";
+import { socialAdapter } from "@/lib/channels/social/adapter";
 import { executeCallWebhook } from "@/lib/automation/actions/call-webhook";
 import type { ActionCtx } from "@/lib/automation/types";
 import { fetchDeSaida } from "@/lib/mcp/servidor-externo/chamada";
@@ -147,5 +154,20 @@ describe("a chamada de saída conecta no endereço que a guarda conferiu", () =>
     expect(resposta.status).toBe(200);
     expect(await resposta.text()).toBe("{}");
     expect(recebidos).toEqual([{ metodo: "POST", corpo: '{"jsonrpc":"2.0"}', evento: undefined }]);
+  });
+
+  it.each([
+    ["provedor parceiro", zernioAdapter],
+    ["redes sociais", socialAdapter],
+  ])("mídia recebida (%s): conecta no endereço conferido e o arquivo chega inteiro", async (_canal, adapter) => {
+    const midia = await adapter.fetchInboundMedia!({
+      organizationId: "org-1",
+      sessionRef: "conta",
+      url: `http://${NOME}:${porta}/foto.png`,
+    });
+
+    expect(conexoes).toEqual([CONFERIDO.address]);
+    expect(midia.buffer.toString("utf8")).toBe("{}");
+    expect(recebidos).toEqual([{ metodo: "GET", corpo: "", evento: undefined }]);
   });
 });

@@ -1115,3 +1115,80 @@ describe("janela no DOM", () => {
     expect(primeira!.contexto).toEqual({ utm: { utm_campaign: "natal" } });
   });
 });
+
+describe("telefone do Brasil na tela", () => {
+  const SO_TELEFONE = {
+    ...CONFIG_PADRAO,
+    coleta: { nome: "oculto", telefone: "obrigatorio", email: "oculto" },
+  };
+  const COM_BRASIL = { ...SO_TELEFONE, paisDoTelefone: "BR" };
+  const SEM_PAIS = { ...SO_TELEFONE, paisDoTelefone: null };
+
+  afterEach(() => {
+    document.body.textContent = "";
+  });
+
+  function campoDoTelefone(): HTMLInputElement {
+    return document.querySelector('input[name="telefone"]') as HTMLInputElement;
+  }
+
+  function digitar(campo: HTMLInputElement, valor: string) {
+    campo.value = valor;
+    campo.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  it("empresa do Brasil: +55 à vista, exemplo no campo, máscara ao digitar e envio em E.164", async () => {
+    const r = roteador();
+    await abrirJanela(r.fn, COM_BRASIL);
+    botao("Aceitar e continuar").click();
+    await esperarTudo();
+
+    const campo = campoDoTelefone();
+    const ddi = document.querySelector(".ddi") as HTMLElement | null;
+    expect(ddi?.textContent).toBe("+55");
+    expect(ddi?.hidden).toBe(false);
+    expect(campo.placeholder).toBe("(11) 99999-9999");
+    expect(campo.getAttribute("aria-describedby")).toBe(
+      "webchat-coleta-telefone-dica webchat-coleta-telefone-erro",
+    );
+
+    digitar(campo, "11999990001");
+    expect(campo.value).toBe("(11) 99999-0001");
+    enviarColeta();
+    await esperarTudo();
+    digitarEEnviar("Oi");
+    await esperarTudo();
+
+    expect(corposDeMensagens(r.chamadas)[0]!.contato).toEqual({ telefone: "+5511999990001" });
+  });
+
+  it("empresa do Brasil: quem começa com + é de outro país, e o +55 sai da frente", async () => {
+    await abrirJanela(roteador().fn, COM_BRASIL);
+    botao("Aceitar e continuar").click();
+    await esperarTudo();
+
+    const campo = campoDoTelefone();
+    digitar(campo, "+351 912 345 678");
+    expect(campo.value).toBe("+351 912 345 678");
+    expect((document.querySelector(".ddi") as HTMLElement).hidden).toBe(true);
+  });
+
+  it("empresa de outro país: sem +55, sem máscara, e o número sem código é recusado", async () => {
+    const r = roteador();
+    await abrirJanela(r.fn, SEM_PAIS);
+    botao("Aceitar e continuar").click();
+    await esperarTudo();
+
+    const campo = campoDoTelefone();
+    expect(document.querySelector(".ddi")).toBeNull();
+    expect(campo.placeholder).toBe("");
+    digitar(campo, "11999990001");
+    expect(campo.value).toBe("11999990001");
+    enviarColeta();
+    await esperarTudo();
+
+    expect(corposDeMensagens(r.chamadas)).toHaveLength(0);
+    expect(campo.getAttribute("aria-invalid")).toBe("true");
+    expect(temTexto("código do país")).toBe(true);
+  });
+});

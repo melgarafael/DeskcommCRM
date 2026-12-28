@@ -43,12 +43,20 @@ vi.mock("@/lib/agenda/consulta", async (original) => {
 // O audit escreve no Supabase e não é o objeto desta medição.
 vi.mock("@/lib/mcp/audit", () => ({ auditMcpToolCall: vi.fn().mockResolvedValue(undefined) }));
 
+// O fim da cadeia da listagem de conversas, pela mesma razão.
+vi.mock("@/app/api/v1/conversations/_handler", async (original) => ({
+  ...(await original<object>()),
+  listConversationsHandler: vi.fn(),
+}));
+
+const { listConversationsHandler } = await import("@/app/api/v1/conversations/_handler");
 const { horariosLivresDaOrg } = await import("@/lib/agenda/consulta");
 const { pickToolsFromMcp } = await import("@/lib/ai/runtime/tools");
 
-function montarTurno() {
+function montarTurno(tool = "crm_find_free_slots", contatoDoTurno?: string) {
   return pickToolsFromMcp({
-    toolIds: ["crm_find_free_slots"],
+    toolIds: [tool],
+    contatoDoTurno,
     auth: {
       organizationId: "org-1",
       role: "ai_operator",
@@ -113,5 +121,27 @@ describe("o seam do agente higieniza o uuid inventado pelo modelo", () => {
     const params = await executarComOwner(BOM);
 
     expect(params?.ownerUserId).toBe(BOM);
+  });
+});
+
+describe("filtro de listagem com uuid de aterro", () => {
+  const listar = (contatoDoTurno?: string) =>
+    (
+      montarTurno("crm_list_conversations", contatoDoTurno)["crm_list_conversations"] as unknown as {
+        execute: (a: unknown) => Promise<unknown>;
+      }
+    ).execute({ contact_id: NIL, limit: 10 });
+
+  it("sem contato do turno, a listagem é recusada com o que fazer, e a consulta não roda", async () => {
+    const r = (await listar()) as { permitido: boolean; motivo: string; mensagem: string };
+    expect(r).toMatchObject({ permitido: false, motivo: "filtro_sem_registro" });
+    expect(r.mensagem).toContain("contact_id");
+    expect(listConversationsHandler).not.toHaveBeenCalled();
+  });
+
+  it("com contato do turno, a listagem segue no contato da conversa", async () => {
+    vi.mocked(listConversationsHandler).mockResolvedValue({ ok: true, data: { conversations: [], cursor: null, has_more: false } } as never);
+    await listar(BOM).catch(() => undefined);
+    expect(vi.mocked(listConversationsHandler).mock.calls[0]?.[2]).toMatchObject({ contact_id: BOM });
   });
 });

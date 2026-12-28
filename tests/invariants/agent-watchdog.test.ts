@@ -208,13 +208,23 @@ describe("4A-2 — watchdog reconcilia o espelho e reenvia queued", () => {
        where id = $1 and organization_id = $2`,
       [SESSION, ORG],
     );
-    await pool.query("update messages set status = 'queued', external_id = null where id = $1", [QUEUED_MSG]);
+    // A linha volta a ESPERAR: o vigia só leva a que tem o motivo carimbado (#6722).
+    await pool.query(
+      `update messages set status = 'queued', external_id = null,
+         metadata = metadata || '{"queued_reason":"channel_session_not_working"}' where id = $1`,
+      [QUEUED_MSG],
+    );
     sendTextCalls.length = 0;
     expect(await redriveQueued(pool, watchdogCfg(), log)).toBe(1);
     expect(sendTextCalls).toHaveLength(1);
 
     // A mensagem já existia quando o operador retirou o número da lista.
-    await pool.query("update messages set status = 'queued', external_id = null where id = $1", [QUEUED_MSG]);
+    // A linha volta a ESPERAR: o vigia só leva a que tem o motivo carimbado (#6722).
+    await pool.query(
+      `update messages set status = 'queued', external_id = null,
+         metadata = metadata || '{"queued_reason":"channel_session_not_working"}' where id = $1`,
+      [QUEUED_MSG],
+    );
     await pool.query(
       `update channel_sessions set metadata = jsonb_set(metadata, '{ai_test_phone_numbers}', '[]')
        where id = $1 and organization_id = $2`,

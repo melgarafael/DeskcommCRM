@@ -9,11 +9,32 @@ import type { ProposalItemInput } from "./tipos";
  * (sem `product_id`), produto sem custo cadastrado, produto que saiu do
  * catálogo ou produto em outra moeda. Zero é custo conhecido (brinde, amostra)
  * e conta como zero; `null` nunca conta como zero.
+ *
+ * `custo_em_outra_moeda` diz que o produto do catálogo está em outra moeda: o
+ * custo existe, mas não se soma à receita sem conversão (D11 — nunca converte).
+ * Só serve para dizer o MOTIVO; o custo desse item chega como `null`.
  */
 export type ItemParaMargem = Pick<
   ProposalItemInput,
   "product_id" | "quantidade" | "preco_unitario_cents" | "desconto_cents"
-> & { custo_unitario_cents: number | null };
+> & { custo_unitario_cents: number | null; custo_em_outra_moeda?: boolean };
+
+/**
+ * Por que um item ficou fora da conta. Um motivo por item, nesta ordem:
+ *
+ * 1. `outraMoeda` — produto em outra moeda (com ou sem preço);
+ * 2. `semCusto` — item à mão, produto sem custo cadastrado ou fora do catálogo;
+ * 3. `semPreco` — o custo é conhecido e o que falta é o preço ("a definir").
+ *
+ * "Sem preço" só aparece quando o preço é a ÚNICA coisa que falta: um item sem
+ * preço e sem custo continua fora depois de receber preço, e dizer "sem preço"
+ * para ele mandaria a pessoa corrigir o campo errado.
+ */
+export interface ItensForaDaConta {
+  outraMoeda: number;
+  semCusto: number;
+  semPreco: number;
+}
 
 export interface MargemDaProposta {
   /** O total da proposta, exatamente como `calcularTotal` o calcula. */
@@ -31,7 +52,9 @@ export interface MargemDaProposta {
    */
   margemPontosBase: number | null;
   itensComCusto: number;
+  /** Itens fora da conta, por qualquer motivo (a soma de `foraDaConta`). */
   itensSemCusto: number;
+  foraDaConta: ItensForaDaConta;
 }
 
 function custoConhecido(it: ItemParaMargem): it is ItemParaMargem & {
@@ -55,8 +78,14 @@ export function calcularMargem(itens: readonly ItemParaMargem[]): MargemDaPropos
   let receitaComCustoCents = 0;
   let custoCents = 0;
   let itensComCusto = 0;
+  const foraDaConta: ItensForaDaConta = { outraMoeda: 0, semCusto: 0, semPreco: 0 };
   for (const it of itens) {
-    if (!custoConhecido(it)) continue;
+    if (!custoConhecido(it)) {
+      if (it.custo_em_outra_moeda === true) foraDaConta.outraMoeda += 1;
+      else if (it.product_id === null || it.custo_unitario_cents === null) foraDaConta.semCusto += 1;
+      else foraDaConta.semPreco += 1;
+      continue;
+    }
     itensComCusto += 1;
     receitaComCustoCents += calcularSubtotal(it.quantidade, it.preco_unitario_cents, it.desconto_cents);
     custoCents += Math.round(it.quantidade * it.custo_unitario_cents);
@@ -71,6 +100,7 @@ export function calcularMargem(itens: readonly ItemParaMargem[]): MargemDaPropos
       receitaComCustoCents === 0 ? null : Math.round((margemCents * 10000) / receitaComCustoCents),
     itensComCusto,
     itensSemCusto: itens.length - itensComCusto,
+    foraDaConta,
   };
 }
 

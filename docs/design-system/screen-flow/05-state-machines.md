@@ -238,6 +238,5 @@ stateDiagram-v2
     token_expired --> disconnected: 7d sem reconexão
     healthy --> disconnected: lojista revogou no painel Nuvemshop
     disconnected --> connecting: admin reconecta (preserva connection_id)
-    healthy --> store_redacted: webhook store/redact
-    store_redacted --> [*]: tenant em redact massivo
+    healthy --> disconnected: webhook store/redact (pedidos da loja anonimizados, token apagado)
 ```

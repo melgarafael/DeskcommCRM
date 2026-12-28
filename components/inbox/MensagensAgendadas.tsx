@@ -14,6 +14,7 @@
  * conversa. Repetição segue fora deste recorte.
  */
 import { useState } from "react";
+import Link from "next/link";
 import { CalendarClock, History, Plus, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -100,6 +101,10 @@ function rotuloDoMotivo(motivo: string | null, t: (texto: string) => string): st
       return t("contato anonimizado");
     case "anexo_indisponivel":
       return t("o anexo não estava disponível no armazenamento");
+    // Cobre qualquer recusa do envio (modo de teste, canal excluído, erro do
+    // provedor…): a causa certa está na mensagem que falhou, na conversa.
+    case "envio_recusado":
+      return t("o envio foi recusado; veja o motivo na mensagem, dentro da conversa");
     default:
       return motivo;
   }
@@ -138,6 +143,19 @@ function useAgendamentos(conversationId: string) {
     retry: 3,
     refetchOnWindowFocus: true,
   });
+}
+
+/** O modo de teste do número barraria a agendada deste contato? Só consulta com o formulário aberto (#6926). */
+function useBarradaPeloModoDeTeste(conversationId: string): boolean {
+  const consulta = useQuery({
+    queryKey: [...chave(conversationId), "modo-de-teste"] as const,
+    queryFn: () =>
+      apiClient.get<{ data: { sera_barrada: boolean } }>(
+        `/api/v1/mensagens-agendadas/modo-de-teste?conversation_id=${encodeURIComponent(conversationId)}`,
+      ),
+    staleTime: 0,
+  });
+  return consulta.data?.data.sera_barrada === true;
 }
 
 /** Uma ocorrência já tratada de uma série (segunda parte da #3118): o histórico, uma linha por envio. */
@@ -210,7 +228,7 @@ export function MensagensAgendadasBotao({
       >
         <CalendarClock className="size-5" aria-hidden />
         {pendentes ? (
-          <span className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-primary px-1 text-[10px] leading-4 text-primary-foreground">
+          <span className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-primary px-1 text-xs leading-4 text-primary-foreground">
             {pendentes}
           </span>
         ) : null}
@@ -546,6 +564,7 @@ function FormularioDeAgendamento({
       : null,
   );
   const upload = useUploadMedia();
+  const barradaPeloModoDeTeste = useBarradaPeloModoDeTeste(conversationId);
 
   /**
    * O arquivo sobe AGORA, pela rota de mídia da conversa — a mesma do Inbox. O
@@ -573,6 +592,14 @@ function FormularioDeAgendamento({
     if (!texto.trim() && !anexo) return toast.error(t("Escreva a mensagem ou anexe um arquivo."));
     if (!data || !hora) return toast.error(t("Escolha a data e a hora."));
     if (recorrencia === "a_cada_n_dias" && !intervaloDias) return toast.error(t("Informe de quantos em quantos dias."));
+    let terminoLocal = null;
+    if (recorrencia !== "nenhuma" && temTermino) {
+      if (!termino) return toast.error(t("Preencha a data inicial e a data final."));
+      // The editor only shows a date. Keep a saved cutoff earlier than 23:59
+      // when the operator edits other fields without changing that date.
+      const savedEnd = inicial?.termino_local;
+      terminoLocal = savedEnd?.slice(0, 10) === termino ? savedEnd : `${termino}T23:59`;
+    }
     setSalvando(true);
     // O servidor calcula a primeira ocorrência a partir da hora de parede e do fuso: o cliente não manda `scheduled_at`.
     const corpo = {
@@ -585,7 +612,7 @@ function FormularioDeAgendamento({
       recorrencia,
       intervalo_dias: recorrencia === "a_cada_n_dias" ? Number(intervaloDias) : null,
       inicio_local: `${data}T${hora}`,
-      termino_local: temTermino && termino ? `${termino}T23:59` : null,
+      termino_local: terminoLocal,
       tz: fuso,
       se_desconectado: seDesconectado,
     };
@@ -611,6 +638,18 @@ function FormularioDeAgendamento({
 
   return (
     <div className="space-y-4">
+      {barradaPeloModoDeTeste && (
+        <p
+          role="status"
+          data-testid="agendada-modo-de-teste"
+          className="rounded-md border border-warning-fg p-3 text-sm text-warning-fg"
+        >
+          {t("Este número está em modo de teste e este contato não está na lista de teste: a mensagem agendada não vai sair. Para liberar, um administrador abre Conexões › esse número › “Configurar acesso da IA”.")}{" "}
+          <Link href="/app/connections" className="underline">
+            {t("Abrir Conexões")}
+          </Link>
+        </p>
+      )}
       <div className="space-y-1">
         <Label htmlFor="ag-titulo">{t("Título (opcional)")}</Label>
         <Input id="ag-titulo" value={titulo} onChange={(e) => setTitulo(e.target.value)} placeholder={t("Insira aqui o título")} />
@@ -706,7 +745,9 @@ function FormularioDeAgendamento({
             <input type="checkbox" checked={temTermino} onChange={(e) => setTemTermino(e.target.checked)} />
             {t("Definir data de término")}
           </label>
-          {temTermino && <Input type="date" value={termino} onChange={(e) => setTermino(e.target.value)} />}
+          {temTermino && (
+            <Input type="date" aria-label={t("Campo de data final")} value={termino} onChange={(e) => setTermino(e.target.value)} />
+          )}
         </div>
       )}
       <div className="space-y-1">

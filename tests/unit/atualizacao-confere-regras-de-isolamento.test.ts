@@ -559,7 +559,10 @@ describe.skipIf(!temAwk)("recriar o que falta: o comando INTEIRO, nunca o nome",
       // do caso anterior não é prova de nada nele. Por isso a guarda é falha, e
       // não `return`: sonda vazia tem de aparecer como vermelho. Era exatamente
       // isso que a sonda presa ao baseline do dia escondia.
-      expect(hostil, "nenhum locale deste host embaralhou a sonda sintética").toBeDefined();
+      expect(
+        hostil,
+        "nenhum locale deste host embaralhou a sonda sintética — rode este arquivo no contêiner Linux documentado em CONTRIBUTING.en.md#preflight-on-macos (PT: CONTRIBUTING.md#preflight-no-macos)",
+      ).toBeDefined();
       if (!hostil) return; // o expect acima já derrubou o caso; aqui é só o tipo
 
       const r = comparar(SONDA.esperadas, SONDA.existentes, "sort -u", semPin(linhaDeComparacao()), hostil);

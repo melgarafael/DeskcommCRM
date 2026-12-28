@@ -202,7 +202,7 @@ export function DialogoMoverParaFila({
               <PontoDaFila cor={fila.color} id={fila.id} />
               <span className="min-w-0 flex-1 truncate">{fila.name}</span>
               {fila.id === filaAtual && (
-                <span className="shrink-0 text-[10px] text-text-subtle">{t("Fila atual")}</span>
+                <span className="shrink-0 text-xs text-text-subtle">{t("Fila atual")}</span>
               )}
             </button>
           ))}

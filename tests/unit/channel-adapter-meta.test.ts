@@ -4,6 +4,15 @@ import { getAdapter } from "@/lib/channels";
 import { resolveMetaCreds } from "@/lib/channels/meta/credentials";
 import { createAdminClient } from "@/lib/supabase/admin";
 
+/** O download da mídia: DNS e conexão dublados, a saída cai no `fetch` do caso. */
+vi.mock("node:dns/promises", () => {
+  const lookup = async () => [{ address: "93.184.216.34", family: 4 }];
+  return { lookup, default: { lookup } };
+});
+vi.mock("@/lib/automation/outbound-fetch", () => ({
+  fetchNoEnderecoConferido: (url: string | URL, init: RequestInit) => fetch(String(url), init),
+}));
+
 /**
  * O adapter resolve a credencial POR SESSÃO (banco) com o env como fallback. Sem
  * mockar o admin client, o `fetch` stubado captura a query do Supabase em vez da
@@ -25,7 +34,9 @@ const sessaoNoBanco: {
   porOrg: Record<string, { cifrado: string; token: string }> | null;
   erro: { code?: string; message?: string } | null;
   decifravel: boolean;
-} = { token: null, porOrg: null, erro: null, decifravel: true };
+  waba: string | null;
+  colunas: string[];
+} = { token: null, porOrg: null, erro: null, decifravel: true, waba: null, colunas: [] };
 
 /**
  * Cadeia ENCADEÁVEL, não de um nível só.
@@ -49,13 +60,20 @@ function cadeia(filtros: Record<string, unknown>): Record<string, unknown> {
           : null;
       return {
         data: cifrado
-          ? { meta_phone_number_id: "sessao-pn", meta_token_encrypted: cifrado }
+          ? {
+              meta_phone_number_id: "sessao-pn",
+              meta_token_encrypted: cifrado,
+              meta_waba_id: sessaoNoBanco.waba,
+            }
           : null,
         error: null,
       };
     },
   };
-  alvo.select = () => alvo;
+  alvo.select = (colunas?: string) => {
+    sessaoNoBanco.colunas.push(String(colunas ?? ""));
+    return alvo;
+  };
   alvo.eq = (col: string, val: unknown) => {
     filtros[col] = val;
     return alvo;
@@ -118,6 +136,8 @@ afterEach(() => {
   sessaoNoBanco.porOrg = null;
   sessaoNoBanco.erro = null;
   sessaoNoBanco.decifravel = true;
+  sessaoNoBanco.waba = null;
+  sessaoNoBanco.colunas = [];
 });
 
 describe("adapter meta_cloud — endereçamento", () => {
@@ -385,7 +405,7 @@ describe("adapter meta_cloud — mídia recebida", () => {
         status: 200,
         statusText: "OK",
         headers: new Headers({ "content-type": "audio/ogg" }),
-        arrayBuffer: async () => bytes.buffer,
+        body: new Response(bytes).body,
       });
     vi.stubGlobal("fetch", spy);
 
@@ -407,6 +427,42 @@ describe("adapter meta_cloud — mídia recebida", () => {
         "Bearer token-da-sessao",
       );
     }
+  });
+
+  /** Responde o lookup da Graph e, em seguida, as respostas do download. */
+  function baixarCom(...respostas: Response[]) {
+    configurar();
+    sessaoNoBanco.token = "token-da-sessao";
+    const spy = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
+    spy.mockResolvedValueOnce(Response.json({ id: "1", url: "https://lookaside.fbsbx.com/a" }));
+    for (const r of respostas) spy.mockResolvedValueOnce(r);
+    vi.stubGlobal("fetch", spy);
+    const pedido = a().fetchInboundMedia!({
+      organizationId: ORG,
+      sessionRef: "sessao-pn",
+      url: "meta-media:1",
+      hintMime: "image/jpeg",
+    });
+    return { spy, pedido };
+  }
+  const desvio = (location: string) => new Response(null, { status: 302, headers: { location } });
+
+  it("redirecionamento para fora dos hosts de mídia da Meta não é buscado", async () => {
+    const { spy, pedido } = baixarCom(desvio("https://interno.exemplo.test/x"), new Response("nunca"));
+    await expect(pedido).rejects.toThrow(/host de mídia inesperado/);
+    expect(spy).toHaveBeenCalledTimes(2);
+  });
+
+  it("redirecionamento entre hosts da Meta é seguido, e a chave fica na origem anunciada", async () => {
+    const { spy, pedido } = baixarCom(desvio("https://scontent.fbcdn.net/b"), new Response("foto"));
+    expect((await pedido).buffer.toString()).toBe("foto");
+    expect(new Headers(spy.mock.calls[1]![1]?.headers).get("authorization")).toBe("Bearer token-da-sessao");
+    expect(new Headers(spy.mock.calls[2]![1]?.headers).get("authorization")).toBeNull();
+  });
+
+  it("arquivo acima do teto de mídia é recusado", async () => {
+    const { pedido } = baixarCom(new Response("x", { headers: { "content-length": "52428801" } }));
+    await expect(pedido).rejects.toThrow(/media exceeds/);
   });
 });
 
@@ -635,5 +691,61 @@ describe("adapter meta_cloud — digitando", () => {
     const [url, init] = spy.mock.calls[0]!;
     expect(url).toContain("/sessao-pn/messages");
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer tok-da-sessao");
+  });
+});
+
+describe("messaging_account_id da conta de mensagens (#7110)", () => {
+  function corpoDaMensagem(spy: ReturnType<typeof stubFetch>, chamada = 0) {
+    return JSON.parse(spy.mock.calls[chamada]![1].body as string) as Record<string, unknown>;
+  }
+
+  it("a busca da credencial inclui meta_waba_id — sem a coluna, o campo nunca sai", async () => {
+    configurar();
+    sessaoNoBanco.token = "token-da-sessao";
+    sessaoNoBanco.waba = "123456789012345";
+    const spy = stubFetch({ messages: [{ id: "wamid.T" }] });
+
+    await a().send({ organizationId: ORG, sessionRef: "sessao-pn", to: "5531", kind: "text", body: "oi" });
+
+    expect(sessaoNoBanco.colunas.join(" ")).toContain("meta_waba_id");
+    expect(corpoDaMensagem(spy).messaging_account_id).toBe("123456789012345");
+  });
+
+  it("texto e mídia levam a conta da sessão; reação também", async () => {
+    configurar();
+    sessaoNoBanco.token = "token-da-sessao";
+    sessaoNoBanco.waba = "123456789012345";
+    const spy = stubFetch({ messages: [{ id: "wamid.T" }] });
+
+    await a().send({ organizationId: ORG, sessionRef: "sessao-pn", to: "5531", kind: "text", body: "oi" });
+    expect(corpoDaMensagem(spy).messaging_account_id).toBe("123456789012345");
+
+    await a().sendReaction!({
+      organizationId: ORG, sessionRef: "sessao-pn", recipient: "5531",
+      externalId: "wamid.X", emoji: "👍",
+    });
+    expect(corpoDaMensagem(spy, 1).messaging_account_id).toBe("123456789012345");
+  });
+
+  it("credencial do ambiente não tem conta: o campo NÃO é enviado (compatibilidade legada)", async () => {
+    configurar();
+    sessaoNoBanco.token = null;
+    const spy = stubFetch({ messages: [{ id: "wamid.E" }] });
+
+    await a().send({ organizationId: ORG, sessionRef: NUMERO_DO_ENV, to: "5531", kind: "text", body: "oi" });
+
+    expect(corpoDaMensagem(spy)).not.toHaveProperty("messaging_account_id");
+  });
+
+  it("meta_waba_id ausente ou não numérico não vira messaging_account_id", async () => {
+    configurar();
+    sessaoNoBanco.token = "token-da-sessao";
+
+    for (const waba of [null, "", "conta-antiga", "123abc"]) {
+      sessaoNoBanco.waba = waba;
+      const spy = stubFetch({ messages: [{ id: "wamid.T" }] });
+      await a().send({ organizationId: ORG, sessionRef: "sessao-pn", to: "5531", kind: "text", body: "oi" });
+      expect(corpoDaMensagem(spy)).not.toHaveProperty("messaging_account_id");
+    }
   });
 });

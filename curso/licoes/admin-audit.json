@@ -217,13 +217,13 @@
         {
           "id": "p3",
           "titulo": "Só um tipo de ação",
-          "texto": "\"Actions\" filtra pelo que aconteceu. A lista traz todos os códigos que o sistema registra, e a busca recorta por família: digite \"conversation.\" para ver só os eventos de conversa. \"conversation.transferred\" é a transferência de uma conversa para outra pessoa da equipe.",
+          "texto": "\"Ações\" filtra pelo que aconteceu. A lista traz todos os códigos que o sistema registra, e a busca recorta por família: digite \"conversation.\" para ver só os eventos de conversa. \"conversation.transferred\" é a transferência de uma conversa para outra pessoa da equipe.",
           "antes": [
             {
               "acao": "click",
               "alvo": {
                 "role": "button",
-                "nome": "Actions",
+                "nome": "Ações",
                 "exato": true
               }
             },
@@ -294,7 +294,7 @@
             {
               "alvo": {
                 "role": "button",
-                "nome": "Actions",
+                "nome": "Ações",
                 "exato": true
               },
               "rotulo": "Tipo de ação",
@@ -312,13 +312,13 @@
         {
           "id": "p5",
           "titulo": "Pessoa, datas e limpar",
-          "texto": "No campo \"Actor (user ID)\" você cola o código completo de uma pessoa para ver só o que ela fez; o código aparece na coluna \"Actor\" e na página de cada evento. Os dois campos de data limitam o período: o primeiro é o início e o segundo, o fim. Com qualquer filtro ligado aparece \"Limpar\", que desliga tudo de uma vez: empresas, ações, pessoa e datas.",
+          "texto": "No campo \"Ator (ID do usuário)\" você cola o código completo de uma pessoa para ver só o que ela fez; o código aparece na coluna \"Actor\" e na página de cada evento. Os dois campos de data limitam o período: o primeiro é o início e o segundo, o fim. Com qualquer filtro ligado aparece \"Limpar\", que desliga tudo de uma vez: empresas, ações, pessoa e datas.",
           "dica": "Com o código da pessoa pela metade, a lista fica vazia: o filtro só funciona com o código inteiro. Depois do \"Limpar\", os campos de data continuam mostrando a data digitada, mesmo sem filtrar mais nada. Apague-os à mão para não se confundir.",
           "antes": [],
           "destaques": [
             {
               "alvo": {
-                "placeholder": "Actor (user ID)"
+                "placeholder": "Ator (ID do usuário)"
               },
               "rotulo": "Só o que uma pessoa fez",
               "tipo": "caixa"

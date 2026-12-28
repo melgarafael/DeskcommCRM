@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import * as clock from "@/lib/agenda/fuso";
 import {
   motivoRegraInvalida,
   primeiraOcorrencia,
@@ -104,4 +105,24 @@ describe("motivoRegraInvalida", () => {
   it("recusa data mal formada", () => {
     expect(motivoRegraInvalida(regra({ inicio: "06/11/2026 09:00" }))).toBe("data_local_invalida");
   });
+});
+
+it("finds the next daily send without converting every past day to an instant", () => {
+  const daily = regra({ recorrencia: "diaria", inicio: "2023-12-22T09:00" });
+  const convert = vi.spyOn(clock, "instanteDe");
+  try {
+    const next = proximaOcorrenciaDepois(daily, new Date("2026-12-22T13:00:00Z"));
+    expect(iso(next)).toBe("2026-12-23T13:00:00.000Z");
+    // Count actual wall time conversions rather than timing a particular machine.
+    expect(convert.mock.calls.length).toBeLessThanOrEqual(32);
+  } finally {
+    convert.mockRestore();
+  }
+});
+
+it("includes the final allowed occurrence and stops before index 20,000", () => {
+  const daily = regra({ recorrencia: "diaria", inicio: "2026-01-01T09:00" });
+  const last = new Date(Date.UTC(2026, 0, 20_000, 13));
+  expect(proximaOcorrenciaDepois(daily, new Date(last.getTime() - 1))).toEqual(last);
+  expect(proximaOcorrenciaDepois(daily, last)).toBeNull();
 });

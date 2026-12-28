@@ -688,6 +688,57 @@ export const TEMPLATES: readonly Template[] = [
       },
     },
   },
+  {
+    id: "jade",
+    nome: "Jade",
+    categoria: "Vidro líquido",
+    descricao:
+      "Menu preto de vidro líquido, conteúdo branco e verde vivo nas ações; no escuro, verde profundo com luz verde e ciano. Cantos bem arredondados e Inter.",
+    fonteTexto: "inter",
+    fonteTitulo: "inter",
+    forma: {
+      raios: ["10px", "14px", "18px", "24px"],
+      menuRecuoY: "6px", menuRecuoX: "8px", menuRaio: "22px", menuRaioItem: "999px", menuDesfoque: "24px",
+      indicadorLargura: "0px", conteudoRespiro: "8px", conteudoRaio: "28px",
+      tituloPeso: "700", tituloEspaco: "-0.03em",
+    },
+    cores: {
+      claro: {
+        fundo: "#f4f7f5", superficie: "#ffffff", elevada: "#f1f5f2",
+        texto: "#0a0f0c", textoSuave: "#4a5a51", textoSutil: "#5f6f66", borda: "#e3e9e5", bordaForte: "#cdd7d1",
+        acento: "#15803d",
+        casca: `radial-gradient(560px 440px at 4% 0%, rgb(61 255 138 / 0.22) 0%, transparent 62%), radial-gradient(640px 480px at 98% 4%, ${tinta(sec("#22d3ee"), 18)} 0%, transparent 62%), #f1f5f2`,
+        cascaSutil: `linear-gradient(160deg, #eef5f0, ${tinta(sec("#22d3ee"), 8)}), #f4f7f5`,
+        conteudo: "#ffffff", conteudoSombra: "0 30px 60px -30px rgb(10 40 25 / 0.28)", topo: "rgb(255 255 255 / 0.8)",
+        sombras: sombras("10 40 25", 1.3),
+        menu: {
+          fundo: "rgb(8 12 10 / 0.9)", fundoSolido: "#0a0e0c", texto: "#f2f7f4", textoSuave: "#9aaba2",
+          borda: "rgb(255 255 255 / 0.06)",
+          ativoFundo: "linear-gradient(135deg, rgb(61 255 138 / 0.18), rgb(34 211 238 / 0.1))",
+          ativoFundoSolido: "#12301f", ativoTexto: "#ffffff",
+          brilho: "inset 0 0 0 1px rgb(61 255 138 / 0.28), 0 0 22px -8px rgb(61 255 138 / 0.45)",
+          indicador: "transparent",
+        },
+      },
+      escuro: {
+        fundo: "#04110b", superficie: "#0a1b13", elevada: "#10251b",
+        texto: "#eafff3", textoSuave: "#a3c2b2", textoSutil: "#80a091", borda: "#173326", bordaForte: "#22463a",
+        acento: "#3dff8a",
+        casca: `radial-gradient(560px 440px at 4% 0%, rgb(61 255 138 / 0.26) 0%, transparent 62%), radial-gradient(640px 480px at 98% 4%, ${tinta(sec("#22d3ee"), 22)} 0%, transparent 62%), #030d08`,
+        cascaSutil: `linear-gradient(160deg, #06190f, ${tinta(sec("#22d3ee"), 8)}), #04110b`,
+        conteudo: "rgb(6 20 13 / 0.6)", conteudoSombra: "0 30px 70px -30px rgb(0 0 0 / 0.8)", topo: "rgb(6 20 13 / 0.72)",
+        sombras: sombras("0 0 0", 4),
+        menu: {
+          fundo: "rgb(8 23 15 / 0.3)", fundoSolido: "#08170f", texto: "#e6f7ee", textoSuave: "#8fb3a1",
+          borda: "rgb(255 255 255 / 0.08)",
+          ativoFundo: "linear-gradient(135deg, rgb(61 255 138 / 0.2), rgb(34 211 238 / 0.14))",
+          ativoFundoSolido: "#123526", ativoTexto: "#ffffff",
+          brilho: "inset 0 0 0 1px rgb(61 255 138 / 0.3), 0 0 26px -8px rgb(61 255 138 / 0.5)",
+          indicador: "transparent",
+        },
+      },
+    },
+  },
 ];
 
 const POR_ID: ReadonlyMap<string, Template> = new Map(TEMPLATES.map((t) => [t.id, t]));

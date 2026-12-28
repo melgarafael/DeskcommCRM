@@ -1,7 +1,10 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const PEDIDO = "aaaaaaaa-0000-4000-8000-000000000001";
+
+// A linha que o hook devolve; um teste troca campos e o afterEach desfaz.
+const linha = vi.hoisted(() => ({ troca: {} as Record<string, unknown> }));
 
 vi.mock("@/hooks/useLgpdRequests", () => ({
   useLgpdRequests: () => ({
@@ -27,12 +30,17 @@ vi.mock("@/hooks/useLgpdRequests", () => ({
           scope: "contact",
           error_message: null,
           sla_bucket: "ok",
+          ...linha.troca,
         },
       ],
       meta: { total: 1, page: 1, limit: 25, has_more: false },
     },
   }),
 }));
+
+afterEach(() => {
+  linha.troca = {};
+});
 
 import { RequestsTable } from "./RequestsTable";
 
@@ -56,5 +64,27 @@ describe("RequestsTable: o Ver no celular", () => {
     expect(ver.className.split(/\s+/)).not.toContain("h-7");
     expect(ver).toHaveClass("h-11", "md:h-7", "max-md:min-w-11");
     expect(document.querySelector("thead")).toHaveClass("max-md:hidden");
+  });
+});
+
+describe("RequestsTable: a coluna Vence de pedido encerrado (#6753)", () => {
+  const vence = () => document.querySelector('td[data-rotulo="Vence"]');
+
+  it("concluído com prazo vencido: a célula diz — e não fica vermelha", () => {
+    linha.troca = {
+      status: "completed",
+      due_at: "2020-01-08T00:00:00.000Z",
+      completed_at: "2020-01-02T12:00:00.000Z",
+    };
+    render(<RequestsTable />);
+    expect(vence()?.textContent).toBe("—");
+    expect(vence()).not.toHaveClass("text-red-600");
+  });
+
+  it("controle: aberto com o mesmo prazo vencido continua atrasado e vermelho", () => {
+    linha.troca = { status: "received", due_at: "2020-01-08T00:00:00.000Z", sla_bucket: "overdue" };
+    render(<RequestsTable />);
+    expect(vence()?.textContent).toMatch(/atrasado/);
+    expect(vence()).toHaveClass("text-red-600");
   });
 });

@@ -2,19 +2,21 @@
  * REGISTRO DE DRIVERS: o único lugar que sabe qual motor fala com qual banco.
  *
  * Quem abre, testa ou fecha uma conexão de banco externo passa por aqui e nunca
- * importa o driver de um motor (`pg`, e amanhã `mysql2`) diretamente. A conexão
+ * importa o driver de um motor (`pg`, `mysql2`, `oracledb`) diretamente. A conexão
  * traz o seu motor (`dbType`); o registro escolhe o driver. Trocar ou acrescentar
  * um motor é acrescentar UMA entrada em `DRIVERS` — nenhum chamador muda.
  *
- * Só o PostgreSQL está instalado. Pedir um motor sem driver falha ALTO
- * (`DriverIndisponivelError`): cair no PostgreSQL por engano leria o banco errado
- * com o protocolo errado e esconderia o defeito.
+ * PostgreSQL, MySQL e Oracle estão instalados. Pedir um motor sem driver falha
+ * ALTO (`DriverIndisponivelError`): cair no PostgreSQL por engano leria o banco
+ * errado com o protocolo errado e esconderia o defeito.
  */
 import { fecharPool as fecharPoolPostgres, fecharTodosOsPools as fecharTodosPostgres, obterPool, testarConexao as testarPostgres } from "./conexao";
 import type { ResultadoDeTeste } from "./conexao";
 import { criarDialetoPostgres, type Dialeto } from "./dialeto";
 import { criarDialetoMysql } from "./dialetos/mysql/dialeto";
 import { fecharPoolMysql, fecharTodosOsPoolsMysql, testarConexaoMysql } from "./dialetos/mysql/conexao";
+import { criarDialetoOracle } from "./dialetos/oracle/dialeto";
+import { fecharPoolOracle, fecharTodosOsPoolsOracle, testarConexaoOracle } from "./dialetos/oracle/conexao";
 import type { ConexaoExterna, TipoBanco } from "./types";
 
 export type { ResultadoDeTeste };
@@ -52,8 +54,15 @@ const mysql: DriverDeBanco = {
   fecharTodosOsPools: () => fecharTodosOsPoolsMysql(),
 };
 
+const oracle: DriverDeBanco = {
+  abrirDialeto: (conexao) => criarDialetoOracle(conexao, { modo: conexao.sourceMode, fontes: conexao.fontes }),
+  testar: (conexao) => testarConexaoOracle(conexao),
+  fecharPool: (connectionId) => fecharPoolOracle(connectionId),
+  fecharTodosOsPools: () => fecharTodosOsPoolsOracle(),
+};
+
 /** Os drivers instalados. */
-const DRIVERS: Partial<Record<TipoBanco, DriverDeBanco>> = { postgres, mysql };
+const DRIVERS: Partial<Record<TipoBanco, DriverDeBanco>> = { postgres, mysql, oracle };
 
 function instalados(): DriverDeBanco[] {
   return Object.values(DRIVERS).filter((d): d is DriverDeBanco => d !== undefined);

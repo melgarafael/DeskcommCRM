@@ -118,9 +118,9 @@ function arquivoPng(): File {
   return new File([new Uint8Array([137, 80, 78, 71])], "a.png", { type: "image/png" });
 }
 
-function chamar(conversa: string, cabecalhos: Record<string, string> = {}): Promise<Response> {
+function chamar(conversa: string, cabecalhos: Record<string, string> = {}, arquivo = arquivoPng()): Promise<Response> {
   const form = new FormData();
-  form.set("file", arquivoPng());
+  form.set("file", arquivo);
   const req = new NextRequest(`http://localhost/api/v1/conversations/${conversa}/notes/media`, {
     method: "POST",
     headers: cabecalhos,
@@ -153,6 +153,17 @@ beforeEach(() => {
 });
 
 describe("POST /api/v1/conversations/[id]/notes/media — token de integração", () => {
+  it("guarda o arquivo com o tipo canônico", async () => {
+    tokenDe(ORG_A, TOKEN_A);
+    const comParametro = new File([new Uint8Array([1])], "a.txt", { type: "text/plain;charset=utf-8" });
+    const res = await chamar(CONV_A, COMO_A, comParametro);
+    expect((await jsonDe(res)).data?.media_mime).toBe("text/plain");
+
+    const foraDoFormato = new File([new Uint8Array([1])], "a.png", { type: "image/png,image/jpeg" });
+    expect((await chamar(CONV_A, COMO_A, foraDoFormato)).status).toBe(415);
+    expect(falso.uploads).toHaveLength(1);
+  });
+
   it("token de A alcança o recurso de A: lê a conversa de A com o filtro da organização e sobe o arquivo em internal-media sob a organização de A", async () => {
     tokenDe(ORG_A, TOKEN_A);
     const res = await chamar(CONV_A, COMO_A);

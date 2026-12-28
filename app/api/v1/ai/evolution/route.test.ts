@@ -6,6 +6,8 @@ vi.mock('@/lib/auth/require-role', () => ({ requireRole: (...a: unknown[]) => re
 const from = vi.fn();
 const rpc = vi.fn();
 vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ from, rpc }) }));
+const fromDoServidor = vi.fn((tabela: string) => from(tabela));
+vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({ from: fromDoServidor }) }));
 
 /** Agregado zerado no formato de `fn_uso_de_ia` (`usoDeIaSchema`). */
 function agregado(custo: number | string = 0) {
@@ -45,6 +47,7 @@ function req(qs = ''): NextRequest {
 /** O que o fake registra de CADA consulta, para as asserções de filtro. */
 interface Espiao {
   eq: Array<[string, unknown]>;
+  or: Array<[string, string]>;
   gte: Array<[string, unknown]>;
   lte: Array<[string, unknown]>;
   order: Array<[string, string]>;
@@ -64,7 +67,7 @@ function fakeDb(
   /** `count` que o servidor devolve, quando não é o tamanho da página (corte, ou ausente). */
   totais: Record<string, number | null> = {},
 ): Espiao {
-  const espiao: Espiao = { eq: [], gte: [], lte: [], order: [], tabelas: [] };
+  const espiao: Espiao = { eq: [], or: [], gte: [], lte: [], order: [], tabelas: [] };
   from.mockImplementation((tabela: string) => {
     espiao.tabelas.push(tabela);
     const rows = porTabela[tabela] ?? [];
@@ -84,6 +87,10 @@ function fakeDb(
     };
     b.eq = (col: string, val: unknown) => {
       espiao.eq.push([col, val]);
+      return b;
+    };
+    b.or = (expressao: string) => {
+      espiao.or.push([tabela, expressao]);
       return b;
     };
     b.gte = (col: string, val: unknown) => {
@@ -112,9 +119,10 @@ function fakeDb(
 beforeEach(() => {
   requireRole.mockReset();
   from.mockReset();
+  fromDoServidor.mockClear();
   rpc.mockReset();
   rpc.mockResolvedValue({ data: usoDoBanco(), error: null });
-  requireRole.mockResolvedValue({ ok: true, org: { orgId: 'org-1' }, user: { idioma: 'pt-BR' } });
+  requireRole.mockResolvedValue({ ok: true, org: { orgId: 'org-1', role: 'manager' }, user: { id: 'ana', idioma: 'pt-BR' } });
   fakeDb();
 });
 
@@ -193,6 +201,18 @@ describe('GET /api/v1/ai/evolution', () => {
     const r = await GET(req('?from=2026-07-01&to=2026-07-03'));
     const body = await r.json();
     expect(body.data.outcome.handoff_rate).toBe(3 / 8);
+  });
+
+  it('só a contagem de passagens vai pelo servidor, depois do papel e sem o aviso destinado a outra pessoa', async () => {
+    const espiao = fakeDb();
+    await GET(req('?from=2026-07-01&to=2026-07-03'));
+    expect(fromDoServidor.mock.calls).toEqual([['agent_inbox_items']]);
+    expect(espiao.or).toEqual([['agent_inbox_items', 'para_user_id.is.null,para_user_id.eq.ana']]);
+
+    fromDoServidor.mockClear();
+    requireRole.mockResolvedValue({ ok: false, response: new Response('nao', { status: 403 }) });
+    await GET(req());
+    expect(fromDoServidor).not.toHaveBeenCalled();
   });
 
   it('assere os filtros que definem numerador e denominador', async () => {
@@ -357,6 +377,21 @@ describe('GET /api/v1/ai/evolution', () => {
     const r = await GET(req('?from=2026-07-01&to=2026-07-03'));
     const body = await r.json();
     expect(body.data.outcome.handoff_rate).toBe(0.25);
+  });
+
+  it('conta a anotação do agente só depois de aprovada; pendente e descartada ficam de fora', async () => {
+    const em = '2026-07-02T10:00:00.000Z';
+    fakeDb({
+      org_memory_entries: [
+        { created_at: em, title: 'aprovada', status: 'active', source: 'agent' },
+        { created_at: em, title: 'pendente', status: 'proposed', source: 'agent' },
+        { created_at: em, title: 'descartada', status: 'archived', source: 'agent' },
+        { created_at: em, title: 'da equipe', status: 'archived', source: 'manual' },
+      ],
+    });
+    const body = await (await GET(req('?from=2026-07-01&to=2026-07-03'))).json();
+    expect(body.data.learned.memory_entries).toBe(2);
+    expect(body.data.learned.timeline.map((l: { title: string }) => l.title).sort()).toEqual(['aprovada', 'da equipe']);
   });
 
   it('uma fonte fora do ar zera o bloco dela e nomeia tabela + requestId no log', async () => {

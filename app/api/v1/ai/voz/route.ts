@@ -161,11 +161,12 @@ export async function PATCH(req: NextRequest): Promise<Response> {
   // MERGE, nunca sobrescrita — mesma razão do PATCH de `settings.llm`
   // (`app/api/v1/ai/providers/route.ts`): `settings` é compartilhado com
   // `branding`/`security`, e um `update({settings:{voz}})` ingênuo os apagaria.
-  const { data: orgAtual } = await admin
+  const { data: orgAtual, error: readErr } = await admin
     .from("organizations")
     .select("settings")
     .eq("id", org.orgId)
     .maybeSingle();
+  if (readErr || !orgAtual) return fail("internal_error", t("Não consegui ler esta configuração agora."), 500, { requestId });
 
   const settingsAtuais = ((orgAtual?.settings ?? {}) as Record<string, unknown>) || {};
   // Achado na revisão de código: isto fazia `model_id` desaparecer em

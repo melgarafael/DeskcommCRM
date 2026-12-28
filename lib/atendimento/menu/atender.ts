@@ -70,15 +70,19 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ehContatoDaEquipe } from "@/lib/contacts/tags-da-equipe";
 import { ehContatoInterno } from "@/lib/contacts/tags-internas";
+import { patchDaConversa } from "@/lib/conversations/patch-da-conversa";
 import { moduloLigadoComMemo } from "@/lib/instalacao/modulos";
 import { logger as loggerPadrao } from "@/lib/logger";
 import { tagsDaEquipeDaOrg, tagsInternasDaOrg } from "@/lib/schemas/settings";
 import {
+  CHAVE_NO_METADATA,
   comEstadoDoMenu,
   decidirPassoDoMenu,
   estadoAguardando,
   estadoConcluido,
   estadoDescartadoDoMenu,
+  lerRetornoDoCliente,
+  marcaDoSilencioHerdado,
   estadoRepetiu,
   lerEstadoDoMenu,
   limiteDeValidade,
@@ -98,6 +102,8 @@ export interface MensagemDoMenu {
   organizationId: string;
   conversationId: string;
   contactId: string;
+  /** `channel_sessions.id` do número por onde a mensagem entrou. */
+  channelSessionId: string;
   messageId: string | null;
   texto: string | null;
 }
@@ -128,6 +134,9 @@ export interface PortasDoMenu {
    * corte de validade da MESMA leitura, para o carimbo vencido ser reconhecido
    * no banco.
    *
+   * `carimboDescartado` acompanha `de_outro_atendimento`: é o `atualizado_em` do
+   * estado do atendimento fechado, e a posse só casa se ele ainda for o gravado.
+   *
    * `{ ok: false, motivo: "menu_em_disputa" }` = outra entrada chegou primeiro.
    * Quem perde NÃO manda menu: cai no comportamento normal da entrada. Sem esta
    * trava, duas mensagens diferentes da mesma conversa decidiam as duas enviar
@@ -138,6 +147,7 @@ export interface PortasDoMenu {
     metadata: Record<string, unknown>;
     estadoDescartado: EstadoDescartado | null;
     limite: string;
+    carimboDescartado: string | null;
   }) => Promise<{ ok: true } | { ok: false; motivo: string }>;
   /**
    * Devolve a posse quando o envio falhou (best-effort).
@@ -146,15 +156,27 @@ export interface PortasDoMenu {
    * o cliente recebeu uma lista. Removê-lo devolve a conversa ao estado de
    * antes, e a próxima mensagem pode tentar de novo.
    */
-  liberaPosse: (p: { metadata: Record<string, unknown> }) => Promise<boolean>;
+  liberaPosse: () => Promise<boolean>;
   /** Arquivo que já existe, por URL. */
   enviaArquivo: (p: {
     mediaUrl: string;
     legenda: string | null;
     chave: string;
   }) => Promise<boolean>;
-  /** Passa a conversa para o atendimento humano (a fila, sem dono). */
-  passaParaFila: (p: { chave: string }) => Promise<{ ok: boolean; motivo?: string }>;
+  /**
+   * Passa a conversa para o atendimento humano (a fila, sem dono).
+   *
+   * `silencioHerdado` é o silêncio da passagem do atendimento ANTERIOR, que o
+   * menu deixou de pé. A régua da passagem recusa conversa calada
+   * (`nao_elegivel`), então a porta pede a ela que ignore ESSE valor, e só ele:
+   * o silêncio não sai do banco, e a passagem o regrava.
+   */
+  passaParaFila: (p: {
+    chave: string;
+    silencioHerdado?: string;
+  }) => Promise<{ ok: boolean; motivo?: string }>;
+  /** Grava o setor escolhido na conversa. Não a passa para ninguém. */
+  defineSetor: (p: { sectorId: string; chave: string }) => Promise<{ ok: boolean; motivo?: string }>;
   /** Atribui a conversa a uma pessoa. */
   passaParaPessoa: (p: {
     userId: string;
@@ -202,6 +224,11 @@ interface ConversaDoMenu {
    * enviaria menu nenhum — inclusive no caso que este teste guarda.
    */
   last_outbound_at?: string | null;
+  /** Os três carimbos que separam o atendimento atual do que já foi fechado. */
+  last_handoff_at?: string | null;
+  last_handoff_reason?: string | null;
+  service_started_at?: string | null;
+  service_closed_at?: string | null;
 }
 
 /**
@@ -315,6 +342,19 @@ export async function atenderMenuSemIa(
   }
   if (!menu || menu.ativa !== true) return { tratado: false, motivo: "menu_desligado" };
 
+  // ── 1a · O NÚMERO que a empresa deixou fora do menu ──────────────────────
+  // Vale para toda mensagem do número, inclusive a resposta a um menu enviado
+  // antes de ele entrar na lista: nesse número, o menu não tem mais a palavra.
+  if (menu.canais_sem_menu.includes(entrada.channelSessionId.toLowerCase())) {
+    log.info("[menu-de-atendimento] número fora do menu", {
+      organization_id: entrada.organizationId,
+      conversation_id: entrada.conversationId,
+      channel_session_id: entrada.channelSessionId,
+      motivo: "canal_sem_menu",
+    });
+    return { tratado: false, motivo: "canal_sem_menu" };
+  }
+
   // ── 1b · A porta da INSTALAÇÃO ───────────────────────────────────────────
   // Duas chaves, como na Ouvidoria: quem administra o servidor decide se o
   // módulo existe nesta instalação; a empresa decide se usa. A leitura é memoizada
@@ -376,7 +416,9 @@ export async function atenderMenuSemIa(
   try {
     const { data, error } = await admin
       .from("conversations")
-      .select("status, assigned_to_user_id, bot_silenced_until, metadata, last_outbound_at")
+      .select(
+        "status, assigned_to_user_id, bot_silenced_until, metadata, last_outbound_at, last_handoff_at, last_handoff_reason, service_started_at, service_closed_at",
+      )
       .eq("organization_id", entrada.organizationId)
       .eq("id", entrada.conversationId)
       .maybeSingle();
@@ -392,17 +434,51 @@ export async function atenderMenuSemIa(
   }
   if (!conversa) return { tratado: false, motivo: "conversa_nao_encontrada" };
 
-  const disponivel = conversaDisponivel(conversa, agora);
+  // ── O CLIENTE QUE VOLTA ──────────────────────────────────────────────────
+  //
+  // Com `voltar_apos_fechamento`, a régua "o atendimento já começou" passa a ser
+  // sobre o atendimento ATUAL. `null` = opção desligada ou conversa que nunca
+  // foi fechada: tudo abaixo segue exatamente como sem a opção.
+  const retorno = menu?.voltar_apos_fechamento === true ? lerRetornoDoCliente(conversa) : null;
+  const estadoLido = lerEstadoDoMenu(conversa.metadata, agora);
+
+  // O silêncio herdado da passagem anterior FICA de pé enquanto o menu conduz:
+  // a main mantém calada a conversa que a IA passou a um humano
+  // (`fn_service_status`), e qualquer saída do menu que não passa a conversa a
+  // ninguém (arquivo, fila indisponível, menu sem resposta, entrada que perdeu
+  // a posse) devolve a mensagem à IA. O menu só o IGNORA na primeira mensagem
+  // deste atendimento e enquanto o estado dele, deste atendimento, está vivo, não
+  // concluiu e guarda a MESMA marca do silêncio: uma pausa posta por cima com o
+  // menu aberto muda a marca, e o menu para. Quem o regrava é a passagem.
+  const marcaDoSilencio = marcaDoSilencioHerdado(conversa);
+  const menuSobSilencioHerdado =
+    retorno !== null &&
+    retorno.silencioDoAnterior &&
+    marcaDoSilencio !== null &&
+    (retorno.primeiraMensagem ||
+      (retorno.estadoEDesteAtendimento &&
+        estadoLido !== null &&
+        estadoLido.estado !== "concluido" &&
+        estadoLido.silencio_herdado === marcaDoSilencio));
+  const silencioHerdado = menuSobSilencioHerdado ? (conversa.bot_silenced_until ?? null) : null;
+
+  const disponivel = conversaDisponivel(
+    menuSobSilencioHerdado ? { ...conversa, bot_silenced_until: null } : conversa,
+    agora,
+  );
   if (!disponivel.livre) return { tratado: false, motivo: disponivel.motivo };
 
-  const estado = lerEstadoDoMenu(conversa.metadata, agora);
+  const estadoDoAnterior = retorno !== null && !retorno.estadoEDesteAtendimento ? estadoLido : null;
+  const estado = estadoDoAnterior ? null : estadoLido;
   /**
    * A MESMA leitura, para a posse: se a chave existe e o estado foi descartado,
    * a posse precisa saber com que forma ela casa — e o corte de validade que a
    * leitura aplicou (#5327). Calculado aqui, uma vez, porque é aqui que `agora`
    * e a validade vivem: a porta não tem relógio.
    */
-  const estadoDescartado = estadoDescartadoDoMenu(conversa.metadata, agora);
+  const estadoDescartado: EstadoDescartado | null = estadoDoAnterior
+    ? "de_outro_atendimento"
+    : estadoDescartadoDoMenu(conversa.metadata, agora);
   const limite = limiteDeValidade(agora);
   const passo = decidirPassoDoMenu({
     menu,
@@ -412,8 +488,22 @@ export async function atenderMenuSemIa(
     // A empresa já escreveu? Então o atendimento começou e o menu não entra,
     // mesmo com o estado vencido — é o critério do módulo ("a primeira mensagem
     // de uma conversa sem dono"), e é o que impede o menu no meio do diálogo.
-    atendimentoJaComecou: (conversa.last_outbound_at ?? null) !== null,
+    atendimentoJaComecou: retorno
+      ? !retorno.primeiraMensagem
+      : (conversa.last_outbound_at ?? null) !== null,
   });
+
+  /** O estado novo carimbado com o atendimento a que pertence (só com a opção ligada). */
+  const comAtendimento = (novo: EstadoDoMenu): EstadoDoMenu =>
+    retorno
+      ? {
+          ...novo,
+          atendimento: retorno.atendimento,
+          ...(menuSobSilencioHerdado && marcaDoSilencio !== null
+            ? { silencio_herdado: marcaDoSilencio }
+            : {}),
+        }
+      : novo;
 
   /**
    * Grava o estado e diz se deu. Usado pelos caminhos que DECIDEM depois da
@@ -421,22 +511,28 @@ export async function atenderMenuSemIa(
    * aqui: o estado dele nasce na posse atômica (#5137).
    */
   const gravarEstado = async (novo: EstadoDoMenu): Promise<boolean> => {
+    let motivo: string;
+    let detail: string | undefined;
     try {
-      const { error } = await admin
-        .from("conversations")
-        .update({ metadata: comEstadoDoMenu(conversa?.metadata, novo) })
-        .eq("organization_id", entrada.organizationId)
-        .eq("id", entrada.conversationId);
-      if (error) throw new Error(error.message);
-      return true;
-    } catch (erro) {
-      log.error("[menu-de-atendimento] estado do menu NÃO gravado", {
-        organization_id: entrada.organizationId,
-        conversation_id: entrada.conversationId,
-        detail: erroCurto(erro),
+      const resultado = await patchDaConversa(admin, {
+        organizationId: entrada.organizationId,
+        conversationId: entrada.conversationId,
+        gravar: { [CHAVE_NO_METADATA]: comAtendimento(novo) },
       });
-      return false;
+      if (resultado.ok) return true;
+      motivo = resultado.motivo;
+      if (resultado.motivo === "falha") detail = erroCurto(resultado.mensagem);
+    } catch (erro) {
+      motivo = "excecao";
+      detail = erroCurto(erro);
     }
+    log.error("[menu-de-atendimento] estado do menu NÃO gravado", {
+      organization_id: entrada.organizationId,
+      conversation_id: entrada.conversationId,
+      motivo,
+      ...(detail !== undefined && { detail }),
+    });
+    return false;
   };
 
   const responder = async (texto: string, sufixo: string): Promise<boolean> => {
@@ -455,7 +551,10 @@ export async function atenderMenuSemIa(
 
   const passarParaFila = async (sufixo: string): Promise<boolean> => {
     try {
-      const resultado = await portas.passaParaFila({ chave: chave(sufixo) });
+      const resultado = await portas.passaParaFila({
+        chave: chave(sufixo),
+        ...(silencioHerdado !== null ? { silencioHerdado } : {}),
+      });
       if (!resultado.ok) {
         log.warn("[menu-de-atendimento] passagem para a fila recusada", {
           organization_id: entrada.organizationId,
@@ -474,6 +573,24 @@ export async function atenderMenuSemIa(
       });
       return false;
     }
+  };
+
+  const definirSetor = async (sectorId: string, posicao: number): Promise<boolean> => {
+    let resultado: { ok: boolean; motivo?: string };
+    try {
+      resultado = await portas.defineSetor({ sectorId, chave: chave(`opcao-${posicao}-setor`) });
+    } catch (erro) {
+      resultado = { ok: false, motivo: erroCurto(erro) };
+    }
+    if (!resultado.ok) {
+      log.warn("[menu-de-atendimento] setor não gravado — a conversa segue para a fila", {
+        organization_id: entrada.organizationId,
+        conversation_id: entrada.conversationId,
+        posicao,
+        motivo: resultado.motivo ?? "desconhecido",
+      });
+    }
+    return resultado.ok;
   };
 
   /**
@@ -528,9 +645,13 @@ export async function atenderMenuSemIa(
         // `aguardando` sem menu faria a próxima mensagem do cliente ser lida
         // como resposta a uma lista que ele nunca viu.
         const posse = await portas.tomaPosse({
-          metadata: comEstadoDoMenu(conversa.metadata, estadoAguardando(agora, entrada.messageId)),
+          metadata: comEstadoDoMenu(
+            conversa.metadata,
+            comAtendimento(estadoAguardando(agora, entrada.messageId)),
+          ),
           estadoDescartado,
           limite,
+          carimboDescartado: estadoDoAnterior?.atualizado_em ?? null,
         });
         if (!posse.ok) {
           log.info("[menu-de-atendimento] outra entrada tomou o menu — esta segue o fluxo", {
@@ -544,9 +665,7 @@ export async function atenderMenuSemIa(
 
         const enviou = await responder(renderizarMenu(menu), "menu");
         if (!enviou) {
-          await portas.liberaPosse({
-            metadata: comEstadoDoMenu(conversa.metadata, null),
-          });
+          await portas.liberaPosse();
           return { tratado: false, motivo: "envio_falhou" };
         }
         log.info("[menu-de-atendimento] menu enviado", {
@@ -640,17 +759,30 @@ export async function atenderMenuSemIa(
           return { tratado: true, motivo: "pessoa_atribuida" };
         }
 
+        // `setor`: a fila do setor é gravada ANTES da passagem, porque é o
+        // `sector_id` da conversa que decide quem a vê e quem a recebe. Setor
+        // apagado ou módulo desligado não prende o cliente: ele pediu gente, e
+        // segue para a fila sem a troca de setor, com o motivo no log.
+        let setorDefinido = false;
+        if (opcao.tipo === "setor") {
+          setorDefinido = await definirSetor(opcao.sector_id, passo.posicao);
+        }
+
         // `fila`: o caminho que a issue chama de "passar para uma fila".
         const passou = await passarParaFila(`opcao-${passo.posicao}-fila`);
         if (!passou) return cairParaHumano("fila_indisponivel");
         await responder(TEXTO_DE_ENCAMINHAMENTO, `opcao-${passo.posicao}-aviso`);
-        await gravarEstado(estadoConcluido(agora, `fila:${passo.posicao}`, entrada.messageId));
+        const desfecho = setorDefinido ? "setor" : "fila";
+        await gravarEstado(
+          estadoConcluido(agora, `${desfecho}:${passo.posicao}`, entrada.messageId),
+        );
         log.info("[menu-de-atendimento] conversa passada para a fila pela opção", {
           organization_id: entrada.organizationId,
           conversation_id: entrada.conversationId,
           posicao: passo.posicao,
+          destino: desfecho,
         });
-        return { tratado: true, motivo: "fila" };
+        return { tratado: true, motivo: desfecho };
       }
 
       default: {

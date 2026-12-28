@@ -930,7 +930,9 @@ async function handle(req: NextRequest): Promise<Response> {
     // Se o carimbo não grava, a rodada NÃO envia. O erro era ignorado antes, e
     // um update recusado em silêncio é a outra forma de o mesmo degrau sair
     // toda varredura.
-    const { error: erroCarimbo } = await admin
+    // Claim against the last stamp observed when the pending offsets were
+    // calculated. An overlapping round must not overwrite a newer claim.
+    const carimbo = admin
       .from("calendar_appointments")
       .update({
         reminder_sent_at: new Date().toISOString(),
@@ -939,7 +941,12 @@ async function handle(req: NextRequest): Promise<Response> {
         ],
       })
       .eq("id", linha.id)
-      .eq("organization_id", org);
+      .eq("organization_id", org)
+      .eq("status", "confirmed")
+      .eq("starts_at", linha.starts_at);
+    const { data: carimbados, error: erroCarimbo } = await (linha.reminder_sent_at
+      ? carimbo.eq("reminder_sent_at", linha.reminder_sent_at)
+      : carimbo.is("reminder_sent_at", null)).select("id");
     if (erroCarimbo) {
       logger.error("[agenda-reminder] carimbo falhou", {
         appointmentId: linha.id,
@@ -947,6 +954,10 @@ async function handle(req: NextRequest): Promise<Response> {
         requestId,
       });
       pular("carimbo_falhou");
+      continue;
+    }
+    if (!carimbados?.length) {
+      pular("carimbo_desatualizado");
       continue;
     }
 

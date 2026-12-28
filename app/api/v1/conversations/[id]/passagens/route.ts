@@ -42,6 +42,8 @@ import { type NextRequest } from "next/server";
 import { fail, ok } from "@/lib/api/wrappers";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { requireRole } from "@/lib/auth/require-role";
+import type { Actor } from "@/lib/api/handlers/types";
+import { conversaForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { logger } from "@/lib/logger";
 import { createClient } from "@/lib/supabase/server";
@@ -98,7 +100,7 @@ export async function GET(req: NextRequest, { params }: RouteParams): Promise<Re
     if (teto) return teto;
     const t = (texto: string) => traduzir(texto, authz.idioma ?? "pt-BR");
     const { organizationId } = authz;
-    return responderPassagens(authz.supabase, organizationId, id, requestId, t);
+    return responderPassagens(authz.supabase, organizationId, authz.actor, id, requestId, t);
   }
 
   // Caminho de sessão: byte a byte igual.
@@ -107,12 +109,13 @@ export async function GET(req: NextRequest, { params }: RouteParams): Promise<Re
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const { org } = authz;
   const supabase = await createClient();
-  return responderPassagens(supabase, org.orgId, id, requestId, t);
+  return responderPassagens(supabase, org.orgId, { type: "user", id: authz.user.id }, id, requestId, t);
 }
 
 async function responderPassagens(
   supabase: SupabaseClient,
   organizationId: string,
+  actor: Actor,
   conversationId: string,
   requestId: string,
   t: (texto: string) => string,
@@ -120,13 +123,13 @@ async function responderPassagens(
   // A existência é confirmada ANTES: sem isto, uma conversa de outra organização
   // devolveria `[]` com 200, que se lê como "esta conversa não teve passagem
   // nenhuma" — e afirma a existência dela de graça.
-  const { data: conversa } = await supabase
-    .from("conversations")
-    .select("id")
-    .eq("id", conversationId)
-    .eq("organization_id", organizationId)
-    .maybeSingle();
-  if (!conversa) return fail("not_found", t("Conversa não encontrada."), 404, { requestId });
+  const foraDoAlcance = await conversaForaDoAlcance(
+    supabase,
+    { organizationId, actor },
+    conversationId,
+    { requestId, t },
+  );
+  if (foraDoAlcance) return foraDoAlcance;
 
   const { data, error } = await supabase
     .from("passagens_de_atendimento")

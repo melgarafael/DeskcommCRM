@@ -205,6 +205,44 @@ it("sandbox percorre flush, compaction, RAG, loop e fechamento com zero mutaçã
     ).rows,
   ).toEqual([{ job_id: null }]);
 });
+// #4951 — o teste do agente com contato cadastrado: `contactId` real, sem conversa.
+// A prévia lê o contato e não escreve nada dele; a janela de mensagens vem do
+// cenário (sem isso, o canal com janela de 24h vetava toda resposta do teste).
+it("sandbox com contato cadastrado: zero mutação no contato e janela do cenário", async () => {
+  const f = await replyFixture(pool);
+  await kb(f);
+  const agent = (await loadAgentVersionConfig(pool, f.org, f.agent, f.version))!;
+  const d = deps([]);
+  delete d.knobs.compaction;
+  const result = newPreviewResult();
+  const context = scenarioContext([
+    { direction: "inbound", body: "Qual o horário?", sent_at: new Date().toISOString() },
+  ]);
+  context.context.lead_id = f.contact;
+  const atividades = async () =>
+    (
+      await pool.query(
+        "select count(*)::int n from crm_lead_activities where organization_id=$1",
+        [f.org],
+      )
+    ).rows[0].n;
+  const before = await clientState(f.org),
+    atividadesAntes = await atividades();
+  await runAgentPreview(d, pool, {
+    kind: "sandbox",
+    organizationId: f.org,
+    runId: randomUUID(),
+    agent,
+    contactId: f.contact,
+    channelId: f.channel,
+    context,
+    result,
+  });
+  expect(await clientState(f.org)).toEqual(before);
+  expect(await atividades()).toBe(atividadesAntes);
+  expect(result.restrictions).toContain("contact_state_is_scenario");
+  expect(result.candidates).toHaveLength(1);
+});
 it("assistência sob demanda instala fronteira original antes de ler checkpoint", async () => {
   const f = await replyFixture(pool);
   await kb(f);

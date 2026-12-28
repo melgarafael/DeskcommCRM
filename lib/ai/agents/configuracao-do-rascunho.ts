@@ -80,7 +80,7 @@ export function aplicarConfiguracoes(base: LinhaDaVersao, c: ConfiguracoesDoRasc
       return {
         ok: false,
         motivo: "ferramenta_so_do_administrador",
-        mensagem: `These tools are for the administrator only and cannot be given to an assistant: ${doAdministrador.join(", ")}.`,
+        mensagem: `These tools are operated by a person who administers or manages the company, through a connected app, and cannot be given to an assistant: ${doAdministrador.join(", ")}.`,
       };
     }
     const remover = new Set(c.ferramentas_remover ?? []);

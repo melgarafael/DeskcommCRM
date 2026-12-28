@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { sql } from "./gov-helpers";
@@ -236,5 +239,178 @@ describe("a marca cobre todos os telefones da ficha (migration 9241)", () => {
       select public.fn_lgpd_cascade_redact_contact('${ORG_C}', '${EXTRA_REPETE_PRINCIPAL}', gen_random_uuid());
     `);
     expect(marcasDe(ORG_C)).toBe("5");
+  });
+});
+
+describe("a marca cobre o e-mail, o telefone sem DDI e responde desde quando (migration 9762)", () => {
+  const ORG_E = "0741a000-0000-4000-8000-00000000000e";
+  const ORG_F = "0741a000-0000-4000-8000-00000000000f";
+  const COM_EMAIL = "0741a000-2222-4000-8000-000000000008";
+  const MESMO_EMAIL_EM_F = "0741a000-2222-4000-8000-000000000009";
+
+  function desde(org: string, referencia: string, telefone: string | null, email: string | null): string {
+    const t = telefone === null ? "null" : `'${telefone}'`;
+    const e = email === null ? "null" : `'${email}'`;
+    return sql(`select public.fn_lgpd_titular_apagado_desde('${org}', ${referencia}, ${t}, ${e});`);
+  }
+
+  beforeAll(() => {
+    sql(`
+      insert into public.organizations (id, slug, legal_name, display_name) values
+        ('${ORG_E}', 'marca-apagamento-e', 'Marca E', 'Marca E'),
+        ('${ORG_F}', 'marca-apagamento-f', 'Marca F', 'Marca F')
+        on conflict (id) do nothing;
+      insert into public.contacts (id, organization_id, name, phone_number, email) values
+        ('${COM_EMAIL}', '${ORG_E}', 'Bia Email', '+5511955443322', 'Bia.Email@Exemplo.com'),
+        ('${MESMO_EMAIL_EM_F}', '${ORG_F}', 'Bia em F', null, 'bia.email@exemplo.com')
+        on conflict (id) do nothing;
+    `);
+    sql(`select public.fn_lgpd_cascade_redact_contact('${ORG_E}', '${COM_EMAIL}', gen_random_uuid());`);
+  });
+
+  it("uma marca pelo telefone e uma pelo e-mail, sem nenhum dos dois em claro", () => {
+    expect(marcasDe(ORG_E)).toBe("2");
+    expect(
+      sql(`
+        select count(marca_email) = 1 and count(marca_telefone) = 1
+           and bool_and(position(convert_to('bia.email', 'UTF8') in coalesce(marca_email, ''::bytea)) = 0)
+          from public.lgpd_marcas_de_apagamento where organization_id = '${ORG_E}';
+      `),
+    ).toBe("t");
+  });
+
+  it("o e-mail casa sem caixa e sem espaço; outro e-mail e outra empresa não", () => {
+    expect(desde(ORG_E, "null", null, "  BIA.EMAIL@exemplo.com ")).toBe("t");
+    expect(desde(ORG_E, "null", null, "bia.email2@exemplo.com")).toBe("f");
+    expect(desde(ORG_F, "null", null, "bia.email@exemplo.com")).toBe("f");
+  });
+
+  it("o telefone sem DDI (o ddd+number da Yampi) casa, com ou sem máscara", () => {
+    expect(desde(ORG_E, "null", "11955443322", null)).toBe("t");
+    expect(desde(ORG_E, "null", "(11) 95544-3322", null)).toBe("t");
+    expect(desde(ORG_E, "null", "+5511955443322", null)).toBe("t");
+    expect(desde(ORG_E, "null", "11955443323", null)).toBe("f");
+  });
+
+  it("a data da marca é o fim do dia em UTC, e a pergunta compara com >=", () => {
+    expect(
+      sql(`
+        select bool_and(created_at = date_trunc('day', now(), 'UTC') + interval '1 day')
+          from public.lgpd_marcas_de_apagamento where organization_id = '${ORG_E}';
+      `),
+    ).toBe("t");
+    // Aviso de antes, do próprio dia (falha fechada) e do fim exato do dia: anterior.
+    expect(desde(ORG_E, "now() - interval '30 days'", "11955443322", null)).toBe("t");
+    expect(desde(ORG_E, "now() + interval '1 minute'", null, "bia.email@exemplo.com")).toBe("t");
+    expect(desde(ORG_E, "date_trunc('day', now(), 'UTC') + interval '1 day'", "11955443322", null)).toBe("t");
+    // Aviso do dia seguinte: compra nova.
+    expect(desde(ORG_E, "date_trunc('day', now(), 'UTC') + interval '1 day 1 second'", "11955443322", null)).toBe("f");
+  });
+
+  it("a anonimização trava a organização ANTES de alterar a ficha", () => {
+    expect(
+      sql(`
+        select tgtype & 2 = 2 from pg_trigger
+         where tgname = 'trg_lgpd_trava_marca_de_apagamento' and tgrelid = 'public.contacts'::regclass;
+      `),
+    ).toBe("t");
+  });
+
+  it("as funções novas são só do servidor: nem anon nem authenticated as executam", () => {
+    const funcoes = [
+      "public.fn_lgpd_titular_apagado_desde(uuid,timestamptz,text,text)",
+      "public.fn_lgpd_criar_contato_fora_da_marca(uuid,timestamptz,text,text,text,text,jsonb)",
+      "public.fn_yampi_gravar_pedido(uuid,text,timestamptz,text,text,uuid,jsonb,jsonb)",
+      "public.fn_lgpd_telefone_da_marca(text)",
+      "public.fn_lgpd_chave_da_marca(uuid)",
+    ];
+    for (const f of funcoes) {
+      expect(
+        sql(`
+          select not has_function_privilege('anon', '${f}', 'EXECUTE')
+             and not has_function_privilege('authenticated', '${f}', 'EXECUTE')
+             and has_function_privilege('service_role', '${f}', 'EXECUTE');
+        `),
+      ).toBe("t");
+    }
+    for (const f of ["public.fn_lgpd_trava_marca_de_apagamento()", "public.fn_lgpd_guardar_marca_de_apagamento()"]) {
+      expect(
+        sql(`
+          select not has_function_privilege('anon', '${f}', 'EXECUTE')
+             and not has_function_privilege('authenticated', '${f}', 'EXECUTE');
+        `),
+      ).toBe("t");
+    }
+  });
+});
+
+describe("pedido de quem foi anonimizado não guarda rastreio (migration 9762)", () => {
+  const ORG_G = "0741a000-0000-4000-8000-000000000010";
+  const DONO_DO_PEDIDO = "0741a000-2222-4000-8000-000000000010";
+
+  it("a cascata, sozinha, zera a coluna e tira tracking_code e tracking_url do payload", () => {
+    sql(`
+      insert into public.organizations (id, slug, legal_name, display_name)
+        values ('${ORG_G}', 'marca-apagamento-g', 'Marca G', 'Marca G') on conflict (id) do nothing;
+      insert into public.contacts (id, organization_id, name, phone_number)
+        values ('${DONO_DO_PEDIDO}', '${ORG_G}', 'Dono do Pedido', '+5511955000010') on conflict (id) do nothing;
+      insert into public.orders (organization_id, external_id, external_provider, contact_id, status, total_cents, ordered_at, tracking_code, payload)
+        values ('${ORG_G}', 'rastreio-1', 'nuvemshop', '${DONO_DO_PEDIDO}', 'shipped', 1000, now(), 'BR0010SP',
+                '{"number":"10","tracking_code":"BR0010SP","tracking_url":"https://rastreio.exemplo/BR0010SP"}');
+    `);
+    sql(`select public.fn_lgpd_cascade_redact_contact('${ORG_G}', '${DONO_DO_PEDIDO}', gen_random_uuid());`);
+    expect(
+      sql(`
+        select is_anonymized and tracking_code is null
+           and not (payload ? 'tracking_code') and not (payload ? 'tracking_url')
+           and payload->>'number' = '10'
+          from public.orders where organization_id = '${ORG_G}' and external_id = 'rastreio-1';
+      `),
+    ).toBe("t");
+  });
+
+  it("o gatilho do rastreio não é executável por ninguém de fora", () => {
+    expect(
+      sql(`
+        select not has_function_privilege('anon', 'public.fn_lgpd_pedido_sem_rastreio()', 'EXECUTE')
+           and not has_function_privilege('authenticated', 'public.fn_lgpd_pedido_sem_rastreio()', 'EXECUTE');
+      `),
+    ).toBe("t");
+  });
+});
+
+describe("a limpeza do rastreio dos pedidos que já estavam anonimizados (migration 9762)", () => {
+  const ORG_H = "0741a000-0000-4000-8000-000000000011";
+
+  /** O `update` da limpeza como a migration o traz. */
+  function limpeza(): string {
+    const texto = readFileSync(
+      join(process.cwd(), "supabase", "migrations", "20261218215800_9762_marca_de_apagamento_email_e_data.sql"),
+      "utf8",
+    );
+    const inicio = texto.indexOf("update public.orders\n   set tracking_code");
+    expect(inicio).toBeGreaterThan(-1);
+    return texto.slice(inicio, texto.indexOf(";", inicio) + 1);
+  }
+
+  it("converge sozinha, sem o gatilho: coluna nula e payload sem as chaves de rastreio", () => {
+    // O pedido que já existia antes da migration: gravado sem passar pelo gatilho.
+    sql(`
+      insert into public.organizations (id, slug, legal_name, display_name)
+        values ('${ORG_H}', 'marca-apagamento-h', 'Marca H', 'Marca H') on conflict (id) do nothing;
+      set session_replication_role = replica;
+      insert into public.orders (organization_id, external_id, external_provider, status, total_cents, ordered_at, is_anonymized, tracking_code, payload)
+        values ('${ORG_H}', 'antigo-1', 'nuvemshop', 'shipped', 1000, now(), true, 'BR0011SP',
+                '{"number":"11","tracking_code":"BR0011SP","tracking_url":"https://rastreio.exemplo/BR0011SP"}');
+      set session_replication_role = origin;
+    `);
+    sql(`set session_replication_role = replica; ${limpeza()} set session_replication_role = origin;`);
+    expect(
+      sql(`
+        select tracking_code is null and not (payload ? 'tracking_code') and not (payload ? 'tracking_url')
+               and payload->>'number' = '11'
+          from public.orders where organization_id = '${ORG_H}' and external_id = 'antigo-1';
+      `),
+    ).toBe("t");
   });
 });

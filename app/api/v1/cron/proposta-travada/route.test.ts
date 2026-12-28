@@ -39,40 +39,50 @@ interface LinhaFalsa {
  * `apósSelecionar` roda DEPOIS que a sonda já capturou seu retrato (mas antes
  * do UPDATE) — é o gancho que simula o ack chegando NO MEIO da rodada do cron.
  */
-function bancoFalso(linhas: LinhaFalsa[], apósSelecionar?: () => void, mensagens: Record<string, string> = {}) {
-  const avisos: Array<{ organization_id: string }> = [];
+function bancoFalso(linhas: LinhaFalsa[], apósSelecionar?: () => void, mensagens: Record<string, string> = {}, falharLote?: number) {
+  const avisos: Array<{ organization_id: string; ref_id: string }> = [];
+  const tamanhosMensagens: number[] = [];
+  const tamanhosAtualizacao: number[] = [];
   const admin = {
     from: (tabela: string) => {
       if (tabela === "messages") {
         return {
           select: () => ({
-            in: async (_c: string, ids: string[]) => ({
-              data: ids.filter((id) => id in mensagens).map((id) => ({ id, status: mensagens[id] })),
-              error: null,
-            }),
+            in: async (_c: string, ids: string[]) => {
+              tamanhosMensagens.push(ids.length);
+              return { data: ids.filter((id) => id in mensagens).map((id) => ({ id, status: mensagens[id] })), error: null };
+            },
           }),
         };
       }
       if (tabela === "crm_proposals") {
         return {
-          select: () => ({
-            eq: (_c: string, _v: string) => ({
-              lt: () => ({
-                limit: async () => {
-                  const retrato = linhas
-                    .filter((l) => l.status === "enviando")
-                    .map((l) => ({ id: l.id, organization_id: l.organization_id, message_id: l.message_id ?? null }));
-                  apósSelecionar?.();
-                  return { data: retrato, error: null };
-                },
-              }),
-            }),
-          }),
+          select: () => {
+            let cursor: string | null = null;
+            const consulta = {
+              eq: () => consulta,
+              lt: () => consulta,
+              order: () => consulta,
+              gt: (_coluna: string, id: string) => { cursor = id; return consulta; },
+              limit: async (max: number) => {
+                const retrato = linhas
+                  .filter((l) => l.status === "enviando" && (cursor === null || l.id > cursor))
+                  .sort((a, b) => a.id.localeCompare(b.id))
+                  .slice(0, max)
+                  .map((l) => ({ id: l.id, organization_id: l.organization_id, message_id: l.message_id ?? null }));
+                apósSelecionar?.();
+                return { data: retrato, error: null };
+              },
+            };
+            return consulta;
+          },
           update: (_dados: unknown) => ({
             in: (_c: string, ids: string[]) => ({
               eq: (campo: string, valor: string) => ({
                 select: async () => {
                   if (campo !== "status" || valor !== "enviando") throw new Error("UPDATE sem a trava .eq('status','enviando')");
+                  tamanhosAtualizacao.push(ids.length);
+                  if (tamanhosAtualizacao.length === falharLote) return { data: null, error: { message: "write failed" } };
                   const alvo = linhas.filter((l) => ids.includes(l.id) && l.status === "enviando");
                   for (const l of alvo) l.status = "rascunho";
                   return { data: alvo.map((l) => ({ id: l.id })), error: null };
@@ -83,12 +93,12 @@ function bancoFalso(linhas: LinhaFalsa[], apósSelecionar?: () => void, mensagen
         };
       }
       if (tabela === "agent_inbox_items") {
-        return { insert: async (linha: { organization_id: string }) => { avisos.push(linha); return { error: null }; } };
+        return { insert: async (linha: { organization_id: string; ref_id: string }) => { avisos.push(linha); return { error: null }; } };
       }
       throw new Error(`tabela inesperada: ${tabela}`);
     },
   };
-  return { admin: admin as never, avisos, linhas };
+  return { admin: admin as never, avisos, linhas, tamanhosMensagens, tamanhosAtualizacao };
 }
 
 describe("recuperarPropostasTravadas", () => {
@@ -146,6 +156,61 @@ describe("recuperarPropostasTravadas", () => {
     expect(linhas[0]!.status).toBe("rascunho");
   });
 
+  it("reaches a stuck proposal behind a full batch of still-queued messages", async () => {
+    const linhas: LinhaFalsa[] = Array.from({ length: 500 }, (_, i) => ({
+      id: `a-${String(i).padStart(3, "0")}`, organization_id: "org-1", status: "enviando", message_id: `msg-${i}`,
+    }));
+    const mensagens = Object.fromEntries(linhas.map((l) => [l.message_id!, "queued"]));
+    linhas.push({ id: "z-stuck", organization_id: "org-1", status: "enviando" });
+    const { admin, avisos, tamanhosMensagens } = bancoFalso(linhas, undefined, mensagens);
+
+    const result = await recuperarPropostasTravadas(admin, new Date(), "req-1", async () => true);
+    expect(result).toEqual({ scanned: 501, revertidas: 1, organizations: 1 });
+    expect(linhas[500]!.status).toBe("rascunho");
+    expect(linhas.slice(0, 500).every((l) => l.status === "enviando")).toBe(true);
+    expect(Math.max(...tamanhosMensagens)).toBeLessThanOrEqual(100);
+    expect(avisos).toHaveLength(1);
+  });
+
+  it("does not let a disabled organization consume the other organization's recovery budget", async () => {
+    const linhas: LinhaFalsa[] = Array.from({ length: 500 }, (_, i) => ({
+      id: `a-${String(i).padStart(3, "0")}`, organization_id: "org-disabled", status: "enviando",
+    }));
+    linhas.push({ id: "z-stuck", organization_id: "org-enabled", status: "enviando" });
+    const { admin, avisos } = bancoFalso(linhas);
+    const permitida = vi.fn(async (org: string) => org === "org-enabled");
+
+    const result = await recuperarPropostasTravadas(admin, new Date(), "req-1", permitida);
+    expect(result).toEqual({ scanned: 501, revertidas: 1, organizations: 1 });
+    expect(linhas[500]!.status).toBe("rascunho");
+    expect(permitida).toHaveBeenCalledTimes(2);
+    expect(avisos.map((a) => a.organization_id)).toEqual(["org-enabled"]);
+  });
+
+  it("caps recoveries per sweep and bounds writes while issuing one notice per organization", async () => {
+    const linhas: LinhaFalsa[] = Array.from({ length: 501 }, (_, i) => ({
+      id: `a-${String(i).padStart(3, "0")}`, organization_id: "org-1", status: "enviando",
+    }));
+    const { admin, avisos, tamanhosAtualizacao } = bancoFalso(linhas);
+    const result = await recuperarPropostasTravadas(admin, new Date(), "req-1", async () => true);
+    expect(result).toEqual({ scanned: 500, revertidas: 500, organizations: 1 });
+    expect(linhas[500]!.status).toBe("enviando");
+    expect(tamanhosAtualizacao).toEqual([100, 100, 100, 100, 100]);
+    expect(avisos).toHaveLength(1);
+  });
+
+  it("counts only successful writes and links the notice to an actually recovered proposal", async () => {
+    const linhas: LinhaFalsa[] = Array.from({ length: 101 }, (_, i) => ({
+      id: `a-${String(i).padStart(3, "0")}`, organization_id: "org-1", status: "enviando",
+    }));
+    const { admin, avisos } = bancoFalso(linhas, undefined, {}, 1);
+    const result = await recuperarPropostasTravadas(admin, new Date(), "req-1", async () => true);
+    expect(result).toEqual({ scanned: 101, revertidas: 1, organizations: 1 });
+    expect(linhas.slice(0, 100).every((l) => l.status === "enviando")).toBe(true);
+    expect(avisos[0]).toMatchObject({ ref_id: "a-100" });
+    expect(linhas[100]!.status).toBe("rascunho");
+  });
+
   it("sem message_id (processo morreu antes de enviar): reverte normalmente", async () => {
     const linhas: LinhaFalsa[] = [{ id: "prop-1", organization_id: "org-1", status: "enviando", message_id: null }];
     const { admin } = bancoFalso(linhas);
@@ -188,6 +253,8 @@ function adminDaRodada(cena: Cena) {
     lidas.push(tabela);
     const filtros: Record<string, unknown> = {};
     let escrita: Record<string, unknown> | null = null;
+    let cursor: string | null = null;
+    let limite = Infinity;
 
     const resolver = (): { data: unknown; error: unknown } => {
       if (tabela === "platform_config") {
@@ -215,7 +282,7 @@ function adminDaRodada(cena: Cena) {
           return { data: alvo.map((id) => ({ id })), error: null };
         }
         return {
-          data: (cena.presas ?? []).filter((p) => estado.get(p.id) === "enviando"),
+          data: (cena.presas ?? []).filter((p) => estado.get(p.id) === "enviando" && (cursor === null || p.id > cursor)).sort((a, b) => a.id.localeCompare(b.id)).slice(0, limite),
           error: null,
         };
       }
@@ -227,8 +294,9 @@ function adminDaRodada(cena: Cena) {
     api.select = devolver;
     api.not = devolver;
     api.lt = devolver;
-    api.limit = devolver;
+    api.limit = (max: number) => { limite = max; return api; };
     api.order = devolver;
+    api.gt = (_coluna: string, id: string) => { cursor = id; return api; };
     api.in = (coluna: string, valor: unknown) => {
       filtros[coluna] = valor;
       return api;

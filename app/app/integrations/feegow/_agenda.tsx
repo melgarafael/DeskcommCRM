@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Panel, Pick } from "../_ui";
 import { Input } from "@/components/ui/input";
 import { useT } from "@/hooks/i18n/useT";
+import { nomeDaSituacao } from "@/lib/feegow/situacoes";
 
 type Agenda = {
   situacoes?: { id: number; status: string }[];
@@ -226,7 +227,8 @@ export function AgendaFeegow({
                   {consulta.dados.agenda.consultas.map((item) => (
                     <li key={item.agendamento_id} className="py-2">
                       {item.horario.slice(0, 5)} · {t("Protocolo")} {item.agendamento_id} ·{" "}
-                      {t("Situação")} {item.status_id}
+                      {nomeDaSituacao(item.status_id, consulta.dados.situacoes) ??
+                        `${t("Situação")} ${item.status_id}`}
                     </li>
                   ))}
                 </ul>

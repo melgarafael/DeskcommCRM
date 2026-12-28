@@ -81,6 +81,17 @@ function texto(valor: unknown): string | null {
   return typeof valor === "string" && valor.trim() ? valor : null;
 }
 
+/**
+ * A passagem em si, exportada para o consumidor do cliente que volta
+ * (`cliente-que-volta.handler.ts`): o negócio da retomada NASCE na etapa (evento
+ * `lead.created`, sem `lead.stage_changed`), então este consumidor, que escuta só
+ * o movimento, nunca é acionado por ele. Quem chama monta a linha com
+ * `payload.to_stage_id`.
+ */
+export async function passarConversaParaOAgenteDaEtapa(row: EventRow): Promise<HandlerResult> {
+  return handle(row);
+}
+
 async function handle(row: EventRow): Promise<HandlerResult> {
   const leadId = row.entity_id;
   const etapaId = texto(row.payload?.to_stage_id);

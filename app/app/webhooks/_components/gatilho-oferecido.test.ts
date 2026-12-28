@@ -12,7 +12,7 @@
 import { describe, expect, it } from "vitest";
 
 import { TRIGGER_EVENTS } from "@/lib/schemas/webhooks";
-import { CAPACIDADE_DO_GATILHO, gatilhoOferecido } from "./labels";
+import { CAPACIDADE_DO_GATILHO, gatilhoOferecido, MODULO_DO_GATILHO } from "./labels";
 
 describe("gatilhoOferecido", () => {
   it("sem telefonia, a ligação perdida não aparece", () => {
@@ -29,6 +29,13 @@ describe("gatilhoOferecido", () => {
     expect(gatilhoOferecido("voice_call.missed", [], "voice_call.missed")).toBe(true);
   });
 
+  it("sem módulo yampi, os gatilhos de checkout não aparecem; com módulo yampi, aparecem", () => {
+    expect(gatilhoOferecido("order.created", [], undefined, [])).toBe(false);
+    expect(gatilhoOferecido("cart.abandoned", [], undefined, [])).toBe(false);
+    expect(gatilhoOferecido("order.created", [], undefined, ["yampi"])).toBe(true);
+    expect(gatilhoOferecido("cart.abandoned", [], "cart.abandoned", [])).toBe(true);
+  });
+
   it("#4075 — sem conta social conectada, o comentário do Instagram não aparece", () => {
     expect(gatilhoOferecido("instagram.comment", [])).toBe(false);
     expect(gatilhoOferecido("instagram.comment", ["telefonia"])).toBe(false);
@@ -43,12 +50,14 @@ describe("gatilhoOferecido", () => {
     expect(gatilhoOferecido("hotelaria.checkin", [], "hotelaria.checkin")).toBe(true);
   });
 
-  it("os gatilhos sem capacidade aparecem para todo mundo", () => {
-    // A lista dos que TÊM capacidade é a própria tabela — os de cima e os da
-    // hotelaria. Gatilho novo sem capacidade continua sendo de todo mundo.
-    const outros = TRIGGER_EVENTS.filter((ev) => !CAPACIDADE_DO_GATILHO[ev]);
+  it("os gatilhos sem capacidade nem módulo aparecem para todo mundo", () => {
+    // A lista dos que TÊM capacidade ou módulo é a própria tabela — os de cima,
+    // os da hotelaria e os da Yampi. Gatilho novo sem nenhum dos dois continua
+    // sendo de todo mundo.
+    const outros = TRIGGER_EVENTS.filter((ev) => !CAPACIDADE_DO_GATILHO[ev] && !MODULO_DO_GATILHO[ev]);
     expect(outros).toContain("lead.created");
     expect(outros).not.toContain("voice_call.missed");
+    expect(outros).not.toContain("order.created");
     for (const ev of outros) expect(gatilhoOferecido(ev, [])).toBe(true);
   });
 });

@@ -29,6 +29,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 import { AgendaClient } from "@/app/app/agenda/_client";
 import type { Agendamento, Pessoa } from "@/components/agenda/tipos";
+import type { AgendaExterna } from "@/lib/agenda/agenda-externa";
 
 const estado = vi.hoisted(() => ({
   pessoas: [] as Array<{ id: string; nome: string; trilha: number }>,
@@ -243,18 +244,20 @@ function montar({
   agendamentos = AGENDAMENTOS,
   podeMarcar = true,
   tipos = TIPOS,
+  agendaExterna = null,
 }: {
   pessoas?: Pessoa[];
   agendamentos?: Agendamento[];
   podeMarcar?: boolean;
   tipos?: TipoDaTela[];
+  agendaExterna?: AgendaExterna | null;
 } = {}) {
   estado.pessoas = pessoas.map((p) => ({ id: p.id, nome: p.nome, trilha: p.trilha }));
   estado.vivos = agendamentos;
   const cliente = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  return render(arvore(cliente, agendamentos, podeMarcar, tipos));
+  return render(arvore(cliente, agendamentos, podeMarcar, tipos, agendaExterna));
 }
 
 function arvore(
@@ -262,6 +265,7 @@ function arvore(
   agendamentos: Agendamento[],
   podeMarcar: boolean,
   tipos: TipoDaTela[] = TIPOS,
+  agendaExterna: AgendaExterna | null = null,
 ) {
   return (
     <QueryClientProvider client={cliente}>
@@ -275,6 +279,7 @@ function arvore(
         tiposIniciais={tipos}
         agendamentosIniciais={agendamentos}
         podeMarcar={podeMarcar}
+        agendaExterna={agendaExterna}
       />
     </QueryClientProvider>
   );
@@ -284,6 +289,23 @@ async function abrirQuadro() {
   await userEvent.click(screen.getByTestId("visao-quadro"));
   return screen.getByTestId("quadro-por-profissional");
 }
+
+it("o painel aberto pelo histórico orienta para o Feegow sem consultar vagas locais", async () => {
+  const consultaFicticia = {
+    ...AGENDAMENTOS[0]!,
+    tipoId: TIPOS[0]!.id,
+    comeca: new Date(Date.now() + 86_400_000).toISOString(),
+    termina: new Date(Date.now() + 86_400_000 + 1_800_000).toISOString(),
+  };
+  montar({ agendamentos: [consultaFicticia], podeMarcar: false, agendaExterna: "feegow" });
+
+  await userEvent.click(screen.getByRole("button", { name: "Remarcar" }));
+
+  const painel = screen.getByRole("dialog");
+  expect(painel).toHaveTextContent("Os horários desta clínica ficam no Feegow.");
+  expect(screen.queryByTestId("painel-stub")).not.toBeInTheDocument();
+  expect(estado.consultas.every((filtro) => filtro === null)).toBe(true);
+});
 
 describe("Quadro por profissional — uma visão da mesma agenda", () => {
   it("'Quadro' está no alternador e desenha uma linha por profissional", async () => {

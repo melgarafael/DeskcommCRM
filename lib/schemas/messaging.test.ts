@@ -20,6 +20,28 @@ describe("sendMessageSchema", () => {
     if (r.success) expect(r.data.type).toBe("text"); // default
   });
 
+  it.each([
+    "image/jpeg", "IMAGE/PNG", "image/svg+xml", "application/pdf", "application/pdf;charset=binary",
+    "audio/ogg;codecs=opus", "audio/ogg; codecs=opus", "video/mp4", "application/octet-stream", "", undefined,
+  ])("aceita media_mime %j e entrega como veio", (media_mime) => {
+    const r = sendMessageSchema.safeParse({
+      conversation_id: "11111111-1111-4111-8111-111111111111", body: "olá", media_mime,
+    });
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.media_mime).toBe(media_mime);
+  });
+
+  it.each(["audio/ogg,image/png", "audio/ogg;codecs=opus,image/png", "image/png image/jpeg", "image/png\n", "jpg"])(
+    "recusa media_mime fora da forma tipo/subtipo: %j",
+    (media_mime) => {
+      const r = sendMessageSchema.safeParse({
+        conversation_id: "11111111-1111-4111-8111-111111111111", body: "olá", media_mime,
+      });
+      expect(r.success).toBe(false);
+      if (!r.success) expect(r.error.issues[0]!.path).toEqual(["media_mime"]);
+    },
+  );
+
   it("rejeita payload sem body e sem media_url", () => {
     const r = sendMessageSchema.safeParse({
       conversation_id: "11111111-1111-4111-8111-111111111111",
@@ -67,6 +89,30 @@ describe("sendMessageSchema", () => {
       media_url: "https://cdn.example.com/foo.jpg",
     });
     expect(r.success).toBe(true);
+  });
+
+  it("aceita sem_assinatura opcional sem criar default", () => {
+    const sem = sendMessageSchema.safeParse({
+      conversation_id: "11111111-1111-4111-8111-111111111111",
+      body: "oi",
+    });
+    expect(sem.success).toBe(true);
+    if (sem.success) expect(Object.prototype.hasOwnProperty.call(sem.data, "sem_assinatura")).toBe(false);
+
+    const com = sendMessageSchema.safeParse({
+      conversation_id: "11111111-1111-4111-8111-111111111111",
+      body: "oi",
+      sem_assinatura: true,
+    });
+    expect(com.success).toBe(true);
+    if (com.success) expect(com.data.sem_assinatura).toBe(true);
+
+    const invalido = sendMessageSchema.safeParse({
+      conversation_id: "11111111-1111-4111-8111-111111111111",
+      body: "oi",
+      sem_assinatura: "sim",
+    });
+    expect(invalido.success).toBe(false);
   });
 
   it("rejeita body acima do limite de 4096", () => {

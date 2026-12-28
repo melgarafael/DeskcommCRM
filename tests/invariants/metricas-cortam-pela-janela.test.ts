@@ -531,7 +531,7 @@ describe("#2514 — o recorte antes do lateral", () => {
   }, 60_000);
 
   it.each([["fn_attendant_metrics"], ["fn_channel_metrics"]])(
-    "%s: janela de 1 dia varre menos messages que janela de 90 e custa menos",
+    "%s: janela de 1 dia varre menos messages que janela de 90",
     (func) => {
       const curto = medir(func, ORG_VOLUME, VOLUME_DE_CURTO, VOLUME_ATE_CURTO);
       const longo = medir(func, ORG_VOLUME, VOLUME_DE, VOLUME_ATE);
@@ -554,7 +554,9 @@ describe("#2514 — o recorte antes do lateral", () => {
         curto.scans,
         `janela curta varreu messages ${curto.scans} vezes e a longa ${longo.scans} — o recorte não entrou antes do lateral`,
       ).toBeLessThan(longo.scans);
-      expect(curto.ms).toBeLessThan(longo.ms);
+      // Tempo de execução fica só no log: num runner compartilhado ele oscila mais que a
+      // diferença entre as janelas (68,3 ms contra 51,8 ms já reprovou o corte de versão).
+      // Quem prova o recorte é a contagem de varreduras acima, que é determinística.
     },
     60_000,
   );

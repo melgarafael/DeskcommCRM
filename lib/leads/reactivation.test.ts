@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
-import { venceReativacoes } from "./reactivation";
+import { encerraPropostaDeReativacao, venceReativacoes } from "./reactivation";
 
 vi.mock("@/lib/leads/activity-emitter", () => ({
   emitLeadActivity: vi.fn().mockResolvedValue({ ok: true }),
@@ -397,5 +397,92 @@ describe("venceReativacoes", () => {
       expect.objectContaining({ leadId: LEAD_1, type: "reactivation_expired" }),
       expect.objectContaining({ leadId: LEAD_2, type: "reactivation_expired" }),
     ]);
+  });
+});
+
+// ── A PROPOSTA VIVA ENCERRA PELO MOVIMENTO DO NEGÓCIO (#6517) ────────────────
+//
+// O vencimento já não alarma sobre negócio fechado; esta cerca é a outra ponta:
+// quando o negócio volta a andar (`lead_reactivated`) ou é fechado, a proposta
+// `pending` é encerrada NA HORA — some do card e não chega a vencer.
+describe("encerraPropostaDeReativacao", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("encerra a proposta viva do negócio — sem item na Central e sem outra linha na timeline", async () => {
+    const emitMock = vi.mocked(emitLeadActivity);
+    const updates: Array<{ payload: Record<string, unknown>; filtros: Array<[string, unknown]> }> =
+      [];
+    const inseriu: string[] = [];
+    const client = {
+      from(tabela: string) {
+        if (tabela === "crm_lead_reactivations") {
+          return {
+            update: (payload: Record<string, unknown>) => {
+              const filtros: Array<[string, unknown]> = [];
+              const builder = {
+                eq: (coluna: string, valor: unknown) => {
+                  filtros.push([coluna, valor]);
+                  return builder;
+                },
+                select: async (_colunas: string) => {
+                  updates.push({ payload, filtros });
+                  return { data: [{ id: PROP_1 }], error: null };
+                },
+              };
+              return builder;
+            },
+          };
+        }
+        inseriu.push(tabela);
+        throw new Error(`Tabela inesperada no mock: ${tabela}`);
+      },
+    } as unknown as SupabaseClient;
+
+    const encerrou = await encerraPropostaDeReativacao(client, {
+      organizationId: ORG,
+      leadId: LEAD_1,
+      now: new Date("2026-01-02T00:00:00Z"),
+    });
+
+    expect(encerrou).toBe(true);
+    // `expired` é o status de encerramento que o CHECK da tabela já aceita;
+    // `decided_at` é obrigatório para qualquer status não-pendente.
+    expect(updates).toEqual([
+      {
+        payload: { status: "expired", decided_at: "2026-01-02T00:00:00.000Z" },
+        filtros: [
+          ["organization_id", ORG],
+          ["lead_id", LEAD_1],
+          ["status", "pending"],
+        ],
+      },
+    ]);
+    // O movimento que encerra a proposta já tem a SUA linha (lead_reactivated ou
+    // demand_closed): encerrar não emite atividade nem abre item de caixa.
+    expect(emitMock).not.toHaveBeenCalled();
+    expect(inseriu).toEqual([]);
+  });
+
+  it("não devolve true quando não havia proposta viva para encerrar", async () => {
+    const client = {
+      from() {
+        const builder = {
+          update: () => builder,
+          eq: () => builder,
+          select: async () => ({ data: [], error: null }),
+        };
+        return builder;
+      },
+    } as unknown as SupabaseClient;
+
+    const encerrou = await encerraPropostaDeReativacao(client, {
+      organizationId: ORG,
+      leadId: LEAD_1,
+      now: new Date("2026-01-02T00:00:00Z"),
+    });
+
+    expect(encerrou).toBe(false);
   });
 });

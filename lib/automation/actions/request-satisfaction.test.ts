@@ -110,6 +110,10 @@ function bancoFalso(tabelas: Record<string, Linha[]>, opcoes: { pedidoDuplicado?
         filtros.push((l) => l[c] === v);
         return q;
       },
+      lt: (c: string, v: string) => {
+        filtros.push((l) => String(l[c]) < v);
+        return q;
+      },
       is: (c: string, v: unknown) => {
         filtros.push((l) => (l[c] ?? null) === v);
         return q;

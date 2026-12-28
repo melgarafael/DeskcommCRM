@@ -43,7 +43,9 @@ import { extrairAtribuicaoMeta } from "../atribuicao-de-anuncio-oficial";
 import { aplicarEfeitosPosEntrada, aplicarOptOutPendente } from "../pos-entrada";
 import { encontrarContatoPorTelefone, encontrarContatoPorTelefoneComAnonimizacao } from "../contato-por-telefone";
 import { marcarConversaComMensagem } from "../marcar-conversa";
-import { gravarReacaoDeMensagem } from "../reacao";
+import { gravarReacaoDeMensagem, type DesfechoDaReacao } from "../reacao";
+import { lerReacaoAbreTurno, reacaoQualificaContraAlvo } from "@/lib/agent-engine/agent/reacao-abre-turno";
+import { opcaoDoAgenteDaConversaCom, type AgenteComVersao } from "@/lib/escalacao/retomada-ao-devolver";
 import { canonicalPhoneBR, phoneLookupVariants } from "../phone-variants";
 import type { ChannelTenantScope } from "../types";
 import { nomeDeArquivoLimpo } from "@/lib/messaging/media/nome-de-arquivo";
@@ -1048,9 +1050,154 @@ export async function ingestMetaReaction(
   // `gravada` e `removida` são a mesma entrega vista pelos dois lados. A
   // remoção apagou uma linha, então não há `messageId` a reportar — `""` é o
   // valor que o chamador já trata como "sem mensagem" nos outros caminhos.
+  if (desfecho.status === "gravada" && e.emoji) {
+    await abrirTurnoDaReacaoSeLigado(admin, orgId, sessao.id, desfecho);
+  }
   return {
     status: "ingested",
     messageId: desfecho.status === "gravada" ? (desfecho.messageId ?? "") : "",
     conversationId: desfecho.conversationId,
   };
+}
+
+/**
+ * #6519 — com a opção do agente ligada, a reação à ÚLTIMA mensagem do agente
+ * (IA) abre um turno como se fosse um texto. Nada aqui pode derrubar a
+ * ingestão: a reação já está gravada e a falha de leitura vira log.
+ *
+ * A decisão é toda fail-closed: sem alvo legível, alvo que não é outbound da
+ * IA, alvo que não é a última mensagem enviada, ou agente que não atende esta
+ * conversa/está assistido ⇒ fica só o registro, o comportamento de antes.
+ */
+async function abrirTurnoDaReacaoSeLigado(
+  admin: Admin,
+  orgId: string,
+  sessionId: string,
+  desfecho: Extract<DesfechoDaReacao, { status: "gravada" }>,
+): Promise<void> {
+  const alvo = desfecho.alvo;
+  if (!desfecho.messageId || !alvo || !desfecho.contactId) return;
+  if (alvo.direction !== "outbound" || alvo.sentVia !== "ai" || alvo.type === "reaction") return;
+  try {
+    const { data: ultima, error: erroUltima } = await admin
+      .from("messages")
+      .select("id")
+      .eq("organization_id", orgId)
+      .eq("conversation_id", desfecho.conversationId)
+      .eq("direction", "outbound")
+      .neq("type", "reaction")
+      .order("sent_at", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (erroUltima) throw new Error(erroUltima.message ?? "erro");
+    const ultimoEnviadoId = (ultima as { id?: string } | null)?.id ?? null;
+    if (!reacaoQualificaContraAlvo(alvo, ultimoEnviadoId)) return;
+
+    const { data: conversa, error: erroConversa } = await admin
+      .from("conversations")
+      .select("active_ai_agent_id, channel_session_id, status, service_revision, current_demanda_id")
+      .eq("organization_id", orgId)
+      .eq("id", desfecho.conversationId)
+      .maybeSingle();
+    if (erroConversa) throw new Error(erroConversa.message ?? "erro");
+    const c = conversa as {
+      active_ai_agent_id?: string | null;
+      channel_session_id?: string | null;
+      status?: string | null;
+      service_revision?: number | null;
+      current_demanda_id?: string | null;
+    } | null;
+
+    const { data: agentes, error: erroAgentes } = await admin
+      .from("ai_agents")
+      .select(
+        "id, channel, kind, is_active, paused_at, operation_mode, published_version_id, archived_at, priority, created_at, " +
+          "versao:ai_agent_versions!ai_agents_published_version_id_fkey(status, channel_session_id, trigger_config)",
+      )
+      .eq("organization_id", orgId)
+      .is("archived_at", null);
+    if (erroAgentes) throw new Error(erroAgentes.message ?? "erro");
+
+    const ligada = opcaoDoAgenteDaConversaCom(
+      (agentes ?? []) as unknown as AgenteComVersao[],
+      { channelSessionId: c?.channel_session_id ?? sessionId, activeAgentId: c?.active_ai_agent_id ?? null },
+      lerReacaoAbreTurno,
+    );
+    if (ligada !== true) return;
+
+    // A FRONTEIRA DO ATENDIMENTO. O `inbound_turn` só roda se a mensagem que o
+    // abriu traz o carimbo do episódio (`fn_job_service_boundary` lê
+    // `messages.service_revision`); sem ele o worker cancela o turno como
+    // `service_boundary_stale` antes do modelo. A recebida de texto ganha o
+    // carimbo do gatilho `fn_demanda_abre_no_inbound`, que pula a reação de
+    // propósito: um gesto não reabre conversa nem abre demanda. Então a reação
+    // que vai abrir turno recebe aqui o carimbo do episódio EM CURSO — o mesmo
+    // que o texto ganha numa conversa aberta — e nunca reabre nada: conversa
+    // encerrada, demanda fechada ou carimbo que não pegou ficam sem turno.
+    //
+    // DECISÃO (#6683): o carimbo dispara `trg_appointment_inbound` (AFTER UPDATE
+    // OF service_revision), e a reação passa a CONTAR COMO RESPOSTA — cancela a
+    // recuperação de quem faltou à consulta com "O cliente respondeu. Revise o
+    // próximo passo.". É de propósito: um 👍 à mensagem do agente é engajamento.
+    // Só a reação que abre turno é carimbada; com a opção desligada, a reação
+    // segue sem carimbo e não cancela nada. O cabeçalho da migration 0684 no
+    // baseline ("o gatilho nunca a vê") ficou desatualizado por isto.
+    if (!c || typeof c.service_revision !== "number" || ["closed", "resolved", "archived"].includes(c.status ?? "")) return;
+    let demandaRevision: number | null = null;
+    if (c.current_demanda_id) {
+      const { data: demanda, error: erroDemanda } = await admin
+        .from("demandas")
+        .select("revision, fechada_em")
+        .eq("organization_id", orgId)
+        .eq("id", c.current_demanda_id)
+        .maybeSingle();
+      if (erroDemanda) throw new Error(erroDemanda.message ?? "erro");
+      const d = demanda as { revision?: number | null; fechada_em?: string | null } | null;
+      if (!d || d.fechada_em || typeof d.revision !== "number") return;
+      demandaRevision = d.revision;
+    }
+    const { data: carimbada, error: erroCarimbo } = await admin
+      .from("messages")
+      .update({
+        service_revision: c.service_revision,
+        demanda_id: c.current_demanda_id ?? null,
+        demanda_revision: demandaRevision,
+      })
+      .eq("organization_id", orgId)
+      .eq("id", desfecho.messageId)
+      .is("service_revision", null)
+      .select("id");
+    if (erroCarimbo) throw new Error(erroCarimbo.message ?? "erro");
+    if (!Array.isArray(carimbada) || carimbada.length !== 1) return;
+
+    const { error } = await admin.rpc("emit_event" as never, {
+      p_event_type: "ai_agent.dispatch_requested",
+      p_entity_kind: "message",
+      p_entity_id: desfecho.messageId,
+      p_payload: {
+        organization_id: orgId,
+        conversation_id: desfecho.conversationId,
+        contact_id: desfecho.contactId,
+        channel_session_id: c?.channel_session_id ?? sessionId,
+        inbound_message_id: desfecho.messageId,
+        reacao: true,
+      },
+      p_metadata: { source: "meta.reaction", request_id: null },
+      p_organization_id: orgId,
+    } as never);
+    if (error) {
+      logger.warn("meta.ingest: emit ai_agent.dispatch_requested da reação falhou", {
+        organization_id: orgId,
+        message_id: desfecho.messageId,
+        detail: error.message.slice(0, 160),
+      });
+    }
+  } catch (err) {
+    logger.warn("meta.ingest: reação não abriu turno — leitura falhou", {
+      organization_id: orgId,
+      message_id: desfecho.messageId,
+      detail: err instanceof Error ? err.message.slice(0, 160) : "unknown",
+    });
+  }
 }

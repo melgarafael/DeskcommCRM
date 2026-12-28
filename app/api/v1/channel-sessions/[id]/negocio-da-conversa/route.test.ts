@@ -33,6 +33,7 @@ const row = {
   id: canal,
   organization_id: org,
   conversa_nova_cria_negocio: false,
+  conversa_pelo_celular_cria_negocio: "na_hora" as "na_hora" | "quando_responder",
 };
 const context = (id = canal) => ({ params: Promise.resolve({ id }) });
 const req = (body: unknown = {}) =>
@@ -99,10 +100,34 @@ describe("#4670 · a opção por conexão pela API da conexão", () => {
     const res = await GET(req(), context());
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toMatchObject({
-      data: { conversa_nova_cria_negocio: false },
+      data: {
+        conversa_nova_cria_negocio: false,
+        conversa_pelo_celular_cria_negocio: "na_hora",
+      },
     });
     // A organização vai no filtro: é o que impede ler a chave da vizinha.
     expect(filters.organization_id).toBe(org);
+  });
+
+  it("#6462: grava a opção da porta do celular, auditada, sem tocar na chave principal", async () => {
+    const res = await PATCH(req({ conversa_pelo_celular_cria_negocio: "quando_responder" }), context());
+
+    expect(res.status).toBe(200);
+    expect(update).toHaveBeenCalledWith({ conversa_pelo_celular_cria_negocio: "quando_responder" });
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "channel.negocio_da_conversa_updated",
+        organizationId: org,
+        resourceType: "channel_session",
+        resourceId: canal,
+        metadata: { conversa_pelo_celular_cria_negocio: "quando_responder" },
+      }),
+    );
+  });
+
+  it("#6462: valor fora do vocabulário é 422, e nada é gravado", async () => {
+    expect((await PATCH(req({ conversa_pelo_celular_cria_negocio: "depois" }), context())).status).toBe(422);
+    expect(update).not.toHaveBeenCalled();
   });
 
   it("grava auditado, com o valor novo na trilha", async () => {

@@ -43,11 +43,21 @@ export interface PessoaDoContato {
   sourceMetadata?: Record<string, unknown>;
   /** Criar mesmo sem telefone e sem e-mail. Padrão `false` — ver o cabeçalho. */
   criarSemCanal?: boolean;
+  /**
+   * Com isto, o contato só NASCE se ninguém com este telefone ou e-mail foi
+   * apagado a pedido depois de `referencia` (nula = em qualquer data). A
+   * conferência e o insert rodam numa transação só, no banco
+   * (`fn_lgpd_criar_contato_fora_da_marca`), sob a trava que a anonimização
+   * também toma. A busca do contato que já existe não muda.
+   */
+  supressao?: { referencia: string | null };
 }
 
 export interface ContatoResolvido {
   id: string | null;
   criado: boolean;
+  /** O contato não nasceu porque a marca de apagamento casou. */
+  suprimido?: boolean;
 }
 
 async function porEmail(admin: SupabaseClient, organizationId: string, email: string): Promise<string | null> {
@@ -88,24 +98,44 @@ export async function encontrarOuCriarContato(
     return { id: null, criado: false };
   }
 
-  const { data: criado, error } = await admin
-    .from("contacts")
-    .insert({
-      // O tenant é o que o CHAMADOR resolveu de fonte confiável (path token,
-      // bearer, sessão) — nunca o corpo da entrega.
-      organization_id: organizationId,
-      name: pessoa.nome ?? pessoa.telefone ?? pessoa.email,
-      // A forma canônica, e não o texto recebido: `contacts_phone_e164_format`
-      // recusa qualquer coisa fora de `+\d{8,15}`.
-      phone_number: pessoa.telefone ? canonicalPhoneBR(pessoa.telefone) : null,
-      email: pessoa.email,
-      source: pessoa.source,
-      source_metadata: pessoa.sourceMetadata ?? {},
-    })
-    .select("id")
-    .maybeSingle();
+  // O tenant é o que o CHAMADOR resolveu de fonte confiável (path token,
+  // bearer, sessão) — nunca o corpo da entrega.
+  const nome = pessoa.nome ?? pessoa.telefone ?? pessoa.email;
+  // A forma canônica, e não o texto recebido: `contacts_phone_e164_format`
+  // recusa qualquer coisa fora de `+\d{8,15}`.
+  const telefone = pessoa.telefone ? canonicalPhoneBR(pessoa.telefone) : null;
 
-  if (!error && criado) return { id: (criado as { id: string }).id, criado: true };
+  let error: { code?: string; message: string } | null;
+  if (pessoa.supressao) {
+    const { data: id, error: erroRpc } = await admin.rpc("fn_lgpd_criar_contato_fora_da_marca", {
+      p_org: organizationId,
+      p_referencia: pessoa.supressao.referencia,
+      p_nome: nome,
+      p_telefone: telefone,
+      p_email: pessoa.email,
+      p_source: pessoa.source,
+      p_source_metadata: pessoa.sourceMetadata ?? {},
+    });
+    if (!erroRpc) {
+      return typeof id === "string" ? { id, criado: true } : { id: null, criado: false, suprimido: true };
+    }
+    error = erroRpc;
+  } else {
+    const { data: criado, error: erroInsert } = await admin
+      .from("contacts")
+      .insert({
+        organization_id: organizationId,
+        name: nome,
+        phone_number: telefone,
+        email: pessoa.email,
+        source: pessoa.source,
+        source_metadata: pessoa.sourceMetadata ?? {},
+      })
+      .select("id")
+      .maybeSingle();
+    if (!erroInsert && criado) return { id: (criado as { id: string }).id, criado: true };
+    error = erroInsert;
+  }
 
   if (error && error.code === "23505") {
     // Corrida (duas entregas da mesma pessoa na mesma janela) ou o e-mail já

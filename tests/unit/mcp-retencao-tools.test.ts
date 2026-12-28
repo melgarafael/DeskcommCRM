@@ -19,6 +19,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   crmScheduleFollowup,
+  crmEnrollFollowupFlow,
   crmCancelFollowup,
   crmListFollowups,
   crmCloseDemand,
@@ -31,6 +32,17 @@ import type { McpAuthResult } from "@/lib/mcp/auth";
 import type { McpContext } from "@/lib/mcp/types";
 
 vi.mock("@/lib/audit", () => ({ audit: vi.fn().mockResolvedValue(undefined) }));
+
+// O INSERT da proposta condicionado ao negócio aberto vai pela porta SQL
+// (`@/lib/db`, #6721); o dublê de PostgREST continua cobrindo as leituras.
+const portaDoBanco = vi.hoisted(() => ({ queryOne: vi.fn() }));
+vi.mock("@/lib/db", () => ({
+  portaDaAplicacao: () => ({ queryOne: portaDoBanco.queryOne }),
+}));
+
+// `crm_enroll_followup_flow` lê pelo client de serviço; o teste entrega o dublê.
+const clienteDeServico = vi.hoisted(() => ({ atual: null as unknown }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => clienteDeServico.atual }));
 
 const ORG = "aaaaaaaa-1111-4111-8111-111111111111";
 const LEAD = "aaaaaaaa-2222-4222-8222-222222222222";
@@ -475,6 +487,90 @@ describe("crm_schedule_followup", () => {
     expect(res.motivo).toBe("negocio_sem_contato");
     expect(cap.inserts.filter((i) => i.table === "cron_jobs")).toHaveLength(0);
   });
+
+  /** O contato como o PostgREST o devolve: `is_blocked` só vem se o select pedir. */
+  function contatoComBloqueio(bloqueado: boolean): Resolver {
+    return (c) => {
+      if (c.table === "contacts" && c.terminal === "maybeSingle") {
+        return {
+          data: c.cols.includes("is_blocked") ? { id: CONTATO, is_blocked: bloqueado } : { id: CONTATO },
+          error: null,
+        };
+      }
+      return caminhoLivre(c);
+    };
+  }
+
+  it("contato que bloqueou o atendimento: agendado=false com motivo contato_bloqueado, e nada gravado", async () => {
+    const cap = novasCapturas();
+    const res = (await crmScheduleFollowup.handler(
+      {
+        lead_id: LEAD,
+        contact_id: undefined,
+        promised_at: undefined,
+        in_hours: 48,
+        reason: "retomar a proposta",
+        promise: "volto em dois dias",
+        context: undefined,
+      },
+      ctxDe(contatoComBloqueio(true), cap),
+    )) as { agendado: boolean; motivo: string; mensagem: string };
+
+    expect(res.agendado).toBe(false);
+    expect(res.motivo).toBe("contato_bloqueado");
+    expect(res.mensagem).toContain("bloqueou o atendimento");
+    expect(cap.inserts).toHaveLength(0);
+  });
+
+  it("contato livre (is_blocked false) agenda como antes", async () => {
+    const cap = novasCapturas();
+    const res = (await crmScheduleFollowup.handler(
+      {
+        lead_id: undefined,
+        contact_id: CONTATO,
+        promised_at: undefined,
+        in_hours: 48,
+        reason: "retomar a proposta",
+        promise: "volto em dois dias",
+        context: undefined,
+      },
+      ctxDe(contatoComBloqueio(false), cap),
+    )) as { agendado: boolean };
+
+    expect(res.agendado).toBe(true);
+    expect(cap.inserts.some((i) => i.table === "cron_jobs")).toBe(true);
+  });
+});
+
+describe("crm_enroll_followup_flow", () => {
+  const FLUXO = "aaaaaaaa-7777-4777-8777-777777777777";
+
+  it("contato que bloqueou o atendimento: inscrito=false com motivo contact_blocked, e nada gravado", async () => {
+    const cap = novasCapturas();
+    const resolver: Resolver = (c) => {
+      if (c.table === "followup_flow_pointers" && c.terminal === "maybeSingle") {
+        return { data: { id: FLUXO, status: "active", active_version_id: "v1", surface: "followup" }, error: null };
+      }
+      if (c.table === "contacts" && c.terminal === "maybeSingle") {
+        return {
+          data: c.cols.includes("is_blocked") ? { id: CONTATO, is_blocked: true } : { id: CONTATO },
+          error: null,
+        };
+      }
+      return { data: null, error: null };
+    };
+    clienteDeServico.atual = fakeSupabase(resolver, cap);
+
+    const res = await crmEnrollFollowupFlow.handler({ contact_id: CONTATO, flow_id: FLUXO }, ctxDe(resolver, cap));
+
+    expect(res).toEqual({
+      inscrito: false,
+      motivo: "contact_blocked",
+      mensagem: "Contato bloqueou o atendimento.",
+    });
+    expect(cap.inserts).toHaveLength(0);
+    expect(cap.rpcs).toHaveLength(0);
+  });
 });
 
 describe("crm_cancel_followup", () => {
@@ -678,15 +774,14 @@ describe("crm_propose_reactivation", () => {
 
   it("cria a proposta e devolve quando ela vence", async () => {
     const cap = novasCapturas();
+    // A proposta nasce pelo INSERT condicionado da porta SQL (#6721).
+    portaDoBanco.queryOne.mockResolvedValue({ id: "prop-1" });
     const resolver: Resolver = (c) => {
       if (c.table === "crm_leads" && c.terminal === "maybeSingle") {
         return { data: { id: LEAD, contact_id: CONTATO, stage_id: STAGE, status: "open" }, error: null };
       }
       if (c.table === "crm_stages" && c.terminal === "maybeSingle") {
         return { data: { expected_duration_hours: 48 }, error: null };
-      }
-      if (c.table === "crm_lead_reactivations" && c.op === "insert") {
-        return { data: { id: "prop-1" }, error: null };
       }
       return { data: null, error: null };
     };

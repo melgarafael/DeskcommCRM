@@ -284,6 +284,33 @@ describe("webhook de saída: o Reenviar é a mesma entrega (#1529)", () => {
     expect(doReenvio).not.toBe(daPrimeira);
     expect(doReenvio).toBe(idDaEntrega(EVENTO, REGRA, 0, [webhook]));
   });
+
+  it("evento cujo conteúdo já foi esvaziado pela retenção: 409 e nada sai com o mesmo Delivery", async () => {
+    const acoes = [{ type: "call_webhook", config: { url } }];
+    const tabelas: Record<string, Linha[]> = {
+      automation_rules: [
+        { id: REGRA, organization_id: ORG, trigger_event: "lead.created", is_active: true, name: "Regra de teste", conditions: [], actions: acoes },
+      ],
+      event_log: [evento()],
+      automation_rule_runs: [],
+    };
+    const banco = bancoFalso(tabelas);
+    deps.criarClientDeSessao.mockResolvedValue(banco);
+    deps.criarClientAdmin.mockReturnValue(banco);
+    await runAutomationForEvent(banco, evento());
+    const original = tabelas.automation_rule_runs?.[0];
+    if (!original) throw new Error("o motor não gravou o run");
+    // O que `fn_esvaziar_conteudo_de_eventos_processados` grava ao esvaziar.
+    tabelas.event_log![0]!.metadata = { conteudo_esvaziado_em: "2026-01-15T04:40:00.000Z" };
+    const antes = recebidas.length;
+
+    const resposta = await reenviar(original.id as string);
+
+    expect(resposta.status).toBe(409);
+    expect(((await resposta.json()) as { error: { code: string } }).error.code).toBe("event_content_expired");
+    expect(recebidas).toHaveLength(antes);
+    expect(tabelas.automation_rule_runs).toHaveLength(1);
+  });
 });
 
 /**

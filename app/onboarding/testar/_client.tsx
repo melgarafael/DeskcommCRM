@@ -21,11 +21,9 @@ type Desfecho =
   | { tipo: "resposta"; texto: string }
   | { tipo: "erro"; mensagem: string };
 
-const EXEMPLO = "Oi! Vocês atendem hoje? Queria saber o preço.";
-
 export function TestarClient({ nome, agenteId, versaoId }: Props) {
   const t = useT();
-  const [mensagem, setMensagem] = useState(EXEMPLO);
+  const [mensagem, setMensagem] = useState(() => t("Oi! Vocês atendem hoje? Queria saber o preço."));
   const [desfecho, setDesfecho] = useState<Desfecho | null>(null);
   const [carregando, setCarregando] = useState(false);
   const [pending, startTransition] = useTransition();

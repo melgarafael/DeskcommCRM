@@ -32,6 +32,11 @@ afterEach(() => {
 });
 
 const TIPO = "10000000-0000-4000-8000-000000000001";
+// A caixa só fica habilitada com uma agenda Google ligada ao serviço (#6536).
+const AGENDA = {
+  id: "20000000-0000-4000-8000-000000000001", name: "Agenda da equipe", account_email: "equipe@example.com",
+  user_id: "30000000-0000-4000-8000-000000000001", available: true, can_read: true, can_write: true,
+};
 
 function serviceData(usesSlot: boolean) {
   return {
@@ -40,9 +45,9 @@ function serviceData(usesSlot: boolean) {
       booking_mode: "individual", service_timezone: "America/Sao_Paulo", duration_minutes: 60,
       slot_interval_minutes: 60, service_revision: 1, requires_confirmation: false,
       destination_calendar_id: null, service_publication_mode: "none", google_event_uses_slot: usesSlot,
-      schedule: [], professionals: [], resources: [], calendar_sources: [],
+      schedule: [], professionals: [], resources: [], calendar_sources: [AGENDA.id],
     },
-    resources: [], calendars: [], blocks: [], lugares_ligado: false, preview: null,
+    resources: [], calendars: [AGENDA], blocks: [], lugares_ligado: false, preview: null,
   };
 }
 

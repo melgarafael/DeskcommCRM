@@ -40,6 +40,11 @@ interface ProposalItem {
    * ausente ou null = custo desconhecido, nunca zero.
    */
   custo_catalogo_cents?: number | null;
+  /**
+   * O produto do catálogo está em outra moeda: o custo existe, mas não entra
+   * na conta (D11). Só diz o motivo na margem; nunca traz o valor.
+   */
+  custo_catalogo_outra_moeda?: boolean;
 }
 
 interface Proposta {
@@ -237,9 +242,32 @@ export function ProposalEditorClient({
   // entra no documento, na prévia nem no PDF, que montam os itens sem custo.
   const margem = podeVerMargem
     ? calcularMargem(
-        proposta.itens.map((it) => ({ ...it, custo_unitario_cents: it.custo_catalogo_cents ?? null })),
+        proposta.itens.map((it) => ({
+          ...it,
+          custo_unitario_cents: it.custo_catalogo_cents ?? null,
+          custo_em_outra_moeda: it.custo_catalogo_outra_moeda === true,
+        })),
       )
     : null;
+  // Por que os itens de fora ficaram de fora, com a contagem de cada motivo.
+  // Só falta de custo mantém as frases de sempre; os outros motivos se nomeiam.
+  const foraSoPorCusto =
+    margem !== null && margem.foraDaConta.semPreco === 0 && margem.foraDaConta.outraMoeda === 0;
+  const motivosDeFora = margem
+    ? [
+        margem.foraDaConta.semCusto > 0
+          ? t("{n} sem custo cadastrado").replace("{n}", String(margem.foraDaConta.semCusto))
+          : null,
+        margem.foraDaConta.semPreco > 0
+          ? t("{n} com preço a definir").replace("{n}", String(margem.foraDaConta.semPreco))
+          : null,
+        margem.foraDaConta.outraMoeda > 0
+          ? t("{n} em outra moeda").replace("{n}", String(margem.foraDaConta.outraMoeda))
+          : null,
+      ]
+        .filter((motivo): motivo is string => motivo !== null)
+        .join(", ")
+    : "";
   const decimalDaMoeda = separadoresDaMoeda(proposta.moeda).decimal;
 
   // N4 — itens de catálogo cujo preço mudou desde que entraram na proposta.
@@ -292,6 +320,7 @@ export function ProposalEditorClient({
             position: (p.itens.at(-1)?.position ?? 0) + 1000,
             // Produto em outra moeda é recusado ao salvar (D11); aqui, custo desconhecido.
             custo_catalogo_cents: produto.moeda === p.moeda ? (produto.custo_cents ?? null) : null,
+            custo_catalogo_outra_moeda: produto.moeda !== p.moeda,
           },
         ],
       },
@@ -756,9 +785,17 @@ export function ProposalEditorClient({
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
             {margem.itensComCusto === 0
-              ? t("Nenhum item tem custo cadastrado no catálogo.")
+              ? foraSoPorCusto
+                ? t("Nenhum item tem custo cadastrado no catálogo.")
+                : t("Nenhum item entra na conta: {motivos}.").replace("{motivos}", motivosDeFora)
               : margem.itensSemCusto > 0
-                ? t("Calculada só sobre {n} de {total} itens: os outros não têm custo cadastrado.")
+                ? (foraSoPorCusto
+                    ? t("Calculada só sobre {n} de {total} itens: os outros não têm custo cadastrado.")
+                    : t("Calculada só sobre {n} de {total} itens. Fora da conta: {motivos}.").replace(
+                        "{motivos}",
+                        motivosDeFora,
+                      )
+                  )
                     .replace("{n}", String(margem.itensComCusto))
                     .replace("{total}", String(margem.itensComCusto + margem.itensSemCusto))
                 : margem.margemPontosBase === null

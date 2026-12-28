@@ -189,7 +189,7 @@ export function ReplyReviewPanel({
                   procurar o assunto no meio do texto, e é o tipo que responde
                   "isto é sobre o contato, o texto, o número ou o anexo?". */}
               {motivo?.tipo && (
-                <p className="text-[10px] tracking-wide text-muted-foreground uppercase">
+                <p className="text-xs tracking-wide text-muted-foreground uppercase">
                   {t(motivo.tipo)}
                 </p>
               )}

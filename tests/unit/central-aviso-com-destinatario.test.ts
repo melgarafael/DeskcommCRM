@@ -59,28 +59,28 @@ function casaOr(linha: Linha, filtro: string): boolean {
   });
 }
 
-function admin() {
+/** `foraDaVista`: os ids que a policy não devolve à sessão. O servidor não a tem. */
+let foraDaVista: string[] = [];
+let leituraFalha = false;
+function cliente(ocultos: () => string[] = () => []) {
   return {
     from(nome: string) {
       expect(nome).toBe("agent_inbox_items");
       const eqs: Array<[string, unknown]> = [];
       const ors: string[] = [];
       let patch: Linha | null = null;
-      let soContar = false;
+      let ids: string[] | null = null;
       const alvo = () =>
-        tabela.filter((l) => eqs.every(([c, v]) => l[c] === v) && ors.every((f) => casaOr(l, f)));
+        tabela.filter((l) => !ocultos().includes(l.id!) && (ids === null || ids.includes(l.id!)) && eqs.every(([c, v]) => l[c] === v) && ors.every((f) => casaOr(l, f)));
       const resultado = () => {
         const linhas = alvo();
         if (patch) for (const l of linhas) Object.assign(l, patch);
-        return soContar
-          ? { data: null, count: linhas.length, error: null }
+        return leituraFalha
+          ? { data: null, error: { message: "statement timeout" } }
           : { data: linhas.map((l) => ({ ...l })), error: null };
       };
       const cadeia = {
-        select(_c?: string, opts?: { head?: boolean }) {
-          soContar = Boolean(opts?.head);
-          return cadeia;
-        },
+        select: () => cadeia,
         update(p: Linha) {
           patch = p;
           return cadeia;
@@ -93,8 +93,16 @@ function admin() {
           ors.push(f);
           return cadeia;
         },
+        in(_c: string, v: string[]) {
+          ids = v;
+          return cadeia;
+        },
         order: () => cadeia,
         limit: () => cadeia,
+        range: (inicio: number, fim: number) => {
+          const todas = alvo();
+          return Promise.resolve({ data: todas.slice(inicio, fim + 1).map((l) => ({ ...l })), error: null, count: todas.length });
+        },
         maybeSingle: async () => {
           const r = resultado();
           return { data: r.data?.[0] ?? null, error: null };
@@ -114,7 +122,8 @@ function autenticado() {
     in: () => cadeia,
     then: (resolve: (r: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(resolve),
   };
-  return { from: () => cadeia };
+  const sessao = cliente(() => foraDaVista);
+  return { from: (nome: string) => (nome === "agent_inbox_items" ? sessao.from(nome) : cadeia) };
 }
 
 function comoUsuario(userId: string) {
@@ -138,7 +147,9 @@ const statusDe = (id: string) => tabela.find((l) => l.id === id)!.status;
 beforeEach(() => {
   vi.clearAllMocks();
   semear();
-  vi.mocked(createAdminClient).mockImplementation(() => admin() as unknown as ReturnType<typeof createAdminClient>);
+  foraDaVista = [];
+  leituraFalha = false;
+  vi.mocked(createAdminClient).mockImplementation(() => cliente() as unknown as ReturnType<typeof createAdminClient>);
   vi.mocked(createClient).mockResolvedValue(autenticado() as unknown as Awaited<ReturnType<typeof createClient>>);
 });
 
@@ -170,5 +181,24 @@ describe("Central: o aviso com destinatário é só dele", () => {
     expect(statusDe(ID.doBruno)).toBe("open");
     expect((await patch(ID.daAna)).status).toBe(200);
     expect(statusDe(ID.daAna)).toBe("resolved");
+  });
+
+  it("o aviso que a sessão não enxerga some da lista, do contador, do lote e do resolver", async () => {
+    foraDaVista = [ID.empresa];
+    expect(await centralDe(ANA)).toEqual({ ids: [ID.daAna], aberto: 1 });
+    const r = await PATCH(
+      new NextRequest(`http://localhost/api/v1/ai/inbox/${ID.empresa}`, { method: "PATCH", body: JSON.stringify({ status: "resolved" }) }),
+      { params: Promise.resolve({ id: ID.empresa }) },
+    );
+    expect(r.status).toBe(404);
+    expect((await (await resolverTodos()).json()).data).toEqual({ resolved_count: 1 });
+    expect(statusDe(ID.empresa)).toBe("open");
+  });
+
+  it("leitura que falha é erro, e não zero aviso", async () => {
+    leituraFalha = true;
+    comoUsuario(ANA);
+    const r = await GET(new NextRequest("http://localhost/api/v1/ai/inbox"));
+    expect(r.status).toBe(500);
   });
 });

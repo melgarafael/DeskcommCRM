@@ -164,6 +164,8 @@ export const MOTIVO_LEGIVEL: Record<string, string> = {
     "O clique não tem um ID de conta do Google Ads válido. Confira o parâmetro google_customer_id no link de rastreamento.",
   conta_google_do_clique_divergente:
     "O clique pertence a outra conta do Google Ads. A conversão não foi enviada a este destino.",
+  google_sem_clique_sem_telefone:
+    "A origem Google não tem identificador de clique e o evento sairia sem nenhum identificador: o telefone em hash não está ativo na conexão Google, a regra da etapa não envia o telefone ou o contato não tem telefone válido. Ajuste o que faltar e use o botão de reprocessamento.",
   origem_google_do_negocio_ausente:
     "Não foi possível ligar esta venda ao clique que originou o negócio. Confira a origem no negócio e o rastreamento; com vários destinos, a origem do contato não é usada como substituta.",
   destino_google_venda_pausado:

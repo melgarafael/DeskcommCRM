@@ -300,4 +300,55 @@ describe("Nuvemshop catalog pagination", () => {
     expect(fetchPage.mock.calls.map(([url]) => new URL(url).searchParams.get("page")))
       .toEqual(["1", "2", "1", "2"]);
   });
+
+  it.each([
+    ["JSON object", () => Response.json({ message: "Unexpected response" })],
+    ["JSON null", () => Response.json(null)],
+    ["empty body", () => new Response(null, { status: 200 })],
+  ] as const)("keeps the active catalog when page 2 returns %s", async (_label, malformedPage) => {
+    const source = {
+      ...FONTE,
+      source_type: "catalogo",
+      active_kb_version_id: "v-1",
+      content_hash: "prior-complete-catalog",
+      last_index_status: "success",
+    };
+    const firstPage = Array.from({ length: 200 }, (_, i) => ({ id: i + 1, name: `Product ${i + 1}` }));
+    const lastPage = [{ id: 201, name: "Product 201" }];
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce(Response.json(firstPage))
+      .mockResolvedValueOnce(malformedPage())
+      .mockResolvedValueOnce(Response.json(firstPage))
+      .mockResolvedValueOnce(Response.json(lastPage));
+    vi.stubGlobal("fetch", fetchPage);
+
+    const failed = await indexarFonte(source as never, CHAVE as never);
+    expect(failed).toEqual({
+      tipo: "erro",
+      detalhe: "catálogo incompleto: página 2 não contém uma lista de produtos",
+    });
+    expect(createKnowledgeVersion).not.toHaveBeenCalled();
+    expect(activateVersion).not.toHaveBeenCalled();
+
+    const recovered = await indexarFonte(source as never, CHAVE as never);
+    expect(recovered).toMatchObject({ tipo: "ok", chunks: 201 });
+    expect(activateVersion).toHaveBeenCalledOnce();
+    expect(fetchPage.mock.calls.map(([url]) => new URL(url).searchParams.get("page")))
+      .toEqual(["1", "2", "1", "2"]);
+  });
+
+  it("accepts an empty product array as the end of the catalog", async () => {
+    const source = { ...FONTE, source_type: "catalogo" };
+    const firstPage = Array.from({ length: 200 }, (_, i) => ({ id: i + 1, name: `Product ${i + 1}` }));
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce(Response.json(firstPage))
+      .mockResolvedValueOnce(Response.json([]));
+    vi.stubGlobal("fetch", fetchPage);
+
+    const result = await indexarFonte(source as never, CHAVE as never);
+    expect(result).toMatchObject({ tipo: "ok", chunks: 200 });
+    expect(activateVersion).toHaveBeenCalledOnce();
+    expect(fetchPage.mock.calls.map(([url]) => new URL(url).searchParams.get("page")))
+      .toEqual(["1", "2"]);
+  });
 });

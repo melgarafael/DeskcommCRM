@@ -29,6 +29,7 @@ import { countPayloadTokens } from '@/lib/ai/estimativa-de-tokens';
 import { corpoComACitacao, semACitacao } from '../../agent/citacao-da-bolha';
 // #4880 (ponto 2) — o rótulo curto que o modelo devolve em `send_message.citando`.
 import { refDaMensagem } from '../../agent/citacao-do-envio';
+import { marcadorDaReacaoNoHistorico } from '../../agent/reacao-abre-turno';
 export { CHARS_PER_TOKEN, countPayloadTokens } from '@/lib/ai/estimativa-de-tokens';
 
 /** Knobs do payload (env LEAD_CONTEXT_*; defaults documentados no .env.example). */
@@ -48,6 +49,8 @@ export interface LeadContextKnobs {
 
 /** Uma mensagem do histórico, já curada. */
 export interface LeadContextMessage {
+  /** Proveniência do host; não enumerável, fica fora do prompt e do orçamento. */
+  proveniencia?: { organization_id: string; conversation_id: string };
   direction: 'inbound' | 'outbound';
   /** Corpo textual; mídia usa o derivado (transcrição/visão/pdf) ou marcador [tipo]. */
   body: string;
@@ -249,6 +252,8 @@ function paraDecisao(row: DecisionRow): UltimaDecisaoHumana | null {
 }
 
 interface HistoryRow {
+  organization_id?: string;
+  conversation_id?: string;
   id?: string;
   direction: 'inbound' | 'outbound';
   type: string;
@@ -473,7 +478,7 @@ export async function getLeadContext(
         ? db
             .query<HistoryRow>(
               `select * from (
-                (select id, direction, type, body, media_url, media_storage_path, media_mime,
+                (select id, organization_id, conversation_id, direction, type, body, media_url, media_storage_path, media_mime,
                         media_derived_text, sent_at, metadata, sent_via, sent_by_user_id, sent_on_behalf_of_user_id, reply_to_message_id, false as fixado
                  from messages
                  where organization_id = $1 and conversation_id = $2
@@ -485,7 +490,7 @@ export async function getLeadContext(
                  order by sent_at desc, id desc
                  limit $3)
                 union all
-                (select id, direction, type, body, media_url, media_storage_path, media_mime,
+                (select id, organization_id, conversation_id, direction, type, body, media_url, media_storage_path, media_mime,
                         media_derived_text, sent_at, metadata, sent_via, sent_by_user_id, sent_on_behalf_of_user_id, reply_to_message_id, true as fixado
                  from messages
                  where organization_id = $1 and conversation_id = $2
@@ -624,6 +629,8 @@ export interface CorpoDaMensagemRow {
   media_derived_text: string | null;
   /** Ausente = recebida (a linha do job só lê inbound). Decide o aviso de imagem não vista. */
   direction?: string;
+  /** Só a reação o lê (`metadata.reaction.emoji`); quem não seleciona a coluna recebe o marcador genérico. */
+  metadata?: unknown;
 }
 
 /**
@@ -646,6 +653,9 @@ export interface CorpoDaMensagemRow {
  * `messages` para o prompt passa por aqui, senão a composição volta a divergir.
  */
 export function corpoDaMensagem(m: CorpoDaMensagemRow, verImagens = true): string {
+  // #6519 — a reação não tem corpo; a que abriu turno entra no histórico dos
+  // turnos seguintes e, lida crua, seria uma recebida vazia.
+  if (m.type === 'reaction') return marcadorDaReacaoNoHistorico(m.metadata);
   // Agente que não vê imagens (9108): o aviso, nunca a descrição nem o `[image]`
   // cru. Com `[documento]` o agente já inventou o conteúdo de um PDF que nunca
   // leu (17/09, ver `MARCADOR_NAO_LIDA`); o aviso diz que chegou e que ele não viu.
@@ -776,7 +786,7 @@ function fitToBudget(
     // #4880 (ponto 2) — o rótulo que o modelo devolve em `send_message.citando`.
     // Sem id não há rótulo, e a linha segue sem ele (o resto não muda).
     const ref = refDaMensagem(m.id);
-    return {
+    const mensagem: LeadContextMessage = {
       direction: m.direction,
       body,
       // Hora de PAREDE do tenant, não UTC cru — ver o comentário de `sent_at` na
@@ -789,6 +799,13 @@ function fitToBudget(
         : {}),
       ...(hasMedia ? { type: m.type, media_storage_path: m.media_storage_path, media_mime: m.media_mime } : {}),
     };
+    if (typeof m.organization_id === 'string' && typeof m.conversation_id === 'string') {
+      Object.defineProperty(mensagem, 'proveniencia', {
+        value: { organization_id: m.organization_id, conversation_id: m.conversation_id },
+        enumerable: false,
+      });
+    }
+    return mensagem;
   });
   const build = (msgs: LeadContextMessage[]): LeadContext => ({ ...base, messages: msgs });
   const over = (msgs: LeadContextMessage[]): boolean =>

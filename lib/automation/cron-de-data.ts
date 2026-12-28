@@ -37,6 +37,14 @@ export const TETO_POR_ORGANIZACAO = 200;
 /** O PostgREST monta a lista do `in` dentro da URL, e URL tem fim. */
 export const TAMANHO_DO_LOTE = 100;
 
+/** The next hourly run is outside the delivery window. Retry only the read, never the event. */
+export async function lerHistoricoComNovaTentativa<T extends { error: unknown }>(
+  consultar: () => PromiseLike<T>,
+): Promise<T> {
+  const resultado = await consultar();
+  return resultado.error ? consultar() : resultado;
+}
+
 /** O relógio de parede da organização neste instante. */
 export function relogioDaOrganizacao(agora: Date, fuso: string): ReturnType<typeof partesNoFuso> {
   return partesNoFuso(agora, fuso);

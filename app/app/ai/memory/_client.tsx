@@ -133,7 +133,7 @@ export function PesoDaMemoria({
   );
 }
 
-const ERROS_DO_LIMITE: Record<ErroLimiteDoPeso, string> = {
+export const ERROS_DO_LIMITE: Record<ErroLimiteDoPeso, string> = {
   invalido: "Use um número inteiro de tokens dentro da faixa do campo.",
   sessao: "Sua sessão expirou. Entre de novo.",
   somente_leitura: "Acompanhamento somente leitura ou encerrado.",
@@ -419,6 +419,23 @@ export function OrgMemoryClient({
     );
   }
 
+  function handleDecidirPendente(id: string, next: "archived" | "active") {
+    setStatus.mutate(
+      { id, status: next },
+      {
+        onSuccess: () => {
+          toast.success(
+            next === "active"
+              ? t("Anotação aprovada — já vale para todos os agentes.")
+              : t("Anotação descartada."),
+          );
+        },
+        onError: showApiError,
+      },
+    );
+  }
+
+  const pendentes = entries.filter((e) => e.status === "proposed");
   const visibleEntries = entries.filter((e) => (showArchived ? e.status === "archived" : e.status === "active"));
 
   return (
@@ -447,6 +464,67 @@ export function OrgMemoryClient({
           >
             {isFetching ? t("Tentando…") : t("Tentar de novo")}
           </Button>
+        </Card>
+      )}
+      {pendentes.length > 0 && (
+        <Card data-testid="memoria-pendentes">
+          <CardHeader>
+            <div className="flex flex-wrap items-center gap-2">
+              <CardTitle>{t("Aguardando aprovação")}</CardTitle>
+              <Badge variant="warning">{pendentes.length}</Badge>
+            </div>
+            <CardDescription>
+              {t(
+                "Um agente de IA escreveu o que está abaixo durante os atendimentos. Confira o texto: ele só passa a valer, para todos os agentes, depois que você aprovar.",
+              )}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ul className="flex flex-col gap-3">
+              {pendentes.map((entry) => (
+                <li
+                  key={entry.id}
+                  className="flex flex-col gap-2 rounded-md border border-border p-4 text-sm"
+                  data-testid="memoria-pendente"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="min-w-0 break-words font-medium">{entry.title}</span>
+                    <Badge variant="info" className="text-[10px]">
+                      {rotuloDaOrigem[entry.source]}
+                    </Badge>
+                    {entry.valid_until ? (
+                      <Badge variant="info" className="text-[10px]">
+                        {t("vale até")} {formatDateOnly(entry.valid_until, tagDoIdioma)}
+                      </Badge>
+                    ) : null}
+                    <span className="ml-auto text-xs text-muted-foreground">
+                      {formatDate(entry.created_at, tagDoIdioma)}
+                    </span>
+                  </div>
+                  <p className="whitespace-pre-wrap break-words text-text-muted">{entry.body}</p>
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={setStatus.isPending}
+                      aria-label={`${t("Descartar")}: ${entry.title}`}
+                      onClick={() => handleDecidirPendente(entry.id, "archived")}
+                    >
+                      {t("Descartar")}
+                    </Button>
+                    <Button
+                      size="sm"
+                      disabled={setStatus.isPending}
+                      aria-label={`${t("Aprovar")}: ${entry.title}`}
+                      onClick={() => handleDecidirPendente(entry.id, "active")}
+                    >
+                      {t("Aprovar")}
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
         </Card>
       )}
       <Card>

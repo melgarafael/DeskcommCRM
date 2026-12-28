@@ -367,6 +367,31 @@ export const RETENCAO_IDENTIDADE_DO_CLIQUE_DIAS_PADRAO = 90;
 export const RETENCAO_IDENTIDADE_DO_CLIQUE_DIAS_PISO = 90;
 
 /**
+ * 14 dias para o CONTEÚDO de evento já processado em `event_log` (migration
+ * 9761). A linha nunca é apagada — o `event_log` é o livro-razão de
+ * idempotência dos gatilhos de tempo —, só as chaves de conteúdo saem do
+ * `payload`. Sem variável de ambiente: o padrão É o piso, e quem aplica é
+ * `fn_esvaziar_conteudo_de_eventos_processados`, em lotes pelo cron
+ * `data-retention`, com o piso no CORPO da função.
+ */
+export const RETENCAO_CONTEUDO_DE_EVENTOS_DIAS_PADRAO = 14;
+/** Piso de 14 dias: a janela em que o reenvio de uma automação ainda acha o evento inteiro. */
+export const RETENCAO_CONTEUDO_DE_EVENTOS_DIAS_PISO = 14;
+
+/**
+ * A marca que `fn_esvaziar_conteudo_de_eventos_processados` grava em
+ * `event_log.metadata` ao esvaziar. Quem refaz uma ação a partir do evento
+ * (Reenviar e Disparar da automação) a lê para recusar, em vez de mandar o
+ * evento sem o conteúdo com o mesmo id de entrega.
+ */
+export const MARCA_DE_CONTEUDO_ESVAZIADO = "conteudo_esvaziado_em";
+
+export function conteudoDoEventoEsvaziado(evento: { metadata?: unknown }): boolean {
+  const metadata = evento.metadata;
+  return typeof metadata === "object" && metadata !== null && MARCA_DE_CONTEUDO_ESVAZIADO in metadata;
+}
+
+/**
  * 90 dias para o RECIBO DE ENTREGA DA HOTELARIA (`hotelaria_recebimentos`,
  * módulo opcional, decisão L8 do plano 2026-12-03-hotelaria). Knob
  * `HOTELARIA_RECEBIMENTOS_RETENCAO_DIAS`.

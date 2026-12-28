@@ -84,7 +84,7 @@ describe("GET /board — o nome do contato (toda instalação)", () => {
     expect(l!.contact_company_name).toBeUndefined();
   });
 
-  it("B2B desligado: nenhuma leitura de empresa, e `contacts` segue em 2 leituras", async () => {
+  it("B2B desligado: nenhuma leitura de empresa, e `contacts` fica só na leitura do nome", async () => {
     ligado.mockResolvedValue(false);
     const db = montar({
       leads: [lead("l1", "c1")],
@@ -95,7 +95,10 @@ describe("GET /board — o nome do contato (toda instalação)", () => {
     await lerQuadro();
     expect(db.leituras).not.toContain("company_people");
     expect(db.leituras).not.toContain("companies");
-    expect(db.leituras.filter((t) => t === "contacts")).toHaveLength(2);
+    // #6473: a leitura extra de ids de contatos pessoais foi removida — o corte
+    // virou o campo calculado `contato_pessoal` na própria query de negócios.
+    // Resta só a leitura de `contacts` que resolve o nome do card.
+    expect(db.leituras.filter((t) => t === "contacts")).toHaveLength(1);
   });
 });
 
@@ -106,8 +109,8 @@ describe("GET /board — a empresa do contato (módulo B2B ligado)", () => {
     expect(l!.contact_company_name).toBe("ACME");
   });
 
-  it("a empresa chega pela pessoa (`company_people`)", async () => {
-    montar({
+  it("a empresa chega pela pessoa (`company_people`), e a sessão não consulta a marca dela", async () => {
+    const db = montar({
       leads: [lead("l1", "c1")],
       contacts: [contato("c1", { person_id: "p1" })],
       companies: [EMPRESA],
@@ -115,6 +118,7 @@ describe("GET /board — a empresa do contato (módulo B2B ligado)", () => {
     });
     const [l] = await lerQuadro();
     expect(l!.contact_company_name).toBe("ACME");
+    expect(db.leituras).not.toContain("people");
   });
 
   it("⭐ a empresa e o vínculo de OUTRA organização não vazam", async () => {

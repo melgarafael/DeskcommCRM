@@ -117,10 +117,15 @@ describe("a frase do assunto é a do dicionário, no idioma pedido", () => {
     expect(assunto("recovery", "fr")).toBe("Réinitialiser votre mot de passe");
   });
 
+  it("ucraniano: literais, também", () => {
+    expect(assunto("confirmation", "uk")).toBe("Підтвердьте e-mail");
+    expect(assunto("recovery", "uk")).toBe("Скинути пароль");
+  });
+
   it("não drifa do dicionário da interface: a mesma frase do corpo, em cada idioma", () => {
     for (const modelo of ["confirmation", "recovery"] as const) {
       const titulo = modelo === "confirmation" ? "Confirme seu e-mail" : "Redefinir sua senha";
-      for (const idioma of ["pt-BR", "es", "fr"] as const) {
+      for (const idioma of ["pt-BR", "es", "fr", "uk"] as const) {
         expect(assunto(modelo, idioma), `${modelo} em ${idioma}`).toBe(traduzir(titulo, idioma));
       }
     }

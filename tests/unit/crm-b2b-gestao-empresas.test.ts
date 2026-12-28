@@ -34,7 +34,7 @@ vi.mock("@/lib/brasil-api/client", async (importOriginal) => {
 
 import { createBrasilApiClient } from "@/lib/brasil-api/client";
 import { audit } from "@/lib/audit";
-import { deleteCompanyHandler, lookupCompanyCnpjHandler } from "@/lib/crm-b2b/companies-handler";
+import { deleteCompanyHandler, lookupCompanyCnpjHandler, patchCompanyHandler } from "@/lib/crm-b2b/companies-handler";
 import { enrichCompanyFromBrasilApi } from "@/lib/crm-b2b/enrich";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
 
@@ -58,26 +58,46 @@ function bancoDeLeitura(data: unknown, error: unknown = null) {
   return { from: () => ({ select: () => leitura }) };
 }
 
-/** Banco falso para enriquecimento: captura os payloads de UPDATE. */
-function bancoDeEnrich(linha: unknown, updates: Record<string, unknown>[]) {
-  const leitura = {
-    eq: () => leitura,
-    maybeSingle: async () => ({ data: linha, error: null }),
-  };
-  const from = (tabela: string) => {
-    if (tabela !== "companies") throw new Error(`tabela inesperada: ${tabela}`);
-    const escrita = {
-      eq: () => escrita,
+/** In-memory company row with equality filters applied at execution time. */
+function bancoDeEnrich(linha: Record<string, unknown>, updates: Record<string, unknown>[]) {
+  const atual: Record<string, unknown> = { organization_id: ORG, ...linha };
+  function consulta(patch?: Record<string, unknown>) {
+    const filtros: Array<[string, unknown]> = [];
+    const executar = () => {
+      if (!filtros.every(([campo, valor]) => atual[campo] === valor)) {
+        return { data: null, error: null };
+      }
+      if (patch) {
+        updates.push(patch);
+        Object.assign(atual, patch);
+      }
+      return { data: { ...atual }, error: null };
     };
-    return {
-      select: () => leitura,
-      update: (valores: Record<string, unknown>) => {
-        updates.push(valores);
-        return escrita;
+    const q = {
+      eq(campo: string, valor: unknown) {
+        filtros.push([campo, valor]);
+        return q;
+      },
+      is(campo: string, valor: null) {
+        filtros.push([campo, valor]);
+        return q;
+      },
+      select: () => q,
+      maybeSingle: async () => executar(),
+      then(resolve: (resultado: ReturnType<typeof executar>) => unknown) {
+        return Promise.resolve(executar()).then(resolve);
       },
     };
+    return q;
+  }
+  const from = (tabela: string) => {
+    if (tabela !== "companies") throw new Error(`tabela inesperada: ${tabela}`);
+    return {
+      select: () => consulta(),
+      update: (valores: Record<string, unknown>) => consulta(valores),
+    };
   };
-  return { from } as never;
+  return { from, atual };
 }
 
 describe("enriquecimento preserva a máscara do CNPJ (#5)", () => {
@@ -104,7 +124,7 @@ describe("enriquecimento preserva a máscara do CNPJ (#5)", () => {
       updates,
     );
 
-    const r = await enrichCompanyFromBrasilApi(banco, {
+    const r = await enrichCompanyFromBrasilApi(banco as never, {
       organizationId: ORG,
       companyId: EMPRESA,
     });
@@ -135,7 +155,7 @@ describe("enriquecimento preserva a máscara do CNPJ (#5)", () => {
       updates,
     );
 
-    const r = await enrichCompanyFromBrasilApi(banco, {
+    const r = await enrichCompanyFromBrasilApi(banco as never, {
       organizationId: ORG,
       companyId: EMPRESA,
     });
@@ -144,6 +164,84 @@ describe("enriquecimento preserva a máscara do CNPJ (#5)", () => {
     const okUpdate = updates.find((u) => u.enrichment_status === "completed");
     expect(okUpdate?.cnpj).toBe(CNPJ_FORMATADO);
     expect(okUpdate?.normalized_cnpj).toBe(CNPJ_NORMALIZADO);
+  });
+});
+
+describe("company enrichment follows the current CNPJ", () => {
+  const corrected = "11222333000181";
+  const formattedCorrection = "11.222.333/0001-81";
+  const initial = {
+    id: EMPRESA,
+    cnpj: CNPJ_FORMATADO,
+    normalized_cnpj: CNPJ_NORMALIZADO,
+    enrichment_status: "pending",
+    legal_name: "Original company",
+  };
+  const success: BrasilApiResult = {
+    ok: true,
+    data: { razao_social: "Old registry name", cnpj: CNPJ_NORMALIZADO },
+    raw: { razao_social: "Old registry name" },
+  };
+  const failure: BrasilApiResult = {
+    ok: false, code: "upstream_error", message: "Temporary upstream failure",
+  };
+
+  it.each([
+    ["successful lookup after a correction", formattedCorrection, corrected, success],
+    ["failed lookup after a correction", formattedCorrection, corrected, failure],
+    ["successful lookup after removing the document", null, null, success],
+  ] as const)("keeps the saved CNPJ on a %s", async (_label, cnpj, normalized, reply) => {
+    const banco = bancoDeEnrich(initial, []);
+    let finish!: (result: BrasilApiResult) => void;
+    const response = new Promise<BrasilApiResult>((resolve) => { finish = resolve; });
+    const lookupCnpj = vi.fn(() => response);
+    vi.mocked(createBrasilApiClient as () => Pick<BrasilApiClient, "lookupCnpj">).mockReturnValue({ lookupCnpj });
+    const enriching = enrichCompanyFromBrasilApi(banco as never, { organizationId: ORG, companyId: EMPRESA });
+    await vi.waitFor(() => expect(lookupCnpj).toHaveBeenCalledWith(CNPJ_NORMALIZADO));
+
+    await patchCompanyHandler(banco as never, CTX, "u-1", EMPRESA, { cnpj, legal_name: "Corrected company" });
+    finish(reply);
+    const result = await enriching;
+
+    expect(banco.atual).toMatchObject({
+      cnpj,
+      normalized_cnpj: normalized,
+      enrichment_status: "pending",
+      legal_name: "Corrected company",
+    });
+    expect(result).toEqual({ status: "skipped" });
+  });
+
+  it("does not begin a queued lookup for a document already changed", async () => {
+    const banco = bancoDeEnrich({ ...initial, cnpj: formattedCorrection, normalized_cnpj: corrected }, []);
+    const lookupCnpj = vi.fn(async () => success);
+    vi.mocked(createBrasilApiClient as () => Pick<BrasilApiClient, "lookupCnpj">).mockReturnValue({ lookupCnpj });
+
+    const result = await enrichCompanyFromBrasilApi(banco as never, {
+      organizationId: ORG, companyId: EMPRESA, cnpj: CNPJ_NORMALIZADO,
+    });
+
+    expect(banco.atual).toMatchObject({ cnpj: formattedCorrection, normalized_cnpj: corrected, enrichment_status: "pending" });
+    expect(lookupCnpj).not.toHaveBeenCalled();
+    expect(result).toEqual({ status: "skipped" });
+  });
+
+  it("allows enrichment of a legacy row with a valid document but no normalized value", async () => {
+    const banco = bancoDeEnrich({ ...initial, normalized_cnpj: null }, []);
+    const lookupCnpj = vi.fn(async () => success);
+    vi.mocked(createBrasilApiClient as () => Pick<BrasilApiClient, "lookupCnpj">).mockReturnValue({ lookupCnpj });
+
+    const result = await enrichCompanyFromBrasilApi(banco as never, { organizationId: ORG, companyId: EMPRESA });
+
+    expect(result.status).toBe("completed");
+    expect(lookupCnpj).toHaveBeenCalledWith(CNPJ_NORMALIZADO);
+    expect(banco.atual).toMatchObject({ cnpj: CNPJ_FORMATADO, normalized_cnpj: CNPJ_NORMALIZADO, enrichment_status: "completed" });
+  });
+
+  it("a normal edit retaining the CNPJ preserves the enrichment state", async () => {
+    const banco = bancoDeEnrich({ ...initial, enrichment_status: "completed" }, []);
+    await patchCompanyHandler(banco as never, CTX, "u-1", EMPRESA, { cnpj: CNPJ_NORMALIZADO, legal_name: "New name" });
+    expect(banco.atual).toMatchObject({ cnpj: CNPJ_FORMATADO, normalized_cnpj: CNPJ_NORMALIZADO, enrichment_status: "completed" });
   });
 });
 

@@ -83,7 +83,7 @@ create table if not exists conversation_assignment_events (
 create index if not exists idx_cae_conversation
   on conversation_assignment_events (conversation_id, created_at desc);
 
--- RLS de SELECT: escopo da conversa (cae_select, migration 0173).
+-- RLS de SELECT: escopo da conversa (cae_select, migrations 0173 e 9795).
 -- INSERT: NÃO existe policy nem GRANT para authenticated desde a 0279 — a linha
 --   é escrita por dentro de fn_conversation_assign, que é security definer. Um
 --   INSERT forjado pelo PostgREST fazia o histórico dizer que alguém assumiu o
@@ -251,7 +251,8 @@ Notas:
    de G5-01/G5-04. As demais chaves de `settings` (perfil da org etc.) ficam
    admin-only (derivado: sem decisão explícita do dono, conservador — manager
    gerencia a operação de atendimento, não a configuração geral da org).
-6. Baseline já aplica `api_tokens_admin_only` (baseline.sql:3289) — manter.
+6. `api_tokens` é escrita só pelo servidor: as rotas conferem `admin` e gravam pelo cliente de
+   serviço; a sessão do `admin` lê as colunas que a tela mostra (migration 9794).
 7. Manager lê a lista de membros para o painel de atendentes (G5-04); gestão de
    papéis (PATCH role) é admin-only (G2-02, "último admin não rebaixa").
 8. Hoje o baseline restringe select de `api_audit_log` a admin
@@ -303,8 +304,8 @@ contacts operacionais etc.) não são "config" e ficam fora do alvo desta fase.
 | **crm_pipelines** | `tenant_isolation_crm_pipelines_all` (ALL) | **qualquer membro** | **sim** | **sim (pipelines config)** | **migration 0030: write manager+** |
 | **crm_stages** | `tenant_isolation_crm_stages_all` (ALL) | **qualquer membro** | **sim** | **sim (config de pipeline, nota 4)** | **migration 0030: write manager+** |
 | **conversations** | `conversations_tenant_isolation_all` (ALL) | **qualquer membro (incl. viewer)** | **sim** | não é config, mas viewer é read-only (nota 1) | **migration 0030: write agent+; SELECT intocado (escopo own é G4-01)** |
-| messages | `messages_tenant_isolation_all` (ALL) | qualquer membro | sim | não (operacional; escopo segue conversations) | G4-01 |
-| contacts | `tenant_isolation_contacts_all` (ALL) | qualquer membro | sim | não (agent tem org:write, nota 3; viewer-write fica pra G4 junto do escopo) | G4 |
+| messages | `messages_insert/update/delete` + `papel_minimo_*` | agent (texto: só quem escreveu; mídia e autoria: servidor) | não | não (operacional; escopo segue conversations) | **migration 9788** |
+| contacts | `tenant_isolation_contacts_write/insert/delete` + `papel_minimo_*` | agent | não | não (agent tem org:write, nota 3) | **migration 9788** |
 | crm_leads / crm_lead_activities / crm_lead_links | `tenant_isolation_*` (ALL) | qualquer membro | sim | não (operacional; escopo own é G4-01) | G4-01 |
 | channel_sessions, ai_*, orders, nuvemshop_products, idempotency_keys, warmup, storage_redaction_queue | `*_tenant_isolation_*` (ALL) | qualquer membro | sim | não classificado na matriz §4 | fora do escopo G2-03 |
 | api_audit_log | `audit_log_insert_tenant_member` (insert-only, append) | qualquer membro | por design | — | manter (select manager é read, não write) |
@@ -334,6 +335,10 @@ a migration `20260716120000_0030_config_rls_role_policies.sql` aplica
 - Mecânica: evento `conversation.routing_requested` no `event_log`; worker
   consome com claim + dedup (at-least-once seguro: conversa que já tem dono nunca
   é reatribuída pelo replay).
+- Fila maior que o lote ⇒ a rodada divide as vagas entre pedidos recentes, mais
+  antigos e vencidos há mais tempo (`lib/routing/fila-da-rodada.ts`); se cabe no
+  lote, vale a ordem de chegada. A rodada para de reclamar pedidos quando acaba
+  o seu tempo (`ORCAMENTO_DA_RODADA_MS`), e o resto fica para a seguinte.
 - Sem elegível ⇒ fila (visível, com posição) + re-agenda com backoff.
 - **Notificação e Central** (reconciliação 2026-09): a atribuição continua
   aparecendo ao novo dono pelo par **unread badge + realtime**:

@@ -11,6 +11,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { lerCorpoComTeto } from "@/lib/api/corpo-com-teto";
 import { comIdDaRequisicao, fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
@@ -70,6 +71,9 @@ interface RouteCtx {
 }
 
 const RATE_LIMIT_PER_MIN = 60;
+
+/** Um envio de formulário é texto: 1 MB é folga de sobra sobre o maior deles. */
+const TETO_DO_ENVIO = 1_048_576;
 
 // ponytail: mirrors the default phone aliases in lib/webhooks/inbound.ts —
 // duplicated (not exported there) only so the route can flag a phone-looking
@@ -168,7 +172,7 @@ async function etapaAlvoDoEnvio(
   return alvo.id;
 }
 
-export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextResponse> {
+export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const requestId = randomUUID();
   const { token } = await ctx.params;
   if (!token || token.length < 8) {
@@ -194,20 +198,6 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     return fail("not_found", "unknown webhook token", 404, { requestId });
   }
 
-  const rawBody = await req.text();
-  const contentType = req.headers.get("content-type") ?? "";
-  const isForm = contentType.includes("application/x-www-form-urlencoded");
-  let payload: Record<string, unknown>;
-  if (isForm) {
-    payload = Object.fromEntries(new URLSearchParams(rawBody));
-  } else {
-    try {
-      payload = rawBody ? (JSON.parse(rawBody) as Record<string, unknown>) : {};
-    } catch {
-      return fail("invalid_request", "invalid_json", 400, { requestId });
-    }
-  }
-
   // A ORIGEM, lida uma vez e usada em todos os desfechos abaixo — inclusive nos
   // que recusam. Quem publicou um formulário que não está entrando precisa ver
   // que a batida CHEGOU e por que morreu; sem isto o registro só existe quando
@@ -223,6 +213,32 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     webhookSourceId: source.id as string,
     sourceName: (source.name as string) ?? "Fonte sem nome",
   };
+
+  const lido = await lerCorpoComTeto(req, TETO_DO_ENVIO, { requestId });
+  if (!lido.ok) {
+    if (lido.response.status === 413) {
+      await registrarCaptacao(admin, {
+        ...fonteDaCaptacao,
+        ...origemDaCaptacao,
+        outcome: "recusado",
+        rejectReason: "envio_grande_demais",
+      });
+    }
+    return lido.response;
+  }
+  const rawBody = await lido.corpo.text();
+  const contentType = req.headers.get("content-type") ?? "";
+  const isForm = contentType.includes("application/x-www-form-urlencoded");
+  let payload: Record<string, unknown>;
+  if (isForm) {
+    payload = Object.fromEntries(new URLSearchParams(rawBody));
+  } else {
+    try {
+      payload = rawBody ? (JSON.parse(rawBody) as Record<string, unknown>) : {};
+    } catch {
+      return fail("invalid_request", "invalid_json", 400, { requestId });
+    }
+  }
 
   const sigHeader = req.headers.get(HEADER_ASSINATURA_DE_ENTRADA);
   // secret cifrado at-rest (migration 0041). A fonte que TEM segredo exige

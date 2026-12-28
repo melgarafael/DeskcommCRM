@@ -48,6 +48,7 @@ import {
 import { logger } from "@/lib/logger";
 import { canonicalPhoneBR } from "@/lib/channels/phone-variants";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { INDICE_TELEFONE, nomeDoIndiceUnico } from "@/lib/contacts/conflito-unico";
 import { emitirTelefoneGanho } from "@/lib/contacts/telefone-ganho";
 import { autorizaCron } from "@/lib/auth/cron-auth";
 
@@ -102,10 +103,11 @@ async function handle(req: NextRequest): Promise<Response> {
   let resolvidos = 0;
   let semResposta = 0;
   let semCanal = 0;
+  let telefoneDeOutraFicha = 0;
 
   for (const c of rows) {
-    const carimbar = async (phone: string | null): Promise<boolean> => {
-      const { data: afetadas } = await admin
+    const carimbar = (phone: string | null) =>
+      admin
         .from("contacts")
         .update({
           ...(phone ? { phone_number: canonicalPhoneBR(phone) } : {}),
@@ -120,8 +122,6 @@ async function handle(req: NextRequest): Promise<Response> {
         // por um que já era velho quando o lote foi montado.
         .is("phone_number", null)
         .select("id");
-      return (afetadas ?? []).length > 0;
-    };
 
     // A sessão DESTE contato — pela conversa dele, não uma qualquer da org.
     //
@@ -186,7 +186,22 @@ async function handle(req: NextRequest): Promise<Response> {
       });
     }
 
-    const gravou = await carimbar(phone);
+    const { data: afetadas, error } = await carimbar(phone);
+    // O índice recusou o UPDATE inteiro, inclusive a data (#6606). Sem o
+    // carimbo a ficha volta a cada rodada, em vez de esperar três dias.
+    if (phone && error?.code === "23505" && nomeDoIndiceUnico(error) === INDICE_TELEFONE) {
+      const { data: carimbadas, error: erroCarimbo } = await carimbar(null);
+      telefoneDeOutraFicha++;
+      logger.warn("[contact-phones] telefone de outra ficha", {
+        contactId: c.id,
+        requestId,
+        carimbou: (carimbadas ?? []).length > 0,
+        codigoErroCarimbo: erroCarimbo?.code,
+      });
+      continue;
+    }
+
+    const gravou = !error && (afetadas ?? []).length > 0;
     if (phone && gravou) {
       resolvidos++;
       // (#3315) O cron acabou de tirar a ficha do vazio: `gravou` é o UPDATE ter
@@ -206,7 +221,13 @@ async function handle(req: NextRequest): Promise<Response> {
   }
 
   return ok(
-    { varridos: rows.length, resolvidos, sem_resposta: semResposta, sem_canal: semCanal },
+    {
+      varridos: rows.length,
+      resolvidos,
+      sem_resposta: semResposta,
+      sem_canal: semCanal,
+      telefone_de_outra_ficha: telefoneDeOutraFicha,
+    },
     { requestId },
   );
 }

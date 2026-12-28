@@ -22,6 +22,7 @@ import { marcarConversaComMensagem } from "@/lib/channels/marcar-conversa";
 import { gravarReacaoDeMensagem } from "@/lib/channels/reacao";
 import { aplicarEfeitosPosEntrada } from "@/lib/channels/pos-entrada";
 import { ORIGEM_DO_WHATSAPP_OPERADOR } from "@/lib/channels/origem-do-negocio";
+import { marcarConversaIniciadaPeloCelular } from "@/lib/channels/conversa-iniciada-pelo-celular";
 import { garantirLeadDaConversa } from "@/lib/leads/nascimento-do-lead";
 import {
   MOTIVO_COMANDO_OFF,
@@ -1643,6 +1644,17 @@ async function nascerLeadDaConversaPeloCelular(
       origem: ORIGEM_DO_WHATSAPP_OPERADOR,
       channelSessionId: session.id,
     });
+    // #6462: com a conexão em `quando_responder`, a fala do operador não cria o
+    // card — mas a conversa começou por ela. A marca fica gravada na conversa
+    // para o card que nascer na resposta do contato manter a origem
+    // `whatsapp_operador` (ver `lib/channels/conversa-iniciada-pelo-celular.ts`).
+    if (!nascimento.criado && nascimento.motivo === "aguardando_resposta_do_contato") {
+      await marcarConversaIniciadaPeloCelular(
+        admin as unknown as SupabaseClient,
+        session.organization_id,
+        conversationId,
+      );
+    }
     logger.info(
       nascimento.criado
         ? "waha.ingest: lead criado a partir do celular"

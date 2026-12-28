@@ -18,6 +18,8 @@ import { getConfig, SUBSCRIBED_EVENTS, eventToSlug } from "@/lib/nuvemshop/confi
 import { exchangeCodeForToken } from "@/lib/nuvemshop/oauth";
 import { NuvemshopApiClient } from "@/lib/nuvemshop/api-client";
 import { verifyState } from "@/lib/nuvemshop/state";
+import { liberarLojaDeOutrasEmpresas } from "@/lib/nuvemshop/loja-em-varias-empresas";
+import { logger } from "@/lib/logger";
 import { comIdDaRequisicao } from "@/lib/api/wrappers";
 import { respostaDePonte } from "@/lib/auth/ponte-de-volta";
 import { marcaDaSaida } from "@/lib/branding/saida";
@@ -176,6 +178,23 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     return await voltarParaATela(`/app/integrations/nuvemshop?error=db_upsert_failed`, req);
   }
 
+  // Reinstalação da MESMA loja em outra organização: a linha que ficou lá com
+  // o mesmo número (em qualquer status, porque nada consome o `app/uninstalled`)
+  // faria todo webhook da loja casar com duas linhas e ser recusado. Ela é
+  // desconectada, perde o número e as credenciais, e a organização antiga
+  // recebe o registro na auditoria. Depois do upsert, e não antes: se a conexão falhar,
+  // a linha antiga continua sendo a da loja. Falhar aqui não desfaz a conexão,
+  // mas não passa calado: vai ao log e à auditoria abaixo.
+  let lojasLiberadas: number | null = null;
+  try {
+    lojasLiberadas = await liberarLojaDeOutrasEmpresas(admin, state.orgId, storeId);
+  } catch (err) {
+    logger.error("[nuvemshop.callback] loja não liberada de outra organização", {
+      organization_id: state.orgId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+
   // Register the 8 webhooks. Best-effort: log failures but don't roll back.
   const subscriptions: Record<string, { id: number | null; error?: string }> = {};
   const baseUrl = env.NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
@@ -226,6 +245,9 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     metadata: {
       store_id: storeId,
       scopes,
+      // Quantas linhas de OUTRAS organizações perderam o número da loja;
+      // `null` quando a liberação falhou.
+      lojas_liberadas: lojasLiberadas,
       webhooks_registered: Object.entries(subscriptions)
         .filter(([, v]) => v.id !== null)
         .map(([k]) => k),

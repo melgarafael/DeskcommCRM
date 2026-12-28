@@ -346,7 +346,7 @@ test.describe("Campanhas — número oficial manda modelo aprovado", () => {
     await page.screenshot({ path: path.join(EVIDENCIA, "01-modelo-escolhido-com-previa.png"), fullPage: true });
 
     // Público pela etiqueta: quem tem nome que é só telefone fica de fora, com o motivo.
-    await page.getByLabel("Com alguma destas etiquetas").fill(ETIQUETA);
+    await page.getByLabel("Com alguma destas etiquetas", { exact: true }).fill(ETIQUETA);
     await page.getByRole("button", { name: "Ver quantas pessoas" }).click();
     await expect(page.getByText(/1\s*podem receber/)).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText(/Falta um dado que a mensagem usa/)).toBeVisible();
@@ -474,7 +474,7 @@ test.describe("Campanhas — número oficial manda modelo aprovado", () => {
     await page.getByLabel("Origem: {{1}}", { exact: true }).selectOption("contact_first_name");
     await page.getByLabel("Origem: {{2}}", { exact: true }).selectOption("fixed");
     await page.getByLabel("Texto fixo: {{2}}", { exact: true }).fill("Cafeteira Elétrica");
-    await page.getByLabel("Com alguma destas etiquetas").fill(ETIQUETA_RAPIDA);
+    await page.getByLabel("Com alguma destas etiquetas", { exact: true }).fill(ETIQUETA_RAPIDA);
     await page.getByTestId("velocidade-da-campanha").getByRole("radio", { name: "Rápido" }).check();
     await page.getByRole("button", { name: "Salvar rascunho" }).click();
     await page.waitForURL(/\/app\/campaigns\/[0-9a-f-]{36}$/, { timeout: 60_000 });
@@ -576,7 +576,7 @@ test.describe("Campanhas — número oficial manda modelo aprovado", () => {
     await page.getByLabel("Texto fixo: {{1}}", { exact: true }).fill("amiga");
     await page.getByLabel("Origem: {{2}}", { exact: true }).selectOption("fixed");
     await page.getByLabel("Texto fixo: {{2}}", { exact: true }).fill("Cafeteira Elétrica");
-    await page.getByLabel("Com alguma destas etiquetas").fill(ETIQUETA_BROADCAST);
+    await page.getByLabel("Com alguma destas etiquetas", { exact: true }).fill(ETIQUETA_BROADCAST);
     await page.getByTestId("velocidade-da-campanha").getByRole("radio", { name: "Broadcast" }).check();
     await page.getByRole("button", { name: "Salvar rascunho" }).click();
     await page.waitForURL(/\/app\/campaigns\/[0-9a-f-]{36}$/, { timeout: 60_000 });
@@ -691,7 +691,7 @@ test.describe("Campanhas — número oficial manda modelo aprovado", () => {
     await page.getByLabel("Texto fixo: {{1}}", { exact: true }).fill("amiga");
     await page.getByLabel("Origem: {{2}}", { exact: true }).selectOption("fixed");
     await page.getByLabel("Texto fixo: {{2}}", { exact: true }).fill("Cafeteira Elétrica");
-    await page.getByLabel("Com alguma destas etiquetas").fill(ETIQUETA_RETOMADA);
+    await page.getByLabel("Com alguma destas etiquetas", { exact: true }).fill(ETIQUETA_RETOMADA);
     await page.getByTestId("velocidade-da-campanha").getByRole("radio", { name: "Broadcast" }).check();
     await page.getByRole("button", { name: "Salvar rascunho" }).click();
     await page.waitForURL(/\/app\/campaigns\/[0-9a-f-]{36}$/, { timeout: 60_000 });
@@ -808,7 +808,7 @@ test("campanha de texto prepara a reserva e o dado preenchido pelo mesmo fluxo d
     await page.locator("#canal").selectOption(canal);
     await expect(page.getByText('Para não depender do dado, ponha um texto de reserva: {{primeiro_nome|"aluno"}}.')).toBeVisible();
     await page.getByRole("textbox", { name: "Texto da mensagem" }).fill('Oi {{primeiro_nome|"aluno"}}!');
-    await page.getByLabel("Com alguma destas etiquetas").fill(etiqueta);
+    await page.getByLabel("Com alguma destas etiquetas", { exact: true }).fill(etiqueta);
     await page.getByRole("button", { name: "Ver quantas pessoas" }).click();
     await expect(page.getByText(/2\s*podem receber/)).toBeVisible();
     await page.getByRole("button", { name: "Salvar rascunho" }).click();

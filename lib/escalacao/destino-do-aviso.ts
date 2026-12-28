@@ -19,7 +19,9 @@
  *   `destino_modo = 'responsavel'` a cadeia resolvida NO MOMENTO DO ENVIO:
  *                                 responsável da conversa → do negócio aberto
  *                                 → dono da carteira do contato → e, quando
- *                                 nenhum serve, o número da empresa.
+ *                                 nenhum serve, o número da empresa. O aviso
+ *                                 de proposta com negócio tem um elo só, o
+ *                                 responsável por ele.
  *
  * A regra "quem é o responsável" NÃO mora aqui: é `resolverDestinoDoAtribuir`
  * (`lib/automation/destino-do-atribuir`, #3804), a mesma da ação de atribuir.
@@ -65,7 +67,7 @@
  * essa pessoa está marcada, para ali.
  *
  * `naoAvisar` é opcional e só o aviso de CASO o passa (a issue não fala do
- * aviso de proposta, que usa a mesma cadeia). Ausente = o comportamento de
+ * aviso de proposta). Ausente = o comportamento de
  * antes, byte a byte.
  *
  * ─── Fora de escopo (declarado na issue) ───────────────────────────────────

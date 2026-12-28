@@ -229,7 +229,7 @@ Interface `EcommercePlatformAdapter` define `fetchOrders`, `fetchCustomers`, `su
 - Webhook receiver pros 3 webhooks LGPD da Nuvemshop:
   - `customer/redact` → fluxo de anonimização sob solicitação
   - `customer/data_request` → fluxo de export
-  - `store/redact` → quando lojista cancela conta Nuvemshop, redact em cascade do tenant inteiro
+  - `store/redact` → quando o lojista desinstala o app, apaga o que veio da loja (pedidos da Nuvemshop e o token da integração); contatos e a organização ficam
 - HMAC validado em todo webhook LGPD (Nuvemshop assina; nós verificamos).
 - Audit do receipt de cada webhook (deduplicação via `unique (provider, external_id)`).
 

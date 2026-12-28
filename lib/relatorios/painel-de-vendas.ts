@@ -25,9 +25,13 @@
  *    moeda conta como venda, fica fora da soma e é dita (`excluidos.outra_moeda`).
  *  - TICKET MÉDIO = valor vendido ÷ vendas COM valor. Venda sem valor não puxa a
  *    média para baixo; é contada à parte (`vendas_sem_valor`). Sem base, `null`.
- *  - CONVERSÃO = negócios ganhos ÷ (ganhos + perdidos) FECHADOS na janela — é
- *    a taxa de ganho dos NEGÓCIOS, não das vendas (uma recompra não é um negócio
- *    novo ganho). Sem nenhum fechado, `null` — nunca 0%.
+ *  - TAXA DE FECHAMENTO (campo `conversao`, nome mantido para as integrações; não é a
+ *    conversão do funil) = negócios ganhos ÷ (ganhos + perdidos) FECHADOS na janela —
+ *    conta NEGÓCIOS, não vendas (uma recompra não é um negócio
+ *    novo ganho). Sem nenhum fechado, `null` — nunca 0%. Negócio levado para
+ *    outro funil fecha como `lost` na origem, mas não foi perdido (a mesma regra
+ *    de `lib/metrics/perdas.ts`): fica fora, e conta no funil de destino quando
+ *    fechar lá.
  *  - SÉRIE = um ponto por DIA; acima de `DIAS_DA_SERIE_DIARIA` dias, por MÊS.
  *    Dia sem venda é ponto zero, não buraco.
  *  - TAGS de uma venda = as dela + as do negócio, normalizadas: uma venda sem
@@ -37,6 +41,7 @@
  *    rankings e a lista desta tela saem da MESMA lista de vendas — nunca de
  *    réguas diferentes.
  */
+import { MOTIVO_DA_TRANSFERENCIA } from "@/lib/leads/motivo-da-perda";
 import { normalizarTagDoRelatorio, passaNoFiltro, type FiltroDoRelatorio } from "./comercial";
 import { dataNoFuso, proximoDia, type JanelaDoRelatorio } from "./janela";
 
@@ -60,6 +65,8 @@ export interface NegocioDoPainel {
   title?: string | null;
   /** O responsável pelo negócio — o vendedor de um card ganho sem venda registrada. */
   owner_user_id?: string | null;
+  /** O motivo da perda: é ele que separa a perda da troca de funil. */
+  lost_reason?: string | null;
 }
 
 /** Uma venda REGISTRADA (`vendas_registradas`), como o painel a lê. */
@@ -304,7 +311,7 @@ export function montarPainelDeVendas(entrada: {
     if (naJanela(n.closed_at) === null) continue;
     if (!passaNoFiltro({ pipeline_id: n.pipeline_id ?? null, tags: n.tags ?? null }, filtro)) continue;
     if (n.status === "won") ganhos++;
-    else if (n.status === "lost") perdidos++;
+    else if (n.status === "lost" && n.lost_reason?.trim() !== MOTIVO_DA_TRANSFERENCIA) perdidos++;
   }
 
   // ── 6. Rankings e a lista ────────────────────────────────────────────────

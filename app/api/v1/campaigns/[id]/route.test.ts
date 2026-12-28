@@ -131,7 +131,7 @@ function bancada(
     actor: { type: "user", id: "11111111-1111-4111-8111-111111111111" },
   });
   deps.admin.mockReturnValue(client);
-  return { consultas, escritas };
+  return { consultas, escritas, client };
 }
 
 async function chamar(id = CAMPANHA) {
@@ -533,5 +533,47 @@ describe("PATCH /api/v1/campaigns/:id — janela diária (#6510)", () => {
     expect(corpo).not.toContain("campaigns_janela_check");
     expect(corpo).not.toContain("violates check constraint");
     expect(campanha).toMatchObject({ janela_inicio_hora: 15, janela_fim_hora: 10 });
+  });
+});
+
+describe("detalhe da campanha: midia_url assinada (#6888)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("retorna midia_url assinada quando há mídia da própria org e null se o Storage falhar", async () => {
+    const caminho = `${ORG}/campaigns/66666666-6666-4666-8666-666666666666.png`;
+    const { client: adminClient } = bancada([
+      linha({
+        channel_session_id: NUMERO,
+        message_mode: "text",
+        midia_storage_path: caminho,
+        midia_media_mime: "image/png",
+        midia_media_size_bytes: 2_048,
+      }),
+    ]);
+    const spy = vi.spyOn(adminClient.storage, "from").mockReturnValue({
+      createSignedUrl: vi.fn().mockResolvedValue({
+        data: { signedUrl: "https://storage.local/signed/campanha.png" },
+        error: null,
+      }),
+    } as unknown as ReturnType<typeof adminClient.storage.from>);
+
+    const resOk = await chamar();
+    expect(resOk.status).toBe(200);
+    expect(((await resOk.json()).data as Record<string, unknown>).midia_url).toBe(
+      "https://storage.local/signed/campanha.png",
+    );
+
+    spy.mockReturnValue({
+      createSignedUrl: vi.fn().mockResolvedValue({
+        data: null,
+        error: { message: "not found" },
+      }),
+    } as unknown as ReturnType<typeof adminClient.storage.from>);
+    const resSemArquivo = await chamar();
+    expect(resSemArquivo.status).toBe(200);
+    expect(((await resSemArquivo.json()).data as Record<string, unknown>).midia_url).toBeNull();
+    spy.mockRestore();
   });
 });

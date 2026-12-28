@@ -86,7 +86,7 @@ async function estouroHorizontal(page: Page): Promise<number> {
 
 async function abrirATela(page: Page): Promise<void> {
   await page.goto("/app/settings/aplicativo");
-  await expect(page.getByRole("heading", { name: "App no celular" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Instalar o aplicativo" })).toBeVisible();
 }
 
 test("1. manifest, ícones e o ícone do iPhone existem antes do login", async ({ page }) => {
@@ -242,5 +242,5 @@ test("6. a porta: de Notificações chega-se à tela", async ({ page }) => {
   await page.goto("/app/settings/notifications");
   await page.getByTestId("link-app-no-celular").click();
   await expect(page).toHaveURL(/\/app\/settings\/aplicativo$/);
-  await expect(page.getByRole("heading", { name: "App no celular" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Instalar o aplicativo" })).toBeVisible();
 });

@@ -19,6 +19,9 @@
  *    da bolha de voz. E a Meta **não converte** — quem manda mp3 com `voice:true` erra;
  *    o outro canal converte por nós, este não.
  */
+import { fetchNoEnderecoConferido } from "@/lib/automation/outbound-fetch";
+import { assertDestinoResolvidoSeguro } from "@/lib/automation/outbound-ip";
+import { lerMidiaComTeto } from "@/lib/messaging/media/ler-midia-com-teto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { metaContactsPayload } from "@/lib/channels/meta/contact-card";
 import { graphBaseUrl } from "@/lib/channels/meta/graph-base";
@@ -277,25 +280,37 @@ export const metaCloudAdapter: ChannelAdapter = {
     // Se algum dia a lista precisar crescer de novo, cresça por SUFIXO de
     // domínio da Meta — nunca para host arbitrário, e nunca sem `https:`.
     const HOSTS_DE_MIDIA_DA_META = [".fbsbx.com", ".fbcdn.net"] as const;
-    const mediaUrl = new URL(metadata.url);
-    const hostPermitido = HOSTS_DE_MIDIA_DA_META.some(
-      (sufixo) => mediaUrl.hostname === sufixo.slice(1) || mediaUrl.hostname.endsWith(sufixo),
-    );
-    if (mediaUrl.protocol !== "https:" || !hostPermitido) {
-      throw new Error(
-        `meta_media_lookup_failed: host de mídia inesperado (${mediaUrl.protocol}//${mediaUrl.hostname}).`,
+    const signal = AbortSignal.timeout(30_000);
+    // Cada salto passa pela mesma allowlist e conecta no endereço conferido. A
+    // chave só acompanha a origem que a Graph anunciou.
+    const buscarMidia = async (alvo: URL, comChave: boolean): Promise<Response> => {
+      const hostPermitido = HOSTS_DE_MIDIA_DA_META.some(
+        (sufixo) => alvo.hostname === sufixo.slice(1) || alvo.hostname.endsWith(sufixo),
       );
+      if (alvo.protocol !== "https:" || !hostPermitido) {
+        throw new Error(
+          `meta_media_lookup_failed: host de mídia inesperado (${alvo.protocol}//${alvo.hostname}).`,
+        );
+      }
+      const enderecos = await assertDestinoResolvidoSeguro(alvo.hostname);
+      return fetchNoEnderecoConferido(alvo, { ...(comChave ? { headers } : {}), signal }, enderecos);
+    };
+    const mediaUrl = new URL(metadata.url);
+    let atual = mediaUrl;
+    let download = await buscarMidia(atual, true);
+    for (let salto = 0; salto < 3; salto += 1) {
+      const desvio = download.status >= 300 && download.status < 400 ? download.headers.get("location") : null;
+      if (!desvio) break;
+      await download.body?.cancel().catch(() => undefined);
+      atual = new URL(desvio, atual);
+      download = await buscarMidia(atual, atual.origin === mediaUrl.origin);
     }
-
-    const download = await fetch(mediaUrl.toString(), {
-      headers,
-      signal: AbortSignal.timeout(30_000),
-    });
     if (!download.ok) {
+      await download.body?.cancel().catch(() => undefined);
       throw new Error(`meta_media_download_failed: ${download.status} ${download.statusText}`.trim());
     }
 
-    const buffer = Buffer.from(await download.arrayBuffer());
+    const buffer = await lerMidiaComTeto(download);
     const mime =
       download.headers.get("content-type")?.split(";")[0]?.trim() ||
       metadata.mime_type ||
@@ -361,7 +376,15 @@ export const metaCloudAdapter: ChannelAdapter = {
     const res = await fetch(`${graphBaseUrl()}/${creds.phoneNumberId}/messages`, {
       method: "POST",
       headers: { Authorization: `Bearer ${creds.token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to: input.recipient, type: "reaction", reaction: { message_id: input.externalId, emoji: input.emoji } }),
+      body: JSON.stringify({
+        messaging_product: "whatsapp",
+        recipient_type: "individual",
+        to: input.recipient,
+        type: "reaction",
+        reaction: { message_id: input.externalId, emoji: input.emoji },
+        // Conta de mensagens da sessão quando gravada (#7110); ausente preserva o envio legado.
+        ...(creds.messagingAccountId ? { messaging_account_id: creds.messagingAccountId } : {}),
+      }),
     });
     const body = (await res.json().catch(() => ({}))) as { messages?: { id?: string }[]; error?: { code?: number; message?: string } };
     if (!res.ok || body.error) throw new Error(`meta_${body.error?.code ?? res.status}: ${body.error?.message ?? `http_${res.status}`}`);
@@ -409,6 +432,9 @@ export const metaCloudAdapter: ChannelAdapter = {
           recipient_type: "individual",
           to: envelope.to,
           ...corpo,
+          // Conta de mensagens da sessão quando gravada (#7110): sem o campo, token
+          // que alcança várias contas pode ser recusado (meta_10) ou cobrado na errada.
+          ...(creds.messagingAccountId ? { messaging_account_id: creds.messagingAccountId } : {}),
           // Citação (#4880): `context` mora no nível de `messaging_product`/`to`,
           // irmão de `type` — dentro de `text`/`image` a Meta ignora e o cliente
           // recebe a mensagem solta, que é o defeito que a issue relata. Sem

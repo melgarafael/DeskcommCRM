@@ -12,6 +12,7 @@ vi.mock("@/lib/propostas/porta", () => ({ sePropostasDesligadas: vi.fn(async () 
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => createAdminClient() }));
 vi.mock("@/lib/propostas/documento/documento-da-proposta", () => ({ montarDocumentoDaProposta: vi.fn() }));
 vi.mock("@/lib/propostas/preencher-com-conversa", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/propostas/preencher-com-conversa")>();
@@ -38,6 +39,7 @@ interface CampoFaltandoMock {
 
 interface MundoOpts {
   suporteReadOnly?: boolean;
+  conversaForaDoAlcance?: boolean;
   proposta?: Record<string, unknown> | null;
   camposFaltando?: CampoFaltandoMock[] | null;
   lancarNoSugerir?: "orcamento";
@@ -100,6 +102,14 @@ function montarMundo(opts: MundoOpts = {}) {
             }),
           }),
         };
+      }
+      if (tabela === "conversations") {
+        const c = {
+          select: () => c,
+          eq: () => c,
+          maybeSingle: async () => ({ data: opts.conversaForaDoAlcance ? null : { id: "conv" }, error: null }),
+        };
+        return c;
       }
       if (tabela === "contacts") {
         return {
@@ -228,6 +238,15 @@ describe("POST /api/v1/proposals/[id]/preencher-com-conversa", () => {
     const mundo = montarMundo({
       proposta: { id: PROPOSAL_ID, status: "rascunho", template_slug: "modelo-a", conversation_id: null, contact_id: null },
     });
+    const res = await mundo.POST();
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual({ disponivel: true, motivo: null, sugestoes: [] });
+    expect(mundo.mensagensConsultadas).toBe(false);
+    expect(mundo.sugerirChamado).toBe(false);
+  });
+
+  it("conversa fora do alcance de quem pede: sugestoes [], sem consultar messages nem chamar a IA", async () => {
+    const mundo = montarMundo({ conversaForaDoAlcance: true });
     const res = await mundo.POST();
     expect(res.status).toBe(200);
     expect(res.body.data).toEqual({ disponivel: true, motivo: null, sugestoes: [] });

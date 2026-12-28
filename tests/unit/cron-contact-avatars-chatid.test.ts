@@ -41,6 +41,18 @@ vi.mock("@/lib/channels", () => ({
   }),
 }));
 
+/**
+ * O download é o real (`baixarMidiaExterna`); só a rede é dublada: o DNS do host
+ * de fixture e a conexão, que cai no `fetch` do arquivo.
+ */
+vi.mock("@/lib/prospecting/site-fetch", () => ({
+  fetchDeSiteComDnsFixado: (url: string, init?: RequestInit) => fetch(url, init),
+}));
+vi.mock("node:dns/promises", () => {
+  const lookup = async () => [{ address: "93.184.216.34", family: 4 }];
+  return { lookup, default: { lookup } };
+});
+
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: (tabela: string) => ({

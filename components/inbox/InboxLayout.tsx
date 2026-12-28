@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, startTransition } from "react";
 import { useT } from "@/hooks/i18n/useT";
+import { useAgoraDaTela } from "@/hooks/system/useAgoraDaTela";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useAuth, usePermission } from "@/hooks/auth/AuthProvider";
@@ -28,6 +29,7 @@ import { useTrocaDeOrganizacaoDaConversa } from "@/hooks/inbox/useTrocaDeOrganiz
 import { ConversationList } from "./ConversationList";
 import { CoresDosCanaisProvider } from "@/hooks/channels/useCoresDosCanais";
 import { BarraDeAcoesEmLote } from "./BarraDeAcoesEmLote";
+import { EtiquetarConversasEmLote } from "./EtiquetarConversasEmLote";
 import { InboxFilters, type InboxFiltersValue, type InboxTab } from "./InboxFilters";
 import { ChatThread } from "./ChatThread";
 import { Composer, type ComposerHandle, type RascunhoDoComposer } from "./Composer";
@@ -39,6 +41,7 @@ import { VagaDoAssistente } from "@/components/assistente-gerencial/VagaDoAssist
 import { CRMSidePanel } from "./CRMSidePanel";
 import { ColunaDaInbox } from "./ColunaDaInbox";
 import { gradeDoDesktop } from "@/lib/inbox/hierarquia-da-inbox";
+import { disposicaoDaTela, type LayoutDeExtensao } from "@/lib/extensions/layout";
 import type { ModuloDaLateral } from "@/lib/inbox/modulos-da-lateral";
 import type { AbaDaPessoa } from "@/lib/inbox/abas-da-inbox";
 import type { Message as ConversationMensagem } from "@/lib/types/messaging";
@@ -49,7 +52,15 @@ import { EncaminharDialog } from "./EncaminharDialog";
 import { useEncaminharMensagem } from "@/hooks/inbox/useEncaminharMensagem";
 import { OpenConversationProvider } from "@/hooks/notifications/OpenConversationContext";
 // ADR-05: ícone de feature sai do mapa canônico, nunca do pacote direto.
-import { CaretLeft, ChatCircle, IdentificationCard, MagnifyingGlass, X } from "@/lib/ui/icons";
+import {
+  CaretLeft,
+  ChatCircle,
+  ClockCounterClockwise,
+  Hourglass,
+  IdentificationCard,
+  MagnifyingGlass,
+  X,
+} from "@/lib/ui/icons";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
@@ -300,8 +311,18 @@ interface InboxLayoutProps {
    * O painel do contato começa recolhido? Vem do cookie lido no SERVIDOR
    * (`app/app/inbox/page.tsx`), como `sidebar_collapsed` no layout da casca: é o
    * que evita o painel nascer aberto e pular para trilho depois da hidratação.
+   *
+   * `undefined` = a pessoa nunca escolheu (cookie ausente) — só aí a disposição
+   * da extensão decide. Quem abriu ou recolheu pelo botão manda (#5977).
    */
   painelRecolhidoInicial?: boolean;
+  /**
+   * A disposição de layout escolhida pela organização numa extensão (#5977).
+   * `null` = nenhuma (o padrão do produto). Vem do SERVIDOR (`app/app/inbox/page.tsx`)
+   * pelo mesmo motivo do recolhido: o primeiro paint já nasce na disposição.
+   * Não troca cor nenhuma — só a forma como as colunas da Inbox se apresentam.
+   */
+  layoutDeExtensao?: LayoutDeExtensao | null;
   /**
    * Quais módulos da lateral do contato aparecem, e em que ordem (#3008).
    *
@@ -316,6 +337,22 @@ interface InboxLayoutProps {
    * (`carregarAbasDaInbox`), pela mesma razão dos módulos acima.
    */
   abasDaInbox?: AbaDaPessoa[];
+  /**
+   * A organização assina as mensagens dos atendentes (#6541). Lido no SERVIDOR
+   * porque a configuração da assinatura é rota de gestor — o atendente não a
+   * lê — e só decide se o compositor mostra «Enviar sem assinatura».
+   */
+  assinaHumanos?: boolean;
+  /**
+   * O instante em que o SERVIDOR pintou a Inbox, em ISO (#6512).
+   *
+   * O primeiro render usa este relógio — não o do navegador — para o HTML do
+   * servidor e a hidratação dizerem a MESMA coisa sobre a janela de 24h e o
+   * "Aguardando há…". Depois de montar, a tela passa a ler o relógio de quem
+   * está olhando (é ele que decide quando a janela vence) e segue atualizando
+   * a cada 30 s. Ausente = uso isolado/teste, começa do relógio local.
+   */
+  agoraInicial?: string | null;
 }
 
 export function InboxLayout(props: InboxLayoutProps = {}) {
@@ -326,9 +363,12 @@ export function InboxLayout(props: InboxLayoutProps = {}) {
 function InboxNoEscopo({
   initialSelectedId = null,
   rascunho = null,
-  painelRecolhidoInicial = false,
+  painelRecolhidoInicial,
+  layoutDeExtensao = null,
   modulosDaLateral,
   abasDaInbox,
+  assinaHumanos = false,
+  agoraInicial = null,
 }: InboxLayoutProps = {}) {
   const t = useT();
   const { activeOrg, user } = useAuth();
@@ -452,7 +492,12 @@ function InboxNoEscopo({
    * esquerda (`toggleSidebar`). O estado local dá o retorno IMEDIATO do clique —
    * sem ele o painel só reagiria depois da volta ao servidor.
    */
-  const [painelRecolhido, setPainelRecolhido] = useState(painelRecolhidoInicial);
+  const [painelRecolhido, setPainelRecolhido] = useState(
+    // A escolha da PESSOA vence a da empresa: o layout da extensão só é o ponto
+    // de partida de quem ainda não mexeu no botão (doc 535, opção A).
+    painelRecolhidoInicial ??
+      disposicaoDaTela(layoutDeExtensao, "inbox") === "inbox-em-trilho",
+  );
   const alternarPainelDoContato = useCallback(() => {
     const proximo = !painelRecolhido;
     setPainelRecolhido(proximo);
@@ -829,6 +874,16 @@ function InboxNoEscopo({
     (user.is_platform_admin && !user.support) || roleAtLeast(activeOrg?.role, "agent");
   const selecao = useSelecaoEmLote();
   const lote = useBulkConversations();
+  // O "Etiquetar" do lote age no CONTATO de cada conversa marcada (a etiqueta
+  // que a linha mostra é a dele), sem repetir quem tem mais de uma conversa.
+  const contatosDoLote = [
+    ...new Set(
+      conversasDaLista
+        .filter((c) => selecao.selecionados.has(c.id) && podeAgir(c.id))
+        .map((c) => c.contact_id)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ];
 
   const rodarLote = useCallback(
     (action: AcaoEmLote, toUserId?: string, reason?: string) => {
@@ -890,6 +945,11 @@ function InboxNoEscopo({
     const query = params.toString();
     // Voltar pela história deixa a troca para o `popstate` (efeito de `idNaUrl`).
     if (navegarNoInbox(query ? `${pathname}?${query}` : pathname, selectedId, id) === "trocou") {
+      // A URL já é a de `id`: a marca acompanha, sem esperar o `useSearchParams`
+      // (que só alcança numa transição). Sem isto, voltar logo depois de abrir
+      // achava a marca ainda `null`, igual ao destino, e o `popstate` saía sem
+      // fechar — a conversa ficava presa com a URL da lista (e2e A-3/A-5).
+      ultimoIdNaUrl.current = id;
       trocarSelecao(id);
     }
   }, [selectedId, searchParams, pathname, linhaPermitida, trocarSelecao, conversasDaLista, filters.search]);
@@ -919,11 +979,11 @@ function InboxNoEscopo({
   // A janela vence SOZINHA com a aba aberta. Sem este relógio, quem deixa o
   // inbox aberto a tarde inteira seguiria com o composer liberado numa conversa
   // que já venceu — e o bloqueio só apareceria no próximo recarregamento.
-  const [agoraJanela, setAgoraJanela] = useState(() => new Date());
-  useEffect(() => {
-    const t = setInterval(() => setAgoraJanela(new Date()), 30_000);
-    return () => clearInterval(t);
-  }, []);
+  // #6512: o primeiro render usa o instante do servidor (`agoraInicial`) e só
+  // depois de hidratar passa a ler o relógio do navegador — antes,
+  // `useState(() => new Date())` punha a hora do cliente no HTML hidratado e o
+  // React recuperava a árvore (#418) quando a distância mudava de faixa.
+  const agoraJanela = useAgoraDaTela(agoraInicial);
 
   // A janela de 24h fecha o composer, e o motivo DIZ há quanto tempo fechou.
   //
@@ -1199,6 +1259,7 @@ function InboxNoEscopo({
        */
       data-realtime-status={listQ.realtimeStatus}
       data-refetch-divergencias={listQ.seguranca?.divergencias ?? 0}
+      data-layout-de-extensao={disposicaoDaTela(layoutDeExtensao, "inbox") ?? undefined}
     >
       {/*
         NO CELULAR, UMA COISA POR VEZ.
@@ -1224,8 +1285,18 @@ function InboxNoEscopo({
           colunas.lista,
         )}
       >
-        <BotaoIniciarConversa />
+        {/* CELULAR DEITADO (altura curta): o cabeçalho da lista rola dentro de
+            ~45% da altura, para a lista de conversas continuar à vista. Em
+            tela alta a regra não existe — nada muda no computador nem no
+            celular em pé.
+
+            Em CSS e não em JS (`useMediaQuery` decidiria depois da hidratação
+            e pisaria a altura antes de acertar): a régua é a mesma do
+            cabeçalho da conversa, `(max-height: 600px) and (pointer: coarse)`.
+            Com ponteiro fino (notebook de janela baixa) nada muda. */}
+        <div className="shrink-0 [@media(max-height:600px)_and_(pointer:coarse)]:max-h-[45%] [@media(max-height:600px)_and_(pointer:coarse)]:overflow-y-auto">
         <InboxFilters
+          acaoDaBusca={<BotaoIniciarConversa />}
           value={filterValue}
           onChange={setFilterValue}
           filas={filasDaOrganizacao?.data ?? []}
@@ -1242,48 +1313,74 @@ function InboxNoEscopo({
             onDevolverAoAutomatico={() => rodarLote("reactivate-bot")}
             onTransferir={(toUserId, reason) => rodarLote("transfer", toUserId, reason)}
             onLimpar={selecao.limpar}
+            etiquetar={
+              <EtiquetarConversasEmLote
+                contatos={contatosDoLote}
+                orgId={activeOrg?.orgId ?? null}
+                pendente={lote.isPending}
+                onFeito={selecao.limpar}
+              />
+            }
           />
         )}
         {filterValue.tab === "unassigned" && (
           <div
-            className="flex flex-wrap items-center gap-1 border-b border-border px-3 py-1.5 text-xs"
+            className="@container flex flex-nowrap items-center gap-1 border-b border-border px-3 py-px text-xs"
             role="group"
             aria-label={t("Ordem da fila")}
             data-testid="ordem-da-fila"
           >
-            <span className="mr-1 text-text-muted">{t("Ordem:")}</span>
+            {/* AUDITORIA DE DESIGN (G2): numa linha só, e o rótulo "Ordem:" sai
+                da vista — o próprio grupo já se chama "Ordem da fila" para o
+                leitor de tela, e o texto "mr-1" gastava a largura que faltava
+                na coluna de 272 px.
+
+                Os dois rótulos juntos medem ~300 px e não cabem em 272 px: a
+                opção ATIVA mostra o texto inteiro e a outra vira ícone (o nome
+                acessível e a dica continuam inteiros, via `aria-label`/`title`).
+                Em contêiner com ≥ 21rem (336 px) — hoje a coluna vai até 300 px,
+                então é a régua para quando a lista tiver mais espaço — os dois
+                textos aparecem. */}
+            <span className="sr-only">{t("Ordem:")}</span>
             {(
               [
-                ["recentes", t("Mais recentes")],
-                ["espera", t("Esperando há mais tempo")],
+                ["recentes", t("Mais recentes"), ClockCounterClockwise],
+                ["espera", t("Esperando há mais tempo"), Hourglass],
               ] as const
-            ).map(([valor, rotulo]) => (
+            ).map(([valor, rotulo, Icone]) => (
               <button
                 key={valor}
                 type="button"
                 aria-pressed={ordemDaFila === valor}
+                aria-label={rotulo}
+                title={rotulo}
                 data-testid={`ordem-da-fila-${valor}`}
                 onClick={() => escolherOrdemDaFila(valor)}
                 className={cn(
-                  // Mesma altura de toque dos chips "Não lidos"/"Grupos" (32 px);
-                  // o rótulo não quebra — quem quebra é a faixa, entre os botões.
-                  "h-8 shrink-0 whitespace-nowrap rounded-full px-3 transition-colors",
+                  // Mesma altura dos chips "Não lidos"/"Grupos" (32 px); o
+                  // rótulo nunca quebra de linha.
+                  "inline-flex h-8 min-w-0 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2 transition-colors",
                   "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
                   ordemDaFila === valor
                     ? "bg-accent-soft font-medium text-accent"
                     : "text-text-muted hover:bg-surface-elevated hover:text-text",
                 )}
               >
-                {rotulo}
+                <Icone size={14} aria-hidden />
+                <span className={ordemDaFila === valor ? undefined : "hidden @[21rem]:inline"}>
+                  {rotulo}
+                </span>
               </button>
             ))}
           </div>
         )}
+        </div>
         <div className="min-h-0 flex-1 overflow-hidden">
           <ConversationList
             listQuery={listQ}
             contatosDaBusca={filters.search ? contatosQ : undefined}
             filters={filters}
+            agora={agoraJanela}
             selectedId={selectedId}
             onSelect={handleSelect}
             onVisibleChange={handleVisibleChange}
@@ -1415,6 +1512,7 @@ function InboxNoEscopo({
             <ConversationHeader
               key={selectedConversation.id}
               conversation={selectedConversation}
+              agora={agoraJanela}
               onAbrirConversa={handleSelect}
               onBuscar={() =>
                 buscaAberta
@@ -1455,6 +1553,7 @@ function InboxNoEscopo({
             <div className="min-h-0 flex-1 overflow-hidden">
               <ChatThread
                 conversationId={selectedConversation.id}
+                agora={agoraJanela}
                 ancoraDaRecuperacao={recuperacao.ancora}
                 onRestaurarAncora={recuperacao.soltarAncora}
                 onFalhaDaLeitura={registrarFalha}
@@ -1565,6 +1664,7 @@ function InboxNoEscopo({
               // O microfone some no canal que recusa a nota de voz que ele grava
               // (Instagram/Facebook): a pergunta é à capability, nunca ao provider.
               recusaNotaDeVoz={travas.recusaNotaDeVoz}
+              assinaHumanos={assinaHumanos}
               // O aviso é DA conversa da URL: trocar de conversa dentro da inbox
               // não pode deixar um texto sugerido no campo de outra pessoa.
               rascunho={rascunhoVivo}

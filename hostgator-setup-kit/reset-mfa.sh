@@ -18,4 +18,6 @@ psql_run <<SQL
 delete from auth.mfa_factors
 where user_id = (select id from auth.users where email = '${EMAIL}');
 SQL
+# As falhas contadas com o fator removido não seguram o próximo.
+psql_run -c "delete from public.auth_tentativas where tipo = 'mfa' and user_id = (select id from auth.users where email = '${EMAIL}')" >/dev/null 2>&1 || true
 c_grn "✓ MFA removido. $EMAIL entra só com a senha; cadastra um autenticador novo em Configurações › Segurança se quiser."

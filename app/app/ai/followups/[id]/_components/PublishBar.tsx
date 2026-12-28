@@ -44,6 +44,7 @@ import { FlowStatusBadge } from "../../_components/FlowStatusBadge";
 import { DeleteFollowupFlowButton } from "../../_components/DeleteFollowupFlowButton";
 import { NomeCanvas } from "@/components/visual/NomeCanvas";
 import { TriggerConfigControl } from "./TriggerConfigControl";
+import { AvisosDeConexao } from "./AvisosDeConexao";
 import { MaisAcoesDoCanvas, useDesktopDoCanvas } from "@/components/visual/MaisAcoesDoCanvas";
 import { BotaoEstiloConexao } from "@/components/visual/BotaoEstiloConexao";
 import type { EstiloConexao } from "@/lib/visual/estilo-conexao";
@@ -217,6 +218,7 @@ export function PublishBar({
             {t("Alterações não salvas")}
           </Badge>
         )}
+        <AvisosDeConexao graph={graph} />
       </div>
 
       <div className="flex max-w-full flex-wrap items-center gap-2 py-1">

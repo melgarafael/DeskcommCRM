@@ -26,6 +26,7 @@ import {
 } from "@/lib/campanhas/conteudo-do-canal";
 import { colunasDaMidia } from "@/lib/campanhas/midia";
 import { gravarPool } from "@/lib/campanhas/pool-de-numeros";
+import { conferirIntervalo } from "@/lib/campanhas/ritmo";
 import {
   codificarCursor,
   criarCampanhaSchema,
@@ -129,6 +130,17 @@ export async function POST(req: NextRequest): Promise<Response> {
     });
   }
   const entrada = parsed.data;
+  const erroDoIntervalo = conferirIntervalo(entrada.intervalo_segundos, entrada.intervalo_max_segundos);
+  if (erroDoIntervalo) {
+    return fail(
+      "validation_failed",
+      erroDoIntervalo === "sem_minimo"
+        ? t("Para usar o intervalo máximo, preencha também o mínimo.")
+        : t("O intervalo máximo não pode ser menor que o mínimo."),
+      422,
+      { requestId },
+    );
+  }
 
   // Client ADMIN na escrita, e não o da sessão: a migration 0375 concede ao
   // papel `authenticated` apenas SELECT (a tela lê; só o servidor escreve), e o
@@ -193,6 +205,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       lia_ref: entrada.lia_ref ?? null,
       audience_filter: entrada.audience_filter ?? FILTRO_VAZIO,
       intervalo_segundos: entrada.intervalo_segundos ?? null,
+      intervalo_max_segundos: entrada.intervalo_max_segundos ?? null,
       janela_inicio_hora: entrada.janela_inicio_hora ?? null,
       janela_fim_hora: entrada.janela_fim_hora ?? null,
       teto_diario: entrada.teto_diario ?? null,

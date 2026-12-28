@@ -78,7 +78,7 @@ describe("MessageBubble — apagada pelo atendente recolhida (#6413)", () => {
     expect(screen.queryByText("Visível só aqui no CRM")).not.toBeInTheDocument();
     // Cinza e discreta, como a bolha apagada.
     expect(screen.getByTestId("message-bubble").className).toContain("bg-muted/60");
-    expect(convite.className).toContain("text-[11px]");
+    expect(convite.className).toContain("text-xs");
 
     await user.click(convite);
 

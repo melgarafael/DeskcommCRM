@@ -2297,7 +2297,15 @@ export function normalizarErro(err: unknown): {
  * do `lib/sentry/scrub.ts` porque lá o alvo é PII de titular; os dois se somam.
  */
 export function redigirMensagemDoProvedor(bruto: string): string {
-  return limitarMensagemDoProvedor(scrubMessage(redigirSegredoDoProvedor(bruto)));
+  return limitarMensagemDoProvedor(redigirTextoDoProvedor(bruto));
+}
+
+/**
+ * A redação sem o teto, para quem LÊ uma linha gravada: a falha dupla da
+ * assinatura (`rotuloDaFalha`) ocupa mais que o teto, e a tela mostra as duas.
+ */
+export function redigirTextoDoProvedor(bruto: string): string {
+  return scrubMessage(redigirSegredoDoProvedor(bruto));
 }
 
 /**

@@ -119,6 +119,13 @@ export interface TriggerHandoffInput {
    * primeiro, e o alvo era ignorado em silêncio.
    */
   pularEntregaAoDono?: boolean;
+  /**
+   * O silêncio que a passagem do atendimento ANTERIOR deixou e que o menu de
+   * atendimento conduz por cima (`lib/atendimento/menu`). A checagem de
+   * elegibilidade o ignora só se a coluna ainda tiver esse valor, e o Step 1
+   * o regrava `infinity`: a linha nunca fica sem silêncio no caminho.
+   */
+  silencioHerdadoDoMenu?: string;
 }
 
 export interface TriggerHandoffResult {
@@ -265,6 +272,9 @@ export async function triggerHandoff(
         conversationId: input.conversationId,
         agora: new Date(),
         ttlMs: ttlDaAutorizacaoMs(process.env),
+        ...(input.silencioHerdadoDoMenu !== undefined
+          ? { silencioIgnorado: input.silencioHerdadoDoMenu }
+          : {}),
       });
       if (elegib !== null && !elegib.permite) {
         return { triggered: false, reason: `nao_elegivel:${elegib.motivo}` };

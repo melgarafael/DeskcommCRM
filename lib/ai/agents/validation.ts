@@ -45,7 +45,11 @@ const triggerConfigSchema = z
       .object({
         ignore_groups: z.boolean().default(true),
         ignore_self: z.boolean().default(true),
-        keyword_regex: z.string().nullable().optional().default(null),
+        // O teto só vale ao SALVAR: o turno lê a versão gravada sem passar por
+        // aqui. É folgado (o mesmo das instruções do agente) para a versão que
+        // já existe continuar editável; o custo da conferência quem limita é o
+        // prazo, em `palavra-chave-do-gatilho.ts`.
+        keyword_regex: z.string().max(20_000).nullable().optional().default(null),
         business_hours: z
           .object({
             timezone: z.string(),
@@ -117,6 +121,9 @@ const triggerConfigSchema = z
     resume_on_handback: z.boolean().optional(),
     // Áudio do cliente para a IA sem mensagem (`agent/pausa-por-audio.ts`).
     pausar_em_audio: z.boolean().optional(),
+    // Reação do cliente à última mensagem do agente abre um turno com corpo
+    // sintético (#6519). Opcional e sem default: ausente = desligada.
+    reacao_abre_turno: z.boolean().optional(),
   })
   .strict();
 
@@ -445,6 +452,7 @@ export const testeHistoryMessageSchema = z
 export const testRunSchema = z
   .object({
     sample_message: z.string().trim().min(1).max(4000),
+    contact_id: UUID.optional(),
     history: z
       .array(testeHistoryMessageSchema)
       .max(LIMITE_DO_HISTORICO_EM_MENSAGENS)
@@ -463,7 +471,11 @@ export const testRunSchema = z
       .transform((tags) => normalizarTags(tags))
       .optional(),
   })
-  .strict();
+  .strict()
+  .refine(({ contact_id, sample_contact }) => !contact_id || !sample_contact, {
+    path: ["sample_contact"],
+    message: "Escolha um contato cadastrado ou simulado.",
+  });
 
 export const runsListQuerySchema = z
   .object({

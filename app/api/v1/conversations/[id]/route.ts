@@ -12,6 +12,7 @@ import { ApiError } from "@/lib/api/types";
 import { ok, fail } from "@/lib/api/wrappers";
 import { orgAtivaDaApi, requireRole } from "@/lib/auth/require-role";
 import { loadAuthUser } from "@/lib/auth/server";
+import { conversaForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { extractBearer } from "@/lib/mcp/auth";
 import { redigirContatoParaModulo } from "@/lib/modulo/redigir-contato";
@@ -169,6 +170,13 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
   if (idInvalido(id)) {
     return fail("not_found", "Conversa não encontrada.", 404, { requestId });
   }
+  const foraDoAlcance = await conversaForaDoAlcance(
+    supabase,
+    { organizationId: activeOrg.orgId, actor: { type: "user", id: user.id } },
+    id,
+    { requestId, t: (texto) => traduzir(texto, user.idioma) },
+  );
+  if (foraDoAlcance) return foraDoAlcance;
 
   let input;
   try {

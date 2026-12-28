@@ -138,6 +138,25 @@ describe("#4023 — a pergunta sai UMA vez, e só com a opção ligada", () => {
     expect(sendMessageHandler).not.toHaveBeenCalled();
   });
 
+  it("sends a new survey after an unanswered request expires without a metrics visit", async () => {
+    const input = { organizationId: ORG, conversationId: CONVERSA, contactId: CONTATO };
+    const banco = bancoFake({ settings: LIGADA });
+    const start = new Date("2026-11-12T15:00:00.000Z");
+    const deadline = new Date("2026-11-13T15:00:00.000Z");
+    const next = new Date(deadline.getTime() + 1);
+
+    const ask = (agora: Date) => pedirSatisfacaoAoEncerrar(banco.client, { ...input, agora });
+    expect((await ask(start)).pedida).toBe(true);
+    expect(await ask(deadline)).toEqual({ pedida: false, motivo: "ja_pedida" });
+
+    const results = await Promise.all([ask(next), ask(next)]);
+    expect(results.filter((r) => r.pedida)).toHaveLength(1);
+    expect(results).toContainEqual({ pedida: false, motivo: "ja_pedida" });
+    expect(sendMessageHandler).toHaveBeenCalledTimes(2);
+    expect(banco.estado.pedidos.map((p) => p.status)).toEqual(["sem_nota", "aguardando"]);
+    expect(banco.estado.pedidos[0]?.nota ?? null).toBeNull();
+  });
+
   it("canal que não entregou fecha o pedido como sem nota (não vira nota zero)", async () => {
     vi.mocked(sendMessageHandler).mockResolvedValue({ id: "msg-2", status: "failed" } as never);
     const banco = bancoFake({ settings: LIGADA });

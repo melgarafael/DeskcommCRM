@@ -132,6 +132,10 @@ function linha(id: string, awaitingSince: string, lastInboundAt: string) {
     id,
     organization_id: "org-1",
     comando_da_conversa: "aguardando",
+    // Campo calculado 9765: o eq `contato_pessoal=false` da lista tem de
+    // casar com as linhas da fixture (cenário sem pessoal).
+    contato_pessoal: false,
+    contato_dono_pessoal: null,
     awaiting_since: awaitingSince,
     last_inbound_at: lastInboundAt,
     last_message_at: lastInboundAt,

@@ -41,6 +41,7 @@ import {
   diasParaReabrirPerdido,
 } from "@/lib/leads/janela-do-perdido";
 import { modoDeReabertura } from "@/lib/leads/reabertura";
+import { devolverConversaNaRetomada } from "@/lib/leads/cliente-que-volta";
 import {
   categoriasEditaveisDoFunil,
   categoriasQueSobrevivemAoTexto,
@@ -51,6 +52,7 @@ import { EditorDeAtalhos } from "./_atalhos-do-card";
 import { useMoedaDaOrgAtiva } from "@/hooks/auth/AuthProvider";
 import { MOEDA_PADRAO } from "@/lib/money";
 import {
+  aplicarIaPodeLer,
   camposDoFunilPatchSchema,
   customFieldSchema,
   MAX_CAMPOS_DO_NEGOCIO,
@@ -1040,6 +1042,10 @@ function PipelineEditor({
   const [retomaComoNovo, setRetomaComoNovo] = useState(
     modoDeReabertura(pipeline.settings) === "novo_negocio",
   );
+  // A16: ao retomar um negócio, a conversa calada volta ao automático. Desligada por padrão.
+  const [devolveNaRetomada, setDevolveNaRetomada] = useState(
+    devolverConversaNaRetomada(pipeline.settings),
+  );
   /**
    * REABRIR O NEGÓCIO PERDIDO RECENTE (#4076) — opção POR FUNIL, desligada por
    * padrão. O número relido é o que está gravado (`null` = desligado) e é ele
@@ -1267,6 +1273,11 @@ function PipelineEditor({
       won_reason_required: wonRequired,
       comanda_no_ganho: comandaNoGanho,
       reabertura: retomaComoNovo ? "novo_negocio" : "mesmo_registro",
+      // A16: o bloco só vai quando há o que dizer (um funil que nunca ligou continua idêntico),
+      // mas quem JÁ tinha ligado e desmarca manda `false`, senão a escolha antiga seguiria valendo.
+      ...(devolveNaRetomada || devolverConversaNaRetomada(pipeline.settings)
+        ? { retomada: { devolver_conversa: devolveNaRetomada } }
+        : {}),
       // A ENTRADA DAS CONVERSAS DO INBOX (#3011) vai no MESMO patch, pela
       // MESMA porta de escrita do settings — a gravação no banco já existe
       // (`updatePipelineConfig`), e a tela só passa a mandar a chave.
@@ -1491,6 +1502,22 @@ function PipelineEditor({
         <p className="text-xs text-muted-foreground">
           {t(
             "Desligado, arrastar um negócio perdido ou ganho para uma etapa aberta reabre o mesmo negócio. Ligado, o encerrado fica como está e o quadro oferece criar uma nova tentativa com o mesmo contato.",
+          )}
+        </p>
+      </div>
+
+      <div className="space-y-1">
+        <label className="flex items-center gap-2 text-xs">
+          <input
+            type="checkbox"
+            checked={devolveNaRetomada}
+            onChange={(e) => setDevolveNaRetomada(e.target.checked)}
+          />
+          {t("Cliente que volta: devolver a conversa à IA e passar ao agente da etapa")}
+        </label>
+        <p className="text-xs text-muted-foreground">
+          {t(
+            "Ligado, quando um negócio é retomado (Retomar como novo negócio) e a conversa do contato está calada sem ninguém no comando, inclusive a que a IA passou para a equipe, ela volta ao automático e o agente da etapa assume. Contato marcado como sempre atendimento humano, ou que recusou o atendimento automatizado, nunca é devolvido. Desligado, a conversa segue como está até alguém devolver.",
           )}
         </p>
       </div>
@@ -2012,10 +2039,7 @@ function PipelineEditor({
                     checked={f.ia_pode_ler === true}
                     onChange={(ev) => {
                       const next = [...fields];
-                      const { ia_pode_ler: _apagada, ...semOpcao } = f;
-                      next[i] = ev.target.checked
-                        ? { ...f, ia_pode_ler: true }
-                        : (semOpcao as CustomFieldDef);
+                      next[i] = aplicarIaPodeLer(f, ev.target.checked);
                       setFields(next);
                     }}
                   />
@@ -2024,6 +2048,69 @@ function PipelineEditor({
                 <p className="text-xs text-muted-foreground">
                   {t(
                     "Ligado, o valor deste campo pode chegar ao assistente de IA: no follow-up escrito por IA e na leitura que o agente faz do negócio. Desligado, o valor fica só no card. Desligado por padrão.",
+                  )}
+                </p>
+              </div>
+            )}
+            {/* ── A IA PREENCHE ESTE CAMPO (issue #5317) ─────────────────────
+                A OPÇÃO que a issue pede: por campo do NEGÓCIO, ao lado de
+                "A IA pode ler". Ligada, o campo entra no turno como ALVO — a
+                descrição da ferramenta declara a chave e o `system` recebe o
+                gatilho, MAS SÓ quando a versão publicada já traz
+                `crm_update_lead` (#5456, item 3): a caixa não acrescenta
+                ferramenta de escrita ao agente, e a tela avisa isso. Mesma
+                disciplina das irmãs: desmarcar APAGA as chaves (`ia_preenche`
+                e a orientação), porque ausência é o desmarcado; funil que
+                ninguém tocou continua idêntico ao de antes. Só campo do
+                NEGÓCIO (é o `crm_leads.custom_fields` que o agente grava) e
+                fora dos tipos que a régua do servidor recusa (`file`,
+                `currency`). */}
+            {escopoDoCampo(f) === "negocio" && f.type !== "file" && f.type !== "currency" && (
+              <div className="space-y-1 lg:col-span-4">
+                <label className="flex items-center gap-1 text-xs">
+                  <input
+                    type="checkbox"
+                    aria-label={`${t("A IA preenche este campo")} — ${f.label || i + 1}`}
+                    checked={f.ia_preenche === true}
+                    onChange={(ev) => {
+                      const next = [...fields];
+                      const {
+                        ia_preenche: _apagada,
+                        ia_preenche_quando: _orientacao,
+                        ...semOpcao
+                      } = f;
+                      next[i] = ev.target.checked
+                        ? { ...f, ia_preenche: true, ia_pode_ler: true }
+                        : (semOpcao as CustomFieldDef);
+                      setFields(next);
+                    }}
+                  />
+                  {t("A IA preenche este campo")}
+                </label>
+                {f.ia_preenche === true && (
+                  <input
+                    className="w-full rounded-md border px-2 py-1 text-xs"
+                    aria-label={`${t("Quando e como preencher")} — ${f.label || i + 1}`}
+                    placeholder={t("Ex.: quando o cliente disser o bairro da obra")}
+                    value={f.ia_preenche_quando ?? ""}
+                    onChange={(ev) => {
+                      const next = [...fields];
+                      const texto = ev.target.value;
+                      next[i] = texto.trim()
+                        ? { ...f, ia_preenche_quando: texto }
+                        : { ...f, ia_preenche_quando: undefined };
+                      setFields(next);
+                    }}
+                  />
+                )}
+                <p className="text-xs text-muted-foreground">
+                  {t(
+                    "Ligado, o assistente recebe a instrução de gravar neste campo o que o cliente contar na conversa. Ele vê a chave, o tipo, as opções e o valor atual — inclusive quando o campo está vazio — e é orientado a não sobrescrever o que uma pessoa da equipe escreveu; essa regra é instrução ao modelo, não uma trava no banco. Desligado por padrão.",
+                  )}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {t(
+                    "Só tem efeito quando a versão publicada do agente já traz a ferramenta crm_update_lead; esta opção não acrescenta ferramenta ao agente.",
                   )}
                 </p>
               </div>

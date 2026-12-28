@@ -26,6 +26,13 @@ function lotesDe(texto: string, opcoes?: Parameters<typeof dividirEmLotes>[1]) {
 }
 
 describe("dividirEmLotes", () => {
+  it("rejects an unclosed field before sending even the first complete batch", () => {
+    const text = 'nome,telefone,obs\nAna,11999990001,ok\nBia,11999990002,"texto\nLeo,11999990003,ok';
+    expect(dividirEmLotes(text, { linhasPorLote: 1 })).toEqual({
+      erro: "O CSV terminou com aspas abertas. Feche as aspas do campo e tente novamente.",
+    });
+  });
+
   it("1.201 linhas viram lotes de 500, 500 e 201, cada um com o cabeçalho", () => {
     const r = lotesDe(planilha(1201));
     expect(r.totalDeLinhas).toBe(1201);
@@ -59,6 +66,16 @@ describe("dividirEmLotes", () => {
     const r = lotesDe("nome,telefone\nAna,1\n,\n\nBia,2\n");
     expect(r.totalDeLinhas).toBe(2);
     expect(r.lotes[0]!.linhasOriginais).toEqual([2, 5]);
+  });
+
+  it.each([";", "\t"])("detects %j after empty lines without shifting source rows", (delimiter) => {
+    const header = ["nome", "telefone"].join(delimiter);
+    const row = ["Silva, Ana", "11999990001"];
+    const data = ['"Silva, Ana"', row[1]].join(delimiter);
+    const batch = lotesDe(`\uFEFF\r\n\r\n${header}\r\n${data}\r\n`).lotes[0]!;
+
+    expect(parseCsv(batch.texto)).toEqual([["nome", "telefone"], row]);
+    expect(batch.linhasOriginais).toEqual([4]);
   });
 
   it("numera como o Excel: quebra dentro da célula não conta como linha nova", () => {

@@ -30,7 +30,7 @@ const db = {
   query: vi.fn(async (sql: string, params: unknown[] = []) => {
     consultas.push({ sql, params });
     if (/select media_url, media_derived_status/.test(sql)) {
-      return { rows: [{ media_url: "https://waha/audio.ogg", media_derived_status: "pending" }], rowCount: 1 };
+      return { rows: [{ media_url: "https://waha/api/files/default/audio.ogg", media_derived_status: "pending" }], rowCount: 1 };
     }
     return { rows: [], rowCount: 0 };
   }),

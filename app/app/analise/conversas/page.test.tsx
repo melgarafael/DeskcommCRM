@@ -1,9 +1,10 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { currentPeriod, previousPeriod } = vi.hoisted(() => ({
+const { currentPeriod, previousPeriod, funnel } = vi.hoisted(() => ({
   currentPeriod: vi.fn(),
   previousPeriod: vi.fn(),
+  funnel: vi.fn(),
 }));
 
 vi.mock("@/lib/auth/server", () => ({
@@ -15,13 +16,14 @@ vi.mock("@/lib/relatorios/conversas-e-vendas", () => ({
   origens: ["meta", "google", "outras", "sem_origem"],
   consultarConversasEVendas: currentPeriod,
   consultarConversasAnteriores: previousPeriod,
+  consultarFunilDasConversas: funnel,
 }));
 
 import ConversasEVendasPage from "./page";
 
-async function openReport() {
+async function openReport(extra: Record<string, string | string[]> = {}) {
   render(await ConversasEVendasPage({
-    searchParams: Promise.resolve({ de: "2026-11-10", ate: "2026-11-10", origem: "google" }),
+    searchParams: Promise.resolve({ de: "2026-11-10", ate: "2026-11-10", origem: "google", ...extra }),
   }));
 }
 
@@ -44,7 +46,19 @@ beforeEach(() => {
     { origem: "google", conversas: 3 },
     { origem: "meta", conversas: 9 },
   ]);
+  funnel.mockReset().mockResolvedValue({
+    funis: [{ id: "f1", nome: "Comercial" }, { id: "f2", nome: "Pós-venda" }],
+    selecionado: "f1",
+    etapas: [
+      { id: "e1", nome: "Novo contato", total: 3 },
+      { id: "e2", nome: "Proposta enviada", total: 1 },
+      { id: "e3", nome: "Fechado", total: 0 },
+    ],
+  });
 });
+
+const funnelCard = () =>
+  screen.getByRole("heading", { name: "Funil da jornada de compra" }).closest("section")!;
 
 afterEach(cleanup);
 
@@ -76,6 +90,49 @@ describe("Conversations and sales reporting", () => {
 
     expect(screen.getByRole("link", { name: "Baixar CSV" })).toBeInTheDocument();
     expect(screen.queryByText(/período anterior/)).toBeNull();
+  });
+
+  it("shows the stages of the organization's own pipeline, in order", async () => {
+    await openReport();
+
+    const stages = within(funnelCard()).getAllByRole("listitem").map((item) => item.textContent);
+    expect(stages).toEqual(["Novo contato3 · 75%", "Proposta enviada1 · 25%", "Fechado0 · 0%"]);
+    expect(funnelCard()).toHaveTextContent("Comercial · 4 negócio(s)");
+    expect(screen.queryByText("Contatos com negócio")).toBeNull();
+  });
+
+  it("offers the pipeline choice and passes it to the query with the source", async () => {
+    funnel.mockResolvedValueOnce({
+      funis: [{ id: "f1", nome: "Comercial" }, { id: "f2", nome: "Pós-venda" }], selecionado: "f2", etapas: [],
+    });
+    await openReport({ funil: "f2" });
+
+    expect(funnel).toHaveBeenCalledWith("org-1", expect.anything(), "google", "f2");
+    expect(screen.getByRole("combobox", { name: "Funil" })).toHaveValue("f2");
+    expect(funnelCard()).toHaveTextContent("Nenhuma etapa configurada em Funis.");
+  });
+
+  it("hides the pipeline choice when there is only one", async () => {
+    funnel.mockResolvedValueOnce({ funis: [{ id: "f1", nome: "Comercial" }], selecionado: "f1", etapas: [] });
+    await openReport();
+
+    expect(screen.queryByRole("combobox", { name: "Funil" })).toBeNull();
+  });
+
+  it("ignores a repeated pipeline parameter without dropping the period", async () => {
+    await openReport({ funil: ["f1", "f2"] });
+
+    expect(funnel).toHaveBeenCalledWith("org-1", expect.anything(), "google", "");
+    expect(screen.queryByText("Período inválido. Exibindo o mês atual.")).toBeNull();
+  });
+
+  it("keeps the rest of the report when the pipeline fails", async () => {
+    funnel.mockRejectedValueOnce(new Error("statement timeout"));
+    await openReport();
+
+    expect(funnelCard()).toHaveTextContent("Não foi possível carregar o funil.");
+    expect(screen.getByRole("link", { name: "Baixar CSV" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("shows the report error when the selected period fails", async () => {

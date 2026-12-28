@@ -29,6 +29,7 @@ describe("calcularMargem", () => {
       margemPontosBase: 4000,
       itensComCusto: 1,
       itensSemCusto: 0,
+      foraDaConta: { outraMoeda: 0, semCusto: 0, semPreco: 0 },
     });
   });
 
@@ -129,6 +130,68 @@ describe("calcularMargem", () => {
     const total = calcularTotal(itens);
     expect(total).toBe(15000 + 4990);
     expect(calcularMargem(itens).receitaTotalCents).toBe(total);
+  });
+});
+
+describe("calcularMargem — por que cada item ficou fora da conta", () => {
+  it("produto sem custo cadastrado e item à mão: sem custo", () => {
+    const m = calcularMargem([
+      item(),
+      item({ custo_unitario_cents: null }),
+      item({ product_id: null, custo_unitario_cents: null }),
+    ]);
+    expect(m.foraDaConta).toEqual({ outraMoeda: 0, semCusto: 2, semPreco: 0 });
+  });
+
+  it("produto com custo e preço 'a definir': o que falta é o preço, não o custo", () => {
+    const m = calcularMargem([item(), item({ preco_unitario_cents: null })]);
+    expect(m.foraDaConta).toEqual({ outraMoeda: 0, semCusto: 0, semPreco: 1 });
+    // A conta em si não muda: só o item com preço entra. 10000 − 6000 = 4000 (40%).
+    expect(m.itensSemCusto).toBe(1);
+    expect(m.margemCents).toBe(4000);
+    expect(m.margemPontosBase).toBe(4000);
+  });
+
+  it("produto em outra moeda: o motivo é a moeda, mesmo sem preço", () => {
+    const m = calcularMargem([
+      item(),
+      item({ custo_unitario_cents: null, custo_em_outra_moeda: true }),
+      item({ custo_unitario_cents: null, preco_unitario_cents: null, custo_em_outra_moeda: true }),
+    ]);
+    expect(m.foraDaConta).toEqual({ outraMoeda: 2, semCusto: 0, semPreco: 0 });
+    expect(m.margemPontosBase).toBe(4000);
+  });
+
+  it("sem preço E sem custo conta como sem custo: dar preço não traria o item para a conta", () => {
+    const m = calcularMargem([item({ preco_unitario_cents: null, custo_unitario_cents: null })]);
+    expect(m.foraDaConta).toEqual({ outraMoeda: 0, semCusto: 1, semPreco: 0 });
+  });
+
+  it("motivos misturados: um motivo por item, e a soma é o total fora da conta", () => {
+    // Entram: 2 × R$ 100 com custo R$ 60 (receita 20000, custo 12000).
+    // Fora: 1 à mão, 1 sem custo, 2 'a definir' com custo, 1 em dólar.
+    const m = calcularMargem([
+      item({ quantidade: 2 }),
+      item({ product_id: null, custo_unitario_cents: null }),
+      item({ custo_unitario_cents: null }),
+      item({ preco_unitario_cents: null }),
+      item({ preco_unitario_cents: null, custo_unitario_cents: 0 }),
+      item({ custo_unitario_cents: null, custo_em_outra_moeda: true }),
+    ]);
+    expect(m.foraDaConta).toEqual({ outraMoeda: 1, semCusto: 2, semPreco: 2 });
+    expect(m.itensComCusto).toBe(1);
+    expect(m.itensSemCusto).toBe(5);
+    expect(m.receitaComCustoCents).toBe(20000);
+    expect(m.custoCents).toBe(12000);
+    expect(m.margemPontosBase).toBe(4000);
+  });
+
+  it("todos com custo: nada fora da conta", () => {
+    expect(calcularMargem([item(), item({ custo_unitario_cents: 0 })]).foraDaConta).toEqual({
+      outraMoeda: 0,
+      semCusto: 0,
+      semPreco: 0,
+    });
   });
 });
 

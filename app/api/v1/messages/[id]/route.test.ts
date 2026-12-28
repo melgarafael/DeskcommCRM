@@ -211,6 +211,18 @@ describe("alterar mensagem — a assinatura volta na edição", () => {
     // mensagem editada no WhatsApp, e este caso fica vermelho.
   });
 
+  it("#6541 · a mensagem enviada SEM assinatura continua sem ela depois de editada", async () => {
+    state.settings = { assinatura_mensagens: { humanos: true, ia: false, nome_ia: "Assistente" } };
+    state.message = { ...state.message, metadata: { sem_assinatura: true } };
+    const res = await PATCH(new NextRequest(url, {
+      method: "PATCH", body: JSON.stringify({ text: "CUPOM-ABC-123" }),
+    }), ctx);
+    expect(res.status).toBe(200);
+    expect(state.edit).toHaveBeenCalledWith(expect.objectContaining({ text: "CUPOM-ABC-123" }));
+    // Sabotagem: tirar `enviadaSemAssinatura` de `textoDoCanal` devolve
+    // `*Nadine Souza*\nCUPOM-ABC-123` ao canal, e este caso fica vermelho.
+  });
+
   it("com a assinatura desligada, o texto sai como foi escrito", async () => {
     state.settings = { assinatura_mensagens: { humanos: false, ia: true, nome_ia: "Assistente" } };
     await PATCH(new NextRequest(url, { method: "PATCH", body: JSON.stringify({ text: "depois" }) }), ctx);

@@ -12,13 +12,16 @@
  * requisição, contado no cliente do Supabase (cada `from(...)` é uma ida ao
  * PostgREST), com o mesmo dublê que responde a todas elas:
  *
- *   modo `?somente=fila` (o do crachá)   4 consultas
- *   modo completo (a tela do Inbox)      6 leituras + 1 chamada da função
+ *   modo `?somente=fila` (o do crachá)   3 consultas
+ *   modo completo (a tela do Inbox)      4 leituras + 1 chamada da função
  *
  * O completo deixou de ser doze em #4325 (causa 1): as SEIS contagens de
- * `conversations` viraram uma chamada a `fn_inbox_contagens`, e as seis
- * auxiliares (contatos pessoais, pessoais visíveis, canais desativados,
- * `ai_agents`, filas e convites de conversa) continuam como estavam.
+ * `conversations` viraram uma chamada a `fn_inbox_contagens`. O #6473 removeu as
+ * duas leituras prévias de ids de contatos pessoais (`contacts`): o corte e o
+ * dono da aba Pessoal passaram a ser os campos calculados `contato_pessoal` /
+ * `contato_dono_pessoal` (migration 9765) dentro da própria query/RPC, sem lista
+ * de ids. Restam como auxiliares os canais desativados, `ai_agents`, filas e
+ * convites de conversa.
  *
  * O segundo modo é o CONTROLE: a rota não pode ficar pobre para quem precisa das
  * abas todas. Se alguém "consertar" o primeiro apagando contagens de que a tela
@@ -113,7 +116,7 @@ function requisicao(query: string) {
 }
 
 describe("o crachá da Fila não paga as outras contagens (#4326, item 2)", () => {
-  it("`?somente=fila` responde a Fila com QUATRO consultas, e só elas", async () => {
+  it("`?somente=fila` responde a Fila com TRÊS consultas, e só elas", async () => {
     consultas.length = 0;
     const resposta = await GET(requisicao("?somente=fila"));
     expect(resposta.status).toBe(200);
@@ -125,9 +128,10 @@ describe("o crachá da Fila não paga as outras contagens (#4326, item 2)", () =
       `a casca pediu só a Fila e a rota disparou ${consultas.length} consultas ` +
         `(${consultas.join(", ")}) — as outras cinco contagens, as duas pastas de ` +
         `histórico e o mapa por setor vêm de graça para um número só`,
-    ).toBe(4);
-    // As três auxiliares da régua da Fila + a contagem dela. Sem as abas.
-    expect(consultas).toEqual(["contacts", "channel_sessions", "ai_agents", "conversations"]);
+    ).toBe(3);
+    // As auxiliares da régua da Fila + a contagem dela. Sem a pré-leitura de
+    // ids pessoais (#6473): o corte vai no campo calculado da própria query.
+    expect(consultas).toEqual(["channel_sessions", "ai_agents", "conversations"]);
   });
 
   it("o modo completo continua respondendo as abas todas — CONTROLE", async () => {
@@ -136,10 +140,11 @@ describe("o crachá da Fila não paga as outras contagens (#4326, item 2)", () =
     expect(resposta.status).toBe(200);
     const corpo = (await resposta.json()) as { data: Record<string, unknown> };
 
-    // A tela do Inbox precisa de todas: as seis abas numa passada só, as seis
+    // A tela do Inbox precisa de todas: as seis abas numa passada só, as
     // auxiliares e o mapa por fila. Se o modo leve virar o único, este caso
-    // reprova.
-    expect(consultas.length).toBeGreaterThan(4);
+    // reprova. O modo leve (`somente=fila`) dispara 3 leituras; o completo tem
+    // estritamente mais (as auxiliares de setor/participação).
+    expect(consultas.length).toBeGreaterThan(3);
     // #4325, causa 1: nenhuma das seis abas lê `conversations` — elas saem da
     // função. O modo completo continua sendo o CONTROLE das auxiliares.
     expect(consultas.filter((t) => t === "conversations")).toEqual([]);

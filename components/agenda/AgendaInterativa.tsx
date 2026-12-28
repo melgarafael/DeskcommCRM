@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { useHorariosLivres } from "@/hooks/agenda/useHorariosLivres";
 import { useHorariosLivresPorPessoa } from "@/hooks/agenda/useHorariosLivresPorPessoa";
 import { useRemarcarAgendamento } from "@/hooks/agenda/useRemarcarAgendamento";
+import type { AgendaExterna } from "@/lib/agenda/agenda-externa";
 import type { FechamentoDaGrade } from "@/lib/agenda/fechamentos-na-grade";
 import type { BloqueioDaGrade } from "@/lib/agenda/bloqueios-na-grade";
 import { ApiError } from "@/lib/api/types";
@@ -18,6 +19,7 @@ import type { MotivoDaGradeTravada } from "@/lib/agenda/grade-interativa";
 import { cn } from "@/lib/utils";
 
 import { GradeDaAgenda, JANELA_DA_GRADE } from "./GradeDaAgenda";
+import { OrientacaoDaAgendaExterna } from "./OrientacaoDaAgendaExterna";
 import { QuadroPorProfissional } from "./QuadroPorProfissional";
 import type { Agendamento, Pessoa, VisaoDaAgenda } from "./tipos";
 import { dataDeParede, diaLocalISO } from "@/lib/agenda/fuso";
@@ -78,6 +80,8 @@ export function AgendaInterativa({
   onMarcarComProfissional,
   ocupacao,
   className,
+  agendaExterna = null,
+  podeAbrirFeegow = false,
 }: {
   visao: VisaoDaAgenda;
   ancora: Date;
@@ -171,10 +175,13 @@ export function AgendaInterativa({
    */
   ocupacao?: Agendamento[];
   className?: string;
+  agendaExterna?: AgendaExterna | null;
+  podeAbrirFeegow?: boolean;
 }) {
   const localeDaData = useLocaleDeData();
   const t = useT();
   const ehQuadro = visao === "quadro";
+  const consultaLocal = !agendaExterna;
   // As linhas do quadro obedecem ao MESMO filtro de pessoas que a grade — com a
   // Ana isolada, o quadro tem uma linha só —, POR CIMA do recorte do tipo
   // escolhido (#5291): `pessoasDoQuadro` já vem sem quem não atende o tipo.
@@ -183,14 +190,14 @@ export function AgendaInterativa({
     [pessoasDoQuadro, donoId],
   );
   const livresDoQuadro = useHorariosLivresPorPessoa(
-    ehQuadro && tipo ? tipo.id : null,
-    ehQuadro ? linhasDoQuadro.map((p) => p.id) : [],
+    consultaLocal && ehQuadro && tipo ? tipo.id : null,
+    consultaLocal && ehQuadro ? linhasDoQuadro.map((p) => p.id) : [],
     recorte,
   );
-  const { data: horarios, isError: horariosFalharam } = useHorariosLivres(
+  const { data: disponibilidade, isError: horariosFalharam } = useHorariosLivres(
     // No quadro cada linha pergunta por si (acima); a consulta única da grade
     // seria um pedido a mais, de uma pessoa só, que ninguém desenharia.
-    tipo && !ehQuadro
+    consultaLocal && tipo && !ehQuadro
       ? {
           event_type_id: tipo.id,
           owner_user_id: donoId ?? undefined,
@@ -199,6 +206,7 @@ export function AgendaInterativa({
         }
       : null,
   );
+  const horarios = disponibilidade && "slots" in disponibilidade ? disponibilidade : undefined;
 
   const horariosPorDia = React.useMemo(() => {
     const mapa: Record<string, Array<{ instante: string; rotulo: string }>> = {};
@@ -227,23 +235,30 @@ export function AgendaInterativa({
    * vira afirmação.
    */
   const estadosDoQuadro = Object.values(livresDoQuadro);
-  const motivo: MotivoDaGradeTravada | null = ehQuadro
-    ? !tipo || estadosDoQuadro.length === 0
-      ? null
-      : estadosDoQuadro.some((e) => e.falhou)
+  const agendaExternaDaGrade =
+    agendaExterna ??
+    (disponibilidade && "agendaExterna" in disponibilidade
+      ? disponibilidade.agendaExterna
+      : estadosDoQuadro.find((e) => e.agendaExterna)?.agendaExterna);
+  const motivo: MotivoDaGradeTravada | null = agendaExternaDaGrade
+    ? "agenda-externa"
+    : ehQuadro
+      ? !tipo || estadosDoQuadro.length === 0
+        ? null
+        : estadosDoQuadro.some((e) => e.falhou)
+          ? "erro"
+          : estadosDoQuadro.every((e) => e.slots !== null && !e.publicou)
+            ? "sem-jornada"
+            : estadosDoQuadro.every((e) => e.slots !== null && e.slots.length === 0)
+              ? "sem-vaga"
+              : null
+      : horariosFalharam
         ? "erro"
-        : estadosDoQuadro.every((e) => e.slots !== null && !e.publicou)
+        : horarios && !horarios.publicou_horarios
           ? "sem-jornada"
-          : estadosDoQuadro.every((e) => e.slots !== null && e.slots.length === 0)
+          : horarios && horarios.slots.length === 0
             ? "sem-vaga"
-            : null
-    : horariosFalharam
-      ? "erro"
-      : horarios && !horarios.publicou_horarios
-        ? "sem-jornada"
-        : horarios && horarios.slots.length === 0
-          ? "sem-vaga"
-          : null;
+            : null;
 
   // ─── REMARCAR: proposta → confirmação → otimismo → volta atrás ─────────
   const remarcar = useRemarcarAgendamento();
@@ -542,7 +557,7 @@ export function AgendaInterativa({
           {t("Ocupação da agenda externa ainda não verificada neste período.")}
         </p>
       )}
-      {tipos.length > 1 && (
+      {!agendaExternaDaGrade && tipos.length > 1 && (
         <div
           data-testid="tipo-da-grade"
           className="flex flex-wrap items-center gap-1.5 text-xs text-text-muted"
@@ -583,7 +598,12 @@ export function AgendaInterativa({
           role="status"
           className="rounded-sm border border-border bg-surface-elevated px-3 py-2 text-xs leading-4 text-text-muted"
         >
-          {motivo === "sem-jornada" ? (
+          {agendaExternaDaGrade ? (
+            <OrientacaoDaAgendaExterna
+              agenda={agendaExternaDaGrade}
+              podeAbrirFeegow={podeAbrirFeegow}
+            />
+          ) : motivo === "sem-jornada" ? (
             <>
               <span className="font-semibold text-text">
                 {/* Sem "Você": esta grade é a de quem a agenda mostra, que não é
@@ -616,7 +636,7 @@ export function AgendaInterativa({
       {/* A CONFIRMAÇÃO, antes de consumar. Remarcar avisa o cliente do outro
           lado — a regra do tempo da doutrina do Sistema Vivo pede que a ação
           que sai para fora aconteça no tempo do humano, não no do gesto. */}
-      {pendente && (
+      {!agendaExternaDaGrade && pendente && (
         <div
           data-testid="confirmar-remarcacao"
           role="status"
@@ -646,7 +666,7 @@ export function AgendaInterativa({
         </div>
       )}
 
-      {pendenteDuracao && pendenteDuracaoAlvo && (
+      {!agendaExternaDaGrade && pendenteDuracao && pendenteDuracaoAlvo && (
         <div
           data-testid="confirmar-duracao"
           role="status"
@@ -757,7 +777,7 @@ export function AgendaInterativa({
           )}
           primeiraHora={JANELA_DA_GRADE.primeira}
           ultimaHora={JANELA_DA_GRADE.ultima}
-          onMarcarEm={tipo ? onMarcarComProfissional : undefined}
+          onMarcarEm={!agendaExternaDaGrade && tipo ? onMarcarComProfissional : undefined}
           onAbrirAgendamento={onAbrirAgendamento}
         />
       ) : (
@@ -773,7 +793,7 @@ export function AgendaInterativa({
           onAbrirAgendamento={onAbrirAgendamento}
           className="min-h-0 flex-1"
           interacao={
-            tipo && onMarcarEm
+            !agendaExternaDaGrade && tipo && onMarcarEm
               ? {
                   horariosPorDia,
                   motivo,

@@ -101,9 +101,9 @@ describe("parse — o que ACEITA", () => {
 
   it("descarta anexo sem url em vez de guardar entrada quebrada", () => {
     const r = parseZernioInbound(
-      payload({}, { attachments: [{ type: "image", url: "https://x/1" }, { type: "image" }, null] }),
+      payload({}, { attachments: [{ type: "image", url: "https://zernio.com/api/v1/whatsapp/media/abc123" }, { type: "image" }, null] }),
     );
-    expect(r?.attachments).toEqual([{ type: "image", url: "https://x/1" }]);
+    expect(r?.attachments).toEqual([{ type: "image", url: "https://zernio.com/api/v1/whatsapp/media/abc123" }]);
   });
 });
 

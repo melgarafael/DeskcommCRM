@@ -439,7 +439,7 @@
         {
           "id": "p2",
           "titulo": "Completa ou simplificada",
-          "texto": "Em \"Perfil de interface\", \"Completa\" mostra todas as telas que o papel permite. \"Simplificada\" deixa só o dia a dia: Inbox, Agenda, Funis, Contatos, Tarefas e Conexões, além das configurações pessoais (Perfil, Segurança, Notificações e App no celular), que nunca somem. A interface muda só o menu: o que a pessoa pode fazer continua definido pelo papel.",
+          "texto": "Em \"Perfil de interface\", \"Completa\" mostra todas as telas que o papel permite. \"Simplificada\" deixa só o dia a dia: Inbox, Agenda, Funis, Contatos, Tarefas e Conexões, além das configurações pessoais (Perfil, Segurança, Notificações e Instalar o aplicativo), que nunca somem. A interface muda só o menu: o que a pessoa pode fazer continua definido pelo papel.",
           "antes": [
             {
               "acao": "click",

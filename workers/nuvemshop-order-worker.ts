@@ -325,21 +325,12 @@ export async function processNuvemshopOrderCreated(row: EventRow): Promise<Handl
 
   const admin = createAdminClient();
 
-  // Contato que JÁ existe nesta organização, pelo id da loja, e-mail ou
-  // telefone. Sem correspondência o pedido é gravado com `contact_id` nulo —
-  // este caminho não cria contato.
-  const contato = await findContactByExternalId(
-    row.organization_id,
-    pedido.customerExternalId,
-    pedido.customerEmail,
-    pedido.customerPhone,
-  );
-
-  // Leitura do que já existe SÓ para preservar `contact_id` e não rebaixar
-  // status. A escrita continua sendo um único upsert pela chave natural.
+  // Leitura do que já existe SÓ para preservar `contact_id`, não rebaixar
+  // status e enxergar a linha já anonimizada. A escrita continua sendo um
+  // único upsert pela chave natural.
   const { data: existente, error: erroLeitura } = await admin
     .from("orders")
-    .select("id, contact_id, status")
+    .select("id, contact_id, status, is_anonymized")
     .eq("organization_id", row.organization_id)
     .eq("external_provider", PROVEDOR)
     .eq("external_id", pedido.externalId)
@@ -349,15 +340,34 @@ export async function processNuvemshopOrderCreated(row: EventRow): Promise<Handl
     return { consumer_key, status: "error", detail: erroLeitura.message };
   }
 
-  const anterior = (existente ?? null) as { contact_id: string | null; status: string } | null;
+  const anterior = (existente ?? null) as {
+    contact_id: string | null;
+    status: string;
+    is_anonymized?: boolean | null;
+  } | null;
+
+  // Reentrega DEPOIS da anonimização não religa o pedido à pessoa (mesma regra
+  // dos workers da Loja Integrada e da Yampi). Fora disso, o contato que JÁ
+  // existe nesta organização, pelo id da loja, e-mail ou telefone; sem
+  // correspondência o pedido é gravado com `contact_id` nulo — este caminho
+  // não cria contato.
+  const linhaJaAnonimizada = anterior?.is_anonymized === true;
+  const contato = linhaJaAnonimizada
+    ? null
+    : await findContactByExternalId(
+        row.organization_id,
+        pedido.customerExternalId,
+        pedido.customerEmail,
+        pedido.customerPhone,
+      );
 
   const { error } = await admin.from("orders").upsert(
     {
       organization_id: row.organization_id,
       external_id: pedido.externalId,
       external_provider: PROVEDOR,
-      customer_external_id: pedido.customerExternalId,
-      contact_id: contato?.id ?? anterior?.contact_id ?? null,
+      customer_external_id: linhaJaAnonimizada ? null : pedido.customerExternalId,
+      contact_id: linhaJaAnonimizada ? null : (contato?.id ?? anterior?.contact_id ?? null),
       status: statusSemVoltar(anterior?.status ?? null, pedido.status),
       total_cents: pedido.totalCents,
       currency: pedido.currency,

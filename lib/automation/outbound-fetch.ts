@@ -86,41 +86,49 @@ export async function fetchNoEnderecoConferido(
         ...(url.protocol === "https:" && isIP(hostname) === 0 ? { servername: hostname } : {}),
       },
       (incoming) => {
-        const doServidor = new Headers();
-        for (const [nome, valor] of Object.entries(incoming.headers)) {
-          for (const v of Array.isArray(valor) ? valor : valor === undefined ? [] : [valor]) {
-            doServidor.append(nome, v);
+        // Todo erro ao montar a resposta é entregue a quem chamou.
+        try {
+          const doServidor = new Headers();
+          for (const [nome, valor] of Object.entries(incoming.headers)) {
+            for (const v of Array.isArray(valor) ? valor : valor === undefined ? [] : [valor]) {
+              doServidor.append(nome, v);
+            }
           }
-        }
-        const status = incoming.statusCode ?? 502;
-        const sem = SEM_CORPO.has(status) || init.method === "HEAD";
-        if (sem) incoming.resume();
-        let fluxo: Readable = incoming;
-        const codificacao = (incoming.headers["content-encoding"] ?? "identity").trim().toLowerCase();
-        if (!sem && codificacao !== "identity" && codificacao !== "") {
-          const abrir = ABRIR[codificacao];
-          if (!abrir) {
-            incoming.destroy();
-            reject(new Error(`codificação de resposta não suportada: ${codificacao.slice(0, 40)}`));
-            return;
+          const status = incoming.statusCode ?? 502;
+          const sem = SEM_CORPO.has(status) || init.method === "HEAD";
+          if (sem) incoming.resume();
+          let fluxo: Readable = incoming;
+          const codificacao = (incoming.headers["content-encoding"] ?? "identity").trim().toLowerCase();
+          if (!sem && codificacao !== "identity" && codificacao !== "") {
+            const abrir = Object.hasOwn(ABRIR, codificacao) ? ABRIR[codificacao] : undefined;
+            if (!abrir) {
+              incoming.destroy();
+              reject(new Error(`codificação de resposta não suportada: ${codificacao.slice(0, 40)}`));
+              return;
+            }
+            // `pipeline` derruba os dois lados juntos: erro de leitura chega a quem
+            // lê, e quem desiste no meio (teto) encerra também a conexão.
+            fluxo = pipeline(incoming, abrir(), () => undefined) as unknown as Readable;
+            doServidor.delete("content-encoding");
+            doServidor.delete("content-length");
           }
-          // `pipeline` derruba os dois lados juntos: erro de leitura chega a quem
-          // lê, e quem desiste no meio (teto) encerra também a conexão.
-          fluxo = pipeline(incoming, abrir(), () => undefined) as unknown as Readable;
-          doServidor.delete("content-encoding");
-          doServidor.delete("content-length");
+          resolve(
+            new Response(sem ? null : (Readable.toWeb(fluxo) as ReadableStream), {
+              status,
+              statusText: incoming.statusMessage,
+              headers: doServidor,
+            }),
+          );
+        } catch (erro) {
+          incoming.destroy();
+          reject(erro);
         }
-        resolve(
-          new Response(sem ? null : (Readable.toWeb(fluxo) as ReadableStream), {
-            status,
-            statusText: incoming.statusMessage,
-            headers: doServidor,
-          }),
-        );
       },
     );
     // Prazo estourado sai como no `fetch`: o motivo do sinal, não o erro do socket.
     req.once("error", (erro) => reject(signal?.aborted ? signal.reason : erro));
+    // Toda chamada termina: conexão fechada sem resposta é falha. Depois do desfecho, não tem efeito.
+    req.once("close", () => reject(signal?.aborted ? signal.reason : new Error("conexão encerrada sem resposta")));
     req.end(corpo);
   });
 }
