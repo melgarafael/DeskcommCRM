@@ -16,10 +16,11 @@ import {
   requirePlatformAdminEscrita,
   type PlatformAdminContext,
 } from "@/lib/auth/requirePlatformAdmin";
+import { lerSituacaoDoDono } from "@/lib/cobranca/situacao-do-dono";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { lerSituacaoDoDono, reenviarConviteDoDono } from "@/lib/team/convite-do-dono";
+import { reenviarConviteDoDono } from "@/lib/team/convite-do-dono";
 
 const bodySchema = z.object({ email: z.string().trim().toLowerCase().email() });
 

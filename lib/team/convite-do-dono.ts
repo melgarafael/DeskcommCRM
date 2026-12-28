@@ -16,14 +16,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { INVITE_TTL_SECONDS } from "@/lib/auth/invite-token";
-import { primeiroPagamentoPendente } from "@/lib/cobranca/contratacao";
 import { logger } from "@/lib/logger";
 import {
   INTERFACE_COMPLETA,
   interfaceSettingsSchema,
   type InterfaceSettings,
 } from "@/lib/navigation/interface";
-import { ehOperante, tipoDaSuspensao } from "@/lib/organizacao/operante";
 import { emitirConvite, type ResultadoEmissao } from "@/lib/team/convites";
 
 /** `team_invites.email` não aceita vazio; só aparece se a auditoria da criação faltar. */
@@ -68,50 +66,6 @@ export async function registrarConviteDaCriacao(
       organization_id: convite.organizationId,
       causa,
     });
-}
-
-export interface SituacaoDoDono {
-  nome: string;
-  /** O vínculo provisório ainda existe: ninguém assumiu a empresa. */
-  donoPendente: boolean;
-  /** `fn_accept_team_invite` aceitaria hoje um convite de `admin` nesta empresa. */
-  aceitaConvite: boolean;
-}
-
-/** `null` = a empresa não existe. Leitura que falha lança. */
-export async function lerSituacaoDoDono(
-  admin: SupabaseClient,
-  orgId: string,
-): Promise<SituacaoDoDono | null> {
-  const [org, provisorio, assinatura] = await Promise.all([
-    admin
-      .from("organizations")
-      .select("display_name, status, suspended_kind")
-      .eq("id", orgId)
-      .maybeSingle(),
-    admin
-      .from("user_organizations")
-      .select("user_id")
-      .eq("organization_id", orgId)
-      .eq("provisional_until_handover", true)
-      .limit(1),
-    admin
-      .from("cobranca_assinaturas")
-      .select("estado, pagamento_inicial_pendente, periodo_pago_desde")
-      .eq("organization_id", orgId)
-      .maybeSingle(),
-  ]);
-  const erro = org.error ?? provisorio.error ?? assinatura.error;
-  if (erro) throw new Error(`convite do dono: leitura falhou (${erro.code})`);
-  if (!org.data) return null;
-  return {
-    nome: org.data.display_name as string,
-    donoPendente: (provisorio.data ?? []).length > 0,
-    aceitaConvite:
-      ehOperante(org.data.status) ||
-      (tipoDaSuspensao(org.data.status, org.data.suspended_kind) === "cobranca" &&
-        primeiroPagamentoPendente(assinatura.data)),
-  };
 }
 
 export interface ConviteDoDono {
@@ -199,7 +153,7 @@ export async function lerConviteDoDono(
 
 /**
  * Reenvia o convite do dono, sempre como `admin`. Quem chama já conferiu
- * `lerSituacaoDoDono`.
+ * `lerSituacaoDoDono` (`lib/cobranca/situacao-do-dono.ts`).
  *
  * Os links anteriores morrem ANTES de o novo sair: se a revogação falhar, nada é
  * enviado. O da criação sem linha ganha uma já revogada, que é o que

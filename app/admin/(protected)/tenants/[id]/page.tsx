@@ -11,6 +11,7 @@ import {
 } from "@/components/admin/tenants/CardDeCobranca";
 import { provedorDaInstalacao } from "@/lib/cobranca/configuracao";
 import { exigeDocumento, sugestaoDoCadastro } from "@/lib/cobranca/documento";
+import { lerSituacaoDoDono } from "@/lib/cobranca/situacao-do-dono";
 import type { ProvedorDeCobranca } from "@/lib/cobranca/vocabulario";
 import { loadAuthUser } from "@/lib/auth/server";
 import { tagDeIdioma } from "@/lib/i18n/datas";
@@ -18,7 +19,7 @@ import { normalizarIdioma } from "@/lib/i18n/idiomas";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { lerConviteDoDono, lerSituacaoDoDono } from "@/lib/team/convite-do-dono";
+import { lerConviteDoDono } from "@/lib/team/convite-do-dono";
 
 import { TenantOverviewClient } from "./_client";
 

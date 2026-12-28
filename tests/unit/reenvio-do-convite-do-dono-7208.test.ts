@@ -289,8 +289,8 @@ describe("POST /api/v1/admin/tenants/[id]/owner-invite", () => {
 describe("o que a página mostra antes do clique", () => {
   const cartao = async () => {
     const pagina = await TenantDetailPage({ params: Promise.resolve({ id: ORG }) });
-    const filhos = pagina.props.children as Array<{ type?: unknown; props?: unknown } | null | false>;
-    return filhos.find((f) => f && f.type === CardDoConviteDoDono);
+    const filhos = pagina.props.children as Array<{ type?: unknown; props?: unknown } | null>;
+    return filhos.find((f) => f?.type === CardDoConviteDoDono);
   };
   it("⭐ o cartão só existe enquanto o vínculo provisório existe", async () => {
     expect((await cartao())?.props).toEqual({
