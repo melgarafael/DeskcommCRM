@@ -46,13 +46,14 @@ const CONSULTORIA: ServicoMontado = {
 function montar(lista: ServicoMontado[], podeEditar = true, idioma = "pt-BR") {
   api.get.mockResolvedValue({ data: lista, meta: { pagina: 1, has_more: false } });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  render(
     <QueryClientProvider client={client}>
       <IdiomaProvider locale={idioma}>
         <ServicosClient podeEditar={podeEditar} moeda="BRL" />
       </IdiomaProvider>
     </QueryClientProvider>,
   );
+  return client;
 }
 
 beforeEach(() => {
@@ -88,6 +89,60 @@ describe("catálogo de serviços — a tela", () => {
     );
     expect(await screen.findByRole("alert")).toHaveTextContent("Não consegui carregar os serviços.");
     expect(screen.queryByTestId("servicos-vazio")).toBeNull();
+  });
+
+  it("preserves an open edit and retries only the failed next page", async () => {
+    const instalacao = {
+      ...CONSULTORIA,
+      id: "22222222-2222-4222-8222-222222222222",
+      codigo: "INST",
+      nome: "Instalação",
+    };
+    api.get
+      .mockResolvedValueOnce({ data: [CONSULTORIA], meta: { pagina: 1, has_more: true } })
+      .mockRejectedValueOnce(new Error("503"))
+      .mockResolvedValueOnce({ data: [instalacao], meta: { pagina: 2, has_more: false } });
+    montar([CONSULTORIA]);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Editar" }));
+    fireEvent.change(screen.getByLabelText("Nome"), { target: { value: "Consultoria anual" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ver mais serviços" }));
+
+    const aviso = await screen.findByRole("alert");
+    expect(screen.getByLabelText("Nome")).toHaveValue("Consultoria anual");
+    expect(aviso).toHaveTextContent("Não consegui carregar mais serviços.");
+    fireEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
+
+    expect(await screen.findByText(/Instalação/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Nome")).toHaveValue("Consultoria anual");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(api.get.mock.calls).toEqual([
+      ["/api/v1/servicos?pagina=1"],
+      ["/api/v1/servicos?pagina=2"],
+      ["/api/v1/servicos?pagina=2"],
+    ]);
+  });
+
+  it("keeps loaded services and a new service draft after a failed refresh", async () => {
+    const client = montar([CONSULTORIA]);
+    fireEvent.click(await screen.findByRole("button", { name: "Novo serviço" }));
+    fireEvent.change(screen.getByLabelText("Nome"), { target: { value: "Treinamento" } });
+    api.get.mockRejectedValueOnce(new Error("503"));
+    void client.invalidateQueries();
+
+    const aviso = await screen.findByRole("alert");
+    expect(screen.getByLabelText("Nome")).toHaveValue("Treinamento");
+    expect(within(screen.getByTestId("servico")).getByText(/Consultoria/)).toBeInTheDocument();
+    expect(aviso).toHaveTextContent("Não consegui atualizar a lista de serviços.");
+    fireEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
+
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    expect(screen.getByLabelText("Nome")).toHaveValue("Treinamento");
+    expect(api.get.mock.calls).toEqual([
+      ["/api/v1/servicos?pagina=1"],
+      ["/api/v1/servicos?pagina=1"],
+      ["/api/v1/servicos?pagina=1"],
+    ]);
   });
 
   it("criar manda tipo, unidade, preço em centavos e o sinal — e nada do que ficou vazio", async () => {

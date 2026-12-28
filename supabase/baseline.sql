@@ -100810,6 +100810,341 @@ begin
   end if;
 end $$;
 
+-- ---- 9797: comando_da_conversa pergunta pelo número uma vez por consulta ----
+-- Espelho de supabase/migrations/20261223153400_9797_comando_da_conversa_uma_vez_por_numero.sql.
+-- ANTES da VARREDURA anon: cria função; os revokes explícitos valem mesmo assim.
+-- manifest: comando_da_conversa pergunta pelo número uma vez por consulta (Inbox: contagem da Fila de 546 ms para poucas dezenas); regra igual, guardada só durante a consulta.
+
+-- ─── a pergunta pelo NÚMERO, uma vez por consulta ──────────────────────────
+-- `comando_da_conversa` é campo calculado: a PostgREST o avalia UMA VEZ POR
+-- CONVERSA. Para cada uma que sairia `automatico`, ele perguntava de novo se a
+-- organização tem agente no ar e se o número tem quem atenda — perguntas cuja
+-- resposta é a mesma para todas as conversas do mesmo número. Medido numa
+-- instalação com 1.252 conversas: a contagem da Fila custava 546 ms com a função
+-- e 29 ms sem ela; o Inbox pagava isso a cada abertura.
+--
+-- A regra NÃO muda e continua num lugar só. O que muda é quantas vezes ela é
+-- calculada: `fn_automatico_do_numero` guarda a resposta do número durante a
+-- consulta em curso, numa variável local da transação cuja marca é o
+-- `statement_timestamp()`. A consulta seguinte, mesmo na mesma transação, tem
+-- outra marca e pergunta de novo — quem pausa um agente e consulta logo depois
+-- vê a resposta nova. O contato só é lido onde a resposta depende dele: canal em
+-- pré-go-live com lista de teste preenchida.
+--
+-- LIMITE: a marca é a da instrução que o CLIENTE mandou. Dentro de uma mesma
+-- função plpgsql, `statement_timestamp()` não avança: uma função que alterasse
+-- agente, roteador ou canal e depois lesse o comando na mesma chamada veria a
+-- resposta guardada. Nenhuma faz isso hoje (quem lê o comando no banco:
+-- fn_conversation_assign, fn_definir_carteira_do_cliente e fn_inbox_contagens);
+-- quem passar a fazer precisa chamar fn_automatico_do_numero_calcular.
+--
+-- Respostas de `fn_automatico_do_numero`:
+--   sem_agente — a organização não tem agente no ar (o comando diz `ninguem`);
+--   nao        — o número não tem quem atenda, ou está em pré-go-live sem lista;
+--   sim        — o número tem quem atenda e não há lista de teste a conferir;
+--   lista      — pré-go-live com lista: decide o contato (`fn_automatico_da_conversa`).
+--
+-- `sem_agente` implica `nao` para `fn_automatico_da_conversa`: sem agente no ar na
+-- organização, nenhum agente ou roteador do bloco (a) pode atender o número.
+
+create or replace function public.fn_automatico_do_numero_calcular(
+  p_organization_id    uuid,
+  p_channel_session_id uuid
+) returns text
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $numero_calcular$
+declare
+  v_quem        boolean;
+  v_metadata    jsonb;
+  v_numeros     jsonb;
+  v_identidades jsonb;
+begin
+  if not public.fn_org_tem_automatico(p_organization_id) then
+    return 'sem_agente';
+  end if;
+
+  -- (a) HÁ QUEM ATENDA ESTE NÚMERO? O mesmo texto de `fn_automatico_da_conversa`
+  -- até a migration 9797.
+  select
+    exists (
+      select 1
+        from public.ai_agents a
+        join public.ai_agent_versions v on v.id = a.published_version_id
+       where a.organization_id = p_organization_id
+         and a.archived_at is null
+         and a.paused_at is null
+         and v.status = 'published'
+         and v.channel_session_id = p_channel_session_id
+    )
+    or exists (
+      select 1
+        from public.ai_routers r
+       where r.organization_id = p_organization_id
+         and r.is_active
+         and r.channel_session_id = p_channel_session_id
+         and (
+           exists (
+             select 1
+               from public.ai_agents fa
+               join public.ai_agent_versions fv on fv.id = fa.published_version_id
+              where fa.id = r.fallback_agent_id
+                and fa.organization_id = p_organization_id
+                and fa.archived_at is null
+                and fa.paused_at is null
+                and fv.status = 'published'
+           )
+           or exists (
+             select 1
+               from public.ai_router_members m
+               join public.ai_agents ma on ma.id = m.agent_id
+               join public.ai_agent_versions mv on mv.id = ma.published_version_id
+              where m.router_id = r.id
+                and ma.organization_id = p_organization_id
+                and ma.archived_at is null
+                and ma.paused_at is null
+                and mv.status = 'published'
+           )
+         )
+    )
+  into v_quem;
+
+  if v_quem is not true then
+    return 'nao';
+  end if;
+
+  -- (b) O CANAL ESTÁ EM PRÉ-GO-LIVE?
+  select s.metadata
+    into v_metadata
+    from public.channel_sessions s
+   where s.id = p_channel_session_id
+     and s.organization_id = p_organization_id;
+
+  if v_metadata is null then
+    return 'sim';
+  end if;
+  if coalesce(v_metadata ->> 'ai_gate', '') <> 'allowlist' then
+    return 'sim';
+  end if;
+  if coalesce(v_metadata ->> 'ai_gate_mode', '') <> 'pre_go_live' then
+    return 'sim';
+  end if;
+
+  v_numeros := v_metadata -> 'ai_test_phone_numbers';
+  if v_numeros is null or jsonb_typeof(v_numeros) <> 'array' or jsonb_array_length(v_numeros) = 0 then
+    v_numeros := null;
+  end if;
+  v_identidades := v_metadata -> 'ai_test_social_identities';
+  if v_identidades is null or jsonb_typeof(v_identidades) <> 'array' or jsonb_array_length(v_identidades) = 0 then
+    v_identidades := null;
+  end if;
+  if v_numeros is null and v_identidades is null then
+    return 'nao';
+  end if;
+  return 'lista';
+end;
+$numero_calcular$;
+
+comment on function public.fn_automatico_do_numero_calcular(uuid, uuid)
+  is 'A resposta do NÚMERO, calculada: sem_agente | nao | sim | lista. Não chame direto: use fn_automatico_do_numero, que guarda a resposta durante a consulta. Migration 9797.';
+
+revoke execute on function public.fn_automatico_do_numero_calcular(uuid, uuid) from public, anon, authenticated;
+grant  execute on function public.fn_automatico_do_numero_calcular(uuid, uuid) to service_role;
+
+create or replace function public.fn_automatico_do_numero(
+  p_organization_id    uuid,
+  p_channel_session_id uuid
+) returns text
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $numero$
+declare
+  -- Nome válido de variável: prefixo, ponto e um trecho que começa por letra.
+  v_chave    text := 'deskcomm_cache.numero_'
+                     || replace(coalesce(p_organization_id::text, 'nulo'), '-', '')
+                     || '_'
+                     || replace(coalesce(p_channel_session_id::text, 'nulo'), '-', '');
+  v_marca    text := statement_timestamp()::text || '|';
+  v_guardada text := current_setting(v_chave, true);
+  v_resposta text;
+begin
+  if v_guardada is not null and starts_with(v_guardada, v_marca) then
+    return substr(v_guardada, length(v_marca) + 1);
+  end if;
+  v_resposta := public.fn_automatico_do_numero_calcular(p_organization_id, p_channel_session_id);
+  -- `true` = local à transação. A marca prende o valor à consulta em curso.
+  perform set_config(v_chave, v_marca || v_resposta, true);
+  return v_resposta;
+end;
+$numero$;
+
+comment on function public.fn_automatico_do_numero(uuid, uuid)
+  is 'Este número tem quem atenda? sem_agente | nao | sim | lista. Calcula uma vez por número em cada consulta e guarda a resposta numa variável local da transação marcada com statement_timestamp(); a consulta seguinte pergunta de novo. Limite: dentro de uma mesma função plpgsql a marca não avança, e quem alterar agente, roteador ou canal e ler o comando na mesma chamada vê a resposta guardada. Migration 9797.';
+
+revoke execute on function public.fn_automatico_do_numero(uuid, uuid) from public, anon, authenticated;
+grant  execute on function public.fn_automatico_do_numero(uuid, uuid) to service_role;
+
+create or replace function public.fn_automatico_da_conversa(
+  p_organization_id    uuid,
+  p_channel_session_id uuid,
+  p_contato_id         uuid
+) returns boolean
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $automatico$
+declare
+  v_resposta    text;
+  v_metadata    jsonb;
+  v_numeros     jsonb;
+  v_variantes   text[];
+  v_numero      text;
+  v_telefone    text;
+  v_identidades jsonb;
+  v_identidade  text;
+begin
+  -- (a) e o portão do canal: uma vez por número na consulta (migration 9797).
+  v_resposta := public.fn_automatico_do_numero(p_organization_id, p_channel_session_id);
+  if v_resposta = 'sim' then
+    return true;
+  end if;
+  if v_resposta is distinct from 'lista' then
+    return false;
+  end if;
+
+  -- (b) pré-go-live com lista: as listas do canal e o contato decidem.
+  select s.metadata
+    into v_metadata
+    from public.channel_sessions s
+   where s.id = p_channel_session_id
+     and s.organization_id = p_organization_id;
+
+  v_numeros := v_metadata -> 'ai_test_phone_numbers';
+  if v_numeros is null or jsonb_typeof(v_numeros) <> 'array' or jsonb_array_length(v_numeros) = 0 then
+    v_numeros := null;
+  end if;
+  v_identidades := v_metadata -> 'ai_test_social_identities';
+  if v_identidades is null or jsonb_typeof(v_identidades) <> 'array' or jsonb_array_length(v_identidades) = 0 then
+    v_identidades := null;
+  end if;
+  -- O contato é resolvido AQUI DENTRO, e não no wrapper: `comando_da_conversa`
+  -- é campo calculado de conversa e a issue #2739 proíbe subconsulta a
+  -- `contacts` por linha (o invariante `o-comando-da-conversa-le-o-bit-do-contato`
+  -- mede). E só NESTE ponto: quem chega aqui é a conversa de um canal em
+  -- pré-go-live com alguma lista de teste preenchida.
+  select ct.phone_number, ct.social_identity
+    into v_telefone, v_identidade
+    from public.contacts ct
+   where ct.id = p_contato_id
+     and ct.organization_id = p_organization_id;
+
+  -- Identidade social: igualdade exata, item fora da forma IGNORADO — a mesma
+  -- regra de `lerIdentidadesSociaisDeTeste` (zod).
+  if v_identidades is not null and v_identidade is not null and btrim(v_identidade) <> '' then
+    if exists (
+      select 1
+        from jsonb_array_elements(v_identidades) as e(item)
+       where jsonb_typeof(e.item) = 'string'
+         and (e.item #>> '{}') ~ '^(instagram|facebook):[0-9a-fA-F]{24}:[A-Za-z0-9_.-]{1,128}$'
+         and (e.item #>> '{}') = btrim(v_identidade)
+    ) then
+      return true;
+    end if;
+  end if;
+
+  if v_numeros is null or v_telefone is null or btrim(v_telefone) = '' then
+    return false;
+  end if;
+
+  v_variantes := public.fn_telefone_variantes(v_telefone);
+  if coalesce(array_length(v_variantes, 1), 0) = 0 then
+    return false;
+  end if;
+
+  for v_numero in select jsonb_array_elements_text(v_numeros) loop
+    -- Item inválido é IGNORADO, nunca vira match permissivo — a mesma regra de
+    -- `lerNumerosDeTeste` (zod): só telefone com DDI e ao menos 8 dígitos.
+    if v_numero ~ '^\+[1-9][0-9 ()-]*$'
+       and length(regexp_replace(v_numero, '\D', '', 'g')) >= 8
+       and public.fn_telefone_variantes(v_numero) && v_variantes
+    then
+      return true;
+    end if;
+  end loop;
+
+  return false;
+end;
+$automatico$;
+
+comment on function public.fn_automatico_da_conversa(uuid, uuid, uuid)
+  is 'Há agente que vai responder ESTA conversa? Espelho SQL do portão do dreno (haQuemAtendaASessao) + pré-go-live (contatoPodeTestar: telefone OU identidade social). A parte do NÚMERO vem de fn_automatico_do_numero, uma vez por consulta (migration 9797); o contato só é lido em canal de pré-go-live com lista. Issues #4012, #2739 e testadores sociais.';
+
+revoke execute on function public.fn_automatico_da_conversa(uuid, uuid, uuid) from public, anon, authenticated;
+grant  execute on function public.fn_automatico_da_conversa(uuid, uuid, uuid) to service_role;
+
+create or replace function public.comando_da_conversa(public.conversations)
+returns text
+language sql
+stable
+security definer
+set search_path = public
+as $comando$
+  select case
+    -- Dono, fim e trava decidem ANTES (`fn_comando_da_conversa`); só o
+    -- `automatico` pergunta pelo número, e a pergunta sai uma vez por número
+    -- em cada consulta (migration 9797).
+    when base.comando <> 'automatico' then base.comando
+    else (
+      select case numero.resposta
+               when 'sem_agente' then 'ninguem'
+               when 'sim' then 'automatico'
+               when 'lista' then
+                 case
+                   when public.fn_automatico_da_conversa(
+                          $1.organization_id,
+                          $1.channel_session_id,
+                          $1.contact_id
+                        )
+                   then 'automatico'
+                   else 'aguardando'
+                 end
+               else 'aguardando'
+             end
+        from (
+          select public.fn_automatico_do_numero(
+                   $1.organization_id,
+                   $1.channel_session_id
+                 ) as resposta
+        ) as numero
+    )
+  end
+  from (
+    select
+      public.fn_comando_da_conversa(
+        $1.status,
+        $1.assigned_to_user_id,
+        $1.bot_silenced_until,
+        -- O bit da LINHA (contato_trava_humano), não subconsulta a contacts
+        -- (issue #2739).
+        $1.contato_trava_humano,
+        false,
+        now(),
+        coalesce($1.is_group, false)
+      ) as comando
+  ) as base;
+$comando$;
+
+comment on function public.comando_da_conversa(public.conversations)
+  is 'Campo calculado exposto pelo PostgREST: ?select=comando_da_conversa e ?comando_da_conversa=in.(...). A regra é fn_comando_da_conversa; `automatico` vira `ninguem` sem agente no ar na organização e `aguardando` quando nenhum agente vai responder o número. A pergunta pelo número sai uma vez por número em cada consulta (fn_automatico_do_numero, migration 9797). SECURITY DEFINER desde a 0404 (issue #1571); parâmetro SEM NOME de propósito.';
+
+revoke execute on function public.comando_da_conversa(public.conversations) from public, anon;
+grant  execute on function public.comando_da_conversa(public.conversations) to authenticated, service_role;
+
 notify pgrst, 'reload schema';
 
 -- ---- exclusão de histórico e foto do contato pelo servidor (migration 9792) ----
@@ -101087,6 +101422,159 @@ begin
   raise exception 'organizacao_da_linha_so_pelo_servidor' using errcode = '42501';
 end $$;
 revoke execute on function public.fn_organizacao_da_linha_so_pelo_servidor() from public, anon, authenticated, service_role;
+
+-- ---- a inscrição encerrada não deixa turno na fila (migration 9821) ----
+-- Espelho de supabase/migrations/20261227130000_9821_inscricao_encerrada_nao_deixa_turno_na_fila.sql.
+-- Cria função: fica ANTES da VARREDURA anon.
+create or replace function public.fn_followup_generation_write()
+returns trigger language plpgsql security definer set search_path=public as $$
+begin
+ -- #1862 — DELETE que chega em CASCATA não é escrita de follow-up. Este gatilho
+ -- é BEFORE ROW: o DELETE vindo de `on delete cascade` roda sob o gatilho da
+ -- chave estrangeira, com `pg_trigger_depth() > 1`. Passa QUALQUER cascata, não
+ -- só a da ficha: apagar o contato, a inscrição (followup_enrollments), o fluxo
+ -- (followup_flow_pointers) ou a organização leva junto os registros internos.
+ -- O turno que sobra sem inscrição/evento falha fechado em
+ -- fn_followup_job_current. A profundidade não distingue cascata de DELETE
+ -- feito por outro gatilho: hoje nenhum gatilho apaga nestas duas tabelas, e
+ -- quem criar um herda esta passagem. O DELETE DIRETO (profundidade 1, com
+ -- `auth.uid()`) continua caindo na recusa abaixo — a 42501 não afrouxa.
+ if tg_op='DELETE' and pg_trigger_depth()>1 then return old; end if;
+ if tg_table_name='job_queue' then
+  -- #6044: a fusão de fichas reponta o job para a ficha que fica. Passa SÓ essa troca: a ficha
+  -- antiga já aponta para a nova (`is_merged_into` é gravado antes do repontamento) e nenhuma outra
+  -- coluna muda. Vem antes da recusa por `auth.uid()` porque quem junta fichas é um usuário logado.
+  if tg_op='UPDATE' and old.kind='followup_turn' and new.contact_id is distinct from old.contact_id
+   and to_jsonb(new)-'contact_id'=to_jsonb(old)-'contact_id'
+   and exists(select 1 from public.contacts c where c.organization_id=old.organization_id and c.id=old.contact_id and c.is_merged_into=new.contact_id)
+  then return new; end if;
+  -- #7201: a inscrição que acaba encerra o turno que ficou na fila (gatilho abaixo). Passa SÓ essa
+  -- escrita: vem de outro gatilho, a inscrição já está encerrada e nada além do desfecho muda. Vem
+  -- antes da recusa por `auth.uid()` porque quem cancela pela tela é um usuário logado.
+  if tg_op='UPDATE' and pg_trigger_depth()>1 and old.kind='followup_turn' and old.status='pending'
+   and new.status='failed' and new.last_error='inscricao_encerrada'
+   and to_jsonb(new)-'status'-'last_error'=to_jsonb(old)-'status'-'last_error'
+   and exists(select 1 from public.followup_enrollments e where e.organization_id=old.organization_id
+    and e.id::text=old.payload->>'followup_enrollment_id' and e.status in ('completed','cancelled','dead'))
+  then return new; end if;
+  if auth.uid() is not null and ((tg_op<>'DELETE' and new.kind='followup_turn') or (tg_op<>'INSERT' and old.kind='followup_turn')) then
+   raise exception 'followup_job_internal' using errcode='42501';
+  end if;
+  if tg_op='UPDATE' and old.kind='followup_turn' then
+   if new.organization_id<>old.organization_id or new.contact_id is distinct from old.contact_id or new.kind<>old.kind
+    or new.payload->'followup_enrollment_id' is distinct from old.payload->'followup_enrollment_id'
+    or new.payload->'node_id' is distinct from old.payload->'node_id'
+    or new.payload->'source_step_key' is distinct from old.payload->'source_step_key'
+   then raise exception 'followup_job_origin_immutable' using errcode='42501'; end if;
+  end if;
+ elsif auth.uid() is not null and (
+   (tg_op<>'DELETE' and (new.idempotency_key ~ ':[0-9]+$' or new.event_type='turn_discarded'))
+   or (tg_op<>'INSERT' and (old.idempotency_key ~ ':[0-9]+$' or old.event_type='turn_discarded'))) then
+  raise exception 'followup_step_internal' using errcode='42501';
+ end if;
+ if tg_op='DELETE' then return old; end if;
+ return new;
+end; $$;
+revoke all on function public.fn_followup_generation_write() from public,anon,authenticated;
+
+create or replace function public.fn_followup_encerra_turno_pendente()
+returns trigger language plpgsql security definer set search_path='' as $$
+begin
+ update public.job_queue j set status='failed', last_error='inscricao_encerrada'
+  where j.organization_id=new.organization_id and j.kind='followup_turn' and j.status='pending'
+   and j.payload->>'followup_enrollment_id'=new.id::text;
+ return null;
+end; $$;
+revoke all on function public.fn_followup_encerra_turno_pendente() from public,anon,authenticated;
+
+drop trigger if exists trg_followup_encerra_turno_pendente on public.followup_enrollments;
+create trigger trg_followup_encerra_turno_pendente after update of status on public.followup_enrollments
+ for each row when (new.status in ('completed','cancelled','dead') and old.status is distinct from new.status)
+ execute function public.fn_followup_encerra_turno_pendente();
+
+-- Os que já sobraram: sem isto, cada um ainda seria liberado na volta do canal.
+update public.job_queue j set status='failed', last_error='inscricao_encerrada'
+  from public.followup_enrollments e
+ where j.kind='followup_turn' and j.status='pending'
+   and e.organization_id=j.organization_id and e.id::text=j.payload->>'followup_enrollment_id'
+   and e.status in ('completed','cancelled','dead');
+
+-- ---- o dono convidado aceita antes do primeiro pagamento (migration 9823) ----
+-- Espelho de supabase/migrations/20261228040000_9823_dono_aceita_convite_antes_de_pagar.sql.
+-- Redefine função: fica ANTES da VARREDURA anon.
+create or replace function public.fn_accept_team_invite(
+  p_user uuid, p_org uuid, p_role text, p_invited_by uuid,
+  p_issued_at timestamptz, p_invited_at timestamptz,
+  p_interface_settings jsonb
+) returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  m public.user_organizations%rowtype;
+  v_status text;
+  v_kind text;
+begin
+  if p_role not in ('viewer','agent','manager','admin') then
+    raise exception 'invalid_role' using errcode = '22023';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended(p_user::text || ':' || p_org::text, 0));
+  select * into m from public.user_organizations
+    where organization_id = p_org and user_id = p_user for update;
+  -- Antes do estado da empresa: quem teve o acesso retirado lê "revogado", e não que ela está suspensa.
+  if found and m.revoked_at is not null and (p_issued_at is null or p_issued_at <= m.revoked_at) then
+    raise exception 'invite_revoked' using errcode = '42501';
+  end if;
+
+  select o.status, o.suspended_kind into v_status, v_kind
+    from public.organizations o where o.id = p_org;
+  if v_status = 'suspended' then
+    -- #7208: a empresa de plano sem teste grátis nasce suspensa, e quem paga é o dono convidado.
+    -- Par de `primeiroPagamentoPendente` (lib/cobranca/contratacao.ts). Tipo nulo vale como
+    -- administrativa. A empresa continua suspensa: o aceite não libera o CRM.
+    if p_role <> 'admin' or v_kind is distinct from 'cobranca' or not exists (
+      select 1 from public.cobranca_assinaturas a
+       where a.organization_id = p_org
+         and a.pagamento_inicial_pendente
+         and a.periodo_pago_desde is null
+         and a.estado <> 'ativa'
+    ) then
+      raise exception 'organization_suspended' using errcode = '42501';
+    end if;
+  elsif v_status is distinct from 'active' then
+    raise exception 'organization_unavailable' using errcode = '42501';
+  end if;
+
+  if m.id is not null and m.revoked_at is null and m.accepted_at is not null then
+    return jsonb_build_object('id', m.id, 'changed', false);
+  end if;
+  if m.id is not null then
+    update public.user_organizations set role = p_role, revoked_at = null, interface_settings = p_interface_settings,
+      invited_by = coalesce(p_invited_by, invited_by), invited_at = p_invited_at,
+      accepted_at = now(), updated_at = now()
+      where organization_id = p_org and id = m.id returning * into m;
+  else
+    insert into public.user_organizations(organization_id, user_id, role, invited_by, invited_at, accepted_at, interface_settings)
+      values (p_org, p_user, p_role, p_invited_by, p_invited_at, now(), p_interface_settings) returning * into m;
+  end if;
+
+  -- O DONO ASSUMIU. Só o vínculo MARCADO como provisório sai, e só ele.
+  if p_role = 'admin' then
+    delete from public.attendant_availability av
+      where av.organization_id = p_org
+        and av.user_id <> p_user
+        and exists (select 1 from public.user_organizations uo
+                     where uo.organization_id = p_org and uo.user_id = av.user_id
+                       and uo.provisional_until_handover);
+
+    delete from public.user_organizations uo
+      where uo.organization_id = p_org
+        and uo.provisional_until_handover
+        and uo.user_id <> p_user;
+  end if;
+
+  return jsonb_build_object('id', m.id, 'changed', true);
+end $$;
+
+revoke all on function public.fn_accept_team_invite(uuid, uuid, text, uuid, timestamptz, timestamptz, jsonb) from public, anon, authenticated;
+grant execute on function public.fn_accept_team_invite(uuid, uuid, text, uuid, timestamptz, timestamptz, jsonb) to service_role;
 
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --

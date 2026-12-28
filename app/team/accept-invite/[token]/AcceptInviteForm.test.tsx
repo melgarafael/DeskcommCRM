@@ -18,12 +18,14 @@ const ROTULOS = {
   failureLabel: "FALHA GENERICA",
   planLimitLabel: "LIMITE DO PLANO",
   rateLimitedLabel: "MUITAS TENTATIVAS",
+  suspendedLabel: "EMPRESA SUSPENSA",
 };
 
 describe("AcceptInviteForm", () => {
   it.each([
     ["limite_do_plano", "LIMITE DO PLANO"],
     ["rate_limited", "MUITAS TENTATIVAS"],
+    ["empresa_suspensa", "EMPRESA SUSPENSA"],
     ["invalid_or_expired", "FALHA GENERICA"],
   ] as const)("recusa %s mostra a frase certa", async (error, esperado) => {
     vi.mocked(acceptInviteAction).mockResolvedValue({ ok: false, error });
