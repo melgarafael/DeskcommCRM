@@ -1616,6 +1616,10 @@ export function AgendaClient({
                 // dia.
                 onVerNaAgenda={(instante) => {
                   setAncora(startOfDay(new Date(instante)));
+                  // Este botão fecha sem passar pelo `onOpenChange`, que é quem zera
+                  // `marcadoEm`. Sem zerar aqui, a próxima abertura fechada sem
+                  // marcar leria a marcação antiga e levaria para a conversa.
+                  setMarcadoEm(null);
                   setMarcando(false);
                   setRemarcandoId(null);
                 }}

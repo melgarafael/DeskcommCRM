@@ -200,6 +200,17 @@ describe("fechar o painel de marcação", () => {
     expect(substituir).not.toHaveBeenCalled();
   });
 
+  it("depois de \"Ver na agenda\", abrir de novo e fechar SEM marcar: fica na Agenda", async () => {
+    consulta = `conversa=${CONVERSA}`;
+    montar();
+    await marcar();
+    fireEvent.click(screen.getByTestId("ver-na-agenda"));
+    fireEvent.click(screen.getByTestId("novo-agendamento"));
+    fechar();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(substituir).not.toHaveBeenCalled();
+  });
+
   it("`conversa` que não é um id não vira endereço", async () => {
     consulta = "conversa=../settings";
     montar();
