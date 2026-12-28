@@ -38,6 +38,10 @@ import { assinarMidiaParaONavegador, cabecalhosDoArquivo, exibivelEmLinha } from
 import { nomeOriginalDaMensagem } from "@/lib/messaging/media/nome-de-arquivo";
 import { baixarMidiaExterna } from "@/lib/messaging/media/nota-de-voz-por-url";
 import { MAX_MEDIA_BYTES } from "@/lib/messaging/media/types";
+import {
+  extrairObjetoCompartilhadoDoProprioStorage,
+  type ObjetoCompartilhadoDoStorage,
+} from "@/lib/messaging/media/url-de-midia-externa";
 import { isMediaPathInOrganization } from "@/lib/messaging/media/upload-validation";
 import { ConversorOcupado, TETO_REPRODUCAO_BYTES, paraReproducaoAac } from "@/lib/messaging/media/voice-transcode";
 import {
@@ -207,6 +211,11 @@ async function responder(
     return fail("not_found", t("Mensagem sem mídia."), 404, { requestId });
   }
 
+  const objetoCompartilhado =
+    msg.media_url && !midiaVeioDoCanal(msg)
+      ? extrairObjetoCompartilhadoDoProprioStorage(msg.media_url, organizationId)
+      : null;
+
   // Tipo que a tela não mostra em linha é sempre baixado (`midia-no-navegador`),
   // e com o mesmo nome do botão "baixar".
   const baixar = !paraTocar && (pediuBaixar || !exibivelEmLinha(msg.media_mime));
@@ -224,7 +233,7 @@ async function responder(
           id: msg.id,
           nomeOriginal,
           media_mime: msg.media_mime,
-          media_storage_path: msg.media_storage_path,
+          media_storage_path: msg.media_storage_path ?? objetoCompartilhado?.path ?? null,
           sent_at: (msg as { sent_at?: string | null }).sent_at ?? null,
         },
         nomeOriginal ? "UTC" : await fusoDaOrganizacao(db, organizationId),
@@ -258,7 +267,7 @@ async function responder(
     return fail("not_found", t("Mensagem sem mídia."), 404, { requestId });
   }
 
-  if (paraTocar) return converterParaTocar(organizationId, msg, requestId, t);
+  if (paraTocar) return converterParaTocar(organizationId, msg, objetoCompartilhado, requestId, t);
 
   if (msg.media_storage_path) {
     // `download` é o que faz o Storage responder `Content-Disposition:
@@ -279,6 +288,30 @@ async function responder(
       message_id: messageId,
       erro: assinada.erro,
     });
+  }
+
+  // Mídia compartilhada enviada por URL assinada do próprio Storage (campanhas,
+  // prospecção fria, follow-ups, respostas rápidas e propostas): `media_storage_path`
+  // fica nulo de propósito em whatsapp-media para que LGPD/retenção por contato
+  // não apague o arquivo coletivo. Após 24 h o token da `media_url` vence; aqui
+  // geramos um novo link assinado direto do Storage da organização.
+  if (objetoCompartilhado) {
+    const assinada = await assinarMidiaParaONavegador(
+      createAdminClient().storage.from(objetoCompartilhado.bucket),
+      objetoCompartilhado.path,
+      VALIDADE_DO_LINK_DE_MIDIA_S,
+      { mime: msg.media_mime, nome: nomeDoArquivo, baixar },
+    );
+    if ("url" in assinada) {
+      const response = comIdDaRequisicao(NextResponse.redirect(assinada.url, 302), requestId);
+      response.headers.set("X-Request-Id", requestId);
+      return response;
+    }
+    logger.error("messages.media.sign_failed", {
+      message_id: messageId,
+      erro: assinada.erro,
+    });
+    return fail("not_found", t("Mensagem sem mídia."), 404, { requestId });
   }
 
   // ── Fallback: o worker ainda não persistiu ──────────────────────────────────
@@ -334,6 +367,7 @@ async function responder(
 async function converterParaTocar(
   orgId: string,
   msg: Linha & { media_storage_path: string | null; media_size_bytes: number | null },
+  objetoCompartilhado: ObjetoCompartilhadoDoStorage | null,
   requestId: string,
   t: (texto: string) => string,
 ): Promise<Response> {
@@ -351,6 +385,12 @@ async function converterParaTocar(
       const { data, error } = await createAdminClient()
         .storage.from("whatsapp-media")
         .download(msg.media_storage_path);
+      if (error || !data) throw new Error(error?.message ?? "download_vazio");
+      bytes = Buffer.from(await data.arrayBuffer());
+    } else if (objetoCompartilhado) {
+      const { data, error } = await createAdminClient()
+        .storage.from(objetoCompartilhado.bucket)
+        .download(objetoCompartilhado.path);
       if (error || !data) throw new Error(error?.message ?? "download_vazio");
       bytes = Buffer.from(await data.arrayBuffer());
     } else {
