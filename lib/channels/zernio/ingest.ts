@@ -892,22 +892,29 @@ async function resolverMensagemCitada(
   const { msg } = input;
   // Só a entrada: não há medição de que o evento de saída traga a citação.
   if (msg.direction !== "inbound" || !msg.quotedExternalId) return null;
-  const { data, error } = await admin
-    .from("messages")
-    .select("id")
-    .eq("organization_id", input.organizationId)
-    .eq("conversation_id", input.conversationId)
-    .eq("external_id", msg.quotedExternalId)
-    .maybeSingle();
-  if (error) {
+  const avisar = (detail: string) =>
     logger.warn("zernio.ingest: não consegui ler a mensagem citada", {
       organization_id: input.organizationId,
       conversation_id: input.conversationId,
-      detail: error.message,
+      detail,
     });
+  try {
+    const { data, error } = await admin
+      .from("messages")
+      .select("id")
+      .eq("organization_id", input.organizationId)
+      .eq("conversation_id", input.conversationId)
+      .eq("external_id", msg.quotedExternalId)
+      .maybeSingle();
+    if (error) {
+      avisar(error.message);
+      return null;
+    }
+    return (data as { id: string } | null)?.id ?? null;
+  } catch (e) {
+    avisar(e instanceof Error ? e.message : String(e));
     return null;
   }
-  return (data as { id: string } | null)?.id ?? null;
 }
 
 async function insertMessage(

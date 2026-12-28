@@ -17,6 +17,8 @@ type Linha = Record<string, unknown>;
 let mensagens: Linha[] = [];
 let conversaExistente: { id: string; contact_id: string } | null = null;
 let erroDaCitada: { message: string } | null = null;
+/** A busca que LANÇA, em vez de devolver `error`. */
+let excecaoDaCitada: Error | null = null;
 /** Quantas vezes a citada foi procurada: sem citação, nenhuma. */
 let buscasPelaCitada = 0;
 
@@ -32,6 +34,7 @@ function chain(tabela: string, op: string, payload?: unknown): Record<string, un
             if (tabela === "messages" && op === "select") {
               if (filtros.some(([c, v]) => c === "external_id" && v === CITADA)) {
                 buscasPelaCitada += 1;
+                if (excecaoDaCitada) throw excecaoDaCitada;
                 if (erroDaCitada) return { data: null, error: erroDaCitada };
               }
               const achadas = mensagens.filter((m) => filtros.every(([c, v]) => m[c] === v));
@@ -119,6 +122,7 @@ beforeEach(() => {
   mensagens = [];
   conversaExistente = null;
   erroDaCitada = null;
+  excecaoDaCitada = null;
   buscasPelaCitada = 0;
 });
 
@@ -152,21 +156,31 @@ describe.each([
     expect(buscasPelaCitada).toBe(1);
     expect(gravada).toMatchObject({ body: "essa" });
     expect(gravada).not.toHaveProperty("reply_to_message_id");
-    expect(aviso).not.toHaveBeenCalled();
+    // Só o aviso da citada: outra parte do ingest pode avisar conforme o ambiente.
+    expect(aviso).not.toHaveBeenCalledWith(expect.stringContaining("mensagem citada"), expect.anything());
   });
 
-  it("falha na busca da citada: vai para o log e a mensagem é gravada", async () => {
+  it.each([
+    ["devolve erro", () => (erroDaCitada = { message: "statement timeout" })],
+    ["lança", () => (excecaoDaCitada = new Error("statement timeout"))],
+  ])("a busca da citada %s: vai para o log e a mensagem é gravada", async (_caso, falhar) => {
     const aviso = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
-    mensagens = [linhaCitada()];
-    erroDaCitada = { message: "statement timeout" };
-    const { r, gravada } = await ingerir(evento(citando));
+    mensagens = [linhaCitada({ body: "texto da citada" })];
+    falhar();
+    const { r, gravada } = await ingerir(evento(citando, {}, { text: "texto do cliente" }));
     expect(r.status).toBe("ingested");
-    expect(gravada).toMatchObject({ body: "essa" });
+    expect(buscasPelaCitada).toBe(1);
+    expect(gravada).toMatchObject({ body: "texto do cliente" });
     expect(gravada).not.toHaveProperty("reply_to_message_id");
     expect(aviso).toHaveBeenCalledWith(
       expect.stringContaining("mensagem citada"),
       expect.objectContaining({ organization_id: "org-1", detail: "statement timeout" }),
     );
+    // O log diz ONDE falhou, nunca o que a pessoa escreveu nem quem ela é.
+    const registrado = JSON.stringify(aviso.mock.calls);
+    expect(registrado).not.toContain("texto do cliente");
+    expect(registrado).not.toContain("texto da citada");
+    expect(registrado).not.toContain("11912345678");
   });
 
   it("sem citação: não procura nada e a linha não ganha a coluna", async () => {
