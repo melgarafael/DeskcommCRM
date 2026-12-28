@@ -106,6 +106,20 @@ export async function PATCH(
     );
   }
 
+  // Quem decide se a demanda está ao alcance é o cliente de quem pede; a escrita é do servidor.
+  const visivel = await authz.supabase
+    .from("demandas")
+    .select("id")
+    .eq("id", id)
+    .eq("organization_id", organizationId)
+    .maybeSingle();
+  if (visivel.error && visivel.error.code !== "22P02") {
+    return fail("internal_error", visivel.error.message, 500, { requestId });
+  }
+  if (!visivel.data) {
+    return fail("not_found", t("Demanda não encontrada, ou já encerrada."), 404, { requestId });
+  }
+
   const admin = createAdminClient();
 
   if ("action" in parsed.data) {
