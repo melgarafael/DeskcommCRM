@@ -18069,5 +18069,10 @@
   "Total já pago": "Усього виплачено",
   "Tudo o que se liga e desliga nesta instalação, num lugar só. Vale para todas as empresas hospedadas aqui.": "Усе, що вмикається й вимикається в цій системі, в одному місці. Діє для всіх компаній, розміщених тут.",
   "Upload de arquivo — em breve. Cole uma URL pública.": "Завантаження файлу — незабаром. Вставте публічний URL.",
-  "Valor pago": "Виплачена сума"
+  "Valor pago": "Виплачена сума",
+  "O canal {nome} está pausado.": "Канал {nome} на паузі.",
+  "Canais pausados: {nomes}.": "Канали на паузі: {nomes}.",
+  "Há conversas que não aparecem no Inbox por causa da pausa. Nada foi apagado: elas voltam quando o canal for retomado.": "Через паузу деякі розмови не з'являються у Вхідних. Нічого не видалено: вони повернуться після відновлення каналу.",
+  "Retomar em Conexões": "Відновити в Підключеннях",
+  "Peça a quem administra para retomar o canal em Conexões.": "Попросіть адміністратора відновити канал у Підключеннях."
 }

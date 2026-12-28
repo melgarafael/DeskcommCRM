@@ -18010,5 +18010,10 @@
   "Classes da janela: {classes}. Aceita só estas propriedades: {propriedades}. Tamanho de letra, espaçamento, posição, sombra, contorno, URL, @regras e !important ficam de fora. Se trocar uma cor aqui, confira a leitura pelo link direto. Em branco, remove.": "Classes de la fenêtre : {classes}. Seules ces propriétés sont acceptées : {propriedades}. Taille de police, espacement, positionnement, ombres, contours, URL, @règles et !important ne le sont pas. Si vous changez une couleur ici, vérifiez la lisibilité avec le lien direct. Vide, le CSS est retiré.",
   "Salvar fundo e CSS": "Enregistrer le fond et le CSS",
   "Olá! Como posso ajudar?": "Bonjour ! Comment puis-je aider ?",
-  "Quero saber o preço": "Je voudrais connaître le prix"
+  "Quero saber o preço": "Je voudrais connaître le prix",
+  "O canal {nome} está pausado.": "Le canal {nome} est en pause.",
+  "Canais pausados: {nomes}.": "Canaux en pause : {nomes}.",
+  "Há conversas que não aparecem no Inbox por causa da pausa. Nada foi apagado: elas voltam quando o canal for retomado.": "Des conversations n'apparaissent pas dans la boîte de réception à cause de la pause. Rien n'a été supprimé : elles reviennent à la reprise du canal.",
+  "Retomar em Conexões": "Reprendre dans Connexions",
+  "Peça a quem administra para retomar o canal em Conexões.": "Demandez à la personne qui administre de reprendre le canal dans Connexions."
 }
