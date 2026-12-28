@@ -1,6 +1,6 @@
 ---
-impacto: nada_mudou
-secao: corrigido
+impacto: capacidade_nova
+secao: adicionado
 titulo: A Agenda permite corrigir o intervalo entre horários disponíveis
 ---
 
