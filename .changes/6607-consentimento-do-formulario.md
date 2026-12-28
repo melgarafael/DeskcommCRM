@@ -1,9 +1,9 @@
 ---
 impacto: capacidade_nova
 secao: adicionado
-titulo: O formulário do site pode registrar o consentimento do contato
+titulo: O formulário do site pode registrar a resposta do contato sobre ser contatado
 ---
 
-Quem capta lead pelo formulário do próprio site pela entrada automática genérica passa a poder registrar que a pessoa autorizou o contato. Na configuração da fonte, o mapa de campos (`field_map`) aceita a lista `consent` com o nome do campo do formulário que traz a resposta — do mesmo jeito que já declara os campos de nome, telefone e e-mail.
+Quem capta lead pelo formulário do próprio site pela entrada automática genérica passa a poder registrar, na ficha do contato, a resposta da pessoa sobre receber contato. Na configuração da fonte, o mapa de campos (`field_map`) aceita a lista `consent` com o nome do campo do formulário que traz a resposta, do mesmo jeito que já declara os campos de nome, telefone e e-mail.
 
-Quando esse campo chega afirmativo (`true`, `sim`, `aceito`, `1`, `on`, entre as respostas reconhecidas), o contato recebe o consentimento de marketing com a data e a origem do envio, tanto ao nascer quanto ao ser reaproveitado por um envio seguinte. Resposta negada, campo ausente ou fonte sem `field_map.consent` não afirmam nada: o consentimento do contato fica como estava.
+Um "não" (`false`, `não`, `0`, `off`, entre as respostas reconhecidas) grava a recusa de marketing, venha de qualquer fonte. Um "sim" (`true`, `sim`, `aceito`, `1`, `on`, entre outras) grava a autorização só quando a fonte tem chave de assinatura configurada, a mesma exigência que já vale para o formulário autorizar o atendimento por IA. Formulário que posta direto do navegador não assina, e nele o "sim" continua só nos campos do negócio. No contato que já existia, só a parte de marketing muda, e um "sim" não desfaz uma recusa registrada antes. Campo ausente ou fonte sem `field_map.consent` não gravam nada.
