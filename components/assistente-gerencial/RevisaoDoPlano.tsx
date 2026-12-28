@@ -93,6 +93,9 @@ export function RevisaoDoPlano({
     continuidade.current = todos;
     ocupar(true);
     pausar(false);
+    const aviso = t(
+      "Este passo pode ter sido gravado. Confira os registros antes de fazer outro pedido.",
+    );
     let atual = plano;
     try {
       do {
@@ -109,9 +112,7 @@ export function RevisaoDoPlano({
           data.dados.id !== atual.dados.id ||
           data.dados.conferidos.length !== atual.dados.conferidos.length + 1
         )
-          throw Error(
-            t("Não consegui confirmar o resultado. Confira os registros antes de repetir."),
-          );
+          throw Error(aviso);
         atual = data;
         atualizar({ plano: atual });
       } while (continuidade.current && atual.dados.conferidos.length < passos.length);
@@ -123,8 +124,9 @@ export function RevisaoDoPlano({
         encerrado,
         incerto: !encerrado,
         erro:
-          resposta?.message ??
-          t("Não consegui confirmar o resultado. Confira os registros antes de repetir."),
+          incerto && encerrado && resposta.status !== 409
+            ? [resposta.message, aviso].join(" ")
+            : (resposta?.message ?? aviso),
       });
     } finally {
       envio.current = false;

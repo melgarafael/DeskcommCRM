@@ -77,8 +77,9 @@ export const TEXTOS_PLANOS_DO_OPERADOR = {
   "Criar negócio para mim": { es: "Crear negocio para mí" },
   "Criar ou conferir tarefa para mim": { es: "Crear o verificar tarea para mí" },
   "Negócio do passo": { es: "Negocio del paso" },
-  "Não consegui confirmar o resultado. Confira os registros antes de repetir.": {
-    es: "No pude confirmar el resultado. Revisa los registros antes de repetir.",
+  "Este passo pode ter sido gravado. Confira os registros antes de fazer outro pedido.": {
+    en: "This step may have been saved. Check the records before making another request.",
+    es: "Es posible que este paso se haya guardado. Revisa los registros antes de hacer otra solicitud.",
   },
   "Plano do assistente": { es: "Plan del asistente" },
   "Passos conferidos": { es: "Pasos verificados" },
@@ -104,6 +105,11 @@ export const TEXTOS_PLANOS_DO_OPERADOR = {
     es: "La revisión no está disponible temporalmente.",
     en: "Review is temporarily unavailable.",
   },
+  "Os dados mudaram. Este passo pode ter sido gravado. Confira os registros antes de fazer outro pedido.":
+    {
+      en: "The data changed. This step may have been saved. Check the records before making another request.",
+      es: "Los datos cambiaron. Es posible que este paso se haya guardado. Revisa los registros antes de hacer otra solicitud.",
+    },
   "Os dados mudaram. Peça uma nova revisão.": {
     es: "Los datos cambiaron. Solicita una nueva revisión.",
   },

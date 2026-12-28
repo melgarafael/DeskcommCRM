@@ -122,3 +122,34 @@ it("em falha do servidor oferece somente a consulta ou o encerramento", async ()
   expect(screen.queryByText("Confirmar plano")).toBeNull();
   expect(screen.queryByText("Confirmar só este passo")).toBeNull();
 });
+
+it("uma conferência recusada após perder a resposta conserva o aviso e encerra sem repetir", async () => {
+  render(<Janela />);
+  const aviso =
+    "Os dados mudaram. Este passo pode ter sido gravado. Confira os registros antes de fazer outro pedido.";
+  post
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockRejectedValueOnce(new ApiError(409, "conflict", undefined, "req", aviso));
+  clicar("Confirmar plano");
+  expect((await screen.findByRole("alert")).textContent).toMatch(/pode ter sido gravado/);
+  clicar("Conferir sem repetir");
+  await screen.findByText(aviso);
+  expect(post.mock.calls.map(([, corpo]) => corpo)).toEqual([
+    { plano: plano(), acao: "confirmar" },
+    { plano: plano(), acao: "conferir" },
+  ]);
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
+it("mantém o aviso de possível gravação se a pessoa perder acesso antes de conferir", async () => {
+  render(<Janela />);
+  post
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockRejectedValueOnce(new ApiError(403, "forbidden_role", undefined, "req", "Acesso negado."));
+  clicar("Confirmar plano");
+  await screen.findByRole("button", { name: "Conferir sem repetir" });
+  clicar("Conferir sem repetir");
+  await screen.findByText(/Acesso negado.*pode ter sido gravado/);
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(post).toHaveBeenCalledTimes(2);
+});

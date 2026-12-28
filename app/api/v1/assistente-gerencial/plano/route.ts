@@ -32,7 +32,9 @@ export async function POST(req: Request) {
     if (!planoValido(plano, org, usuario))
       return fail(
         "conflict",
-        "Revisão inválida ou vencida. Confira os registros e peça outra.",
+        acao === "conferir"
+          ? incerto
+          : "Revisão inválida ou vencida. Confira os registros e peça outra.",
         409,
         { requestId },
       );

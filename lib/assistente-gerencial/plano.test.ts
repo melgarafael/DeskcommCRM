@@ -117,6 +117,7 @@ it("vincula o plano ao operador, empresa, alvos, ordem, progresso e prazo", asyn
   ).toBe(false);
   for (const mudanca of [
     { publico: null },
+    { geracoes: [randomUUID(), null] },
     { passos: [...p.dados.passos].reverse() },
     { conferidos: [{ id: aberto.id, versao: original }] },
   ]) {
@@ -276,6 +277,149 @@ it("reaproveita o negócio e recupera uma tarefa sem repetir o POST só se a rel
   expect(t.crm_tasks.eq).toHaveBeenCalledWith("contact_id", pessoa.id);
   t.crm_leads.throwOnError.mockResolvedValueOnce({ data: { ...aberto, updated_at: nova } });
   await expect(avancar(c, parcial.dados, true, url)).rejects.toThrow("mudaram");
+  expect(criar).toHaveBeenCalledTimes(1);
+});
+
+it.each(["negocio", "tarefa"] as const)(
+  "um novo plano recria %s após encerramento ou exclusão sem repetir o plano antigo",
+  async (tipo) => {
+    const { c, tabelas: t } = ambiente();
+    t.automation_rules.throwOnError.mockResolvedValue({ data: [] });
+    t.crm_leads.throwOnError.mockResolvedValue({ data: [] });
+    const pedido = { ...comercial, passos: comercial.passos.filter((p) => p.tipo === tipo) };
+    const destino = tipo === "negocio" ? t.crm_leads : t.crm_tasks;
+    const post = vi.fn();
+    vi.mocked(abrir).mockImplementation(post);
+    vi.mocked(criar).mockImplementation(post);
+    const recibos = new Map<
+      string,
+      { id: string; key: string; tarefa?: string; response_body: object; status_code: number }
+    >();
+    let ultimo: string | null = null;
+    t.idempotency_keys.throwOnError.mockImplementation(async () => {
+      const q = t.idempotency_keys;
+      const keys = q.in.mock.calls.at(-1)?.[1] as string[] | undefined;
+      if (
+        (q.in.mock.invocationCallOrder.at(-1) ?? 0) >
+        (q.maybeSingle.mock.invocationCallOrder.at(-1) ?? 0)
+      )
+        return { data: [...recibos.values()].filter((r) => keys?.includes(r.key)) };
+      const key = q.eq.mock.calls.findLast(([col]) => col === "key")![1];
+      return { data: recibos.get(key) ?? null };
+    });
+    post.mockImplementation(async (req: Request) => {
+      const key = req.headers.get("Idempotency-Key")!;
+      expect(recibos.has(key)).toBe(false);
+      ultimo = randomUUID();
+      const resposta = tipo === "negocio" ? { lead: { id: ultimo } } : { task: { id: ultimo } };
+      recibos.set(key, {
+        key,
+        id: randomUUID(),
+        tarefa: tipo === "tarefa" ? ultimo : undefined,
+        response_body: resposta,
+        status_code: 201,
+      });
+      return Response.json(
+        { data: tipo === "negocio" ? { id: ultimo } : resposta },
+        { status: 201 },
+      );
+    });
+    destino.throwOnError.mockImplementation(async () => {
+      if (
+        destino.in.mock.calls.at(-1)?.[0] === "id" &&
+        (destino.in.mock.invocationCallOrder.at(-1) ?? 0) >
+          (destino.eq.mock.invocationCallOrder.at(-1) ?? 0)
+      ) {
+        return {
+          data:
+            ultimo && destino.in.mock.calls.at(-1)?.[1].includes(ultimo) ? [{ id: ultimo }] : [],
+        };
+      }
+      const ler =
+        (destino.maybeSingle.mock.invocationCallOrder.at(-1) ?? 0) >
+        (destino.limit.mock.invocationCallOrder.at(-1) ?? 0);
+      if (!ler) return { data: [] };
+      const id = destino.eq.mock.calls.findLast(([col]) => col === "id")![1];
+      if (tipo === "negocio")
+        return {
+          data: {
+            ...aberto,
+            id,
+            title: "Novo",
+            owner_user_id: usuario,
+            status: id === ultimo ? "open" : "lost",
+          },
+        };
+      return {
+        data:
+          id === ultimo
+            ? {
+                title: "Retornar",
+                due_date: "2099-05-05T18:00:00Z",
+                lead_id: null,
+                updated_at: nova,
+                status: "pending",
+              }
+            : null,
+      };
+    });
+    const primeiro = await revisao(pedido);
+    for (let i = 1; i <= 3; i++) {
+      const a = i === 1 ? primeiro : await revisao(pedido),
+        b = await revisao(pedido);
+      const salvo = await avancar(c, a.dados, true, url);
+      expect(salvo.dados.conferidos[0]?.id).toBe(ultimo);
+      for (const plano of [a, b]) {
+        expect((await avancar(c, plano.dados, true, url)).dados.conferidos).toEqual(
+          salvo.dados.conferidos,
+        );
+      }
+      if (tipo === "tarefa") {
+        const novamente = await revisao(pedido);
+        expect((await avancar(c, novamente.dados, true, url)).dados.conferidos).toEqual(
+          salvo.dados.conferidos,
+        );
+      }
+      expect(post).toHaveBeenCalledTimes(i);
+      ultimo = null;
+      await expect(avancar(c, a.dados, true, url)).rejects.toThrow("mudaram");
+      expect(post).toHaveBeenCalledTimes(i);
+    }
+    await expect(avancar(c, primeiro.dados, true, url)).rejects.toThrow(/mudaram.*pode ter sido/);
+    await expect(avancar(c, primeiro.dados, false, url)).rejects.toThrow(/pode ter sido/);
+    expect(post).toHaveBeenCalledTimes(3);
+  },
+);
+
+it("avisa sobre possível gravação se o contato mudou após perder a resposta", async () => {
+  const { c, tabelas: t } = ambiente();
+  const plano = await revisao({ ...comercial, passos: [comercial.passos[1]!] });
+  t.idempotency_keys.throwOnError.mockResolvedValue({ data: null });
+  vi.mocked(criar).mockRejectedValueOnce(Error("resposta perdida"));
+  await expect(avancar(c, plano.dados, true, url)).rejects.toThrow("perdida");
+  t.contacts.throwOnError.mockResolvedValue({ data: [{ ...pessoa, updated_at: nova }] });
+  await expect(avancar(c, plano.dados, false, url)).rejects.toThrow(
+    /pode ter sido.*Confira os registros/,
+  );
+  await expect(avancar(c, plano.dados, true, url)).rejects.toThrow(
+    "Os dados mudaram. Peça uma nova revisão.",
+  );
+  expect(criar).toHaveBeenCalledTimes(1);
+});
+
+it("avisa sobre possível gravação se a releitura falhar após o POST", async () => {
+  const { c, tabelas: t } = ambiente();
+  const plano = await revisao({ ...comercial, passos: [comercial.passos[1]!] });
+  t.idempotency_keys.throwOnError.mockResolvedValue({ data: null });
+  vi.mocked(criar).mockResolvedValueOnce(
+    Response.json({ data: { task: { id: randomUUID() } } }, { status: 201 }),
+  );
+  t.crm_tasks.throwOnError
+    .mockResolvedValueOnce({ data: [] })
+    .mockResolvedValueOnce({ data: null });
+  await expect(avancar(c, plano.dados, true, url)).rejects.toThrow(
+    /pode ter sido.*Confira os registros/,
+  );
   expect(criar).toHaveBeenCalledTimes(1);
 });
 

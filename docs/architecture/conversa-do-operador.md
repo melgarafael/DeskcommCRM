@@ -51,6 +51,10 @@ Para incluir contatos em um funil e agendar tarefas vinculadas, a conversa apres
 
 O plano vale por 15 minutos e comporta até quatro contatos, seis passos por contato e doze operações no total. O operador pode interromper a sequência após o passo em andamento. Se a IA pedir mais de uma revisão independente na mesma resposta, a janela pergunta por onde começar. Um plano com várias ações vinculadas segue em uma só revisão.
 
+Ao preparar o plano, o servidor consulta em conjunto os recibos de criação ainda válidos. Cada recibo concluído identifica a próxima tentativa para aquele alvo. O plano assinado fixa essa escolha. Duas abas que revisam antes da mesma gravação usam a mesma chave. Um plano novo pode recriar um negócio encerrado ou uma tarefa excluída sem aguardar 24 horas. A confirmação ainda confere negócios abertos e tarefas existentes.
+
+Se a resposta se perder, **Conferir sem repetir** apenas consulta. Se o cadastro tiver mudado ou o resultado gravado não puder ser confirmado, confira os registros antes de pedir de novo. Os passos já conferidos continuam visíveis.
+
 ### Prova dos planos no laboratório
 
 Usamos a janela do aplicativo local, um gestor temporário, a IA configurada para a conversa e o banco de teste. As capturas mostram a janela em telas de 1280 e 375 px. Os nomes e registros são fictícios.
@@ -60,6 +64,8 @@ Usamos a janela do aplicativo local, um gestor temporário, a IA configurada par
 | Colocar duas pessoas no funil da oficina e ligar para cada uma | [Quatro passos](../../evidence/conversa-do-operador/plano-1280.png). Antes da confirmação havia zero negócios e tarefas do ensaio. O primeiro aceite criou um negócio. |
 | Dois contatos com o mesmo nome, perda do papel de gestor e edição durante a revisão | A busca ambígua não gerou plano. A API negou a confirmação sem permissão (403). Alterar um contato em paralelo [encerrou a revisão](../../evidence/conversa-do-operador/conflito-375.png) (409). Nenhum dos casos gravou negócios ou tarefas. |
 | Perda da resposta depois de o servidor criar a primeira tarefa | [Conferir sem repetir](../../evidence/conversa-do-operador/interrupcao-1280.png) recuperou o segundo passo mantendo um negócio e uma tarefa. Após nova confirmação, a [janela no celular](../../evidence/conversa-do-operador/concluido-375.png) e a consulta ao banco mostraram os dois pares. Conferimos contato, vínculo, etapa, responsável, título e horário. |
+| Repetir o pedido após excluir um negócio e duas tarefas | Com três recibos ainda válidos, a revisão antiga não recriou o negócio excluído. Uma [nova revisão em 1280 px](../../evidence/conversa-do-operador/nova-revisao-1280.png) criou outro negócio e aproveitou o que continuava aberto. Confirmar de novo o mesmo passo devolveu o mesmo ID. A tarefa do negócio mantido foi recriada com o mesmo vínculo, título, responsável e prazo. |
+| Interromper a resposta do último passo e editar um contato | Depois da gravação, interrompemos a resposta no navegador e mudamos o nome do contato. “Conferir sem repetir” devolveu 409. O [aviso em 375 px](../../evidence/conversa-do-operador/aviso-conferencia-375.png) orientou conferir os registros antes de fazer outro pedido. O banco continuou com dois negócios e duas tarefas do ensaio. |
 | Adiar apenas a tarefa de ajustar os freios | O prazo original continuou até a [confirmação](../../evidence/conversa-do-operador/prazo-1280.png). A [releitura](../../evidence/conversa-do-operador/prazo-conferido-1280.png) e o banco indicaram 17 de fevereiro de 2027 às 10h15 em São Paulo. A outra tarefa manteve o prazo anterior. |
 | Mudar o estado de uma regra de etiquetas | Confirmamos a [reativação](../../evidence/conversa-do-operador/regra-1280.png) e depois a [pausa](../../evidence/conversa-do-operador/pausa-375.png). A leitura da regra conferiu o estado antes e depois de cada aceite. Nenhum contato tinha a etiqueta de entrada. O disparo do motor fica fora desta prova. |
 

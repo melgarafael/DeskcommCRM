@@ -16,7 +16,10 @@ vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn() }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/env", () => ({ env: { AI_CRED_AES_KEY: Buffer.alloc(32, 1).toString("base64") } }));
 vi.mock("@/lib/assistente-gerencial/habilitado", () => ({ assistenteHabilitado: vi.fn() }));
-vi.mock("@/lib/assistente-gerencial/executar-plano", () => ({ avancar: vi.fn() }));
+vi.mock(import("@/lib/assistente-gerencial/executar-plano"), async (importar) => ({
+  ...(await importar()),
+  avancar: vi.fn(),
+}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn() }));
 
@@ -130,4 +133,12 @@ it("a operação nativa compara empresa, versão e estado no UPDATE e não audit
     ["is_active", false],
   ]);
   expect(audit).not.toHaveBeenCalled();
+});
+
+it("uma conferência vencida alerta sobre possível gravação e não executa", async () => {
+  const vencido = assinarPlano({ ...plano().dados, vence: new Date(0).toISOString() });
+  const r = await enviar({ plano: vencido, acao: "conferir" });
+  expect(r.status).toBe(409);
+  expect((await r.json()).error.message).toMatch(/pode ter sido gravado.*Confira os registros/);
+  expect(avancar).not.toHaveBeenCalled();
 });

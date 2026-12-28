@@ -72,6 +72,8 @@ export const dadosDoPlano = z.strictObject({
   fuso: z.string().max(80),
   publico: grupo.nullable(),
   passos: z.array(passo).min(1).max(12),
+  // Um marcador por passo com criação anterior, protegido pela assinatura.
+  geracoes: z.array(id.nullable()).max(12).optional(),
   conferidos: z.array(recibo).max(12),
 });
 export const planoAssinado = z.strictObject({

@@ -14,11 +14,13 @@ import {
   selecionar,
   type ContextoPlano,
 } from "./preparar-plano";
-import { chaveDoPasso, assinarPlano } from "./assinatura-do-plano";
+import { chaveDeCriacao, corpoDaTarefa } from "./chaves-de-criacao";
+import { assinarPlano } from "./assinatura-do-plano";
 import type { DadosDoPlano, Passo, ReciboDoPasso } from "./plano";
 import { assistenteHabilitado } from "./habilitado";
 
-export const incerto = "Não consegui confirmar o resultado. Confira os registros antes de repetir.";
+export const incerto =
+  "Este passo pode ter sido gravado. Confira os registros antes de fazer outro pedido.";
 function exigir(condicao: unknown, erro = mudou): asserts condicao {
   if (!condicao) throw new Impedimento(erro);
 }
@@ -134,6 +136,7 @@ async function executar(
   const criar = p.tipo === "negocio";
   await acesso(c, criar ? "crm_leads" : "crm_tasks");
   const endpoint = criar ? "/api/v1/leads" : "/api/v1/tasks";
+  const lead = criar ? null : vinculo(p, d);
   const corpo = criar
     ? {
         title: p.titulo,
@@ -142,14 +145,8 @@ async function executar(
         stage_id: p.etapa.id,
         owner_user_id: c.usuario,
       }
-    : {
-        title: p.titulo,
-        assigned_to: c.usuario,
-        due_date: p.prazo,
-        contact_id: p.contato.id,
-        lead_id: vinculo(p, d),
-      };
-  const chave = chaveDoPasso(c.org, p.tipo, criar ? [p.contato.id, p.funil.id] : corpo);
+    : corpoDaTarefa(c.usuario, p, lead);
+  const chave = chaveDeCriacao(c, p, lead, d.geracoes?.[d.conferidos.length]);
   if (!criar || !p.existente) {
     const { data } = await c.db
       .from("idempotency_keys")
@@ -189,7 +186,6 @@ async function executar(
       .eq("contact_id", p.contato.id)
       .eq("title", p.titulo)
       .eq("due_date", p.prazo);
-    const lead = vinculo(p, d);
     const { data } = await (lead ? q.eq("lead_id", lead) : q.is("lead_id", null))
       .limit(1)
       .throwOnError();
@@ -217,20 +213,33 @@ export async function avancar(
   confirmado: boolean,
   origem: string,
 ) {
-  if (d.publico) {
-    const contatos = new Map(
-      d.passos.flatMap((p) => (p.tipo === "regra" ? [] : [[p.contato.id, p.contato] as const])),
-    );
-    mesmo(await selecionar(c, d.publico, d.fuso), [...contatos.values()]);
+  let podeTerGravado = !confirmado;
+  try {
+    if (d.publico) {
+      const contatos = new Map(
+        d.passos.flatMap((p) => (p.tipo === "regra" ? [] : [[p.contato.id, p.contato] as const])),
+      );
+      mesmo(await selecionar(c, d.publico, d.fuso), [...contatos.values()]);
+    }
+    const indice = d.conferidos.length;
+    for (let i = 0; i < indice; i++) {
+      const anterior = d.conferidos[i]!;
+      mesmo(await verificar(c, d, d.passos[i]!, anterior.id), anterior);
+    }
+    const p = d.passos[indice];
+    exigir(p);
+    const id = await executar(c, d, p, confirmado, origem);
+    podeTerGravado ||= p.tipo !== "negocio" || !p.existente;
+    const recibo = await verificar(c, d, p, id);
+    return assinarPlano({ ...d, conferidos: [...d.conferidos, recibo] });
+  } catch (e) {
+    if (podeTerGravado && e instanceof Impedimento) {
+      throw new Impedimento(
+        e.message === mudou
+          ? "Os dados mudaram. Este passo pode ter sido gravado. Confira os registros antes de fazer outro pedido."
+          : incerto,
+      );
+    }
+    throw e;
   }
-  const indice = d.conferidos.length;
-  for (let i = 0; i < indice; i++) {
-    const anterior = d.conferidos[i]!;
-    mesmo(await verificar(c, d, d.passos[i]!, anterior.id), anterior);
-  }
-  const p = d.passos[indice];
-  exigir(p);
-  const id = await executar(c, d, p, confirmado, origem);
-  const recibo = await verificar(c, d, p, id);
-  return assinarPlano({ ...d, conferidos: [...d.conferidos, recibo] });
 }

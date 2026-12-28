@@ -7,6 +7,7 @@ import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { requireRole } from "@/lib/auth/require-role";
 import type { Database } from "@/lib/database.types";
 import { createClient } from "@/lib/supabase/server";
+import { geracoesDoPlano } from "./chaves-de-criacao";
 import { assinarPlano } from "./assinatura-do-plano";
 import type { PedidoDePlano, Passo } from "./plano";
 
@@ -312,6 +313,7 @@ export async function proporPlano(
         fuso: fuso ?? "UTC",
         publico: pedido.publico,
         passos,
+        geracoes: await geracoesDoPlano(c, passos),
         conferidos: [],
       }),
     };
