@@ -873,6 +873,43 @@ async function upsertConversation(
   return conversationId;
 }
 
+/**
+ * Acha a linha da mensagem que o cliente CITOU, presa à MESMA conversa (#7266).
+ *
+ * O filtro de conversa é obrigatório: a bolha mostra o TEXTO da citada, e apontar
+ * para fora exibiria outro atendimento. O de organização vai explícito porque
+ * service role não passa pela RLS. A régua é a de `resolverMensagemCitada`
+ * (`lib/waha/ingest.ts`); a busca por sufixo de lá não é precisa aqui, porque o
+ * id citado e o `external_id` vêm no mesmo formato.
+ *
+ * Nunca lança: a citação é um detalhe da mensagem, e perder a mensagem por causa
+ * dela seria pior que gravá-la solta.
+ */
+async function resolverMensagemCitada(
+  admin: SupabaseClient,
+  input: { organizationId: string; conversationId: string; msg: ZernioInboundMessage },
+): Promise<string | null> {
+  const { msg } = input;
+  // Só a entrada: não há medição de que o evento de saída traga a citação.
+  if (msg.direction !== "inbound" || !msg.quotedExternalId) return null;
+  const { data, error } = await admin
+    .from("messages")
+    .select("id")
+    .eq("organization_id", input.organizationId)
+    .eq("conversation_id", input.conversationId)
+    .eq("external_id", msg.quotedExternalId)
+    .maybeSingle();
+  if (error) {
+    logger.warn("zernio.ingest: não consegui ler a mensagem citada", {
+      organization_id: input.organizationId,
+      conversation_id: input.conversationId,
+      detail: error.message,
+    });
+    return null;
+  }
+  return (data as { id: string } | null)?.id ?? null;
+}
+
 async function insertMessage(
   admin: SupabaseClient,
   input: {
@@ -894,6 +931,7 @@ async function insertMessage(
   // Só na entrada: eco de saída não vem de clique de ninguém.
   const anuncio =
     msg.direction === "inbound" ? metadataDoAnuncio(extrairAtribuicaoMeta(msg.referral)) : {};
+  const citadaId = await resolverMensagemCitada(admin, input);
 
   const { data, error } = await admin
     .from("messages")
@@ -903,6 +941,7 @@ async function insertMessage(
       contact_id: input.contactId,
       channel_session_id: input.channelSessionId,
       external_id: msg.externalId,
+      ...(citadaId ? { reply_to_message_id: citadaId } : {}),
       // ─── Por que a SAÍDA também entra ──────────────────────────────────
       //
       // A primeira versão descartava tudo que era `outgoing`, para não duplicar
