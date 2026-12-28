@@ -485,14 +485,14 @@ describe("GET /ai/memory/versions/[id] — versão específica", () => {
     expect(falso.cadeias).toEqual([]);
   });
 
-  it("sessão continua com o mesmo portão: requireRole('agent', ...)", async () => {
+  it("sessão continua com o mesmo portão: requireRole('manager', ...)", async () => {
     vi.mocked(requireRole).mockResolvedValueOnce({
       ok: false,
       response: new Response(null, { status: 403 }),
     } as never);
     const res = await rotaMemoryVersion.GET(reqVazio(undefined, "GET"), paramsDeId(ID_A));
     expect(res.status).toBe(403);
-    expect(requireRole).toHaveBeenCalledWith("agent", expect.objectContaining({ resource: "org_memory_version_get" }));
+    expect(requireRole).toHaveBeenCalledWith("manager", expect.objectContaining({ resource: "org_memory_version_get" }));
     expect(validateBearerToken).not.toHaveBeenCalled();
     expect(falso.cadeias).toEqual([]);
   });

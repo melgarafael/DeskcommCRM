@@ -1779,6 +1779,7 @@ quebra do motivo de perda em Desempenho (`PerdasPanel`, sem unit); aparelho real
 | Gerar de novo devolve o MESMO link: antes do aviso do provedor, pelo link vivo; depois, com o checkout limpo, pela fatura aberta (o 409 `pagamento_em_andamento` do núcleo vira 200 para o dono). Um cliente, uma assinatura, um audit | idem | **PASS no CI** (run 38745261432, `d2007b561`) |
 | A empresa entra e vê o mesmo link em "Pagar agora", sem "Assinar"; o "Assinar" dela, chamado direto, devolve 409 com o mesmo link e nenhuma 2ª assinatura. A org do dono não ganha cliente nem assinatura | idem | **PASS no CI** (run 38745261432, `d2007b561`) |
 | A org vem do path (todo filtro com o tenant; `organization_id` no corpo → 400); e-mail do admin, não do dono; audit do dono; fatura aberta → 200; isenta → 404 com a frase do dono; módulo desligado e id inválido → 404 `not_found` ("Not found", sem a frase); `empresa_sem_email` só quando o cliente vai ser criado | `app/api/v1/admin/tenants/[id]/assinatura/checkout/route.test.ts` | unit |
+| Empresa de plano sem teste grátis (#7208): o admin da plataforma cria com o e-mail do dono errado, corrige e reenvia em "Convite do dono"; o dono aceita e chega a `/cobranca/contratar`. A empresa segue suspensa, o convite antigo fica revogado, e depois do aceite o cartão some e a rota responde 409 | `tests/e2e/cobranca-link-pelo-dono.spec.ts` (2º caso) | a medir no CI |
 | O "Assinar" da empresa não mudou de contrato com a extração do núcleo | `app/api/v1/cobranca/assinatura/checkout/route.test.ts` (sem edição) | unit |
 | O admin mais antigo da empresa é o escolhido; sem admin com e-mail → nulo; leitura que falha lança | `lib/cobranca/emails.test.ts` | unit |
 
@@ -3621,6 +3622,17 @@ removida pelo fluxo de exclusão, após conferir zero histórico/vínculos; cana
 original permaneceu WORKING. Código gerado pelo transporte é coberto por teste
 de contrato; pareamento real por código ainda requer confirmação no celular.
 
+**O código que vence (2026-12-27).** Ele vale menos de 3 minutos, e ao vencer as duas telas culpavam
+a pessoa ou o servidor: "este número foi desvinculado" em Conexões (nenhum número tinha sido
+conectado) e "o serviço de WhatsApp não respondeu" no primeiro acesso. A expiração arquiva o intento
+(#3416), então o botão de gerar outro ainda batia num 409. Agora as duas dizem que o código venceu e
+oferecem outro ali mesmo, com o telefone já escrito. Prova pela tela em
+`tests/e2e/whatsapp-pareamento-por-codigo.spec.ts`; por componente em
+`tests/unit/codigo-vencido-oferece-outro.test.tsx`. Digitar o código num celular de verdade depois do
+vencimento: **não medido**.
+
+**Evidência:** `evidence/pareamento-por-codigo/codigo-vencido-oferece-outro.png`
+
 ## Redes sociais nativas — 2026-09-15
 
 - [P0] Conexões → Redes sociais: credencial/perfil, contas e conexão sem expor chave.
@@ -4917,6 +4929,17 @@ Em Análise, a gestão lê o funil por período e investiga a atribuição regis
 contato, inclusive os que chegaram sem rastreio. A jornada automatizada
 (`tests/e2e/paineis-de-origem-e-vendas.spec.ts`) confere o valor de um ganho, a conversão,
 o filtro de origem e a continuidade até a ficha do contato.
+
+### Painel de vendas: o cartão "Taxa de fechamento" (PR 7006)
+
+Capturas de dezembro de 2026, de uma rodada de prova pela tela feita em outra sessão (não refeita nesta), com dados fictícios: período de 01/12/2026 a 24/12/2026 no filtro, cinco vendas de "Cliente da Ana" entre 3 e 17 de dezembro (nas capturas em português) e três negócios perdidos (o "3 perdidos" do cartão).
+
+- Em português, /app/vendas mostra o cartão "Taxa de fechamento 62,5%" com "5 ganhos · 3 perdidos" e o subtítulo "...o ticket médio e a taxa de fechamento — os negócios ganhos no funil" (`evidence/painel-taxa-de-fechamento/01-vendas-pt.png`).
+- Em português, a busca (⌘K) por "taxa de fechamento" acha Vendas, com a descrição "Quanto você vendeu, o ticket médio e a taxa de fechamento, com o gráfico do período." (`evidence/painel-taxa-de-fechamento/02-busca-pt.png`).
+- Em espanhol, o cartão é "Tasa de cierre 62,5 %" com "5 ganados · 3 perdidos" e o subtítulo diz "la tasa de cierre" (`evidence/painel-taxa-de-fechamento/03-vendas-es.png`).
+- Em espanhol, a busca (⌘K) por "tasa de cierre" acha Ventas, com a descrição equivalente (`evidence/painel-taxa-de-fechamento/04-busca-es.png`).
+
+Não mostram a tela do Google Ads, que tem a sua própria "Taxa de ganho": é outra conta (ganhos ÷ negócios atribuídos, abertos inclusive), diferente da do painel de Vendas (ganhos ÷ (ganhos + perdidos)). Por serem contas diferentes, em espanhol a do Google Ads passa a se chamar "Tasa de éxito", e não "Tasa de cierre" (coberto por `tests/unit/painel-de-vendas-fala-taxa-de-fechamento.test.ts`).
 
 ### Nova proposta: negócio antigo, rascunho existente e descarte
 

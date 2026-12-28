@@ -74,7 +74,13 @@ export class NuvemshopApiClient {
     };
   }
 
-  private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  private async request<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    prazo?: AbortSignal,
+  ): Promise<T> {
+    const daRequisicao = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
     let res: Response;
     let text: string;
     try {
@@ -83,7 +89,7 @@ export class NuvemshopApiClient {
         headers: this.headers(),
         body: body !== undefined ? JSON.stringify(body) : undefined,
         cache: "no-store",
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        signal: prazo ? AbortSignal.any([daRequisicao, prazo]) : daRequisicao,
       });
       // The same deadline covers the response body. Otherwise a stalled request
       // would keep the store's serialized order queue waiting indefinitely.
@@ -127,8 +133,9 @@ export class NuvemshopApiClient {
     return this.request<T>("POST", path, body);
   }
 
-  delete(path: string): Promise<void> {
-    return this.request<void>("DELETE", path);
+  /** `prazo`: o de quem chama, quando várias chamadas dividem um só. */
+  delete(path: string, prazo?: AbortSignal): Promise<void> {
+    return this.request<void>("DELETE", path, undefined, prazo);
   }
 
   // ---- Convenience wrappers ---------------------------------------------------
@@ -145,7 +152,7 @@ export class NuvemshopApiClient {
     return this.post<NuvemshopWebhook>("/webhooks", { event, url });
   }
 
-  deleteWebhook(id: number): Promise<void> {
-    return this.delete(`/webhooks/${id}`);
+  deleteWebhook(id: number, prazo?: AbortSignal): Promise<void> {
+    return this.delete(`/webhooks/${id}`, prazo);
   }
 }

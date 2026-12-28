@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { randomId } from "@/lib/random-id";
 import { toast } from "sonner";
 import { useT } from "@/hooks/i18n/useT";
 
-import { PairingOptions } from "@/components/connections/PairingOptions";
+import { CodigoVencido, PairingOptions } from "@/components/connections/PairingOptions";
 import type { AceiteDoRiscoNoQrNaTela } from "@/lib/instalacao/aceite-do-risco-no-qr";
 import { Button } from "@/components/ui/button";
 import { Radio } from "@/components/ui/checkbox";
@@ -243,8 +243,18 @@ export function ConnectWhatsappClient({
   const [qrTick, setQrTick] = useState(0);
   const [qrFailed, setQrFailed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [telefone, setTelefone] = useState("");
 
   const status = info.status;
+  // O código que vence é ARQUIVADO no banco (#3416), e a leitura passa a responder
+  // `NOT_STARTED`, sem sessão. Depois de um código na tela, isso é «venceu», nunca
+  // «o serviço não respondeu».
+  const mostrouCodigo = useRef(false);
+  const receberSessao = useCallback((sessao: SessionInfo) => {
+    if (sessao.status === "SCAN_QR_CODE") mostrouCodigo.current = true;
+    const venceu = sessao.status === "NOT_STARTED" && mostrouCodigo.current;
+    setInfo(venceu ? { ...sessao, status: "FAILED" } : sessao);
+  }, []);
 
   // 1) Sobe a sessão QUANDO A PESSOA ESCOLHE o código — não ao montar a tela.
   //
@@ -264,7 +274,7 @@ export function ConnectWhatsappClient({
         const json = (await res.json()) as { data?: SessionInfo; error?: { message?: string } };
         if (cancelled) return;
         if (json.data) {
-          setInfo(json.data);
+          receberSessao(json.data);
           return;
         }
         // MEDIDO percorrendo o wizard com o serviço de WhatsApp fora do ar: a
@@ -286,7 +296,7 @@ export function ConnectWhatsappClient({
     return () => {
       cancelled = true;
     };
-  }, [forma, wahaConfigured, sessionName, t]);
+  }, [forma, wahaConfigured, sessionName, t, receberSessao]);
 
   // 2) Poll status every 3 seconds until WORKING/FAILED.
   //
@@ -302,7 +312,7 @@ export function ConnectWhatsappClient({
         const res = await fetch("/api/v1/onboarding/whatsapp/session");
         const json = (await res.json()) as { data?: SessionInfo };
         if (json.data) {
-          setInfo(json.data);
+          receberSessao(json.data);
           if (json.data.status === "SCAN_QR_CODE") setQrTick((t) => t + 1);
         }
         // Falha de leitura durante a espera NÃO é transitória quando se
@@ -324,7 +334,7 @@ export function ConnectWhatsappClient({
       }
     }, 3000);
     return () => clearInterval(id);
-  }, [forma, wahaConfigured, status, sessionName, t]);
+  }, [forma, wahaConfigured, status, sessionName, t, receberSessao]);
 
   // 3) When status → WORKING, auto-advance.
   useEffect(() => {
@@ -347,7 +357,7 @@ export function ConnectWhatsappClient({
     try {
       const res = await fetch("/api/v1/onboarding/whatsapp/session?restart=1", { method: "POST", headers: { "Idempotency-Key": restartKey.current ??= randomId() } });
       const json = (await res.json()) as { data?: SessionInfo };
-      if (json.data) { setInfo(json.data); restartKey.current = null; }
+      if (json.data) { receberSessao(json.data); restartKey.current = null; }
       else toast.error(t("Não consegui gerar outro código. Tente de novo em alguns segundos."));
     } catch {
       toast.error(t("Não consegui falar com o servidor. Confira sua conexão e tente de novo."));
@@ -476,7 +486,7 @@ export function ConnectWhatsappClient({
             recarregaria a imagem quando o WAHA girasse o QR por trás.
           */}
           {showQr && info.channel_session_id && (
-            <PairingOptions key={info.channel_session_id} sessionId={info.channel_session_id} telefoneExemplo={telefoneExemplo} aceiteDoRiscoNoQr={aceiteDoRiscoNoQr} onCancelar={() => setForma(null)} qr={
+            <PairingOptions key={info.channel_session_id} sessionId={info.channel_session_id} telefoneExemplo={telefoneExemplo} telefoneInicial={telefone} aoDigitarTelefone={setTelefone} aceiteDoRiscoNoQr={aceiteDoRiscoNoQr} onCancelar={() => setForma(null)} qr={
             <div className="mt-3 flex flex-col items-center gap-2">
               {qrFailed ? (
                 <p className="text-xs text-muted-foreground">
@@ -506,17 +516,8 @@ export function ConnectWhatsappClient({
           )}
 
           {status === "FAILED" && (
-            <div className="mt-3 space-y-2">
-              <p className="text-sm text-destructive">
-                {t("O código expirou antes de alguém escanear. É normal — ele vale só alguns minutos.")}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                {t("Deixe o WhatsApp já aberto em")} <strong>{t("Aparelhos conectados")}</strong>{" "}
-                {t("antes de gerar o próximo, que aí dá tempo de sobra.")}
-              </p>
-              <Button type="button" size="sm" disabled={busy} onClick={restartSession}>
-                {busy ? t("Gerando…") : t("Gerar novo QR Code")}
-              </Button>
+            <div className="mt-3">
+              <CodigoVencido gerando={busy} aoGerar={() => void restartSession()} />
             </div>
           )}
 

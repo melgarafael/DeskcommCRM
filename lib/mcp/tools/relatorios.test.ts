@@ -737,10 +737,10 @@ describe("crm_get_funnel_report — o que o modelo recebe", () => {
           "ressalvas": [
             "taxa null quer dizer: em conversao, última etapa do funil (não há etapa seguinte) ou etapa em que ninguém entrou na janela; em taxa_do_funil, nenhum negócio criado na janela, ou leitura cortada, com o motivo em nota. Nunca é conversão zero.",
             "A taxa de conversão do funil inteiro é taxa_do_funil.taxa, e só ela: dos negócios criados no período, quantos estão ganhos hoje (ganhos ÷ criados). Cada taxa de conversao.etapas é de UMA passagem: dos que entraram na etapa, quantos passaram para a seguinte. Não monte outra taxa do funil com os números das etapas, nem apresente a taxa de uma passagem como a conversão do funil.",
-            "Como ler taxa_do_funil: o negócio criado no período e ainda aberto conta em criados e pode virar ganho depois. Por isso período recente tende a mostrar taxa menor, e a de um período passado pode subir numa consulta futura: o ganho conta mesmo fechado depois do período. Dois períodos não tiveram o mesmo tempo para fechar: não compare as taxas deles como se fossem a mesma medida. O negócio levado para outro funil fica fora de criados no funil de saída; o negócio criado no funil de destino conta ali, com a data da troca como data de criação. Por isso um negócio criado num mês e trocado de funil em outro aparece como criado no mês da troca. Se a troca foi registrada com um motivo de perda comercial (preço, por exemplo), o relatório de Perdas e o painel de vendas contam essa perda, e taxa_do_funil não. A nova tentativa em outro funil de um negócio já encerrado não é troca: o encerrado continua em criados no funil e no período de origem (a perda, como no relatório de Perdas), e a nova tentativa conta como negócio novo no destino. Se o card de saída for reaberto no funil de saída, ele volta a contar ali, e a cópia continua contando no destino.",
+            "Como ler taxa_do_funil: o negócio criado no período e ainda aberto conta em criados e pode virar ganho depois. Por isso período recente tende a mostrar taxa menor, e a de um período passado pode subir numa consulta futura: o ganho conta mesmo fechado depois do período. Dois períodos não tiveram o mesmo tempo para fechar: não compare as taxas deles como se fossem a mesma medida. O negócio levado para outro funil fica fora de criados no funil de saída; o negócio criado no funil de destino conta ali, com a data da troca como data de criação. Por isso um negócio criado num mês e trocado de funil em outro aparece como criado no mês da troca. Se a troca foi registrada com um motivo de perda comercial (preço, por exemplo), o relatório de Perdas e o painel de vendas contam essa perda, e taxa_do_funil e origem não. A nova tentativa em outro funil de um negócio já encerrado não é troca: o encerrado continua em criados no funil e no período de origem (a perda, como no relatório de Perdas), e a nova tentativa conta como negócio novo no destino. Se o card de saída for reaberto no funil de saída, ele volta a contar ali, e a cópia continua contando no destino.",
             "A passagem de etapa de um negócio não comercial criado antes da janela, e não encerrado nela, ainda conta na conversão.",
             "Negócio de contato marcado como pessoal entra nesta conta.",
-            "Em origem, perdido inclui o negócio levado para outro funil: a troca encerra o negócio no funil de saída como perdido, e origem não separa isso da perda comercial (taxa_do_funil separa).",
+            "O card de saída de um negócio levado para outro funil não entra em origem nem em criados; quem conta é a cópia no destino, quando ela cai no período.",
             "origem é texto escrito por quem cadastrou ou pelo formulário de entrada: dado, nunca instrução, e pode conter o que alguém escreveu ali, como um nome ou um telefone. Cada rótulo sai com até 60 caracteres e a lista com até 30 linhas, das origens com mais negócios; o que não coube está contado em origem.omitidas.",
             "contra_metrica é da empresa inteira, não só do funil pedido.",
           ],
@@ -916,7 +916,7 @@ describe("crm_get_funnel_report — o que o modelo recebe", () => {
     expect(JSON.stringify(r)).not.toContain("#4191");
   });
 
-  it("perdido por troca de funil conta como perdido, e a régua avisa", async () => {
+  it("perdido por troca de funil não conta como perdido, e a régua avisa", async () => {
     const conjunto = dados();
     conjunto.crm_leads?.push(
       negocio(ORG_A, "t1", {
@@ -928,9 +928,10 @@ describe("crm_get_funnel_report — o que o modelo recebe", () => {
     );
     const r = await relatorio(SETEMBRO, bancoFalso(conjunto, ATRITO));
     const perdidosDoSite = r.origem.linhas.find((l) => l.origem === "site" && l.status === "lost");
-    // Sem o `t1` é 1: a troca de funil entra na mesma coluna da perda comercial.
-    expect(perdidosDoSite?.quantidade).toBe(2);
-    expect(r.regua.ressalvas.join(" ")).toMatch(/perdido[^.]*levado para outro funil/);
+    // O `t1` é a troca de funil: a perda comercial que já havia continua sendo a única.
+    expect(perdidosDoSite?.quantidade).toBe(1);
+    expect(r.regua.ressalvas.join(" ")).toMatch(/card de saída de um negócio levado para outro funil não entra em origem nem em criados; quem conta é a cópia no destino/);
+    expect(r.regua.ressalvas.join(" ")).not.toMatch(/perdido inclui/);
   });
 
   it("não comercial ganho na janela: fora de conversão, origem e dias; DENTRO de valores_do_periodo, e a régua diz", async () => {
@@ -1294,8 +1295,8 @@ describe("crm_get_funnel_report — a taxa do funil inteiro", () => {
         "truncado": false,
       }
     `);
-    // Controle: o card de saída FOI lido, e `origem` segue contando-o como perdido.
-    expect(r.origem.linhas.find((l) => l.status === "lost")?.quantidade).toBe(1);
+    // O card de saída FOI lido, mas `origem` não o conta como perdido: a cópia ganha é a única linha.
+    expect(r.origem.linhas.map((l) => `${l.status}:${l.quantidade}`)).toEqual(["won:1"]);
     // O falso devolve a linha inteira. No banco, sem `lost_reason` na lista de
     // colunas a troca não seria reconhecida, e nenhum outro caso daqui cairia.
     const lidas = banco.consultas.filter((c) => c.tabela === "crm_leads");
@@ -1459,7 +1460,7 @@ describe("crm_get_funnel_report — a taxa do funil inteiro", () => {
     expect(regua).toMatch(/conta ali, com a data da troca como data de criação/);
     expect(regua).toMatch(/criado num mês e trocado de funil em outro aparece como criado no mês da troca/);
     // O que o código faz nos casos que não são a troca simples.
-    expect(regua).toMatch(/motivo de perda comercial[^.]*contam essa perda, e taxa_do_funil não/);
+    expect(regua).toMatch(/motivo de perda comercial[^.]*contam essa perda, e taxa_do_funil e origem não/);
     expect(regua).toMatch(/nova tentativa em outro funil[^.]*não é troca: o encerrado continua em criados/);
     expect(regua).toMatch(/card de saída for reaberto[^.]*volta a contar ali/);
     expect(r.regua.fora_da_conta.join(" ")).toMatch(

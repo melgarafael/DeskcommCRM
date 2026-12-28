@@ -535,3 +535,45 @@ describe("previsao — vencidos: aberto com data prevista que já passou", () =>
     expect(r.sem_probabilidade).toEqual([balde("BRL", 100_000, 0, 1)]);
   });
 });
+
+/** Marcar como "não comercial" não muda `status`: o negócio chega à regra como aberto. */
+describe("previsao — negócio marcado como não comercial fica fora (#4191)", () => {
+  const MARCADO = "2026-11-10T12:00:00.000Z";
+  const rodar = (leads: LeadDaPrevisao[]) =>
+    previsao(leads, ETAPAS, { fonte: "etapa", hoje: "2026-11-15" });
+  // O caso: R$ 1.000 de verdade e um golpe de R$ 9.000, os dois a 50%.
+  const real = leadDe("real", { value_cents: 100_000, expected_close_date: "2026-11-20" });
+  const golpe = (extra: Partial<LeadDaPrevisao> = {}) =>
+    leadDe("golpe", { value_cents: 900_000, expected_close_date: "2026-11-20", nao_comercial_em: MARCADO, ...extra });
+
+  it("R$ 1.000 real e R$ 9.000 de golpe a 50%: 1 negócio, R$ 1.000 bruto, R$ 500 ponderado", () => {
+    const r = rodar([real, golpe()]);
+    expect(r.totais).toEqual([balde("BRL", 100_000, 50_000, 1)]);
+    expect(r.meses).toEqual([{ ...balde("BRL", 100_000, 50_000, 1), mes: "2026-11" }]);
+  });
+
+  it.each([
+    ["vencido", { expected_close_date: "2026-11-01" }],
+    ["sem data", { expected_close_date: null }],
+    ["em etapa sem probabilidade", { stage_id: "sem_calibracao" }],
+    ["com mensalidade", { recurring_value_cents: 50_000, recurring_period: "monthly" }],
+    ["com recorrência não mensal", { recurring_value_cents: 50_000, recurring_period: "yearly" }],
+    ["em outra moeda", { currency: "EUR" }],
+  ] as Array<[string, Partial<LeadDaPrevisao>]>)("golpe %s não aparece em lista nenhuma", (_nome, extra) => {
+    const r = rodar([real, golpe(extra)]);
+    expect(r).toEqual({
+      fonte: "etapa",
+      meses: [{ ...balde("BRL", 100_000, 50_000, 1), mes: "2026-11" }],
+      totais: [balde("BRL", 100_000, 50_000, 1)],
+      vencidos: [],
+      sem_data: [],
+      sem_probabilidade: [],
+      recorrencia_nao_mensal: [],
+    });
+  });
+
+  it("desmarcado, o negócio volta: 2 negócios, R$ 10.000 bruto, R$ 5.000 ponderado", () => {
+    const r = rodar([real, golpe({ nao_comercial_em: null })]);
+    expect(r.totais).toEqual([balde("BRL", 1_000_000, 500_000, 2)]);
+  });
+});

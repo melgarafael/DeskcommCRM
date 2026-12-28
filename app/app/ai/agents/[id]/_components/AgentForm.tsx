@@ -33,6 +33,7 @@ import {
 import { TokenCounter } from "@/lib/ui/TokenCounter";
 import { Info } from "@/lib/ui/icons";
 import { useT } from "@/hooks/i18n/useT";
+import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import Link from "next/link";
 
 import { ehToolIdRemoto } from "@/lib/mcp/servidor-externo/ids";
@@ -165,6 +166,12 @@ interface BaseProps {
    * Ausente = desligado (falha fechada): a seção Servidores MCP não aparece.
    */
   mcpPorAgente?: boolean;
+  /**
+   * `COMPACTION_TRIGGER_MESSAGES` do motor (#6845). Com a janela de histórico
+   * nesse número ou acima, o flush e a compaction podem rodar a cada turno, e o
+   * campo avisa. Ausente = sem o aviso.
+   */
+  gatilhoDaCompaction?: number;
 }
 
 interface EditProps extends BaseProps {
@@ -614,6 +621,7 @@ export function temConfiguracaoAvancada(
 
 export function AgentForm(props: Props) {
   const t = useT();
+  const tagDoIdioma = useTagDeIdioma();
   const funis = props.funis ?? [];
   const materiais = props.materiais ?? [];
   const skills = props.skills ?? [];
@@ -906,7 +914,8 @@ export function AgentForm(props: Props) {
                   : "text-xs text-muted-foreground"
               }
             >
-              {form.system_prompt.trim().length.toLocaleString("pt-BR")}/20.000
+              {form.system_prompt.trim().length.toLocaleString(tagDoIdioma)}/
+              {(20000).toLocaleString(tagDoIdioma)}
             </span>
             <TokenCounter
               text={form.system_prompt}
@@ -976,8 +985,8 @@ export function AgentForm(props: Props) {
     const tamanhoDoPrompt = form.system_prompt.trim().length;
     if (tamanhoDoPrompt > 20000)
       errors.system_prompt =
-        `${t("As instruções têm")} ${tamanhoDoPrompt.toLocaleString("pt-BR")} ${t("caracteres, e o máximo é 20.000. Corte")} ` +
-        `${(tamanhoDoPrompt - 20000).toLocaleString("pt-BR")} ${t("para conseguir salvar.")}`;
+        `${t("As instruções têm")} ${tamanhoDoPrompt.toLocaleString(tagDoIdioma)} ${t("caracteres, e o máximo é 20.000. Corte")} ` +
+        `${(tamanhoDoPrompt - 20000).toLocaleString(tagDoIdioma)} ${t("para conseguir salvar.")}`;
     if (!form.model) errors.model = t("Escolha o modelo de inteligência artificial.");
     if (!form.credential_id)
       errors.credential_id = t("Escolha a chave de acesso da empresa de inteligência artificial.");
@@ -1013,7 +1022,7 @@ export function AgentForm(props: Props) {
       }
     }
     return errors;
-  }, [form, t]);
+  }, [form, t, tagDoIdioma]);
 
   const isValid = Object.keys(validation).length === 0;
 
@@ -1873,6 +1882,14 @@ export function AgentForm(props: Props) {
                     disabled={disabled}
                   />
                 </div>
+                {props.gatilhoDaCompaction !== undefined &&
+                  form.history_message_window >= props.gatilhoDaCompaction && (
+                    <p className="col-span-2 text-xs text-amber-700 dark:text-amber-400">
+                      {t(
+                        "A partir de {n} mensagens, o resumo automático da conversa pode rodar a cada resposta: são duas chamadas a mais ao modelo antes de responder, e a resposta demora mais. Só chegam a esse ponto as conversas com mensagens suficientes, porque o tamanho máximo do histórico também corta as mais antigas. Para evitar, use um número menor.",
+                      ).replace("{n}", String(props.gatilhoDaCompaction))}
+                    </p>
+                  )}
                 <div className="col-span-2 space-y-1">
                   <Label htmlFor="inbound_debounce_ms">
                     {t("Esperar antes de responder (segundos)")}

@@ -153,6 +153,17 @@ export interface Lead {
   source_metadata: Record<string, unknown>;
   external_id: string | null;
   custom_fields: Record<string, unknown>;
+  /**
+   * A FATURAÇÃO DO NEGÓCIO (issue #6420, fatia 1): a quem a venda é faturada —
+   * `contact` (o próprio contato, o padrão) ou `company` — e os dados fiscais
+   * da empresa, separados da morada de entrega. Opcionais no tipo porque
+   * leituras antigas do quadro nem sempre trazem as colunas.
+   */
+  billing_to?: "contact" | "company" | null;
+  billing_company_name?: string | null;
+  billing_tax_id?: string | null;
+  billing_address?: string | null;
+  billing_address_same_as_delivery?: boolean;
   tags: string[];
   /**
    * Derivado (não é coluna): os marcadores do CONTATO deste negócio.

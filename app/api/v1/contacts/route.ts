@@ -106,7 +106,7 @@ async function resolveContactsAuth(req: NextRequest, requestId: string): Promise
       ok: true,
       organizationId: auth.organizationId,
       actor: auth.actor,
-      supabase: createAdminClient(),
+      supabase: createAdminClient({ semPessoal: true }),
     };
   }
 

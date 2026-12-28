@@ -79,11 +79,14 @@ import {
 } from "@/lib/channels/desligar-da-organizacao";
 import { sincronizar } from "@/lib/cobranca/sincronizar";
 import { logger } from "@/lib/logger";
-import { NuvemshopApiClient } from "@/lib/nuvemshop/api-client";
+import {
+  desligarNuvemshop,
+  inventariarNuvemshop,
+  type LojaInventariada,
+} from "@/lib/nuvemshop/webhooks-da-loja";
 import { BUCKET_DO_AVATAR_DO_PERFIL, PREFIXO_DO_AVATAR } from "@/lib/profile/avatar";
 import { desligarSessaoDeVozNoTransporte } from "@/lib/voice/desparear";
 import { getWacallsClient } from "@/lib/wacalls/client";
-import { decryptWebhookSecret } from "@/lib/webhooks/secrets";
 
 export type DesfechoExterno = "ok" | "falhou" | "nao_se_aplica";
 
@@ -189,68 +192,6 @@ async function desligarVoz(orgId: string, sessaoDeVoz: string | null): Promise<D
     });
     return "falhou";
   }
-}
-
-interface LojaInventariada {
-  storeId: string;
-  /** Decifrado antes da transação; `null` quando a credencial não abriu. */
-  accessToken: string | null;
-  webhookIds: number[];
-}
-
-/** Passo 1 — a conexão da loja, lida antes da transação (só leitura). */
-async function inventariarNuvemshop(
-  admin: SupabaseClient,
-  orgId: string,
-): Promise<LojaInventariada | null> {
-  const { data } = await admin
-    .from("tenant_integrations")
-    .select("oauth_access_token_encrypted, store_metadata, webhook_subscriptions")
-    .eq("organization_id", orgId)
-    .eq("provider", "nuvemshop")
-    .maybeSingle();
-  const linha = data as {
-    oauth_access_token_encrypted: string | null;
-    store_metadata: { store_id?: string | number } | null;
-    webhook_subscriptions: Record<string, { id: number | null }> | null;
-  } | null;
-  if (!linha?.oauth_access_token_encrypted || !linha.store_metadata?.store_id) return null;
-  let accessToken: string | null = null;
-  try {
-    accessToken = await decryptWebhookSecret(admin, linha.oauth_access_token_encrypted);
-  } catch (err) {
-    logger.warn("[exclusao] credencial da Nuvemshop ilegível", {
-      organization_id: orgId,
-      erro: mensagemDe(err),
-    });
-  }
-  const webhookIds = Object.values(linha.webhook_subscriptions ?? {})
-    .map((a) => a?.id)
-    .filter((id): id is number => typeof id === "number");
-  return { storeId: String(linha.store_metadata.store_id), accessToken, webhookIds };
-}
-
-/** Passo 3 — os webhooks que a conexão registrou na loja apontam para cá. */
-async function desligarNuvemshop(
-  orgId: string,
-  loja: LojaInventariada | null,
-): Promise<DesfechoExterno> {
-  if (!loja) return "nao_se_aplica";
-  if (!loja.accessToken) return "falhou";
-  const client = new NuvemshopApiClient({ storeId: loja.storeId, accessToken: loja.accessToken });
-  let falhou = false;
-  for (const id of loja.webhookIds) {
-    try {
-      await client.deleteWebhook(id);
-    } catch (err) {
-      falhou = true;
-      logger.warn("[exclusao] falha ao remover um webhook da Nuvemshop", {
-        organization_id: orgId,
-        erro: mensagemDe(err),
-      });
-    }
-  }
-  return falhou ? "falhou" : "ok";
 }
 
 /**

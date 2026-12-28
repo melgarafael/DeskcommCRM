@@ -255,13 +255,11 @@ describe("crm_get_conversation não distingue pessoal (404 mudo)", () => {
   });
 });
 
-/** Fake para o histórico sem turno: duas leituras planas (conversa, contato). */
+/** Fake para o histórico sem turno: a conversa vem com os campos da marca (`COLUNAS_DA_MARCA`). */
 function bancoHistoricoPessoal() {
-  const linha =
-    (tabela: string) =>
-    (tabela === "conversations" ? [{ contact_id: CONTATO_PESSOAL }] : [{ is_personal: true }]);
+  const linhas = [{ contato_pessoal: true, contato_dono_pessoal: null }];
   return {
-    from: (tabela: string) => ({
+    from: () => ({
       select: () => {
         const q: {
           eq: () => unknown;
@@ -270,7 +268,7 @@ function bancoHistoricoPessoal() {
         } = {
           eq: () => q,
           limit: () => q,
-          then: (ok) => Promise.resolve(ok({ data: linha(tabela), error: null })),
+          then: (ok) => Promise.resolve(ok({ data: linhas, error: null })),
         };
         return q;
       },

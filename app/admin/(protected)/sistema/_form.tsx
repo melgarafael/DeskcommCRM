@@ -425,6 +425,14 @@ export const MODULOS_NA_TELA: ReadonlyArray<{
     foraDoMenu: "Não cria porta no menu do CRM: a régua é declarada por funil, em pipelines.settings.revisao_por_km, e ainda não há tela para declará-la.",
   },
   {
+    modulo: "faturacao_do_negocio",
+    id: "modulo-faturacao-do-negocio",
+    rotulo: "Faturamento do negócio",
+    descricao:
+      "Ligado, o negócio ganha a opção Faturar a: o próprio contato ou uma empresa, com razão social, número fiscal e endereço fiscal separado do de entrega. Desligado, a seção some da tela e a API recusa campos de faturamento; os dados já gravados ficam guardados.",
+    foraDoMenu: "Não cria porta no menu do CRM: a seção aparece no diálogo do negócio e no dossiê, e a API aceita os campos de faturamento.",
+  },
+  {
     modulo: "menu_de_atendimento",
     id: "modulo-menu-de-atendimento",
     rotulo: "Menu de atendimento sem IA",

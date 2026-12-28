@@ -250,7 +250,14 @@ class Cadeia {
     return this.filtrar(coluna, `${operador}.${String(valor)}`, null);
   }
   not(coluna: string, operador: string, valor: unknown): this {
-    return this.filtrar(coluna, { not: [operador, valor] }, null);
+    // `not.in` é aplicado: quem o usa corta linha, e sem ele a linha cortada apareceria. Como no banco,
+    // coluna nula não passa.
+    const lista = operador === "in" && typeof valor === "string" ? valor.replace(/^\(|\)$/g, "").split(",") : null;
+    return this.filtrar(
+      coluna,
+      { not: [operador, valor] },
+      lista && ((l) => l[coluna] != null && !lista.includes(String(l[coluna]))),
+    );
   }
   or(expressao: string, _opcoes?: unknown): this {
     return this.filtrar("or", expressao, null);
@@ -510,6 +517,21 @@ export function criarClienteAdminFalso(opts: OpcoesDoFalso): {
     "cliente",
   );
   return { cliente, cadeias: ctx.cadeias, rpcs: ctx.rpcs, uploads: ctx.uploads, linhas };
+}
+
+/**
+ * As cadeias que a ROTA fez, sem a leitura da guarda por endereço (`lib/api/recurso-pessoal.ts`), que
+ * roda na autenticação, antes do teto. Só sai a PRIMEIRA cadeia, e só se for exatamente a da guarda:
+ * leitura por organização, id e marca. Qualquer outra continua aparecendo.
+ */
+export function cadeiasDepoisDaGuarda(cadeias: CadeiaRegistrada[]): CadeiaRegistrada[] {
+  const primeira = cadeias[0];
+  const colunas = primeira?.filtros.map(([coluna]) => coluna).join() ?? "";
+  const daGuarda =
+    primeira?.operacao === "select" &&
+    /^organization_id,id,(is_personal|contato_pessoal)$/.test(colunas) &&
+    primeira.filtros[2]?.[1] === false;
+  return daGuarda ? cadeias.slice(1) : cadeias;
 }
 
 /**

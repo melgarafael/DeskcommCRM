@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { useT } from "@/hooks/i18n/useT";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
+import { ERRO_SEM_AGENDA_DE_DESTINO } from "@/lib/agenda/google/mensagens";
 import type { GoogleConflict } from "@/lib/agenda/google/sync-model";
 export interface SyncDetail {
   configured?: boolean;
@@ -61,6 +62,8 @@ export function SincronizacaoDoCompromisso({
           timeStyle: "short",
         }).formatRange(new Date(value.starts_at), new Date(value.ends_at));
   const c = sync.conflict;
+  // Sem agenda de destino, repetir falha igual: o caminho é escolher uma.
+  const semDestino = !c && sync.error === ERRO_SEM_AGENDA_DE_DESTINO;
   return (
     <section className="space-y-2 rounded-md border p-3" aria-label={t("Sincronização Google")}>
       <h3 className="text-sm font-medium">{t("Sincronização Google")}</h3>
@@ -155,14 +158,26 @@ export function SincronizacaoDoCompromisso({
           )}
         </p>
       )}
+      {semDestino && (
+        <Button asChild className="w-full">
+          <Link href="/app/settings/tenant/agenda">{t("Configurar suas agendas")}</Link>
+        </Button>
+      )}
       {!c && sync.can_resolve && (sync.error || sync.pending) && (
-        <Button variant="outline" onClick={() => void decide("retry")} disabled={busy}>
+        <Button
+          variant="outline"
+          className="w-full"
+          onClick={() => void decide("retry")}
+          disabled={busy}
+        >
           {t("Tentar sincronizar novamente")}
         </Button>
       )}
-      <Link href="/app/settings/tenant/agenda" className="block text-xs underline">
-        {t("Configurar suas agendas")}
-      </Link>
+      {!semDestino && (
+        <Link href="/app/settings/tenant/agenda" className="block text-xs underline">
+          {t("Configurar suas agendas")}
+        </Link>
+      )}
     </section>
   );
 }

@@ -1,6 +1,7 @@
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { createTenantSchema } from "@/lib/schemas/tenant-creation";
 import { issueInvite } from "@/lib/auth/issue-invite";
+import { registrarConviteDaCriacao } from "@/lib/team/convite-do-dono";
 import { type NextRequest } from "next/server";
 import { z } from "zod";
 import {
@@ -223,6 +224,8 @@ export async function POST(req: NextRequest) {
       },
     });
   }
+  const inviterName =
+    adminCtx.user.user_metadata?.full_name ?? adminCtx.user.email ?? "Administrador";
   const ownerInvitation =
     request.owner_email === adminCtx.user.email?.trim().toLowerCase()
       ? null
@@ -233,13 +236,26 @@ export async function POST(req: NextRequest) {
           organizationId: org.id,
           orgName: org.display_name,
           inviterId: adminCtx.user.id,
-          inviterName:
-            adminCtx.user.user_metadata?.full_name ?? adminCtx.user.email ?? "Administrador",
+          inviterName,
           requestId,
           inviteId: org.invite_id,
           issuedAt: org.issued_at,
           dispatch: org.created,
         });
+  // #7208: a linha guarda o e-mail e as áreas escolhidas para o reenvio, e deixa o link revogável.
+  if (ownerInvitation) {
+    await registrarConviteDaCriacao(admin, {
+      inviteId: org.invite_id,
+      organizationId: org.id,
+      email: request.owner_email,
+      interfaceSettings: request.owner_interface_settings,
+      inviterId: adminCtx.user.id,
+      inviterName,
+      emailDispatched: ownerInvitation.email_dispatched,
+      issuedAt: org.issued_at,
+      expiresAt: ownerInvitation.expires_at,
+    });
+  }
   return ok(
     {
       id: org.id,

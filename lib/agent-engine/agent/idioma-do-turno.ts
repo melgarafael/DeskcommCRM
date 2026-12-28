@@ -100,6 +100,7 @@ export const falaDoMotor = (texto: string, idioma: Idioma): string => traduzir(t
  * byte a byte; o espanhol recebe o `" o "` que fecha a frase.
  */
 export function conjuncaoDeFerramentas(idioma: Idioma): string {
+  if (idioma === 'uk') return ' або ';
   return idioma === 'es' ? ' o ' : ' ou ';
 }
 

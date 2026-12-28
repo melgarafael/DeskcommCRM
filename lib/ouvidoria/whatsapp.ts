@@ -45,26 +45,21 @@
  *    Ausente/lixo = `tratado: false`, e a mensagem segue o caminho de hoje — que
  *    é o controle de que esta fatia não sequestrou a ingestão.
  *
- * ─── Por que o estado mora em `conversations.metadata` ─────────────────────
+ * ─── Draft state in `conversations.metadata` ────────────────────────────────
  *
- * O rascunho (relato em construção, resumo, se já está confirmando) é estado de
- * CONVERSA, não fato de negócio: não vale migration, e a linha da conversa já
- * existe em toda mensagem que entra. Fica na chave `ouvidoria` do `metadata`,
- * com leitura e escrita por read-modify-write (as outras chaves são preservadas
- * — `metadata` é compartilhado com o Inbox). O rascunho EXPIRA em 24 h: um
- * relato abandonado não pode sequestrar a conversa para sempre — quem volta
- * depois de dois dias começa de novo, e o que já foi registrado continua na
- * tabela da fatia 1.
+ * The draft uses the `ouvidoria` key of the existing conversation row.
+ * Writes update that key atomically so concurrent Inbox settings are preserved.
+ * The draft expires after 24 hours. Submitted reports remain in the registry.
  *
- * ─── Multi-tenant sem sessão ────────────────────────────────────────────────
+ * ─── Tenant scoping without a session ───────────────────────────────────────
  *
- * Como no registro, este caminho roda com cliente de SERVIÇO: toda leitura e
- * toda escrita carrega `.eq("organization_id", …)`, e a organização vem do
- * canal que recebeu a mensagem — nunca do texto dela. O `organization_id` da
- * manifestação é o mesmo desta função; o contato é conferido pelo registro.
+ * This flow uses a service client and scopes reads and writes to the organization
+ * that owns the receiving channel. Report registration uses the same organization
+ * and verifies the contact.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { patchDaConversa } from "@/lib/conversations/patch-da-conversa";
 import { logger } from "@/lib/logger";
 import {
   registrarManifestacao,
@@ -325,20 +320,6 @@ export function lerRascunho(
   };
 }
 
-/**
- * O `metadata` novo com o rascunho posto — ou limpo (`null`), quando o fluxo
- * acabou.
- *
- * Preserva todas as outras chaves: `metadata` é compartilhado com o Inbox, e
- * sobrescrever o objeto inteiro apagaria configuração de outra tela.
- */
-export function comRascunho(
-  metadata: unknown,
-  rascunho: RascunhoDaOuvidoria | null,
-): Record<string, unknown> {
-  return { ...(objeto(metadata) ?? {}), [CHAVE_NO_METADATA]: rascunho };
-}
-
 // ---------------------------------------------------------------------------
 // A decisão pura
 // ---------------------------------------------------------------------------
@@ -483,20 +464,19 @@ async function lerConversa(
 async function gravarRascunho(
   supabase: SupabaseClient,
   entrada: EntradaDaOuvidoria,
-  metadata: unknown,
   rascunho: RascunhoDaOuvidoria | null,
 ): Promise<boolean> {
-  const { error } = await supabase
-    .from("conversations")
-    .update({ metadata: comRascunho(metadata, rascunho) })
-    .eq("organization_id", entrada.organizationId)
-    .eq("id", entrada.conversationId);
+  const resultado = await patchDaConversa(supabase, {
+    organizationId: entrada.organizationId,
+    conversationId: entrada.conversationId,
+    gravar: { [CHAVE_NO_METADATA]: rascunho },
+  });
 
-  if (error) {
+  if (!resultado.ok) {
     logger.error("[ouvidoria] rascunho da manifestação NÃO gravado", {
       organization_id: entrada.organizationId,
       conversation_id: entrada.conversationId,
-      error: error.message.slice(0, 160),
+      error: resultado.motivo === "falha" ? resultado.mensagem.slice(0, 160) : resultado.motivo,
     });
     return false;
   }
@@ -584,7 +564,7 @@ export async function atenderOuvidoriaNoWhatsApp(
   };
 
   const gravar = (novo: RascunhoDaOuvidoria | null) =>
-    gravarRascunho(supabase, entrada, conversa.metadata, novo);
+    gravarRascunho(supabase, entrada, novo);
 
   try {
     if (passo === "reentrega") return { tratado: daOuvidoria, motivo: "reentrega" };

@@ -6,6 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { juntarEnderecos, normalizarEndereco, TETO_DE_ENDERECO } from "@/lib/agenda/enderecos";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
+import { semLinhasPessoais } from "@/lib/inbox/contato-e-pessoal";
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
@@ -72,7 +73,7 @@ async function listar(req: Request, requestId: string, origem: Origem): Promise<
     .not("location_details", "is", null);
   const usadosQ = db
     .from("calendar_appointments")
-    .select("location_details")
+    .select("location_details, contact_id")
     .eq("organization_id", org)
     .not("location_details", "is", null);
 
@@ -87,13 +88,19 @@ async function listar(req: Request, requestId: string, origem: Origem): Promise<
     return fail("internal_error", "Não foi possível carregar os endereços.", 500, { requestId });
   }
 
+  // O token não recebe o endereço de compromisso de contato pessoal: pode ser o da casa dele.
+  const compromissos =
+    origem.actorUserId === null
+      ? await semLinhasPessoais(org, usados.data ?? [], { contact_id: "contacts" })
+      : (usados.data ?? []);
+
   return ok(
     {
       addresses: juntarEnderecos(
         (salvos.data ?? []).map((l) => l.address),
         [
           ...(tipos.data ?? []).map((t) => t.location_details ?? ""),
-          ...(usados.data ?? []).map((a) => a.location_details ?? ""),
+          ...compromissos.map((a) => a.location_details ?? ""),
         ],
         input.data.q ?? "",
       ),
