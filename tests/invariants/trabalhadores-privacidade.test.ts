@@ -258,6 +258,15 @@ describe("Trabalhadores: o texto some com a pessoa", () => {
     expect(achados(12)).toEqual([redigido(antes[0]), redigido(antes[1])]);
   });
 
+  it("ficha pessoal absorvida por ficha comum não redige o achado que é só da ficha comum", () => {
+    const antes = semear(16);
+    marcarPessoal(16, 1);
+    expect(achados(16)).toEqual([redigido(antes[0]), antes[1]]);
+    fundir(16, 10, 1);
+    expect(sql(`select is_merged_into from public.contacts where id = '${contato(16, 1)}';`)).toBe(contato(16, 10));
+    expect(achados(16)).toEqual([redigido(antes[0]), antes[1]]);
+  });
+
   it.each([
     ["a ponta entra por último", 13, (e: number) => {
       marcarPessoal(e, 50);
