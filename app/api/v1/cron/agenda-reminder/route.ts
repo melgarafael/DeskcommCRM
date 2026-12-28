@@ -149,6 +149,7 @@ import { espacarEnvio } from "@/lib/automation/throttle";
 import { tagDeIdioma } from "@/lib/i18n/datas";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO, normalizarIdioma, type Idioma } from "@/lib/i18n/idiomas";
+import { ehContatoPessoal } from "@/lib/contacts/contato-pessoal";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -828,7 +829,7 @@ async function handle(req: NextRequest): Promise<Response> {
 
     const { data: contato } = await admin
       .from("contacts")
-      .select("id, name, display_name, phone_number, email, is_blocked")
+      .select("id, name, display_name, phone_number, email, is_blocked, is_personal")
       .eq("id", linha.contact_id)
       .eq("organization_id", org)
       .maybeSingle();
@@ -843,7 +844,10 @@ async function handle(req: NextRequest): Promise<Response> {
     }
     // O e-mail só entra na conta com a opção do tipo ligada, endereço válido na
     // ficha e envio configurado; faltando um dos três, tudo segue como sem ele.
-    const enderecoValido = tipo.reminder_email_enabled ? enderecoDeEmail(contato.email) : null;
+    // Contato pessoal também: a mensagem já o recusa em `sendMessageHandler`, e o
+    // e-mail não passa por lá.
+    const enderecoValido =
+      tipo.reminder_email_enabled && !ehContatoPessoal(contato) ? enderecoDeEmail(contato.email) : null;
     const emailDoContato = enderecoValido && (await enviaEmail(org)) ? enderecoValido : null;
     if (!contato.phone_number && !emailDoContato) {
       pular("sem_telefone");

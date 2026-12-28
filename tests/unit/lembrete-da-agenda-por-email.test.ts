@@ -194,6 +194,14 @@ describe("sem WhatsApp, o lembrete sai por e-mail", () => {
     expect(m.email).toHaveBeenCalledTimes(1);
   });
 
+  it("contato pessoal sem telefone não recebe por e-mail", async () => {
+    Object.assign(contato(), { phone_number: null, is_personal: true });
+    const res = await rodar();
+    expect(m.email).not.toHaveBeenCalled();
+    expect(reserva().reminder_sent_offsets_minutes).toEqual([]);
+    expect(await motivos(res)).toMatchObject({ sem_telefone: 1 });
+  });
+
   it("com número que pode enviar, sai só pelo WhatsApp", async () => {
     m.rows.channel_sessions = [
       { id: "qr", organization_id: "org", provider: "waha", status: "WORKING", archived_at: null },
@@ -208,6 +216,7 @@ describe("sem WhatsApp, o lembrete sai por e-mail", () => {
     ["contato sem e-mail", () => void (contato().email = null)],
     ["e-mail inválido", () => void (contato().email = "ana@")],
     ["sem envio configurado", () => void m.temEmail.mockResolvedValue(false)],
+    ["contato pessoal", () => void (contato().is_personal = true)],
   ])("%s: nada sai, nada é carimbado e a equipe é avisada como antes", async (_caso, preparar) => {
     preparar();
     const res = await rodar();
