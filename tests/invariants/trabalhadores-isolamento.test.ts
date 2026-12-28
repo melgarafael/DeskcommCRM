@@ -199,6 +199,21 @@ describe("Trabalhadores: o vínculo é da empresa da linha", () => {
     expect(sonda(`${gravar(id("a", OUTRA_CONVERSA))}; select 'entrou';`)).toBe("entrou");
   });
 
+  it.each([
+    ["leitura", "trabalhadores_leituras", "execucao_id", EXECUCAO],
+    ["prova", "trabalhadores_provas", "achado_id", ACHADO],
+  ])("%s não troca de empresa e de pai mantendo a conversa", (_nome, tabela, pai, peca) => {
+    expect(
+      sonda(
+        recusa(
+          `update public.${tabela} set organization_id = '${id("b", ORG)}', ${pai} = '${id("b", peca)}'
+             where organization_id = '${id("a", ORG)}'`,
+          OUTRA_EMPRESA,
+        ),
+      ),
+    ).toBe("recusado");
+  });
+
   it("tarefa da empresa A não aponta para trabalhador da empresa B", () => {
     expect(
       sonda(`
@@ -232,5 +247,24 @@ describe("Trabalhadores: o vínculo é da empresa da linha", () => {
           where organization_id = '${id("a", ORG)}' and id = '${id("a", TAREFA)}' and rotina_id is null;
       `),
     ).toBe("1");
+  });
+});
+
+describe("Trabalhadores: as regras compostas recusam valor inválido", () => {
+  it.each([
+    ["trabalhadores_rotinas", "dia_da_semanal", "dia_semana = 1"],
+    ["trabalhadores_tarefas", "periodo", "periodo_fim = periodo_inicio"],
+    ["trabalhadores_execucoes", "motivo_falha", "motivo_falha = 'Uma frase'"],
+    ["trabalhadores_relatorios", "conversas_lidas", "conversas_lidas = conversas_no_periodo + 1"],
+    ["trabalhadores_correcoes", "texto", "confere = false"],
+  ])("%s: %s", (tabela, assunto, valor) => {
+    expect(
+      sonda(
+        recusa(
+          `update public.${tabela} set ${valor}`,
+          `new row for relation "${tabela}" violates check constraint "${tabela}_${assunto}_check"`,
+        ),
+      ),
+    ).toBe("recusado");
   });
 });

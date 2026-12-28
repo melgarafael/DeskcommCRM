@@ -67,7 +67,8 @@ begin
     iniciada_em timestamptz,
     terminada_em timestamptz,
     -- Código, nunca frase: frase poderia citar a conversa.
-    motivo_falha text,
+    motivo_falha text
+      constraint trabalhadores_execucoes_motivo_falha_check check (motivo_falha ~ '^[a-z0-9_]{1,60}$'),
     created_at timestamptz not null default now(),
     primary key (organization_id, id),
     foreign key (organization_id, tarefa_id)
@@ -159,11 +160,11 @@ begin
 
   drop trigger if exists trg_trabalhadores_conferir_conversa on public.trabalhadores_leituras;
   create trigger trg_trabalhadores_conferir_conversa
-    before insert or update of conversation_id on public.trabalhadores_leituras
+    before insert or update of organization_id, conversation_id on public.trabalhadores_leituras
     for each row execute function public.fn_trabalhadores_conferir_conversa();
   drop trigger if exists trg_trabalhadores_conferir_conversa on public.trabalhadores_provas;
   create trigger trg_trabalhadores_conferir_conversa
-    before insert or update of conversation_id on public.trabalhadores_provas
+    before insert or update of organization_id, conversation_id on public.trabalhadores_provas
     for each row execute function public.fn_trabalhadores_conferir_conversa();
 
   -- Relatório sobre conversas é da gestão: a leitura passa pela aplicação, que confere o papel.
