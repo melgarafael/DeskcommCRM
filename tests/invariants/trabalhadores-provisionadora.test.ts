@@ -22,8 +22,11 @@ moldeDeProvisionadora({ modulo: "trabalhadores", tabelas: TABELAS, protecaoPropr
 const arquivo = readdirSync("supabase/migrations").find((f) => f.endsWith("_trabalhadores_base.sql"));
 const migration = () => readFileSync(`supabase/migrations/${arquivo}`, "utf8");
 
-it("o baseline leva o mesmo SQL da migration, inclusive o fecho de quem já instalou", () => {
-  expect(readFileSync("supabase/baseline.sql", "utf8")).toContain(migration());
+// As funções já são comparadas por `apendice-do-baseline-nao-diverge-da-cadeia`; o fecho, só aqui.
+it("o baseline leva o fecho que completa as tabelas de quem já instalou", () => {
+  const fecho = /do \$reaplicar\$[\s\S]*?end \$reaplicar\$;/.exec(migration())?.[0];
+  expect(fecho).toContain("perform public.fn_trabalhadores_provisionar();");
+  expect(readFileSync("supabase/baseline.sql", "utf8")).toContain(fecho);
 });
 
 it("com o módulo instalado, aplicar a migration de novo completa as nove tabelas", () => {
