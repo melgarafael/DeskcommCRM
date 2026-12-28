@@ -5,8 +5,10 @@
  * pessoa leva a pessoa junto, como o gerente?
  *
  * Só aparece com o módulo Empresas e pessoas ligado na empresa. Salva no clique,
- * como as vizinhas. O texto diz os dois lados: quem liga precisa saber que o
- * atendente passa a remover pessoa nesse caso; quem deixa desligado, que a
+ * como as vizinhas. O texto diz os dois lados: quem liga precisa saber que dá
+ * aos atendentes o poder de excluir pessoas, e não só a que ficou sem contato
+ * por acaso (doc 544, B2: nada nos dados distingue os dois casos, então a
+ * opção diz o poder em vez de fingir uma guarda); quem deixa desligado, que a
  * pessoa sem contato fica até um gerente removê-la.
  */
 
@@ -67,12 +69,12 @@ export function AtendenteRemovePessoaSemContato({
           </Label>
           <p className="max-w-2xl text-xs text-muted-foreground">
             {t(
-              "Quando alguém exclui o último contato de uma pessoa, a pessoa fica sem telefone nem e-mail. Gerente e administrador sempre a removem junto, com os vínculos dela com empresas, e o diálogo de exclusão avisa antes. Ligada, o atendente também a remove nesse caso: serve para a equipe em que ninguém é gerente. Desligada, o atendente exclui só o contato, e a pessoa fica até um gerente ou administrador usar \"Excluir pessoa\" na ficha dela.",
+              "Quando alguém exclui o último contato de uma pessoa, a pessoa fica sem telefone nem e-mail. Gerente e administrador sempre a removem junto, com os vínculos dela com empresas, e o diálogo de exclusão avisa antes. Ligar esta opção dá aos atendentes o poder de excluir pessoas, com os vínculos delas com empresas: na prática, qualquer pessoa desta empresa, não só a que ficou sem contato por acaso. Serve para a equipe em que ninguém é gerente. Cada pessoa removida fica registrada na auditoria. Desligada, o atendente exclui só o contato, e a pessoa fica até um gerente ou administrador usar \"Excluir pessoa\" na ficha dela.",
             )}
           </p>
           <p className="max-w-2xl text-xs" data-testid="atendente-remove-pessoa-estado">
             {valor
-              ? t("Ligado: o atendente que exclui o último contato de uma pessoa remove a pessoa junto.")
+              ? t("Ligado: os atendentes podem excluir pessoas desta empresa, com os vínculos delas.")
               : t("Desligado: só gerente e administrador removem a pessoa junto com o último contato dela.")}
           </p>
           {!podeMudar && (

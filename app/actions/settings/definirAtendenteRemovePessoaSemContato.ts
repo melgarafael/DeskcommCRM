@@ -8,7 +8,9 @@
  * a regra do doc 353, "apagar segue com o Gerente". O atendente que exclui o
  * último contato de uma pessoa exclui só o contato; a pessoa fica, e quem a
  * remove é o gerente ou o administrador. LIGADA: o atendente leva a pessoa junto
- * nesse caso, como o gerente já leva. Quem aplica é `lib/crm-b2b/pessoa-vazia.ts`.
+ * nesse caso, como o gerente já leva, e com isso ganha, na prática, o poder de
+ * excluir pessoas da organização (o texto da opção na tela diz isso; o porquê
+ * está no cabeçalho de `lib/crm-b2b/pessoa-vazia.ts`, que é quem aplica).
  *
  * ⚠️ SERVICE ROLE COM `organization_id` DE FONTE CONFIÁVEL, como
  * `definirDuplicadosPorNome`: pela sessão de um admin de tenant o UPDATE em

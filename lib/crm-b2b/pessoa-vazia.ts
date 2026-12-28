@@ -30,12 +30,17 @@
  *   - Atendente: a pessoa fica, SALVO quando a empresa ligou a opção
  *     "Atendente pode remover a pessoa que ficou sem contato"
  *     (`settings.crm.atendente_remove_pessoa_sem_contato`, desligada de
- *     fábrica; doc 544, opção B). Ligada, a pessoa sai pelo cliente de
- *     serviço, porque a RLS não deixa o atendente apagar pessoa, e SÓ por
- *     aqui: a contagem e a exclusão filtram a organização da sessão e a pessoa
- *     do contato que acabou de sair. A opção não abre ao atendente nenhum
- *     outro caminho de excluir pessoa (a rota `DELETE /people/:id` segue com
- *     piso de gerente). A contagem desse caminho também é de serviço: com
+ *     fábrica; doc 544, opção B2). Ligada, a pessoa sai pelo cliente de
+ *     serviço, porque a RLS não deixa o atendente apagar pessoa: a contagem e
+ *     a exclusão filtram a organização da sessão e a pessoa do contato que
+ *     acabou de sair. ⚠️ Isto NÃO restringe o poder ao "caso legítimo": o
+ *     atendente também vincula e desvincula contatos, e nada nos dados
+ *     distingue a pessoa que ficou sem contato por acaso da que foi esvaziada
+ *     de propósito. Ligada, a opção dá ao atendente, na prática, o poder de
+ *     excluir pessoas da organização, e o texto dela na tela diz isso com
+ *     essas letras; cada exclusão vai para a auditoria (`people.deleted` com
+ *     `pela_opcao_da_empresa`). Não acrescente aqui uma guarda que pareça
+ *     fechar isso sem fechar. A contagem desse caminho também é de serviço: com
  *     "Só os seus" e a opção de esconder os contatos de outros vendedores, a
  *     sessão do atendente não enxerga o contato do colega, e contar pela
  *     sessão apagaria a pessoa que ainda tem contato.

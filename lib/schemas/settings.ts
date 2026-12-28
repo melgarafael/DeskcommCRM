@@ -1030,8 +1030,10 @@ export const crmSettingsSchema = z
      * Desligada vale a regra do doc 353 ("apagar segue com o Gerente"): o
      * atendente exclui o contato e a pessoa fica. Existe para a equipe sem
      * gerente (todos com papel de atendente), em que a pessoa sem contato não
-     * teria quem a removesse. Lida por `lib/crm-b2b/pessoa-vazia.ts`, que é o
-     * único lugar que decide quem leva a pessoa junto.
+     * teria quem a removesse. Ligada, dá ao atendente, na prática, o poder de
+     * excluir pessoas (o texto da opção na tela diz isso; doc 544, B2). Lida por
+     * `lib/crm-b2b/pessoa-vazia.ts`, que é o único lugar que decide quem leva a
+     * pessoa junto.
      */
     atendente_remove_pessoa_sem_contato: z.boolean().catch(false),
   })
