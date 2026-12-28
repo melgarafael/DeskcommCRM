@@ -1,9 +1,10 @@
 /**
- * Quem abre a marcação por uma conversa ("Marcar compromisso") e fecha o painel
- * volta para a conversa. Quem abre pela própria Agenda fica nela.
+ * Quem abre a marcação por uma conversa ("Marcar compromisso"), marca e fecha o
+ * painel volta para a conversa. Quem desiste, ou abre pela própria Agenda, fica
+ * nela.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AgendaClient } from "@/app/app/agenda/_client";
@@ -155,19 +156,36 @@ function fechar() {
 beforeEach(() => {
   substituir.mockClear();
   consulta = "";
+  // Só `Date`, para o dia 16/09 não ser passado.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-09-16T11:00:00.000Z"));
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+/** Marca no horário publicado de 16/09 e espera o painel registrar o sucesso. */
+async function marcar() {
+  fireEvent.click(screen.getByTestId("novo-agendamento"));
+  fireEvent.click(screen.getByTestId("dia-2026-09-16"));
+  fireEvent.click(screen.getByTestId("horario-10:00"));
+  await act(async () => {
+    fireEvent.click(screen.getByTestId("confirmar-marcacao"));
+  });
+}
 
 describe("fechar o painel de marcação", () => {
-  it("aberto pela conversa: volta para a conversa", () => {
+  it("marcou pela conversa e fechou: volta para a conversa", async () => {
     consulta = `conversa=${CONVERSA}`;
     montar();
-    fireEvent.click(screen.getByTestId("novo-agendamento"));
+    await marcar();
     fechar();
     expect(substituir).toHaveBeenCalledWith(`/app/inbox/${CONVERSA}`);
   });
 
-  it("aberto pela Agenda: fica nela", () => {
+  it("aberto pela conversa e fechado sem marcar: fica na Agenda", () => {
+    consulta = `conversa=${CONVERSA}`;
     montar();
     fireEvent.click(screen.getByTestId("novo-agendamento"));
     fechar();
@@ -175,10 +193,17 @@ describe("fechar o painel de marcação", () => {
     expect(substituir).not.toHaveBeenCalled();
   });
 
-  it("`conversa` que não é um id não vira endereço", () => {
+  it("marcou pela própria Agenda: fica nela", async () => {
+    montar();
+    await marcar();
+    fechar();
+    expect(substituir).not.toHaveBeenCalled();
+  });
+
+  it("`conversa` que não é um id não vira endereço", async () => {
     consulta = "conversa=../settings";
     montar();
-    fireEvent.click(screen.getByTestId("novo-agendamento"));
+    await marcar();
     fechar();
     expect(substituir).not.toHaveBeenCalled();
   });

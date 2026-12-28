@@ -1034,10 +1034,12 @@ export function AgendaClient({
         onOpenChange={(aberto) => {
           setMarcando(aberto);
           // Quem veio de uma conversa (`?conversa=`, o "Marcar compromisso" do
-          // Inbox) volta para ela ao fechar, tendo marcado ou não. `replace`: com
-          // `push`, o "voltar" do navegador reabriria este painel.
+          // Inbox) volta para ela ao fechar DEPOIS de marcar. Fechar sem marcar
+          // fica na Agenda: é o gesto de olhar a grade e reabrir com o cliente
+          // ainda vinculado. `replace`: com `push`, o "voltar" do navegador
+          // reabriria este painel.
           const origem = busca.get("conversa");
-          if (!aberto && origem && z.string().uuid().safeParse(origem).success) {
+          if (!aberto && marcadoEm && origem && z.string().uuid().safeParse(origem).success) {
             router.replace(`/app/inbox/${origem}`);
           }
           // Fechar sem confirmar volta ao modo normal — senão o próximo "Novo
