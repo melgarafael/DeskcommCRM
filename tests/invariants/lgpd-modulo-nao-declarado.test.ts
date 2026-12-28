@@ -97,6 +97,10 @@ const ALLOWLIST: Record<string, string> = {
     "só sabe anular coluna. Fica fora da seção porque a anonimização a APAGA: o gatilho " +
     "trg_amigo_redigir_titular (migration 9393) remove o vínculo do contato anonimizado e redige " +
     "o espelho das consultas e os recibos daquele paciente; provado em amigo-modulo.test.ts.",
+  "studio.studio_spaces":
+    "O campo name é o título do mapa compartilhado da empresa. A tabela não tem vínculo " +
+    "com contacts. Os blocos guardam filtros, não as linhas consultadas (espaco-salvo.test.ts). " +
+    "Vincular a seção só pela empresa apagaria mapas de toda a equipe ao anonimizar um contato.",
   "cadencias.email_cadences":
     "Configuração compartilhada da sequência por organização, sem vínculo com contacts. " +
     "name nomeia a cadência, e configuracao/passos guardam modelos, não a execução " +
@@ -295,6 +299,12 @@ describe("LGPD — módulo que cria tabela com dado da pessoa tem que declarar a
     // E confirmou que nenhuma delas tem FK para contacts nem coluna de dado pessoal.
     expect(tabelaExigeRegistroLGPD("honorarios_contratos").exige).toBe(false);
     expect(tabelaExigeRegistroLGPD("honorarios_parcelas").exige).toBe(false);
+    // A justificativa do Studio só vale para o título. Qualquer FK para contacts ou
+    // outra coluna identificada pela régua exige rever a decisão.
+    expect(relacionadas).toContain("studio_spaces");
+    expect(tabelaExigeRegistroLGPD("studio_spaces").razoes).toEqual([
+      "coluna(s) nomeando dado pessoal: name",
+    ]);
   });
 
   it("SABOTAGEM prevista: tabela de módulo com FK para contacts e coluna de dado pessoal SEM seção REPROVA", () => {

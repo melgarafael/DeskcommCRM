@@ -1970,6 +1970,9 @@ export const AUDIT_ACTIONS = [
   "cron.hotelaria_stay_date",
   "assistant.enabled_changed",
   "assistant.history_saved",
+  "studio.space_created",
+  "studio.space_updated",
+  "studio.space_deleted",
   // #5894 — outro celular foi pareado na MESMA conexão e o aquecimento do número
   // anterior deixou de valer. Metadata leva os QUATRO últimos dígitos do número
   // que saiu e do que entrou (o suficiente para reconhecer a linha) e se a idade
