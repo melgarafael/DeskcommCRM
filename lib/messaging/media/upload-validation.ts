@@ -65,10 +65,46 @@ export const DOCUMENT_MIMES = new Set([
   "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   "text/plain",
   "text/csv",
+  // Compactados. O mesmo `.zip` chega como `application/zip` ou, no Windows,
+  // como `application/x-zip-compressed`; os demais têm mais de um mime legado.
   "application/zip",
+  "application/x-zip-compressed",
+  "application/vnd.rar",
+  "application/x-rar-compressed",
+  "application/x-rar",
+  "application/x-7z-compressed",
+  "application/x-tar",
+  "application/gzip",
+  "application/x-gzip",
   "application/xml",
   "text/xml",
 ]);
+
+/**
+ * Extensão → mime dos compactados. Chave minúscula, sem o ponto. Fonte única:
+ * o upload (`mimeDoUpload`) e o passo automático (`midia-com-legenda.ts`) leem daqui.
+ */
+export const MIME_COMPACTADO_POR_EXTENSAO: Record<string, string> = {
+  zip: "application/zip",
+  rar: "application/vnd.rar",
+  "7z": "application/x-7z-compressed",
+  tar: "application/x-tar",
+  gz: "application/gzip",
+};
+
+/**
+ * O mime que o upload deve validar. Navegadores no Windows mandam `file.type`
+ * vazio para `.rar`/`.7z`/`.tar`/`.gz`; sem o tipo, o arquivo viraria
+ * `application/octet-stream` e seria recusado com 415. Só para essas extensões
+ * conhecidas o nome do arquivo supre o tipo — qualquer outro arquivo sem tipo
+ * segue como `octet-stream` e segue recusado. Um tipo declarado vence o nome.
+ */
+export function mimeDoUpload(fileType: string, fileName: string): string {
+  if (fileType) return fileType;
+  const ponto = fileName.lastIndexOf(".");
+  const ext = ponto < 0 ? "" : fileName.slice(ponto + 1).toLowerCase();
+  return MIME_COMPACTADO_POR_EXTENSAO[ext] ?? "application/octet-stream";
+}
 
 /**
  * Classe de mídia a partir do MIME — o MESMO corte que a validação do upload
