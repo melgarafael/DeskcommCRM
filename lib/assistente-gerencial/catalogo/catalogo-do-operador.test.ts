@@ -4,7 +4,11 @@ import { requireRole } from "@/lib/auth/require-role";
 import { destinosDaInterface } from "@/lib/navigation/interface";
 import { modulosLigados } from "@/lib/instalacao/modulos";
 import { capacidadesDaOrganizacao } from "@/lib/organizacao/capacidades";
-import { catalogoDoOperador, conferirCatalogoDoPlano } from "./catalogo-do-operador";
+import {
+  descobrirCatalogo,
+  catalogoDoOperador,
+  conferirCatalogoDoPlano,
+} from "./catalogo-do-operador";
 import type { DadosDoPlano } from "./plano";
 import type { ContextoPlano } from "./preparar-plano";
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
@@ -27,6 +31,21 @@ beforeEach(() => {
     { href: "/app/ai/agents" },
     { href: "/app/tasks" },
   ] as never);
+});
+it("descobre operações da empresa com as telas e privilégios usados na execução", async () => {
+  const telas = ["/app/people", "/app/team", "/app/cadencias"];
+  const consultar = async () => {
+    vi.mocked(destinosDaInterface).mockReturnValue(telas.map((href) => ({ href })) as never);
+    return (await descobrirCatalogo(c)).empresa.map((x) => x.acao);
+  };
+  auth("manager");
+  expect(await consultar()).toEqual(["criar_cadencia"]);
+  telas.push("/app/companies");
+  expect(await consultar()).toEqual(["cadastrar_pessoa", "criar_cadencia"]);
+  auth("admin");
+  expect(await consultar()).toEqual(expect.arrayContaining(["alterar_papel", "acesso_da_equipe"]));
+  telas.pop();
+  expect(await consultar()).not.toContain("cadastrar_pessoa");
 });
 it("revalida acesso à tela de contatos para o passo de ficha da revisão", async () => {
   vi.mocked(destinosDaInterface).mockReturnValue([{ href: "/app/contacts" }] as never);
@@ -145,4 +164,26 @@ it("exige as telas da tarefa e do funil ao preparar e retomar uma rotina de entr
   mostrar();
   await expect(conferirCatalogoDoPlano(c, plano)).rejects.toThrow("permissão");
   expect((await catalogoDoOperador(c)).map((o) => o.id)).toContain("automacao");
+});
+
+it("nenhuma operação sobrevive ao ocultar a própria tela ou trocar a identidade", async () => {
+  const { operacoes } = await import("./operacoes-revisaveis");
+  const telas = [...new Set(operacoes.map((o) => o.tela))];
+  for (const ausente of telas) {
+    vi.mocked(destinosDaInterface).mockReturnValue(
+      telas.filter((t) => t !== ausente).map((href) => ({ href })) as never,
+    );
+    const disponiveis = new Set((await catalogoDoOperador(c)).map((o) => o.id));
+    for (const o of operacoes.filter((o) => o.tela === ausente))
+      expect(disponiveis.has(o.id), o.id).toBe(false);
+  }
+  vi.mocked(destinosDaInterface).mockReturnValue(telas.map((href) => ({ href })) as never);
+  auth("manager");
+  const visiveis = await catalogoDoOperador(c);
+  for (const o of operacoes.filter((o) => o.papel === "admin"))
+    expect(
+      visiveis.some((v) => v.id === o.id),
+      o.id,
+    ).toBe(false);
+  await expect(catalogoDoOperador({ ...c, usuario: "outra pessoa" })).rejects.toThrow("permissão");
 });

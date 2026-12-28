@@ -114,6 +114,12 @@ export function ResumoImplantacao({ p }: { p: PassoEmpresa }) {
         ))}
       {r.recurso === "automacao" && (
         <>
+          {p.exclusoes_simuladas && (
+            <p>
+              {t("Simulação dos filtros sem envio. Um caso aceito. Casos excluídos")} ·{" "}
+              {p.exclusoes_simuladas}
+            </p>
+          )}
           <p>
             {
               {

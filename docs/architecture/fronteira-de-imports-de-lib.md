@@ -103,6 +103,25 @@ O núcleo conhece o contrato/porta do módulo para chamá-lo quando o módulo es
 | `lib/schemas/webhooks.ts` | `hotelaria` | o schema de webhooks aceita os gatilhos de hotelaria (`hotelaria/gatilhos`) |
 | `lib/tenants/exclusao.ts` | `cobranca` | a exclusão da empresa sincroniza o estado da assinatura (`cobranca/sincronizar`) |
 
+### Assistente do CRM e operações da empresa
+
+O assistente é opcional e depende do módulo `studio`. As chamadas abaixo usam contratos
+dos recursos da instalação. Importar um validador não habilita a operação. O assistente
+confere o acesso à tela e as permissões de quem pediu a ação.
+
+| Arquivo | Módulo | Motivo |
+|---|---|---|
+| `lib/assistente-gerencial/empresa/alertas-e-modelos.ts` | `propostas` | valida o modelo de proposta e prepara suas seções no formato aceito pela gravação nativa |
+| `lib/assistente-gerencial/empresa/cadencia.ts` | `cadencias` | valida a edição de uma cadência com o mesmo esquema da tela |
+| `lib/assistente-gerencial/empresa/lojas.ts` | `loja-integrada` | usa o identificador oficial da conexão na consulta das lojas disponíveis para a pessoa |
+| `lib/assistente-gerencial/empresa/lojas.ts` | `yampi` | consulta a situação da conexão pelo identificador nativo depois de validar a tela da loja |
+| `lib/assistente-gerencial/empresa/lotes.ts` | `crm-b2b` | normaliza o CNPJ na prévia da importação para comparar empresas antes de gravar |
+| `lib/assistente-gerencial/empresa/operacoes.ts` | `crm-b2b` | normaliza o nome de pessoa com o critério do cadastro empresarial |
+| `lib/assistente-gerencial/empresa/operacoes.ts` | `propostas` | calcula o identificador do modelo com a regra da empresa antes da revisão |
+| `lib/assistente-gerencial/empresa/paineis.ts` | `cobranca` | relê o painel de assinatura da empresa após conferir o papel de administrador e o módulo |
+| `lib/assistente-gerencial/empresa/pessoas.ts` | `crm-b2b` | usa o normalizador do cadastro empresarial ao procurar pessoas |
+| `lib/assistente-gerencial/empresa/versao-de-proposta.ts` | `propostas` | valida as seções e o conteúdo da nova versão pelo contrato do editor de modelos |
+
 ### Registro de handlers do event-log
 
 O `event-log` é o ponto de extensão que registra o handler de cada módulo; cada handler

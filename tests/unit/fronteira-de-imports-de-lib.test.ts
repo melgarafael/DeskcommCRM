@@ -104,6 +104,16 @@ const EXCECOES: readonly Excecao[] = [
   "lib/assistente-gerencial/catalogo/paciente-da-clinica.ts -> amigo",
   "lib/assistente-gerencial/catalogo/reserva-clinica.ts -> amigo",
   "lib/assistente-gerencial/catalogo/reserva-clinica.ts -> feegow",
+  "lib/assistente-gerencial/empresa/alertas-e-modelos.ts -> propostas",
+  "lib/assistente-gerencial/empresa/cadencia.ts -> cadencias",
+  "lib/assistente-gerencial/empresa/lojas.ts -> loja-integrada",
+  "lib/assistente-gerencial/empresa/lojas.ts -> yampi",
+  "lib/assistente-gerencial/empresa/lotes.ts -> crm-b2b",
+  "lib/assistente-gerencial/empresa/operacoes.ts -> crm-b2b",
+  "lib/assistente-gerencial/empresa/operacoes.ts -> propostas",
+  "lib/assistente-gerencial/empresa/paineis.ts -> cobranca",
+  "lib/assistente-gerencial/empresa/pessoas.ts -> crm-b2b",
+  "lib/assistente-gerencial/empresa/versao-de-proposta.ts -> propostas",
   "lib/auth/provision.ts -> cobranca",
   "lib/automation/desenho-da-regra.ts -> hotelaria",
   "lib/automation/engine.ts -> hotelaria",
@@ -343,6 +353,18 @@ describe("fronteira de imports de lib/ — núcleo não importa módulo opcional
     const declaradas = new Set<string>(EXCECOES);
     const novas = violacoesAtuais().filter((relacao) => !declaradas.has(relacao));
     expect(novas, SE_CRUZOU).toEqual([]);
+  });
+
+  it("cada dependência do assistente em módulo opcional tem justificativa no mapa", () => {
+    const linhas = readFileSync(join(RAIZ, DOC), "utf8").split(/\r?\n/);
+    for (const relacao of violacoesAtuais()) {
+      if (!relacao.startsWith("lib/assistente-gerencial/")) continue;
+      const [arquivo, modulo] = relacao.split(" -> ");
+      const prefixo = "| `" + arquivo + "` | `" + modulo + "` |";
+      const motivos = linhas.filter((linha) => linha.startsWith(prefixo));
+      expect(motivos, relacao).toHaveLength(1);
+      expect(motivos[0]?.slice(prefixo.length).replaceAll("|", "").trim(), relacao).toBeTruthy();
+    }
   });
 
   it("o baseline não guarda exceção sobrando — a lista só encolhe", () => {

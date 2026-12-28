@@ -1,9 +1,15 @@
+import { LIMITE_IMPLANTACAO, TAMANHO_DA_JANELA } from "./janelas-do-plano";
 import {
   passo as passoCatalogo,
   dadosDoPlano as dadosCatalogo,
   recibo as reciboCatalogo,
 } from "./catalogo/plano";
 import { jornadaSchema } from "./jornada";
+import { passoNativo } from "./empresa/operacoes-schema";
+import { passoEtiqueta } from "./empresa/etiquetas-schema";
+import { aplicarModelo } from "./empresa/aplicar-modelo-schema";
+import { modelosDeTarefas } from "./empresa/modelos-schema";
+import { passoDeAjuste } from "./empresa/schema";
 import { passoDeImplantacao } from "./implantacao-schema";
 import { z } from "zod";
 
@@ -87,6 +93,11 @@ const provaDaFalha = z.strictObject({
   busca: z.strictObject({ regra: nome, contato: nome }),
 });
 const passo = z.discriminatedUnion("tipo", [
+  passoNativo,
+  passoEtiqueta,
+  aplicarModelo,
+  modelosDeTarefas,
+  passoDeAjuste,
   passoDeImplantacao,
   z.strictObject({ tipo: z.literal("catalogo"), acao: passoCatalogo }),
   z.strictObject({
@@ -168,24 +179,32 @@ const passo = z.discriminatedUnion("tipo", [
   }),
 ]);
 const recibo = reciboCatalogo.extend({ estado: z.string().optional() });
-export const dadosDoPlano = z.strictObject({
-  id,
-  org: id,
-  usuario: id,
-  vence: instante,
-  fuso: z.string().max(80),
-  publico: grupo.nullable(),
-  jornada: jornadaSchema.optional(),
-  revisoes_do_pedido: z.array(id).min(2).max(8).optional(),
-  catalogo: dadosCatalogo.pick({ objetivo: true, publico: true }).optional(),
-  dependencias: z
-    .strictObject({ canal: z.boolean().nullable(), credencial: z.boolean().nullable() })
-    .optional(),
-  passos: z.array(passo).min(1).max(12),
-  // Um marcador por passo com criação anterior, protegido pela assinatura.
-  geracoes: z.array(id.nullable()).max(12).optional(),
-  conferidos: z.array(recibo).max(12),
-});
+export const dadosDoPlano = z
+  .strictObject({
+    id,
+    org: id,
+    usuario: id,
+    vence: instante,
+    fuso: z.string().max(80),
+    publico: grupo.nullable(),
+    jornada: jornadaSchema.optional(),
+    studio: z.strictObject({ id: z.uuid(), versao: z.iso.datetime({ offset: true }) }).optional(),
+    revisoes_do_pedido: z.array(id).min(2).max(8).optional(),
+    catalogo: dadosCatalogo.pick({ objetivo: true, publico: true }).optional(),
+    dependencias: z
+      .strictObject({ canal: z.boolean().nullable(), credencial: z.boolean().nullable() })
+      .optional(),
+    passos: z.array(passo).min(1).max(LIMITE_IMPLANTACAO),
+    // Uma geração por passo com criação anterior, protegida pela assinatura.
+    geracoes: z.array(id.nullable()).max(TAMANHO_DA_JANELA).optional(),
+    conferidos: z.array(recibo).max(LIMITE_IMPLANTACAO),
+  })
+  .refine(
+    (d) =>
+      d.conferidos.length <= d.passos.length &&
+      (d.passos.length <= TAMANHO_DA_JANELA ||
+        (!d.catalogo && !d.publico && d.passos.every((p) => p.tipo === "implantacao"))),
+  );
 export const planoAssinado = z.strictObject({
   dados: dadosDoPlano,
   assinatura: z.string().regex(/^[a-f0-9]{64}$/),

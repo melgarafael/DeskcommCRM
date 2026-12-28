@@ -243,6 +243,9 @@ export type ResultadoDaAplicacao =
   | { ok: false; codigo: CodigoDaAplicacao; erro?: string };
 
 export interface PedidoDeAplicacao {
+  /** Chave opcional para conciliar o recibo de um pedido após perda da resposta. */
+  operacaoId?: string;
+  aposCommit?: (efeito: () => Promise<void>) => void;
   organizationId: string;
   /** O negócio onde a sequência vira tarefas. Obrigatório — ver `sem_alvo`. */
   leadId: string | null;
@@ -342,6 +345,7 @@ export async function aplicarPlanoDeTarefas(
   const semPrazo: Array<{ ordem: number; campo: string; motivo: MotivoSemPrazo }> = [];
   for (const passo of plano.passos) {
     const comum = {
+      ...(pedido.aposCommit ? { aposCommit: pedido.aposCommit } : {}),
       organizationId,
       titulo: passo.titulo,
       descricao: passo.descricao,
@@ -421,6 +425,7 @@ export async function aplicarPlanoDeTarefas(
     payload: {
       plano_id: plano.id,
       plano_nome: plano.nome,
+      ...(pedido.operacaoId ? { operacao_id: pedido.operacaoId } : {}),
       passos: plano.passos.length,
       tarefa_ids,
       ...(semPrazo.length > 0 ? { sem_prazo: semPrazo } : {}),

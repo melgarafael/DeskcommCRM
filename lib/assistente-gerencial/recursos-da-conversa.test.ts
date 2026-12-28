@@ -84,3 +84,37 @@ it("só desconta a descoberta isolada da contagem de passos de trabalho", () => 
     ]),
   ).toBe(3);
 });
+
+it("carrega as consultas da revisão apenas quando presentes na sessão e não as executa", async () => {
+  const executar = vi.fn(async () => true);
+  const op = tool({ inputSchema: z.object({}), execute: executar });
+  const tools = recursosDaConversa({
+    revisar_operacao_ia: op,
+    consultar_registro_comercial: op,
+    outra: op,
+  });
+  const listas: string[][] = [];
+  const model = new MockLanguageModelV3({
+    doGenerate: async ({ tools }) => {
+      listas.push((tools ?? []).map((t) => t.name).sort());
+      if (listas.length === 1)
+        return chamar("abrir_recursos", { query: "revisar_operacao_ia, revisar_operacao_ia" });
+      return {
+        content: [{ type: "text", text: "fim" }],
+        finishReason: { unified: "stop", raw: undefined },
+        usage: uso,
+        warnings: [],
+      };
+    },
+  });
+  await generateText({ model, tools, prompt: "Retorno", stopWhen: stepCountIs(2) });
+  expect(listas[1]).toEqual([
+    "abrir_recursos",
+    "consultar_registro_comercial",
+    "revisar_operacao_ia",
+  ]);
+  expect(executar).not.toHaveBeenCalled();
+  expect(
+    recursosDaConversa({ consultar_registro_comercial: op }).abrir_recursos?.description,
+  ).not.toContain("revisar_operacao_ia");
+});

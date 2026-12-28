@@ -1,4 +1,5 @@
 import "server-only";
+import { rotuloDoMotivoDePerda } from "@/lib/schemas/leads";
 import { motivosDoFunil, opcoesDeMotivoDePerda } from "@/lib/leads/motivos-de-perda-do-funil";
 import { randomUUID } from "node:crypto";
 import { listarMarcadores } from "@/lib/operacao/marcadores-e-time";
@@ -176,6 +177,9 @@ export async function lerAlvo(c: ContextoPlano, origem: AlvoRegistro["origem"], 
       responsavel: dono,
       valor_centavos: n.value_cents,
       moeda: n.currency,
+      ...(n.status === "open" && {
+        motivos_de_perda: motivos.map((valor) => ({ valor, nome: rotuloDoMotivoDePerda(valor) })),
+      }),
     },
   };
 }

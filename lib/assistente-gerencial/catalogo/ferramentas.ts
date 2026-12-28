@@ -11,7 +11,7 @@ import {
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { tool } from "@/lib/agent-engine/edge/llm/run-model-call";
-import { catalogoDoOperador } from "./catalogo-do-operador";
+import { descobrirCatalogo } from "./catalogo-do-operador";
 import { reunirGrupos } from "./grupos-do-objetivo";
 import {
   incluirAjustesRevisados,
@@ -620,10 +620,16 @@ export function ferramentasDaConta({
         "Descobre quais operações podem ser combinadas na revisão da conta atual, inclusive de outras telas. Retorna tela, efeito e equivalência MCP quando existe. Consulta somente.",
       inputSchema: z.strictObject({}),
       execute: async () => {
-        const operacoes = await catalogoDoOperador({ org, usuario: usuario, requestId });
+        const { operacoes, empresa } = await descobrirCatalogo({ org, usuario, requestId });
         fontes.add("operacoes_da_conta");
         marcarLeitura();
         const resultado = {
+          ...(empresa.length > 0 && {
+            empresa: {
+              operacoes: empresa,
+              ...(podePropor && { preparar_com: "preparar_operacoes_da_empresa" }),
+            },
+          }),
           operacoes: podePropor
             ? operacoes
             : operacoes.map(({ id, operacao, tela, efeito }) => ({ id, operacao, tela, efeito })),
@@ -637,7 +643,7 @@ export function ferramentasDaConta({
       ? {
           revisar_operacao_ia: tool({
             description:
-              "Prepara uma única mudança de atendimento, retorno, inscrição ou proposta para confirmação humana.",
+              "Prepara uma mudança de atendimento. Para sugerir_reativacao use a referência do negócio aberto de consultar_registro_comercial. Para agendar_retorno, cancelar_retorno ou iniciar_fluxo use a referência do contato dessa consulta. Para um prazo relativo a agora informe em_horas e deixe quando como null. Para cancelar ou inscrever, consulte também retornos ou fluxos em consultar_operacao_ia.",
             inputSchema: z.strictObject({ pedido: pedidoOperacao }),
             execute: async ({ pedido }) => {
               const ordem = ++pedidosDePlano;
@@ -686,7 +692,7 @@ export function ferramentasDaConta({
           }),
           revisar_registro_comercial: tool({
             description:
-              "Prepara uma alteração comercial por referência para confirmação individual. Não executa.",
+              "Prepara uma alteração comercial por referência para confirmação individual. Para encerrar como perdido use o valor de motivos_de_perda correspondente ao motivo informado pela pessoa. Se faltar ou houver dúvida, pergunte. Para retomar um negócio perdido use retomar_negocio.",
             inputSchema: z.strictObject({ pedido: ajusteRegistro }),
             execute: async ({ pedido }) => {
               const ordem = ++pedidosDePlano;
@@ -999,7 +1005,7 @@ export function ferramentasDaConta({
           }),
           preparar_objetivo: tool({
             description:
-              "Para ações independentes de áreas diferentes inclua também metas (mesmas regras de revisar_meta_mensal) e operacoes (ações de revisar_operacao) na mesma chamada. Prepara cadastros, alterações comerciais, tarefas, materiais, memória, vínculos de IA, roteadores, repasses e campanhas. Inclua TODOS os grupos comerciais em grupos_comerciais numa só chamada. Se os passos, destinos ou prazos diferem entre clientes, use um grupo por público distinto. Conte os grupos antes de propor. Cada contato aparece em um único grupo. Para vincular uma tarefa ao cartão existente sem criá-lo ou movê-lo, use usar_negocio com o funil antes da tarefa. Em tarefa, para_vendedor=true usa o vendedor do cartão anterior de cada contato. Para pessoa indicada use responsavel com nome exato, sem para_vendedor. Para si omita ambos. Consulte primeiro os registros e produtos. Para mover um negócio use um grupo por nomes do contato e passo mover_negocio, com funil e etapa de destino. O servidor confere se há só um negócio aberto da pessoa no funil, sem exigir título. Para corrigir telefone, e-mail ou nome de preferência use o público do grupo por nomes com uma única pessoa e passos com tipo tratamento, campo phone_number, email ou display_name e depois igual ao valor informado na mensagem, com telefone internacional. Para vários campos do mesmo contato inclua um passo por campo no mesmo grupo. Para homônimos use cadastro com nome e email. A troca do e-mail que distingue homônimos exige a ficha. Em pessoas, se_ausente=cadastrar só com pedido explícito. Use null para blocos não solicitados. Criação de agente, fluxo ou regra usa preparar_implantacao. Para tarefa por entrada específica use propor_rotina com tarefa_de_entrada. Não grava.",
+              "Para diagnostico_comercial ou sugerir_campo use somente a referencia de consultar_oportunidade nesta resposta (fonte diagnostico ou campos, respectivamente). A consulta de registro comercial não fornece essa referência. Para ações independentes de áreas diferentes inclua também metas (mesmas regras de revisar_meta_mensal) e operacoes (ações de revisar_operacao) na mesma chamada. Para roteadores use as palavras exatas do pedido na descrição de cada intenção e nos exemplos, sem inventar condições. Prepara cadastros, alterações comerciais, tarefas, materiais, memória, vínculos de IA, roteadores, repasses e campanhas. Inclua TODOS os grupos comerciais em grupos_comerciais numa só chamada. Se os passos, destinos ou prazos diferem entre clientes, use um grupo por público distinto. Conte os grupos antes de propor. Cada contato aparece em um único grupo. Para vincular uma tarefa ao cartão existente sem criá-lo ou movê-lo, use usar_negocio com o funil antes da tarefa. Em tarefa, para_vendedor=true usa o vendedor do cartão anterior de cada contato. Para pessoa indicada use responsavel com nome exato, sem para_vendedor. Para si omita ambos. Consulte primeiro os registros e produtos. Para mover um negócio use um grupo por nomes do contato e passo mover_negocio, com funil e etapa de destino. O servidor confere se há só um negócio aberto da pessoa no funil, sem exigir título. Para corrigir telefone, e-mail ou nome de preferência use o público do grupo por nomes com uma única pessoa e passos com tipo tratamento, campo phone_number, email ou display_name e depois igual ao valor informado na mensagem, com telefone internacional. Para vários campos do mesmo contato inclua um passo por campo no mesmo grupo. Para homônimos use cadastro com nome e email. A troca do e-mail que distingue homônimos exige a ficha. Em pessoas, se_ausente=cadastrar só com pedido explícito. Use null para blocos não solicitados. Criação de agente, fluxo ou regra usa preparar_implantacao. Para tarefa por entrada específica use propor_rotina com tarefa_de_entrada. Não grava.",
             inputSchema: objetivoPorGrupos,
             execute: async (pedido) => {
               const ordem = ++pedidosDePlano;

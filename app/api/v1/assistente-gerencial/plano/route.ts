@@ -1,3 +1,5 @@
+import { resultadoDoPlano, resultadoSimples } from "@/lib/assistente-gerencial/resultado-do-pedido";
+import { guardaProgresso } from "@/lib/assistente-gerencial/janelas-do-plano";
 import {
   limiteArquivo,
   validarArquivo,
@@ -92,11 +94,10 @@ export async function POST(req: Request) {
       ...(documento && { arquivo: documento }),
     };
 
-    const persistir =
-      !!plano.dados.jornada || !!plano.dados.catalogo || plano.dados.passos.length > 1;
+    const persistir = guardaProgresso(plano.dados);
     if (acao === "encerrar") {
       if (persistir) await cancelarPlano(c, plano.dados.id, plano);
-      return ok({ encerrado: true }, { requestId });
+      return ok({ encerrado: true }, { requestId, meta: resultadoSimples("interrompido") });
     }
     const resultado = persistir
       ? await avancarPersistido(c, plano, acao === "confirmar", req.url, outras)
@@ -105,7 +106,7 @@ export async function POST(req: Request) {
       resultado.dados.conferidos.length === resultado.dados.passos.length
         ? await conferirResultado(c, resultado)
         : undefined;
-    return ok(resultado, { requestId, ...(saldo && { meta: { saldo } }) });
+    return ok(resultado, { requestId, meta: resultadoDoPlano(resultado, saldo) });
   } catch (e) {
     if (e instanceof Impedimento) return fail("conflict", e.message, 409, { requestId });
     return fail("internal_error", incerto, 500, { requestId });

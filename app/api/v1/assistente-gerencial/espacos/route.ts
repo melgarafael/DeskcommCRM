@@ -1,3 +1,4 @@
+import { resultadoSimples } from "@/lib/assistente-gerencial/resultado-do-pedido";
 import { lerCorpoComTeto } from "@/lib/api/corpo-com-teto";
 import { falhaDoAssistente } from "@/lib/assistente-gerencial/falha";
 import { audit } from "@/lib/audit";
@@ -49,5 +50,5 @@ export async function POST(req: NextRequest) {
     });
   return error || !data
     ? fail("studio_save_failed", "Não foi possível salvar o espaço.", 503, { requestId })
-    : ok(data, { requestId, status: 201 });
+    : ok(data, { requestId, status: 201, meta: resultadoSimples("aceito") });
 }

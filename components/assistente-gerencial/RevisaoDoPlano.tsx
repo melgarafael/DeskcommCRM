@@ -1,4 +1,9 @@
 "use client";
+import { interna } from "@/lib/assistente-gerencial/empresa/internas-schema";
+import { ResumoInterno } from "./ResumoInterno";
+import { rotuloDoTipo, sufixoDaUnidade } from "@/lib/catalogo/servicos";
+import { impactoDaRotina } from "@/lib/assistente-gerencial/impacto-da-rotina";
+import { guardaProgresso, TAMANHO_DA_JANELA } from "@/lib/assistente-gerencial/janelas-do-plano";
 import { useLayoutEffect, useRef, useState } from "react";
 import { ResumoDoCatalogo, destinoDoCatalogo } from "./ResumoDoCatalogo";
 import { validarArquivo } from "@/lib/assistente-gerencial/catalogo/arquivo-da-inbox";
@@ -24,9 +29,314 @@ export type Revisao = {
   erro?: string;
 };
 
+import { destinosNativos } from "@/lib/assistente-gerencial/empresa/operacoes-schema";
+import { campos, telasDosAjustes } from "@/lib/assistente-gerencial/empresa/schema";
 function Resumo({ p, fuso, conferido }: { p: Passo; conferido: boolean; fuso: string }) {
   const t = useT();
   const tagIdioma = useTagDeIdioma();
+  if (p.tipo === "modelos_de_tarefas") {
+    const prioridade = {
+      low: t("Baixa"),
+      medium: t("Média"),
+      high: t("Alta"),
+      urgent: t("Urgente"),
+    };
+    return (
+      <div className="space-y-2">
+        <p>
+          {t(
+            "Salvar modelos para o vendedor do negócio. As tarefas só serão criadas ao aplicar o modelo.",
+          )}
+        </p>
+        {p.modelos.map((m) => (
+          <div key={m.id}>
+            <strong>{m.nome}</strong>
+            {m.passos.map((s, i) => (
+              <p key={i}>
+                {i + 1}. {s.titulo} · {t("Dias após aplicar")} {s.vence_em_dias} ·{" "}
+                {prioridade[s.prioridade]}
+              </p>
+            ))}
+          </div>
+        ))}
+      </div>
+    );
+  }
+  if (p.tipo === "operacao_empresa") {
+    const q = p.pedido;
+    if (interna(q))
+      return <ResumoInterno q={q} afetadas={p.afetadas} anterior={p.valor_anterior} />;
+    const papel = {
+      viewer: t("Leitor"),
+      manager: t("Gestor"),
+      agent: t("Atendente"),
+      ai_operator: t("Operador de IA"),
+    };
+    if (q.acao === "importar_empresas" || q.acao === "desfazer_importacao")
+      return (
+        <div className="break-words">
+          <strong>
+            {q.acao === "importar_empresas" ? t("Importar empresas") : t("Desfazer importação")} ·{" "}
+            {q.lote} · {p.quantidade}
+          </strong>
+          {q.acao === "importar_empresas" ? (
+            q.empresas.map((x) => (
+              <p key={x.cnpj}>
+                {x.nome} · {x.cnpj}
+              </p>
+            ))
+          ) : (
+            <>
+              <p>{t("As empresas abaixo serão excluídas.")}</p>
+              {p.afetadas?.map((x, i) => (
+                <p key={i}>{x}</p>
+              ))}
+            </>
+          )}
+        </div>
+      );
+    if (
+      q.acao === "meus_lembretes" ||
+      q.acao === "densidade_da_tela" ||
+      q.acao === "tipos_de_link" ||
+      q.acao === "prazo_de_etapa_parada"
+    ) {
+      const [titulo, valor] =
+        q.acao === "meus_lembretes"
+          ? [t("Meus lembretes de tarefa em minutos"), q.minutos]
+          : q.acao === "tipos_de_link"
+            ? [t("Substituir tipos de link da empresa"), q.tipos.join(", ")]
+            : q.acao === "densidade_da_tela"
+              ? [t("Densidade da tela da empresa"), q.densidade]
+              : [t("Dias na etapa parada, regra pausada") + " · " + q.regra, q.dias];
+      return (
+        <div className="break-words">
+          <strong>{titulo}</strong>
+          <p>
+            {p.valor_anterior} → {valor}
+          </p>
+        </div>
+      );
+    }
+    if (q.acao === "estado_alerta")
+      return (
+        <div className="break-words">
+          <strong>
+            {
+              {
+                ciente: t("Marcar ciência do alerta"),
+                resolver: t("Marcar alerta como resolvido"),
+                reabrir: t("Reabrir alerta"),
+              }[q.operacao]
+            }{" "}
+            · {q.titulo}
+          </strong>
+          <p>{t("A marcação altera apenas a central de alertas.")}</p>
+        </div>
+      );
+    if (q.acao === "criar_modelo_proposta")
+      return (
+        <div className="break-words">
+          <strong>
+            {t("Criar modelo ativo de proposta")} · {q.nome}
+          </strong>
+          <p>{t("Com itens e condições, sem envio a clientes.")}</p>
+          {q.secoes.map((s, i) => (
+            <div key={i}>
+              <strong>
+                {i + 1}. {s.titulo}
+              </strong>
+              <p className="whitespace-pre-wrap">{s.texto}</p>
+            </div>
+          ))}
+        </div>
+      );
+    if (q.acao === "cadastrar_pessoa")
+      return (
+        <div className="break-words">
+          <strong>
+            {t("Cadastrar pessoa na empresa")} · {q.nome}
+          </strong>
+          <p>{[q.empresa, q.cargo, q.departamento].filter(Boolean).join(" · ")}</p>
+          {q.decide && <p>{t("Participa da decisão de compra")}</p>}
+        </div>
+      );
+    if (q.acao === "ajustar_marca") {
+      const titulo = {
+        app_name: t("Nome da marca"),
+        accent_hex: t("Cor da marca"),
+        accent_dark_hex: t("Cor no tema escuro"),
+      };
+      return (
+        <div className="break-words">
+          <strong>{titulo[q.campo]}</strong>
+          <p>
+            {p.valor_anterior ?? t("Padrão da instalação")} → {q.valor ?? t("Padrão da instalação")}
+          </p>
+        </div>
+      );
+    }
+    if (q.acao === "acesso_da_equipe")
+      return (
+        <div className="break-words">
+          <strong>
+            {q.operacao === "revogar" ? t("Revogar acesso") : t("Reativar acesso")} · {q.pessoa}
+          </strong>
+          <p>{p.anterior && papel[p.anterior]}</p>
+          <p>
+            {q.operacao === "revogar"
+              ? t("Pode liberar conversas e deixar contatos pessoais sem responsável.")
+              : t("A pessoa volta a usar uma vaga com o papel indicado.")}
+          </p>
+        </div>
+      );
+    if (q.acao === "criar_cadencia")
+      return (
+        <div className="break-words">
+          <strong>
+            {t("Cadência em rascunho")} · {q.nome}
+          </strong>
+          <p>{t("Sem inscrições ou envios.")}</p>
+          <ol>
+            {q.passos.map((s, i) => (
+              <li key={i} className="mt-2 whitespace-pre-wrap">
+                {i + 1}.{" "}
+                {s.tipo === "espera" ? (
+                  <>
+                    {t("Aguardar")} {s.dias_uteis} {t("dias úteis")}
+                  </>
+                ) : s.tipo === "tarefa" ? (
+                  <>
+                    {t("Tarefa")} · {s.titulo} · {t("Prazo em dias")} {s.prazo_dias}
+                  </>
+                ) : (
+                  <>
+                    <strong>{s.assunto}</strong>
+                    {s.mesma_conversa && " · " + t("Na mesma conversa")}
+                    <p>{s.corpo}</p>
+                  </>
+                )}
+              </li>
+            ))}
+          </ol>
+        </div>
+      );
+    if (q.acao === "alterar_papel")
+      return (
+        <div>
+          <strong>
+            {t("Alterar papel na equipe")} · {q.pessoa}
+          </strong>
+          <p>
+            {p.anterior && papel[p.anterior]} → {papel[q.papel]}
+          </p>
+        </div>
+      );
+    if (q.acao === "criar_etapa")
+      return (
+        <div>
+          <strong>
+            {t("Criar etapa")} · {q.nome}
+          </strong>
+          <p>
+            {q.funil}
+            {q.horas !== null && " · " + q.horas + " h"}
+          </p>
+        </div>
+      );
+    const valor = (q.valor_centavos / 100).toLocaleString(undefined, {
+      style: "currency",
+      currency: q.moeda,
+    });
+    if (q.acao === "registrar_venda")
+      return (
+        <div>
+          <strong>
+            {t("Registrar venda")} · {valor}
+          </strong>
+          <p>
+            {q.negocio} · {q.dia}
+          </p>
+          <p>{t("Atualiza o valor do negócio. Não gera cobrança.")}</p>
+        </div>
+      );
+    return (
+      <div>
+        <strong>
+          {t("Cadastrar serviço")} · {q.nome} · {q.codigo}
+        </strong>
+        <p>
+          {valor} {t(sufixoDaUnidade(q.unidade) || "valor fechado")} · {t(rotuloDoTipo(q.tipo))}
+        </p>
+        {q.prazo_dias_uteis && (
+          <p>
+            {q.prazo_dias_uteis} {t("dias úteis")}
+          </p>
+        )}
+        <p>{t("Sem oferta automática pela IA.")}</p>
+      </div>
+    );
+  }
+  if (p.tipo === "etiqueta")
+    return (
+      <div>
+        <strong>
+          {p.modo === "criar" ? t("Criar etiqueta") : t("Reutilizar etiqueta sem alterar")} ·{" "}
+          {p.nome}
+        </strong>
+        {p.cor && <p>{p.cor}</p>}
+        <p>{t("Nenhum contato ou negócio será marcado.")}</p>
+      </div>
+    );
+  if (p.tipo === "aplicar_modelo") {
+    const prioridade = {
+      low: t("Baixa"),
+      medium: t("Média"),
+      high: t("Alta"),
+      urgent: t("Urgente"),
+    };
+    return (
+      <div className="space-y-2">
+        <strong>
+          {t("Aplicar modelo")} {p.nome} · {p.titulo} ({p.pessoa})
+        </strong>
+        <p>
+          {t("Criar tarefas e avisar o vendedor")} · {p.vendedor}
+        </p>
+        {p.tarefas.map((s, i) => (
+          <div key={i}>
+            <p>
+              {i + 1}. {s.titulo} · {t("Dias após aplicar")} {s.vence_em_dias} ·{" "}
+              {prioridade[s.prioridade]}
+            </p>
+            {s.descricao && <p>{s.descricao}</p>}
+          </div>
+        ))}
+      </div>
+    );
+  }
+  if (p.tipo === "ajuste") {
+    const exibir = (v: string | number | boolean | null) =>
+      v === null
+        ? t("Sem valor definido")
+        : typeof v === "boolean"
+          ? v
+            ? t("Ligado")
+            : t("Desligado")
+          : typeof v === "string"
+            ? v
+            : v.toLocaleString(tagIdioma);
+    return (
+      <div className="space-y-1">
+        <strong>{t("Configuração da empresa")}</strong>
+        {p.alteracoes.map((m) => (
+          <p key={m.campo}>
+            {t(campos[m.campo].titulo)} · {exibir(m.anterior)} → <strong>{exibir(m.valor)}</strong>
+          </p>
+        ))}
+      </div>
+    );
+  }
   if (p.tipo === "catalogo")
     return <ResumoDoCatalogo p={p.acao} fuso={fuso} conferido={conferido} />;
   if (p.tipo === "corrigir_vendedor")
@@ -230,6 +540,7 @@ export function RevisaoDoPlano({
     [ativa, contexto, encerrado],
   );
   const proximo = passos[conferidos.length];
+  const impactos = passos.map(impactoDaRotina);
   const seletor = useRef<HTMLInputElement>(null);
   const anexando =
     !incerto &&
@@ -340,7 +651,7 @@ export function RevisaoDoPlano({
   }
   async function encerrar() {
     if (!ativa || envio.current || encerrado) return;
-    if (!jornada && passos.length === 1 && !plano.dados.catalogo) {
+    if (!guardaProgresso(plano.dados)) {
       atualizar({ ...revisao, encerrado: true });
       return;
     }
@@ -380,6 +691,9 @@ export function RevisaoDoPlano({
       aria-label={t("Plano do assistente")}
       className="mt-2 min-w-0 rounded-xl border border-border p-2 text-sm break-words"
     >
+      {plano.dados.studio && (
+        <p className="text-sm font-medium">{t("Proposta a partir do mapa salvo")}</p>
+      )}
       {plano.dados.revisoes_do_pedido && (
         <p className="font-medium">
           {t("Revisão deste pedido")} · {plano.dados.revisoes_do_pedido.indexOf(plano.dados.id) + 1}
@@ -442,6 +756,12 @@ export function RevisaoDoPlano({
         {jornada ? t("Passos desta parte") : t("Passos conferidos")} · {conferidos.length}/
         {passos.length}
       </p>
+      {passos.length > TAMANHO_DA_JANELA && proximo && (
+        <p role="status">
+          {t("Grupo em revisão")} · {Math.floor(conferidos.length / TAMANHO_DA_JANELA) + 1}/
+          {Math.ceil(passos.length / TAMANHO_DA_JANELA)}
+        </p>
+      )}
       {conjunto && (
         <p className="mt-1 text-xs text-text-muted">
           {cabe
@@ -451,7 +771,7 @@ export function RevisaoDoPlano({
             : t("O pedido é grande. Cada revisão será salva separadamente quando você a iniciar.")}
         </p>
       )}
-      {!conjunto && (jornada || passos.length > 1) && !encerrado && proximo && (
+      {!conjunto && guardaProgresso(plano.dados) && !encerrado && proximo && (
         <p className="mt-1 text-xs text-text-muted">
           {t(
             "Ao confirmar o primeiro passo, você pode continuar em Revisões salvas por sete dias.",
@@ -481,6 +801,37 @@ export function RevisaoDoPlano({
         passos.some((p) => p.tipo === "implantacao" && p.conteudo.recurso !== "funil") && (
           <DependenciasDaEmpresa estado={plano.dados.dependencias} />
         )}
+      {impactos.some(Boolean) && !encerrado && (
+        <div className="my-2 space-y-1 text-xs">
+          <p>
+            {t(
+              "Após ativar, cada novo evento que atender às condições poderá disparar a regra, mesmo com a conversa fechada. Eventos fora do filtro ficam de fora. A revisão não define um limite total de disparos.",
+            )}
+          </p>
+          {impactos.includes("ativar") ? (
+            <p>
+              {t(
+                "A ativação autoriza as próximas execuções dentro dessas condições. Para interromper novos disparos, pause a regra.",
+              )}
+            </p>
+          ) : impactos.includes("acompanhar") ? (
+            <p>
+              {t(
+                "Confira canal, destinatários e etapas antes de ativar. Mensagens e IA podem gerar cobranças por execução conforme o provedor.",
+              )}
+            </p>
+          ) : (
+            <p>
+              {t(
+                "Ação interna, sem mensagem ao cliente. A ativação exige uma confirmação separada.",
+              )}
+            </p>
+          )}
+          {!proximo && revisao.saldo === "conferido" && !impactos.includes("ativar") && (
+            <p>{t("O rascunho foi conferido. Esta revisão não ativa a rotina.")}</p>
+          )}
+        </div>
+      )}
       <ol className="divide-y divide-border">
         {passos.map((p, i) => (
           <li className="py-2" key={i}>
@@ -522,44 +873,62 @@ export function RevisaoDoPlano({
                 className="underline"
                 prefetch={false}
                 href={
-                  p.tipo === "catalogo"
-                    ? destinoDoCatalogo(p.acao, conferidos[i].id)
-                    : p.tipo === "corrigir_vendedor"
-                      ? "/app/pipelines/" + p.prova.funil
-                      : p.tipo === "reservar"
-                        ? "/app/agenda"
-                        : p.tipo === "nota_interna" || p.tipo === "setor_da_conversa"
-                          ? "/app/inbox?id=" + p.id
-                          : p.tipo === "tarefa" && p.responsavel
-                            ? "/app/tasks?assigned_to=" + p.responsavel.id
-                            : p.tipo === "implantacao"
-                              ? caminhoRecurso(p)
-                              : p.tipo === "regra"
-                                ? "/app/webhooks/automacoes/" + p.id
-                                : p.tipo === "negocio"
-                                  ? "/app/pipelines/" + p.funil.id
-                                  : "/app/tasks?assigned_to=me"
+                  p.tipo === "operacao_empresa"
+                    ? destinosNativos[p.pedido.acao]
+                    : p.tipo === "etiqueta"
+                      ? "/app/settings/tags"
+                      : p.tipo === "aplicar_modelo"
+                        ? "/app/leads/" + p.negocio
+                        : p.tipo === "modelos_de_tarefas"
+                          ? "/app/tasks/planos"
+                          : p.tipo === "ajuste"
+                            ? telasDosAjustes[p.grupo]
+                            : p.tipo === "catalogo"
+                              ? destinoDoCatalogo(p.acao, conferidos[i].id)
+                              : p.tipo === "corrigir_vendedor"
+                                ? "/app/pipelines/" + p.prova.funil
+                                : p.tipo === "reservar"
+                                  ? "/app/agenda"
+                                  : p.tipo === "nota_interna" || p.tipo === "setor_da_conversa"
+                                    ? "/app/inbox?id=" + p.id
+                                    : p.tipo === "tarefa" && p.responsavel
+                                      ? "/app/tasks?assigned_to=" + p.responsavel.id
+                                      : p.tipo === "implantacao"
+                                        ? caminhoRecurso(p)
+                                        : p.tipo === "regra"
+                                          ? "/app/webhooks/automacoes/" + p.id
+                                          : p.tipo === "negocio"
+                                            ? "/app/pipelines/" + p.funil.id
+                                            : "/app/tasks?assigned_to=me"
                 }
               >
-                {p.tipo === "catalogo"
+                {p.tipo === "operacao_empresa" ||
+                p.tipo === "etiqueta" ||
+                p.tipo === "aplicar_modelo"
                   ? t("Abrir registro")
-                  : p.tipo === "corrigir_vendedor"
-                    ? t("Abrir funil")
-                    : p.tipo === "reservar"
-                      ? t("Abrir Agenda")
-                      : p.tipo === "nota_interna" || p.tipo === "setor_da_conversa"
-                        ? t("Abrir conversa")
-                        : p.tipo === "tarefa" && p.responsavel
-                          ? t("Abrir tarefas")
-                          : p.tipo === "implantacao"
-                            ? t("Abrir configuração")
-                            : p.tipo === "regra"
-                              ? p.ativa
-                                ? t("Regra ativa")
-                                : t("Regra pausada")
-                              : p.tipo === "negocio"
-                                ? t("Abrir funil")
-                                : t("Ver minhas tarefas")}{" "}
+                  : p.tipo === "modelos_de_tarefas"
+                    ? t("Abrir modelos")
+                    : p.tipo === "ajuste"
+                      ? t("Abrir configuração")
+                      : p.tipo === "catalogo"
+                        ? t("Abrir registro")
+                        : p.tipo === "corrigir_vendedor"
+                          ? t("Abrir funil")
+                          : p.tipo === "reservar"
+                            ? t("Abrir Agenda")
+                            : p.tipo === "nota_interna" || p.tipo === "setor_da_conversa"
+                              ? t("Abrir conversa")
+                              : p.tipo === "tarefa" && p.responsavel
+                                ? t("Abrir tarefas")
+                                : p.tipo === "implantacao"
+                                  ? t("Abrir configuração")
+                                  : p.tipo === "regra"
+                                    ? p.ativa
+                                      ? t("Regra ativa")
+                                      : t("Regra pausada")
+                                    : p.tipo === "negocio"
+                                      ? t("Abrir funil")
+                                      : t("Ver minhas tarefas")}{" "}
                 · {conferidos[i].id.slice(0, 8)}
               </Link>
             )}

@@ -1,3 +1,4 @@
+import { guardaProgresso } from "@/lib/assistente-gerencial/janelas-do-plano";
 import "server-only";
 import { correspondeAoRecibo, idDaContinuacao, proximaParte } from "./coordenar-jornada";
 import { query, queryOne } from "@/lib/db";
@@ -138,10 +139,7 @@ async function salvarConjunto(c: ContextoPlano, p: Plano, outras: Plano[]) {
 }
 
 async function iniciar(c: ContextoPlano, p: Plano) {
-  if (
-    !planoValido(p, c.org, c.usuario) ||
-    (!p.dados.jornada && !p.dados.catalogo && p.dados.passos.length < 2)
-  )
+  if (!planoValido(p, c.org, c.usuario) || !guardaProgresso(p.dados))
     throw new Impedimento(indisponivel);
   if (p.dados.conferidos.length) return;
   await query(
@@ -234,7 +232,7 @@ export async function cancelarPlano(c: ContextoPlano, id: string, primeira?: Pla
     if (
       primeira.dados.id !== id ||
       !planoValido(primeira, c.org, c.usuario) ||
-      (!primeira.dados.jornada && !primeira.dados.catalogo && primeira.dados.passos.length < 2)
+      !guardaProgresso(primeira.dados)
     )
       throw new Impedimento(indisponivel);
     // Antes do primeiro aceite, basta invalidar o ID para as outras abas.
@@ -274,10 +272,7 @@ export async function avancarPersistido(
   origem: string,
   outras?: Plano[],
 ) {
-  if (
-    !planoValido(p, c.org, c.usuario) ||
-    (!p.dados.jornada && !p.dados.catalogo && p.dados.passos.length < 2)
-  )
+  if (!planoValido(p, c.org, c.usuario) || !guardaProgresso(p.dados))
     throw new Impedimento(indisponivel);
   // Uma primeira confirmação recusada não pode deixar uma revisão fantasma na lista.
   const primeira = confirmar && p.dados.conferidos.length === 0;
@@ -317,7 +312,16 @@ export async function avancarPersistido(
 function permiteRecuperar(p: Plano) {
   const passo = p.dados.passos[p.dados.conferidos.length];
   const alvo = passo?.tipo === "catalogo" ? passo.acao : passo;
-  return alvo?.tipo === "negocio" || alvo?.tipo === "tarefa" || alvo?.tipo === "rascunho";
+  return (
+    passo?.tipo === "modelos_de_tarefas" ||
+    passo?.tipo === "etiqueta" ||
+    passo?.tipo === "aplicar_modelo" ||
+    passo?.tipo === "ajuste" ||
+    passo?.tipo === "implantacao" ||
+    alvo?.tipo === "negocio" ||
+    alvo?.tipo === "tarefa" ||
+    alvo?.tipo === "rascunho"
+  );
 }
 
 async function relerPasso(c: ContextoPlano, p: Plano) {

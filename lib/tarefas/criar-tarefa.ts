@@ -61,6 +61,8 @@ export type AtribuicaoDaTarefa =
   | { exato: string | null };
 
 export interface PedidoDeTarefa {
+  /** Adia auditoria e push quando o chamador agrupa várias tarefas numa transação. */
+  aposCommit?: (efeito: () => Promise<void>) => void;
   /** Identidade estável da criação avulsa na fila, calculada pelo executor. */
   idDaAcao?: string;
   organizationId: string;
@@ -299,7 +301,7 @@ const SQL_DO_ANEXO = `update crm_tasks
     and organization_id = $2`;
 
 /** A porta `Db` sobre o cliente de uma transação — o mesmo contrato, sem abrir outra conexão. */
-function portaDoCliente(client: pg.PoolClient): Db {
+export function portaDoCliente(client: pg.PoolClient): Db {
   const porta: Db = {
     async query<T>(sql: string, parametros: readonly unknown[] = []): Promise<T[]> {
       const resultado = await client.query(sql, parametros as unknown[]);
@@ -608,25 +610,29 @@ export async function criarTarefaInterna(
   // Fire-and-forget quanto a erro: perder o audit ou o push não pode desfazer a
   // tarefa que já existe (lei do CLAUDE.md §Audit log — mesma razão dos crons
   // que só auditam quando há efeito).
-  await audit({
-    action: "crm_task.created",
-    resourceType: "crm_task",
-    resourceId: tarefaId,
-    organizationId: pedido.organizationId,
-    metadata: {
-      origem: pedido.origem,
-      lead_id: lead?.id ?? null,
-      contact_id: contactId,
-      assigned_to: assignedTo,
-      prioridade: pedido.prioridade,
-      vence_em_dias: pedido.venceEmDias ?? null,
-      // "Nasceu sem prazo" tem de sobrar no audit: é a consequência de um campo
-      // do card vazio, e o motivo é o que explica a tarefa sem data na lista.
-      ...(pedido.prazoMotivo ? { sem_prazo: pedido.prazoMotivo } : {}),
-      ...(pedido.plano ? { plano_id: pedido.plano.id, plano_passo: pedido.plano.passo } : {}),
-    },
-    ...(pedido.requestId ? { requestId: pedido.requestId } : {}),
-  });
+  const auditar = async () => {
+    await audit({
+      action: "crm_task.created",
+      resourceType: "crm_task",
+      resourceId: tarefaId,
+      organizationId: pedido.organizationId,
+      metadata: {
+        origem: pedido.origem,
+        lead_id: lead?.id ?? null,
+        contact_id: contactId,
+        assigned_to: assignedTo,
+        prioridade: pedido.prioridade,
+        vence_em_dias: pedido.venceEmDias ?? null,
+        // "Nasceu sem prazo" tem de sobrar no audit: é a consequência de um campo
+        // do card vazio, e o motivo é o que explica a tarefa sem data na lista.
+        ...(pedido.prazoMotivo ? { sem_prazo: pedido.prazoMotivo } : {}),
+        ...(pedido.plano ? { plano_id: pedido.plano.id, plano_passo: pedido.plano.passo } : {}),
+      },
+      ...(pedido.requestId ? { requestId: pedido.requestId } : {}),
+    });
+  };
+  if (pedido.aposCommit) pedido.aposCommit(auditar);
+  else await auditar();
 
   // O LAÇO DE RETORNO (#1540): a tarefa automática entra na linha do tempo do
   // negócio do MESMO jeito que a criada pela tela (`POST /api/v1/tasks` →
@@ -649,23 +655,26 @@ export async function criarTarefaInterna(
     actor: { type: "webhook_source", id: pedido.origem },
   });
 
-  if (assignedTo) {
-    try {
-      await enviarPushAoUsuario(pedido.organizationId, assignedTo, {
-        title: "Nova tarefa",
-        body: truncar(titulo),
-        tag: `task:${tarefaId}`,
-        href: HREF_MINHAS_TAREFAS,
-      });
-    } catch (err) {
-      logger.warn("task_push_failed", {
-        organization_id: pedido.organizationId,
-        task_id: tarefaId,
-        error: err instanceof Error ? err.message : String(err),
-      });
+  const avisar = async () => {
+    if (assignedTo) {
+      try {
+        await enviarPushAoUsuario(pedido.organizationId, assignedTo, {
+          title: "Nova tarefa",
+          body: truncar(titulo),
+          tag: `task:${tarefaId}`,
+          href: HREF_MINHAS_TAREFAS,
+        });
+      } catch (err) {
+        logger.warn("task_push_failed", {
+          organization_id: pedido.organizationId,
+          task_id: tarefaId,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
     }
-  }
-
+  };
+  if (pedido.aposCommit) pedido.aposCommit(avisar);
+  else await avisar();
   return { ok: true, tarefa_id: tarefaId, assigned_to: assignedTo };
 }
 

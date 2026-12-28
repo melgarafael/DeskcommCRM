@@ -22,7 +22,18 @@ const filtroDaParte = z.strictObject({
 const parte = z.strictObject({
   resultado: resumo,
   filtro: filtroDaParte.nullable().optional(),
-  via: z.enum(["implantacao", "operacao", "rotina", "catalogo", "correcao"]),
+  via: z.enum([
+    "operacoes_empresa",
+    "etiquetas",
+    "aplicacao",
+    "modelos",
+    "ajustes",
+    "implantacao",
+    "operacao",
+    "rotina",
+    "catalogo",
+    "correcao",
+  ]),
 });
 export const ajusteDeJornada = z.strictObject({ motivo: resumo, requisito: parte });
 export type AjusteDeJornada = z.infer<typeof ajusteDeJornada>;

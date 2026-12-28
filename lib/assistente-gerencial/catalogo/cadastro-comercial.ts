@@ -5,6 +5,7 @@ import { NextRequest } from "next/server";
 import { hashDoCorpo } from "@/lib/api/idempotency";
 import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { normalizeCnpj } from "@/lib/crm-b2b/normalize";
+import { moduloLigado } from "@/lib/instalacao/modulos";
 import { FILTRO_VAZIO } from "@/lib/campanhas/audiencia";
 import { lerModoDoCanal } from "@/lib/campanhas/conteudo-do-canal";
 import { POST as previaNativa } from "@/app/api/v1/campaigns/preview/route";
@@ -137,6 +138,8 @@ async function lerCondicoes(
         throw new Impedimento("Confira o modelo de mensagem na tela da campanha.");
     } else if (q.conexao || !q.assunto)
       throw new Impedimento("Confira o assunto da campanha de e-mail.");
+    if (q.canal === "email" && !(await moduloLigado(c.db, "campanha_por_email")))
+      throw new Impedimento("A campanha por e-mail está desligada nesta instalação.");
     if (q.base_legal === "legitimate_interest" && !q.referencia_lia)
       throw new Impedimento("Informe a referência da avaliação de legítimo interesse.");
     const previa = await previaNativa(

@@ -1,3 +1,4 @@
+import { resultadoDoPlano, resultadoSimples } from "@/lib/assistente-gerencial/resultado-do-pedido";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { lerCorpoComTeto } from "@/lib/api/corpo-com-teto";
@@ -30,15 +31,21 @@ async function atender(req: Request, escrita: boolean) {
     )
       return fail("conflict", "A organização mudou. Reabra a tela.", 409, { requestId });
     const c = { org, usuario: auth.user.id, requestId, db: await createClient() };
-    if (!escrita) return ok(await listarProgresso(c), { requestId });
+    if (!escrita)
+      return ok(await listarProgresso(c), { requestId, meta: resultadoSimples("consulta") });
     const corpo = await lerCorpoComTeto(req, 1024, { requestId, idioma });
     if (!corpo.ok) return corpo.response;
     const entrada = pedido.safeParse(await corpo.corpo.json().catch(() => null));
     if (!entrada.success) return fail("validation_failed", "Dados inválidos.", 422, { requestId });
-    if (entrada.data.acao === "retomar")
-      return ok(await retomarPlano(c, entrada.data.id), { requestId });
+    if (entrada.data.acao === "retomar") {
+      const atual = await retomarPlano(c, entrada.data.id);
+      return ok(atual, {
+        requestId,
+        meta: resultadoDoPlano(atual.plano, atual.saldo, atual.incerto),
+      });
+    }
     await cancelarPlano(c, entrada.data.id);
-    return ok({ encerrado: true }, { requestId });
+    return ok({ encerrado: true }, { requestId, meta: resultadoSimples("interrompido") });
   } catch (e) {
     if (e instanceof Impedimento) return fail("conflict", e.message, 409, { requestId });
     return fail("internal_error", "Não foi possível consultar as revisões salvas.", 500, {

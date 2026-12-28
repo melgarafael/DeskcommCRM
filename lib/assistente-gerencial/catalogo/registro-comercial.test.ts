@@ -491,6 +491,10 @@ it("impede referências inventadas, perda sem motivo, vínculo do principal e su
 });
 it("preserva a grafia do motivo do funil e verifica as opções de novo ao confirmar", async () => {
   banco.crm_pipelines![0]!.settings = { lost_reasons: ["Preço"] };
+  const leitura = await consultarRegistro(c, card, telas, new Map(), conversa);
+  expect(leitura).toMatchObject({
+    motivos_de_perda: [{ valor: "Preço", nome: "Preço" }, { valor: "other" }],
+  });
   const p = await preparar("encerrar_negocio");
   expect(p.dados.passos[0]).toMatchObject({ efeito: { motivo: "Preço" } });
   banco.crm_pipelines![0]!.settings = { lost_reasons: ["Prazo"] };

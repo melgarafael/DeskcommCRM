@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { GET as listarPessoas } from "@/app/api/v1/agenda/pessoas/route";
 import { alterarSchema, alterarTipoDeAgendamento } from "@/lib/agenda/tipos-de-agendamento";
-import { gradeConferida } from "../grade-do-operador";
+import { gradeConferida, vagasDaConversa } from "../grade-do-operador";
 import { requireRole } from "@/lib/auth/require-role";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -66,14 +66,7 @@ export async function consultarTipo(
     de,
     ate,
   });
-  return {
-    ...dados,
-    fuso: r.fusoDaRegra,
-    livres: r.slots
-      .slice(0, 30)
-      .map((s) => ({ inicio: s.inicio.toISOString(), fim: s.fim.toISOString() })),
-    parcial: r.slots.length > 30,
-  };
+  return { ...dados, ...vagasDaConversa(r) };
 }
 export async function proporResponsavel(c: ContextoPlano, nome: string, responsavel: string) {
   if (!(await catalogoDoOperador(c)).some((o) => o.id === "responsavel_do_tipo"))

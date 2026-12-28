@@ -1,4 +1,7 @@
 // @vitest-environment node
+import { resultadoDoPlano } from "./resultado-do-pedido";
+import { guardaProgresso, relerEmJanelas } from "./janelas-do-plano";
+import { impactoDaRotina } from "./impacto-da-rotina";
 import { randomUUID } from "node:crypto";
 import { beforeEach, it, vi, expect } from "vitest";
 import { evaluateConditions } from "@/lib/automation/conditions";
@@ -189,4 +192,100 @@ it("respeita a ordem das esperas, ações internas e mensagens", () => {
   ]);
   expect(g.edges).toHaveLength(5);
   expect(g.nodes[3]!.config).toMatchObject({ duration_ms: 86400000 });
+});
+
+it("apresenta uma revisão só, inclusive para referências cruzando a primeira janela", async () => {
+  const agentes = Array.from({ length: 13 }, (_, i) => agente("Atendimento " + i));
+  const plano = await prepararImplantacao(c, {
+    recursos: [...agentes, material, funil, fluxo, regra],
+  });
+  expect(plano.dados.passos).toHaveLength(17);
+  expect(plano.dados.passos.at(-2)).toMatchObject({
+    fluxo_id: plano.dados.passos[2]?.tipo === "implantacao" ? plano.dados.passos[2].id : "ausente",
+  });
+  expect(guardaProgresso(plano.dados)).toBe(true);
+  const primeiro = resultadoDoPlano(plano).resultado;
+  expect(primeiro).toMatchObject({ estado: "revisao", janela: 1, janelas: 2, conferidos: 0 });
+  expect(primeiro.itens.every((i) => i.efeito === "pendente")).toBe(true);
+  const recibos = plano.dados.passos.map((p) => ({
+    id: p.tipo === "implantacao" ? p.id : randomUUID(),
+    versao: new Date().toISOString(),
+  }));
+  const parcial = assinarPlano({ ...plano.dados, conferidos: recibos.slice(0, 12) });
+  expect(resultadoDoPlano(parcial, "conferido").resultado).toMatchObject({
+    estado: "parcial",
+    janela: 2,
+  });
+  expect(resultadoDoPlano(parcial, undefined, true).resultado.itens[12]?.efeito).toBe("incerto");
+  const final = assinarPlano({ ...plano.dados, conferidos: recibos });
+  expect(resultadoDoPlano(final, "conferido").resultado.itens.at(-1)?.efeito).toBe("pausada");
+  expect(impactoDaRotina(final.dados.passos.at(-1)!)).toBe("interno");
+  expect(resultadoDoPlano(final, "rever").resultado.estado).toBe("conferir");
+  expect(JSON.stringify(resultadoDoPlano(final, "conferido"))).not.toContain(plano.dados.usuario);
+  expect(() => assinarPlano({ ...plano.dados, conferidos: [...recibos, ...recibos] })).toThrow();
+  expect(() =>
+    assinarPlano({
+      ...plano.dados,
+      passos: [
+        ...plano.dados.passos,
+        {
+          tipo: "tarefa",
+          negocio: null,
+          titulo: "Tarefa",
+          contato: { id: randomUUID(), versao: new Date().toISOString(), nome: "Lia" },
+          prazo: new Date().toISOString(),
+        },
+      ],
+    }),
+  ).toThrow();
+});
+
+it("não perde itens no limite nem aceita uma duplicata na outra janela", () => {
+  const lista = Array.from({ length: 36 }, (_, i) => ({ ...fluxo, nome: "Rever " + i }));
+  expect(ordenarRecursos(lista)).toHaveLength(36);
+  expect(() => ordenarRecursos([...lista, agente("Outro")])).toThrow();
+  expect(() => ordenarRecursos([...lista.slice(0, 13), { ...fluxo, nome: " REVER 0 " }])).toThrow();
+});
+
+it("interrompe as leituras antes da próxima janela quando uma dependência muda", async () => {
+  const vistos: number[] = [];
+  await expect(
+    relerEmJanelas(
+      Array.from({ length: 20 }, (_, i) => i),
+      async (i) => {
+        vistos.push(i);
+        if (i === 11) throw Error("mudou");
+      },
+    ),
+  ).rejects.toThrow("mudou");
+  expect(vistos).toEqual(Array.from({ length: 12 }, (_, i) => i));
+});
+
+it("simula o evento compatível e recusa cada condição omitida antes de propor a rotina", async () => {
+  const p = await prepararImplantacao(c, { recursos: [funil, regra] });
+  const passo = p.dados.passos[1];
+  if (passo?.tipo !== "implantacao") throw Error("faltou a automação");
+  expect(passo.exclusoes_simuladas).toBe(3);
+  const { ensaiarFiltros } = await import("./simular-filtros");
+  const config = montarRegra(regra, null, passo.destino);
+  expect(() => ensaiarFiltros(regra, passo.destino, config.conditions)).not.toThrow();
+  if (!Array.isArray(config.conditions)) throw Error("esperava lista");
+  const filtros = config.conditions;
+  for (const i of filtros.keys()) {
+    expect(() =>
+      ensaiarFiltros(
+        regra,
+        passo.destino,
+        filtros.filter((_, j) => i !== j),
+      ),
+    ).toThrow(/simulação/);
+  }
+  const porTag = {
+    ...regra,
+    recorte: null,
+    evento: "contact.tag_added" as const,
+    efeito: { acao: "etiquetar" as const, etiqueta: "recebido" },
+  };
+  const tag = montarRegra(porTag, null, null);
+  expect(ensaiarFiltros(porTag, null, tag.conditions)).toBe(2);
 });

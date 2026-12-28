@@ -245,13 +245,17 @@ it.each(["O robô ficou quieto depois da Júlia", "Tava atendendo e de repente p
     vi.mocked(responderComIaDaEmpresa).mockImplementationOnce(async (params) => {
       expect(params.messages).toEqual([{ role: "user", content: relato }]);
       expect(Object.keys(params.tools ?? {}).sort()).toEqual([
+        "conferir_estrutura",
         "conferir_lembrete",
         "conferir_rotina",
+        "conferir_telas",
         "consultar_agenda_e_canais",
+        "consultar_areas",
         "consultar_atendimento",
         "consultar_clinica",
         "consultar_comercial",
         "consultar_configuracao_de_ia",
+        "consultar_etiquetas",
         "consultar_fila",
         "consultar_gestao_da_empresa",
         "consultar_implantacao",
@@ -261,6 +265,7 @@ it.each(["O robô ficou quieto depois da Júlia", "Tava atendendo e de repente p
         "consultar_operacao",
         "consultar_operacao_ia",
         "consultar_oportunidade",
+        "consultar_preferencias",
         "consultar_registro_comercial",
         "consultar_revisoes_salvas",
         "consultar_rotina_do_negocio",
@@ -377,7 +382,7 @@ it.each(["conversar", "orientar"])(
   async (modo) => {
     const abrir = modo === "conversar";
     const resumo = { revisoes_abertas: 1, revisoes_concluidas: 0 };
-    const plano = { dados: { id, org, usuario }, assinatura: "privado" };
+    const plano = revisaoDeTeste();
     vi.mocked(consultarRevisoesDaConversa).mockResolvedValueOnce({
       resumo,
       ...(abrir && { recuperada: { plano, incerto: true, alterados: [2] } }),
@@ -406,7 +411,7 @@ it.each(["conversar", "orientar"])(
 );
 
 it("propõe a implantação inteira pela conversa e não devolve o plano ao modelo", async () => {
-  const plano = { dados: { id, org, usuario }, assinatura: "privado" };
+  const plano = revisaoDeTeste();
   vi.mocked(prepararImplantacao).mockResolvedValueOnce(plano as never);
   const pedido = {
     recursos: [
@@ -471,6 +476,7 @@ it("oferece ao modelo uma ferramenta de preparação para cada operação recupe
     "preparar_agente",
     "preparar_vinculo_da_regra",
     "preparar_etiqueta_da_regra",
+    "preparar_operacoes_da_empresa",
     "preparar_retomada",
     "propor_publicacao",
     "propor_espera",
@@ -743,4 +749,24 @@ it("não troca a conferência que faltou por uma promessa em texto livre", async
   expect(data.resposta).not.toContain("Resolvi tudo");
   expect(data.resposta).toContain("Nenhuma nova ação");
   expect(data.plano).toBeUndefined();
+});
+
+it("compõe pedidos paralelos da mesma implantação em uma só revisão e confere o conjunto", async () => {
+  const preparar = vi.mocked(prepararImplantacao).mockResolvedValueOnce(revisaoDeTeste());
+  const segundo = { ...nomeFunil, nome: "Oficina secundária" };
+  vi.mocked(responderComIaDaEmpresa).mockImplementationOnce(async ({ tools }) => {
+    await Promise.all(
+      [nomeFunil, segundo].map((f) =>
+        tools!.preparar_implantacao!.execute!({ recursos: [f] }, ferramentas),
+      ),
+    );
+    return { result: { text: "" } } as never;
+  });
+  const { data, meta } = await (await pedir(pedidoComposto)).json();
+  expect(preparar).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ org, usuario }), {
+    recursos: [nomeFunil, segundo],
+  });
+  expect(conferirPedido).toHaveBeenCalledOnce();
+  expect(meta.resultado.estado).toBe("revisao");
+  expect(data.plano.dados.conferidos).toEqual([]);
 });

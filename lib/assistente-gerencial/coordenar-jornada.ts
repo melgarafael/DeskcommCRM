@@ -38,7 +38,7 @@ export function proximaParte({ dados }: Plano) {
     ...(p.tipo === "implantacao" ? { modo: p.modo } : {}),
     avisos: dados.conferidos[i]?.avisos?.length ?? 0,
   }));
-  return { jornada, efeitos };
+  return { jornada, efeitos, ...(dados.studio && { studio: dados.studio }) };
 }
 export type Continuacao = ReturnType<typeof proximaParte>;
 

@@ -6,9 +6,11 @@ import { MapaFerramentas } from "./MapaFerramentas";
 import { MapaSessaoProvider, useMapaSessao, type EspacoInicial } from "./MapaSessao";
 
 export function AssistenteEspacoVisual({
+  podePlanejar = false,
   espaco,
   sessao,
 }: {
+  podePlanejar?: boolean;
   espaco: EspacoInicial;
   sessao: SessaoDoEditor;
 }) {
@@ -18,18 +20,18 @@ export function AssistenteEspacoVisual({
       espaco={espaco}
       sessao={sessao}
     >
-      <Editor sessao={sessao} />
+      <Editor sessao={sessao} podePlanejar={podePlanejar} />
     </MapaSessaoProvider>
   );
 }
 
-function Editor({ sessao }: { sessao: SessaoDoEditor }) {
+function Editor({ sessao, podePlanejar }: { sessao: SessaoDoEditor; podePlanejar: boolean }) {
   const mapa = useMapaSessao();
   const base = projetarMapa({ nodes: mapa.nodes, edges: mapa.edges });
   return (
     <div className="relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-background">
       <CanvasMapaMental />
-      <MapaFerramentas />
+      <MapaFerramentas podePlanejar={podePlanejar} />
       <ChatDoEditor
         superficie="studio"
         id={mapa.idStudio}

@@ -1,3 +1,4 @@
+import { resultadoSimples } from "@/lib/assistente-gerencial/resultado-do-pedido";
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
@@ -72,7 +73,14 @@ export async function POST(req: NextRequest) {
       );
   }
   // A rota nativa valida os campos, exige crm_tasks, grava com idempotência e audita.
-  return criarTarefa(req);
+  const resposta = await criarTarefa(req);
+  if (resposta.status !== 201 || !resposta.body) return resposta;
+  const { data, meta } = await resposta.json();
+  return ok(data, {
+    requestId: resposta.headers.get("X-Request-Id") ?? requestId,
+    status: 201,
+    meta: { ...meta, ...resultadoSimples("aceito") },
+  });
 }
 
 const novoPrazo = z.strictObject({
@@ -121,7 +129,10 @@ export async function PATCH(req: NextRequest) {
       { id, due_date: novo },
       { anterior, versao },
     );
-    return ok({ id: task.id, versao: task.updated_at }, { requestId });
+    return ok(
+      { id: task.id, versao: task.updated_at },
+      { requestId, meta: resultadoSimples("aceito") },
+    );
   } catch (err) {
     if (err instanceof ApiError) {
       if (err.status === 404)

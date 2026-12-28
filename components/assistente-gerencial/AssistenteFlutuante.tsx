@@ -95,9 +95,13 @@ const BASE = `${ASSISTENTE_FLUTUANTE.distancia}px`;
 const ALTURA_DA_JANELA = `min(630px, calc(100dvh - ${BASE} - 5rem))`;
 
 export function AssistenteFlutuante({
+  esboco,
+  studio,
   organizacao,
   usuario,
 }: {
+  esboco?: () => string;
+  studio?: { id: string; versao: string };
   organizacao: string;
   usuario: string;
 }) {
@@ -264,7 +268,8 @@ export function AssistenteFlutuante({
       }>(
         "/api/v1/assistente-gerencial/conversa",
         {
-          modo: "conversar",
+          modo: esboco && !studio ? "orientar" : "conversar",
+          ...(studio && { studio }),
           ...(anterior ? { continuar_de: anterior } : {}),
           fuso_local: Intl.DateTimeFormat().resolvedOptions().timeZone,
           dia_local: diaLocalDoPrazo(new Date().toISOString()),
@@ -336,8 +341,8 @@ export function AssistenteFlutuante({
     if (mesmaTela && aberta && !ocupado && !texto && expiraEm) prepararSeguinte(id);
   }, [ultima, mesmaTela, aberta, ocupado, texto, expiraEm]);
 
-  if (pathname?.startsWith("/app/assistente/")) return null;
-  return (
+  if (!esboco && pathname?.startsWith("/app/assistente/")) return null;
+  const janela = (
     <>
       {aberta && (
         <section
@@ -382,7 +387,7 @@ export function AssistenteFlutuante({
                   conversar([]);
                   reiniciar((n) => n + 1);
                   expirar(null);
-                  escrever("");
+                  escrever(esboco?.() ?? "");
                   avisar("");
                   campo.current?.focus();
                 }}
@@ -557,7 +562,10 @@ export function AssistenteFlutuante({
                                         revisao.plano.dados.revisoes_do_pedido?.includes(
                                           item.revisao.plano.dados.id,
                                         )
-                                      ? { ...item, revisao: { ...item.revisao, saldo: undefined } }
+                                      ? {
+                                          ...item,
+                                          revisao: { ...item.revisao, saldo: undefined },
+                                        }
                                       : item,
                                 ),
                               )
@@ -739,6 +747,15 @@ export function AssistenteFlutuante({
                 onSubmit={enviar}
                 className="rounded-2xl border border-border bg-card px-3 py-2 shadow-lg sm:px-4 sm:py-3"
               >
+                {esboco && (
+                  <p className="mb-2 text-xs text-text-muted">
+                    {studio
+                      ? t(
+                          "Apenas os títulos abaixo entram como referência. Descreva o que deseja configurar.",
+                        )
+                      : t("Salve o mapa para preparar mudanças. Por enquanto, posso orientar.")}
+                  </p>
+                )}
                 <textarea
                   ref={campo}
                   aria-label={t("Pedido para a IA")}
@@ -771,11 +788,17 @@ export function AssistenteFlutuante({
           </div>
         </section>
       )}
+    </>
+  );
+  return (
+    <>
+      {esboco && aberta ? createPortal(janela, document.body) : janela}
       {/* `z-40`, o andar da barra de abas: a conversa em tela cheia do celular
           (`z-[45]`, InboxLayout) cobre o botão como cobre a barra, e o composer
           e a última bolha ficam livres; diálogos e gavetas (`z-50`) também.
           Ali a entrada é a da vaga na barra da conversa (`VagaDoAssistente`). */}
-      {vaga &&
+      {!esboco &&
+        vaga &&
         createPortal(
           <Button
             type="button"
@@ -792,31 +815,54 @@ export function AssistenteFlutuante({
           </Button>,
           vaga,
         )}
-      <div
-        ref={ancora}
-        style={{ bottom: ASSISTENTE_FLUTUANTE.distancia }}
-        className="fixed right-4 z-40 flex md:right-6"
-      >
+      {esboco ? (
         <Button
-          ref={botao}
+          variant="outline"
+          size="sm"
           type="button"
-          variant={aberta ? "secondary" : "primary"}
+          ref={botao}
           aria-expanded={aberta}
           aria-controls="conversa-global-operador"
-          aria-label={aberta ? t("Fechar Assistente do CRM") : t("Abrir Assistente do CRM")}
-          onClick={aberta ? fechar : abrir}
-          className={`h-11 rounded-full shadow-md ${ampliada ? "invisible" : ""} ${aberta ? "w-11 p-0" : "px-3"}`}
+          className="shrink-0 bg-surface"
+          onClick={(e) => {
+            if (aberta) {
+              fechar();
+              return;
+            }
+            if (!texto && !historico.length) escrever(esboco());
+            abrir(e);
+          }}
         >
-          {aberta ? (
-            <X size={20} />
-          ) : (
-            <>
-              <Robot size={20} />
-              <span className="hidden sm:inline">{t("Assistente do CRM")}</span>
-            </>
-          )}
+          <Robot size={16} />
+          {t("Planejar no CRM")}
         </Button>
-      </div>
+      ) : (
+        <div
+          ref={ancora}
+          style={{ bottom: ASSISTENTE_FLUTUANTE.distancia }}
+          className="fixed right-4 z-40 flex md:right-6"
+        >
+          <Button
+            ref={botao}
+            type="button"
+            variant={aberta ? "secondary" : "primary"}
+            aria-expanded={aberta}
+            aria-controls="conversa-global-operador"
+            aria-label={aberta ? t("Fechar Assistente do CRM") : t("Abrir Assistente do CRM")}
+            onClick={aberta ? fechar : abrir}
+            className={`h-11 rounded-full shadow-md ${ampliada ? "invisible" : ""} ${aberta ? "w-11 p-0" : "px-3"}`}
+          >
+            {aberta ? (
+              <X size={20} />
+            ) : (
+              <>
+                <Robot size={20} />
+                <span className="hidden sm:inline">{t("Assistente do CRM")}</span>
+              </>
+            )}
+          </Button>
+        </div>
+      )}
     </>
   );
 }

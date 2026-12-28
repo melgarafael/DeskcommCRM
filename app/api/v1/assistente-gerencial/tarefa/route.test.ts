@@ -67,3 +67,11 @@ it("delega a mesma confirmação à rota nativa, inclusive a chave de repetiçã
   expect((await POST(r)).status).toBe(201);
   expect(nativa).toHaveBeenCalledExactlyOnceWith(r);
 });
+
+it("preserva o retorno da criação sem confundir aceite com releitura", async () => {
+  const data = { task: { id: lead_id } };
+  vi.mocked(nativa).mockResolvedValueOnce(Response.json({ data }, { status: 201 }));
+  const resposta = await POST(req());
+  expect(resposta.status).toBe(201);
+  expect(await resposta.json()).toEqual({ data, meta: { resultado: { estado: "aceito" } } });
+});

@@ -1,3 +1,4 @@
+import { resultadoSimples } from "@/lib/assistente-gerencial/resultado-do-pedido";
 import { lerCorpoComTeto } from "@/lib/api/corpo-com-teto";
 import { falhaDoAssistente } from "@/lib/assistente-gerencial/falha";
 import { audit } from "@/lib/audit";
@@ -60,7 +61,7 @@ export async function PUT(req: NextRequest, { params }: Context) {
       requestId,
     });
   return data
-    ? ok(data, { requestId })
+    ? ok(data, { requestId, meta: resultadoSimples("aceito") })
     : fail(
         "studio_conflict",
         "O espaço foi alterado ou removido. Abra outra aba para comparar antes de salvar.",
@@ -115,5 +116,5 @@ export async function DELETE(req: NextRequest, { params }: Context) {
     resourceId: id,
     requestId,
   });
-  return ok({ id }, { requestId });
+  return ok({ id }, { requestId, meta: resultadoSimples("aceito") });
 }

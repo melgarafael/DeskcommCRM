@@ -16,7 +16,7 @@ import {
   type ContextoPlano,
 } from "./preparar-plano";
 
-import { gradeConferida } from "./grade-do-operador";
+import { gradeConferida, vagasDaConversa } from "./grade-do-operador";
 
 import { reciboDaOperacao } from "./recibo-do-operador";
 
@@ -80,14 +80,7 @@ export async function consultarTipo(
     de,
     ate,
   });
-  return {
-    ...dados,
-    fuso: r.fusoDaRegra,
-    livres: r.slots
-      .slice(0, 30)
-      .map((s) => ({ inicio: s.inicio.toISOString(), fim: s.fim.toISOString() })),
-    parcial: r.slots.length > 30,
-  };
+  return { ...dados, ...vagasDaConversa(r) };
 }
 
 async function montar(

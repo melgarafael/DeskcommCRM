@@ -19,6 +19,7 @@ export default async function EspacoPage({ params }: { params: Promise<{ id: str
     return (
       <CanvasPageFrame>
         <AssistenteEspacoVisual
+          podePlanejar={user.support?.access_mode !== "support_readonly"}
           sessao={{ organizacao: org.orgId, usuario: user.id }}
           espaco={null}
         />
@@ -39,6 +40,7 @@ export default async function EspacoPage({ params }: { params: Promise<{ id: str
   return (
     <CanvasPageFrame>
       <AssistenteEspacoVisual
+        podePlanejar={user.support?.access_mode !== "support_readonly"}
         sessao={{ organizacao: org.orgId, usuario: user.id }}
         espaco={{ id: idSalvo, updated_at, ...validado.data }}
       />

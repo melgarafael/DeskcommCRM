@@ -1,3 +1,4 @@
+import { relerEmJanelas } from "./janelas-do-plano";
 import "server-only";
 import { NextRequest } from "next/server";
 import { z } from "zod";
@@ -49,6 +50,26 @@ async function verificar(
   if (p.tipo === "corrigir_vendedor") {
     const { conferirVendedor } = await import("./correcao-da-tarefa");
     return conferirVendedor(c, p);
+  }
+  if (p.tipo === "modelos_de_tarefas") {
+    const { conferirModelos } = await import("./empresa/modelos");
+    return conferirModelos(c, p);
+  }
+  if (p.tipo === "operacao_empresa") {
+    const { conferirOperacao } = await import("./empresa/operacoes");
+    return conferirOperacao(c, p, id);
+  }
+  if (p.tipo === "etiqueta") {
+    const { conferirEtiqueta } = await import("./empresa/etiquetas");
+    return conferirEtiqueta(c, p);
+  }
+  if (p.tipo === "aplicar_modelo") {
+    const { conferirAplicacao } = await import("./empresa/aplicar-modelo");
+    return conferirAplicacao(c, p);
+  }
+  if (p.tipo === "ajuste") {
+    const { conferirAjuste } = await import("./empresa/ajustes");
+    return conferirAjuste(c, p);
   }
   if (p.tipo === "implantacao") {
     const { conferirRecurso } = await import("./reler-implantacao");
@@ -133,6 +154,39 @@ async function executar(
       await atribuirVendedor(c, p, () => antesDoEfeito(c, d));
     }
     return p.prova.negocio;
+  }
+  if (p.tipo === "modelos_de_tarefas") {
+    if (confirmado) {
+      const { salvarModelos } = await import("./empresa/modelos");
+      await salvarModelos(c, p, () => antesDoEfeito(c, d));
+    }
+    return p.id;
+  }
+  if (p.tipo === "operacao_empresa") {
+    if (!confirmado) throw new Impedimento(mudou);
+    const { gravarOperacao } = await import("./empresa/operacoes");
+    return gravarOperacao(c, p, () => antesDoEfeito(c, d));
+  }
+  if (p.tipo === "etiqueta") {
+    if (confirmado) {
+      const { criarEtiqueta } = await import("./empresa/etiquetas");
+      await criarEtiqueta(c, p, () => antesDoEfeito(c, d));
+    }
+    return p.id;
+  }
+  if (p.tipo === "aplicar_modelo") {
+    if (confirmado) {
+      const { aplicar } = await import("./empresa/aplicar-modelo");
+      await aplicar(c, p, () => antesDoEfeito(c, d));
+    }
+    return p.id;
+  }
+  if (p.tipo === "ajuste") {
+    if (confirmado) {
+      const { aplicarAjuste } = await import("./empresa/ajustes");
+      await aplicarAjuste(c, p, () => antesDoEfeito(c, d));
+    }
+    return p.id;
   }
   if (p.tipo === "implantacao") {
     if (confirmado) {
@@ -258,6 +312,12 @@ async function conferirProgresso(c: ContextoPlano, d: DadosDoPlano) {
     );
     mesmo(await selecionar(c, d.publico, d.fuso), [...contatos.values()]);
   }
+  if (d.passos.every((p) => p.tipo === "implantacao")) {
+    await relerEmJanelas(d.conferidos, async (anterior, i) => {
+      mesmo(await verificar(c, d, d.passos[i]!, anterior.id), anterior);
+    });
+    return;
+  }
   const indice = d.conferidos.length;
   for (let i = 0; i < indice; i++) {
     const anterior = d.conferidos[i]!;
@@ -272,15 +332,51 @@ export async function revisarPendentes(
   incerto: boolean,
   renovar = false,
 ) {
+  if (d.studio) {
+    const { conferirMapa } = await import("./studio/conferir-mapa");
+    await conferirMapa(c.org, d.studio);
+  }
   if (d.catalogo) {
     const { revisarCatalogo } = await import("./catalogo/integrar");
     return revisarCatalogo(c, d, incerto, renovar);
   }
   const passos = [...d.passos];
   await conferirProgresso(c, d);
+  if (passos.every((p) => p.tipo === "implantacao")) {
+    const { revisarRecurso } = await import("./reler-implantacao");
+    await relerEmJanelas(passos.slice(d.conferidos.length), (p, i) =>
+      revisarRecurso(c, p, incerto && i === 0),
+    );
+    return passos;
+  }
   for (const [i, p] of d.passos.slice(d.conferidos.length).entries()) {
     if (p.tipo === "catalogo") throw new Impedimento(mudou);
     const indice = d.conferidos.length + i;
+    if (p.tipo === "modelos_de_tarefas") {
+      const { revisarModelos } = await import("./empresa/modelos");
+      await revisarModelos(c, p, incerto && i === 0);
+      continue;
+    }
+    if (p.tipo === "operacao_empresa") {
+      const { revisarOperacao } = await import("./empresa/operacoes");
+      await revisarOperacao(c, p);
+      continue;
+    }
+    if (p.tipo === "etiqueta") {
+      const { revisarEtiqueta } = await import("./empresa/etiquetas");
+      await revisarEtiqueta(c, p, incerto && i === 0);
+      continue;
+    }
+    if (p.tipo === "aplicar_modelo") {
+      const { revisarAplicacao } = await import("./empresa/aplicar-modelo");
+      await revisarAplicacao(c, p, incerto && i === 0);
+      continue;
+    }
+    if (p.tipo === "ajuste") {
+      const { revisarAjuste } = await import("./empresa/ajustes");
+      await revisarAjuste(c, p, incerto && i === 0);
+      continue;
+    }
     if (p.tipo === "implantacao") {
       const { revisarRecurso } = await import("./reler-implantacao");
       await revisarRecurso(c, p, incerto && i === 0);
@@ -341,6 +437,10 @@ export async function avancar(
   confirmado: boolean,
   origem: string,
 ) {
+  if (d.studio) {
+    const { conferirMapa } = await import("./studio/conferir-mapa");
+    await conferirMapa(c.org, d.studio);
+  }
   if (d.catalogo) {
     const { executarCatalogo } = await import("./catalogo/integrar");
     return executarCatalogo(c, d, confirmado, origem);

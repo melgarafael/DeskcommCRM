@@ -1,3 +1,4 @@
+import { resultadoSimples } from "@/lib/assistente-gerencial/resultado-do-pedido";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { ok, fail } from "@/lib/api/wrappers";
@@ -59,5 +60,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ surface: string
     .maybeSingle();
   if (error)
     return fail("unavailable", "Não foi possível carregar a conversa.", 503, { requestId });
-  return ok(data ?? { messages: [], expires_at: null }, { requestId });
+  return ok(data ?? { messages: [], expires_at: null }, {
+    requestId,
+    meta: resultadoSimples("consulta"),
+  });
 }

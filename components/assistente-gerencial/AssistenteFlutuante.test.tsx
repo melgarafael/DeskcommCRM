@@ -322,3 +322,24 @@ it.each([true, false])(
     expect(post.mock.calls.filter(([path]) => path.endsWith("/plano"))).toHaveLength(1);
   },
 );
+
+it("abre um pedido editável no Studio sem enviar, e conserva a edição ao reabrir", () => {
+  window.history.replaceState(null, "", "/app/assistente/novo");
+  const tela = render(<AssistenteFlutuante organizacao="empresa" usuario="gestor" />);
+  expect(screen.queryByRole("button")).toBeNull();
+  tela.rerender(
+    <AssistenteFlutuante
+      organizacao="empresa"
+      usuario="gestor"
+      esboco={() => "Montar uma equipe"}
+    />,
+  );
+  const acao = screen.getByRole("button", { name: "Planejar no CRM" });
+  fireEvent.click(acao);
+  expect(screen.getByRole("textbox")).toHaveValue("Montar uma equipe");
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "Somente analisar" } });
+  fireEvent.click(acao);
+  fireEvent.click(acao);
+  expect(screen.getByRole("textbox")).toHaveValue("Somente analisar");
+  expect(apiClient.post).not.toHaveBeenCalled();
+});

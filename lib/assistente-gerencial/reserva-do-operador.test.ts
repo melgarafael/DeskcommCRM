@@ -5,7 +5,12 @@ import { horariosLivresDaOrg } from "@/lib/agenda/consulta";
 import { marcarAgendamentoHandler } from "@/app/api/v1/agenda/agendamentos/_handler";
 import { GET } from "@/app/api/v1/agenda/pessoas/route";
 import { requireRole } from "@/lib/auth/require-role";
-import { prepararReserva, gravarReserva, revisarReserva } from "./reserva-do-operador";
+import {
+  consultarTipo,
+  prepararReserva,
+  gravarReserva,
+  revisarReserva,
+} from "./reserva-do-operador";
 import type { ContextoPlano } from "./preparar-plano";
 vi.mock("@/lib/env", () => ({ env: { AI_CRED_AES_KEY: Buffer.alloc(32, 3).toString("base64") } }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => null }));
@@ -134,5 +139,23 @@ it("não usa integrações externas, compromissos com lembrete ou agendamentos d
     q.throwOnError.mockResolvedValueOnce({ data: [{ ...tipo, ...k }] });
     await expect(preparar()).rejects.toThrow(/Agenda/);
   }
+  expect(marcarAgendamentoHandler).not.toHaveBeenCalled();
+});
+
+it("mostra ao operador a hora local da agenda sem perder o instante e sem prometer que uma amostra é a grade inteira", async () => {
+  const slots = Array.from({ length: 31 }, (_, i) => ({
+    inicio: new Date(Date.parse(inicio) + i * 1800000),
+    fim: new Date(Date.parse(fim) + i * 1800000),
+  }));
+  vi.mocked(horariosLivresDaOrg).mockResolvedValueOnce({ ...livre, slots });
+  const grade = await consultarTipo(c, "Visita", { de: inicio, ate: slots[30]!.fim.toISOString() });
+  expect(grade).toMatchObject({ parcial: true, fuso: "America/Sao_Paulo" });
+  if (!("livres" in grade) || !Array.isArray(grade.livres))
+    throw Error("A consulta não retornou a grade");
+  expect(grade.livres).toHaveLength(30);
+  expect(grade.livres[4]).toMatchObject({
+    inicio: "2099-08-20T14:00:00.000Z",
+    inicio_local: expect.stringMatching(/20\/08\/(?:20)?99.*11:00/),
+  });
   expect(marcarAgendamentoHandler).not.toHaveBeenCalled();
 });

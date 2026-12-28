@@ -22,3 +22,23 @@ export async function gradeConferida(
     );
   return r;
 }
+
+// Mostre o relógio local junto do instante exato. A revisão continua conferindo
+// a vaga no motor, inclusive quando o fuso do navegador difere do da agenda.
+export function vagasDaConversa(r: Awaited<ReturnType<typeof gradeConferida>>) {
+  const horario = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: r.fusoDaRegra,
+    dateStyle: "short",
+    timeStyle: "short",
+    hourCycle: "h23",
+  });
+  return {
+    fuso: r.fusoDaRegra,
+    livres: r.slots.slice(0, 30).map(({ inicio, fim }) => ({
+      inicio: inicio.toISOString(),
+      fim: fim.toISOString(),
+      inicio_local: horario.format(inicio),
+    })),
+    parcial: r.slots.length > 30,
+  };
+}

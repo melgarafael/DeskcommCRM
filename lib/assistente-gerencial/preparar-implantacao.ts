@@ -1,3 +1,5 @@
+import { ensaiarFiltros } from "./simular-filtros";
+import { LIMITE_IMPLANTACAO } from "./janelas-do-plano";
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { ETAPAS_INICIAIS } from "@/lib/pipelines/pipeline-editing";
@@ -40,7 +42,8 @@ export function ordenarRecursos(itens: Recurso[]) {
     if (r.recurso === "agente")
       for (const nome of r.materiais) incluir({ recurso: "material", nome, itens: null });
   }
-  if (mapa.size > 12) throw new Impedimento("Divida a implantação em planos de até doze passos.");
+  if (mapa.size > LIMITE_IMPLANTACAO)
+    throw new Impedimento("O conjunto com os vínculos excede o limite de recursos por revisão.");
   const ordem = { funil: 0, material: 1, fluxo: 2, agente: 3, automacao: 4 };
   return [...mapa.values()].sort((a, b) => ordem[a.recurso] - ordem[b.recurso]);
 }
@@ -133,7 +136,8 @@ export async function prepararImplantacao(
     }
     if (r.recurso === "automacao") {
       if (r.efeito.acao === "iniciar") p.fluxo_id = usar("fluxo", r.efeito.fluxo).id;
-      montarRegra(r, p.fluxo_id, p.destino);
+      const regra = montarRegra(r, p.fluxo_id, p.destino);
+      p.exclusoes_simuladas = ensaiarFiltros(r, p.destino, regra.conditions);
     }
     if (existente) {
       const atual = await estadoDoRecurso(c, p);
@@ -154,7 +158,9 @@ export async function prepararImplantacao(
     vence: new Date(Date.now() + 900000).toISOString(),
     dependencias: await dependencias(c),
   });
-  if (Buffer.byteLength(JSON.stringify({ acao: "confirmar", plano })) > 56000)
+  // Reservar espaço para todos os recibos antes de aceitar o primeiro efeito.
+  const bytes = Buffer.byteLength(JSON.stringify({ acao: "confirmar", plano }));
+  if (bytes + passos.length * 200 > 59600)
     throw new Impedimento("Reduza o tamanho do plano ou divida a implantação.");
   return plano;
 }

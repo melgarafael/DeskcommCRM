@@ -1,3 +1,4 @@
+import { resultadoSimples } from "@/lib/assistente-gerencial/resultado-do-pedido";
 import { falhaDoAssistente } from "@/lib/assistente-gerencial/falha";
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
@@ -48,11 +49,11 @@ export async function GET(req: NextRequest): Promise<Response> {
         .eq("is_archived", false)
         .order("position");
       if (error) throw error;
-      return ok({ etapas: data ?? [] }, { requestId });
+      return ok({ etapas: data ?? [] }, { requestId, meta: resultadoSimples("consulta") });
     }
     if (tipo === "indicadores") {
       const resumo = await resumoDeOportunidades(db, authz.org.orgId, new Date(), periodo);
-      return ok(resumo, { requestId });
+      return ok(resumo, { requestId, meta: resultadoSimples("consulta") });
     }
     const desde = new Date(Date.now() - periodo * 86400000).toISOString();
     const consulta = db
@@ -80,7 +81,7 @@ export async function GET(req: NextRequest): Promise<Response> {
         status: status ?? null,
         consultado_em: new Date().toISOString(),
       },
-      { requestId },
+      { requestId, meta: resultadoSimples("consulta") },
     );
   } catch {
     return fail(

@@ -464,3 +464,37 @@ it("não salva um pedido parcial se uma área perder permissão", async () => {
   expect(query).not.toHaveBeenCalled();
   expect(avancar).not.toHaveBeenCalled();
 });
+
+it("reabre implantação unitária e recupera somente o recibo sem repetir a criação", async () => {
+  const id = randomUUID();
+  const p = assinarPlano({
+    ...plano().dados,
+    passos: [
+      {
+        tipo: "implantacao",
+        modo: "criar",
+        anterior: null,
+        fluxo_id: null,
+        destino: null,
+        materiais: [],
+        etapas: [],
+        id,
+        conteudo: { recurso: "funil", nome: "Ateliê", etapas_abertas: ["Entrada"] },
+      },
+    ],
+  });
+  const salvo = assinarPlano({
+    ...p.dados,
+    conferidos: [{ id, versao: new Date().toISOString() }],
+  });
+  vi.mocked(queryOne)
+    .mockResolvedValueOnce({ plan: p, state: "checking" })
+    .mockResolvedValueOnce({ state: "done" });
+  vi.mocked(avancar).mockResolvedValueOnce(salvo);
+  expect(await retomarPlano(c, p.dados.id)).toEqual({
+    plano: salvo,
+    incerto: false,
+    saldo: "conferido",
+  });
+  expect(avancar).toHaveBeenCalledExactlyOnceWith(c, p.dados, false, "http://localhost");
+});

@@ -1,3 +1,4 @@
+import { LIMITE_IMPLANTACAO } from "./janelas-do-plano";
 import { z } from "zod";
 import { TETO_TOOLS_POR_AGENTE } from "@/lib/mcp/tools/selecao-por-pacote";
 const nomeDoFunilOuEtapa = z.string().trim().min(1).max(200);
@@ -88,7 +89,7 @@ export const recursoDaEmpresa = z.discriminatedUnion("recurso", [
 ]);
 
 export const pedidoDeImplantacao = z.strictObject({
-  recursos: z.array(recursoDaEmpresa).min(1).max(12),
+  recursos: z.array(recursoDaEmpresa).min(1).max(LIMITE_IMPLANTACAO),
 });
 export type Recurso = z.infer<typeof recursoDaEmpresa>;
 const id = z.uuid();
@@ -99,6 +100,7 @@ export const passoDeImplantacao = z.strictObject({
   conteudo: recursoDaEmpresa,
   modo: z.enum(["criar", "usar", "vincular"]),
   anterior: z.string().nullable(),
+  exclusoes_simuladas: z.number().int().min(1).max(4).optional(),
   fluxo_id: id.nullable(),
   materiais: z.array(id),
   destino: z.strictObject({ funil: alvo, etapa: alvo.nullable() }).nullable(),
