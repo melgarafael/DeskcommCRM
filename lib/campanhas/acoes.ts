@@ -263,6 +263,7 @@ export async function prepararAcao(
   admin: SupabaseClient,
   c: CampanhaCarregada,
   agora: Date,
+  versaoRevisada?: string,
 ): Promise<Desfecho<{ resumo: { total: number; elegiveis: number; excluidos: number } }>> {
   const recusa = recusaDeTransicao(c.status, "preparing") ?? faltaParaEnviar(c);
   if (recusa) return recusa;
@@ -278,12 +279,13 @@ export async function prepararAcao(
   }
 
   // Compare-and-set: dois cliques simultâneos, e só um entra em `preparing`.
-  const { data: entrou } = await admin
+  let transicao = admin
     .from("campaigns")
     .update({ status: "preparing" })
     .eq("id", c.id)
-    .eq("status", "draft")
-    .select("id");
+    .eq("status", "draft");
+  if (versaoRevisada) transicao = transicao.eq("organization_id", c.organization_id).eq("updated_at", versaoRevisada);
+  const { data: entrou } = await transicao.select("id");
   if ((entrou ?? []).length === 0) {
     return {
       ok: false,
@@ -371,6 +373,7 @@ export async function iniciarAcao(
   admin: SupabaseClient,
   c: CampanhaCarregada,
   agora: Date,
+  versaoRevisada?: string,
 ): Promise<Desfecho<{ retomada: boolean }>> {
   const recusa = recusaDeTransicao(c.status, "running") ?? faltaParaEnviar(c);
   if (recusa) return recusa;
@@ -394,7 +397,7 @@ export async function iniciarAcao(
   }
 
   const retomada = c.status === "paused";
-  const { data } = await admin
+  let transicao = admin
     .from("campaigns")
     .update({
       status: "running",
@@ -407,8 +410,9 @@ export async function iniciarAcao(
       failure_detail: null,
     })
     .eq("id", c.id)
-    .eq("status", c.status)
-    .select("id");
+    .eq("status", c.status);
+  if (versaoRevisada) transicao = transicao.eq("organization_id", c.organization_id).eq("updated_at", versaoRevisada);
+  const { data } = await transicao.select("id");
   if ((data ?? []).length === 0) return conflitoDeCorrida();
   return { ok: true, retomada };
 }

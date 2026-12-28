@@ -7,6 +7,8 @@
 import { z } from "zod";
 import { intervalosDaPaginaPrioritaria } from "@/lib/propostas/paginacao-da-lista";
 import { requireSupportWrite } from "@/lib/impersonate/support";
+import type { Json } from "@/lib/database.types";
+import type { ContextoDeCriacao } from "@/lib/api/criacao-revisada";
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
 
@@ -155,7 +157,21 @@ export async function GET(req: NextRequest): Promise<Response> {
   return ok(data ?? [], { requestId });
 }
 
-export async function POST(req: NextRequest): Promise<Response> {
+export async function POST(
+  req: NextRequest,
+  ctx: ContextoDeCriacao<{
+    moeda: string | null;
+    precos: number[];
+    contato?: string;
+    documento?: {
+      template_slug: string | null;
+      template_version: number | null;
+      pagamento: string | null;
+      prazo_dias_uteis: number | null;
+      briefing_json: Json;
+    };
+  }> = { params: Promise.resolve({}) },
+): Promise<Response> {
   // Guarda de EFEITO: um acompanhamento de suporte só-leitura (ou já
   // encerrado) não pode criar rascunho na organização do cliente. Mesmo
   // padrão de toda rota de mutação do repo (`app/api/v1/products/route.ts`,
@@ -167,7 +183,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   const authz = await resolveAuthDual(req, {
     requestId,
     resource: "crm_proposals",
-    role: "agent",
+    role: ctx.revisao?.documento ? "manager" : "agent",
     scope: "mcp:write",
     leituraSemPessoal: true,
   });
@@ -178,6 +194,15 @@ export async function POST(req: NextRequest): Promise<Response> {
   if (desligada) return desligada;
   const t = (texto: string) => traduzir(texto, authz.idioma ?? IDIOMA_PADRAO);
 
+  const revisao = ctx.revisao;
+  if (
+    revisao &&
+    (revisao.empresa !== authz.organizationId ||
+      authz.actor.type !== "user" ||
+      revisao.usuario !== authz.actor.id)
+  ) {
+    return fail("conflict", t("A organização mudou. Reabra a tela."), 409, { requestId });
+  }
   const parsed = propostaCreateSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
     return fail("validation_failed", t("Campos inválidos."), 422, {
@@ -212,6 +237,9 @@ export async function POST(req: NextRequest): Promise<Response> {
     );
   }
 
+  if (revisao?.contato && revisao.contato !== lead.contact_id)
+    return fail("conflict", t("Os dados mudaram. Peça uma nova revisão."), 409, { requestId });
+
   // §5.3 — um rascunho aberto por negócio. Pré-checagem para dar mensagem
   // clara; o índice único (migration 0402) é quem garante de verdade sob
   // corrida (capturado como 23505 logo abaixo).
@@ -244,6 +272,14 @@ export async function POST(req: NextRequest): Promise<Response> {
     return fail("validation_failed", t(resolvido.motivo), 422, { requestId });
   }
 
+  if (
+    revisao &&
+    (moeda !== revisao.moeda ||
+      resolvido.itens.length !== revisao.precos.length ||
+      resolvido.itens.some((item, i) => item.preco_unitario_cents !== revisao.precos[i]))
+  ) {
+    return fail("conflict", t("Os dados mudaram. Peça uma nova revisão."), 409, { requestId });
+  }
   const { data: org } = await supabase
     .from("organizations")
     .select("settings")
@@ -261,6 +297,15 @@ export async function POST(req: NextRequest): Promise<Response> {
   const { data: proposta, error: propErr } = await supabase
     .from("crm_proposals")
     .insert({
+      ...(revisao ? { id: revisao.id } : {}),
+      // A revisão interna fixa o documento no mesmo INSERT. Nada disto vem do body HTTP.
+      ...(revisao?.documento && {
+        template_slug: revisao.documento.template_slug,
+        template_version: revisao.documento.template_version,
+        prazo_dias_uteis: revisao.documento.prazo_dias_uteis,
+        pagamento: revisao.documento.pagamento,
+        briefing_json: revisao.documento.briefing_json,
+      }),
       organization_id: authz.organizationId,
       lead_id: input.lead_id,
       contact_id: lead.contact_id,
@@ -347,6 +392,12 @@ export async function POST(req: NextRequest): Promise<Response> {
     organizationId: authz.organizationId,
     resourceType: "crm_proposals",
     resourceId: proposta.id,
+    ...(revisao?.documento && {
+      metadata: {
+        template_slug: revisao.documento.template_slug,
+        template_version: revisao.documento.template_version,
+      },
+    }),
     requestId,
   });
 

@@ -32,17 +32,20 @@ const idSchema = z.string().uuid();
 
 export async function PATCH(
   req: NextRequest,
-  ctx: { params: Promise<{ id: string }> },
+  ctx: { params: Promise<{ id: string }>; revisao?: {empresa:string;usuario:string;versao:string;operacao:string} },
 ): Promise<Response> {
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
 
-  const requestId = randomUUID();
-  const desligado = await seSetoresDesligado(requestId);
+  const rev = ctx.revisao;
+  const requestId = rev?.operacao ?? randomUUID();
+  const desligado = await seSetoresDesligado(requestId, rev?.empresa);
   if (desligado) return desligado;
   const authz = await requireRole("manager", { requestId, resource: "attendant_sectors" });
   if (!authz.ok) return authz.response;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
+  if (rev && (rev.empresa !== authz.org.orgId || rev.usuario !== authz.user.id))
+    return fail("conflict",t("A organização mudou. Reabra a tela."),409,{requestId});
 
   const { id } = await ctx.params;
   if (!idSchema.safeParse(id).success) {
@@ -81,13 +84,12 @@ export async function PATCH(
     corAnterior = (atual as { color: string | null }).color;
   }
 
-  const { data: row, error } = await admin
-    .from("attendant_sectors")
+  let update = admin.from("attendant_sectors")
     .update({ ...input, updated_at: new Date().toISOString() })
     .eq("organization_id", authz.org.orgId)
-    .eq("id", id)
-    .select(SELECT_COLS)
-    .maybeSingle();
+    .eq("id", id);
+  if (rev) update = update.eq("updated_at",rev.versao);
+  const { data: row, error } = await update.select(SELECT_COLS).maybeSingle();
 
   if (error) {
     if (error.code === "23505") {
@@ -97,7 +99,7 @@ export async function PATCH(
   }
   if (!row) return fail("not_found", t("Setor não encontrado."), 404, { requestId });
 
-  void audit({
+  const registro = audit({
     action: "attendant.sector_updated",
     actorUserId: authz.user.id,
     organizationId: authz.org.orgId,
@@ -115,6 +117,7 @@ export async function PATCH(
     },
   });
 
+  if (rev) await registro;
   return ok(row, { requestId });
 }
 

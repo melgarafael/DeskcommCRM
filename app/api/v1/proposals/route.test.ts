@@ -260,6 +260,20 @@ function montarMundoDeProposta(opts: MundoOpts = {}) {
 describe("POST /api/v1/proposals", () => {
   beforeEach(() => vi.restoreAllMocks());
 
+  it("recusa a troca de cliente entre a última revisão e a leitura nativa do negócio", async () => {
+    const mundo = montarMundoDeProposta();
+    const { POST } = await import("./route");
+    const res = await POST(pedido({ lead_id: mundo.leadId, titulo: "Revisão", itens: [] }), {
+      params: Promise.resolve({}),
+      revisao: {
+        empresa: ORG_ID, usuario: USER_ID, id: RASCUNHO_EXISTENTE_ID,
+        moeda: "BRL", precos: [], contato: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      },
+    });
+    expect(res.status).toBe(409);
+    expect(mundo.propostasCriadas).toHaveLength(0);
+  });
+
   it("cria com status rascunho, numero/ano nulos, total calculado", async () => {
     const mundo = montarMundoDeProposta();
     const res = await mundo.POST({

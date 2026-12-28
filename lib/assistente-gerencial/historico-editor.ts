@@ -1,3 +1,4 @@
+import { resultadoSimples } from "@/lib/assistente-gerencial/resultado-do-pedido";
 import "server-only";
 import { ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
@@ -8,7 +9,7 @@ export function respostaDoEditor(ctx: {
   orgId: string;
   userId: string;
   requestId: string;
-  superficie: "followup" | "automation";
+  superficie: "followup" | "automation" | "studio";
   id: string | null;
   pergunta: string;
 }) {
@@ -36,7 +37,10 @@ export function respostaDoEditor(ctx: {
           metadata: { surface: ctx.superficie },
         });
       } catch {
-        logger.warn("assistente.historico_indisponivel", { requestId: ctx.requestId });
+        logger.warn("assistente.historico_indisponivel", {
+          requestId: ctx.requestId,
+          meta: resultadoSimples(resultado.edicao == null ? "orientacao" : "edicao_local"),
+        });
       }
     }
     return ok({ ...resultado, expires_at: expiraEm }, { requestId: ctx.requestId });

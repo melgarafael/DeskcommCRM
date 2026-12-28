@@ -100,6 +100,13 @@ describe("data-retention × limpeza de arquivos órfãos da abordagem (#5139)", 
     expect(houveEfeito(r)).toBe(true);
   });
 
+  it("registra efeito se a única poda foi de revisões vencidas do assistente", async () => {
+    const { db } = dbZerado();
+    const r = await podarHistorico(db, {});
+    expect(houveEfeito({ ...r, revisoes_assistente_apagadas: 0 })).toBe(false);
+    expect(houveEfeito({ ...r, revisoes_assistente_apagadas: 1 })).toBe(true);
+  });
+
   it("sem o dreno injetado (dublês antigos), o relatório traz zero — não inventa", async () => {
     const { db } = dbZerado();
     const r = await podarHistorico(db, {});

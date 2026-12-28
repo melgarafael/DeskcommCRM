@@ -293,27 +293,39 @@ interface Patch {
  * isso `.select("id")` e a contagem: zero linhas é FALHA, com o motivo relido do
  * banco para a mensagem não ser um genérico.
  */
+export type RevisaoDaRetomada = {
+  operacao: string;
+  atualizadoEm: string;
+  pausa: string | null;
+  esperaMs: number;
+  estadoDeVolta: StatusComRelogio;
+};
+
 async function aplicaPatchComGuarda(
   deps: DepsDaIntervencao,
   alvo: EnrollmentParaIntervir,
   patch: Patch,
   agoraIso: string,
+  atualizadoEm?: string,
 ): Promise<{ ok: true } | FalhaDaIntervencao> {
-  const { data, error } = await deps.supabase
+  const update = deps.supabase
     .from("followup_enrollments")
     .update(patch)
     .eq("id", alvo.id)
     .eq("organization_id", deps.orgId)
     .eq("status", alvo.status)
-    .or(`claimed_until.is.null,claimed_until.lt.${agoraIso}`)
-    .select("id");
+    .or(`claimed_until.is.null,claimed_until.lt.${agoraIso}`);
+  const { data, error } = await (
+    atualizadoEm ? update.eq("updated_at", atualizadoEm) : update
+  ).select("id");
 
   if (error) return { ok: false, codigo: "erro_interno", mensagem: error.message };
   if ((data ?? []).length > 0) return { ok: true };
 
   const relido = await carrega(deps, alvo.id);
   if (relido && "ok" in relido) return relido;
-  if (!relido) return { ok: false, codigo: "nao_encontrado", mensagem: "Follow-up não encontrado." };
+  if (!relido)
+    return { ok: false, codigo: "nao_encontrado", mensagem: "Follow-up não encontrado." };
 
   if (relido.claimed_until && Date.parse(relido.claimed_until) > Date.parse(agoraIso)) {
     return {
@@ -326,7 +338,8 @@ async function aplicaPatchComGuarda(
   return {
     ok: false,
     codigo: "estado_incompativel",
-    mensagem: "Este follow-up mudou de estado enquanto você decidia. Nada foi alterado — recarregue e confira.",
+    mensagem:
+      "Este follow-up mudou de estado enquanto você decidia. Nada foi alterado — recarregue e confira.",
   };
 }
 
@@ -487,37 +500,72 @@ export async function pausaEnrollment(
   return { ok: true, enrollment: alvo, status_novo: STATUS_PAUSA_MANUAL, next_eval_at: null };
 }
 
+export async function lerPausaDaRetomada(db: SupabaseClient, org: string, id: string) {
+  const { data, error } = await db
+    .from("followup_enrollment_events")
+    .select("id,payload")
+    .eq("organization_id", org)
+    .eq("enrollment_id", id)
+    .eq("event_type", "paused_manual")
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(1);
+  const evento = data?.[0];
+  return {
+    id: evento?.id as string | undefined,
+    payload: (evento?.payload ?? null) as PayloadDaPausa | null,
+    error,
+  };
+}
+
 export async function retomaEnrollment(
   deps: DepsDaIntervencao,
   id: string,
+  revisao?: RevisaoDaRetomada,
 ): Promise<ResultadoDaIntervencao> {
   const agora = deps.agora ?? new Date();
   const agoraIso = agora.toISOString();
-  const aberto = await abre(deps, id, podeRetomar, "Este follow-up não está pausado por uma pessoa.");
+  const aberto = await abre(
+    deps,
+    id,
+    podeRetomar,
+    "Este follow-up não está pausado por uma pessoa.",
+  );
   if (!aberto.ok) return aberto;
   const alvo = aberto.alvo;
 
-  const { data: eventos } = await deps.supabase
-    .from("followup_enrollment_events")
-    .select("payload")
-    .eq("organization_id", deps.orgId)
-    .eq("enrollment_id", alvo.id)
-    .eq("event_type", "paused_manual")
-    .order("created_at", { ascending: false })
-    .limit(1);
-
-  const payloadDaPausa = ((eventos ?? [])[0]?.payload ?? null) as PayloadDaPausa | null;
-  const volta = retomadaApos(payloadDaPausa, agora);
+  const pausa = await lerPausaDaRetomada(deps.supabase, deps.orgId, id);
+  const volta = retomadaApos(pausa.payload, agora);
+  if (
+    revisao &&
+    (pausa.error ||
+      (pausa.id ?? null) !== revisao.pausa ||
+      volta.status !== revisao.estadoDeVolta ||
+      Date.parse(volta.next_eval_at) - agora.getTime() !== revisao.esperaMs)
+  ) {
+    return {
+      ok: false,
+      codigo: "estado_incompativel",
+      mensagem: "Os dados mudaram. Peça uma nova revisão.",
+    };
+  }
 
   const aplicado = await aplicaPatchComGuarda(
     deps,
     alvo,
-    { status: volta.status, next_eval_at: volta.next_eval_at, claimed_until: null, updated_at: agoraIso },
+    {
+      status: volta.status,
+      next_eval_at: volta.next_eval_at,
+      claimed_until: null,
+      updated_at: agoraIso,
+    },
     agoraIso,
+    revisao?.atualizadoEm,
   );
   if (!aplicado.ok) return aplicado;
 
   await registraEvento(deps, alvo, "resumed_manual", {
+    ...(revisao ? { revisao_do_operador: revisao.operacao } : {}),
     status: volta.status,
     next_eval_at: volta.next_eval_at,
   });
@@ -526,7 +574,12 @@ export async function retomaEnrollment(
     next_eval_at: volta.next_eval_at,
   });
 
-  return { ok: true, enrollment: alvo, status_novo: volta.status, next_eval_at: volta.next_eval_at };
+  return {
+    ok: true,
+    enrollment: alvo,
+    status_novo: volta.status,
+    next_eval_at: volta.next_eval_at,
+  };
 }
 
 export async function adiaEnrollment(

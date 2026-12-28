@@ -54,6 +54,8 @@ mover/reexportar fica para a limpeza do passivo, fora desta fatia.
 |---|---|---|
 | `lib/agent-engine/agent/feriado-nacional.ts` | `propostas` | utilitário de data no fuso (`data-no-fuso`) |
 | `lib/agent-engine/agent/org-memory.ts` | `propostas` | utilitário de data no fuso (`data-no-fuso`) |
+| `lib/assistente-gerencial/catalogo/cadastro-comercial.ts` | `crm-b2b` | normalizador puro de CNPJ usado para confrontar o cadastro comercial |
+| `lib/assistente-gerencial/catalogo/configuracao-de-ia.ts` | `propostas` | data no fuso da organização para validar a vigência das memórias |
 | `lib/automation/resumo-para-a-equipe.ts` | `propostas` | utilitário de moeda (`formatarMoeda`, `propostas/moeda`) |
 | `lib/contacts/diagnostico-do-contato.ts` | `crm-b2b` | normalizador puro de CNPJ (`crm-b2b/normalize`) |
 | `lib/conversoes/historico.ts` | `propostas` | utilitário de data no fuso (`data-no-fuso`) |
@@ -68,6 +70,16 @@ O núcleo conhece o contrato/porta do módulo para chamá-lo quando o módulo es
 
 | arquivo | pasta | motivo |
 |---|---|---|
+| `lib/assistente-gerencial/catalogo/agenda-clinica.ts` | `amigo` | valida permissões da conexão e horários pelo contrato nativo da agenda |
+| `lib/assistente-gerencial/catalogo/agenda-clinica.ts` | `feegow` | consulta horários pela conexão habilitada da organização |
+| `lib/assistente-gerencial/catalogo/alteracao-amigo.ts` | `amigo` | usa o serviço e o diário de operações do módulo para evitar repetição |
+| `lib/assistente-gerencial/catalogo/leituras-da-clinica.ts` | `amigo` | reutiliza os esquemas de resposta e o serviço da clínica conectada |
+| `lib/assistente-gerencial/catalogo/leituras-da-clinica.ts` | `feegow` | valida a seleção e o horário local da clínica conectada |
+| `lib/assistente-gerencial/catalogo/modelo-da-proposta.ts` | `propostas` | resolve o modelo ativo da empresa e as variáveis do documento antes de preparar o rascunho |
+| `lib/assistente-gerencial/catalogo/modulos-do-operador.ts` | `hotelaria` | verifica a ativação e valida a oferta de quarto com o esquema de Hotelaria |
+| `lib/assistente-gerencial/catalogo/paciente-da-clinica.ts` | `amigo` | consulta o vínculo do paciente pelo serviço da clínica conectada |
+| `lib/assistente-gerencial/catalogo/reserva-clinica.ts` | `amigo` | revalida o horário e registra a reserva no serviço da conexão |
+| `lib/assistente-gerencial/catalogo/reserva-clinica.ts` | `feegow` | revalida o horário e registra a reserva no serviço da conexão |
 | `lib/agenda/consulta.ts` | `amigo` | a consulta reconhece o provedor externo (`amigo/agenda`) ao escolher o caminho da agenda |
 | `lib/agent-engine/agent/estadia-do-contato.ts` | `hotelaria` | o turno lê a estadia vigente (`hotelaria/contexto-do-motor`) como contexto do contato |
 | `lib/auth/provision.ts` | `cobranca` | o provisionamento atribui indicação e lê a intenção do cadastro (`cobranca/indicacao`, `cobranca/contratacao`) |
@@ -90,6 +102,25 @@ O núcleo conhece o contrato/porta do módulo para chamá-lo quando o módulo es
 | `lib/schemas/tenant-creation.ts` | `agencias` | o schema de criação de empresa valida a configuração de agência (`agencias/configuracao`) |
 | `lib/schemas/webhooks.ts` | `hotelaria` | o schema de webhooks aceita os gatilhos de hotelaria (`hotelaria/gatilhos`) |
 | `lib/tenants/exclusao.ts` | `cobranca` | a exclusão da empresa sincroniza o estado da assinatura (`cobranca/sincronizar`) |
+
+### Assistente do CRM e operações da empresa
+
+O assistente é opcional e depende do módulo `studio`. As chamadas abaixo usam contratos
+dos recursos da instalação. Importar um validador não habilita a operação. O assistente
+confere o acesso à tela e as permissões de quem pediu a ação.
+
+| Arquivo | Módulo | Motivo |
+|---|---|---|
+| `lib/assistente-gerencial/empresa/alertas-e-modelos.ts` | `propostas` | valida o modelo de proposta e prepara suas seções no formato aceito pela gravação nativa |
+| `lib/assistente-gerencial/empresa/cadencia.ts` | `cadencias` | valida a edição de uma cadência com o mesmo esquema da tela |
+| `lib/assistente-gerencial/empresa/lojas.ts` | `loja-integrada` | usa o identificador oficial da conexão na consulta das lojas disponíveis para a pessoa |
+| `lib/assistente-gerencial/empresa/lojas.ts` | `yampi` | consulta a situação da conexão pelo identificador nativo depois de validar a tela da loja |
+| `lib/assistente-gerencial/empresa/lotes.ts` | `crm-b2b` | normaliza o CNPJ na prévia da importação para comparar empresas antes de gravar |
+| `lib/assistente-gerencial/empresa/operacoes.ts` | `crm-b2b` | normaliza o nome de pessoa com o critério do cadastro empresarial |
+| `lib/assistente-gerencial/empresa/operacoes.ts` | `propostas` | calcula o identificador do modelo com a regra da empresa antes da revisão |
+| `lib/assistente-gerencial/empresa/paineis.ts` | `cobranca` | relê o painel de assinatura da empresa após conferir o papel de administrador e o módulo |
+| `lib/assistente-gerencial/empresa/pessoas.ts` | `crm-b2b` | usa o normalizador do cadastro empresarial ao procurar pessoas |
+| `lib/assistente-gerencial/empresa/versao-de-proposta.ts` | `propostas` | valida as seções e o conteúdo da nova versão pelo contrato do editor de modelos |
 
 ### Registro de handlers do event-log
 

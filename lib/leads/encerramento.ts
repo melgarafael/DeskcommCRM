@@ -72,6 +72,7 @@ export interface EncerraDemandaInput {
    * e nada é escrito — a decisão humana vence. Os caminhos humanos não usam.
    */
   travaOtimista?: boolean;
+  revisao?: { versao: string; destino: string };
 }
 
 export interface DemandaEncerrada {
@@ -310,6 +311,11 @@ export async function encerraDemanda(
     .update(patch)
     .eq("id", input.leadId)
     .eq("organization_id", ctx.organization_id);
+  if (input.revisao) {
+    if (!input.travaOtimista || patch.stage_id !== input.revisao.destino)
+      throw new ApiError(409, "state_conflict", undefined, ctx.requestId, "A etapa de destino mudou.");
+    escrita.eq("updated_at", input.revisao.versao);
+  }
   const { data: alcancadas, error: updErr } = input.travaOtimista
     ? await escrita.eq("status", "open").eq("stage_id", (lead as { stage_id: string }).stage_id).select("id")
     : await escrita;

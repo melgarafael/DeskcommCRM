@@ -13,6 +13,7 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  * `created_by_user_id` nulo e lê só o compartilhado (`owner_user_id` nulo). A
  * sessão segue pelo `requireRole` de sempre, byte a byte.
  */
+import { PedidoDeRespostaRevisada } from "@/lib/templates/pedido-de-resposta-revisada";
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
 import { z } from "zod";
@@ -79,7 +80,8 @@ export async function POST(req: NextRequest): Promise<Response> {
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
 
-  const requestId = randomUUID();
+  const revisao = req instanceof PedidoDeRespostaRevisada ? req.revisao : null;
+  const requestId = revisao?.operacao ?? randomUUID();
   // Dois portões, um corpo. A sessão segue pelo `requireRole` (é ele quem traz o
   // papel efetivo que a regra "compartilhado exige manager+" lê). O Bearer entra
   // por `resolveAuthDual`, e o cliente é o admin: a RLS não existe, então cada
@@ -121,6 +123,8 @@ export async function POST(req: NextRequest): Promise<Response> {
   const t = (texto: string) => traduzir(texto, idioma);
 
   const raw = await req.json().catch(() => null);
+  if (revisao && (revisao.org !== orgId || revisao.usuario !== userId || revisao.versao !== null))
+    return fail("forbidden", "Confira a organização e a sessão.", 403, { requestId });
   const parsed = createTemplateSchema.safeParse(raw);
   if (!parsed.success) {
     return fail("validation_failed", t("Dados inválidos."), 422, {
@@ -196,6 +200,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       .from("message_templates")
       .insert({
         organization_id: orgId,
+        ...(revisao && { id: revisao.id }),
         owner_user_id: shared ? null : userId,
         title,
         body,

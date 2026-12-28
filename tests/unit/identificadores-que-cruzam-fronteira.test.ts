@@ -265,6 +265,11 @@ const SITES: { arquivo: string; fronteira: string; papel?: "gerador" | "validado
   { arquivo: "hooks/contacts/useSyncPhoneContacts.ts", fronteira: "api.idempotency-key", papel: "gerador" },
   { arquivo: "lib/api/client.ts", fronteira: "api.idempotency-key", papel: "gerador" },
   { arquivo: "lib/api/idempotency.ts", fronteira: "api.idempotency-key", papel: "validador" },
+  // O executor repassa o UUID estável de chaveDoPasso. plano.test.ts verifica formato e repetição por alvo.
+  { arquivo:"lib/assistente-gerencial/catalogo/executar-plano.ts",fronteira:"api.idempotency-key" },
+  { arquivo: "lib/assistente-gerencial/executar-plano.ts", fronteira: "api.idempotency-key" },
+  // A requisição nativa usa o UUID do passo que a pessoa revisou.
+  { arquivo: "lib/assistente-gerencial/empresa/operacoes.ts", fronteira: "api.idempotency-key", papel: "gerador" },
   // A revisão exige um UUID e repassa a mesma chave à criação nativa de tarefa.
   { arquivo: "app/api/v1/assistente-gerencial/tarefa/route.ts", fronteira: "api.idempotency-key", papel: "validador" },
   { arquivo: "lib/extensions/http.ts", fronteira: "api.idempotency-key", papel: "validador" },

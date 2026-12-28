@@ -51,6 +51,7 @@ export const dynamic = "force-dynamic";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
+  revisao?: { org: string; usuario: string; operacao: string; conversa: string; versao: string };
 }
 
 /**
@@ -64,15 +65,17 @@ const bodySchema = z
   })
   .strict();
 
-export async function POST(req: NextRequest, { params }: RouteParams): Promise<Response> {
+export async function POST(req: NextRequest, { params, revisao }: RouteParams): Promise<Response> {
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
 
-  const requestId = randomUUID();
+  const requestId = revisao?.operacao ?? randomUUID();
   const authz = await requireRole("agent", { requestId, resource: "agent_cases" });
   if (!authz.ok) return authz.response;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const { org, user } = authz;
+  if (revisao && (org.orgId !== revisao.org || user.id !== revisao.usuario))
+    return fail("forbidden", t("Sem permissão para esta operação."), 403, { requestId });
   const { id: caseId } = await params;
 
   let payload: unknown;
@@ -139,6 +142,18 @@ export async function POST(req: NextRequest, { params }: RouteParams): Promise<R
   let encerrado: boolean;
   try {
     await client.query("begin");
+    // Só a chamada interna carrega a versão assinada. Confira sob trava no mesmo commit da nota.
+    if (revisao) {
+      const atual = await client.query(
+        `select id from agent_cases where organization_id = $1 and id = $2
+           and conversation_id = $3 and updated_at = $4 and status = 'awaiting_human' for update`,
+        [org.orgId, caseId, revisao.conversa, revisao.versao],
+      );
+      if (!atual.rowCount) {
+        await client.query("rollback");
+        return fail("invalid_state", t("Os dados mudaram. Peça uma nova revisão."), 409, { requestId });
+      }
+    }
     encerrado = await encerrarChamadoPelaPessoa(client, org.orgId, caseId, user.id, note);
     if (encerrado) await client.query("commit");
     else await client.query("rollback");

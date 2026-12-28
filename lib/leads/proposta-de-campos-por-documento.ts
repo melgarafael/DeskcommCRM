@@ -300,6 +300,8 @@ function mesmoValor(atual: unknown, proposto: unknown): boolean {
 // ---------------------------------------------------------------------------
 
 export interface DadosDaPropostaDeCampos {
+  /** Somente o executor interno pode reservar um ID para recuperar uma sugestão individual. */
+  revisao?: { id: string; anterior: unknown; proposto: unknown; funil: string; contato: string };
   organizationId: string;
   leadId: string;
   /** O que o modelo leu do documento, campo a campo. */
@@ -349,7 +351,7 @@ export async function proporCamposDoNegocio(
 
   const { data: lead, error: erroLead } = await db
     .from("crm_leads")
-    .select("id, pipeline_id, custom_fields")
+    .select("id, pipeline_id, custom_fields, contact_id, status")
     .eq("organization_id", dados.organizationId)
     .eq("id", dados.leadId)
     .maybeSingle();
@@ -358,7 +360,9 @@ export async function proporCamposDoNegocio(
     for (const c of dados.campos) r.recusadas.push({ campo: c.campo, motivo: "negocio_nao_encontrado" });
     return r;
   }
-  if (!lead) {
+  const revisao = dados.revisao;
+  if (!lead || (revisao && (dados.campos.length !== 1 || lead.pipeline_id !== revisao.funil ||
+    lead.contact_id !== revisao.contato || lead.status !== "open"))) {
     for (const c of dados.campos) r.recusadas.push({ campo: c.campo, motivo: "negocio_nao_encontrado" });
     return r;
   }
@@ -412,6 +416,10 @@ export async function proporCamposDoNegocio(
     }
 
     const valorAnterior = gravados[chave] ?? null;
+    if (revisao && (valorAnterior !== revisao.anterior || veredito.valor !== revisao.proposto || def.ia_preenche !== true)) {
+      r.recusadas.push({ campo: chave, motivo: "valor_invalido" });
+      continue;
+    }
     if (mesmoValor(valorAnterior, veredito.valor)) {
       r.recusadas.push({ campo: chave, motivo: "valor_igual_ao_atual" });
       continue;
@@ -437,6 +445,7 @@ export async function proporCamposDoNegocio(
           organization_id: dados.organizationId,
           lead_id: dados.leadId,
           campo: chave,
+          ...(revisao ? { id: revisao.id } : {}),
           valor_proposto: veredito.valor,
           valor_anterior: valorAnterior,
           trecho,

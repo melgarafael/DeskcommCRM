@@ -11,10 +11,10 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 
-import { ok } from "@/lib/api/wrappers";
+import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
-import { retomaEnrollment } from "@/lib/followup/intervencao";
+import { retomaEnrollment, type RevisaoDaRetomada } from "@/lib/followup/intervencao";
 import { respostaDaFalha } from "@/lib/followup/intervencao-resposta";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -24,7 +24,10 @@ import { validaIdDaRota } from "../_id";
 
 export const dynamic = "force-dynamic";
 
-type RouteCtx = { params: Promise<{ id: string }> };
+type RouteCtx = {
+  params: Promise<{ id: string }>;
+  revisao?: RevisaoDaRetomada & { org: string; usuario: string };
+};
 
 export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const supportDenied = await requireSupportWrite();
@@ -40,9 +43,19 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
   const { user, org } = authz;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
 
+  if (ctx.revisao && (ctx.revisao.org !== org.orgId || ctx.revisao.usuario !== user.id))
+    return fail("conflict", t("Os dados mudaram. Peça uma nova revisão."), 409, { requestId });
+
   const resultado = await retomaEnrollment(
-    { supabase: await createClient(), admin: createAdminClient(), orgId: org.orgId, userId: user.id, requestId },
+    {
+      supabase: await createClient(),
+      admin: createAdminClient(),
+      orgId: org.orgId,
+      userId: user.id,
+      requestId,
+    },
     id,
+    ...(ctx.revisao ? ([ctx.revisao] as const) : []),
   );
   if (!resultado.ok) return respostaDaFalha(resultado, requestId, t);
 

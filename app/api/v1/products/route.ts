@@ -13,6 +13,7 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  * é o motivo de este catálogo não morar na tabela da Nuvemshop, cuja policy é
  * org-flat sem checagem de papel.
  */
+import type { ContextoDeCriacao } from "@/lib/api/criacao-revisada";
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
 
@@ -121,7 +122,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   });
 }
 
-export async function POST(req: NextRequest): Promise<Response> {
+export async function POST(req: NextRequest, ctx: ContextoDeCriacao<unknown> = { params: Promise.resolve({}) }): Promise<Response> {
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
 
@@ -138,6 +139,9 @@ export async function POST(req: NextRequest): Promise<Response> {
   if (teto) return teto;
   const t = (texto: string) => traduzir(texto, authz.idioma ?? IDIOMA_PADRAO);
 
+  const revisao = ctx.revisao;
+  if (revisao && (revisao.empresa !== authz.organizationId || authz.actor.type !== "user" || revisao.usuario !== authz.actor.id))
+    return fail("conflict", t("A organização mudou. Reabra a tela."), 409, { requestId });
   const parsed = produtoCreateSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
     return fail("validation_failed", t("Dados inválidos."), 422, {
@@ -177,9 +181,9 @@ export async function POST(req: NextRequest): Promise<Response> {
    * guarda anti-SSRF, limpeza do que já subiu quando uma falha): um segundo
    * baixador aqui divergiria do primeiro na primeira correção de segurança.
    */
-  const produtoId = urls.length > 0 ? randomUUID() : undefined;
+  const produtoId = revisao?.id ?? (urls.length > 0 ? randomUUID() : undefined);
   let caminhos: string[] | undefined;
-  if (produtoId) {
+  if (produtoId && urls.length) {
     const guardadas = await guardarFotosPorUrl({ orgId: authz.organizationId, produtoId, urls, t });
     if (!guardadas.ok) {
       // 422 e não 500: o corpo é que está errado (link morto, arquivo que não é

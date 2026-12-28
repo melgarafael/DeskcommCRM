@@ -28,7 +28,7 @@ import type { McpToolDefinition } from "../types";
 import { falhaInterna } from "../falha-interna";
 
 /** Payload de auditoria a partir do ator do ctx (user humano ou ai_agent). */
-function actorAudit(ctx: McpContext): {
+function actorAudit(ctx: Pick<McpContext, "actor">): {
   actorUserId: string | null;
   metadataActor: Record<string, unknown>;
 } {
@@ -213,7 +213,16 @@ export const crmManageTags: McpToolDefinition<typeof tagsInputShape> = {
   category: "write",
   requiresRole: "agent",
   requiresScope: "mcp:write",
-  handler: async (input, ctx) => {
+  handler: (input, ctx) => aplicarMarcadores(input, ctx),
+};
+
+// A versão vem da revisão assinada, nunca do argumento público da ferramenta.
+export async function aplicarMarcadores(
+  input: z.infer<z.ZodObject<typeof tagsInputShape>>,
+  ctx: Pick<McpContext, "organizationId" | "actor" | "requestId" | "supabase"> & { apiTokenId?: string },
+  versaoRevisada?: string,
+  eventos?: McpContext["supabase"],
+) {
     const addTags = (input.add ?? []).map((t) => conversationTagSchema.parse(t));
     const removeTags = new Set((input.remove ?? []).map((t) => conversationTagSchema.parse(t)));
     if (addTags.length === 0 && removeTags.size === 0) {
@@ -250,17 +259,26 @@ export const crmManageTags: McpToolDefinition<typeof tagsInputShape> = {
         ? input.target_id
         : (row.contact_id ?? null);
     // Observada ANTES da escrita, como a tela faz: é o atendimento em que a tag entrou.
-    const tagServiceOrigin =
-      eventoDeTag && addedTags.length > 0
-        ? await observeServiceOrigin(ctx.supabase, ctx.organizationId, contatoDoAlvo)
-        : null;
+    // No MCP, o próprio contexto registra o evento. Na revisão do assistente,
+    // a sessão edita o alvo e só a origem e a emissão usam o cliente de eventos.
+    let tagServiceOrigin = null;
+    if (eventoDeTag && addedTags.length > 0) {
+      tagServiceOrigin = eventos
+        ? await observeServiceOrigin(eventos, ctx.organizationId, contatoDoAlvo)
+        : await observeServiceOrigin(ctx.supabase, ctx.organizationId, contatoDoAlvo);
+    }
 
-    const { error: updateErr } = await ctx.supabase
+    const gravar = ctx.supabase
       .from(table)
       .update({ tags: nextTags })
       .eq("id", input.target_id)
       .eq("organization_id", ctx.organizationId);
-    if (updateErr) throw new Error(falhaInterna(ctx, "crm_manage_tags.gravar", updateErr));
+    const resultado = versaoRevisada
+      ? await gravar.eq("updated_at", versaoRevisada).select("id")
+      : await gravar;
+    if (resultado.error) throw new Error(falhaInterna(ctx, "crm_manage_tags.gravar", resultado.error));
+    if (versaoRevisada && !resultado.data?.length) throw new Error("state_conflict");
+    const via = versaoRevisada ? "assistente" : "mcp";
 
     const a = actorAudit(ctx);
     await audit({
@@ -271,18 +289,18 @@ export const crmManageTags: McpToolDefinition<typeof tagsInputShape> = {
       resourceType: input.target_kind,
       resourceId: input.target_id,
       requestId: ctx.requestId,
-      metadata: { ...a.metadataActor, tags: nextTags, via: "mcp" },
+      metadata: { ...a.metadataActor, tags: nextTags, via },
     });
 
     if (eventoDeTag && addedTags.length > 0) {
       // Mesmo envelope da tela. A tag já está gravada: falha ao emitir vira log,
       // nunca desfaz a escrita nem derruba a ferramenta.
-      const { error: emitErr } = await ctx.supabase.rpc("emit_event", {
+      const { error: emitErr } = await (eventos ?? ctx.supabase).rpc("emit_event", {
         p_event_type: eventoDeTag.eventType,
         p_entity_kind: eventoDeTag.entityKind,
         p_entity_id: input.target_id,
         p_payload: { added_tags: addedTags, tags: nextTags, service_origin: tagServiceOrigin },
-        p_metadata: { request_id: ctx.requestId, ...a.metadataActor, via: "mcp" },
+        p_metadata: { request_id: ctx.requestId, ...a.metadataActor, via },
         p_organization_id: ctx.organizationId,
       });
       if (emitErr) {
@@ -295,8 +313,7 @@ export const crmManageTags: McpToolDefinition<typeof tagsInputShape> = {
     }
 
     return { target_kind: input.target_kind, target_id: input.target_id, tags: nextTags };
-  },
-};
+}
 
 // ---------------------------------------------------------------------------
 // crm_set_conversation_sector (#3881)

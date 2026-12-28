@@ -12,10 +12,15 @@
  * divergiriam no primeiro ajuste, e a divergência aqui é invisível: os dois
  * "criam tarefa", só que um esquece o audit.
  */
+import { uuidV5 } from "../uuid-v5";
 import { registerAction } from "@/lib/automation/actions";
 import { portaDaAplicacao } from "@/lib/db";
 import type { ActionCtx, ActionResultDetail } from "@/lib/automation/types";
 import { criarTarefaInterna, type AtribuicaoDaTarefa } from "@/lib/tarefas/criar-tarefa";
+
+// A fila pode repetir um evento depois do INSERT e antes do recibo de consumo.
+// Cada posição da regra é independente, mesmo entre duas tarefas iguais.
+const namespaceTarefa = "6fbb30e2-8a1a-4e86-9a9d-818280f7808a";
 
 async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise<ActionResultDetail> {
   const titulo = typeof config.titulo === "string" ? config.titulo : "";
@@ -61,6 +66,12 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
     descricao: `Regra: ${ctx.ruleName}`,
     origem: `automation:${ctx.ruleId}`,
     anexarAoTarefaPendente: anexarAPendente,
+    ...(!anexarAPendente && ctx.actionIndex !== undefined && {
+      idDaAcao: uuidV5(
+        JSON.stringify([ctx.organizationId, ctx.event.id, ctx.ruleId, ctx.actionIndex]),
+        namespaceTarefa,
+      ),
+    }),
     requestId: ctx.requestId,
   });
 
@@ -84,6 +95,7 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
     status: "success",
     detail: {
       task_id: resultado.tarefa_id,
+      ...(resultado.recuperada && { recuperada: true }),
       assigned_to: resultado.assigned_to,
       // `anexada` só aparece quando foi anexo: quem lê o resultado da regra
       // precisa distinguir "criei" de "acrescentei à pendente" (#5357).

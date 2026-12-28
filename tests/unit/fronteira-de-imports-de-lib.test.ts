@@ -92,6 +92,28 @@ const EXCECOES: readonly Excecao[] = [
   "lib/agent-engine/agent/estadia-do-contato.ts -> hotelaria",
   "lib/agent-engine/agent/feriado-nacional.ts -> propostas",
   "lib/agent-engine/agent/org-memory.ts -> propostas",
+  "lib/assistente-gerencial/catalogo/agenda-clinica.ts -> amigo",
+  "lib/assistente-gerencial/catalogo/agenda-clinica.ts -> feegow",
+  "lib/assistente-gerencial/catalogo/alteracao-amigo.ts -> amigo",
+  "lib/assistente-gerencial/catalogo/cadastro-comercial.ts -> crm-b2b",
+  "lib/assistente-gerencial/catalogo/configuracao-de-ia.ts -> propostas",
+  "lib/assistente-gerencial/catalogo/leituras-da-clinica.ts -> amigo",
+  "lib/assistente-gerencial/catalogo/leituras-da-clinica.ts -> feegow",
+  "lib/assistente-gerencial/catalogo/modelo-da-proposta.ts -> propostas",
+  "lib/assistente-gerencial/catalogo/modulos-do-operador.ts -> hotelaria",
+  "lib/assistente-gerencial/catalogo/paciente-da-clinica.ts -> amigo",
+  "lib/assistente-gerencial/catalogo/reserva-clinica.ts -> amigo",
+  "lib/assistente-gerencial/catalogo/reserva-clinica.ts -> feegow",
+  "lib/assistente-gerencial/empresa/alertas-e-modelos.ts -> propostas",
+  "lib/assistente-gerencial/empresa/cadencia.ts -> cadencias",
+  "lib/assistente-gerencial/empresa/lojas.ts -> loja-integrada",
+  "lib/assistente-gerencial/empresa/lojas.ts -> yampi",
+  "lib/assistente-gerencial/empresa/lotes.ts -> crm-b2b",
+  "lib/assistente-gerencial/empresa/operacoes.ts -> crm-b2b",
+  "lib/assistente-gerencial/empresa/operacoes.ts -> propostas",
+  "lib/assistente-gerencial/empresa/paineis.ts -> cobranca",
+  "lib/assistente-gerencial/empresa/pessoas.ts -> crm-b2b",
+  "lib/assistente-gerencial/empresa/versao-de-proposta.ts -> propostas",
   "lib/auth/provision.ts -> cobranca",
   "lib/automation/desenho-da-regra.ts -> hotelaria",
   "lib/automation/engine.ts -> hotelaria",
@@ -173,10 +195,11 @@ function pastasDeModuloOpcional(): Set<string> {
 function arquivosDeLib(): string[] {
   const saida: string[] = [];
   const andar = (dir: string): void => {
-    for (const nome of readdirSync(dir)) {
+    for (const item of readdirSync(dir, { withFileTypes: true })) {
+      const nome = item.name;
       if (nome === "__tests__" || nome === "__mocks__") continue;
       const caminho = join(dir, nome);
-      if (statSync(caminho).isDirectory()) {
+      if (item.isDirectory() || (item.isSymbolicLink() && statSync(caminho).isDirectory())) {
         andar(caminho);
       } else if (
         /\.(ts|tsx)$/.test(nome) &&
@@ -222,7 +245,7 @@ function especificadoresDeValor(fonte: string, arquivo: string): string[] {
     arquivo,
     fonte,
     ts.ScriptTarget.Latest,
-    true,
+    false, // A visita usa apenas os filhos, sem consultar o nó pai.
     arquivo.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
   );
   const specs: string[] = [];
@@ -266,7 +289,7 @@ function pastaAlvo(arquivo: string, especificador: string): string | null {
 }
 
 /** Todas as relações núcleo → pasta de módulo opcional, no formato do baseline. */
-function violacoesAtuais(): Excecao[] {
+function varrerRelacoes(): Excecao[] {
   const pastas = new Set(pastasDePrimeiroNivel(LIB));
   const modulos = pastasDeModuloOpcional();
   const relacoes = new Set<Excecao>();
@@ -285,6 +308,13 @@ function violacoesAtuais(): Excecao[] {
 }
 
 describe("fronteira de imports de lib/ — núcleo não importa módulo opcional", () => {
+  // Os três testes comparam a mesma árvore, sem escrever nela. A primeira
+  // chamada ainda mede a varredura dentro do tempo normal do teste.
+  let relacoes: readonly Excecao[] | undefined;
+  function violacoesAtuais() {
+    return (relacoes ??= Object.freeze(varrerRelacoes()));
+  }
+
   it("o extrator lê import de valor e ignora import de tipo (controle do instrumento)", () => {
     const fonte = [
       'import type { A } from "@/lib/propostas/moeda";',
@@ -323,6 +353,18 @@ describe("fronteira de imports de lib/ — núcleo não importa módulo opcional
     const declaradas = new Set<string>(EXCECOES);
     const novas = violacoesAtuais().filter((relacao) => !declaradas.has(relacao));
     expect(novas, SE_CRUZOU).toEqual([]);
+  });
+
+  it("cada dependência do assistente em módulo opcional tem justificativa no mapa", () => {
+    const linhas = readFileSync(join(RAIZ, DOC), "utf8").split(/\r?\n/);
+    for (const relacao of violacoesAtuais()) {
+      if (!relacao.startsWith("lib/assistente-gerencial/")) continue;
+      const [arquivo, modulo] = relacao.split(" -> ");
+      const prefixo = "| `" + arquivo + "` | `" + modulo + "` |";
+      const motivos = linhas.filter((linha) => linha.startsWith(prefixo));
+      expect(motivos, relacao).toHaveLength(1);
+      expect(motivos[0]?.slice(prefixo.length).replaceAll("|", "").trim(), relacao).toBeTruthy();
+    }
   });
 
   it("o baseline não guarda exceção sobrando — a lista só encolhe", () => {

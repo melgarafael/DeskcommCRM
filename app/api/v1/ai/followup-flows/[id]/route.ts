@@ -27,7 +27,7 @@ const DETAIL_COLUMNS =
 
 const UUID_RX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-type RouteCtx = { params: Promise<{ id: string }> };
+type RouteCtx = { params: Promise<{ id: string }>; revisao?: { empresa: string; usuario: string } };
 
 export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const requestId = randomUUID();
@@ -113,6 +113,11 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
   if (teto) return teto;
   const t = (texto: string) => traduzir(texto, authz.idioma ?? IDIOMA_PADRAO);
 
+  if (ctx.revisao && (authz.organizationId !== ctx.revisao.empresa ||
+      authz.actor.type !== "user" || authz.actor.id !== ctx.revisao.usuario)) {
+    return fail("conflict", t(CONFLITO_DO_RASCUNHO), 409, { requestId });
+  }
+
   let raw: unknown;
   try {
     raw = await req.json();
@@ -156,11 +161,20 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
 
   const update: Record<string, unknown> = { ...patch, updated_at: proximaVersaoDoRascunho(versao.data) };
 
+  // O editor envia o desenho completo. Uma revisão pontual conserva os opcionais
+  // ausentes no JSON antigo, depois de validar todo o grafo pelo mesmo schema.
+  if (ctx.revisao && patch.draft_graph && raw && typeof raw === "object" && "draft_graph" in raw)
+    update.draft_graph = raw.draft_graph;
+
   let escrita = supabase
     .from("followup_flow_pointers")
     .update(update)
     .eq("id", id)
     .eq("organization_id", authz.organizationId);
+  if (ctx.revisao) {
+    if (!versao.data) return fail("conflict", t(CONFLITO_DO_RASCUNHO), 409, { requestId });
+    escrita = escrita.eq("surface", "followup").eq("status", "draft").is("active_version_id", null);
+  }
   if (versao.data) escrita = escrita.eq("updated_at", versao.data);
   const retorno = escrita.select(DETAIL_COLUMNS);
   const { data: updated, error: updErr } = versao.data ? await retorno.maybeSingle() : await retorno.single();

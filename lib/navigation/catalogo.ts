@@ -160,6 +160,17 @@ export function sobeAoMenuLateral(
  * fechada e por isso não vira `minRole`.
  */
 export const NAV_CATALOG = [
+  {
+    href: "/app/assistente",
+    label: "Studio visual",
+    description: "Organizar ideias e revisar rascunhos com IA.",
+    icon: "Robot",
+    group: "analise",
+    section: "Consultar o negócio",
+    minRole: "manager",
+    modulo: "studio",
+    capacidade: "assistente_do_crm",
+  },
   { href: "/app/settings/organizacoes", label: "Organizações clientes", description: "Crie e administre os clientes da sua agência.", icon: "Buildings", group: "organizacao", section: "Empresa", minRole: "admin", agenciaOnly: true },
   {
     // SEM `sidebar: true`, e a razão não tem nada a ver com a qualidade desta

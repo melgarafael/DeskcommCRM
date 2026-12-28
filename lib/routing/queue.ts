@@ -40,13 +40,19 @@ export async function getQueueStatus(
   supabase: SupabaseClient,
   organizationId: string,
   now: Date,
+  somenteComerciais = false,
 ): Promise<QueueStatus> {
   const naFila = comandosDaFila(await orgTemAutomatico(supabase, organizationId));
-  const { data: queueRows, error } = await supabase
-    .from("conversations")
-    .select("awaiting_since")
+  const tabela = supabase.from("conversations");
+  const consulta = (somenteComerciais
+    ? tabela.select("awaiting_since,contacts:contacts!contact_id!inner(is_personal)")
+    : tabela.select("awaiting_since"))
     .eq("organization_id", organizationId)
     .in("comando_da_conversa", naFila);
+  if (somenteComerciais) consulta.eq("contacts.organization_id", organizationId)
+    .eq("contacts.is_personal", false).eq("contacts.is_anonymized", false)
+    .is("contacts.is_merged_into", null).eq("is_group", false);
+  const { data: queueRows, error } = await consulta;
   // Leitura que não respondeu sobe para quem chamou: fila vazia é a leitura que voltou sem linha.
   if (error) throw error;
 

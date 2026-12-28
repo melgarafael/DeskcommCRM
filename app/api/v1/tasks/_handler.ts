@@ -535,6 +535,7 @@ export async function editarTarefaHandler(
   supabase: SB,
   ctx: HandlerCtx,
   input: EdicaoDaTarefa,
+  prazoRevisado?: { versao: string; anterior: string } | { versao: string; edicao: true },
 ): Promise<{ task: Tarefa }> {
   const { id, ...campos } = input;
   const doToken = ctx.via !== undefined ? ctx.via === "token" : ctx.actor.type !== "user";
@@ -586,11 +587,28 @@ export async function editarTarefaHandler(
     }
   }
 
-  const { data, error } = await supabase
+  let escrita = supabase
     .from("crm_tasks")
     .update(alteracao)
     .eq("id", id)
-    .eq("organization_id", ctx.organization_id)
+    .eq("organization_id", ctx.organization_id);
+  // A condição precisa valer no UPDATE, inclusive se houver edição depois da leitura.
+  if (prazoRevisado && "edicao" in prazoRevisado) {
+    escrita = escrita
+      .eq("updated_at", prazoRevisado.versao)
+      .is("demanda_id", null)
+      .is("recurrence", null)
+      .is("recurrence_source_id", null);
+  } else if (prazoRevisado) {
+    escrita = escrita
+      .eq("assigned_to", ctx.actor.id)
+      .eq("updated_at", prazoRevisado.versao)
+      .eq("due_date", prazoRevisado.anterior)
+      .in("status", SITUACOES_ABERTAS_DA_TAREFA)
+      .is("recurrence", null)
+      .is("recurrence_source_id", null);
+  }
+  const { data, error } = await escrita
     .select(doToken ? COLUNAS_DA_TAREFA : COLUNAS)
     .single();
 
@@ -635,6 +653,9 @@ export async function editarTarefaHandler(
     metadata: {
       campos: Object.keys(campos),
       ...transicao,
+      ...(prazoRevisado && "anterior" in prazoRevisado
+        ? { prazo_anterior: prazoRevisado.anterior, prazo_novo: tarefa.due_date }
+        : {}),
       ...(ctx.actor.type === "user" ? {} : { via: "token" }),
     },
   });
@@ -686,16 +707,14 @@ export async function excluirTarefaHandler(
   supabase: SB,
   ctx: HandlerCtx,
   input: { id: string },
+  versaoRevisada?: string,
 ): Promise<{ deleted: true }> {
   // `.select()` no delete para saber se ALGUMA linha saiu. Sem isso, apagar uma
   // tarefa de outra organização devolveria 200 — e a tela sumiria com a linha do
   // próprio usuário na próxima recarga, sem que nada tivesse sido apagado.
-  const { data, error } = await supabase
-    .from("crm_tasks")
-    .delete()
-    .eq("id", input.id)
-    .eq("organization_id", ctx.organization_id)
-    .select("id");
+  const apagar = supabase.from("crm_tasks").delete().eq("id", input.id).eq("organization_id", ctx.organization_id);
+  if (versaoRevisada) apagar.eq("updated_at", versaoRevisada).is("demanda_id", null).is("recurrence", null).is("recurrence_source_id", null);
+  const { data, error } = await apagar.select("id");
 
   if (error) {
     throw new ApiError(500, "internal_error", undefined, ctx.requestId, "Erro ao apagar a tarefa.");

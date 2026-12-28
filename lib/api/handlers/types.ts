@@ -134,6 +134,8 @@ export interface HandlerCtx {
   approvedReply?: ApprovedReplyContext;
   meetingBooking?: MeetingBookingContext;
   internalMessageId?: string;
+  /** O watchdog cuida da mensagem já enfileirada por um primeiro contato concorrente. */
+  firstContactDelivery?: true;
   /**
    * O envio é de UMA ocorrência de mensagem agendada e o id interno é a chave
    * dela (#6450): no replay do 23505, a linha já existente é a resposta, seja

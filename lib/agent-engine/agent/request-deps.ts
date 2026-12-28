@@ -6,10 +6,16 @@ import { createLogger } from '../obs/logger';
 import { urlDoSupabaseNoServidor } from '@/lib/supabase/url-do-servidor';
 import { turnKnobsFromEnv } from './turn-knobs';
 import type { InboundTurnDeps } from './inbound-turn';
-export function requestTurnDeps(): InboundTurnDeps {
+export function requestTurnDeps(opcoes?: { apenasCredencialDaEmpresa: boolean }): InboundTurnDeps {
   const env = loadEnv();
-  const fixture = process.env.INTERNAL_AGENT_RUN_STUB === 'true';
+  const fixture = !opcoes?.apenasCredencialDaEmpresa && process.env.INTERNAL_AGENT_RUN_STUB === 'true';
   const llmCfg = llmEdgeConfigFromEnv(env);
+  if (opcoes?.apenasCredencialDaEmpresa) {
+    llmCfg.somenteCredencialDaEmpresa = true;
+    delete llmCfg.anthropicApiKey;
+    delete llmCfg.openaiApiKey;
+    delete llmCfg.openrouterApiKey;
+  }
   if (fixture) llmCfg.anthropicApiKey = 'local-controlled-provider';
   return {
     ...(fixture

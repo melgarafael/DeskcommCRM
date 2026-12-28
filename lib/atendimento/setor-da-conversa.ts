@@ -127,6 +127,8 @@ export interface EntradaDoSetor {
    * segunda consulta no caminho quente dela; IA e automação deixam o default.
    */
   moduloJaConferido?: boolean;
+  /** A revisão da janela só vale para a conversa, o dono e o setor apresentados. */
+  revisao?: { ficha: string; dono: string | null; setor: string | null; versao: string };
 }
 
 /** A linha que a régua precisa ler da conversa. */
@@ -271,6 +273,9 @@ export async function definirSetorDaConversa(entrada: EntradaDoSetor): Promise<R
     }
   }
 
+  if (entrada.revisao && (conversa.sector_id !== entrada.revisao.setor || conversa.assigned_to_user_id !== entrada.revisao.dono)) {
+    return { ok: false, motivo: "falha_ao_gravar", mensagem: "Os dados mudaram. Peça uma nova revisão." };
+  }
   const de = conversa.sector_id ?? null;
   const mudou = de !== sectorId;
 
@@ -317,6 +322,8 @@ export async function definirSetorDaConversa(entrada: EntradaDoSetor): Promise<R
     conversationId,
     gravar: { [CHAVE_DA_ORIGEM_DO_SETOR]: origem },
     colunas: { sector_id: sectorId },
+    ...(entrada.revisao && { exigir: { contact_id: entrada.revisao.ficha, assigned_to_user_id: entrada.revisao.dono,
+      sector_id: entrada.revisao.setor, updated_at: entrada.revisao.versao } }),
   });
   if (!patch.ok) {
     return patch.motivo === "falha"

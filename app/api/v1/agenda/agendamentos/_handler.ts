@@ -480,13 +480,16 @@ const ENDPOINT_IDEMPOTENCIA_AGENDA = "/api/v1/agenda/agendamentos";
  */
 export async function marcarAgendamentoHandler(
   supabase: SB,
-  ctx: HandlerCtx,
+  ctx: HandlerCtx & { revisaoLocal?: boolean },
   input: MarcarInput,
 ): Promise<Record<string, unknown>> {
   // Módulo `amigo` ligado e conexão ativa: a agenda da organização é o Amigo, e
   // marcar é marcar lá (etapa 2 do #4227). `agendaAuthority` devolve `local`
   // com o módulo desligado, e então nada abaixo muda.
   const autoridade = await agendaAuthority(supabase, ctx.organization_id);
+  if (ctx.revisaoLocal && autoridade.provider !== "local") {
+    throw new ApiError(409, "conflict", undefined, ctx.requestId, "Os dados mudaram. Peça uma nova revisão.");
+  }
   if (autoridade.provider === "feegow") {
     throw new ApiError(
       422,
@@ -553,7 +556,7 @@ export async function marcarAgendamentoHandler(
 
 async function executarCriacaoDeAgendamento(
   supabase: SB,
-  ctx: HandlerCtx,
+  ctx: HandlerCtx & { revisaoLocal?: boolean },
   input: MarcarInput,
 ): Promise<Record<string, unknown>> {
   const inicio = new Date(input.starts_at);
@@ -861,7 +864,7 @@ async function executarCriacaoDeAgendamento(
     nomeDoTipo: tipo.name,
   });
 
-  void audit({
+  const registroCriacao = audit({
     action: "agenda.appointment_created",
     actorUserId: ctx.actor.type === "user" ? ctx.actor.id : null,
     organizationId: ctx.organization_id,
@@ -870,6 +873,8 @@ async function executarCriacaoDeAgendamento(
     requestId: ctx.requestId,
     metadata: { event_type_id: tipo.id, owner_user_id: donoId, time_zone: criado.time_zone },
   });
+
+  if (ctx.revisaoLocal) await registroCriacao;
 
   // A equipe gravada pelo RPC (já conferida acima). Auditada só quando há adicionais.
   if (responsaveis.length > 0) {

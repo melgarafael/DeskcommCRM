@@ -348,7 +348,7 @@ function tabelasTenantAware(): Set<string> {
       continue;
     }
     for (const m of sql.matchAll(
-      /create\s+table\s+(?:if\s+not\s+exists\s+)?(?:"?public"?\.)?"?([a-z_][a-z0-9_]*)"?\s*\(([\s\S]*?)\n\);/gi,
+      /create\s+table\s+(?:if\s+not\s+exists\s+)?(?:"?public"?\.)?"?([a-z_][a-z0-9_]*)"?\s*\(([\s\S]*?)\n[ \t]*\);/gi,
     )) {
       if (/\borganization_id\b/.test(m[2] ?? "")) nomes.add(m[1] ?? "");
     }
@@ -593,6 +593,10 @@ describe("o cliente de serviço também responde ao tenant", () => {
     // verde de instrumento cego. As duas tabelas do episódio são o piso.
     expect(ARQUIVOS.length).toBeGreaterThan(500);
     expect(DO_TENANT.size).toBeGreaterThan(50);
+    // Módulos opcionais criam tabelas dentro de blocos SQL. O fechamento pode ter recuo.
+    for (const tabela of ["amigo_patient_links", "amigo_appointment_links", "amigo_operations", "feegow_recibos"]) {
+      expect(DO_TENANT.has(tabela), tabela).toBe(true);
+    }
     expect(DO_TENANT.has("conversations")).toBe(true);
     expect(DO_TENANT.has("messages")).toBe(true);
   });

@@ -12,6 +12,7 @@ import { z } from "zod";
 
 import { ok, fail } from "@/lib/api/wrappers";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
+import type { ContextoDeCriacao } from "@/lib/api/criacao-revisada";
 import { audit } from "@/lib/audit";
 import {
   ETAPAS_INICIAIS,
@@ -76,7 +77,7 @@ function etapasIniciais(orgId: string, pipelineId: string) {
   }));
 }
 
-export async function POST(req: NextRequest): Promise<Response> {
+export async function POST(req: NextRequest, ctx: ContextoDeCriacao<{ etapas: Array<{id:string;name:string;slug:string;is_won:boolean;is_lost:boolean}> }> = {params:Promise.resolve({})}): Promise<Response> {
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
 
@@ -93,6 +94,9 @@ export async function POST(req: NextRequest): Promise<Response> {
   if (teto) return teto;
   const t = (texto: string) => traduzir(texto, authz.idioma ?? IDIOMA_PADRAO);
   const orgId = authz.organizationId;
+  const rev = ctx.revisao;
+  if (rev && (authz.via !== "session" || authz.actor.type !== "user" || rev.empresa !== orgId || rev.usuario !== authz.actor.id))
+    return fail("conflict", t("A organização mudou. Reabra a tela."), 409, { requestId });
 
   let json: unknown;
   try {
@@ -126,6 +130,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   if (!veredito.ok) return fail("unprocessable_entity", veredito.erro, 422, { requestId });
 
   const row = {
+    ...(rev && { id:rev.id }),
     organization_id: orgId,
     name,
     description,
@@ -156,7 +161,7 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   const { error: etapasErr } = await supabase
     .from("crm_stages")
-    .insert(etapasIniciais(orgId, pipelineId));
+    .insert(rev ? rev.etapas.map((e,i)=>({...e,organization_id:orgId,pipeline_id:pipelineId,position:(i+1)*1000})) : etapasIniciais(orgId, pipelineId));
 
   // ⚠️ COMPENSAÇÃO, PORQUE SÃO DUAS ESCRITAS SEM TRANSAÇÃO. Um funil sem etapa é
   // quadro morto: o board abre sem coluna nenhuma, não recebe negócio, e quem

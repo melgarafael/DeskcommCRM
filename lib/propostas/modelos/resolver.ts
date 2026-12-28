@@ -39,14 +39,16 @@ function mapeiaSecoes(linhas: LinhaDeModelo["sections"]): SecaoDoModelo[] {
  * modelos: cópia nunca auto-atualiza a partir da base). Sem cópia, cai no
  * catálogo do código. Sem os dois, `null` — quem chama decide o que mostrar;
  * este resolvedor não lança para "modelo não encontrado", que não é erro de
- * sistema.
+ * sistema. Com exigirLeitura, uma falha de consulta não pode substituir a
+ * cópia da empresa pelo modelo base em uma revisão de gravação.
  */
 export async function resolverModelo(
   db: SupabaseClient,
   organizationId: string,
   slug: string,
+  exigirLeitura = false,
 ): Promise<ModeloResolvido | null> {
-  const { data } = await db
+  const { data, error } = await db
     .from("proposal_templates")
     .select("slug, version, sections, section_order, mostrar_itens, mostrar_condicoes")
     .eq("organization_id", organizationId)
@@ -54,6 +56,7 @@ export async function resolverModelo(
     .eq("is_active", true)
     .maybeSingle();
 
+  if (exigirLeitura && error) throw error;
   if (data) {
     const linha = data as LinhaDeModelo;
     return {

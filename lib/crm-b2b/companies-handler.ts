@@ -187,6 +187,7 @@ export async function createCompanyHandler(
   ctx: HandlerCtx,
   actorUserId: string | null,
   raw: unknown,
+  idRevisado?: string,
 ) {
   const body: CompanyCreate = companyCreateSchema.parse(raw);
   const normalized = body.cnpj ? normalizeCnpj(body.cnpj) : null;
@@ -203,6 +204,7 @@ export async function createCompanyHandler(
   }
 
   const insert = {
+    ...(idRevisado ? { id: idRevisado } : {}),
     organization_id: ctx.organization_id,
     legal_name: body.legal_name || null,
     trade_name: body.trade_name || body.legal_name || null,

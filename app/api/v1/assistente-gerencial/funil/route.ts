@@ -1,3 +1,4 @@
+import { resultadoSimples } from "@/lib/assistente-gerencial/resultado-do-pedido";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { ok } from "@/lib/api/wrappers";
@@ -73,7 +74,7 @@ export async function POST(req: Request) {
         422,
         { requestId },
       );
-    return ok(proposta, { requestId });
+    return ok(proposta, { requestId, meta: resultadoSimples("revisao") });
   } catch (erro) {
     return tratarErroDoModelo(erro, { requestId, idioma });
   }

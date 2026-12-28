@@ -37,6 +37,7 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  * e o update filtram a organização à mão e só alcançam a resposta COMPARTILHADA
  * (`owner_user_id` nulo) — a pessoal é de uma pessoa, e token não tem pessoa.
  */
+import { PedidoDeRespostaRevisada } from "@/lib/templates/pedido-de-resposta-revisada";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { type NextRequest } from "next/server";
@@ -71,7 +72,8 @@ export async function PATCH(req: NextRequest, { params }: RouteParams): Promise<
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
 
-  const requestId = randomUUID();
+  const revisao = req instanceof PedidoDeRespostaRevisada ? req.revisao : null;
+  const requestId = revisao?.operacao ?? randomUUID();
   const authz = await resolveAuthDual(req, {
     requestId,
     resource: "message_templates",
@@ -87,6 +89,8 @@ export async function PATCH(req: NextRequest, { params }: RouteParams): Promise<
   // Autor só quando quem chama é uma pessoa; token não tem usuário, então NULL.
   const autor = authz.actor.type === "user" ? authz.actor.id : null;
   const { id } = await params;
+  if (revisao && (revisao.org !== orgId || revisao.usuario !== autor || !revisao.versao || revisao.id !== id))
+    return fail("forbidden", "Confira a organização e a sessão.", 403, { requestId });
 
   const raw = await req.json().catch(() => null);
   const parsed = updateTemplateSchema.safeParse(raw);
@@ -168,6 +172,7 @@ export async function PATCH(req: NextRequest, { params }: RouteParams): Promise<
     // Todos os escritores da lista usam a mesma precondição, inclusive o PATCH
     // legado sem snapshot esperado. O valor bruto é JSONB, não objeto implícito.
     .eq("midias", JSON.stringify(atuais));
+  if (revisao?.versao) atualizar = atualizar.eq("updated_at", revisao.versao);
   if (authz.via === "token") atualizar = atualizar.is("owner_user_id", null);
   const { data, error, count } = await Promise.resolve(atualizar
     .select(COLS)

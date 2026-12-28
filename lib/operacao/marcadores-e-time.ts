@@ -43,7 +43,7 @@ export interface MarcadorEmUso {
  */
 export async function listarMarcadores(
   deps: DepsDaOperacao,
-  opts: { limite?: number } = {},
+  opts: { limite?: number; somenteComerciais?: boolean } = {},
 ): Promise<MarcadorEmUso[]> {
   const limite = opts.limite ?? 60;
 
@@ -65,11 +65,15 @@ export async function listarMarcadores(
   // clone atualizar; a leitura é limitada e a org tem conversas na casa dos
   // milhares, não dos milhões. Se um dia doer, vira índice GIN + RPC — e o
   // contrato desta função não muda.
-  const { data: conversas, error: convErr } = await deps.supabase
-    .from("conversations")
-    .select("tags")
-    .eq("organization_id", deps.organizationId)
-    .limit(2000);
+  const consulta = deps.supabase.from("conversations")
+    .select(opts.somenteComerciais ? "tags,contacts:contacts!contact_id!inner(is_personal)" : "tags")
+    .eq("organization_id", deps.organizationId);
+  if (opts.somenteComerciais) {
+    consulta.eq("contacts.organization_id", deps.organizationId)
+      .eq("contacts.is_personal", false).eq("contacts.is_anonymized", false)
+      .is("contacts.is_merged_into", null);
+  }
+  const { data: conversas, error: convErr } = await consulta.limit(2000);
   if (convErr) {
     throw new ApiError(500, "internal_error", undefined, deps.requestId, convErr.message);
   }

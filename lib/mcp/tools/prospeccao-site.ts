@@ -260,63 +260,67 @@ export const crmGetProspectingSiteAudit: McpToolDefinition<typeof inputShape> = 
   category: "read",
   requiresRole: "agent",
   requiresScope: "mcp:read",
-  handler: async (_input, ctx: McpContext): Promise<ResultadoDaAnalise> => {
-    // Sem contato do turno, não há o que consultar: nunca escolher um contato.
-    if (!ctx.contatoDoTurno) {
-      return { disponivel: false, motivo: "sem_contato_na_conversa" };
-    }
-    try {
-      const { data: linhas, error } = await ctx.supabase
-        .from("prospecting_candidates")
-        .select("data, status, campaign_id")
-        .eq("organization_id", ctx.organizationId)
-        .eq("contact_id", ctx.contatoDoTurno)
-        .order("updated_at", { ascending: false })
-        .limit(20);
-      if (error) return { disponivel: false, motivo: "erro_de_leitura" };
-
-      const escolhida = escolherAuditada((linhas ?? []) as LinhaDaAnalise[]);
-      if (!escolhida) return sem;
-
-      const dados = objetoDe(escolhida.linha.data);
-      let ofertas: OfertaDaCampanha[] = ["site"];
-      let nichoDaCampanha: string | null = null;
-      if (escolhida.linha.campaign_id) {
-        const { data: campanha, error: erroCampanha } = await ctx.supabase
-          .from("prospecting_campaigns")
-          .select("config, search")
-          .eq("organization_id", ctx.organizationId)
-          .eq("id", escolhida.linha.campaign_id)
-          .maybeSingle();
-        if (erroCampanha) return { disponivel: false, motivo: "erro_de_leitura" };
-        const config = objetoDe(objetoDe(campanha).config);
-        const search = objetoDe(objetoDe(campanha).search);
-        const pedidas = Array.isArray(config.ofertas) ? config.ofertas : [];
-        const validas = pedidas.filter((o): o is OfertaDaCampanha =>
-          (OFERTAS_DA_CAMPANHA as readonly string[]).includes(o as string),
-        );
-        if (validas.length > 0) ofertas = validas;
-        nichoDaCampanha = textoOuNulo(search.niche, 120);
-      }
-
-      // Vocabulário da organização: leitura tolerante, como a do envio (sem
-      // configuração ou com erro, segue o padrão do produto).
-      let sobrescritaVocabulario: Record<string, string> | null = null;
-      const { data: org } = await ctx.supabase
-        .from("organizations")
-        .select("settings")
-        .eq("id", ctx.organizationId)
-        .maybeSingle();
-      sobrescritaVocabulario = lerPersonalizacao(objetoDe(org).settings).vocabulario ?? null;
-
-      const nicho = nichoDaCampanha ?? textoOuNulo(dados.category, 120) ?? "";
-      return montarAnaliseDoSite(escolhida, {
-        ofertas,
-        nicho,
-        sobrescritaVocabulario,
-      });
-    } catch {
-      return { disponivel: false, motivo: "erro_de_leitura" };
-    }
-  },
+  handler: (_input, ctx) => consultarSiteDoContato(ctx),
 };
+
+export async function consultarSiteDoContato(
+  ctx: Pick<McpContext, "organizationId" | "supabase" | "contatoDoTurno">,
+): Promise<ResultadoDaAnalise> {
+  // Sem contato do turno, não há o que consultar: nunca escolher um contato.
+  if (!ctx.contatoDoTurno) {
+    return { disponivel: false, motivo: "sem_contato_na_conversa" };
+  }
+  try {
+    const { data: linhas, error } = await ctx.supabase
+      .from("prospecting_candidates")
+      .select("data, status, campaign_id")
+      .eq("organization_id", ctx.organizationId)
+      .eq("contact_id", ctx.contatoDoTurno)
+      .order("updated_at", { ascending: false })
+      .limit(20);
+    if (error) return { disponivel: false, motivo: "erro_de_leitura" };
+
+    const escolhida = escolherAuditada((linhas ?? []) as LinhaDaAnalise[]);
+    if (!escolhida) return sem;
+
+    const dados = objetoDe(escolhida.linha.data);
+    let ofertas: OfertaDaCampanha[] = ["site"];
+    let nichoDaCampanha: string | null = null;
+    if (escolhida.linha.campaign_id) {
+      const { data: campanha, error: erroCampanha } = await ctx.supabase
+        .from("prospecting_campaigns")
+        .select("config, search")
+        .eq("organization_id", ctx.organizationId)
+        .eq("id", escolhida.linha.campaign_id)
+        .maybeSingle();
+      if (erroCampanha) return { disponivel: false, motivo: "erro_de_leitura" };
+      const config = objetoDe(objetoDe(campanha).config);
+      const search = objetoDe(objetoDe(campanha).search);
+      const pedidas = Array.isArray(config.ofertas) ? config.ofertas : [];
+      const validas = pedidas.filter((o): o is OfertaDaCampanha =>
+        (OFERTAS_DA_CAMPANHA as readonly string[]).includes(o as string),
+      );
+      if (validas.length > 0) ofertas = validas;
+      nichoDaCampanha = textoOuNulo(search.niche, 120);
+    }
+
+    // Vocabulário da organização: leitura tolerante, como a do envio (sem
+    // configuração ou com erro, segue o padrão do produto).
+    let sobrescritaVocabulario: Record<string, string> | null = null;
+    const { data: org } = await ctx.supabase
+      .from("organizations")
+      .select("settings")
+      .eq("id", ctx.organizationId)
+      .maybeSingle();
+    sobrescritaVocabulario = lerPersonalizacao(objetoDe(org).settings).vocabulario ?? null;
+
+    const nicho = nichoDaCampanha ?? textoOuNulo(dados.category, 120) ?? "";
+    return montarAnaliseDoSite(escolhida, {
+      ofertas,
+      nicho,
+      sobrescritaVocabulario,
+    });
+  } catch {
+    return { disponivel: false, motivo: "erro_de_leitura" };
+  }
+}

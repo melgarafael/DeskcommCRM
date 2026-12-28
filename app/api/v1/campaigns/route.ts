@@ -9,6 +9,7 @@
  * Paginação: keyset sobre (created_at DESC, id DESC), o mesmo formato de
  * `lead-captures`.
  */
+import type { ContextoDeCriacao } from "@/lib/api/criacao-revisada";
 import { randomUUID } from "node:crypto";
 
 import type { NextRequest } from "next/server";
@@ -102,7 +103,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   });
 }
 
-export async function POST(req: NextRequest): Promise<Response> {
+export async function POST(req: NextRequest, ctx: ContextoDeCriacao<unknown> = { params: Promise.resolve({}) }): Promise<Response> {
   const negado = await requireSupportWrite();
   if (negado) return negado;
 
@@ -122,6 +123,9 @@ export async function POST(req: NextRequest): Promise<Response> {
   // que a coluna `created_by` aceita (`references auth.users`, nullable).
   const autor = authz.actor.type === "user" ? authz.actor.id : null;
 
+  const revisao = ctx.revisao;
+  if (revisao && (revisao.empresa !== authz.organizationId || authz.actor.type !== "user" || revisao.usuario !== authz.actor.id))
+    return fail("conflict", t("A organização mudou. Reabra a tela."), 409, { requestId });
   const parsed = criarCampanhaSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
     return fail("validation_failed", t("Dados inválidos."), 422, {
@@ -191,6 +195,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   const { data, error } = await supabase
     .from("campaigns")
     .insert({
+      ...(revisao ? { id: revisao.id } : {}),
       organization_id: org.orgId,
       name: entrada.name,
       description: entrada.description ?? null,

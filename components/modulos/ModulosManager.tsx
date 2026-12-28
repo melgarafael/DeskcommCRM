@@ -2,6 +2,8 @@
 
 import { useCallback, useState } from "react";
 
+import type { PoliticaAssistente } from "@/lib/instalacao/politica-assistente";
+import { AtivacaoAssistente } from "./AtivacaoAssistente";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -35,7 +37,10 @@ interface ListagemDeModulos {
  * futura que falhe, "suspenso" (D6). Por isso este componente não repete a máquina de estados
  * de `ExtensionsManager` (catálogo remoto, versões, reverter) — nada disso existe para módulo.
  */
-export function ModulosManager({ inicial }: { inicial: ListagemDeModulos }) {
+export function ModulosManager({ inicial, politica }: {
+  inicial: ListagemDeModulos;
+  politica: PoliticaAssistente | null;
+}) {
   const t = useT();
   const [estado, setEstado] = useState(inicial);
   const [instalando, setInstalando] = useState<string | null>(null);
@@ -104,6 +109,9 @@ export function ModulosManager({ inicial }: { inicial: ListagemDeModulos }) {
                 </Button>
               )}
             </div>
+            {modulo.slug === "studio" && instalado?.estado === "ativo" && (
+              <AtivacaoAssistente inicial={politica} />
+            )}
           </Card>
         );
       })}

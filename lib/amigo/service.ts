@@ -28,6 +28,9 @@ export interface AmigoContext {
   connectionId?: string;
   expectedConnectionId?: string;
   agentExecution?: boolean;
+  /** Opções internas da revisão pelo gestor. Nunca vêm dos argumentos do modelo. */
+  semProjecao?: boolean;
+  somenteNovoVinculo?: boolean;
   agentToolIds?: readonly string[];
 }
 export interface AmigoResult {
@@ -213,7 +216,7 @@ export async function executeAmigo(
   }
   if (!isAmigoMutation(operation)) {
     const response = await requestAmigo(connection.token, operation, input);
-    if (operation === "attendances" || operation === "patient_attendances") {
+    if (!ctx.semProjecao && (operation === "attendances" || operation === "patient_attendances")) {
       const bootstrap = connection.last_sync_at === null;
       for (const attendance of rows(response.data))
         await projectAttendance(
@@ -539,16 +542,19 @@ export async function linkAmigoPatient(
       409,
       "Esse paciente já possui outro contato responsável. Confira o vínculo antes de alterá-lo.",
     );
-  const { error: saveError } = await db.from("amigo_patient_links").upsert(
-    {
-      organization_id: ctx.organizationId,
-      connection_id: connection.id,
-      patient_id: input.patient_id,
-      contact_id: input.contact_id,
-      lead_id: input.lead_id ?? null,
-    },
-    { onConflict: "organization_id,connection_id,patient_id" },
-  );
+  // A revisão assistida só cria vínculo. Um vínculo criado em outra aba deve vencer a corrida.
+  const registro = {
+    organization_id: ctx.organizationId,
+    connection_id: connection.id,
+    patient_id: input.patient_id,
+    contact_id: input.contact_id,
+    lead_id: input.lead_id ?? null,
+  };
+  const { error: saveError } = ctx.somenteNovoVinculo
+    ? await db.from("amigo_patient_links").insert(registro)
+    : await db.from("amigo_patient_links").upsert(registro, {
+        onConflict: "organization_id,connection_id,patient_id",
+      });
   if (saveError)
     throw new AmigoDomainError(
       "amigo_link_failed",

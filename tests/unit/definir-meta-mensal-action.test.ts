@@ -98,6 +98,12 @@ vi.mock("@/lib/supabase/server", () => ({
         const filtros: Array<[string, unknown]> = [];
         atualizadas.push({ valores, filtros });
         const u = {
+          is: (coluna: string, valor: null) => {
+            filtros.push([coluna, valor]);
+            return u;
+          },
+          select: () => u,
+          maybeSingle: async () => ({ data: null, error: null }),
           eq: (coluna: string, valor: unknown) => {
             filtros.push([coluna, valor]);
             return u;
@@ -224,5 +230,44 @@ describe("definirMetaMensal", () => {
     const r = await definirMetaMensal({ periodo: "2026-13", alvo: 40 });
     expect(r).toEqual(expect.objectContaining({ ok: false, error: "validation_failed" }));
     expect(leiturasPorOrg).toEqual([]);
+  });
+});
+
+describe("revisão opcional do assistente", () => {
+  const anterior = { id: OUTRO, alvo: 30, updated_at: "2026-06-01T00:00:00Z" };
+  const pedido = {
+    periodo: "2026-12",
+    alvo: 40,
+    revisao: { empresa: ORG, usuario: USER, anterior },
+  };
+  it("barra revisão em outra empresa ou por outra pessoa", async () => {
+    for (const troca of [{ empresa: OUTRO }, { usuario: OUTRO }])
+      expect(
+        await definirMetaMensal({ ...pedido, revisao: { ...pedido.revisao, ...troca } }),
+      ).toMatchObject({ ok: false, error: "forbidden_tenant" });
+    expect(leiturasPorOrg).toHaveLength(0);
+  });
+  it("não corrige uma meta criada depois da proposta", async () => {
+    existente = anterior;
+    expect(
+      await definirMetaMensal({ ...pedido, revisao: { ...pedido.revisao, anterior: null } }),
+    ).toMatchObject({ ok: false });
+    expect(atualizadas).toHaveLength(0);
+    expect(auditadas).toHaveLength(0);
+  });
+  it("se a versão mudou durante a gravação não anuncia sucesso nem registra alteração", async () => {
+    existente = anterior;
+    expect(await definirMetaMensal(pedido)).toMatchObject({ ok: false });
+    expect(atualizadas[0]?.filtros).toEqual(
+      expect.arrayContaining([
+        ["id", OUTRO],
+        ["organization_id", ORG],
+        ["alvo", 30],
+        ["updated_at", anterior.updated_at],
+        ["vendedor_id", null],
+        ["pipeline_id", null],
+      ]),
+    );
+    expect(auditadas).toHaveLength(0);
   });
 });
