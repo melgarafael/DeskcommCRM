@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { HEADER_ASSINATURA_DE_ENTRADA } from "@/lib/webhooks/assinatura";
 import {
   argumentos,
   bancoFalso,
@@ -205,7 +206,7 @@ function responder(c: Cadeia): Resposta {
 async function enviar(corpo: Record<string, unknown>, segredo?: string): Promise<Response> {
   const body = JSON.stringify(corpo);
   const headers: Record<string, string> = { "content-type": "application/json" };
-  if (segredo) headers["x-deskcomm-signature"] = createHmac("sha256", segredo).update(body).digest("hex");
+  if (segredo) headers[HEADER_ASSINATURA_DE_ENTRADA] = createHmac("sha256", segredo).update(body).digest("hex");
   const req = new NextRequest(`http://localhost/api/v1/webhooks/in/${TOKEN}`, {
     method: "POST",
     body,
