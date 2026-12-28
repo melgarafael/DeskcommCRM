@@ -36,6 +36,7 @@ import { termoSemAcento } from "@/lib/inbox/termo-de-busca";
 import { useAuth } from "@/hooks/auth/AuthProvider";
 import { useContactTagVocabulary } from "@/hooks/contacts/useContactTagVocabulary";
 import { useConversationTagVocabulary } from "@/hooks/inbox/useConversationTags";
+import { useMinhasNaoLidas } from "@/hooks/inbox/useMinhasNaoLidas";
 import { useConversationCounts } from "@/hooks/inbox/useConversationCounts";
 import { useDepoisDeMontar } from "@/hooks/ui/useDepoisDeMontar";
 import { roleAtLeast, type Role, type VisibilityMode } from "@/lib/auth/types";
@@ -402,6 +403,13 @@ export function InboxFilters({
   const depoisDeMontar = useDepoisDeMontar();
   const { data: counts } = useConversationCounts(activeOrg?.orgId ?? null, {
     assigned_to: value.assigned_to,
+    unread: value.onlyUnread,
+    tag: etiquetas,
+    tagMode: value.tagMode,
+    channel_session_id: value.channel_session_id,
+    sector_id: value.sector_id,
+  });
+  const { data: minhasNaoLidas = 0 } = useMinhasNaoLidas(activeOrg?.orgId ?? null, {
     unread: value.onlyUnread,
     tag: etiquetas,
     tagMode: value.tagMode,
@@ -1271,6 +1279,15 @@ export function InboxFilters({
                           número com cara de exato seria a mesma mentira do
                           `count: planned` por outra porta (#4451). */}
                       {truncada ? `${count}+` : count}
+                    </span>
+                  )}
+                  {depoisDeMontar && tab === "mine" && minhasNaoLidas > 0 && (
+                    <span
+                      data-testid="nao-lidas-da-aba"
+                      className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 text-xs font-semibold tabular-nums text-black"
+                      title={`${minhasNaoLidas} ${t("conversas suas não lidas")}`}
+                    >
+                      {minhasNaoLidas}
                     </span>
                   )}
                 </TabsTrigger>
