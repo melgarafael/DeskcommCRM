@@ -1,4 +1,6 @@
 import "server-only";
+import { tagDeIdioma } from "@/lib/i18n/datas";
+import { IDIOMA_PADRAO, type Idioma } from "@/lib/i18n/idiomas";
 import { horariosLivresDaOrg, type ParametrosDaConsulta } from "@/lib/agenda/consulta";
 import { Impedimento, type ContextoPlano } from "./preparar-plano";
 
@@ -25,8 +27,11 @@ export async function gradeConferida(
 
 // Mostre o relógio local junto do instante exato. A revisão continua conferindo
 // a vaga no motor, inclusive quando o fuso do navegador difere do da agenda.
-export function vagasDaConversa(r: Awaited<ReturnType<typeof gradeConferida>>) {
-  const horario = new Intl.DateTimeFormat("pt-BR", {
+export function vagasDaConversa(
+  r: Awaited<ReturnType<typeof gradeConferida>>,
+  idioma: Idioma = IDIOMA_PADRAO,
+) {
+  const horario = new Intl.DateTimeFormat(tagDeIdioma(idioma), {
     timeZone: r.fusoDaRegra,
     dateStyle: "short",
     timeStyle: "short",

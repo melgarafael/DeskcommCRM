@@ -185,7 +185,7 @@ const campo = z.enum(Object.keys(campos) as [Campo, ...Campo[]]);
 export function fusoValido(s: string) {
   if (s !== "UTC" && !/^[A-Za-z_]+(?:\/[A-Za-z_+-]+){1,2}$/.test(s)) return false;
   try {
-    new Intl.DateTimeFormat("pt-BR", { timeZone: s });
+    new Intl.DateTimeFormat(undefined, { timeZone: s });
     return true;
   } catch {
     return false;

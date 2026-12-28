@@ -56,6 +56,7 @@ export async function consultarTipo(
     responsavel: equipe.find((p) => p.user_id === dono)?.display_label ?? null,
   };
   if (!periodo) return dados;
+  const auth = await acesso(c, "agenda");
   if (x.service_enabled || x.external_provider)
     throw new Impedimento("Confira os horários na agenda do serviço ou da integração.");
   const de = new Date(periodo.de),
@@ -66,7 +67,7 @@ export async function consultarTipo(
     de,
     ate,
   });
-  return { ...dados, ...vagasDaConversa(r) };
+  return { ...dados, ...vagasDaConversa(r, auth.user.idioma) };
 }
 export async function proporResponsavel(c: ContextoPlano, nome: string, responsavel: string) {
   if (!(await catalogoDoOperador(c)).some((o) => o.id === "responsavel_do_tipo"))

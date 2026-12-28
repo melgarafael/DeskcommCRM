@@ -159,3 +159,16 @@ it("mostra ao operador a hora local da agenda sem perder o instante e sem promet
   });
   expect(marcarAgendamentoHandler).not.toHaveBeenCalled();
 });
+
+it("segue o idioma do operador sem mudar o fuso da agenda nem o instante", async () => {
+  vi.mocked(requireRole).mockResolvedValue({
+    ok: true,
+    user: { id: usuario, idioma: "en" },
+    org: { orgId: org, role: "manager" },
+  } as never);
+  const grade = await consultarTipo(c, "Visita", { de: inicio, ate: fim });
+  expect(grade).toMatchObject({
+    fuso: "America/Sao_Paulo",
+    livres: [{ inicio, fim, inicio_local: expect.stringMatching(/8\/20\/(?:20)?99.*09:00/) }],
+  });
+});

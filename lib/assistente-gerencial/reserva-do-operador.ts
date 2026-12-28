@@ -59,7 +59,7 @@ export async function consultarTipo(
   periodo: { de: string; ate: string } | null,
   profissional?: string,
 ) {
-  await acesso(c, "agenda");
+  const auth = await acesso(c, "agenda");
   const x = await tipoDaAgenda(c, { nome });
   const equipe = await pessoasDaAgenda();
   const dono = profissional ? escolher(equipe, profissional).user_id : x.default_owner_user_id;
@@ -80,7 +80,7 @@ export async function consultarTipo(
     de,
     ate,
   });
-  return { ...dados, ...vagasDaConversa(r) };
+  return { ...dados, ...vagasDaConversa(r, auth.user.idioma) };
 }
 
 async function montar(
