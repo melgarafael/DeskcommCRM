@@ -22598,6 +22598,9 @@ export const DICIONARIO: Traducoes = {
   "Dê um nome ao plano.": { es: "Dale un nombre al plan." },
   "O plano precisa de pelo menos um passo.": { es: "El plan necesita al menos un paso." },
   "Escreva o título de todos os passos.": { es: "Escribe el título de todos los pasos." },
+  "Este plano foi excluído enquanto você editava. Nada foi salvo.": {
+    es: "Este plan se eliminó mientras lo editabas. No se guardó nada.",
+  },
   "O nome do plano pode ter até {n} caracteres.": {
     es: "El nombre del plan puede tener hasta {n} caracteres.",
   },
@@ -26431,6 +26434,8 @@ export const DICIONARIO: Traducoes = {
   "Nova versão do sistema disponível. Recarregue a página quando terminar o que está fazendo.": { es: "Nueva versión del sistema disponible. Recarga la página cuando termines lo que estás haciendo." },
   "Instalar o aplicativo": { es: "Instalar la aplicación" },
   "Não foi possível renovar a inscrição.": { es: "No se pudo renovar la suscripción." },
+  "Não foi possível gravar a inscrição.": { es: "No se pudo guardar la suscripción." },
+  "Durante o acompanhamento, a inscrição deste aparelho não muda de empresa.": { es: "Durante el acompañamiento, la suscripción de este dispositivo no cambia de empresa." },
   "Instale o sistema como aplicativo, no celular ou no computador, e receba os avisos.": { es: "Instala el sistema como aplicación, en el celular o en la computadora, y recibe los avisos." },
   "No computador, o Chrome e o Edge instalam pelo ícone na barra de endereço. No celular, abra este endereço no Chrome (Android) ou no Safari (iPhone).": { es: "En la computadora, Chrome y Edge instalan desde el ícono en la barra de direcciones. En el celular, abre esta dirección en Chrome (Android) o en Safari (iPhone)." },
   // Agendamento da atualização (#5562).
