@@ -152,6 +152,12 @@ interface Mundo {
   /** O card aberto do contato no funil da fonte. */
   cardAberto: Record<string, unknown> | null;
   contato: Record<string, unknown> | null;
+  /**
+   * Um envio simultâneo grava este consentimento ENTRE a leitura e a escrita da
+   * regravação (#6607): a primeira escrita não casa nenhuma linha (o
+   * `updated_at` mudou) e a próxima leitura já o vê.
+   */
+  mudancaNoMeio?: unknown;
 }
 
 let m: Mundo;
@@ -183,12 +189,25 @@ function responder(c: Cadeia): Resposta {
     // INSERT de contato novo (caminho de consentimento, #6607): o `.select("id")`
     // do insert espera a linha criada.
     if (operacao(c) === "insert") return { data: { id: "contato-novo" } };
+    const escrita = operacao(c) === "update" ? (argumentos(c, "update")?.[0] as Record<string, unknown>) : null;
+    if (escrita && "consent" in escrita && m.mudancaNoMeio !== undefined) {
+      m.contato = { ...m.contato, consent: m.mudancaNoMeio, updated_at: "2026-12-28T12:00:01.000001+00:00" };
+      m.mudancaNoMeio = undefined;
+      return { data: [] };
+    }
     // Duas leituras de `contacts` no caminho: a busca por grafias do telefone
     // (uma LISTA, que `escolherContatoCanonico` desempata) e o portão de titular
     // anonimizado do reenvio (uma linha).
     const colunas = String(argumentos(c, "select")?.[0] ?? "");
     if (colunas.includes("is_anonymized")) return { data: { is_anonymized: false } };
     // A leitura do consentimento atual antes de regravá-lo (#6607).
+    if (colunas === "consent, updated_at")
+      return {
+        data: {
+          consent: m.contato?.consent ?? null,
+          updated_at: m.contato?.updated_at ?? "2026-12-28T12:00:00.000001+00:00",
+        },
+      };
     if (colunas === "consent") return { data: { consent: m.contato?.consent ?? null } };
     return { data: m.contato ? [m.contato] : [] };
   }
@@ -1039,6 +1058,54 @@ describe("consentimento do formulário na entrada genérica (#6607)", () => {
     expect(regravacoes()).toHaveLength(0);
   });
 
+  it("⭐ a regravação só passa se o contato não mudou desde a leitura (`updated_at`)", async () => {
+    m.fonte = { ...FONTE_ASSINADA };
+    m.contato = {
+      ...CONTATO,
+      consent: { marketing: { granted_at: null, source: null, version: null } },
+      updated_at: "2026-12-28T12:00:00.000001+00:00",
+    };
+
+    const res = await enviar(ENVIO_COM_RESPOSTA, SEGREDO);
+
+    expect(res.status).toBe(200);
+    expect(regravacoes()).toHaveLength(1);
+    expect(valorDoFiltro(regravacoes()[0]!, "eq", "updated_at")).toBe("2026-12-28T12:00:00.000001+00:00");
+  });
+
+  it("⭐ recusa gravada por um envio simultâneo, entre a leitura e a escrita, não é sobrescrita pelo \"sim\"", async () => {
+    m.fonte = { ...FONTE_ASSINADA };
+    m.contato = { ...CONTATO, consent: { marketing: { granted_at: null, source: null, version: null } } };
+    m.mudancaNoMeio = { marketing: { granted_at: null, declined_at: "2026-12-28T12:00:01Z", source: "webhook:inbound" } };
+
+    const res = await enviar(ENVIO_COM_RESPOSTA, SEGREDO);
+
+    expect(res.status).toBe(200);
+    // A única tentativa de escrita não casou linha; relida, a recusa manda.
+    expect(regravacoes()).toHaveLength(1);
+    expect(
+      vi.mocked(audit).mock.calls.filter(([entrada]) => entrada.action === "lgpd.consent_changed"),
+    ).toHaveLength(0);
+  });
+
+  it("⭐ outra chave gravada no meio por um envio simultâneo é relida e mantida na regravação", async () => {
+    m.fonte = { ...FONTE_ASSINADA };
+    m.contato = { ...CONTATO, consent: { marketing: { granted_at: null, source: null, version: null } } };
+    m.mudancaNoMeio = {
+      marketing: { granted_at: null, source: null, version: null },
+      automated_service: { declined_at: "2026-12-28T12:00:01Z", source: "formulario:teste" },
+    };
+
+    const res = await enviar(ENVIO_COM_RESPOSTA, SEGREDO);
+
+    expect(res.status).toBe(200);
+    expect(regravacoes()).toHaveLength(2);
+    const consent = payloadDaEscrita(regravacoes()[1]!)?.consent as ConsentGravado | undefined;
+    expect(typeof consent?.marketing?.granted_at).toBe("string");
+    expect(consent?.automated_service).toEqual({ declined_at: "2026-12-28T12:00:01Z", source: "formulario:teste" });
+    expect(valorDoFiltro(regravacoes()[1]!, "eq", "updated_at")).toBe("2026-12-28T12:00:01.000001+00:00");
+  });
+
   /** As linhas `lgpd.consent_changed` que a rota mandou para a auditoria. */
   const auditoriasDeConsentimento = () =>
     vi
@@ -1169,6 +1236,43 @@ describe("consentimento do envelope Respondi na entrada genérica (#6607)", () =
 
     expect(res.status).toBe(200);
     expect(regravacoes()).toHaveLength(0);
+  });
+
+  /** Os UPDATE de `contacts` que autorizam o contato para a IA. */
+  const autorizacoesDeIA = () =>
+    escritasDoContato().filter(
+      (c) => operacao(c) === "update" && !!payloadDaEscrita(c) && "ai_authorized_at" in payloadDaEscrita(c)!,
+    );
+
+  it("⭐ envelope de fonte SEM assinatura não autoriza o contato para a IA", async () => {
+    m.fonte = { ...FONTE_RESPONDI };
+
+    const res = await enviar(ENVELOPE_RESPONDI);
+
+    expect(res.status).toBe(200);
+    expect(autorizacoesDeIA()).toHaveLength(0);
+  });
+
+  it("CONTROLE: envelope de fonte assinada autoriza o contato para a IA", async () => {
+    m.fonte = { ...FONTE_RESPONDI_ASSINADA };
+
+    const res = await enviar(ENVELOPE_RESPONDI, SEGREDO);
+
+    expect(res.status).toBe(200);
+    expect(autorizacoesDeIA()).toHaveLength(1);
+  });
+
+  it("⭐ envelope assinado não autoriza para a IA quem recusou o atendimento automatizado", async () => {
+    m.fonte = { ...FONTE_RESPONDI_ASSINADA };
+    m.contato = {
+      ...CONTATO,
+      consent: { automated_service: { declined_at: "2026-12-01T12:00:00Z", source: "formulario:teste" } },
+    };
+
+    const res = await enviar(ENVELOPE_RESPONDI, SEGREDO);
+
+    expect(res.status).toBe(200);
+    expect(autorizacoesDeIA()).toHaveLength(0);
   });
 
   it("CONTROLE: \"sim\" de fonte assinada grava a concessão no contato novo", async () => {

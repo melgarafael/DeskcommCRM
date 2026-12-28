@@ -1270,42 +1270,67 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
    */
   let consentRegravado = false;
   if (consentDoEnvio && contactId && !contatoNasceuAqui) {
-    // O consentimento atual é lido antes, porque é sobre ele que `marketing` é
-    // regravado — e, se a leitura falhar, nada é gravado.
-    const { data: contatoAtual, error: eLeitura } = await admin
-      .from("contacts")
-      .select("consent")
-      .eq("id", contactId)
-      .eq("organization_id", source.organization_id)
-      .maybeSingle();
-    const anterior = (contatoAtual as { consent?: unknown } | null)?.consent;
-    const consentAtual =
-      anterior && typeof anterior === "object" && !Array.isArray(anterior)
-        ? (anterior as Record<string, unknown>)
-        : {};
-    const mantemARecusa =
-      consentDoEnvio.marketing.granted_at !== null && recusaRegistrada(consentAtual, "marketing");
-    let eConsent = eLeitura;
-    if (!eLeitura && mantemARecusa) {
+    // Leitura e escrita formam um compare-and-set sobre `updated_at` (o gatilho
+    // `trg_contacts_updated_at` o renova a cada escrita), o padrão de
+    // `lib/lgpd/registrar-sem-interesse.ts`. A decisão de manter a recusa é
+    // tomada sobre o consentimento LIDO, e a escrita só passa se o contato não
+    // mudou desde a leitura: uma recusa (ou outra chave) gravada no meio por um
+    // envio simultâneo nunca é sobrescrita. Se mudou, relê e decide de novo.
+    // Leitura que falha não grava nada.
+    let eConsent: { message: string } | null = null;
+    let mantemARecusa = false;
+    for (
+      let tentativa = 1;
+      tentativa <= 3 && !consentRegravado && !mantemARecusa && !eConsent;
+      tentativa += 1
+    ) {
+      const { data: contatoAtual, error: eLeitura } = await admin
+        .from("contacts")
+        .select("consent, updated_at")
+        .eq("id", contactId)
+        .eq("organization_id", source.organization_id)
+        .maybeSingle();
+      if (eLeitura) {
+        eConsent = eLeitura;
+        break;
+      }
+      const lido = contatoAtual as { consent?: unknown; updated_at?: string } | null;
+      const anterior = lido?.consent;
+      const consentAtual =
+        anterior && typeof anterior === "object" && !Array.isArray(anterior)
+          ? (anterior as Record<string, unknown>)
+          : {};
+      mantemARecusa =
+        consentDoEnvio.marketing.granted_at !== null && recusaRegistrada(consentAtual, "marketing");
+      if (mantemARecusa || !lido?.updated_at) break;
+      const { data: atualizadas, error: eEscrita } = await admin
+        .from("contacts")
+        .update({ consent: { ...consentAtual, marketing: consentDoEnvio.marketing } })
+        .eq("id", contactId)
+        .eq("organization_id", source.organization_id)
+        .eq("updated_at", lido.updated_at)
+        .select("id");
+      eConsent = eEscrita;
+      consentRegravado = !eEscrita && (atualizadas ?? []).length > 0;
+    }
+    if (mantemARecusa) {
       logger.info("[webhooks.inbound] envio com concessão não desfaz a recusa registrada", {
         webhookSourceId: source.id,
         organizationId: source.organization_id,
         contactId,
       });
-    } else if (!eLeitura) {
-      ({ error: eConsent } = await admin
-        .from("contacts")
-        .update({ consent: { ...consentAtual, marketing: consentDoEnvio.marketing } })
-        .eq("id", contactId)
-        .eq("organization_id", source.organization_id));
-      consentRegravado = !eConsent;
-    }
-    if (eConsent) {
+    } else if (eConsent) {
       logger.error("[webhooks.inbound] consent write failed", {
         webhookSourceId: source.id,
         organizationId: source.organization_id,
         contactId,
         error: eConsent.message,
+      });
+    } else if (!consentRegravado) {
+      logger.warn("[webhooks.inbound] consentimento não regravado: o contato mudou a cada tentativa", {
+        webhookSourceId: source.id,
+        organizationId: source.organization_id,
+        contactId,
       });
     }
   }
@@ -1736,7 +1761,11 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   // elegível — autoriza o contato a ser atendido automaticamente. Só tem efeito
   // nos canais com o gate `allowlist` ligado; canal 'open' ignora a coluna.
   // Consent explicitamente NEGADO não autoriza (LGPD); `not_found` (o formulário
-  // não pergunta) autoriza — mesma régua do `consentDoEnvio` acima.
+  // não pergunta) autoriza. Nos dois ramos, só autoriza envio de fonte com
+  // assinatura conferida (`sourceSecret`), como a concessão de marketing do
+  // `consentDoEnvio` acima; e quem recusou o atendimento automatizado não é
+  // autorizado por envio nenhum (régua dentro de `autorizarContatoParaIA` e de
+  // `fn_authorize_ai_form_capture`).
   const consentNegado =
     respondiMapped != null &&
     respondiMapped.consent.detectedVia !== "not_found" &&
@@ -1760,7 +1789,13 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
         organization_id: source.organization_id, request_id: requestId,
       });
     }
-  } else if (!source.authorize_ai_on_capture && respondiMapped && contactId && !consentNegado) {
+  } else if (
+    !source.authorize_ai_on_capture &&
+    sourceSecret !== null &&
+    respondiMapped &&
+    contactId &&
+    !consentNegado
+  ) {
     const formId = respondiMapped.custom_fields.respondi_form_id ?? "form";
     const submissionId = respondiMapped.custom_fields.respondi_respondent_id ?? "s";
     await autorizarContatoParaIA(admin, {
