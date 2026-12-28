@@ -198,4 +198,17 @@ describe("Botão Agendar na tela de detalhes da campanha", () => {
       "Para mudar a data, use Pausar e depois Agendar (Retomar inicia o envio na hora).",
     );
   });
+
+  it("fecha o seletor de agendamento ao clicar em Retomar em campanha pausada", () => {
+    estado.status = "paused";
+    render(<DetalheDaCampanha id="c1" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Agendar" }));
+    expect(screen.getByLabelText("Data e hora de início")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retomar" }));
+    expect(screen.queryByLabelText("Data e hora de início")).toBeNull();
+    expect(estado.mutate).toHaveBeenCalledTimes(1);
+    expect(estado.mutate).toHaveBeenCalledWith({ acao: "retomar" });
+  });
 });

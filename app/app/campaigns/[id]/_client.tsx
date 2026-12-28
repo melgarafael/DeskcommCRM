@@ -202,7 +202,12 @@ export function DetalheDaCampanha({ id }: { id: string }) {
                   setConfirmando(null);
                   setTestando(false);
                   setAgendando(true);
-                } else acao.mutate({ acao: a });
+                } else {
+                  setConfirmando(null);
+                  setTestando(false);
+                  setAgendando(false);
+                  acao.mutate({ acao: a });
+                }
               }}
             >
               {t(ROTULO_DA_ACAO[a])}
