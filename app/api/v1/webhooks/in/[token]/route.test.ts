@@ -88,6 +88,8 @@ vi.mock("@/app/api/v1/leads/_handler", () => ({
 }));
 vi.mock("@/lib/dev/kick-local-pipeline", () => ({ kickLocalPipeline: async () => undefined }));
 
+import { audit } from "@/lib/audit";
+
 import { POST } from "./route";
 
 const ORG = "org-1";
@@ -1025,5 +1027,163 @@ describe("consentimento do formulário na entrada genérica (#6607)", () => {
     const consent = payloadDaEscrita(regravacoes()[0]!)?.consent as ConsentGravado | undefined;
     expect(consent?.marketing?.granted_at).toBeNull();
     expect(typeof consent?.marketing?.declined_at).toBe("string");
+  });
+
+  it("⭐ contato que já existia, com \"sim\" de fonte SEM assinatura, não regrava nada", async () => {
+    m.fonte = { ...FONTE_COM_CONSENTIMENTO };
+    m.contato = { ...CONTATO, consent: { marketing: { granted_at: null, source: null, version: null } } };
+
+    const res = await enviar(ENVIO_COM_RESPOSTA);
+
+    expect(res.status).toBe(200);
+    expect(regravacoes()).toHaveLength(0);
+  });
+
+  /** As linhas `lgpd.consent_changed` que a rota mandou para a auditoria. */
+  const auditoriasDeConsentimento = () =>
+    vi
+      .mocked(audit)
+      .mock.calls.map(([entrada]) => entrada)
+      .filter((entrada) => entrada.action === "lgpd.consent_changed");
+
+  it("⭐ a recusa gravada no contato novo fica na auditoria, sem dado pessoal", async () => {
+    contatoInedito(FONTE_COM_CONSENTIMENTO);
+
+    const res = await enviar({ ...ENVIO_COM_RESPOSTA, autorizacao: "não" });
+
+    expect(res.status).toBe(200);
+    const linhas = auditoriasDeConsentimento();
+    expect(linhas).toHaveLength(1);
+    expect(linhas[0]).toMatchObject({
+      organizationId: ORG,
+      resourceType: "contact",
+      resourceId: "contato-novo",
+      bypassedRls: true,
+      metadata: {
+        contact_id: "contato-novo",
+        finalidade: "marketing",
+        consentimento: "recusado",
+        origem: "webhook:inbound",
+        webhook_source_id: FONTE.id,
+        contato_novo: true,
+      },
+    });
+    expect(JSON.stringify(linhas[0])).not.toContain(ENVIO_COM_RESPOSTA.telefone);
+    expect(JSON.stringify(linhas[0])).not.toContain(ENVIO_COM_RESPOSTA.nome);
+  });
+
+  it("⭐ a concessão regravada no contato que já existia fica na auditoria", async () => {
+    m.fonte = { ...FONTE_ASSINADA };
+    m.contato = { ...CONTATO, consent: { marketing: { granted_at: null, source: null, version: null } } };
+
+    const res = await enviar(ENVIO_COM_RESPOSTA, SEGREDO);
+
+    expect(res.status).toBe(200);
+    expect(regravacoes()).toHaveLength(1);
+    const linhas = auditoriasDeConsentimento();
+    expect(linhas).toHaveLength(1);
+    expect(linhas[0]?.resourceId).toBe(CONTATO.id);
+    expect(linhas[0]?.metadata).toMatchObject({ consentimento: "concedido", contato_novo: false });
+  });
+
+  it("⭐ envio que não grava consentimento não deixa linha de auditoria", async () => {
+    m.fonte = { ...FONTE_ASSINADA };
+    m.contato = { ...CONTATO, consent: { marketing: { granted: false } } };
+
+    const res = await enviar(ENVIO_COM_RESPOSTA, SEGREDO);
+
+    expect(res.status).toBe(200);
+    expect(regravacoes()).toHaveLength(0);
+    expect(auditoriasDeConsentimento()).toHaveLength(0);
+  });
+
+  it("⭐ a recusa da entrada genérica deixa a atividade consent_declined no negócio", async () => {
+    contatoInedito(FONTE_COM_CONSENTIMENTO);
+
+    const res = await enviar({ ...ENVIO_COM_RESPOSTA, autorizacao: false });
+
+    expect(res.status).toBe(200);
+    const atividades = h.banco.cadeias
+      .filter((c) => c.tabela === "crm_lead_activities" && operacao(c) === "insert")
+      .map((c) => argumentos(c, "insert")?.[0] as Record<string, unknown> | undefined);
+    expect(atividades.filter((linha) => linha?.type === "consent_declined")).toHaveLength(1);
+  });
+});
+
+/**
+ * #6607 — o envelope no formato Respondi chega pela MESMA entrada genérica e
+ * segue a mesma régua: a recusa grava de qualquer fonte, a concessão só de
+ * fonte com assinatura, e um "sim" não desfaz uma recusa de marketing já
+ * registrada.
+ */
+describe("consentimento do envelope Respondi na entrada genérica (#6607)", () => {
+  const SEGREDO = "segredo-da-fonte-6607";
+  const ENVELOPE_RESPONDI = JSON.parse(
+    readFileSync("tests/fixtures/webhooks/respondi-imobiliario.json", "utf8"),
+  ) as Record<string, unknown>;
+  const FONTE_RESPONDI = { ...FONTE, reuse_open_lead_on_capture: false };
+  const FONTE_RESPONDI_ASSINADA = { ...FONTE_RESPONDI, secret_encrypted: "cifrado" };
+  const RECUSA_DE_MARKETING = {
+    marketing: { granted_at: null, declined_at: "2026-12-01T12:00:00Z", source: "webhook:respondi", version: null },
+  };
+
+  const escritasDoContato = () =>
+    h.banco.cadeias.filter((c) => c.tabela === "contacts" && operacao(c) !== "select");
+  const payloadDaEscrita = (c: Cadeia) =>
+    argumentos(c, operacao(c))?.[0] as Record<string, unknown> | undefined;
+  const regravacoes = () =>
+    escritasDoContato().filter(
+      (c) => operacao(c) === "update" && !!payloadDaEscrita(c) && "consent" in payloadDaEscrita(c)!,
+    );
+
+  it("⭐ \"sim\" de fonte SEM assinatura não grava a concessão no contato novo", async () => {
+    m.fonte = { ...FONTE_RESPONDI };
+    m.contato = null;
+    m.cardAberto = null;
+
+    const res = await enviar(ENVELOPE_RESPONDI);
+
+    expect(res.status).toBe(200);
+    const escritas = escritasDoContato();
+    expect(escritas.filter((c) => operacao(c) === "insert")).toHaveLength(1);
+    // Nenhuma escrita em `contacts` (o INSERT e o que mais o envelope grava no
+    // contato) leva `consent`.
+    for (const escrita of escritas) expect(payloadDaEscrita(escrita)).not.toHaveProperty("consent");
+  });
+
+  it("⭐ \"sim\" de fonte SEM assinatura não regrava o contato que já existia, nem apaga a recusa dele", async () => {
+    m.fonte = { ...FONTE_RESPONDI };
+    m.contato = { ...CONTATO, consent: RECUSA_DE_MARKETING };
+
+    const res = await enviar(ENVELOPE_RESPONDI);
+
+    expect(res.status).toBe(200);
+    expect(regravacoes()).toHaveLength(0);
+  });
+
+  it("⭐ \"sim\" de fonte assinada não desfaz a recusa de marketing já registrada", async () => {
+    m.fonte = { ...FONTE_RESPONDI_ASSINADA };
+    m.contato = { ...CONTATO, consent: RECUSA_DE_MARKETING };
+
+    const res = await enviar(ENVELOPE_RESPONDI, SEGREDO);
+
+    expect(res.status).toBe(200);
+    expect(regravacoes()).toHaveLength(0);
+  });
+
+  it("CONTROLE: \"sim\" de fonte assinada grava a concessão no contato novo", async () => {
+    m.fonte = { ...FONTE_RESPONDI_ASSINADA };
+    m.contato = null;
+    m.cardAberto = null;
+
+    const res = await enviar(ENVELOPE_RESPONDI, SEGREDO);
+
+    expect(res.status).toBe(200);
+    const insert = escritasDoContato().find((c) => operacao(c) === "insert");
+    const consent = payloadDaEscrita(insert!)?.consent as
+      | { marketing?: { granted_at?: unknown; source?: unknown } }
+      | undefined;
+    expect(typeof consent?.marketing?.granted_at).toBe("string");
+    expect(consent?.marketing?.source).toBe("webhook:respondi");
   });
 });

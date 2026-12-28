@@ -925,26 +925,26 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
    *
    * `null` = este envio não afirma nada, e a coluna fica como está (no default,
    * ou no que um envio anterior gravou).
+   *
+   * As duas respostas não pesam igual, e a régua é a MESMA nos dois formatos
+   * (Respondi e entrada genérica). O "não" grava a recusa venha de onde vier: é
+   * o lado seguro. O "sim" libera a abordagem ativa do contato, e um envio prova
+   * quem o montou, não quem é o titular; por isso a concessão só vale de fonte
+   * com assinatura conferida (`sourceSecret`), a mesma régua da autorização de
+   * IA mais abaixo. De fonte sem assinatura, o "sim" fica só nos campos do
+   * negócio (`consent_marketing_status`, no Respondi).
    */
   const consentDoEnvio = (() => {
     if (respondiMapped) {
       if (respondiMapped.consent.detectedVia === "not_found") return null;
       const formId = respondiMapped.custom_fields.respondi_form_id ?? null;
-      return respondiMapped.consent.granted
-        ? buildContactConsentGrant(formId)
-        : buildContactConsentDenial(formId);
+      if (!respondiMapped.consent.granted) return buildContactConsentDenial(formId);
+      return sourceSecret !== null ? buildContactConsentGrant(formId) : null;
     }
     // #6607 — entrada genérica: a fonte declara QUAL campo do formulário traz
     // a resposta (`field_map.consent`). Sem a declaração, ou com o campo
     // ausente, nada é afirmado — a coluna fica como está, que é o
     // comportamento de antes desta mudança.
-    //
-    // As duas respostas não pesam igual. O "não" grava a recusa venha de onde
-    // vier: é o lado seguro. O "sim" libera a abordagem ativa do contato, e um
-    // envio prova quem o montou, não quem é o titular; por isso a concessão só
-    // vale de fonte com assinatura conferida (`sourceSecret`), a mesma régua da
-    // autorização de IA mais abaixo. De fonte sem assinatura, o "sim" fica só
-    // nos campos do negócio, como antes.
     //
     // O envelope do RD Station passa pelo mesmo mapeador e entrega as respostas
     // planas em `camposDoFormulario`; o Elementor não lê `field_map`, então fica
@@ -1008,8 +1008,8 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
 
   // Consentimento explícito só quando o envio confirmou concessão — no Respondi,
   // pela pergunta de autorização; na entrada genérica, pelo campo declarado em
-  // `field_map.consent`, respondido afirmativamente, de fonte com assinatura
-  // (#6607). Recusa NUNCA vira concessão por omissão. E a recusa é GRAVADA,
+  // `field_map.consent`, respondido afirmativamente; nos dois, de fonte com
+  // assinatura (#6607). Recusa NUNCA vira concessão por omissão. E a recusa é GRAVADA,
   // não omitida: o
   // DEFAULT da coluna já é `granted_at: null`, então omitir deixava "nunca
   // perguntamos" e "disse não" com a mesma forma no banco, e quem lê para
@@ -1261,13 +1261,14 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
    * declara `field_map.consent`; sem essa declaração o webhook genérico não
    * pergunta consentimento e não tem o que afirmar.
    *
-   * Na entrada genérica, um "sim" não desfaz uma recusa de marketing já
-   * registrada (régua `recusaRegistrada`, os dois formatos): o "não" fica.
+   * Um "sim" não desfaz uma recusa de marketing já registrada (régua
+   * `recusaRegistrada`), em nenhum dos dois formatos: o "não" fica.
    *
    * Falha aqui não derruba a captação: o contato já está resolvido e o lead
    * ainda vai entrar. Perder o carimbo é ruim; perder a captação é pior. Fica
    * no log, como as demais bordas desta rota.
    */
+  let consentRegravado = false;
   if (consentDoEnvio && contactId && !contatoNasceuAqui) {
     // O consentimento atual é lido antes, porque é sobre ele que `marketing` é
     // regravado — e, se a leitura falhar, nada é gravado.
@@ -1283,9 +1284,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
         ? (anterior as Record<string, unknown>)
         : {};
     const mantemARecusa =
-      !respondiMapped &&
-      consentDoEnvio.marketing.granted_at !== null &&
-      recusaRegistrada(consentAtual, "marketing");
+      consentDoEnvio.marketing.granted_at !== null && recusaRegistrada(consentAtual, "marketing");
     let eConsent = eLeitura;
     if (!eLeitura && mantemARecusa) {
       logger.info("[webhooks.inbound] envio com concessão não desfaz a recusa registrada", {
@@ -1299,6 +1298,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
         .update({ consent: { ...consentAtual, marketing: consentDoEnvio.marketing } })
         .eq("id", contactId)
         .eq("organization_id", source.organization_id));
+      consentRegravado = !eConsent;
     }
     if (eConsent) {
       logger.error("[webhooks.inbound] consent write failed", {
@@ -1308,6 +1308,29 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
         error: eConsent.message,
       });
     }
+  }
+
+  // A mudança de consentimento fica na auditoria (`lgpd.consent_changed`), como
+  // as demais da casa: o contato que nasceu com o carimbo do envio e o que já
+  // existia e teve `marketing` regravado. Sem dado pessoal: a auditoria é
+  // append-only e a anonimização não a alcança.
+  if (consentDoEnvio && contactId && (contatoNasceuAqui || consentRegravado)) {
+    await audit({
+      action: "lgpd.consent_changed",
+      organizationId: source.organization_id,
+      resourceType: "contact",
+      resourceId: contactId,
+      requestId,
+      bypassedRls: true,
+      metadata: {
+        contact_id: contactId,
+        finalidade: "marketing",
+        consentimento: consentDoEnvio.marketing.granted_at !== null ? "concedido" : "recusado",
+        origem: consentDoEnvio.marketing.source,
+        webhook_source_id: source.id,
+        contato_novo: contatoNasceuAqui,
+      },
+    });
   }
 
   // Classificação inicial (só Respondi por ora — os motivos de
@@ -1636,7 +1659,11 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   // timeline pra veto/handoff): registrada aqui pra quem olha o dossiê saber
   // POR QUE nenhuma automação de 1º toque disparou pra este lead — nunca pra
   // autorizar contato, só pra deixar a recusa visível.
-  if (respondiMapped && !respondiMapped.consent.granted) {
+  // Na entrada genérica (#6607), a recusa lida em `field_map.consent` deixa a
+  // mesma linha.
+  const recusaGenerica =
+    !respondiMapped && consentDoEnvio !== null && consentDoEnvio.marketing.granted_at === null;
+  if ((respondiMapped && !respondiMapped.consent.granted) || recusaGenerica) {
     const atividade = await emitLeadActivity(admin, {
       organizationId: source.organization_id,
       leadId: String(lead.id),
@@ -1645,12 +1672,16 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
       sourceModule: "webhook",
       sourceId: source.id,
       actor: { type: "webhook_source", id: source.id },
-      reason: "Respondente não concedeu consentimento de contato no formulário Respondi.",
-      payload: {
-        webhook_source_id: source.id,
-        detected_via: respondiMapped.consent.detectedVia,
-        raw_answer: respondiMapped.consent.rawAnswer,
-      },
+      reason: respondiMapped
+        ? "Respondente não concedeu consentimento de contato no formulário Respondi."
+        : "Respondente não concedeu consentimento de contato no formulário.",
+      payload: respondiMapped
+        ? {
+            webhook_source_id: source.id,
+            detected_via: respondiMapped.consent.detectedVia,
+            raw_answer: respondiMapped.consent.rawAnswer,
+          }
+        : { webhook_source_id: source.id, detected_via: "field_map" },
     });
     if (!atividade.ok) {
       logger.error("[webhooks.inbound] consent_declined activity failed", {
