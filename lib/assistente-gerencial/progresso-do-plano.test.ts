@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, expect, it, vi } from "vitest";
 import { query, queryOne } from "@/lib/db";
-import { avancar, revisarPendentes } from "./executar-plano";
+import { avancar, incerto, revisarPendentes } from "./executar-plano";
 import {
   correspondeAoRecibo,
   incluirRequisito,
@@ -372,11 +372,20 @@ it("ao reabrir recupera apenas o passo gravado e deixa o seguinte para a pessoa"
 it("sem prova mantém a revisão bloqueada e não repete a gravação", async () => {
   const p = plano();
   vi.mocked(queryOne).mockResolvedValueOnce({ plan: p, state: "checking" });
-  vi.mocked(avancar).mockRejectedValueOnce(Error("pendência"));
+  vi.mocked(avancar).mockRejectedValueOnce(Error(incerto));
   expect(await retomarPlano(c, p.dados.id)).toEqual({ plano: p, incerto: true });
   expect(queryOne).toHaveBeenCalledTimes(1);
   expect(avancar).toHaveBeenCalledExactlyOnceWith(c, p.dados, false, "http://localhost");
 });
+it("não disfarça uma falha técnica como simples ausência de recibo", async () => {
+  const p = plano();
+  vi.mocked(queryOne).mockResolvedValueOnce({ plan: p, state: "checking" });
+  vi.mocked(avancar).mockRejectedValueOnce(Error("falha de conexão"));
+  await expect(retomarPlano(c, p.dados.id)).rejects.toThrow("falha de conexão");
+  expect(queryOne).toHaveBeenCalledTimes(1);
+  expect(avancar).toHaveBeenCalledExactlyOnceWith(c, p.dados, false, "http://localhost");
+});
+
 it("recusa confirmação da recuperação se outra aba cancelou", async () => {
   const p = plano();
   vi.mocked(queryOne)
@@ -388,7 +397,8 @@ it("recusa confirmação da recuperação se outra aba cancelou", async () => {
       conferidos: [{ id: randomUUID(), versao: new Date().toISOString() }],
     }),
   );
-  await expect(retomarPlano(c, p.dados.id)).rejects.toThrow("não está disponível");
+  await expect(retomarPlano(c, p.dados.id)).rejects.toThrow(incerto);
+  expect(queryOne).toHaveBeenCalledTimes(2);
   expect(avancar).toHaveBeenCalledExactlyOnceWith(c, p.dados, false, "http://localhost");
 });
 
