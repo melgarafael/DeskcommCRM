@@ -570,7 +570,9 @@ export async function PUT(req: NextRequest): Promise<Response> {
     );
   }
 
-  if (!corpo.credential_id && !corpo.base_url) {
+  // Ponto de modelo FIXO (transcrição, embedding) usa o que o produto escolheu, e não um modelo de
+  // conversa: a lista do dono não o contém, e recusá-lo travaria o "Automático".
+  if (!ponto.fixo && !corpo.credential_id && !corpo.base_url) {
     const liberados = await modelosDoPlano(createAdminClient(), org.orgId, corpo.provider);
     if (liberados && !liberados.has(idDoModelo(corpo.provider, corpo.model_id))) {
       // Regravar o que já valia (ligar, desligar) não é troca de modelo.
