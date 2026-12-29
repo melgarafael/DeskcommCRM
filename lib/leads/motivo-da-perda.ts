@@ -80,9 +80,10 @@ export const MOTIVO_DA_TRANSFERENCIA = "moved_to_another_pipeline";
  *
  * O vínculo sozinho não basta: ele também fica na origem de uma NOVA TENTATIVA em
  * outro funil (funil em modo `novo_negocio`, origem já encerrada), e essa origem
- * é perda ou ganho de verdade. Só a cópia separa os dois casos — a da nova
- * tentativa tem `retomado_de_lead_id` = a origem —, então quem lê a cópia diz
- * em `destino_e_troca` se o card de destino existe e NÃO é nova tentativa.
+ * é perda ou ganho de verdade; no card que nasceu de outro já levado, que herda o
+ * vínculo dele; e no card levado, REABERTO e perdido de verdade. Quem lê a cópia e
+ * a atividade de ida (`lib/metrics/funil-da-organizacao.ts`) separa os casos e diz
+ * em `destino_e_troca` se o fecho ATUAL do card foi a ida para outro funil.
  */
 export function saiuPorTrocaDeFunil(card: {
   status: string;
