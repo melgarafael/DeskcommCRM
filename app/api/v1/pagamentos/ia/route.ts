@@ -11,6 +11,7 @@ import { z } from "zod";
 import { reverterParaVersao } from "@/lib/ai/agents/edicao";
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
+import { requireSupportWrite } from "@/lib/impersonate/support";
 import { TETO_TOOLS_POR_AGENTE, excedeuTeto } from "@/lib/mcp/tools/selecao-por-pacote";
 import { TEXTO_PADRAO_DO_AVISO, gravarAjustes, lerAjustes, mudancaDosAjustes } from "@/lib/pagamentos/ajustes";
 
@@ -51,7 +52,7 @@ async function agentesNoAr(p: Portao): Promise<(LinhaDoAgente & { ferramentas: s
 }
 
 export async function GET() {
-  const p = await portaoDosPagamentos("admin", false);
+  const p = await portaoDosPagamentos("admin");
   if (!p.ok) return p.response;
   try {
     const [ajustes, agentes] = await Promise.all([lerAjustes(p.admin, p.organizationId), agentesNoAr(p)]);
@@ -69,7 +70,9 @@ export async function GET() {
 }
 
 export async function PATCH(req: NextRequest) {
-  const p = await portaoDosPagamentos("admin", true);
+  const suporte = await requireSupportWrite();
+  if (suporte) return suporte;
+  const p = await portaoDosPagamentos("admin");
   if (!p.ok) return p.response;
   const { requestId, admin, organizationId } = p;
   const corpo = mudancaDosAjustes.safeParse(await req.json().catch(() => null));
@@ -94,7 +97,9 @@ export async function PATCH(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const p = await portaoDosPagamentos("admin", true);
+  const suporte = await requireSupportWrite();
+  if (suporte) return suporte;
+  const p = await portaoDosPagamentos("admin");
   if (!p.ok) return p.response;
   const { requestId, admin, organizationId, t } = p;
   const corpo = acaoSchema.safeParse(await req.json().catch(() => null));
