@@ -136,6 +136,19 @@ export async function PrazosDoFunil({
               {t("Há mais negócios do que é lido de uma vez: os números são um recorte.")}
             </p>
           ) : null}
+          <div className="grid gap-3 sm:grid-cols-2">
+            {(
+              [
+                [t("Negócios abertos"), String(dados.abertos)],
+                [t("Valor em aberto"), dinheiro(dados.valor)],
+              ] as const
+            ).map(([rotulo, valor]) => (
+              <div key={rotulo} className={CAIXA}>
+                <p className="text-sm text-muted-foreground">{rotulo}</p>
+                <p className="text-3xl font-semibold tabular-nums">{valor}</p>
+              </div>
+            ))}
+          </div>
           <div className="flex gap-3 overflow-x-auto pb-2">
             {dados.caixas.map((c) => desenharCaixa(c, c.nome))}
             {dados.foraDasEtapas ? desenharCaixa(dados.foraDasEtapas, t("Fora das etapas")) : null}

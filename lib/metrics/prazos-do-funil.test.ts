@@ -59,6 +59,8 @@ describe("montarPrazosDoFunil", () => {
     expect(prazos.caixas[0]!.semaforos).toMatchObject({ estourado: 1, verde: 1 });
     expect(prazos.caixas[1]!.semaforos.sem_prazo).toBe(2);
     expect(prazos.foraDasEtapas).toBeNull();
+    expect(prazos.abertos).toBe(4);
+    expect(Object.fromEntries(prazos.valor)).toEqual({ BRL: 200_00, USD: 100_00 });
   });
 
   it("conta as pendências", () => {

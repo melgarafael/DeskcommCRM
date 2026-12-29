@@ -6302,5 +6302,7 @@
   "Ver no Radar o que agir primeiro": "在雷达中查看优先事项",
   "Fora das etapas": "不在任何阶段",
   "Há mais negócios do que é lido de uma vez: os números são um recorte.": "商机数量超过单次读取上限：数字仅为部分数据。",
-  "Não foi possível ler os prazos do funil agora.": "暂时无法读取漏斗期限。"
+  "Não foi possível ler os prazos do funil agora.": "暂时无法读取漏斗期限。",
+  "Negócios abertos": "进行中的商机",
+  "Valor em aberto": "进行中金额"
 }

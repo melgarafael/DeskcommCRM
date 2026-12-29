@@ -132,16 +132,16 @@ export default async function MetricsPage({
 
       {canRead ? (
         <>
+          <PrazosDoFunil
+            organizationId={activeOrg.orgId}
+            funilPedido={funilPedido}
+            idioma={idioma}
+          />
           <MetricsClient
             canCompare={canCompare}
             currentUserId={user.id}
             fuso={fusoUtilizavel(activeOrg.timezone)}
             funis={funis}
-          />
-          <PrazosDoFunil
-            organizationId={activeOrg.orgId}
-            funilPedido={funilPedido}
-            idioma={idioma}
           />
         </>
       ) : (

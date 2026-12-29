@@ -66,6 +66,8 @@ export interface CaixaDaEtapa {
 
 export interface PrazosDoFunil {
   abertos: number;
+  /** Soma do valor dos abertos, por moeda. */
+  valor: Map<string, number>;
   caixas: CaixaDaEtapa[];
   /** Abertos sem etapa, ou em etapa que não está no quadro. Sem eles a soma não fecha. */
   foraDasEtapas: CaixaDaEtapa | null;
@@ -134,6 +136,7 @@ export function montarPrazosDoFunil(entrada: {
 
   return {
     abertos: negocios.length,
+    valor: somaPorMoeda(negocios.filter(temValor), (n) => n.value_cents, moedaDe),
     caixas: etapas.map((e) =>
       caixa(e.id, e.name, e.expected_duration_hours, itens.filter((i) => i.etapa?.id === e.id)),
     ),

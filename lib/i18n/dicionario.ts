@@ -5561,6 +5561,8 @@ export const DICIONARIO: Traducoes = {
   "casos esperando você": { es: "casos esperándote" },
   "1 conversa esperando uma pessoa": { es: "1 conversación esperando a una persona" },
   "conversas esperando uma pessoa": { es: "conversaciones esperando a una persona" },
+  "Negócios abertos": { es: "Negocios abiertos" },
+  "Valor em aberto": { es: "Valor abierto" },
   "Prazo estourado": { es: "Plazo vencido" },
   "Sem próxima tarefa": { es: "Sin próxima tarea" },
   "Tarefa atrasada": { es: "Tarea atrasada" },
