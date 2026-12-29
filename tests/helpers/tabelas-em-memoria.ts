@@ -13,7 +13,7 @@ export function tabelasEmMemoria(tabelas: Record<string, Linha[]>, unicos: Recor
   function from(nome: string) {
     const linhas = (tabelas[nome] ??= []);
     const filtros: ((l: Linha) => boolean)[] = [];
-    let escrita: { tipo: "insert" | "update"; valores: Linha } | null = null;
+    let escrita: { tipo: "insert" | "update" | "delete"; valores: Linha } | null = null;
     let limite = Infinity;
 
     const rodar = (): { data: Linha[] | null; error: Erro | null; count: number } => {
@@ -25,7 +25,8 @@ export function tabelasEmMemoria(tabelas: Record<string, Linha[]>, unicos: Recor
         return { data: [{ ...nova }], error: null, count: 1 };
       }
       const achadas = linhas.filter((l) => filtros.every((f) => f(l)));
-      if (escrita) for (const l of achadas) Object.assign(l, escrita.valores);
+      if (escrita?.tipo === "delete") for (const l of achadas) linhas.splice(linhas.indexOf(l), 1);
+      else if (escrita) for (const l of achadas) Object.assign(l, escrita.valores);
       return { data: achadas.slice(0, limite).map((l) => ({ ...l })), error: null, count: achadas.length };
     };
     const uma = async () => {
@@ -39,6 +40,7 @@ export function tabelasEmMemoria(tabelas: Record<string, Linha[]>, unicos: Recor
       limit: (n: number) => ((limite = n), q),
       insert: (valores: Linha) => ((escrita = { tipo: "insert", valores }), q),
       update: (valores: Linha) => ((escrita = { tipo: "update", valores }), q),
+      delete: () => ((escrita = { tipo: "delete", valores: {} }), q),
       eq: (c: string, v: unknown) => (filtros.push((l) => l[c] === v), q),
       gte: (c: string, v: string) => (filtros.push((l) => String(l[c]) >= v), q),
       lt: (c: string, v: string) => (filtros.push((l) => String(l[c]) < v), q),

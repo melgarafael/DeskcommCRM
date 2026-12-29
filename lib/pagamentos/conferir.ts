@@ -17,11 +17,13 @@ import { moverParaGanho } from "./confirmar";
 import { abrirConta, contaPorId, type ContaAberta } from "./conta";
 import { PREFIXO_DA_BAIXA, decidirDesfecho } from "./desfecho";
 import { auditarCobranca, emitirEvento, registrarNaLinhaDoTempo, tocarMensagens } from "./efeitos";
+import { desfazerVendaDaCobranca, registrarVendaDaCobranca } from "./venda";
 
 const ATOR = { type: "webhook_source", id: "pagamentos" } as const;
 
 export type ResultadoDaConferencia =
-  | { ok: true; mudou: boolean; cobranca: Cobranca }
+  /** `emAberto` = o gateway respondeu que dá para pagar. Não reconhecida, contestada ou em devolução: falso. */
+  | { ok: true; mudou: boolean; cobranca: Cobranca; emAberto: boolean }
   /** A leitura não aconteceu. `transitorio` = vale tentar de novo. */
   | { ok: false; transitorio: boolean };
 
@@ -85,6 +87,7 @@ export async function aplicarLeitura(admin: SupabaseClient, antes: Cobranca, lid
     await contarDevolucao(admin, depois, requestId);
     return { mudou: true, cobranca: depois };
   }
+  if (desfecho.efeitos) await registrarVendaDaCobranca(admin, depois, requestId);
   const movido = desfecho.efeitos && depois.ao_pagar === "ganhar_negocio" ? await moverParaGanho(admin, depois) : undefined;
   const sistema = { userId: null, requestId };
   if (desfecho.status === "cancelada") {
@@ -111,7 +114,10 @@ export async function aplicarLeitura(admin: SupabaseClient, antes: Cobranca, lid
 async function contarDevolucao(admin: SupabaseClient, c: Cobranca, requestId: string): Promise<void> {
   await registrarNaLinhaDoTempo(admin, c, "charge_refunded", ATOR);
   await auditarCobranca("pagamento.devolvido", c, { userId: null, requestId });
-  if (c.status === "estornada") await emitirEvento(admin, "pagamento.estornado", c);
+  if (c.status === "estornada") {
+    await desfazerVendaDaCobranca(admin, c, requestId);
+    await emitirEvento(admin, "pagamento.estornado", c);
+  }
   await avisarSobreCobranca(admin, c.organization_id, c.id, avisoDeDevolucao(c));
   await tocarMensagens(admin, c);
 }
@@ -138,7 +144,8 @@ export async function conferirCobranca(
     if (cobranca.status !== "cancelada") {
       await avisarSobreCobranca(admin, cobranca.organization_id, cobranca.id, avisoSemMudanca("situacao_desconhecida", cobranca));
     }
-    return { ok: true, mudou: false, cobranca };
+    return { ok: true, mudou: false, cobranca, emAberto: false };
   }
-  return { ok: true, ...(await aplicarLeitura(admin, cobranca, lida, requestId)) };
+  const r = await aplicarLeitura(admin, cobranca, lida, requestId);
+  return { ok: true, ...r, emAberto: r.cobranca.status === "pendente" && (lida.situacao === "pendente" || lida.situacao === "atrasada") };
 }

@@ -11,6 +11,9 @@
  * envia o link do que tem preço no catálogo; valor combinado vira sugestão que uma pessoa
  * confirma; e quem paga recebe a confirmação. Só o modelo é sintético.
  *
+ * Entregas 3, 5 e 6: cobrar com a chave Pix da empresa e marcar à mão; a venda registrada
+ * e a seção Cobranças; os cinco números; ligar a um negócio; o lembrete; o gatilho de follow-up.
+ *
  * O Asaas e o WhatsApp são receptores HTTP de verdade (dublês); nenhum dinheiro.
  * O módulo é ligado só durante a spec. O caso de celular mede geometria a 390 px.
  */
@@ -19,12 +22,13 @@ import { mkdirSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import * as path from "node:path";
 
-import type { Page } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 
 import { PIX_DE_EXEMPLO, subirGatewayDeRecebimento } from "./fixtures/gateway-de-recebimento";
 import { criarPessoa, db, entrar, inserir } from "./helpers/cobranca";
 import { expect, test } from "./helpers/test";
 import { turnoQueCobra } from "./helpers/turno-que-cobra";
+import { ehCodigoPix } from "../../lib/messaging/codigo-pix";
 import { bufToBytea, encryptKey } from "../../lib/crypto/aes_gcm";
 
 const CHAVE_DO_MODULO = "MODULO_LINK_DE_PAGAMENTO";
@@ -133,6 +137,11 @@ async function cobrar(page: Page, valor: string, comCpf: boolean) {
     await janela.getByRole("button", { name: "Criar e enviar" }).click();
   }
   await expect(janela).toBeHidden({ timeout: 30_000 });
+}
+async function rodada(request: APIRequestContext) {
+  const segredo = process.env.INTERNAL_CRON_SECRET || process.env.INTERNAL_SECRET;
+  const r = await request.post("/api/v1/cron/pagamentos-conferir", { headers: { authorization: `Bearer ${segredo}` } });
+  expect(r.status(), await r.text()).toBe(200);
 }
 const cartoes = (page: Page) => page.getByTestId("cartao-da-cobranca");
 
@@ -322,6 +331,145 @@ test("[P0] a IA cobra o que tem preço, e o valor combinado espera uma pessoa", 
   });
 });
 
+test("[P0] cobrar com a chave Pix da empresa, marcar à mão e ver nos números", async ({ page }) => {
+  test.setTimeout(180_000);
+  await entrar(page, pessoa.email);
+
+  await test.step("telefone não serve; a chave aleatória é salva", async () => {
+    await page.goto("/app/settings/pagamentos");
+    const cartao = page.getByTestId("pix-da-empresa");
+    await cartao.getByLabel("Chave Pix").fill("+5511999998888");
+    await cartao.getByLabel("Nome de quem recebe").fill("Clínica da Prova");
+    await cartao.getByLabel("Cidade").fill("São Paulo");
+    await cartao.getByRole("button", { name: "Salvar", exact: true }).click();
+    await expect(cartao.getByText("Use uma chave aleatória ou o CNPJ da empresa.")).toBeVisible();
+    await cartao.getByLabel("Chave Pix").fill("123e4567-e12b-12d1-a456-426655440000");
+    await cartao.getByRole("button", { name: "Salvar", exact: true }).click();
+    await expect(page.getByText("Chave Pix salva.")).toBeVisible();
+    await foto(page, "13-pix-da-empresa");
+  });
+
+  const noAsaas = gateway.cobrancas.size;
+  await test.step("na conversa, o cliente recebe só o código, que fecha com o valor", async () => {
+    const antes = recebidos.length;
+    await page.goto(`/app/inbox?id=${conversa}`);
+    await page.getByRole("button", { name: "Anexar" }).click();
+    await page.getByRole("button", { name: "Cobrar", exact: true }).click();
+    const janela = page.getByTestId("cobrar-dialog");
+    await janela.getByLabel("Como receber").selectOption("chave");
+    await expect(janela.getByText("Confirmação manual:", { exact: false })).toBeVisible();
+    await janela.getByLabel("Valor").fill("45,00");
+    await janela.getByLabel("Descrição").fill("Retorno");
+    await foto(page, "14-cobrar-com-o-pix-da-empresa");
+    await janela.getByRole("button", { name: "Criar e enviar" }).click();
+    await expect(janela).toBeHidden({ timeout: 30_000 });
+    await expect.poll(() => recebidos.length, { timeout: 15_000 }).toBe(antes + 2);
+    expect(recebidos.at(-2)).not.toMatch(/https?:/);
+    expect(recebidos.at(-2)).toContain("mande o comprovante");
+    expect(ehCodigoPix(recebidos.at(-1)!)).toBe(true);
+    expect(recebidos.at(-1)).toContain("540545.00");
+    expect(gateway.cobrancas.size).toBe(noAsaas);
+  });
+
+  await test.step("quem gerencia marca como paga; a cobrança vira venda e aparece na ficha", async () => {
+    const cartao = cartoes(page).filter({ hasText: "45,00" });
+    await expect(cartao.getByText("Confirmação manual", { exact: true })).toBeVisible();
+    await foto(page, "15-cartao-confirmacao-manual");
+    await cartao.getByRole("button", { name: "Marcar como paga" }).click();
+    await page.getByTestId("baixa-dialog").getByRole("button", { name: "Marcar como paga" }).click();
+    await expect(cartao).toHaveAttribute("data-situacao", "paga");
+    const vendas = await db.from("vendas_registradas").select("valor_cents, contact_id").eq("organization_id", org);
+    // Só esta: o que foi pago na conta de teste não é venda.
+    expect(vendas.data).toHaveLength(1);
+    expect(vendas.data![0]).toMatchObject({ valor_cents: 4_500 });
+    await page.goto(`/app/contacts/${vendas.data![0]!.contact_id}`);
+    await expect(page.getByTestId("cobrancas-do-cliente").first()).toContainText("45,00");
+    await foto(page, "16-cobrancas-na-ficha");
+  });
+
+  await test.step("os números contam só dinheiro de verdade, e abrem a lista que contaram", async () => {
+    await page.goto("/app/pagamentos");
+    const numeros = page.getByTestId("numeros-dos-pagamentos");
+    await expect(numeros.locator('[data-numero="enviadas"] strong')).toHaveText("1");
+    await expect(numeros.locator('[data-numero="porcento"] strong')).toHaveText("100%");
+    await expect(numeros.locator('[data-numero="dinheiro"] strong')).toContainText("45,00");
+    await expect(page.getByTestId("numeros-por-pessoa")).toHaveCount(1);
+    await foto(page, "17-cinco-numeros");
+    await numeros.locator('[data-numero="pagas"]').click();
+    await expect(page.getByTestId("recorte-da-lista")).toBeVisible();
+    await expect(page.getByTestId("linha-da-cobranca")).toHaveCount(1);
+    await expect(page.getByTestId("linha-da-cobranca")).toContainText("Confirmação manual");
+    await page.getByRole("button", { name: "Ver todas", exact: true }).click();
+    await expect.poll(() => page.getByTestId("linha-da-cobranca").count()).toBeGreaterThan(1);
+  });
+});
+
+test("[P1] cobrança sem negócio ganha um, o lembrete sai uma vez e o follow-up conhece a cobrança", async ({ page, request }) => {
+  test.setTimeout(180_000);
+  // Um fuso em que agora é meio-dia: o lembrete só sai a partir das 9h da empresa.
+  const desvio = 12 - new Date().getUTCHours();
+  const fuso = desvio === 0 ? "Etc/GMT" : `Etc/GMT${desvio > 0 ? "-" : "+"}${Math.abs(desvio)}`;
+  const trocou = await db.from("organizations").update({ timezone: fuso }).eq("id", org);
+  if (trocou.error) throw trocou.error;
+  await entrar(page, pessoa.email);
+
+  await test.step("cobra sem negócio e liga depois, pelo cartão", async () => {
+    await page.goto(`/app/inbox?id=${conversa}`);
+    await cobrar(page, "70,00", false);
+    const contato = await db.from("conversations").select("contact_id").eq("id", conversa).single();
+    const funil = await db.from("crm_stages").select("id, pipeline_id").eq("organization_id", org).eq("is_won", false).limit(1).single();
+    const novo = await inserir("crm_leads", { organization_id: org, pipeline_id: funil.data!.pipeline_id, stage_id: funil.data!.id, contact_id: contato.data!.contact_id, title: "Retorno da prova", status: "open", position_in_stage: 2 });
+    const cartao = cartoes(page).filter({ hasText: "70,00" });
+    await cartao.getByRole("button", { name: "Ligar a um negócio" }).click();
+    const janela = page.getByTestId("ligar-ao-negocio");
+    await janela.getByLabel("Negócio").selectOption({ label: "Retorno da prova" });
+    await foto(page, "18-ligar-ao-negocio");
+    await janela.getByRole("button", { name: "Ligar ao negócio" }).click();
+    await expect(janela).toBeHidden();
+    await expect(cartao.getByRole("button", { name: "Ligar a um negócio" })).toHaveCount(0);
+    const ligada = await db.from("pagamento_recebimentos").select("lead_id").eq("organization_id", org).eq("valor_cents", 7_000).single();
+    expect(ligada.data?.lead_id).toBe(novo);
+  });
+
+  await test.step("ligado pela tela, o lembrete do dia sai uma vez só", async () => {
+    const trintaHorasAtras = new Date(Date.now() - 30 * 3_600_000).toISOString();
+    const recuou = await db.from("pagamento_recebimentos").update({ enviado_em: trintaHorasAtras }).eq("organization_id", org).eq("valor_cents", 7_000);
+    if (recuou.error) throw recuou.error;
+    const antes = recebidos.length;
+    await rodada(request);
+    expect(recebidos).toHaveLength(antes);
+
+    await page.goto("/app/settings/pagamentos");
+    const form = page.locator("form").filter({ has: page.getByLabel("Dias para pagar o que a IA cobrou") });
+    await form.getByLabel("Lembrar o cliente na véspera e no dia do vencimento").check();
+    await form.getByRole("button", { name: "Salvar", exact: true }).click();
+    await expect(page.getByText("Ajustes salvos.")).toBeVisible();
+    await foto(page, "19-lembrete-ligado");
+    await rodada(request);
+    await expect.poll(() => recebidos.length, { timeout: 15_000 }).toBe(antes + 2);
+    expect(recebidos.at(-2)).toContain("Passando para lembrar");
+    expect(recebidos.at(-1)).toBe(PIX_DE_EXEMPLO);
+    await rodada(request);
+    expect(recebidos).toHaveLength(antes + 2);
+  });
+
+  await test.step("o gatilho Cobrança enviada aparece no follow-up e fica salvo", async () => {
+    const criado = await page.request.post("/api/v1/ai/followup-flows", { data: { name: `Cobrança ${s}` } });
+    expect(criado.status()).toBe(201);
+    const { data: fluxo } = (await criado.json()) as { data: { id: string } };
+    await page.goto(`/app/ai/followups/${fluxo.id}`);
+    await page.getByTestId("trigger-config-button").click();
+    const painel = page.getByTestId("trigger-config-panel");
+    await painel.getByRole("combobox").first().click();
+    await page.getByRole("option", { name: "Cobrança enviada", exact: true }).click();
+    await foto(page, "20-gatilho-cobranca-enviada");
+    await painel.getByTestId("trigger-config-save").click();
+    await expect(page.getByTestId("trigger-config-button")).toHaveText("Gatilho: Cobrança enviada");
+    await page.reload();
+    await expect(page.getByTestId("trigger-config-button")).toHaveText("Gatilho: Cobrança enviada");
+  });
+});
+
 test.describe("a 390 px", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
@@ -330,6 +478,7 @@ test.describe("a 390 px", () => {
     for (const [nome, rota, alvo] of [
       ["receber", "/app/settings/pagamentos", "prontidao"],
       ["lista", "/app/pagamentos", "lista-de-cobrancas"],
+      ["numeros", "/app/pagamentos", "numeros-dos-pagamentos"],
     ] as const) {
       await page.goto(rota);
       await expect(page.getByTestId(alvo)).toBeVisible();

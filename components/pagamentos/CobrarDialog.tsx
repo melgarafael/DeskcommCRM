@@ -23,8 +23,10 @@ import type { CobrancaDaTela } from "./situacao";
 
 const MOEDA = "BRL";
 
-interface Preparo {
+export interface Preparo {
   conectada: boolean;
+  /** A empresa cadastrou a chave Pix dela. */
+  pix_da_empresa: boolean;
   teste: boolean;
   minimo_cents: number;
   hoje: string;
@@ -54,7 +56,7 @@ export function CobrarDialog({ conversationId, onClose, sugestao }: { conversati
       <DialogContent data-testid="cobrar-dialog">
         <DialogHeader>
           <DialogTitle>{t("Cobrar")}</DialogTitle>
-          <DialogDescription>{t("O cliente recebe nesta conversa o link e o código Pix para pagar.")}</DialogDescription>
+          <DialogDescription>{t("O cliente recebe nesta conversa o que precisa para pagar.")}</DialogDescription>
         </DialogHeader>
         {preparo.isPending ? (
           <Skeleton className="h-64 w-full" />
@@ -65,7 +67,7 @@ export function CobrarDialog({ conversationId, onClose, sugestao }: { conversati
               {t("Tentar de novo")}
             </Button>
           </div>
-        ) : !p.conectada ? (
+        ) : !p.conectada && !p.pix_da_empresa ? (
           <p className="text-sm" role="alert">{t("A empresa ainda não conectou uma conta para receber. Quem administra conecta em Configurações, em Receber pagamentos.")}</p>
         ) : !p.cobravel ? (
           <p className="text-sm" role="alert">{p.impedimento?.mensagem ?? t("Não dá para cobrar nesta conversa.")}</p>
@@ -86,6 +88,8 @@ function Formulario({ conversationId, preparo, onClose, sugestao }: { conversati
   const [venceEm, setVenceEm] = useState(preparo.hoje);
   // Com mais de um negócio a pessoa escolhe: adivinhar fecharia o errado.
   const [negocio, setNegocio] = useState(negocios.length === 1 ? negocios[0]!.id : "");
+  const [pelaChave, setPelaChave] = useState(!preparo.conectada);
+  const teste = preparo.teste && !pelaChave;
   const [aoPagar, setAoPagar] = useState<AoPagar>(preparo.teste ? "so_registrar" : "ganhar_negocio");
   const [venceSozinha, setVenceSozinha] = useState(false);
   const [documento, setDocumento] = useState("");
@@ -98,8 +102,8 @@ function Formulario({ conversationId, preparo, onClose, sugestao }: { conversati
   const emVoo = useRef(false);
 
   const cents = parseReaisToCents(valor, MOEDA);
-  const abaixo = cents !== null && cents > 0 && cents < preparo.minimo_cents;
-  const valido = cents !== null && cents > 0 && !abaixo && descricao.trim() !== "" && venceEm >= preparo.hoje && (!pedeDocumento || documento.trim() !== "");
+  const abaixo = cents !== null && cents > 0 && !pelaChave && cents < preparo.minimo_cents;
+  const valido = cents !== null && cents > 0 && !abaixo && descricao.trim() !== "" && venceEm >= preparo.hoje && (pelaChave || !pedeDocumento || documento.trim() !== "");
 
   async function enviar() {
     if (!valido || cents === null || emVoo.current) return;
@@ -113,10 +117,10 @@ function Formulario({ conversationId, preparo, onClose, sugestao }: { conversati
           valor_cents: cents,
           descricao: descricao.trim(),
           vence_em: venceEm,
-          vence_sozinha: venceSozinha,
+          ...(pelaChave ? { via: "pix_da_empresa" } : { vence_sozinha: venceSozinha }),
           lead_id: negocio || null,
           ao_pagar: negocio ? aoPagar : "so_registrar",
-          ...(documento.trim() ? { documento: documento.trim() } : {}),
+          ...(!pelaChave && documento.trim() ? { documento: documento.trim() } : {}),
           enviar: !soCriar,
           ...(sugestao ? { sugestao_id: sugestao.id } : {}),
         },
@@ -162,7 +166,20 @@ function Formulario({ conversationId, preparo, onClose, sugestao }: { conversati
         void enviar();
       }}
     >
-      {preparo.teste && (
+      {preparo.conectada && preparo.pix_da_empresa && (
+        <Field label={t("Como receber")}>
+          <NativeSelect id="cobrar-via" value={pelaChave ? "chave" : "conta"} onChange={(e) => (setPelaChave(e.target.value === "chave"), setErro(null))}>
+            <option value="conta">{t("Link e Pix da conta conectada")}</option>
+            <option value="chave">{t("Pix com a chave da empresa")}</option>
+          </NativeSelect>
+        </Field>
+      )}
+      {pelaChave && (
+        <p role="note" className="rounded-md border border-border p-2 text-xs">
+          {t("Confirmação manual: o sistema não fica sabendo do pagamento. Quem gerencia confere o extrato e marca como paga.")}
+        </p>
+      )}
+      {teste && (
         <p className="rounded-md bg-warning-bg p-2 text-xs text-warning-fg">{t("Conta de teste: nenhum pagamento é real, e a mensagem avisa o cliente.")}</p>
       )}
       {(impedimento || soCriar) && (
@@ -185,15 +202,15 @@ function Formulario({ conversationId, preparo, onClose, sugestao }: { conversati
       <Field label={t("Descrição")} description={t("O cliente lê esta frase.")}>
         <Input id="cobrar-descricao" maxLength={200} value={descricao} onChange={(e) => setDescricao(e.target.value)} />
       </Field>
-      <CheckboxField
+      {!pelaChave && <CheckboxField
         id="cobrar-vence-sozinha"
         checked={venceSozinha}
         onChange={(e) => setVenceSozinha(e.target.checked)}
         label={t("Encerrar sozinha se não for paga até esse dia")}
-      />
-      {pedeDocumento && (
+      />}
+      {pedeDocumento && !pelaChave && (
         <Field label={t("CPF ou CNPJ de quem vai pagar")} description={t("O meio de pagamento exige. Não fica guardado aqui.")}>
-          <Input id="cobrar-documento" inputMode="numeric" autoComplete="off" maxLength={20} value={documento} onChange={(e) => setDocumento(e.target.value)} />
+          <Input id="cobrar-documento" inputMode="numeric" autoComplete="off" maxLength={20} value={documento} onChange={(e) => (setDocumento(e.target.value), setErro(null))} />
         </Field>
       )}
       {negocios.length > 1 && (
@@ -207,7 +224,7 @@ function Formulario({ conversationId, preparo, onClose, sugestao }: { conversati
         </Field>
       )}
       {negocio !== "" && (
-        <Field label={t("Quando pagar")}>
+        <Field label={t("Quando pagar")} description={teste ? undefined : t("O valor pago vira uma venda registrada, e o valor do negócio passa a ser a soma das vendas dele.")}>
           <NativeSelect id="cobrar-ao-pagar" value={aoPagar} onChange={(e) => setAoPagar(e.target.value as AoPagar)}>
             <option value="ganhar_negocio">{t("Fechar o negócio como ganho")}</option>
             <option value="so_registrar">{t("Só registrar o pagamento")}</option>

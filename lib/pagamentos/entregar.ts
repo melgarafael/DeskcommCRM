@@ -27,7 +27,7 @@ import { ehCodigoPix } from "@/lib/messaging/codigo-pix";
 import { formatCents } from "@/lib/money";
 
 import { TEXTO_PADRAO_DO_LEMBRETE } from "./ajustes";
-import { TABELA_DE_COBRANCAS, FalhaDaCobranca, type Cobranca } from "./cobranca";
+import { TABELA_DE_COBRANCAS, FalhaDaCobranca, pelaChaveDaEmpresa, type Cobranca } from "./cobranca";
 import { emitirEvento } from "./efeitos";
 
 export type MotivoDeNaoEnviar =
@@ -141,7 +141,8 @@ function montar(c: Cobranca, idioma: Idioma, abertura: string): string[] {
     ...(c.conta?.mode === "teste" ? [traduzir("Cobrança de teste, não pague.", idioma)] : []),
     preencher(abertura, valores),
     ...(c.link_url ? [preencher(traduzir("Pague por aqui: {link}", idioma), { link: c.link_url })] : []),
-    ...(codigo ? [traduzir("Se preferir, copie o código Pix da próxima mensagem e cole no aplicativo do seu banco.", idioma)] : []),
+    ...(codigo ? [traduzir(c.link_url ? "Se preferir, copie o código Pix da próxima mensagem e cole no aplicativo do seu banco." : "Copie o código Pix da próxima mensagem e cole no aplicativo do seu banco.", idioma)] : []),
+    ...(pelaChaveDaEmpresa(c) ? [traduzir("Depois de pagar, mande o comprovante por aqui.", idioma)] : []),
   ];
   return codigo ? [linhas.join("\n"), codigo] : [linhas.join("\n")];
 }

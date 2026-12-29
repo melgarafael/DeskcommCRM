@@ -5104,7 +5104,7 @@ aplicou o baseline novo sobre um banco da versão anterior com dados.
 
 ## J84 — Cobrar o cliente na conversa: conectar o Asaas, cobrar, receber `[P0]` (2026-12-29)
 
-ADR-0009, Entregas 1, 2 e 4. Telas: Configurações › Receber pagamentos, a conversa e Análise › Pagamentos de clientes. Spec:
+ADR-0009, Entregas 1 a 6. Telas: Configurações › Receber pagamentos, a conversa e Análise › Pagamentos de clientes. Spec:
 `tests/e2e/pagamentos-na-conversa.spec.ts`, com o Asaas e o WhatsApp trocados por receptores HTTP locais.
 
 | Caso | O quê | Prioridade | Esperado |
@@ -5119,4 +5119,10 @@ ADR-0009, Entregas 1, 2 e 4. Telas: Configurações › Receber pagamentos, a co
 | J84.9 | Agente sem permissão recebe "quero pagar" | P0 | A IA não tem como cobrar; nada chega ao Asaas |
 | J84.10 | Permitir o agente e o cliente pedir o link de um item do catálogo | P0 | O cliente recebe o link, o código Pix sozinho e a fala da IA; o valor é o do catálogo; ao pagar, recebe a confirmação |
 | J84.11 | O cliente e a IA combinam um valor | P0 | Nada vai ao Asaas; aparece **Sugerida pela IA** e a cobrança só sai quando alguém da equipe confirma |
+| J84.12 | Salvar a chave Pix da empresa com um telefone, e depois com a chave aleatória | P0 | Telefone é recusado com frase; a chave aleatória é salva |
+| J84.13 | Cobrar R$ 45,00 com a chave da empresa e marcar como paga | P0 | Nada vai ao Asaas; o cliente recebe só o código, com o valor dentro; o cartão diz "Confirmação manual"; a baixa vira uma venda registrada e aparece em Cobranças na ficha do contato |
+| J84.14 | Abrir os cinco números e clicar em Pagas | P1 | Cobrança de teste não entra; a lista abre com exatamente o que foi contado |
+| J84.15 | Cobrar sem negócio e ligar a um depois | P1 | O cartão oferece "Ligar a um negócio" e some depois de ligar |
+| J84.16 | Ligar o lembrete com uma cobrança que vence hoje | P0 | Desligado, nada sai; ligado, sai o texto e o código, uma vez só, mesmo com a rodada repetida |
+| J84.17 | Escolher "Cobrança enviada" como gatilho do follow-up | P1 | A opção aparece com o módulo ligado e continua salva ao recarregar |
 | J84.7 | As telas em 390 px | P1 | Nada rola para o lado; o item Cobrar tem 44 px de altura |

@@ -123,6 +123,7 @@ const EXCECOES: readonly Excecao[] = [
   "lib/mcp/tools/propostas.ts -> propostas",
   "lib/modulos/desvios-da-entrada.ts -> ouvidoria",
   "lib/pagamentos/adaptadores/asaas.ts -> cobranca",
+  "lib/pagamentos/pix-da-empresa.ts -> cobranca",
   "lib/prospecting/exportar.ts -> propostas",
   "lib/schemas/cobranca-plano.ts -> cobranca",
   "lib/schemas/cobranca-indicacao-repasse.ts -> cobranca",

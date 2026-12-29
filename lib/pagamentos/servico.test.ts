@@ -21,10 +21,11 @@ vi.mock("./conta", () => ({ contaAtiva: async () => CONTA.linha, contaPorId: asy
 vi.mock("@/lib/instalacao/modulos", () => ({ moduloLigado: async () => true }));
 
 import { ErroDoProvedor } from "@/lib/erro-do-provedor";
+import { ehCodigoPix } from "@/lib/messaging/codigo-pix";
 
 import { darBaixa } from "./baixa";
 import { cancelarCobranca } from "./cancelar";
-import type { Cobranca } from "./cobranca";
+import { cobrancaParaTela, type Cobranca } from "./cobranca";
 import { criarCobranca, prazoValido, resolverCriando, CARENCIA_DO_CRIANDO_MS, type PedidoDaCobranca } from "./cobrar";
 import { conferirCobranca } from "./conferir";
 import type { ContaAberta } from "./conta";
@@ -87,8 +88,9 @@ beforeEach(() => {
       contacts: [{ id: "contato-1", organization_id: ORG, name: "Maria", display_name: null, is_anonymized: false }],
       crm_leads: [{ id: "lead-1", organization_id: ORG, contact_id: "contato-1", status: "open" }],
       pagamento_recebimentos: [],
+      vendas_registradas: [],
     },
-    { pagamento_recebimentos: ["chave_de_idempotencia"] },
+    { pagamento_recebimentos: ["chave_de_idempotencia"], vendas_registradas: ["id"] },
   );
   // Colunas que o banco deixa nulas e o serviço lê como nulas.
   const inserir = banco.cliente.from;
@@ -317,4 +319,77 @@ it("prazo: hoje até um ano, e só dia que existe", () => {
   expect(prazoValido("2027-12-30", "2026-12-29")).toBe(false);
   expect(prazoValido("2026-12-28", "2026-12-29")).toBe(false);
   expect(prazoValido("2027-02-31", "2026-12-29")).toBe(false);
+});
+
+const vendas = () => banco.tabelas.vendas_registradas as { id: string; valor_cents: number; lead_id: string | null }[];
+
+describe("o pagamento vira venda registrada", () => {
+  it("uma vez, com o que entrou, antes de fechar o negócio; a devolução inteira a desfaz", async () => {
+    await criarCobranca(admin(), pedido({ leadId: "lead-1" }));
+    noGateway("paga", 15_000);
+    await conferirCobranca(admin(), linhas()[0]!, CONTA, "req");
+    await conferirCobranca(admin(), linhas()[0]!, CONTA, "req");
+    expect(vendas()).toEqual([expect.objectContaining({ id: linhas()[0]!.id, lead_id: "lead-1", valor_cents: 15_000, data: hoje() })]);
+    expect(h.ganhos).toEqual(["lead-1"]);
+    la.set("pay_1", { ...la.get("pay_1")!, situacao: "estornada", estornadoCents: 15_000 });
+    await conferirCobranca(admin(), linhas()[0]!, CONTA, "req");
+    expect(linhas()[0]!.status).toBe("estornada");
+    expect(vendas()).toEqual([]);
+    expect(h.auditorias.map((a) => a.action)).toEqual(expect.arrayContaining(["venda.registrada", "venda.apagada"]));
+  });
+
+  it("dinheiro a conferir só vira venda quando a equipe aceita", async () => {
+    await criarCobranca(admin(), pedido({ leadId: "lead-1" }));
+    noGateway("paga", 9_000);
+    await conferirCobranca(admin(), linhas()[0]!, CONTA, "req");
+    expect(linhas()[0]!.status).toBe("a_conferir");
+    expect(vendas()).toEqual([]);
+    await darBaixa(admin(), linhas()[0]!, "combinado_com_cliente", { userId: "user-1", ator: { type: "user", id: "user-1" }, requestId: "req" });
+    expect(vendas()).toEqual([expect.objectContaining({ valor_cents: 9_000 })]);
+  });
+});
+
+describe("o Pix com a chave da empresa", () => {
+  const quem = { userId: "user-1", ator: { type: "user" as const, id: "user-1" }, requestId: "req" };
+  const comChave = () => {
+    (banco.tabelas.organizations![0] as Record<string, unknown>).settings = { pagamentos: { pix: { chave: "123e4567-e12b-12d1-a456-426655440000", nome: "Clínica", cidade: "Recife" } } };
+  };
+  const pelaChave = (over: Partial<PedidoDaCobranca> = {}) => pedido({ leadId: "lead-1", documento: null, pelaChaveDaEmpresa: true, venceSozinha: true, ...over });
+
+  it("sem chave cadastrada, recusa sem gravar nada", async () => {
+    expect(await criarCobranca(admin(), pelaChave())).toEqual({ ok: false, motivo: "sem_chave_pix" });
+    expect(linhas()).toHaveLength(0);
+  });
+
+  it("nasce aberta, sem gateway, sem pedir documento e sem vencer sozinha; repetir devolve a mesma", async () => {
+    comChave();
+    expect(await criarCobranca(admin(), pelaChave())).toMatchObject({ ok: true, repetida: false });
+    expect(await criarCobranca(admin(), pelaChave())).toMatchObject({ ok: true, repetida: true });
+    expect(la.size).toBe(0);
+    const [c] = linhas();
+    expect(c).toMatchObject({ status: "pendente", gateway_id: null, provedor: "pix_da_empresa", valida_ate: null });
+    expect(ehCodigoPix(c!.pix_copia_e_cola!)).toBe(true);
+    expect(cobrancaParaTela({ ...c!, link_url: null })).toMatchObject({ confirmacao_manual: true, cancelavel: true, reenviavel: true, aceita_baixa: true });
+  });
+
+  it("a baixa à mão fecha o negócio e registra a venda; o cancelamento só muda a linha", async () => {
+    comChave();
+    await criarCobranca(admin(), pelaChave());
+    expect(await darBaixa(admin(), linhas()[0]!, "conferido_na_conta", quem)).toMatchObject({ ok: true });
+    expect(h.ganhos).toEqual(["lead-1"]);
+    expect(vendas()).toHaveLength(1);
+    expect(await cancelarCobranca(admin(), linhas()[0]!, quem)).toMatchObject({ ok: false, motivo: "nao_esta_aberta" });
+    await criarCobranca(admin(), pelaChave({ chaveDeIdempotencia: "chave-2" }));
+    expect(await cancelarCobranca(admin(), linhas()[1]!, quem)).toMatchObject({ ok: true });
+    expect(linhas()[1]!.status).toBe("cancelada");
+  });
+});
+
+describe("em aberto no gateway", () => {
+  it.each([["pendente", true], ["atrasada", true], ["desconhecida", false], ["contestada", false], ["em_estorno", false]] as const)("%s: %s", async (situacao, emAberto) => {
+    await criarCobranca(admin(), pedido({ leadId: null }));
+    noGateway(situacao);
+    // É o que decide se o lembrete sai: contestada ou não reconhecida continua "pendente" aqui, e não pode ser lembrada.
+    expect(await conferirCobranca(admin(), linhas()[0]!, CONTA, "req")).toMatchObject({ ok: true, emAberto });
+  });
 });

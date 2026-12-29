@@ -218,13 +218,12 @@ describe("webhook do pagamento do cliente final", () => {
     expect(escritas()).toEqual([]);
   });
 
-  it("⭐ valor do aviso diferente do registrado: 200 sem efeito (reentregar não muda o valor)", async () => {
+  it("⭐ valor do aviso diferente do registrado: 200, a conferir e auditado (reentregar não muda o valor)", async () => {
     m.linha = pendente({ valor_cents: 15000 });
     const r = await entregar();
     expect(r.status).toBe(200);
-    expect(((await r.json()) as { data: unknown }).data).toMatchObject({ ignorado: "valor_divergente" });
-    expect(escritas()).toEqual([]);
-    expect(h.auditorias).toEqual([]);
+    expect(((await r.json()) as { data: unknown }).data).toMatchObject({ recebido: true, status: "a_conferir", negocio: "a_conferir" });
+    expect(h.auditorias).toEqual([expect.objectContaining({ action: "pagamento.a_conferir" })]);
   });
 
   describe("prova de origem", () => {

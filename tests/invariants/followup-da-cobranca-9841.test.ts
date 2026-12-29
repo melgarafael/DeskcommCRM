@@ -49,16 +49,25 @@ beforeEach(async () => {
   await pool.query(`update followup_flow_pointers set active_version_id = $2, status = 'active' where id = $1`, [fluxo, versao]);
 });
 
-async function cobranca(): Promise<string> {
+/** Só cobrança com conta abre fluxo: sem ela ninguém avisa que o cliente pagou. */
+async function cobranca(comConta = true): Promise<string> {
+  const conta = randomUUID();
+  if (comConta) {
+    await pool.query(
+      `insert into organization_payment_gateways (id, organization_id, webhook_locator, provider, mode, api_key_encrypted, api_key_iv, api_key_tag, api_key_last4, is_active)
+       values ($1::uuid, $2, $1::text, 'asaas', 'teste', decode('01','hex'), decode('02','hex'), decode('03','hex'), '1111', false)`,
+      [conta, org],
+    );
+  }
   const { rows } = await pool.query(
-    `insert into pagamento_recebimentos (organization_id, conversation_id, contact_id, provedor, aviso_token_hash, valor_cents, descricao, vence_em, status, enviado_em)
-     values ($1, $2, $3, 'asaas', encode(sha256($4::bytea), 'hex'), 15000, 'Sinal', '2026-12-31', 'pendente', now()) returning id`,
-    [org, conversa, contato, randomUUID()],
+    `insert into pagamento_recebimentos (organization_id, gateway_id, conversation_id, contact_id, provedor, aviso_token_hash, valor_cents, descricao, vence_em, status, enviado_em)
+     values ($1, $5, $2, $3, 'asaas', encode(sha256($4::bytea), 'hex'), 15000, 'Sinal', '2026-12-31', 'pendente', now()) returning id`,
+    [org, conversa, contato, randomUUID(), comConta ? conta : null],
   );
   return rows[0].id;
 }
 async function evento(tipo: string, recebimento: string): Promise<EventRow> {
-  const { rows } = await pool.query(`select emit_event($1, 'pagamento_recebimento', $2::uuid, jsonb_build_object('recebimento_id', $2::text), '{}'::jsonb, $3::uuid) as id`, [tipo, recebimento, org]);
+  const { rows } = await pool.query(`select emit_event($1, 'contact', $4::uuid, jsonb_build_object('recebimento_id', $2::text), '{}'::jsonb, $3::uuid) as id`, [tipo, recebimento, org, contato]);
   return (await pool.query(`select * from event_log where id = $1`, [rows[0].id])).rows[0] as EventRow;
 }
 const aplicar = async (tipo: string, recebimento: string) => aplicaGatilhoDePagamento(admin, await evento(tipo, recebimento));
@@ -89,6 +98,11 @@ describe("9841 — a cobrança abre e fecha o follow-up", () => {
     const atrasado = await evento("pagamento.link_enviado", c);
     await pool.query(`update pagamento_recebimentos set status = 'paga', pago_em = now() where id = $1`, [c]);
     expect(await aplicaGatilhoDePagamento(admin, atrasado)).toEqual({ efeito: 0, detalhe: "cobranca_encerrada" });
+    expect(await inscricoes()).toEqual([]);
+  });
+
+  it("Pix da empresa, sem conta: ninguém avisa que pagou, então não abre", async () => {
+    expect(await aplicar("pagamento.link_enviado", await cobranca(false))).toEqual({ efeito: 0, detalhe: "sem_conferencia" });
     expect(await inscricoes()).toEqual([]);
   });
 

@@ -81,3 +81,20 @@ it("dois negócios abertos: nenhum é adivinhado", async () => {
   await waitFor(() => expect(h.post).toHaveBeenCalled());
   expect(pedido(0)[1]).toMatchObject({ lead_id: null, ao_pagar: "so_registrar" });
 });
+
+it("Pix da empresa: sem conta é o único jeito; com conta a pessoa escolhe, e nada de mínimo nem de encerrar sozinha", async () => {
+  await abrir({ conectada: false, pix_da_empresa: true, minimo_cents: 0 });
+  expect(screen.getByText(/^Confirmação manual:/)).toBeTruthy();
+  expect(screen.queryByLabelText("Como receber")).toBeNull();
+  cleanup();
+
+  await abrir({ pix_da_empresa: true, teste: true, minimo_cents: 50_000 });
+  fireEvent.change(screen.getByLabelText("Como receber"), { target: { value: "chave" } });
+  expect(screen.queryByText(/^Conta de teste/)).toBeNull();
+  expect(screen.queryByLabelText("Encerrar sozinha se não for paga até esse dia")).toBeNull();
+  h.post.mockResolvedValue({ data: { cobranca: { status: "pendente" }, entrega: { enviada: true } } });
+  fireEvent.click(screen.getByRole("button", { name: "Criar e enviar" }));
+  await waitFor(() => expect(h.post).toHaveBeenCalled());
+  expect(pedido(0)[1]).toMatchObject({ via: "pix_da_empresa" });
+  expect(pedido(0)[1]).not.toHaveProperty("vence_sozinha");
+});

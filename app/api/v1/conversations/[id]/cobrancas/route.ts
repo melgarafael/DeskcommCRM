@@ -13,9 +13,11 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { conversaForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { adaptadorDeRecebimento } from "@/lib/pagamentos/adaptadores";
-import { cobrancaParaTela, lerCobranca } from "@/lib/pagamentos/cobranca";
-import { criarCobranca, hojeNaEmpresa, INSTRUMENTO_PADRAO, MAXIMO_DE_ABERTAS_POR_CONTATO, type MotivoDaRecusaDaCobranca } from "@/lib/pagamentos/cobrar";
+import { lerAjustes } from "@/lib/pagamentos/ajustes";
+import { PIX_DA_EMPRESA, cobrancaParaTela, lerCobranca } from "@/lib/pagamentos/cobranca";
+import { criarCobranca, INSTRUMENTO_PADRAO, MAXIMO_DE_ABERTAS_POR_CONTATO, type MotivoDaRecusaDaCobranca } from "@/lib/pagamentos/cobrar";
 import { contaAtiva } from "@/lib/pagamentos/conta";
+import { hojeNaEmpresa } from "@/lib/pagamentos/dia";
 import { FRASE_DO_IMPEDIMENTO, entregarCobranca, prepararEntrega } from "@/lib/pagamentos/entregar";
 import { AO_PAGAR, VALOR_MAXIMO_CENTS } from "@/lib/pagamentos/vocabulario";
 import { createClient } from "@/lib/supabase/server";
@@ -33,6 +35,8 @@ const corpoSchema = z.strictObject({
   ao_pagar: z.enum(AO_PAGAR).optional(),
   vence_sozinha: z.boolean().optional(),
   documento: z.string().trim().max(20).optional(),
+  /** Ausente = a conta conectada. */
+  via: z.enum(["conta", PIX_DA_EMPRESA]).optional(),
   enviar: z.boolean(),
   /** A sugestão da IA que a pessoa revisou: a mesma linha vira a cobrança. */
   sugestao_id: z.string().uuid().optional(),
@@ -40,6 +44,7 @@ const corpoSchema = z.strictObject({
 
 const FRASE_DA_RECUSA: Record<MotivoDaRecusaDaCobranca, string> = {
   sem_conta: "Conecte uma conta em Receber pagamentos para cobrar.",
+  sem_chave_pix: "Cadastre a chave Pix da empresa em Receber pagamentos para cobrar assim.",
   conta_nao_abre: "A conta de recebimento precisa ser conectada de novo em Receber pagamentos.",
   valor_invalido: "Informe um valor válido.",
   valor_abaixo_do_minimo: "O valor está abaixo do mínimo aceito pelo meio de pagamento.",
@@ -78,10 +83,11 @@ export async function GET(_req: NextRequest, ctx: Contexto) {
   if (!p.ok) return p.response;
   const { admin, organizationId, conversationId, requestId, t } = p;
   try {
-    const [conta, entrega, hoje] = await Promise.all([
+    const [conta, entrega, hoje, ajustes] = await Promise.all([
       contaAtiva(admin, organizationId),
       prepararEntrega(admin, { organizationId, conversationId, userId: p.user.id }),
       hojeNaEmpresa(admin, organizationId),
+      lerAjustes(admin, organizationId),
     ]);
     // Pela sessão: a pessoa só escolhe entre os negócios que enxerga.
     const { data: negocios, error } = entrega?.contactId
@@ -98,6 +104,7 @@ export async function GET(_req: NextRequest, ctx: Contexto) {
     return ok(
       {
         conectada: conta !== null,
+        pix_da_empresa: ajustes.pix !== null,
         teste: conta?.mode === "teste",
         minimo_cents: conta ? (adaptadorDeRecebimento(conta.provider)?.instrumentos[INSTRUMENTO_PADRAO]?.minimoCents ?? 0) : 0,
         hoje,
@@ -159,6 +166,7 @@ export async function POST(req: NextRequest, ctx: Contexto) {
       venceEm: d.vence_em,
       ...(d.vence_sozinha ? { venceSozinha: true } : {}),
       ...(d.ao_pagar ? { aoPagar: d.ao_pagar } : {}),
+      ...(d.via === PIX_DA_EMPRESA ? { pelaChaveDaEmpresa: true } : {}),
       documento: d.documento?.replace(/\D/g, "") || null,
       chaveDeIdempotencia: chave,
       origem: sugestao ? "ia" : "pessoa",

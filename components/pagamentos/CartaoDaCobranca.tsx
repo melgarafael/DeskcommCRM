@@ -65,6 +65,7 @@ export function CartaoDaCobranca({ cobranca }: { cobranca: CobrancaDaTela }) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <strong className="text-base tabular-nums">{formatCents(cobranca.valor_cents, cobranca.moeda)}</strong>
           <span className="flex flex-wrap gap-1">
+            {cobranca.confirmacao_manual && <Badge variant="neutral">{t("Confirmação manual")}</Badge>}
             {cobranca.teste && <Badge variant="warning">{t("Teste")}</Badge>}
             <Badge variant={COR_DA_SITUACAO[cobranca.status]}>{t(ROTULO_DA_SITUACAO[cobranca.status])}</Badge>
           </span>
@@ -86,6 +87,7 @@ export function DetalheDaCobranca({ cobranca: c }: { cobranca: CobrancaDaTela })
       {c.status === "pendente" && c.vence_em && (
         <p className="text-xs text-text-muted">{t(c.valida_ate ? "Para pagar até {dia}. Depois encerra sozinha." : "Para pagar até {dia}").replace("{dia}", diaCivil(c.vence_em))}</p>
       )}
+      {c.status === "pendente" && c.confirmacao_manual && <p className="text-xs text-text-muted">{t("Quando o dinheiro cair na conta, quem gerencia marca como paga.")}</p>}
       {c.conferir_motivo && <p className="text-xs text-warning-fg">{t(FRASE_DO_MOTIVO[c.conferir_motivo])}</p>}
       {c.status === "paga" && c.prova === "baixa_manual" && <p className="text-xs text-text-muted">{t("Marcada como paga pela equipe")}</p>}
       {c.valor_devolvido_cents ? <p className="text-xs text-warning-fg">{t("Devolvido {valor}").replace("{valor}", formatCents(c.valor_devolvido_cents, c.moeda))}</p> : null}

@@ -97,7 +97,7 @@ async function lembrar(admin: SupabaseClient, c: Cobranca, qual: Lembrete, abert
 
   const lida = await conferirCobranca(admin, c, aberta, requestId);
   if (!lida.ok) return "gateway_fora";
-  if (lida.cobranca.status !== "pendente") return "calou";
+  if (!lida.emAberto) return "calou";
 
   const { data: carimbada, error } = await admin
     .from(TABELA_DE_COBRANCAS)

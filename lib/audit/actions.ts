@@ -1872,6 +1872,10 @@ export const AUDIT_ACTIONS = [
   // Receber pagamentos: prazo, aviso ao cliente, e o agente freado que voltou a cobrar.
   "pagamento.ajustes_alterados",
   "pagamento.agente_religado",
+  // Para onde vai o Pix sem meio de pagamento: tipo e quatro últimos da chave.
+  "pagamento.chave_pix_alterada",
+  // Uma cobrança criada sem negócio ganhou um.
+  "pagamento.cobranca_ligada_ao_negocio",
   // Reação enviada pelo inbox (#4194). Sem o emoji no metadata: a trilha guarda
   // o evento, não o conteúdo — mesma regra de message.edited/revoked.
   "message.reaction_sent",

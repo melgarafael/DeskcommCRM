@@ -28,6 +28,7 @@ import { Copy } from "@/lib/ui/icons";
 import { randomId } from "@/lib/random-id";
 
 import { CobrarDialog } from "./CobrarDialog";
+import { LigarAoNegocioDialog } from "./LigarAoNegocioDialog";
 import { ROTULO_DA_BAIXA, type CobrancaDaTela } from "./situacao";
 
 /** O que dá para fazer com uma cobrança: os mesmos botões no cartão e na lista. */
@@ -38,12 +39,14 @@ export function AcoesDaCobranca({ cobranca }: { cobranca: CobrancaDaTela }) {
   const [confirmando, setConfirmando] = useState(false);
   const [dandoBaixa, setDandoBaixa] = useState(false);
   const [revisando, setRevisando] = useState(false);
+  const [ligando, setLigando] = useState(false);
   const sugerida = cobranca.status === "sugerida";
-  const [motivo, setMotivo] = useState<MotivoDeBaixa>("recebido_por_fora");
+  const [motivo, setMotivo] = useState<MotivoDeBaixa>(cobranca.confirmacao_manual ? "conferido_na_conta" : "recebido_por_fora");
   const papel = org === null ? 0 : ROLE_RANK[org.role];
   const podeCancelar = cobranca.cancelavel && papel >= ROLE_RANK.agent;
   const podeReenviar = cobranca.reenviavel && papel >= ROLE_RANK.agent;
   const podeDarBaixa = cobranca.aceita_baixa && papel >= ROLE_RANK.manager;
+  const podeLigar = cobranca.aceita_negocio && cobranca.conversation_id !== null && papel >= ROLE_RANK.agent;
   const rotuloDaBaixa = cobranca.status === "a_conferir" ? t("Dar como paga") : t("Marcar como paga");
 
   const cancelar = useMutation({
@@ -79,7 +82,7 @@ export function AcoesDaCobranca({ cobranca }: { cobranca: CobrancaDaTela }) {
   }
 
   const { link_url: link, pix_copia_e_cola: codigo } = cobranca;
-  if (!link && !codigo && !podeCancelar && !podeReenviar && !podeDarBaixa) return null;
+  if (!link && !codigo && !podeCancelar && !podeReenviar && !podeDarBaixa && !podeLigar) return null;
   return (
     <div className="flex flex-wrap items-center gap-2">
       {link && (
@@ -102,6 +105,12 @@ export function AcoesDaCobranca({ cobranca }: { cobranca: CobrancaDaTela }) {
           {rotuloDaBaixa}
         </Button>
       )}
+      {podeLigar && (
+        <Button type="button" size="sm" variant="ghost" className="pointer-coarse:min-h-11" onClick={() => setLigando(true)}>
+          {t("Ligar a um negócio")}
+        </Button>
+      )}
+      {ligando && <LigarAoNegocioDialog cobranca={cobranca} onClose={() => setLigando(false)} />}
       {sugerida && podeCancelar && cobranca.conversation_id && (
         <Button type="button" size="sm" className="pointer-coarse:min-h-11" disabled={cancelar.isPending} onClick={() => setRevisando(true)}>
           {t("Revisar e cobrar")}
@@ -128,7 +137,9 @@ export function AcoesDaCobranca({ cobranca }: { cobranca: CobrancaDaTela }) {
           <AlertDialogHeader>
             <AlertDialogTitle>{t("Cancelar esta cobrança?")}</AlertDialogTitle>
             <AlertDialogDescription>
-              {t("O link deixa de valer. Se o cliente já copiou o código Pix, ele ainda pode conseguir pagar: nesse caso a equipe recebe um aviso para conferir.")}
+              {cobranca.confirmacao_manual
+                ? t("Ela sai da lista das abertas, mas o código Pix que o cliente recebeu continua funcionando. Avise que ele não deve mais pagar.")
+                : t("O link deixa de valer. Se o cliente já copiou o código Pix, ele ainda pode conseguir pagar: nesse caso a equipe recebe um aviso para conferir.")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -146,7 +157,9 @@ export function AcoesDaCobranca({ cobranca }: { cobranca: CobrancaDaTela }) {
             <DialogDescription>
               {cobranca.status === "a_conferir"
                 ? t("O dinheiro que chegou passa a valer como pagamento desta cobrança.")
-                : t("Use quando o cliente pagou de outro jeito. O link desta cobrança deixa de valer.")}{" "}
+                : cobranca.confirmacao_manual
+                  ? t("Confira antes no extrato da empresa se o dinheiro caiu.")
+                  : t("Use quando o cliente pagou de outro jeito. O link desta cobrança deixa de valer.")}{" "}
               {cobranca.ao_pagar === "ganhar_negocio" && cobranca.lead_id !== null ? t("O negócio é marcado como ganho.") : ""}
             </DialogDescription>
           </DialogHeader>

@@ -15,8 +15,9 @@ import { MOEDA_PADRAO, formatCents } from "@/lib/money";
 import { lerAjustes } from "./ajustes";
 import { avisarSobreCobranca } from "./avisos";
 import { COLUNAS_DA_COBRANCA, TABELA_DE_COBRANCAS, FalhaDaCobranca, type Cobranca } from "./cobranca";
-import { criarCobranca, hojeNaEmpresa, type MotivoDaRecusaDaCobranca } from "./cobrar";
+import { criarCobranca, type MotivoDaRecusaDaCobranca } from "./cobrar";
 import { contaAtiva } from "./conta";
+import { hojeNaEmpresa } from "./dia";
 import { carimbarEnvio, mensagensDaCobranca, prepararEntrega, type MotivoDeNaoEnviar } from "./entregar";
 import { agenteFreado } from "./freio";
 import { sugerirCobranca } from "./sugestao";
@@ -71,6 +72,7 @@ const FRASE_DA_RECUSA: Record<MotivoDaRecusaDaCobranca, string> = {
   gateway_fora: "O meio de pagamento não respondeu e nada foi criado. " + COM_A_EQUIPE,
   gateway_recusou: "O meio de pagamento recusou a cobrança. " + COM_A_EQUIPE,
   sem_conta: "A empresa não tem conta para receber. " + COM_A_EQUIPE,
+  sem_chave_pix: "A empresa não tem conta para receber. " + COM_A_EQUIPE,
   conta_nao_abre: "A conta de recebimento da empresa precisa de atenção. " + COM_A_EQUIPE,
   chave_recusada: "A conta de recebimento da empresa precisa de atenção. " + COM_A_EQUIPE,
   prazo_invalido: "O prazo não pôde ser definido. " + COM_A_EQUIPE,

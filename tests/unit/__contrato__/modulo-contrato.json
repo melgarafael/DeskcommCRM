@@ -785,7 +785,7 @@
         {
           "nome": "triggerConfigSchema",
           "origem": "@/lib/followup/api-schemas",
-          "hash": "628c82021c4e9969"
+          "hash": "ecf9624ad05c6768"
         }
       ],
       "resposta": []
@@ -1235,7 +1235,7 @@
         {
           "nome": "corpoSchema",
           "origem": "local",
-          "hash": "c57728cfca01612e"
+          "hash": "fa4cf5d1a6eb4a40"
         }
       ],
       "resposta": []

@@ -13,20 +13,22 @@ import { randomBytes } from "node:crypto";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { diaLocalISO } from "@/lib/agenda/fuso";
 import type { Actor } from "@/lib/api/handlers/types";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { ErroDoProvedor } from "@/lib/erro-do-provedor";
 import { logger } from "@/lib/logger";
 import { MOEDA_PADRAO } from "@/lib/money";
 
-import { nadaFoiCriado, type CobrancaLida, type MeiosDePagar } from "./adaptadores/porta";
+import { type Instrumento, nadaFoiCriado, type CobrancaLida, type MeiosDePagar } from "./adaptadores/porta";
 import { novoTokenDoAviso } from "./assinatura";
+import { lerAjustes } from "./ajustes";
 import { avisarSobreCobranca } from "./avisos";
-import { COLUNAS_DA_COBRANCA, TABELA_DE_COBRANCAS, FalhaDaCobranca, lerCobranca, mudarSe, type Cobranca } from "./cobranca";
+import { COLUNAS_DA_COBRANCA, PIX_DA_EMPRESA, TABELA_DE_COBRANCAS, FalhaDaCobranca, lerCobranca, mudarSe, pelaChaveDaEmpresa, type Cobranca } from "./cobranca";
 import { aplicarLeitura, instrumentoDaCobranca } from "./conferir";
 import { abrirConta, contaAtiva, type ContaAberta } from "./conta";
 import { auditarCobranca, registrarNaLinhaDoTempo, tocarMensagens } from "./efeitos";
+import { hojeNaEmpresa } from "./dia";
+import { montarCodigoPix, type PixDaEmpresa } from "./pix-da-empresa";
 import { negocioAbertoUnico } from "./registrar";
 import { VALOR_MAXIMO_CENTS, type AoPagar, type OrigemDoRecebimento } from "./vocabulario";
 
@@ -57,6 +59,8 @@ export interface PedidoDaCobranca {
   /** Ausente: fecha o negócio; na conta de teste, só registra. */
   aoPagar?: AoPagar;
   documento: string | null;
+  /** Pela chave Pix da empresa, sem meio de pagamento. Só pessoa: a IA não sabe quando foi paga. */
+  pelaChaveDaEmpresa?: boolean;
   chaveDeIdempotencia: string;
   origem: OrigemDoRecebimento;
   /** O agente de IA que pediu. */
@@ -71,6 +75,7 @@ export interface PedidoDaCobranca {
 
 export type MotivoDaRecusaDaCobranca =
   | "sem_conta"
+  | "sem_chave_pix"
   | "conta_nao_abre"
   | "valor_invalido"
   | "valor_abaixo_do_minimo"
@@ -92,15 +97,6 @@ export type ResultadoDaCobranca =
   /** O gateway não respondeu: a linha existe como `criando`, e quem a resolve é a conferência. */
   | { ok: false; motivo: "ainda_criando"; cobranca: Cobranca }
   | { ok: false; motivo: MotivoDaRecusaDaCobranca; detalhe?: { minimo_cents?: number; codigo?: string } };
-
-export async function hojeNaEmpresa(admin: SupabaseClient, organizationId: string): Promise<string> {
-  const { data } = await admin.from("organizations").select("timezone").eq("id", organizationId).maybeSingle();
-  try {
-    return diaLocalISO(new Date(), (data as { timezone?: string | null } | null)?.timezone || "America/Sao_Paulo");
-  } catch {
-    return diaLocalISO(new Date(), "America/Sao_Paulo");
-  }
-}
 
 export function prazoValido(venceEm: string, hoje: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(venceEm)) return false;
@@ -125,7 +121,7 @@ async function daChave(admin: SupabaseClient, p: PedidoDaCobranca): Promise<Cobr
 const repeticao = (c: Cobranca): ResultadoDaCobranca =>
   c.status === "criando"
     ? { ok: false, motivo: "ainda_criando", cobranca: c }
-    : c.provedor_ref === null
+    : c.provedor_ref === null && !pelaChaveDaEmpresa(c)
       ? { ok: false, motivo: "gateway_recusou" }
       : { ok: true, cobranca: c, repetida: true };
 
@@ -134,15 +130,12 @@ export async function criarCobranca(admin: SupabaseClient, p: PedidoDaCobranca):
   if (jaFeita) return repeticao(jaFeita);
 
   // ── 1. Pré-voo: nada foi gravado, e recusa aqui não gasta reserva ─────────
-  const linha = await contaAtiva(admin, p.organizationId);
-  if (!linha) return { ok: false, motivo: "sem_conta" };
-  const aberta = abrirConta(linha);
-  const instrumento = aberta?.adaptador.instrumentos[INSTRUMENTO_PADRAO];
-  if (!aberta || !instrumento) return { ok: false, motivo: "conta_nao_abre" };
+  const via = p.pelaChaveDaEmpresa ? await viaDaChave(admin, p.organizationId) : await viaDaConta(admin, p.organizationId);
+  if (via.motivo !== undefined) return { ok: false, motivo: via.motivo };
 
   if (!Number.isInteger(p.valorCents) || p.valorCents <= 0 || p.valorCents > VALOR_MAXIMO_CENTS) return { ok: false, motivo: "valor_invalido" };
-  if (p.valorCents < instrumento.minimoCents) {
-    return { ok: false, motivo: "valor_abaixo_do_minimo", detalhe: { minimo_cents: instrumento.minimoCents } };
+  if (via.conta && p.valorCents < via.conta.instrumento.minimoCents) {
+    return { ok: false, motivo: "valor_abaixo_do_minimo", detalhe: { minimo_cents: via.conta.instrumento.minimoCents } };
   }
   if (!prazoValido(p.venceEm, await hojeNaEmpresa(admin, p.organizationId))) return { ok: false, motivo: "prazo_invalido" };
 
@@ -178,7 +171,8 @@ export async function criarCobranca(admin: SupabaseClient, p: PedidoDaCobranca):
     .select("id", { count: "exact", head: true })
     .eq("organization_id", p.organizationId)
     .eq("contact_id", p.contactId)
-    .not("gateway_id", "is", null)
+    // O modo manual fica de fora: ali o CRM não criou cobrança nenhuma.
+    .not("instrumento", "is", null)
     .in("status", ["criando", "pendente"]);
   if (erroDaConta) throw new FalhaDaCobranca("cobranças abertas ilegíveis", erroDaConta.code);
   if ((count ?? 0) >= MAXIMO_DE_ABERTAS_POR_CONTATO) return { ok: false, motivo: "limite_de_abertas" };
@@ -187,34 +181,35 @@ export async function criarCobranca(admin: SupabaseClient, p: PedidoDaCobranca):
     .select("id", { count: "exact", head: true })
     .eq("organization_id", p.organizationId)
     .eq("contact_id", p.contactId)
-    .not("provedor_ref", "is", null)
+    .or(`provedor_ref.not.is.null,provedor.eq.${PIX_DA_EMPRESA}`)
     .gte("created_at", new Date(Date.now() - 86_400_000).toISOString());
   if (erroDoDia) throw new FalhaDaCobranca("cobranças do dia ilegíveis", erroDoDia.code);
   if ((doDia ?? 0) >= MAXIMO_POR_CONTATO_NO_DIA) return { ok: false, motivo: "limite_do_dia" };
 
   const pagador = { contatoRef: p.contactId, nome: nomeDoContato(contato) ?? "Cliente", documento: p.documento };
   try {
-    const falta = await instrumento.faltaDoPagador(aberta.ctx, pagador);
+    const falta = via.conta ? await via.conta.instrumento.faltaDoPagador(via.conta.aberta.ctx, pagador) : null;
     if (falta) return { ok: false, motivo: falta === "documento" ? "falta_documento" : "documento_invalido" };
   } catch (e) {
     return recusaDoGateway(e);
   }
 
+  const referencia = randomBytes(10).toString("hex").toUpperCase();
   const comum = {
     lead_id: leadId,
-    provedor: linha.provider,
-    gateway_id: linha.id,
-    instrumento: INSTRUMENTO_PADRAO,
-    referencia: randomBytes(10).toString("hex").toUpperCase(),
+    ...(via.conta
+      ? { provedor: via.conta.aberta.linha.provider, gateway_id: via.conta.aberta.linha.id, instrumento: INSTRUMENTO_PADRAO, status: "criando" }
+      : // Não há gateway a esperar: nasce pronta. E não vence sozinha, porque ninguém saberia se foi paga.
+        { provedor: PIX_DA_EMPRESA, gateway_id: null, instrumento: PIX_DA_EMPRESA, status: "pendente", pix_copia_e_cola: montarCodigoPix(via.pix, p.valorCents, referencia) }),
+    referencia,
     valor_cents: p.valorCents,
     moeda: MOEDA_PADRAO,
-    status: "criando",
     descricao: p.descricao,
     vence_em: p.venceEm,
-    ...(p.venceSozinha ? { valida_ate: p.venceEm } : {}),
+    ...(p.venceSozinha && via.conta ? { valida_ate: p.venceEm } : {}),
     criado_por_user_id: p.criadoPorUserId,
     chave_de_idempotencia: p.chaveDeIdempotencia,
-    ao_pagar: p.aoPagar ?? (linha.mode === "teste" ? "so_registrar" : "ganhar_negocio"),
+    ao_pagar: p.aoPagar ?? (via.conta?.aberta.linha.mode === "teste" ? "so_registrar" : "ganhar_negocio"),
   };
   const { data: reservada, error: erroDaReserva } = p.sugestao
     ? await admin
@@ -252,6 +247,8 @@ export async function criarCobranca(admin: SupabaseClient, p: PedidoDaCobranca):
   // Só a promoção volta vazia: outra pessoa decidiu esta sugestão primeiro.
   if (!reservada) return { ok: false, motivo: "sugestao_ja_decidida" };
   const reserva = reservada as unknown as Cobranca;
+  if (!via.conta) return contarCriacao(admin, reserva, p);
+  const { aberta, instrumento } = via.conta;
 
   // ── 2. O gateway ──────────────────────────────────────────────────────────
   let criada: CobrancaLida & MeiosDePagar;
@@ -280,9 +277,28 @@ export async function criarCobranca(admin: SupabaseClient, p: PedidoDaCobranca):
     const relida = await lerCobranca(admin, p.organizationId, reserva.id);
     return relida ? repeticao(relida) : { ok: false, motivo: "ainda_criando", cobranca: reserva };
   }
-  await registrarNaLinhaDoTempo(admin, pendente, "charge_created", p.ator);
-  await auditarCobranca("pagamento.cobranca_criada", pendente, { userId: p.criadoPorUserId, requestId: p.requestId }, { origem: p.origem });
-  return { ok: true, cobranca: pendente, repetida: false };
+  return contarCriacao(admin, pendente, p);
+}
+
+async function contarCriacao(admin: SupabaseClient, c: Cobranca, p: PedidoDaCobranca): Promise<ResultadoDaCobranca> {
+  await registrarNaLinhaDoTempo(admin, c, "charge_created", p.ator);
+  await auditarCobranca("pagamento.cobranca_criada", c, { userId: p.criadoPorUserId, requestId: p.requestId }, { origem: p.origem });
+  return { ok: true, cobranca: c, repetida: false };
+}
+
+type SemVia = { motivo: MotivoDaRecusaDaCobranca };
+
+async function viaDaConta(admin: SupabaseClient, organizationId: string): Promise<SemVia | { motivo?: undefined; conta: { aberta: ContaAberta; instrumento: Instrumento } }> {
+  const linha = await contaAtiva(admin, organizationId);
+  if (!linha) return { motivo: "sem_conta" };
+  const aberta = abrirConta(linha);
+  const instrumento = aberta?.adaptador.instrumentos[INSTRUMENTO_PADRAO];
+  return aberta && instrumento ? { conta: { aberta, instrumento } } : { motivo: "conta_nao_abre" };
+}
+
+async function viaDaChave(admin: SupabaseClient, organizationId: string): Promise<SemVia | { motivo?: undefined; conta: null; pix: PixDaEmpresa }> {
+  const { pix } = await lerAjustes(admin, organizationId);
+  return pix ? { conta: null, pix } : { motivo: "sem_chave_pix" };
 }
 
 function recusaDoGateway(e: unknown): ResultadoDaCobranca {

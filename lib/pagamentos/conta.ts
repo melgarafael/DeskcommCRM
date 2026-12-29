@@ -82,6 +82,13 @@ export async function contaAtiva(admin: SupabaseClient, organizationId: string):
   );
 }
 
+/** Os ids das contas de teste: o que elas cobraram não entra em número nenhum. */
+export async function contasDeTeste(admin: SupabaseClient, organizationId: string): Promise<string[]> {
+  const { data, error } = await admin.from(TABELA).select("id").eq("organization_id", organizationId).eq("mode", "teste");
+  if (error) throw new FalhaDaConta("contas de teste ilegíveis", error.code);
+  return (data ?? []).map((l) => l.id as string);
+}
+
 export async function contaPorId(admin: SupabaseClient, organizationId: string, id: string): Promise<LinhaDaConta | null> {
   return umaLinha(
     await admin.from(TABELA).select(COLUNAS_DA_CONTA).eq("organization_id", organizationId).eq("id", id).maybeSingle(),

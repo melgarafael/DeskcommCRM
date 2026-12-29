@@ -16,7 +16,7 @@ import { formatCents } from "@/lib/money";
 import { avisoDoEvento } from "./aviso-a-equipe";
 import { adaptadorDeRecebimento } from "./adaptadores";
 import { avisarSobreCobranca } from "./avisos";
-import { CHAVE_DA_COBRANCA, type Cobranca } from "./cobranca";
+import { CHAVE_DA_COBRANCA, pelaChaveDaEmpresa, type Cobranca } from "./cobranca";
 import type { VereditoDoMovimento } from "./confirmar";
 
 /** Os que a equipe precisa saber: viram aviso na Central. */
@@ -74,7 +74,7 @@ export async function emitirEvento(admin: SupabaseClient, tipo: EventoDoPagament
 }
 
 const FRASE: Partial<Record<ActivityType, (c: Cobranca) => string>> = {
-  charge_created: (c) => `Cobrança de ${formatCents(c.valor_cents, c.moeda)} criada no ${nomeDoGateway(c)}`,
+  charge_created: (c) => `Cobrança de ${formatCents(c.valor_cents, c.moeda)} criada ${pelaChaveDaEmpresa(c) ? "com o Pix da empresa" : `no ${nomeDoGateway(c)}`}`,
   payment_confirmed: (c) =>
     c.prova === "baixa_manual"
       ? `Cobrança de ${formatCents(c.valor_cents, c.moeda)} marcada como paga pela equipe`

@@ -10,7 +10,7 @@ import type { Actor } from "@/lib/api/handlers/types";
 import { ErroDoProvedor } from "@/lib/erro-do-provedor";
 import { logger } from "@/lib/logger";
 
-import { lerCobranca, mudarSe, type Cobranca } from "./cobranca";
+import { lerCobranca, mudarSe, pelaChaveDaEmpresa, type Cobranca } from "./cobranca";
 import { aplicarLeitura, contaDaCobranca, instrumentoDaCobranca } from "./conferir";
 import { auditarCobranca, emitirEvento, registrarNaLinhaDoTempo, tocarMensagens } from "./efeitos";
 import { pesarCancelamento } from "./freio";
@@ -26,7 +26,10 @@ export async function cancelarCobranca(
   fim: "cancelada" | "expirada" = "cancelada",
 ): Promise<ResultadoDoCancelamento> {
   const sugerida = cobranca.status === "sugerida";
-  if (!sugerida) {
+  if (pelaChaveDaEmpresa(cobranca) && !sugerida) {
+    // Não existe do lado de lá: só a linha muda, e só se ainda está aberta.
+    if (cobranca.status !== "pendente") return { ok: false, motivo: "nao_esta_aberta", cobranca };
+  } else if (!sugerida) {
     const r = await encerrarNoGateway(admin, cobranca, quem.requestId);
     if (!r.ok) return r;
   }

@@ -1,4 +1,4 @@
--- manifest: **Lembrete e follow-up da cobrança (ADR-0009, Entregas 3, 5 e 6).** `pagamento_recebimentos` ganha o carimbo dos dois lembretes; `followup_enrollments` guarda de qual cobrança a inscrição nasceu. Os eventos `pagamento.link_enviado`, `pagamento.expirado` e `pagamento.estornado` entram na reserva do servidor e na resolução do contato. Só colunas anuláveis.
+-- manifest: **Lembrete e follow-up da cobrança (ADR-0009, Entrega 6).** `pagamento_recebimentos` ganha o carimbo dos dois lembretes; `followup_enrollments` guarda de qual cobrança a inscrição nasceu. Os eventos `pagamento.link_enviado`, `pagamento.expirado` e `pagamento.estornado` entram na reserva do servidor e na resolução do contato. Só colunas anuláveis.
 
 -- O lembrete é da cobrança: um carimbo por aviso, gravado ANTES do envio. A rodada
 -- que cair no meio perde um lembrete; nunca manda dois.

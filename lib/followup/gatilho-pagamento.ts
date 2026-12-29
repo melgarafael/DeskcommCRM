@@ -81,6 +81,8 @@ async function abrir(admin: SupabaseClient, row: EventRow, recebimentoId: string
   if (fluxos.length === 0) return { efeito: 0, detalhe: "nenhum_fluxo" };
   const c = await lerCobranca(admin, org, recebimentoId);
   if (!c || c.status !== "pendente") return { efeito: 0, detalhe: "cobranca_encerrada" };
+  // Pix da empresa e modo manual: ninguém avisa que pagou, e o fluxo cobraria quem já pagou.
+  if (c.gateway_id === null) return { efeito: 0, detalhe: "sem_conferencia" };
   if (c.contact_id === null) return { efeito: 0, detalhe: "sem_contato" };
 
   const fronteira = await serviceForEvent(admin, org, row.id, c.contact_id);

@@ -239,9 +239,12 @@ export async function POST(req: NextRequest, ctx: Contexto) {
     return ok({ duplicado: true, status: r.status }, { requestId });
   }
 
+  const conferir = r.efeito === "a_conferir";
+  const negocio = r.efeito === "a_conferir" ? "a_conferir" : r.movido.moveu ? "movido" : r.movido.motivo;
+
   // Só quem venceu o compare-and-set chega aqui: uma linha por pagamento.
   await audit({
-    action: "pagamento.confirmado",
+    action: conferir ? "pagamento.a_conferir" : "pagamento.confirmado",
     actorUserId: null,
     organizationId: r.recebimento.organization_id,
     resourceType: "pagamento_recebimento",
@@ -253,21 +256,20 @@ export async function POST(req: NextRequest, ctx: Contexto) {
       valor_cents: r.recebimento.valor_cents,
       moeda: r.recebimento.moeda,
       lead_id: r.recebimento.lead_id,
-      negocio: r.movido.moveu ? "movido" : r.movido.motivo,
+      negocio,
     },
   });
 
   logger.info("[pagamentos.webhook] pagamento confirmado", {
     provedor,
     organization_id: r.recebimento.organization_id,
-    moveu: r.movido.moveu,
-    ...(r.movido.moveu ? {} : { motivo_do_nao_movimento: r.movido.motivo }),
+    negocio,
   });
   return ok(
     {
       recebido: true,
-      status: "paga",
-      negocio: r.movido.moveu ? "movido" : r.movido.motivo,
+      status: conferir ? "a_conferir" : "paga",
+      negocio,
     },
     { requestId },
   );

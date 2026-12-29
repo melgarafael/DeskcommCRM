@@ -51,6 +51,10 @@ export interface Cobranca {
 }
 
 export const TABELA_DE_COBRANCAS = "pagamento_recebimentos";
+
+/** `provedor` e `instrumento` da cobrança feita com a chave Pix da empresa: sem conta, sem conferência. */
+export const PIX_DA_EMPRESA = "pix_da_empresa";
+export const pelaChaveDaEmpresa = (c: Pick<Cobranca, "instrumento">) => c.instrumento === PIX_DA_EMPRESA;
 export const COLUNAS_DA_COBRANCA =
   "id, organization_id, conversation_id, contact_id, lead_id, provedor, gateway_id, instrumento, referencia, provedor_ref, external_id, valor_cents, valor_pago_cents, valor_devolvido_cents, moeda, status, conferir_motivo, prova, ao_pagar, origem, descricao, link_url, pix_copia_e_cola, vence_em, valida_ate, baixa_motivo, pago_em, enviado_em, conferida_em, cancelada_em, lembrete_vespera_em, lembrete_dia_em, criado_por_user_id, criado_por_agente_id, proposta_id, created_at, conta:organization_payment_gateways!pagamento_recebimentos_conta_fk(mode)";
 
@@ -100,6 +104,7 @@ export async function mudarSe(admin: SupabaseClient, antes: Cobranca, valores: R
 /** O que a tela recebe: sem ids do gateway e sem a referência interna. */
 export function cobrancaParaTela(c: Cobranca) {
   const aberta = c.status === "pendente";
+  const pelaChave = pelaChaveDaEmpresa(c);
   return {
     id: c.id,
     conversation_id: c.conversation_id,
@@ -129,8 +134,12 @@ export function cobrancaParaTela(c: Cobranca) {
     created_at: c.created_at,
     teste: c.conta?.mode === "teste",
     /** O modo manual não tem conta: não há o que cancelar no gateway. */
-    cancelavel: (aberta && c.gateway_id !== null) || c.status === "sugerida",
-    reenviavel: aberta && c.gateway_id !== null && c.conversation_id !== null,
+    cancelavel: (aberta && (c.gateway_id !== null || pelaChave)) || c.status === "sugerida",
+    reenviavel: aberta && (c.gateway_id !== null || pelaChave) && c.conversation_id !== null,
+    /** Ninguém avisa que pagou: uma pessoa olha o extrato e marca. */
+    confirmacao_manual: pelaChave && c.status !== "sugerida",
+    /** Nasceu sem negócio (nenhum aberto, ou mais de um). Já devolvida ou encerrada, não muda mais nada. */
+    aceita_negocio: c.lead_id === null && c.contact_id !== null && ["pendente", "a_conferir", "paga"].includes(c.status),
     /** Quem gerencia pode dizer que recebeu. */
     aceita_baixa: aberta || c.status === "a_conferir",
   };

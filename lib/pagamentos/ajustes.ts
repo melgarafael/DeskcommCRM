@@ -8,6 +8,8 @@ import { z } from "zod";
 
 import type { createAdminClient } from "@/lib/supabase/admin";
 
+import { pixDaEmpresaSchema } from "./pix-da-empresa";
+
 const ajustes = z.object({
   /** Dias que o cliente tem para pagar o que a IA cobrou. 0 = no mesmo dia. */
   prazo_dias: z.number().int().min(0).max(30).catch(1),
@@ -19,6 +21,8 @@ const ajustes = z.object({
   lembrar_cliente: z.boolean().catch(false),
   /** Vazio = o texto do sistema. `{valor}`, `{descricao}` e `{dia}` são trocados; link e código entram sozinhos. */
   texto_do_lembrete: z.string().trim().max(500).catch(""),
+  /** Para onde vai o Pix sem meio de pagamento. Só a rota própria grava: é o destino do dinheiro. */
+  pix: pixDaEmpresaSchema.nullable().catch(null),
 });
 export type AjustesDePagamento = z.infer<typeof ajustes>;
 
@@ -45,7 +49,7 @@ export async function lerAjustes(admin: SupabaseClient, organizationId: string):
 
 /** `settings` é compartilhado: lê, mescla e grava. `null` = não gravou. */
 // ponytail: ler e gravar não é atômico, como nas outras chaves de `settings`; dois administradores no mesmo instante, vale o último.
-export async function gravarAjustes(admin: ReturnType<typeof createAdminClient>, organizationId: string, mudanca: z.infer<typeof mudancaDosAjustes>): Promise<AjustesDePagamento | null> {
+export async function gravarAjustes(admin: ReturnType<typeof createAdminClient>, organizationId: string, mudanca: Partial<AjustesDePagamento>): Promise<AjustesDePagamento | null> {
   const { data, error } = await admin.from("organizations").select("settings").eq("id", organizationId).maybeSingle();
   if (error || !data) return null;
   const settings = ((data as { settings?: unknown }).settings ?? {}) as Record<string, unknown>;

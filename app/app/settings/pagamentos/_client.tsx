@@ -32,6 +32,7 @@ import type { ContaNaTela, PassoManual } from "@/lib/pagamentos/conta";
 import { CheckCircle, WarningOctagon } from "@/lib/ui/icons";
 
 import { CobrancaPelaIa } from "./_cobranca-pela-ia";
+import { PixDaEmpresa } from "./_pix-da-empresa";
 
 interface Leitura {
   conta: ContaNaTela | null;
@@ -312,6 +313,8 @@ export function ReceberPagamentos() {
           <Button variant="ghost" className="w-fit text-error-fg" onClick={() => setDesconectando(true)}>{t("Desconectar a conta")}</Button>
         )}
       </Card>
+
+      <PixDaEmpresa />
 
       <AlertDialog open={troca !== null} onOpenChange={(aberto) => !aberto && !conectar.isPending && (setTroca(null), setErro(null), setNomeDigitado(""))}>
         <AlertDialogContent>
