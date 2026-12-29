@@ -19,6 +19,7 @@ import { openConversationWithContactSchema, validateRequest } from "@/lib/schema
 import { createAdminClient } from "@/lib/supabase/admin";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
+import { conversaForaDoAlcance, podeAbrirConversa } from "@/lib/inbox/conversa-ao-alcance";
 import { assumirConversaComEfeitos } from "@/lib/inbox/assumir-conversa";
 
 export const dynamic = "force-dynamic";
@@ -124,9 +125,26 @@ export async function POST(req: NextRequest): Promise<Response> {
     throw err;
   }
 
+  const emAtendimento = () =>
+    fail(
+      "state_conflict",
+      t("Este contato já tem uma conversa em atendimento na equipe. Peça a um gerente para passá-la a você."),
+      409,
+      { requestId },
+    );
+
   try {
     const admin = createAdminClient();
-    const result = await openSharedContactConversation(admin, authz.organizationId, input);
+    // Na sessão, o alcance é conferido antes de abrir: a conversa de um colega não é
+    // reaberta por quem não a enxerga. O token alcança a organização.
+    const result = await openSharedContactConversation(
+      admin,
+      authz.organizationId,
+      input,
+      authz.via === "session"
+        ? (conversationId) => podeAbrirConversa(authz.supabase, admin, authz, conversationId, requestId)
+        : undefined,
+    );
     // #3479: a conversa que o clique abriu nasce de quem clicou. Sem isto, em
     // "Só os seus" o Atendente abre uma conversa que ele não enxerga (dona:
     // ninguém) — ver o bloco de `assumirConversaSeLivre`.
@@ -139,6 +157,12 @@ export async function POST(req: NextRequest): Promise<Response> {
         role: authz.actor.role,
         requestId,
       });
+      // Quem não ficou com a conversa só recebe o id dela se a enxerga. Fica também
+      // depois da abertura: entre a conferência e ela, a conversa pode ganhar dono.
+      const fora = await conversaForaDoAlcance(authz.supabase, authz, result.conversation_id, { requestId, t });
+      if (fora) {
+        return fora.status === 404 ? emAtendimento() : fora;
+      }
     }
     return ok(result, { requestId });
   } catch (err) {
@@ -148,6 +172,7 @@ export async function POST(req: NextRequest): Promise<Response> {
         requestId,
       });
     }
+    if (msg === "conversation_out_of_reach") return emAtendimento();
     if (msg === "contact_not_found") {
       return fail("not_found", t("Contato não encontrado."), 404, { requestId });
     }
@@ -170,6 +195,10 @@ export async function POST(req: NextRequest): Promise<Response> {
       return fail("validation_error", t("Telefone inválido."), 422, { requestId });
     }
     if (msg === "contact_personal") {
+      // Por token, o id de contato pessoal responde como o que não existe.
+      if (authz.via === "token" && input.contact_id) {
+        return fail("not_found", t("Contato não encontrado."), 404, { requestId });
+      }
       return fail("forbidden", t("Contato marcado como pessoal."), 403, { requestId });
     }
     return fail("internal_error", msg, 500, { requestId });

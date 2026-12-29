@@ -30,6 +30,8 @@ export interface LoadedPromiseTable {
   table: PromiseTable;
   /** Versão ativa no momento da carga (auditoria/telemetria). */
   versionId: string;
+  /** `organizations.currency`, lida na MESMA consulta: decide quais moedas a trava lê. */
+  moeda?: string;
 }
 
 /** Valida o shape do jsonb antes de publicar: só números finitos ≥ 0 nos campos conhecidos. */
@@ -94,14 +96,31 @@ export async function setPromiseTablePointer(
  * Sem ponteiro → null (org não fiscaliza promessa; o gate vira no-op).
  */
 export async function loadPromiseTable(db: Queryable, tenantId: string): Promise<LoadedPromiseTable | null> {
-  const { rows } = await db.query<{ version_id: string; values: unknown }>(
-    `select v.id as version_id, v.values
+  const { rows } = await db.query<{ version_id: string; values: unknown; currency?: string | null }>(
+    `select v.id as version_id, v.values, o.currency
      from promise_table_pointers p
      join promise_table_versions v on v.id = p.version_id
+     join organizations o on o.id = p.organization_id
      where p.organization_id = $1`,
     [tenantId],
   );
   const row = rows[0];
   if (row === undefined) return null;
-  return { table: validatePromiseTable(row.values), versionId: row.version_id };
+  return {
+    table: validatePromiseTable(row.values),
+    versionId: row.version_id,
+    ...(row.currency ? { moeda: row.currency } : {}),
+  };
+}
+
+/**
+ * A moeda configurada da organização, para o lastro comercial (que roda com ou sem tabela
+ * de promessa). Sem linha → `undefined`: a trava lê só as moedas de sinal inconfundível.
+ */
+export async function loadMoedaDaOrg(db: Queryable, tenantId: string): Promise<string | undefined> {
+  const { rows } = await db.query<{ currency: string | null }>(
+    `select currency from organizations where id = $1`,
+    [tenantId],
+  );
+  return rows[0]?.currency ?? undefined;
 }

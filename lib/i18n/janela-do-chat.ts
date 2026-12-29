@@ -6,6 +6,20 @@
  * estavam. O português europeu vem do catálogo `traducoes/pt-PT.json`, que só leva as diferenças.
  */
 export const TEXTOS_JANELA_DO_CHAT = {
+  // A tela que configura a janela (Conexões › Chat no site).
+  "Fundo e CSS da janela": { es: "Fondo y CSS de la ventana" },
+  "Cor de fundo": { es: "Color de fondo" },
+  "Escolher cor de fundo": { es: "Elegir color de fondo" },
+  "A cor da letra se ajusta sozinha ao fundo, para o texto continuar legível. Em branco, o fundo volta a ser branco.": {
+    es: "El color de la letra se ajusta solo al fondo, para que el texto siga legible. Vacío, el fondo vuelve a ser blanco.",
+  },
+  "CSS personalizado da janela": { es: "CSS personalizado de la ventana" },
+  "Classes da janela: {classes}. Aceita só estas propriedades: {propriedades}. Tamanho de letra, espaçamento, posição, sombra, contorno, URL, @regras e !important ficam de fora. Se trocar uma cor aqui, confira a leitura pelo link direto. Em branco, remove.": {
+    es: "Clases de la ventana: {classes}. Acepta solo estas propiedades: {propriedades}. Tamaño de letra, espaciado, posición, sombra, contorno, URL, @reglas e !important quedan fuera. Si cambias un color aquí, revisa la lectura con el enlace directo. Vacío, lo quita.",
+  },
+  "Salvar fundo e CSS": { es: "Guardar fondo y CSS" },
+  "Olá! Como posso ajudar?": { es: "¡Hola! ¿Cómo puedo ayudar?" },
+  "Quero saber o preço": { es: "Quiero saber el precio" },
   "(obrigatório)": { es: "(obligatorio)", en: "(required)" },
   "A mensagem passou de {limite} caracteres. Encurte o texto para enviar.": {
     es: "El mensaje superó los {limite} caracteres. Acorta el texto para enviarlo.",
@@ -17,6 +31,14 @@ export const TEXTOS_JANELA_DO_CHAT = {
     en: "By sending the first message, you agree to the processing of your data by",
   },
   "Chat indisponível": { es: "Chat no disponible", en: "Chat unavailable" },
+  "Com DDD. De outro país? Comece com + e o código do país.": {
+    es: "Con código de área. ¿De otro país? Empieza con + y el código del país.",
+    en: "With area code. From another country? Start with + and the country code.",
+  },
+  "Confira o telefone: DDD e número, por exemplo (11) 99999-9999.": {
+    es: "Revisa el teléfono: código de área y número, por ejemplo (11) 99999-9999.",
+    en: "Check the phone number: area code and number, for example (11) 99999-9999.",
+  },
   "Confira os dados e tente de novo.": {
     es: "Revisa los datos e inténtalo de nuevo.",
     en: "Check your details and try again.",

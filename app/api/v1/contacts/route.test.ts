@@ -127,6 +127,8 @@ describe("GET /api/v1/contacts — Bearer (integrações externas)", () => {
     expect(res.status).toBe(200);
     expect(requireRole).not.toHaveBeenCalled();
     expect(vi.mocked(listContactsHandler).mock.calls[0]?.[0]).toBe(FAKE_ADMIN_CLIENT);
+    // Token não é pessoa: a lista dele sai do cliente que não traz contato pessoal.
+    expect(createAdminClient).toHaveBeenCalledWith({ semPessoal: true });
     expect(vi.mocked(listContactsHandler).mock.calls[0]?.[1]).toMatchObject({
       organization_id: ORG_ID,
       actor: { type: "ai_agent", api_token_id: "tok-1" },
@@ -215,5 +217,28 @@ describe("GET /api/v1/contacts — alcançável sem cookie (proxy)", () => {
     expect(isPublicPath("/api/v1/contacts/algum-id")).toBe(false);
     // Spec 33 (R2): a rota passou a aceitar token
     expect(isPublicPath("/api/v1/contacts/import")).toBe(true);
+  });
+});
+
+describe("GET /api/v1/contacts — filtro por responsável", () => {
+  it("quem só lê não filtra pela carteira", async () => {
+    sessaoOk();
+    const { GET } = await import("./route");
+    const res = await GET(req("http://localhost/api/v1/contacts?responsavel=ninguem"));
+
+    expect(res.status).toBe(403);
+    expect(listContactsHandler).not.toHaveBeenCalled();
+  });
+
+  it("Atendente filtra", async () => {
+    sessaoOk();
+    const sessao = await requireRole("viewer", { requestId: "r" });
+    if (sessao.ok) {
+      vi.mocked(requireRole).mockResolvedValue({ ...sessao, org: { ...sessao.org, role: "agent" } });
+    }
+    const { GET } = await import("./route");
+    const res = await GET(req("http://localhost/api/v1/contacts?responsavel=ninguem"));
+
+    expect(res.status).toBe(200);
   });
 });

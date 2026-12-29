@@ -80,7 +80,7 @@ const mockedAdmin = vi.mocked(createAdminClient);
 const mockedTeto = vi.mocked(checkRateLimit);
 const mockedSend = vi.mocked(sendMessageHandler);
 
-// ─── Banco da IDEMPOTÊNCIA (o da sessão/token da rota) ────────────────────────
+// ─── Banco da IDEMPOTÊNCIA (o recibo, que é do servidor) ────────────────────────
 // As cadeias exatas de `lib/api/idempotency.ts`: o helper roda de VERDADE, e o
 // número que decide o caso é a CONTAGEM de envios, não a igualdade das
 // respostas (um caminho que devolvesse o recibo e mandasse de novo passaria na
@@ -137,13 +137,14 @@ function bancoDaIdempotencia() {
   return { tabelas, supabase: { from } };
 }
 
-// ─── Banco do RESOLVEDOR (o admin, que a rota usa só na porta por telefone) ──
+// ─── Banco do RESOLVEDOR (o admin, na porta por telefone) ──
 type Filtro = { tabela: string; coluna: string; valor: unknown };
 
 function bancoDoResolvedor(linhas: {
   contacts?: Linha[];
   contact_phones?: Linha[];
   channel_sessions?: Linha[];
+  conversations?: Linha[];
 } = {}, conversaResolvida?: string) {
   const tabelas: Record<string, Linha[]> = {
     contacts: linhas.contacts ?? [
@@ -176,6 +177,7 @@ function bancoDoResolvedor(linhas: {
       },
     ],
     organizations: [],
+    conversations: linhas.conversations ?? [],
   };
 
   const filtros: Filtro[] = [];
@@ -254,7 +256,13 @@ let resolvedor = bancoDoResolvedor();
 function autenticado(opcoes: { conversaResolvida?: string; sessoes?: Linha[] } = {}) {
   idempotencia = bancoDaIdempotencia();
   resolvedor = bancoDoResolvedor({ channel_sessions: opcoes.sessoes }, opcoes.conversaResolvida);
-  mockedAdmin.mockImplementation(() => resolvedor.db as never);
+  mockedAdmin.mockImplementation(
+    () =>
+      ({
+        ...resolvedor.db,
+        from: (tabela: string) => (tabela === "idempotency_keys" ? idempotencia.supabase : resolvedor.db).from(tabela),
+      }) as never,
+  );
   mockedAuth.mockResolvedValue({
     ok: true,
     organizationId: ORG,
@@ -695,4 +703,27 @@ describe("POST /api/v1/messages — #5028 `conversation_id` + `channel_session_i
     expect(mockedSend).toHaveBeenCalledTimes(1);
     expect(consultasDeSessao()).toHaveLength(0);
   });
+});
+
+it("na sessão, telefone cuja conversa está fora do alcance: 409, sem abrir nem enviar", async () => {
+  autenticado();
+  resolvedor = bancoDoResolvedor({
+    conversations: [
+      { id: CONVERSA, organization_id: ORG, contact_id: CONTATO_DA_CASA, channel_session_id: SESSAO, is_group: false, assigned_to_user_id: "colega" },
+    ],
+  });
+  mockedAuth.mockResolvedValue({
+    ok: true,
+    organizationId: ORG,
+    actor: { type: "user", id: "ana" },
+    // A sessão não enxerga a conversa: a tabela dela responde vazio.
+    supabase: idempotencia.supabase as never,
+    via: "session",
+  } as never);
+
+  const res = await POST(pedido(POR_TELEFONE));
+
+  expect(res.status).toBe(409);
+  expect(resolvedor.rpcs).toHaveLength(0);
+  expect(mockedSend).not.toHaveBeenCalled();
 });

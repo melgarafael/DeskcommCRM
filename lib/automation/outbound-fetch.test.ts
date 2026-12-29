@@ -10,7 +10,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer, type IncomingMessage, type Server } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
-import type { AddressInfo } from "node:net";
+import { createServer as createTcpServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import tls from "node:tls";
@@ -204,5 +204,27 @@ describe("resposta comprimida e cabeçalhos no fio", () => {
     await fetchNoEnderecoConferido(base, { headers: { "User-Agent": "outro", Accept: "text/plain" } }, []);
     expect(pedidos[1]!.headers).toMatchObject({ "user-agent": "outro", accept: "text/plain" });
     expect(pedidos[1]!.rawHeaders.filter((h) => /^(user-agent|accept)$/i.test(h))).toEqual(["User-Agent", "Accept"]);
+  });
+});
+
+describe("resposta que não vira um Response", () => {
+  it.each([
+    ["status acima de 599", "HTTP/1.1 999 X\r\nContent-Length: 0\r\n\r\n", "status"],
+    ["status abaixo de 100", "HTTP/1.1 099 X\r\nContent-Length: 0\r\n\r\n", "status"],
+    ["codificação desconhecida", "HTTP/1.1 200 OK\r\nContent-Encoding: constructor\r\nContent-Length: 1\r\n\r\nx", "codificação de resposta não suportada"],
+    ["conexão encerrada sem resposta", "HTTP/1.1 101 X\r\nConnection: Upgrade\r\nUpgrade: x\r\n\r\n", "sem resposta"],
+  ])("%s é erro para quem chamou, e a conexão fecha", async (_nome, bruta, mensagem) => {
+    let fechou = () => {};
+    const fechada = new Promise<void>((ok) => (fechou = ok));
+    const servidor = createTcpServer((socket) => {
+      socket.on("error", () => undefined);
+      socket.on("close", () => fechou());
+      socket.once("data", () => socket.write(bruta));
+    });
+    await new Promise<void>((ok) => servidor.listen(0, "127.0.0.1", ok));
+    const { port } = servidor.address() as AddressInfo;
+    await expect(fetchNoEnderecoConferido(`http://${NOME}:${port}/`, {}, LOCAL)).rejects.toThrow(mensagem);
+    await fechada;
+    await new Promise<void>((ok) => servidor.close(() => ok()));
   });
 });

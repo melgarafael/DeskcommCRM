@@ -80,3 +80,30 @@ it("keeps manual prices including zero until the operator clears or submits the 
   select("cut");
   expect(price).toHaveValue("40.00");
 });
+
+it("lets the operator retry a failed bill read before showing its total", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const sale = { id: "sale", number: 1, status: "open", currency: "BRL", total_cents: 6000 };
+  let failed = false;
+  post.mockClear();
+  get.mockImplementation(async (path: string) => {
+    if (path.includes("/comandas?")) return { data: [sale] };
+    if (path.endsWith("/comandas/sale")) {
+      if (failed) return { data: sale };
+      failed = true;
+      throw new Error("timeout");
+    }
+    return { data: [] };
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <Comandas podeLancar podeEstornar={false} moedaDaOrg="BRL" />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByTestId("comanda-1"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Não consegui carregar os dados agora.");
+  expect(screen.queryByTestId("total-da-comanda")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Tentar novamente" }));
+  expect(await screen.findByTestId("total-da-comanda")).toHaveTextContent("60,00");
+  expect(post).not.toHaveBeenCalled();
+});

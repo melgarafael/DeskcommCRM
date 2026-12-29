@@ -91,6 +91,12 @@ export interface ZernioInboundMessage {
    */
   referral: unknown;
   /**
+   * Id (na plataforma) da mensagem que esta RESPONDE citando — o mesmo espaço
+   * de `externalId`. É o que casa a resposta com o aviso de caso (#5257).
+   * Opcional porque a leitura das redes sociais não o preenche.
+   */
+  quotedExternalId?: string | null;
+  /**
    * Coordenadas do pino, quando a mensagem é uma localização.
    *
    * Vêm do PRÓPRIO webhook, em `metadata.location` (no nível do evento, ao lado
@@ -277,9 +283,21 @@ export function parseZernioInbound(payload: unknown): ZernioInboundMessage | nul
     // veio e nenhuma venda chegava à Meta. As outras duas ficam como fallback
     // (forma documentada da Cloud API).
     referral: obj(p.metadata)?.referral ?? m.referral ?? p.referral ?? null,
+    quotedExternalId: idCitado(obj(p.metadata)),
     ...pinoDoEvento(p, m, Boolean(deStatus)),
     ...(saida ? { sentVia: str(m.sentVia), broadcastId: str(m.broadcastId) } : {}),
   };
+}
+
+/**
+ * A mensagem citada no "Responder", também em `metadata` no nível do EVENTO.
+ * `quotedMessage.messageId` NÃO serve: é o id interno do provedor, e o que a
+ * gente grava em `external_id` é o da plataforma.
+ */
+function idCitado(metadata: Bruto | null): string | null {
+  return (
+    str(metadata?.quotedMessageId) ?? str(obj(metadata?.quotedMessage)?.platformMessageId)
+  );
 }
 
 /**
@@ -342,4 +360,19 @@ function explicacaoDoErro(e: Bruto | null): string | null {
  */
 export function zernioMediaFetchInit(apiKey: string): RequestInit {
   return { headers: { Authorization: `Bearer ${apiKey}` } };
+}
+
+/**
+ * O endereço da mídia de WhatsApp na API do provedor, ou `null` quando a URL
+ * não é dessa rota. É a única mídia que pede chave: `GET /v1/whatsapp/media/{id}`,
+ * com o `accountId` obrigatório na query (OpenAPI do provedor).
+ *
+ * Só o id da mídia vem da URL recebida; a base é a da credencial e a conta é a
+ * do próprio canal.
+ */
+export function enderecoDaMidiaDoProvedor(url: URL, baseUrl: string, accountId: string): string | null {
+  const rota = `${new URL(baseUrl).pathname.replace(/\/+$/, "")}/v1/whatsapp/media/`;
+  const id = url.pathname.startsWith(rota) ? url.pathname.slice(rota.length) : "";
+  if (!/^[\w.=:~-]+$/.test(id)) return null;
+  return `${url.origin}${rota}${id}?accountId=${encodeURIComponent(accountId)}`;
 }

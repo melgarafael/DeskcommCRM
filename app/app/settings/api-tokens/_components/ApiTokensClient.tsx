@@ -58,7 +58,7 @@ const SCOPES: { id: string; label: string }[] = [
   {
     id: "role:admin",
     label:
-      "Tratar o token como administrador: as permissões marcadas agem com poder de administrador (junto de AGIR no CRM, cria agentes de IA e rascunhos e configura, busca e pausa a prospecção)",
+      "Tratar o token como administrador: as permissões marcadas agem com poder de administrador (junto de AGIR no CRM, configura, busca e pausa a prospecção)",
   },
   // #2052 / PR #2194: configurar o agente é escopo PRÓPRIO, nunca `mcp:*`. Um
   // token já emitido não ganha este poder na atualização: só quem cria um token

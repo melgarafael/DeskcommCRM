@@ -103,7 +103,7 @@ function colunaSql(coluna: string): string {
 }
 
 /**
- * Colunas calculadas do PostgREST — funções `f(tabela)` (migration 9765) que
+ * Colunas calculadas do PostgREST — funções `f(tabela)` (migrations 9765, 9798 e 9804) que
  * não existem como coluna física. O PostgREST as expõe como coluna e aceita
  * `.eq("contato_pessoal", false)`; aqui é preciso emitir a chamada da função
  * sobre a linha, senão o Postgres responde "column ... does not exist".
@@ -113,6 +113,13 @@ const COLUNAS_CALCULADAS: Readonly<Record<string, ReadonlySet<string>>> = {
   conversations: new Set(["contato_pessoal", "contato_dono_pessoal"]),
   crm_leads: new Set(["contato_pessoal"]),
   voice_calls: new Set(["contato_pessoal"]),
+  crm_proposals: new Set(["contato_pessoal"]),
+  crm_tasks: new Set(["contato_pessoal"]),
+  demandas: new Set(["contato_pessoal"]),
+  followup_enrollments: new Set(["contato_pessoal"]),
+  cron_jobs: new Set(["contato_pessoal"]),
+  crm_lead_activities: new Set(["contato_pessoal"]),
+  people: new Set(["contato_pessoal"]),
 };
 
 function nomeBaseDaColuna(coluna: string): string {
@@ -234,22 +241,25 @@ async function fksReversas(pool: pg.Pool, tabela: string, colunas: string): Prom
 }
 
 /**
- * Projeção do `select`, já com os embeds traduzidos. Devolve também se houve
- * embed: quando há, o FROM precisa de alias para a subquery poder apontar para
+ * Projeção do `select`, já com os embeds e as colunas calculadas traduzidos. Devolve
+ * também se houve um dos dois: quando há, o FROM precisa de alias para a subquery poder apontar para
  * a coluna de FK da linha externa.
  */
 function projecaoSql(
   colunas: string,
   aliasExterno: string,
   fkReversa: ReadonlyMap<string, string>,
+  calculadas: ReadonlySet<string> = new Set(),
 ): { sql: string; temEmbed: boolean } {
   if (colunas.trim() === "*") return { sql: "*", temEmbed: false };
   let temEmbed = false;
   const sql = fatiarNoTopo(colunas)
     .map((pedaco) => {
       const embed = lerEmbed(pedaco);
-      if (!embed) return itemDeProjecaoSql(pedaco);
+      const calculada = pedaco.trim();
+      if (!embed && !calculadas.has(calculada)) return itemDeProjecaoSql(pedaco);
       temEmbed = true;
+      if (!embed) return `public.${calculada}(${aliasExterno}) as "${calculada}"`;
       return embedSql(embed, aliasExterno, fkReversa);
     })
     .join(", ");
@@ -323,6 +333,15 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
     }
     if (operador === "eq") {
       this.filtros.push(["<>", coluna, valor]);
+      return this;
+    }
+    // `.not(col, "cs", {...})` — negação de `@>` em JSONB, como o PostgREST
+    // faz para "não contém este par". Nasceu com a recusa de LGPD (#6741):
+    // o where do update precisa rejeitar `{"aprovacao_manual": true}` sem
+    // descartar o payload que não tem a chave (que o `<>` descartaria por
+    // causa do nulo).
+    if (operador === "cs") {
+      this.filtros.push(["not @>", coluna, typeof valor === "string" ? valor : JSON.stringify(valor)]);
       return this;
     }
     // `.not(col, "is", null)` — nasceu pela cascata de LGPD (0497), que só
@@ -400,14 +419,19 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
     return this;
   }
 
-  /** Presentes para ESTOURAR: o código que os usar precisa de implementação real. */
-  neq(): never {
-    return naoImplementado("neq");
+  /**
+   * `neq` na LEITURA — nasceu pelo #6717: `organizacoesQueTiveramALoja` exclui
+   * a organização que tem a loja hoje. Como no PostgREST, `<>` descarta a linha
+   * com a coluna nula.
+   */
+  neq(coluna: string, valor: unknown): this {
+    this.filtros.push(["<>", coluna, valor]);
+    return this;
   }
 
   private montar(contagem = false): { texto: string; valores: unknown[] } {
     const valores: unknown[] = [];
-    const projecao = projecaoSql(this.colunas, "linha", this.fkReversa);
+    const projecao = projecaoSql(this.colunas, "linha", this.fkReversa, COLUNAS_CALCULADAS[this.tabela]);
     // Coluna calculada é função f(linha): precisa do alias da linha.
     const temCalculada = this.filtros.some(
       ([, c]) => COLUNAS_CALCULADAS[this.tabela]?.has(nomeBaseDaColuna(c)) ?? false,
@@ -426,6 +450,7 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
       valores.push(v);
       // `= any` recebe o array inteiro num placeholder só; os demais operadores
       // são infixos comuns.
+      if (op === "not @>") return `not (${colunaRef(c)} @> $${valores.length}::jsonb)`;
       if (op === "= any") return `${colunaRef(c)} = any($${valores.length})`;
       if (op === "not = any") return `not (${colunaRef(c)} = any($${valores.length}))`;
       return `${colunaRef(c)} ${op} $${valores.length}`;
@@ -633,6 +658,8 @@ class AtualizacaoPg<T> implements PromiseLike<RespostaFalsa<unknown>> {
   }
 
   lte(coluna: string, valor: unknown): this { this.filtros.push(["<=", coluna, valor]); return this; }
+  /** `.neq()` na ESCRITA — o claim do export worker (`status <> completed/refused`, #6680). */
+  neq(coluna: string, valor: unknown): this { this.filtros.push(["<>", coluna, valor]); return this; }
   or(expressao: string): this { this.ous.push(ouTemporal(expressao)); return this; }
   /** `.in(coluna, lista)` na ESCRITA — a guarda de estado da rota do art. 12.º (só pedido aberto). */
   in(coluna: string, valores: unknown): this {
@@ -663,6 +690,12 @@ class AtualizacaoPg<T> implements PromiseLike<RespostaFalsa<unknown>> {
       this.filtros.push(["<>", coluna, valor]);
       return this;
     }
+    // `.not(col, "cs", {...})` — "não contém este par" em JSONB; ver a irmã na
+    // leitura acima e a recusa de LGPD (#6741).
+    if (operador === "cs") {
+      this.filtros.push(["not @>", coluna, typeof valor === "string" ? valor : JSON.stringify(valor)]);
+      return this;
+    }
     // `.not(col, "is", null)` — nasceu pela cascata de LGPD (0497), que só
     // apaga a transcrição de mensagem que AINDA a tem. Um `is not` que não
     // filtrasse faria a varredura parecer idempotente sem ser.
@@ -686,6 +719,7 @@ class AtualizacaoPg<T> implements PromiseLike<RespostaFalsa<unknown>> {
       if (op === "is") return `${colunaSql(c)} is ${literalDeIs(v)}`;
       if (op === "is not") return `${colunaSql(c)} is not ${literalDeIs(v)}`;
       valores.push(v);
+      if (op === "not @>") return `not (${colunaSql(c)} @> $${valores.length}::jsonb)`;
       if (op === "not = any") return `not (${colunaSql(c)} = any($${valores.length}))`;
       if (op === "= any") return `${colunaSql(c)} = any($${valores.length})`;
       return `${colunaSql(c)} ${op} $${valores.length}`;

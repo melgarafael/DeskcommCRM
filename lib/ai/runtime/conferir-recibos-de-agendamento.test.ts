@@ -383,7 +383,13 @@ describe("conferência atual dos recibos, sem repetir a gravação", () => {
     const escopo = { organizationId: org, contactId: contato };
     const linhaDoPool = { ...linha, starts_at: "2026-12-10T13:00:00+00:00" };
     const pool = (rows: unknown[]) => ({ query: vi.fn(async () => ({ rows })) });
-    const turno = { recibos: [], geracaoDaAgenda: 0, temEvidenciaComercial: true, agora };
+    const turno = {
+      recibos: [],
+      geracaoDaAgenda: 0,
+      todaEscritaComprovada: true,
+      temEvidenciaComercial: true,
+      agora,
+    };
 
     it("uma linha de outra organização ou contato não comprova, mesmo se a consulta a devolver", async () => {
       const r = await lerReservasConfirmadasDoContato(
@@ -471,20 +477,92 @@ describe("conferência atual dos recibos, sem repetir a gravação", () => {
       expect(db.query).not.toHaveBeenCalled();
     });
 
-    it("turno que tocou na agenda fica só com o recibo: leitura em voo não comprova", async () => {
+    it("escrita sem comprovante deixa o turno só com o recibo: leitura em voo não comprova", async () => {
       const db = pool([linhaDoPool]);
       const semRecibo = await lerAgendaDaRevisao(banco([]) as never, db as never, escopo, {
         ...turno,
         geracaoDaAgenda: 1,
+        todaEscritaComprovada: false,
       });
       expect(semRecibo.evidencias).toEqual([]);
       const comRecibo = await lerAgendaDaRevisao(banco([linha]) as never, db as never, escopo, {
         ...turno,
         recibos: [recibo],
         geracaoDaAgenda: 1,
+        todaEscritaComprovada: false,
       });
       expect(comRecibo.evidencias).toHaveLength(1);
       expect(db.query).not.toHaveBeenCalled();
+    });
+
+    describe("com toda escrita do turno comprovada, a agenda gravada volta a valer", () => {
+      const nova = { ...linhaDoPool, id: "66666666-6666-4666-8666-666666666666" };
+      const cancelada = { ...recibo, status: "cancelled" as const, revision: 2 };
+      const linhaCancelada = { ...linha, status: "cancelled", revision: 2 };
+
+      it("marcar a nova e depois cancelar a antiga: as duas têm prova", async () => {
+        const efeitos = criarEfeitoDasEscrituras();
+        efeitos.registrarRecibosDeAgendamento(efeitos.iniciarAgendamento(), {
+          marcado: true,
+          compromisso: { ...recibo, id: nova.id },
+        });
+        efeitos.registrarRecibosDeAgendamento(efeitos.iniciarAgendamento(), {
+          cancelado: true,
+          compromisso: cancelada,
+        });
+        const r = await lerAgendaDaRevisao(
+          banco([linhaCancelada]) as never,
+          pool([nova]) as never,
+          escopo,
+          {
+            ...turno,
+            recibos: efeitos.recibosDeAgendamento(),
+            geracaoDaAgenda: efeitos.geracaoDeAgendamento(),
+            todaEscritaComprovada: efeitos.todaEscritaDaAgendaComprovada(),
+          },
+        );
+        expect(r.evidencias.map((e) => [e.id, e.status])).toEqual([
+          [recibo.id, "cancelled"],
+          [nova.id, "confirmed"],
+        ]);
+      });
+
+      it("a reserva recém-marcada não se repete, e a outra consulta do contato aparece", async () => {
+        const r = await lerAgendaDaRevisao(
+          banco([linha]) as never,
+          pool([linhaDoPool, nova]) as never,
+          escopo,
+          { ...turno, recibos: [recibo], geracaoDaAgenda: 1 },
+        );
+        expect(r.evidencias.map((e) => e.id)).toEqual([recibo.id, nova.id]);
+        expect(r.parcial).toBe(false);
+      });
+
+      it("falha ao ler a agenda gravada conserva o recibo e avisa que a lista é parcial", async () => {
+        const db = { query: vi.fn(async () => Promise.reject(new Error("falha sintética"))) };
+        const r = await lerAgendaDaRevisao(banco([linha]) as never, db as never, escopo, {
+          ...turno,
+          recibos: [recibo],
+          geracaoDaAgenda: 1,
+        });
+        expect(r.evidencias.map((e) => e.id)).toEqual([recibo.id]);
+        expect(r.parcial).toBe(true);
+      });
+
+      it("o teto vale para a soma, e o recibo do turno fica", async () => {
+        const muitas = Array.from({ length: MAXIMO_DE_RESERVAS_NA_REVISAO }, (_, i) => ({
+          ...linhaDoPool,
+          id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
+        }));
+        const r = await lerAgendaDaRevisao(banco([linha]) as never, pool(muitas) as never, escopo, {
+          ...turno,
+          recibos: [recibo],
+          geracaoDaAgenda: 1,
+        });
+        expect(r.evidencias).toHaveLength(MAXIMO_DE_RESERVAS_NA_REVISAO);
+        expect(r.evidencias[0]?.id).toBe(recibo.id);
+        expect(r.parcial).toBe(true);
+      });
     });
   });
 

@@ -323,9 +323,9 @@ export async function POST(req: NextRequest): Promise<Response> {
     codigo: p.codigo,
     nome: p.nome,
     preco_cents: p.preco_cents,
-    custo_cents: p.custo_cents,
-    marca: p.marca ?? null,
-    categoria: p.categoria ?? null,
+    ...(p.custo_cents !== undefined ? { custo_cents: p.custo_cents } : {}),
+    ...(p.marca !== undefined ? { marca: p.marca } : {}),
+    ...(p.categoria !== undefined ? { categoria: p.categoria } : {}),
     ...(p.capacidade !== undefined ? { capacidade: p.capacidade } : {}),
     origem: "planilha",
   });

@@ -94,6 +94,16 @@ export interface ResultadoDaEdicao {
 
 type Tradutor = (texto: string) => string;
 
+/** Both forms write whole units to a PostgreSQL integer. Only an explicit zero clears stock. */
+export function quantidadeDoFormulario(texto: string, t: Tradutor): number | { erro: string } {
+  const valor = texto.trim();
+  const quantidade = Number(valor);
+  if (!/^\d+$/.test(valor) || quantidade > 2_147_483_647) {
+    return { erro: t('quantidade inválida ("{valor}") — use um inteiro de 0 a 2147483647').replace("{valor}", () => valor) };
+  }
+  return quantidade;
+}
+
 /**
  * O diff do formulário contra a linha. Só campos DIFERENTES entram — é o que
  * faz "sem mudança" virar `{}` (e a tela avisar) em vez de um PATCH que
@@ -121,7 +131,10 @@ export function corpoDaEdicao(
   const marca = rascunho.marca.trim();
   const categoria = rascunho.categoria.trim();
   const capacidade = rascunho.capacidade.trim();
-  const quantidade = Math.max(0, Math.trunc(Number(rascunho.quantidade.replace(",", ".")) || 0));
+  const quantidade = rascunho.controla_estoque
+    ? quantidadeDoFormulario(rascunho.quantidade, t)
+    : produto.quantidade;
+  if (typeof quantidade !== "number") return { corpo: {}, erro: quantidade.erro };
 
   const corpo: Record<string, unknown> = {};
   if (codigo !== produto.codigo) corpo.codigo = codigo;

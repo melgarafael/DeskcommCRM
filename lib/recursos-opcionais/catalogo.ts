@@ -38,6 +38,7 @@ import { bloqueioDeChamadasLigado } from "@/lib/organizacao/bloqueio-de-chamadas
 import { lerConfigDoJev } from "@/lib/ai/decisao/config";
 import { capacidadesLigadas, type CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
 import { assumirPreencheCarteira, conversaFicaComQuemAtendeu } from "@/lib/schemas/routing";
+import { avisoDeQuemAtende } from "@/lib/atendimento/aviso-de-quem-atende";
 import { configAssinatura } from "@/lib/messaging/assinatura";
 import { regraDaOrganizacao } from "@/lib/agenda/colegas-na-agenda";
 
@@ -223,7 +224,12 @@ const TEXTO_DO_MODULO: Record<ModuloOpcional, { nome: string; oQueFaz: string }>
   revisao_por_km: {
     nome: "Revisão por quilometragem",
     oQueFaz: "O km informado no negócio vira a data prevista da próxima revisão, no campo de data que o funil escolheu.",
-  },  agencias: {
+  },
+  faturacao_do_negocio: {
+    nome: "Faturamento do negócio",
+    oQueFaz: "O negócio registra para quem a venda é faturada: o próprio contato ou uma empresa, com razão social, número fiscal e endereço fiscal.",
+  },
+  agencias: {
     nome: "Agências administram clientes",
     oQueFaz: "Uma empresa-agência cria as empresas dos clientes dela e entra nelas para administrar, sem login separado em cada uma; tudo o que faz lá fica registrado com o nome da agência.",
   },
@@ -610,6 +616,16 @@ const DA_EMPRESA: RecursoOpcional[] = [
       const c = configAssinatura(s);
       return c.humanos || c.ia;
     }),
+  },
+  {
+    id: "aviso_de_quem_atende",
+    nome: "Avisar o cliente quem vai atender",
+    oQueFaz: "Envia ao cliente uma frase com o nome de quem assumiu ou recebeu a conversa.",
+    nivel: "organizacao",
+    padrao: "desligado",
+    quemDecide: "admin",
+    href: "/app/settings/atendimento",
+    ler: peloSettings((s) => avisoDeQuemAtende(s)?.ativo === true),
   },
   {
     id: "etapa_move_o_card",

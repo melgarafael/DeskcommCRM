@@ -31,9 +31,11 @@ import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
 
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn(async () => null) }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => {}) }));
 
@@ -50,14 +52,49 @@ interface Linha {
 let tabela: Linha[];
 let erroDoBanco: { message: string } | null;
 
-/** Cliente de mentira que APLICA os `.eq()` — o efeito é o que se mede. */
+/**
+ * O leitor da SESSÃO: a RLS dele é `foraDaVista`, os ids que a policy não devolve
+ * a quem clicou. O servidor grava só o que ele leu.
+ */
+let foraDaVista: string[];
+function sessaoFalsa() {
+  return {
+    from(nome: string) {
+      expect(nome).toBe("agent_inbox_items");
+      const filtros: Array<[keyof Linha, unknown]> = [];
+      const cadeia = {
+        select: () => cadeia,
+        or: () => cadeia,
+        order: () => cadeia,
+        eq(coluna: keyof Linha, valor: unknown) {
+          filtros.push([coluna, valor]);
+          return cadeia;
+        },
+        then(resolve: (r: unknown) => unknown) {
+          const vistos = tabela.filter(
+            (l) => !foraDaVista.includes(l.id) && filtros.every(([c, v]) => l[c] === v),
+          );
+          return Promise.resolve({ data: vistos.map((l) => ({ id: l.id })), error: null }).then(resolve);
+        },
+      };
+      return cadeia;
+    },
+  };
+}
+
+/** Cliente de mentira que APLICA os `.eq()` e o `.in()` — o efeito é o que se mede. */
 function adminFalso() {
   return {
     from(nome: string) {
       expect(nome).toBe("agent_inbox_items");
       const filtros: Array<[keyof Linha, unknown]> = [];
       let patch: Partial<Linha> | null = null;
+      let ids: string[] | null = null;
       const cadeia = {
+        in(_coluna: "id", valores: string[]) {
+          ids = valores;
+          return cadeia;
+        },
         update(p: Partial<Linha>) {
           patch = p;
           return cadeia;
@@ -71,9 +108,15 @@ function adminFalso() {
         or() {
           return cadeia;
         },
+        order: () => cadeia,
+        // A marca da janela: esta tabela cabe numa só.
+        range: () => Promise.resolve({ data: [], error: null }),
         select() {
+          if (!patch) return cadeia;
           if (erroDoBanco) return Promise.resolve({ data: null, error: erroDoBanco });
-          const alvo = tabela.filter((linha) => filtros.every(([c, v]) => linha[c] === v));
+          const alvo = tabela.filter(
+            (linha) => (ids === null || ids.includes(linha.id)) && filtros.every(([c, v]) => linha[c] === v),
+          );
           if (patch) for (const linha of alvo) Object.assign(linha, patch);
           return Promise.resolve({ data: alvo.map((l) => ({ id: l.id })), error: null });
         },
@@ -89,6 +132,7 @@ const abertosDe = (org: string) =>
 beforeEach(() => {
   vi.clearAllMocks();
   erroDoBanco = null;
+  foraDaVista = [];
   tabela = [
     { id: "a1", organization_id: ORG, status: "open" },
     { id: "a2", organization_id: ORG, status: "open" },
@@ -103,6 +147,9 @@ beforeEach(() => {
   } as Awaited<ReturnType<typeof requireRole>>);
   vi.mocked(createAdminClient).mockReturnValue(
     adminFalso() as unknown as ReturnType<typeof createAdminClient>,
+  );
+  vi.mocked(createClient).mockResolvedValue(
+    sessaoFalsa() as unknown as Awaited<ReturnType<typeof createClient>>,
   );
 });
 
@@ -119,6 +166,14 @@ describe("POST /api/v1/ai/inbox/resolve-all", () => {
     ).toEqual(["b1"]);
     // A linha já resolvida não entra na conta: `status = 'open'` é predicado, não enfeite.
     expect(tabela.find((l) => l.id === "a3")!.status).toBe("resolved");
+  });
+
+  it("o aviso que a pessoa não vê continua aberto, e não entra na contagem", async () => {
+    foraDaVista = ["a2"];
+    const resposta = await POST();
+
+    expect((await resposta.json()).data).toEqual({ resolved_count: 1 });
+    expect(abertosDe(ORG)).toEqual(["a2"]);
   });
 
   it("audita UMA vez, com a contagem, sem resource_id e correlacionado ao X-Request-Id", async () => {

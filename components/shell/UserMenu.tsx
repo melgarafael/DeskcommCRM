@@ -27,7 +27,7 @@ function initials(name: string | null, email: string): string {
   return email.slice(0, 2).toUpperCase();
 }
 
-export function UserMenu() {
+export function UserMenu({ cedeAosRecados = false }: { cedeAosRecados?: boolean }) {
   const t = useT();
   const user = useUser();
   const { signOut } = useAuth();
@@ -54,7 +54,12 @@ export function UserMenu() {
         em `prefers-color-scheme` e a preferência salva vale; em 360px ou mais
         o botão segue na tela.
       */}
-      <ThemeToggle className="max-[359px]:hidden" />
+      {/*
+        Com o ícone de recados no topo (só o dono da instalação), a conta de
+        360px não fecha mais com os dois: o tema cede o lugar até 411px, e o
+        ícone de recados é quem some abaixo de 360px.
+      */}
+      <ThemeToggle className={cedeAosRecados ? "max-[411px]:hidden" : "max-[359px]:hidden"} />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="icon" className="rounded-full" aria-label={`${t("Menu do usuário")}: ${initials(user.full_name, user.email)}`}>

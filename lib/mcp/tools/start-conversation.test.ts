@@ -21,7 +21,10 @@ vi.mock("@/lib/messaging/open-shared-contact-conversation", () => ({
 vi.mock("@/app/api/v1/messages/_handler", () => ({
   sendMessageHandler: vi.fn(),
 }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => ({})) }));
+vi.mock("@/lib/supabase/admin", async () => {
+  const { bancoDoServidor } = await import("@/tests/helpers/banco-falso-do-status");
+  return { createAdminClient: () => bancoDoServidor() };
+});
 vi.mock("@/lib/messaging/ritmo-do-envio-por-token", () => ({
   depsDoRitmo: vi.fn(async () => ({})),
   segurarEnvioPorToken: vi.fn(async () => null),
@@ -423,5 +426,11 @@ describe("crm_start_conversation_and_send — idempotência pela chave reservada
     expect(segunda).toMatchObject({ message_id: "m2" });
     expect(segunda).not.toHaveProperty("deduplicated");
     expect(state.size).toBe(0);
+  });
+
+  it("media_mime segue a forma tipo/subtipo na entrada da ferramenta", () => {
+    const { media_mime } = crmStartConversationAndSend.inputSchema;
+    for (const mime of ["application/pdf", "audio/ogg; codecs=opus", ""]) expect(media_mime.safeParse(mime).success, mime).toBe(true);
+    for (const mime of ["audio/ogg,image/png", "pdf"]) expect(media_mime.safeParse(mime).success, mime).toBe(false);
   });
 });

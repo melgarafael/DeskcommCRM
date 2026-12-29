@@ -1,7 +1,8 @@
 "use client";
-import { QueryClientContext } from "@tanstack/react-query";
+import { QueryClientContext, type QueryClient } from "@tanstack/react-query";
 import { useContext, useEffect, useId, useRef, useState, type RefObject } from "react";
 import { createClient, prepareRealtimeAuthentication } from "@/lib/supabase/browser";
+import { aoCancelarTroca, trocaDeOrganizacaoEmCurso } from "@/lib/realtime/troca-de-organizacao";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 
 /**
@@ -51,6 +52,20 @@ export interface UseRealtimeChannelOpts {
    * `reassinado` continua valendo).
    */
   queryKeys?: readonly (readonly unknown[])[];
+}
+
+/** O canal ficou surdo por um intervalo: as chaves que ele mantém são relidas. */
+function invalidarAfetadas(
+  qc: QueryClient | undefined,
+  chaves: UseRealtimeChannelOpts["queryKeys"],
+): void {
+  if (chaves === undefined) {
+    void qc?.invalidateQueries();
+    return;
+  }
+  for (const queryKey of chaves) {
+    void qc?.invalidateQueries({ queryKey: [...queryKey] });
+  }
 }
 
 /**
@@ -199,14 +214,7 @@ export function useRealtimeChannel(opts: UseRealtimeChannelOpts): {
       retomarComReassinado.current = true;
       setPausada(false);
 
-      const chaves = queryKeysRef.current;
-      if (chaves === undefined) {
-        void qc?.invalidateQueries();
-      } else {
-        for (const queryKey of chaves) {
-          void qc?.invalidateQueries({ queryKey: [...queryKey] });
-        }
-      }
+      invalidarAfetadas(qc, queryKeysRef.current);
     };
 
     if (document.visibilityState === "hidden") agendarPausa();
@@ -233,6 +241,11 @@ export function useRealtimeChannel(opts: UseRealtimeChannelOpts): {
     const channelName = `${name}::${instanceId}`;
 
     const handler = (payload: unknown) => {
+      // Troca de organização em curso: o cookie já pode ser o da organização
+      // nova, e este canal ainda é da anterior. Entregar faria o consumidor
+      // buscar o detalhe com o cookie errado (404). O documento seguinte
+      // assina de novo, já na organização certa.
+      if (trocaDeOrganizacaoEmCurso()) return;
       // Carimba ANTES de entregar: se o consumidor lançar, a entrega ainda
       // aconteceu — e o refetch de segurança precisa saber disso para não
       // acusar o canal de ter perdido o que ele trouxe.
@@ -355,7 +368,22 @@ export function useRealtimeChannel(opts: UseRealtimeChannelOpts): {
 
     montar();
 
+    // Troca cancelada: o documento fica, e os eventos calados durante a
+    // tentativa se perderam. Mesmo remédio de quem volta de uma reassinatura.
+    const soltarCancelamento = aoCancelarTroca((jaReleram) => {
+      if (cancelado) return;
+      const chaves = queryKeysRef.current;
+      // Canal sem chaves relê TUDO; os três de alerta são assim, e uma leitura
+      // geral por rodada basta.
+      if (chaves !== undefined || !qc || !jaReleram.has(qc)) {
+        if (chaves === undefined && qc) jaReleram.add(qc);
+        invalidarAfetadas(qc, chaves);
+      }
+      handler({ tipo: "reassinado" });
+    });
+
     return () => {
+      soltarCancelamento();
       cancelado = true;
       if (retomada) clearTimeout(retomada);
       if (active) {

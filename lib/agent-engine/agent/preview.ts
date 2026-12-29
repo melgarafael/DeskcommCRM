@@ -233,7 +233,7 @@ export async function previewGateContext(
       knobs: spinning,
       window: channel ? await loadRecentCopies(db, org, channel, spinning.windowSize) : [],
     },
-    promise: { table: promise?.table ?? null },
+    promise: { table: promise?.table ?? null, ...(promise?.moeda !== undefined ? { moeda: promise.moeda } : {}) },
     semanticPromise: null,
     disclosure: { template: disclosure?.body ?? null, isFirstOutbound: first, mode: 'inject' },
     lgpd: { ...p.context.lgpd, isFirstOutbound: first },

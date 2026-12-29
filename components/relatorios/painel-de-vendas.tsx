@@ -4,7 +4,7 @@
  * O PAINEL DE VENDAS — Análise › Vendas.
  *
  * Uma tela só para "quanto vendi": quatro cartões grandes (Vendas, Valor
- * vendido, Ticket médio, Conversão), o gráfico do período e, logo abaixo, os
+ * vendido, Ticket médio, Taxa de fechamento), o gráfico do período e, logo abaixo, os
  * rankings e a lista das vendas por funil e tag (o bloco do Faturamento, #4941),
  * no MESMO período. As réguas de cada número estão em
  * `lib/relatorios/painel-de-vendas.ts`.
@@ -180,7 +180,7 @@ export function PainelDeVendas({ periodoInicial, tz }: { periodoInicial: Periodo
             />
             <Cartao
               testId="cartao-conversao"
-              titulo={t("Conversão")}
+              titulo={t("Taxa de fechamento")}
               valor={painel.conversao === null ? "—" : porcentagem.format(painel.conversao)}
               detalhe={`${inteiro.format(painel.negocios_ganhos)} ${t("ganhos")} · ${inteiro.format(painel.perdidos)} ${t("perdidos")}`}
             />

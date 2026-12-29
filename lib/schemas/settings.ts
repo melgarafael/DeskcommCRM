@@ -835,6 +835,8 @@ export const contaResendDaOrganizacaoSchema = z.object({
 });
 export type ContaResendDaOrganizacaoInput = z.infer<typeof contaResendDaOrganizacaoSchema>;
 
+export const MIN_AGENDA_PENDING_EXPIRY_MINUTES = 15;
+
 /** Prazos por organização. Leitura legada degrada; escrita usa schema estrito. */
 export const agendaSettingsWriteSchema = z.strictObject({
   confirmation_delay_minutes: z.number().int().min(1).max(10080),
@@ -851,7 +853,7 @@ export const agendaSettingsWriteSchema = z.strictObject({
    * pedido. O mínimo é 15 minutos: abaixo disso a expiração corre com quem está
    * decidindo naquele instante.
    */
-  pending_expires_after_minutes: z.number().int().min(15).max(10080).default(1440),
+  pending_expires_after_minutes: z.number().int().min(MIN_AGENDA_PENDING_EXPIRY_MINUTES).max(10080).default(1440),
 }).refine(v => v.unknown_protection_minutes >= v.confirmation_delay_minutes, {message:"O prazo de proteção deve ser maior que o prazo de confirmação."});
 export const agendaSettingsSchema = agendaSettingsWriteSchema.catch({confirmation_delay_minutes:10,unknown_protection_minutes:1440,pending_expires_after_minutes:1440});
 
@@ -1370,6 +1372,22 @@ export function limiteDoPesoDaMemoria(settings: unknown): number {
       ? (bloco as Record<string, unknown>).limite_do_aviso_tokens
       : undefined;
   return limiteDoPesoDaMemoriaWriteSchema.catch(LIMITE_RECOMENDADO_DO_PESO_DA_MEMORIA).parse(valor);
+}
+
+/**
+ * `organizations.settings.memoria_da_ia.aprovar_anotacoes_do_agente` — a anotação
+ * do agente na memória da empresa espera uma pessoa aprovar antes de valer?
+ *
+ * LIGADA por padrão: só o booleano `false` desliga; ausente ou torto é ligada.
+ * Lida por `crm_save_org_memory` (via `anotacaoEsperaAprovacao`) e pela tela
+ * Memória da IA; gravada só por `definirAprovacaoDasAnotacoes`.
+ */
+export function aprovarAnotacoesDoAgente(settings: unknown): boolean {
+  const bloco = (settings as { memoria_da_ia?: unknown } | null | undefined)?.memoria_da_ia;
+  return (
+    (bloco as { aprovar_anotacoes_do_agente?: unknown } | null | undefined)
+      ?.aprovar_anotacoes_do_agente !== false
+  );
 }
 
 /**

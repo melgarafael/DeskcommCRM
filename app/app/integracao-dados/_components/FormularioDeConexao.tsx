@@ -34,6 +34,7 @@ import {
 } from "@/hooks/external-db/useConexoesExternas";
 import { useT } from "@/hooks/i18n/useT";
 import { LIMITE_FILTROS, LIMITE_LINHAS, LIMITE_RESPOSTA_BYTES } from "@/lib/external-db/limites";
+import { SERVICE_NAME_ORACLE } from "@/lib/external-db/schemas";
 
 import { ComoCriarAcesso } from "./ComoCriarAcesso";
 
@@ -57,6 +58,7 @@ type Identificador = (typeof IDENTIFICADORES)[number]["valor"];
 const MOTORES = [
   { valor: "postgres", rotulo: "PostgreSQL", porta: 5432 },
   { valor: "mysql", rotulo: "MySQL", porta: 3306 },
+  { valor: "oracle", rotulo: "Oracle", porta: 1521 },
 ] as const;
 type Motor = (typeof MOTORES)[number]["valor"];
 
@@ -112,7 +114,9 @@ export function FormularioDeConexao({ open, onOpenChange, conexao }: Props) {
   const [label, setLabel] = useState(conexao?.label ?? "");
   const [host, setHost] = useState(conexao?.host ?? "");
   const [dbType, setDbType] = useState<Motor>(conexao?.db_type ?? "postgres");
-  const [port, setPort] = useState(String(conexao?.port ?? (conexao?.db_type === "mysql" ? 3306 : 5432)));
+  const [port, setPort] = useState(
+    String(conexao?.port ?? (MOTORES.find((m) => m.valor === (conexao?.db_type ?? "postgres"))?.porta ?? 5432)),
+  );
   const [database, setDatabase] = useState(conexao?.database_name ?? "");
   const [username, setUsername] = useState(conexao?.username ?? "");
   // A senha nunca vem do servidor: ela não sai de lá. Em branco ao editar =
@@ -171,6 +175,11 @@ export function FormularioDeConexao({ open, onOpenChange, conexao }: Props) {
         max_response_kb: flat.max_response_kb?.[0],
         customer_key_column: flat.customer_key_column?.[0],
       });
+      return;
+    }
+
+    if (dbType === "oracle" && !SERVICE_NAME_ORACLE.test(parsed.data.database_name)) {
+      setErros({ database_name: t("O service name aceita só letras, números e . _ $ # -") });
       return;
     }
 
@@ -320,7 +329,7 @@ export function FormularioDeConexao({ open, onOpenChange, conexao }: Props) {
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="ext-database">{t("Banco de dados")}</Label>
+            <Label htmlFor="ext-database">{dbType === "oracle" ? t("Service name") : t("Banco de dados")}</Label>
             <Input
               id="ext-database"
               value={database}

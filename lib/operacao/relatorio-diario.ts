@@ -88,7 +88,9 @@ export async function gerarRelatorioDiario(input: {
   const ctx = input.contexto ?? (await contextoDaOrganizacao(admin, orgId));
   const conteudo = await montarOperacaoDoDia({
     db: admin,
+    admin,
     orgId,
+    userId: null,
     dia,
     fuso: ctx.fuso,
     config: ctx.config,

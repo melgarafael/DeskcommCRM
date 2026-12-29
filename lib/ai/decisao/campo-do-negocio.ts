@@ -93,7 +93,8 @@ export interface ConferenciaDosCampos {
 
 // ── Degrau 1: código, sem rede ──────────────────────────────────────────────
 
-const RE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// No domínio, o ponto lido é o primeiro depois do caractere inicial.
+const RE_EMAIL = /^[^\s@]+@[^\s@][^\s@.]*\.[^\s@]+$/;
 const RE_DATA = /^\d{4}-\d{2}-\d{2}$/;
 
 /**

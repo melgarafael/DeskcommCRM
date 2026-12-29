@@ -207,6 +207,10 @@ export async function executeStartMessageFlow(
     if (result.code === "flow_not_active") {
       return { type: TYPE, status: "skipped", detail: { reason: "flow_not_active" } };
     }
+    // O contato bloqueou depois do evento: o mesmo recibo da checagem de cima.
+    if (result.code === "contact_blocked") {
+      return { type: TYPE, status: "skipped", detail: { reason: "contact_blocked" } };
+    }
     return { type: TYPE, status: "failed", error: result.message, detail: { code: result.code } };
   }
 

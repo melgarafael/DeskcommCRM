@@ -23,6 +23,12 @@ import {
  */
 import { enxergaImagem } from "@/lib/ai/pontos/capacidade-em-vigor";
 import {
+  AVISO_SERVICO_COMPATIVEL_SEM_CHAVE,
+  BindingDeEmbeddingIlegivelError,
+  FamiliaDaBaseIlegivelError,
+  resolverChaveDeEmbedding,
+} from "@/lib/ai/embeddings/chave";
+import {
   gravarMarcaDeVisao,
   marcaDeVisaoDe,
   marcasDeVisaoDe,
@@ -51,9 +57,9 @@ import { listarModelosDaAssinaturaOuVazio } from "@/lib/ai/catalogo/modelos-da-a
 import { validarBinding } from "@/lib/ai/pontos/validar-binding";
 import { lerAmbiente } from "@/lib/instalacao/ambiente";
 import {
-  PROVEDOR_DE_SERVICO_COMPATIVEL,
-  decidirTranscricao,
-} from "@/lib/messaging/media/escada-de-transcricao";
+  transcricaoDaOrganizacao,
+  type CredencialParaTranscrever,
+} from "@/lib/ai/pontos/transcricao-da-organizacao";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -237,66 +243,33 @@ export async function GET(): Promise<Response> {
 
   // ─── QUEM OUVE O ÁUDIO: a MESMA escada do worker (#2189/#2190) ────────────
   //
-  // A tela não decide sozinha o que o worker decide lá longe: ela roda a
-  // escada com os MESMOS dados que já estão nesta requisição — credenciais
-  // ativas da organização e knobs do `.env` do processo — e entrega a decisão
-  // ao resolvedor. Um lugar decide; os dois lados leem o mesmo lugar; a régua
+  // `transcricaoDaOrganizacao` roda `decidirTranscricao` com os dados desta
+  // requisição; o editor do agente pergunta pela mesma função (#7022). A régua
   // `tests/unit/a-tela-e-o-motor-concordam-sobre-imagem.test.ts` compara.
-  //
-  // A aproximação é sobre EXISTIR chave, nunca sobre qual é: o anúncio só
-  // precisa saber em qual degrau o áudio cai. "Existe" aqui é o mesmo critério
-  // de `resolveOrgLlmConfig` — credencial ATIVA e VALIDADA da organização, ou
-  // a chave da instalação em `.env` (o Google não tem chave de instalação, e
-  // `lerAmbiente` devolve `false` para ele, como o runtime recusa).
-  const ambienteDaInstalacao = lerAmbiente();
-  const credenciais = (credsRes.data ?? []) as { provider: string; validated_at: string | null }[];
-  const chaveExiste = (provider: string): string | null =>
-    credenciais.some((c) => c.provider === provider && c.validated_at) ||
-    ambienteDaInstalacao.chavesDeProvedor[provider] === true
-      ? "chave-existente"
-      : null;
-  const transcricao = await decidirTranscricao({
-    conversa:
-      padraoDaOrganizacao.defaultModel !== null
-        ? {
-            provider: padraoDaOrganizacao.provider,
-            apiKey: chaveExiste(padraoDaOrganizacao.provider),
-            modelId: padraoDaOrganizacao.defaultModel,
-            // A base do provedor custom não é selecionada aqui; ela só muda
-            // PARA ONDE a chamada vai, e este lado pergunta QUAL degrau roda.
-            baseUrl: null,
-          }
-        : null,
-    chaveOpenai: async () => chaveExiste("openai"),
-    // Degrau 0: o mesmo critério do worker — binding ligado no Scribe E chave
-    // do ElevenLabs existente. Sem a chave, a tela anuncia o degrau seguinte,
-    // que é o que o worker de fato roda.
-    elevenlabsEscolhido: async () => {
-      const b = bindings.get("transcricao_de_audio");
-      return b?.is_enabled && b.provider === "elevenlabs" && chaveExiste("elevenlabs")
-        ? { apiKey: "chave-existente", modelId: b.model_id ?? "scribe_v1" }
-        : null;
-    },
-    // Degrau 0b (#4713): o serviço compatível com OpenAI que a organização
-    // escolheu. Aqui a tela só precisa saber QUAL degrau vale — a chave é um
-    // marcador, como no Scribe acima, e a escada recusa a escolha incompleta
-    // com a frase que o cartão mostra. Sem chave `custom` utilizável, o degrau
-    // não existe e o anúncio diz o degrau que o worker de fato roda.
-    servicoCompativelEscolhido: async () => {
-      const b = bindings.get("transcricao_de_audio");
-      if (!b?.is_enabled || b.provider !== PROVEDOR_DE_SERVICO_COMPATIVEL) return null;
-      if (!chaveExiste(PROVEDOR_DE_SERVICO_COMPATIVEL)) return null;
-      return {
-        apiKey: "chave-existente",
-        baseUrl: b.base_url,
-        modelId: b.model_id,
-        languages: b.languages ?? null,
-      };
-    },
+  const transcricao = await transcricaoDaOrganizacao({
+    padraoDaOrganizacao,
+    credenciais: (credsRes.data ?? []) as CredencialParaTranscrever[],
+    binding: bindings.get(PONTO_TRANSCRICAO_DE_AUDIO) ?? null,
   });
 
   const assistenteLigado = empresaHabilitouAssistente(orgRes.data?.settings)
     && await moduloLigado(createAdminClient(), "studio", org.orgId);
+  // O serviço compatível escolhido para o material que o motor não pode
+  // cumprir (chave apagada, desativada ou não validada): a MESMA pergunta que o
+  // indexador faz, para a tela não anunciar uma escolha que está parada.
+  const servicoCompativelParado = new Set<string>();
+  for (const ponto of ["embedding_indexar", "embedding_consultar"] as const) {
+    if (bindings.get(ponto)?.provider !== "custom") continue;
+    try {
+      if ((await resolverChaveDeEmbedding(org.orgId, ponto)) === null) servicoCompativelParado.add(ponto);
+    } catch (err) {
+      // Leitura falhou agora: a tela não afirma nada; o worker tenta de novo.
+      if (!(err instanceof FamiliaDaBaseIlegivelError || err instanceof BindingDeEmbeddingIlegivelError)) {
+        throw err;
+      }
+    }
+  }
+
   const pontos = PONTOS_DE_IA.filter((ponto) => assistenteLigado || !ehPontoDoAssistente(ponto.id)).map((ponto) => {
     const decisao = decidirBinding({
       pontoId: ponto.id,
@@ -393,6 +366,7 @@ export async function GET(): Promise<Response> {
         // só no log do worker: quem gravou a linha sem endereço precisa ler na
         // tela por que o áudio continua caindo no serviço da instalação.
         ...(ponto.id === PONTO_TRANSCRICAO_DE_AUDIO ? transcricao.recusas : []),
+        ...(servicoCompativelParado.has(ponto.id) ? [t(AVISO_SERVICO_COMPATIVEL_SEM_CHAVE)] : []),
         // O aviso de capacidade é recalculado aqui porque só o servidor tem o
         // catálogo; o resolvedor puro não consulta banco.
         ...(capacidade && ponto.exige.tools === true && !capacidade.supports_tools
@@ -580,6 +554,19 @@ export async function PUT(req: NextRequest): Promise<Response> {
       422,
     );
   }
+  // O serviço compatível dos pontos de embedding (par fechado, sem modelo
+  // livre) tem o endereço na própria credencial `custom`. Sem chave escolhida,
+  // a tela passaria a anunciar o serviço e o motor seguiria na escada — a
+  // chave automática que a pessoa quis justamente deixar de usar.
+  if (opcaoEscolhida?.provider === "custom" && opcaoEscolhida.modeloLivre !== true && !corpo.credential_id) {
+    return fail(
+      "escolha_incompleta",
+      t(
+        "o serviço compatível com OpenAI precisa de uma chave personalizada cadastrada em Credenciais — sem ela o material continua sendo lido pela chave automática",
+      ),
+      422,
+    );
+  }
 
   const { data: gravado, error } = await db
     .from("ai_purpose_bindings")
@@ -753,11 +740,12 @@ export async function PATCH(req: NextRequest): Promise<Response> {
   // — `branding` (a marca da instalação) e `security` (a política de MFA) moram
   // nele. Um `update({ settings: { llm } })` ingênuo apaga os dois em silêncio, e
   // o sintoma aparece dias depois, longe daqui.
-  const { data: orgAtual } = await admin
+  const { data: orgAtual, error: readErr } = await admin
     .from("organizations")
     .select("settings")
     .eq("id", org.orgId)
     .maybeSingle();
+  if (readErr || !orgAtual) return fail("internal_error", t("Não consegui ler esta configuração agora."), 500);
 
   const settingsAtuais = ((orgAtual?.settings ?? {}) as Record<string, unknown>) || {};
   const settings = {

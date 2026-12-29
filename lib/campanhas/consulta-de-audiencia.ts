@@ -13,12 +13,13 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { CAMPANHAS_VIVAS, limiteDeSilencio, usaNegocio, type FiltroDeAudiencia } from "./audiencia";
+import { CAMPANHAS_VIVAS, limiteDeSilencio, temAlgumCriterio, usaNegocio, type FiltroDeAudiencia } from "./audiencia";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { recusouMarketing, type CandidatoDaAudiencia } from "./elegibilidade";
 import { camposUsadosNoTexto, type CamposPersonalizados } from "./renderizador";
 import type { CampanhaQuePrende, StatusDaCampanha } from "./tipos";
 import { buscaEmLotes } from "@/lib/supabase/em-lotes";
+import { lerPaginado } from "@/lib/supabase/pagina";
 
 /**
  * O teto de linhas por resposta do PostgREST (`max_rows` em `supabase/config.toml`).
@@ -171,9 +172,6 @@ export async function buscarCandidatos(
       }
     }
     idsPorNegocio = [...new Set(linhasDeNegocio.map((l) => l.contact_id))];
-    // Recorte de negócio que não achou ninguém é recorte vazio, não recorte
-    // ausente: seguir sem o `in` devolveria a organização inteira.
-    if (idsPorNegocio.length === 0) return { candidatos: [], truncado };
   }
 
   // ─── A consulta de contatos ───
@@ -226,7 +224,8 @@ export async function buscarCandidatos(
   // então o PostgREST não infere as colunas e devolve o tipo genérico: o `unknown`
   // é o preço, e `LinhaDeContato` continua sendo conferido por quem monta a linha.
   let linhas: LinhaDeContato[];
-  if (idsPorNegocio) {
+  if (idsPorNegocio !== null) {
+    // An empty pipeline gives zero batches. Manual additions still apply below.
     // Cada lote traz no MÁXIMO 100 linhas (um id por contato, e os lotes do
     // `buscaEmLotes` têm 100 ids), então a união é o recorte inteiro — a
     // exclusão e o corte global acontecem UMA vez, no fim. Um `.limit` por lote
@@ -243,6 +242,13 @@ export async function buscarCandidatos(
     // o contrário do `ORDER BY` do Postgres. Com timestamp em UTC no formato do
     // PostgREST e uuid em hex minúsculo, a ordem de bytes é a do banco.
     linhas.sort((a, b) => ordinal(a.created_at, b.created_at) || ordinal(a.id, b.id));
+  } else if (
+    filtro.incluir_contatos.length > 0 &&
+    !temAlgumCriterio({ ...filtro, incluir_contatos: [] })
+  ) {
+    // The explicit list is the entire audience. An unfiltered query here would
+    // add the oldest contacts before the selected IDs are loaded below.
+    linhas = [];
   } else {
     // Sem recorte de negócio não há por onde fatiar: uma consulta, por keyset em
     // (`created_at`, `id`) — a página CURTA não prova nada quando o `max_rows`
@@ -483,23 +489,37 @@ export async function campanhasQuePrendem(
   );
   if (porId.size === 0) return presos;
 
-  let destinos = admin
-    .from("campaign_recipients")
-    .select("contact_id, campaign_id, created_at")
-    .eq("organization_id", organizationId)
-    .in("campaign_id", [...porId.keys()])
-    // Ordem crescente: quem entrou primeiro é quem prende (o veto é o mesmo da
-    // classificação, que olha o recorte); a legenda tem de nomear a MESMA.
-    .order("created_at", { ascending: true });
-  if (opts.contactIds) destinos = destinos.in("contact_id", [...opts.contactIds]);
-  const { data, error: erroDest } = await destinos;
-  if (erroDest) throw new Error(`audiência: comprometidos — ${erroDest.message}`);
+  // A campaign can have more recipients than PostgREST returns in one page.
+  // Keep the earliest campaign for each contact, even across tied timestamps.
+  let cursor: CursorDeLeitura | null = null;
+  for (;;) {
+    let destinos = admin
+      .from("campaign_recipients")
+      .select("id, contact_id, campaign_id, created_at", cursor ? undefined : { count: "exact" })
+      .eq("organization_id", organizationId)
+      .in("campaign_id", [...porId.keys()])
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .limit(PAGINA_DO_POSTGREST);
+    if (opts.contactIds) destinos = destinos.in("contact_id", [...opts.contactIds]);
+    if (cursor) destinos = destinos.or(filtroDepoisDoCursor(cursor, "asc"));
+    const { data, count, error: erroDest } = await destinos;
+    if (erroDest) throw new Error(`audiência: comprometidos — ${erroDest.message}`);
+    if (!data?.length) break;
 
-  for (const linha of (data ?? []) as Array<{ contact_id: string; campaign_id: string }>) {
-    if (presos.has(linha.contact_id)) continue;
-    const campanha = porId.get(linha.campaign_id);
-    if (!campanha) continue;
-    presos.set(linha.contact_id, { id: campanha.id, nome: campanha.name, status: campanha.status });
+    for (const linha of data) {
+      if (presos.has(linha.contact_id)) continue;
+      const campanha = porId.get(linha.campaign_id);
+      if (!campanha) continue;
+      presos.set(linha.contact_id, { id: campanha.id, nome: campanha.name, status: campanha.status });
+    }
+    if (count !== null && data.length >= count) break;
+    const ultima = data[data.length - 1]!;
+    const novo: CursorDeLeitura = { created_at: ultima.created_at, id: ultima.id };
+    if (cursor && !avancou(cursor, novo, "asc")) {
+      throw new Error("audiência: audiencia_page_did_not_advance");
+    }
+    cursor = novo;
   }
   return presos;
 }
@@ -529,13 +549,25 @@ export async function contatosQueRecusaramMarketingNaPlataforma(
   admin: SupabaseClient,
   organizationId: string,
 ): Promise<Set<string>> {
-  const { data, error } = await admin
-    .from("campaign_recipients")
-    .select("contact_id")
-    .eq("organization_id", organizationId)
-    .eq("status", "failed")
-    .or("last_error_code.eq.131050,last_error_detail.like.131050*")
-    .limit(10_000);
-  if (error) throw new Error(`audiência: recusas de marketing na plataforma — ${error.message}`);
-  return new Set(((data ?? []) as Array<{ contact_id: string }>).map((l) => l.contact_id));
+  // Paginada até o fim provado, sem teto de páginas: o `.limit(10_000)` que
+  // estava aqui voltava com no máximo `max_rows` (1.000) linhas, e quem recusou
+  // depois da milésima voltava a receber campanha. Ordem estável em
+  // (`created_at`, `id`) para a página seguinte não pular ninguém.
+  const { linhas, erro } = await lerPaginado<{ contact_id: string }>(
+    (inicio, fim, contar) =>
+      admin
+        .from("campaign_recipients")
+        .select("contact_id", contar ? { count: "exact" } : undefined)
+        .eq("organization_id", organizationId)
+        .eq("status", "failed")
+        .or("last_error_code.eq.131050,last_error_detail.like.131050*")
+        .order("created_at", { ascending: true })
+        .order("id", { ascending: true })
+        .range(inicio, fim),
+    Number.POSITIVE_INFINITY,
+  );
+  // Falha fechada: sem a lista inteira, melhor não preparar a campanha do que
+  // mandar para quem recusou.
+  if (erro) throw new Error(`audiência: recusas de marketing na plataforma — ${erro}`);
+  return new Set(linhas.map((l) => l.contact_id));
 }

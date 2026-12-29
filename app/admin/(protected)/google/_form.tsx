@@ -144,7 +144,9 @@ export function FormularioDoGoogle({
 
         <div className="flex items-center justify-between gap-3">
           <span className="text-xs text-muted-foreground">
-            {atualizadoEm ? `Última alteração em ${atualizadoEm}.` : t("Nunca configurado por aqui.")}
+            {atualizadoEm
+              ? t("Última alteração em {data}.").replace("{data}", () => atualizadoEm)
+              : t("Nunca configurado por aqui.")}
           </span>
           <Button
             data-testid="google-salvar"

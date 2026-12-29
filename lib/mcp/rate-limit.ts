@@ -22,6 +22,13 @@
  * NÚMERO, não a sessão. Um agente de terceiro em laço não derruba o servidor —
  * derruba o número da operação, e disso não há desfazer.
  *
+ * Por FERRAMENTA, quando ela declara (`McpToolDefinition.tetoPorMinuto`) — para
+ * a leitura que custa caro ao banco a cada chamada (o relatório do funil faz
+ * até 15 leituras de mil linhas e chama a `fn_atrito_metrics`, que lê as
+ * mensagens da janela). Conta por ORGANIZAÇÃO, pela mesma razão do
+ * teto agregado: por token, bastaria emitir outra chave. É cobrado à parte
+ * (`verificarTetoDaFerramenta`), DEPOIS de escopo e papel.
+ *
  * ⚠️ A Spec §7 diz "sliding window Upstash". `checkRateLimit` é janela FIXA
  * (INCR + EXPIRE), que admite um burst de até 2x no limiar de duas janelas.
  * Implementamos o que EXISTE e é testado, em vez de infra nova: para 60/min a
@@ -92,6 +99,27 @@ export async function verificarTetoMcp(
     JANELA_SEGUNDOS,
   );
   if (!porEscrita.allowed) throw recusa("escrita");
+}
+
+/**
+ * Cobra o teto PRÓPRIO de uma ferramenta (`McpToolDefinition.tetoPorMinuto`).
+ *
+ * Ao contrário dos tetos gerais, vem DEPOIS de `ensureScope`/`ensureRole`: ele
+ * protege o banco de uma leitura cara, e a chamada recusada por papel não lê
+ * nada. Antes, uma chave sem o papel gastaria a cota de quem tem, e calaria o
+ * relatório da empresa com chamadas que nunca rodariam.
+ */
+export async function verificarTetoDaFerramenta(
+  auth: McpAuthResult,
+  nome: string,
+  porMinuto: number,
+): Promise<void> {
+  const daFerramenta = await checkRateLimit(
+    `mcp:tool:${nome}:${auth.organizationId}`,
+    porMinuto,
+    JANELA_SEGUNDOS,
+  );
+  if (!daFerramenta.allowed) throw recusa(`${nome}: ${porMinuto} por minuto por organização`);
 }
 
 /**

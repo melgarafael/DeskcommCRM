@@ -22,8 +22,8 @@ import { pgComoSupabase } from "../pg-como-supabase";
  * nunca SQL escrito à mão: SQL à mão prova que o banco se defende, e o que
  * está em disputa é o que o código manda.
  *
- * As duas bordas de autenticação da rota de LGPD são as ÚNICAS coisas
- * substituídas (`createClient` e `requireRole`). O corpo da rota — a cascata,
+ * As bordas da rota de LGPD são as ÚNICAS coisas substituídas (`createClient`,
+ * `createAdminClient` e `requireRole`). O corpo da rota — a cascata,
  * a ordem, o objeto do UPDATE — é o de produção.
  */
 const container = process.env.TEST_DB_CONTAINER;
@@ -72,6 +72,9 @@ vi.mock("@/lib/supabase/server", () => ({
     };
   },
 }));
+
+// O cliente do servidor: outra conexão, sem o papel da sessão.
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => pgComoSupabase(pool) }));
 
 vi.mock("@/lib/auth/require-role", () => ({
   requireRole: async () => ({ ok: true }),
@@ -224,6 +227,42 @@ describe("defeito 3 — anonimização LGPD", () => {
     expect(rows[0]!.name, "o nome do titular continua no banco").not.toBe("Titular Real");
     expect(rows[0]!.name, "rótulo único dos dois caminhos (#1504)").toMatch(/^Cliente Anonimizado #[0-9a-f]{8}$/);
     expect(rows[0]!.email, "o e-mail do titular continua no banco").toBeNull();
+  });
+
+  it("a retomada limpa a transcrição que chegou depois da anonimização", async () => {
+    const { POST } = await import("@/app/api/v1/lgpd/anonymize/route");
+    const id = await criarContato({ name: "Titular do Áudio" });
+    const { rows: canal } = await pool.query<{ id: string }>(
+      `insert into channel_sessions (organization_id, waha_session_name, webhook_secret_encrypted)
+       values ($1, 'triagem-194-lgpd', '\\x00'::bytea) returning id`,
+      [ORG],
+    );
+    const { rows: conversa } = await pool.query<{ id: string }>(
+      `insert into conversations (organization_id, contact_id, channel_session_id, status)
+       values ($1, $2, $3, 'open') returning id`,
+      [ORG, id, canal[0]!.id],
+    );
+    const { rows: mensagem } = await pool.query<{ id: string }>(
+      `insert into messages (organization_id, conversation_id, channel_session_id, contact_id, type, direction, status, sent_via, body)
+       values ($1, $2, $3, $4, 'audio', 'inbound', 'delivered', 'external_device', 'áudio') returning id`,
+      [ORG, conversa[0]!.id, canal[0]!.id, id],
+    );
+    const anonimizar = async () => {
+      const res = await POST({
+        json: async () => ({ contact_id: id, justification: "pedido do titular via triagem" }),
+        headers: new Headers(),
+      } as never);
+      return ((await res.json()) as { data: { action: string } }).data.action;
+    };
+
+    expect(await anonimizar()).toBe("anonymized");
+    await pool.query("update messages set media_derived_text = 'transcrição' where id = $1", [mensagem[0]!.id]);
+
+    expect(await anonimizar()).toBe("resumed");
+    const { rows } = await pool.query("select body, media_derived_text from messages where id = $1", [
+      mensagem[0]!.id,
+    ]);
+    expect(rows[0]).toEqual({ body: "[mensagem anonimizada]", media_derived_text: null });
   });
 
   it("membro sem papel admin recebe 403 e o contato permanece intacto", async () => {

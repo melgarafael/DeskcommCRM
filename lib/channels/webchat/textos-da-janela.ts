@@ -52,6 +52,8 @@ const FRASES = {
   rotuloEmail: "Seu e-mail",
   rotuloNome: "Seu nome",
   rotuloTelefone: "Seu telefone",
+  telefoneBrInvalido: "Confira o telefone: DDD e número, por exemplo (11) 99999-9999.",
+  telefoneBrDica: "Com DDD. De outro país? Comece com + e o código do país.",
   telefoneInvalido: "Use o telefone com + e o código do país, por exemplo +55 11 99999-9999.",
   enviada: "enviada",
   enviando: "enviando",

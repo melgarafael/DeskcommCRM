@@ -34,6 +34,7 @@
  *    conviverem.
  */
 import { createAdminClient } from "@/lib/supabase/admin";
+import { lerMidiaComTeto } from "@/lib/messaging/media/ler-midia-com-teto";
 import type { FetchedMedia } from "@/lib/messaging/media/types";
 
 import { resolveZernioCreds } from "../zernio/credentials";
@@ -41,9 +42,10 @@ import { zernioTemplateOps } from "../zernio/templates";
 import { zernioReportConversion } from "../zernio/conversoes";
 import { parametrosDoParceiro } from "../zernio/parametros-do-modelo";
 import type { TemplateContract } from "../meta/template-contract";
+import { fetchNoEnderecoConferido } from "@/lib/automation/outbound-fetch";
 import { assertDestinoResolvidoSeguro } from "@/lib/automation/outbound-ip";
 import { assertSafeOutboundUrl } from "@/lib/automation/outbound-url";
-import { zernioMediaFetchInit } from "../zernio/webhook";
+import { enderecoDaMidiaDoProvedor, zernioMediaFetchInit } from "../zernio/webhook";
 import { FalhaDeEnvioDoCanal, naturezaDoStatusHttp } from "../falha-de-envio";
 import { DETALHE_NAO_RECEBE, PREFIXO_ENVIO_RESTRITO } from "../defeito-do-numero";
 import { marcaDeEspera, segundosDoRetryAfter } from "../erro-da-plataforma";
@@ -54,6 +56,9 @@ import type {
   OutboundEnvelope,
   RecipientInput,
 } from "../types";
+
+/** O mesmo prazo do download no WAHA. */
+const MEDIA_TIMEOUT_MS = 30_000;
 
 /** Só dígitos. `+595 (99) 173-3685` → `595991733685`. */
 function toE164Digits(raw: string): string {
@@ -367,11 +372,10 @@ export const zernioAdapter: ChannelAdapter = {
   /**
    * Baixa o anexo que o cliente mandou.
    *
-   * A URL do provider é endpoint AUTENTICADO, não link público: buscá-la sem o
+   * No WhatsApp a URL é endpoint AUTENTICADO da API do provedor: buscá-la sem o
    * Bearer devolve 401, e a plataforma descarta a mídia depois de um tempo,
-   * quando passa a devolver 400. Por isso o `zernioMediaFetchInit` existe desde
-   * que o canal entrou — e ficou sem um único chamador de produção, que é
-   * exatamente por que a mídia recebida aqui nunca virou bytes.
+   * quando passa a devolver 400. Nas outras redes é link direto de CDN, que não
+   * pede chave. Por isso a chave vai só para a rota de mídia do provedor.
    */
   async fetchInboundMedia(input: ChannelTenantScope & {
     sessionRef: string;
@@ -385,21 +389,37 @@ export const zernioAdapter: ChannelAdapter = {
     });
     if (!creds) throw new Error("zernio_not_configured: sem credencial para baixar a mídia.");
 
-    // A URL do anexo vem do PAYLOAD do webhook, e este fetch leva a API key do
-    // tenant no Authorization. Sem guarda, um payload com
-    // `http://169.254.169.254/...` faz o servidor buscar metadado de nuvem —
-    // e, pior que o SSRF comum, ENTREGA a credencial ao host que o payload
-    // escolheu. O irmão WAHA resolve por construção
-    // (`lib/messaging/media/waha-source.ts`), descartando host e porta do
-    // payload; aqui não dá para reconstruir sobre uma base fixa porque o
-    // provedor pode servir mídia de outro host, então vale o par que o repo
-    // já usa em `lib/automation/actions/call-webhook.ts`: o textual recusa de
-    // graça o que dá (esquema, http em produção, literal IPv6, faixa privada)
-    // e o outro paga o DNS e julga o IP resolvido, fechando o rebinding.
+    // A URL do anexo vem do payload e pode ser de outro host (CDN), então aqui
+    // não dá para remontá-la sobre uma base fixa como no irmão WAHA. Vale o par
+    // que o repo já usa em `lib/automation/actions/call-webhook.ts`: o textual
+    // recusa de graça o que dá (esquema, http em produção, faixa privada) e o
+    // outro paga o DNS e julga o IP resolvido, que é o endereço da conexão.
     assertSafeOutboundUrl(input.url);
-    await assertDestinoResolvidoSeguro(new URL(input.url).hostname);
+    const anunciada = new URL(input.url);
+    const enderecos = await assertDestinoResolvidoSeguro(anunciada.hostname);
 
-    const res = await fetch(input.url, zernioMediaFetchInit(creds.apiKey));
+    const daApiDoProvedor = anunciada.origin === new URL(creds.baseUrl).origin;
+    const endereco = daApiDoProvedor
+      ? enderecoDaMidiaDoProvedor(anunciada, creds.baseUrl, input.sessionRef)
+      : input.url;
+    if (!endereco) throw new Error("zernio_media_untrusted_url");
+
+    const signal = AbortSignal.timeout(MEDIA_TIMEOUT_MS);
+    let res = await fetchNoEnderecoConferido(
+      endereco,
+      { ...(daApiDoProvedor ? zernioMediaFetchInit(creds.apiKey) : {}), signal },
+      enderecos,
+    );
+    const desvio = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
+    if (desvio) {
+      // Um desvio só, conferido como o primeiro endereço e sem a chave — a
+      // mesma regra do download de mídia do SMS (`lib/channels/sms/twilio.ts`).
+      const destino = new URL(desvio, endereco);
+      assertSafeOutboundUrl(destino.toString());
+      const enderecosDoDestino = await assertDestinoResolvidoSeguro(destino.hostname);
+      await res.body?.cancel().catch(() => undefined);
+      res = await fetchNoEnderecoConferido(destino, { signal }, enderecosDoDestino);
+    }
     if (!res.ok) {
       // 400 costuma ser mídia já descartada pela plataforma, e 401 credencial —
       // desfechos diferentes, e o status no erro é o que distingue os dois para
@@ -407,7 +427,7 @@ export const zernioAdapter: ChannelAdapter = {
       throw new Error(`zernio_media_failed: ${res.status} ${res.statusText}`.trim());
     }
 
-    const buffer = Buffer.from(await res.arrayBuffer());
+    const buffer = await lerMidiaComTeto(res);
     // O `content-type` da resposta manda sobre a dica do webhook: é o que o
     // arquivo REALMENTE é, e é ele que vai no `contentType` do upload.
     const mime = res.headers.get("content-type")?.split(";")[0]?.trim() || input.hintMime || "application/octet-stream";

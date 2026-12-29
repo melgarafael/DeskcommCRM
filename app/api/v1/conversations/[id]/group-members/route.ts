@@ -27,6 +27,7 @@ import { CHANNEL_SESSION_REF_COLUMNS, getAdapter, resolveSessionRef, type Channe
 import { canalMencionaEmGrupo } from "@/lib/channels/mencao-em-grupo";
 import type { ChannelProvider } from "@/lib/channels/types";
 import { rotularParticipantes } from "@/lib/grupos/rotulos-de-participantes";
+import { conversaForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { logger } from "@/lib/logger";
 import { createClient } from "@/lib/supabase/server";
@@ -66,6 +67,13 @@ export async function GET(_req: NextRequest, ctx: Context): Promise<Response> {
   }
 
   const supabase = await createClient();
+  const foraDoAlcance = await conversaForaDoAlcance(
+    supabase,
+    { organizationId, actor: { type: "user", id: authz.user.id } },
+    id,
+    { requestId, t },
+  );
+  if (foraDoAlcance) return foraDoAlcance;
   const { data: bruta, error } = await supabase
     .from("conversations")
     .select(`id, is_group, group_chat_id, channel_sessions:channel_session_id(${CHANNEL_SESSION_REF_COLUMNS}, phone_number)`)

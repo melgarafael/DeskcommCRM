@@ -7,6 +7,7 @@ import { mfaEmDivida } from "@/lib/auth/server";
 import { requireRole } from "@/lib/auth/require-role";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { comIdDaRequisicao, fail } from "@/lib/api/wrappers";
+import { cabecalhosDoArquivo } from "@/lib/messaging/media/midia-no-navegador";
 import { traduzir } from "@/lib/i18n/dicionario";
 
 /**
@@ -94,7 +95,7 @@ export async function GET(req: Request) {
   return comIdDaRequisicao(new NextResponse(buf, {
     status: 200,
     headers: {
-      "content-type": ct,
+      ...cabecalhosDoArquivo(ct),
       "cache-control": "no-store, max-age=0",
     },
   }), req);

@@ -9,21 +9,19 @@
  * de o Inbox hidratar; quando a resposta chegava primeiro, o seletor nascia no
  * render da hidratação. É o #3736 (badge das abas) por outra consulta.
  *
- * Componente de produção, consultas dublês, `renderToString` e `hydrateRoot` de
- * verdade — o mesmo molde de `hidratacao-do-badge-das-abas.test.tsx`.
+ * Componente de produção e `useChannelSessions` DE VERDADE: a marca saiu do
+ * Inbox e mora no hook (`useConsultaDepoisDeMontar`), então só o transporte é
+ * dublê e o cache do react-query chega cheio na hidratação. `renderToString` e
+ * `hydrateRoot` de verdade.
  */
-import { act } from "react";
-import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-/** Os números que "chegam" do servidor de dados. `undefined` = ainda não chegaram. */
-let canais: Array<{ id: string; display_name: string }> | undefined;
+import { hidratarComCacheCheio } from "@/tests/helpers/hidratar-com-cache";
 
-vi.mock("@/hooks/channels/useChannelSessions", () => ({
-  useChannelSessions: () => ({ data: canais }),
-  channelLabel: (c: { display_name: string }) => c.display_name,
-}));
+// O transporte de `useChannelSessions`: nenhuma busca sai do teste.
+vi.mock("@/lib/api/client", () => ({ apiClient: { get: () => new Promise(() => {}) } }));
 vi.mock("@/hooks/inbox/useConversationCounts", () => ({
   useConversationCounts: () => ({ data: null }),
 }));
@@ -62,18 +60,28 @@ const TRES_NUMEROS = [
 ];
 const SELETOR = '[aria-label="Filtrar por número de WhatsApp"]';
 
-beforeEach(() => {
-  canais = undefined;
-});
+let desmontar: (() => void) | undefined;
 afterEach(() => {
+  desmontar?.();
+  desmontar = undefined;
   document.body.innerHTML = "";
   vi.restoreAllMocks();
 });
 
+/** Os números que a casca já buscou — no cache do react-query. */
+function comTresNumeros(cache: QueryClient) {
+  cache.setQueryData(["channel-sessions"], { data: TRES_NUMEROS });
+}
+
 describe("Inbox › o seletor de número hidrata sem divergir da lista de números", () => {
-  it("controle: o HTML do servidor sai SEM o seletor (não há números no servidor)", () => {
-    canais = TRES_NUMEROS;
-    const html = renderToString(<InboxFilters value={FILTRO} onChange={() => {}} />);
+  it("controle: o HTML do servidor sai SEM o seletor, mesmo com os números no cache", () => {
+    const cache = new QueryClient();
+    comTresNumeros(cache);
+    const html = renderToString(
+      <QueryClientProvider client={cache}>
+        <InboxFilters value={FILTRO} onChange={() => {}} />
+      </QueryClientProvider>,
+    );
     expect(html).toContain("Fila");
     expect(html, "o servidor passou a imprimir o seletor: a divergência volta").not.toContain(
       "Filtrar por número de WhatsApp",
@@ -81,26 +89,13 @@ describe("Inbox › o seletor de número hidrata sem divergir da lista de númer
   });
 
   it("os números chegam ANTES da hidratação: nenhum erro recuperável, e o seletor aparece depois", async () => {
-    const html = renderToString(<InboxFilters value={FILTRO} onChange={() => {}} />);
     // A consulta do shell resolve entre o HTML e a hidratação do Inbox — a janela do #418.
-    canais = TRES_NUMEROS;
+    const r = await hidratarComCacheCheio(() => <InboxFilters value={FILTRO} onChange={() => {}} />, comTresNumeros);
+    desmontar = r.desmontar;
 
-    const erros: unknown[] = [];
-    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
-    const container = document.createElement("div");
-    container.innerHTML = html;
-    document.body.appendChild(container);
-
-    await act(async () => {
-      hydrateRoot(container, <InboxFilters value={FILTRO} onChange={() => {}} />, {
-        onRecoverableError: (erro) => erros.push(erro),
-      });
-    });
-
-    expect(erros, "o React teve de recuperar a árvore: o seletor divergiu do HTML").toEqual([]);
-    expect(consoleError.mock.calls.filter((c) => /hydrat/i.test(String(c[0])))).toEqual([]);
+    expect(r.erros, "o React teve de recuperar a árvore: o seletor divergiu do HTML").toEqual([]);
 
     // E o seletor NÃO sumiu para sempre: depois de montar, ele está lá.
-    expect(container.querySelectorAll(SELETOR).length).toBe(1);
+    expect(r.container.querySelectorAll(SELETOR).length).toBe(1);
   });
 });

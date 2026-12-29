@@ -34,6 +34,23 @@ const PEDE_PARA_SAIR = [
   "unsubscribe",
   "descadastrar",
   "pode parar de mandar mensagem",
+  // #6807 — forma positiva da frase que a issue trouxe como negativa: a
+  // guarda de negação/sujeito não pode afrouxar este pedido.
+  "Para de mandar mensagem",
+  // #6807 — "não" SEM sujeito de 3ª pessoa antes de "para de" é o pedido: no
+  // WhatsApp quase ninguém põe a vírgula depois do "não". Uma guarda que olhava
+  // só a palavra "não" deixava todas estas sem bloquear e sem escalar.
+  "Não para de me mandar mensagem por favor",
+  "nao para de mandar msg",
+  "nao para de mandar isso",
+  "nao para de me enviar mensagem, ja pedi",
+  "Você não para de me mandar mensagem",
+  "Por que você não para de me mandar mensagem?",
+  "vc nao para de mandar mensagem, que saco",
+  "Por favor, não para de mandar mensagem",
+  "voces nao para de mandar msg",
+  "o senhor nao para de me mandar mensagem",
+  "para de me mandar, não quero",
   "para de me mandar isso",
   "pare de me enviar essas mensagens",
   "quero parar de receber",
@@ -478,6 +495,113 @@ const SUSCRIPCION_ESCALA_SEM_BLOQUEAR = [
   "puedo cancelar la suscripcion y volver despues?",
   "necesito cancelar mi suscripcion, como hago?",
 ];
+
+/**
+ * ─── Negação e relato antes de “parar de” SEGUEM bloqueando (#6807) ─────────
+ *
+ * "Esse cliente não para de mandar mensagem" é relato de quem atende, e bloqueia
+ * quem o escreveu: é o falso positivo do item 1 da #6807, e ele segue aberto.
+ */
+const RELATO_SOBRE_QUEM_E_ATENDIDO_SEGUE_BLOQUEANDO = [
+  // doc 552: não afrouxa a saída em nenhum caminho que hoje bloqueia
+  "Esse cliente não para de mandar mensagem",
+  "esse cliente nao para de entrar em contato",
+  "o paciente nao para de mandar mensagem",
+  "esse lead nao para de ligar",
+];
+
+/**
+ * A MESMA forma é, muitas vezes, queixa contra a própria empresa ("essa loja não
+ * para de me mandar mensagem"), e a forma não separa uma da outra. Ir para o
+ * ambíguo não basta: ele só tem efeito no turno do agente, e sem agente
+ * (pausado, modo externo, resposta de campanha) quem pediu para sair continuaria
+ * recebendo. As frases também rodam pela ingestão, sem agente, em
+ * `tests/unit/pos-entrada-efeitos-do-canal.test.ts`.
+ */
+const QUEIXA_CONTRA_QUEM_ESCREVE_SEGUE_BLOQUEANDO = [
+  "Ele não para de me ligar",
+  "essa loja nao para de me mandar mensagem",
+  "essa empresa nao para de me mandar mensagem, que saco",
+  "sua empresa nao para de me mandar mensagem",
+  "seu robo nao para de mandar msg",
+  "esse bot nao para de me mandar mensagem",
+  "essa ia nao para de me mandar mensagem",
+  "a lia nao para de me mandar mensagem",
+  "a atendente nao para de me ligar",
+  "o vendedor nao para de me ligar",
+  "esse numero nao para de me mandar mensagem",
+  "esse zap nao para de mandar msg",
+  "ela nao para de me mandar msg",
+  "a lia nao para de mandar mensagem",
+  "o vendedor de vcs nao para de ligar",
+  "esse cliente nao para de mandar mensagem pra mim",
+  // pronome solto e família: o cliente diz "ele" do robô; "minha sogra" é ambígua
+  "ele nao para de mandar mensagem",
+  "minha sogra nao para de mandar mensagem",
+  // a mensagem fala do destinatário: é quem recebe se queixando
+  "o cliente nao para de mandar mensagem pra gente",
+  "esse cliente nao para de ligar aqui",
+  "esse cliente nao para de mandar mensagem no meu zap",
+  "o paciente nao para de mandar mensagem pra nós",
+  "esse cliente nao para de mandar mensagem, resolve comigo",
+  "esse lead nao para de ligar, fala conosco",
+  "o cliente nao para de mandar mensagem a gente ja pediu",
+];
+
+/**
+ * ─── Relato de pedido de terceiro SEGUE bloqueando (#6807) ──────────────────
+ *
+ * "O cliente pediu para parar de ligar" é relato; "Meu marido pediu pra parar
+ * de mandar mensagem" é o titular do número pedindo por outra pessoa. A forma
+ * não separa os dois, e a ingestão só bloqueia pelo inequívoco: tirar o relato
+ * do bloqueio seria afrouxar a saída num caminho que hoje bloqueia. Fica como
+ * está até uma decisão de política de opt-out dizer o contrário.
+ */
+const RELATO_DE_TERCEIRO_SEGUE_BLOQUEANDO = [
+  "O cliente pediu para parar de ligar",
+  "Meu marido pediu pra parar de mandar mensagem",
+  "minha mãe pediu para parar de mandar mensagem pra ela",
+  "o dono do numero pediu para parar de mandar mensagem",
+  "a dona do numero pediu pra parar de mandar mensagem",
+  "Pede pra parar de me mandar mensagem",
+  "eu não, mas meu pai quer sair da lista",
+];
+
+describe("negação e relato de terceiro antes de “parar de” seguem bloqueando (#6807)", () => {
+  for (const texto of [
+    ...RELATO_SOBRE_QUEM_E_ATENDIDO_SEGUE_BLOQUEANDO,
+    ...QUEIXA_CONTRA_QUEM_ESCREVE_SEGUE_BLOQUEANDO,
+    ...RELATO_DE_TERCEIRO_SEGUE_BLOQUEANDO,
+  ]) {
+    it(`segue bloqueando: ${texto}`, () => {
+      expect(ehPedidoDeOptOut(texto)).toBe(true);
+    });
+  }
+
+  // Corrida de espaços depois do pedido: o determinante opcional e o espaço
+  // disputavam a mesma corrida, e 50 mil espaços levavam ~1,5 s (texto de fora).
+  it.each([
+    "para de mandar",
+    "nao quero receber mais",
+    "no quiero recibir",
+    "deja de enviarme",
+    "nao me manda mais",
+    "no me mande mas",
+  ])("corrida longa de espaços depois de “%s” termina rápido e bloqueia", (pedido) => {
+    const texto = `${pedido}${" ".repeat(50_000)}x`;
+    const inicio = performance.now();
+    expect(ehPedidoDeOptOut(texto)).toBe(true);
+    expect(performance.now() - inicio).toBeLessThan(500);
+  });
+
+  it("limites declarados, iguais à main", () => {
+    // lacuna antiga: sem "parar de" nem "me", não há pedido inequívoco nem sinal
+    expect(ehOptOutProvavel("ele não quer mais receber")).toBe(false);
+    // falso positivo antigo, do lado conservador: "parar de receber" bloqueia
+    expect(ehPedidoDeOptOut("não quero parar de receber, mas tira minha esposa")).toBe(true);
+    expect(ehPedidoDeOptOut("nao pare de me mandar promoções")).toBe(true);
+  });
+});
 
 describe("cancelar o PLANO escala sem bloquear — a palavra de duas caras (#2886)", () => {
   for (const texto of [...ASSINATURA_ESCALA_SEM_BLOQUEAR, ...SUSCRIPCION_ESCALA_SEM_BLOQUEAR]) {

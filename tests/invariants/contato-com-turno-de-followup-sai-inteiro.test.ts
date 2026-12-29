@@ -16,7 +16,7 @@ import { GOV_AGENT_A, GOV_MANAGER, GOV_ORG, GOV_SESSION, lastLine, seedGov, sql 
  *     apagada. Conserto (migration 0488): `tg_op='DELETE' and pg_trigger_depth()>1`
  *     → `return old` — só a cascata passa, o `DELETE` direto continua 42501.
  *  2. A rota apagava `messages`, `conversations` e `contacts` em três chamadas.
- *     Conserto: `fn_apagar_contato_com_historico`, `security invoker`, as três
+ *     Conserto: `fn_apagar_contato_com_historico`, as três
  *     numa transação só.
  *
  * Os três casos abaixo são a régua de sucesso da issue, em Postgres de verdade:
@@ -229,8 +229,8 @@ delete from public.job_queue where id = '${TURNO_A}';`);
   });
 
   it("(a) a função não alcança ficha de outra organização — o filtro é do banco", () => {
-    // security invoker não é permissão emprestada: a RLS de quem chama e o
-    // p_organization_id fecham a linha nos DOIS lados.
+    // A função confere o papel na organização pedida, e o p_organization_id fecha
+    // a linha nos dois lados.
     const fora = lastLine(
       comoUsuario(
         GOV_AGENT_A,

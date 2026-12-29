@@ -44,6 +44,8 @@ async function main(): Promise<void> {
     .select("*").eq("id", canalId).eq("organization_id", orgId).single();
   assert(!eSessao && sessao);
 
+  // O endereço de arquivo do WAHA: `/api/files/<sessão>/<arquivo>`.
+  const caminhoDoAudio = `/api/files/${sessao.waha_session_name}/audio.ogg`;
   const ogg = readFileSync(arquivoOgg);
   assert.equal(ogg.subarray(0, 4).toString("ascii"), "OggS");
   assert(ogg.includes(Buffer.from("OpusHead")));
@@ -60,7 +62,7 @@ async function main(): Promise<void> {
   }));
   const origem = await abrir(createServer((req, res) => {
     void (async () => {
-      if (req.method === "GET" && req.url === "/audio.ogg") {
+      if (req.method === "GET" && req.url === caminhoDoAudio) {
         assert.equal(req.headers["x-api-key"], "e2e-canal-sintetico-3408");
         downloadsDoCanal++;
         res.writeHead(200, { "content-type": "audio/ogg; codecs=opus", "content-length": ogg.length });
@@ -133,7 +135,7 @@ async function main(): Promise<void> {
       timestamp: Math.floor(Date.now() / 1000),
       type: "ptt",
       hasMedia: true,
-      media: { url: `${origem}/audio.ogg`, mimetype: "audio/ogg; codecs=opus", filename: null },
+      media: { url: `${origem}${caminhoDoAudio}`, mimetype: "audio/ogg; codecs=opus", filename: null },
     },
   }, randomUUID());
   const { data: msg, error: eMsg } = await admin.from("messages")

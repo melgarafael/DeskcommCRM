@@ -210,7 +210,7 @@ describe("baixarMidiaDaMensagem", () => {
       "false_5511900000001@s.whatsapp.net_AAA003",
     );
     expect(urls[0]).toContain("downloadMedia=true");
-    expect(r).toEqual({ url: "http://waha.test/api/files/AAA003.jpeg", erro: false });
+    expect(r).toEqual({ url: "http://waha.test/api/files/s1/AAA003.jpeg", erro: false });
   });
 
   it("devolve { url: null, erro: true } quando vem media.error", async () => {
