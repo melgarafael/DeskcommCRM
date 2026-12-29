@@ -986,6 +986,7 @@ async function marcarPelaFerramenta(
       requestId: ctx.requestId,
       meetingBooking: ctx.meetingBooking,
       ...(ctx.idempotencyKey !== undefined ? { idempotencyKey: ctx.idempotencyKey, chaveJaReservada: true } : {}),
+      ...(ctx.protocolo !== undefined ? { recusaEncerraAChave: true } : {}),
       ...(ctx.sourceJobId !== undefined ? { sourceJobId: ctx.sourceJobId } : {}),
     };
     const executar = async () => {
@@ -1402,6 +1403,7 @@ export const crmRescheduleAppointment: McpToolDefinition<typeof remarcarShape> =
           amigoAgentExecution: Boolean(ctx.contatoDoTurno),
           amigoAgentToolIds: ctx.amigoAgentToolIds,
           ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
+          ...(ctx.protocolo !== undefined ? { recusaEncerraAChave: true } : {}),
         },
         {
           id: input.appointment_id,

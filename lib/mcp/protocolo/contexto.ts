@@ -57,6 +57,7 @@ const ERROS = {
   expired: [410, "O prazo do pedido venceu", "never"],
   hop_limit_exceeded: [409, "Saltos demais entre produtos", "never"],
   rate_limited: [429, "Limite de chamadas atingido", "same_key"],
+  internal: [500, "Falha interna", "same_key"],
 } as const satisfies Record<string, readonly [number, string, "never" | "same_key" | "after_fix"]>;
 
 export type CodigoDoProtocolo = keyof typeof ERROS;
@@ -117,7 +118,7 @@ export function lerContexto(
   return { contexto };
 }
 
-/** O que a trilha guarda do contexto: identificadores, sem a chave, o orçamento ou texto livre. */
+/** O que a trilha guarda do contexto: identificadores, sem o orçamento ou texto livre. A chave é de `auditMcpToolCall`. */
 export function contextoParaAuditoria(c: ContextoDoProtocolo): Record<string, unknown> {
   const { product, installation_id, agent, execution_id } = c.actor;
   return {

@@ -516,6 +516,22 @@ export async function marcarAgendamentoHandler(
 }
 
 /**
+ * A recusa que prova que nada foi gravado, na forma em que a chave a guarda.
+ * Falha 5xx e resultado que outro sistema não confirmou não provam, e devolvem `null`.
+ */
+function recusaDaAgenda(erro: unknown) {
+  if (!(erro instanceof ApiError) || erro.status >= 500 || erro.code === "agenda_amigo_unconfirmed") return null;
+  const { resposta } = erro.details ?? {};
+  return { status: erro.status, resposta: { codigo: erro.code, mensagem: erro.message, ...(resposta === undefined ? {} : { resposta }) } };
+}
+
+/** A recusa guardada volta como o mesmo erro da primeira vez. */
+function recusarDeNovo(ctx: HandlerCtx, status: number, guardada: unknown): never {
+  const { codigo, mensagem, resposta } = guardada as { codigo: string; mensagem: string; resposta?: unknown };
+  throw new ApiError(status, codigo, resposta === undefined ? undefined : { resposta }, ctx.requestId, mensagem);
+}
+
+/**
  * A chave ANTES de qualquer pré-condição, com o hash do pedido COMO CHEGOU.
  *
  * Quem escolhe algo no lugar de quem pediu (a primeira sala livre, a vaga daquele
@@ -540,7 +556,9 @@ export async function marcarComChave(
     corpo: entrada.pedido,
     executar: async () => ({ resposta: await entrada.executar(), status: 201 }),
     ...(entrada.corpoDaVersaoAnterior ? { corpoDaVersaoAnterior: entrada.corpoDaVersaoAnterior } : {}),
+    ...(ctx.recusaEncerraAChave ? { recusaQueEncerra: recusaDaAgenda } : {}),
   });
+  if (desfecho.tipo === "replay" && desfecho.status >= 400) recusarDeNovo(ctx, desfecho.status, desfecho.resposta);
 
   if (desfecho.tipo === "conflito") {
     throw new ApiError(
@@ -948,7 +966,9 @@ export async function alterarAgendamentoHandler(
       resposta: await executarAlteracaoDeAgendamento(supabase, ctx, input),
       status: 200,
     }),
+    ...(ctx.recusaEncerraAChave ? { recusaQueEncerra: recusaDaAgenda } : {}),
   });
+  if (desfecho.tipo === "replay" && desfecho.status >= 400) recusarDeNovo(ctx, desfecho.status, desfecho.resposta);
   if (desfecho.tipo === "conflito") {
     throw new ApiError(409, "idempotency_conflict", undefined, ctx.requestId, "Esta chave de idempotência já foi usada com outro conteúdo.");
   }

@@ -9,6 +9,7 @@
  */
 
 import { TTL_MS } from "@/lib/api/idempotency";
+import { ApiError } from "@/lib/api/types";
 import { uuidV5 } from "@/lib/automation/actions/call-webhook";
 import { env } from "@/lib/env";
 
@@ -22,6 +23,15 @@ import { consultarRecibo, rotaDaChave } from "./recibo";
 
 /** O protocolo manda ignorar campo desconhecido: é o que deixa um lado evoluir antes do outro. */
 export const IGNORAM_DESCONHECIDO: ReadonlySet<string> = new Set(["desklabs_get_manifest", "desklabs_get_receipt"]);
+
+/** Os nomes de capacidade da família: contrato publicado. A ferramenta vai em `tool`; quem não tem nome comum usa o dela. */
+const CAPACIDADES: Readonly<Record<string, string>> = {
+  crm_book_appointment: "appointments.book",
+  crm_find_and_book_appointment: "appointments.check_and_book",
+  crm_reschedule_appointment: "appointments.reschedule",
+};
+/** As que criam compromisso, que nasce `pending` no tipo que pede a confirmação da equipe. */
+const PODEM_PEDIR_CONFIRMACAO: ReadonlySet<string> = new Set(["crm_book_appointment", "crm_find_and_book_appointment"]);
 
 /** Namespace do `installation_id`. NUNCA TROCAR: a instalação passaria a ser outra para quem a guardou. */
 const NAMESPACE_DA_INSTALACAO = "c0a7c8a4-6f0e-4b52-8a57-3f1c1d0e9b64";
@@ -71,10 +81,19 @@ export function desklabsGetManifest(
         .eq("id", ctx.apiTokenId)
         .maybeSingle();
       if (error) throw new Error(`manifesto_falhou: ${falhaInterna(ctx, "desklabs_get_manifest", error)}`);
+      const { data: comConfirmacao, error: erroDosTipos } = await ctx.supabase
+        .from("calendar_event_types")
+        .select("id")
+        .eq("organization_id", ctx.organizationId)
+        .eq("is_active", true)
+        .eq("requires_confirmation", true)
+        .limit(1);
+      if (erroDosTipos) throw new Error(`manifesto_falhou: ${falhaInterna(ctx, "desklabs_get_manifest", erroDosTipos)}`);
+      const pedeConfirmacao = (comConfirmacao ?? []).length > 0;
       const capabilities = publicadas().filter((t) => alcanca(auth, t)).map((t) => {
         const honored = rotaDaChave(t.name) !== null;
         return {
-          name: t.name,
+          name: CAPACIDADES[t.name] ?? t.name,
           kind: t.category === "read" ? "query" : "action",
           version: "1",
           tool: t.name,
@@ -82,14 +101,13 @@ export function desklabsGetManifest(
           // é declarado irreversível: errar para esse lado só pede mais cuidado.
           effect: t.category === "read" ? "none" : honored ? "reversible" : "irreversible",
           idempotency: { honored, ...(honored ? { ttl_seconds: TTL_MS / 1000 } : {}) },
-          requires_approval: false,
+          requires_approval: pedeConfirmacao && PODEM_PEDIR_CONFIRMACAO.has(t.name),
         };
       });
       return {
-        // Só o perfil cumprido por inteiro. Falta para `actions-receiver`: o recibo
-        // é da organização e não do vínculo, e a chave de um efeito incerto é
-        // liberada em vez de ficar guardada como incerta (docs/integracao/protocolo-desklabs.md).
-        protocol: { version: VERSAO_DO_PROTOCOLO, compatible: VERSOES_COMPATIVEIS, profiles: ["core"] },
+        // Nenhum perfil até o verificador do protocolo rodar no CI: declarar é
+        // afirmar prova. O que falta está em docs/integracao/protocolo-desklabs.md.
+        protocol: { version: VERSAO_DO_PROTOCOLO, compatible: VERSOES_COMPATIVEIS, profiles: [] },
         product: { name: produto, version: versaoEmExecucao() },
         installation_id: idDaInstalacao(),
         link: {
@@ -125,6 +143,11 @@ export const desklabsGetReceipt: McpToolDefinition<typeof reciboShape> = {
       // A correlação da chamada original só existe na auditoria. Aqui vai a de quem
       // consulta e, sem contexto, a própria chave: o recibo do protocolo não sai sem ela.
       correlationId: ctx.protocolo?.correlation_id ?? input.idempotency_key,
+      requestId: ctx.requestId,
+    }).catch((erro: unknown) => {
+      if (erro instanceof ApiError) throw erro;
+      // A mensagem do banco fica no log; quem chamou recebe o `request_id`.
+      throw new Error(`recibo_falhou: ${falhaInterna(ctx, "desklabs_get_receipt", erro)}`);
     });
     return { found: receipt !== null, ...(receipt === null ? {} : { receipt }), absence_is_proof: false };
   },

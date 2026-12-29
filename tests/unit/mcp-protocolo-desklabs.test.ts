@@ -38,7 +38,7 @@ const REMARCAR = "/api/v1/agenda/agendamentos/:id";
 
 type Linha = Record<string, unknown>;
 const banco = vi.hoisted(() => ({ tabelas: {} as Record<string, Linha[]>, leituraFalha: false }));
-const efeito = vi.hoisted(() => ({ vezes: 0, fazer: (): Record<string, unknown> => ({}) }));
+const efeito = vi.hoisted(() => ({ vezes: 0, remarcacaoReal: false, fazer: (): Record<string, unknown> => ({}) }));
 const auditSpy = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/audit", () => ({ audit: async (e: unknown) => auditSpy(e) }));
@@ -61,6 +61,7 @@ vi.mock("@/lib/supabase/admin", () => ({
       };
       const cadeia = {
         select: () => cadeia,
+        limit: () => cadeia,
         eq: (c: string, v: unknown) => (filtros.push((l) => l[c] === v), cadeia),
         gt: (c: string, v: string) => (filtros.push((l) => String(l[c]) > v), cadeia),
         update: (p: Linha) => ((patch = p), cadeia),
@@ -97,33 +98,31 @@ vi.mock("@/lib/agenda/consulta", async (original) => ({
   }),
 }));
 
+/** Só o EFEITO é dublê: a chave, a recusa guardada e o recibo passam pelo código de verdade. */
 vi.mock("@/app/api/v1/agenda/agendamentos/_handler", async (original) => {
   const { comIdempotencia } = await import("@/lib/api/idempotency");
-  const { ApiError } = await import("@/lib/api/types");
   const real = await original<typeof Handler>();
-  const com =
-    (endpoint: string) =>
-    async (_db: unknown, ctx: { organization_id: string; idempotencyKey?: string; requestId: string }, input: unknown) => {
-      const executar = async () => {
-        efeito.vezes += 1;
-        return { resposta: efeito.fazer(), status: 201 };
-      };
-      if (ctx.idempotencyKey === undefined) return (await executar()).resposta;
-      const d = await comIdempotencia({
-        organizationId: ctx.organization_id,
-        endpoint,
-        chave: ctx.idempotencyKey,
-        corpo: input,
-        executar,
-      });
-      if (d.tipo === "conflito") throw new ApiError(409, "idempotency_conflict", undefined, ctx.requestId, "conflito");
-      if (d.tipo === "em_curso") throw new ApiError(409, "idempotency_in_progress", undefined, ctx.requestId, "em curso");
-      return d.resposta;
-    };
+  const fazer = () => {
+    efeito.vezes += 1;
+    return efeito.fazer();
+  };
   return {
     ...real,
-    marcarAgendamentoHandler: com(real.ENDPOINT_IDEMPOTENCIA_AGENDA),
-    alterarAgendamentoHandler: com(real.ENDPOINT_IDEMPOTENCIA_ALTERACAO),
+    // A ferramenta já reservou a chave quando chama o handler (`marcarComChave`).
+    marcarAgendamentoHandler: async () => fazer(),
+    alterarAgendamentoHandler: async (...args: Parameters<typeof real.alterarAgendamentoHandler>) => {
+      if (efeito.remarcacaoReal) return real.alterarAgendamentoHandler(...args);
+      const [, ctx, input] = args;
+      if (ctx.idempotencyKey === undefined) return fazer();
+      const d = await comIdempotencia({
+        organizationId: ctx.organization_id,
+        endpoint: real.ENDPOINT_IDEMPOTENCIA_ALTERACAO,
+        chave: ctx.idempotencyKey,
+        corpo: input,
+        executar: async () => ({ resposta: fazer(), status: 200 }),
+      });
+      return d.tipo === "executou" || d.tipo === "replay" ? d.resposta : {};
+    },
   };
 });
 
@@ -232,6 +231,7 @@ beforeEach(() => {
   banco.tabelas = {};
   banco.leituraFalha = false;
   efeito.vezes = 0;
+  efeito.remarcacaoReal = false;
   efeito.fazer = () => ({ id: COMPROMISSO, status: "confirmed", starts_at: PEDIDO.starts_at });
 });
 
@@ -332,12 +332,11 @@ describe("o desfecho que o recibo afirma", () => {
   it("primeira tentativa ainda em curso: working/unknown, idempotency_in_progress, sem segundo efeito", async () => {
     let soltar = () => {};
     const { comIdempotencia } = await import("@/lib/api/idempotency");
-    const corpo = { event_type_id: "tipo-1", starts_at: PEDIDO.starts_at, contact_id: CONTATO };
     const primeira = comIdempotencia<{ id: string }>({
       organizationId: ORG,
       endpoint: MARCAR,
       chave: CHAVE,
-      corpo,
+      corpo: PEDIDO,
       executar: () => new Promise((ok) => (soltar = () => ok({ resposta: { id: COMPROMISSO }, status: 201 }))),
     });
     await vi.waitFor(() => expect(banco.tabelas.idempotency_keys).toHaveLength(1));
@@ -348,13 +347,80 @@ describe("o desfecho que o recibo afirma", () => {
     await primeira;
   });
 
-  it("mesma chave com outro pedido: idempotency_conflict", async () => {
-    banco.tabelas.idempotency_keys = [gravado()];
-    expect(recibo(await marcar())).toMatchObject({
+  it("mesma chave com outro pedido: conflito só como erro, porque o recibo da chave é o da outra operação", async () => {
+    await marcar();
+    const r = await chamar("crm_book_appointment", { ...PEDIDO, title: "outro" }, { contexto: contexto() });
+    expect(r.isError).toBe(true);
+    expect(r._meta).not.toHaveProperty([RECIBO]);
+    expect(erro(r)).toMatchObject({ code: "idempotency_conflict", retry: "never", outcome: "not_applied" });
+    expect(efeito.vezes).toBe(1);
+  });
+
+  it("a mesma chave na outra ação é conflito, e nada acontece", async () => {
+    await marcar();
+    const r = await chamar(
+      "crm_reschedule_appointment",
+      { appointment_id: COMPROMISSO, new_starts_at: PEDIDO.starts_at },
+      { contexto: contexto() },
+    );
+    expect(erro(r)).toMatchObject({ code: "idempotency_conflict", outcome: "not_applied" });
+    expect(r._meta).not.toHaveProperty([RECIBO]);
+    expect(efeito.vezes).toBe(1);
+    // E a consulta continua sabendo de qual operação se fala.
+    expect((await chamar("desklabs_get_receipt", { idempotency_key: CHAVE })).structuredContent).toMatchObject({ found: true });
+  });
+
+  it("a recusa encerra a chave: a repetição devolve a mesma, sem tentar de novo", async () => {
+    efeito.fazer = lanca(422, "agenda_horario_indisponivel");
+    const primeira = await marcar();
+    // O horário vagou entre uma e outra. Quem já leu `not_applied` pode ter marcado em outro lugar.
+    efeito.fazer = () => ({ id: COMPROMISSO, status: "confirmed" });
+    const segunda = await marcar();
+    expect(efeito.vezes).toBe(1);
+    expect(segunda.structuredContent).toEqual(primeira.structuredContent);
+    expect(recibo(segunda)).toMatchObject({
+      receipt_id: recibo(primeira).receipt_id,
       state: "rejected",
       outcome: "not_applied",
-      error: { code: "idempotency_conflict", retry: "never" },
+      deduplicated: true,
+      error: { detail: "agenda_horario_indisponivel" },
     });
+    expect((await chamar("desklabs_get_receipt", { idempotency_key: CHAVE })).structuredContent).toMatchObject({
+      found: true,
+      receipt: { state: "rejected", outcome: "not_applied" },
+    });
+  });
+
+  it("a remarcação recusada também encerra a chave", async () => {
+    efeito.remarcacaoReal = true;
+    const remarcar = () =>
+      chamar(
+        "crm_reschedule_appointment",
+        { appointment_id: COMPROMISSO, new_starts_at: PEDIDO.starts_at },
+        { contexto: contexto() },
+      );
+    const primeira = await remarcar();
+    expect(recibo(primeira)).toMatchObject({ state: "rejected", outcome: "not_applied", deduplicated: false, error: { detail: "not_found" } });
+    const segunda = await remarcar();
+    expect(segunda.structuredContent).toEqual(primeira.structuredContent);
+    expect(recibo(segunda)).toMatchObject({ outcome: "not_applied", deduplicated: true });
+  });
+
+  it("sem contexto, a recusa libera a chave como sempre", async () => {
+    efeito.fazer = lanca(422, "agenda_horario_indisponivel");
+    await marcar({ cabecalho: CHAVE });
+    efeito.fazer = () => ({ id: COMPROMISSO, status: "confirmed" });
+    expect((await marcar({ cabecalho: CHAVE })).structuredContent).toMatchObject({ marcado: true });
+  });
+
+  it("incerto não leva isError, que convida o cliente genérico a repetir", async () => {
+    efeito.fazer = () => {
+      throw new Error("caiu no meio");
+    };
+    const r = await marcar();
+    expect(recibo(r)).toMatchObject({ outcome: "unknown" });
+    expect(r.isError).toBeUndefined();
+    expect((await marcar({ cabecalho: OUTRA_CHAVE })).isError).toBe(true);
   });
 
   // A agenda do dublê está sempre cheia: o que muda é o que se sabe da chave.
@@ -366,14 +432,14 @@ describe("o desfecho que o recibo afirma", () => {
     );
 
   it.each([
-    ["chave nunca vista", [], "not_applied", "invalid_request"],
-    ["tentativa em curso", [reserva()], "unknown", "idempotency_in_progress"],
-    ["tentativa que morreu sem recibo", [reserva({ expires_at: new Date(Date.now() - 1000).toISOString() })], "unknown", "outcome_unknown"],
-    ["recibo de outra organização", [reserva({ organization_id: OUTRA_ORG })], "not_applied", "invalid_request"],
-  ])("horário ocupado, %s", async (_caso, linhas, outcome, code) => {
+    ["chave nunca vista", [], "horario_indisponivel", "not_applied", "invalid_request"],
+    ["tentativa em curso", [reserva()], "idempotency_in_progress", "unknown", "idempotency_in_progress"],
+    ["tentativa que morreu sem recibo", [reserva({ expires_at: new Date(Date.now() - 1000).toISOString() })], "horario_indisponivel", "unknown", "outcome_unknown"],
+    ["recibo de outra organização", [reserva({ organization_id: OUTRA_ORG })], "horario_indisponivel", "not_applied", "invalid_request"],
+  ])("horário ocupado, %s", async (_caso, linhas, motivo, outcome, code) => {
     banco.tabelas.idempotency_keys = linhas;
     const r = await conferirEMarcar();
-    expect(r.structuredContent).toMatchObject({ marcado: false, motivo: "horario_indisponivel" });
+    expect(r.structuredContent).toMatchObject({ marcado: false, motivo });
     expect(recibo(r)).toMatchObject({ outcome, error: { code } });
   });
 
@@ -385,7 +451,9 @@ describe("o desfecho que o recibo afirma", () => {
   it("papel insuficiente: rejected/forbidden, sem efeito", async () => {
     const r = await marcar({ contexto: contexto(), auth: { role: "agent" } });
     expect(r.isError).toBe(true);
-    expect(recibo(r)).toMatchObject({ state: "rejected", outcome: "not_applied", error: { code: "forbidden" } });
+    expect(erro(r)).toMatchObject({ code: "forbidden", outcome: "not_applied" });
+    // Recusada antes da ferramenta: a chave não é gasta, e não há recibo dela.
+    expect(r._meta).not.toHaveProperty([RECIBO]);
     expect(efeito.vezes).toBe(0);
   });
 });
@@ -452,12 +520,34 @@ describe("o contexto é conferido antes do efeito, e a recusa é auditada", () =
   it("recusa de repetição, com tentativa anterior sem desfecho, não afirma not_applied", async () => {
     banco.tabelas.idempotency_keys = [reserva({ expires_at: new Date(Date.now() - 1000).toISOString() })];
     const r = await marcar({ contexto: contexto({ expires_at: "2020-01-01T00:00:00Z" }) });
-    expect(recibo(r)).toMatchObject({ state: "working", outcome: "unknown" });
     expect(erro(r)).toMatchObject({ code: "expired", outcome: "unknown" });
+    expect(r._meta).not.toHaveProperty([RECIBO]);
+  });
+
+  it("vencida, a repetição do que já teve resposta recebe o recibo, e não expired", async () => {
+    await marcar();
+    const r = await marcar({ contexto: contexto({ expires_at: "2020-01-01T00:00:00Z" }) });
+    expect(recibo(r)).toMatchObject({ outcome: "applied", deduplicated: true, resource: { id: COMPROMISSO } });
+    expect(efeito.vezes).toBe(1);
+  });
+
+  it("vencida com a primeira tentativa em curso: idempotency_in_progress, e não expired", async () => {
+    banco.tabelas.idempotency_keys = [reserva()];
+    const r = await marcar({ contexto: contexto({ expires_at: "2020-01-01T00:00:00Z" }) });
+    expect(erro(r)).toMatchObject({ code: "idempotency_in_progress", outcome: "unknown" });
+    expect(efeito.vezes).toBe(0);
   });
 });
 
 describe("auditoria", () => {
+  it.each([
+    ["com contexto", { contexto: contexto() }],
+    ["só com o cabeçalho", { cabecalho: CHAVE }],
+  ])("leva a chave e o compromisso: a linha da chave some em 24 horas (%s)", async (_caso, o) => {
+    await marcar(o);
+    expect(metadata()).toMatchObject({ idempotency_key: CHAVE, resource: { type: "appointment", id: COMPROMISSO } });
+  });
+
   it("leva correlação, causa, hop e ator, e nada além", async () => {
     await marcar({ contexto: contexto({ actor: { ...contexto().actor, telefone: "+5511999990000" } }) });
     expect(metadata()).toMatchObject({
@@ -526,17 +616,32 @@ describe("desklabs_get_receipt", () => {
 
   it("a mesma chave em duas operações é recusada: não dá para saber de qual se fala", async () => {
     banco.tabelas.idempotency_keys = [gravado(), gravado({ endpoint: REMARCAR })];
-    expect((await consultar()).isError).toBe(true);
+    const r = await consultar();
+    expect(r.isError).toBe(true);
+    expect(erro(r)).toMatchObject({ code: "idempotency_conflict" });
   });
 
-  it("falha de leitura é erro, e não ausência", async () => {
+  it("falha de leitura é erro do protocolo, e não ausência, sem a mensagem do banco", async () => {
     banco.leituraFalha = true;
-    expect((await consultar()).isError).toBe(true);
+    const r = await consultar();
+    expect(r.isError).toBe(true);
+    expect(erro(r)).toMatchObject({ code: "internal", outcome: "unknown" });
+    expect(r.content[0]!.text).toContain(REQUEST_ID);
+    expect(JSON.stringify(r)).not.toContain("conexao caiu");
+  });
+
+  it.each([
+    ["papel insuficiente", { auth: { role: "viewer" as const } }, CHAVE, "forbidden"],
+    ["chave que não é UUID", {}, "abc", "invalid_request"],
+  ])("%s, sem contexto: isError sempre com o erro do protocolo", async (_caso, o, chave, code) => {
+    const r = await chamar("desklabs_get_receipt", { idempotency_key: chave }, o);
+    expect(r.isError).toBe(true);
+    expect(erro(r)).toMatchObject({ code });
   });
 });
 
 describe("desklabs_get_manifest", () => {
-  type Capacidade = { name: string; kind: string; effect: string; idempotency: { honored: boolean; ttl_seconds?: number } };
+  type Capacidade = { name: string; tool: string; requires_approval: boolean; kind: string; effect: string; idempotency: { honored: boolean; ttl_seconds?: number } };
   const manifesto = async (auth: Partial<McpAuthResult> = {}) => {
     banco.tabelas.api_tokens = [
       { id: TOKEN, organization_id: OUTRA_ORG, expires_at: "2000-01-01T00:00:00Z" },
@@ -559,10 +664,15 @@ describe("desklabs_get_manifest", () => {
     expect(m.link).toMatchObject({ id: TOKEN, expires_at: "2030-01-01T00:00:00.000Z" });
     expect(m.limits.max_hop).toBe(8);
     expect(m.capabilities.filter((c) => c.idempotency.honored).map((c) => c.name).sort()).toEqual([
-      "crm_book_appointment",
-      "crm_find_and_book_appointment",
-      "crm_reschedule_appointment",
+      "appointments.book",
+      "appointments.check_and_book",
+      "appointments.reschedule",
     ]);
+    expect(Object.fromEntries(m.capabilities.filter((c) => c.idempotency.honored).map((c) => [c.name, c.tool]))).toEqual({
+      "appointments.book": "crm_book_appointment",
+      "appointments.check_and_book": "crm_find_and_book_appointment",
+      "appointments.reschedule": "crm_reschedule_appointment",
+    });
     expect(m.capabilities.find((c) => c.name === "crm_create_task")).toMatchObject({
       kind: "action",
       effect: "irreversible",
@@ -571,8 +681,20 @@ describe("desklabs_get_manifest", () => {
     expect(m.link.granted).toEqual(m.capabilities.map((c) => c.name));
   });
 
-  it("não declara o perfil que não cumpre", async () => {
-    expect((await manifesto()).protocol.profiles).toEqual(["core"]);
+  it("não declara perfil enquanto o verificador não roda no CI", async () => {
+    expect((await manifesto()).protocol.profiles).toEqual([]);
+  });
+
+  it.each([
+    ["ativo", { is_active: true }, true],
+    ["desativado", { is_active: false }, false],
+    ["de outra organização", { organization_id: OUTRA_ORG }, false],
+  ])("tipo que pede a confirmação da equipe, %s: só marcar pode voltar aguardando", async (_caso, over, esperado) => {
+    banco.tabelas.calendar_event_types = [{ organization_id: ORG, is_active: true, requires_confirmation: true, ...over }];
+    const m = await manifesto();
+    expect(m.capabilities.filter((c) => c.requires_approval).map((c) => c.name)).toEqual(
+      esperado ? ["appointments.book", "appointments.check_and_book"] : [],
+    );
   });
 
   it("responde a qualquer versão e ignora argumento desconhecido", async () => {

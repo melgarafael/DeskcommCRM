@@ -6,27 +6,30 @@
  * coisas, e só três:
  *
  *   completed / applied     o efeito está gravado;
- *   rejected  / not_applied esta chamada foi recusada E não há sinal de tentativa
- *                           anterior com a mesma chave;
+ *   rejected  / not_applied a ferramenta recusou, a recusa está GRAVADA na chave e
+ *                           a encerrou: nenhuma tentativa com ela marca depois;
  *   working   / unknown     pode ter sido feito. Nunca é estado final: quem
  *                           resolve é a consulta, a repetição com a mesma chave
  *                           ou uma pessoa.
  *
- * A segunda metade da regra do `not_applied` é o que evita o compromisso em
- * dobro: a resposta da primeira tentativa se perde, a repetição acha o horário
- * ocupado por ela mesma, e "recusado" faria quem chamou marcar outro.
+ * Por isso a recusa é RELIDA da tabela antes de virar recibo. Quem ainda não chegou
+ * à chave (contexto, papel, teto, argumento) recusa sem recibo, só com o erro do
+ * protocolo, e a chave não é gasta. O conflito de chave também: o recibo dela é o
+ * da outra operação.
  */
 import {
   ENDPOINT_IDEMPOTENCIA_AGENDA,
   ENDPOINT_IDEMPOTENCIA_ALTERACAO,
 } from "@/app/api/v1/agenda/agendamentos/_handler";
 import { estadoDaChave, type EstadoDaChave } from "@/lib/api/idempotency";
+import { ApiError } from "@/lib/api/types";
 import { uuidV5 } from "@/lib/automation/actions/call-webhook";
 
 import { PARECE_CODIGO, recusaDaChamada } from "../desfecho-da-chamada";
 import { problema, VERSAO_DO_PROTOCOLO, type CodigoDoProtocolo, type ContextoDoProtocolo } from "./contexto";
 
 export const CHAVE_DO_RECIBO = "desklabs.protocol/receipt";
+export const CHAVE_EM_OUTRA_ACAO = "Esta chave já foi usada em outra ação. Use uma chave por operação.";
 
 /** Namespace do `receipt_id`. NUNCA TROCAR: o mesmo recibo passaria a ter outro id. */
 const NAMESPACE_DO_RECIBO = "5b0c5e0e-2f43-4d0b-9f0e-6a1f0c6f7d21";
@@ -48,15 +51,16 @@ export function rotaDaChave(ferramenta: string): string | null {
   }
 }
 
-/** O que se sabia da chave ANTES desta chamada. `ilegivel`: a leitura falhou, e isso não prova nada. */
-export type Anterior = EstadoDaChave<unknown> | { situacao: "ilegivel" };
+/**
+ * A rota da OUTRA ação que honra a chave. A chave é gravada por rota, e o protocolo a
+ * quer uma por operação: usada numa, é conflito na outra, porque a consulta do recibo
+ * recebe só a chave.
+ */
+export const outraRota = (rota: string): string =>
+  rota === ENDPOINT_IDEMPOTENCIA_AGENDA ? ENDPOINT_IDEMPOTENCIA_ALTERACAO : ENDPOINT_IDEMPOTENCIA_AGENDA;
 
-export type Acontecimento =
-  | { tipo: "resultado"; resultado: unknown }
-  /** Recusa antes de a ferramenta rodar. */
-  | { tipo: "recusa"; code: CodigoDoProtocolo; detail?: string }
-  /** A ferramenta lançou: daqui não dá para saber se gravou. */
-  | { tipo: "excecao" };
+/** O que se sabe da chave. `ilegivel`: a leitura falhou, e isso não prova nada. */
+export type Estado = EstadoDaChave<unknown> | { situacao: "ilegivel" };
 
 type Identidade = { organizationId: string; rota: string; chave: string; correlationId: string };
 
@@ -96,56 +100,66 @@ function incerto(quem: Identidade, code: CodigoDoProtocolo, em: Date, detail?: s
   };
 }
 
-/** O recibo da chamada que acabou de acontecer. */
-export function reciboDaChamada(
+function recusado(quem: Identidade, guardada: unknown, deduplicated: boolean, em: Date) {
+  const codigo = (guardada as { codigo?: unknown } | null)?.codigo;
+  const motivo = typeof codigo === "string" && PARECE_CODIGO.test(codigo) ? codigo : undefined;
+  return {
+    ...base(quem),
+    state: "rejected" as const,
+    outcome: "not_applied" as const,
+    deduplicated,
+    occurred_at: em.toISOString(),
+    error: problema("invalid_request", "not_applied", motivo),
+  };
+}
+
+/** O recibo do que está gravado, ou `null` quando a linha não diz o que houve. */
+function reciboGravado(quem: Identidade, estado: Estado, deduplicated: boolean) {
+  switch (estado?.situacao) {
+    case "concluida":
+      return feito(quem, estado.resposta, deduplicated, estado.em);
+    case "recusada":
+      return recusado(quem, estado.resposta, deduplicated, estado.em);
+    case "em_curso":
+      return incerto(quem, "idempotency_in_progress", estado.em);
+    default:
+      return null;
+  }
+}
+
+/** A ferramenta devolveu recusa, e o motivo dela. */
+export function motivoDaRecusa(resultado: unknown): { motivo?: string } | null {
+  const r = (typeof resultado === "object" && resultado !== null ? resultado : {}) as Record<string, unknown>;
+  if (r.marcado !== false && r.remarcado !== false && recusaDaChamada(r) === null) return null;
+  return typeof r.motivo === "string" && PARECE_CODIGO.test(r.motivo) ? { motivo: r.motivo } : {};
+}
+
+/**
+ * O recibo da chamada em que a ferramenta rodou. `antes` é o que se sabia da chave;
+ * `reler` diz o que ficou gravado, e só é chamado quando a ferramenta não disse que fez.
+ */
+export async function reciboDaChamada(
   quem: { organizationId: string; rota: string; contexto: ContextoDoProtocolo },
-  anterior: Anterior,
-  fato: Acontecimento,
+  antes: Estado,
+  resultado: unknown,
+  reler: () => Promise<Estado>,
 ) {
-  const agora = new Date();
   const id = {
     organizationId: quem.organizationId,
     rota: quem.rota,
     chave: quem.contexto.idempotency_key,
     correlationId: quem.contexto.correlation_id,
   };
-  if (fato.tipo === "excecao") return incerto(id, "outcome_unknown", agora);
-
-  let code: CodigoDoProtocolo = "invalid_request";
-  let detail: string | undefined;
-  if (fato.tipo === "recusa") {
-    ({ code, detail } = fato);
-  } else {
-    const r = (typeof fato.resultado === "object" && fato.resultado !== null ? fato.resultado : {}) as Record<string, unknown>;
-    const recusou = r.marcado === false || r.remarcado === false || recusaDaChamada(r) !== null;
-    if (!recusou) {
-      const c = r.compromisso as { deduplicated?: unknown } | undefined;
-      const repetido = anterior?.situacao === "concluida" || anterior?.situacao === "em_curso" || c?.deduplicated === true;
-      return feito(id, c, repetido, anterior?.situacao === "concluida" ? anterior.em : agora);
-    }
-    const motivo = typeof r.motivo === "string" && PARECE_CODIGO.test(r.motivo) ? r.motivo : undefined;
-    if (motivo === "idempotency_in_progress") return incerto(id, motivo, agora);
-    // `internal_error` é o código de TODA falha 5xx da agenda, inclusive a que vem depois de gravar.
-    if (r.resultado_incerto === true || motivo === "internal_error") return incerto(id, "outcome_unknown", agora, motivo);
-    if (motivo === "idempotency_conflict") code = motivo;
-    detail = motivo;
+  const recusa = resultado === undefined ? {} : motivoDaRecusa(resultado);
+  if (recusa === null) {
+    const c = (resultado as { compromisso?: { deduplicated?: unknown } }).compromisso;
+    const repetido = antes?.situacao === "concluida" || antes?.situacao === "em_curso" || c?.deduplicated === true;
+    return feito(id, c, repetido, antes?.situacao === "concluida" ? antes.em : new Date());
   }
-
-  // Conflito é sobre ESTE pedido, que de fato não rodou; as demais recusas não
-  // apagam uma tentativa anterior com a mesma chave.
-  if (anterior !== null && code !== "idempotency_conflict") {
-    return anterior.situacao === "em_curso"
-      ? incerto(id, "idempotency_in_progress", agora, detail)
-      : incerto(id, "outcome_unknown", agora, detail);
-  }
-  return {
-    ...base(id),
-    state: "rejected" as const,
-    outcome: "not_applied" as const,
-    deduplicated: false,
-    occurred_at: agora.toISOString(),
-    error: problema(code, "not_applied", detail),
-  };
+  return (
+    reciboGravado(id, await reler(), antes !== null && antes.situacao !== "ilegivel") ??
+    incerto(id, "outcome_unknown", new Date(), recusa.motivo)
+  );
 }
 
 /**
@@ -153,19 +167,15 @@ export function reciboDaChamada(
  * isso NÃO prova que nada foi feito: a reserva é liberada quando o efeito lança,
  * e a gravação do recibo pode falhar depois do efeito.
  */
-export async function consultarRecibo(quem: { organizationId: string; chave: string; correlationId: string }) {
+export async function consultarRecibo(quem: { organizationId: string; chave: string; correlationId: string; requestId: string }) {
   const achados = [];
   for (const rota of [ENDPOINT_IDEMPOTENCIA_AGENDA, ENDPOINT_IDEMPOTENCIA_ALTERACAO]) {
     const estado = await estadoDaChave<unknown>({ organizationId: quem.organizationId, endpoint: rota, chave: quem.chave });
-    if (estado === null || estado.situacao === "sem_desfecho") continue;
-    achados.push(
-      estado.situacao === "concluida"
-        ? feito({ ...quem, rota }, estado.resposta, true, estado.em)
-        : incerto({ ...quem, rota }, "idempotency_in_progress", estado.em),
-    );
+    const recibo = reciboGravado({ ...quem, rota }, estado, true);
+    if (recibo !== null) achados.push(recibo);
   }
   if (achados.length > 1) {
-    throw new Error("idempotency_conflict: esta chave foi usada em duas operações diferentes. Use uma chave por operação.");
+    throw new ApiError(409, "idempotency_conflict", undefined, quem.requestId, CHAVE_EM_OUTRA_ACAO);
   }
   return achados[0] ?? null;
 }

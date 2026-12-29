@@ -26,6 +26,7 @@ import { z } from "zod";
 
 import { escritaAlcancaAConversa } from "@/lib/ai/runtime/escopo-das-escritas";
 import { estadoDaChave } from "@/lib/api/idempotency";
+import { ApiError } from "@/lib/api/types";
 import { mensagemDoErro } from "@/lib/atendimento/erro-de-canal";
 import { env } from "@/lib/env";
 import type { ModuloOpcional } from "@/lib/instalacao/modulos";
@@ -39,7 +40,15 @@ import { recusaDaChamada, rotuloDaRecusa } from "./desfecho-da-chamada";
 import { mensagemDaExcecao } from "./falha-interna";
 import { CHAVE_DO_ERRO, lerContexto, problema, type CodigoDoProtocolo } from "./protocolo/contexto";
 import { desklabsGetManifest, desklabsGetReceipt, IGNORAM_DESCONHECIDO } from "./protocolo/ferramentas";
-import { CHAVE_DO_RECIBO, reciboDaChamada, rotaDaChave, type Acontecimento, type Anterior } from "./protocolo/recibo";
+import {
+  CHAVE_DO_RECIBO,
+  CHAVE_EM_OUTRA_ACAO,
+  motivoDaRecusa,
+  outraRota,
+  reciboDaChamada,
+  rotaDaChave,
+  type Estado,
+} from "./protocolo/recibo";
 import { verificarTetoDaFerramenta, verificarTetoMcp } from "./rate-limit";
 import { tamanhoDoResultado } from "./resultado-bytes";
 import { allTools } from "./tools";
@@ -205,6 +214,13 @@ function recusaDeArgumento(
   };
 }
 
+/** O compromisso que a ferramenta de agenda marcou ou moveu, para a trilha. */
+function recursoDaAgenda(ferramenta: string, result: unknown): { recurso?: { type: string; id: string } } {
+  if (rotaDaChave(ferramenta) === null) return {};
+  const id = (result as { compromisso?: { id?: unknown } } | null)?.compromisso?.id;
+  return typeof id === "string" ? { recurso: { type: "appointment", id } } : {};
+}
+
 function summarizeResult(result: unknown): string | undefined {
   if (!result || typeof result !== "object") return undefined;
   const r = result as Record<string, unknown>;
@@ -292,32 +308,27 @@ export function createMcpServer(
         supabase,
       };
 
-      // O recibo, só para quem mandou contexto e só na ferramenta que honra a
-      // chave. O que se sabia dela é lido UMA vez, antes de a ferramenta rodar:
-      // depois, a reserva desta chamada se confundiria com a de uma anterior.
+      // O recibo, só para quem mandou contexto e só na ferramenta que honra a chave.
       const rota = contexto === undefined ? null : rotaDaChave(tool.name);
-      let leitura: Promise<Anterior> | undefined;
-      const anterior = (): Promise<Anterior> =>
-        (leitura ??=
-          rota === null || chave === undefined
-            ? Promise.resolve(null)
-            : estadoDaChave({ organizationId: auth.organizationId, endpoint: rota, chave }).catch((err: unknown) => {
-                logger.error("[mcp] a leitura da chave de idempotência falhou", {
-                  tool_name: tool.name,
-                  organization_id: auth.organizationId,
-                  request_id: requestId,
-                  error: mensagemDoErro(err).slice(0, 500),
-                });
-                return { situacao: "ilegivel" as const };
-              }));
-      const comRecibo = async (resposta: CallToolResult, fato: Acontecimento): Promise<CallToolResult> => {
-        if (contexto === undefined) return resposta;
-        if (rota === null) {
-          if (fato.tipo !== "recusa") return resposta;
-          return { ...resposta, _meta: { [CHAVE_DO_ERRO]: problema(fato.code, "not_applied", fato.detail) } };
-        }
-        const recibo = reciboDaChamada({ organizationId: auth.organizationId, rota, contexto }, await anterior(), fato);
-        return { ...resposta, _meta: { ...resposta._meta, [CHAVE_DO_RECIBO]: recibo } };
+      const lerChave = async (endpoint: string): Promise<Estado> =>
+        chave === undefined
+          ? null
+          : estadoDaChave({ organizationId: auth.organizationId, endpoint, chave }).catch((err: unknown) => {
+              logger.error("[mcp] a leitura da chave de idempotência falhou", {
+                tool_name: tool.name,
+                organization_id: auth.organizationId,
+                request_id: requestId,
+                error: mensagemDoErro(err).slice(0, 500),
+              });
+              return { situacao: "ilegivel" as const };
+            });
+      // Recusa ANTES de a ferramenta rodar: só o erro do protocolo, sem recibo, e a
+      // chave não é gasta. Se ela já tem história, o erro não afirma `not_applied`.
+      const comErro = async (resposta: CallToolResult, code: CodigoDoProtocolo, detail?: string): Promise<CallToolResult> => {
+        if (contexto === undefined && recusaDoContexto === undefined && !IGNORAM_DESCONHECIDO.has(tool.name)) return resposta;
+        const semHistoria = code === "idempotency_conflict" || rota === null || (await lerChave(rota)) === null;
+        const desfecho = code !== "internal" && semHistoria ? "not_applied" : "unknown";
+        return { ...resposta, isError: true, _meta: { ...resposta._meta, [CHAVE_DO_ERRO]: problema(code, desfecho, detail) } };
       };
       const recusarPeloProtocolo = async (code: CodigoDoProtocolo, detail: string): Promise<CallToolResult> => {
         await auditMcpToolCall({
@@ -330,12 +341,21 @@ export function createMcpServer(
           desfecho: "recusa",
           motivo: code,
         });
-        // O erro e o recibo dizem o mesmo desfecho: com tentativa anterior, incerto.
-        const erro = problema(code, (await anterior()) === null ? "not_applied" : "unknown", detail);
-        return comRecibo(
-          { isError: true, content: [{ type: "text", text: JSON.stringify(erro) }], _meta: { [CHAVE_DO_ERRO]: erro } },
-          { tipo: "recusa", code, detail },
-        );
+        const resposta = await comErro({ content: [] }, code, detail);
+        return { ...resposta, content: [{ type: "text", text: JSON.stringify(resposta._meta?.[CHAVE_DO_ERRO]) }] };
+      };
+      // Preenchido quando a ferramenta que honra a chave começa: daí em diante quem fala é o recibo.
+      let antes: { estado: Estado } | undefined;
+      const comRecibo = async (resposta: CallToolResult, resultado?: unknown): Promise<CallToolResult> => {
+        if (contexto === undefined || rota === null || antes === undefined) return resposta;
+        if (resultado !== undefined && motivoDaRecusa(resultado)?.motivo === "idempotency_conflict") {
+          return comErro(resposta, "idempotency_conflict");
+        }
+        const quem = { organizationId: auth.organizationId, rota, contexto };
+        const recibo = await reciboDaChamada(quem, antes.estado, resultado, () => lerChave(rota));
+        // `isError` convida o cliente genérico a repetir: o que pode ter sido feito não o leva.
+        if (recibo.outcome === "unknown") delete resposta.isError;
+        return { ...resposta, _meta: { ...resposta._meta, [CHAVE_DO_RECIBO]: recibo } };
       };
       // Até a validação terminar não há argumento conferido para guardar.
       let argsAudit: Record<string, unknown> = {};
@@ -389,7 +409,14 @@ export function createMcpServer(
           recusaDoContexto !== undefined &&
           !(recusaDoContexto.code === "unsupported_version" && tool.name === "desklabs_get_manifest")
         ) {
-          return await recusarPeloProtocolo(recusaDoContexto.code, recusaDoContexto.detail);
+          // O recibo vem antes do prazo: quem já teve resposta recebe a mesma, vencido ou não.
+          const estado = recusaDoContexto.code === "expired" && rota !== null ? await lerChave(rota) : null;
+          if (estado?.situacao === "em_curso") {
+            return await recusarPeloProtocolo("idempotency_in_progress", "A primeira tentativa ainda está em curso.");
+          }
+          if (estado?.situacao !== "concluida" && estado?.situacao !== "recusada") {
+            return await recusarPeloProtocolo(recusaDoContexto.code, recusaDoContexto.detail);
+          }
         }
         // A recusa por argumento vem DEPOIS do teto e por dentro deste `try`:
         // conta no teto e deixa linha, como toda outra.
@@ -404,9 +431,10 @@ export function createMcpServer(
             desfecho: "recusa",
             motivo: recusaDosArgumentos.motivo,
           });
-          return await comRecibo(
+          return await comErro(
             { isError: true, content: [{ type: "text", text: recusaDosArgumentos.mensagem }] },
-            { tipo: "recusa", code: "invalid_request", detail: recusaDosArgumentos.motivo },
+            "invalid_request",
+            recusaDosArgumentos.motivo,
           );
         }
         // Escrita que recebe a chave TAMBÉM por argumento: com duas chaves, o
@@ -465,7 +493,13 @@ export function createMcpServer(
           tool.category === "read"
             ? null
             : await escritaAlcancaAConversa(ctx.supabase, ctx.organizationId, ctx.actor, tool.name, args);
-        await anterior();
+        if (rota !== null && alcance?.permitido !== false) {
+          const naOutra = await lerChave(outraRota(rota));
+          if (naOutra !== null && naOutra.situacao !== "ilegivel") {
+            return await recusarPeloProtocolo("idempotency_conflict", CHAVE_EM_OUTRA_ACAO);
+          }
+          antes = { estado: await lerChave(rota) };
+        }
         const result = alcance?.permitido === false ? alcance : await tool.handler(args as never, ctx);
         const durationMs = Date.now() - startedAt;
         // Mesma regra do ingresso do agente (`lib/ai/runtime/tools.ts`, #484):
@@ -492,6 +526,7 @@ export function createMcpServer(
           // mais abaixo, leva o mesmo objeto para o cliente que prefere dado estruturado e NÃO entra
           // nesta medida: um cliente que lê os dois campos recebe cerca do dobro do que a coluna diz.
           resultBytes: tamanhoDoResultado(result),
+          ...recursoDaAgenda(tool.name, result),
           ...(recusa !== null
             ? {
                 errorMessage: rotuloDaRecusa(recusa),
@@ -515,14 +550,14 @@ export function createMcpServer(
         // cabe numa marca binária: `isError` convida o cliente a REPETIR, e a
         // escrita que o sistema de fora já confirmou sairia em dobro. Ele
         // segue auditado como não-sucesso, e o corpo diz `resultado_incerto`.
-        return await comRecibo(
-          {
-            content: [{ type: "text", text: JSON.stringify(result) }],
-            structuredContent: result as Record<string, unknown>,
-            ...(recusa !== null && recusa.origem !== "incerto" ? { isError: true } : {}),
-          },
-          { tipo: "resultado", resultado: result },
-        );
+        const resposta: CallToolResult = {
+          content: [{ type: "text", text: JSON.stringify(result) }],
+          structuredContent: result as Record<string, unknown>,
+          ...(recusa !== null && recusa.origem !== "incerto" ? { isError: true } : {}),
+        };
+        return alcance?.permitido === false
+          ? await comErro(resposta, "forbidden", recusa?.codigo ?? undefined)
+          : await comRecibo(resposta, result);
       } catch (err) {
         let message: string;
         if (err instanceof Error) {
@@ -565,12 +600,12 @@ export function createMcpServer(
           errorMessage: message,
         });
 
-        return comRecibo(
-          { isError: true, content: [{ type: "text", text: message }] },
-          err instanceof McpAuthError
-            ? { tipo: "recusa", code: err.httpStatus === 429 ? "rate_limited" : "forbidden" }
-            : { tipo: "excecao" },
-        );
+        const resposta: CallToolResult = { isError: true, content: [{ type: "text", text: message }] };
+        if (antes !== undefined) return comRecibo(resposta);
+        if (err instanceof McpAuthError) return comErro(resposta, err.httpStatus === 429 ? "rate_limited" : "forbidden");
+        if (err instanceof ApiError && err.code === "idempotency_conflict") return comErro(resposta, "idempotency_conflict");
+        // Leitura do próprio protocolo que falhou. As outras ferramentas não prometem erro do protocolo aqui.
+        return IGNORAM_DESCONHECIDO.has(tool.name) ? comErro(resposta, "internal") : resposta;
       }
     };
     chamadas.set(tool.name, chamar);
