@@ -953,6 +953,15 @@ export const DICIONARIO: Traducoes = {
       es: "Anthropic no permite que otro producto use el inicio de sesión de un plan de Claude: para usar Claude aquí, pega una clave de API de Console.",
     },
   "Documentação do fabricante": { es: "Documentación del fabricante" },
+  "Este agente não vai ouvir os áudios do cliente": {
+    es: "Este agente no va a escuchar los audios del cliente",
+  },
+  "Esta empresa não tem uma chave que transforme as notas de voz em texto. Cadastre uma chave de API da OpenAI ou do ElevenLabs. No caso do ElevenLabs, escolha-o também em Provedores de IA › Ver e ouvir › Configuração avançada › Ouvir o áudio do cliente.": {
+    es: "Esta empresa no tiene una clave que convierta las notas de voz en texto. Registra una clave de API de OpenAI o de ElevenLabs. En el caso de ElevenLabs, elígelo también en Proveedores de IA › Ver y oír › Configuración avanzada › Escuchar el audio del cliente.",
+  },
+  "A assinatura cobre a conversa, mas não ouve áudio. Para o agente ouvir as notas de voz do cliente, cadastre também uma chave de API da OpenAI ou do ElevenLabs. No caso do ElevenLabs, escolha-o depois em Provedores de IA › Ver e ouvir › Configuração avançada › Ouvir o áudio do cliente.": {
+    es: "La suscripción cubre la conversación, pero no escucha audio. Para que el agente escuche las notas de voz del cliente, registra también una clave de API de OpenAI o de ElevenLabs. En el caso de ElevenLabs, elígelo después en Proveedores de IA › Ver y oír › Configuración avanzada › Escuchar el audio del cliente.",
+  },
   "Ligada, a assinatura do ChatGPT deixa o agente responder com a conta do ChatGPT da sua empresa, no lugar de uma chave de API da organização. Cada empresa conecta a própria conta nesta tela, assim que o recurso estiver ligado.": {
     es: "Activada, la suscripción de ChatGPT permite que el agente responda con la cuenta de ChatGPT de tu empresa, en lugar de una clave de API de la organización. Cada empresa conecta su propia cuenta en esta pantalla, en cuanto el recurso esté activado.",
   },
