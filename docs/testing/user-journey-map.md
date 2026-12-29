@@ -4996,24 +4996,24 @@ rodada não subiu WAHA nem chave de IA).
 ## J79 — Canal de recados: estreia, ver, desligar e quem não vê `[P1]` (2026-12-22)
 
 Canal de recados (desenho em [`docs/design/canal-de-recados/`](../design/canal-de-recados/arquitetura-tecnica.md); mapa vivo em
-[`docs/architecture/canal-de-recados.architecture.json`](../architecture/canal-de-recados.architecture.json)). **Nesta versão o
-canal é dormente**: a lista de chaves embutidas está vazia, e numa instalação fresca nada aparece. A prova pela tela precisa
-de `RECADOS_CHAVE_PUBLICA` e `RECADOS_ORIGEM` de teste e de um receptor HTTP local que **conte acessos**.
+[`docs/architecture/canal-de-recados.architecture.json`](../architecture/canal-de-recados.architecture.json)). **O produto traz as
+chaves do mantenedor, então o canal nasce ligado** (`grep -n -A3 "CHAVES_EMBUTIDAS:" lib/recados/chaves.ts`): numa instalação
+fresca, quem administra vê a faixa de estreia no topo.
 
-**No CI, só o J79.1 tem spec de tela:** `tests/e2e/recados-canal-dormente.spec.ts` (sem chave, o estado em
-que esta versão sai). Os outros casos foram **provados pela tela em 2026-12-22**, na bancada (`vps-deskvoice`,
-candidato = `main` + head `bcc6006cbd` do PR #6850), com o servidor nascido com uma chave de teste descartável e um receptor
-HTTP local que registra cada pedido e seus cabeçalhos. A coluna "Hoje" diz o resultado visto nessa data e, depois do ponto, o
-teste de unidade que cobre a regra — que não substitui a prova da jornada. **Um caso saiu com defeito, corrigido no mesmo PR (J79.5), um
-tem uma ressalva de 1 px (J79.11) e um ficou incompleto (J79.10, sessão de suporte).** A spec do canal ativo rodou e passou lá (7 de 7, três vezes seguidas) e
-está em `tests/e2e/recados-canal-ativo.spec.ts`; ela fica **fora do CI**, porque exige o servidor nascido com a chave de teste
-e a origem local (a receita está no cabeçalho dela, e ela se pula sozinha sem as variáveis) — e tem de rodar de novo antes do
-PR que embute a chave, que é o que torna estas telas visíveis. Fotos, medidas e roteiros (não versionados):
-`.superpowers/evidence/canal-de-recados/prova-pela-tela/`.
+**No CI, só o desligamento pelo `.env` tem spec de tela:** `tests/e2e/recados-desligado-no-servidor.spec.ts` (J79.9). A suíte
+inteira roda com `RECADOS_GERAL=desligado` (`scripts/gerar-env-e2e.sh`), porque com o canal ligado a faixa de estreia entraria em
+toda tela do dono e mudaria o que as outras specs medem. Os outros casos foram **provados pela tela em 2026-12-22**, na bancada
+(`vps-deskvoice`, candidato = `main` + head `bcc6006cbd` do PR #6850), com o servidor nascido com uma chave de teste descartável
+(a chave do `.env` substitui as embutidas) e um receptor HTTP local que registra cada pedido e seus cabeçalhos. A coluna "Hoje"
+diz o resultado visto na data que ela cita e, depois do ponto, o teste de unidade que cobre a regra — que não substitui a prova
+da jornada. **Um caso saiu com defeito, corrigido no mesmo PR (J79.5), um tem uma ressalva de 1 px (J79.11) e um ficou
+incompleto (J79.10, sessão de suporte).** A spec do canal ligado é `tests/e2e/recados-canal-ativo.spec.ts`; ela fica **fora do
+CI**, porque exige o servidor nascido com a chave de teste e a origem local (a receita está no cabeçalho dela, e ela se pula
+sozinha sem as variáveis). Fotos, medidas e roteiros (não versionados): `.superpowers/evidence/canal-de-recados/prova-pela-tela/`.
 
 | Caso | O quê | Prioridade | Esperado | Hoje |
 |---|---|---|---|---|
-| J79.1 | Instalação fresca, sem chave no `.env` | P0 | Nenhuma faixa, nenhum ícone, `/app/settings/recados` mostra a página de não encontrada e o receptor não recebe nada | **provado pela tela** (2026-12-22): sem ícone, faixa nem cartão em 4 telas; página de não encontrada; as cinco rotas 403; 0 pedidos do navegador à API; 0 linhas `RECADOS_*` no banco; a spec dormente passou na bancada (3 de 3) · `lib/recados/busca.test.ts` ("canal dormente"), `app/api/v1/system/recados/route.test.ts` |
+| J79.1 | Instalação fresca, como o produto sai (chaves do mantenedor, origem no GitHub, nada no `.env`) | P0 | A faixa de estreia aparece no topo para quem administra e nada é buscado; "Ver os recados" busca o arquivo publicado e mostra o que a assinatura confirma | **pendente** (a estreia com chave de teste é o J79.2; com as chaves e a origem de verdade ainda não foi vista) · `lib/recados/quem-ve.test.ts` (as chaves embutidas e a impressão digital de cada uma) |
 | J79.2 | Dono abre o sistema com o canal ativo: a faixa de estreia aparece | P1 | Faixa no topo; o receptor continua em 0 acessos | **provado pela tela** (2026-12-22): a faixa empurra o conteúdo (77 px em 1440, 169 px em 390), em 3 telas, claro e escuro; receptor em 0 acessos · `components/recados/FaixaDeRecado.test.tsx` |
 | J79.3 | Estreia com outra faixa do produto no topo (conexão caída) | P1 | A de estreia empilha abaixo dela e o relógio das 24 h começa | **provado pela tela** (2026-12-22): a estreia fica abaixo da faixa de conexão caída (47 + 77 = 124 px em 1440; 113 + 169 = 282 px em 390), o cabeçalho começa depois das duas e `RECADOS_AVISO_EXIBIDO_EM` é gravado; a de segurança também empilha; aviso, oportunidade e contagem esperam e aparecem quando a outra sai · `components/recados/FaixaDeRecado.test.tsx` |
 | J79.4 | "Ver como funciona" e o X da estreia | P1 | Abre a apresentação / fecha; nenhum dos dois faz o receptor contar | **provado pela tela** (2026-12-22): apresentação, "Desligar"/"Desfazer" e o X; receptor em 0 acessos em todos · `components/recados/FaixaDeRecado.test.tsx` |
