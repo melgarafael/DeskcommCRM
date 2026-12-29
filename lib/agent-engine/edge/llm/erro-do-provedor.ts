@@ -41,6 +41,29 @@ export class LlmBudgetExceededError extends Error {
   }
 }
 
+/** O que a tela diz desta parada (Execuções e o teste do agente). */
+export const FRASE_DO_LIMITE_POR_ATENDIMENTO =
+  'A IA parou porque este atendimento chegou ao custo máximo definido no agente. Ajuste o limite em Freios de segurança, na tela do agente.';
+
+/**
+ * O atendimento chegou ao "Custo máximo por atendimento" da versão publicada
+ * (`ai_agent_versions.cost_budget_cents`) sem que o cliente tivesse resposta.
+ *
+ * É um `LlmBudgetExceededError` de propósito: quem já trata teto de gasto — os
+ * classificadores que deixam subir, a escolta que passa a conversa para uma
+ * pessoa, a fila que não re-tenta — trata este igual, sem lista nova a manter.
+ */
+export class LlmTetoDoAtendimentoError extends LlmBudgetExceededError {
+  constructor(
+    readonly gastoCents: number,
+    readonly tetoCents: number,
+  ) {
+    super(
+      `custo máximo por atendimento atingido (${gastoCents.toFixed(2)} de ${tetoCents} centavos de dólar) — a IA parou neste atendimento; ajuste o limite em Freios de segurança, na tela do agente`,
+    );
+  }
+}
+
 /**
  * Endereço próprio escolhido pela ORGANIZAÇÃO + chave da INSTALAÇÃO: a chamada
  * é recusada antes de sair byte (decisão 22-a do dono do produto).
@@ -268,6 +291,9 @@ export function normalizarErroDoProvedor(
   // grafias de fornecedor para reconciliar — há um objeto que nós mesmos
   // construímos. Sem este ramo a tela de Execuções mostraria "Não conseguimos
   // classificar esta falha" no caso mais bem explicado do produto.
+  if (err instanceof LlmTetoDoAtendimentoError) {
+    return { error_code: 'limite_por_atendimento', error_message: redigirMensagem(bruto), http_status: null };
+  }
   if (err instanceof LlmBudgetExceededError) {
     return { error_code: 'orcamento_esgotado', error_message: redigirMensagem(bruto), http_status: null };
   }

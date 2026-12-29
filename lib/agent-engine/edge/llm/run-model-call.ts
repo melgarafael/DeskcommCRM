@@ -42,6 +42,7 @@ import { identificarConteudoBloqueado } from './conteudo-bloqueado';
 import {
   LlmBudgetExceededError,
   LlmEnderecoExigeChaveDaEmpresaError,
+  LlmTetoDoAtendimentoError,
   limitarMensagemDoProvedor,
   normalizarErroDoProvedor,
   redigirSegredoDoProvedor,
@@ -355,6 +356,17 @@ export interface RunModelCallInput {
    * (`agent/parada-apos-envio.ts`) lê o resultado e o argumento de cada envio.
    */
   pararQuando?: StopCondition<ToolSet>;
+  /**
+   * O custo máximo do ATENDIMENTO, em centavos de dólar: o que o job (ou a
+   * prévia) já gravou em `llm_calls` mais o que esta chamada vai gastando. É
+   * conferido antes de sair byte e depois de cada etapa do laço. Modelo sem
+   * preço conhecido não conta — sem número não há o que comparar.
+   *
+   * Ao parar, `jaRespondeu` decide o desfecho: `true` devolve o resultado com
+   * `cortadaPeloTeto`; `false` lança `LlmTetoDoAtendimentoError`, e a escolta do
+   * turno passa a conversa para uma pessoa.
+   */
+  tetoDeCusto?: { centavos: number; jaRespondeu: StopCondition<ToolSet> };
   /** Teto por chamada auxiliar; nunca aumenta o limite configurado pela organização. */
   maxOutputTokens?: number;
   /**
@@ -967,6 +979,36 @@ function acumularUsoDoPasso(uso: UsoDosPassosDaTentativa, passo: PassoDaTentativ
   });
 }
 
+/**
+ * Quanto este atendimento já gastou, somado do que ele gravou em `llm_calls`:
+ * classificadores, compactação e tentativas anteriores do mesmo job entram, sem
+ * contador em memória para se perder numa retomada.
+ *
+ * Falha de leitura não para o atendimento — a mesma régua do orçamento mensal —
+ * e vai para o log.
+ */
+async function gastoDoAtendimento(
+  db: pg.Pool,
+  input: Pick<RunModelCallInput, 'tenantId' | 'jobId' | 'previewRunId'>,
+  log?: Logger,
+): Promise<number> {
+  const [coluna, id] = input.jobId ? ['job_id', input.jobId] : ['preview_run_id', input.previewRunId];
+  if (!id) return 0;
+  try {
+    const { rows } = await db.query<{ gasto: string | number | null }>(
+      `select sum(cost_cents) as gasto from llm_calls where organization_id = $1 and ${coluna} = $2`,
+      [input.tenantId, id],
+    );
+    return Number(rows[0]?.gasto ?? 0);
+  } catch (err) {
+    log?.warn('llm: gasto do atendimento não pôde ser lido — a chamada SEGUE', {
+      organization_id: input.tenantId,
+      ...normalizarErro(err),
+    });
+    return 0;
+  }
+}
+
 export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunModelCallInput, deps: RunModelCallDeps = {}) {
   // O knob do raciocínio da DeepSeek entra pela fábrica: `deepseekThinking` só é
   // lido pela fábrica `deepseek`, então os outros provedores não têm como mudar.
@@ -1151,6 +1193,27 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
     });
   await gateDeOrcamento(config);
 
+  const teto = input.tetoDeCusto;
+  const corte: { gastoCents: number; jaRespondeu: boolean | null } = { gastoCents: 0, jaRespondeu: null };
+  if (teto !== undefined) {
+    corte.gastoCents = await gastoDoAtendimento(db, input, deps.log);
+    if (corte.gastoCents >= teto.centavos) {
+      const erro = new LlmTetoDoAtendimentoError(corte.gastoCents, teto.centavos);
+      await registrarFalha(db, {
+        input,
+        purpose,
+        provider: config.provider,
+        model,
+        origem,
+        latencyMs: 0,
+        erro,
+      }).catch(() => {
+        // Gravar a recusa não pode impedir a recusa.
+      });
+      throw erro;
+    }
+  }
+
   // Disciplina de cache: o prefixo estável org-wide (system do playbook + tools
   // em ordem determinística) ganha os breakpoints AQUI, no seam — call sites
   // passam system/tools crus. Tudo por-lead vive em input.messages, DEPOIS do
@@ -1320,6 +1383,18 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
       ? (cfgUsada.baseUrl ?? undefined)
       : (decisao.baseUrl ?? cfgUsada.baseUrl ?? undefined);
     baseUrlDaChamadaEfetiva = baseUrlDaChamada;
+    const pararNoTeto: StopCondition<ToolSet> = async (estado) => {
+      if (teto === undefined) return false;
+      // O laço já ia parar aqui: não houve corte, e o desfecho é o de sempre.
+      if (input.maxSteps !== undefined && estado.steps.length >= input.maxSteps) return false;
+      if (await input.pararQuando?.(estado)) return false;
+      const { costCents: destaChamada } = await usoRegistravel(cfgUsada, model, baseUrlDaChamada);
+      const gasto = (await gastoDoAtendimento(db, input, deps.log)) + (destaChamada ?? 0);
+      if (gasto < teto.centavos) return false;
+      corte.gastoCents = gasto;
+      corte.jaRespondeu = await teto.jaRespondeu(estado);
+      return true;
+    };
     const opcoesBase = {
       // O 4º argumento só é lido pela fábrica `openrouter`, com o knob ligado. A
       // sessão é um hash — nenhum id de organização sai no corpo — e leva o
@@ -1346,9 +1421,11 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
       stopWhen:
         input.maxSteps === undefined
           ? undefined
-          : input.pararQuando === undefined
-            ? stepCountIs(input.maxSteps)
-            : [stepCountIs(input.maxSteps), input.pararQuando],
+          : [
+              stepCountIs(input.maxSteps),
+              ...(input.pararQuando === undefined ? [] : [input.pararQuando]),
+              ...(teto === undefined ? [] : [pararNoTeto]),
+            ],
       ...cacheDaCauda(cfgUsada.provider, input.maxSteps),
     };
 
@@ -2213,8 +2290,22 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
     });
   }
 
+  // Depois da linha em `llm_calls`: o que foi gasto fica registrado mesmo quando
+  // o atendimento termina aqui.
+  if (teto !== undefined && corte.jaRespondeu !== null) {
+    deps.log?.warn('llm: custo máximo por atendimento atingido — laço interrompido', {
+      organization_id: input.tenantId,
+      purpose,
+      gasto_cents: corte.gastoCents,
+      teto_cents: teto.centavos,
+      cliente_ja_respondido: corte.jaRespondeu,
+    });
+    if (!corte.jaRespondeu) throw new LlmTetoDoAtendimentoError(corte.gastoCents, teto.centavos);
+  }
+
   return {
     result,
+    ...(corte.jaRespondeu === true ? { cortadaPeloTeto: true as const } : {}),
     callId: rows[0]?.id ?? null,
     provider: config.provider,
     model,

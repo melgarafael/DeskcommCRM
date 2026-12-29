@@ -32,6 +32,10 @@ import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
 import { contatoEhPessoal } from "@/lib/inbox/contato-e-pessoal";
 import { logger } from "@/lib/logger";
 import { LlmConteudoBloqueadoError } from "@/lib/agent-engine/edge/llm/conteudo-bloqueado";
+import {
+  FRASE_DO_LIMITE_POR_ATENDIMENTO,
+  LlmTetoDoAtendimentoError,
+} from "@/lib/agent-engine/edge/llm/erro-do-provedor";
 
 /**
  * A frase que a tela diz quando a falha é do PROVEDOR (chave recusada, modelo
@@ -323,6 +327,9 @@ export async function testarVersaoDoAgente(
       // Recusa nossa, com texto próprio e sem detalhe interno — não é caso de
       // banco nem de credencial, e a frase já é a explicação.
       return { ok: false, codigo: "preview_failed", mensagem: err.message, traduzivel: false, status: 422 };
+    }
+    if (err instanceof LlmTetoDoAtendimentoError) {
+      return { ok: false, codigo: "preview_failed", mensagem: FRASE_DO_LIMITE_POR_ATENDIMENTO, traduzivel: true, status: 422 };
     }
     if (falhaDoBanco) {
       // 502, não 422: não há nada para a pessoa corrigir na configuração do

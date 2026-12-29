@@ -95,65 +95,103 @@ function codigoDoErro(valor: unknown): string | undefined {
   return typeof erro === 'string' ? erro : undefined;
 }
 
-export function criarParadaAposEnvioFinal(opcoes: {
+export interface OpcoesDaParada {
   handoffKeywords: readonly string[];
   casoAbertoNesteTurno: () => boolean;
   retornoAgendadoNesteTurno: () => boolean;
-}): StopCondition<ToolSet> {
+}
+
+type Passos = Parameters<StopCondition<ToolSet>>[0]['steps'];
+
+/** Ferramentas que só anotam o turno: depois do envio, não anunciam outra mensagem. */
+const SO_REGISTRO: ReadonlySet<string> = new Set([
+  'update_lead_state',
+  'save_lead_note',
+  'schedule_followup',
+]);
+
+/**
+ * O cliente já tem a resposta deste turno? Sim quando a passagem para uma pessoa
+ * foi feita, ou quando o último passo com algo além de registro enviou mensagem
+ * aceita e nenhum corpo do turno deve uma ação.
+ *
+ * É a leitura do corte pelo custo máximo, que não depende do knob nem da marca
+ * `encerra_turno`. Na dúvida responde `false`: a conversa vai para uma pessoa.
+ */
+export function criarRespostaJaEntregue(opcoes: OpcoesDaParada): StopCondition<ToolSet> {
+  return ({ steps }) => {
+    if (passagemFeita(steps)) return true;
+    const passo = steps.findLast((s) => s.toolCalls.some((c) => !SO_REGISTRO.has(c.toolName)));
+    const envios = passo?.toolCalls.filter((c) => c.toolName === 'send_message') ?? [];
+    const aceitos =
+      passo?.toolResults.filter((r) => r.toolName === 'send_message' && envioAceito(r.output)) ?? [];
+    return envios.length > 0 && aceitos.length === envios.length && !haAcaoPendente(steps, opcoes);
+  };
+}
+
+function passagemFeita(steps: Passos): boolean {
+  return steps.some((s) =>
+    s.toolResults.some(
+      (r) => r.toolName === 'request_human_handoff' && campo(r.output, 'ok') === true,
+    ),
+  );
+}
+
+function envioAceito(output: unknown): boolean {
+  return (
+    campo(output, 'ok') === true &&
+    ENVIO_ACEITO.has(texto(campo(output, 'status'))) &&
+    campo(output, 'aviso') === undefined
+  );
+}
+
+export function criarParadaAposEnvioFinal(opcoes: OpcoesDaParada): StopCondition<ToolSet> {
   return ({ steps }) => {
     const passo = steps.at(-1);
     if (passo === undefined || passo.toolCalls.length === 0) return false;
     // Chamada que lançou ou com argumento inválido não tem resultado: não é envio aceito.
     if (passo.toolResults.length !== passo.toolCalls.length) return false;
     if (!passo.toolCalls.every((c) => c.toolName === 'send_message')) return false;
-    const todosAceitos = passo.toolResults.every(
-      (r) =>
-        campo(r.output, 'ok') === true &&
-        ENVIO_ACEITO.has(texto(campo(r.output, 'status'))) &&
-        campo(r.output, 'aviso') === undefined,
-    );
-    if (!todosAceitos) return false;
+    if (!passo.toolResults.every((r) => envioAceito(r.output))) return false;
     if (!passo.toolResults.some((r) => campo(r.input, 'encerra_turno') === true)) return false;
+    return !haAcaoPendente(steps, opcoes);
+  };
+}
 
-    const humanoAcionado =
-      opcoes.casoAbertoNesteTurno() ||
-      steps.some((s) =>
-        s.toolResults.some(
-          (r) => r.toolName === 'request_human_handoff' && campo(r.output, 'ok') === true,
-        ),
-      );
-    const retornoGarantido = humanoAcionado || opcoes.retornoAgendadoNesteTurno();
-    // #5525 — a promessa de PASSAGEM VETADA também segura o laço. O `casePromiseGate`
-    // barra, com os casos desligados, o aviso de passagem que sairia sem
-    // `request_human_handoff`; o veto devolve o erro ao modelo, mas o envio NÃO conta
-    // como aceito (`ok` é false), e sem esta leitura a trava enxergaria um turno sem
-    // promessa nenhuma e pararia no próximo envio neutro — deixando o modelo sem o
-    // passo em que ele chama a tool. O cliente ficaria com a promessa retida e sem
-    // passagem, que é metade do defeito que o gate veio fechar (a outra metade é a
-    // promessa sair sozinha). Vale só enquanto a passagem não aconteceu.
-    const promessaDePassagemVetada =
-      !humanoAcionado &&
-      steps.some((s) =>
-        s.toolResults.some(
-          (r) =>
-            r.toolName === 'send_message' &&
-            codigoDoErro(r.output) === 'handoff_promise_without_handoff',
-        ),
-      );
-    if (promessaDePassagemVetada) return false;
-    // A trava olha TODO envio que saiu no turno, não só o do último passo: o
-    // modelo manda 2-4 mensagens seguidas, e a promessa feita no passo 1 sem
-    // marca continua devendo a ação quando o passo 2 marca um corpo neutro.
-    return !steps.some((s) =>
+/** A trava: algum corpo do turno anunciou (ou teve vetada) uma ação que ainda falta. */
+function haAcaoPendente(steps: Passos, opcoes: OpcoesDaParada): boolean {
+  const humanoAcionado = opcoes.casoAbertoNesteTurno() || passagemFeita(steps);
+  const retornoGarantido = humanoAcionado || opcoes.retornoAgendadoNesteTurno();
+  // #5525 — a promessa de PASSAGEM VETADA também segura o laço. O `casePromiseGate`
+  // barra, com os casos desligados, o aviso de passagem que sairia sem
+  // `request_human_handoff`; o veto devolve o erro ao modelo, mas o envio NÃO conta
+  // como aceito (`ok` é false), e sem esta leitura a trava enxergaria um turno sem
+  // promessa nenhuma e pararia no próximo envio neutro — deixando o modelo sem o
+  // passo em que ele chama a tool. O cliente ficaria com a promessa retida e sem
+  // passagem, que é metade do defeito que o gate veio fechar (a outra metade é a
+  // promessa sair sozinha). Vale só enquanto a passagem não aconteceu.
+  const promessaDePassagemVetada =
+    !humanoAcionado &&
+    steps.some((s) =>
       s.toolResults.some(
         (r) =>
           r.toolName === 'send_message' &&
-          campo(r.output, 'ok') === true &&
-          envioAnunciaAcaoSeguinte(texto(campo(r.input, 'body')), opcoes.handoffKeywords, {
-            humanoAcionado,
-            retornoGarantido,
-          }),
+          codigoDoErro(r.output) === 'handoff_promise_without_handoff',
       ),
     );
-  };
+  if (promessaDePassagemVetada) return true;
+  // A trava olha TODO envio que saiu no turno, não só o do último passo: o
+  // modelo manda 2-4 mensagens seguidas, e a promessa feita no passo 1 sem
+  // marca continua devendo a ação quando o passo 2 marca um corpo neutro.
+  return steps.some((s) =>
+    s.toolResults.some(
+      (r) =>
+        r.toolName === 'send_message' &&
+        campo(r.output, 'ok') === true &&
+        envioAnunciaAcaoSeguinte(texto(campo(r.input, 'body')), opcoes.handoffKeywords, {
+          humanoAcionado,
+          retornoGarantido,
+        }),
+    ),
+  );
 }

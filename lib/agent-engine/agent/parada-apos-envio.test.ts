@@ -6,6 +6,7 @@ import { createFakeRegistry } from "../edge/llm/providers";
 import {
   CAMPO_ENCERRA_TURNO,
   criarParadaAposEnvioFinal,
+  criarRespostaJaEntregue,
   envioAnunciaAcaoSeguinte,
 } from "./parada-apos-envio";
 
@@ -279,5 +280,35 @@ describe("contrato do AI SDK — stopWhen recebe os steps com input e output", (
 
   it("sem o predicado, o modelo é chamado de novo só para encerrar: 2 chamadas", async () => {
     expect(await rodar(undefined)).toBe(2);
+  });
+});
+
+describe("resposta já entregue — a leitura do corte pelo custo máximo", () => {
+  const entregue = (...passos: ReturnType<typeof passo>[]) =>
+    criarRespostaJaEntregue({
+      handoffKeywords: [],
+      casoAbertoNesteTurno: () => false,
+      retornoAgendadoNesteTurno: () => false,
+    })({ steps: passos as never });
+  const consulta: Chamada = { toolName: "read_lead_note", input: {}, output: { ok: true } };
+  const registro: Chamada = { toolName: "save_lead_note", input: {}, output: { ok: true } };
+  const passagem = (ok: boolean): Chamada => ({ toolName: "request_human_handoff", input: {}, output: { ok } });
+
+  it.each([
+    ["envio aceito, sem a marca `encerra_turno`", [passo([envio(NEUTRO)])]],
+    ["envio aceito seguido só de registro", [passo([envio(NEUTRO)]), passo([registro])]],
+    ["passagem para uma pessoa feita", [passo([passagem(true)])]],
+  ])("sim: %s", (_nome, passos) => {
+    expect(entregue(...passos)).toBe(true);
+  });
+
+  it.each([
+    ["nenhum envio", [passo([consulta])]],
+    ["envio recusado", [passo([envio(NEUTRO, {}, { ok: false })])]],
+    ["consulta depois do envio: a resposta ainda vinha", [passo([envio(NEUTRO)]), passo([consulta])]],
+    ["o envio promete uma pessoa que não foi chamada", [passo([envio(PROMESSA_DE_HUMANO)])]],
+    ["passagem que falhou", [passo([passagem(false)])]],
+  ])("não: %s", (_nome, passos) => {
+    expect(entregue(...passos)).toBe(false);
   });
 });

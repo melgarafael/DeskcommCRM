@@ -105,6 +105,7 @@ import {
 } from '../edge/llm/run-model-call';
 import type { ProviderRegistry } from '../edge/llm/providers';
 import { HANDOFF_REASON_ORCAMENTO } from '../edge/llm/orcamento';
+import { LlmTetoDoAtendimentoError } from '../edge/llm/erro-do-provedor';
 import { bindingOuNulo } from '../edge/llm/binding-do-ponto';
 import { applyLeadStateUpdateAndMirror } from './lead-state-operation';
 import { insertInboxItem } from '../db/repository';
@@ -409,6 +410,12 @@ import {
   ERRO_DA_FALHA_PERMANENTE,
 } from './falha-permanente-de-envio';
 import {
+  ABORTO_POR_CUSTO,
+  avisarCorteDepoisDaResposta,
+  RESUMO_DO_HANDOFF_POR_CUSTO,
+  TITULO_DO_HANDOFF_POR_CUSTO,
+} from './limite-por-atendimento';
+import {
   desfechoSemCandidato,
   previaPedeCorrecaoDoTurnoMudo,
   tetoDePassosAtingido,
@@ -453,6 +460,7 @@ import {
 import {
   CAMPO_ENCERRA_TURNO,
   criarParadaAposEnvioFinal,
+  criarRespostaJaEntregue,
   type ModoDaParada,
 } from './parada-apos-envio';
 import { passarAudioParaEquipe, temAudioSemResposta } from './pausa-por-audio';
@@ -1422,10 +1430,11 @@ export async function comHandoffSeOrcamentoAcabar<T>(
     return await chamada();
   } catch (err) {
     if (!(err instanceof LlmBudgetExceededError)) throw err;
+    const doAtendimento = err instanceof LlmTetoDoAtendimentoError;
     const { avisado } = await abrirHandoffDaIa(ctx, {
       reason: HANDOFF_REASON_ORCAMENTO,
-      titulo: TITULO_DO_HANDOFF_POR_ORCAMENTO,
-      resumo: RESUMO_DO_HANDOFF_POR_ORCAMENTO,
+      titulo: doAtendimento ? TITULO_DO_HANDOFF_POR_CUSTO : TITULO_DO_HANDOFF_POR_ORCAMENTO,
+      resumo: doAtendimento ? RESUMO_DO_HANDOFF_POR_CUSTO : RESUMO_DO_HANDOFF_POR_ORCAMENTO,
       origem: 'teto_de_gasto',
       motivoCodigo: 'orcamento_de_ia',
       motivoDoAviso: 'orcamento_de_ia',
@@ -3005,6 +3014,7 @@ export async function runAgentTurn(
     // do turno: é um turno que não devia acontecer agora, e o motivo fica no
     // registro para quem for ler depois.
     status = e instanceof JobSettledError ? 'aborted' : 'failed';
+    if (e instanceof LlmTetoDoAtendimentoError) desfecho.abortReason = ABORTO_POR_CUSTO;
     throw e;
   } finally {
     await gravarTracoDoTurno(deps.log, pool, {
@@ -8122,14 +8132,29 @@ async function executarTurnoDoAgente(
     // Turno de resposta com o knob em 'on': para depois do envio final declarado,
     // se nenhum corpo anunciar ação que ainda falta. A MESMA regra vale na
     // correção do turno mudo, logo abaixo.
+    const opcoesDaParada = {
+      handoffKeywords: agentConfig?.handoffKeywords ?? [],
+      casoAbertoNesteTurno: () => estadoDoTurno.openedCaseThisTurn,
+      retornoAgendadoNesteTurno: () => estadoDoTurno.followupAgendadoNesteTurno,
+    };
     const paradaAposEnvio =
-      modoDaParada === 'on' && paradaElegivel
-        ? criarParadaAposEnvioFinal({
-            handoffKeywords: agentConfig?.handoffKeywords ?? [],
-            casoAbertoNesteTurno: () => estadoDoTurno.openedCaseThisTurn,
-            retornoAgendadoNesteTurno: () => estadoDoTurno.followupAgendadoNesteTurno,
-          })
-        : null;
+      modoDaParada === 'on' && paradaElegivel ? criarParadaAposEnvioFinal(opcoesDaParada) : null;
+    // O custo máximo por atendimento da versão publicada. Só chama uma pessoa quando
+    // o corte deixaria o cliente sem resposta: turno descartado e veto definitivo já
+    // são o desfecho.
+    const respostaJaEntregue = criarRespostaJaEntregue(opcoesDaParada);
+    const limiteDeCusto =
+      agentConfig?.costBudgetCents === undefined
+        ? {}
+        : {
+            tetoDeCusto: {
+              centavos: agentConfig.costBudgetCents,
+              jaRespondeu: (estado: Parameters<typeof respostaJaEntregue>[0]) =>
+                preview
+                  ? preview.result.candidates.length > 0
+                  : turnoDescartado || vetoIrrevogavel || respostaJaEntregue(estado),
+            },
+          };
     // A apresentação do catálogo é terminal: ela soma à parada do envio final, não a troca.
     const paradaDoLaco =
       preview?.kind === 'assisted'
@@ -8142,6 +8167,18 @@ async function executarTurnoDoAgente(
           : paradaAposEnvio
             ? { pararQuando: paradaAposEnvio }
             : {};
+
+    const registrarCorteDepoisDaResposta = async (): Promise<void> => {
+      if (input.tracoDoTurno !== undefined) input.tracoDoTurno.desfecho.abortReason = ABORTO_POR_CUSTO;
+      // Passada para uma pessoa, a passagem já tem o próprio item na Central.
+      if (preview || passouParaAEquipe || outcomes.length === 0) return;
+      await avisarCorteDepoisDaResposta(pool, {
+        organizationId: tenantId,
+        conversationId: input.conversationId,
+        idioma: idiomaDaOrg,
+        log: runLog,
+      });
+    };
 
     // O modelo decide tools livremente dentro do teto de steps (knob AGENT_MAX_STEPS).
     //
@@ -8173,6 +8210,7 @@ async function executarTurnoDoAgente(
         messages: openingMessages,
         tools,
         maxSteps,
+        ...limiteDeCusto,
         ...paradaDoLaco,
         ...(agentConfig !== null
           ? {
@@ -8183,6 +8221,7 @@ async function executarTurnoDoAgente(
       },
       { registry: deps.registry, log: runLog },
     );
+    if (turn.cortadaPeloTeto) await registrarCorteDepoisDaResposta();
 
     if (apresentacaoEncerrouOTurno()) return;
 
@@ -8389,6 +8428,7 @@ async function executarTurnoDoAgente(
           // Teto em `PASSOS_DA_CORRECAO` (turno-mudo.ts) — o MESMO número mede
           // `tetoNaCorrecao` logo abaixo; dois literais já divergiram (6 aqui, 3 lá).
           maxSteps: Math.min(maxSteps, PASSOS_DA_CORRECAO),
+          ...limiteDeCusto,
           ...paradaDoLaco,
           // Decisão explícita encerra mesmo com parada após envio desligada/shadow.
           pararQuando: (estado) => encerramentoSemResposta.declarado() ||
@@ -8402,6 +8442,7 @@ async function executarTurnoDoAgente(
         },
         { registry: deps.registry, log: runLog },
       );
+      if (correcao.cortadaPeloTeto) await registrarCorteDepoisDaResposta();
       // A correção tem as mesmas ferramentas: se ela apresentou, o turno acabou
       // aqui, e o desfecho de turno mudo logo abaixo não vale para ele.
       if (apresentacaoEncerrouOTurno()) return;
