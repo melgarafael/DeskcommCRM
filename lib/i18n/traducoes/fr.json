@@ -18029,5 +18029,14 @@
   "Canais pausados: {nomes}.": "Canaux en pause : {nomes}.",
   "Há conversas que não aparecem no Inbox por causa da pausa. Nada foi apagado: elas voltam quando o canal for retomado.": "Des conversations n'apparaissent pas dans la boîte de réception à cause de la pause. Rien n'a été supprimé : elles reviennent à la reprise du canal.",
   "Retomar em Conexões": "Reprendre dans Connexions",
-  "Peça a quem administra para retomar o canal em Conexões.": "Demandez à la personne qui administre de reprendre le canal dans Connexions."
+  "Peça a quem administra para retomar o canal em Conexões.": "Demandez à la personne qui administre de reprendre le canal dans Connexions.",
+  "Se não der pelo WhatsApp, avisar por e-mail": "Si WhatsApp n'est pas possible, prévenir par e-mail",
+  "Vale para o contato com e-mail na ficha, quando a empresa não tem número que possa enviar, o contato não tem telefone ou a reserva veio pelo chat do site, que ele já pode ter fechado. Se o chat for o canal escolhido acima, o lembrete sai por ele. O e-mail leva o mesmo texto do lembrete, com a sua marca.": "Vaut pour les contacts ayant un e-mail dans leur fiche, quand l'entreprise n'a pas de numéro pouvant envoyer, que le contact n'a pas de téléphone ou que la réservation vient du chat du site, qu'il a peut-être déjà fermé. Si le chat est le canal choisi ci-dessus, le rappel passe par lui. L'e-mail reprend le texte du rappel, avec votre marque.",
+  "Para usar, configure antes o envio de e-mail desta empresa ou da instalação.": "Pour l'utiliser, configurez d'abord l'envoi d'e-mails de cette entreprise ou de l'installation.",
+  "O lembrete por e-mail não foi enviado": "Le rappel par e-mail n'a pas été envoyé",
+  "O serviço de e-mail recusou o envio, e este lembrete não será tentado de novo. Avise o cliente por outro meio e confira o e-mail da ficha e a configuração de envio.": "Le service d'e-mail a refusé l'envoi et ce rappel ne sera pas retenté. Prévenez le client autrement et vérifiez l'e-mail de la fiche et la configuration d'envoi.",
+  "Lembrete:": "Rappel :",
+  "Lembrete do seu compromisso": "Rappel de votre rendez-vous",
+  "Entrar na reunião": "Rejoindre la réunion",
+  "Você recebe este e-mail porque tem um compromisso marcado conosco.": "Vous recevez cet e-mail parce que vous avez un rendez-vous avec nous."
 }

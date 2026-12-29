@@ -110566,8 +110566,6 @@ begin
 end
 $proposta_do_negocio$;
 
-notify pgrst, 'reload schema';
-
 -- ---- a leitura do atendimento segue quem atende (migration 9826) ----
 -- Espelho de supabase/migrations/20261228210000_9826_leitura_do_atendimento_segue_quem_atende.sql.
 -- A nota, o estado, o retorno agendado, a demanda e a sugestão de dado de um contato são lidos
@@ -110630,5 +110628,15 @@ begin
     public.before_send_traces to service_role;
 end
 $colunas_da_sessao$;
+
+notify pgrst, 'reload schema';
+
+-- ---- o lembrete da agenda por e-mail quando não dá pelo WhatsApp (migration 9800) ----
+-- Espelho EXATO de `supabase/migrations/20261228230000_9800_lembrete_da_agenda_por_email.sql`.
+alter table public.calendar_event_types
+  add column if not exists reminder_email_enabled boolean not null default false;
+
+comment on column public.calendar_event_types.reminder_email_enabled is
+  'true = quando o lembrete não pode sair por mensagem (sem canal que envie, ou contato sem telefone), o cron agenda-reminder o manda ao e-mail do contato, com o mesmo texto. Desligado de fábrica (migration 9800).';
 
 notify pgrst, 'reload schema';
