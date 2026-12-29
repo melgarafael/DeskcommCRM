@@ -2787,6 +2787,7 @@
   "Deixe um limite vazio para não limitar.": "Sınırlamamak için bir sınırı boş bırakın.",
   "Deixe vazio para reservar para o próprio contato. Informe somente pessoas pedidas por ele.": "Boş bırakırsanız rezervasyon kişinin kendisi için yapılır. Yalnızca kişinin istediği kişileri yazın.",
   "Demanda encerrada": "Talep kapatıldı",
+  "Não foi possível ler a demanda.": "Talep okunamadı.",
   "Demanda não encontrada, ou já encerrada.": "Talep bulunamadı veya zaten kapatılmış.",
   "Demanda vigente neste canal": "Bu kanalda geçerli talep",
   "Demandas abertas": "Açık talepler",
