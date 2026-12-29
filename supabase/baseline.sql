@@ -94795,6 +94795,8 @@ grant execute on function public.fn_contact_scope() to authenticated, service_ro
 -- aborta com "infinite recursion detected in policy" e derruba agenda,
 -- relatório por canal e o carimbo de reunião. Chamada só no ramo do `agent` de
 -- empresa com o recorte ligado, nunca na opção desligada.
+-- A carteira também é dono (migration 9829): quem tem o cliente na carteira vê a ficha, e contato
+-- na carteira de alguém não conta como "sem dono". Espelho de supabase/migrations/20261229044416_9829_contato_na_carteira_segue_o_dono.sql.
 create or replace function public.fn_contact_visivel_por_dono(
   p_organization_id uuid,
   p_contact_id uuid,
@@ -94824,6 +94826,12 @@ begin
               and c.contact_id = p_contact_id
               and c.assigned_to_user_id = (select auth.uid())
          )
+      or exists (
+           select 1 from public.contacts k
+            where k.organization_id = p_organization_id
+              and k.id = p_contact_id
+              and k.carteira_user_id = (select auth.uid())
+         )
       or (
            p_created_by_user_id is null
            and not exists (
@@ -94837,6 +94845,12 @@ begin
               where c.organization_id = p_organization_id
                 and c.contact_id = p_contact_id
                 and c.assigned_to_user_id is not null
+           )
+           and not exists (
+             select 1 from public.contacts k
+              where k.organization_id = p_organization_id
+                and k.id = p_contact_id
+                and k.carteira_user_id is not null
            )
          );
 end;
