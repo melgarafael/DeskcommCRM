@@ -11,7 +11,7 @@
  *   - a chamada de OUTRA organização não entra (o painel é por tenant);
  *   - a janela `p_since` corta pela data da chamada;
  *   - o atendimento do WhatsApp, que registra com o id do job e não tem linha em
- *     `ai_agent_runs`, entra na conta (#484, migration 9801);
+ *     `ai_agent_runs`, entra na conta (#484, migration 9830);
  *   - audit de outra `action` não é contado como uso de capacidade.
  *
  * O shape do `metadata` inserido aqui é o que `auditMcpToolCall` escreve — o
