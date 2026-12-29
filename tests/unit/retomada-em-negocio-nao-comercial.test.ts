@@ -75,6 +75,7 @@ function banco(): SupabaseClient {
       in: (c: string, v: unknown[]) => (filtros.push((l) => v.includes(l[c])), q),
       gt: (c: string, v: string) => (filtros.push((l) => String(l[c]) > v), q),
       order: () => q,
+      limit: () => q,
       range: (de: number, ate: number) => ((faixa = [de, ate]), q),
       maybeSingle: async () => ({ data: executar()[0] ?? null, error: null }),
       then: (ok: (r: Resposta) => unknown) => {

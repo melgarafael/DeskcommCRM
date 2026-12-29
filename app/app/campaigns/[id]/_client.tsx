@@ -17,6 +17,7 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { LinkPorPapel } from "@/components/auth/LinkPorPapel";
 import { EstadoDaCampanha } from "@/components/campanhas/EstadoDaCampanha";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -52,6 +53,7 @@ import { AgendarCampanha } from "../_components/AgendarCampanha";
 import { AvisoDeModoDeTeste } from "../_components/AvisoDeModoDeTeste";
 import { ModeloDaCampanhaNoDetalhe } from "../_components/ModeloDaCampanhaNoDetalhe";
 import { JanelaDeEnvio, janelaIncompleta, type HorasDeEnvio } from "../_components/JanelaDeEnvio";
+import { QuandoComecaOEnvio } from "../_components/QuandoComecaOEnvio";
 import {
   VelocidadeDaCampanha,
   minutosParaEnviar,
@@ -245,6 +247,11 @@ export function DetalheDaCampanha({ id }: { id: string }) {
                   "Cancelar é definitivo: quem ainda não recebeu não recebe mais, e a campanha não volta a rodar.",
                 )}
           </p>
+          {/* Com horário editado e não salvo, o aviso acima já manda salvar antes:
+              a previsão falaria das horas antigas. */}
+          {confirmando === "iniciar" && c.channel_session_id && !envioBloqueado && (
+            <QuandoComecaOEnvio campanha={c} />
+          )}
           <div className="flex gap-2">
             <Button
               disabled={acao.isPending || (envioBloqueado && confirmando === "iniciar")}
@@ -417,9 +424,13 @@ export function DetalheDaCampanha({ id }: { id: string }) {
                           ? "O número {numero} desta campanha está em modo de teste: só os números da lista de teste recebem. Libere em Conexões › esse número › “Configurar acesso da IA”."
                           : "Não foi possível verificar o acesso do número {numero}: nenhuma mensagem foi enviada. Confira em Conexões › esse número › “Configurar acesso da IA”.",
                       ).replace("{numero}", nomeDoNumero)}{" "}
-                      <Link href="/app/connections" className="underline">
+                      <LinkPorPapel
+                        href="/app/connections"
+                        className="underline"
+                        semAcesso={t("Peça a quem administra para revisar a situação do número nas conexões.")}
+                      >
                         {t("Abrir Conexões")}
-                      </Link>
+                      </LinkPorPapel>
                     </span>
                   ) : (
                     d.motivo_da_falha && (

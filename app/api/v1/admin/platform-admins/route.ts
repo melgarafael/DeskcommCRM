@@ -13,7 +13,7 @@ import { randomUUID } from "node:crypto";
 // This route is strictly READ-ONLY. POST/PATCH/DELETE return 405 explicitly.
 // ---------------------------------------------------------------------------
 
-const T04_MESSAGE = "platform_admins é gerenciado exclusivamente via DBA (Spec 01 §3.4 T-04)";
+const T04_MESSAGE = "Administradores da plataforma são gerenciados fora do painel, pelo responsável técnico da instalação.";
 
 // ---------------------------------------------------------------------------
 // GET /api/v1/admin/platform-admins

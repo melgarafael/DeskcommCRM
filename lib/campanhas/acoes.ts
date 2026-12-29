@@ -165,7 +165,7 @@ function faltaParaEnviar(c: CampanhaCarregada): Recusa | null {
       ok: false,
       codigo: "campanha_conteudo_invalido",
       mensagem:
-        "Campanha de e-mail ainda não é enviada: esta entrega guarda o assunto, o corpo e o público. O envio entra na fatia seguinte.",
+        "O envio de campanhas de e-mail ainda não está disponível. O assunto, o corpo e o público ficam salvos.",
       status: 422,
     };
   }

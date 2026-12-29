@@ -82,8 +82,10 @@ export const PALAVRA_DE_MENCAO_DESCONHECIDA = "Participante";
  * traduzida. Opcional porque o ingest (que monta a prévia da lista) não conhece
  * idioma de tela; a bolha passa a versão de `t()`.
  *
- * NÃO há degrau com o nome do `group_sender`: ele é quem ESCREVEU a mensagem,
- * não quem foi mencionado, e o payload não traz nome por menção.
+ * NÃO há degrau com o nome do `group_sender` DESTA mensagem: ele é quem ESCREVEU
+ * a mensagem, não quem foi mencionado, e o payload não traz nome por menção. O
+ * nome com que o MENCIONADO já escreveu no grupo (#6944) chega antes, dentro do
+ * `name` da menção (`completarPeloQueOGrupoJaViu`, no ingest e no envio).
  */
 export type ReservaDaMencao = {
   palavraDesconhecida?: string;
@@ -92,7 +94,8 @@ export type ReservaDaMencao = {
 /**
  * A ordem de resolução de UMA menção, e ela é curta de propósito:
  *
- *   1. `name` da própria menção — é o contato do CRM, resolvido no ingest;
+ *   1. `name` da própria menção — o contato do CRM ou, sem ele, o nome com que
+ *      a pessoa já escreveu no grupo, resolvido no ingest e no envio;
  *   2. `palavraDesconhecida` — a palavra do dicionário.
  *
  * O passo 2 é o que faltava: antes, quem não estava no CRM via o LID cru na

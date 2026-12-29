@@ -50,6 +50,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: pushMock, replace: vi.fn(), refresh: vi.fn() }),
 }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useUser: () => ({ id: "eu-1" }),
   useActiveOrg: () => ({ currency: "BRL", country: null }),
   useAuth: () => ({ user: { id: "usuario-eu" } }),
   usePermission: () => true,
