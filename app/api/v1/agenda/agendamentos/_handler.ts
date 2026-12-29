@@ -1,7 +1,7 @@
 import { guardServiceEffect } from "@/lib/atendimento/fronteira-server";
 import { currentExecutionBoundary } from "@/lib/atendimento/fronteira-server";
 import { atualizarFontesDoServico } from "@/lib/agenda/servicos/consulta";
-import { execucaoDoServico, reciboDoServico, rpcDoServico } from "@/lib/agenda/servicos/escrita";
+import { bancoNaoRespondeu, execucaoDoServico, reciboDoServico, rpcDoServico } from "@/lib/agenda/servicos/escrita";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { randomUUID } from "node:crypto";
 import type { Json } from "@/lib/database.types";
@@ -2031,6 +2031,7 @@ async function alteraComRevisao(supabase:SB,ctx:HandlerCtx,id:string,revision:nu
   const {data,error}=await supabase.rpc("fn_appointment_change",{p_org:ctx.organization_id,p_id:id,p_revision:revision,p_patch:{...patch,...(execution ? {_service_execution:execution} : {})}});
   // Preserve upstream PT409 and the backward-compatible 40001 conflict mapping.
   const conflito=error?.code === "PT409" || error?.code === "40001";
+  if (error && bancoNaoRespondeu(error.code)) throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);
   if (error) {
     // Erro nomeado de responsáveis (teto, membro, principal, ocupação, equipe) vence o genérico.
     const nomeado = traduzErroResponsaveis(error, ctx.requestId);

@@ -111,3 +111,16 @@ describe("o ID que a tela mostra encontra a causa no servidor", () => {
     );
   });
 });
+
+describe("resposta que se perdeu não é recusa: a reserva pode ter sido gravada", () => {
+  const status = async (code: string) =>
+    ((await rpcDoServico(bancoQueRecusa("fetch failed", code), ctx, "fn_calendar_service_book", {}).catch((e: unknown) => e)) as ApiError).status;
+
+  it.each(["", "ECONNRESET", "UND_ERR_SOCKET", "08006", "57P01"])("código %s: 500", async (code) => {
+    expect(await status(code)).toBe(500);
+  });
+
+  it.each([["P0001", 422], ["42501", 403], ["PT409", 409], ["PGRST202", 422]])("o banco respondeu %s: %i", async (code, esperado) => {
+    expect(await status(code)).toBe(esperado);
+  });
+});

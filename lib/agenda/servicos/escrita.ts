@@ -54,6 +54,12 @@ export function reciboDoServico(raw: unknown) {
     ...(human === "confirmed" ? { human_confirmed_at: privateRow.service_confirmed_at } : {}) };
 }
 
+/**
+ * O erro não é resposta do banco (SQLSTATE) nem do PostgREST, ou é a conexão que caiu
+ * (08, 57P): a função pode ter gravado. Não é recusa, e não pode sair como 4xx.
+ */
+export const bancoNaoRespondeu = (code: string | undefined): boolean => !/^(?!E|08|57P)[0-9A-Z]{5}$|^PGRST/.test(code ?? "");
+
 export async function rpcDoServico(db: SupabaseClient, ctx: HandlerCtx, name: string, args: Record<string, unknown>, includeActor = true): Promise<unknown> {
   try {
     return await googleRpc(db, name, { p_org: ctx.organization_id, ...(includeActor ? { p_actor: { ...ctx.actor, ...(ctx.sourceJobId ? { native_job: ctx.sourceJobId } : {}) } } : {}), ...args });
@@ -73,6 +79,7 @@ export async function rpcDoServico(db: SupabaseClient, ctx: HandlerCtx, name: st
     // é o que a pessoa consegue relatar. Texto de SQL não vai para a tela —
     // nome de constraint e de tabela não é linguagem de quem marca horário —,
     // então o que não é um código vira o SQLSTATE.
+    if (bancoNaoRespondeu(e.code)) throw new ApiError(500, "internal_error", undefined, ctx.requestId, reason);
     const tecnico = /^[a-z0-9_]{3,64}$/.test(reason) ? reason : (e.code ?? "desconhecido");
     throw new ApiError(e.code === "42501" ? 403 : e.code === "P0002" ? 404 : e.code === "PT409" || e.code === "40001" ? 409 : 422,
       e.code === "42501" ? "forbidden" : e.code === "P0002" ? "not_found" : "validation_failed", undefined, ctx.requestId,
