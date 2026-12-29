@@ -603,8 +603,16 @@ const REGISTRO_UA: RegistroDeEmpresaDoPais = {
  * (material do Уповноважений з прав людини) e conferida em 2026-12-24, por quem
  * contribuiu com este perfil, com o texto oficial em zakon.rada.gov.ua. Não é
  * parecer jurídico: `revisadaPorIa` segue ligada para manter o aviso na tela.
- * Prazo de resposta da lei: até 30 dias corridos, mais curto ou longo do que o
- * interno conforme o calendário — confirmar com quem responde pelo documento.
+ *
+ * Segunda conferência em 2026-12-29, também por IA, ao integrar o perfil. O site
+ * oficial não abriu para a ferramenta; a leitura foi em duas reproduções da lei
+ * (protocol.ua e kodeksy.com.ua), que concordam entre si:
+ *   • art. 8, parte 2, item 3: «на доступ до своїх персональних даних»;
+ *   • art. 8, parte 2, item 4, e art. 16, parte 5: resposta em até 30 dias
+ *     corridos do recebimento, e análise do pedido em até 10 dias úteis;
+ *   • art. 22: a autoridade é o Уповноважений Верховної Ради України з прав людини.
+ * Os prazos do produto (7 e 15 dias úteis) cabem nos 30 dias corridos: quem
+ * prende isso é `tests/unit/prazo-ucraniano-cabe-na-lei.test.ts`.
  */
 const PERFIL_UA: PerfilDoPais = {
   codigo: "UA",

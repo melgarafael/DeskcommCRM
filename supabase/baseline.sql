@@ -108038,16 +108038,20 @@ create unique index if not exists agent_inbox_cliente_sem_resposta_na_queda_aber
 
 -- ---- CNPJ alfanumérico da Receita em normalized_cnpj (migration 9056, #3495) ----
 -- Espelho idempotente da 9056: `update.sh` re-aplica este arquivo sem
--- `ON_ERROR_STOP`, então o `drop ... if exists` vem antes do `add`. O corpo
+-- `ON_ERROR_STOP`, então o `drop` e o `add` vão num bloco só: se o `add` falhar, o
+-- `drop` volta atrás e a tabela não fica sem a regra. O corpo
 -- acima (CREATE TABLE) já nasce com a régua nova; este bloco é a cura para quem
 -- instalou antes da 9056. O porquê está no cabeçalho da migration.
-alter table public.companies
-  drop constraint if exists companies_normalized_cnpj_digits;
-
--- (migration 9800) e o número da empresa ucraniana: ЄДРПОУ (8) ou РНОКПП (10).
-alter table public.companies
-  add constraint companies_normalized_cnpj_digits
-  check (normalized_cnpj is null or normalized_cnpj ~ '^([0-9A-Z]{14}|[0-9]{8}|[0-9]{10})$');
+-- (migration 9832) e o número da empresa ucraniana: ЄДРПОУ (8) ou РНОКПП (10).
+do $companies_normalized_cnpj$
+begin
+  alter table public.companies
+    drop constraint if exists companies_normalized_cnpj_digits;
+  alter table public.companies
+    add constraint companies_normalized_cnpj_digits
+    check (normalized_cnpj is null or normalized_cnpj ~ '^([0-9A-Z]{14}|[0-9]{8}|[0-9]{10})$');
+end
+$companies_normalized_cnpj$;
 
 notify pgrst, 'reload schema';
 
