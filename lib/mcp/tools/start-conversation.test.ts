@@ -21,7 +21,10 @@ vi.mock("@/lib/messaging/open-shared-contact-conversation", () => ({
 vi.mock("@/app/api/v1/messages/_handler", () => ({
   sendMessageHandler: vi.fn(),
 }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => ({})) }));
+vi.mock("@/lib/supabase/admin", async () => {
+  const { bancoDoServidor } = await import("@/tests/helpers/banco-falso-do-status");
+  return { createAdminClient: () => bancoDoServidor() };
+});
 vi.mock("@/lib/messaging/ritmo-do-envio-por-token", () => ({
   depsDoRitmo: vi.fn(async () => ({})),
   segurarEnvioPorToken: vi.fn(async () => null),

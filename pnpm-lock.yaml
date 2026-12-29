@@ -169,8 +169,8 @@ importers:
         specifier: ^0.4.6
         version: 0.4.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       nodemailer:
-        specifier: 10.6.7
-        version: 10.6.7
+        specifier: 11.1.0
+        version: 11.1.0
       oracledb:
         specifier: 26.1.0
         version: 26.1.0
@@ -4615,8 +4615,8 @@ packages:
     resolution: {integrity: sha512-cStaBkGexA4a3nKGgUOEwSMTmRkRtj6KQGFAPpa/erYWTA72Hkc63mAP1pAC+TA96cdXdGbX5mKDojzdqRR1Kg==}
     engines: {node: '>=18'}
 
-  nodemailer@10.6.7:
-    resolution: {integrity: sha512-oM3qCUHeOdWD7Y88IymeI/zl33dbg585hKl49e1inGhb5Z9fSOGSdrXXTCkbw6389t6Dhwf369nyF1z2tGnvLQ==}
+  nodemailer@11.1.0:
+    resolution: {integrity: sha512-Bg69Z1Pb+k6fYoeoyJsNLmRWflW+sINpDq8+Ad5QDyEOT32qk/NpH6elDIqkrcEe7PHLrlRN+RJZp6z0nDFN0w==}
     engines: {node: '>=20.0.0'}
 
   normalize-svg-path@1.1.0:
@@ -10182,7 +10182,7 @@ snapshots:
   node-releases@2.0.71:
     optional: true
 
-  nodemailer@10.6.7: {}
+  nodemailer@11.1.0: {}
 
   normalize-svg-path@1.1.0:
     dependencies:

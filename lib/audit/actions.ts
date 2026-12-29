@@ -1469,6 +1469,8 @@ export const AUDIT_ACTIONS = [
   // A assinatura do emissor (#2066, PR #2079): quem ligou ou desligou o nome de
   // quem fala nas mensagens ao cliente, e com que nome a IA passou a assinar.
   "settings.message_signature_updated",
+  // O aviso ao cliente de quem vai atender (#7065): quem ligou, e com que texto.
+  "settings.attendant_notice_updated",
 
   // A identidade da Página/WABA que a Meta exige no Purchase de clique-para-WhatsApp
   // (#2098): gravada pela tela de Conversões, em `organizations.settings.conversions`.
@@ -2023,6 +2025,10 @@ export const AUDIT_ACTIONS = [
   // destino recebe o id do pedido de origem, nem a origem vê os ids dos
   // derivados.
   "lgpd.derived_requests_created",
+  // O admin da plataforma reenviou o convite do dono pela página da empresa em
+  // `/admin` (#7208). `metadata`: `invite_id`, `email`, `email_dispatched`,
+  // `email_changed` e `revoked_invites`. A emissão segue em `member.invited`.
+  "tenant.owner_invite_resent",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */

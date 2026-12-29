@@ -2,7 +2,7 @@
 import { useActionState } from "react";
 import { acceptInviteAction, type AcceptInviteResult } from "@/app/actions/team/acceptInvite";
 
-export function AcceptInviteForm({ token, label, failureLabel, rateLimitedLabel, pendingLabel, planLimitLabel }: { token: string; label: string; failureLabel: string; rateLimitedLabel: string; pendingLabel: string; planLimitLabel: string }) {
+export function AcceptInviteForm({ token, label, failureLabel, rateLimitedLabel, pendingLabel, planLimitLabel, suspendedLabel }: { token: string; label: string; failureLabel: string; rateLimitedLabel: string; pendingLabel: string; planLimitLabel: string; suspendedLabel: string }) {
   const [result, submit, pending] = useActionState<AcceptInviteResult | null, FormData>(
     async () => acceptInviteAction(token), null,
   );
@@ -14,7 +14,9 @@ export function AcceptInviteForm({ token, label, failureLabel, rateLimitedLabel,
             ? planLimitLabel
             : result.error === "rate_limited"
               ? rateLimitedLabel
-              : failureLabel}
+              : result.error === "empresa_suspensa"
+                ? suspendedLabel
+                : failureLabel}
         </p>
       )}
       <button
