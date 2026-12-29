@@ -28,6 +28,8 @@
   var PREFIXO_TOKEN = "webchat:";
   var ROTA_SESSAO = "/api/v1/webchat/sessao";
   var ROTA_MENSAGENS = "/api/v1/webchat/mensagens";
+  var SCRIPT_DO_DESAFIO = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+  var ACAO_DO_DESAFIO = "webchat";
   var ROTA_EVENTOS = "/api/v1/webchat/eventos";
   var TELEFONE_INTERNACIONAL = /^\+[0-9]{8,15}$/;
   /** DDD (dois dígitos, sem zero) e celular de 9 dígitos com 9 na frente, ou fixo de 8. */
@@ -943,7 +945,89 @@
       estilo(m.estadoEl, { cursor: falhou ? "pointer" : "default" });
     }
 
-    function enviarMensagem(m) {
+    /** Carrega o script do desafio uma vez. Falhou: a próxima tentativa carrega de novo. */
+    function carregarDesafio() {
+      if (janela.turnstile) return Promise.resolve(janela.turnstile);
+      return new Promise(function (resolver, recusar) {
+        var script = doc.createElement("script");
+        script.src = SCRIPT_DO_DESAFIO;
+        script.async = true;
+        script.onload = function () {
+          if (janela.turnstile) resolver(janela.turnstile);
+          else recusar(new Error("desafio"));
+        };
+        script.onerror = function () {
+          script.remove();
+          recusar(new Error("desafio"));
+        };
+        doc.head.appendChild(script);
+      });
+    }
+
+    /** Mostra o desafio acima do campo de texto e entrega o token (de uso único). */
+    function resolverDesafio() {
+      var caixa = criar(doc, "div", null, null);
+      estilo(caixa, { margin: "0 0 .5rem" });
+      ui.rodape.insertBefore(caixa, ui.form);
+      return carregarDesafio()
+        .then(function (turnstile) {
+          return new Promise(function (resolver, recusar) {
+            turnstile.render(caixa, {
+              sitekey: config.chaveDaVerificacao,
+              action: ACAO_DO_DESAFIO,
+              size: "flexible",
+              callback: resolver,
+              "error-callback": function () {
+                recusar(new Error("desafio"));
+                return true;
+              },
+              "timeout-callback": function () {
+                recusar(new Error("desafio"));
+              },
+            });
+          });
+        })
+        .then(
+          function (token) {
+            caixa.remove();
+            return token;
+          },
+          function (erro) {
+            caixa.remove();
+            throw erro;
+          },
+        );
+    }
+
+    /**
+     * O servidor pediu a verificação humana: resolve o desafio e reenvia a MESMA mensagem. O envio
+     * segue travado enquanto isso. Recusa depois de um desafio resolvido não abre outro sozinha.
+     */
+    function verificarEReenviar(m) {
+      estado.enviando = true;
+      m.estado = "enviando";
+      atualizarEstado(m);
+      atualizarControles();
+      mostrarStatus(
+        t("Confirme que você não é um robô para enviar. A verificação é feita pela Cloudflare."),
+      );
+      resolverDesafio().then(
+        function (token) {
+          estado.enviando = false;
+          enviarMensagem(m, token);
+        },
+        function () {
+          estado.enviando = false;
+          m.estado = "falhou";
+          atualizarEstado(m);
+          atualizarControles();
+          estado.ultimaFalha = m;
+          mostrarStatus(t("Não consegui confirmar a verificação. Tente de novo."));
+        },
+      );
+    }
+
+    function enviarMensagem(m, verificacao) {
       if (estado.enviando || estado.encerrado) return;
       estado.enviando = true;
       mostrarStatus("");
@@ -952,6 +1036,7 @@
       atualizarControles();
 
       var corpo = { mensagem_id: m.id, texto: m.texto };
+      if (verificacao) corpo.verificacao = verificacao;
       if (!estado.primeiraEnviada) {
         corpo.aceite = { versao: config.versaoDoAviso };
         if (estado.contato) corpo.contato = estado.contato;
@@ -975,9 +1060,24 @@
             if (estado.ultimaFalha === m) estado.ultimaFalha = null;
             return;
           }
+          var codigo = r.corpo && r.corpo.error && r.corpo.error.code;
+          var pedeVerificacao = r.status === 403 && codigo === "human_verification_required";
+          if (pedeVerificacao && !verificacao && config.chaveDaVerificacao) {
+            verificarEReenviar(m);
+            return;
+          }
           m.estado = "falhou";
           atualizarEstado(m);
           estado.ultimaFalha = m;
+          if (pedeVerificacao) {
+            mostrarStatus(t("Não consegui confirmar a verificação. Tente de novo."));
+            return;
+          }
+          if (r.status === 429 && codigo === "daily_limit_reached") {
+            // Só passa amanhã: não reagenda, ao contrário do limite por minuto abaixo.
+            mostrarStatus(t("Este chat atingiu o limite de mensagens de hoje. Volte amanhã."));
+            return;
+          }
           if (r.status === 401) {
             apagarToken();
             indisponivel();

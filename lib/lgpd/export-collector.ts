@@ -474,7 +474,7 @@ export interface VendaRegistradaRow {
 }
 
 /**
- * Cobrança feita ao titular na conversa (migration 9830). A anonimização apaga
+ * Cobrança feita ao titular na conversa (migration 9837). A anonimização apaga
  * descrição, link e código; valor, situação e datas ficam.
  */
 export interface PagamentoRow {
@@ -2369,7 +2369,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     }
   }
 
-  // Cobranças feitas ao titular — contact_id direto em pagamento_recebimentos (9830).
+  // Cobranças feitas ao titular — contact_id direto em pagamento_recebimentos (9837).
   let pagamentos: PagamentoRow[] = [];
   if (contactId) {
     const { data, error } = await admin

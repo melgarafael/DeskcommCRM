@@ -514,7 +514,7 @@ const PARES: Array<{
     arquivo: "lib/pagamentos/vocabulario.ts",
     simbolo: "SITUACOES_DO_RECEBIMENTO",
   },
-  // Migration 9830 (ADR-0009): a cobrança do cliente final na conversa.
+  // Migration 9837 (ADR-0009): a cobrança do cliente final na conversa.
   {
     tabela: "pagamento_recebimentos",
     coluna: "origem",

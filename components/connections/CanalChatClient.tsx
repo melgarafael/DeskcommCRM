@@ -24,6 +24,7 @@ import { copyToClipboard } from "@/lib/clipboard";
 import { codigoParaColar, linkDireto } from "@/lib/channels/webchat/codigo-para-colar";
 import { paletaDaJanela } from "@/lib/channels/webchat/paleta-da-janela";
 import { TETO_ANONIMO_MAXIMO, TETO_ANONIMO_PADRAO } from "@/lib/channels/teto-do-anonimo";
+import { TETO_DIARIO_MAXIMO, TETO_DIARIO_PADRAO } from "@/lib/channels/webchat/teto-diario";
 import { useT } from "@/hooks/i18n/useT";
 import { escolheAFrente } from "@/lib/branding/contraste";
 
@@ -73,6 +74,8 @@ interface Config {
   /** Teto de respostas da IA para visitante anônimo (`metadata.webchat.teto_anonimo`).
    * 1 a 200; ausente ou inválido cai no padrão 20. */
   teto_anonimo?: number;
+  /** Teto de mensagens por dia da conexão (`metadata.webchat.teto_diario`). Ausente = 1000. */
+  teto_diario?: number;
 }
 
 interface Estado {
@@ -83,6 +86,8 @@ interface Estado {
   public_key: string | null;
   allowed_origins: string[];
   config: Config;
+  /** A instalação aplica os tetos diários (`WEBCHAT_LIMITES_DIARIOS`)? Sem isso, o campo não aparece. */
+  limites_diarios?: boolean;
 }
 
 const buscarEstado = async (): Promise<Estado> => (await apiClient.get<{ data: Estado }>(ROTA)).data;
@@ -288,6 +293,9 @@ function ComConexao({ estado, aoMudar }: { estado: Estado; aoMudar: () => Promis
   const [tetoAnonimo, setTetoAnonimo] = useState(
     tetoPreenchido ? String(estado.config.teto_anonimo) : "",
   );
+  const [tetoDiario, setTetoDiario] = useState(
+    estado.config.teto_diario !== undefined ? String(estado.config.teto_diario) : "",
+  );
 
   // Aparência: campo em branco é "não mudar". Só vai o que foi preenchido.
   const corPreenchida = cor.trim() !== "";
@@ -354,6 +362,15 @@ function ComConexao({ estado, aoMudar }: { estado: Estado; aoMudar: () => Promis
   const tetoValido = tetoBruto === "" || (tetoNumero !== null && tetoNumero >= 1 && tetoNumero <= TETO_ANONIMO_MAXIMO);
   const tetoAtual = tetoPreenchido ? (estado.config.teto_anonimo ?? null) : null;
   const tetoMudou = tetoBruto !== "" && tetoValido && tetoNumero !== tetoAtual;
+
+  // Teto diário: mesma régua do teto do anônimo. Em branco = "não mudar".
+  const diarioBruto = tetoDiario.trim();
+  const diarioNumero = /^[0-9]+$/.test(diarioBruto) ? Number(diarioBruto) : null;
+  const diarioValido =
+    diarioBruto === "" ||
+    (diarioNumero !== null && diarioNumero >= 1 && diarioNumero <= TETO_DIARIO_MAXIMO);
+  const diarioMudou =
+    diarioBruto !== "" && diarioValido && diarioNumero !== (estado.config.teto_diario ?? null);
 
   const listaDominios = linhasDeDominio(dominios);
   const dominiosMudaram = listaDominios.join("\n").toLowerCase() !== estado.allowed_origins.join("\n");
@@ -818,6 +835,48 @@ function ComConexao({ estado, aoMudar }: { estado: Estado; aoMudar: () => Promis
           </Button>
         </div>
       </section>
+
+      {estado.limites_diarios && (
+        <section className="flex flex-col gap-3">
+          <h4 className="text-sm font-medium">{t("Teto de mensagens por dia")}</h4>
+          <p className="text-xs text-muted-foreground">
+            {t(
+              "Soma todos os visitantes. Protege o seu crédito de IA contra robôs: depois desse número, o chat avisa e só volta a receber no dia seguinte.",
+            )}
+          </p>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="canal-chat-teto-diario">{t("Quantas mensagens por dia")}</Label>
+            <div className="flex items-center gap-2">
+              <Input
+                id="canal-chat-teto-diario"
+                type="number"
+                min={1}
+                max={TETO_DIARIO_MAXIMO}
+                value={tetoDiario}
+                placeholder={String(TETO_DIARIO_PADRAO)}
+                onChange={(e) => setTetoDiario(e.target.value)}
+                className="w-24 font-mono"
+              />
+              <span className="text-xs text-muted-foreground">
+                {t("Deixe em branco para não mudar.")}
+              </span>
+            </div>
+            {!diarioValido && (
+              <p role="alert" className="text-xs text-destructive">
+                {t("Use um número inteiro de 1 a 10000.")}
+              </p>
+            )}
+          </div>
+          <div>
+            <Button
+              onClick={() => salvar({ config: { teto_diario: diarioNumero } })}
+              disabled={ocupado || !diarioMudou}
+            >
+              {t("Salvar teto diário")}
+            </Button>
+          </div>
+        </section>
+      )}
 
       <section className="flex flex-col gap-3">
         <h4 className="text-sm font-medium">{t("Domínios permitidos")}</h4>

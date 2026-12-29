@@ -10595,7 +10595,7 @@ alter table public.agent_inbox_items
     -- que nunca sairia. Nasce com `ref_kind='conversation'` (destino clicável) e
     -- dedup por (kind, conversa). Entra NESTA lista (#159, bloco único).
     'followup_descartado',
-    -- (migration 9830) o pagamento do cliente final: pago, a conferir, em dobro,
+    -- (migration 9837) o pagamento do cliente final: pago, a conferir, em dobro,
     -- devolvido, cancelado pelo sistema (ref_kind='pagamento_recebimento'); e a
     -- conta de recebimento que parou ou foi trocada, para quem administra.
     'pagamento_do_cliente',
@@ -98155,7 +98155,7 @@ begin
   -- aniversário (0551): quem o emite é o servidor, na mesma transação que
   -- gravou a nota, e o tipo dispara automação que manda mensagem ao cliente —
   -- então ele não é um pedido que a sessão faz.
-  -- `pagamento.*` entra pela 9830: quem o emite é o servidor, depois de ler a
+  -- `pagamento.*` entra pela 9837: quem o emite é o servidor, depois de ler a
   -- cobrança no gateway — forjado por login, seria "pago" sem dinheiro.
   if auth.uid() is not null and p_event_type in (
     'pagamento.pago','pagamento.a_conferir','pagamento.cancelado',
@@ -102138,8 +102138,112 @@ grant  execute on function public.fn_atrito_metrics(uuid, timestamptz, timestamp
 
 notify pgrst, 'reload schema';
 
--- ---- LGPD da cobrança do cliente final: a função (migration 9830) ----
--- Os gatilhos que a chamam ficam no bloco da 9830, depois das colunas.
+-- ---- o uso das capacidades conta o atendimento real (migration 9830, #484) ----
+-- Espelho de supabase/migrations/20261229050000_9830_uso_das_capacidades_conta_o_atendimento_real.sql.
+-- O turno do WhatsApp registra a chamada com o id do job e não cria linha em
+-- `ai_agent_runs`: ligada só por ali, a conta via apenas os testes. O elo é
+-- `metadata.actor_id`; o antigo segue valendo para registro que só tem ele.
+create or replace function public.fn_agent_tool_usage(
+  p_organization_id uuid,
+  p_agent_id        uuid,
+  p_since           timestamptz
+)
+returns table (
+  tool_name  text,
+  total      bigint,
+  falhas     bigint,
+  em_teste   bigint,
+  ultima_vez timestamptz
+)
+language sql
+stable
+security invoker
+set search_path = public
+as $$
+  select
+    a.metadata->>'tool_name'                                         as tool_name,
+    count(*)::bigint                                                 as total,
+    count(*) filter (where a.metadata->>'success' = 'false')::bigint as falhas,
+    count(*) filter (where r.is_dry_run)::bigint                     as em_teste,
+    max(a.created_at)                                                as ultima_vez
+  from public.api_audit_log a
+  left join public.ai_agent_runs r
+    on  a.request_id      = r.id::text
+    and r.organization_id = p_organization_id
+    and r.agent_id        = p_agent_id
+    and r.started_at     >= p_since - interval '1 hour'
+  where a.organization_id = p_organization_id
+    and a.action          = 'mcp.tool_called'
+    and a.created_at     >= p_since
+    and a.metadata->>'tool_name' is not null
+    and (
+      r.id is not null
+      or (a.metadata->>'actor_type' = 'ai_agent' and a.metadata->>'actor_id' = p_agent_id::text)
+    )
+  group by 1
+$$;
+
+revoke execute on function public.fn_agent_tool_usage(uuid, uuid, timestamptz)
+  from public, anon;
+grant execute on function public.fn_agent_tool_usage(uuid, uuid, timestamptz)
+  to authenticated, service_role;
+
+comment on function public.fn_agent_tool_usage(uuid, uuid, timestamptz) is
+  'Uso das capacidades (tools MCP) de um agente: total, falhas, quantos vieram de execução de teste e a última vez. A chamada é do agente por metadata.actor_id (atendimento, teste e ligação) ou por request_id = ai_agent_runs.id (registros antigos); em_teste vem de ai_agent_runs.is_dry_run.';
+
+create or replace function public.fn_agent_tool_usage_por_termo(
+  p_organization_id uuid,
+  p_agent_id        uuid,
+  p_since           timestamptz
+)
+returns table (
+  tool_name  text,
+  termo      text,
+  total      bigint,
+  falhas     bigint,
+  ultima_vez timestamptz
+)
+language sql
+stable
+security invoker
+set search_path = public
+as $$
+  select
+    a.metadata->>'tool_name'                                         as tool_name,
+    a.metadata->>'termo'                                             as termo,
+    count(*)::bigint                                                 as total,
+    count(*) filter (where a.metadata->>'success' = 'false')::bigint as falhas,
+    max(a.created_at)                                                as ultima_vez
+  from public.api_audit_log a
+  left join public.ai_agent_runs r
+    on  a.request_id      = r.id::text
+    and r.organization_id = p_organization_id
+    and r.agent_id        = p_agent_id
+    and r.started_at     >= p_since - interval '1 hour'
+  where a.organization_id = p_organization_id
+    and a.action          = 'mcp.tool_called'
+    and a.created_at     >= p_since
+    and a.metadata->>'tool_name' is not null
+    and a.metadata->>'termo'     is not null
+    and (
+      r.id is not null
+      or (a.metadata->>'actor_type' = 'ai_agent' and a.metadata->>'actor_id' = p_agent_id::text)
+    )
+  group by 1, 2
+$$;
+
+revoke execute on function public.fn_agent_tool_usage_por_termo(uuid, uuid, timestamptz)
+  from public, anon;
+grant execute on function public.fn_agent_tool_usage_por_termo(uuid, uuid, timestamptz)
+  to authenticated, service_role;
+
+comment on function public.fn_agent_tool_usage_por_termo(uuid, uuid, timestamptz) is
+  'Uso das capacidades (tools MCP) de um agente agrupado POR TERMO declarado pela tool (metadata.termo): total, falhas e a última vez. Mesmo elo com o agente de fn_agent_tool_usage.';
+
+notify pgrst, 'reload schema';
+
+-- ---- LGPD da cobrança do cliente final: a função (migration 9837) ----
+-- Os gatilhos que a chamam ficam no bloco da 9837, depois das colunas.
 create or replace function public.fn_recebimentos_do_contato_redigidos()
 returns trigger
 language plpgsql
@@ -109809,8 +109913,8 @@ do $f$ begin perform public.fn_aplicar_travas_de_suporte(); end $f$;
 
 notify pgrst, 'reload schema';
 
--- ---- cobrança do cliente final na conversa (migration 9830, ADR-0009) ----
--- Espelho de `supabase/migrations/20261229120000_9830_cobranca_na_conversa.sql`.
+-- ---- cobrança do cliente final na conversa (migration 9837, ADR-0009) ----
+-- Espelho de `supabase/migrations/20261229162655_9837_cobranca_na_conversa.sql`.
 --
 -- A sessão segue só lendo (invariante da 9312). O vocabulário tem par no
 -- TypeScript em `lib/pagamentos/vocabulario.ts`.

@@ -303,7 +303,7 @@ begin
   -- aniversário (0551): quem o emite é o servidor, na mesma transação que
   -- gravou a nota, e o tipo dispara automação que manda mensagem ao cliente —
   -- então ele não é um pedido que a sessão faz.
-  -- `pagamento.*` entra pela 9830: quem o emite é o servidor, depois de ler a
+  -- `pagamento.*` entra pela 9837: quem o emite é o servidor, depois de ler a
   -- cobrança no gateway — forjado por login, seria "pago" sem dinheiro.
   if auth.uid() is not null and p_event_type in (
     'pagamento.pago','pagamento.a_conferir','pagamento.cancelado',

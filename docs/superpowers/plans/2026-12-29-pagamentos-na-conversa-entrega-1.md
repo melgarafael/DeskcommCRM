@@ -16,7 +16,7 @@
 
 ## Tarefas
 
-- [ ] **1. Banco e LGPD.** Migration 9830: colunas "1" da §8.3, estados `criando` e `a_conferir`, FK composta da conta, redação ao anonimizar **e** ao apagar o contato, eventos `pagamento.*` reservados ao servidor, avisos `pagamento_do_cliente` e `conta_de_recebimento`. Exportação e cópia do titular no mesmo commit. Teste: `tests/invariants/pagamento-na-conversa-cobranca.test.ts`.
+- [ ] **1. Banco e LGPD.** Migration 9837: colunas "1" da §8.3, estados `criando` e `a_conferir`, FK composta da conta, redação ao anonimizar **e** ao apagar o contato, eventos `pagamento.*` reservados ao servidor, avisos `pagamento_do_cliente` e `conta_de_recebimento`. Exportação e cópia do titular no mesmo commit. Teste: `tests/invariants/pagamento-na-conversa-cobranca.test.ts`.
 - [ ] **2. Conta de recebimento.** `lib/pagamentos/conta.ts` (ler com credencial, conectar, trocar chave, trocar de conta, desconectar, prontidão), rota `/api/v1/pagamentos/conta`, capacidade `recebimento_conectado`.
 - [ ] **3. Desfechos.** `lib/pagamentos/desfecho.ts`: função pura da tabela da §8.3. `lib/pagamentos/conferir.ts`: lê no gateway, aplica por compare-and-set, dispara efeitos.
 - [ ] **4. Criar, entregar e cancelar.** `lib/pagamentos/{cobrar,entregar,cancelar}.ts` e as rotas da pessoa.
