@@ -101,6 +101,7 @@ const SEM_AREA: readonly EntradaSemArea[] = [
   e("conversions"),
   e("ai/followup-flows/[id]/publish"), // publicar e reverter seguem só na tela (#1875)
   e("ai/followup-flows/[id]/rollback"),
+  e("settings/aviso-de-quem-atende"), // liga uma mensagem automática ao cliente (#7065)
 
   // --- 3. LGPD e exportação de dado pessoal.
   e("lgpd"),

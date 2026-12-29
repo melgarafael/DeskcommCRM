@@ -3,13 +3,14 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 import { GET } from "./route";
 
-const { readSettings, rpc } = vi.hoisted(() => ({
+const { readSettings, rpc, quem } = vi.hoisted(() => ({
+  quem: { via: "session", papelDaSessao: "manager" } as { via: string; papelDaSessao?: string },
   readSettings: vi.fn(),
   rpc: vi.fn().mockResolvedValue({ data: null, error: null }),
 }));
 
 vi.mock("@/lib/api/auth-dual", () => ({
-  resolveAuthDual: async () => ({ ok: true, organizationId: "org-a", supabase: { rpc } }),
+  resolveAuthDual: async () => ({ ok: true, organizationId: "org-a", supabase: { rpc }, ...quem }),
   tetoDeEscritaDoToken: async () => null,
 }));
 vi.mock("@/lib/supabase/admin", () => ({
@@ -43,4 +44,38 @@ it.each([
   expect(response.status).toBe(200);
   expect(rpc).toHaveBeenCalledWith("fn_atrito_metrics", expect.objectContaining({ p_abandono_horas: hours }));
   expect((await response.json()).data.regua.abandono_horas).toBe(hours);
+});
+
+it("a data do aviso de passagens sai no fuso da organização", async () => {
+  readSettings.mockResolvedValueOnce({ data: { settings: {}, timezone: "America/Sao_Paulo" }, error: null });
+  // 1h UTC do dia 2 ainda é dia 1 em São Paulo.
+  rpc.mockResolvedValueOnce({
+    data: {
+      escopo: { ate: "2026-09-01T03:00:00+00:00" },
+      cliente: { pedidos_de_humano: 2, passagens_registro_desde: "2026-08-02T01:00:00+00:00" },
+      empresa: {},
+      eficiencia: {},
+    },
+    error: null,
+  });
+  const { data } = await (await request()).json();
+  const medida = data.pares
+    .flatMap((p: { danos: Array<{ chave: string; nota?: string }> }) => p.danos)
+    .find((d: { chave: string }) => d.chave === "pedidos_de_humano");
+  expect(medida.nota).toContain("Contado desde 01/08/2026.");
+});
+
+it.each([
+  { via: "session", papelDaSessao: "agent", modo: undefined, restrita: true },
+  { via: "session", papelDaSessao: "agent", modo: "own", restrita: true },
+  { via: "session", papelDaSessao: "agent", modo: "all", restrita: false },
+  { via: "session", papelDaSessao: "manager", modo: "own", restrita: false },
+  { via: "token", papelDaSessao: undefined, modo: "own", restrita: false },
+])("$via $papelDaSessao, visibilidade $modo: nota de número parcial = $restrita", async (caso) => {
+  Object.assign(quem, { via: caso.via, papelDaSessao: caso.papelDaSessao });
+  readSettings.mockResolvedValueOnce({ data: { settings: { visibility_mode: caso.modo } }, error: null });
+  const { data } = await (await request()).json();
+  const notas = JSON.stringify(data.pares);
+  expect(notas).toContain("Confiança perdida na automação.");
+  expect(notas.includes("O atendente vê só as passagens")).toBe(caso.restrita);
 });

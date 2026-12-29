@@ -73,6 +73,7 @@ import { cn } from "@/lib/utils";
 import { resolveSharedContact } from "@/lib/messaging/contact-card";
 import { BarraDeRecursos } from "@/components/inbox/composer/BarraDeRecursos";
 import {
+  MINIMOS_DA_NOTA,
   rotuloDoPlaceholder,
   useLarguraUtilDoCampo,
 } from "@/components/inbox/composer/rotulo-do-placeholder";
@@ -1563,12 +1564,17 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
             // depois do conserto do layout, a frase quebrava em duas linhas
             // dentro de um campo de uma linha só.
             //
-            // "(só o time vê)" FICA: não é atalho, é consequência. Quem escreve
+            // "só o time vê" FICA, inclusive na versão curta do campo estreito: não é atalho, é consequência. Quem escreve
             // uma nota interna precisa saber que ela não vai para o cliente, e
             // essa informação não pode depender de abrir um diálogo.
             placeholder={
               mode === "note"
-                ? t("Escreva uma nota interna… (só o time vê)")
+                ? rotuloDoPlaceholder(
+                    t("Nota interna · só o time vê"),
+                    t("Só o time vê…"),
+                    larguraUtilDoCampo,
+                    MINIMOS_DA_NOTA,
+                  )
                 : rotuloDoPlaceholder(
                     t("Escreva uma mensagem…"),
                     t("Mensagem…"),
@@ -1590,6 +1596,9 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
               // segunda linha. É este número que entra no `basis-[8.25rem]`.
               "max-h-40 min-h-11 min-w-20 flex-1 resize-none rounded-md border border-input bg-background px-3 py-2 text-base md:text-sm lg:min-h-9",
               "placeholder:text-muted-foreground focus:ring-1 focus:ring-ring focus:outline-hidden",
+              // O campo tem uma linha: tradução mais longa que o português termina
+              // em reticências em vez de quebrar em duas.
+              "placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap",
             )}
             disabled={mode === "note" ? isDisabled : respostaBarrada}
             aria-label={t("Mensagem")}
