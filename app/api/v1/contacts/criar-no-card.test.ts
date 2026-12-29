@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createContactHandler } from "./_handler";
 import { audit } from "@/lib/audit";
-import { ensureConversation, sessaoProntaParaEnvio } from "@/lib/automation/start-conversation";
+import { ensureConversation, escolherSessaoParaEnvio } from "@/lib/automation/start-conversation";
 import { encontrarContatoPorTelefone } from "@/lib/channels/contato-por-telefone";
 vi.mock("@/lib/audit", () => ({ audit: vi.fn() }));
 vi.mock("@/lib/automation/start-conversation", () => ({
   ensureConversation: vi.fn(),
-  sessaoProntaParaEnvio: vi.fn(),
+  escolherSessaoParaEnvio: vi.fn(),
 }));
 vi.mock("@/lib/channels/contato-por-telefone", () => ({ encontrarContatoPorTelefone: vi.fn() }));
 const ctx = {
@@ -32,7 +32,12 @@ describe("criar contato no card", () => {
       phone_number: input.phone_number,
       source: "manual",
     };
-    vi.mocked(sessaoProntaParaEnvio).mockResolvedValue("session-a" as never);
+    vi.mocked(escolherSessaoParaEnvio).mockResolvedValue({
+      id: "session-a",
+      provider: null,
+      todosDesligados: false,
+      atendeuOPedido: true,
+    });
     vi.mocked(ensureConversation).mockResolvedValue("conversation-a" as never);
     const rpc = vi.fn(async (nome: string) =>
       nome === "fn_create_contact_for_lead"

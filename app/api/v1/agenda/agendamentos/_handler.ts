@@ -511,7 +511,6 @@ export async function marcarAgendamentoHandler(
   if (chave === null) return executarCriacaoDeAgendamento(supabase, ctx, input);
 
   const desfecho = await comIdempotencia({
-    db: supabase,
     organizationId: ctx.organization_id,
     endpoint: ENDPOINT_IDEMPOTENCIA_AGENDA,
     chave,
@@ -920,7 +919,6 @@ export async function alterarAgendamentoHandler(
   const chave = ctx.idempotencyKey;
   if (chave === undefined) return executarAlteracaoDeAgendamento(supabase, ctx, input);
   const desfecho = await comIdempotencia({
-    db: supabase,
     organizationId: ctx.organization_id,
     endpoint: ENDPOINT_IDEMPOTENCIA_ALTERACAO,
     chave,

@@ -25,16 +25,19 @@ import { routingConfigSchema } from "@/lib/schemas";
 import { destinoDoHandoffDaOrg } from "@/lib/schemas/routing";
 import { createClient } from "@/lib/supabase/server";
 import { loadChannelRoutingSettings } from "@/lib/routing/channel-policies";
+import { avisoDeQuemAtende } from "@/lib/atendimento/aviso-de-quem-atende";
 import { configAssinatura } from "@/lib/messaging/assinatura";
 import { podeAdministrarEmpresa } from "@/lib/auth/pode-administrar-empresa";
-import { regrasDeCliente, telefoneDeFichaVaziaLigado, nomeInformadoLigado, duplicadosPorNomeLigado, esconderContatosDeOutrosVendedoresLigado } from "@/lib/schemas/settings";
+import { regrasDeCliente, telefoneDeFichaVaziaLigado, nomeInformadoLigado, duplicadosPorNomeLigado, esconderContatosDeOutrosVendedoresLigado, atendenteRemovePessoaSemContatoLigado } from "@/lib/schemas/settings";
 import { AssinaturaForm } from "./_assinatura-form";
+import { AvisoDeQuemAtende } from "./_avisoDeQuemAtende";
 import { ClientePelaVenda } from "./_clientePelaVenda";
 import { ChannelRoutingForm } from "./_channels-form";
 import { AtendimentoForm } from "./_form";
 import { TelefoneDeFichaVazia } from "./_telefoneDeFichaVazia";
 import { NomeInformado } from "./_nomeInformado";
 import { DuplicadosPorNome } from "./_duplicadosPorNome";
+import { AtendenteRemovePessoaSemContato } from "./_atendenteRemovePessoaSemContato";
 import { PesquisaDeSatisfacao } from "./_pesquisaDeSatisfacao";
 import {
   fecharPedidosVencidos,
@@ -81,6 +84,7 @@ export default async function AtendimentoSettingsPage() {
     nome_ia: assinatura.nomeIa,
     por_agente: assinatura.porAgente,
   };
+  const aviso = avisoDeQuemAtende(settings);
   // #2593 — a opção lida pela MESMA régua que o servidor aplica
   // (`telefoneDeFichaVaziaLigado`): a tela não pode mostrar ligado o que o
   // `proporDadoDoContato` lê como desligado.
@@ -103,6 +107,9 @@ export default async function AtendimentoSettingsPage() {
   const satisfacao = lerOpcaoDaSatisfacao(data?.settings);
   const admin = createAdminClient();
   const setoresLigado = await moduloLigado(admin, "setores");
+  // Doc 544 (#6399): a opção só existe para quem tem Empresas e pessoas ligado
+  // nesta empresa, e é lida pela MESMA régua que `pessoa-vazia.ts` aplica.
+  const empresasEPessoasLigado = await moduloLigado(admin, "crm_b2b", activeOrg.orgId);
   // Fila de entrada do número (ADR-0008): o seletor só existe com o módulo
   // ligado e para quem pode defini-la (admin). Sem ele, a tela não manda o
   // campo e a rota preserva a fila que já estava gravada.
@@ -146,6 +153,11 @@ export default async function AtendimentoSettingsPage() {
       />
       <ChannelRoutingForm initial={channels} setores={setores?.data ?? undefined} />
       <AssinaturaForm initial={assinaturaInicial} />
+      <AvisoDeQuemAtende
+        ativo={aviso?.ativo ?? false}
+        texto={aviso?.texto ?? null}
+        podeMudar={podeAdministrarEmpresa(user, activeOrg)}
+      />
       <NomeInformado ligada={nomeInformadoLigado({ crm: settings.crm })} idioma={idioma} podeMudar={podeAdministrarEmpresa(user, activeOrg)} />
       <TelefoneDeFichaVazia
         ligada={telefoneDeFichaVazia}
@@ -163,6 +175,13 @@ export default async function AtendimentoSettingsPage() {
         idioma={idioma}
         podeMudar={podeAdministrarEmpresa(user, activeOrg)}
       />
+      {empresasEPessoasLigado && (
+        <AtendenteRemovePessoaSemContato
+          ligada={atendenteRemovePessoaSemContatoLigado({ crm: settings.crm })}
+          idioma={idioma}
+          podeMudar={podeAdministrarEmpresa(user, activeOrg)}
+        />
+      )}
       <PesquisaDeSatisfacao
         key={activeOrg.orgId}
         ligada={satisfacao.ligado}

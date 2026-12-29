@@ -21,6 +21,8 @@
  *    `periodo_pago_desde` preenchido (a marca de que dinheiro entrou, migration
  *    0679). Teste grátis, atraso e cancelada aparecem na lista com zero — a
  *    pessoa vê a indicação dela sem o sistema prometer o que não entrou.
+ *    O valor é o DO MÊS, o grão do repasse: plano anual rende 1/12 da comissão
+ *    do ano em cada mês em que está pago, senão ela seria devida doze vezes.
  *
  * 4. O PAGAMENTO DA COMISSÃO FICA FORA DO SISTEMA (decisão da #5618, item 4):
  *    aqui se calcula e se mostra o "a receber", nunca se paga. A saída 2 da
@@ -40,6 +42,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { PERCENTUAL_PADRAO_BPS } from "@/lib/cobranca/faixa-da-comissao";
 import { formatadorDeData } from "@/lib/cobranca/fuso";
+import { mesesDoIntervalo } from "@/lib/cobranca/pagamento-manual";
 import { ehOperante, STATUS_OPERANTE } from "@/lib/organizacao/operante";
 import type { createAdminClient } from "@/lib/supabase/admin";
 
@@ -196,8 +199,11 @@ export interface AssinaturaIndicada {
   /** Quando entrou dinheiro pela última vez (migration 0679). `null` = nunca. */
   periodoPagoDesde: string | null;
   plano: string | null;
+  /** O preço cheio do plano: o do ano inteiro, no plano anual. */
   precoCents: number;
   moeda: string;
+  /** `cobranca_planos.intervalo` (`mes` | `ano`). Ausente = mensal. */
+  intervalo?: string | null;
 }
 
 export interface LinhaDaComissao extends AssinaturaIndicada {
@@ -213,13 +219,17 @@ export interface ResumoDaComissao {
   comissaoCents: number;
 }
 
-/** A comissão de UMA assinatura, arredondada no centavo. */
-export function comissaoCents(precoCents: number, bps: number = PERCENTUAL_PADRAO_BPS): number {
+/**
+ * A comissão de UM MÊS de uma assinatura, arredondada no centavo uma vez só.
+ * `meses` é quantos meses o preço cobre (12 no plano anual): doze parcelas
+ * diferem da comissão do ano em no máximo 6 centavos.
+ */
+export function comissaoCents(precoCents: number, bps: number = PERCENTUAL_PADRAO_BPS, meses = 1): number {
   if (!Number.isFinite(precoCents) || precoCents <= 0) return 0;
   // `0` é um percentual válido (comissão de 0%); só ausência/negativo/lixo cai
   // no padrão de 20%. Antes `bps > 0` fazia o 0% da tela virar 20%.
   const pontos = Number.isFinite(bps) && bps >= 0 ? bps : PERCENTUAL_PADRAO_BPS;
-  return Math.round((precoCents * pontos) / 10_000);
+  return Math.round((precoCents * pontos) / (10_000 * meses));
 }
 
 /** As linhas do relatório: toda empresa indicada aparece, só a paga rende. */
@@ -229,7 +239,9 @@ export function linhasDaComissao(
 ): LinhaDaComissao[] {
   return assinaturas.map((a) => {
     const paga = a.estado === "ativa" && a.periodoPagoDesde !== null;
-    return { ...a, paga, comissaoCents: paga ? comissaoCents(a.precoCents, bps) : 0 };
+    // Intervalo que o sistema não conhece não rende: melhor zero à vista que valor inventado.
+    const meses = mesesDoIntervalo(a.intervalo ?? "mes");
+    return { ...a, paga, comissaoCents: paga && meses !== null ? comissaoCents(a.precoCents, bps, meses) : 0 };
   });
 }
 
@@ -280,6 +292,7 @@ interface PlanoCru {
   nome?: string | null;
   preco_cents?: number | null;
   moeda?: string | null;
+  intervalo?: string | null;
 }
 
 interface AssinaturaCrua {
@@ -303,7 +316,7 @@ interface LinhaCrua {
  * resposta continua `cobranca_planos`.
  */
 const COLUNAS_DA_ASSINATURA =
-  "cobranca_assinaturas(estado, periodo_pago_desde, cobranca_planos!cobranca_assinaturas_plano_id_fkey(nome, preco_cents, moeda))";
+  "cobranca_assinaturas(estado, periodo_pago_desde, cobranca_planos!cobranca_assinaturas_plano_id_fkey(nome, preco_cents, moeda, intervalo))";
 
 /**
  * A assinatura da empresa indicada. `organization_id` é a PK de
@@ -325,6 +338,7 @@ function assinaturaDaCrua(crua: LinhaCrua): AssinaturaIndicada | null {
     plano: plano?.nome ?? null,
     precoCents: plano?.preco_cents ?? 0,
     moeda: plano?.moeda ?? "BRL",
+    intervalo: plano?.intervalo,
   };
 }
 

@@ -82,6 +82,8 @@ const FORA_DE_INTERFACE: Record<string, string> = {
   "lib/lgpd/sla-alarm.ts": "alarme por e-mail: mesma fronteira",
   "lib/lgpd/avisos-do-artigo-12.ts":
     "e-mail do art. 12.º: mesma fronteira — a data segue o país do titular (BR/PT), não a interface",
+  "lib/lgpd/aviso-de-recusa-lgpd.ts":
+    "e-mail da recusa pela LGPD: mesma fronteira — a data é a do titular brasileiro, não a interface",
 
   // ─── O PDF de LGPD é documento LEGAL, e fica em português por decisão ───
   //

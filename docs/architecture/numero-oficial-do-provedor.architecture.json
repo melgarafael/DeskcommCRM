@@ -16,7 +16,7 @@
   ],
   "mainPath": ["sonda", "vigia", "motivo", "cartao"],
   "nodes": [
-    { "id": "sonda", "lane": "provedor", "col": 1, "type": "external", "label": "GET /v1/accounts/{id}/health — inboundWebhookSubscribed, messagingRestriction" },
+    { "id": "sonda", "lane": "provedor", "col": 1, "type": "external", "label": "POST /v2/accounts/{id}/health-checks — inboundWebhookSubscribed, messagingRestriction" },
     { "id": "vigia", "lane": "servidor", "col": 2, "type": "worker", "label": "cron channel-health → checkHealth (WORKING com o defeito no detalhe)" },
     { "id": "motivo", "lane": "banco", "col": 3, "type": "database", "label": "channel_sessions.status_reason — numero_nao_recebe_mensagens / envio_restrito_<código>" },
     { "id": "aviso", "lane": "banco", "col": 3, "type": "database", "label": "agent_inbox_items channel_number_alert (episódio em channel_session_health)" },
@@ -31,7 +31,7 @@
     { "id": "pino", "lane": "barramento", "col": 3, "type": "queue", "label": "message.location_retry_requested — só sem coordenadas, 5 s depois" },
     { "id": "mensagem", "lane": "banco", "col": 3, "type": "database", "label": "messages type location (link + endereço aproximado)" },
     { "id": "regras", "lane": "operador", "col": 4, "type": "frontend", "label": "Conversões: etapa → LeadSubmitted, QualifiedLead, InitiateCheckout, AddToCart, ViewContent" },
-    { "id": "conversao", "lane": "provedor", "col": 1, "type": "external", "label": "POST /v1/whatsapp/conversions" }
+    { "id": "conversao", "lane": "provedor", "col": 1, "type": "external", "label": "POST /v2/tracking/conversions" }
   ],
   "edges": [
     { "id": "e1", "from": "vigia", "to": "sonda", "label": "pergunta a cada 5 min" },

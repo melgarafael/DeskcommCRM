@@ -36,6 +36,8 @@ const CONV_B = "bbbbbbbb-1111-4000-8000-000000000002";
 const USER = "aaaaaaaa-3333-4000-8000-000000000003";
 const CHAVE = "aaaaaaaa-2222-4000-8000-000000000010";
 
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => clienteFake([]) }));
+
 type Linha = Record<string, unknown>;
 
 let drafts: Linha[] = [];

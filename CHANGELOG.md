@@ -8,6 +8,200 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [1.179.0] — 2026-12-29
+
+### ⚠️ Requer atenção
+
+- **O formulário do site pode registrar a resposta do contato sobre ser contatado** Isto é para quem recebe formulários do Respondi numa fonte de Webhooks **sem** assinatura (na tela da fonte, a seção "Assinatura (HMAC)" mostra "Desligada"). Até esta versão, o "sim" do formulário gravava a autorização de marketing na ficha e liberava o contato para a IA. Depois do update, isso para: o negócio continua sendo criado com todas as respostas, mas o contato não fica autorizado para a IA nem ganha a autorização de marketing por esse envio.
+
+  Não basta ligar a assinatura na fonte. O Respondi só deixa cadastrar o endereço do webhook, sem cabeçalho nem assinatura própria, e uma fonte com assinatura recusa todo envio que chega sem ela. Se você ligar a assinatura e apontar o Respondi direto para cá, os leads deixam de entrar.
+
+  O caminho que funciona é pôr um intermediário que assina, como o n8n ou o Make (o Respondi tem guia para os dois na central de ajuda dele):
+
+  1. Na tela da fonte, em "Assinatura (HMAC)", clique em "Gerar segredo" e guarde o segredo. Ele só aparece uma vez.
+  2. No n8n ou no Make, crie um fluxo que recebe o webhook do Respondi e cole o endereço desse fluxo no Respondi, no lugar do endereço desta fonte.
+  3. No mesmo fluxo, reenvie o corpo que o Respondi mandou, sem mudar nada, por POST para o endereço desta fonte, com `Content-Type: application/json` e o cabeçalho `x-deskcomm-signature`. O valor é o HMAC-SHA256 do corpo exato que vai ser enviado, em hexadecimal, calculado com o segredo do passo 1. Se o corpo for alterado depois da conta, até um espaço, o envio é recusado.
+  4. Envie uma resposta de teste no Respondi e confira em "Leads recebidos" que ela entrou e que a ficha do contato mostra a autorização.
+
+  A opção "Autorizar IA para leads deste formulário" não resolve sozinha. Ela também exige a fonte assinada e, ligada, só autoriza a IA quando o envio traz o campo próprio de aceite do atendimento automatizado, que o Respondi não manda. O contrato dela está em `docs/webhooks/autorizacao-ia-formulario.md`.
+
+  Quem não fizer nada continua recebendo os leads do Respondi, mas os contatos novos não são atendidos pela IA nos canais que só atendem contatos autorizados, e a ficha não mostra a autorização de marketing deles. Quem não usa o Respondi, ou já recebe por fonte assinada, não precisa fazer nada.
+- **Desmarcar um contato pessoal passa a ser só pela tela** Se alguma integração sua desmarca contatos pessoais pela API (`DELETE /api/v1/contacts/{id}/personal`), passe esse passo para um gerente ou administrador, na ficha do contato. Quem não usa isso não precisa fazer nada.
+
+### Adicionado
+
+- **O formulário do site pode registrar a resposta do contato sobre ser contatado** Quem capta lead pelo formulário do próprio site pela entrada automática genérica passa a poder registrar, na ficha do contato, a resposta da pessoa sobre receber contato. Na configuração da fonte, o mapa de campos (`field_map`) aceita a lista `consent` com o nome do campo do formulário que traz a resposta, do mesmo jeito que já declara os campos de nome, telefone e e-mail.
+
+  A régua é a mesma para esse formulário e para o formato Respondi. Um "não" (`false`, `não`, `0`, `off`, entre as respostas reconhecidas) grava a recusa de marketing, venha de qualquer fonte. Um "sim" (`true`, `sim`, `aceito`, `1`, `on`, entre outras) grava a autorização só quando a fonte tem chave de assinatura configurada, a mesma exigência que já vale para o formulário autorizar o atendimento por IA. Formulário que posta direto do navegador não assina, e nele o "sim" continua só nos campos do negócio (no Respondi, em `consent_marketing_status`). No contato que já existia, só a parte de marketing muda: no Respondi, as respostas sobre comunicação transacional (`transactional`) e perfilamento (`profiling`) que o contato já tinha passam a ser mantidas. E um "sim" não desfaz uma recusa de marketing registrada antes. Campo ausente ou fonte sem `field_map.consent` não gravam nada.
+
+  A mesma exigência vale para o envio no formato Respondi autorizar o atendimento por IA: só de fonte com chave de assinatura configurada, e nunca para quem recusou o atendimento automatizado.
+
+  A mudança de consentimento feita por um envio de formulário passa a ficar na auditoria (`lgpd.consent_changed`), e a recusa vinda da entrada genérica aparece na linha do tempo do negócio, como a do Respondi.
+
+  Contribuição de @webtecnica (#6687), a partir do pedido de @edgariamaguti na #6607.
+
+- **No Brasil, recusar um pedido LGPD também avisa o titular, com o motivo** Quando quem administra uma empresa no Brasil recusa um pedido sobre dados pessoais, o titular passa a receber um e-mail com o motivo escrito na recusa, como pede a LGPD (art. 18, § 4º). O texto é em português do Brasil, cita esse artigo e não promete prazo nem adiamento. Antes, só empresas fora do Brasil avisavam o titular, e no Brasil o motivo ficava só na auditoria. Isso agora vale para todos os países, e a janela de recusa diz que o motivo vai ao titular.
+
+  O aviso só sai quando o pedido tem e-mail do titular e a instalação tem envio de e-mail configurado. Nos outros casos a recusa vale do mesmo jeito, e a tela diz por que o aviso não saiu. Se a sua integração chama `POST /api/v1/lgpd/requests/{id}/refuse`, a resposta deixa de trazer `aviso.causa = "so_fora_do_brasil"`: no Brasil ela traz agora `aviso.enviado = true` ou as mesmas causas de fora do Brasil (`sem_email`, `email_nao_configurado`, `falha_envio`).
+
+  Nada a fazer na atualização.
+
+  Construído sobre o aviso de recusa de @webtecnica (#6749).
+
+- **A Agenda permite corrigir o intervalo entre horários disponíveis** Nas configurações dos tipos de agendamento, é possível ver e alterar de quanto em quanto tempo um horário é oferecido. Deixe o campo em branco para voltar a usar a duração do atendimento como intervalo. A API de tipos também lê, grava e limpa esse valor.
+
+  Contribuição de @samirhvbr (#7173), a partir do relato de @atendemy na #6177.
+
+- **Responder citando o aviso de caso passa a valer também em conexão Zernio** Quem recebe o aviso de caso por um número conectado via Zernio pode agora responder citando a mensagem do aviso e escrevendo só a orientação, como já acontecia no WAHA: sem copiar código nenhum. Para perguntar algo ao cliente, a resposta começa com `?` ou `PERGUNTAR`. O aviso enviado por essas conexões passa a ensinar o gesto. Os comandos `RESPONDER` e `PERGUNTAR` com o código continuam valendo, e nada muda no Meta Cloud direto, que segue pedindo o comando.
+
+  Primeira contribuição de @AbreuMaycon (#7249), a partir do pedido de @franklinferre na #5257. Boas-vindas!
+
+- **O cliente pode ser avisado de quem vai atender quando alguém assume a conversa** Em Configurações › Atendimento há uma opção nova, desligada de fábrica: "Avisar o cliente quem vai atender". Ligada, o cliente recebe uma frase escrita pela empresa, como "Você será atendido por Ana.", quando alguém clica em Assumir ou recebe a conversa por transferência. A frase sai uma vez por atendente em cada atendimento. Não sai em grupos, nem quando a conversa é assumida por já ter sido respondida, nem quando o cliente não escreve há mais de 24 horas. Na transferência, também não sai fora do horário de envio do número. Se o aviso não puder ser enviado, assumir e transferir continuam funcionando.
+
+  Contribuição de @tdressano (#7085, a partir da #7065).
+
+### Alterado
+
+- **Desmarcar um contato pessoal passa a ser só pela tela** Tirar a marca de contato pessoal fica com uma pessoa, pela tela do CRM: quem marcou ou, quando a ficha está sem dono, um gerente ou administrador. Pela API, um token de integração ou de módulo continua podendo marcar um contato como pessoal. Ao tentar desmarcar, recebe 403, agora também na ficha sem dono.
+
+### Corrigido
+
+- **Funil e card do negócio em português de Portugal** Com o idioma em português (Portugal), o funil, o card e a edição do negócio, os
+  anexos e as vendas do negócio diziam «contato», «Registrar venda», «Fechamento
+  previsto», «Carregando…» e «arquivos». Agora dizem «contacto», «Registar venda»,
+  «Data prevista de fecho», «A carregar…» e «ficheiros», com 38 entradas novas em
+  `pt-PT.json`. O resto destas telas já se lia igual nos dois portugueses.
+  Os avisos de carregar e guardar mudam em todas as telas.
+
+  Primeira contribuição de @YuranStephan (#7152), a partir do pedido de @julioptdev na #6017. Boas-vindas!
+
+- **Salvar ou excluir um plano de tarefas não apaga mais o plano de outra pessoa** Em Tarefas › Planos, quem estava com a tela aberta e salvava ou excluía um plano apagava, sem aviso, os planos que outra pessoa tinha criado ou alterado nesse meio-tempo. Agora a tela lê a lista atual antes de gravar e muda só o plano pedido. Se o plano que você está editando já tiver sido excluído, a tela avisa e não grava nada, em vez de trazê-lo de volta.
+
+  Primeira contribuição de @diegoeduardo-dev (#7122), a partir do relato de @hudson-souza-mkt na #7067. Boas-vindas!
+
+- **No celular, os botões das janelas deixam de ficar colados** Ao abrir uma janela pelo celular, como a de excluir empresa ou a de nova tarefa, os botões do rodapé ficavam empilhados e encostados um no outro, e era fácil tocar em "Excluir" querendo "Cancelar". Agora há um espaço entre eles. No computador nada muda.
+
+  Contribuição de @diegoeduardo-dev (#7125), a partir do relato de @hudson-souza-mkt na #7072.
+
+- **Em Pessoas, clicar no rótulo do formulário "Nova pessoa" leva ao campo** No formulário "Nova pessoa", clicar em "Nome completo" ou em "E-mail" agora
+  coloca o cursor no campo certo, e leitores de tela anunciam o nome de cada um.
+
+  Primeira contribuição de @mna712 (#7176, a partir da #7089). Boas-vindas!
+
+- **Raio-X de UTMs e cliques em inglês usa texto em inglês** Em Configurações › Conversões, com o painel em inglês, o quadro «Raio-X de UTMs
+  e cliques» mostrava em português o título, a descrição, o alerta de anúncio sem
+  sufixo de URL, os motivos de cada lead e as etiquetas do semáforo, por falta das
+  entradas no catálogo `en.json`. Foram adicionadas as 15 traduções;
+  `utm_campaign`, `campaignid`, `gclid`, `fbclid`/`fbc` e `google_customer_id`
+  ficam como estão.
+
+  Contribuição de @YuranStephan (#7150, a partir da #7138).
+
+- **No roteador de IA, clicar no nome de um campo da intenção leva ao campo** No editor do roteador de IA, os nomes "Nome da intenção" e "Quando escolher
+  esta intenção" agora estão ligados aos seus campos: clicar no nome põe o
+  cursor no campo daquela intenção, e o leitor de tela anuncia o campo pelo
+  nome. Salvar o roteador continua igual.
+
+  Primeira contribuição de @JayChauhan2 (#7159, a partir da #7148). Boas-vindas!
+
+- **No editor do agente de voz, clicar no nome de um campo leva ao campo** No editor de um agente de voz, os nomes "Trechos buscados", "Limiar de semelhança" e "Velocidade da fala" agora estão ligados aos seus campos: clicar no nome põe o cursor no campo, e o leitor de tela anuncia o campo pelo nome. Salvar o agente continua igual.
+
+  Contribuição de @JayChauhan2 (#7154, a partir da #7149).
+
+- **Acompanhar uma empresa-cliente não tira mais os avisos do seu aparelho** Quem iniciava o acompanhamento de uma empresa com o Push ligado deixava de receber avisos da própria empresa naquele aparelho, sem nada na tela. Agora o acompanhamento não mexe na inscrição, e o aparelho que já tinha ficado preso volta sozinho na próxima vez que o CRM for aberto fora do acompanhamento.
+
+  Contribuição de @rohecher (#7207, a partir da #7206), o primeiro PR depois do relato na #7201. Boas-vindas!
+
+- **Com o painel em inglês, o cartão de nova tag aparece em inglês** Em Configurações › Tags, o botão «Nova tag», os textos do cartão que ele abre e o aviso de tag criada agora aparecem em inglês para quem usa a tela em EN.
+
+  Primeira contribuição de @joshsegatt (#7234, a partir da #7229). Boas-vindas!
+
+- **A janela de detalhes da empresa na Prospecção aparece em inglês** Na Prospecção com o painel em inglês, o título da janela de detalhes da empresa, a explicação de onde sai o texto da prévia, o botão de aprovar e os avisos da aprovação apareciam em português por falta das entradas no catálogo `en.json`. Foram adicionadas as seis traduções.
+
+  Primeira contribuição de @mentallyunstable-lab (#7241, a partir da #7237). Boas-vindas!
+
+- **A conversa vinculada a um horário é sempre uma que a pessoa enxerga** Quando o link da agenda traz uma conversa que não está mais ao alcance de quem marca, ela não fica vinculada, e o contato continua escolhido.
+
+- **Fechar a marcação aberta pela conversa volta para a conversa** Quem clicava em "Marcar compromisso" numa conversa marcava e fechava o painel ficava na Agenda. Agora volta para a conversa. Quem fecha sem marcar, ou abre pela própria Agenda, continua nela.
+
+  Contribuição de @xofrd (#7217).
+
+- **Comandas avisa quando não consegue consultar os atendimentos pendentes** Se a consulta de Atendimentos sem comanda falhar, a tela mantém a seção visível com um aviso e um botão para tentar novamente. Assim, quem fatura consegue distinguir uma falha de consulta de uma fila vazia.
+
+  Contribuição de @samirhvbr (#7222).
+
+- **Dados externos indicam o teste em andamento em cada conexão** Ao testar mais de uma conexão, cada botão continua ocupado até o resultado daquela conexão. Isso evita iniciar outro teste da mesma conexão por engano.
+
+  Contribuição de @samirhvbr (#7233).
+
+- **Cadastro de empresas respeita o CNPJ que você está digitando** Se você alterar o CNPJ enquanto aguarda a consulta, a resposta antiga fica descartada. Se a consulta falhar, o formulário mantém o que você digitou e permite tentar novamente.
+
+  Contribuição de @samirhvbr (#7248).
+
+- **Inbox conta a Fila sem refazer a mesma pergunta para cada conversa** O Inbox passa a perguntar se um número tem agente de IA no ar uma única vez por consulta, em vez de repetir a pergunta para cada conversa. As abas e os contadores mostram os mesmos números de antes, e as regras de quem atende continuam as mesmas. Numa instalação com cerca de 1.250 conversas, a contagem da Fila levava mais de meio segundo no banco a cada abertura do Inbox.
+
+  Contribuição de @rrfj10 (#6891, a partir da #2739).
+
+- **A importação de negócios pela API aponta a linha certa quando a planilha tem linha em branco** Quem envia a planilha de negócios direto para a API (`/api/v1/leads/import`) recebia os erros com o número de uma linha anterior à que precisava de correção, quando havia linha em branco no começo ou no meio. Agora o número é o mesmo que aparece no arquivo. A tela Funil › Importar planilha já mostrava o número certo, e o que entra no funil não muda.
+
+  Primeira contribuição de @muhammadsubhan1212 (#7144, a partir da #7135). Boas-vindas!
+
+- **A menção em grupo mostra o nome de quem já escreveu no grupo** Quando alguém marca outra pessoa num grupo, a mensagem mostrava "`@Participante`"
+  sempre que a pessoa marcada não era um contato do CRM com nome, mesmo que ela
+  escrevesse no mesmo grupo todos os dias. Agora, se o contato não resolve, a menção
+  usa o nome de perfil com que essa pessoa escreveu no grupo nos últimos 90 dias.
+  Vale para a mensagem recebida e para a mensagem que você envia com menção, que
+  passam a mostrar o mesmo nome. O nome do contato do CRM vem primeiro sempre que dá
+  para ligar a pessoa marcada ao contato: pelo identificador do WhatsApp gravado no
+  contato, ou pelo telefone com que ela escreveu no grupo, quando o WhatsApp informa
+  esse telefone. Um nome de perfil só com pontuação (como ".") não é usado.
+
+  Vale para as mensagens que chegarem ou saírem depois da atualização. Você não
+  precisa fazer nada.
+
+  Contribuição de @guilhermeaa91-projects (#7244, a partir da #6944).
+
+- **Passagens para pessoa são contadas do mesmo jeito em todas as telas** Quem opera a instalação não precisa fazer nada.
+
+  As telas Uso de IA, Evolução da IA e Desempenho (quadro Atrito) contavam de jeitos diferentes quantas vezes a IA passou a conversa para uma pessoa. Agora as três usam a mesma conta: cada passagem registrada conta uma vez, e a mesma conversa pode ter mais de uma.
+
+  Uso de IA e Evolução mostram uma taxa sobre as mensagens recebidas; o Atrito mostra o total. No Desempenho, o dia vira no horário da empresa, então as mesmas datas podem ter pequenas diferenças.
+
+  **O número pode mudar em relação ao que a tela mostrava, inclusive em períodos passados.** A Evolução somava o aviso da Central com o evento interno e podia contar a mesma passagem duas vezes. O Atrito deixava de fora a passagem de contato sem negócio. O Uso não contava as que só tinham gerado aviso. O atendimento não mudou; mudou a contagem.
+
+  A conta vale desde que a sua instalação passou a registrar cada passagem. Se o período escolhido começa antes disso, Uso de IA e Evolução mostram um traço no lugar da taxa e dizem a partir de que dia escolher; o Atrito mostra o total contado desde aquele dia. Se o período inteiro é anterior, as três mostram um traço.
+
+  No Atrito, o atendente que não vê todas as conversas da empresa lê, ao lado do número, que ele conta só as passagens das conversas que pode ver.
+
+  Nas três telas, a passagem de um contato marcado como pessoal conta só para quem o marcou. Por isso, duas pessoas podem ver números diferentes no mesmo período. Se quem marcou saiu da equipe, ela não conta para ninguém na tela, até que a gestão assuma ou desmarque o contato. A leitura por token de API conta todas.
+
+  No celular, o campo "Até" da tela Evolução não sai mais da tela.
+
+- **A restauração protege as sessões do WhatsApp quando o arquivo está vazio** Se o backup trouxer um arquivo de sessões vazio, a restauração para antes de alterar o banco ou apagar as sessões atuais. A mensagem indica qual arquivo substituir ou retirar da pasta para manter o pareamento atual.
+
+  Contribuição de @volkan-creator (#7183).
+
+- **O CRM não sugere mais retomar contato com negócio marcado como não comercial** Um negócio que a equipe marcou como golpe ou spam saía do Radar, mas o card dele no quadro ainda recebia «Retomar contato?», e aceitar agendava um retorno para aquele contato. Agora ele não recebe a sugestão, e marcar o negócio encerra a que já estava no card. Se a marcação for desfeita, o negócio volta a ser acompanhado.
+
+  Contribuição de @davidcelekli (#7119).
+
+- **Serviços preservam o rascunho quando a leitura da lista falha** Se a próxima página ou a atualização da lista falhar, os serviços carregados e o formulário aberto continuam na tela. O aviso permite repetir a leitura que falhou.
+
+  Contribuição de @samirhvbr (#7231).
+
+- **Volumes e invocações de IA na página do tenant seguem o idioma do painel** Com o painel em inglês, os cartões de volume e o total de invocações de IA na
+  página do tenant apareciam no formato brasileiro (por exemplo, «1.234»). Agora
+  eles seguem o idioma do painel («1,234» em inglês, sem mudar nada em português).
+  Nada a fazer do seu lado.
+
+  Primeira contribuição de @Santosh-gautam (#7213, a partir da #7197). Boas-vindas!
+
+- **A tabela de uso por tenant mostra os números no idioma do painel** No painel em inglês, a tabela agora mostra 1,234 mensagens em vez de 1.234.
+  A mesma regra vale para conversas, invocações de IA e tokens. Em português
+  do Brasil, a tabela continua mostrando 1.234.
+
+  Primeira contribuição de @Ayoub-MO (#7219, a partir da #7196). Boas-vindas!
+
 ## [1.178.0] — 2026-12-28
 
 ### Adicionado
@@ -26419,7 +26613,8 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.178.0...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.179.0...HEAD
+[1.179.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.178.0...v1.179.0
 [1.178.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.177.0...v1.178.0
 [1.177.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.176.0...v1.177.0
 [1.176.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.175.0...v1.176.0

@@ -54,6 +54,8 @@ const RECUSA_DO_BANCO = {
 
 interface Estado {
   updates: Array<Record<string, unknown>>;
+  /** O que a linha do negócio tem de diferente do card aberto e sem motivo. */
+  lead?: { status?: string; stage_id?: string; lost_reason?: string | null };
 }
 
 function stub(estado: Estado) {
@@ -72,6 +74,7 @@ function stub(estado: Estado) {
               lost_reason: null,
               updated_at: UPDATED_AT,
               contact_id: "66666666-6666-4666-8666-666666666666",
+              ...estado.lead,
             },
             error: null,
           };
@@ -99,11 +102,14 @@ function stub(estado: Estado) {
         // devolve o MESMO 422 que a decisão, então os dois caminhos chegavam à
         // mesma saída e o caso ficava verde com a decisão sabotada. Ramo
         // redundante não distingue conserto de defeito.
+        //
+        // A CHECK confere a linha RESULTANTE: o motivo que já estava gravado
+        // também a satisfaz, e é assim que a perda nova saía com a causa antiga.
         const cadeia = {
           eq: (_coluna: string, _valor: unknown) => cadeia,
           select: () => ({
             maybeSingle: async () =>
-              payload.lost_reason
+              payload.lost_reason || estado.lead?.lost_reason
                 ? {
                     data: { id: LEAD_ID, stage_id: PERDIDO_ID, updated_at: UPDATED_AT },
                     error: null,
@@ -197,6 +203,37 @@ describe("arrastar o card para a etapa de perda sem motivo (#917)", () => {
     expect(estado.updates).toHaveLength(1);
     expect(estado.updates[0]).toMatchObject({ stage_id: PERDIDO_ID, lost_reason: "Cliente desistiu" });
     expect(res.status).toBe(200);
+  });
+
+  // O reaberto volta a `open` com o `lost_reason` da perda anterior na linha
+  // (`fn_crm_lead_close_on_stage` não o limpa), e a CHECK aceita esse valor.
+  it.each(["moved_to_another_pipeline", "price"])(
+    "card reaberto com o motivo antigo `%s`: 422 e zero escrita",
+    async (lost_reason) => {
+      estado.lead = { status: "open", lost_reason };
+      sessao(estado);
+      const res = await POST(
+        pedido({ stage_id: PERDIDO_ID, position_in_stage: 1000, expected_updated_at: UPDATED_AT }),
+        { params: Promise.resolve({ id: LEAD_ID }) },
+      );
+
+      expect(res.status).toBe(422);
+      expect(((await res.json()) as { error?: { code?: string } }).error?.code).toBe("lost_reason_required");
+      expect(estado.updates).toHaveLength(0);
+    },
+  );
+
+  it("card JÁ perdido reordenado na coluna de perda: passa sem pedir motivo, e o dele fica", async () => {
+    estado.lead = { status: "lost", stage_id: PERDIDO_ID, lost_reason: "price" };
+    sessao(estado);
+    const res = await POST(
+      pedido({ stage_id: PERDIDO_ID, position_in_stage: 1000, expected_updated_at: UPDATED_AT }),
+      { params: Promise.resolve({ id: LEAD_ID }) },
+    );
+
+    expect(res.status).toBe(200);
+    expect(estado.updates).toHaveLength(1);
+    expect(estado.updates[0]).not.toHaveProperty("lost_reason");
   });
 
   it("a saída que a recusa nomeia existe de verdade no menu do card", () => {
