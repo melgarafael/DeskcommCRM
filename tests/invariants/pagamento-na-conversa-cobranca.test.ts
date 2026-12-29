@@ -126,7 +126,7 @@ describe("9830 — o evento de pagamento é do servidor", () => {
 describe("9832 — a cobrança sugerida pela IA", () => {
   const AGENTE = `${P}07`;
   const sugestao = `
-    insert into public.ai_agents (id, organization_id, name) values ('${AGENTE}', '${GOV_ORG}', 'Lia 9832');
+    insert into public.ai_agents (id, organization_id, name, system_prompt) values ('${AGENTE}', '${GOV_ORG}', 'Lia 9832', 'x');
     insert into public.pagamento_recebimentos (organization_id, conversation_id, contact_id, provedor, aviso_token_hash, valor_cents, descricao, status, origem, criado_por_agente_id)
     values ('${GOV_ORG}', '${CONVERSA}', '${CONTATO}', 'asaas', encode(sha256('9832'), 'hex'), 100, 'Desconto', 'sugerida', 'ia', '${AGENTE}');`;
 

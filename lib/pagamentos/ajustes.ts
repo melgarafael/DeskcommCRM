@@ -6,6 +6,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
+import type { createAdminClient } from "@/lib/supabase/admin";
+
 const ajustes = z.object({
   /** Dias que o cliente tem para pagar o que a IA cobrou. 0 = no mesmo dia. */
   prazo_dias: z.number().int().min(0).max(30).catch(1),
@@ -36,7 +38,7 @@ export async function lerAjustes(admin: SupabaseClient, organizationId: string):
 
 /** `settings` é compartilhado: lê, mescla e grava. `null` = não gravou. */
 // ponytail: ler e gravar não é atômico, como nas outras chaves de `settings`; dois administradores no mesmo instante, vale o último.
-export async function gravarAjustes(admin: SupabaseClient, organizationId: string, mudanca: z.infer<typeof mudancaDosAjustes>): Promise<AjustesDePagamento | null> {
+export async function gravarAjustes(admin: ReturnType<typeof createAdminClient>, organizationId: string, mudanca: z.infer<typeof mudancaDosAjustes>): Promise<AjustesDePagamento | null> {
   const { data, error } = await admin.from("organizations").select("settings").eq("id", organizationId).maybeSingle();
   if (error || !data) return null;
   const settings = ((data as { settings?: unknown }).settings ?? {}) as Record<string, unknown>;

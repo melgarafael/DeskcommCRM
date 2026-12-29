@@ -22,6 +22,8 @@ const CHAMADORES: Record<string, string> = {
   "lib/agenda/encaixe-supabase.ts":
     "configDaEspera já nega a org parada antes de oferecer; se a suspensão chegar no meio, o aviso devolve false e a vaga é solta, sem nada gravado como enviado",
   "lib/campanhas/rodada.ts": TRATA, // registrarExcecaoDoEnvio, tests/unit/suspensao-nao-dispara-campanha.test.ts
+  "lib/pagamentos/aviso-ao-cliente.ts":
+    "aviso de um instante depois do pagamento conferido: o 403 org_suspended vira log; o pagamento já está gravado e nada é retentado",
   "lib/pagamentos/entregar.ts":
     "envio pedido por quem clicou em Cobrar: a cobrança já existe e fica sem `enviado_em`; a tela diz que a mensagem não saiu, sem fila nem retentativa",
   "lib/prospecting/worker.ts": TRATA, // tests/unit/prospecting-worker.test.ts
