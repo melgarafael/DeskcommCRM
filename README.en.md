@@ -52,6 +52,15 @@
 >
 > *(prefer to read before executing? clone the repo and run `bash hostgator-setup-kit/comecar.sh` —
 > it installs nothing without your confirmation.)*
+>
+> **Just want to try it first?** You can get to know the CRM without paying for a server:
+>
+> - **Nothing to install:** the visual course shows the CRM in use, with stories by type of business, in
+>   [**Deskcomm in action**](https://deskcomm.com.br/en/course#acao).
+> - **On your own computer:** on Ubuntu (or a virtual machine running Ubuntu), follow the
+>   [local install](docs/SETUP.md#instalação-local-em-ubuntuvm-postgresql--serviços-em-docker).
+>   On Windows or Mac, follow the [contributor handbook](docs/apostila-contribuidor.md#dois-caminhos--escolha-o-seu), which takes longer.
+>   *(Both pages are in Portuguese.)*
 
 ---
 

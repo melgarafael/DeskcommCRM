@@ -52,6 +52,14 @@
 >
 > *(prefere ler antes de executar? clone o repo e rode `bash hostgator-setup-kit/comecar.sh` —
 > ele não instala nada sem você confirmar.)*
+>
+> **Quer só experimentar antes?** Dá para conhecer o CRM sem contratar servidor:
+>
+> - **Sem instalar nada:** o curso visual mostra o CRM em uso, com histórias por tipo de negócio, em
+>   [**Deskcomm em ação**](https://deskcomm.com.br/curso#acao).
+> - **No seu computador:** em Ubuntu (ou numa máquina virtual com Ubuntu), siga a
+>   [instalação local](docs/SETUP.md#instalação-local-em-ubuntuvm-postgresql--serviços-em-docker).
+>   No Windows ou no Mac, siga a [apostila](docs/apostila-contribuidor.md#dois-caminhos--escolha-o-seu), que é mais longa.
 
 ---
 
