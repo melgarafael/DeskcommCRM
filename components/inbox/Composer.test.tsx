@@ -29,7 +29,7 @@ const DICIONARIO: Record<string, { es: string }> = {
   Enviar: { es: "Enviar" },
   Mensagem: { es: "Mensaje" },
   "Escreva uma mensagem…": { es: "Escribe un mensaje…" },
-  "Escreva uma nota interna… (só o time vê)": { es: "Escribe una nota interna… (solo el equipo la ve)" },
+  "Nota interna · só o time vê": { es: "Nota interna · solo la ve el equipo" },
   "Enter envia · Shift+Enter quebra linha": { es: "Enter envía · Shift+Enter salta de línea" },
   "Enter salva a nota · Shift+Enter quebra línea": {
     es: "Enter guarda la nota · Shift+Enter salta de línea",

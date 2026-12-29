@@ -6,6 +6,7 @@ import { listSelectableChannels } from "@/lib/channels/selectable";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { idsDosProvedoresOferecidos } from "@/lib/ai/pontos/provedores-oferecidos";
+import { agenteFicaSemOuvirAudio } from "@/lib/ai/pontos/transcricao-da-organizacao";
 import type { AgentRow } from "@/hooks/ai/useAgent";
 import type { AgentVersionRow } from "@/hooks/ai/useAgentVersions";
 import type { CredentialRow } from "@/hooks/ai/useCredentials";
@@ -265,6 +266,10 @@ export default async function AgentEditorPage({ params }: { params: Promise<{ id
         credentials={credentials}
         provedoresDaInstalacao={provedoresDaInstalacao()}
         provedoresOferecidos={await idsDosProvedoresOferecidos(createAdminClient())}
+        semOuvirAudio={await agenteFicaSemOuvirAudio(supabase, activeOrg.orgId, {
+          organizacao: orgRes,
+          credenciais: credentialsRes,
+        })}
         provedorPadrao={llmDaOrg?.provider}
         modeloPadrao={llmDaOrg?.default_model}
         channelSessions={channelSessions}

@@ -97,6 +97,25 @@ describe("a promessa da tela aponta para o lugar certo", () => {
     expect(html).not.toContain("Sincroniza pedidos, produtos e clientes");
   });
 
+  it.each(["viewer", "agent"])("%s lê para onde o catálogo vai, sem o link do Conhecimento", async (role) => {
+    loadAuthUserMock.mockResolvedValue(usuario("pt-BR"));
+    resolveActiveOrgMock.mockResolvedValue({ orgId: ORG_ID, role });
+
+    const html = renderToStaticMarkup(await NuvemshopIntegrationPage());
+
+    expect(html).toContain("Agente de IA › Conhecimento");
+    expect(html).not.toContain("/app/ai/knowledge");
+  });
+
+  it("o gerente continua com o link do Conhecimento", async () => {
+    loadAuthUserMock.mockResolvedValue(usuario("pt-BR"));
+    resolveActiveOrgMock.mockResolvedValue({ orgId: ORG_ID, role: "manager" });
+
+    const html = renderToStaticMarkup(await NuvemshopIntegrationPage());
+
+    expect(html).toContain('href="/app/ai/knowledge/sources"');
+  });
+
   it("em espanhol: a mesma promessa, traduzida", async () => {
     loadAuthUserMock.mockResolvedValue(usuario("es"));
 

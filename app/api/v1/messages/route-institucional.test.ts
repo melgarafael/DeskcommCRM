@@ -53,9 +53,10 @@ vi.mock("@/lib/messaging/ritmo-do-envio-por-token", () => ({
 vi.mock("@/lib/inbox/assumir-conversa-apos-envio", () => ({
   assumirConversaAposEnvio: mocks.assumir,
 }));
-vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: vi.fn(() => ({})),
-}));
+vi.mock("@/lib/supabase/admin", async () => {
+  const { bancoDoServidor } = await import("@/tests/helpers/banco-falso-do-status");
+  return { createAdminClient: () => bancoDoServidor() };
+});
 vi.mock("./_handler", () => ({
   sendMessageHandler: mocks.sendHandler,
 }));

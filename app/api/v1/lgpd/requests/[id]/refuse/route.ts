@@ -28,8 +28,10 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  * marcador em `request_payload.aviso_recusa` e a auditoria
  * `lgpd.refusal_notice_sent` (motivo só em hash, como no art. 12.º).
  *
- * Organização no Brasil continua sem aviso: a decisão de 2026-10-16 vale
- * também para a recusa (ver o cabeçalho de `lib/lgpd/avisos-do-artigo-12.ts`).
+ * Organização no Brasil recebe o aviso pela LGPD (art. 18, § 4º), em texto
+ * pt-BR próprio e sem prazo de um mês nem prorrogação
+ * (`lib/lgpd/aviso-de-recusa-lgpd.ts`, doc 569 B); fora do Brasil, o do art.
+ * 12.º. O resto dos avisos do art. 12.º segue só fora do Brasil (doc 154).
  */
 import { createHash, randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
@@ -46,6 +48,7 @@ import {
   prazoDeUmMes,
   sendAvisoArt12,
 } from "@/lib/lgpd/avisos-do-artigo-12";
+import { sendAvisoDeRecusaLgpd } from "@/lib/lgpd/aviso-de-recusa-lgpd";
 import { podeSerRecusado, RECUSAVEL, RECUSAVEL_NA_TRAVA } from "@/lib/lgpd/types";
 import { PAIS_PADRAO, perfilDaOrganizacao } from "@/lib/legal/perfil-do-pais";
 
@@ -173,15 +176,8 @@ export async function POST(
   const motivoHash = createHash("sha256").update(refused_reason).digest("hex").slice(0, 12);
 
   const perfil = await perfilDaOrganizacao(admin, orgId);
-  if (perfil.codigo === PAIS_PADRAO) {
-    // Decisão de 2026-10-16: o aviso do art. 12.º vale só para organização
-    // fora do Brasil. Aqui a recusa é o produto; o aviso fica para a revisão
-    // brasileira (o texto do módulo não tem ramo pt-BR).
-    return ok(
-      { request_id: id, status: "refused", aviso: { enviado: false, causa: "so_fora_do_brasil" } },
-      { requestId },
-    );
-  }
+  // No Brasil, o aviso é o da LGPD (art. 18, § 4º), sem o prazo de um mês do art. 12.º.
+  const noBrasil = perfil.codigo === PAIS_PADRAO;
 
   // Depois de `refused`, ninguém mais escreve neste payload: a `/art12` só grava
   // em pedido aberto, o alarme de prazo e os workers filtram pelo status que
@@ -265,19 +261,21 @@ export async function POST(
   let messageId: string;
   try {
     const marca = await marcaDaSaida(orgId, { semMemo: true });
-    ({ messageId } = await sendAvisoArt12(
-      {
-        desfecho: "recusa",
-        requestId: id,
-        marca,
-        perfil,
-        motivo: refused_reason,
-        prazoDeUmMes: prazo,
-        recebidoEm,
-        agora,
-      },
-      emailTitular,
-    ));
+    ({ messageId } = noBrasil
+      ? await sendAvisoDeRecusaLgpd({ requestId: id, marca, motivo: refused_reason, recebidoEm }, emailTitular)
+      : await sendAvisoArt12(
+          {
+            desfecho: "recusa",
+            requestId: id,
+            marca,
+            perfil,
+            motivo: refused_reason,
+            prazoDeUmMes: prazo,
+            recebidoEm,
+            agora,
+          },
+          emailTitular,
+        ));
   } catch (err) {
     const causa =
       err instanceof Error && err.name === "EmailNotConfigured"
@@ -302,10 +300,12 @@ export async function POST(
     );
   }
 
+  // O prazo de um mês é do art. 12.º: no Brasil o marcador não o afirma nem o nega.
   const marcaAviso = {
     desfecho: "recusa",
+    lei: noBrasil ? "lgpd" : "rgpd",
     sent_at: agora.toISOString(),
-    dentro_do_prazo: dentroDoPrazoDeUmMes(recebidoEm, agora),
+    dentro_do_prazo: noBrasil ? undefined : dentroDoPrazoDeUmMes(recebidoEm, agora),
     motivo_hash: motivoHash,
   };
   const { data: gravou, error: marcadorErr } = await admin
@@ -327,6 +327,7 @@ export async function POST(
     metadata: {
       motivo_hash: motivoHash,
       request_type: pedido.request_type,
+      lei: marcaAviso.lei,
       dentro_do_prazo: marcaAviso.dentro_do_prazo,
       marcador_gravado: marcadorGravado,
       message_id: messageId,
