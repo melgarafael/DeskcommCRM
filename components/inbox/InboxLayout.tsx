@@ -53,6 +53,8 @@ import { useEncaminharMensagem } from "@/hooks/inbox/useEncaminharMensagem";
 import { OpenConversationProvider } from "@/hooks/notifications/OpenConversationContext";
 // ADR-05: ícone de feature sai do mapa canônico, nunca do pacote direto.
 import {
+  ArrowsDownUp,
+  CaretDown,
   CaretLeft,
   ChatCircle,
   ClockCounterClockwise,
@@ -62,6 +64,13 @@ import {
   X,
 } from "@/lib/ui/icons";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { comandosDaFila } from "@/lib/inbox/comando-da-conversa";
@@ -286,6 +295,69 @@ function parseFilterParam(v: string | null): InboxTab {
  * bloqueia o armazenamento do site. O `try` de `lerLarguras`/`gravarLarguras`
  * só protege `getItem`/`setItem`; o getter tem de ser lido aqui dentro.
  */
+/**
+ * A ORDEM DA FILA, à direita da linha de «Filtros» (ver `ordenacao` em
+ * `InboxFilters`). Era uma faixa própria de dois botões abaixo das abas — o
+ * rótulo da opção inativa virava ícone para caber em 272 px. Num menu, a
+ * escolhida aparece por extenso e a outra está a um clique, sem faixa a mais.
+ */
+function OrdemDaFila({
+  valor,
+  onEscolher,
+}: {
+  valor: "recentes" | "espera";
+  onEscolher: (ordem: "recentes" | "espera") => void;
+}) {
+  const t = useT();
+  const opcoes = [
+    ["recentes", t("Mais recentes"), ClockCounterClockwise],
+    ["espera", t("Esperando há mais tempo"), Hourglass],
+  ] as const;
+  const escolhida = opcoes.find(([v]) => v === valor) ?? opcoes[1];
+  const [, rotulo, IconeEscolhido] = escolhida;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          data-testid="ordem-da-fila"
+          aria-label={`${t("Ordem da fila")}: ${rotulo}`}
+          title={rotulo}
+          className="inline-flex h-8 min-w-0 items-center gap-1.5 rounded-full px-2 text-xs text-text-muted transition-colors hover:bg-surface-elevated hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {/* Na coluna de 272 px, «Filtros» e «Não lidos» deixam ~70 px: o
+              texto virava «Es…». Ali fica o ÍCONE da ordem escolhida
+              (ampulheta / relógio) — o nome inteiro segue no `aria-label` e
+              na dica —, e o texto aparece quando a linha tem folga (a linha
+              é `@container` em `InboxFilters`). */}
+          <IconeEscolhido size={14} className="shrink-0 @[22rem]:hidden" aria-hidden />
+          <ArrowsDownUp size={14} className="hidden shrink-0 @[22rem]:inline" aria-hidden />
+          <span className="hidden truncate @[22rem]:inline">{rotulo}</span>
+          <CaretDown size={11} className="shrink-0" aria-hidden />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-56">
+        <DropdownMenuRadioGroup
+          value={valor}
+          onValueChange={(v) => onEscolher(v === "recentes" ? "recentes" : "espera")}
+        >
+          {opcoes.map(([v, texto, Icone]) => (
+            <DropdownMenuRadioItem
+              key={v}
+              value={v}
+              data-testid={`ordem-da-fila-${v}`}
+              className="text-xs"
+            >
+              <Icone size={14} className="mr-1.5" aria-hidden />
+              {texto}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 function armazenamentoDoNavegador(): Storage | null {
   try {
     return window.localStorage;
@@ -1296,6 +1368,11 @@ function InboxNoEscopo({
           onChange={setFilterValue}
           filas={filasDaOrganizacao?.data ?? []}
           abasIniciais={abasDaInbox}
+          ordenacao={
+            filterValue.tab === "unassigned" ? (
+              <OrdemDaFila valor={ordemDaFila} onEscolher={escolherOrdemDaFila} />
+            ) : undefined
+          }
         />
         {podeAgirEmLote && (
           <BarraDeAcoesEmLote
@@ -1317,57 +1394,6 @@ function InboxNoEscopo({
               />
             }
           />
-        )}
-        {filterValue.tab === "unassigned" && (
-          <div
-            className="@container flex flex-nowrap items-center gap-1 border-b border-border px-3 py-px text-xs"
-            role="group"
-            aria-label={t("Ordem da fila")}
-            data-testid="ordem-da-fila"
-          >
-            {/* AUDITORIA DE DESIGN (G2): numa linha só, e o rótulo "Ordem:" sai
-                da vista — o próprio grupo já se chama "Ordem da fila" para o
-                leitor de tela, e o texto "mr-1" gastava a largura que faltava
-                na coluna de 272 px.
-
-                Os dois rótulos juntos medem ~300 px e não cabem em 272 px: a
-                opção ATIVA mostra o texto inteiro e a outra vira ícone (o nome
-                acessível e a dica continuam inteiros, via `aria-label`/`title`).
-                Em contêiner com ≥ 21rem (336 px) — hoje a coluna vai até 300 px,
-                então é a régua para quando a lista tiver mais espaço — os dois
-                textos aparecem. */}
-            <span className="sr-only">{t("Ordem:")}</span>
-            {(
-              [
-                ["recentes", t("Mais recentes"), ClockCounterClockwise],
-                ["espera", t("Esperando há mais tempo"), Hourglass],
-              ] as const
-            ).map(([valor, rotulo, Icone]) => (
-              <button
-                key={valor}
-                type="button"
-                aria-pressed={ordemDaFila === valor}
-                aria-label={rotulo}
-                title={rotulo}
-                data-testid={`ordem-da-fila-${valor}`}
-                onClick={() => escolherOrdemDaFila(valor)}
-                className={cn(
-                  // Mesma altura dos chips "Não lidos"/"Grupos" (32 px); o
-                  // rótulo nunca quebra de linha.
-                  "inline-flex h-8 min-w-0 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2 transition-colors",
-                  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-                  ordemDaFila === valor
-                    ? "bg-accent-soft font-medium text-accent"
-                    : "text-text-muted hover:bg-surface-elevated hover:text-text",
-                )}
-              >
-                <Icone size={14} aria-hidden />
-                <span className={ordemDaFila === valor ? undefined : "hidden @[21rem]:inline"}>
-                  {rotulo}
-                </span>
-              </button>
-            ))}
-          </div>
         )}
         </div>
         <div className="min-h-0 flex-1 overflow-hidden">

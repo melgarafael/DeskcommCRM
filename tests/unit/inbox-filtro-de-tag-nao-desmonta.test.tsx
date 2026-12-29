@@ -27,6 +27,7 @@ import { InboxFilters, type InboxFiltersValue } from "@/components/inbox/InboxFi
 import type * as CanaisModule from "@/hooks/channels/useChannelSessions";
 import type { ChannelSession } from "@/hooks/channels/useChannelSessions";
 import type { ActiveOrg } from "@/lib/auth/types";
+import { abrirPainelDeFiltros } from "@/tests/helpers/abrir-painel-de-filtros";
 
 const activeOrgRef: { current: ActiveOrg | null } = { current: null };
 vi.mock("@/hooks/auth/AuthProvider", () => ({
@@ -90,6 +91,7 @@ async function abreOMenu() {
   // vermelho que não ensina nada.
   const user = userEvent.setup({ delay: null });
   const tela = render(<InboxFilters value={VALUE} onChange={() => {}} />);
+  abrirPainelDeFiltros();
   await user.click(screen.getByRole("button", { name: GATILHO }));
   expect(screen.getByRole("menuitemcheckbox", { name: /vip/ })).toBeInTheDocument();
   expect(screen.getByRole("menuitemcheckbox", { name: /retorno/ })).toBeInTheDocument();
@@ -137,6 +139,7 @@ describe("não-regressão: o que a condicional protegia", () => {
     tagsRef.current = [];
     tagsDoContatoRef.current = [];
     render(<InboxFilters value={VALUE} onChange={() => {}} />);
+    abrirPainelDeFiltros();
     expect(gatilho()).not.toBeInTheDocument();
   });
 
@@ -149,6 +152,7 @@ describe("não-regressão: o que a condicional protegia", () => {
     tagsRef.current = undefined;
     tagsDoContatoRef.current = undefined;
     render(<InboxFilters value={VALUE} onChange={() => {}} />);
+    abrirPainelDeFiltros();
     expect(gatilho()).toBeInTheDocument();
   });
 
@@ -156,6 +160,7 @@ describe("não-regressão: o que a condicional protegia", () => {
     tagsRef.current = ["retorno"];
     tagsDoContatoRef.current = [];
     render(<InboxFilters value={{ ...VALUE, tag: "apagada" }} onChange={() => {}} />);
+    abrirPainelDeFiltros();
     expect(gatilho()).toBeInTheDocument();
   });
 
@@ -169,6 +174,7 @@ describe("não-regressão: o que a condicional protegia", () => {
     render(
       <InboxFilters value={{ ...VALUE, tag: ["retorno", "apagada"] }} onChange={() => {}} />,
     );
+    abrirPainelDeFiltros();
     expect(gatilho()).toBeInTheDocument();
   });
 });
@@ -182,6 +188,7 @@ describe("o modo E/OU marca só o modo ativo (#1274)", () => {
     render(
       <InboxFilters value={{ ...VALUE, tag: ["vip", "retorno"], tagMode }} onChange={() => {}} />,
     );
+    abrirPainelDeFiltros();
     await user.click(screen.getByRole("button", { name: GATILHO }));
     return {
       e: screen.getByRole("menuitemradio", { name: "Todas (E)" }),

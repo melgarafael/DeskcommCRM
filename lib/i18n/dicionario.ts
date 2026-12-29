@@ -26382,6 +26382,7 @@ export const DICIONARIO: Traducoes = {
   "há {n} min": { es: "hace {n} min" },
   "há {n} h": { es: "hace {n} h" },
   "há {n} d": { es: "hace {n} d" },
+  "Tipo de conversa": { es: "Tipo de conversación" },
 };
 
 /**
