@@ -43,6 +43,18 @@ describe("o painel de conexão da empresa", () => {
     cleanup();
   });
 
+  it("diz que a assinatura não ouve áudio e aponta a outra chave e o cartão de áudio (#6324)", () => {
+    render(
+      <PainelDeLoginCodex url="u" codeVerifier={"v".repeat(60)} conectado={true} validada={true} siwcAutorizado={true} />,
+    );
+    const aviso = screen.getByTestId("assinatura-nao-ouve-audio");
+    expect(aviso.textContent).toContain("cobre a conversa, mas não ouve áudio");
+    expect(aviso.textContent).toContain("chave de API da OpenAI ou do ElevenLabs");
+    expect(aviso.textContent).toContain("Ouvir o áudio do cliente");
+    expect(aviso.querySelector("a")?.getAttribute("href")).toBe("/app/ai/providers");
+    cleanup();
+  });
+
   it("avisa que o nome sugerido pela OpenAI pode ser trocado quando o link leva a sugestão (#5343)", () => {
     // Quem instala com marca própria viu a tela de consentimento da OpenAI com o
     // campo "Nome" preenchido pelo nome do produto original. O aviso usa o nome

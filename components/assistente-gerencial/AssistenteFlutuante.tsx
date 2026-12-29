@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
@@ -32,7 +32,7 @@ type Mensagem = {
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * O botão fica no canto de baixo de TODA tela de `/app`, então ele é peça do
+ * Quando flutua no canto de baixo da tela, o botão é uma peça do
  * rodapé (contrato em `lib/ui/rodape-ocupado.tsx`): declarado, a casca, a grade
  * do Inbox, os editores, a gaveta do canvas, o aviso de proposta e os toasts
  * descontam a faixa dele. Sem a declaração ele cobria o "Responder" do Inbox
@@ -77,8 +77,9 @@ export function AssistenteFlutuante({
   const devolverFoco = useRef(false);
   const campo = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
-  const ancora = usePecaDoRodape(ASSISTENTE_FLUTUANTE);
   const vaga = useVagaDoAssistente();
+  const naBusca = vaga?.local === "busca";
+  const rotulo = conversaAtual ? t("Perguntar ao Assistente sobre esta conversa") : t("Assistente do CRM");
   useEffect(() => () => pedido.current?.abort(), []);
   useEffect(() => {
     if (aberta) campo.current?.focus({ preventScroll: true });
@@ -385,52 +386,62 @@ export function AssistenteFlutuante({
           </div>
         </section>
       )}
-      {/* `z-40`, o andar da barra de abas: a conversa em tela cheia do celular
-          (`z-[45]`, InboxLayout) cobre o botão como cobre a barra, e o composer
-          e a última bolha ficam livres; diálogos e gavetas (`z-50`) também.
-          Ali a entrada é a da vaga na barra da conversa (`VagaDoAssistente`). */}
       {vaga &&
         createPortal(
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            className="w-11 shrink-0 px-0"
+            ref={naBusca ? botao : undefined}
+            className={naBusca ? "h-11 w-11 shrink-0 px-0 lg:h-9 lg:w-9" : "w-11 shrink-0 px-0"}
             aria-expanded={aberta}
             aria-controls="conversa-global-operador"
-            aria-label={t("Perguntar ao Assistente sobre esta conversa")}
-            title={t("Perguntar ao Assistente sobre esta conversa")}
+            aria-label={rotulo}
+            title={rotulo}
             onClick={aberta ? fechar : abrir}
           >
             <Robot size={18} aria-hidden />
           </Button>,
-          vaga,
+          vaga.elemento,
         )}
-      <div
-        ref={ancora}
-        style={{ bottom: ASSISTENTE_FLUTUANTE.distancia }}
-        className="fixed right-4 z-40 flex md:right-6"
-      >
-        <Button
-          ref={botao}
-          type="button"
-          variant={aberta ? "secondary" : "primary"}
-          aria-expanded={aberta}
-          aria-controls="conversa-global-operador"
-          aria-label={aberta ? t("Fechar Assistente do CRM") : t("Abrir Assistente do CRM")}
-          onClick={aberta ? fechar : abrir}
-          className={`h-11 rounded-full shadow-md ${ampliada ? "invisible" : ""} ${aberta ? "w-11 p-0" : "px-3"}`}
-        >
-          {aberta ? (
-            <X size={20} />
-          ) : (
-            <>
-              <Robot size={20} />
-              <span className="hidden sm:inline">{t("Assistente do CRM")}</span>
-            </>
-          )}
-        </Button>
-      </div>
+      {!naBusca && (
+        <AncoraFlutuante>
+          <Button
+            ref={botao}
+            type="button"
+            variant={aberta ? "secondary" : "primary"}
+            aria-expanded={aberta}
+            aria-controls="conversa-global-operador"
+            aria-label={aberta ? t("Fechar Assistente do CRM") : t("Abrir Assistente do CRM")}
+            onClick={aberta ? fechar : abrir}
+            className={`h-11 rounded-full shadow-md ${ampliada ? "invisible" : ""} ${aberta ? "w-11 p-0" : "px-3"}`}
+          >
+            {aberta ? (
+              <X size={20} />
+            ) : (
+              <>
+                <Robot size={20} />
+                <span className="hidden sm:inline">{t("Assistente do CRM")}</span>
+              </>
+            )}
+          </Button>
+        </AncoraFlutuante>
+      )}
     </>
+  );
+}
+
+// Esconder o botão por CSS manteria a altura declarada no rodapé. A reserva
+// acompanha a montagem da âncora, sem desmontar a janela nem perder o histórico.
+function AncoraFlutuante({ children }: { children: ReactNode }) {
+  const ancora = usePecaDoRodape(ASSISTENTE_FLUTUANTE);
+  return (
+    <div
+      ref={ancora}
+      style={{ bottom: ASSISTENTE_FLUTUANTE.distancia }}
+      className="fixed right-4 z-40 flex md:right-6"
+    >
+      {children}
+    </div>
   );
 }

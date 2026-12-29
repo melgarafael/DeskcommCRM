@@ -36,6 +36,9 @@ const LINHAS: Record<string, unknown> = {
 };
 const DO_SERVIDOR = { lead_state: ["update"], cron_jobs: ["insert"], webhook_events_log: ["select"] } as Record<string, string[]>;
 
+/** O que a consulta de envios já marcados responde. */
+let marcados: { data: unknown; error: unknown } = { data: [], error: null };
+
 function banco(quem: Chamada["quem"]) {
   return {
     from(tabela: string) {
@@ -53,7 +56,8 @@ function banco(quem: Chamada["quem"]) {
         order: () => b,
         limit: () => b,
         maybeSingle: async () => responder(LINHAS[tabela] ?? null),
-        then: (ok: (v: unknown) => unknown) => Promise.resolve(responder([])).then(ok),
+        then: (ok: (v: unknown) => unknown) =>
+          Promise.resolve(tabela === "cron_jobs" && c.op === "select" ? marcados : responder([])).then(ok),
       };
       return b;
     },
@@ -95,6 +99,7 @@ const doServidor = (tabela: string, op: Chamada["op"]) => chamadas().filter((c) 
 
 beforeEach(() => {
   estado.chamadas = [];
+  marcados = { data: [], error: null };
 });
 
 describe("a parte do servidor vai pelo cliente de serviço", () => {
@@ -117,9 +122,25 @@ describe("a parte do servidor vai pelo cliente de serviço", () => {
       params: Promise.resolve({ id: LEAD }),
     });
     expect(res.status).toBe(200);
+    // A pergunta "já há envio marcado?" também é do servidor: não depende de quem clicou.
+    expect(doServidor("cron_jobs", "select")).toEqual([
+      expect.objectContaining({ quem: "servico", filtros: expect.objectContaining({ organization_id: ORG, contact_id: CONTATO }) }),
+    ]);
     const agendados = doServidor("cron_jobs", "insert");
     expect(agendados.map((c) => c.quem)).toEqual(["servico"]);
     expect(agendados[0]!.valores).toMatchObject({ organization_id: ORG, contact_id: CONTATO, job_kind: "followup_turn" });
+  });
+
+  it.each([
+    ["dois envios marcados", { data: [{ id: "a" }, { id: "b" }], error: null }],
+    ["a consulta que falha", { data: null, error: { message: "fora do ar" } }],
+  ])("%s: aceitar a retomada não agenda outro", async (_caso, resposta) => {
+    marcados = resposta;
+    const res = await decidirRetomada(post({ decision: "accept", proposal_id: PROP }), {
+      params: Promise.resolve({ id: LEAD }),
+    });
+    expect(res.status).toBe(200);
+    expect(doServidor("cron_jobs", "insert")).toEqual([]);
   });
 
   it("os recebimentos da fonte são lidos com a organização e o endereço da fonte no filtro", async () => {

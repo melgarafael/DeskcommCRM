@@ -80,10 +80,18 @@ describe("hoje a contagem agrega só por ferramenta; depois distingue o termo (#
     }
   });
 
-  it("o mesmo caminho de acesso da 0103: request_id = ai_agent_runs.id", () => {
-    const corpo = corpoDaFuncao(BASELINE, "fn_agent_tool_usage_por_termo")!;
-    expect(corpo).toMatch(/a\.request_id\s*=\s*r\.id::text/i);
-    expect(corpo).toMatch(/action\s*=\s*'mcp\.tool_called'/i);
+  it("as duas acham o agente por actor_id, e o run é opcional (atendimento real não tem run)", () => {
+    // Quem prova a conta é `tests/invariants/uso-de-capacidades-do-agente.test.ts`.
+    for (const fonte of [BASELINE, CADEIA]) {
+      for (const nome of ["fn_agent_tool_usage", "fn_agent_tool_usage_por_termo"]) {
+        const corpo = corpoDaFuncao(fonte, nome)!;
+        expect(corpo).toMatch(/metadata->>'actor_id'\s*=\s*p_agent_id::text/i);
+        expect(corpo).toMatch(/left\s+join\s+public\.ai_agent_runs/i);
+        expect(corpo).toMatch(/a\.request_id\s*=\s*r\.id::text/i);
+        expect(corpo).toMatch(/a\.organization_id\s*=\s*p_organization_id/i);
+        expect(corpo).toMatch(/action\s*=\s*'mcp\.tool_called'/i);
+      }
+    }
   });
 });
 

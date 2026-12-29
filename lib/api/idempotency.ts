@@ -79,7 +79,7 @@
  */
 
 import { createHash } from "node:crypto";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 /** Chave do header, nas duas grafias que o HTTP aceita. */
 export function chaveDaRequisicao(req: Request): string | null {
@@ -170,8 +170,7 @@ export type DesfechoIdempotente<T> =
   | { tipo: "em_curso" };
 
 export type EntradaDaIdempotencia<T> = {
-  /** Cliente Supabase com sessão. A policy `idempotency_tenant` cobre a org. */
-  db: SupabaseClient;
+  /** Resolvida da sessão ou do token, nunca do corpo: é o filtro de toda consulta aqui. */
   organizationId: string;
   endpoint: string;
   chave: string;
@@ -189,7 +188,9 @@ const COLUNAS = "id, request_hash, status_code, response_body, expires_at";
 export async function comIdempotencia<T>(
   entrada: EntradaDaIdempotencia<T>,
 ): Promise<DesfechoIdempotente<T>> {
-  const { db, organizationId, endpoint, chave, corpo, executar } = entrada;
+  const { organizationId, endpoint, chave, corpo, executar } = entrada;
+  // O recibo é do servidor; a organização vai no filtro de toda consulta.
+  const db = createAdminClient();
   const agora = entrada.agora ?? (() => new Date());
   const hash = hashDoCorpo(corpo);
 
@@ -261,6 +262,7 @@ export async function comIdempotencia<T>(
         response_body: null,
         expires_at: expiraEm,
       })
+      .eq("organization_id", organizationId)
       .eq("id", linha.id)
       .eq("expires_at", linha.expires_at)
       .select("id")

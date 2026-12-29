@@ -126,6 +126,9 @@ describe("#4438 IA › Credenciais — a tela diz que a assinatura do ChatGPT ex
     expect(aviso).toHaveTextContent("/admin/sistema");
     // (d) quem não é admin pede a quem administra.
     expect(aviso, "o aviso não diz a quem pedir").toHaveTextContent(/peça/i);
+    // (e) o que ela não cobre: áudio (#6324).
+    expect(aviso, "o aviso não diz que a assinatura não ouve áudio").toHaveTextContent(/não ouve áudio/i);
+    expect(aviso).toHaveTextContent("Ouvir o áudio do cliente");
     // E o painel continua fora: desligado, ninguém conecta nada (#1672).
     expect(screen.queryByTestId("painel-login-codex")).toBeNull();
   });

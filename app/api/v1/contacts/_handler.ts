@@ -377,6 +377,8 @@ export async function listContactsHandler(
     query = query.contains("tags", q.tag);
   }
   if (q.source) query = query.eq("source", q.source);
+  if (q.responsavel === "ninguem") query = query.is("carteira_user_id", null);
+  else if (q.responsavel) query = query.eq("carteira_user_id", q.responsavel);
   // `yes` responde "quem pediu para não ser incomodado"; `no`, quem não pediu
   // opt-out. Só o opt-out: exclusão de campanha e anonimizados não entram aqui.
   if (q.blocked) query = query.eq("is_blocked", q.blocked === "yes");
@@ -815,8 +817,12 @@ export async function createContactHandler(
   // `service_role`, e com o cliente do cookie a RPC voltava 42501 — o contato
   // gravava e a conversa nunca abria. A organização já veio de fonte confiável
   // (sessão ou token) em `ctx`, e a escolha da sessão e a RPC filtram por ela.
+  // “Salvar e iniciar conversa” delega a abertura a open-with-contact.
+  // O cadastro pelo negócio e a prospecção mantêm suas próprias regras.
+  const porta = opcoes.porta ?? "manual";
+  const escolherDepois = porta === "manual" && !linkedLeadId && input.abrir_conversa === false;
   const conversa = await abrirConversaDoContatoNovo(createAdminClient(), {
-    porta: opcoes.porta ?? "manual",
+    porta: escolherDepois ? "manual_com_escolha" : porta,
     organizationId: ctx.organization_id,
     contactId: contact.id,
     phoneNumber: contact.phone_number,
