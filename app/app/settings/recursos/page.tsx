@@ -62,10 +62,14 @@ export default async function RecursosOpcionaisPage() {
     !!r.modulo && fontes.modulos !== null && !fontes.modulos.includes(r.modulo);
 
   const linha = (recurso: RecursoOpcional) => {
-    const r: RecursoOpcional =
-      recurso.capacidade === "assistente_do_crm" && fontes.politicaAssistente !== "individual"
-        ? { ...recurso, quemDecide: "dono_do_servidor", href: "/admin/modulos" }
-        : recurso;
+    let r = recurso;
+    if (recurso.capacidade === "assistente_do_crm") {
+      if (fontes.politicaAssistente === "desligado") {
+        r = { ...recurso, quemDecide: "dono_do_servidor", href: "/admin/modulos" };
+      } else if (fontes.politicaAssistente === "todas") {
+        r = { ...recurso, padrao: "ligado" };
+      }
+    }
     const estado = estadoDoRecurso(r, fontes);
     const rotulo = semModulo(r)
       ? traduzir("Desligado por quem administra o servidor", idioma)

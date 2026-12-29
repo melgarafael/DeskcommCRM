@@ -171,8 +171,15 @@ function objeto(v: unknown): Record<string, unknown> | null {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 }
 
-export function empresaHabilitouAssistente(settings: unknown): boolean {
-  return objeto(objeto(settings)?.assistente_do_crm)?.enabled === true;
+export function empresaHabilitouAssistente(
+  settings: unknown,
+  politica: PoliticaAssistente | null = "individual",
+): boolean {
+  const empresa = objeto(settings);
+  if (!empresa) return false;
+  const escolha = objeto(empresa.assistente_do_crm)?.enabled;
+  // A instalação fornece o padrão. Uma recusa explícita continua valendo.
+  return politica === "todas" ? escolha !== false : politica === "individual" && escolha === true;
 }
 
 /**
@@ -194,11 +201,7 @@ export function capacidadesLigadas(
   politica: PoliticaAssistente | null = "individual",
 ): CapacidadeDaOrganizacao[] {
   const daEmpresa: CapacidadeDaOrganizacao[] = [];
-  if (
-    modulos.includes("studio") &&
-    objeto(settings) &&
-    (politica === "todas" || (politica === "individual" && empresaHabilitouAssistente(settings)))
-  ) {
+  if (modulos.includes("studio") && empresaHabilitouAssistente(settings, politica)) {
     daEmpresa.push("assistente_do_crm");
   }
   const propostas = objeto(objeto(settings)?.proposals);

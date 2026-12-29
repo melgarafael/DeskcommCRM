@@ -20,7 +20,7 @@ export function AtivacaoAssistente({ inicial }: { inicial: PoliticaAssistente | 
   const [confirmada, setConfirmada] = useState(false);
   const opcoes = {
     individual: t("Cada empresa decide"),
-    todas: t("Todas as empresas, inclusive as novas"),
+    todas: t("Ligado por padrão para todas as empresas"),
     desligado: t("Desligado para todas"),
   };
 
@@ -77,7 +77,7 @@ export function AtivacaoAssistente({ inicial }: { inicial: PoliticaAssistente | 
           <p className="max-w-2xl text-sm text-text-muted">
             {escolha === "todas"
               ? t(
-                  "A IA fica disponível desde o primeiro acesso. Cada empresa conecta seu próprio provedor e pode continuar manualmente.",
+                  "A IA começa ligada nas empresas novas e nas que ainda não escolheram. Quem desligou continua com a IA desligada. Cada empresa pode mudar sua escolha e usa seu próprio provedor.",
                 )
               : escolha === "individual"
                 ? t("Cada empresa mantém sua escolha anterior. Nas novas, a IA começa desligada.")

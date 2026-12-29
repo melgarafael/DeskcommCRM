@@ -142,6 +142,9 @@ describe("o estado nunca lança e nunca inventa 'desligado'", () => {
     const recurso = RECURSOS_OPCIONAIS.find((r) => r.capacidade === "assistente_do_crm")!;
     const fontes: FontesDeEstado = { ...vazio, modulos: ["studio"], politicaAssistente: "todas" };
     expect(estadoDoRecurso(recurso, fontes)).toBe("ligado");
+    expect(estadoDoRecurso(recurso, {
+      ...fontes, settings: { assistente_do_crm: { enabled: false } },
+    })).toBe("desligado");
     expect(estadoDoRecurso(recurso, { ...fontes, modulos: [] })).toBe("desligado");
     expect(estadoDoRecurso(recurso, { ...fontes, politicaAssistente: null })).toBe("nao_lido");
     expect(estadoDoRecurso(recurso, { ...fontes, politicaAssistente: "individual" })).toBe("desligado");

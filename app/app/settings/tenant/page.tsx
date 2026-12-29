@@ -21,7 +21,7 @@ import { InterfaceDaEmpresaForm } from "./_interface";
 import { PerfisDoTextoRetidoForm } from "./_permissoes";
 import { perfisDoTextoRetido } from "@/lib/messaging/texto-retido";
 import { camposDoNegocioDosFunis } from "@/lib/leads/compras-do-contato";
-import { capacidadesLigadas } from "@/lib/organizacao/capacidades";
+import { capacidadesLigadas, empresaHabilitouAssistente } from "@/lib/organizacao/capacidades";
 
 export const dynamic = "force-dynamic";
 
@@ -129,24 +129,23 @@ export default async function TenantSettingsPage() {
           camposDeCompra={camposDeCompra}
         />
       )}
-      {row && ofereceAssistente && ativacao?.politica !== "individual" && (
-        <p className="text-sm text-text-muted">
-          {traduzir(
-            !ativacao
-              ? "Não foi possível verificar a ativação do assistente."
-              : ativacao.politica === "todas"
-                ? "Assistente do CRM ativado pela administração para todas as empresas."
+      {row && ofereceAssistente && (
+        !ativacao || ativacao.politica === "desligado" ? (
+          <p className="text-sm text-text-muted">
+            {traduzir(
+              !ativacao
+                ? "Não foi possível verificar a ativação do assistente."
                 : "Assistente do CRM desligado pela administração para todas as empresas.",
-            idioma,
-          )}
-        </p>
-      )}
-      {row && ofereceAssistente && ativacao?.politica === "individual" && (
-        <AssistenteDaEmpresaForm
-          key={activeOrg.orgId}
-          organizacao={activeOrg.orgId}
-          habilitado={capacidadesLigadas(row.settings, ["studio"]).includes("assistente_do_crm")}
-        />
+              idioma,
+            )}
+          </p>
+        ) : (
+          <AssistenteDaEmpresaForm
+            key={`${activeOrg.orgId}-${ativacao.politica}`}
+            organizacao={activeOrg.orgId}
+            habilitado={empresaHabilitouAssistente(row.settings, ativacao.politica)}
+          />
+        )
       )}
       {row && <InboxDaEmpresaForm initial={row.interface_settings} />}
       {/* Permissões (#4500): quem pode revelar o texto de uma mensagem que o

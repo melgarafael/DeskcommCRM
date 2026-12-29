@@ -48,7 +48,7 @@ beforeEach(() => {
 
 describe("chave do assistente por empresa", () => {
   const corpo = { enabled: true, organizacao_da_aba: ORG_ID };
-  it.each(["todas", "desligado", null])("recusa uma aba antiga sob a política %s", async (valor) => {
+  it.each(["desligado", null])("recusa uma aba antiga sob a política %s", async (valor) => {
     politica.mockResolvedValueOnce(valor && { politica: valor });
     expect((await patch(corpo)).status).toBe(valor ? 409 : 500);
     expect(rpc).not.toHaveBeenCalled();
@@ -61,9 +61,15 @@ describe("chave do assistente por empresa", () => {
     expect(audit).not.toHaveBeenCalled();
   });
 
-  it.each([true, false])(
-    "salva %s somente para a empresa da sessão e audita após conferir",
-    async (enabled) => {
+  it.each([
+    ["individual", true],
+    ["individual", false],
+    ["todas", true],
+    ["todas", false],
+  ] as const)(
+    "na política %s, salva %s somente para a empresa da sessão e audita após conferir",
+    async (valor, enabled) => {
+      politica.mockResolvedValueOnce({ politica: valor });
       rpc.mockResolvedValue({ data: enabled, error: null });
       const resposta = await patch({ ...corpo, enabled });
       expect(resposta.status).toBe(200);

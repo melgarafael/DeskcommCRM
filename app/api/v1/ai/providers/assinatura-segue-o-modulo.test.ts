@@ -18,7 +18,7 @@ const banco = vi.hoisted(() => ({
   /** `ligado` / `desligado` / `erro` — o estado de `platform_config` visto pelo admin. */
   modulo: "desligado" as "ligado" | "desligado" | "erro",
   studio: false,
-  optIn: false,
+  optIn: false as boolean | undefined,
   politica: null as string | null,
   credenciais: [] as Array<Record<string, unknown>>,
   gravacoes: [] as Array<{ tabela: string; payload: unknown }>,
@@ -56,7 +56,7 @@ vi.mock("@/lib/supabase/admin", () => ({
       }
       if (tabela === "modulos_instalados") return cadeia(tabela, banco.studio ? [{ modulo: "studio" }] : [], null);
       // `organizations` — o PATCH do padrão.
-      return cadeia(tabela, [], { settings: { assistente_do_crm: { enabled: banco.optIn } } });
+      return cadeia(tabela, [], { settings: banco.optIn === undefined ? {} : { assistente_do_crm: { enabled: banco.optIn } } });
     },
   }),
 }));
@@ -64,7 +64,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (tabela: string) => {
-      if (tabela === "organizations") return cadeia(tabela, [], { settings: { assistente_do_crm: { enabled: banco.optIn } } });
+      if (tabela === "organizations") return cadeia(tabela, [], { settings: banco.optIn === undefined ? {} : { assistente_do_crm: { enabled: banco.optIn } } });
       if (tabela === "ai_provider_credentials") return cadeia(tabela, banco.credenciais, null);
       if (tabela === "ai_models") {
         return cadeia(tabela, [], { model_id: "gpt-5.5", supports_tools: true, supports_vision: false });
@@ -186,7 +186,10 @@ describe.each([
   [true, false, null, false],
   [false, true, null, false],
   [true, true, null, true],
-  [true, false, "todas", true],
+  [true, false, "todas", false],
+  [true, undefined, "todas", true],
+  [true, true, "todas", true],
+  [true, undefined, null, false],
   [false, true, "todas", false],
   [true, true, "desligado", false],
 ] as const)(

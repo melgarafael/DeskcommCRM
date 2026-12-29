@@ -40,13 +40,13 @@ describe("ativação do assistente pelo administrador da instalação", () => {
     vi.mocked(readSupportContext).mockResolvedValue(null);
   });
 
-  it("alcança empresas criadas depois e recupera as escolhas anteriores sem gravar nas empresas", async () => {
+  it("liga para empresas novas e respeita a recusa anterior sem gravar nas empresas", async () => {
     const banco = preparar();
     const acesso = () => Promise.all(["a", "b", "nova", "ausente"].map(assistenteHabilitado));
     expect(await acesso()).toEqual([true, false, false, false]);
     expect(await salvarAtivacaoAssistente(todas)).toEqual({ ok: true, politica: "todas" });
     banco.semear("organizations", [{ id: "nova", settings: {} }]);
-    expect(await acesso()).toEqual([true, true, true, false]);
+    expect(await acesso()).toEqual([true, false, true, false]);
     expect(await salvarAtivacaoAssistente(todas)).toMatchObject({ ok: true });
     expect(audit).toHaveBeenCalledTimes(1);
     expect(

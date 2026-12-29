@@ -37,7 +37,7 @@ export async function PATCH(req: NextRequest): Promise<Response> {
     return fail("not_found", t("O módulo não está instalado."), 404, { requestId });
   const ativacao = await lerPoliticaAssistente(db);
   if (!ativacao) return fail("internal_error", t("Falha ao salvar."), 500, { requestId });
-  if (ativacao.politica !== "individual")
+  if (ativacao.politica === "desligado")
     return fail("conflict", t("A ativação é definida pela administração da instalação."), 409, { requestId });
   const { enabled } = parsed.data;
   // A função escreve só a chave da empresa e devolve o valor relido do registro.

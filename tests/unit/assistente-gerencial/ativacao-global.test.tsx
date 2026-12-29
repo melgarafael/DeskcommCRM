@@ -68,7 +68,8 @@ it("do painel da instalação ao funil da próxima empresa, sem compartilhar pro
   );
   const salvar = screen.getByRole("button", { name: "Salvar ativação" });
   expect(salvar).toBeDisabled();
-  fireEvent.click(screen.getByRole("radio", { name: /inclusive as novas/ }));
+  fireEvent.click(screen.getByRole("radio", { name: "Ligado por padrão para todas as empresas" }));
+  expect(screen.getByText(/Quem desligou continua/)).toBeVisible();
   expect(banco.escritas()).toHaveLength(0);
   fireEvent.click(salvar);
   expect(await screen.findByRole("status")).toHaveTextContent("Ativação salva.");
