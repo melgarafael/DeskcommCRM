@@ -76,6 +76,7 @@ const FRASE_DA_RECUSA: Record<MotivoDaRecusaDaCobranca, string> = {
   prazo_invalido: "O prazo não pôde ser definido. " + COM_A_EQUIPE,
   contato_indisponivel: "Este contato não pode ser cobrado. " + COM_A_EQUIPE,
   negocio_invalido: "O negócio desta proposta não está mais aberto. " + COM_A_EQUIPE,
+  proposta_ja_cobrada: "Esta proposta já tem uma cobrança aberta. " + COM_A_EQUIPE,
   sugestao_ja_decidida: "A equipe já decidiu esta cobrança. " + COM_A_EQUIPE,
 };
 
@@ -109,6 +110,11 @@ export async function solicitarPagamento(admin: SupabaseClient, p: PedidoDaIa): 
   if (r.valorCents <= 0 || r.valorCents > VALOR_MAXIMO_CENTS) return recusa("valor_invalido", FRASE_DA_RECUSA.valor_invalido);
   const valor = formatCents(r.valorCents, MOEDA_PADRAO);
 
+  // Antes de sugerir: "manda de novo" vale também para o agente freado e para o valor que uma pessoa já aprovou.
+  const aberta = await abertaIgual(admin, p, r);
+  if (aberta?.status === "criando") return demorando(aberta);
+  if (aberta) return entregarAoCliente(admin, p, aberta);
+
   if (r.soSugere || (await agenteFreado(admin, p.organizationId, p.agentId))) {
     await sugerirCobranca(admin, {
       organizationId: p.organizationId,
@@ -128,9 +134,6 @@ export async function solicitarPagamento(admin: SupabaseClient, p: PedidoDaIa): 
       mensagem: `Uma pessoa da equipe vai confirmar a cobrança de ${valor} e enviar o link nesta conversa. Diga isso ao cliente. Não diga que o link já foi enviado.`,
     };
   }
-
-  const aberta = await pendenteIgual(admin, p, r);
-  if (aberta) return entregarAoCliente(admin, p, aberta);
 
   const ajustes = await lerAjustes(admin, p.organizationId);
   const criada = await criarCobranca(admin, {
@@ -154,10 +157,7 @@ export async function solicitarPagamento(admin: SupabaseClient, p: PedidoDaIa): 
     requestId: p.requestId,
   });
   if (!criada.ok) {
-    if (criada.motivo === "ainda_criando") {
-      // A conferência periódica a reencontra e avisa a equipe, que manda o link.
-      return { situacao: "a_equipe_confirma", valor_cents: criada.cobranca.valor_cents, mensagem: "O meio de pagamento está demorando. Diga ao cliente que o link chega em alguns minutos por aqui e não peça outra cobrança." };
-    }
+    if (criada.motivo === "ainda_criando") return demorando(criada.cobranca);
     return recusa(criada.motivo, FRASE_DA_RECUSA[criada.motivo]);
   }
   const c = criada.cobranca;
@@ -166,6 +166,13 @@ export async function solicitarPagamento(admin: SupabaseClient, p: PedidoDaIa): 
   }
   return entregarAoCliente(admin, p, c);
 }
+
+/** A conferência periódica a reencontra e avisa a equipe, que manda o link. */
+const demorando = (c: Cobranca): RespostaAoModelo => ({
+  situacao: "a_equipe_confirma",
+  valor_cents: c.valor_cents,
+  mensagem: "O meio de pagamento está demorando. Diga ao cliente que o link chega em alguns minutos por aqui e não peça outra cobrança.",
+});
 
 async function ultimaDoCliente(admin: SupabaseClient, p: PedidoDaIa): Promise<string | null> {
   const { data, error } = await admin
@@ -264,15 +271,19 @@ async function daProposta(admin: SupabaseClient, p: PedidoDaIa): Promise<Resolvi
   };
 }
 
-/** "Manda de novo": a mesma cobrança aberta é entregue outra vez, nunca duplicada. */
-async function pendenteIgual(admin: SupabaseClient, p: PedidoDaIa, r: Resolvido): Promise<Cobranca | null> {
+/**
+ * "Manda de novo", nesta ou em outra conversa do contato: a cobrança aberta igual, criada
+ * pela IA ou por uma pessoa, inclusive a que o gateway ainda não confirmou.
+ * ponytail: ler e criar não é atômico; dois turnos do mesmo contato no mesmo instante ainda
+ * criam duas. A proposta tem índice único; itens ganham um se isso aparecer.
+ */
+async function abertaIgual(admin: SupabaseClient, p: PedidoDaIa, r: Resolvido): Promise<Cobranca | null> {
   const { data, error } = await admin
     .from(TABELA_DE_COBRANCAS)
     .select(COLUNAS_DA_COBRANCA)
     .eq("organization_id", p.organizationId)
     .eq("contact_id", p.contactId)
-    .eq("conversation_id", p.conversationId)
-    .eq("status", "pendente")
+    .in("status", ["criando", "pendente"])
     .eq("valor_cents", r.valorCents)
     .eq("descricao", r.descricao)
     .not("gateway_id", "is", null)

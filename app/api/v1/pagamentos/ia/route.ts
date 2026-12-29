@@ -14,6 +14,7 @@ import { audit } from "@/lib/audit";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { TETO_TOOLS_POR_AGENTE, excedeuTeto } from "@/lib/mcp/tools/selecao-por-pacote";
 import { TEXTO_PADRAO_DO_AVISO, gravarAjustes, lerAjustes, mudancaDosAjustes } from "@/lib/pagamentos/ajustes";
+import { encerrarAvisoDoFreio } from "@/lib/pagamentos/freio";
 
 import { portaoDosPagamentos } from "../_portao";
 
@@ -116,6 +117,7 @@ export async function POST(req: NextRequest) {
         .eq("organization_id", organizationId)
         .eq("id", agente.id);
       if (error) throw new Error(`freio não solto (${error.code})`);
+      await encerrarAvisoDoFreio(admin, organizationId, agente.name);
       await audit({
         action: "pagamento.agente_religado",
         actorUserId: p.user.id,

@@ -13,10 +13,10 @@ export function cobrancaDaMensagem(metadata: unknown): string | null {
 }
 
 /**
- * O texto como o MODELO o lê: sem o link e sem o código. Lidos, ele os copiaria
+ * O texto como o MODELO o lê, e como a prévia da conversa o guarda: sem o link e sem o código. Lidos, ele os copiaria
  * numa resposta sua, trocando um caractere ou mandando uma cobrança já encerrada.
  */
 export function semLinkNemCodigo(body: string, metadata: unknown): string {
-  if (ehCodigoPix(body)) return "[código Pix, enviado pelo sistema]";
-  return cobrancaDaMensagem(metadata) ? body.replace(/https?:\/\/\S+/g, "[link de pagamento, enviado pelo sistema]") : body;
+  if (ehCodigoPix(body)) return "[código Pix]";
+  return cobrancaDaMensagem(metadata) ? body.replace(/https?:\/\/\S+/g, "[link de pagamento]") : body;
 }

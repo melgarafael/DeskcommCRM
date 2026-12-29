@@ -74,7 +74,7 @@ import {
   nomeDeArquivoSeguro,
   nomeDoDocumentoParaEnvio,
 } from "@/lib/messaging/media/nome-para-envio";
-import { CHAVE_DA_COBRANCA } from "@/lib/messaging/ponteiro-da-cobranca";
+import { CHAVE_DA_COBRANCA, semLinkNemCodigo } from "@/lib/messaging/ponteiro-da-cobranca";
 import { semChavesDaDerivacao } from "@/lib/messaging/media/leitura-adiada";
 import { pedeTranscricaoDoAudioEnviado } from "@/lib/messaging/media/derivable";
 import {
@@ -592,9 +592,12 @@ export function previewFrom(input: {
   media_url?: string;
   media_storage_path?: string;
   type?: string;
+  /** Da cobrança: a prévia chega a modelos sem o ponteiro da mensagem, então nasce sem o link. */
+  cobrancaId?: string;
 }): string {
   if (!input.body && !input.media_url && !input.media_storage_path) return "";
-  return previaDaMensagem(input.body ?? null, input.type ?? "media");
+  const body = input.body ? semLinkNemCodigo(input.body, { [CHAVE_DA_COBRANCA]: input.cobrancaId }) : null;
+  return previaDaMensagem(body, input.type ?? "media");
 }
 
 const SEGUNDOS_DA_URL_ASSINADA = 600;
@@ -2451,6 +2454,7 @@ export async function sendMessageHandler(
       media_url: input.media_url,
       media_storage_path: input.media_storage_path,
       type: input.type,
+      cobrancaId: ctx.cobrancaId,
     }),
     // Resposta humana/CRM zera pendências — espelha fn_mark_conversation_message
     // outbound, que o envio pelo CRM não chama (só atualiza colunas à mão).

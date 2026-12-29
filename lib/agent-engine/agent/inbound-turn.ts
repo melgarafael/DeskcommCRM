@@ -5185,7 +5185,10 @@ async function executarTurnoDoAgente(
   // e o serviço de pagamentos já recusou a empresa que deixa valores com a equipe.
   // `seq` negativo e próprio: não disputa a posição das falas do modelo.
   let seqDaCobranca = PRIMEIRO_SEQ_DA_COBRANCA;
+  const cobrancasEntregues = new Set<string>();
   const entregarCobranca = async (cobrancaId: string, mensagens: readonly string[]): Promise<boolean> => {
+    // O modelo que chama a ferramenta duas vezes no turno não manda o link duas vezes.
+    if (cobrancasEntregues.has(cobrancaId)) return true;
     for (const [i, body] of mensagens.entries()) {
       const seqDesta = seqDaCobranca--;
       const chain = await runBeforeSend({
@@ -5207,6 +5210,7 @@ async function executarTurnoDoAgente(
         ...(deps.knobs.disclosureMode !== undefined ? { disclosureMode: deps.knobs.disclosureMode } : {}),
         enforceCommercialRestriction: false,
         enforceSpinning: false,
+        corpoForaDoRastro: true,
         send: async (finalBody: string) => {
           if (await pessoaAssumiuDuranteOTurno()) return ENVIO_ABORTADO_PELA_PESSOA;
           return liveChannel().send({
@@ -5224,9 +5228,11 @@ async function executarTurnoDoAgente(
       });
       rastroDoEnvio.registrarCadeia(chain);
       if (chain.status === 'sent') outcomes.push(chain.outcome);
-      const saiu = chain.status === 'sent' && ['sent', 'already_sent', 'queued'].includes(chain.outcome.kind);
+      // Na fila não é entregue: a equipe é avisada, e `enviado_em` não mente.
+      const saiu = chain.status === 'sent' && ['sent', 'already_sent'].includes(chain.outcome.kind);
       // O link é a primeira; sem o código, o cliente ainda paga por ele.
       if (!saiu) return i > 0;
+      cobrancasEntregues.add(cobrancaId);
     }
     return mensagens.length > 0;
   };

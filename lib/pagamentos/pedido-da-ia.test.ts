@@ -247,3 +247,62 @@ describe("o freio", () => {
     expect(la.size).toBe(3);
   });
 });
+
+describe("um pedido, uma cobrança (revisão de 29/12)", () => {
+  const cemReais = { ...combinado, valorCents: 10_000 } as OQueCobrar;
+  const aprovar = async (valorCents: number, leadId: string | null = null) => {
+    const sugestao = (await lerCobranca(admin(), ORG, linhas().at(-1)!.id))!;
+    return criarCobranca(admin(), {
+      sugestao, organizationId: ORG, conversationId: "conv-1", contactId: "contato-1", leadId, valorCents, descricao: sugestao.descricao!, venceEm: new Date().toISOString().slice(0, 10),
+      documento: "24971563792", chaveDeIdempotencia: "p1", origem: "ia", criadoPorUserId: "user-1", ator: { type: "user", id: "user-1" }, requestId: "r",
+    });
+  };
+  const frear = () => void (banco.tabelas.ai_agents![0]!.cobranca_freada_em = new Date().toISOString());
+
+  it("a que o gateway ainda não confirmou segura a próxima mensagem", async () => {
+    const espia = vi.spyOn(instrumento, "criarCobranca").mockRejectedValueOnce(new Error("sem resposta"));
+    await pedir(itens());
+    novaMensagem("msg-2");
+    expect(await pedir(itens())).toMatchObject({ situacao: "a_equipe_confirma" });
+    expect(linhas().map((l) => l.status)).toEqual(["criando"]);
+    expect(espia).toHaveBeenCalledTimes(1);
+    espia.mockRestore();
+  });
+
+  it("outra conversa do mesmo contato recebe a mesma cobrança", async () => {
+    await pedir(itens());
+    banco.tabelas.messages!.unshift({ id: "m-9", organization_id: ORG, conversation_id: "conv-2", direction: "inbound" });
+    expect(await pedir(itens(), { conversationId: "conv-2" })).toMatchObject({ situacao: "a_caminho" });
+    expect(linhas()).toHaveLength(1);
+  });
+
+  it("agente freado e valor já aprovado: 'manda de novo' reentrega, não sugere outra", async () => {
+    await pedir(cemReais);
+    expect(await aprovar(10_000)).toMatchObject({ ok: true });
+    frear();
+    novaMensagem("msg-2");
+    expect(await pedir(cemReais)).toMatchObject({ situacao: "a_caminho" });
+    expect(linhas()).toHaveLength(1);
+  });
+
+  it("sinal pago não vale como proposta paga: o resto vai para uma pessoa", async () => {
+    banco.tabelas.crm_proposals!.push({ id: "prop-1", organization_id: ORG, contact_id: "contato-1", status: "aceita", lead_id: "lead-1", titulo: "Reforma", total_cents: 90_000, moeda: "BRL", lead: { status: "open" } });
+    frear();
+    await pedir({ tipo: "proposta_aceita" });
+    expect(await aprovar(30_000, "lead-1")).toMatchObject({ ok: true });
+    linhas()[0]!.status = "paga";
+    novaMensagem("msg-2");
+    expect(await pedir({ tipo: "proposta_aceita" })).toMatchObject({ situacao: "a_equipe_confirma" });
+  });
+
+  it("cancelar cobranças de teste não freia o agente", async () => {
+    for (const n of [2, 3, 4]) {
+      novaMensagem(`t-${n}`);
+      await pedir(itens());
+      const c = linhas().at(-1)!;
+      c.conta = { mode: "teste" };
+      await cancelarCobranca(admin(), { ...c }, porPessoa);
+    }
+    expect(banco.tabelas.ai_agents![0]!.cobranca_freada_em).toBeNull();
+  });
+});

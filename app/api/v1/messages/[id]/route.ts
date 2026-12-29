@@ -24,7 +24,7 @@ import {
   linhaDeAssinatura,
 } from "@/lib/messaging/assinatura";
 import { lerMencoesDeGrupo, textoComMencoesResolvidas } from "@/lib/messaging/mencoes-de-grupo";
-import { cobrancaDaMensagem } from "@/lib/messaging/ponteiro-da-cobranca";
+import { cobrancaDaMensagem, semLinkNemCodigo } from "@/lib/messaging/ponteiro-da-cobranca";
 import { previaDaMensagem } from "@/lib/messaging/previa-da-mensagem";
 import { createClient } from "@/lib/supabase/server";
 import { nomesDosAtendentes } from "@/lib/users/nome-do-atendente";
@@ -184,7 +184,7 @@ async function alterar(req: NextRequest, ctx: Ctx, acao: "edit" | "revoke"): Pro
     // identificador cru (`@<lid>`). Mesma regra da rota de ocultar. Sem menção
     // (conversa individual), `textoComMencoesResolvidas` devolve o corpo como veio.
     const mencoes = lerMencoesDeGrupo(message.metadata);
-    const antigoPreview = previaDaMensagem(textoComMencoesResolvidas(message.body, mencoes), message.type);
+    const antigoPreview = previaDaMensagem(semLinkNemCodigo(textoComMencoesResolvidas(message.body, mencoes) ?? "", message.metadata), message.type);
     const novoPreview = acao === "edit" && parsed?.success
       ? (textoComMencoesResolvidas(parsed.data.text, mencoes) ?? parsed.data.text).slice(0, 280)
       : "Esta mensagem foi apagada";

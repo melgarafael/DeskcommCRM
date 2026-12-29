@@ -53,6 +53,7 @@ const FRASE_DA_RECUSA: Record<MotivoDaRecusaDaCobranca, string> = {
   chave_recusada: "O meio de pagamento recusou a chave da empresa. Peça a quem administra para trocá-la em Receber pagamentos.",
   gateway_fora: "O meio de pagamento não respondeu. Nada foi criado. Tente de novo em alguns minutos.",
   gateway_recusou: "O meio de pagamento recusou a cobrança.",
+  proposta_ja_cobrada: "Esta proposta já tem outra cobrança aberta. Envie de novo a que existe ou cancele antes de criar outra.",
   sugestao_ja_decidida: "Esta sugestão já foi cobrada ou descartada.",
 };
 

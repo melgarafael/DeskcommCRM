@@ -27,7 +27,7 @@ export async function avisarClienteDoPagamento(admin: SupabaseClient, c: Cobranc
     const entrega = await prepararEntrega(admin, { organizationId: c.organization_id, conversationId: c.conversation_id, userId: null });
     const canal = entrega?.channelSessionId;
     // ponytail: pago de madrugada, fora do horário do canal, fica sem aviso; guardar e mandar de manhã quando alguém pedir.
-    const pulou = !entrega || !canal ? "sem_conversa" : (entrega.impedimento ?? ((await adiarAteAJanelaAbrir(admin, c.organization_id, canal)) ? "fora_do_horario" : null));
+    const pulou = !entrega || !canal ? "sem_conversa" : entrega.contactId !== c.contact_id ? "conversa_de_outro_contato" : (entrega.impedimento ?? ((await adiarAteAJanelaAbrir(admin, c.organization_id, canal)) ? "fora_do_horario" : null));
     if (pulou) {
       logger.info("pagamentos.cliente_nao_avisado", { organization_id: c.organization_id, cobranca_id: c.id, motivo: pulou });
       return;

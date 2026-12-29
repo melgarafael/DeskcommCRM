@@ -19,6 +19,9 @@ export interface Aviso {
   teste?: boolean;
 }
 
+const tituloDoAviso = (a: Pick<Aviso, "titulo" | "valores" | "teste">, idioma: Awaited<ReturnType<typeof idiomaDoAviso>>) =>
+  `${a.teste ? `[${traduzir("Teste", idioma)}] ` : ""}${preencher(traduzir(a.titulo, idioma), a.valores ?? {})}`;
+
 async function abrir(
   admin: SupabaseClient,
   organizationId: string,
@@ -27,7 +30,7 @@ async function abrir(
 ): Promise<void> {
   try {
     const idioma = await idiomaDoAviso(admin, organizationId);
-    const title = `${aviso.teste ? `[${traduzir("Teste", idioma)}] ` : ""}${preencher(traduzir(aviso.titulo, idioma), aviso.valores ?? {})}`;
+    const title = tituloDoAviso(aviso, idioma);
     // O mesmo fato lido de novo (reentrega, conferência periódica) não abre outro aviso.
     // ponytail: ler e gravar não é atômico; quem vence o compare-and-set já é um só.
     const busca = admin
@@ -65,3 +68,15 @@ export const avisarSobreCobranca = (admin: SupabaseClient, organizationId: strin
 
 export const avisarSobreConta = (admin: SupabaseClient, organizationId: string, aviso: Aviso) =>
   abrir(admin, organizationId, { kind: "conta_de_recebimento", ref_kind: null, ref_id: null }, aviso);
+
+/** O que o aviso contava deixou de valer. Nunca lança. */
+export async function resolverAvisoDaConta(admin: SupabaseClient, organizationId: string, aviso: Pick<Aviso, "titulo" | "valores">): Promise<void> {
+  const { error } = await admin
+    .from("agent_inbox_items")
+    .update({ status: "resolved" })
+    .eq("organization_id", organizationId)
+    .eq("kind", "conta_de_recebimento")
+    .eq("title", tituloDoAviso(aviso, await idiomaDoAviso(admin, organizationId)))
+    .in("status", ["open", "ack"]);
+  if (error) logger.warn("pagamentos.aviso_nao_resolvido", { organization_id: organizationId, codigo: error.code });
+}

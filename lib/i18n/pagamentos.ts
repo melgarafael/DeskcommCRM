@@ -714,6 +714,7 @@ export const TEXTOS_PAGAMENTOS = {
   "Revisar e cobrar": { es: "Revisar y cobrar", en: "Review and charge" },
   "Sugestão descartada.": { es: "Sugerencia descartada.", en: "Suggestion discarded." },
   "Cobrar o cliente nesta conversa": { es: "Cobrar al cliente en esta conversación", en: "Charge the customer in this conversation" },
+  "Esta proposta já tem outra cobrança aberta. Envie de novo a que existe ou cancele antes de criar outra.": { es: "Esta propuesta ya tiene otro cobro abierto. Envía de nuevo el que existe o cancélalo antes de crear otro.", en: "This proposal already has another open charge. Resend the existing one or cancel it before creating another." },
   "Esta sugestão já foi cobrada ou descartada.": { es: "Esta sugerencia ya fue cobrada o descartada.", en: "This suggestion was already charged or discarded." },
   "Cobrar {valor}? A IA sugeriu": { es: "¿Cobrar {valor}? La IA lo sugirió", en: "Charge {valor}? Suggested by AI" },
   "O cliente espera a forma de pagar. Revise o valor e a descrição e cobre, ou descarte. Sem resposta, a sugestão some em 24 horas.": { es: "El cliente espera cómo pagar. Revisa el valor y la descripción y cobra, o descarta. Sin respuesta, la sugerencia desaparece en 24 horas.", en: "The customer is waiting to pay. Review the amount and description and charge, or discard it. With no answer, the suggestion disappears in 24 hours." },
