@@ -7,7 +7,7 @@
  *   GET  ai/agents/assignable                    agent    receita A
  *   POST ai/agents/[id]/duplicate                admin    receita A
  *   POST ai/agents/[id]/pause                    admin    receita A
- *   GET  ai/agents/[id]/proposals                agent    receita A
+ *   GET  ai/agents/[id]/proposals                manager  receita A
  *   POST ai/agents/[id]/proposals/[pid]/apply    admin    receita A
  *   POST ai/agents/[id]/reconcile                admin    receita A
  *   GET  ai/agents/[id]/runs                     manager  receita A
@@ -404,7 +404,7 @@ const CASOS: Caso[] = [
         propostaDe(B, B.proposta, "playbook_bullet"),
       ],
     },
-    papel: "agent",
+    papel: "manager",
     escopo: "config:read",
     papelDoToken: "admin",
     resource: "flywheel_proposals",

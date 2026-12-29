@@ -65,6 +65,12 @@ describe("t(): tradução, cascata e chave vazia", () => {
     expect(bash(`IDIOMA_CLI=es; t "frase que nenhuma tabela conhece"`).saida).toBe("frase que nenhuma tabela conhece");
   });
 
+  it("em uk, a tradução ucraniana; chave sem tradução volta em português", () => {
+    expect(bash(`IDIOMA_CLI=uk; t "Gerando segredos"`).saida).toBe("Створюю секрети");
+    expect(bash(`IDIOMA_CLI=uk; t "Criando o primeiro admin ({1})" 'a@b.ua'`).saida).toBe("Створюю першого адміністратора (a@b.ua)");
+    expect(bash(`IDIOMA_CLI=uk; t "frase que nenhuma tabela conhece"`).saida).toBe("frase que nenhuma tabela conhece");
+  });
+
   it("um argumento com {2} dentro não é trocado de novo pelo segundo argumento", () => {
     expect(bash(`t "a {1} b {2}" 'x{2}y' 'Z'`).saida).toBe("a x{2}y b Z");
     expect(bash(`IDIOMA_CLI=es; t "Criando o primeiro admin ({1})" 'a{1}b'`).saida).toBe("Creando el primer admin (a{1}b)");
@@ -90,6 +96,13 @@ describe("perguntar_idioma_cli: a ordem de decisão sem terminal", () => {
     const dir = pasta();
     writeFileSync(path.join(dir, ".env"), "OUTRA_CHAVE=1\nDESKCOMM_IDIOMA_CLI=es\n");
     expect(idioma(dir)).toBe("es");
+  });
+
+  it("o ucraniano vale pelo ambiente e volta do .env na reexecução", () => {
+    expect(idioma(pasta(), { DESKCOMM_IDIOMA_CLI: "uk" })).toBe("uk");
+    const dir = pasta();
+    writeFileSync(path.join(dir, ".env"), "DESKCOMM_IDIOMA_CLI=uk\n");
+    expect(idioma(dir)).toBe("uk");
   });
 
   it("lê o .env de $REPO_DIR quando o script roda fora do repositório", () => {
@@ -163,6 +176,12 @@ describe("bash antigo (< 4.4): sem tabela, sem espanhol, sem erro", () => {
     expect(r.erro).toMatch(/requiere bash 4\.4/);
   });
 
+  it("quem pediu uk recebe o aviso em ucraniano", () => {
+    const r = bash(`perguntar_idioma_cli; printf '%s' "$IDIOMA_CLI"`, { env: { ...antigo, NONINTERACTIVE: "1", DESKCOMM_IDIOMA_CLI: "uk" } });
+    expect(r.saida).toBe("pt-BR");
+    expect(r.erro).toMatch(/потрібен bash 4\.4/);
+  });
+
   it("o es guardado no .env também gera o aviso; quem não pediu nada não vê ruído novo", () => {
     const guardado = pasta();
     writeFileSync(path.join(guardado, ".env"), "DESKCOMM_IDIOMA_CLI=es\n");
@@ -181,11 +200,11 @@ describe("bash antigo (< 4.4): sem tabela, sem espanhol, sem erro", () => {
   });
 });
 
-describe("toda chave literal de t() do instalador tem entrada em _ES", () => {
+describe("toda chave literal de t() do instalador tem entrada em _ES e _UK", () => {
   const SPLICE = "'\"'\"'"; // o empalme de aspas do shell: '"'"'  ==  '  (só DENTRO de aspas simples)
 
-  function chavesDaTabela(): Set<string> {
-    const r = spawnSync("bash", ["-c", `source "$KIT/_i18n.sh"; for k in "\${!_ES[@]}"; do printf '%s\\0' "$k"; done`], {
+  function chavesDaTabela(tabela = "_ES"): Set<string> {
+    const r = spawnSync("bash", ["-c", `source "$KIT/_i18n.sh"; for k in "\${!${tabela}[@]}"; do printf '%s\\0' "$k"; done`], {
       env: { NODE_ENV: "test", PATH: process.env.PATH ?? "", KIT },
       encoding: "utf8",
     });
@@ -215,6 +234,19 @@ describe("toda chave literal de t() do instalador tem entrada em _ES", () => {
   it("leu a tabela e as chamadas de verdade (não é vacuidade)", () => {
     expect(chavesDaTabela().size).toBeGreaterThan(300);
     expect(chavesUsadas("install.sh").length).toBeGreaterThan(250);
+  });
+
+  it("as duas tabelas têm as mesmas chaves, e a ucraniana guarda os {N} e o recuo", () => {
+    expect([...chavesDaTabela("_UK")].sort()).toEqual([...chavesDaTabela("_ES")].sort());
+    const r = spawnSync("bash", ["-c", `source "$KIT/_i18n.sh"; for k in "\${!_UK[@]}"; do printf '%s\\0%s\\0' "$k" "\${_UK[$k]}"; done`], {
+      env: { NODE_ENV: "test", PATH: process.env.PATH ?? "", KIT },
+      encoding: "utf8",
+    });
+    const partes = r.stdout.split("\0").slice(0, -1);
+    const forma = (s: string) => [/^\s*/.exec(s)![0], ...(s.match(/\{\d\}/g) ?? []).sort()].join("|");
+    const ruins = partes.filter((k, i) => i % 2 === 0 && forma(k) !== forma(partes[i + 1]!));
+    expect(partes.length).toBeGreaterThan(600);
+    expect(ruins).toEqual([]);
   });
 
   it("nenhum t \"…\" traz o empalme '\"'\"' (dentro de aspas duplas ele parte a palavra e vira pipe)", () => {

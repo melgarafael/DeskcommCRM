@@ -1469,6 +1469,8 @@ export const AUDIT_ACTIONS = [
   // A assinatura do emissor (#2066, PR #2079): quem ligou ou desligou o nome de
   // quem fala nas mensagens ao cliente, e com que nome a IA passou a assinar.
   "settings.message_signature_updated",
+  // O aviso ao cliente de quem vai atender (#7065): quem ligou, e com que texto.
+  "settings.attendant_notice_updated",
 
   // A identidade da Página/WABA que a Meta exige no Purchase de clique-para-WhatsApp
   // (#2098): gravada pela tela de Conversões, em `organizations.settings.conversions`.
@@ -1997,6 +1999,18 @@ export const AUDIT_ACTIONS = [
   // organização que perdeu a loja, só com ids (`resource_id` é a integração;
   // metadata `store_id`). A trava do `store/redact` lê esta linha.
   "nuvemshop.store_released_to_other_org",
+  // #6464, saída 2 — o revendedor marcou a comissão de uma indicadora num mês
+  // e moeda como paga. Metadata: indicadora, competência (AAAA-MM), valor em
+  // centavos, moeda e dia do pagamento; o `resource_id` é o id da linha em
+  // `indicacao_repasses`. Só o caminho que CRIA a linha audita — repetir o
+  // mesmo mês devolve a existente sem duplicar.
+  "cobranca.indicacao_paga",
+  // #6464, saída 2 — o revendedor estornou um repasse lançado errado. A linha
+  // original NÃO é apagada: ganha `estornado_em`/`estornado_por`. Metadata: a
+  // indicadora, competência, valor, moeda e dia do pagamento originais; o
+  // `resource_id` é o id da linha estornada. Repetir o estorno não audita de
+  // novo.
+  "cobranca.indicacao_estornada",
   // Uma pessoa (admin) recusou um pedido LGPD que nada tinha executado (#6680).
   // `resource_id` é o pedido; metadata `refused_reason` (texto de quem recusou),
   // `request_type` e `status_anterior`.
@@ -2011,6 +2025,10 @@ export const AUDIT_ACTIONS = [
   // destino recebe o id do pedido de origem, nem a origem vê os ids dos
   // derivados.
   "lgpd.derived_requests_created",
+  // O admin da plataforma reenviou o convite do dono pela página da empresa em
+  // `/admin` (#7208). `metadata`: `invite_id`, `email`, `email_dispatched`,
+  // `email_changed` e `revoked_invites`. A emissão segue em `member.invited`.
+  "tenant.owner_invite_resent",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */

@@ -124,6 +124,7 @@ const EXCECOES: readonly Excecao[] = [
   "lib/modulos/desvios-da-entrada.ts -> ouvidoria",
   "lib/prospecting/exportar.ts -> propostas",
   "lib/schemas/cobranca-plano.ts -> cobranca",
+  "lib/schemas/cobranca-indicacao-repasse.ts -> cobranca",
   "lib/schemas/tenant-creation.ts -> agencias",
   "lib/schemas/webhooks.ts -> hotelaria",
   "lib/tenants/exclusao.ts -> cobranca",

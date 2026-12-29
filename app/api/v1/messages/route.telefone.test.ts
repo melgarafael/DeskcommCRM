@@ -80,7 +80,7 @@ const mockedAdmin = vi.mocked(createAdminClient);
 const mockedTeto = vi.mocked(checkRateLimit);
 const mockedSend = vi.mocked(sendMessageHandler);
 
-// ─── Banco da IDEMPOTÊNCIA (o da sessão/token da rota) ────────────────────────
+// ─── Banco da IDEMPOTÊNCIA (o recibo, que é do servidor) ────────────────────────
 // As cadeias exatas de `lib/api/idempotency.ts`: o helper roda de VERDADE, e o
 // número que decide o caso é a CONTAGEM de envios, não a igualdade das
 // respostas (um caminho que devolvesse o recibo e mandasse de novo passaria na
@@ -137,7 +137,7 @@ function bancoDaIdempotencia() {
   return { tabelas, supabase: { from } };
 }
 
-// ─── Banco do RESOLVEDOR (o admin, que a rota usa só na porta por telefone) ──
+// ─── Banco do RESOLVEDOR (o admin, na porta por telefone) ──
 type Filtro = { tabela: string; coluna: string; valor: unknown };
 
 function bancoDoResolvedor(linhas: {
@@ -256,7 +256,13 @@ let resolvedor = bancoDoResolvedor();
 function autenticado(opcoes: { conversaResolvida?: string; sessoes?: Linha[] } = {}) {
   idempotencia = bancoDaIdempotencia();
   resolvedor = bancoDoResolvedor({ channel_sessions: opcoes.sessoes }, opcoes.conversaResolvida);
-  mockedAdmin.mockImplementation(() => resolvedor.db as never);
+  mockedAdmin.mockImplementation(
+    () =>
+      ({
+        ...resolvedor.db,
+        from: (tabela: string) => (tabela === "idempotency_keys" ? idempotencia.supabase : resolvedor.db).from(tabela),
+      }) as never,
+  );
   mockedAuth.mockResolvedValue({
     ok: true,
     organizationId: ORG,

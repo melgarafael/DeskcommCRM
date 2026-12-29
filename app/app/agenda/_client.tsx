@@ -1,6 +1,7 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { z } from "zod";
 
 import { EntradaDaAgenda } from "@/components/agenda/EntradaDaAgenda";
 import { EnderecoDaMarcacao } from "@/components/agenda/EnderecoDaMarcacao";
@@ -660,8 +661,8 @@ export function AgendaClient({
   // `isError` junto, e não só `data`: sem ele a tela MENTE por default. O
   // `publicouHorarios={horarios?.publicou_horarios ?? true}` abaixo transforma
   // "a consulta falhou" em "publicou, só não tem vaga" — dias travados e aviso
-  // nenhum, que é exatamente o que uma instalação fresca produz (a rota devolve
-  // 422 porque ninguém está em `attendant_availability`).
+  // nenhum, que é exatamente o que uma jornada gravada em formato inválido
+  // produz (a rota responde com 422).
   const { data: disponibilidade, isError: horariosFalharam } = useHorariosLivres(
     !agendaExterna && marcando && tipo
       ? {
@@ -1032,6 +1033,15 @@ export function AgendaClient({
         open={marcando}
         onOpenChange={(aberto) => {
           setMarcando(aberto);
+          // Quem veio de uma conversa (`?conversa=`, o "Marcar compromisso" do
+          // Inbox) volta para ela ao fechar DEPOIS de marcar. Fechar sem marcar
+          // fica na Agenda: é o gesto de olhar a grade e reabrir com o cliente
+          // ainda vinculado. `replace`: com `push`, o "voltar" do navegador
+          // reabriria este painel.
+          const origem = busca.get("conversa");
+          if (!aberto && marcadoEm && origem && z.string().uuid().safeParse(origem).success) {
+            router.replace(`/app/inbox/${origem}`);
+          }
           // Fechar sem confirmar volta ao modo normal — senão o próximo "Novo
           // agendamento" remarcaria o compromisso anterior em silêncio. O
           // horário vindo da grade some pela mesma razão: abrir o painel pelo
@@ -1606,6 +1616,10 @@ export function AgendaClient({
                 // dia.
                 onVerNaAgenda={(instante) => {
                   setAncora(startOfDay(new Date(instante)));
+                  // Este botão fecha sem passar pelo `onOpenChange`, que é quem zera
+                  // `marcadoEm`. Sem zerar aqui, a próxima abertura fechada sem
+                  // marcar leria a marcação antiga e levaria para a conversa.
+                  setMarcadoEm(null);
                   setMarcando(false);
                   setRemarcandoId(null);
                 }}

@@ -23,6 +23,7 @@ import type { CoberturaPorFunil } from "./_components/FunisDoAgente";
 import { lerAmbiente } from "@/lib/instalacao/ambiente";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { impressaoDaVersao } from "@/lib/ai/agents/impressao-da-versao";
+import { gatilhoDaCompaction } from "@/lib/ai/agents/gatilho-da-compaction";
 import { escolherVersoesDaTela } from "@/lib/ai/agents/versoes-da-tela";
 import { fusoUtilizavel } from "@/lib/tempo/fusos";
 import { materiaisParaATela, type LinhaDoAcervo } from "@/lib/ai/knowledge/leitura-sem-preparo";
@@ -280,6 +281,7 @@ export default async function AgentEditorPage({ params }: { params: Promise<{ id
         readOnly={readOnly}
         organizationTimezone={fusoUtilizavel(activeOrg.timezone)}
         mcpPorAgente={await moduloLigado(createAdminClient(), "mcp_por_agente")}
+        gatilhoDaCompaction={gatilhoDaCompaction()}
       />
     </div>
   );
