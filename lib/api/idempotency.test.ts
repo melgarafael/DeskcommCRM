@@ -25,6 +25,9 @@
 
 import { describe, expect, it, vi } from "vitest";
 
+const servidor = vi.hoisted(() => ({ db: {} as unknown }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => servidor.db }));
+
 import {
   comIdempotencia,
   hashDaColuna,
@@ -229,8 +232,8 @@ function reserva(over: Partial<Linha> = {}): Linha {
 }
 
 function entrada(d: ReturnType<typeof duble>, executar: () => Promise<{ resposta: unknown; status: number }>) {
+  servidor.db = d.db;
   return {
-    db: d.db as never,
     organizationId: ORG,
     endpoint: ENDPOINT,
     chave: CHAVE,
@@ -359,6 +362,7 @@ describe("comIdempotencia", () => {
       expires_at: expiraReserva,
     });
     expect(posse.filtros).toEqual([
+      ["organization_id", ORG],
       ["id", "linha-fixture"],
       ["expires_at", RECIBO_VENCIDO],
     ]);

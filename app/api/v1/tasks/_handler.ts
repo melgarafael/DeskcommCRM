@@ -502,7 +502,6 @@ export async function criarTarefaHandler(
   if (chave === null) return executar();
 
   const desfecho = await comIdempotencia({
-    db: supabase,
     organizationId: ctx.organization_id,
     endpoint: ENDPOINT_IDEMPOTENCIA_TAREFAS,
     chave,
