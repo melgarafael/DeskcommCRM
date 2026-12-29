@@ -50,6 +50,7 @@ Pergunte, uma por vez, e pule o que já estiver claro:
 | Vai cobrar dentro do sistema? | Sim | `docs/saas/cobranca.md` |
 | Os clientes pagam como? | Pix ou boleto | Asaas |
 | | Cartão no automático | Stripe |
+| | Cartão em dólar, cliente fora do Brasil | Polar (só planos em USD) |
 | | Outro jeito | O caminho manual, no fim de `cobranca.md` |
 
 ## O caminho da cobrança, na ordem
@@ -57,7 +58,7 @@ Pergunte, uma por vez, e pule o que já estiver claro:
 1. **Ligar:** painel › Recursos opcionais › Cobrança dos seus clientes. As empresas que já
    existem ficam isentas.
 2. **Conectar** em Cobrança › Conexão, com a **chave de teste**: Stripe (`sk_test_` ou
-   `rk_test_`) ou Asaas sandbox (`$aact_hmlg_`). O selo MODO DE TESTE tem de aparecer.
+   `rk_test_`), Asaas sandbox (`$aact_hmlg_`) ou Polar com **Ambiente** em Sandbox. O selo MODO DE TESTE tem de aparecer.
 3. **Planos:** criar, **Salvar plano** e marcar **Usar no cadastro** no plano de quem se cadastra
    sozinho. O preço mínimo é R$ 5,00. O preço e o intervalo travam quando alguém assina.
 4. **Régua:** dias de tolerância (5 a 30, padrão 7).

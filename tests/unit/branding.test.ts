@@ -1135,6 +1135,16 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     motivo:
       "endpoint de HOMOLOGAÇÃO da API de cobranças do Efi Bank (`lib/cobranca/provedores/efi.ts`): o par de credenciais de teste do dono só funciona aqui, e é com ele que ele testa antes de publicar.",
   },
+  "api.polar.sh": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "endpoint de PRODUÇÃO da API do Polar (`lib/cobranca/provedores/polar.ts`): cartão em dólar com que o DONO da instalação cobra as empresas dele, com o token de organização DELE. Destino do request, não marca.",
+  },
+  "sandbox-api.polar.sh": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "endpoint do SANDBOX do Polar (`lib/cobranca/provedores/polar.ts`): conta separada, com o token de teste do dono; é nele que ele testa antes de publicar.",
+  },
   "www.tiendanube.com": {
     categoria: "FORNECEDOR",
     motivo:

@@ -7,7 +7,8 @@
  *   - a dívida é monotônica: `vencidaDesde` só recua, e só zera ao voltar a
  *     ativa/trial (cancelar e reassinar não reinicia o relógio);
  *   - o período pago nunca é apagado por leitura nula;
- *   - transição PARA ativa/trial zera o aviso da régua;
+ *   - transição PARA ativa/trial zera o aviso da régua; no teste, também o zeram
+ *     assinar («assine» já não vale) e cancelar («serão cobrados» também não);
  *   - o plano agendado vira só quando um período novo foi PAGO, e morre com a
  *     assinatura que o carregava (cancelada, ou saindo de cancelada).
  * Sem banco e sem relógio: `lidoEm` é injetado. Quem grava é `sincronizar`.
@@ -109,7 +110,9 @@ export function aplicarLeitura(atual: AssinaturaAtual, s: Situacao, lidoEm: Date
     assinaturasVivas: s.assinaturasVivas,
     relidaEm: lidoEm,
     ultimoErro: s.pagamentoSemAssinaturaViva ? "pagamento_de_assinatura_cancelada" : null,
-    zerarAviso: emDia && estado !== atual.estado,
+    zerarAviso:
+      (emDia && estado !== atual.estado) ||
+      (estado === "trial" && (s.cancelaNoFim || (atual.provedorAssinaturaId === null && s.assinaturasVivas > 0))),
     limparCheckout: s.assinaturasVivas > 0,
     descartarAgendado: assinaturaMorreu && atual.planoAgendadoId !== null,
   };

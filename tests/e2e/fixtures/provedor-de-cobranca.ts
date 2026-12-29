@@ -15,12 +15,14 @@
  * Páginas humanas: /checkout/:id, /fatura/:id (o "Pagar agora") e /portal/:cliente.
  * Controle do teste: `cobrarAgora`, `atrasar` e `enviarAvisoForjado`.
  * O dialeto Asaas mora em /v3 e /i/:cobranca do MESMO servidor (provedor-de-cobranca-asaas.ts).
+ * O dialeto Polar, em /polar/v1, /polar-checkout e /polar-portal (provedor-de-cobranca-polar.ts).
  */
 import { createHmac, randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
 import { criarDialetoAsaas, type DubleAsaas } from "./provedor-de-cobranca-asaas";
+import { criarDialetoPolar, type DublePolar } from "./provedor-de-cobranca-polar";
 
 const VERSAO_MINIMA = "2025-03-31";
 const DIA_EM_S = 86_400;
@@ -80,6 +82,8 @@ export interface ProvedorDeCobrancaFalso {
   enviarAvisoForjado(cliente: string): Promise<number>;
   /** O dialeto Asaas, em /v3 do mesmo servidor. */
   readonly asaas: DubleAsaas;
+  /** O dialeto Polar, em /polar/v1 do mesmo servidor. */
+  readonly polar: DublePolar;
   fechar(): Promise<void>;
 }
 
@@ -143,6 +147,7 @@ export async function subirProvedorDeCobranca(opcoes: { porta: number }): Promis
   const portais: Array<{ id: string; marca: string }> = [];
   const retornosDoPortal = new Map<string, string>();
   const asaas = criarDialetoAsaas(() => base);
+  const polar = criarDialetoPolar(() => base);
 
   const criadoEm = () => (relogio = Math.max(relogio + 1, agoraS()));
   const itemDe = (a: AssinaturaDoDuble) => a.id.replace(/^sub_/, "si_");
@@ -447,6 +452,8 @@ export async function subirProvedorDeCobranca(opcoes: { porta: number }): Promis
       const url = new URL(req.url ?? "/", base);
       const bruto = await lerCorpo(req);
       if (url.pathname.startsWith("/v1/")) return api(req, res, url, bruto);
+      if (url.pathname.startsWith("/polar/v1/")) return polar.api(req, res, url, bruto);
+      if (url.pathname.startsWith("/polar-checkout/") || url.pathname.startsWith("/polar-portal/")) return polar.pagina(req, res, url);
       if (url.pathname.startsWith("/v3/")) return asaas.api(req, res, url, bruto);
       if (url.pathname.startsWith("/i/")) return asaas.pagina(req, res, url);
       return paginas(req, res, url);
@@ -469,6 +476,7 @@ export async function subirProvedorDeCobranca(opcoes: { porta: number }): Promis
     avisos,
     falhas,
     asaas: asaas.controle,
+    polar: polar.controle,
     urlDoWebhook: () => endpoint?.url ?? null,
     segredoDoWebhook: () => endpoint?.secret ?? null,
     clienteDaOrg: (orgId) => [...clientes.values()].find((c) => c.organizacao === orgId)?.id ?? null,

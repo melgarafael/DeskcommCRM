@@ -43,6 +43,11 @@ function CampoCopiavel({ rotulo, valor, botao }: { rotulo: string; valor: string
   );
 }
 
+/** O valor do seletor (ou o provedor gravado) como provedor conhecido; o resto cai na Stripe. */
+function paraProvedor(v: string | null): ProvedorDeCobranca {
+  return v === "asaas" || v === "efi" || v === "polar" ? v : "stripe";
+}
+
 /**
  * A Conexão (spec §7a): o dono escolhe o provedor (uma frase diz para que serve
  * cada um), cola a chave, o servidor a testa, registra o aviso de pagamento e
@@ -65,9 +70,9 @@ export function ConexaoDaCobranca({
 }) {
   const t = useT();
   const router = useRouter();
-  const [escolhido, setEscolhido] = useState<ProvedorDeCobranca>(
-    provedor === "asaas" || provedor === "efi" ? provedor : "stripe",
-  );
+  const [escolhido, setEscolhido] = useState<ProvedorDeCobranca>(paraProvedor(provedor));
+  // O token do Polar não diz o ambiente: a tela pergunta, e o modo viaja na frente do token (teste:polar_oat_…).
+  const [ambientePolar, setAmbientePolar] = useState<"teste" | "producao">(modo === "producao" && provedor === "polar" ? "producao" : "teste");
   const [chave, setChave] = useState("");
   const [ocupado, setOcupado] = useState(false);
   const [aPublicar, setAPublicar] = useState<number | null>(null);
@@ -75,6 +80,7 @@ export function ConexaoDaCobranca({
   const [manual, setManual] = useState<AvisoManual | null>(null);
   const asaas = escolhido === "asaas";
   const efi = escolhido === "efi";
+  const polar = escolhido === "polar";
   // ponytail: o último segmento é o provedor (`urlDoWebhookDaCobranca`); trocá-lo aqui evita levar o env do servidor à tela.
   const urlDoEscolhido = urlDoWebhook === null ? null : urlDoWebhook.replace(/\/[a-z]+$/, `/${escolhido}`);
 
@@ -84,7 +90,11 @@ export function ConexaoDaCobranca({
     try {
       const { data: r } = await apiClient.post<{ data: { modo: string; webhook: "automatico" | { manual: AvisoManual }; publicadas: number } }>(
         "/api/v1/admin/cobranca/conexao",
-        { provedor: escolhido, chave: chave.trim(), ...(confirmar ? { confirmar_publicacao: true } : {}) },
+        {
+          provedor: escolhido,
+          chave: polar ? `${ambientePolar}:${chave.trim().replace(/^(teste|producao):/, "")}` : chave.trim(),
+          ...(confirmar ? { confirmar_publicacao: true } : {}),
+        },
       );
       setChave("");
       setAPublicar(null);
@@ -118,6 +128,8 @@ export function ConexaoDaCobranca({
         <p role="alert" className="rounded-md border p-3 text-sm">
           {efi
             ? t("O Efi só avisa pagamentos num endereço https público (ex.: https://crm.example.com). Configure o domínio do sistema com HTTPS e volte aqui.")
+            : polar
+            ? t("O Polar só avisa pagamentos num endereço https público (ex.: https://crm.example.com). Configure o domínio do sistema com HTTPS e volte aqui.")
             : asaas
             ? t("O Asaas só avisa pagamentos num endereço https público (ex.: https://crm.example.com). Configure o domínio do sistema com HTTPS e volte aqui.")
             : t("A Stripe só avisa pagamentos num endereço https público (ex.: https://crm.example.com). Configure o domínio do sistema com HTTPS e volte aqui.")}
@@ -138,11 +150,12 @@ export function ConexaoDaCobranca({
           id="provedor"
           className="h-9 rounded-md border bg-background px-2 text-sm"
           value={escolhido}
-          onChange={(e) => setEscolhido(e.target.value === "asaas" || e.target.value === "efi" ? e.target.value : "stripe")}
+          onChange={(e) => setEscolhido(paraProvedor(e.target.value))}
         >
           <option value="stripe">Stripe</option>
           <option value="asaas">Asaas</option>
           <option value="efi">Efi Bank</option>
+          <option value="polar">Polar</option>
         </select>
         <ul className="space-y-1 pt-1 text-sm text-muted-foreground">
           <li>
@@ -160,24 +173,47 @@ export function ConexaoDaCobranca({
             {" — "}
             {t("cobra o cartão sozinho todo mês e aceita boleto, mas não tem Pix.")}
           </li>
+          <li>
+            <span className="font-medium text-foreground">Polar</span>
+            {" — "}
+            {t("cobra o cartão em dólar todo mês e cuida dos impostos da venda (merchant of record). Serve para clientes fora do Brasil e repassa o dinheiro também a contas de fora. Planos só em USD.")}
+          </li>
         </ul>
       </div>
       <div className="space-y-1">
-        <Label htmlFor="chave-secreta">{asaas ? t("Chave de API do Asaas") : efi ? t("Credencial do Efi") : t("Chave secreta")}</Label>
+        {polar && (
+          <div className="space-y-1 pb-2">
+            <Label htmlFor="ambiente-polar">{t("Ambiente do Polar")}</Label>
+            <select
+              id="ambiente-polar"
+              className="h-9 rounded-md border bg-background px-2 text-sm"
+              value={ambientePolar}
+              onChange={(e) => setAmbientePolar(e.target.value === "producao" ? "producao" : "teste")}
+            >
+              <option value="teste">{t("Sandbox (teste, nenhum pagamento é real)")}</option>
+              <option value="producao">{t("Produção (pagamentos reais)")}</option>
+            </select>
+          </div>
+        )}
+        <Label htmlFor="chave-secreta">
+          {asaas ? t("Chave de API do Asaas") : efi ? t("Credencial do Efi") : polar ? t("Token de organização do Polar") : t("Chave secreta")}
+        </Label>
         <Input
           id="chave-secreta"
           type="password"
           autoComplete="off"
           value={chave}
           onChange={(e) => setChave(e.target.value)}
-          placeholder={asaas ? "$aact_hmlg_…" : efi ? "teste:client_id:client_secret" : "sk_test_… / rk_test_…"}
+          placeholder={asaas ? "$aact_hmlg_…" : efi ? "teste:client_id:client_secret" : polar ? "polar_oat_…" : "sk_test_… / rk_test_…"}
         />
         <p className="text-xs text-muted-foreground">
           {asaas
             ? t("No Asaas: menu Integrações › Chaves de API. Comece pela conta de sandbox do Asaas; troque pela chave de produção quando a compra de teste der certo.")
             : efi
               ? t("No Efi: Aplicações › sua aplicação › API de Cobranças. Cole no formato ambiente:client_id:client_secret (ambiente = teste ou producao). Homologação e produção são pares DIFERENTES de chaves.")
-              : t("Na Stripe: Desenvolvedores › Chaves de API. Comece pela chave de teste; troque pela de produção quando a compra de teste der certo.")}
+              : polar
+                ? t("No Polar: configurações da organização › Access Tokens › New token, com leitura e escrita de clientes, produtos, checkouts, assinaturas, sessões de cliente e webhooks, e leitura de pedidos. Comece pelo sandbox (sandbox.polar.sh, conta separada); troque pelo token de produção quando a compra de teste der certo.")
+                : t("Na Stripe: Desenvolvedores › Chaves de API. Comece pela chave de teste; troque pela de produção quando a compra de teste der certo.")}
         </p>
       </div>
       {erro && (
