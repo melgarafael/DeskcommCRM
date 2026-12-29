@@ -15,6 +15,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { diaLocalISO } from "@/lib/agenda/fuso";
 import type { Actor } from "@/lib/api/handlers/types";
+import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { ErroDoProvedor } from "@/lib/erro-do-provedor";
 import { logger } from "@/lib/logger";
 import { MOEDA_PADRAO } from "@/lib/money";
@@ -170,7 +171,7 @@ export async function criarCobranca(admin: SupabaseClient, p: PedidoDaCobranca):
   if (erroDaConta) throw new FalhaDaCobranca("cobranças abertas ilegíveis", erroDaConta.code);
   if ((count ?? 0) >= MAXIMO_DE_ABERTAS_POR_CONTATO) return { ok: false, motivo: "limite_de_abertas" };
 
-  const pagador = { contatoRef: p.contactId, nome: contato.name?.trim() || contato.display_name?.trim() || "Cliente", documento: p.documento };
+  const pagador = { contatoRef: p.contactId, nome: nomeDoContato(contato) ?? "Cliente", documento: p.documento };
   try {
     const falta = await instrumento.faltaDoPagador(aberta.ctx, pagador);
     if (falta) return { ok: false, motivo: falta === "documento" ? "falta_documento" : "documento_invalido" };

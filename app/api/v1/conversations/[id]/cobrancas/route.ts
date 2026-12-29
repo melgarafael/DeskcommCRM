@@ -10,6 +10,7 @@ import { z } from "zod";
 
 import { chaveDaRequisicao } from "@/lib/api/idempotency";
 import { fail, ok } from "@/lib/api/wrappers";
+import { requireSupportWrite } from "@/lib/impersonate/support";
 import { conversaForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { adaptadorDeRecebimento } from "@/lib/pagamentos/adaptadores";
 import { cobrancaParaTela } from "@/lib/pagamentos/cobranca";
@@ -62,9 +63,9 @@ interface Contexto {
   params: Promise<{ id: string }>;
 }
 
-async function abrir(ctx: Contexto, escreve: boolean) {
+async function abrir(ctx: Contexto) {
   const { id: conversationId } = await ctx.params;
-  const p = await portaoDosPagamentos("agent", escreve);
+  const p = await portaoDosPagamentos("agent");
   if (!p.ok) return p;
   // O cliente da SESSÃO decide o alcance; as tabelas de pagamento só o servidor lê por inteiro.
   const sessao = await createClient();
@@ -75,7 +76,7 @@ async function abrir(ctx: Contexto, escreve: boolean) {
 }
 
 export async function GET(_req: NextRequest, ctx: Contexto) {
-  const p = await abrir(ctx, false);
+  const p = await abrir(ctx);
   if (!p.ok) return p.response;
   const { admin, organizationId, conversationId, requestId, t } = p;
   try {
@@ -114,7 +115,9 @@ export async function GET(_req: NextRequest, ctx: Contexto) {
 }
 
 export async function POST(req: NextRequest, ctx: Contexto) {
-  const p = await abrir(ctx, true);
+  const suporte = await requireSupportWrite();
+  if (suporte) return suporte;
+  const p = await abrir(ctx);
   if (!p.ok) return p.response;
   const { admin, organizationId, conversationId, requestId, t, user, ator } = p;
 

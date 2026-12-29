@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { fail, ok } from "@/lib/api/wrappers";
+import { requireSupportWrite } from "@/lib/impersonate/support";
 import { conversaForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { cancelarCobranca, type ResultadoDoCancelamento } from "@/lib/pagamentos/cancelar";
 import { TABELA_DE_COBRANCAS, cobrancaParaTela, lerCobranca } from "@/lib/pagamentos/cobranca";
@@ -20,8 +21,10 @@ const FRASE: Record<Extract<ResultadoDoCancelamento, { ok: false }>["motivo"], s
 };
 
 export async function POST(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  const suporte = await requireSupportWrite();
+  if (suporte) return suporte;
   const { id } = await ctx.params;
-  const p = await portaoDosPagamentos("agent", true);
+  const p = await portaoDosPagamentos("agent");
   if (!p.ok) return p.response;
   const { admin, organizationId, requestId, t, user } = p;
   const naoAchada = () => fail("not_found", t("Cobrança não encontrada."), 404, { requestId });

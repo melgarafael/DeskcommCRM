@@ -1,24 +1,19 @@
 /**
- * O portão das rotas de pagamentos: papel, módulo `link_de_pagamento` ligado
- * para a empresa e suporte só leitura. O segundo fator de quem tem um já é
- * cobrado por `requireRole`.
+ * O portão das rotas de pagamentos: papel e módulo `link_de_pagamento` ligado
+ * para a empresa. O segundo fator de quem tem um já é cobrado por `requireRole`.
+ * Rota que grava chama `requireSupportWrite()` antes, no próprio corpo.
  */
 import { randomUUID } from "node:crypto";
 
 import { fail } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
 import { traduzir } from "@/lib/i18n/dicionario";
-import { requireSupportWrite } from "@/lib/impersonate/support";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 
-export async function portaoDosPagamentos(papel: "viewer" | "agent" | "admin", escreve: boolean) {
+export async function portaoDosPagamentos(papel: "viewer" | "agent" | "admin") {
   const requestId = randomUUID();
-  if (escreve) {
-    const suporte = await requireSupportWrite();
-    if (suporte) return { ok: false, response: suporte } as const;
-  }
   const authz = await requireRole(papel, { requestId, resource: "pagamentos" });
   if (!authz.ok) return { ok: false, response: authz.response } as const;
   const admin = createAdminClient();

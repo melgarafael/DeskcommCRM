@@ -11,6 +11,7 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { chaveDoProvedor } from "@/lib/cobranca/configuracao";
 import { encryptKey } from "@/lib/crypto/aes_gcm";
+import { requireSupportWrite } from "@/lib/impersonate/support";
 import { ADAPTADORES_DE_RECEBIMENTO, adaptadorDeRecebimento } from "@/lib/pagamentos/adaptadores";
 import { avisarSobreConta } from "@/lib/pagamentos/avisos";
 import { conectarConta, contaAtiva, contaParaTela, desconectarConta, nomeDaConta, type LinhaDaConta, type MotivoDaRecusa } from "@/lib/pagamentos/conta";
@@ -34,7 +35,7 @@ const FRASE_DA_RECUSA: Record<MotivoDaRecusa, string> = {
 };
 
 export async function GET() {
-  const p = await portaoDosPagamentos("admin", false);
+  const p = await portaoDosPagamentos("admin");
   if (!p.ok) return p.response;
   try {
     const conta = await contaAtiva(p.admin, p.organizationId);
@@ -68,7 +69,9 @@ async function mesmaContaDoRevendedor(conta: LinhaDaConta): Promise<boolean> {
 }
 
 export async function POST(req: NextRequest) {
-  const p = await portaoDosPagamentos("admin", true);
+  const suporte = await requireSupportWrite();
+  if (suporte) return suporte;
+  const p = await portaoDosPagamentos("admin");
   if (!p.ok) return p.response;
   const { requestId, admin, organizationId, user, t } = p;
 
@@ -128,7 +131,9 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE() {
-  const p = await portaoDosPagamentos("admin", true);
+  const suporte = await requireSupportWrite();
+  if (suporte) return suporte;
+  const p = await portaoDosPagamentos("admin");
   if (!p.ok) return p.response;
   try {
     const conta = await contaAtiva(p.admin, p.organizationId);
