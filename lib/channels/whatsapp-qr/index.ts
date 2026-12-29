@@ -14,3 +14,13 @@ export {
   type ConexaoFzapNaTela,
   type ResultadoConexaoFzap,
 } from "../fzap/connect";
+
+/** Nomes neutros para consumidores fora de `lib/channels/` (rotas e tela). */
+export {
+  conectarFzapGerenciado as conectarGerenciado,
+  conectarFzapManual as conectarManual,
+  desconectarFzap as desconectar,
+  estadoDasConexoesFzap as estadoDasConexoes,
+  reconectarFzap as reconectar,
+  statusVivoFzap as statusVivo,
+} from "../fzap/connect";
