@@ -235,6 +235,8 @@ describe("crm_search_products — catálogo de serviços (módulo opcional)", ()
       { tabela: "channel_sessions", select: "id" },
       // Idem para a conta em que a empresa recebe (ADR-0009): o sinal é a conta ativa.
       { tabela: "organization_payment_gateways", select: "id" },
+      // Sem conta ativa, o Pix com a chave da empresa também permite cobrar.
+      { tabela: "organizations", select: "settings" },
     ]);
     // A variação é só mais um produto, como hoje; nenhum bloco de serviço.
     expect(r.produtos.map((p) => p.codigo).sort()).toEqual(["SOCIAL", "SOCIAL-20"]);
