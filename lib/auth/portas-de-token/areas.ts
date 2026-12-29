@@ -119,6 +119,7 @@ const SEM_AREA: readonly EntradaSemArea[] = [
   e("conversations/[id]/mark-read"),
   e("conversations/[id]/mark-unread"),
   e("conversations/[id]/aviso-de-mensagem"),
+  e("conversations/ocultas-por-pausa"), // o que ESTA pessoa deixou de ver no Inbox (#6216)
   e("conversations/[id]/draft-reply"), // não classificado na R; fecha por cautela
   e("prospecting"),
   e("contacts/import/etiquetas-do-whatsapp"), // aciona o número conectado: só sessão até haver escopo de canal
