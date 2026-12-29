@@ -10,6 +10,8 @@
  */
 import { z } from "zod";
 
+import { taxaDePassagensVale } from "@/lib/metrics/aviso-do-registro-de-passagens";
+
 const numero = z.coerce.number();
 
 const agregadoSchema = z.object({
@@ -41,6 +43,8 @@ export const usoDeIaSchema = z.object({
   purposes: z.array(agregadoSchema.extend({ purpose: z.string() })),
   inbounds: z.record(z.string(), numero),
   handoffs: z.record(z.string(), numero),
+  // Ausente no banco que ainda não recebeu a 9799: a tela abre, sem aviso.
+  passagens_registro_desde: z.string().nullish(),
 });
 
 export type UsoDeIaDoBanco = z.infer<typeof usoDeIaSchema>;
@@ -72,14 +76,18 @@ export interface UsagePayload {
     /** Latência de UMA chamada ao modelo, não do atendimento inteiro. */
     p50_latency_ms: number;
     p95_latency_ms: number;
-    handoff_rate: number;
+    /** `null`: o registro de passagens não cobre o período, e a taxa sairia menor do que foi. */
+    handoff_rate: number | null;
+    /** Desde quando a conta de passagens vale no período; nulo = sem aviso. */
+    passagens_registro_desde: string | null;
   };
   series: {
     cost_cents: Array<{ day: string; value: number }>;
     total_tokens: Array<{ day: string; value: number }>;
     p50_latency_ms: Array<{ day: string; value: number }>;
     p95_latency_ms: Array<{ day: string; value: number }>;
-    handoff_rate: Array<{ day: string; value: number }>;
+    /** `null` nos dias anteriores ao registro de passagens: o gráfico fica sem ponto. */
+    handoff_rate: Array<{ day: string; value: number | null }>;
   };
   by_kind: Record<string, number>;
 }
@@ -141,7 +149,10 @@ export function montarPayloadDeUso(
       avg_cost_per_turn_cents: t.turnos > 0 ? t.custo_dos_turnos_cents / t.turnos : null,
       p50_latency_ms: t.p50_latency_ms,
       p95_latency_ms: t.p95_latency_ms,
-      handoff_rate: razao(totalHandoffs, totalInbounds),
+      handoff_rate: taxaDePassagensVale(uso.passagens_registro_desde, toUtcDay(range.from))
+        ? razao(totalHandoffs, totalInbounds)
+        : null,
+      passagens_registro_desde: uso.passagens_registro_desde ?? null,
     },
     series: {
       cost_cents: serie((day) => porDia.get(day)?.custo_cents ?? 0),
@@ -151,7 +162,12 @@ export function montarPayloadDeUso(
       }),
       p50_latency_ms: serie((day) => porDia.get(day)?.p50_latency_ms ?? 0),
       p95_latency_ms: serie((day) => porDia.get(day)?.p95_latency_ms ?? 0),
-      handoff_rate: serie((day) => razao(uso.handoffs[day] ?? 0, uso.inbounds[day] ?? 0)),
+      handoff_rate: days.map((day) => ({
+        day,
+        value: taxaDePassagensVale(uso.passagens_registro_desde, day)
+          ? razao(uso.handoffs[day] ?? 0, uso.inbounds[day] ?? 0)
+          : null,
+      })),
     },
     by_kind: Object.fromEntries(uso.purposes.map((p) => [p.purpose, p.chamadas])),
   };
