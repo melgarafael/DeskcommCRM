@@ -361,7 +361,10 @@ export async function comIdempotencia<T>(
       .eq("organization_id", organizationId)
       .eq("key", chave)
       .eq("endpoint", endpoint)
-      .eq("request_hash", hashDaColuna(hash));
+      .eq("request_hash", hashDaColuna(hash))
+      // Só a reserva DESTA tentativa: passada a janela, a linha pode ser de outra,
+      // ou já guardar o recibo de uma que aplicou.
+      .eq("expires_at", expiraEm);
     throw erro;
   }
   const { resposta, status } = efeito;

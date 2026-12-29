@@ -458,6 +458,7 @@ describe("comIdempotencia", () => {
       ["key", CHAVE],
       ["endpoint", ENDPOINT],
       ["request_hash", hashDaColuna(hashDoCorpoPadrao)],
+      ["expires_at", expiraReserva],
     ]);
 
     const executar = vi.fn(async () => ({ resposta: { id: "t1" }, status: 201 }));
@@ -539,5 +540,45 @@ describe("a recusa que encerra a chave: `recusaQueEncerra`", () => {
   it("depois de uma tentativa que morreu sem dizer o fim, a recusa não é gravada: quem ocupa pode ser ela", async () => {
     const vencida = reserva({ expires_at: new Date(RELOGIO().getTime() - 1000).toISOString() });
     expect(await recusar([vencida])).toEqual({ expires_at: RELOGIO().toISOString() });
+  });
+});
+
+describe("a tentativa que passou da janela não mexe na linha de outra", () => {
+  const depois = () => new Date(RELOGIO().getTime() + JANELA_DA_RESERVA_MS + 1000);
+  /** A 1ª passa dos 60s e a 2ª toma a reserva; cada uma termina quando o teste manda. */
+  const duas = async () => {
+    const d = duble();
+    const fins: Array<{ ok: () => void; falha: () => void }> = [];
+    const executar = () =>
+      new Promise<{ resposta: unknown; status: number }>((ok, falha) =>
+        fins.push({ ok: () => ok({ resposta: { id: "t1" }, status: 201 }), falha: () => falha(new Error("ocupado")) }),
+      );
+    const recusaQueEncerra = () => ({ resposta: { codigo: "ocupado" }, status: 422 });
+    const primeira = comIdempotencia({ ...entrada(d, executar), recusaQueEncerra });
+    await vi.waitFor(() => expect(fins).toHaveLength(1));
+    const segunda = comIdempotencia({ ...entrada(d, executar), recusaQueEncerra, agora: depois });
+    await vi.waitFor(() => expect(fins).toHaveLength(2));
+    const terceira = vi.fn(async () => ({ resposta: { id: "DUPLICADO" }, status: 201 }));
+    const repetir = () => comIdempotencia({ ...entrada(d, terceira), recusaQueEncerra, agora: depois });
+    return { primeira, segunda, fins, terceira, repetir };
+  };
+
+  it("a 1ª gravou o recibo e a 2ª foi recusada: a repetição ainda lê o recibo da 1ª", async () => {
+    const { primeira, segunda, fins, terceira, repetir } = await duas();
+    fins[0]!.ok();
+    await primeira;
+    fins[1]!.falha();
+    await expect(segunda).rejects.toThrow("ocupado");
+    expect(await repetir()).toEqual({ tipo: "replay", resposta: { id: "t1" }, status: 201 });
+    expect(terceira).not.toHaveBeenCalled();
+  });
+
+  it("a 1ª foi recusada com a 2ª em curso: a chave segue da 2ª", async () => {
+    const { primeira, segunda, fins, repetir } = await duas();
+    fins[0]!.falha();
+    await expect(primeira).rejects.toThrow("ocupado");
+    expect(await repetir()).toEqual({ tipo: "em_curso" });
+    fins[1]!.ok();
+    await segunda;
   });
 });

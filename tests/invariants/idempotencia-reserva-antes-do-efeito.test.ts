@@ -245,4 +245,35 @@ describe("idempotência — a reserva fecha a corrida (banco real)", () => {
     expect(desfecho).toEqual({ tipo: "conflito" });
     expect(efeitos).toBe(0);
   });
+
+  it("7. a recusa de quem tomou a reserva vencida não apaga o recibo que a 1ª gravou depois", async () => {
+    const chave = randomUUID();
+    servidor.db = pgComoSupabase(pool);
+    const comum = { organizationId: ORG, endpoint: ENDPOINT, chave, corpo: CORPO };
+    let efeitos = 0;
+    let terminar = () => {};
+    const primeira = comIdempotencia<{ id: string }>({
+      ...comum,
+      agora: () => new Date(Date.now() - JANELA_DA_RESERVA_MS - 1000),
+      executar: () => {
+        efeitos += 1;
+        return new Promise((ok) => (terminar = () => ok({ resposta: { id: "t-7" }, status: 201 })));
+      },
+    });
+    await vi.waitFor(() => expect(efeitos).toBe(1));
+
+    await expect(
+      comIdempotencia({
+        ...comum,
+        executar: async () => {
+          terminar();
+          await primeira;
+          throw new Error("ocupado");
+        },
+      }),
+    ).rejects.toThrow("ocupado");
+
+    const repeticao = await comIdempotencia({ ...comum, executar: async () => ({ resposta: { id: "x" }, status: 201 }) });
+    expect(repeticao).toEqual({ tipo: "replay", resposta: { id: "t-7" }, status: 201 });
+  });
 });
