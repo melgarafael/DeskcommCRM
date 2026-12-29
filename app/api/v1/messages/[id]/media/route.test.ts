@@ -60,6 +60,7 @@ import { orgAtivaDaApi } from "@/lib/auth/require-role";
 import { loadAuthUser } from "@/lib/auth/server";
 import { DEFAULT_CHANNEL_PROVIDER, getAdapter } from "@/lib/channels";
 import { env } from "@/lib/env";
+import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -478,6 +479,50 @@ describe("mídia compartilhada do próprio Storage (campanha, prospecção, foll
     expect(res.status).toBe(302);
     expect(ASSINATURAS).toHaveLength(1);
     expect(ASSINATURAS[0]).toMatchObject({ bucket: "propostas", path: `${ORG_ID}/prop-1.pdf` });
+  });
+
+  it.each(["", "?baixar=1"])("abrir a proposta não grava erro de assinatura no log (%s)", async (consulta) => {
+    const erroNoLog = vi.spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      storageSemOPdfNaMidia();
+      MENSAGENS = [linhaDaProposta(`${ORG_ID}/prop-1.pdf`)];
+
+      const res = await GET(new NextRequest(url(consulta)), PARAMS);
+
+      expect(res.status).toBe(302);
+      expect(ASSINATURAS.map((a) => a.bucket)).toEqual(["propostas"]);
+      expect(erroNoLog).not.toHaveBeenCalled();
+    } finally {
+      erroNoLog.mockRestore();
+    }
+  });
+
+  it.each([
+    ["mídia da conversa", () => linha()],
+    ["proposta que sumiu do próprio bucket", () => linhaDaProposta(`${ORG_ID}/prop-1.pdf`)],
+  ] as Array<[string, () => Linha]>)("falha de verdade ao assinar vai para o log, uma vez: %s", async (_nome, montar) => {
+    const erroNoLog = vi.spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      vi.mocked(createAdminClient).mockReturnValue({
+        ...adminFake(),
+        storage: {
+          from: () => ({
+            createSignedUrl: async () => ({ data: null, error: { message: "Object not found" } }),
+          }),
+        },
+      } as never);
+      MENSAGENS = [montar()];
+
+      const res = await GET(new NextRequest(url()), PARAMS);
+
+      expect(res.status).toBe(404);
+      expect(erroNoLog).toHaveBeenCalledExactlyOnceWith(
+        "messages.media.sign_failed",
+        expect.objectContaining({ message_id: MENSAGEM }),
+      );
+    } finally {
+      erroNoLog.mockRestore();
+    }
   });
 
   it.each([

@@ -288,7 +288,9 @@ async function responder(
 
   if (paraTocar) return converterParaTocar(organizationId, msg, objetoCompartilhado, requestId, t);
 
-  if (msg.media_storage_path) {
+  // O PDF da proposta guarda o caminho na linha, mas mora em `propostas`: tentar
+  // `whatsapp-media` sempre falha e grava um erro falso no log (#7303).
+  if (msg.media_storage_path && objetoCompartilhado?.bucket !== "propostas") {
     // `download` é o que faz o Storage responder `Content-Disposition:
     // attachment; filename=<nome>` em vez do basename canônico — é a última
     // milha do #2613, onde o nome já aparecia na tela e morria no arquivo salvo.
