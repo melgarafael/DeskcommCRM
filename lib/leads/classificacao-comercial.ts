@@ -37,6 +37,7 @@ import {
   recusaDoMotivoDoNaoComercial,
   type EstadoDaClassificacao,
 } from "@/lib/leads/elegibilidade-comercial";
+import { encerraPropostaDeReativacao } from "@/lib/leads/reactivation";
 
 const COLUNAS_LIDAS = ["id", "organization_id", "contact_id", "status", ...COLUNAS_DA_CLASSIFICACAO].join(
   ", ",
@@ -204,6 +205,13 @@ export async function classificaNegocioComoNaoComercial(
       httpStatus: 409,
     };
   }
+
+  // A proposta de retomar que estava no card acaba aqui, como acaba no fecho
+  // (#6713). Falha baixa dentro do helper: a classificação já valeu.
+  await encerraPropostaDeReativacao(supabase, {
+    organizationId: input.organizationId,
+    leadId: input.leadId,
+  });
 
   await registrarNaTimeline(supabase, {
     organizationId: input.organizationId,

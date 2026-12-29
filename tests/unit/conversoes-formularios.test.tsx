@@ -91,6 +91,8 @@ describe("formulários de conversão", () => {
         }),
       ),
     );
+    expect(screen.queryByRole("button", { name: "Verificar contagem" })).toBeNull();
+    expect(screen.getByText(/Confira a contagem no Google Ads/)).toBeInTheDocument();
     // Sem developer token, "Criar no Google" aparece mas desligado — o ID segue colável.
     expect(
       (screen.getByRole("button", { name: "Criar no Google" }) as HTMLButtonElement).disabled,

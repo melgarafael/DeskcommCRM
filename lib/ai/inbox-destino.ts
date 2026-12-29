@@ -545,7 +545,7 @@ export const PAPEL_MINIMO_DA_CENTRAL: Role = "agent";
  * resolvidos" e o resolver de um aviso aplicam — os quatro com o mesmo texto,
  * para que o que a pessoa vê seja exatamente o que ela resolve. `userId` vem do
  * JWT validado (`requireRole` → `getUser`), nunca do corpo. `null` é a leitura sem
- * pessoa (relatório da organização, token): só os da empresa inteira.
+ * pessoa (relatório da organização): só os da empresa inteira.
  */
 export function avisoVisivelPara(userId: string | null): string {
   return userId === null ? "para_user_id.is.null" : `para_user_id.is.null,para_user_id.eq.${userId}`;

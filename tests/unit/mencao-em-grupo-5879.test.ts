@@ -33,6 +33,8 @@ import {
   mencoesDoReenvio,
   participanteDoJid,
 } from "@/lib/grupos/mencao-no-envio";
+import { completarPeloQueOGrupoJaViu } from "@/lib/grupos/rotulos-de-participantes";
+import type * as RotulosDeParticipantes from "@/lib/grupos/rotulos-de-participantes";
 import { lerMencoesDeGrupo, textoComMencoesResolvidas } from "@/lib/messaging/mencoes-de-grupo";
 import { sendMessageSchema, type SendMessageInput } from "@/lib/schemas";
 import { lerParticipantesDoGrupo } from "@/lib/waha/client";
@@ -42,6 +44,11 @@ vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({ storage: { from: () => ({ createSignedUrl: vi.fn() }) } }),
 }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => {}) }));
+// A função de verdade, só espiada: o caso do #6944 abaixo troca UMA chamada.
+vi.mock("@/lib/grupos/rotulos-de-participantes", async (importOriginal) => {
+  const original = await importOriginal<typeof RotulosDeParticipantes>();
+  return { ...original, completarPeloQueOGrupoJaViu: vi.fn(original.completarPeloQueOGrupoJaViu) };
+});
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const CONV = "22222222-2222-4222-8222-222222222222";
@@ -400,6 +407,37 @@ describe("o handler de envio", () => {
     expect(lerMencoesDeGrupo(capturas.inserts.messages?.at(-1)?.metadata)).toEqual([
       { lid: BRUNO.lid, phone: null, name: null },
     ]);
+  });
+
+  it("#6944: quem não é contato, mas já escreveu no grupo, sai com o nome visto NESTA conversa", async () => {
+    wahaRespondendo();
+    const { supabase, capturas } = duble(true);
+    vi.mocked(completarPeloQueOGrupoJaViu).mockImplementationOnce(async (_db, _org, _conversa, participantes) =>
+      participantes.map((m) => (m.lid === BRUNO.lid && m.name === null ? { ...m, name: "Bruno do grupo" } : m)),
+    );
+
+    await sendMessageHandler(supabase, ctx, envioDeTexto({ body: `@${BRUNO.lid} oi`, mentions: [BRUNO.jid] }));
+
+    expect(completarPeloQueOGrupoJaViu).toHaveBeenCalledWith(supabase, ORG, CONV, [
+      { lid: BRUNO.lid, phone: null, name: null },
+    ]);
+    expect(lerMencoesDeGrupo(capturas.inserts.messages?.at(-1)?.metadata)).toEqual([
+      { lid: BRUNO.lid, phone: null, name: "Bruno do grupo" },
+    ]);
+  });
+
+  it("#6944: a leitura de verdade do nome visto roda na conversa do envio, com a janela de 90 dias", async () => {
+    wahaRespondendo();
+    const { supabase, capturas } = duble(true);
+
+    await sendMessageHandler(supabase, ctx, envioDeTexto({ body: `@${BRUNO.lid} oi`, mentions: [BRUNO.jid] }));
+
+    // Sem `gte` no dublê a cadeia estoura antes deste registro, e a falha é engolida pelo log.
+    expect(capturas.filtros.messages).toContainEqual({ coluna: "metadata->group_sender->>lid", valor: BRUNO.lid });
+    expect(capturas.filtros.messages).toContainEqual({
+      coluna: "sent_at",
+      valor: expect.stringMatching(/^gte:\d{4}-\d{2}-\d{2}T/),
+    });
   });
 
   it("a prévia da lista da Inbox mostra o nome, não o número", async () => {

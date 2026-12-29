@@ -77,6 +77,7 @@ function bancoFalso(contatos: Contato[]) {
     b.select = devolve;
     b.eq = devolve;
     b.is = devolve;
+    b.gte = devolve;
     b.order = devolve;
     b.update = devolve;
     b.upsert = async () => ({ data: null, error: null });
