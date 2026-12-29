@@ -38,17 +38,27 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   A mudança de consentimento feita por um envio de formulário passa a ficar na auditoria (`lgpd.consent_changed`), e a recusa vinda da entrada genérica aparece na linha do tempo do negócio, como a do Respondi.
 
+  Contribuição de @webtecnica (#6687), a partir do pedido de @edgariamaguti na #6607.
+
 - **No Brasil, recusar um pedido LGPD também avisa o titular, com o motivo** Quando quem administra uma empresa no Brasil recusa um pedido sobre dados pessoais, o titular passa a receber um e-mail com o motivo escrito na recusa, como pede a LGPD (art. 18, § 4º). O texto é em português do Brasil, cita esse artigo e não promete prazo nem adiamento. Antes, só empresas fora do Brasil avisavam o titular, e no Brasil o motivo ficava só na auditoria. Isso agora vale para todos os países, e a janela de recusa diz que o motivo vai ao titular.
 
   O aviso só sai quando o pedido tem e-mail do titular e a instalação tem envio de e-mail configurado. Nos outros casos a recusa vale do mesmo jeito, e a tela diz por que o aviso não saiu. Se a sua integração chama `POST /api/v1/lgpd/requests/{id}/refuse`, a resposta deixa de trazer `aviso.causa = "so_fora_do_brasil"`: no Brasil ela traz agora `aviso.enviado = true` ou as mesmas causas de fora do Brasil (`sem_email`, `email_nao_configurado`, `falha_envio`).
 
   Nada a fazer na atualização.
 
-- **A Agenda permite corrigir o intervalo entre horários disponíveis** Nas configurações dos tipos de agendamento, é possível ver e alterar de quanto em quanto tempo um horário é oferecido. Deixe o campo em branco para voltar a usar a duração do atendimento como intervalo. A API de tipos também lê, grava e limpa esse valor. Crédito: @samirhvbr.
+  Construído sobre o aviso de recusa de @webtecnica (#6749).
 
-- **Responder citando o aviso de caso passa a valer também em conexão Zernio** Quem recebe o aviso de caso por um número conectado via Zernio pode agora responder citando a mensagem do aviso e escrevendo só a orientação, como já acontecia no WAHA: sem copiar código nenhum. Para perguntar algo ao cliente, a resposta começa com `?` ou `PERGUNTAR`. O aviso enviado por essas conexões passa a ensinar o gesto. Os comandos `RESPONDER` e `PERGUNTAR` com o código continuam valendo, e nada muda no Meta Cloud direto, que segue pedindo o comando. Crédito: @AbreuMaycon.
+- **A Agenda permite corrigir o intervalo entre horários disponíveis** Nas configurações dos tipos de agendamento, é possível ver e alterar de quanto em quanto tempo um horário é oferecido. Deixe o campo em branco para voltar a usar a duração do atendimento como intervalo. A API de tipos também lê, grava e limpa esse valor.
 
-- **O cliente pode ser avisado de quem vai atender quando alguém assume a conversa** Em Configurações › Atendimento há uma opção nova, desligada de fábrica: "Avisar o cliente quem vai atender". Ligada, o cliente recebe uma frase escrita pela empresa, como "Você será atendido por Ana.", quando alguém clica em Assumir ou recebe a conversa por transferência. A frase sai uma vez por atendente em cada atendimento. Não sai em grupos, nem quando a conversa é assumida por já ter sido respondida, nem quando o cliente não escreve há mais de 24 horas. Na transferência, também não sai fora do horário de envio do número. Se o aviso não puder ser enviado, assumir e transferir continuam funcionando. Contribuição de @tdressano.
+  Contribuição de @samirhvbr (#7173), a partir do relato de @atendemy na #6177.
+
+- **Responder citando o aviso de caso passa a valer também em conexão Zernio** Quem recebe o aviso de caso por um número conectado via Zernio pode agora responder citando a mensagem do aviso e escrevendo só a orientação, como já acontecia no WAHA: sem copiar código nenhum. Para perguntar algo ao cliente, a resposta começa com `?` ou `PERGUNTAR`. O aviso enviado por essas conexões passa a ensinar o gesto. Os comandos `RESPONDER` e `PERGUNTAR` com o código continuam valendo, e nada muda no Meta Cloud direto, que segue pedindo o comando.
+
+  Primeira contribuição de @AbreuMaycon (#7249), a partir do pedido de @franklinferre na #5257. Boas-vindas!
+
+- **O cliente pode ser avisado de quem vai atender quando alguém assume a conversa** Em Configurações › Atendimento há uma opção nova, desligada de fábrica: "Avisar o cliente quem vai atender". Ligada, o cliente recebe uma frase escrita pela empresa, como "Você será atendido por Ana.", quando alguém clica em Assumir ou recebe a conversa por transferência. A frase sai uma vez por atendente em cada atendimento. Não sai em grupos, nem quando a conversa é assumida por já ter sido respondida, nem quando o cliente não escreve há mais de 24 horas. Na transferência, também não sai fora do horário de envio do número. Se o aviso não puder ser enviado, assumir e transferir continuam funcionando.
+
+  Contribuição de @tdressano (#7085, a partir da #7065).
 
 ### Alterado
 
@@ -62,56 +72,81 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   «Data prevista de fecho», «A carregar…» e «ficheiros», com 38 entradas novas em
   `pt-PT.json`. O resto destas telas já se lia igual nos dois portugueses.
   Os avisos de carregar e guardar mudam em todas as telas.
-  Crédito: @YuranStephan.
+
+  Primeira contribuição de @YuranStephan (#7152), a partir do pedido de @julioptdev na #6017. Boas-vindas!
 
 - **Salvar ou excluir um plano de tarefas não apaga mais o plano de outra pessoa** Em Tarefas › Planos, quem estava com a tela aberta e salvava ou excluía um plano apagava, sem aviso, os planos que outra pessoa tinha criado ou alterado nesse meio-tempo. Agora a tela lê a lista atual antes de gravar e muda só o plano pedido. Se o plano que você está editando já tiver sido excluído, a tela avisa e não grava nada, em vez de trazê-lo de volta.
 
-  Refs #7067.
+  Primeira contribuição de @diegoeduardo-dev (#7122), a partir do relato de @hudson-souza-mkt na #7067. Boas-vindas!
 
 - **No celular, os botões das janelas deixam de ficar colados** Ao abrir uma janela pelo celular, como a de excluir empresa ou a de nova tarefa, os botões do rodapé ficavam empilhados e encostados um no outro, e era fácil tocar em "Excluir" querendo "Cancelar". Agora há um espaço entre eles. No computador nada muda.
+
+  Contribuição de @diegoeduardo-dev (#7125), a partir do relato de @hudson-souza-mkt na #7072.
 
 - **Em Pessoas, clicar no rótulo do formulário "Nova pessoa" leva ao campo** No formulário "Nova pessoa", clicar em "Nome completo" ou em "E-mail" agora
   coloca o cursor no campo certo, e leitores de tela anunciam o nome de cada um.
 
-  Contribuição de @mna712 (#7089).
+  Primeira contribuição de @mna712 (#7176, a partir da #7089). Boas-vindas!
 
 - **Raio-X de UTMs e cliques em inglês usa texto em inglês** Em Configurações › Conversões, com o painel em inglês, o quadro «Raio-X de UTMs
   e cliques» mostrava em português o título, a descrição, o alerta de anúncio sem
   sufixo de URL, os motivos de cada lead e as etiquetas do semáforo, por falta das
   entradas no catálogo `en.json`. Foram adicionadas as 15 traduções;
   `utm_campaign`, `campaignid`, `gclid`, `fbclid`/`fbc` e `google_customer_id`
-  ficam como estão. Crédito: @YuranStephan.
+  ficam como estão.
+
+  Contribuição de @YuranStephan (#7150, a partir da #7138).
 
 - **No roteador de IA, clicar no nome de um campo da intenção leva ao campo** No editor do roteador de IA, os nomes "Nome da intenção" e "Quando escolher
   esta intenção" agora estão ligados aos seus campos: clicar no nome põe o
   cursor no campo daquela intenção, e o leitor de tela anuncia o campo pelo
   nome. Salvar o roteador continua igual.
-  Crédito: @JayChauhan2.
+
+  Primeira contribuição de @JayChauhan2 (#7159, a partir da #7148). Boas-vindas!
 
 - **No editor do agente de voz, clicar no nome de um campo leva ao campo** No editor de um agente de voz, os nomes "Trechos buscados", "Limiar de semelhança" e "Velocidade da fala" agora estão ligados aos seus campos: clicar no nome põe o cursor no campo, e o leitor de tela anuncia o campo pelo nome. Salvar o agente continua igual.
-  Crédito: @JayChauhan2.
 
-- **Acompanhar uma empresa-cliente não tira mais os avisos do seu aparelho** Quem iniciava o acompanhamento de uma empresa com o Push ligado deixava de receber avisos da própria empresa naquele aparelho, sem nada na tela. Agora o acompanhamento não mexe na inscrição, e o aparelho que já tinha ficado preso volta sozinho na próxima vez que o CRM for aberto fora do acompanhamento. Crédito: @rohecher.
+  Contribuição de @JayChauhan2 (#7154, a partir da #7149).
 
-- **Com o painel em inglês, o cartão de nova tag aparece em inglês** Em Configurações › Tags, o botão «Nova tag», os textos do cartão que ele abre e o aviso de tag criada agora aparecem em inglês para quem usa a tela em EN (#7229). Crédito: @joshsegatt.
+- **Acompanhar uma empresa-cliente não tira mais os avisos do seu aparelho** Quem iniciava o acompanhamento de uma empresa com o Push ligado deixava de receber avisos da própria empresa naquele aparelho, sem nada na tela. Agora o acompanhamento não mexe na inscrição, e o aparelho que já tinha ficado preso volta sozinho na próxima vez que o CRM for aberto fora do acompanhamento.
+
+  Contribuição de @rohecher (#7207, a partir da #7206), o primeiro PR depois do relato na #7201. Boas-vindas!
+
+- **Com o painel em inglês, o cartão de nova tag aparece em inglês** Em Configurações › Tags, o botão «Nova tag», os textos do cartão que ele abre e o aviso de tag criada agora aparecem em inglês para quem usa a tela em EN.
+
+  Primeira contribuição de @joshsegatt (#7234, a partir da #7229). Boas-vindas!
 
 - **A janela de detalhes da empresa na Prospecção aparece em inglês** Na Prospecção com o painel em inglês, o título da janela de detalhes da empresa, a explicação de onde sai o texto da prévia, o botão de aprovar e os avisos da aprovação apareciam em português por falta das entradas no catálogo `en.json`. Foram adicionadas as seis traduções.
 
+  Primeira contribuição de @mentallyunstable-lab (#7241, a partir da #7237). Boas-vindas!
+
 - **A conversa vinculada a um horário é sempre uma que a pessoa enxerga** Quando o link da agenda traz uma conversa que não está mais ao alcance de quem marca, ela não fica vinculada, e o contato continua escolhido.
 
-- **Fechar a marcação aberta pela conversa volta para a conversa** Quem clicava em "Marcar compromisso" numa conversa marcava e fechava o painel ficava na Agenda. Agora volta para a conversa. Quem fecha sem marcar, ou abre pela própria Agenda, continua nela. Crédito: @xofrd.
+- **Fechar a marcação aberta pela conversa volta para a conversa** Quem clicava em "Marcar compromisso" numa conversa marcava e fechava o painel ficava na Agenda. Agora volta para a conversa. Quem fecha sem marcar, ou abre pela própria Agenda, continua nela.
+
+  Contribuição de @xofrd (#7217).
 
 - **Comandas avisa quando não consegue consultar os atendimentos pendentes** Se a consulta de Atendimentos sem comanda falhar, a tela mantém a seção visível com um aviso e um botão para tentar novamente. Assim, quem fatura consegue distinguir uma falha de consulta de uma fila vazia.
 
-- **Dados externos indicam o teste em andamento em cada conexão** Ao testar mais de uma conexão, cada botão continua ocupado até o resultado daquela conexão. Isso evita iniciar outro teste da mesma conexão por engano. Crédito: @samirhvbr.
+  Contribuição de @samirhvbr (#7222).
 
-- **Cadastro de empresas respeita o CNPJ que você está digitando** Se você alterar o CNPJ enquanto aguarda a consulta, a resposta antiga fica descartada. Se a consulta falhar, o formulário mantém o que você digitou e permite tentar novamente. Crédito: @samirhvbr.
+- **Dados externos indicam o teste em andamento em cada conexão** Ao testar mais de uma conexão, cada botão continua ocupado até o resultado daquela conexão. Isso evita iniciar outro teste da mesma conexão por engano.
 
-- **Inbox conta a Fila sem refazer a mesma pergunta para cada conversa** O Inbox passa a perguntar se um número tem agente de IA no ar uma única vez por consulta, em vez de repetir a pergunta para cada conversa. As abas e os contadores mostram os mesmos números de antes, e as regras de quem atende continuam as mesmas. Numa instalação com cerca de 1.250 conversas, a contagem da Fila levava mais de meio segundo no banco a cada abertura do Inbox. Crédito: @rrfj10.
+  Contribuição de @samirhvbr (#7233).
+
+- **Cadastro de empresas respeita o CNPJ que você está digitando** Se você alterar o CNPJ enquanto aguarda a consulta, a resposta antiga fica descartada. Se a consulta falhar, o formulário mantém o que você digitou e permite tentar novamente.
+
+  Contribuição de @samirhvbr (#7248).
+
+- **Inbox conta a Fila sem refazer a mesma pergunta para cada conversa** O Inbox passa a perguntar se um número tem agente de IA no ar uma única vez por consulta, em vez de repetir a pergunta para cada conversa. As abas e os contadores mostram os mesmos números de antes, e as regras de quem atende continuam as mesmas. Numa instalação com cerca de 1.250 conversas, a contagem da Fila levava mais de meio segundo no banco a cada abertura do Inbox.
+
+  Contribuição de @rrfj10 (#6891, a partir da #2739).
 
 - **A importação de negócios pela API aponta a linha certa quando a planilha tem linha em branco** Quem envia a planilha de negócios direto para a API (`/api/v1/leads/import`) recebia os erros com o número de uma linha anterior à que precisava de correção, quando havia linha em branco no começo ou no meio. Agora o número é o mesmo que aparece no arquivo. A tela Funil › Importar planilha já mostrava o número certo, e o que entra no funil não muda.
 
-- **A menção em grupo mostra o nome de quem já escreveu no grupo** Quando alguém marca outra pessoa num grupo, a mensagem mostrava "@Participante"
+  Primeira contribuição de @muhammadsubhan1212 (#7144, a partir da #7135). Boas-vindas!
+
+- **A menção em grupo mostra o nome de quem já escreveu no grupo** Quando alguém marca outra pessoa num grupo, a mensagem mostrava "`@Participante`"
   sempre que a pessoa marcada não era um contato do CRM com nome, mesmo que ela
   escrevesse no mesmo grupo todos os dias. Agora, se o contato não resolve, a menção
   usa o nome de perfil com que essa pessoa escreveu no grupo nos últimos 90 dias.
@@ -123,6 +158,8 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   Vale para as mensagens que chegarem ou saírem depois da atualização. Você não
   precisa fazer nada.
+
+  Contribuição de @guilhermeaa91-projects (#7244, a partir da #6944).
 
 - **Passagens para pessoa são contadas do mesmo jeito em todas as telas** Quem opera a instalação não precisa fazer nada.
 
@@ -142,19 +179,28 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 - **A restauração protege as sessões do WhatsApp quando o arquivo está vazio** Se o backup trouxer um arquivo de sessões vazio, a restauração para antes de alterar o banco ou apagar as sessões atuais. A mensagem indica qual arquivo substituir ou retirar da pasta para manter o pareamento atual.
 
-- **O CRM não sugere mais retomar contato com negócio marcado como não comercial** Um negócio que a equipe marcou como golpe ou spam saía do Radar, mas o card dele no quadro ainda recebia «Retomar contato?», e aceitar agendava um retorno para aquele contato. Agora ele não recebe a sugestão, e marcar o negócio encerra a que já estava no card. Se a marcação for desfeita, o negócio volta a ser acompanhado. Crédito: @davidcelekli.
+  Contribuição de @volkan-creator (#7183).
 
-- **Serviços preservam o rascunho quando a leitura da lista falha** Se a próxima página ou a atualização da lista falhar, os serviços carregados e o formulário aberto continuam na tela. O aviso permite repetir a leitura que falhou. Crédito: @samirhvbr.
+- **O CRM não sugere mais retomar contato com negócio marcado como não comercial** Um negócio que a equipe marcou como golpe ou spam saía do Radar, mas o card dele no quadro ainda recebia «Retomar contato?», e aceitar agendava um retorno para aquele contato. Agora ele não recebe a sugestão, e marcar o negócio encerra a que já estava no card. Se a marcação for desfeita, o negócio volta a ser acompanhado.
+
+  Contribuição de @davidcelekli (#7119).
+
+- **Serviços preservam o rascunho quando a leitura da lista falha** Se a próxima página ou a atualização da lista falhar, os serviços carregados e o formulário aberto continuam na tela. O aviso permite repetir a leitura que falhou.
+
+  Contribuição de @samirhvbr (#7231).
 
 - **Volumes e invocações de IA na página do tenant seguem o idioma do painel** Com o painel em inglês, os cartões de volume e o total de invocações de IA na
   página do tenant apareciam no formato brasileiro (por exemplo, «1.234»). Agora
   eles seguem o idioma do painel («1,234» em inglês, sem mudar nada em português).
   Nada a fazer do seu lado.
-  Crédito: @Santosh-gautam.
+
+  Primeira contribuição de @Santosh-gautam (#7213, a partir da #7197). Boas-vindas!
 
 - **A tabela de uso por tenant mostra os números no idioma do painel** No painel em inglês, a tabela agora mostra 1,234 mensagens em vez de 1.234.
   A mesma regra vale para conversas, invocações de IA e tokens. Em português
-  do Brasil, a tabela continua mostrando 1.234. Crédito: @Ayoub-devv.
+  do Brasil, a tabela continua mostrando 1.234.
+
+  Primeira contribuição de @Ayoub-MO (#7219, a partir da #7196). Boas-vindas!
 
 ## [1.178.0] — 2026-12-28
 
