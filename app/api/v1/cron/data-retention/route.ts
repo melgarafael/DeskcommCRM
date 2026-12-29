@@ -264,7 +264,7 @@ export interface ResultadoDaRetencao {
   lotes_recebimentos_da_hotelaria?: number;
   recebimentos_da_hotelaria_tem_resto?: boolean;
   retencao_recebimentos_da_hotelaria_dias?: number;
-  /** As tarefas vencidas do Trabalhadores (módulo opcional, 9841). */
+  /** As tarefas vencidas do Trabalhadores (módulo opcional, 9842). */
   tarefas_dos_trabalhadores_apagadas: number;
   lotes_tarefas_dos_trabalhadores: number;
   tarefas_dos_trabalhadores_tem_resto: boolean;
@@ -866,7 +866,7 @@ export async function podarHistorico(
       )
     : null;
 
-  // As tarefas vencidas do Trabalhadores (módulo opcional, 9841). Chamada sempre: o
+  // As tarefas vencidas do Trabalhadores (módulo opcional, 9842). Chamada sempre: o
   // prazo corre também com o módulo suspenso, e sem ele a função devolve 0.
   const trabalhadoresDrenados = await executarDreno(
     falhas,
@@ -1110,7 +1110,7 @@ export function houveEfeito(resultado: ResultadoDaRetencao): boolean {
     // O recibo de entrega da hotelaria (L8), pela mesma razão: poda sem trilha
     // é encolhimento silencioso.
     (resultado.recebimentos_da_hotelaria_apagados ?? 0) > 0 ||
-    // As tarefas do Trabalhadores (9841), pela mesma razão.
+    // As tarefas do Trabalhadores (9842), pela mesma razão.
     resultado.tarefas_dos_trabalhadores_apagadas > 0
   );
 }

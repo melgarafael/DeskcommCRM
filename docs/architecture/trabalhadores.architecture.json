@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "titulo": "Módulo opcional Trabalhadores: a base de dados",
-  "descricao": "Só o que existe nesta entrega (migration 9841): as tabelas, os caminhos que tiram o texto quando a pessoa pede ou muda de situação, o prazo de guarda e a cópia do titular. As tabelas nascem em fn_trabalhadores_provisionar (ADR-0002). O módulo ainda não está no catálogo, não tem tela e nenhuma parte do produto cria tarefa. O que vem depois está em docs/superpowers/specs/2026-12-28-trabalhadores-design.md, não neste mapa.",
+  "descricao": "Só o que existe nesta entrega (migration 9842): as tabelas, os caminhos que tiram o texto quando a pessoa pede ou muda de situação, o prazo de guarda e a cópia do titular. As tabelas nascem em fn_trabalhadores_provisionar (ADR-0002). O módulo ainda não está no catálogo, não tem tela e nenhuma parte do produto cria tarefa. O que vem depois está em docs/superpowers/specs/2026-12-28-trabalhadores-design.md, não neste mapa.",
   "lanes": [
     {
       "id": "servidor",
@@ -117,21 +117,21 @@
       "id": "provisionar",
       "lane": "funcoes",
       "label": "fn_trabalhadores_provisionar",
-      "sublabel": "supabase/migrations/20261229170000_9841_trabalhadores_base.sql",
+      "sublabel": "supabase/migrations/20261229170000_9842_trabalhadores_base.sql",
       "type": "service"
     },
     {
       "id": "declarar",
       "lane": "funcoes",
       "label": "fn_trabalhadores_declarar_secoes_lgpd",
-      "sublabel": "supabase/migrations/20261229170000_9841_trabalhadores_base.sql",
+      "sublabel": "supabase/migrations/20261229170000_9842_trabalhadores_base.sql",
       "type": "service"
     },
     {
       "id": "conferir",
       "lane": "funcoes",
       "label": "fn_trabalhadores_conferir_conversa",
-      "sublabel": "supabase/migrations/20261229170000_9841_trabalhadores_base.sql · mesma empresa",
+      "sublabel": "supabase/migrations/20261229170000_9842_trabalhadores_base.sql · mesma empresa",
       "type": "service"
     },
     {
@@ -145,28 +145,28 @@
       "id": "gatilhoPessoal",
       "lane": "funcoes",
       "label": "trg_trabalhadores_contato_pessoal",
-      "sublabel": "supabase/migrations/20261229170000_9841_trabalhadores_base.sql · marcar pessoal ou fundir",
+      "sublabel": "supabase/migrations/20261229170000_9842_trabalhadores_base.sql · marcar pessoal ou fundir",
       "type": "service"
     },
     {
       "id": "gatilhoProva",
       "lane": "funcoes",
       "label": "trg_trabalhadores_prova_sem_conversa",
-      "sublabel": "supabase/migrations/20261229170000_9841_trabalhadores_base.sql · contato ou conversa excluídos",
+      "sublabel": "supabase/migrations/20261229170000_9842_trabalhadores_base.sql · contato ou conversa excluídos",
       "type": "service"
     },
     {
       "id": "redigir",
       "lane": "funcoes",
       "label": "fn_trabalhadores_redigir_achados",
-      "sublabel": "supabase/migrations/20261229170000_9841_trabalhadores_base.sql",
+      "sublabel": "supabase/migrations/20261229170000_9842_trabalhadores_base.sql",
       "type": "service"
     },
     {
       "id": "expurgar",
       "lane": "funcoes",
       "label": "fn_expurgar_trabalhadores_vencidos",
-      "sublabel": "supabase/migrations/20261229170000_9841_trabalhadores_base.sql · tarefa em andamento espera",
+      "sublabel": "supabase/migrations/20261229170000_9842_trabalhadores_base.sql · tarefa em andamento espera",
       "type": "service"
     },
     {

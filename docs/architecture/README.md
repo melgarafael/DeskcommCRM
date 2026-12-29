@@ -138,7 +138,7 @@ implementação, com a peça já meio pronta.
 
 ### Módulo opcional Trabalhadores (em construção)
 
-`trabalhadores.architecture.json` mostra só a base de dados (migration 9841): as nove tabelas, os caminhos que tiram o texto quando o contato é anonimizado, excluído, marcado como pessoal ou fundido numa ficha pessoal, o prazo de guarda pelo cron `data-retention` e a cópia do titular. Ainda sem tela e fora do catálogo. Desenho em [Trabalhadores](../superpowers/specs/2026-12-28-trabalhadores-design.md).
+`trabalhadores.architecture.json` mostra só a base de dados (migration 9842): as nove tabelas, os caminhos que tiram o texto quando o contato é anonimizado, excluído, marcado como pessoal ou fundido numa ficha pessoal, o prazo de guarda pelo cron `data-retention` e a cópia do titular. Ainda sem tela e fora do catálogo. Desenho em [Trabalhadores](../superpowers/specs/2026-12-28-trabalhadores-design.md).
 
 ## Regra de fronteira de imports de `lib/`
 

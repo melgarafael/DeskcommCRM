@@ -33,7 +33,7 @@ nem custo.
 
 ## O que já existe nesta entrega
 
-A migration `20261229170000_9841_trabalhadores_base.sql` e o código que cuida dos dados. Ninguém vê
+A migration `20261229170000_9842_trabalhadores_base.sql` e o código que cuida dos dados. Ninguém vê
 nem instala nada ainda: o módulo está fora do catálogo e do menu.
 
 | Tabela | O que guarda |

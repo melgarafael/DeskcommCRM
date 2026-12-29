@@ -415,7 +415,7 @@ export const RETENCAO_RECEBIMENTOS_DA_HOTELARIA_DIAS_PADRAO = 90;
 export const RETENCAO_RECEBIMENTOS_DA_HOTELARIA_DIAS_PISO = 7;
 
 /**
- * 365 dias para as TAREFAS DO TRABALHADORES (módulo opcional, migration 9841) e
+ * 365 dias para as TAREFAS DO TRABALHADORES (módulo opcional, migration 9842) e
  * tudo que pende delas: execuções, leituras, relatório, achados, provas e
  * correções. Knob `TRABALHADORES_RETENCAO_DIAS`.
  *

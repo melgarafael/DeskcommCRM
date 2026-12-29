@@ -78,7 +78,7 @@ const DONO_NO_SQL: Record<string, string> = {
   IDENTIDADE_DO_CLIQUE: "fn_expurgar_identidade_do_clique_vencida",
   // migration 9761 — o conteúdo de evento processado em `event_log` (a linha fica).
   CONTEUDO_DE_EVENTOS: "fn_esvaziar_conteudo_de_eventos_processados",
-  // migration 9841 — as tarefas do módulo opcional Trabalhadores.
+  // migration 9842 — as tarefas do módulo opcional Trabalhadores.
   TRABALHADORES: "fn_expurgar_trabalhadores_vencidos",
 };
 

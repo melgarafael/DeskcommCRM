@@ -414,7 +414,7 @@ describe("podarHistorico — o laço de lotes", () => {
     // 22 drenos: 20 pelo rpc (o 15º é o aviso de agendamento, 0753; o 16º é o
     // traço do turno, 0778; o 17º as chaves de idempotência, 9506; o 18º a
     // identidade do clique Meta, #5391; o 19º o conteúdo de evento processado,
-    // 9761; o 20º as tarefas do Trabalhadores, 9841) + a mídia + a décima poda (o DELETE do admin).
+    // 9761; o 20º as tarefas do Trabalhadores, 9842) + a mídia + a décima poda (o DELETE do admin).
     expect(r.falhas).toHaveLength(22);
     expect(r.falhas.some((f) => f.includes("conversation_drafts"))).toBe(true);
     expect(r.falhas.some((f) => f.includes("fn_enfileirar_midia_vencida"))).toBe(true);
@@ -680,7 +680,7 @@ describe("houveEfeito — as duas direções", () => {
     lotes_conteudo_de_eventos: 0,
     conteudo_de_eventos_tem_resto: false,
     retencao_conteudo_de_eventos_dias: 14,
-    // As tarefas do Trabalhadores (módulo opcional, 9841).
+    // As tarefas do Trabalhadores (módulo opcional, 9842).
     tarefas_dos_trabalhadores_apagadas: 0,
     lotes_tarefas_dos_trabalhadores: 0,
     tarefas_dos_trabalhadores_tem_resto: false,

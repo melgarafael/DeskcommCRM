@@ -619,7 +619,7 @@ const schema = z.object({
    */
   HOTELARIA_RECEBIMENTOS_RETENCAO_DIAS: z.string().optional().default(""),
   /**
-   * Tarefas e relatórios do Trabalhadores (módulo opcional, migration 9841).
+   * Tarefas e relatórios do Trabalhadores (módulo opcional, migration 9842).
    * `z.string()` pela MESMA razão das irmãs. Padrão 365, piso 90.
    */
   TRABALHADORES_RETENCAO_DIAS: z.string().optional().default(""),
