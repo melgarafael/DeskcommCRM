@@ -74,6 +74,12 @@ describe("lerFatosDaGuia", () => {
     expect(await lerFaixaDaGuia(admin, "org-1")).toEqual({ feitos: 4, total: 5, proximo: "Libere a IA para seus clientes" });
   });
 
+  it.each([["pre_go_live", false], ["allowlist", false], ["open", true]])("⭐ canal em %s: a IA está liberada? %s", async (mode, aberto) => {
+    canais.falha = false;
+    canais.lista = [{ status: "WORKING", acessoDaAi: { mode, testNumbersCount: 0 } }];
+    expect((await lerFatosDaGuia(banco({}).admin, "o"))?.canais).toEqual([{ utilizavel: true, aberto }]);
+  });
+
   it("leitura que falha não vira guia vazio", async () => {
     canais.falha = false;
     expect(await lerFatosDaGuia(banco({}, "messages").admin, "o")).toBeNull();
