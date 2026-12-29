@@ -16626,5 +16626,15 @@
   "Escolha uma data e hora no futuro.": "Choose a date and time in the future.",
   "Confirmar agendamento": "Confirm schedule",
   "Agendada para": "Scheduled for",
-  "Para mudar a data, use Pausar e depois Agendar (Retomar inicia o envio na hora).": "To change the date, use Pause and then Schedule (Resume starts sending immediately)."
+  "Para mudar a data, use Pausar e depois Agendar (Retomar inicia o envio na hora).": "To change the date, use Pause and then Schedule (Resume starts sending immediately).",
+  "Uso de SMS neste mês": "SMS usage this month",
+  "O que a conta de SMS cobrou no mês, pelo painel dela. O total é da conta inteira: se ela atende outros números, eles entram na soma.": "What the SMS account charged this month, according to its dashboard. The total covers the entire account: if it serves other numbers, they are included in the sum.",
+  "Consultando a conta de SMS…": "Checking the SMS account…",
+  "Não foi possível ler o uso na conta de SMS agora. Tente de novo mais tarde.": "Could not read usage from the SMS account right now. Please try again later.",
+  "SMS enviados e recebidos": "SMS sent and received",
+  "Fotos (MMS)": "Photos (MMS)",
+  "Taxas das operadoras": "Carrier fees",
+  "Registro de remetente (A2P)": "Sender registration (A2P)",
+  "Cada SMS longo é cobrado por parte (160 caracteres, ou 70 com emoji ou acento): o valor já inclui as partes, e a contagem é de mensagens.": "Each long SMS is billed per segment (160 characters, or 70 with emoji or accents): the amount already includes all segments, and the count is in messages.",
+  "Atualizado em {data}.": "Updated on {data}."
 }
