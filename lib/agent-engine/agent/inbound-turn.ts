@@ -7319,17 +7319,11 @@ async function executarTurnoDoAgente(
           runLog,
           // #3333 — o MESMO coletor que o gate lê. A ponte anota o desfecho de cada escrita
           // (o `success` do audit), e `registroDoTurno()` o entrega ao `before-send`.
+          // Cobrança: na prévia a ferramenta aparece e vira proposta, sem entregar; no turno real,
+          // só cobra quem está respondendo ao cliente (acompanhamento não cobra).
           preview
-            ? // Na prévia a ferramenta aparece e vira proposta; nunca chega a entregar.
-              { readOnly: true, efeitos: efeitosDoTurno, nativasDoTurno, camposDaFicha, entregarCobranca: async () => false }
-            : {
-                readOnly: false,
-                efeitos: efeitosDoTurno,
-                nativasDoTurno,
-                camposDaFicha,
-                // Só cobra quem está respondendo ao cliente: acompanhamento não cobra.
-                ...(eTurnoDeResposta(liveJob()) ? { entregarCobranca } : {}),
-              },
+            ? { readOnly: true, efeitos: efeitosDoTurno, nativasDoTurno, camposDaFicha, entregarCobranca: async () => false }
+            : { readOnly: false, efeitos: efeitosDoTurno, nativasDoTurno, camposDaFicha, ...(eTurnoDeResposta(liveJob()) ? { entregarCobranca } : {}) },
         );
         if (mcp !== null) {
           mcpCleanup = mcp.cleanup;
