@@ -31,6 +31,7 @@ import { agenteDaEtapaHandler } from "@/lib/leads/agente-da-etapa.handler";
 import { clienteQueVoltaHandler } from "@/lib/leads/cliente-que-volta.handler";
 import { campanhaRespostaHandler } from "@/lib/campanhas/resposta.handler";
 import { cobrancaSinalHandler } from "@/lib/cobranca/sinal.handler";
+import { pagamentoAvisaEquipeHandler, pagamentoSinalHandler } from "@/lib/pagamentos/eventos.handler";
 import { conversaoDeVendaHandler } from "@/lib/conversoes/envio.handler";
 import { conversaoDeQualificacaoHandler } from "@/lib/conversoes/qualificacao.handler";
 import { conversaoDeEtapaMetaHandler } from "@/lib/conversoes/etapa-meta.handler";
@@ -75,6 +76,10 @@ const RODA: EventHandler[] = [
   lgpdExportHandler,
   lgpdRedactHandler,
   cobrancaSinalHandler,
+  // ADR-0009 — o cliente JÁ pagou: ler o gateway e avisar a equipe não fala com ninguém
+  // de fora, e pular deixaria dinheiro recebido sem registro.
+  pagamentoSinalHandler,
+  pagamentoAvisaEquipeHandler,
   // #2591 — tarefa interna para o dono da carteira: escrita no próprio banco,
   // sem rede, roda com a organização parada (mesma régua do aviso de etapa).
   avisoAoDonoDaCarteira,

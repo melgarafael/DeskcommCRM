@@ -1114,6 +1114,11 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     motivo:
       "endpoint de PRODUÇÃO da API do Asaas (`lib/cobranca/provedores/asaas.ts`): Pix e boleto recorrentes com que o DONO da instalação cobra as empresas dele, com a chave da conta Asaas DELE. Destino do request, não marca.",
   },
+  "www.asaas.com": {
+    categoria: "CONSOLE",
+    motivo:
+      "painel do Asaas (`app/app/settings/pagamentos/_client.tsx`): é onde a empresa gera a chave de API da conta dela para receber dos clientes (ADR-0009). Só link que a pessoa abre; o produto nunca chama este host.",
+  },
   "api-sandbox.asaas.com": {
     categoria: "FORNECEDOR",
     motivo:
@@ -1665,6 +1670,9 @@ describe("catraca de host de terceiro no código que embarca", () => {
       // Decisão escrita (spec 24, auditoria de site): assinatura de construtor
       // (WordPress.com gratuito) — nunca chamada, nunca exibida.
       "wordpress.com",
+      // Decisão escrita (ADR-0009): painel do Asaas onde a empresa gera a chave da conta
+      // dela, na tela Receber pagamentos. Mesmo caso do link "Onde pegar a chave".
+      "www.asaas.com",
       // Decisão escrita (#2354): a CNPD, autoridade de controlo citada na
       // alínea f) do relatório de acesso de Portugal. Categoria própria,
       // AUTORIDADE, porque não é painel, amostra nem plataforma: é o endereço

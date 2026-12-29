@@ -904,6 +904,19 @@ const DA_EMPRESA: RecursoOpcional[] = [
     ler: () => "nao_verificado",
   },
   {
+    // ADR-0009 — como a rede social: o sinal é a conta conectada, que esta lista não lê.
+    id: "recebimento_da_empresa",
+    nome: "Conta para receber dos clientes",
+    oQueFaz: "Com a conta da empresa conectada em Receber pagamentos, a equipe cobra o cliente dentro da conversa.",
+    nivel: "organizacao",
+    padrao: "desligado",
+    quemDecide: "admin",
+    href: "/app/settings/pagamentos",
+    modulo: "link_de_pagamento",
+    capacidade: "recebimento_conectado",
+    ler: () => "nao_verificado",
+  },
+  {
     id: "apresentacao_do_catalogo",
     nome: "Apresentação do catálogo pela IA",
     oQueFaz:
