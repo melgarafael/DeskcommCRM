@@ -32,6 +32,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type * as ModuloDeAuth from "@/hooks/auth/AuthProvider";
 import "@testing-library/jest-dom/vitest";
 
 const ORG = "33333333-3333-4333-8333-333333333333";
@@ -40,6 +41,11 @@ const CANAL = "22222222-2222-4222-8222-222222222222";
 
 const acoes = vi.hoisted(() => ({ salvar: vi.fn(), publicar: vi.fn(), criar: vi.fn() }));
 
+const papel = vi.hoisted(() => ({ atual: "admin" }));
+vi.mock("@/hooks/auth/AuthProvider", async (original) => ({
+  ...(await original<typeof ModuloDeAuth>()),
+  useAuth: () => ({ user: { is_platform_admin: false }, activeOrg: { role: papel.atual } }),
+}));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn() }),
   usePathname: () => `/app/ai/agents/${AGENTE}`,
@@ -145,6 +151,7 @@ function abrirEditor(
 describe("editor do agente sem número conectado", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    papel.atual = "admin";
     acoes.salvar.mockResolvedValue({ ok: true, data: { version_id: "v1", version_number: 1 } });
   });
 
@@ -180,6 +187,15 @@ describe("editor do agente sem número conectado", () => {
     expect(screen.getByText(/nenhum número conectado ainda/i)).toBeInTheDocument();
     const atalho = screen.getByRole("link", { name: /conectar whatsapp/i });
     expect(atalho).toHaveAttribute("href", "/app/connections");
+  });
+
+  it("o gerente lê a quem pedir a conexão, sem o link", () => {
+    papel.atual = "manager";
+    abrirEditor();
+    expect(screen.getByText(/nenhum número conectado ainda/i)).toHaveTextContent(
+      "Peça a quem administra que conecte o WhatsApp para poder publicar.",
+    );
+    expect(screen.queryByRole("link", { name: /conectar whatsapp/i })).toBeNull();
   });
 
   it("NÃO deixa publicar sem número, e a dica diz que o rascunho está salvo", () => {

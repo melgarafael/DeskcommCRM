@@ -138,7 +138,7 @@ export async function consultarConversasEVendas(
         bool_or(n.status = 'won' and n.closed_at >= $2 and n.closed_at < $3) as converteu
       from contatos c
       join public.crm_leads n on n.organization_id = $1 and n.contact_id = c.contact_id
-      where n.created_at < $3
+      where n.created_at < $3 and n.nao_comercial_em is null
       group by c.contact_id
     ), eventos as (
       select created_at as instante, origem, 1, 0, 0, 0 from conversas
@@ -160,6 +160,7 @@ export async function consultarConversasEVendas(
       from contatos c
       join public.crm_leads n on n.organization_id = $1 and n.contact_id = c.contact_id
       where n.status = 'won' and n.closed_at >= $2 and n.closed_at < $3
+        and n.nao_comercial_em is null
     ), registradas as (
       select v.id, v.lead_id, c.contact_id, v.valor_cents::float8 as valor_cents, v.currency,
         to_char(v.data, 'YYYY-MM-DD') as data, v.tags, c.origem

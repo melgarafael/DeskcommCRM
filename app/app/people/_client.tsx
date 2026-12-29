@@ -357,12 +357,20 @@ export function PeopleListClient() {
           </DialogHeader>
           <div className="grid gap-3">
             <div className="grid gap-1.5">
-              <Label>{t("Nome completo")}</Label>
-              <Input value={fullName} onChange={(e) => setFullName(e.target.value)} />
+              <Label htmlFor="nova-pessoa-nome">{t("Nome completo")}</Label>
+              <Input
+                id="nova-pessoa-nome"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+              />
             </div>
             <div className="grid gap-1.5">
-              <Label>{t("E-mail")}</Label>
-              <Input value={email} onChange={(e) => setEmail(e.target.value)} />
+              <Label htmlFor="nova-pessoa-email">{t("E-mail")}</Label>
+              <Input
+                id="nova-pessoa-email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
             </div>
             <div className="grid gap-1.5">
               <Label>{t("Empresa (opcional)")}</Label>

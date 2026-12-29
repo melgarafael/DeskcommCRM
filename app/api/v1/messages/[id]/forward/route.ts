@@ -97,7 +97,6 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
       chave === null
         ? { tipo: "executou", resposta: await encaminhar(), status: 201 }
         : await comIdempotencia({
-            db: supabase,
             organizationId: authz.org.orgId,
             endpoint: ENDPOINT,
             chave,

@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { mapInboundPayload, normalizePhoneBR, verifyInboundSignature } from "@/lib/webhooks/inbound";
+import {
+  mapInboundPayload,
+  normalizePhoneBR,
+  respostaDeConsentimentoNoEnvio,
+  verifyInboundSignature,
+} from "@/lib/webhooks/inbound";
 import { createHmac } from "node:crypto";
 
 describe("normalizePhoneBR", () => {
@@ -78,4 +83,29 @@ describe("verifyInboundSignature", () => {
   it("header ausente", () => expect(verifyInboundSignature(body, null, secret)).toBe(false));
   it("header com tamanho diferente não lança (timingSafeEqual exige mesmo length)", () =>
     expect(verifyInboundSignature(body, "abc", secret)).toBe(false));
+});
+
+describe("respostaDeConsentimentoNoEnvio (#6607)", () => {
+  const MAPA = { consent: ["Autorizacao"] };
+  it.each([
+    [true, "concedido"],
+    ["sim", "concedido"],
+    [" Aceito receber ", "concedido"],
+    ["on", "concedido"],
+    [false, "recusado"],
+    ["Não aceito", "recusado"],
+    ["nao", "recusado"],
+    ["0", "recusado"],
+    ["talvez", null],
+    ["", null],
+    [1, null],
+  ])("%j → %s", (valor, esperado) => {
+    expect(respostaDeConsentimentoNoEnvio({ autorizacao: valor }, MAPA)).toBe(esperado);
+  });
+  it("sem field_map.consent não afirma nada, nem com o campo presente", () => {
+    expect(respostaDeConsentimentoNoEnvio({ autorizacao: true })).toBeNull();
+  });
+  it("campo declarado ausente do envio não afirma nada", () => {
+    expect(respostaDeConsentimentoNoEnvio({ nome: "Joana" }, MAPA)).toBeNull();
+  });
 });

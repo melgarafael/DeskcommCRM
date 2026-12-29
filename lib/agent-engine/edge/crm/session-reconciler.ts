@@ -450,10 +450,8 @@ async function ultimaRecebidaDaFicha(
  *
  * O id é gravado na FORMA CANÔNICA, a mesma que o eco grava
  * (`canonicalWahaExternalId`: a cauda em conversa individual, desde o #1855; o
- * id intacto em grupo): só assim o `unique (organization_id, external_id)`
- * enxerga a colisão e devolve `23505`. No NOWEB a resposta de envio já é a cauda e nada
- * muda; no WEBJS ela vem como `_serialized` e, gravada aqui, nunca colidia com
- * o eco — a segunda linha nascia sem que este tratamento chegasse a rodar.
+ * id composto em grupo). O chamador calcula essa forma uma vez para os dois
+ * carimbos. Só com o mesmo id o banco enxerga a colisão e devolve `23505`.
  *
  * Devolve `true` quando o id NÃO pôde ser gravado porque o eco dela já o ocupa.
  * Antes, essa recusa caía no `catch` do laço como "erro transiente — mantida
@@ -469,7 +467,6 @@ async function markRedriveSent(
   m: QueuedRow,
   externalId: string | null,
 ): Promise<boolean> {
-  const canonico = externalId === null ? null : canonicalWahaExternalId(externalId);
   try {
     await pool.query(
       `update messages
@@ -477,7 +474,7 @@ async function markRedriveSent(
            external_id = coalesce($2, external_id),
            metadata = metadata || '{"redrive":"watchdog"}'::jsonb
        where id = $1 and organization_id = $3 and status = 'queued'`,
-      [m.id, canonico, m.organization_id],
+      [m.id, externalId, m.organization_id],
     );
     return false;
   } catch (err) {
@@ -541,8 +538,7 @@ async function removeRedriveEcho(
  * A FORMA É A CANÔNICA (`canonicalWahaExternalId`) pela mesma razão do carimbo
  * do envio: é a string que o eco grava, e só gravando a MESMA string é que o
  * `unique (organization_id, external_id)` recusa uma segunda linha quando outro
- * eco entra aqui. No NOWEB o id do envio já era a cauda — nada muda; no WEBJS o
- * `_serialized` gravado aqui nunca colidia com o eco.
+ * eco entra aqui. O chamador passa o mesmo id da primeira tentativa.
  *
  * BLINDADO pelo mesmo motivo de `removeRedriveEcho`. Se o eco não saiu (a remoção
  * falhou), o unique recusa de novo e a mensagem fica `sent` sem id: sem ack e com
@@ -558,7 +554,7 @@ async function stampExternalIdAfterEcho(
     await pool.query(
       `update messages set external_id = $2
        where id = $1 and organization_id = $3 and external_id is null`,
-      [m.id, canonicalWahaExternalId(externalId), m.organization_id],
+      [m.id, externalId, m.organization_id],
     );
   } catch (err) {
     log.warn('watchdog: mensagem reenviada ficou sem id — o eco ainda o ocupa', {
@@ -828,15 +824,16 @@ export async function redriveQueued(
       // Daqui em diante a mensagem JÁ SAIU para o cliente. Devolvê-la a `queued`
       // é o pior desfecho possível: o `catch` de baixo a trata como falha
       // transiente e o próximo tick a manda de novo — a cada tick, sem limite.
-      const idTakenByEcho = await markRedriveSent(pool, m, externalId);
-      if (externalId !== null) {
+      const canonico = externalId === null ? null : canonicalWahaExternalId(externalId, chatId);
+      const idTakenByEcho = await markRedriveSent(pool, m, canonico);
+      if (externalId !== null && canonico !== null) {
         // O eco desta mensagem pode ter chegado pelo webhook ANTES de a linha
         // acima gravar o id: não casou com nada e virou uma segunda linha com a
         // mesma frase. Mesma limpeza que o envio normal faz
         // (`removerEcoDoProprioEnvio` em `app/api/v1/messages/_handler.ts`), com
         // a mesma lista de ids.
         await removeRedriveEcho(pool, m, externalId, chatId, log);
-        if (idTakenByEcho) await stampExternalIdAfterEcho(pool, m, externalId, log);
+        if (idTakenByEcho) await stampExternalIdAfterEcho(pool, m, canonico, log);
       }
       sent += 1;
       log.info('watchdog: mensagem presa reenviada', { message_id: m.id, has_external_id: externalId !== null });
