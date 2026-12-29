@@ -5101,3 +5101,27 @@ aplicou o baseline novo sobre um banco da versão anterior com dados.
 | J83.8 | As telas em 390 px, em português, espanhol e inglês | P1 | Nada cortado nem sobreposto | **provado com defeito, já corrigido**: em 390 px o campo "Até" da Evolução saía do cartão e da tela (já era assim na main). Agora ele desce para a linha de baixo: **provado pela tela** em 360 e 390 px |
 
 **Não provado:** francês e uma passagem feita por um agente de IA real (as do cenário foram semeadas por SQL).
+
+## J88 — Testar grátis pelo site, sem cartão `[P0]` (2026-12-29)
+
+Pedir o cartão antes de a pessoa ver o sistema afasta quem ainda não confia. O formulário do site do revendedor cria a conta em
+teste por `POST /api/v1/tenants/provision` (guia: `docs/saas/teste-pelo-site.md`), a pessoa cria a senha pelo e-mail, e o convite a
+assinar só aparece no fim, na tela dela. Spec: `tests/e2e/teste-gratis-sem-cartao.spec.ts`.
+
+| Caso | Spec | Estado |
+|---|---|---|
+| O plano mostra e guarda um teto de IA próprio do teste, menor que o do plano pago | `tests/e2e/teste-gratis-sem-cartao.spec.ts` | CI |
+| O pedido do site cria a conta em espanhol, na moeda e no fuso do país, sem devolver chave de API; repetir o mesmo pedido não cria outra | idem | CI |
+| A pessoa cria a senha pelo link do e-mail, entra e cai no assistente de início | idem | CI |
+| Com 5 dias só a faixa; com 2 dias o aviso no centro da tela; "Más tarde" fecha e não volta na mesma sessão | idem | CI |
+| Teste vencido: o aviso muda, e "Activar mi plan" leva a Plano e cobrança, onde ele não aparece por cima | idem | CI |
+| Quem já assinou durante o teste não vê o aviso | idem | CI |
+| O teto do teste vale só sem assinatura viva e nunca aumenta o do plano | `tests/invariants/teto-de-ia-do-teste-gratis.test.ts` | CI (banco) |
+
+**Não provado pela tela:** a chegada do e-mail (o ambiente não tem servidor de e-mail; o link da spec leva um token de verdade).
+
+**Evidência** (PNG em `evidence/teste-gratis-sem-cartao/`):
+- `evidence/teste-gratis-sem-cartao/plano-com-teto-do-teste.png`
+- `evidence/teste-gratis-sem-cartao/assistente-de-inicio.png`
+- `evidence/teste-gratis-sem-cartao/aviso-faltan-2-dias.png`
+- `evidence/teste-gratis-sem-cartao/aviso-teste-terminado.png`

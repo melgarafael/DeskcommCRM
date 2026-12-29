@@ -13,6 +13,7 @@ Siga na ordem. Cada etapa aponta para o guia que a cobre.
 | 3 | Primeiro dia de dono: marca, cadastro, e-mail | [abaixo](#3-primeiro-dia-de-dono) |
 | 4 | Criar e entregar o primeiro cliente | [abaixo](#4-o-primeiro-cliente) |
 | 5 | Cobrar: planos, Stripe ou Asaas, régua de atraso | [`cobranca.md`](cobranca.md) |
+| 5b | Oferecer teste grátis sem cartão num formulário do seu site (opcional) | [`teste-pelo-site.md`](teste-pelo-site.md) |
 | 6 | Contrato e LGPD com o cliente final | [`contrato-e-lgpd.md`](contrato-e-lgpd.md) |
 | 7 | Dia a dia: custo por cliente, atualizar, backup | [abaixo](#7-dia-a-dia) |
 

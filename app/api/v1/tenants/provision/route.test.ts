@@ -18,6 +18,9 @@ const h = vi.hoisted(() => ({
   rotate: vi.fn(),
   limite: vi.fn(),
   espiar: vi.fn(),
+  enviarLink: vi.fn(),
+  linhas: {} as Record<string, unknown>,
+  emailDoDono: "dona@clinica.test" as string | null,
 }));
 
 vi.mock("@/lib/env", () => ({ env: h.env }));
@@ -34,6 +37,17 @@ vi.mock("@/lib/auth/provision", async (original) => {
     provisionExternalTenant: h.provision,
   };
 });
+
+vi.mock("@/lib/auth/link-de-criar-senha", () => ({ enviarLinkDeCriarSenha: h.enviarLink }));
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
+    from: (tabela: string) => {
+      const q = { select: () => q, eq: () => q, maybeSingle: async () => ({ data: h.linhas[tabela] ?? null, error: null }) };
+      return q;
+    },
+    auth: { admin: { getUserById: async () => ({ data: { user: h.emailDoDono === null ? null : { email: h.emailDoDono } } }) } },
+  }),
+}));
 
 const { POST } = await import("./route");
 const { ProvisionConflictError, EmailJaTemContaError } = await import("@/lib/auth/provision");
@@ -70,6 +84,12 @@ beforeEach(() => {
   h.espiar.mockResolvedValue(0);
   h.provision.mockResolvedValue({ organizationId: "org-1", ownerId: "user-1", replay: false });
   h.rotate.mockResolvedValue("dsk_abcd1234_segredo");
+  h.enviarLink.mockResolvedValue(true);
+  h.emailDoDono = "dona@clinica.test";
+  h.linhas = {
+    organizations: { locale: "es", timezone: "America/Mexico_City" },
+    cobranca_assinaturas: { estado: "trial", trial_ate: "2027-01-06T12:00:00Z" },
+  };
 });
 
 describe("desligada por padrão", () => {
@@ -204,5 +224,67 @@ describe("ligada: o provisionamento", () => {
     h.provision.mockRejectedValue(new ProvisionConflictError());
     expect((await POST(pedido(SEGREDO))).status).toBe(409);
     expect(h.rotate).not.toHaveBeenCalled();
+  });
+});
+
+describe("com access_email: a pessoa entra pelas telas (formulário de teste grátis)", () => {
+  const TESTE = { ...CORPO, access_email: true, locale: "es", timezone: "America/Mexico_City", country: "mx", client_ip: "198.51.100.4" };
+
+  it("⭐ manda o link de criar a senha e NÃO devolve chave de API", async () => {
+    const res = await POST(pedido(SEGREDO, TESTE));
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({
+      data: { organization_id: "org-1", replay: false, access_email_sent: true, trial_ends_at: "2027-01-06T12:00:00Z" },
+    });
+    expect(h.rotate).not.toHaveBeenCalled();
+    expect(h.enviarLink).toHaveBeenCalledWith(expect.anything(), {
+      organizationId: "org-1",
+      email: "dona@clinica.test",
+      idioma: "es",
+      teste: { ate: new Date("2027-01-06T12:00:00Z"), fuso: "America/Mexico_City" },
+    });
+  });
+
+  it("⭐ a empresa nasce no idioma, no fuso e na moeda de quem preencheu", async () => {
+    await POST(pedido(SEGREDO, TESTE));
+    expect(h.provision).toHaveBeenCalledWith(
+      expect.objectContaining({ perfil: { locale: "es", timezone: "America/Mexico_City", currency: "MXN" } }),
+    );
+  });
+
+  it("⭐ repetir o pedido com OUTRO e-mail manda o link só ao dono registrado", async () => {
+    h.provision.mockResolvedValue({ organizationId: "org-1", ownerId: "user-1", replay: true });
+    const res = await POST(pedido(SEGREDO, { ...TESTE, owner_email: "intruso@fora.test" }));
+    expect(res.status).toBe(200);
+    expect(h.enviarLink).toHaveBeenCalledTimes(1);
+    expect(h.enviarLink.mock.calls[0]?.[1]).toMatchObject({ email: "dona@clinica.test" });
+    expect(JSON.stringify(await res.json())).not.toContain("dona@clinica.test");
+  });
+
+  it("⭐ o limite é por PESSOA: o IP do formulário, não o do servidor que chama", async () => {
+    h.limite.mockImplementation(async (balde: string) => ({ allowed: !balde.includes(":pessoa:"), count: 6, limit: 5, window_sec: 3600 }));
+    const res = await POST(pedido(SEGREDO, TESTE));
+    expect(res.status).toBe(429);
+    expect(h.limite).toHaveBeenCalledWith("tenants_provision:pessoa:clinicfx:198.51.100.4", 5, 3600);
+    expect(h.provision).not.toHaveBeenCalled();
+  });
+
+  it("acima de 3 links por hora para a mesma empresa: responde, mas não manda outro", async () => {
+    h.limite.mockImplementation(async (balde: string) => ({ allowed: !balde.includes(":acesso:"), count: 4, limit: 3, window_sec: 3600 }));
+    const res = await POST(pedido(SEGREDO, TESTE));
+    expect(res.status).toBe(201);
+    expect(((await res.json()) as { data: { access_email_sent: boolean } }).data.access_email_sent).toBe(false);
+    expect(h.enviarLink).not.toHaveBeenCalled();
+  });
+
+  it("empresa fora do teste (isenta ou já paga): o e-mail não promete data", async () => {
+    h.linhas.cobranca_assinaturas = null;
+    await POST(pedido(SEGREDO, TESTE));
+    expect(h.enviarLink.mock.calls[0]?.[1]).toMatchObject({ teste: { ate: null } });
+  });
+
+  it("idioma que a instalação não oferece → 422, sem criar nada", async () => {
+    expect((await POST(pedido(SEGREDO, { ...TESTE, locale: "xx" }))).status).toBe(422);
+    expect(h.provision).not.toHaveBeenCalled();
   });
 });

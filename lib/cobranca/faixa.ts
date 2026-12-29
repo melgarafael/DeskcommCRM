@@ -68,3 +68,24 @@ export function faixaDaCobranca(
   const dias = diasDeTesteRestantes(a, agora);
   return dias === null ? null : { tipo: "teste", dias };
 }
+
+/** Nos últimos dias a faixa não basta — quem entra pelo celular nem a lê. */
+const DIAS_DO_AVISO_ABERTO = 3;
+
+export type AvisoDoTeste = { tipo: "acabando"; dias: number } | { tipo: "acabou" } | null;
+
+/**
+ * O aviso que ABRE na tela no fim do teste grátis, para quem ainda não
+ * assinou. Sai da mesma faixa, para os dois nunca discordarem. Quem já assinou
+ * (cartão posto, 1ª cobrança agendada) não o vê: pedir para assinar de novo seria
+ * mentira. Quem paga por fora do provedor (`periodo_pago_desde`) também não: a
+ * dívida dele não é de teste.
+ */
+export function avisoDoTeste(
+  faixa: FaixaDaCobranca,
+  a: { assinaturas_vivas: number; periodo_pago_desde: string | null } | null,
+): AvisoDoTeste {
+  if (faixa === null || a === null || a.assinaturas_vivas > 0) return null;
+  if (faixa.tipo === "teste") return faixa.dias <= DIAS_DO_AVISO_ABERTO ? { tipo: "acabando", dias: faixa.dias } : null;
+  return faixa.tipo === "teste_acabou" && a.periodo_pago_desde === null ? { tipo: "acabou" } : null;
+}
