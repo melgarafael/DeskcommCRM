@@ -566,6 +566,13 @@ de 8 s do papel `authenticator`. Naquela instalação, a Nano entrou em swap, es
 consulta passou do teto: o cache se perdeu e o PostgREST ficou em laço. **Não está medido** se a Nano falha assim
 em toda instalação: o plano grátis continua sendo o caminho documentado de instalação.
 
+**Um segundo caso, relatado (dezembro de 2026, PR #7389).** Numa instalação de pequeno negócio no Nano, a memória
+chegou a 78%, as consultas davam tempo esgotado e a tela de login não respondia; o painel do Supabase mostrava o
+projeto como "Unhealthy". O *Restart project* devolveu o serviço, mas a memória voltou a 76% em poucas horas. A
+troca para o Micro era o passo seguinte e ainda não foi testada nesse caso. O relato não traz os sinais que fecharam
+o diagnóstico de 29/10 (`522`/`PGRST002`, swap, *Disk IO Budget* esgotado): são sintomas parecidos, não um segundo
+caso medido do mesmo mecanismo.
+
 **Se acontecer com você:** *Restart project* devolve o serviço. Se voltar a cair parado, subir o compute para
 **Micro (1 GB)** é o próximo passo a testar: dá o dobro de memória à introspecção. **Não está medido que resolva:**
 na instalação medida (29/10), quem devolveu o serviço foi o *Restart project*. Antes de trocar, confirme que é este ramo e não o
@@ -590,7 +597,3 @@ Abra uma issue com: a saída dos comandos e da consulta da seção 1, a janela d
 elas cobrem, e o painel **Usage** do Supabase no mesmo período. Medição sem a
 janela declarada não compara — foi a única lacuna que a issue #258 deixou em
 aberto.
-
-**Caso real (dezembro de 2026):** em uma instalação de pequeno negócio, o compute Nano chegou a 78% de memória, com erros de tempo esgotado nas consultas e a tela de login sem responder. O *Restart project* devolveu o serviço, mas a memória voltou a 76% em poucas horas. O painel mostrou o problema como "Unhealthy", com a aplicação parada. A troca para o Micro foi a opção seguinte, ainda não testada nesse caso.
-
-**Custo estimado (preços de dezembro de 2026, em dólar, sujeitos a câmbio e impostos).** Plano Pro: a partir de US$ 25/mês por organização. O crédito de US$ 10/mês cobre um projeto no Micro. Cada projeto adicional com compute pago custa cerca de US$ 10/mês. Um Nano em plano pago é cobrado pelo preço do Micro. Antes de assinar, confirme os valores no painel do Supabase, porque eles mudam.
