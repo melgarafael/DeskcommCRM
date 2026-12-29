@@ -38,6 +38,7 @@ import { RASCUNHO_MUDOU } from "@/lib/ai/agents/mesmo-rascunho";
 import { publishAgentVersion, type PublishFail } from "@/lib/ai/agents/publish";
 import { PUBLISH_ERROR_CODES, versionCreateSchema, versionPatchSchema } from "@/lib/ai/agents/validation";
 import { escolherVersoesDaTela } from "@/lib/ai/agents/versoes-da-tela";
+import { MODELO_FORA_DO_PLANO } from "@/lib/ai/modelos-do-plano/vocabulario";
 import { toolIdAceito } from "@/lib/mcp/servidor-externo/ids";
 // Do catálogo estático, e não de `@/lib/mcp/tools`: as ferramentas do MCP que
 // editam agentes importam ESTE módulo, e o índice delas importaria a si mesmo.
@@ -341,7 +342,11 @@ function ferramentasInvalidas(toolIds: string[] | null | undefined): string[] {
 function publicacaoQueNaoEntrou(
   r: PublishFail,
   args: { orgId: string; agentId: string; ator: AtorDaEdicao },
-): { ok: false; error: string } {
+): { ok: false; error: string; message?: string } {
+  // A frase vai para quem edita pelo MCP; a tela traduz pelo código.
+  if (r.code === MODELO_FORA_DO_PLANO) {
+    return { ok: false, error: r.code, message: "This model is not included in the company's plan. Keep an included model, or add the company's own AI key in IA > Credentials first." };
+  }
   if (PUBLISH_ERROR_CODES.has(r.code)) return { ok: false, error: r.code };
   logger.error("[ai_agents/edicao] a publicação não concluiu", {
     organization_id: args.orgId,
