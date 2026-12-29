@@ -7,6 +7,7 @@ O menu e o código mandam sobre este arquivo; para ver o que mudou depois, use
 
 ### Canais → Conexões
 
+- **Canal de WhatsApp pelo servidor (QR alternativo)** — Conexões → aba do servidor de WhatsApp (rótulo vindo do servidor): conectar manualmente com URL e token da instância ou criar instância quando a instalação tem o modo gerenciado; o QR aparece quando o aparelho ainda não está pareado; Desconectar remove só o recebimento no CRM, a instância no servidor continua conectada. Não peça nem repita token. _(desde 1.175.0)_
 - **Agendar pausa** — A janela de manutenção pausa e retoma sozinha: escolha início, fim e uma conexão ou todas; a mensagem que chega durante a janela é guardada e volta à fila na retomada. Janelas podem ser listadas e canceladas; ainda não dá para editar uma. Onde: Canais → Conexões → Agendar pausa. _(desde 1.79.0)_
 - **Modelos com parâmetros nomeados voltam a enviar** — Templates oficiais do WhatsApp com parâmetros nomeados (parameter_format NAMED) voltam a ser enviados pelo Inbox e pela API sem o erro meta_100, sem reconfigurar nada. Onde: Canais → Conexões → Modelos. _(desde 1.79.0)_
 - **Pausar e retomar todas** — A Central de Conexões ganha pausa em lote de todos os números com contagem. _(desde 1.75.0)_

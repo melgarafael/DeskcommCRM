@@ -5020,3 +5020,27 @@ sobre um Supabase local novo do `supabase/baseline.sql`, sem chave de IA e com 2
 | J80.3 | Período sem uso | P2 | O cartão mostra 0 | o mesmo teste |
 
 **Não provado pela tela:** o build de produção e uma chamada real de IA.
+
+## J81 — Conectar WhatsApp pelo servidor FZAP → QR → envio/recebimento → desconectar `[P0]` (2026-12-23)
+
+Canal FZAP, opcional, em Conexões: o operador conecta a instância pela URL e token que já
+existe (modo manual) ou cria a instância quando a instalação tem `FZAP_BASE_URL` e
+`FZAP_ADMIN_TOKEN` (modo gerenciado). Contrato, conflitos documentais e pendências de
+medição em [`docs/integracao/fzap-canal.md`](../integracao/fzap-canal.md); diagramas em
+[`docs/architecture/canal-fzap.md`](../architecture/canal-fzap.md).
+
+**Task 12 bloqueada (sem instância FZAP real):** todos os casos abaixo têm a prova ao vivo
+e visual `PENDENTE DE MEDIÇÃO`; a cobertura atual é de unidade com fixtures sintéticas
+(`tests/unit/canal-fzap-*.test.ts`) e não substitui a jornada pela tela. Quando houver
+captura real, o destino é `evidence/2026-12-23-fzap/`, sem dados reais.
+
+| Caso | O quê | Prioridade | Prova | Onde |
+|---|---|---|---|---|
+| J81.1 | Aba do servidor de WhatsApp em Conexões, com rótulo vindo do servidor | P0 | `PENDENTE DE MEDIÇÃO — prova visual`; a aba `?aba=whatsapp-qr` e o rótulo estão ligados em `app/app/connections/page.tsx` e `components/connections/ConexoesShell.tsx` | `components/connections/CanalWhatsappQrClient.tsx` |
+| J81.2 | Conectar manualmente com URL e token da instância | P0 | `PENDENTE DE MEDIÇÃO — chamada real a GET /session/status, webhook e tela; token nunca ecoado` | `lib/channels/fzap/connect.ts`, `tests/unit/canal-fzap-connect.test.ts` |
+| J81.3 | Criar instância no modo gerenciado (env completa) | P0 | `PENDENTE DE MEDIÇÃO — POST /admin/users e POST /session/connect reais; sem env o botão não aparece` | `lib/channels/fzap/connect.ts`, `app/api/v1/channels/whatsapp-qr/route.ts` |
+| J81.4 | QR e status vivo até WORKING | P0 | `PENDENTE DE MEDIÇÃO — QR real, polling e transições STARTING/SCAN_QR_CODE/WORKING/STOPPED` | `lib/channels/fzap/connect.ts`, `app/api/v1/channels/whatsapp-qr/status/route.ts` |
+| J81.5 | Envio e recebimento: texto, imagem, áudio PTT, documento, vídeo, reação, marcar lido e recibos | P0 | `PENDENTE DE MEDIÇÃO — ponta a ponta na instância real; confirmaAckPorMensagem ainda false até amostra de Receipt` | `lib/channels/adapters/fzap.ts`, `lib/channels/fzap/inbound.ts`, `app/api/v1/webhooks/channel/[token]/route.ts` |
+| J81.6 | Reconectar a conexão | P1 | `PENDENTE DE MEDIÇÃO — POST /session/connect real e volta do status` | `lib/channels/fzap/connect.ts` |
+| J81.7 | Desconectar sem deslogar nem apagar a instância | P0 | `PENDENTE DE MEDIÇÃO — conferir remoção só do webhook nosso, status STOPPED e instância viva no servidor`; unidade cobre arquivamento e rotação de segredo | `lib/channels/fzap/connect.ts`, `tests/unit/canal-fzap-connect.test.ts` |
+| J81.8 | Quem não usa FZAP não muda nada | P0 | `PENDENTE DE MEDIÇÃO — conferir WAHA e demais canais em tela; var aba existe com modo manual mesmo sem env` | `lib/channels/capabilities.ts`, `tests/unit/channel-capability-matrix.test.ts` |

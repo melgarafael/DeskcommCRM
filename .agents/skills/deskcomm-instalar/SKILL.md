@@ -144,6 +144,8 @@ A chave de IA é **opcional** (issue #670, resolvida): dá para instalar sem con
 e cadastrar depois em IA › Credenciais — a tela final da instalação lembra quem pulou, com o
 caminho. Se a pessoa já tiver a chave em mãos, ótimo: ela é validada na hora.
 
+Canal FZAP (opcional): `FZAP_BASE_URL` e `FZAP_ADMIN_TOKEN` só habilitam o botão de criar uma instância pela tela de Conexões. Deixe vazias se o cliente já tem a instância ou vai conectar manualmente; não são exigidas para instalar nem atualizar e não mudam nada em quem não usa.
+
 ### 6. Depois do "Instalação concluída!"
 
 1. Abrir `https://<domínio>`. "Não seguro" nos primeiros 1-2 minutos é o certificado sendo emitido:

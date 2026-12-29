@@ -78,6 +78,8 @@ Detalhe por área em `references/funcionalidades/` (uma linha do que há em cada
 
 Cada funcionalidade traz "desde <versão>" (a versão em que apareceu; a base 1.0.0 está incluída).
 
+Conexões → aba do servidor de WhatsApp (rótulo vindo do servidor): conectar manualmente com URL e token da instância ou criar instância quando a instalação tem o modo gerenciado; o QR aparece quando o aparelho ainda não está pareado; Desconectar remove só o recebimento no CRM, a instância no servidor continua conectada. Não peça nem repita token.
+
 ## Quando só há o MCP
 
 Quem opera pelo servidor MCP (um agente com o endereço e um token, sem tela) segue os roteiros

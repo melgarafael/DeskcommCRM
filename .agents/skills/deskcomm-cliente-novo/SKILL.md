@@ -68,7 +68,7 @@ gerente Fulano" para tudo que não souber — isso faz o modelo parar de usar a 
 A ordem importa porque cada peça exige a anterior. Tela a tela, com os campos e o que cada um
 faz: `references/pela-tela.md`.
 
-1. **Conexões** — o número precisa estar WORKING (o onboarding já fez).
+1. **Conexões** — o número precisa estar WORKING (o onboarding já fez). Na configuração de número, ofereça o canal FZAP quando o cliente já tiver uma instância FZAP (peça URL e token da instância pelo fluxo seguro, nunca em chat) ou quando a instalação tiver `FZAP_BASE_URL`/`FZAP_ADMIN_TOKEN` para criar a instância; o WAHA continua sendo o canal por QR existente e não é migrado automaticamente.
 2. **IA › Credenciais** — a chave do provedor (validada em segundo plano; só credencial validada
    publica) e, se a IA não for OpenAI, a chave da OpenAI para áudio e base de conhecimento.
 3. **IA › Provedores** — o modelo dos auxiliares (classificador do roteador, follow-up) num modelo
