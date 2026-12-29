@@ -189,7 +189,8 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   let envioAgendado = false;
   // Relido DEPOIS da decisão: negócio marcado no mesmo instante não recebe envio.
   if (decision === "accept" && contactId && ehComercial(lead)) {
-    const { data: pendente } = await supabase
+    // Pelo servidor: a pergunta é se HÁ envio marcado, e não se quem clicou o enxerga.
+    const { data: pendentes, error: pendentesErr } = await createAdminClient()
       .from("cron_jobs")
       .select("id")
       .eq("organization_id", orgId)
@@ -198,8 +199,9 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
       .eq("job_kind", "followup_turn")
       .eq("enabled", true)
       .gt("next_run_at", new Date().toISOString())
-      .maybeSingle();
-    if (!pendente) {
+      .limit(1);
+    // Sem conseguir conferir, não agenda: um retorno a menos é melhor que um envio em dobro.
+    if (!pendentesErr && !pendentes?.length) {
       // `cron_jobs` é escrita só pelo servidor; negócio e contato vieram da RLS do caller.
       const { error: cronErr } = await createAdminClient().from("cron_jobs").insert({
         organization_id: orgId,

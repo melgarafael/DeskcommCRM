@@ -75,12 +75,19 @@ export interface ConviteDoDono {
   interfaceSettings: InterfaceSettings | null;
   /** O link da criação que não tem linha em `team_invites`: nada o invalida ainda. */
   criacaoSemLinha: { inviteId: string; emitidoEm: string | null; emailDispatched: boolean } | null;
+  /**
+   * Convites em aberto que já saíram como `admin` e hoje têm outro papel na linha, porque a Equipe
+   * reconvidou o mesmo e-mail. O papel vai no token: o link antigo ainda assumiria a empresa.
+   */
+  rebaixados: string[];
 }
 
 interface LinhaDeConvite {
   id: string;
   email: string;
+  role: string;
   interface_settings: unknown;
+  accepted_at: string | null;
   revoked_at: string | null;
 }
 
@@ -88,13 +95,11 @@ export async function lerConviteDoDono(
   admin: SupabaseClient,
   orgId: string,
 ): Promise<ConviteDoDono> {
-  const [convites, primeiroConvite, recibo] = await Promise.all([
+  const [convites, auditoria, recibo] = await Promise.all([
     admin
       .from("team_invites")
-      .select("id, email, interface_settings, revoked_at")
+      .select("id, email, role, interface_settings, accepted_at, revoked_at")
       .eq("organization_id", orgId)
-      .eq("role", "admin")
-      .is("accepted_at", null)
       .order("created_at", { ascending: true }),
     admin
       .from("api_audit_log")
@@ -102,9 +107,7 @@ export async function lerConviteDoDono(
       .eq("organization_id", orgId)
       .eq("action", "member.invited")
       .eq("metadata->>role", "admin")
-      .order("created_at", { ascending: true })
-      .limit(1)
-      .maybeSingle(),
+      .order("created_at", { ascending: true }),
     // `tenant_creation_trusted`: só a função de criação grava `true`; recibo forjado não conta.
     admin
       .from("idempotency_keys")
@@ -114,17 +117,25 @@ export async function lerConviteDoDono(
       .limit(1)
       .maybeSingle(),
   ]);
-  const erro = convites.error ?? primeiroConvite.error ?? recibo.error;
+  const erro = convites.error ?? auditoria.error ?? recibo.error;
   if (erro) throw new Error(`convite do dono: leitura falhou (${erro.code})`);
 
-  const linhas = (convites.data ?? []) as LinhaDeConvite[];
-  const auditado = primeiroConvite.data as {
+  const todas = (convites.data ?? []) as LinhaDeConvite[];
+  const auditados = (auditoria.data ?? []) as Array<{
     resource_id: string | null;
     metadata: { email?: unknown; email_dispatched?: unknown } | null;
     created_at: string;
-  } | null;
+  }>;
+  const auditado = auditados[0] ?? null;
   const doRecibo = (recibo.data?.response_body as { invite_id?: unknown } | null)?.invite_id;
   const inviteId = typeof doRecibo === "string" ? doRecibo : (auditado?.resource_id ?? null);
+
+  // Papel e aceite não decidem se a linha EXISTE: a Equipe troca o papel dela, e o aceite de quem
+  // já era membro a fecha sem que o dono assuma.
+  const sairamComoAdmin = new Set([inviteId, ...auditados.map((a) => a.resource_id)]);
+  const linhas = todas.filter((l) => l.role === "admin" || sairamComoAdmin.has(l.id));
+  const emAberto = linhas.filter((l) => l.accepted_at === null && l.revoked_at === null);
+  const rebaixados = emAberto.filter((l) => l.role !== "admin").map((l) => l.id);
 
   if (inviteId && !linhas.some((l) => l.id === inviteId)) {
     const daCriacao = auditado?.resource_id === inviteId ? auditado : null;
@@ -137,17 +148,22 @@ export async function lerConviteDoDono(
         emitidoEm: daCriacao?.created_at ?? null,
         emailDispatched: daCriacao?.metadata?.email_dispatched === true,
       },
+      rebaixados,
     };
   }
 
   // O mais antigo em aberto é o do dono: trocar o e-mail revoga os outros, e quem é convidado pela
   // Equipe depois é mais novo.
-  const doDono = linhas.find((l) => l.revoked_at === null) ?? linhas.at(-1);
-  const areas = interfaceSettingsSchema.safeParse(doDono?.interface_settings);
+  const doDono = emAberto[0] ?? linhas.at(-1);
+  // Com outro papel na linha, as áreas são as que a Equipe escolheu para ele, e não as do dono.
+  const areas = interfaceSettingsSchema.safeParse(
+    doDono?.role === "admin" ? doDono.interface_settings : null,
+  );
   return {
     email: doDono?.email ?? null,
     interfaceSettings: areas.success ? areas.data : null,
     criacaoSemLinha: null,
+    rebaixados,
   };
 }
 
@@ -158,7 +174,8 @@ export async function lerConviteDoDono(
  * Os links anteriores morrem ANTES de o novo sair: se a revogação falhar, nada é
  * enviado. O da criação sem linha ganha uma já revogada, que é o que
  * `aplicarConvite` lê. Trocar de e-mail revoga TODO convite de `admin` em aberto
- * para outro endereço, porque qualquer um deles, aceito, assumiria a empresa.
+ * para outro endereço, porque qualquer um deles, aceito, assumiria a empresa. Isso
+ * inclui os `rebaixados`. Convite já aceito não é tocado.
  */
 export async function reenviarConviteDoDono(
   admin: SupabaseClient,
@@ -198,17 +215,22 @@ export async function reenviarConviteDoDono(
   }
 
   if (trocouDeEmail) {
-    const { data, error } = await admin
-      .from("team_invites")
-      .update({ revoked_at: agora, revoked_by: actorId })
-      .eq("organization_id", organizationId)
-      .eq("role", "admin")
-      .is("accepted_at", null)
-      .is("revoked_at", null)
-      .neq("email", email)
-      .select("id");
-    if (error) throw error;
-    revogados += (data ?? []).length;
+    const revogar = () =>
+      admin
+        .from("team_invites")
+        .update({ revoked_at: agora, revoked_by: actorId })
+        .eq("organization_id", organizationId)
+        .is("accepted_at", null)
+        .is("revoked_at", null)
+        .neq("email", email);
+    const comoAdmin = await revogar().eq("role", "admin").select("id");
+    if (comoAdmin.error) throw comoAdmin.error;
+    revogados += (comoAdmin.data ?? []).length;
+    if (anterior.rebaixados.length > 0) {
+      const outroPapel = await revogar().in("id", anterior.rebaixados).select("id");
+      if (outroPapel.error) throw outroPapel.error;
+      revogados += (outroPapel.data ?? []).length;
+    }
   }
 
   const emitido = await emitirConvite(admin, {

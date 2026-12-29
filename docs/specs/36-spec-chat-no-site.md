@@ -249,7 +249,7 @@ prova chama a rota direto.
 | Rota | O que faz | Limites (balde por `ipDoCliente` e por visitante) |
 |---|---|---|
 | `POST /api/v1/webchat/sessao` | recebe a chave; devolve o token de visitante (novo ou o mesmo, se vier um válido) e a configuração pública: textos, cores e o aviso de LGPD | 30 por minuto por IP, em qualquer chave; 10 por minuto por IP e chave; corpo até 8.192 bytes (413) |
-| `POST /api/v1/webchat/mensagens` | recebe o token, o UUID da mensagem e o texto (até 2.000 caracteres); grava e responde 201 sem esperar a IA | 20 por minuto por visitante; 600 por minuto por conexão; corpo até 8.192 bytes (413) |
+| `POST /api/v1/webchat/mensagens` | recebe o token, o UUID da mensagem e o texto (até 2.000 caracteres); grava e responde 201 sem esperar a IA | 20 por minuto por visitante; 600 por minuto por conexão; corpo até 8.192 bytes (413). Só com `WEBCHAT_LIMITES_DIARIOS=true`: 60 por minuto por IP (sem IP conhecido, não conta) e os tetos do dia, que recusam com 429 `daily_limit_reached` e `Retry-After` até a virada do dia (00h UTC). Com a verificação humana ligada, sem desafio válido: 403 `human_verification_required` |
 | `GET /api/v1/webchat/eventos` | stream `text/event-stream` com as respostas ainda não entregues (`status = 'sent'`) | 6 aberturas por minuto por visitante; fecha em 60 s, e a janela reabre |
 
 - **O que a rota de eventos entrega:** só mensagens da conversa do token, com `direction =
@@ -403,10 +403,36 @@ Status: **F5 entregue** (código das tarefas 1 e 2 da fatia; sem migration e sem
   - Relatório por página de origem. O relatório agrupa por canal; por página fica para quando um pedido for medido.
   - Não medido: o filtro de canal da Inbox pela conexão do chat, e o rótulo de origem do chat na ficha do contato pela tela.
 
+### F6 — A conversa continua
+
+Status: **F6 entregue** (sem migration e sem variável de ambiente nova).
+
+- **Histórico.** `GET /api/v1/webchat/mensagens`, com o token de visitante, devolve as últimas 50
+  mensagens de texto da conversa, dos dois lados. A janela pede ao abrir para quem já conversou.
+  Antes, mudar de página no meio do atendimento mostrava o chat vazio. A leitura não marca entrega.
+- **Várias abas.** A primeira aba que lê a resposta a marca `delivered`; as outras a recebem porque
+  o stream repete o que foi entregue até 2 minutos antes de ele abrir (`SOBREPOSICAO_MS`), e a
+  janela descarta o id repetido. O que o visitante escreve numa aba aparece nas outras: um
+  `BroadcastChannel` avisa, sem levar texto, e elas releem o histórico. O canal do Realtime passou a
+  ser partilhado por tópico: a segunda aba derrubava o push da primeira.
+- **Aparelho que dormiu.** Fluxo reaberto quase 2 minutos ou mais depois do anterior relê o histórico.
+- **Links.** `http(s)` vira link em aba nova, mostrando o endereço inteiro. O resto segue texto puro.
+- **"digitando…".** O adaptador implementa `signalTyping`, o mesmo contrato dos outros canais: acende
+  enquanto o agente de IA prepara a resposta e apaga com ela, ou em 15 s sem renovação. Só existe no
+  push. Não cobre a pessoa da equipe digitando na Inbox.
+- **Quem lê o histórico:** quem usa o mesmo navegador, até o token vencer (30 dias). Num computador
+  compartilhado, a conversa fica visível para o próximo; antes ela seguia a mesma, mas sem mostrar o
+  que já tinha sido dito.
+
 ## Fora desta spec (de propósito)
 
-- **Anti-robô de serviço externo** (Turnstile e parecidos): ele manda dado do visitante para fora.
-  Pode vir depois, desligado de fábrica. O limite por IP e por visitante fica sempre ligado.
+- **Anti-robô de serviço externo ligado de fábrica.** O Turnstile existe desde 24/12/2026, mas
+  desligado: ele manda dado do visitante para fora, então só liga com `TURNSTILE_SITE_KEY` e
+  `TURNSTILE_SECRET_KEY`, e só carrega depois do aceite do aviso. Os limites por IP da abertura
+  de sessão (30 por minuto por IP; 10 por minuto por IP e chave) e os limites por minuto das
+  mensagens (20 por visitante, 600 por conexão) ficam sempre ligados. Os 60 por minuto por IP e os tetos
+  do dia (100 por visitante, 300 por IP, `teto_diario` da conexão, padrão 1.000) só valem com
+  `WEBCHAT_LIMITES_DIARIOS=true`: atrás de um proxy que esconde o IP, visitantes dividiriam o balde.
 - **Arquivo, foto e áudio do visitante:** só texto, até haver um pedido medido.
 - **Mais de uma conexão por organização.**
 - **Chamada de voz pelo chat.**

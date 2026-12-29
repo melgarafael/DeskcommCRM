@@ -114,6 +114,33 @@ describe('Follow-ups: "oficina" deixa só o fluxo de oficinas mecânicas', () =>
   });
 });
 
+describe.each([
+  [undefined, "/app/ai/followups"],
+  ["atendimento", "/app/ai/atendimento"],
+] as const)("cartão do fluxo na superfície %s", (surface, base) => {
+  function abrir(canWrite: boolean) {
+    h.lista = LISTA;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <FlowsList initialData={LISTA} canWrite={canWrite} surface={surface} />
+      </QueryClientProvider>,
+    );
+  }
+
+  it("quem edita abre o editor pelo cartão", () => {
+    abrir(true);
+    expect(screen.getByRole("link", { name: /Retomada pós-venda/ })).toHaveAttribute("href", `${base}/f3`);
+  });
+
+  it("quem só lê vê o cartão inteiro, sem link", () => {
+    abrir(false);
+    expect(screen.getByText("Retomada pós-venda")).toBeVisible();
+    expect(screen.getAllByText(/Atualizado em/)).toHaveLength(LISTA.length);
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+});
+
 describe("Follow-ups: filtro por status", () => {
   it("escolher Rascunho deixa só os rascunhos, e a busca procura dentro do recorte", async () => {
     const user = userEvent.setup({ delay: null });

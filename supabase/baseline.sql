@@ -63267,8 +63267,7 @@ alter table public.job_queue
 comment on column public.job_queue.catalog_presentation_snapshot is
   'Estado dedicado da apresentação do catálogo com a identidade original da operação. Sem backfill do payload legado. Produzido por UPDATE interno sob o lease do job; não é input de enqueue.';
 
-revoke all on table public.job_queue from public, anon, authenticated;
-grant select on table public.job_queue to authenticated;
+-- As colunas que a sessão lê são decididas no bloco da migration 9826, no fim do arquivo.
 grant select, insert, update, delete on table public.job_queue to service_role;
 
 -- Snapshot de execução não é input de enqueue, nem quando o enqueue vem do
@@ -94796,6 +94795,8 @@ grant execute on function public.fn_contact_scope() to authenticated, service_ro
 -- aborta com "infinite recursion detected in policy" e derruba agenda,
 -- relatório por canal e o carimbo de reunião. Chamada só no ramo do `agent` de
 -- empresa com o recorte ligado, nunca na opção desligada.
+-- A carteira também é dono (migration 9829): quem tem o cliente na carteira vê a ficha, e contato
+-- na carteira de alguém não conta como "sem dono". Espelho de supabase/migrations/20261229044416_9829_contato_na_carteira_segue_o_dono.sql.
 create or replace function public.fn_contact_visivel_por_dono(
   p_organization_id uuid,
   p_contact_id uuid,
@@ -94825,6 +94826,12 @@ begin
               and c.contact_id = p_contact_id
               and c.assigned_to_user_id = (select auth.uid())
          )
+      or exists (
+           select 1 from public.contacts k
+            where k.organization_id = p_organization_id
+              and k.id = p_contact_id
+              and k.carteira_user_id = (select auth.uid())
+         )
       or (
            p_created_by_user_id is null
            and not exists (
@@ -94838,6 +94845,12 @@ begin
               where c.organization_id = p_organization_id
                 and c.contact_id = p_contact_id
                 and c.assigned_to_user_id is not null
+           )
+           and not exists (
+             select 1 from public.contacts k
+              where k.organization_id = p_organization_id
+                and k.id = p_contact_id
+                and k.carteira_user_id is not null
            )
          );
 end;
@@ -102114,6 +102127,110 @@ revoke execute on function public.fn_atrito_metrics(uuid, timestamptz, timestamp
   from public, anon;
 grant  execute on function public.fn_atrito_metrics(uuid, timestamptz, timestamptz, int, float8, int)
   to authenticated, service_role;
+
+notify pgrst, 'reload schema';
+
+-- ---- o uso das capacidades conta o atendimento real (migration 9830, #484) ----
+-- Espelho de supabase/migrations/20261229050000_9830_uso_das_capacidades_conta_o_atendimento_real.sql.
+-- O turno do WhatsApp registra a chamada com o id do job e não cria linha em
+-- `ai_agent_runs`: ligada só por ali, a conta via apenas os testes. O elo é
+-- `metadata.actor_id`; o antigo segue valendo para registro que só tem ele.
+create or replace function public.fn_agent_tool_usage(
+  p_organization_id uuid,
+  p_agent_id        uuid,
+  p_since           timestamptz
+)
+returns table (
+  tool_name  text,
+  total      bigint,
+  falhas     bigint,
+  em_teste   bigint,
+  ultima_vez timestamptz
+)
+language sql
+stable
+security invoker
+set search_path = public
+as $$
+  select
+    a.metadata->>'tool_name'                                         as tool_name,
+    count(*)::bigint                                                 as total,
+    count(*) filter (where a.metadata->>'success' = 'false')::bigint as falhas,
+    count(*) filter (where r.is_dry_run)::bigint                     as em_teste,
+    max(a.created_at)                                                as ultima_vez
+  from public.api_audit_log a
+  left join public.ai_agent_runs r
+    on  a.request_id      = r.id::text
+    and r.organization_id = p_organization_id
+    and r.agent_id        = p_agent_id
+    and r.started_at     >= p_since - interval '1 hour'
+  where a.organization_id = p_organization_id
+    and a.action          = 'mcp.tool_called'
+    and a.created_at     >= p_since
+    and a.metadata->>'tool_name' is not null
+    and (
+      r.id is not null
+      or (a.metadata->>'actor_type' = 'ai_agent' and a.metadata->>'actor_id' = p_agent_id::text)
+    )
+  group by 1
+$$;
+
+revoke execute on function public.fn_agent_tool_usage(uuid, uuid, timestamptz)
+  from public, anon;
+grant execute on function public.fn_agent_tool_usage(uuid, uuid, timestamptz)
+  to authenticated, service_role;
+
+comment on function public.fn_agent_tool_usage(uuid, uuid, timestamptz) is
+  'Uso das capacidades (tools MCP) de um agente: total, falhas, quantos vieram de execução de teste e a última vez. A chamada é do agente por metadata.actor_id (atendimento, teste e ligação) ou por request_id = ai_agent_runs.id (registros antigos); em_teste vem de ai_agent_runs.is_dry_run.';
+
+create or replace function public.fn_agent_tool_usage_por_termo(
+  p_organization_id uuid,
+  p_agent_id        uuid,
+  p_since           timestamptz
+)
+returns table (
+  tool_name  text,
+  termo      text,
+  total      bigint,
+  falhas     bigint,
+  ultima_vez timestamptz
+)
+language sql
+stable
+security invoker
+set search_path = public
+as $$
+  select
+    a.metadata->>'tool_name'                                         as tool_name,
+    a.metadata->>'termo'                                             as termo,
+    count(*)::bigint                                                 as total,
+    count(*) filter (where a.metadata->>'success' = 'false')::bigint as falhas,
+    max(a.created_at)                                                as ultima_vez
+  from public.api_audit_log a
+  left join public.ai_agent_runs r
+    on  a.request_id      = r.id::text
+    and r.organization_id = p_organization_id
+    and r.agent_id        = p_agent_id
+    and r.started_at     >= p_since - interval '1 hour'
+  where a.organization_id = p_organization_id
+    and a.action          = 'mcp.tool_called'
+    and a.created_at     >= p_since
+    and a.metadata->>'tool_name' is not null
+    and a.metadata->>'termo'     is not null
+    and (
+      r.id is not null
+      or (a.metadata->>'actor_type' = 'ai_agent' and a.metadata->>'actor_id' = p_agent_id::text)
+    )
+  group by 1, 2
+$$;
+
+revoke execute on function public.fn_agent_tool_usage_por_termo(uuid, uuid, timestamptz)
+  from public, anon;
+grant execute on function public.fn_agent_tool_usage_por_termo(uuid, uuid, timestamptz)
+  to authenticated, service_role;
+
+comment on function public.fn_agent_tool_usage_por_termo(uuid, uuid, timestamptz) is
+  'Uso das capacidades (tools MCP) de um agente agrupado POR TERMO declarado pela tool (metadata.termo): total, falhas e a última vez. Mesmo elo com o agente de fn_agent_tool_usage.';
 
 notify pgrst, 'reload schema';
 
@@ -110317,19 +110434,19 @@ end $$;
 -- `fn_proteger_tabelas_de_organizacao()` protege, mais `ai_agent_runs` e
 -- `knowledge_searches`, da mesma classe: configuração do agente, memória, estado do
 -- negócio para o motor, filas, medição e avisos. As rotas conferem o papel e gravam
--- pelo cliente de serviço. A policy `_all` fica e decide a leitura.
+-- pelo cliente de serviço. A policy `_all` fica e decide a leitura. As da mesma classe que a
+-- sessão lê por coluna, ou não lê, estão no bloco da migration 9826.
 do $so_o_servidor_escreve$
 declare
   v_tabela text;
 begin
   foreach v_tabela in array array[
-    'agent_inbox_items', 'ai_agent_runs', 'before_send_traces', 'channel_knobs',
+    'agent_inbox_items', 'ai_agent_runs', 'channel_knobs',
     'channel_session_health', 'cron_jobs', 'disclosure_template_pointers',
-    'disclosure_template_versions', 'flywheel_distiller_proposals',
-    'flywheel_judge_verdicts', 'judge_alignment_pool', 'knowledge_searches',
-    'lead_checkpoints', 'lead_notes', 'lead_state', 'lead_state_transitions', 'llm_calls',
+    'disclosure_template_versions', 'flywheel_distiller_proposals', 'knowledge_searches',
+    'lead_checkpoints', 'lead_notes', 'llm_calls',
     'metrics', 'org_memory_entries', 'org_memory_pointers', 'org_memory_versions',
-    'outbound_copies', 'pacing_ledger', 'playbook_pointers', 'playbook_versions',
+    'pacing_ledger', 'playbook_pointers', 'playbook_versions',
     'promise_table_pointers', 'promise_table_versions', 'reentry_knob_pointers',
     'reentry_knob_versions', 'reentry_template_pointers', 'reentry_template_versions',
     'send_ledger', 'skill_activations', 'skill_pointers', 'skill_versions'
@@ -110566,5 +110683,78 @@ begin
     end);
 end
 $proposta_do_negocio$;
+
+-- ---- a leitura do atendimento segue quem atende (migration 9826) ----
+-- Espelho de supabase/migrations/20261228210000_9826_leitura_do_atendimento_segue_quem_atende.sql.
+-- A nota, o estado, o retorno agendado, a demanda e a sugestão de dado de um contato são lidos
+-- por quem o atende: quem lê a organização inteira ou enxerga alguma conversa do contato. Estado,
+-- retorno e demanda também são do trabalho de quem enxerga um negócio dele. A sugestão que nasceu
+-- de uma conversa segue essa conversa. Contato pessoal é só de quem o marcou. As execuções de
+-- automação são de manager para cima, o papel das rotas. Restritivas: a policy de organização
+-- continua valendo.
+do $leitura_do_atendimento$
+declare
+  v_tabela text;
+  v_conversa constant text := $r$
+    organization_id in (select s.organization_id from public.fn_conversation_scope() s where s.org_wide_read)
+    or exists (select 1 from public.conversations c
+                where c.contact_id = %1$I.contact_id and c.organization_id = %1$I.organization_id)$r$;
+  v_negocio constant text := $r$
+    or exists (select 1 from public.crm_leads l
+                where l.contact_id = %1$I.contact_id and l.organization_id = %1$I.organization_id)$r$;
+begin
+  foreach v_tabela in array array['lead_notes', 'lead_state', 'cron_jobs', 'demandas'] loop
+    execute format('drop policy if exists segue_o_atendimento_do_contato on public.%I', v_tabela);
+    execute format(
+      'create policy segue_o_atendimento_do_contato on public.%1$I as restrictive for select to authenticated
+         using (contact_id not in (select public.fn_contatos_pessoais_de_outras_pessoas()) and ('
+      || v_conversa || case when v_tabela = 'lead_notes' then '' else v_negocio end || '))', v_tabela);
+  end loop;
+
+  drop policy if exists segue_o_atendimento_do_contato on public.contact_field_proposals;
+  execute format(
+    'create policy segue_o_atendimento_do_contato on public.%1$I as restrictive for select to authenticated
+       using (case when conversation_id is not null then exists (
+           select 1 from public.conversations c
+            where c.id = %1$I.conversation_id and c.organization_id = %1$I.organization_id)
+         else (' || v_conversa || ') end)', 'contact_field_proposals');
+
+  drop policy if exists papel_da_rota_select on public.automation_rule_runs;
+  create policy papel_da_rota_select on public.automation_rule_runs
+    as restrictive for select to authenticated
+    using ((select public.fn_is_platform_admin())
+      or organization_id in (select o from public.fn_user_org_ids() o where public.fn_role_at_least(o, 'manager')));
+end
+$leitura_do_atendimento$;
+
+-- A sessão lê destas tabelas só as colunas que as telas pedem, e nada de `outbound_copies`,
+-- `judge_alignment_pool` e `flywheel_judge_verdicts`. Lista FECHADA: coluna nova que uma tela leia pela sessão precisa de
+-- `grant select (<coluna>)` na migration dela e aqui. As policies de organização ficam de
+-- propósito. Tudo num bloco só: o revoke e o grant entram juntos, sem intervalo sem leitura.
+do $colunas_da_sessao$
+begin
+  revoke all on table public.outbound_copies, public.judge_alignment_pool, public.flywheel_judge_verdicts,
+    public.job_queue, public.lead_state, public.lead_state_transitions, public.before_send_traces
+    from public, anon, authenticated;
+  grant select (id, organization_id, status) on public.job_queue to authenticated;
+  grant select (organization_id, contact_id, next_action, next_action_seq, updated_at) on public.lead_state to authenticated;
+  grant select (organization_id, to_stage, created_at) on public.lead_state_transitions to authenticated;
+  grant select (id, organization_id, job_id, contact_id, vetoed_gate, vetoed_code, tipo_envio, created_at)
+    on public.before_send_traces to authenticated;
+  grant select, insert, update, delete on table public.outbound_copies, public.judge_alignment_pool,
+    public.flywheel_judge_verdicts, public.job_queue, public.lead_state, public.lead_state_transitions,
+    public.before_send_traces to service_role;
+end
+$colunas_da_sessao$;
+
+notify pgrst, 'reload schema';
+
+-- ---- o lembrete da agenda por e-mail quando não dá pelo WhatsApp (migration 9800) ----
+-- Espelho EXATO de `supabase/migrations/20261228230000_9800_lembrete_da_agenda_por_email.sql`.
+alter table public.calendar_event_types
+  add column if not exists reminder_email_enabled boolean not null default false;
+
+comment on column public.calendar_event_types.reminder_email_enabled is
+  'true = quando o lembrete não pode sair por mensagem (sem canal que envie, ou contato sem telefone), o cron agenda-reminder o manda ao e-mail do contato, com o mesmo texto. Desligado de fábrica (migration 9800).';
 
 notify pgrst, 'reload schema';
