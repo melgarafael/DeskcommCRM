@@ -175,7 +175,7 @@ describe("adicionar, enviar, ler", () => {
     expect(semCorpo).toMatchObject({ status: 502, codigo: "http_502" });
   });
 
-  it("409 invalid_resource_state é 'não dá neste estado' — a mesma leitura do 400 da v1", async () => {
+  it("409 invalid_resource_state é 'não dá neste estado'", async () => {
     respostas = [erroV2(409, "invalid_resource_state", "already sending")];
     const ops = (await transmissaoDoParceiro(admin, { organizationId: "org-1", channelSessionId: "sess-1" }))!;
     const recusa = await ops.enviar("bc_1").catch((e: unknown) => e);
@@ -310,8 +310,11 @@ describe("cancelar", () => {
     expect(chamadas[0]!.url).toBe("https://parceiro.test/api/v2/broadcasts/bc_1/cancel");
   });
 
-  it("outra recusa sobe — a campanha registra que não conseguiu parar o provedor", async () => {
-    respostas = [{ status: 500, corpo: { error: "boom" } }];
+  it.each([
+    ["500", { status: 500, corpo: { error: "boom" } }],
+    ["400, campo inválido", erroV2(400, "invalid_request", "Invalid broadcast id")],
+  ])("outra recusa sobe (%s) — a campanha registra que não conseguiu parar o provedor", async (_caso, recusa) => {
+    respostas = [recusa];
     const ops = (await transmissaoDoParceiro(admin, { organizationId: "org-1", channelSessionId: "sess-1" }))!;
     await expect(ops.cancelar("bc_1")).rejects.toBeInstanceOf(ErroDaTransmissao);
   });
