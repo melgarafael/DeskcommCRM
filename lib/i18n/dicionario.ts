@@ -8854,6 +8854,9 @@ export const DICIONARIO: Traducoes = {
   "Este número está desativado. Reative em Conexões para enviar.": {
     es: "Este número está desactivado. Reactívalo en Conexiones para enviar.",
   },
+  "Este canal não aceita iniciar conversas por telefone. Conecte um número ou aguarde uma mensagem do contato neste canal.": {
+    es: "Este canal no permite iniciar conversaciones por teléfono. Conecta un número o espera a que el contacto te escriba por este canal.",
+  },
   "Este número não tem WhatsApp.": {
     es: "Este número no tiene WhatsApp.",
   },

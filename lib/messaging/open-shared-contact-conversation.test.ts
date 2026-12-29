@@ -88,14 +88,20 @@ const INSTAGRAM: Linha = {
  * `await`. Cobre o que `sessaoProntaParaEnvio` e esta função usam — `select`,
  * `eq`, `in`, `is`, `order`, `limit`, `maybeSingle`.
  */
-function bancoDeMentira(sessoes: Linha[], conversas: Linha[] = []) {
+function bancoDeMentira(
+  sessoes: Linha[],
+  conversas: Linha[] = [],
+  telefone: string | null = null,
+  mensagens: Linha[] = [],
+) {
   const rpcs: Array<{ nome: string; args: Record<string, unknown> }> = [];
   const leituras: string[] = [];
 
   function tabela(nome: string): Linha[] {
     if (nome === "channel_sessions") return sessoes;
     if (nome === "conversations") return conversas;
-    if (nome === "contacts") return [{ id: CONTATO, organization_id: ORG, is_personal: false }];
+    if (nome === "messages") return mensagens;
+    if (nome === "contacts") return [{ id: CONTATO, organization_id: ORG, is_personal: false, phone_number: telefone }];
     return [];
   }
 
@@ -344,5 +350,71 @@ describe("abrir conversa: o alcance de quem abre é conferido antes de abrir", (
     await expect(abertura).resolves.toMatchObject({ conversation_id: CONVERSA });
     expect(perguntas).toEqual([]);
     expect(sessaoDoBegin(rpcs)).toBe(ID_WHATSAPP);
+  });
+});
+
+describe("telefone não inicia conversa vazia em rede social (#7064)", () => {
+  const social = {
+    id: CONVERSA,
+    organization_id: ORG,
+    contact_id: CONTATO,
+    channel_session_id: ID_INSTAGRAM,
+    is_group: false,
+  };
+  const recebida = { id: "msg", organization_id: ORG, conversation_id: CONVERSA, direction: "inbound" };
+
+  it("só contact_id usa o telefone da ficha, mesmo com o número desconectado", async () => {
+    const { db, rpcs } = bancoDeMentira([INSTAGRAM, { ...WHATSAPP, status: "STOPPED" }], [], TELEFONE);
+    await openSharedContactConversation(db, ORG, { contact_id: CONTATO });
+    expect(sessaoDoBegin(rpcs)).toBe(ID_WHATSAPP);
+  });
+
+  it.each([undefined, ID_INSTAGRAM])("recusa a abertura sem entrada na sessão %s", async (canal) => {
+    const { db, rpcs } = bancoDeMentira(canal ? [INSTAGRAM, WHATSAPP] : [INSTAGRAM], [], TELEFONE);
+    await expect(
+      openSharedContactConversation(db, ORG, { contact_id: CONTATO, channel_session_id: canal }),
+    ).rejects.toThrow("sem_canal_de_telefone");
+    expect(rpcs).toEqual([]);
+  });
+
+  it("não usa a rede social se os únicos números foram arquivados ou desligados", async () => {
+    const { db, rpcs } = bancoDeMentira([
+      INSTAGRAM,
+      { ...WHATSAPP, archived_at: "2026-06-01T00:00:00Z" },
+      { ...WHATSAPP, id: "desligado", metadata: { disabled: true } },
+    ], [], TELEFONE);
+    await expect(openSharedContactConversation(db, ORG, { contact_id: CONTATO })).rejects.toThrow(
+      "sem_canal_de_telefone",
+    );
+    expect(rpcs).toEqual([]);
+  });
+
+  it.each([{ is_group: true }, { channel_session_id: "outra" }])(
+    "não usa entrada de grupo ou de outra sessão (%o)",
+    async (alteracao) => {
+      const { db, rpcs } = bancoDeMentira([INSTAGRAM], [{ ...social, ...alteracao }], TELEFONE, [recebida]);
+      await expect(openSharedContactConversation(db, ORG, { contact_id: CONTATO })).rejects.toThrow(
+        "sem_canal_de_telefone",
+      );
+      expect(rpcs).toEqual([]);
+    },
+  );
+
+  it("permite responder a quem já escreveu nessa conversa", async () => {
+    const { db, rpcs } = bancoDeMentira([INSTAGRAM, WHATSAPP], [social], TELEFONE, [recebida]);
+    await openSharedContactConversation(db, ORG, { contact_id: CONTATO, channel_session_id: ID_INSTAGRAM });
+    expect(sessaoDoBegin(rpcs)).toBe(ID_INSTAGRAM);
+  });
+
+  it("não aceita saída, entrada em outra conversa ou em outra empresa como prova", async () => {
+    const { db, rpcs } = bancoDeMentira([INSTAGRAM], [social], TELEFONE, [
+      { ...recebida, direction: "outbound" },
+      { ...recebida, conversation_id: "outra" },
+      { ...recebida, organization_id: OUTRA_ORG },
+    ]);
+    await expect(openSharedContactConversation(db, ORG, { contact_id: CONTATO })).rejects.toThrow(
+      "sem_canal_de_telefone",
+    );
+    expect(rpcs).toEqual([]);
   });
 });
