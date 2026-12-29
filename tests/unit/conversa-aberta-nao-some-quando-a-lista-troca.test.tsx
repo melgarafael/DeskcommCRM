@@ -218,6 +218,26 @@ describe("a conversa aberta quando um filtro a tira da lista", () => {
     expect(screen.queryByLabelText("Mensagem")).not.toBeInTheDocument();
   });
 
+  it.each([
+    [401, "unauthenticated"],
+    [403, "forbidden"],
+    [404, "not_found"],
+  ])("releitura recusada com %s depois de uma leitura boa: a conversa sai da tela", async (status, code) => {
+    const { qc } = await abrirDigitarEFiltrar("busca");
+    await act(async () => leituras.get(CONV_A)!.responder({ data: { ...linha(CONV_A), status: "closed" } }));
+    await waitFor(() => expect(screen.getByTestId("cabecalho")).toHaveAttribute("data-status", "closed"));
+
+    leituras.clear();
+    act(() => void qc.invalidateQueries({ queryKey: ["conversation", CONV_A] }));
+    await waitFor(() => expect(leituras.has(CONV_A)).toBe(true));
+    // Enquanto a releitura não responde, a conversa continua aberta.
+    expect(screen.getByTestId("cabecalho")).toBeInTheDocument();
+    if (status === 404) semAcesso = true;
+    await act(async () => leituras.get(CONV_A)!.falhar(new ApiError(status, code, undefined, "r-1")));
+    await waitFor(() => expect(screen.queryByTestId("cabecalho")).not.toBeInTheDocument());
+    expect(screen.queryByLabelText("Mensagem")).not.toBeInTheDocument();
+  });
+
   it("ir para outra conversa fora da lista não mostra a anterior no lugar dela", async () => {
     await abrirDigitarEFiltrar("busca");
     fireEvent.click(screen.getByRole("button", { name: "Abrir B" }));
