@@ -83,6 +83,16 @@ describe("canonicalWahaExternalId", () => {
     expect(canonicalWahaExternalId("3EB0AB")).toBe("3EB0AB");
   });
 
+  it("NOWEB: reconstrói o id de grupo só para uma chave sem chat (#6413)", () => {
+    const id = "3EB0AB";
+    const grupo = "120363@g.us";
+    expect(canonicalWahaExternalId(id, grupo)).toBe(`true_${grupo}_${id}`);
+    expect(canonicalWahaExternalId(id, "123@lid")).toBe(id);
+    expect(canonicalWahaExternalId(id, "123@c.us")).toBe(id);
+    const comParticipante = `true_${grupo}_${id}_9999@lid`;
+    expect(canonicalWahaExternalId(comParticipante, grupo)).toBe(comParticipante);
+  });
+
   it("grupo: id intacto, inclusive com o participante no 4º segmento", () => {
     // Reduzido, o de 4 segmentos viraria o JID do participante.
     expect(canonicalWahaExternalId("true_120363@g.us_3EB0AB")).toBe("true_120363@g.us_3EB0AB");
