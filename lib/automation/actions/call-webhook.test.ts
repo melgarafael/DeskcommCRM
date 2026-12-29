@@ -887,3 +887,32 @@ describe("webhook de saída — entrega identificada e assinatura com carimbo (#
     expect(tentativasRegistradas([{ actions_result: null }, { actions_result: ["x", 1] }], entrega)).toBe(0);
   });
 });
+
+describe("segredo gravado que não abre", () => {
+  it.each([
+    ["a cifra não abre", { data: null, error: null }],
+    ["a consulta falha", { data: null, error: { message: "indisponível" } }],
+  ])("%s: nada é enviado e a execução falha com motivo próprio", async (_nome, resposta) => {
+    let recebidas = 0;
+    const servidor = createServer((_req, res) => {
+      recebidas += 1;
+      res.writeHead(200);
+      res.end();
+    });
+    const { port, close } = await listen(servidor);
+    try {
+      const ctx = baseCtx();
+      ctx.admin = { rpc: async () => resposta } as unknown as ActionCtx["admin"];
+      const result = await executeCallWebhook(
+        ctx,
+        { url: `http://127.0.0.1:${port}/hook`, secret_enc: "00" },
+        { skipUrlCheck: true, retryDelaysMs: [] },
+      );
+      expect(result).toMatchObject({ status: "failed", error: "segredo_ilegivel" });
+      expect(result.detail?.delivery_id).toBeTruthy();
+      expect(recebidas).toBe(0);
+    } finally {
+      await close();
+    }
+  });
+});

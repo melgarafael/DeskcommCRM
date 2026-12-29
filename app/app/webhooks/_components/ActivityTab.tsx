@@ -255,6 +255,8 @@ const MOTIVO_DA_PARADA: Record<string, string> = {
   commercial_requires_human_sem_passagem:
     "Esta empresa deixou valores e negociação só com a equipe, e a mensagem escrita pela IA falava disso: ela não foi enviada. A conversa não foi passada para a equipe nesta execução — abra a conversa e confira quem vai responder ao cliente.",
   missing_url: "Esta ação de webhook não tem endereço configurado. Abra a automação e preencha.",
+  segredo_ilegivel:
+    "O segredo de assinatura deste webhook não pôde ser aberto, e nada foi enviado: o aviso não sai sem assinatura. Abra a automação, grave o segredo de novo e use Reenviar.",
   unknown_action:
     "A regra usa um tipo de ação que esta instalação não tem (pode ter saído em uma atualização). Abra a automação e escolha outra ação.",
   /* #2974 — o motor verifica os dois limites na entrada. A resposta privada

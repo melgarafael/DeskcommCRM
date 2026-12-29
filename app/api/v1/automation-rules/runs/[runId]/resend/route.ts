@@ -139,8 +139,8 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
   if (runsErr) return fail("internal_error", runsErr.message, 500, { requestId });
 
   // Admin real no ctx: o executor decifra config.secret_enc via RPC
-  // fn_decrypt_oauth (grant só service_role) — client de sessão falharia e o
-  // outbound sairia sem assinatura silenciosamente.
+  // fn_decrypt_oauth (grant só service_role) — client de sessão falharia e
+  // nenhuma entrega com segredo sairia.
   const adminForActions = createAdminClient();
   const results: ActionResultDetail[] = [];
   for (const { action, indice } of callWebhookActions) {

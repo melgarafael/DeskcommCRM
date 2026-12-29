@@ -179,7 +179,10 @@ velha repetida com o `X-Webhook-Timestamp` trocado pela hora atual. Use o
 evento que vale é o `event` do corpo, que é assinado.
 
 Sem segredo configurado na ação, as duas assinaturas não saem — não há o que
-assinar. Os nomes dos cabeçalhos são contrato: não mudam numa instalação de
+assinar. Com segredo configurado, toda entrega sai assinada: se o CRM não
+conseguir abrir o segredo gravado, nada é enviado, e a execução aparece como falha
+na aba Atividade, com o motivo. Grave o segredo de novo na automação e use
+Reenviar. Os nomes dos cabeçalhos são contrato: não mudam numa instalação de
 marca própria.
 
 ## 3. Como conferir, passo a passo
