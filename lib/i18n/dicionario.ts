@@ -3083,8 +3083,8 @@ export const DICIONARIO: Traducoes = {
   // O rótulo curto das larguras em que o completo não cabe (#6181). Mesma
   // frase-chave do `aria-label` do campo: encurtar não muda o que ele diz.
   "Mensagem…": { es: "Mensaje…" },
-  "Escreva uma nota interna… (só o time vê)": {
-    es: "Escribe una nota interna… (solo la ve el equipo)",
+  "Só o time vê…": {
+    es: "Solo la ve el equipo…",
   },
   Enviar: { es: "Enviar" },
   "Enviar modelo": { es: "Enviar plantilla" },
@@ -3174,6 +3174,8 @@ export const DICIONARIO: Traducoes = {
   // ─── Kanban ───
   "Apenas atrasados": { es: "Solo atrasados" },
   "Sem responsável": { es: "Sin responsable" },
+  "Meus": { es: "Míos" },
+  "Seu papel não permite filtrar por responsável.": { es: "Tu rol no permite filtrar por responsable." },
   "Editar campos": { es: "Editar campos" },
   // Página inteira do negócio (#4151): o painel do quadro ganha o botão. O
   // caminho de volta ("Voltar") já existe no bloco de estados e avisos.
@@ -5222,7 +5224,9 @@ export const DICIONARIO: Traducoes = {
   "Geral": { es: "General" },
   "Descrição interna do agent": { es: "Descripción interna del agente" },
   "Agent ativo": { es: "Agente activo" },
-  "read-only — gerenciado pelo backend": { es: "solo lectura — gestionado por el backend" },
+  "definido pelo sistema": {
+    es: "definido por el sistema",
+  },
   "Temperatura (0–2)": { es: "Temperatura (0–2)" },
   "Máximo de tokens (64–4096)": { es: "Máximo de tokens (64–4096)" },
   "Janela de contexto (msgs, 1–50)": { es: "Ventana de contexto (msgs, 1–50)" },
@@ -7934,25 +7938,18 @@ export const DICIONARIO: Traducoes = {
   "Erro ao carregar platform admins. Tente recarregar.": {
     es: "Error al cargar los platform admins. Intenta recargar.",
   },
-  "Gerenciamento de Platform Admins é restrito ao DBA": {
-    es: "Solo el DBA puede gestionar Platform Admins",
+  "Gestão de administradores da plataforma": {
+    es: "Gestión de administradores de la plataforma",
   },
-  "Conforme Spec 01 §3.4 T-04: adição, remoção ou alteração de": {
-    es: "Según la Spec 01 §3.4 T-04: la adición, eliminación o modificación de",
+  "Esta página é somente para consulta. Por segurança, incluir, alterar ou remover um administrador da plataforma é uma operação feita fora do painel, pelo responsável técnico da instalação.": {
+    es: "Esta página es solo de consulta. Por seguridad, agregar, modificar o eliminar un administrador de la plataforma es una operación que realiza fuera del panel el responsable técnico de la instalación.",
   },
-  "é feita exclusivamente via SQL pelo DBA, com nota explicativa em": {
-    es: "se hace exclusivamente vía SQL por el DBA, con una nota explicativa en",
-  },
-  ". Esta página é informativa e read-only — nenhum botão de modificação está disponível por design.": {
-    es: ". Esta página es informativa y de solo lectura: por diseño, no incluye botones para modificar nada.",
-  },
-  "Ver runbook →": { es: "Ver runbook →" },
   "Usuário": { es: "Usuario" },
   "Concedido em": { es: "Concedido el" },
   "Concedido por": { es: "Concedido por" },
   "Nenhum platform admin encontrado": { es: "No se encontraron platform admins" },
-  "Platform admins são configurados exclusivamente via DBA.": {
-    es: "Los platform admins solo los configura el DBA.",
+  "Os administradores da plataforma são definidos pelo responsável técnico da instalação.": {
+    es: "El responsable técnico de la instalación define los administradores de la plataforma.",
   },
 
   // ─── Admin de plataforma: Usage & Custo ───
@@ -9373,8 +9370,8 @@ export const DICIONARIO: Traducoes = {
   "Esta instalação está com o banco atrasado.": {
     es: "La base de datos de esta instalación está desactualizada.",
   },
-  "Falta aplicar a migration que registra canal excluído. Até lá, um número que você excluir continua aparecendo nesta lista.": {
-    es: "Falta aplicar la migración que registra los canales eliminados. Hasta entonces, un número que elimines sigue apareciendo en esta lista.",
+  "Falta aplicar uma atualização do banco de dados. Até lá, um número que você excluir continua aparecendo nesta lista.": {
+    es: "Falta aplicar una actualización de la base de datos. Hasta entonces, un número que elimines sigue apareciendo en esta lista.",
   },
   "Carregando conexões…": { es: "Cargando conexiones…" },
   "Não foi possível carregar seus números — esta lista não está mostrando o que existe.": {
@@ -10173,8 +10170,12 @@ export const DICIONARIO: Traducoes = {
   Copiado: { es: "Copiado" },
   // ─── Configurações: Billing ───
   "Planos, faturas e cobrança.": { es: "Planes, facturas y cobros." },
-  "Em breve — Fase 2": { es: "Próximamente — Fase 2" },
-  "Billing entra na Fase 2 do roadmap.": { es: "Billing entra en la Fase 2 del roadmap." },
+  "Cobrança não ativada": {
+    es: "Cobro no activado",
+  },
+  "A cobrança pelo sistema não está ativada nesta instalação.": {
+    es: "El cobro por el sistema no está activado en esta instalación.",
+  },
   "Para questões de pagamento, contate": { es: "Para temas de pago, contacta a" },
   "Para questões de pagamento, fale com quem administra este sistema.": {
     es: "Para temas de pago, habla con quien administra este sistema.",
@@ -10763,8 +10764,8 @@ export const DICIONARIO: Traducoes = {
   "Falha ao carregar conversa.": { es: "No se pudo cargar la conversación." },
   "Sem mensagens nesta conversa.": { es: "No hay mensajes en esta conversación." },
   "Modo somente-leitura.": { es: "Modo de solo lectura." },
-  "Use “Impersonate” (em breve, S-11.07) para responder.": {
-    es: "Usa “Impersonate” (próximamente, S-11.07) para responder.",
+  "Para responder, use “Acompanhar organização” na página da organização.": {
+    es: "Para responder, usa “Dar seguimiento a la organización” en la página de la organización.",
   },
   "Contato anonimizado": { es: "Contacto anonimizado" },
   "Sem contato vinculado.": { es: "Sin contacto vinculado." },
@@ -20639,7 +20640,9 @@ export const DICIONARIO: Traducoes = {
   "Esta organização ainda não conectou a conta Resend: sem ela não há remetente, e a campanha de e-mail não pode ser salva.": { es: "Esta organización todavía no conectó la cuenta Resend: sin ella no hay remitente y la campaña de correo no se puede guardar." },
   "Assunto é do e-mail: no WhatsApp a campanha manda texto livre (número por QR) ou modelo aprovado (número oficial).": { es: "El asunto es del correo: en WhatsApp la campaña envía texto libre (número por QR) o plantilla aprobada (número oficial)." },
   "Campanha com modelo aprovado exige o número oficial que tem o modelo.": { es: "Una campaña con plantilla aprobada exige el número oficial que tiene la plantilla." },
-  "Campanha de e-mail ainda não é enviada: esta entrega guarda o assunto, o corpo e o público. O envio entra na fatia seguinte.": { es: "La campaña por correo todavía no se envía: esta entrega guarda el asunto, el cuerpo y el público. El envío llega en la siguiente parte." },
+  "O envio de campanhas de e-mail ainda não está disponível. O assunto, o corpo e o público ficam salvos.": {
+    es: "El envío de campañas por correo todavía no está disponible. El asunto, el cuerpo y el público quedan guardados.",
+  },
   "Sem e-mail no cadastro": { es: "Sin correo electrónico en el registro" },
   "E-mail fora do formato de envio": { es: "Correo electrónico fuera del formato de envío" },
   "Só contatos com e-mail recebem esta campanha; quem não tem fica de fora e aparece na contagem.": { es: "Solo los contactos con correo reciben esta campaña; quien no lo tiene queda fuera y aparece en el conteo." },
@@ -23651,10 +23654,9 @@ export const DICIONARIO: Traducoes = {
   "Esse funil não está mais disponível. Recarregue a página e escolha outro.": {
     es: "Ese embudo ya no está disponible. Recarga la página y elige otro.",
   },
-  "A meta da empresa conta os negócios fechados como ganhos no mês; a do funil, só os daquele funil; a do vendedor, só os dele. Metas por trimestre ficam para uma próxima fatia.":
-    {
-      es: "La meta de la empresa cuenta los negocios cerrados como ganados en el mes; la del embudo, solo los de ese embudo; la del vendedor, solo los de él. Las metas por trimestre quedan para una próxima etapa.",
-    },
+  "A meta da empresa conta os negócios fechados como ganhos no mês; a do funil, só os daquele funil; a do vendedor, só os dele. As metas são mensais.": {
+    es: "La meta de la empresa cuenta los negocios cerrados como ganados en el mes; la del embudo, solo los de ese embudo; la del vendedor, solo los de él. Las metas son mensuales.",
+  },
   "Quanto a empresa — ou um funil, ou um vendedor — quer vender neste mês, em quantidade de vendas ou em valor. O Desempenho passa a mostrar o quanto já foi feito contra esse número: o realizado, o percentual, o quanto falta e a projeção até o fim do mês.":
     {
       es: "Cuánto quiere vender la empresa — o un embudo, o un vendedor — este mes, en cantidad de ventas o en valor. El Desempeño pasa a mostrar cuánto se hizo contra ese número: lo realizado, el porcentaje, cuánto falta y la proyección hasta el final del mes.",
@@ -23930,7 +23932,9 @@ export const DICIONARIO: Traducoes = {
   "Menu de atendimento sem IA": { es: "Menú de atención sin IA" },
   "A primeira mensagem recebe um menu com opções numeradas e o cliente escolhe por número — fila, pessoa ou arquivo — sem nenhuma resposta gerada por IA.": { es: "El primer mensaje recibe un menú con opciones numeradas y el cliente elige por número — cola, persona o archivo — sin ninguna respuesta generada por IA." },
   "Ligado, a primeira mensagem de uma conversa sem dono recebe um menu com opções numeradas, escrito pela empresa, e o cliente escolhe por número: a conversa vai para a fila, para uma pessoa, ou recebe um arquivo que já existe. Enquanto o menu espera a escolha, nenhuma resposta é gerada por IA — não há token gasto. Desligado, a entrada continua sendo da IA ou de quem atende, como hoje. A empresa ainda precisa ligar o menu em settings.menu_de_atendimento.ativa.": { es: "Activado, el primer mensaje de una conversación sin dueño recibe un menú con opciones numeradas, escrito por la empresa, y el cliente elige por número: la conversación va a la cola, a una persona, o recibe un archivo que ya existe. Mientras el menú espera la elección, ninguna respuesta se genera por IA — no se gastan tokens. Desactivado, la entrada sigue siendo de la IA o de quien atiende, como hoy. La empresa todavía tiene que activar el menú en settings.menu_de_atendimento.ativa." },
-  "Não cria porta no menu do CRM: nesta fatia o menu é escrito em settings.menu_de_atendimento e a tela de edição ainda não existe.": { es: "No crea entrada en el menú del CRM: en esta parte el menú se escribe en settings.menu_de_atendimento y la pantalla de edición todavía no existe." },
+  "Não cria porta no menu do CRM: o menu de atendimento é escrito em settings.menu_de_atendimento e ainda não tem tela de edição.": {
+    es: "No crea entrada en el menú del CRM: el menú de atención se escribe en settings.menu_de_atendimento y todavía no tiene pantalla de edición.",
+  },
   "Ligado, o funil que declarar a régua de revisão por quilometragem passa a calcular a data prevista da próxima revisão quando o km do negócio é informado, pelo card, pela API, pelo MCP ou pela resposta do roteiro, e grava essa data no campo de data que o funil escolheu. Desligado, o km continua sendo gravado e nenhuma data é calculada; as datas já gravadas ficam como estão.": { es: "Activado, el embudo que declare la regla de revisión por kilometraje pasa a calcular la fecha prevista de la próxima revisión cuando se informa el kilometraje del negocio, por la tarjeta, la API, el MCP o la respuesta del guion, y guarda esa fecha en el campo de fecha que eligió el embudo. Desactivado, el kilometraje se sigue guardando y no se calcula ninguna fecha; las fechas ya guardadas quedan como están." },
   "Não cria porta no menu do CRM: a régua é declarada por funil, em pipelines.settings.revisao_por_km, e ainda não há tela para declará-la.": { es: "No crea entrada en el menú del CRM: la regla se declara por embudo, en pipelines.settings.revisao_por_km, y todavía no hay pantalla para declararla." },
   // O módulo opcional das agências (doc 321, adaptação do #4034) em /admin/sistema e em Recursos opcionais.
