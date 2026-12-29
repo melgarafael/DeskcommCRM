@@ -254,6 +254,9 @@ cleanup() {
 trap cleanup EXIT
 
 echo "==> subindo $IMAGE como $CONTAINER (worktree $DONO_WORKTREE, branch $DONO_BRANCH)"
+# `jit=off` porque o Postgres do Supabase vem sem JIT (`pg_jit_available()` = f, medido nas
+# imagens 15.8.1.085 e 15.19.0.007) e esta imagem tem: com a RLS aninhada de `conversations`, ele gastava ~3 s compilando uma
+# consulta de ~25 ms, e o caso que a repete 48 vezes encostava no limite de 30 s.
 docker run -d --rm --name "$CONTAINER" \
   -p "$PUBLICACAO" \
   --label "deskcomm.harness=test-db" \
@@ -262,7 +265,7 @@ docker run -d --rm --name "$CONTAINER" \
   --label "deskcomm.branch=$DONO_BRANCH" \
   -e POSTGRES_PASSWORD=postgres \
   -e POSTGRES_DB=postgres \
-  "$IMAGE" >/dev/null
+  "$IMAGE" -c jit=off >/dev/null
 
 # A porta EFETIVA só se sabe depois de o daemon alocar.
 #

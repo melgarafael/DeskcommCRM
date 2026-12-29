@@ -2,6 +2,7 @@
 import type { NextRequest } from "next/server";
 
 import { fail, ok } from "@/lib/api/wrappers";
+import { requireSupportWrite } from "@/lib/impersonate/support";
 import { cancelarCobranca } from "@/lib/pagamentos/cancelar";
 import { cobrancaParaTela } from "@/lib/pagamentos/cobranca";
 
@@ -10,6 +11,8 @@ import { FRASE_DO_ENCERRAMENTO, abrirCobranca } from "../_abrir";
 export const dynamic = "force-dynamic";
 
 export async function POST(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  const suporte = await requireSupportWrite();
+  if (suporte) return suporte;
   const p = await abrirCobranca(ctx, "agent");
   if (!p.ok) return p.response;
   const { requestId } = p;

@@ -18,7 +18,7 @@ export const FRASE_DO_ENCERRAMENTO: Record<Extract<ResultadoDoCancelamento, { ok
 
 export async function abrirCobranca(ctx: { params: Promise<{ id: string }> }, papel: "agent" | "manager") {
   const { id } = await ctx.params;
-  const p = await portaoDosPagamentos(papel, true);
+  const p = await portaoDosPagamentos(papel);
   if (!p.ok) return p;
   const { admin, organizationId, requestId, t, user } = p;
   const naoAchada = { ok: false, response: fail("not_found", t("Cobrança não encontrada."), 404, { requestId }) } as const;

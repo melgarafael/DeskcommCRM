@@ -1,5 +1,6 @@
 /** POST /api/v1/pagamentos/conta/conferir — refaz a lista "o que falta para cobrar" e o aviso que o gateway tiver perdido. */
 import { ok } from "@/lib/api/wrappers";
+import { requireSupportWrite } from "@/lib/impersonate/support";
 import { conferirConta, contaAtiva, contaParaTela } from "@/lib/pagamentos/conta";
 
 import { portaoDosPagamentos } from "../../_portao";
@@ -7,7 +8,9 @@ import { portaoDosPagamentos } from "../../_portao";
 export const dynamic = "force-dynamic";
 
 export async function POST() {
-  const p = await portaoDosPagamentos("admin", true);
+  const suporte = await requireSupportWrite();
+  if (suporte) return suporte;
+  const p = await portaoDosPagamentos("admin");
   if (!p.ok) return p.response;
   try {
     const conta = await contaAtiva(p.admin, p.organizationId);

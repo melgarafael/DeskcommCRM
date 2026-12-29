@@ -15,6 +15,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { diaLocalISO } from "@/lib/agenda/fuso";
 import type { Actor } from "@/lib/api/handlers/types";
+import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { ErroDoProvedor } from "@/lib/erro-do-provedor";
 import { logger } from "@/lib/logger";
 import { MOEDA_PADRAO } from "@/lib/money";
@@ -190,7 +191,7 @@ export async function criarCobranca(admin: SupabaseClient, p: PedidoDaCobranca):
   if (erroDoDia) throw new FalhaDaCobranca("cobranças do dia ilegíveis", erroDoDia.code);
   if ((doDia ?? 0) >= MAXIMO_POR_CONTATO_NO_DIA) return { ok: false, motivo: "limite_do_dia" };
 
-  const pagador = { contatoRef: p.contactId, nome: contato.name?.trim() || contato.display_name?.trim() || "Cliente", documento: p.documento };
+  const pagador = { contatoRef: p.contactId, nome: nomeDoContato(contato) ?? "Cliente", documento: p.documento };
   try {
     const falta = await instrumento.faltaDoPagador(aberta.ctx, pagador);
     if (falta) return { ok: false, motivo: falta === "documento" ? "falta_documento" : "documento_invalido" };

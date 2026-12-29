@@ -16603,5 +16603,10 @@
   "Nenhum lead recente de WhatsApp ou Webhook encontrado.": "No recent WhatsApp or Webhook leads found.",
   "Semáforo": "Status",
   "Sem sufixo de URL": "No URL suffix",
-  "O envio de campanhas de e-mail ainda não está disponível. O assunto, o corpo e o público ficam salvos.": "Sending email campaigns is not available yet. The subject, body and audience are saved."
+  "O envio de campanhas de e-mail ainda não está disponível. O assunto, o corpo e o público ficam salvos.": "Sending email campaigns is not available yet. The subject, body and audience are saved.",
+  "O canal {nome} está pausado.": "The channel {nome} is paused.",
+  "Canais pausados: {nomes}.": "Paused channels: {nomes}.",
+  "Há conversas que não aparecem no Inbox por causa da pausa. Nada foi apagado: elas voltam quando o canal for retomado.": "Some conversations don't appear in the Inbox because of the pause. Nothing was deleted: they come back when the channel is resumed.",
+  "Retomar em Conexões": "Resume in Connections",
+  "Peça a quem administra para retomar o canal em Conexões.": "Ask an administrator to resume the channel in Connections."
 }
