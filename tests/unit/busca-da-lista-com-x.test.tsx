@@ -23,6 +23,9 @@ import type { InboxFiltersValue } from "@/components/inbox/InboxFilters";
  * NÃO provam o desenho: que o X fica dentro do campo, à direita, e que o texto
  * não passa por baixo dele. Isso é CSS, e teste de unidade não vê layout.
  */
+vi.mock("@/hooks/inbox/useMinhasNaoLidas", () => ({
+  useMinhasNaoLidas: () => ({ data: 0 }),
+}));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
 vi.mock("@/hooks/channels/useChannelSessions", () => ({
   useChannelSessions: () => ({ data: [] }),

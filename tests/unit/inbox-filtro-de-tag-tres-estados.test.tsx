@@ -34,6 +34,9 @@ const activeOrgRef: { current: ActiveOrg | null } = { current: null };
 const tagsRef: { current: string[] | undefined } = { current: undefined };
 const tagsDoContatoRef: { current: string[] | undefined } = { current: undefined };
 
+vi.mock("@/hooks/inbox/useMinhasNaoLidas", () => ({
+  useMinhasNaoLidas: () => ({ data: 0 }),
+}));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
   useAuth: () => ({ activeOrg: activeOrgRef.current }),
 }));
