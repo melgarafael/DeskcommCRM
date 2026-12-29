@@ -50,6 +50,7 @@ import { classificarMidiaDaAbordagem } from "@/lib/prospecting/midia-da-abordage
 import { AvisoDeModoDeTeste } from "../_components/AvisoDeModoDeTeste";
 import { ModeloDaCampanhaNoDetalhe } from "../_components/ModeloDaCampanhaNoDetalhe";
 import { JanelaDeEnvio, janelaIncompleta, type HorasDeEnvio } from "../_components/JanelaDeEnvio";
+import { QuandoComecaOEnvio } from "../_components/QuandoComecaOEnvio";
 import {
   VelocidadeDaCampanha,
   minutosParaEnviar,
@@ -217,6 +218,11 @@ export function DetalheDaCampanha({ id }: { id: string }) {
                   "Cancelar é definitivo: quem ainda não recebeu não recebe mais, e a campanha não volta a rodar.",
                 )}
           </p>
+          {/* Com horário editado e não salvo, o aviso acima já manda salvar antes:
+              a previsão falaria das horas antigas. */}
+          {confirmando === "iniciar" && c.channel_session_id && !envioBloqueado && (
+            <QuandoComecaOEnvio campanha={c} />
+          )}
           <div className="flex gap-2">
             <Button
               disabled={acao.isPending || (envioBloqueado && confirmando === "iniciar")}
