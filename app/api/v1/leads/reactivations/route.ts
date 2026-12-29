@@ -49,6 +49,8 @@ export async function GET(req: NextRequest): Promise<Response> {
     .select("id, lead_id, expires_at")
     .eq("organization_id", organizationId)
     .eq("status", "pending")
+    // Vencida que a varredura ainda não alcançou não se oferece: decidir daria 409.
+    .gt("expires_at", new Date().toISOString())
     .order("expires_at", { ascending: true });
   if (error) return fail("internal_error", error.message, 500, { requestId });
 
