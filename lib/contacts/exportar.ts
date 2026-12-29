@@ -255,6 +255,7 @@ export interface FiltrosDaTela {
   tags?: readonly string[];
   tagMode?: ModoDeEtiqueta;
   source?: string;
+  responsavel?: string;
   pessoais?: boolean;
   order_by?: string;
   order_dir?: "asc" | "desc";
@@ -278,6 +279,7 @@ export function queryDaExportacao(
   for (const marcador of marcadoresEscolhidos(filtros.tags ?? [])) qs.append("tag", marcador);
   if (filtros.tagMode === "ou") qs.set("modo", "ou");
   if (filtros.source) qs.set("source", filtros.source);
+  if (filtros.responsavel) qs.set("responsavel", filtros.responsavel);
   if (filtros.pessoais) qs.set("pessoais", "true");
   if (filtros.order_by) qs.set("order_by", filtros.order_by);
   if (filtros.order_dir) qs.set("order_dir", filtros.order_dir);
