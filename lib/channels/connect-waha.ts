@@ -17,6 +17,7 @@ const channelSchema = z.object({
   status: z.enum(["STARTING", "SCAN_QR_CODE", "WORKING", "STOPPED", "FAILED"]),
   display_name: z.string().nullable().optional(), phone_number: z.string().nullable().optional(),
   status_reason: z.string().nullable().optional(), archived_at: z.string().nullable().optional(),
+  warmup_started_at: z.string().nullable().optional(), is_warmup_complete: z.boolean().optional(),
   // A opção por conexão da #999 mora no `metadata` (jsonb, SEM migration).
   metadata: z.record(z.string(), z.unknown()).optional(),
 });
@@ -127,7 +128,13 @@ export async function connectWahaChannel(authDb: SupabaseClient, serviceDb: Supa
     // digitar, sobra uma credencial pela metade: todo start tenta ENTRAR com ela, o WhatsApp
     // recusa e «Gerar outro código» falha para sempre. Número que nunca pareou não tem o
     // que perder, então a tentativa morta é descartada antes de subir.
-    else if (channel.phone_number === null && ["FAILED", "STOPPED"].includes(creation.session.status)) {
+    // `phone_number` nulo não basta: só a leitura de Conexões o grava, e um número conectado
+    // pelo assistente trabalha sem ele. Quem já conectou começou o aquecimento, a mesma régua
+    // do cron `channel-health`. Campo ausente na linha: na dúvida, não descarta.
+    else if (
+      channel.phone_number === null && channel.warmup_started_at === null && channel.is_warmup_complete === false
+      && ["FAILED", "STOPPED"].includes(creation.session.status)
+    ) {
       if (creation.session.status === "FAILED") await waha.stopSession(channel.waha_session_name);
       await waha.logoutSession(channel.waha_session_name);
     }

@@ -31,7 +31,12 @@ export function guardarCodigo(codigo: CodigoEmUso): void {
 export function lerCodigo(sessionId?: string): CodigoEmUso | null {
   try {
     const lido = JSON.parse(localStorage.getItem(CHAVE) ?? "null") as CodigoEmUso | null;
-    if (!lido?.code || Date.now() - lido.em > VALE_MS) return null;
+    if (!lido?.code) return null;
+    if (Date.now() - lido.em > VALE_MS) {
+      // Vencido não serve a ninguém, e o telefone da pessoa não fica guardado à toa.
+      esquecerCodigo();
+      return null;
+    }
     return sessionId && lido.sessionId !== sessionId ? null : lido;
   } catch {
     return null;

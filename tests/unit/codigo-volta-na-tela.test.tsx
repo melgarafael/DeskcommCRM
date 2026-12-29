@@ -78,6 +78,8 @@ describe("quem volta do WhatsApp", () => {
     await passar(161_000);
     await abrir();
     expect(screen.getByText(PERGUNTA)).toBeTruthy();
+    // E o telefone da pessoa não continua guardado no aparelho.
+    expect(localStorage.length).toBe(0);
   });
 
   it("o código de um número não aparece na conexão de outro", async () => {

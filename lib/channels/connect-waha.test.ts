@@ -16,9 +16,15 @@ const channel = { id: key, organization_id: org, waha_session_name: "owned", sta
  * `STARTING` antes do `returning`, então o status que chega ao código de
  * conexão NUNCA é o status real do canal. `phone_number`, sim.
  */
-function fixture(linha: Partial<typeof channel> & { phone_number?: string | null; metadata?: Record<string, unknown> } = {}) {
+function fixture(linha: Partial<typeof channel> & {
+  phone_number?: string | null; metadata?: Record<string, unknown>;
+  warmup_started_at?: string | null | undefined; is_warmup_complete?: boolean | undefined;
+} = {}) {
   const finishes: Record<string, unknown>[] = [];
-  const noBanco = { ...channel, phone_number: null as string | null, ...linha };
+  const noBanco = {
+    ...channel, phone_number: null as string | null,
+    warmup_started_at: null as string | null | undefined, is_warmup_complete: false as boolean | undefined, ...linha,
+  };
   const reservado = { ...noBanco, status: "STARTING" };
   const nomeInicial = reservado.waha_session_name;
   /** Nomes gravados por UPDATE, na ordem. Vazio = ninguém renomeou. */
@@ -142,6 +148,17 @@ describe("conexão recuperável", () => {
     const f = fixture({ phone_number: "+5511999990000" }); jaExiste(f, "STOPPED");
     await connectWahaChannel(f.db, f.db, f.transport, { ...f.input, restart: true });
     expect(f.transport.logoutSession).not.toHaveBeenCalled();
+  });
+  // `phone_number` só é gravado pela leitura de Conexões: quem conectou pelo assistente
+  // trabalha com ele nulo. O aquecimento é o que diz que o número já funcionou.
+  it.each([
+    ["aquecimento começado", { warmup_started_at: "2026-12-28T12:00:00Z" }],
+    ["aquecimento completo", { is_warmup_complete: true }],
+    ["linha sem os campos do aquecimento", { warmup_started_at: undefined, is_warmup_complete: undefined }],
+  ])("⭐ telefone ainda não gravado, %s: a credencial fica", async (_caso, linha) => {
+    const f = fixture(linha); jaExiste(f, "STOPPED");
+    await connectWahaChannel(f.db, f.db, f.transport, f.input);
+    expect(passos(f)).toEqual(["createSession", "startExistingSession"]);
   });
   it("⭐ voltar à tela com o código valendo não mexe na sessão que o espera", async () => {
     const f = fixture(); jaExiste(f, "SCAN_QR_CODE");
