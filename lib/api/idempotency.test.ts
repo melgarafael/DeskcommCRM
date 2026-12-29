@@ -34,6 +34,7 @@ import {
   hashDoCorpo,
   hashLido,
   JANELA_DA_RESERVA_MS,
+  reciboDaChave,
   TTL_MS,
 } from "@/lib/api/idempotency";
 
@@ -481,5 +482,28 @@ describe("a fronteira da coluna `bytea` (request_hash)", () => {
     // nenhum — erra para o lado do conflito, nunca do replay indevido.
     expect(hashLido({ inesperado: true })).toBeNull();
     expect(hashLido(null)).toBeNull();
+  });
+});
+
+describe("reciboDaChave", () => {
+  const pedido = (d: ReturnType<typeof duble>, over: Partial<{ organizationId: string }> = {}) => {
+    servidor.db = d.db;
+    return reciboDaChave({ organizationId: ORG, endpoint: ENDPOINT, chave: CHAVE, agora: RELOGIO, ...over });
+  };
+
+  it("devolve a resposta gravada, sem escrever nada", async () => {
+    const d = duble({ linhas: [recibo()] });
+    expect(await pedido(d)).toEqual({ id: "t1" });
+    expect(d.eventos).toEqual([]);
+  });
+
+  it.each([
+    ["não há recibo", []],
+    ["o efeito ainda está em curso", [reserva()]],
+    ["o recibo venceu", [recibo({ expires_at: RECIBO_VENCIDO })]],
+    ["o recibo é de outra organização", [recibo({ organization_id: "a1b20000-0000-4000-8000-0000000000ff" })]],
+    ["o recibo é de outra rota", [recibo({ endpoint: "/api/v1/outra" })]],
+  ])("%s: null", async (_caso, linhas) => {
+    expect(await pedido(duble({ linhas }))).toBeNull();
   });
 });

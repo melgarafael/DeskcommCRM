@@ -36,6 +36,7 @@ import { rotuloLocal } from "@/lib/tempo/agora";
 import {
   alterarAgendamentoHandler,
   cancelarAgendamentoHandler,
+  ENDPOINT_IDEMPOTENCIA_AGENDA,
   marcarAgendamentoHandler,
 } from "@/app/api/v1/agenda/agendamentos/_handler";
 import { negociosDoCompromisso } from "@/lib/agenda/negocios-do-compromisso";
@@ -43,6 +44,7 @@ import {
   podeRegistrarComparecimento,
   RECUSA_DO_COMPARECIMENTO,
 } from "@/lib/agenda/comparecimento";
+import { reciboDaChave } from "@/lib/api/idempotency";
 import { ApiError, FalhaExplicada } from "@/lib/api/types";
 import { SITUACOES_DO_AGENDAMENTO } from "@/lib/agenda/tipos";
 import { contatoDoNegocio } from "@/lib/operacao/modelos-de-mensagem";
@@ -1102,6 +1104,34 @@ async function marcarHorario(
   );
 }
 
+/**
+ * O horário que ESTA chave já marcou para este contato, no dia e na hora pedidos.
+ *
+ * A consulta de vaga roda antes da marcação. Se a primeira tentativa gravou e a
+ * resposta se perdeu no caminho, a repetição encontra o horário ocupado — por ela
+ * mesma — e responderia "não está livre": quem ligou escolheria outro horário e
+ * ficaria com dois compromissos. Com o recibo na mão, o pedido segue para a
+ * marcação com o MESMO instante, e quem decide entre replay e conflito continua
+ * sendo `comIdempotencia`.
+ */
+async function inicioJaMarcadoPelaChave(
+  ctx: McpContext,
+  pedido: { contactId: string; dia: string; horario: string; fuso: string },
+): Promise<Date | null> {
+  if (ctx.idempotencyKey === undefined) return null;
+  const recibo = await reciboDaChave<{ contact_id?: unknown; starts_at?: unknown }>({
+    organizationId: ctx.organizationId,
+    endpoint: ENDPOINT_IDEMPOTENCIA_AGENDA,
+    chave: ctx.idempotencyKey,
+  });
+  if (recibo === null || recibo.contact_id !== pedido.contactId || typeof recibo.starts_at !== "string") return null;
+  const inicio = new Date(recibo.starts_at);
+  const mesmoHorario =
+    diaLocalISO(inicio, pedido.fuso) === pedido.dia &&
+    horaLocalDoRotulo(rotuloLocal(inicio, pedido.fuso)) === pedido.horario;
+  return mesmoHorario ? inicio : null;
+}
+
 const consultarEMarcarShape = {
   event_type_slug: z.string().min(1).describe("o identificador legível do tipo de atendimento"),
   participant_name: marcarShape.participant_name,
@@ -1216,9 +1246,19 @@ export const crmFindAndBookAppointment: McpToolDefinition<typeof consultarEMarca
     // falou — a mesma régua, o mesmo fuso. Comparar `Date` contra texto, ou usar
     // o fuso do processo, é o defeito que faria a ferramenta recusar 14:00 numa
     // agenda que tem 14:00.
-    const achado = slotsDoDia.find(
+    const livre = slotsDoDia.find(
       (s) => horaLocalDoRotulo(rotuloLocal(s.inicio, consulta.fusoDaRegra)) === pedido,
     );
+    const jaMarcado =
+      livre === undefined
+        ? await inicioJaMarcadoPelaChave(ctx, {
+            contactId: input.contact_id,
+            dia: input.dia,
+            horario: pedido,
+            fuso: consulta.fusoDaRegra,
+          })
+        : null;
+    const achado = livre ?? (jaMarcado === null ? undefined : { inicio: jaMarcado });
 
     if (achado === undefined) {
       // Dia passado não tem horário nenhum: "não está livre" levaria o modelo a

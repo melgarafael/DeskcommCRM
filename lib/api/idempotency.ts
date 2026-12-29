@@ -185,6 +185,29 @@ export type EntradaDaIdempotencia<T> = {
 /** As colunas que a linha precisa devolver; nenhuma consulta pede menos que isto. */
 const COLUNAS = "id, request_hash, status_code, response_body, expires_at";
 
+/**
+ * A resposta que esta chave já gravou, ou `null` se não há recibo terminal vivo.
+ *
+ * Só para quem precisa saber, ANTES de chegar a `comIdempotencia`, que o pedido
+ * é repetição. Não confere o corpo: quem lê segue para `comIdempotencia` com a
+ * mesma chave, e é lá que o hash decide entre replay e conflito.
+ */
+export async function reciboDaChave<T>(
+  entrada: Pick<EntradaDaIdempotencia<T>, "organizationId" | "endpoint" | "chave" | "agora">,
+): Promise<T | null> {
+  const agora = entrada.agora ?? (() => new Date());
+  const { data } = await createAdminClient()
+    .from("idempotency_keys")
+    .select(COLUNAS)
+    .eq("organization_id", entrada.organizationId)
+    .eq("key", entrada.chave)
+    .eq("endpoint", entrada.endpoint)
+    .gt("expires_at", agora().toISOString())
+    .maybeSingle();
+  const linha = (data as LinhaDaChave | null) ?? null;
+  return linha === null || linha.status_code === null ? null : (linha.response_body as T);
+}
+
 export async function comIdempotencia<T>(
   entrada: EntradaDaIdempotencia<T>,
 ): Promise<DesfechoIdempotente<T>> {

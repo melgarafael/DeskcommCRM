@@ -32,7 +32,10 @@ vi.mock("@/app/api/v1/agenda/agendamentos/_handler", () => ({
   marcarAgendamentoHandler: vi.fn(),
   alterarAgendamentoHandler: vi.fn(),
   cancelarAgendamentoHandler: vi.fn(),
+  ENDPOINT_IDEMPOTENCIA_AGENDA: "/api/v1/agenda/agendamentos",
 }));
+
+vi.mock("@/lib/api/idempotency", () => ({ reciboDaChave: vi.fn() }));
 
 vi.mock("@/lib/agenda/consulta", async (original) => {
   const real = await original<typeof AgendaConsulta>();
@@ -40,6 +43,7 @@ vi.mock("@/lib/agenda/consulta", async (original) => {
 });
 
 const { horariosLivresDaOrg, idDoTipoPorSlug } = await import("@/lib/agenda/consulta");
+const { reciboDaChave } = await import("@/lib/api/idempotency");
 const { crmFindAndBookAppointment } = await import("@/lib/mcp/tools/agendamento");
 const handlers = await import("@/app/api/v1/agenda/agendamentos/_handler");
 const { temFerramentaDeMarcacao } = await import("@/lib/agent-engine/agent/inbound-turn");
@@ -138,6 +142,46 @@ describe("crm_find_and_book_appointment", () => {
     const horarios = r.horarios as Array<{ inicio: string; quando: string }>;
     expect(horarios.length).toBeGreaterThan(0);
     expect(horarios.some((h) => HORA_14.test(h.quando))).toBe(true);
+  });
+
+  describe("repetição de um pedido cuja resposta se perdeu", () => {
+    const CHAVE = "5b0c8f7e-1a2b-4c3d-8e9f-0a1b2c3d4e5f";
+    const PEDIDO = { event_type_slug: "consulta", dia: "2026-09-01", horario: "16:00", contact_id: CONTATO };
+    // 16:00 em São Paulo: fora da lista de livres, porque a primeira tentativa o ocupou.
+    const RECIBO = { ...COMPROMISSO, contact_id: CONTATO, starts_at: "2026-09-01T19:00:00+00:00" };
+    const repetir = async (recibo: unknown, meta: McpContext = { ...ctx, idempotencyKey: CHAVE }) => {
+      vi.mocked(reciboDaChave).mockResolvedValue(recibo);
+      return (await crmFindAndBookAppointment.handler(PEDIDO, meta)) as Record<string, unknown>;
+    };
+
+    it("o horário ocupado pela PRÓPRIA chave não vira recusa: segue para a marcação com o mesmo instante", async () => {
+      const r = await repetir(RECIBO);
+
+      expect(r.marcado).toBe(true);
+      expect(r.inicio).toBe("2026-09-01T19:00:00.000Z");
+      expect(reciboDaChave).toHaveBeenCalledWith({ organizationId: "org-1", endpoint: "/api/v1/agenda/agendamentos", chave: CHAVE });
+      // Quem decide replay ou conflito é o handler, com a mesma chave e o mesmo instante da primeira vez.
+      const [, meta, corpo] = vi.mocked(handlers.marcarAgendamentoHandler).mock.calls[0]!;
+      expect((meta as { idempotencyKey?: string }).idempotencyKey).toBe(CHAVE);
+      expect((corpo as { starts_at: string }).starts_at).toBe("2026-09-01T19:00:00.000Z");
+    });
+
+    it.each([
+      ["a chave não marcou nada", null],
+      ["o recibo é de outro contato", { ...RECIBO, contact_id: "22222222-2222-4222-8222-222222222222" }],
+      ["o recibo é de outra hora", { ...RECIBO, starts_at: "2026-09-01T20:00:00+00:00" }],
+      ["o recibo é de outro dia", { ...RECIBO, starts_at: "2026-09-02T19:00:00+00:00" }],
+    ])("%s: horário ocupado continua sendo recusa", async (_caso, recibo) => {
+      const r = await repetir(recibo);
+
+      expect(r).toMatchObject({ marcado: false, motivo: "horario_indisponivel" });
+      expect(handlers.marcarAgendamentoHandler).not.toHaveBeenCalled();
+    });
+
+    it("sem chave, nenhum recibo é lido", async () => {
+      expect(await repetir(RECIBO, ctx)).toMatchObject({ marcado: false });
+      expect(reciboDaChave).not.toHaveBeenCalled();
+    });
   });
 
   it("o DIA é respeitado: slot de outro dia não serve para a hora pedida", async () => {
