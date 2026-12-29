@@ -784,20 +784,25 @@ export async function desconectarFzap(
   }
 
   const agora = new Date().toISOString();
+  const arquivamento: Record<string, unknown> = {
+    archived_at: agora,
+    status: "STOPPED",
+    status_reason: "desconectado_pelo_crm",
+    last_status_change_at: agora,
+    webhook_path_token: randomBytes(24).toString("hex"),
+    webhook_secret_encrypted: segredoNovo,
+    // Se o webhook não pôde ser removido, guarda o id para a exclusão ou uma
+    // reconexão posterior encontrar o órfão; sem webhook vivo fica nulo.
+    fzap_webhook_id: webhook === "falhou" ? sessao.webhookId : null,
+  };
+  // Com o webhook órfão preservado, mantém também o token válido da instância:
+  // a limpeza posterior (exclusão/reconexão) precisa autenticar no FZAP com
+  // ele. O caminho e o segredo do webhook continuam rotacionados para que
+  // entregas do órfão não sejam aceitas.
+  if (webhook !== "falhou") arquivamento.fzap_token_encrypted = tokenNovo;
   const { error } = await admin
     .from("channel_sessions")
-    .update({
-      archived_at: agora,
-      status: "STOPPED",
-      status_reason: "desconectado_pelo_crm",
-      last_status_change_at: agora,
-      webhook_path_token: randomBytes(24).toString("hex"),
-      fzap_token_encrypted: tokenNovo,
-      webhook_secret_encrypted: segredoNovo,
-      // Se o webhook não pôde ser removido, guarda o id para a exclusão ou uma
-      // reconexão posterior encontrar o órfão; sem webhook vivo fica nulo.
-      fzap_webhook_id: webhook === "falhou" ? sessao.webhookId : null,
-    })
+    .update(arquivamento)
     .eq("organization_id", input.organizationId)
     .eq("id", input.channelSessionId)
     .eq("provider", PROVIDER);

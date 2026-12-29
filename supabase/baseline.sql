@@ -99459,7 +99459,7 @@ create trigger trg_messages_contato_e_canal_ao_criar
 notify pgrst, 'reload schema';
 
 -- ---- canal FZAP (migration 9793) ----
--- manifest: canal FZAP — colunas fzap_instance_id, fzap_token_encrypted, fzap_base_url e fzap_webhook_id em channel_sessions; provider 'fzap' nos CHECKs de channel_sessions e webhook_events_log; ramo fzap em channel_sessions_provider_ref_check exigindo token cifrado e base URL; índice único parcial por (organization_id, fzap_instance_id) ativo; trigger de ligação ao provedor passa a proteger as colunas FZAP de escrita por authenticated/anon.
+-- manifest: canal FZAP — colunas fzap_instance_id, fzap_token_encrypted, fzap_base_url e fzap_webhook_id em channel_sessions; provider 'fzap' nos CHECKs de channel_sessions e webhook_events_log; ramo fzap em channel_sessions_provider_ref_check exigindo token cifrado e base URL; índice único parcial por (organization_id, fzap_instance_id) ativo; trigger de ligação ao provedor passa a proteger as colunas FZAP de escrita por authenticated/anon; grant select das colunas não secretas para authenticated.
 --
 -- 9793 · Canal FZAP. Provider de WhatsApp por QR/Whatsmeow operado por API nativa.
 -- A credencial da instância (token) e o segredo do webhook são cifrados;

@@ -2871,7 +2871,7 @@ Esta task é obrigatória antes de declarar o canal pronto. Sem instância FZAP 
 ```js
 // Uso:
 //   FZAP_BASE_URL=https://fzap.exemplo.com FZAP_ADMIN_TOKEN=... \
-//   FZAP_INSTANCE_TOKEN=... FZAP_INSTANCE_ID=demo \
+//   FZAP_INSTANCE_TOKEN=... \
 //   node scripts/fzap-sonda-contrato.mjs
 // Nunca imprime headers de autenticação; redige token/secret/authorization
 // em tudo o que grava em /tmp/fzap-sonda/<timestamp>.json.

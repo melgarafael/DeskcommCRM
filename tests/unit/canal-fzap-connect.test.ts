@@ -355,6 +355,36 @@ describe("desconexão FZAP", () => {
     expect(chamadas).toHaveLength(1);
   });
 
+  it("cai para a credencial ativa da instância quando o token da própria linha não decifra", async () => {
+    m.decrypt.mockResolvedValueOnce(null as unknown as string);
+    const { chamadas } = stubFetch(() => ok(null));
+    const ativa = sessaoBase({
+      id: "sess-ativa",
+      fzap_instance_id: "inst-1",
+      fzap_base_url: BASE,
+      fzap_token_encrypted: "enc:tok-ativo",
+      fzap_webhook_id: "wh-ativa",
+      archived_at: null,
+    });
+    const alvo = sessaoBase({
+      id: "sess-1",
+      fzap_instance_id: "inst-1",
+      fzap_base_url: BASE,
+      fzap_token_encrypted: "enc:quebrado",
+      fzap_webhook_id: "wh-1",
+      archived_at: "2026-08-01T10:00:00.000Z",
+    });
+    const admin = fakeAdmin({ linhas: [ativa, alvo] });
+    const r = await limparWebhookFzapDaConexao(admin.db, {
+      organizationId: "org-1",
+      channelSessionId: "sess-1",
+    });
+    expect(r).toBe("removido");
+    expect(chamadas).toHaveLength(1);
+    expect(chamadas[0]!.url).toBe(`${BASE}/webhook/wh-1`);
+    expect(chamadas[0]!.headers.token).toBe("tok-ativo");
+  });
+
   it("prefere base/token da própria linha mesmo com outra ativa do mesmo instanceId", async () => {
     const { chamadas } = stubFetch(() => ok(null));
     const outra = sessaoBase({
@@ -582,6 +612,30 @@ describe("conectar FZAP manual", () => {
     ]);
     const update = admin.escritas.find((e) => e.tipo === "update")!;
     expect(update.payload).toMatchObject({ fzap_webhook_id: "wh-novo" });
+  });
+
+  it("PUT 404 cai para POST e, se gravar falhar, remove só o webhook recém-criado", async () => {
+    const existente = sessaoBase({ archived_at: null, status: "STOPPED", fzap_webhook_id: "wh-1" });
+    const { chamadas } = stubFetch(({ method, url }) => {
+      if (method === "GET") return ok({ connected: true, loggedIn: false, jid: null, instanceId: "inst-1" });
+      if (method === "PUT" && url.endsWith("/webhook/wh-1")) return err(404, "not found");
+      if (method === "POST" && url.endsWith("/webhook")) return ok({ id: "wh-novo" });
+      if (method === "DELETE" && url.endsWith("/webhook/wh-novo")) return ok(null);
+      throw new Error(`inesperado ${method} ${url}`);
+    });
+    const admin = fakeAdmin({ linhas: [existente], erroUpdate: { message: "banco fora" } });
+    const r = await conectarFzapManual(admin.db, {
+      organizationId: "org-1",
+      baseUrl: BASE,
+      token: TOKEN,
+      webhookUrlBase: CRM,
+      userId: "user-1",
+      requestId: "req-1",
+    });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.status).toBe(500);
+    expect(chamadas.some((c) => c.method === "DELETE" && c.url.endsWith("/webhook/wh-novo"))).toBe(true);
+    expect(chamadas.some((c) => c.method === "DELETE" && c.url.endsWith("/webhook/wh-1"))).toBe(false);
   });
 
   it("POST /webhook sem data.id falha 502 sem gravar", async () => {
@@ -921,7 +975,7 @@ describe("reconectar FZAP", () => {
     expect(r).toEqual({ ok: true, status: "STARTING" });
     expect(admin.escritas).toHaveLength(1);
     expect(admin.escritas[0]!.tipo).toBe("update");
-    expect(admin.escritas[0]!.payload).toMatchObject({ status: "STARTING" });
+    expect(admin.escritas[0]!.payload).toMatchObject({ status: "STARTING", status_reason: null });
     expect(chamadas).toHaveLength(1);
     expect(chamadas[0]!.url).toBe(`${BASE}/session/connect`);
     expect(chamadas.map((c) => c.url).join(" ")).not.toMatch(/logout|reset/);
@@ -1285,6 +1339,12 @@ describe("desconectar FZAP", () => {
     expect(r).toEqual({ ok: true, webhook: "falhou" });
     const updateFalha = admin.escritas.find((e) => e.tipo === "update")!;
     expect(updateFalha.payload).toMatchObject({ fzap_webhook_id: "wh-1" });
+    // Token válido preservado para a limpeza posterior conseguir autenticar;
+    // caminho e segredo do webhook continuam rotacionados.
+    expect(updateFalha.payload).not.toHaveProperty("fzap_token_encrypted");
+    expect(admin.linhas.find((l) => l.id === "sess-1")?.fzap_token_encrypted).toBe("enc:tok");
+    expect(String(updateFalha.payload.webhook_path_token)).not.toBe("path-1");
+    expect(String(updateFalha.payload.webhook_secret_encrypted)).not.toBe("enc:segredo");
 
     stubFetch(() => err(404, "not found"));
     const admin2 = fakeAdmin({ sessao: sessaoBase() });
