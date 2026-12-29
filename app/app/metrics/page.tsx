@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -15,6 +14,7 @@ import { nomesDosAtendentes } from "@/lib/users/nome-do-atendente";
 import { AbrirModoTv } from "./_components/AbrirModoTv";
 import { MetricsClient } from "./_components/MetricsClient";
 import { ModoTvDoDesempenho } from "./_components/ModoTvDoDesempenho";
+import { PrazosDoFunil } from "./_components/PrazosDoFunil";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Desempenho" };
@@ -33,7 +33,7 @@ export const metadata: Metadata = { title: "Desempenho" };
 export default async function MetricsPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ modo?: string | string[] }>;
+  searchParams?: Promise<{ modo?: string | string[]; funil?: string | string[] }>;
 }) {
   const user = await requireAuth();
   const activeOrg = await resolveActiveOrg(user);
@@ -42,6 +42,7 @@ export default async function MetricsPage({
 
   const parametros = searchParams ? await searchParams : undefined;
   const modo = Array.isArray(parametros?.modo) ? parametros?.modo[0] : parametros?.modo;
+  const funilPedido = Array.isArray(parametros?.funil) ? parametros?.funil[0] : parametros?.funil;
 
   if (modo === "tv") {
     if (!activeOrg) redirect("/app");
@@ -126,26 +127,23 @@ export default async function MetricsPage({
               : t("Atrito, seu funil e seu desempenho.")}
           </p>
         </div>
-        {canRead && (
-          <div className="flex flex-wrap items-center gap-3">
-            <Link
-              href="/app/metrics/consultoria"
-              className="inline-flex h-9 items-center rounded-md border border-border px-3 text-sm font-medium transition-colors hover:bg-muted"
-            >
-              {t("Painel de consultoria")}
-            </Link>
-            <AbrirModoTv />
-          </div>
-        )}
+        {canRead && <AbrirModoTv />}
       </header>
 
       {canRead ? (
-        <MetricsClient
-          canCompare={canCompare}
-          currentUserId={user.id}
-          fuso={fusoUtilizavel(activeOrg.timezone)}
-          funis={funis}
-        />
+        <>
+          <MetricsClient
+            canCompare={canCompare}
+            currentUserId={user.id}
+            fuso={fusoUtilizavel(activeOrg.timezone)}
+            funis={funis}
+          />
+          <PrazosDoFunil
+            organizationId={activeOrg.orgId}
+            funilPedido={funilPedido}
+            idioma={idioma}
+          />
+        </>
       ) : (
         <p className="text-sm text-muted-foreground">
           {t("Você não tem permissão para consultar as métricas de desempenho.")}

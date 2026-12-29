@@ -253,6 +253,30 @@
       "type": "table",
       "label": "passagens_de_atendimento",
       "sublabel": "uma linha por passagem IA→humano (0291): e o marco a partir do qual se mede se o cliente repetiu"
+    },
+    {
+      "id": "fnpassagens",
+      "lane": "medida",
+      "col": 3,
+      "type": "table",
+      "label": "fn_passagens_para_pessoa",
+      "sublabel": "a conta ÚNICA de passagens (9799): uma por linha do registro, sem deduplicar, e desde quando ela vale"
+    },
+    {
+      "id": "fnuso",
+      "lane": "medida",
+      "col": 4,
+      "type": "table",
+      "label": "fn_uso_de_ia",
+      "sublabel": "os números de Uso de IA e o custo da Evolução"
+    },
+    {
+      "id": "evolucao",
+      "lane": "humano",
+      "col": 7,
+      "type": "route",
+      "label": "GET /v1/ai/evolution",
+      "sublabel": "a tela Evolução: taxa sobre as mensagens recebidas, ou null se o registro não cobre o período"
     }
   ],
   "edges": [
@@ -471,6 +495,42 @@
       "from": "fnjaccard",
       "to": "passagens",
       "label": "o MESMO limiar 0,7 da repergunta compara a fala de depois com a de antes da passagem"
+    },
+    {
+      "id": "e37",
+      "from": "passagens",
+      "to": "fnpassagens",
+      "label": "RLS de quem olha: o atendente com visão restrita conta só o que pode ver"
+    },
+    {
+      "id": "e38",
+      "from": "fnpassagens",
+      "to": "fnatrito",
+      "label": "pedidos_de_humano: o TOTAL, com ou sem negócio no funil"
+    },
+    {
+      "id": "e39",
+      "from": "fnpassagens",
+      "to": "fnuso",
+      "label": "handoffs por dia UTC, o numerador da taxa"
+    },
+    {
+      "id": "e40",
+      "from": "fnpassagens",
+      "to": "evolucao",
+      "label": "RPC direta: o numerador da taxa"
+    },
+    {
+      "id": "e41",
+      "from": "fnuso",
+      "to": "evolucao",
+      "label": "custo do período"
+    },
+    {
+      "id": "e42",
+      "from": "messages",
+      "to": "fnuso",
+      "label": "mensagens recebidas por dia, o denominador da taxa"
     }
   ],
   "cards": [
