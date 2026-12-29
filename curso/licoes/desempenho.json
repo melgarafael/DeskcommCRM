@@ -156,7 +156,7 @@
     {
      "id": "p2",
      "titulo": "Automação",
-     "texto": "O cartão Automação mostra quanto o agente de IA respondeu sozinho. \"Respostas dadas pelo agente\" é a parte das respostas aos clientes que foi escrita pelo agente; as mensagens de automação não entram nessa conta. Do lado do custo: \"Passagens para humano\" conta as vezes em que o agente passou para uma pessoa o atendimento de um cliente que tem negócio no funil. \"Respostas humanas fora do sistema\" mostra, em porcentagem, quanto das respostas da equipe saiu pelo celular, fora do Deskcomm. \"Clientes que repetiram depois da passagem\" mostra, entre os atendimentos passados para uma pessoa, em quantos o cliente teve de repetir o que já tinha dito. \"Perguntas que a pessoa teve de repetir\" mostra, também em porcentagem, quantas vezes o cliente mandou de novo quase a mesma frase depois de receber uma resposta.",
+     "texto": "O cartão Automação mostra quanto o agente de IA respondeu sozinho. \"Respostas dadas pelo agente\" é a parte das respostas aos clientes que foi escrita pelo agente; as mensagens de automação não entram nessa conta. Do lado do custo: \"Passagens para humano\" conta as vezes em que o agente passou o atendimento para uma pessoa. \"Respostas humanas fora do sistema\" mostra, em porcentagem, quanto das respostas da equipe saiu pelo celular, fora do Deskcomm. \"Clientes que repetiram depois da passagem\" mostra, entre os atendimentos passados para uma pessoa, em quantos o cliente teve de repetir o que já tinha dito. \"Perguntas que a pessoa teve de repetir\" mostra, também em porcentagem, quantas vezes o cliente mandou de novo quase a mesma frase depois de receber uma resposta.",
      "antes": [
       {
        "acao": "rolar",

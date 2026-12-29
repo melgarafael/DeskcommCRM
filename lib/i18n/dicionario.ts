@@ -2559,6 +2559,16 @@ export const DICIONARIO: Traducoes = {
   "Assinatura salva.": { es: "Firma guardada." },
   "Quem fala aparece na mensagem": { es: "Quién habla aparece en el mensaje" },
   "Põe o nome do atendente ou da IA em negrito na linha de cima da mensagem ao cliente.": { es: "Pone el nombre del asesor o de la IA en negrita en la primera línea del mensaje al cliente." },
+  // ─── Aviso de quem vai atender (#7065) ───
+  "O cliente é avisado de quem vai atender?": { es: "¿Se avisa al cliente quién lo va a atender?" },
+  "Ligado, o cliente recebe esta frase quando alguém clica em Assumir ou recebe a conversa por transferência. Sai uma vez por atendente em cada atendimento. Não sai em grupos, nem quando o cliente não escreve há mais de 24 horas. Na transferência, também não sai fora do horário de envio do número.": { es: "Activado, el cliente recibe esta frase cuando alguien hace clic en Asumir o recibe la conversación por transferencia. Se envía una vez por asesor en cada atención. No se envía en grupos, ni cuando el cliente no escribe hace más de 24 horas. En la transferencia, tampoco se envía fuera del horario de envío del número." },
+  "Avisar o cliente quem vai atender": { es: "Avisar al cliente quién lo va a atender" },
+  "Texto do aviso": { es: "Texto del aviso" },
+  "Você será atendido por {{atendente}}.": { es: "Te atenderá {{atendente}}." },
+  "Escreva {{atendente}} onde o nome de quem atende deve aparecer.": { es: "Escribe {{atendente}} donde debe aparecer el nombre de quien atiende." },
+  "Escreva o texto do aviso com {{atendente}} no lugar do nome.": { es: "Escribe el texto del aviso con {{atendente}} en el lugar del nombre." },
+  "Salvar aviso": { es: "Guardar aviso" },
+  "Envia ao cliente uma frase com o nome de quem assumiu ou recebeu a conversa.": { es: "Envía al cliente una frase con el nombre de quien asumió o recibió la conversación." },
   "Não foi possível salvar. Tente novamente.": { es: "No se pudo guardar. Inténtalo de nuevo." },
   "Atendente sem nome": { es: "Asesor sin nombre" },
   "Configurar responsáveis por número": { es: "Configurar responsables por número" },
@@ -3073,8 +3083,8 @@ export const DICIONARIO: Traducoes = {
   // O rótulo curto das larguras em que o completo não cabe (#6181). Mesma
   // frase-chave do `aria-label` do campo: encurtar não muda o que ele diz.
   "Mensagem…": { es: "Mensaje…" },
-  "Escreva uma nota interna… (só o time vê)": {
-    es: "Escribe una nota interna… (solo la ve el equipo)",
+  "Só o time vê…": {
+    es: "Solo la ve el equipo…",
   },
   Enviar: { es: "Enviar" },
   "Enviar modelo": { es: "Enviar plantilla" },
@@ -3164,6 +3174,8 @@ export const DICIONARIO: Traducoes = {
   // ─── Kanban ───
   "Apenas atrasados": { es: "Solo atrasados" },
   "Sem responsável": { es: "Sin responsable" },
+  "Meus": { es: "Míos" },
+  "Seu papel não permite filtrar por responsável.": { es: "Tu rol no permite filtrar por responsable." },
   "Editar campos": { es: "Editar campos" },
   // Página inteira do negócio (#4151): o painel do quadro ganha o botão. O
   // caminho de volta ("Voltar") já existe no bloco de estados e avisos.
@@ -4533,6 +4545,18 @@ export const DICIONARIO: Traducoes = {
   "A IA escolhe a hora": { es: "La IA elige el momento" },
   "Como calcular a espera": { es: "Cómo calcular la espera" },
   "Duração (minutos)": { es: "Duración (minutos)" },
+  "Intervalo entre horários disponíveis (minutos)": {
+    es: "Intervalo entre horarios disponibles (minutos)",
+    en: "Interval between available start times (minutes)",
+  },
+  "Deixe em branco para usar a duração do atendimento.": {
+    es: "Déjalo en blanco para usar la duración de la cita.",
+    en: "Leave blank to use the appointment duration.",
+  },
+  "Informe um intervalo entre 5 e 1440 minutos inteiros.": {
+    es: "Indica un intervalo de entre 5 y 1440 minutos enteros.",
+    en: "Enter a whole number of minutes between 5 and 1440.",
+  },
   // Duração escolhida na marcação (#3709) e na remarcação (#4450) — o campo do
   // painel, com o molde do serviço como padrão na marcação e o comprimento que o
   // bloco já tem como padrão ao remarcar.
@@ -5200,7 +5224,9 @@ export const DICIONARIO: Traducoes = {
   "Geral": { es: "General" },
   "Descrição interna do agent": { es: "Descripción interna del agente" },
   "Agent ativo": { es: "Agente activo" },
-  "read-only — gerenciado pelo backend": { es: "solo lectura — gestionado por el backend" },
+  "definido pelo sistema": {
+    es: "definido por el sistema",
+  },
   "Temperatura (0–2)": { es: "Temperatura (0–2)" },
   "Máximo de tokens (64–4096)": { es: "Máximo de tokens (64–4096)" },
   "Janela de contexto (msgs, 1–50)": { es: "Ventana de contexto (msgs, 1–50)" },
@@ -6281,7 +6307,7 @@ export const DICIONARIO: Traducoes = {
   "por mês. Abaixo disso não é orçamento de": { es: "por mes. Por debajo de eso no es presupuesto de" },
   "precisa de ferramentas": { es: "necesita herramientas" },
   "publicada — já vale para todos os agentes.": { es: "publicada — ya se aplica a todos los agentes." },
-  "quanto mais alto, mais a IA precisou de ajuda": { es: "cuanto más alto, más ayuda necesitó la IA" },
+  "das mensagens recebidas; quanto mais alto, mais a IA precisou de ajuda": { es: "de los mensajes recibidos; cuanto más alto, más ayuda necesitó la IA" },
   "resposta inesperada do servidor": { es: "respuesta inesperada del servidor" },
   "sem ferramentas": { es: "sin herramientas" },
   "um atendimento — é erro de digitação. Se você só quer acompanhar o gasto sem limite, escolha \"Só acompanhar\".": {
@@ -6305,9 +6331,12 @@ export const DICIONARIO: Traducoes = {
   "Quantas vezes o agente registrou que um cliente mudou de passo no atendimento — o sinal de que a conversa andou, e não só aconteceu. Inclui as mudanças para fechado e para perdido, então não leia como só progresso. Cartão movido à mão no quadro não entra aqui.": {
     es: "Cuántas veces el agente registró que un cliente cambió de paso en la atención. Es la señal de que la conversación avanzó y no solo ocurrió. Incluye los cambios a cerrado y a perdido, así que no lo interpretes solo como progreso. Las tarjetas movidas a mano en el tablero no se cuentan aquí.",
   },
-  "Conversas que o agente passou para um atendente humano, a cada 100 mensagens recebidas. Leia como estimativa: no geral o mesmo caso conta uma vez só, mesmo que o cliente peça ajuda várias vezes, mas em parte dos atendimentos ele pode contar mais de uma.": {
-    es: "Conversaciones que el agente pasó a una persona, por cada 100 mensajes recibidos. Tómalo como una estimación: en general un mismo caso cuenta una sola vez, aunque el cliente pida ayuda varias veces, pero en algunas atenciones puede contar más de una vez.",
+  "Conversas que o agente passou para um atendente humano, a cada 100 mensagens recebidas. Cada passagem registrada conta uma vez; a mesma conversa pode ter mais de uma.": {
+    es: "Conversaciones que el agente pasó a una persona, por cada 100 mensajes recibidos. Cada traspaso registrado cuenta una vez; la misma conversación puede tener más de uno.",
   },
+  "Contado desde {data}. Antes disso, as passagens para uma pessoa não eram registradas.": { es: "Contado desde el {data}. Antes de esa fecha, los traspasos a una persona no se registraban." },
+  "A contagem de passagens para uma pessoa começou em {data}. Para ver a taxa, escolha um período a partir dessa data.": { es: "El conteo de traspasos a una persona comenzó el {data}. Para ver la tasa, elige un período a partir de esa fecha." },
+  "Neste período, as passagens para uma pessoa ainda não eram registradas.": { es: "En este período, los traspasos a una persona aún no se registraban." },
   "Não houve atendimento neste período, então os zeros abaixo querem dizer \"nada aconteceu\", e não \"foi mal\". Mude as datas acima para um período com movimento.": {
     es: "No hubo atención en este período, así que los ceros de abajo significan \"no pasó nada\", no que algo haya salido mal. Elige un período con movimiento en las fechas de arriba.",
   },
@@ -7909,25 +7938,18 @@ export const DICIONARIO: Traducoes = {
   "Erro ao carregar platform admins. Tente recarregar.": {
     es: "Error al cargar los platform admins. Intenta recargar.",
   },
-  "Gerenciamento de Platform Admins é restrito ao DBA": {
-    es: "Solo el DBA puede gestionar Platform Admins",
+  "Gestão de administradores da plataforma": {
+    es: "Gestión de administradores de la plataforma",
   },
-  "Conforme Spec 01 §3.4 T-04: adição, remoção ou alteração de": {
-    es: "Según la Spec 01 §3.4 T-04: la adición, eliminación o modificación de",
+  "Esta página é somente para consulta. Por segurança, incluir, alterar ou remover um administrador da plataforma é uma operação feita fora do painel, pelo responsável técnico da instalação.": {
+    es: "Esta página es solo de consulta. Por seguridad, agregar, modificar o eliminar un administrador de la plataforma es una operación que realiza fuera del panel el responsable técnico de la instalación.",
   },
-  "é feita exclusivamente via SQL pelo DBA, com nota explicativa em": {
-    es: "se hace exclusivamente vía SQL por el DBA, con una nota explicativa en",
-  },
-  ". Esta página é informativa e read-only — nenhum botão de modificação está disponível por design.": {
-    es: ". Esta página es informativa y de solo lectura: por diseño, no incluye botones para modificar nada.",
-  },
-  "Ver runbook →": { es: "Ver runbook →" },
   "Usuário": { es: "Usuario" },
   "Concedido em": { es: "Concedido el" },
   "Concedido por": { es: "Concedido por" },
   "Nenhum platform admin encontrado": { es: "No se encontraron platform admins" },
-  "Platform admins são configurados exclusivamente via DBA.": {
-    es: "Los platform admins solo los configura el DBA.",
+  "Os administradores da plataforma são definidos pelo responsável técnico da instalação.": {
+    es: "El responsable técnico de la instalación define los administradores de la plataforma.",
   },
 
   // ─── Admin de plataforma: Usage & Custo ───
@@ -9348,8 +9370,8 @@ export const DICIONARIO: Traducoes = {
   "Esta instalação está com o banco atrasado.": {
     es: "La base de datos de esta instalación está desactualizada.",
   },
-  "Falta aplicar a migration que registra canal excluído. Até lá, um número que você excluir continua aparecendo nesta lista.": {
-    es: "Falta aplicar la migración que registra los canales eliminados. Hasta entonces, un número que elimines sigue apareciendo en esta lista.",
+  "Falta aplicar uma atualização do banco de dados. Até lá, um número que você excluir continua aparecendo nesta lista.": {
+    es: "Falta aplicar una actualización de la base de datos. Hasta entonces, un número que elimines sigue apareciendo en esta lista.",
   },
   "Carregando conexões…": { es: "Cargando conexiones…" },
   "Não foi possível carregar seus números — esta lista não está mostrando o que existe.": {
@@ -10148,8 +10170,12 @@ export const DICIONARIO: Traducoes = {
   Copiado: { es: "Copiado" },
   // ─── Configurações: Billing ───
   "Planos, faturas e cobrança.": { es: "Planes, facturas y cobros." },
-  "Em breve — Fase 2": { es: "Próximamente — Fase 2" },
-  "Billing entra na Fase 2 do roadmap.": { es: "Billing entra en la Fase 2 del roadmap." },
+  "Cobrança não ativada": {
+    es: "Cobro no activado",
+  },
+  "A cobrança pelo sistema não está ativada nesta instalação.": {
+    es: "El cobro por el sistema no está activado en esta instalación.",
+  },
   "Para questões de pagamento, contate": { es: "Para temas de pago, contacta a" },
   "Para questões de pagamento, fale com quem administra este sistema.": {
     es: "Para temas de pago, habla con quien administra este sistema.",
@@ -10738,8 +10764,8 @@ export const DICIONARIO: Traducoes = {
   "Falha ao carregar conversa.": { es: "No se pudo cargar la conversación." },
   "Sem mensagens nesta conversa.": { es: "No hay mensajes en esta conversación." },
   "Modo somente-leitura.": { es: "Modo de solo lectura." },
-  "Use “Impersonate” (em breve, S-11.07) para responder.": {
-    es: "Usa “Impersonate” (próximamente, S-11.07) para responder.",
+  "Para responder, use “Acompanhar organização” na página da organização.": {
+    es: "Para responder, usa “Dar seguimiento a la organización” en la página de la organización.",
   },
   "Contato anonimizado": { es: "Contacto anonimizado" },
   "Sem contato vinculado.": { es: "Sin contacto vinculado." },
@@ -13054,7 +13080,7 @@ export const DICIONARIO: Traducoes = {
   "Aprovando…": { es: "Aprobando…" },
   "Confirmar aprovação": { es: "Confirmar aprobación" },
   "Recusar solicitação": { es: "Rechazar solicitud" },
-  "Recuse quando a solicitação não é desta empresa ou não procede. Nenhum dado é apagado e o aviso de prazo para. O que acontece com o motivo depende do país da empresa em Configurações › Organização: com Portugal ou Outro país, o titular recebe por e-mail o aviso da recusa com o motivo escrito aqui, se houver e-mail dele e o envio de e-mail estiver configurado; com Brasil ou com o país em branco, nada é enviado ao titular e o motivo fica só na auditoria.": { es: "Rechaza cuando la solicitud no es de esta empresa o no procede. No se elimina ningún dato y el aviso de plazo se detiene. Lo que ocurre con el motivo depende del país de la empresa en Configuración › Organización: con Portugal u Otro país, el titular recibe por correo electrónico el aviso del rechazo con el motivo escrito aquí, si hay un correo suyo y el envío de correo está configurado; con Brasil o con el país en blanco, no se envía nada al titular y el motivo queda solo en la auditoría." },
+  "Recuse quando a solicitação não é desta empresa ou não procede. Nenhum dado é apagado e o aviso de prazo para. O titular recebe por e-mail o aviso da recusa com o motivo escrito aqui, se houver e-mail dele e o envio de e-mail estiver configurado.": { es: "Rechaza cuando la solicitud no es de esta empresa o no procede. No se elimina ningún dato y el aviso de plazo se detiene. El titular recibe por correo electrónico el aviso del rechazo con el motivo escrito aquí, si hay un correo suyo y el envío de correo está configurado." },
   "Por que esta solicitação está sendo recusada (o titular pode ler este texto)…": { es: "Por qué se rechaza esta solicitud (el titular puede leer este texto)…" },
   "Recusando…": { es: "Rechazando…" },
   "Confirmar recusa": { es: "Confirmar rechazo" },
@@ -13064,7 +13090,6 @@ export const DICIONARIO: Traducoes = {
   "Solicitação recusada. O envio do aviso ao titular falhou; o motivo ficou na auditoria.": { es: "Solicitud rechazada. El envío del aviso al titular falló; el motivo quedó en la auditoría." },
   "Solicitação recusada. O aviso não foi enviado porque o pedido não tem e-mail do titular.": { es: "Solicitud rechazada. El aviso no se envió porque la solicitud no tiene correo del titular." },
   "Solicitação recusada. O titular já tinha recebido um aviso de recusa antes, por isso nada foi enviado agora: o motivo digitado aqui não chegou a ele.": { es: "Solicitud rechazada. El titular ya había recibido antes un aviso de rechazo, por eso no se envió nada ahora: el motivo escrito aquí no le llegó." },
-  "Solicitação recusada. Pelo país da empresa, nenhum aviso é enviado ao titular; o motivo ficou só na auditoria.": { es: "Solicitud rechazada. Por el país de la empresa, no se envía ningún aviso al titular; el motivo quedó solo en la auditoría." },
   "Falha ao recusar a solicitação. Tente novamente.": { es: "No se pudo rechazar la solicitud. Intenta de nuevo." },
   "Esta solicitação já foi executada ou está em andamento e não pode ser recusada.": { es: "Esta solicitud ya se ejecutó o está en curso y no se puede rechazar." },
   "Solicitação mudou de status durante a recusa.": { es: "La solicitud cambió de estado durante el rechazo." },
@@ -14298,6 +14323,7 @@ export const DICIONARIO: Traducoes = {
   // `{par.titulo}` é uma expressão, e o guarda só enxerga literal.
   "Atrito máximo: a pessoa pediu para sair.": { es: "Fricción máxima: la persona pidió darse de baja." },
   "Confiança perdida na automação.": { es: "Confianza perdida en la automatización." },
+  "O atendente vê só as passagens das conversas que ele pode ver.": { es: "El agente de atención ve solo los traspasos de las conversaciones que puede ver." },
   "Contenção": { es: "Contención" },
   "Conversão": { es: "Conversión" },
   "Taxa de fechamento": { es: "Tasa de cierre" },
@@ -14318,7 +14344,7 @@ export const DICIONARIO: Traducoes = {
   "Negócios ganhos": { es: "Negocios ganados" },
   "O cliente que mais recebeu retornos. A média esconde o exagero pontual.": { es: "El cliente que más seguimientos recibió. El promedio oculta los excesos aislados." },
   "O time respondeu pelo celular, contornando a ferramenta.": { es: "El equipo respondió desde el celular, sin pasar por la herramienta." },
-  "Passagens para humano": { es: "Transferencias a humano" },
+  "Passagens para humano": { es: "Traspasos a una persona" },
   "Perguntas que a pessoa teve de repetir": { es: "Preguntas que la persona tuvo que repetir" },
   "Quanto o sistema precisou ser contido de si mesmo antes de falar.": { es: "Cuánto tuvo que contenerse el sistema antes de hablar." },
   "Regra de automação, texto fixo do follow-up e lembrete de agenda: saiu sozinho e ninguém escreveu. Não entra no número do agente — é por isso que ele cai onde há automação.": { es: "Regla de automatización, texto fijo de seguimiento o recordatorio de agenda: se envió solo y nadie lo escribió. No cuenta en la cifra del agente, y por eso baja donde hay automatización." },
@@ -16977,6 +17003,7 @@ export const DICIONARIO: Traducoes = {
   "encerrada pelo prazo": { es: "cerrada por vencimiento del plazo" },
   "encerrada porque o negócio fechou": { es: "cerrada porque el negocio se cerró" },
   "encerrada porque o negócio voltou a andar": { es: "cerrada porque el negocio volvió a avanzar" },
+  "encerrada porque o negócio foi classificado como não comercial": { es: "cerrada porque el negocio fue clasificado como no comercial" },
   "está de pé quando a parada começar a valer, 72 horas depois de você armá-la.": { es: "está activo cuando la parada entre en vigor, 72 horas después de que la actives." },
   "falha ao ler": { es: "error al leer" },
   "filtros inválidos": { es: "filtros inválidos" },
@@ -20625,7 +20652,9 @@ export const DICIONARIO: Traducoes = {
   "Esta organização ainda não conectou a conta Resend: sem ela não há remetente, e a campanha de e-mail não pode ser salva.": { es: "Esta organización todavía no conectó la cuenta Resend: sin ella no hay remitente y la campaña de correo no se puede guardar." },
   "Assunto é do e-mail: no WhatsApp a campanha manda texto livre (número por QR) ou modelo aprovado (número oficial).": { es: "El asunto es del correo: en WhatsApp la campaña envía texto libre (número por QR) o plantilla aprobada (número oficial)." },
   "Campanha com modelo aprovado exige o número oficial que tem o modelo.": { es: "Una campaña con plantilla aprobada exige el número oficial que tiene la plantilla." },
-  "Campanha de e-mail ainda não é enviada: esta entrega guarda o assunto, o corpo e o público. O envio entra na fatia seguinte.": { es: "La campaña por correo todavía no se envía: esta entrega guarda el asunto, el cuerpo y el público. El envío llega en la siguiente parte." },
+  "O envio de campanhas de e-mail ainda não está disponível. O assunto, o corpo e o público ficam salvos.": {
+    es: "El envío de campañas por correo todavía no está disponible. El asunto, el cuerpo y el público quedan guardados.",
+  },
   "Sem e-mail no cadastro": { es: "Sin correo electrónico en el registro" },
   "E-mail fora do formato de envio": { es: "Correo electrónico fuera del formato de envío" },
   "Só contatos com e-mail recebem esta campanha; quem não tem fica de fora e aparece na contagem.": { es: "Solo los contactos con correo reciben esta campaña; quien no lo tiene queda fuera y aparece en el conteo." },
@@ -20970,6 +20999,8 @@ export const DICIONARIO: Traducoes = {
   "Nenhum serviço cadastrado ainda": { es: "Aún no hay servicios registrados" },
   "Enquanto não houver serviço aqui, o agente não tem preço, prazo nem sinal para responder.": { es: "Mientras no haya servicios aquí, el agente no tiene precio, plazo ni anticipo para responder." },
   "Não consegui carregar os serviços.": { es: "No pude cargar los servicios." },
+  "Não consegui carregar mais serviços.": { es: "No pude cargar más servicios.", en: "Could not load more services." },
+  "Não consegui atualizar a lista de serviços.": { es: "No pude actualizar la lista de servicios.", en: "Could not refresh the service list." },
   "Ver mais serviços": { es: "Ver más servicios" },
   "Hora marcada": { es: "Cita con hora" },
   "Projeto": { es: "Proyecto" },
@@ -22366,6 +22397,7 @@ export const DICIONARIO: Traducoes = {
   "O provedor de pagamento recusou o pedido. Confira a chave em Cobrança › Conexão e tente de novo; o motivo aparece no painel do provedor.": { es: "El proveedor de pago rechazó la solicitud. Revisa la clave en Cobro › Conexión e inténtalo de nuevo; el motivo aparece en el panel del proveedor." },
   "Não foi possível ler os administradores da empresa.": { es: "No se pudieron leer los administradores de la empresa." },
   // ─── cobrança: frases do núcleo do checkout (`lib/cobranca/checkout.ts`), comuns ao "Assinar" e ao link do dono ───
+  "Não foi possível ler a demanda.": { es: "No se pudo leer el caso." },
   "Não foi possível ler a assinatura.": { es: "No se pudo leer la suscripción." },
   "Não foi possível reservar o pagamento.": { es: "No se pudo reservar el pago." },
   "Não foi possível gerar o link de pagamento. Tente de novo em instantes.": { es: "No se pudo generar el enlace de pago. Inténtalo de nuevo en unos instantes." },
@@ -22595,6 +22627,9 @@ export const DICIONARIO: Traducoes = {
   "Dê um nome ao plano.": { es: "Dale un nombre al plan." },
   "O plano precisa de pelo menos um passo.": { es: "El plan necesita al menos un paso." },
   "Escreva o título de todos os passos.": { es: "Escribe el título de todos los pasos." },
+  "Este plano foi excluído enquanto você editava. Nada foi salvo.": {
+    es: "Este plan se eliminó mientras lo editabas. No se guardó nada.",
+  },
   "O nome do plano pode ter até {n} caracteres.": {
     es: "El nombre del plan puede tener hasta {n} caracteres.",
   },
@@ -23631,10 +23666,9 @@ export const DICIONARIO: Traducoes = {
   "Esse funil não está mais disponível. Recarregue a página e escolha outro.": {
     es: "Ese embudo ya no está disponible. Recarga la página y elige otro.",
   },
-  "A meta da empresa conta os negócios fechados como ganhos no mês; a do funil, só os daquele funil; a do vendedor, só os dele. Metas por trimestre ficam para uma próxima fatia.":
-    {
-      es: "La meta de la empresa cuenta los negocios cerrados como ganados en el mes; la del embudo, solo los de ese embudo; la del vendedor, solo los de él. Las metas por trimestre quedan para una próxima etapa.",
-    },
+  "A meta da empresa conta os negócios fechados como ganhos no mês; a do funil, só os daquele funil; a do vendedor, só os dele. As metas são mensais.": {
+    es: "La meta de la empresa cuenta los negocios cerrados como ganados en el mes; la del embudo, solo los de ese embudo; la del vendedor, solo los de él. Las metas son mensuales.",
+  },
   "Quanto a empresa — ou um funil, ou um vendedor — quer vender neste mês, em quantidade de vendas ou em valor. O Desempenho passa a mostrar o quanto já foi feito contra esse número: o realizado, o percentual, o quanto falta e a projeção até o fim do mês.":
     {
       es: "Cuánto quiere vender la empresa — o un embudo, o un vendedor — este mes, en cantidad de ventas o en valor. El Desempeño pasa a mostrar cuánto se hizo contra ese número: lo realizado, el porcentaje, cuánto falta y la proyección hasta el final del mes.",
@@ -23910,7 +23944,9 @@ export const DICIONARIO: Traducoes = {
   "Menu de atendimento sem IA": { es: "Menú de atención sin IA" },
   "A primeira mensagem recebe um menu com opções numeradas e o cliente escolhe por número — fila, pessoa ou arquivo — sem nenhuma resposta gerada por IA.": { es: "El primer mensaje recibe un menú con opciones numeradas y el cliente elige por número — cola, persona o archivo — sin ninguna respuesta generada por IA." },
   "Ligado, a primeira mensagem de uma conversa sem dono recebe um menu com opções numeradas, escrito pela empresa, e o cliente escolhe por número: a conversa vai para a fila, para uma pessoa, ou recebe um arquivo que já existe. Enquanto o menu espera a escolha, nenhuma resposta é gerada por IA — não há token gasto. Desligado, a entrada continua sendo da IA ou de quem atende, como hoje. A empresa ainda precisa ligar o menu em settings.menu_de_atendimento.ativa.": { es: "Activado, el primer mensaje de una conversación sin dueño recibe un menú con opciones numeradas, escrito por la empresa, y el cliente elige por número: la conversación va a la cola, a una persona, o recibe un archivo que ya existe. Mientras el menú espera la elección, ninguna respuesta se genera por IA — no se gastan tokens. Desactivado, la entrada sigue siendo de la IA o de quien atiende, como hoy. La empresa todavía tiene que activar el menú en settings.menu_de_atendimento.ativa." },
-  "Não cria porta no menu do CRM: nesta fatia o menu é escrito em settings.menu_de_atendimento e a tela de edição ainda não existe.": { es: "No crea entrada en el menú del CRM: en esta parte el menú se escribe en settings.menu_de_atendimento y la pantalla de edición todavía no existe." },
+  "Não cria porta no menu do CRM: o menu de atendimento é escrito em settings.menu_de_atendimento e ainda não tem tela de edição.": {
+    es: "No crea entrada en el menú del CRM: el menú de atención se escribe en settings.menu_de_atendimento y todavía no tiene pantalla de edición.",
+  },
   "Ligado, o funil que declarar a régua de revisão por quilometragem passa a calcular a data prevista da próxima revisão quando o km do negócio é informado, pelo card, pela API, pelo MCP ou pela resposta do roteiro, e grava essa data no campo de data que o funil escolheu. Desligado, o km continua sendo gravado e nenhuma data é calculada; as datas já gravadas ficam como estão.": { es: "Activado, el embudo que declare la regla de revisión por kilometraje pasa a calcular la fecha prevista de la próxima revisión cuando se informa el kilometraje del negocio, por la tarjeta, la API, el MCP o la respuesta del guion, y guarda esa fecha en el campo de fecha que eligió el embudo. Desactivado, el kilometraje se sigue guardando y no se calcula ninguna fecha; las fechas ya guardadas quedan como están." },
   "Não cria porta no menu do CRM: a régua é declarada por funil, em pipelines.settings.revisao_por_km, e ainda não há tela para declará-la.": { es: "No crea entrada en el menú del CRM: la regla se declara por embudo, en pipelines.settings.revisao_por_km, y todavía no hay pantalla para declararla." },
   // O módulo opcional das agências (doc 321, adaptação do #4034) em /admin/sistema e em Recursos opcionais.
@@ -26428,6 +26464,8 @@ export const DICIONARIO: Traducoes = {
   "Nova versão do sistema disponível. Recarregue a página quando terminar o que está fazendo.": { es: "Nueva versión del sistema disponible. Recarga la página cuando termines lo que estás haciendo." },
   "Instalar o aplicativo": { es: "Instalar la aplicación" },
   "Não foi possível renovar a inscrição.": { es: "No se pudo renovar la suscripción." },
+  "Não foi possível gravar a inscrição.": { es: "No se pudo guardar la suscripción." },
+  "Durante o acompanhamento, a inscrição deste aparelho não muda de empresa.": { es: "Durante el acompañamiento, la suscripción de este dispositivo no cambia de empresa." },
   "Instale o sistema como aplicativo, no celular ou no computador, e receba os avisos.": { es: "Instala el sistema como aplicación, en el celular o en la computadora, y recibe los avisos." },
   "No computador, o Chrome e o Edge instalam pelo ícone na barra de endereço. No celular, abra este endereço no Chrome (Android) ou no Safari (iPhone).": { es: "En la computadora, Chrome y Edge instalan desde el ícono en la barra de direcciones. En el celular, abre esta dirección en Chrome (Android) o en Safari (iPhone)." },
   // Agendamento da atualização (#5562).

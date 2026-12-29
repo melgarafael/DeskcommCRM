@@ -1,7 +1,8 @@
 "use client";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/types";
 import { useT } from "@/hooks/i18n/useT";
 import { NewContactDialog } from "@/components/contacts/NewContactDialog";
 import { cn } from "@/lib/utils";
@@ -37,6 +38,22 @@ export function VinculoDaMarcacao({
         )
       ).data,
   });
+  // O link da rota pode trazer conversa que não está mais ao alcance de quem marca: ela não
+  // fica vinculada. A lista acima é um recorte (as 30 mais recentes, sem grupo), então quem
+  // responde é a própria conversa.
+  const foraDaLista = Boolean(
+    conversationId && ficha.data && !ficha.data.conversations.some((c) => c.id === conversationId),
+  );
+  const conversa = useQuery({
+    queryKey: ["agenda", "vinculos", "conversa", conversationId],
+    enabled: foraDaLista,
+    queryFn: () => apiClient.get(`/api/v1/conversations/${conversationId}`),
+  });
+  const conversaSumiu =
+    foraDaLista && conversa.error instanceof ApiError && conversa.error.status === 404 && !conversa.error.semEnvelope;
+  useEffect(() => {
+    if (conversaSumiu) onChange(contactId, "");
+  }, [conversaSumiu, contactId, onChange]);
   const lista = useQuery({
     queryKey: ["agenda", "vinculos", "q", termo],
     enabled: aberto,

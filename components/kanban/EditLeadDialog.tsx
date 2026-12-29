@@ -105,7 +105,7 @@ export function EditLeadDialog({ open, onOpenChange, lead, pipelineId }: Props) 
             <Textarea id="description" rows={3} {...form.register("description")} />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-2">
               {/* O rótulo segue a moeda do NEGÓCIO (a organização é a reserva):
                   `R$` em duro mentia para quem opera em euro. */}
@@ -156,7 +156,7 @@ export function EditLeadDialog({ open, onOpenChange, lead, pipelineId }: Props) 
           {/* A MENSALIDADE (fatia 1 da #3602): o negócio de setup + mensalidade
               aparece com os dois valores no card, e este é o lugar de mudá-los.
               Apagar o valor recorrente limpa periodicidade e duração junto. */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-2">
               <Label htmlFor="valorRecorrenteReais">
                 {t("Valor recorrente (mensal)")} ({simboloDaMoeda(moedaDoValor)})

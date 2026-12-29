@@ -94,6 +94,7 @@ function consulta(tabela: string) {
     eq: (c: string, v: unknown) => (filtros.push((l) => valor(l, c) === v), b),
     neq: (c: string, v: unknown) => (filtros.push((l) => valor(l, c) !== v), b),
     is: (c: string, v: unknown) => (filtros.push((l) => valor(l, c) === v), b),
+    in: (c: string, v: unknown[]) => (filtros.push((l) => v.includes(valor(l, c))), b),
     order: (coluna: string, o: { ascending: boolean }) => ((ordem = { coluna, crescente: o.ascending }), b),
     limit: () => b,
     maybeSingle: um,
@@ -286,6 +287,76 @@ describe("POST /api/v1/admin/tenants/[id]/owner-invite", () => {
   });
 });
 
+describe("a linha do convite da criação existe, mas não está em aberto como `admin`", () => {
+  const auditoria = (id: string, email: string, created_at: string): Linha => ({
+    organization_id: ORG, action: "member.invited", resource_id: id, created_at, metadata: { email, role: "admin", email_dispatched: true },
+  });
+  const link = (id: string, email: string) =>
+    verifyInviteToken(signInviteToken({ invite_id: id, email, organization_id: ORG, role: "admin", iat: agora(), exp: agora() + 86400 }))!;
+  beforeEach(() => {
+    h.tabelas.api_audit_log = [auditoria(CRIACAO, EMAIL, "2026-12-27T10:00:00.000Z")];
+  });
+
+  it("⭐ a Equipe reconvidou o dono com outro papel: o reenvio renova a mesma linha como `admin`", async () => {
+    Object.assign(convites()[0]!, { role: "agent", interface_settings: { preset: "completa" } });
+    const lido = await lerConviteDoDono(createAdminClient(), ORG);
+    const res = await reenviar({ email: EMAIL });
+    expect(res.status).toBe(200);
+    const { data } = await res.json();
+    expect(tokenDe(data.accept_url)).toMatchObject({ invite_id: CRIACAO, role: "admin" });
+    expect(convites()).toHaveLength(1);
+    expect(convites()[0]).toMatchObject({ role: "admin", accepted_at: null, revoked_at: null });
+    // As áreas da linha são as que a Equipe escolheu para o outro papel, e não as da criação.
+    expect(lido).toEqual({ email: EMAIL, interfaceSettings: null, criacaoSemLinha: null, rebaixados: [CRIACAO] });
+  });
+
+  it("⭐ reconvidado com outro papel e o e-mail muda: o link de `admin` da criação deixa de valer", async () => {
+    convites()[0]!.role = "agent";
+    const daEquipe = linhaDaCriacao({ id: OUTRA, email: "atendente@empresa.test", role: "agent" });
+    convites().push(daEquipe);
+    const res = await reenviar({ email: "novo@empresa.test" });
+    expect(res.status).toBe(200);
+    expect(await aceitar(linkDaCriacao())).toEqual({ ok: false, motivo: "invalid_or_expired" });
+    expect(await aceitar(tokenDe((await res.json()).data.accept_url))).toMatchObject({ ok: true });
+    // Convite que nunca saiu como `admin` não assume a empresa: continua valendo.
+    expect(daEquipe.revoked_at).toBeNull();
+  });
+
+  it("o convite JÁ reenviado e depois rebaixado pela Equipe também deixa de valer na troca de e-mail", async () => {
+    convites()[0]!.revoked_at = "2026-12-27T11:00:00.000Z";
+    convites().push(linhaDaCriacao({ id: OUTRA, email: "segundo@empresa.test", role: "agent", created_at: "2026-12-27T11:00:00.000Z" }));
+    h.tabelas.api_audit_log!.push(auditoria(OUTRA, "segundo@empresa.test", "2026-12-27T11:00:00.000Z"));
+    expect((await reenviar({ email: "novo@empresa.test" })).status).toBe(200);
+    expect(await aceitar(link(OUTRA, "segundo@empresa.test"))).toEqual({ ok: false, motivo: "invalid_or_expired" });
+  });
+
+  it("a revogação do convite rebaixado falhou → 500 e nenhum link novo sai", async () => {
+    convites()[0]!.role = "agent";
+    h.falhaAoRevogar = true;
+    expect((await reenviar({ email: "novo@empresa.test" })).status).toBe(500);
+    expect(h.emails).toEqual([]);
+  });
+
+  it.each([EMAIL, "novo@empresa.test"])(
+    "⭐ o dono já era membro com outro papel e clicou no link: reenviar para %s emite outro convite e preserva o aceite",
+    async (email) => {
+      // O aceite de quem já é membro devolve `changed: false`: a linha fecha e o vínculo provisório fica.
+      h.rpc.mockResolvedValueOnce({ data: { id: "vinculo", changed: false }, error: null });
+      expect(await aceitar(linkDaCriacao())).toMatchObject({ ok: true, mudou: false });
+      const aceito = structuredClone(convites()[0]!);
+      expect(aceito).toMatchObject({ accepted_by: DONO, revoked_at: null });
+
+      const res = await reenviar({ email });
+      expect(res.status).toBe(200);
+      const payload = tokenDe((await res.json()).data.accept_url);
+      expect(payload).toMatchObject({ email, role: "admin", interface_settings: AREAS });
+      expect(payload.invite_id).not.toBe(CRIACAO);
+      expect(convites()).toHaveLength(2);
+      expect(convites()[0]).toEqual(aceito);
+    },
+  );
+});
+
 describe("o que a página mostra antes do clique", () => {
   const cartao = async () => {
     const pagina = await TenantDetailPage({ params: Promise.resolve({ id: ORG }) });
@@ -307,7 +378,7 @@ describe("o que a página mostra antes do clique", () => {
   });
   it("sem registro nenhum: e-mail nulo, para a pessoa digitar", async () => {
     h.tabelas.team_invites = [];
-    expect(await lerConviteDoDono(createAdminClient(), ORG)).toEqual({ email: null, interfaceSettings: null, criacaoSemLinha: null });
+    expect(await lerConviteDoDono(createAdminClient(), ORG)).toEqual({ email: null, interfaceSettings: null, criacaoSemLinha: null, rebaixados: [] });
   });
 });
 

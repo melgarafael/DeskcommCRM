@@ -23,6 +23,10 @@
  * (que recusa antes de tocar em qualquer coisa) — este módulo é a boca dos
  * dois, não a porta.
  *
+ * A exceção é a RECUSA (doc 569, B, de 2026-12-28): o titular brasileiro
+ * recebe o aviso pela LGPD (art. 18, § 4º), sem prazo de um mês nem
+ * prorrogação — e o texto dele mora em `aviso-de-recusa-lgpd.ts`, não aqui.
+ *
  * O prazo e a citação continuam vindo do PERFIL DO PAÍS da organização (doc
  * 88, mesma régua do e-mail de exportação): a lei só é citada quando o perfil
  * tem citação revisada (`citacaoDaLei`), e o RÓTULO da linha é o do perfil
