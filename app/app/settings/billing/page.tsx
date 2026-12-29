@@ -86,9 +86,9 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
         </>
       ) : (
         <Card className="max-w-xl p-6">
-          <h2 className="text-sm font-semibold">{traduzir("Em breve — Fase 2", idioma)}</h2>
+          <h2 className="text-sm font-semibold">{traduzir("Cobrança não ativada", idioma)}</h2>
           <p className="mt-2 text-sm text-muted-foreground">
-            {traduzir("Billing entra na Fase 2 do roadmap.", idioma)}{" "}
+            {traduzir("A cobrança pelo sistema não está ativada nesta instalação.", idioma)}{" "}
             {suporte ? (
               <>
                 {traduzir("Para questões de pagamento, contate", idioma)}{" "}

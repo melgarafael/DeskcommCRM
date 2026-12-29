@@ -573,7 +573,7 @@ describe("a rota escolhe o canal ANTES do carimbo e registra o pulo (#2595)", ()
     // Estrutural, no molde das outras deste arquivo: mover o pular para DEPOIS
     // do carimbo devolveria o defeito da issue — o degrau consumido sem ter
     // saído, e a próxima rodada sem o que tentar.
-    const escolha = fonte.indexOf("const escolha = await resolverRemetenteDoLembrete");
+    const escolha = fonte.indexOf("await resolverRemetenteDoLembrete(");
     const carimbo = fonte.indexOf("reminder_sent_at: new Date()");
     expect(escolha).toBeGreaterThan(-1);
     expect(carimbo).toBeGreaterThan(-1);
