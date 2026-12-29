@@ -20726,6 +20726,7 @@ export const DICIONARIO: Traducoes = {
   "O valor de um botão não confere com o modelo. Nada foi enviado.": { es: "El valor de un botón no coincide con la plantilla. No se envió nada." },
   "O envio precisa de um modelo aprovado.": { es: "El envío necesita una plantilla aprobada." },
   "Acabou a cota mensal de mensagens do provedor do número. Cadastre um meio de pagamento lá.": { es: "Se agotó la cuota mensual de mensajes del proveedor del número. Registra un medio de pago allí." },
+  "O saldo pré-pago do provedor do número acabou: é preciso recarregá-lo para voltar a enviar.": { es: "Se agotó el saldo prepago del proveedor del número: hay que recargarlo para volver a enviar." },
   "O modelo não está aprovado na plataforma neste momento.": { es: "La plantilla no está aprobada en la plataforma en este momento." },
   "Falta o valor de uma variável do modelo para este contato.": { es: "Falta el valor de una variable de la plantilla para este contacto." },
   "Sem telefone no cadastro": { es: "Sin teléfono en el registro" },

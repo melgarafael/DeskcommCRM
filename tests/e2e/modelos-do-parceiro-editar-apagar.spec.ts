@@ -49,8 +49,11 @@ interface Creds {
   admin_totp?: { secret: string };
 }
 
-type Modelo = { name: string; language: string; status: string; category: string; components: unknown[] };
+type Modelo = { id: string; name: string; language: string; status: string; category: string; components: unknown[] };
 const NOME = "recordatorio_e2e_modelos";
+/** Na v2 editar e apagar vão pelo id da Meta de cada variante de idioma, não pelo nome. */
+const ID_DO_MODELO = "1234567890123456";
+const BASE_DOS_MODELOS = `/v2/channels/whatsapp/${CONTA}/templates`;
 const TEXTO_APROVADO = "Hola! Sale ₲125.000, con envío gratis. ¿Te lo reservamos?";
 const TEXTO_NOVO = "Hola! Ahora sale ₲150.000, con envío gratis. ¿Te lo reservamos?";
 
@@ -70,19 +73,28 @@ function dubleDoProvedor(): http.Server {
         res.writeHead(status, { "Content-Type": "application/json" });
         res.end(JSON.stringify(json));
       };
-      const nome = decodeURIComponent(url.pathname.replace(/^\/v1\/whatsapp\/templates\/?/, ""));
-      if (req.method === "GET") return responde(200, { templates: [...modelos.values()] });
-      if (req.method === "PATCH" && modelos.has(nome)) {
-        const m = modelos.get(nome)!;
-        const novo = { ...m, status: "PENDING", components: (corpo as { components: unknown[] }).components };
-        modelos.set(nome, novo);
-        return responde(200, { success: true, template: novo });
+      if (req.method === "GET" && url.pathname === BASE_DOS_MODELOS) {
+        // A v2 lista em páginas e filtra por nome e idioma (é assim que o id da
+        // variante é achado antes de editar ou apagar).
+        const nome = url.searchParams.get("name");
+        const idioma = url.searchParams.get("language");
+        const data = [...modelos.values()].filter(
+          (m) => (!nome || m.name === nome) && (!idioma || m.language === idioma),
+        );
+        return responde(200, { data, pagination: { nextCursor: null, hasMore: false } });
       }
-      if (req.method === "DELETE" && modelos.has(nome)) {
-        modelos.delete(nome);
-        return responde(200, { success: true });
+      const id = decodeURIComponent(url.pathname.slice(`${BASE_DOS_MODELOS}/`.length));
+      const doId = [...modelos.values()].find((m) => url.pathname.startsWith(`${BASE_DOS_MODELOS}/`) && m.id === id);
+      if (req.method === "PATCH" && doId) {
+        const novo = { ...doId, status: "PENDING", components: (corpo as { components: unknown[] }).components };
+        modelos.set(doId.name, novo);
+        return responde(200, novo);
       }
-      return responde(404, { success: false, error: "not found" });
+      if (req.method === "DELETE" && doId) {
+        modelos.delete(doId.name);
+        return responde(200, { id: doId.id, deleted: true });
+      }
+      return responde(404, { error: { code: "not_found", message: "not found", type: "invalid_request_error" } });
     });
   });
 }
@@ -113,6 +125,7 @@ test.describe("modelos do canal intermediado pela tela", () => {
   test.beforeAll(async () => {
     creds = JSON.parse(fs.readFileSync(CREDS_PATH, "utf8")) as Creds;
     modelos.set(NOME, {
+      id: ID_DO_MODELO,
       name: NOME,
       language: "es",
       status: "APPROVED",
@@ -180,7 +193,7 @@ test.describe("modelos do canal intermediado pela tela", () => {
     await expect(form).toBeHidden({ timeout: 30_000 });
 
     const patch = recebidos.find((r) => r.metodo === "PATCH");
-    expect(patch?.caminho, "a edição chegou ao provedor").toBe(`/v1/whatsapp/templates/${NOME}`);
+    expect(patch?.caminho, "a edição chegou ao provedor").toBe(`${BASE_DOS_MODELOS}/${ID_DO_MODELO}`);
     const enviado = JSON.stringify(patch?.corpo);
     expect(enviado, "com o texto novo").toContain("₲150.000");
     expect(enviado, "e sem perder o botão de link").toContain("https://loja.example/produto");
@@ -196,7 +209,7 @@ test.describe("modelos do canal intermediado pela tela", () => {
     await page.screenshot({ path: path.join(EVIDENCIA, "03-confirmar-apagar.png"), fullPage: true });
     await dialogo.getByRole("button", { name: "Apagar" }).click();
     await expect(dialogo).toBeHidden({ timeout: 30_000 });
-    expect(recebidos.some((r) => r.metodo === "DELETE" && r.caminho === `/v1/whatsapp/templates/${NOME}`)).toBe(true);
+    expect(recebidos.some((r) => r.metodo === "DELETE" && r.caminho === `${BASE_DOS_MODELOS}/${ID_DO_MODELO}`)).toBe(true);
     await expect(page.getByRole("button", { name: new RegExp(NOME) })).toHaveCount(0, { timeout: 30_000 });
     await page.screenshot({ path: path.join(EVIDENCIA, "04-apagado.png"), fullPage: true });
   });
