@@ -13,7 +13,7 @@ const selection = { channelId: 'channel-A', provider: 'openai', model: 'model-A'
 type Row = Record<string, unknown> & { id: string };
 
 /** Stateful PostgREST seam: retries see the exact draft persisted by the first call. */
-function database(existing: Row[] = []) {
+function database(existing: Row[] = [], llm: Record<string, unknown> = { provider: 'anthropic' }, catalogo?: Record<string, unknown>[]) {
   const versions = structuredClone(existing);
   const legacyConfig = { rag_top_k: 9, guardrails: { enabled: true }, active_kb_version_id: 'kb-original' };
   const agent = { id: agentId, published_version_id: null as string | null, config: legacyConfig };
@@ -22,8 +22,8 @@ function database(existing: Row[] = []) {
     const filters: Record<string, unknown> = {};
     let inserted: Record<string, unknown> | undefined;
     const result = () => {
-      if (table === 'organizations') return { data: { settings: { llm: { provider: 'anthropic' } } }, error: null };
-      if (table === 'ai_models') return { data: [{ model_id: 'model-A', supports_tools: true, is_default_for_provider: true }], error: null };
+      if (table === 'organizations') return { data: { settings: { llm } }, error: null };
+      if (table === 'ai_models') return { data: catalogo ?? [{ model_id: 'model-A', supports_tools: true, is_default_for_provider: true }], error: null };
       if (table === 'crm_pipelines') return { data: { id: 'default-pipeline' }, error: null };
       if (table === 'ai_provider_credentials') return { data: { id: 'credential-A' }, error: null };
       if (table === 'ai_agents') {
@@ -85,6 +85,13 @@ describe('primeira publicação e retomada segura da reconciliação', () => {
     expect(db.mutations).toHaveLength(1);
     expect(mocks.publish).toHaveBeenNthCalledWith(2, db.admin, { orgId: org, agentId, versionId: saved!.id, expectedProvenance: 'legacy_reconciliation' });
     expect(db.agent.config).toEqual(originalConfig);
+  });
+
+  it('⭐ o assistente publica no modelo padrão da empresa, não no curado do provedor', async () => {
+    const db = database([], { provider: 'openai', default_model: 'barato' },
+      [{ model_id: 'caro', supports_tools: true, is_default_for_provider: true }, { model_id: 'barato', supports_tools: true }]);
+    expect(await publishFirstVersion(db.admin as never, org, { id: agentId, published_version_id: null }, 'P', user)).toEqual({ published: true });
+    expect(db.versions[0]).toMatchObject({ provider: 'openai', model: 'barato' });
   });
 
   it.each([null, 'onboarding'])('não publica versão preexistente com proveniência %s', async origin => {
