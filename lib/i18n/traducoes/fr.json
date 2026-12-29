@@ -18050,5 +18050,12 @@
   "Lembrete:": "Rappel :",
   "Lembrete do seu compromisso": "Rappel de votre rendez-vous",
   "Entrar na reunião": "Rejoindre la réunion",
-  "Você recebe este e-mail porque tem um compromisso marcado conosco.": "Vous recevez cet e-mail parce que vous avez un rendez-vous avec nous."
+  "Você recebe este e-mail porque tem um compromisso marcado conosco.": "Vous recevez cet e-mail parce que vous avez un rendez-vous avec nous.",
+  "Data e hora de início": "Date et heure de début",
+  "O horário escolhido usa o fuso do seu navegador. As janelas diárias de envio — a desta campanha (se configurada) e a do número (padrão 7h às 22h, em Conexões › Proteção de envio) — seguem o fuso da conexão e continuam valendo.": "L'heure choisie utilise le fuseau horaire de votre navigateur. Les fenêtres d'envoi quotidiennes — celle de cette campagne (si configurée) et celle du numéro (par défaut de 7 h à 22 h, dans Connexions › Protection d'envoi) — suivent le fuseau horaire de la connexion et restent appliquées.",
+  "O horário escolhido usa o fuso do seu navegador. A janela diária de envio desta campanha (se configurada) continua valendo.": "L'heure choisie utilise le fuseau horaire de votre navigateur. La fenêtre d'envoi quotidienne de cette campagne (si configurée) reste appliquée.",
+  "Escolha uma data e hora no futuro.": "Choisissez une date et une heure dans le futur.",
+  "Confirmar agendamento": "Confirmer la planification",
+  "Agendada para": "Planifiée pour",
+  "Para mudar a data, use Pausar e depois Agendar (Retomar inicia o envio na hora).": "Pour modifier la date, utilisez Mettre en pause puis Planifier (Reprendre lance l'envoi immédiatement)."
 }

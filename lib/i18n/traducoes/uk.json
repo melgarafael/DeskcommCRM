@@ -18091,5 +18091,12 @@
   "Canais pausados: {nomes}.": "Канали на паузі: {nomes}.",
   "Há conversas que não aparecem no Inbox por causa da pausa. Nada foi apagado: elas voltam quando o canal for retomado.": "Через паузу деякі розмови не з'являються у Вхідних. Нічого не видалено: вони повернуться після відновлення каналу.",
   "Retomar em Conexões": "Відновити в Підключеннях",
-  "Peça a quem administra para retomar o canal em Conexões.": "Попросіть адміністратора відновити канал у Підключеннях."
+  "Peça a quem administra para retomar o canal em Conexões.": "Попросіть адміністратора відновити канал у Підключеннях.",
+  "Data e hora de início": "Дата й час початку",
+  "O horário escolhido usa o fuso do seu navegador. As janelas diárias de envio — a desta campanha (se configurada) e a do número (padrão 7h às 22h, em Conexões › Proteção de envio) — seguem o fuso da conexão e continuam valendo.": "Вибраний час використовує часовий пояс вашого браузера. Щоденні вікна надсилання — цієї кампанії (якщо налаштовано) та номера (за замовчуванням із 7:00 до 22:00 у розділі Підключення › Захист надсилання) — відповідають часовому поясу підключення та продовжують діяти.",
+  "O horário escolhido usa o fuso do seu navegador. A janela diária de envio desta campanha (se configurada) continua valendo.": "Вибраний час використовує часовий пояс вашого браузера. Щоденне вікно надсилання цієї кампанії (якщо налаштовано) продовжує діяти.",
+  "Escolha uma data e hora no futuro.": "Виберіть дату й час у майбутньому.",
+  "Confirmar agendamento": "Підтвердити планування",
+  "Agendada para": "Заплановано на",
+  "Para mudar a data, use Pausar e depois Agendar (Retomar inicia o envio na hora).": "Щоб змінити дату, натисніть «Призупинити», а потім «Запланувати» («Відновити» запускає надсилання одразу)."
 }

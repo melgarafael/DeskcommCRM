@@ -8862,6 +8862,9 @@ export const DICIONARIO: Traducoes = {
   "Este número está desativado. Reative em Conexões para enviar.": {
     es: "Este número está desactivado. Reactívalo en Conexiones para enviar.",
   },
+  "Este canal não aceita iniciar conversas por telefone. Conecte um número ou aguarde uma mensagem do contato neste canal.": {
+    es: "Este canal no permite iniciar conversaciones por teléfono. Conecta un número o espera a que el contacto te escriba por este canal.",
+  },
   "Este número não tem WhatsApp.": {
     es: "Este número no tiene WhatsApp.",
   },
@@ -26594,6 +26597,13 @@ export const DICIONARIO: Traducoes = {
   "Retomar em Conexões": { es: "Reanudar en Conexiones" },
   "Peça a quem administra para retomar o canal em Conexões.": { es: "Pide a quien administra que reanude el canal en Conexiones." },
   "há {n} d": { es: "hace {n} d" },
+  "Data e hora de início": { es: "Fecha y hora de inicio" },
+  "O horário escolhido usa o fuso do seu navegador. As janelas diárias de envio — a desta campanha (se configurada) e a do número (padrão 7h às 22h, em Conexões › Proteção de envio) — seguem o fuso da conexão e continuam valendo.": { es: "La hora elegida usa la zona horaria de tu navegador. Las ventanas diarias de envío — la de esta campaña (si está configurada) y la del número (predeterminada de 7:00 a 22:00, en Conexiones › Protección de envío) — siguen la zona horaria de la conexión y continúan aplicándose." },
+  "O horário escolhido usa o fuso do seu navegador. A janela diária de envio desta campanha (se configurada) continua valendo.": { es: "La hora elegida usa la zona horaria de tu navegador. La ventana diaria de envío de esta campaña (si está configurada) continúa aplicándose." },
+  "Escolha uma data e hora no futuro.": { es: "Elige una fecha y hora en el futuro." },
+  "Confirmar agendamento": { es: "Confirmar programación" },
+  "Agendada para": { es: "Programada para" },
+  "Para mudar a data, use Pausar e depois Agendar (Retomar inicia o envio na hora).": { es: "Para cambiar la fecha, usa Pausar y luego Programar (Reanudar inicia el envío de inmediato)." },
 };
 
 /**

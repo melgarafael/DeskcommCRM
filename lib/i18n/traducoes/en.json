@@ -3774,6 +3774,7 @@
   "O WhatsApp não confirmou o envio a tempo. Pode ser que a mensagem tenha chegado.": "WhatsApp didn't confirm the send in time. The message may have arrived.",
   "O WhatsApp devolveu um erro para esta mensagem depois de aceitá-la. Pode ser que ela tenha chegado; confira na conversa antes de reenviar.": "WhatsApp returned an error for this message after accepting it. It may have arrived; check the conversation before sending again.",
   "Este número está desativado. Reative em Conexões para enviar.": "This number is turned off. Turn it back on in Connections to send.",
+  "Este canal não aceita iniciar conversas por telefone. Conecte um número ou aguarde uma mensagem do contato neste canal.": "This channel cannot start a conversation by phone number. Connect a number or wait for the contact to message you on this channel.",
   "Este número não tem WhatsApp.": "This number doesn't have WhatsApp.",
   "A janela de 24 horas fechou. Envie um modelo aprovado ou aguarde o cliente escrever.": "The 24-hour window has closed. Send an approved template or wait for the customer to write.",
   "Esta mensagem não pode ser reenviada.": "This message can't be sent again.",
@@ -16609,5 +16610,12 @@
   "Canais pausados: {nomes}.": "Paused channels: {nomes}.",
   "Há conversas que não aparecem no Inbox por causa da pausa. Nada foi apagado: elas voltam quando o canal for retomado.": "Some conversations don't appear in the Inbox because of the pause. Nothing was deleted: they come back when the channel is resumed.",
   "Retomar em Conexões": "Resume in Connections",
-  "Peça a quem administra para retomar o canal em Conexões.": "Ask an administrator to resume the channel in Connections."
+  "Peça a quem administra para retomar o canal em Conexões.": "Ask an administrator to resume the channel in Connections.",
+  "Data e hora de início": "Start date and time",
+  "O horário escolhido usa o fuso do seu navegador. As janelas diárias de envio — a desta campanha (se configurada) e a do número (padrão 7h às 22h, em Conexões › Proteção de envio) — seguem o fuso da conexão e continuam valendo.": "The selected time uses your browser's time zone. The daily sending windows — this campaign's (if configured) and the number's (default 7 AM to 10 PM, under Connections › Send protection) — follow the connection's time zone and still apply.",
+  "O horário escolhido usa o fuso do seu navegador. A janela diária de envio desta campanha (se configurada) continua valendo.": "The selected time uses your browser's time zone. This campaign's daily sending window (if configured) still applies.",
+  "Escolha uma data e hora no futuro.": "Choose a date and time in the future.",
+  "Confirmar agendamento": "Confirm schedule",
+  "Agendada para": "Scheduled for",
+  "Para mudar a data, use Pausar e depois Agendar (Retomar inicia o envio na hora).": "To change the date, use Pause and then Schedule (Resume starts sending immediately)."
 }
