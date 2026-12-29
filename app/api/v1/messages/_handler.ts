@@ -1888,6 +1888,7 @@ export async function sendMessageHandler(
       // vem antes prova (`envioFicouIncerto`).
       let pedidoSaiu = false;
       const beforeSend = async () => {
+        pedidoSaiu = false;
         await checkBoundary();
         pedidoSaiu = true;
       };
@@ -1906,6 +1907,7 @@ export async function sendMessageHandler(
           const { throttled, notConfigured } = adapter.codes;
           if (
             !pedidoSaiu ||
+            err instanceof AgendaDeferredError ||
             (throttled && texto.startsWith(throttled)) ||
             texto.startsWith(notConfigured) ||
             !envioFicouIncerto(err)

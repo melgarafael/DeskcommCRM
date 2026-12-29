@@ -151,7 +151,7 @@ beforeAll(async () => {
   vi.stubEnv("WAHA_API_KEY", "chave-de-teste");
   // O teto real (15 s) é o do cliente; aqui só o relógio anda mais depressa.
   const original = AbortSignal.timeout.bind(AbortSignal);
-  vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => original(Math.min(ms, 400)));
+  vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => original(Math.min(ms, 1_500)));
 
   await pool.query(
     "insert into organizations(id,slug,legal_name,display_name) values($1::uuid,$1::text,'Envio','Envio')",
@@ -192,16 +192,18 @@ describe("o provedor aceitou e a resposta se perdeu", () => {
       modo = como;
       const primeira = await turno(job, texto);
       expect(vezes(texto)).toBe(1);
-      expect(primeira).toMatchObject({ kind: "failed", permanente: true, incerto: true });
-      expect(await linha(texto)).toMatchObject([
-        { status: "failed", error_code: "envio_incerto", external_id: null },
-      ]);
+      const gravada = await linha(texto);
 
       // A fila volta com o provedor já são: mesmo texto, e a frase refeita pelo modelo.
       modo = "responde";
-      expect(await turno(job, texto)).toMatchObject({ kind: "failed", incerto: true });
+      const segunda = await turno(job, texto);
       await turno(job, `${texto} — reescrita`);
       expect(vezes(texto) + vezes(`${texto} — reescrita`), "o cliente recebeu duas vezes").toBe(1);
+      expect(primeira).toMatchObject({ kind: "failed", permanente: true, incerto: true });
+      expect(segunda).toMatchObject({ kind: "failed", incerto: true });
+      expect(gravada).toMatchObject([
+        { status: "failed", error_code: "envio_incerto", external_id: null },
+      ]);
     },
   );
 
@@ -350,7 +352,12 @@ describe("CONTROLES", () => {
     const texto = "bom dia (sem conexão)";
     const job = await novoJob();
     const certo = process.env.WAHA_API_BASE_URL!;
-    vi.stubEnv("WAHA_API_BASE_URL", "http://127.0.0.1:1");
+    // Uma porta que acabou de fechar: o sistema recusa a conexão.
+    const fechado = http.createServer();
+    await new Promise<void>((ok) => fechado.listen(0, "127.0.0.1", ok));
+    const { port } = fechado.address() as { port: number };
+    await new Promise<void>((ok) => fechado.close(() => ok()));
+    vi.stubEnv("WAHA_API_BASE_URL", `http://127.0.0.1:${port}`);
     expect(await turno(job, texto)).toMatchObject({ kind: "failed", permanente: false });
     vi.stubEnv("WAHA_API_BASE_URL", certo);
     expect((await turno(job, texto)).kind).toBe("sent");
@@ -362,7 +369,7 @@ describe("CONTROLES", () => {
     modo = "cala";
     await enviar(texto);
     modo = "responde";
-    expect((await enviar(texto)).status).toBe("sent");
+    expect(await enviar(texto)).toMatchObject({ status: "sent" });
     expect((await turno(await novoJob(), texto)).kind).toBe("sent");
     expect(vezes(texto)).toBe(3);
   });
