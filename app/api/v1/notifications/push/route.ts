@@ -108,12 +108,92 @@ const renovacaoSchema = z.object({
   endpoint_antigo: z.string().max(MAX_ENDPOINT).url().optional(),
 });
 
+interface LinhaDaInscricao {
+  organization_id: string;
+  user_id: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  tipos_calados: string[];
+}
+
+/**
+ * Traz para a empresa da sessão a inscrição que um acompanhamento encerrado
+ * deixou na do cliente (#7206). Só o service role a enxerga, então os filtros
+ * daqui fazem o papel da RLS: mesma pessoa, e sem vínculo ativo com a empresa da
+ * linha. Na dúvida (leitura que falha), não move.
+ */
+async function soltarInscricaoPresa(linha: LinhaDaInscricao): Promise<boolean> {
+  const admin = createAdminClient();
+  const { data: presa } = await admin
+    .from("push_subscriptions")
+    .select("organization_id")
+    .eq("endpoint", linha.endpoint)
+    .eq("user_id", linha.user_id)
+    .maybeSingle();
+  if (!presa) return false;
+
+  const vinculo = await admin
+    .from("user_organizations")
+    .select("id")
+    .eq("user_id", linha.user_id)
+    .eq("organization_id", presa.organization_id)
+    .is("revoked_at", null)
+    .maybeSingle();
+  if (vinculo.error || vinculo.data) return false;
+
+  const { error } = await admin
+    .from("push_subscriptions")
+    .update({ organization_id: linha.organization_id })
+    .eq("endpoint", linha.endpoint)
+    .eq("user_id", linha.user_id)
+    .eq("organization_id", presa.organization_id);
+  return !error;
+}
+
+/** Grava a inscrição; se a RLS recusar por causa de uma linha presa, solta e tenta uma vez mais. */
+async function gravarInscricao(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  linha: LinhaDaInscricao,
+  podeSoltar: boolean,
+) {
+  const gravar = () =>
+    supabase
+      .from("push_subscriptions" as never)
+      .upsert({ ...linha, updated_at: new Date().toISOString() } as never, { onConflict: "endpoint" });
+  const primeira = await gravar();
+  if (primeira.error?.code !== "42501" || !podeSoltar) return primeira;
+  return (await soltarInscricaoPresa(linha)) ? gravar() : primeira;
+}
+
+/**
+ * No acompanhamento a empresa ativa é a do cliente, e o acesso a ela acaba com a
+ * sessão: a inscrição gravada ali ficaria presa, invisível para o dono (#7206).
+ */
+function recusaNoAcompanhamento(t: (texto: string) => string, requestId: string): Response {
+  return fail(
+    "forbidden",
+    t("Durante o acompanhamento, a inscrição deste aparelho não muda de empresa."),
+    403,
+    { requestId },
+  );
+}
+
 export async function GET(): Promise<Response> {
   const requestId = randomUUID();
   const authz = await requireRole("viewer", { requestId, resource: "push_subscriptions" });
   if (!authz.ok) return authz.response;
   const { modo } = await lerTelaBloqueada(createAdminClient(), authz.org.orgId);
-  return ok({ enabled: vapidPronto(), public_key: vapidPublica(), conteudo: modo }, { requestId });
+  return ok(
+    {
+      enabled: vapidPronto(),
+      public_key: vapidPublica(),
+      conteudo: modo,
+      // O navegador não regrava a inscrição enquanto a empresa ativa é a do cliente (#7206).
+      em_acompanhamento: Boolean(authz.user.support),
+    },
+    { requestId },
+  );
 }
 
 export async function PUT(req: NextRequest): Promise<Response> {
@@ -124,6 +204,7 @@ export async function PUT(req: NextRequest): Promise<Response> {
   const authz = await requireRole("viewer", { requestId, resource: "push_subscriptions" });
   if (!authz.ok) return authz.response;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
+  if (authz.user.support) return recusaNoAcompanhamento(t, requestId);
   if (!vapidPronto()) {
     return fail("unavailable", t("Web Push não configurado nesta instalação."), 503, { requestId });
   }
@@ -135,7 +216,8 @@ export async function PUT(req: NextRequest): Promise<Response> {
 
   const { user, org } = authz;
   const supabase = await createClient();
-  const { error } = await supabase.from("push_subscriptions" as never).upsert(
+  const { error } = await gravarInscricao(
+    supabase,
     {
       organization_id: org.orgId,
       user_id: user.id,
@@ -143,16 +225,18 @@ export async function PUT(req: NextRequest): Promise<Response> {
       p256dh: parsed.data.keys.p256dh,
       auth: parsed.data.keys.auth,
       tipos_calados: [...new Set(parsed.data.tipos_calados ?? [])],
-      updated_at: new Date().toISOString(),
-    } as never,
-    { onConflict: "endpoint" },
+    },
+    true,
   );
 
   if (error) {
     if (error.code === "PGRST205") {
       return fail("unavailable", t("Web Push ainda não está no banco desta instalação."), 503, { requestId });
     }
-    return fail("internal_error", error.message, 500, { requestId });
+    return fail("internal_error", t("Não foi possível gravar a inscrição."), 500, {
+      requestId,
+      causa: error,
+    });
   }
 
   void audit({
@@ -228,6 +312,9 @@ export async function PATCH(req: NextRequest): Promise<Response> {
     herdada = lida.data as InscricaoAntiga | null;
   }
 
+  // Com linha anterior, a renovação segue na empresa dela; sem, cairia na do cliente.
+  if (!herdada && user.support) return recusaNoAcompanhamento(t, requestId);
+
   const organizationId = herdada?.organization_id ?? org.orgId;
   // O que vem do banco é conferido contra o vocabulário atual: valor que já
   // saiu do enum não é regravado.
@@ -235,7 +322,8 @@ export async function PATCH(req: NextRequest): Promise<Response> {
   const tiposCalados = [
     ...new Set((herdada?.tipos_calados ?? []).filter((tipo) => vocabulario.includes(tipo))),
   ];
-  const { error } = await supabase.from("push_subscriptions" as never).upsert(
+  const { error } = await gravarInscricao(
+    supabase,
     {
       organization_id: organizationId,
       user_id: user.id,
@@ -243,9 +331,8 @@ export async function PATCH(req: NextRequest): Promise<Response> {
       p256dh: keys.p256dh,
       auth: keys.auth,
       tipos_calados: tiposCalados,
-      updated_at: new Date().toISOString(),
-    } as never,
-    { onConflict: "endpoint" },
+    },
+    !user.support,
   );
   if (error) return recusaDoBanco(error);
 

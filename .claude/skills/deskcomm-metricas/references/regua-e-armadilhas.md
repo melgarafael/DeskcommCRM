@@ -3,17 +3,23 @@
 Medido no código em setembro de 2026 (v1.17.0). Nomes de tabela e coluna são os reais do
 `supabase/baseline.sql`.
 
-## Três "handoffs", três números
+## "Handoffs": uma conta só, em todas as telas
 
-| onde | conta o quê |
-|---|---|
-| Uso e orçamento | só `event_log.event_type = 'ai.handoff_triggered'` (runtime legado) |
-| Evolução da IA | `agent_inbox_items.kind = 'handoff'` (motor atual) **mais** o `event_log` acima |
-| Desempenho › Atrito | `crm_lead_activities.type = 'handoff_triggered'` |
+Uso e orçamento, Evolução da IA e Desempenho › Atrito contam pela mesma função,
+**`fn_passagens_para_pessoa(p_org, p_desde, p_ate)`**, que é também a régua deste guia: um por
+linha do registro `passagens_de_atendimento`, em `[p_desde, p_ate)`, sem deduplicar (a mesma conversa
+pode ter mais de um) — nunca a soma de aviso
+(`agent_inbox_items`) e evento (`event_log`), que conta a mesma passagem mais de uma vez. Ainda podem
+diferir entre telas o período (dia UTC em Uso e Evolução, fuso da organização em Desempenho) e quem olha:
+a passagem de contato pessoal conta só para quem o marcou, nas três telas e em qualquer papel (sem dono,
+porque a pessoa saiu da equipe ou a marca veio por token, não conta para ninguém na tela); a leitura por
+token conta todas; e no Atrito o atendente vê só as passagens das conversas que ele pode ver.
 
-Régua deste guia: **somar `agent_inbox_items` (motor atual) e `event_log` (legado)**, como a
-Evolução faz — e declarar. Handoff **não tem `agent_id`**: a atribuição por agente é um proxy pelo
-agente atual da conversa (`conversations.active_ai_agent_id`), que pode ter mudado depois.
+Uso e Evolução mostram taxa sobre as mensagens recebidas; o Atrito mostra o total. Se a função devolver
+`registro_desde`, declare: antes dessa data a conta não existe, e taxa de período que começa antes dela
+sai menor do que foi (as telas mostram um traço). Handoff **não tem
+`agent_id`**: a atribuição por agente é um proxy pelo agente atual da conversa
+(`conversations.active_ai_agent_id`), que pode ter mudado depois.
 
 ## "Ganhou" e "perdeu"
 

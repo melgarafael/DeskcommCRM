@@ -1065,6 +1065,8 @@ export const createWebhookSourceSchema = z.object({
       name: z.array(z.string()).optional(),
       phone: z.array(z.string()).optional(),
       email: z.array(z.string()).optional(),
+      /** Campo(s) do formulário que trazem a resposta de consentimento (#6607). */
+      consent: z.array(z.string()).optional(),
     })
     .optional(),
   form_fields: webhookFormFieldsSchema.optional(),

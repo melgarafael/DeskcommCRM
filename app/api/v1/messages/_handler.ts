@@ -126,7 +126,7 @@ import { enderecoDaUltimaRecebida, telefoneDoDestino } from "@/lib/channels/ende
 import { anotarDefeitoDoEnvio, defeitoDoNumero } from "@/lib/channels/health";
 import type { Message } from "@/lib/types/messaging";
 import { jidsDeMencao, participanteDoJid } from "@/lib/grupos/mencao-no-envio";
-import { rotularParticipantes } from "@/lib/grupos/rotulos-de-participantes";
+import { completarPeloQueOGrupoJaViu, rotularParticipantes } from "@/lib/grupos/rotulos-de-participantes";
 import { CHAVE_DAS_MENCOES, textoComMencoesResolvidas } from "@/lib/messaging/mencoes-de-grupo";
 import type { RemetenteDeGrupo } from "@/lib/messaging/remetente-de-grupo";
 
@@ -1374,15 +1374,22 @@ export async function sendMessageHandler(
   // `mentions`, e fora dele a lista é ignorada — nunca motivo de recusa (a
   // menção é enfeite, como a citação). JID malformado já foi barrado no schema;
   // `jidsDeMencao` só tira repetição. O nome de cada um é resolvido AQUI, pela
-  // mesma régua da menção recebida (`rotularParticipantes`), para a bolha da
-  // enviada e a da recebida mostrarem o mesmo nome para a mesma pessoa.
+  // mesma régua da menção recebida — o contato do CRM (`rotularParticipantes`)
+  // e, para quem não é contato, o nome com que a pessoa já escreveu NESTE grupo
+  // (`completarPeloQueOGrupoJaViu`, #6944) —, para a bolha da enviada e a da
+  // recebida mostrarem o mesmo nome para a mesma pessoa.
   const jidsMencionados = c.is_group && input.type === "text" ? jidsDeMencao(input.mentions) : [];
   const mencoesDoEnvio: RemetenteDeGrupo[] =
     jidsMencionados.length > 0
-      ? await rotularParticipantes(
+      ? await completarPeloQueOGrupoJaViu(
           supabase,
           ctx.organization_id,
-          jidsMencionados.map(participanteDoJid).filter((m): m is RemetenteDeGrupo => m !== null),
+          c.id,
+          await rotularParticipantes(
+            supabase,
+            ctx.organization_id,
+            jidsMencionados.map(participanteDoJid).filter((m): m is RemetenteDeGrupo => m !== null),
+          ),
         )
       : [];
 
@@ -2126,8 +2133,8 @@ export async function sendMessageHandler(
       // dele que vem a rede de segurança contra a corrida entre a limpeza e
       // este UPDATE.
       //
-      // No NOWEB nada muda: a resposta de envio já é a cauda (`3EB0…`) e a
-      // regra canônica a devolve intacta. No WEBJS ela vem como `_serialized`
+      // No NOWEB a resposta pode ser só a cauda (`3EB0…`). Em grupo, o canal
+      // precisa do destino para reconstruir o id do eco. No WEBJS ela vem como `_serialized`
       // (`true_<chat>_3EB0…`); gravada aqui, nunca colidia com a cauda do eco,
       // o `23505` não disparava e o eco que entrava nesse intervalo nascia como
       // segunda linha com a mesma frase (#196).
@@ -2141,7 +2148,7 @@ export async function sendMessageHandler(
       // Canais que não implementam o método (id simétrico) gravam exatamente o
       // que o envio devolveu.
       const idCanonico =
-        externalId !== null ? (adapter.canonicalExternalId?.(externalId) ?? externalId) : null;
+        externalId !== null ? (adapter.canonicalExternalId?.(externalId, chatId) ?? externalId) : null;
       const marcarEnviada = (comId: boolean) =>
         supabase
           .from("messages")

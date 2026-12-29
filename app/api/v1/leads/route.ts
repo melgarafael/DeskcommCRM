@@ -210,7 +210,6 @@ export async function POST(req: NextRequest): Promise<Response> {
       chave === null
         ? { tipo: "executou", resposta: await criar(), status: 201 }
         : await comIdempotencia({
-            db: supabase,
             organizationId,
             endpoint: ENDPOINT,
             chave,
