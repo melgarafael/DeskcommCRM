@@ -203,8 +203,15 @@ async function handle(req: NextRequest): Promise<Response> {
       // A conversa de envio é a MAIS RECENTE do contato cuja sessão está conectada e
       // tem o MESMO número da conexão original. Se a conexão caiu e o número foi lido
       // de novo por QR, a conversa antiga fica numa sessão parada, e o envio sai pela
-      // nova sem apagar nada. Outro número da empresa não serve.
-      const escolha = await resolverConversaConectada(admin, ag.organization_id, ag.contact_id, ag.channel_session_id);
+      // nova sem apagar nada. Outro número da empresa não serve. Agendamento de
+      // grupo só sai pelo mesmo grupo (#7226).
+      const escolha = await resolverConversaConectada(
+        admin,
+        ag.organization_id,
+        ag.contact_id,
+        ag.channel_session_id,
+        ag.conversation_id,
+      );
       if (!escolha) {
         // Sem conexão com o mesmo número: a escolha de quem agendou decide. "Esperar"
         // espera a reconexão, em série e em envio único. "Cancelar" pula esta ocorrência;
@@ -267,7 +274,9 @@ async function handle(req: NextRequest): Promise<Response> {
           }
           // O envio roda dentro da batida: captura a linha já estreitada para a
           // closure — o envio vê exatamente a linha que este claim preparou.
-          const linhaDoEnvio = ag;
+          const linhaDoEnvio: AgendamentoParaEnvio = escolha.is_group
+            ? { ...ag, conversa_do_grupo: escolha.conversation_id }
+            : ag;
           const desfecho = await comLeaseVivo(
             {
               renovar: renovarTrava,
