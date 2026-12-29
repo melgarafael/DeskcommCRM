@@ -209,6 +209,8 @@ interface EnrollmentRow {
   status: string;
   outcome: string | null;
   steps_taken: number;
+  attempts: number;
+  last_error: string | null;
   next_eval_at: string | null;
   completed_at: string | null;
 }
@@ -529,11 +531,57 @@ test.describe("followup — jornada completa (Task 8.3)", () => {
     expect(atAction.status).toBe("active");
 
     const sendJob = runHelper(["find-job", seed.contactId, "send_message"]) as {
+      id: string;
+      status: string;
       payload: { node_id: string; prompt_hint: string };
     } | null;
     expect(sendJob, "engine deveria ter enfileirado um job_queue real pro nó action").toBeTruthy();
     expect(sendJob!.payload.node_id).toBe(actionId);
     expect(sendJob!.payload.prompt_hint).toBe(promptHint);
+
+    // =========================================================================
+    // 5b. [REAL engine] #7201 — O CRON LÊ A FILA PELO POSTGREST. Com o turno
+    //     ainda `pending`, o motor consulta `job_queue`, `channel_sessions` e
+    //     `channel_session_health` (`turnoDeEnvioPendente`, engine.ts). Os testes
+    //     de unidade usam cliente falso; só aqui a consulta chega ao PostgREST.
+    //
+    //     Turno recém-criado não está em espera (`run_after` = `created_at`) e
+    //     cairia na rechecagem comum, que TAMBÉM grava `action_recheck`. Por isso
+    //     o turno é posto em cada uma das duas esperas, e o que as separa da
+    //     rechecagem comum é `steps_taken` parado em 4 e a hora da volta.
+    //     Consulta que falha aparece como `attempts` 1 e `last_error`.
+    // =========================================================================
+    expect(sendJob!.status).toBe("pending");
+    const { id: turnoId } = sendJob!;
+    const esperaNaFila = { current_node_id: actionId, status: "active", steps_taken: 4, attempts: 0, last_error: null };
+    const rechecagens = () =>
+      (runHelper(["list-events", enrollmentId]) as string[]).filter((t) => t === "action_recheck").length;
+    const vencerERodarOCron = async (label: string): Promise<EnrollmentRow> => {
+      runHelper(["fast-forward-enrollment", enrollmentId]);
+      return pollEnrollment(enrollmentId, (e) => Date.parse(e.next_eval_at ?? "") > Date.now(), label);
+    };
+    expect(rechecagens()).toBe(0);
+
+    // Retido, com o canal fora do ar: volta a olhar em 1 h (a rechecagem comum, em 5 min).
+    runHelper(["status-do-canal", seed.channelSessionId, "STOPPED"]);
+    try {
+      expect(runHelper(["reter-job", turnoId])).toEqual({ canal: seed.channelSessionId });
+      const retido = await vencerERodarOCron("turno retido com o canal fora do ar");
+      expect(retido).toMatchObject(esperaNaFila);
+      expect(Date.parse(retido.next_eval_at!)).toBeGreaterThan(Date.now() + 50 * 60_000);
+      expect(rechecagens()).toBe(1);
+    } finally {
+      runHelper(["status-do-canal", seed.channelSessionId, "WORKING"]);
+    }
+
+    // Liberado com hora marcada: volta 5 min depois da vez. A chave do evento é a
+    // mesma da espera anterior, então a trilha continua com uma linha só.
+    const vez = Date.now() + 2 * 60 * 60_000;
+    runHelper(["liberar-job", turnoId, new Date(vez).toISOString()]);
+    const marcado = await vencerERodarOCron("turno liberado com hora marcada");
+    expect(marcado).toMatchObject(esperaNaFila);
+    expect(Date.parse(marcado.next_eval_at!)).toBe(vez + 5 * 60_000);
+    expect(rechecagens()).toBe(1);
 
     // [INJETADO] — aqui é onde um LLM real geraria a mensagem e o worker
     // chamaria completeTurnForEnrollment('sent') depois de enviar via WAHA.

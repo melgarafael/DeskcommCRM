@@ -47,7 +47,7 @@ Diga "isto eu não consigo medir por aqui". Não estime.
 - **Comparação entre meses, com precisão.** Mês fechado sai aproximado no passo 7: repita `regua.periodo_encerrado` e não o iguale ao mês corrente.
 - **Motivos de perda por período.** O passo 7 conta perdidos por origem, não por motivo. `lost_reason` só vem no passo 6, e contar à mão só vale lendo todas as páginas, até `has_more: false`. Não meça por amostra: diga que não dá.
 
-A taxa de ganho do histórico inteiro dá: `won` dividido por `won` mais `lost`, de `by_status`. Declare que é do histórico todo e sem os abertos.
+A taxa de fechamento do histórico inteiro dá: `won` dividido por `won` mais `lost`, de `by_status`. Declare que é do histórico todo e sem os abertos.
 
 Para o resto, indique a tela Análise → Desempenho (atrito, funil e desempenho por atendente), sem afirmar que o número pedido está lá.
 

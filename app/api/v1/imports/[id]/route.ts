@@ -15,11 +15,15 @@ export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-/** Os dados são de uma pessoa, e nenhuma ficha diz qual. A linha só de empresa não entra aqui. */
-function semFicha(linha: { contact_id: string | null; normalized_data: unknown }): boolean {
-  if (linha.contact_id) return false;
-  const dados = linha.normalized_data as { phone?: unknown; email?: unknown } | null;
-  return !dados || Boolean(dados.phone || dados.email);
+/**
+ * A linha como o token a lê. Sem ficha ligada, não há como saber de quem são os dados: a linha da planilha
+ * (`raw_data`, com colunas que ninguém mapeou) não sai, e `normalized_data` sai só na linha só de empresa.
+ */
+function linhaParaOToken<T extends { contact_id: string | null; normalized_data: unknown }>(linha: T): T {
+  if (linha.contact_id) return linha;
+  const dados = linha.normalized_data as { person_name?: unknown; phone?: unknown; email?: unknown } | null;
+  const dePessoa = Boolean(dados?.person_name || dados?.phone || dados?.email);
+  return { ...linha, raw_data: null, normalized_data: dePessoa ? null : dados };
 }
 
 /**
@@ -30,7 +34,7 @@ function semFicha(linha: { contact_id: string | null; normalized_data: unknown }
  * pelo id do path sozinho.
  *
  * O token não lê linha de contato pessoal: ela sai da lista e das contagens. A linha
- * com telefone ou e-mail e sem ficha ligada não diz de quem é, então sai sem os dados.
+ * sem ficha ligada sai sem a linha da planilha e, se cita pessoa, telefone ou e-mail, sem os dados.
  */
 export async function GET(req: NextRequest, { params }: Ctx): Promise<Response> {
   const requestId = requestIdOf(req);
@@ -112,11 +116,7 @@ export async function GET(req: NextRequest, { params }: Ctx): Promise<Response> 
       );
     }
     if (erroRows) return fail("internal_error", erroRows.message, 500, { requestId });
-    const linhas = (rows ?? []).map((linha) =>
-      porToken && semFicha(linha)
-        ? { ...linha, raw_data: null, normalized_data: null }
-        : linha,
-    );
+    const linhas = porToken ? (rows ?? []).map(linhaParaOToken) : (rows ?? []);
     return ok(
       { batch, rows: linhas },
       {

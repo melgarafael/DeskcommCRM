@@ -8,6 +8,634 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [1.178.0] — 2026-12-28
+
+### Adicionado
+
+- **Indicações — marcar a comissão como paga e ver o histórico do que já foi repassado** A aba **Indicações** da cobrança ganhou o registro do repasse: para cada
+  indicadora, o revendedor marca um mês e uma moeda como pagos, com valor e data,
+  e o painel passa a separar o que está **a pagar neste mês** do que já foi
+  **pago neste mês**, com o histórico e o total já repassado por indicadora.
+  Marcar o mesmo mês na mesma moeda duas vezes não duplica (chave única por
+  indicadora, competência e moeda). Um lançamento errado recebe estorno auditado
+  sem apagar a linha original, e o histórico continua visível depois que a
+  empresa indicadora é excluída (o nome dela fica guardado na linha). O pagamento
+  continua fora do sistema: a tela só guarda o que já foi repassado.
+
+  Contribuição de @webtecnica (#6546, a partir da #6464).
+
+- **Configure as colunas do funil descrevendo sua operação** Na configuração inicial do funil, administradores da empresa podem descrever o processo comercial ao assistente do CRM. Ele pode pedir um detalhe e propor colunas para revisão. A confirmação usa a mesma gravação do editor manual. Quando falta uma credencial, é possível conectar a IA da empresa no próprio passo ou seguir manualmente.
+
+  Contribuição de @micaelecamily8-cyber (#7160).
+
+- **Dá para criar uma tag com nome e cor antes de usá-la** Em **Configurações › Tags**, o botão **Nova tag** cria a etiqueta antes do primeiro uso: escreva o nome (até 40 caracteres), escolha a cor da paleta e confirme. A tag entra no vocabulário da empresa com a cor escolhida. Enquanto ninguém a usa, ela só aparece nas sugestões do contato e da conversa quando a pessoa começa a digitar o nome. Se o nome já existe, em qualquer combinação de maiúsculas e minúsculas, a tela avisa e não muda nada; para trocar a cor de uma tag que já existe, continua valendo o botão "Cor" da lista. Como as outras ações da tela, criar é de gerente para cima. Nenhuma ação é necessária na atualização.
+
+  Contribuição de @webtecnica (#6689), a partir do pedido de @tec7alex na #5012.
+
+- **Negócio com «Faturar a: pessoa ou empresa», em módulo opcional desligado por padrão** O negócio passa a ter a escolha **Faturar a: o próprio contato ou uma empresa**.
+  Quando a compra é em nome de uma empresa, a ficha do negócio guarda a razão
+  social, o número fiscal e o endereço fiscal — com a opção de o endereço de
+  cobrança ser o mesmo da entrega ou um endereço separado.
+
+  A faturação do negócio entra como **módulo opcional da instalação**
+  (`faturacao_do_negocio`), **desligado por padrão** e ligado em Admin › Sistema.
+  Com o módulo desligado, a seção não aparece no diálogo do negócio nem no
+  dossiê, e a API recusa um corpo com campos `billing_*` sem gravar (422,
+  `module_disabled`). Os dados já gravados ficam guardados.
+
+  As chaves de tela são em português do Brasil: **Razão social**,
+  **Endereço fiscal** e **Endereço de cobrança igual ao de entrega**. Em organizações de
+  Portugal o número fiscal é validado pelo perfil do país (a mesma régua do
+  contato): um número inválido é recusado com mensagem clara, e o rótulo sai do
+  perfil (`NIPC` em Portugal, `CNPJ` no Brasil) — o catálogo pt-PT traz as formas
+  de Portugal (Firma, Morada fiscal, Morada de faturação igual à de entrega,
+  NIF/NIPC). Os dados fiscais da empresa ficam nas colunas `billing_*` de
+  `crm_leads` (migration 9807).
+
+  A anonimização LGPD do contato (`fn_lgpd_cascade_redact_contact`, migration
+  9808) passa a apagar também a razão social, o número fiscal e o endereço fiscal
+  do negócio faturado a uma empresa, nos mesmos negócios alcançados pelo passo 5
+  (os do `contact_id` e os ligados por `crm_lead_links`), como o passo 6 já faz
+  com o endereço de cobrança dos pedidos.
+
+  Levar o negócio para outro funil, pela tela ou por automação, leva junto os dados
+  de faturação (migration 9809), também com o módulo desligado.
+
+  Esta é a fatia 1 da issue #6420: o perfil do país no módulo Empresas e a ficha
+  cruzada pessoa ↔ empresa ficam para a fatia seguinte.
+
+  Contribuição de @webtecnica (#6561, a partir do pedido de @julioptdev na #6420).
+
+- **Interface disponível em ucraniano (Українська)** O ucraniano passa a aparecer no seletor de idioma, no perfil e na organização. Também é a opção 5 do menu de idioma do instalador, o terminal do `install.sh` fala ucraniano (opção 3 na primeira pergunta), e Kyiv entra na lista de fusos do primeiro acesso. Telas, datas e mensagens seguem o idioma escolhido; a frase que ainda não tiver tradução aparece em português.
+
+  Contribuição de @alikkis (#7094).
+
+- **O menu de atendimento sem IA pode ficar de fora de números escolhidos** Quem atende por mais de um número pode agora dizer em quais o menu de atendimento sem IA não sai. A lista `canais_sem_menu`, no bloco `menu_de_atendimento` das configurações da empresa, recebe os identificadores das conexões; nesses números a conversa segue o caminho normal, como se o menu estivesse desligado (por exemplo, direto para a fila do setor de entrada do número). Sem a lista, nada muda: o menu continua valendo em todos os números. Ainda não há tela para editar o menu.
+
+  Primeira contribuição de @tdressano (#7063, a partir da #7062). Boas-vindas!
+
+- **Responda às perguntas do assistente com suas palavras** Quando precisar de um detalhe para orientar você, o Assistente do CRM pode fazer uma pergunta e sugerir respostas. Você pode editar a sugestão ou escrever sua própria resposta antes de enviar.
+
+  Contribuição de @micaelecamily8-cyber (#7142).
+
+- **Reenviar o convite do dono pela página da empresa em /admin** O convite do dono vale 24 horas, e quem deixava vencer com a empresa ainda esperando o primeiro pagamento ficava sem saída: a Equipe não abre com a empresa suspensa. Agora a página da empresa em `/admin` tem o cartão "Convite do dono", que reenvia o convite sem reativar a empresa e permite corrigir o e-mail. Ao trocar o e-mail, os outros convites de administrador em aberto deixam de valer. O cartão some quando o dono assume. Relatado por @investiweb.
+
+  A partir do relato de @investiweb na #7208.
+
+- **Prepare uma tarefa pelo assistente do CRM** Na janela do assistente, descreva uma tarefa. Você pode revisar e editar os campos no formulário de tarefas antes de salvar. A janela consulta a tarefa gravada e informa quando a releitura está indisponível.
+
+  Contribuição de @micaelecamily8-cyber (#7142).
+
+### Alterado
+
+- **O editor do agente avisa quando o histórico lido pode deixar toda resposta mais lenta** Em IA › Agentes, quando "Mensagens anteriores que ele lê" chega ao gatilho do resumo automático da conversa (`COMPACTION_TRIGGER_MESSAGES`, 40 por padrão), o editor avisa que esse resumo pode rodar a cada resposta, com duas chamadas a mais ao modelo antes de responder. O número do aviso é o que a instalação usa. Nada muda no comportamento do agente.
+
+  Contribuição de @pynbox (#7117, a partir da #6845).
+
+- **A memória da IA é lida por gerente e administrador** O documento, o histórico de versões e as anotações de **IA › Memória**, e as sugestões de melhoria
+  do agente, são lidos por gerente e administrador, na tela, na API e no banco. O agente de IA segue usando a memória nos atendimentos.
+
+  Você não precisa fazer nada: a atualização aplica a regra sozinha.
+
+- **A proposta e o aviso dela seguem o negócio** A proposta ligada a um negócio é de quem enxerga o negócio, na tela, na Central e na notificação do
+  celular. A proposta sem negócio segue a conversa.
+
+  A pessoa encerra sem avisar o cliente o caso que espera pela equipe.
+
+  Você não precisa fazer nada: a atualização aplica a regra sozinha.
+
+- **O envio por SMTP recusa remetente mal escrito no `.env`** A biblioteca que envia e-mail por SMTP foi atualizada (nodemailer 11). Ela não conserta mais
+  endereço mal escrito: se `SMTP_FROM_EMAIL` tiver dois e-mails, ou um endereço sem `@`, o envio falha.
+
+  Só confira se você configurou o SMTP pelo `.env`. `SMTP_FROM_EMAIL` deve ter um único endereço,
+  como `nao-responda@seudominio.com`. O nome que aparece para quem recebe vai em `SMTP_FROM_NAME`:
+  escrito junto do endereço, como `Nome <email@dominio.com>`, o e-mail ainda sai, mas o nome aparece
+  errado. Quem configurou o SMTP pela tela não precisa fazer nada.
+
+- **Token de API não lê nem altera a pessoa do cadastro ligada a contato pessoal** No módulo **Empresas e pessoas**, a pessoa com algum contato marcado como pessoal segue a regra desse
+  contato: um token de API não a lê nem a altera. A pessoa sem contato ligado continua disponível. Você não
+  precisa fazer nada, e as telas não mudam.
+
+  Se você tem uma integração que usa a API com token, conte com estas respostas:
+
+  - **Pelo endereço**, em `/people/<id>`: `404 not_found`, igual a um id que não existe na empresa.
+  - **Na lista** `/people`: a pessoa não vem nem entra no total.
+  - **Na ficha da empresa**, em `/companies/<id>`: o vínculo dela não vem em `people`. Alterar esse vínculo em
+    `/company-people/<id>` responde `404`.
+  - **Com o id no corpo do pedido**, ao vincular uma pessoa a uma empresa ou ligar um contato a uma pessoa: a
+    mesma resposta de um id que não existe.
+  - **No quadro do funil**: o nome da empresa que viria do vínculo dessa pessoa não aparece no negócio.
+  - **Na importação**, em `/imports/<id>`: a linha sem contato ligado vem com `raw_data` nulo. Nela,
+    `normalized_data` vem só quando a linha é só de empresa, sem nome de pessoa, telefone nem e-mail.
+
+  A importação continua reconhecendo os contatos que já existem, inclusive os pessoais, para não criar um
+  repetido.
+
+### Corrigido
+
+- **O menu de atendimento preserva as outras informações da conversa** Enquanto o menu repete as opções, você pode assumir a conversa e depois ligar
+  “IA com o dono”. Quando o menu termina de salvar, o modo continua ligado.
+  Ao salvar o andamento ou desfazer a espera depois de uma falha no envio, o menu agora
+  altera só o próprio registro. Assim, também evita trazer de volta dados apagados por
+  uma anonimização durante o envio.
+
+  Contribuição de @yunshu0909 (#7121, a partir da #6122).
+
+- **O rascunho da Ouvidoria preserva as outras configurações da conversa** Salvar ou descartar um rascunho da Ouvidoria preserva alterações feitas no
+  Inbox durante o atendimento, como ligar o modo “IA com o dono”.
+
+  Contribuição de @samirhvbr (#7175, a partir da #6122).
+
+- **Leitores de tela anunciam os controles de regras e da equipe no idioma do painel** Em inglês, espanhol e francês, quem usa leitor de tela ouve no idioma escolhido qual regra vai editar ou remover e de quem são os controles de capacidade e disponibilidade na tela de atendimento da equipe.
+
+  Contribuição de @volkan-creator (#7165, a partir da #6630).
+
+- **A lista de agentes mostra quando o agente de voz está no ar** Em IA → Agentes, o agente de voz ativo aparece como Publicado. Você pode pausar e retomar o atendimento pelo menu da lista, sem precisar publicar uma versão.
+
+  Contribuição de @samirhvbr (#7083, a partir da #6858).
+
+- **O erro 500 que vem do banco agora diz a causa no log** Quando uma tela recebia erro 500 porque o banco estava atrás da versão do app (a migration da versão não tinha sido aplicada), o log só dizia «api: resposta de erro sem log da rota». Agora a mesma linha traz o erro do banco, por exemplo a coluna que falta, e a dica: re-aplicar o `supabase/baseline.sql`, como o `update.sh` faz, ou instalar o módulo. A Central de avisos, o caso da issue, já entrega a causa. A tela e a resposta da API não mudam.
+
+  Contribuição de @pynbox (#7116, a partir da #6861).
+
+- **Ações em lote do funil em inglês usam texto em inglês** No Funil com o painel em inglês, as três frases da barra de ações em lote («Outro funil…», «Excluir 1 {item}?» e «Excluir {n} selecionados?») apareciam em português por falta das entradas no catálogo `en.json`. Foram adicionadas as três traduções, mantendo os placeholders `{item}` e `{n}`.
+
+  Contribuição de @P-r-e-m-i-u-m (#7088, a partir da #7027).
+
+- **Avisos de mensagem apagada e de arquivo ausente no Inbox em inglês** Adicionadas ao catálogo em inglês (`en.json`) as quatro frases exibidas no balão de mensagem do Inbox para mensagem apagada e arquivo ausente ou em download (#7028).
+
+  Primeira contribuição de @tuandinh0801 (#7086, a partir da #7028). Boas-vindas!
+
+- **Ícones de Automações e Respostas rápidas mostram o nome ao passar o mouse** Nos cartões de **Webhooks › Automações** (designer, editar, duplicar e excluir) e nos itens de **Respostas rápidas** (editar e excluir), os botões só com ícone agora mostram o nome ao passar o mouse, no idioma do painel. «Duplicar automação» ganhou a tradução em inglês.
+
+  Contribuição de @yashnimde-ship-it (#7075, a partir da #7030).
+
+- **A visão de Mês da Agenda mostra os horários de serviços com muitos horários** Na Agenda, a visão de Mês passa a carregar os horários de um serviço que tem mais de 500 no período. Antes, a consulta era recusada por passar do limite.
+
+  Contribuição de @tadatrolai (#7120, a partir da #7048).
+
+- **O Quadro da Agenda não diz mais que falhou por causa de quem ainda não tem disponibilidade** Bastava um profissional sem disponibilidade cadastrada para o Quadro avisar «Não consegui carregar os horários», mesmo com os horários dos outros carregados. Agora essa pessoa aparece sem horários livres, sem o aviso de erro. Na visão de uma pessoa só, a Agenda diz que a jornada ainda não foi publicada.
+
+  Contribuição de @PatrikPavlin (#7107, a partir da #7069).
+
+- **Desconectar a Nuvemshop apaga o token da loja** Ao desconectar a Nuvemshop pela tela, o token de acesso guardado agora é apagado e, antes disso, o sistema tenta remover da loja os webhooks que a conexão registrou. Se a remoção dos webhooks falhar, a desconexão segue, e reconectar registra os webhooks de novo.
+
+  Contribuição de @tadatrolai (#7093, a partir da #7070).
+
+- **A linha de carregamento do topo não fica mais acesa depois de baixar um arquivo** Ao baixar um arquivo ou abrir a conversa pelo card do funil, a linha fina do topo acendia e só apagava quando você trocava de tela. Agora ela só aparece quando a tela vai mesmo mudar.
+
+  Contribuição de @PatrikPavlin (#7106, a partir do relato de @hudson-souza-mkt na #7071).
+
+- **O X dos avisos no celular ganha área de toque de 44 px sem crescer o desenho** No celular, o botão de fechar dos avisos (sonner) continuava com 20×20 porque a regra do `globals.css` perdia de especificidade para a folha da biblioteca. Agora o X e o botão de ação ampliam só a área que recebe o toque com `::after`, mantendo o tamanho visível; o corte segue em `largura < 64rem`.
+
+  Contribuição de @lx3133584 (#7147, a partir do relato de @hudson-souza-mkt na #7073).
+
+- **No celular, o botão de editar horário da equipe volta ao tamanho certo** Em Equipe › Atendimento, no celular, o botão do relógio ficava estreito demais para o toque quando a pessoa já tinha jornada publicada. Agora ele mantém a largura.
+
+  Contribuição de @jay23606 (#7140, a partir da #7074).
+
+- **Na Auditoria, clicar no nome de um filtro leva ao campo** Em Auditoria, os nomes "Ação contém", "Tipo de recurso", "De" e "Até" agora
+  estão ligados aos seus campos: clicar no nome põe o cursor no filtro, e o leitor
+  de tela anuncia o campo pelo nome. O que cada filtro busca continua igual.
+
+  Primeira contribuição de @kaz004 (#7108, a partir da #7090). Boas-vindas!
+
+- **O script que cria o dono aceita todos os idiomas do CRM** Quem cria a primeira organização pelo `scripts/bootstrap-owner.ts` com `APP_LOCALE=en` ou `APP_LOCALE=fr` recebia a organização em português. Agora o script aceita os mesmos idiomas do seletor do CRM, e um valor desconhecido continua virando português do Brasil. A instalação pelo kit da VPS não usa esse script, e organizações que já existem não mudam.
+
+  Contribuição de @tadatrolai (#7124, a partir da #7103).
+
+- **WhatsApp oficial passa a informar a conta de mensagens da sessão ao enviar** Quando o mesmo número do WhatsApp está vinculado a mais de uma conta de mensagens, a Graph API pode recusar o envio com erro `meta_10` ou cobrar na conta errada. Os envios oficiais de texto, mídia, reação e modelo agora incluem a conta de mensagens (`messaging_account_id`) gravada na sessão, deixando a seleção explícita.
+
+  Quem tem uma única conta no número não nota mudança; sessões legadas sem o identificador continuam enviando sem o campo. Se o número migrou de conta depois de conectado, reconecte o canal para gravar a conta atual.
+
+  Contribuição de @lx3133584 (#7162, a partir do pedido de @cleitonmacedosp na #7110).
+
+- **Em Conexões, clicar no nome de um campo de "Novo número" leva ao campo** Em Conexões, na janela "Novo número", os nomes "Número (E.164)", "Rótulo
+  (opcional)", "Modo de atendimento" e "Agente de voz" agora estão ligados aos
+  seus campos: clicar no nome leva ao campo, e o leitor de tela anuncia o campo
+  pelo nome. O cadastro do número continua igual.
+
+  Contribuição de @kaz004 (#7141, a partir da #7136).
+
+- **Follow-up espera o número voltar em vez de desistir** Com o número desconectado por mais de umas 11 horas, ou novo e ainda não
+  liberado, as retomadas que esperavam para sair eram encerradas como se o
+  sistema tivesse parado, e a mensagem se perdia. Agora elas esperam o número
+  voltar e saem uma vez, no intervalo de sempre. E o follow-up que termina antes
+  disso, porque a pessoa respondeu ou pediu para parar, não deixa mais envio
+  esquecido na fila. Nada a fazer do seu lado.
+
+  A partir do relato e da medição de @rohecher na #7201.
+
+- **A retomada de um lembrete ao dono da agenda evita envios em dobro** Se o envio de um lembrete ao dono da agenda ficasse para depois, duas rodadas simultâneas do agendador podiam tentar enviar o mesmo aviso. Agora só uma rodada pode retomar cada lembrete pendente.
+
+  Contribuição de @samirhvbr (#7078).
+
+- **O aviso de proposta no WhatsApp vai ao responsável pelo negócio dela** Com o **Aviso no WhatsApp** configurado para avisar o responsável, a proposta ligada a um negócio avisa
+  quem responde por aquele negócio. Se ele não tem responsável, ou se a pessoa não cadastrou o WhatsApp, o
+  aviso vai ao número da empresa. A proposta sem negócio segue avisando quem está com a conversa.
+
+  A proposta de um contato marcado como pessoal não gera aviso no WhatsApp: ela fica na Central.
+
+- **Sincronização automática respeita a troca da fonte do catálogo** Se você alterar ou desativar a fonte enquanto o sistema baixa o catálogo, os produtos daquele arquivo deixam de ser aplicados. O resultado atrasado também não substitui o resumo nem os avisos da nova configuração.
+
+  Contribuição de @samirhvbr (#7172).
+
+- **Quando o código do WhatsApp vence, a tela diz isso e gera outro** O código para conectar vale menos de 3 minutos. Quando ele vencia, o primeiro acesso dizia que o serviço de WhatsApp não tinha respondido, e Conexões dizia que o número tinha sido desvinculado, com um botão que dava erro. Agora as duas telas dizem que o código venceu e geram outro ali mesmo, com o telefone que a pessoa já tinha escrito.
+
+  Contribuição de @jmpo (#7190).
+
+- **Comandas preservam o item e o motivo do estorno após falha ao salvar** Se a inclusão de um item ou um estorno falhar, os dados digitados ficam no formulário para nova tentativa. Uma gravação confirmada limpa o que foi enviado e preserva as mudanças digitadas enquanto a resposta estava pendente.
+
+  Contribuição de @samirhvbr (#7077).
+
+- **Conversas e vendas distingue negócios comerciais no relatório** Negócios marcados como não comerciais deixam de entrar nas contagens de negociação, conversão e vendas em Análise › Conversas e vendas, inclusive no CSV. A conversa e o contato continuam no relatório.
+
+  Contribuição de @samirhvbr (#7179).
+
+- **O dono convidado entra na empresa que ainda espera o primeiro pagamento** Ao criar uma empresa com plano sem teste grátis, o dono convidado via "convite vencido ou revogado" e não conseguia entrar para pagar. Agora ele aceita o convite e vai direto para a tela de pagamento; o CRM continua bloqueado até o pagamento ser confirmado. Quem é recusado porque a empresa está suspensa passa a ler esse motivo, em vez de ser orientado a pedir um novo link. Relatado por @investiweb.
+
+  A partir do relato de @investiweb na #7208.
+
+- **Uma sincronização antiga não restaura a fonte anterior do catálogo** Ao trocar, desativar ou remover uma fonte do catálogo, o trabalho pendente da configuração anterior é descartado. Uma sincronização que já começou não substitui a configuração, o resultado ou o aviso de uma leitura mais recente.
+
+  Contribuição de @samirhvbr (#7079).
+
+- **No celular, o compromisso da agenda mostra primeiro o que importa** Ao abrir um compromisso pelo celular, a tela agora usa a largura inteira e começa pelo horário, pela situação e pelos botões para abrir a conversa e o contato. Se a sincronização com o Google travar, o aviso sobe para o alto; quando falta escolher a agenda de destino, ele traz o botão que leva até a configuração, e o cartão do Meet deixa de dizer que o link está sendo criado. O botão de fechar também não cobre mais o título, nem aqui nem nas outras gavetas e janelas. A nova ordem do compromisso vale também no computador.
+
+  Contribuição de @seax-trophy (#7111).
+
+- **Relatórios do dia dá acesso ao histórico mais antigo** Em Operação › Relatórios do dia, use Próxima página para abrir relatórios anteriores aos 120 mais recentes. O histórico continua ordenado por dia.
+
+  Contribuição de @samirhvbr (#7180).
+
+- **Honorários mantém os dados do contrato quando a gravação falha** Se o cadastro de um contrato falhar, por exemplo por um ID de negócio inválido, você pode corrigir o campo e tentar de novo sem redigitar o valor e os percentuais. Os campos ficam bloqueados durante o envio e só são limpos depois da confirmação.
+
+  Contribuição de @samirhvbr (#7076).
+
+- **Com o painel em inglês, os avisos de falha no pareamento da chamada de voz aparecem em inglês** Em Conexões, o título do aviso de falha no pareamento da chamada de voz e as quatro explicações do motivo agora aparecem em inglês para quem usa a tela em EN (#7139).
+
+  Contribuição de @Sultanast01 (#7146, a partir da #7139).
+
+- **A prévia da importação corresponde ao arquivo escolhido** Em Importações, a escolha do arquivo aguarda o fim da conferência ou da importação em andamento. Assim, a prévia de um arquivo não pode ser usada para confirmar outro. Se houver falha de conexão ou a resposta não puder ser lida, a tela avisa e libera o botão para tentar novamente.
+
+  Contribuição de @samirhvbr (#7221).
+
+- **As contagens das abas do Inbox deixam de ficar lentas quando o volume de conversas cresce** Com algumas centenas de conversas ou mais, o Postgres passava a compilar a
+  consulta das contagens (JIT) a cada chamada, e a compilação demorava mais do que
+  a contagem. Agora essa função roda sem JIT. Num banco de teste com 3 mil
+  conversas, a chamada caiu de cerca de 1,2 s para 0,07 s. Os números das abas não
+  mudam. A correção chega com a atualização do banco, sem nada para configurar.
+
+- **A mensalidade acompanha o negócio que a automação ou o roteador leva para outro funil** Quando uma automação disparada pelo contato ou o roteador de intenção levava um negócio aberto para outro funil, o negócio novo nascia sem o valor recorrente, a periodicidade e a duração. Agora os três vão junto. Negócios que já trocaram de funil não são alterados.
+
+- **Desconectar a Nuvemshop não trava nem derruba uma reconexão** Ao desconectar a Nuvemshop, a remoção dos webhooks da loja agora leva no máximo 10 segundos no total; passado esse prazo, a desconexão segue. E se alguém reconectar a loja nesse intervalo, a conexão nova é mantida e a tela avisa.
+
+  Você não precisa fazer nada.
+
+  Construído sobre o trabalho de @tadatrolai (#7093).
+
+- **Todos os alertas recebidos podem ser abertos no painel da plataforma** A lista de alertas do painel da plataforma agora permite rolar até todos os itens recebidos e abrir o destino de cada um. Antes, os alertas após o décimo apareciam só como uma contagem.
+
+  Contribuição de @samirhvbr (#7177).
+
+- **Painel da plataforma conta a fila inteira de cada organização** No painel administrativo, o alerta de mais de 50 conversas pendentes agora considera todas as conversas de cada organização. Antes, uma fila grande podia aparecer com um número menor ou ficar sem aviso se outras filas ocupassem o limite de leitura.
+
+  Contribuição de @samirhvbr (#7178).
+
+- **O Painel de vendas chama ganhos sobre fechados de "Taxa de fechamento"** O cartão que antes se chamava "Conversão" no Painel de vendas calcula negócios ganhos
+  divididos por ganhos mais perdidos no período, e não a conversão do funil. Agora o
+  cartão se chama "Taxa de fechamento", para não ser confundido com a outra conta. O
+  texto da página Vendas e a descrição dela no menu e no ⌘K também passaram a dizer
+  "taxa de fechamento". O número e o campo `conversao` da API continuam os mesmos.
+
+  Em espanhol, a taxa do Google Ads, que antes também aparecia como "Tasa de cierre", passa a se chamar
+  "Tasa de éxito", para não ser confundida com esta.
+
+- **A previsão do funil não soma mais negócio marcado como não comercial** Um negócio marcado como não comercial (golpe, spam) continuava somado na Previsão, em Desempenho, como se fosse venda a caminho. Agora ele fica fora da quantidade e dos valores, como já ficava no funil e no Radar. Se a marcação for desfeita, ele volta. A API e o assistente conectado por MCP leem a mesma conta. O número pode diminuir em quem tem negócios marcados.
+
+  Contribuição de @davidcelekli (#7118).
+
+- **Enviar uma proposta não troca o valor de um negócio em outra moeda** Num negócio em dólar de US$ 1.000,00, enviar uma proposta de R$ 5.500,00 fazia o
+  negócio passar a mostrar US$ 5.500,00. Agora o valor do negócio fica como estava,
+  e a linha "Proposta enviada" da linha do tempo diz em que moeda está cada um.
+  Nada é convertido. Quando a moeda é a mesma, o total da proposta continua virando
+  o valor do negócio. Negócio em real numa empresa de outra moeda também segue como
+  antes, porque real é a moeda que o sistema grava quando ninguém escolhe. Valores
+  já gravados não são corrigidos.
+
+  Contribuição de @davidcelekli (#7114).
+
+- **Os avisos das propostas aparecem em inglês** Com a interface em inglês, os avisos ao criar, editar, revisar ou enviar uma proposta também aparecem em inglês. Antes, mensagens como a de que o negócio já tinha um rascunho aberto ainda saíam em português.
+
+  Contribuição de @volkan-creator (#7181).
+
+- **O selo Esfriando considera o funil aberto no Kanban** Negócios em risco voltam a receber o selo mesmo quando outros funis têm muitos negócios parados. O quadro verifica até 500 negócios abertos do funil atual, incluindo os que ficaram além dos primeiros 50 do Radar geral.
+
+  Contribuição de @samirhvbr (#7174).
+
+- **Os erros de Configurações › Tags aparecem em inglês** Com a tela em inglês, quatro mensagens de erro de Configurações › Tags ainda saíam em português. Agora saem em inglês.
+
+  Primeira contribuição de @Pranav5543 (#7127, a partir da #7092). Boas-vindas!
+
+- **A tela de senha mostra o mínimo certo, de 12 caracteres** Ao criar a conta, redefinir ou trocar a senha, a lista de requisitos dizia "8 ou mais
+  caracteres", mas o sistema já exigia 12. Agora o texto e a barra de força seguem o mesmo mínimo.
+
+  Você não precisa fazer nada. A regra da senha não mudou, e as senhas atuais continuam valendo.
+
+  Contribuição de @strnchn (#7101).
+
+- **Frases que faltavam em ucraniano** As frases que ainda apareciam em português para quem usa o CRM em ucraniano, como as do programa de indicação e as de consulta de pacientes, agora estão traduzidas. As instruções de resposta ao aviso de caso voltam a mostrar RESPONDER e PERGUNTAR, que são as palavras que o sistema reconhece.
+
+  Contribuição de @alikkis (#7126).
+
+- **Gráficos de Uso e orçamento seguem o idioma do painel** Com o painel em inglês, os gráficos de "Uso e orçamento" mostravam os números no
+  formato brasileiro: a dica de tokens saía «1.234.567» e a de tempo, «17,6 s».
+  Agora os três cantos que faltavam seguem o idioma do painel — «1,234,567» e
+  «17.6 s» em inglês, tudo como antes em português. Nada a fazer do seu lado.
+
+  Contribuição de @tadatrolai (#7053, a partir da #7033).
+
+## [1.177.0] — 2026-12-24
+
+### ⚠️ Requer atenção
+
+- **Configurar o assistente de IA com token pede a permissão de configuração, pelo MCP e pela API** Um aplicativo ou uma integração com token de administrador sem as permissões
+  de configuração (Claude Code, Codex, uma automação, um sistema que chama a API)
+  deixa de alcançar, pelo MCP: ler as instruções e os turnos do assistente, salvar
+  rascunho, testar, publicar e voltar a uma versão anterior, ler e anotar os
+  aprendizados da empresa, listar os materiais e listar as sugestões de melhoria.
+  E, pela API: listar as versões, criar assistente e criar rascunho; a lista de
+  assistentes segue respondendo, sem o texto das instruções. Crie um token novo
+  para ele. Em Configurações, na seção Dados e acesso, abra API Tokens e clique em
+  Criar token. Marque `mcp:read` e `mcp:write` (ler e agir no CRM), `role:admin`
+  (tratar o token como administrador) e as duas permissões de configuração:
+  `config:read` (ler a configuração do agente de IA) e `config:write` (editar,
+  testar e publicar o agente de IA). Troque o token no aplicativo e, na mesma
+  tela, clique em Revogar na linha do token antigo.
+
+  Um token de gerente, um token criado sem papel e a chave que a instalação
+  entrega a um sistema parceiro ao criar uma organização deixam, pelo MCP, de ler os
+  aprendizados da empresa e de listar os materiais e as sugestões de melhoria; o
+  token de gerente deixa também de anotar aprendizados. Pela API, o token de
+  gerente deixa de listar as versões de um assistente, e a lista de assistentes
+  passa a vir para ele sem o texto das instruções. O caminho é um token de
+  administrador com as permissões de configuração, criado como acima.
+
+  Enquanto o aplicativo usar o token antigo, essas chamadas respondem "Token
+  missing required scope", com o nome da permissão que falta. O token de gerente
+  ou sem papel que já tinha `config:read` ou `config:write` recebe "Role 'manager'
+  insufficient (required: 'admin').", com `agent` no lugar de `manager` no token
+  sem papel. O token antigo
+  segue valendo para todo o resto.
+
+  Um módulo conectado com a área de agentes de IA deixa de listar as versões de
+  um assistente pela API, e a lista de assistentes passa a vir para ele sem o
+  texto das instruções: o token de módulo não leva permissão de configuração nem
+  papel de administrador.
+
+  O ChatGPT ou o Claude conectado pelo botão de autorização continua lendo e
+  operando o CRM por ali, e ninguém precisa reconectar. Conectado por um
+  administrador, ele lê as instruções e os turnos do assistente, os aprendizados,
+  os materiais e as sugestões de melhoria e, com "Ler e alterar", salva rascunho
+  e testa. Publicar e voltar a uma versão anterior são feitos na tela Agentes
+  (menu Agente de IA), e anotar aprendizado, na tela Memória (Agente de IA › Ver
+  tudo em IA); ou por um aplicativo que se conecta com token de administrador e
+  as permissões de configuração, como o Claude Code, o Codex ou o Gemini CLI.
+
+  Quem usa o CRM só pela tela não precisa fazer nada.
+
+### Adicionado
+
+- **Modo TV no Desempenho — meta do mês por loja, ranking e o dia de hoje** O Desempenho ganhou um modo TV em tela cheia (`/app/metrics?modo=tv`), aberto
+  pelo link «Abrir modo TV» no cabeçalho, pensado para ficar numa TV dentro da
+  loja: atualizado sozinho a cada 20 segundos e legível por quem entra com o
+  papel «Somente leitura», sem nenhum botão de ação. A tela é a mesma do
+  Desempenho — não há página nova — e a meta do mês por loja usa as contas do
+  painel «Meta do mês»: a mesma leitura e a mesma projeção até o fim do mês.
+
+  A meta de cada loja (setor) é a soma das metas dos vendedores dela; quando a
+  empresa ainda não separou setores, a empresa inteira aparece como uma loja só,
+  e vendedor com meta fora de setor aparece em «Sem loja». Pessoa em mais de um
+  setor conta em um só — o primeiro por nome — para não somar em dobro. A TV
+  mostra ainda o ranking de vendas do mês e a faixa «Hoje» com leads novos, leads
+  passados pela IA, visitas, propostas e vendas. Os dados são sempre os da
+  organização da sessão.
+
+  Contribuição de @webtecnica (#6548, a partir do pedido de @rglucchini-ai na #6429).
+
+- **Guia para trocar o texto de base antigo que faz o agente se dizer "assistente virtual"** Quem instalou antes da v1.22.0 continua com o texto de base antigo, que manda o agente se apresentar como "assistente virtual" mesmo com outra instrução na tela. O guia `docs/runbooks/trocar-texto-de-base-antigo.md` mostra como ver qual texto está gravado, publicar o novo e voltar atrás. Nada é trocado sozinho: quem opera a instalação decide.
+
+- **O relatório do funil para a IA passa a dar a taxa de conversão do funil inteiro** Quem opera a instalação não precisa fazer nada.
+
+  Quem conecta um aplicativo de IA ao CRM (pelo servidor MCP) e pergunta "qual foi a taxa de conversão do meu funil no mês passado?" passa a receber um número só, sempre com a mesma conta: dos negócios criados no período, quantos estão ganhos hoje. A ferramenta `crm_get_funnel_report` devolve esse número no campo `taxa_do_funil`, com os negócios criados, os ganhos e a taxa. Quando o pedido não escolhe um funil, vem também a linha de cada funil.
+
+  Antes, o relatório dava só a taxa de cada passagem entre etapas, e a IA montava a do funil inteiro por conta própria: numa prova, a mesma pergunta sobre os mesmos dados recebeu 50% numa resposta e 25% em outra.
+
+  Como ler o número:
+
+  - O negócio criado no período e ainda aberto entra na conta e pode virar ganho depois. Um período recente tende a mostrar taxa menor, e a taxa de um mês passado pode subir se você perguntar de novo mais tarde.
+  - Negócio criado antes do período fica fora, mesmo que tenha sido ganho dentro dele. Negócio marcado como não comercial também fica fora.
+  - Negócio levado para outro funil conta uma vez, no funil para onde foi, com a data em que foi levado. Se a troca foi registrada com um motivo de perda (preço, por exemplo), o relatório de Perdas conta essa perda, e a taxa do funil não.
+  - Uma nova tentativa em outro funil, a partir de um negócio já perdido ou ganho, não é troca: o negócio encerrado continua contando no funil e no mês em que foi criado (a perda, como no relatório de Perdas), e a nova tentativa conta como negócio novo.
+  - Se o negócio levado para outro funil for reaberto no funil de onde saiu, ele volta a contar lá, e continua contando no funil para onde foi.
+  - Período sem nenhum negócio criado sai sem taxa, e não como zero.
+  - "Ganho" é o negócio fechado como ganho, com o nome que o seu funil dá a isso ("Pago", por exemplo).
+  - Quando o período pedido tem mais de 5.000 negócios criados, a taxa não sai pela metade: a IA recebe o aviso para pedir um período menor.
+
+  A tela Análise não mudou.
+
+### Alterado
+
+- **Configurar o assistente de IA com token pede a permissão de configuração, pelo MCP e pela API** Pelo MCP, ler as instruções e os turnos de um assistente, salvar rascunho,
+  testar, publicar e voltar a uma versão anterior pedem do token o papel de
+  administrador e a permissão de configuração: `config:read` para ler e
+  `config:write` para alterar. Ler e anotar os aprendizados da empresa, listar os
+  materiais e listar as sugestões de melhoria pedem o mesmo. Cada uma dessas
+  ferramentas pede o escopo e o papel que a rota da API de mesmo efeito pede, na
+  mesma ordem (primeiro o escopo, depois o papel), e pede também a permissão de
+  MCP de sempre (`mcp:read` ou `mcp:write`). Voltar a uma versão anterior não tem
+  rota própria na API e pede o mesmo que publicar. A lista de assistentes do MCP
+  (`crm_list_ai_agents`), que traz nome, canal e versões sem o texto das
+  instruções, pede `mcp:read` e papel de administrador.
+
+  O ChatGPT ou o Claude conectado pelo botão de autorização, por um
+  administrador, lê essas mesmas informações com "Somente ler" e, com "Ler e
+  alterar", salva rascunho e testa. Publicar, voltar a uma versão anterior e
+  anotar aprendizado não são feitos por essa conexão. Com "Ler e alterar", a
+  resposta diz em qual tela a pessoa faz; com "Somente ler", a resposta é
+  "Token missing required scope 'mcp:write'.". A tela de autorizar diz, em cada opção, o que a conexão alcança
+  no assistente.
+
+  Pela API, listar as versões de um assistente
+  (`GET /api/v1/ai/agents/{id}/versions`), criar um assistente
+  (`POST /api/v1/ai/agents`) e criar um rascunho
+  (`POST /api/v1/ai/agents/{id}/versions`) passam a pedir do token a mesma dupla:
+  `config:read` e papel de administrador para listar as versões, `config:write` e
+  papel de administrador para criar. Listar os assistentes
+  (`GET /api/v1/ai/agents`) segue pedindo `mcp:read` e papel de gerente, e o
+  texto das instruções de cada assistente (`system_prompt`) vem para o token com
+  `config:read` e papel de administrador; para os demais tokens o item vem sem
+  esse campo. Criar token com o escopo `aud:mcp`, que identifica a conexão por
+  autorização, responde 422.
+
+  Quem usa o CRM pela tela, com a própria conta, segue com o papel que já tem. O
+  assistente que atende os clientes continua lendo e anotando aprendizados como
+  antes, e `crm_get_guide` informa em `seu_token.configura` o que o token
+  alcança: ler (`le`), salvar rascunho e testar (`altera`) e publicar, voltar a
+  uma versão anterior e anotar aprendizado (`publica`).
+
+- **Token de API não lê nem altera contato marcado como pessoal** Contato marcado como pessoal é lido só pela pessoa que o marcou, e um token de API não é uma pessoa.
+  A regra vale para a ficha do contato e, nos pontos listados abaixo, para o que está ligado a ela.
+  Você não precisa fazer nada, e as telas não mudam.
+
+  Se você tem uma integração que usa a API com token, conte com estas respostas:
+
+  - **Pelo endereço**, como `/contacts/<id>`, `/leads/<id>`, `/proposals/<id>` ou `/tasks/<id>` e o que
+    vem depois deles: `404 not_found`, igual a um id que não existe na empresa. Isso inclui o
+    `PATCH /leads/<id>` e as consultas ligadas a um contato, como `/contacts/<id>/compras` e
+    `/contacts/<id>/proposals`, que com id inexistente respondem `404`, e não uma lista vazia.
+    Alterar, apagar ou decidir uma proposta que não existe também responde `404`.
+  - **Nas listas** de contatos, conversas, negócios, propostas, tarefas, demandas, retornos, compromissos,
+    comandas, atividades, reservas, fichas de módulo, retomadas de negócio, destinatários de campanha e
+    contratos de honorários: a linha não vem. `GET /contacts?pessoais=true` devolve uma lista vazia.
+    Em algumas delas a página pode vir com menos linhas do que o limite pedido, ou até vazia: siga pelo
+    cursor ou pelo total, não pelo tamanho da página. A reserva sem contato ligado vem com `observacoes` nulo.
+  - **Nos contratos de honorários**: as parcelas do contrato de um negócio de contato pessoal respondem `404`.
+  - **Na lista de exclusão de campanhas**: a linha de um contato pessoal não vem, e criar ou apagar uma
+    responde `404`. A linha que não aponta para nenhum contato vem com `reason` nulo.
+  - **Com o id no corpo do pedido**, ao juntar contatos, dispensar uma duplicata, marcar compromisso (pelo
+    contato ou pela conversa), abrir conversa, criar tarefa ou proposta e testar um agente: a mesma
+    resposta de um id que não existe. Criar negócio, enviar mensagem e abrir conversa pelo telefone desse
+    contato respondem `403`, com o texto "Contato marcado como pessoal.".
+  - **No histórico de uma conversa**, em `/conversations/<id>/messages`: `404 not_found`, igual a uma
+    conversa que não existe.
+  - **No saldo de fidelidade**: saldo zero e extrato vazio, igual a um contato sem movimento.
+  - **Na auditoria**: a linha ligada a um desses contatos continua na lista, com `metadata` nulo. Também sai
+    com `metadata` nulo a linha que não permite saber a que contato pertence, como a de um negócio apagado.
+  - **Na importação**: a prévia responde `ja_existe` sem o nome do contato nem o de quem o atende. A linha
+    ligada a contato pessoal não vem em `/imports/<id>` nem entra nas contagens, ali e na lista `/imports`.
+    A linha com telefone ou e-mail e sem contato ligado, como a que ficou de fora por já existir um contato ou
+    a de um contato apagado, vem com `raw_data` e `normalized_data` nulos. Acrescentar etiquetas pela
+    planilha não altera a ficha pessoal: ela conta como duplicada pulada.
+  - **Nas execuções de automação e da IA**: a execução ligada a um contato pessoal não vem. Isso inclui as
+    execuções de um agente, o registro de cada resposta e as decisões do roteador. A execução de automação que
+    não permite saber a que contato pertence, como a de um contato apagado, vem com `actions_result` e `error`
+    nulos. O registro de resposta e a decisão do roteador de contato ou conversa apagados não vêm.
+  - **No relatório de faturamento**: o contato pessoal não aparece em `por_cliente`. Os totais são os da empresa.
+  - **No andamento da importação do histórico de um número**: `erro` traz só o código do erro, ou a
+    palavra `erro` quando não há código. O estado interno da rodada (`cursor`) não sai na
+    resposta, com token ou não.
+  - **Ao desligar um contato pessoal de um negócio**: `removido: false`, igual a um contato sem vínculo.
+  - **Nas métricas** lidas por token: algumas contagens deixam de fora o que é de contato pessoal e podem
+    ficar abaixo do número da tela.
+
+  Marcar e desmarcar um contato como pessoal funciona pela API. Ao marcar um contato que já é pessoal, a
+  resposta traz só `id` e `is_personal`. A importação reconhece o contato pessoal e não cria outro igual,
+  e o compromisso dele ocupa a agenda no cálculo de horários livres.
+
+  O agente de IA recebe a mesma resposta de compromisso inexistente ao remarcar ou cancelar um
+  compromisso de contato pessoal.
+
+### Corrigido
+
+- **O administrador da instalação é levado a "Gerenciar organizações", não ao link que cria outra organização** Na instalação vazia, o administrador da plataforma sem organização selecionada via o aviso "Configure sua organização ou aceite um convite" com o link "Configurar minha organização", que abria `/get-started` e criava uma organização nova em vez de escolher a que já existe. Agora, para esse usuário, o aviso diz que ele não pertence a nenhuma organização e oferece o link "Gerenciar organizações" para `/admin/tenants` (o seletor do topo só lista os vínculos da pessoa e abriria vazio), e não oferece o link para `/get-started`. Para os demais usuários, a frase e o link continuam iguais.
+
+  Contribuição de @webtecnica (#6682, a partir da #6513), com os testes dos quatro hubs de @P-r-e-m-i-u-m (#6698).
+
+- **O modelo reserva se mantém ao reverter, duplicar e criar versão** Reverter para uma versão anterior, duplicar um assistente, aplicar uma proposta de melhoria e criar uma versão pela API mantêm o provedor e o modelo reserva. Antes os dois ficavam vazios. Num assistente sem versão publicada, o rascunho novo mantém a reserva da última versão.
+
+  Contribuição de @AbdAlrahmanAlQaroot (#7049, a partir da #7002).
+
+- **O modelo reserva do assistente continua no rascunho novo** Ao salvar uma alteração em um assistente sem rascunho em aberto, o rascunho criado mantém o provedor e o modelo reserva da versão publicada. Antes os dois ficavam vazios.
+
+  Primeira contribuição de @AbdAlrahmanAlQaroot (#7020, a partir da #7002). Boas-vindas!
+
+- **A tela diz o que a chave da Anthropic cobre, e o agente em Leitura direta não recebe mais um aviso falso** Quem cadastrava só a chave da Anthropic não descobria pela tela que a Busca por
+  assunto e os áudios do cliente ficavam de fora, nem que a Leitura direta dispensa
+  outra chave. Agora o cadastro da chave diz isso, e o cartão "Falta uma chave de
+  embedding", no Conhecimento, mostra onde ligar a Leitura direta.
+
+  Na tela do agente em Leitura direta, o aviso "ainda não foi preparado, o agente
+  não vai achar nada nele" deixou de aparecer para perguntas e respostas cadastradas
+  e para arquivo guardado, que o agente lê sem preparo. Ele continua para o que
+  esse modo não consegue ler, como o catálogo da loja ainda não indexado.
+
+- **Contador das instruções do agente segue o idioma do painel** Com o idioma em English, o contador das instruções do agente e o aviso de texto longo agora mostram os números com vírgula, como «20,500/20,000», em vez do formato brasileiro.
+
+  Contribuição de @yashnimde-ship-it (#7036, a partir da #7032).
+
+- **O agente confirma a consulta que acabou de marcar, mesmo quando também cancelou outra** Quando o agente marcava uma consulta e cancelava outra na mesma resposta (o caso de quem troca de profissional), a consulta ficava gravada na agenda, mas a confirmação ao cliente podia ser barrada pela conferência de promessas, e a conversa terminava sem resposta ou ia para a equipe. O mesmo acontecia quando ele citava outra consulta do cliente logo depois de marcar. Agora, terminadas as mudanças na agenda, a conferência lê as consultas já gravadas daquele cliente e reconhece a confirmação. Se alguma mudança falhar ou ficar em dúvida, ela continua tão rigorosa quanto antes.
+
+  Contribuição de @seax-trophy (#7047).
+
+- **Conversa e ficha pessoais são lidas só por quem as marcou** Entre as pessoas que entram no sistema, a conversa e a ficha de um contato marcado como pessoal são
+  lidas só por quem o marcou, em qualquer papel, inclusive o administrador da plataforma. Mensagens, notas, casos, propostas, telefones e
+  avisos da Central ligados a ele seguem a mesma regra, assim como as buscas, a leitura do CPF e a
+  junção de fichas, tanto para a ficha que fica quanto para a absorvida. A marca é gravada só pelos botões da ficha e da conversa
+  ou pela API do contato.
+
+  Quando alguém sai da equipe, os contatos pessoais dessa pessoa ficam sem dono e continuam marcados
+  como pessoais; a conversa só aparece para a equipe depois que a ficha é desmarcada, ou para o gerente
+  ou administrador que ficar com ela.
+
+  A ficha pessoal que ficou sem dono aparece em Contatos, no filtro "Pessoais", para gerente e
+  administrador. Na ficha, "Desmarcar pessoal" a devolve à equipe; quem quiser ficar com ela marca de
+  novo como pessoal, e isso fica registrado na auditoria. O pedido de anonimização de um titular é
+  atendido pelo administrador, inclusive quando a ficha é pessoal de outra pessoa da equipe.
+
+- **Erro da IA sem segredo, fonte de captação na própria organização e avisos lidos por janela** O motivo de uma falha da IA é guardado e mostrado sem chave, e-mail ou outro segredo, na execução, no
+  teste do agente e na Operação do dia.
+
+  A fonte de captação aponta para um funil da própria organização e uma etapa em uso desse funil, na
+  criação e na edição pela API.
+
+  A Operação do dia examina os avisos de falha mais recentes e diz quando há mais. Em Evolução, a conta
+  das passagens para uma pessoa cobre o período inteiro e deixa de fora o aviso destinado a outra
+  pessoa.
+
+- **Honorários reconhece o separador de milhar no valor fixo do contrato** Ao criar um contrato fixo ou misto, o campo de valor fixo agora lê os separadores conforme a moeda da empresa, como já acontecia nas parcelas. Digitar `1.300` ou `1.300,00` em reais e `1,300` ou `1,300.00` em dólares registra mil e trezentos. Antes, o formulário podia gravar apenas 1,30 ou impedir a criação do contrato. Contratos já salvos mantêm o valor anterior.
+
+  Contribuição de @samirhvbr (#7025).
+
+- **Aviso antes de reconectar número restrito em inglês** Adicionadas ao catálogo em inglês (`en.json`) as seis frases do diálogo exibido em Conexões antes de reconectar um número restrito pelo WhatsApp (#7029).
+
+  Primeira contribuição de @volkan-creator (#7038, a partir da #7029). Boas-vindas!
+
+- **Voltar da conversa no celular, logo depois de abri-la, deixava a conversa presa na tela** Na Inbox do celular, abrir uma conversa pela lista e voltar em seguida — pelo
+  gesto do sistema ou pelo botão «‹ Conversas» — podia deixar a conversa aberta
+  com o endereço já de volta na lista, sem nenhum toque que a fechasse. A volta
+  agora fecha a conversa e devolve a lista na hora, venha a conversa da lista, da
+  busca, do aviso da Central ou dos atalhos de teclado.
+
+- **Em inglês, a tela "Materiais da empresa" aparece traduzida** Quem usa o painel em inglês via quase toda em português a tela Configurações › Materiais da empresa. Agora o formulário, as listas e os avisos ao salvar aparecem em inglês. Nos outros idiomas nada muda.
+
+  Contribuição de @PatrikPavlin (#7046).
+
+- **O relatório de funil não conta mais como perdido o negócio levado para outro funil** Levar um negócio para outro funil encerra o card no funil de origem e abre uma cópia no destino. O relatório de funil, na API e na ferramenta de IA, mostrava esse encerramento como um negócio perdido na contagem por origem. Agora o card de origem fica fora dessa contagem e da de negócios criados: quem conta é a cópia no funil de destino, quando ela cai no período.
+
+  O número de perdidos por origem pode diminuir depois da atualização, inclusive em períodos que já passaram, porque o relatório é calculado na hora com os dados de hoje. A perda comum continua contada, e a nova tentativa em outro funil de um negócio já encerrado também. Se a troca foi registrada com um motivo de perda, como preço, o relatório de Perdas ainda a conta, e este não. As passagens entre etapas não mudam. Nenhuma ação é necessária.
+
+- **O relatório de traduções dos READMEs aceita os comandos documentados com pnpm** Quem mantém as traduções já pode usar `pnpm defasagem:readmes -- --traducao README.es.md` para conferir o espanhol. Antes, o comando parava no separador `--`. O relatório continua apenas avisando por padrão. Com `--falhar`, a mensagem agora informa o código de saída 1 quando há diferenças.
+
+  Contribuição de @samirhvbr (#7026).
+
+- **Restauração avisa quando os metadados dos anexos não conferem** Ao restaurar um backup single-server com o arquivo de anexos correspondente, o kit compara com o dump a quantidade de objetos e buckets do Storage antes de reaplicar o baseline. Se houver diferença ou a contagem falhar, o aviso identifica a tabela e o resultado da conferência. A extração dos arquivos e a retomada do sistema seguem normalmente.
+
+  Contribuição de @samirhvbr (#7023, a partir da #6982).
+
+- **O ranking do modo TV diz "1 venda", e o aviso ao administrador sem organização aparece em francês** No modo TV do Desempenho, quem tinha uma única venda no mês aparecia com
+  "1 vendas". Agora o singular sai certo em todos os idiomas da tela.
+
+  O aviso que leva o administrador da instalação sem organização a "Gerenciar
+  organizações" não tinha tradução para o francês e aparecia em português.
+
+- **Tarefa, contato, conversa e mensagem ficam na própria empresa** O negócio, o contato e o atendimento ligados a uma tarefa são da mesma empresa que ela.
+
+  A empresa de um contato, de uma conversa, de um negócio e de um atendimento é fixa, e a
+  mensagem enviada pela equipe sai com o contato e o número da própria conversa.
+
+  Você não precisa fazer nada: a atualização aplica a regra sozinha.
+
 ## [1.176.0] — 2026-12-24
 
 ### Adicionado
@@ -25791,7 +26419,9 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.176.0...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.178.0...HEAD
+[1.178.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.177.0...v1.178.0
+[1.177.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.176.0...v1.177.0
 [1.176.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.175.0...v1.176.0
 [1.175.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.174.1...v1.175.0
 [1.174.1]: https://github.com/melgarafael/DeskcommCRM/compare/v1.174.0...v1.174.1

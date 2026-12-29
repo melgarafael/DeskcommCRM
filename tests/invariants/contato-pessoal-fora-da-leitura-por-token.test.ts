@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { lastLine, sql } from "./gov-helpers";
 
 /**
- * `contato_pessoal` NAS TABELAS QUE O TOKEN DE INTEGRAÇÃO LÊ (migration 9798).
+ * `contato_pessoal` NAS TABELAS QUE O TOKEN DE INTEGRAÇÃO LÊ (migrations 9798 e 9804).
  *
  * O servidor filtra por este campo as leituras feitas por token (`lib/supabase/sem-pessoal.ts`).
  * As leituras abaixo rodam como `service_role`, o papel de quem filtra em produção: provam o
@@ -11,6 +11,7 @@ import { lastLine, sql } from "./gov-helpers";
  */
 const id = (n: number) => `e9798000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const ORG = id(1);
+const OUTRA_ORG = id(2);
 const COMUM = id(11);
 const PESSOAL = id(12);
 const FUNIL = id(21);
@@ -23,7 +24,7 @@ const FLUXO = id(51);
 const VERSAO = id(52);
 
 const TABELAS = [
-  "crm_proposals", "crm_tasks", "demandas", "followup_enrollments", "cron_jobs", "crm_lead_activities",
+  "crm_proposals", "crm_tasks", "demandas", "followup_enrollments", "cron_jobs", "crm_lead_activities", "people",
 ] as const;
 
 /** linha → é pessoal? */
@@ -49,6 +50,13 @@ const ATIVIDADES = {
   [id(502)]: true, // só pelo negócio
   [id(503)]: true, // só pelo contato
 };
+const PESSOAS = {
+  [id(601)]: true, // só o contato pessoal
+  [id(602)]: false, // só um contato comum
+  [id(603)]: true, // um pessoal e um comum
+  [id(604)]: false, // sem contato nenhum
+  [id(605)]: false, // o contato pessoal é de outra organização
+};
 const LINHAS: Record<(typeof TABELAS)[number], Record<string, boolean>> = {
   crm_proposals: PROPOSTAS,
   crm_tasks: TAREFAS,
@@ -56,6 +64,7 @@ const LINHAS: Record<(typeof TABELAS)[number], Record<string, boolean>> = {
   followup_enrollments: INSCRICOES,
   cron_jobs: RETORNOS,
   crm_lead_activities: ATIVIDADES,
+  people: PESSOAS,
 };
 
 beforeAll(() => {
@@ -96,10 +105,23 @@ beforeAll(() => {
       ('${id(501)}', '${ORG}', '${NEGOCIO_COMUM}', null, 'crm', 'note'),
       ('${id(502)}', '${ORG}', '${NEGOCIO_PESSOAL}', null, 'crm', 'note'),
       ('${id(503)}', '${ORG}', '${NEGOCIO_COMUM}', '${PESSOAL}', 'crm', 'note');
+    insert into public.people (id, organization_id, full_name) values
+      ${Object.keys(PESSOAS).map((x) => `('${x}', '${ORG}', 'Pessoa')`).join(", ")};
+    insert into public.contacts (organization_id, display_name, is_personal, person_id) values
+      ('${ORG}', 'Pessoal', true, '${id(601)}'),
+      ('${ORG}', 'Comum', false, '${id(602)}'),
+      ('${ORG}', 'Pessoal', true, '${id(603)}'), ('${ORG}', 'Comum', false, '${id(603)}');
+    -- O gatilho recusa o vínculo entre organizações; sem ele, a função ainda confere a organização.
+    insert into public.organizations (id, slug, legal_name, display_name)
+      values ('${OUTRA_ORG}', 'token-9804', 'Token 9804', 'Token 9804');
+    set session_replication_role = replica;
+    insert into public.contacts (organization_id, display_name, is_personal, person_id)
+      values ('${OUTRA_ORG}', 'De outra organização', true, '${id(605)}');
+    set session_replication_role = origin;
   `);
 });
 
-describe("contato_pessoal por tabela (migration 9798)", () => {
+describe("contato_pessoal por tabela (migrations 9798 e 9804)", () => {
   it.each(TABELAS)("%s: cada linha diz se é de contato pessoal", (tabela) => {
     const ids = Object.keys(LINHAS[tabela]).map((x) => `'${x}'`).join(",");
     const saida = sql(`

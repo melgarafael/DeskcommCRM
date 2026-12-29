@@ -497,3 +497,52 @@ describe("vencidos — o dia é o do fuso da organização", () => {
     expect(await vencidosEm("2026-11-15T16:00:00Z", "Asia/Tokyo")).toEqual([1]);
   });
 });
+
+/** O caso de `previsao.test.ts` pelos dois caminhos: a tela (rota) e a tool MCP. */
+describe("negócio marcado como não comercial fica fora da previsão (#4191)", () => {
+  const negocio = (id: string, value_cents: number, nao_comercial_em: string | null) => ({
+    ...DOIS_NEGOCIOS[0],
+    id,
+    value_cents,
+    nao_comercial_em,
+  });
+  const cenario = (marcado: string | null) =>
+    clienteFake({
+      crm_pipelines: [PIPELINE_ROW],
+      crm_stages: [ETAPA_CALIBRADA],
+      crm_leads: [negocio("real", 100_000, null), negocio("golpe", 900_000, marcado)],
+    });
+  type Sessao = ReturnType<typeof clienteFake>;
+
+  const pelaRota = async (sessao: Sessao) => {
+    authOk();
+    vi.mocked(createClient).mockResolvedValue(sessao.client);
+    const { GET } = await import("./route");
+    return ((await (await GET(reqGet(), ctxRota)).json()) as CorpoDaPrevisao).data;
+  };
+  const pelaTool = async (sessao: Sessao) => {
+    const { crmGetPipelineForecast } = await import("@/lib/mcp/tools/pipelines");
+    const ctx = { organizationId: ORG, requestId: "req-4191", supabase: sessao.client };
+    return (await crmGetPipelineForecast.handler(
+      { pipeline_id: PIPE },
+      ctx as unknown as McpContext,
+    )) as unknown as CorpoDaPrevisao["data"];
+  };
+
+  it.each([
+    ["rota", pelaRota],
+    ["tool MCP", pelaTool],
+  ])("%s: marcado sai da soma, desmarcado volta", async (_nome, ler) => {
+    const marcado = cenario("2026-11-10T12:00:00.000Z");
+    expect((await ler(marcado)).totais).toMatchObject([
+      { n: 1, bruto_cents: 100_000, ponderado_cents: 50_000 },
+    ]);
+    // O dublê devolve a linha inteira; o banco, só o que o `select` pede.
+    const colunas = marcado.consultas.find((c) => c.tabela === "crm_leads")?.colunas ?? "";
+    expect(colunas).toContain("nao_comercial_em");
+
+    expect((await ler(cenario(null))).totais).toMatchObject([
+      { n: 2, bruto_cents: 1_000_000, ponderado_cents: 500_000 },
+    ]);
+  });
+});

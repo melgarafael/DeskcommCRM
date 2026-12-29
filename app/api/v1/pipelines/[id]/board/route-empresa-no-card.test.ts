@@ -109,8 +109,8 @@ describe("GET /board — a empresa do contato (módulo B2B ligado)", () => {
     expect(l!.contact_company_name).toBe("ACME");
   });
 
-  it("a empresa chega pela pessoa (`company_people`)", async () => {
-    montar({
+  it("a empresa chega pela pessoa (`company_people`), e a sessão não consulta a marca dela", async () => {
+    const db = montar({
       leads: [lead("l1", "c1")],
       contacts: [contato("c1", { person_id: "p1" })],
       companies: [EMPRESA],
@@ -118,6 +118,7 @@ describe("GET /board — a empresa do contato (módulo B2B ligado)", () => {
     });
     const [l] = await lerQuadro();
     expect(l!.contact_company_name).toBe("ACME");
+    expect(db.leituras).not.toContain("people");
   });
 
   it("⭐ a empresa e o vínculo de OUTRA organização não vazam", async () => {

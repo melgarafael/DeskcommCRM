@@ -6140,6 +6140,57 @@ export type Database = {
         };
         Relationships: [];
       };
+      indicacao_repasses: {
+        Row: {
+          competencia: string;
+          created_at: string;
+          estornado_em: string | null;
+          estornado_por: string | null;
+          id: string;
+          indicadora_nome: string;
+          marcado_por: string | null;
+          moeda: string;
+          organization_id: string | null;
+          pago_em: string;
+          valor_cents: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          competencia: string;
+          created_at?: string;
+          estornado_em?: string | null;
+          estornado_por?: string | null;
+          id?: string;
+          indicadora_nome: string;
+          marcado_por?: string | null;
+          moeda?: string;
+          organization_id?: string | null;
+          pago_em: string;
+          valor_cents: number;
+        };
+        Update: {
+          competencia?: string;
+          created_at?: string;
+          estornado_em?: string | null;
+          estornado_por?: string | null;
+          id?: string;
+          indicadora_nome?: string;
+          marcado_por?: string | null;
+          moeda?: string;
+          organization_id?: string | null;
+          pago_em?: string;
+          valor_cents?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "indicacao_repasses_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       companies: {
         Row: {
           brasilapi_raw: Json | null;
@@ -7601,6 +7652,11 @@ export type Database = {
       crm_leads: {
         Row: {
           assigned_at: string | null;
+          billing_address: string | null;
+          billing_address_same_as_delivery: boolean;
+          billing_company_name: string | null;
+          billing_tax_id: string | null;
+          billing_to: string | null;
           closed_at: string | null;
           contact_id: string | null;
           created_at: string;
@@ -7677,6 +7733,11 @@ export type Database = {
           value_cents?: number | null;
           webhook_source_id?: string | null;
           won_reason?: string | null;
+          billing_address?: string | null;
+          billing_address_same_as_delivery?: boolean;
+          billing_company_name?: string | null;
+          billing_tax_id?: string | null;
+          billing_to?: string | null;
         };
         Update: {
           assigned_at?: string | null;
@@ -7716,6 +7777,11 @@ export type Database = {
           value_cents?: number | null;
           webhook_source_id?: string | null;
           won_reason?: string | null;
+          billing_address?: string | null;
+          billing_address_same_as_delivery?: boolean;
+          billing_company_name?: string | null;
+          billing_tax_id?: string | null;
+          billing_to?: string | null;
         };
         Relationships: [
           {
@@ -16176,7 +16242,8 @@ export type Database = {
         | { Args: { d: Database["public"]["Tables"]["demandas"]["Row"] }; Returns: boolean }
         | { Args: { e: Database["public"]["Tables"]["followup_enrollments"]["Row"] }; Returns: boolean }
         | { Args: { j: Database["public"]["Tables"]["cron_jobs"]["Row"] }; Returns: boolean }
-        | { Args: { a: Database["public"]["Tables"]["crm_lead_activities"]["Row"] }; Returns: boolean };
+        | { Args: { a: Database["public"]["Tables"]["crm_lead_activities"]["Row"] }; Returns: boolean }
+        | { Args: { p: Database["public"]["Tables"]["people"]["Row"] }; Returns: boolean };
       emit_event: {
         Args: {
           p_entity_id: string;
