@@ -32,8 +32,9 @@ zerar, tire `c.agent_id` e olhe a organização inteira, declarando.
 ## 2. Passa demais (ou de menos) para pessoa
 
 ```sql
-select count(*) filter (where kind='handoff') as handoffs,
-       count(*) filter (where kind='budget_exceeded') as teto_estourado,
+select public.fn_passagens_para_pessoa(:org, :de, :ate) as handoffs; -- total, por_dia e registro_desde
+
+select count(*) filter (where kind='budget_exceeded') as teto_estourado,
        count(*) filter (where kind='capabilities_missing') as capacidade_faltando
   from public.agent_inbox_items
  where organization_id = :org and created_at >= :de and created_at < :ate;

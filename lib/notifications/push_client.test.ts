@@ -21,6 +21,7 @@ import { NOTIFY_UI_CATEGORIES } from "./prefs";
 const TODOS_OS_MOTIVOS: MotivoDoIgnorado[] = [
   "fora_do_navegador",
   "preferencia_do_usuario",
+  "em_acompanhamento",
   ...MOTIVOS_DO_APARELHO,
 ];
 
@@ -133,6 +134,22 @@ describe("syncPushSubscription", () => {
     await syncPushSubscription();
     expect(subscribe).toHaveBeenCalledTimes(1);
     expect(fetchFalso.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === "PUT")).toBe(true);
+  });
+
+  // #7206: no acompanhamento a empresa ativa é a do cliente. Regravar a inscrição
+  // ali a prendia na empresa dele quando o acompanhamento terminava.
+  it("em acompanhamento: não inscreve, não manda PUT e não desliga o interruptor", async () => {
+    fetchFalso.mockImplementation(async () =>
+      new Response(
+        JSON.stringify({ data: { enabled: true, public_key: "AAAA", em_acompanhamento: true } }),
+        { status: 200 },
+      ),
+    );
+    const resultado = await syncPushSubscription();
+    expect(subscribe).not.toHaveBeenCalled();
+    expect(fetchFalso.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === "PUT")).toBe(false);
+    expect(resultado).toEqual({ situacao: "ignorado", motivo: "em_acompanhamento" });
+    expect(pushNaoEntrega(resultado)).toBe(false);
   });
 
   it("só o de mensagem desligado: o aparelho segue inscrito e o PUT leva o tipo calado", async () => {
@@ -439,6 +456,7 @@ describe("syncPushSubscription", () => {
       const esperado: Record<MotivoDoIgnorado, boolean> = {
         fora_do_navegador: false,
         preferencia_do_usuario: false,
+        em_acompanhamento: false,
         sem_vapid: false,
         sem_service_worker: false,
         inscricao_incompleta: true,

@@ -837,3 +837,113 @@ test("campanha de texto prepara a reserva e o dado preenchido pelo mesmo fluxo d
     expect(erros.every((erro) => !erro), "limpeza da fixture da campanha").toBe(true);
   }
 });
+
+test("etiqueta que não existe avisa no público, e a que existe não — em Nova e em Editar campanha", async ({ page }) => {
+  test.setTimeout(150_000);
+  const { randomUUID } = await import("node:crypto");
+  const { credenciaisSupabaseDeTeste } = await import("../../scripts/lib/env-de-teste");
+  const { loginComoAdmin, lerCreds } = await import("./helpers/login-admin");
+  const ambiente = credenciaisSupabaseDeTeste();
+  expect(["127.0.0.1", "localhost"]).toContain(new URL(ambiente.url).hostname);
+  const db = createClient(ambiente.url, ambiente.serviceRole, { auth: { persistSession: false } });
+  const cc = JSON.parse(fs.readFileSync(CREDS_PATH, "utf8")) as Creds;
+  const sufixo = randomUUID().slice(0, 8);
+  const nome = `Aviso de etiqueta ${sufixo}`;
+  const existente = `cliente-prova-${sufixo}`;
+  const inexistente = `etiqueta-errada-${sufixo}`;
+  const pasta = path.join(process.cwd(), "evidence/avisos-6922");
+  let canal = "";
+  let contato = "";
+
+  const publico = page.getByRole("heading", { name: "Público", exact: true }).locator("xpath=..");
+  const campo = publico.getByLabel("Com alguma destas etiquetas", { exact: true });
+  const aviso = publico.getByTestId("aviso-etiquetas-desconhecidas");
+  const remover = (tag: string) => publico.getByRole("button", { name: `Remover etiqueta ${tag}`, exact: true });
+
+  /** Faz o gesto e devolve o que o servidor respondeu à conferência daquele nome. */
+  const conferir = async (tag: string, gesto: () => Promise<unknown>): Promise<string[]> => {
+    const [resposta] = await Promise.all([
+      page.waitForResponse((r) => {
+        const url = new URL(r.url());
+        return url.pathname === "/api/v1/contact-tags" && url.searchParams.get("busca") === tag;
+      }),
+      gesto(),
+    ]);
+    expect(resposta.status()).toBe(200);
+    return ((await resposta.json()) as { data: string[] }).data;
+  };
+  const escolher = (tag: string) =>
+    conferir(tag, async () => {
+      await campo.fill(tag);
+      await campo.press("Enter");
+    });
+  const esperarOAviso = async () => {
+    await expect(remover(inexistente)).toBeVisible();
+    await expect(aviso).toContainText("Estas etiquetas não existem na organização:");
+    await expect(aviso).toContainText(inexistente);
+  };
+  const esperarSemAviso = async () => {
+    await expect(remover(existente)).toBeVisible();
+    // A resposta já chegou; a folga é para a tela desenhar o que faria com ela.
+    await page.waitForTimeout(1_000);
+    await expect(aviso).toHaveCount(0);
+  };
+
+  try {
+    const sessao = await db.from("channel_sessions").insert({ organization_id: cc.org_id, display_name: nome, waha_session_name: `aviso-${sufixo}`, status: "WORKING", webhook_secret_encrypted: "\\x00" }).select("id").single();
+    expect(sessao.error).toBeNull();
+    canal = sessao.data!.id as string;
+    const pessoa = await db.from("contacts").insert({ organization_id: cc.org_id, name: "Carla Souza", display_name: null, phone_number: `+551196${Date.now().toString().slice(-7)}`, tags: [existente] }).select("id").single();
+    expect(pessoa.error).toBeNull();
+    contato = pessoa.data!.id as string;
+
+    await loginComoAdmin(page, lerCreds());
+
+    await test.step("Nova campanha: a inexistente avisa com o nome", async () => {
+      await page.goto("/app/campaigns/new");
+      await page.locator("#nome").fill(nome);
+      await page.locator("#canal").selectOption(canal);
+      await page.getByRole("textbox", { name: "Texto da mensagem" }).fill("Oi! Temos novidades.");
+      expect(await escolher(inexistente)).not.toContain(inexistente);
+      await esperarOAviso();
+      await publico.screenshot({ path: path.join(pasta, "05-nova-campanha-etiqueta-inexistente.png") });
+    });
+
+    await test.step("Nova campanha: a que existe num contato não avisa", async () => {
+      await remover(inexistente).click();
+      expect(await escolher(existente)).toContain(existente);
+      await esperarSemAviso();
+      await publico.screenshot({ path: path.join(pasta, "06-nova-campanha-etiqueta-existente.png") });
+    });
+
+    await page.getByRole("button", { name: "Salvar rascunho" }).click();
+    await page.waitForURL(/\/app\/campaigns\/[0-9a-f-]{36}$/);
+    const campanha = page.url().split("/").pop()!;
+
+    await test.step("Editar campanha: a etiqueta salva, que existe, não avisa", async () => {
+      expect(await conferir(existente, () => page.goto(`/app/campaigns/${campanha}/edit`))).toContain(existente);
+      await expect(page.getByRole("heading", { name: "Editar campanha" })).toBeVisible();
+      await esperarSemAviso();
+      await publico.screenshot({ path: path.join(pasta, "07-editar-campanha-etiqueta-existente.png") });
+    });
+
+    await test.step("Editar campanha: a inexistente avisa com o nome", async () => {
+      await remover(existente).click();
+      expect(await escolher(inexistente)).not.toContain(inexistente);
+      await esperarOAviso();
+      await publico.screenshot({ path: path.join(pasta, "08-editar-campanha-etiqueta-inexistente.png") });
+    });
+  } finally {
+    const erros: string[] = [];
+    for (const [tabela, coluna, valor] of [
+      ["campaigns", "name", nome],
+      ["contacts", "id", contato],
+      ["channel_sessions", "id", canal],
+    ] as const) {
+      if (!valor) continue;
+      const { error } = await db.from(tabela).delete().eq("organization_id", cc.org_id).eq(coluna, valor);
+      if (error) erros.push(`${tabela}: ${error.message}`);
+    }
+    expect(erros, "limpeza da fixture do aviso de etiquetas").toEqual([]);
+  }
+});
