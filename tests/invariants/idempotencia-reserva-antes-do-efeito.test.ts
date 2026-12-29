@@ -25,8 +25,11 @@
 
 import { randomUUID } from "node:crypto";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import pg from "pg";
+
+const servidor = vi.hoisted(() => ({ db: {} as unknown }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => servidor.db }));
 
 import { comIdempotencia, hashDoCorpo, JANELA_DA_RESERVA_MS } from "@/lib/api/idempotency";
 import { pgComoSupabase } from "../pg-como-supabase";
@@ -98,7 +101,7 @@ async function linhasDaChave(chave: string): Promise<Array<{ status_code: number
 describe("idempotência — a reserva fecha a corrida (banco real)", () => {
   it("1. duas requisições SIMULTÂNEAS com a mesma chave: o efeito acontece UMA vez", async () => {
     const chave = randomUUID();
-    const db = pgComoSupabase(pool);
+    servidor.db = pgComoSupabase(pool);
     let efeitos = 0;
 
     // O efeito segura a reserva: é a janela em que a segunda requisição chega.
@@ -107,7 +110,7 @@ describe("idempotência — a reserva fecha a corrida (banco real)", () => {
       await new Promise((r) => setTimeout(r, 400));
       return { resposta: { id: "t-1" }, status: 201 };
     };
-    const entrada = { db, organizationId: ORG, endpoint: ENDPOINT, chave, corpo: CORPO, executar };
+    const entrada = { organizationId: ORG, endpoint: ENDPOINT, chave, corpo: CORPO, executar };
 
     const desfechos = await Promise.all([
       comIdempotencia(entrada),
@@ -124,14 +127,14 @@ describe("idempotência — a reserva fecha a corrida (banco real)", () => {
 
   it("2. a releitura do recibo é REPLAY, e não conflito — a coluna é bytea de verdade", async () => {
     const chave = randomUUID();
-    const db = pgComoSupabase(pool);
+    servidor.db = pgComoSupabase(pool);
     let efeitos = 0;
 
     const executar = async () => {
       efeitos += 1;
       return { resposta: { id: "t-2" }, status: 201 };
     };
-    const entrada = { db, organizationId: ORG, endpoint: ENDPOINT, chave, corpo: CORPO, executar };
+    const entrada = { organizationId: ORG, endpoint: ENDPOINT, chave, corpo: CORPO, executar };
 
     expect(await comIdempotencia(entrada)).toEqual({
       tipo: "executou",
@@ -160,10 +163,9 @@ describe("idempotência — a reserva fecha a corrida (banco real)", () => {
     const chave = randomUUID();
     await gravarLinha(chave, null, null, `now() + interval '${JANELA_DA_RESERVA_MS / 1000} seconds'`);
 
-    const db = pgComoSupabase(pool);
+    servidor.db = pgComoSupabase(pool);
     let efeitos = 0;
     const desfecho = await comIdempotencia({
-      db,
       organizationId: ORG,
       endpoint: ENDPOINT,
       chave,
@@ -182,10 +184,9 @@ describe("idempotência — a reserva fecha a corrida (banco real)", () => {
     const chave = randomUUID();
     await gravarLinha(chave, null, null, "now() - interval '5 minutes'");
 
-    const db = pgComoSupabase(pool);
+    servidor.db = pgComoSupabase(pool);
     let efeitos = 0;
     const desfecho = await comIdempotencia({
-      db,
       organizationId: ORG,
       endpoint: ENDPOINT,
       chave,
@@ -209,9 +210,8 @@ describe("idempotência — a reserva fecha a corrida (banco real)", () => {
     const chave = randomUUID();
     await gravarLinha(chave, 201, { id: "velho" }, "now() - interval '1 hour'");
 
-    const db = pgComoSupabase(pool);
+    servidor.db = pgComoSupabase(pool);
     const desfecho = await comIdempotencia({
-      db,
       organizationId: ORG,
       endpoint: ENDPOINT,
       chave,
@@ -229,10 +229,9 @@ describe("idempotência — a reserva fecha a corrida (banco real)", () => {
     const chave = randomUUID();
     await gravarLinha(chave, 201, { id: "t-6" }, "now() + interval '1 hour'");
 
-    const db = pgComoSupabase(pool);
+    servidor.db = pgComoSupabase(pool);
     let efeitos = 0;
     const desfecho = await comIdempotencia({
-      db,
       organizationId: ORG,
       endpoint: ENDPOINT,
       chave,

@@ -93,7 +93,7 @@ function EmptyState() {
         {t("Nenhum platform admin encontrado")}
       </p>
       <p className="mt-1 text-xs text-muted-foreground">
-        {t("Platform admins são configurados exclusivamente via DBA.")}
+        {t("Os administradores da plataforma são definidos pelo responsável técnico da instalação.")}
       </p>
     </div>
   );

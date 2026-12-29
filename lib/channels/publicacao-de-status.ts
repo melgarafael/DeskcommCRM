@@ -403,7 +403,6 @@ export async function publicarStatusDoWhatsapp(
     imagem: createHash("sha256").update(input.imagem.base64).digest("hex"),
   };
   const desfecho = await comIdempotencia<PublicacaoDeStatusFeita>({
-    db: input.db,
     organizationId: input.organizationId,
     endpoint: ENDPOINT_DA_PUBLICACAO_DE_STATUS,
     chave: input.idempotencyKey,

@@ -118,7 +118,7 @@ const ORG = "97810000-0000-4000-8000-000000000001";
 const VIZINHA = "97810000-0000-4000-8000-000000000002";
 /** A loja do cenário da 2ª revisão: só ela tem pedidos da Nuvemshop. */
 const LOJA = "97810000-0000-4000-8000-000000000003";
-/** Organização fora do Brasil (PT): única que recebe o aviso do art. 12.º (#6739). */
+/** Organização fora do Brasil (PT): recebe o aviso do art. 12.º; a ORG (Brasil), o da LGPD (#6739). */
 const FORA = "97810000-0000-4000-8000-000000000004";
 const ORGS = [ORG, VIZINHA, LOJA, FORA];
 const MOTIVO = "Não é cliente desta empresa: a loja foi reinstalada em outra conta.";
@@ -254,7 +254,7 @@ describe("POST /lgpd/requests/[id]/refuse (#6680)", () => {
     const lido = await lerPedido(id);
     expect(lido.status).toBe("refused");
     expect(lido.completed_at).not.toBeNull();
-    expect(h.audit).toEqual([
+    expect(h.audit.filter((a) => a.action === "lgpd.request_refused")).toEqual([
       expect.objectContaining({
         action: "lgpd.request_refused",
         organizationId: ORG,
@@ -621,6 +621,7 @@ describe("POST /lgpd/requests/[id]/refuse (#6680)", () => {
     expect(avisos[0]!.metadata).toMatchObject({
       motivo_hash: hash,
       request_type: "redact",
+      lei: "rgpd",
       dentro_do_prazo: true,
       marcador_gravado: true,
     });
@@ -802,13 +803,14 @@ describe("POST /lgpd/requests/[id]/refuse (#6680)", () => {
     expect(rows[0].request_payload.aviso_recusa).toMatchObject({ desfecho: "recusa" });
   });
 
-  it("organização no Brasil: recusa 200 sem aviso nem auditoria de aviso", async () => {
+  it("organização no Brasil: recusa avisa o titular pela LGPD (art. 18, § 4º), sem prazo de um mês", async () => {
     h.orgAtual = ORG;
     const contato = randomUUID();
+    const email = "titular.br@exemplo.test";
     await pool.query(
       `insert into contacts(id, organization_id, name, display_name, phone_number, email)
-       values ($1, $2, 'Titular', 'Titular', '+5511999990004', 'titular.br@exemplo.test')`,
-      [contato, ORG],
+       values ($1, $2, 'Titular', 'Titular', '+5511999990004', $3)`,
+      [contato, ORG, email],
     );
     const id = await pedido({ org: ORG, contato });
 
@@ -816,9 +818,26 @@ describe("POST /lgpd/requests/[id]/refuse (#6680)", () => {
 
     expect(res.status).toBe(200);
     const corpo = (await res.json()) as { data: { aviso?: Record<string, unknown> } };
-    expect(corpo.data.aviso).toMatchObject({ enviado: false, causa: "so_fora_do_brasil" });
-    expect(h.enviados).toHaveLength(0);
+    expect(corpo.data.aviso).toMatchObject({ enviado: true, marcador_gravado: true });
     expect((await lerPedido(id)).status).toBe("refused");
-    expect(h.audit.filter((a) => a.action.startsWith("lgpd.refusal_notice"))).toHaveLength(0);
+
+    expect(h.enviados, "o titular brasileiro recebe o aviso da recusa").toHaveLength(1);
+    const enviado = h.enviados[0]!;
+    expect(enviado.to).toBe(email);
+    expect(enviado.subject).toContain("não foi atendida");
+    expect(enviado.text).toContain(MOTIVO);
+    expect(enviado.text).toContain("LGPD, art. 18, § 4º");
+    expect(`${enviado.html}${enviado.text}`, "o texto do RGPD não vai ao Brasil").not.toMatch(/RGPD|um mês|prorrog/);
+
+    const hash = createHash("sha256").update(MOTIVO).digest("hex").slice(0, 12);
+    const avisos = h.audit.filter((a) => a.action === "lgpd.refusal_notice_sent");
+    expect(avisos).toHaveLength(1);
+    expect(avisos[0]!.metadata).toMatchObject({ motivo_hash: hash, lei: "lgpd", marcador_gravado: true });
+    expect(avisos[0]!.metadata?.dentro_do_prazo, "o prazo de um mês é do art. 12.º").toBeUndefined();
+    expect(JSON.stringify(avisos[0]!.metadata)).not.toContain(MOTIVO);
+
+    const { rows } = await pool.query("select request_payload from lgpd_requests where id = $1", [id]);
+    expect(rows[0].request_payload.aviso_recusa).toMatchObject({ desfecho: "recusa", lei: "lgpd", motivo_hash: hash });
+    expect(rows[0].request_payload.aviso_recusa).not.toHaveProperty("dentro_do_prazo");
   });
 });
