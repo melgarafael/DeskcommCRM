@@ -9,6 +9,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { invalidarUsuario } from "@/lib/auth/cache-curto";
 import { logger } from "@/lib/logger";
 import { resetPasswordSchema, type ResetPasswordInput } from "@/lib/auth/schemas";
+import { senhaPendente } from "@/lib/auth/primeiro-acesso";
 import { validarSenhaComContexto } from "@/lib/auth/senha-contextual";
 import { parseAcceptLanguage } from "@/lib/i18n/idiomas";
 import { audit } from "@/lib/audit";
@@ -39,7 +40,8 @@ export type UpdatePasswordResult = {
 /**
  * Define a nova senha dentro da sessão de recovery (estabelecida pelo link do
  * e-mail via /auth/confirm). Ao concluir, encerra a sessão e redireciona para
- * /login?reset=success — o usuário prova a senha nova num login limpo.
+ * /login?reset=success — o usuário prova a senha nova num login limpo. A exceção é
+ * a PRIMEIRA senha da conta (`lib/auth/primeiro-acesso.ts`), que entra direto.
  */
 export async function updatePassword(
   input: ResetPasswordInput,
@@ -166,6 +168,15 @@ export async function updatePassword(
     ip,
     userAgent,
   });
+
+  // A primeira senha de uma conta que nasceu sem uma: quem acabou de criá-la entra
+  // direto. Mandá-la digitar tudo de novo no login é um passo a mais sem prova a mais
+  // — não havia senha anterior para desconfiar.
+  if (senhaPendente(user)) {
+    const { error: erroDaMarca } = await createAdminClient().auth.admin.updateUserById(user.id, { app_metadata: { senha_pendente: null } });
+    if (erroDaMarca) logger.error("primeiro acesso: a marca da senha pendente não caiu", { user_id: user.id, code: erroDaMarca.code });
+    redirect("/app");
+  }
 
   await supabase.auth.signOut();
   redirect("/login?reset=success");

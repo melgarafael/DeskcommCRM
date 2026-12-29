@@ -693,7 +693,8 @@ async function ensureExternalOwnerUser(
     password: randomBytes(24).toString("base64url"),
     email_confirm: true,
     user_metadata: { full_name: fullName },
-    app_metadata: { provisioning: marcador },
+    // `senha_pendente`: ninguém escolheu esta senha. É o que mantém vivo o link do primeiro acesso.
+    app_metadata: { provisioning: marcador, senha_pendente: true },
   });
   if (data?.user) return data.user.id;
   // `email_exists` é o código do GoTrue atual; versões anteriores só diziam

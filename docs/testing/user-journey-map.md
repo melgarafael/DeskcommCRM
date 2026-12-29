@@ -5112,16 +5112,36 @@ assinar só aparece no fim, na tela dela. Spec: `tests/e2e/teste-gratis-sem-cart
 |---|---|---|
 | O plano mostra e guarda um teto de IA próprio do teste, menor que o do plano pago | `tests/e2e/teste-gratis-sem-cartao.spec.ts` | CI |
 | O pedido do site cria a conta em espanhol, na moeda e no fuso do país, sem devolver chave de API; repetir o mesmo pedido não cria outra | idem | CI |
-| A pessoa cria a senha pelo link do e-mail, entra e cai no assistente de início | idem | CI |
+| A pessoa cria a senha pelo botão da página de obrigado, entra direto e cai no assistente de início | idem | CI |
 | Com 5 dias só a faixa; com 2 dias o aviso no centro da tela; "Más tarde" fecha e não volta na mesma sessão | idem | CI |
 | Teste vencido: o aviso muda, e "Activar mi plan" leva a Plano e cobrança, onde ele não aparece por cima | idem | CI |
 | Quem já assinou durante o teste não vê o aviso | idem | CI |
 | O teto do teste vale só sem assinatura viva e nunca aumenta o do plano | `tests/invariants/teto-de-ia-do-teste-gratis.test.ts` | CI (banco) |
 
-**Não provado pela tela:** a chegada do e-mail (o ambiente não tem servidor de e-mail; o link da spec leva um token de verdade).
+**Não provado pela tela:** a chegada do e-mail (o ambiente não tem servidor de e-mail).
 
 **Evidência** (PNG em `evidence/teste-gratis-sem-cartao/`):
 - `evidence/teste-gratis-sem-cartao/plano-com-teto-do-teste.png`
 - `evidence/teste-gratis-sem-cartao/assistente-de-inicio.png`
 - `evidence/teste-gratis-sem-cartao/aviso-faltan-2-dias.png`
 - `evidence/teste-gratis-sem-cartao/aviso-teste-terminado.png`
+
+## J89 — O primeiro acesso de quem não escolheu a senha `[P0]` (2026-12-29)
+
+O link de recuperação do provedor de auth vence em uma hora: quem abria o e-mail à noite encontrava "link inválido" sem nunca ter
+entrado. O link do primeiro acesso é assinado pelo app, vale 30 dias e morre quando a senha é criada. Spec: o passo 2 de
+`tests/e2e/teste-gratis-sem-cartao.spec.ts`.
+
+| Caso | Spec | Estado |
+|---|---|---|
+| A rota do formulário devolve o link só quando a conta nasce; repetir o pedido não o devolve | `tests/e2e/teste-gratis-sem-cartao.spec.ts`, `app/api/v1/tenants/provision/route.test.ts` | CI |
+| Pelo link, a pessoa cria a senha e entra direto, sem voltar ao login | idem | CI |
+| O painel mostra "Nunca entrou" e copia o link; criada a senha, sobra só a redefinição por e-mail | idem | CI |
+| Criada a senha, os links antigos levam ao login, sem abrir a conta | idem | CI |
+| Token vencido, de outra pessoa ou adulterado; administrador da plataforma; quem não é da empresa; só leitura | `lib/auth/primeiro-acesso.test.ts`, `app/api/v1/admin/tenants/[id]/members/[userId]/access-link/route.test.ts` | unit |
+
+**Não provado pela tela:** o e-mail chegando, com o link dentro.
+
+**Evidência** (PNG em `evidence/primeiro-acesso/`):
+- `evidence/primeiro-acesso/copiar-link-de-acesso.png`
+- `evidence/primeiro-acesso/depois-da-senha.png`

@@ -18,6 +18,7 @@ export interface AdminUserDetail {
   full_name: string | null;
   phone: string | null;
   last_sign_in_at: string | null;
+  senha_pendente: boolean;
   created_at: string;
   email_confirmed_at: string | null;
   factors: AdminUserFactor[];

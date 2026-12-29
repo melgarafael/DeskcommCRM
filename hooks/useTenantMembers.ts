@@ -10,6 +10,7 @@ export interface MembroDoTenant {
   accepted_at: string | null;
   revoked_at: string | null;
   last_sign_in_at: string | null;
+  senha_pendente: boolean;
   is_platform_admin: boolean;
   is_owner: boolean;
 }
@@ -22,6 +23,14 @@ export function useTenantMembers(id: string) {
       apiClient.get<{ data: { members: MembroDoTenant[] } }>(`/api/v1/admin/tenants/${id}/members`),
     enabled: !!id,
     staleTime: 30_000,
+  });
+}
+
+/** Manda de novo o acesso: ao e-mail da pessoa, ou devolve o link para mandar por outro canal. */
+export function useReenviarAcesso(tenantId: string) {
+  return useMutation({
+    mutationFn: ({ userId, via }: { userId: string; via: "email" | "link" }) =>
+      apiClient.post<{ data: { access_link: string | null } }>(`/api/v1/admin/tenants/${tenantId}/members/${userId}/access-link`, { via }),
   });
 }
 

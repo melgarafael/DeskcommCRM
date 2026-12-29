@@ -3,7 +3,8 @@
  *
  *   1. o dono põe no plano um teto de IA menor para quem está em teste e o usa no cadastro;
  *   2. o formulário do site (um servidor, com o segredo da instalação) pede a conta; a
- *      pessoa cria a senha pelo link do e-mail e cai no assistente, sem pagar nada;
+ *      pessoa cria a senha pelo botão da página de obrigado e cai no assistente, sem
+ *      passar pelo e-mail nem pagar nada (o reenvio pelo painel é a jornada J89);
  *   3. nos 3 últimos dias e depois do fim, o convite para assinar abre na tela, fecha
  *      com um toque e não tapa a tela do plano; quem assina deixa de vê-lo.
  *
@@ -19,6 +20,7 @@ import { assinaturaDe, criarPessoa, db, entrar, fotografarChaves, inserir, resta
 
 const sufixo = randomUUID().slice(0, 8);
 const EVIDENCIA = "evidence/teste-gratis-sem-cartao";
+const EVIDENCIA_DO_ACESSO = "evidence/primeiro-acesso";
 const PLANO = `Básico teste ${sufixo}`;
 const daquiA = (dias: number) => new Date(Date.now() + dias * 86_400_000 - 3_600_000).toISOString();
 
@@ -26,6 +28,7 @@ test("[P0] o formulário do site cria a conta em teste, sem cartão, e o sistema
   test.setTimeout(300_000);
   page.setDefaultTimeout(20_000);
   mkdirSync(EVIDENCIA, { recursive: true });
+  mkdirSync(EVIDENCIA_DO_ACESSO, { recursive: true });
   const segredo = process.env.TENANT_PROVISIONING_SECRET ?? "";
   expect(segredo.length, "TENANT_PROVISIONING_SECRET falta no .env.e2e — rode `pnpm e2e:env`").toBeGreaterThanOrEqual(32);
   const foto: FotoDasChaves = await fotografarChaves();
@@ -78,12 +81,12 @@ test("[P0] o formulário do site cria a conta em teste, sem cartão, e o sistema
         headers: { Authorization: `Bearer ${segredo}` },
         data: {
           integration: "site-e2e", external_id: whatsapp, organization_name: `Tienda ${sufixo}`, owner_email: email, owner_name: "Ana Ruiz",
-          access_email: true, locale: "es", timezone: "America/Mexico_City", country: "MX",
+          access_email: true, access_link: true, locale: "es", timezone: "America/Mexico_City", country: "MX",
         },
       });
     const criada = await pedir();
     expect(criada.status(), await criada.text()).toBe(201);
-    const corpo = (await criada.json()) as { data: { organization_id: string; replay: boolean; trial_ends_at: string | null; api_key?: string } };
+    const corpo = (await criada.json()) as { data: { organization_id: string; replay: boolean; trial_ends_at: string | null; access_link?: string; api_key?: string } };
     const org = corpo.data.organization_id;
     orgs.push(org);
     expect(corpo.data.api_key, "a chave de API foi para o site").toBeUndefined();
@@ -95,25 +98,48 @@ test("[P0] o formulário do site cria a conta em teste, sem cartão, e o sistema
     expect(await assinaturaDe(org)).toMatchObject({ estado: "trial", plano_id: plano.data.id, provedor: null });
     const outraVez = await pedir();
     expect(outraVez.status()).toBe(200);
-    expect(((await outraVez.json()) as { data: { organization_id: string; replay: boolean } }).data).toMatchObject({ organization_id: org, replay: true });
+    const repetida = ((await outraVez.json()) as { data: Record<string, unknown> }).data;
+    expect(repetida).toMatchObject({ organization_id: org, replay: true });
+    expect(repetida, "repetir o pedido não pode dar a conta a quem só sabe o número").not.toHaveProperty("access_link");
 
-    // O link do e-mail, com um token de verdade (este ambiente não tem servidor de e-mail).
+    // Quem administra a instalação vê que a pessoa nunca entrou e copia o link para ela.
+    await page.goto(`/admin/tenants/${org}`);
+    await expect(page.getByText("Nunca entrou")).toBeVisible();
+    await page.getByRole("button", { name: "Copiar link de acesso" }).click();
+    const copiado = await page.getByRole("textbox", { name: "Link de acesso" }).inputValue();
+    expect(copiado).toContain("/auth/confirm?type=primeiro_acesso&token_hash=");
+    // O link é uma credencial: a foto não o mostra.
+    await page.getByRole("textbox", { name: "Link de acesso" }).evaluate((el) => ((el as HTMLInputElement).style.filter = "blur(6px)"));
+    await page.screenshot({ path: `${EVIDENCIA_DO_ACESSO}/copiar-link-de-acesso.png` });
+
+    // O botão da página de obrigado: o link que a rota devolveu, sem passar pelo e-mail.
+    const link = corpo.data.access_link ?? "";
+    expect(link).toContain("/auth/confirm?type=primeiro_acesso&token_hash=");
     const pessoa = await ctx.newPage();
     pessoa.setDefaultTimeout(20_000);
-    const acesso = await db.auth.admin.generateLink({ type: "recovery", email });
-    if (acesso.error) throw acesso.error;
-    await seguirLinkDeAcesso(pessoa, `${process.env.NEXT_PUBLIC_APP_URL}/auth/confirm?type=recovery&token_hash=${acesso.data.properties.hashed_token}`);
+    await seguirLinkDeAcesso(pessoa, link);
     await expect(pessoa).toHaveURL(/\/login\/reset/);
     await pessoa.locator("#password").fill(senha);
     await pessoa.locator("#password_confirm").fill(senha);
     await pessoa.locator('button[type="submit"]').click();
-    await pessoa.waitForURL(/\/login\?reset=success/);
-    await pessoa.locator('input[type="email"]').fill(email);
-    await pessoa.locator('input[type="password"]').fill(senha);
-    await pessoa.locator('button[type="submit"]').first().click();
+    // A primeira senha entra direto: nada de digitar tudo de novo no login.
     await pessoa.waitForURL(/\/onboarding\//, { timeout: 60_000 });
     await expect(pessoa.getByRole("heading").first()).toBeVisible();
     await pessoa.screenshot({ path: `${EVIDENCIA}/assistente-de-inicio.png`, fullPage: true });
+
+    // Criada a senha, nem o link do site nem o copiado abrem mais a conta, e o painel oferece só a redefinição.
+    const curiosa = await browser.newContext({ locale: "es-MX" });
+    curiosa.on("page", esperarARevelacaoNasCargas);
+    const depois = await curiosa.newPage();
+    for (const velho of [link, copiado]) {
+      await seguirLinkDeAcesso(depois, velho);
+      await expect(depois).toHaveURL(/\/login$/);
+    }
+    await curiosa.close();
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Enviar redefinição de senha" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Copiar link de acesso" })).toHaveCount(0);
+    await page.screenshot({ path: `${EVIDENCIA_DO_ACESSO}/depois-da-senha.png` });
 
     // ── 3. O fim do teste ───────────────────────────────────────────────────
     const pronta = await db.from("organizations").update({ onboarded_at: new Date().toISOString() }).eq("id", org);

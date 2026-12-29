@@ -38,6 +38,7 @@ vi.mock("@/lib/auth/provision", async (original) => {
   };
 });
 
+vi.mock("@/lib/auth/primeiro-acesso", () => ({ linkDoPrimeiroAcesso: (id: string) => `https://app.test/entrar/${id}` }));
 vi.mock("@/lib/auth/link-de-criar-senha", () => ({ enviarLinkDeCriarSenha: h.enviarLink }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
@@ -281,6 +282,18 @@ describe("com access_email: a pessoa entra pelas telas (formulário de teste gr�
     h.linhas.cobranca_assinaturas = null;
     await POST(pedido(SEGREDO, TESTE));
     expect(h.enviarLink.mock.calls[0]?.[1]).toMatchObject({ teste: { ate: null } });
+  });
+
+  it("⭐ access_link: a conta nova volta com o link do botão; sem pedir, não volta", async () => {
+    const dados = async (corpo: unknown) => ((await (await POST(pedido(SEGREDO, corpo))).json()) as { data: Record<string, unknown> }).data;
+    expect((await dados({ ...TESTE, access_link: true })).access_link).toBe("https://app.test/entrar/user-1");
+    expect(await dados(TESTE)).not.toHaveProperty("access_link");
+  });
+
+  it("⭐ access_link NUNCA no replay: quem só sabe o número da pessoa não recebe a conta dela", async () => {
+    h.provision.mockResolvedValue({ organizationId: "org-1", ownerId: "user-1", replay: true });
+    const res = await POST(pedido(SEGREDO, { ...TESTE, owner_email: "intruso@fora.test", access_link: true }));
+    expect(JSON.stringify(await res.json())).not.toContain("entrar");
   });
 
   it("idioma que a instalação não oferece → 422, sem criar nada", async () => {

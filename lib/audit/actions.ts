@@ -1598,6 +1598,8 @@ export const AUDIT_ACTIONS = [
   "platform_admin.tenant_members_viewed",
   // O admin da plataforma corrigiu o e-mail de login de um membro (só hashes).
   "member.email_changed",
+  // Reenviou o acesso a quem não consegue entrar: por e-mail ou por link copiado (nunca o link).
+  "member.access_link_sent",
 
   // #2593: o TELEFONE de uma ficha SEM número foi GRAVADO na hora, sem decisão
   // humana, quando o agente ouviu o número na conversa — `proporDadoDoContato`

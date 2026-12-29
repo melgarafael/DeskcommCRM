@@ -1,12 +1,13 @@
 /**
  * O link de criar senha para uma conta que nasceu sem a pessoa escolher uma.
  *
- * ⚠️ É a ÚNICA porta dessas contas, de propósito: o e-mail foi digitado num
- * formulário e ninguém o verificou. Abrir sessão ali daria a conta
- * a quem só DIGITOU o e-mail de outra pessoa; o link só chega à caixa de entrada.
+ * O e-mail foi digitado num formulário e ninguém o verificou, então o link vai à
+ * caixa de entrada. Quem preencheu o formulário pode receber o mesmo link na página,
+ * na hora em que a conta nasce e só nela (`access_link` em `POST /api/v1/tenants/provision`).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { linkDoPrimeiroAcesso, senhaPendente } from "@/lib/auth/primeiro-acesso";
 import { marcaDaSaida } from "@/lib/branding/saida";
 import { sendEmail } from "@/lib/email/roteador";
 import { montarEmailDeCriarSenha, type TesteDoAcesso } from "@/lib/email/templates/criar-senha";
@@ -26,7 +27,11 @@ export async function enviarLinkDeCriarSenha(
     if (error || !tokenHash) throw new Error("link não gerado");
     const marca = await marcaDaSaida(organizationId, { semMemo: true });
     const base = (env.NEXT_PUBLIC_APP_URL ?? "").trim().replace(/\/+$/, "");
-    const link = `${base}/auth/confirm?type=recovery&token_hash=${encodeURIComponent(tokenHash)}`;
+    // Quem ainda não escolheu senha recebe o link que dura; o do provedor vence em uma hora.
+    const link =
+      data.user && senhaPendente(data.user)
+        ? linkDoPrimeiroAcesso(data.user.id)
+        : `${base}/auth/confirm?type=recovery&token_hash=${encodeURIComponent(tokenHash)}`;
     const r = await sendEmail({
       to: email,
       ...montarEmailDeCriarSenha({ link, marca, idioma, teste }),

@@ -50,6 +50,7 @@ Content-Type: application/json
 | `integration` | O nome do seu formulário, sempre o mesmo. Letras minúsculas, números e hífen |
 | `external_id` | O que identifica a pessoa. Com o número de WhatsApp aqui, cada número ganha **um** teste |
 | `access_email` | `true` é o que faz a pessoa receber o link de criar a senha. Sem ele, a rota é a de integração entre sistemas e devolve uma chave de API |
+| `access_link` | Opcional. `true` devolve em `access_link` o link de criar a senha, para o seu site mostrar um botão. Só na criação da conta, nunca numa repetição |
 | `locale`, `timezone`, `country` | Opcionais. Com que idioma, fuso e moeda a empresa nasce |
 | `client_ip` | Opcional, e recomendado: o IP de quem preencheu. Limita a 5 pedidos por hora |
 
@@ -63,8 +64,15 @@ Content-Type: application/json
 
 Guarde os dados da pessoa **mesmo quando a conta não nasce**: é com eles que você a procura.
 
-**A conta não abre sozinha.** O e-mail foi só digitado, e pode ser de outra pessoa; por isso a entrada é
-sempre pelo link que chega na caixa dela.
+**A entrada é pelo e-mail, a não ser que você peça o botão.** Muita gente preenche o formulário e não abre
+o e-mail. Com `access_link`, a página de obrigado mostra **Criar minha senha** e a pessoa segue ali mesmo.
+O preço: o e-mail foi só digitado, e quem o errou entra numa conta ligada a um endereço que não é seu. O
+dono do endereço a retoma por **Esqueci minha senha**, que troca a senha. Se isso não serve ao seu caso,
+não peça `access_link`: a entrada fica só pelo link que chega na caixa da pessoa.
+
+O link do primeiro acesso, no botão e no e-mail, vale 30 dias e deixa de funcionar quando a senha é
+criada. Quem não o encontrou recebe outro pelo painel: em **Tenants**, na empresa, a lista de membros tem
+**Reenviar acesso por e-mail** e **Copiar link de acesso**, para mandar por outro canal.
 
 ## 3. O teto de IA no teste
 

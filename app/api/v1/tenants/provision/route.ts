@@ -21,9 +21,13 @@
  *
  * Com `access_email`, quem vai operar é a PESSOA, pelas telas — é o
  * formulário "teste grátis" do site do revendedor. A resposta não leva chave, e a
- * pessoa recebe por e-mail o link de criar a senha. Nenhuma sessão nasce daqui: o
- * e-mail foi só digitado. Repetir o pedido manda outro link, sempre para o e-mail
- * REGISTRADO do dono, nunca para o do corpo.
+ * pessoa recebe por e-mail o link de criar a senha. Repetir o pedido manda outro
+ * link, sempre para o e-mail REGISTRADO do dono, nunca para o do corpo.
+ *
+ * Com `access_link`, o mesmo link volta na resposta para o botão da página de sucesso.
+ * SÓ quando a conta nasceu nesta chamada: ela está vazia e quem a pediu está na
+ * página. No replay a conta já é de alguém, e o e-mail do corpo foi só digitado —
+ * devolver o link ali entregaria a conta a quem sabe o número da pessoa.
  */
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import type { NextRequest } from "next/server";
@@ -33,6 +37,7 @@ import { ApiError } from "@/lib/api/types";
 import { fail, ok } from "@/lib/api/wrappers";
 import { enviarLinkDeCriarSenha } from "@/lib/auth/link-de-criar-senha";
 import { perfilDaEmpresaNova } from "@/lib/auth/perfil-da-empresa-nova";
+import { linkDoPrimeiroAcesso } from "@/lib/auth/primeiro-acesso";
 import {
   EmailJaTemContaError,
   ProvisionConflictError,
@@ -171,8 +176,9 @@ export async function POST(req: NextRequest): Promise<Response> {
 
     if (input.access_email) {
       const acesso = await mandarAcesso(organizationId, ownerId);
+      const link = input.access_link === true && !replay ? { access_link: linkDoPrimeiroAcesso(ownerId) } : {};
       return ok(
-        { organization_id: organizationId, replay, ...acesso },
+        { organization_id: organizationId, replay, ...acesso, ...link },
         { status: replay ? 200 : 201, requestId, headers: { ...cabecalhosDoLimite, "Cache-Control": "no-store" } },
       );
     }

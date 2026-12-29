@@ -5,6 +5,7 @@ import type { Locale } from "date-fns";
 import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
 import Link from "next/link";
 import { formatDistanceToNow, format } from "date-fns";
+import { ReenviarAcesso } from "@/components/admin/tenants/ReenviarAcesso";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -109,6 +110,7 @@ export function UserDetailClient({ id }: UserDetailClientProps) {
   }
 
   const { user, memberships, recent_audit } = data.data;
+  const empresa = memberships.find((m) => !m.revoked_at);
   const hasMfa = user.factors.some((f) => f.status === "verified");
 
   return (
@@ -133,6 +135,11 @@ export function UserDetailClient({ id }: UserDetailClientProps) {
           <p className="font-mono text-sm text-muted-foreground">{user.email}</p>
         )}
         <p className="text-xs text-muted-foreground font-mono">{user.id}</p>
+        {empresa && user.email && (
+          <div className="flex flex-wrap gap-2 pt-2">
+            <ReenviarAcesso organizationId={empresa.organization_id} userId={user.id} senhaPendente={user.senha_pendente} />
+          </div>
+        )}
       </div>
 
       <Separator />

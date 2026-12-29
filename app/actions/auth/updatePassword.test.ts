@@ -30,6 +30,7 @@ const m = vi.hoisted(() => ({
   adminIn: vi.fn(),
   adminEq: vi.fn(),
   adminErro: null as null | { code: string },
+  marcaDaConta: vi.fn(async () => ({ error: null })),
   invalidar: vi.fn(),
   zerar: vi.fn(async () => undefined),
   logErro: vi.fn(),
@@ -74,6 +75,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
+    auth: { admin: { updateUserById: m.marcaDaConta } },
     from: () =>
       cadeia(() => ({ data: null, error: m.adminErro }), {
         update: m.adminUpdate,
@@ -127,6 +129,17 @@ describe("updatePassword — recuperação desliga a senha provisória (#3876)",
   it("senha trocada zera as falhas de senha que o serviço de login contou", async () => {
     await updatePassword({ password: SENHA, password_confirm: SENHA });
     expect(m.zerar).toHaveBeenCalledWith("u-ana", "senha");
+  });
+
+  it("⭐ a PRIMEIRA senha da conta entra direto, e o link do primeiro acesso deixa de valer", async () => {
+    // `redirect` do Next lança: aqui também, senão o teste seguiria para o ramo de baixo.
+    m.redirect.mockImplementationOnce((para: string) => {
+      throw new Error(`redirect:${para}`);
+    });
+    m.getUser.mockResolvedValue({ data: { user: { id: "u-ana", app_metadata: { senha_pendente: true } } }, error: null });
+    await expect(updatePassword({ password: SENHA, password_confirm: SENHA })).rejects.toThrow("redirect:/app");
+    expect(m.marcaDaConta).toHaveBeenCalledWith("u-ana", { app_metadata: { senha_pendente: null } });
+    expect(m.signOut).not.toHaveBeenCalled();
   });
 
   it("sem marca, nada é escrito", async () => {

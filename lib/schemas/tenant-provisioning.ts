@@ -30,6 +30,11 @@ export const provisionTenantSchema = z
      * liga um formulário "teste grátis" do site do revendedor a esta rota.
      */
     access_email: z.boolean().optional(),
+    /**
+     * Com `access_email`: a resposta traz também o link de criar a senha, para o botão
+     * da página de sucesso. Só na chamada em que a conta NASCE — ver a rota.
+     */
+    access_link: z.boolean().optional(),
     /** Com que idioma, fuso e país a empresa nasce. Ausentes, os padrões da instalação. */
     locale: z
       .string()
