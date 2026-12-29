@@ -275,7 +275,7 @@ describe("POST /api/v1/messages — envio sem confirmação do canal", () => {
 
   it("falha comum não ganha o campo", async () => {
     autenticado("token");
-    mockedSend.mockResolvedValue({ id: "m1", status: "failed", error_code: "waha_400" } as never);
+    mockedSend.mockResolvedValue({ id: "m1", status: "failed", error_code: "envio_recusado" } as never);
     const corpo = (await (await POST(pedido())).json()) as { data: Record<string, unknown> };
     expect(corpo.data).not.toHaveProperty("resultado_incerto");
   });

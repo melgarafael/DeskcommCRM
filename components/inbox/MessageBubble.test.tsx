@@ -973,7 +973,7 @@ describe("MessageBubble — envio sem confirmação do canal", () => {
   });
 
   it("a falha provada continua dizendo que falhou", () => {
-    render(<MessageBubble message={msg({ status: "failed", error_code: "waha_400" })} />);
+    render(<MessageBubble message={msg({ status: "failed", error_code: "envio_recusado" })} />);
     expect(screen.getByText("Falhou")).toBeInTheDocument();
     expect(screen.queryByText("Sem confirmação")).not.toBeInTheDocument();
   });
