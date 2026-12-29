@@ -11819,5 +11819,10 @@
   "de entrada (com o cache)": "girdi (önbellek dahil)",
   "de saída": "çıktı",
   "Meus": "Benimkiler",
-  "Seu papel não permite filtrar por responsável.": "Rolünüz sorumluya göre filtrelemeye izin vermiyor."
+  "Seu papel não permite filtrar por responsável.": "Rolünüz sorumluya göre filtrelemeye izin vermiyor.",
+  "O canal {nome} está pausado.": "{nome} kanalı duraklatıldı.",
+  "Canais pausados: {nomes}.": "Duraklatılan kanallar: {nomes}.",
+  "Há conversas que não aparecem no Inbox por causa da pausa. Nada foi apagado: elas voltam quando o canal for retomado.": "Duraklatma nedeniyle bazı konuşmalar gelen kutusunda görünmüyor. Hiçbir şey silinmedi: kanal yeniden başlatıldığında geri gelirler.",
+  "Retomar em Conexões": "Bağlantılar'da yeniden başlat",
+  "Peça a quem administra para retomar o canal em Conexões.": "Kanalı Bağlantılar'da yeniden başlatması için yöneticiden isteyin."
 }
