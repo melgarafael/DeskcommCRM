@@ -6,7 +6,7 @@ export type CobrancaDaTela = CobrancaNaTela & { contato?: string | null };
 
 export const ROTULO_DA_SITUACAO: Record<SituacaoDoRecebimento, string> = {
   criando: "Criando",
-  pendente: "Aguardando pagamento",
+  pendente: "Aguardando o pagamento",
   paga: "Paga",
   a_conferir: "A conferir",
   expirada: "Vencida",
