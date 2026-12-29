@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 
 import type * as ModuloDeEnv from "@/lib/env";
+import type * as ModuloDeAuth from "@/hooks/auth/AuthProvider";
 
 const acoes = vi.hoisted(() => ({ salvar: vi.fn(), publicar: vi.fn(), criar: vi.fn() }));
 const instalacao = vi.hoisted(() => ({ transcricao: "" }));
@@ -38,6 +39,11 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), message: vi.fn() } }));
+// O formulário tem links que conferem o papel de quem está logado (LinkPorPapel, #7123).
+vi.mock("@/hooks/auth/AuthProvider", async (original) => ({
+  ...(await original<typeof ModuloDeAuth>()),
+  useAuth: () => ({ user: { is_platform_admin: false }, activeOrg: { role: "admin" } }),
+}));
 vi.mock("@/app/app/ai/agents/[id]/_actions", () => ({
   saveAgentDraftAction: acoes.salvar,
   publishAgentAction: acoes.publicar,

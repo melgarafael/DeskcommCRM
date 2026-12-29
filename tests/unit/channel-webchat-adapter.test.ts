@@ -3,6 +3,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { webchatAdapter } from "@/lib/channels/adapters/webchat";
 import type { OutboundEnvelope } from "@/lib/channels/types";
 
+const { publicarDigitando } = vi.hoisted(() => ({ publicarDigitando: vi.fn(async () => undefined) }));
+vi.mock("@/lib/channels/webchat/saidas-ao-vivo", () => ({ publicarDigitando }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
+
 /**
  * ADAPTER DO CHAT NO SITE — tradução de formato, sem rede.
  *
@@ -26,6 +30,28 @@ const ENVELOPE: OutboundEnvelope = {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  publicarDigitando.mockClear();
+});
+
+describe("webchatAdapter.signalTyping", () => {
+  const SESSAO = "11111111-1111-4111-8111-111111111111";
+  const alvo = { organizationId: "org-1", sessionRef: CHAVE, recipient: "provider-chat" };
+
+  it("sinaliza ao visitante da última mensagem recebida, na sessão dela", async () => {
+    await webchatAdapter.signalTyping!({ ...alvo, inboundExternalId: `wc:${SESSAO}:${VISITANTE}:m-1` });
+    expect(publicarDigitando).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+      organizationId: "org-1",
+      channelSessionId: SESSAO,
+      visitanteId: VISITANTE,
+    });
+  });
+
+  it("sem mensagem do visitante, ou com id de outro formato, não sinaliza", async () => {
+    for (const inboundExternalId of [null, "wamid.X", `wc:out:${VISITANTE}`]) {
+      await webchatAdapter.signalTyping!({ ...alvo, inboundExternalId });
+    }
+    expect(publicarDigitando).not.toHaveBeenCalled();
+  });
 });
 
 describe("webchatAdapter.send", () => {
