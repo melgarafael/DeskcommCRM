@@ -3632,7 +3632,14 @@ oferecem outro ali mesmo, com o telefone já escrito. Prova pela tela em
 `tests/unit/codigo-vencido-oferece-outro.test.tsx`. Digitar o código num celular de verdade depois do
 vencimento: **não medido**.
 
-**Evidência:** `evidence/pareamento-por-codigo/codigo-vencido-oferece-outro.png`
+**Sair para digitar o código e voltar (2026-12-28).** No celular, abrir o WhatsApp para digitar o
+código fecha a página de quem a abriu dentro do próprio WhatsApp. Ao voltar, a tela pedia outro
+código, e o novo anulava o que estava sendo digitado. Agora ela mostra o mesmo, enquanto ele vale; e
+a tentativa que morreu pela metade é descartada antes da próxima, em vez de travar todas. As duas
+pela tela, na mesma spec, com um WhatsApp de mentira que recusa recriar sessão existente, como o real.
+
+**Evidência:** `evidence/pareamento-por-codigo/codigo-vencido-oferece-outro.png`,
+`evidence/pareamento-por-codigo/voltou-do-whatsapp-mesmo-codigo.png`
 
 ## Redes sociais nativas — 2026-09-15
 

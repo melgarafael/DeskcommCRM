@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
+  agruparPorIndicadora,
   atribuirIndicacao,
   codigoDeIndicacao,
   comissaoCents,
@@ -28,6 +29,7 @@ import {
   relatorioDoIndicador,
   resumoDaComissao,
   type AssinaturaIndicada,
+  type RepasseDaIndicacao,
 } from "./indicacao";
 
 const EMPRESA = "0b7c1f2e-1111-4a2b-9c3d-4e5f60718293";
@@ -312,6 +314,155 @@ describe("comissão — só assinatura paga gera valor a receber", () => {
 
   it("sem ninguém indicado, nenhum resumo (nada a receber é lista vazia)", () => {
     expect(resumoDaComissao([])).toEqual([]);
+  });
+});
+
+/**
+ * "A pagar neste mês" e o repasse são por mês (`competencia`). O preço do plano
+ * anual é o do ano: sem dividir, os R$ 240,00 de um plano de R$ 1.200,00 eram
+ * devidos doze vezes. Os valores esperados foram calculados à mão.
+ */
+describe("plano anual — a comissão do ano dividida por doze meses", () => {
+  it("⭐ R$ 1.200,00 por ano a 20% rendem R$ 20,00 por mês, e R$ 240,00 em doze meses", () => {
+    const [linha] = linhasDaComissao([assinatura({ precoCents: 120_000, intervalo: "ano" })]);
+    expect(linha?.comissaoCents).toBe(2_000);
+    expect(linha!.comissaoCents * 12).toBe(24_000);
+  });
+
+  it("⭐ plano mensal do mesmo preço segue inteiro, com o intervalo lido ou ausente", () => {
+    const linhas = linhasDaComissao([
+      assinatura({ precoCents: 120_000, intervalo: "mes" }),
+      assinatura({ precoCents: 120_000 }),
+    ]);
+    expect(linhas.map((l) => l.comissaoCents)).toEqual([24_000, 24_000]);
+  });
+
+  it("⭐ arredonda para o centavo mais próximo, uma vez só", () => {
+    const mensal = (precoCents: number, bps?: number) =>
+      linhasDaComissao([assinatura({ precoCents, intervalo: "ano" })], bps)[0]?.comissaoCents;
+    expect(mensal(49_900)).toBe(832); // 9.980 / 12 = 831,67 → no ano, 4 centavos a mais
+    expect(mensal(50_000)).toBe(833); // 10.000 / 12 = 833,33 → no ano, 4 centavos a menos
+    expect(mensal(556, 100)).toBe(0); // 5,56 / 12 = 0,46; arredondar o ano antes (6 / 12) daria 1
+  });
+
+  it("doze parcelas ficam a no máximo 6 centavos da comissão do ano", () => {
+    for (let preco = 500; preco <= 200_000; preco += 37) {
+      for (const bps of [100, 1_500, 2_000, 3_300, 10_000]) {
+        const mes = linhasDaComissao([assinatura({ precoCents: preco, intervalo: "ano" })], bps)[0]!.comissaoCents;
+        const ano = linhasDaComissao([assinatura({ precoCents: preco, intervalo: "mes" })], bps)[0]!.comissaoCents;
+        expect(Math.abs(mes * 12 - ano), `preço ${preco}, bps ${bps}`).toBeLessThanOrEqual(6);
+      }
+    }
+  });
+
+  it("⭐ intervalo que o sistema não conhece não rende valor inventado", () => {
+    const [linha] = linhasDaComissao([assinatura({ precoCents: 120_000, intervalo: "trimestre" })]);
+    expect(linha).toMatchObject({ paga: true, comissaoCents: 0 });
+  });
+
+  it("anual que não está pago continua em zero", () => {
+    const linhas = linhasDaComissao([
+      assinatura({ precoCents: 120_000, intervalo: "ano", estado: "em_atraso" }),
+      assinatura({ precoCents: 120_000, intervalo: "ano", estado: "cancelada" }),
+      assinatura({ precoCents: 120_000, intervalo: "ano", periodoPagoDesde: null }),
+    ]);
+    expect(linhas.map((l) => l.comissaoCents)).toEqual([0, 0, 0]);
+  });
+
+  it("⭐ o resumo junta mensal e anual na mesma moeda, e o dólar anual fica à parte", () => {
+    const resumo = resumoDaComissao(
+      linhasDaComissao([
+        assinatura({}),
+        assinatura({ precoCents: 120_000, intervalo: "ano" }),
+        assinatura({ precoCents: 60_000, moeda: "USD", intervalo: "ano" }),
+      ]),
+    );
+    expect(resumo.map((r) => [r.moeda, r.comissaoCents])).toEqual([
+      ["BRL", 2_998], // 998 + 2.000
+      ["USD", 1_000],
+    ]);
+  });
+
+  it("⭐ o repasse já marcado fica com o valor gravado; só o 'a pagar' muda", () => {
+    const pago: RepasseDaIndicacao = {
+      id: "r-1",
+      indicadorOrganizationId: EMPRESA,
+      indicadoraNome: "Indicadora",
+      competencia: "2026-11",
+      valorCents: 24_000,
+      moeda: "BRL",
+      pagoEm: "2026-12-05",
+      marcadoPor: null,
+      estornadoEm: null,
+      estornadoPor: null,
+      createdAt: "2026-12-05T10:00:00Z",
+    };
+    const semDono = { id: null, email: null };
+    const [comissao] = linhasDaComissao([assinatura({ precoCents: 120_000, intervalo: "ano" })]);
+    const [grupo] = agruparPorIndicadora(
+      [
+        {
+          codigo: "IND0B7C1F2E11",
+          em: "2026-11-01T00:00:00.000Z",
+          indicadora: { id: EMPRESA, nome: "Indicadora", dono: semDono },
+          indicada: { id: OUTRA, nome: "Indicada", dono: semDono },
+          comissao: comissao!,
+        },
+      ],
+      [pago],
+    );
+    expect(grupo?.aPagar[0]?.comissaoCents).toBe(2_000);
+    expect(grupo?.repasses).toEqual([pago]);
+    expect(grupo?.totalPago).toEqual([{ moeda: "BRL", valorCents: 24_000 }]);
+  });
+
+  // O dublê devolve só as colunas pedidas no `select`: esquecer `intervalo` lá
+  // faria o anual voltar a render o ano inteiro, sem erro nenhum.
+  const clienteQueSoDevolveOPedido = () => {
+    let colunas = "";
+    let pagina = 0;
+    const plano: Record<string, unknown> = { nome: "Anual", preco_cents: 120_000, moeda: "BRL", intervalo: "ano" };
+    const q = {
+      select: (c: string) => {
+        colunas = c;
+        return q;
+      },
+      eq: () => q,
+      not: () => q,
+      or: () => q,
+      order: () => q,
+      in: async () => ({ data: [{ id: EMPRESA, display_name: "Indicadora", created_by: null }], error: null }),
+      limit: async () => {
+        if (pagina++ > 0) return { data: [], error: null };
+        const pedidas = /cobranca_planos![^(]+\(([^)]*)\)/.exec(colunas)![1]!.split(",").map((c) => c.trim());
+        return {
+          data: [
+            {
+              id: OUTRA,
+              created_at: "2026-12-01T00:00:00.000Z",
+              display_name: "Indicada",
+              created_by: null,
+              settings: { indicacao: { codigo: "IND0B7C1F2E11", indicador_organization_id: EMPRESA, em: "2026-12-01T00:00:00.000Z" } },
+              cobranca_assinaturas: {
+                estado: "ativa",
+                periodo_pago_desde: "2026-12-02T00:00:00.000Z",
+                cobranca_planos: Object.fromEntries(pedidas.map((c) => [c, plano[c]])),
+              },
+            },
+          ],
+          error: null,
+        };
+      },
+    };
+    return { from: () => q } as never;
+  };
+
+  it("⭐ as duas telas leem o intervalo do plano no banco", async () => {
+    const daIndicadora = await relatorioDoIndicador(clienteQueSoDevolveOPedido(), EMPRESA);
+    expect(daIndicadora?.resumo[0]?.comissaoCents).toBe(2_000);
+
+    const daRevenda = await relatorioDasIndicacoes(clienteQueSoDevolveOPedido());
+    expect(daRevenda?.[0]?.comissao?.comissaoCents).toBe(2_000);
   });
 });
 

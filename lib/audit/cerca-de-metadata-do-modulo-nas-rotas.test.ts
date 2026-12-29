@@ -364,8 +364,10 @@ const AUDIT_QUE_NAO_E_DA_ESCRITA: Record<string, string> = {
  * Módulos com `audit(...)` alcançados pelas rotas cobertas, MEDIDO e declarado aqui.
  * 15 desde o #6064 (#1506 F3): `lib/leads/contatos-relacionados.ts` passou a auditar o vínculo
  * de pessoa no lugar da rota `leads/[id]/contatos-relacionados`, com o `requestId` dela.
+ * 16 com o A33: `lib/crm-b2b/pessoa-vazia.ts` audita `people.deleted` (pessoa que ficou sem contato),
+ * com o `requestId` da exclusão do contato.
  */
-const MODULOS_DECLARADOS = 15;
+const MODULOS_DECLARADOS = 16;
 
 const MODULOS_QUE_AUDITAM: string[] = (() => {
   const cobertas = new Set(ROTAS_COBERTAS.map((rota) => rota.arquivo));

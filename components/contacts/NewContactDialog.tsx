@@ -210,16 +210,9 @@ export function NewContactDialog({
    * (`contato.phone_number`), não o que foi digitado — o servidor normaliza e
    * pode recusar; perguntar a ele evita uma segunda régua de telefone aqui.
    *
-   * ─── Número sem WhatsApp: o aviso vem da decisão que a ficha já trouxe ───
-   *
-   * A porta `manual` de `lib/contacts/conversa-ao-criar.ts` pergunta ao canal
-   * antes de abrir (#5335) e devolve o desfecho nesta mesma resposta. Quando
-   * ele é `sem_whatsapp` — o `false` do check-exists, todas as grafias
-   * consultadas — a tela avisa com a frase do produto e NÃO manda abrir de
-   * novo: repetir a pergunta custaria uma segunda consulta de rede e, se ELA
-   * falhasse (`null`), abriria a conversa que a primeira já sabia não ter
-   * destino (#5293). `null` de verdade (motivo `falhou`/`sem_sessao`) segue o
-   * caminho de antes: falha não é "não".
+   * A abertura pelo canal escolhido pode recusar o número sem WhatsApp.
+   * O seletor mostra o aviso da rota. Se o cadastro já trouxe essa recusa
+   * (servidor anterior ou cadastro pelo negócio), não repetir a consulta (#5335).
    *
    * ─── Permissão não muda de lado ──────────────────────────────────────────
    *
@@ -240,6 +233,9 @@ export function NewContactDialog({
     if (values.name?.trim()) payload.name = values.name.trim();
     if (values.email?.trim()) payload.email = values.email.trim();
     if (values.phone_number?.trim()) payload.phone_number = values.phone_number.trim();
+    // O seletor abre a conversa depois do cadastro. Antecipar a abertura
+    // aqui deixaria uma segunda conversa no número mais antigo (#6969).
+    if (abrir && !leadId && payload.phone_number) payload.abrir_conversa = false;
     if (values.cpf?.trim()) payload.cpf = values.cpf.trim();
     if (tags.length) payload.tags = tags;
     if (Object.keys(values.custom_fields ?? {}).length) payload.custom_fields = values.custom_fields;
