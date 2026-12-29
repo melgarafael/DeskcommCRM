@@ -51,7 +51,7 @@ export type RespostaAoModelo =
   | { permitido: false; motivo: string; mensagem: string };
 
 const recusa = (motivo: string, mensagem: string): RespostaAoModelo => ({ permitido: false, motivo, mensagem });
-const COM_A_EQUIPE = "Não prometa o link: diga ao cliente que a equipe vai ajudar com o pagamento e passe a conversa para uma pessoa.";
+const COM_A_EQUIPE = "Não prometa o link: passe a conversa para uma pessoa da equipe, que cuida do pagamento.";
 
 const FRASE_DO_IMPEDIMENTO: Record<MotivoDeNaoEnviar, string> = {
   contato_bloqueado: "este contato não recebe mensagens.",
@@ -131,7 +131,7 @@ export async function solicitarPagamento(admin: SupabaseClient, p: PedidoDaIa): 
     return {
       situacao: "a_equipe_confirma",
       ...(r.soSugere ? {} : { valor_cents: r.valorCents }),
-      mensagem: `Uma pessoa da equipe vai confirmar a cobrança de ${valor} e enviar o link nesta conversa. Diga isso ao cliente. Não diga que o link já foi enviado.`,
+      mensagem: `Uma pessoa da equipe vai confirmar a cobrança de ${valor} e enviar o link nesta conversa. Diga isso ao cliente, sem dizer que vai chamar ou passar para alguém. Não diga que o link já foi enviado.`,
     };
   }
 

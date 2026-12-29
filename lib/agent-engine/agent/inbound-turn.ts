@@ -7344,6 +7344,10 @@ async function executarTurnoDoAgente(
                   else if (name === 'crm_search_knowledge') evidenciasComerciais.registrarConhecimento(resultado);
                   // Lastro comercial: o valor do registro, com ou sem critério de oferta.
                   if (name !== 'crm_search_knowledge') valoresConsultados.push(...valoresDoRegistro(resultado));
+                  // A cobrança já está com uma pessoa: "a equipe confirma e envia" tem quem a cumpra.
+                  if (name === 'crm_solicitar_pagamento' && (resultado as { situacao?: string } | null)?.situacao === 'a_equipe_confirma') {
+                    estadoDoTurno.followupAgendadoNesteTurno = true;
+                  }
                   return resultado;
                 }) as typeof mcpTool.execute,
               };

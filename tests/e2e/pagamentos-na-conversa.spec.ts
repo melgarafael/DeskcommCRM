@@ -263,9 +263,9 @@ test("[P0] a IA cobra o que tem preço, e o valor combinado espera uma pessoa", 
   const cobrancasAntes = gateway.cobrancas.size;
 
   await test.step("sem permissão, o agente nem enxerga a ferramenta", async () => {
-    expect(await turnoQueCobra(c, "Quero pagar a consulta", item, "Vou chamar a equipe para ajudar.")).toBeNull();
+    expect(await turnoQueCobra(c, "Quero pagar a consulta", item, "Claro! Qual dia fica melhor para você?")).toBeNull();
     expect(gateway.cobrancas.size).toBe(cobrancasAntes);
-    expect(recebidos.slice(antes)).toEqual(["Vou chamar a equipe para ajudar."]);
+    expect(recebidos.slice(antes)).toEqual(["Claro! Qual dia fica melhor para você?"]);
   });
 
   await entrar(page, pessoa.email);
@@ -301,6 +301,7 @@ test("[P0] a IA cobra o que tem preço, e o valor combinado espera uma pessoa", 
   await test.step("valor combinado não chega ao Asaas até uma pessoa confirmar", async () => {
     const total = gateway.cobrancas.size;
     const enviadas = recebidos.length;
+    // A trava de promessa deixa esta frase sair porque a cobrança já está com a equipe.
     const r = await turnoQueCobra(c, "Fechamos por 90 então?", { o_que: "valor_combinado", valor_cents: 9_000, descricao: "Consulta com desconto" }, "A equipe já vai confirmar e enviar por aqui.");
     expect(r).toMatchObject({ situacao: "a_equipe_confirma" });
     expect(gateway.cobrancas.size).toBe(total);
