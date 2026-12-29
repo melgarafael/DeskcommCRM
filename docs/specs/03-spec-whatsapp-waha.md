@@ -816,6 +816,8 @@ export class WahaClient {
 
 `WahaError` carrega `code` semântico pra que callers decidam: retry (network/timeout/upstream_5xx) vs falha terminal (session_not_found/qr_not_available). O worker de envio (vide §7) usa essa classificação pra distinguir "retry com backoff" de "falha definitiva → mark message failed".
 
+**Envio sem confirmação.** Depois que o pedido sai, erro sem resposta (tempo esgotado, conexão cortada, 502/504 do gateway, resposta sem id) não prova que a mensagem ficou (`envioFicouIncerto`, `lib/channels/falha-de-envio.ts`). O handler pergunta ao canal quando ele sabe responder (`ChannelAdapter.confirmarEnvio`); sem prova, a linha fica `failed` com `error_code = 'envio_incerto'`, e nenhum caminho automático a repete: o `send_ledger` não gira a chave, e a volta da fila devolve o mesmo desfecho. No WAHA, texto e cartão saem com o id decidido por nós (`idDoEnvioNoWhatsapp(messages.id)`), então o eco do webhook com esse id fecha a linha como `sent`. A `queued` sem motivo de espera por mais de 10 min é encerrada do mesmo jeito pelo `recover-stuck-messages`. `POST /api/v1/messages` responde 201 com `data.status = "failed"`, `data.error_code = "envio_incerto"` e `data.resultado_incerto = true`.
+
 Quando o WAHA já executou stop/start e a gravação do novo estado em `channel_sessions` falha, a rota de reconexão responde **`502 connection_sync_failed`** — código próprio, para não atribuir ao WAHA uma falha do banco do CRM. O `syncError` (code/message, com PII mascarada) vai para o log com o `requestId`, que também chega à tela.
 
 ---
