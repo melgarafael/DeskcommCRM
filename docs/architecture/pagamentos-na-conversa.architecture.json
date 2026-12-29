@@ -2,7 +2,7 @@
   "schema_version": 1,
   "diagram_type": "architecture",
   "meta": {
-    "title": "Pagamentos na conversa (ADR-0009, Entregas 1 e 2)",
+    "title": "Pagamentos na conversa (ADR-0009, Entregas 1, 2 e 4)",
     "subtitle": "A empresa cobra o cliente dela, na conta dela. O aviso do gateway só manda reler; quem marca como paga é a leitura. Laço de retorno: a rodada periódica cobre aviso perdido, e o que não bate vai para uma pessoa conferir. Separado da cobrança do revendedor (lib/cobranca): só o transporte do Asaas é comum",
     "output": "pagamentos-na-conversa.html",
     "quality_profile": "standard"
@@ -139,6 +139,41 @@
       "col": 4,
       "type": "external",
       "label": "Asaas da empresa — cliente, cobrança Pix, link, código e aviso; o dinheiro cai lá, nunca no CRM"
+    },
+    {
+      "id": "quem_cobra",
+      "lane": "tela",
+      "col": 1,
+      "type": "frontend",
+      "label": "Receber pagamentos › Quais agentes podem cobrar — liga por agente, prazo, aviso ao cliente e o religar de quem foi freado"
+    },
+    {
+      "id": "agente",
+      "lane": "servidor",
+      "col": 2,
+      "type": "service",
+      "label": "crm_solicitar_pagamento (só no turno de resposta) — o modelo diz o quê; nunca o valor do catálogo, o link ou o código"
+    },
+    {
+      "id": "pedido",
+      "lane": "servidor",
+      "col": 2,
+      "type": "service",
+      "label": "lib/pagamentos/pedido-da-ia.ts — preço do catálogo ou proposta aceita cobra; valor combinado, negócio já cobrado ou agente freado vira sugestão (vence em 24 h)"
+    },
+    {
+      "id": "freio",
+      "lane": "servidor",
+      "col": 2,
+      "type": "service",
+      "label": "lib/pagamentos/freio.ts — três cobranças da IA canceladas pela equipe em 7 dias e o agente passa a só sugerir; avisa quem administra"
+    },
+    {
+      "id": "aviso_cliente",
+      "lane": "servidor",
+      "col": 2,
+      "type": "service",
+      "label": "lib/pagamentos/aviso-ao-cliente.ts — 'recebemos seu pagamento', só depois da conferência no gateway"
     }
   ],
   "edges": [
@@ -303,6 +338,60 @@
       "from": "cartao",
       "to": "entrega",
       "label": "enviar de novo"
+    },
+    {
+      "id": "e28",
+      "from": "quem_cobra",
+      "to": "agente",
+      "label": "permitir publica a versão com a ferramenta"
+    },
+    {
+      "id": "e29",
+      "from": "agente",
+      "to": "pedido",
+      "label": "itens, proposta ou valor combinado"
+    },
+    {
+      "id": "e30",
+      "from": "pedido",
+      "to": "servico",
+      "label": "preço do servidor"
+    },
+    {
+      "id": "e31",
+      "from": "pedido",
+      "to": "recebimentos",
+      "label": "sugestão 'sugerida', sem tocar o gateway"
+    },
+    {
+      "id": "e32",
+      "from": "cartao",
+      "to": "servico",
+      "label": "Revisar e cobrar: a pessoa confirma a sugestão"
+    },
+    {
+      "id": "e33",
+      "from": "cartao",
+      "to": "freio",
+      "label": "cancelar uma cobrança da IA pesa no freio"
+    },
+    {
+      "id": "e34",
+      "from": "freio",
+      "to": "pedido",
+      "label": "freado: só sugere, até religar"
+    },
+    {
+      "id": "e35",
+      "from": "conferir",
+      "to": "aviso_cliente",
+      "label": "virou paga, conferida"
+    },
+    {
+      "id": "e36",
+      "from": "aviso_cliente",
+      "to": "mensagens",
+      "label": "uma mensagem, no idioma da empresa"
     }
   ]
 }

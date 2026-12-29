@@ -7,6 +7,10 @@
  * aviso forjado não muda nada, cancelar vale nos dois lados, e pago depois de
  * cancelada vai para "A conferir" sem fechar negócio.
  *
+ * Entrega 4: quem administra permite que o agente cobre; o cliente pede para pagar e a IA
+ * envia o link do que tem preço no catálogo; valor combinado vira sugestão que uma pessoa
+ * confirma; e quem paga recebe a confirmação. Só o modelo é sintético.
+ *
  * O Asaas e o WhatsApp são receptores HTTP de verdade (dublês); nenhum dinheiro.
  * O módulo é ligado só durante a spec. O caso de celular mede geometria a 390 px.
  */
@@ -20,6 +24,8 @@ import type { Page } from "@playwright/test";
 import { PIX_DE_EXEMPLO, subirGatewayDeRecebimento } from "./fixtures/gateway-de-recebimento";
 import { criarPessoa, db, entrar, inserir } from "./helpers/cobranca";
 import { expect, test } from "./helpers/test";
+import { turnoQueCobra } from "./helpers/turno-que-cobra";
+import { bufToBytea, encryptKey } from "../../lib/crypto/aes_gcm";
 
 const CHAVE_DO_MODULO = "MODULO_LINK_DE_PAGAMENTO";
 const CHAVE_DO_ASAAS = "$aact_hmlg_prova-pela-tela-0001";
@@ -37,6 +43,7 @@ let moduloAntes: string | null = null;
 let org = "";
 let conversa = "";
 let negocio = "";
+let canal = "";
 let pessoa = { id: "", email: "" };
 
 test.beforeAll(async () => {
@@ -47,7 +54,8 @@ test.beforeAll(async () => {
     const partes: Buffer[] = [];
     req.on("data", (p: Buffer) => partes.push(p));
     req.on("end", () => {
-      const rota = new URL(req.url ?? "/", waha).pathname;
+      const url = new URL(req.url ?? "/", waha);
+      const rota = url.pathname;
       if (rota.endsWith("/sendText")) {
         const corpo = JSON.parse(Buffer.concat(partes).toString()) as { session?: string; text?: string };
         if (corpo.session === sessao) recebidos.push(corpo.text ?? "");
@@ -58,7 +66,7 @@ test.beforeAll(async () => {
           rota.endsWith("/sessions")
             ? [{ name: sessao, status: "WORKING" }]
             : rota.includes("check-exists")
-              ? { numberExists: true, chatId: "5511999907264@c.us" }
+              ? { numberExists: true, chatId: `${url.searchParams.get("phone") ?? "5511999907264"}@c.us` }
               : { id: `pag-${randomUUID()}`, name: sessao, status: "WORKING" },
         ),
       );
@@ -79,7 +87,10 @@ test.beforeAll(async () => {
   const vinculo = await db.from("user_organizations").insert({ organization_id: org, user_id: pessoa.id, role: "admin", accepted_at: new Date().toISOString() });
   if (vinculo.error) throw vinculo.error;
   const contato = await inserir("contacts", { organization_id: org, name: "Cliente que paga", phone_number: "+5511999907264" });
-  const canal = await inserir("channel_sessions", { organization_id: org, waha_session_name: sessao, display_name: "Canal", status: "WORKING", webhook_secret_encrypted: "\\x00" });
+  canal = await inserir("channel_sessions", { organization_id: org, waha_session_name: sessao, display_name: "Canal", status: "WORKING", webhook_secret_encrypted: "\\x00", metadata: { ai_gate: "open" } });
+  // Sem janela de horário: a prova roda a qualquer hora, e o aviso ao cliente respeita a do canal.
+  const ritmo = await db.from("channel_knobs").insert({ organization_id: org, channel_session_id: canal, throttle_ms: 0, jitter_max_ms: 0, window_start_hour: 0, window_end_hour: 24 });
+  if (ritmo.error) throw ritmo.error;
   conversa = await inserir("conversations", {
     organization_id: org, contact_id: contato, channel_session_id: canal, assigned_to_user_id: pessoa.id, assignee_kind: "user",
     status: "claimed", bot_silenced_until: "infinity", last_inbound_at: new Date().toISOString(),
@@ -176,6 +187,10 @@ test("[P0] conectar, cobrar na conversa, receber e ver o negócio ganho", async 
     await expect(cartoes(page).first()).toHaveAttribute("data-situacao", "paga", { timeout: 45_000 });
     await expect.poll(async () => (await db.from("crm_leads").select("status").eq("id", negocio).single()).data?.status).toBe("won");
     await foto(page, "05-cartao-paga");
+    // Só depois de conferido, e uma vez.
+    await expect.poll(() => recebidos.length, { timeout: 15_000 }).toBe(3);
+    expect(recebidos[2]).toContain("Recebemos seu pagamento de");
+    expect(recebidos[2]).toContain("150,00");
   });
 
   await test.step("cancela pela tela; pago depois disso vai para A conferir", async () => {
@@ -200,11 +215,11 @@ test("[P0] conectar, cobrar na conversa, receber e ver o negócio ganho", async 
   await test.step("enviar de novo repete as duas mensagens; marcar como paga apaga o link no gateway", async () => {
     await page.goto(`/app/inbox?id=${conversa}`);
     await cobrar(page, "60,00", false);
-    await expect.poll(() => recebidos.length, { timeout: 15_000 }).toBe(6);
+    await expect.poll(() => recebidos.length, { timeout: 15_000 }).toBe(7);
     const cartao = cartoes(page).filter({ hasText: "60,00" });
     await cartao.getByRole("button", { name: "Enviar de novo" }).click();
-    await expect.poll(() => recebidos.length, { timeout: 15_000 }).toBe(8);
-    expect(recebidos.slice(6)).toEqual(recebidos.slice(4, 6));
+    await expect.poll(() => recebidos.length, { timeout: 15_000 }).toBe(9);
+    expect(recebidos.slice(7)).toEqual(recebidos.slice(5, 7));
     // A reentrega não desenha outro cartão.
     await expect(cartoes(page)).toHaveCount(3);
 
@@ -217,7 +232,92 @@ test("[P0] conectar, cobrar na conversa, receber e ver o negócio ganho", async 
     await expect(cartao.getByText("Marcada como paga pela equipe")).toBeVisible();
     expect([...gateway.cobrancas.values()][2]!.deleted).toBe(true);
     // Nada foi dito ao cliente.
-    expect(recebidos).toHaveLength(8);
+    expect(recebidos).toHaveLength(9);
+  });
+});
+
+test("[P0] a IA cobra o que tem preço, e o valor combinado espera uma pessoa", async ({ page }) => {
+  test.setTimeout(180_000);
+  const contato = await inserir("contacts", { organization_id: org, name: "Cliente da IA", display_name: "Cliente da IA", phone_number: "+5511999907265" });
+  const comIa = await inserir("conversations", {
+    organization_id: org, contact_id: contato, channel_session_id: canal, status: "ai_handling", service_started_at: new Date(Date.now() - 60_000).toISOString(),
+  });
+  await inserir("catalog_products", { organization_id: org, codigo: "CONS", nome: "Consulta de avaliação", preco_cents: 12_000, controla_estoque: false });
+  const chave = encryptKey("chave-sintetica");
+  const credencial = await inserir("ai_provider_credentials", {
+    organization_id: org, provider: "anthropic", label: "Prova", is_active: true, validated_at: new Date().toISOString(), created_by: pessoa.id,
+    api_key_encrypted: bufToBytea(chave.ciphertext), api_key_iv: bufToBytea(chave.iv), api_key_tag: bufToBytea(chave.tag), api_key_last4: chave.last4,
+  });
+  const agente = await inserir("ai_agents", { organization_id: org, name: "Lia da prova", operation_mode: "automatic", system_prompt: "Atenda com cordialidade." });
+  const versao = await inserir("ai_agent_versions", {
+    organization_id: org, agent_id: agente, version_number: 1, status: "published", channel_session_id: canal, provider: "anthropic", model: "claude-sonnet-4-6",
+    credential_id: credencial, system_prompt: "Atenda com cordialidade.", max_steps: 5, split_messages: false, tool_ids: ["crm_search_products"],
+  });
+  for (const r of [
+    await db.from("ai_agents").update({ published_version_id: versao }).eq("id", agente),
+    await db.from("conversations").update({ active_ai_agent_id: agente }).eq("id", comIa),
+  ]) if (r.error) throw r.error;
+  const c = { org, contato, conversa: comIa, canal };
+  const item = { o_que: "itens", itens: [{ codigo: "CONS", quantidade: 1 }], documento: "249.715.637-92" };
+  const antes = recebidos.length;
+  const cobrancasAntes = gateway.cobrancas.size;
+
+  await test.step("sem permissão, o agente nem enxerga a ferramenta", async () => {
+    expect(await turnoQueCobra(c, "Quero pagar a consulta", item, "Vou chamar a equipe para ajudar.")).toBeNull();
+    expect(gateway.cobrancas.size).toBe(cobrancasAntes);
+    expect(recebidos.slice(antes)).toEqual(["Vou chamar a equipe para ajudar."]);
+  });
+
+  await entrar(page, pessoa.email);
+  await test.step("quem administra permite, pela tela", async () => {
+    await page.goto("/app/settings/pagamentos");
+    const lista = page.getByTestId("agentes-que-cobram");
+    await expect(lista.getByText("Não cobra", { exact: true })).toBeVisible();
+    await lista.getByRole("button", { name: "Permitir que Lia da prova cobre" }).click();
+    await expect(lista.getByText("Cobra pela conversa")).toBeVisible();
+    await foto(page, "10-agentes-que-cobram");
+  });
+
+  await test.step("o cliente pede, a IA cobra o preço do catálogo e o link chega; o modelo não vê o link", async () => {
+    const r = await turnoQueCobra(c, "Pode mandar o link da consulta?", item, "Estou enviando a cobrança para você.");
+    expect(r).toMatchObject({ situacao: "a_caminho", valor_cents: 12_000 });
+    const cobranca = [...gateway.cobrancas.values()].at(-1)!;
+    expect(cobranca.value).toBe(120);
+    expect(JSON.stringify(r)).not.toContain(cobranca.invoiceUrl);
+    const novas = recebidos.slice(antes + 1);
+    expect(novas).toHaveLength(3);
+    expect(novas[0]).toContain(cobranca.invoiceUrl);
+    expect(novas[1]).toBe(PIX_DE_EXEMPLO);
+    expect(novas[2]).toBe("Estou enviando a cobrança para você.");
+    await page.goto(`/app/inbox?id=${comIa}`);
+    await expect(cartoes(page)).toHaveCount(1);
+    await foto(page, "11-a-ia-cobrou");
+
+    expect(await gateway.pagar(cobranca.id)).toBe(200);
+    await expect(cartoes(page).first()).toHaveAttribute("data-situacao", "paga", { timeout: 45_000 });
+    await expect.poll(() => recebidos.at(-1), { timeout: 15_000 }).toContain("Recebemos seu pagamento de");
+  });
+
+  await test.step("valor combinado não chega ao Asaas até uma pessoa confirmar", async () => {
+    const total = gateway.cobrancas.size;
+    const enviadas = recebidos.length;
+    const r = await turnoQueCobra(c, "Fechamos por 90 então?", { o_que: "valor_combinado", valor_cents: 9_000, descricao: "Consulta com desconto" }, "A equipe já vai confirmar e enviar por aqui.");
+    expect(r).toMatchObject({ situacao: "a_equipe_confirma" });
+    expect(gateway.cobrancas.size).toBe(total);
+    await page.goto("/app/pagamentos");
+    await page.getByLabel("Situação").selectOption("sugerida");
+    const linha = page.getByTestId("linha-da-cobranca");
+    await expect(linha).toHaveCount(1);
+    await foto(page, "12-sugerida-pela-ia");
+    await linha.getByRole("button", { name: "Revisar e cobrar" }).click();
+    const janela = page.getByTestId("cobrar-dialog");
+    await expect(janela.getByLabel("Valor")).toHaveValue("90,00");
+    await janela.getByRole("button", { name: "Criar e enviar" }).click();
+    await expect(janela).toBeHidden({ timeout: 30_000 });
+    expect(gateway.cobrancas.size).toBe(total + 1);
+    expect([...gateway.cobrancas.values()].at(-1)!.value).toBe(90);
+    // A fala da IA, o link e o código.
+    await expect.poll(() => recebidos.length, { timeout: 15_000 }).toBe(enviadas + 3);
   });
 });
 

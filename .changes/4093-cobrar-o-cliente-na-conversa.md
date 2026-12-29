@@ -8,6 +8,6 @@ Quem administra liga **Link de pagamento na conversa** em Recursos opcionais e c
 
 Quando o cliente paga, a cobrança vira **Paga** sozinha, na conversa e em Análise › Pagamentos de clientes, e, se quem cobrou escolheu isso, o negócio é marcado como ganho. Pagamento a menos, ou que chega depois de a cobrança ser encerrada, vai para **A conferir** e avisa a equipe, sem fechar negócio.
 
-O dinheiro cai direto na conta do Asaas da empresa. A chave fica guardada com cifra e não volta a aparecer na tela. O recurso vem desligado, e nada muda para quem não ligar. Nesta versão quem cobra é uma pessoa da equipe; o agente de IA ainda não cria cobrança.
+O dinheiro cai direto na conta do Asaas da empresa. A chave fica guardada com cifra e não volta a aparecer na tela. O recurso vem desligado, e nada muda para quem não ligar.
 
 Crédito: @webtecnica, pela base da conta de recebimento.
