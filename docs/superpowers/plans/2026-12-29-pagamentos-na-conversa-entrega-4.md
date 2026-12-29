@@ -25,7 +25,7 @@
 
 ## Tarefas
 
-- [ ] Migration 9832, bloco no `baseline.sql`, vocabulário, tipos
+- [ ] Migration 9839, bloco no `baseline.sql`, vocabulário, tipos
 - [ ] `ajustes.ts`, `freio.ts`, `pedido-da-ia.ts` e seus testes
 - [ ] `crm_solicitar_pagamento` no catálogo, com `apenasNoTurno`
 - [ ] Entregador no turno, `cobrancaId` até a mensagem, máscara

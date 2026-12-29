@@ -111177,7 +111177,7 @@ comment on column public.calendar_event_types.reminder_email_enabled is
 
 notify pgrst, 'reload schema';
 
--- ---- o depois da cobrança na conversa (migration 9831, ADR-0009 Entrega 2) ----
+-- ---- o depois da cobrança na conversa (migration 9838, ADR-0009 Entrega 2) ----
 
 alter table public.pagamento_recebimentos
   add column if not exists valida_ate date,
@@ -111213,7 +111213,7 @@ comment on column public.pagamento_recebimentos.baixa_motivo is
 
 notify pgrst, 'reload schema';
 
--- ---- a IA cobra na conversa (migration 9832, ADR-0009 Entrega 4) ----
+-- ---- a IA cobra na conversa (migration 9839, ADR-0009 Entrega 4) ----
 -- O valor `sugerida` está no CHECK do bloco de origem da tabela, acima.
 
 alter table public.pagamento_recebimentos

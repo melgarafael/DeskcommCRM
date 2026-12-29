@@ -19,7 +19,7 @@ Venda registrada (`crm_lead_sales`), vincular ao negócio uma cobrança já cria
 
 ## Tarefas
 
-- [x] Migration 9831 e bloco no `baseline.sql`
+- [x] Migration 9838 e bloco no `baseline.sql`
 - [x] `baixa.ts`, vencimento na rodada, devolução em `desfecho.ts` e `conferir.ts`, limite por contato
 - [x] Rotas `baixa` e `reenviar`, ações no cartão e na lista
 - [ ] Prova pela tela (J84.8)

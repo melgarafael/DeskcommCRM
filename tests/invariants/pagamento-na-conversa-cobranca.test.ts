@@ -123,12 +123,12 @@ describe("9837 — o evento de pagamento é do servidor", () => {
   });
 });
 
-describe("9832 — a cobrança sugerida pela IA", () => {
+describe("9839 — a cobrança sugerida pela IA", () => {
   const AGENTE = `${P}07`;
   const sugestao = `
-    insert into public.ai_agents (id, organization_id, name, system_prompt) values ('${AGENTE}', '${GOV_ORG}', 'Lia 9832', 'x');
+    insert into public.ai_agents (id, organization_id, name, system_prompt) values ('${AGENTE}', '${GOV_ORG}', 'Lia 9839', 'x');
     insert into public.pagamento_recebimentos (organization_id, conversation_id, contact_id, provedor, aviso_token_hash, valor_cents, descricao, status, origem, criado_por_agente_id)
-    values ('${GOV_ORG}', '${CONVERSA}', '${CONTATO}', 'asaas', encode(sha256('9832'), 'hex'), 100, 'Desconto', 'sugerida', 'ia', '${AGENTE}');`;
+    values ('${GOV_ORG}', '${CONVERSA}', '${CONTATO}', 'asaas', encode(sha256('9839'), 'hex'), 100, 'Desconto', 'sugerida', 'ia', '${AGENTE}');`;
 
   it("entra sem conta nem dinheiro, e sobrevive ao agente apagado", () => {
     expect(erroDe(sugestao)).toBe("");
@@ -145,7 +145,7 @@ describe("9832 — a cobrança sugerida pela IA", () => {
       select '${GOV_ORG}', 'asaas', encode(sha256('${n}'), 'hex'), 100, 'pendente', id from public.crm_proposals where id = '${P2}';`;
     const proposta = `
       insert into public.crm_proposals (id, organization_id, lead_id, contact_id, titulo, status)
-      select '${P2}', l.organization_id, l.id, '${CONTATO}', 'Proposta 9832', 'rascunho' from public.crm_leads l where l.organization_id = '${GOV_ORG}' limit 1;`;
+      select '${P2}', l.organization_id, l.id, '${CONTATO}', 'Proposta 9839', 'rascunho' from public.crm_leads l where l.organization_id = '${GOV_ORG}' limit 1;`;
     expect(sql(`begin; ${cenario} ${proposta} ${abrir("a")} select 'abertas=' || count(*) from public.pagamento_recebimentos where proposta_id = '${P2}'; rollback;`)).toContain("abertas=1");
     expect(erroDe(`${proposta} ${abrir("a")} ${abrir("b")}`)).toContain("proposta_aberta_uniq");
   });
