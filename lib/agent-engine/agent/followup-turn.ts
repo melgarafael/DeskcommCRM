@@ -1,5 +1,5 @@
 import {carimboExigido,claimOfJob,type JobClaim} from "../queue/claim";
-import {MOTIVO_DA_JANELA_DE_24H_FECHADA,resultadoDoEnvioDoFollowup} from "../edge/crm/send-ledger";
+import {MOTIVO_DA_JANELA_DE_24H_FECHADA,MOTIVO_DO_ENVIO_INCERTO,resultadoDoEnvioDoFollowup} from "../edge/crm/send-ledger";
 import { parseServiceBoundary } from "@/lib/atendimento/fronteira";
 import { requireCurrentServiceBoundary } from "@/lib/atendimento/fronteira-server";
 import { falasDaEquipeNoFim, ultimaFalaEDaEquipe } from "@/lib/escalacao/fala-da-equipe";
@@ -2258,6 +2258,7 @@ async function sendFixedOutbound(
       });
       throw new JobSettledError('envio fixo vetado pelo sink (is_blocked) — job cancelado em definitivo');
     case 'failed':
+      if (outcome.incerto) return { kind: "skipped", reason: MOTIVO_DO_ENVIO_INCERTO };
       throw new Error('envio fixo: CRM marcou o envio como failed — run re-tentado pela fila');
     case 'unavailable':
       throw new Error(`envio fixo: canal indisponível (${outcome.reason}) — run re-tentado pela fila`);

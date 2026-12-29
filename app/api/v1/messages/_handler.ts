@@ -109,6 +109,9 @@ import { pedirReenvioDoDesacelerado, reenvioDesaceleradoAtende } from "@/lib/mes
 import { esperaPedidaPeloCanal } from "@/lib/channels/erro-da-plataforma";
 import {
   CHAVE_DA_FALHA_DE_ENVIO,
+  CODIGO_DO_ENVIO_INCERTO,
+  FalhaDeEnvioDoCanal,
+  envioFicouIncerto,
   registroDaFalhaDeEnvio,
   codigoDaFalhaDeEnvio,
 } from "@/lib/channels/falha-de-envio";
@@ -131,6 +134,9 @@ import { CHAVE_DAS_MENCOES, textoComMencoesResolvidas } from "@/lib/messaging/me
 import type { RemetenteDeGrupo } from "@/lib/messaging/remetente-de-grupo";
 
 type SB = SupabaseClient;
+
+/** Teto da pergunta "a mensagem saiu?" ao canal: quem chama já esperou o envio inteiro. */
+const TETO_DA_CONFIRMACAO_MS = 5_000;
 
 /**
  * Remove a linha que o WEBHOOK criou para a mensagem que ESTE envio acabou de
@@ -1842,6 +1848,8 @@ export async function sendMessageHandler(
       .maybeSingle();
     if (updated) message = updated as unknown as Message;
   } else {
+    // O canal aceitou: nenhum erro DAQUI em diante é falha de envio.
+    let aceito: { externalId: string | null } | null = null;
     try {
       // O `guardServiceEffect` de cada corte relê, pelo pg, a fronteira e a operação do
       // escopo de execução. Quando o ctx carrega EXATAMENTE essas mesmas, reler
@@ -1873,6 +1881,64 @@ export async function sendMessageHandler(
         if (ctx.approvedReply) await prepareApprovedReplySupabase(supabase, ctx.approvedReply);
         if (ctx.agentOperation && !operacaoJaConferida)
           await assertAgentOperationSupabase(supabase, ctx.agentOperation);
+      };
+      const sessionRef = resolveSessionRef(c.channel_sessions);
+      // O adapter chama `beforeSend` encostado no pedido ao provedor. Dali em
+      // diante um erro sem resposta não prova que a mensagem ficou — só o que
+      // vem antes prova (`envioFicouIncerto`).
+      let pedidoSaiu = false;
+      const beforeSend = async () => {
+        await checkBoundary();
+        pedidoSaiu = true;
+      };
+      /**
+       * O envio, com a DÚVIDA resolvida antes de virar desfecho: pergunta ao
+       * canal pela mensagem e, com prova, segue como aceita; sem prova, lança a
+       * falha incerta — que ninguém repete sozinho.
+       */
+      const enviar = async <T extends { externalId: string | null }>(
+        fazer: () => Promise<T>,
+      ): Promise<{ externalId: string | null }> => {
+        try {
+          return await fazer();
+        } catch (err) {
+          const texto = err instanceof Error ? err.message : "";
+          const { throttled, notConfigured } = adapter.codes;
+          if (
+            !pedidoSaiu ||
+            (throttled && texto.startsWith(throttled)) ||
+            texto.startsWith(notConfigured) ||
+            !envioFicouIncerto(err)
+          )
+            throw err;
+          let relogio: ReturnType<typeof setTimeout> | undefined;
+          const prova = adapter.confirmarEnvio
+            ? await Promise.race([
+                adapter
+                  .confirmarEnvio({
+                    sessionRef,
+                    recipient: chatId,
+                    messageId: message.id,
+                  })
+                  .catch(() => null),
+                new Promise<null>((ok) => {
+                  relogio = setTimeout(() => ok(null), TETO_DA_CONFIRMACAO_MS);
+                }),
+              ]).finally(() => clearTimeout(relogio))
+            : null;
+          logger.warn("messages.send.resposta_do_canal_perdida", {
+            organization_id: ctx.organization_id,
+            message_id: message.id,
+            confirmada: prova !== null,
+          });
+          if (prova) return prova;
+          throw new FalhaDeEnvioDoCanal(
+            texto || adapter.codes.unknownError,
+            "incerta",
+            undefined,
+            CODIGO_DO_ENVIO_INCERTO,
+          );
+        }
       };
       // O que separa mídia de texto é a presença de `media` no envelope — o
       // adapter preserva o mesmo branch (e a mesma mensagem de erro de cada
@@ -1932,34 +1998,40 @@ export async function sendMessageHandler(
         await checkBoundary();
         externalId = adapter.sendTemplate
           ? (
-              await adapter.sendTemplate({
-                beforeSend: checkBoundary,
-                organizationId: ctx.organization_id,
-                sessionRef: resolveSessionRef(c.channel_sessions),
-                to: chatId,
-                providerConversationId: c.provider_conversation_id,
-                name: input.template_name ?? "",
-                language: input.template_language ?? "",
-                values: input.template_values ?? {},
-                contrato,
-              })
+              await enviar(() =>
+                adapter.sendTemplate!({
+                  beforeSend,
+                  organizationId: ctx.organization_id,
+                  sessionRef,
+                  to: chatId,
+                  providerConversationId: c.provider_conversation_id,
+                  name: input.template_name ?? "",
+                  language: input.template_language ?? "",
+                  values: input.template_values ?? {},
+                  contrato,
+                }),
+              )
             ).externalId
-          : await sendTemplateForSession(supabase, {
-              beforeSend: checkBoundary,
-              organizationId: ctx.organization_id,
-              // A conexão desta conversa: com dois canais espelhando o mesmo
-              // modelo (oficial + parceiro), sem ela a busca acha duas linhas
-              // e o envio falha com template_lookup_failed.
-              channelSessionId: c.channel_session_id ?? null,
-              // O número DESTA conexão: é por ele (com a organização) que a
-              // credencial da tela é achada. Sem ele, a resolução não casaria
-              // linha nenhuma e o envio voltaria ao ambiente.
-              sessionRef: resolveSessionRef(c.channel_sessions),
-              to: chatId,
-              name: input.template_name ?? "",
-              language: input.template_language ?? "",
-              values: input.template_values ?? {},
-            });
+          : (
+              await enviar(async () => ({
+                externalId: await sendTemplateForSession(supabase, {
+                  beforeSend,
+                  organizationId: ctx.organization_id,
+                  // A conexão desta conversa: com dois canais espelhando o mesmo
+                  // modelo (oficial + parceiro), sem ela a busca acha duas linhas
+                  // e o envio falha com template_lookup_failed.
+                  channelSessionId: c.channel_session_id ?? null,
+                  // O número DESTA conexão: é por ele (com a organização) que a
+                  // credencial da tela é achada. Sem ele, a resolução não casaria
+                  // linha nenhuma e o envio voltaria ao ambiente.
+                  sessionRef,
+                  to: chatId,
+                  name: input.template_name ?? "",
+                  language: input.template_language ?? "",
+                  values: input.template_values ?? {},
+                }),
+              }))
+            ).externalId;
       } else if (input.media_storage_path) {
         // Storage-first: signed URL curta só pro canal baixar (nunca base64).
         const assinada = await urlAssinadaDaMidia(input.media_storage_path);
@@ -1968,10 +2040,11 @@ export async function sendMessageHandler(
         // basename continua sendo o que sai, como sempre foi.
         const filename = nomeDoAnexoParaEnviar(input.media_filename, input.media_storage_path);
         await checkBoundary();
-        ({ externalId } = await adapter.send({
-          beforeSend: checkBoundary,
+        ({ externalId } = await enviar(() => adapter.send({
+          beforeSend,
+          messageId: message.id,
           organizationId: ctx.organization_id,
-          sessionRef: resolveSessionRef(c.channel_sessions),
+          sessionRef,
           to: chatId,
           providerConversationId: c.provider_conversation_id,
           kind: input.type,
@@ -1986,7 +2059,7 @@ export async function sendMessageHandler(
           // cópia guardada no envio, que poderia divergir da linha.
           replyToExternalId: citada?.external_id ?? null,
           ...lidas,
-        }));
+        })));
       } else if (input.media_url) {
         // A spec da proposta comercial já previa isto ("Enviar | sendFile com
         // media_url") e nunca chegou a ser ligado: um envio só com `media_url`
@@ -2042,10 +2115,11 @@ export async function sendMessageHandler(
           }
         }
         await checkBoundary();
-        ({ externalId } = await adapter.send({
-          beforeSend: checkBoundary,
+        ({ externalId } = await enviar(() => adapter.send({
+          beforeSend,
+          messageId: message.id,
           organizationId: ctx.organization_id,
-          sessionRef: resolveSessionRef(c.channel_sessions),
+          sessionRef,
           to: chatId,
           providerConversationId: c.provider_conversation_id,
           kind: input.type,
@@ -2058,7 +2132,7 @@ export async function sendMessageHandler(
           },
           replyToExternalId: citada?.external_id ?? null,
           ...lidas,
-        }));
+        })));
       } else if (input.type === "contact") {
         const sc = outboundMetadata.shared_contact as
           { name: string; phone_number: string } | undefined;
@@ -2073,10 +2147,11 @@ export async function sendMessageHandler(
         const telefone = normalizePhoneForDisplay(sc.phone_number);
         const nome = sc.name?.trim() || telefone;
         await checkBoundary();
-        ({ externalId } = await adapter.send({
-          beforeSend: checkBoundary,
+        ({ externalId } = await enviar(() => adapter.send({
+          beforeSend,
+          messageId: message.id,
           organizationId: ctx.organization_id,
-          sessionRef: resolveSessionRef(c.channel_sessions),
+          sessionRef,
           to: chatId,
           providerConversationId: c.provider_conversation_id,
           kind: "contact",
@@ -2088,13 +2163,14 @@ export async function sendMessageHandler(
             vcard: buildVcard(nome, telefone),
           },
           ...lidas,
-        }));
+        })));
       } else {
         await checkBoundary();
-        ({ externalId } = await adapter.send({
-          beforeSend: checkBoundary,
+        ({ externalId } = await enviar(() => adapter.send({
+          beforeSend,
+          messageId: message.id,
           organizationId: ctx.organization_id,
-          sessionRef: resolveSessionRef(c.channel_sessions),
+          sessionRef,
           to: chatId,
           providerConversationId: c.provider_conversation_id,
           kind: input.type,
@@ -2102,9 +2178,10 @@ export async function sendMessageHandler(
           replyToExternalId: citada?.external_id ?? null,
           ...(jidsMencionados.length > 0 ? { mentions: jidsMencionados } : {}),
           ...lidas,
-        }));
+        })));
       }
 
+      aceito = { externalId };
       // The provider has accepted the send. Preserve its receipt even if authority
       // changed after the final beforeSend cut; recognition is not another send.
       if (ctx.meetingDelivery) {
@@ -2276,6 +2353,32 @@ export async function sendMessageHandler(
         throw err;
       }
       if (err instanceof StaleServiceBoundaryError || err instanceof ApprovedReplyReceiptPersistenceError) throw err;
+      if (aceito) {
+        // O canal ACEITOU e o que falhou foi a escrituração daqui: marcar
+        // `failed` chamaria de não-enviada uma mensagem que o cliente recebeu, e
+        // a fila a mandaria de novo. Se nem esta gravação passar, a linha fica
+        // `queued` sem motivo — que nem o vigia nem o replay reenviam.
+        logger.error("messages.send.falhou_depois_do_aceite", {
+          organization_id: ctx.organization_id,
+          message_id: message.id,
+          motivo: err instanceof Error ? err.message.slice(0, 160) : "erro_desconhecido",
+        });
+        const { data: enviada } = await supabase
+          .from("messages")
+          .update({
+            status: "sent",
+            ack: 0,
+            ...(aceito.externalId !== null
+              ? { external_id: adapter.canonicalExternalId?.(aceito.externalId, chatId) ?? aceito.externalId }
+              : {}),
+          })
+          .eq("organization_id", ctx.organization_id)
+          .eq("id", message.id)
+          .eq("status", "queued")
+          .select(MSG_COLS)
+          .maybeSingle();
+        return (enviada as unknown as Message | null) ?? message;
+      }
       const msg = err instanceof Error ? err.message : adapter.codes.unknownError;
       // `storage_sign_failed` fica literal: é falha do NOSSO Storage, não do
       // canal — a URL assinada é montada antes de qualquer coisa tocar o adapter.
@@ -2398,9 +2501,22 @@ export async function sendMessageHandler(
             [CHAVE_DA_FALHA_DE_ENVIO]: registroDaFalhaDeEnvio(err),
           },
         })
+        .eq("organization_id", ctx.organization_id)
         .eq("id", message.id)
+        // Só rebaixa quem ainda está em voo: o eco do webhook pode ter provado,
+        // durante a espera, que a mensagem saiu (`confirmarEnvioPeloEco`).
+        .eq("status", "queued")
         .select(MSG_COLS)
         .maybeSingle();
+      if (!updated) {
+        const { data: atual } = await supabase
+          .from("messages")
+          .select(MSG_COLS)
+          .eq("organization_id", ctx.organization_id)
+          .eq("id", message.id)
+          .maybeSingle();
+        if (atual) message = atual as unknown as Message;
+      }
       if (updated) {
         message = updated as unknown as Message;
         // A linha passou a `failed` — é AGORA que o integrador tem de saber

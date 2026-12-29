@@ -29,6 +29,7 @@
  */
 import type pg from 'pg';
 
+import { idDoEnvioNoWhatsapp } from '@/lib/waha/id-do-envio';
 import { canonicalWahaExternalId, chatIdFromWaMessageId, parseWahaMessageId, wahaEchoExternalIds } from '@/lib/waha/message-id';
 import { chatIndividualDaMensagem, chatSegueNaFicha, telefoneDoDestino } from '@/lib/waha/ultima-recebida';
 import { lerNumerosDeTeste, numeroPodeTestar, preGoLiveAtivo } from '@/lib/ai/elegibilidade/pre-go-live';
@@ -802,7 +803,7 @@ export async function redriveQueued(
       const res = await fetch(`${cfg.wahaBaseUrl}/api/sendText`, {
         method: 'POST',
         headers: { 'X-Api-Key': cfg.wahaApiKey, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ session: m.waha_session_name, chatId, text: m.body }),
+        body: JSON.stringify({ session: m.waha_session_name, chatId, text: m.body, id: idDoEnvioNoWhatsapp(m.id) }),
         signal: AbortSignal.timeout(cfg.redriveTimeoutMs ?? 15_000),
       });
       if (!res.ok) {

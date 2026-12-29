@@ -407,6 +407,7 @@ import {
   avisarEquipeDaFalhaPermanenteDeEnvio,
   desfechoDosEnvios,
   ERRO_DA_FALHA_PERMANENTE,
+  ERRO_DO_ENVIO_INCERTO,
 } from './falha-permanente-de-envio';
 import {
   desfechoSemCandidato,
@@ -5416,7 +5417,7 @@ async function executarTurnoDoAgente(
         }
         if (outcome.kind === 'failed' && outcome.permanente === true) {
           falhaPermanenteNoTurno = true;
-          return { ok: false, error: ERRO_DA_FALHA_PERMANENTE };
+          return { ok: false, error: outcome.incerto ? ERRO_DO_ENVIO_INCERTO : ERRO_DA_FALHA_PERMANENTE };
         }
         if (outcome.kind === 'sent' || outcome.kind === 'already_sent') {
           return {
@@ -6650,7 +6651,7 @@ async function executarTurnoDoAgente(
             case 'failed':
               if (outcome.permanente === true) {
                 falhaPermanenteNoTurno = true;
-                return { ok: false, error: ERRO_DA_FALHA_PERMANENTE };
+                return { ok: false, error: outcome.incerto ? ERRO_DO_ENVIO_INCERTO : ERRO_DA_FALHA_PERMANENTE };
               }
               return {
                 ok: false,
@@ -8258,6 +8259,7 @@ async function executarTurnoDoAgente(
         await avisarEquipeDaFalhaPermanenteDeEnvio(pool, {
           organizationId: tenantId,
           conversationId: input.conversationId,
+          incerto: outcomes.some((o) => o.kind === 'failed' && o.incerto === true),
           log: runLog,
         });
       }
