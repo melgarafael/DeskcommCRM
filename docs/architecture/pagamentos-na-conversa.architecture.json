@@ -1,0 +1,277 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Pagamentos na conversa (ADR-0009, Entrega 1)",
+    "subtitle": "A empresa cobra o cliente dela, na conta dela. O aviso do gateway só manda reler; quem marca como paga é a leitura. Laço de retorno: a rodada periódica cobre aviso perdido, e o que não bate vai para uma pessoa conferir. Separado da cobrança do revendedor (lib/cobranca): só o transporte do Asaas é comum",
+    "output": "pagamentos-na-conversa.html",
+    "quality_profile": "standard"
+  },
+  "lanes": [
+    {
+      "id": "tela",
+      "label": "Tela"
+    },
+    {
+      "id": "servidor",
+      "label": "Servidor"
+    },
+    {
+      "id": "banco",
+      "label": "Persistência"
+    },
+    {
+      "id": "gateway",
+      "label": "Gateway da empresa"
+    }
+  ],
+  "mainPath": [
+    "cobrar",
+    "servico",
+    "asaas",
+    "aviso",
+    "conferir",
+    "efeitos",
+    "mensagens"
+  ],
+  "nodes": [
+    {
+      "id": "conectar",
+      "lane": "tela",
+      "col": 1,
+      "type": "frontend",
+      "label": "Configurações › Receber pagamentos — só admin: chave do Asaas, o que está pronto, Conferir agora, desconectar"
+    },
+    {
+      "id": "cobrar",
+      "lane": "tela",
+      "col": 1,
+      "type": "frontend",
+      "label": "Conversa › + › Cobrar (CobrarDialog) — valor, descrição, vencimento, negócio e o que fazer quando pagar; pede CPF/CNPJ só quando falta"
+    },
+    {
+      "id": "cartao",
+      "lane": "tela",
+      "col": 1,
+      "type": "frontend",
+      "label": "Cartão da cobrança na conversa e Análise › Pagamentos de clientes — situação, reenviar, conferir e cancelar"
+    },
+    {
+      "id": "conta",
+      "lane": "servidor",
+      "col": 2,
+      "type": "service",
+      "label": "lib/pagamentos/conta.ts — testa a chave antes de gravar, cifra, cadastra o aviso no gateway e lê a prontidão"
+    },
+    {
+      "id": "servico",
+      "lane": "servidor",
+      "col": 2,
+      "type": "service",
+      "label": "lib/pagamentos/cobrar.ts — confere antes, reserva a linha em 'criando', cria no gateway e só então passa a 'pendente'"
+    },
+    {
+      "id": "entrega",
+      "lane": "servidor",
+      "col": 2,
+      "type": "service",
+      "label": "lib/pagamentos/entregar.ts — link numa mensagem, código Pix sozinho na outra, pelo envio comum da conversa"
+    },
+    {
+      "id": "aviso",
+      "lane": "servidor",
+      "col": 2,
+      "type": "route",
+      "label": "POST /api/v1/webhooks/pagamento/[provedor]?l= — acha a conta pelo localizador, confere o segredo; o aviso é pista, nunca prova"
+    },
+    {
+      "id": "rodada",
+      "lane": "servidor",
+      "col": 2,
+      "type": "service",
+      "label": "cron pagamentos-conferir (rodada.ts) — relê as abertas, adota a que ficou em 'criando', refaz a prontidão: o que cobre aviso perdido"
+    },
+    {
+      "id": "conferir",
+      "lane": "servidor",
+      "col": 2,
+      "type": "service",
+      "label": "lib/pagamentos/conferir.ts + desfecho.ts — relê a cobrança no gateway e decide paga, a conferir, cancelada ou expirada"
+    },
+    {
+      "id": "efeitos",
+      "lane": "servidor",
+      "col": 2,
+      "type": "service",
+      "label": "lib/pagamentos/efeitos.ts — marca o negócio como ganho quando foi pedido e avisa a equipe na Central"
+    },
+    {
+      "id": "gateways",
+      "lane": "banco",
+      "col": 3,
+      "type": "database",
+      "label": "organization_payment_gateways — uma conta ativa por empresa; chave e segredo do aviso cifrados, fora do alcance da sessão"
+    },
+    {
+      "id": "recebimentos",
+      "lane": "banco",
+      "col": 3,
+      "type": "database",
+      "label": "pagamento_recebimentos — a cobrança, a situação, o valor pago e a referência no gateway"
+    },
+    {
+      "id": "mensagens",
+      "lane": "banco",
+      "col": 3,
+      "type": "database",
+      "label": "messages, crm_leads e agent_inbox_items — o que o cliente recebeu, o negócio e o aviso à equipe"
+    },
+    {
+      "id": "asaas",
+      "lane": "gateway",
+      "col": 4,
+      "type": "external",
+      "label": "Asaas da empresa — cliente, cobrança Pix, link, código e aviso; o dinheiro cai lá, nunca no CRM"
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "from": "conectar",
+      "to": "conta",
+      "label": "chave colada"
+    },
+    {
+      "id": "e2",
+      "from": "conta",
+      "to": "asaas",
+      "label": "testa a chave, lê a prontidão e cadastra o aviso"
+    },
+    {
+      "id": "e3",
+      "from": "conta",
+      "to": "gateways",
+      "label": "grava cifrado; auditoria"
+    },
+    {
+      "id": "e4",
+      "from": "cobrar",
+      "to": "servico",
+      "label": "chave de idempotência por intenção"
+    },
+    {
+      "id": "e5",
+      "from": "servico",
+      "to": "gateways",
+      "label": "abre a conta ativa desta empresa"
+    },
+    {
+      "id": "e6",
+      "from": "servico",
+      "to": "recebimentos",
+      "label": "reserva 'criando' e depois 'pendente'"
+    },
+    {
+      "id": "e7",
+      "from": "servico",
+      "to": "asaas",
+      "label": "cria a cobrança, com a referência da reserva"
+    },
+    {
+      "id": "e8",
+      "from": "servico",
+      "to": "entrega",
+      "label": "cobrança pronta"
+    },
+    {
+      "id": "e9",
+      "from": "entrega",
+      "to": "mensagens",
+      "label": "duas mensagens"
+    },
+    {
+      "id": "e10",
+      "from": "entrega",
+      "to": "cartao",
+      "label": "o cartão aparece sob a primeira mensagem"
+    },
+    {
+      "id": "e11",
+      "from": "asaas",
+      "to": "aviso",
+      "label": "PAYMENT_*"
+    },
+    {
+      "id": "e12",
+      "from": "aviso",
+      "to": "gateways",
+      "label": "localizador e segredo"
+    },
+    {
+      "id": "e13",
+      "from": "aviso",
+      "to": "conferir",
+      "label": "releia esta cobrança"
+    },
+    {
+      "id": "e14",
+      "from": "rodada",
+      "to": "conferir",
+      "label": "as abertas, a cada rodada"
+    },
+    {
+      "id": "e15",
+      "from": "rodada",
+      "to": "servico",
+      "label": "resolve a que ficou em 'criando'"
+    },
+    {
+      "id": "e16",
+      "from": "rodada",
+      "to": "conta",
+      "label": "chave ou aviso quebrou: avisa quem administra"
+    },
+    {
+      "id": "e17",
+      "from": "conferir",
+      "to": "asaas",
+      "label": "leitura da cobrança pelo id"
+    },
+    {
+      "id": "e18",
+      "from": "conferir",
+      "to": "recebimentos",
+      "label": "compara e troca: duas leituras ao mesmo tempo não valem em dobro"
+    },
+    {
+      "id": "e19",
+      "from": "conferir",
+      "to": "efeitos",
+      "label": "mudou de situação"
+    },
+    {
+      "id": "e20",
+      "from": "efeitos",
+      "to": "mensagens",
+      "label": "negócio ganho; aviso na Central"
+    },
+    {
+      "id": "e21",
+      "from": "cartao",
+      "to": "recebimentos",
+      "label": "lê pela RLS da empresa"
+    },
+    {
+      "id": "e22",
+      "from": "cartao",
+      "to": "conferir",
+      "label": "Conferir agora"
+    },
+    {
+      "id": "e23",
+      "from": "cartao",
+      "to": "asaas",
+      "label": "cancelar: primeiro no gateway"
+    }
+  ]
+}

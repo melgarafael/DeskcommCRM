@@ -207,7 +207,7 @@ const TEXTO_DO_MODULO: Record<ModuloOpcional, { nome: string; oQueFaz: string }>
   link_de_pagamento: {
     nome: "Link de pagamento na conversa",
     oQueFaz:
-      "O valor a cobrar é registrado numa conversa pela API, em /api/v1/conversations/[id]/pagamentos (uma integração; ainda não há botão na tela), e a resposta traz um endereço para colar no link de pagamento; quando o cliente paga, o provedor avisa e o negócio vai para ganho.",
+      "Cada empresa conecta a conta em que recebe e a equipe cobra o cliente dentro da conversa, por link e Pix; quando ele paga, o sistema confere no meio de pagamento, marca a cobrança como paga e pode fechar o negócio.",
   },
   canal_bot: {
     nome: "Robô de mensagens (@BotFather)",

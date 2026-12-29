@@ -5098,3 +5098,18 @@ aplicou o baseline novo sobre um banco da versão anterior com dados.
 | J83.8 | As telas em 390 px, em português, espanhol e inglês | P1 | Nada cortado nem sobreposto | **provado com defeito, já corrigido**: em 390 px o campo "Até" da Evolução saía do cartão e da tela (já era assim na main). Agora ele desce para a linha de baixo: **provado pela tela** em 360 e 390 px |
 
 **Não provado:** francês e uma passagem feita por um agente de IA real (as do cenário foram semeadas por SQL).
+
+## J84 — Cobrar o cliente na conversa: conectar o Asaas, cobrar, receber `[P0]` (2026-12-29)
+
+ADR-0009, Entrega 1. Telas: Configurações › Receber pagamentos, a conversa e Análise › Pagamentos de clientes. Spec:
+`tests/e2e/pagamentos-na-conversa.spec.ts`, com o Asaas e o WhatsApp trocados por receptores HTTP locais.
+
+| Caso | O quê | Prioridade | Esperado |
+|---|---|---|---|
+| J84.1 | Abrir a conversa sem conta conectada | P0 | O menu **+** não mostra Cobrar |
+| J84.2 | Colar uma chave errada e depois a certa | P0 | Frase clara na errada; na certa, o nome da conta e tudo pronto |
+| J84.3 | Cobrar R$ 150,00 de quem não tem CPF no cadastro | P0 | A janela pede o CPF; o cliente recebe o link e, em outra mensagem, só o código Pix |
+| J84.4 | Aviso com segredo errado, e aviso certo sem pagamento | P0 | A cobrança continua aguardando nos dois |
+| J84.5 | O cliente paga | P0 | O cartão vira Paga sem recarregar a tela, e o negócio fica ganho |
+| J84.6 | Cancelar, e o cliente pagar mesmo assim | P1 | Cancelada nos dois lados; o pagamento vai para A conferir e não fecha negócio |
+| J84.7 | As telas em 390 px | P1 | Nada rola para o lado; o item Cobrar tem 44 px de altura |

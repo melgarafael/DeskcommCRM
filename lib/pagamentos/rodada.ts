@@ -127,7 +127,7 @@ async function avisarSeQuebrou(admin: SupabaseClient, conta: LinhaDaConta, antes
   if (quebrou("aviso")) {
     await avisarSobreConta(admin, conta.organization_id, {
       titulo: "A conta {conta} parou de avisar os pagamentos",
-      corpo: "Os pagamentos continuam sendo marcados, com alguns minutos de atraso. Abra Receber pagamentos e clique em Conferir de novo para refazer o aviso.",
+      corpo: "Os pagamentos continuam sendo marcados, com alguns minutos de atraso. Abra Receber pagamentos e clique em Conferir agora para refazer o aviso.",
       valores,
     });
     return true;
