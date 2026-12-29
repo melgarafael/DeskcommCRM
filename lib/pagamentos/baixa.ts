@@ -3,8 +3,8 @@
  * cliente pagou de outro jeito, e o dinheiro "a conferir" que a equipe aceitou.
  *
  * A aberta é apagada no gateway ANTES: senão o cliente ainda poderia pagar pelo
- * link. Se ele já pagou, a leitura vence e a baixa não acontece. Nada vai ao
- * cliente: só pagamento conferido no gateway fala com ele.
+ * link. Se ele já pagou, a leitura vence e a baixa não acontece. A
+ * confirmação ao cliente não sai: só pagamento conferido no gateway fala com ele.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -31,14 +31,20 @@ export async function darBaixa(
     const r = await encerrarNoGateway(admin, cobranca, quem.requestId);
     if (!r.ok) return r;
   }
-  const paga = await mudarSe(admin, cobranca, {
+  const valores = {
     status: "paga",
     prova: "baixa_manual",
     baixa_motivo: motivo,
     baixado_por_user_id: quem.userId,
     pago_em: cobranca.pago_em ?? new Date().toISOString(),
     ...(aberta ? { valor_pago_cents: cobranca.valor_cents, external_id: `${PREFIXO_DA_BAIXA}${cobranca.id}` } : {}),
-  });
+  };
+  let paga = await mudarSe(admin, cobranca, valores);
+  if (paga === null && aberta) {
+    // Apagar no gateway faz ele avisar "cancelada", e o aviso pode chegar antes. O dinheiro recebido vale mais.
+    const atual = await lerCobranca(admin, cobranca.organization_id, cobranca.id);
+    if (atual?.status === "cancelada") paga = await mudarSe(admin, atual, { ...valores, cancelada_em: null });
+  }
   if (paga === null) {
     return { ok: false, motivo: "nao_esta_aberta", cobranca: (await lerCobranca(admin, cobranca.organization_id, cobranca.id)) ?? cobranca };
   }

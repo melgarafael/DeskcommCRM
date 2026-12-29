@@ -24,8 +24,8 @@ const ATOR = { type: "webhook_source", id: "pagamentos" } as const;
 export type ResultadoDaConferencia =
   /** `emAberto` = o gateway respondeu que dá para pagar. Não reconhecida, contestada ou em devolução: falso. */
   | { ok: true; mudou: boolean; cobranca: Cobranca; emAberto: boolean }
-  /** A leitura não aconteceu. `transitorio` = vale tentar de novo. */
-  | { ok: false; transitorio: boolean };
+  /** A leitura não aconteceu. `transitorio` = vale tentar de novo; `soEsta` = o problema é desta cobrança, não da conta. */
+  | { ok: false; transitorio: boolean; soEsta?: boolean };
 
 export function instrumentoDaCobranca(aberta: ContaAberta, c: Cobranca): Instrumento | null {
   const id = c.instrumento ?? "";
@@ -136,7 +136,10 @@ export async function conferirCobranca(
   } catch (e) {
     if (!(e instanceof ErroDoProvedor)) throw e;
     logger.warn("pagamentos.leitura_falhou", { cobranca_id: cobranca.id, status: e.status, codigo: e.codigo });
-    return { ok: false, transitorio: e.transitorio };
+    if (e.transitorio || e.credencialInvalida || e.status === 401 || e.status === 403) return { ok: false, transitorio: e.transitorio };
+    // Vai para o fim da fila: não pode calar a conferência das outras.
+    await carimbarConferencia(admin, cobranca);
+    return { ok: false, transitorio: false, soEsta: true };
   }
   if (lida === null) {
     // O gateway não conhece este id nesta conta: não é prova de nada. A equipe confere.

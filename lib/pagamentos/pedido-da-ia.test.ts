@@ -297,6 +297,15 @@ describe("um pedido, uma cobrança (revisão de 29/12)", () => {
     expect(la.size).toBe(1);
   });
 
+  it("a mesma cobrança já aberta com o Pix da empresa é reentregue, não duplicada no gateway", async () => {
+    await pedir(itens());
+    Object.assign(linhas()[0]!, { gateway_id: null, provedor: "pix_da_empresa", conta: null });
+    novaMensagem("msg-2");
+    expect(await pedir(itens())).toMatchObject({ situacao: "a_caminho" });
+    expect(linhas()).toHaveLength(1);
+    expect(la.size).toBe(1);
+  });
+
   it("cancelar cobranças de teste não freia o agente", async () => {
     for (const n of [2, 3, 4]) {
       novaMensagem(`t-${n}`);

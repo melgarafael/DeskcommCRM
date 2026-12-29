@@ -18,7 +18,7 @@ import { serviceForEvent } from "@/lib/atendimento/origem";
 import type { EventRow } from "@/lib/event-log/dispatcher";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { lerCobranca } from "@/lib/pagamentos/cobranca";
-import type { SituacaoDoRecebimento } from "@/lib/pagamentos/vocabulario";
+import { EVENTO_DA_SITUACAO } from "@/lib/pagamentos/vocabulario";
 
 import { canalDaConversaSupabase, createSupabaseFollowupGateDb, decidirAgenteDoEnrollmentAutomatico, noDeGatilhoDoGrafo } from "./agent-followup-gate";
 import { triggerConfigSchema } from "./api-schemas";
@@ -30,14 +30,6 @@ export const EVENTOS_QUE_FECHAM = ["pagamento.pago", "pagamento.a_conferir", "pa
 export const IDADE_MAXIMA_MS = 60 * 60 * 1000;
 /** `dormente` entra: é a espera longa, e é onde está quem ainda não pagou. */
 const VIVOS = ["active", "waiting_reply", "paused_handoff", "paused_manual", "dormente"];
-
-const EVENTO_DA_SITUACAO: Partial<Record<SituacaoDoRecebimento, (typeof EVENTOS_QUE_FECHAM)[number]>> = {
-  paga: "pagamento.pago",
-  a_conferir: "pagamento.a_conferir",
-  cancelada: "pagamento.cancelado",
-  expirada: "pagamento.expirado",
-  estornada: "pagamento.estornado",
-};
 
 const uuid = (v: unknown): string | null => (typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v) ? v : null);
 

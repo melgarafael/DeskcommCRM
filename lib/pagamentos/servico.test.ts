@@ -393,3 +393,39 @@ describe("em aberto no gateway", () => {
     expect(await conferirCobranca(admin(), linhas()[0]!, CONTA, "req")).toMatchObject({ ok: true, emAberto });
   });
 });
+
+describe("o que falha no caminho do dinheiro", () => {
+  const quem = { userId: "user-1", ator: { type: "user" as const, id: "user-1" }, requestId: "req" };
+
+  it("venda que não grava avisa a equipe, e o pagamento continua valendo", async () => {
+    await criarCobranca(admin(), pedido({ leadId: "lead-1" }));
+    noGateway("paga", 15_000);
+    const from = banco.cliente.from;
+    banco.cliente.from = (nome) => {
+      if (nome === "vendas_registradas") throw new Error("fora do ar");
+      return from(nome);
+    };
+    await conferirCobranca(admin(), linhas()[0]!, CONTA, "req");
+    expect(linhas()[0]!.status).toBe("paga");
+    expect(h.ganhos).toEqual(["lead-1"]);
+    expect(h.avisos.map((a) => a.titulo)).toContain("Um pagamento recebido não entrou nas vendas");
+  });
+
+  it("a exclusão no gateway avisa 'cancelada' antes da baixa: o dinheiro recebido vence", async () => {
+    await criarCobranca(admin(), pedido({ leadId: "lead-1" }));
+    aoCancelar = () => void Object.assign(linhas()[0]!, { status: "cancelada", cancelada_em: new Date().toISOString() });
+    const antes = { ...linhas()[0]! };
+    expect(await darBaixa(admin(), antes, "recebido_por_fora", quem)).toMatchObject({ ok: true });
+    expect(linhas()[0]!).toMatchObject({ status: "paga", cancelada_em: null });
+    expect(vendas()).toHaveLength(1);
+  });
+
+  it("recusa que é só desta cobrança não para a rodada; chave inválida para", async () => {
+    await criarCobranca(admin(), pedido({ leadId: null }));
+    const recusa = (status: number) => vi.spyOn(instrumento, "lerCobranca").mockRejectedValueOnce(new ErroDoProvedor(status, "x", false));
+    recusa(400);
+    expect(await conferirCobranca(admin(), linhas()[0]!, CONTA, "req")).toEqual({ ok: false, transitorio: false, soEsta: true });
+    recusa(401);
+    expect(await conferirCobranca(admin(), linhas()[0]!, CONTA, "req")).toEqual({ ok: false, transitorio: false });
+  });
+});

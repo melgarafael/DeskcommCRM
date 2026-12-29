@@ -519,6 +519,20 @@ export const TEXTOS_PAGAMENTOS = {
     es: "El cliente pagó más de lo cobrado.",
     en: "The customer paid more than charged.",
   },
+  "Um pagamento recebido não entrou nas vendas": { es: "Un pago recibido no entró en las ventas", en: "A received payment was not added to sales" },
+  "O pagamento está certo, mas a venda não foi registrada. Registre a venda à mão para ela contar no painel e nas metas.": {
+    es: "El pago está correcto, pero la venta no se registró. Registra la venta manualmente para que cuente en el panel y en las metas.",
+    en: "The payment is fine, but the sale was not recorded. Record the sale manually so it counts in the dashboard and goals.",
+  },
+  "Um pagamento devolvido continua nas vendas": { es: "Un pago devuelto sigue en las ventas", en: "A refunded payment is still in sales" },
+  "O dinheiro voltou para o cliente, mas a venda não foi desfeita. Apague a venda à mão para ela sair do painel e das metas.": {
+    es: "El dinero volvió al cliente, pero la venta no se deshizo. Borra la venta manualmente para que salga del panel y de las metas.",
+    en: "The money went back to the customer, but the sale was not undone. Delete the sale manually to remove it from the dashboard and goals.",
+  },
+  "Esta cobrança só é confirmada à mão, então o fluxo não começou: ele poderia insistir com quem já pagou.": {
+    es: "Este cobro solo se confirma manualmente, así que el flujo no empezó: podría insistir con quien ya pagó.",
+    en: "This charge is only confirmed manually, so the flow did not start: it could keep chasing someone who already paid.",
+  },
   "O pagamento chegou depois de a cobrança ter sido encerrada.": {
     es: "El pago llegó después de cerrarse el cobro.",
     en: "The payment arrived after the charge was closed.",

@@ -93,3 +93,12 @@ export const VALOR_MAXIMO_CENTS = 100_000_000;
 
 /** O id do pagamento no provedor cabe em 128 caracteres em qualquer formato que já vimos. */
 export const TAMANHO_MAXIMO_DO_ID_EXTERNO = 128;
+
+/** O evento de cada situação que encerra a cobrança. Fora daqui, ela segue em aberto. */
+export const EVENTO_DA_SITUACAO: Partial<Record<SituacaoDoRecebimento, "pagamento.pago" | "pagamento.a_conferir" | "pagamento.cancelado" | "pagamento.expirado" | "pagamento.estornado">> = {
+  paga: "pagamento.pago",
+  a_conferir: "pagamento.a_conferir",
+  cancelada: "pagamento.cancelado",
+  expirada: "pagamento.expirado",
+  estornada: "pagamento.estornado",
+};

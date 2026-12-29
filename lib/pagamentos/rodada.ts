@@ -138,6 +138,7 @@ async function daConta(admin: SupabaseClient, conta: LinhaDaConta, requestId: st
     }
     // A chave não vale ou o gateway caiu: insistir nas outras só gastaria cota.
     resumo.falhas++;
+    if (r.soEsta) continue;
     return;
   }
   resumo.lembretes += await lembrarDaConta(admin, aberta, hoje, requestId);

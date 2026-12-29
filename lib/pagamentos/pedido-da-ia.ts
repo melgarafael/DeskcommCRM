@@ -14,7 +14,7 @@ import { MOEDA_PADRAO, formatCents } from "@/lib/money";
 
 import { lerAjustes } from "./ajustes";
 import { avisarSobreCobranca } from "./avisos";
-import { COLUNAS_DA_COBRANCA, TABELA_DE_COBRANCAS, FalhaDaCobranca, type Cobranca } from "./cobranca";
+import { COLUNAS_DA_COBRANCA, PIX_DA_EMPRESA, TABELA_DE_COBRANCAS, FalhaDaCobranca, type Cobranca } from "./cobranca";
 import { criarCobranca, type MotivoDaRecusaDaCobranca } from "./cobrar";
 import { contaAtiva } from "./conta";
 import { hojeNaEmpresa } from "./dia";
@@ -289,7 +289,7 @@ async function abertaIgual(admin: SupabaseClient, p: PedidoDaIa, r: Resolvido): 
     .in("status", ["criando", "pendente"])
     .eq("valor_cents", r.valorCents)
     .eq("descricao", r.descricao)
-    .not("gateway_id", "is", null)
+    .or(`gateway_id.not.is.null,provedor.eq.${PIX_DA_EMPRESA}`)
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();

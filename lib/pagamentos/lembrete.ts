@@ -96,7 +96,7 @@ async function lembrar(admin: SupabaseClient, c: Cobranca, qual: Lembrete, abert
   if (await adiarAteAJanelaAbrir(admin, org, canal)) return "calou";
 
   const lida = await conferirCobranca(admin, c, aberta, requestId);
-  if (!lida.ok) return "gateway_fora";
+  if (!lida.ok) return lida.soEsta ? "calou" : "gateway_fora";
   if (!lida.emAberto) return "calou";
 
   const { data: carimbada, error } = await admin
