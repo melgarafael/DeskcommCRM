@@ -40,7 +40,7 @@ import {
 } from "@/lib/plataformas-de-anuncio/google/alcance-da-autorizacao";
 import type { AvisoDeConta } from "@/lib/plataformas-de-anuncio/google/contas-de-conversao";
 
-import { CriarAcaoNoGoogle } from "./_criarAcaoGoogle";
+import { ConferirContagemGoogle, CriarAcaoNoGoogle } from "./_criarAcaoGoogle";
 import { EscolhaDosDadosDaEtapa, mensagemDaEscolha } from "./_identificadoresDaEtapa";
 
 export interface EtapaAberta {
@@ -597,6 +597,13 @@ export function RegrasDeConversaoGoogle({
                               onCriada={(id, nomeFinal) => acaoCriada(r, id, nomeFinal)}
                             />
                           </div>
+                          <ConferirContagemGoogle
+                            idioma={idioma}
+                            habilitado={podeCriarAcao}
+                            acaoId={r.googleActionId}
+                            conta={customerId}
+                            gerente={mcc}
+                          />
                         </div>
                         <div className="flex min-w-0 flex-col gap-2">
                           <Label htmlFor={`categoria-${idDom}`}>

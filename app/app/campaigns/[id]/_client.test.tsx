@@ -29,6 +29,7 @@ import { createClient as criarSupabase } from "@supabase/supabase-js";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type * as ModuloDeAuth from "@/hooks/auth/AuthProvider";
 
 import { GET } from "@/app/api/v1/campaigns/[id]/route";
 
@@ -36,7 +37,9 @@ import type { Metricas } from "@/hooks/campanhas/useCampanhas";
 
 import { DetalheDaCampanha } from "./_client";
 
+const papel = vi.hoisted(() => ({ atual: "admin" }));
 const estado = vi.hoisted(() => ({
+  destinatarios: [] as unknown[],
   status: "ready" as string,
   metricas: undefined as unknown,
   erroDeMetricas: false,
@@ -86,6 +89,10 @@ const deps = vi.hoisted(() => ({
 }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
+vi.mock("@/hooks/auth/AuthProvider", async (original) => ({
+  ...(await original<typeof ModuloDeAuth>()),
+  useAuth: () => ({ user: { is_platform_admin: false }, activeOrg: { role: papel.atual } }),
+}));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (chave: string) => chave }));
 vi.mock("@/lib/api/auth-dual", () => ({
   resolveAuthDual: deps.auth,
@@ -100,7 +107,7 @@ vi.mock("@/hooks/campanhas/useCampanhas", () => ({
     refetch: vi.fn(),
   }),
   useMetricasDaCampanha: () => ({ data: estado.metricas, isError: estado.erroDeMetricas, refetch: estado.tentarMetricas }),
-  useDestinatarios: () => ({ data: { pages: [] }, isLoading: false, hasNextPage: false }),
+  useDestinatarios: () => ({ data: { pages: [{ data: estado.destinatarios }] }, isLoading: false, hasNextPage: false }),
   useAcaoDeCampanha: () => ({ mutate: vi.fn(), isPending: false }),
   useEditarCampanha: () => ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false }),
   useModelosDaCampanha: () => ({ data: undefined, isLoading: false }),
@@ -141,6 +148,8 @@ const PARADA: Metricas = {
 };
 
 afterEach(() => {
+  papel.atual = "admin";
+  estado.destinatarios = [];
   estado.status = "ready";
   campanha.data.janela_inicio_hora = null;
   campanha.data.janela_fim_hora = null;
@@ -431,4 +440,36 @@ it("mantém a primeira URL da prévia entre as recargas enquanto o arquivo é o 
     delete (campanha.data as Record<string, unknown>).midia_media_size_bytes;
     delete (campanha.data as Record<string, unknown>).midia_url;
   }
+});
+
+describe.each(["pre_go_live", "pre_go_live_indisponivel"])("falha %s do destinatário", (codigo) => {
+  function abrir() {
+    estado.destinatarios = [
+      {
+        id: "d1",
+        contact_id: "p1",
+        status: "failed",
+        eligibility_status: "eligible",
+        codigo_da_falha: codigo,
+        contacts: { name: "Maria", display_name: null },
+      },
+    ];
+    render(<DetalheDaCampanha id="c1" />);
+    return within(screen.getByTestId("motivo-da-falha"));
+  }
+
+  it("o administrador vê o motivo com o link para Conexões", () => {
+    const motivo = abrir();
+    expect(motivo.getByRole("link", { name: "Abrir Conexões" })).toHaveAttribute(
+      "href",
+      "/app/connections",
+    );
+  });
+
+  it("o gerente vê o motivo com o pedido a quem administra, sem o link", () => {
+    papel.atual = "manager";
+    const motivo = abrir();
+    expect(motivo.getByText(/Configurar acesso da IA/)).toHaveTextContent("Peça a quem administra");
+    expect(motivo.queryByRole("link")).toBeNull();
+  });
 });

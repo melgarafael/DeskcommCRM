@@ -420,7 +420,6 @@ export function BotaoIniciarConversa() {
       </Button>
       <Button
         type="button"
-        variant="outline"
         data-testid="nova-conversa-no-celular"
         className="fixed right-4 z-40 gap-2 rounded-full shadow-lg md:hidden"
         style={{ bottom: "calc(env(safe-area-inset-bottom) + var(--rodape-ocupado, 0px) + 1rem)" }}

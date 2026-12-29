@@ -7,6 +7,7 @@ import { traduzir } from "@/lib/i18n/dicionario";
 import { idiomaDoAviso, preencher } from "@/lib/i18n/idioma-do-aviso";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import { registraFalhaDeAtividade } from "@/lib/leads/activity-write-failure";
+import { ehComercial, ehNaoComercial } from "@/lib/leads/elegibilidade-comercial";
 import { logger } from "@/lib/logger";
 
 /**
@@ -70,15 +71,21 @@ export async function propoeReativacao(
   // radar — o que muda é que a saída deles é humana, não automática.
   const { data: alvo } = await admin
     .from("crm_leads")
-    .select("contact_id, status")
+    .select("contact_id, status, nao_comercial_em")
     .eq("id", input.leadId)
     .eq("organization_id", input.organizationId)
     .maybeSingle();
-  const negocio = alvo as { contact_id: string | null; status: string | null } | null;
+  const negocio = alvo as {
+    contact_id: string | null;
+    status: string | null;
+    nao_comercial_em: string | null;
+  } | null;
   if (!negocio?.contact_id) return null;
   // Negócio já encerrado não recebe proposta. Esta leitura fecha o caso comum;
   // a corrida com o fecho é o INSERT condicionado abaixo que fecha (#6721).
   if (negocio.status !== "open") return null;
+  // Nem o que a equipe marcou como não comercial (#4191): não há venda a retomar.
+  if (ehNaoComercial(negocio)) return null;
 
   const { data: viva } = await admin
     .from("crm_lead_reactivations")
@@ -100,6 +107,9 @@ export async function propoeReativacao(
   // instrução — um fecho simultâneo espera, e depois ou o `WHERE` não casa
   // (fecho committou antes) ou o gatilho vê a proposta (fecho committou depois).
   //
+  // `nao_comercial_em is null` fecha a mesma janela para a marcação: ou ela
+  // committou antes e o `WHERE` não casa, ou espera e encerra a proposta depois.
+  //
   // `on conflict do nothing` mantém a regra da corrida entre dois ticks: o
   // índice único parcial decide, e perder não é erro — é o outro tick tendo
   // criado a mesma proposta.
@@ -110,6 +120,7 @@ export async function propoeReativacao(
       where l.id = $1::uuid
         and l.organization_id = $2::uuid
         and l.status = 'open'
+        and l.nao_comercial_em is null
         and l.contact_id is not null
         and not exists (
           select 1
@@ -137,7 +148,8 @@ export async function propoeReativacao(
  * ⚠️ A proposta de retomada nasce do ESFRIAMENTO e só faz sentido enquanto o
  * negócio continua parado. Quando o negócio volta a andar (`lead_reactivated`)
  * ou é fechado (ganho, perdido — inclusive a transferência entre funis com
- * `moved_to_another_pipeline`), a pergunta "retomar?" deixa de existir: manter
+ * `moved_to_another_pipeline`), ou a equipe o marca como não comercial (#4191),
+ * a pergunta "retomar?" deixa de existir: manter
  * a proposta `pending` simula atenção sobre um card que já saiu do quadro, e o
  * vencimento dela ainda abriria um item na Central (#6517).
  *
@@ -191,7 +203,11 @@ interface PropostaVencida {
   // `title` NÃO entra: o nome do negócio é dado pessoal e este arquivo só
   // precisa do contato. O `status` entra para o vencimento saber se o negócio
   // ainda está aberto. Quem mostra o nome o resolve na leitura (#5238).
-  crm_leads: { contact_id: string | null; status: string | null } | null;
+  crm_leads: {
+    contact_id: string | null;
+    status: string | null;
+    nao_comercial_em?: string | null;
+  } | null;
 }
 
 /**
@@ -272,7 +288,7 @@ export async function venceReativacoes(
     // `crm_leads` pelo `contact_id` (vínculo da atividade) e pelo `status`
     // (só negócio ainda aberto gera aviso). O TÍTULO do negócio não é lido
     // aqui: ele é dado pessoal e quem o mostra o resolve na leitura (#5238).
-    .select("id, lead_id, organization_id, expires_at, crm_leads(contact_id, status)")
+    .select("id, lead_id, organization_id, expires_at, crm_leads(contact_id, status, nao_comercial_em)")
     .eq("organization_id", organizationId)
     .eq("status", "pending")
     .lt("expires_at", now.toISOString());
@@ -306,7 +322,10 @@ export async function venceReativacoes(
     // O status continua `expired` porque o CHECK da tabela só aceita
     // pending/accepted/dismissed/expired: um status próprio (`cancelled`)
     // exigiria alargar o CHECK numa migration, fora desta fatia.
-    if (p.crm_leads?.status === "open") expiradas.push(p);
+    //
+    // Negócio não comercial (#4191) também fica fora do aviso. Marcar já
+    // encerra a proposta; isto é para a que ficou pendente de antes dessa regra.
+    if (p.crm_leads?.status === "open" && ehComercial(p.crm_leads)) expiradas.push(p);
 
     const atividade = await emitLeadActivity(admin, {
       organizationId,
