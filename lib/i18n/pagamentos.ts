@@ -499,7 +499,7 @@ export const TEXTOS_PAGAMENTOS = {
     es: "Creando",
     en: "Creating",
   },
-  "Aguardando pagamento": {
+  "Aguardando o pagamento": {
     es: "Esperando el pago",
     en: "Awaiting payment",
   },

@@ -151,6 +151,7 @@ export const ESCOPO_DAS_ESCRITAS: Readonly<Record<string, Readonly<Record<string
   // turno; o `contact_id` é a pessoa (o dono `contato` exige que seja a do
   // turno, e a checagem de organização do ALVO fica no módulo compartilhado).
   crm_link_contact_to_lead: { lead_id: "negocio", contact_id: "contato" },
+  crm_add_lead_note: { lead_id: "negocio" },
   crm_retomar_lead: { lead_id: "negocio", stage_id: "configuracao" },
   crm_close_demand: { lead_id: "negocio" },
   crm_propose_reactivation: { lead_id: "negocio" },
