@@ -13,6 +13,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ensureConversation, escolherSessaoParaEnvio } from "@/lib/automation/start-conversation";
 import { encontrarContatoPorTelefone } from "@/lib/channels/contato-por-telefone";
+import { PROVIDERS_DE_TELEFONE } from "@/lib/channels/capabilities";
 import { canalDesativado } from "@/lib/channels/desativado";
 import { lerEstadoDoCanal } from "@/lib/channels/estado";
 import { canonicalPhoneBR } from "@/lib/channels/phone-variants";
@@ -47,23 +48,23 @@ async function findContactByPhoneVariants(
   return encontrarContatoPorTelefone(admin as never, orgId, rawPhone);
 }
 
-async function resolveContactId(
+async function lerFicha(admin: Admin, orgId: string, id: string) {
+  const { data, error } = await admin
+    .from("contacts")
+    .select("id, is_personal, phone_number")
+    .eq("organization_id", orgId)
+    .eq("id", id)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error("contact_not_found");
+  return data as { is_personal: boolean; phone_number: string | null };
+}
+
+async function resolverPorTelefone(
   admin: Admin,
   orgId: string,
   input: OpenSharedContactInput,
 ): Promise<string> {
-  if (input.contact_id) {
-    const { data, error } = await admin
-      .from("contacts")
-      .select("id")
-      .eq("organization_id", orgId)
-      .eq("id", input.contact_id)
-      .maybeSingle();
-    if (error) throw new Error(error.message);
-    if (!data) throw new Error("contact_not_found");
-    return (data as { id: string }).id;
-  }
-
   const phone = input.phone_number ? parseDialablePhone(input.phone_number) : null;
   if (!phone) throw new Error("invalid_phone");
   const canonico = canonicalPhoneBR(phone);
@@ -136,16 +137,15 @@ export async function openSharedContactConversation(
    * declarada do dono do número, não saúde passageira.
    */
   const escolhidaPeloChamador = Boolean(input.channel_session_id);
+  // O Inbox pode mandar só o id. O telefone da ficha também orienta a escolha
+  // da sessão. A criação de uma ficha por telefone continua depois da validação do canal.
+  const ficha = input.contact_id && !escolhidaPeloChamador
+    ? await lerFicha(admin, organizationId, input.contact_id)
+    : null;
   const semCanalEscolhido = escolhidaPeloChamador
     ? null
     : await escolherSessaoParaEnvio(admin, organizationId, {
-        // O pedido traz TELEFONE: a abertura é por telefone, e a sessão mais
-        // antiga da organização pode ser a social (Instagram/Facebook), que não
-        // disca número nenhum. Sem a preferência, a conversa de um contato com
-        // telefone nascia no canal errado e a primeira mensagem era recusada —
-        // a mesma pendência que o #3358 fechou na criação de contato
-        // (`lib/contacts/conversa-ao-criar.ts`) e que faltava nesta porta.
-        preferirTelefone: Boolean(input.phone_number),
+        preferirTelefone: Boolean(input.phone_number || ficha?.phone_number),
       });
   const sessionId = input.channel_session_id ?? semCanalEscolhido?.id ?? null;
   if (!sessionId) {
@@ -177,23 +177,17 @@ export async function openSharedContactConversation(
     throw new Error("session_unavailable");
   }
 
-  const contactId = await resolveContactId(admin, organizationId, input);
-  // Abrir conversa com pessoal é escrita para fora da operação (spec 21, etapa
-  // 12): o ponto único recusa — vale para a rota `open-with-contact` e para a
-  // tool MCP, que passam por aqui. O `send` recusaria depois, mas a conversa
-  // vazia já teria nascido.
-  const { data: alvo, error: alvoErr } = await admin
-    .from("contacts")
-    .select("is_personal, phone_number")
-    .eq("organization_id", organizationId)
-    .eq("id", contactId)
-    .maybeSingle();
-  if (alvoErr) throw new Error(alvoErr.message);
-  if ((alvo as { is_personal?: boolean } | null)?.is_personal === true) {
-    throw new Error("contact_personal");
-  }
-  if (podeAbrir) {
-    // A mesma escolha de `fn_service_begin`: a conversa que ele vai reaproveitar.
+  const contactId = input.contact_id ?? (await resolverPorTelefone(admin, organizationId, input));
+  const alvo = ficha ?? await lerFicha(admin, organizationId, contactId);
+  if (alvo.is_personal) throw new Error("contact_personal");
+
+  const telefone = alvo.phone_number;
+  const falaComTelefone = PROVIDERS_DE_TELEFONE.some((p) => p === sessao.provider);
+  const confereNumero = telefone && provedoresQueConferemNumero().some((p) => p === sessao.provider);
+  const exigeEntrada = Boolean(telefone || input.phone_number) && !falaComTelefone;
+  let recebeu = false;
+  if (podeAbrir || exigeEntrada || confereNumero) {
+    // Confira o acesso e o histórico na mesma conversa que fn_service_begin reabre.
     const { data: existente, error } = await admin
       .from("conversations")
       .select("id")
@@ -205,35 +199,28 @@ export async function openSharedContactConversation(
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
-    if (error) throw new Error(error.message);
-    if (existente && !(await podeAbrir((existente as { id: string }).id))) {
+    if (error && (podeAbrir || exigeEntrada)) throw new Error(error.message);
+    if (existente && podeAbrir && !(await podeAbrir(existente.id))) {
       throw new Error("conversation_out_of_reach");
     }
-  }
-  const telefone = (alvo as { phone_number?: string | null } | null)?.phone_number;
-  if (telefone && provedoresQueConferemNumero().some((p) => p === sessao.provider)) {
-    const adapter = getAdapter(sessao.provider);
-    const { data: anterior, error: erroAnterior } = await admin
-      .from("conversations")
-      .select("id")
-      .eq("organization_id", organizationId)
-      .eq("contact_id", contactId)
-      .eq("channel_session_id", sessionId)
-      .limit(1)
-      .maybeSingle();
-    let recebeu = false;
-    if (!erroAnterior && anterior) {
+    if (existente && (exigeEntrada || confereNumero)) {
       const { data: mensagem, error: erroMensagem } = await admin
         .from("messages")
         .select("id")
         .eq("organization_id", organizationId)
-        .eq("conversation_id", anterior.id)
+        .eq("conversation_id", existente.id)
         .eq("direction", "inbound")
         .limit(1)
         .maybeSingle();
+      if (erroMensagem && exigeEntrada) throw new Error(erroMensagem.message);
       recebeu = !erroMensagem && Boolean(mensagem);
     }
-    if (!recebeu && typeof adapter.numeroTemConta === "function") {
+  }
+  // Uma conversa vazia não autoriza iniciar contato pelo telefone em uma rede social.
+  if (exigeEntrada && !recebeu) throw new Error("sem_canal_de_telefone");
+  if (telefone && confereNumero && !recebeu) {
+    const adapter = getAdapter(sessao.provider);
+    if (typeof adapter.numeroTemConta === "function") {
       const existe = await adapter
         .numeroTemConta({ organizationId, sessionRef: resolveSessionRef(sessao), phone: telefone })
         .catch(() => null);
