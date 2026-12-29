@@ -70,7 +70,13 @@ export function partesDoIdDeMensagem(id: string): { chat: string | null; mensage
  *                         "cauda" seria o JID do participante, a mesma string
  *                         para todo envio da sessão no grupo.
  */
-export function canonicalWahaExternalId(id: string): string {
+export function canonicalWahaExternalId(id: string, recipient?: string): string {
+  // No NOWEB o envio de grupo pode devolver só a chave da mensagem (#6413).
+  // O eco chega como true_<grupo>_<chave>. Se chegar depois da limpeza, só
+  // a mesma chave no banco impede a segunda linha. Nunca inventar participante.
+  if (recipient?.endsWith('@g.us') && id && !id.includes('_')) {
+    return `true_${recipient}_${id}`;
+  }
   return id.includes('@g.us') ? id : bareWaMessageId(id);
 }
 

@@ -52,7 +52,7 @@ export const dynamic = "force-dynamic";
  * do proxy antes de chegar neste arquivo. Ver o comentário lá.
  */
 type ContactsAuth =
-  | { ok: true; organizationId: string; actor: Actor; supabase: SupabaseClient; idioma?: Idioma }
+  | { ok: true; organizationId: string; actor: Actor; supabase: SupabaseClient; idioma?: Idioma; somenteLeitura: boolean }
   | { ok: false; response: Response };
 
 async function resolveContactsAuth(req: NextRequest, requestId: string): Promise<ContactsAuth> {
@@ -107,6 +107,7 @@ async function resolveContactsAuth(req: NextRequest, requestId: string): Promise
       organizationId: auth.organizationId,
       actor: auth.actor,
       supabase: createAdminClient({ semPessoal: true }),
+      somenteLeitura: auth.role === "viewer",
     };
   }
 
@@ -118,6 +119,7 @@ async function resolveContactsAuth(req: NextRequest, requestId: string): Promise
     actor: { type: "user", id: authz.user.id },
     supabase: await createClient(),
     idioma: authz.user.idioma,
+    somenteLeitura: authz.org.role === "viewer",
   };
 }
 
@@ -138,6 +140,7 @@ export async function GET(req: NextRequest): Promise<Response> {
     tag: url.searchParams.getAll("tag"),
     modo: url.searchParams.get("modo") ?? undefined,
     source: url.searchParams.get("source") ?? undefined,
+    responsavel: url.searchParams.get("responsavel") ?? undefined,
     pessoais: url.searchParams.get("pessoais") ?? undefined,
     blocked: url.searchParams.get("blocked") ?? undefined,
     cursor: url.searchParams.get("cursor") ?? undefined,
@@ -150,6 +153,12 @@ export async function GET(req: NextRequest): Promise<Response> {
       details: qsParsed.error.flatten().fieldErrors as Record<string, unknown>,
       requestId,
     });
+  }
+
+  // De quem é cada contato é dado de quem atende: a carteira só responde de
+  // Atendente para cima, e o filtro não pode contar o mesmo pela lista.
+  if (qsParsed.data.responsavel && auth.somenteLeitura) {
+    return fail("forbidden_role", t("Seu papel não permite filtrar por responsável."), 403, { requestId });
   }
 
   try {

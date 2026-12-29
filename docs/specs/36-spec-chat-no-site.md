@@ -249,7 +249,7 @@ prova chama a rota direto.
 | Rota | O que faz | Limites (balde por `ipDoCliente` e por visitante) |
 |---|---|---|
 | `POST /api/v1/webchat/sessao` | recebe a chave; devolve o token de visitante (novo ou o mesmo, se vier um válido) e a configuração pública: textos, cores e o aviso de LGPD | 30 por minuto por IP, em qualquer chave; 10 por minuto por IP e chave; corpo até 8.192 bytes (413) |
-| `POST /api/v1/webchat/mensagens` | recebe o token, o UUID da mensagem e o texto (até 2.000 caracteres); grava e responde 201 sem esperar a IA | 20 por minuto por visitante; 600 por minuto por conexão; corpo até 8.192 bytes (413) |
+| `POST /api/v1/webchat/mensagens` | recebe o token, o UUID da mensagem e o texto (até 2.000 caracteres); grava e responde 201 sem esperar a IA | 20 por minuto por visitante; 600 por minuto por conexão; corpo até 8.192 bytes (413). Só com `WEBCHAT_LIMITES_DIARIOS=true`: 60 por minuto por IP (sem IP conhecido, não conta) e os tetos do dia, que recusam com 429 `daily_limit_reached` e `Retry-After` até a virada do dia (00h UTC). Com a verificação humana ligada, sem desafio válido: 403 `human_verification_required` |
 | `GET /api/v1/webchat/eventos` | stream `text/event-stream` com as respostas ainda não entregues (`status = 'sent'`) | 6 aberturas por minuto por visitante; fecha em 60 s, e a janela reabre |
 
 - **O que a rota de eventos entrega:** só mensagens da conversa do token, com `direction =
@@ -426,8 +426,13 @@ Status: **F6 entregue** (sem migration e sem variável de ambiente nova).
 
 ## Fora desta spec (de propósito)
 
-- **Anti-robô de serviço externo** (Turnstile e parecidos): ele manda dado do visitante para fora.
-  Pode vir depois, desligado de fábrica. O limite por IP e por visitante fica sempre ligado.
+- **Anti-robô de serviço externo ligado de fábrica.** O Turnstile existe desde 24/12/2026, mas
+  desligado: ele manda dado do visitante para fora, então só liga com `TURNSTILE_SITE_KEY` e
+  `TURNSTILE_SECRET_KEY`, e só carrega depois do aceite do aviso. Os limites por IP da abertura
+  de sessão (30 por minuto por IP; 10 por minuto por IP e chave) e os limites por minuto das
+  mensagens (20 por visitante, 600 por conexão) ficam sempre ligados. Os 60 por minuto por IP e os tetos
+  do dia (100 por visitante, 300 por IP, `teto_diario` da conexão, padrão 1.000) só valem com
+  `WEBCHAT_LIMITES_DIARIOS=true`: atrás de um proxy que esconde o IP, visitantes dividiriam o balde.
 - **Arquivo, foto e áudio do visitante:** só texto, até haver um pedido medido.
 - **Mais de uma conexão por organização.**
 - **Chamada de voz pelo chat.**

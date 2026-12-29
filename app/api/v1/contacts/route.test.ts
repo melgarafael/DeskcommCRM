@@ -219,3 +219,26 @@ describe("GET /api/v1/contacts — alcançável sem cookie (proxy)", () => {
     expect(isPublicPath("/api/v1/contacts/import")).toBe(true);
   });
 });
+
+describe("GET /api/v1/contacts — filtro por responsável", () => {
+  it("quem só lê não filtra pela carteira", async () => {
+    sessaoOk();
+    const { GET } = await import("./route");
+    const res = await GET(req("http://localhost/api/v1/contacts?responsavel=ninguem"));
+
+    expect(res.status).toBe(403);
+    expect(listContactsHandler).not.toHaveBeenCalled();
+  });
+
+  it("Atendente filtra", async () => {
+    sessaoOk();
+    const sessao = await requireRole("viewer", { requestId: "r" });
+    if (sessao.ok) {
+      vi.mocked(requireRole).mockResolvedValue({ ...sessao, org: { ...sessao.org, role: "agent" } });
+    }
+    const { GET } = await import("./route");
+    const res = await GET(req("http://localhost/api/v1/contacts?responsavel=ninguem"));
+
+    expect(res.status).toBe(200);
+  });
+});

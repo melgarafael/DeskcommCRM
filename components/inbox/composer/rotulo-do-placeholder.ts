@@ -40,10 +40,26 @@ const LARGURA_MINIMA_DO_COMPLETO = 182;
 /** Largura medida de «Mensagem…» na Atkinson 16px (com 3px de folga). */
 const LARGURA_MINIMA_DO_CURTO = 92;
 /**
+ * Os mesmos dois cortes para a nota interna: «Nota interna · só o time vê» e
+ * «Só o time vê…», medidos na mesma fonte.
+ */
+export const MINIMOS_DA_NOTA: MinimosDoRotulo = { completo: 210, curto: 108 };
+/**
  * Estimativa conservadora por caractere na Atkinson 16px (a medição real de
  * «Mensagem…» dá 9,9px/char): usada só no corte, para o texto caber de fato.
  */
 const LARGURA_POR_CARACTERE = 11;
+
+/** A área útil (px) a partir da qual cada versão do rótulo cabe numa linha. */
+export interface MinimosDoRotulo {
+  completo: number;
+  curto: number;
+}
+
+const MINIMOS_DA_MENSAGEM: MinimosDoRotulo = {
+  completo: LARGURA_MINIMA_DO_COMPLETO,
+  curto: LARGURA_MINIMA_DO_CURTO,
+};
 
 function pxDoCss(valor: string): number {
   const numero = Number.parseFloat(valor);
@@ -69,10 +85,11 @@ export function rotuloDoPlaceholder(
   completo: string,
   curto: string,
   larguraUtil: number | null,
+  minimos: MinimosDoRotulo = MINIMOS_DA_MENSAGEM,
 ): string {
   if (larguraUtil === null || larguraUtil <= 0) return completo;
-  if (larguraUtil >= LARGURA_MINIMA_DO_COMPLETO) return completo;
-  if (larguraUtil >= LARGURA_MINIMA_DO_CURTO) return curto;
+  if (larguraUtil >= minimos.completo) return completo;
+  if (larguraUtil >= minimos.curto) return curto;
   return cortarComReticencias(curto, larguraUtil);
 }
 

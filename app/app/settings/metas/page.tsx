@@ -94,7 +94,7 @@ export default async function MetaDeVendasPage() {
 
       <p className="max-w-2xl text-xs text-muted-foreground">
         {t(
-          "A meta da empresa conta os negócios fechados como ganhos no mês; a do funil, só os daquele funil; a do vendedor, só os dele. Metas por trimestre ficam para uma próxima fatia.",
+          "A meta da empresa conta os negócios fechados como ganhos no mês; a do funil, só os daquele funil; a do vendedor, só os dele. As metas são mensais.",
         )}
       </p>
     </div>

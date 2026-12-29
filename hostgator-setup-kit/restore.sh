@@ -37,7 +37,6 @@ tomar_trava_de_atualizacao \
 # Confira os arquivos ANTES de escrever no banco ou limpar um volume. Descobrir
 # um .tgz cortado só no `tar xzf` já teria apagado as sessões/anexos anteriores;
 # e, com o banco restaurado, a guarda de banco vazio impediria repetir o script.
-# `gzip -t` percorre também o CRC: listar nomes no tar não basta para isso.
 pasta_do_dump="$(dirname "$DUMP")"
 nome_do_dump="$(basename "$DUMP" .sql.gz)"
 # Troque o prefixo no arquivo: o caminho da pasta pode conter "db-".
@@ -46,18 +45,16 @@ STORAGE_TAR="$pasta_do_dump/storage-${nome_do_dump#db-}.tgz"
 
 conferir_snapshot() {
   [ -f "$1" ] || return 0
-  # O GNU tar pode aceitar um gzip de texto curto como se fosse um tar vazio.
-  # Descompactar fora dele e listar o stdin faz o mesmo conteúdo ser recusado.
-  # Drene o padding depois do fim do tar: sem isso o gunzip pode receber SIGPIPE
-  # e o pipefail recusaria também um tar íntegro com blocos de preenchimento.
-  if ! gzip -t "$1" 2>/dev/null || ! gunzip -c "$1" 2>/dev/null | (
-    rc_tar=0
-    tar tf - >/dev/null 2>&1 || rc_tar=$?
-    cat >/dev/null || exit 1
-    exit "$rc_tar"
-  ); then
-    die "O snapshot $1 está corrompido, incompleto ou não é um tar.gz válido: nada foi restaurado nem apagado. Recupere uma cópia íntegra do backup antes de tentar de novo."
+  local rc=0
+  if [ "$1" = "$WAHA_TAR" ]; then
+    tar_tem_sessao "$1" || rc=$?
+    if [ "$rc" -eq 1 ]; then
+      die "O snapshot $1 está vazio. Nada foi restaurado nem apagado. Recupere uma cópia com as sessões do WhatsApp ou mova esse arquivo para fora da pasta do backup para manter as sessões atuais."
+    fi
+  else
+    listar_snapshot "$1" >/dev/null || rc=$?
   fi
+  [ "$rc" -eq 0 ] || die "O snapshot $1 está corrompido, incompleto ou não é um tar.gz válido: nada foi restaurado nem apagado. Recupere uma cópia íntegra do backup antes de tentar de novo."
 }
 
 if ! gzip -t "$DUMP" 2>/dev/null; then

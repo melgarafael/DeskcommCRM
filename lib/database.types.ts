@@ -3851,6 +3851,7 @@ export type Database = {
           reminder_bodies: NonNullable<Json>;
           reminder_body: string | null;
           reminder_channel_session_id: string | null;
+          reminder_email_enabled: boolean;
           reminder_enabled: boolean;
           reminder_extra_offsets_minutes: number[];
           reminder_sem_link_offsets_minutes: number[];
@@ -3899,6 +3900,7 @@ export type Database = {
           reminder_bodies?: NonNullable<Json>;
           reminder_body?: string | null;
           reminder_channel_session_id?: string | null;
+          reminder_email_enabled?: boolean;
           reminder_enabled?: boolean;
           reminder_extra_offsets_minutes?: number[];
           reminder_sem_link_offsets_minutes?: number[];
@@ -3946,6 +3948,7 @@ export type Database = {
           reminder_bodies?: NonNullable<Json>;
           reminder_body?: string | null;
           reminder_channel_session_id?: string | null;
+          reminder_email_enabled?: boolean;
           reminder_enabled?: boolean;
           reminder_extra_offsets_minutes?: number[];
           reminder_sem_link_offsets_minutes?: number[];
@@ -17452,6 +17455,14 @@ export type Database = {
       fn_passagem_devolvida: {
         Args: { p_conversation_id: string; p_organization_id: string };
         Returns: number;
+      };
+      fn_passagens_para_pessoa: {
+        Args: { p_ate: string; p_desde: string; p_org: string };
+        Returns: Json;
+      };
+      fn_passagens_registro_desde: {
+        Args: { p_ate: string; p_desde: string; p_org: string };
+        Returns: string;
       };
       fn_passar_conversas_do_contato: {
         Args: { p_contact: string; p_dono: string; p_org: string };

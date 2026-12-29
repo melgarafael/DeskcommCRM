@@ -65,7 +65,7 @@ vi.mock("sonner", () => ({ toast: toastMock }));
 vi.mock("@/components/feedback/ApiErrorToast", () => ({ showApiError: vi.fn() }));
 vi.mock("@/hooks/inbox/useAssignableMembers", () => ({ useAssignableMembers: () => ({ data: [] }) }));
 vi.mock("@/hooks/kanban/useAssignableAgents", () => ({ useAssignableAgents: () => ({ data: [] }) }));
-vi.mock("@/hooks/leads/useAtRiskLeads", () => ({ useAtRiskLeads: () => ({ data: null }) }));
+vi.mock("@/hooks/leads/useAtRiskLeads", () => ({ useCoolingLeadIds: () => ({ data: undefined }) }));
 vi.mock("@/hooks/leads/useReactivations", () => ({ useReactivations: () => ({ data: [] }) }));
 // Os diálogos do menu de ações não fazem parte desta medida (o que se lê aqui é
 // o RÓTULO do card e do menu): dublados, não arrastam rota, org e moeda para o
