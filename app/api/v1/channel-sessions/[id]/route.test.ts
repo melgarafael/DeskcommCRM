@@ -22,6 +22,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getWahaClient } from "@/lib/waha/client";
 import { apagarAssinaturaSocial } from "@/lib/channels/social/store";
+import { limparWebhookFzapDaConexao } from "@/lib/channels/whatsapp-qr";
 import { logger } from "@/lib/logger";
 import { decryptWebhookSecret } from "@/lib/webhooks/secrets";
 
@@ -46,6 +47,13 @@ vi.mock("@/lib/waha/client", () => ({
 // interessa que a rota PEÇA para apagar antes de mexer na linha — apagar de
 // verdade é do módulo, coberto em `lib/channels/social/apagar-assinatura.test.ts`.
 vi.mock("@/lib/channels/social/store", () => ({ apagarAssinaturaSocial: vi.fn() }));
+// O nome do provedor só importa aqui para o caso de uso: a rota fala com o
+// barrel neutro, e o que se mede é a limpeza do webhook antes de rotacionar o
+// token — nunca logout/reset/delete da instância do operador.
+vi.mock("@/lib/channels/whatsapp-qr", () => ({
+  PROVEDOR_DO_CANAL_WHATSAPP_QR: "fzap",
+  limparWebhookFzapDaConexao: vi.fn(),
+}));
 // A credencial da linha chega CIFRADA: aqui só interessa que a rota peça para
 // decifrar a coluna intacta — decifrar de verdade é do módulo, não desta rota.
 vi.mock("@/lib/webhooks/secrets", async (importOriginal) => {
@@ -583,6 +591,118 @@ describe("DELETE /api/v1/channel-sessions/[id]", () => {
       expect(patch.webhook_path_token).toMatch(/^[a-f0-9]{32}$/);
       expect(patch.webhook_path_token).not.toBe("tokenantigo");
       expect(patch).not.toHaveProperty("meta_token_encrypted");
+    });
+  });
+
+  describe("canal de QR → limpa o webhook da conexão ANTES de mexer na linha", () => {
+    const qr = (over: Linha = {}) =>
+      canal({ provider: "fzap", waha_session_name: null, ...over });
+
+    it("chama a limpeza com org+sessão, rotaciona o token e não toca na instância", async () => {
+      authOk();
+      const db = makeDb({
+        sessions: [qr({ webhook_path_token: "tokenantigo" })],
+        rows: { conversations: [{ id: "c1", organization_id: ORG, channel_session_id: CANAL }] },
+      });
+      vi.mocked(limparWebhookFzapDaConexao).mockImplementation(async () => {
+        db.eventos.push("webhook-qr:limpar");
+        return "removido";
+      });
+      const waha = wahaOk(db);
+      const fetchSpy = vi.fn();
+      vi.stubGlobal("fetch", fetchSpy);
+      const { DELETE } = await import("./route");
+      const res = await DELETE(reqDelete(), ctx());
+
+      expect(res.status).toBe(200);
+      expect((await res.json()).data.archived).toBe(true);
+      expect(limparWebhookFzapDaConexao).toHaveBeenCalledWith(expect.anything(), {
+        organizationId: ORG,
+        channelSessionId: CANAL,
+      });
+      // A limpeza vem ANTES do patch que arquiva e gira o token.
+      expect(db.eventos[0]).toBe("webhook-qr:limpar");
+      expect(db.eventos.indexOf("webhook-qr:limpar")).toBeLessThan(
+        db.eventos.indexOf("update:channel_sessions"),
+      );
+      const patch = db.escritas[0]?.patch as Linha;
+      expect(patch.webhook_path_token).toMatch(/^[a-f0-9]{32}$/);
+      expect(patch.webhook_path_token).not.toBe("tokenantigo");
+      expect(patch.archived_at).toEqual(expect.any(String));
+      // Nada destrutivo na instância: nem logout/reset do transporte nem
+      // chamada HTTP a /session/logout, /session/reset ou /admin/users.
+      expect(waha.logoutSession).not.toHaveBeenCalled();
+      expect(waha.deleteSession).not.toHaveBeenCalled();
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(audit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: "channel.archived",
+          metadata: expect.objectContaining({ webhook_qr: "removido" }),
+        }),
+      );
+      vi.unstubAllGlobals();
+    });
+
+    it("limpeza devolve \"falhou\" → best-effort: arquiva, rotaciona e loga sem segredo", async () => {
+      authOk();
+      const warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+      const db = makeDb({
+        sessions: [qr({ webhook_path_token: "tokenantigo" })],
+        rows: { conversations: [{ id: "c1", organization_id: ORG, channel_session_id: CANAL }] },
+      });
+      vi.mocked(limparWebhookFzapDaConexao).mockResolvedValue("falhou");
+      wahaOk(db);
+      const { DELETE } = await import("./route");
+      const res = await DELETE(reqDelete(), ctx());
+
+      expect(res.status).toBe(200);
+      expect((await res.json()).data.archived).toBe(true);
+      expect(db.escritas[0]?.patch).toMatchObject({
+        archived_at: expect.any(String),
+        status: "STOPPED",
+      });
+      expect(db.escritas[0]?.patch?.webhook_path_token).not.toBe("tokenantigo");
+      expect(warn).toHaveBeenCalledWith(
+        "O servidor de QR recusou remover o webhook da conexão",
+        expect.objectContaining({ channel_session_id: CANAL, organization_id: ORG }),
+      );
+      expect(audit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: "channel.archived",
+          metadata: expect.objectContaining({ webhook_qr: "falhou" }),
+        }),
+      );
+      warn.mockRestore();
+    });
+
+    it("limpeza lança exceção → best-effort: arquiva e loga a falha", async () => {
+      authOk();
+      const warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+      const db = makeDb({
+        sessions: [qr({ webhook_path_token: "tokenantigo" })],
+        rows: { conversations: [{ id: "c1", organization_id: ORG, channel_session_id: CANAL }] },
+      });
+      vi.mocked(limparWebhookFzapDaConexao).mockRejectedValue(new Error("rede caiu"));
+      wahaOk(db);
+      const { DELETE } = await import("./route");
+      const res = await DELETE(reqDelete(), ctx());
+
+      expect(res.status).toBe(200);
+      expect(db.linhas("channel_sessions")[0]?.archived_at).toEqual(expect.any(String));
+      expect(warn).toHaveBeenCalledWith(
+        "Falha ao remover o webhook da conexão de QR",
+        expect.objectContaining({
+          channel_session_id: CANAL,
+          organization_id: ORG,
+          erro: "rede caiu",
+        }),
+      );
+      expect(audit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          metadata: expect.objectContaining({ webhook_qr: "falhou" }),
+        }),
+      );
+      warn.mockRestore();
     });
   });
 });

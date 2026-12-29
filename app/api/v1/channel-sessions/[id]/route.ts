@@ -40,6 +40,10 @@ import { numeroObservadoDaSessao } from "@/lib/channels/numero-observado";
 import { apagarAssinaturaSocial } from "@/lib/channels/social/store";
 import { encerrarConexaoDeSms, PROVEDOR_DO_CANAL_SMS } from "@/lib/channels/sms";
 import { desfechoDoNumeroPareado, reiniciarAquecimentoNaTroca } from "@/lib/channels/troca-de-numero";
+import {
+  limparWebhookFzapDaConexao,
+  PROVEDOR_DO_CANAL_WHATSAPP_QR,
+} from "@/lib/channels/whatsapp-qr";
 import { isChannelStatus } from "@/lib/schemas/channels";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -471,6 +475,8 @@ export async function DELETE(
   let robo: "desfeito" | "sem_credencial" | "falhou" | "nao_robo" = "nao_robo";
   /** O que terminou sendo a devolução do recebimento do número de SMS (#4415). Vai para a auditoria. */
   let recebimentoSms: "desfeito" | "sem_credencial" | "falhou" | "nao_sms" = "nao_sms";
+  /** O que terminou sendo a limpeza do webhook da conexão de QR. Vai para a auditoria. */
+  let webhookQr: "removido" | "nada_a_remover" | "falhou" | "nao_qr" = "nao_qr";
 
   if (session.provider === CHANNEL_PROVIDER_WAHA) {
     const waha = getWahaClient();
@@ -550,6 +556,31 @@ export async function DELETE(
     } catch (err) {
       recebimentoSms = "falhou";
       logger.warn("Falha ao devolver o recebimento do número de SMS", {
+        requestId,
+        channel_session_id: id,
+        organization_id: activeOrg.orgId,
+        erro: err instanceof Error ? err.message : String(err),
+      });
+    }
+    patch.webhook_path_token = randomUUID().replace(/-/g, "");
+  } else if (session.provider === PROVEDOR_DO_CANAL_WHATSAPP_QR) {
+    // O webhook que criamos no servidor de QR não fica órfão. Nunca deslogamos
+    // nem apagamos a instância do operador: removemos só o nosso webhook.
+    try {
+      webhookQr = await limparWebhookFzapDaConexao(createAdminClient(), {
+        organizationId: activeOrg.orgId,
+        channelSessionId: id,
+      });
+      if (webhookQr === "falhou") {
+        logger.warn("O servidor de QR recusou remover o webhook da conexão", {
+          requestId,
+          channel_session_id: id,
+          organization_id: activeOrg.orgId,
+        });
+      }
+    } catch (err) {
+      webhookQr = "falhou";
+      logger.warn("Falha ao remover o webhook da conexão de QR", {
         requestId,
         channel_session_id: id,
         organization_id: activeOrg.orgId,
@@ -776,6 +807,7 @@ export async function DELETE(
       avisos_fechados: avisosFechados,
       webhook_override: webhookOverride,
       recebimento_sms: recebimentoSms,
+      webhook_qr: webhookQr,
       social_webhook: socialWebhook,
       parceiro,
       robo,
