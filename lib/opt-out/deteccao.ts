@@ -320,6 +320,10 @@ const SUJEITO_EXPLICITO_DE_TERCEIRA_PESSOA =
   `(?:${DETERMINANTES_DE_SUJEITO})\\b\\s*(?:(?!(?:${NAO_ABRIM_SUJEITO})\\b)[a-z]+\\s+){1,2}` +
   `)nao\\s+me\\s+)`;
 
+/** "no quiero que (ustedes)…", "não quero que (vocês)…" — sobre o texto já normalizado, sem acento. */
+const NAO_QUERO_QUE = "(?:no\\s+(?:quiero|deseo)|nao\\s+quero)\\s+que\\s+(?:(?:voces?|vcs?|ustedes)\\s+)?";
+const ESCREVER_PARA_MIM = "(?:escriba[sn]?|escrevam?)(?:\\s+(?:mas|mais))?";
+
 /**
  * Pedidos INEQUÍVOCOS de descadastro escritos por extenso. Todos exigem o objeto
  * de comunicação; nenhum casa a palavra solta.
@@ -511,9 +515,12 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
   // a frase ACABA ali. "No quiero que me escriba un robot" pede uma pessoa, e "no quiero
   // que escriban a mis clientes" fala do produto: as duas seguem sem bloquear. `mandar`
   // e `enviar` exigem a mensagem como objeto; sozinhos, podem ser o pedido ou a fatura.
+  // Exigem também o "me": "não quero que mande mensagem" costuma ser o robô, não a pessoa.
+  // E "para que (os clientes) não me escrevam" conta um problema, não pede parada.
   new RegExp(
-    "\\b(?:(?:no\\s+(?:quiero|deseo)|nao\\s+quero)\\s+que\\s+(?:(?:voces?|vcs?|ustedes)\\s+)?(?:me\\s+)?|(?<!\\bpara\\s+que\\s+)(?:no|nao)\\s+me\\s+)" +
-      "(?:(?:escriba[sn]?|escrevam?)(?:\\s+(?:mas|mais))?|(?:mand|envi)(?:e[sn]?|em)\\s+(?:mas\\s+|mais\\s+)?(?:mensajes?|mensagens|mensagem))" +
+    `\\b(?:${NAO_QUERO_QUE}(?:me\\s+)?${ESCREVER_PARA_MIM}|` +
+      `(?:${NAO_QUERO_QUE}|(?<!\\bpa?ra\\s+que\\s+(?:[a-z]+\\s+){0,3})(?:no|nao)\\s+)me\\s+` +
+      `(?:${ESCREVER_PARA_MIM}|(?:mand|envi)(?:e[sn]?|em)\\s+(?:mas\\s+|mais\\s+)?(?:mensajes?|mensagens|mensagem)))` +
       "(?:[\\s,.!]+(?:por\\s+favor|gracias|obrigad[oa]))*[\\s,.!]*$",
     "u",
   ),

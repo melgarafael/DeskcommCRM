@@ -169,6 +169,11 @@ const NAO_PEDE_PARA_SAIR = [
   "nao me mande mais faturas por email",
   "nao quero que me escreva um robo",
   "nao quero que me mande o pedido",
+  // Quem compra atendimento conta o problema com as mesmas palavras do pedido de parada.
+  "quero automatizar para que os clientes não me mandem mensagem",
+  "quero um robô para que eles não me escrevam",
+  "preciso de algo pra que não me escrevam",
+  "quero que o robô só responda, não quero que mande mensagem",
   "nao me mandem mais cobrancas duplicadas",
   "nao me envie mais os produtos errados",
   // clínica — o caso que motivou este arquivo
@@ -398,6 +403,9 @@ const ESPANHOL_NAO_PEDE = [
   "no quiero que me manden",
   "necesito un sistema para que no me escriban de noche",
   "como hago para que no me escriban?",
+  // Quem compra atendimento conta o problema com as mesmas palavras do pedido de parada.
+  "necesito un bot para que los clientes no me escriban",
+  "quiero que el bot responda, no quiero que envíe mensajes",
   // Resposta a "quantos clientes escrevem por dia?": fala do movimento, não pede nada.
   "No me escribe nadie",
   "Nadie no me escribes",
