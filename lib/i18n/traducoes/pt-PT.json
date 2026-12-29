@@ -543,8 +543,6 @@
   "Crie uma instância nova no servidor e escaneie o QR para conectar.": "Crie uma instância nova no servidor e leia o QR para ligar.",
   "Criar instância e conectar": "Criar instância e ligar",
   "Conectar por servidor": "Ligar por servidor",
-  "URL do servidor": "URL do servidor",
-  "Token da instância": "Token da instância",
   "O token fica guardado cifrado. Depois de gravar ele não é mostrado de novo.": "O token fica guardado cifrado. Depois de gravar não é mostrado novamente.",
   "Aguardando leitura do QR": "A aguardar leitura do QR",
   "Escanear o QR no celular em WhatsApp → Aparelhos conectados → Conectar um aparelho.": "Leia o QR no telemóvel em WhatsApp → Dispositivos ligados → Ligar um dispositivo.",
@@ -555,6 +553,5 @@
   "Nenhuma conexão ainda.": "Ainda não há nenhuma ligação.",
   "Conexão iniciada. Escaneie o QR para conectar.": "Ligação iniciada. Leia o QR para ligar.",
   "Instância reconectada. Escaneie o QR se ele aparecer.": "Instância reconectada. Leia o QR se ele aparecer.",
-  "Canal desconectado.": "Canal desligado.",
-  "Não foi possível reconectar.": "Não foi possível reconectar."
+  "Canal desconectado.": "Canal desligado."
 }

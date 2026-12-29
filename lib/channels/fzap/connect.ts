@@ -196,18 +196,18 @@ async function acharSessaoParaConexao(
   admin: SupabaseClient,
   input: { organizationId: string; baseUrl: string; instanceId: string | null },
 ): Promise<{ sessao: SessaoExistente | null; error: DbErrorLike | null }> {
-  let q = admin
+  const { data, error } = await admin
     .from("channel_sessions")
-    .select("id, archived_at, webhook_path_token, fzap_webhook_id")
+    .select("id, archived_at, webhook_path_token, fzap_webhook_id, fzap_base_url, fzap_instance_id")
     .eq("organization_id", input.organizationId)
-    .eq("provider", PROVIDER)
-    .eq("fzap_base_url", input.baseUrl);
-  if (input.instanceId) q = q.eq("fzap_instance_id", input.instanceId);
-  else q = q.is("fzap_instance_id", null);
+    .eq("provider", PROVIDER);
 
-  const { data, error } = await q;
   if (error) return { sessao: null, error: error as DbErrorLike };
-  const rows = (data as Array<Record<string, unknown>> | null) ?? [];
+  const rows = ((data as Array<Record<string, unknown>> | null) ?? []).filter((r) => {
+    if (r.fzap_base_url !== input.baseUrl) return false;
+    const instanceId = (r.fzap_instance_id as string | null) ?? null;
+    return input.instanceId ? instanceId === input.instanceId : instanceId === null;
+  });
   const escolhida = rows.find((r) => (r.archived_at ?? null) === null) ?? rows[0] ?? null;
   if (!escolhida) return { sessao: null, error: null };
   return {

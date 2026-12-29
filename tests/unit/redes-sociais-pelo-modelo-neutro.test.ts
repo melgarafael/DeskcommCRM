@@ -163,6 +163,7 @@ describe("CONTROLE: os canais que já existiam continuam declarados", () => {
       // de capabilities própria — a matriz continua respondendo por todos.
       "telegram",
       "twilio",
+      "fzap",
       // O chat no site (Spec 36) manda texto livre na conversa, sem telefone.
       "webchat",
     ]);

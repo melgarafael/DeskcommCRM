@@ -278,7 +278,7 @@ export function CanalWhatsappQrClient() {
             id="whatsapp-qr-url"
             value={baseUrl}
             onChange={(e) => setBaseUrl(e.target.value)}
-            placeholder="https://servidor.exemplo.com"
+            placeholder="https://..."
             autoComplete="off"
           />
         </div>
