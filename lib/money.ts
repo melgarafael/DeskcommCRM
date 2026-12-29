@@ -502,6 +502,9 @@ export function formatSomaPorMoeda(
  * `formatCents(123450, "PEN")` → `"S/ 1,234.50"`, com 2 casas — a régua de
  * centavos vale.
  *
+ * `UAH` (hryvnia, Ucrânia): `und-UA` vira `uk-UA`, `formatCents(123450, "UAH")`
+ * → `"1 234,50 ₴"`, com 2 casas.
+ *
  * ⚠️ Servir uma moeda põe o preço dela na fala do agente de IA, e a trava de
  * promessa (`guardrails/promise/engine.ts`) só veta o preço que sabe ler.
  * `tests/unit/trava-de-preco-em-sol.test.ts` reprova moeda servida que a trava
@@ -510,7 +513,7 @@ export function formatSomaPorMoeda(
  * `$` e `Kz` colidem com texto comum (endereço, template `${x}`, senha, URL, o
  * `R$` do real) e `$` sozinho é dólar numa org e peso na outra.
  */
-export const MOEDAS_SERVIDAS = ["AOA", "BRL", "EUR", "MXN", "PEN", "USD"] as const;
+export const MOEDAS_SERVIDAS = ["AOA", "BRL", "EUR", "MXN", "PEN", "UAH", "USD"] as const;
 export type MoedaServida = (typeof MOEDAS_SERVIDAS)[number];
 
 /** O que o `default` da coluna grava quando ninguém escolheu. */

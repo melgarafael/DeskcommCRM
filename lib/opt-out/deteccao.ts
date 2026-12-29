@@ -42,6 +42,7 @@
  * a política — quem tem o poder de silenciar alguém para sempre é a pessoa.
  */
 
+import { comecaComSaidaUk, ehPedidoDeOptOutUk, ehSinalAmbiguoUk } from "./ucraniano";
 /** minúsculas, sem acento — a forma sobre a qual todos os padrões daqui rodam. */
 export function normalizarTexto(texto: string): string {
   return texto
@@ -737,14 +738,14 @@ function ehPedidoInequivoco(texto: string): boolean {
   const normalizado = normalizarTexto(texto.trim());
   if (normalizado === "") return false;
   if (ehPalavraIsolada(normalizado)) return true;
-  return FRASES_DE_OPT_OUT.some((re) => re.test(normalizado));
+  return FRASES_DE_OPT_OUT.some((re) => re.test(normalizado)) || ehPedidoDeOptOutUk(texto);
 }
 
 /** A régua do AMBÍGUO sobre um texto — o irmão conservador de cima. */
 function ehSinalAmbiguo(texto: string): boolean {
   const normalizado = normalizarTexto(texto.trim());
   if (normalizado === "") return false;
-  return FRASES_AMBIGUAS_DE_OPT_OUT.some((re) => re.test(normalizado));
+  return FRASES_AMBIGUAS_DE_OPT_OUT.some((re) => re.test(normalizado)) || ehSinalAmbiguoUk(texto);
 }
 
 /**
@@ -801,6 +802,7 @@ const PALAVRAS_DE_SAIDA_DO_RODAPE: ReadonlySet<string> = new Set(["parar", "pare
  */
 export function comecaComPalavraDeSaida(texto: string | null | undefined): boolean {
   if (!texto) return false;
+  if (comecaComSaidaUk(texto)) return true;
   const normalizado = normalizarTexto(texto.trim());
   const primeira = normalizado.match(/[a-z]+/u)?.[0];
   if (primeira === undefined) return false;

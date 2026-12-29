@@ -48,7 +48,7 @@ export interface DetectedPromise {
   /** preço em centavos; desconto em %; parcelamento em nº de parcelas; `unreadable`, 0. */
   value: number;
   /** Moeda que o PRÓPRIO texto escreveu, para o veto responder nela. Ausente = real. */
-  moeda?: 'EUR' | 'PEN' | 'USD' | 'MXN' | 'AOA';
+  moeda?: 'EUR' | 'PEN' | 'USD' | 'MXN' | 'AOA' | 'UAH';
 }
 
 export interface PromiseDecision {
@@ -160,6 +160,20 @@ const RE_PRICE_DA_ORG = {
     `\\d{1,3}(?:[\\u0020\\u00a0\\u202f]\\d{3})+(?:,\\d+)?|${NUMERO}`,
   ),
 };
+// Hryvnia, só na org em UAH: "1500 грн", "1 500 ₴", "450 гривень", "₴450", "2 тис. грн". O
+// milhar é espaço. Numa faixa ("від 500 до 700 грн") as duas pontas são preço: o piso vale
+// para a de baixo.
+const NUMERO_UAH = `\\d{1,3}(?:[\\u0020\\u00a0\\u202f]\\d{3})+(?:[.,]\\d{1,2}(?!\\d))?|${NUMERO}`;
+const MULT_UAH = '(?:\\s?(тис(?:яч[аі]?|\\.)?|[кk](?!\\p{L})))?';
+const SINAL_UAH = '(?:грн|гривень|гривні|гривня|гривнею|гривнях|₴|[Uu][Aa][Hh])(?![\\p{L}\\p{N}])';
+const RE_PRICE_UAH: readonly RegExp[] = [
+  new RegExp(`(?<![\\p{L}\\p{N}.,])(${NUMERO_UAH})${MULT_UAH}\\s*${SINAL_UAH}`, 'giu'),
+  new RegExp(
+    `(?<![\\p{L}\\p{N}.,])(${NUMERO_UAH})${MULT_UAH}(?=\\s*(?:до|[-–—])\\s*(?:${NUMERO_UAH})${MULT_UAH}\\s*${SINAL_UAH})`,
+    'giu',
+  ),
+  new RegExp(`(?<![\\p{L}\\p{N}])(?:₴|грн\\.?|UAH)\\s?(${NUMERO_UAH})${MULT_UAH}(?![\\p{L}\\p{N}])`, 'giu'),
+];
 // Centavos de dólar e de peso por extenso ou `¢` ("99¢", "99 cents", "50 centavos"): o
 // número já é o valor em centavos.
 const RE_CENTAVOS = /(?<![\p{L}\p{N}.,])(\d+)[   ]?(?:¢|[Cc]ents?|[Cc]entavos?)(?![\p{L}\p{N}])/gu;
@@ -167,6 +181,9 @@ const RE_CENTAVOS = /(?<![\p{L}\p{N}.,])(\d+)[   ]?(?:¢|[Cc]ents?|[Cc]entavo
 // "100% satisfação" não é desconto).
 const RE_DISCOUNT_PREFIX = /desconto\s+(?:de\s+)?(\d{1,3})\s*(?:%|por\s*cento)/gi;
 const RE_DISCOUNT_SUFFIX = /(\d{1,3})\s*(?:%|por\s*cento)\s*(?:de\s+)?(?:desconto|off)/gi;
+// ucraniano: "знижку 30%" / "30% знижки".
+const RE_DISCOUNT_UK_PREFIX = /знижк\p{L}*\s+(?:(?:у|в|на)\s+)?(\d{1,3})\s*(?:%|відсотк\p{L}*)/giu;
+const RE_DISCOUNT_UK_SUFFIX = /(\d{1,3})\s*(?:%|відсотк\p{L}*)\s+знижк/giu;
 // Parcelamento REAL: exige contexto de PAGAMENTO adjacente ao "Nx"/"N vezes" — mesmo
 // rigor do desconto (que exige "desconto"/"off"). Sem o contexto, "10x mais rápido" /
 // "3x crescimento" são copy de marketing, NÃO parcela (evita falso-positivo). Dois lados:
@@ -231,7 +248,7 @@ const temNumeralEspecial = (texto: string): boolean =>
   [...texto].some(ehNumeralEspecial);
 const POTENCIA_DE_UNIDADE = /(?<!\p{L})(?:m|cm|mm|km)[²³](?![\p{L}\p{N}])/gu;
 const MARCADOR_DE_PROMESSA = new RegExp(
-  '[$€¢%]|S/|(?<!\\p{L})(?:x|vezes|parcel\\p{L}*|desconto|off|reais|real|euros?|d[óo]lar(?:es)?|dollars?|pesos?|soles?|kwanzas?|cents?|centavos?|kz|usd|mxn|aoa|pen|eur|brl|mn)(?!\\p{L})',
+  '[$€¢%₴]|S/|(?<!\\p{L})(?:грн|гривень|гривні|uah|знижк\\p{L}*)|(?<!\\p{L})(?:x|vezes|parcel\\p{L}*|desconto|off|reais|real|euros?|d[óo]lar(?:es)?|dollars?|pesos?|soles?|kwanzas?|cents?|centavos?|kz|usd|mxn|aoa|pen|eur|brl|mn)(?!\\p{L})',
   'iu',
 );
 
@@ -297,12 +314,23 @@ export function extractPromises(texto: string, moedaDaOrg?: string): DetectedPro
     }
     for (const cents of daOrg) out.push({ kind: 'price', value: cents, moeda: moedaDaOrg });
   }
+  if (moedaDaOrg === 'UAH')
+    for (const re of RE_PRICE_UAH)
+      for (const cents of collect(re, body, (m) => {
+        const c = parseReaisToCents(m[1] ?? '', 'UAH');
+        return c === null ? -1 : c * (m[2] ? 1000 : 1);
+      }))
+        if (cents >= 0) out.push({ kind: 'price', value: cents, moeda: 'UAH' });
   // ponytail: "2 100 Kz" com espaço comum é lido só como 2.100. A quantidade colada ao preço
   // ("2" e "100 Kz") escapa; ler também o último grupo vetava todo preço redondo ("15 000 Kz"
   // virava 0 Kz). Teto conhecido, declarado no PR #6748.
   for (const pct of collect(RE_DISCOUNT_PREFIX, body, (m) => Number(m[1])))
     out.push({ kind: 'discount', value: pct });
   for (const pct of collect(RE_DISCOUNT_SUFFIX, body, (m) => Number(m[1])))
+    out.push({ kind: 'discount', value: pct });
+  for (const pct of collect(RE_DISCOUNT_UK_PREFIX, body, (m) => Number(m[1])))
+    out.push({ kind: 'discount', value: pct });
+  for (const pct of collect(RE_DISCOUNT_UK_SUFFIX, body, (m) => Number(m[1])))
     out.push({ kind: 'discount', value: pct });
   // Dedup por valor: "em 12x sem juros" casa prefix E suffix — a mesma parcela não vira
   // duas detecções (o veto só compara o valor contra o teto da tabela).

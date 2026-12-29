@@ -58,6 +58,15 @@ describe("o schema aceita o CNPJ alfanumérico da Receita (#3495)", () => {
     expect(baseline.join("\n")).toContain("[0-9A-Z]{14}");
   });
 
+  it("no apêndice, o drop e o add vão no MESMO bloco: falha no add desfaz o drop", () => {
+    // O `update.sh` reaplica o arquivo sem parar em erro. Em comandos soltos, um
+    // `add` recusado deixaria `companies` sem a regra.
+    const sql = readFileSync(path.join(RAIZ_DO_REPO, "supabase/baseline.sql"), "utf8");
+    const bloco = /^do \$companies_normalized_cnpj\$\n([\s\S]*?)^\$companies_normalized_cnpj\$;$/m.exec(sql)?.[1];
+    expect(bloco).toMatch(/drop constraint if exists companies_normalized_cnpj_digits;[\s\S]*add constraint companies_normalized_cnpj_digits/);
+    expect(sql.match(/add constraint companies_normalized_cnpj_digits/g)).toHaveLength(1);
+  });
+
   it("a migration que muda a régua existe e é reaplicável (drop antes do add)", () => {
     const arquivo = readdirSync(path.join(RAIZ_DO_REPO, "supabase", "migrations")).find((n) =>
       /^[0-9]{14}_9056_[a-z0-9_]+\.sql$/.test(n),
