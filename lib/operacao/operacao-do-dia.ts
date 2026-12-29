@@ -357,7 +357,8 @@ export async function montarOperacaoDoDia(entrada: EntradaDaOperacao): Promise<O
       .gte("closed_at", ini)
       .lt("closed_at", fimIso);
     // Troca de funil não é perda. Sai no BANCO, antes do teto, para não tomar o lugar
-    // de uma perda. Só em `lost`: no ganho o motivo é nulo, e `<>` sumiria com a linha.
+    // de uma perda. Só em `lost`: no ganho o motivo costuma ser nulo, e `<>` sumiria com
+    // a linha, ou guarda o de uma perda antiga, que não diz nada sobre o ganho.
     if (status === "lost") consulta = consulta.neq("lost_reason", MOTIVO_DA_TRANSFERENCIA);
     return exigir<NegocioLido[]>(
       `negócios ${status}`,

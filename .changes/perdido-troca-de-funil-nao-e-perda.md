@@ -8,6 +8,6 @@ Na Operação do dia e no relatório do dia, a lista de perdidos trazia também 
 
 No relatório de funil, que a IA conectada e a API consultam, acontecia o contrário: um negócio levado para outro funil, depois reaberto e perdido de verdade ficava fora da conta. Agora essa perda entra.
 
-Por isso, números de períodos passados podem mudar no relatório de funil: a taxa de conversão pode cair um pouco e os perdidos por origem podem subir. Os relatórios do dia já salvos continuam como estão; só mudam se alguém gerar aquele dia de novo.
+Por isso, números de períodos passados podem mudar no relatório de funil: a taxa de conversão pode cair um pouco e os perdidos por origem podem subir. Os relatórios do dia já salvos continuam como estão; só mudam se aquele dia for gerado de novo.
 
 O manual que a IA conectada lê também deixou de ensinar uma taxa de fechamento que contava essas trocas como perda.

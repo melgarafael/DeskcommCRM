@@ -380,7 +380,7 @@ export async function carregarFunilDaOrganizacao(
   // ainda aponta para a cópia. Quem data a troca é a atividade de ida, gravada logo
   // DEPOIS do fecho que ela descreve: se todas as idas do card são anteriores ao
   // `closed_at` atual, este fecho é outro, e é perda. Sem ida gravada (o pedido caiu
-  // antes, ou o payload foi anonimizado) nada data a troca, e vale o vínculo.
+  // antes de gravar) nada data a troca, e vale o vínculo.
   const leituraDasIdas = await lerPaginadoEmLotes<AtividadeCrua>(
     levadosPeloVinculo.map((l) => l.id),
     (lote, inicio, fim, contar) =>
