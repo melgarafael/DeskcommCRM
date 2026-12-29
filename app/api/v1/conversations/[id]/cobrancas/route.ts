@@ -12,7 +12,7 @@ import { chaveDaRequisicao } from "@/lib/api/idempotency";
 import { fail, ok } from "@/lib/api/wrappers";
 import { conversaForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { adaptadorDeRecebimento } from "@/lib/pagamentos/adaptadores";
-import { cobrancaParaTela } from "@/lib/pagamentos/cobranca";
+import { cobrancaParaTela, lerCobranca } from "@/lib/pagamentos/cobranca";
 import { criarCobranca, hojeNaEmpresa, INSTRUMENTO_PADRAO, MAXIMO_DE_ABERTAS_POR_CONTATO, type MotivoDaRecusaDaCobranca } from "@/lib/pagamentos/cobrar";
 import { contaAtiva } from "@/lib/pagamentos/conta";
 import { FRASE_DO_IMPEDIMENTO, entregarCobranca, prepararEntrega } from "@/lib/pagamentos/entregar";
@@ -33,6 +33,8 @@ const corpoSchema = z.strictObject({
   vence_sozinha: z.boolean().optional(),
   documento: z.string().trim().max(20).optional(),
   enviar: z.boolean(),
+  /** A sugestão da IA que a pessoa revisou: a mesma linha vira a cobrança. */
+  sugestao_id: z.string().uuid().optional(),
 });
 
 const FRASE_DA_RECUSA: Record<MotivoDaRecusaDaCobranca, string> = {
@@ -50,6 +52,7 @@ const FRASE_DA_RECUSA: Record<MotivoDaRecusaDaCobranca, string> = {
   chave_recusada: "O meio de pagamento recusou a chave da empresa. Peça a quem administra para trocá-la em Receber pagamentos.",
   gateway_fora: "O meio de pagamento não respondeu. Nada foi criado. Tente de novo em alguns minutos.",
   gateway_recusou: "O meio de pagamento recusou a cobrança.",
+  sugestao_ja_decidida: "Esta sugestão já foi cobrada ou descartada.",
 };
 
 interface Contexto {
@@ -135,7 +138,14 @@ export async function POST(req: NextRequest, ctx: Contexto) {
       if (!visivel) return fail("cobranca_recusada", t(FRASE_DA_RECUSA.negocio_invalido), 422, { requestId, details: { motivo: "negocio_invalido" } });
     }
 
+    const sugestao = d.sugestao_id ? await lerCobranca(admin, organizationId, d.sugestao_id) : null;
+    // O contato pode ter mudado desde a sugestão: ela só vale para quem a recebeu.
+    if (d.sugestao_id && (sugestao?.conversation_id !== conversationId || sugestao.contact_id !== entrega.contactId)) {
+      return fail("cobranca_recusada", t(FRASE_DA_RECUSA.sugestao_ja_decidida), 422, { requestId, details: { motivo: "sugestao_ja_decidida" } });
+    }
+
     const r = await criarCobranca(admin, {
+      sugestao,
       organizationId,
       conversationId,
       contactId: entrega.contactId,
@@ -147,7 +157,7 @@ export async function POST(req: NextRequest, ctx: Contexto) {
       ...(d.ao_pagar ? { aoPagar: d.ao_pagar } : {}),
       documento: d.documento?.replace(/\D/g, "") || null,
       chaveDeIdempotencia: chave,
-      origem: "pessoa",
+      origem: sugestao ? "ia" : "pessoa",
       criadoPorUserId: user.id,
       ator,
       requestId,

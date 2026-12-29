@@ -15,6 +15,7 @@ import { cancelarCobranca } from "./cancelar";
 import { COLUNAS_DA_COBRANCA, TABELA_DE_COBRANCAS, FalhaDaCobranca, type Cobranca } from "./cobranca";
 import { CARENCIA_PARA_ADOTAR_MS, hojeNaEmpresa, resolverCriando } from "./cobrar";
 import { conferirCobranca } from "./conferir";
+import { vencerSugestoes } from "./sugestao";
 import { abrirConta, aposentarAviso, conferirConta, contasEmUso, nomeDaConta, type LinhaDaConta, type Prontidao } from "./conta";
 
 const MINUTO = 60_000;
@@ -47,6 +48,12 @@ export interface ResumoDaRodada {
 
 export async function rodadaDePagamentos(admin: SupabaseClient, requestId: string): Promise<ResumoDaRodada> {
   const resumo: ResumoDaRodada = { contas: 0, lidas: 0, mudaram: 0, adotadas: 0, vencidas: 0, avisos: 0, aposentadas: 0, falhas: 0 };
+  try {
+    resumo.vencidas += await vencerSugestoes(admin, requestId);
+  } catch (e) {
+    resumo.falhas++;
+    logger.error("pagamentos.sugestoes_nao_vencidas", { erro: e instanceof Error ? e.message : "desconhecido" });
+  }
   const ligado = new Map<string, boolean>();
   for (const conta of await contasEmUso(admin)) {
     const org = conta.organization_id;

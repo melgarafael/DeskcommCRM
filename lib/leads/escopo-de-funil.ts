@@ -171,6 +171,9 @@ export const ALVO_DE_FUNIL: Record<string, AlvoDeFunil> = {
   // #4129 — envia o DOCUMENTO da empresa na conversa; não lê nem move negócio,
   // e o material é catálogo da organização. Mesmo alvo da irmã acima.
   crm_send_material: "sem_funil",
+  // ADR-0009 — cobra o contato do turno; o negócio que o pagamento fecha é o da
+  // proposta aceita, e quem o move é a conferência, não o agente.
+  crm_solicitar_pagamento: "sem_funil",
   // #5836 — guarda o arquivo na conversa e devolve o caminho para o envio.
   // Não recebe `lead_id` nem `pipeline_id` e não toca `crm_leads`; a barreira
   // dela é a posse da conversa (organização) na regra compartilhada do upload.

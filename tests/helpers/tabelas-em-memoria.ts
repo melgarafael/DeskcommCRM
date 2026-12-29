@@ -41,6 +41,7 @@ export function tabelasEmMemoria(tabelas: Record<string, Linha[]>, unicos: Recor
       update: (valores: Linha) => ((escrita = { tipo: "update", valores }), q),
       eq: (c: string, v: unknown) => (filtros.push((l) => l[c] === v), q),
       gte: (c: string, v: string) => (filtros.push((l) => String(l[c]) >= v), q),
+      lt: (c: string, v: string) => (filtros.push((l) => String(l[c]) < v), q),
       is: (c: string, v: unknown) => (filtros.push((l) => (l[c] ?? null) === v), q),
       not: (c: string, _op: string, v: unknown) => (filtros.push((l) => (l[c] ?? null) !== v), q),
       in: (c: string, v: unknown[]) => (filtros.push((l) => v.includes(l[c])), q),

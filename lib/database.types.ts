@@ -1292,6 +1292,8 @@ export type Database = {
           active_kb_version_id: string | null;
           archived_at: string | null;
           channel: string;
+          cobranca_freada_em: string | null;
+          cobranca_religada_em: string | null;
           config: NonNullable<Json>;
           created_at: string;
           created_by: string | null;
@@ -1317,6 +1319,8 @@ export type Database = {
           active_kb_version_id?: string | null;
           archived_at?: string | null;
           channel?: string;
+          cobranca_freada_em?: string | null;
+          cobranca_religada_em?: string | null;
           config?: NonNullable<Json>;
           created_at?: string;
           created_by?: string | null;
@@ -1341,6 +1345,8 @@ export type Database = {
           active_kb_version_id?: string | null;
           archived_at?: string | null;
           channel?: string;
+          cobranca_freada_em?: string | null;
+          cobranca_religada_em?: string | null;
           config?: NonNullable<Json>;
           created_at?: string;
           created_by?: string | null;
@@ -13053,6 +13059,7 @@ export type Database = {
           contact_id: string | null;
           conversation_id: string | null;
           created_at: string;
+          criado_por_agente_id: string | null;
           criado_por_user_id: string | null;
           descricao: string | null;
           enviado_em: string | null;
@@ -13067,6 +13074,7 @@ export type Database = {
           origem: string;
           pago_em: string | null;
           pix_copia_e_cola: string | null;
+          proposta_id: string | null;
           prova: string | null;
           provedor: string;
           provedor_ref: string | null;
@@ -13093,6 +13101,7 @@ export type Database = {
           contact_id?: string | null;
           conversation_id?: string | null;
           created_at?: string;
+          criado_por_agente_id?: string | null;
           criado_por_user_id?: string | null;
           descricao?: string | null;
           enviado_em?: string | null;
@@ -13107,6 +13116,7 @@ export type Database = {
           origem?: string;
           pago_em?: string | null;
           pix_copia_e_cola?: string | null;
+          proposta_id?: string | null;
           prova?: string | null;
           provedor: string;
           provedor_ref?: string | null;
@@ -13132,6 +13142,7 @@ export type Database = {
           contact_id?: string | null;
           conversation_id?: string | null;
           created_at?: string;
+          criado_por_agente_id?: string | null;
           criado_por_user_id?: string | null;
           descricao?: string | null;
           enviado_em?: string | null;
@@ -13146,6 +13157,7 @@ export type Database = {
           origem?: string;
           pago_em?: string | null;
           pix_copia_e_cola?: string | null;
+          proposta_id?: string | null;
           prova?: string | null;
           provedor?: string;
           provedor_ref?: string | null;

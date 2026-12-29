@@ -10,6 +10,7 @@ import { logger } from "@/lib/logger";
 
 import type { CobrancaLida, Instrumento } from "./adaptadores/porta";
 import { avisoDeDevolucao, avisoSemMudanca } from "./aviso-a-equipe";
+import { avisarClienteDoPagamento } from "./aviso-ao-cliente";
 import { avisarSobreCobranca } from "./avisos";
 import { TABELA_DE_COBRANCAS, FalhaDaCobranca, lerCobranca, mudarSe, type Cobranca } from "./cobranca";
 import { moverParaGanho } from "./confirmar";
@@ -94,6 +95,7 @@ export async function aplicarLeitura(admin: SupabaseClient, antes: Cobranca, lid
     await registrarNaLinhaDoTempo(admin, depois, "payment_confirmed", ATOR, movido);
     await auditarCobranca("pagamento.confirmado", depois, sistema, { negocio: movido?.moveu ? "movido" : (movido?.motivo ?? "nao_se_aplica") });
     await emitirEvento(admin, "pagamento.pago", depois);
+    await avisarClienteDoPagamento(admin, depois);
   } else {
     await registrarNaLinhaDoTempo(admin, depois, "charge_to_check", ATOR);
     await auditarCobranca("pagamento.a_conferir", depois, sistema);

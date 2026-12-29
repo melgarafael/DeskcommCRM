@@ -27,6 +27,7 @@ import { MOTIVOS_DE_BAIXA, type MotivoDeBaixa } from "@/lib/pagamentos/vocabular
 import { Copy } from "@/lib/ui/icons";
 import { randomId } from "@/lib/random-id";
 
+import { CobrarDialog } from "./CobrarDialog";
 import { ROTULO_DA_BAIXA, type CobrancaDaTela } from "./situacao";
 
 /** O que dá para fazer com uma cobrança: os mesmos botões no cartão e na lista. */
@@ -36,6 +37,8 @@ export function AcoesDaCobranca({ cobranca }: { cobranca: CobrancaDaTela }) {
   const org = useActiveOrg();
   const [confirmando, setConfirmando] = useState(false);
   const [dandoBaixa, setDandoBaixa] = useState(false);
+  const [revisando, setRevisando] = useState(false);
+  const sugerida = cobranca.status === "sugerida";
   const [motivo, setMotivo] = useState<MotivoDeBaixa>("recebido_por_fora");
   const papel = org === null ? 0 : ROLE_RANK[org.role];
   const podeCancelar = cobranca.cancelavel && papel >= ROLE_RANK.agent;
@@ -45,7 +48,7 @@ export function AcoesDaCobranca({ cobranca }: { cobranca: CobrancaDaTela }) {
 
   const cancelar = useMutation({
     mutationFn: () => apiClient.post(`/api/v1/pagamentos/cobrancas/${cobranca.id}/cancelar`, {}),
-    onSuccess: () => toast.success(t("Cobrança cancelada.")),
+    onSuccess: () => toast.success(sugerida ? t("Sugestão descartada.") : t("Cobrança cancelada.")),
     onError: showApiError,
     // Também no erro: "já foi pago" muda o que a tela tem de mostrar.
     onSettled: () => {
@@ -99,10 +102,26 @@ export function AcoesDaCobranca({ cobranca }: { cobranca: CobrancaDaTela }) {
           {rotuloDaBaixa}
         </Button>
       )}
-      {podeCancelar && (
-        <Button type="button" size="sm" variant="ghost" className="pointer-coarse:min-h-11" onClick={() => setConfirmando(true)}>
-          {t("Cancelar cobrança")}
+      {sugerida && podeCancelar && cobranca.conversation_id && (
+        <Button type="button" size="sm" className="pointer-coarse:min-h-11" disabled={cancelar.isPending} onClick={() => setRevisando(true)}>
+          {t("Revisar e cobrar")}
         </Button>
+      )}
+      {podeCancelar && (
+        // Descartar não pergunta: nada foi enviado ao cliente.
+        <Button type="button" size="sm" variant="ghost" className="pointer-coarse:min-h-11" disabled={cancelar.isPending} onClick={() => (sugerida ? cancelar.mutate() : setConfirmando(true))}>
+          {sugerida ? t("Descartar") : t("Cancelar cobrança")}
+        </Button>
+      )}
+      {revisando && cobranca.conversation_id && (
+        <CobrarDialog
+          conversationId={cobranca.conversation_id}
+          sugestao={cobranca}
+          onClose={() => {
+            setRevisando(false);
+            void consultas.invalidateQueries({ queryKey: ["cobrancas"] });
+          }}
+        />
       )}
       <AlertDialog open={confirmando} onOpenChange={(aberto) => !cancelar.isPending && setConfirmando(aberto)}>
         <AlertDialogContent>

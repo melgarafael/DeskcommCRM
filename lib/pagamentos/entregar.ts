@@ -14,6 +14,7 @@ import type { Actor } from "@/lib/api/handlers/types";
 import { ApiError } from "@/lib/api/types";
 import { CHANNEL_SESSION_REF_COLUMNS, getAdapter } from "@/lib/channels";
 import { ARCHIVED_AT, queryTolerantToMissingArchived } from "@/lib/channels/archived";
+import { PROVIDERS_DE_TELEFONE } from "@/lib/channels/capabilities";
 import { canalDesativado } from "@/lib/channels/desativado";
 import { estadoDaJanela } from "@/lib/channels/janela";
 import { quadroDoNumero, vereditoDoNumero } from "@/lib/channels/numero-do-atendente";
@@ -48,6 +49,9 @@ export interface ConversaDaCobranca {
   contactId: string | null;
   /** `null` = pode enviar. */
   impedimento: MotivoDeNaoEnviar | null;
+  channelSessionId: string | null;
+  /** O canal identifica a pessoa pelo número. */
+  porTelefone: boolean;
 }
 
 interface LinhaDaConversa {
@@ -59,10 +63,10 @@ interface LinhaDaConversa {
   channel_sessions: { provider: string; status: string; metadata: Record<string, unknown> | null; archived_at?: string | null } | null;
 }
 
-/** `null` = a conversa não existe nesta empresa. Quem chama já conferiu o alcance de quem pede. */
+/** `null` = a conversa não existe nesta empresa. Quem chama já conferiu o alcance de quem pede; `userId` nulo = é o sistema ou a IA. */
 export async function prepararEntrega(
   admin: SupabaseClient,
-  p: { organizationId: string; conversationId: string; userId: string },
+  p: { organizationId: string; conversationId: string; userId: string | null },
 ): Promise<ConversaDaCobranca | null> {
   const ler = (comArchived: boolean) =>
     admin
@@ -80,21 +84,28 @@ export async function prepararEntrega(
   if (error) throw new FalhaDaCobranca("conversa ilegível", (error as { code?: string }).code);
   const c = data as unknown as LinhaDaConversa | null;
   if (!c) return null;
-  return { contactId: c.contact_id, impedimento: await impedimentoDaConversa(admin, p, c) };
+  return {
+    contactId: c.contact_id,
+    impedimento: await impedimentoDaConversa(admin, p, c),
+    channelSessionId: c.channel_session_id,
+    porTelefone: (PROVIDERS_DE_TELEFONE as readonly string[]).includes(c.channel_sessions?.provider ?? ""),
+  };
 }
 
 async function impedimentoDaConversa(
   admin: SupabaseClient,
-  p: { organizationId: string; userId: string },
+  p: { organizationId: string; userId: string | null },
   c: LinhaDaConversa,
 ): Promise<MotivoDeNaoEnviar | null> {
   if (c.is_group) return "conversa_de_grupo";
   if (c.contacts?.is_blocked) return "contato_bloqueado";
-  if (c.contacts?.is_personal && c.contacts.personal_owner_user_id !== p.userId) return "contato_pessoal";
+  if (c.contacts?.is_personal && (p.userId === null || c.contacts.personal_owner_user_id !== p.userId)) return "contato_pessoal";
   const canal = c.channel_sessions;
   if (!canal || canal.status !== "WORKING" || canal.archived_at || canalDesativado(canal.metadata)) return "canal_desconectado";
   if (!getAdapter(canal.provider as Parameters<typeof getAdapter>[0]).isConfigured()) return "canal_desconectado";
   if (estadoDaJanela(canal.provider, c.last_inbound_at, new Date()).tipo === "fechada") return "janela_fechada";
+  // O número reservado a um atendente é regra entre pessoas: o agente já passou pela dele.
+  if (p.userId === null) return null;
   const numero = await quadroDoNumero(admin, {
     organizationId: p.organizationId,
     channelSessionId: c.channel_session_id,
@@ -124,6 +135,19 @@ export function mensagensDaCobranca(c: Cobranca, idioma: Idioma): string[] {
     ...(codigo ? [traduzir("Se preferir, copie o código Pix da próxima mensagem e cole no aplicativo do seu banco.", idioma)] : []),
   ];
   return codigo ? [linhas.join("\n"), codigo] : [linhas.join("\n")];
+}
+
+/** O canal aceitou a primeira mensagem. O carimbo é o da primeira vez. */
+export async function carimbarEnvio(admin: SupabaseClient, c: Cobranca): Promise<string> {
+  const enviadoEm = new Date().toISOString();
+  const { error } = await admin
+    .from(TABELA_DE_COBRANCAS)
+    .update({ enviado_em: enviadoEm })
+    .eq("organization_id", c.organization_id)
+    .eq("id", c.id)
+    .is("enviado_em", null);
+  if (error) logger.warn("pagamentos.envio_nao_carimbado", { cobranca_id: c.id, codigo: error.code ?? null });
+  return enviadoEm;
 }
 
 export type ResultadoDaEntrega = { enviada: true; enviadoEm: string } | { enviada: false; motivo: string | null };
@@ -159,14 +183,7 @@ export async function entregarCobranca(
       );
       if (m.status === "failed") return i === 0 ? { enviada: false, motivo: m.error_message ?? null } : { enviada: true, enviadoEm: enviadoEm! };
       if (i === 0) {
-        enviadoEm = new Date().toISOString();
-        const { error } = await admin
-          .from(TABELA_DE_COBRANCAS)
-          .update({ enviado_em: enviadoEm })
-          .eq("organization_id", c.organization_id)
-          .eq("id", c.id)
-          .is("enviado_em", null);
-        if (error) logger.warn("pagamentos.envio_nao_carimbado", { cobranca_id: c.id, codigo: error.code ?? null });
+        enviadoEm = await carimbarEnvio(admin, c);
         await assumirConversaAposEnvio({
           supabase: sessao,
           organizationId: c.organization_id,

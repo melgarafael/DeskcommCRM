@@ -31,6 +31,8 @@ import { dataEHoraCompletas } from "@/lib/i18n/hora-curta";
 import type { ContaNaTela, PassoManual } from "@/lib/pagamentos/conta";
 import { CheckCircle, WarningOctagon } from "@/lib/ui/icons";
 
+import { CobrancaPelaIa } from "./_cobranca-pela-ia";
+
 interface Leitura {
   conta: ContaNaTela | null;
   provedores: { id: string; nome: string }[];
@@ -270,6 +272,8 @@ export function ReceberPagamentos() {
       </Card>
 
       {manual && <PassoManualDoAviso passo={manual} />}
+
+      {conta && <CobrancaPelaIa />}
 
       <Card className="space-y-4 p-4">
         <div className="flex flex-wrap items-center gap-2">

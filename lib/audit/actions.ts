@@ -1866,6 +1866,9 @@ export const AUDIT_ACTIONS = [
   "pagamento.devolvido",
   "pagamento.a_conferir",
   "pagamento.rodada",
+  // Receber pagamentos: prazo, aviso ao cliente, e o agente freado que voltou a cobrar.
+  "pagamento.ajustes_alterados",
+  "pagamento.agente_religado",
   // Reação enviada pelo inbox (#4194). Sem o emoji no metadata: a trilha guarda
   // o evento, não o conteúdo — mesma regra de message.edited/revoked.
   "message.reaction_sent",

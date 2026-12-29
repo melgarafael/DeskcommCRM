@@ -38,6 +38,10 @@ export interface Cobranca {
   conferida_em: string | null;
   cancelada_em: string | null;
   criado_por_user_id: string | null;
+  /** O agente de IA que pediu. Sem pessoa ao lado, ela saiu sozinha. */
+  criado_por_agente_id: string | null;
+  /** A proposta aceita cujo total foi cobrado. */
+  proposta_id: string | null;
   created_at: string;
   /** Da conta que criou; nulo no modo manual. */
   conta: { mode: Modo } | null;
@@ -45,7 +49,7 @@ export interface Cobranca {
 
 export const TABELA_DE_COBRANCAS = "pagamento_recebimentos";
 export const COLUNAS_DA_COBRANCA =
-  "id, organization_id, conversation_id, contact_id, lead_id, provedor, gateway_id, instrumento, referencia, provedor_ref, external_id, valor_cents, valor_pago_cents, valor_devolvido_cents, moeda, status, conferir_motivo, prova, ao_pagar, origem, descricao, link_url, pix_copia_e_cola, vence_em, valida_ate, baixa_motivo, pago_em, enviado_em, conferida_em, cancelada_em, criado_por_user_id, created_at, conta:organization_payment_gateways!pagamento_recebimentos_conta_fk(mode)";
+  "id, organization_id, conversation_id, contact_id, lead_id, provedor, gateway_id, instrumento, referencia, provedor_ref, external_id, valor_cents, valor_pago_cents, valor_devolvido_cents, moeda, status, conferir_motivo, prova, ao_pagar, origem, descricao, link_url, pix_copia_e_cola, vence_em, valida_ate, baixa_motivo, pago_em, enviado_em, conferida_em, cancelada_em, criado_por_user_id, criado_por_agente_id, proposta_id, created_at, conta:organization_payment_gateways!pagamento_recebimentos_conta_fk(mode)";
 
 /** O ponteiro que as mensagens da cobrança levam em `messages.metadata`. Só o servidor escreve. */
 export { CHAVE_DA_COBRANCA } from "@/lib/messaging/ponteiro-da-cobranca";
@@ -120,7 +124,7 @@ export function cobrancaParaTela(c: Cobranca) {
     created_at: c.created_at,
     teste: c.conta?.mode === "teste",
     /** O modo manual não tem conta: não há o que cancelar no gateway. */
-    cancelavel: aberta && c.gateway_id !== null,
+    cancelavel: (aberta && c.gateway_id !== null) || c.status === "sugerida",
     reenviavel: aberta && c.gateway_id !== null && c.conversation_id !== null,
     /** Quem gerencia pode dizer que recebeu. */
     aceita_baixa: aberta || c.status === "a_conferir",

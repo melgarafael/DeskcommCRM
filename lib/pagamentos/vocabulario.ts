@@ -14,7 +14,7 @@
  * O estado de um recebimento é o que o BANCO diz (`pagamento_recebimentos.
  * status`). `criando` é a reserva feita antes de chamar o gateway; `a_conferir`
  * é dinheiro que chegou e não bate com a cobrança (`conferir_motivo` diz por
- * quê). Nenhum dos dois é "provavelmente pago": quem marca pago é a leitura no
+ * quê); `sugerida` é a proposta da IA, que nunca tocou o gateway. Nenhum deles é "provavelmente pago": quem marca pago é a leitura no
  * gateway ou, no modo manual, o aviso com o segredo do recebimento.
  */
 
@@ -43,10 +43,11 @@ export const SITUACOES_DO_RECEBIMENTO = [
   "estornada",
   "criando",
   "a_conferir",
+  "sugerida",
 ] as const;
 export type SituacaoDoRecebimento = (typeof SITUACOES_DO_RECEBIMENTO)[number];
 
-/** Quem criou a cobrança. `ia` só nasce na Entrega 4. */
+/** De quem partiu a cobrança. A sugestão da IA que uma pessoa aprovou continua `ia`. */
 export const ORIGENS_DO_RECEBIMENTO = ["pessoa", "ia"] as const;
 export type OrigemDoRecebimento = (typeof ORIGENS_DO_RECEBIMENTO)[number];
 

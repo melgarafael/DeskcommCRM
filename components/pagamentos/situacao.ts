@@ -12,6 +12,7 @@ export const ROTULO_DA_SITUACAO: Record<SituacaoDoRecebimento, string> = {
   expirada: "Vencida",
   cancelada: "Cancelada",
   estornada: "Devolvida",
+  sugerida: "Sugerida pela IA",
 };
 
 export const COR_DA_SITUACAO: Record<SituacaoDoRecebimento, "neutral" | "info" | "success" | "warning"> = {
@@ -22,6 +23,7 @@ export const COR_DA_SITUACAO: Record<SituacaoDoRecebimento, "neutral" | "info" |
   expirada: "neutral",
   cancelada: "neutral",
   estornada: "warning",
+  sugerida: "info",
 };
 
 export const FRASE_DO_MOTIVO: Record<MotivoDeConferencia, string> = {

@@ -181,6 +181,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   // #4129 — capacidade de WIRE que envia o material da empresa como documento.
   // O peso é quase todo a descrição: é ela que ensina o integrador que o
   // arquivo NÃO é lido nem resumido. Medido na criação (2026-11-06), sem gordura.
+  "crm_solicitar_pagamento": { tokens: 362, motivo: "cobrar na conversa (ADR-0009), medida na criação (2026-12-29)" },
   "crm_send_material": { tokens: 407, motivo: "material da empresa no caminho de mídia (#4129), medida na criação (2026-11-06)" },
   // #5836 — a capacidade de WIRE que faltava: sobe o arquivo que o próprio
   // integrador gerou e devolve o `storage_path` do envio. O peso é a descrição
@@ -389,7 +390,9 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // +0 na mesma ferramenta (a taxa do funil inteiro passou a existir; a descrição foi reescrita no
 // mesmo peso). MEDIDO pelo próprio teste: 56458.
 // +11 da descrição de `crm_save_org_memory` (a anotação nasce pendente). MEDIDO: 56469 (2026-12-23).
-const TETO_TOTAL = 56469;
+// +362 de `crm_solicitar_pagamento` (ADR-0009): só entra no turno de empresa com o módulo
+// ligado, conta conectada e o agente autorizado. MEDIDO pelo próprio teste: 56831 (2026-12-29).
+const TETO_TOTAL = 56831;
 
 const VARIANTE = "schedule_followup (com negócio)";
 

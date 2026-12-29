@@ -58,6 +58,11 @@ export interface PedidoDaCobranca {
   documento: string | null;
   chaveDeIdempotencia: string;
   origem: OrigemDoRecebimento;
+  /** O agente de IA que pediu. */
+  criadoPorAgenteId?: string | null;
+  propostaId?: string | null;
+  /** A sugestão da IA que esta pessoa revisou: a MESMA linha vira a cobrança, com o que ela submeteu. */
+  sugestao?: Cobranca | null;
   criadoPorUserId: string | null;
   ator: Actor;
   requestId: string;
@@ -71,6 +76,7 @@ export type MotivoDaRecusaDaCobranca =
   | "prazo_invalido"
   | "contato_indisponivel"
   | "negocio_invalido"
+  | "sugestao_ja_decidida"
   | "limite_de_abertas"
   | "limite_do_dia"
   | "falta_documento"
@@ -192,38 +198,55 @@ export async function criarCobranca(admin: SupabaseClient, p: PedidoDaCobranca):
     return recusaDoGateway(e);
   }
 
-  const { data: reservada, error: erroDaReserva } = await admin
-    .from(TABELA_DE_COBRANCAS)
-    .insert({
-      organization_id: p.organizationId,
-      conversation_id: p.conversationId,
-      contact_id: p.contactId,
-      lead_id: leadId,
-      provedor: linha.provider,
-      gateway_id: linha.id,
-      instrumento: INSTRUMENTO_PADRAO,
-      referencia: randomBytes(10).toString("hex").toUpperCase(),
-      // A coluna é obrigatória e só o modo manual a usa: o texto do segredo não é guardado em lugar nenhum.
-      aviso_token_hash: novoTokenDoAviso().hash,
-      valor_cents: p.valorCents,
-      moeda: MOEDA_PADRAO,
-      status: "criando",
-      descricao: p.descricao,
-      vence_em: p.venceEm,
-      ...(p.venceSozinha ? { valida_ate: p.venceEm } : {}),
-      origem: p.origem,
-      criado_por_user_id: p.criadoPorUserId,
-      chave_de_idempotencia: p.chaveDeIdempotencia,
-      ao_pagar: p.aoPagar ?? (linha.mode === "teste" ? "so_registrar" : "ganhar_negocio"),
-    })
-    .select(COLUNAS_DA_COBRANCA)
-    .single();
+  const comum = {
+    lead_id: leadId,
+    provedor: linha.provider,
+    gateway_id: linha.id,
+    instrumento: INSTRUMENTO_PADRAO,
+    referencia: randomBytes(10).toString("hex").toUpperCase(),
+    valor_cents: p.valorCents,
+    moeda: MOEDA_PADRAO,
+    status: "criando",
+    descricao: p.descricao,
+    vence_em: p.venceEm,
+    ...(p.venceSozinha ? { valida_ate: p.venceEm } : {}),
+    criado_por_user_id: p.criadoPorUserId,
+    chave_de_idempotencia: p.chaveDeIdempotencia,
+    ao_pagar: p.aoPagar ?? (linha.mode === "teste" ? "so_registrar" : "ganhar_negocio"),
+  };
+  const { data: reservada, error: erroDaReserva } = p.sugestao
+    ? await admin
+        .from(TABELA_DE_COBRANCAS)
+        // `created_at` recomeça: é dele que sai a carência da criação sem resposta.
+        .update({ ...comum, created_at: new Date().toISOString() })
+        .eq("organization_id", p.organizationId)
+        .eq("id", p.sugestao.id)
+        .eq("status", "sugerida")
+        .select(COLUNAS_DA_COBRANCA)
+        .maybeSingle()
+    : await admin
+        .from(TABELA_DE_COBRANCAS)
+        .insert({
+          ...comum,
+          organization_id: p.organizationId,
+          conversation_id: p.conversationId,
+          contact_id: p.contactId,
+          // A coluna é obrigatória e só o modo manual a usa: o texto do segredo não é guardado em lugar nenhum.
+          aviso_token_hash: novoTokenDoAviso().hash,
+          origem: p.origem,
+          criado_por_agente_id: p.criadoPorAgenteId ?? null,
+          proposta_id: p.propostaId ?? null,
+        })
+        .select(COLUNAS_DA_COBRANCA)
+        .single();
   if (erroDaReserva) {
     // O mesmo pedido, ao mesmo tempo: quem reservou primeiro é quem cria.
     const outra = erroDaReserva.code === "23505" ? await daChave(admin, p) : null;
     if (outra) return repeticao(outra);
     throw new FalhaDaCobranca("cobrança não reservada", erroDaReserva.code);
   }
+  // Só a promoção volta vazia: outra pessoa decidiu esta sugestão primeiro.
+  if (!reservada) return { ok: false, motivo: "sugestao_ja_decidida" };
   const reserva = reservada as unknown as Cobranca;
 
   // ── 2. O gateway ──────────────────────────────────────────────────────────
@@ -241,7 +264,8 @@ export async function criarCobranca(admin: SupabaseClient, p: PedidoDaCobranca):
       logger.warn("pagamentos.criacao_sem_resposta", { cobranca_id: reserva.id, codigo: e instanceof ErroDoProvedor ? e.codigo : "inesperado" });
       return { ok: false, motivo: "ainda_criando", cobranca: reserva };
     }
-    await mudarSe(admin, reserva, { status: "cancelada", cancelada_em: new Date().toISOString() });
+    // A sugestão recusada pelo gateway volta a ser sugestão: a pessoa corrige e tenta de novo.
+    await mudarSe(admin, reserva, p.sugestao ? { status: "sugerida", gateway_id: null } : { status: "cancelada", cancelada_em: new Date().toISOString() });
     return recusaDoGateway(e);
   }
 

@@ -38,7 +38,7 @@ interface Resposta {
 }
 
 /** Montado só enquanto aberto: cada abertura é um pedido novo, com chave própria. */
-export function CobrarDialog({ conversationId, onClose }: { conversationId: string; onClose: () => void }) {
+export function CobrarDialog({ conversationId, onClose, sugestao }: { conversationId: string; onClose: () => void; sugestao?: CobrancaDaTela }) {
   const t = useT();
   const preparo = useQuery({
     queryKey: ["cobrancas", "preparo", conversationId],
@@ -70,19 +70,19 @@ export function CobrarDialog({ conversationId, onClose }: { conversationId: stri
         ) : !p.cobravel ? (
           <p className="text-sm" role="alert">{p.impedimento?.mensagem ?? t("Não dá para cobrar nesta conversa.")}</p>
         ) : (
-          <Formulario conversationId={conversationId} preparo={p} onClose={onClose} />
+          <Formulario conversationId={conversationId} preparo={p} onClose={onClose} sugestao={sugestao} />
         )}
       </DialogContent>
     </Dialog>
   );
 }
 
-function Formulario({ conversationId, preparo, onClose }: { conversationId: string; preparo: Preparo; onClose: () => void }) {
+function Formulario({ conversationId, preparo, onClose, sugestao }: { conversationId: string; preparo: Preparo; onClose: () => void; sugestao?: CobrancaDaTela }) {
   const t = useT();
   const consultas = useQueryClient();
   const { negocios, impedimento } = preparo;
-  const [valor, setValor] = useState("");
-  const [descricao, setDescricao] = useState("");
+  const [valor, setValor] = useState(sugestao ? (sugestao.valor_cents / 100).toFixed(2).replace(".", ",") : "");
+  const [descricao, setDescricao] = useState(sugestao?.descricao ?? "");
   const [venceEm, setVenceEm] = useState(preparo.hoje);
   // Com mais de um negócio a pessoa escolhe: adivinhar fecharia o errado.
   const [negocio, setNegocio] = useState(negocios.length === 1 ? negocios[0]!.id : "");
@@ -118,6 +118,7 @@ function Formulario({ conversationId, preparo, onClose }: { conversationId: stri
           ao_pagar: negocio ? aoPagar : "so_registrar",
           ...(documento.trim() ? { documento: documento.trim() } : {}),
           enviar: !soCriar,
+          ...(sugestao ? { sugestao_id: sugestao.id } : {}),
         },
         { idempotencyKey: chave.current },
       );

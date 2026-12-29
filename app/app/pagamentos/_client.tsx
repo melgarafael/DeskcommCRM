@@ -25,7 +25,7 @@ interface Pagina {
   meta?: { has_more?: boolean; cursor?: string | null };
 }
 /** `estornada` ainda não nasce na conversa: chega com a devolução. */
-const FILTRO: readonly SituacaoDoRecebimento[] = ["a_conferir", "pendente", "paga", "criando", "expirada", "cancelada"];
+const FILTRO: readonly SituacaoDoRecebimento[] = ["a_conferir", "sugerida", "pendente", "paga", "criando", "expirada", "cancelada"];
 
 export function PagamentosDeClientes({ cobranca }: { cobranca: string | null }) {
   const t = useT();

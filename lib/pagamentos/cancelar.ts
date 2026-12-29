@@ -1,7 +1,8 @@
 /**
  * CANCELAR: primeiro no gateway, depois aqui. Se o cliente pagou no meio do
  * caminho, o dinheiro vence: a linha segue a leitura e nunca fica "Cancelada".
- * Vencer (`expirada`) é o mesmo caminho, sem pessoa.
+ * Vencer (`expirada`) é o mesmo caminho, sem pessoa. A sugestão da IA nunca
+ * existiu lá: só a linha muda.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -12,6 +13,7 @@ import { logger } from "@/lib/logger";
 import { lerCobranca, mudarSe, type Cobranca } from "./cobranca";
 import { aplicarLeitura, contaDaCobranca, instrumentoDaCobranca } from "./conferir";
 import { auditarCobranca, registrarNaLinhaDoTempo, tocarMensagens } from "./efeitos";
+import { pesarCancelamento } from "./freio";
 
 export type ResultadoDoCancelamento =
   | { ok: true; cobranca: Cobranca }
@@ -23,16 +25,20 @@ export async function cancelarCobranca(
   quem: { userId: string | null; ator: Actor; requestId: string },
   fim: "cancelada" | "expirada" = "cancelada",
 ): Promise<ResultadoDoCancelamento> {
-  const r = await encerrarNoGateway(admin, cobranca, quem.requestId);
-  if (!r.ok) return r;
+  const sugerida = cobranca.status === "sugerida";
+  if (!sugerida) {
+    const r = await encerrarNoGateway(admin, cobranca, quem.requestId);
+    if (!r.ok) return r;
+  }
   const encerrada = await mudarSe(admin, cobranca, { status: fim, cancelada_em: new Date().toISOString(), cancelada_por_user_id: quem.userId });
   if (encerrada === null) {
     const relida = (await lerCobranca(admin, cobranca.organization_id, cobranca.id)) ?? cobranca;
     return relida.status === "cancelada" || relida.status === "expirada" ? { ok: true, cobranca: relida } : { ok: false, motivo: "nao_esta_aberta", cobranca: relida };
   }
-  await registrarNaLinhaDoTempo(admin, encerrada, "charge_canceled", quem.ator);
-  await auditarCobranca(fim === "expirada" ? "pagamento.cobranca_vencida" : "pagamento.cobranca_cancelada", encerrada, quem, { onde: "crm" });
+  if (!sugerida) await registrarNaLinhaDoTempo(admin, encerrada, "charge_canceled", quem.ator);
+  await auditarCobranca(fim === "expirada" ? "pagamento.cobranca_vencida" : "pagamento.cobranca_cancelada", encerrada, quem, { onde: "crm", ...(sugerida ? { sugestao: true } : {}) });
   await tocarMensagens(admin, encerrada);
+  if (fim === "cancelada" && quem.userId !== null) await pesarCancelamento(admin, encerrada);
   return { ok: true, cobranca: encerrada };
 }
 
