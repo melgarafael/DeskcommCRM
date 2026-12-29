@@ -28,7 +28,7 @@ import {
   type ModoDeValorDaVenda,
 } from "@/lib/conversoes/regras-google";
 
-import { CriarAcaoNoGoogle } from "./_criarAcaoGoogle";
+import { ConferirContagemGoogle, CriarAcaoNoGoogle } from "./_criarAcaoGoogle";
 
 const MODOS_DE_VALOR: Array<{ valor: ModoDeValorDaVenda; rotulo: string }> = [
   { valor: "quando_houver", rotulo: "Enviar a venda; o valor vai quando estiver preenchido" },
@@ -251,6 +251,13 @@ export function FormularioDeConversoesGoogle({
                 onCriada={(id) => setConversionActionId(id)}
               />
             </div>
+            <ConferirContagemGoogle
+              idioma={idioma}
+              habilitado={podeCriarAcao && estado.temRefreshToken}
+              acaoId={conversionActionId}
+              conta={customerId}
+              gerente={loginCustomerId}
+            />
             <p className="text-xs text-muted-foreground">
               {t(
                 "Ação padrão para a conta acima. Um destino de venda específico substitui esta ação para essa conta. Deixe vazio se usar apenas destinos específicos ou etapas do funil.",

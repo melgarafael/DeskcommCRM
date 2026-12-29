@@ -894,6 +894,12 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     motivo:
       "eco de IP público usado SÓ no clique de \"Testar proxy\" (`lib/channels/saida-pelo-proxy.ts`): é para onde o produto fala para saber por qual endereço a requisição saiu, direto e pelo proxy do número — sem resposta dele não há como provar que o tráfego passou pelo proxy. Devolve só o IP; sem chave, sem restrição de uso comercial e sem identificador da instalação (o request leva só o IP de quem chamou, como qualquer requisição HTTP). Endereço sobrescrevível por `PROXY_ECHO_URL` — quem não quiser falar com este host, ou quiser a cidade, aponta o eco da própria infraestrutura. Nenhum caminho quente chama: receber mensagem, listar números e abrir Conexões não disparam requisição.",
   },
+  // ── Verificação humana do chat no site (Spec 36), opcional e desligada de fábrica ──
+  "challenges.cloudflare.com": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "Cloudflare Turnstile no chat do site: o script do desafio na janela (`lib/channels/webchat/janela-html.ts`, só na CSP) e a conferência do token no servidor (`lib/channels/webchat/verificacao-humana.ts`). Só é chamado com `TURNSTILE_SITE_KEY` e `TURNSTILE_SECRET_KEY` preenchidas pelo operador, e o navegador do visitante só o carrega depois do aceite do aviso. Sem as duas, nenhuma requisição sai.",
+  },
   // ── Módulo opcional `amigo` (#4227): a API do sistema de clínicas ──
   "amigobot-api.amigoapp.com.br": {
     categoria: "FORNECEDOR",
@@ -1138,6 +1144,11 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     categoria: "FORNECEDOR",
     motivo:
       "endpoint padrão do adapter do canal de mensagens, com override por ZERNIO_API_BASE_URL. Fixo de propósito: instalação que não configura nada tem de funcionar.",
+  },
+  "api.zernio.com": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "host da API v2 do mesmo fornecedor (`lib/channels/zernio/api-v2.ts`): a v1 mora em zernio.com/api, a v2 em host próprio. Com ZERNIO_API_BASE_URL definido, a v2 segue o override em /v2.",
   },
   "cloud.datafyapi.com.br": {
     categoria: "FORNECEDOR",

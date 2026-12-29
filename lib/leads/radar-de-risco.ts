@@ -451,7 +451,7 @@ export async function carregaRadarDeRisco(
     demandasVisiveis = demandasVisiveis.filter((d) => !d.lead_id || !fora.has(d.lead_id as string));
   }
   if (opts.humanRole === "agent" && demandasVisiveis.length) {
-    // Demandas são org-flat. A visibilidade dos candidatos vem das relações sob
+    // Lidas pelo servidor, sem a RLS de quem pede. A visibilidade dos candidatos vem das relações sob
     // RLS, em lote separado do pool de leads frios (que não define autorização).
     const leadIds = [...new Set(demandasVisiveis.flatMap(d => d.lead_id ? [d.lead_id] : []))];
     const leadlessIds = demandasVisiveis.filter(d => !d.lead_id).map(d => d.id);

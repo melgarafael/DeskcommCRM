@@ -8,7 +8,7 @@
  * Ao abrir o painel, a pessoa pede o módulo pelo slug à ação de servidor `moduloParaOPainel`, que
  * confere sessão/organização/papel pela mesma fonte da rota (`modulosNaTela`) e devolve SÓ aquele
  * módulo. O painel então desenha o MESMO `QuadroDoModulo` da rota: há UM só caminho de segurança
- * (sandbox, ponte de 6 mensagens, origem conferida, JWT limitado).
+ * (sandbox, ponte de 8 mensagens, origem conferida, JWT limitado).
  *
  * Por que NÃO um iframe do próprio CRM numa rota `/painel`: o CRM manda `X-Frame-Options: DENY`
  * em tudo (`next.config.ts`), e enquadrar o CRM nele mesmo exigiria relaxar esse header para

@@ -11,11 +11,15 @@
  * cliente não deve receber de um número que talvez não conheça. Sem nenhuma,
  * não há envio nesta rodada; quem decide o que acontece depois é a escolha de
  * quem agendou (ver o cron).
+ *
+ * GRUPO (#7226): o agendamento feito num grupo só sai pelo MESMO grupo, e o feito
+ * numa conversa individual só sai por individual (`conversasDoMesmoDestino`).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { canalConfirmaAckPorMensagem } from "@/lib/channels/capabilities";
 import { medirEnvioSemAck, type EnvioNoSinal } from "@/lib/channels/sinal-do-envio-sem-ack";
+import { chatIdDoContato } from "@/lib/contacts/chat-id-do-contato";
 import { tagDeIdioma } from "@/lib/i18n/datas";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { idiomaDoAviso, preencher } from "@/lib/i18n/idioma-do-aviso";
@@ -34,6 +38,39 @@ export interface ConversaDoContato {
 export interface ConversaEscolhida {
   conversation_id: string;
   channel_session_id: string;
+}
+
+/** A conversa escolhida e se ela é de grupo: o envio em grupo não abre atendimento. */
+export interface ConversaDoAgendamento extends ConversaEscolhida {
+  is_group: boolean;
+}
+
+/**
+ * Função pura (#7226): só as conversas que falam com o MESMO destino do agendamento.
+ *
+ * Quem diz que é grupo é a conversa em que se agendou ou, na falta dela, o contato:
+ * o defeito já levou agendamentos de grupo para uma conversa individual sem
+ * telefone, e a linha deles aponta para ela. Grupo sem endereço conhecido não casa
+ * com nenhuma: melhor esperar do que sair no grupo errado.
+ *
+ * `absorveuOutraFicha`: a ficha do grupo já juntou outra (`mesclado_de`), e a conversa
+ * individual pode ser de uma PESSOA que veio na fusão. Com mensagem recebida ela é:
+ * fica na individual. Sem nenhuma, não dá para saber: não casa com nenhuma.
+ */
+export function conversasDoMesmoDestino<
+  T extends { id: string; is_group?: boolean | null; group_chat_id?: string | null; last_inbound_at?: string | null },
+>(
+  conversas: readonly T[],
+  conversaOriginalId: string,
+  grupoDoContato: string | null,
+  absorveuOutraFicha: boolean,
+): T[] {
+  const original = conversas.find((c) => c.id === conversaOriginalId);
+  const grupo = original?.is_group ? (original.group_chat_id ?? grupoDoContato) : grupoDoContato;
+  if (!original?.is_group && !grupo) return conversas.filter((c) => !c.is_group);
+  if (!original?.is_group && absorveuOutraFicha)
+    return original?.last_inbound_at ? conversas.filter((c) => !c.is_group) : [];
+  return conversas.filter((c) => c.is_group && Boolean(grupo) && c.group_chat_id === grupo);
 }
 
 /**
@@ -362,14 +399,16 @@ export async function avaliarSaudeDoNumero(
 
 /**
  * Lê as conversas do contato na organização e escolhe a de envio, entre as que
- * estão em conexões com o mesmo número da conexão original do agendamento.
+ * estão em conexões com o mesmo número da conexão original do agendamento e falam
+ * com o mesmo destino da conversa em que se agendou (`conversaOriginalId`).
  */
 export async function resolverConversaConectada(
   admin: SupabaseClient,
   organizationId: string,
   contactId: string,
   sessaoOriginalId: string,
-): Promise<ConversaEscolhida | null> {
+  conversaOriginalId: string,
+): Promise<ConversaDoAgendamento | null> {
   const { data: original, error: erroOriginal } = await admin
     .from("channel_sessions")
     .select("phone_number")
@@ -381,7 +420,9 @@ export async function resolverConversaConectada(
 
   const { data, error } = await admin
     .from("conversations")
-    .select("id, channel_session_id, last_inbound_at, created_at, channel_sessions:channel_session_id(status, phone_number)")
+    .select(
+      "id, channel_session_id, is_group, group_chat_id, last_inbound_at, created_at, contacts:contact_id(kind, source_metadata), channel_sessions:channel_session_id(status, phone_number)",
+    )
     .eq("organization_id", organizationId)
     .eq("contact_id", contactId);
   if (error) throw new Error(`conversas_do_contato_falhou: ${error.message}`);
@@ -389,13 +430,25 @@ export async function resolverConversaConectada(
   const linhas = (data ?? []) as unknown as Array<{
     id: string;
     channel_session_id: string;
+    is_group: boolean | null;
+    group_chat_id: string | null;
     last_inbound_at: string | null;
     created_at: string | null;
+    contacts: { kind: string | null; source_metadata: { group_chat_id?: unknown; mesclado_de?: unknown } | null } | null;
     channel_sessions: { status: string | null; phone_number: string | null } | { status: string | null; phone_number: string | null }[] | null;
   }>;
 
-  return escolherConversaConectada(
-    linhas.map((l) => {
+  const contato = linhas[0]?.contacts;
+  const grupoDoContato =
+    contato?.kind === "whatsapp_group"
+      ? chatIdDoContato({ ...contato, wa_identity: null, wa_lid: null, phone_number: null })
+      : null;
+  // Gravado por `fn_mesclar_contatos` na ficha que fica.
+  const mescladoDe = contato?.source_metadata?.mesclado_de;
+  const absorveuOutraFicha = Array.isArray(mescladoDe) && mescladoDe.length > 0;
+
+  const escolhida = escolherConversaConectada(
+    conversasDoMesmoDestino(linhas, conversaOriginalId, grupoDoContato, absorveuOutraFicha).map((l) => {
       const sessao = Array.isArray(l.channel_sessions) ? l.channel_sessions[0] : l.channel_sessions;
       return {
         id: l.id,
@@ -408,4 +461,6 @@ export async function resolverConversaConectada(
     original?.phone_number ?? null,
     sessaoOriginalId,
   );
+  if (!escolhida) return null;
+  return { ...escolhida, is_group: linhas.some((l) => l.id === escolhida.conversation_id && l.is_group === true) };
 }

@@ -15,6 +15,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  *  2. Um template recém-criado nasce `PENDING` e a Meta recusa editá-lo:
  *     `400 Message templates can only be edited if they have been rejected.`
  *     A regra é dela; o código propaga em vez de replicar.
+ *
+ * Na v2 (openapi-v2 lido em 11/12/2026): `/v2/channels/whatsapp/{conta}/templates`,
+ * lista em páginas por cursor, e editar/apagar pelo id da Meta de cada variante
+ * de idioma — não mais pelo nome.
  */
 
 const fetchMock = vi.fn();
@@ -46,9 +50,25 @@ const ORG = "00000000-0000-4000-8000-000000000236";
 const responde = (payload: unknown, ok = true, status = 200) =>
   fetchMock.mockResolvedValueOnce({ ok, status, statusText: "x", json: async () => payload });
 
+/** Uma página da lista da v2. */
+const pagina = (data: unknown[], nextCursor: string | null = null) =>
+  responde({ data, pagination: { nextCursor, hasMore: nextCursor !== null } });
+
+/** A recusa no corpo único da v2. */
+const recusa = (status: number, code: string, message: string) =>
+  responde({ error: { code, message, type: "invalid_request_error" } }, false, status);
+
 const ultima = () => ({
   url: String(fetchMock.mock.calls.at(-1)?.[0] ?? ""),
-  init: (fetchMock.mock.calls.at(-1)?.[1] ?? {}) as { method?: string; body?: string },
+  init: (fetchMock.mock.calls.at(-1)?.[1] ?? {}) as {
+    method?: string;
+    body?: string;
+    headers?: Record<string, string>;
+  },
+});
+const chamada = (i: number) => ({
+  url: String(fetchMock.mock.calls[i]?.[0] ?? ""),
+  init: (fetchMock.mock.calls[i]?.[1] ?? {}) as { method?: string; body?: string },
 });
 const corpo = () => JSON.parse(ultima().init.body ?? "{}") as Record<string, unknown>;
 
@@ -79,24 +99,36 @@ describe("capability", () => {
 
 describe("list", () => {
   it("traduz para o vocabulário neutro, sem inventar campos", async () => {
-    responde({
-      templates: [
-        {
-          name: "cuenta_activa",
-          language: "es",
-          status: "APPROVED",
-          category: "UTILITY",
-          components: [{ type: "BODY" }],
-        },
-      ],
-    });
+    pagina([
+      {
+        id: "hsm_1",
+        name: "cuenta_activa",
+        language: "es",
+        status: "APPROVED",
+        category: "UTILITY",
+        parameterFormat: "named",
+        components: [{ type: "BODY" }],
+      },
+    ]);
     const t = await zernioTemplateOps.list({ organizationId: ORG, sessionRef: "acc_1" });
+    expect(ultima().url).toBe("https://api.zernio.com/v2/channels/whatsapp/acc_1/templates?limit=100");
     expect(t).toHaveLength(1);
     expect(t[0]).toMatchObject({ name: "cuenta_activa", language: "es", status: "APPROVED" });
+    // A v2 escreve o formato em minúscula; o contrato compara com `NAMED`.
+    expect(t[0]!.parameterFormat).toBe("NAMED");
+  });
+
+  it("segue o cursor até a última página — a v2 não devolve a lista inteira de uma vez", async () => {
+    pagina([{ id: "1", name: "a", language: "es", status: "APPROVED" }], "c2");
+    pagina([{ id: "2", name: "b", language: "es", status: "APPROVED" }]);
+    const t = await zernioTemplateOps.list({ organizationId: ORG, sessionRef: "acc_1" });
+    expect(t.map((x) => x.name)).toEqual(["a", "b"]);
+    expect(ultima().url).toContain("cursor=c2");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("status desconhecido NÃO explode — o vocabulário da plataforma é aberto", async () => {
-    responde({ templates: [{ name: "x", language: "es", status: "ALGO_NOVO", components: [] }] });
+    pagina([{ name: "x", language: "es", status: "ALGO_NOVO", components: [] }]);
     const t = await zernioTemplateOps.list({ organizationId: ORG, sessionRef: "acc_1" });
     expect(t[0]!.status).toBe("ALGO_NOVO");
   });
@@ -111,7 +143,7 @@ describe("list", () => {
 
 describe("create — a assimetria maiúscula/minúscula", () => {
   it("normaliza o `type` dos components para minúscula na ESCRITA", async () => {
-    responde({ template: { name: "t", language: "es", status: "PENDING", components: [] } });
+    responde({ name: "t", language: "es", status: "PENDING", components: [] });
     await zernioTemplateOps.create({
       organizationId: ORG,
       sessionRef: "acc_1",
@@ -129,8 +161,30 @@ describe("create — a assimetria maiúscula/minúscula", () => {
     expect(comps.map((c) => c.type)).toEqual(["body", "footer"]);
   });
 
-  it("preserva TODO o resto do component — só a chave `type` é tocada", async () => {
-    responde({ template: {} });
+  it("normaliza também o `format` do cabeçalho — a v2 o discrimina em minúscula", async () => {
+    responde({});
+    await zernioTemplateOps.create({
+      organizationId: ORG,
+      sessionRef: "acc_1",
+      draft: {
+        name: "t",
+        language: "es",
+        category: "MARKETING",
+        components: [
+          { type: "HEADER", format: "IMAGE", example: { header_handle: ["https://cdn.x/p.jpg"] } },
+          { type: "BODY", text: "oi" },
+        ],
+      },
+    });
+    expect((corpo().components as Record<string, unknown>[])[0]).toEqual({
+      type: "header",
+      format: "image",
+      example: { header_handle: ["https://cdn.x/p.jpg"] },
+    });
+  });
+
+  it("preserva TODO o resto do component — só os discriminadores são tocados", async () => {
+    responde({});
     await zernioTemplateOps.create({
       organizationId: ORG,
       sessionRef: "acc_1",
@@ -150,7 +204,7 @@ describe("create — a assimetria maiúscula/minúscula", () => {
 
   it("normaliza também o `type` dos BOTÕES — o discriminador se repete um nível abaixo", async () => {
     // O que a tela escreve (`montarComponents`): `QUICK_REPLY` em maiúscula.
-    responde({ template: {} });
+    responde({});
     await zernioTemplateOps.create({
       organizationId: ORG,
       sessionRef: "acc_1",
@@ -180,7 +234,7 @@ describe("create — a assimetria maiúscula/minúscula", () => {
   });
 
   it("component sem `type` passa intacto em vez de quebrar", async () => {
-    responde({ template: {} });
+    responde({});
     await zernioTemplateOps.create({
       organizationId: ORG,
       sessionRef: "acc_1",
@@ -189,26 +243,31 @@ describe("create — a assimetria maiúscula/minúscula", () => {
     expect(corpo().components).toEqual([{ texto: "x" }, null]);
   });
 
-  it("manda accountId, nome, categoria e idioma", async () => {
-    responde({ template: {} });
+  it("a conta vai no CAMINHO, com Idempotency-Key; o corpo leva nome, categoria e idioma", async () => {
+    responde({});
     await zernioTemplateOps.create({
       organizationId: ORG,
       sessionRef: "acc_1",
-      draft: { name: "t", language: "es", category: "MARKETING", components: [] },
+      draft: { name: "t", language: "es", category: "MARKETING", components: [], parameterFormat: "NAMED" },
     });
-    expect(corpo()).toMatchObject({
-      accountId: "acc_1",
+    expect(ultima().url).toBe("https://api.zernio.com/v2/channels/whatsapp/acc_1/templates");
+    expect(ultima().init.method).toBe("POST");
+    expect(ultima().init.headers?.["Idempotency-Key"]).toBeTruthy();
+    // `accountId` no corpo seria campo desconhecido — a v2 recusa.
+    expect(corpo()).toEqual({
       name: "t",
       language: "es",
       category: "MARKETING",
+      components: [],
+      parameterFormat: "named",
     });
-    expect(ultima().init.method).toBe("POST");
   });
 });
 
-describe("update e remove", () => {
-  it("update normaliza o `type` igual ao create — senão o round-trip quebra", async () => {
-    responde({ template: {} });
+describe("update e remove — pelo id da VARIANTE", () => {
+  it("update acha o id pela dupla nome + idioma e edita por ele, com o `type` normalizado", async () => {
+    pagina([{ id: "hsm_es", name: "t", language: "es", status: "REJECTED" }]);
+    responde({ id: "hsm_es", status: "PENDING" });
     await zernioTemplateOps.update({
       organizationId: ORG,
       sessionRef: "acc_1",
@@ -216,30 +275,38 @@ describe("update e remove", () => {
       language: "es",
       patch: { components: [{ type: "BODY", text: "novo" }] },
     });
-    expect((corpo().components as { type: string }[])[0]!.type).toBe("body");
+    expect(chamada(0).url).toContain("name=t");
+    expect(chamada(0).url).toContain("language=es");
+    expect(ultima().url).toBe("https://api.zernio.com/v2/channels/whatsapp/acc_1/templates/hsm_es");
     expect(ultima().init.method).toBe("PATCH");
+    expect(corpo()).toEqual({ components: [{ type: "body", text: "novo" }] });
   });
 
-  it("remove usa DELETE e escapa o nome na URL", async () => {
-    responde({ success: true });
+  it("remove apaga SÓ a variante do idioma pedido, pelo id dela", async () => {
+    pagina([
+      { id: "hsm_pt", name: "promo", language: "pt_BR", status: "APPROVED" },
+      { id: "hsm_es", name: "promo", language: "es", status: "APPROVED" },
+    ]);
+    responde({ id: "hsm_es", deleted: true });
     await zernioTemplateOps.remove({
       organizationId: ORG,
       sessionRef: "acc_1",
-      name: "a/b",
+      name: "promo",
       language: "es",
     });
     expect(ultima().init.method).toBe("DELETE");
-    expect(ultima().url).toContain("a%2Fb");
+    expect(ultima().url).toBe("https://api.zernio.com/v2/channels/whatsapp/acc_1/templates/hsm_es");
   });
-});
 
-describe("erros da plataforma", () => {
-  it("a regra 'só edita se foi rejeitado' chega ao chamador com o texto dela", async () => {
-    responde(
-      { error: "Message templates can only be edited if they have been rejected." },
-      false,
-      400,
-    );
+  it("variante que não existe na conta falha com o motivo, sem apagar nem editar nada", async () => {
+    pagina([{ id: "hsm_pt", name: "promo", language: "pt_BR", status: "APPROVED" }]);
+    await expect(
+      zernioTemplateOps.remove({ organizationId: ORG, sessionRef: "acc_1", name: "promo", language: "es" }),
+    ).rejects.toThrow(/zernio_template_failed: 404 template_not_found/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("mudar a CATEGORIA falha aqui — a v2 não muda categoria de modelo existente", async () => {
     await expect(
       zernioTemplateOps.update({
         organizationId: ORG,
@@ -248,18 +315,35 @@ describe("erros da plataforma", () => {
         language: "es",
         patch: { category: "UTILITY" },
       }),
+    ).rejects.toThrow(/category_immutable/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("erros da plataforma", () => {
+  it("a regra 'só edita se foi rejeitado' chega ao chamador com o texto dela", async () => {
+    pagina([{ id: "hsm_es", name: "t", language: "es", status: "PENDING" }]);
+    recusa(400, "platform_api_error", "Message templates can only be edited if they have been rejected.");
+    await expect(
+      zernioTemplateOps.update({
+        organizationId: ORG,
+        sessionRef: "acc_1",
+        name: "t",
+        language: "es",
+        patch: { components: [{ type: "BODY", text: "x" }] },
+      }),
     ).rejects.toThrow(/can only be edited/);
   });
 
   it("o `code` entra na mensagem — é o que diz ao operador o que corrigir", async () => {
-    responde({ error: "nome já usado", code: "TEMPLATE_EXISTS" }, false, 400);
+    recusa(409, "template_name_conflict", "nome já usado");
     await expect(
       zernioTemplateOps.create({
         organizationId: ORG,
         sessionRef: "acc_1",
         draft: { name: "t", language: "es", category: "UTILITY", components: [] },
       }),
-    ).rejects.toThrow(/TEMPLATE_EXISTS/);
+    ).rejects.toThrow(/zernio_template_failed: 409 template_name_conflict: nome já usado/);
   });
 
   it("sem credencial falha nomeando o motivo, sem tocar a rede", async () => {
@@ -268,30 +352,5 @@ describe("erros da plataforma", () => {
       zernioTemplateOps.list({ organizationId: ORG, sessionRef: "acc_1" }),
     ).rejects.toThrow(/zernio_not_configured/);
     expect(fetchMock).not.toHaveBeenCalled();
-  });
-});
-
-describe("o changelog de 28/08 do provedor", () => {
-  it("o PATCH leva `language` no corpo — com variantes, editar sem idioma acerta a errada", async () => {
-    responde({ template: {} });
-    await zernioTemplateOps.update({
-      organizationId: ORG,
-      sessionRef: "acc_1",
-      name: "promo",
-      language: "es",
-      patch: { category: "UTILITY" },
-    });
-    expect(corpo().language).toBe("es");
-  });
-
-  it("o DELETE sempre nomeia a variante — sem idioma, a API apaga TODAS", async () => {
-    responde({ success: true });
-    await zernioTemplateOps.remove({
-      organizationId: ORG,
-      sessionRef: "acc_1",
-      name: "promo",
-      language: "es",
-    });
-    expect(ultima().url).toContain("language=es");
   });
 });
