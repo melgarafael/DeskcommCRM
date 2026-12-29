@@ -187,6 +187,13 @@ export type EntradaDaIdempotencia<T> = {
    * viraria conflito, e quem chamou marcaria de novo com outra chave.
    */
   corpoDaVersaoAnterior?: (resposta: T) => Promise<unknown>;
+  /**
+   * O que gravar quando o efeito foi RECUSADO sem acontecer, ou `null` se o erro
+   * não prova isso. Gravada, a recusa encerra a chave: a repetição volta como
+   * `replay` com status 4xx, e quem passa isto trata esse caso. Sem isto, falha
+   * libera a chave, como sempre.
+   */
+  recusaQueEncerra?: (erro: unknown) => { resposta: unknown; status: number } | null;
 };
 
 /** As colunas que a linha precisa devolver; nenhuma consulta pede menos que isto. */
@@ -203,7 +210,9 @@ export type EstadoDaChave<T> =
   | null
   | { situacao: "em_curso"; em: Date }
   | { situacao: "sem_desfecho" }
-  | { situacao: "concluida"; resposta: T; em: Date };
+  | { situacao: "concluida"; resposta: T; em: Date }
+  /** Recusada sem efeito, e a chave foi gasta com isso (`recusaQueEncerra`). */
+  | { situacao: "recusada"; resposta: unknown; em: Date };
 
 export async function estadoDaChave<T>(
   entrada: Pick<EntradaDaIdempotencia<T>, "organizationId" | "endpoint" | "chave">,
@@ -223,7 +232,11 @@ export async function estadoDaChave<T>(
   if (linha.status_code === null) {
     return viva ? { situacao: "em_curso", em: new Date(vence - JANELA_DA_RESERVA_MS) } : { situacao: "sem_desfecho" };
   }
-  return viva ? { situacao: "concluida", resposta: linha.response_body as T, em: new Date(vence - TTL_MS) } : null;
+  if (!viva) return null;
+  const em = new Date(vence - TTL_MS);
+  return linha.status_code >= 400
+    ? { situacao: "recusada", resposta: linha.response_body, em }
+    : { situacao: "concluida", resposta: linha.response_body as T, em };
 }
 
 export async function comIdempotencia<T>(
@@ -287,6 +300,9 @@ export async function comIdempotencia<T>(
     expires_at: expiraEm,
   });
 
+  // A reserva anterior acabou sem dizer o que houve: o efeito dela pode ter acontecido.
+  let anteriorIncerta = false;
+
   // 23505: alguém passou pela leitura e reservou a chave primeiro. É o índice
   // único fazendo o trabalho dele — esta requisição NÃO executa o efeito.
   if (erroDaReserva && (erroDaReserva as { code?: string }).code === "23505") {
@@ -316,12 +332,16 @@ export async function comIdempotencia<T>(
       .select("id")
       .maybeSingle();
     if (!tomouPosse) return { tipo: "em_curso" };
+    anteriorIncerta = linha.status_code === null;
   }
 
   let efeito: { resposta: T; status: number };
   try {
     efeito = await executar();
   } catch (erro) {
+    // Depois de uma tentativa incerta, a recusa não encerra nada: o horário pode
+    // estar ocupado justamente por ela.
+    const recusa = anteriorIncerta ? null : (entrada.recusaQueEncerra?.(erro) ?? null);
     // O efeito falhou: a reserva é LIBERADA (vence agora) antes de propagar.
     // Viva, ela responderia "em curso" por 60s a uma retentativa de algo que
     // não está acontecendo — e o contrato de quem chama é que falha propaga
@@ -329,7 +349,15 @@ export async function comIdempotencia<T>(
     // retoma pelo caminho da linha vencida, acima.
     await db
       .from("idempotency_keys")
-      .update({ expires_at: agora().toISOString() })
+      .update(
+        recusa === null
+          ? { expires_at: agora().toISOString() }
+          : {
+              status_code: recusa.status,
+              response_body: recusa.resposta as Record<string, unknown>,
+              expires_at: new Date(agora().getTime() + TTL_MS).toISOString(),
+            },
+      )
       .eq("organization_id", organizationId)
       .eq("key", chave)
       .eq("endpoint", endpoint)

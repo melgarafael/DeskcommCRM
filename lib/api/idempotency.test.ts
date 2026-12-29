@@ -512,3 +512,32 @@ describe("o hash mudou de versão: `corpoDaVersaoAnterior`", () => {
     expect(await repetir(reserva(antigo), refazer)).toBe("em_curso");
   });
 });
+
+describe("a recusa que encerra a chave: `recusaQueEncerra`", () => {
+  const recusar = async (linhas: Linha[], prova = true) => {
+    const d = duble({ linhas });
+    const executar = async (): Promise<never> => {
+      throw new Error("ocupado");
+    };
+    const recusaQueEncerra = () => (prova ? { resposta: { codigo: "ocupado" }, status: 422 } : null);
+    await expect(comIdempotencia({ ...entrada(d, executar), recusaQueEncerra })).rejects.toThrow("ocupado");
+    return d.atualizacoes.at(-1)!.patch;
+  };
+
+  it("a recusa provada é gravada com o prazo do recibo", async () => {
+    expect(await recusar([])).toEqual({
+      status_code: 422,
+      response_body: { codigo: "ocupado" },
+      expires_at: new Date(RELOGIO().getTime() + TTL_MS).toISOString(),
+    });
+  });
+
+  it("erro que não prova nada libera a chave, como sempre", async () => {
+    expect(await recusar([], false)).toEqual({ expires_at: RELOGIO().toISOString() });
+  });
+
+  it("depois de uma tentativa que morreu sem dizer o fim, a recusa não é gravada: quem ocupa pode ser ela", async () => {
+    const vencida = reserva({ expires_at: new Date(RELOGIO().getTime() - 1000).toISOString() });
+    expect(await recusar([vencida])).toEqual({ expires_at: RELOGIO().toISOString() });
+  });
+});
