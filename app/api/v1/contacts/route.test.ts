@@ -20,8 +20,9 @@ import { isPublicPath } from "@/lib/auth/public-paths";
 import { McpAuthError, extractBearer } from "@/lib/mcp/auth";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { listContactsHandler } from "./_handler";
+import { createContactHandler, listContactsHandler } from "./_handler";
 
+vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => null }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
@@ -240,5 +241,29 @@ describe("GET /api/v1/contacts — filtro por responsável", () => {
     const res = await GET(req("http://localhost/api/v1/contacts?responsavel=ninguem"));
 
     expect(res.status).toBe(200);
+  });
+});
+
+describe("POST /api/v1/contacts — escolha de canal após o cadastro (#6969)", () => {
+  it("preserva o false e recusa uma string antes de gravar", async () => {
+    sessaoOk();
+    const perfil = {
+      select: () => perfil,
+      eq: () => perfil,
+      maybeSingle: async () => ({ data: { country: "BR" }, error: null }),
+    };
+    vi.mocked(createClient).mockResolvedValue({ from: () => perfil } as never);
+    const { POST } = await import("./route");
+    const salvar = (abrir_conversa: unknown) =>
+      POST(new NextRequest("http://localhost/api/v1/contacts", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ phone_number: "+5511987654321", abrir_conversa }),
+      }));
+
+    expect((await salvar(false)).status).toBe(201);
+    expect(vi.mocked(createContactHandler).mock.calls[0]?.[2]).toMatchObject({ abrir_conversa: false });
+    expect((await salvar("false")).status).toBe(422);
+    expect(createContactHandler).toHaveBeenCalledTimes(1);
   });
 });
