@@ -14,7 +14,7 @@ import { encerrarNoGateway, type ResultadoDoCancelamento } from "./cancelar";
 import { lerCobranca, mudarSe, type Cobranca } from "./cobranca";
 import { moverParaGanho } from "./confirmar";
 import { PREFIXO_DA_BAIXA } from "./desfecho";
-import { auditarCobranca, registrarNaLinhaDoTempo, tocarMensagens } from "./efeitos";
+import { auditarCobranca, emitirEvento, registrarNaLinhaDoTempo, tocarMensagens } from "./efeitos";
 import type { MotivoDeBaixa } from "./vocabulario";
 
 export async function darBaixa(
@@ -44,6 +44,7 @@ export async function darBaixa(
   const movido = paga.ao_pagar === "ganhar_negocio" ? await moverParaGanho(admin, paga) : undefined;
   await registrarNaLinhaDoTempo(admin, paga, "payment_confirmed", quem.ator, movido);
   await auditarCobranca("pagamento.baixa_manual", paga, quem, { baixa: motivo, negocio: movido?.moveu ? "movido" : (movido?.motivo ?? "nao_se_aplica") });
+  await emitirEvento(admin, "pagamento.pago", paga, true);
   await tocarMensagens(admin, paga);
   return { ok: true, cobranca: paga };
 }

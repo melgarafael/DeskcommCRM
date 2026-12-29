@@ -72,6 +72,8 @@ const pedido = (over: Partial<PedidoDaCobranca> = {}): PedidoDaCobranca => ({
   chaveDeIdempotencia: "chave-1", origem: "pessoa", criadoPorUserId: "user-1", ator: { type: "user", id: "user-1" }, requestId: "req", ...over,
 });
 const eventos = () => banco.rpcs.map((r) => r.args.p_event_type);
+/** Só os que viram aviso: o que a própria equipe fez sai marcado, e serve ao follow-up e às automações. */
+const pelaEquipe = () => banco.rpcs.filter((r) => (r.args.p_payload as { pela_equipe?: boolean }).pela_equipe).map((r) => r.args.p_event_type);
 const noGateway = (situacao: SituacaoNoGateway, pagoCents = 0) => la.set("pay_1", { ...la.get("pay_1")!, situacao, pagoCents, pagamentos: pagoCents ? ["pay_1"] : [] });
 
 beforeEach(() => {
@@ -227,7 +229,8 @@ describe("cancelar", () => {
     expect(await cancelarCobranca(admin(), { ...linhas()[0]! }, quem)).toMatchObject({ ok: true });
     expect(la.get("pay_1")!.situacao).toBe("cancelada");
     expect(linhas()[0]).toMatchObject({ status: "cancelada", cancelada_por_user_id: "user-1" });
-    expect(eventos()).toEqual([]);
+    expect(eventos()).toEqual(["pagamento.cancelado"]);
+    expect(pelaEquipe()).toEqual(eventos());
   });
 
   it("o cliente pagou antes: o dinheiro vence e nunca aparece como cancelada", async () => {
@@ -244,7 +247,8 @@ describe("cancelar", () => {
     await conferirCobranca(admin(), { ...linhas()[0]! }, CONTA, "r");
     expect(linhas()[0]).toMatchObject({ status: "a_conferir", conferir_motivo: "fora_do_prazo" });
     expect(h.ganhos).toEqual([]);
-    expect(eventos()).toEqual(["pagamento.a_conferir"]);
+    expect(eventos()).toEqual(["pagamento.cancelado", "pagamento.a_conferir"]);
+    expect(pelaEquipe()).toEqual(["pagamento.cancelado"]);
   });
 });
 
@@ -258,13 +262,14 @@ describe("baixa à mão", () => {
     expect(linhas()[0]).toMatchObject({ status: "paga", prova: "baixa_manual", baixa_motivo: "recebido_por_fora", baixado_por_user_id: "gerente", valor_pago_cents: 15_000 });
     expect(h.ganhos).toEqual(["lead-1"]);
     // Nada ao cliente nem aviso à equipe do que ela mesma fez.
-    expect(eventos()).toEqual([]);
+    expect(eventos()).toEqual(["pagamento.pago"]);
+    expect(pelaEquipe()).toEqual(eventos());
     // E se o cliente pagar o código que já tinha, é dinheiro em dobro, contado uma vez.
     noGateway("paga", 15_000);
     await conferirCobranca(admin(), { ...linhas()[0]! }, CONTA, "r");
     await conferirCobranca(admin(), { ...linhas()[0]! }, CONTA, "r");
     expect(linhas()[0]).toMatchObject({ status: "paga", conferir_motivo: "em_dobro", external_id: "pay_1" });
-    expect(eventos()).toEqual(["pagamento.a_conferir"]);
+    expect(eventos()).toEqual(["pagamento.pago", "pagamento.a_conferir"]);
   });
 
   it("gateway fora: a cobrança continua aberta", async () => {

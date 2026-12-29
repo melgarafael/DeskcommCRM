@@ -23,6 +23,7 @@ import { followupGatilhoEtapaHandler } from "@/lib/followup/gatilho-etapa.handle
 import { followupSaidaDaEtapaHandler } from "@/lib/followup/saida-da-etapa.handler";
 import { followupGatilhoLeadHandler } from "@/lib/followup/gatilho-lead.handler";
 import { followupGatilhoCasoHandler } from "@/lib/followup/gatilho-caso.handler";
+import { followupGatilhoPagamentoHandler } from "@/lib/followup/gatilho-pagamento.handler";
 import { casoNaCentralHandler } from "@/lib/escalacao/caso-na-central.handler";
 import { retomadaAoDevolverHandler } from "@/lib/escalacao/retomada-ao-devolver.handler";
 import { mediaPersistHandler } from "@/workers/media-persist-worker.handler";
@@ -98,6 +99,7 @@ export function ensureHandlersRegistered(): void {
   registerHandler(avisoAoDonoDaCarteira);
   registerHandler(followupGatilhoLeadHandler);
   registerHandler(followupGatilhoCasoHandler);
+  registerHandler(followupGatilhoPagamentoHandler);
   // O caso aberto na Central, na hora — escrita curta no banco (um item), ao
   // lado do outro consumidor de `ai.case_opened` que só escreve no banco, e
   // longe do aviso ao suporte, que sai por rede de terceiro.

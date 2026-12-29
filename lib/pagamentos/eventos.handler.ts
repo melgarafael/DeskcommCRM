@@ -20,7 +20,7 @@ import { avisarSobreCobranca } from "./avisos";
 import { lerCobranca } from "./cobranca";
 import { CARENCIA_PARA_ADOTAR_MS, resolverCriando } from "./cobrar";
 import { conferirCobranca, contaDaCobranca } from "./conferir";
-import { EVENTOS_DO_PAGAMENTO, type EventoDoPagamento } from "./efeitos";
+import { EVENTOS_QUE_AVISAM, avisaAEquipe } from "./efeitos";
 
 const SINAL = "pagamentos.sinal";
 const AVISA = "pagamentos.avisa-equipe";
@@ -57,9 +57,10 @@ async function avisa(row: EventRow): Promise<HandlerResult> {
   const admin = createAdminClient();
   const c = id && (await lerCobranca(admin, row.organization_id, id));
   if (!c) return { consumer_key: AVISA, status: "skipped", detail: "cobranca_inexistente" };
-  await avisarSobreCobranca(admin, c.organization_id, c.id, avisoDoEvento(row.event_type as EventoDoPagamento, c));
+  if (!avisaAEquipe(row.event_type) || row.payload.pela_equipe === true) return { consumer_key: AVISA, status: "skipped", detail: "a_equipe_ja_sabe" };
+  await avisarSobreCobranca(admin, c.organization_id, c.id, avisoDoEvento(row.event_type, c));
   return { consumer_key: AVISA, status: "ok" };
 }
 
 export const pagamentoSinalHandler: EventHandler = { key: SINAL, naOrgParada: "roda", events: ["pagamento.sinal"], handle: sinal };
-export const pagamentoAvisaEquipeHandler: EventHandler = { key: AVISA, naOrgParada: "roda", events: [...EVENTOS_DO_PAGAMENTO], handle: avisa };
+export const pagamentoAvisaEquipeHandler: EventHandler = { key: AVISA, naOrgParada: "roda", events: [...EVENTOS_QUE_AVISAM], handle: avisa };

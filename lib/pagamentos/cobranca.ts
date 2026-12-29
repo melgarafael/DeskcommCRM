@@ -37,6 +37,9 @@ export interface Cobranca {
   enviado_em: string | null;
   conferida_em: string | null;
   cancelada_em: string | null;
+  /** Reservados antes do envio: um lembrete de cada, no máximo. */
+  lembrete_vespera_em: string | null;
+  lembrete_dia_em: string | null;
   criado_por_user_id: string | null;
   /** O agente de IA que pediu. Sem pessoa ao lado, ela saiu sozinha. */
   criado_por_agente_id: string | null;
@@ -49,7 +52,7 @@ export interface Cobranca {
 
 export const TABELA_DE_COBRANCAS = "pagamento_recebimentos";
 export const COLUNAS_DA_COBRANCA =
-  "id, organization_id, conversation_id, contact_id, lead_id, provedor, gateway_id, instrumento, referencia, provedor_ref, external_id, valor_cents, valor_pago_cents, valor_devolvido_cents, moeda, status, conferir_motivo, prova, ao_pagar, origem, descricao, link_url, pix_copia_e_cola, vence_em, valida_ate, baixa_motivo, pago_em, enviado_em, conferida_em, cancelada_em, criado_por_user_id, criado_por_agente_id, proposta_id, created_at, conta:organization_payment_gateways!pagamento_recebimentos_conta_fk(mode)";
+  "id, organization_id, conversation_id, contact_id, lead_id, provedor, gateway_id, instrumento, referencia, provedor_ref, external_id, valor_cents, valor_pago_cents, valor_devolvido_cents, moeda, status, conferir_motivo, prova, ao_pagar, origem, descricao, link_url, pix_copia_e_cola, vence_em, valida_ate, baixa_motivo, pago_em, enviado_em, conferida_em, cancelada_em, lembrete_vespera_em, lembrete_dia_em, criado_por_user_id, criado_por_agente_id, proposta_id, created_at, conta:organization_payment_gateways!pagamento_recebimentos_conta_fk(mode)";
 
 /** O ponteiro que as mensagens da cobrança levam em `messages.metadata`. Só o servidor escreve. */
 export { CHAVE_DA_COBRANCA } from "@/lib/messaging/ponteiro-da-cobranca";
@@ -120,6 +123,8 @@ export function cobrancaParaTela(c: Cobranca) {
     enviado_em: c.enviado_em,
     conferida_em: c.conferida_em,
     cancelada_em: c.cancelada_em,
+    /** O último lembrete que saiu para o cliente. */
+    lembrado_em: c.lembrete_dia_em ?? c.lembrete_vespera_em,
     criado_por_user_id: c.criado_por_user_id,
     created_at: c.created_at,
     teste: c.conta?.mode === "teste",

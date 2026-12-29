@@ -19,8 +19,13 @@ import { avisarSobreCobranca } from "./avisos";
 import { CHAVE_DA_COBRANCA, type Cobranca } from "./cobranca";
 import type { VereditoDoMovimento } from "./confirmar";
 
-export const EVENTOS_DO_PAGAMENTO = ["pagamento.pago", "pagamento.a_conferir", "pagamento.cancelado"] as const;
+/** Os que a equipe precisa saber: viram aviso na Central. */
+export const EVENTOS_QUE_AVISAM = ["pagamento.pago", "pagamento.a_conferir", "pagamento.cancelado"] as const;
+export type EventoQueAvisa = (typeof EVENTOS_QUE_AVISAM)[number];
+/** Todos. Os três últimos alimentam o follow-up e as automações. */
+export const EVENTOS_DO_PAGAMENTO = [...EVENTOS_QUE_AVISAM, "pagamento.link_enviado", "pagamento.expirado", "pagamento.estornado"] as const;
 export type EventoDoPagamento = (typeof EVENTOS_DO_PAGAMENTO)[number];
+export const avisaAEquipe = (tipo: string): tipo is EventoQueAvisa => (EVENTOS_QUE_AVISAM as readonly string[]).includes(tipo);
 
 const ehTeste = (c: Cobranca) => c.conta?.mode === "teste";
 export const nomeDoGateway = (c: Pick<Cobranca, "provedor">) => adaptadorDeRecebimento(c.provedor)?.nome ?? c.provedor;
@@ -37,12 +42,13 @@ export async function tocarMensagens(admin: SupabaseClient, c: Cobranca): Promis
   if (error) logger.warn("pagamentos.mensagem_nao_tocada", { organization_id: c.organization_id, cobranca_id: c.id, codigo: error.code ?? null });
 }
 
-export async function emitirEvento(admin: SupabaseClient, tipo: EventoDoPagamento, c: Cobranca): Promise<void> {
+/** `pelaEquipe` = foi uma pessoa, aqui no CRM: o evento sai, e a equipe não é avisada do que ela mesma fez. */
+export async function emitirEvento(admin: SupabaseClient, tipo: EventoDoPagamento, c: Cobranca, pelaEquipe = false): Promise<void> {
+  const avisar = async () => {
+    if (!pelaEquipe && avisaAEquipe(tipo)) await avisarSobreCobranca(admin, c.organization_id, c.id, avisoDoEvento(tipo, c));
+  };
   // A entidade do evento é o contato. Contato apagado: ninguém o consumiria, e o dinheiro continua precisando de alguém.
-  if (c.contact_id === null) {
-    await avisarSobreCobranca(admin, c.organization_id, c.id, avisoDoEvento(tipo, c));
-    return;
-  }
+  if (c.contact_id === null) return avisar();
   const { error } = await admin.rpc("emit_event", {
     p_event_type: tipo,
     p_entity_kind: "contact",
@@ -55,6 +61,7 @@ export async function emitirEvento(admin: SupabaseClient, tipo: EventoDoPagament
       moeda: c.moeda,
       situacao: c.status,
       prova: c.prova,
+      ...(pelaEquipe ? { pela_equipe: true } : {}),
       ...(ehTeste(c) ? { teste: true } : {}),
     },
     p_metadata: { origem: "pagamentos" },
@@ -62,7 +69,7 @@ export async function emitirEvento(admin: SupabaseClient, tipo: EventoDoPagament
   });
   if (error) {
     logger.error("pagamentos.evento_nao_emitido", { organization_id: c.organization_id, cobranca_id: c.id, tipo, codigo: error.code ?? null });
-    await avisarSobreCobranca(admin, c.organization_id, c.id, avisoDoEvento(tipo, c));
+    await avisar();
   }
 }
 

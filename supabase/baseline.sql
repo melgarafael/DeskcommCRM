@@ -98095,7 +98095,7 @@ begin
    return query select (select l.contact_id from public.crm_leads l where l.organization_id=p_org and l.id=p_entity_id),true;
  elsif p_event_type in ('lead.won','lead.lost') and p_entity_kind in ('crm_lead','lead') then
    return query select (select l.contact_id from public.crm_leads l where l.organization_id=p_org and l.id=p_entity_id),true;
- elsif p_event_type in ('contact.tag_added','contact.birthday','contact.phone_added','satisfaction.rated','pagamento.pago','pagamento.a_conferir','pagamento.cancelado') and p_entity_kind='contact' then
+ elsif p_event_type in ('contact.tag_added','contact.birthday','contact.phone_added','satisfaction.rated','pagamento.pago','pagamento.a_conferir','pagamento.cancelado','pagamento.link_enviado','pagamento.expirado','pagamento.estornado') and p_entity_kind='contact' then
    return query select (select c.id from public.contacts c where c.organization_id=p_org and c.id=p_entity_id),true;
  elsif p_event_type in ('appointment.created','appointment.confirmed','appointment.rescheduled','appointment.cancelled','appointment.completed','appointment.no_show') and p_entity_kind='calendar_appointment' then
    return query select (select a.contact_id from public.calendar_appointments a where a.organization_id=p_org and a.id=p_entity_id),true;
@@ -98159,6 +98159,7 @@ begin
   -- cobrança no gateway — forjado por login, seria "pago" sem dinheiro.
   if auth.uid() is not null and p_event_type in (
     'pagamento.pago','pagamento.a_conferir','pagamento.cancelado',
+    'pagamento.link_enviado','pagamento.expirado','pagamento.estornado',
     'message.received','appointment.outcome_confirmed',
     'ai.case_opened','ai.case_closed','ai.case_updated','contact.birthday','contact.phone_added',
     'lead.date_field_due','lead.stage_stale','lead.score_band_changed','conversation.autonomous_turn_revoked',
@@ -111259,5 +111260,48 @@ comment on column public.ai_agents.cobranca_freada_em is
   'Desde quando este agente só sugere cobranças, porque a equipe cancelou várias dele. Nulo = cobra normalmente.';
 comment on column public.ai_agents.cobranca_religada_em is
   'Quando um administrador deixou o agente voltar a cobrar. Só cancelamentos depois disto contam para o freio.';
+
+notify pgrst, 'reload schema';
+
+-- ---- lembrete e follow-up da cobrança (migration 9841, ADR-0009 Entrega 6) ----
+-- O lembrete é da cobrança: um carimbo por aviso, gravado ANTES do envio. A rodada
+-- que cair no meio perde um lembrete; nunca manda dois.
+alter table public.pagamento_recebimentos
+  add column if not exists lembrete_vespera_em timestamptz,
+  add column if not exists lembrete_dia_em timestamptz;
+
+-- De qual cobrança a inscrição nasceu: o pago de uma não encerra o fluxo de outra.
+alter table public.followup_enrollments
+  add column if not exists recebimento_id uuid;
+
+do $follow_up_da_cobranca$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'followup_enrollments_recebimento_fk') then
+    alter table public.followup_enrollments add constraint followup_enrollments_recebimento_fk
+      foreign key (recebimento_id) references public.pagamento_recebimentos(id) on delete set null;
+  end if;
+end
+$follow_up_da_cobranca$;
+
+create index if not exists followup_enrollments_do_recebimento_idx
+  on public.followup_enrollments (recebimento_id)
+  where recebimento_id is not null;
+create index if not exists pagamento_recebimentos_a_lembrar_idx
+  on public.pagamento_recebimentos (gateway_id, vence_em)
+  where gateway_id is not null and status = 'pendente';
+create index if not exists pagamento_recebimentos_enviadas_idx
+  on public.pagamento_recebimentos (organization_id, enviado_em desc)
+  where enviado_em is not null;
+
+do $comentarios_do_lembrete$
+begin
+  comment on column public.pagamento_recebimentos.lembrete_vespera_em is
+    'Quando o lembrete da véspera do vencimento foi reservado para envio. Nulo = não saiu.';
+  comment on column public.pagamento_recebimentos.lembrete_dia_em is
+    'Quando o lembrete do dia do vencimento foi reservado para envio. Nulo = não saiu.';
+  comment on column public.followup_enrollments.recebimento_id is
+    'A cobrança que abriu esta inscrição (gatilho "cobrança enviada"). Paga, cancelada ou vencida, ela encerra só esta.';
+end
+$comentarios_do_lembrete$;
 
 notify pgrst, 'reload schema';

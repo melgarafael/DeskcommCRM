@@ -13,8 +13,9 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { TETO_TOOLS_POR_AGENTE, excedeuTeto } from "@/lib/mcp/tools/selecao-por-pacote";
-import { TEXTO_PADRAO_DO_AVISO, gravarAjustes, lerAjustes, mudancaDosAjustes } from "@/lib/pagamentos/ajustes";
+import { TEXTO_PADRAO_DO_AVISO, TEXTO_PADRAO_DO_LEMBRETE, gravarAjustes, lerAjustes, mudancaDosAjustes } from "@/lib/pagamentos/ajustes";
 import { encerrarAvisoDoFreio } from "@/lib/pagamentos/freio";
+import { contarLembretes } from "@/lib/pagamentos/lembrete";
 
 import { portaoDosPagamentos } from "../_portao";
 
@@ -56,11 +57,13 @@ export async function GET() {
   const p = await portaoDosPagamentos("admin");
   if (!p.ok) return p.response;
   try {
-    const [ajustes, agentes] = await Promise.all([lerAjustes(p.admin, p.organizationId), agentesNoAr(p)]);
+    const [ajustes, agentes, lembretes] = await Promise.all([lerAjustes(p.admin, p.organizationId), agentesNoAr(p), contarLembretes(p.admin, p.organizationId)]);
     return ok(
       {
         ajustes,
         texto_padrao: p.t(TEXTO_PADRAO_DO_AVISO),
+        texto_padrao_do_lembrete: p.t(TEXTO_PADRAO_DO_LEMBRETE),
+        lembretes,
         agentes: agentes.map((a) => ({ id: a.id, nome: a.name, cobra: a.ferramentas.includes(FERRAMENTA), freado: a.cobranca_freada_em !== null })),
       },
       { requestId: p.requestId, headers: { "cache-control": "no-store" } },
@@ -89,7 +92,7 @@ export async function PATCH(req: NextRequest) {
       resourceType: "organization",
       resourceId: organizationId,
       requestId,
-      metadata: { prazo_dias: ajustes.prazo_dias, avisar_cliente: ajustes.avisar_cliente, texto_proprio: ajustes.texto_do_aviso !== "" },
+      metadata: { prazo_dias: ajustes.prazo_dias, avisar_cliente: ajustes.avisar_cliente, texto_proprio: ajustes.texto_do_aviso !== "", lembrar_cliente: ajustes.lembrar_cliente },
     });
     return ok({ ajustes }, { requestId });
   } catch (e) {

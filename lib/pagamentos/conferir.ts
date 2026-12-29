@@ -111,6 +111,7 @@ export async function aplicarLeitura(admin: SupabaseClient, antes: Cobranca, lid
 async function contarDevolucao(admin: SupabaseClient, c: Cobranca, requestId: string): Promise<void> {
   await registrarNaLinhaDoTempo(admin, c, "charge_refunded", ATOR);
   await auditarCobranca("pagamento.devolvido", c, { userId: null, requestId });
+  if (c.status === "estornada") await emitirEvento(admin, "pagamento.estornado", c);
   await avisarSobreCobranca(admin, c.organization_id, c.id, avisoDeDevolucao(c));
   await tocarMensagens(admin, c);
 }

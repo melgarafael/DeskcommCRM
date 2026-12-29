@@ -15,6 +15,10 @@ const ajustes = z.object({
   avisar_cliente: z.boolean().catch(true),
   /** Vazio = o texto do sistema, no idioma da empresa. `{valor}` e `{descricao}` são trocados. */
   texto_do_aviso: z.string().trim().max(500).catch(""),
+  /** Lembrar na véspera e no dia do vencimento. Nasce desligado: é mensagem que o cliente não pediu. */
+  lembrar_cliente: z.boolean().catch(false),
+  /** Vazio = o texto do sistema. `{valor}`, `{descricao}` e `{dia}` são trocados; link e código entram sozinhos. */
+  texto_do_lembrete: z.string().trim().max(500).catch(""),
 });
 export type AjustesDePagamento = z.infer<typeof ajustes>;
 
@@ -22,9 +26,12 @@ export const mudancaDosAjustes = z.strictObject({
   prazo_dias: z.number().int().min(0).max(30).optional(),
   avisar_cliente: z.boolean().optional(),
   texto_do_aviso: z.string().trim().max(500).optional(),
+  lembrar_cliente: z.boolean().optional(),
+  texto_do_lembrete: z.string().trim().max(500).optional(),
 });
 
 export const TEXTO_PADRAO_DO_AVISO = "Recebemos seu pagamento de {valor}. Obrigado!";
+export const TEXTO_PADRAO_DO_LEMBRETE = "Passando para lembrar: {descricao}, {valor}, vence em {dia}.";
 
 export function interpretarAjustes(settings: unknown): AjustesDePagamento {
   const bruto = settings && typeof settings === "object" ? (settings as Record<string, unknown>).pagamentos : null;

@@ -340,6 +340,12 @@ export const CURATED_FIELDS: Record<TriggerEvent, CuratedField[]> = {
     { value: "event.provider", label: "Plataforma", op: "eq" },
     ...CONTACT_FIELDS,
   ],
+  "pagamento.pago": CONTACT_FIELDS,
+  "pagamento.a_conferir": CONTACT_FIELDS,
+  "pagamento.link_enviado": CONTACT_FIELDS,
+  "pagamento.cancelado": CONTACT_FIELDS,
+  "pagamento.expirado": CONTACT_FIELDS,
+  "pagamento.estornado": CONTACT_FIELDS,
 };
 
 export const OP_LABELS: Record<Op, string> = {

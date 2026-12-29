@@ -16,7 +16,7 @@ async function handle(req: NextRequest) {
   const requestId = randomUUID();
   if (!autorizaCron(req)) return fail("forbidden", "Cron secret missing or invalid.", 403, { requestId });
   const resumo = await rodadaDePagamentos(createAdminClient(), requestId);
-  const efeito = resumo.mudaram + resumo.adotadas + resumo.vencidas + resumo.avisos + resumo.aposentadas;
+  const efeito = resumo.mudaram + resumo.adotadas + resumo.vencidas + resumo.lembretes + resumo.avisos + resumo.aposentadas;
   if (efeito > 0) {
     await audit({
       action: "pagamento.rodada",

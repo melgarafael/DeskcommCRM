@@ -1,4 +1,5 @@
 import type { VariaveisDoModelo } from "@/lib/channels/meta/variaveis-do-fluxo";
+import { pagamentoDoContato } from "@/lib/pagamentos/variaveis";
 import type { EnviarComo } from "@/lib/messaging/media/enviar-como";
 import { normalizarNota, type FaixaDaNota } from "@/lib/leads/score-writer";
 import type { JobClaim } from "@/lib/agent-engine/queue/claim";
@@ -1746,6 +1747,8 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
       const contexto: Record<string, unknown> = {};
       if (contact) contexto.contact = contact;
       if (lead) contexto.lead = lead;
+      const pagamento = await pagamentoDoContato(admin, orgId, contactId);
+      if (pagamento) contexto.pagamento = pagamento;
       return contexto;
     },
     async loadLastInboundBody(orgId, contactId, conversationId, naoAntesDe) {

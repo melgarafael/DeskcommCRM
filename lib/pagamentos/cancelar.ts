@@ -12,7 +12,7 @@ import { logger } from "@/lib/logger";
 
 import { lerCobranca, mudarSe, type Cobranca } from "./cobranca";
 import { aplicarLeitura, contaDaCobranca, instrumentoDaCobranca } from "./conferir";
-import { auditarCobranca, registrarNaLinhaDoTempo, tocarMensagens } from "./efeitos";
+import { auditarCobranca, emitirEvento, registrarNaLinhaDoTempo, tocarMensagens } from "./efeitos";
 import { pesarCancelamento } from "./freio";
 
 export type ResultadoDoCancelamento =
@@ -35,7 +35,11 @@ export async function cancelarCobranca(
     const relida = (await lerCobranca(admin, cobranca.organization_id, cobranca.id)) ?? cobranca;
     return relida.status === "cancelada" || relida.status === "expirada" ? { ok: true, cobranca: relida } : { ok: false, motivo: "nao_esta_aberta", cobranca: relida };
   }
-  if (!sugerida) await registrarNaLinhaDoTempo(admin, encerrada, "charge_canceled", quem.ator);
+  // A sugestão nunca chegou ao cliente: não há o que contar a ninguém.
+  if (!sugerida) {
+    await registrarNaLinhaDoTempo(admin, encerrada, "charge_canceled", quem.ator);
+    await emitirEvento(admin, fim === "expirada" ? "pagamento.expirado" : "pagamento.cancelado", encerrada, true);
+  }
   await auditarCobranca(fim === "expirada" ? "pagamento.cobranca_vencida" : "pagamento.cobranca_cancelada", encerrada, quem, { onde: "crm", ...(sugerida ? { sugestao: true } : {}) });
   await tocarMensagens(admin, encerrada);
   if (fim === "cancelada" && quem.userId !== null) await pesarCancelamento(admin, encerrada);

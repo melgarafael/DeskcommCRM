@@ -1,7 +1,7 @@
 /**
  * A CONFERÊNCIA PERIÓDICA (desenho §8.4): o que garante que um pagamento é visto
  * mesmo sem aviso nenhum. Resolve a criação sem resposta, encerra o que passou do
- * prazo, relê o que está aberto e as encerradas recentes (cancelar não prova que o código já enviado morreu),
+ * prazo, lembra quem está para vencer, relê o que está aberto e as encerradas recentes (cancelar não prova que o código já enviado morreu),
  * refaz o retrato da conta e tira do gateway o aviso de conta aposentada.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -15,6 +15,7 @@ import { cancelarCobranca } from "./cancelar";
 import { COLUNAS_DA_COBRANCA, TABELA_DE_COBRANCAS, FalhaDaCobranca, type Cobranca } from "./cobranca";
 import { CARENCIA_PARA_ADOTAR_MS, hojeNaEmpresa, resolverCriando } from "./cobrar";
 import { conferirCobranca } from "./conferir";
+import { lembrarDaConta } from "./lembrete";
 import { vencerSugestoes } from "./sugestao";
 import { abrirConta, aposentarAviso, conferirConta, contasEmUso, nomeDaConta, type LinhaDaConta, type Prontidao } from "./conta";
 
@@ -41,13 +42,14 @@ export interface ResumoDaRodada {
   mudaram: number;
   adotadas: number;
   vencidas: number;
+  lembretes: number;
   avisos: number;
   aposentadas: number;
   falhas: number;
 }
 
 export async function rodadaDePagamentos(admin: SupabaseClient, requestId: string): Promise<ResumoDaRodada> {
-  const resumo: ResumoDaRodada = { contas: 0, lidas: 0, mudaram: 0, adotadas: 0, vencidas: 0, avisos: 0, aposentadas: 0, falhas: 0 };
+  const resumo: ResumoDaRodada = { contas: 0, lidas: 0, mudaram: 0, adotadas: 0, vencidas: 0, lembretes: 0, avisos: 0, aposentadas: 0, falhas: 0 };
   try {
     resumo.vencidas += await vencerSugestoes(admin, requestId);
   } catch (e) {
@@ -118,7 +120,7 @@ async function daConta(admin: SupabaseClient, conta: LinhaDaConta, requestId: st
       }
       if (r.motivo === "gateway_fora") {
         resumo.falhas++;
-        break;
+        return;
       }
       if (r.cobranca.status !== "pendente") {
         resumo.mudaram++;
@@ -135,8 +137,9 @@ async function daConta(admin: SupabaseClient, conta: LinhaDaConta, requestId: st
     }
     // A chave não vale ou o gateway caiu: insistir nas outras só gastaria cota.
     resumo.falhas++;
-    break;
+    return;
   }
+  resumo.lembretes += await lembrarDaConta(admin, aberta, hoje, requestId);
 }
 
 /** Avisa na passagem de "funciona" para "quebrou", não a cada rodada. */

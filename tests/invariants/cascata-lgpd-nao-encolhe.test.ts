@@ -154,6 +154,9 @@ const TIPOS_RESERVADOS = [
   "message.received", //             herdado
   "pagamento.a_conferir", //         9837 — nasce da leitura no gateway; forjado, seria dinheiro que não chegou
   "pagamento.cancelado", //          9837
+  "pagamento.estornado", //          9841
+  "pagamento.expirado", //           9841
+  "pagamento.link_enviado", //       9841 — abre follow-up, que manda mensagem ao cliente
   "pagamento.pago", //               9837
   "satisfaction.rated", //           9637 — a nota é gravada pelo servidor; o tipo dispara automação que manda mensagem
 ] as const;

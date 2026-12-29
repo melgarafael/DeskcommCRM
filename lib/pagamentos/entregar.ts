@@ -26,7 +26,9 @@ import { logger } from "@/lib/logger";
 import { ehCodigoPix } from "@/lib/messaging/codigo-pix";
 import { formatCents } from "@/lib/money";
 
+import { TEXTO_PADRAO_DO_LEMBRETE } from "./ajustes";
 import { TABELA_DE_COBRANCAS, FalhaDaCobranca, type Cobranca } from "./cobranca";
+import { emitirEvento } from "./efeitos";
 
 export type MotivoDeNaoEnviar =
   | "contato_bloqueado"
@@ -120,7 +122,14 @@ const DIA_CIVIL = (dia: string, idioma: Idioma) =>
   new Intl.DateTimeFormat(idioma, { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" }).format(new Date(`${dia}T00:00:00Z`));
 
 /** As mensagens da cobrança, na ordem. Puro: o código que não confere não entra. */
-export function mensagensDaCobranca(c: Cobranca, idioma: Idioma): string[] {
+export const mensagensDaCobranca = (c: Cobranca, idioma: Idioma): string[] =>
+  montar(c, idioma, traduzir(c.vence_em ? "{descricao}: {valor}, para pagar até {dia}." : "{descricao}: {valor}.", idioma));
+
+/** O lembrete leva o mesmo link e o mesmo código; só a primeira frase é da empresa. */
+export const mensagensDoLembrete = (c: Cobranca, idioma: Idioma, texto: string): string[] =>
+  montar(c, idioma, texto || traduzir(TEXTO_PADRAO_DO_LEMBRETE, idioma));
+
+function montar(c: Cobranca, idioma: Idioma, abertura: string): string[] {
   const codigo = c.pix_copia_e_cola && ehCodigoPix(c.pix_copia_e_cola) ? c.pix_copia_e_cola.trim() : null;
   if (!c.link_url && !codigo) return [];
   const valores = {
@@ -130,23 +139,26 @@ export function mensagensDaCobranca(c: Cobranca, idioma: Idioma): string[] {
   };
   const linhas = [
     ...(c.conta?.mode === "teste" ? [traduzir("Cobrança de teste, não pague.", idioma)] : []),
-    preencher(traduzir(c.vence_em ? "{descricao}: {valor}, para pagar até {dia}." : "{descricao}: {valor}.", idioma), valores),
+    preencher(abertura, valores),
     ...(c.link_url ? [preencher(traduzir("Pague por aqui: {link}", idioma), { link: c.link_url })] : []),
     ...(codigo ? [traduzir("Se preferir, copie o código Pix da próxima mensagem e cole no aplicativo do seu banco.", idioma)] : []),
   ];
   return codigo ? [linhas.join("\n"), codigo] : [linhas.join("\n")];
 }
 
-/** O canal aceitou a primeira mensagem. O carimbo é o da primeira vez. */
+/** O canal aceitou a primeira mensagem. O carimbo é o da primeira vez, e só ele conta que a cobrança foi enviada. */
 export async function carimbarEnvio(admin: SupabaseClient, c: Cobranca): Promise<string> {
   const enviadoEm = new Date().toISOString();
-  const { error } = await admin
+  const { data, error } = await admin
     .from(TABELA_DE_COBRANCAS)
     .update({ enviado_em: enviadoEm })
     .eq("organization_id", c.organization_id)
     .eq("id", c.id)
-    .is("enviado_em", null);
+    .is("enviado_em", null)
+    .select("id")
+    .maybeSingle();
   if (error) logger.warn("pagamentos.envio_nao_carimbado", { cobranca_id: c.id, codigo: error.code ?? null });
+  if (data) await emitirEvento(admin, "pagamento.link_enviado", c);
   return enviadoEm;
 }
 

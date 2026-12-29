@@ -26,6 +26,9 @@ interface Agente {
 interface Leitura {
   ajustes: AjustesDePagamento;
   texto_padrao: string;
+  texto_padrao_do_lembrete: string;
+  /** Dos últimos 90 dias. */
+  lembretes: { enviados: number; cruzaram: number };
   agentes: Agente[];
 }
 const CHAVE = ["pagamentos", "ia"];
@@ -46,7 +49,7 @@ export function CobrancaPelaIa() {
   return (
     <>
       <Agentes agentes={leitura.data.agentes} />
-      <Ajustes ajustes={leitura.data.ajustes} padrao={leitura.data.texto_padrao} />
+      <Ajustes leitura={leitura.data} />
     </>
   );
 }
@@ -105,16 +108,26 @@ function Agentes({ agentes }: { agentes: Agente[] }) {
   );
 }
 
-function Ajustes({ ajustes, padrao }: { ajustes: AjustesDePagamento; padrao: string }) {
+function Ajustes({ leitura }: { leitura: Leitura }) {
+  const { ajustes, lembretes } = leitura;
   const t = useT();
   const consultas = useQueryClient();
   const [prazo, setPrazo] = useState(String(ajustes.prazo_dias));
   const [avisar, setAvisar] = useState(ajustes.avisar_cliente);
   const [texto, setTexto] = useState(ajustes.texto_do_aviso);
+  const [lembrar, setLembrar] = useState(ajustes.lembrar_cliente);
+  const [lembrete, setLembrete] = useState(ajustes.texto_do_lembrete);
   const dias = /^\d{1,2}$/.test(prazo.trim()) ? Number(prazo) : -1;
   const valido = dias >= 0 && dias <= 30;
   const salvar = useMutation({
-    mutationFn: () => apiClient.patch("/api/v1/pagamentos/ia", { prazo_dias: dias, avisar_cliente: avisar, texto_do_aviso: texto.trim() }),
+    mutationFn: () => 
+      apiClient.patch("/api/v1/pagamentos/ia", {
+        prazo_dias: dias,
+        avisar_cliente: avisar,
+        texto_do_aviso: texto.trim(),
+        lembrar_cliente: lembrar,
+        texto_do_lembrete: lembrete.trim(),
+      }),
     onSuccess: () => toast.success(t("Ajustes salvos.")),
     onError: showApiError,
     onSettled: () => void consultas.invalidateQueries({ queryKey: CHAVE }),
@@ -128,7 +141,7 @@ function Ajustes({ ajustes, padrao }: { ajustes: AjustesDePagamento; padrao: str
           if (valido) salvar.mutate();
         }}
       >
-        <h2 className="text-base font-semibold">{t("Prazo e aviso ao cliente")}</h2>
+        <h2 className="text-base font-semibold">{t("Prazo e mensagens ao cliente")}</h2>
         <Field
           label={t("Dias para pagar o que a IA cobrou")}
           error={valido ? undefined : t("Use de 0 a 30 dias.")}
@@ -144,8 +157,29 @@ function Ajustes({ ajustes, padrao }: { ajustes: AjustesDePagamento; padrao: str
         />
         {avisar && (
           <Field label={t("O que ele recebe")} description={t("Vazio usa o texto do sistema. {valor} e {descricao} são trocados pelos da cobrança.")}>
-            <Textarea id="texto-do-aviso" rows={2} maxLength={500} placeholder={padrao} value={texto} onChange={(e) => setTexto(e.target.value)} />
+            <Textarea id="texto-do-aviso" rows={2} maxLength={500} placeholder={leitura.texto_padrao} value={texto} onChange={(e) => setTexto(e.target.value)} />
           </Field>
+        )}
+        <CheckboxField
+          id="lembrar-o-cliente"
+          checked={lembrar}
+          onChange={(e) => setLembrar(e.target.checked)}
+          label={t("Lembrar o cliente na véspera e no dia do vencimento")}
+        />
+        {lembrar && (
+          <Field
+            label={t("Texto do lembrete")}
+            description={t("Vazio usa o texto do sistema. {valor}, {descricao} e {dia} são trocados pelos da cobrança. O link e o código Pix entram sozinhos. Sai a partir das 9h, só se a cobrança continua sem pagar.")}
+          >
+            <Textarea id="texto-do-lembrete" rows={2} maxLength={500} placeholder={leitura.texto_padrao_do_lembrete} value={lembrete} onChange={(e) => setLembrete(e.target.value)} />
+          </Field>
+        )}
+        {lembretes.enviados > 0 && (
+          <p className="text-xs text-text-muted" data-testid="contagem-de-lembretes">
+            {t("Nos últimos 90 dias: {enviados} lembretes enviados, {cruzaram} cruzaram com o pagamento.")
+              .replace("{enviados}", String(lembretes.enviados))
+              .replace("{cruzaram}", String(lembretes.cruzaram))}
+          </p>
         )}
         <Button type="submit" disabled={!valido || salvar.isPending}>{salvar.isPending ? t("Salvando…") : t("Salvar")}</Button>
       </form>
