@@ -39,6 +39,11 @@ export interface AgendamentoParaEnvio {
   /** Só para série: a ocorrência é identificada pela data prevista, não só pelo agendamento. */
   recorrencia?: string | null;
   scheduled_at?: string;
+  /**
+   * A conversa do GRUPO por onde este envio sai (#7226), já escolhida pelo cron.
+   * Ausente = conversa individual, que abre o atendimento como sempre.
+   */
+  conversa_do_grupo?: string | null;
 }
 
 /**
@@ -80,13 +85,19 @@ export async function autorAindaTemAcesso(admin: SupabaseClient, ag: Agendamento
 
 export async function encaminharAgendamento(admin: SupabaseClient, ag: AgendamentoParaEnvio): Promise<DesfechoDoEnvio> {
   try {
-    const boundary = await beginServiceAtOrigin(admin, ag.organization_id, ag.contact_id, ag.channel_session_id);
+    // Grupo não tem atendimento a abrir, e `fn_service_begin` só enxerga conversa
+    // individual: para o contato de um grupo ela CRIARIA uma, sem telefone, e a
+    // mensagem morreria nela (#7226). Sai pela conversa do grupo, como o envio manual.
+    const boundary = ag.conversa_do_grupo
+      ? null
+      : await beginServiceAtOrigin(admin, ag.organization_id, ag.contact_id, ag.channel_session_id);
+    const conversaDoEnvio = ag.conversa_do_grupo ?? boundary!.conversation_id;
     const serie = Boolean(ag.recorrencia) && ag.recorrencia !== "nenhuma" && Boolean(ag.scheduled_at);
     const idDaMensagem = serie ? idDaOcorrencia(ag.id, ag.scheduled_at as string) : ag.id;
     const chave = serie ? `scheduled:${ag.id}:${ag.scheduled_at}` : `scheduled:${ag.id}`;
     const ctx: HandlerCtx = {
       organization_id: ag.organization_id,
-      serviceBoundary: boundary,
+      ...(boundary ? { serviceBoundary: boundary } : {}),
       actor: { type: "webhook_source", id: chave },
       // O id da mensagem é o da ocorrência: se a rodada cair depois do envio e
       // antes de gravar o desfecho, a próxima reencontra a MESMA linha em vez de
@@ -103,7 +114,7 @@ export async function encaminharAgendamento(admin: SupabaseClient, ag: Agendamen
       requestId: chave,
     };
     const input: SendMessageInput = {
-      conversation_id: boundary.conversation_id,
+      conversation_id: conversaDoEnvio,
       // O TIPO sai do MIME gravado, pela MESMA função que classificou os bytes no
       // upload: mime que o upload aceitou nunca vira tipo nenhum, e o que sobra
       // (mime fora da allowlist) sai como documento — o fallback que sempre dá

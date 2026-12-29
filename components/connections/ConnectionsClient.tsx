@@ -709,7 +709,7 @@ export function ConnectionsClient({
           <p className="font-medium">{t("Esta instalação está com o banco atrasado.")}</p>
           <p className="mt-1">
             {t(
-              "Falta aplicar a migration que registra canal excluído. Até lá, um número que você excluir continua aparecendo nesta lista.",
+              "Falta aplicar uma atualização do banco de dados. Até lá, um número que você excluir continua aparecendo nesta lista.",
             )}
           </p>
         </div>

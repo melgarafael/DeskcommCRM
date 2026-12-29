@@ -58,6 +58,9 @@ const FRASES = {
   enviada: "enviada",
   enviando: "enviando",
   naoEnviada: "não enviada — tentar de novo",
+  limiteDoDia: "Este chat atingiu o limite de mensagens de hoje. Volte amanhã.",
+  verificacao: "Confirme que você não é um robô para enviar. A verificação é feita pela Cloudflare.",
+  verificacaoFalhou: "Não consegui confirmar a verificação. Tente de novo.",
   responsavel: "o responsável por este site",
 } as const;
 

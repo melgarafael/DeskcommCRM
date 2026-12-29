@@ -170,6 +170,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   },
   "crm_move_lead_stage": { tokens: 380, motivo: BASE },
   "crm_link_contact_to_lead": { tokens: 508, motivo: "ferramenta nova (#1506 F3): vincula/desvincula pessoa ao negócio com papel; a descrição diz que o contato principal é recusado, que repetir atualiza o papel em vez de duplicar e que o agente nunca inventa o contact_id — medido na criação (2026-12-12)" },
+  "crm_add_lead_note": { tokens: 221, motivo: "ferramenta nova: anotação de texto livre na linha do tempo do negócio; medida na criação (2026-12-29)" },
   "crm_retomar_lead": { tokens: 394, motivo: BASE },
   "crm_propose_lead_fields_from_document": { tokens: 583, motivo: BASE },
   "crm_save_lead_diagnosis": { tokens: 353, motivo: "capacidade nova (#4632, decisão D7): o agente qualificador grava o diagnóstico da empresa na ficha; a descrição diz QUANDO usar (o que ele concluiu da empresa, só do contato da conversa), que grava DIRETO com o selo e que não serve para dado pessoal nem para copiar a fala do cliente" },
@@ -389,7 +390,8 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // +0 na mesma ferramenta (a taxa do funil inteiro passou a existir; a descrição foi reescrita no
 // mesmo peso). MEDIDO pelo próprio teste: 56458.
 // +11 da descrição de `crm_save_org_memory` (a anotação nasce pendente). MEDIDO: 56469 (2026-12-23).
-const TETO_TOTAL = 56469;
+// `crm_add_lead_note` (221). MEDIDO pelo próprio teste nesta árvore: 56688.
+const TETO_TOTAL = 56688;
 
 const VARIANTE = "schedule_followup (com negócio)";
 

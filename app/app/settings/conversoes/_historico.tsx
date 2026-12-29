@@ -24,6 +24,11 @@ import type { Idioma } from "@/lib/i18n/idiomas";
 import { ReprocessarConversao } from "./_reprocessar";
 import { LinkDoNegocio } from "./_linkDoNegocio";
 
+// Os recibos antigos também guardam o código. O Data Manager acrescenta
+// PROCESSING_ERROR_REASON_ ao código da API Google Ads (#7253).
+const RECUSA_POR_CONTAGEM =
+  /\b(?:PROCESSING_ERROR_REASON_)?ONE_PER_CLICK_CONVERSION_ACTION_NOT_PERMITTED_WITH_BRAID\b/;
+
 const ROTULO_DO_PERIODO: Record<(typeof PERIODOS)[number], string> = {
   hoje: "Hoje",
   "24h": "Últimas 24h",
@@ -213,8 +218,20 @@ export function HistoricoDeEnvios({
                     </span>
                   </summary>
                   <div className="flex flex-col gap-2 border-t bg-muted/30 p-3 text-xs">
-                    {l.motivo && <p>{t(MOTIVO_LEGIVEL[l.motivo] ?? l.motivo)}</p>}
-                    {l.detalhe && <p className="text-muted-foreground">{l.detalhe}</p>}
+                    {l.plataforma === "google_ads" &&
+                    l.motivo === "recusado_pela_plataforma" &&
+                    RECUSA_POR_CONTAGEM.test(l.detalhe ?? "") ? (
+                      <p>
+                        {t(
+                          "O Google recusou este envio porque a ação contava “Uma” por clique. No Google Ads, mude a contagem dessa ação para “Todas”. Depois, clique em “Verificar ou tentar novamente”.",
+                        )}
+                      </p>
+                    ) : (
+                      l.motivo && <p>{t(MOTIVO_LEGIVEL[l.motivo] ?? l.motivo)}</p>
+                    )}
+                    {l.detalhe && (
+                      <p className="[overflow-wrap:anywhere] text-muted-foreground">{l.detalhe}</p>
+                    )}
                     <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
                       <dt className="text-muted-foreground">{t("ID do evento")}</dt>
                       <dd className="font-mono break-all">{l.eventoId ?? "—"}</dd>

@@ -82,13 +82,18 @@ export async function POST(req: Request) {
     const anterior = token ? lerTokenDeVisitante(token, agora) : null;
     // Visitante só é reaproveitado com token VÁLIDO desta conexão. Outra conexão, token
     // vencido ou adulterado: começa um visitante novo.
-    const visitanteId =
-      anterior && anterior.ok && anterior.channelSessionId === conexao.id
-        ? anterior.visitanteId
-        : randomUUID();
+    const mesmo =
+      anterior && anterior.ok && anterior.channelSessionId === conexao.id ? anterior : null;
+    const visitanteId = mesmo?.visitanteId ?? randomUUID();
 
     return ok({
-      token: assinarTokenDeVisitante({ channelSessionId: conexao.id, visitanteId, agora }),
+      // A verificação humana é preservada, nunca concedida aqui.
+      token: assinarTokenDeVisitante({
+        channelSessionId: conexao.id,
+        visitanteId,
+        humanoAte: mesmo?.humanoAte ?? null,
+        agora,
+      }),
       visitante_id: visitanteId,
       configuracao: conexao.config,
       atendimento: {
