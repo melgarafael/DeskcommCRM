@@ -10988,6 +10988,7 @@
   "O material que a resposta ia anexar não está ativo na lista deste agente — material de outro agente, inativo ou inexistente não é enviado. Ligue o material no agente e gere de novo.": "Матеріал, який збиралися вкласти, не активний у списку агента: матеріали іншого агента, неактивні чи неіснуючі не надсилаються. Увімкніть його в агента та згенеруйте знову.",
   "O material é preparado pela OpenAI (text-embedding-3-small, também pela OpenRouter) ou pelo Google (gemini-embedding-001). Sem uma dessas chaves, você pode cadastrar o documento, mas ele fica esperando para ser preparado.": "Матеріал готує OpenAI (text-embedding-3-small, також через OpenRouter) або Google (gemini-embedding-001). Без такого ключа документ можна додати, але він чекатиме на підготовку.",
   "O mesmo contato aparece duas vezes na seleção.": "Той самий контакт двічі у виборі.",
+  "Não dá para juntar a ficha de um grupo do WhatsApp com a de uma pessoa: as conversas dos dois ficariam misturadas, e juntar não tem desfazer.": "Не можна об’єднати картку групи WhatsApp з карткою людини: їхні розмови змішаються, а об’єднання не можна скасувати.",
   "O mesmo evento": "Та сама подія",
   "O mesmo texto para todos": "Однаковий текст для всіх",
   "O modelo \"{modelo}\" não está configurado no provedor personalizado — escolha o modelo em um ponto ou no padrão antes de marcar a capacidade": "Модель «{modelo}» не налаштована у власному провайдері — виберіть модель у точці чи в типовій, перш ніж позначати можливість",
