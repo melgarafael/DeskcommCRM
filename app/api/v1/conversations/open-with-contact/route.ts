@@ -167,6 +167,9 @@ export async function POST(req: NextRequest): Promise<Response> {
     return ok(result, { requestId });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "open_failed";
+    if (msg === "sem_canal_de_telefone") {
+      return fail("state_conflict", t(FRASES_DE_FALHA.sem_canal_de_telefone!), 409, { requestId });
+    }
     if (msg === ApiErrorCodes.numero_sem_whatsapp) {
       return fail(ApiErrorCodes.numero_sem_whatsapp, t(FRASES_DE_FALHA.numero_sem_whatsapp!), 422, {
         requestId,

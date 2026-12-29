@@ -152,9 +152,9 @@ const TIPOS_RESERVADOS = [
   "lead.score_band_changed", //      9744 — dispara automação que manda mensagem; o escritor da nota emite sem sessão
   "lead.stage_stale", //             9206 — mesma reserva do 0743: só o servidor emite
   "message.received", //             herdado
-  "pagamento.a_conferir", //         9830 — nasce da leitura no gateway; forjado, seria dinheiro que não chegou
-  "pagamento.cancelado", //          9830
-  "pagamento.pago", //               9830
+  "pagamento.a_conferir", //         9837 — nasce da leitura no gateway; forjado, seria dinheiro que não chegou
+  "pagamento.cancelado", //          9837
+  "pagamento.pago", //               9837
   "satisfaction.rated", //           9637 — a nota é gravada pelo servidor; o tipo dispara automação que manda mensagem
 ] as const;
 

@@ -129,7 +129,7 @@ export type InboxKind =
   // pessoa da equipe. O aviso leva o nome e a data, nunca o endereço — é
   // gravado pela rota `PATCH /api/v1/admin/tenants/[id]/members/[userId]/email`.
   | 'email_de_login_trocado'
-  // (migration 9830, ADR-0009) O pagamento do cliente final: pago, a conferir, em
+  // (migration 9837, ADR-0009) O pagamento do cliente final: pago, a conferir, em
   // dobro, devolvido ou cancelado pelo sistema (`ref_kind='pagamento_recebimento'`);
   // e a conta de recebimento que parou ou foi trocada, para quem administra.
   | 'pagamento_do_cliente'

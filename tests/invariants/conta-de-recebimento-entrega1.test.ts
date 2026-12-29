@@ -176,7 +176,7 @@ describe("9779 — a migration e o baseline criam a tabela e a view segura", () 
       sql(`
         begin;
         drop view if exists ${VIEW};
-        -- cascade: desde a 9830 a cobrança aponta para a conta.
+        -- cascade: desde a 9837 a cobrança aponta para a conta.
         drop table if exists ${TABELA} cascade;
         ${migration}
         do $conta_recebimento_prova$

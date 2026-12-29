@@ -1,5 +1,5 @@
 /**
- * A COBRANÇA DO CLIENTE FINAL NA CONVERSA (migration 9830, ADR-0009).
+ * A COBRANÇA DO CLIENTE FINAL NA CONVERSA (migration 9837, ADR-0009).
  *
  * Contra o Postgres real do `scripts/test-db.sh`:
  *   1. anonimizar E apagar o contato redigem descrição, link e código, e deixam
@@ -14,7 +14,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import { GOV_ORG, GOV_SESSION, GOV_VIEWER, seedGov, sql } from "./gov-helpers";
 
-const P = "cccccccc-9830-4000-8000-0000000000";
+const P = "cccccccc-9837-4000-8000-0000000000";
 const CONTATO = `${P}01`;
 const CONVERSA = `${P}02`;
 const COBRANCA = `${P}03`;
@@ -32,21 +32,21 @@ const conta = (id: string, org: string) => `
   values ('${id}', '${org}', 'loc-${id}', 'asaas', 'teste', decode('01','hex'), decode('02','hex'), decode('03','hex'), '1111', false);`;
 
 const cenario = `
-  insert into public.contacts (id, organization_id, display_name) values ('${CONTATO}', '${GOV_ORG}', 'Contato 9830');
+  insert into public.contacts (id, organization_id, display_name) values ('${CONTATO}', '${GOV_ORG}', 'Contato 9837');
   insert into public.conversations (id, organization_id, contact_id, channel_session_id, status)
     values ('${CONVERSA}', '${GOV_ORG}', '${CONTATO}', '${GOV_SESSION}', 'open');
   ${conta(CONTA, GOV_ORG)}
   insert into public.pagamento_recebimentos
     (id, organization_id, conversation_id, contact_id, gateway_id, provedor, provedor_ref, referencia, aviso_token_hash,
      valor_cents, descricao, link_url, pix_copia_e_cola, status)
-  values ('${COBRANCA}', '${GOV_ORG}', '${CONVERSA}', '${CONTATO}', '${CONTA}', 'asaas', 'pay_9830', 'ref9830',
-    encode(sha256('9830'), 'hex'), 15000, 'Consulta da Maria', 'https://exemplo.test/i/1', '000201copia', 'pendente');`;
+  values ('${COBRANCA}', '${GOV_ORG}', '${CONVERSA}', '${CONTATO}', '${CONTA}', 'asaas', 'pay_9837', 'ref9837',
+    encode(sha256('9837'), 'hex'), 15000, 'Consulta da Maria', 'https://exemplo.test/i/1', '000201copia', 'pendente');`;
 
 const estado = `select 'linha=' || concat_ws('|', coalesce(descricao,'-'), coalesce(link_url,'-'), coalesce(pix_copia_e_cola,'-'),
     valor_cents, provedor_ref, gateway_id, status) from public.pagamento_recebimentos where id = '${COBRANCA}';`;
 
 const linha = (saida: string) => saida.split("\n").find((l) => l.startsWith("linha="))?.slice(6);
-const REDIGIDA = `-|-|-|15000|pay_9830|${CONTA}|pendente`;
+const REDIGIDA = `-|-|-|15000|pay_9837|${CONTA}|pendente`;
 
 function erroDe(comando: string): string {
   try {
@@ -58,7 +58,7 @@ function erroDe(comando: string): string {
   }
 }
 
-describe("9830 — LGPD", () => {
+describe("9837 — LGPD", () => {
   it("anonimizar redige descrição, link e código e mantém o que a conferência usa", () => {
     expect(
       linha(sql(`begin; ${cenario} update public.contacts set is_anonymized = true, anonymized_at = now() where id = '${CONTATO}'; ${estado} rollback;`)),
@@ -72,7 +72,7 @@ describe("9830 — LGPD", () => {
   });
 });
 
-describe("9830 — as cercas da tabela", () => {
+describe("9837 — as cercas da tabela", () => {
   it("controle: o cenário entra inteiro", () => {
     expect(erroDe("")).toBe("");
   });
@@ -87,7 +87,7 @@ describe("9830 — as cercas da tabela", () => {
   it("a conta de outra empresa é recusada", () => {
     expect(
       erroDe(`
-        insert into public.organizations (id, slug, legal_name, display_name) values ('${OUTRA_ORG}', 'org-9830', 'Org 9830', 'Org 9830');
+        insert into public.organizations (id, slug, legal_name, display_name) values ('${OUTRA_ORG}', 'org-9837', 'Org 9837', 'Org 9837');
         ${conta(CONTA_ALHEIA, OUTRA_ORG)}
         update public.pagamento_recebimentos set gateway_id = '${CONTA_ALHEIA}' where id = '${COBRANCA}';`),
     ).toContain("pagamento_recebimentos_conta_fk");
@@ -98,8 +98,8 @@ describe("9830 — as cercas da tabela", () => {
       update public.pagamento_recebimentos set ${coluna} = '${valor}' where id = '${COBRANCA}';
       insert into public.pagamento_recebimentos (organization_id, provedor, aviso_token_hash, valor_cents, ${coluna})
       values ('${GOV_ORG}', 'asaas', encode(sha256('outra'), 'hex'), 100, '${valor}');`;
-    expect(erroDe(outra("referencia", "ref9830"))).toContain("referencia_uniq");
-    expect(erroDe(outra("chave_de_idempotencia", "chave-9830"))).toContain("idempotencia_uniq");
+    expect(erroDe(outra("referencia", "ref9837"))).toContain("referencia_uniq");
+    expect(erroDe(outra("chave_de_idempotencia", "chave-9837"))).toContain("idempotencia_uniq");
   });
 
   it("a imagem anterior grava sem conhecer as colunas novas", () => {
@@ -112,7 +112,7 @@ describe("9830 — as cercas da tabela", () => {
   });
 });
 
-describe("9830 — o evento de pagamento é do servidor", () => {
+describe("9837 — o evento de pagamento é do servidor", () => {
   const emite = `select public.emit_event('pagamento.pago', 'contact', '${CONTATO}', '{}'::jsonb, '{}'::jsonb, '${GOV_ORG}');`;
 
   it("a sessão é recusada; o servidor emite", () => {
