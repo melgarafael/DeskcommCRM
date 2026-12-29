@@ -1779,6 +1779,7 @@ quebra do motivo de perda em Desempenho (`PerdasPanel`, sem unit); aparelho real
 | Gerar de novo devolve o MESMO link: antes do aviso do provedor, pelo link vivo; depois, com o checkout limpo, pela fatura aberta (o 409 `pagamento_em_andamento` do núcleo vira 200 para o dono). Um cliente, uma assinatura, um audit | idem | **PASS no CI** (run 38745261432, `d2007b561`) |
 | A empresa entra e vê o mesmo link em "Pagar agora", sem "Assinar"; o "Assinar" dela, chamado direto, devolve 409 com o mesmo link e nenhuma 2ª assinatura. A org do dono não ganha cliente nem assinatura | idem | **PASS no CI** (run 38745261432, `d2007b561`) |
 | A org vem do path (todo filtro com o tenant; `organization_id` no corpo → 400); e-mail do admin, não do dono; audit do dono; fatura aberta → 200; isenta → 404 com a frase do dono; módulo desligado e id inválido → 404 `not_found` ("Not found", sem a frase); `empresa_sem_email` só quando o cliente vai ser criado | `app/api/v1/admin/tenants/[id]/assinatura/checkout/route.test.ts` | unit |
+| Empresa de plano sem teste grátis (#7208): o admin da plataforma cria com o e-mail do dono errado, corrige e reenvia em "Convite do dono"; o dono aceita e chega a `/cobranca/contratar`. A empresa segue suspensa, o convite antigo fica revogado, e depois do aceite o cartão some e a rota responde 409 | `tests/e2e/cobranca-link-pelo-dono.spec.ts` (2º caso) | a medir no CI |
 | O "Assinar" da empresa não mudou de contrato com a extração do núcleo | `app/api/v1/cobranca/assinatura/checkout/route.test.ts` (sem edição) | unit |
 | O admin mais antigo da empresa é o escolhido; sem admin com e-mail → nulo; leitura que falha lança | `lib/cobranca/emails.test.ts` | unit |
 
@@ -3621,6 +3622,17 @@ removida pelo fluxo de exclusão, após conferir zero histórico/vínculos; cana
 original permaneceu WORKING. Código gerado pelo transporte é coberto por teste
 de contrato; pareamento real por código ainda requer confirmação no celular.
 
+**O código que vence (2026-12-27).** Ele vale menos de 3 minutos, e ao vencer as duas telas culpavam
+a pessoa ou o servidor: "este número foi desvinculado" em Conexões (nenhum número tinha sido
+conectado) e "o serviço de WhatsApp não respondeu" no primeiro acesso. A expiração arquiva o intento
+(#3416), então o botão de gerar outro ainda batia num 409. Agora as duas dizem que o código venceu e
+oferecem outro ali mesmo, com o telefone já escrito. Prova pela tela em
+`tests/e2e/whatsapp-pareamento-por-codigo.spec.ts`; por componente em
+`tests/unit/codigo-vencido-oferece-outro.test.tsx`. Digitar o código num celular de verdade depois do
+vencimento: **não medido**.
+
+**Evidência:** `evidence/pareamento-por-codigo/codigo-vencido-oferece-outro.png`
+
 ## Redes sociais nativas — 2026-09-15
 
 - [P0] Conexões → Redes sociais: credencial/perfil, contas e conexão sem expor chave.
@@ -4679,7 +4691,7 @@ para provar o isolamento.
 de longa duração na F2. Revogar na tela de tokens desativa a ativação daquela organização: para voltar,
 quem administra a organização ativa o módulo de novo, de propósito.
 
-**Não provado.** Nenhum caso acima foi executado num navegador; que o módulo real (fora do laboratório) consiga
+**Não provado.** Fora J72.15, nenhum caso acima foi executado num navegador; que o módulo real (fora do laboratório) consiga
 assinar e buscar; a concorrência entre buscas só é provada pelos invariantes de banco, nunca por uma
 jornada em tela; e que a autoridade do token seja limitada por área (isso é da F3, e o token da F2 só
 tem `mcp:read`).
@@ -4740,6 +4752,8 @@ Cobertura hoje, só por escrita (não executada): `lib/extensions/modulos-na-tel
 `app/actions/modulo/moduloParaOPainel.test.ts`, `tests/unit/navegacao-modulos.test.ts`,
 `components/shell/CommandPalette.modulo.test.tsx` (`pnpm test:unit`, CI `verify`) e a cerca
 `tests/unit/modulo-quadro-so-pela-ponte.test.ts`. Nenhuma delas abre a tela do CRM num navegador.
+A exceção é J72.15, executada com um serviço de exemplo em outra origem
+(`tests/e2e/modulo-recebe-cores.spec.ts`, evidência em `evidence/modulo-recebe-cores/`).
 
 Estado: **não executada.** Esta entrega escreve a jornada; nada foi rodado nesta máquina, e o veredito é o CI do PR interno.
 
@@ -4762,9 +4776,10 @@ sirva `/embed`, uma pessoa `viewer`, uma `admin`, e duas organizações.
 | J72.12 | Painel lateral | P1 | O botão no topo abre o painel com o mesmo quadro; um módulo por vez; `Esc` fecha; com um só módulo o botão abre direto; com vários abre a escolha; sem módulo o botão não existe | **CI** (unit) escrito; **NÃO EXECUTADO** |
 | J72.13 | Painel em tela estreita | P2 | Abaixo de 768 px abrir leva à página `/app/m/<slug>`, sem painel | **CI** (unit, consulta de largura simulada) escrito; **NÃO EXECUTADO** |
 | J72.14 | Módulo que o painel não conhece | P1 | A ação `moduloParaOPainel` com slug de outra organização ou inexistente devolve nada; o painel mostra o aviso | **CI** (unit) escrito; **NÃO EXECUTADO** |
+| J72.15 | O módulo acompanha as cores do CRM | P1 | Um módulo que pediu as cores mostra as da aparência aplicada, no claro e no escuro, e muda na hora quando a pessoa troca o tema ou a empresa troca a aparência. Um módulo que não pediu recebe só as mensagens de antes | **CI** (e2e `modulo-recebe-cores.spec.ts` e unit) |
 
 **Comportamento declarado.** O CRM é dono da moldura; o módulo é dono do conteúdo, numa origem diferente
-da do CRM. Só passam seis mensagens combinadas, e só da origem e da janela certas. O painel lateral não
+da do CRM. Só passam oito mensagens combinadas, e só da origem e da janela certas. O painel lateral não
 abre o CRM dentro do CRM: pede o módulo pelo slug a uma Server Action (`moduloParaOPainel`), que confere
 sessão, organização e papel e devolve só aquele módulo, e desenha o mesmo quadro da página. Nenhum header
 de segurança do CRM foi alterado.
@@ -5065,3 +5080,24 @@ do formulário). E a publicação confere, no servidor, que o rascunho ainda é 
 **Provado pela tela** no build de produção, sobre um banco aplicado do `baseline.sql` (prova no PR #6968): J82.1, J82.2, J82.3 e J82.4,
 a caixa em 1280 px e em 375 px, item arquivado ou apagado que saiu do rascunho aparecendo pelo nome, e a J82.5 com um token de aplicativo
 real (um aviso só para vários salvamentos). A spec passa no head e falha na `main`. **Não provado:** lista longa de mudanças.
+
+## J83 — Passagens para uma pessoa: a mesma conta em Uso, Evolução e Atrito `[P1]` (2026-12-24)
+
+PR #7010. Telas: Agente de IA › Uso e orçamento, Evolução da IA e Desempenho › Atrito. Provada pela tela em 2026-12-24, na
+bancada, com `next build` e `next start` sobre um banco vazio do `supabase/baseline.sql`, sem chave de IA nem de e-mail. Cabeça
+provada: `077e4c75ea`. Os textos do aviso, a nota do J83.6
+e o cartão da Evolução no celular mudaram depois e passaram por uma segunda prova pela tela, em `02052fa234`, que também
+aplicou o baseline novo sobre um banco da versão anterior com dados.
+
+| Caso | O quê | Prioridade | Esperado | Hoje |
+|---|---|---|---|---|
+| J83.1 | O mesmo período nas três telas, todo depois do início do registro | P1 | As duas taxas e o total saem da mesma conta | **provado pela tela**: Uso `7.50%`, Evolução `7,5 a cada 100`, Atrito `15` (15 passagens em 200 mensagens) · `tests/invariants/passagens-conta-unica.test.ts` |
+| J83.2 | O registro começou no meio do período | P1 | Uso e Evolução: traço e a data a partir da qual escolher. Atrito: o total e desde quando conta. Trocar o "De" para a data do aviso faz a taxa aparecer | **provado pela tela** · `tests/unit/uso-de-ia-aviso-de-passagens.test.tsx`, `tests/unit/evolucao-avisa-fontes-incompletas.test.tsx` |
+| J83.3 | O período começa no dia em que o registro começou | P2 | O número com "Contado desde…" nas três telas | **provado pela tela** · `lib/metrics/aviso-do-registro-de-passagens.test.ts` |
+| J83.4 | O período inteiro é anterior ao registro | P1 | Traço nas três telas, nunca 0, com o aviso | **provado pela tela** · os mesmos testes e `tests/unit/atrito-par-eficiencia-dano.test.ts` |
+| J83.5 | Empresa nova, sem passagem nenhuma | P1 | 0 nas três telas, sem aviso | **provado pela tela**, com e sem mensagens recebidas |
+| J83.6 | Atendente com visão restrita abre o Atrito | P1 | Conta só as passagens que pode ver, e a nota diz isso; a gerente não vê a nota | **número provado pela tela** (6 ou 9 para a atendente, 15 para a gerente); a nota só para a atendente, também pela tela: `app/api/v1/metrics/atrito/route.test.ts` |
+| J83.7 | Um só dia de dado no gráfico de Uso | P2 | Um ponto visível | **provado pela tela** · `components/ai/UsageChart.passagens.test.tsx` |
+| J83.8 | As telas em 390 px, em português, espanhol e inglês | P1 | Nada cortado nem sobreposto | **provado com defeito, já corrigido**: em 390 px o campo "Até" da Evolução saía do cartão e da tela (já era assim na main). Agora ele desce para a linha de baixo: **provado pela tela** em 360 e 390 px |
+
+**Não provado:** francês e uma passagem feita por um agente de IA real (as do cenário foram semeadas por SQL).

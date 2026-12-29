@@ -19,6 +19,7 @@ import { describe, expect, it } from "vitest";
 import { render, within } from "@testing-library/react";
 
 import { badgeVariants } from "@/components/ui/badge";
+import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 import { cn } from "@/lib/utils";
 import { valoresDoCheckNoBaseline } from "@/tests/helpers/baseline-check";
 import type { TenantCounts, TenantOrganization } from "@/hooks/useTenantDetail";
@@ -153,5 +154,35 @@ describe("TenantOverview — status da Nuvemshop", () => {
     expect(badge).toHaveTextContent("quota_exceeded");
     expect(STATUS_NO_BANCO).not.toContain("quota_exceeded");
     expect(badge.className).not.toBe(classeDaVariante("success"));
+  });
+});
+
+describe("TenantOverview — formato dos números por idioma", () => {
+  it("em inglês, formata volumes e invocações de IA no padrão inglês", () => {
+    const { container } = render(
+      <IdiomaProvider locale="en">
+        <TenantOverview
+          organization={ORG}
+          counts={{ ...COUNTS, messages_count: 1234, ai_invocations_30d: 5678 }}
+          integrations={{ nuvemshop_status: null, nuvemshop_connected_at: null }}
+        />
+      </IdiomaProvider>,
+    );
+    expect(within(container).getByText("1,234")).toBeInTheDocument();
+    expect(within(container).getByText("5,678")).toBeInTheDocument();
+  });
+
+  it("em português, mantém volumes e invocações de IA no padrão brasileiro", () => {
+    const { container } = render(
+      <IdiomaProvider locale="pt-BR">
+        <TenantOverview
+          organization={ORG}
+          counts={{ ...COUNTS, messages_count: 1234, ai_invocations_30d: 5678 }}
+          integrations={{ nuvemshop_status: null, nuvemshop_connected_at: null }}
+        />
+      </IdiomaProvider>,
+    );
+    expect(within(container).getByText("1.234")).toBeInTheDocument();
+    expect(within(container).getByText("5.678")).toBeInTheDocument();
   });
 });

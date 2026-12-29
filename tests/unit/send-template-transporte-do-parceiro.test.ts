@@ -69,6 +69,9 @@ describe("modelo com transporte do parceiro", () => {
     const [url, init] = fetchSpy.mock.calls[0]!;
     expect(url).toBe("https://cloud.example.test/v1/PN/messages");
     expect((init?.headers as Record<string, string>).Authorization).toBe("Bearer sk_live_parceiro");
+    // Transporte de parceiro nunca recebe o campo de conta da Meta (#7110).
+    const corpo = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    expect(corpo).not.toHaveProperty("messaging_account_id");
     expect(filtros).toContainEqual(["channel_session_id", "sess-1"]);
   });
 

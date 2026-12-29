@@ -141,3 +141,83 @@ describe("organização criada leva acesso e convite seguro", () => {
       if (select count(*) from public.organizations where slug in ('invariante-0218','outra-0218')) <> 1 then raise exception 'tenant leak'; end if;
     end $$;`));
 });
+
+/**
+ * O DONO CONVIDADO ENTRA ANTES DO PRIMEIRO PAGAMENTO (#7208).
+ *
+ * Plano com `trial_dias = 0`: a empresa nasce suspensa por cobrança, e quem paga é o dono, que
+ * ainda é só um convite. O aceite exigia empresa ativa, então ninguém chegava à tela de pagar.
+ * A exceção é estreita: só `admin`, só suspensão por cobrança, só antes do primeiro pagamento
+ * (a regra de `primeiroPagamentoPendente`, lib/cobranca/contratacao.ts).
+ */
+describe("aceite na empresa suspensa", () => {
+  const plano = "f2180000-0000-4000-8000-0000000000b0";
+  const aceite = (papel: string) =>
+    `public.fn_accept_team_invite('${guest}',org,'${papel}','${actor}',now()-interval '1 minute',now()-interval '1 minute','{"preset":"completa"}'::jsonb)`;
+
+  /** Cria a empresa pelo caminho real, com o plano sem teste grátis, e roda `corpo` com `org`. */
+  const naEmpresaSemTeste = (corpo: string) => prove(`
+    insert into public.platform_config(chave,valor) values ('MODULO_COBRANCA','ligado')
+      on conflict (chave) do update set valor = excluded.valor;
+    insert into public.cobranca_planos(id,nome,preco_cents,intervalo,trial_dias) values ('${plano}','Sem teste',4990,'mes',0);
+    do $$ declare r jsonb; org uuid; begin
+      r := public.fn_create_tenant_with_owner('${actor}','${key}',
+        ${body} || jsonb_build_object('plano_id','${plano}','owner_email','guest-0218@invariant.test'),'abcd');
+      org := (r->>'id')::uuid;
+      if not exists(select 1 from public.organizations where id=org and status='suspended' and suspended_kind='cobranca')
+        then raise exception 'fixture: a empresa devia nascer suspensa por cobranca'; end if;
+      ${corpo}
+    end $$;`);
+
+  /** A recusa sai com o motivo esperado e não deixa vínculo. */
+  const recusa = (papel: string, motivo: string) => `
+      begin
+        perform ${aceite(papel)};
+        raise exception 'ACEITOU: %', '${papel}';
+      exception when insufficient_privilege then
+        if sqlerrm <> '${motivo}' then raise exception 'motivo errado: %', sqlerrm; end if;
+      end;
+      if exists(select 1 from public.user_organizations where organization_id=org and user_id='${guest}' and revoked_at is null)
+        then raise exception 'a recusa deixou vinculo'; end if;`;
+
+  it("o dono aceita antes do primeiro pagamento, o provisório sai e a empresa segue suspensa", () => naEmpresaSemTeste(`
+      r := ${aceite("admin")};
+      if not (r->>'changed')::boolean then raise exception 'nao gravou'; end if;
+      if (select count(*) from public.user_organizations where organization_id=org and user_id='${guest}' and role='admin' and accepted_at is not null and revoked_at is null) <> 1
+        then raise exception 'o dono nao assumiu'; end if;
+      if exists(select 1 from public.user_organizations where organization_id=org and user_id='${actor}')
+        then raise exception 'o provisorio ficou'; end if;
+      if public.fn_org_operante(org) then raise exception 'o aceite liberou o CRM sem pagamento'; end if;
+      r := ${aceite("admin")};
+      if (r->>'changed')::boolean then raise exception 'replay gravou de novo'; end if;`));
+
+  it("papel que não é o do dono continua recusado", () => naEmpresaSemTeste(
+    ["viewer", "agent", "manager"].map((papel) => recusa(papel, "organization_suspended")).join("\n")));
+
+  it("suspensão administrativa, inclusive com o tipo nulo, continua recusada", () => naEmpresaSemTeste(`
+      update public.organizations set suspended_kind='administrativa' where id=org;
+      ${recusa("admin", "organization_suspended")}
+      update public.organizations set suspended_kind=null where id=org;
+      ${recusa("admin", "organization_suspended")}`));
+
+  it("empresa que já pagou e parou continua recusada", () => naEmpresaSemTeste(`
+      update public.cobranca_assinaturas set periodo_pago_desde=now()-interval '40 days', estado='em_atraso' where organization_id=org;
+      ${recusa("admin", "organization_suspended")}
+      update public.cobranca_assinaturas set periodo_pago_desde=null, pagamento_inicial_pendente=false where organization_id=org;
+      ${recusa("admin", "organization_suspended")}
+      update public.cobranca_assinaturas set pagamento_inicial_pendente=true, estado='ativa' where organization_id=org;
+      ${recusa("admin", "organization_suspended")}
+      delete from public.cobranca_assinaturas where organization_id=org;
+      ${recusa("admin", "organization_suspended")}`));
+
+  it("convite anterior à revogação continua 'revogado', e não 'empresa suspensa'", () => naEmpresaSemTeste(`
+      perform ${aceite("admin")};
+      update public.user_organizations set revoked_at=now() where organization_id=org and user_id='${guest}';
+      ${recusa("admin", "invite_revoked")}
+      update public.organizations set suspended_kind='administrativa' where id=org;
+      ${recusa("admin", "invite_revoked")}`));
+
+  it("empresa anonimizada não é 'suspensa': continua indisponível", () => naEmpresaSemTeste(`
+      update public.organizations set status='redacted' where id=org;
+      ${recusa("admin", "organization_unavailable")}`));
+});
