@@ -766,6 +766,48 @@ describe("espanhol — o ambíguo, que não existia", () => {
   });
 });
 
+/**
+ * "não me escreva" sem o "mais" só bloqueia quando ABRE a mensagem (#7286).
+ *
+ * Com algo antes (hora, lugar, condição, ou alguém contando o que outro
+ * disse), o pedido pode ser só por agora. Antes do ajuste, as frases de
+ * baixo gravavam `is_blocked`, e o contato ficava calado até alguém da
+ * equipe desbloquear. Agora o agente para e chama uma pessoa.
+ */
+describe("o pedido para não escrever no meio da frase escala, e não bloqueia (#7286)", () => {
+  it.each([
+    "hoje não me escreva",
+    "agora não me escreva",
+    "estou dirigindo, agora não me escreva",
+    "estou no trabalho, não me escreva",
+    "antes das 9h não me escreva",
+    "se não tiver estoque, não me escreva",
+    "esta semana não me mandem mensagem",
+    "quero que o robô só responda, não quero que escreva",
+    "hasta el lunes no me escriban",
+    "estoy manejando, no me escribas",
+    "si no tienen stock no me escriban",
+    "de noche no me escriban",
+    "en el trabajo no me escriban",
+    "o cliente respondeu no me escriban",
+  ])("escala sem bloquear: %s", (texto) => {
+    expect(ehPedidoDeOptOut(texto)).toBe(false);
+    expect(ehOptOutProvavel(texto)).toBe(true);
+  });
+
+  it.each([
+    "no me escriban, gracias",
+    "não me escreva, obrigado",
+    "não me escreva por favor",
+    "Oi, não me escreva",
+    "¡No me escriban!",
+    // Não abre a mensagem, mas tem o "más": já bloqueava na `main` por outra regra.
+    "quiero que no me escriban más",
+  ])("abre a mensagem, ou tem o «mais», e bloqueia: %s", (texto) => {
+    expect(ehPedidoDeOptOut(texto)).toBe(true);
+  });
+});
+
 describe("ehPedidoDeOptOut — pedido INEQUÍVOCO, o que autoriza bloquear", () => {
   it.each(PEDE_PARA_SAIR)("respeita o pedido: %s", (texto) => {
     expect(ehPedidoDeOptOut(texto), `deveria ter reconhecido "${texto}"`).toBe(true);
