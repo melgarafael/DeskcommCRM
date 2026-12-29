@@ -10,6 +10,7 @@
  * lista do widget na Cloudflare: o segredo daqui só valida token emitido por ele.
  */
 import { env } from "@/lib/env";
+import { logger } from "@/lib/logger";
 
 const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 const TEMPO_LIMITE_MS = 5000;
@@ -45,10 +46,20 @@ export async function verificarHumano(
       body: new URLSearchParams({ secret: segredo, response: token }),
       signal: AbortSignal.timeout(TEMPO_LIMITE_MS),
     });
-    if (!resp.ok) return false;
+    if (!resp.ok) {
+      // Segredo inválido e serviço fora do ar caem aqui: sem a linha, quem opera só vê todo
+      // visitante barrado. `success: false` (desafio recusado) não loga, para não virar log por robô.
+      logger.warn("webchat: verificação humana respondeu erro; o visitante foi recusado", {
+        status: resp.status,
+      });
+      return false;
+    }
     const dados = (await resp.json()) as { success?: unknown; action?: unknown } | null;
     return dados?.success === true && dados.action === ACAO_DO_CHAT;
-  } catch {
+  } catch (erro) {
+    logger.warn("webchat: verificação humana não respondeu; o visitante foi recusado", {
+      erro: erro instanceof Error ? erro.name : "desconhecido",
+    });
     return false;
   }
 }

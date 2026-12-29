@@ -118,9 +118,10 @@ export async function POST(req: Request) {
     // Antes de tudo: trocar de visitante (sessão nova) não troca de IP.
     const comTetos = limitesDiariosLigados();
     const ip = ipDoCliente(req.headers);
-    if (comTetos) {
+    // Sem IP conhecido não conta por IP: um balde "sem-ip" juntaria visitantes de todos os chats.
+    if (comTetos && ip !== null) {
       const tetoIp = await checkRateLimit(
-        `webchat:mensagens:ip:${ip ?? "sem-ip"}`,
+        `webchat:mensagens:ip:${ip}`,
         LIMITE_POR_IP,
         JANELA_SEGUNDOS,
       );

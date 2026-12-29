@@ -28,6 +28,7 @@ const h = vi.hoisted(() => ({
   logErro: vi.fn(),
   chaveDaVerificacao: null as string | null,
   limitesDiarios: false,
+  ip: "203.0.113.7" as string | null,
   verificarHumano: vi.fn(async (_token: string) => false),
 }));
 
@@ -55,7 +56,7 @@ vi.mock("@/lib/env", () => ({
 }));
 vi.mock("@/lib/webhooks/url-publica", () => ({ enderecoDaPropriaMaquina: () => false }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => h.banco }));
-vi.mock("@/lib/http/ip-do-cliente", () => ({ ipDoCliente: () => "203.0.113.7" }));
+vi.mock("@/lib/http/ip-do-cliente", () => ({ ipDoCliente: () => h.ip }));
 vi.mock("@/lib/channels/webchat/modulo", () => ({ chatNoSiteLigado: async () => h.moduloLigado }));
 vi.mock("@/lib/channels/webchat/atendimento", () => ({
   carregarAtendimento: (...args: unknown[]) => h.atendimento(...args),
@@ -296,6 +297,7 @@ describe("POST /api/v1/webchat/sessao", () => {
 describe("mensagens: proteção contra robô", () => {
   afterEach(() => {
     h.limitesDiarios = false;
+    h.ip = "203.0.113.7";
   });
   beforeEach(() => {
     h.contador.clear();
@@ -319,6 +321,19 @@ describe("mensagens: proteção contra robô", () => {
     }
     expect((await enviar(tokenDeVisitante(new Date(), CS, randomUUID()))).status).toBe(429);
     expect(h.ingerir).toHaveBeenCalledTimes(60);
+  });
+
+  it("sem IP conhecido, o teto de 60 por minuto por IP não roda: estranhos não dividem um balde", async () => {
+    // Controle positivo: com IP, o balde do minuto por IP é contado.
+    await enviar(tokenDeVisitante(new Date(), CS, randomUUID()));
+    expect(h.contador.get("webchat:mensagens:ip:203.0.113.7")).toBe(1);
+
+    h.contador.clear();
+    h.ip = null;
+    for (let i = 0; i < 61; i++) {
+      expect((await enviar(tokenDeVisitante(new Date(), CS, randomUUID()))).status).toBe(201);
+    }
+    expect([...h.contador.keys()].some((k) => k.startsWith("webchat:mensagens:ip:"))).toBe(false);
   });
 
   it("sem WEBCHAT_LIMITES_DIARIOS, nenhum teto por IP nem do dia vale: o chat fica como era", async () => {
