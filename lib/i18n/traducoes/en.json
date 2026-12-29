@@ -3774,6 +3774,7 @@
   "O WhatsApp não confirmou o envio a tempo. Pode ser que a mensagem tenha chegado.": "WhatsApp didn't confirm the send in time. The message may have arrived.",
   "O WhatsApp devolveu um erro para esta mensagem depois de aceitá-la. Pode ser que ela tenha chegado; confira na conversa antes de reenviar.": "WhatsApp returned an error for this message after accepting it. It may have arrived; check the conversation before sending again.",
   "Este número está desativado. Reative em Conexões para enviar.": "This number is turned off. Turn it back on in Connections to send.",
+  "Este canal não aceita iniciar conversas por telefone. Conecte um número ou aguarde uma mensagem do contato neste canal.": "This channel cannot start a conversation by phone number. Connect a number or wait for the contact to message you on this channel.",
   "Este número não tem WhatsApp.": "This number doesn't have WhatsApp.",
   "A janela de 24 horas fechou. Envie um modelo aprovado ou aguarde o cliente escrever.": "The 24-hour window has closed. Send an approved template or wait for the customer to write.",
   "Esta mensagem não pode ser reenviada.": "This message can't be sent again.",
