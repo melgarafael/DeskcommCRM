@@ -17,9 +17,16 @@ export interface FieldMap {
   name?: string[];
   phone?: string[];
   email?: string[];
+  /**
+   * O(s) campo(s) do formulário que trazem a resposta de consentimento (#6607).
+   * Diferente de nome/telefone/e-mail, não há default: um envio genérico não
+   * pergunta autorização a ninguém, e adivinhar por nome de campo seria
+   * inventar uma pergunta que o formulário talvez não faça.
+   */
+  consent?: string[];
 }
 
-const DEFAULT_FIELD_MAP: Required<FieldMap> = {
+const DEFAULT_FIELD_MAP: Required<Omit<FieldMap, "consent">> = {
   name: ["name", "nome", "full_name", "fullname"],
   phone: ["phone", "telefone", "whatsapp", "celular", "phone_number", "tel"],
   email: ["email", "e-mail", "mail"],
@@ -164,11 +171,53 @@ function firstMatch(payload: Record<string, unknown>, aliases: string[]): { key:
   return null;
 }
 
+/**
+ * Respostas de consentimento reconhecidas (#6607).
+ *
+ * Só o que a pessoa respondeu por escrito conta; silêncio, campo ausente ou
+ * texto não reconhecido continuam "nada afirmado". `1` e `on` são o que um
+ * checkbox HTML manda quando não há valor próprio — o mesmo sinal que
+ * `yes`/`true`/`sim`; `0` e `off` são o mesmo sinal para o "não".
+ */
+const RESPOSTA_AFIRMATIVA = /^(1|on|yes|true|sim|aceito|autorizo|concordo)\b/i;
+const RESPOSTA_NEGATIVA = /^(0|off|no|false|n[aã]o|recuso|discordo)\b/i;
+
+export type RespostaDeConsentimento = "concedido" | "recusado";
+
+/**
+ * O que o formulário deste envio responde sobre consentimento? (#6607)
+ *
+ * Lê os campos indicados em `field_map.consent` (lista de nomes de campo, na
+ * mesma convenção de `name`/`phone`/`email`) e devolve a primeira resposta
+ * reconhecida. Sem `field_map.consent`, com o campo ausente ou com um texto
+ * que não é nem "sim" nem "não", devolve `null`: este envio não afirma nada.
+ *
+ * Puro, sem I/O: quem decide o que gravar em `contacts.consent` é a rota.
+ */
+export function respostaDeConsentimentoNoEnvio(
+  payload: Record<string, unknown>,
+  fieldMap: FieldMap = {},
+): RespostaDeConsentimento | null {
+  const lowered = new Map(Object.keys(payload).map((k) => [k.toLowerCase(), k]));
+  for (const alias of fieldMap.consent ?? []) {
+    const key = lowered.get(alias.toLowerCase());
+    if (key === undefined) continue;
+    const valor = payload[key];
+    if (valor === true) return "concedido";
+    if (valor === false) return "recusado";
+    if (typeof valor !== "string") continue;
+    const texto = valor.trim();
+    if (RESPOSTA_AFIRMATIVA.test(texto)) return "concedido";
+    if (RESPOSTA_NEGATIVA.test(texto)) return "recusado";
+  }
+  return null;
+}
+
 export function mapInboundPayload(
   payload: Record<string, unknown>,
   fieldMap: FieldMap = {},
 ): MappedLead {
-  const map: Required<FieldMap> = {
+  const map: Required<Omit<FieldMap, "consent">> = {
     name: [...(fieldMap.name ?? []), ...DEFAULT_FIELD_MAP.name],
     phone: [...(fieldMap.phone ?? []), ...DEFAULT_FIELD_MAP.phone],
     email: [...(fieldMap.email ?? []), ...DEFAULT_FIELD_MAP.email],

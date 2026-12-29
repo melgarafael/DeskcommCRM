@@ -28,7 +28,10 @@ const h = vi.hoisted(() => ({
 vi.mock("@/lib/waha/client", () => ({
   getWahaClient: () => ({ sendStatusImage: h.sendStatusImage }),
 }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
+vi.mock("@/lib/supabase/admin", async () => {
+  const { bancoDoServidor } = await import("@/tests/helpers/banco-falso-do-status");
+  return { createAdminClient: () => bancoDoServidor() };
+});
 vi.mock("@/lib/messaging/ritmo-do-envio-por-token", async (original) => {
   const real = await original<typeof Ritmo>();
   const deps: Ritmo.DepsDoRitmo = {
