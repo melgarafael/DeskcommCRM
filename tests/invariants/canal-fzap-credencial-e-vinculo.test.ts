@@ -1,9 +1,10 @@
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { GOV_ADMIN, GOV_ORG, lastLine, seedGov, sql } from "./gov-helpers";
+import { GOV_ADMIN, GOV_ORG, lastLine, seedGov, sql, writeCountAs } from "./gov-helpers";
 import { motivoDoErro } from "./psql-transporte";
 
 const FZAP = "f9793000-0000-4000-8000-000000000001";
+const FZAP_B = "f9793000-0000-4000-8000-000000000002";
 const ORG_B = "f9793000-0000-4000-8000-0000000000b1";
 const RECUSA = "canal_ligacao_ao_provedor_e_do_servidor";
 
@@ -56,6 +57,13 @@ beforeAll(() => {
   sql(`
     insert into public.organizations (id, slug, legal_name, display_name)
       values ('${ORG_B}', 'fzap-9793-b', 'FZAP 9793 B', 'FZAP 9793 B') on conflict do nothing;
+    do $b$ begin
+      insert into public.channel_sessions
+        (id, organization_id, provider, fzap_instance_id, fzap_token_encrypted, fzap_base_url,
+         fzap_webhook_id, webhook_secret_encrypted, webhook_path_token, phone_number, display_name)
+      values ('${FZAP_B}', '${ORG_B}', 'fzap', 'inst-b', '\\x01'::bytea, 'https://fzap-b.example.com',
+              'wh-b', '\\x00'::bytea, 'tok-fzap-9793-b', '+5511999990009', 'FZAP B teste');
+    exception when unique_violation then null; end $b$;
   `);
 });
 
@@ -94,6 +102,45 @@ describe("9793: credenciais FZAP são do servidor e o vínculo ativo é único",
         rollback;`),
     );
     expect(erroLeitura).toMatch(/permission denied|42501/);
+  });
+
+  it("⭐ admin da organização A não enxerga nem altera a sessão FZAP da organização B (RLS cross-tenant)", () => {
+    const leitura = sql(`
+      begin;
+      set local role authenticated;
+      select set_config('request.jwt.claims', '{"sub":"${GOV_ADMIN}","role":"authenticated"}', true) is not null;
+      select count(*) from public.channel_sessions where id = '${FZAP_B}';
+      rollback;`);
+    const linhas = leitura
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => /^\d+$/.test(l));
+    expect(linhas.at(-1), "org A enxergou a sessão da org B").toBe("0");
+
+    const alteradas = writeCountAs(
+      GOV_ADMIN,
+      `update public.channel_sessions set display_name = 'hackeado' where id = '${FZAP_B}'`,
+    );
+    expect(alteradas, "org A alterou a sessão da org B").toBe(0);
+    expect(
+      lastLine(sql(`select display_name from public.channel_sessions where id = '${FZAP_B}';`)),
+    ).toBe("FZAP B teste");
+  });
+
+  it("⭐ authenticated lê as colunas não secretas da própria sessão FZAP (grant da 9793) sem ler o token", () => {
+    const leitura = sql(`
+      begin;
+      ${linhaValida};
+      set local role authenticated;
+      select set_config('request.jwt.claims', '{"sub":"${GOV_ADMIN}","role":"authenticated"}', true) is not null;
+      select fzap_instance_id || '|' || fzap_base_url || '|' || fzap_webhook_id
+        from public.channel_sessions where id = '${FZAP}';
+      rollback;`);
+    const saida = leitura
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0 && l !== "ROLLBACK" && l !== "t");
+    expect(saida.at(-1)).toBe("inst-1|https://fzap.example.com|wh-1");
   });
 
   it("⭐ sessão fzap sem token cifrado ou sem base URL é recusada pelo CHECK", () => {
