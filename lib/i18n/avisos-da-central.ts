@@ -20,6 +20,9 @@ export const AVISO_DE_RASCUNHO_POR_APLICATIVO = {
 } as const;
 
 export const TEXTOS_AVISOS_DA_CENTRAL = {
+  "Uma mensagem ficou sem confirmação de envio": { es: "Un mensaje quedó sin confirmación de envío" },
+  "{n} mensagens ficaram sem confirmação de envio": { es: "{n} mensajes quedaron sin confirmación de envío" },
+  "O canal não confirmou o envio, e a mensagem pode ter chegado ou não. Nada foi reenviado, para o cliente não receber duas vezes. Abra a conversa, confira no WhatsApp e envie de novo só se for preciso.": { es: "El canal no confirmó el envío, y el mensaje puede haber llegado o no. No se reenvió nada, para que el cliente no lo reciba dos veces. Abre la conversación, revisa en WhatsApp y vuelve a enviarlo solo si hace falta." },
   [AVISO_DE_RASCUNHO_POR_APLICATIVO.titulo]: { es: "Una aplicación conectada preparó un borrador del agente «{nome}»" },
   [AVISO_DE_RASCUNHO_POR_APLICATIVO.corpo]: { es: "Una aplicación conectada a esta cuenta guardó un borrador del agente «{nome}». Nada salió al aire: abre el agente, revisa qué cambió y publícalo si estás de acuerdo." },
   "Este canal está em modo de teste — a IA não responde ninguém": { es: "Este canal está en modo de prueba — la IA no le responde a nadie" },
