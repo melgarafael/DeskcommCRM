@@ -72,6 +72,7 @@ export const ALVO_DE_FUNIL: Record<string, AlvoDeFunil> = {
   // #1506 F3 — vincular uma pessoa ao negócio é mexer no card: o funil sai do
   // `lead_id` informado, como em `crm_update_lead`.
   crm_link_contact_to_lead: "funil_vem_do_lead",
+  crm_add_lead_note: "funil_vem_do_lead",
   crm_move_lead_stage: "funil_vem_do_lead",
   // Encerrar é a escrita de MAIOR dano do inventário e não aparece na frase
   // "mover card": dá o negócio por ganho ou perdido, tira do radar e das

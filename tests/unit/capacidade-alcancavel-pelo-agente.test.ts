@@ -88,6 +88,11 @@ const ESCRITA_QUE_E_TRABALHO_DE_ATENDENTE: ReadonlyArray<string> = [
   // da rota, e menor que o de editar o card: a ferramenta mexe em UMA linha de
   // `crm_lead_links` (com papel), não no negócio nem no contato principal.
   "crm_link_contact_to_lead",
+  // Não há rota só de anotação do negócio. Acrescenta uma linha `note` à mesma
+  // timeline que `crm_update_lead` e `crm_move_lead_stage` (as duas `agent`) já
+  // escrevem, e pode menos que elas: não muda o card. A nota interna da
+  // conversa (`app/api/v1/conversations/[id]/notes/`) também exige `agent`.
+  "crm_add_lead_note",
   // `app/api/v1/messages/` — exige `agent`. Responder cliente é o trabalho do dia.
   "crm_send_whatsapp_message",
   // #5836 — `app/api/v1/conversations/[id]/media/` (POST) exige `agent` com o
