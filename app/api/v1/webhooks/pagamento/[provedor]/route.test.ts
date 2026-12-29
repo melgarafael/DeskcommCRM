@@ -14,7 +14,9 @@ const h = vi.hoisted(() => ({
   erro: vi.fn(),
   banco: undefined as unknown as BancoFalso,
   auditorias: [] as Array<Record<string, unknown>>,
+  mono: vi.fn(),
 }));
+vi.mock("@/lib/pagamentos/monobank-cobranca", () => ({ processarAvisoDaMono: h.mono }));
 vi.mock("@/lib/audit", () => ({
   audit: async (entrada: Record<string, unknown>) => {
     h.auditorias.push(entrada);
@@ -278,5 +280,50 @@ describe("webhook do pagamento do cliente final", () => {
     const r = await entregar({ corpo: JSON.stringify({ event_type: "paid", amount: 100 }) });
     expect(r.status).toBe(400);
     expect(escritas()).toEqual([]);
+  });
+});
+
+describe("aviso do monobank", () => {
+  const corpo = '{"invoiceId":"i","status":"success"}';
+  const aviso = () => entregar({ provedor: "monobank", corpo, headers: { "x-sign": "assinatura" } });
+
+  beforeEach(() => {
+    m.linha = pendente({ provedor: "monobank", moeda: "UAH" });
+  });
+
+  it("entrega os bytes do corpo e o X-Sign, e não usa a leitura da InfinitePay", async () => {
+    h.mono.mockResolvedValue({ efeito: "ignorado" });
+
+    expect((await aviso()).status).toBe(200);
+    const [, , bytes, xSign] = h.mono.mock.calls[0]!;
+    expect((bytes as Buffer).toString()).toBe(corpo);
+    expect(xSign).toBe("assinatura");
+    expect(escritas()).toEqual([]);
+  });
+
+  it.each([
+    ["assinatura_invalida", 401],
+    ["indisponivel", 500],
+  ])("%s responde %i", async (efeito, status) => {
+    h.mono.mockResolvedValue({ efeito });
+
+    expect((await aviso()).status).toBe(status);
+  });
+
+  it("sem o segredo da URL nem chega ao banco", async () => {
+    const r = await entregar({ provedor: "monobank", corpo, query: `?r=${REC}&t=errado` });
+
+    expect(r.status).toBe(401);
+    expect(h.mono).not.toHaveBeenCalled();
+  });
+
+  it("pagamento confirmado é auditado", async () => {
+    h.mono.mockResolvedValue({
+      efeito: "confirmacao",
+      resultado: { ok: true, efeito: "pago", recebimento: m.linha, movido: { moveu: true } },
+    });
+
+    expect((await aviso()).status).toBe(200);
+    expect(h.auditorias.filter((a) => a.action === "pagamento.confirmado")).toHaveLength(1);
   });
 });

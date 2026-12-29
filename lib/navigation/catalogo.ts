@@ -914,6 +914,17 @@ export const NAV_CATALOG = [
     modulo: "loja_integrada",
   },
   {
+    // Conta monobank do link de pagamento (empresa ucraniana). Porta de módulo mora em hub.
+    href: "/app/integrations/monobank",
+    label: "monobank",
+    description: "Conecte o monobank para gerar links de pagamento em hryvnias na conversa.",
+    icon: "CurrencyDollar",
+    group: "crm",
+    section: "O dia a dia da venda",
+    minRole: "admin",
+    modulo: "link_de_pagamento",
+  },
+  {
     href: "/app/integrations/yampi",
     label: "Yampi",
     description: "Conector nativo de checkout Yampi (pedidos, PIX pendente, rastreio e carrinho abandonado).",

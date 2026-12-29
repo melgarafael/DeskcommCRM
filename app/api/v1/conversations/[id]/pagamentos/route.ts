@@ -2,7 +2,13 @@
  * POST /api/v1/conversations/[id]/pagamentos — REGISTRAR um recebimento na
  * conversa e entregar o ENDEREÇO DE AVISO dele (issue #3509, degrau 1).
  *
- * ─── O que esta rota NÃO faz ────────────────────────────────────────────────
+ * ─── Empresa ucraniana (monobank) ───────────────────────────────────────────
+ *
+ * O meio de pagamento sai do país da organização. Para `UA` a rota CRIA o link
+ * no monobank, em UAH, e devolve `link_de_pagamento`; a URL do aviso vai direto
+ * ao banco e não volta na resposta. Enviar o link continua sendo da pessoa.
+ *
+ * ─── O que esta rota NÃO faz (InfinitePay) ──────────────────────────────────────────
  *
  * Não gera link, não chama provedor e não envia mensagem. Gerar o link é da
  * conta do dono no aplicativo do meio de pagamento, e enviar é sempre um clique
@@ -39,23 +45,41 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
 import { urlDoAviso } from "@/lib/pagamentos/assinatura";
+import { criarLinkDaMono, lerCredencialDaMono } from "@/lib/pagamentos/monobank-cobranca";
 import { registrarRecebimento } from "@/lib/pagamentos/registrar";
-import { PROVEDORES_DE_RECEBIMENTO, VALOR_MAXIMO_CENTS } from "@/lib/pagamentos/vocabulario";
+import { PROVEDORES_DE_RECEBIMENTO, VALOR_MAXIMO_CENTS, provedorDoPais } from "@/lib/pagamentos/vocabulario";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
 const corpoSchema = z.strictObject({
-  provedor: z.enum(PROVEDORES_DE_RECEBIMENTO),
+  /** Opcional: sai do país da organização; se vier, tem de ser o dela. */
+  provedor: z.enum(PROVEDORES_DE_RECEBIMENTO).optional(),
   /** Valor em CENTAVOS (o repo inteiro fala centavos). É o que o aviso tem de trazer. */
   valor_cents: z.number().int().positive().max(VALOR_MAXIMO_CENTS),
-  /** O único provedor (InfinitePay) só cobra em real; outra moeda é 400, não um link que nunca bate. */
-  moeda: z.enum(["BRL"]).optional(),
+  /** Cada provedor cobra numa moeda só; outra é 400, não um link que nunca bate. */
+  moeda: z.enum(["BRL", "UAH"]).optional(),
 });
 
 interface Contexto {
   params: Promise<{ id: string }>;
+}
+
+/** Há como gerar o link agora? O diálogo pergunta antes de oferecer o formulário. */
+export async function GET(_req: NextRequest, ctx: Contexto) {
+  const requestId = randomUUID();
+  const { id: conversationId } = await ctx.params;
+  const authz = await requireRole("agent", { requestId, resource: "pagamento_recebimentos" });
+  if (!authz.ok) return authz.response;
+  if (!z.string().uuid().safeParse(conversationId).success) {
+    return fail("validation_failed", "Conversa inválida.", 400, { requestId });
+  }
+  const admin = createAdminClient();
+  const disponivel =
+    (await moduloLigado(admin, "link_de_pagamento")) &&
+    (await lerCredencialDaMono(admin, authz.org.orgId)) !== null;
+  return ok({ disponivel }, { requestId });
 }
 
 export async function POST(req: NextRequest, ctx: Contexto) {
@@ -92,10 +116,25 @@ export async function POST(req: NextRequest, ctx: Contexto) {
   }
   const d = corpo.data;
 
+  const { data: empresa, error: erroDaEmpresa } = await admin
+    .from("organizations")
+    .select("country")
+    .eq("id", authz.org.orgId)
+    .maybeSingle();
+  if (erroDaEmpresa) {
+    return fail("internal_error", t("Não foi possível ler a empresa."), 500, { requestId });
+  }
+  const provedor = provedorDoPais((empresa as { country: string | null } | null)?.country);
+  const mono = provedor === "monobank";
+  const moeda = mono ? "UAH" : "BRL";
+  if ((d.provedor && d.provedor !== provedor) || (d.moeda && d.moeda !== moeda)) {
+    return fail("validation_failed", t("Pedido inválido."), 400, { requestId, details: { provedor, moeda } });
+  }
+
   // Antes de gravar: sem endereço público, o aviso nunca chegaria e o
   // recebimento ficaria pendente para sempre com cara de que vai confirmar.
   const base = env.NEXT_PUBLIC_APP_URL ?? "";
-  if (urlDoAviso(base, d.provedor, "00000000-0000-4000-8000-000000000000", "x") === null) {
+  if (urlDoAviso(base, provedor, "00000000-0000-4000-8000-000000000000", "x") === null) {
     return fail("unavailable", t("Esta instalação não tem um endereço público https para receber o aviso de pagamento."), 503, {
       requestId,
       details: { falta: "NEXT_PUBLIC_APP_URL" },
@@ -114,20 +153,36 @@ export async function POST(req: NextRequest, ctx: Contexto) {
   );
   if (foraDoAlcance) return foraDoAlcance;
 
+  if (mono && !(await lerCredencialDaMono(admin, authz.org.orgId))) {
+    return fail("unprocessable", t("Conecte o monobank antes de gerar o link de pagamento."), 422, { requestId });
+  }
+
   const r = await registrarRecebimento(admin, {
     organizationId: authz.org.orgId,
     conversationId,
-    provedor: d.provedor,
+    provedor,
     valorCents: d.valor_cents,
-    ...(d.moeda === undefined ? {} : { moeda: d.moeda }),
+    ...(mono ? { moeda } : d.moeda === undefined ? {} : { moeda: d.moeda }),
   });
 
   if (r.ok) {
+    const aviso = urlDoAviso(base, r.recebimento.provedor as typeof provedor, r.recebimento.id, r.token)!;
+    let entrega: { url_do_aviso: string } | { link_de_pagamento: string } = { url_do_aviso: aviso };
+    if (mono) {
+      const link = await criarLinkDaMono(admin, r.recebimento, aviso);
+      if (!link.ok) {
+        return fail("unavailable", t("O monobank não criou o link de pagamento. Confira o token e tente de novo."), 503, {
+          requestId,
+          details: { motivo: link.motivo },
+        });
+      }
+      entrega = { link_de_pagamento: link.link };
+    }
     logger.info("[pagamentos.registrar] recebimento registrado na conversa", {
       requestId,
       organization_id: authz.org.orgId,
       conversation_id: conversationId,
-      provedor: d.provedor,
+      provedor,
     });
     await audit({
       action: "pagamento.link_registrado",
@@ -138,7 +193,7 @@ export async function POST(req: NextRequest, ctx: Contexto) {
       requestId,
       metadata: {
         conversation_id: conversationId,
-        provedor: d.provedor,
+        provedor,
         valor_cents: r.recebimento.valor_cents,
         moeda: r.recebimento.moeda,
       },
@@ -150,8 +205,8 @@ export async function POST(req: NextRequest, ctx: Contexto) {
         valor_cents: r.recebimento.valor_cents,
         moeda: r.recebimento.moeda,
         lead_id: r.recebimento.lead_id,
-        // Mostrada uma vez: o segredo dela não fica no banco.
-        url_do_aviso: urlDoAviso(base, r.recebimento.provedor, r.recebimento.id, r.token),
+        // InfinitePay: a URL aparece uma vez (o segredo dela não fica no banco).
+        ...entrega,
       },
       { requestId, status: 201, headers: { "Cache-Control": "no-store" } },
     );
