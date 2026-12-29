@@ -18,6 +18,8 @@ import {
   ehRecusaDeEscrita,
 } from "@/lib/auth/recusa-de-escrita-de-admin";
 
+import { AssinaturaNaoOuveAudio } from "./AssinaturaNaoOuveAudio";
+
 /**
  * O PAINEL SIWC — o link, o campo de colagem, o aviso e o estado
  * da conta DESTE empresa.
@@ -149,6 +151,7 @@ export function PainelDeLoginCodex({
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
+        <AssinaturaNaoOuveAudio />
         <div className="space-y-1">
           <Label htmlFor="codex-link" className="text-base">
             {t("Link de acesso")}

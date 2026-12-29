@@ -51,10 +51,11 @@
  *   - aviso RESOLVIDO do mesmo termo não reabre dentro da janela: o assunto já
  *     foi atendido (o produto foi cadastrado, ou o dono decidiu que não vende).
  *
- * O agente sai do `requestId` do turno: é o MESMO elo que a leitura de uso usa
- * (`api_audit_log.request_id = ai_agent_runs.id`). Quando o ingresso não é de um
- * run (MCP externo, rota HTTP), não há agente — e o aviso vai sem referência,
- * nunca com a de outra empresa.
+ * O agente vem do CONTEXTO do turno (`agentId`): o atendimento do WhatsApp usa o
+ * id do job como `requestId` e não cria linha em `ai_agent_runs`, então procurar
+ * o agente pelo run deixava o aviso do atendimento real sem botão. O run só é
+ * consultado quando quem chama não informa o agente. Sem nenhum dos dois (MCP
+ * externo, rota HTTP), o aviso vai sem referência, nunca com a de outra empresa.
  *
  * NUNCA LANÇA: o turno do cliente não pode morrer por causa do aviso que pede
  * atenção. A mesma regra de `aviso-de-destino-recusado.ts` e
@@ -142,8 +143,10 @@ export function corpoDoAvisoDeBuscaVazia(entrada: {
 
 export interface EntradaDoAvisoDeBuscaVazia {
   organizationId: string;
-  /** O id do run do turno — o mesmo elo do audit e da leitura de uso. */
+  /** O `requestId` do turno: id do job no atendimento, id do run no teste. */
   requestId: string;
+  /** O agente do turno (`ctx.actor.agent_id`), quando quem chama o conhece. */
+  agentId?: string | null;
   toolName: string;
   /** Rótulo humano da capacidade (`catalogEntry(name)?.rotulo`), quando houver. */
   capacidade?: string | null;
@@ -211,7 +214,7 @@ export async function abreAvisoDeBuscaVazia(
       return false;
     }
 
-    const agenteId = await agenteDoRun(admin, entrada);
+    const agenteId = agenteDoContexto(entrada) ?? (await agenteDoRun(admin, entrada));
 
     const { error: erroDoInsert } = await admin.from("agent_inbox_items").insert({
       organization_id: entrada.organizationId,
@@ -288,6 +291,12 @@ async function buscasVaziasNaJanela(
   ).length;
 
   return anteriores + 1;
+}
+
+/** O agente que o turno informou; id que não é uuid não vira referência. */
+function agenteDoContexto(entrada: EntradaDoAvisoDeBuscaVazia): string | null {
+  const agente = entrada.agentId ?? "";
+  return UUID_RX.test(agente) ? agente : null;
 }
 
 /**

@@ -28,6 +28,7 @@ import { filtrarListaProtegida, useRecuperacaoDaConversa } from "@/hooks/inbox/u
 import { useTrocaDeOrganizacaoDaConversa } from "@/hooks/inbox/useTrocaDeOrganizacaoDaConversa";
 import { ConversationList } from "./ConversationList";
 import { CoresDosCanaisProvider } from "@/hooks/channels/useCoresDosCanais";
+import { AvisoDeCanalPausado } from "./AvisoDeCanalPausado";
 import { BarraDeAcoesEmLote } from "./BarraDeAcoesEmLote";
 import { EtiquetarConversasEmLote } from "./EtiquetarConversasEmLote";
 import { InboxFilters, type InboxFiltersValue, type InboxTab } from "./InboxFilters";
@@ -1302,6 +1303,8 @@ function InboxNoEscopo({
           filas={filasDaOrganizacao?.data ?? []}
           abasIniciais={abasDaInbox}
         />
+        {/* #6216: a lista tira as conversas de canal pausado, e é aqui que ela diz isso. */}
+        <AvisoDeCanalPausado />
         {podeAgirEmLote && (
           <BarraDeAcoesEmLote
             quantidade={selecao.quantidade}

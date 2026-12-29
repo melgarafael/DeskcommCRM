@@ -7,7 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  *
  * 1. O adapter do canal intermediado só reconhecia o 131056 quando ele vinha em
  *    `code`. Na forma documentada do OpenAPI v1.370.0 ele vem em
- *    `platformError.code`, com `code: "platform_api_error"` e texto livre; e o
+ *    `platformError.code` (na v2, desde 11/12/2026, em
+ *    `error.details.platformError.code`), com `code: "platform_api_error"` e texto livre; e o
  *    429 `rate_limited` (changelog de 25/09, "No message was sent") também caía
  *    no genérico. Os dois viravam `failed`.
  * 2. Mesmo quando virava `queued`, ninguém mandava de novo: o comentário do
@@ -87,11 +88,12 @@ describe("o adapter reconhece o pedido de desacelerar", () => {
       "fetch",
       vi.fn(async () =>
         resposta(400, {
-          error: "Too many messages sent to this recipient",
-          type: "platform_error",
-          code: "platform_api_error",
-          platform: "whatsapp",
-          platformError: { code: 131056, fbtraceId: "abc" },
+          error: {
+            code: "platform_api_error",
+            type: "api_error",
+            message: "Too many messages sent to this recipient",
+            details: { platformError: { code: 131056, fbtraceId: "abc" } },
+          },
         }),
       ),
     );
@@ -101,7 +103,9 @@ describe("o adapter reconhece o pedido de desacelerar", () => {
   it("⭐ 429 `rate_limited` → throttle, com o `Retry-After` carimbado para quem reagenda", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => resposta(429, { error: "Rate limited by Meta", code: "rate_limited" }, { "retry-after": "30" })),
+      vi.fn(async () =>
+        resposta(429, { error: { code: "rate_limited", message: "Rate limited by Meta", retryable: true } }, { "retry-after": "30" }),
+      ),
     );
     const erro = await zernioAdapter.send(ENVELOPE).catch((e: Error) => e);
     expect(String((erro as Error).message)).toMatch(/^zernio_throttled: 429 rate_limited/);
@@ -109,7 +113,7 @@ describe("o adapter reconhece o pedido de desacelerar", () => {
   });
 
   it("429 sem `Retry-After`: throttle sem espera carimbada — quem reagenda usa a sua", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => resposta(429, { error: "slow down", code: "rate_limited" })));
+    vi.stubGlobal("fetch", vi.fn(async () => resposta(429, { error: { code: "rate_limited", message: "slow down" } })));
     const erro = (await zernioAdapter.send(ENVELOPE).catch((e: Error) => e)) as Error;
     expect(erro.message).toMatch(/^zernio_throttled/);
     expect(esperaPedidaPeloCanal(erro.message)).toBeNull();
@@ -119,7 +123,9 @@ describe("o adapter reconhece o pedido de desacelerar", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>
-        resposta(400, { error: "Re-engagement message", code: "platform_api_error", platformError: { code: 131047 } }),
+        resposta(400, {
+          error: { code: "platform_api_error", message: "Re-engagement message", details: { platformError: { code: 131047 } } },
+        }),
       ),
     );
     await expect(zernioAdapter.send(ENVELOPE)).rejects.toThrow(/^zernio_send_failed/);
@@ -168,7 +174,7 @@ describe("o envio grava `queued` e PEDE a nova tentativa", () => {
   it("⭐ 429 com Retry-After: a linha fica `queued` com o motivo, e sai o pedido com a espera", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => resposta(429, { error: "Rate limited", code: "rate_limited" }, { "retry-after": "120" })),
+      vi.fn(async () => resposta(429, { error: { code: "rate_limited", message: "Rate limited" } }, { "retry-after": "120" })),
     );
     const { supabase, capturas } = criarDubleDoHandler({ conversation: conversa() });
     const ctx: HandlerCtx = { organization_id: ORG, actor: { type: "user", id: USER }, requestId: "req-1" };
@@ -194,7 +200,7 @@ describe("o envio grava `queued` e PEDE a nova tentativa", () => {
     // — o consumidor pula `automation` — e o destinatário contado como enviado.
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => resposta(429, { error: "Rate limited", code: "rate_limited" }, { "retry-after": "120" })),
+      vi.fn(async () => resposta(429, { error: { code: "rate_limited", message: "Rate limited" } }, { "retry-after": "120" })),
     );
     const { supabase, capturas } = criarDubleDoHandler({ conversation: conversa() });
     const ctx: HandlerCtx = {

@@ -1631,6 +1631,10 @@ export const AUDIT_ACTIONS = [
   // que decide se a tela de limpeza de contatos mostra "Parecidos — confira" —
   // o ato administrativo que abriu (ou fechou) essa seção para a organização.
   "crm.duplicados_por_nome_alterado",
+  // O admin ligou/desligou "Atendente pode remover a pessoa que ficou sem
+  // contato" (doc 544, #6399): muda quem leva a pessoa junto ao excluir o último
+  // contato dela.
+  "crm.atendente_remove_pessoa_sem_contato_alterado",
   // O admin ligou/desligou o aviso das transferências para atendimento humano
   // (#3784) — o mesmo número e o mesmo teto diário do Aviso de caso.
   "crm.aviso_de_transferencia_alterado",
@@ -1724,6 +1728,9 @@ export const AUDIT_ACTIONS = [
   // papel — nunca o texto do papel, que é livre.
   "lead.participant_added",
   "lead.participant_removed",
+  // Texto livre na linha do tempo do negócio (`crm_add_lead_note`). O texto fica
+  // na atividade; aqui só quem anotou, em qual negócio e o tamanho.
+  "lead.note_added",
   // Anexos de negócios / leads (#2829): upload e remoção de arquivo em campo customizado
   "lead.attachment_uploaded",
   "lead.attachment_deleted",

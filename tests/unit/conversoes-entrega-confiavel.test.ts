@@ -113,6 +113,35 @@ describe("entrega de conversões", () => {
       rejeicaoConfirmada: true,
     });
   });
+  it("preserva o motivo de contagem para o histórico nas duas APIs do Google (#7253)", async () => {
+    const codigo = "ONE_PER_CLICK_CONVERSION_ACTION_NOT_PERMITTED_WITH_BRAID";
+    const motivo = "PROCESSING_ERROR_REASON_" + codigo;
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      resposta({
+        requestStatusPerDestination: [
+          {
+            requestStatus: "FAILED",
+            destination: destino,
+            errorInfo: { errorCounts: [{ reason: motivo }] },
+          },
+        ],
+      }),
+    );
+    expect(await consultarDataManager(credencial, "p")).toMatchObject({
+      tipo: "permanente",
+      rejeicaoConfirmada: true,
+      detalhe: expect.stringContaining(motivo),
+    });
+    expect(
+      lerResultadoDoUpload({
+        partialFailureError: {
+          code: 3,
+          details: [{ errors: [{ errorCode: { conversionUploadError: codigo } }] }],
+        },
+      }),
+    ).toMatchObject({ tipo: "permanente", detalhe: expect.stringContaining(codigo) });
+  });
+
   it("não aceita diagnóstico de outra conta", async () => {
     const r = status("SUCCESS");
     r.requestStatusPerDestination[0]!.destination = {

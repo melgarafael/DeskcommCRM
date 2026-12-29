@@ -14,24 +14,25 @@
  *    `tests/invariants/uso-de-ia-agregado-no-banco.test.ts` faz: um job de turno
  *    (`inbound_turn`) exige contato e fronteira de atendimento, e a tela não
  *    mostra o tipo do job. `done` = nenhum worker pega.
- *  - `event_log` — dois `ai.handoff_triggered` já `done` na última conversa,
- *    para "Passaram para uma pessoa" não ficar em zero.
+ *  - `passagens_de_atendimento` — duas passagens já assumidas, além da que a base
+ *    cria, para "Passaram para uma pessoa" não ficar em uma só.
  * E o teto: `ai_budgets` da clínica em "Me avisar ao passar de 80%" de US$ 15.
  *
  * A base apaga conversas e mensagens a cada aula, mas não estas tabelas — e a
  * aula de Uso (Admin) diz que a Bia "nunca foi chamada". Por isso `limpar`.
  * Idempotente: ids fixos `f1c002…` (jobs), `f1c003…` (chamadas), `f1c004…`
- * (eventos), apagados por faixa e recriados. Os números variam por uma conta
+ * (passagens), apagados por faixa e recriados. Os números variam por uma conta
  * fixa, sem acaso: a foto não muda entre capturas.
  */
-import { type Contexto, conversaId, ha, semErro } from "../semear-demonstracao";
+import { textoDaDemonstracao as demo } from "../espanhol-demonstracao";
+import { type Contexto, contatoId, conversaId, ha, semErro } from "../semear-demonstracao";
 
 const faixa = (bloco: string) =>
   [`f1c0${bloco}-0000-4000-8000-000000000000`, `f1c0${bloco}-0000-4000-8000-999999999999`] as const;
 const idEm = (bloco: string, n: number) => `f1c0${bloco}-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const JOBS = "0200";
 const CHAMADAS = "0300";
-const EVENTOS = "0400";
+const PASSAGENS = "0400";
 const DIA = 24 * 60;
 
 /** US$ por milhão de tokens (lib/agent-engine/edge/llm/pricing.ts) → centavos. */
@@ -51,8 +52,8 @@ export async function limpar(c: Contexto) {
   semErro(await db.from("llm_calls").delete().eq("organization_id", org).gte("id", c0).lte("id", c1), "limpar chamadas do curso");
   const [j0, j1] = faixa(JOBS);
   semErro(await db.from("job_queue").delete().eq("organization_id", org).gte("id", j0).lte("id", j1), "limpar turnos do curso");
-  const [e0, e1] = faixa(EVENTOS);
-  semErro(await db.from("event_log").delete().eq("organization_id", org).gte("id", e0).lte("id", e1), "limpar passagens do curso");
+  const [p0, p1] = faixa(PASSAGENS);
+  semErro(await db.from("passagens_de_atendimento").delete().eq("organization_id", org).gte("id", p0).lte("id", p1), "limpar passagens do curso");
   // a clínica não tem linha de orçamento de fábrica: o gatilho de `llm_calls` cria uma na primeira chamada
   semErro(await db.from("ai_budgets").delete().eq("organization_id", org), "limpar orçamento da clínica");
 }
@@ -118,20 +119,21 @@ export async function semear(c: Contexto) {
 
   // duas passagens para uma pessoa nas últimas horas, já tratadas
   semErro(
-    await c.db.from("event_log").insert(
+    await c.db.from("passagens_de_atendimento").insert(
       [
         { n: 1, conversa: 6, em: ha(190) },
         { n: 2, conversa: 3, em: ha(75) },
-      ].map((e) => ({
-        id: idEm(EVENTOS, e.n),
+      ].map((p) => ({
+        id: idEm(PASSAGENS, p.n),
         organization_id: c.org,
-        event_type: "ai.handoff_triggered",
-        entity_kind: "conversation",
-        entity_id: conversaId(e.conversa),
-        payload: { conversation_id: conversaId(e.conversa) },
-        status: "done",
-        created_at: e.em,
-        updated_at: e.em,
+        contact_id: contatoId(p.conversa),
+        conversation_id: conversaId(p.conversa),
+        motor: "engine",
+        origem: "pedido_explicito",
+        motivo_codigo: "requested_human",
+        body: demo("Na verdade prefiro falar com uma pessoa, tenho umas dúvidas sobre o plano alimentar."),
+        criado_em: p.em,
+        reconhecido_em: p.em,
       })),
     ),
     "passagens para uma pessoa",

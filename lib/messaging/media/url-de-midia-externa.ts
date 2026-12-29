@@ -17,6 +17,15 @@
 import { assertSafeOutboundUrl } from "@/lib/automation/outbound-url";
 import { assertDestinoResolvidoSeguro } from "@/lib/automation/outbound-ip";
 import { env } from "@/lib/env";
+import { isMediaPathInOrganization } from "@/lib/messaging/media/upload-validation";
+
+const PREFIXO_URL_ASSINADA = "/storage/v1/object/sign/";
+const PREFIXOS_COMPARTILHADOS_WHATSAPP = ["campaigns/", "prospecting/", "followups/", "templates/"] as const;
+
+export type ObjetoCompartilhadoDoStorage = {
+  bucket: "whatsapp-media" | "propostas";
+  path: string;
+};
 
 /**
  * A única exceção da guarda. Exportada para quem BAIXA a mídia no próprio
@@ -32,7 +41,69 @@ export function ehUrlAssinadaDoProprioStorage(url: URL): boolean {
   }
   // `new URL` já normalizou `..`: `/storage/v1/object/sign/../../rest` não
   // chega aqui com o prefixo.
-  return url.origin === base.origin && url.pathname.startsWith("/storage/v1/object/sign/");
+  return url.origin === base.origin && url.pathname.startsWith(PREFIXO_URL_ASSINADA);
+}
+
+/**
+ * Extrai `{ bucket, path }` de uma URL assinada do próprio Storage quando ela
+ * aponta para uma mídia compartilhada da organização (`campaigns/`, `prospecting/`,
+ * `followups/`, `templates/` em `whatsapp-media`, ou `<org>/<arquivo>.pdf` em
+ * `propostas`).
+ *
+ * Recusa pastas de conversa (`{org}/{conversationId}/...`), outras organizações,
+ * outras origens, buckets privados de uso interno e qualquer escape de caminho.
+ */
+export function extrairObjetoCompartilhadoDoProprioStorage(
+  mediaUrl: string,
+  organizationId: string,
+): ObjetoCompartilhadoDoStorage | null {
+  if (!mediaUrl || !organizationId) return null;
+  let url: URL;
+  try {
+    url = new URL(mediaUrl);
+  } catch {
+    return null;
+  }
+  if (!ehUrlAssinadaDoProprioStorage(url)) return null;
+
+  const resto = url.pathname.slice(PREFIXO_URL_ASSINADA.length);
+  const barra = resto.indexOf("/");
+  if (barra <= 0) return null;
+
+  const bucket = resto.slice(0, barra);
+  if (bucket !== "whatsapp-media" && bucket !== "propostas") return null;
+
+  const bruto = resto.slice(barra + 1);
+  if (!bruto || bruto.startsWith("/") || bruto.includes("\\")) return null;
+
+  const partes: string[] = [];
+  for (const parteBruta of bruto.split("/")) {
+    let parte: string;
+    try {
+      parte = decodeURIComponent(parteBruta);
+    } catch {
+      return null;
+    }
+    if (!parte || parte === "." || parte === ".." || parte.includes("/") || parte.includes("\\")) {
+      return null;
+    }
+    partes.push(parte);
+  }
+
+  const path = partes.join("/");
+  if (!isMediaPathInOrganization(path, organizationId)) return null;
+
+  const relativo = path.slice(organizationId.length + 1);
+  if (bucket === "whatsapp-media") {
+    if (!PREFIXOS_COMPARTILHADOS_WHATSAPP.some((prefixo) => relativo.startsWith(prefixo))) {
+      return null;
+    }
+    return { bucket, path };
+  }
+
+  // Bucket `propostas`: apenas `{org}/{proposta}.pdf` (sem subpastas).
+  if (relativo.includes("/") || !relativo.endsWith(".pdf")) return null;
+  return { bucket, path };
 }
 
 /** Lança `unsafe_url:*` quando a URL não pode ser entregue ao gateway. */

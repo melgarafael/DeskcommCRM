@@ -55,7 +55,7 @@ import type { McpContext } from "./types";
 const STATUS_DO_RECIBO = 200;
 
 export async function enviarComChave<T extends Record<string, unknown>>(entrada: {
-  ctx: Pick<McpContext, "supabase" | "organizationId" | "requestId">;
+  ctx: Pick<McpContext, "organizationId" | "requestId">;
   /** A tag do recibo; a mesma de antes desta mudança, para cada ferramenta. */
   endpoint: string;
   /** Os argumentos da ferramenta como CHEGARAM, com ou sem `idempotency_key`. */
@@ -70,7 +70,6 @@ export async function enviarComChave<T extends Record<string, unknown>>(entrada:
   if (!chave) return executar();
 
   const desfecho = await comIdempotencia<T>({
-    db: ctx.supabase,
     // Do token, nunca dos argumentos: `ctx` é resolvido pelo servidor MCP.
     organizationId: ctx.organizationId,
     endpoint,

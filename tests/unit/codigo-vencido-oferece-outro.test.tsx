@@ -46,6 +46,7 @@ const telefoneNaTela = () => (screen.getByLabelText(TELEFONE) as HTMLInputElemen
 
 beforeEach(() => {
   vi.useFakeTimers();
+  localStorage.clear();
   vi.clearAllMocks();
 });
 afterEach(() => {
