@@ -37,11 +37,24 @@
  * contato e sessão) e não se prova com dublê.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
 import { PROVIDERS_DE_MENSAGEM, PROVIDERS_DE_TELEFONE } from "@/lib/channels/capabilities";
+import { crmStartConversationAndSend } from "@/lib/mcp/tools/start-conversation";
+import type { McpContext } from "@/lib/mcp/types";
 
 import { openSharedContactConversation } from "./open-shared-contact-conversation";
+
+vi.mock("@/app/api/v1/messages/_handler", () => ({
+  sendMessageHandler: vi.fn(async () => ({ id: "mensagem-sintetica", status: "sent" })),
+}));
+vi.mock("@/lib/messaging/ritmo-do-envio-por-token", () => ({
+  depsDoRitmo: vi.fn(async () => ({})),
+  segurarEnvioPorToken: vi.fn(async () => null),
+  registrarEnvioPorToken: vi.fn(async () => {}),
+}));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => ({})) }));
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const OUTRA_ORG = "99999999-9999-4999-8999-999999999999";
@@ -57,8 +70,8 @@ const PROVIDER_SOCIAL = PROVIDERS_DE_MENSAGEM.find(
 
 type Linha = Record<string, unknown>;
 
-const ID_WHATSAPP = "sessao-whatsapp";
-const ID_INSTAGRAM = "sessao-instagram";
+const ID_WHATSAPP = "44444444-4444-4444-8444-444444444444";
+const ID_INSTAGRAM = "55555555-5555-4555-8555-555555555555";
 
 const WHATSAPP: Linha = {
   id: ID_WHATSAPP,
@@ -88,14 +101,20 @@ const INSTAGRAM: Linha = {
  * `await`. Cobre o que `sessaoProntaParaEnvio` e esta função usam — `select`,
  * `eq`, `in`, `is`, `order`, `limit`, `maybeSingle`.
  */
-function bancoDeMentira(sessoes: Linha[], conversas: Linha[] = []) {
+function bancoDeMentira(
+  sessoes: Linha[],
+  conversas: Linha[] = [],
+  telefone: string | null = null,
+  mensagens: Linha[] = [],
+) {
   const rpcs: Array<{ nome: string; args: Record<string, unknown> }> = [];
   const leituras: string[] = [];
 
   function tabela(nome: string): Linha[] {
     if (nome === "channel_sessions") return sessoes;
     if (nome === "conversations") return conversas;
-    if (nome === "contacts") return [{ id: CONTATO, organization_id: ORG, is_personal: false }];
+    if (nome === "messages") return mensagens;
+    if (nome === "contacts") return [{ id: CONTATO, organization_id: ORG, is_personal: false, phone_number: telefone }];
     return [];
   }
 
@@ -344,5 +363,144 @@ describe("abrir conversa: o alcance de quem abre é conferido antes de abrir", (
     await expect(abertura).resolves.toMatchObject({ conversation_id: CONVERSA });
     expect(perguntas).toEqual([]);
     expect(sessaoDoBegin(rpcs)).toBe(ID_WHATSAPP);
+  });
+});
+
+describe("telefone não inicia conversa vazia em rede social (#7064)", () => {
+  const social = {
+    id: CONVERSA,
+    organization_id: ORG,
+    contact_id: CONTATO,
+    channel_session_id: ID_INSTAGRAM,
+    is_group: false,
+  };
+  const recebida = { id: "msg", organization_id: ORG, conversation_id: CONVERSA, direction: "inbound" };
+
+  it("só contact_id usa o telefone da ficha, mesmo com o número desconectado", async () => {
+    const { db, rpcs } = bancoDeMentira([INSTAGRAM, { ...WHATSAPP, status: "STOPPED" }], [], TELEFONE);
+    await openSharedContactConversation(db, ORG, { contact_id: CONTATO });
+    expect(sessaoDoBegin(rpcs)).toBe(ID_WHATSAPP);
+  });
+
+  it.each([undefined, ID_INSTAGRAM])("recusa a abertura sem entrada na sessão %s", async (canal) => {
+    const { db, rpcs } = bancoDeMentira(canal ? [INSTAGRAM, WHATSAPP] : [INSTAGRAM], [], TELEFONE);
+    await expect(
+      openSharedContactConversation(db, ORG, { contact_id: CONTATO, channel_session_id: canal }),
+    ).rejects.toThrow("sem_canal_de_telefone");
+    expect(rpcs).toEqual([]);
+  });
+
+  it("não usa a rede social se os únicos números foram arquivados ou desligados", async () => {
+    const { db, rpcs } = bancoDeMentira([
+      INSTAGRAM,
+      { ...WHATSAPP, archived_at: "2026-06-01T00:00:00Z" },
+      { ...WHATSAPP, id: "desligado", metadata: { disabled: true } },
+    ], [], TELEFONE);
+    await expect(openSharedContactConversation(db, ORG, { contact_id: CONTATO })).rejects.toThrow(
+      "sem_canal_de_telefone",
+    );
+    expect(rpcs).toEqual([]);
+  });
+
+  it.each([{ is_group: true }, { channel_session_id: "outra" }])(
+    "não usa entrada de grupo ou de outra sessão (%o)",
+    async (alteracao) => {
+      const { db, rpcs } = bancoDeMentira([INSTAGRAM], [{ ...social, ...alteracao }], TELEFONE, [recebida]);
+      await expect(openSharedContactConversation(db, ORG, { contact_id: CONTATO })).rejects.toThrow(
+        "sem_canal_de_telefone",
+      );
+      expect(rpcs).toEqual([]);
+    },
+  );
+
+  it("permite responder a quem já escreveu nessa conversa", async () => {
+    const { db, rpcs } = bancoDeMentira([INSTAGRAM, WHATSAPP], [social], TELEFONE, [recebida]);
+    await openSharedContactConversation(db, ORG, { contact_id: CONTATO, channel_session_id: ID_INSTAGRAM });
+    expect(sessaoDoBegin(rpcs)).toBe(ID_INSTAGRAM);
+  });
+
+  it("não aceita saída, entrada em outra conversa ou em outra empresa como prova", async () => {
+    const { db, rpcs } = bancoDeMentira([INSTAGRAM], [social], TELEFONE, [
+      { ...recebida, direction: "outbound" },
+      { ...recebida, conversation_id: "outra" },
+      { ...recebida, organization_id: OUTRA_ORG },
+    ]);
+    await expect(openSharedContactConversation(db, ORG, { contact_id: CONTATO })).rejects.toThrow(
+      "sem_canal_de_telefone",
+    );
+    expect(rpcs).toEqual([]);
+  });
+});
+
+describe("segurança do MCP: histórico necessário para responder em canal social (#7064)", () => {
+  const conversa = {
+    id: CONVERSA,
+    organization_id: ORG,
+    contact_id: CONTATO,
+    channel_session_id: ID_INSTAGRAM,
+    is_group: false,
+  };
+  const recebida = {
+    id: "entrada",
+    direction: "inbound",
+    conversation_id: CONVERSA,
+    organization_id: ORG,
+  };
+
+  // Exercita o handler e o resolvedor reais. O dublê do banco registra a abertura
+  // e o dublê de envio mede se a chamada chegaria ao transporte.
+  function abrirPeloMcp(supabase: SupabaseClient) {
+    const ctx: McpContext = {
+      organizationId: ORG,
+      role: "manager",
+      supabase,
+      requestId: "regressao-seguranca",
+      actor: { type: "api_token", id: "token-sintetico" },
+      apiTokenId: "token-sintetico",
+    };
+    return crmStartConversationAndSend.handler(
+      { contact_id: CONTATO, channel_session_id: ID_INSTAGRAM, body: "Resposta de teste", type: "text" },
+      ctx,
+    );
+  }
+
+  beforeEach(() => {
+    vi.mocked(sendMessageHandler).mockClear();
+  });
+
+  const recusas: { caso: string; conversas: Linha[]; mensagens: Linha[] }[] = [
+    { caso: "sem histórico", conversas: [], mensagens: [] },
+    { caso: "só saída", conversas: [conversa], mensagens: [{ ...recebida, direction: "outbound" }] },
+    { caso: "entrada em outra conversa", conversas: [conversa], mensagens: [{ ...recebida, conversation_id: "outra" }] },
+    { caso: "entrada de outra empresa", conversas: [conversa], mensagens: [{ ...recebida, organization_id: OUTRA_ORG }] },
+    { caso: "outra sessão", conversas: [{ ...conversa, channel_session_id: "outra" }], mensagens: [recebida] },
+    { caso: "outro contato", conversas: [{ ...conversa, contact_id: "outro" }], mensagens: [recebida] },
+    { caso: "grupo", conversas: [{ ...conversa, is_group: true }], mensagens: [recebida] },
+  ];
+
+  it.each(recusas)("recusa $caso antes de abrir ou enviar", async ({ conversas, mensagens }) => {
+    const { db, rpcs } = bancoDeMentira([INSTAGRAM], conversas, TELEFONE, mensagens);
+
+    await expect(abrirPeloMcp(db)).rejects.toThrow(/Conecte um número/);
+
+    expect(rpcs).toEqual([]);
+    expect(sendMessageHandler).not.toHaveBeenCalled();
+  });
+
+  it("envia uma resposta quando já houve entrada naquela conversa individual", async () => {
+    const { db, rpcs } = bancoDeMentira([INSTAGRAM, WHATSAPP], [conversa], TELEFONE, [recebida]);
+
+    await expect(abrirPeloMcp(db)).resolves.toMatchObject({
+      conversation_id: CONVERSA,
+      status: "sent",
+    });
+
+    expect(sessaoDoBegin(rpcs)).toBe(ID_INSTAGRAM);
+    expect(sendMessageHandler).toHaveBeenCalledTimes(1);
+    expect(sendMessageHandler).toHaveBeenCalledWith(
+      db,
+      expect.objectContaining({ organization_id: ORG }),
+      expect.objectContaining({ conversation_id: CONVERSA }),
+    );
   });
 });

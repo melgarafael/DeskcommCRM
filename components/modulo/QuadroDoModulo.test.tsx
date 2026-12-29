@@ -15,7 +15,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 import type { ModuloNaTela } from "@/lib/extensions/modulos-na-tela";
 
-const { router, auth, tema, caminho } = vi.hoisted(() => ({
+const { router, auth, tema, caminho, tela } = vi.hoisted(() => ({
+  tela: { ler: vi.fn((): unknown => null) },
   router: { push: vi.fn() },
   auth: {
     value: {
@@ -39,6 +40,9 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({ useAuth: () => auth.value }));
 vi.mock("@/lib/theme", () => ({ useTheme: () => tema }));
+
+// jsdom não resolve `var()` nem `color-mix()`: a leitura tem teste próprio, e a prova é o navegador.
+vi.mock("@/lib/modulo/tema-da-tela", () => ({ lerTemaDaTela: tela.ler }));
 
 import { QuadroDoModulo, enderecoDoQuadro, idDeNavegacao } from "./QuadroDoModulo";
 
@@ -88,6 +92,8 @@ function enviadas(postar: ReturnType<typeof vi.spyOn>) {
 
 beforeEach(() => {
   router.push.mockReset();
+  tela.ler.mockReset().mockReturnValue(null);
+  document.documentElement.removeAttribute("data-theme");
   tema.resolvedTheme = "light";
   caminho.valor = "/app/m/equipe-exemplo-modulo";
   (auth.value.activeOrg as Record<string, unknown>).role = "viewer";
@@ -367,5 +373,126 @@ describe("contexto que muda", () => {
       theme: "light",
     });
     expect(enviadas(postar).every((e: { alvo: unknown }) => e.alvo === ORIGEM)).toBe(true);
+  });
+});
+
+describe("as cores da tela", () => {
+  const paleta = (theme: "light" | "dark", accent: string) => ({
+    theme,
+    tokens: {
+      background: "#eef5fb",
+      surface: "#ffffff",
+      surface_elevated: "#e9f1f8",
+      text: "#0b2238",
+      text_muted: "#4f6579",
+      border: "#dbe7f1",
+      accent,
+      accent_text: "#ffffff",
+      success: "#41673f",
+      warning: "#875a1a",
+      error: "#8a3a2e",
+      radius: "10px",
+    },
+  });
+  const CLARO = paleta("light", "#187db3");
+  const ESCURO = paleta("dark", "#5bc9ff");
+  const mensagens = (postar: ReturnType<typeof vi.spyOn>) =>
+    enviadas(postar).map((e: { mensagem: Record<string, unknown> }) => e.mensagem);
+  const novo = () => (
+    <IdiomaProvider locale="pt-BR">
+      <QuadroDoModulo modulo={MODULO} />
+    </IdiomaProvider>
+  );
+
+  it("módulo antigo, que não pede, nunca recebe host:theme nem campo novo em host:context", async () => {
+    tela.ler.mockReturnValue(CLARO);
+    const { janela, postar } = montar();
+    chega({ type: "module:ready" }, { source: janela });
+    tela.ler.mockReturnValue(ESCURO);
+    await act(async () => document.documentElement.setAttribute("data-theme", "dark"));
+
+    const recebidas = mensagens(postar);
+    expect(recebidas.length).toBeGreaterThan(1);
+    for (const m of recebidas) {
+      expect(m.type).toBe("host:context");
+      expect(Object.keys(m).sort()).toEqual(["brand", "locale", "path", "theme", "type"]);
+    }
+    expect(recebidas.at(-1)).toMatchObject({ brand: { primary_color: "#5bc9ff" } });
+  });
+
+  it("quem pede recebe as cores, só na origem do serviço", () => {
+    tela.ler.mockReturnValue(CLARO);
+    const { janela, postar } = montar();
+    chega({ type: "module:request-theme" }, { origin: "https://outro.test", source: janela });
+    expect(postar).not.toHaveBeenCalled();
+    chega({ type: "module:request-theme" }, { source: janela });
+    expect(enviadas(postar)).toEqual([{ mensagem: { type: "host:theme", ...CLARO }, alvo: ORIGEM }]);
+  });
+
+  it("troca de tema: espera a tela pintar e manda contexto e cores do MESMO tema", async () => {
+    tela.ler.mockReturnValue(CLARO);
+    const { janela, postar, rerender } = montar();
+    chega({ type: "module:ready" }, { source: janela });
+    chega({ type: "module:request-theme" }, { source: janela });
+    postar.mockClear();
+
+    tema.resolvedTheme = "dark";
+    rerender(novo());
+    expect(postar).not.toHaveBeenCalled(); // o <html> ainda está claro
+
+    tela.ler.mockReturnValue(ESCURO);
+    await act(async () => document.documentElement.setAttribute("data-theme", "dark"));
+    expect(mensagens(postar)).toEqual([
+      expect.objectContaining({
+        type: "host:context",
+        theme: "dark",
+        brand: { name: "Empresa Exemplo", primary_color: "#5bc9ff" },
+      }),
+      { type: "host:theme", ...ESCURO },
+    ]);
+  });
+
+  it("marca ou aparência salva (activeOrg novo) e prévia da aparência (marcador) reenviam", async () => {
+    const marcador = document.createElement("div");
+    marcador.setAttribute("data-marca-org", "");
+    document.body.append(marcador);
+    const original = auth.value.activeOrg;
+    try {
+      tela.ler.mockReturnValue(CLARO);
+      const { janela, postar, rerender } = montar();
+      chega({ type: "module:request-theme" }, { source: janela });
+
+      const outra = paleta("light", "#9c7632");
+      tela.ler.mockReturnValue(outra);
+      auth.value.activeOrg = { ...(original as object) };
+      rerender(novo());
+      expect(mensagens(postar).at(-1)).toEqual({ type: "host:theme", ...outra });
+
+      const previa = paleta("light", "#0d9488");
+      tela.ler.mockReturnValue(previa);
+      await act(async () => marcador.setAttribute("data-aparencia", "aurora"));
+      expect(mensagens(postar).at(-1)).toEqual({ type: "host:theme", ...previa });
+      expect(postar).toHaveBeenCalledTimes(3);
+    } finally {
+      auth.value.activeOrg = original;
+      marcador.remove();
+    }
+  });
+
+  it("nada mudou na tela: nada é reenviado", async () => {
+    tela.ler.mockReturnValue(CLARO);
+    const { janela, postar } = montar();
+    chega({ type: "module:request-theme" }, { source: janela });
+    await act(async () => document.documentElement.setAttribute("data-theme", "light"));
+    expect(postar).toHaveBeenCalledTimes(1);
+  });
+
+  it("paleta que não fecha: o módulo fica com a reserva, sem cor pela metade", () => {
+    const { janela, postar } = montar();
+    chega({ type: "module:ready" }, { source: janela });
+    chega({ type: "module:request-theme" }, { source: janela });
+    expect(mensagens(postar)).toEqual([
+      expect.objectContaining({ type: "host:context", brand: { name: "Empresa Exemplo" } }),
+    ]);
   });
 });

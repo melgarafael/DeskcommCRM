@@ -2133,8 +2133,8 @@ export async function sendMessageHandler(
       // dele que vem a rede de segurança contra a corrida entre a limpeza e
       // este UPDATE.
       //
-      // No NOWEB nada muda: a resposta de envio já é a cauda (`3EB0…`) e a
-      // regra canônica a devolve intacta. No WEBJS ela vem como `_serialized`
+      // No NOWEB a resposta pode ser só a cauda (`3EB0…`). Em grupo, o canal
+      // precisa do destino para reconstruir o id do eco. No WEBJS ela vem como `_serialized`
       // (`true_<chat>_3EB0…`); gravada aqui, nunca colidia com a cauda do eco,
       // o `23505` não disparava e o eco que entrava nesse intervalo nascia como
       // segunda linha com a mesma frase (#196).
@@ -2148,7 +2148,7 @@ export async function sendMessageHandler(
       // Canais que não implementam o método (id simétrico) gravam exatamente o
       // que o envio devolveu.
       const idCanonico =
-        externalId !== null ? (adapter.canonicalExternalId?.(externalId) ?? externalId) : null;
+        externalId !== null ? (adapter.canonicalExternalId?.(externalId, chatId) ?? externalId) : null;
       const marcarEnviada = (comId: boolean) =>
         supabase
           .from("messages")
