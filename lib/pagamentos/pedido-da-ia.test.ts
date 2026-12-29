@@ -285,14 +285,16 @@ describe("um pedido, uma cobrança (revisão de 29/12)", () => {
     expect(linhas()).toHaveLength(1);
   });
 
-  it("sinal pago não vale como proposta paga: o resto vai para uma pessoa", async () => {
+  it.each(["lead-1", null])("sinal pago (negócio %s) não quita a proposta: o resto vai para uma pessoa, mesmo com o agente solto", async (negocio) => {
     banco.tabelas.crm_proposals!.push({ id: "prop-1", organization_id: ORG, contact_id: "contato-1", status: "aceita", lead_id: "lead-1", titulo: "Reforma", total_cents: 90_000, moeda: "BRL", lead: { status: "open" } });
     frear();
     await pedir({ tipo: "proposta_aceita" });
-    expect(await aprovar(30_000, "lead-1")).toMatchObject({ ok: true });
+    expect(await aprovar(30_000, negocio)).toMatchObject({ ok: true });
     linhas()[0]!.status = "paga";
+    banco.tabelas.ai_agents![0]!.cobranca_freada_em = null;
     novaMensagem("msg-2");
     expect(await pedir({ tipo: "proposta_aceita" })).toMatchObject({ situacao: "a_equipe_confirma" });
+    expect(la.size).toBe(1);
   });
 
   it("cancelar cobranças de teste não freia o agente", async () => {

@@ -220,8 +220,7 @@ export async function criarCobranca(admin: SupabaseClient, p: PedidoDaCobranca):
     ? await admin
         .from(TABELA_DE_COBRANCAS)
         // `created_at` recomeça: é dele que sai a carência da criação sem resposta.
-        // Outro valor não é a proposta inteira: um sinal pago não pode valer como "proposta paga".
-        .update({ ...comum, created_at: new Date().toISOString(), ...(p.valorCents === p.sugestao.valor_cents ? {} : { proposta_id: null }) })
+        .update({ ...comum, created_at: new Date().toISOString() })
         .eq("organization_id", p.organizationId)
         .eq("id", p.sugestao.id)
         .eq("status", "sugerida")
@@ -270,7 +269,7 @@ export async function criarCobranca(admin: SupabaseClient, p: PedidoDaCobranca):
       return { ok: false, motivo: "ainda_criando", cobranca: reserva };
     }
     // A sugestão recusada pelo gateway volta a ser sugestão: a pessoa corrige e tenta de novo.
-    await mudarSe(admin, reserva, p.sugestao ? { status: "sugerida", gateway_id: null, proposta_id: p.sugestao.proposta_id } : { status: "cancelada", cancelada_em: new Date().toISOString() });
+    await mudarSe(admin, reserva, p.sugestao ? { status: "sugerida", gateway_id: null } : { status: "cancelada", cancelada_em: new Date().toISOString() });
     return recusaDoGateway(e);
   }
 

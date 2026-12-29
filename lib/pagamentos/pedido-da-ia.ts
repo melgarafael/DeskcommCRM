@@ -251,8 +251,9 @@ async function daProposta(admin: SupabaseClient, p: PedidoDaIa): Promise<Resolvi
   const cobrancas = (doContato ?? []) as unknown as Cobranca[];
   const desta = (status: Cobranca["status"]) => cobrancas.find((c) => c.proposta_id === proposta.id && c.status === status);
 
-  const paga = desta("paga");
-  if (paga) return { situacao: "ja_paga", valor_cents: paga.valor_cents, mensagem: "O pagamento desta proposta já foi recebido. Diga isso ao cliente e não cobre de novo." };
+  // A pessoa pode ter cobrado só um sinal: quitada é a soma chegar ao total.
+  const pagoCents = cobrancas.filter((c) => c.proposta_id === proposta.id && c.status === "paga").reduce((soma, c) => soma + Number(c.valor_cents), 0);
+  if (pagoCents > 0 && pagoCents >= Number(proposta.total_cents)) return { situacao: "ja_paga", valor_cents: pagoCents, mensagem: "O pagamento desta proposta já foi recebido. Diga isso ao cliente e não cobre de novo." };
   if (desta("a_conferir")) return recusa("pagamento_em_conferencia", "Já chegou dinheiro desta proposta e a equipe está conferindo. Não cobre de novo.");
   const aberta = desta("pendente");
   if (aberta) return entregarAoCliente(admin, p, aberta);
@@ -267,7 +268,7 @@ async function daProposta(admin: SupabaseClient, p: PedidoDaIa): Promise<Resolvi
     descricao: proposta.titulo.trim().slice(0, 200) || "Proposta",
     leadId: negocioAberto ? proposta.lead_id : null,
     propostaId: proposta.id,
-    soSugere: !negocioAberto || cobrancas.some((c) => c.lead_id === proposta.lead_id),
+    soSugere: !negocioAberto || cobrancas.some((c) => c.lead_id === proposta.lead_id || c.proposta_id === proposta.id),
   };
 }
 
