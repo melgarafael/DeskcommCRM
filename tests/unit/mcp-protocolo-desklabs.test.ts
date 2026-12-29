@@ -37,7 +37,7 @@ const MARCAR = "/api/v1/agenda/agendamentos";
 const REMARCAR = "/api/v1/agenda/agendamentos/:id";
 
 type Linha = Record<string, unknown>;
-const banco = vi.hoisted(() => ({ tabelas: {} as Record<string, Linha[]>, leituraFalha: false }));
+const banco = vi.hoisted(() => ({ tabelas: {} as Record<string, Linha[]>, leituraFalha: false, reservaFalha: false }));
 const efeito = vi.hoisted(() => ({ vezes: 0, remarcacaoReal: false, fazer: (): Record<string, unknown> => ({}) }));
 const auditSpy = vi.hoisted(() => vi.fn());
 
@@ -66,6 +66,7 @@ vi.mock("@/lib/supabase/admin", () => ({
         gt: (c: string, v: string) => (filtros.push((l) => String(l[c]) > v), cadeia),
         update: (p: Linha) => ((patch = p), cadeia),
         insert: async (nova: Linha) => {
+          if (banco.reservaFalha) return { error: { code: "PGRST000", message: "conexao caiu" } };
           const repetida = linhas.some((l) => ["organization_id", "key", "endpoint"].every((c) => l[c] === nova[c]));
           if (repetida) return { error: { code: "23505" } };
           linhas.push({ id: crypto.randomUUID(), ...nova });
@@ -230,6 +231,7 @@ beforeEach(() => {
   auditSpy.mockClear();
   banco.tabelas = {};
   banco.leituraFalha = false;
+  banco.reservaFalha = false;
   efeito.vezes = 0;
   efeito.remarcacaoReal = false;
   efeito.fazer = () => ({ id: COMPROMISSO, status: "confirmed", starts_at: PEDIDO.starts_at });
@@ -446,6 +448,23 @@ describe("o desfecho que o recibo afirma", () => {
   it("sem conseguir ler a chave, a recusa não vira prova de que nada foi feito", async () => {
     banco.leituraFalha = true;
     expect(recibo(await conferirEMarcar())).toMatchObject({ outcome: "unknown" });
+  });
+
+  it("sem conseguir reservar a chave, não marca, e a repetição com a mesma chave marca uma vez", async () => {
+    banco.reservaFalha = true;
+    const r = await marcar();
+    expect(efeito.vezes).toBe(0);
+    expect(recibo(r)).toMatchObject({ outcome: "unknown", error: { retry: "same_key" } });
+    expect(JSON.stringify(r)).not.toContain("conexao caiu");
+    banco.reservaFalha = false;
+    expect(recibo(await marcar())).toMatchObject({ outcome: "applied" });
+    expect(efeito.vezes).toBe(1);
+  });
+
+  it("sem contexto, a falha da reserva não impede a marcação, como sempre", async () => {
+    banco.reservaFalha = true;
+    expect((await marcar({ cabecalho: CHAVE })).structuredContent).toMatchObject({ marcado: true });
+    expect(efeito.vezes).toBe(1);
   });
 
   it("papel insuficiente: rejected/forbidden, sem efeito", async () => {

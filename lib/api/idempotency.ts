@@ -71,7 +71,9 @@
  * efeito, que é exatamente o que a idempotência existe para evitar. A gravação
  * é, portanto, best-effort, e quem chama pode registrar o aviso. O mesmo vale
  * para a reserva: erro que não seja 23505 não impede o efeito — nesse ponto o
- * comportamento é o de antes desta mudança, sem piora.
+ * comportamento é o de antes desta mudança, sem piora. A exceção é quem passa
+ * `recusaQueEncerra`: ali a recusa gravada é prova de que nada foi feito, e um
+ * efeito sem reserva a tornaria falsa. Sem reserva, ele não executa e lança.
  *
  * O caso inverso — o EFEITO lança — libera a reserva e propaga o erro: não há
  * recibo de operação que falhou, e a retentativa com a mesma chave executa em
@@ -79,6 +81,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /** Chave do header, nas duas grafias que o HTTP aceita. */
@@ -191,7 +194,8 @@ export type EntradaDaIdempotencia<T> = {
    * O que gravar quando o efeito foi RECUSADO sem acontecer, ou `null` se o erro
    * não prova isso. Gravada, a recusa encerra a chave: a repetição volta como
    * `replay` com status 4xx, e quem passa isto trata esse caso. Sem isto, falha
-   * libera a chave, como sempre.
+   * libera a chave, como sempre. Quem passa isto também não executa sem reserva
+   * gravada: a falha dela lança `reserva_da_chave_falhou`, antes do efeito.
    */
   recusaQueEncerra?: (erro: unknown) => { resposta: unknown; status: number } | null;
 };
@@ -333,6 +337,13 @@ export async function comIdempotencia<T>(
       .maybeSingle();
     if (!tomouPosse) return { tipo: "em_curso" };
     anteriorIncerta = linha.status_code === null;
+  } else if (erroDaReserva && entrada.recusaQueEncerra) {
+    logger.error("[idempotencia] a reserva da chave falhou; nada foi executado", {
+      organization_id: organizationId,
+      endpoint,
+      error: erroDaReserva.message,
+    });
+    throw new Error("reserva_da_chave_falhou");
   }
 
   let efeito: { resposta: T; status: number };

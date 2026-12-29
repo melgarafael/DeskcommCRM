@@ -1099,9 +1099,11 @@ segunda requisição simultânea colidir no índice único em vez de executar de
 2. Sem linha viva: **reserva** (`insert` com `status_code`/`response_body` nulos). Quem leva
    `23505` relê: linha viva é classificada como no passo 1; linha vencida é retomada por
    `update` otimista (`id` + `expires_at` lido como bilhete) — quem perde a retomada recebe
-   `idempotency_in_progress`.
+   `idempotency_in_progress`. Outro erro na reserva não impede o efeito, salvo para quem
+   guarda a recusa (`recusaQueEncerra`, o Protocolo DeskLabs): esse não executa.
 3. Executa o efeito. Se ele **lança**, a reserva vence na hora e o erro propaga: a
-   retentativa com a mesma chave executa em vez de receber "em curso".
+   retentativa com a mesma chave executa em vez de receber "em curso". Só a reserva da
+   própria tentativa vence: a de outra, ou um recibo já gravado, fica como está.
 4. Grava o **recibo** na mesma linha (filtrada por `request_hash`), `expires_at` = 24h.
    Falha ao gravar o recibo não vira erro: o efeito já aconteceu, e erro faria o cliente
    retentar e duplicar.

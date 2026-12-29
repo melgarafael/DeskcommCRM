@@ -541,6 +541,15 @@ describe("a recusa que encerra a chave: `recusaQueEncerra`", () => {
     const vencida = reserva({ expires_at: new Date(RELOGIO().getTime() - 1000).toISOString() });
     expect(await recusar([vencida])).toEqual({ expires_at: RELOGIO().toISOString() });
   });
+
+  it("sem reserva gravada, o efeito não roda: a recusa da repetição mentiria sobre ele", async () => {
+    const d = duble({ erroNoInsert: { code: "08006" } });
+    const executar = vi.fn(async () => ({ resposta: { id: "t1" }, status: 201 }));
+    await expect(
+      comIdempotencia({ ...entrada(d, executar), recusaQueEncerra: () => null }),
+    ).rejects.toThrow("reserva_da_chave_falhou");
+    expect(executar).not.toHaveBeenCalled();
+  });
 });
 
 describe("a tentativa que passou da janela não mexe na linha de outra", () => {
