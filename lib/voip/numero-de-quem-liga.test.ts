@@ -15,6 +15,7 @@ describe("lerNumeroDeQuemLiga em linha brasileira", () => {
     expect(lerNumeroDeQuemLiga(bruto, true)).toEqual({
       telefone: esperado,
       alternativa: `+${bruto.replace(/\D/g, "")}`,
+      ddiPresumido: true,
     });
   });
 
@@ -22,11 +23,22 @@ describe("lerNumeroDeQuemLiga em linha brasileira", () => {
     ["+ brasileiro", "+5511999990000", "+5511999990000"],
     ["55 sem +", "5511999990000", "+5511999990000"],
     ["+ estrangeiro", "+351912345678", "+351912345678"],
-    ["prefixo internacional 00", "00351912345678", "+351912345678"],
     // `+` nunca é reinterpretado, mesmo quando os dígitos caberiam no Brasil.
     ["+ que parece nacional", "+34912345678", "+34912345678"],
   ])("DDI já presente — %s — não é presumido", (_caso, bruto, esperado) => {
-    expect(lerNumeroDeQuemLiga(bruto, true)).toEqual({ telefone: esperado, alternativa: null });
+    expect(lerNumeroDeQuemLiga(bruto, true)).toEqual({
+      telefone: esperado,
+      alternativa: null,
+      ddiPresumido: false,
+    });
+  });
+
+  it("prefixo 00: o DDI veio escrito, e a grafia antiga (`+00…`) segue na busca", () => {
+    expect(lerNumeroDeQuemLiga("00351912345678", true)).toEqual({
+      telefone: "+351912345678",
+      alternativa: "+00351912345678",
+      ddiPresumido: false,
+    });
   });
 
   it.each([
@@ -36,7 +48,11 @@ describe("lerNumeroDeQuemLiga em linha brasileira", () => {
     ["número local, sem DDD", "999990000"],
     ["0800", "08001234567"],
   ])("forma que não é brasileira — %s — fica como chegou", (_caso, bruto) => {
-    expect(lerNumeroDeQuemLiga(bruto, true)).toEqual({ telefone: `+${bruto}`, alternativa: null });
+    expect(lerNumeroDeQuemLiga(bruto, true)).toEqual({
+      telefone: `+${bruto}`,
+      alternativa: null,
+      ddiPresumido: false,
+    });
   });
 
   it.each(["", "  ", "unknown", "anonymous"])("sem número (%j) devolve null", (bruto) => {
@@ -48,6 +64,7 @@ it("linha de outro país: nada é presumido", () => {
   expect(lerNumeroDeQuemLiga("11999990000", false)).toEqual({
     telefone: "+11999990000",
     alternativa: null,
+    ddiPresumido: false,
   });
 });
 

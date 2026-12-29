@@ -131,6 +131,29 @@ describe("fio do DDI de quem liga", () => {
     expect(fakes.tabelas.voice_calls![0]).toMatchObject({ contact_id: "do-whatsapp" });
   });
 
+  it("bloqueio na ficha gravada com o 00 na frente continua valendo", async () => {
+    // Antes desta leitura, `00351912345678` virava a ficha `+00351912345678`.
+    preparar("+551131350000", [
+      { id: "antiga-00", phone_number: "+00351912345678", is_blocked: true },
+    ]);
+    await ligar("00351912345678");
+    expect(fakes.hangup).toHaveBeenCalledTimes(1);
+    expect(fakes.continuar).not.toHaveBeenCalled();
+    expect(fakes.tabelas.contacts).toHaveLength(1);
+    expect(fakes.tabelas.voice_calls![0]).toMatchObject({
+      contact_id: "antiga-00",
+      peer_phone: "+351912345678",
+      end_reason: "contact_blocked",
+    });
+  });
+
+  it("número com 00 desconhecido nasce em E.164, sem a marca de presunção", async () => {
+    preparar("+551131350000");
+    await ligar("00351912345678");
+    expect(fakes.tabelas.contacts![0]).toMatchObject({ phone_number: "+351912345678" });
+    expect(fakes.tabelas.contacts![0]!.source_metadata).not.toHaveProperty("ddi_presumido");
+  });
+
   it("número desconhecido nasce com +55 e com a presunção marcada", async () => {
     preparar("+551131350000");
     await ligar("11999990000");

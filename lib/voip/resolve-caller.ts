@@ -21,7 +21,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { encontrarContatoPorTelefoneComBloqueio } from "@/lib/channels/contato-por-telefone";
 import { perfilDaOrganizacao } from "@/lib/legal/perfil-do-pais";
-import { lerNumeroDeQuemLiga, linhaEhBrasileira } from "@/lib/voip/numero-de-quem-liga";
+import {
+  lerNumeroDeQuemLiga,
+  linhaEhBrasileira,
+  type NumeroDeQuemLiga,
+} from "@/lib/voip/numero-de-quem-liga";
 
 /** Quem ligou, com o bloqueio E o pessoal lidos na mesma consulta que resolveu o contato. */
 export interface ContatoDaChamada {
@@ -52,16 +56,17 @@ async function chegouPorLinhaBrasileira(
 /**
  * A ficha de quem liga, pelas leituras possíveis do número.
  *
- * Com o DDI presumido, as DUAS são consultadas. A brasileira ganha; a literal
- * acha o estrangeiro já cadastrado e a ficha antiga gravada sem o 55. Quando as
- * duas existem, o bloqueio de QUALQUER uma vale: quem bloqueou a ficha antiga
- * bloqueou esta pessoa, e passar a achar a outra não pode desbloqueá-la.
+ * Com a `alternativa`, as DUAS são consultadas. A principal ganha; a literal
+ * acha o estrangeiro já cadastrado e a ficha antiga, gravada sem o 55 ou com o
+ * `00`. Quando as duas existem, o bloqueio de QUALQUER uma vale: quem bloqueou a
+ * ficha antiga bloqueou esta pessoa, e passar a achar a outra não pode
+ * desbloqueá-la. A grafia literal só vira o número da ligação quando o 55 foi
+ * presumido: com o `00`, o DDI veio escrito e a leitura principal é o E.164.
  */
 async function acharFicha(
   admin: SupabaseClient,
   orgId: string,
-  telefone: string,
-  alternativa: string | null,
+  { telefone, alternativa, ddiPresumido }: NumeroDeQuemLiga,
 ): Promise<ContatoDaChamada | null> {
   const principal = await encontrarContatoPorTelefoneComBloqueio(admin, orgId, telefone);
   const outra = alternativa
@@ -73,7 +78,7 @@ async function acharFicha(
     id: ficha.id,
     is_blocked: principal?.is_blocked === true || outra?.is_blocked === true,
     is_personal: principal?.is_personal === true || outra?.is_personal === true,
-    telefone: principal || !alternativa ? telefone : alternativa,
+    telefone: principal || !ddiPresumido || !alternativa ? telefone : alternativa,
   };
 }
 
@@ -104,9 +109,9 @@ export async function resolveOrCreateCallerContact(
     (await chegouPorLinhaBrasileira(admin, orgId, linha));
   const lido = lerNumeroDeQuemLiga(rawPhone, brasileira);
   if (!lido) return null;
-  const { telefone, alternativa } = lido;
+  const { telefone } = lido;
 
-  const existente = await acharFicha(admin, orgId, telefone, alternativa);
+  const existente = await acharFicha(admin, orgId, lido);
   if (existente) return existente;
 
   const { data, error } = await admin
@@ -119,7 +124,7 @@ export async function resolveOrCreateCallerContact(
       // +55" de "nós lemos como +55".
       source_metadata: {
         origem: "chamada_recebida",
-        ...(alternativa ? { ddi_presumido: "55" } : {}),
+        ...(lido.ddiPresumido ? { ddi_presumido: "55" } : {}),
       },
     })
     .select("id")
@@ -130,6 +135,6 @@ export async function resolveOrCreateCallerContact(
   // Corrida: outra chamada (ou mensagem WhatsApp do mesmo número) criou o
   // contato entre o lookup e este insert — uniq_contacts_org_phone reprova
   // com 23505, e o lookup de novo acha quem venceu a corrida.
-  if (error?.code === "23505") return acharFicha(admin, orgId, telefone, alternativa);
+  if (error?.code === "23505") return acharFicha(admin, orgId, lido);
   return null;
 }

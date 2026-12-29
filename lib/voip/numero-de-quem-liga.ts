@@ -33,10 +33,13 @@ export interface NumeroDeQuemLiga {
   /** A leitura principal, em E.164 (celular BR com o nono dígito). */
   telefone: string;
   /**
-   * Os mesmos dígitos lidos como se o DDI já estivesse neles. Só existe quando
-   * o +55 foi PRESUMIDO: é a segunda chance de achar a ficha.
+   * A grafia que o CRM gravava antes desta leitura (`+` + os dígitos como
+   * vieram). É a segunda chance de achar a ficha: a do estrangeiro já
+   * cadastrado e a ficha antiga, com o bloqueio dela.
    */
   alternativa: string | null;
+  /** O +55 foi presumido por nós, e não informado pelo tronco. */
+  ddiPresumido: boolean;
 }
 
 /** Os DDDs em uso (plano de numeração da Anatel). `20`, `23`, `90`… não existem. */
@@ -92,21 +95,31 @@ export function lerNumeroDeQuemLiga(bruto: string, linhaBrasileira: boolean): Nu
   if (digitos === "") return null;
 
   const comoChegou = canonicalPhoneBR(texto);
+  const semPresumir = { telefone: comoChegou, alternativa: null, ddiPresumido: false };
 
   // `+` diz que o DDI está ali: respeitado, seja de que país for.
-  if (texto.startsWith("+")) return { telefone: comoChegou, alternativa: null };
+  if (texto.startsWith("+")) return semPresumir;
 
-  // `00` é o prefixo internacional: o que vem depois já é E.164.
+  // `00` é o prefixo internacional: o que vem depois já é E.164. A ficha que
+  // chamadas antigas gravaram como `+00…` continua sendo consultada.
   if (/^00[1-9]\d{7,14}$/.test(digitos)) {
-    return { telefone: canonicalPhoneBR(digitos.slice(2)), alternativa: null };
+    return {
+      telefone: canonicalPhoneBR(digitos.slice(2)),
+      alternativa: comoChegou,
+      ddiPresumido: false,
+    };
   }
 
-  if (!linhaBrasileira) return { telefone: comoChegou, alternativa: null };
+  if (!linhaBrasileira) return semPresumir;
 
   // `55` + nacional completo (12 ou 13 dígitos) não chega aqui como nacional: o
   // nacional tem 10 ou 11. `55999990000` (11) é o DDD 55, de Santa Maria.
   const nacional = semPrefixoInterurbano(digitos);
-  if (!ehNacionalBR(nacional)) return { telefone: comoChegou, alternativa: null };
+  if (!ehNacionalBR(nacional)) return semPresumir;
 
-  return { telefone: canonicalPhoneBR(`55${nacional}`), alternativa: `+${digitos}` };
+  return {
+    telefone: canonicalPhoneBR(`55${nacional}`),
+    alternativa: `+${digitos}`,
+    ddiPresumido: true,
+  };
 }
