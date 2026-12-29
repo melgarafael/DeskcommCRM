@@ -12,9 +12,10 @@ flowchart TD
   FZAP["Servidor FZAP"] -->|"POST /api/v1/webhooks/channel/[token]"| ROTA["app/api/v1/webhooks/channel/[token]/route.ts"]
   ROTA -->|"resolve sessão por webhook_path_token"| SESSAO["channel_sessions (provider, segredo cifrado)"]
   ROTA -->|"processarEntradaDoCanal"| ENTRADA["app/api/v1/webhooks/_entrada-do-canal.ts"]
-  ENTRADA -->|"abrirArquivoDoWebhook"| REDIGE["redigirEntregaFzap\nlib/channels/fzap/webhook.ts"]
-  REDIGE -->|"corpo e cabeçalhos redigidos"| LOG["webhook_events_log"]
-  ENTRADA -->|"verifyInboundWebhookSignature\nx-fzap-secret em tempo constante"| VERIFY["verifyFzapInbound\n(FZAP_ACEITA_TOKEN_DO_CORPO=false)"]
+  ENTRADA -->|"abrirArquivoDoWebhook"| ARQUIVO["lib/channels/arquivo-de-webhook.ts\nredação via redigirEntregaFzap"]
+  ARQUIVO -->|"corpo e cabeçalhos redigidos"| LOG["webhook_events_log"]
+  ENTRADA -->|"verifyInboundWebhookSignature"| DISPATCH["lib/channels/inbound.ts\ndespacha por provider"]
+  DISPATCH -->|"x-fzap-secret em tempo constante\n(FZAP_ACEITA_TOKEN_DO_CORPO=false)"| VERIFY["verifyFzapInbound"]
   VERIFY -->|"válido"| HANDLE["handleInboundWebhook\nlib/channels/inbound.ts"]
   VERIFY -->|"inválido → 401"| FIM401["falha fechada"]
   HANDLE -->|"provider fzap"| FZAPIN["fzapInbound\nlib/channels/inbound.ts"]
@@ -78,8 +79,9 @@ flowchart TD
   CONNECT -->|"status vivo: GET /session/status"| FZAP
 ```
 
-A tela fala em “canal de WhatsApp por QR” e recebe o rótulo e os modos do servidor
-(`label`, `modes.managed`, `modes.manual`) sem nomear o provider na rota ou no componente;
+A tela fala em “canal de WhatsApp por QR”: o componente de servidor entrega o rótulo
+estático e a rota neutra informa os modos (`label`, `modes.managed`, `modes.manual`) sem
+nomear o provider na rota ou no componente;
 o nome `fzap` e as colunas próprias ficam em `lib/channels/fzap/` e no adapter. Toda
 consulta com service role filtra `organization_id` manualmente. O polling de status só
 ocorre durante o pareamento e para ao sair da tela ou chegar a `WORKING`.

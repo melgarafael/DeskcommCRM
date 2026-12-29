@@ -5032,7 +5032,7 @@ medição em [`docs/integracao/fzap-canal.md`](../integracao/fzap-canal.md); dia
 **Task 12 bloqueada (sem instância FZAP real):** todos os casos abaixo têm a prova ao vivo
 e visual `PENDENTE DE MEDIÇÃO`; a cobertura atual é de unidade com fixtures sintéticas
 (`tests/unit/canal-fzap-*.test.ts`) e não substitui a jornada pela tela. Quando houver
-captura real, o destino é `evidence/2026-12-23-fzap/`, sem dados reais.
+captura real, o destino é `docs/evidence/2026-12-23-fzap/`, sem dados reais.
 
 | Caso | O quê | Prioridade | Prova | Onde |
 |---|---|---|---|---|
@@ -5043,4 +5043,4 @@ captura real, o destino é `evidence/2026-12-23-fzap/`, sem dados reais.
 | J81.5 | Envio e recebimento: texto, imagem, áudio PTT, documento, vídeo, reação, marcar lido e recibos | P0 | `PENDENTE DE MEDIÇÃO — ponta a ponta na instância real; confirmaAckPorMensagem ainda false até amostra de Receipt` | `lib/channels/adapters/fzap.ts`, `lib/channels/fzap/inbound.ts`, `app/api/v1/webhooks/channel/[token]/route.ts` |
 | J81.6 | Reconectar a conexão | P1 | `PENDENTE DE MEDIÇÃO — POST /session/connect real e volta do status` | `lib/channels/fzap/connect.ts` |
 | J81.7 | Desconectar sem deslogar nem apagar a instância | P0 | `PENDENTE DE MEDIÇÃO — conferir remoção só do webhook nosso, status STOPPED e instância viva no servidor`; unidade cobre arquivamento e rotação de segredo | `lib/channels/fzap/connect.ts`, `tests/unit/canal-fzap-connect.test.ts` |
-| J81.8 | Quem não usa FZAP não muda nada | P0 | `PENDENTE DE MEDIÇÃO — conferir WAHA e demais canais em tela; var aba existe com modo manual mesmo sem env` | `lib/channels/capabilities.ts`, `tests/unit/channel-capability-matrix.test.ts` |
+| J81.8 | Quem não usa FZAP não muda nada | P0 | `PENDENTE DE MEDIÇÃO — conferir WAHA e demais canais em tela; a aba existe com modo manual mesmo sem env` | `lib/channels/capabilities.ts`, `tests/unit/channel-capability-matrix.test.ts` |

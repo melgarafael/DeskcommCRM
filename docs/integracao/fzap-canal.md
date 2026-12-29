@@ -112,7 +112,7 @@ nenhum campo, evento ou capability que dependa deles é declarado pronto.
 | Prova visual em tela estilo VPS: conectar manual/gerenciado, QR/WORKING, texto/imagem/áudio-PTT/documento/vídeo, reação, marcar lido, recibos, reconectar/status, desconectar sem logout e confirmar remoção do webhook | `PENDENTE DE MEDIÇÃO` |
 | Fixtures reais redigidas em `tests/fixtures/fzap/*.json` | `PENDENTE DE MEDIÇÃO` |
 | `tests/unit/canal-fzap-contrato-vivo.test.ts` sobre fixtures reais | `PENDENTE DE MEDIÇÃO` |
-| Capturas em `evidence/2026-12-23-fzap/` | `PENDENTE DE MEDIÇÃO` |
+| Capturas em `docs/evidence/2026-12-23-fzap/` | `PENDENTE DE MEDIÇÃO` |
 
 Enquanto a medição não fecha, o adapter, o parser e as capabilities mantêm as escolhas
 provisórias já cobertas por testes de unidade com fixtures sintéticas; nenhuma promessa de
@@ -187,7 +187,7 @@ redigidas, fixture real e teste de contrato vivo) está no relatório da Task 12
 ## Evidência visual
 
 `PENDENTE DE MEDIÇÃO — nenhuma captura foi produzida (Task 12 sem instância FZAP real).`
-Quando houver tela real, salvar as capturas em `evidence/2026-12-23-fzap/` (sem dados reais)
+Quando houver tela real, salvar as capturas em `docs/evidence/2026-12-23-fzap/` (sem dados reais)
 e registrar aqui cada item ✓ com data e fixture: conectar manual e gerenciado, QR/WORKING,
 texto/imagem/áudio-PTT/documento/vídeo, reação, marcar lido, recibos, reconectar/status e
 desconectar sem logout (com confirmação da remoção do webhook).
