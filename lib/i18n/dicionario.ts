@@ -12022,6 +12022,7 @@ export const DICIONARIO: Traducoes = {
   "Criar oportunidade no funil": { es: "Crear oportunidad en el embudo" },
   "Atualizar uma oportunidade": { es: "Actualizar una oportunidad" },
   "Mover oportunidade de etapa": { es: "Mover oportunidad de etapa" },
+  "Anotar no negócio": { es: "Anotar en el negocio" },
   "Ver as compras do cliente": { es: "Ver las compras del cliente" },
   "Procurar produto na loja": { es: "Buscar producto en la tienda" },
   "Anotar dado que o cliente informou": { es: "Anotar dato que informó el cliente" },
