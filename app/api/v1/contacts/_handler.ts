@@ -381,6 +381,8 @@ export async function listContactsHandler(
     query = query.contains("tags", q.tag);
   }
   if (q.source) query = query.eq("source", q.source);
+  if (q.responsavel === "ninguem") query = query.is("carteira_user_id", null);
+  else if (q.responsavel) query = query.eq("carteira_user_id", q.responsavel);
   // `yes` responde "quem pediu para não ser incomodado"; `no`, quem não pediu
   // opt-out. Só o opt-out: exclusão de campanha e anonimizados não entram aqui.
   if (q.blocked) query = query.eq("is_blocked", q.blocked === "yes");

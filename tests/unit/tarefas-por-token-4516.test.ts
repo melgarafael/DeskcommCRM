@@ -50,6 +50,9 @@ vi.mock("@/lib/tarefas/negocio-da-tarefa", () => ({
   anexarNegocioDaTarefa: vi.fn(async (_db: unknown, _org: string, tarefas: unknown[]) => tarefas),
   conferirNegocioEContato: vi.fn(async () => "aceitos"),
 }));
+/** O recibo de idempotência é gravado pelo cliente de serviço, sobre a mesma base do teste. */
+const servidor = vi.hoisted(() => ({ db: {} as unknown }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => servidor.db }));
 vi.mock("@/lib/db", () => ({ portaDaAplicacao: () => ({ fake: true }) }));
 
 const { criarTarefaHandler, editarTarefaHandler, excluirTarefaHandler, listarTarefasHandler } =
@@ -179,6 +182,7 @@ function banco() {
     }),
   };
 
+  servidor.db = cliente;
   return { cliente: cliente as unknown as SupabaseClient, tabelas, estado };
 }
 

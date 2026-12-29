@@ -6,6 +6,14 @@ Continua sendo **pesquisa**: nada do desenho abaixo foi decidido nem construído
 **caso de prova** da [ADR-0005](../../adr/0005-plataforma-de-modulos-de-terceiro.md): se a plataforma
 de módulos não resolver este caso, ela não serve.
 
+**Superada em parte em 16/dez/2026.** O parágrafo acima vale para a data da pesquisa. Depois dela, o
+recebimento do cliente final entrou no núcleo (#3590), e a
+[ADR-0009](../../adr/0009-a-empresa-cobra-o-cliente-na-conversa.md) decidiu o contrário desta
+pesquisa em três pontos: o sistema envia a cobrança (deixa de ser "rascunho sugerido"), o agente de
+IA pode gerar cobrança de preço cadastrado (deixa de ser só leitura) e, por isso, pagamento deixa de
+ser "caminho frio". O resto fica como histórico da investigação; os fatos de gateway daqui não
+foram reconferidos, e a leitura atual está na seção 16 do desenho de 16/dez.
+
 > *"Eu implementaria também a API do banco central que confirma automaticamente pagamentos pix e
 > também stripe, asaas… Até o nubank hoje em dia gera link de pagamento. Expedir notas fiscais."*
 > — engenheiro de software, usuário do produto
