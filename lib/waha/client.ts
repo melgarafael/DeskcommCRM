@@ -326,6 +326,11 @@ export class RecusaDoEnvioDoWhatsapp extends Error {
     public readonly httpStatus: number,
     /** O código que o WhatsApp devolveu no corpo (463, 475…), quando há. */
     public readonly codigo: number | null,
+    /**
+     * O corpo diz que o canal desistiu de ESPERAR (tempo esgotado), não que
+     * recusou: a mensagem pode ter saído (`envioFicouIncerto`).
+     */
+    public readonly respostaIncerta: boolean = false,
   ) {
     super(`waha_${httpStatus}`);
     this.name = "RecusaDoEnvioDoWhatsapp";
@@ -440,7 +445,9 @@ export class WahaClient {
    */
   private async recusaDoEnvio(res: Response): Promise<RecusaDoEnvioDoWhatsapp> {
     const corpo = await res.text().catch(() => "");
-    return new RecusaDoEnvioDoWhatsapp(res.status, codigoDaRecusaNoCorpo(corpo));
+    const codigo = codigoDaRecusaNoCorpo(corpo);
+    const esperaEsgotada = codigo === null && res.status >= 500 && /timed?[\s_-]?out|deadline[\s_-]?exceeded/i.test(corpo);
+    return new RecusaDoEnvioDoWhatsapp(res.status, codigo, esperaEsgotada);
   }
 
   /** server/version é diagnóstico, nunca uma licença inventada pelo cliente. */
@@ -1276,6 +1283,8 @@ export class WahaClient {
     text: string,
     replyTo?: string | null,
     mentions?: readonly string[] | null,
+    /** Id gerado por nós ANTES do envio (`id` do WAHA, "Pre-generated message id"). */
+    id?: string | null,
   ): Promise<unknown> {
     const res = await this.fetchComTeto(`${this.baseUrl}/api/sendText`, {
       method: "POST",
@@ -1293,6 +1302,7 @@ export class WahaClient {
         text,
         ...(replyTo ? { reply_to: replyTo } : {}),
         ...(mentions?.length ? { mentions: [...mentions] } : {}),
+        ...(id ? { id } : {}),
       }),
     });
     // `recusaDoEnvio` lê o CORPO: é lá que o código do WhatsApp (463/475) vem.
@@ -1529,6 +1539,23 @@ export class WahaClient {
     return contatos;
   }
 
+  /**
+   * Uma mensagem pelo id, ou `null` quando o canal não a tem.
+   *
+   * No NOWEB a leitura vem do acervo local: com "Guardar histórico" desligado o
+   * WAHA responde 400, e isso LANÇA — "não sei" não é "não existe".
+   */
+  async mensagemPorId(session: string, chatId: string, id: string): Promise<unknown | null> {
+    const res = await this.fetchComTeto(
+      `${this.baseUrl}/api/${encodeURIComponent(session)}/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(id)}?downloadMedia=false`,
+      { headers: { "X-Api-Key": this.apiKey } },
+      5_000,
+    );
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`waha_${res.status}`);
+    return res.json().catch(() => null);
+  }
+
   async sendContactVcard(
     session: string,
     chatId: string,
@@ -1538,6 +1565,7 @@ export class WahaClient {
       whatsappId: string;
       vcard: string;
     }>,
+    id?: string | null,
   ): Promise<unknown> {
     const res = await this.fetchComTeto(`${this.baseUrl}/api/sendContactVcard`, {
       method: "POST",
@@ -1545,7 +1573,7 @@ export class WahaClient {
         "X-Api-Key": this.apiKey,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ session, chatId, contacts }),
+      body: JSON.stringify({ session, chatId, contacts, ...(id ? { id } : {}) }),
     });
     if (!res.ok) {
       throw await this.recusaDoEnvio(res);

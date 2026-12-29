@@ -20,6 +20,7 @@ import {
   canonicalWahaExternalId,
   chatIdFromWaMessageId,
   parseWahaMessageId,
+  partesDoIdDeMensagem,
   wahaEchoExternalIds,
 } from "@/lib/waha/message-id";
 import { consultarNomeDaAgenda } from "@/lib/contacts/nome-da-agenda";
@@ -35,6 +36,7 @@ import { PREFIXO_ENVIO_RESTRITO } from "../defeito-do-numero";
 import { FalhaDeEnvioDoCanal } from "../falha-de-envio";
 import { fraseDaFalhaDeCanal } from "../frases-de-falha";
 import { RecusaDoEnvioDoWhatsapp } from "@/lib/waha/client";
+import { idDoEnvioNoWhatsapp } from "@/lib/waha/id-do-envio";
 import type { ChannelAdapter, ChannelHealth, OutboundEnvelope, PublishStatusInput, RecipientInput } from "../types";
 
 /**
@@ -181,6 +183,19 @@ export const wahaAdapter: ChannelAdapter = {
    */
   canonicalExternalId(externalId: string, recipient: string): string {
     return canonicalWahaExternalId(externalId, recipient);
+  },
+
+  async confirmarEnvio(input: {
+    sessionRef: string;
+    recipient: string;
+    messageId: string;
+  }): Promise<{ externalId: string } | null> {
+    const client = getWahaClient();
+    if (!client) return null;
+    const id = idDoEnvioNoWhatsapp(input.messageId);
+    const chat = await resolveCanonicalCusChatId(client, input.sessionRef, input.recipient);
+    const achada = parseWahaMessageId(await client.mensagemPorId(input.sessionRef, chat, id));
+    return achada !== null && partesDoIdDeMensagem(achada).mensagem === id ? { externalId: achada } : null;
   },
 
   // Mesmo pre-check que o handler já fazia com `getWahaClient() !== null`,
@@ -523,6 +538,9 @@ export const wahaAdapter: ChannelAdapter = {
     // caminho de TEXTO — os outros dois não citam: o WAHA aceita `reply_to` só
     // no `sendText`, e mandá-lo nos outros seria pedir para a API ignorar em
     // silêncio, que é como se perde uma feature sem ninguém notar.
+    // Texto e cartão saem com o id decidido por nós; os endpoints de mídia não
+    // documentam o campo, e ali a resposta perdida fica sem prova.
+    const idProprio = envelope.messageId ? idDoEnvioNoWhatsapp(envelope.messageId) : null;
     let res: unknown;
     if (envelope.kind === "contact" && envelope.contact) {
       const resolvedId = await resolveWhatsappIdForContactCard(
@@ -537,7 +555,7 @@ export const wahaAdapter: ChannelAdapter = {
       );
       await envelope.beforeSend?.();
       res = await envioComRestricaoClassificada(() =>
-        client.sendContactVcard(envelope.sessionRef, to, [contact]),
+        client.sendContactVcard(envelope.sessionRef, to, [contact], idProprio),
       );
     } else if (envelope.media) {
       // `midia` numa const antes do callback: o estreitamento de `envelope.media`
@@ -560,6 +578,7 @@ export const wahaAdapter: ChannelAdapter = {
           // A menção em grupo (#5879): a mesma régua da citação — sem lista, o
           // pedido sai igual ao de antes. Ver `OutboundEnvelope.mentions`.
           envelope.mentions?.length ? envelope.mentions : null,
+          idProprio,
         ),
       );
     }
