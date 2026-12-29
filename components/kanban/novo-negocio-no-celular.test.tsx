@@ -52,7 +52,7 @@ it.each(["Fechamento previsto", "Duração (meses)"])(
 it("os botões do rodapé têm espaço entre si também em coluna", () => {
   expect(screen.getByRole("button", { name: "Criar negócio" }).parentElement).toHaveClass(
     "flex-col-reverse",
-    "gap-2",
+    "max-sm:gap-2",
   );
 });
 
