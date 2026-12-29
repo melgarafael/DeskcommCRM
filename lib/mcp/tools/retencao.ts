@@ -47,10 +47,11 @@ import {
   listaRetornosNoCrm,
 } from "@/lib/followup/retorno-crm";
 import { duracaoLegivel } from "@/lib/followup/retorno";
-import { ApiError } from "@/lib/api/types";
+import { ApiError, FalhaExplicada } from "@/lib/api/types";
 import { encerraDemanda } from "@/lib/leads/encerramento";
 import { carregaRadarDeRisco } from "@/lib/leads/radar-de-risco";
 import { contatoDoNegocio } from "@/lib/operacao/modelos-de-mensagem";
+import { ehNaoComercial } from "@/lib/leads/elegibilidade-comercial";
 import { propoeReativacao } from "@/lib/leads/reactivation";
 import { resolveStageWindow } from "@/lib/leads/risk-radar";
 import type { McpContext, McpToolDefinition } from "../types";
@@ -78,6 +79,8 @@ const ENSINO_DE_ALVO: Record<string, string> = {
     "esta oportunidade não tem cliente vinculado, então não há para quem voltar a falar. Vincule um cliente antes de marcar um retorno.",
   cliente_nao_encontrado:
     "informe o identificador da oportunidade (lead_id) ou do cliente (contact_id) — um dos dois é obrigatório e precisa existir nesta organização.",
+  contato_bloqueado:
+    "este cliente bloqueou o atendimento: nenhuma mensagem chega a ele, então não há retorno a marcar. Não tente de novo.",
 };
 
 // ---------------------------------------------------------------------------
@@ -527,7 +530,7 @@ export const crmProposeReactivation: McpToolDefinition<typeof reativacaoShape> =
   handler: async (input, ctx) => {
     const { data: lead, error } = await ctx.supabase
       .from("crm_leads")
-      .select("id, contact_id, stage_id, status")
+      .select("id, contact_id, stage_id, status, nao_comercial_em")
       .eq("organization_id", ctx.organizationId)
       .eq("id", input.lead_id)
       .maybeSingle();
@@ -545,6 +548,13 @@ export const crmProposeReactivation: McpToolDefinition<typeof reativacaoShape> =
         proposta_criada: false,
         motivo: "negocio_encerrado",
         mensagem: "este negócio já foi encerrado — não há contato a retomar.",
+      };
+    }
+    if (ehNaoComercial(lead)) {
+      return {
+        proposta_criada: false,
+        motivo: "negocio_nao_comercial",
+        mensagem: "a equipe classificou este negócio como não comercial — não há contato a retomar.",
       };
     }
     if (!alvo.contact_id) {
@@ -663,7 +673,7 @@ export const crmEnrollFollowupFlow: McpToolDefinition<typeof inscreverShape> = {
       // Recusa de negócio vira RESPOSTA. Só falha de infraestrutura sobe como
       // exceção — o wrapper do runtime a devolve como `{ error }` e o audit
       // marca a chamada como malsucedida.
-      if (r.status >= 500) throw new ApiError(r.status, r.code, undefined, ctx.requestId, r.message);
+      if (r.status >= 500) throw new FalhaExplicada(r.status, r.code, undefined, ctx.requestId, r.message);
       return {
         inscrito: false,
         motivo: r.code,

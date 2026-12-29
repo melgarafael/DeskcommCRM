@@ -11,6 +11,7 @@ import {
   SlidersHorizontal,
   X,
 } from "@/lib/ui/icons";
+import { VagaDoAssistente } from "@/components/assistente-gerencial/VagaDoAssistente";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -1100,6 +1101,7 @@ export function InboxFilters({
               celular — nenhum dos dois rouba faixa de ninguém.
             */}
             {acaoDaBusca}
+            <VagaDoAssistente local="busca" />
             {/* A PORTA DA GAVETA (#5465). O número é o que impede a porta cega:
                 com três filtros ligados e escondidos, a lista vazia parecia
                 defeito. É o `SheetTrigger` da gaveta: ele dá `aria-haspopup`,

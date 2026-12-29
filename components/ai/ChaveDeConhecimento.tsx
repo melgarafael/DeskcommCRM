@@ -230,6 +230,19 @@ export function ChaveDeConhecimento({ estado, onChaveCadastrada }: Props) {
                   "O material é preparado pela OpenAI (text-embedding-3-small, também pela OpenRouter) ou pelo Google (gemini-embedding-001). Sem uma dessas chaves, você pode cadastrar o documento, mas ele fica esperando para ser preparado.",
                 )}
           </p>
+          {semChave ? null : (
+            <p className="text-xs text-text-muted" data-testid="conhecimento-leitura-direta">
+              {t(
+                "Se você só tem a chave da conversa, o agente ainda pode ler perguntas e respostas, textos colados e arquivos, sem esse preparo. Abra o agente, marque o material e, em “Como ele consulta esse material”, escolha “Leitura direta”.",
+              )}{" "}
+              <Link
+                href="/app/ai/agents"
+                className="font-medium text-foreground underline underline-offset-4"
+              >
+                {t("IA › Agentes")}
+              </Link>
+            </p>
+          )}
         </div>
       </div>
       {semChave ? (

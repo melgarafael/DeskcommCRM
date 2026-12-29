@@ -39,6 +39,7 @@ vi.mock("@/hooks/i18n/useLocaleDeData", async () => {
   };
 });
 vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useModulosLigados: () => [],
   usePermission: () => true,
   useUser: () => ({ id: "u-1" }),
   useActiveOrg: () => ({ orgId: "o-1", currency: "BRL" }),

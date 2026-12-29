@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -209,5 +210,45 @@ describe("defasagem dos READMEs — o relatório nunca bloqueia por padrão", ()
       { nome: "pt.md", conteudo: fixture("pt.md") },
     );
     expect(codigoDeSaida(emDia, true)).toBe(0);
+  });
+});
+
+describe("README drift CLI", () => {
+  const pair = [
+    "--original",
+    "tests/fixtures/readmes/pt.md",
+    "--traducao",
+    "tests/fixtures/readmes/en.md",
+  ];
+
+  function run(...args: string[]) {
+    return spawnSync(
+      process.execPath,
+      ["--import", "tsx", "scripts/defasagem-dos-readmes.ts", ...args],
+      { cwd: RAIZ, encoding: "utf8" },
+    );
+  }
+
+  it("reports drift without failing when pnpm forwards the leading separator", () => {
+    const result = run("--", ...pair);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stderr).toContain("SYSTEM_UPDATE_WINDOW");
+    expect(result.stderr).toContain("código de saída 0");
+  });
+
+  it.each([
+    { mode: "with", prefix: ["--"] },
+    { mode: "without", prefix: [] },
+  ])("reports the --falhar exit code $mode the separator", ({ prefix }) => {
+    const result = run(...prefix, ...pair, "--falhar");
+    expect(result.status, result.stderr).toBe(1);
+    expect(result.stderr).toContain("código de saída 1");
+    expect(result.stderr).not.toContain("código de saída 0");
+  });
+
+  it("still rejects unknown options after the separator", () => {
+    const result = run("--", "--unknown");
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("argumento desconhecido: --unknown");
   });
 });

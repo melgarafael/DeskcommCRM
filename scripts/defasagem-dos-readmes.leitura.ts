@@ -330,7 +330,7 @@ export function codigoDeSaida(relatorio: Relatorio, falhar = false): 0 | 1 {
 }
 
 /** O relatório legível. É o que o script imprime no stderr. */
-export function formatarRelatorio(relatorio: Relatorio): string {
+export function formatarRelatorio(relatorio: Relatorio, falhar = false): string {
   const niveis = Object.keys(relatorio.porNivel)
     .map(Number)
     .sort((a, b) => a - b)
@@ -382,12 +382,16 @@ export function formatarRelatorio(relatorio: Relatorio): string {
   bloco("falta na tradução (o original tem e ela não)", faltandoNaTraducao);
   bloco("falta no original (a tradução tem e ele não)", faltandoNoOriginal);
 
-  linhas.push(
-    relatorio.emDia
-      ? "resultado: em dia — nada a defasar."
-      : "resultado: DEFASADO — este relatório NÃO bloqueia merge (código de saída 0).",
-    "para virar gate, rode com --falhar (decisão de quem paga o custo da tradução).",
-  );
+  if (relatorio.emDia) {
+    linhas.push("resultado: em dia — nada a defasar.");
+  } else if (falhar) {
+    linhas.push("resultado: DEFASADO — opção --falhar ativa (código de saída 1).");
+  } else {
+    linhas.push("resultado: DEFASADO — este relatório NÃO bloqueia merge (código de saída 0).");
+  }
+  if (!falhar) {
+    linhas.push("para virar gate, rode com --falhar (decisão de quem paga o custo da tradução).");
+  }
 
   return linhas.join("\n");
 }

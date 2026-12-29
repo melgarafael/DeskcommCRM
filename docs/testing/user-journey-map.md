@@ -1779,6 +1779,7 @@ quebra do motivo de perda em Desempenho (`PerdasPanel`, sem unit); aparelho real
 | Gerar de novo devolve o MESMO link: antes do aviso do provedor, pelo link vivo; depois, com o checkout limpo, pela fatura aberta (o 409 `pagamento_em_andamento` do núcleo vira 200 para o dono). Um cliente, uma assinatura, um audit | idem | **PASS no CI** (run 38745261432, `d2007b561`) |
 | A empresa entra e vê o mesmo link em "Pagar agora", sem "Assinar"; o "Assinar" dela, chamado direto, devolve 409 com o mesmo link e nenhuma 2ª assinatura. A org do dono não ganha cliente nem assinatura | idem | **PASS no CI** (run 38745261432, `d2007b561`) |
 | A org vem do path (todo filtro com o tenant; `organization_id` no corpo → 400); e-mail do admin, não do dono; audit do dono; fatura aberta → 200; isenta → 404 com a frase do dono; módulo desligado e id inválido → 404 `not_found` ("Not found", sem a frase); `empresa_sem_email` só quando o cliente vai ser criado | `app/api/v1/admin/tenants/[id]/assinatura/checkout/route.test.ts` | unit |
+| Empresa de plano sem teste grátis (#7208): o admin da plataforma cria com o e-mail do dono errado, corrige e reenvia em "Convite do dono"; o dono aceita e chega a `/cobranca/contratar`. A empresa segue suspensa, o convite antigo fica revogado, e depois do aceite o cartão some e a rota responde 409 | `tests/e2e/cobranca-link-pelo-dono.spec.ts` (2º caso) | a medir no CI |
 | O "Assinar" da empresa não mudou de contrato com a extração do núcleo | `app/api/v1/cobranca/assinatura/checkout/route.test.ts` (sem edição) | unit |
 | O admin mais antigo da empresa é o escolhido; sem admin com e-mail → nulo; leitura que falha lança | `lib/cobranca/emails.test.ts` | unit |
 
@@ -3621,6 +3622,17 @@ removida pelo fluxo de exclusão, após conferir zero histórico/vínculos; cana
 original permaneceu WORKING. Código gerado pelo transporte é coberto por teste
 de contrato; pareamento real por código ainda requer confirmação no celular.
 
+**O código que vence (2026-12-27).** Ele vale menos de 3 minutos, e ao vencer as duas telas culpavam
+a pessoa ou o servidor: "este número foi desvinculado" em Conexões (nenhum número tinha sido
+conectado) e "o serviço de WhatsApp não respondeu" no primeiro acesso. A expiração arquiva o intento
+(#3416), então o botão de gerar outro ainda batia num 409. Agora as duas dizem que o código venceu e
+oferecem outro ali mesmo, com o telefone já escrito. Prova pela tela em
+`tests/e2e/whatsapp-pareamento-por-codigo.spec.ts`; por componente em
+`tests/unit/codigo-vencido-oferece-outro.test.tsx`. Digitar o código num celular de verdade depois do
+vencimento: **não medido**.
+
+**Evidência:** `evidence/pareamento-por-codigo/codigo-vencido-oferece-outro.png`
+
 ## Redes sociais nativas — 2026-09-15
 
 - [P0] Conexões → Redes sociais: credencial/perfil, contas e conexão sem expor chave.
@@ -4679,7 +4691,7 @@ para provar o isolamento.
 de longa duração na F2. Revogar na tela de tokens desativa a ativação daquela organização: para voltar,
 quem administra a organização ativa o módulo de novo, de propósito.
 
-**Não provado.** Nenhum caso acima foi executado num navegador; que o módulo real (fora do laboratório) consiga
+**Não provado.** Fora J72.15, nenhum caso acima foi executado num navegador; que o módulo real (fora do laboratório) consiga
 assinar e buscar; a concorrência entre buscas só é provada pelos invariantes de banco, nunca por uma
 jornada em tela; e que a autoridade do token seja limitada por área (isso é da F3, e o token da F2 só
 tem `mcp:read`).
@@ -4740,6 +4752,8 @@ Cobertura hoje, só por escrita (não executada): `lib/extensions/modulos-na-tel
 `app/actions/modulo/moduloParaOPainel.test.ts`, `tests/unit/navegacao-modulos.test.ts`,
 `components/shell/CommandPalette.modulo.test.tsx` (`pnpm test:unit`, CI `verify`) e a cerca
 `tests/unit/modulo-quadro-so-pela-ponte.test.ts`. Nenhuma delas abre a tela do CRM num navegador.
+A exceção é J72.15, executada com um serviço de exemplo em outra origem
+(`tests/e2e/modulo-recebe-cores.spec.ts`, evidência em `evidence/modulo-recebe-cores/`).
 
 Estado: **não executada.** Esta entrega escreve a jornada; nada foi rodado nesta máquina, e o veredito é o CI do PR interno.
 
@@ -4762,9 +4776,10 @@ sirva `/embed`, uma pessoa `viewer`, uma `admin`, e duas organizações.
 | J72.12 | Painel lateral | P1 | O botão no topo abre o painel com o mesmo quadro; um módulo por vez; `Esc` fecha; com um só módulo o botão abre direto; com vários abre a escolha; sem módulo o botão não existe | **CI** (unit) escrito; **NÃO EXECUTADO** |
 | J72.13 | Painel em tela estreita | P2 | Abaixo de 768 px abrir leva à página `/app/m/<slug>`, sem painel | **CI** (unit, consulta de largura simulada) escrito; **NÃO EXECUTADO** |
 | J72.14 | Módulo que o painel não conhece | P1 | A ação `moduloParaOPainel` com slug de outra organização ou inexistente devolve nada; o painel mostra o aviso | **CI** (unit) escrito; **NÃO EXECUTADO** |
+| J72.15 | O módulo acompanha as cores do CRM | P1 | Um módulo que pediu as cores mostra as da aparência aplicada, no claro e no escuro, e muda na hora quando a pessoa troca o tema ou a empresa troca a aparência. Um módulo que não pediu recebe só as mensagens de antes | **CI** (e2e `modulo-recebe-cores.spec.ts` e unit) |
 
 **Comportamento declarado.** O CRM é dono da moldura; o módulo é dono do conteúdo, numa origem diferente
-da do CRM. Só passam seis mensagens combinadas, e só da origem e da janela certas. O painel lateral não
+da do CRM. Só passam oito mensagens combinadas, e só da origem e da janela certas. O painel lateral não
 abre o CRM dentro do CRM: pede o módulo pelo slug a uma Server Action (`moduloParaOPainel`), que confere
 sessão, organização e papel e devolve só aquele módulo, e desenha o mesmo quadro da página. Nenhum header
 de segurança do CRM foi alterado.
@@ -4918,6 +4933,17 @@ contato, inclusive os que chegaram sem rastreio. A jornada automatizada
 (`tests/e2e/paineis-de-origem-e-vendas.spec.ts`) confere o valor de um ganho, a conversão,
 o filtro de origem e a continuidade até a ficha do contato.
 
+### Painel de vendas: o cartão "Taxa de fechamento" (PR 7006)
+
+Capturas de dezembro de 2026, de uma rodada de prova pela tela feita em outra sessão (não refeita nesta), com dados fictícios: período de 01/12/2026 a 24/12/2026 no filtro, cinco vendas de "Cliente da Ana" entre 3 e 17 de dezembro (nas capturas em português) e três negócios perdidos (o "3 perdidos" do cartão).
+
+- Em português, /app/vendas mostra o cartão "Taxa de fechamento 62,5%" com "5 ganhos · 3 perdidos" e o subtítulo "...o ticket médio e a taxa de fechamento — os negócios ganhos no funil" (`evidence/painel-taxa-de-fechamento/01-vendas-pt.png`).
+- Em português, a busca (⌘K) por "taxa de fechamento" acha Vendas, com a descrição "Quanto você vendeu, o ticket médio e a taxa de fechamento, com o gráfico do período." (`evidence/painel-taxa-de-fechamento/02-busca-pt.png`).
+- Em espanhol, o cartão é "Tasa de cierre 62,5 %" com "5 ganados · 3 perdidos" e o subtítulo diz "la tasa de cierre" (`evidence/painel-taxa-de-fechamento/03-vendas-es.png`).
+- Em espanhol, a busca (⌘K) por "tasa de cierre" acha Ventas, com a descrição equivalente (`evidence/painel-taxa-de-fechamento/04-busca-es.png`).
+
+Não mostram a tela do Google Ads, que tem a sua própria "Taxa de ganho": é outra conta (ganhos ÷ negócios atribuídos, abertos inclusive), diferente da do painel de Vendas (ganhos ÷ (ganhos + perdidos)). Por serem contas diferentes, em espanhol a do Google Ads passa a se chamar "Tasa de éxito", e não "Tasa de cierre" (coberto por `tests/unit/painel-de-vendas-fala-taxa-de-fechamento.test.ts`).
+
 ### Nova proposta: negócio antigo, rascunho existente e descarte
 
 Prova de 11 de dezembro de 2026, com a versão compilada do app e Supabase local (cenário de 486 negócios).
@@ -5020,3 +5046,58 @@ sobre um Supabase local novo do `supabase/baseline.sql`, sem chave de IA e com 2
 | J80.3 | Período sem uso | P2 | O cartão mostra 0 | o mesmo teste |
 
 **Não provado pela tela:** o build de produção e uma chamada real de IA.
+
+## J81 — Memória da IA: aprovar ou descartar a anotação do agente `[P1]` (2026-12-23)
+
+Tela: IA › Memória, como gerente. A anotação nasce pendente (`crm_save_org_memory`) e nenhum agente a lê antes da aprovação; um administrador da empresa pode desligar essa espera.
+
+| Caso | O quê | Prioridade | Esperado | Cobertura |
+|---|---|---|---|---|
+| J81.1 | O agente anota uma regra | P1 | Fica em "Aguardando aprovação" e a Central ganha um aviso com o botão "Revisar anotações" | `tests/unit/memoria-anotacao-pendente.test.ts` |
+| J81.2 | Aprovar | P1 | A anotação vai para Aprendizados e passa a ser lida pelos agentes | o mesmo teste; `tests/unit/memoria-anotacao-pendente-na-tela.test.tsx` |
+| J81.3 | Descartar | P1 | Vai para os arquivados e nenhum agente a lê | os mesmos testes |
+| J81.4 | Decidir a última pendente | P2 | O aviso da Central se resolve sozinho | `tests/unit/memoria-anotacao-pendente.test.ts` |
+| J81.5 | O administrador desliga "Aprovar as anotações do agente antes de valerem" | P1 | A anotação nova vale na hora, sem aviso na Central; a pendente continua pendente e a ativa continua ativa | `tests/unit/memoria-anotacao-pendente.test.ts`; `app/actions/settings/definirAprovacaoDasAnotacoes.test.ts` |
+| J81.6 | O gerente abre a tela | P2 | Vê se a opção está ligada ou desligada, sem o interruptor | `tests/unit/memoria-limite-da-pagina.test.tsx` |
+| J81.7 | Arquivar uma anotação ativa do agente | P1 | A linha tem o selo "anotado pelo agente" e o botão Arquivar | `tests/unit/memoria-anotacao-pendente-na-tela.test.tsx` |
+
+**Não provado pela tela:** a jornada inteira no navegador, com um agente real anotando.
+
+## J82 — Publicar o agente vendo o que muda, e ser avisado do rascunho que um aplicativo salvou `[P1]` (2026-12-23)
+
+Tela: Agente de IA › o agente › **Publicar vN**. A caixa de confirmação mostrava só quantos caracteres o texto ganhou ou
+perdeu; passa a mostrar o que muda entre a versão publicada e o rascunho (o texto linha a linha, e cada ajuste com o rótulo
+do formulário). E a publicação confere, no servidor, que o rascunho ainda é o que a caixa mostrou.
+
+| Caso | O quê | Prioridade | Prova | Onde |
+|---|---|---|---|---|
+| J82.1 | Publicar um rascunho que mudou o texto e um ajuste | P1 | A caixa mostra a linha que entrou (`+ …`) e "Ver as fotos que o cliente envia: Ligado → Desligado"; nenhuma contagem de caracteres, nenhum nome de coluna; a caixa cabe na janela (medido) | spec `tests/e2e/publicar-mostra-o-que-mudou.spec.ts` · componente: `tests/unit/caixa-de-publicar-mostra-o-que-mudou.test.tsx` |
+| J82.2 | Primeira publicação | P1 | O texto inteiro aparece como entrando | a mesma spec; o mesmo teste |
+| J82.3 | Rascunho igual à versão publicada | P2 | "Este rascunho é igual à versão publicada: publicar não muda o atendimento." | só no componente |
+| J82.4 | O rascunho é regravado com a caixa aberta (outra aba, outra pessoa, um aplicativo conectado) | P0 | Confirmar não publica; a caixa fica aberta, avisa "O rascunho mudou…", passa a mostrar o conteúdo novo, e o formulário atrás dela também; o segundo confirmar publica o conteúdo novo | a mesma spec · `tests/unit/publica-se-o-que-foi-visto-na-caixa.test.tsx`, `tests/unit/publicar-pela-tela-confere-o-que-foi-visto.test.ts`, `lib/ai/agents/edicao.test.ts` |
+| J82.5 | Um aplicativo conectado (por token ou pelo servidor MCP) salva um rascunho | P1 | Aviso na Central com o nome do agente e o botão "Revisar agente", que abre a tela dele; salvar de novo o mesmo rascunho não abre outro aviso; salvar pela tela não avisa | `tests/unit/aviso-de-rascunho-por-aplicativo.test.ts` |
+
+**Provado pela tela** no build de produção, sobre um banco aplicado do `baseline.sql` (prova no PR #6968): J82.1, J82.2, J82.3 e J82.4,
+a caixa em 1280 px e em 375 px, item arquivado ou apagado que saiu do rascunho aparecendo pelo nome, e a J82.5 com um token de aplicativo
+real (um aviso só para vários salvamentos). A spec passa no head e falha na `main`. **Não provado:** lista longa de mudanças.
+
+## J83 — Passagens para uma pessoa: a mesma conta em Uso, Evolução e Atrito `[P1]` (2026-12-24)
+
+PR #7010. Telas: Agente de IA › Uso e orçamento, Evolução da IA e Desempenho › Atrito. Provada pela tela em 2026-12-24, na
+bancada, com `next build` e `next start` sobre um banco vazio do `supabase/baseline.sql`, sem chave de IA nem de e-mail. Cabeça
+provada: `077e4c75ea`. Os textos do aviso, a nota do J83.6
+e o cartão da Evolução no celular mudaram depois e passaram por uma segunda prova pela tela, em `02052fa234`, que também
+aplicou o baseline novo sobre um banco da versão anterior com dados.
+
+| Caso | O quê | Prioridade | Esperado | Hoje |
+|---|---|---|---|---|
+| J83.1 | O mesmo período nas três telas, todo depois do início do registro | P1 | As duas taxas e o total saem da mesma conta | **provado pela tela**: Uso `7.50%`, Evolução `7,5 a cada 100`, Atrito `15` (15 passagens em 200 mensagens) · `tests/invariants/passagens-conta-unica.test.ts` |
+| J83.2 | O registro começou no meio do período | P1 | Uso e Evolução: traço e a data a partir da qual escolher. Atrito: o total e desde quando conta. Trocar o "De" para a data do aviso faz a taxa aparecer | **provado pela tela** · `tests/unit/uso-de-ia-aviso-de-passagens.test.tsx`, `tests/unit/evolucao-avisa-fontes-incompletas.test.tsx` |
+| J83.3 | O período começa no dia em que o registro começou | P2 | O número com "Contado desde…" nas três telas | **provado pela tela** · `lib/metrics/aviso-do-registro-de-passagens.test.ts` |
+| J83.4 | O período inteiro é anterior ao registro | P1 | Traço nas três telas, nunca 0, com o aviso | **provado pela tela** · os mesmos testes e `tests/unit/atrito-par-eficiencia-dano.test.ts` |
+| J83.5 | Empresa nova, sem passagem nenhuma | P1 | 0 nas três telas, sem aviso | **provado pela tela**, com e sem mensagens recebidas |
+| J83.6 | Atendente com visão restrita abre o Atrito | P1 | Conta só as passagens que pode ver, e a nota diz isso; a gerente não vê a nota | **número provado pela tela** (6 ou 9 para a atendente, 15 para a gerente); a nota só para a atendente, também pela tela: `app/api/v1/metrics/atrito/route.test.ts` |
+| J83.7 | Um só dia de dado no gráfico de Uso | P2 | Um ponto visível | **provado pela tela** · `components/ai/UsageChart.passagens.test.tsx` |
+| J83.8 | As telas em 390 px, em português, espanhol e inglês | P1 | Nada cortado nem sobreposto | **provado com defeito, já corrigido**: em 390 px o campo "Até" da Evolução saía do cartão e da tela (já era assim na main). Agora ele desce para a linha de baixo: **provado pela tela** em 360 e 390 px |
+
+**Não provado:** francês e uma passagem feita por um agente de IA real (as do cenário foram semeadas por SQL).

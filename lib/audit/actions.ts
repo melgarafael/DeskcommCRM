@@ -1469,6 +1469,8 @@ export const AUDIT_ACTIONS = [
   // A assinatura do emissor (#2066, PR #2079): quem ligou ou desligou o nome de
   // quem fala nas mensagens ao cliente, e com que nome a IA passou a assinar.
   "settings.message_signature_updated",
+  // O aviso ao cliente de quem vai atender (#7065): quem ligou, e com que texto.
+  "settings.attendant_notice_updated",
 
   // A identidade da Página/WABA que a Meta exige no Purchase de clique-para-WhatsApp
   // (#2098): gravada pela tela de Conversões, em `organizations.settings.conversions`.
@@ -1722,6 +1724,9 @@ export const AUDIT_ACTIONS = [
   // papel — nunca o texto do papel, que é livre.
   "lead.participant_added",
   "lead.participant_removed",
+  // Texto livre na linha do tempo do negócio (`crm_add_lead_note`). O texto fica
+  // na atividade; aqui só quem anotou, em qual negócio e o tamanho.
+  "lead.note_added",
   // Anexos de negócios / leads (#2829): upload e remoção de arquivo em campo customizado
   "lead.attachment_uploaded",
   "lead.attachment_deleted",
@@ -1782,6 +1787,9 @@ export const AUDIT_ACTIONS = [
   // O admin mudou o limite em tokens acima do qual a tela Memória da IA avisa
   // que a memória pesa (`settings.memoria_da_ia`); metadata com o anterior e o novo.
   "ai.org_memory_weight_limit_updated",
+  // O admin escolheu se a anotação do agente espera aprovação antes de valer
+  // (`settings.memoria_da_ia`); metadata com o anterior e o novo.
+  "ai.org_memory_note_approval_updated",
   // Telefones extras da ficha (Spec 31, B2). Código próprio, e não
   // `contact.phone_added`, que é o evento de "a ficha vazia ganhou o principal"
   // e tem consumidores próprios. O metadata leva ids, tipo e WhatsApp, nunca o
@@ -1994,6 +2002,18 @@ export const AUDIT_ACTIONS = [
   // organização que perdeu a loja, só com ids (`resource_id` é a integração;
   // metadata `store_id`). A trava do `store/redact` lê esta linha.
   "nuvemshop.store_released_to_other_org",
+  // #6464, saída 2 — o revendedor marcou a comissão de uma indicadora num mês
+  // e moeda como paga. Metadata: indicadora, competência (AAAA-MM), valor em
+  // centavos, moeda e dia do pagamento; o `resource_id` é o id da linha em
+  // `indicacao_repasses`. Só o caminho que CRIA a linha audita — repetir o
+  // mesmo mês devolve a existente sem duplicar.
+  "cobranca.indicacao_paga",
+  // #6464, saída 2 — o revendedor estornou um repasse lançado errado. A linha
+  // original NÃO é apagada: ganha `estornado_em`/`estornado_por`. Metadata: a
+  // indicadora, competência, valor, moeda e dia do pagamento originais; o
+  // `resource_id` é o id da linha estornada. Repetir o estorno não audita de
+  // novo.
+  "cobranca.indicacao_estornada",
   // Uma pessoa (admin) recusou um pedido LGPD que nada tinha executado (#6680).
   // `resource_id` é o pedido; metadata `refused_reason` (texto de quem recusou),
   // `request_type` e `status_anterior`.
@@ -2008,6 +2028,10 @@ export const AUDIT_ACTIONS = [
   // destino recebe o id do pedido de origem, nem a origem vê os ids dos
   // derivados.
   "lgpd.derived_requests_created",
+  // O admin da plataforma reenviou o convite do dono pela página da empresa em
+  // `/admin` (#7208). `metadata`: `invite_id`, `email`, `email_dispatched`,
+  // `email_changed` e `revoked_invites`. A emissão segue em `member.invited`.
+  "tenant.owner_invite_resent",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */

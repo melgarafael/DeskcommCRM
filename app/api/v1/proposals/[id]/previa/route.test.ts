@@ -14,7 +14,8 @@ const mocks: Record<string, any> = vi.hoisted(() => ({
 
 vi.mock("@/lib/propostas/porta", () => ({ sePropostasDesligadas: vi.fn(async () => null) }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: mocks.requireRole }));
-vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+// A sessão lê a mesma proposta: a visibilidade dela é da policy, medida no invariante.
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => mocks.createAdminClient() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: mocks.createAdminClient }));
 vi.mock("@/lib/propostas/documento/pdf-do-documento", () => ({ renderDocumentoPdf: mocks.renderDocumentoPdf }));
 vi.mock("@/lib/propostas/marca-da-organizacao-para-pdf", () => ({ marcaDaOrganizacaoParaPdf: mocks.marcaDaOrganizacaoParaPdf }));

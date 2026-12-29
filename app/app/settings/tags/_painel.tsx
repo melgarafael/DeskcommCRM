@@ -102,14 +102,15 @@ export const CHAVES_COM_NOME_DE_ETIQUETA = [
 const DESTINO_INEXISTENTE =
   "Essa etiqueta não existe. Juntar só leva para uma etiqueta que já existe; para dar um nome novo, use Renomear.";
 
-/** Cada recusa do servidor vira uma frase que diz O QUE FAZER. */
-const ERRO_EM_PORTUGUES: Record<string, string> = {
+/** Cada recusa do servidor vira uma frase que diz O QUE FAZER. Também usada por "Nova tag". */
+export const ERRO_EM_PORTUGUES: Record<string, string> = {
   validation_failed: "Confira a etiqueta, o novo nome e a cor.",
   forbidden: "Só um gerente ou administrador da organização pode mudar as etiquetas.",
   unauthenticated: "Sua sessão expirou. Entre de novo.",
   mfa_required: "Confirme o segundo fator para mudar as etiquetas.",
   forbidden_tenant: "Você não está em nenhuma organização ativa.",
   destino_inexistente: DESTINO_INEXISTENTE,
+  tag_ja_existe: "Essa etiqueta já existe. Para mudar a cor dela, use o botão Cor na lista.",
 };
 
 export function PainelDeTags({ tags, idioma, paginado = false }: { tags: LinhaDeVocabulario[]; idioma: Idioma; paginado?: boolean }) {

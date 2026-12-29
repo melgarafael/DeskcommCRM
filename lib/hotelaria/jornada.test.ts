@@ -131,6 +131,21 @@ describe("criarJornada", () => {
     expect(b.linhas("automation_rules")).toHaveLength(6);
   });
 
+  it("recognizes an existing step after the editor saves grouped conditions", async () => {
+    const b = banco();
+    const existingRule = regrasDaJornada(hotel)[0]!;
+    b.semear("automation_rules", [{
+      organization_id: ORG,
+      name: existingRule.name,
+      conditions: { all: existingRule.conditions },
+    }]);
+
+    const result = await criarJornada(b.cliente as unknown as SupabaseClient, { orgId: ORG, userId: GESTOR }, HOTEL);
+
+    expect(result).toMatchObject({ ok: true, criadas: 5, ja_existiam: 1 });
+    expect(b.linhas("automation_rules")).toHaveLength(6);
+  });
+
   it("regra com o mesmo nome em OUTRA organização não conta como existente", async () => {
     const b = banco();
     b.semear("automation_rules", [{ organization_id: OUTRA_ORG, name: "Pousada do Farol · Confirmação da reserva" }]);

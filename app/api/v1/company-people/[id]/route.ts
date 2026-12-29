@@ -34,6 +34,7 @@ async function atualizarPeloToken(
     resource: "company_people",
     role: "agent",
     scope: "mcp:write",
+    leituraSemPessoal: true, // O handler confere a pessoa do vínculo.
   });
   if (!authz.ok) return authz.response;
   const teto = await tetoDeEscritaDoToken(authz, "company_people_update", requestId);

@@ -172,8 +172,8 @@ function contato(over: Record<string, unknown> = {}) {
   };
 }
 
-async function anonimizar() {
-  vi.mocked(requireRole).mockResolvedValue({ ok: true } as never);
+async function anonimizar(papel: Record<string, unknown> = { ok: true }) {
+  vi.mocked(requireRole).mockResolvedValue(papel as never);
   const { POST } = await import("@/app/api/v1/lgpd/anonymize/route");
   const req = new NextRequest("http://localhost/api/v1/lgpd/anonymize", {
     method: "POST",
@@ -187,6 +187,38 @@ async function anonimizar() {
 beforeEach(() => {
   vi.clearAllMocks();
   escrito = { contacts: [], leads: [], atividades: [], mensagens: [] };
+});
+
+describe("a ficha que a sessão não lê", () => {
+  const foraDaVista = (pessoal = true) => {
+    const cliente = db(contato({ is_personal: pessoal }), []);
+    const nada: Record<string, unknown> = { eq: () => nada, maybeSingle: async () => ({ data: null, error: null }) };
+    vi.mocked(createClient).mockResolvedValue({
+      ...cliente,
+      from: (t: string) => (t === "contacts" ? { select: () => nada } : cliente.from(t)),
+    } as never);
+  };
+
+  it("o admin da organização dela atende o pedido do titular", async () => {
+    foraDaVista();
+    const r = await anonimizar();
+    expect(r.status).toBe(200);
+    expect(vi.mocked(requireRole).mock.calls[0]?.[1]).toMatchObject({ organizationId: ORG });
+  });
+
+  it("só a pessoal: outra ficha fora da vista responde como inexistente", async () => {
+    foraDaVista(false);
+    const r = await anonimizar();
+    expect(r.status).toBe(404);
+    expect(escrito.contacts).toEqual([]);
+  });
+
+  it("para quem não tem o papel, ela responde como inexistente", async () => {
+    foraDaVista();
+    const r = await anonimizar({ ok: false, response: new Response("{}", { status: 403 }) });
+    expect(r.status).toBe(404);
+    expect(escrito.contacts).toEqual([]);
+  });
 });
 
 describe("cascata de anonimização — retomada", () => {

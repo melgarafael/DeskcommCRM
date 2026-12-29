@@ -346,7 +346,10 @@ async function listarCatalogoDaLoja(organizationId: string): Promise<NuvemshopPr
         })`,
       );
     }
-    if (!Array.isArray(lote) || lote.length === 0) return todos;
+    if (!Array.isArray(lote)) {
+      throw new Error(`catálogo incompleto: página ${pagina} não contém uma lista de produtos`);
+    }
+    if (lote.length === 0) return todos;
     todos.push(...lote);
     if (lote.length < 200) return todos;
   }

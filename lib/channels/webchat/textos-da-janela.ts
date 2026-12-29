@@ -52,10 +52,15 @@ const FRASES = {
   rotuloEmail: "Seu e-mail",
   rotuloNome: "Seu nome",
   rotuloTelefone: "Seu telefone",
+  telefoneBrInvalido: "Confira o telefone: DDD e número, por exemplo (11) 99999-9999.",
+  telefoneBrDica: "Com DDD. De outro país? Comece com + e o código do país.",
   telefoneInvalido: "Use o telefone com + e o código do país, por exemplo +55 11 99999-9999.",
   enviada: "enviada",
   enviando: "enviando",
   naoEnviada: "não enviada — tentar de novo",
+  limiteDoDia: "Este chat atingiu o limite de mensagens de hoje. Volte amanhã.",
+  verificacao: "Confirme que você não é um robô para enviar. A verificação é feita pela Cloudflare.",
+  verificacaoFalhou: "Não consegui confirmar a verificação. Tente de novo.",
   responsavel: "o responsável por este site",
 } as const;
 

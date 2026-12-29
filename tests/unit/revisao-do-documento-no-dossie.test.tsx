@@ -32,6 +32,7 @@ vi.mock("@/components/kanban/ClassificacaoComercial", () => ({ ClassificacaoCome
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (chave: string) => chave }));
 vi.mock("@/hooks/i18n/useLocaleDeData", () => ({ useTagDeIdioma: () => "pt-BR" }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useModulosLigados: () => [],
   useUser: () => ({ id: "u1", is_platform_admin: false, support: false }),
   // `agent`: pode confirmar o que o documento disse (a régua da rota).
   useActiveOrg: () => ({ role: "agent" }),

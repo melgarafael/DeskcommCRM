@@ -33,6 +33,7 @@ vi.mock("@/lib/auth/server", () => ({
   })),
 }));
 
+import { CAMPOS_DE_FATURACAO } from "@/lib/leads/faturacao";
 import { createClient } from "@/lib/supabase/server";
 import {
   ORG_ID,
@@ -68,6 +69,11 @@ function linhaCompleta(id: string, posicao: number, over: Partial<LeadRow> = {})
     recurring_value_cents: null,
     recurring_period: null,
     recurring_months: null,
+    billing_to: null,
+    billing_company_name: null,
+    billing_tax_id: null,
+    billing_address: null,
+    billing_address_same_as_delivery: true,
     currency: "BRL",
     owner_user_id: null,
     owner_kind: null,
@@ -204,6 +210,10 @@ describe("GET /board — a leitura dos negócios não corta calado (#4321)", () 
     ]) {
       expect(selecao).toContain(coluna);
     }
+
+    // #6420: o formulário de edição abre com a linha do quadro. Coluna de faturação
+    // fora do `select` faz a empresa gravada reaparecer como «O próprio contato».
+    expect(selecao.split(", ")).toEqual(expect.arrayContaining([...CAMPOS_DE_FATURACAO]));
 
     // A ordem do quadro e a prova do fim vêm do mesmo builder.
     const ordem = argDe(chamadas, "order").map((a) => a[0]);

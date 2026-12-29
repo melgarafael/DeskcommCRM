@@ -31,7 +31,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { audit } from "@/lib/audit";
 import { logger } from "@/lib/logger";
+import { avisaRascunhoPorAplicativo } from "@/lib/ai/agents/aviso-de-rascunho-por-aplicativo";
 import { codigoDoEscopo, mensagemDoEscopo, validarEscopoDaVersao } from "@/lib/ai/agents/escopo";
+import { impressaoDaVersao } from "@/lib/ai/agents/impressao-da-versao";
+import { RASCUNHO_MUDOU } from "@/lib/ai/agents/mesmo-rascunho";
 import { publishAgentVersion, type PublishFail } from "@/lib/ai/agents/publish";
 import { PUBLISH_ERROR_CODES, versionCreateSchema, versionPatchSchema } from "@/lib/ai/agents/validation";
 import { escolherVersoesDaTela } from "@/lib/ai/agents/versoes-da-tela";
@@ -166,7 +169,7 @@ export async function salvarRascunhoDaVersao(
     .order("version_number", { ascending: false });
   // Leitura que não respondeu não é "sem rascunho em aberto".
   if (erroDasVersoes) return edicaoQueNaoConcluiu(args, "salvar_rascunho.ler_versoes", erroDasVersoes);
-  const { draft: rascunhoVigente } = escolherVersoesDaTela(versoes ?? [], agente.published_version_id ?? null);
+  const { draft: rascunhoVigente, base } = escolherVersoesDaTela(versoes ?? [], agente.published_version_id ?? null);
 
   if (rascunhoVigente) {
     const patch = versionPatchSchema.safeParse(payload);
@@ -194,6 +197,8 @@ export async function salvarRascunhoDaVersao(
       requestId: ator.requestId,
       metadata: { agent_id: agentId, fields: Object.keys(update) },
     });
+    // Rascunho salvo por token avisa na Central; pela tela, não (a régua é dele).
+    void avisaRascunhoPorAplicativo(admin, { organizationId: orgId, agentId, userId: ator.userId });
     return {
       ok: true,
       data: {
@@ -203,6 +208,22 @@ export async function salvarRascunhoDaVersao(
         agente,
       },
     };
+  }
+
+  let reserva: { reserve_provider: string | null; reserve_model: string | null } = {
+    reserve_provider: null,
+    reserve_model: null,
+  };
+  if (base) {
+    const { data, error } = await admin
+      .from("ai_agent_versions")
+      .select("reserve_provider, reserve_model")
+      .eq("id", base.id)
+      .eq("organization_id", orgId)
+      .eq("agent_id", agentId)
+      .maybeSingle();
+    if (error || !data) return edicaoQueNaoConcluiu(args, "salvar_rascunho.ler_reserva", error);
+    reserva = data;
   }
 
   // Cria rascunho v(max+1) com nova tentativa em 23505.
@@ -247,6 +268,8 @@ export async function salvarRascunhoDaVersao(
         followup: v.followup,
         voz_enabled: v.voz_enabled,
         voz_quando: v.voz_quando,
+        reserve_provider: reserva.reserve_provider,
+        reserve_model: reserva.reserve_model,
         status: "draft",
         created_by: ator.userId,
       })
@@ -264,6 +287,7 @@ export async function salvarRascunhoDaVersao(
         requestId: ator.requestId,
         metadata: { agent_id: agentId, version_number: criada.version_number },
       });
+      void avisaRascunhoPorAplicativo(admin, { organizationId: orgId, agentId, userId: ator.userId });
       return {
         ok: true,
         data: { version_id: criada.id, version_number: criada.version_number, criada: true, agente },
@@ -330,22 +354,44 @@ function publicacaoQueNaoEntrou(
 
 export async function publicarVersao(
   admin: SupabaseClient,
-  args: { orgId: string; agentId: string; versionId: string; ator: AtorDaEdicao },
+  args: {
+    orgId: string;
+    agentId: string;
+    versionId: string;
+    ator: AtorDaEdicao;
+    /**
+     * A impressão do rascunho que a pessoa VIU na caixa de publicar
+     * (`impressaoDaVersao`). Presente: a linha de agora tem de dar a mesma, ou a
+     * publicação é recusada com `rascunho_mudou`. Ausente (o MCP do CRM, que
+     * não mostra caixa nenhuma): publica como sempre.
+     */
+    impressaoVista?: string;
+  },
 ): Promise<ResultadoDaEdicao<{ version_id: string; previous_version_id: string | null; published_at: string }>> {
-  const { orgId, agentId, versionId, ator } = args;
+  const { orgId, agentId, versionId, ator, impressaoVista } = args;
 
-  const { data: alvo, error: erroDaLeitura } = await admin
+  const { data, error: erroDaLeitura } = await admin
     .from("ai_agent_versions")
-    .select("id, agent_id, tool_ids")
+    .select(VERSION_COLUMNS)
     .eq("id", versionId)
     .eq("organization_id", orgId)
     .maybeSingle();
   // Leitura que não respondeu não é "versão não encontrada".
   if (erroDaLeitura) return edicaoQueNaoConcluiu(args, "publicar.ler_versao", erroDaLeitura);
-  if (!alvo || (alvo as { agent_id: string }).agent_id !== agentId) {
+  const alvo = data as unknown as (LinhaDaVersao & { agent_id: string }) | null;
+  if (!alvo || alvo.agent_id !== agentId) {
     return { ok: false, error: "version_not_found" };
   }
-  const invalidas = ferramentasInvalidas((alvo as { tool_ids: string[] | null }).tool_ids);
+  // Publica-se o que foi visto. `ai_agent_versions` não tem `updated_at`, então
+  // a conferência é pelo conteúdo: outra aba, outra pessoa ou um aplicativo
+  // conectado pode ter regravado o rascunho com a caixa aberta.
+  // ponytail: sobra a janela de milissegundos entre esta leitura e a função de
+  // publicar. Fechá-la pede a conferência dentro de `fn_publish_ai_agent_version`
+  // (migration) — quando alguém medir a corrida acontecendo.
+  if (impressaoVista !== undefined && impressaoDaVersao(alvo) !== impressaoVista) {
+    return { ok: false, error: RASCUNHO_MUDOU };
+  }
+  const invalidas = ferramentasInvalidas(alvo.tool_ids);
   if (invalidas.length > 0) {
     return { ok: false, error: "tool_id_invalid", details: { invalid: invalidas } };
   }
@@ -411,7 +457,10 @@ export async function reverterParaVersao(
   // Leitura que não respondeu não é "versão não encontrada".
   if (erroDaLeitura) return edicaoQueNaoConcluiu(args, "reverter.ler_versao", erroDaLeitura);
   if (!origem) return { ok: false, error: "version_not_found" };
-  const src = origem as unknown as LinhaDaVersao;
+  const src = origem as unknown as LinhaDaVersao & {
+    reserve_provider?: string | null;
+    reserve_model?: string | null;
+  };
 
   const invalidas = ferramentasInvalidas(src.tool_ids);
   if (invalidas.length > 0) {
@@ -436,6 +485,8 @@ export async function reverterParaVersao(
         agent_id: agentId,
         version_number: numero,
         ...linhaDoRascunhoClonado(src),
+        reserve_provider: src.reserve_provider ?? null,
+        reserve_model: src.reserve_model ?? null,
         status: "draft",
         created_by: ator.userId,
       })

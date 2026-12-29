@@ -539,9 +539,9 @@ describe("o histórico da conversa acompanha o link direto", () => {
   it("o corte do histórico usa a MESMA régua de dono, não `is_personal` cru", () => {
     // Sem isto a conversa abriria no cabeçalho e a thread viria vazia — pior que
     // o 404, porque parece que as mensagens sumiram.
-    expect(HISTORICO).toMatch(/import \{ podeVerPessoal \} from "@\/lib\/inbox\/pessoal"/);
-    expect(HISTORICO).toMatch(/select\("is_personal, personal_owner_user_id"\)/);
-    expect(HISTORICO).toMatch(/if \(!podeVerPessoal\(ctx\.actor, contatoDaConversa\)\)/);
+    expect(HISTORICO).toMatch(/import \{ COLUNAS_DA_MARCA, marcaPermite \} from "@\/lib\/inbox\/pessoal"/);
+    expect(HISTORICO).toMatch(/\.select\(COLUNAS_DA_MARCA\)/);
+    expect(HISTORICO).toMatch(/if \(!marcaPermite\(ctx\.actor, conversas\[0\]\)\)/);
   });
 });
 

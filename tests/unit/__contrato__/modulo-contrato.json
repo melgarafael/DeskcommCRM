@@ -483,7 +483,7 @@
         {
           "nome": "agendaSettingsWriteSchema",
           "origem": "@/lib/schemas/settings",
-          "hash": "e5b0ab5a9419b500"
+          "hash": "35421081b1da0084"
         }
       ],
       "resposta": []
@@ -736,6 +736,11 @@
     "/api/v1/ai/evolution": {
       "corpo": [
         {
+          "nome": "passagensSchema",
+          "origem": "local",
+          "hash": "0e310757d9f95f71"
+        },
+        {
           "nome": "querySchema",
           "origem": "local",
           "hash": "9dc67378df615886"
@@ -743,7 +748,7 @@
         {
           "nome": "usoDeIaSchema",
           "origem": "@/lib/ai/usage/aggregate",
-          "hash": "2e65f363eeff4213"
+          "hash": "4b058f76fc9a3bec"
         }
       ],
       "resposta": []
@@ -853,7 +858,7 @@
         {
           "nome": "querySchema",
           "origem": "local",
-          "hash": "d756cf9ca31cad76"
+          "hash": "271d8cc98e331e68"
         }
       ],
       "resposta": []
@@ -1138,7 +1143,7 @@
         {
           "nome": "usoDeIaSchema",
           "origem": "@/lib/ai/usage/aggregate",
-          "hash": "2e65f363eeff4213"
+          "hash": "4b058f76fc9a3bec"
         }
       ],
       "resposta": []
@@ -1158,7 +1163,7 @@
         {
           "nome": "contactListQuerySchema",
           "origem": "@/lib/schemas",
-          "hash": "db565f7c70db0ae6"
+          "hash": "1581cd55f36a2281"
         }
       ],
       "resposta": []
@@ -1383,7 +1388,7 @@
         {
           "nome": "querySchema",
           "origem": "local",
-          "hash": "6a8036181242e911"
+          "hash": "ef76f214f76e450d"
         }
       ],
       "resposta": []
@@ -1963,7 +1968,7 @@
         {
           "nome": "vocabularioDeTagsSchema",
           "origem": "@/lib/schemas/tags",
-          "hash": "ae8fa751d8a15906"
+          "hash": "6b070a0dfc968d9d"
         }
       ],
       "resposta": [

@@ -59,6 +59,7 @@ import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { orgAtivaDaApi } from "@/lib/auth/require-role";
 import { loadAuthUser } from "@/lib/auth/server";
 import { DEFAULT_CHANNEL_PROVIDER, getAdapter } from "@/lib/channels";
+import { env } from "@/lib/env";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -73,6 +74,7 @@ const NOME = "Relatorio_Vendas_Outubro.xlsx";
 type Linha = {
   id: string;
   organization_id: string;
+  conversation_id?: string;
   media_url: string | null;
   media_mime: string | null;
   media_size_bytes: number | null;
@@ -95,6 +97,7 @@ function linha(over: Partial<Linha> = {}): Linha {
   return {
     id: MENSAGEM,
     organization_id: ORG_ID,
+    conversation_id: CONVERSA,
     media_url: null,
     media_mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     media_size_bytes: 2048,
@@ -107,7 +110,10 @@ function linha(over: Partial<Linha> = {}): Linha {
   };
 }
 
-function consultaDeMensagens() {
+/** A conversa da mensagem, ao alcance de quem pede. */
+const CONVERSA = "88888888-8888-4888-8888-888888888888";
+
+function consultaDeMensagens(tabela: string) {
   const filtros: Array<[string, unknown]> = [];
   const q = {
     select: () => q,
@@ -117,7 +123,7 @@ function consultaDeMensagens() {
     },
     maybeSingle: async () => ({
       data:
-        MENSAGENS.find((m) =>
+        [...(tabela === "conversations" ? [{ id: CONVERSA, organization_id: ORG_ID }] : MENSAGENS)].find((m) =>
           filtros.every(
             ([c, v]) => (m as unknown as Record<string, unknown>)[c] === v,
           ),
@@ -168,7 +174,7 @@ beforeEach(() => {
   vi.mocked(createAdminClient).mockReturnValue(adminFake() as never);
   vi.mocked(createClient).mockResolvedValue({
     auth: { getUser: async () => ({ data: { user: { id: USER_ID } }, error: null }) },
-    from: () => consultaDeMensagens(),
+    from: (tabela: string) => consultaDeMensagens(tabela),
   } as never);
   vi.mocked(loadAuthUser).mockResolvedValue({ id: USER_ID, idioma: "pt-BR" } as never);
   vi.mocked(orgAtivaDaApi).mockResolvedValue({
@@ -395,5 +401,196 @@ describe("o nome atravessa o SDK instalado sem codificação duplicada", () => {
     usarSdkReal(null);
     const res = await GET(new NextRequest(url("?baixar=1")), PARAMS);
     expect(new URL(res.headers.get("location")!).searchParams.get("download")).toBe("arquivo-555555.xlsx");
+  });
+});
+
+describe("mídia compartilhada do próprio Storage (campanha, prospecção, follow-up, template, proposta)", () => {
+  const OUTRA_ORG = "99999999-9999-4999-8999-999999999999";
+  const base = env.NEXT_PUBLIC_SUPABASE_URL;
+
+  it.each([
+    [
+      "campanha",
+      "whatsapp-media",
+      `${ORG_ID}/campaigns/11111111-1111-4111-8111-111111111111.png`,
+      "image/png",
+    ],
+    [
+      "prospecção",
+      "whatsapp-media",
+      `${ORG_ID}/prospecting/11111111-1111-4111-8111-111111111111.jpg`,
+      "image/jpeg",
+    ],
+    [
+      "resposta rápida",
+      "whatsapp-media",
+      `${ORG_ID}/templates/tpl-1/11111111-1111-4111-8111-111111111111.pdf`,
+      "application/pdf",
+    ],
+  ])("reassina %s expirada direto no Storage e devolve 302", async (_nome, bucket, path, mime) => {
+    MENSAGENS = [
+      linha({
+        direction: "outbound",
+        sent_via: "automation",
+        media_storage_path: null,
+        media_url: `${base}/storage/v1/object/sign/${bucket}/${path}?token=expirado`,
+        media_mime: mime,
+      }),
+    ];
+
+    const res = await GET(new NextRequest(url()), PARAMS);
+
+    expect(res.status).toBe(302);
+    expect(ASSINATURAS).toHaveLength(1);
+    expect(ASSINATURAS[0]).toMatchObject({ bucket, path });
+  });
+
+  /** O Storage de verdade não acha em `whatsapp-media` o PDF que mora em `propostas`. */
+  function storageSemOPdfNaMidia() {
+    const admin = adminFake();
+    vi.mocked(createAdminClient).mockReturnValue({
+      ...admin,
+      storage: {
+        from: (bucket: string) =>
+          bucket === "propostas"
+            ? admin.storage.from(bucket)
+            : { createSignedUrl: async () => ({ data: null, error: { message: "Object not found" } }) },
+      },
+    } as never);
+  }
+
+  function linhaDaProposta(media_storage_path: string | null): Linha {
+    return linha({
+      direction: "outbound",
+      sent_via: "user",
+      media_storage_path,
+      media_url: `${base}/storage/v1/object/sign/propostas/${ORG_ID}/prop-1.pdf?token=expirado`,
+      media_mime: "application/pdf",
+    });
+  }
+
+  it("reassina a proposta expirada quando a mensagem guarda o mesmo arquivo", async () => {
+    storageSemOPdfNaMidia();
+    MENSAGENS = [linhaDaProposta(`${ORG_ID}/prop-1.pdf`)];
+
+    const res = await GET(new NextRequest(url()), PARAMS);
+
+    expect(res.status).toBe(302);
+    expect(ASSINATURAS).toHaveLength(1);
+    expect(ASSINATURAS[0]).toMatchObject({ bucket: "propostas", path: `${ORG_ID}/prop-1.pdf` });
+  });
+
+  it.each([
+    ["proposta sem arquivo gravado na mensagem", () => linhaDaProposta(null)],
+    ["proposta com outro arquivo gravado na mensagem", () => linhaDaProposta(`${ORG_ID}/prop-2.pdf`)],
+    ...(["campaigns/a.png", "prospecting/a.png", "followups/a.png", "templates/tpl-1/a.png"] as const).flatMap(
+      (arquivo) =>
+        (["user", "system"] as const).map(
+          (sent_via) =>
+            [
+              `${arquivo} em mensagem de origem ${sent_via}`,
+              () =>
+                linha({
+                  direction: "outbound",
+                  sent_via,
+                  media_storage_path: null,
+                  media_url: `${base}/storage/v1/object/sign/whatsapp-media/${ORG_ID}/${arquivo}?token=expirado`,
+                  media_mime: "image/png",
+                }),
+            ] as [string, () => Linha],
+        ),
+    ),
+  ] as Array<[string, () => Linha]>)("assina só o arquivo gravado na mensagem: %s", async (_nome, montar) => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("sem rede"));
+    try {
+      storageSemOPdfNaMidia();
+      MENSAGENS = [montar()];
+
+      const res = await GET(new NextRequest(url()), PARAMS);
+
+      expect(res.status).toBe(502);
+      expect(ASSINATURAS).toHaveLength(0);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it("reassina campanha com ?baixar=1 preservando a extensão do caminho", async () => {
+    const path = `${ORG_ID}/campaigns/11111111-1111-4111-8111-111111111111.png`;
+    MENSAGENS = [
+      linha({
+        direction: "outbound",
+        sent_via: "automation",
+        media_storage_path: null,
+        media_url: `${base}/storage/v1/object/sign/whatsapp-media/${path}?token=expirado`,
+        media_mime: "image/png",
+      }),
+    ];
+
+    const res = await GET(new NextRequest(url("?baixar=1")), PARAMS);
+
+    expect(res.status).toBe(302);
+    expect(ASSINATURAS[0]).toMatchObject({
+      bucket: "whatsapp-media",
+      path,
+      opcoes: { download: "foto-555555.png" },
+    });
+  });
+
+  it("não reassina URL apontando para outra org ou para pasta de conversa", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("sem rede"));
+    try {
+      for (const ruim of [
+        `${base}/storage/v1/object/sign/whatsapp-media/${OUTRA_ORG}/campaigns/x.png?token=t`,
+        `${base}/storage/v1/object/sign/whatsapp-media/${ORG_ID}/${CONVERSA}/x.png?token=t`,
+      ]) {
+        ASSINATURAS.length = 0;
+        MENSAGENS = [
+          linha({
+            direction: "outbound",
+            sent_via: "automation",
+            media_storage_path: null,
+            media_url: ruim,
+            media_mime: "image/png",
+          }),
+        ];
+
+        const res = await GET(new NextRequest(url()), PARAMS);
+
+        expect(res.status).toBe(502);
+        expect(ASSINATURAS).toHaveLength(0);
+      }
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it("devolve 404 sem baixar a URL expirada quando o objeto compartilhado não está mais no Storage", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    try {
+      vi.mocked(createAdminClient).mockReturnValue({
+        storage: {
+          from: () => ({
+            createSignedUrl: async () => ({ data: null, error: { message: "Object not found" } }),
+          }),
+        },
+      } as never);
+      MENSAGENS = [
+        linha({
+          direction: "outbound",
+          sent_via: "automation",
+          media_storage_path: null,
+          media_url: `${base}/storage/v1/object/sign/whatsapp-media/${ORG_ID}/campaigns/sumiu.png?token=expirado`,
+          media_mime: "image/png",
+        }),
+      ];
+
+      const res = await GET(new NextRequest(url()), PARAMS);
+
+      expect(res.status).toBe(404);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

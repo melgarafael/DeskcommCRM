@@ -51,15 +51,16 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { patchDeExpiracao } from "@/lib/agenda/patch-de-expiracao";
 import { audit } from "@/lib/audit";
 import { logger } from "@/lib/logger";
-import { agendaSettingsSchema } from "@/lib/schemas/settings";
+import { agendaSettingsSchema, MIN_AGENDA_PENDING_EXPIRY_MINUTES } from "@/lib/schemas/settings";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { buscaEmLotes, IDS_POR_LOTE } from "@/lib/supabase/em-lotes";
 import { aposVagaLiberada, varrerOfertasVencidas } from "@/lib/agenda/encaixe-supabase";
 import { autorizaCron } from "@/lib/auth/cron-auth";
 import { AUTORIDADE_LOCAL } from "@/lib/agenda/autoridade";
 
 export const dynamic = "force-dynamic";
 
-/** Teto por rodada. A varredura roda a cada 15 min; sobra volta na seguinte. */
+/** Maximum expirations per round; pending requests that are still valid do not consume this budget. */
 const LIMITE_DA_VARREDURA = 500;
 
 async function handle(req: NextRequest): Promise<Response> {
@@ -71,101 +72,116 @@ async function handle(req: NextRequest): Promise<Response> {
 
   const admin = createAdminClient();
   const agora = new Date();
+  const corte = new Date(agora.getTime() - MIN_AGENDA_PENDING_EXPIRY_MINUTES * 60_000).toISOString();
 
   // A oferta de encaixe tem prazo próprio, mais curto que o do pendente. Com o
   // módulo desligado esta chamada não toca na tabela.
   const encaixes = await varrerOfertasVencidas(admin, { agora });
 
-  // O prazo é POR ORGANIZAÇÃO, então a varredura não pode usar um corte único
-  // de `created_at` no SQL. Busca os pendentes de todas as orgs e aplica o prazo
-  // de cada uma — o volume é pequeno por construção (pendente é estado curto).
-  const { data, error } = await admin
-    .from("calendar_appointments")
-    .select("id, organization_id, created_at, starts_at")
-    .eq("status", "pending")
-    // Pendente de um sistema externo (9392) expira lá, não aqui.
-    .eq("authority", AUTORIDADE_LOCAL)
-    .order("created_at", { ascending: true })
-    .limit(LIMITE_DA_VARREDURA);
-
-  if (error) {
-    logger.error("[agenda-expira-pendentes] consulta falhou", { error: error.message, requestId });
-    return fail("internal_error", "Falha ao buscar pendentes.", 500, { requestId });
-  }
-
-  const linhas = data ?? [];
-  if (linhas.length === 0) {
-    return ok(
-      { examinados: 0, expirados: 0, mantidos: 0, encaixes: encaixes.vencidas, reoferecidos: encaixes.reoferecidas },
-      { requestId },
-    );
-  }
-
-  // Um SELECT por organização presente, não um por linha.
-  const orgs = [...new Set(linhas.map((l) => l.organization_id))];
-  const { data: configs } = await admin
-    .from("organizations")
-    .select("id, settings")
-    .in("id", orgs);
-
   const prazoPorOrg = new Map<string, number>();
-  for (const o of configs ?? []) {
-    const s = (o.settings as { agenda?: unknown } | null)?.agenda;
-    prazoPorOrg.set(o.id, agendaSettingsSchema.parse(s ?? {}).pending_expires_after_minutes);
-  }
-
   const expirados: string[] = [];
+  const orgDosExpirados = new Map<string, string>();
+  let examinados = 0;
   let mantidos = 0;
-  for (const linha of linhas) {
-    const prazo = prazoPorOrg.get(linha.organization_id);
-    if (prazo === undefined) {
-      // Organização que sumiu entre as duas consultas: não decide nada por ela.
-      mantidos += 1;
-      continue;
+  let cursor: { created_at: string; id: string } | null = null;
+
+  // Deadlines differ by organization. A full page of older requests with long
+  // deadlines must not hide newer overdue requests. Advance by the last row
+  // read using both columns, since several requests may share a timestamp.
+  while (expirados.length < LIMITE_DA_VARREDURA) {
+    let consulta = admin
+      .from("calendar_appointments")
+      .select("id, organization_id, created_at, starts_at")
+      .eq("status", "pending")
+      .eq("authority", AUTORIDADE_LOCAL)
+      // No organization can expire a request younger than the schema minimum.
+      .lte("created_at", corte);
+    if (cursor) {
+      consulta = consulta.or(`created_at.gt.${cursor.created_at},and(created_at.eq.${cursor.created_at},id.gt.${cursor.id})`);
     }
-    const nasceu = Date.parse(linha.created_at);
-    if (Number.isNaN(nasceu) || nasceu + prazo * 60_000 > agora.getTime()) {
-      mantidos += 1;
-      continue;
+    const { data, error } = await consulta
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .limit(LIMITE_DA_VARREDURA);
+
+    if (error) {
+      logger.error("[agenda-expira-pendentes] consulta falhou", { error: error.message, requestId });
+      return fail("internal_error", "Falha ao buscar pendentes.", 500, { requestId });
     }
-    expirados.push(linha.id);
+    const linhas = data ?? [];
+    if (linhas.length === 0) break;
+    const ultima = linhas[linhas.length - 1]!;
+    if (cursor && (ultima.created_at < cursor.created_at ||
+      (ultima.created_at === cursor.created_at && ultima.id <= cursor.id))) {
+      logger.error("[agenda-expira-pendentes] cursor não avançou", { requestId });
+      return fail("internal_error", "Falha ao buscar pendentes.", 500, { requestId });
+    }
+    cursor = { created_at: ultima.created_at, id: ultima.id };
+
+    const orgs = [...new Set(linhas.map((l) => l.organization_id))].filter((id) => !prazoPorOrg.has(id));
+    const { data: configs, error: erroConfigs } = await buscaEmLotes(orgs, (lote) =>
+      admin.from("organizations").select("id, settings").in("id", lote),
+    );
+    if (erroConfigs) {
+      logger.error("[agenda-expira-pendentes] configurações não lidas", { error: erroConfigs.message, requestId });
+      return fail("internal_error", "Falha ao buscar pendentes.", 500, { requestId });
+    }
+    for (const o of configs) {
+      const s = (o.settings as { agenda?: unknown } | null)?.agenda;
+      prazoPorOrg.set(o.id, agendaSettingsSchema.parse(s ?? {}).pending_expires_after_minutes);
+    }
+
+    for (const linha of linhas) {
+      if (expirados.length === LIMITE_DA_VARREDURA) break;
+      examinados += 1;
+      const prazo = prazoPorOrg.get(linha.organization_id);
+      const nasceu = Date.parse(linha.created_at);
+      if (prazo === undefined || Number.isNaN(nasceu) || nasceu + prazo * 60_000 > agora.getTime()) {
+        mantidos += 1;
+        continue;
+      }
+      expirados.push(linha.id);
+      orgDosExpirados.set(linha.id, linha.organization_id);
+    }
   }
 
   if (expirados.length === 0) {
     return ok(
-      { examinados: linhas.length, expirados: 0, mantidos, encaixes: encaixes.vencidas, reoferecidos: encaixes.reoferecidas },
+      { examinados, expirados: 0, mantidos, encaixes: encaixes.vencidas, reoferecidos: encaixes.reoferecidas },
       { requestId },
     );
   }
 
-  // `.eq("status","pending")` de novo: se alguém confirmou entre a leitura e
-  // aqui, o UPDATE não alcança a linha — e é isso que se quer. Cancelar um
-  // compromisso que acabou de ser confirmado seria o pior desfecho possível
-  // desta rota.
-  const { data: efetivados, error: erroUpdate } = await admin
-    .from("calendar_appointments")
-    .update(patchDeExpiracao(agora))
-    .in("id", expirados)
-    .eq("status", "pending")
-    .eq("authority", AUTORIDADE_LOCAL)
-    .select("id");
+  // Keep updates within the same URL budget as the batched reads. Preserve
+  // the status and authority guards on every batch, including under concurrency.
+  let quantos = 0;
+  let falhaNaEscrita = false;
+  for (let i = 0; i < expirados.length; i += IDS_POR_LOTE) {
+    const lote = expirados.slice(i, i + IDS_POR_LOTE);
+    const { data: efetivados, error: erroUpdate } = await admin
+      .from("calendar_appointments")
+      .update(patchDeExpiracao(agora))
+      .in("id", lote)
+      .eq("status", "pending")
+      .eq("authority", AUTORIDADE_LOCAL)
+      .select("id");
 
-  if (erroUpdate) {
-    logger.error("[agenda-expira-pendentes] update falhou", {
-      error: erroUpdate.message,
-      tentados: expirados.length,
-      requestId,
-    });
-    return fail("internal_error", "Falha ao expirar pendentes.", 500, { requestId });
-  }
+    if (erroUpdate) {
+      logger.error("[agenda-expira-pendentes] update falhou", {
+        error: erroUpdate.message,
+        tentados: lote.length,
+        requestId,
+      });
+      falhaNaEscrita = true;
+      break;
+    }
+    quantos += efetivados?.length ?? 0;
 
-  const quantos = efetivados?.length ?? 0;
-
-  // Pendente que expirou é horário que abriu, e a vaga segurada da lista de
-  // espera também cai aqui se o prazo da organização for menor que o da oferta.
-  for (const { id } of efetivados ?? []) {
-    const organizationId = linhas.find((l) => l.id === id)?.organization_id;
-    if (organizationId) await aposVagaLiberada({ organizationId, appointmentId: id, agora });
+    // Release the slots for every successful batch even if a later batch fails.
+    for (const { id } of efetivados ?? []) {
+      const organizationId = orgDosExpirados.get(id);
+      if (organizationId) await aposVagaLiberada({ organizationId, appointmentId: id, agora });
+    }
   }
 
   // Rodada que não expirou nada NÃO é mutação e não audita — a lei está no
@@ -176,13 +192,17 @@ async function handle(req: NextRequest): Promise<Response> {
       action: "agenda.pendente_expirado",
       resourceType: "calendar_appointment",
       requestId,
-      metadata: { expirados: quantos, examinados: linhas.length },
+      metadata: { expirados: quantos, examinados },
     });
+  }
+
+  if (falhaNaEscrita) {
+    return fail("internal_error", "Falha ao expirar pendentes.", 500, { requestId });
   }
 
   return ok(
     {
-      examinados: linhas.length,
+      examinados,
       expirados: quantos,
       mantidos,
       encaixes: encaixes.vencidas,

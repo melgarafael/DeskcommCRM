@@ -27,12 +27,26 @@ export interface AtRiskData {
   propostas_esperando_revisao: PropostaEsperandoRevisao[];
 }
 
+const riskQueryKey = ["leads-at-risk"] as const;
+const refetchInterval = 60_000;
+
 /** Radar de risco (C1). Polling 60s — a atividade dos leads muda no worker/inbox. */
 export function useAtRiskLeads() {
   return useQuery({
-    queryKey: ["leads-at-risk"],
-    refetchInterval: 60_000,
+    queryKey: riskQueryKey,
+    refetchInterval,
     queryFn: () =>
       apiClient.get<{ data: AtRiskData }>(`/api/v1/leads/at-risk`).then((r) => r.data),
+  });
+}
+
+export function useCoolingLeadIds(pipelineId: string) {
+  return useQuery({
+    queryKey: [...riskQueryKey, pipelineId],
+    refetchInterval,
+    queryFn: () =>
+      apiClient
+        .get<{ data: string[] }>(`/api/v1/leads/at-risk?pipeline_id=${encodeURIComponent(pipelineId)}`)
+        .then((r) => r.data),
   });
 }

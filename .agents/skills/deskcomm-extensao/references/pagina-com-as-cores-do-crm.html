@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Módulo de exemplo</title>
+    <style>
+      /* Reserva: vale fora do CRM, num CRM antigo e até a primeira resposta. */
+      :root {
+        color-scheme: light;
+        --crm-background: #faf9f6;
+        --crm-surface: #ffffff;
+        --crm-surface-elevated: #f5f3ee;
+        --crm-text: #1c1a16;
+        --crm-text-muted: #5d594f;
+        --crm-border: #e7e3da;
+        --crm-accent: #506d48;
+        --crm-accent-text: #ffffff;
+        --crm-success: #41673f;
+        --crm-warning: #875a1a;
+        --crm-error: #8a3a2e;
+        --crm-radius: 8px;
+      }
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+        --crm-background: #161510;
+        --crm-surface: #1d1c17;
+        --crm-surface-elevated: #272620;
+        --crm-text: #f5f4ef;
+        --crm-text-muted: #a19e92;
+        --crm-border: #33312a;
+        --crm-accent: #82a077;
+        --crm-accent-text: #161510;
+        --crm-success: #a4ba9a;
+        --crm-warning: #e0ad77;
+        --crm-error: #d99182;
+      }
+
+      body {
+        margin: 0;
+        padding: 24px;
+        background: var(--crm-background);
+        color: var(--crm-text);
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+      }
+      .cartao {
+        max-width: 480px;
+        padding: 20px;
+        background: var(--crm-surface);
+        border: 1px solid var(--crm-border);
+        border-radius: var(--crm-radius);
+      }
+      h1 {
+        margin: 0;
+        font-size: 20px;
+      }
+      .suave {
+        color: var(--crm-text-muted);
+      }
+      .linha {
+        padding: 8px 12px;
+        background: var(--crm-surface-elevated);
+        border-radius: var(--crm-radius);
+      }
+      .aviso {
+        margin: 8px 0;
+        padding: 8px 12px;
+        border-radius: var(--crm-radius);
+        /* Fundo suave de estado: a própria cor, bem diluída na superfície. */
+        background: color-mix(in srgb, currentColor 8%, var(--crm-surface));
+      }
+      .sucesso {
+        color: var(--crm-success);
+      }
+      .atencao {
+        color: var(--crm-warning);
+      }
+      .erro {
+        color: var(--crm-error);
+      }
+      button {
+        padding: 10px 16px;
+        border: 0;
+        border-radius: var(--crm-radius);
+        background: var(--crm-accent);
+        color: var(--crm-accent-text);
+        font: inherit;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="cartao">
+      <h1>Módulo de exemplo</h1>
+      <p class="suave">Esta página veste as cores do CRM.</p>
+      <p class="linha">Linha em destaque</p>
+      <p class="aviso sucesso">Tudo certo</p>
+      <p class="aviso atencao">Falta um dado</p>
+      <p class="aviso erro">Não foi possível salvar</p>
+      <button type="button">Ação principal</button>
+    </main>
+    <script>
+      // Troque pelo endereço do CRM, sem barra no fim. O servidor do módulo pode preencher.
+      const ORIGEM_DO_CRM = "https://crm.exemplo.com.br";
+
+      const NOMES = [
+        "background",
+        "surface",
+        "surface_elevated",
+        "text",
+        "text_muted",
+        "border",
+        "accent",
+        "accent_text",
+        "success",
+        "warning",
+        "error",
+        "radius",
+      ];
+      const VALOR = /^(#[0-9a-f]{6}|\d{1,4}(\.\d+)?px)$/;
+      const raiz = document.documentElement;
+      const variavel = (nome) => "--crm-" + nome.replaceAll("_", "-");
+
+      function usarTema(tema) {
+        if (tema !== "light" && tema !== "dark") return;
+        // Tema novo sem as cores dele: volta à reserva até elas chegarem.
+        if (raiz.dataset.theme !== tema)
+          NOMES.forEach((n) => raiz.style.removeProperty(variavel(n)));
+        raiz.dataset.theme = tema;
+      }
+
+      let respondeu = false;
+      window.addEventListener("message", (evento) => {
+        // Só vale o que vem do CRM: a origem dele E a janela que mostra esta página.
+        if (evento.origin !== ORIGEM_DO_CRM || evento.source !== window.parent) return;
+        let m;
+        try {
+          m = JSON.parse(evento.data); // o CRM envia texto JSON
+        } catch {
+          return;
+        }
+        if (m?.type === "host:context") {
+          respondeu = true;
+          usarTema(m.theme);
+        }
+        if (m?.type === "host:theme") {
+          usarTema(m.theme);
+          for (const nome of NOMES) {
+            const valor = m.tokens?.[nome];
+            if (typeof valor === "string" && VALOR.test(valor))
+              raiz.style.setProperty(variavel(nome), valor);
+          }
+        }
+      });
+
+      function chamar() {
+        window.parent.postMessage({ type: "module:ready" }, ORIGEM_DO_CRM);
+        window.parent.postMessage({ type: "module:request-theme" }, ORIGEM_DO_CRM);
+      }
+      chamar();
+      // A página pode carregar antes de o CRM escutar: repete até a primeira resposta.
+      const repetir = setInterval(() => (respondeu ? clearInterval(repetir) : chamar()), 500);
+    </script>
+  </body>
+</html>

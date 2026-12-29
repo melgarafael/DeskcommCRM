@@ -28,7 +28,8 @@ vi.mock("@/lib/supabase/server", () => ({
           estado.filtros.push([coluna, valor]);
           return query;
         },
-        maybeSingle: async () => ({ data: estado.mensagem, error: null }),
+        // A mesma linha serve à mensagem e à conversa dela.
+        maybeSingle: async () => ({ data: { conversation_id: "conversa", ...estado.mensagem }, error: null }),
       };
       return query;
     },
