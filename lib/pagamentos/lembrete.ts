@@ -17,6 +17,7 @@ import { ensureConversation } from "@/lib/automation/start-conversation";
 import { espacarEnvio } from "@/lib/automation/throttle";
 import { idiomaDoAviso } from "@/lib/i18n/idioma-do-aviso";
 import { logger } from "@/lib/logger";
+import { ehOperante } from "@/lib/organizacao/operante";
 
 import { lerAjustes } from "./ajustes";
 import { COLUNAS_DA_COBRANCA, TABELA_DE_COBRANCAS, FalhaDaCobranca, type Cobranca } from "./cobranca";
@@ -57,7 +58,7 @@ export async function lembrarDaConta(admin: SupabaseClient, aberta: ContaAberta,
   const ajustes = await lerAjustes(admin, org);
   if (!ajustes.lembrar_cliente) return 0;
   const hora = await horaDaEmpresa(admin, org);
-  if (hora < HORA_DO_LEMBRETE) return 0;
+  if (hora === null || hora < HORA_DO_LEMBRETE) return 0;
   const { data, error } = await admin
     .from(TABELA_DE_COBRANCAS)
     .select(COLUNAS_DA_COBRANCA)
@@ -133,9 +134,12 @@ async function lembrar(admin: SupabaseClient, c: Cobranca, qual: Lembrete, abert
   return "saiu";
 }
 
-async function horaDaEmpresa(admin: SupabaseClient, organizationId: string): Promise<number> {
-  const { data } = await admin.from("organizations").select("timezone").eq("id", organizationId).maybeSingle();
-  const fuso = (data as { timezone?: string | null } | null)?.timezone || "America/Sao_Paulo";
+/** `null` = empresa parada: a porta de saída recusaria depois do carimbo, e o lembrete se perderia. */
+async function horaDaEmpresa(admin: SupabaseClient, organizationId: string): Promise<number | null> {
+  const { data } = await admin.from("organizations").select("status, timezone").eq("id", organizationId).maybeSingle();
+  const empresa = data as { status?: string | null; timezone?: string | null } | null;
+  if (!ehOperante(empresa?.status)) return null;
+  const fuso = empresa?.timezone || "America/Sao_Paulo";
   try {
     return partesNoFuso(new Date(), fuso).hora;
   } catch {

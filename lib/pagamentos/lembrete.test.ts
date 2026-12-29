@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { DESCANSO_DEPOIS_DO_ENVIO_MS, lembreteDevido } from "./lembrete";
+import type { ContaAberta } from "./conta";
+import { DESCANSO_DEPOIS_DO_ENVIO_MS, lembrarDaConta, lembreteDevido } from "./lembrete";
 
 const AGORA = { ms: Date.parse("2026-12-30T13:00:00Z"), hoje: "2026-12-30", hora: 10 };
 const COBRANCA = {
@@ -36,5 +38,34 @@ describe("lembreteDevido", () => {
     expect(devido({ enviado_em: enviadoHa(DESCANSO_DEPOIS_DO_ENVIO_MS) })).toBe("dia");
     // Enviada hoje, vence amanhã: um lembrete só, o de amanhã.
     expect(devido({ vence_em: "2026-12-31", enviado_em: enviadoHa(DESCANSO_DEPOIS_DO_ENVIO_MS) })).toBeNull();
+  });
+});
+
+describe("lembrarDaConta × empresa parada", () => {
+  afterEach(() => void vi.useRealTimers());
+
+  /** Diz quais tabelas foram consultadas: parada, a rodada nem chega às cobranças, então nada é carimbado. */
+  async function tabelasLidas(status: string) {
+    vi.useFakeTimers({ now: AGORA.ms, toFake: ["Date"] });
+    const lidas: string[] = [];
+    const admin = {
+      from(tabela: string) {
+        lidas.push(tabela);
+        const resposta = Promise.resolve({ data: tabela === "organizations" ? { status, timezone: "UTC", settings: { pagamentos: { lembrar_cliente: true } } } : [], error: null });
+        const cadeia: unknown = new Proxy({}, { get: (_, p) => (p === "then" ? resposta.then.bind(resposta) : () => cadeia) });
+        return cadeia;
+      },
+    } as unknown as SupabaseClient;
+    const aberta = { linha: { id: "conta", organization_id: "org" } } as unknown as ContaAberta;
+    expect(await lembrarDaConta(admin, aberta, AGORA.hoje, "req")).toBe(0);
+    return lidas;
+  }
+
+  it("suspensa: não olha nem carimba cobrança", async () => {
+    expect(await tabelasLidas("suspended")).not.toContain("pagamento_recebimentos");
+  });
+
+  it("ativa: olha as cobranças (controle)", async () => {
+    expect(await tabelasLidas("active")).toContain("pagamento_recebimentos");
   });
 });

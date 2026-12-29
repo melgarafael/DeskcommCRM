@@ -45,6 +45,7 @@ import { retomadaAoDevolverHandler } from "@/lib/escalacao/retomada-ao-devolver.
 import { followupGatilhoCasoHandler } from "@/lib/followup/gatilho-caso.handler";
 import { followupGatilhoEtapaHandler } from "@/lib/followup/gatilho-etapa.handler";
 import { followupGatilhoLeadHandler } from "@/lib/followup/gatilho-lead.handler";
+import { followupGatilhoPagamentoHandler } from "@/lib/followup/gatilho-pagamento.handler";
 import { followupGatilhoPresencaHandler } from "@/lib/followup/gatilho-presenca.handler";
 import { followupGatilhoRetornoHandler } from "@/lib/followup/gatilho-retorno.handler";
 import { followupReactivityHandler } from "@/lib/followup/reactivity.handler";
@@ -115,6 +116,8 @@ const PULA: EventHandler[] = [
   followupGatilhoEtapaHandler,
   followupGatilhoLeadHandler,
   followupGatilhoCasoHandler,
+  // O que fechou com a empresa parada, o motor relê antes de cada passo.
+  followupGatilhoPagamentoHandler,
   followupGatilhoPresencaHandler,
   webPushInboundHandler,
   avisoDeCasoAoSuporteHandler,
