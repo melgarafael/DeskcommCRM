@@ -20,6 +20,7 @@ import { normalizarIdioma, type Idioma } from "@/lib/i18n/idiomas";
 import { logger } from "@/lib/logger";
 import { ehOperante } from "@/lib/organizacao/operante";
 
+import { noTesteSemAssinatura, tetoDeIaEmVigor } from "./planos";
 import { aplicarRegua, sincronizar, type DependenciasDaCobranca } from "./sincronizar";
 
 export interface ResumoDaRodada {
@@ -123,23 +124,29 @@ export async function rodadaDaCobranca(admin: SupabaseClient, deps: Dependencias
 async function avisarTetoDeIa(admin: SupabaseClient): Promise<number> {
   const { data: planos, error } = await admin
     .from("cobranca_planos")
-    .select("id, teto_ia_usd_cents")
-    .not("teto_ia_usd_cents", "is", null);
+    .select("id, teto_ia_usd_cents, teto_ia_teste_usd_cents");
   if (error) throw new Error(`cobranca: planos ilegíveis (${error.code ?? "sem_codigo"})`);
-  const tetoDoPlano = new Map(((planos ?? []) as Array<{ id: string; teto_ia_usd_cents: number }>).map((p) => [p.id, p.teto_ia_usd_cents]));
-  if (tetoDoPlano.size === 0) return 0;
+  type PlanoComTeto = { id: string; teto_ia_usd_cents: number | null; teto_ia_teste_usd_cents?: number | null };
+  // O plano sem teto próprio ainda pode ter um para o teste grátis.
+  const planoPorId = new Map(
+    ((planos ?? []) as PlanoComTeto[])
+      .filter((p) => p.teto_ia_usd_cents !== null || (p.teto_ia_teste_usd_cents ?? null) !== null)
+      .map((p) => [p.id, p]),
+  );
+  if (planoPorId.size === 0) return 0;
 
-  const comTeto: Array<{ organization_id: string; plano_id: string }> = [];
+  type AssinaturaComTeto = { organization_id: string; plano_id: string; estado: string; assinaturas_vivas: number };
+  const comTeto: AssinaturaComTeto[] = [];
   let inicioTeto = 0;
   for (let pagina = 0; pagina < 100; pagina++) {
     const { data: lote, error: erroDoLote } = await admin
       .from("cobranca_assinaturas")
-      .select("organization_id, plano_id")
-      .in("plano_id", [...tetoDoPlano.keys()])
+      .select("organization_id, plano_id, estado, assinaturas_vivas")
+      .in("plano_id", [...planoPorId.keys()])
       .order("organization_id", { ascending: true })
       .range(inicioTeto, inicioTeto + PAGE_SIZE - 1);
     if (erroDoLote) throw new Error(`cobranca: assinaturas com teto ilegíveis (${erroDoLote.code ?? "sem_codigo"})`);
-    const linhasDoLote = (lote ?? []) as Array<{ organization_id: string; plano_id: string }>;
+    const linhasDoLote = (lote ?? []) as AssinaturaComTeto[];
     if (linhasDoLote.length === 0) break;
     comTeto.push(...linhasDoLote);
     inicioTeto += linhasDoLote.length;
@@ -166,10 +173,12 @@ async function avisarTetoDeIa(admin: SupabaseClient): Promise<number> {
   );
 
   let avisos = 0;
-  for (const { organization_id: org, plano_id: plano } of comTeto) {
+  for (const assinatura of comTeto) {
+    const org = assinatura.organization_id;
     const idioma = idiomaDe.get(org);
-    const teto = tetoDoPlano.get(plano);
-    if (idioma === undefined || teto === undefined) continue;
+    const plano = planoPorId.get(assinatura.plano_id);
+    const teto = plano ? tetoDeIaEmVigor(plano, assinatura) : null;
+    if (idioma === undefined || teto === null) continue;
     const { data: gastoLido, error: erroDoGasto } = await admin.rpc("fn_gasto_de_ia_do_mes", { p_org: org });
     if (erroDoGasto) {
       logger.warn("cobranca.gasto_de_ia_ilegivel", { organization_id: org, codigo: erroDoGasto.code ?? null });
@@ -183,7 +192,9 @@ async function avisarTetoDeIa(admin: SupabaseClient): Promise<number> {
       p_org: org,
       p_titulo: t("O uso de IA do plano chegou a 80%"),
       p_corpo: t(
-        "Neste mês a empresa já usou US$ {gasto} de US$ {teto} incluídos no plano. Ao chegar ao limite, as conversas passam para a equipe. Para aumentar, troque de plano em Plano e cobrança.",
+        noTesteSemAssinatura(assinatura)
+          ? "Neste mês a empresa já usou US$ {gasto} de US$ {teto} de IA incluídos no teste grátis. Ao chegar ao limite, as conversas passam para a equipe. Para continuar com a IA, assine em Plano e cobrança."
+          : "Neste mês a empresa já usou US$ {gasto} de US$ {teto} incluídos no plano. Ao chegar ao limite, as conversas passam para a equipe. Para aumentar, troque de plano em Plano e cobrança.",
       )
         .replace("{gasto}", usd(gasto))
         .replace("{teto}", usd(teto)),

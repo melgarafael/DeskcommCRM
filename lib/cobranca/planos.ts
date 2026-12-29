@@ -114,3 +114,24 @@ export function declararPlano<L extends { readonly id: string; readonly nome: st
   }
   return { id: linha.id, nome: linha.nome, recursos };
 }
+
+/** No teste grátis e sem assinatura feita no provedor (nem com a 1ª cobrança agendada). */
+export function noTesteSemAssinatura(a: { estado: string; assinaturas_vivas: number } | null): boolean {
+  return a !== null && a.estado === "trial" && a.assinaturas_vivas === 0;
+}
+
+/**
+ * O teto de IA EM VIGOR. No teste grátis de quem ainda
+ * não assinou vale o menor entre o do plano e o do teste; nulo não limita. Espelho do que
+ * `fn_limite_do_plano` aplica — quem corta é o banco, isto só alimenta a tela e o
+ * aviso de 80%. As duas pontas são comparadas em
+ * `tests/invariants/teto-de-ia-do-teste-gratis.test.ts`.
+ */
+export function tetoDeIaEmVigor(
+  plano: { teto_ia_usd_cents: number | null; teto_ia_teste_usd_cents?: number | null },
+  assinatura: { estado: string; assinaturas_vivas: number } | null,
+): number | null {
+  const doTeste = noTesteSemAssinatura(assinatura) ? (plano.teto_ia_teste_usd_cents ?? null) : null;
+  if (doTeste === null) return plano.teto_ia_usd_cents;
+  return plano.teto_ia_usd_cents === null ? doTeste : Math.min(plano.teto_ia_usd_cents, doTeste);
+}

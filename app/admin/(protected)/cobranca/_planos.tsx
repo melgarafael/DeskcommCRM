@@ -31,6 +31,8 @@ export interface PlanoDaTela {
   max_assentos: number | null;
   max_canais: number | null;
   teto_ia_usd_cents: number | null;
+  /** Teto de IA enquanto a empresa testa sem ter assinado; null = o do plano. */
+  teto_ia_teste_usd_cents?: number | null;
   padrao_no_cadastro: boolean;
   /** false = só o dono atribui (plano negociado): a empresa não o vê nem o escolhe. */
   oferecido_ao_cliente: boolean;
@@ -46,9 +48,10 @@ interface Campos {
   max_assentos: string;
   max_canais: string;
   teto_ia: string;
+  teto_ia_teste: string;
 }
 
-const VAZIO: Campos = { nome: "", preco: "", moeda: "BRL", intervalo: "mes", trial_dias: "14", max_assentos: "", max_canais: "", teto_ia: "" };
+const VAZIO: Campos = { nome: "", preco: "", moeda: "BRL", intervalo: "mes", trial_dias: "14", max_assentos: "", max_canais: "", teto_ia: "", teto_ia_teste: "" };
 const AVISO_DE_CAMPOS =
   "Confira os campos do plano: preço a partir de 5,00 na moeda do plano, teste grátis de 0 a 90 dias e limites a partir de 1.";
 
@@ -66,6 +69,7 @@ function corpoDoPlano(c: Campos) {
     max_assentos: inteiroOuNulo(c.max_assentos),
     max_canais: inteiroOuNulo(c.max_canais),
     teto_ia_usd_cents: c.teto_ia.trim() === "" ? null : centavos(c.teto_ia),
+    teto_ia_teste_usd_cents: c.teto_ia_teste.trim() === "" ? null : centavos(c.teto_ia_teste),
   };
 }
 
@@ -79,6 +83,7 @@ function camposDe(p: PlanoDaTela): Campos {
     max_assentos: p.max_assentos === null ? "" : String(p.max_assentos),
     max_canais: p.max_canais === null ? "" : String(p.max_canais),
     teto_ia: p.teto_ia_usd_cents === null ? "" : decimal(p.teto_ia_usd_cents),
+    teto_ia_teste: p.teto_ia_teste_usd_cents == null ? "" : decimal(p.teto_ia_teste_usd_cents),
   };
 }
 
@@ -190,6 +195,13 @@ export function PlanosDaInstalacao({ planos }: { planos: readonly PlanoDaTela[] 
           <Label htmlFor="plano-ia">{t("Teto de uso de IA por mês (US$)")}</Label>
           <Input id="plano-ia" inputMode="decimal" {...campo("teto_ia")} />
         </div>
+        <div className="space-y-1">
+          <Label htmlFor="plano-ia-teste">{t("Teto de IA no teste grátis (US$)")}</Label>
+          <Input id="plano-ia-teste" inputMode="decimal" aria-describedby="plano-ia-teste-dica" {...campo("teto_ia_teste")} />
+          <p id="plano-ia-teste-dica" className="text-xs text-muted-foreground">
+            {t("Opcional. Vale enquanto a empresa testa sem ter assinado; ao assinar, passa a valer o teto do plano.")}
+          </p>
+        </div>
         <p className="text-xs text-muted-foreground">{t("Deixe um limite vazio para não limitar.")}</p>
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={salvando}>
@@ -237,6 +249,9 @@ export function PlanosDaInstalacao({ planos }: { planos: readonly PlanoDaTela[] 
                   <p className="text-muted-foreground">
                     {t("Pessoas")}: {limite(p.max_assentos)} · {t("Números conectados")}: {limite(p.max_canais)} · {t("IA")}:{" "}
                     {p.teto_ia_usd_cents === null ? t("sem limite") : usd.format(p.teto_ia_usd_cents / 100)}
+                    {p.teto_ia_teste_usd_cents != null && (
+                      <> ({t("no teste")}: {usd.format(p.teto_ia_teste_usd_cents / 100)})</>
+                    )}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">

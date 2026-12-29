@@ -76,6 +76,20 @@ function fecharNaSessao(chave: string, versao: string) {
   avisarMudanca();
 }
 
+/**
+ * O "já fechei este aviso nesta sessão" para quem não é faixa (o aviso aberto do
+ * fim do teste). `pronto` é false no servidor e na hidratação: um diálogo que
+ * abrisse antes de ler a sessão piscaria para quem já o fechou.
+ */
+export function useAvisoDaSessao(chave: string, versao: string): { pronto: boolean; fechado: boolean; fechar: () => void } {
+  const naSessao = useSyncExternalStore<string | null | undefined>(
+    assinar,
+    () => versaoFechada(chave),
+    () => undefined,
+  );
+  return { pronto: naSessao !== undefined, fechado: naSessao === versao, fechar: () => fecharNaSessao(chave, versao) };
+}
+
 export interface AvisoFechavelProps {
   /** Identidade estável da faixa (uma por aviso, nunca por ocorrência). */
   chave: string;

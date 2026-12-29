@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { diasDeTesteRestantes, faixaDaCobranca, fraseDaFaixa } from "./faixa";
+import { avisoDoTeste, diasDeTesteRestantes, faixaDaCobranca, fraseDaFaixa } from "./faixa";
 
 /**
  * A faixa de teste grátis (spec da cobrança §9) aparece nos últimos 7 dias do
@@ -72,5 +72,26 @@ describe("faixaDaCobranca (PR 3a)", () => {
     expect(faixaDaCobranca(linha({ estado: "trial", trial_ate: em(48) }), AGORA)).toEqual({ tipo: "teste", dias: 2 });
     expect(faixaDaCobranca(linha({}), AGORA)).toBeNull();
     expect(faixaDaCobranca(null, AGORA)).toBeNull();
+  });
+});
+
+describe("avisoDoTeste: o aviso que abre na tela", () => {
+  const semAssinar = { assinaturas_vivas: 0, periodo_pago_desde: null };
+
+  it("⭐ abre nos 3 últimos dias e quando o teste acabou, só para quem não assinou", () => {
+    expect(avisoDoTeste({ tipo: "teste", dias: 3 }, semAssinar)).toEqual({ tipo: "acabando", dias: 3 });
+    expect(avisoDoTeste({ tipo: "teste", dias: 4 }, semAssinar)).toBeNull();
+    expect(avisoDoTeste({ tipo: "teste_acabou", desde: em(-2) }, semAssinar)).toEqual({ tipo: "acabou" });
+  });
+
+  it("⭐ quem já pôs o cartão (1ª cobrança agendada) não recebe pedido para assinar de novo", () => {
+    expect(avisoDoTeste({ tipo: "teste", dias: 1 }, { assinaturas_vivas: 1, periodo_pago_desde: null })).toBeNull();
+  });
+
+  it("quem paga à mão e atrasou não ouve que o teste acabou; as outras faixas não abrem nada", () => {
+    expect(avisoDoTeste({ tipo: "teste_acabou", desde: em(-2) }, { assinaturas_vivas: 0, periodo_pago_desde: em(-900) })).toBeNull();
+    expect(avisoDoTeste({ tipo: "atraso", desde: em(-2), link: null }, semAssinar)).toBeNull();
+    expect(avisoDoTeste(null, semAssinar)).toBeNull();
+    expect(avisoDoTeste({ tipo: "teste", dias: 1 }, null)).toBeNull();
   });
 });

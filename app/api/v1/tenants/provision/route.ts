@@ -18,6 +18,12 @@
  * `lib/tenants/api-key.ts`). E não há teto de organizações por instalação:
  * quem tem o segredo cria quantas quiser, variando `external_id`. É por isso
  * que o segredo é do dono da instalação e a rota nasce desligada.
+ *
+ * Com `access_email`, quem vai operar é a PESSOA, pelas telas — é o
+ * formulário "teste grátis" do site do revendedor. A resposta não leva chave, e a
+ * pessoa recebe por e-mail o link de criar a senha. Nenhuma sessão nasce daqui: o
+ * e-mail foi só digitado. Repetir o pedido manda outro link, sempre para o e-mail
+ * REGISTRADO do dono, nunca para o do corpo.
  */
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import type { NextRequest } from "next/server";
@@ -25,6 +31,8 @@ import type { NextRequest } from "next/server";
 import { checkRateLimit, peekRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { ApiError } from "@/lib/api/types";
 import { fail, ok } from "@/lib/api/wrappers";
+import { enviarLinkDeCriarSenha } from "@/lib/auth/link-de-criar-senha";
+import { perfilDaEmpresaNova } from "@/lib/auth/perfil-da-empresa-nova";
 import {
   EmailJaTemContaError,
   ProvisionConflictError,
@@ -32,10 +40,12 @@ import {
 } from "@/lib/auth/provision";
 import { env } from "@/lib/env";
 import { ipDoCliente } from "@/lib/http/ip-do-cliente";
+import { normalizarIdioma } from "@/lib/i18n/idiomas";
 import { logger } from "@/lib/logger";
 import { extractBearer } from "@/lib/mcp/auth";
 import { provisionTenantSchema, type ProvisionTenantInput } from "@/lib/schemas/tenant-provisioning";
 import { validateRequest } from "@/lib/schemas/_validate";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { rotateIntegrationApiKey } from "@/lib/tenants/api-key";
 
 export const dynamic = "force-dynamic";
@@ -44,6 +54,10 @@ export const dynamic = "force-dynamic";
 const TAMANHO_MINIMO_DO_SEGREDO = 32;
 /** FALHAS por IP por minuto — acima disto é varredura de segredo, não integração. */
 const FALHAS_POR_MINUTO = 10;
+/** Contas pedidas por quem preenche o formulário, por IP e hora. Folga para uma empresa atrás do mesmo IP. */
+const PEDIDOS_POR_PESSOA_POR_HORA = 5;
+/** Links de acesso por empresa e hora: repetir o formulário não vira enxurrada na caixa de alguém. */
+const LINKS_POR_EMPRESA_POR_HORA = 3;
 
 function segredoDaInstalacao(): string | null {
   const segredo = env.TENANT_PROVISIONING_SECRET.trim();
@@ -122,6 +136,20 @@ export async function POST(req: NextRequest): Promise<Response> {
     throw err;
   }
 
+  if (input.access_email && input.client_ip) {
+    const pessoa = await checkRateLimit(
+      `tenants_provision:pessoa:${input.integration}:${input.client_ip}`,
+      PEDIDOS_POR_PESSOA_POR_HORA,
+      3600,
+    );
+    if (!pessoa.allowed) {
+      return fail("rate_limited", "Muitos pedidos deste endereço. Tente de novo mais tarde.", 429, {
+        requestId,
+        headers: { "Retry-After": "3600" },
+      });
+    }
+  }
+
   try {
     const { organizationId, ownerId, replay } = await provisionExternalTenant({
       integration: input.integration,
@@ -129,8 +157,25 @@ export async function POST(req: NextRequest): Promise<Response> {
       organizationName: input.organization_name,
       ownerEmail: input.owner_email,
       ownerName: input.owner_name,
+      ...(input.locale || input.timezone || input.country
+        ? {
+            perfil: perfilDaEmpresaNova({
+              idioma: input.locale ?? null,
+              fuso: input.timezone ?? null,
+              acceptLanguage: input.country ? `${normalizarIdioma(input.locale).split("-")[0]}-${input.country}` : null,
+            }),
+          }
+        : {}),
       requestId,
     });
+
+    if (input.access_email) {
+      const acesso = await mandarAcesso(organizationId, ownerId);
+      return ok(
+        { organization_id: organizationId, replay, ...acesso },
+        { status: replay ? 200 : 201, requestId, headers: { ...cabecalhosDoLimite, "Cache-Control": "no-store" } },
+      );
+    }
 
     const apiKey = await rotateIntegrationApiKey({
       organizationId,
@@ -184,4 +229,38 @@ export async function POST(req: NextRequest): Promise<Response> {
     });
     return fail("internal_error", "Não foi possível provisionar a organização.", 500, { requestId });
   }
+}
+
+/**
+ * O link de criar a senha, para o e-mail REGISTRADO do dono: na repetição, o
+ * corpo pode trazer outro endereço, e mandar para ele entregaria a conta de
+ * alguém a quem só sabe o identificador dela. Nunca lança — a empresa já existe,
+ * e "Esqueci minha senha" resolve quem não recebeu.
+ */
+async function mandarAcesso(
+  organizationId: string,
+  ownerId: string,
+): Promise<{ access_email_sent: boolean; trial_ends_at: string | null }> {
+  const admin = createAdminClient();
+  const [org, assinatura, dono] = await Promise.all([
+    admin.from("organizations").select("locale, timezone").eq("id", organizationId).maybeSingle(),
+    admin.from("cobranca_assinaturas").select("estado, trial_ate").eq("organization_id", organizationId).maybeSingle(),
+    admin.auth.admin.getUserById(ownerId),
+  ]);
+  const teste = assinatura.data?.estado === "trial" ? assinatura.data.trial_ate : null;
+  const resposta = { access_email_sent: false, trial_ends_at: teste };
+  const email = dono.data?.user?.email;
+  if (!email) {
+    logger.error("[tenants.provision] dono sem e-mail", { organizationId });
+    return resposta;
+  }
+  const vez = await checkRateLimit(`tenants_provision:acesso:${organizationId}`, LINKS_POR_EMPRESA_POR_HORA, 3600);
+  if (!vez.allowed) return resposta;
+  const enviado = await enviarLinkDeCriarSenha(admin, {
+    organizationId,
+    email,
+    idioma: normalizarIdioma(org.data?.locale),
+    teste: { ate: teste ? new Date(teste) : null, fuso: org.data?.timezone ?? null },
+  });
+  return { ...resposta, access_email_sent: enviado };
 }

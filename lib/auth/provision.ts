@@ -11,6 +11,7 @@ import {
   CHAVE_FUSO_DO_CADASTRO,
   CHAVE_IDIOMA_DO_CADASTRO,
   perfilDaEmpresaNova,
+  type PerfilDaEmpresaNova,
   type PistasDoCadastro,
 } from "@/lib/auth/perfil-da-empresa-nova";
 
@@ -313,6 +314,8 @@ type ExternalProvisionInput = {
   organizationName: string;
   ownerEmail: string;
   ownerName: string;
+  /** Idioma, fuso e moeda com que a empresa nasce. Sem ele, os padrões do banco. */
+  perfil?: PerfilDaEmpresaNova;
   /** O `X-Request-Id` da rota — é ele que liga esta linha de auditoria à resposta. */
   requestId?: string;
 };
@@ -450,6 +453,7 @@ export async function provisionExternalTenant(
       legal_name: input.organizationName,
       status: "active",
       created_by: ownerId,
+      ...input.perfil,
       settings: { provisioning: marcador },
     })
     .select("id")
