@@ -9284,8 +9284,8 @@ export const DICIONARIO: Traducoes = {
     {
       es: "Indicar otro ID de número reemplaza el número que está en producción. Para cambiar solo el token, usa el mismo ID.",
     },
-  "O ID informado é diferente do conectado. Confirme para substituir": {
-    es: "El ID indicado es distinto del conectado. Confirma para reemplazar",
+  "O ID informado é diferente do conectado. Confirme para substituir {atual} por {novo}.": {
+    es: "El ID indicado es distinto del conectado. Confirma para reemplazar {atual} por {novo}.",
   },
   "Substituir o número em produção": { es: "Reemplazar el número en producción" },
   "Guardado cifrado. Não é exibido de volta em nenhum momento.": {

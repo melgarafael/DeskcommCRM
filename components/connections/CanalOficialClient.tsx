@@ -322,15 +322,15 @@ export function CanalOficialClient() {
           ) : null}
           {trocaDeNumero ? (
             <p className="text-sm" data-testid="confirma-troca-de-numero">
-              {t("O ID informado é diferente do conectado. Confirme para substituir")}{" "}
-              <span className="font-mono">{estado?.phoneNumberId}</span> {t("por")}{" "}
-              <span className="font-mono">{form.phone_number_id.trim()}</span>.
+              {t("O ID informado é diferente do conectado. Confirme para substituir {atual} por {novo}.")
+                .replace("{atual}", () => estado?.phoneNumberId ?? "")
+                .replace("{novo}", () => form.phone_number_id.trim())}
             </p>
           ) : null}
           <Button
             type="submit"
             disabled={conectar.isPending}
-            data-testid={trocaDeNumero ? "btn-confirmar-troca" : "btn-conectar"}
+            data-testid="btn-conectar"
           >
             {conectar.isPending
               ? t("Validando com a Meta…")

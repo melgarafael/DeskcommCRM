@@ -63,7 +63,8 @@ describe("troca de credencial do canal oficial", () => {
     const confirmacao = screen.getByTestId("confirma-troca-de-numero");
     expect(confirmacao.textContent).toContain("111");
     expect(confirmacao.textContent).toContain("999");
-    expect(screen.getByTestId("btn-confirmar-troca").textContent).toBe(
+    expect(confirmacao.textContent).not.toMatch(/\{atual\}|\{novo\}/);
+    expect(screen.getByTestId("btn-conectar").textContent).toBe(
       "Substituir o número em produção",
     );
   });
