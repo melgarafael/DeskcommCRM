@@ -7,6 +7,11 @@
  * cobrança) tem os textos dela no dicionário principal.
  */
 export const TEXTOS_PAGAMENTOS = {
+  "Conta para receber dos clientes": { es: "Cuenta para cobrar a los clientes", en: "Account to get paid by customers" },
+  "Com a conta da empresa conectada em Receber pagamentos, a equipe cobra o cliente dentro da conversa.": {
+    es: "Con la cuenta de la empresa conectada en Recibir pagos, el equipo le cobra al cliente dentro de la conversación.",
+    en: "With the company account connected in Receive payments, the team charges the customer inside the conversation.",
+  },
   "Pagamento de um cliente": { es: "Pago de un cliente", en: "Customer payment" },
   "A conta de recebimento da empresa precisa de atenção": {
     es: "La cuenta de cobro de la empresa necesita atención",

@@ -20,7 +20,7 @@ function baseDeTeste(): string | undefined {
 export function contextoDoRecebimento(chave: string): ContextoDoRecebimento {
   const base = baseDoApp();
   const baseUrl = baseDeTeste();
-  return { chave, marca: URL.canParse(base) ? new URL(base).host : "deskcomm", ...(baseUrl ? { baseUrl } : {}) };
+  return { chave, marca: URL.canParse(base) ? new URL(base).host : "crm", ...(baseUrl ? { baseUrl } : {}) };
 }
 
 /** `null` = sem endereço https que o gateway alcance; a conferência periódica segue valendo. */
