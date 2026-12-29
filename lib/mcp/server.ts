@@ -25,6 +25,7 @@ import {
 import { z } from "zod";
 
 import { escritaAlcancaAConversa } from "@/lib/ai/runtime/escopo-das-escritas";
+import { estadoDaChave } from "@/lib/api/idempotency";
 import { mensagemDoErro } from "@/lib/atendimento/erro-de-canal";
 import { env } from "@/lib/env";
 import type { ModuloOpcional } from "@/lib/instalacao/modulos";
@@ -36,6 +37,9 @@ import { auditMcpToolCall } from "./audit";
 import { McpAuthError, ensureRole, ensureScope, type McpAuthResult } from "./auth";
 import { recusaDaChamada, rotuloDaRecusa } from "./desfecho-da-chamada";
 import { mensagemDaExcecao } from "./falha-interna";
+import { CHAVE_DO_ERRO, lerContexto, problema, type CodigoDoProtocolo } from "./protocolo/contexto";
+import { desklabsGetManifest, desklabsGetReceipt, IGNORAM_DESCONHECIDO } from "./protocolo/ferramentas";
+import { CHAVE_DO_RECIBO, reciboDaChamada, rotaDaChave, type Acontecimento, type Anterior } from "./protocolo/recibo";
 import { verificarTetoDaFerramenta, verificarTetoMcp } from "./rate-limit";
 import { tamanhoDoResultado } from "./resultado-bytes";
 import { allTools } from "./tools";
@@ -250,19 +254,20 @@ export function createMcpServer(
   );
 
   const supabase = createAdminClient();
-  const chamadas = new Map<string, (recebidos: unknown) => Promise<CallToolResult>>();
+  const chamadas = new Map<string, (recebidos: unknown, meta?: Record<string, unknown>) => Promise<CallToolResult>>();
 
   // O manual vem primeiro na lista e só existe aqui, no servidor externo: fora
   // de `allTools`, o turno do assistente e a tela de capacidades não o veem
   // (ver `./guia/index.ts`). Dentro do laço ele herda teto, escopo e auditoria.
+  // As duas do Protocolo DeskLabs ficam fora de `allTools` pela mesma razão.
   const ferramentas: ReadonlyArray<McpToolDefinition> = [
     crmGetGuide as unknown as McpToolDefinition,
+    desklabsGetManifest(SERVER_NAME, auth, () => ferramentas),
+    desklabsGetReceipt as unknown as McpToolDefinition,
     ...allTools,
-  ];
+  ].filter((t) => !deModuloDesligado(t.name, modulosLigados) && !deCapacidadeDesligada(t.name, capacidadesLigadas));
 
   for (const tool of ferramentas) {
-    if (deModuloDesligado(tool.name, modulosLigados)) continue;
-    if (deCapacidadeDesligada(tool.name, capacidadesLigadas)) continue;
     // ESTRITO. O `z.object` que o SDK monta da forma crua DESCARTA a chave que
     // o esquema não declara, e a chamada seguia sem ela: medido, `crm_count_leads`
     // com `periodo` e `created_after` devolveu o histórico inteiro, sem erro, e o
@@ -271,10 +276,13 @@ export function createMcpServer(
     // Duas exceções, as duas de quem OPERA e não do modelo: as chaves que o
     // cliente injeta sozinho (`CHAVES_QUE_O_CLIENTE_INJETA`) e a válvula
     // `MCP_UNKNOWN_ARGUMENTS=ignore`, que devolve o `z.object` de antes.
-    const chamar = async (recebidos: unknown): Promise<CallToolResult> => {
+    const chamar = async (recebidos: unknown, meta?: Record<string, unknown>): Promise<CallToolResult> => {
       const startedAt = Date.now();
+      const { contexto, recusa: recusaDoContexto } = lerContexto(meta, idempotencyKey);
+      const chave = contexto?.idempotency_key ?? idempotencyKey;
       const ctx: McpContext = {
-        ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
+        ...(chave !== undefined ? { idempotencyKey: chave } : {}),
+        ...(contexto !== undefined ? { protocolo: contexto } : {}),
         organizationId: auth.organizationId,
         role: auth.role,
         actor: auth.actor,
@@ -283,13 +291,59 @@ export function createMcpServer(
         requestId,
         supabase,
       };
+
+      // O recibo, só para quem mandou contexto e só na ferramenta que honra a
+      // chave. O que se sabia dela é lido UMA vez, antes de a ferramenta rodar:
+      // depois, a reserva desta chamada se confundiria com a de uma anterior.
+      const rota = contexto === undefined ? null : rotaDaChave(tool.name);
+      let leitura: Promise<Anterior> | undefined;
+      const anterior = (): Promise<Anterior> =>
+        (leitura ??=
+          rota === null || chave === undefined
+            ? Promise.resolve(null)
+            : estadoDaChave({ organizationId: auth.organizationId, endpoint: rota, chave }).catch((err: unknown) => {
+                logger.error("[mcp] a leitura da chave de idempotência falhou", {
+                  tool_name: tool.name,
+                  organization_id: auth.organizationId,
+                  request_id: requestId,
+                  error: mensagemDoErro(err).slice(0, 500),
+                });
+                return { situacao: "ilegivel" as const };
+              }));
+      const comRecibo = async (resposta: CallToolResult, fato: Acontecimento): Promise<CallToolResult> => {
+        if (contexto === undefined) return resposta;
+        if (rota === null) {
+          if (fato.tipo !== "recusa") return resposta;
+          return { ...resposta, _meta: { [CHAVE_DO_ERRO]: problema(fato.code, "not_applied", fato.detail) } };
+        }
+        const recibo = reciboDaChamada({ organizationId: auth.organizationId, rota, contexto }, await anterior(), fato);
+        return { ...resposta, _meta: { ...resposta._meta, [CHAVE_DO_RECIBO]: recibo } };
+      };
+      const recusarPeloProtocolo = async (code: CodigoDoProtocolo, detail: string): Promise<CallToolResult> => {
+        await auditMcpToolCall({
+          ctx,
+          toolName: tool.name,
+          args: argsAudit,
+          durationMs: Date.now() - startedAt,
+          success: false,
+          errorMessage: code,
+          desfecho: "recusa",
+          motivo: code,
+        });
+        // O erro e o recibo dizem o mesmo desfecho: com tentativa anterior, incerto.
+        const erro = problema(code, (await anterior()) === null ? "not_applied" : "unknown", detail);
+        return comRecibo(
+          { isError: true, content: [{ type: "text", text: JSON.stringify(erro) }], _meta: { [CHAVE_DO_ERRO]: erro } },
+          { tipo: "recusa", code, detail },
+        );
+      };
       // Até a validação terminar não há argumento conferido para guardar.
       let argsAudit: Record<string, unknown> = {};
 
       // A validação mora DENTRO do `try`: o zod não captura o que um `refine`
       // ou `transform` lança, e o `catch` abaixo é quem audita e responde.
       try {
-        const esquema = IGNORAR_DESCONHECIDO.test(env.MCP_UNKNOWN_ARGUMENTS)
+        const esquema = IGNORAR_DESCONHECIDO.test(env.MCP_UNKNOWN_ARGUMENTS) || IGNORAM_DESCONHECIDO.has(tool.name)
           ? z.object(tool.inputSchema)
           : z.strictObject(tool.inputSchema);
         const validado = await esquema.safeParseAsync(semChavesDoCliente(tool.inputSchema, recebidos ?? {}));
@@ -330,6 +384,13 @@ export function createMcpServer(
         // `catch` abaixo é quem AUDITA, e recusa sem rastro em
         // `api_audit_log` faria "o agente parou" virar mistério.
         await verificarTetoMcp(auth, tool.category);
+        // O manifesto responde a qualquer versão: é nele que o outro lado descobre a nossa.
+        if (
+          recusaDoContexto !== undefined &&
+          !(recusaDoContexto.code === "unsupported_version" && tool.name === "desklabs_get_manifest")
+        ) {
+          return await recusarPeloProtocolo(recusaDoContexto.code, recusaDoContexto.detail);
+        }
         // A recusa por argumento vem DEPOIS do teto e por dentro deste `try`:
         // conta no teto e deixa linha, como toda outra.
         if (recusaDosArgumentos !== null) {
@@ -343,7 +404,20 @@ export function createMcpServer(
             desfecho: "recusa",
             motivo: recusaDosArgumentos.motivo,
           });
-          return { isError: true, content: [{ type: "text", text: recusaDosArgumentos.mensagem }] };
+          return await comRecibo(
+            { isError: true, content: [{ type: "text", text: recusaDosArgumentos.mensagem }] },
+            { tipo: "recusa", code: "invalid_request", detail: recusaDosArgumentos.motivo },
+          );
+        }
+        // Escrita que recebe a chave TAMBÉM por argumento: com duas chaves, o
+        // recibo falaria de uma operação que não é a que rodou.
+        if (
+          contexto !== undefined &&
+          tool.category !== "read" &&
+          args.idempotency_key !== undefined &&
+          args.idempotency_key !== contexto.idempotency_key
+        ) {
+          return await recusarPeloProtocolo("invalid_request", "idempotency_key do contexto difere do argumento.");
         }
         const recusaDoFiltro = recusaDeFiltroDeAterro(tool.camposDeFiltro, higiene.descartados);
         if (recusaDoFiltro !== null) {
@@ -391,6 +465,7 @@ export function createMcpServer(
           tool.category === "read"
             ? null
             : await escritaAlcancaAConversa(ctx.supabase, ctx.organizationId, ctx.actor, tool.name, args);
+        await anterior();
         const result = alcance?.permitido === false ? alcance : await tool.handler(args as never, ctx);
         const durationMs = Date.now() - startedAt;
         // Mesma regra do ingresso do agente (`lib/ai/runtime/tools.ts`, #484):
@@ -440,11 +515,14 @@ export function createMcpServer(
         // cabe numa marca binária: `isError` convida o cliente a REPETIR, e a
         // escrita que o sistema de fora já confirmou sairia em dobro. Ele
         // segue auditado como não-sucesso, e o corpo diz `resultado_incerto`.
-        return {
-          content: [{ type: "text", text: JSON.stringify(result) }],
-          structuredContent: result as Record<string, unknown>,
-          ...(recusa !== null && recusa.origem !== "incerto" ? { isError: true } : {}),
-        };
+        return await comRecibo(
+          {
+            content: [{ type: "text", text: JSON.stringify(result) }],
+            structuredContent: result as Record<string, unknown>,
+            ...(recusa !== null && recusa.origem !== "incerto" ? { isError: true } : {}),
+          },
+          { tipo: "resultado", resultado: result },
+        );
       } catch (err) {
         let message: string;
         if (err instanceof Error) {
@@ -487,10 +565,12 @@ export function createMcpServer(
           errorMessage: message,
         });
 
-        return {
-          isError: true,
-          content: [{ type: "text", text: message }],
-        };
+        return comRecibo(
+          { isError: true, content: [{ type: "text", text: message }] },
+          err instanceof McpAuthError
+            ? { tipo: "recusa", code: err.httpStatus === 429 ? "rate_limited" : "forbidden" }
+            : { tipo: "excecao" },
+        );
       }
     };
     chamadas.set(tool.name, chamar);
@@ -503,7 +583,7 @@ export function createMcpServer(
         inputSchema: tool.inputSchema,
         annotations: dicasDaFerramenta(tool.name, tool.category),
       },
-      chamar,
+      (recebidos: unknown) => chamar(recebidos),
     );
   }
 
@@ -514,7 +594,8 @@ export function createMcpServer(
   // o SDK documenta para isso ("for advanced usage (…) setting custom request
   // handlers, use the underlying Server instance"), e o `Server` segue
   // conferindo o pedido e o resultado contra o protocolo. Só `arguments` chega
-  // à ferramenta: `_meta` e o resto do envelope ficam de fora.
+  // à ferramenta; de `_meta` só se lê o contexto do Protocolo DeskLabs
+  // (`./protocolo/contexto`), e o resto do envelope fica de fora.
   //
   // ponytail: três conferências do tratador do SDK ficaram de fora, todas sem
   // efeito hoje. (1) `outputSchema`: nenhuma ferramenta declara um; a que
@@ -536,7 +617,7 @@ export function createMcpServer(
         return { isError: true, content: [{ type: "text", text: new McpError(ErrorCode.InvalidParams, texto).message }] };
       }
       try {
-        return await chamar(request.params.arguments);
+        return await chamar(request.params.arguments, request.params._meta);
       } catch (err) {
         // `chamar` já responde pelo que a validação e a ferramenta lançam. Aqui
         // só chega o que falhou no próprio tratamento — a escrita da auditoria,

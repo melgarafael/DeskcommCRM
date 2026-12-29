@@ -192,6 +192,40 @@ export type EntradaDaIdempotencia<T> = {
 /** As colunas que a linha precisa devolver; nenhuma consulta pede menos que isto. */
 const COLUNAS = "id, request_hash, status_code, response_body, expires_at";
 
+/**
+ * O que se sabe de uma chave, para quem precisa DIZER o que aconteceu (o recibo do
+ * Protocolo DeskLabs), e não decidir se executa. `null` = nada gravado, ou recibo
+ * vencido, que por contrato libera a chave. `sem_desfecho` = a reserva acabou sem
+ * recibo: o efeito lançou ou o processo morreu, e a linha não diz qual dos dois.
+ * Falha de leitura LANÇA: ausência por erro não pode passar por ausência.
+ */
+export type EstadoDaChave<T> =
+  | null
+  | { situacao: "em_curso"; em: Date }
+  | { situacao: "sem_desfecho" }
+  | { situacao: "concluida"; resposta: T; em: Date };
+
+export async function estadoDaChave<T>(
+  entrada: Pick<EntradaDaIdempotencia<T>, "organizationId" | "endpoint" | "chave">,
+): Promise<EstadoDaChave<T>> {
+  const { data, error } = await createAdminClient()
+    .from("idempotency_keys")
+    .select(COLUNAS)
+    .eq("organization_id", entrada.organizationId)
+    .eq("key", entrada.chave)
+    .eq("endpoint", entrada.endpoint)
+    .maybeSingle();
+  if (error) throw new Error(`leitura_da_chave_falhou: ${error.message}`);
+  const linha = (data as LinhaDaChave | null) ?? null;
+  if (linha === null) return null;
+  const vence = new Date(linha.expires_at).getTime();
+  const viva = vence > Date.now();
+  if (linha.status_code === null) {
+    return viva ? { situacao: "em_curso", em: new Date(vence - JANELA_DA_RESERVA_MS) } : { situacao: "sem_desfecho" };
+  }
+  return viva ? { situacao: "concluida", resposta: linha.response_body as T, em: new Date(vence - TTL_MS) } : null;
+}
+
 export async function comIdempotencia<T>(
   entrada: EntradaDaIdempotencia<T>,
 ): Promise<DesfechoIdempotente<T>> {

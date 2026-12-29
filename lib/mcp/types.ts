@@ -12,11 +12,15 @@ import type { Actor } from "@/lib/api/handlers/types";
 import type { Role } from "@/lib/auth/types";
 import type { createAdminClient } from "@/lib/supabase/admin";
 
+import type { ContextoDoProtocolo } from "./protocolo/contexto";
+
 export interface McpContext {
   /** Somente o runtime in-process fornece o job original, nunca o cliente MCP. */
   meetingBooking?: MeetingBookingContext;
   /** Chave `Idempotency-Key` da requisição MCP externa, quando enviada. */
   idempotencyKey?: string;
+  /** Contexto do Protocolo DeskLabs já validado (`_meta` da chamada externa). Ausente = cliente comum. */
+  protocolo?: ContextoDoProtocolo;
   /** Job estável do runtime in-process; nunca vem dos argumentos da tool. */
   sourceJobId?: string;
   /**

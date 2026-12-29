@@ -106,7 +106,11 @@ vi.mock("@/lib/mcp/guia", async (importOriginal) => {
 const { createMcpServer } = await import("@/lib/mcp/server");
 const { allTools } = await import("@/lib/mcp/tools");
 const { crmGetGuide } = await import("@/lib/mcp/guia");
-/** Tudo o que o servidor de fora publica: o catálogo e o manual. */
+/**
+ * Tudo o que o servidor de fora publica com argumento estrito: o catálogo e o manual.
+ * As duas do Protocolo DeskLabs ficam à parte: o protocolo manda ignorar campo
+ * desconhecido (`mcp-protocolo-desklabs.test.ts` confere).
+ */
 const servidas = [...allTools, crmGetGuide as unknown as (typeof allTools)[number]];
 
 const AUTH = {
@@ -183,7 +187,7 @@ afterEach(() => {
 describe("servidor MCP público — o catálogo inteiro", () => {
   it("a varredura alcança TODA ferramenta do catálogo, e nenhuma declara o argumento inventado", async () => {
     const publicadas = (await cliente.listTools()).tools.map((t) => t.name).sort();
-    expect(publicadas).toEqual(servidas.map((t) => t.name).sort());
+    expect(publicadas).toEqual([...servidas.map((t) => t.name), "desklabs_get_manifest", "desklabs_get_receipt"].sort());
     expect(publicadas.length).toBeGreaterThan(50);
     expect(servidas.filter((t) => INVENTADO in t.inputSchema)).toEqual([]);
   });

@@ -9,6 +9,7 @@
  */
 import { audit } from "@/lib/audit";
 import { metadataDoModulo } from "@/lib/audit/ator-modulo";
+import { contextoParaAuditoria } from "./protocolo/contexto";
 import type { McpContext } from "./types";
 
 interface AuditMcpToolCallInput {
@@ -131,6 +132,8 @@ export async function auditMcpToolCall(input: AuditMcpToolCallInput): Promise<vo
   if (ctx.actor.type === "ai_agent" && ctx.actor.api_token_id) {
     metadata.actor_api_token_id = ctx.actor.api_token_id;
   }
+  // Chamada de outro produto pelo Protocolo DeskLabs: quem pediu, por causa de quê e a quantos saltos.
+  if (ctx.protocolo) Object.assign(metadata, contextoParaAuditoria(ctx.protocolo));
   // Módulo conectado: o token vai em `actor_api_token_id` e o módulo em `metadata.module`.
   Object.assign(metadata, metadataDoModulo(ctx.actor));
 

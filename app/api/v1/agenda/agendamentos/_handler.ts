@@ -470,6 +470,8 @@ async function exigeDonoDoCompromisso(
 }
 
 export const ENDPOINT_IDEMPOTENCIA_AGENDA = "/api/v1/agenda/agendamentos";
+/** Outro endpoint que o da criação: a mesma chave numa marcação e numa alteração não se confundem. */
+export const ENDPOINT_IDEMPOTENCIA_ALTERACAO = "/api/v1/agenda/agendamentos/:id";
 
 /**
  * Cria o recibo no handler compartilhado, onde REST e MCP chegam ao mesmo
@@ -955,9 +957,6 @@ export async function alterarAgendamentoHandler(
   }
   return desfecho.resposta;
 }
-
-/** Outro endpoint que o da criação: a mesma chave numa marcação e numa alteração não se confundem. */
-const ENDPOINT_IDEMPOTENCIA_ALTERACAO = "/api/v1/agenda/agendamentos/:id";
 
 async function executarAlteracaoDeAgendamento(
   supabase: SB,
