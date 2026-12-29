@@ -722,12 +722,13 @@ export function capabilitiesOf(provider: ChannelProvider): ChannelCapabilities {
  * A INGESTÃO desta conexão repassa a citação ("Responder" no WhatsApp) à
  * resposta do aviso de caso (#5257)? Não é capability do canal — a API oficial
  * também manda o contexto da resposta. Quem ainda não o lê é o NOSSO ingestor:
- * só `lib/waha/ingest.ts` passa `citacao` a `consumirRespostaDoSuporteNoWhatsApp`.
+ * só `lib/waha/ingest.ts` e `lib/channels/zernio/ingest.ts` passam `citacao` a
+ * `consumirRespostaDoSuporteNoWhatsApp`.
  * Ensinar a citar onde ela é ignorada deixaria a equipe sem resposta nenhuma.
  * Quando outro ingestor passar a citação, ele entra aqui.
  */
 export function ingestaoLeCitacaoDoAviso(provider: string | null | undefined): boolean {
-  return provider === "waha";
+  return provider === "waha" || provider === "zernio";
 }
 
 /**

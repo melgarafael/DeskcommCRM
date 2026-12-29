@@ -2559,6 +2559,16 @@ export const DICIONARIO: Traducoes = {
   "Assinatura salva.": { es: "Firma guardada." },
   "Quem fala aparece na mensagem": { es: "Quién habla aparece en el mensaje" },
   "Põe o nome do atendente ou da IA em negrito na linha de cima da mensagem ao cliente.": { es: "Pone el nombre del asesor o de la IA en negrita en la primera línea del mensaje al cliente." },
+  // ─── Aviso de quem vai atender (#7065) ───
+  "O cliente é avisado de quem vai atender?": { es: "¿Se avisa al cliente quién lo va a atender?" },
+  "Ligado, o cliente recebe esta frase quando alguém clica em Assumir ou recebe a conversa por transferência. Sai uma vez por atendente em cada atendimento. Não sai em grupos, nem quando o cliente não escreve há mais de 24 horas. Na transferência, também não sai fora do horário de envio do número.": { es: "Activado, el cliente recibe esta frase cuando alguien hace clic en Asumir o recibe la conversación por transferencia. Se envía una vez por asesor en cada atención. No se envía en grupos, ni cuando el cliente no escribe hace más de 24 horas. En la transferencia, tampoco se envía fuera del horario de envío del número." },
+  "Avisar o cliente quem vai atender": { es: "Avisar al cliente quién lo va a atender" },
+  "Texto do aviso": { es: "Texto del aviso" },
+  "Você será atendido por {{atendente}}.": { es: "Te atenderá {{atendente}}." },
+  "Escreva {{atendente}} onde o nome de quem atende deve aparecer.": { es: "Escribe {{atendente}} donde debe aparecer el nombre de quien atiende." },
+  "Escreva o texto do aviso com {{atendente}} no lugar do nome.": { es: "Escribe el texto del aviso con {{atendente}} en el lugar del nombre." },
+  "Salvar aviso": { es: "Guardar aviso" },
+  "Envia ao cliente uma frase com o nome de quem assumiu ou recebeu a conversa.": { es: "Envía al cliente una frase con el nombre de quien asumió o recibió la conversación." },
   "Não foi possível salvar. Tente novamente.": { es: "No se pudo guardar. Inténtalo de nuevo." },
   "Atendente sem nome": { es: "Asesor sin nombre" },
   "Configurar responsáveis por número": { es: "Configurar responsables por número" },
@@ -6293,7 +6303,7 @@ export const DICIONARIO: Traducoes = {
   "por mês. Abaixo disso não é orçamento de": { es: "por mes. Por debajo de eso no es presupuesto de" },
   "precisa de ferramentas": { es: "necesita herramientas" },
   "publicada — já vale para todos os agentes.": { es: "publicada — ya se aplica a todos los agentes." },
-  "quanto mais alto, mais a IA precisou de ajuda": { es: "cuanto más alto, más ayuda necesitó la IA" },
+  "das mensagens recebidas; quanto mais alto, mais a IA precisou de ajuda": { es: "de los mensajes recibidos; cuanto más alto, más ayuda necesitó la IA" },
   "resposta inesperada do servidor": { es: "respuesta inesperada del servidor" },
   "sem ferramentas": { es: "sin herramientas" },
   "um atendimento — é erro de digitação. Se você só quer acompanhar o gasto sem limite, escolha \"Só acompanhar\".": {
@@ -6317,9 +6327,12 @@ export const DICIONARIO: Traducoes = {
   "Quantas vezes o agente registrou que um cliente mudou de passo no atendimento — o sinal de que a conversa andou, e não só aconteceu. Inclui as mudanças para fechado e para perdido, então não leia como só progresso. Cartão movido à mão no quadro não entra aqui.": {
     es: "Cuántas veces el agente registró que un cliente cambió de paso en la atención. Es la señal de que la conversación avanzó y no solo ocurrió. Incluye los cambios a cerrado y a perdido, así que no lo interpretes solo como progreso. Las tarjetas movidas a mano en el tablero no se cuentan aquí.",
   },
-  "Conversas que o agente passou para um atendente humano, a cada 100 mensagens recebidas. Leia como estimativa: no geral o mesmo caso conta uma vez só, mesmo que o cliente peça ajuda várias vezes, mas em parte dos atendimentos ele pode contar mais de uma.": {
-    es: "Conversaciones que el agente pasó a una persona, por cada 100 mensajes recibidos. Tómalo como una estimación: en general un mismo caso cuenta una sola vez, aunque el cliente pida ayuda varias veces, pero en algunas atenciones puede contar más de una vez.",
+  "Conversas que o agente passou para um atendente humano, a cada 100 mensagens recebidas. Cada passagem registrada conta uma vez; a mesma conversa pode ter mais de uma.": {
+    es: "Conversaciones que el agente pasó a una persona, por cada 100 mensajes recibidos. Cada traspaso registrado cuenta una vez; la misma conversación puede tener más de uno.",
   },
+  "Contado desde {data}. Antes disso, as passagens para uma pessoa não eram registradas.": { es: "Contado desde el {data}. Antes de esa fecha, los traspasos a una persona no se registraban." },
+  "A contagem de passagens para uma pessoa começou em {data}. Para ver a taxa, escolha um período a partir dessa data.": { es: "El conteo de traspasos a una persona comenzó el {data}. Para ver la tasa, elige un período a partir de esa fecha." },
+  "Neste período, as passagens para uma pessoa ainda não eram registradas.": { es: "En este período, los traspasos a una persona aún no se registraban." },
   "Não houve atendimento neste período, então os zeros abaixo querem dizer \"nada aconteceu\", e não \"foi mal\". Mude as datas acima para um período com movimento.": {
     es: "No hubo atención en este período, así que los ceros de abajo significan \"no pasó nada\", no que algo haya salido mal. Elige un período con movimiento en las fechas de arriba.",
   },
@@ -14314,6 +14327,7 @@ export const DICIONARIO: Traducoes = {
   // `{par.titulo}` é uma expressão, e o guarda só enxerga literal.
   "Atrito máximo: a pessoa pediu para sair.": { es: "Fricción máxima: la persona pidió darse de baja." },
   "Confiança perdida na automação.": { es: "Confianza perdida en la automatización." },
+  "O atendente vê só as passagens das conversas que ele pode ver.": { es: "El agente de atención ve solo los traspasos de las conversaciones que puede ver." },
   "Contenção": { es: "Contención" },
   "Conversão": { es: "Conversión" },
   "Taxa de fechamento": { es: "Tasa de cierre" },
@@ -14334,7 +14348,7 @@ export const DICIONARIO: Traducoes = {
   "Negócios ganhos": { es: "Negocios ganados" },
   "O cliente que mais recebeu retornos. A média esconde o exagero pontual.": { es: "El cliente que más seguimientos recibió. El promedio oculta los excesos aislados." },
   "O time respondeu pelo celular, contornando a ferramenta.": { es: "El equipo respondió desde el celular, sin pasar por la herramienta." },
-  "Passagens para humano": { es: "Transferencias a humano" },
+  "Passagens para humano": { es: "Traspasos a una persona" },
   "Perguntas que a pessoa teve de repetir": { es: "Preguntas que la persona tuvo que repetir" },
   "Quanto o sistema precisou ser contido de si mesmo antes de falar.": { es: "Cuánto tuvo que contenerse el sistema antes de hablar." },
   "Regra de automação, texto fixo do follow-up e lembrete de agenda: saiu sozinho e ninguém escreveu. Não entra no número do agente — é por isso que ele cai onde há automação.": { es: "Regla de automatización, texto fijo de seguimiento o recordatorio de agenda: se envió solo y nadie lo escribió. No cuenta en la cifra del agente, y por eso baja donde hay automatización." },
