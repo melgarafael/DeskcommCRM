@@ -231,6 +231,8 @@ type Caso = {
   escoposDoToken?: Array<"mcp:read" | "mcp:write">;
   /** O balde do limite de taxa, quando a rota o chama de outro jeito que `recurso`. */
   recursoDoTeto?: string;
+  /** Só uma pessoa faz: o token de A recebe 403 e nada muda; a sessão recebe `status`. */
+  soPessoa?: boolean;
   /** Token de B recebe lista vazia (200), nunca dado de A. */
   listaVaziaParaB?: boolean;
   /** Token de B recebe 200 com cada item recusado (`feitos` = 0). */
@@ -449,7 +451,7 @@ const PESSOAL_MARCAR: Caso = {
   },
 };
 
-// Desmarcar só audita quando havia marca: a fixture começa com o contato pessoal.
+// Desmarcar só audita quando havia marca: a fixture começa com o contato pessoal, sem dono.
 const PESSOAL_DESMARCAR: Caso = {
   rota: "contacts/[id]/personal",
   metodo: "DELETE",
@@ -467,6 +469,7 @@ const PESSOAL_DESMARCAR: Caso = {
   recurso: "contacts",
   status: 200,
   audita: true,
+  soPessoa: true,
   rpc: {
     fn_conversation_assign: () => ({ data: [], error: null }),
     fn_service_status: () => ({ data: null, error: null }),
@@ -880,10 +883,14 @@ describe("contatos e contact-tags aceitam token", () => {
     const n = nome(c);
     const tabelas = Object.keys(c.linhas);
 
-    it(`${n}: token de A alcança o recurso de A`, async () => {
+    it(`${n}: token de A ${c.soPessoa ? "é recusado: só uma pessoa faz" : "alcança o recurso de A"}`, async () => {
       const { res, texto, falso } = await comoToken(c);
 
-      expect(res.status, texto).toBe(c.status);
+      expect(res.status, texto).toBe(c.soPessoa ? 403 : c.status);
+      if (c.soPessoa) {
+        expect(texto).toContain("só pode ser desmarcado por uma pessoa");
+        expect(cadeiasDeEscrita(falso.cadeias)).toEqual([]);
+      }
       expect(
         cadeiasForaDaOrganizacao(falso.cadeias, ORG_A, { tabelasSemOrganizacao: SEM_ORGANIZACAO }),
       ).toEqual([]);
@@ -894,7 +901,7 @@ describe("contatos e contact-tags aceitam token", () => {
 
       expect(requireRole).not.toHaveBeenCalled();
       expect(createClient).not.toHaveBeenCalled();
-      if (c.audita) {
+      if (c.audita && !c.soPessoa) {
         expect(audit).toHaveBeenCalledWith(
           expect.objectContaining({ organizationId: ORG_A, actorUserId: null, actorApiTokenId: TOKEN_A }),
         );

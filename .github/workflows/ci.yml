@@ -91,14 +91,15 @@ permissions:
 # esta política não converte cancelamento em prova nem dispensa os cinco gates.
 
 jobs:
-  # A suíte de unit em OITO partes paralelas (duas até 22/09/2026, três até
-  # 23/10/2026, seis até 16/11/2026, sete até 01/12/2026), mais duas partes sem
-  # unit: a NONA com cercas e o kit bash menos o seu arquivo mais pesado, a
-  # DÉCIMA só com esse arquivo (desde 01/12/2026; a 8 e a 9 de 16/11 a 01/12, a
-  # 7 e a 8 antes disso, e antes ainda cercas e kit inteiro moravam numa parte
-  # só, a 4 até 23/10 e a 7 até 03/11) — ver o fim deste bloco. O typecheck, que
-  # era da parte 1 desde sempre, mora na parte do kit pesado desde 16/11/2026
-  # (a NONA até 01/12, a DÉCIMA hoje). O check obrigatório `verify` é o agregador lá embaixo —
+  # A suíte de unit em DEZ partes paralelas (duas até 22/09/2026, três até
+  # 23/10/2026, seis até 16/11/2026, sete até 01/12/2026, oito até 28/12/2026),
+  # mais duas partes sem unit: a 11 com cercas e o kit bash menos o seu arquivo
+  # mais pesado, a 12 só com esse arquivo (desde 28/12/2026; a 9 e a 10 de 01/12
+  # a 28/12, a 8 e a 9 de 16/11 a 01/12, a 7 e a 8 antes disso, e antes ainda
+  # cercas e kit inteiro moravam numa parte só, a 4 até 23/10 e a 7 até 03/11)
+  # — ver o fim deste bloco. O typecheck, que era da parte 1 desde sempre, mora
+  # na parte do kit pesado desde 16/11/2026 (a 9 até 01/12, a 10 até 28/12, a
+  # 12 hoje). O check obrigatório `verify` é o agregador lá embaixo —
   # mesmo padrão do `invariants`.
   #
   # Medido em 18/09/2026: o `verify` inteiro levava 712 s de mediana nos verdes e
@@ -109,8 +110,8 @@ jobs:
   # arquivo: cada parte roda metade (`--shard`) e paga metade do jsdom.
   #
   # Os passos de arquivo inteiro rodam cada um numa parte só: as três
-  # auditorias na 1; lint na 10 (desde 11/12/2026; na 2 antes disso); typecheck
-  # na 10 (era na 1 até 16/11/2026 e na 9 até 01/12/2026, ver o fim deste bloco);
+  # auditorias na 1; lint na do kit pesado (desde 11/12/2026; na 2 antes disso);
+  # typecheck na do kit pesado (era na 1 até 16/11/2026, ver o fim deste bloco);
   # cercas e kit bash na última (na 3 até
   # 08/10/2026) — é o que equilibra as partes (a conta está no fim deste bloco). O `--shard` corta por CONTAGEM de
   # arquivos, não por tempo; quem
@@ -258,6 +259,27 @@ jobs:
   # typecheck, máx 7,5 hoje): somado job a job dá mediana 8,9, máx 10,1 min na
   # 10. O #6018 confirmou o novo estouro (13 min, com 6.016 unit tests verdes);
   # lint movido em 11/12/2026. Custo: nenhum job novo.
+  #
+  # DE OITO PARA DEZ PARTES DE UNIT (28/12/2026); cercas+kit viram a 11, kit
+  # pesado + typecheck + lint a 12. No #7150 (run 52389147114, job
+  # 162048960984) a parte 3 levou 13 min contra 12, com 600/600 arquivos e
+  # 6726/6726 testes verdes. `Unit tests` por parte naquela rodada (s):
+  #
+  #     parte   1    2    3    4    5    6    7    8   | soma
+  #     unit   684  682  815  423  532  467  392  678  | 4673
+  #
+  # A fatia mais pesada é 1,40× a média (584 s): o relógio é a suíte unitária,
+  # e as partes sem unit (9 e 10 de então) ficaram em 9 min. O MESMO dia teve
+  # um corte no teto que NÃO é isto: no #7010 (run 52339080970) a parte 2
+  # morreu aos 15 min dentro de `actions/checkout` (899 s, nenhum teste
+  # rodou) — travamento de runner, que parte nova nenhuma conserta.
+  #
+  # PREVISÃO, não medição: com dez fatias a média cai para ~467 s, e a mais
+  # pesada, mantida a razão de 1,40×, para ~655 s — job de ~11,5 min com o
+  # preâmbulo, 1,5 min abaixo do vermelho (que é aos 13 min inteiros). Isto
+  # compra semanas, não meses; quando uma parte de unit voltar a 12, o passo
+  # seguinte é mais duas fatias (14 partes). Custo: dois jobs a mais por
+  # rodada na fila de runners. Quem mede é o orçamento na primeira rodada.
   verify-parte:
     # Guarda de travamento. O DETECTOR de crescimento é o passo `Orçamento de
     # tempo` no fim de cada parte; a medição que justifica o número está em
@@ -273,7 +295,7 @@ jobs:
       # Sem fail-fast: um vermelho numa parte não esconde o da outra.
       fail-fast: false
       matrix:
-        parte: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        parte: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps:
       - uses: actions/checkout@v7
 
@@ -355,14 +377,14 @@ jobs:
       # em segundos; dentro da suíte longa, o mesmo vermelho chegava aos 7–12
       # minutos. Rodam UMA vez: o passo de unit abaixo pula o projeto `cercas`.
       # Seleção e medições: o bloco `projects` de vitest.config.ts.
-      # Na parte 9, junto do kit bash: o porquê e a conta estão no cabeçalho do job.
+      # Na parte 11, junto do kit bash: o porquê e a conta estão no cabeçalho do job.
       - name: Cercas estruturais
-        if: matrix.parte == 9
+        if: matrix.parte == 11
         run: pnpm cercas
 
       - name: Typecheck
-        if: matrix.parte == 10
-        # NA DÉCIMA (a do kit pesado; era a NONA de 16/11 a 01/12/2026), NÃO NA 1 (16/11/2026). O typecheck é custo FIXO de ~190 s e a
+        if: matrix.parte == 12
+        # NA ÚLTIMA (a do kit pesado: 12 desde 28/12/2026, 10 de 01/12 a 28/12, 9 de 16/11 a 01/12/2026), NÃO NA 1 (16/11/2026). O typecheck é custo FIXO de ~190 s e a
         # parte 1 é a que carrega o shard mais pesado de unit: medido na `main`
         # `e490c6baa5` (run 43953228646), parte 1 = 13,7 min (unit 591 s +
         # typecheck 191 s) e a parte da 8, que só tinha o kit pesado, 3,7 min.
@@ -389,13 +411,13 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=12288
         run: pnpm typecheck --extendedDiagnostics
 
-      # Na parte 10: a parte 2 voltou a passar do orçamento (13 min no #6018,
-      # sem teste falhando). A previsão do cabeçalho põe a parte 10 em no máximo
+      # Na última (12; era a 10 até 28/12/2026): a parte 2 voltou a passar do orçamento (13 min no #6018,
+      # sem teste falhando). A previsão do cabeçalho põe a parte do kit pesado em no máximo
       # 10,1 min com o lint; a parte 2 perde o passo de arquivo inteiro.
       # `!cancelled()`: o lint roda mesmo com o typecheck vermelho logo acima,
       # para um vermelho de tipo não esconder o de lint na mesma rodada.
       - name: Lint
-        if: ${{ !cancelled() && matrix.parte == 10 }}
+        if: ${{ !cancelled() && matrix.parte == 12 }}
         run: pnpm lint
 
       # Invariante 1 de docs/doctrine/restricao-de-canal.md: nenhuma feature
@@ -478,13 +500,13 @@ jobs:
           echo "OK — ${total} migrations na árvore, nenhum NNNN nem timestamp repetido."
 
       # `--project produto` é o `pnpm test:unit` MENOS as cercas, que já
-      # rodaram acima; `--shard` divide os arquivos entre as partes 1 a 8. Juntos
-      # são a suíte inteira, uma vez só. As partes 9 e 10 não rodam unit: são
+      # rodaram acima; `--shard` divide os arquivos entre as partes 1 a 10. Juntos
+      # são a suíte inteira, uma vez só. As partes 11 e 12 não rodam unit: são
       # cercas e kit bash (cabeçalho do job). Localmente o comando continua sendo
       # `pnpm test:unit`, sem recorte.
-      - name: Unit tests (parte ${{ matrix.parte }}/8)
-        if: matrix.parte != 9 && matrix.parte != 10
-        run: pnpm test:unit --project produto --shard=${{ matrix.parte }}/8
+      - name: Unit tests (parte ${{ matrix.parte }}/10)
+        if: matrix.parte != 11 && matrix.parte != 12
+        run: pnpm test:unit --project produto --shard=${{ matrix.parte }}/10
 
       # O MAPA DA SKILL COBRE O MENU? — aviso, nunca reprova.
       #
@@ -532,10 +554,10 @@ jobs:
         run: pnpm release:acervo-cabe
 
 
-      # The parallel database harness runs in part 9. Resolve the published
+      # The parallel database harness runs in part 11. Resolve the published
       # release once, including the parent fallback for forks without releases.
       - name: Prepare release tags for the parallel database test
-        if: matrix.parte == 9
+        if: matrix.parte == 11
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/conferir-isolamento-do-kit.sh --prepare-releases >> "$GITHUB_ENV"
@@ -550,16 +572,16 @@ jobs:
       # escolher OpenRouter travava o instalador num laço, escolher OpenAI
       # deixava o .env pela metade — passaram por todos os checks verdes. 15s.
       #
-      # Em DOIS pedaços desde 03/11/2026: a parte 10 roda só o arquivo mais pesado
-      # do kit, a 9 roda as cercas e todo o resto. O porquê e a medida estão no
+      # Em DOIS pedaços desde 03/11/2026: a parte 12 roda só o arquivo mais pesado
+      # do kit, a 11 roda as cercas e todo o resto. O porquê e a medida estão no
       # cabeçalho do job. O corte é feito sobre o próprio `pnpm test:shell`
       # (scripts/test-shell-parte.sh), então o package.json continua sendo a
-      # única lista e teste novo cai na parte 9 sem editar o CI.
+      # única lista e teste novo cai na parte 11 sem editar o CI.
       - name: Kit self-host (bash)
-        if: matrix.parte == 9 || matrix.parte == 10
+        if: matrix.parte == 11 || matrix.parte == 12
         env:
           KIT_PESADO: tests/shell/install-nao-deixa-temporario.test.sh
-        run: bash scripts/test-shell-parte.sh ${{ matrix.parte == 10 && 'so' || 'menos' }} "$KIT_PESADO"
+        run: bash scripts/test-shell-parte.sh ${{ matrix.parte == 12 && 'so' || 'menos' }} "$KIT_PESADO"
 
       - name: Orçamento de tempo do verify-parte
         if: always()
@@ -623,6 +645,10 @@ jobs:
           # 11/12/2026: a parte 2 voltou a exceder o orçamento no PR #6018
           # (13 min; todos os 6.016 unit tests passaram). O lint saiu da parte 2
           # e foi para a 10: a previsão por rodada põe a 10 em até 10,1 min.
+          #
+          # 28/12/2026: a parte 3 levou 13 min no #7150 (6726/6726 testes
+          # verdes). O conserto foram DEZ partes de unit (cercas+kit na 11, kit
+          # pesado + typecheck + lint na 12), sem subir este número.
           #
           # ── OS 100 CANCELADOS, E POR QUE ELES NÃO CENSURAM ESTA CONTA ────
           #

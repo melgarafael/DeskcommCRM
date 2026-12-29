@@ -285,9 +285,43 @@ export function rechecksOciososDaAcao(events: EnrollmentEventRef[], nodeId: stri
     const evento = events[i]!;
     if (evento.node_id !== nodeId) break;
     if (evento.event_type === EVENTO_ACAO_ADIADA || evento.event_type === EVENTO_TURNO_DESCARTADO) return n;
+    if (evento.payload?.envio_em_espera === true) return n;
     n++;
   }
   return n;
+}
+
+/** O `followup_turn` ainda `pending` desta estadia, como está na fila. */
+export interface TurnoDeEnvioPendente {
+  /** A linha carrega a marca de retenção (`jobRetidoSql`). */
+  retido: boolean;
+  /** O canal que a reteve AINDA segura envio (fora do ar ou em hold de saúde). */
+  canal_segura: boolean;
+  /**
+   * Horário marcado; `null` quando não há um: retido vale `infinity`, e turno que
+   * ninguém remarcou nasce com `run_after` igual a `created_at`. Comparar os dois, e
+   * não só com o relógio do motor, evita ler o turno novo como espera quando esse
+   * relógio está atrás do banco.
+   */
+  run_after: string | null;
+}
+
+/**
+ * Quando voltar a olhar um envio que está ESPERANDO na fila, ou `null` quando ele
+ * não espera nada e a rechecagem conta para o dead-man (#7201).
+ *
+ * São duas esperas legítimas, e o worker está vivo nas duas:
+ *   - RETIDO, com o canal ainda segurando: não há hora para sair. A marca sozinha
+ *     não basta: quem a tira é o worker, então marca com o canal liberado é
+ *     justamente o sinal de worker parado, e aí a conta corre;
+ *   - LIBERADO com hora marcada: a volta do canal espaça os envios
+ *     (`espacarRetidos`), e o último de uma fila longa espera horas pela vez.
+ */
+export function esperaDoEnvioNaFila(turno: TurnoDeEnvioPendente | null, agora: Date): Date | null {
+  if (turno === null) return null;
+  if (turno.retido) return turno.canal_segura ? new Date(agora.getTime() + ACTION_RECHECK_MAX_MS) : null;
+  const marcado = turno.run_after === null ? NaN : Date.parse(turno.run_after);
+  return marcado > agora.getTime() ? new Date(marcado + ACTION_RECHECK_MS) : null;
 }
 
 /**

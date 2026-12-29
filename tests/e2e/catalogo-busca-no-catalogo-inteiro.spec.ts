@@ -25,7 +25,7 @@
  */
 import { createClient } from "@supabase/supabase-js";
 
-import { test, expect, type Page } from "./helpers/test";
+import { test, expect, esperarARevelacao, type Page } from "./helpers/test";
 
 import { lerCreds } from "./helpers/login-admin";
 import { credenciaisSupabaseDeTeste } from "../../scripts/lib/env-de-teste";
@@ -129,6 +129,10 @@ test("gerente encontra produto além do 500º e anda de página", async ({ page 
   // existe em vez de dizer "nenhum produto".
   await page.goto(`/app/products?busca=${encodeURIComponent(`Produto paginado ${LOTE}`)}&pagina=99`);
   await page.waitForURL((u) => u.searchParams.get("pagina") === "11", { timeout: ESPERA });
+  // O redirecionamento carrega um SEGUNDO documento, depois que o `goto` já
+  // esperou a revelação do primeiro: sem esperar de novo, a contagem aparece 2x
+  // (a tela e a caixa `S:0` do streaming). Medido no trace do run 52144380249.
+  await esperarARevelacao(page);
   await expect(page.getByTestId("contagem-produtos")).toHaveText(/^501–529 de 529$/, { timeout: ESPERA });
   await expect(page.getByTestId(`produto-E2E-PAG-${LOTE}-529`)).toBeVisible();
 
@@ -136,6 +140,7 @@ test("gerente encontra produto além do 500º e anda de página", async ({ page 
   // lista vazia (não 416). Antes isso virava "51–50 de 50" sem saída.
   await page.goto(`/app/products?busca=${encodeURIComponent(`Cinquenta ${LOTE}`)}&pagina=2`);
   await page.waitForURL((u) => !u.searchParams.has("pagina"), { timeout: ESPERA });
+  await esperarARevelacao(page); // segundo documento, como em (3b)
   await expect(page.getByTestId("contagem-produtos")).toHaveText(/^1–50 de 50$/, { timeout: ESPERA });
 
   // (3d) termo abaixo do piso: a tela não lista nada (como a rota), em vez de

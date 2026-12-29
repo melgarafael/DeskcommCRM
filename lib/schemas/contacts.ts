@@ -360,6 +360,12 @@ export const contactListQuerySchema = z.object({
   modo: z.enum(MODOS_DE_ETIQUETA).optional(),
   source: z.string().optional(),
   /**
+   * O responsável pelo contato (`contacts.carteira_user_id`): o id de um membro
+   * ou `ninguem`, para quem está sem. Ausente = todos. "Meus" não é um terceiro
+   * valor: a tela manda o id de quem está logado.
+   */
+  responsavel: z.union([z.literal("ninguem"), z.string().uuid()]).optional(),
+  /**
    * Só pessoais / esconder pessoais (spec 21, etapa 13).
    *
    * `"true"`/`"false"` como TEXTO — vem de `searchParams`, que só conhece

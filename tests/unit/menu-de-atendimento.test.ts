@@ -1146,3 +1146,64 @@ describe.each(["falha", "nao_casou", "excecao"] as const)("escrita do menu: %s",
     expect(despachouIA(registro)).toBe(true);
   });
 });
+
+// ---------------------------------------------------------------------------
+// os números em que o menu não sai
+// ---------------------------------------------------------------------------
+
+describe("os números fora do menu (`canais_sem_menu`)", () => {
+  const OUTRA_SESSAO = "abababab-abab-4bab-8bab-abababababab";
+
+  it("⭐ número na lista: nenhum menu, nada gravado, e a mensagem segue o caminho de sempre", async () => {
+    const registro = db({ menu: { ...MENU, canais_sem_menu: [SESSAO] } });
+
+    await passar(registro);
+
+    expect(enviados).toHaveLength(0);
+    expect(estadoGravado(registro)).toBeNull();
+    expect(triggerHandoff).not.toHaveBeenCalled();
+    expect(garantirLeadDaConversa).toHaveBeenCalledTimes(1);
+    expect(despachosIA(registro)).toHaveLength(1);
+  });
+
+  it("⭐ número FORA da lista continua recebendo o menu", async () => {
+    const registro = db({ menu: { ...MENU, canais_sem_menu: [OUTRA_SESSAO] } });
+
+    await passar(registro);
+
+    expect(menusEnviados()).toHaveLength(1);
+    expect(estadoGravado(registro)?.estado).toBe("aguardando");
+    expect(despachouIA(registro)).toBe(false);
+  });
+
+  it("número posto na lista com o menu já aberto: a resposta não é lida como escolha", async () => {
+    const registro = db({
+      menu: { ...MENU, canais_sem_menu: [SESSAO] },
+      metadata: {
+        [CHAVE_NO_METADATA]: { estado: "aguardando", atualizado_em: AGORA.toISOString(), repeticao: 0 },
+      },
+    });
+
+    await passar(registro, { texto: "2" });
+
+    expect(enviados).toHaveLength(0);
+    expect(triggerHandoff).not.toHaveBeenCalled();
+    expect(despachosIA(registro)).toHaveLength(1);
+  });
+
+  it("id escrito em maiúsculas casa com o número", async () => {
+    const registro = db({ menu: { ...MENU, canais_sem_menu: [SESSAO.toUpperCase()] } });
+
+    await passar(registro);
+
+    expect(enviados).toHaveLength(0);
+    expect(despachosIA(registro)).toHaveLength(1);
+  });
+
+  it("o modelo: ausente é lista vazia, e id que não é uuid é recusado", () => {
+    const semLista = validarMenu(MENU);
+    expect(semLista.ok && semLista.menu.canais_sem_menu).toEqual([]);
+
+    expect(validarMenu({ ...MENU, canais_sem_menu: ["Financeiro"] }).ok).toBe(false);
+  });
+});

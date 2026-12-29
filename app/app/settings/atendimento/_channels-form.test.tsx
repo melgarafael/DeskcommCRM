@@ -1,10 +1,16 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type * as ModuloDeAuth from "@/hooks/auth/AuthProvider";
 import { ChannelRoutingForm } from "./_channels-form";
 vi.mock("next/navigation",()=>({useRouter:()=>({refresh:vi.fn()})}));
 vi.mock("@/hooks/i18n/useT",()=>({useT:()=>(s:string)=>s}));
+const papel = vi.hoisted(() => ({ atual: "admin" }));
+vi.mock("@/hooks/auth/AuthProvider", async (original) => ({
+  ...(await original<typeof ModuloDeAuth>()),
+  useAuth: () => ({ user: { is_platform_admin: false }, activeOrg: { role: papel.atual } }),
+}));
 const fetcher=vi.fn();
-beforeEach(()=>{vi.stubGlobal("fetch",fetcher);fetcher.mockReset();fetcher.mockResolvedValue({ok:true,json:async()=>({data:{mode:"restricted_empty",user_ids:[]}})});});
+beforeEach(()=>{papel.atual="admin";vi.stubGlobal("fetch",fetcher);fetcher.mockReset();fetcher.mockResolvedValue({ok:true,json:async()=>({data:{mode:"restricted_empty",user_ids:[]}})});});
 const initial={
  channels:[
   {id:"a",display_name:"Número A",phone_number:null,user_ids:["ana"],mode:"restricted" as const,distribution_mode:"round_robin" as const,default_assignee_user_id:"ana"},
@@ -13,6 +19,16 @@ const initial={
  members:[{id:"ana",name:"Ana"},{id:"bruno",name:"Bruno"}]};
 const corpo=()=>JSON.parse(fetcher.mock.calls[0]![1].body);
 describe("responsáveis por número na tela",()=>{
+ it("sem número conectado, o administrador recebe o link para Conexões",()=>{
+  render(<ChannelRoutingForm initial={{...initial,channels:[]}}/>);
+  expect(screen.getByRole("link",{name:"Conecte um número para escolher os responsáveis."})).toHaveAttribute("href","/app/connections");
+ });
+ it("sem número conectado, o gerente lê a quem pedir, sem o link",()=>{
+  papel.atual="manager";
+  render(<ChannelRoutingForm initial={{...initial,channels:[]}}/>);
+  expect(screen.getByText("Peça a quem administra que conecte um número para você escolher os responsáveis.")).toBeVisible();
+  expect(screen.queryByRole("link")).toBeNull();
+ });
  it("salvar lista vazia é explícito e não altera o número vizinho",async()=>{
   render(<ChannelRoutingForm initial={initial}/>);
   const a=within(screen.getByRole("group",{name:"Número A"}));

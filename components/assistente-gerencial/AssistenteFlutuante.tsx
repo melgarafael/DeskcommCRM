@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks/i18n/useT";
+import { randomId } from "@/lib/random-id";
 import { apiClient } from "@/lib/api/client";
 import { ArrowSquareOut, ArrowsClockwise, PaperPlaneTilt, Robot, X } from "@/lib/ui/icons";
 import { usePecaDoRodape, type PecaDoRodape } from "@/lib/ui/rodape-ocupado";
@@ -13,18 +14,25 @@ import { AssistenteMensagem } from "./AssistenteMensagem";
 import { useJanelaAssistenteCanvas } from "./useJanelaAssistenteCanvas";
 import { useVagaDoAssistente } from "./VagaDoAssistente";
 
+import { RevisaoDaTarefa } from "./RevisaoDaTarefa";
+import { diaLocalDoPrazo } from "@/lib/tarefas/tipos";
+import type { RascunhoDeTarefa } from "@/lib/assistente-gerencial/rascunho-de-tarefa";
+
 type Mensagem = {
+  proposta?: { tarefa: RascunhoDeTarefa; chave: string };
+  recibo?: boolean;
   role: "user" | "assistant";
   content: string;
   caminho: string;
   conversa: string | null;
   fontes?: string[];
+  sugestoes?: string[];
   tela?: string;
 };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * O botão fica no canto de baixo de TODA tela de `/app`, então ele é peça do
+ * Quando flutua no canto de baixo da tela, o botão é uma peça do
  * rodapé (contrato em `lib/ui/rodape-ocupado.tsx`): declarado, a casca, a grade
  * do Inbox, os editores, a gaveta do canvas, o aviso de proposta e os toasts
  * descontam a faixa dele. Sem a declaração ele cobria o "Responder" do Inbox
@@ -47,11 +55,20 @@ export function AssistenteFlutuante({
 }) {
   const t = useT();
   const pathname = usePathname();
+  const parametros = useSearchParams();
+  const idDaInbox = pathname === "/app/inbox" ? parametros?.get("id") : null;
+  const conversaAtual = idDaInbox && uuid.test(idDaInbox) ? idDaInbox : null;
   const { aberta, alternar, painelRef, posicao, iniciarArraste } = useJanelaAssistenteCanvas();
   const [ampliada, ampliar] = useState(false);
   const [texto, escrever] = useState("");
   const [historico, conversar] = useState<Mensagem[]>([]);
   const [expiraEm, expirar] = useState<number | null>(null);
+  const [contextoAnterior, guardarContexto] = useState([pathname, conversaAtual].join(":"));
+  const contexto = [pathname, conversaAtual].join(":");
+  if (contexto !== contextoAnterior) {
+    guardarContexto(contexto);
+    conversar((itens) => itens.map((item) => ({ ...item, proposta: undefined })));
+  }
   const [aviso, avisar] = useState("");
   const [ocupado, aguardar] = useState(false);
   const pedido = useRef<AbortController | null>(null);
@@ -60,8 +77,9 @@ export function AssistenteFlutuante({
   const devolverFoco = useRef(false);
   const campo = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
-  const ancora = usePecaDoRodape(ASSISTENTE_FLUTUANTE);
   const vaga = useVagaDoAssistente();
+  const naBusca = vaga?.local === "busca";
+  const rotulo = conversaAtual ? t("Perguntar ao Assistente sobre esta conversa") : t("Assistente do CRM");
   useEffect(() => () => pedido.current?.abort(), []);
   useEffect(() => {
     if (aberta) campo.current?.focus({ preventScroll: true });
@@ -99,9 +117,7 @@ export function AssistenteFlutuante({
     const pergunta = texto.trim();
     if (!pergunta || pedido.current) return;
     const caminho = pathname ?? "/app";
-    const selecionada =
-      caminho === "/app/inbox" ? new URLSearchParams(window.location.search).get("id") : null;
-    const conversa = selecionada && uuid.test(selecionada) ? selecionada : null;
+    const conversa = conversaAtual;
     const nova: Mensagem = { role: "user", content: pergunta, caminho, conversa };
     const mensagens = [
       ...historico.filter(
@@ -114,17 +130,31 @@ export function AssistenteFlutuante({
       nova,
     ]
       .slice(-12)
-      .map(({ role, content }) => ({ role, content: content.slice(0, 2000) }));
+      .map(({ role, content, sugestoes }) => ({
+        role,
+        content: (role === "assistant" && sugestoes?.length
+          ? [content, ...sugestoes.map((opcao, indice) => `${indice + 1}. ${opcao}`)].join("\n")
+          : content
+        ).slice(0, 2000),
+      }));
     const controller = new AbortController();
     pedido.current = controller;
     avisar("");
     aguardar(true);
     try {
       const { data } = await apiClient.post<{
-        data: { resposta: string; fontes: string[]; tela: string };
+        data: {
+          resposta: string;
+          fontes: string[];
+          tela: string;
+          sugestoes?: string[];
+          tarefa?: RascunhoDeTarefa;
+        };
       }>(
         "/api/v1/assistente-gerencial/conversa",
         {
+          modo: "conversar",
+          dia_local: diaLocalDoPrazo(new Date().toISOString()),
           organizacao_da_aba: organizacao,
           usuario_da_aba: usuario,
           caminho,
@@ -139,7 +169,9 @@ export function AssistenteFlutuante({
         role: "assistant",
         content: data.resposta,
         fontes: data.fontes,
+        sugestoes: data.sugestoes,
         tela: data.tela,
+        proposta: data.tarefa ? { tarefa: data.tarefa, chave: randomId() } : undefined,
       };
       const agora = Date.now();
       const vigente = expiraEm !== null && expiraEm > agora;
@@ -163,7 +195,7 @@ export function AssistenteFlutuante({
           role="dialog"
           aria-label={t("Assistente do CRM")}
           onKeyDown={(e) => {
-            if (e.key === "Escape") fechar();
+            if (e.key === "Escape" && e.currentTarget.contains(e.target as Node)) fechar();
           }}
           style={
             ampliada
@@ -230,20 +262,78 @@ export function AssistenteFlutuante({
                   emJanela
                   rodape={
                     m.role === "assistant" && (
-                      <small className="mt-1 block break-all text-text-muted">
-                        {t(m.tela ?? "CRM")}
-                        {m.conversa && (
-                          <Link href={`/app/inbox?id=${m.conversa}`} className="ml-1 underline">
-                            {t("Conversa")} · {m.conversa.slice(0, 8)}
+                      <div>
+                        {i === historico.length - 1 &&
+                        m.caminho === pathname &&
+                        m.conversa === conversaAtual &&
+                        !ocupado &&
+                        !texto &&
+                        m.sugestoes?.length ? (
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            {m.sugestoes.map((sugestao) => (
+                              <Button
+                                key={sugestao}
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                className="h-auto min-h-11 max-w-full py-2 break-words whitespace-normal"
+                                onClick={() => {
+                                  escrever(sugestao);
+                                  campo.current?.focus();
+                                }}
+                              >
+                                {sugestao}
+                              </Button>
+                            ))}
+                          </div>
+                        ) : null}
+                        {!ocupado &&
+                          i === historico.length - 1 &&
+                          m.proposta &&
+                          m.caminho === pathname &&
+                          m.conversa === conversaAtual && (
+                            <RevisaoDaTarefa
+                              key={m.proposta.chave}
+                              proposta={m.proposta.tarefa}
+                              chave={m.proposta.chave}
+                              organizacao={organizacao}
+                              usuario={usuario}
+                              concluir={(recibo, gravada) => {
+                                conversar((itens) =>
+                                  itens.map((item) =>
+                                    item === m
+                                      ? {
+                                          ...item,
+                                          proposta: undefined,
+                                          content: recibo,
+                                          recibo: gravada,
+                                        }
+                                      : item,
+                                  ),
+                                );
+                              }}
+                            />
+                          )}
+                        {m.recibo && (
+                          <Link className="underline" href="/app/tasks">
+                            {t("Tarefas")}
                           </Link>
                         )}
-                        {m.fontes?.includes("atendimento_na_inbox") && (
-                          <> · {t("Registros da Inbox")}</>
-                        )}
-                        {m.fontes?.includes("manual_do_produto") && (
-                          <> · {t("Manual do produto")}</>
-                        )}
-                      </small>
+                        <small className="mt-1 block break-all text-text-muted">
+                          {t(m.tela ?? "CRM")}
+                          {m.conversa && (
+                            <Link href={`/app/inbox?id=${m.conversa}`} className="ml-1 underline">
+                              {t("Conversa")} · {m.conversa.slice(0, 8)}
+                            </Link>
+                          )}
+                          {m.fontes?.includes("atendimento_na_inbox") && (
+                            <> · {t("Registros da Inbox")}</>
+                          )}
+                          {m.fontes?.includes("manual_do_produto") && (
+                            <> · {t("Manual do produto")}</>
+                          )}
+                        </small>
+                      </div>
                     )
                   }
                 />
@@ -281,7 +371,7 @@ export function AssistenteFlutuante({
                   }}
                   className="block min-h-[46px] w-full resize-none bg-transparent text-base text-text outline-hidden placeholder:text-text-muted md:text-sm"
                 />
-                <div className="mt-1 flex justify-end">
+                <div className="mt-1 flex items-center justify-end">
                   <Button
                     type="submit"
                     size="icon"
@@ -296,52 +386,62 @@ export function AssistenteFlutuante({
           </div>
         </section>
       )}
-      {/* `z-40`, o andar da barra de abas: a conversa em tela cheia do celular
-          (`z-[45]`, InboxLayout) cobre o botão como cobre a barra, e o composer
-          e a última bolha ficam livres; diálogos e gavetas (`z-50`) também.
-          Ali a entrada é a da vaga na barra da conversa (`VagaDoAssistente`). */}
       {vaga &&
         createPortal(
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            className="w-11 shrink-0 px-0"
+            ref={naBusca ? botao : undefined}
+            className={naBusca ? "h-11 w-11 shrink-0 px-0 lg:h-9 lg:w-9" : "w-11 shrink-0 px-0"}
             aria-expanded={aberta}
             aria-controls="conversa-global-operador"
-            aria-label={t("Perguntar ao Assistente sobre esta conversa")}
-            title={t("Perguntar ao Assistente sobre esta conversa")}
+            aria-label={rotulo}
+            title={rotulo}
             onClick={aberta ? fechar : abrir}
           >
             <Robot size={18} aria-hidden />
           </Button>,
-          vaga,
+          vaga.elemento,
         )}
-      <div
-        ref={ancora}
-        style={{ bottom: ASSISTENTE_FLUTUANTE.distancia }}
-        className="fixed right-4 z-40 flex md:right-6"
-      >
-        <Button
-          ref={botao}
-          type="button"
-          variant={aberta ? "secondary" : "primary"}
-          aria-expanded={aberta}
-          aria-controls="conversa-global-operador"
-          aria-label={aberta ? t("Fechar Assistente do CRM") : t("Abrir Assistente do CRM")}
-          onClick={aberta ? fechar : abrir}
-          className={`h-11 rounded-full shadow-md ${ampliada ? "invisible" : ""} ${aberta ? "w-11 p-0" : "px-3"}`}
-        >
-          {aberta ? (
-            <X size={20} />
-          ) : (
-            <>
-              <Robot size={20} />
-              <span className="hidden sm:inline">{t("Assistente do CRM")}</span>
-            </>
-          )}
-        </Button>
-      </div>
+      {!naBusca && (
+        <AncoraFlutuante>
+          <Button
+            ref={botao}
+            type="button"
+            variant={aberta ? "secondary" : "primary"}
+            aria-expanded={aberta}
+            aria-controls="conversa-global-operador"
+            aria-label={aberta ? t("Fechar Assistente do CRM") : t("Abrir Assistente do CRM")}
+            onClick={aberta ? fechar : abrir}
+            className={`h-11 rounded-full shadow-md ${ampliada ? "invisible" : ""} ${aberta ? "w-11 p-0" : "px-3"}`}
+          >
+            {aberta ? (
+              <X size={20} />
+            ) : (
+              <>
+                <Robot size={20} />
+                <span className="hidden sm:inline">{t("Assistente do CRM")}</span>
+              </>
+            )}
+          </Button>
+        </AncoraFlutuante>
+      )}
     </>
+  );
+}
+
+// Esconder o botão por CSS manteria a altura declarada no rodapé. A reserva
+// acompanha a montagem da âncora, sem desmontar a janela nem perder o histórico.
+function AncoraFlutuante({ children }: { children: ReactNode }) {
+  const ancora = usePecaDoRodape(ASSISTENTE_FLUTUANTE);
+  return (
+    <div
+      ref={ancora}
+      style={{ bottom: ASSISTENTE_FLUTUANTE.distancia }}
+      className="fixed right-4 z-40 flex md:right-6"
+    >
+      {children}
+    </div>
   );
 }

@@ -41,10 +41,19 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 
+import { AssistenteFlutuante } from "@/components/assistente-gerencial/AssistenteFlutuante";
+import { VagaDoAssistente } from "@/components/assistente-gerencial/VagaDoAssistente";
+import { apiClient } from "@/lib/api/client";
+import { ProvedorDaOcupacaoDoRodape } from "@/lib/ui/rodape-ocupado";
 import { InboxFilters, type InboxFiltersValue } from "@/components/inbox/InboxFilters";
 
+vi.mock("next/navigation", () => ({
+  usePathname: () => window.location.pathname,
+  useSearchParams: () => new URLSearchParams(window.location.search),
+}));
+vi.mock("@/lib/api/client", () => ({ apiClient: { post: vi.fn() } }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
 vi.mock("@/hooks/channels/useChannelSessions", () => ({
   useChannelSessions: () => ({ data: [] }),
@@ -200,5 +209,78 @@ describe("Toque — 44 px onde o dedo erra, e celular deitado com teto", () => {
       expect(todas.length, arquivo).toBeGreaterThan(0);
       expect(comDedo.length, arquivo).toBe(todas.length);
     }
+  });
+});
+
+describe("#7205 — entrada do Assistente no Inbox", () => {
+  const id = "55555555-5555-4555-8555-555555555555";
+  const ocupacao = () => document.documentElement.style.getPropertyValue("--rodape-ocupado");
+
+  function montar() {
+    const media = Object.assign(new EventTarget(), { matches: true });
+    vi.stubGlobal("matchMedia", () => media);
+    const tela = (lista: boolean, conversa: boolean) => (
+      <ProvedorDaOcupacaoDoRodape>
+        {lista && <InboxFilters value={VALUE} onChange={() => {}} />}
+        {conversa && (
+          <div data-testid="barra-celular">
+            <VagaDoAssistente />
+          </div>
+        )}
+        <AssistenteFlutuante organizacao="org-1" usuario="gestor" />
+      </ProvedorDaOcupacaoDoRodape>
+    );
+    const { rerender } = render(tela(true, true));
+    return {
+      mostrar: (lista: boolean, conversa: boolean) => rerender(tela(lista, conversa)),
+      redimensionar: (computador: boolean) => {
+        act(() => {
+          media.matches = computador;
+          media.dispatchEvent(new Event("change"));
+        });
+      },
+    };
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("usa a linha da busca sem reservar rodapé e envia a conversa escolhida", async () => {
+    window.history.replaceState(null, "", "/app/inbox?id=" + id);
+    vi.mocked(apiClient.post).mockResolvedValueOnce({ data: { resposta: "OK", fontes: [] } });
+    montar();
+    expect(ocupacao()).toBe("0px");
+    const linha = screen.getByLabelText("Buscar conversas").parentElement!.parentElement!;
+    const entrada = within(linha).getByRole("button", { name: "Perguntar ao Assistente sobre esta conversa" });
+    fireEvent.click(entrada);
+    const campo = within(screen.getByRole("dialog")).getByRole("textbox");
+    fireEvent.change(campo, { target: { value: "Quem atendeu?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+    await screen.findByText("OK");
+    expect(vi.mocked(apiClient.post).mock.calls[0]?.[1]).toMatchObject({ conversa_id: id });
+    fireEvent.keyDown(campo, { key: "Escape" });
+    expect(entrada).toHaveFocus();
+  });
+
+  it("troca de vaga ao redimensionar e só volta a reservar ao sair do Inbox no computador", () => {
+    window.history.replaceState(null, "", "/app/inbox?id=" + id);
+    const { mostrar, redimensionar } = montar();
+    const celular = within(screen.getByTestId("barra-celular"));
+    expect(celular.queryByRole("button")).toBeNull();
+    redimensionar(false);
+    expect(celular.getByRole("button")).toBeVisible();
+    redimensionar(true);
+    expect(celular.queryByRole("button")).toBeNull();
+    window.history.replaceState(null, "", "/app/inbox");
+    mostrar(true, false);
+    expect(screen.getByRole("button", { name: "Assistente do CRM" })).toBeVisible();
+    expect(ocupacao()).toBe("0px");
+    window.history.replaceState(null, "", "/app/tasks");
+    mostrar(false, false);
+    expect(screen.getByRole("button", { name: "Abrir Assistente do CRM" })).toBeVisible();
+    expect(ocupacao()).toBe("140px");
   });
 });

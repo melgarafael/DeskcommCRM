@@ -205,7 +205,9 @@ describe("a tela e o motor concordam sobre quem OUVE o áudio", () => {
     const ler = async (p: string) => (await import("node:fs")).readFileSync(p, "utf8");
 
     const rota = await ler("app/api/v1/ai/providers/route.ts");
-    expect(rota, "a rota deixou de decidir a transcrição pela escada").toMatch(/decidirTranscricao\(/);
+    expect(rota, "a rota deixou de decidir a transcrição pela escada").toMatch(/transcricaoDaOrganizacao\(/);
+    const pergunta = await ler("lib/ai/pontos/transcricao-da-organizacao.ts");
+    expect(pergunta, "a leitura das telas deixou de rodar a escada").toMatch(/decidirTranscricao\(/);
     expect(
       rota,
       "a rota voltou a anunciar o degrau OpenAI por conta própria, como se fosse o único caminho",
