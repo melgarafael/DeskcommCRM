@@ -81,9 +81,9 @@ instalação que abriu a página. Nunca use `"*"` nem aceite qualquer origem.
 
 ## O que não é refletido
 
-- **CSS personalizado da instalação:** se ele redefine um dos tokens do CRM (`--color-bg`,
-  `--color-accent`…) no ponto da tela em que o módulo aparece, a cor nova chega. Regra sobre
-  elementos (`button { … }`, sombra, fonte, espaçamento) não chega: o módulo recebe valores, nunca CSS.
+- **CSS personalizado da instalação:** não muda as cores que o módulo recebe. A tela de Marca recusa
+  uma folha que redefine os tokens do CRM (`--color-bg`, `--color-accent`…), e regra sobre elementos
+  (`button { … }`, sombra, fonte, espaçamento) não chega: o módulo recebe valores, nunca CSS.
 - **Fonte, sombra, densidade, gradiente da casca e cores do menu** não fazem parte do contrato.
 - **Contraste:** as aparências do CRM são medidas para texto legível nas combinações da tabela. Um CSS
   personalizado pode quebrar isso, na tela do CRM e na sua. Não combine tokens fora do uso indicado.
