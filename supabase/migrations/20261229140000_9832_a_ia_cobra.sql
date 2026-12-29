@@ -39,6 +39,10 @@ create index if not exists pagamento_recebimentos_do_agente_idx
 create index if not exists pagamento_recebimentos_da_proposta_idx
   on public.pagamento_recebimentos (proposta_id)
   where proposta_id is not null;
+-- Duas conversas do mesmo cliente ao mesmo tempo não criam duas cobranças da mesma proposta.
+create unique index if not exists pagamento_recebimentos_proposta_aberta_uniq
+  on public.pagamento_recebimentos (proposta_id)
+  where proposta_id is not null and status in ('criando', 'pendente');
 create index if not exists pagamento_recebimentos_sugeridas_idx
   on public.pagamento_recebimentos (created_at)
   where status = 'sugerida';

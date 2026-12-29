@@ -122,3 +122,31 @@ describe("9830 — o evento de pagamento é do servidor", () => {
     expect(erroDe(emite)).toBe("");
   });
 });
+
+describe("9832 — a cobrança sugerida pela IA", () => {
+  const AGENTE = `${P}07`;
+  const sugestao = `
+    insert into public.ai_agents (id, organization_id, name) values ('${AGENTE}', '${GOV_ORG}', 'Lia 9832');
+    insert into public.pagamento_recebimentos (organization_id, conversation_id, contact_id, provedor, aviso_token_hash, valor_cents, descricao, status, origem, criado_por_agente_id)
+    values ('${GOV_ORG}', '${CONVERSA}', '${CONTATO}', 'asaas', encode(sha256('9832'), 'hex'), 100, 'Desconto', 'sugerida', 'ia', '${AGENTE}');`;
+
+  it("entra sem conta nem dinheiro, e sobrevive ao agente apagado", () => {
+    expect(erroDe(sugestao)).toBe("");
+    expect(erroDe(`${sugestao} update public.pagamento_recebimentos set pago_em = now() where status = 'sugerida';`)).toContain("pago_datado_check");
+    expect(
+      sql(`begin; ${cenario} ${sugestao} delete from public.ai_agents where id = '${AGENTE}';
+        select 'orfa=' || coalesce(criado_por_agente_id::text, 'nulo') from public.pagamento_recebimentos where status = 'sugerida'; rollback;`),
+    ).toContain("orfa=nulo");
+  });
+
+  it("a mesma proposta não fica com duas cobranças abertas", () => {
+    const P2 = `${P}08`;
+    const abrir = (n: string) => `insert into public.pagamento_recebimentos (organization_id, provedor, aviso_token_hash, valor_cents, status, proposta_id)
+      select '${GOV_ORG}', 'asaas', encode(sha256('${n}'), 'hex'), 100, 'pendente', id from public.crm_proposals where id = '${P2}';`;
+    const proposta = `
+      insert into public.crm_proposals (id, organization_id, lead_id, contact_id, titulo, status)
+      select '${P2}', l.organization_id, l.id, '${CONTATO}', 'Proposta 9832', 'rascunho' from public.crm_leads l where l.organization_id = '${GOV_ORG}' limit 1;`;
+    expect(sql(`begin; ${cenario} ${proposta} ${abrir("a")} select 'abertas=' || count(*) from public.pagamento_recebimentos where proposta_id = '${P2}'; rollback;`)).toContain("abertas=1");
+    expect(erroDe(`${proposta} ${abrir("a")} ${abrir("b")}`)).toContain("proposta_aberta_uniq");
+  });
+});

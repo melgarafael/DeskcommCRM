@@ -1995,12 +1995,13 @@ const LEITURAS_DE_REGISTRO_DA_ORG = new Set([
   'crm_get_honorarios_contrato',
 ]);
 
+/** Abaixo da passagem (-1): as mensagens de cobrança descem a partir daqui. */
+const PRIMEIRO_SEQ_DA_COBRANCA = -10;
+
 /**
  * Tools de agenda cuja EXECUÇÃO neste turno arma o `agendaStallGate` (before-send.ts) —
  * ver o wrap no loop de montagem das tools MCP, mais abaixo.
  */
-/** Abaixo da passagem (-1): as mensagens de cobrança descem a partir daqui. */
-const PRIMEIRO_SEQ_DA_COBRANCA = -10;
 const AGENDA_TOOL_NAMES = new Set([
   'crm_find_free_slots',
   'crm_book_appointment',

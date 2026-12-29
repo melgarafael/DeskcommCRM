@@ -162,6 +162,35 @@ describe("não cobra em dobro", () => {
     expect(entregues).toHaveLength(3);
   });
 
+  const proposta = (lead = "open") =>
+    void banco.tabelas.crm_proposals!.push({ id: "prop-1", organization_id: ORG, contact_id: "contato-1", status: "aceita", lead_id: "lead-1", titulo: "Reforma", total_cents: 90_000, moeda: "BRL", lead: { status: lead } });
+
+  it("a proposta aberta em outra conversa é reentregue, mesmo com o título mudado", async () => {
+    proposta();
+    await pedir({ tipo: "proposta_aceita" });
+    linhas()[0]!.conversation_id = "conv-9";
+    banco.tabelas.crm_proposals![0]!.titulo = "Reforma da sala";
+    novaMensagem("msg-2");
+    expect(await pedir({ tipo: "proposta_aceita" })).toMatchObject({ situacao: "a_caminho" });
+    linhas()[0]!.status = "criando";
+    expect(await pedir({ tipo: "proposta_aceita" })).toMatchObject({ situacao: "a_equipe_confirma" });
+    expect(la.size).toBe(1);
+    expect(linhas()).toHaveLength(1);
+  });
+
+  it("negócio encerrado, ou já cobrado por uma pessoa, só vira sugestão", async () => {
+    proposta("won");
+    expect(await pedir({ tipo: "proposta_aceita" })).toMatchObject({ situacao: "a_equipe_confirma" });
+    linhas().length = 0;
+    banco.tabelas.crm_proposals!.length = 0;
+    proposta();
+    await pedir(itens());
+    Object.assign(linhas()[0]!, { origem: "pessoa", lead_id: "lead-1", status: "paga" });
+    novaMensagem("msg-2");
+    expect(await pedir({ tipo: "proposta_aceita" })).toMatchObject({ situacao: "a_equipe_confirma" });
+    expect(la.size).toBe(1);
+  });
+
   it("uma cobrança por mensagem do cliente", async () => {
     await pedir(itens());
     expect(await pedir(itens("CONS", 2))).toMatchObject({ motivo: "ja_cobrou_nesta_mensagem" });

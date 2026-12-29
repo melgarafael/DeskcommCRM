@@ -230,27 +230,37 @@ async function daProposta(admin: SupabaseClient, p: PedidoDaIa): Promise<Resolvi
   const proposta = data as unknown as { id: string; lead_id: string; titulo: string; total_cents: number; moeda: string; lead: { status: string } | null } | null;
   if (!proposta) return recusa("sem_proposta_aceita", "Este cliente não tem proposta aceita. Cobre pelo código do produto, ou informe o valor combinado para a equipe confirmar.");
   if (proposta.moeda !== MOEDA_PADRAO) return recusa("moeda_nao_cobravel", "A proposta está em outra moeda. " + COM_A_EQUIPE);
-  const { data: quitada, error: erroDaQuitada } = await admin
+  // Em qualquer conversa do contato, criada pela IA ou por uma pessoa.
+  // ponytail: as 200 mais novas; passa a filtrar no banco se um contato tiver mais que isso.
+  const { data: doContato, error: erroDasCobrancas } = await admin
     .from(TABELA_DE_COBRANCAS)
-    .select("status, valor_cents")
+    .select(COLUNAS_DA_COBRANCA)
     .eq("organization_id", p.organizationId)
-    .eq("proposta_id", proposta.id)
-    .in("status", ["paga", "a_conferir"])
-    .limit(1)
-    .maybeSingle();
-  if (erroDaQuitada) throw new FalhaDaCobranca("cobranças da proposta ilegíveis", erroDaQuitada.code);
-  if (quitada) {
-    const q = quitada as { status: string; valor_cents: number };
-    return q.status === "paga"
-      ? { situacao: "ja_paga", valor_cents: q.valor_cents, mensagem: "O pagamento desta proposta já foi recebido. Diga isso ao cliente e não cobre de novo." }
-      : recusa("pagamento_em_conferencia", "Já chegou dinheiro desta proposta e a equipe está conferindo. Não cobre de novo.");
+    .eq("contact_id", p.contactId)
+    .in("status", ["paga", "a_conferir", "pendente", "criando", "sugerida"])
+    .order("created_at", { ascending: false })
+    .limit(200);
+  if (erroDasCobrancas) throw new FalhaDaCobranca("cobranças da proposta ilegíveis", erroDasCobrancas.code);
+  const cobrancas = (doContato ?? []) as unknown as Cobranca[];
+  const desta = (status: Cobranca["status"]) => cobrancas.find((c) => c.proposta_id === proposta.id && c.status === status);
+
+  const paga = desta("paga");
+  if (paga) return { situacao: "ja_paga", valor_cents: paga.valor_cents, mensagem: "O pagamento desta proposta já foi recebido. Diga isso ao cliente e não cobre de novo." };
+  if (desta("a_conferir")) return recusa("pagamento_em_conferencia", "Já chegou dinheiro desta proposta e a equipe está conferindo. Não cobre de novo.");
+  const aberta = desta("pendente");
+  if (aberta) return entregarAoCliente(admin, p, aberta);
+  const emAndamento = desta("criando") ?? desta("sugerida");
+  if (emAndamento) {
+    return { situacao: "a_equipe_confirma", valor_cents: emAndamento.valor_cents, mensagem: "A cobrança desta proposta já está com a equipe, que envia o link por aqui. Diga isso ao cliente e não peça outra cobrança." };
   }
+  // Negócio já encerrado, ou com outra cobrança nele: pode ser o mesmo dinheiro. Uma pessoa decide.
+  const negocioAberto = proposta.lead?.status === "open";
   return {
     valorCents: Number(proposta.total_cents),
     descricao: proposta.titulo.trim().slice(0, 200) || "Proposta",
-    leadId: proposta.lead?.status === "open" ? proposta.lead_id : null,
+    leadId: negocioAberto ? proposta.lead_id : null,
     propostaId: proposta.id,
-    soSugere: false,
+    soSugere: !negocioAberto || cobrancas.some((c) => c.lead_id === proposta.lead_id),
   };
 }
 
