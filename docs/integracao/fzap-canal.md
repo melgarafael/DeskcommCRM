@@ -102,6 +102,7 @@ nenhum campo, evento ou capability que dependa deles é declarado pronto.
 |---|---|
 | Formato real do envelope (`{type,event,...}` x `{event,timestamp,instanceId,data}` x form-urlencoded) | `PENDENTE DE MEDIÇÃO` |
 | `x-fzap-secret` chega no POST? Manter `FZAP_ACEITA_TOKEN_DO_CORPO = false` se chegar; só então avaliar fallback `token` do corpo com data/comentário e teste de redação | `PENDENTE DE MEDIÇÃO` |
+| Habilitar `FZAP_ACEITA_TOKEN_DO_CORPO` exige também passar o token decifrado da instância em `verifyInboundWebhookSignature`/`processarEntradaDoCanal` (hoje `instanceToken` é `null`); a validar na Task 12 | `PENDENTE DE MEDIÇÃO` |
 | Formato de `Message` para texto/imagem/áudio/vídeo/documento (legenda, `mimeType`, `fileName`, `base64`, `downloadURL` ou outro) | `PENDENTE DE MEDIÇÃO` |
 | Formato de `Receipt`/`ReadReceipt` (ids, estado `delivered`/`read`, participantes); `confirmaAckPorMensagem` só vira `true` se confirmado | `PENDENTE DE MEDIÇÃO` |
 | Resposta de `GET /chat/messages/{messageId}/media` (binário, `{base64}`, `{downloadURL}` ou outro; inclui `?force=`) | `PENDENTE DE MEDIÇÃO` |
@@ -131,6 +132,9 @@ se fosse contrato vivo.
   a resposta é `401` (falha fechada). O fallback pelo token da instância só pode ser
   habilitado se a medição provar que cabeçalhos customizados não chegam, com data,
   comentário e teste de redação; o token nunca vai para log nem para o arquivo.
+  Ligar `FZAP_ACEITA_TOKEN_DO_CORPO` também exige passar o token decifrado da instância
+  em `verifyInboundWebhookSignature`/`processarEntradaDoCanal` (hoje `instanceToken` é
+  `null`), a validar na Task 12.
 - **Redação antes do arquivamento:** `redigirEntregaFzap` remove cabeçalhos sensíveis
   (`token`, `secret`, `authorization`, `x-fzap-secret`) e redige as mesmas chaves no corpo
   JSON (incluindo `jsonData`) e nos campos do form-urlencoded antes de `webhook_events_log`

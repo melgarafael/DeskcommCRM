@@ -5,11 +5,13 @@ import { fail } from "@/lib/api/wrappers";
 
 const h = vi.hoisted(() => ({
   requireRole: vi.fn(),
+  mfaEmDivida: vi.fn(async () => false),
   createAdminClient: vi.fn(() => ({})),
   statusVivo: vi.fn(),
 }));
 
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: h.requireRole }));
+vi.mock("@/lib/auth/server", () => ({ mfaEmDivida: h.mfaEmDivida }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: h.createAdminClient }));
 vi.mock("@/lib/channels/whatsapp-qr", () => ({ statusVivo: h.statusVivo }));
 
@@ -41,6 +43,7 @@ const estadoNormalizado = {
 beforeEach(() => {
   vi.clearAllMocks();
   h.requireRole.mockResolvedValue(authzOk);
+  h.mfaEmDivida.mockResolvedValue(false);
   h.statusVivo.mockResolvedValue({ ok: true, estado: estadoNormalizado });
 });
 
@@ -104,6 +107,14 @@ describe("GET /api/v1/channels/whatsapp-qr/status", () => {
     });
     const res = await GET(new NextRequest(`${base}?session_id=${SESSION_ID}`));
     expect(res.status).toBe(403);
+    expect(h.statusVivo).not.toHaveBeenCalled();
+  });
+
+  it("MFA em dívida → 403 mfa_required sem consultar o módulo", async () => {
+    h.mfaEmDivida.mockResolvedValueOnce(true);
+    const res = await GET(new NextRequest(`${base}?session_id=${SESSION_ID}`));
+    expect(res.status).toBe(403);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("mfa_required");
     expect(h.statusVivo).not.toHaveBeenCalled();
   });
 });

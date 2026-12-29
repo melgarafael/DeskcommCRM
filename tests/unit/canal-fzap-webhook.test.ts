@@ -140,4 +140,34 @@ describe("redação antes de arquivar", () => {
     expect(new URLSearchParams(r2.rawBody).get("token")).toBe("[redigido]");
     expect(new URLSearchParams(r2.rawBody).get("type")).toBe("Message");
   });
+
+  it("JSON malformado ainda redige token/secret/authorization/Bearer por regex", () => {
+    const malformado =
+      '{"type":"Message","token":"segredo-x","secret":"segredo-y","authorization":"Bearer abc123","x-fzap-secret":"segredo-z"}';
+    const r = redigirEntregaFzap(malformado.slice(0, -1), headers({ "content-type": "application/json" }));
+    expect(r.rawBody).not.toContain("segredo-x");
+    expect(r.rawBody).not.toContain("segredo-y");
+    expect(r.rawBody).not.toContain("segredo-z");
+    expect(r.rawBody).not.toContain("abc123");
+    expect(r.rawBody).toContain('"token":"[redigido]"');
+    expect(r.rawBody).toContain("[redigido]");
+  });
+
+  it("jsonData inválido no form é redigido por regex e o token do form continua mascarado", () => {
+    const form = new URLSearchParams({
+      type: "Message",
+      token: TOKEN_INST,
+      jsonData: '{"token":"segredo-json","from":"5511"',
+    }).toString();
+    const r = redigirEntregaFzap(
+      form,
+      headers({ "content-type": "application/x-www-form-urlencoded" }),
+    );
+    expect(r.rawBody).not.toContain(TOKEN_INST);
+    expect(r.rawBody).not.toContain("segredo-json");
+    const saida = new URLSearchParams(r.rawBody);
+    expect(saida.get("token")).toBe("[redigido]");
+    expect(saida.get("jsonData")).toContain('"token":"[redigido]"');
+    expect(saida.get("jsonData")).toContain("5511");
+  });
 });

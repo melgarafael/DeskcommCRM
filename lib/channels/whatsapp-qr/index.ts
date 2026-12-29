@@ -21,6 +21,7 @@ export {
   conectarFzapManual as conectarManual,
   desconectarFzap as desconectar,
   estadoDasConexoesFzap as estadoDasConexoes,
+  limparWebhookFzapDaConexao as limparWebhookDaConexao,
   reconectarFzap as reconectar,
   statusVivoFzap as statusVivo,
 } from "../fzap/connect";

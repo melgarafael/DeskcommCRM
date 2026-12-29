@@ -9,7 +9,7 @@
  *
  * Uso:
  *   FZAP_BASE_URL=https://fzap.exemplo.com FZAP_ADMIN_TOKEN=... \
- *   FZAP_INSTANCE_TOKEN=... FZAP_INSTANCE_ID=demo \
+ *   FZAP_INSTANCE_TOKEN=... \
  *   node scripts/fzap-sonda-contrato.mjs
  *
  * NUNCA imprime headers de autenticação nem valores de token/secret/authorization

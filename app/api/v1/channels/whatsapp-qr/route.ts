@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
+import { mfaEmDivida } from "@/lib/auth/server";
 import { requireRole } from "@/lib/auth/require-role";
 import {
   conectarGerenciado,
@@ -52,6 +53,9 @@ export async function GET(_req: NextRequest): Promise<NextResponse> {
   const requestId = randomUUID();
   const authz = await requireRole("admin", { requestId, resource: "channels_whatsapp_qr" });
   if (!authz.ok) return authz.response;
+  // Paridade com o GET de `channel-sessions`: a listagem só devolve metadados de
+  // conexão (sem token/segredo/base URL) e não é mutação; o portão de MFA fica nas
+  // rotas que agem no provedor (POST daqui e GET de status).
   const estado = await estadoDasConexoes(createAdminClient(), authz.org.orgId);
   return ok(estado, { requestId });
 }
@@ -62,6 +66,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const requestId = randomUUID();
   const authz = await requireRole("admin", { requestId, resource: "channels_whatsapp_qr" });
   if (!authz.ok) return authz.response;
+  if (await mfaEmDivida()) {
+    return fail("mfa_required", "Confirme a verificação em duas etapas.", 403, { requestId });
+  }
 
   const parsed = corpoSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {

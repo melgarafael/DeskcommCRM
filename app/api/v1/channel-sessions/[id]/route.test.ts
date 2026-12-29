@@ -22,7 +22,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getWahaClient } from "@/lib/waha/client";
 import { apagarAssinaturaSocial } from "@/lib/channels/social/store";
-import { limparWebhookFzapDaConexao } from "@/lib/channels/whatsapp-qr";
+import { limparWebhookDaConexao } from "@/lib/channels/whatsapp-qr";
 import { logger } from "@/lib/logger";
 import { decryptWebhookSecret } from "@/lib/webhooks/secrets";
 
@@ -52,7 +52,7 @@ vi.mock("@/lib/channels/social/store", () => ({ apagarAssinaturaSocial: vi.fn() 
 // token — nunca logout/reset/delete da instância do operador.
 vi.mock("@/lib/channels/whatsapp-qr", () => ({
   PROVEDOR_DO_CANAL_WHATSAPP_QR: "fzap",
-  limparWebhookFzapDaConexao: vi.fn(),
+  limparWebhookDaConexao: vi.fn(),
 }));
 // A credencial da linha chega CIFRADA: aqui só interessa que a rota peça para
 // decifrar a coluna intacta — decifrar de verdade é do módulo, não desta rota.
@@ -604,7 +604,7 @@ describe("DELETE /api/v1/channel-sessions/[id]", () => {
         sessions: [qr({ webhook_path_token: "tokenantigo" })],
         rows: { conversations: [{ id: "c1", organization_id: ORG, channel_session_id: CANAL }] },
       });
-      vi.mocked(limparWebhookFzapDaConexao).mockImplementation(async () => {
+      vi.mocked(limparWebhookDaConexao).mockImplementation(async () => {
         db.eventos.push("webhook-qr:limpar");
         return "removido";
       });
@@ -616,7 +616,7 @@ describe("DELETE /api/v1/channel-sessions/[id]", () => {
 
       expect(res.status).toBe(200);
       expect((await res.json()).data.archived).toBe(true);
-      expect(limparWebhookFzapDaConexao).toHaveBeenCalledWith(expect.anything(), {
+      expect(limparWebhookDaConexao).toHaveBeenCalledWith(expect.anything(), {
         organizationId: ORG,
         channelSessionId: CANAL,
       });
@@ -650,7 +650,7 @@ describe("DELETE /api/v1/channel-sessions/[id]", () => {
         sessions: [qr({ webhook_path_token: "tokenantigo" })],
         rows: { conversations: [{ id: "c1", organization_id: ORG, channel_session_id: CANAL }] },
       });
-      vi.mocked(limparWebhookFzapDaConexao).mockResolvedValue("falhou");
+      vi.mocked(limparWebhookDaConexao).mockResolvedValue("falhou");
       wahaOk(db);
       const { DELETE } = await import("./route");
       const res = await DELETE(reqDelete(), ctx());
@@ -682,7 +682,7 @@ describe("DELETE /api/v1/channel-sessions/[id]", () => {
         sessions: [qr({ webhook_path_token: "tokenantigo" })],
         rows: { conversations: [{ id: "c1", organization_id: ORG, channel_session_id: CANAL }] },
       });
-      vi.mocked(limparWebhookFzapDaConexao).mockRejectedValue(new Error("rede caiu"));
+      vi.mocked(limparWebhookDaConexao).mockRejectedValue(new Error("rede caiu"));
       wahaOk(db);
       const { DELETE } = await import("./route");
       const res = await DELETE(reqDelete(), ctx());

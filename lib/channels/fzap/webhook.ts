@@ -169,6 +169,21 @@ function redigirObjeto(valor: unknown): unknown {
   return out;
 }
 
+const PADRAO_CHAVE_SENSIVEL =
+  /("?(?:token|secret|authorization|x-fzap-secret)"?\s*[:=]\s*"?)([^"&\s,}]+)/gi;
+const PADRAO_BEARER = /\bBearer\s+[^\s"',}]+/gi;
+
+/**
+ * Redação defensiva para corpo que não parseia (JSON quebrado ou `jsonData`
+ * inválido): não há estrutura para percorrer, então os pares chave/valor
+ * sensíveis são mascarados por regex antes de arquivar.
+ */
+function redigirTextoBruto(texto: string): string {
+  return texto
+    .replace(PADRAO_BEARER, "Bearer [redigido]")
+    .replace(PADRAO_CHAVE_SENSIVEL, (_match: string, prefixo: string) => `${prefixo}[redigido]`);
+}
+
 export function redigirEntregaFzap(
   rawBody: string,
   headers: Headers,
@@ -188,7 +203,8 @@ export function redigirEntregaFzap(
       try {
         form.set("jsonData", JSON.stringify(redigirObjeto(JSON.parse(jd))));
       } catch {
-        // corpo inválido é preservado como veio; só token/segredo do form são redigidos
+        // jsonData inválido: sem estrutura para percorrer, redige por regex.
+        form.set("jsonData", redigirTextoBruto(jd));
       }
     }
     return { rawBody: form.toString(), headers: headersSeguros };
@@ -196,6 +212,6 @@ export function redigirEntregaFzap(
   try {
     return { rawBody: JSON.stringify(redigirObjeto(JSON.parse(rawBody))), headers: headersSeguros };
   } catch {
-    return { rawBody, headers: headersSeguros };
+    return { rawBody: redigirTextoBruto(rawBody), headers: headersSeguros };
   }
 }

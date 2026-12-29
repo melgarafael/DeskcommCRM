@@ -41,7 +41,7 @@ import { apagarAssinaturaSocial } from "@/lib/channels/social/store";
 import { encerrarConexaoDeSms, PROVEDOR_DO_CANAL_SMS } from "@/lib/channels/sms";
 import { desfechoDoNumeroPareado, reiniciarAquecimentoNaTroca } from "@/lib/channels/troca-de-numero";
 import {
-  limparWebhookFzapDaConexao,
+  limparWebhookDaConexao,
   PROVEDOR_DO_CANAL_WHATSAPP_QR,
 } from "@/lib/channels/whatsapp-qr";
 import { isChannelStatus } from "@/lib/schemas/channels";
@@ -567,7 +567,7 @@ export async function DELETE(
     // O webhook que criamos no servidor de QR não fica órfão. Nunca deslogamos
     // nem apagamos a instância do operador: removemos só o nosso webhook.
     try {
-      webhookQr = await limparWebhookFzapDaConexao(createAdminClient(), {
+      webhookQr = await limparWebhookDaConexao(createAdminClient(), {
         organizationId: activeOrg.orgId,
         channelSessionId: id,
       });

@@ -5,6 +5,7 @@ import { fail } from "@/lib/api/wrappers";
 
 const h = vi.hoisted(() => ({
   requireRole: vi.fn(),
+  mfaEmDivida: vi.fn(async () => false),
   requireSupportWrite: vi.fn(),
   createAdminClient: vi.fn(() => ({})),
   audit: vi.fn(async () => undefined),
@@ -17,6 +18,7 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: h.requireRole }));
+vi.mock("@/lib/auth/server", () => ({ mfaEmDivida: h.mfaEmDivida }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: h.requireSupportWrite }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: h.createAdminClient }));
 vi.mock("@/lib/audit", () => ({ audit: h.audit }));
@@ -50,6 +52,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.requireSupportWrite.mockResolvedValue(null);
   h.requireRole.mockResolvedValue(authzOk);
+  h.mfaEmDivida.mockResolvedValue(false);
   h.basePublicaDaInstalacao.mockReturnValue("https://crm.exemplo.com.br");
   h.estadoDasConexoes.mockResolvedValue({
     label: "WhatsApp por QR",
@@ -106,6 +109,13 @@ describe("GET /api/v1/channels/whatsapp-qr", () => {
     const res = await GET(new NextRequest(url));
     expect(res.status).toBe(403);
     expect(h.estadoDasConexoes).not.toHaveBeenCalled();
+  });
+
+  it("listagem de metadados não consulta MFA (paridade com GET channel-sessions)", async () => {
+    const res = await GET(new NextRequest(url));
+    expect(res.status).toBe(200);
+    expect(h.estadoDasConexoes).toHaveBeenCalledTimes(1);
+    expect(h.mfaEmDivida).not.toHaveBeenCalled();
   });
 });
 
@@ -202,6 +212,25 @@ describe("POST /api/v1/channels/whatsapp-qr", () => {
     const res = await post({ acao: "conectar_gerenciado" });
     expect(res.status).toBe(403);
     expect(h.conectarGerenciado).not.toHaveBeenCalled();
+  });
+
+  it("MFA em dívida → 403 mfa_required sem chamar o módulo", async () => {
+    h.mfaEmDivida.mockResolvedValue(true);
+    for (const body of [
+      { acao: "conectar_gerenciado" },
+      { acao: "conectar_manual", base_url: "https://wa.exemplo.com", token: "token-secreto" },
+      { acao: "reconectar", session_id: SESSION_ID },
+      { acao: "desconectar", session_id: SESSION_ID },
+    ]) {
+      const res = await post(body);
+      expect(res.status).toBe(403);
+      expect(((await res.json()) as { error: { code: string } }).error.code).toBe("mfa_required");
+    }
+    expect(h.conectarManual).not.toHaveBeenCalled();
+    expect(h.conectarGerenciado).not.toHaveBeenCalled();
+    expect(h.reconectar).not.toHaveBeenCalled();
+    expect(h.desconectar).not.toHaveBeenCalled();
+    expect(h.audit).not.toHaveBeenCalled();
   });
 
   it.each([

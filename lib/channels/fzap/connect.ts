@@ -16,6 +16,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { metadataInicialDoCanal } from "@/lib/ai/elegibilidade/pre-go-live";
 import { DEFAULT_APP_NAME } from "@/lib/branding";
 import { fecharAvisoDePausaDoCanalArquivado } from "@/lib/channels/central-de-pausa";
+import { resolverSaudeDaConexaoRemovida } from "@/lib/channels/health";
 import { env } from "@/lib/env";
 import { logger } from "@/lib/logger";
 import { decryptWebhookSecret, encryptWebhookSecret } from "@/lib/webhooks/secrets";
@@ -115,7 +116,7 @@ async function registrarWebhook(
   url: string,
   segredo: string,
   webhookIdExistente?: string | null,
-): Promise<{ ok: true; id: string } | FalhaDaConexao> {
+): Promise<{ ok: true; id: string; criado: boolean } | FalhaDaConexao> {
   const body = corpoDoWebhook(url, segredo);
 
   if (webhookIdExistente) {
@@ -127,7 +128,9 @@ async function registrarWebhook(
       body,
     });
     if (put.ok) {
-      return { ok: true, id: extrairId(put.data) ?? webhookIdExistente };
+      // Webhook já existia: atualizado, não criado. Se a gravação da sessão
+      // falhar depois, ele NÃO pode ser removido (é o webhook vivo da conexão).
+      return { ok: true, id: extrairId(put.data) ?? webhookIdExistente, criado: false };
     }
     const naoAchou = put.status === 404 || /not\s*found/i.test(put.detalhe);
     if (!naoAchou) {
@@ -149,7 +152,7 @@ async function registrarWebhook(
   if (!id) {
     return falha(502, "upstream_unavailable", "O servidor de WhatsApp não devolveu o identificador do webhook.");
   }
-  return { ok: true, id };
+  return { ok: true, id, criado: true };
 }
 
 async function removerWebhook(baseUrl: string, token: string, id: string): Promise<boolean> {
@@ -360,17 +363,18 @@ export async function conectarFzapManual(
   const pathToken = randomBytes(24).toString("hex");
   const webhookUrl = urlDoWebhook(input.webhookUrlBase, pathToken);
 
+  // Cifra ANTES de registrar o webhook: se a cifra faltar, nenhum webhook é
+  // criado ou alterado na instância.
+  const tokenEncrypted = await encryptWebhookSecret(admin, token);
+  const segredoEncrypted = await encryptWebhookSecret(admin, segredo);
+  if (!tokenEncrypted || !segredoEncrypted) {
+    return falha(422, "invalid_request", "Cifra indisponível nesta instalação — a chave não foi configurada.");
+  }
+
   // Reaproveita o webhook já registrado para esta sessão (PUT) em vez de criar
   // outro e deixar o antigo órfão na instância; 404 no PUT cai para POST.
   const webhook = await registrarWebhook(baseUrl, token, webhookUrl, segredo, existente?.webhookId);
   if (!webhook.ok) return webhook;
-
-  const tokenEncrypted = await encryptWebhookSecret(admin, token);
-  const segredoEncrypted = await encryptWebhookSecret(admin, segredo);
-  if (!tokenEncrypted || !segredoEncrypted) {
-    await removerWebhook(baseUrl, token, webhook.id).catch(() => false);
-    return falha(422, "invalid_request", "Cifra indisponível nesta instalação — a chave não foi configurada.");
-  }
 
   const salvo = await salvarSessao(admin, {
     organizationId: input.organizationId,
@@ -388,7 +392,11 @@ export async function conectarFzapManual(
   });
 
   if (salvo.error || !salvo.channelSessionId) {
-    await removerWebhook(baseUrl, token, webhook.id).catch(() => false);
+    // Só compensa (remove) o webhook que ESTA chamada criou. Um PUT que
+    // atualizou o webhook existente não pode ser apagado numa falha de gravação.
+    if (webhook.criado) {
+      await removerWebhook(baseUrl, token, webhook.id).catch(() => false);
+    }
     if (salvo.error?.code === "23505") {
       return falha(409, "conflict", "Já existe uma conexão ativa para esta instância.");
     }
@@ -449,17 +457,19 @@ export async function conectarFzapGerenciado(
   const segredo = randomBytes(32).toString("hex");
   const pathToken = randomBytes(24).toString("hex");
   const webhookUrl = urlDoWebhook(input.webhookUrlBase, pathToken);
+
+  // Cifra ANTES de registrar o webhook: se a cifra faltar, nenhum webhook é
+  // criado na instância recém-criada.
+  const tokenEncrypted = await encryptWebhookSecret(admin, token);
+  const segredoEncrypted = await encryptWebhookSecret(admin, segredo);
+  if (!tokenEncrypted || !segredoEncrypted) {
+    return falha(422, "invalid_request", "Cifra indisponível nesta instalação — a chave não foi configurada.");
+  }
+
   // Instância gerenciada é sempre nova (id recém-criado em `/admin/users`):
   // não existe webhook anterior desta conexão para atualizar via PUT.
   const webhook = await registrarWebhook(modo.baseUrl, token, webhookUrl, segredo);
   if (!webhook.ok) return webhook;
-
-  const tokenEncrypted = await encryptWebhookSecret(admin, token);
-  const segredoEncrypted = await encryptWebhookSecret(admin, segredo);
-  if (!tokenEncrypted || !segredoEncrypted) {
-    await removerWebhook(modo.baseUrl, token, webhook.id).catch(() => false);
-    return falha(422, "invalid_request", "Cifra indisponível nesta instalação — a chave não foi configurada.");
-  }
 
   const displayName = nomeDeExibicao(input.displayName, null, instanceId);
   const salvo = await salvarSessao(admin, {
@@ -478,8 +488,11 @@ export async function conectarFzapGerenciado(
   });
 
   if (salvo.error || !salvo.channelSessionId) {
-    // Desfaz só o webhook; a instância do admin NUNCA é apagada por nós.
-    await removerWebhook(modo.baseUrl, token, webhook.id).catch(() => false);
+    // Desfaz só o webhook que esta chamada criou; a instância do admin NUNCA
+    // é apagada por nós.
+    if (webhook.criado) {
+      await removerWebhook(modo.baseUrl, token, webhook.id).catch(() => false);
+    }
     if (salvo.error?.code === "23505") {
       return falha(409, "conflict", "Já existe uma conexão ativa para esta instância.");
     }
@@ -557,6 +570,7 @@ export async function reconectarFzap(
 ): Promise<{ ok: true; status: "STARTING" } | FalhaDaConexao> {
   const sessao = await credenciaisPorSessaoId(admin, input.organizationId, input.channelSessionId);
   if (!sessao) return falha(404, "not_found", "Conexão não encontrada.");
+  if (sessao.archivedAt !== null) return falha(404, "not_found", "Conexão não encontrada.");
   if (!sessao.baseUrl || !sessao.token) {
     return falha(422, "invalid_request", "A credencial desta conexão não está disponível.");
   }
@@ -575,7 +589,7 @@ export async function reconectarFzap(
 
   const { error } = await admin
     .from("channel_sessions")
-    .update({ status: "STARTING" })
+    .update({ status: "STARTING", status_reason: null })
     .eq("organization_id", input.organizationId)
     .eq("id", input.channelSessionId)
     .eq("provider", PROVIDER);
@@ -590,6 +604,7 @@ export async function statusVivoFzap(
 ): Promise<{ ok: true; estado: EstadoVivoFzap } | FalhaDaConexao> {
   const sessao = await credenciaisPorSessaoId(admin, input.organizationId, input.channelSessionId);
   if (!sessao) return falha(404, "not_found", "Conexão não encontrada.");
+  if (sessao.archivedAt !== null) return falha(404, "not_found", "Conexão não encontrada.");
 
   const base = {
     session_id: sessao.id,
@@ -768,21 +783,42 @@ export async function desconectarFzap(
     }
   }
 
+  const agora = new Date().toISOString();
   const { error } = await admin
     .from("channel_sessions")
     .update({
-      archived_at: new Date().toISOString(),
+      archived_at: agora,
       status: "STOPPED",
       status_reason: "desconectado_pelo_crm",
+      last_status_change_at: agora,
       webhook_path_token: randomBytes(24).toString("hex"),
       fzap_token_encrypted: tokenNovo,
       webhook_secret_encrypted: segredoNovo,
-      fzap_webhook_id: null,
+      // Se o webhook não pôde ser removido, guarda o id para a exclusão ou uma
+      // reconexão posterior encontrar o órfão; sem webhook vivo fica nulo.
+      fzap_webhook_id: webhook === "falhou" ? sessao.webhookId : null,
     })
     .eq("organization_id", input.organizationId)
     .eq("id", input.channelSessionId)
     .eq("provider", PROVIDER);
   if (error) return falha(500, "internal_error", "Não foi possível arquivar a conexão.");
+
+  // Todo arquivamento de `channel_sessions` resolve os avisos de saúde da conexão
+  // removida (issue #1023). Best-effort como os demais fechamentos: não desfaz o
+  // arquivamento nem derruba a desconexão.
+  try {
+    await resolverSaudeDaConexaoRemovida(admin, {
+      id: input.channelSessionId,
+      organization_id: input.organizationId,
+      status: "STOPPED",
+    });
+  } catch (err) {
+    logger.warn("desconexão FZAP: não fechei os avisos de saúde", {
+      channel_session_id: input.channelSessionId,
+      organization_id: input.organizationId,
+      erro: err instanceof Error ? err.message : String(err),
+    });
+  }
 
   // Todo arquivamento de `channel_sessions` fecha o aviso de pausa (issue #2389).
   // Best-effort: uma falha aqui não desfaz o arquivamento nem derruba a desconexão.
@@ -821,32 +857,40 @@ export async function limparWebhookFzapDaConexao(
   if (!webhookId) return "nada_a_remover";
 
   const baseUrlLinha = typeof row.fzap_base_url === "string" ? normalizarBaseUrl(row.fzap_base_url) : null;
-  const sessionRef =
-    typeof row.fzap_instance_id === "string" && row.fzap_instance_id
-      ? row.fzap_instance_id
-      : baseUrlLinha;
-
-  let baseUrl: string | null = null;
-  let token: string | null = null;
-  if (sessionRef) {
+  const cifrado = typeof row.fzap_token_encrypted === "string" ? row.fzap_token_encrypted : null;
+  let tokenDaLinha: string | null = null;
+  if (cifrado) {
     try {
-      const creds = await credenciaisDaInstanciaFzap(admin, {
-        organizationId: input.organizationId,
-        sessionRef,
-      });
-      if (creds) {
-        baseUrl = creds.baseUrl;
-        token = creds.token;
-      }
+      tokenDaLinha = await decryptWebhookSecret(admin, cifrado);
     } catch {
-      // Cai para a própria linha (inclusive arquivada): o webhook ainda tem de sair.
+      tokenDaLinha = null;
     }
   }
+
+  // Prefere a credencial da PRÓPRIA linha (inclusive arquivada): outra linha
+  // ativa com o mesmo instanceId pode apontar para base/token diferentes, e o
+  // webhook a remover é o desta linha.
+  let baseUrl: string | null = baseUrlLinha;
+  let token: string | null = tokenDaLinha;
   if (!baseUrl || !token) {
-    const cifrado = typeof row.fzap_token_encrypted === "string" ? row.fzap_token_encrypted : null;
-    const decifrado = cifrado ? await decryptWebhookSecret(admin, cifrado) : null;
-    baseUrl = baseUrl ?? baseUrlLinha;
-    token = token ?? decifrado;
+    const sessionRef =
+      typeof row.fzap_instance_id === "string" && row.fzap_instance_id
+        ? row.fzap_instance_id
+        : baseUrlLinha;
+    if (sessionRef) {
+      try {
+        const creds = await credenciaisDaInstanciaFzap(admin, {
+          organizationId: input.organizationId,
+          sessionRef,
+        });
+        if (creds) {
+          baseUrl = baseUrl ?? creds.baseUrl;
+          token = token ?? creds.token;
+        }
+      } catch {
+        // Sem fallback possível: abaixo devolve "falhou" em vez de arriscar outra instância.
+      }
+    }
   }
   if (!baseUrl || !token) return "falhou";
 

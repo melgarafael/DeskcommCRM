@@ -1,4 +1,4 @@
--- manifest: canal FZAP — colunas fzap_instance_id, fzap_token_encrypted, fzap_base_url e fzap_webhook_id em channel_sessions; provider 'fzap' nos CHECKs de channel_sessions e webhook_events_log; ramo fzap em channel_sessions_provider_ref_check exigindo token cifrado e base URL; índice único parcial por (organization_id, fzap_instance_id) ativo; trigger de ligação ao provedor passa a proteger as colunas FZAP de escrita por authenticated/anon.
+-- manifest: canal FZAP — colunas fzap_instance_id, fzap_token_encrypted, fzap_base_url e fzap_webhook_id em channel_sessions; provider 'fzap' nos CHECKs de channel_sessions e webhook_events_log; ramo fzap em channel_sessions_provider_ref_check exigindo token cifrado e base URL; índice único parcial por (organization_id, fzap_instance_id) ativo; trigger de ligação ao provedor passa a proteger as colunas FZAP de escrita por authenticated/anon; grant select das colunas não secretas para authenticated.
 --
 -- 9793 · Canal FZAP. Provider de WhatsApp por QR/Whatsmeow operado por API nativa.
 -- A credencial da instância (token) e o segredo do webhook são cifrados;
@@ -25,6 +25,14 @@ comment on column public.channel_sessions.fzap_base_url is
   'Base URL do FZAP resolvida na conexão (env gerenciado ou informada no modo manual), sem barra final.';
 comment on column public.channel_sessions.fzap_webhook_id is
   'Id do webhook criado por nós no FZAP (data.id de POST /webhook). Usado para atualizar/remover somente o nosso webhook.';
+
+-- REGRA PARA QUEM VEM DEPOIS (baseline, bloco $sem_endereco_nem_segredo$):
+-- coluna nova em channel_sessions leva, na mesma migration e no mesmo bloco do
+-- baseline, `grant select (<coluna>) on public.channel_sessions to authenticated`.
+-- Só as colunas não secretas: `fzap_token_encrypted` fica SEM o grant (segredo
+-- termina em `_encrypted`); `webhook_path_token`/segredos seguem como estavam.
+grant select (fzap_instance_id, fzap_base_url, fzap_webhook_id)
+  on public.channel_sessions to authenticated;
 
 alter table public.channel_sessions
   drop constraint if exists channel_sessions_provider_check;
