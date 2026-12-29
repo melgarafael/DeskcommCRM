@@ -16608,5 +16608,11 @@
   "Canais pausados: {nomes}.": "Paused channels: {nomes}.",
   "Há conversas que não aparecem no Inbox por causa da pausa. Nada foi apagado: elas voltam quando o canal for retomado.": "Some conversations don't appear in the Inbox because of the pause. Nothing was deleted: they come back when the channel is resumed.",
   "Retomar em Conexões": "Resume in Connections",
-  "Peça a quem administra para retomar o canal em Conexões.": "Ask an administrator to resume the channel in Connections."
+  "Peça a quem administra para retomar o canal em Conexões.": "Ask an administrator to resume the channel in Connections.",
+  "Pausa da IA na prospecção": "AI pause in prospecting",
+  "Vale só na conversa que nasceu de uma campanha e só até o lead responder pela primeira vez. Depois da primeira resposta, cada mensagem que você mandar pelo celular pausa a IA como sempre.": "Applies only to conversations that started from a campaign, and only until the lead replies for the first time. After the first reply, every message you send from your phone pauses the AI as usual.",
+  "Pausa da IA atualizada.": "AI pause updated.",
+  "Não pausar a IA antes da primeira resposta do lead": "Don't pause the AI before the lead's first reply",
+  "Ligada, a mensagem que você manda do celular numa conversa de campanha não desliga a IA enquanto o lead não respondeu — a abordagem não fica sem resposta automática. Desligada (padrão), a IA pausa por 60 minutos a cada mensagem sua, como sempre.": "When on, a message you send from your phone in a campaign conversation doesn't turn off the AI until the lead has replied, so the outreach still gets automatic replies. When off (default), the AI pauses for 60 minutes after each message you send, as usual.",
+  "Salvar pausa da IA": "Save AI pause"
 }
