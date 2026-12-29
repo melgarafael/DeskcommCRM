@@ -129,6 +129,45 @@ describe("o system do turno no idioma da organização", () => {
     expect(diretivaDeIdioma("pt-BR")).toContain("## Idioma da conversa");
   });
 
+  it.each([[["Eh", "Como"]], [["Eh\nComo"]], [["ok"]], [["👍 si"]]])(
+    "⭐ %j não mostra a língua da pessoa: o turno manda responder no idioma da organização",
+    (textos) => {
+      const es = diretivaDeIdioma("es", textos);
+      expect(es).toContain("Responde en español, el idioma de esta organización.");
+      expect(es).not.toContain("portugués");
+      expect(diretivaDeIdioma("pt-BR", textos)).toContain("Responda em português (Brasil), o idioma desta organização.");
+    },
+  );
+
+  it.each([[["Oi"]], [["Hola"]], [["Bom dia!"]], [["Hello there"]], [["Eh", "Como puedo eliminar esto"]], [["Quero saber mais"]], [[]], [["👍"]], [[""]]])(
+    "%j segue a regra de sempre: a resposta acompanha a pessoa",
+    (textos) => {
+      expect(diretivaDeIdioma("es", textos)).toBe(diretivaDeIdioma("es"));
+      expect(diretivaDeIdioma("es", textos)).toContain("sigue a la persona");
+    },
+  );
+
+  it.each(["en", "fr", "uk", "pt-PT"] as const)("a diretiva sem sinal tem tradução em %s", (idioma) => {
+    const direta = diretivaDeIdioma(idioma, ["ok"]);
+    expect(direta).not.toBe(diretivaDeIdioma("pt-BR", ["ok"]));
+    expect(direta).not.toBe(diretivaDeIdioma(idioma));
+  });
+
+  it("⭐ o que a pessoa escreveu chega à diretiva que fecha o system", () => {
+    const blocos = blocosDoSistemaDoTurno({
+      promptDoAgente: "Eres Clara.",
+      casosLigados: false,
+      toolIds: [],
+      previewKind: null,
+      idioma: "es",
+      blocoDaVoz: null,
+      textosDaPessoa: ["Eh", "Como"],
+    });
+    expect(blocosNoIdioma(blocos, "es").at(-1)).toBe(diretivaDeIdioma("es", ["Eh", "Como"]));
+    const fonte = readFileSync(join(process.cwd(), "lib/agent-engine/agent/inbound-turn.ts"), "utf8");
+    expect(fonte).toContain("textosDaPessoa: textosDoClienteNoHistorico(openingContext.context.messages, currentInboundText)");
+  });
+
   it("pt-BR: os blocos residentes continuam os mesmos — só a ordem mudou (#4668)", () => {
     const residentes = blocosNoIdioma(BLOCOS_RESIDENTES_PT, "pt-BR");
     expect(residentes).toEqual([
