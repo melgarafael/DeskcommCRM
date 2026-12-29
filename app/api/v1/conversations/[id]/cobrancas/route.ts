@@ -15,7 +15,7 @@ import { adaptadorDeRecebimento } from "@/lib/pagamentos/adaptadores";
 import { cobrancaParaTela } from "@/lib/pagamentos/cobranca";
 import { criarCobranca, hojeNaEmpresa, INSTRUMENTO_PADRAO, MAXIMO_DE_ABERTAS_POR_CONTATO, type MotivoDaRecusaDaCobranca } from "@/lib/pagamentos/cobrar";
 import { contaAtiva } from "@/lib/pagamentos/conta";
-import { entregarCobranca, prepararEntrega, type MotivoDeNaoEnviar } from "@/lib/pagamentos/entregar";
+import { FRASE_DO_IMPEDIMENTO, entregarCobranca, prepararEntrega } from "@/lib/pagamentos/entregar";
 import { AO_PAGAR, VALOR_MAXIMO_CENTS } from "@/lib/pagamentos/vocabulario";
 import { createClient } from "@/lib/supabase/server";
 
@@ -30,18 +30,11 @@ const corpoSchema = z.strictObject({
   /** Ausente = o único negócio aberto do contato; `null` = nenhum. */
   lead_id: z.string().uuid().nullable().optional(),
   ao_pagar: z.enum(AO_PAGAR).optional(),
+  vence_sozinha: z.boolean().optional(),
   documento: z.string().trim().max(20).optional(),
   enviar: z.boolean(),
 });
 
-const FRASE_DO_IMPEDIMENTO: Record<MotivoDeNaoEnviar, string> = {
-  contato_bloqueado: "Este contato pediu para não receber mensagens.",
-  contato_pessoal: "Contato marcado como pessoal.",
-  conversa_de_grupo: "Não dá para cobrar em conversa de grupo.",
-  janela_fechada: "O cliente não escreve há mais de 24 horas, e este canal só aceita modelo aprovado.",
-  canal_desconectado: "O canal desta conversa está desconectado.",
-  numero_de_outro_atendente: "Esta conversa está no número de outra pessoa da equipe.",
-};
 const FRASE_DA_RECUSA: Record<MotivoDaRecusaDaCobranca, string> = {
   sem_conta: "Conecte uma conta em Receber pagamentos para cobrar.",
   conta_nao_abre: "A conta de recebimento precisa ser conectada de novo em Receber pagamentos.",
@@ -51,6 +44,7 @@ const FRASE_DA_RECUSA: Record<MotivoDaRecusaDaCobranca, string> = {
   contato_indisponivel: "Este contato não está mais disponível para cobrança.",
   negocio_invalido: "O negócio escolhido não está mais aberto.",
   limite_de_abertas: "Este contato já tem cobranças abertas demais. Cancele uma antes de criar outra.",
+  limite_do_dia: "Este contato já recebeu cobranças demais nas últimas 24 horas.",
   falta_documento: "Informe o CPF ou CNPJ de quem vai pagar.",
   documento_invalido: "O CPF ou CNPJ não é válido.",
   chave_recusada: "O meio de pagamento recusou a chave da empresa. Peça a quem administra para trocá-la em Receber pagamentos.",
@@ -149,6 +143,7 @@ export async function POST(req: NextRequest, ctx: Contexto) {
       valorCents: d.valor_cents,
       descricao: d.descricao,
       venceEm: d.vence_em,
+      ...(d.vence_sozinha ? { venceSozinha: true } : {}),
       ...(d.ao_pagar ? { aoPagar: d.ao_pagar } : {}),
       documento: d.documento?.replace(/\D/g, "") || null,
       chaveDeIdempotencia: chave,

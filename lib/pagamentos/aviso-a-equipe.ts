@@ -22,15 +22,18 @@ const CANCELADA: Frase = {
   titulo: "Cobrança de {valor} cancelada fora do CRM",
   corpo: "Ela foi apagada no painel do meio de pagamento. O link e o código que o cliente recebeu não valem mais.",
 };
+const DEVOLVIDA: Frase = { titulo: "Dinheiro devolvido: cobrança de {valor}", corpo: "O pagamento voltou para o cliente. O negócio não foi mexido: se a venda acabou, mude-o você." };
+const DEVOLVIDA_EM_PARTE: Frase = { titulo: "Devolvido em parte: {devolvido} de {pago}", corpo: "O meio de pagamento informou a devolução de uma parte. A cobrança continua paga." };
+const VENCEU: Frase = { titulo: "Cobrança de {valor} venceu sem pagamento", corpo: "Ela foi encerrada no meio de pagamento no prazo combinado. Se o cliente ainda quiser pagar, crie outra.", severity: "info" };
 const SEM_MUDANCA: Record<AvisoSemMudanca, Frase> = {
-  devolvido: { titulo: "Dinheiro devolvido: cobrança de {valor}", corpo: "O meio de pagamento informou uma devolução. Confira o negócio deste cliente." },
+  devolvendo: { titulo: "Devolução em andamento: cobrança de {valor}", corpo: "O meio de pagamento informou que o dinheiro está sendo devolvido ao cliente. A cobrança muda quando a devolução terminar." },
   contestada: { titulo: "Pagamento contestado: cobrança de {valor}", corpo: "O cliente contestou o pagamento. Responda pelo painel do meio de pagamento, dentro do prazo dele." },
   situacao_desconhecida: { titulo: "Confira a cobrança de {valor} no meio de pagamento", corpo: "O meio de pagamento informou uma situação que o CRM não conhece. Nada foi mudado aqui." },
 };
 
 const comValores = (frase: Frase, c: Cobranca): Aviso => ({
   ...frase,
-  valores: { valor: formatCents(c.valor_cents, c.moeda), pago: formatCents(c.valor_pago_cents ?? c.valor_cents, c.moeda) },
+  valores: { valor: formatCents(c.valor_cents, c.moeda), pago: formatCents(c.valor_pago_cents ?? c.valor_cents, c.moeda), devolvido: formatCents(c.valor_devolvido_cents ?? 0, c.moeda) },
   teste: c.conta?.mode === "teste",
 });
 
@@ -39,5 +42,8 @@ export function avisoDoEvento(tipo: "pagamento.pago" | "pagamento.a_conferir" | 
   return comValores(c.conferir_motivo ? POR_MOTIVO[c.conferir_motivo] : PAGO, c);
 }
 export const avisoSemMudanca = (aviso: AvisoSemMudanca, c: Cobranca): Aviso => comValores(SEM_MUDANCA[aviso], c);
+/** O que só avisa: nenhum outro consumidor precisa do evento ainda. */
+export const avisoDeDevolucao = (c: Cobranca): Aviso => comValores(c.status === "estornada" ? DEVOLVIDA : DEVOLVIDA_EM_PARTE, c);
+export const avisoDeVencimento = (c: Cobranca): Aviso => comValores(VENCEU, c);
 /** Todas as frases, para a cerca do dicionário. */
-export const FRASES_DOS_AVISOS: readonly Frase[] = [PAGO, CANCELADA, ...Object.values(POR_MOTIVO), ...Object.values(SEM_MUDANCA)];
+export const FRASES_DOS_AVISOS: readonly Frase[] = [PAGO, CANCELADA, DEVOLVIDA, DEVOLVIDA_EM_PARTE, VENCEU, ...Object.values(POR_MOTIVO), ...Object.values(SEM_MUDANCA)];

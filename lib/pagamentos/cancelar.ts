@@ -1,6 +1,7 @@
 /**
  * CANCELAR: primeiro no gateway, depois aqui. Se o cliente pagou no meio do
  * caminho, o dinheiro vence: a linha segue a leitura e nunca fica "Cancelada".
+ * Vencer (`expirada`) é o mesmo caminho, sem pessoa.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -19,8 +20,24 @@ export type ResultadoDoCancelamento =
 export async function cancelarCobranca(
   admin: SupabaseClient,
   cobranca: Cobranca,
-  quem: { userId: string; ator: Actor; requestId: string },
+  quem: { userId: string | null; ator: Actor; requestId: string },
+  fim: "cancelada" | "expirada" = "cancelada",
 ): Promise<ResultadoDoCancelamento> {
+  const r = await encerrarNoGateway(admin, cobranca, quem.requestId);
+  if (!r.ok) return r;
+  const encerrada = await mudarSe(admin, cobranca, { status: fim, cancelada_em: new Date().toISOString(), cancelada_por_user_id: quem.userId });
+  if (encerrada === null) {
+    const relida = (await lerCobranca(admin, cobranca.organization_id, cobranca.id)) ?? cobranca;
+    return relida.status === "cancelada" || relida.status === "expirada" ? { ok: true, cobranca: relida } : { ok: false, motivo: "nao_esta_aberta", cobranca: relida };
+  }
+  await registrarNaLinhaDoTempo(admin, encerrada, "charge_canceled", quem.ator);
+  await auditarCobranca(fim === "expirada" ? "pagamento.cobranca_vencida" : "pagamento.cobranca_cancelada", encerrada, quem, { onde: "crm" });
+  await tocarMensagens(admin, encerrada);
+  return { ok: true, cobranca: encerrada };
+}
+
+/** Só o lado de lá: depois disto ninguém paga pelo link. A linha ainda não mudou. */
+export async function encerrarNoGateway(admin: SupabaseClient, cobranca: Cobranca, requestId: string): Promise<ResultadoDoCancelamento> {
   if (cobranca.status !== "pendente" || cobranca.provedor_ref === null) return { ok: false, motivo: "nao_esta_aberta", cobranca };
   const aberta = await contaDaCobranca(admin, cobranca);
   const instrumento = aberta && instrumentoDaCobranca(aberta, cobranca);
@@ -35,16 +52,8 @@ export async function cancelarCobranca(
     return { ok: false, motivo: e.transitorio ? "gateway_fora" : "gateway_recusou", cobranca };
   }
   if (!r.cancelada) {
-    const { cobranca: relida } = await aplicarLeitura(admin, cobranca, r.lida, quem.requestId);
+    const { cobranca: relida } = await aplicarLeitura(admin, cobranca, r.lida, requestId);
     return { ok: false, motivo: relida.status === "pendente" ? "gateway_recusou" : "nao_esta_aberta", cobranca: relida };
   }
-  const cancelada = await mudarSe(admin, cobranca, { status: "cancelada", cancelada_em: new Date().toISOString(), cancelada_por_user_id: quem.userId });
-  if (cancelada === null) {
-    const relida = (await lerCobranca(admin, cobranca.organization_id, cobranca.id)) ?? cobranca;
-    return relida.status === "cancelada" ? { ok: true, cobranca: relida } : { ok: false, motivo: "nao_esta_aberta", cobranca: relida };
-  }
-  await registrarNaLinhaDoTempo(admin, cancelada, "charge_canceled", quem.ator);
-  await auditarCobranca("pagamento.cobranca_cancelada", cancelada, quem, { onde: "crm" });
-  await tocarMensagens(admin, cancelada);
-  return { ok: true, cobranca: cancelada };
+  return { ok: true, cobranca };
 }

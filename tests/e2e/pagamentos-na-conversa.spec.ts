@@ -196,6 +196,29 @@ test("[P0] conectar, cobrar na conversa, receber e ver o negócio ganho", async 
     await expect(page.getByText("O pagamento chegou depois de a cobrança ter sido encerrada.")).toBeVisible();
     await foto(page, "06-pagamentos-de-clientes");
   });
+
+  await test.step("enviar de novo repete as duas mensagens; marcar como paga apaga o link no gateway", async () => {
+    await page.goto(`/app/inbox?id=${conversa}`);
+    await cobrar(page, "60,00", false);
+    await expect.poll(() => recebidos.length, { timeout: 15_000 }).toBe(6);
+    const cartao = cartoes(page).filter({ hasText: "60,00" });
+    await cartao.getByRole("button", { name: "Enviar de novo" }).click();
+    await expect.poll(() => recebidos.length, { timeout: 15_000 }).toBe(8);
+    expect(recebidos.slice(6)).toEqual(recebidos.slice(4, 6));
+    // A reentrega não desenha outro cartão.
+    await expect(cartoes(page)).toHaveCount(3);
+
+    await cartao.getByRole("button", { name: "Marcar como paga" }).click();
+    const janela = page.getByTestId("baixa-dialog");
+    await janela.getByLabel("Por quê").selectOption("recebido_por_fora");
+    await foto(page, "09-marcar-como-paga");
+    await janela.getByRole("button", { name: "Marcar como paga" }).click();
+    await expect(cartao).toHaveAttribute("data-situacao", "paga");
+    await expect(cartao.getByText("Marcada como paga pela equipe")).toBeVisible();
+    expect([...gateway.cobrancas.values()][2]!.deleted).toBe(true);
+    // Nada foi dito ao cliente.
+    expect(recebidos).toHaveLength(8);
+  });
 });
 
 test.describe("a 390 px", () => {

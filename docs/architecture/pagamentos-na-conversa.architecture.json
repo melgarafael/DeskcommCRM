@@ -2,7 +2,7 @@
   "schema_version": 1,
   "diagram_type": "architecture",
   "meta": {
-    "title": "Pagamentos na conversa (ADR-0009, Entrega 1)",
+    "title": "Pagamentos na conversa (ADR-0009, Entregas 1 e 2)",
     "subtitle": "A empresa cobra o cliente dela, na conta dela. O aviso do gateway só manda reler; quem marca como paga é a leitura. Laço de retorno: a rodada periódica cobre aviso perdido, e o que não bate vai para uma pessoa conferir. Separado da cobrança do revendedor (lib/cobranca): só o transporte do Asaas é comum",
     "output": "pagamentos-na-conversa.html",
     "quality_profile": "standard"
@@ -54,7 +54,7 @@
       "lane": "tela",
       "col": 1,
       "type": "frontend",
-      "label": "Cartão da cobrança na conversa e Análise › Pagamentos de clientes — situação, reenviar, conferir e cancelar"
+      "label": "Cartão da cobrança na conversa e Análise › Pagamentos de clientes — situação, enviar de novo, cancelar e marcar como paga (gerente)"
     },
     {
       "id": "conta",
@@ -89,7 +89,7 @@
       "lane": "servidor",
       "col": 2,
       "type": "service",
-      "label": "cron pagamentos-conferir (rodada.ts) — relê as abertas, adota a que ficou em 'criando', refaz a prontidão: o que cobre aviso perdido"
+      "label": "cron pagamentos-conferir (rodada.ts) — relê as abertas, encerra no gateway as que passaram do prazo combinado, adota a que ficou em 'criando', refaz a prontidão"
     },
     {
       "id": "conferir",
@@ -104,6 +104,13 @@
       "col": 2,
       "type": "service",
       "label": "lib/pagamentos/efeitos.ts — marca o negócio como ganho quando foi pedido e avisa a equipe na Central"
+    },
+    {
+      "id": "baixa",
+      "lane": "servidor",
+      "col": 2,
+      "type": "service",
+      "label": "lib/pagamentos/baixa.ts — a equipe diz que recebeu: apaga o link no gateway antes, guarda quem e por quê, não fala com o cliente"
     },
     {
       "id": "gateways",
@@ -272,6 +279,30 @@
       "from": "cartao",
       "to": "asaas",
       "label": "cancelar: primeiro no gateway"
+    },
+    {
+      "id": "e24",
+      "from": "cartao",
+      "to": "baixa",
+      "label": "marcar como paga; dar como paga a que está a conferir"
+    },
+    {
+      "id": "e25",
+      "from": "baixa",
+      "to": "asaas",
+      "label": "primeiro apaga lá; se já pagou, o dinheiro vence"
+    },
+    {
+      "id": "e26",
+      "from": "baixa",
+      "to": "recebimentos",
+      "label": "compara e troca; auditoria"
+    },
+    {
+      "id": "e27",
+      "from": "cartao",
+      "to": "entrega",
+      "label": "enviar de novo"
     }
   ]
 }

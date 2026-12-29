@@ -33,6 +33,8 @@ import { VALOR_MAXIMO_CENTS, type AoPagar, type OrigemDoRecebimento } from "./vo
 export const INSTRUMENTO_PADRAO = "pix_cobranca";
 /** Aberta = `criando` ou `pendente`. Segura o clique repetido e a conversa que vira cobrança em série. */
 export const MAXIMO_DE_ABERTAS_POR_CONTATO = 5;
+/** Em 24 horas, contando as que já acabaram. */
+export const MAXIMO_POR_CONTATO_NO_DIA = 10;
 export const PRAZO_MAXIMO_EM_DIAS = 365;
 /** Uma criação sem resposta só é dada como perdida depois disto: o gateway pode demorar a listá-la. */
 export const CARENCIA_DO_CRIANDO_MS = 15 * 60_000;
@@ -49,6 +51,8 @@ export interface PedidoDaCobranca {
   descricao: string;
   /** `AAAA-MM-DD`, no fuso da empresa. */
   venceEm: string;
+  /** Encerrar sozinha se não for paga até `venceEm`. */
+  venceSozinha?: boolean;
   /** Ausente: fecha o negócio; na conta de teste, só registra. */
   aoPagar?: AoPagar;
   documento: string | null;
@@ -68,6 +72,7 @@ export type MotivoDaRecusaDaCobranca =
   | "contato_indisponivel"
   | "negocio_invalido"
   | "limite_de_abertas"
+  | "limite_do_dia"
   | "falta_documento"
   | "documento_invalido"
   | "chave_recusada"
@@ -169,6 +174,15 @@ export async function criarCobranca(admin: SupabaseClient, p: PedidoDaCobranca):
     .in("status", ["criando", "pendente"]);
   if (erroDaConta) throw new FalhaDaCobranca("cobranças abertas ilegíveis", erroDaConta.code);
   if ((count ?? 0) >= MAXIMO_DE_ABERTAS_POR_CONTATO) return { ok: false, motivo: "limite_de_abertas" };
+  const { count: doDia, error: erroDoDia } = await admin
+    .from(TABELA_DE_COBRANCAS)
+    .select("id", { count: "exact", head: true })
+    .eq("organization_id", p.organizationId)
+    .eq("contact_id", p.contactId)
+    .not("provedor_ref", "is", null)
+    .gte("created_at", new Date(Date.now() - 86_400_000).toISOString());
+  if (erroDoDia) throw new FalhaDaCobranca("cobranças do dia ilegíveis", erroDoDia.code);
+  if ((doDia ?? 0) >= MAXIMO_POR_CONTATO_NO_DIA) return { ok: false, motivo: "limite_do_dia" };
 
   const pagador = { contatoRef: p.contactId, nome: contato.name?.trim() || contato.display_name?.trim() || "Cliente", documento: p.documento };
   try {
@@ -196,6 +210,7 @@ export async function criarCobranca(admin: SupabaseClient, p: PedidoDaCobranca):
       status: "criando",
       descricao: p.descricao,
       vence_em: p.venceEm,
+      ...(p.venceSozinha ? { valida_ate: p.venceEm } : {}),
       origem: p.origem,
       criado_por_user_id: p.criadoPorUserId,
       chave_de_idempotencia: p.chaveDeIdempotencia,

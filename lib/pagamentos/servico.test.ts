@@ -16,16 +16,19 @@ vi.mock("@/lib/audit", () => ({ audit: async (a: (typeof h.auditorias)[number]) 
 vi.mock("@/lib/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock("./confirmar", () => ({ moverParaGanho: async (_: unknown, r: { lead_id: string | null }) => (h.ganhos.push(String(r.lead_id)), { moveu: true }) }));
 vi.mock("@/lib/leads/activity-emitter", () => ({ emitLeadActivity: async (_: unknown, a: (typeof h.atividades)[number]) => (h.atividades.push(a), { ok: true }) }));
-vi.mock("./avisos", () => ({ avisarSobreCobranca: async (_: unknown, _o: string, _i: string, a: { titulo: string }) => void h.avisos.push(a) }));
-vi.mock("./conta", () => ({ contaAtiva: async () => CONTA.linha, contaPorId: async () => CONTA.linha, abrirConta: () => CONTA }));
+vi.mock("./avisos", () => ({ avisarSobreConta: async () => {}, avisarSobreCobranca: async (_: unknown, _o: string, _i: string, a: { titulo: string }) => void h.avisos.push(a) }));
+vi.mock("./conta", () => ({ contaAtiva: async () => CONTA.linha, contaPorId: async () => CONTA.linha, abrirConta: () => CONTA, contasEmUso: async () => [CONTA.linha], conferirConta: async () => ({ lida: false }), aposentarAviso: async () => false, nomeDaConta: () => "Conta" }));
+vi.mock("@/lib/instalacao/modulos", () => ({ moduloLigado: async () => true }));
 
 import { ErroDoProvedor } from "@/lib/erro-do-provedor";
 
+import { darBaixa } from "./baixa";
 import { cancelarCobranca } from "./cancelar";
 import type { Cobranca } from "./cobranca";
 import { criarCobranca, prazoValido, resolverCriando, CARENCIA_DO_CRIANDO_MS, type PedidoDaCobranca } from "./cobrar";
 import { conferirCobranca } from "./conferir";
 import type { ContaAberta } from "./conta";
+import { rodadaDePagamentos } from "./rodada";
 
 const ORG = "org-1";
 const PIX = "000201PIX";
@@ -58,7 +61,7 @@ const instrumento = {
     return { cancelada: true };
   },
 } as unknown as Instrumento;
-const CONTA = { linha: { id: "conta-1", provider: "asaas", mode: "producao" }, adaptador: { instrumentos: { pix_cobranca: instrumento } }, ctx: {} } as unknown as ContaAberta;
+const CONTA = { linha: { id: "conta-1", organization_id: "org-1", provider: "asaas", mode: "producao", is_active: true, prontidao: null, prontidao_em: new Date().toISOString() }, adaptador: { instrumentos: { pix_cobranca: instrumento } }, ctx: {} } as unknown as ContaAberta;
 
 let banco: ReturnType<typeof tabelasEmMemoria>;
 const admin = () => banco.cliente as unknown as SupabaseClient;
@@ -91,7 +94,7 @@ beforeEach(() => {
     const q = inserir(nome);
     if (nome === "pagamento_recebimentos") {
       const original = q.insert;
-      q.insert = (v) => original({ valor_pago_cents: null, provedor_ref: null, pago_em: null, external_id: null, conferida_em: null, conferir_motivo: null, conta: { mode: "producao" }, ...v });
+      q.insert = (v) => original({ valor_pago_cents: null, valor_devolvido_cents: null, valida_ate: null, provedor_ref: null, pago_em: null, external_id: null, conferida_em: null, conferir_motivo: null, conta: { mode: "producao" }, ...v });
     }
     return q;
   };
@@ -194,14 +197,25 @@ describe("conferir", () => {
     expect(linhas()[0]!.status).toBe("pendente");
   });
 
-  it("estorno só avisa: a linha paga continua paga", async () => {
+  it("devolvida: muda a situação, avisa uma vez e não mexe no negócio", async () => {
     const c = await criada();
     noGateway("paga", 15_000);
     await conferirCobranca(admin(), c, CONTA, "r");
-    noGateway("estornada", 15_000);
+    la.set("pay_1", { ...la.get("pay_1")!, situacao: "estornada", estornadoCents: 15_000 });
     await conferirCobranca(admin(), { ...linhas()[0]! }, CONTA, "r");
-    expect(linhas()[0]!.status).toBe("paga");
+    await conferirCobranca(admin(), { ...linhas()[0]! }, CONTA, "r");
+    expect(linhas()[0]).toMatchObject({ status: "estornada", valor_devolvido_cents: 15_000 });
     expect(h.avisos.map((a) => a.titulo)).toEqual([expect.stringContaining("devolvido")]);
+    expect(h.ganhos).toEqual(["lead-1"]);
+  });
+
+  it("paga e já devolvida em parte na mesma leitura: conta as duas coisas", async () => {
+    const c = await criada();
+    la.set("pay_1", { ...la.get("pay_1")!, situacao: "paga", pagoCents: 15_000, pagamentos: ["pay_1"], estornadoCents: 5_000 });
+    await conferirCobranca(admin(), c, CONTA, "r");
+    expect(linhas()[0]).toMatchObject({ status: "paga", valor_pago_cents: 15_000, valor_devolvido_cents: 5_000 });
+    expect(eventos()).toEqual(["pagamento.pago"]);
+    expect(h.avisos).toHaveLength(1);
   });
 });
 
@@ -231,6 +245,64 @@ describe("cancelar", () => {
     expect(linhas()[0]).toMatchObject({ status: "a_conferir", conferir_motivo: "fora_do_prazo" });
     expect(h.ganhos).toEqual([]);
     expect(eventos()).toEqual(["pagamento.a_conferir"]);
+  });
+});
+
+describe("baixa à mão", () => {
+  const quem = { userId: "gerente", ator: { type: "user", id: "gerente" } as const, requestId: "r" };
+
+  it("na aberta, apaga no gateway antes e segue o combinado com o negócio", async () => {
+    await criarCobranca(admin(), pedido({ leadId: "lead-1" }));
+    expect(await darBaixa(admin(), { ...linhas()[0]! }, "recebido_por_fora", quem)).toMatchObject({ ok: true });
+    expect(la.get("pay_1")!.situacao).toBe("cancelada");
+    expect(linhas()[0]).toMatchObject({ status: "paga", prova: "baixa_manual", baixa_motivo: "recebido_por_fora", baixado_por_user_id: "gerente", valor_pago_cents: 15_000 });
+    expect(h.ganhos).toEqual(["lead-1"]);
+    // Nada ao cliente nem aviso à equipe do que ela mesma fez.
+    expect(eventos()).toEqual([]);
+    // E se o cliente pagar o código que já tinha, é dinheiro em dobro, contado uma vez.
+    noGateway("paga", 15_000);
+    await conferirCobranca(admin(), { ...linhas()[0]! }, CONTA, "r");
+    await conferirCobranca(admin(), { ...linhas()[0]! }, CONTA, "r");
+    expect(linhas()[0]).toMatchObject({ status: "paga", conferir_motivo: "em_dobro", external_id: "pay_1" });
+    expect(eventos()).toEqual(["pagamento.a_conferir"]);
+  });
+
+  it("gateway fora: a cobrança continua aberta", async () => {
+    await criarCobranca(admin(), pedido({ leadId: null }));
+    aoCancelar = () => { throw new ErroDoProvedor(503, "fora", true); };
+    expect(await darBaixa(admin(), { ...linhas()[0]! }, "recebido_por_fora", quem)).toMatchObject({ ok: false, motivo: "gateway_fora" });
+    expect(linhas()[0]!.status).toBe("pendente");
+  });
+
+  it("aceita o que chegou a menos, e não aceita cobrança encerrada", async () => {
+    await criarCobranca(admin(), pedido({ leadId: "lead-1" }));
+    noGateway("paga", 10_000);
+    await conferirCobranca(admin(), { ...linhas()[0]! }, CONTA, "r");
+    expect(await darBaixa(admin(), { ...linhas()[0]! }, "combinado_com_cliente", quem)).toMatchObject({ ok: true });
+    expect(linhas()[0]).toMatchObject({ status: "paga", valor_pago_cents: 10_000, external_id: "pay_1" });
+    linhas()[0]!.status = "cancelada";
+    expect(await darBaixa(admin(), { ...linhas()[0]! }, "recebido_por_fora", quem)).toMatchObject({ ok: false, motivo: "nao_esta_aberta" });
+  });
+});
+
+describe("vencer sozinha", () => {
+  it("só depois do dia, e só a que pediu: apaga no gateway e avisa", async () => {
+    await criarCobranca(admin(), pedido({ leadId: null, venceSozinha: true }));
+    expect(linhas()[0]!.valida_ate).toBe(hoje());
+    expect((await rodadaDePagamentos(admin(), "r")).vencidas).toBe(0);
+    linhas()[0]!.valida_ate = "2020-01-01";
+    expect((await rodadaDePagamentos(admin(), "r")).vencidas).toBe(1);
+    expect(la.get("pay_1")!.situacao).toBe("cancelada");
+    expect(linhas()[0]!.status).toBe("expirada");
+    expect(h.avisos).toHaveLength(1);
+  });
+
+  it("paga na última hora: vale o dinheiro", async () => {
+    await criarCobranca(admin(), pedido({ leadId: null, venceSozinha: true }));
+    linhas()[0]!.valida_ate = "2020-01-01";
+    noGateway("paga", 15_000);
+    expect((await rodadaDePagamentos(admin(), "r")).vencidas).toBe(0);
+    expect(linhas()[0]!.status).toBe("paga");
   });
 });
 

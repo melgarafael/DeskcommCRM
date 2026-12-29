@@ -9,12 +9,12 @@ import { ErroDoProvedor } from "@/lib/erro-do-provedor";
 import { logger } from "@/lib/logger";
 
 import type { CobrancaLida, Instrumento } from "./adaptadores/porta";
-import { avisoSemMudanca } from "./aviso-a-equipe";
+import { avisoDeDevolucao, avisoSemMudanca } from "./aviso-a-equipe";
 import { avisarSobreCobranca } from "./avisos";
 import { TABELA_DE_COBRANCAS, FalhaDaCobranca, lerCobranca, mudarSe, type Cobranca } from "./cobranca";
 import { moverParaGanho } from "./confirmar";
 import { abrirConta, contaPorId, type ContaAberta } from "./conta";
-import { decidirDesfecho } from "./desfecho";
+import { PREFIXO_DA_BAIXA, decidirDesfecho } from "./desfecho";
 import { auditarCobranca, emitirEvento, registrarNaLinhaDoTempo, tocarMensagens } from "./efeitos";
 
 const ATOR = { type: "webhook_source", id: "pagamentos" } as const;
@@ -47,6 +47,11 @@ async function carimbarConferencia(admin: SupabaseClient, c: Cobranca): Promise<
 
 export async function aplicarLeitura(admin: SupabaseClient, antes: Cobranca, lida: CobrancaLida, requestId: string): Promise<{ mudou: boolean; cobranca: Cobranca }> {
   const desfecho = decidirDesfecho(antes, lida);
+  if (desfecho.tipo === "devolveu_parte") {
+    const depois = await mudarSe(admin, antes, { valor_devolvido_cents: desfecho.devolvidoCents, conferida_em: new Date().toISOString() });
+    if (depois) await contarDevolucao(admin, depois, requestId);
+    return { mudou: depois !== null, cobranca: depois ?? antes };
+  }
   if (desfecho.tipo !== "muda") {
     await carimbarConferencia(admin, antes);
     if (desfecho.tipo === "avisa") await avisarSobreCobranca(admin, antes.organization_id, antes.id, avisoSemMudanca(desfecho.aviso, antes));
@@ -55,6 +60,7 @@ export async function aplicarLeitura(admin: SupabaseClient, antes: Cobranca, lid
 
   const agora = new Date().toISOString();
   const entrou = desfecho.status !== "cancelada";
+  const pagamento = lida.pagamentos[0] ?? lida.provedorRef;
   const depois = await mudarSe(admin, antes, {
     status: desfecho.status,
     conferir_motivo: desfecho.motivo,
@@ -63,8 +69,9 @@ export async function aplicarLeitura(admin: SupabaseClient, antes: Cobranca, lid
       ? {
           pago_em: antes.pago_em ?? agora,
           valor_pago_cents: lida.pagoCents,
-          external_id: antes.external_id ?? lida.pagamentos[0] ?? lida.provedorRef,
+          external_id: antes.external_id && !antes.external_id.startsWith(PREFIXO_DA_BAIXA) ? antes.external_id : pagamento,
           prova: "conferido_no_gateway",
+          ...(desfecho.status === "estornada" ? { valor_devolvido_cents: lida.estornadoCents } : {}),
         }
       : { cancelada_em: agora }),
   });
@@ -73,6 +80,10 @@ export async function aplicarLeitura(admin: SupabaseClient, antes: Cobranca, lid
     return { mudou: false, cobranca: (await lerCobranca(admin, antes.organization_id, antes.id)) ?? antes };
   }
 
+  if (desfecho.status === "estornada") {
+    await contarDevolucao(admin, depois, requestId);
+    return { mudou: true, cobranca: depois };
+  }
   const movido = desfecho.efeitos && depois.ao_pagar === "ganhar_negocio" ? await moverParaGanho(admin, depois) : undefined;
   const sistema = { userId: null, requestId };
   if (desfecho.status === "cancelada") {
@@ -89,7 +100,17 @@ export async function aplicarLeitura(admin: SupabaseClient, antes: Cobranca, lid
     await emitirEvento(admin, "pagamento.a_conferir", depois);
   }
   await tocarMensagens(admin, depois);
+  // Pago e já devolvido em parte na mesma leitura: a segunda volta só vê a devolução.
+  if (lida.estornadoCents > 0) return { mudou: true, cobranca: (await aplicarLeitura(admin, depois, lida, requestId)).cobranca };
   return { mudou: true, cobranca: depois };
+}
+
+/** Não reabre o negócio: quem sabe se a venda acabou é a equipe. */
+async function contarDevolucao(admin: SupabaseClient, c: Cobranca, requestId: string): Promise<void> {
+  await registrarNaLinhaDoTempo(admin, c, "charge_refunded", ATOR);
+  await auditarCobranca("pagamento.devolvido", c, { userId: null, requestId });
+  await avisarSobreCobranca(admin, c.organization_id, c.id, avisoDeDevolucao(c));
+  await tocarMensagens(admin, c);
 }
 
 export async function conferirCobranca(

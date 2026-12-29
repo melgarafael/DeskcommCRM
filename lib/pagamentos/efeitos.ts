@@ -68,17 +68,24 @@ export async function emitirEvento(admin: SupabaseClient, tipo: EventoDoPagament
 
 const FRASE: Partial<Record<ActivityType, (c: Cobranca) => string>> = {
   charge_created: (c) => `Cobrança de ${formatCents(c.valor_cents, c.moeda)} criada no ${nomeDoGateway(c)}`,
-  payment_confirmed: (c) => `Pagamento conferido no ${nomeDoGateway(c)} — ${formatCents(c.valor_pago_cents ?? c.valor_cents, c.moeda)}`,
+  payment_confirmed: (c) =>
+    c.prova === "baixa_manual"
+      ? `Cobrança de ${formatCents(c.valor_cents, c.moeda)} marcada como paga pela equipe`
+      : `Pagamento conferido no ${nomeDoGateway(c)} — ${formatCents(c.valor_pago_cents ?? c.valor_cents, c.moeda)}`,
   charge_to_check: (c) =>
     `Recebido ${formatCents(c.valor_pago_cents ?? 0, c.moeda)} de uma cobrança de ${formatCents(c.valor_cents, c.moeda)}: alguém precisa conferir`,
-  charge_canceled: (c) => `Cobrança de ${formatCents(c.valor_cents, c.moeda)} cancelada`,
+  charge_canceled: (c) => `Cobrança de ${formatCents(c.valor_cents, c.moeda)} ${c.status === "expirada" ? "venceu sem pagamento" : "cancelada"}`,
+  charge_refunded: (c) =>
+    c.status === "estornada"
+      ? `Pagamento de ${formatCents(c.valor_pago_cents ?? c.valor_cents, c.moeda)} devolvido ao cliente`
+      : `${formatCents(c.valor_devolvido_cents ?? 0, c.moeda)} devolvidos ao cliente`,
 };
 
 /** Sem negócio não há linha do tempo: o histórico fica em Pagamentos de clientes. Nunca leva link, código ou descrição. */
 export async function registrarNaLinhaDoTempo(
   admin: SupabaseClient,
   c: Cobranca,
-  type: "charge_created" | "payment_confirmed" | "charge_to_check" | "charge_canceled",
+  type: "charge_created" | "payment_confirmed" | "charge_to_check" | "charge_canceled" | "charge_refunded",
   actor: Actor,
   movido?: VereditoDoMovimento,
 ): Promise<void> {
@@ -127,6 +134,7 @@ export async function auditarCobranca(
       provedor: c.provedor,
       valor_cents: c.valor_cents,
       valor_pago_cents: c.valor_pago_cents,
+      ...(c.valor_devolvido_cents === null ? {} : { valor_devolvido_cents: c.valor_devolvido_cents }),
       moeda: c.moeda,
       situacao: c.status,
       motivo: c.conferir_motivo,

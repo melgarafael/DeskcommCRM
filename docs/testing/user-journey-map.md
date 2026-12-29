@@ -5101,7 +5101,7 @@ aplicou o baseline novo sobre um banco da versão anterior com dados.
 
 ## J84 — Cobrar o cliente na conversa: conectar o Asaas, cobrar, receber `[P0]` (2026-12-29)
 
-ADR-0009, Entrega 1. Telas: Configurações › Receber pagamentos, a conversa e Análise › Pagamentos de clientes. Spec:
+ADR-0009, Entregas 1 e 2. Telas: Configurações › Receber pagamentos, a conversa e Análise › Pagamentos de clientes. Spec:
 `tests/e2e/pagamentos-na-conversa.spec.ts`, com o Asaas e o WhatsApp trocados por receptores HTTP locais.
 
 | Caso | O quê | Prioridade | Esperado |
@@ -5112,4 +5112,5 @@ ADR-0009, Entrega 1. Telas: Configurações › Receber pagamentos, a conversa e
 | J84.4 | Aviso com segredo errado, e aviso certo sem pagamento | P0 | A cobrança continua aguardando nos dois |
 | J84.5 | O cliente paga | P0 | O cartão vira Paga sem recarregar a tela, e o negócio fica ganho |
 | J84.6 | Cancelar, e o cliente pagar mesmo assim | P1 | Cancelada nos dois lados; o pagamento vai para A conferir e não fecha negócio |
+| J84.8 | Enviar de novo, e marcar como paga à mão | P1 | As mesmas duas mensagens, sem outro cartão; o link deixa de valer no Asaas e nada vai ao cliente |
 | J84.7 | As telas em 390 px | P1 | Nada rola para o lado; o item Cobrar tem 44 px de altura |

@@ -111058,3 +111058,39 @@ comment on column public.calendar_event_types.reminder_email_enabled is
   'true = quando o lembrete não pode sair por mensagem (sem canal que envie, ou contato sem telefone), o cron agenda-reminder o manda ao e-mail do contato, com o mesmo texto. Desligado de fábrica (migration 9800).';
 
 notify pgrst, 'reload schema';
+
+-- ---- o depois da cobrança na conversa (migration 9831, ADR-0009 Entrega 2) ----
+
+alter table public.pagamento_recebimentos
+  add column if not exists valida_ate date,
+  add column if not exists valor_devolvido_cents bigint,
+  add column if not exists baixa_motivo text,
+  add column if not exists baixado_por_user_id uuid;
+
+do $depois_da_cobranca$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'pagamento_recebimentos_baixador_fk') then
+    alter table public.pagamento_recebimentos add constraint pagamento_recebimentos_baixador_fk
+      foreign key (baixado_por_user_id) references auth.users(id) on delete set null;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'pagamento_recebimentos_baixa_motivo_check') then
+    alter table public.pagamento_recebimentos add constraint pagamento_recebimentos_baixa_motivo_check
+      check (baixa_motivo = any (array['recebido_por_fora', 'conferido_na_conta', 'combinado_com_cliente']::text[]));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'pagamento_recebimentos_devolvido_check') then
+    alter table public.pagamento_recebimentos add constraint pagamento_recebimentos_devolvido_check
+      check (valor_devolvido_cents is null or valor_devolvido_cents >= 0);
+  end if;
+end
+$depois_da_cobranca$;
+
+create index if not exists pagamento_recebimentos_vencidas_idx
+  on public.pagamento_recebimentos (gateway_id, conferida_em nulls first)
+  where gateway_id is not null and status = 'expirada';
+
+comment on column public.pagamento_recebimentos.valida_ate is
+  'Último dia em que a cobrança aceita pagamento, no fuso da empresa. Nulo = não vence sozinha. `expirada` só depois de apagada no gateway.';
+comment on column public.pagamento_recebimentos.baixa_motivo is
+  'Por que uma pessoa deu a cobrança como paga à mão (prova = baixa_manual). Código fechado: texto livre guardaria dado do cliente.';
+
+notify pgrst, 'reload schema';

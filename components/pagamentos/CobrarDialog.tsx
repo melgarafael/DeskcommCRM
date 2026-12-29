@@ -8,6 +8,7 @@ import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
+import { CheckboxField } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -86,6 +87,7 @@ function Formulario({ conversationId, preparo, onClose }: { conversationId: stri
   // Com mais de um negócio a pessoa escolhe: adivinhar fecharia o errado.
   const [negocio, setNegocio] = useState(negocios.length === 1 ? negocios[0]!.id : "");
   const [aoPagar, setAoPagar] = useState<AoPagar>(preparo.teste ? "so_registrar" : "ganhar_negocio");
+  const [venceSozinha, setVenceSozinha] = useState(false);
   const [documento, setDocumento] = useState("");
   const [pedeDocumento, setPedeDocumento] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
@@ -111,6 +113,7 @@ function Formulario({ conversationId, preparo, onClose }: { conversationId: stri
           valor_cents: cents,
           descricao: descricao.trim(),
           vence_em: venceEm,
+          vence_sozinha: venceSozinha,
           lead_id: negocio || null,
           ao_pagar: negocio ? aoPagar : "so_registrar",
           ...(documento.trim() ? { documento: documento.trim() } : {}),
@@ -181,6 +184,12 @@ function Formulario({ conversationId, preparo, onClose }: { conversationId: stri
       <Field label={t("Descrição")} description={t("O cliente lê esta frase.")}>
         <Input id="cobrar-descricao" maxLength={200} value={descricao} onChange={(e) => setDescricao(e.target.value)} />
       </Field>
+      <CheckboxField
+        id="cobrar-vence-sozinha"
+        checked={venceSozinha}
+        onChange={(e) => setVenceSozinha(e.target.checked)}
+        label={t("Encerrar sozinha se não for paga até esse dia")}
+      />
       {pedeDocumento && (
         <Field label={t("CPF ou CNPJ de quem vai pagar")} description={t("O meio de pagamento exige. Não fica guardado aqui.")}>
           <Input id="cobrar-documento" inputMode="numeric" autoComplete="off" maxLength={20} value={documento} onChange={(e) => setDocumento(e.target.value)} />

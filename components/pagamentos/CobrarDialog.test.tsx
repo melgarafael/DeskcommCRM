@@ -39,7 +39,7 @@ it("cobra uma vez mesmo com dois cliques, e o único negócio vai junto", async 
   fireEvent.click(botao);
   await waitFor(() => expect(onClose).toHaveBeenCalled());
   expect(h.post).toHaveBeenCalledTimes(1);
-  expect(pedido(0)[1]).toEqual({ valor_cents: 15_000, descricao: "Consulta", vence_em: "2026-12-29", lead_id: "n1", ao_pagar: "ganhar_negocio", enviar: true });
+  expect(pedido(0)[1]).toEqual({ valor_cents: 15_000, descricao: "Consulta", vence_em: "2026-12-29", vence_sozinha: false, lead_id: "n1", ao_pagar: "ganhar_negocio", enviar: true });
 });
 
 it("rede caiu: a tentativa seguinte leva a MESMA chave; recusa definitiva pede chave nova e o CPF", async () => {

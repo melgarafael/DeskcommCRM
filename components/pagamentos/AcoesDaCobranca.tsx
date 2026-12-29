@@ -15,22 +15,33 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Field } from "@/components/ui/field";
+import { NativeSelect } from "@/components/ui/native-select";
 import { useActiveOrg } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { copyToClipboard } from "@/lib/clipboard";
+import { MOTIVOS_DE_BAIXA, type MotivoDeBaixa } from "@/lib/pagamentos/vocabulario";
 import { Copy } from "@/lib/ui/icons";
+import { randomId } from "@/lib/random-id";
 
-import type { CobrancaDaTela } from "./situacao";
+import { ROTULO_DA_BAIXA, type CobrancaDaTela } from "./situacao";
 
-/** Copiar link, copiar código e cancelar: os mesmos três botões no cartão e na lista. */
+/** O que dá para fazer com uma cobrança: os mesmos botões no cartão e na lista. */
 export function AcoesDaCobranca({ cobranca }: { cobranca: CobrancaDaTela }) {
   const t = useT();
   const consultas = useQueryClient();
   const org = useActiveOrg();
   const [confirmando, setConfirmando] = useState(false);
-  const podeCancelar = cobranca.cancelavel && org !== null && ROLE_RANK[org.role] >= ROLE_RANK.agent;
+  const [dandoBaixa, setDandoBaixa] = useState(false);
+  const [motivo, setMotivo] = useState<MotivoDeBaixa>("recebido_por_fora");
+  const papel = org === null ? 0 : ROLE_RANK[org.role];
+  const podeCancelar = cobranca.cancelavel && papel >= ROLE_RANK.agent;
+  const podeReenviar = cobranca.reenviavel && papel >= ROLE_RANK.agent;
+  const podeDarBaixa = cobranca.aceita_baixa && papel >= ROLE_RANK.manager;
+  const rotuloDaBaixa = cobranca.status === "a_conferir" ? t("Dar como paga") : t("Marcar como paga");
 
   const cancelar = useMutation({
     mutationFn: () => apiClient.post(`/api/v1/pagamentos/cobrancas/${cobranca.id}/cancelar`, {}),
@@ -43,13 +54,29 @@ export function AcoesDaCobranca({ cobranca }: { cobranca: CobrancaDaTela }) {
     },
   });
 
+  const reenviar = useMutation({
+    mutationFn: () => apiClient.post(`/api/v1/pagamentos/cobrancas/${cobranca.id}/reenviar`, {}, { idempotencyKey: randomId() }),
+    onSuccess: () => toast.success(t("Cobrança enviada de novo.")),
+    onError: showApiError,
+    onSettled: () => void consultas.invalidateQueries({ queryKey: ["cobrancas"] }),
+  });
+  const baixa = useMutation({
+    mutationFn: () => apiClient.post(`/api/v1/pagamentos/cobrancas/${cobranca.id}/baixa`, { motivo }),
+    onSuccess: () => toast.success(t("Cobrança marcada como paga.")),
+    onError: showApiError,
+    onSettled: () => {
+      setDandoBaixa(false);
+      void consultas.invalidateQueries({ queryKey: ["cobrancas"] });
+    },
+  });
+
   async function copiar(texto: string) {
     if (await copyToClipboard(texto)) toast.success(t("Copiado."));
     else toast.error(t("Não consegui copiar. Selecione o texto e copie à mão."));
   }
 
   const { link_url: link, pix_copia_e_cola: codigo } = cobranca;
-  if (!link && !codigo && !podeCancelar) return null;
+  if (!link && !codigo && !podeCancelar && !podeReenviar && !podeDarBaixa) return null;
   return (
     <div className="flex flex-wrap items-center gap-2">
       {link && (
@@ -60,6 +87,16 @@ export function AcoesDaCobranca({ cobranca }: { cobranca: CobrancaDaTela }) {
       {codigo && (
         <Button type="button" size="sm" variant="outline" className="pointer-coarse:min-h-11" onClick={() => void copiar(codigo)}>
           <Copy size={14} aria-hidden /> {t("Copiar código Pix")}
+        </Button>
+      )}
+      {podeReenviar && (
+        <Button type="button" size="sm" variant="outline" className="pointer-coarse:min-h-11" disabled={reenviar.isPending} onClick={() => reenviar.mutate()}>
+          {reenviar.isPending ? t("Enviando…") : t("Enviar de novo")}
+        </Button>
+      )}
+      {podeDarBaixa && (
+        <Button type="button" size="sm" variant="ghost" className="pointer-coarse:min-h-11" onClick={() => setDandoBaixa(true)}>
+          {rotuloDaBaixa}
         </Button>
       )}
       {podeCancelar && (
@@ -83,6 +120,30 @@ export function AcoesDaCobranca({ cobranca }: { cobranca: CobrancaDaTela }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <Dialog open={dandoBaixa} onOpenChange={(aberto) => !baixa.isPending && setDandoBaixa(aberto)}>
+        <DialogContent data-testid="baixa-dialog">
+          <DialogHeader>
+            <DialogTitle>{rotuloDaBaixa}</DialogTitle>
+            <DialogDescription>
+              {cobranca.status === "a_conferir"
+                ? t("O dinheiro que chegou passa a valer como pagamento desta cobrança.")
+                : t("Use quando o cliente pagou de outro jeito. O link desta cobrança deixa de valer.")}{" "}
+              {cobranca.ao_pagar === "ganhar_negocio" && cobranca.lead_id !== null ? t("O negócio é marcado como ganho.") : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <Field label={t("Por quê")}>
+            <NativeSelect id={`baixa-${cobranca.id}`} value={motivo} onChange={(e) => setMotivo(e.target.value as MotivoDeBaixa)}>
+              {MOTIVOS_DE_BAIXA.map((m) => (
+                <option key={m} value={m}>{t(ROTULO_DA_BAIXA[m])}</option>
+              ))}
+            </NativeSelect>
+          </Field>
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={baixa.isPending} onClick={() => setDandoBaixa(false)}>{t("Voltar")}</Button>
+            <Button type="button" disabled={baixa.isPending} onClick={() => baixa.mutate()}>{baixa.isPending ? t("Salvando…") : rotuloDaBaixa}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

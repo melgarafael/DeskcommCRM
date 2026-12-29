@@ -13043,6 +13043,8 @@ export type Database = {
         Row: {
           ao_pagar: string;
           aviso_token_hash: string;
+          baixa_motivo: string | null;
+          baixado_por_user_id: string | null;
           cancelada_em: string | null;
           cancelada_por_user_id: string | null;
           chave_de_idempotencia: string | null;
@@ -13071,7 +13073,9 @@ export type Database = {
           referencia: string | null;
           status: string;
           updated_at: string;
+          valida_ate: string | null;
           valor_cents: number;
+          valor_devolvido_cents: number | null;
           valor_pago_cents: number | null;
           vence_em: string | null;
         };
@@ -13079,6 +13083,8 @@ export type Database = {
         Insert: {
           ao_pagar?: string;
           aviso_token_hash: string;
+          baixa_motivo?: string | null;
+          baixado_por_user_id?: string | null;
           cancelada_em?: string | null;
           cancelada_por_user_id?: string | null;
           chave_de_idempotencia?: string | null;
@@ -13107,13 +13113,17 @@ export type Database = {
           referencia?: string | null;
           status?: string;
           updated_at?: string;
+          valida_ate?: string | null;
           valor_cents: number;
+          valor_devolvido_cents?: number | null;
           valor_pago_cents?: number | null;
           vence_em?: string | null;
         };
         Update: {
           ao_pagar?: string;
           aviso_token_hash?: string;
+          baixa_motivo?: string | null;
+          baixado_por_user_id?: string | null;
           cancelada_em?: string | null;
           cancelada_por_user_id?: string | null;
           chave_de_idempotencia?: string | null;
@@ -13142,7 +13152,9 @@ export type Database = {
           referencia?: string | null;
           status?: string;
           updated_at?: string;
+          valida_ate?: string | null;
           valor_cents?: number;
+          valor_devolvido_cents?: number | null;
           valor_pago_cents?: number | null;
           vence_em?: string | null;
         };

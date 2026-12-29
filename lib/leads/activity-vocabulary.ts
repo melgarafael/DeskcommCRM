@@ -202,6 +202,7 @@ export type ActivityType =
   | "charge_created"
   | "charge_to_check"
   | "charge_canceled"
+  | "charge_refunded"
   /**
    * A TAREFA COMBINADA, na linha do tempo do negócio (migration 0210).
    *
@@ -445,6 +446,7 @@ export const ACTIVITY_LABELS: Record<ActivityType, string> = {
   charge_created: "Cobrança criada",
   charge_to_check: "Pagamento a conferir",
   charge_canceled: "Cobrança cancelada",
+  charge_refunded: "Pagamento devolvido",
   task_created: "Tarefa combinada",
   task_completed: "Tarefa concluída",
   task_attached: "Tarefa anexada à pendente",

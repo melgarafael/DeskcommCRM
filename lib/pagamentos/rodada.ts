@@ -1,7 +1,7 @@
 /**
  * A CONFERÊNCIA PERIÓDICA (desenho §8.4): o que garante que um pagamento é visto
- * mesmo sem aviso nenhum. Resolve a criação sem resposta, relê o que está aberto
- * e as canceladas recentes (cancelar não prova que o código já enviado morreu),
+ * mesmo sem aviso nenhum. Resolve a criação sem resposta, encerra o que passou do
+ * prazo, relê o que está aberto e as encerradas recentes (cancelar não prova que o código já enviado morreu),
  * refaz o retrato da conta e tira do gateway o aviso de conta aposentada.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -9,9 +9,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
 
-import { avisarSobreConta } from "./avisos";
+import { avisoDeVencimento } from "./aviso-a-equipe";
+import { avisarSobreCobranca, avisarSobreConta } from "./avisos";
+import { cancelarCobranca } from "./cancelar";
 import { COLUNAS_DA_COBRANCA, TABELA_DE_COBRANCAS, FalhaDaCobranca, type Cobranca } from "./cobranca";
-import { CARENCIA_PARA_ADOTAR_MS, resolverCriando } from "./cobrar";
+import { CARENCIA_PARA_ADOTAR_MS, hojeNaEmpresa, resolverCriando } from "./cobrar";
 import { conferirCobranca } from "./conferir";
 import { abrirConta, aposentarAviso, conferirConta, contasEmUso, nomeDaConta, type LinhaDaConta, type Prontidao } from "./conta";
 
@@ -26,7 +28,7 @@ const IDADE_DA_PRONTIDAO_MS = 6 * HORA;
 
 /** Quem acabou de receber a cobrança paga logo; a velha pode esperar. */
 export function intervaloDaReleitura(c: Pick<Cobranca, "status" | "created_at">, agora: number): number {
-  if (c.status === "cancelada") return DIA;
+  if (c.status === "cancelada" || c.status === "expirada") return DIA;
   return agora - Date.parse(c.created_at) < 2 * DIA ? 10 * MINUTO : 6 * HORA;
 }
 export const venceuAReleitura = (c: Pick<Cobranca, "status" | "created_at" | "conferida_em">, agora: number) =>
@@ -37,13 +39,14 @@ export interface ResumoDaRodada {
   lidas: number;
   mudaram: number;
   adotadas: number;
+  vencidas: number;
   avisos: number;
   aposentadas: number;
   falhas: number;
 }
 
 export async function rodadaDePagamentos(admin: SupabaseClient, requestId: string): Promise<ResumoDaRodada> {
-  const resumo: ResumoDaRodada = { contas: 0, lidas: 0, mudaram: 0, adotadas: 0, avisos: 0, aposentadas: 0, falhas: 0 };
+  const resumo: ResumoDaRodada = { contas: 0, lidas: 0, mudaram: 0, adotadas: 0, vencidas: 0, avisos: 0, aposentadas: 0, falhas: 0 };
   const ligado = new Map<string, boolean>();
   for (const conta of await contasEmUso(admin)) {
     const org = conta.organization_id;
@@ -74,7 +77,7 @@ async function daConta(admin: SupabaseClient, conta: LinhaDaConta, requestId: st
     .select(COLUNAS_DA_COBRANCA)
     .eq("organization_id", conta.organization_id)
     .eq("gateway_id", conta.id)
-    .or(`status.in.(criando,pendente),and(status.eq.cancelada,provedor_ref.not.is.null,cancelada_em.gte.${new Date(agora - CARENCIA_DAS_CANCELADAS_MS).toISOString()})`)
+    .or(`status.in.(criando,pendente),and(status.in.(cancelada,expirada),provedor_ref.not.is.null,cancelada_em.gte.${new Date(agora - CARENCIA_DAS_CANCELADAS_MS).toISOString()})`)
     .order("conferida_em", { ascending: true, nullsFirst: true })
     .limit(200);
   if (error) throw new FalhaDaCobranca("cobranças abertas ilegíveis", error.code);
@@ -88,6 +91,7 @@ async function daConta(admin: SupabaseClient, conta: LinhaDaConta, requestId: st
     resumo.falhas++;
     return;
   }
+  const hoje = await hojeNaEmpresa(admin, conta.organization_id);
   let leituras = 0;
   for (const c of emAberto) {
     if (leituras >= LEITURAS_POR_RODADA) break;
@@ -96,6 +100,23 @@ async function daConta(admin: SupabaseClient, conta: LinhaDaConta, requestId: st
       leituras++;
       if (await resolverCriando(admin, c, aberta, requestId)) resumo.adotadas++;
       continue;
+    }
+    if (c.status === "pendente" && c.valida_ate !== null && c.valida_ate < hoje) {
+      leituras++;
+      const r = await cancelarCobranca(admin, c, { userId: null, ator: { type: "webhook_source", id: "pagamentos" }, requestId }, "expirada");
+      if (r.ok) {
+        resumo.vencidas++;
+        await avisarSobreCobranca(admin, r.cobranca.organization_id, r.cobranca.id, avisoDeVencimento(r.cobranca));
+        continue;
+      }
+      if (r.motivo === "gateway_fora") {
+        resumo.falhas++;
+        break;
+      }
+      if (r.cobranca.status !== "pendente") {
+        resumo.mudaram++;
+        continue;
+      }
     }
     if (!venceuAReleitura(c, agora)) continue;
     leituras++;

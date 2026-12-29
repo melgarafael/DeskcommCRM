@@ -84,9 +84,11 @@ export function DetalheDaCobranca({ cobranca: c }: { cobranca: CobrancaDaTela })
   return (
     <>
       {c.status === "pendente" && c.vence_em && (
-        <p className="text-xs text-text-muted">{t("Para pagar até {dia}").replace("{dia}", diaCivil(c.vence_em))}</p>
+        <p className="text-xs text-text-muted">{t(c.valida_ate ? "Para pagar até {dia}. Depois encerra sozinha." : "Para pagar até {dia}").replace("{dia}", diaCivil(c.vence_em))}</p>
       )}
       {c.conferir_motivo && <p className="text-xs text-warning-fg">{t(FRASE_DO_MOTIVO[c.conferir_motivo])}</p>}
+      {c.status === "paga" && c.prova === "baixa_manual" && <p className="text-xs text-text-muted">{t("Marcada como paga pela equipe")}</p>}
+      {c.valor_devolvido_cents ? <p className="text-xs text-warning-fg">{t("Devolvido {valor}").replace("{valor}", formatCents(c.valor_devolvido_cents, c.moeda))}</p> : null}
       {pago && <p className="text-xs text-text-muted">{t("Entrou {valor}").replace("{valor}", pago)}</p>}
     </>
   );

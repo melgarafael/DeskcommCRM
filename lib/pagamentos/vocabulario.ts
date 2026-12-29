@@ -62,6 +62,10 @@ export type ProvaDoRecebimento = (typeof PROVAS_DO_RECEBIMENTO)[number];
 export const MOTIVOS_DE_CONFERENCIA = ["a_menor", "a_maior", "fora_do_prazo", "em_dobro"] as const;
 export type MotivoDeConferencia = (typeof MOTIVOS_DE_CONFERENCIA)[number];
 
+/** Por que uma pessoa deu a cobrança como paga à mão. Código fechado: texto livre guardaria dado do cliente. */
+export const MOTIVOS_DE_BAIXA = ["recebido_por_fora", "conferido_na_conta", "combinado_com_cliente"] as const;
+export type MotivoDeBaixa = (typeof MOTIVOS_DE_BAIXA)[number];
+
 /**
  * Os nomes de evento que CONFIRMAM pagamento.
  *

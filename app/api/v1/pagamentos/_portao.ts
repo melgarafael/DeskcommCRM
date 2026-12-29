@@ -13,7 +13,7 @@ import { moduloLigado } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 
-export async function portaoDosPagamentos(papel: "viewer" | "agent" | "admin", escreve: boolean) {
+export async function portaoDosPagamentos(papel: "viewer" | "agent" | "manager" | "admin", escreve: boolean) {
   const requestId = randomUUID();
   if (escreve) {
     const suporte = await requireSupportWrite();

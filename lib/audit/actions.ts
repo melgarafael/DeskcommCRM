@@ -1859,6 +1859,11 @@ export const AUDIT_ACTIONS = [
   // A cobrança criada pelo CRM na conta da empresa. Nunca link, código ou descrição.
   "pagamento.cobranca_criada",
   "pagamento.cobranca_cancelada",
+  // Passou do prazo combinado: encerrada no gateway pela conferência periódica.
+  "pagamento.cobranca_vencida",
+  // A equipe deu a cobrança como paga à mão; `metadata.baixa` diz por quê.
+  "pagamento.baixa_manual",
+  "pagamento.devolvido",
   "pagamento.a_conferir",
   "pagamento.rodada",
   // Reação enviada pelo inbox (#4194). Sem o emoji no metadata: a trilha guarda

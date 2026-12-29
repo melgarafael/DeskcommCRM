@@ -2,7 +2,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { Modo } from "./adaptadores/porta";
-import type { AoPagar, MotivoDeConferencia, OrigemDoRecebimento, ProvaDoRecebimento, SituacaoDoRecebimento } from "./vocabulario";
+import type { AoPagar, MotivoDeBaixa, MotivoDeConferencia, OrigemDoRecebimento, ProvaDoRecebimento, SituacaoDoRecebimento } from "./vocabulario";
 
 export interface Cobranca {
   id: string;
@@ -19,6 +19,7 @@ export interface Cobranca {
   external_id: string | null;
   valor_cents: number;
   valor_pago_cents: number | null;
+  valor_devolvido_cents: number | null;
   moeda: string;
   status: SituacaoDoRecebimento;
   conferir_motivo: MotivoDeConferencia | null;
@@ -29,6 +30,9 @@ export interface Cobranca {
   link_url: string | null;
   pix_copia_e_cola: string | null;
   vence_em: string | null;
+  /** Passou deste dia, a rodada encerra no gateway. Nulo = não vence sozinha. */
+  valida_ate: string | null;
+  baixa_motivo: MotivoDeBaixa | null;
   pago_em: string | null;
   enviado_em: string | null;
   conferida_em: string | null;
@@ -41,7 +45,7 @@ export interface Cobranca {
 
 export const TABELA_DE_COBRANCAS = "pagamento_recebimentos";
 export const COLUNAS_DA_COBRANCA =
-  "id, organization_id, conversation_id, contact_id, lead_id, provedor, gateway_id, instrumento, referencia, provedor_ref, external_id, valor_cents, valor_pago_cents, moeda, status, conferir_motivo, prova, ao_pagar, origem, descricao, link_url, pix_copia_e_cola, vence_em, pago_em, enviado_em, conferida_em, cancelada_em, criado_por_user_id, created_at, conta:organization_payment_gateways!pagamento_recebimentos_conta_fk(mode)";
+  "id, organization_id, conversation_id, contact_id, lead_id, provedor, gateway_id, instrumento, referencia, provedor_ref, external_id, valor_cents, valor_pago_cents, valor_devolvido_cents, moeda, status, conferir_motivo, prova, ao_pagar, origem, descricao, link_url, pix_copia_e_cola, vence_em, valida_ate, baixa_motivo, pago_em, enviado_em, conferida_em, cancelada_em, criado_por_user_id, created_at, conta:organization_payment_gateways!pagamento_recebimentos_conta_fk(mode)";
 
 /** O ponteiro que as mensagens da cobrança levam em `messages.metadata`. Só o servidor escreve. */
 export { CHAVE_DA_COBRANCA } from "@/lib/messaging/ponteiro-da-cobranca";
@@ -75,9 +79,10 @@ export async function mudarSe(admin: SupabaseClient, antes: Cobranca, valores: R
     .eq("organization_id", antes.organization_id)
     .eq("id", antes.id)
     .eq("status", antes.status);
-  const { data, error } = await (antes.valor_pago_cents === null
-    ? base.is("valor_pago_cents", null)
-    : base.eq("valor_pago_cents", antes.valor_pago_cents)
+  const comPago = antes.valor_pago_cents === null ? base.is("valor_pago_cents", null) : base.eq("valor_pago_cents", antes.valor_pago_cents);
+  const { data, error } = await (antes.valor_devolvido_cents === null
+    ? comPago.is("valor_devolvido_cents", null)
+    : comPago.eq("valor_devolvido_cents", antes.valor_devolvido_cents)
   )
     .select(COLUNAS_DA_COBRANCA)
     .maybeSingle();
@@ -95,6 +100,7 @@ export function cobrancaParaTela(c: Cobranca) {
     lead_id: c.lead_id,
     valor_cents: c.valor_cents,
     valor_pago_cents: c.valor_pago_cents,
+    valor_devolvido_cents: c.valor_devolvido_cents,
     moeda: c.moeda,
     status: c.status,
     conferir_motivo: c.conferir_motivo,
@@ -105,6 +111,7 @@ export function cobrancaParaTela(c: Cobranca) {
     link_url: aberta ? c.link_url : null,
     pix_copia_e_cola: aberta ? c.pix_copia_e_cola : null,
     vence_em: c.vence_em,
+    valida_ate: c.valida_ate,
     pago_em: c.pago_em,
     enviado_em: c.enviado_em,
     conferida_em: c.conferida_em,
@@ -114,6 +121,9 @@ export function cobrancaParaTela(c: Cobranca) {
     teste: c.conta?.mode === "teste",
     /** O modo manual não tem conta: não há o que cancelar no gateway. */
     cancelavel: aberta && c.gateway_id !== null,
+    reenviavel: aberta && c.gateway_id !== null && c.conversation_id !== null,
+    /** Quem gerencia pode dizer que recebeu. */
+    aceita_baixa: aberta || c.status === "a_conferir",
   };
 }
 export type CobrancaNaTela = ReturnType<typeof cobrancaParaTela>;

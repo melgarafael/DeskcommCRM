@@ -4,8 +4,8 @@ import type { SituacaoNoGateway } from "./adaptadores/porta";
 import { decidirDesfecho } from "./desfecho";
 import type { SituacaoDoRecebimento } from "./vocabulario";
 
-const decide = (status: SituacaoDoRecebimento, jaPago: number | null, situacao: SituacaoNoGateway, pagoCents = 0, estornadoCents = 0) =>
-  decidirDesfecho({ status, valor_cents: 15_000, valor_pago_cents: jaPago }, { situacao, pagoCents, estornadoCents });
+const decide = (status: SituacaoDoRecebimento, jaPago: number | null, situacao: SituacaoNoGateway, pagoCents = 0, estornadoCents = 0, antes: { valor_devolvido_cents?: number; external_id?: string } = {}) =>
+  decidirDesfecho({ status, valor_cents: 15_000, valor_pago_cents: jaPago, ...antes }, { situacao, pagoCents, estornadoCents });
 const muda = (status: string, motivo: string | null, efeitos: boolean) => ({ tipo: "muda", status, motivo, efeitos });
 
 describe("a tabela de desfechos", () => {
@@ -34,9 +34,20 @@ describe("a tabela de desfechos", () => {
     expect(decide("pendente", null, "atrasada")).toEqual({ tipo: "nada" });
   });
 
-  it("estorno, contestação e situação nova avisam sem mexer na linha", () => {
-    expect(decide("paga", 15_000, "estornada", 15_000, 15_000)).toEqual({ tipo: "avisa", aviso: "devolvido" });
-    expect(decide("paga", 15_000, "paga", 15_000, 5_000)).toEqual({ tipo: "avisa", aviso: "devolvido" });
+  it("devolução total vira situação; em parte guarda quanto, uma vez só", () => {
+    expect(decide("paga", 15_000, "estornada", 15_000, 15_000)).toEqual(muda("estornada", null, false));
+    expect(decide("estornada", 15_000, "estornada", 15_000, 15_000)).toEqual({ tipo: "nada" });
+    expect(decide("paga", 15_000, "paga", 15_000, 5_000)).toEqual({ tipo: "devolveu_parte", devolvidoCents: 5_000 });
+    expect(decide("paga", 15_000, "paga", 15_000, 5_000, { valor_devolvido_cents: 5_000 })).toEqual({ tipo: "nada" });
+  });
+
+  it("quem já tinha baixa à mão e paga pelo código pagou em dobro", () => {
+    expect(decide("paga", 15_000, "paga", 15_000, 0, { external_id: "baixa-manual:x" })).toEqual(muda("paga", "em_dobro", false));
+    expect(decide("paga", 15_000, "paga", 15_000, 0, { external_id: "pay_1" })).toEqual({ tipo: "nada" });
+  });
+
+  it("devolução em andamento, contestação e situação nova avisam sem mexer na linha", () => {
+    expect(decide("paga", 15_000, "em_estorno", 15_000)).toEqual({ tipo: "avisa", aviso: "devolvendo" });
     expect(decide("paga", 15_000, "contestada", 15_000)).toEqual({ tipo: "avisa", aviso: "contestada" });
     expect(decide("pendente", null, "desconhecida")).toEqual({ tipo: "avisa", aviso: "situacao_desconhecida" });
   });

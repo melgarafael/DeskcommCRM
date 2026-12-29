@@ -35,6 +35,15 @@ export type MotivoDeNaoEnviar =
   | "canal_desconectado"
   | "numero_de_outro_atendente";
 
+export const FRASE_DO_IMPEDIMENTO: Record<MotivoDeNaoEnviar, string> = {
+  contato_bloqueado: "Este contato pediu para não receber mensagens.",
+  contato_pessoal: "Contato marcado como pessoal.",
+  conversa_de_grupo: "Não dá para cobrar em conversa de grupo.",
+  janela_fechada: "O cliente não escreve há mais de 24 horas, e este canal só aceita modelo aprovado.",
+  canal_desconectado: "O canal desta conversa está desconectado.",
+  numero_de_outro_atendente: "Esta conversa está no número de outra pessoa da equipe.",
+};
+
 export interface ConversaDaCobranca {
   contactId: string | null;
   /** `null` = pode enviar. */
@@ -127,7 +136,7 @@ export async function entregarCobranca(
   admin: SupabaseClient,
   sessao: SupabaseClient,
   c: Cobranca,
-  quem: { ator: Actor; requestId: string; idioma: Idioma },
+  quem: { ator: Actor; requestId: string; idioma: Idioma; /** "Enviar de novo" é outra entrega: sem isto as mensagens já existiriam. */ reenvio?: string },
 ): Promise<ResultadoDaEntrega> {
   if (!c.conversation_id) return { enviada: false, motivo: null };
   const textos = mensagensDaCobranca(c, await idiomaDoAviso(admin, c.organization_id));
@@ -142,7 +151,7 @@ export async function entregarCobranca(
           actor: quem.ator,
           requestId: quem.requestId,
           idioma: quem.idioma,
-          internalMessageId: idDaOcorrencia(c.id, `cobranca-${i}`),
+          internalMessageId: idDaOcorrencia(c.id, quem.reenvio ? `reenvio-${quem.reenvio}-${i}` : `cobranca-${i}`),
           envioAgendadoIdempotente: true,
           cobrancaId: c.id,
         },
