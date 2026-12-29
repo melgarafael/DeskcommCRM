@@ -40,6 +40,7 @@ import type { HandlerCtx } from "@/lib/api/handlers/types";
 import { ApiError } from "@/lib/api/types";
 import { audit } from "@/lib/audit";
 import { logger } from "@/lib/logger";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { requireRole } from "@/lib/auth/require-role";
 import {
   getContactPersonHandler,
@@ -285,12 +286,32 @@ describe("createPersonHandler — pessoa criada já ligada à empresa", () => {
       },
     } as never;
 
+    // O desfazer roda com a chave de serviço (A33): o atendente cria a pessoa,
+    // mas a RLS de `people` só deixa o gerente apagar; pela sessão o desfazer
+    // afetava 0 linhas, sem erro, e a pessoa ficava órfã em silêncio.
+    const apagouNoAdmin: string[] = [];
+    const filtrosDoAdmin: Array<[string, unknown]> = [];
+    vi.mocked(createAdminClient).mockReturnValueOnce({
+      from: (tabela: string) => {
+        const q: Record<string, unknown> = {};
+        q.delete = () => (apagouNoAdmin.push(`${tabela}.delete`), q);
+        q.eq = (col: string, val: unknown) => (filtrosDoAdmin.push([col, val]), q);
+        q.then = (resolve: (r: Resposta) => unknown) => resolve({ data: null, error: null });
+        return q;
+      },
+    } as never);
+
     expect(
       await codigoDoErro(
         createPersonHandler(cliente, CTX, "u-1", { full_name: "Ana", company_id: EMPRESA }),
       ),
     ).toBe(422);
-    expect(operacoes).toEqual(["people.insert", "company_people.insert", "people.delete"]);
+    expect(operacoes).toEqual(["people.insert", "company_people.insert"]);
+    expect(apagouNoAdmin).toEqual(["people.delete"]);
+    expect(filtrosDoAdmin).toEqual([
+      ["organization_id", ORG],
+      ["id", PESSOA],
+    ]);
     expect(logger.error).not.toHaveBeenCalled();
   });
 
@@ -307,11 +328,21 @@ describe("createPersonHandler — pessoa criada já ligada à empresa", () => {
         q.single = async () => ({ data: { id: PESSOA }, error: null });
         q.delete = () => q;
         q.eq = () => q;
+        q.then = (resolve: (r: Resposta) => unknown) => resolve({ data: null, error: null });
+        return q;
+      },
+    } as never;
+    // O desfazer (chave de serviço) é o que falha aqui.
+    vi.mocked(createAdminClient).mockReturnValueOnce({
+      from: () => {
+        const q: Record<string, unknown> = {};
+        q.delete = () => q;
+        q.eq = () => q;
         q.then = (resolve: (r: Resposta) => unknown) =>
           resolve({ data: null, error: { code: "57014", message: "timeout" } });
         return q;
       },
-    } as never;
+    } as never);
 
     expect(
       await codigoDoErro(

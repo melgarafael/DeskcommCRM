@@ -34,6 +34,7 @@ import { logger } from "@/lib/logger";
 import { enderecoAproximadoDoPino } from "@/lib/mapas/credencial";
 import { lerLocalizacao, type Localizacao } from "@/lib/messaging/localizacao";
 
+import { chamarV2 } from "./api-v2";
 import type { ZernioCredentials } from "./credentials";
 import type { ZernioInboundMessage } from "./webhook";
 
@@ -72,16 +73,20 @@ async function umaTentativa(
   conversationId: string,
   externalId: string,
 ): Promise<Localizacao | null | "nao_encontrada"> {
-  const url =
-    `${creds.baseUrl}/v1/inbox/conversations/${encodeURIComponent(conversationId)}/messages` +
-    `?accountId=${encodeURIComponent(creds.accountId)}&limit=${RECENTES}&sortOrder=desc`;
-  const res = await fetch(url, {
-    headers: { Authorization: `Bearer ${creds.apiKey}` },
-    signal: AbortSignal.timeout(TEMPO_LIMITE_MS),
-  });
-  if (!res.ok) throw new Error(`zernio_${res.status}`);
-  const json = obj(await res.json().catch(() => null));
-  const lista = Array.isArray(json?.messages) ? json.messages : [];
+  // v2: a conta sai da conversa (mandar `accountId` na consulta é campo
+  // desconhecido, recusado com 400), a ordem é `sort=sent-desc` e a lista vem em
+  // `data`. O `id` de cada mensagem já é o da plataforma — o mesmo `externalId`.
+  // `include=metadata` é OBRIGATÓRIO: na v2 o `metadata` (onde moram as
+  // coordenadas) só vem quando pedido — sem ele, todo pino voltaria sem
+  // coordenadas e com cara de "o provedor não sabe".
+  const r = await chamarV2<{ data?: unknown[] }>(
+    creds,
+    "GET",
+    `/conversations/${encodeURIComponent(conversationId)}/messages`,
+    { consulta: { limit: RECENTES, sort: "sent-desc", include: "metadata" }, tempoLimiteMs: TEMPO_LIMITE_MS },
+  );
+  if (!r.ok) throw new Error(`zernio_${r.status}`);
+  const lista = Array.isArray(r.json?.data) ? r.json.data : [];
   const alvo = lista
     .map(obj)
     .find((m) => m !== null && (m.id === externalId || m.platformMessageId === externalId));

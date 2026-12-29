@@ -4515,6 +4515,7 @@
   "Digite para buscar etiquetas…": "Saisissez pour rechercher des étiquettes…",
   "Digite para buscar…": "Saisissez pour rechercher…",
   "Digite sua mensagem": "Saisissez votre message",
+  "digitando…": "en train d'écrire…",
   "Digite um nome ou telefone para achar a outra ficha.": "Saisissez un nom ou un téléphone pour trouver l'autre fiche.",
   "Digite um telefone com DDD ou um e-mail.": "Saisissez un téléphone avec indicatif ou une adresse e-mail.",
   "Digite um valor entre 0 e 1.": "Saisissez une valeur entre 0 et 1.",
@@ -18034,6 +18035,7 @@
   "Salvar fundo e CSS": "Enregistrer le fond et le CSS",
   "Olá! Como posso ajudar?": "Bonjour ! Comment puis-je aider ?",
   "Quero saber o preço": "Je voudrais connaître le prix",
+  "O saldo pré-pago do provedor do número acabou: é preciso recarregá-lo para voltar a enviar.": "Le solde prépayé du fournisseur du numéro est épuisé : rechargez-le pour recommencer à envoyer.",
   "Meus": "Les miens",
   "Seu papel não permite filtrar por responsável.": "Votre rôle ne permet pas de filtrer par responsable.",
   "O canal {nome} está pausado.": "Le canal {nome} est en pause.",
@@ -18049,5 +18051,12 @@
   "Lembrete:": "Rappel :",
   "Lembrete do seu compromisso": "Rappel de votre rendez-vous",
   "Entrar na reunião": "Rejoindre la réunion",
-  "Você recebe este e-mail porque tem um compromisso marcado conosco.": "Vous recevez cet e-mail parce que vous avez un rendez-vous avec nous."
+  "Você recebe este e-mail porque tem um compromisso marcado conosco.": "Vous recevez cet e-mail parce que vous avez un rendez-vous avec nous.",
+  "Data e hora de início": "Date et heure de début",
+  "O horário escolhido usa o fuso do seu navegador. As janelas diárias de envio — a desta campanha (se configurada) e a do número (padrão 7h às 22h, em Conexões › Proteção de envio) — seguem o fuso da conexão e continuam valendo.": "L'heure choisie utilise le fuseau horaire de votre navigateur. Les fenêtres d'envoi quotidiennes — celle de cette campagne (si configurée) et celle du numéro (par défaut de 7 h à 22 h, dans Connexions › Protection d'envoi) — suivent le fuseau horaire de la connexion et restent appliquées.",
+  "O horário escolhido usa o fuso do seu navegador. A janela diária de envio desta campanha (se configurada) continua valendo.": "L'heure choisie utilise le fuseau horaire de votre navigateur. La fenêtre d'envoi quotidienne de cette campagne (si configurée) reste appliquée.",
+  "Escolha uma data e hora no futuro.": "Choisissez une date et une heure dans le futur.",
+  "Confirmar agendamento": "Confirmer la planification",
+  "Agendada para": "Planifiée pour",
+  "Para mudar a data, use Pausar e depois Agendar (Retomar inicia o envio na hora).": "Pour modifier la date, utilisez Mettre en pause puis Planifier (Reprendre lance l'envoi immédiatement)."
 }
