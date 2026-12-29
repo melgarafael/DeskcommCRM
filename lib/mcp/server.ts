@@ -494,11 +494,14 @@ export function createMcpServer(
             ? null
             : await escritaAlcancaAConversa(ctx.supabase, ctx.organizationId, ctx.actor, tool.name, args);
         if (rota !== null && alcance?.permitido !== false) {
-          const naOutra = await lerChave(outraRota(rota));
+          const estado = await lerChave(rota);
+          // Quem já tem resposta recebe a mesma: a outra ação que perdeu a chave não a tira dela.
+          const respondida = estado?.situacao === "concluida" || estado?.situacao === "recusada";
+          const naOutra = respondida ? null : await lerChave(outraRota(rota));
           if (naOutra !== null && naOutra.situacao !== "ilegivel") {
             return await recusarPeloProtocolo("idempotency_conflict", CHAVE_EM_OUTRA_ACAO);
           }
-          antes = { estado: await lerChave(rota) };
+          antes = { estado };
         }
         const result = alcance?.permitido === false ? alcance : await tool.handler(args as never, ctx);
         const durationMs = Date.now() - startedAt;

@@ -246,7 +246,7 @@ describe("idempotência — a reserva fecha a corrida (banco real)", () => {
     expect(efeitos).toBe(0);
   });
 
-  it("7. a recusa de quem tomou a reserva vencida não apaga o recibo que a 1ª gravou depois", async () => {
+  it("7. a 1ª que termina depois de perder a reserva não escreve na linha, e a recusa da 2ª não afirma que nada foi feito", async () => {
     const chave = randomUUID();
     servidor.db = pgComoSupabase(pool);
     const comum = { organizationId: ORG, endpoint: ENDPOINT, chave, corpo: CORPO };
@@ -265,15 +265,19 @@ describe("idempotência — a reserva fecha a corrida (banco real)", () => {
     await expect(
       comIdempotencia({
         ...comum,
-        executar: async () => {
+        exigeReserva: true,
+        recusaQueEncerra: () => ({ resposta: { codigo: "ocupado" }, status: 422 }),
+        executar: async (reserva) => {
           terminar();
           await primeira;
+          const { rows } = await pool.query(`select status_code, expires_at from public.idempotency_keys where key = $1`, [chave]);
+          expect(rows).toEqual([{ status_code: null, expires_at: new Date(reserva.expiraEm) }]);
           throw new Error("ocupado");
         },
       }),
     ).rejects.toThrow("ocupado");
 
-    const repeticao = await comIdempotencia({ ...comum, executar: async () => ({ resposta: { id: "x" }, status: 201 }) });
-    expect(repeticao).toEqual({ tipo: "replay", resposta: { id: "t-7" }, status: 201 });
+    const { rows } = await pool.query(`select status_code, response_body from public.idempotency_keys where key = $1`, [chave]);
+    expect(rows).toEqual([{ status_code: null, response_body: null }]);
   });
 });

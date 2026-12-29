@@ -8,4 +8,6 @@ Quando um sistema integrado, como uma central de telefonia, marca um horário e 
 
 Ao criar uma chave de API, há um papel novo, o de operador: ele marca e remarca na agenda sem receber o poder de gerente.
 
+Quem voltar para a 1.179.0 não perde marcação nem marca em dobro: por 24 horas, a repetição de um pedido recusado é avaliada de novo naquela versão.
+
 Nada muda para as integrações que já existem. Para quem desenvolve: `docs/integracao/protocolo-desklabs.md`.

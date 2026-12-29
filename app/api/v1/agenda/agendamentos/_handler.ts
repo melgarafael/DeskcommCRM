@@ -74,7 +74,8 @@ import {
   VINCULO_DE_AGENDAMENTO,
 } from "@/lib/agenda/tipos";
 import { ApiError, FalhaExplicada } from "@/lib/api/types";
-import { comIdempotencia, hashDoCorpo } from "@/lib/api/idempotency";
+import { efeitoComRecibo } from "@/lib/agenda/efeito-com-recibo";
+import { comIdempotencia, hashDoCorpo, type ReservaDaChave } from "@/lib/api/idempotency";
 import type { Actor, HandlerCtx } from "@/lib/api/handlers/types";
 import { audit } from "@/lib/audit";
 import { roleAtLeast } from "@/lib/auth/types";
@@ -510,25 +511,28 @@ export async function marcarAgendamentoHandler(
   const chave =
     ctx.idempotencyKey ??
     (ctx.sourceJobId ? `agent-job:${ctx.sourceJobId}:${hashDoCorpo(input)}` : null);
-  const criar = () => executarCriacaoDeAgendamento(supabase, ctx, input);
-  if (chave === null || ctx.chaveJaReservada) return criar();
-  return marcarComChave(supabase, ctx, { chave, pedido: input, executar: criar });
+  if (chave === null || ctx.reserva) return executarCriacaoDeAgendamento(supabase, ctx, input);
+  return marcarComChave(supabase, ctx, {
+    chave,
+    pedido: input,
+    executar: (reserva) => executarCriacaoDeAgendamento(supabase, { ...ctx, reserva }, input),
+  });
 }
 
-/**
- * A recusa que prova que nada foi gravado, na forma em que a chave a guarda.
- * Falha 5xx e resultado que outro sistema não confirmou não provam, e devolvem `null`.
- */
+/** Recibo com status de recusa é recusa: devolver o corpo dele seria dizer que marcou ou remarcou. */
+function recusarDeNovo(ctx: HandlerCtx, status: number, guardada: unknown): never {
+  const { codigo, mensagem, resposta } = (guardada ?? {}) as { codigo?: string; mensagem?: string; resposta?: unknown };
+  throw new ApiError(status, codigo ?? "conflict", resposta === undefined ? undefined : { resposta }, ctx.requestId, mensagem);
+}
+
+/** Falam de OUTRO pedido, ou de um resultado que outro sistema não confirmou: não encerram a chave. */
+const NAO_ENCERRAM = new Set(["agenda_amigo_unconfirmed", "idempotency_conflict", "idempotency_in_progress"]);
+
+/** A recusa que prova que nada foi gravado, na forma em que a chave a guarda. Falha 5xx não prova: `null`. */
 function recusaDaAgenda(erro: unknown) {
-  if (!(erro instanceof ApiError) || erro.status >= 500 || erro.code === "agenda_amigo_unconfirmed") return null;
+  if (!(erro instanceof ApiError) || erro.status >= 500 || NAO_ENCERRAM.has(erro.code)) return null;
   const { resposta } = erro.details ?? {};
   return { status: erro.status, resposta: { codigo: erro.code, mensagem: erro.message, ...(resposta === undefined ? {} : { resposta }) } };
-}
-
-/** A recusa guardada volta como o mesmo erro da primeira vez. */
-function recusarDeNovo(ctx: HandlerCtx, status: number, guardada: unknown): never {
-  const { codigo, mensagem, resposta } = guardada as { codigo: string; mensagem: string; resposta?: unknown };
-  throw new ApiError(status, codigo, resposta === undefined ? undefined : { resposta }, ctx.requestId, mensagem);
 }
 
 /**
@@ -545,7 +549,7 @@ export async function marcarComChave(
   entrada: {
     chave: string;
     pedido: unknown;
-    executar: () => Promise<Record<string, unknown>>;
+    executar: (reserva: ReservaDaChave) => Promise<Record<string, unknown>>;
     corpoDaVersaoAnterior?: (resposta: Record<string, unknown>) => Promise<unknown>;
   },
 ): Promise<Record<string, unknown>> {
@@ -554,12 +558,13 @@ export async function marcarComChave(
     endpoint: ENDPOINT_IDEMPOTENCIA_AGENDA,
     chave: entrada.chave,
     corpo: entrada.pedido,
-    executar: async () => ({ resposta: await entrada.executar(), status: 201 }),
+    exigeReserva: true,
+    executar: async (reserva) => ({ resposta: await entrada.executar(reserva), status: 201 }),
     ...(entrada.corpoDaVersaoAnterior ? { corpoDaVersaoAnterior: entrada.corpoDaVersaoAnterior } : {}),
     ...(ctx.recusaEncerraAChave ? { recusaQueEncerra: recusaDaAgenda } : {}),
   });
-  if (desfecho.tipo === "replay" && desfecho.status >= 400) recusarDeNovo(ctx, desfecho.status, desfecho.resposta);
 
+  if (desfecho.tipo === "replay" && desfecho.status >= 400) recusarDeNovo(ctx, desfecho.status, desfecho.resposta);
   if (desfecho.tipo === "conflito") {
     throw new ApiError(
       409,
@@ -584,7 +589,9 @@ export async function marcarComChave(
       .eq("organization_id", ctx.organization_id).in("id", receipts.map((r) => String(r.id)));
     if (error || !rows || rows.length !== receipts.length) throw new ApiError(409, "conflict", undefined, ctx.requestId, "O recibo mudou. Consulte as reservas atuais antes de continuar.");
     const current = rows.map((row) => reciboDoServico({ ...row, deduplicated: true }));
-    return { ...current[0], ...(Array.isArray(desfecho.resposta.appointments) ? { appointments: current } : {}) };
+    const { agenda_externa_nunca_lida: naHora } = desfecho.resposta;
+    return { ...current[0], ...(Array.isArray(desfecho.resposta.appointments) ? { appointments: current } : {}),
+      ...(typeof naHora === "boolean" ? { agenda_externa_nunca_lida: naHora } : {}) };
   }
   return desfecho.resposta;
 }
@@ -848,7 +855,7 @@ async function executarCriacaoDeAgendamento(
     meeting_state: string | null;
     meeting_url: string | null;
   };
-  if (responsaveis.length === 0) {
+  if (responsaveis.length === 0 && !ctx.reserva) {
     const { data, error: erroInsert } = await supabase
       .from("calendar_appointments")
       .insert({ organization_id: ctx.organization_id, ...registro })
@@ -859,14 +866,15 @@ async function executarCriacaoDeAgendamento(
     }
     criado = data as typeof criado;
   } else {
-    const { data: criadoBruto, error: erroRpc } = await supabase.rpc(
-      "fn_appointment_insert_with_responsibles",
-      {
-        p_org: ctx.organization_id,
-        p_f: { id: randomUUID(), ...registro },
-        p_responsibles: responsaveis,
-      },
-    );
+    const { data: criadoBruto, error: erroRpc } = responsaveis.length === 0
+      ? await efeitoComRecibo(supabase, ctx, "insert", registro, 201)
+      : await efeitoComRecibo(
+          supabase,
+          ctx,
+          "fn_appointment_insert_with_responsibles",
+          { p_f: { id: randomUUID(), ...registro }, p_responsibles: responsaveis },
+          201,
+        );
     // Nunca ignorar erro de gravação: a exceção nomeada vira o código da recusa; o resto, 500.
     if (erroRpc) {
       throw (
@@ -962,8 +970,9 @@ export async function alterarAgendamentoHandler(
     endpoint: ENDPOINT_IDEMPOTENCIA_ALTERACAO,
     chave,
     corpo: input,
-    executar: async () => ({
-      resposta: await executarAlteracaoDeAgendamento(supabase, ctx, input),
+    exigeReserva: true,
+    executar: async (reserva) => ({
+      resposta: await executarAlteracaoDeAgendamento(supabase, { ...ctx, reserva }, input),
       status: 200,
     }),
     ...(ctx.recusaEncerraAChave ? { recusaQueEncerra: recusaDaAgenda } : {}),
@@ -975,7 +984,10 @@ export async function alterarAgendamentoHandler(
   if (desfecho.tipo === "em_curso") {
     throw new ApiError(409, "idempotency_in_progress", undefined, ctx.requestId, "A mesma requisição ainda está em curso. Tente de novo em instantes.");
   }
-  return desfecho.resposta;
+  // O recibo gravado com o efeito, quando a queda veio antes da resposta, é a linha do serviço como o banco a devolve.
+  return desfecho.tipo === "replay" && desfecho.resposta.service_occurrence_id && "google_local_revision" in desfecho.resposta
+    ? reciboDoServico(desfecho.resposta)
+    : desfecho.resposta;
 }
 
 async function executarAlteracaoDeAgendamento(
@@ -2048,7 +2060,7 @@ async function registraDesfechoComToken(supabase:SB,ctx:HandlerCtx,id:string,rev
 async function alteraComRevisao(supabase:SB,ctx:HandlerCtx,id:string,revision:number,patch:Record<string,unknown>):Promise<Record<string,unknown>> {
   await guardServiceEffect();
   const execution = execucaoDoServico();
-  const {data,error}=await supabase.rpc("fn_appointment_change",{p_org:ctx.organization_id,p_id:id,p_revision:revision,p_patch:{...patch,...(execution ? {_service_execution:execution} : {})}});
+  const {data,error}=await efeitoComRecibo(supabase,ctx,"fn_appointment_change",{p_id:id,p_revision:revision,p_patch:{...patch,...(execution ? {_service_execution:execution} : {})}},200);
   // Preserve upstream PT409 and the backward-compatible 40001 conflict mapping.
   const conflito=error?.code === "PT409" || error?.code === "40001";
   if (error && bancoNaoRespondeu(error.code)) throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);

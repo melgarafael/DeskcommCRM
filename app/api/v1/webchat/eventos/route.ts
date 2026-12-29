@@ -19,8 +19,11 @@ import { lerTokenDeVisitante } from "@/lib/channels/webchat/token";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 
-/** Por visitante: 6 aberturas por minuto. */
-const LIMITE_DE_ABERTURAS = 6;
+/**
+ * Por visitante: 30 aberturas por minuto. Cada página do site abre um stream e cada aba aberta
+ * reabre o seu por minuto; com um teto baixo, quem navega conversando ficava sem resposta.
+ */
+const LIMITE_DE_ABERTURAS = 30;
 const JANELA_SEGUNDOS = 60;
 
 function recusaPorLimite() {

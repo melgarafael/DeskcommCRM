@@ -89,8 +89,8 @@ O motivo de negócio da recusa vem em `error.detail`, como código (`horario_ind
 `desklabs_get_receipt({ "idempotency_key": "…" })` devolve `{ found, receipt?, absence_is_proof }`, sem o
 corpo do pedido e sem dado do contato. O recibo é guardado por 24 horas.
 
-`absence_is_proof` é sempre `false`: quando a marcação falha no meio, a chave é liberada para nova
-tentativa e o recibo some, tenha havido efeito ou não. `found: false` não quer dizer "não marcou". Confira
+`absence_is_proof` é sempre `false`: o recibo vence em 24 horas, e o que um sistema de agenda externo não
+confirmou não deixa recibo. `found: false` não quer dizer "não marcou". Confira
 a agenda com `crm_list_appointments` antes de repetir, e repita com a mesma chave.
 
 As duas ferramentas `desklabs_*` devolvem todo erro também em `_meta["desklabs.protocol/error"]`, com ou
@@ -114,6 +114,20 @@ ainda não classificou uma a uma, e o valor declarado é o que pede mais cuidado
 As demais usam o nome da ferramenta nos dois. `requires_approval: true` nas duas que marcam diz que há, nesta
 organização, ao menos um tipo de atendimento ativo que nasce aguardando a equipe. Qual deles, diz o recibo.
 
+## A ressalva da agenda externa
+
+`crm_find_and_book_appointment` devolve `agenda_externa_nunca_lida`, `true` ou `false`, com o que valia na
+hora de marcar, e a repetição traz o mesmo valor e a mesma `mensagem`. **Campo ausente quer dizer que o CRM
+não sabe** (recibo gravado por uma versão anterior), e nunca `false`: trate como "a equipe ainda confirma".
+
+## Voltar de versão
+
+A versão mínima para voltar é a **1.179.0**, com o banco já atualizado. Dentro das 24 horas da chave:
+
+- a repetição de um pedido feito na outra versão devolve a mesma marcação ou responde
+  `idempotency_conflict`. Não marca duas vezes nem vira sucesso do que foi recusado;
+- a 1.179.0 não conhece a recusa guardada: a repetição de um pedido recusado é executada de novo.
+
 ## Limites desta versão
 
 O manifesto não declara perfil nenhum (`profiles: []`): perfil é afirmação provada, e o verificador do
@@ -123,12 +137,10 @@ protocolo ainda não roda no CI deste repositório. O que se sabe que falta para
   o recibo.
 - **O vínculo é só o token.** O CRM não registra com qual instalação ele foi combinado, e por isso não
   confere `actor.installation_id`: o valor é o que o outro lado disse.
-- **Efeito incerto não fica guardado.** A chave é liberada; a repetição executa de novo, e quem impede o
-  compromisso em dobro é a regra da agenda contra horário ocupado.
-- **O efeito e o recibo não são gravados na mesma transação.**
-- **A mesma chave em duas ações ao mesmo tempo.** Uma depois da outra é `idempotency_conflict`. Marcar e
-  remarcar com a mesma chave no mesmo instante podem passar as duas, e a consulta do recibo responde
-  `idempotency_conflict`. Fechar isso pede mudar o índice da tabela.
+- **A agenda em sistema externo (Amigo) fica fora da transação.** Na agenda do CRM, o compromisso e o
+  recibo entram no mesmo commit, e uma chave vale para uma ação só, mesmo com duas ao mesmo tempo. O que
+  outro sistema grava não dá para prender a essa transação: sem confirmação dele, o recibo é `unknown`, e a
+  repetição com a mesma chave não manda marcar outra vez.
 
 E mais três:
 

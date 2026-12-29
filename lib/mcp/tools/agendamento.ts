@@ -44,6 +44,7 @@ import {
   podeRegistrarComparecimento,
   RECUSA_DO_COMPARECIMENTO,
 } from "@/lib/agenda/comparecimento";
+import type { ReservaDaChave } from "@/lib/api/idempotency";
 import { ApiError, FalhaExplicada } from "@/lib/api/types";
 import { SITUACOES_DO_AGENDAMENTO } from "@/lib/agenda/tipos";
 import { contatoDoNegocio } from "@/lib/operacao/modelos-de-mensagem";
@@ -933,7 +934,7 @@ export const crmBookAppointment: McpToolDefinition<typeof marcarShape> = {
   category: "write",
   requiresRole: "ai_operator",
   requiresScope: "mcp:write",
-  handler: async (input, ctx) => marcarPelaFerramenta(ctx, input, async () => input, () => input),
+  handler: async (input, ctx) => marcarPelaFerramenta(ctx, input, async () => ({ args: input }), () => input),
 };
 
 type ArgsDeMarcar = z.infer<z.ZodObject<typeof marcarShape>>;
@@ -970,7 +971,7 @@ function corpoDaMarcacao(tipoId: string, input: ArgsDeMarcar, spaceId: string | 
 async function marcarPelaFerramenta(
   ctx: McpContext,
   pedido: { event_type_slug: string },
-  escolherHorario: () => Promise<ArgsDeMarcar>,
+  escolherHorario: () => Promise<{ args: ArgsDeMarcar; agendaExternaNuncaLida?: boolean }>,
   horarioDaVersaoAnterior: (recibo: Record<string, unknown>) => ArgsDeMarcar | null,
 ) {
   return semDerrubarOTurno(ctx, "crm_book_appointment", "marcado", async () => {
@@ -985,12 +986,15 @@ async function marcarPelaFerramenta(
       amigoAgentToolIds: ctx.amigoAgentToolIds,
       requestId: ctx.requestId,
       meetingBooking: ctx.meetingBooking,
-      ...(ctx.idempotencyKey !== undefined ? { idempotencyKey: ctx.idempotencyKey, chaveJaReservada: true } : {}),
+      ...(ctx.idempotencyKey !== undefined ? { idempotencyKey: ctx.idempotencyKey } : {}),
       ...(ctx.protocolo !== undefined ? { recusaEncerraAChave: true } : {}),
       ...(ctx.sourceJobId !== undefined ? { sourceJobId: ctx.sourceJobId } : {}),
     };
-    const executar = async () => {
-      const input = await escolherHorario();
+    const executar = async (reserva?: ReservaDaChave) => {
+      const { args: input, agendaExternaNuncaLida } = await escolherHorario();
+      // Vai com o recibo: a repetição não olha a agenda, e tem de dizer o que valia quando marcou.
+      const anexo = agendaExternaNuncaLida === undefined ? {} : { agenda_externa_nunca_lida: agendaExternaNuncaLida };
+      if (reserva) reserva.anexo = anexo;
       const tipo = await idDoTipoPorSlug(ctx.supabase, ctx.organizationId, input.event_type_slug);
       if (!tipo) {
         recusar(ctx, {
@@ -1033,9 +1037,15 @@ async function marcarPelaFerramenta(
           spaceId = livre.id;
         }
       }
-      return marcarAgendamentoHandler(ctx.supabase, handlerCtx, corpoDaMarcacao(tipo.id, input, spaceId));
+      const marcada = await marcarAgendamentoHandler(
+        ctx.supabase,
+        { ...handlerCtx, ...(reserva ? { reserva } : {}) },
+        corpoDaMarcacao(tipo.id, input, spaceId),
+      );
+      return { ...marcada, ...anexo };
     };
-    const r =
+    // O campo falta no recibo gravado por versão anterior: aí não se sabe, e nada é afirmado.
+    const { agenda_externa_nunca_lida: agendaExternaNuncaLida, ...r }: Record<string, unknown> =
       ctx.idempotencyKey === undefined
         ? await executar()
         : await marcarComChave(ctx.supabase, handlerCtx, {
@@ -1102,6 +1112,7 @@ async function marcarPelaFerramenta(
       // enxerga sem precisar interpretar prosa.
       aguarda_confirmacao: aguardaConfirmacao,
       ...(lugarNome ? { lugar: lugarNome } : {}),
+      ...(typeof agendaExternaNuncaLida === "boolean" ? { agenda_externa_nunca_lida: agendaExternaNuncaLida } : {}),
       ...(avisos.length > 0 ? { mensagem: avisos.join(" ") } : {}),
     };
   });
@@ -1194,7 +1205,7 @@ export const crmFindAndBookAppointment: McpToolDefinition<typeof consultarEMarca
     // reconhece volta com a marcação que já existe, sem olhar vaga.
     const visto: { consulta?: ConsultaOk; slotsDoDia: ConsultaOk["slots"]; achado?: ConsultaOk["slots"][number] } = { slotsDoDia: [] };
 
-    const escolherHorario = async (): Promise<ArgsDeMarcar> => {
+    const escolherHorario = async () => {
       const agora = new Date();
       const { de, ate } = faixaAmplaDoDia(dia);
       const consulta = await horariosLivresDaOrg(ctx.supabase, ctx.organizationId, {
@@ -1253,11 +1264,14 @@ export const crmFindAndBookAppointment: McpToolDefinition<typeof consultarEMarca
       visto.slotsDoDia = slotsDoDia;
       visto.achado = achado;
       return {
-        ...comuns,
-        // O instante vem do SLOT, não do que o modelo escreveu: é o horário que a
-        // agenda confirmou como livre.
-        starts_at: achado.inicio.toISOString(),
-        ...(consulta.servico ? { expected_service_revision: consulta.servico.revision } : {}),
+        args: {
+          ...comuns,
+          // O instante vem do SLOT, não do que o modelo escreveu: é o horário que a
+          // agenda confirmou como livre.
+          starts_at: achado.inicio.toISOString(),
+          ...(consulta.servico ? { expected_service_revision: consulta.servico.revision } : {}),
+        },
+        agendaExternaNuncaLida: consulta.agendaExternaNuncaLida,
       };
     };
 
@@ -1345,14 +1359,12 @@ export const crmFindAndBookAppointment: McpToolDefinition<typeof consultarEMarca
       // `crm_find_free_slots`: `quando` é fala e não tem ano (#2889).
       dia: diaLocalISO(inicio, fuso),
       quando: rotuloLocal(inicio, fuso),
-      // Na repetição a agenda não foi consultada, e a ressalva não se afirma nem se nega.
-      ...(consulta ? { agenda_externa_nunca_lida: consulta.agendaExternaNuncaLida } : {}),
       // ⚠️ A ressalva vai JUNTO da confirmação, e concatenada — não por cima. O
       // texto que `resultado` traz é o da marcação ("marquei tal dia"), e é ele
       // que o modelo repete ao cliente; sobrescrever perderia o que foi marcado.
       // Recusar a marcação nesse estado é decisão do dono do produto, não um
       // ajuste de consistência: hoje a ferramenta marca.
-      ...(consulta?.agendaExternaNuncaLida
+      ...((resultado as Record<string, unknown>).agenda_externa_nunca_lida === true
         ? { mensagem: comRessalvaDeAgendaNuncaLida(resultado) }
         : {}),
     };

@@ -86203,6 +86203,98 @@ end $$;
 revoke all on function public.fn_appointment_insert_with_responsibles(uuid,jsonb,uuid[]) from public,anon;
 grant execute on function public.fn_appointment_insert_with_responsibles(uuid,jsonb,uuid[]) to authenticated,service_role;
 
+-- ---- o compromisso e o recibo da chave na mesma transação (migration 9841) ----
+-- Espelho de `supabase/migrations/20261229200000_9841_efeito_da_agenda_com_recibo.sql`. Cria função: fica antes da VARREDURA anon.
+create or replace function public.fn_agenda_grava_recibo(p_org uuid, p_recibo jsonb, p_corpo jsonb)
+returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_chave text := p_recibo->>'key';
+  v_endpoint text := p_recibo->>'endpoint';
+begin
+  if v_endpoint is null or v_endpoint not in ('/api/v1/agenda/agendamentos', '/api/v1/agenda/agendamentos/:id')
+    or (auth.uid() is not null and not public.fn_role_at_least(p_org, 'agent')) then
+    raise exception 'agenda_receipt_forbidden' using errcode = '42501';
+  end if;
+
+  -- `exclusive`: a chave é da OPERAÇÃO, e não de cada ação. Marcar e remarcar ao mesmo tempo com
+  -- a mesma chave têm reservas diferentes; a trava põe as duas em fila, e a segunda vê o recibo
+  -- da primeira e é desfeita.
+  if coalesce((p_recibo->>'exclusive')::boolean, false) then
+    perform pg_advisory_xact_lock(hashtextextended('agenda_operacao:' || p_org::text || ':' || v_chave, 0));
+    if exists (
+      select 1 from public.idempotency_keys
+       where organization_id = p_org and key = v_chave and endpoint <> v_endpoint
+         and endpoint in ('/api/v1/agenda/agendamentos', '/api/v1/agenda/agendamentos/:id')
+         and status_code < 400 and expires_at > now()
+    ) then
+      raise exception 'idempotency_conflict' using errcode = 'PT409';
+    end if;
+  end if;
+
+  update public.idempotency_keys
+     set status_code = (p_recibo->>'status')::integer,
+         response_body = p_corpo,
+         expires_at = (p_recibo->>'expires_at')::timestamptz
+   where organization_id = p_org and key = v_chave and endpoint = v_endpoint
+     and status_code is null
+     and expires_at = (p_recibo->>'reserved_until')::timestamptz;
+  if not found then
+    raise exception 'idempotency_reservation_lost' using errcode = 'PT409';
+  end if;
+end $$;
+revoke execute on function public.fn_agenda_grava_recibo(uuid, jsonb, jsonb) from public, anon;
+grant execute on function public.fn_agenda_grava_recibo(uuid, jsonb, jsonb) to authenticated, service_role;
+
+-- `p_efeito` é o nome da escrita, de uma lista fechada, e `p_args` são os argumentos dela, menos
+-- `p_org`. Devolve o que a escrita devolve.
+create or replace function public.fn_agenda_com_recibo(p_org uuid, p_recibo jsonb, p_efeito text, p_args jsonb)
+returns jsonb language plpgsql security invoker set search_path = public, pg_temp as $$
+declare
+  v_saida jsonb;
+  v_linha jsonb;
+  v_corpo jsonb;
+  v_colunas text;
+begin
+  case p_efeito
+    when 'insert' then
+      -- As colunas são as que vieram, como no INSERT direto do PostgREST; a organização é a do parâmetro.
+      v_linha := p_args || jsonb_build_object('organization_id', p_org);
+      select string_agg(quote_ident(k), ', ') into v_colunas from jsonb_object_keys(v_linha) k;
+      execute format('insert into public.calendar_appointments as a (%1$s)
+        select %1$s from jsonb_populate_record(null::public.calendar_appointments, $1) returning to_jsonb(a)', v_colunas)
+        into v_saida using v_linha;
+    when 'fn_appointment_insert_with_responsibles' then
+      v_saida := public.fn_appointment_insert_with_responsibles(p_org, p_args->'p_f',
+        array(select u::uuid from jsonb_array_elements_text(p_args->'p_responsibles') u));
+    when 'fn_calendar_service_book' then
+      v_saida := public.fn_calendar_service_book(p_org, p_args->'p_actor', p_args->'p_input', nullif(p_args->'p_execution', 'null'::jsonb));
+    when 'fn_calendar_service_book_group' then
+      v_saida := public.fn_calendar_service_book_group(p_org, p_args->'p_actor', p_args->'p_input', nullif(p_args->'p_execution', 'null'::jsonb));
+    when 'fn_appointment_change' then
+      v_saida := public.fn_appointment_change(p_org, (p_args->>'p_id')::uuid, (p_args->>'p_revision')::bigint, p_args->'p_patch');
+    else
+      raise exception 'agenda_effect_unknown' using errcode = '22023';
+  end case;
+
+  v_linha := case when jsonb_typeof(v_saida) = 'array' then v_saida->0 else v_saida end;
+  if p_recibo->>'endpoint' = '/api/v1/agenda/agendamentos' then
+    -- O recibo da criação guarda o que identifica o compromisso, nunca notas ou descrição.
+    select jsonb_object_agg(c.key, c.value) into v_corpo from jsonb_each(v_linha) c
+     where c.key in ('id', 'starts_at', 'ends_at', 'status', 'time_zone', 'revision', 'meeting_state', 'meeting_url')
+        or (c.key in ('service_occurrence_id', 'service_space_id') and c.value <> 'null'::jsonb);
+    if jsonb_typeof(v_saida) = 'array' then
+      v_corpo := v_corpo || jsonb_build_object('appointments',
+        (select jsonb_agg(jsonb_build_object('id', a->'id')) from jsonb_array_elements(v_saida) a));
+    end if;
+  else
+    v_corpo := v_linha;
+  end if;
+  perform public.fn_agenda_grava_recibo(p_org, p_recibo, v_corpo || coalesce(p_recibo->'attach', '{}'::jsonb));
+  return v_saida;
+end $$;
+revoke execute on function public.fn_agenda_com_recibo(uuid, jsonb, text, jsonb) from public, anon;
+grant execute on function public.fn_agenda_com_recibo(uuid, jsonb, text, jsonb) to authenticated, service_role;
+
 
 -- ---- a agenda de serviço não consulta pg_timezone_names por profissional (migration 9500) ----
 create or replace function public.fn_calendar_service_person_available(p_org uuid,p_owner uuid,p_start timestamptz,p_end timestamptz,p_ignore uuid default null,p_type uuid default null)
@@ -94795,6 +94887,8 @@ grant execute on function public.fn_contact_scope() to authenticated, service_ro
 -- aborta com "infinite recursion detected in policy" e derruba agenda,
 -- relatório por canal e o carimbo de reunião. Chamada só no ramo do `agent` de
 -- empresa com o recorte ligado, nunca na opção desligada.
+-- A carteira também é dono (migration 9829): quem tem o cliente na carteira vê a ficha, e contato
+-- na carteira de alguém não conta como "sem dono". Espelho de supabase/migrations/20261229044416_9829_contato_na_carteira_segue_o_dono.sql.
 create or replace function public.fn_contact_visivel_por_dono(
   p_organization_id uuid,
   p_contact_id uuid,
@@ -94824,6 +94918,12 @@ begin
               and c.contact_id = p_contact_id
               and c.assigned_to_user_id = (select auth.uid())
          )
+      or exists (
+           select 1 from public.contacts k
+            where k.organization_id = p_organization_id
+              and k.id = p_contact_id
+              and k.carteira_user_id = (select auth.uid())
+         )
       or (
            p_created_by_user_id is null
            and not exists (
@@ -94837,6 +94937,12 @@ begin
               where c.organization_id = p_organization_id
                 and c.contact_id = p_contact_id
                 and c.assigned_to_user_id is not null
+           )
+           and not exists (
+             select 1 from public.contacts k
+              where k.organization_id = p_organization_id
+                and k.id = p_contact_id
+                and k.carteira_user_id is not null
            )
          );
 end;
@@ -102113,6 +102219,110 @@ revoke execute on function public.fn_atrito_metrics(uuid, timestamptz, timestamp
   from public, anon;
 grant  execute on function public.fn_atrito_metrics(uuid, timestamptz, timestamptz, int, float8, int)
   to authenticated, service_role;
+
+notify pgrst, 'reload schema';
+
+-- ---- o uso das capacidades conta o atendimento real (migration 9830, #484) ----
+-- Espelho de supabase/migrations/20261229050000_9830_uso_das_capacidades_conta_o_atendimento_real.sql.
+-- O turno do WhatsApp registra a chamada com o id do job e não cria linha em
+-- `ai_agent_runs`: ligada só por ali, a conta via apenas os testes. O elo é
+-- `metadata.actor_id`; o antigo segue valendo para registro que só tem ele.
+create or replace function public.fn_agent_tool_usage(
+  p_organization_id uuid,
+  p_agent_id        uuid,
+  p_since           timestamptz
+)
+returns table (
+  tool_name  text,
+  total      bigint,
+  falhas     bigint,
+  em_teste   bigint,
+  ultima_vez timestamptz
+)
+language sql
+stable
+security invoker
+set search_path = public
+as $$
+  select
+    a.metadata->>'tool_name'                                         as tool_name,
+    count(*)::bigint                                                 as total,
+    count(*) filter (where a.metadata->>'success' = 'false')::bigint as falhas,
+    count(*) filter (where r.is_dry_run)::bigint                     as em_teste,
+    max(a.created_at)                                                as ultima_vez
+  from public.api_audit_log a
+  left join public.ai_agent_runs r
+    on  a.request_id      = r.id::text
+    and r.organization_id = p_organization_id
+    and r.agent_id        = p_agent_id
+    and r.started_at     >= p_since - interval '1 hour'
+  where a.organization_id = p_organization_id
+    and a.action          = 'mcp.tool_called'
+    and a.created_at     >= p_since
+    and a.metadata->>'tool_name' is not null
+    and (
+      r.id is not null
+      or (a.metadata->>'actor_type' = 'ai_agent' and a.metadata->>'actor_id' = p_agent_id::text)
+    )
+  group by 1
+$$;
+
+revoke execute on function public.fn_agent_tool_usage(uuid, uuid, timestamptz)
+  from public, anon;
+grant execute on function public.fn_agent_tool_usage(uuid, uuid, timestamptz)
+  to authenticated, service_role;
+
+comment on function public.fn_agent_tool_usage(uuid, uuid, timestamptz) is
+  'Uso das capacidades (tools MCP) de um agente: total, falhas, quantos vieram de execução de teste e a última vez. A chamada é do agente por metadata.actor_id (atendimento, teste e ligação) ou por request_id = ai_agent_runs.id (registros antigos); em_teste vem de ai_agent_runs.is_dry_run.';
+
+create or replace function public.fn_agent_tool_usage_por_termo(
+  p_organization_id uuid,
+  p_agent_id        uuid,
+  p_since           timestamptz
+)
+returns table (
+  tool_name  text,
+  termo      text,
+  total      bigint,
+  falhas     bigint,
+  ultima_vez timestamptz
+)
+language sql
+stable
+security invoker
+set search_path = public
+as $$
+  select
+    a.metadata->>'tool_name'                                         as tool_name,
+    a.metadata->>'termo'                                             as termo,
+    count(*)::bigint                                                 as total,
+    count(*) filter (where a.metadata->>'success' = 'false')::bigint as falhas,
+    max(a.created_at)                                                as ultima_vez
+  from public.api_audit_log a
+  left join public.ai_agent_runs r
+    on  a.request_id      = r.id::text
+    and r.organization_id = p_organization_id
+    and r.agent_id        = p_agent_id
+    and r.started_at     >= p_since - interval '1 hour'
+  where a.organization_id = p_organization_id
+    and a.action          = 'mcp.tool_called'
+    and a.created_at     >= p_since
+    and a.metadata->>'tool_name' is not null
+    and a.metadata->>'termo'     is not null
+    and (
+      r.id is not null
+      or (a.metadata->>'actor_type' = 'ai_agent' and a.metadata->>'actor_id' = p_agent_id::text)
+    )
+  group by 1, 2
+$$;
+
+revoke execute on function public.fn_agent_tool_usage_por_termo(uuid, uuid, timestamptz)
+  from public, anon;
+grant execute on function public.fn_agent_tool_usage_por_termo(uuid, uuid, timestamptz)
+  to authenticated, service_role;
+
+comment on function public.fn_agent_tool_usage_por_termo(uuid, uuid, timestamptz) is
+  'Uso das capacidades (tools MCP) de um agente agrupado POR TERMO declarado pela tool (metadata.termo): total, falhas e a última vez. Mesmo elo com o agente de fn_agent_tool_usage.';
 
 notify pgrst, 'reload schema';
 

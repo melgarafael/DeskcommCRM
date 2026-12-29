@@ -100,26 +100,6 @@ function bancoDeTeste() {
           return Promise.resolve({ data: null, error: null });
         }
 
-        if (tabela === "calendar_appointments") {
-          inseridos.push(linha);
-          return {
-            select: () => ({
-              single: async () => ({
-                data: {
-                  id: `appointment-${++sequencia}`,
-                  starts_at: linha.starts_at,
-                  ends_at: linha.ends_at,
-                  status: linha.status,
-                  time_zone: linha.time_zone,
-                  revision: 1,
-                  meeting_state: "none",
-                  meeting_url: null,
-                },
-                error: null,
-              }),
-            }),
-          };
-        }
         return Promise.resolve({ data: null, error: null });
       }) as never;
       q.update = ((patch: Record<string, unknown>) => {
@@ -144,8 +124,27 @@ function bancoDeTeste() {
       }) as never;
       return q;
     },
-    async rpc() {
-      return { data: null, error: null };
+    // Com chave, o compromisso e o recibo entram juntos (`fn_agenda_com_recibo`, medida no banco
+    // real em tests/invariants/agenda-efeito-com-recibo.test.ts).
+    async rpc(nome: string, args: Record<string, Record<string, unknown>>) {
+      if (nome !== "fn_agenda_com_recibo") return { data: null, error: null };
+      const linha = args.p_args!;
+      const recibo = args.p_recibo!;
+      inseridos.push(linha);
+      const data = {
+        id: `appointment-${++sequencia}`,
+        starts_at: linha.starts_at,
+        ends_at: linha.ends_at,
+        status: linha.status,
+        time_zone: linha.time_zone,
+        revision: 1,
+        meeting_state: "none",
+        meeting_url: null,
+      };
+      const reserva = recibos.find((r) => r.key === recibo.key && r.expires_at === recibo.reserved_until);
+      if (!reserva) return { data: null, error: { message: "idempotency_reservation_lost", code: "PT409" } };
+      Object.assign(reserva, { status_code: recibo.status, response_body: data, expires_at: recibo.expires_at });
+      return { data, error: null };
     },
   };
 
