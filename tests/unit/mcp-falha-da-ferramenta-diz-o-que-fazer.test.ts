@@ -185,6 +185,13 @@ const MENSAGENS_ESCRITAS_PARA_QUEM_CHAMOU: ReadonlyArray<{ arquivo: string; codi
     motivo: "é sobre o pedido: `ErroDeFiltroDesconhecido`, escrito em `lib/external-db/receitas/tabela-direta.ts`.",
   },
   {
+    arquivo: "lib/mcp/tools/start-conversation.ts",
+    codigo: 'if (erro instanceof Error && erro.message === "sem_canal_de_telefone") {',
+    motivo:
+      "não devolve o `.message`: compara o código que `lib/messaging/open-shared-contact-conversation.ts` lança e troca pela " +
+      "frase de `FRASES_DE_FALHA.sem_canal_de_telefone`, escrita para quem chamou.",
+  },
+  {
     arquivo: "lib/mcp/tools/retencao.ts",
     codigo: 'mensagem: err.status >= 500 ? falhaInterna(ctx, "crm_close_demand", err) : err.message,',
     motivo:

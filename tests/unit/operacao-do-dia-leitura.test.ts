@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
 
 import { AVISOS_POR_JANELA } from "@/lib/ai/avisos-em-janelas";
+import { MOTIVO_DA_TRANSFERENCIA } from "@/lib/leads/motivo-da-perda";
 import { AVISOS_DE_FALHA, montarOperacaoDoDia, TETO_POR_SECAO } from "@/lib/operacao/operacao-do-dia";
 import { lerConfiguracao } from "@/lib/operacao/regras";
 import { criarClienteAdminFalso } from "@/tests/unit/helpers/cliente-admin-falso";
@@ -99,5 +100,43 @@ describe("avisos de falha abertos", () => {
     const db = banco({ agent_inbox_items: avisos(1) });
     await montar(db, db, null);
     for (const c of daCentral(db)) expect(c.filtros).toContainEqual(["or", "para_user_id.is.null"]);
+  });
+});
+
+describe("negócios fechados no dia", () => {
+  const negocio = (id: string, status: "won" | "lost", lost_reason: string | null) => ({
+    id,
+    organization_id: ORG,
+    title: `Negócio ${id}`,
+    contact_id: null,
+    stage_id: "etapa",
+    status,
+    value_cents: 1000,
+    currency: "BRL",
+    lost_reason,
+    owner_user_id: null,
+    closed_at: "2026-12-10T12:00:00.000Z",
+    stage_changed_at: "2026-12-10T12:00:00.000Z",
+  });
+
+  it("a troca de funil não aparece como perda; a perda de verdade, sim", async () => {
+    const { funil } = await montar(
+      banco({ crm_leads: [negocio("troca", "lost", MOTIVO_DA_TRANSFERENCIA), negocio("perda", "lost", "price")] }),
+    );
+    expect(funil.perdidos.map((n) => n.lead_id)).toEqual(["perda"]);
+  });
+
+  it("trocas que encheriam o teto não escondem a perda nem acusam lista cortada", async () => {
+    const trocas = Array.from({ length: TETO_POR_SECAO }, (_, i) =>
+      negocio(`troca-${i}`, "lost", MOTIVO_DA_TRANSFERENCIA),
+    );
+    const { funil, truncado } = await montar(banco({ crm_leads: [...trocas, negocio("perda", "lost", "price")] }));
+    expect(funil.perdidos.map((n) => n.lead_id)).toEqual(["perda"]);
+    expect(truncado).not.toContain("perdidos");
+  });
+
+  it("o ganho, que não tem motivo de perda, continua na lista", async () => {
+    const { funil } = await montar(banco({ crm_leads: [negocio("ganho", "won", null)] }));
+    expect(funil.ganhos.map((n) => n.lead_id)).toEqual(["ganho"]);
   });
 });
