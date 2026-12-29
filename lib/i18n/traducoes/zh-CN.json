@@ -6289,5 +6289,10 @@
   "de entrada (com o cache)": "输入（含缓存）",
   "de saída": "输出",
   "Meus": "我的",
-  "Seu papel não permite filtrar por responsável.": "您的角色无权按负责人筛选。"
+  "Seu papel não permite filtrar por responsável.": "您的角色无权按负责人筛选。",
+  "O canal {nome} está pausado.": "渠道 {nome} 已暂停。",
+  "Canais pausados: {nomes}.": "已暂停的渠道：{nomes}。",
+  "Há conversas que não aparecem no Inbox por causa da pausa. Nada foi apagado: elas voltam quando o canal for retomado.": "由于渠道暂停，部分会话未显示在会话收件箱中。没有任何内容被删除：恢复渠道后它们会重新出现。",
+  "Retomar em Conexões": "在“连接”中恢复",
+  "Peça a quem administra para retomar o canal em Conexões.": "请管理员在“连接”中恢复该渠道。"
 }
