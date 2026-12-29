@@ -7,6 +7,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export type Linha = Record<string, unknown>;
 type Filtro = [string, unknown];
 
+let ultimo: unknown = {};
+/** O último banco criado: o recibo de idempotência é gravado pelo cliente de serviço, sobre a mesma base. */
+export const bancoDoServidor = () => ultimo;
+
 /**
  * Banco falso: `channel_sessions` só é LIDO (e as escritas são CONTADAS, para
  * provar que a publicação não liga o acervo sozinha), e `idempotency_keys`
@@ -182,5 +186,6 @@ export function bancoFalso(
               },
   };
 
+  ultimo = db;
   return { db: db as unknown as SupabaseClient, contagem, idem };
 }
