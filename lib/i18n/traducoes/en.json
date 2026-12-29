@@ -16616,5 +16616,10 @@
   "Escolha uma data e hora no futuro.": "Choose a date and time in the future.",
   "Confirmar agendamento": "Confirm schedule",
   "Agendada para": "Scheduled for",
-  "Para mudar a data, use Pausar e depois Agendar (Retomar inicia o envio na hora).": "To change the date, use Pause and then Schedule (Resume starts sending immediately)."
+  "Para mudar a data, use Pausar e depois Agendar (Retomar inicia o envio na hora).": "To change the date, use Pause and then Schedule (Resume starts sending immediately).",
+  "O segredo de assinatura deste webhook não pôde ser aberto, e nada foi enviado: o aviso não sai sem assinatura. Abra a automação, grave o segredo de novo e use Reenviar.": "The signing secret for this webhook could not be opened, and nothing was sent: the notification does not go out unsigned. Open the automation, save the secret again and use Resend.",
+  "Esta proposta venceu pelo prazo de validade. Envie uma nova proposta para registrar o aceite.": "This proposal has passed its validity date. Send a new proposal to record the acceptance.",
+  "A IA parou porque este atendimento chegou ao custo máximo definido no agente. Ajuste o limite em Freios de segurança, na tela do agente.": "The AI stopped because this conversation turn reached the maximum cost set on the agent. Adjust the limit under Safety limits, on the agent screen.",
+  "A IA parou no custo máximo depois de responder": "The AI stopped at the maximum cost after replying",
+  "O cliente recebeu a resposta, mas o atendimento chegou ao custo máximo definido no agente e a IA parou ali. A conversa continua com ela. Se isso se repetir, ajuste o limite em Freios de segurança, na tela do agente.": "The customer received the reply, but the conversation turn reached the maximum cost set on the agent and the AI stopped there. The conversation stays with it. If this keeps happening, adjust the limit under Safety limits, on the agent screen."
 }

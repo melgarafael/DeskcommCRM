@@ -18057,5 +18057,10 @@
   "Escolha uma data e hora no futuro.": "Choisissez une date et une heure dans le futur.",
   "Confirmar agendamento": "Confirmer la planification",
   "Agendada para": "Planifiée pour",
-  "Para mudar a data, use Pausar e depois Agendar (Retomar inicia o envio na hora).": "Pour modifier la date, utilisez Mettre en pause puis Planifier (Reprendre lance l'envoi immédiatement)."
+  "Para mudar a data, use Pausar e depois Agendar (Retomar inicia o envio na hora).": "Pour modifier la date, utilisez Mettre en pause puis Planifier (Reprendre lance l'envoi immédiatement).",
+  "O segredo de assinatura deste webhook não pôde ser aberto, e nada foi enviado: o aviso não sai sem assinatura. Abra a automação, grave o segredo de novo e use Reenviar.": "Le secret de signature de ce webhook n'a pas pu être ouvert, et rien n'a été envoyé : la notification ne part pas sans signature. Ouvrez l'automatisation, enregistrez à nouveau le secret et utilisez Renvoyer.",
+  "Esta proposta venceu pelo prazo de validade. Envie uma nova proposta para registrar o aceite.": "Cette proposition a dépassé sa date de validité. Envoyez une nouvelle proposition pour enregistrer l'acceptation.",
+  "A IA parou porque este atendimento chegou ao custo máximo definido no agente. Ajuste o limite em Freios de segurança, na tela do agente.": "L'IA s'est arrêtée car cet échange a atteint le coût maximal défini dans l'agent. Ajustez la limite dans Garde-fous de sécurité, sur l'écran de l'agent.",
+  "A IA parou no custo máximo depois de responder": "L'IA s'est arrêtée au coût maximal après avoir répondu",
+  "O cliente recebeu a resposta, mas o atendimento chegou ao custo máximo definido no agente e a IA parou ali. A conversa continua com ela. Se isso se repetir, ajuste o limite em Freios de segurança, na tela do agente.": "Le client a reçu la réponse, mais l'échange a atteint le coût maximal défini dans l'agent et l'IA s'est arrêtée là. La conversation reste avec elle. Si cela se répète, ajustez la limite dans Garde-fous de sécurité, sur l'écran de l'agent."
 }

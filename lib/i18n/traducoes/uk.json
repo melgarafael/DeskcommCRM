@@ -18098,5 +18098,10 @@
   "Escolha uma data e hora no futuro.": "Виберіть дату й час у майбутньому.",
   "Confirmar agendamento": "Підтвердити планування",
   "Agendada para": "Заплановано на",
-  "Para mudar a data, use Pausar e depois Agendar (Retomar inicia o envio na hora).": "Щоб змінити дату, натисніть «Призупинити», а потім «Запланувати» («Відновити» запускає надсилання одразу)."
+  "Para mudar a data, use Pausar e depois Agendar (Retomar inicia o envio na hora).": "Щоб змінити дату, натисніть «Призупинити», а потім «Запланувати» («Відновити» запускає надсилання одразу).",
+  "O segredo de assinatura deste webhook não pôde ser aberto, e nada foi enviado: o aviso não sai sem assinatura. Abra a automação, grave o segredo de novo e use Reenviar.": "Не вдалося відкрити секрет підпису цього webhook, і нічого не надіслано: сповіщення не виходить без підпису. Відкрийте автоматизацію, збережіть секрет ще раз і натисніть «Надіслати повторно».",
+  "Esta proposta venceu pelo prazo de validade. Envie uma nova proposta para registrar o aceite.": "Термін дії цієї пропозиції минув. Надішліть нову пропозицію, щоб зафіксувати згоду.",
+  "A IA parou porque este atendimento chegou ao custo máximo definido no agente. Ajuste o limite em Freios de segurança, na tela do agente.": "ШІ зупинився, бо це звернення досягло максимальної вартості, заданої в агенті. Змініть ліміт у розділі «Запобіжні обмеження» на екрані агента.",
+  "A IA parou no custo máximo depois de responder": "ШІ зупинився на максимальній вартості після відповіді",
+  "O cliente recebeu a resposta, mas o atendimento chegou ao custo máximo definido no agente e a IA parou ali. A conversa continua com ela. Se isso se repetir, ajuste o limite em Freios de segurança, na tela do agente.": "Клієнт отримав відповідь, але звернення досягло максимальної вартості, заданої в агенті, і ШІ на цьому зупинився. Розмова залишається за ним. Якщо це повторюється, змініть ліміт у розділі «Запобіжні обмеження» на екрані агента."
 }

@@ -6294,5 +6294,10 @@
   "Canais pausados: {nomes}.": "已暂停的渠道：{nomes}。",
   "Há conversas que não aparecem no Inbox por causa da pausa. Nada foi apagado: elas voltam quando o canal for retomado.": "由于渠道暂停，部分会话未显示在会话收件箱中。没有任何内容被删除：恢复渠道后它们会重新出现。",
   "Retomar em Conexões": "在“连接”中恢复",
-  "Peça a quem administra para retomar o canal em Conexões.": "请管理员在“连接”中恢复该渠道。"
+  "Peça a quem administra para retomar o canal em Conexões.": "请管理员在“连接”中恢复该渠道。",
+  "O segredo de assinatura deste webhook não pôde ser aberto, e nada foi enviado: o aviso não sai sem assinatura. Abra a automação, grave o segredo de novo e use Reenviar.": "无法打开此 webhook 的签名密钥，未发送任何内容：通知不会在没有签名的情况下发出。请打开自动化，重新保存密钥，然后使用重新发送。",
+  "Esta proposta venceu pelo prazo de validade. Envie uma nova proposta para registrar o aceite.": "此提案已超过有效期。请发送新的提案以记录接受。",
+  "A IA parou porque este atendimento chegou ao custo máximo definido no agente. Ajuste o limite em Freios de segurança, na tela do agente.": "AI 已停止，因为本次接待达到了代理中设置的最高成本。请在代理页面的安全限制中调整。",
+  "A IA parou no custo máximo depois de responder": "AI 在回复后达到最高成本并停止",
+  "O cliente recebeu a resposta, mas o atendimento chegou ao custo máximo definido no agente e a IA parou ali. A conversa continua com ela. Se isso se repetir, ajuste o limite em Freios de segurança, na tela do agente.": "客户已收到回复，但本次接待达到了代理中设置的最高成本，AI 就此停止。会话仍由 AI 处理。如果反复出现，请在代理页面的安全限制中调整。"
 }

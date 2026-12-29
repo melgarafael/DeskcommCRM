@@ -11824,5 +11824,10 @@
   "Canais pausados: {nomes}.": "Duraklatılan kanallar: {nomes}.",
   "Há conversas que não aparecem no Inbox por causa da pausa. Nada foi apagado: elas voltam quando o canal for retomado.": "Duraklatma nedeniyle bazı konuşmalar gelen kutusunda görünmüyor. Hiçbir şey silinmedi: kanal yeniden başlatıldığında geri gelirler.",
   "Retomar em Conexões": "Bağlantılar'da yeniden başlat",
-  "Peça a quem administra para retomar o canal em Conexões.": "Kanalı Bağlantılar'da yeniden başlatması için yöneticiden isteyin."
+  "Peça a quem administra para retomar o canal em Conexões.": "Kanalı Bağlantılar'da yeniden başlatması için yöneticiden isteyin.",
+  "O segredo de assinatura deste webhook não pôde ser aberto, e nada foi enviado: o aviso não sai sem assinatura. Abra a automação, grave o segredo de novo e use Reenviar.": "Bu webhook'un imza anahtarı açılamadı ve hiçbir şey gönderilmedi: bildirim imzasız gönderilmez. Otomasyonu açın, anahtarı yeniden kaydedin ve Yeniden gönder'i kullanın.",
+  "Esta proposta venceu pelo prazo de validade. Envie uma nova proposta para registrar o aceite.": "Bu teklifin geçerlilik süresi doldu. Kabulü kaydetmek için yeni bir teklif gönderin.",
+  "A IA parou porque este atendimento chegou ao custo máximo definido no agente. Ajuste o limite em Freios de segurança, na tela do agente.": "AI durdu çünkü bu görüşme temsilcide tanımlı azami maliyete ulaştı. Sınırı temsilci ekranındaki Güvenlik sınırları bölümünden ayarlayın.",
+  "A IA parou no custo máximo depois de responder": "AI yanıt verdikten sonra azami maliyette durdu",
+  "O cliente recebeu a resposta, mas o atendimento chegou ao custo máximo definido no agente e a IA parou ali. A conversa continua com ela. Se isso se repetir, ajuste o limite em Freios de segurança, na tela do agente.": "Müşteri yanıtı aldı, ancak görüşme temsilcide tanımlı azami maliyete ulaştı ve AI orada durdu. Görüşme AI'da kalıyor. Bu tekrarlanırsa sınırı temsilci ekranındaki Güvenlik sınırları bölümünden ayarlayın."
 }
