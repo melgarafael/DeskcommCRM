@@ -1,5 +1,5 @@
 /**
- * E2E [P0] — J83: a empresa nova vê o que falta para o agente atender.
+ * E2E [P0] — J86: a empresa nova vê o que falta para o agente atender.
  *
  * O caso que doía: número conectado e agente publicado, e a IA muda, porque todo
  * número nasce em modo de teste com a lista vazia. O guia lê isso do banco, leva
