@@ -1,11 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
 import type { EmailOtpType } from "@supabase/supabase-js";
 
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { ensureTenantForUser } from "@/lib/auth/provision";
 import { decidirConviteDoSignup } from "@/lib/auth/convite-no-signup";
 import { modoDeCadastro } from "@/lib/auth/politica-de-cadastro";
 import { aplicarConvite } from "@/lib/auth/aplicar-convite";
+import { abrirPrimeiroAcesso, TIPO_DO_PRIMEIRO_ACESSO } from "@/lib/auth/primeiro-acesso";
 import { respostaDePonte } from "@/lib/auth/ponte-de-volta";
 import { marcaDaSaida } from "@/lib/branding/saida";
 import { invalidarUsuario } from "@/lib/auth/cache-curto";
@@ -107,11 +109,24 @@ export async function POST(request: NextRequest) {
     const valor = form?.get(nome);
     return typeof valor === "string" && valor.length > 0 ? valor : null;
   };
+  let tokenHash = campo("token_hash");
+  let type = campo("type") as EmailOtpType | null;
+  // O link do primeiro acesso é nosso (`lib/auth/primeiro-acesso.ts`): aqui ele vira
+  // o de uso único do provedor, e o resto do caminho é o da recuperação de senha.
+  if (campo("type") === TIPO_DO_PRIMEIRO_ACESSO) {
+    const acesso = await abrirPrimeiroAcesso(createAdminClient(), tokenHash);
+    if (acesso.tipo !== "abrir") {
+      const destino = acesso.tipo === "ja_tem_senha" ? "/login" : "/login?error=link_invalido";
+      return NextResponse.redirect(new URL(destino, env.NEXT_PUBLIC_APP_URL), 303);
+    }
+    tokenHash = acesso.tokenHash;
+    type = "recovery";
+  }
   // 303 e não 307: o 307 repetiria o POST no destino (`/login/reset`, `/app`…).
   return confirmar({
-    tokenHash: campo("token_hash"),
+    tokenHash,
     code: null,
-    type: campo("type") as EmailOtpType | null,
+    type,
     request,
     status: 303,
     // O POST vem do formulário de `/login/continuar`, isto é, de um documento

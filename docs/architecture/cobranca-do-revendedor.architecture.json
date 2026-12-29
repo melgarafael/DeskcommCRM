@@ -64,7 +64,9 @@
     { "id": "cronCobranca", "lane": "app", "col": 7, "type": "api", "label": "cron api/v1/cron/cobranca (43 * * * *, scheduler)", "sublabel": "reconciliação de 6 h; régua; 80% da IA; audit cobranca.rodada só com efeito" },
     { "id": "rotasCliente", "lane": "app", "col": 4, "type": "api", "label": "api/v1/cobranca/assinatura/{checkout,sincronizar,plano,cancelar,gerenciar}", "sublabel": "admin da org; permiteOrgSuspensa; checkout em 3 fases" },
     { "id": "hub", "lane": "cliente", "col": 5, "type": "ui", "label": "/account-suspended › Pagar agora · Já paguei", "sublabel": "PainelDaAssinatura no hub do suspenso por cobrança" },
-    { "id": "email", "lane": "app", "col": 7, "type": "service", "label": "lib/email/roteador.ts · marcaDaSaida", "sublabel": "avisos da régua ao cliente; troca de chave aos admins full; melhor esforço" }
+    { "id": "email", "lane": "app", "col": 7, "type": "service", "label": "lib/email/roteador.ts · marcaDaSaida", "sublabel": "avisos da régua ao cliente; troca de chave aos admins full; melhor esforço" },
+    { "id": "provisionar", "lane": "app", "col": 1, "type": "api", "label": "POST api/v1/tenants/provision com access_email", "sublabel": "o formulário de teste grátis do site do revendedor, sem cartão; desligada sem TENANT_PROVISIONING_SECRET (docs/saas/teste-pelo-site.md)" },
+    { "id": "avisoTeste", "lane": "cliente", "col": 3, "type": "ui", "label": "Aviso do fim do teste em /app", "sublabel": "components/cobranca/AvisoDoFimDoTeste.tsx; só admin e só sem assinatura, dos 3 últimos dias até o bloqueio; uma vez por dia" }
   ],
   "edges": [
     { "id": "e1", "from": "acaoModulo", "to": "platformConfig", "label": "gravarModulo" },
@@ -160,7 +162,12 @@
     { "id": "e91", "from": "billing", "to": "asaas", "label": "Assinar com CPF/CNPJ (vai ao Asaas, não ao banco); Pagar agora abre a fatura (invoiceUrl)" },
     { "id": "e92", "from": "hub", "to": "asaas", "label": "Pagar agora abre a fatura do Asaas" },
     { "id": "e93", "from": "telaConexao", "to": "asaas", "label": "webhook manual: passo a passo copiável, token mostrado uma vez" },
-    { "id": "e94", "from": "rotasDono", "to": "adaptador", "label": "garantirCliente, iniciarAssinatura, lerSituacao via lib/cobranca/checkout.ts (e-mail do admin da empresa, D-15)" }
+    { "id": "e94", "from": "rotasDono", "to": "adaptador", "label": "garantirCliente, iniciarAssinatura, lerSituacao via lib/cobranca/checkout.ts (e-mail do admin da empresa, D-15)" },
+    { "id": "e102", "from": "provisionar", "to": "cadastro", "label": "empresa em teste no plano padrão, idempotente por external_id" },
+    { "id": "e103", "from": "provisionar", "to": "email", "label": "link para criar a senha, só para o e-mail registrado" },
+    { "id": "e104", "from": "assinaturas", "to": "avisoTeste", "label": "estado, fim do teste e assinaturas vivas" },
+    { "id": "e105", "from": "avisoTeste", "to": "billing", "label": "Ativar meu plano" },
+    { "id": "e106", "from": "planos", "to": "fnLimite", "label": "teto_ia_teste_usd_cents no teste sem assinatura" }
   ],
   "cards": [
     {

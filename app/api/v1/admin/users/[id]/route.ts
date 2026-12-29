@@ -1,5 +1,6 @@
 import { type NextRequest } from "next/server";
 import { falhaDaEscritaDePlatformAdmin, requirePlatformAdmin } from "@/lib/auth/requirePlatformAdmin";
+import { senhaPendente } from "@/lib/auth/primeiro-acesso";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
@@ -98,6 +99,7 @@ export async function GET(
     full_name: (userMeta?.full_name as string | undefined) ?? null,
     phone: authUser.phone ?? null,
     last_sign_in_at: authUser.last_sign_in_at ?? null,
+    senha_pendente: senhaPendente(authUser),
     created_at: authUser.created_at,
     email_confirmed_at: authUser.email_confirmed_at ?? null,
     factors: (authUser.factors ?? []).map((f) => ({

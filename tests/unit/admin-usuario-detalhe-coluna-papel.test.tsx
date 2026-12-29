@@ -23,6 +23,7 @@ vi.mock("@/hooks/useAdminUser", () => ({
           full_name: "Pessoa Exemplo",
           phone: null,
           last_sign_in_at: null,
+          senha_pendente: true,
           created_at: "2026-01-01T00:00:00.000Z",
           email_confirmed_at: "2026-01-01T00:00:00.000Z",
           factors: [],
@@ -45,6 +46,9 @@ vi.mock("@/hooks/useAdminUser", () => ({
   }),
 }));
 
+// Os botões de reenviar o acesso usam uma mutação; aqui só importa a tela em volta.
+vi.mock("@/hooks/useTenantMembers", () => ({ useReenviarAcesso: () => ({ isPending: false, mutate: vi.fn() }) }));
+
 function noIdioma(locale: "pt-BR" | "es") {
   return render(createElement(IdiomaProvider, { locale, children: <UserDetailClient id="u1" /> }));
 }
@@ -56,6 +60,7 @@ describe("Admin › detalhe do usuário › cabeçalhos dos vínculos", () => {
     noIdioma("es");
     expect(screen.getByRole("columnheader", { name: "Rol" })).toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: "Role" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Copiar enlace de acceso" })).toBeInTheDocument();
   });
 
   it("em português, a coluna aparece como Papel", () => {

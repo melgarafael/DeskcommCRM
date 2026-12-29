@@ -14,6 +14,7 @@ import { z } from "zod";
 
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
+import { senhaPendente } from "@/lib/auth/primeiro-acesso";
 import { falhaDaEscritaDePlatformAdmin, requirePlatformAdmin } from "@/lib/auth/requirePlatformAdmin";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -24,6 +25,8 @@ export interface MembroDoTenant {
   accepted_at: string | null;
   revoked_at: string | null;
   last_sign_in_at: string | null;
+  /** Nunca criou a senha: o link do primeiro acesso ainda serve, e dá para copiá-lo. */
+  senha_pendente: boolean;
   is_platform_admin: boolean;
   is_owner: boolean;
 }
@@ -74,6 +77,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
         accepted_at: (v.accepted_at as string | null) ?? null,
         revoked_at: (v.revoked_at as string | null) ?? null,
         last_sign_in_at: data?.user?.last_sign_in_at ?? null,
+        senha_pendente: senhaPendente(data?.user),
         is_platform_admin: deAdmins.has(v.user_id as string),
         is_owner: org.created_by === v.user_id,
       };

@@ -11,6 +11,7 @@ import {
   CHAVE_FUSO_DO_CADASTRO,
   CHAVE_IDIOMA_DO_CADASTRO,
   perfilDaEmpresaNova,
+  type PerfilDaEmpresaNova,
   type PistasDoCadastro,
 } from "@/lib/auth/perfil-da-empresa-nova";
 
@@ -313,6 +314,8 @@ type ExternalProvisionInput = {
   organizationName: string;
   ownerEmail: string;
   ownerName: string;
+  /** Idioma, fuso e moeda com que a empresa nasce. Sem ele, os padrões do banco. */
+  perfil?: PerfilDaEmpresaNova;
   /** O `X-Request-Id` da rota — é ele que liga esta linha de auditoria à resposta. */
   requestId?: string;
 };
@@ -450,6 +453,7 @@ export async function provisionExternalTenant(
       legal_name: input.organizationName,
       status: "active",
       created_by: ownerId,
+      ...input.perfil,
       settings: { provisioning: marcador },
     })
     .select("id")
@@ -689,7 +693,8 @@ async function ensureExternalOwnerUser(
     password: randomBytes(24).toString("base64url"),
     email_confirm: true,
     user_metadata: { full_name: fullName },
-    app_metadata: { provisioning: marcador },
+    // `senha_pendente`: ninguém escolheu esta senha. É o que mantém vivo o link do primeiro acesso.
+    app_metadata: { provisioning: marcador, senha_pendente: true },
   });
   if (data?.user) return data.user.id;
   // `email_exists` é o código do GoTrue atual; versões anteriores só diziam

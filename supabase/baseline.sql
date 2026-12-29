@@ -102232,6 +102232,60 @@ grant execute on function public.fn_agent_tool_usage_por_termo(uuid, uuid, times
 comment on function public.fn_agent_tool_usage_por_termo(uuid, uuid, timestamptz) is
   'Uso das capacidades (tools MCP) de um agente agrupado POR TERMO declarado pela tool (metadata.termo): total, falhas e a última vez. Mesmo elo com o agente de fn_agent_tool_usage.';
 
+-- ---- teto de IA próprio do teste grátis (migration 9840) ----
+-- Espelho idempotente de supabase/migrations/20261229165500_9840_teto_de_ia_do_teste_gratis.sql
+alter table public.cobranca_planos
+  add column if not exists teto_ia_teste_usd_cents integer;
+
+do $c$ begin
+  if not exists (select 1 from pg_constraint where conname = 'cobranca_planos_teto_ia_teste_minimo') then
+    alter table public.cobranca_planos
+      add constraint cobranca_planos_teto_ia_teste_minimo check (teto_ia_teste_usd_cents >= 100);
+  end if;
+end $c$;
+
+comment on column public.cobranca_planos.teto_ia_teste_usd_cents is
+  'Teto de IA do mês, em centavos de dólar, enquanto a empresa está no teste grátis e ainda não assinou. Nulo = vale o teto do plano. Vale o menor dos dois. Lida por fn_limite_do_plano.';
+
+create or replace function public.fn_limite_do_plano(p_org uuid, p_recurso text)
+returns integer
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v record;
+begin
+  if p_recurso is null or p_recurso not in ('assentos', 'canais', 'ia_usd_cents') then
+    raise exception 'recurso_do_plano_invalido' using errcode = '22023';
+  end if;
+  if not public.fn_cobranca_ligada() then
+    return null;
+  end if;
+  select a.estado = 'trial' and a.assinaturas_vivas = 0 as teste_sem_assinatura,
+         p.max_assentos, p.max_canais, p.teto_ia_usd_cents, p.teto_ia_teste_usd_cents
+    into v
+    from public.cobranca_assinaturas a
+    join public.cobranca_planos p on p.id = a.plano_id
+   where a.organization_id = p_org;
+  if not found then
+    return null;
+  end if;
+  return case p_recurso
+    when 'assentos' then v.max_assentos
+    when 'canais' then v.max_canais
+    -- least() ignora nulo: sem teto de teste vale o do plano, e o contrário também.
+    else case when v.teste_sem_assinatura
+      then least(v.teto_ia_usd_cents, v.teto_ia_teste_usd_cents)
+      else v.teto_ia_usd_cents end
+  end;
+end;
+$$;
+
+revoke execute on function public.fn_limite_do_plano(uuid, text) from public, anon, authenticated;
+grant execute on function public.fn_limite_do_plano(uuid, text) to service_role;
+
 notify pgrst, 'reload schema';
 
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----

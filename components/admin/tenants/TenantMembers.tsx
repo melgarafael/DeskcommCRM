@@ -20,6 +20,7 @@ import {
   useTenantMembers,
   type MembroDoTenant,
 } from "@/hooks/useTenantMembers";
+import { ReenviarAcesso } from "./ReenviarAcesso";
 import { useT } from "@/hooks/i18n/useT";
 import { ROTULO_DO_PAPEL, type Role } from "@/lib/auth/types";
 
@@ -68,29 +69,35 @@ export function TenantMembers({ organizationId, readOnly = false }: TenantMember
                 <Badge variant="neutral">{t(ROTULO_DO_PAPEL[m.role as Role] ?? m.role)}</Badge>
                 {m.is_owner && <Badge variant="info">{t("Dono")}</Badge>}
                 {m.is_platform_admin && <Badge variant="default">{t("Admin da plataforma")}</Badge>}
+                {!m.last_sign_in_at && <Badge variant="warning">{t("Nunca entrou")}</Badge>}
                 {m.revoked_at && <Badge variant="warning">{t("Acesso revogado")}</Badge>}
               </div>
             </div>
             {!readOnly && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setEditando(m)}
-                disabled={m.is_platform_admin || !!m.revoked_at}
-                title={
-                  m.is_platform_admin
-                    ? t(
-                        "O e-mail de um administrador da plataforma só é trocado pelo próprio dono da conta.",
-                      )
-                    : m.revoked_at
+              <div className="flex flex-wrap gap-2">
+                {!m.is_platform_admin && !m.revoked_at && m.email && (
+                  <ReenviarAcesso organizationId={organizationId} userId={m.user_id} senhaPendente={m.senha_pendente} />
+                )}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setEditando(m)}
+                  disabled={m.is_platform_admin || !!m.revoked_at}
+                  title={
+                    m.is_platform_admin
                       ? t(
-                          "Quem perdeu o acesso a este tenant não tem o e-mail trocado por aqui: a empresa avisada seria uma em que a pessoa já não está.",
+                          "O e-mail de um administrador da plataforma só é trocado pelo próprio dono da conta.",
                         )
-                      : undefined
-                }
-              >
-                {t("Alterar e-mail")}
-              </Button>
+                      : m.revoked_at
+                        ? t(
+                            "Quem perdeu o acesso a este tenant não tem o e-mail trocado por aqui: a empresa avisada seria uma em que a pessoa já não está.",
+                          )
+                        : undefined
+                  }
+                >
+                  {t("Alterar e-mail")}
+                </Button>
+              </div>
             )}
           </li>
         ))}
