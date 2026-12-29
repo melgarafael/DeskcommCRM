@@ -139,6 +139,15 @@ async function conversaDoTelefone(p: {
         ),
       );
     }
+    if (motivo === "sem_canal_de_telefone") {
+      throw new ApiError(
+        p.canalEscolhido ? 422 : 409,
+        p.canalEscolhido ? "validation_error" : "state_conflict",
+        p.canalEscolhido ? { campo: "channel_session_id" } : undefined,
+        p.requestId,
+        p.t(FRASES_DE_FALHA.sem_canal_de_telefone!),
+      );
+    }
     if (motivo === ApiErrorCodes.numero_sem_whatsapp) {
       throw new ApiError(
         422,
@@ -532,7 +541,6 @@ export async function POST(req: NextRequest): Promise<Response> {
       chave === null
         ? { tipo: "executou", resposta: await enviar(), status: 201 }
         : await comIdempotencia({
-            db: supabase,
             organizationId,
             endpoint: ENDPOINT,
             chave,

@@ -77,13 +77,15 @@ export function UsageChart({ payload }: Props) {
 
   const handoffData = series.handoff_rate.map((p) => ({
     day: p.day,
-    pct: Number((p.value * 100).toFixed(2)),
+    pct: p.value === null ? null : Number((p.value * 100).toFixed(2)),
   }));
 
   const hasCost = series.cost_cents.some((p) => p.value > 0);
   const hasTokens = series.total_tokens.some((p) => p.value > 0);
   const hasLatency = latencyData.some((p) => p.p50 > 0 || p.p95 > 0);
-  const hasHandoff = handoffData.some((p) => p.pct > 0);
+  // Os `null` ficam todos no começo da série. Com um dia só depois deles não há linha a traçar.
+  const umDiaSo = handoffData.filter((p) => p.pct !== null).length === 1;
+  const hasHandoff = handoffData.some((p) => p.pct !== null && p.pct > 0);
 
   return (
     <div className="grid gap-4 md:grid-cols-2">
@@ -268,7 +270,7 @@ export function UsageChart({ payload }: Props) {
                 dataKey="pct"
                 stroke="hsl(38 92% 50%)"
                 strokeWidth={2}
-                dot={false}
+                dot={umDiaSo}
               />
             </LineChart>
           </ResponsiveContainer>

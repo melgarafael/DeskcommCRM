@@ -24,6 +24,7 @@ import type { Logger } from '../../obs/logger';
 import { carimboExigido, claimOfJob } from '../../queue/claim';
 import { rescheduleJob, type JobRow } from '../../queue/queue';
 import { JobSettledError } from '../job-settled-error';
+import { TITULO_RISCO_NO_TETO, TITULO_URGENCIA_NO_TETO } from './titulos-do-teto';
 
 export async function cancelarJobPorVetoPermanente(
   pool: pg.Pool,
@@ -121,7 +122,7 @@ export async function devolverJobPeloTetoDoDia(
       {
         kind: 'handoff',
         severity: 'critical',
-        title: 'Lead com sinal de urgência represado pelo cap de envio do número',
+        title: TITULO_URGENCIA_NO_TETO,
         body:
           `Mensagem do lead parece relatar risco/urgência, mas o número está em ` +
           `warm-up/bateu o cap diário (${veto.code}) — a resposta automática só sai em ` +
@@ -166,7 +167,7 @@ export async function devolverJobPeloTetoDoDia(
           {
             kind: 'handoff',
             severity: 'critical',
-            title: 'Lead com risco percebido pelo modelo de decisão represado pelo cap de envio',
+            title: TITULO_RISCO_NO_TETO,
             body:
               `A regra de urgência de hoje não reconheceu o risco, mas o modelo de decisão ` +
               `percebeu, numa mensagem represada, risco à segurança ou à saúde ` +

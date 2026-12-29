@@ -125,7 +125,7 @@ export const MODULOS_OPCIONAIS = [
   // dela em `settings.hotelaria.ativa` (capacidade `hotelaria`).
   "hotelaria",
   "studio",
-  // Migration 9827: trabalhadores de IA que leem conversas e entregam relatório.
+  // Migration 9841: trabalhadores de IA que leem conversas e entregam relatório.
   // Módulo de TABELA (`fn_trabalhadores_provisionar`). Está no registro, mas AINDA
   // NÃO SE INSTALA: fica fora de `CATALOGO_DE_MODULOS`, de
   // `CAPACIDADES_DA_ORGANIZACAO` e do menu até a última parte da construção

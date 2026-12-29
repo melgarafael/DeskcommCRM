@@ -929,7 +929,7 @@ export interface ExportPayload {
   hotelaria_reservas?: HotelariaReservaRow[];
   /** Módulo `hotelaria`: a amostra do PMS em captura, só quando o titular aparece nela. */
   hotelaria_amostras?: HotelariaAmostraRow[];
-  /** Módulo `trabalhadores` (migration 9827): quando um trabalhador de IA leu uma conversa do titular. */
+  /** Módulo `trabalhadores` (migration 9841): quando um trabalhador de IA leu uma conversa do titular. */
   trabalhadores_leituras?: { conversation_id: string; lida_em: string; inteira: boolean }[];
   /** Módulo `trabalhadores`: texto PARA a equipe. Coletado, e fora do arquivo do titular (`SECOES_DA_EQUIPE`). */
   trabalhadores_achados?: {
@@ -2953,7 +2953,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
         if (!data || data.length < pageSize) break;
       }
     }
-    // Módulo `trabalhadores` (migration 9827), pelo mesmo caminho de hotelaria: o
+    // Módulo `trabalhadores` (migration 9841), pelo mesmo caminho de hotelaria: o
     // REGISTRO diz se o módulo existe; ausente, nada muda. Suspenso também exporta.
     // Tudo chega ao titular pela conversa, com os ids já paginados acima.
     const { data: moduloTrabalhadores, error: erroModuloTrabalhadores } = await admin
