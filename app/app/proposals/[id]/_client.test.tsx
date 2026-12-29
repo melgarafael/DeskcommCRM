@@ -10,7 +10,13 @@ const get = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api/client", () => ({ apiClient: { get, post: vi.fn(), patch: vi.fn() } }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (chave: string) => chave }));
 vi.mock("@/components/feedback/ApiErrorToast", () => ({ showApiError: vi.fn() }));
-vi.mock("./_components/AssistantPanel", () => ({ AssistantPanel: () => null }));
+vi.mock("./_components/AssistantPanel", () => ({
+  AssistantPanel: ({ onAplicado }: { onAplicado: (r: { revision: number; total_cents: number }) => void }) => (
+    <button type="button" onClick={() => onAplicado({ revision: 2, total_cents: 1000 })}>
+      Apply assistant changes
+    </button>
+  ),
+}));
 
 const PROPOSTA_BASE = {
   id: "p1",
@@ -196,6 +202,19 @@ describe("ProposalEditorClient — C1: enviar exige modelo confirmado", () => {
 });
 
 describe("ProposalEditorClient — C2: ver como o cliente recebe", () => {
+  it("keeps preview available after loading changes saved by the assistant", async () => {
+    const draft = { ...PROPOSTA_BASE, status: "rascunho", template_slug: "site_institucional" };
+    responderProposta({ data: draft });
+    render(<ProposalEditorClient id="p1" podeEditar />);
+    const apply = await screen.findByRole("button", { name: "Apply assistant changes" });
+
+    responderProposta({ data: { ...draft, condicoes: "Pagamento em 15 dias", revision: 2 } });
+    fireEvent.click(apply);
+
+    expect(await screen.findByDisplayValue("Pagamento em 15 dias")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ver como o cliente recebe" })).toBeEnabled();
+  });
+
   it("waits for a successful save before previewing edited terms", async () => {
     responderProposta({
       data: { ...PROPOSTA_BASE, status: "rascunho", template_slug: "site_institucional" },

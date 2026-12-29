@@ -695,11 +695,9 @@ export function ProposalEditorClient({
           revision={proposta.revision}
           onAplicado={(r) => {
             setProposta((p) => p && { ...p, revision: r.revision, total_cents: r.total_cents });
-            // recarrega a proposta inteira para refletir os itens que o assistente mudou
+            // Reload the saved proposal after the assistant applies its changes.
             apiClient.get<ApiSuccess<Proposta>>(`/api/v1/proposals/${id}`).then((res) => {
-              // O assistente grava no servidor: o que voltou É o que está
-              // gravado, e `sujo` precisa saber disso.
-              ultimaGravacao.current = assinaturaDoRascunho(res.data);
+              setUltimaGravacao(assinaturaDoRascunho(res.data));
               setProposta(res.data);
             });
           }}
