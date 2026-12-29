@@ -12228,6 +12228,7 @@
   "Quando uma ligação feita não for atendida": "When an outgoing call is not answered",
   "Esta porta é do sistema de voz: use um token de servidor da organização.": "This endpoint belongs to the voice system: use a server token from the organization.",
   "Não foi possível registrar a ligação não atendida.": "Could not record the unanswered call.",
+  "Só dispara quando um sistema de voz conectado ao CRM avisa que uma ligação feita por ele não foi atendida.": "Only fires when a voice system connected to the CRM reports that a call it made was not answered.",
   "Rodar no máximo uma vez por contato": "Run at most once per contact",
   "Ligado, esta automação roda uma única vez para cada contato: se ele voltar pelo mesmo anúncio, a sequência não repete. A execução fica registrada na aba Atividade, e a próxima entrada deste contato só registra que a regra foi pulada.": "When enabled, this automation runs only once for each contact: if they return through the same ad, the sequence does not run again. The run is recorded in the Activity tab, and the contact’s next entry only records that the rule was skipped.",
   "Não repetir para o mesmo contato por (horas)": "Do not repeat for the same contact for (hours)",

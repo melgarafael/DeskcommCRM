@@ -922,6 +922,18 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
               </SelectContent>
             </Select>
 
+            {/* O gatilho fica oferecido a toda organização (quem avisa é um
+                sistema de voz de fora, que o CRM não enxerga antes do primeiro
+                aviso). A frase diz do que ele depende, para a regra montada
+                sem esse sistema não parecer quebrada. */}
+            {triggerEvent === "voice_call.outbound_unanswered" ? (
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  "Só dispara quando um sistema de voz conectado ao CRM avisa que uma ligação feita por ele não foi atendida.",
+                )}
+              </p>
+            ) : null}
+
             {ehGatilhoDeNovoContato ? (
               <div className="space-y-1 rounded-sm border border-border p-3">
                 <Label>{t("Fonte do formulário")}</Label>

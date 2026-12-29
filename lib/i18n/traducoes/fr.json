@@ -12663,6 +12663,7 @@
   "Quando uma ligação feita não for atendida": "Quand un appel sortant n'est pas pris",
   "Esta porta é do sistema de voz: use um token de servidor da organização.": "Ce point d'accès appartient au système vocal : utilisez un jeton serveur de l'organisation.",
   "Não foi possível registrar a ligação não atendida.": "Impossible d'enregistrer l'appel sans réponse.",
+  "Só dispara quando um sistema de voz conectado ao CRM avisa que uma ligação feita por ele não foi atendida.": "Ne se déclenche que lorsqu'un système vocal connecté au CRM signale qu'un appel qu'il a passé n'a pas été pris.",
   "Quando uma mensagem não for entregue": "Quand un message n'est pas remis",
   "Quando uma pessoa autorizada da organização conecta uma conta Google a este sistema, os dados recebidos do Google são usados somente para a função que ela pediu:": "Quand une personne autorisée de l'organisation connecte un compte Google à ce système, les données reçues de Google ne sont utilisées que pour la fonction qu'elle a demandée :",
   "Quando uma reserva for cancelada": "Quand une réservation est annulée",
