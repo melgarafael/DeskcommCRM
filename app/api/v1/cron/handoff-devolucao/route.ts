@@ -37,6 +37,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
+import { HANDOFF_REASON_COTA } from "@/lib/escalacao/devolucao-automatica";
 import {
   lerPrazoDeDevolucaoMinutos,
   selecionarVencidas,
@@ -170,7 +171,7 @@ async function lerPaginaDaFila(
   let consulta = admin
     .from("conversations")
     .select(
-      "id, organization_id, channel_session_id, status, assignee_kind, assigned_to_user_id, assigned_at, bot_silenced_until, last_handoff_at, last_outbound_at, status_changed_at, metadata",
+      "id, organization_id, channel_session_id, status, assignee_kind, assigned_to_user_id, assigned_at, bot_silenced_until, last_handoff_at, last_handoff_reason, last_outbound_at, status_changed_at, metadata",
     )
     .eq("organization_id", organizationId)
     .in("status", ["open", "pending", "claimed", "ai_handling"])
@@ -262,6 +263,27 @@ async function sessoesComAgente(
   return out;
 }
 
+/**
+ * Empresas com a cota de clientes do plano cheia. Devolver por prazo
+ * uma conversa que a COTA parou faria o turno seguinte passá-la de novo para a
+ * equipe — e o cliente receberia o aviso outra vez a cada prazo. Quem a devolve é
+ * o cron da cobrança, quando há vaga. Leitura que falha não segura ninguém: a
+ * devolução por prazo é o comportamento de sempre.
+ */
+async function comCotaCheia(admin: SupabaseClient, orgIds: ReadonlySet<string>): Promise<Set<string>> {
+  const cheias = new Set<string>();
+  for (const org of orgIds) {
+    const { data, error } = await admin.rpc("fn_cota_de_clientes", { p_org: org });
+    if (error) {
+      logger.warn("[handoff-devolucao] cota do plano ilegível", { organization_id: org, codigo: error.code ?? null });
+      continue;
+    }
+    const c = (data as Array<{ limite: number | null; usados: number | null }> | null)?.[0];
+    if (c?.limite != null && (c.usados ?? 0) >= c.limite) cheias.add(org);
+  }
+  return cheias;
+}
+
 export async function devolverHandoffsVencidos(
   admin: SupabaseClient,
   requestId: string,
@@ -298,9 +320,16 @@ export async function devolverHandoffsVencidos(
     agoraMs: agora.getTime(),
   });
 
+  const paradaPelaCota = (c: ConversaEmHandoff) => c.last_handoff_reason === HANDOFF_REASON_COTA;
+  const cotaCheia = await comCotaCheia(
+    admin,
+    new Set(vencidas.filter((v) => paradaPelaCota(v.conversa)).map((v) => v.conversa.organization_id)),
+  );
+
   let devolvidas = 0;
   let falhas = 0;
   for (const { conversa, minutos } of vencidas) {
+    if (paradaPelaCota(conversa) && cotaCheia.has(conversa.organization_id)) continue;
     const r = await devolverAtendimentoAoAgente(
       { supabase: admin, organizationId: conversa.organization_id, actor: ATOR_DO_CRON, requestId },
       {

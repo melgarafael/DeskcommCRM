@@ -26,6 +26,8 @@ const RECENTE = "55555555-5555-4555-8555-555555555555";
 const min = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
 
 const devolver = vi.fn();
+/** `fn_cota_de_clientes` — quantos clientes a empresa usou, de um limite de 11. */
+const cota = vi.fn();
 const auditar = vi.fn();
 const erroDeLog = vi.fn();
 let acessosAoBanco = 0;
@@ -126,6 +128,7 @@ vi.mock("@/lib/escalacao/retomada", () => ({
 }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
+    rpc: (nome: string, args: unknown) => Promise.resolve(cota(nome, args)),
     from: (tabela: keyof Banco) => {
       acessosAoBanco++;
       const filtros: Filtro[] = [];
@@ -207,6 +210,7 @@ function conversa(id: string, minutosParada: number): Record<string, unknown> {
 
 beforeEach(() => {
   devolver.mockReset();
+  cota.mockReset();
   auditar.mockReset();
   erroDeLog.mockReset();
   acessosAoBanco = 0;
@@ -268,6 +272,32 @@ describe("GET /api/v1/cron/handoff-devolucao", () => {
     expect(devolver).not.toHaveBeenCalled();
     const corpo = (await res.json()) as { data: Record<string, number> };
     expect(corpo.data.examinadas).toBe(0);
+  });
+
+  /**
+   * A conversa que a COTA do plano parou não volta por prazo enquanto a
+   * cota estiver cheia — voltaria para ser parada de novo, com o cliente recebendo o
+   * aviso a cada prazo. Com vaga, ou se a leitura falhar, vale o prazo de sempre.
+   */
+  it.each([
+    ["cota cheia: fica com a equipe", { data: [{ limite: 11, usados: 11 }], error: null }, 0],
+    ["cota com vaga: volta pelo prazo", { data: [{ limite: 11, usados: 10 }], error: null }, 1],
+    ["plano sem cota: volta pelo prazo", { data: [{ limite: null, usados: null }], error: null }, 1],
+    ["leitura falhou: volta pelo prazo", { data: null, error: { code: "57014" } }, 1],
+  ])("parada pela cota do plano — %s", async (_nome, resposta, devolvidas) => {
+    banco.conversations = [{ ...conversa(VENCIDA, 61), last_handoff_reason: "cota_de_clientes" }];
+    cota.mockReturnValue(resposta);
+    const res = await chamar();
+    expect(((await res.json()) as { data: Record<string, number> }).data.devolvidas).toBe(devolvidas);
+    expect(cota).toHaveBeenCalledWith("fn_cota_de_clientes", { p_org: ORG });
+  });
+
+  it("parada por outro motivo, com a cota cheia: volta pelo prazo, sem consultar a cota", async () => {
+    banco.conversations = [{ ...conversa(VENCIDA, 61), last_handoff_reason: "requested_human" }];
+    cota.mockReturnValue({ data: [{ limite: 11, usados: 50 }], error: null });
+    await chamar();
+    expect(devolver).toHaveBeenCalledTimes(1);
+    expect(cota).not.toHaveBeenCalled();
   });
 
   it("nada vencido: nenhuma devolução e nenhuma linha de auditoria", async () => {

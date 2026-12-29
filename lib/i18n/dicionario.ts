@@ -38,6 +38,7 @@ import { entradaDoCatalogo } from "./catalogos";
 import type { Idioma } from "./idiomas";
 import { TEXTOS_AGENDA_CONFIGURACAO } from "./agenda-configuracao";
 import { TEXTOS_AGENDA_SERVICOS } from "./agenda-servicos";
+import { TEXTOS_COBRANCA_POR_CLIENTES } from "./cobranca-por-clientes";
 import { TEXTOS_PAINEL_GOOGLE_ADS } from "./painel-google-ads";
 import { TEXTOS_APARENCIA } from "./aparencia";
 import { TEXTOS_ATALHOS_EXTERNOS } from "./atalhos-externos";
@@ -772,6 +773,7 @@ export const DICIONARIO: Traducoes = {
   "Só é possível encaminhar mensagens de texto ou mídia.": { es: "Solo se pueden reenviar mensajes de texto o multimedia." },
   ...TEXTOS_AGENDA_SERVICOS,
   ...TEXTOS_AGENDA_CONFIGURACAO,
+  ...TEXTOS_COBRANCA_POR_CLIENTES,
   "Etiquetas de contato interno": { es: "Etiquetas de contacto interno" },
   "Etiquetas de contato da equipe": { es: "Etiquetas de contacto del equipo" },
   "Contato marcado com uma destas etiquetas continua sendo atendido pela IA, é medido pelo clima e não é passado a uma pessoa nem silenciado por isso — o sócio que testa o agente e pede informação a qualquer hora. Também não vira card no funil. Uma etiqueta por linha.":
@@ -22322,7 +22324,6 @@ export const DICIONARIO: Traducoes = {
   "Você recebe este aviso porque administra esta empresa.": { es: "Recibes este aviso porque administras esta empresa." },
   // ─── Cobrança do revendedor — teto de IA (PR 3a) ───
   "O uso de IA do plano chegou a 80%": { es: "El uso de IA del plan llegó al 80%" },
-  "Neste mês a empresa já usou US$ {gasto} de US$ {teto} incluídos no plano. Ao chegar ao limite, as conversas passam para a equipe. Para aumentar, troque de plano em Plano e cobrança.": { es: "Este mes la empresa ya usó US$ {gasto} de US$ {teto} incluidos en el plan. Al llegar al límite, las conversaciones pasan al equipo. Para aumentarlo, cambia de plan en Plan y facturación." },
   // ─── Cobrança do revendedor — menu e limites (PR 3a) ───
   "Plano e cobrança": { es: "Plan y facturación" },
   "Pagamento, troca de plano e faturas da sua empresa.": { es: "Pago, cambio de plan y facturas de tu empresa." },

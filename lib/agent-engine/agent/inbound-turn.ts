@@ -262,7 +262,8 @@ import {
   prepararGanchoDoTurno,
 } from './gancho-de-extensao';
 import { validarRespostaDoFluxo } from './flow-validate';
-import { moduloLigadoComMemo } from '@/lib/instalacao/modulos';
+import { cobrancaLigadaComMemo, moduloLigadoComMemo } from '@/lib/instalacao/modulos';
+import { HANDOFF_REASON_COTA } from '@/lib/escalacao/devolucao-automatica';
 import {
   adiarForaDoHorario,
   adiarPeloIntervaloMinimo,
@@ -3116,6 +3117,117 @@ function turnoVaiFalarComOLead(job: JobRow): boolean {
   return purpose === undefined || purpose === 'send_message';
 }
 
+/** O que o cliente escreveu desde a última fala nossa, do mais novo ao mais velho. */
+async function textosNaoRespondidos(pool: pg.Pool, tenantId: string, conversationId: string): Promise<string[]> {
+  const { rows } = await pool.query<{ body: string | null }>(
+    `select m.body from messages m
+     where m.organization_id = $1 and m.conversation_id = $2 and m.direction = 'inbound'
+       and m.created_at > coalesce((select max(o.created_at) from messages o
+         where o.organization_id = $1 and o.conversation_id = $2 and o.direction = 'outbound'), '-infinity')
+     order by m.created_at desc limit 100`, [tenantId, conversationId],
+  );
+  return rows.map((m) => m.body ?? '');
+}
+
+/**
+ * A COTA DE CLIENTES DO PLANO: conversa NOVA acima da cota mais 10%
+ * vai para a equipe, antes de escolher o agente e de qualquer chamada de modelo.
+ *
+ * `fn_cota_de_clientes` olha a ordem de chegada do dia, então quem já estava
+ * conversando hoje termina com a IA; follow-up e resposta de caso não passam por
+ * aqui (não são cliente novo). A volta é do cron da cobrança
+ * (`devolverParadasPelaCota`), que acha a conversa pelo `reason`.
+ *
+ * Falha ABERTA, como o teto de IA do plano: sem conseguir ler a cota, a IA
+ * responde — o erro de uma consulta não pode calar o atendimento de quem paga. O
+ * teto de IA continua segurando o gasto.
+ *
+ * Na linha da passagem o motivo é `orcamento_de_ia` (o limite do plano, e não um
+ * pedido do cliente): `motivo_codigo` tem CHECK no banco, e um código novo só
+ * mudaria o rótulo do cartão — o resumo e o título já dizem que é a cota.
+ */
+export async function escalarPorCotaDeClientes(
+  pool: pg.Pool,
+  deps: InboundTurnDeps,
+  job: JobRow,
+  turno: { leadId: string; conversationId: string; channelSessionId: string },
+): Promise<boolean> {
+  const tenantId = job.organization_id;
+  const log = withFields(deps.log, { job_id: job.id, tenant_id: tenantId, lead_id: turno.leadId });
+  let cota: { cota: number | null; dentro: boolean } | undefined;
+  try {
+    if (!(await cobrancaLigadaComMemo(pool))) return false;
+    const { rows } = await pool.query<{ cota: number | null; dentro: boolean }>(
+      'select cota, dentro from public.fn_cota_de_clientes($1, $2)',
+      [tenantId, turno.leadId],
+    );
+    cota = rows[0];
+  } catch (err) {
+    log.warn('cota de clientes não pôde ser lida — o turno SEGUE', {
+      error: (err instanceof Error ? err.message : String(err)).slice(0, 160),
+    });
+    return false;
+  }
+  if (cota?.dentro !== false) return false;
+  // STOP e pedido de humano VENCEM a cota, como no desvio comercial: o turno
+  // segue para as detecções determinísticas, que registram o motivo certo.
+  const textos = await textosNaoRespondidos(pool, tenantId, turno.conversationId);
+  if (textos.some((t) => detectAmbiguousOptOut(t) || detectHumanHandoffRequest(t))) return false;
+
+  const { idioma } = await fatosDaOrganizacao(pool, tenantId);
+  const { avisado } = await abrirHandoffDaIa(
+    {
+      pool,
+      tenantId,
+      leadId: turno.leadId,
+      conversationId: turno.conversationId,
+      briefingDoCheckpoint: () => briefingDoCheckpointDuravel(pool, tenantId, turno.leadId, log),
+      avisarLead: (motivo) =>
+        avisarLeadLendoOContato(
+          pool,
+          {
+            tenantId,
+            leadId: turno.leadId,
+            conversationId: turno.conversationId,
+            channelSessionId: turno.channelSessionId,
+            jobId: job.id,
+            jobClaim: claimOfJob(job),
+          },
+          {
+            motivo,
+            channel: (deps.channel ?? ((p: pg.Pool) => new WahaChannelAdapter(p, deps.crmCfg)))(pool),
+            origem: tipoDeEnvio(eTurnoDeResposta(job)),
+            tetoDeRespostasBase: deps.knobs.tetoDeRespostas,
+            now: deps.clock?.() ?? new Date(),
+            log,
+            ...(deps.knobs.disclosureMode !== undefined ? { disclosureMode: deps.knobs.disclosureMode } : {}),
+            ...(deps.sleep !== undefined ? { sleep: deps.sleep } : {}),
+          },
+        ),
+      log,
+    },
+    {
+      reason: HANDOFF_REASON_COTA,
+      titulo: traduzir('Conversa nova sem IA: os clientes do plano deste mês acabaram', idioma),
+      resumo: traduzir(
+        'A IA não respondeu porque a empresa já usou os clientes que o plano inclui neste mês. O cliente não pediu uma pessoa. A conversa volta para a IA quando o mês virar ou o plano aumentar, se ninguém da equipe assumir antes.',
+        idioma,
+      ),
+      origem: 'teto_de_gasto',
+      motivoCodigo: 'orcamento_de_ia',
+      motivoDoAviso: 'orcamento_de_ia',
+    },
+  );
+  // A mensagem ficou sem resposta: com a retomada ligada no agente, ela é
+  // respondida quando a conversa voltar, se ainda estiver na janela de 24 h.
+  await marcarPendenciaNaPausa(pool, job);
+  log.info('cliente novo acima da cota do plano — conversa passada para a equipe', {
+    cota: cota.cota,
+    lead_avisado: avisado,
+  });
+  return true;
+}
+
 /**
  * Valores e negociação só com a equipe (#2877) — a passagem ANTES do roteador.
  *
@@ -3136,13 +3248,7 @@ async function escalarComercialAntesDoModelo(
 ): Promise<boolean> {
   const tenantId = job.organization_id;
   if (!(await comercialExigeHumano(pool, tenantId))) return false;
-  const textos = (await pool.query<{ body: string | null }>(
-    `select m.body from messages m
-     where m.organization_id = $1 and m.conversation_id = $2 and m.direction = 'inbound'
-       and m.created_at > coalesce((select max(o.created_at) from messages o
-         where o.organization_id = $1 and o.conversation_id = $2 and o.direction = 'outbound'), '-infinity')
-     order by m.created_at desc limit 100`, [tenantId, turno.conversationId],
-  )).rows.map((m) => m.body ?? '');
+  const textos = await textosNaoRespondidos(pool, tenantId, turno.conversationId);
   // STOP e pedido de humano VENCEM o desvio comercial. "Quanto custa? Para de me
   // mandar mensagem" caía aqui: o cliente recebia o aviso comercial e o turno
   // voltava sem registrar o opt-out. Com `false`, o turno segue para as
@@ -9053,6 +9159,13 @@ export function createInboundTurnHandler(deps: InboundTurnDeps) {
         error: (err instanceof Error ? err.message : String(err)).slice(0, 160),
       });
     }
+    // Cliente novo acima da cota do plano vai para a equipe sem
+    // gastar a escolha de agente nem o modelo.
+    if (!tetoDoAnonimo && await escalarPorCotaDeClientes(pool, deps, job, {
+      leadId: job.contact_id,
+      conversationId: payload.conversation_id,
+      channelSessionId: payload.channel_session_id,
+    })) return;
     // No teto, quem passa a conversa é a escolta, que espera a janela de envio.
     if (!tetoDoAnonimo && await escalarComercialAntesDoModelo(pool, deps, job, {
       leadId: job.contact_id,

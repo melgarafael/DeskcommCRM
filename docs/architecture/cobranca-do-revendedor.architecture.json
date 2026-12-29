@@ -28,7 +28,7 @@
     { "id": "rotasCanais", "lane": "app", "col": 3, "type": "api", "label": "channel-sessions · onboarding/whatsapp/session · channels/{official,partner,social,graph-partner}", "sublabel": "traduzirLimiteDoPlano (lib/cobranca/limites.ts): PT402 → 409 plan_limit_reached" },
     { "id": "billing", "lane": "cliente", "col": 4, "type": "ui", "label": "/app/settings/billing › PainelDaAssinatura", "sublabel": "components/cobranca/PainelDaAssinatura.tsx; estado, uso contra os limites e Assinar, Já paguei, Gerenciar, Trocar de plano, Cancelar" },
     { "id": "faixa", "lane": "cliente", "col": 4, "type": "ui", "label": "Faixa de teste grátis em /app", "sublabel": "components/cobranca/FaixaDoTesteGratis.tsx; só admin, só com a chave ligada: teste grátis nos últimos 7 dias; em atraso e cancelamento agendado com o link de pagamento" },
-    { "id": "centralUi", "lane": "cliente", "col": 5, "type": "ui", "label": "Central de avisos", "sublabel": "org_reativada · budget_exceeded com ref_kind='plano' (abre Billing)", "espelho": "central-avisos.architecture.json#ui" },
+    { "id": "centralUi", "lane": "cliente", "col": 5, "type": "ui", "label": "Central de avisos", "sublabel": "org_reativada · budget_exceeded com ref_kind='plano' · cobranca com ref_kind='cota' (abrem Billing)", "espelho": "central-avisos.architecture.json#ui" },
     { "id": "fila", "lane": "cliente", "col": 6, "type": "ui", "label": "/app/inbox, aba Fila", "espelho": "suspensao-de-organizacao.architecture.json#fila" },
     { "id": "tetoPlano", "lane": "motor", "col": 4, "type": "service", "label": "lerTetoDoPlano · decidirTetoDoPlano (orcamento.ts)", "sublabel": "só com a chave de IA da instalação; erro de leitura segue sem teto" },
     { "id": "runModel", "lane": "motor", "col": 5, "type": "service", "label": "aplicarOrcamento (run-model-call)", "sublabel": "AI_BUDGET_ENFORCEMENT=off desliga também o teto do plano", "espelho": "teto-de-orcamento.architecture.json#runmodel" },
@@ -64,7 +64,10 @@
     { "id": "cronCobranca", "lane": "app", "col": 7, "type": "api", "label": "cron api/v1/cron/cobranca (43 * * * *, scheduler)", "sublabel": "reconciliação de 6 h; régua; 80% da IA; audit cobranca.rodada só com efeito" },
     { "id": "rotasCliente", "lane": "app", "col": 4, "type": "api", "label": "api/v1/cobranca/assinatura/{checkout,sincronizar,plano,cancelar,gerenciar}", "sublabel": "admin da org; permiteOrgSuspensa; checkout em 3 fases" },
     { "id": "hub", "lane": "cliente", "col": 5, "type": "ui", "label": "/account-suspended › Pagar agora · Já paguei", "sublabel": "PainelDaAssinatura no hub do suspenso por cobrança" },
-    { "id": "email", "lane": "app", "col": 7, "type": "service", "label": "lib/email/roteador.ts · marcaDaSaida", "sublabel": "avisos da régua ao cliente; troca de chave aos admins full; melhor esforço" }
+    { "id": "email", "lane": "app", "col": 7, "type": "service", "label": "lib/email/roteador.ts · marcaDaSaida", "sublabel": "avisos da régua ao cliente; troca de chave aos admins full; melhor esforço" },
+    { "id": "cotaClientes", "lane": "app", "col": 6, "type": "lib", "label": "lib/cobranca/cota.ts", "sublabel": "avisa em 80%, 100% e 110% da cota; devolve à IA o que a cota parou quando há vaga (migration 9836)" },
+    { "id": "fnCota", "lane": "db", "col": 5, "type": "database", "label": "fn_cota_de_clientes(org, contato)", "sublabel": "ordem de chegada do dia contra a cota + 10%; sem cobrança, plano ou cota = ninguém é cortado" },
+    { "id": "gateCota", "lane": "motor", "col": 6, "type": "service", "label": "escalarPorCotaDeClientes (inbound-turn)", "sublabel": "conversa nova acima da cota vai para a equipe antes do roteador; falha aberta" }
   ],
   "edges": [
     { "id": "e1", "from": "acaoModulo", "to": "platformConfig", "label": "gravarModulo" },
@@ -160,7 +163,15 @@
     { "id": "e91", "from": "billing", "to": "asaas", "label": "Assinar com CPF/CNPJ (vai ao Asaas, não ao banco); Pagar agora abre a fatura (invoiceUrl)" },
     { "id": "e92", "from": "hub", "to": "asaas", "label": "Pagar agora abre a fatura do Asaas" },
     { "id": "e93", "from": "telaConexao", "to": "asaas", "label": "webhook manual: passo a passo copiável, token mostrado uma vez" },
-    { "id": "e94", "from": "rotasDono", "to": "adaptador", "label": "garantirCliente, iniciarAssinatura, lerSituacao via lib/cobranca/checkout.ts (e-mail do admin da empresa, D-15)" }
+    { "id": "e94", "from": "rotasDono", "to": "adaptador", "label": "garantirCliente, iniciarAssinatura, lerSituacao via lib/cobranca/checkout.ts (e-mail do admin da empresa, D-15)" },
+    { "id": "e95", "from": "cronCobranca", "to": "cotaClientes", "label": "a cada rodada, depois da régua" },
+    { "id": "e96", "from": "planos", "to": "fnCota", "label": "cota_clientes_mes" },
+    { "id": "e97", "from": "fnCota", "to": "cotaClientes", "label": "usados e limite de cada empresa" },
+    { "id": "e98", "from": "cotaClientes", "to": "itens", "label": "aviso por nível (cobranca, ref_kind='cota')" },
+    { "id": "e99", "from": "cotaClientes", "to": "email", "label": "administradores da empresa e donos da instalação" },
+    { "id": "e100", "from": "fnCota", "to": "gateCota", "label": "dentro?" },
+    { "id": "e101", "from": "gateCota", "to": "centralUi", "label": "passagem com o motivo cota_de_clientes" },
+    { "id": "e102", "from": "fnCota", "to": "billing", "label": "até quantos a IA atende" }
   ],
   "cards": [
     {

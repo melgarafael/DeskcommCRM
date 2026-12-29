@@ -77,6 +77,14 @@ export const PRAZO_MAX_MINUTOS_DEVOLUCAO = 30 * 24 * 60;
 /** Status em que faz sentido devolver — os mesmos de `retomada.ts`. */
 const STATUS_DEVOLVIVEIS = new Set(["open", "pending", "claimed", "ai_handling"]);
 
+/**
+ * `conversations.last_handoff_reason` da conversa que a cota de clientes do
+ * plano passou para a equipe. Mora aqui, e não em `lib/cobranca`, porque o motor
+ * também a grava e o núcleo não importa módulo opcional. A coluna é vocabulário aberto; o par
+ * em SQL é o literal de `fn_conversas_paradas_pela_cota`.
+ */
+export const HANDOFF_REASON_COTA = "cota_de_clientes";
+
 export interface ConversaEmHandoff {
   id: string;
   organization_id: string;
@@ -89,6 +97,8 @@ export interface ConversaEmHandoff {
   last_handoff_at: string | null;
   last_outbound_at: string | null;
   status_changed_at: string | null;
+  /** A conversa parada pela cota do plano não volta por prazo enquanto a cota estiver cheia. */
+  last_handoff_reason?: string | null;
   /**
    * `conversations.metadata`. Obrigatório de propósito: é daqui que sai o modo
    * "IA com o dono" (#3967), e esquecer de selecionar a coluna faria o cron

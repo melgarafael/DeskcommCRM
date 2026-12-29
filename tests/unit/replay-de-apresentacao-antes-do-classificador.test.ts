@@ -104,9 +104,11 @@ async function run(candidate: unknown = job): Promise<void> {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.query.mockImplementation(async (sql: string, values: unknown[]) => {
+  mocks.query.mockImplementation(async (sql: string, values: unknown[] = []) => {
     // #5593: o turno pulado pelo handoff grava a pendência da pausa na conversa.
     if (values.includes("inbound_pendente_na_pausa")) return { rows: [], rowCount: 1 };
+    // A cota de clientes do plano pergunta antes se a instalação cobra; aqui não cobra.
+    if (sql === "select public.fn_cobranca_ligada() as ligada") return { rows: [{ ligada: false }] };
     expect(sql).toBe("select enabled from org_guardrail_layers where organization_id = $1 and layer = $2");
     expect(values).toEqual([IDS.organization, CAMADA_RESTRICAO_COMERCIAL]);
     return { rows: [{ enabled: false }] };
@@ -122,7 +124,12 @@ beforeEach(() => {
 describe("replay de apresentacao persistida antes da classificacao", () => {
   it("erro na consulta da restrição comercial falha fechado antes de retomar", async () => {
     const erro = new Error("consulta da política indisponível");
-    mocks.query.mockRejectedValueOnce(erro);
+    // Só a leitura da restrição cai: `mockRejectedValueOnce` derrubaria a PRIMEIRA consulta do
+    // turno, que é a da cota do plano — e essa falha aberta de propósito.
+    mocks.query.mockImplementation(async (sql: string) => {
+      if (sql.includes("org_guardrail_layers")) throw erro;
+      return { rows: [{ ligada: false }] };
+    });
     await expect(run()).rejects.toBe(erro);
     expect(mocks.resume).not.toHaveBeenCalled();
     expect(mocks.resolveConversation).not.toHaveBeenCalled();

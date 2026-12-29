@@ -5939,6 +5939,9 @@ export type Database = {
           checkout_expira_em: string | null;
           checkout_sessao_id: string | null;
           checkout_url: string | null;
+          cota_avisada_cota: number | null;
+          cota_avisada_mes: string | null;
+          cota_avisada_nivel: number | null;
           created_at: string;
           estado: string;
           link_de_pagamento: string | null;
@@ -5981,6 +5984,9 @@ export type Database = {
           checkout_expira_em?: string | null;
           checkout_sessao_id?: string | null;
           checkout_url?: string | null;
+          cota_avisada_cota?: number | null;
+          cota_avisada_mes?: string | null;
+          cota_avisada_nivel?: number | null;
           created_at?: string;
           estado?: string;
           link_de_pagamento?: string | null;
@@ -6022,6 +6028,9 @@ export type Database = {
           checkout_expira_em?: string | null;
           checkout_sessao_id?: string | null;
           checkout_url?: string | null;
+          cota_avisada_cota?: number | null;
+          cota_avisada_mes?: string | null;
+          cota_avisada_nivel?: number | null;
           created_at?: string;
           estado?: string;
           link_de_pagamento?: string | null;
@@ -6091,6 +6100,7 @@ export type Database = {
       cobranca_planos: {
         Row: {
           arquivado_em: string | null;
+          cota_clientes_mes: number | null;
           created_at: string;
           id: string;
           intervalo: string;
@@ -6109,6 +6119,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           arquivado_em?: string | null;
+          cota_clientes_mes?: number | null;
           created_at?: string;
           id?: string;
           intervalo: string;
@@ -6126,6 +6137,7 @@ export type Database = {
         };
         Update: {
           arquivado_em?: string | null;
+          cota_clientes_mes?: number | null;
           created_at?: string;
           id?: string;
           intervalo?: string;
@@ -16642,9 +16654,25 @@ export type Database = {
       };
       fn_claim_meta_ctwa_click: { Args: { p_click: string; p_org: string }; Returns: Json };
       fn_claim_meta_lead_submitted: { Args: { p_lead: string; p_org: string }; Returns: Json };
+      fn_cobranca_avisar_cota: {
+        Args: { p_corpo: string; p_cota: number; p_nivel: number; p_org: string; p_severidade: string; p_titulo: string };
+        Returns: boolean;
+      };
       fn_cobranca_avisar_teto_de_ia: {
         Args: { p_corpo: string; p_org: string; p_titulo: string };
         Returns: boolean;
+      };
+      fn_cobranca_cotas_do_mes: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          cota: number;
+          limite: number;
+          locale: string;
+          nome: string;
+          organization_id: string;
+          status: string;
+          usados: number;
+        }[];
       };
       fn_cobranca_liberar_suspensoes: { Args: { p_ator: string }; Returns: number };
       fn_cobranca_ligada: { Args: Record<PropertyKey, never>; Returns: boolean };
@@ -17214,6 +17242,15 @@ export type Database = {
         Returns: number;
       };
       fn_followup_turno_descartado: { Args: { p_job: string; p_org: string }; Returns: boolean };
+      fn_clientes_atendidos_do_mes: { Args: { p_org: string }; Returns: number };
+      fn_conversas_paradas_pela_cota: {
+        Args: { p_max?: number };
+        Returns: { conversation_id: string; desde: string; organization_id: string; parada_em: string }[];
+      };
+      fn_cota_de_clientes: {
+        Args: { p_contact?: string; p_org: string };
+        Returns: { cota: number | null; dentro: boolean; limite: number | null; usados: number | null }[];
+      };
       fn_gasto_de_ia_do_mes: { Args: { p_org: string; p_agora?: string }; Returns: number };
       fn_go_live_solta_numero_formado: { Args: Record<PropertyKey, never>; Returns: number };
       fn_google_appointment: {
