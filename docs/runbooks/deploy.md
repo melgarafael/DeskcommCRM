@@ -179,6 +179,23 @@ Ao terminar, feche o ciclo — merge na `main` e volte a VPS pra imagem oficial.
 
 ---
 
+## Trocar o domínio sem derrubar o anterior (Traefik)
+
+Webhook de canal e de cobrança guarda o endereço completo no provedor, e e-mail já enviado também. Por
+isso o domínio antigo não pode parar no dia da troca. Com `docker-compose.traefik.yml`:
+
+1. aponte o DNS do domínio novo para a VPS (registro A, sem proxy da CDN durante a emissão do
+   certificado) e confirme que ele resolve;
+2. no `.env`, passe o domínio atual para `DOMAIN_ANTERIOR` e ponha o novo em `DOMAIN`,
+   `NEXT_PUBLIC_APP_URL` e `NEXT_PUBLIC_ADMIN_URL`;
+3. no Supabase Auth, ponha o novo em Site URL e deixe **os dois** nos redirects;
+4. recrie `app`, `worker` e `scheduler` com os dois arquivos de compose.
+
+O domínio anterior segue atendendo `/api/…` (menos o webhook global do WAHA, que continua fechado) e
+manda as páginas ao novo com o mesmo caminho. Confira: página do anterior responde `307` ou `302` para o
+novo, e `/api/v1/health` do anterior responde `200`. Quem estava logado entra de novo, e o app instalado
+no celular precisa ser reinstalado: os dois pertencem ao endereço.
+
 ## 5. Atrás de NAT — Cloudflare Tunnel
 
 Quando a VPS está atrás de NAT (ou de CGNAT, ou numa rede que proíbe entrada), **nada

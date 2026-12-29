@@ -114,6 +114,39 @@ services:
       - "traefik.http.middlewares.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-https.redirectscheme.scheme=https"
       - "traefik.http.middlewares.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-https.redirectscheme.permanent=true"
 
+      # ENDEREÇO ANTERIOR (DOMAIN_ANTERIOR no .env), para quem trocou de domínio.
+      # Os webhooks que os provedores guardaram (`/api/…`) continuam sendo
+      # atendidos ali, e as páginas levam ao endereço novo com o mesmo caminho —
+      # inclusive os links dos e-mails já enviados. O redirecionamento é
+      # temporário: permanente ficaria no navegador da pessoa se a troca voltasse.
+      #
+      # Sem a variável, estas rotas repetem o DOMAIN com prioridade menor que a das
+      # rotas acima, que por isso atendem tudo: nada muda.
+      - "traefik.http.routers.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-anterior-api.rule=Host(`${DOMAIN_ANTERIOR:-${DOMAIN}}`) && PathPrefix(`/api/`)"
+      - "traefik.http.routers.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-anterior-api.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}"
+      - "traefik.http.routers.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-anterior-api.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
+      - "traefik.http.routers.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-anterior-api.priority=3"
+      - "traefik.http.routers.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-anterior-api.service=${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}"
+      - "traefik.http.routers.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-anterior.rule=Host(`${DOMAIN_ANTERIOR:-${DOMAIN}}`)"
+      - "traefik.http.routers.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-anterior.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}"
+      - "traefik.http.routers.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-anterior.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
+      - "traefik.http.routers.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-anterior.priority=2"
+      - "traefik.http.routers.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-anterior.service=${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}"
+      - "traefik.http.routers.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-anterior.middlewares=${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-anterior"
+      - "traefik.http.routers.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-anterior-waha-block.rule=Host(`${DOMAIN_ANTERIOR:-${DOMAIN}}`) && Path(`/api/v1/webhooks/waha`)"
+      - "traefik.http.routers.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-anterior-waha-block.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}"
+      - "traefik.http.routers.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-anterior-waha-block.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
+      - "traefik.http.routers.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-anterior-waha-block.priority=999"
+      - "traefik.http.routers.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-anterior-waha-block.service=${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}"
+      - "traefik.http.routers.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-anterior-waha-block.middlewares=${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-deny"
+      - "traefik.http.routers.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-anterior-http.rule=Host(`${DOMAIN_ANTERIOR:-${DOMAIN}}`)"
+      - "traefik.http.routers.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-anterior-http.entrypoints=${TRAEFIK_ENTRYPOINT_HTTP:-web}"
+      - "traefik.http.routers.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-anterior-http.priority=1"
+      - "traefik.http.routers.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-anterior-http.service=${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}"
+      - "traefik.http.routers.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-anterior-http.middlewares=${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-https"
+      - "traefik.http.middlewares.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-anterior.redirectregex.regex=^https?://${DOMAIN_ANTERIOR:-sem-endereco-anterior.invalid}/(.*)"
+      - "traefik.http.middlewares.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-anterior.redirectregex.replacement=https://${DOMAIN}/$${1}"
+
   # O Caddy não é removido do compose (isso exigiria editar o arquivo base e
   # quebraria quem usa o padrão) — ele só é posto num profile que nunca é
   # ligado. Sem profile ativo, o compose não cria o contêiner e as portas 80/443
