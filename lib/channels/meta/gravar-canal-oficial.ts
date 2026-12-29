@@ -1,15 +1,18 @@
 /**
  * Grava o canal oficial (API da Meta) de uma organização — o MESMO caminho para
- * as duas portas de entrada (#4074):
+ * as três portas de entrada:
  *
  * - o token colado à mão em Conexões › API Oficial (`POST /api/v1/channels/official`);
  * - a janela da Meta (Embedded Signup), que devolve um código trocado pelo token
- *   da empresa (`POST /api/v1/channels/official/embedded-signup`).
+ *   da empresa (`POST /api/v1/channels/official/embedded-signup`, #4074);
+ * - o serviço de conexão, que é o Tech Provider e devolve o token do número pela API
+ *   dele (`POST /api/v1/channels/official/connection-service`). Só esta traz
+ *   `apontarEntrega`: a Meta entrega ao app do serviço, não ao desta instalação.
  *
- * Uma função só para as duas portas porque o que vem depois do token é idêntico:
+ * Uma função só para as três portas porque o que vem depois do token é idêntico:
  * validar com a Graph API ANTES de gravar, cifrar, criar ou ressuscitar a linha,
- * registrar a origem e apontar o webhook do número para esta instalação. Duas
- * cópias são como as duas portas divergem.
+ * registrar a origem e apontar o webhook do número para esta instalação. Cópias
+ * são como as portas divergem.
  *
  * O texto dos comentários abaixo é o da rota original, que esta função recebeu.
  */
@@ -25,7 +28,10 @@ import {
   type OrigemDaConexaoOficial,
 } from "@/lib/channels/meta/origem-da-conexao";
 import { validateMetaCredentials } from "@/lib/channels/meta/validate-credentials";
-import { registrarWebhookDaSessao } from "@/lib/channels/meta/webhook-da-sessao";
+import {
+  registrarWebhookDaSessao,
+  type DesfechoDoWebhookDaSessao,
+} from "@/lib/channels/meta/webhook-da-sessao";
 import { reactivateChannelSession } from "@/lib/channels/reactivate";
 import { traduzirLimiteDoPlano } from "@/lib/cobranca/limites";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -50,6 +56,17 @@ export async function gravarCanalOficial(input: {
    * Entram no canal novo E na reconexão — mescladas sobre o que já existe.
    */
   metadataExtra?: Record<string, unknown>;
+  /**
+   * Como as mensagens do número passam a chegar aqui. Ausente = a própria instalação
+   * registra o webhook na Meta, que é o caso de quem usa o app da Meta dela.
+   */
+  apontarEntrega?: (canal: {
+    admin: ReturnType<typeof createAdminClient>;
+    channelSessionId: string;
+    webhookPathToken: string;
+    base: string;
+    origemGravada: boolean;
+  }) => Promise<DesfechoDoWebhookDaSessao>;
 }): Promise<NextResponse> {
   const { req, requestId, orgId, userId, phoneNumberId, wabaId, token, origem } = input;
   const t = (texto: string) => traduzir(texto, input.idioma);
@@ -178,9 +195,18 @@ export async function gravarCanalOficial(input: {
   // O webhook DESTE número, registrado pela própria instalação. DEPOIS de gravar:
   // o GET de verificação da Meta chega no instante do registro e procura a sessão
   // pelo `webhook_path_token`.
-  const webhook =
-    idDaSessao && webhookPathToken
-      ? await registrarWebhookDaSessao({
+  const base = basePublicaDoWebhookMeta(req);
+  let webhook: DesfechoDoWebhookDaSessao | null = null;
+  if (idDaSessao && webhookPathToken) {
+    webhook = input.apontarEntrega
+      ? await input.apontarEntrega({
+          admin,
+          channelSessionId: idDaSessao,
+          webhookPathToken,
+          base,
+          origemGravada: Boolean(origemRegistrada?.gravada),
+        })
+      : await registrarWebhookDaSessao({
           admin,
           organizationId: orgId,
           channelSessionId: idDaSessao,
@@ -188,10 +214,10 @@ export async function gravarCanalOficial(input: {
           wabaId,
           tokenCifrado: cifrado,
           webhookPathToken,
-          base: basePublicaDoWebhookMeta(req),
+          base,
           requestId,
-        })
-      : null;
+        });
+  }
 
   return ok({
     connected: true,

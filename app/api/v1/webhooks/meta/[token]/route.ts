@@ -16,6 +16,10 @@
  * antes de qualquer escrita — sem ele, quem conhecesse o App Secret escreveria em
  * qualquer tenant.
  *
+ * Há UMA exceção ao App Secret: o número conectado pelo serviço de conexão chega
+ * assinado por ele, com um segredo só daquele número. Quem confere e desembrulha é
+ * `lib/channels/servico-de-conexao/entrega.ts`; daí em diante o corpo é o da Meta.
+ *
  * ─── De onde vêm as duas credenciais (issue #850, migration 0257) ─────────────
  *
  * Do BANCO (`platform_meta_app`), não do ambiente: as duas são da INSTALAÇÃO
@@ -61,6 +65,7 @@ import {
   type ApagadosNoLote,
 } from "@/lib/channels/meta/titular-apagado";
 import { fecharArquivoDoWebhook } from "@/lib/channels/arquivo-de-webhook";
+import { abrirEntregaDoServico, veioDoServico } from "@/lib/channels/servico-de-conexao/entrega";
 import { logger } from "@/lib/logger";
 import {
   emitirFalhaDeEntrega,
@@ -105,13 +110,35 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
 
   const lido = await lerCorpoComTeto(req, TETO_DO_AVISO_DE_CANAL, { requestId });
   if (!lido.ok) return lido.response;
-  const rawBody = await lido.corpo.text();
-  // Do mesmo lugar que o handshake: BANCO primeiro, `.env` como piso (0257). Sem
-  // segredo nenhum configurado a verificação devolve `false` e a entrega morre em
-  // 401 — que é o desfecho de hoje, e não um 500.
-  const { appSecret } = await appDaMeta();
-  if (!verifyMetaSignature(rawBody, req.headers.get("x-hub-signature-256"), appSecret ?? "")) {
-    return fail("unauthorized", "invalid_signature", 401, { requestId });
+  let rawBody = await lido.corpo.text();
+  if (veioDoServico(req.headers)) {
+    // Número conectado pelo serviço de conexão: quem assina é ele, com o segredo
+    // DESTE número, e o corpo é o da Meta embrulhado. Conferido e desembrulhado aqui,
+    // o resto da rota segue igual, inclusive o arquivo e a retomada.
+    const entrega = await abrirEntregaDoServico(createAdminClient(), session, { rawBody, headers: req.headers });
+    if (!entrega.ok) {
+      // O motivo vai ao log e não à resposta: `fora_do_prazo` é o relógio deste
+      // servidor errado, e sem isto ele seria igual a uma assinatura forjada.
+      logger.warn("[meta.webhook] entrega do serviço de conexão recusada", {
+        request_id: requestId,
+        channel_session_id: session.id,
+        motivo: entrega.motivo,
+      });
+      if (entrega.motivo === "banco_indisponivel") {
+        return fail("upstream_unavailable", "banco indisponível — reentregue o evento", 503, { requestId });
+      }
+      if (entrega.motivo === "json_invalido") return fail("invalid_request", "invalid_json", 400, { requestId });
+      return fail("unauthorized", "invalid_signature", 401, { requestId });
+    }
+    rawBody = entrega.envelope;
+  } else {
+    // Do mesmo lugar que o handshake: BANCO primeiro, `.env` como piso (0257). Sem
+    // segredo nenhum configurado a verificação devolve `false` e a entrega morre em
+    // 401 — que é o desfecho de hoje, e não um 500.
+    const { appSecret } = await appDaMeta();
+    if (!verifyMetaSignature(rawBody, req.headers.get("x-hub-signature-256"), appSecret ?? "")) {
+      return fail("unauthorized", "invalid_signature", 401, { requestId });
+    }
   }
 
   // O admin nasce ANTES da leitura do contrato porque a recusa também grava:

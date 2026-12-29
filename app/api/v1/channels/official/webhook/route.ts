@@ -23,6 +23,7 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
 import { ARCHIVED_AT, queryTolerantToMissingArchived } from "@/lib/channels/archived";
 import { CHANNEL_PROVIDER_META } from "@/lib/channels/capabilities";
+import { ORIGEM_DO_SERVICO_DE_CONEXAO, lerOrigemDaConexao } from "@/lib/channels/meta/origem-da-conexao";
 import { registrarWebhookDaSessao } from "@/lib/channels/meta/webhook-da-sessao";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { basePublicaDoWebhookMeta } from "@/lib/webhooks/url-publica";
@@ -74,6 +75,14 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     // INSERT) não alcançou: sem ele não há URL a registrar. Dizer isso é melhor que
     // mandar a Meta chamar `/api/v1/webhooks/meta/null`.
     return fail("invalid_request", "channel_without_webhook_path", 422, { requestId });
+  }
+
+  // O número que veio pelo serviço de conexão não entrega pelo app desta instalação:
+  // registrar o webhook aqui gravaria "registrado" sobre uma entrega que não existe. O
+  // caminho de volta dele é conectar de novo, porque a chave do serviço não fica guardada.
+  const origem = await lerOrigemDaConexao(admin, { organizationId: orgId, channelSessionId: sessao.id });
+  if (origem.ok && origem.origem === ORIGEM_DO_SERVICO_DE_CONEXAO) {
+    return fail("invalid_request", "channel_delivered_by_connection_service", 422, { requestId });
   }
 
   const desfecho = await registrarWebhookDaSessao({

@@ -236,6 +236,17 @@ inclusive em coexistência com o app WhatsApp Business. Sem os três campos nada
 botão não aparece. Isto não reabre a tabela acima: ninguém vira Tech Provider por causa
 do botão, e **BYO continua sendo o padrão** — o formulário manual segue na mesma tela.
 
+**Segunda exceção opt-in, para quem NÃO é Tech Provider: o serviço de conexão.** A
+coexistência só existe por Embedded Signup, então o self-hoster comum não a alcança por
+BYO. Com o módulo `conexao_por_servico` ligado, a empresa conecta o número num serviço de
+terceiro que é Tech Provider e cola a chave da conta dela; o CRM busca o token da Meta
+daquele número e grava o MESMO canal oficial, pelo mesmo caminho. Não é provider novo:
+capabilities, janela, modelos e envio são os do canal oficial, e o envio vai direto à Meta.
+Só a entrada muda — a Meta assina com o App Secret do serviço, que ninguém mais tem, então
+ele repassa cada evento assinado com um segredo daquele número
+(`lib/channels/servico-de-conexao/`). O preço, que a tela diz: o serviço é pago e está no
+caminho das mensagens recebidas. O projeto continua fora desse caminho.
+
 **Lição de método:** eu escrevi "Fase 5 = Embedded Signup" em três planos sem perguntar se
 ela cabia no modelo do produto. Vinha do TomikCRM, que é SaaS — lá faz sentido. Premissa
 copiada de outro contexto não vira verdade por estar escrita em três lugares.

@@ -25117,6 +25117,80 @@ export const DICIONARIO: Traducoes = {
   "Cada SMS longo é cobrado por parte (160 caracteres, ou 70 com emoji ou acento): o valor já inclui as partes, e a contagem é de mensagens.": { es: "Cada SMS largo se cobra por parte (160 caracteres, o 70 con emoji o tilde): el valor ya incluye las partes, y el conteo es de mensajes." },
   "Atualizado em {data}.": { es: "Actualizado el {data}." },
 
+  // ─── o número oficial por um serviço de conexão (módulo `conexao_por_servico`) ───
+  "Número oficial por serviço de conexão": { es: "Número oficial por servicio de conexión" },
+  "Ligado, a aba API Oficial de Conexões ganha mais uma forma de conectar: a empresa conecta o número num serviço que é Tech Provider da Meta e cola aqui a chave da conta dela, sem criar app na Meta. O número pode continuar no app WhatsApp Business do celular. O serviço é de terceiro e pago por quem o usa, e as mensagens recebidas passam pelos servidores dele antes de chegar aqui; as enviadas vão direto para a Meta. Desligado, a opção some e ninguém conecta um número novo por ela; um número já conectado segue atendendo.": {
+    es: "Activado, la pestaña API Oficial de Conexiones gana una forma más de conectar: la empresa conecta el número en un servicio que es Tech Provider de Meta y pega aquí la clave de su cuenta, sin crear una app en Meta. El número puede seguir en la app WhatsApp Business del celular. El servicio es de un tercero y lo paga quien lo usa, y los mensajes recibidos pasan por sus servidores antes de llegar aquí; los enviados van directo a Meta. Desactivado, la opción desaparece y nadie conecta un número nuevo por ella; un número ya conectado sigue atendiendo.",
+  },
+  "Não cria porta no menu do CRM: ele libera um cartão na aba API Oficial, em": {
+    es: "No crea una entrada en el menú del CRM: habilita una tarjeta en la pestaña API Oficial, en",
+  },
+  "Cada empresa conecta o número oficial por um serviço que é Tech Provider da Meta, sem criar app na Meta e podendo manter o número no celular.": {
+    es: "Cada empresa conecta el número oficial por un servicio que es Tech Provider de Meta, sin crear una app en Meta y pudiendo mantener el número en el celular.",
+  },
+  "Conectar pelo": { es: "Conectar con" },
+  "Trocar o número pelo": { es: "Cambiar el número con" },
+  "Para quem não tem um app na Meta. Conecte o número no serviço, que é Tech Provider da Meta, e cole aqui a chave da sua conta. O número pode continuar no app WhatsApp Business do celular.": {
+    es: "Para quien no tiene una app en Meta. Conecta el número en el servicio, que es Tech Provider de Meta, y pega aquí la clave de tu cuenta. El número puede seguir en la app WhatsApp Business del celular.",
+  },
+  "É um serviço de terceiro e pago. As mensagens recebidas passam pelos servidores dele antes de chegar aqui; as enviadas vão direto para a Meta.": {
+    es: "Es un servicio de un tercero y es de pago. Los mensajes recibidos pasan por sus servidores antes de llegar aquí; los enviados van directo a Meta.",
+  },
+  "Criar conta no serviço": { es: "Crear cuenta en el servicio" },
+  "Chave da sua conta no serviço": { es: "Clave de tu cuenta en el servicio" },
+  "Buscar números": { es: "Buscar números" },
+  "Fica no painel do serviço, em Developers. É usada só para conectar e não é guardada. Se outro sistema já usa uma chave desta conta, cole a mesma: criar outra cancela a anterior.": {
+    es: "Está en el panel del servicio, en Developers. Se usa solo para conectar y no se guarda. Si otro sistema ya usa una clave de esta cuenta, pega la misma: crear otra cancela la anterior.",
+  },
+  "Nenhum número desta conta está pronto para conectar. Termine a conexão dele no serviço e busque de novo.": {
+    es: "Ningún número de esta cuenta está listo para conectar. Termina su conexión en el servicio y busca de nuevo.",
+  },
+  "ainda não está pronto no serviço": { es: "aún no está listo en el servicio" },
+  "As mensagens deste número já chegam em outro sistema:": {
+    es: "Los mensajes de este número ya llegan a otro sistema:",
+  },
+  "Se você continuar, elas passam a chegar só aqui.": { es: "Si continúas, pasarán a llegar solo aquí." },
+  "Trazer as mensagens para cá": { es: "Traer los mensajes aquí" },
+  "Conectar este número": { es: "Conectar este número" },
+  "o número envia, mas ainda não recebe. Veja o motivo nesta tela.": {
+    es: "el número envía, pero aún no recibe. Mira el motivo en esta pantalla.",
+  },
+  "Recebimento das mensagens": { es: "Recepción de los mensajes" },
+  "As mensagens chegam pelo serviço de conexão, assinadas com um segredo só deste número. Não há nada para colar no painel da Meta. Se a conta no serviço for suspensa, elas param de chegar.": {
+    es: "Los mensajes llegan por el servicio de conexión, firmados con un secreto exclusivo de este número. No hay nada que pegar en el panel de Meta. Si la cuenta en el servicio se suspende, dejan de llegar.",
+  },
+  "Ainda não recebe": { es: "Aún no recibe" },
+  "O serviço recusou esta chave. Copie de novo a chave da sua conta e tente outra vez.": {
+    es: "El servicio rechazó esta clave. Copia de nuevo la clave de tu cuenta e inténtalo otra vez.",
+  },
+  "Esta conta ainda não tem número conectado. Conecte o número no serviço e volte aqui.": {
+    es: "Esta cuenta aún no tiene un número conectado. Conecta el número en el servicio y vuelve aquí.",
+  },
+  "A assinatura desta conta não está ativa no serviço. Regularize por lá e tente de novo.": {
+    es: "La suscripción de esta cuenta no está activa en el servicio. Regularízala allí e inténtalo de nuevo.",
+  },
+  "Foram muitas tentativas seguidas. Espere um minuto e tente de novo.": {
+    es: "Fueron muchos intentos seguidos. Espera un minuto e inténtalo de nuevo.",
+  },
+  "Este número não está mais na conta. Busque os números de novo.": {
+    es: "Este número ya no está en la cuenta. Busca los números de nuevo.",
+  },
+  "O serviço não conseguiu falar com a Meta agora. Tente de novo em um minuto.": {
+    es: "El servicio no logró hablar con Meta ahora. Inténtalo de nuevo en un minuto.",
+  },
+  "O serviço de conexão não respondeu. A chave pode estar certa: tente de novo em instantes.": {
+    es: "El servicio de conexión no respondió. La clave puede ser correcta: inténtalo de nuevo en un momento.",
+  },
+  "Cole a chave inteira, como o serviço a mostrou: ela começa com ec_live_.": {
+    es: "Pega la clave completa, como la mostró el servicio: empieza con ec_live_.",
+  },
+  "O serviço ainda não tem o acesso deste número. Conecte o número de novo por lá e volte aqui.": {
+    es: "El servicio aún no tiene el acceso de este número. Conecta el número de nuevo allí y vuelve aquí.",
+  },
+  "As mensagens deste número já chegam em outro sistema. Se você continuar, elas passam a chegar só aqui.": {
+    es: "Los mensajes de este número ya llegan a otro sistema. Si continúas, pasarán a llegar solo aquí.",
+  },
+
   // ─── motivo do cancelamento do follow-up (#4428) ──────────────────────────
   // O motivo da inscrição é gravado como TEXTO e mostrado pelo Dossiê via `t()`
   // (`DossieDoFollowup.tsx`), então a frase entra aqui como as demais. `{n}` é a

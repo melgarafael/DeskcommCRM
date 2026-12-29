@@ -51,7 +51,7 @@ import type pg from "pg";
 import { logger } from "@/lib/logger";
 
 /**
- * `banco_externo`, `fluxos_atendimento`, `propostas`, `crm_b2b`, `cobranca`, `login_codex`, `setores`, `avisos`, `conferir_whatsapp`, `mcp_por_agente`, `cold_call`, `status_whatsapp`, `painel_atendimento`, `reservas_de_lugar`, `link_de_pagamento`, `canal_bot`, `canal_webchat`, `campanha_por_email`, `revisao_por_km`, `agencias`, `catalogo_por_feed` e `canal_sms` ligam/desligam por uma linha em `platform_config`
+ * `banco_externo`, `fluxos_atendimento`, `propostas`, `crm_b2b`, `cobranca`, `login_codex`, `setores`, `avisos`, `conferir_whatsapp`, `mcp_por_agente`, `cold_call`, `status_whatsapp`, `painel_atendimento`, `reservas_de_lugar`, `link_de_pagamento`, `canal_bot`, `canal_webchat`, `campanha_por_email`, `revisao_por_km`, `agencias`, `catalogo_por_feed`, `canal_sms` e `conexao_por_servico` ligam/desligam por uma linha em `platform_config`
  * (ver o resto deste arquivo). `honorarios`, `financeiro`, `lista_de_espera`, `cadencias`, `ouvidoria`, `amigo`, `catalogo_servicos` e `hotelaria` são MÓDULOS DE TABELA (ADR-0002): a fonte da
  * verdade é `modulos_instalados`, escrita só por `fn_modulo_instalar` (`lib/modulos/service.ts`),
  * nunca por esta tela. Os dois mecanismos convivem na mesma lista porque é isso que
@@ -117,6 +117,7 @@ export const MODULOS_OPCIONAIS = [
   // de terceiro em toda instalação, sem ninguém ter pedido.
   "loja_integrada",
   "canal_sms",
+  "conexao_por_servico",
   "yampi",
   "amigo",
   "feegow",
@@ -165,6 +166,7 @@ export const MODULOS_OPCIONAIS_POR_FLAG = [
   "catalogo_por_feed",
   "loja_integrada",
   "canal_sms",
+  "conexao_por_servico",
   "yampi",
 ] as const satisfies readonly ModuloOpcional[];
 
@@ -207,6 +209,8 @@ export const MODULOS_POR_EMPRESA = [
   // O SMS (#4415) entra pela mesma razão do chat no site: numa instalação com
   // várias empresas, a que não usa SMS não vê a aba nem a rota de conexão.
   "canal_sms",
+  // Mesma razão do SMS: a empresa que conecta o número de outro jeito não vê o cartão.
+  "conexao_por_servico",
   "yampi",
 ] as const satisfies readonly (typeof MODULOS_OPCIONAIS_POR_FLAG)[number][];
 export type ModuloPorEmpresa = (typeof MODULOS_POR_EMPRESA)[number];
@@ -337,6 +341,12 @@ export const CHAVE_DO_MODULO: Record<(typeof MODULOS_OPCIONAIS_POR_FLAG)[number]
   // Conexões some e conectar responde 404; um número já conectado segue
   // atendendo até a empresa desconectá-lo.
   canal_sms: "MODULO_CANAL_SMS",
+  // A conexão do número oficial por um serviço de terceiro que é Tech Provider da
+  // Meta (`lib/channels/servico-de-conexao/`). É pago e as mensagens recebidas passam
+  // por ele, então quem administra o servidor decide se oferece. Desligado, o cartão
+  // some de Conexões › API Oficial e a rota responde 404; um número já conectado por
+  // ele segue enviando e recebendo.
+  conexao_por_servico: "MODULO_CONEXAO_POR_SERVICO",
   yampi: "MODULO_YAMPI",
 };
 

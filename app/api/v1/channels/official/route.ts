@@ -33,8 +33,14 @@ import { appDaMeta, appDaMetaDoAmbiente, embeddedSignupDaInstalacao } from "@/li
 import { metaGraphBase } from "@/lib/channels/meta/credentials";
 import { graphBaseUrl } from "@/lib/channels/meta/graph-base";
 import { gravarCanalOficial } from "@/lib/channels/meta/gravar-canal-oficial";
-import { ORIGEM_DO_TOKEN_MANUAL, lerOrigemDaConexao } from "@/lib/channels/meta/origem-da-conexao";
+import {
+  ORIGEM_DO_SERVICO_DE_CONEXAO,
+  ORIGEM_DO_TOKEN_MANUAL,
+  lerOrigemDaConexao,
+} from "@/lib/channels/meta/origem-da-conexao";
 import { COLUNAS_DO_DESFECHO_DO_WEBHOOK } from "@/lib/channels/meta/webhook-da-sessao";
+import { ROTULO_DO_SERVICO, URL_DE_CADASTRO_DO_SERVICO } from "@/lib/channels/servico-de-conexao/api";
+import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { basePublicaDoWebhookMeta } from "@/lib/webhooks/url-publica";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -145,7 +151,23 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     ? await lerOrigemDaConexao(admin, { organizationId: orgId, channelSessionId: data.id })
     : null;
   const embedded = await embeddedSignupDaInstalacao();
+  const servicoLigado = await moduloLigado(admin, "conexao_por_servico", orgId);
+  const peloServico = origem?.ok === true && origem.origem === ORIGEM_DO_SERVICO_DE_CONEXAO;
   return ok({
+    /**
+     * A conexão por um serviço que é Tech Provider — `null` com o módulo
+     * `conexao_por_servico` desligado (o padrão). O nome vem daqui porque a tela não
+     * nomeia provedor.
+     */
+    servicoDeConexao: servicoLigado
+      ? { rotulo: ROTULO_DO_SERVICO, urlDeCadastro: URL_DE_CADASTRO_DO_SERVICO }
+      : null,
+    /**
+     * ESTE número recebe pelo serviço? Independe do módulo: desligá-lo não desconecta
+     * ninguém, e a tela não pode mandar colar no painel da Meta um webhook que, neste
+     * número, não é ela quem entrega.
+     */
+    entregaPeloServico: peloServico,
     /**
      * A janela da Meta (Embedded Signup, #4074) — `null` quando a instalação não
      * cadastrou App ID, Configuration ID e App Secret em `/admin/meta`. Os dois
@@ -180,7 +202,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     phoneNumber: data?.phone_number ?? null,
     status: data?.status ?? null,
     /** O que o operador precisa colar do NOSSO lado no dashboard da Meta. */
-    webhook: data
+    webhook: data && !peloServico
       ? {
           callbackUrl: `${base}/api/v1/webhooks/meta/${data.webhook_path_token}`,
           ...(await tokenDeVerificacaoParaATela()),

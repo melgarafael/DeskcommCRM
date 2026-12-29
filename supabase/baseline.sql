@@ -75525,22 +75525,17 @@ end $reaplicar$;
 alter table public.channel_sessions
   add column if not exists meta_connection_origin text;
 
-do $bloco$
-begin
-  if not exists (
-    select 1
-      from pg_constraint
-     where conrelid = 'public.channel_sessions'::regclass
-       and conname = 'channel_sessions_meta_connection_origin_check'
-  ) then
-    alter table public.channel_sessions
-      add constraint channel_sessions_meta_connection_origin_check
-      check (
-        meta_connection_origin is null
-        or meta_connection_origin in ('embedded_signup', 'token_manual')
-      );
-  end if;
-end $bloco$;
+-- Bloco único desta constraint, com o vocabulário FINAL: a 9827 acrescentou
+-- 'easycoexistence' (o serviço de conexão). Derruba e recria em vez de criar só se
+-- faltar, porque o banco que já tinha a lista de duas precisa ganhar a terceira.
+alter table public.channel_sessions
+  drop constraint if exists channel_sessions_meta_connection_origin_check;
+alter table public.channel_sessions
+  add constraint channel_sessions_meta_connection_origin_check
+  check (
+    meta_connection_origin is null
+    or meta_connection_origin in ('embedded_signup', 'token_manual', 'easycoexistence')
+  );
 
 comment on column public.channel_sessions.meta_connection_origin is
   'De onde nasceu a conexão oficial (#4074): embedded_signup | token_manual. Nulo = linha anterior à 9328, que só podia ter vindo do formulário.';
@@ -110638,5 +110633,13 @@ alter table public.calendar_event_types
 
 comment on column public.calendar_event_types.reminder_email_enabled is
   'true = quando o lembrete não pode sair por mensagem (sem canal que envie, ou contato sem telefone), o cron agenda-reminder o manda ao e-mail do contato, com o mesmo texto. Desligado de fábrica (migration 9800).';
+
+notify pgrst, 'reload schema';
+
+-- ---- o canal oficial pode nascer de um serviço de conexão (migration 9827) ----
+-- A constraint `channel_sessions_meta_connection_origin_check` não se repete aqui: o
+-- valor novo já está no bloco único dela, no apêndice da 9328 (#159).
+comment on column public.channel_sessions.meta_connection_origin is
+  'De onde nasceu a conexão oficial (#4074): embedded_signup | token_manual | easycoexistence (serviço de conexão, 9827). Nulo = linha anterior à 9328, que só podia ter vindo do formulário.';
 
 notify pgrst, 'reload schema';
