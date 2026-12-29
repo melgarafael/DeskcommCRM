@@ -1,5 +1,5 @@
 /**
- * O COMPROMISSO E O RECIBO NO MESMO COMMIT (migration 9841), com as ferramentas de verdade
+ * O COMPROMISSO E O RECIBO NO MESMO COMMIT (migration 9842), com as ferramentas de verdade
  * sobre o Postgres de verdade.
  *
  * Cada caso interrompe a operação num ponto e repete o MESMO pedido com a mesma chave. O que se
@@ -34,6 +34,7 @@ const pessoa = (n: number) => `9841aaaa-0000-4000-8000-0000000000a${n}`;
 const [GERENTE, ATENDE, NUNCA_LIDO, SALA1, SALA2] = [1, 2, 3, 4, 5].map(pessoa) as [string, string, string, string, string];
 const CONTATO = "9841aaaa-0000-4000-8000-0000000000c1";
 const EXAME = "9841aaaa-0000-4000-8000-0000000000e1";
+const TOKEN = "9841aaaa-0000-4000-8000-0000000000f1";
 const ENDPOINT = "/api/v1/agenda/agendamentos";
 
 /** Uma terça-feira, daqui a pelo menos sete dias, e um dia diferente para cada caso. */
@@ -79,6 +80,12 @@ beforeAll(async () => {
     [ORG, NUNCA_LIDO],
   );
   await pool.query(`insert into public.contacts (id, organization_id, name, phone_number) values ($1, $2, 'Contato 9841', '+5511900009841')`, [CONTATO, ORG]);
+  // O serviço confere no banco se o token de quem marca vale.
+  await pool.query(
+    `insert into public.api_tokens (id, organization_id, created_by, name, prefix, token_hash, scopes)
+     values ($1, $2, $3, 'integração', 'inv-9841', '\\x9841', '["mcp:read","mcp:write","role:ai_operator"]')`,
+    [TOKEN, ORG, GERENTE],
+  );
   // Serviço com DUAS salas de lugar único e dois profissionais: a repetição tem para onde ir.
   await pool.query(
     `insert into public.calendar_event_types (id, organization_id, name, slug, duration_minutes, minimum_notice_minutes, booking_window_days)
@@ -108,8 +115,8 @@ type Resposta = Record<string, unknown> & { compromisso?: { id: string } };
 const ctx = (chave: string | undefined, supabase: SupabaseClient = banco): McpContext => ({
   organizationId: ORG,
   role: "ai_operator",
-  actor: { type: "ai_agent", id: "integracao", role: "ai_operator", api_token_id: "9841aaaa-0000-4000-8000-0000000000f1" },
-  apiTokenId: "9841aaaa-0000-4000-8000-0000000000f1",
+  actor: { type: "ai_agent", id: "integracao", role: "ai_operator", api_token_id: TOKEN },
+  apiTokenId: TOKEN,
   requestId: randomUUID(),
   supabase,
   ...(chave ? { idempotencyKey: chave } : {}),
