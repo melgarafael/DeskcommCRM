@@ -720,6 +720,8 @@ idioma_da_instalacao() {  # idioma_da_instalacao [.env do app]
     3)       printf 'en' ;;
     fr|fr-*) printf 'fr' ;;
     4)       printf 'fr' ;;
+    uk|uk-*) printf 'uk' ;;
+    5)       printf 'uk' ;;
     *)       printf 'pt-BR' ;;
   esac
 }
@@ -735,10 +737,12 @@ assunto_do_email_de_acesso() {  # assunto_do_email_de_acesso <confirmation|recov
     confirmation:es) frase="Confirma tu correo" ;;
     confirmation:en) frase="Confirm your email" ;;
     confirmation:fr) frase="Confirmez votre e-mail" ;;
+    confirmation:uk) frase="Підтвердьте e-mail" ;;
     confirmation:*)  frase="Confirme seu e-mail" ;;
     recovery:es)     frase="Restablecer tu contraseña" ;;
     recovery:en)     frase="Reset your password" ;;
     recovery:fr)     frase="Réinitialiser votre mot de passe" ;;
+    recovery:uk)     frase="Скинути пароль" ;;
     recovery:*)      frase="Redefinir sua senha" ;;
     *) return 1 ;;
   esac
@@ -2672,7 +2676,7 @@ step()  { printf '\n'; paint 1 "▶ $*"; UPDATE_ETAPA="$*"; }
 resposta_sim() {
   local r
   r="$(printf '%s' "${1:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
-  case "$r" in s|sim|si|sí|sÍ|y|yes) return 0;; *) return 1;; esac
+  case "$r" in s|sim|si|sí|sÍ|y|yes|т|Т|так|Так|ТАК) return 0;; *) return 1;; esac
 }
 
 # Saúde do app pela rota que ele responde de verdade, não pela porta. A porta

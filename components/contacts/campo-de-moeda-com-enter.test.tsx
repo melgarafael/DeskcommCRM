@@ -24,6 +24,7 @@ vi.mock("@/hooks/vendas/useVendasRegistradas", () => ({
   useApagarVenda: () => ({ mutate: () => {}, isPending: false }),
 }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useModulosLigados: () => [],
   useActiveOrg: () => ({ currency: estado.moeda, country: "BR", orgId: "org-1" }),
 }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (texto: string) => texto }));

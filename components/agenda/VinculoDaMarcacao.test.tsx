@@ -16,6 +16,8 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ApiError } from "@/lib/api/types";
+
 import { VinculoDaMarcacao } from "./VinculoDaMarcacao";
 
 const get = vi.fn();
@@ -124,5 +126,48 @@ describe("VinculoDaMarcacao", () => {
     await user.click(screen.getByRole("option", { name: "Joana Prado" }));
 
     expect(onChange).toHaveBeenCalledWith("c-1", "");
+  });
+});
+
+describe("a conversa que veio no link", () => {
+  /** A ficha lista `cv-1`; `daConversa` é a resposta de quem pergunta pela conversa do link. */
+  function abrirCom(conversationId: string, daConversa: () => Promise<unknown>) {
+    get.mockImplementation((url: string) =>
+      url.startsWith("/api/v1/conversations/")
+        ? daConversa()
+        : Promise.resolve({
+            data: {
+              contacts: [{ id: "c-1", name: "Joana Prado" }],
+              conversations: [{ id: "cv-1", created_at: "2026-12-01T12:00:00Z", status: "open" }],
+            },
+          }),
+    );
+    const onChange = vi.fn();
+    envolver(<VinculoDaMarcacao contactId="c-1" conversationId={conversationId} onChange={onChange} />);
+    return onChange;
+  }
+  const recusa = (status: number) => () => Promise.reject(new ApiError(status, "x", undefined, "req"));
+  const perguntou = (id: string) => get.mock.calls.some(([url]) => url === `/api/v1/conversations/${id}`);
+
+  it("fora do alcance: solta a conversa e mantém o contato", async () => {
+    const onChange = abrirCom("cv-9", recusa(404));
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith("c-1", ""));
+  });
+
+  it.each([
+    ["ao alcance, mas fora do recorte da lista", () => Promise.resolve({ data: { id: "cv-9" } })],
+    ["a leitura falhou", recusa(500)],
+  ])("%s: continua vinculada", async (_caso, daConversa) => {
+    const onChange = abrirCom("cv-9", daConversa);
+    await waitFor(() => expect(perguntou("cv-9")).toBe(true));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("já está na lista: nem pergunta", async () => {
+    const onChange = abrirCom("cv-1", recusa(404));
+    await waitFor(() => expect(screen.getByRole("option", { name: /Conversa 1/ })).toBeInTheDocument());
+    expect(perguntou("cv-1")).toBe(false);
+    expect(onChange).not.toHaveBeenCalled();
   });
 });

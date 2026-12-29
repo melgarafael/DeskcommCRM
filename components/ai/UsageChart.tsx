@@ -28,8 +28,8 @@ function formatDateTick(s: string, idioma: string): string {
   });
 }
 
-function formatNumber(n: number): string {
-  return n.toLocaleString("pt-BR");
+function formatNumber(n: number, idioma: string): string {
+  return n.toLocaleString(idioma);
 }
 
 function formatTokens(n: number): string {
@@ -77,13 +77,15 @@ export function UsageChart({ payload }: Props) {
 
   const handoffData = series.handoff_rate.map((p) => ({
     day: p.day,
-    pct: Number((p.value * 100).toFixed(2)),
+    pct: p.value === null ? null : Number((p.value * 100).toFixed(2)),
   }));
 
   const hasCost = series.cost_cents.some((p) => p.value > 0);
   const hasTokens = series.total_tokens.some((p) => p.value > 0);
   const hasLatency = latencyData.some((p) => p.p50 > 0 || p.p95 > 0);
-  const hasHandoff = handoffData.some((p) => p.pct > 0);
+  // Os `null` ficam todos no começo da série. Com um dia só depois deles não há linha a traçar.
+  const umDiaSo = handoffData.filter((p) => p.pct !== null).length === 1;
+  const hasHandoff = handoffData.some((p) => p.pct !== null && p.pct > 0);
 
   return (
     <div className="grid gap-4 md:grid-cols-2">
@@ -155,7 +157,7 @@ export function UsageChart({ payload }: Props) {
                 width={50}
               />
               <Tooltip
-                formatter={(value) => [formatNumber(Number(value)), t("Tokens")]}
+                formatter={(value) => [formatNumber(Number(value), tagDoIdioma), t("Tokens")]}
                 labelFormatter={(label) => formatDateTick(String(label), tagDoIdioma)}
                 contentStyle={tooltipStyle}
               />
@@ -197,7 +199,7 @@ export function UsageChart({ payload }: Props) {
                 // deixaria a régua contradizendo o rótulo — o gráfico diria
                 // "segundos" e mostraria 24.000 na lateral.
                 tickFormatter={(v: number) =>
-                  (v / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 0 })
+                  (v / 1000).toLocaleString(tagDoIdioma, { maximumFractionDigits: 0 })
                 }
                 width={40}
               />
@@ -205,7 +207,7 @@ export function UsageChart({ payload }: Props) {
                 // Segundos, não milissegundos: 17.621 ms não diz nada a quem
                 // atende; 17,6 s diz.
                 formatter={(value, name) => [
-                  `${(Number(value) / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} s`,
+                  `${(Number(value) / 1000).toLocaleString(tagDoIdioma, { maximumFractionDigits: 1 })} s`,
                   name,
                 ]}
                 labelFormatter={(label) => formatDateTick(String(label), tagDoIdioma)}
@@ -268,7 +270,7 @@ export function UsageChart({ payload }: Props) {
                 dataKey="pct"
                 stroke="hsl(38 92% 50%)"
                 strokeWidth={2}
-                dot={false}
+                dot={umDiaSo}
               />
             </LineChart>
           </ResponsiveContainer>

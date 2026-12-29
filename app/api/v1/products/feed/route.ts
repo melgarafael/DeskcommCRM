@@ -90,6 +90,8 @@ export const LIMITE_SINCRONO = 100;
 /** O teto de itens de UMA rodada — declarado no PR e coberto pelo schema. */
 export const MAXIMO_DE_ITENS = 5_000;
 
+type RevisaoDaFonte = { id: string; updated_at: string };
+
 /**
  * Campo do produto → chave do item no feed. Explicitamente listado (e não
  * derivado de `CAMPOS_DO_FEED`) porque o schema é a fronteira: campo novo no
@@ -262,43 +264,42 @@ export async function POST(req: NextRequest): Promise<Response> {
     },
   });
 
-  const registrarFonte = async (
-    db: typeof supabase | typeof admin,
-    resumoFinal: Record<string, unknown> | null,
-  ): Promise<boolean | null> => {
+  const dadosDaRodada = (resumoFinal: Record<string, unknown>) => ({
+    ultima_leitura_em: new Date().toISOString(),
+    ultimo_resumo: resumoFinal,
+    falhas_seguidas: 0,
+    ultimo_erro: null,
+  });
+
+  const resolverAvisoDaFonte = async (fonte: RevisaoDaFonte): Promise<void> => {
+    // A scheduled sync can open a newer warning while this import is running.
+    await admin
+      .from("agent_inbox_items")
+      .update({ status: "resolved", resolved_at: new Date().toISOString() })
+      .eq("organization_id", orgId)
+      .eq("ref_kind", REF_DO_AVISO)
+      .eq("ref_id", fonte.id)
+      .eq("status", "open")
+      .lte("created_at", fonte.updated_at);
+  };
+
+  const registrarFonte = async (resumoFinal: Record<string, unknown> | null): Promise<RevisaoDaFonte | false | null> => {
     if (!corpo.url || corpo.salvar_fonte === false) return null;
-    const { error } = await db.from("catalog_feed_sources").upsert(
+    const { data, error } = await supabase.from("catalog_feed_sources").upsert(
       {
         organization_id: orgId,
         url: corpo.url,
         formato,
         mapeamento: corpo.mapeamento ?? {},
         ativo: true,
-        // Sem resumo (a rodada vai para o segundo plano), a conta de falhas NÃO
-        // recomeça: só quem viu a rodada terminar pode dizer que deu certo.
-        ...(resumoFinal
-          ? {
-              ultima_leitura_em: new Date().toISOString(),
-              ultimo_resumo: resumoFinal,
-              falhas_seguidas: 0,
-              ultimo_erro: null,
-            }
-          : {}),
+        // Keep the previous outcome until a background import finishes.
+        ...(resumoFinal ? dadosDaRodada(resumoFinal) : {}),
       },
       { onConflict: "organization_id" },
-    );
-    const salva = error === null;
-    if (salva && resumoFinal) {
-      // A conta de falhas recomeçou: o aviso de "não está sincronizando" da Central
-      // deixa de ser verdade. Service role, filtrado pela organização do COOKIE.
-      await admin
-        .from("agent_inbox_items")
-        .update({ status: "resolved", resolved_at: new Date().toISOString() })
-        .eq("organization_id", orgId)
-        .eq("ref_kind", REF_DO_AVISO)
-        .eq("status", "open");
-    }
-    return salva;
+    ).select("id, updated_at").single();
+    if (error || !data) return false;
+    if (resumoFinal) await resolverAvisoDaFonte(data);
+    return data;
   };
 
   // Lote grande (ex.: 4.000+ produtos com download de fotos) excede o timeout do
@@ -308,10 +309,20 @@ export async function POST(req: NextRequest): Promise<Response> {
   // `catalog-feed-sync` retoma pela fonte salva. Se a fonte não gravou, não há
   // onde o desfecho ficar: segue síncrono.
   const grande = plano.criar.length + plano.atualizar.length > LIMITE_SINCRONO;
-  const fonteSalvaAntes = grande ? await registrarFonte(supabase, null) : null;
+  const fonteSalvaAntes = grande ? await registrarFonte(null) : null;
   if (fonteSalvaAntes) {
+    // The database advances updated_at on both settings changes and cron results.
+    const revisao = { organization_id: orgId, id: fonteSalvaAntes.id, updated_at: fonteSalvaAntes.updated_at, ativo: true };
     after(async () => {
       try {
+        const { data: fonteAtual, error: erroDaFonte } = await admin
+          .from("catalog_feed_sources")
+          .select("id")
+          .match(revisao)
+          .maybeSingle();
+        if (erroDaFonte) throw new Error(erroDaFonte.message);
+        if (!fonteAtual) return;
+
         const resultado = await aplicarPlano(criarBanco(admin), plano, {
           orgId,
           moeda,
@@ -325,7 +336,21 @@ export async function POST(req: NextRequest): Promise<Response> {
           desativados: resultado.desativados.length,
           falhas: resultado.falhas.length,
         };
-        await registrarFonte(admin, resumoDaAplicacao);
+        // The source may have changed during the product writes. Save only the
+        // result, and only if the database still has the original revision.
+        const { data: fonteAtualizada, error: erroDoResumo } = await admin
+          .from("catalog_feed_sources")
+          .update(dadosDaRodada(resumoDaAplicacao))
+          .match(revisao)
+          .select("id")
+          .maybeSingle();
+        if (erroDoResumo) {
+          logger.warn("[products/feed] could not store background sync result", {
+            organization_id: orgId,
+            request_id: requestId,
+          });
+        }
+        if (fonteAtualizada) await resolverAvisoDaFonte(fonteSalvaAntes);
         await audit({
           organizationId: orgId,
           actorUserId: authz.user.id,
@@ -345,7 +370,7 @@ export async function POST(req: NextRequest): Promise<Response> {
         await admin
           .from("catalog_feed_sources")
           .update({ ultimo_erro: detalhe.slice(0, 300) })
-          .eq("organization_id", orgId);
+          .match(revisao);
       }
     });
 
@@ -379,7 +404,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   // ─── A fonte fica gravada para o cron ─────────────────────────────────────
   // Só quando a rodada APLICOU e só quando veio por URL: um `dry_run` que
   // gravasse a fonte deixaria o cron sincronizando o que ninguém conferiu.
-  const fonteSalva = await registrarFonte(supabase, resumoDaAplicacao);
+  const fonteSalva = await registrarFonte(resumoDaAplicacao);
 
   await audit({
     organizationId: orgId,
@@ -395,7 +420,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       aplicado: true,
       formato,
       resumo: resumoDaAplicacao,
-      fonte_salva: fonteSalva,
+      fonte_salva: fonteSalva === null ? null : Boolean(fonteSalva),
       itens: {
         criados: resultado.criados,
         atualizados: resultado.atualizados,

@@ -195,28 +195,30 @@ export function TelefoniaClient({ podeCriarAgente }: { podeCriarAgente: boolean 
 
           <div className="flex flex-col gap-3">
             <div className="space-y-1">
-              <Label>{t("Número (E.164)")}</Label>
+              <Label htmlFor="novo-numero-telefone">{t("Número (E.164)")}</Label>
               <Input
+                id="novo-numero-telefone"
                 placeholder={telefoneExemplo}
                 value={form.number}
                 onChange={(e) => setForm((f) => ({ ...f, number: e.target.value }))}
               />
             </div>
             <div className="space-y-1">
-              <Label>{t("Rótulo (opcional)")}</Label>
+              <Label htmlFor="novo-numero-rotulo">{t("Rótulo (opcional)")}</Label>
               <Input
+                id="novo-numero-rotulo"
                 placeholder={t("Ex.: Linha principal")}
                 value={form.label}
                 onChange={(e) => setForm((f) => ({ ...f, label: e.target.value }))}
               />
             </div>
             <div className="space-y-1">
-              <Label>{t("Modo de atendimento")}</Label>
+              <Label htmlFor="novo-numero-modo">{t("Modo de atendimento")}</Label>
               <Select
                 value={form.routing_mode}
                 onValueChange={(v) => setForm((f) => ({ ...f, routing_mode: v as RoutingMode }))}
               >
-                <SelectTrigger>
+                <SelectTrigger id="novo-numero-modo">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -229,12 +231,12 @@ export function TelefoniaClient({ podeCriarAgente }: { podeCriarAgente: boolean 
               </Select>
             </div>
             <div className="space-y-1">
-              <Label>{t("Agente de voz")}</Label>
+              <Label htmlFor="novo-numero-agente">{t("Agente de voz")}</Label>
               <Select
                 value={form.default_ai_agent_id}
                 onValueChange={(v) => setForm((f) => ({ ...f, default_ai_agent_id: v }))}
               >
-                <SelectTrigger>
+                <SelectTrigger id="novo-numero-agente">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>

@@ -182,6 +182,15 @@ for tipo in waha storage; do
   recusa_antes_de_escrever "$tipo com gzip válido e tar inválido" "$tipo-20261026-030000.tgz"
 done
 
+preparar
+mkdir -p "$WORK/vazio"
+tar czf "$WAHA" -C "$WORK/vazio" .
+recusa_antes_de_escrever 'WAHA só com o diretório raiz' "${WAHA##*/}"
+
+preparar
+tar czf "$WAHA" -T /dev/null
+recusa_antes_de_escrever 'WAHA sem entradas' "${WAHA##*/}"
+
 echo 'controles: arquivos íntegros e snapshots opcionais ausentes:'
 preparar
 rodar

@@ -67,6 +67,25 @@ describe("sendTemplate", () => {
     ]);
   });
 
+  it("messaging_account_id da sessão entra no corpo quando presente (#7110)", async () => {
+    const spy = stubFetch({ messages: [{ id: "wamid.ABC" }] });
+    await sendTemplate({
+      ...BASE,
+      messagingAccountId: "123456789012345",
+      binding: BINDING,
+      current: CURRENT,
+    });
+    const corpo = JSON.parse(spy.mock.calls[0]![1].body as string) as Record<string, unknown>;
+    expect(corpo.messaging_account_id).toBe("123456789012345");
+  });
+
+  it("sem conta de mensagens o campo não existe — comportamento legado preservado", async () => {
+    const spy = stubFetch({ messages: [{ id: "wamid.ABC" }] });
+    await sendTemplate({ ...BASE, binding: BINDING, current: CURRENT });
+    const corpo = JSON.parse(spy.mock.calls[0]![1].body as string) as Record<string, unknown>;
+    expect(corpo).not.toHaveProperty("messaging_account_id");
+  });
+
   it("bind STALE não envia — e diz o motivo, não um false mudo", async () => {
     const spy = stubFetch({});
     const r = await sendTemplate({

@@ -130,7 +130,6 @@ export async function POST(req: NextRequest): Promise<Response> {
       chave === null
         ? { tipo: "executou", ...(await receber()) }
         : await comIdempotencia({
-            db: authz.supabase,
             organizationId,
             endpoint: ENDPOINT,
             chave,

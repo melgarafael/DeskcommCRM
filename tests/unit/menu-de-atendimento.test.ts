@@ -92,6 +92,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { aplicarEfeitosPosEntrada, type EntradaDeMensagem } from "@/lib/channels/pos-entrada";
 import { logger } from "@/lib/logger";
+import { FUNCAO_DO_PATCH } from "@/lib/conversations/patch-da-conversa";
 import { MOTIVO_PAUSA_HUMANA, MOTIVO_PAUSA_INTEGRACAO } from "@/lib/conversations/motivos-de-pausa";
 import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
 import {
@@ -133,6 +134,18 @@ const MENU = {
 
 type Db = ReturnType<typeof makeDb>;
 
+interface PedidoDePatch {
+  p_organization_id: string;
+  p_conversation_id: string;
+  p_metadata_set: Record<string, unknown>;
+  p_metadata_remove: string[];
+  p_columns: Record<string, unknown>;
+  p_expect: Record<string, unknown> | null;
+}
+
+const patches = (registro: Db) =>
+  registro.rpcs.filter((r) => r.nome === FUNCAO_DO_PATCH).map((r) => r.args as PedidoDePatch);
+
 function conversa(over: Record<string, unknown> = {}) {
   return {
     id: CONVERSA,
@@ -166,12 +179,26 @@ function db(
     ...(over.menu === null ? {} : { [CHAVE_NO_SETTINGS]: over.menu ?? MENU }),
     ...(over.settings ?? {}),
   };
-  return makeDb({
+  const registro: Db = makeDb({
     organizationSettings: settings,
     contacts: [{ id: CONTATO, organization_id: ORG_ID, ...(over.contato ?? {}) }],
     conversas: [conversa({ metadata: over.metadata ?? {}, ...(over.escrita ?? {}) })],
-    ...(over.rpcResult ? { rpcResult: over.rpcResult } : {}),
+    rpcResult: (nome, args) => {
+      const resposta = over.rpcResult?.(nome, args);
+      if (resposta || nome !== FUNCAO_DO_PATCH) return resposta ?? { data: null, error: null };
+      // O setor e o menu usam a mesma RPC. Não altere a cópia lida pelo menu.
+      const a = args as PedidoDePatch;
+      const linha = registro.tabelas.conversations.find(
+        (c) => c.organization_id === a.p_organization_id && c.id === a.p_conversation_id,
+      );
+      if (!linha) return { data: null, error: null };
+      const metadata = { ...(linha.metadata as Record<string, unknown>), ...a.p_metadata_set };
+      for (const chave of a.p_metadata_remove) delete metadata[chave];
+      Object.assign(linha, a.p_columns, { metadata });
+      return { data: { ...linha }, error: null };
+    },
   });
+  return registro;
 }
 
 function entrada(over: Partial<EntradaDeMensagem> = {}): EntradaDeMensagem {
@@ -419,6 +446,16 @@ describe("menu de atendimento sem IA na entrada (#4594)", () => {
     await passar(registro, { messageId: "msg-2", texto: "queria falar com alguém" });
     expect(menusEnviados()).toHaveLength(2);
     expect(estadoGravado(registro)?.estado).toBe("repetiu");
+    expect(patches(registro)).toEqual([
+      {
+        p_organization_id: ORG_ID,
+        p_conversation_id: CONVERSA,
+        p_metadata_set: { [CHAVE_NO_METADATA]: expect.objectContaining({ estado: "repetiu" }) },
+        p_metadata_remove: [],
+        p_columns: {},
+        p_expect: null,
+      },
+    ]);
     expect(triggerHandoff).not.toHaveBeenCalled();
 
     // 3ª: de novo fora da lista. Agora é humano, e o menu NÃO volta.
@@ -456,6 +493,7 @@ describe("menu de atendimento sem IA na entrada (#4594)", () => {
     expect(enviados).toHaveLength(0);
     // Nada é gravado na conversa: o menu não é dono desta mensagem.
     expect(registro.escritas.filter((e) => e.table === "conversations")).toHaveLength(0);
+    expect(patches(registro)).toHaveLength(0);
     expect(estadoGravado(registro)).toBeNull();
     // E a ingestão segue o caminho de hoje — quem barra a IA é o gate, não o menu.
     expect(despachouIA(registro)).toBe(true);
@@ -473,6 +511,7 @@ describe("menu de atendimento sem IA na entrada (#4594)", () => {
     await passar(interna, { texto: "bom dia" });
     expect(menusEnviados()).toHaveLength(0);
     expect(interna.escritas.filter((e) => e.table === "conversations")).toHaveLength(0);
+    expect(patches(interna)).toHaveLength(0);
 
     enviados.length = 0;
     const daEquipe = db({
@@ -482,6 +521,7 @@ describe("menu de atendimento sem IA na entrada (#4594)", () => {
     await passar(daEquipe, { texto: "bom dia" });
     expect(menusEnviados()).toHaveLength(0);
     expect(daEquipe.escritas.filter((e) => e.table === "conversations")).toHaveLength(0);
+    expect(patches(daEquipe)).toHaveLength(0);
   });
 
   // -------------------------------------------------------------------------
@@ -510,6 +550,7 @@ describe("menu de atendimento sem IA na entrada (#4594)", () => {
 
     expect(menusEnviados()).toHaveLength(0);
     expect(registro.escritas.filter((e) => e.table === "conversations")).toHaveLength(0);
+    expect(patches(registro)).toHaveLength(0);
     // A conversa segue viva com a IA — o menu não a sequestra.
     expect(despachouIA(registro)).toBe(true);
   });
@@ -588,6 +629,16 @@ describe("menu de atendimento sem IA na entrada (#4594)", () => {
     await passar(registro, { messageId: "msg-1", texto: "oi" });
     expect(estadoGravado(registro)).toBeNull();
     expect((registro.tabelas.conversations[0] as { metadata?: Record<string, unknown> }).metadata).toEqual({ outra: "chave" });
+    expect(patches(registro)).toEqual([
+      {
+        p_organization_id: ORG_ID,
+        p_conversation_id: CONVERSA,
+        p_metadata_set: {},
+        p_metadata_remove: [CHAVE_NO_METADATA],
+        p_columns: {},
+        p_expect: null,
+      },
+    ]);
 
     await passar(registro, { messageId: "msg-2", texto: "oi de novo" });
     expect(menusEnviados()).toHaveLength(1);
@@ -727,7 +778,8 @@ const silencioFoiTirado = (registro: Db) =>
       !Array.isArray(e.patch) &&
       "bot_silenced_until" in e.patch &&
       e.patch.bot_silenced_until === null,
-  );
+  ) ||
+  patches(registro).some((p) => p.p_columns.bot_silenced_until === null);
 
 describe("o cliente que volta depois do atendimento fechado", () => {
   it("⭐ recebe o menu de novo, e a escolha dele leva à fila", async () => {
@@ -985,15 +1037,6 @@ function dbComSetor(over: { setores?: string[]; escrita?: Record<string, unknown
     menu: MENU_COM_SETOR,
     metadata: { ...ESPERANDO, ...(over.metadata ?? {}) },
     escrita: { sector_id: null, ...(over.escrita ?? {}) },
-    // `fn_conversation_patch` como o banco a aplica: merge por chave e colunas.
-    rpcResult: (nome, args) => {
-      if (nome !== "fn_conversation_patch") return { data: null, error: null };
-      const a = args as { p_metadata_set: Record<string, unknown>; p_columns: Record<string, unknown> };
-      const linha = registro.tabelas.conversations[0] as Record<string, unknown>;
-      linha.metadata = { ...(linha.metadata as Record<string, unknown>), ...a.p_metadata_set };
-      Object.assign(linha, a.p_columns);
-      return { data: { ...linha }, error: null };
-    },
   });
   (registro.tabelas as unknown as Record<string, unknown[]>).attendant_sectors = (over.setores ?? [SETOR]).map((id) => ({
     id,
@@ -1051,5 +1094,116 @@ describe("a opção que leva à fila de um setor", () => {
     await passar(desligado, { messageId: "msg-2", texto: "1" });
     expect(triggerHandoff).toHaveBeenCalledTimes(1);
     expect(linhaDaConversa(desligado).sector_id).toBeNull();
+  });
+});
+
+describe.each(["falha", "nao_casou", "excecao"] as const)("escrita do menu: %s", (motivo) => {
+  const mensagem = "escrita recusada pelo banco".padEnd(160, "!") + "fora do limite";
+  const recusar: DbOpts["rpcResult"] = (nome) => {
+    if (nome !== FUNCAO_DO_PATCH) return null;
+    if (motivo === "excecao") throw new Error(mensagem);
+    return { data: null, error: motivo === "falha" ? { message: mensagem } : null };
+  };
+
+  function conferirDetalhe(contexto: unknown) {
+    if (motivo === "nao_casou") expect(contexto).not.toHaveProperty("detail");
+    else expect(contexto).toHaveProperty("detail", mensagem.slice(0, 160));
+  }
+
+  it("repetição sem gravação cai para humano uma vez, mesmo se falhar ao concluir", async () => {
+    const registro = db({ metadata: ESPERANDO, rpcResult: recusar });
+    await passar(registro, { texto: "?" });
+
+    expect(menusEnviados()).toHaveLength(1);
+    expect(triggerHandoff).toHaveBeenCalledTimes(1);
+    expect(patches(registro).map((p) => p.p_metadata_set[CHAVE_NO_METADATA])).toEqual([
+      expect.objectContaining({ estado: "repetiu" }),
+      expect.objectContaining({ estado: "concluido", desfecho: "estado_nao_gravado" }),
+    ]);
+    expect(logger.error).toHaveBeenCalledTimes(2);
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.stringContaining("NÃO gravado"),
+      expect.objectContaining({ motivo }),
+    );
+    for (const [, contexto] of vi.mocked(logger.error).mock.calls) conferirDetalhe(contexto);
+    expect(despachouIA(registro)).toBe(false);
+  });
+
+  it("falha ao liberar a posse gera um aviso e a ingestão segue", async () => {
+    const registro = db({ rpcResult: recusar });
+    vi.mocked(sendMessageHandler).mockResolvedValueOnce({ status: "failed" } as Awaited<ReturnType<typeof sendMessageHandler>>);
+    await passar(registro);
+
+    expect(patches(registro)).toHaveLength(1);
+    expect(estadoGravado(registro)?.estado).toBe("aguardando");
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining("posse não liberada"),
+      expect.objectContaining({ motivo }),
+    );
+    for (const [, contexto] of vi.mocked(logger.warn).mock.calls) conferirDetalhe(contexto);
+    expect(triggerHandoff).not.toHaveBeenCalled();
+    expect(despachouIA(registro)).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// os números em que o menu não sai
+// ---------------------------------------------------------------------------
+
+describe("os números fora do menu (`canais_sem_menu`)", () => {
+  const OUTRA_SESSAO = "abababab-abab-4bab-8bab-abababababab";
+
+  it("⭐ número na lista: nenhum menu, nada gravado, e a mensagem segue o caminho de sempre", async () => {
+    const registro = db({ menu: { ...MENU, canais_sem_menu: [SESSAO] } });
+
+    await passar(registro);
+
+    expect(enviados).toHaveLength(0);
+    expect(estadoGravado(registro)).toBeNull();
+    expect(triggerHandoff).not.toHaveBeenCalled();
+    expect(garantirLeadDaConversa).toHaveBeenCalledTimes(1);
+    expect(despachosIA(registro)).toHaveLength(1);
+  });
+
+  it("⭐ número FORA da lista continua recebendo o menu", async () => {
+    const registro = db({ menu: { ...MENU, canais_sem_menu: [OUTRA_SESSAO] } });
+
+    await passar(registro);
+
+    expect(menusEnviados()).toHaveLength(1);
+    expect(estadoGravado(registro)?.estado).toBe("aguardando");
+    expect(despachouIA(registro)).toBe(false);
+  });
+
+  it("número posto na lista com o menu já aberto: a resposta não é lida como escolha", async () => {
+    const registro = db({
+      menu: { ...MENU, canais_sem_menu: [SESSAO] },
+      metadata: {
+        [CHAVE_NO_METADATA]: { estado: "aguardando", atualizado_em: AGORA.toISOString(), repeticao: 0 },
+      },
+    });
+
+    await passar(registro, { texto: "2" });
+
+    expect(enviados).toHaveLength(0);
+    expect(triggerHandoff).not.toHaveBeenCalled();
+    expect(despachosIA(registro)).toHaveLength(1);
+  });
+
+  it("id escrito em maiúsculas casa com o número", async () => {
+    const registro = db({ menu: { ...MENU, canais_sem_menu: [SESSAO.toUpperCase()] } });
+
+    await passar(registro);
+
+    expect(enviados).toHaveLength(0);
+    expect(despachosIA(registro)).toHaveLength(1);
+  });
+
+  it("o modelo: ausente é lista vazia, e id que não é uuid é recusado", () => {
+    const semLista = validarMenu(MENU);
+    expect(semLista.ok && semLista.menu.canais_sem_menu).toEqual([]);
+
+    expect(validarMenu({ ...MENU, canais_sem_menu: ["Financeiro"] }).ok).toBe(false);
   });
 });

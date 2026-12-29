@@ -29,3 +29,14 @@ export function aplicarReguaDoAgenteDeVoz<T>(consulta: T): T {
     .is("paused_at", null)
     .is("archived_at", null) as unknown as T;
 }
+
+/** In-memory counterpart of the voice query for rows already loaded by the list. */
+export function estadoDoAgenteDeVoz(agente: {
+  is_active: boolean;
+  paused_at: string | null;
+  archived_at?: string | null;
+}) {
+  if (agente.archived_at != null) return "arquivado";
+  if (agente.paused_at != null) return "pausado";
+  return agente.is_active ? "no_ar" : "parado";
+}

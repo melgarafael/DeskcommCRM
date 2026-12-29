@@ -22,6 +22,7 @@ import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { LinkPorPapel } from "@/components/auth/LinkPorPapel";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -130,9 +131,13 @@ function Padroes() {
 
       <p className="text-sm text-muted-foreground">
         {t("A proteção do número — ritmo, janela e aquecimento que valem para tudo que sai por ele — fica em")}{" "}
-        <Link href="/app/connections" className="underline">
+        <LinkPorPapel
+          href="/app/connections"
+          className="underline"
+          semAcesso={t("Conexões › Proteção de envio")}
+        >
           {t("Conexões › Proteção de envio")}
-        </Link>
+        </LinkPorPapel>
         .
       </p>
 
