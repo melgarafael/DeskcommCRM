@@ -26601,6 +26601,7 @@ export const DICIONARIO: Traducoes = {
   "Agendada para": { es: "Programada para" },
   "Para mudar a data, use Pausar e depois Agendar (Retomar inicia o envio na hora).": { es: "Para cambiar la fecha, usa Pausar y luego Programar (Reanudar inicia el envío de inmediato)." },
   "Tipo de conversa": { es: "Tipo de conversación" },
+  "Limpar estes filtros": { es: "Limpiar estos filtros" },
 };
 
 /**

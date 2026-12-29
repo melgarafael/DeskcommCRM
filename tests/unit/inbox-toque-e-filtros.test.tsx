@@ -146,11 +146,51 @@ describe("G2 — o painel «Filtros · N» no computador (era a fila que rolava 
       sector_id: "fila-1",
     };
     render(<InboxFilters value={value} onChange={onChange} filas={FILAS} />);
-    fireEvent.click(screen.getByRole("button", { name: "Limpar filtros" }));
+    fireEvent.click(screen.getByRole("button", { name: "Limpar estes filtros" }));
     expect(onChange).toHaveBeenCalledWith(semFiltrosDoPainel(value));
     const limpo = onChange.mock.calls[0]![0] as InboxFiltersValue;
     expect(limpo).toMatchObject({ search: "ana", onlyUnread: true, tab: "all", onlyGroups: false });
     expect(limpo.sector_id).toBeUndefined();
+  });
+
+  it("abre quando a contagem sai de zero DEPOIS de montar (os filtros lembrados chegam num efeito)", () => {
+    const { rerender } = render(<InboxFilters value={VALUE} onChange={() => {}} filas={FILAS} />);
+    const botao = screen.getByTestId("abrir-painel-de-filtros");
+    expect(botao.getAttribute("aria-expanded")).toBe("false");
+
+    // O `InboxLayout` aplica os filtros lembrados um render depois da montagem.
+    rerender(<InboxFilters value={{ ...VALUE, sector_id: "fila-1" }} onChange={() => {}} filas={FILAS} />);
+    expect(botao.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByTestId("painel-de-filtros").hidden).toBe(false);
+  });
+
+  it("fechado pela pessoa com filtro ligado, outro filtro não o reabre", () => {
+    const { rerender } = render(
+      <InboxFilters value={{ ...VALUE, onlyGroups: true }} onChange={() => {}} filas={FILAS} />,
+    );
+    const botao = screen.getByTestId("abrir-painel-de-filtros");
+    fireEvent.click(botao);
+    expect(botao.getAttribute("aria-expanded")).toBe("false");
+
+    rerender(
+      <InboxFilters
+        value={{ ...VALUE, onlyGroups: true, sector_id: "fila-1" }}
+        onChange={() => {}}
+        filas={FILAS}
+      />,
+    );
+    expect(botao.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("no toque os botões da linha e do painel têm 36 px; no ponteiro fino, 32", () => {
+    render(<InboxFilters value={VALUE} onChange={() => {}} filas={FILAS} />);
+    for (const botao of [
+      screen.getByTestId("abrir-painel-de-filtros"),
+      screen.getByRole("button", { name: "Não lidos" }),
+    ]) {
+      expect(classes(botao)).toContain("h-9");
+      expect(classes(botao)).toContain("md:pointer-fine:h-8");
+    }
   });
 
   it("a ordem que vem de fora entra na linha, à direita", () => {
@@ -207,7 +247,7 @@ describe("G1 — «Iniciar conversa» na linha da busca", () => {
 describe("G2 — a ordem da fila é um menu na linha de filtros, sem faixa própria", () => {
   const layout = fonte("components/inbox/InboxLayout.tsx");
   const inicio = layout.indexOf("function OrdemDaFila(");
-  const ordem = layout.slice(inicio, inicio + 3000);
+  const ordem = layout.slice(inicio, inicio + 7000);
 
   it("a faixa de dois botões abaixo das abas não volta", () => {
     expect(layout).not.toContain('{filterValue.tab === "unassigned" && (');
@@ -218,6 +258,15 @@ describe("G2 — a ordem da fila é um menu na linha de filtros, sem faixa próp
     expect(layout).toMatch(
       /ordenacao=\{\s*filterValue\.tab === "unassigned" \? \(\s*<OrdemDaFila valor=\{ordemDaFila\} onEscolher=\{escolherOrdemDaFila\} \/>/,
     );
+  });
+
+  it("no celular seguem os dois botões de um toque; o menu é só do computador", () => {
+    // O grupo de botões some do `md` para cima…
+    expect(ordem).toMatch(/className="flex flex-nowrap items-center gap-1 text-xs md:hidden"\s+role="group"/);
+    expect(ordem).toContain("aria-pressed={valor === v}");
+    expect(ordem).toContain("onClick={() => onEscolher(v)}");
+    // …e o gatilho do menu, abaixo dele.
+    expect(ordem).toMatch(/data-testid="ordem-da-fila-menu"[\s\S]{0,400}max-md:hidden/);
   });
 
   it("o gatilho diz a ordem escolhida por extenso e o grupo se chama «Ordem da fila»", () => {

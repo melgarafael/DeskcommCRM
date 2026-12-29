@@ -31,6 +31,7 @@ import { expect, test } from "./helpers/test";
 
 import { esperarCacheCurtoVencer, esperarEscritaDeFora } from "./helpers/cache-curto";
 import { lerCreds, loginComoAdmin } from "./helpers/login-admin";
+import { abrirPainelDeFiltros } from "./helpers/painel-de-filtros";
 
 const CAMPO_DE_BUSCA = "Buscar conversas";
 
@@ -251,6 +252,7 @@ test("número e Não lidos sobrevivem à recarga e permanecem na sua organizaç�
       await expect(page.getByTestId(`tenant-switcher-item-${canais[1]!.org}`)).toHaveCount(0);
     });
     await trocar(canais[0]!.org);
+    await abrirPainelDeFiltros(page);
     await numero.click();
     await page.getByRole("option", { name: canais[0]!.nome, exact: true }).click();
     await naoLidos.click();
@@ -262,6 +264,7 @@ test("número e Não lidos sobrevivem à recarga e permanecem na sua organizaç�
     await trocar(canais[1]!.org);
     await expect(numero).toHaveText("Todos os números");
     await expect(naoLidos).toHaveAttribute("aria-pressed", "false");
+    await abrirPainelDeFiltros(page);
     await numero.click();
     await page.getByRole("option", { name: canais[1]!.nome, exact: true }).click();
     await trocar(canais[0]!.org);

@@ -215,7 +215,11 @@ export function contarFiltrosDoPainel(value: InboxFiltersValue): number {
   return contarFiltrosAtivos(value) - (value.onlyUnread ? 1 : 0);
 }
 
-/** O que «Limpar filtros» desfaz: só o painel. Busca, aba e «Não lidos» ficam. */
+/**
+ * O que «Limpar estes filtros» desfaz: só o painel. Busca, aba e «Não lidos»
+ * ficam. O nome é outro que o «Limpar filtros» da lista vazia de propósito: o
+ * de lá limpa TUDO, e com os dois na tela o mesmo nome prometeria o mesmo.
+ */
 export function semFiltrosDoPainel(value: InboxFiltersValue): InboxFiltersValue {
   return {
     ...value,
@@ -351,14 +355,25 @@ export function InboxFilters({
    * cortado e não havia como alcançá-lo sem saber que a fila rolava.
    *
    * Fechado, mostra só «Filtros · N» e «Não lidos»; aberto, cada filtro numa
-   * linha com rótulo e a largura toda. Nasce ABERTO quando há filtro do painel
-   * ligado (filtros lembrados, tag da URL): a lista filtrada diz por quê.
+   * linha com rótulo e a largura toda. ABRE quando a contagem do painel sai
+   * de zero — no primeiro render (tag da URL) ou depois dele: os filtros
+   * lembrados chegam num efeito do `InboxLayout`, um render DEPOIS da montagem,
+   * e um `useState(() => …)` sozinho os perdia («Filtros · 1» com o painel
+   * fechado). Só a passagem de 0 para mais abre: com filtro ligado e o painel
+   * fechado pela pessoa, nada o reabre.
    *
    * Fechado ele continua montado (`hidden`), e não desmontado: o menu de
    * etiqueta guarda estado próprio (busca, aberto) que não pode sumir.
    */
   const filtrosDoPainel = contarFiltrosDoPainel(value);
   const [painelAberto, setPainelAberto] = useState(() => filtrosDoPainel > 0);
+  // Estado derivado no render (o padrão do React para "reagir a uma prop"),
+  // e não `useEffect`: sem um render a mais com o painel fechado.
+  const [contagemVista, setContagemVista] = useState(filtrosDoPainel);
+  if (contagemVista !== filtrosDoPainel) {
+    setContagemVista(filtrosDoPainel);
+    if (contagemVista === 0 && filtrosDoPainel > 0) setPainelAberto(true);
+  }
   const idDoPainel = useId();
   const tabsListRef = useRef<HTMLDivElement>(null);
   const [moreTabs, setMoreTabs] = useState({ left: false, right: false });
@@ -1472,7 +1487,7 @@ export function InboxFilters({
       <div
         data-testid="linha-de-filtros"
         className={cn(
-          "@container items-center gap-2 border-t border-border px-3 py-2",
+          "@container items-center gap-2 border-t border-border px-3 py-2 max-md:border-t-0 max-md:border-b max-md:py-px",
           ordenacao ? "flex" : "hidden md:flex",
         )}
       >
@@ -1484,7 +1499,7 @@ export function InboxFilters({
             aria-controls={idDoPainel}
             onClick={() => setPainelAberto((aberto) => !aberto)}
             className={cn(
-              "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors",
+              "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors md:pointer-fine:h-8",
               "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
               filtrosDoPainel > 0 || painelAberto
                 ? "border-accent bg-accent-soft text-accent"
@@ -1500,7 +1515,7 @@ export function InboxFilters({
             aria-pressed={value.onlyUnread}
             onClick={() => onChange({ ...value, onlyUnread: !value.onlyUnread })}
             className={cn(
-              "h-8 shrink-0 rounded-full border px-3 text-xs font-medium transition-colors",
+              "h-9 shrink-0 rounded-full border px-3 text-xs font-medium transition-colors md:pointer-fine:h-8",
               "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
               value.onlyUnread
                 ? "border-accent bg-accent-soft text-accent"
@@ -1510,7 +1525,7 @@ export function InboxFilters({
             {t("Não lidos")}
           </button>
         </div>
-        {ordenacao && <div className="ml-auto flex min-w-0 items-center">{ordenacao}</div>}
+        {ordenacao && <div className="flex min-w-0 items-center md:ml-auto">{ordenacao}</div>}
       </div>
 
       {/* O PAINEL. Rótulo à esquerda e controle com a largura que sobra: nada
@@ -1539,7 +1554,7 @@ export function InboxFilters({
                   aria-pressed={ativo}
                   onClick={() => onChange({ ...value, onlyGroups: grupos })}
                   className={cn(
-                    "h-8 shrink-0 rounded-full border px-3 text-xs font-medium transition-colors",
+                    "h-9 shrink-0 rounded-full border px-3 text-xs font-medium transition-colors md:pointer-fine:h-8",
                     "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
                     ativo
                       ? "border-accent bg-accent-soft text-accent"
@@ -1583,7 +1598,7 @@ export function InboxFilters({
                 onClick={() => onChange(semFiltrosDoPainel(value))}
                 className="rounded-md text-xs font-medium text-accent hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               >
-                {t("Limpar filtros")}
+                {t("Limpar estes filtros")}
               </button>
             </div>
           )}

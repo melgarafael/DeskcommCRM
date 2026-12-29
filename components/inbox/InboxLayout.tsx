@@ -297,10 +297,10 @@ function parseFilterParam(v: string | null): InboxTab {
  * só protege `getItem`/`setItem`; o getter tem de ser lido aqui dentro.
  */
 /**
- * A ORDEM DA FILA, à direita da linha de «Filtros» (ver `ordenacao` em
- * `InboxFilters`). Era uma faixa própria de dois botões abaixo das abas — o
- * rótulo da opção inativa virava ícone para caber em 272 px. Num menu, a
- * escolhida aparece por extenso e a outra está a um clique, sem faixa a mais.
+ * A ORDEM DA FILA, na linha de «Filtros» (ver `ordenacao` em `InboxFilters`).
+ * No computador vira um menu à direita de «Filtros» e «Não lidos»: os dois
+ * botões não cabiam ao lado deles em 272 px. No celular seguem os dois botões
+ * de antes — lá a linha é só da ordem, e o menu custaria um toque a mais.
  */
 function OrdemDaFila({
   valor,
@@ -317,45 +317,80 @@ function OrdemDaFila({
   const escolhida = opcoes.find(([v]) => v === valor) ?? opcoes[1];
   const [, rotulo, IconeEscolhido] = escolhida;
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          data-testid="ordem-da-fila"
-          aria-label={`${t("Ordem da fila")}: ${rotulo}`}
-          title={rotulo}
-          className="inline-flex h-8 min-w-0 items-center gap-1.5 rounded-full px-2 text-xs text-text-muted transition-colors hover:bg-surface-elevated hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          {/* Na coluna de 272 px, «Filtros» e «Não lidos» deixam ~70 px: o
-              texto virava «Es…». Ali fica o ÍCONE da ordem escolhida
-              (ampulheta / relógio) — o nome inteiro segue no `aria-label` e
-              na dica —, e o texto aparece quando a linha tem folga (a linha
-              é `@container` em `InboxFilters`). */}
-          <IconeEscolhido size={14} className="shrink-0 @[22rem]:hidden" aria-hidden />
-          <ArrowsDownUp size={14} className="hidden shrink-0 @[22rem]:inline" aria-hidden />
-          <span className="hidden truncate @[22rem]:inline">{rotulo}</span>
-          <CaretDown size={11} className="shrink-0" aria-hidden />
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-56">
-        <DropdownMenuRadioGroup
-          value={valor}
-          onValueChange={(v) => onEscolher(v === "recentes" ? "recentes" : "espera")}
-        >
-          {opcoes.map(([v, texto, Icone]) => (
-            <DropdownMenuRadioItem
-              key={v}
-              value={v}
-              data-testid={`ordem-da-fila-${v}`}
-              className="text-xs"
-            >
-              <Icone size={14} className="mr-1.5" aria-hidden />
-              {texto}
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <>
+      {/* CELULAR: os dois botões de sempre, um toque só para trocar a ordem.
+          No telefone a linha é só da ordem (os filtros moram na gaveta do
+          #5465), então não há o aperto do computador que pediu o menu. */}
+      <div
+        className="flex flex-nowrap items-center gap-1 text-xs md:hidden"
+        role="group"
+        aria-label={t("Ordem da fila")}
+        data-testid="ordem-da-fila"
+      >
+        <span className="sr-only">{t("Ordem:")}</span>
+        {opcoes.map(([v, texto, Icone]) => (
+          <button
+            key={v}
+            type="button"
+            aria-pressed={valor === v}
+            aria-label={texto}
+            title={texto}
+            data-testid={`ordem-da-fila-${v}`}
+            onClick={() => onEscolher(v)}
+            className={cn(
+              "inline-flex h-8 min-w-0 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2 transition-colors",
+              "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+              valor === v
+                ? "bg-accent-soft font-medium text-accent"
+                : "text-text-muted hover:bg-surface-elevated hover:text-text",
+            )}
+          >
+            <Icone size={14} aria-hidden />
+            <span className={valor === v ? undefined : "hidden @[21rem]:inline"}>{texto}</span>
+          </button>
+        ))}
+      </div>
+      {/* COMPUTADOR: um menu à direita de «Filtros» e «Não lidos». */}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            data-testid="ordem-da-fila-menu"
+            aria-label={`${t("Ordem da fila")}: ${rotulo}`}
+            title={rotulo}
+            className="inline-flex h-8 min-w-0 items-center gap-1.5 rounded-full px-2 text-xs text-text-muted transition-colors hover:bg-surface-elevated hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:hidden"
+          >
+            {/* Na coluna de 272 px, «Filtros» e «Não lidos» deixam ~70 px: o
+                texto virava «Es…». Ali fica o ÍCONE da ordem escolhida
+                (ampulheta / relógio) — o nome inteiro segue no `aria-label` e
+                na dica —, e o texto aparece quando a linha tem folga (a linha
+                é `@container` em `InboxFilters`). */}
+            <IconeEscolhido size={14} className="shrink-0 @[22rem]:hidden" aria-hidden />
+            <ArrowsDownUp size={14} className="hidden shrink-0 @[22rem]:inline" aria-hidden />
+            <span className="hidden truncate @[22rem]:inline">{rotulo}</span>
+            <CaretDown size={11} className="shrink-0" aria-hidden />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-56">
+          <DropdownMenuRadioGroup
+            value={valor}
+            onValueChange={(v) => onEscolher(v === "recentes" ? "recentes" : "espera")}
+          >
+            {opcoes.map(([v, texto, Icone]) => (
+              <DropdownMenuRadioItem
+                key={v}
+                value={v}
+                data-testid={`ordem-da-fila-menu-${v}`}
+                className="text-xs"
+              >
+                <Icone size={14} className="mr-1.5" aria-hidden />
+                {texto}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
   );
 }
 
