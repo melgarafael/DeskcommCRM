@@ -26382,6 +26382,27 @@ export const DICIONARIO: Traducoes = {
   "há {n} min": { es: "hace {n} min" },
   "há {n} h": { es: "hace {n} h" },
   "há {n} d": { es: "hace {n} d" },
+  // #task-10 — conexão neutra de WhatsApp por servidor.
+  "Conexões de WhatsApp por servidor": { es: "Conexiones de WhatsApp por servidor", en: "WhatsApp connections by server" },
+  "Conecte um número já existente no seu servidor de WhatsApp ou crie uma instância gerenciada.": { es: "Conecta un número ya existente en tu servidor de WhatsApp o crea una instancia gestionada.", en: "Connect an existing number on your WhatsApp server or create a managed instance." },
+  "Instância gerenciada": { es: "Instancia gestionada", en: "Managed instance" },
+  "Crie uma instância nova no servidor e escaneie o QR para conectar.": { es: "Crea una instancia nueva en el servidor y escanea el QR para conectar.", en: "Create a new instance on the server and scan the QR to connect." },
+  "Criar instância e conectar": { es: "Crear instancia y conectar", en: "Create instance and connect" },
+  "Conectar por servidor": { es: "Conectar por servidor", en: "Connect by server" },
+  "URL do servidor": { es: "URL del servidor", en: "Server URL" },
+  "Token da instância": { es: "Token de la instancia", en: "Instance token" },
+  "O token fica guardado cifrado. Depois de gravar ele não é mostrado de novo.": { es: "El token se guarda cifrado. Después de guardarlo no se vuelve a mostrar.", en: "The token is stored encrypted. After it is saved it is not shown again." },
+  "Aguardando leitura do QR": { es: "Esperando la lectura del QR", en: "Waiting for QR scan" },
+  "Escanear o QR no celular em WhatsApp → Aparelhos conectados → Conectar um aparelho.": { es: "Escanea el QR en el celular en WhatsApp → Dispositivos vinculados → Vincular un dispositivo.", en: "Scan the QR on your phone in WhatsApp → Linked devices → Link a device." },
+  "QR para conectar o WhatsApp": { es: "QR para conectar WhatsApp", en: "QR to connect WhatsApp" },
+  "Desconectar {nome}?": { es: "¿Desconectar {nome}?", en: "Disconnect {nome}?" },
+  "Desconectar remove só o recebimento deste número no CRM. A instância no servidor continua conectada — ela não é deslogada nem apagada.": { es: "Desconectar quita solo la recepción de este número en el CRM. La instancia en el servidor sigue conectada: no se cierra sesión ni se elimina.", en: "Disconnecting only removes this number's receiving from the CRM. The instance on the server stays connected — it is not logged out or deleted." },
+  "Sim, desconectar": { es: "Sí, desconectar", en: "Yes, disconnect" },
+  "Nenhuma conexão ainda.": { es: "Todavía no hay ninguna conexión.", en: "No connection yet." },
+  "Conexão iniciada. Escaneie o QR para conectar.": { es: "Conexión iniciada. Escanea el QR para conectar.", en: "Connection started. Scan the QR to connect." },
+  "Instância reconectada. Escaneie o QR se ele aparecer.": { es: "Instancia reconectada. Escanea el QR si aparece.", en: "Instance reconnected. Scan the QR if it appears." },
+  "Canal desconectado.": { es: "Canal desconectado.", en: "Channel disconnected." },
+  "Não foi possível reconectar.": { es: "No fue posible reconectar.", en: "Could not reconnect." },
 };
 
 /**

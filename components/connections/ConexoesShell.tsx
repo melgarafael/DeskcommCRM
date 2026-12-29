@@ -8,6 +8,7 @@ import { CanalBotClient } from "./CanalBotClient";
 import { CanalChatClient } from "./CanalChatClient";
 import { CanalGraphParceiroClient } from "./CanalGraphParceiroClient";
 import { CanalSmsClient } from "./CanalSmsClient";
+import { CanalWhatsappQrClient } from "./CanalWhatsappQrClient";
 import { CanalOficialClient } from "./CanalOficialClient";
 import { CanalParceiroClient } from "./CanalParceiroClient";
 import { CanalVozClient } from "./CanalVozClient";
@@ -55,6 +56,7 @@ export function ConexoesShell({
   bot = null,
   sms = false,
   chat = null,
+  whatsappQr = null,
   aceiteDoRiscoNoQr,
 }: {
   wahaConfigured: boolean;
@@ -84,6 +86,12 @@ export function ConexoesShell({
    * `null`, e a aba nem é montada, nem por `?aba=`. O rótulo vem do servidor pelo mesmo motivo.
    */
   chat?: { label: string } | null;
+  /**
+   * O canal de WhatsApp por servidor é OPCIONAL DA INSTALAÇÃO: desligado =
+   * `null`, e a aba nem é montada, nem por `?aba=`. O rótulo vem do servidor
+   * porque a tela não pode nomear provider.
+   */
+  whatsappQr?: { label: string } | null;
 }) {
   const t = useT();
   const router = useRouter();
@@ -108,7 +116,9 @@ export function ConexoesShell({
                 ? "bot"
                 : abaParam === "chat" && chat
                   ? "chat"
-                  : "numeros";
+                  : abaParam === "whatsapp-qr" && whatsappQr
+                    ? "whatsapp-qr"
+                    : "numeros";
   const sub = params.get("sub") === "templates" ? "templates" : "conexao";
 
   const irPara = (proximaAba: string, proximaSub?: string): void => {
@@ -148,7 +158,14 @@ export function ConexoesShell({
         {graphParceiro && <TabsTrigger value="graph">{graphParceiro.label}</TabsTrigger>}
         {bot && <TabsTrigger value="bot">{bot.label}</TabsTrigger>}
         {chat && <TabsTrigger value="chat">{chat.label}</TabsTrigger>}
+        {whatsappQr && <TabsTrigger value="whatsapp-qr">{whatsappQr.label}</TabsTrigger>}
       </TabsList>
+
+      {whatsappQr && (
+        <TabsContent value="whatsapp-qr" className="mt-0">
+          <CanalWhatsappQrClient />
+        </TabsContent>
+      )}
 
       {bot && (
         <TabsContent value="bot" className="mt-0">
