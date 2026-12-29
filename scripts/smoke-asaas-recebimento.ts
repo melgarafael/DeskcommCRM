@@ -7,7 +7,7 @@
  * Deixa na conta de teste uma cobrança paga (o Asaas não apaga cobrança paga);
  * a cancelada, o aviso e os cadastros são removidos no fim, mesmo se falhar.
  */
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomInt, randomUUID } from "node:crypto";
 
 import { ASAAS_API_BASE } from "@/lib/asaas/transporte";
 import { adaptadorAsaas } from "@/lib/pagamentos/adaptadores/asaas";
@@ -18,7 +18,7 @@ const hojeEmSaoPaulo = () => new Date().toLocaleDateString("en-CA", { timeZone: 
 
 /** CPF sintético com dígito verificador certo. */
 function gerarCpf(): string {
-  const d = [...randomBytes(9)].map((b) => b % 10);
+  const d = Array.from({ length: 9 }, () => randomInt(10));
   for (const peso of [10, 11]) {
     const resto = (d.reduce((total, n, i) => total + n * (peso - i), 0) * 10) % 11;
     d.push(resto % 10);
