@@ -140,3 +140,17 @@ describe("a caixa agenda:attendance avisa o que mais a rota exige", () => {
     expect(rotulo).toContain("gerente");
   });
 });
+
+describe("a tela oferece o menor papel que marca na agenda", () => {
+  it.each([
+    ["pt-BR", "Tratar o token como operador (marcar e remarcar na agenda, sem o poder de gerente)"],
+    ["es", "Tratar el token como operador (agendar y reprogramar en la agenda, sin el poder de gerente)"],
+  ])("role:ai_operator aparece com rótulo em %s", (locale, rotulo) => {
+    render(
+      <IdiomaProvider locale={locale}>
+        <ApiTokensClient />
+      </IdiomaProvider>,
+    );
+    expect(screen.getByRole("button", { name: `role:ai_operator — ${rotulo}` })).toBeTruthy();
+  });
+});

@@ -45,6 +45,10 @@ import { useT } from "@/hooks/i18n/useT";
 const SCOPES: { id: string; label: string }[] = [
   { id: "mcp:read", label: "Agentes de IA podem LER o CRM (MCP)" },
   { id: "mcp:write", label: "Agentes de IA podem AGIR no CRM (MCP)" },
+  // O MENOR papel que escreve na agenda: `crm_book_appointment` e as irmãs cobram
+  // `ai_operator`, e a tela só oferecia gerente ou administrador. Uma integração
+  // que só marca horário, como a de telefonia, não precisa de nenhum dos dois.
+  { id: "role:ai_operator", label: "Tratar o token como operador (marcar e remarcar na agenda, sem o poder de gerente)" },
   // Sem isto o token nasce como 'agent' e as ferramentas de nível gerente
   // (criar lead, atribuir conversa) respondem "Role 'agent' insufficient".
   // O papel viaja junto dos escopos (ver lib/mcp/auth.ts) e também não

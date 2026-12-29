@@ -9777,6 +9777,9 @@ export const DICIONARIO: Traducoes = {
   "Marcar comparecimento na agenda (Realizado / Não compareceu) depois do horário, sem abrir a tela (exige também AGIR no CRM e tratar o token como gerente)": {
     es: "Marcar asistencia en la agenda (Realizado / No vino) después del horario, sin abrir la pantalla (también exige ACTUAR en el CRM y tratar el token como gerente)",
   },
+  "Tratar o token como operador (marcar e remarcar na agenda, sem o poder de gerente)": {
+    es: "Tratar el token como operador (agendar y reprogramar en la agenda, sin el poder de gerente)",
+  },
   "Tratar o token como gerente (necessário p/ criar e atribuir)": {
     es: "Tratar el token como gerente (necesario para crear y asignar)",
   },
