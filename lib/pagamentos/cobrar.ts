@@ -1,0 +1,299 @@
+/**
+ * CRIAR A COBRANÇA na conta da empresa, em três fases (desenho §8.3): reserva
+ * `criando` → gateway, fora de transação → `pendente` por compare-and-set.
+ *
+ * O gateway não aceita chave de idempotência e aceita referência repetida. Por
+ * isso uma resposta que não chegou NUNCA é repetida: a linha fica `criando` e
+ * `resolverCriando` a reencontra pela referência.
+ *
+ * O documento do pagador passa por aqui rumo ao gateway e não é gravado, nem
+ * logado, nem auditado.
+ */
+import { randomBytes } from "node:crypto";
+
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { diaLocalISO } from "@/lib/agenda/fuso";
+import type { Actor } from "@/lib/api/handlers/types";
+import { ErroDoProvedor } from "@/lib/erro-do-provedor";
+import { logger } from "@/lib/logger";
+import { MOEDA_PADRAO } from "@/lib/money";
+
+import { nadaFoiCriado, type CobrancaLida, type MeiosDePagar } from "./adaptadores/porta";
+import { novoTokenDoAviso } from "./assinatura";
+import { avisarSobreCobranca } from "./avisos";
+import { COLUNAS_DA_COBRANCA, TABELA_DE_COBRANCAS, FalhaDaCobranca, lerCobranca, mudarSe, type Cobranca } from "./cobranca";
+import { aplicarLeitura, instrumentoDaCobranca } from "./conferir";
+import { abrirConta, contaAtiva, type ContaAberta } from "./conta";
+import { auditarCobranca, registrarNaLinhaDoTempo, tocarMensagens } from "./efeitos";
+import { negocioAbertoUnico } from "./registrar";
+import { VALOR_MAXIMO_CENTS, type AoPagar, type OrigemDoRecebimento } from "./vocabulario";
+
+/** Só Pix na Entrega 1. */
+export const INSTRUMENTO_PADRAO = "pix_cobranca";
+/** Aberta = `criando` ou `pendente`. Segura o clique repetido e a conversa que vira cobrança em série. */
+export const MAXIMO_DE_ABERTAS_POR_CONTATO = 5;
+export const PRAZO_MAXIMO_EM_DIAS = 365;
+/** Uma criação sem resposta só é dada como perdida depois disto: o gateway pode demorar a listá-la. */
+export const CARENCIA_DO_CRIANDO_MS = 15 * 60_000;
+/** Antes disto, quem criou ainda pode estar gravando: ninguém mais mexe na reserva. */
+export const CARENCIA_PARA_ADOTAR_MS = 2 * 60_000;
+
+export interface PedidoDaCobranca {
+  organizationId: string;
+  conversationId: string;
+  contactId: string;
+  /** `undefined` = o único negócio aberto do contato; `null` = nenhum. */
+  leadId?: string | null;
+  valorCents: number;
+  descricao: string;
+  /** `AAAA-MM-DD`, no fuso da empresa. */
+  venceEm: string;
+  /** Ausente: fecha o negócio; na conta de teste, só registra. */
+  aoPagar?: AoPagar;
+  documento: string | null;
+  chaveDeIdempotencia: string;
+  origem: OrigemDoRecebimento;
+  criadoPorUserId: string | null;
+  ator: Actor;
+  requestId: string;
+}
+
+export type MotivoDaRecusaDaCobranca =
+  | "sem_conta"
+  | "conta_nao_abre"
+  | "valor_invalido"
+  | "valor_abaixo_do_minimo"
+  | "prazo_invalido"
+  | "contato_indisponivel"
+  | "negocio_invalido"
+  | "limite_de_abertas"
+  | "falta_documento"
+  | "documento_invalido"
+  | "chave_recusada"
+  | "gateway_fora"
+  | "gateway_recusou";
+
+export type ResultadoDaCobranca =
+  | { ok: true; cobranca: Cobranca; repetida: boolean }
+  /** O gateway não respondeu: a linha existe como `criando`, e quem a resolve é a conferência. */
+  | { ok: false; motivo: "ainda_criando"; cobranca: Cobranca }
+  | { ok: false; motivo: MotivoDaRecusaDaCobranca; detalhe?: { minimo_cents?: number; codigo?: string } };
+
+export async function hojeNaEmpresa(admin: SupabaseClient, organizationId: string): Promise<string> {
+  const { data } = await admin.from("organizations").select("timezone").eq("id", organizationId).maybeSingle();
+  try {
+    return diaLocalISO(new Date(), (data as { timezone?: string | null } | null)?.timezone || "America/Sao_Paulo");
+  } catch {
+    return diaLocalISO(new Date(), "America/Sao_Paulo");
+  }
+}
+
+export function prazoValido(venceEm: string, hoje: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(venceEm)) return false;
+  const dia = Date.parse(`${venceEm}T00:00:00Z`);
+  // `2026-02-31` vira março no Date: a volta tem de bater.
+  if (Number.isNaN(dia) || new Date(dia).toISOString().slice(0, 10) !== venceEm) return false;
+  const dias = (dia - Date.parse(`${hoje}T00:00:00Z`)) / 86_400_000;
+  return dias >= 0 && dias <= PRAZO_MAXIMO_EM_DIAS;
+}
+
+async function daChave(admin: SupabaseClient, p: PedidoDaCobranca): Promise<Cobranca | null> {
+  const { data, error } = await admin
+    .from(TABELA_DE_COBRANCAS)
+    .select(COLUNAS_DA_COBRANCA)
+    .eq("organization_id", p.organizationId)
+    .eq("chave_de_idempotencia", p.chaveDeIdempotencia)
+    .maybeSingle();
+  if (error) throw new FalhaDaCobranca("cobrança ilegível pela chave", error.code);
+  return (data as unknown as Cobranca | null) ?? null;
+}
+
+const repeticao = (c: Cobranca): ResultadoDaCobranca =>
+  c.status === "criando"
+    ? { ok: false, motivo: "ainda_criando", cobranca: c }
+    : c.provedor_ref === null
+      ? { ok: false, motivo: "gateway_recusou" }
+      : { ok: true, cobranca: c, repetida: true };
+
+export async function criarCobranca(admin: SupabaseClient, p: PedidoDaCobranca): Promise<ResultadoDaCobranca> {
+  const jaFeita = await daChave(admin, p);
+  if (jaFeita) return repeticao(jaFeita);
+
+  // ── 1. Pré-voo: nada foi gravado, e recusa aqui não gasta reserva ─────────
+  const linha = await contaAtiva(admin, p.organizationId);
+  if (!linha) return { ok: false, motivo: "sem_conta" };
+  const aberta = abrirConta(linha);
+  const instrumento = aberta?.adaptador.instrumentos[INSTRUMENTO_PADRAO];
+  if (!aberta || !instrumento) return { ok: false, motivo: "conta_nao_abre" };
+
+  if (!Number.isInteger(p.valorCents) || p.valorCents <= 0 || p.valorCents > VALOR_MAXIMO_CENTS) return { ok: false, motivo: "valor_invalido" };
+  if (p.valorCents < instrumento.minimoCents) {
+    return { ok: false, motivo: "valor_abaixo_do_minimo", detalhe: { minimo_cents: instrumento.minimoCents } };
+  }
+  if (!prazoValido(p.venceEm, await hojeNaEmpresa(admin, p.organizationId))) return { ok: false, motivo: "prazo_invalido" };
+
+  const { data: contatoLido, error: erroDoContato } = await admin
+    .from("contacts")
+    .select("id, name, display_name, is_anonymized")
+    .eq("organization_id", p.organizationId)
+    .eq("id", p.contactId)
+    .maybeSingle();
+  if (erroDoContato) throw new FalhaDaCobranca("contato ilegível", erroDoContato.code);
+  const contato = contatoLido as { name: string | null; display_name: string | null; is_anonymized: boolean } | null;
+  if (!contato || contato.is_anonymized) return { ok: false, motivo: "contato_indisponivel" };
+
+  let leadId = p.leadId;
+  if (leadId === undefined) {
+    leadId = await negocioAbertoUnico(admin, p.organizationId, p.contactId);
+  } else if (leadId !== null) {
+    const { data, error } = await admin
+      .from("crm_leads")
+      .select("id")
+      .eq("organization_id", p.organizationId)
+      .eq("contact_id", p.contactId)
+      .eq("id", leadId)
+      .eq("status", "open")
+      .maybeSingle();
+    if (error) throw new FalhaDaCobranca("negócio ilegível", error.code);
+    if (!data) return { ok: false, motivo: "negocio_invalido" };
+  }
+
+  // ponytail: contar e inserir não é atômico; dois cliques no mesmo instante passam de 5 para 6.
+  const { count, error: erroDaConta } = await admin
+    .from(TABELA_DE_COBRANCAS)
+    .select("id", { count: "exact", head: true })
+    .eq("organization_id", p.organizationId)
+    .eq("contact_id", p.contactId)
+    .not("gateway_id", "is", null)
+    .in("status", ["criando", "pendente"]);
+  if (erroDaConta) throw new FalhaDaCobranca("cobranças abertas ilegíveis", erroDaConta.code);
+  if ((count ?? 0) >= MAXIMO_DE_ABERTAS_POR_CONTATO) return { ok: false, motivo: "limite_de_abertas" };
+
+  const pagador = { contatoRef: p.contactId, nome: contato.name?.trim() || contato.display_name?.trim() || "Cliente", documento: p.documento };
+  try {
+    const falta = await instrumento.faltaDoPagador(aberta.ctx, pagador);
+    if (falta) return { ok: false, motivo: falta === "documento" ? "falta_documento" : "documento_invalido" };
+  } catch (e) {
+    return recusaDoGateway(e);
+  }
+
+  const { data: reservada, error: erroDaReserva } = await admin
+    .from(TABELA_DE_COBRANCAS)
+    .insert({
+      organization_id: p.organizationId,
+      conversation_id: p.conversationId,
+      contact_id: p.contactId,
+      lead_id: leadId,
+      provedor: linha.provider,
+      gateway_id: linha.id,
+      instrumento: INSTRUMENTO_PADRAO,
+      referencia: randomBytes(10).toString("hex").toUpperCase(),
+      // A coluna é obrigatória e só o modo manual a usa: o texto do segredo não é guardado em lugar nenhum.
+      aviso_token_hash: novoTokenDoAviso().hash,
+      valor_cents: p.valorCents,
+      moeda: MOEDA_PADRAO,
+      status: "criando",
+      descricao: p.descricao,
+      vence_em: p.venceEm,
+      origem: p.origem,
+      criado_por_user_id: p.criadoPorUserId,
+      chave_de_idempotencia: p.chaveDeIdempotencia,
+      ao_pagar: p.aoPagar ?? (linha.mode === "teste" ? "so_registrar" : "ganhar_negocio"),
+    })
+    .select(COLUNAS_DA_COBRANCA)
+    .single();
+  if (erroDaReserva) {
+    // O mesmo pedido, ao mesmo tempo: quem reservou primeiro é quem cria.
+    const outra = erroDaReserva.code === "23505" ? await daChave(admin, p) : null;
+    if (outra) return repeticao(outra);
+    throw new FalhaDaCobranca("cobrança não reservada", erroDaReserva.code);
+  }
+  const reserva = reservada as unknown as Cobranca;
+
+  // ── 2. O gateway ──────────────────────────────────────────────────────────
+  let criada: CobrancaLida & MeiosDePagar;
+  try {
+    criada = await instrumento.criarCobranca(aberta.ctx, {
+      pagador,
+      valorCents: p.valorCents,
+      venceNoDia: p.venceEm,
+      descricao: p.descricao,
+      referencia: reserva.referencia!,
+    });
+  } catch (e) {
+    if (!nadaFoiCriado(e)) {
+      logger.warn("pagamentos.criacao_sem_resposta", { cobranca_id: reserva.id, codigo: e instanceof ErroDoProvedor ? e.codigo : "inesperado" });
+      return { ok: false, motivo: "ainda_criando", cobranca: reserva };
+    }
+    await mudarSe(admin, reserva, { status: "cancelada", cancelada_em: new Date().toISOString() });
+    return recusaDoGateway(e);
+  }
+
+  // ── 3. Gravação ───────────────────────────────────────────────────────────
+  const pendente = await adotar(admin, reserva, criada);
+  if (pendente === null) {
+    // A conferência a reencontrou antes desta gravação: ela já contou a história.
+    const relida = await lerCobranca(admin, p.organizationId, reserva.id);
+    return relida ? repeticao(relida) : { ok: false, motivo: "ainda_criando", cobranca: reserva };
+  }
+  await registrarNaLinhaDoTempo(admin, pendente, "charge_created", p.ator);
+  await auditarCobranca("pagamento.cobranca_criada", pendente, { userId: p.criadoPorUserId, requestId: p.requestId }, { origem: p.origem });
+  return { ok: true, cobranca: pendente, repetida: false };
+}
+
+function recusaDoGateway(e: unknown): ResultadoDaCobranca {
+  if (!(e instanceof ErroDoProvedor)) throw e;
+  if (e.codigo === "documento_obrigatorio") return { ok: false, motivo: "falta_documento" };
+  if (e.codigo === "documento_invalido" || e.codigo === "invalid_cpfCnpj") return { ok: false, motivo: "documento_invalido" };
+  if (e.status === 401 || e.codigo === "sem_chave") return { ok: false, motivo: "chave_recusada" };
+  if (e.transitorio) return { ok: false, motivo: "gateway_fora" };
+  return { ok: false, motivo: "gateway_recusou", detalhe: { codigo: e.codigo } };
+}
+
+const adotar = (admin: SupabaseClient, reserva: Cobranca, criada: CobrancaLida & MeiosDePagar) =>
+  mudarSe(admin, reserva, {
+    status: "pendente",
+    provedor_ref: criada.provedorRef,
+    link_url: criada.linkUrl,
+    pix_copia_e_cola: criada.pixCopiaECola,
+    conferida_em: new Date().toISOString(),
+  });
+
+/**
+ * A criação que ficou sem resposta. Achou uma → adota; achou várias → adota a
+ * mais antiga e apaga as outras; não achou depois da carência → cancela.
+ * `true` = a linha saiu de `criando`.
+ */
+export async function resolverCriando(admin: SupabaseClient, reserva: Cobranca, aberta: ContaAberta, requestId: string): Promise<boolean> {
+  const instrumento = instrumentoDaCobranca(aberta, reserva);
+  if (!instrumento || reserva.referencia === null) return false;
+  try {
+    const achadas = await instrumento.buscarPorReferencia(aberta.ctx, reserva.referencia);
+    const vivas = achadas.filter((a) => a.situacao !== "cancelada");
+    const adotada = vivas.find((a) => a.situacao === "paga") ?? vivas[0];
+    if (!adotada) {
+      if (Date.now() - Date.parse(reserva.created_at) < CARENCIA_DO_CRIANDO_MS) return false;
+      const encerrada = await mudarSe(admin, reserva, { status: "cancelada", cancelada_em: new Date().toISOString() });
+      if (encerrada) await avisarSobreCobranca(admin, reserva.organization_id, reserva.id, { titulo: "Uma cobrança não foi criada", corpo: "O meio de pagamento não respondeu, e a cobrança não existe lá. Nada foi enviado ao cliente: crie de novo.", teste: reserva.conta?.mode === "teste" });
+      return encerrada !== null;
+    }
+    const meios = await instrumento.lerMeiosDePagar(aberta.ctx, adotada.provedorRef);
+    const pendente = await adotar(admin, reserva, { ...adotada, ...meios });
+    if (!pendente) return false;
+    for (const sobra of vivas.filter((a) => a.provedorRef !== adotada.provedorRef)) {
+      await instrumento.cancelarCobranca(aberta.ctx, sobra.provedorRef);
+    }
+    await registrarNaLinhaDoTempo(admin, pendente, "charge_created", { type: "webhook_source", id: "pagamentos" });
+    await auditarCobranca("pagamento.cobranca_criada", pendente, { userId: null, requestId }, { origem: pendente.origem, reencontrada: true });
+    // Quem clicou já saiu da tela: a cobrança pronta precisa de alguém para enviá-la.
+    await avisarSobreCobranca(admin, pendente.organization_id, pendente.id, { titulo: "Uma cobrança ficou pronta e não foi enviada", corpo: "O meio de pagamento demorou a responder. Ela já existe: copie o link ou o código e mande ao cliente.", teste: pendente.conta?.mode === "teste" });
+    await aplicarLeitura(admin, pendente, adotada, requestId);
+    await tocarMensagens(admin, pendente);
+    return true;
+  } catch (e) {
+    if (!(e instanceof ErroDoProvedor)) throw e;
+    logger.warn("pagamentos.criando_nao_resolvida", { cobranca_id: reserva.id, status: e.status, codigo: e.codigo });
+    return false;
+  }
+}

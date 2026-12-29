@@ -57,6 +57,7 @@ import { TEXTOS_VETOS_DA_PREVIA } from "./vetos-da-previa";
 import { TEXTOS_ASSISTENTES_CANVAS } from "./assistentes-canvas";
 import { TEXTOS_PAREAMENTO_DE_VOZ } from "./pareamento-de-voz";
 import { TEXTOS_RECADOS } from "./recados";
+import { TEXTOS_PAGAMENTOS } from "./pagamentos";
 
 /** `pt-BR` não aparece: é a chave. Só o que DIFERE precisa de linha. */
 type Traducoes = Record<string, Partial<Record<Exclude<Idioma, "pt-BR">, string>>>;
@@ -252,6 +253,7 @@ export const DICIONARIO: Traducoes = {
   ...TEXTOS_PAREAMENTO_DE_VOZ,
   // O canal de recados: faixa do topo, ícone, gaveta e Configurações › Recados.
   ...TEXTOS_RECADOS,
+  ...TEXTOS_PAGAMENTOS,
   ...TEXTOS_ASSISTENTES_CANVAS,
   ...TEXTOS_CADENCIAS_ORIGINAIS,
   ...TEXTOS_CADENCIAS,
@@ -16121,7 +16123,7 @@ export const DICIONARIO: Traducoes = {
   "Chamada de voz sem resposta": { es: "Llamada de voz sin respuesta" },
   // #3509: a linha da timeline quando o provedor confirma o pagamento. Diz que
   // foi o AVISO do provedor, e não uma conferência no extrato.
-  "Pagamento confirmado pelo aviso do provedor": { es: "Pago confirmado por el aviso del proveedor" },
+  "Pagamento confirmado pelo provedor": { es: "Pago confirmado por el proveedor" },
   "A chamada de voz não está configurada.": { es: "La llamada de voz no está configurada." },
   "Falta o endereço do serviço (": { es: "Falta la dirección del servicio (" },
   ") nas variáveis de ambiente desta instalação.": {

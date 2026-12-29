@@ -116,7 +116,7 @@ describe("POST /api/v1/conversations/[id]/pagamentos", () => {
     expect(url.origin + url.pathname).toBe("https://crm.exemplo.com.br/api/v1/webhooks/pagamento/infinitepay");
     expect(url.searchParams.get("r")).toBe(REC);
     expect(url.searchParams.get("t")).toBe(TOKEN);
-    expect(h.chamadas).toEqual([{ organizationId: ORG, conversationId: CONV, provedor: "infinitepay", valorCents: 15000 }]);
+    expect(h.chamadas).toEqual([{ organizationId: ORG, conversationId: CONV, provedor: "infinitepay", valorCents: 15000, criadoPorUserId: "cccccccc-0000-4000-8000-0000000000ee" }]);
     // O portão do módulo é consultado com a organização da conversa (§8.1).
     expect(h.chamadasModulo).toEqual([{ modulo: "link_de_pagamento", organizacaoId: ORG }]);
   });
@@ -181,7 +181,7 @@ describe("POST /api/v1/conversations/[id]/pagamentos", () => {
   it("controle: moeda BRL explícita registra", async () => {
     const r = await pedir({ provedor: "infinitepay", valor_cents: 15000, moeda: "BRL" });
     expect(r.status).toBe(201);
-    expect(h.chamadas).toEqual([{ organizationId: ORG, conversationId: CONV, provedor: "infinitepay", valorCents: 15000, moeda: "BRL" }]);
+    expect(h.chamadas).toEqual([{ organizationId: ORG, conversationId: CONV, provedor: "infinitepay", valorCents: 15000, moeda: "BRL", criadoPorUserId: "cccccccc-0000-4000-8000-0000000000ee" }]);
   });
 
   it("conversa que não é uuid: 400", async () => {

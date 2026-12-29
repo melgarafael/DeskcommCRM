@@ -10595,6 +10595,11 @@ alter table public.agent_inbox_items
     -- que nunca sairia. Nasce com `ref_kind='conversation'` (destino clicável) e
     -- dedup por (kind, conversa). Entra NESTA lista (#159, bloco único).
     'followup_descartado',
+    -- (migration 9830) o pagamento do cliente final: pago, a conferir, em dobro,
+    -- devolvido, cancelado pelo sistema (ref_kind='pagamento_recebimento'); e a
+    -- conta de recebimento que parou ou foi trocada, para quem administra.
+    'pagamento_do_cliente',
+    'conta_de_recebimento',
     'other'
   ));
 
@@ -98076,7 +98081,7 @@ begin
    return query select (select l.contact_id from public.crm_leads l where l.organization_id=p_org and l.id=p_entity_id),true;
  elsif p_event_type in ('lead.won','lead.lost') and p_entity_kind in ('crm_lead','lead') then
    return query select (select l.contact_id from public.crm_leads l where l.organization_id=p_org and l.id=p_entity_id),true;
- elsif p_event_type in ('contact.tag_added','contact.birthday','contact.phone_added','satisfaction.rated') and p_entity_kind='contact' then
+ elsif p_event_type in ('contact.tag_added','contact.birthday','contact.phone_added','satisfaction.rated','pagamento.pago','pagamento.a_conferir','pagamento.cancelado') and p_entity_kind='contact' then
    return query select (select c.id from public.contacts c where c.organization_id=p_org and c.id=p_entity_id),true;
  elsif p_event_type in ('appointment.created','appointment.confirmed','appointment.rescheduled','appointment.cancelled','appointment.completed','appointment.no_show') and p_entity_kind='calendar_appointment' then
    return query select (select a.contact_id from public.calendar_appointments a where a.organization_id=p_org and a.id=p_entity_id),true;
@@ -98136,7 +98141,10 @@ begin
   -- aniversário (0551): quem o emite é o servidor, na mesma transação que
   -- gravou a nota, e o tipo dispara automação que manda mensagem ao cliente —
   -- então ele não é um pedido que a sessão faz.
+  -- `pagamento.*` entra pela 9830: quem o emite é o servidor, depois de ler a
+  -- cobrança no gateway — forjado por login, seria "pago" sem dinheiro.
   if auth.uid() is not null and p_event_type in (
+    'pagamento.pago','pagamento.a_conferir','pagamento.cancelado',
     'message.received','appointment.outcome_confirmed',
     'ai.case_opened','ai.case_closed','ai.case_updated','contact.birthday','contact.phone_added',
     'lead.date_field_due','lead.stage_stale','lead.score_band_changed','conversation.autonomous_turn_revoked',
@@ -102115,6 +102123,27 @@ grant  execute on function public.fn_atrito_metrics(uuid, timestamptz, timestamp
   to authenticated, service_role;
 
 notify pgrst, 'reload schema';
+
+-- ---- LGPD da cobrança do cliente final: a função (migration 9830) ----
+-- Os gatilhos que a chamam ficam no bloco da 9830, depois das colunas.
+create or replace function public.fn_recebimentos_do_contato_redigidos()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if tg_op = 'DELETE' or (new.is_anonymized and not coalesce(old.is_anonymized, false)) then
+    update public.pagamento_recebimentos
+       set descricao = null, link_url = null, pix_copia_e_cola = null, updated_at = now()
+     where organization_id = old.organization_id
+       and contact_id = old.id;
+  end if;
+  if tg_op = 'DELETE' then return old; end if;
+  return null;
+end;
+$$;
+revoke execute on function public.fn_recebimentos_do_contato_redigidos() from public, anon, authenticated;
 
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
@@ -108847,12 +108876,16 @@ begin
   end if;
 end $$;
 
-alter table public.pagamento_recebimentos
-  drop constraint if exists pagamento_recebimentos_status_check;
-alter table public.pagamento_recebimentos
-  add constraint pagamento_recebimentos_status_check check (
-    status = any (array['pendente', 'paga', 'expirada', 'cancelada', 'estornada']::text[])
-  );
+do $situacoes_do_recebimento$
+begin
+  alter table public.pagamento_recebimentos
+    drop constraint if exists pagamento_recebimentos_status_check;
+  alter table public.pagamento_recebimentos
+    add constraint pagamento_recebimentos_status_check check (
+      status = any (array['pendente', 'paga', 'expirada', 'cancelada', 'estornada', 'criando', 'a_conferir']::text[])
+    );
+end
+$situacoes_do_recebimento$;
 
 alter table public.pagamento_recebimentos
   drop constraint if exists pagamento_recebimentos_valor_check;
@@ -108861,12 +108894,18 @@ alter table public.pagamento_recebimentos
 
 -- `paga` sem data é registro que não sabe dizer QUANDO pagou; data em
 -- recebimento que não está pago é mentira guardada.
-alter table public.pagamento_recebimentos
-  drop constraint if exists pagamento_recebimentos_pago_datado_check;
-alter table public.pagamento_recebimentos
-  add constraint pagamento_recebimentos_pago_datado_check check (
-    (status = 'paga') = (pago_em is not null)
-  );
+do $recebimento_datado$
+begin
+  alter table public.pagamento_recebimentos
+    drop constraint if exists pagamento_recebimentos_pago_datado_check;
+  -- `pago_em` acompanha todo estado em que houve dinheiro. `estornada` fica
+  -- livre: ninguém a escreve ainda.
+  alter table public.pagamento_recebimentos
+    add constraint pagamento_recebimentos_pago_datado_check check (
+      status = 'estornada' or (status in ('paga', 'a_conferir')) = (pago_em is not null)
+    );
+end
+$recebimento_datado$;
 
 -- `paga` sem o id do provedor é pagamento que ninguém consegue conferir no extrato.
 alter table public.pagamento_recebimentos
@@ -109753,6 +109792,148 @@ grant all on public.organization_payment_gateways_safe to service_role;
 -- precisa chamar a função no fim do bloco. Como `authenticated` não tem
 -- insert/update/delete, a varredura mantém ZERO policies de escrita.
 do $f$ begin perform public.fn_aplicar_travas_de_suporte(); end $f$;
+
+notify pgrst, 'reload schema';
+
+-- ---- cobrança do cliente final na conversa (migration 9830, ADR-0009) ----
+-- Espelho de `supabase/migrations/20261229120000_9830_cobranca_na_conversa.sql`.
+--
+-- A sessão segue só lendo (invariante da 9312). O vocabulário tem par no
+-- TypeScript em `lib/pagamentos/vocabulario.ts`.
+
+alter table public.pagamento_recebimentos
+  add column if not exists contact_id uuid,
+  add column if not exists gateway_id uuid,
+  add column if not exists descricao text,
+  add column if not exists instrumento text,
+  add column if not exists referencia text,
+  add column if not exists vence_em date,
+  add column if not exists link_url text,
+  add column if not exists pix_copia_e_cola text,
+  add column if not exists provedor_ref text,
+  add column if not exists origem text not null default 'pessoa',
+  add column if not exists criado_por_user_id uuid,
+  add column if not exists chave_de_idempotencia text,
+  add column if not exists ao_pagar text not null default 'ganhar_negocio',
+  add column if not exists valor_pago_cents bigint,
+  add column if not exists prova text,
+  add column if not exists conferir_motivo text,
+  add column if not exists enviado_em timestamptz,
+  add column if not exists conferida_em timestamptz,
+  add column if not exists cancelada_por_user_id uuid,
+  add column if not exists cancelada_em timestamptz;
+
+-- (os CHECKs de `status` e de `pago_em` moram no bloco de origem, 9312)
+
+-- A hora do último aviso autêntico: é a prova de que o aviso cadastrado à mão funciona.
+alter table public.organization_payment_gateways
+  add column if not exists ultimo_aviso_em timestamptz;
+
+do $formas_da_cobranca$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'pagamento_recebimentos_contato_fk') then
+    alter table public.pagamento_recebimentos add constraint pagamento_recebimentos_contato_fk
+      foreign key (contact_id) references public.contacts(id) on delete set null;
+  end if;
+  -- Composta: a cobrança não aponta para a conta de outra empresa nem por erro.
+  if not exists (select 1 from pg_constraint where conname = 'pagamento_recebimentos_conta_fk') then
+    alter table public.pagamento_recebimentos add constraint pagamento_recebimentos_conta_fk
+      foreign key (organization_id, gateway_id)
+      references public.organization_payment_gateways(organization_id, id) on delete set null (gateway_id);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'pagamento_recebimentos_criador_fk') then
+    alter table public.pagamento_recebimentos add constraint pagamento_recebimentos_criador_fk
+      foreign key (criado_por_user_id) references auth.users(id) on delete set null;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'pagamento_recebimentos_cancelador_fk') then
+    alter table public.pagamento_recebimentos add constraint pagamento_recebimentos_cancelador_fk
+      foreign key (cancelada_por_user_id) references auth.users(id) on delete set null;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'pagamento_recebimentos_origem_check') then
+    alter table public.pagamento_recebimentos add constraint pagamento_recebimentos_origem_check
+      check (origem = any (array['pessoa', 'ia']::text[]));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'pagamento_recebimentos_ao_pagar_check') then
+    alter table public.pagamento_recebimentos add constraint pagamento_recebimentos_ao_pagar_check
+      check (ao_pagar = any (array['ganhar_negocio', 'so_registrar']::text[]));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'pagamento_recebimentos_prova_check') then
+    alter table public.pagamento_recebimentos add constraint pagamento_recebimentos_prova_check
+      check (prova = any (array['conferido_no_gateway', 'aviso_sem_conferencia', 'baixa_manual']::text[]));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'pagamento_recebimentos_conferir_motivo_check') then
+    alter table public.pagamento_recebimentos add constraint pagamento_recebimentos_conferir_motivo_check
+      check (conferir_motivo = any (array['a_menor', 'a_maior', 'fora_do_prazo', 'em_dobro']::text[]));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'pagamento_recebimentos_textos_check') then
+    alter table public.pagamento_recebimentos add constraint pagamento_recebimentos_textos_check
+      check (
+        (descricao is null or char_length(descricao) <= 200)
+        and (referencia is null or referencia ~ '^[A-Za-z0-9]{1,25}$')
+        and (link_url is null or link_url ~ '^https?://')
+        and (valor_pago_cents is null or valor_pago_cents >= 0)
+      );
+  end if;
+end
+$formas_da_cobranca$;
+
+create unique index if not exists pagamento_recebimentos_idempotencia_uniq
+  on public.pagamento_recebimentos (organization_id, chave_de_idempotencia)
+  where chave_de_idempotencia is not null;
+create unique index if not exists pagamento_recebimentos_referencia_uniq
+  on public.pagamento_recebimentos (organization_id, referencia)
+  where referencia is not null;
+create unique index if not exists pagamento_recebimentos_provedor_ref_uniq
+  on public.pagamento_recebimentos (gateway_id, provedor_ref)
+  where provedor_ref is not null;
+create index if not exists pagamento_recebimentos_contato_idx
+  on public.pagamento_recebimentos (organization_id, contact_id, created_at desc);
+create index if not exists pagamento_recebimentos_a_reler_idx
+  on public.pagamento_recebimentos (gateway_id, conferida_em nulls first)
+  where gateway_id is not null and status in ('criando', 'pendente', 'a_conferir', 'cancelada');
+
+-- As linhas de antes: o contato vem da conversa que ainda existe, e o "pago" de
+-- então foi o aviso, sem leitura no gateway.
+update public.pagamento_recebimentos r
+   set contact_id = c.contact_id
+  from public.conversations c
+  join public.contacts k on k.id = c.contact_id and not k.is_anonymized
+ where r.contact_id is null and c.id = r.conversation_id and c.organization_id = r.organization_id;
+update public.pagamento_recebimentos
+   set prova = 'aviso_sem_conferencia'
+ where status = 'paga' and prova is null and gateway_id is null;
+
+do $comentarios_da_cobranca$
+begin
+  if to_regclass('public.pagamento_recebimentos') is not null then
+    comment on table public.pagamento_recebimentos is
+      'A cobrança do CLIENTE FINAL na conversa (ADR-0009). `gateway_id` nulo = modo manual (o aviso prova a origem com o segredo deste recebimento); preenchido = criada na conta da empresa e conferida lá. Só o servidor escreve. Guarda descrição, link e código, redigidos ao anonimizar ou apagar o contato; NUNCA CPF, e-mail, nome ou telefone do pagador.';
+    comment on column public.pagamento_recebimentos.status is
+      'criando → pendente → paga | a_conferir | cancelada | expirada | estornada. Toda transição é compare-and-set: só quem vence a escrita dispara efeito. a_conferir = o dinheiro chegou e não bate (ver conferir_motivo).';
+    comment on column public.pagamento_recebimentos.provedor_ref is
+      'Id do que o CRM CRIOU no gateway. external_id segue sendo o pagamento que confirmou.';
+    comment on column public.pagamento_recebimentos.referencia is
+      'Código curto do CRM, enviado ao gateway como referência externa: é por ele que uma criação sem resposta é reencontrada.';
+    comment on column public.pagamento_recebimentos.prova is
+      'conferido_no_gateway (releitura com a credencial da conta) | aviso_sem_conferencia (modo manual) | baixa_manual.';
+  end if;
+end
+$comentarios_da_cobranca$;
+
+-- ─── LGPD: anonimizar E apagar o contato redigem do mesmo jeito ─────────────
+-- Descrição, link e código saem. Valor, datas e ids do gateway ficam: sem eles a
+-- cobrança ainda aberta não poderia mais ser conferida.
+-- (a função `fn_recebimentos_do_contato_redigidos` está antes da VARREDURA anon)
+
+drop trigger if exists trg_recebimentos_do_contato_anonimizado on public.contacts;
+create trigger trg_recebimentos_do_contato_anonimizado
+  after update of is_anonymized on public.contacts
+  for each row execute function public.fn_recebimentos_do_contato_redigidos();
+-- BEFORE: depois do DELETE a FK já soltou o contato e ninguém acharia as linhas.
+drop trigger if exists trg_recebimentos_do_contato_apagado on public.contacts;
+create trigger trg_recebimentos_do_contato_apagado
+  before delete on public.contacts
+  for each row execute function public.fn_recebimentos_do_contato_redigidos();
 
 notify pgrst, 'reload schema';
 

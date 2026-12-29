@@ -56,6 +56,7 @@ import {
   PARAMETRO_DO_TOKEN_NA_URL,
   verificarOrigem,
 } from "@/lib/pagamentos/assinatura";
+import { receberAvisoDaConta } from "@/lib/pagamentos/aviso-da-conta";
 import { confirmarPagamento, lerRecebimentoDoAviso } from "@/lib/pagamentos/confirmar";
 import {
   EVENTOS_QUE_ENCERRAM,
@@ -114,56 +115,17 @@ interface Contexto {
 export async function POST(req: NextRequest, ctx: Contexto) {
   const requestId = randomUUID();
   const { provedor: bruto } = await ctx.params;
-  if (!ehProvedorDeRecebimento(bruto)) {
+  const admin = createAdminClient();
+
+  // O aviso por CONTA (§8.4) chega com o localizador na query; o do modo manual
+  // (`?r=`/`?t=`) não o traz. São dois contratos, e só o manual segue abaixo.
+  const localizador = req.nextUrl.searchParams.get(PARAMETRO_DO_LOCALIZADOR_NA_URL)?.trim();
+  if (localizador) return receberAvisoDaConta(req, admin, { provedor: bruto, localizador, requestId });
+
+  if (!ehProvedorDeRecebimento(bruto) || !(await moduloLigado(admin, "link_de_pagamento"))) {
     return fail("not_found", "Not found", 404, { requestId });
   }
   const provedor = bruto;
-
-  const admin = createAdminClient();
-
-  // O aviso por CONTA (§8.4) chega com o localizador na query; o caminho
-  // manual de hoje (`?r=`/`?t=`) não o traz. Com localizador o portão do
-  // módulo é POR EMPRESA, resolvida pela conta; no manual continua só a
-  // instalação e o 404 (§8.1). O restante do caminho novo chega nas próximas
-  // fatias da Entrega 1.
-  const localizador = req.nextUrl.searchParams.get(PARAMETRO_DO_LOCALIZADOR_NA_URL);
-  let organizacaoDoAviso: string | null = null;
-  if (localizador !== null && localizador.trim() !== "") {
-    const { data: contaBruta, error: erroDaConta } = await admin
-      .from("organization_payment_gateways")
-      .select("organization_id")
-      .eq("webhook_locator", localizador)
-      .maybeSingle();
-    if (erroDaConta) {
-      logger.error("[pagamentos.webhook] conta ilegível pelo localizador", {
-        provedor,
-        codigo: erroDaConta.code ?? null,
-      });
-      return fail("internal_error", "Não foi possível ler a conta.", 500, { requestId });
-    }
-    const organizacao = (contaBruta as { organization_id?: string } | null)?.organization_id;
-    if (!organizacao) {
-      return fail("unauthorized", "Aviso não reconhecido.", 401, { requestId });
-    }
-    organizacaoDoAviso = organizacao;
-  }
-
-  const ligado =
-    organizacaoDoAviso === null
-      ? await moduloLigado(admin, "link_de_pagamento")
-      : await moduloLigado(admin, "link_de_pagamento", organizacaoDoAviso);
-  if (!ligado) {
-    if (organizacaoDoAviso !== null) {
-      // Aviso de conta cuja empresa desligou o módulo: 200 e nada mais (§8.4),
-      // para o gateway não reentregar.
-      logger.info("[pagamentos.webhook] módulo desligado para a empresa: aviso ignorado", {
-        provedor,
-        organization_id: organizacaoDoAviso,
-      });
-      return ok({ ignorado: true }, { requestId });
-    }
-    return fail("not_found", "Not found", 404, { requestId });
-  }
 
   const recebido = await lerCorpoComTeto(req, LIMITE_DO_CORPO, { requestId, acimaDoTeto: "Aviso grande demais." });
   if (!recebido.ok) return recebido.response;

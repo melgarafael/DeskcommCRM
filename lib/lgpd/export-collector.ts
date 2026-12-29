@@ -473,6 +473,25 @@ export interface VendaRegistradaRow {
   created_at: string;
 }
 
+/**
+ * Cobrança feita ao titular na conversa (migration 9830). A anonimização apaga
+ * descrição, link e código; valor, situação e datas ficam.
+ */
+export interface PagamentoRow {
+  id: string;
+  valor_cents: number;
+  valor_pago_cents: number | null;
+  moeda: string;
+  status: string;
+  descricao: string | null;
+  vence_em: string | null;
+  link_url: string | null;
+  pix_copia_e_cola: string | null;
+  enviado_em: string | null;
+  pago_em: string | null;
+  created_at: string;
+}
+
 export interface TaskRow {
   id: string;
   title: string;
@@ -963,6 +982,8 @@ export interface ExportPayload {
   scheduled_messages?: ScheduledMessageRow[];
   /** Presente só quando há linha, como `scheduled_messages`. */
   vendas_registradas?: VendaRegistradaRow[];
+  /** Presente só quando há linha, como `scheduled_messages`. */
+  pagamentos?: PagamentoRow[];
   webhook_captures: CaptureRow[];
   audit_log_extract: AuditRow[];
   meeting_deliveries: MeetingDeliveryRow[];
@@ -2348,6 +2369,29 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     }
   }
 
+  // Cobranças feitas ao titular — contact_id direto em pagamento_recebimentos (9830).
+  let pagamentos: PagamentoRow[] = [];
+  if (contactId) {
+    const { data, error } = await admin
+      .from("pagamento_recebimentos")
+      .select(
+        "id, valor_cents, valor_pago_cents, moeda, status, descricao, vence_em, link_url, pix_copia_e_cola, enviado_em, pago_em, created_at",
+      )
+      .eq("organization_id", organizationId)
+      .eq("contact_id", contactId)
+      .order("created_at", { ascending: false })
+      .limit(500);
+    if (error) {
+      logger.warn("[lgpd-export-worker] pagamentos load failed", {
+        request_id: requestId,
+        error: error.message,
+      });
+    } else if (data) {
+      conferirTeto("pagamentos", data, 500);
+      pagamentos = data;
+    }
+  }
+
   // Chamadas de voz — `contact_id` direto em `voice_calls` (migration 0232).
   //
   // O que existe aqui é o REGISTRO da ligação, nunca o áudio: gravação está
@@ -3090,6 +3134,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     tasks,
     ...(scheduled_messages.length > 0 ? { scheduled_messages } : {}),
     ...(vendas_registradas.length > 0 ? { vendas_registradas } : {}),
+    ...(pagamentos.length > 0 ? { pagamentos } : {}),
     webhook_captures,
     audit_log_extract,
     reply_drafts,

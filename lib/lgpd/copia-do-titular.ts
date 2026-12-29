@@ -116,6 +116,7 @@ export const O_QUE_FICA = {
   proposals: "as propostas comerciais enviadas a ele",
   tasks: "o que se combinou fazer para ele",
   scheduled_messages: "as mensagens agendadas para ele: o texto, o horário e se saíram",
+  pagamentos: "as cobranças feitas a ele na conversa: valor, vencimento, situação, o link e o código que recebeu",
   vendas_registradas: "as vendas registradas nos negócios dele: valor, dia, etiquetas e a observação",
   webhook_captures:
     "o que ele enviou num formulário, com o IP e o navegador de onde enviou: dado dele, origem do contato (art. 19, II)",

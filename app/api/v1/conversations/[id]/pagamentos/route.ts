@@ -120,6 +120,7 @@ export async function POST(req: NextRequest, ctx: Contexto) {
     conversationId,
     provedor: d.provedor,
     valorCents: d.valor_cents,
+    criadoPorUserId: authz.user.id,
     ...(d.moeda === undefined ? {} : { moeda: d.moeda }),
   });
 

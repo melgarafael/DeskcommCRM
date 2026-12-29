@@ -175,28 +175,11 @@ describe("webhook do pagamento do cliente final", () => {
     expect(h.chamadasModulo).toEqual([{ modulo: "link_de_pagamento", organizacaoId: undefined }]);
   });
 
-  it("⭐ aviso com o localizador da conta e módulo desligado para a empresa: 200 e nada muda", async () => {
-    h.ligado = true;
-    h.ligadoPorEmpresa[ORG] = false;
-    const r = await entregar({ query: `?l=${LOCATOR}` });
-    expect(r.status).toBe(200);
-    expect(((await r.json()) as { data: unknown }).data).toMatchObject({ ignorado: true });
-    expect(escritas()).toEqual([]);
-    // O portão recebe a empresa resolvida pelo localizador, não só a instalação.
-    expect(h.chamadasModulo).toEqual([{ modulo: "link_de_pagamento", organizacaoId: ORG }]);
-    const leituraDaConta = h.banco.cadeias.find((c) => c.tabela === "organization_payment_gateways");
-    expect(leituraDaConta).toBeDefined();
-    expect(valorDoFiltro(leituraDaConta!, "eq", "webhook_locator")).toBe(LOCATOR);
-    // Módulo desligado com localizador responde 200 sem ler recebimento nem escrever.
-    expect(h.banco.cadeias.filter((c) => c.tabela === "pagamento_recebimentos")).toEqual([]);
-  });
-
-  it("localizador sem conta: 401 sem tocar o recebimento", async () => {
-    const r = await entregar({ query: "?l=loc-que-nao-existe" });
-    expect(r.status).toBe(401);
-    expect(escritas()).toEqual([]);
-    expect(h.chamadasModulo).toEqual([]);
-    expect(h.banco.cadeias.filter((c) => c.tabela === "pagamento_recebimentos")).toEqual([]);
+  it("com o localizador da conta, segue o contrato por conta e nunca o manual", async () => {
+    // Provedor sem adaptador de conta: 404, sem olhar `?r=`/`?t=` nem o recebimento.
+    const r = await entregar({ query: `?l=loc&r=${REC}&t=${TOKEN}` });
+    expect(r.status).toBe(404);
+    expect(h.banco.cadeias).toEqual([]);
   });
 
   it("⭐ aviso do PAINEL (paid SEM event_type), parâmetros fora de ordem: confirma UMA vez e grava o `invoice_slug`", async () => {

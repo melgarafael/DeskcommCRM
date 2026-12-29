@@ -1,0 +1,119 @@
+/** A linha da cobrança como o serviço a lê, e o que sai dela para a tela. */
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import type { Modo } from "./adaptadores/porta";
+import type { AoPagar, MotivoDeConferencia, OrigemDoRecebimento, ProvaDoRecebimento, SituacaoDoRecebimento } from "./vocabulario";
+
+export interface Cobranca {
+  id: string;
+  organization_id: string;
+  conversation_id: string | null;
+  contact_id: string | null;
+  lead_id: string | null;
+  provedor: string;
+  /** Nulo = modo manual (sem credencial, sem conferência). */
+  gateway_id: string | null;
+  instrumento: string | null;
+  referencia: string | null;
+  provedor_ref: string | null;
+  external_id: string | null;
+  valor_cents: number;
+  valor_pago_cents: number | null;
+  moeda: string;
+  status: SituacaoDoRecebimento;
+  conferir_motivo: MotivoDeConferencia | null;
+  prova: ProvaDoRecebimento | null;
+  ao_pagar: AoPagar;
+  origem: OrigemDoRecebimento;
+  descricao: string | null;
+  link_url: string | null;
+  pix_copia_e_cola: string | null;
+  vence_em: string | null;
+  pago_em: string | null;
+  enviado_em: string | null;
+  conferida_em: string | null;
+  cancelada_em: string | null;
+  criado_por_user_id: string | null;
+  created_at: string;
+  /** Da conta que criou; nulo no modo manual. */
+  conta: { mode: Modo } | null;
+}
+
+export const TABELA_DE_COBRANCAS = "pagamento_recebimentos";
+export const COLUNAS_DA_COBRANCA =
+  "id, organization_id, conversation_id, contact_id, lead_id, provedor, gateway_id, instrumento, referencia, provedor_ref, external_id, valor_cents, valor_pago_cents, moeda, status, conferir_motivo, prova, ao_pagar, origem, descricao, link_url, pix_copia_e_cola, vence_em, pago_em, enviado_em, conferida_em, cancelada_em, criado_por_user_id, created_at, conta:organization_payment_gateways!pagamento_recebimentos_conta_fk(mode)";
+
+/** O ponteiro que as mensagens da cobrança levam em `messages.metadata`. Só o servidor escreve. */
+export { CHAVE_DA_COBRANCA } from "@/lib/messaging/ponteiro-da-cobranca";
+
+export class FalhaDaCobranca extends Error {
+  constructor(oque: string, codigo: string | undefined) {
+    super(`${oque} (${codigo ?? "sem_codigo"})`);
+    this.name = "FalhaDaCobranca";
+  }
+}
+
+export async function lerCobranca(db: SupabaseClient, organizationId: string, id: string): Promise<Cobranca | null> {
+  const { data, error } = await db
+    .from(TABELA_DE_COBRANCAS)
+    .select(COLUNAS_DA_COBRANCA)
+    .eq("organization_id", organizationId)
+    .eq("id", id)
+    .maybeSingle();
+  if (error) throw new FalhaDaCobranca("cobrança ilegível", error.code);
+  return (data as unknown as Cobranca | null) ?? null;
+}
+
+/**
+ * Compare-and-set: só muda se a linha ainda está como foi lida. `null` = outra
+ * escrita chegou antes, e quem perdeu NÃO dispara efeito.
+ */
+export async function mudarSe(admin: SupabaseClient, antes: Cobranca, valores: Record<string, unknown>): Promise<Cobranca | null> {
+  const base = admin
+    .from(TABELA_DE_COBRANCAS)
+    .update(valores)
+    .eq("organization_id", antes.organization_id)
+    .eq("id", antes.id)
+    .eq("status", antes.status);
+  const { data, error } = await (antes.valor_pago_cents === null
+    ? base.is("valor_pago_cents", null)
+    : base.eq("valor_pago_cents", antes.valor_pago_cents)
+  )
+    .select(COLUNAS_DA_COBRANCA)
+    .maybeSingle();
+  if (error) throw new FalhaDaCobranca("cobrança não gravada", error.code);
+  return (data as unknown as Cobranca | null) ?? null;
+}
+
+/** O que a tela recebe: sem ids do gateway e sem a referência interna. */
+export function cobrancaParaTela(c: Cobranca) {
+  const aberta = c.status === "pendente";
+  return {
+    id: c.id,
+    conversation_id: c.conversation_id,
+    contact_id: c.contact_id,
+    lead_id: c.lead_id,
+    valor_cents: c.valor_cents,
+    valor_pago_cents: c.valor_pago_cents,
+    moeda: c.moeda,
+    status: c.status,
+    conferir_motivo: c.conferir_motivo,
+    prova: c.prova,
+    ao_pagar: c.ao_pagar,
+    origem: c.origem,
+    descricao: c.descricao,
+    link_url: aberta ? c.link_url : null,
+    pix_copia_e_cola: aberta ? c.pix_copia_e_cola : null,
+    vence_em: c.vence_em,
+    pago_em: c.pago_em,
+    enviado_em: c.enviado_em,
+    conferida_em: c.conferida_em,
+    cancelada_em: c.cancelada_em,
+    criado_por_user_id: c.criado_por_user_id,
+    created_at: c.created_at,
+    teste: c.conta?.mode === "teste",
+    /** O modo manual não tem conta: não há o que cancelar no gateway. */
+    cancelavel: aberta && c.gateway_id !== null,
+  };
+}
+export type CobrancaNaTela = ReturnType<typeof cobrancaParaTela>;

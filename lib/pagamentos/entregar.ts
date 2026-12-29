@@ -1,0 +1,179 @@
+/**
+ * ENTREGAR A COBRANÇA na conversa (desenho §10): uma frase com o link e, em outra
+ * mensagem, só o código Pix. Sai pela porta de saída de sempre, em nome de quem
+ * clicou, e por isso cala a IA naquela conversa como toda resposta de pessoa.
+ *
+ * O pré-voo roda ANTES de criar no gateway: cobrança não fica em fila esperando
+ * canal, e a pessoa escolhe "criar sem enviar" sabendo por quê.
+ */
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
+import { idDaOcorrencia } from "@/lib/agendamento-mensagem/envio";
+import type { Actor } from "@/lib/api/handlers/types";
+import { ApiError } from "@/lib/api/types";
+import { CHANNEL_SESSION_REF_COLUMNS, getAdapter } from "@/lib/channels";
+import { ARCHIVED_AT, queryTolerantToMissingArchived } from "@/lib/channels/archived";
+import { canalDesativado } from "@/lib/channels/desativado";
+import { estadoDaJanela } from "@/lib/channels/janela";
+import { quadroDoNumero, vereditoDoNumero } from "@/lib/channels/numero-do-atendente";
+import { traduzir } from "@/lib/i18n/dicionario";
+import { idiomaDoAviso, preencher } from "@/lib/i18n/idioma-do-aviso";
+import type { Idioma } from "@/lib/i18n/idiomas";
+import { assumirConversaAposEnvio } from "@/lib/inbox/assumir-conversa-apos-envio";
+import { logger } from "@/lib/logger";
+import { ehCodigoPix } from "@/lib/messaging/codigo-pix";
+import { formatCents } from "@/lib/money";
+
+import { TABELA_DE_COBRANCAS, FalhaDaCobranca, type Cobranca } from "./cobranca";
+
+export type MotivoDeNaoEnviar =
+  | "contato_bloqueado"
+  | "contato_pessoal"
+  | "conversa_de_grupo"
+  | "janela_fechada"
+  | "canal_desconectado"
+  | "numero_de_outro_atendente";
+
+export interface ConversaDaCobranca {
+  contactId: string | null;
+  /** `null` = pode enviar. */
+  impedimento: MotivoDeNaoEnviar | null;
+}
+
+interface LinhaDaConversa {
+  contact_id: string | null;
+  channel_session_id: string | null;
+  is_group: boolean;
+  last_inbound_at: string | null;
+  contacts: { is_blocked: boolean; is_personal: boolean | null; personal_owner_user_id: string | null } | null;
+  channel_sessions: { provider: string; status: string; metadata: Record<string, unknown> | null; archived_at?: string | null } | null;
+}
+
+/** `null` = a conversa não existe nesta empresa. Quem chama já conferiu o alcance de quem pede. */
+export async function prepararEntrega(
+  admin: SupabaseClient,
+  p: { organizationId: string; conversationId: string; userId: string },
+): Promise<ConversaDaCobranca | null> {
+  const ler = (comArchived: boolean) =>
+    admin
+      .from("conversations")
+      .select(
+        `contact_id, channel_session_id, is_group, last_inbound_at, contacts:contact_id(is_blocked, is_personal, personal_owner_user_id), channel_sessions:channel_session_id(${CHANNEL_SESSION_REF_COLUMNS}, status, metadata${comArchived ? `, ${ARCHIVED_AT}` : ""})`,
+      )
+      .eq("organization_id", p.organizationId)
+      .eq("id", p.conversationId)
+      .maybeSingle();
+  const { data, error } = await queryTolerantToMissingArchived(
+    () => ler(true),
+    () => ler(false),
+  );
+  if (error) throw new FalhaDaCobranca("conversa ilegível", (error as { code?: string }).code);
+  const c = data as unknown as LinhaDaConversa | null;
+  if (!c) return null;
+  return { contactId: c.contact_id, impedimento: await impedimentoDaConversa(admin, p, c) };
+}
+
+async function impedimentoDaConversa(
+  admin: SupabaseClient,
+  p: { organizationId: string; userId: string },
+  c: LinhaDaConversa,
+): Promise<MotivoDeNaoEnviar | null> {
+  if (c.is_group) return "conversa_de_grupo";
+  if (c.contacts?.is_blocked) return "contato_bloqueado";
+  if (c.contacts?.is_personal && c.contacts.personal_owner_user_id !== p.userId) return "contato_pessoal";
+  const canal = c.channel_sessions;
+  if (!canal || canal.status !== "WORKING" || canal.archived_at || canalDesativado(canal.metadata)) return "canal_desconectado";
+  if (!getAdapter(canal.provider as Parameters<typeof getAdapter>[0]).isConfigured()) return "canal_desconectado";
+  if (estadoDaJanela(canal.provider, c.last_inbound_at, new Date()).tipo === "fechada") return "janela_fechada";
+  const numero = await quadroDoNumero(admin, {
+    organizationId: p.organizationId,
+    channelSessionId: c.channel_session_id,
+    provider: canal.provider,
+    userId: p.userId,
+  });
+  if (numero.leitura === "indisponivel" || !vereditoDoNumero(numero.quadro).ok) return "numero_de_outro_atendente";
+  return null;
+}
+
+const DIA_CIVIL = (dia: string, idioma: Idioma) =>
+  new Intl.DateTimeFormat(idioma, { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" }).format(new Date(`${dia}T00:00:00Z`));
+
+/** As mensagens da cobrança, na ordem. Puro: o código que não confere não entra. */
+export function mensagensDaCobranca(c: Cobranca, idioma: Idioma): string[] {
+  const codigo = c.pix_copia_e_cola && ehCodigoPix(c.pix_copia_e_cola) ? c.pix_copia_e_cola.trim() : null;
+  if (!c.link_url && !codigo) return [];
+  const valores = {
+    descricao: c.descricao ?? traduzir("Pagamento", idioma),
+    valor: formatCents(c.valor_cents, c.moeda),
+    dia: c.vence_em ? DIA_CIVIL(c.vence_em, idioma) : "",
+  };
+  const linhas = [
+    ...(c.conta?.mode === "teste" ? [traduzir("Cobrança de teste, não pague.", idioma)] : []),
+    preencher(traduzir(c.vence_em ? "{descricao}: {valor}, para pagar até {dia}." : "{descricao}: {valor}.", idioma), valores),
+    ...(c.link_url ? [preencher(traduzir("Pague por aqui: {link}", idioma), { link: c.link_url })] : []),
+    ...(codigo ? [traduzir("Se preferir, copie o código Pix da próxima mensagem e cole no aplicativo do seu banco.", idioma)] : []),
+  ];
+  return codigo ? [linhas.join("\n"), codigo] : [linhas.join("\n")];
+}
+
+export type ResultadoDaEntrega = { enviada: true; enviadoEm: string } | { enviada: false; motivo: string | null };
+
+/**
+ * `sessao` é o cliente de quem clicou: a porta de saída aplica as regras dessa
+ * pessoa. Repetir com a mesma cobrança não envia de novo (id por mensagem).
+ */
+export async function entregarCobranca(
+  admin: SupabaseClient,
+  sessao: SupabaseClient,
+  c: Cobranca,
+  quem: { ator: Actor; requestId: string; idioma: Idioma },
+): Promise<ResultadoDaEntrega> {
+  if (!c.conversation_id) return { enviada: false, motivo: null };
+  const textos = mensagensDaCobranca(c, await idiomaDoAviso(admin, c.organization_id));
+  if (textos.length === 0) return { enviada: false, motivo: null };
+  let enviadoEm: string | null = null;
+  for (const [i, body] of textos.entries()) {
+    try {
+      const m = await sendMessageHandler(
+        sessao,
+        {
+          organization_id: c.organization_id,
+          actor: quem.ator,
+          requestId: quem.requestId,
+          idioma: quem.idioma,
+          internalMessageId: idDaOcorrencia(c.id, `cobranca-${i}`),
+          envioAgendadoIdempotente: true,
+          cobrancaId: c.id,
+        },
+        { conversation_id: c.conversation_id, type: "text", body },
+      );
+      if (m.status === "failed") return i === 0 ? { enviada: false, motivo: m.error_message ?? null } : { enviada: true, enviadoEm: enviadoEm! };
+      if (i === 0) {
+        enviadoEm = new Date().toISOString();
+        const { error } = await admin
+          .from(TABELA_DE_COBRANCAS)
+          .update({ enviado_em: enviadoEm })
+          .eq("organization_id", c.organization_id)
+          .eq("id", c.id)
+          .is("enviado_em", null);
+        if (error) logger.warn("pagamentos.envio_nao_carimbado", { cobranca_id: c.id, codigo: error.code ?? null });
+        await assumirConversaAposEnvio({
+          supabase: sessao,
+          organizationId: c.organization_id,
+          actor: quem.ator,
+          requestId: quem.requestId,
+          via: "session",
+          conversationId: c.conversation_id,
+          status: m.status,
+        });
+      }
+    } catch (e) {
+      // A cobrança existe: a falha do envio é contada, não derruba a resposta.
+      logger.warn("pagamentos.entrega_falhou", { cobranca_id: c.id, mensagem: i, codigo: e instanceof ApiError ? e.code : "inesperado" });
+      if (i > 0) return { enviada: true, enviadoEm: enviadoEm! };
+      return { enviada: false, motivo: e instanceof ApiError ? e.message : null };
+    }
+  }
+  return { enviada: true, enviadoEm: enviadoEm! };
+}

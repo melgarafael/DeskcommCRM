@@ -386,6 +386,9 @@ const schema = z.object({
   // só a aceita em loopback E com o próprio app em loopback: numa VPS ela é
   // ignorada, com log. Vazio = as URLs oficiais do provedor.
   COBRANCA_API_BASE_URL_TESTE: z.string().optional().default(""),
+  // O mesmo, para a conta de recebimento da EMPRESA (lib/pagamentos/instalacao.ts):
+  // outra variável porque são duas credenciais e dois dublês.
+  PAGAMENTOS_API_BASE_URL_TESTE: z.string().optional().default(""),
   // Destinos internos que o DONO DA INSTALAÇÃO autoriza (decisão 22-d, #1004):
   // IPv4 e faixas CIDR IPv4 que a saída pode alcançar mesmo sendo rede interna,
   // e só para destinos que a própria INSTALAÇÃO configura (nunca o endereço que

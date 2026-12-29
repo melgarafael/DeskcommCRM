@@ -130,7 +130,13 @@ export async function confirmarPagamento(
   const pagoEm = quando.toISOString();
   const { data: atualizadas, error: erroDoUpdate } = await admin
     .from("pagamento_recebimentos")
-    .update({ status: "paga", pago_em: pagoEm, external_id: entrada.idNoProvedor })
+    .update({
+      status: "paga",
+      pago_em: pagoEm,
+      external_id: entrada.idNoProvedor,
+      valor_pago_cents: recebimento.valor_cents,
+      prova: "aviso_sem_conferencia",
+    })
     .eq("id", recebimento.id)
     .eq("organization_id", recebimento.organization_id)
     .eq("status", "pendente")
@@ -177,7 +183,10 @@ export async function confirmarPagamento(
  */
 const ATOR_DO_AVISO = { type: "webhook_source", id: "pagamentos" } as const;
 
-async function moverParaGanho(admin: SupabaseClient, recebimento: Recebimento): Promise<VereditoDoMovimento> {
+export async function moverParaGanho(
+  admin: SupabaseClient,
+  recebimento: Pick<Recebimento, "id" | "organization_id" | "lead_id">,
+): Promise<VereditoDoMovimento> {
   if (!recebimento.lead_id) return { moveu: false, motivo: "sem_negocio" };
 
   const { data: leadBruto, error: erroDoLead } = await admin
