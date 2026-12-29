@@ -29,7 +29,7 @@ export async function agendadaSeraBarradaPeloModoDeTeste(
 ): Promise<boolean> {
   const { organizationId, contactId } = alvo;
   // Sem conexão no ar, a referência é a da própria conversa: é ela que o envio espera voltar.
-  const envio = (await resolverConversaConectada(admin, organizationId, contactId, alvo.channelSessionId)) ?? {
+  const envio = (await resolverConversaConectada(admin, organizationId, contactId, alvo.channelSessionId, alvo.conversationId)) ?? {
     conversation_id: alvo.conversationId,
     channel_session_id: alvo.channelSessionId,
   };

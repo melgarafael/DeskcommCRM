@@ -94795,6 +94795,8 @@ grant execute on function public.fn_contact_scope() to authenticated, service_ro
 -- aborta com "infinite recursion detected in policy" e derruba agenda,
 -- relatório por canal e o carimbo de reunião. Chamada só no ramo do `agent` de
 -- empresa com o recorte ligado, nunca na opção desligada.
+-- A carteira também é dono (migration 9829): quem tem o cliente na carteira vê a ficha, e contato
+-- na carteira de alguém não conta como "sem dono". Espelho de supabase/migrations/20261229044416_9829_contato_na_carteira_segue_o_dono.sql.
 create or replace function public.fn_contact_visivel_por_dono(
   p_organization_id uuid,
   p_contact_id uuid,
@@ -94824,6 +94826,12 @@ begin
               and c.contact_id = p_contact_id
               and c.assigned_to_user_id = (select auth.uid())
          )
+      or exists (
+           select 1 from public.contacts k
+            where k.organization_id = p_organization_id
+              and k.id = p_contact_id
+              and k.carteira_user_id = (select auth.uid())
+         )
       or (
            p_created_by_user_id is null
            and not exists (
@@ -94837,6 +94845,12 @@ begin
               where c.organization_id = p_organization_id
                 and c.contact_id = p_contact_id
                 and c.assigned_to_user_id is not null
+           )
+           and not exists (
+             select 1 from public.contacts k
+              where k.organization_id = p_organization_id
+                and k.id = p_contact_id
+                and k.carteira_user_id is not null
            )
          );
 end;
@@ -102113,6 +102127,110 @@ revoke execute on function public.fn_atrito_metrics(uuid, timestamptz, timestamp
   from public, anon;
 grant  execute on function public.fn_atrito_metrics(uuid, timestamptz, timestamptz, int, float8, int)
   to authenticated, service_role;
+
+notify pgrst, 'reload schema';
+
+-- ---- o uso das capacidades conta o atendimento real (migration 9830, #484) ----
+-- Espelho de supabase/migrations/20261229050000_9830_uso_das_capacidades_conta_o_atendimento_real.sql.
+-- O turno do WhatsApp registra a chamada com o id do job e não cria linha em
+-- `ai_agent_runs`: ligada só por ali, a conta via apenas os testes. O elo é
+-- `metadata.actor_id`; o antigo segue valendo para registro que só tem ele.
+create or replace function public.fn_agent_tool_usage(
+  p_organization_id uuid,
+  p_agent_id        uuid,
+  p_since           timestamptz
+)
+returns table (
+  tool_name  text,
+  total      bigint,
+  falhas     bigint,
+  em_teste   bigint,
+  ultima_vez timestamptz
+)
+language sql
+stable
+security invoker
+set search_path = public
+as $$
+  select
+    a.metadata->>'tool_name'                                         as tool_name,
+    count(*)::bigint                                                 as total,
+    count(*) filter (where a.metadata->>'success' = 'false')::bigint as falhas,
+    count(*) filter (where r.is_dry_run)::bigint                     as em_teste,
+    max(a.created_at)                                                as ultima_vez
+  from public.api_audit_log a
+  left join public.ai_agent_runs r
+    on  a.request_id      = r.id::text
+    and r.organization_id = p_organization_id
+    and r.agent_id        = p_agent_id
+    and r.started_at     >= p_since - interval '1 hour'
+  where a.organization_id = p_organization_id
+    and a.action          = 'mcp.tool_called'
+    and a.created_at     >= p_since
+    and a.metadata->>'tool_name' is not null
+    and (
+      r.id is not null
+      or (a.metadata->>'actor_type' = 'ai_agent' and a.metadata->>'actor_id' = p_agent_id::text)
+    )
+  group by 1
+$$;
+
+revoke execute on function public.fn_agent_tool_usage(uuid, uuid, timestamptz)
+  from public, anon;
+grant execute on function public.fn_agent_tool_usage(uuid, uuid, timestamptz)
+  to authenticated, service_role;
+
+comment on function public.fn_agent_tool_usage(uuid, uuid, timestamptz) is
+  'Uso das capacidades (tools MCP) de um agente: total, falhas, quantos vieram de execução de teste e a última vez. A chamada é do agente por metadata.actor_id (atendimento, teste e ligação) ou por request_id = ai_agent_runs.id (registros antigos); em_teste vem de ai_agent_runs.is_dry_run.';
+
+create or replace function public.fn_agent_tool_usage_por_termo(
+  p_organization_id uuid,
+  p_agent_id        uuid,
+  p_since           timestamptz
+)
+returns table (
+  tool_name  text,
+  termo      text,
+  total      bigint,
+  falhas     bigint,
+  ultima_vez timestamptz
+)
+language sql
+stable
+security invoker
+set search_path = public
+as $$
+  select
+    a.metadata->>'tool_name'                                         as tool_name,
+    a.metadata->>'termo'                                             as termo,
+    count(*)::bigint                                                 as total,
+    count(*) filter (where a.metadata->>'success' = 'false')::bigint as falhas,
+    max(a.created_at)                                                as ultima_vez
+  from public.api_audit_log a
+  left join public.ai_agent_runs r
+    on  a.request_id      = r.id::text
+    and r.organization_id = p_organization_id
+    and r.agent_id        = p_agent_id
+    and r.started_at     >= p_since - interval '1 hour'
+  where a.organization_id = p_organization_id
+    and a.action          = 'mcp.tool_called'
+    and a.created_at     >= p_since
+    and a.metadata->>'tool_name' is not null
+    and a.metadata->>'termo'     is not null
+    and (
+      r.id is not null
+      or (a.metadata->>'actor_type' = 'ai_agent' and a.metadata->>'actor_id' = p_agent_id::text)
+    )
+  group by 1, 2
+$$;
+
+revoke execute on function public.fn_agent_tool_usage_por_termo(uuid, uuid, timestamptz)
+  from public, anon;
+grant execute on function public.fn_agent_tool_usage_por_termo(uuid, uuid, timestamptz)
+  to authenticated, service_role;
+
+comment on function public.fn_agent_tool_usage_por_termo(uuid, uuid, timestamptz) is
+  'Uso das capacidades (tools MCP) de um agente agrupado POR TERMO declarado pela tool (metadata.termo): total, falhas e a última vez. Mesmo elo com o agente de fn_agent_tool_usage.';
 
 notify pgrst, 'reload schema';
 
@@ -110566,8 +110684,6 @@ begin
 end
 $proposta_do_negocio$;
 
-notify pgrst, 'reload schema';
-
 -- ---- a leitura do atendimento segue quem atende (migration 9826) ----
 -- Espelho de supabase/migrations/20261228210000_9826_leitura_do_atendimento_segue_quem_atende.sql.
 -- A nota, o estado, o retorno agendado, a demanda e a sugestão de dado de um contato são lidos
@@ -110630,5 +110746,15 @@ begin
     public.before_send_traces to service_role;
 end
 $colunas_da_sessao$;
+
+notify pgrst, 'reload schema';
+
+-- ---- o lembrete da agenda por e-mail quando não dá pelo WhatsApp (migration 9800) ----
+-- Espelho EXATO de `supabase/migrations/20261228230000_9800_lembrete_da_agenda_por_email.sql`.
+alter table public.calendar_event_types
+  add column if not exists reminder_email_enabled boolean not null default false;
+
+comment on column public.calendar_event_types.reminder_email_enabled is
+  'true = quando o lembrete não pode sair por mensagem (sem canal que envie, ou contato sem telefone), o cron agenda-reminder o manda ao e-mail do contato, com o mesmo texto. Desligado de fábrica (migration 9800).';
 
 notify pgrst, 'reload schema';

@@ -282,6 +282,7 @@ export interface AcaoDeConversao {
   tipo: string;
   status: string;
   primaria: boolean;
+  contagem?: string;
 }
 
 const linhaDeAcao = z.object({
@@ -293,6 +294,7 @@ const linhaDeAcao = z.object({
       type: z.string().default(""),
       status: z.string().default(""),
       primaryForGoal: z.boolean().optional(),
+      countingType: z.string().nullish(),
     })
     .passthrough(),
 });
@@ -303,7 +305,7 @@ export async function listarAcoesDeConversao(
 ): Promise<RespostaDaApiGoogle<AcaoDeConversao[]>> {
   const resposta = await chamar(conexao, "googleAds:search", {
     query:
-      "SELECT conversion_action.id, conversion_action.name, conversion_action.category, conversion_action.type, conversion_action.status, conversion_action.primary_for_goal FROM conversion_action WHERE conversion_action.type = 'UPLOAD_CLICKS' AND conversion_action.status != 'REMOVED' ORDER BY conversion_action.name",
+      "SELECT conversion_action.id, conversion_action.name, conversion_action.category, conversion_action.type, conversion_action.status, conversion_action.primary_for_goal, conversion_action.counting_type FROM conversion_action WHERE conversion_action.type = 'UPLOAD_CLICKS' AND conversion_action.status != 'REMOVED' ORDER BY conversion_action.name",
   });
   if (!resposta.ok) return resposta;
   const resultados = z
@@ -321,6 +323,7 @@ export async function listarAcoesDeConversao(
         tipo: a.type,
         status: a.status,
         primaria: a.primaryForGoal ?? false,
+        contagem: a.countingType ?? undefined,
       },
     ];
   });

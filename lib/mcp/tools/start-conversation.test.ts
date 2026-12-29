@@ -124,6 +124,17 @@ describe("crm_start_conversation_and_send — freio anti-ban do número", () => 
     expect(mockedRegistrar).toHaveBeenCalledWith(expect.anything(), ORG_ID, segurado, "sent");
   });
 
+  it("explica por que o canal não alcança o telefone e impede o envio (#7064)", async () => {
+    mockedOpen.mockRejectedValueOnce(new Error("sem_canal_de_telefone"));
+    await expect(
+      crmStartConversationAndSend.handler(
+        { channel_session_id: SESSION_ID, contact_id: CONTACT_ID, body: "Oi!", type: "text" } as never,
+        makeCtx(),
+      ),
+    ).rejects.toThrow(/Conecte um número/);
+    expect(mockedSend).not.toHaveBeenCalled();
+  });
+
   it("quando o freio recusa, a conversa NÃO é aberta e a mensagem NÃO sai", async () => {
     mockedSegurar.mockRejectedValue(new ApiError(429, "rate_limited", undefined, "req-1"));
     mockedOpen.mockResolvedValue({ conversation_id: CONVERSATION_ID, contact_id: CONTACT_ID });

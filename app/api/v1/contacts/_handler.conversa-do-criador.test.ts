@@ -46,6 +46,7 @@ vi.mock("@/lib/leads/entrada-automatica-no-funil", () => ({
 }));
 
 import type { Actor, HandlerCtx } from "@/lib/api/handlers/types";
+import { PROVIDERS_DE_MENSAGEM, PROVIDERS_DE_TELEFONE } from "@/lib/channels/capabilities";
 
 import { createContactHandler } from "./_handler";
 
@@ -61,6 +62,7 @@ const SESSAO = "c0d00000-2222-4000-8000-000000000001";
 type Rpc = { nome: string; args: Record<string, unknown> };
 
 type Cenario = {
+  provider?: string;
   /** `organizations.settings.visibility_mode` da organização do contexto. */
   modo?: string | null;
   /** O INSERT de contato falha com este erro (contato já existente, etc.). */
@@ -106,7 +108,7 @@ function bancoDeMentira(cenario: Cenario = {}) {
           {
             id: SESSAO,
             organization_id: ORG,
-            provider: "whatsapp",
+            provider: cenario.provider ?? PROVIDERS_DE_TELEFONE[0],
             status: "WORKING",
             archived_at: null,
             created_at: "2026-01-01T00:00:00Z",
@@ -250,6 +252,22 @@ describe("cadastro de contato no modo 'Só os seus' — a conversa nasce do Aten
     // AUSENTE é o contrato de "assuma se estiver livre": com dono, o CAS devolve
     // zero linhas e ninguém perde atendimento.
     expect(claim!.args.p_expected_assignee).toBeUndefined();
+  });
+
+  it("só rede social: salva a ficha sem abrir nem assumir conversa (#7064)", async () => {
+    const provider = PROVIDERS_DE_MENSAGEM.find((p) => !PROVIDERS_DE_TELEFONE.some((t) => t === p));
+    const banco = bancoDeMentira({ modo: "own", provider });
+    mantido.db = banco.db;
+
+    const saida = await createContactHandler(banco.db, contexto(atendente), entrada);
+
+    expect(saida).toMatchObject({
+      action: "created",
+      contact: { id: CONTATO },
+      conversa: { aberta: false, motivo: "sem_sessao" },
+    });
+    expect(banco.rpcs.some((r) => r.nome === "fn_service_begin")).toBe(false);
+    expect(claimDoBanco(banco.rpcs)).toBeUndefined();
   });
 
   it("o dono é SEMPRE quem cadastrou — nunca um colega, mesmo quando outro id aparece no cenário", async () => {

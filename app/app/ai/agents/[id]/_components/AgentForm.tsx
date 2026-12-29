@@ -16,6 +16,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
+import { LinkPorPapel } from "@/components/auth/LinkPorPapel";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -50,6 +51,7 @@ import {
 import { rotuloDoEstadoDoCanal } from "@/lib/channels/estado";
 import { decidirAvisoDoModoDeTeste } from "@/lib/ai/elegibilidade/aviso-do-modo-de-teste";
 import { AvisoDoModoDeTeste } from "./AvisoDoModoDeTeste";
+import { AvisoSemOuvirAudio } from "./AvisoSemOuvirAudio";
 import { bloqueioDePublicacao } from "@/lib/ai/agents/bloqueio-de-publicacao";
 import { RASCUNHO_MUDOU, mesmoRascunho } from "@/lib/ai/agents/mesmo-rascunho";
 import {
@@ -152,6 +154,12 @@ interface BaseProps {
    * `login_codex` ligado). Ausente = sem a assinatura (falha fechada).
    */
   provedoresOferecidos?: readonly string[];
+  /**
+   * A escada de transcrição terminou em `nada` para esta organização: o agente
+   * não vai ouvir nota de voz, seja qual for o provedor escolhido (#7022).
+   * Ausente = sem o aviso.
+   */
+  semOuvirAudio?: boolean;
   channelSessions: ChannelSessionLite[];
   routerMembership?: {
     routerId: string;
@@ -879,12 +887,13 @@ export function AgentForm(props: Props) {
         {props.channelSessions.length === 0 ? (
           <>
             {t("Nenhum número conectado ainda — o rascunho salva sem ele.")}{" "}
-            <Link
+            <LinkPorPapel
               href="/app/connections"
               className="font-medium text-foreground underline underline-offset-4"
+              semAcesso={t("Peça a quem administra que conecte o WhatsApp")}
             >
               {t("Conectar WhatsApp")}
-            </Link>{" "}
+            </LinkPorPapel>{" "}
             {t("para poder publicar.")}
           </>
         ) : (
@@ -1556,6 +1565,7 @@ export function AgentForm(props: Props) {
                   {avisoSemNumero}
                 </div>
               </Card>
+              <AvisoSemOuvirAudio mostrar={props.semOuvirAudio === true} />
               {cartaoDoPrompt(t("Instruções"), t("Instruções do agente"))}
               <div className="space-y-4" data-testid="de-onde-tira-as-respostas">
                 <h3 className="text-sm font-medium">{t("De onde tira as respostas")}</h3>
@@ -1751,6 +1761,7 @@ export function AgentForm(props: Props) {
                   {t(". Publish bloqueado até validar.")}
                 </p>
               ) : null}
+              <AvisoSemOuvirAudio mostrar={props.semOuvirAudio === true} />
             </Card>
 
             {/* WhatsApp session */}
