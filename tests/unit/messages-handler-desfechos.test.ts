@@ -428,7 +428,8 @@ describe('sendMessageHandler — os 6 desfechos do envio', () => {
     const msg = await sendMessageHandler(dubleDo(conversationRow()), ctx, textInput());
 
     expect(msg.status).toBe('failed');
-    expect(msg.error_code).toBe('waha_error');
+    // O pedido já tinha saído e o erro não diz nada: pode ter chegado ao cliente.
+    expect(msg.error_code).toBe('envio_incerto');
     expect(msg.error_message).toBe('waha_unknown');
   });
 
