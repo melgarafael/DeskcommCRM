@@ -196,6 +196,51 @@ describe("ProposalEditorClient — C1: enviar exige modelo confirmado", () => {
 });
 
 describe("ProposalEditorClient — C2: ver como o cliente recebe", () => {
+  it("waits for a successful save before previewing edited terms", async () => {
+    responderProposta({
+      data: { ...PROPOSTA_BASE, status: "rascunho", template_slug: "site_institucional" },
+    });
+    const pending = Promise.withResolvers<void>();
+    const patch = vi
+      .mocked(apiClient.patch)
+      .mockRejectedValueOnce(new Error("Save failed"))
+      .mockImplementationOnce(async () => {
+        await pending.promise;
+        return { data: { id: "p1", revision: 2, total_cents: 1000 } } as never;
+      });
+    const previewRequest = vi.fn(async () => new Response(null, { status: 422 }));
+    vi.stubGlobal("fetch", previewRequest);
+    try {
+      render(<ProposalEditorClient id="p1" podeEditar />);
+      const preview = await screen.findByRole("button", { name: "Ver como o cliente recebe" });
+      expect(preview).toBeEnabled();
+
+      fireEvent.change(screen.getByPlaceholderText("Ex: Prazo de 30 dias, 50% adiantado"), {
+        target: { value: "Pagamento em 15 dias" },
+      });
+      expect(preview).toBeDisabled();
+      expect(preview).toHaveAccessibleDescription("Salve as alterações para atualizar a prévia.");
+      fireEvent.click(preview);
+      expect(previewRequest).not.toHaveBeenCalled();
+      expect(patch).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+      await screen.findByRole("alert");
+      expect(preview).toBeDisabled();
+
+      fireEvent.click(await screen.findByRole("button", { name: "Salvar" }));
+      expect(preview).toBeDisabled();
+      pending.resolve();
+      await waitFor(() => expect(preview).toBeEnabled());
+      fireEvent.click(preview);
+      expect(previewRequest).toHaveBeenCalledWith("/api/v1/proposals/p1/previa", { credentials: "same-origin" });
+      await screen.findByRole("alert");
+    } finally {
+      vi.unstubAllGlobals();
+      patch.mockReset();
+    }
+  });
+
   it("o botão existe em qualquer status (é leitura: não precisa de rascunho)", async () => {
     for (const status of ["rascunho", "enviada", "aceita"]) {
       responderProposta({ data: { ...PROPOSTA_BASE, status, ultima_falha_envio: null, template_slug: "site_institucional" } });
@@ -351,6 +396,7 @@ describe("ProposalEditorClient — o que realmente sai no PATCH", () => {
     await screen.findByRole("button", { name: "Salvar" });
     expect(screen.getByDisplayValue("Website")).toBeInTheDocument();
     expect(screen.getByDisplayValue("Hosting")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ver como o cliente recebe" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Enviar ao cliente" }));
     await waitFor(() => expect(post).toHaveBeenCalledOnce());
     expect(patch).toHaveBeenCalledTimes(2);
