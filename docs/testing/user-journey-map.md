@@ -5128,3 +5128,25 @@ Polar REAL a uma instalação https foi medido fora do CI: 17 avisos aceitos pel
 - `evidence/cobranca-polar/checkout-polar.png`
 - `evidence/cobranca-polar/billing-polar-cobranca-agendada.png`
 - `evidence/cobranca-polar/billing-polar-em-dia.png`
+
+## J85 — Comprar pelo site antes de ter conta `[P0]` (2026-12-22)
+
+O botão do site do revendedor vai direto ao pagamento (`/comprar`); a empresa nasce do pagamento
+confirmado (`/compra` ou o aviso do provedor, o que chegar antes) e a pessoa entra pelo e-mail de criar
+a senha. Só com provedor que venda sem cliente prévio (hoje, o Polar). Spec: o passo 6 de
+`tests/e2e/cobranca-polar.spec.ts`.
+
+| Caso | Spec | Estado |
+|---|---|---|
+| O dono copia o link de compra do plano visível; o visitante em `es-MX` abre, vê os 7 dias grátis, paga e lê "Tu cuenta está lista". Nasce UMA empresa em espanhol, pesos mexicanos e fuso da Cidade do México, com a assinatura em teste ligada ao cliente do Polar | `tests/e2e/cobranca-polar.spec.ts` | CI |
+| Pagar não abre sessão: `/app` ainda manda ao login. Com o link do e-mail a pessoa cria a senha, entra e cai no assistente | idem | CI |
+| Pagar com o e-mail de quem já tem conta não cria empresa e explica o que acontece | idem | CI |
+| Página e aviso juntos não duplicam empresa nem e-mail; aba fechada; e-mail que não sai; empresa apagada que volta a comprar; plano que só o dono atribui | `lib/cobranca/compra-direta.test.ts`, `app/api/v1/webhooks/cobranca/[provedor]/route.test.ts` | unit |
+
+**Não coberto pela tela:** o e-mail chegando (este ambiente não tem servidor de e-mail; o link é o
+mesmo, com token de verdade) e o pagamento no Polar real.
+
+**Evidência** (PNG em `evidence/cobranca-polar/`):
+- `evidence/cobranca-polar/compra-conta-pronta.png`
+- `evidence/cobranca-polar/compra-assistente-de-inicio.png`
+- `evidence/cobranca-polar/compra-email-ja-tem-conta.png`

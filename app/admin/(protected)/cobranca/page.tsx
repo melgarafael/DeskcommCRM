@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 
 import { requirePlatformAdmin } from "@/lib/auth/requirePlatformAdmin";
+import { linkDeCompra } from "@/lib/cobranca/compra-direta";
 import { toleranciaDias } from "@/lib/cobranca/configuracao";
 import { diaNoFuso, listarRepasses, relatorioDasIndicacoes } from "@/lib/cobranca/indicacao";
 import { lerPercentualDeIndicacao } from "@/lib/cobranca/percentual-de-comissao";
@@ -55,7 +56,7 @@ export default async function CobrancaPage({
   // O percentual da instalação vira `bps` nas duas leituras (#6442). A leitura
   // do percentual começa junto com as outras; o relatório espera por ela.
   const leituraDoPercentual = lerPercentualDeIndicacao();
-  const [planos, clientes, visao, tolerancia, indicacoes, repasses] = await Promise.all([
+  const [planos, clientes, visao, tolerancia, indicacoes, repasses, linkDaCompra] = await Promise.all([
     admin.from("cobranca_planos").select(COLUNAS_DO_PLANO).order("nome"),
     lerClientesDaPagina(admin, paginaPedida, tamanho),
     lerVisaoGeral(admin),
@@ -64,6 +65,7 @@ export default async function CobrancaPage({
       relatorioDasIndicacoes(admin, { bps: percentual.bps }),
     ),
     listarRepasses(admin),
+    linkDeCompra(admin),
   ]);
   const percentualDeComissao = (await leituraDoPercentual).percentual;
   if (planos.error || clientes.error) {
@@ -107,7 +109,7 @@ export default async function CobrancaPage({
           "visao-geral": <VisaoGeral dados={visao} checklist={montarChecklist(visao)} idioma={idioma} agora={agora} />,
           conexao: <ConexaoDaCobranca provedor={visao.provedor} modo={visao.modo} last4={visao.chaveLast4} urlDoWebhook={visao.urlDoWebhook} />,
           regua: <ReguaDaCobranca tolerancia={tolerancia} />,
-          planos: <PlanosDaInstalacao planos={lista} />,
+          planos: <PlanosDaInstalacao planos={lista} linkDeCompra={linkDaCompra} />,
           clientes: clientesDaTela,
           indicacoes: (
             <IndicacoesDaCobranca

@@ -1502,6 +1502,8 @@ export const AUDIT_ACTIONS = [
   "cobranca.provedor_conectado",
   "cobranca.modo_publicado",
   "cobranca.checkout_iniciado",
+  // Pagou pelo site antes de ter conta; a empresa nasceu do pagamento.
+  "cobranca.compra_direta_concluida",
   "cobranca.estado_mudou",
   "cobranca.assinatura_cancelada",
   "cobranca.org_suspensa",

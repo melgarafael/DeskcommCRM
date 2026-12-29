@@ -64,7 +64,9 @@
     { "id": "cronCobranca", "lane": "app", "col": 7, "type": "api", "label": "cron api/v1/cron/cobranca (43 * * * *, scheduler)", "sublabel": "reconciliação de 6 h; régua; 80% da IA; audit cobranca.rodada só com efeito" },
     { "id": "rotasCliente", "lane": "app", "col": 4, "type": "api", "label": "api/v1/cobranca/assinatura/{checkout,sincronizar,plano,cancelar,gerenciar}", "sublabel": "admin da org; permiteOrgSuspensa; checkout em 3 fases" },
     { "id": "hub", "lane": "cliente", "col": 5, "type": "ui", "label": "/account-suspended › Pagar agora · Já paguei", "sublabel": "PainelDaAssinatura no hub do suspenso por cobrança" },
-    { "id": "email", "lane": "app", "col": 7, "type": "service", "label": "lib/email/roteador.ts · marcaDaSaida", "sublabel": "avisos da régua ao cliente; troca de chave aos admins full; melhor esforço" }
+    { "id": "email", "lane": "app", "col": 7, "type": "service", "label": "lib/email/roteador.ts · marcaDaSaida", "sublabel": "avisos da régua ao cliente; troca de chave aos admins full; melhor esforço" },
+    { "id": "comprar", "lane": "cliente", "col": 6, "type": "ui", "label": "/comprar → checkout → /compra", "sublabel": "público, sem conta: o botão do site do revendedor; a volta só mostra, nunca abre sessão" },
+    { "id": "compraDireta", "lane": "app", "col": 5, "type": "lib", "label": "lib/cobranca/compra-direta.ts", "sublabel": "pagar primeiro, conta depois; só provedor com compraDireta (Polar); página e aviso convergem na mesma empresa por compare-and-set" }
   ],
   "edges": [
     { "id": "e1", "from": "acaoModulo", "to": "platformConfig", "label": "gravarModulo" },
@@ -160,7 +162,14 @@
     { "id": "e91", "from": "billing", "to": "asaas", "label": "Assinar com CPF/CNPJ (vai ao Asaas, não ao banco); Pagar agora abre a fatura (invoiceUrl)" },
     { "id": "e92", "from": "hub", "to": "asaas", "label": "Pagar agora abre a fatura do Asaas" },
     { "id": "e93", "from": "telaConexao", "to": "asaas", "label": "webhook manual: passo a passo copiável, token mostrado uma vez" },
-    { "id": "e94", "from": "rotasDono", "to": "adaptador", "label": "garantirCliente, iniciarAssinatura, lerSituacao via lib/cobranca/checkout.ts (e-mail do admin da empresa, D-15)" }
+    { "id": "e94", "from": "rotasDono", "to": "adaptador", "label": "garantirCliente, iniciarAssinatura, lerSituacao via lib/cobranca/checkout.ts (e-mail do admin da empresa, D-15)" },
+    { "id": "e95", "from": "comprar", "to": "compraDireta", "label": "abrir o checkout do plano oferecido; concluir na volta" },
+    { "id": "e96", "from": "rotaWebhook", "to": "compraDireta", "label": "aviso de compra sem empresa (quem fechou a aba)" },
+    { "id": "e97", "from": "compraDireta", "to": "adaptador", "label": "compraDireta.iniciar, ler, vincular" },
+    { "id": "e98", "from": "compraDireta", "to": "cadastro", "label": "provisionExternalTenant com plano, idioma e moeda" },
+    { "id": "e99", "from": "compraDireta", "to": "assinaturas", "label": "liga provedor e cliente (só se ainda sem cliente)" },
+    { "id": "e100", "from": "compraDireta", "to": "email", "label": "link para criar a senha, uma vez" },
+    { "id": "e101", "from": "telaCobranca", "to": "comprar", "label": "Copiar link de compra (plano visível)" }
   ],
   "cards": [
     {
