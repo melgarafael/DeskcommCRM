@@ -590,3 +590,7 @@ Abra uma issue com: a saída dos comandos e da consulta da seção 1, a janela d
 elas cobrem, e o painel **Usage** do Supabase no mesmo período. Medição sem a
 janela declarada não compara — foi a única lacuna que a issue #258 deixou em
 aberto.
+
+**Caso real (dezembro de 2026):** em uma instalação de pequeno negócio, o compute Nano chegou a 78% de memória, com erros de tempo esgotado nas consultas e a tela de login sem responder. O *Restart project* devolveu o serviço, mas a memória voltou a 76% em poucas horas. O painel mostrou o problema como "Unhealthy", com a aplicação parada. A troca para o Micro foi a opção seguinte, ainda não testada nesse caso.
+
+**Custo estimado (preços de dezembro de 2026, em dólar, sujeitos a câmbio e impostos).** Plano Pro: a partir de US$ 25/mês por organização. O crédito de US$ 10/mês cobre um projeto no Micro. Cada projeto adicional com compute pago custa cerca de US$ 10/mês. Um Nano em plano pago é cobrado pelo preço do Micro. Antes de assinar, confirme os valores no painel do Supabase, porque eles mudam.
