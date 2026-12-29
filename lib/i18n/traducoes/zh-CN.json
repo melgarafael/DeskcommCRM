@@ -6290,12 +6290,16 @@
   "de saída": "输出",
   "Meus": "我的",
   "Seu papel não permite filtrar por responsável.": "您的角色无权按负责人筛选。",
+  "O canal {nome} está pausado.": "渠道 {nome} 已暂停。",
+  "Canais pausados: {nomes}.": "已暂停的渠道：{nomes}。",
+  "Há conversas que não aparecem no Inbox por causa da pausa. Nada foi apagado: elas voltam quando o canal for retomado.": "由于渠道暂停，部分会话未显示在会话收件箱中。没有任何内容被删除：恢复渠道后它们会重新出现。",
+  "Retomar em Conexões": "在“连接”中恢复",
+  "Peça a quem administra para retomar o canal em Conexões.": "请管理员在“连接”中恢复该渠道。",
   "Prazo estourado": "超过阶段期限",
   "Sem próxima tarefa": "无下一步任务",
   "Tarefa atrasada": "任务逾期",
   "Sem valor": "未填金额",
   "Etapa sem prazo configurado": "该阶段未设置期限",
-  "Mediana de dias na etapa": "阶段停留天数中位数",
   "Verde": "绿色",
   "Estourado": "超期",
   "Prazos do funil": "漏斗期限",
@@ -6304,5 +6308,7 @@
   "Há mais negócios do que é lido de uma vez: os números são um recorte.": "商机数量超过单次读取上限：数字仅为部分数据。",
   "Não foi possível ler os prazos do funil agora.": "暂时无法读取漏斗期限。",
   "Negócios abertos": "进行中的商机",
-  "Valor em aberto": "进行中金额"
+  "Valor dos negócios abertos": "未结商机金额",
+  "Prazo na etapa": "阶段期限",
+  "Mediana na etapa": "阶段停留中位数"
 }

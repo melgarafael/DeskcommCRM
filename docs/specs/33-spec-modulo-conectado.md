@@ -296,6 +296,17 @@ decisão 1.
 - **Conversa com a tela** por `postMessage`, com origem conferida nos dois lados e lista fechada de
   mensagens: caminho atual, idioma, tema e marca, pedido de novo JWT e pedido para navegar a um
   destino do catálogo de navegação do host. O módulo nunca escolhe um endereço livre.
+- **Cores da tela** (emenda de 26/12/2026). O módulo que manda `module:request-theme` recebe `host:theme`
+  com o tema e doze valores já resolvidos: onze cores em `#rrggbb` e um raio em `px`. O CRM reenvia
+  quando o tema, a aparência ou a marca muda. `host:context` leva a cor de ação em `brand.primary_color`,
+  campo que já era do contrato e nunca era preenchido.
+  - **Fonte:** o que o navegador computou no lugar do quadro (`lib/modulo/tema-da-tela.ts`), nunca uma
+    segunda lista de cores. Se um valor não se resolve, a mensagem não sai e o módulo usa a reserva dele.
+  - **Compatibilidade:** esta spec nunca prometeu que o módulo toleraria campo novo, e a ponte não tem
+    número de versão. Por isso **mensagem existente não ganha campo; capacidade nova é mensagem nova, e
+    só vai a quem a pediu**. CRM antigo ignora o pedido em silêncio. A exceção declarada é o conteúdo de
+    `tokens`, que nasce com o aviso de ignorar nome desconhecido.
+  - **Para quem constrói:** `.agents/skills/deskcomm-extensao/references/cores-no-modulo.md`.
 - **Serviço fora do ar:** a tela do CRM mostra o aviso e segue funcionando.
 - **Microfone fica fora.** Quem precisar abre a própria página em janela nova, na origem dele.
 

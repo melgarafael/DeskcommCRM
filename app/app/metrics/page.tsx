@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
@@ -132,11 +133,13 @@ export default async function MetricsPage({
 
       {canRead ? (
         <>
-          <PrazosDoFunil
-            organizationId={activeOrg.orgId}
-            funilPedido={funilPedido}
-            idioma={idioma}
-          />
+          <Suspense fallback={null}>
+            <PrazosDoFunil
+              organizationId={activeOrg.orgId}
+              funilPedido={funilPedido}
+              idioma={idioma}
+            />
+          </Suspense>
           <MetricsClient
             canCompare={canCompare}
             currentUserId={user.id}

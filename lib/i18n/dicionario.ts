@@ -5561,14 +5561,15 @@ export const DICIONARIO: Traducoes = {
   "casos esperando você": { es: "casos esperándote" },
   "1 conversa esperando uma pessoa": { es: "1 conversación esperando a una persona" },
   "conversas esperando uma pessoa": { es: "conversaciones esperando a una persona" },
+  "Valor dos negócios abertos": { es: "Valor de las oportunidades abiertas" },
+  "Prazo na etapa": { es: "Plazo en la etapa" },
+  "Mediana na etapa": { es: "Mediana en la etapa" },
   "Negócios abertos": { es: "Negocios abiertos" },
-  "Valor em aberto": { es: "Valor abierto" },
   "Prazo estourado": { es: "Plazo vencido" },
   "Sem próxima tarefa": { es: "Sin próxima tarea" },
   "Tarefa atrasada": { es: "Tarea atrasada" },
   "Sem valor": { es: "Sin valor" },
   "Etapa sem prazo configurado": { es: "Etapa sin plazo configurado" },
-  "Mediana de dias na etapa": { es: "Mediana de días en la etapa" },
   "Verde": { es: "Verde" },
   "Estourado": { es: "Vencido" },
   "Prazos do funil": { es: "Plazos del embudo" },
@@ -8877,6 +8878,9 @@ export const DICIONARIO: Traducoes = {
   "Este número está desativado. Reative em Conexões para enviar.": {
     es: "Este número está desactivado. Reactívalo en Conexiones para enviar.",
   },
+  "Este canal não aceita iniciar conversas por telefone. Conecte um número ou aguarde uma mensagem do contato neste canal.": {
+    es: "Este canal no permite iniciar conversaciones por teléfono. Conecta un número o espera a que el contacto te escriba por este canal.",
+  },
   "Este número não tem WhatsApp.": {
     es: "Este número no tiene WhatsApp.",
   },
@@ -9954,8 +9958,8 @@ export const DICIONARIO: Traducoes = {
   "Esconder também os contatos de outros vendedores": {
     es: "Ocultar también los contactos de otros vendedores",
   },
-  "Ligado, o Atendente vê na lista de Contatos só as fichas que ele criou ou que têm negócio ou conversa com ele como responsável. Contatos que ainda não têm dono continuam visíveis; Gerente, Administrador e quem é Somente leitura continuam vendo a empresa toda. Desligado, a lista de Contatos segue visível para toda a empresa.": {
-    es: "Activado, el Asesor ve en la lista de Contactos solo las fichas que él creó o que tienen un negocio o una conversación con él como responsable. Los contactos que aún no tienen dueño siguen visibles; el Gerente, el Administrador y quien es Solo lectura siguen viendo toda la empresa. Desactivado, la lista de Contactos sigue visible para toda la empresa.",
+  "Ligado, o Atendente vê na lista de Contatos só as fichas que ele criou, que estão na carteira dele ou que têm negócio ou conversa com ele como responsável. Contatos que ainda não têm dono continuam visíveis; Gerente, Administrador e quem é Somente leitura continuam vendo a empresa toda. Desligado, a lista de Contatos segue visível para toda a empresa.": {
+    es: "Activado, el Asesor ve en la lista de Contactos solo las fichas que él creó, que están en su cartera o que tienen un negocio o una conversación con él como responsable. Los contactos que aún no tienen dueño siguen visibles; el Gerente, el Administrador y quien es Solo lectura siguen viendo toda la empresa. Desactivado, la lista de Contactos sigue visible para toda la empresa.",
   },
   "Os seus e os do seu setor": { es: "Los tuyos y los de tu sector" },
   "O atendente vê a própria carteira, as conversas que estão no setor dele e os negócios cujo responsável está num setor em comum com o dele — é o modo para cobrir férias e ausências. As conversas e os negócios dos outros setores continuam fora do alcance dele.": {
@@ -26599,7 +26603,19 @@ export const DICIONARIO: Traducoes = {
   "ontem às {hora}": { es: "ayer a las {hora}" },
   "há {n} min": { es: "hace {n} min" },
   "há {n} h": { es: "hace {n} h" },
+  "O canal {nome} está pausado.": { es: "El canal {nome} está en pausa." },
+  "Canais pausados: {nomes}.": { es: "Canales en pausa: {nomes}." },
+  "Há conversas que não aparecem no Inbox por causa da pausa. Nada foi apagado: elas voltam quando o canal for retomado.": { es: "Hay conversaciones que no aparecen en el Inbox por la pausa. No se borró nada: vuelven cuando se reanude el canal." },
+  "Retomar em Conexões": { es: "Reanudar en Conexiones" },
+  "Peça a quem administra para retomar o canal em Conexões.": { es: "Pide a quien administra que reanude el canal en Conexiones." },
   "há {n} d": { es: "hace {n} d" },
+  "Data e hora de início": { es: "Fecha y hora de inicio" },
+  "O horário escolhido usa o fuso do seu navegador. As janelas diárias de envio — a desta campanha (se configurada) e a do número (padrão 7h às 22h, em Conexões › Proteção de envio) — seguem o fuso da conexão e continuam valendo.": { es: "La hora elegida usa la zona horaria de tu navegador. Las ventanas diarias de envío — la de esta campaña (si está configurada) y la del número (predeterminada de 7:00 a 22:00, en Conexiones › Protección de envío) — siguen la zona horaria de la conexión y continúan aplicándose." },
+  "O horário escolhido usa o fuso do seu navegador. A janela diária de envio desta campanha (se configurada) continua valendo.": { es: "La hora elegida usa la zona horaria de tu navegador. La ventana diaria de envío de esta campaña (si está configurada) continúa aplicándose." },
+  "Escolha uma data e hora no futuro.": { es: "Elige una fecha y hora en el futuro." },
+  "Confirmar agendamento": { es: "Confirmar programación" },
+  "Agendada para": { es: "Programada para" },
+  "Para mudar a data, use Pausar e depois Agendar (Retomar inicia o envio na hora).": { es: "Para cambiar la fecha, usa Pausar y luego Programar (Reanudar inicia el envío de inmediato)." },
 };
 
 /**

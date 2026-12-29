@@ -11,7 +11,7 @@ import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
 import { logger } from "@/lib/logger";
 import { lerPrazosDoFunil } from "@/lib/metrics/ler-prazos-do-funil";
-import { SEMAFOROS, type CaixaDaEtapa, type Semaforo } from "@/lib/metrics/prazos-do-funil";
+import { SEMAFOROS, type CaixaDaEtapa, type Semaforo, diasEHoras } from "@/lib/metrics/prazos-do-funil";
 import { formatSomaPorMoeda, formatValorDoNegocio } from "@/lib/money";
 import { createClient } from "@/lib/supabase/server";
 
@@ -89,10 +89,10 @@ export async function PrazosDoFunil({
       </ul>
       <p className="mt-2 text-xs text-muted-foreground">
         {c.prazoHoras
-          ? `${t("Prazo em dias")}: ${Math.round(c.prazoHoras / 24)}`
+          ? `${t("Prazo na etapa")}: ${diasEHoras(c.prazoHoras)}`
           : t("Etapa sem prazo configurado")}
         {c.medianaHoras !== null
-          ? ` · ${t("Mediana de dias na etapa")}: ${Math.floor(c.medianaHoras / 24)}`
+          ? ` · ${t("Mediana na etapa")}: ${diasEHoras(c.medianaHoras)}`
           : ""}
       </p>
     </div>
@@ -140,7 +140,7 @@ export async function PrazosDoFunil({
             {(
               [
                 [t("Negócios abertos"), String(dados.abertos)],
-                [t("Valor em aberto"), dinheiro(dados.valor)],
+                [t("Valor dos negócios abertos"), dinheiro(dados.valor)],
               ] as const
             ).map(([rotulo, valor]) => (
               <div key={rotulo} className={CAIXA}>

@@ -10,6 +10,7 @@ import { z } from "zod";
 
 import { env } from "@/lib/env";
 import { TETO_ANONIMO_MAXIMO } from "../teto-do-anonimo";
+import { TETO_DIARIO_MAXIMO } from "./teto-diario";
 import { enderecoDaPropriaMaquina } from "@/lib/webhooks/url-publica";
 
 export const MAXIMO_DE_ORIGENS = 20;
@@ -132,6 +133,11 @@ export const configuracaoDoChatSchema = z
       .min(1)
       .max(TETO_ANONIMO_MAXIMO)
       .optional(),
+    /**
+     * Teto de mensagens que a conexão inteira aceita por dia (UTC), somando todos os visitantes.
+     * Só é aplicado com `WEBCHAT_LIMITES_DIARIOS=true`; aí, ausente = `TETO_DIARIO_PADRAO`.
+     */
+    teto_diario: z.number().int().min(1).max(TETO_DIARIO_MAXIMO).optional(),
   })
   .strict();
 

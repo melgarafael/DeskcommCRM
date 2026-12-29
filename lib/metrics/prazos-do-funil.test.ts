@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import { montarPrazosDoFunil, semaforo } from "./prazos-do-funil";
+import { montarPrazosDoFunil, semaforo, diasEHoras } from "./prazos-do-funil";
 
 const AGORA = new Date("2026-12-26T12:00:00.000Z");
 const haDias = (d: number) => new Date(AGORA.getTime() - d * 86_400_000).toISOString();
@@ -84,5 +84,11 @@ describe("montarPrazosDoFunil", () => {
     const nasCaixas = r.caixas.reduce((n, c) => n + c.quantidade, 0);
     expect(r.foraDasEtapas?.quantidade).toBe(2);
     expect(nasCaixas + r.foraDasEtapas!.quantidade).toBe(r.abertos);
+  });
+});
+
+describe("diasEHoras", () => {
+  it("não arredonda prazo em horas para dias", () => {
+    expect([6, 36, 48, 0].map(diasEHoras)).toEqual(["6 h", "1 d 12 h", "2 d", "0 h"]);
   });
 });

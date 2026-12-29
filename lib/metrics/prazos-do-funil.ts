@@ -31,6 +31,15 @@ export function semaforo(horas: number, prazoHoras: number | null): Semaforo {
   return "verde";
 }
 
+/** «6 h», «1 d 12 h», «90 d»: o prazo da etapa pode ser configurado em horas. */
+export function diasEHoras(horas: number): string {
+  const total = Math.round(horas);
+  const dias = Math.floor(total / 24);
+  const resto = total % 24;
+  if (!dias) return `${resto} h`;
+  return resto ? `${dias} d ${resto} h` : `${dias} d`;
+}
+
 export interface EtapaDoPainel {
   id: string;
   name: string;

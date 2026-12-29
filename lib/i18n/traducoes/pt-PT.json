@@ -150,6 +150,7 @@
   "Desvincular contato": "Desvincular contacto",
   "Diagnóstico salvo.": "Diagnóstico guardado.",
   "Digite sua mensagem": "Escreva a sua mensagem",
+  "digitando…": "a escrever…",
   "Digite uma mensagem para enviar.": "Escreva uma mensagem para enviar.",
   "Do contato": "Do contacto",
   "Do contato do lead": "Do contacto do lead",
@@ -596,5 +597,8 @@
   "Nenhuma venda registrada neste negócio.": "Nenhuma venda registada neste negócio.",
   "Prazo estourado": "Prazo ultrapassado",
   "Tarefa atrasada": "Tarefa em atraso",
-  "Estourado": "Ultrapassado"
+  "Estourado": "Ultrapassado",
+  "Valor dos negócios abertos": "Valor dos negócios em aberto",
+  "Prazo na etapa": "Prazo na fase",
+  "Mediana na etapa": "Mediana na fase"
 }
