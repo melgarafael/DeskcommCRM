@@ -110,7 +110,10 @@ export async function subirGatewayDeRecebimento(baseUrl: string, chave: string) 
     },
     async avisar(id: string, tipo: string, token = aviso?.authToken ?? ""): Promise<number> {
       if (!aviso) throw new Error("o CRM não cadastrou o aviso");
-      const r = await fetch(aviso.url, {
+      // Avisa sempre o app sob teste: do endereço cadastrado só entra o localizador da conta.
+      const destino = new URL("/api/v1/webhooks/pagamento/asaas", process.env.NEXT_PUBLIC_APP_URL ?? `http://localhost:${process.env.E2E_PORT ?? "3001"}`);
+      destino.search = new URL(aviso.url).search;
+      const r = await fetch(destino, {
         method: "POST",
         headers: { "content-type": "application/json", "asaas-access-token": token },
         body: JSON.stringify({ id: `evt_prova&${++numero}`, event: tipo, payment: { id, externalReference: cobrancas.get(id)?.externalReference } }),
