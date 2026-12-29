@@ -23,7 +23,7 @@ import { audit as auditReal } from "@/lib/audit";
 import { marcarConversaComMensagem } from "@/lib/channels/marcar-conversa";
 import { grupoLiberaIa } from "@/lib/grupos/ia-no-grupo";
 import { lerLigarGruposNovos } from "@/lib/grupos/grupos-novos";
-import { rotularParticipantes } from "@/lib/grupos/rotulos-de-participantes";
+import { completarPeloQueOGrupoJaViu, rotularParticipantes } from "@/lib/grupos/rotulos-de-participantes";
 import { logger } from "@/lib/logger";
 import { CHAVE_DAS_MENCOES, textoComMencoesResolvidas } from "@/lib/messaging/mencoes-de-grupo";
 import { remetenteDeGrupoSchema, type RemetenteDeGrupo } from "@/lib/messaging/remetente-de-grupo";
@@ -158,9 +158,14 @@ export interface IngestDeGrupoDb {
    *
    * Não acha: devolve a menção como veio (sem nome). A exibição então mostra a
    * palavra do dicionário (`textoComMencoesResolvidas`) — o LID cru não vai à
-   * tela. O `group_sender` é o AUTOR e não serve de nome para o mencionado.
+   * tela. O `group_sender` DESTA mensagem é o AUTOR e não serve de nome para o
+   * mencionado.
+   *
+   * #6944 — com `conversationId`, quem continuou sem nome recebe o nome de perfil
+   * com que já escreveu NESTE grupo (`completarPeloQueOGrupoJaViu`). O contato do
+   * CRM continua vencendo: só o que ficou sem nome é completado.
    */
-  rotulosDasMencoes(org: string, mencoes: RemetenteDeGrupo[]): Promise<RemetenteDeGrupo[]>;
+  rotulosDasMencoes(org: string, mencoes: RemetenteDeGrupo[], conversationId?: string): Promise<RemetenteDeGrupo[]>;
   /**
    * Conversa de grupo FECHADA (closed/resolved/archived) volta a `open` quando chega
    * mensagem nova — o que a conversa individual faz em `fn_service_inbound`, que pula grupos.
@@ -319,7 +324,7 @@ export async function gravarMensagemDeGrupo(
   // #3566 — o rótulo das menções, pelo contato do CRM. Consulta só quando a
   // mensagem menciona alguém: mensagem sem menção não paga leitura nenhuma e
   // grava `metadata` sem a chave, byte a byte como antes.
-  const mencoes = e.mencoes?.length ? await db.rotulosDasMencoes(e.organizationId, e.mencoes) : [];
+  const mencoes = e.mencoes?.length ? await db.rotulosDasMencoes(e.organizationId, e.mencoes, conversationId) : [];
   const agora = new Date().toISOString();
   const resultado = await db.inserirMensagem({
     organization_id: e.organizationId,
@@ -694,10 +699,14 @@ export function criarIngestDeGrupoDb(
       return { status: "ok", messageId: id };
     },
 
-    async rotulosDasMencoes(org, mencoes) {
+    async rotulosDasMencoes(org, mencoes, conversationId) {
       // A régua mora em `rotularParticipantes` desde o envio de menção (#5879):
       // a lista de quem mencionar e a linha enviada leem o MESMO nome.
-      return rotularParticipantes(admin, org, mencoes);
+      const pelosContatos = await rotularParticipantes(admin, org, mencoes);
+      // #6944 — e só então o nome com que a pessoa já escreveu neste grupo.
+      return conversationId
+        ? completarPeloQueOGrupoJaViu(admin, org, conversationId, pelosContatos)
+        : pelosContatos;
     },
 
     async reabrirSeFechada(org, conversationId, messageId, quando) {

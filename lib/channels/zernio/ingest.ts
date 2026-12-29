@@ -187,6 +187,11 @@ export async function ingestZernioInbound(
       direction: msg.direction,
       texto: msg.text,
       externalId: msg.externalId,
+      // Resposta citando o aviso de caso (#5257): o id citado casa com a entrega.
+      citacao:
+        msg.direction === "inbound" && msg.quotedExternalId
+          ? { idsDoAviso: [msg.quotedExternalId] }
+          : null,
     })
   ) {
     return { status: "ignored", reason: "numero_interno_de_aviso" };
