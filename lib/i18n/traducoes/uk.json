@@ -18085,5 +18085,10 @@
   "Upload de arquivo — em breve. Cole uma URL pública.": "Завантаження файлу — незабаром. Вставте публічний URL.",
   "Valor pago": "Виплачена сума",
   "Meus": "Мої",
-  "Seu papel não permite filtrar por responsável.": "Ваша роль не дозволяє фільтрувати за відповідальним."
+  "Seu papel não permite filtrar por responsável.": "Ваша роль не дозволяє фільтрувати за відповідальним.",
+  "O canal {nome} está pausado.": "Канал {nome} на паузі.",
+  "Canais pausados: {nomes}.": "Канали на паузі: {nomes}.",
+  "Há conversas que não aparecem no Inbox por causa da pausa. Nada foi apagado: elas voltam quando o canal for retomado.": "Через паузу деякі розмови не з'являються у Вхідних. Нічого не видалено: вони повернуться після відновлення каналу.",
+  "Retomar em Conexões": "Відновити в Підключеннях",
+  "Peça a quem administra para retomar o canal em Conexões.": "Попросіть адміністратора відновити канал у Підключеннях."
 }

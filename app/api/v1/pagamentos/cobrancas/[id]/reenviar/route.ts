@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { chaveDaRequisicao } from "@/lib/api/idempotency";
 import { fail, ok } from "@/lib/api/wrappers";
+import { requireSupportWrite } from "@/lib/impersonate/support";
 import { cobrancaParaTela } from "@/lib/pagamentos/cobranca";
 import { FRASE_DO_IMPEDIMENTO, entregarCobranca, prepararEntrega } from "@/lib/pagamentos/entregar";
 
@@ -12,6 +13,8 @@ import { abrirCobranca } from "../_abrir";
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  const suporte = await requireSupportWrite();
+  if (suporte) return suporte;
   const p = await abrirCobranca(ctx, "agent");
   if (!p.ok) return p.response;
   const { requestId, t, cobranca, user } = p;

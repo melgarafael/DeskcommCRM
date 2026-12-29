@@ -30,7 +30,7 @@ type ComContato = Cobranca & {
 };
 
 export async function GET(req: NextRequest) {
-  const p = await portaoDosPagamentos("viewer", false);
+  const p = await portaoDosPagamentos("viewer");
   if (!p.ok) return p.response;
   const { admin, organizationId, requestId, t } = p;
   const f = filtro.safeParse(Object.fromEntries(req.nextUrl.searchParams));

@@ -26586,6 +26586,11 @@ export const DICIONARIO: Traducoes = {
   "ontem às {hora}": { es: "ayer a las {hora}" },
   "há {n} min": { es: "hace {n} min" },
   "há {n} h": { es: "hace {n} h" },
+  "O canal {nome} está pausado.": { es: "El canal {nome} está en pausa." },
+  "Canais pausados: {nomes}.": { es: "Canales en pausa: {nomes}." },
+  "Há conversas que não aparecem no Inbox por causa da pausa. Nada foi apagado: elas voltam quando o canal for retomado.": { es: "Hay conversaciones que no aparecen en el Inbox por la pausa. No se borró nada: vuelven cuando se reanude el canal." },
+  "Retomar em Conexões": { es: "Reanudar en Conexiones" },
+  "Peça a quem administra para retomar o canal em Conexões.": { es: "Pide a quien administra que reanude el canal en Conexiones." },
   "há {n} d": { es: "hace {n} d" },
 };
 
