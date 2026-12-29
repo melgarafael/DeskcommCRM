@@ -4611,6 +4611,7 @@
   "CSV vazio ou sem linhas de dados.": "CSV 为空或没有数据行。",
   "decision é obrigatório (accept | dismiss).": "decision 为必填项（accept | dismiss）。",
   "decision e proposal_id são obrigatórios.": "decision 和 proposal_id 为必填项。",
+  "Não foi possível ler a demanda.": "无法读取需求。",
   "Demanda não encontrada, ou já encerrada.": "未找到需求，或需求已关闭。",
   "Destino não é um atendente desta organização.": "目标不是此组织的客服人员。",
   "Dê um nome à etapa — é o que aparece no topo da coluna.": "为阶段命名——它会显示在列顶部。",
