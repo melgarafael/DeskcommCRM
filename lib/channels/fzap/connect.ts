@@ -15,7 +15,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { metadataInicialDoCanal } from "@/lib/ai/elegibilidade/pre-go-live";
 import { DEFAULT_APP_NAME } from "@/lib/branding";
+import { fecharAvisoDePausaDoCanalArquivado } from "@/lib/channels/central-de-pausa";
 import { env } from "@/lib/env";
+import { logger } from "@/lib/logger";
 import { decryptWebhookSecret, encryptWebhookSecret } from "@/lib/webhooks/secrets";
 
 import { CHANNEL_PROVIDER_FZAP } from "../capabilities";
@@ -781,6 +783,21 @@ export async function desconectarFzap(
     .eq("id", input.channelSessionId)
     .eq("provider", PROVIDER);
   if (error) return falha(500, "internal_error", "Não foi possível arquivar a conexão.");
+
+  // Todo arquivamento de `channel_sessions` fecha o aviso de pausa (issue #2389).
+  // Best-effort: uma falha aqui não desfaz o arquivamento nem derruba a desconexão.
+  try {
+    await fecharAvisoDePausaDoCanalArquivado(admin, {
+      id: input.channelSessionId,
+      organization_id: input.organizationId,
+    });
+  } catch (err) {
+    logger.warn("desconexão FZAP: não fechei o aviso de pausa", {
+      channel_session_id: input.channelSessionId,
+      organization_id: input.organizationId,
+      erro: err instanceof Error ? err.message : String(err),
+    });
+  }
 
   return { ok: true, webhook };
 }

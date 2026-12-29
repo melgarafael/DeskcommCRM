@@ -8,6 +8,7 @@ const m = vi.hoisted(() => ({
     schemaOutdated: false,
     reactivated: true,
   })),
+  fecharPausa: vi.fn(async (_db: unknown, _canal: unknown): Promise<string> => "fechado"),
 }));
 
 vi.mock("@/lib/automation/outbound-ip", () => ({
@@ -23,6 +24,10 @@ vi.mock("@/lib/webhooks/secrets", () => ({
 vi.mock("@/lib/channels/reactivate", () => ({
   reactivateChannelSession: (...a: unknown[]) =>
     m.reactivar(...(a as [unknown, unknown, unknown, unknown])),
+}));
+vi.mock("@/lib/channels/central-de-pausa", () => ({
+  fecharAvisoDePausaDoCanalArquivado: (...a: unknown[]) =>
+    m.fecharPausa(...(a as [unknown, unknown])),
 }));
 
 import {
@@ -225,6 +230,8 @@ beforeEach(() => {
   m.decrypt.mockImplementation(async (_db: unknown, valor: string) => valor.replace(/^enc:/, ""));
   m.reactivar.mockClear();
   m.reactivar.mockResolvedValue({ error: null, schemaOutdated: false, reactivated: true });
+  m.fecharPausa.mockClear();
+  m.fecharPausa.mockResolvedValue("fechado");
 });
 
 afterEach(() => {
@@ -1082,6 +1089,24 @@ describe("desconectar FZAP", () => {
     const arquivadaEm = Date.parse(String(update.payload.archived_at));
     expect(arquivadaEm).toBeGreaterThanOrEqual(antes - 1000);
     expect(arquivadaEm).toBeLessThanOrEqual(Date.now() + 1000);
+    expect(m.fecharPausa).toHaveBeenCalledWith(admin.db, {
+      id: "sess-1",
+      organization_id: "org-1",
+    });
+  });
+
+  it("falha no fechador de pausa não derruba a desconexão", async () => {
+    m.fecharPausa.mockRejectedValueOnce(new Error("pausa fora do ar"));
+    stubFetch(() => ok(null));
+    const admin = fakeAdmin({ sessao: sessaoBase() });
+    const r = await desconectarFzap(admin.db, {
+      organizationId: "org-1",
+      channelSessionId: "sess-1",
+      userId: "user-1",
+      requestId: "req-1",
+    });
+    expect(r).toEqual({ ok: true, webhook: "removido" });
+    expect(admin.escritas.some((e) => e.tipo === "update")).toBe(true);
   });
 
   it("falha ao cifrar na desconexão não remove webhook nem altera a linha", async () => {
