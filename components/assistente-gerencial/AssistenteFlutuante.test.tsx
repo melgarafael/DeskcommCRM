@@ -14,6 +14,7 @@ vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (valor: string) => valor }));
 vi.mock("@/lib/api/client", () => ({ apiClient: { post: vi.fn() } }));
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.resetAllMocks();
 });
 
@@ -113,6 +114,9 @@ it.each(["sugestão editada", "texto livre"])(
 // flutuante (`z-40`). A entrada ali é a vaga na barra da conversa do celular:
 // sem ela, de 320 a 767 px, não há como perguntar sobre a conversa aberta.
 it("no celular, a barra da conversa oferece a entrada e o pedido sai com a conversa", async () => {
+  // O jsdom avalia a largura como computador mesmo com a classe md:hidden.
+  const celular = Object.assign(new EventTarget(), { matches: false });
+  vi.stubGlobal("matchMedia", () => celular);
   const id = "55555555-5555-4555-8555-555555555555";
   window.history.replaceState(null, "", "/app/inbox?id=" + id);
   vi.mocked(apiClient.post).mockResolvedValueOnce({ data: { resposta: "Sem recibo", fontes: [] } });

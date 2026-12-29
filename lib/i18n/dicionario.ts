@@ -953,6 +953,15 @@ export const DICIONARIO: Traducoes = {
       es: "Anthropic no permite que otro producto use el inicio de sesión de un plan de Claude: para usar Claude aquí, pega una clave de API de Console.",
     },
   "Documentação do fabricante": { es: "Documentación del fabricante" },
+  "Este agente não vai ouvir os áudios do cliente": {
+    es: "Este agente no va a escuchar los audios del cliente",
+  },
+  "Esta empresa não tem uma chave que transforme as notas de voz em texto. Cadastre uma chave de API da OpenAI ou do ElevenLabs. No caso do ElevenLabs, escolha-o também em Provedores de IA › Ver e ouvir › Configuração avançada › Ouvir o áudio do cliente.": {
+    es: "Esta empresa no tiene una clave que convierta las notas de voz en texto. Registra una clave de API de OpenAI o de ElevenLabs. En el caso de ElevenLabs, elígelo también en Proveedores de IA › Ver y oír › Configuración avanzada › Escuchar el audio del cliente.",
+  },
+  "A assinatura cobre a conversa, mas não ouve áudio. Para o agente ouvir as notas de voz do cliente, cadastre também uma chave de API da OpenAI ou do ElevenLabs. No caso do ElevenLabs, escolha-o depois em Provedores de IA › Ver e ouvir › Configuração avançada › Ouvir o áudio do cliente.": {
+    es: "La suscripción cubre la conversación, pero no escucha audio. Para que el agente escuche las notas de voz del cliente, registra también una clave de API de OpenAI o de ElevenLabs. En el caso de ElevenLabs, elígelo después en Proveedores de IA › Ver y oír › Configuración avanzada › Escuchar el audio del cliente.",
+  },
   "Ligada, a assinatura do ChatGPT deixa o agente responder com a conta do ChatGPT da sua empresa, no lugar de uma chave de API da organização. Cada empresa conecta a própria conta nesta tela, assim que o recurso estiver ligado.": {
     es: "Activada, la suscripción de ChatGPT permite que el agente responda con la cuenta de ChatGPT de tu empresa, en lugar de una clave de API de la organización. Cada empresa conecta su propia cuenta en esta pantalla, en cuanto el recurso esté activado.",
   },
@@ -2755,6 +2764,10 @@ export const DICIONARIO: Traducoes = {
   "Confira a resposta que não chegou antes de decidir se precisa enviar novamente.": { es: "Revisa la respuesta que no llegó antes de decidir si debes enviarla de nuevo." },
   "Peça ao gestor para revisar o provedor e as credenciais de leitura de fotos e áudios.": { es: "Pide al responsable que revise el proveedor y las credenciales para leer fotos y audios." },
   "Confira os modelos na conexão WhatsApp via Parceiro. Este aviso não identifica um modelo específico.": { es: "Revisa las plantillas en la conexión de WhatsApp vía proveedor asociado. Este aviso no identifica una plantilla específica." },
+  "Peça a quem administra para criar ou editar modelos": { es: "Pide a quien administra que cree o edite plantillas" },
+  "Peça a quem administra que conecte o WhatsApp": { es: "Pide a quien administra que conecte WhatsApp" },
+  "Peça a quem administra que conecte um número para você escolher os responsáveis.": { es: "Pide a quien administra que conecte un número para que puedas elegir responsables." },
+  "Peça a quem administra para conectar o canal de voz.": { es: "Pide a quien administra que conecte el canal de voz." },
   "Peça a quem administra para revisar a situação do número nas conexões.": { es: "Pide a quien administra que revise la situación del número en las conexiones." },
   "Peça a quem administra para autorizar os números de teste em Conexões ou abrir o canal ao público.": { es: "Pide a quien administra que autorice los números de prueba en Conexiones o que abra el canal al público." },
   "Confira o compromisso descrito e defina quem fica responsável.": { es: "Revisa el compromiso descrito y define quién se hace responsable." },
@@ -9926,8 +9939,8 @@ export const DICIONARIO: Traducoes = {
   "Esconder também os contatos de outros vendedores": {
     es: "Ocultar también los contactos de otros vendedores",
   },
-  "Ligado, o Atendente vê na lista de Contatos só as fichas que ele criou ou que têm negócio ou conversa com ele como responsável. Contatos que ainda não têm dono continuam visíveis; Gerente, Administrador e quem é Somente leitura continuam vendo a empresa toda. Desligado, a lista de Contatos segue visível para toda a empresa.": {
-    es: "Activado, el Asesor ve en la lista de Contactos solo las fichas que él creó o que tienen un negocio o una conversación con él como responsable. Los contactos que aún no tienen dueño siguen visibles; el Gerente, el Administrador y quien es Solo lectura siguen viendo toda la empresa. Desactivado, la lista de Contactos sigue visible para toda la empresa.",
+  "Ligado, o Atendente vê na lista de Contatos só as fichas que ele criou, que estão na carteira dele ou que têm negócio ou conversa com ele como responsável. Contatos que ainda não têm dono continuam visíveis; Gerente, Administrador e quem é Somente leitura continuam vendo a empresa toda. Desligado, a lista de Contatos segue visível para toda a empresa.": {
+    es: "Activado, el Asesor ve en la lista de Contactos solo las fichas que él creó, que están en su cartera o que tienen un negocio o una conversación con él como responsable. Los contactos que aún no tienen dueño siguen visibles; el Gerente, el Administrador y quien es Solo lectura siguen viendo toda la empresa. Desactivado, la lista de Contactos sigue visible para toda la empresa.",
   },
   "Os seus e os do seu setor": { es: "Los tuyos y los de tu sector" },
   "O atendente vê a própria carteira, as conversas que estão no setor dele e os negócios cujo responsável está num setor em comum com o dele — é o modo para cobrir férias e ausências. As conversas e os negócios dos outros setores continuam fora do alcance dele.": {
@@ -20488,6 +20501,18 @@ export const DICIONARIO: Traducoes = {
     es: "Antes de enviar, revisa y guarda los horarios en “Ritmo de esta campaña”.",
     en: "Before sending, check and save the hours under “This campaign's pace”.",
   },
+  "Pelos horários permitidos, o envio começa agora.": {
+    es: "Según los horarios permitidos, el envío empieza ahora.",
+  },
+  "A campanha espera o horário permitido: pode sair a partir de {quando} (fuso {fuso}).": {
+    es: "La campaña espera el horario permitido: puede salir a partir de {quando} (zona horaria {fuso}).",
+  },
+  "O horário da campanha e o horário de proteção do número não se encontram: do jeito que está, nenhuma mensagem sai. Ajuste um dos dois.": {
+    es: "El horario de la campaña y el horario de protección del número no coinciden: tal como está, no sale ningún mensaje. Ajusta uno de los dos.",
+  },
+  "Além do horário da campanha, o horário de proteção do número também vale, e não foi possível consultá-lo. Confira antes de confirmar.": {
+    es: "Además del horario de la campaña, también se aplica el horario de protección del número, y no fue posible consultarlo. Revísalo antes de confirmar.",
+  },
   "Enviar só a partir das (hora)": { es: "Enviar solo a partir de las (hora)" },
   "Enviar teste": { es: "Enviar prueba" },
   "Erro ao carregar as campanhas.": { es: "Error al cargar las campañas." },
@@ -26559,6 +26584,11 @@ export const DICIONARIO: Traducoes = {
   "ontem às {hora}": { es: "ayer a las {hora}" },
   "há {n} min": { es: "hace {n} min" },
   "há {n} h": { es: "hace {n} h" },
+  "O canal {nome} está pausado.": { es: "El canal {nome} está en pausa." },
+  "Canais pausados: {nomes}.": { es: "Canales en pausa: {nomes}." },
+  "Há conversas que não aparecem no Inbox por causa da pausa. Nada foi apagado: elas voltam quando o canal for retomado.": { es: "Hay conversaciones que no aparecen en el Inbox por la pausa. No se borró nada: vuelven cuando se reanude el canal." },
+  "Retomar em Conexões": { es: "Reanudar en Conexiones" },
+  "Peça a quem administra para retomar o canal em Conexões.": { es: "Pide a quien administra que reanude el canal en Conexiones." },
   "há {n} d": { es: "hace {n} d" },
 };
 
