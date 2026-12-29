@@ -124,8 +124,9 @@ não sabe** (recibo gravado por uma versão anterior), e nunca `false`: trate co
 
 A versão mínima para voltar é a **1.179.0**, com o banco já atualizado. Dentro das 24 horas da chave:
 
-- a repetição de um pedido feito na outra versão devolve a mesma marcação ou responde
-  `idempotency_conflict`. Não marca duas vezes nem vira sucesso do que foi recusado;
+- a repetição de um pedido feito na outra versão devolve a mesma marcação ou é recusada
+  (`idempotency_conflict` ou `horario_indisponivel`, porque a 1.179.0 olha a vaga antes da chave). Não
+  marca duas vezes nem vira sucesso do que foi recusado. Confira a agenda antes de usar outra chave;
 - a 1.179.0 não conhece a recusa guardada: a repetição de um pedido recusado é executada de novo.
 
 ## Limites desta versão
