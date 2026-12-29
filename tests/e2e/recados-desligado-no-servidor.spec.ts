@@ -136,7 +136,8 @@ test("a tela não religa o que o servidor desligou, e nenhuma busca saiu", async
       recados: unknown[];
     };
   };
-  expect(data.preferencias).toMatchObject({ geral: false, avisos: false, oportunidades: false, travadas: { geral: true } });
+  // `avisos` e `oportunidades` vêm com o valor gravado de cada tipo; quem desliga os dois é a geral.
+  expect(data.preferencias).toMatchObject({ geral: false, travadas: { geral: true } });
   expect(data.faixa).toBeNull();
   expect(data.recados).toEqual([]);
   // A hora do último pedido que SAIU do servidor: nenhum.
