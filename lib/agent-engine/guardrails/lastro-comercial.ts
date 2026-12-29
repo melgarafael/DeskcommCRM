@@ -95,10 +95,10 @@ const naoConcede = (f: string): boolean =>
   RECUSA_OU_PENDENCIA.test(NUMERO_OU_DESCONTO.test(f) ? f : f.replace(NEGA_O_CUSTO, ' '));
 
 // `\.(?!\d)`: "R$ 1.400" não se parte em "R$ 1" e "400"; nem "S/. 2,500" em "S/" e "2,500", nem
-// "Bs. 250", "Lps. 250" e "L. 250" (só quando o número vem logo depois: "tamanho L. Fica R$ 5" parte).
+// "Bs. 250", "Lps. 250", "L. 250" e "Q. 250" (só quando o número vem logo depois: "tamanho L. Fica R$ 5" parte).
 // (sem flag de caixa: o texto chega também em minúsculas).
 const frases = (t: string): string[] =>
-  t.split(/\n+|[!?]+|(?<!\bs\/)(?<!\b(?:bs|lps?)(?=\.\s*\d))\.(?!\d)/i);
+  t.split(/\n+|[!?]+|(?<!\bs\/)(?<!\b(?:bs|l(?:ps)?|q)(?=\.\s*\d))\.(?!\d)/i);
 
 const semAcento = (t: string): string =>
   t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');

@@ -96,6 +96,8 @@ describe("o lastro comercial lê a moeda da organização", () => {
     ["BOB", "Confirmado: la limpieza queda en Bs. 250.", "Limpieza;250,00", "price:BOB:25000"],
     ["GTQ", "Confirmado: la limpieza queda en Q 1,250.", "Limpieza;1,250.00", "price:GTQ:125000"],
     ["HNL", "Confirmado: la limpieza queda en Lps. 1,250.", "Limpieza;1,250.00", "price:HNL:125000"],
+    ["HNL", "Confirmado: la limpieza queda en L. 1,250.", "Limpieza;1,250.00", "price:HNL:125000"],
+    ["GTQ", "Confirmado: la limpieza queda en Q. 250.", "Limpieza;250.00", "price:GTQ:25000"],
     ["CRC", "Confirmado: la limpieza queda en ₡15 000.", "Limpieza;15 000,00", "price:CRC:1500000"],
     ["ARS", "Confirmado: la limpieza queda en $ 1.250.", "Limpieza;1.250,00", "price:ARS:125000"],
   ])("%s: a tabela sem símbolo dá lastro; sem ela, o preço confirmado não tem", (moeda, candidata, tabela, atomo) => {
