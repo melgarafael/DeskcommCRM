@@ -801,9 +801,17 @@ describe("o pedido para não escrever no meio da frase escala, e não bloqueia (
     "não me escreva por favor",
     "Oi, não me escreva",
     "¡No me escriban!",
+    // Abertura neutra, inclusive repetida, não muda o pedido: segue bloqueando.
+    "Bom dia, não me escreva mais",
+    "Boa noite. Não me escrevam",
+    "Número errado, não me escreva mais",
+    "Não tenho interesse, não me escrevam",
+    "Oi, por favor, não me escreva",
+    "Buenos días, no me escriban",
+    "Número equivocado, no me escriban",
     // Não abre a mensagem, mas tem o "más": já bloqueava na `main` por outra regra.
     "quiero que no me escriban más",
-  ])("abre a mensagem, ou tem o «mais», e bloqueia: %s", (texto) => {
+  ])("abre a mensagem (só abertura neutra antes) ou tem o «mais», e bloqueia: %s", (texto) => {
     expect(ehPedidoDeOptOut(texto)).toBe(true);
   });
 });

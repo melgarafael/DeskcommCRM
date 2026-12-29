@@ -324,12 +324,17 @@ const SUJEITO_EXPLICITO_DE_TERCEIRA_PESSOA =
 const NAO_QUERO_QUE = "(?:no\\s+(?:quiero|deseo)|nao\\s+quero)\\s+que\\s+(?:(?:voces?|vcs?|ustedes)\\s+)?";
 const ESCREVER_PARA_MIM = "(?:escriba[sn]?|escrevam?)(?:\\s+(?:mas|mais))?";
 
+/** O que pode vir antes do pedido sem mudar o sentido dele: saudação, cortesia, recusa. */
+const ABERTURAS_NEUTRAS =
+  "oi|ola|hola|bo[am]\\s+(?:dia|tarde|noite)|buen(?:os|as)?\\s+(?:dias?|tardes|noches)|por\\s+favor|ja|ya|" +
+  "numero\\s+(?:errado|equivocado)|nao\\s+tenho\\s+interesse|no\\s+tengo\\s+interes|no\\s+me\\s+interesa|nao|no";
+
 /**
  * "no quiero que escribas", "no me escriban", "não quero que me mandem mensagem",
  * até o FIM da mensagem (só cortesia e pontuação depois). Sem âncora no começo:
- * quem decide o começo é quem usa. Bloqueia quando ABRE a mensagem
- * (`FRASES_DE_OPT_OUT`); com qualquer outra coisa antes, escala
- * (`FRASES_AMBIGUAS_DE_OPT_OUT`).
+ * quem decide o começo é quem usa. Bloqueia quando ABRE a mensagem, depois de
+ * no máximo aberturas neutras (`FRASES_DE_OPT_OUT`); com qualquer outra coisa
+ * antes, escala (`FRASES_AMBIGUAS_DE_OPT_OUT`).
  */
 const PEDIDO_PARA_NAO_ESCREVER =
   `(?:${NAO_QUERO_QUE}(?:me\\s+)?${ESCREVER_PARA_MIM}|` +
@@ -530,12 +535,13 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
   // e `enviar` exigem a mensagem como objeto; sozinhos, podem ser o pedido ou a fatura.
   // Exigem também o "me": "não quero que mande mensagem" costuma ser o robô, não a pessoa.
   // E "para que (os clientes) não me escrevam" conta um problema, não pede parada.
-  // Bloqueia só quando o pedido ABRE a mensagem, com no máximo um "por favor",
-  // "oi/olá/hola" ou "ya" antes. Sem o "mais", o que vem antes é hora, lugar ou
+  // Bloqueia quando o pedido ABRE a mensagem, ou só tem antes dele o que não muda
+  // o sentido (`ABERTURAS_NEUTRAS`: saudação, "por favor", "número errado", "não
+  // tenho interesse"). Qualquer outra coisa antes costuma ser hora, lugar ou
   // condição ("estou dirigindo, agora não me escreva", "en el trabajo no me
   // escriban", "si no tienen stock no me escriban"): pedido de agora, não de
   // nunca mais. Esses vão para o ambíguo, e uma pessoa decide.
-  new RegExp(`^[^a-z0-9]*(?:(?:por\\s+favor|oi|ola|hola|ya)[\\s,.!]+)?${PEDIDO_PARA_NAO_ESCREVER}`, "u"),
+  new RegExp(`^[^a-z0-9]*(?:(?:${ABERTURAS_NEUTRAS})[\\s,.!]+)*${PEDIDO_PARA_NAO_ESCREVER}`, "u"),
   // Remoção de "contactos" ou "base de datos" — mesma família da regra de
   // `lista`, abaixo, mas objeto diferente: quem pede isto não está trocando
   // de assunto, está pedindo para ser esquecido.
