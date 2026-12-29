@@ -24,6 +24,11 @@ vi.mock("@/lib/waha/client", () => ({
   getWahaClient: () => ({ sendStatusImage }),
 }));
 
+vi.mock("@/lib/supabase/admin", async () => {
+  const { bancoDoServidor } = await import("@/tests/helpers/banco-falso-do-status");
+  return { createAdminClient: () => bancoDoServidor() };
+});
+
 import { bancoFalso, type Linha } from "@/tests/helpers/banco-falso-do-status";
 
 import { lerPublico, publicarStatusDoWhatsapp } from "./publicacao-de-status";

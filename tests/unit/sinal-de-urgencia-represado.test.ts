@@ -311,7 +311,7 @@ describe("inbound-turn: só no ramo represado, e só depois da regex dizer não"
   });
 
   it("o alerta é o MESMO da regex: kind handoff, crítico, e com a origem para a equipe", () => {
-    const iTitulo = bloco.indexOf("Lead com risco percebido pelo modelo");
+    const iTitulo = bloco.indexOf("title: TITULO_RISCO_NO_TETO");
     const iAbre = bloco.lastIndexOf("insertInboxItem(", iTitulo);
     const iFecha = bloco.indexOf("'kind_e_ref'", iTitulo);
     const alerta = bloco.slice(iAbre, iFecha);

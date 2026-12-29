@@ -6303,7 +6303,7 @@ export const DICIONARIO: Traducoes = {
   "por mês. Abaixo disso não é orçamento de": { es: "por mes. Por debajo de eso no es presupuesto de" },
   "precisa de ferramentas": { es: "necesita herramientas" },
   "publicada — já vale para todos os agentes.": { es: "publicada — ya se aplica a todos los agentes." },
-  "quanto mais alto, mais a IA precisou de ajuda": { es: "cuanto más alto, más ayuda necesitó la IA" },
+  "das mensagens recebidas; quanto mais alto, mais a IA precisou de ajuda": { es: "de los mensajes recibidos; cuanto más alto, más ayuda necesitó la IA" },
   "resposta inesperada do servidor": { es: "respuesta inesperada del servidor" },
   "sem ferramentas": { es: "sin herramientas" },
   "um atendimento — é erro de digitação. Se você só quer acompanhar o gasto sem limite, escolha \"Só acompanhar\".": {
@@ -6327,9 +6327,12 @@ export const DICIONARIO: Traducoes = {
   "Quantas vezes o agente registrou que um cliente mudou de passo no atendimento — o sinal de que a conversa andou, e não só aconteceu. Inclui as mudanças para fechado e para perdido, então não leia como só progresso. Cartão movido à mão no quadro não entra aqui.": {
     es: "Cuántas veces el agente registró que un cliente cambió de paso en la atención. Es la señal de que la conversación avanzó y no solo ocurrió. Incluye los cambios a cerrado y a perdido, así que no lo interpretes solo como progreso. Las tarjetas movidas a mano en el tablero no se cuentan aquí.",
   },
-  "Conversas que o agente passou para um atendente humano, a cada 100 mensagens recebidas. Leia como estimativa: no geral o mesmo caso conta uma vez só, mesmo que o cliente peça ajuda várias vezes, mas em parte dos atendimentos ele pode contar mais de uma.": {
-    es: "Conversaciones que el agente pasó a una persona, por cada 100 mensajes recibidos. Tómalo como una estimación: en general un mismo caso cuenta una sola vez, aunque el cliente pida ayuda varias veces, pero en algunas atenciones puede contar más de una vez.",
+  "Conversas que o agente passou para um atendente humano, a cada 100 mensagens recebidas. Cada passagem registrada conta uma vez; a mesma conversa pode ter mais de uma.": {
+    es: "Conversaciones que el agente pasó a una persona, por cada 100 mensajes recibidos. Cada traspaso registrado cuenta una vez; la misma conversación puede tener más de uno.",
   },
+  "Contado desde {data}. Antes disso, as passagens para uma pessoa não eram registradas.": { es: "Contado desde el {data}. Antes de esa fecha, los traspasos a una persona no se registraban." },
+  "A contagem de passagens para uma pessoa começou em {data}. Para ver a taxa, escolha um período a partir dessa data.": { es: "El conteo de traspasos a una persona comenzó el {data}. Para ver la tasa, elige un período a partir de esa fecha." },
+  "Neste período, as passagens para uma pessoa ainda não eram registradas.": { es: "En este período, los traspasos a una persona aún no se registraban." },
   "Não houve atendimento neste período, então os zeros abaixo querem dizer \"nada aconteceu\", e não \"foi mal\". Mude as datas acima para um período com movimento.": {
     es: "No hubo atención en este período, así que los ceros de abajo significan \"no pasó nada\", no que algo haya salido mal. Elige un período con movimiento en las fechas de arriba.",
   },
@@ -13076,7 +13079,7 @@ export const DICIONARIO: Traducoes = {
   "Aprovando…": { es: "Aprobando…" },
   "Confirmar aprovação": { es: "Confirmar aprobación" },
   "Recusar solicitação": { es: "Rechazar solicitud" },
-  "Recuse quando a solicitação não é desta empresa ou não procede. Nenhum dado é apagado e o aviso de prazo para. O que acontece com o motivo depende do país da empresa em Configurações › Organização: com Portugal ou Outro país, o titular recebe por e-mail o aviso da recusa com o motivo escrito aqui, se houver e-mail dele e o envio de e-mail estiver configurado; com Brasil ou com o país em branco, nada é enviado ao titular e o motivo fica só na auditoria.": { es: "Rechaza cuando la solicitud no es de esta empresa o no procede. No se elimina ningún dato y el aviso de plazo se detiene. Lo que ocurre con el motivo depende del país de la empresa en Configuración › Organización: con Portugal u Otro país, el titular recibe por correo electrónico el aviso del rechazo con el motivo escrito aquí, si hay un correo suyo y el envío de correo está configurado; con Brasil o con el país en blanco, no se envía nada al titular y el motivo queda solo en la auditoría." },
+  "Recuse quando a solicitação não é desta empresa ou não procede. Nenhum dado é apagado e o aviso de prazo para. O titular recebe por e-mail o aviso da recusa com o motivo escrito aqui, se houver e-mail dele e o envio de e-mail estiver configurado.": { es: "Rechaza cuando la solicitud no es de esta empresa o no procede. No se elimina ningún dato y el aviso de plazo se detiene. El titular recibe por correo electrónico el aviso del rechazo con el motivo escrito aquí, si hay un correo suyo y el envío de correo está configurado." },
   "Por que esta solicitação está sendo recusada (o titular pode ler este texto)…": { es: "Por qué se rechaza esta solicitud (el titular puede leer este texto)…" },
   "Recusando…": { es: "Rechazando…" },
   "Confirmar recusa": { es: "Confirmar rechazo" },
@@ -13086,7 +13089,6 @@ export const DICIONARIO: Traducoes = {
   "Solicitação recusada. O envio do aviso ao titular falhou; o motivo ficou na auditoria.": { es: "Solicitud rechazada. El envío del aviso al titular falló; el motivo quedó en la auditoría." },
   "Solicitação recusada. O aviso não foi enviado porque o pedido não tem e-mail do titular.": { es: "Solicitud rechazada. El aviso no se envió porque la solicitud no tiene correo del titular." },
   "Solicitação recusada. O titular já tinha recebido um aviso de recusa antes, por isso nada foi enviado agora: o motivo digitado aqui não chegou a ele.": { es: "Solicitud rechazada. El titular ya había recibido antes un aviso de rechazo, por eso no se envió nada ahora: el motivo escrito aquí no le llegó." },
-  "Solicitação recusada. Pelo país da empresa, nenhum aviso é enviado ao titular; o motivo ficou só na auditoria.": { es: "Solicitud rechazada. Por el país de la empresa, no se envía ningún aviso al titular; el motivo quedó solo en la auditoría." },
   "Falha ao recusar a solicitação. Tente novamente.": { es: "No se pudo rechazar la solicitud. Intenta de nuevo." },
   "Esta solicitação já foi executada ou está em andamento e não pode ser recusada.": { es: "Esta solicitud ya se ejecutó o está en curso y no se puede rechazar." },
   "Solicitação mudou de status durante a recusa.": { es: "La solicitud cambió de estado durante el rechazo." },
@@ -14320,6 +14322,7 @@ export const DICIONARIO: Traducoes = {
   // `{par.titulo}` é uma expressão, e o guarda só enxerga literal.
   "Atrito máximo: a pessoa pediu para sair.": { es: "Fricción máxima: la persona pidió darse de baja." },
   "Confiança perdida na automação.": { es: "Confianza perdida en la automatización." },
+  "O atendente vê só as passagens das conversas que ele pode ver.": { es: "El agente de atención ve solo los traspasos de las conversaciones que puede ver." },
   "Contenção": { es: "Contención" },
   "Conversão": { es: "Conversión" },
   "Taxa de fechamento": { es: "Tasa de cierre" },
@@ -14340,7 +14343,7 @@ export const DICIONARIO: Traducoes = {
   "Negócios ganhos": { es: "Negocios ganados" },
   "O cliente que mais recebeu retornos. A média esconde o exagero pontual.": { es: "El cliente que más seguimientos recibió. El promedio oculta los excesos aislados." },
   "O time respondeu pelo celular, contornando a ferramenta.": { es: "El equipo respondió desde el celular, sin pasar por la herramienta." },
-  "Passagens para humano": { es: "Transferencias a humano" },
+  "Passagens para humano": { es: "Traspasos a una persona" },
   "Perguntas que a pessoa teve de repetir": { es: "Preguntas que la persona tuvo que repetir" },
   "Quanto o sistema precisou ser contido de si mesmo antes de falar.": { es: "Cuánto tuvo que contenerse el sistema antes de hablar." },
   "Regra de automação, texto fixo do follow-up e lembrete de agenda: saiu sozinho e ninguém escreveu. Não entra no número do agente — é por isso que ele cai onde há automação.": { es: "Regla de automatización, texto fijo de seguimiento o recordatorio de agenda: se envió solo y nadie lo escribió. No cuenta en la cifra del agente, y por eso baja donde hay automatización." },
@@ -22379,6 +22382,7 @@ export const DICIONARIO: Traducoes = {
   "O provedor de pagamento recusou o pedido. Confira a chave em Cobrança › Conexão e tente de novo; o motivo aparece no painel do provedor.": { es: "El proveedor de pago rechazó la solicitud. Revisa la clave en Cobro › Conexión e inténtalo de nuevo; el motivo aparece en el panel del proveedor." },
   "Não foi possível ler os administradores da empresa.": { es: "No se pudieron leer los administradores de la empresa." },
   // ─── cobrança: frases do núcleo do checkout (`lib/cobranca/checkout.ts`), comuns ao "Assinar" e ao link do dono ───
+  "Não foi possível ler a demanda.": { es: "No se pudo leer el caso." },
   "Não foi possível ler a assinatura.": { es: "No se pudo leer la suscripción." },
   "Não foi possível reservar o pagamento.": { es: "No se pudo reservar el pago." },
   "Não foi possível gerar o link de pagamento. Tente de novo em instantes.": { es: "No se pudo generar el enlace de pago. Inténtalo de nuevo en unos instantes." },
