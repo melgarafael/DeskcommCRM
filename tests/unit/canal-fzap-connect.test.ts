@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({
-  encrypt: vi.fn(async (_db: unknown, valor: string) => `enc:${valor}`),
+  encrypt: vi.fn(async (_db: unknown, valor: string): Promise<string | null> => `enc:${valor}`),
   decrypt: vi.fn(async (_db: unknown, valor: string) => valor.replace(/^enc:/, "")),
   reactivar: vi.fn(async (_db: unknown, _target: unknown, _patch: unknown, _ator: unknown) => ({
     error: null,
@@ -467,12 +467,16 @@ describe("conectar FZAP manual", () => {
     expect(f).not.toHaveBeenCalled();
   });
 
-  it("atualiza sessão ativa existente sem mexer em provider/organization_id", async () => {
-    const existente = sessaoBase({ archived_at: null, status: "STOPPED" });
-    stubFetch(({ method, url }) => {
+  it("reconecta sessão manual existente atualizando o webhook por PUT, sem orfanar o antigo", async () => {
+    const existente = sessaoBase({ archived_at: null, status: "STOPPED", fzap_webhook_id: "wh-1" });
+    const { chamadas } = stubFetch(({ method, url, body }) => {
       if (method === "GET") return ok({ connected: true, loggedIn: false, jid: null, instanceId: "inst-1" });
-      if (method === "POST" && url.endsWith("/webhook")) return ok({ id: "wh-2" });
-      throw new Error("inesperado");
+      if (method === "PUT" && url.endsWith("/webhook/wh-1")) {
+        const b = body as Record<string, unknown>;
+        expect(b.url).toContain("/api/v1/webhooks/channel/");
+        return ok({ id: "wh-1" });
+      }
+      throw new Error(`inesperado ${method} ${url}`);
     });
     const admin = fakeAdmin({ linhas: [existente] });
     const r = await conectarFzapManual(admin.db, {
@@ -488,16 +492,93 @@ describe("conectar FZAP manual", () => {
     if (!r.ok) return;
     expect(r.channelSessionId).toBe("sess-1");
     expect(r.displayName).toBe("Meu número");
+    // Nenhum POST /webhook: a operação de webhook foi só o PUT no id existente.
+    const opsWebhook = chamadas.filter((c) => c.url.includes("/webhook"));
+    expect(opsWebhook).toHaveLength(1);
+    expect(opsWebhook[0]!.method).toBe("PUT");
+    expect(opsWebhook[0]!.url).toBe(`${BASE}/webhook/wh-1`);
+    expect(chamadas.some((c) => c.url.endsWith("/webhook") && c.method === "POST")).toBe(false);
+
     const escritas = admin.escritas.filter((e) => e.tipo === "update");
     expect(escritas).toHaveLength(1);
     expect(escritas[0]!.payload).not.toHaveProperty("organization_id");
     expect(escritas[0]!.payload).not.toHaveProperty("provider");
     expect(escritas[0]!.payload).toMatchObject({
-      fzap_webhook_id: "wh-2",
+      fzap_webhook_id: "wh-1",
       status: "STARTING",
       display_name: "Meu número",
     });
     expect(m.reactivar).not.toHaveBeenCalled();
+  });
+
+  it("PUT 404 no webhook existente cai para POST /webhook e grava o id novo", async () => {
+    const existente = sessaoBase({ archived_at: null, status: "STOPPED", fzap_webhook_id: "wh-orfao" });
+    const { chamadas } = stubFetch(({ method, url }) => {
+      if (method === "GET") return ok({ connected: true, loggedIn: false, jid: null, instanceId: "inst-1" });
+      if (method === "PUT" && url.endsWith("/webhook/wh-orfao")) return err(404, "not found");
+      if (method === "POST" && url.endsWith("/webhook")) return ok({ id: "wh-novo" });
+      throw new Error(`inesperado ${method} ${url}`);
+    });
+    const admin = fakeAdmin({ linhas: [existente] });
+    const r = await conectarFzapManual(admin.db, {
+      organizationId: "org-1",
+      baseUrl: BASE,
+      token: TOKEN,
+      webhookUrlBase: CRM,
+      userId: "user-1",
+      requestId: "req-1",
+    });
+    expect(r.ok).toBe(true);
+    expect(chamadas.filter((c) => c.url.includes("/webhook")).map((c) => `${c.method} ${c.url}`)).toEqual([
+      `PUT ${BASE}/webhook/wh-orfao`,
+      `POST ${BASE}/webhook`,
+    ]);
+    const update = admin.escritas.find((e) => e.tipo === "update")!;
+    expect(update.payload).toMatchObject({ fzap_webhook_id: "wh-novo" });
+  });
+
+  it("POST /webhook sem data.id falha 502 sem cifrar nem gravar", async () => {
+    stubFetch(({ method, url }) => {
+      if (method === "GET") return ok({ connected: true, loggedIn: false, jid: null, instanceId: "inst-1" });
+      if (method === "POST" && url.endsWith("/webhook")) return ok({});
+      throw new Error("inesperado");
+    });
+    const admin = fakeAdmin({ linhas: [] });
+    const r = await conectarFzapManual(admin.db, {
+      organizationId: "org-1",
+      baseUrl: BASE,
+      token: TOKEN,
+      webhookUrlBase: CRM,
+      userId: "user-1",
+      requestId: "req-1",
+    });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.status).toBe(502);
+    expect(m.encrypt).not.toHaveBeenCalled();
+    expect(admin.escritas).toHaveLength(0);
+  });
+
+  it("falha ao cifrar na conexão manual remove o webhook recém-criado e não grava", async () => {
+    m.encrypt.mockResolvedValueOnce(null);
+    const { chamadas } = stubFetch(({ method, url }) => {
+      if (method === "GET") return ok({ connected: true, loggedIn: false, jid: null, instanceId: "inst-1" });
+      if (method === "POST" && url.endsWith("/webhook")) return ok({ id: "wh-1" });
+      if (method === "DELETE" && url.endsWith("/webhook/wh-1")) return ok(null);
+      throw new Error(`inesperado ${method} ${url}`);
+    });
+    const admin = fakeAdmin({ linhas: [] });
+    const r = await conectarFzapManual(admin.db, {
+      organizationId: "org-1",
+      baseUrl: BASE,
+      token: TOKEN,
+      webhookUrlBase: CRM,
+      userId: "user-1",
+      requestId: "req-1",
+    });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.status).toBe(422);
+    expect(chamadas.some((c) => c.method === "DELETE" && c.url === `${BASE}/webhook/wh-1`)).toBe(true);
+    expect(admin.escritas).toHaveLength(0);
   });
 
   it("reativa sessão arquivada via reactivateChannelSession", async () => {
@@ -507,8 +588,9 @@ describe("conectar FZAP manual", () => {
     });
     stubFetch(({ method, url }) => {
       if (method === "GET") return ok({ connected: true, loggedIn: false, jid: null, instanceId: "inst-1" });
+      if (method === "PUT" && url.endsWith("/webhook/wh-1")) return err(404, "not found");
       if (method === "POST" && url.endsWith("/webhook")) return ok({ id: "wh-3" });
-      throw new Error("inesperado");
+      throw new Error(`inesperado ${method} ${url}`);
     });
     const admin = fakeAdmin({ linhas: [arquivada] });
     const r = await conectarFzapManual(admin.db, {
@@ -668,6 +750,39 @@ describe("conectar FZAP gerenciado", () => {
       status: "STARTING",
     });
     expect(escrita.payload.fzap_token_encrypted).toBe(`enc:${tokenInstancia}`);
+  });
+
+  it("falha ao cifrar no modo gerenciado remove o webhook criado e não grava", async () => {
+    process.env.FZAP_BASE_URL = "https://fzap.gerenciado";
+    process.env.FZAP_ADMIN_TOKEN = "admin-token-secreto";
+    m.encrypt.mockResolvedValueOnce(null);
+    let tokenInstancia = "";
+    const { chamadas } = stubFetch(({ method, url, headers, body }) => {
+      if (method === "POST" && url.endsWith("/admin/users")) {
+        tokenInstancia = String((body as Record<string, unknown>).token);
+        return ok({ id: "inst-nova" });
+      }
+      if (method === "POST" && url.endsWith("/session/connect")) return ok({ connected: true });
+      if (method === "POST" && url.endsWith("/webhook")) return ok({ id: "wh-1" });
+      if (method === "DELETE" && url.endsWith("/webhook/wh-1")) {
+        expect(headers.token).toBe(tokenInstancia);
+        expect(headers.authorization).toBeUndefined();
+        return ok(null);
+      }
+      throw new Error(`inesperado ${method} ${url}`);
+    });
+    const admin = fakeAdmin({ linhas: [] });
+    const r = await conectarFzapGerenciado(admin.db, {
+      organizationId: "org-1",
+      webhookUrlBase: CRM,
+      userId: "user-1",
+      requestId: "req-1",
+    });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.status).toBe(422);
+    expect(chamadas.some((c) => c.method === "DELETE" && c.url === "https://fzap.gerenciado/webhook/wh-1")).toBe(true);
+    expect(chamadas.some((c) => c.url.includes("/admin/users") && c.method === "DELETE")).toBe(false);
+    expect(admin.escritas).toHaveLength(0);
   });
 
   it("falha depois do webhook compensa com DELETE /webhook/{id} e NUNCA DELETE /admin/users", async () => {
@@ -967,6 +1082,22 @@ describe("desconectar FZAP", () => {
     const arquivadaEm = Date.parse(String(update.payload.archived_at));
     expect(arquivadaEm).toBeGreaterThanOrEqual(antes - 1000);
     expect(arquivadaEm).toBeLessThanOrEqual(Date.now() + 1000);
+  });
+
+  it("falha ao cifrar na desconexão não remove webhook nem altera a linha", async () => {
+    m.encrypt.mockResolvedValueOnce(null);
+    const { f } = stubFetch(() => ok(null));
+    const admin = fakeAdmin({ sessao: sessaoBase() });
+    const r = await desconectarFzap(admin.db, {
+      organizationId: "org-1",
+      channelSessionId: "sess-1",
+      userId: "user-1",
+      requestId: "req-1",
+    });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.status).toBe(422);
+    expect(f).not.toHaveBeenCalled();
+    expect(admin.escritas).toHaveLength(0);
   });
 
   it("sem webhook id não chama a rede e devolve sem_webhook", async () => {

@@ -358,7 +358,9 @@ export async function conectarFzapManual(
   const pathToken = randomBytes(24).toString("hex");
   const webhookUrl = urlDoWebhook(input.webhookUrlBase, pathToken);
 
-  const webhook = await registrarWebhook(baseUrl, token, webhookUrl, segredo);
+  // Reaproveita o webhook já registrado para esta sessão (PUT) em vez de criar
+  // outro e deixar o antigo órfão na instância; 404 no PUT cai para POST.
+  const webhook = await registrarWebhook(baseUrl, token, webhookUrl, segredo, existente?.webhookId);
   if (!webhook.ok) return webhook;
 
   const tokenEncrypted = await encryptWebhookSecret(admin, token);
@@ -445,6 +447,8 @@ export async function conectarFzapGerenciado(
   const segredo = randomBytes(32).toString("hex");
   const pathToken = randomBytes(24).toString("hex");
   const webhookUrl = urlDoWebhook(input.webhookUrlBase, pathToken);
+  // Instância gerenciada é sempre nova (id recém-criado em `/admin/users`):
+  // não existe webhook anterior desta conexão para atualizar via PUT.
   const webhook = await registrarWebhook(modo.baseUrl, token, webhookUrl, segredo);
   if (!webhook.ok) return webhook;
 
@@ -740,8 +744,17 @@ export async function desconectarFzap(
   admin: SupabaseClient,
   input: { organizationId: string; channelSessionId: string; userId: string; requestId: string },
 ): Promise<{ ok: true; webhook: "removido" | "sem_webhook" | "falhou" } | FalhaDaConexao> {
+  // `userId`/`requestId` ficam no contrato para a rota auditar; a auditoria mora na rota.
   const sessao = await credenciaisPorSessaoId(admin, input.organizationId, input.channelSessionId);
   if (!sessao) return falha(404, "not_found", "Conexão não encontrada.");
+
+  // Cifra ANTES de remover o webhook: se a cifra faltar, a linha ativa continua
+  // apontando para o webhook que ainda existe na instância.
+  const tokenNovo = await encryptWebhookSecret(admin, randomBytes(32).toString("hex"));
+  const segredoNovo = await encryptWebhookSecret(admin, randomBytes(32).toString("hex"));
+  if (!tokenNovo || !segredoNovo) {
+    return falha(422, "invalid_request", "Cifra indisponível nesta instalação — a chave não foi configurada.");
+  }
 
   let webhook: "removido" | "sem_webhook" | "falhou" = "sem_webhook";
   if (sessao.webhookId) {
@@ -751,12 +764,6 @@ export async function desconectarFzap(
     } else {
       webhook = "falhou";
     }
-  }
-
-  const tokenNovo = await encryptWebhookSecret(admin, randomBytes(32).toString("hex"));
-  const segredoNovo = await encryptWebhookSecret(admin, randomBytes(32).toString("hex"));
-  if (!tokenNovo || !segredoNovo) {
-    return falha(422, "invalid_request", "Cifra indisponível nesta instalação — a chave não foi configurada.");
   }
 
   const { error } = await admin
