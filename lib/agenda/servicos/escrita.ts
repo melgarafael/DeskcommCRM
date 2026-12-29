@@ -4,7 +4,8 @@ import type { HandlerCtx } from "@/lib/api/handlers/types";
 import { ApiError } from "@/lib/api/types";
 import { currentExecutionAgentOperation, currentExecutionBoundary, currentExecutionJob } from "@/lib/atendimento/fronteira-server";
 import { claimOfJob } from "@/lib/agent-engine/queue/claim";
-import { googleRpc } from "../google/sync-store";
+import { ReservaPerdida } from "@/lib/api/idempotency";
+import { efeitoComRecibo } from "../efeito-com-recibo";
 import { MOTIVOS_DO_SERVICO } from "./consulta";
 import { traduzErroResponsaveis } from "@/lib/agenda/responsaveis";
 import { logger } from "@/lib/logger";
@@ -56,8 +57,11 @@ export function reciboDoServico(raw: unknown) {
 
 export async function rpcDoServico(db: SupabaseClient, ctx: HandlerCtx, name: string, args: Record<string, unknown>, includeActor = true): Promise<unknown> {
   try {
-    return await googleRpc(db, name, { p_org: ctx.organization_id, ...(includeActor ? { p_actor: { ...ctx.actor, ...(ctx.sourceJobId ? { native_job: ctx.sourceJobId } : {}) } } : {}), ...args });
+    const { data, error } = await efeitoComRecibo(db, ctx, name, { ...(includeActor ? { p_actor: { ...ctx.actor, ...(ctx.sourceJobId ? { native_job: ctx.sourceJobId } : {}) } } : {}), ...args }, 201);
+    if (error) throw error;
+    return data;
   } catch (error) {
+    if (error instanceof ApiError || error instanceof ReservaPerdida) throw error;
     const e = error as { message?: string; code?: string; details?: string | null };
     const nomeado = traduzErroResponsaveis(e, ctx.requestId);
     if (nomeado) throw nomeado;
