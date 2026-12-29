@@ -54,6 +54,13 @@ const DO_ENVIO_INTEIRO = new Set([
   "INVALID_TEMPLATE_BUTTON_PARAM",
   "TEMPLATE_REQUIRED",
   "message_allowance_exceeded",
+  // Os mesmos, na API v2 do parceiro (códigos em minúsculas), e o saldo pré-pago
+  // dele em zero: nada sai por este número até alguém recarregar.
+  "template_required",
+  "template_not_found",
+  "template_pending",
+  "template_rejected",
+  "insufficient_balance",
   // Recusa do pré-voo deste sistema (`conferirDefinicao`).
   "template_not_approved",
 ]);
@@ -62,7 +69,7 @@ const CODIGO_MARCADO = /\[plataforma:([A-Za-z0-9_]+)\]/;
 const CODIGO_NO_COMECO = /^\s*(\d{2,6})\b/;
 const CODIGO_DEPOIS_DO_CANAL = /^\s*[a-z]+_(\d{1,6}):/;
 const CODIGO_DO_PARCEIRO =
-  /\b(INVALID_TEMPLATE_PARAMS|INVALID_TEMPLATE_HEADER|INVALID_TEMPLATE_BUTTON_PARAM|TEMPLATE_REQUIRED|message_allowance_exceeded)\b/;
+  /\b(INVALID_TEMPLATE_PARAMS|INVALID_TEMPLATE_HEADER|INVALID_TEMPLATE_BUTTON_PARAM|TEMPLATE_REQUIRED|message_allowance_exceeded|template_required|template_not_found|template_pending|template_rejected|insufficient_balance)\b/;
 const CODIGO_DO_PRE_VOO = /^(template_not_approved|template_missing_values)\b/;
 
 /**
@@ -180,6 +187,12 @@ export const FRASES_DA_PLATAFORMA: Record<string, string> = {
   message_allowance_exceeded:
     "Acabou a cota mensal de mensagens do provedor do número. Cadastre um meio de pagamento lá.",
   template_not_approved: "O modelo não está aprovado na plataforma neste momento.",
+  // Os códigos da API v2 do parceiro, com a frase do equivalente que já existia.
+  template_required: "O envio precisa de um modelo aprovado.",
+  template_not_found: "O modelo não existe neste número com este idioma.",
+  template_pending: "O modelo não está aprovado na plataforma neste momento.",
+  template_rejected: "O modelo não está aprovado na plataforma neste momento.",
+  insufficient_balance: "O saldo pré-pago do provedor do número acabou: é preciso recarregá-lo para voltar a enviar.",
   template_missing_values: "Falta o valor de uma variável do modelo para este contato.",
   // A conferência contra o espelho (`send-template-for-session.ts`), não a plataforma.
   template_missing: "Este modelo não está na lista de modelos do número. Sincronize em Conexões, na aba Modelos.",

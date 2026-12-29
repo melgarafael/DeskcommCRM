@@ -8862,6 +8862,9 @@ export const DICIONARIO: Traducoes = {
   "Este número está desativado. Reative em Conexões para enviar.": {
     es: "Este número está desactivado. Reactívalo en Conexiones para enviar.",
   },
+  "Este canal não aceita iniciar conversas por telefone. Conecte um número ou aguarde uma mensagem do contato neste canal.": {
+    es: "Este canal no permite iniciar conversaciones por teléfono. Conecta un número o espera a que el contacto te escriba por este canal.",
+  },
   "Este número não tem WhatsApp.": {
     es: "Este número no tiene WhatsApp.",
   },
@@ -20104,6 +20107,15 @@ export const DICIONARIO: Traducoes = {
   "Atualize os dados desta empresa.": { es: "Actualiza los datos de esta empresa." },
   "Empresa atualizada": { es: "Empresa actualizada" },
   "Contatos da empresa": { es: "Contactos de la empresa" },
+  "Este é o último contato da pessoa vinculada a ele: a pessoa e os vínculos dela com empresas também serão excluídos.": { es: "Este es el último contacto de la persona vinculada a él: la persona y sus vínculos con empresas también se eliminarán." },
+  "Excluir pessoa": { es: "Eliminar persona" },
+  "Excluir pessoa?": { es: "¿Eliminar persona?" },
+  "Isso remove a pessoa e os vínculos dela com empresas. Os contatos, as conversas e os negócios dela continuam, só deixam de estar ligados a esta pessoa. Esta ação não pode ser desfeita.": { es: "Esto elimina a la persona y sus vínculos con empresas. Sus contactos, conversaciones y negocios continúan, solo dejan de estar vinculados a esta persona. Esta acción no se puede deshacer." },
+  "Não foi possível excluir a pessoa.": { es: "No se pudo eliminar a la persona." },
+  "Atendente pode remover a pessoa que ficou sem contato": { es: "El agente puede eliminar a la persona que se quedó sin contacto" },
+  "Quando alguém exclui o último contato de uma pessoa, a pessoa fica sem telefone nem e-mail. Gerente e administrador sempre a removem junto, com os vínculos dela com empresas, e o diálogo de exclusão avisa antes. Ligar esta opção dá aos atendentes o poder de excluir pessoas, com os vínculos delas com empresas: na prática, qualquer pessoa desta empresa, não só a que ficou sem contato por acaso. Serve para a equipe em que ninguém é gerente. Cada pessoa removida fica registrada na auditoria. Desligada, o atendente exclui só o contato, e a pessoa fica até um gerente ou administrador usar \"Excluir pessoa\" na ficha dela.": { es: "Cuando alguien elimina el último contacto de una persona, la persona se queda sin teléfono ni correo. El gerente y el administrador siempre la eliminan junto, con sus vínculos con empresas, y el diálogo de eliminación avisa antes. Activar esta opción da a los agentes el poder de eliminar personas, con sus vínculos con empresas: en la práctica, cualquier persona de esta empresa, no solo la que se quedó sin contacto por casualidad. Sirve para el equipo en el que nadie es gerente. Cada persona eliminada queda registrada en la auditoría. Desactivada, el agente elimina solo el contacto, y la persona se queda hasta que un gerente o administrador use \"Eliminar persona\" en su ficha." },
+  "Ligado: os atendentes podem excluir pessoas desta empresa, com os vínculos delas.": { es: "Activado: los agentes pueden eliminar personas de esta empresa, con sus vínculos." },
+  "Desligado: só gerente e administrador removem a pessoa junto com o último contato dela.": { es: "Desactivado: solo el gerente y el administrador eliminan a la persona junto con su último contacto." },
   "Cliente que volta: devolver a conversa à IA e passar ao agente da etapa": { es: "Cliente que vuelve: devolver la conversación a la IA y pasarla al agente de la etapa" },
   "Ligado, quando um negócio é retomado (Retomar como novo negócio) e a conversa do contato está calada sem ninguém no comando, inclusive a que a IA passou para a equipe, ela volta ao automático e o agente da etapa assume. Contato marcado como sempre atendimento humano, ou que recusou o atendimento automatizado, nunca é devolvido. Desligado, a conversa segue como está até alguém devolver.": { es: "Activado, cuando se retoma un negocio (Retomar como nuevo negocio) y la conversación del contacto está en silencio sin nadie al mando, incluida la que la IA pasó al equipo, vuelve al automático y el agente de la etapa asume. Un contacto marcado como siempre atención humana, o que rechazó la atención automatizada, nunca se devuelve. Desactivado, la conversación sigue como está hasta que alguien la devuelva." },
   "Adicionar contato": { es: "Añadir contacto" },
@@ -20723,6 +20735,7 @@ export const DICIONARIO: Traducoes = {
   "O valor de um botão não confere com o modelo. Nada foi enviado.": { es: "El valor de un botón no coincide con la plantilla. No se envió nada." },
   "O envio precisa de um modelo aprovado.": { es: "El envío necesita una plantilla aprobada." },
   "Acabou a cota mensal de mensagens do provedor do número. Cadastre um meio de pagamento lá.": { es: "Se agotó la cuota mensual de mensajes del proveedor del número. Registra un medio de pago allí." },
+  "O saldo pré-pago do provedor do número acabou: é preciso recarregá-lo para voltar a enviar.": { es: "Se agotó el saldo prepago del proveedor del número: hay que recargarlo para volver a enviar." },
   "O modelo não está aprovado na plataforma neste momento.": { es: "La plantilla no está aprobada en la plataforma en este momento." },
   "Falta o valor de uma variável do modelo para este contato.": { es: "Falta el valor de una variable de la plantilla para este contacto." },
   "Sem telefone no cadastro": { es: "Sin teléfono en el registro" },
@@ -26590,6 +26603,13 @@ export const DICIONARIO: Traducoes = {
   "Retomar em Conexões": { es: "Reanudar en Conexiones" },
   "Peça a quem administra para retomar o canal em Conexões.": { es: "Pide a quien administra que reanude el canal en Conexiones." },
   "há {n} d": { es: "hace {n} d" },
+  "Data e hora de início": { es: "Fecha y hora de inicio" },
+  "O horário escolhido usa o fuso do seu navegador. As janelas diárias de envio — a desta campanha (se configurada) e a do número (padrão 7h às 22h, em Conexões › Proteção de envio) — seguem o fuso da conexão e continuam valendo.": { es: "La hora elegida usa la zona horaria de tu navegador. Las ventanas diarias de envío — la de esta campaña (si está configurada) y la del número (predeterminada de 7:00 a 22:00, en Conexiones › Protección de envío) — siguen la zona horaria de la conexión y continúan aplicándose." },
+  "O horário escolhido usa o fuso do seu navegador. A janela diária de envio desta campanha (se configurada) continua valendo.": { es: "La hora elegida usa la zona horaria de tu navegador. La ventana diaria de envío de esta campaña (si está configurada) continúa aplicándose." },
+  "Escolha uma data e hora no futuro.": { es: "Elige una fecha y hora en el futuro." },
+  "Confirmar agendamento": { es: "Confirmar programación" },
+  "Agendada para": { es: "Programada para" },
+  "Para mudar a data, use Pausar e depois Agendar (Retomar inicia o envio na hora).": { es: "Para cambiar la fecha, usa Pausar y luego Programar (Reanudar inicia el envío de inmediato)." },
 };
 
 /**

@@ -84,6 +84,10 @@ export function routingPgSupabase(pool: pg.Pool) {
       // isso que `neq` sozinho não serve.
       const acervo = /^([a-z_]+->>[a-z_]+)\.is\.null,\1\.neq\.(.+)$/.exec(expression);
       if (acervo) { this.conditions.push([acervo[1]!, "null_or_neq", acervo[2]!]); return this; }
+      // Chat no site: `sent`, ou entregue a partir de uma hora (`lerSaidasNovas`).
+      const entrega =
+        /^status\.eq\.sent,and\(status\.in\.\(delivered,read\),delivered_at\.gte\.(.+)\)$/.exec(expression);
+      if (entrega) { this.conditions.push(["delivered_at", "sent_ou_entregue_desde", entrega[1]!]); return this; }
       const match = /^next_attempt_at.is.null,next_attempt_at.lte.(.+)$/.exec(expression);
       if (!match) throw new Error("unsupported routing OR");
       this.conditions.push(["next_attempt_at", "null_or_lte", match[1]]); return this;
@@ -132,7 +136,9 @@ export function routingPgSupabase(pool: pg.Pool) {
           ? " where " +
             this.conditions
               .map(([k, op, v]) =>
-                op === "null_or_lte" ? `(${field(k)} is null or ${field(k)}<=${param(v)})` : op === "null_or_neq"
+                op === "sent_ou_entregue_desde"
+                  ? `(status='sent' or (status in ('delivered','read') and ${field(k)}>=${param(v)}))`
+                  : op === "null_or_lte" ? `(${field(k)} is null or ${field(k)}<=${param(v)})` : op === "null_or_neq"
                   ? `(${field(k)} is null or ${field(k)}<>${param(v)})`
                   : op === "is_not_null"
                   ? `${field(k)} is not null`
