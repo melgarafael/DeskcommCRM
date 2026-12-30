@@ -281,7 +281,12 @@ export function createMcpServer(
     desklabsGetManifest(SERVER_NAME, auth, () => ferramentas),
     desklabsGetReceipt as unknown as McpToolDefinition,
     ...allTools,
-  ].filter((t) => !deModuloDesligado(t.name, modulosLigados) && !deCapacidadeDesligada(t.name, capacidadesLigadas));
+  ].filter(
+    (t) =>
+      !deModuloDesligado(t.name, modulosLigados) &&
+      !deCapacidadeDesligada(t.name, capacidadesLigadas) &&
+      !catalogEntry(t.name)?.apenasNoTurno,
+  );
 
   for (const tool of ferramentas) {
     // ESTRITO. O `z.object` que o SDK monta da forma crua DESCARTA a chave que

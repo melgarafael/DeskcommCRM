@@ -295,6 +295,24 @@ services:
     # update.sh escolhe `always` para ela (`politica_de_pull_do_waha`, no
     # _common.sh), sem tocar o `.env`.
     pull_policy: ${WAHA_PULL_POLICY:-missing}
+    # O NOWEB do WAHA 2026.11.1 não completa a vinculação por CÓDIGO: manda ao
+    # celular um dos campos num formato que ele recusa, lê o primeiro aviso do
+    # WhatsApp como se fosse a resposta («Invalid buffer») e, se a conexão cai no
+    # meio, passa a tentar entrar com um número que nunca foi vinculado. É o conserto
+    # que o Baileys já aceitou (WhiskeySockets/Baileys#3104, 14/12/2026) e que
+    # nenhuma versão do WAHA traz ainda. Ele se aplica ao ligar, só se o arquivo ainda
+    # não o tiver: quando a imagem nova o trouxer, estas linhas não fazem nada e saem.
+    # Se algo aqui falhar, o WAHA liga como sempre. O QR não passa por aqui.
+    command:
+      - /bin/sh
+      - -c
+      - |
+        d=/app/node_modules/@adiwajshing/baileys/lib/Socket
+        if [ -f "$$d/socket.js" ] && ! grep -q primary_hello "$$d/messages-recv.js"; then
+          sed -i "s/^ *const linkCodeCompanionReg = .*/&\n                if (linkCodeCompanionReg?.attrs.stage !== 'primary_hello') break;/" "$$d/messages-recv.js"
+          sed -i -e "s/content: '0'/content: Buffer.alloc(1)/" -e "s/if (!creds\.me) {/if (!creds.me || (creds.pairingCode \&\& !creds.account \&\& !creds.signalIdentities?.length)) {/" "$$d/socket.js"
+        fi
+        exec /entrypoint.sh
     restart: unless-stopped
     environment:
       # Prefixo sha512: faz o WAHA HASHEAR o X-Api-Key recebido e comparar com este

@@ -36,6 +36,8 @@ export interface EntradaDaJanela {
   pais?: CodigoDePais;
   /** A folha personalizada JÁ validada (`folhaDaJanela`). Nunca o texto cru da configuração. */
   folha?: string | null;
+  /** A chave pública do Turnstile. Ausente ou nula: verificação humana desligada. */
+  chaveDaVerificacao?: string | null;
 }
 
 export interface JanelaMontada {
@@ -89,7 +91,10 @@ function politicaProvedora(url: string | null): string | null {
   return url !== null && POLITICA_HTTP.test(url) ? url : null;
 }
 
-function montarCsp(origens: string[]): string {
+/** De onde o desafio da verificação humana carrega. Só entra na CSP com ela ligada. */
+const ORIGEM_DO_DESAFIO = "https://challenges.cloudflare.com";
+
+function montarCsp(origens: string[], comVerificacao: boolean): string {
   const ancestrais = origens.length > 0 ? origens.join(" ") : "'none'";
   return [
     `frame-ancestors ${ancestrais}`,
@@ -100,7 +105,8 @@ function montarCsp(origens: string[]): string {
     "connect-src 'self'",
     "img-src 'self' https: data:",
     "style-src 'self' 'unsafe-inline'",
-    "script-src 'self'",
+    comVerificacao ? `script-src 'self' ${ORIGEM_DO_DESAFIO}` : "script-src 'self'",
+    ...(comVerificacao ? [`frame-src ${ORIGEM_DO_DESAFIO}`] : []),
   ].join("; ");
 }
 
@@ -122,6 +128,14 @@ html, body { margin: 0; height: 100%; background: var(--fundo); color: var(--tex
 .msg-atendente { background: var(--balao); color: var(--balao-texto); }
 .msg-hora, .msg-estado { font-size: .7rem; }
 .msg-atendente .msg-hora { color: var(--balao-suave); }
+.msg-link { color: inherit; text-decoration: underline; overflow-wrap: anywhere; }
+.msg-digitando { display: flex; gap: .3rem; align-items: center; min-height: 1.2em; }
+.msg-digitando .ponto { width: .4rem; height: .4rem; border-radius: 50%; background: currentColor;
+  opacity: .3; animation: webchat-digitando 1.2s infinite; }
+.msg-digitando .ponto:nth-child(2) { animation-delay: .2s; }
+.msg-digitando .ponto:nth-child(3) { animation-delay: .4s; }
+@keyframes webchat-digitando { 30% { opacity: 1; } 60% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .msg-digitando .ponto { animation: none; opacity: .6; } }
 .msg-falhou { text-decoration: underline; font-weight: 600; }
 .passo { border-top: 1px solid var(--borda); }
 .estado { color: var(--suave); }
@@ -237,6 +251,7 @@ export function montarJanela(entrada: EntradaDaJanela): JanelaMontada {
     autoAbrirSegundos: config.auto_abrir_segundos ?? 0,
     som: config.som ?? false,
     respostasRapidas: config.respostas_rapidas ?? [],
+    chaveDaVerificacao: entrada.chaveDaVerificacao ?? null,
     // O idioma da janela: a etiqueta (hora, `lang`) e as frases do script já traduzidas.
     idioma: tag,
     textos: textosDoScriptDaJanela(idioma),
@@ -273,7 +288,7 @@ ${logo}
 </html>
 `;
 
-  return { html, csp: montarCsp(origens) };
+  return { html, csp: montarCsp(origens, Boolean(entrada.chaveDaVerificacao)) };
 }
 
 /**

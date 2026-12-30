@@ -135,6 +135,10 @@ const ALLOWLIST: Record<string, string> = {
     "`contacts`. O único texto livre é `observacoes`, que trg_hotelaria_redigir_titular " +
     "(migration 9636) apaga ao anonimizar o contato; o vínculo fica, apontando para o contato " +
     "já anonimizado, e apagar o contato o zera (on delete set null). Provado em hotelaria-modulo.test.ts.",
+  "trabalhadores.trabalhadores_equipe":
+    "`nome` é o que a empresa dá ao trabalhador de IA (ex.: \"Ana, analista\"), não o de uma " +
+    "pessoa: a tabela não tem contato, telefone nem texto sobre cliente. É o nome da coluna que " +
+    "derruba a régua, não o dado.",
   "ouvidoria.ouvidoria_manifestacoes":
     "Decisão escrita no catálogo LGPD (#3611, fatia 1): a manifestação é o " +
     "documento da ouvidoria que a empresa tem de responder, e redigir o texto " +

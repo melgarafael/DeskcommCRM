@@ -106,12 +106,13 @@ vi.mock("@/lib/mcp/guia", async (importOriginal) => {
 const { createMcpServer } = await import("@/lib/mcp/server");
 const { allTools } = await import("@/lib/mcp/tools");
 const { crmGetGuide } = await import("@/lib/mcp/guia");
+const { catalogEntry } = await import("@/lib/mcp/tools/catalogo");
 /**
- * Tudo o que o servidor de fora publica com argumento estrito: o catálogo e o manual.
- * As duas do Protocolo DeskLabs ficam à parte: o protocolo manda ignorar campo
- * desconhecido (`mcp-protocolo-desklabs.test.ts` confere).
+ * Tudo o que o servidor de fora publica com argumento estrito: o catálogo, menos o que só
+ * existe no turno do agente, e o manual. As duas do Protocolo DeskLabs ficam à parte: o
+ * protocolo manda ignorar campo desconhecido (`mcp-protocolo-desklabs.test.ts` confere).
  */
-const servidas = [...allTools, crmGetGuide as unknown as (typeof allTools)[number]];
+const servidas = [...allTools.filter((t) => !catalogEntry(t.name)?.apenasNoTurno), crmGetGuide as unknown as (typeof allTools)[number]];
 
 const AUTH = {
   organizationId: "00000000-0000-4000-8000-00000000000a",
@@ -189,6 +190,8 @@ describe("servidor MCP público — o catálogo inteiro", () => {
     const publicadas = (await cliente.listTools()).tools.map((t) => t.name).sort();
     expect(publicadas).toEqual([...servidas.map((t) => t.name), "desklabs_get_manifest", "desklabs_get_receipt"].sort());
     expect(publicadas.length).toBeGreaterThan(50);
+    // Cobrar o cliente só existe dentro do atendimento (ADR-0009): de fora, nem aparece.
+    expect(allTools.map((t) => t.name).filter((n) => !publicadas.includes(n))).toEqual(["crm_solicitar_pagamento"]);
     expect(servidas.filter((t) => INVENTADO in t.inputSchema)).toEqual([]);
   });
 

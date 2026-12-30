@@ -25,6 +25,9 @@ const activeOrgRef: { current: ActiveOrg | null } = { current: null };
 /** `undefined` = listagem ainda carregando (ou que falhou) — não é "zero canais". */
 const canaisRef: { current: ChannelSession[] | undefined } = { current: [] };
 
+vi.mock("@/hooks/inbox/useMinhasNaoLidas", () => ({
+  useMinhasNaoLidas: () => ({ data: 0 }),
+}));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
   useAuth: () => ({ activeOrg: activeOrgRef.current }),
 }));

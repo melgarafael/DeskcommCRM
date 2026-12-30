@@ -31,6 +31,7 @@ import { expect, test } from "./helpers/test";
 
 import { esperarCacheCurtoVencer, esperarEscritaDeFora } from "./helpers/cache-curto";
 import { lerCreds, loginComoAdmin } from "./helpers/login-admin";
+import { abrirPainelDeFiltros } from "./helpers/painel-de-filtros";
 
 const CAMPO_DE_BUSCA = "Buscar conversas";
 
@@ -251,6 +252,7 @@ test("número e Não lidos sobrevivem à recarga e permanecem na sua organizaç�
       await expect(page.getByTestId(`tenant-switcher-item-${canais[1]!.org}`)).toHaveCount(0);
     });
     await trocar(canais[0]!.org);
+    await abrirPainelDeFiltros(page);
     await numero.click();
     await page.getByRole("option", { name: canais[0]!.nome, exact: true }).click();
     await naoLidos.click();
@@ -260,8 +262,12 @@ test("número e Não lidos sobrevivem à recarga e permanecem na sua organizaç�
     await expect(naoLidos).toHaveAttribute("aria-pressed", "true");
 
     await trocar(canais[1]!.org);
-    await expect(numero).toHaveText("Todos os números");
+    // «Não lidos» desligado PRIMEIRO: é ele que prova que a tela já é a da outra
+    // organização. Antes disso o painel aberto ainda é o da anterior. Sem filtro
+    // lembrado, o da nova nasce fechado e o seletor só existe depois de abri-lo.
     await expect(naoLidos).toHaveAttribute("aria-pressed", "false");
+    await abrirPainelDeFiltros(page);
+    await expect(numero).toHaveText("Todos os números");
     await numero.click();
     await page.getByRole("option", { name: canais[1]!.nome, exact: true }).click();
     await trocar(canais[0]!.org);
@@ -279,6 +285,7 @@ test("número e Não lidos sobrevivem à recarga e permanecem na sua organizaç�
     await page.screenshot({ path: "evidence/antigos-core-3402/numero-removido.png" });
     await page.getByRole("button", { name: "Limpar filtros", exact: true }).click();
     await page.reload();
+    await abrirPainelDeFiltros(page);
     await expect(numero).toHaveText("Todos os números");
     await trocar(canais[0]!.org);
     await expect(numero).toHaveText(canais[0]!.nome);
@@ -294,6 +301,7 @@ test("número e Não lidos sobrevivem à recarga e permanecem na sua organizaç�
     await expect(naoLidos).toHaveAttribute("aria-pressed", "false");
     await naoLidos.click();
     await expect(naoLidos).toHaveAttribute("aria-pressed", "true");
+    await abrirPainelDeFiltros(page);
     await numero.click();
     await page.getByRole("option", { name: canais[0]!.nome, exact: true }).click();
     await expect(numero).toHaveText(canais[0]!.nome);

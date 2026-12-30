@@ -74,6 +74,7 @@ import {
   nomeDeArquivoSeguro,
   nomeDoDocumentoParaEnvio,
 } from "@/lib/messaging/media/nome-para-envio";
+import { CHAVE_DA_COBRANCA, semLinkNemCodigo } from "@/lib/messaging/ponteiro-da-cobranca";
 import { semChavesDaDerivacao } from "@/lib/messaging/media/leitura-adiada";
 import { pedeTranscricaoDoAudioEnviado } from "@/lib/messaging/media/derivable";
 import {
@@ -591,9 +592,12 @@ export function previewFrom(input: {
   media_url?: string;
   media_storage_path?: string;
   type?: string;
+  /** Da cobrança: a prévia chega a modelos sem o ponteiro da mensagem, então nasce sem o link. */
+  cobrancaId?: string;
 }): string {
   if (!input.body && !input.media_url && !input.media_storage_path) return "";
-  return previaDaMensagem(input.body ?? null, input.type ?? "media");
+  const body = input.body ? semLinkNemCodigo(input.body, { [CHAVE_DA_COBRANCA]: input.cobrancaId }) : null;
+  return previaDaMensagem(body, input.type ?? "media");
 }
 
 const SEGUNDOS_DA_URL_ASSINADA = 600;
@@ -1486,6 +1490,8 @@ export async function sendMessageHandler(
     // `input.sem_assinatura` com ator humano. Forjada no `metadata`, faria a
     // edição e os reenvios pularem a assinatura de uma mensagem que saiu assinada.
     [CHAVE_SEM_ASSINATURA]: _semAssinaturaDoCliente,
+    // O ponteiro da cobrança é do SERVIDOR: `ctx.cobrancaId`, posto pelo serviço de pagamentos.
+    [CHAVE_DA_COBRANCA]: _cobrancaDoCliente,
     ...metadataDeEntrada
   } = input.metadata ?? {};
   // O nome que a PESSOA deu ao arquivo (#4457). O caminho no bucket nasce
@@ -1590,6 +1596,7 @@ export async function sendMessageHandler(
       // O MESMO formato da menção recebida (`lib/messaging/mencoes-de-grupo.ts`):
       // a bolha resolve as duas pela mesma função, sem caminho novo (#5879).
       ...(mencoesDoEnvio.length > 0 ? { [CHAVE_DAS_MENCOES]: mencoesDoEnvio } : {}),
+      ...(ctx.cobrancaId ? { [CHAVE_DA_COBRANCA]: ctx.cobrancaId } : {}),
       ...(botoesDoModeloEnviado.length > 0 ? { [CHAVE_DOS_BOTOES_DO_MODELO]: botoesDoModeloEnviado } : {}),
       // Os dois nomes viajam GRAVADOS porque o balão não faz join: "Fulano ·
       // via {token}" é desenhado da própria linha. Vêm DEPOIS de
@@ -2133,8 +2140,8 @@ export async function sendMessageHandler(
       // dele que vem a rede de segurança contra a corrida entre a limpeza e
       // este UPDATE.
       //
-      // No NOWEB nada muda: a resposta de envio já é a cauda (`3EB0…`) e a
-      // regra canônica a devolve intacta. No WEBJS ela vem como `_serialized`
+      // No NOWEB a resposta pode ser só a cauda (`3EB0…`). Em grupo, o canal
+      // precisa do destino para reconstruir o id do eco. No WEBJS ela vem como `_serialized`
       // (`true_<chat>_3EB0…`); gravada aqui, nunca colidia com a cauda do eco,
       // o `23505` não disparava e o eco que entrava nesse intervalo nascia como
       // segunda linha com a mesma frase (#196).
@@ -2148,7 +2155,7 @@ export async function sendMessageHandler(
       // Canais que não implementam o método (id simétrico) gravam exatamente o
       // que o envio devolveu.
       const idCanonico =
-        externalId !== null ? (adapter.canonicalExternalId?.(externalId) ?? externalId) : null;
+        externalId !== null ? (adapter.canonicalExternalId?.(externalId, chatId) ?? externalId) : null;
       const marcarEnviada = (comId: boolean) =>
         supabase
           .from("messages")
@@ -2447,6 +2454,7 @@ export async function sendMessageHandler(
       media_url: input.media_url,
       media_storage_path: input.media_storage_path,
       type: input.type,
+      cobrancaId: ctx.cobrancaId,
     }),
     // Resposta humana/CRM zera pendências — espelha fn_mark_conversation_message
     // outbound, que o envio pelo CRM não chama (só atualiza colunas à mão).

@@ -1,6 +1,6 @@
 # Canal de recados: arquitetura visual
 
-Status: desenho final, implementado; o canal sai **dormente** (sem chave embutida, nada aparece). O que a implementação fez diferente está no fim da seção 13. Onde, quando e com que forma os recados aparecem, e como se desligam.
+Status: desenho final, implementado; o canal saiu dormente na versão 1.173.0 e passou a aparecer na versão que trouxe as chaves do mantenedor. O que a implementação fez diferente está no fim da seção 13. Onde, quando e com que forma os recados aparecem, e como se desligam.
 
 - **Forma:** `prototipo.html`, nesta pasta, é a referência de posição, tamanho, hierarquia e comportamento. Abra no navegador; a barra escura tracejada do topo troca cenário, tema e tamanho de tela e **não** faz parte do desenho.
 - **Texto e regra:** se o protótipo e este documento divergirem numa frase ou numa regra, **vale este documento**.

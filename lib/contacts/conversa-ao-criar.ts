@@ -11,7 +11,7 @@
  *
  * A RESPOSTA, agora única e escrita:
  *
- *   - ficha criada À MÃO abre a conversa (porta `manual`);
+ *   - ficha criada À MÃO com telefone só abre conversa em canal que disca (porta `manual`);
  *   - planilha importada NÃO abre, de propósito (porta `importacao_csv`);
  *   - contato da PROSPECÇÃO não abre por aqui (porta `prospeccao`) — ver abaixo.
  *
@@ -32,7 +32,7 @@
  * Um arquivo traz até 500 contatos (`CSV_MAX_DATA_ROWS`, `lib/contacts/csv.ts`).
  * Abrir conversa para todos custaria, POR CONTATO:
  *
- *   1. `sessaoProntaParaEnvio` — de 1 a 2 SELECT em `channel_sessions`;
+ *   1. `escolherSessaoParaEnvio` — de 1 a 2 SELECT em `channel_sessions`;
  *   2. `ensureConversation` → RPC `fn_service_begin` — advisory lock
  *      (`fn_service_lock`), SELECT em `contacts`, SELECT … FOR NO KEY UPDATE em
  *      `conversations`, SELECT em `channel_sessions` e, quando não existe
@@ -86,7 +86,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { ensureConversation, sessaoProntaParaEnvio } from "@/lib/automation/start-conversation";
+import { ensureConversation, escolherSessaoParaEnvio } from "@/lib/automation/start-conversation";
 import { mensagemDoErro } from "@/lib/atendimento/erro-de-canal";
 import { numeroTemWhatsappNaSessao, type VereditoDoNumero } from "@/lib/contacts/numero-tem-whatsapp";
 import { logger } from "@/lib/logger";
@@ -95,13 +95,14 @@ import { logger } from "@/lib/logger";
  * As portas que criam contato, e só elas.
  *
  * `manual` é a criação de UMA ficha por vez — o `POST /api/v1/contacts`.
+ * `manual_com_escolha` salva a ficha e deixa a conversa para o canal escolhido.
  * `prospeccao` é a mesma criação unitária chamada pela prospecção, que abre a
  * conversa no canal da campanha por conta própria. O MCP não passa por aqui:
  * abre conversa por `openSharedContactConversation`, com a sessão escolhida por
  * quem chama. `importacao_csv` é a planilha, que é o único caminho em que
  * "abrir conversa" acontece centenas de vezes de uma vez.
  */
-export type PortaDaCriacao = "manual" | "importacao_csv" | "prospeccao";
+export type PortaDaCriacao = "manual" | "manual_com_escolha" | "importacao_csv" | "prospeccao";
 
 /**
  * A REGRA. Uma linha por porta — mudar o comportamento é mudar aqui, e as duas
@@ -109,6 +110,7 @@ export type PortaDaCriacao = "manual" | "importacao_csv" | "prospeccao";
  */
 const ABRE_CONVERSA: Readonly<Record<PortaDaCriacao, boolean>> = {
   manual: true,
+  manual_com_escolha: false,
   importacao_csv: false,
   prospeccao: false,
 };
@@ -161,14 +163,13 @@ export async function abrirConversaDoContatoNovo(
   const telefone = contato.phoneNumber;
 
   try {
-    // `preferirTelefone` porque o gatilho desta porta é o telefone: sem a
-    // preferência, a sessão mais antiga da organização decide, e numa org que
-    // pareou Instagram antes do WhatsApp a conversa nasceria no canal que não
-    // alcança o número.
-    const sessionId = await sessaoProntaParaEnvio(supabase, contato.organizationId, {
+    // A preferência sozinha ainda pode devolver uma rede social. Uma ficha
+    // nova não tem conversa anterior por onde a pessoa já escreveu (#7064).
+    const escolha = await escolherSessaoParaEnvio(supabase, contato.organizationId, {
       preferirTelefone: true,
     });
-    if (!sessionId) return { aberta: false, motivo: "sem_sessao" };
+    if (!escolha.id || !escolha.atendeuOPedido) return { aberta: false, motivo: "sem_sessao" };
+    const sessionId = escolha.id;
     // O número existe no WhatsApp? Antes de criar a conversa, não depois
     // (#5335): `open-with-contact` recusava uma thread que esta porta já tinha
     // aberto. `false` = não abre; `null` = não deu para saber, abre como antes.

@@ -67,18 +67,17 @@ export type DestinoDoAgente =
    * falta uma AÇÃO HUMANA. O espelho o traduz em item de inbox acionável
    * (`perda_sem_motivo` em MIRROR_WARN_ONLY? não — ver lib/agent-engine/edge/crm).
    *
-   * ⚠️ O MOTIVO QUE JÁ ESTÁ NA LINHA NÃO AUTORIZA O AGENTE — e aqui o agente
-   * responde diferente do arrasto e do lote, de propósito. Os dois humanos
-   * passam `motivoAtual` a `decideMotivoDaPerda`; o agente não passa. Medido no
-   * schema, e não suposto: o agente só trabalha negócio ABERTO
-   * (`resolveActiveLeadForContact`) e só existe UMA etapa de perda por funil
+   * ⚠️ O MOTIVO QUE JÁ ESTÁ NA LINHA NÃO AUTORIZA O AGENTE. O arrasto e o lote
+   * passam `motivoAtual` e `statusAtual` a `decideMotivoDaPerda`, que ignora o
+   * motivo de quem não está perdido; o agente nem passa, porque só alcança
+   * negócio ABERTO (`resolveActiveLeadForContact`). Medido no schema, e não
+   * suposto: só existe UMA etapa de perda por funil
    * (`uniq_crm_stages_pipeline_lost`). Então o único negócio com motivo gravado
    * que ele pode levar à etapa de perda é o REABERTO — `fn_crm_lead_close_on_stage`
    * devolve `status = 'open'` e não limpa `lost_reason`. Mover esse card fecharia
    * a perda NOVA com a causa da perda ANTERIOR: "preço", gravado meses atrás, sem
    * ninguém ter afirmado nada sobre esta. É a causa inventada do parágrafo de
-   * cima, entrando pela porta do dado velho. Quem arrasta vê o card e decide; o
-   * agente não vê o que mudou desde a primeira perda.
+   * cima, entrando pela porta do dado velho.
    *
    * ⚠️ `stageName` entra AQUI e não só no sucesso (issue #3148): o aviso da
    * Central precisa nomear a etapa do FUNIL do dono ("Perdido"), e este é o ponto
@@ -109,9 +108,9 @@ export function resolveDestinoDoAgente(
   if (!alvo) return { move: false, motivo: "sem_mapeamento", passo };
   if (alvo.id === estagioAtualId) return { move: false, motivo: "ja_esta_la", passo };
   // A decisão é a MESMA função do arrasto e do lote (issue #917) — sem motivo e
-  // SEM `motivoAtual`: o agente não manda motivo, e o que está na linha é o da
-  // perda anterior de um negócio reaberto (ver `perda_sem_motivo` acima).
-  const veredito = decideMotivoDaPerda({ etapaDeDestino: alvo });
+  // SEM `motivoAtual`: o agente não manda motivo, só alcança negócio aberto, e o
+  // que está na linha é o da perda anterior (ver `perda_sem_motivo` acima).
+  const veredito = decideMotivoDaPerda({ etapaDeDestino: alvo, statusAtual: "open" });
   // O NOME viaja com a recusa (issue #3148): o aviso da Central diz ao dono a
   // etapa do FUNIL dele, não o passo interno que o agente usou para chegar aqui.
   if (!veredito.ok) return { move: false, motivo: "perda_sem_motivo", passo, stageName: alvo.name };
