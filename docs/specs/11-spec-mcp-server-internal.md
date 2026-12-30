@@ -315,7 +315,7 @@ As etapas não vêm aqui: saem de `crm_list_stages`. A forma que vale é a do `m
 `crm_create_lead` chamados pelo agente de IA recusam, em `custom_fields`, a chave que o funil
 não declara (`lib/mcp/conferencia-de-campos.ts`).
 
-### 3.2 Write tools (mutations, role >= manager)
+### 3.2 Write tools (mutations, role >= agent)
 
 #### `crm_send_whatsapp_message`
 **Maps to**: `POST /api/v1/messages` (envio outbound) — handler já existente
