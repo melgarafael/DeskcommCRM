@@ -175,6 +175,32 @@ describe("ContactsTable — atalho de edição na linha (issue #2715)", () => {
 // de sempre (nenhuma caixa nasce sozinha); COM elas, cada linha ganha caixa e a
 // cabeça marca todos os visíveis de uma vez. A barra de ações em lote mora no
 // cliente da página e tem teste próprio — aqui só se mede a seleção.
+describe("ContactsTable — a lixeira segue o papel (issue #7390)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    papelAtivo = "agent";
+  });
+  afterEach(() => cleanup());
+
+  it("o visualizador não vê a lixeira de excluir contato", () => {
+    papelAtivo = "viewer";
+    renderTabela();
+    // Controle de vacuidade: a linha renderizou (o lápis também some para o
+    // visualizador desde a #7424, então não serve mais de controle).
+    expect(screen.getByText("Web Speed")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Excluir contato/ })).toBeNull();
+  });
+
+  it("quem o servidor deixa excluir continua vendo a lixeira", () => {
+    for (const papel of ["agent", "manager", "admin"] as const) {
+      papelAtivo = papel;
+      renderTabela();
+      expect(screen.getByRole("button", { name: "Excluir contato Web Speed" })).toBeInTheDocument();
+      cleanup();
+    }
+  });
+});
+
 describe("ContactsTable — seleção múltipla (#2484, F3)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
