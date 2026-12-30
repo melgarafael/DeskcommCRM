@@ -27,9 +27,11 @@
  * Se as duas divergirem, quem manda é o banco: a rota recusa a mais, nunca a
  * menos.
  *
- * ⚠️ CADA PESSOA TEM UM SETOR SÓ. A PK de `attendant_sector_members` é
- * `(organization_id, user_id)` — não existe "estar em dois setores". Por isso a
- * comparação é de UM id, e quem não tem setor nenhum fica de fora.
+ * ⚠️ UMA PESSOA PODE ESTAR EM VÁRIOS SETORES. Desde a migration 9062 a PK de
+ * `attendant_sector_members` é `(organization_id, user_id, sector_id)`, e a rota
+ * grava o conjunto inteiro. Por isso a decisão é de INTERSEÇÃO com todos os
+ * setores da pessoa: basta um deles estar na lista escolhida; a recusa só vem
+ * quando nenhum cobre. Quem não tem setor nenhum fica de fora.
  *
  * ⚠️ A OPÇÃO GOVERNA AGENDA **E TAREFAS**, como sempre governou (as policies das
  * duas tabelas leem a mesma função). O modo por setor vale para as duas, e
@@ -98,6 +100,9 @@ export function regraDaOrganizacao(settings: unknown): RegraDosColegasNaAgenda {
  * O setor de quem pede, quando a resposta vem do banco
  * (`fn_regra_dos_colegas_na_agenda` devolve `setor`). `null` = sem setor, e sem
  * setor ninguém entra no modo `setores`.
+ *
+ * Mantido para quem ainda lê o contrato escalar; a decisão por setor usa
+ * `setoresDoAtorNaRegra`, que enxerga todos os vínculos da pessoa (#6434).
  */
 export function setorDoAtorNaRegra(valor: unknown): string | null {
   const setor = objeto(valor)?.setor;
@@ -105,18 +110,54 @@ export function setorDoAtorNaRegra(valor: unknown): string | null {
 }
 
 /**
- * A DECISÃO, sem I/O: esta pessoa, com este setor, mexe na agenda dos colegas?
+ * TODOS os setores de quem pede, quando a resposta vem do banco.
  *
- * `setorDoAtor` só importa no modo `setores`; nos outros dois ele é ignorado de
+ * O contrato novo traz `setores_do_ator` (array). O escalar `setor` continua
+ * aceito como lista de um só, para o banco que ainda não agrega — e quem chama
+ * a rota completa a lista pela tabela de vínculos quando o array não vem.
+ */
+export function setoresDoAtorNaRegra(valor: unknown): string[] {
+  const o = objeto(valor);
+  if (!o) return [];
+  if (Array.isArray(o.setores_do_ator)) return setoresDoJson(o.setores_do_ator);
+  const setor = setorDoAtorNaRegra(valor);
+  return setor ? [setor] : [];
+}
+
+/**
+ * A resposta do banco já traz a lista agregada (`setores_do_ator`)?
+ *
+ * `setor` sozinho não serve para decidir: desde a 9062 uma pessoa tem N linhas
+ * em `attendant_sector_members`, e o escalar antigo é só a primeira que o
+ * Postgres devolveu. Sem o array, a rota precisa ler o conjunto inteiro.
+ */
+export function regraTrazSetoresAgregados(valor: unknown): boolean {
+  return Array.isArray(objeto(valor)?.setores_do_ator);
+}
+
+/**
+ * A DECISÃO, sem I/O: esta pessoa, com estes setores, mexe na agenda dos
+ * colegas?
+ *
+ * No modo `setores` a resposta é de INTERSEÇÃO: passa quando ALGUM setor da
+ * pessoa está na lista escolhida, e recusa só quando nenhum cobre. A ordem das
+ * linhas não muda nada. Nos outros dois modos os setores são ignorados de
  * propósito (quem não tem setor continua com o comportamento de sempre em
  * `todos`, e continua recusado em `ninguem`).
+ *
+ * Aceita o escalar antigo (`string`) além da lista, para não quebrar quem já
+ * chamava a régua pura com um setor só.
  */
 export function liberaAgendaDosColegas(
   regra: RegraDosColegasNaAgenda,
-  setorDoAtor: string | null,
+  setoresDoAtor: string | readonly string[] | null,
 ): boolean {
   if (regra.modo === "todos") return true;
   if (regra.modo === "ninguem") return false;
-  if (!setorDoAtor) return false;
-  return regra.setores.includes(setorDoAtor);
+  const lista = !setoresDoAtor
+    ? []
+    : typeof setoresDoAtor === "string"
+      ? [setoresDoAtor]
+      : [...setoresDoAtor];
+  return lista.some((setor) => regra.setores.includes(setor.trim()));
 }

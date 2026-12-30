@@ -65,6 +65,22 @@ export class LlmTetoDoAtendimentoError extends LlmBudgetExceededError {
 }
 
 /**
+ * Modelo fora do plano da empresa com a chave da INSTALAÇÃO: a chamada é recusada antes de sair
+ * byte (`lib/ai/modelos-do-plano/regra.ts`, `modeloDoPlanoNaExecucao`).
+ *
+ * Herda do orçamento pelo ENCANAMENTO: `terminal` (a fila cancela em vez de repetir) e a escolta
+ * de handoff do turno. Os TEXTOS não são os do orçamento: cada superfície que escreve frase casa
+ * esta classe ANTES da do pai, porque "suba o limite" não resolve nada aqui.
+ */
+export class LlmModeloForaDoPlanoError extends LlmBudgetExceededError {
+  constructor() {
+    super(
+      'o modelo escolhido não está incluído no plano desta empresa, e fora do plano um modelo só roda com a chave da própria empresa — escolha um modelo incluído em Agente de IA › Provedores, cadastre e valide a chave da empresa em IA › Credenciais, ou peça a quem administra o servidor para liberar o modelo no plano dela',
+    );
+  }
+}
+
+/**
  * Endereço próprio escolhido pela ORGANIZAÇÃO + chave da INSTALAÇÃO: a chamada
  * é recusada antes de sair byte (decisão 22-a do dono do produto).
  *
@@ -293,6 +309,10 @@ export function normalizarErroDoProvedor(
   // classificar esta falha" no caso mais bem explicado do produto.
   if (err instanceof LlmTetoDoAtendimentoError) {
     return { error_code: 'limite_por_atendimento', error_message: redigirMensagem(bruto), http_status: null };
+  }
+  // Antes do pai: herda dele o encanamento, não a frase.
+  if (err instanceof LlmModeloForaDoPlanoError) {
+    return { error_code: 'modelo_fora_do_plano', error_message: redigirMensagem(bruto), http_status: null };
   }
   if (err instanceof LlmBudgetExceededError) {
     return { error_code: 'orcamento_esgotado', error_message: redigirMensagem(bruto), http_status: null };

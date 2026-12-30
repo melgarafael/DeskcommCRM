@@ -98,6 +98,7 @@ import {
   LlmAssinaturaSemReservaError,
   gastoDoAtendimento,
   LlmBudgetExceededError,
+  LlmModeloForaDoPlanoError,
   runModelCall,
   tool,
   type LlmEdgeConfig,
@@ -1253,6 +1254,21 @@ export const RESUMO_DO_HANDOFF_POR_ORCAMENTO =
 /** Título do item da Central que este handoff abre — rótulo visível, logo constante. */
 export const TITULO_DO_HANDOFF_POR_ORCAMENTO = 'Teto de gasto com IA atingido — assumir a conversa';
 
+/** Título do item da Central quando o modelo fora do plano é recusado com a chave da instalação. */
+export const TITULO_DO_HANDOFF_POR_MODELO_FORA_DO_PLANO =
+  'Modelo de IA fora do plano desta empresa — assumir a conversa';
+
+/**
+ * A primeira frase de quem assume. Não pode dizer que o teto de gasto estourou (não estourou) nem
+ * que o cliente pediu uma pessoa: o que parou foi o MODELO, e a saída é outra.
+ */
+export const RESUMO_DO_HANDOFF_POR_MODELO_FORA_DO_PLANO =
+  'A IA parou de responder porque o modelo escolhido não está incluído no plano desta empresa, ' +
+  'e fora do plano um modelo só roda com a chave da própria empresa — o lead NÃO pediu ' +
+  'atendimento humano. Assuma a conversa; para devolvê-la ao atendimento automático, escolha ' +
+  'um modelo incluído em Agente de IA › Provedores (ou cadastre e valide a chave da empresa em ' +
+  'IA › Credenciais) e use "Devolver ao automático" no cabeçalho da conversa.';
+
 /** Título do item da Central do teto do visitante anônimo (Spec 36, F4): ninguém pediu uma pessoa. */
 export const TITULO_DO_HANDOFF_POR_TETO_DO_ANONIMO =
   'Visitante do chat no site chegou ao limite da IA — assumir a conversa';
@@ -1442,17 +1458,30 @@ export async function comHandoffSeOrcamentoAcabar<T>(
   } catch (err) {
     if (!(err instanceof LlmBudgetExceededError)) throw err;
     const doAtendimento = err instanceof LlmTetoDoAtendimentoError;
+    // O modelo fora do plano herda o encanamento do orçamento, não a frase.
+    const foraDoPlano = err instanceof LlmModeloForaDoPlanoError;
     const { avisado } = await abrirHandoffDaIa(ctx, {
       reason: HANDOFF_REASON_ORCAMENTO,
-      titulo: doAtendimento ? TITULO_DO_HANDOFF_POR_CUSTO : TITULO_DO_HANDOFF_POR_ORCAMENTO,
-      resumo: doAtendimento ? RESUMO_DO_HANDOFF_POR_CUSTO : RESUMO_DO_HANDOFF_POR_ORCAMENTO,
+      titulo: doAtendimento
+        ? TITULO_DO_HANDOFF_POR_CUSTO
+        : foraDoPlano
+          ? TITULO_DO_HANDOFF_POR_MODELO_FORA_DO_PLANO
+          : TITULO_DO_HANDOFF_POR_ORCAMENTO,
+      resumo: doAtendimento
+        ? RESUMO_DO_HANDOFF_POR_CUSTO
+        : foraDoPlano
+          ? RESUMO_DO_HANDOFF_POR_MODELO_FORA_DO_PLANO
+          : RESUMO_DO_HANDOFF_POR_ORCAMENTO,
       origem: 'teto_de_gasto',
       motivoCodigo: 'orcamento_de_ia',
       motivoDoAviso: 'orcamento_de_ia',
     });
-    ctx.log.warn('turno interrompido pelo teto de gasto — conversa devolvida à fila humana', {
-      lead_avisado: avisado,
-    });
+    ctx.log.warn(
+      foraDoPlano
+        ? 'turno interrompido: modelo fora do plano com a chave da instalação — conversa devolvida à fila humana'
+        : 'turno interrompido pelo teto de gasto — conversa devolvida à fila humana',
+      { lead_avisado: avisado },
+    );
     throw err;
   }
 }
