@@ -51,55 +51,60 @@ const PLANO = {
   trial_dias: 14,
 };
 
+// A apresentação vende contas: só a instalação com a Cobrança ligada e algum plano
+// oferecido ao cliente a mostra. As outras ficam com a página simples — numa clínica,
+// por exemplo, quem abre o endereço é paciente, não comprador do CRM.
+const TITULO_DA_APRESENTACAO = "Do primeiro oi à venda fechada, sem trocar de sistema";
+
+const INSTALACOES = [
+  { caso: "página simples", planos: [] },
+  { caso: "apresentação", planos: [PLANO] },
+];
+
 describe("/ — a página inicial pública", () => {
   // A verificação de um app que pede dados de conta Google abre o endereço
   // principal SEM entrar. Antes, `/` era só um redirect para o painel e o
   // revisor caía no login.
-  it("sem sessão: mostra o nome da marca, o que o produto faz e os links legais", async () => {
+  it.each(INSTALACOES)(
+    "sem sessão ($caso): mostra o nome da marca, o que o produto faz e os links legais",
+    async ({ planos }) => {
+      cena.planos = planos;
+      await montar();
+
+      // O nome escrito no topo, e não só dentro de uma imagem de logo.
+      expect(within(screen.getByRole("banner")).getByText("Marca da Revenda")).toBeInTheDocument();
+      expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+      expect(screen.getByText(/^O Marca da Revenda reúne em um só lugar/)).toBeInTheDocument();
+
+      const politica = screen
+        .getAllByRole("link", { name: "Política de Privacidade" })
+        .map((a) => a.getAttribute("href"));
+      expect(politica).toContain("/legal/privacy");
+      expect(politica).toContain("/legal/privacy#dados-do-google");
+      expect(screen.getByRole("link", { name: "Termos de Uso" })).toHaveAttribute(
+        "href",
+        "/legal/terms",
+      );
+      expect(screen.getByRole("link", { name: "Entrar" })).toHaveAttribute("href", "/login");
+    },
+  );
+
+  // `lerCadastroNaTela` devolve lista vazia com a cobrança desligada.
+  it("sem plano oferecido: página simples, sem apresentação e sem criar conta", async () => {
     await montar();
-
-    // O nome escrito no topo, e não só dentro de uma imagem de logo.
-    expect(within(screen.getByRole("banner")).getByText("Marca da Revenda")).toBeInTheDocument();
-    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
-    expect(screen.getByText(/^O Marca da Revenda reúne em um só lugar/)).toBeInTheDocument();
-
-    const politica = screen
-      .getAllByRole("link", { name: "Política de Privacidade" })
-      .map((a) => a.getAttribute("href"));
-    expect(politica).toContain("/legal/privacy");
-    expect(screen.getByRole("link", { name: "Termos de Uso" })).toHaveAttribute(
-      "href",
-      "/legal/terms",
-    );
-    expect(screen.getByRole("link", { name: "Entrar" })).toHaveAttribute("href", "/login");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Marca da Revenda");
+    expect(screen.queryByRole("heading", { name: TITULO_DA_APRESENTACAO })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Planos" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Criar conta" })).toBeNull();
   });
 
-  it("o nome vem da marca resolvida, não de texto fixo", async () => {
+  it("com plano oferecido: apresenta o produto e oferece criar conta", async () => {
+    cena.planos = [PLANO];
     await montar();
-    expect(document.body.textContent).toContain("Marca da Revenda");
-  });
-
-  it("oferece criar conta quando a instalação aceita cadastro", async () => {
-    await montar();
+    expect(screen.getByRole("heading", { name: TITULO_DA_APRESENTACAO })).toBeInTheDocument();
     const criar = screen.getAllByRole("link", { name: "Criar conta" });
     expect(criar.length).toBeGreaterThan(0);
     for (const link of criar) expect(link).toHaveAttribute("href", "/signup");
-  });
-
-  it("cadastro só por convite: não oferece criar conta, e a entrada continua lá", async () => {
-    cena.modo = "so_convite";
-    await montar();
-    expect(screen.queryByRole("link", { name: "Criar conta" })).toBeNull();
-    for (const entrar of screen.getAllByRole("link", { name: "Entrar" })) {
-      expect(entrar).toHaveAttribute("href", "/login");
-    }
-  });
-
-  // `lerCadastroNaTela` devolve lista vazia com a cobrança desligada.
-  it("sem plano oferecido: não há seção de planos nem link para ela", async () => {
-    await montar();
-    expect(screen.queryByRole("heading", { name: "Planos" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Planos" })).toBeNull();
   });
 
   it("com plano oferecido: mostra o preço e leva ao cadastro com o plano escolhido", async () => {
@@ -114,19 +119,13 @@ describe("/ — a página inicial pública", () => {
     );
   });
 
-  it("cadastro só por convite: não anuncia plano que ninguém consegue contratar", async () => {
+  it("cadastro só por convite: ninguém consegue contratar, então fica a página simples", async () => {
     cena.modo = "so_convite";
     cena.planos = [PLANO];
     await montar();
+    expect(screen.queryByRole("heading", { name: TITULO_DA_APRESENTACAO })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Planos" })).toBeNull();
-  });
-
-  it("explica o uso dos dados do Google e aponta a seção da política", async () => {
-    await montar();
-    const links = screen
-      .getAllByRole("link", { name: "Política de Privacidade" })
-      .map((a) => a.getAttribute("href"));
-    expect(links).toContain("/legal/privacy#dados-do-google");
+    expect(screen.queryByRole("link", { name: "Criar conta" })).toBeNull();
   });
 
   it("com sessão: segue direto para o painel, como sempre foi", async () => {

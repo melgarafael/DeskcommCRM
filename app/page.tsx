@@ -32,8 +32,8 @@ import { cn } from "@/lib/utils";
  * termos — sem pedir login. A verificação de um app que pede dados de conta
  * Google exige exatamente isso: o revisor abre o endereço principal sem entrar e
  * precisa ver o nome do produto, o que ele faz e o link da política. Por isso o
- * nome sai ESCRITO no topo mesmo quando há logo, e a seção "Dados do Google"
- * não é enfeite: não a retire.
+ * nome sai ESCRITO no topo mesmo quando há logo, e o texto sobre os dados do
+ * Google não é enfeite: não o retire, em nenhuma das duas versões da página.
  *
  * `/` já é caminho público no `proxy` (`lib/auth/public-paths.ts`), então nada
  * lá muda. O nome vem da marca resolvida (`marcaDaSaida`: banco acima do
@@ -41,12 +41,13 @@ import { cn } from "@/lib/utils";
  * motivo o texto só afirma o que vale em TODA instalação — nada de
  * número de clientes, de depoimento nem de onde o servidor mora.
  *
- * "Criar conta" some quando o cadastro é só por convite: o botão levaria a uma
- * tela que recusa quem chegou por aqui.
- *
- * Os planos só aparecem com a cobrança ligada E algum plano marcado para ser
- * oferecido ao cliente: é a MESMA leitura do cadastro (`lerCadastroNaTela`), para
- * a página nunca anunciar um plano que o `/signup` não oferece.
+ * São duas versões. A APRESENTAÇÃO (cenas, planos, "Criar conta") vende contas,
+ * e por isso só aparece na instalação que as vende: cobrança ligada, algum plano
+ * marcado para ser oferecido ao cliente e cadastro que não seja só por convite. É
+ * a MESMA leitura do cadastro (`lerCadastroNaTela`), para a página nunca anunciar
+ * um plano que o `/signup` não oferece. Nas demais fica a `PaginaSimples`: numa
+ * instalação de uma empresa só, quem abre o endereço é cliente dela, não
+ * comprador do CRM.
  *
  * `getUser()` e nunca `getSession()`: o redirecionamento só vale para sessão que
  * o servidor de autenticação confirmou.
@@ -74,11 +75,8 @@ export default async function HomePage() {
     lerCadastroNaTela(createAdminClient()),
   ]);
   const t = (texto: string) => traduzir(texto, idioma);
-  const aceitaCadastro = modo !== "so_convite";
-  const planos = aceitaCadastro ? cadastro.oferecidos : [];
-  const destino = aceitaCadastro
-    ? { href: "/signup", rotulo: t("Criar conta") }
-    : { href: "/login", rotulo: t("Entrar") };
+  const planos = modo === "so_convite" ? [] : cadastro.oferecidos;
+  if (planos.length === 0) return <PaginaSimples nome={marca.nome} t={t} />;
 
   // Um fio só: a conversa da Ana. A hora é a ordem da história, e por isso está
   // escrita em cada parada (as mesmas horas da conversa do topo).
@@ -139,11 +137,9 @@ export default async function HomePage() {
             <Button asChild variant="ghost" className="hidden sm:inline-flex">
               <a href="#recursos">{t("Funcionalidades")}</a>
             </Button>
-            {planos.length > 0 ? (
-              <Button asChild variant="ghost" className="hidden sm:inline-flex">
-                <a href="#planos">{t("Planos")}</a>
-              </Button>
-            ) : null}
+            <Button asChild variant="ghost" className="hidden sm:inline-flex">
+              <a href="#planos">{t("Planos")}</a>
+            </Button>
             <Button asChild variant="outline">
               <Link href="/login">{t("Entrar")}</Link>
             </Button>
@@ -169,7 +165,7 @@ export default async function HomePage() {
               </p>
               <div className="mt-6 flex flex-wrap gap-3">
                 <Button asChild size="lg" className={BOTAO_NO_FUNDO_DA_MARCA}>
-                  <Link href={destino.href}>{destino.rotulo}</Link>
+                  <Link href="/signup">{t("Criar conta")}</Link>
                 </Button>
                 <Button asChild size="lg" variant="ghost" className={LINK_NO_FUNDO_DA_MARCA}>
                   <a href="#recursos">{t("Ver o que ele faz")}</a>
@@ -257,55 +253,53 @@ export default async function HomePage() {
           </ol>
         </section>
 
-        {planos.length > 0 ? (
-          <section
-            id="planos"
-            aria-labelledby="titulo-planos"
-            className="scroll-mt-4 border-y border-border bg-surface"
-          >
-            <div className="mx-auto w-full max-w-6xl px-4 py-12 sm:px-6 lg:py-20">
-              <h2 id="titulo-planos" className="text-2xl font-bold tracking-tight sm:text-3xl">
-                {t("Planos")}
-              </h2>
-              <ul className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {planos.map((plano) => (
-                  <li
-                    key={plano.id}
-                    className="flex min-w-0 flex-col rounded-lg border border-border bg-background p-6"
+        <section
+          id="planos"
+          aria-labelledby="titulo-planos"
+          className="scroll-mt-4 border-y border-border bg-surface"
+        >
+          <div className="mx-auto w-full max-w-6xl px-4 py-12 sm:px-6 lg:py-20">
+            <h2 id="titulo-planos" className="text-2xl font-bold tracking-tight sm:text-3xl">
+              {t("Planos")}
+            </h2>
+            <ul className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {planos.map((plano) => (
+                <li
+                  key={plano.id}
+                  className="flex min-w-0 flex-col rounded-lg border border-border bg-background p-6"
+                >
+                  <h3 className="font-semibold break-words">{plano.nome}</h3>
+                  <p className="mt-3">
+                    <span className="text-3xl font-bold tracking-tight tabular-nums">
+                      {formatCents(plano.preco_cents, plano.moeda)}
+                    </span>{" "}
+                    <span className="text-text-muted">
+                      / {plano.intervalo === "ano" ? t("ano") : t("mês")}
+                    </span>
+                  </p>
+                  <p className="mt-2 mb-6 text-text-muted">
+                    {plano.trial_dias > 0
+                      ? `${plano.trial_dias} ${t("dias de teste")}`
+                      : t("sem período de teste")}
+                  </p>
+                  <Button
+                    asChild
+                    size="lg"
+                    variant={plano.id === cadastro.padraoId ? "primary" : "outline"}
+                    className="mt-auto"
                   >
-                    <h3 className="font-semibold break-words">{plano.nome}</h3>
-                    <p className="mt-3">
-                      <span className="text-3xl font-bold tracking-tight tabular-nums">
-                        {formatCents(plano.preco_cents, plano.moeda)}
-                      </span>{" "}
-                      <span className="text-text-muted">
-                        / {plano.intervalo === "ano" ? t("ano") : t("mês")}
-                      </span>
-                    </p>
-                    <p className="mt-2 mb-6 text-text-muted">
-                      {plano.trial_dias > 0
-                        ? `${plano.trial_dias} ${t("dias de teste")}`
-                        : t("sem período de teste")}
-                    </p>
-                    <Button
-                      asChild
-                      size="lg"
-                      variant={plano.id === cadastro.padraoId ? "primary" : "outline"}
-                      className="mt-auto"
+                    <Link
+                      href={`/signup?plano=${plano.id}`}
+                      aria-label={`${t("Escolher este plano")}: ${plano.nome}`}
                     >
-                      <Link
-                        href={`/signup?plano=${plano.id}`}
-                        aria-label={`${t("Escolher este plano")}: ${plano.nome}`}
-                      >
-                        {t("Escolher este plano")}
-                      </Link>
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </section>
-        ) : null}
+                      {t("Escolher este plano")}
+                    </Link>
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
 
         <section
           aria-labelledby="titulo-google"
@@ -337,7 +331,7 @@ export default async function HomePage() {
               {t("A próxima mensagem já pode ter resposta")}
             </h2>
             <Button asChild size="lg" className={cn("mt-8", BOTAO_NO_FUNDO_DA_MARCA)}>
-              <Link href={destino.href}>{destino.rotulo}</Link>
+              <Link href="/signup">{t("Criar conta")}</Link>
             </Button>
           </div>
         </section>
@@ -358,6 +352,61 @@ export default async function HomePage() {
             href="/legal/terms"
             className="inline-flex min-h-11 items-center underline-offset-4 hover:text-text hover:underline"
           >
+            {t("Termos de Uso")}
+          </Link>
+        </nav>
+      </footer>
+    </div>
+  );
+}
+
+/** A página de quem não vende contas: diz o que o sistema faz e leva ao login. */
+function PaginaSimples({ nome, t }: { nome: string; t: (texto: string) => string }) {
+  return (
+    <div className="min-h-screen bg-muted/40">
+      <header className="border-b bg-background">
+        <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-4 px-6 py-4">
+          <p className="text-sm font-semibold tracking-tight">{nome}</p>
+          <Link
+            href="/login"
+            className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+          >
+            {t("Entrar")}
+          </Link>
+        </div>
+      </header>
+
+      <main className="mx-auto w-full max-w-3xl space-y-6 px-6 py-12">
+        <div className="space-y-3">
+          <h1 className="text-3xl font-semibold tracking-tight">{nome}</h1>
+          <p className="text-lg text-muted-foreground">
+            {t("Atendimento e vendas pelo WhatsApp, com agentes de inteligência artificial.")}
+          </p>
+        </div>
+
+        <p className="leading-relaxed">
+          {t(
+            "O {nome} reúne em um só lugar as conversas com os clientes, o funil de vendas, a agenda de atendimentos e agentes de inteligência artificial que respondem, qualificam o interesse e passam a conversa para uma pessoa quando é preciso.",
+          ).replace("{nome}", () => nome)}
+        </p>
+
+        <p className="leading-relaxed">
+          {t(
+            "Quando a empresa conecta o Google Agenda, o {nome} mostra a ocupação da agenda e cria, altera e cancela os agendamentos pedidos pela própria pessoa. Quando conecta o Google Ads, devolve ao anúncio as vendas que ele trouxe. O uso dos dados do Google está descrito na",
+          ).replace("{nome}", () => nome)}{" "}
+          <Link href="/legal/privacy#dados-do-google" className="underline underline-offset-2">
+            {t("Política de Privacidade")}
+          </Link>
+          .
+        </p>
+      </main>
+
+      <footer className="border-t bg-background">
+        <nav className="mx-auto flex w-full max-w-3xl flex-wrap gap-x-6 gap-y-2 px-6 py-4 text-sm">
+          <Link href="/legal/privacy" className="underline underline-offset-2">
+            {t("Política de Privacidade")}
+          </Link>
+          <Link href="/legal/terms" className="underline underline-offset-2">
             {t("Termos de Uso")}
           </Link>
         </nav>
