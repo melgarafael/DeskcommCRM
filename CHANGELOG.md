@@ -21,19 +21,25 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   de teste e só responde aos telefones autorizados) e receber a primeira conversa. Cada passo se marca
   sozinho, pelo que está de fato configurado. Nos primeiros 30 dias, quem administra a empresa vê
   também o progresso no topo da tela (no celular, numa faixa), que pode ser ocultado. Empresas mais
-  antigas não veem esse aviso; o guia fica no menu. Crédito: @jmpo.
+  antigas não veem esse aviso; o guia fica no menu.
 
-- **Quem revende o CRM escolhe quais modelos de IA o plano inclui** Em Administração › Cobrança › Planos há uma lista dos modelos que rodam com a chave da instalação. Com ela preenchida, o cliente que tentar passar o agente para outro modelo, pela tela, pela API ou por uma IA conectada, é avisado de que precisa cadastrar a própria chave. O que já estava em uso continua funcionando até 01/02/2027. Na página de cada empresa dá para liberar modelos a mais só para ela. Sem nada marcado, tudo segue como antes. Crédito: @jmpo.
+  Contribuição de @jmpo (#7191).
+
+- **Quem revende o CRM escolhe quais modelos de IA o plano inclui** Em Administração › Cobrança › Planos há uma lista dos modelos que rodam com a chave da instalação. Com ela preenchida, o cliente que tentar passar o agente para outro modelo, pela tela, pela API ou por uma IA conectada, é avisado de que precisa cadastrar a própria chave. O que já estava em uso continua funcionando até 01/02/2027. Na página de cada empresa dá para liberar modelos a mais só para ela. Sem nada marcado, tudo segue como antes.
+
+  Contribuição de @jmpo (#7372).
 
 - **Reenviar vale também para o webhook que a IA escolheu** Na aba Atividade da automação, o botão Reenviar agora aparece também para o webhook escolhido por um passo "a IA decide". Ele refaz a entrega com a mesma escolha, sem consultar a IA outra vez.
 
-- **Um visual novo na tela Aparência, o Menta** A galeria de Configurações › Aparência ganhou o template Menta: menu verde-noite com o item ativo em menta, papel claro, cantos bem redondos e a letra Poppins, no modo claro e no escuro. A Poppins também entrou na lista de fontes, para usar com qualquer template. Ninguém muda de visual sozinho: cada empresa escolhe o seu. Crédito: @jmpo.
+- **Um visual novo na tela Aparência, o Menta** A galeria de Configurações › Aparência ganhou o template Menta: menu verde-noite com o item ativo em menta, papel claro, cantos bem redondos e a letra Poppins, no modo claro e no escuro. A Poppins também entrou na lista de fontes, para usar com qualquer template. Ninguém muda de visual sozinho: cada empresa escolhe o seu.
+
+  Contribuição de @jmpo (#7350).
 
 ### Alterado
 
-- **Trocar a credencial da API Oficial avisa quando o número vai ser substituído** Com um número da API Oficial já conectado, o formulário de troca de credencial agora avisa que informar outro ID de número substitui o número em produção. Quando o ID digitado é diferente do conectado, a tela mostra os dois IDs numa frase de confirmação e o botão passa a dizer "Substituir o número em produção". Trocar só o token, com o mesmo ID, não mostra a confirmação, e o botão segue "Validar e conectar". Crédito: @tuandtb0801.
+- **Trocar a credencial da API Oficial avisa quando o número vai ser substituído** Com um número da API Oficial já conectado, o formulário de troca de credencial agora avisa que informar outro ID de número substitui o número em produção. Quando o ID digitado é diferente do conectado, a tela mostra os dois IDs numa frase de confirmação e o botão passa a dizer "Substituir o número em produção". Trocar só o token, com o mesmo ID, não mostra a confirmação, e o botão segue "Validar e conectar".
 
-  Refs #7337.
+  Contribuição de @tuandtb0801 (#7341, a partir da #7337).
 
 - **A recusa do atendimento por IA fica presa ao cliente, e não só à ficha** Quando o cliente recusa o atendimento por IA, a recusa passa a valer para ele por qualquer caminho, e não só na tela: ela fica guardada com os números de WhatsApp de quem recusou, a conversa segue com a equipe, e toda ficha com um desses números (a que já existe e a que for criada depois) passa a ter a mesma recusa. Enquanto a recusa existir, a ficha desse cliente não pode ser apagada e os telefones dela não mudam pela tela; para tirar os dados dele da base, use a anonimização, que continua disponível. As recusas que já existiam recebem o número na atualização. O PARAR e o "voltar a receber" funcionam como antes.
 
@@ -45,17 +51,23 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 - **Agenda dos colegas por setor julga a pessoa por todos os setores dela** Com "Atendentes podem mexer na agenda dos colegas" no modo por setor, quem estava em mais de um setor podia ser liberado ou recusado conforme a ordem em que o banco devolvia os vínculos — e não conforme os setores escolhidos. Agora a permissão considera todos os setores da pessoa: basta um deles estar entre os setores liberados; a recusa só acontece quando nenhum deles cobre. Vale para a agenda e para as tarefas da equipe. Os modos "todos" e "ninguém" continuam iguais.
 
-  Refs #6434. Contribuição de @webtecnica, com diagnóstico e plano de @lx3133584.
+  Contribuição de @webtecnica (#6535, a partir da #6434), com diagnóstico e plano de @lx3133584.
 
-- **Recusa do motivo da classificação comercial sai no idioma escolhido** Na ficha do negócio, ao classificar como não comercial com um motivo curto, longo demais ou vazio, a frase de recusa saía sempre em português — em English, Español e Français. As três frases já tinham tradução no catálogo de espanhol e francês, e a tela as mostrava direto, sem pedir ao catálogo; o inglês nem tinha as chaves. Agora a recusa passa pelo catálogo de idiomas como o resto do bloco, com as três chaves acrescentadas ao inglês, e o motivo volta a ser lido no idioma escolhido no topo. Crédito: @tadatrolai.
+- **Recusa do motivo da classificação comercial sai no idioma escolhido** Na ficha do negócio, ao classificar como não comercial com um motivo curto, longo demais ou vazio, a frase de recusa saía sempre em português — em English, Español e Français. As três frases já tinham tradução no catálogo de espanhol e francês, e a tela as mostrava direto, sem pedir ao catálogo; o inglês nem tinha as chaves. Agora a recusa passa pelo catálogo de idiomas como o resto do bloco, com as três chaves acrescentadas ao inglês, e o motivo volta a ser lido no idioma escolhido no topo.
 
-- **A lista de hotéis aparece em inglês com o painel em inglês** No módulo Hotelaria com o painel em inglês, a lista de hotéis misturava português: o título, o aviso de lista vazia, o de falha ao carregar, a marca de hotel desativado e o estado da conexão. As sete frases entraram no catálogo de inglês. Crédito: @tadatrolai.
+  Contribuição de @tadatrolai (#6767, a partir da #6763).
+
+- **A lista de hotéis aparece em inglês com o painel em inglês** No módulo Hotelaria com o painel em inglês, a lista de hotéis misturava português: o título, o aviso de lista vazia, o de falha ao carregar, a marca de hotel desativado e o estado da conexão. As sete frases entraram no catálogo de inglês.
+
+  Contribuição de @tadatrolai (#6898, a partir da #6809).
 
 - **Botões de ícone dos setores e do zoom das cadências mostram o nome ao passar o mouse** Nos cartões de **Equipe › Setores** (horário, editar e apagar setor) e no zoom do editor de **Cadências** (aproximar, afastar e tamanho original), os botões só com ícone agora mostram o nome ao passar o mouse, com o mesmo texto que o leitor de tela já anunciava.
 
-  Refs #7137.
+  Contribuição de @Mittalnew (#7419, a partir da #7137).
 
 - **A resposta do cliente citando uma mensagem aparece ligada a ela no canal oficial** Quando o cliente respondia em cima de uma mensagem ou tocava em um botão ou item de lista, num número conectado pelo canal oficial do WhatsApp, o Inbox mostrava só o texto novo, solto, e o agente de IA não sabia a qual mensagem a pessoa estava respondendo. Agora a conversa mostra a mensagem citada e o agente recebe o texto dela, inclusive quando a resposta enviada pelo aplicativo do celular traz a citação. Vale para as mensagens novas: as que já entraram sem a citação continuam como estão.
+
+  Contribuição de @diegoeduardo-dev (#7283, a partir da #7269).
 
 - **Abrir o PDF de uma proposta não grava mais um erro falso no log** O PDF já abria normalmente, mas cada abertura no Inbox registrava
   `messages.media.sign_failed` no log do servidor. Agora esse erro só aparece
@@ -63,41 +75,48 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 - **A tabela de campanhas do Meta Ads mostra impressões e porcentagens no formato do idioma do painel** Quem usa o painel em inglês via impressões e porcentagens no formato brasileiro (`12.345` e
   `1,25%`). Agora a tabela segue o idioma escolhido (`12,345` e `1.25%`). Em português nada muda.
-  Crédito: @tdressano.
 
-- **O nome de cada seletor leva ao seletor no roteador e no agente** No editor do roteador, os nomes "Agente que atende" e "Fluxo de atendimento (opcional)" não apontavam para o seletor ao lado; no editor do agente, o mesmo acontecia com "Quantos atendimentos ao mesmo tempo". Clicar no nome não levava a ele, e o leitor de tela não anunciava qual seletor era qual. Agora cada nome leva ao seletor da própria linha, mesmo com duas intenções no roteador. Crédito: @Goldloli.
+  Contribuição de @tdressano (#7356, a partir da #7313).
 
-  Refs #7315.
+- **O nome de cada seletor leva ao seletor no roteador e no agente** No editor do roteador, os nomes "Agente que atende" e "Fluxo de atendimento (opcional)" não apontavam para o seletor ao lado; no editor do agente, o mesmo acontecia com "Quantos atendimentos ao mesmo tempo". Clicar no nome não levava a ele, e o leitor de tela não anunciava qual seletor era qual. Agora cada nome leva ao seletor da própria linha, mesmo com duas intenções no roteador.
 
-- **Mensagem do Instagram e do Facebook não some mais quando um anexo vem sem link** Quando o provedor mandava um anexo sem link, como o cartão enviado por outra automação ligada à mesma conta, a mensagem inteira era descartada, com o texto junto. Agora ela entra na conversa. Se só havia esse anexo, a conversa mostra "Mídia indisponível". E, quando a mensagem foi enviada por fora do CRM, a IA pausa naquela conversa, como já acontecia com as outras. O que foi descartado antes desta versão não volta. Crédito: @tiagolisboa88, pelo relato.
+  Primeira contribuição de @Goldloli (#7416, a partir da #7315). Boas-vindas!
+
+- **Mensagem do Instagram e do Facebook não some mais quando um anexo vem sem link** Quando o provedor mandava um anexo sem link, como o cartão enviado por outra automação ligada à mesma conta, a mensagem inteira era descartada, com o texto junto. Agora ela entra na conversa. Se só havia esse anexo, a conversa mostra "Mídia indisponível". E, quando a mensagem foi enviada por fora do CRM, a IA pausa naquela conversa, como já acontecia com as outras. O que foi descartado antes desta versão não volta.
+
+  A partir do relato de @tiagolisboa88.
 
 - **Quem só visualiza não vê a lixeira de excluir contato** Na lista de contatos, quem tem o papel visualizador via o botão de lixeira «Excluir contato». O clique era recusado e o contato ficava. Agora o botão só aparece para quem o servidor deixa excluir, como já acontecia com «Excluir pessoa».
 
-  Crédito: @tuandinh0801.
+  Contribuição de @tuandinh0801 (#7421, a partir da #7390).
 
 - **A opção do atendente que remove a pessoa só vale com o módulo ligado** Com "Atendente pode remover a pessoa que ficou sem contato" ligada, a exclusão da pessoa passava por cima da regra de acesso e a auditoria gravava que não. Agora a auditoria marca que passou. A opção também deixa de valer quando o módulo Empresas e pessoas está desligado, que é quando o cartão dela some da tela.
 
-  Crédito: @tuandinh0801.
+  Contribuição de @tuandinh0801 (#7426, a partir da #7391).
 
 - **Últimas compras e o painel da conversa escrevem o dinheiro no formato da moeda** Na mesma linha, o valor único e a mensalidade saíam escritos de dois jeitos. Em "Últimas compras", o
   valor único seguia o idioma do painel e a mensalidade, a moeda; no painel ao lado da conversa, o valor
   único saía sempre no formato brasileiro (`US$ 1.234,56 + $1,234.56/mês`). Agora os dois trechos seguem
   a moeda do negócio, como o card e a lista do funil já faziam.
 
-  Quem está na 1.180.0 vê a escrita mudar nessas duas telas: real num painel em inglês volta a sair
-  `R$ 1.234,56` (era `R$1,234.56`), e dólar num painel em português sai `$1,234.56` (era `US$ 1.234,56`).
+  Quem está na 1.180.0 vê a escrita mudar: real num painel em inglês volta a sair `R$ 1.234,56` em
+  Últimas compras (era `R$1,234.56`; no painel da conversa já saía assim), e dólar num painel em
+  português sai `$1,234.56` nas duas telas (era `US$ 1.234,56`).
   O painel em espanhol não diz o país, e escrever pelo idioma daria `1234,56 BRL` a quem vende em real.
-  Crédito: @tuandtb0801.
 
-- **Na tabela de campanhas do Meta Ads, o dinheiro sai no formato da moeda** Custo por resultado, gasto, CPM e CPC saíam sempre no formato brasileiro, qualquer que fosse a moeda da conta: dólar aparecia como `US$ 4.321,50` e peso mexicano como `MX$ 4.321,50`. Agora essas colunas usam o formato da moeda da conta, como o resto do sistema (`$4,321.50`), em qualquer idioma do painel. Impressões e porcentagens seguem o idioma do painel. Crédito: @tuandtb0801.
+  Contribuição de @tuandtb0801 (#7410, a partir da #7393).
+
+- **Na tabela de campanhas do Meta Ads, o dinheiro sai no formato da moeda** Custo por resultado, gasto, CPM e CPC saíam sempre no formato brasileiro, qualquer que fosse a moeda da conta: dólar aparecia como `US$ 4.321,50` e peso mexicano como `MX$ 4.321,50`. Agora essas colunas usam o formato da moeda da conta, como o resto do sistema (`$4,321.50`), em qualquer idioma do painel. Impressões e porcentagens seguem o idioma do painel.
+
+  Contribuição de @tuandtb0801 (#7418, a partir da #7417).
 
 - **Quem só visualiza não vê mais os botões de editar contato** Na lista de contatos e na ficha do contato, o lápis e o botão "Editar" ainda apareciam para quem tem papel de visualizador, embora o servidor já recuse a alteração. Agora os dois controles só aparecem para atendentes, gerentes e administradores.
 
-  Refs #7424.
-
-  Crédito: @AnityaLab.
+  Primeira contribuição de @AnityaLab (#7425, a partir da #7424). Boas-vindas!
 
 - **A atualização não acusa mais erro por conversa de contatos unidos** Quando dois contatos com conversa no mesmo número eram unidos, cada atualização do sistema mostrava `duplicate key value violates unique constraint "uniq_conversations_1to1_per_contact_session"`. O erro também impedia que outras conversas fossem levadas ao contato certo. Nada se perdia, e não é preciso fazer nada.
+
+  Contribuição de @seax-trophy (#7435).
 
 - **A comparação do aviso de caso passa a contar as ações da equipe** Na tela do aviso de caso, a comparação entre casos avisados e não avisados mostrava sempre que ninguém tinha agido. Agora ela conta a primeira ação da equipe em cada caso e o tempo até ela.
 
@@ -120,36 +139,50 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
   fluxo para atendimento humano for cancelar, a inscrição é cancelada na hora.
   Nada a fazer do seu lado.
 
+  Primeira contribuição de @therajchhetri (#7428), a partir do relato de @drjulioaquino-byte na #7369. Boas-vindas!
+
 - **Dados externos preservam edições feitas durante o salvamento** Ao salvar a lista de fontes, alterações feitas enquanto a gravação está em andamento continuam visíveis para salvar em seguida.
-  Crédito: @samirhvbr.
+
+  Contribuição de @samirhvbr (#7338).
 
 - **No Inbox, os filtros abrem num painel e não ficam mais cortados** No computador, os filtros da lista de conversas ficavam numa linha que rolava de lado com a barra escondida: na coluna estreita, o último seletor aparecia cortado e não havia como alcançá-lo. Agora, abaixo das abas, ficam «Filtros», «Não lidos» e, na aba Fila, a ordem da lista. «Filtros» abre um painel com uma linha para cada filtro (tipo, número, etiquetas, atendente e fila) e um atalho que limpa só os filtros do painel (a busca e «Não lidos» ficam). O botão mostra quantos filtros estão ligados, e o painel já aparece aberto quando há algum. No celular, nada muda.
+
+  Contribuição de @tdressano (#7373).
 
 - **Instalar um módulo não derruba mais as telas abertas** Durante a instalação de um módulo, outras telas podiam responder erro por alguns segundos. A instalação agora mexe só nas tabelas do módulo e deixa livres as que as outras telas estão lendo.
 
 - **Repetir uma marcação cuja resposta se perdeu não responde mais que o horário está ocupado** Quando um sistema ligado ao CRM, como o DeskVoice, pede para conferir e marcar um horário e a resposta se perde no caminho, ele repete o pedido com a mesma chave. A conferência encontrava o horário ocupado pela própria marcação e respondia que não estava livre, e a pessoa podia terminar com dois compromissos. Em serviço com mais de uma sala, a repetição escolhia outra sala e era recusada como pedido diferente. Agora o CRM reconhece a repetição antes de olhar vaga ou escolher sala e devolve a marcação que já fez, inclusive as feitas pouco antes desta atualização. Numa reserva em grupo, a repetição devolve as pessoas na mesma ordem, com a mesma como principal. A repetição também traz o mesmo aviso da primeira resposta quando a agenda externa do atendente nunca foi lida.
 
-  O compromisso e o registro da chave passam a ser gravados juntos. Se o servidor cair no meio, ou se a primeira tentativa terminar tarde, a repetição encontra o que foi feito em vez de marcar ou remarcar de novo. Voltar para a 1.180.0 ou a 1.179.0 é seguro. Nada a configurar. Crédito: @melgarafael.
+  O compromisso e o registro da chave passam a ser gravados juntos. Se o servidor cair no meio, ou se a primeira tentativa terminar tarde, a repetição encontra o que foi feito em vez de marcar ou remarcar de novo. Voltar para a 1.180.0 ou a 1.179.0 é seguro. Nada a configurar.
 
 - **O CRM não deixa mais juntar a ficha de um grupo do WhatsApp com a de uma pessoa** Juntar fichas não tem desfazer, e a junção de um grupo com uma pessoa misturava as conversas dos dois na mesma ficha. Agora o CRM recusa e diz o motivo, e os grupos não aparecem mais na lista de duplicados. Juntar duas fichas da mesma pessoa continua igual.
 
 - **Ouvidoria permite tentar salvar novamente após falha de conexão** Se a conexão falhar ao ligar ou desligar a entrada de manifestações, a tela avisa e permite tentar de novo sem recarregar.
-  Crédito: @samirhvbr.
 
-- **Ficha da pessoa permite tentar de novo quando a leitura falha** Uma falha de leitura mostra um aviso com opção de tentar de novo. Se a ficha não estiver disponível, a tela oferece o caminho de volta à lista de Pessoas. Crédito: @samirhvbr.
+  Contribuição de @samirhvbr (#7333).
 
-- **O primeiro agente nasce no modelo de IA que a empresa já tem como padrão** Quando uma empresa nova copia a configuração de IA de outra (Recursos opcionais, molde de IA), ou quando alguém troca o modelo padrão em Provedores, o assistente de início agora publica o primeiro agente nesse modelo. Antes ele usava sempre o modelo recomendado do provedor, que pode custar bem mais. Se o padrão da empresa saiu do catálogo ou não usa ferramentas, continua valendo o recomendado. Os agentes que já existem não mudam. Crédito: @jmpo.
+- **Ficha da pessoa permite tentar de novo quando a leitura falha** Uma falha de leitura mostra um aviso com opção de tentar de novo. Se a ficha não estiver disponível, a tela oferece o caminho de volta à lista de Pessoas.
+
+  Contribuição de @samirhvbr (#7321).
+
+- **O primeiro agente nasce no modelo de IA que a empresa já tem como padrão** Quando uma empresa nova copia a configuração de IA de outra (Recursos opcionais, molde de IA), ou quando alguém troca o modelo padrão em Provedores, o assistente de início agora publica o primeiro agente nesse modelo. Antes ele usava sempre o modelo recomendado do provedor, que pode custar bem mais. Se o padrão da empresa saiu do catálogo ou não usa ferramentas, continua valendo o recomendado. Os agentes que já existem não mudam.
+
+  Contribuição de @jmpo (#7287).
 
 - **A Prospecção preserva o último ponto escolhido no mapa** Ao marcar outro ponto ou editar a cidade durante a busca pelo endereço, uma resposta
   atrasada deixa de trocar o local escolhido ou o nome da campanha.
 
-  Crédito: @samirhvbr.
+  Contribuição de @samirhvbr (#7345).
 
 - **Sugestão e proposta vencidas não podem mais ser aceitas** O prazo agora é conferido no momento do clique, e não só quando a limpeza periódica passa. Vale para a sugestão de dado do contato, a de campo do negócio e a de retomada de contato: vencida, ela sai da lista e a tela responde que o prazo passou, sem gravar nem enviar nada. Na proposta comercial, o aceite só é registrado até o último dia de validade, no fuso da empresa; para aceitar depois disso, envie uma nova proposta. A recusa do cliente continua podendo ser registrada.
 
-- **O áudio do cliente pode ser transcrito pelo Azure OpenAI** Em Provedores, "Ouvir o áudio do cliente" já aceitava um serviço compatível com OpenAI, mas com o Azure OpenAI toda transcrição falhava com erro 404, porque o Azure atende áudio em outro endereço. Agora o CRM chama o endereço certo. Use o mesmo endereço da conversa e, no modelo, o nome do deployment. Os outros serviços continuam como estavam. Crédito: @lzandonadi.
+- **O áudio do cliente pode ser transcrito pelo Azure OpenAI** Em Provedores, "Ouvir o áudio do cliente" já aceitava um serviço compatível com OpenAI, mas com o Azure OpenAI toda transcrição falhava com erro 404, porque o Azure atende áudio em outro endereço. Agora o CRM chama o endereço certo. Use o mesmo endereço da conversa e, no modelo, o nome do deployment. Os outros serviços continuam como estavam.
 
-- **Mensagem nova do cliente não espera a IA insistir numa resposta descartada** Quando o cliente escreve de novo enquanto a IA ainda prepara a resposta, o CRM descarta essa resposta e a próxima responde a tudo junto. Alguns modelos não obedeciam ao aviso de encerrar e tentavam enviar de novo várias vezes, o que atrasava a resposta seguinte e gastava à toa. Agora o CRM encerra o turno se a IA insistir duas vezes. O mesmo vale quando uma pessoa da equipe assume a conversa no meio da resposta. Crédito: @lzandonadi.
+  Contribuição de @lzandonadi (#7270).
+
+- **Mensagem nova do cliente não espera a IA insistir numa resposta descartada** Quando o cliente escreve de novo enquanto a IA ainda prepara a resposta, o CRM descarta essa resposta e a próxima responde a tudo junto. Alguns modelos não obedeciam ao aviso de encerrar e tentavam enviar de novo várias vezes, o que atrasava a resposta seguinte e gastava à toa. Agora o CRM encerra o turno se a IA insistir duas vezes. O mesmo vale quando uma pessoa da equipe assume a conversa no meio da resposta.
+
+  Contribuição de @lzandonadi (#7288).
 
 - **Webhook de automação com segredo só sai assinado** Quando a automação tem um segredo de assinatura e o sistema não consegue abri-lo, nada é enviado. Ele tenta abrir de novo antes de desistir; se não conseguir, a execução aparece como falha na aba Atividade, com o motivo e o botão Reenviar. Webhook sem segredo configurado continua saindo como antes.
 
