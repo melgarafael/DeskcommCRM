@@ -96,6 +96,7 @@ import { textoParaFalar } from '@/lib/ai/voz/texto-falavel';
 import { extensaoDoMime } from '@/lib/ai/voz/formato';
 import {
   LlmAssinaturaSemReservaError,
+  gastoDoAtendimento,
   LlmBudgetExceededError,
   runModelCall,
   tool,
@@ -412,7 +413,10 @@ import {
 import {
   ABORTO_POR_CUSTO,
   avisarCorteDepoisDaResposta,
+  avisarPadraoUltrapassado,
+  CUSTO_PADRAO_CENTAVOS,
   RESUMO_DO_HANDOFF_POR_CUSTO,
+  tentativaAnteriorRespondeu,
   TITULO_DO_HANDOFF_POR_CUSTO,
 } from './limite-por-atendimento';
 import {
@@ -6698,7 +6702,8 @@ async function executarTurnoDoAgente(
                 ...(materialApresentado !== null
                   ? {
                       material_enviado: materialApresentado,
-                      aviso:
+                      // Chave própria: `aviso` é o que NÃO saiu (as fotos, abaixo).
+                      orientacao:
                         'o material foi enviado como documento. Não o reenvie nesta conversa; ' +
                         'não escreva outro texto sobre ele neste turno.',
                     }
@@ -8221,8 +8226,9 @@ async function executarTurnoDoAgente(
     // o corte deixaria o cliente sem resposta: turno descartado e veto definitivo já
     // são o desfecho.
     const respostaJaEntregue = criarRespostaJaEntregue(opcoesDaParada);
+    const custoNoPadrao = agentConfig?.costBudgetCents === CUSTO_PADRAO_CENTAVOS;
     const limiteDeCusto =
-      agentConfig?.costBudgetCents === undefined
+      agentConfig?.costBudgetCents === undefined || custoNoPadrao
         ? {}
         : {
             tetoDeCusto: {
@@ -8259,10 +8265,36 @@ async function executarTurnoDoAgente(
     const registrarCorteDepoisDaResposta = async (): Promise<void> => {
       if (input.tracoDoTurno !== undefined) input.tracoDoTurno.desfecho.abortReason = ABORTO_POR_CUSTO;
       // Passada para uma pessoa, a passagem já tem o próprio item na Central.
-      if (preview || passouParaAEquipe || outcomes.length === 0) return;
+      if (preview || passouParaAEquipe || (outcomes.length === 0 && !respondidoAntes)) return;
       await avisarCorteDepoisDaResposta(pool, {
         organizationId: tenantId,
         conversationId: input.conversationId,
+        idioma: idiomaDaOrg,
+        log: runLog,
+      });
+    };
+    // Tentativa nova do mesmo job: o gasto soma o das anteriores, e o cliente pode já ter
+    // a resposta de uma delas. Aí o corte encerra o turno sem avisar nem passar a conversa.
+    let respondidoAntes = false;
+    const encerrarSeJaRespondido = async (err: unknown): Promise<null> => {
+      if (!(err instanceof LlmTetoDoAtendimentoError) || preview || outcomes.length > 0) throw err;
+      respondidoAntes = await tentativaAnteriorRespondeu(pool, {
+        organizationId: tenantId,
+        jobId: liveJob().id,
+        handoffKeywords: opcoesDaParada.handoffKeywords,
+        log: runLog,
+      });
+      if (!respondidoAntes) throw err;
+      await registrarCorteDepoisDaResposta();
+      return null;
+    };
+    const avisarSePassouDoPadrao = async (): Promise<void> => {
+      if (!custoNoPadrao || preview || !agentConfig) return;
+      const gasto = await gastoDoAtendimento(pool, { tenantId, jobId: liveJob().id }, runLog);
+      if (gasto < CUSTO_PADRAO_CENTAVOS) return;
+      await avisarPadraoUltrapassado(pool, {
+        organizationId: tenantId,
+        agentId: agentConfig.agentId,
         idioma: idiomaDaOrg,
         log: runLog,
       });
@@ -8308,8 +8340,10 @@ async function executarTurnoDoAgente(
           : {}),
       },
       { registry: deps.registry, log: runLog },
-    );
+    ).catch(encerrarSeJaRespondido);
+    if (turn === null) return;
     if (turn.cortadaPeloTeto) await registrarCorteDepoisDaResposta();
+    await avisarSePassouDoPadrao();
 
     if (apresentacaoEncerrouOTurno()) return;
 
@@ -8530,8 +8564,10 @@ async function executarTurnoDoAgente(
             : {}),
         },
         { registry: deps.registry, log: runLog },
-      );
+      ).catch(encerrarSeJaRespondido);
+      if (correcao === null) return;
       if (correcao.cortadaPeloTeto) await registrarCorteDepoisDaResposta();
+      await avisarSePassouDoPadrao();
       // A correção tem as mesmas ferramentas: se ela apresentou, o turno acabou
       // aqui, e o desfecho de turno mudo logo abaixo não vale para ele.
       if (apresentacaoEncerrouOTurno()) return;

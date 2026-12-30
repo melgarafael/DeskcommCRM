@@ -103,17 +103,21 @@ export interface OpcoesDaParada {
 
 type Passos = Parameters<StopCondition<ToolSet>>[0]['steps'];
 
-/** Ferramentas que só anotam o turno: depois do envio, não anunciam outra mensagem. */
-const SO_REGISTRO: ReadonlySet<string> = new Set([
-  'update_lead_state',
-  'save_lead_note',
-  'schedule_followup',
-]);
+/**
+ * "Um momento, vou conferir o preço": o corpo é a espera, não a resposta. Só o corte
+ * pelo custo máximo lê isto — no laço normal o modelo consulta e responde em seguida.
+ */
+const ANUNCIA_CONSULTA =
+  /\b(?:vou|vamos|deixa eu|deixe-me|estou|estamos)\s+(?:(?:te|ja|so|aqui|rapidinho)\s+)*(?:verific|confer|confir|consult|chec|olh|busc|procur|pesquis|levant|ver\b|vendo\b)|\b(?:um|so um|1)\s+(?:momento|momentinho|instante|minuto|minutinho|segundo)\b/i;
+
+const anunciaConsulta = (body: string): boolean =>
+  ANUNCIA_CONSULTA.test(body.normalize('NFD').replace(/\p{M}/gu, ''));
 
 /**
  * O cliente já tem a resposta deste turno? Sim quando a passagem para uma pessoa
- * foi feita, ou quando o último passo com algo além de registro enviou mensagem
- * aceita e nenhum corpo do turno deve uma ação.
+ * foi feita, ou quando o último passo que enviou teve tudo aceito, o que saiu nele
+ * não foi só "vou conferir", e nenhum corpo do turno deve uma ação. O que o modelo
+ * fez depois do envio (nota, etiqueta, consulta) não muda o que o cliente recebeu.
  *
  * É a leitura do corte pelo custo máximo, que não depende do knob nem da marca
  * `encerra_turno`. Na dúvida responde `false`: a conversa vai para uma pessoa.
@@ -121,12 +125,29 @@ const SO_REGISTRO: ReadonlySet<string> = new Set([
 export function criarRespostaJaEntregue(opcoes: OpcoesDaParada): StopCondition<ToolSet> {
   return ({ steps }) => {
     if (passagemFeita(steps)) return true;
-    const passo = steps.findLast((s) => s.toolCalls.some((c) => !SO_REGISTRO.has(c.toolName)));
+    const passo = steps.findLast((s) => s.toolCalls.some((c) => c.toolName === 'send_message'));
     const envios = passo?.toolCalls.filter((c) => c.toolName === 'send_message') ?? [];
     const aceitos =
       passo?.toolResults.filter((r) => r.toolName === 'send_message' && envioAceito(r.output)) ?? [];
-    return envios.length > 0 && aceitos.length === envios.length && !haAcaoPendente(steps, opcoes);
+    return (
+      envios.length > 0 &&
+      aceitos.length === envios.length &&
+      !aceitos.every((r) => anunciaConsulta(texto(campo(r.input, 'body')))) &&
+      !haAcaoPendente(steps, opcoes)
+    );
   };
+}
+
+/**
+ * A mesma pergunta para o que uma tentativa ANTERIOR do job enviou: os passos dela não
+ * existem mais, só os corpos, do mais antigo ao mais novo. O que ela prometeu e talvez
+ * tenha feito (passagem, retorno) não dá para conferir daqui, e conta como devido.
+ */
+export function corposJaRespondem(corpos: readonly string[], handoffKeywords: readonly string[]): boolean {
+  const ultimo = corpos.at(-1);
+  if (ultimo === undefined || anunciaConsulta(ultimo)) return false;
+  const feito = { humanoAcionado: false, retornoGarantido: false };
+  return !corpos.some((corpo) => envioAnunciaAcaoSeguinte(corpo, handoffKeywords, feito));
 }
 
 function passagemFeita(steps: Passos): boolean {

@@ -987,7 +987,7 @@ function acumularUsoDoPasso(uso: UsoDosPassosDaTentativa, passo: PassoDaTentativ
  * Falha de leitura não para o atendimento — a mesma régua do orçamento mensal —
  * e vai para o log.
  */
-async function gastoDoAtendimento(
+export async function gastoDoAtendimento(
   db: pg.Pool,
   input: Pick<RunModelCallInput, 'tenantId' | 'jobId' | 'previewRunId'>,
   log?: Logger,

@@ -12,9 +12,9 @@ import type * as ObsLogger from "@/lib/agent-engine/obs/logger";
  * já tem a resposta, ou é avisado e uma pessoa assume.
  *
  * Harness de `parada-apos-envio-final.test.ts`. Cada chamada do laço custa 30
- * centavos (100 mil tokens de entrada no modelo da versão), e o limite é o padrão
- * do banco, 50. A versão publicada é imutável: o caso "dentro do limite" barateia
- * a chamada em vez de subir o limite.
+ * centavos (100 mil tokens de entrada no modelo da versão), e o limite escolhido é
+ * 40. A versão publicada é imutável: o caso "dentro do limite" barateia a chamada em
+ * vez de subir o limite, e o do padrão do banco publica outra versão.
  */
 
 const container = process.env.TEST_DB_CONTAINER;
@@ -38,6 +38,8 @@ const SESSION = "c5c50000-0000-4000-8000-000000000003";
 const CONV = "c5c50000-0000-4000-8000-000000000004";
 const AGENT = "c5c50000-0000-4000-8000-000000000006";
 const VERSION = "c5c50000-0000-4000-8000-000000000007";
+const VERSION_NO_PADRAO = "c5c50000-0000-4000-8000-000000000008";
+const RESPOSTA = "Funcionamos de segunda a sexta, das 9h às 18h.";
 
 let m: {
   createInboundTurnHandler: typeof InboundTurn.createInboundTurnHandler;
@@ -74,17 +76,18 @@ type Resposta = ReturnType<typeof texto> | ReturnType<typeof chamar>;
 
 let enviados: string[] = [];
 let chamadasComFerramentas = 0;
+let fechamento = CHECKPOINT;
 
 /** A N-ésima chamada COM ferramentas recebe `roteiro[N-1]`; sem ferramentas, o checkpoint. */
 function modelo(roteiro: Resposta[]) {
   return async (opts: { tools?: unknown[] }) => {
-    if ((opts.tools ?? []).length === 0) return texto(CHECKPOINT, 1);
+    if ((opts.tools ?? []).length === 0) return texto(fechamento, 1);
     chamadasComFerramentas += 1;
     return roteiro[chamadasComFerramentas - 1] ?? texto("fim");
   };
 }
 
-async function turno(roteiro: Resposta[]): Promise<{ jobId: string; erro: Error | null }> {
+async function turno(roteiro: Resposta[], maxAttempts = 1): Promise<{ jobId: string; erro: Error | null }> {
   const msgId = crypto.randomUUID();
   await pool.query(
     `insert into messages (id, organization_id, conversation_id, channel_session_id, contact_id,
@@ -102,7 +105,7 @@ async function turno(roteiro: Resposta[]): Promise<{ jobId: string; erro: Error 
       inbound_message_id: msgId,
       crm_event_id: crypto.randomUUID(),
     },
-    maxAttempts: 1,
+    maxAttempts,
   });
   const [claimed] = await m.queue.claimJobs(pool, { workerId: "custo", maxConcurrency: 1 });
   expect(claimed?.id).toBe(job.id);
@@ -176,12 +179,12 @@ beforeAll(async () => {
   );
   await pool.query(
     `insert into ai_agent_versions
-       (id, organization_id, agent_id, version_number, system_prompt, provider, model, channel_session_id, status)
-     values ($1, $2, $3, 1, 'system', 'anthropic', 'claude-sonnet-4-6', $4, 'published')
+       (id, organization_id, agent_id, version_number, system_prompt, provider, model, channel_session_id, status,
+        cost_budget_cents)
+     values ($1, $2, $3, 1, 'system', 'anthropic', 'claude-sonnet-4-6', $4, 'published', 40)
      on conflict (id) do nothing`,
     [VERSION, ORG, AGENT, SESSION],
   );
-  await pool.query("update ai_agents set published_version_id = $1 where id = $2", [VERSION, AGENT]);
   await pool.query(
     `with v as (
        insert into playbook_versions (organization_id, layer, content)
@@ -196,6 +199,8 @@ beforeAll(async () => {
 beforeEach(async () => {
   enviados = [];
   chamadasComFerramentas = 0;
+  fechamento = CHECKPOINT;
+  await pool.query("update ai_agents set published_version_id = $1 where id = $2", [VERSION, AGENT]);
   for (const tabela of [
     "messages",
     "send_ledger",
@@ -261,7 +266,7 @@ describe("custo máximo por atendimento, no turno que atende o cliente", () => {
     const { jobId, erro } = await turno(
       [
         chamar("send_message", { body: "Funcionamos de segunda a sexta, das 9h às 18h." }),
-        chamar("save_lead_note", {}),
+        CONSULTA(),
         CONSULTA(),
       ],
     );
@@ -290,6 +295,63 @@ describe("custo máximo por atendimento, no turno que atende o cliente", () => {
     const e = await estado(jobId);
     expect(e.comPessoa).toBe(false);
     expect(e.central).toEqual([]);
+    expect(e.traco).toEqual([{ status: "completed", abort_reason: null }]);
+  });
+
+  it("tentativa nova de um job que já respondeu: encerra sem avisar o cliente nem chamar uma pessoa", async () => {
+    fechamento = "isto não é o fechamento pedido";
+    const { jobId, erro } = await turno([chamar("send_message", { body: RESPOSTA }), CONSULTA()], 3);
+    expect(erro, "a primeira tentativa precisa falhar no fechamento").not.toBeNull();
+    expect((erro as { terminal?: boolean }).terminal).not.toBe(true);
+    const depoisDaPrimeira = chamadasComFerramentas;
+    // O canal deste harness é falso: o que o adaptador real grava no envio aceito entra aqui.
+    await pool.query(
+      `with m as (
+         insert into messages (organization_id, conversation_id, channel_session_id, contact_id,
+           type, direction, status, body, sent_via, sent_at)
+         values ($1,$2,$3,$4,'text','outbound','sent',$5,'ai', now())
+         returning id)
+       insert into send_ledger (organization_id, contact_id, job_id, seq, body_hash, status, crm_message_id)
+       select $1, $4, $6, 1, 'hash', 'accepted', id from m`,
+      [ORG, CONV, SESSION, CONTACT, RESPOSTA, jobId],
+    );
+
+    const { rows } = await pool.query("select * from job_queue where id = $1", [jobId]);
+    const segunda = await m
+      .createInboundTurnHandler(deps([]))(rows[0], pool, { workerId: "custo" })
+      .then(() => null, (e: Error) => e);
+
+    expect(segunda).toBeNull();
+    expect(chamadasComFerramentas, "o limite recusa antes de chamar o modelo").toBe(depoisDaPrimeira);
+    expect(enviados).toEqual([RESPOSTA]);
+    const e = await estado(jobId);
+    expect(e.comPessoa).toBe(false);
+    expect(e.central.map((i) => i.title)).toEqual(["A IA parou no custo máximo depois de responder"]);
+  });
+
+  it("com o padrão que ninguém escolheu, só avisa: a IA responde e a conversa segue", async () => {
+    await pool.query(
+      `insert into ai_agent_versions
+         (id, organization_id, agent_id, version_number, system_prompt, provider, model, channel_session_id, status)
+       values ($1, $2, $3, 2, 'system', 'anthropic', 'claude-sonnet-4-6', $4, 'draft')`,
+      [VERSION_NO_PADRAO, ORG, AGENT, SESSION],
+    );
+    await pool.query("update ai_agent_versions set status = 'archived' where id = $1", [VERSION]);
+    await pool.query("update ai_agent_versions set status = 'published' where id = $1", [VERSION_NO_PADRAO]);
+    await pool.query("update ai_agents set published_version_id = $1 where id = $2", [VERSION_NO_PADRAO, AGENT]);
+
+    const { jobId, erro } = await turno([
+      CONSULTA(),
+      CONSULTA(),
+      chamar("send_message", { body: RESPOSTA }),
+      texto("fim"),
+    ]);
+
+    expect(erro).toBeNull();
+    expect(enviados).toEqual([RESPOSTA]);
+    const e = await estado(jobId);
+    expect(e.comPessoa).toBe(false);
+    expect(e.central.map((i) => i.title)).toEqual(["Um atendimento deste agente passou de 50 centavos de dólar"]);
     expect(e.traco).toEqual([{ status: "completed", abort_reason: null }]);
   });
 });
