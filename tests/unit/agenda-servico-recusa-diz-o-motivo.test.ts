@@ -112,15 +112,25 @@ describe("o ID que a tela mostra encontra a causa no servidor", () => {
   });
 });
 
-describe("resposta que se perdeu não é recusa: a reserva pode ter sido gravada", () => {
-  const status = async (code: string) =>
-    ((await rpcDoServico(bancoQueRecusa("fetch failed", code), ctx, "fn_calendar_service_book", {}).catch((e: unknown) => e)) as ApiError).status;
+describe("falha do banco não é recusa: repetir pode dar certo, e a reserva pode ter sido gravada", () => {
+  const erroDe = async (code: string) =>
+    (await rpcDoServico(bancoQueRecusa("fetch failed", code), ctx, "fn_calendar_service_book", {}).catch((e: unknown) => e)) as ApiError;
+  const status = async (code: string) => (await erroDe(code)).status;
 
-  it.each(["", "ECONNRESET", "UND_ERR_SOCKET", "08006", "57P01"])("código %s: 500", async (code) => {
+  it("o texto do banco fica no log, e não na tela", async () => {
+    expect((await erroDe("57014")).message).not.toContain("fetch failed");
+    expect(log.error).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ code: "57014", motivo: "fetch failed" }));
+  });
+
+  it.each([
+    "", "ECONNRESET", "UND_ERR_SOCKET", "08006", "57P01", "57014", "55P03", "40P01", "53300", "XX000", "PGRST002", "PGRST003", "PGRST202",
+  ])("código %s: 500", async (code) => {
     expect(await status(code)).toBe(500);
   });
 
-  it.each([["P0001", 422], ["42501", 403], ["PT409", 409], ["PGRST202", 422]])("o banco respondeu %s: %i", async (code, esperado) => {
+  it.each([
+    ["P0001", 422], ["22023", 422], ["23P01", 422], ["42501", 403], ["P0002", 404], ["PT409", 409], ["40001", 409],
+  ])("o banco recusou com %s: %i", async (code, esperado) => {
     expect(await status(code)).toBe(esperado);
   });
 });

@@ -1,7 +1,7 @@
 import { guardServiceEffect } from "@/lib/atendimento/fronteira-server";
 import { currentExecutionBoundary } from "@/lib/atendimento/fronteira-server";
 import { atualizarFontesDoServico } from "@/lib/agenda/servicos/consulta";
-import { bancoNaoRespondeu, execucaoDoServico, reciboDoServico, rpcDoServico } from "@/lib/agenda/servicos/escrita";
+import { execucaoDoServico, FALHA_AO_GRAVAR, falhaDoBanco, reciboDoServico, rpcDoServico } from "@/lib/agenda/servicos/escrita";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { randomUUID } from "node:crypto";
 import type { Json } from "@/lib/database.types";
@@ -525,8 +525,8 @@ function recusarDeNovo(ctx: HandlerCtx, status: number, guardada: unknown): neve
   throw new ApiError(status, codigo ?? "conflict", resposta === undefined ? undefined : { resposta }, ctx.requestId, mensagem);
 }
 
-/** Falam de OUTRO pedido, ou de um resultado que outro sistema não confirmou: não encerram a chave. */
-const NAO_ENCERRAM = new Set(["agenda_amigo_unconfirmed", "idempotency_conflict", "idempotency_in_progress"]);
+/** Falam de OUTRO pedido, de um resultado que outro sistema não confirmou ou de agenda que não pôde ser lida: não encerram a chave. */
+const NAO_ENCERRAM = new Set(["agenda_amigo_unconfirmed", "idempotency_conflict", "idempotency_in_progress", "erro_interno"]);
 
 /** A recusa que prova que nada foi gravado, na forma em que a chave a guarda. Falha 5xx não prova: `null`. */
 function recusaDaAgenda(erro: unknown) {
@@ -1138,12 +1138,13 @@ async function executarAlteracaoDeAgendamento(
    */
   if (input.starts_at || input.duration_minutes !== undefined) {
     const novoInicio = input.starts_at ? new Date(input.starts_at) : new Date(atual.starts_at as string);
-    const { data: tipo } = await supabase
+    const { data: tipo, error: erroTipo } = await supabase
       .from("calendar_event_types")
       .select("id, duration_minutes, service_enabled")
       .eq("organization_id", ctx.organization_id)
       .eq("id", (atual.event_type_id as string | null) ?? "")
       .maybeSingle();
+    if (erroTipo) throw new ApiError(500, "internal_error", undefined, ctx.requestId, erroTipo.message);
     if (!tipo) {
       throw new ApiError(404, "not_found", undefined, ctx.requestId, "O tipo deste agendamento não existe mais.");
     }
@@ -2066,7 +2067,10 @@ async function alteraComRevisao(supabase:SB,ctx:HandlerCtx,id:string,revision:nu
   const {data,error}=await efeitoComRecibo(supabase,ctx,"fn_appointment_change",{p_id:id,p_revision:revision,p_patch:{...patch,...(execution ? {_service_execution:execution} : {})}},200);
   // Preserve upstream PT409 and the backward-compatible 40001 conflict mapping.
   const conflito=error?.code === "PT409" || error?.code === "40001";
-  if (error && bancoNaoRespondeu(error.code)) throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);
+  if (error && falhaDoBanco(error.code)) {
+    logger.error("[agenda] a alteração falhou no banco", { requestId: ctx.requestId, code: error.code ?? null, error: error.message });
+    throw new ApiError(500, "internal_error", undefined, ctx.requestId, FALHA_AO_GRAVAR);
+  }
   if (error) {
     // Erro nomeado de responsáveis (teto, membro, principal, ocupação, equipe) vence o genérico.
     const nomeado = traduzErroResponsaveis(error, ctx.requestId);

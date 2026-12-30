@@ -75,7 +75,7 @@ Três ferramentas honram a chave do contexto e devolvem recibo: `crm_book_appoin
 | `unknown` | `working` | Pode ter sido gravado | Consultar o recibo, conferir a agenda e só então repetir, com a **mesma** chave. Nunca com outra |
 
 `unknown` nunca vem com `isError: true`. Ele aparece quando o sistema de agenda externo não confirmou;
-quando a ferramenta falhou no meio; quando a chave não pôde ser reservada (aí nada roda); quando a
+quando a ferramenta falhou no meio, inclusive por prazo, trava ou queda do banco; quando a chave não pôde ser reservada (aí nada roda); quando a
 primeira tentativa ainda está em curso (`idempotency_in_progress`); e quando a chamada foi recusada, mas uma tentativa anterior com a mesma chave
 acabou sem dizer o fim. Neste último, a recusa pode ser justamente "horário ocupado", ocupado por ela.
 

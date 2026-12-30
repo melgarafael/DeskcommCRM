@@ -41,6 +41,7 @@ const REMARCAR = "/api/v1/agenda/agendamentos/:id";
 
 type Linha = Record<string, unknown>;
 const banco = vi.hoisted(() => ({ tabelas: {} as Record<string, Linha[]>, leituraFalha: false, reservaFalha: false }));
+const agenda = vi.hoisted(() => ({ falha: false }));
 const efeito = vi.hoisted(() => ({ vezes: 0, remarcacaoReal: false, fazer: (): Record<string, unknown> => ({}) }));
 const auditSpy = vi.hoisted(() => vi.fn());
 
@@ -90,16 +91,19 @@ vi.mock("@/lib/agenda/consulta", async (original) => ({
   ...(await original<typeof Consulta>()),
   idDoTipoPorSlug: async () => ({ id: "tipo-1" }),
   // Agenda sem vaga nenhuma: é o que a repetição encontra quando o horário já é dela.
-  horariosLivresDaOrg: async () => ({
-    ok: true,
-    slots: [],
-    fusoDaRegra: "America/Sao_Paulo",
-    publicouHorarios: true,
-    fusoSuposto: false,
-    fontesDefasadas: [],
-    agendaExternaNuncaLida: false,
-    googleCoberturaParcial: false,
-  }),
+  horariosLivresDaOrg: async () =>
+    agenda.falha
+      ? { ok: false, codigo: "erro_interno", motivoParaOperador: "conexao caiu", motivoParaCliente: "Não consegui consultar a agenda agora." }
+      : {
+          ok: true,
+          slots: [],
+          fusoDaRegra: "America/Sao_Paulo",
+          publicouHorarios: true,
+          fusoSuposto: false,
+          fontesDefasadas: [],
+          agendaExternaNuncaLida: false,
+          googleCoberturaParcial: false,
+        },
 }));
 
 /** Só o EFEITO é dublê: a chave, a recusa guardada e o recibo passam pelo código de verdade. */
@@ -252,6 +256,7 @@ beforeEach(() => {
   banco.tabelas = {};
   banco.leituraFalha = false;
   banco.reservaFalha = false;
+  agenda.falha = false;
   efeito.vezes = 0;
   efeito.remarcacaoReal = false;
   efeito.fazer = () => ({ id: COMPROMISSO, status: "confirmed", starts_at: PEDIDO.starts_at });
@@ -477,6 +482,14 @@ describe("o desfecho que o recibo afirma", () => {
     expect(recibo(r)).toMatchObject({ outcome: "unknown", error: { retry: "same_key" } });
     expect(JSON.stringify(r)).not.toContain("conexao caiu");
     banco.reservaFalha = false;
+  it("a agenda que não pôde ser lida não é recusa: nada fica gravado, e a chave continua servindo", async () => {
+    agenda.falha = true;
+    const r = await conferirEMarcar();
+    expect(r.structuredContent).toMatchObject({ marcado: false, motivo: "erro_interno" });
+    expect(recibo(r)).toMatchObject({ outcome: "unknown", error: { retry: "same_key" } });
+    expect(banco.tabelas.idempotency_keys).toMatchObject([{ status_code: null }]);
+  });
+
     expect(recibo(await marcar())).toMatchObject({ outcome: "applied" });
     expect(efeito.vezes).toBe(1);
   });
