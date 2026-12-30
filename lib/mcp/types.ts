@@ -41,6 +41,12 @@ export interface McpContext {
   contatoDoTurno?: string;
   /** Conversa resolvida pelo runtime, para encaminhamentos acionados pelas ferramentas. */
   conversaDoTurno?: string;
+  /**
+   * Quem leva ao cliente as mensagens de uma cobrança, pela cadeia de travas do
+   * turno (ADR-0009). Só o turno que responde ao cliente o põe aqui: sem ele, as
+   * capacidades `apenasNoTurno` não são montadas. `false` = a primeira não saiu.
+   */
+  entregarCobranca?: (cobrancaId: string, mensagens: readonly string[]) => Promise<boolean>;
   /** Ferramentas da versão publicada do agente, postas pelo runtime (módulo `amigo`). */
   amigoAgentToolIds?: readonly string[];
   organizationId: string;

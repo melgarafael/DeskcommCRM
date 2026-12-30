@@ -32,6 +32,7 @@ import { escolherVersoesDaTela } from "@/lib/ai/agents/versoes-da-tela";
 
 import type { McpContext, McpToolDefinition } from "../types";
 import { falhaInterna } from "../falha-interna";
+import { semLinkNemCodigo } from "@/lib/messaging/ponteiro-da-cobranca";
 
 /**
  * `edicao.ts` e `teste-da-versao.ts` são carregados SOB DEMANDA: eles puxam o
@@ -352,7 +353,7 @@ export const crmGetAiAgentTurn: McpToolDefinition<typeof turnShape> = {
 
     const { data: mensagens } = await ctx.supabase
       .from("messages")
-      .select("id, created_at, direction, sent_via, body, type")
+      .select("id, created_at, direction, sent_via, body, type, metadata")
       .eq("organization_id", ctx.organizationId)
       .eq("conversation_id", input.conversation_id)
       .order("created_at", { ascending: false })
@@ -380,6 +381,7 @@ export const crmGetAiAgentTurn: McpToolDefinition<typeof turnShape> = {
         sent_via: string;
         body: string | null;
         type: string;
+        metadata: unknown;
       }>)
         .reverse()
         .map((m) => ({
@@ -387,7 +389,7 @@ export const crmGetAiAgentTurn: McpToolDefinition<typeof turnShape> = {
           quando: m.created_at,
           de: m.direction === "inbound" ? "cliente" : m.sent_via === "ai" ? "assistente" : m.sent_via,
           tipo: m.type,
-          texto: m.body ? m.body.slice(0, 1500) : null,
+          texto: m.body ? semLinkNemCodigo(m.body, m.metadata).slice(0, 1500) : null,
         })),
     };
   },

@@ -7,6 +7,7 @@ Copyright 2018 The Manrope Project Authors (https://github.com/googlefonts/manro
 Copyright 2020 Braille Institute of America, Inc.
 Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
 Copyright 2020 The Plus Jakarta Sans Project Authors (https://github.com/tokotype/PlusJakartaSans)
+Copyright 2020 The Poppins Project Authors (https://github.com/itfoundry/Poppins)
 Copyright 2022 The Bricolage Grotesque Project Authors (https://github.com/ateliertriay/bricolage)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.

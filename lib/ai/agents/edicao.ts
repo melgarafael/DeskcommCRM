@@ -432,10 +432,13 @@ export async function publicarVersao(
  * Cria uma nova versão idêntica a `versionId` e a publica. Mesma validação de
  * ferramentas e de escopo do publicar. Se a publicação recusa, o rascunho
  * clonado é apagado — reverter não deixa lixo no Histórico.
+ *
+ * `toolIds` presente: a cópia sai com ESSAS ferramentas. É como outra tela liga ou
+ * desliga uma capacidade do agente que está no ar sem tocar no rascunho aberto.
  */
 export async function reverterParaVersao(
   admin: SupabaseClient,
-  args: { orgId: string; agentId: string; versionId: string; ator: AtorDaEdicao },
+  args: { orgId: string; agentId: string; versionId: string; ator: AtorDaEdicao; toolIds?: string[] },
 ): Promise<
   ResultadoDaEdicao<{ new_version_id: string; new_version_number: number; previous_version_id: string | null }>
 > {
@@ -457,7 +460,7 @@ export async function reverterParaVersao(
   // Leitura que não respondeu não é "versão não encontrada".
   if (erroDaLeitura) return edicaoQueNaoConcluiu(args, "reverter.ler_versao", erroDaLeitura);
   if (!origem) return { ok: false, error: "version_not_found" };
-  const src = origem as unknown as LinhaDaVersao & {
+  const src = { ...origem, ...(args.toolIds ? { tool_ids: args.toolIds } : {}) } as unknown as LinhaDaVersao & {
     reserve_provider?: string | null;
     reserve_model?: string | null;
   };
@@ -523,7 +526,7 @@ export async function reverterParaVersao(
 
   registrarPublicacao(admin, orgId, r);
   void audit({
-    action: "ai_agent.reverted",
+    action: args.toolIds ? "ai_agent.published" : "ai_agent.reverted",
     actorUserId: ator.userId,
     actorApiTokenId: ator.apiTokenId,
     organizationId: orgId,

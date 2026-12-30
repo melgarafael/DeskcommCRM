@@ -917,6 +917,9 @@ export function pickToolsFromMcp(input: PickToolsInput): Record<string, Tool> {
     // não a apliquei aqui. Não montar é o que faz a declaração valer.
     if (catalogEntry(def.name)?.apenasHumano) continue;
 
+    // Só no turno que responde ao cliente: é ele que sabe entregar.
+    if (catalogEntry(def.name)?.apenasNoTurno && !input.ctx.entregarCobranca) continue;
+
     // Módulo opcional desligado nesta instalação (doc 37): a capacidade não
     // existe aqui, então nem chega ao modelo — mesmo que a versão publicada do
     // agente a tenha marcada de quando o módulo estava ligado.

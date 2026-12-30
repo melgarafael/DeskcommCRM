@@ -12,10 +12,10 @@
  * ─── Por que `provavel` não existe ──────────────────────────────────────────
  *
  * O estado de um recebimento é o que o BANCO diz (`pagamento_recebimentos.
- * status`), e ele só muda em duas portas: o registro do link (nasce `pendente`)
- * e o aviso do provedor (vira `paga` uma vez). Não há "provavelmente pago":
- * conciliação de extrato é uma fatia seguinte, e um estado intermediário hoje
- * seria um lugar para o código fingir certeza que não tem.
+ * status`). `criando` é a reserva feita antes de chamar o gateway; `a_conferir`
+ * é dinheiro que chegou e não bate com a cobrança (`conferir_motivo` diz por
+ * quê); `sugerida` é a proposta da IA, que nunca tocou o gateway. Nenhum deles é "provavelmente pago": quem marca pago é a leitura no
+ * gateway ou, no modo manual, o aviso com o segredo do recebimento.
  */
 
 /** Os provedores que este degrau conhece. Um nome novo entra aqui + no adaptador de aviso. */
@@ -41,8 +41,31 @@ export const SITUACOES_DO_RECEBIMENTO = [
   "expirada",
   "cancelada",
   "estornada",
+  "criando",
+  "a_conferir",
+  "sugerida",
 ] as const;
 export type SituacaoDoRecebimento = (typeof SITUACOES_DO_RECEBIMENTO)[number];
+
+/** De quem partiu a cobrança. A sugestão da IA que uma pessoa aprovou continua `ia`. */
+export const ORIGENS_DO_RECEBIMENTO = ["pessoa", "ia"] as const;
+export type OrigemDoRecebimento = (typeof ORIGENS_DO_RECEBIMENTO)[number];
+
+/** O que acontece com o negócio quando a cobrança é paga. */
+export const AO_PAGAR = ["ganhar_negocio", "so_registrar"] as const;
+export type AoPagar = (typeof AO_PAGAR)[number];
+
+/** Como se soube que pagou. */
+export const PROVAS_DO_RECEBIMENTO = ["conferido_no_gateway", "aviso_sem_conferencia", "baixa_manual"] as const;
+export type ProvaDoRecebimento = (typeof PROVAS_DO_RECEBIMENTO)[number];
+
+/** Por que alguém da equipe precisa olhar o dinheiro que chegou. */
+export const MOTIVOS_DE_CONFERENCIA = ["a_menor", "a_maior", "fora_do_prazo", "em_dobro"] as const;
+export type MotivoDeConferencia = (typeof MOTIVOS_DE_CONFERENCIA)[number];
+
+/** Por que uma pessoa deu a cobrança como paga à mão. Código fechado: texto livre guardaria dado do cliente. */
+export const MOTIVOS_DE_BAIXA = ["recebido_por_fora", "conferido_na_conta", "combinado_com_cliente"] as const;
+export type MotivoDeBaixa = (typeof MOTIVOS_DE_BAIXA)[number];
 
 /**
  * Os nomes de evento que CONFIRMAM pagamento.
@@ -70,3 +93,12 @@ export const VALOR_MAXIMO_CENTS = 100_000_000;
 
 /** O id do pagamento no provedor cabe em 128 caracteres em qualquer formato que já vimos. */
 export const TAMANHO_MAXIMO_DO_ID_EXTERNO = 128;
+
+/** O evento de cada situação que encerra a cobrança. Fora daqui, ela segue em aberto. */
+export const EVENTO_DA_SITUACAO: Partial<Record<SituacaoDoRecebimento, "pagamento.pago" | "pagamento.a_conferir" | "pagamento.cancelado" | "pagamento.expirado" | "pagamento.estornado">> = {
+  paga: "pagamento.pago",
+  a_conferir: "pagamento.a_conferir",
+  cancelada: "pagamento.cancelado",
+  expirada: "pagamento.expirado",
+  estornada: "pagamento.estornado",
+};

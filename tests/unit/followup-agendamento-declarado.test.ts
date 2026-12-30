@@ -88,6 +88,12 @@ const ESCRITORES: Record<string, { agenda: "agora" | "futuro" | "nenhum"; nota: 
       "menção é `next_eval_at: null` no cancelamento por caso fechado — desagendar não é agendar, " +
       "e `null` não tem relógio para escolher errado.",
   },
+  "gatilho-pagamento.ts": {
+    agenda: "nenhum",
+    nota:
+      "Mesmo caso de `gatilho-caso.ts`: o INSERT omite a coluna e a única escrita é o `null` do encerramento " +
+      "quando a cobrança é paga, cancelada ou vence.",
+  },
   "atendimento.ts": {
     agenda: "nenhum",
     nota:

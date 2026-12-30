@@ -19,7 +19,8 @@ export type TipoDeGatilhoDaTela =
   | "case_opened"
   | "webhook"
   | "inbound_after_silence"
-  | "lead_created";
+  | "lead_created"
+  | "payment_link_sent";
 
 export const ROTULO_DO_GATILHO: Record<TipoDeGatilhoDaTela, string> = {
   appointment_no_show: "Falta confirmada pela equipe",
@@ -36,6 +37,7 @@ export const ROTULO_DO_GATILHO: Record<TipoDeGatilhoDaTela, string> = {
   webhook: "Automação (Webhooks)",
   inbound_after_silence: "Cliente voltou",
   lead_created: "Lead criado",
+  payment_link_sent: "Cobrança enviada",
 };
 
 /**
