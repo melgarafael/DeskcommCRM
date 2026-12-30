@@ -16742,5 +16742,7 @@
   "Não há link de pagamento em aberto. Gere o link no painel da empresa e tente de novo.": "There is no open payment link. Generate the link in the company panel and try again.",
   "A empresa ainda não tem administrador com e-mail válido. Copie o link e mande por outro meio.": "The company doesn't have an administrator with a valid email yet. Copy the link and send it another way.",
   "Este link já foi enviado várias vezes na última hora. Aguarde para mandar de novo.": "This link has already been sent several times in the last hour. Wait before sending it again.",
-  "O serviço de e-mail recusou o envio. Confira a configuração de e-mail, ou copie o link.": "The email service rejected the message. Check the email settings, or copy the link."
+  "O serviço de e-mail recusou o envio. Confira a configuração de e-mail, ou copie o link.": "The email service rejected the message. Check the email settings, or copy the link.",
+  "Campanha duplicada.": "Campaign duplicated.",
+  "Abrir cópia": "Open copy"
 }

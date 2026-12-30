@@ -18121,5 +18121,7 @@
   "Esta proposta venceu pelo prazo de validade. Envie uma nova proposta para registrar o aceite.": "Термін дії цієї пропозиції минув. Надішліть нову пропозицію, щоб зафіксувати згоду.",
   "A IA parou porque este atendimento chegou ao custo máximo definido no agente. Ajuste o limite em Freios de segurança, na tela do agente.": "ШІ зупинився, бо це звернення досягло максимальної вартості, заданої в агенті. Змініть ліміт у розділі «Запобіжні обмеження» на екрані агента.",
   "A IA parou no custo máximo depois de responder": "ШІ зупинився на максимальній вартості після відповіді",
-  "O cliente recebeu a resposta, mas o atendimento chegou ao custo máximo definido no agente e a IA parou ali. A conversa continua com ela. Se isso se repetir, ajuste o limite em Freios de segurança, na tela do agente.": "Клієнт отримав відповідь, але звернення досягло максимальної вартості, заданої в агенті, і ШІ на цьому зупинився. Розмова залишається за ним. Якщо це повторюється, змініть ліміт у розділі «Запобіжні обмеження» на екрані агента."
+  "O cliente recebeu a resposta, mas o atendimento chegou ao custo máximo definido no agente e a IA parou ali. A conversa continua com ela. Se isso se repetir, ajuste o limite em Freios de segurança, na tela do agente.": "Клієнт отримав відповідь, але звернення досягло максимальної вартості, заданої в агенті, і ШІ на цьому зупинився. Розмова залишається за ним. Якщо це повторюється, змініть ліміт у розділі «Запобіжні обмеження» на екрані агента.",
+  "Campanha duplicada.": "Кампанію дубльовано.",
+  "Abrir cópia": "Відкрити копію"
 }

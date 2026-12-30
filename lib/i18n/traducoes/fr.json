@@ -18142,5 +18142,7 @@
   "Enviar link por e-mail": "Envoyer le lien par e-mail",
   "Não há link de pagamento em aberto. Gere o link no painel da empresa e tente de novo.": "Aucun lien de paiement en attente. Générez le lien dans le panneau de l'entreprise et réessayez.",
   "Seu link de pagamento": "Votre lien de paiement",
-  "Link enviado para {email}.": "Lien envoyé à {email}."
+  "Link enviado para {email}.": "Lien envoyé à {email}.",
+  "Campanha duplicada.": "Campagne dupliquée.",
+  "Abrir cópia": "Ouvrir la copie"
 }
