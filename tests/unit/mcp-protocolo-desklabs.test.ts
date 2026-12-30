@@ -153,6 +153,16 @@ vi.mock("@/lib/mcp/tools", async () => {
           return { id: COMPROMISSO };
         },
       },
+      {
+        // O nome é o de verdade: é por ele que o catálogo diz que só existe no turno do agente.
+        name: "crm_solicitar_pagamento",
+        description: "só existe no turno do agente",
+        inputSchema: {},
+        category: "write",
+        requiresRole: "agent",
+        requiresScope: "mcp:write",
+        handler: async () => ({}),
+      },
     ],
   };
 });
@@ -471,9 +481,24 @@ describe("o desfecho que o recibo afirma", () => {
     expect(efeito.vezes).toBe(1);
   });
 
-  it("sem contexto, a falha da reserva não impede a marcação, como sempre", async () => {
+  it("só com o cabeçalho também não marca sem reserva: a repetição marcaria de novo", async () => {
     banco.reservaFalha = true;
-    expect((await marcar({ cabecalho: CHAVE })).structuredContent).toMatchObject({ marcado: true });
+    expect((await marcar({ cabecalho: CHAVE })).isError).toBe(true);
+    expect(efeito.vezes).toBe(0);
+  });
+
+  it("a ação que perdeu a chave numa corrida não tira a resposta de quem a ganhou", async () => {
+    await marcar();
+    banco.tabelas.idempotency_keys!.push(reserva({ endpoint: REMARCAR, expires_at: new Date(Date.now() - 1000).toISOString() }));
+    expect(recibo(await marcar())).toMatchObject({ outcome: "applied", deduplicated: true, resource: { id: COMPROMISSO } });
+    expect(efeito.vezes).toBe(1);
+  });
+
+  it("recusada com contexto, a chave continua encerrada para quem repete só com o cabeçalho", async () => {
+    efeito.fazer = lanca(422, "agenda_horario_indisponivel");
+    await marcar();
+    efeito.fazer = () => ({ id: COMPROMISSO, status: "confirmed" });
+    expect((await marcar({ cabecalho: CHAVE })).structuredContent).toMatchObject({ marcado: false, motivo: "agenda_horario_indisponivel" });
     expect(efeito.vezes).toBe(1);
   });
 
