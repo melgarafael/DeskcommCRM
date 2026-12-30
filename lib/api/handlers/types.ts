@@ -123,6 +123,8 @@ export interface HandlerCtx {
    * exemplo). Sem o campo, o handler cai na heurística de sempre.
    */
   via?: "session" | "token";
+  /** Quem chama já reservou a `idempotencyKey` por `marcarComChave`: o handler não a reserva de novo. */
+  chaveJaReservada?: boolean;
   /** Módulo `amigo`: a escrita vem do turno do agente (contexto do servidor, nunca do corpo). */
   amigoAgentExecution?: boolean;
   amigoAgentToolIds?: readonly string[];
@@ -134,12 +136,14 @@ export interface HandlerCtx {
   approvedReply?: ApprovedReplyContext;
   meetingBooking?: MeetingBookingContext;
   internalMessageId?: string;
+  /** A cobrança que esta mensagem entrega (ADR-0009). Só `lib/pagamentos/entregar.ts` preenche. */
+  cobrancaId?: string;
   /**
    * O envio é de UMA ocorrência de mensagem agendada e o id interno é a chave
    * dela (#6450): no replay do 23505, a linha já existente é a resposta, seja
    * qual for o status. Sem isto, uma linha ainda `queued` no provedor faz a
    * rodada seguinte chamar o provedor de novo — o cliente recebe duas vezes.
-   * Só o cron de mensagens agendadas liga. O reenvio manual NÃO pode ligar:
+   * Ligam o cron de mensagens agendadas e o aviso de quem vai atender (#7065). O reenvio manual NÃO pode ligar:
    * ele grava `queued` e depende de o replay mandar.
    */
   envioAgendadoIdempotente?: boolean;

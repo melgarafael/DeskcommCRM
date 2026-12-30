@@ -26,6 +26,7 @@ import { lerAvisosEmJanelas } from "@/lib/ai/avisos-em-janelas";
 import { STATUS_ENCERRADOS_LISTA } from "@/lib/inbox/comando-da-conversa";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { nomeDoCanal } from "@/lib/channels/estado";
+import { MOTIVO_DA_TRANSFERENCIA } from "@/lib/leads/motivo-da-perda";
 import { logger } from "@/lib/logger";
 import { lerPaginado } from "@/lib/supabase/pagina";
 
@@ -347,19 +348,23 @@ export async function montarOperacaoDoDia(entrada: EntradaDaOperacao): Promise<O
     closed_at: string | null;
     stage_changed_at: string | null;
   };
-  const fechados = async (status: "won" | "lost") =>
-    exigir<NegocioLido[]>(
+  const fechados = async (status: "won" | "lost") => {
+    let consulta = db
+      .from("crm_leads")
+      .select(colunasDoNegocio)
+      .eq("organization_id", orgId)
+      .eq("status", status)
+      .gte("closed_at", ini)
+      .lt("closed_at", fimIso);
+    // Troca de funil não é perda. Sai no BANCO, antes do teto, para não tomar o lugar
+    // de uma perda. Só em `lost`: no ganho o motivo costuma ser nulo, e `<>` sumiria com
+    // a linha, ou guarda o de uma perda antiga, que não diz nada sobre o ganho.
+    if (status === "lost") consulta = consulta.neq("lost_reason", MOTIVO_DA_TRANSFERENCIA);
+    return exigir<NegocioLido[]>(
       `negócios ${status}`,
-      await db
-        .from("crm_leads")
-        .select(colunasDoNegocio)
-        .eq("organization_id", orgId)
-        .eq("status", status)
-        .gte("closed_at", ini)
-        .lt("closed_at", fimIso)
-        .order("closed_at", { ascending: false })
-        .limit(TETO_POR_SECAO),
+      await consulta.order("closed_at", { ascending: false }).limit(TETO_POR_SECAO),
     );
+  };
   const ganhos = await fechados("won");
   const perdidos = await fechados("lost");
   tetado("ganhos", ganhos.length);

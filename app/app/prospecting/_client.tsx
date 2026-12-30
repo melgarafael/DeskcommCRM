@@ -376,6 +376,12 @@ export function ProspectingClient() {
   const [centro, setCentro] = useState<PontoDoMapa | null>(null);
   const [raioKm, setRaioKm] = useState<number>(5);
   const [achandoNoMapa, setAchandoNoMapa] = useState(false);
+  // Both lookup directions may finish after a newer map or location edit.
+  const consultaDoMapa = useRef(0);
+  function invalidarConsultaDoMapa() {
+    setAchandoNoMapa(false);
+    return ++consultaDoMapa.current;
+  }
   const [limit, setLimit] = useState(20);
   const [budget, setBudget] = useState(1);
   const [enrich, setEnrich] = useState(true);
@@ -1439,7 +1445,10 @@ export function ProspectingClient() {
                 <Input
                   id="prospecting-location"
                   value={location}
-                  onChange={(e) => setLocation(e.target.value)}
+                  onChange={(e) => {
+                    invalidarConsultaDoMapa();
+                    setLocation(e.target.value);
+                  }}
                   placeholder={t("Ex.: São Paulo, SP")}
                   minLength={2}
                   maxLength={160}
@@ -1451,7 +1460,10 @@ export function ProspectingClient() {
                 <div className="space-y-2">
                   <CheckboxField
                     checked={usarMapa}
-                    onChange={(e) => setUsarMapa(e.target.checked)}
+                    onChange={(e) => {
+                      invalidarConsultaDoMapa();
+                      setUsarMapa(e.target.checked);
+                    }}
                     label={t("Buscar num raio em volta de um ponto do mapa")}
                   />
                   {usarMapa ? (
@@ -1460,12 +1472,15 @@ export function ProspectingClient() {
                         centro={centro}
                         raioKm={raioKm}
                         aoEscolherPonto={async (ponto) => {
+                          const consulta = invalidarConsultaDoMapa();
                           setCentro(ponto);
                           const nome = await nomeDoPonto(
                             ponto,
                             data?.organization_locale ?? "pt-BR",
                           ).catch(() => null);
-                          if (nome) setLocation(nome.slice(0, 160));
+                          if (consulta === consultaDoMapa.current && nome) {
+                            setLocation(nome.slice(0, 160));
+                          }
                         }}
                       />
                       <div className="flex flex-wrap items-center gap-2">
@@ -1490,11 +1505,13 @@ export function ProspectingClient() {
                           size="sm"
                           disabled={achandoNoMapa || location.trim().length < 2}
                           onClick={async () => {
+                            const consulta = ++consultaDoMapa.current;
                             setAchandoNoMapa(true);
                             const ponto = await geocodificar(
                               location.trim(),
                               data?.organization_locale ?? "pt-BR",
                             ).catch(() => null);
+                            if (consulta !== consultaDoMapa.current) return;
                             setAchandoNoMapa(false);
                             if (ponto) setCentro(ponto);
                             else setError(t("Não achei esse local no mapa. Clique no mapa para marcar o ponto."));

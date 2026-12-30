@@ -20,8 +20,9 @@ import { isPublicPath } from "@/lib/auth/public-paths";
 import { McpAuthError, extractBearer } from "@/lib/mcp/auth";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { listContactsHandler } from "./_handler";
+import { createContactHandler, listContactsHandler } from "./_handler";
 
+vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => null }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
@@ -217,5 +218,52 @@ describe("GET /api/v1/contacts — alcançável sem cookie (proxy)", () => {
     expect(isPublicPath("/api/v1/contacts/algum-id")).toBe(false);
     // Spec 33 (R2): a rota passou a aceitar token
     expect(isPublicPath("/api/v1/contacts/import")).toBe(true);
+  });
+});
+
+describe("GET /api/v1/contacts — filtro por responsável", () => {
+  it("quem só lê não filtra pela carteira", async () => {
+    sessaoOk();
+    const { GET } = await import("./route");
+    const res = await GET(req("http://localhost/api/v1/contacts?responsavel=ninguem"));
+
+    expect(res.status).toBe(403);
+    expect(listContactsHandler).not.toHaveBeenCalled();
+  });
+
+  it("Atendente filtra", async () => {
+    sessaoOk();
+    const sessao = await requireRole("viewer", { requestId: "r" });
+    if (sessao.ok) {
+      vi.mocked(requireRole).mockResolvedValue({ ...sessao, org: { ...sessao.org, role: "agent" } });
+    }
+    const { GET } = await import("./route");
+    const res = await GET(req("http://localhost/api/v1/contacts?responsavel=ninguem"));
+
+    expect(res.status).toBe(200);
+  });
+});
+
+describe("POST /api/v1/contacts — escolha de canal após o cadastro (#6969)", () => {
+  it("preserva o false e recusa uma string antes de gravar", async () => {
+    sessaoOk();
+    const perfil = {
+      select: () => perfil,
+      eq: () => perfil,
+      maybeSingle: async () => ({ data: { country: "BR" }, error: null }),
+    };
+    vi.mocked(createClient).mockResolvedValue({ from: () => perfil } as never);
+    const { POST } = await import("./route");
+    const salvar = (abrir_conversa: unknown) =>
+      POST(new NextRequest("http://localhost/api/v1/contacts", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ phone_number: "+5511987654321", abrir_conversa }),
+      }));
+
+    expect((await salvar(false)).status).toBe(201);
+    expect(vi.mocked(createContactHandler).mock.calls[0]?.[2]).toMatchObject({ abrir_conversa: false });
+    expect((await salvar("false")).status).toBe(422);
+    expect(createContactHandler).toHaveBeenCalledTimes(1);
   });
 });

@@ -190,7 +190,8 @@ export const NAV_CATALOG = [
     icon: "Inbox",
     group: "atendimento",
     sidebar: true,
-    // Quantas conversas a IA passou para a equipe e esperam uma pessoa (aba Fila).
+    // Vermelho: quantas esperam uma pessoa (aba Fila). Sem ninguém esperando,
+    // amarelo: as não lidas de quem está logado.
     contador: "fila",
   },
   {
@@ -597,6 +598,20 @@ export const NAV_CATALOG = [
     minRole: "viewer",
   },
   {
+    // A conta em que a EMPRESA recebe dos clientes dela (ADR-0009). Sem
+    // `capacidade`: é aqui que a conta se conecta, e a capacidade nasce disso.
+    // Vem antes de `/app/pagamentos` porque Recursos opcionais abre a primeira
+    // porta do módulo, e o primeiro passo é conectar.
+    href: "/app/settings/pagamentos",
+    label: "Receber pagamentos",
+    description: "A conta em que sua empresa recebe dos clientes pela conversa.",
+    icon: "CurrencyDollar",
+    group: "organizacao",
+    section: "Sua empresa",
+    minRole: "admin",
+    modulo: "link_de_pagamento",
+  },
+  {
     // Estava enterrado em Configurações e ninguém sabia que existia — o achado
     // que originou esta reorganização. A URL não muda; só o lugar na navegação.
     //
@@ -967,6 +982,18 @@ export const NAV_CATALOG = [
     group: "analise",
     section: "Dinheiro",
     minRole: "viewer",
+  },
+  {
+    // As cobranças feitas na conversa. Só `modulo`: quem desconectou a conta
+    // continua vendo o que já cobrou. Fora do menu lateral, como Faturamento.
+    href: "/app/pagamentos",
+    label: "Pagamentos de clientes",
+    description: "As cobranças enviadas aos clientes: o que foi pago, o que está aberto e o que precisa de conferência.",
+    icon: "CurrencyDollar",
+    group: "analise",
+    section: "Dinheiro",
+    minRole: "viewer",
+    modulo: "link_de_pagamento",
   },
   {
     // Módulo opcional (ADR-0002), fonte `modulos_instalados` — a porta só existe
@@ -1366,6 +1393,17 @@ export const NAV_CATALOG = [
     // `manager`: o gerente decide metade das chaves da lista. Atendente e
     // leitor não ajustam nenhuma, e a tela redireciona os dois para /403.
     minRole: "manager",
+  },
+  {
+    // Sem `sidebar`: some do dia a dia quando termina. Quem traz a pessoa para cá
+    // enquanto falta algo é a faixa do topo (`FaixaDaGuiaDeInicio`).
+    href: "/app/primeiros-passos",
+    label: "Primeiros passos",
+    description: "O que falta para o seu agente atender: número, materiais, agente e acesso da IA.",
+    icon: "ListChecks",
+    group: "organizacao",
+    section: "Sua empresa",
+    minRole: "admin",
   },
   {
     href: "/app/settings/tenant",

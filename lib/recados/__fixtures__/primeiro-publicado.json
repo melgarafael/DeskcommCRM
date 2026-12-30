@@ -1,0 +1,9 @@
+{
+  "assinaturas": [
+    {
+      "chave": "R1",
+      "assinatura": "AzN+TJkqK+R8o7V+4QmOTDZ41iJOXW01YxwGcn6R86cQeVHV6DjA0kLV14AUj3ItUz3qNLsW83OaKACw2lcrAg=="
+    }
+  ],
+  "conteudo": "{\"formato\":1,\"emitido_em\":\"2026-12-29T12:51:43.090Z\",\"chaves_revogadas\":[],\"recados\":[{\"id\":\"canal-de-recados-no-ar\",\"tipo\":\"aviso\",\"gravidade\":\"normal\",\"titulo\":\"O canal de recados está no ar\",\"resumo\":\"É por aqui que a equipe que mantém este sistema avisa você sobre correções, falhas de segurança e versões novas.\",\"corpo\":\"Este é o primeiro recado, só para confirmar que o canal funciona.\\nOs próximos chegam quando houver algo que mude o seu dia a dia: uma correção importante, uma falha de segurança ou uma versão nova.\\nPara desligar, ou para escolher o que receber, abra Configurações › Recados.\",\"publicado_em\":\"2026-12-29T12:51:43.090Z\",\"expira_em\":\"2027-03-29T12:51:43.090Z\"}]}"
+}

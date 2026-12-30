@@ -945,12 +945,17 @@ function IntentRow({
   onRemove: () => void;
 }) {
   const t = useT();
+  const idDoNome = React.useId();
+  const idDaDescricao = React.useId();
+  const idDoAgente = React.useId();
+  const idDoFluxo = React.useId();
   return (
     <div className="space-y-2">
       <div className="flex items-center gap-2">
         <div className="flex-1 space-y-1">
-          <Label>{t("Nome da intenção")}</Label>
+          <Label htmlFor={idDoNome}>{t("Nome da intenção")}</Label>
           <Input
+            id={idDoNome}
             value={member.intent_name}
             onChange={(e) => onChange({ intent_name: e.target.value })}
             placeholder={t("Ex.: quer comprar")}
@@ -960,13 +965,13 @@ function IntentRow({
           />
         </div>
         <div className="flex-1 space-y-1">
-          <Label>{t("Agente que atende")}</Label>
+          <Label htmlFor={idDoAgente}>{t("Agente que atende")}</Label>
           <Select
             value={member.agent_id || undefined}
             onValueChange={(v) => onChange({ agent_id: v })}
             disabled={disabled}
           >
-            <SelectTrigger>
+            <SelectTrigger id={idDoAgente}>
               <SelectValue placeholder={t("Selecione o agente")} />
             </SelectTrigger>
             <SelectContent>
@@ -991,8 +996,9 @@ function IntentRow({
         )}
       </div>
       <div className="space-y-1">
-        <Label>{t("Quando escolher esta intenção")}</Label>
+        <Label htmlFor={idDaDescricao}>{t("Quando escolher esta intenção")}</Label>
         <Textarea
+          id={idDaDescricao}
           value={member.intent_description}
           onChange={(e) => onChange({ intent_description: e.target.value })}
           placeholder={t(
@@ -1005,13 +1011,13 @@ function IntentRow({
       </div>
       {flows !== null && (
         <div className="space-y-1" data-testid="seletor-de-roteiro">
-          <Label>{t("Fluxo de atendimento (opcional)")}</Label>
+          <Label htmlFor={idDoFluxo}>{t("Fluxo de atendimento (opcional)")}</Label>
           <Select
             value={member.flow_pointer_id ?? NONE}
             onValueChange={(v) => onChange({ flow_pointer_id: v === NONE ? null : v })}
             disabled={disabled}
           >
-            <SelectTrigger>
+            <SelectTrigger id={idDoFluxo}>
               <SelectValue placeholder={t("Nenhum — só roteia o agente")} />
             </SelectTrigger>
             <SelectContent>

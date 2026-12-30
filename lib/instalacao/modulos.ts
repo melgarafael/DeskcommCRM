@@ -52,7 +52,7 @@ import { logger } from "@/lib/logger";
 
 /**
  * `banco_externo`, `fluxos_atendimento`, `propostas`, `crm_b2b`, `cobranca`, `login_codex`, `setores`, `avisos`, `conferir_whatsapp`, `mcp_por_agente`, `cold_call`, `status_whatsapp`, `painel_atendimento`, `reservas_de_lugar`, `link_de_pagamento`, `canal_bot`, `canal_webchat`, `campanha_por_email`, `revisao_por_km`, `agencias`, `catalogo_por_feed` e `canal_sms` ligam/desligam por uma linha em `platform_config`
- * (ver o resto deste arquivo). `honorarios`, `financeiro`, `lista_de_espera`, `cadencias`, `ouvidoria`, `amigo`, `catalogo_servicos` e `hotelaria` são MÓDULOS DE TABELA (ADR-0002): a fonte da
+ * (ver o resto deste arquivo). `honorarios`, `financeiro`, `lista_de_espera`, `cadencias`, `ouvidoria`, `amigo`, `catalogo_servicos`, `hotelaria` e `trabalhadores` são MÓDULOS DE TABELA (ADR-0002): a fonte da
  * verdade é `modulos_instalados`, escrita só por `fn_modulo_instalar` (`lib/modulos/service.ts`),
  * nunca por esta tela. Os dois mecanismos convivem na mesma lista porque é isso que
  * `deModuloDesligado` (catálogo de tools MCP) precisa: "este módulo, seja qual for o mecanismo
@@ -97,6 +97,10 @@ export const MODULOS_OPCIONAIS = [
   "canal_webchat",
   "campanha_por_email",
   "revisao_por_km",
+  // #6420 (fatia 1, PR #6561): a faturação do negócio à empresa. Entra
+  // desligada de fábrica — a maioria das instalações não precisa dos campos
+  // fiscais no negócio, e a seção só existe com a chave ligada.
+  "faturacao_do_negocio",
   // #4594 (fatia 1): o menu de boas-vindas com opções numeradas. Assume a
   // ENTRADA da conversa sem chamar modelo nenhum — é o atendimento de quem
   // não quer gastar token para receber "bom dia". Entra desligado porque muda
@@ -121,12 +125,18 @@ export const MODULOS_OPCIONAIS = [
   // dela em `settings.hotelaria.ativa` (capacidade `hotelaria`).
   "hotelaria",
   "studio",
+  // Migration 9842: trabalhadores de IA que leem conversas e entregam relatório.
+  // Módulo de TABELA (`fn_trabalhadores_provisionar`). Está no registro, mas AINDA
+  // NÃO SE INSTALA: fica fora de `CATALOGO_DE_MODULOS`, de
+  // `CAPACIDADES_DA_ORGANIZACAO` e do menu até a última parte da construção
+  // do módulo, que traz as telas.
+  "trabalhadores",
 ] as const;
 export type ModuloOpcional = (typeof MODULOS_OPCIONAIS)[number];
 
 /** Os módulos de tabela do ADR-0002 dentro de `MODULOS_OPCIONAIS` — resolvidos por
  * `modulos_instalados.estado = 'ativo'`, nunca por `platform_config`. */
-const MODULOS_DE_TABELA = ["honorarios", "financeiro", "lista_de_espera", "cadencias", "ouvidoria", "amigo", "catalogo_servicos", "hotelaria", "studio", "feegow"] as const satisfies readonly ModuloOpcional[];
+const MODULOS_DE_TABELA = ["honorarios", "financeiro", "lista_de_espera", "cadencias", "ouvidoria", "amigo", "catalogo_servicos", "hotelaria", "studio", "feegow", "trabalhadores"] as const satisfies readonly ModuloOpcional[];
 
 /**
  * Só os módulos por FLAG — os que a tela `/admin/sistema` liga e desliga via
@@ -155,6 +165,7 @@ export const MODULOS_OPCIONAIS_POR_FLAG = [
   "canal_webchat",
   "campanha_por_email",
   "revisao_por_km",
+  "faturacao_do_negocio",
   "menu_de_atendimento",
   "agencias",
   "catalogo_por_feed",
@@ -186,6 +197,12 @@ export const MODULOS_OPCIONAIS_POR_FLAG = [
  * por empresa ali é a mesma conversa de `honorarios`/`financeiro` (F3) — o que a
  * empresa desliga hoje é a capacidade dela (`settings.cadencias.enabled`), já
  * lida por `cadenciasLigadas`.
+ *
+ * `link_de_pagamento` entrou na camada no #4093/#4241 (1ª fatia da Entrega 1 do
+ * desenho de pagamentos na conversa, §8.1): o desenho manda que o módulo aceite
+ * exceção por empresa, para uma empresa não ver link de pagamento numa instalação
+ * que o oferece às outras. A instalação continua sendo o TETO; esta linha só
+ * permite o desligamento por empresa.
  */
 export const MODULOS_POR_EMPRESA = [
   "banco_externo",
@@ -203,6 +220,9 @@ export const MODULOS_POR_EMPRESA = [
   // várias empresas, a que não usa SMS não vê a aba nem a rota de conexão.
   "canal_sms",
   "yampi",
+  // #4093/#4241 — portão da Entrega 1 de pagamentos na conversa (§8.1): o
+  // módulo passa a aceitar exceção por empresa, sempre com a instalação de teto.
+  "link_de_pagamento",
 ] as const satisfies readonly (typeof MODULOS_OPCIONAIS_POR_FLAG)[number][];
 export type ModuloPorEmpresa = (typeof MODULOS_POR_EMPRESA)[number];
 
@@ -295,6 +315,9 @@ export const CHAVE_DO_MODULO: Record<(typeof MODULOS_OPCIONAIS_POR_FLAG)[number]
   // Desligado, o km gravado não projeta nada e o roteiro não faz consulta a mais
   // (`lib/revisao-por-km/modulo.ts`).
   revisao_por_km: "MODULO_REVISAO_POR_KM",
+  // #6420 (fatia 1, PR #6561): a faturação do negócio à empresa. Desligada,
+  // a seção some da tela e a API recusa corpo com `billing_*` sem gravar.
+  faturacao_do_negocio: "MODULO_FATURACAO_DO_NEGOCIO",
   // #4594 (fatia 1): o menu de atendimento sem IA. A chave da INSTALAÇÃO é a
   // porta de fora; a da empresa é `settings.menu_de_atendimento.ativa`. As duas
   // são necessárias — o administrador do servidor decide se oferece, a empresa

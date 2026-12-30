@@ -298,6 +298,7 @@ pela tela fica para o CI do PR ao mantenedor.
 | J74.10 | Visitante anônimo atinge o teto de respostas da IA | O visitante manda mensagens até o teto configurado na aba (padrão 20); passado o teto, a IA para de responder, o visitante recebe uma frase pedindo telefone ou e-mail, e a conversa fica na Inbox para a equipe com aviso na Central; quem deixa e-mail sai do teto — escrito e NÃO executado ainda: o e2e só roda em PR para a main; a prova pela tela fica para o CI do PR ao mantenedor. |
 | J74.11 | Horário do atendimento e conexão sem agente | Fora do horário do agente da conexão, a conversa mostra o aviso do agente ou o texto padrão com a hora da volta. Sem agente publicado, depois da primeira mensagem aceita aparece "Recebemos sua mensagem. Nossa equipe responde por aqui." O chat segue funcionando nos dois casos. Roteiro: `docs/testing/chat-no-site.md`, caso C9 |
 | J74.12 | Origem da página | Visitante chega por uma página com `utm_source=instagram` e `utm_campaign=natal` e manda a primeira mensagem: a ficha do contato mostra essa origem. Uma segunda mensagem, de outra página, não troca a origem. Roteiro: `docs/testing/chat-no-site.md`, caso C10 |
+| J74.13 | A conversa continua | Mudar de página e abrir o chat mostra o que já foi dito, sem repetir; com duas abas, pergunta e resposta aparecem nas duas; link abre em aba nova; "digitando…" some com a resposta (`tests/e2e/chat-no-site-continuidade.spec.ts`) |
 
 ## J76 — Extensão conduz uma coleta no turno do agente: Consulta de laudos `[P0]` (2026-12-01)
 
@@ -1779,6 +1780,7 @@ quebra do motivo de perda em Desempenho (`PerdasPanel`, sem unit); aparelho real
 | Gerar de novo devolve o MESMO link: antes do aviso do provedor, pelo link vivo; depois, com o checkout limpo, pela fatura aberta (o 409 `pagamento_em_andamento` do núcleo vira 200 para o dono). Um cliente, uma assinatura, um audit | idem | **PASS no CI** (run 38745261432, `d2007b561`) |
 | A empresa entra e vê o mesmo link em "Pagar agora", sem "Assinar"; o "Assinar" dela, chamado direto, devolve 409 com o mesmo link e nenhuma 2ª assinatura. A org do dono não ganha cliente nem assinatura | idem | **PASS no CI** (run 38745261432, `d2007b561`) |
 | A org vem do path (todo filtro com o tenant; `organization_id` no corpo → 400); e-mail do admin, não do dono; audit do dono; fatura aberta → 200; isenta → 404 com a frase do dono; módulo desligado e id inválido → 404 `not_found` ("Not found", sem a frase); `empresa_sem_email` só quando o cliente vai ser criado | `app/api/v1/admin/tenants/[id]/assinatura/checkout/route.test.ts` | unit |
+| Empresa de plano sem teste grátis (#7208): o admin da plataforma cria com o e-mail do dono errado, corrige e reenvia em "Convite do dono"; o dono aceita e chega a `/cobranca/contratar`. A empresa segue suspensa, o convite antigo fica revogado, e depois do aceite o cartão some e a rota responde 409 | `tests/e2e/cobranca-link-pelo-dono.spec.ts` (2º caso) | a medir no CI |
 | O "Assinar" da empresa não mudou de contrato com a extração do núcleo | `app/api/v1/cobranca/assinatura/checkout/route.test.ts` (sem edição) | unit |
 | O admin mais antigo da empresa é o escolhido; sem admin com e-mail → nulo; leitura que falha lança | `lib/cobranca/emails.test.ts` | unit |
 
@@ -3621,6 +3623,24 @@ removida pelo fluxo de exclusão, após conferir zero histórico/vínculos; cana
 original permaneceu WORKING. Código gerado pelo transporte é coberto por teste
 de contrato; pareamento real por código ainda requer confirmação no celular.
 
+**O código que vence (2026-12-27).** Ele vale menos de 3 minutos, e ao vencer as duas telas culpavam
+a pessoa ou o servidor: "este número foi desvinculado" em Conexões (nenhum número tinha sido
+conectado) e "o serviço de WhatsApp não respondeu" no primeiro acesso. A expiração arquiva o intento
+(#3416), então o botão de gerar outro ainda batia num 409. Agora as duas dizem que o código venceu e
+oferecem outro ali mesmo, com o telefone já escrito. Prova pela tela em
+`tests/e2e/whatsapp-pareamento-por-codigo.spec.ts`; por componente em
+`tests/unit/codigo-vencido-oferece-outro.test.tsx`. Digitar o código num celular de verdade depois do
+vencimento: **não medido**.
+
+**Sair para digitar o código e voltar (2026-12-28).** No celular, abrir o WhatsApp para digitar o
+código fecha a página de quem a abriu dentro do próprio WhatsApp. Ao voltar, a tela pedia outro
+código, e o novo anulava o que estava sendo digitado. Agora ela mostra o mesmo, enquanto ele vale; e
+a tentativa que morreu pela metade é descartada antes da próxima, em vez de travar todas. As duas
+pela tela, na mesma spec, com um WhatsApp de mentira que recusa recriar sessão existente, como o real.
+
+**Evidência:** `evidence/pareamento-por-codigo/codigo-vencido-oferece-outro.png`,
+`evidence/pareamento-por-codigo/voltou-do-whatsapp-mesmo-codigo.png`
+
 ## Redes sociais nativas — 2026-09-15
 
 - [P0] Conexões → Redes sociais: credencial/perfil, contas e conexão sem expor chave.
@@ -4679,7 +4699,7 @@ para provar o isolamento.
 de longa duração na F2. Revogar na tela de tokens desativa a ativação daquela organização: para voltar,
 quem administra a organização ativa o módulo de novo, de propósito.
 
-**Não provado.** Nenhum caso acima foi executado num navegador; que o módulo real (fora do laboratório) consiga
+**Não provado.** Fora J72.15, nenhum caso acima foi executado num navegador; que o módulo real (fora do laboratório) consiga
 assinar e buscar; a concorrência entre buscas só é provada pelos invariantes de banco, nunca por uma
 jornada em tela; e que a autoridade do token seja limitada por área (isso é da F3, e o token da F2 só
 tem `mcp:read`).
@@ -4740,6 +4760,8 @@ Cobertura hoje, só por escrita (não executada): `lib/extensions/modulos-na-tel
 `app/actions/modulo/moduloParaOPainel.test.ts`, `tests/unit/navegacao-modulos.test.ts`,
 `components/shell/CommandPalette.modulo.test.tsx` (`pnpm test:unit`, CI `verify`) e a cerca
 `tests/unit/modulo-quadro-so-pela-ponte.test.ts`. Nenhuma delas abre a tela do CRM num navegador.
+A exceção é J72.15, executada com um serviço de exemplo em outra origem
+(`tests/e2e/modulo-recebe-cores.spec.ts`, evidência em `evidence/modulo-recebe-cores/`).
 
 Estado: **não executada.** Esta entrega escreve a jornada; nada foi rodado nesta máquina, e o veredito é o CI do PR interno.
 
@@ -4762,9 +4784,10 @@ sirva `/embed`, uma pessoa `viewer`, uma `admin`, e duas organizações.
 | J72.12 | Painel lateral | P1 | O botão no topo abre o painel com o mesmo quadro; um módulo por vez; `Esc` fecha; com um só módulo o botão abre direto; com vários abre a escolha; sem módulo o botão não existe | **CI** (unit) escrito; **NÃO EXECUTADO** |
 | J72.13 | Painel em tela estreita | P2 | Abaixo de 768 px abrir leva à página `/app/m/<slug>`, sem painel | **CI** (unit, consulta de largura simulada) escrito; **NÃO EXECUTADO** |
 | J72.14 | Módulo que o painel não conhece | P1 | A ação `moduloParaOPainel` com slug de outra organização ou inexistente devolve nada; o painel mostra o aviso | **CI** (unit) escrito; **NÃO EXECUTADO** |
+| J72.15 | O módulo acompanha as cores do CRM | P1 | Um módulo que pediu as cores mostra as da aparência aplicada, no claro e no escuro, e muda na hora quando a pessoa troca o tema ou a empresa troca a aparência. Um módulo que não pediu recebe só as mensagens de antes | **CI** (e2e `modulo-recebe-cores.spec.ts` e unit) |
 
 **Comportamento declarado.** O CRM é dono da moldura; o módulo é dono do conteúdo, numa origem diferente
-da do CRM. Só passam seis mensagens combinadas, e só da origem e da janela certas. O painel lateral não
+da do CRM. Só passam oito mensagens combinadas, e só da origem e da janela certas. O painel lateral não
 abre o CRM dentro do CRM: pede o módulo pelo slug a uma Server Action (`moduloParaOPainel`), que confere
 sessão, organização e papel e devolve só aquele módulo, e desenha o mesmo quadro da página. Nenhum header
 de segurança do CRM foi alterado.
@@ -4984,33 +5007,33 @@ rodada não subiu WAHA nem chave de IA).
 ## J79 — Canal de recados: estreia, ver, desligar e quem não vê `[P1]` (2026-12-22)
 
 Canal de recados (desenho em [`docs/design/canal-de-recados/`](../design/canal-de-recados/arquitetura-tecnica.md); mapa vivo em
-[`docs/architecture/canal-de-recados.architecture.json`](../architecture/canal-de-recados.architecture.json)). **Nesta versão o
-canal é dormente**: a lista de chaves embutidas está vazia, e numa instalação fresca nada aparece. A prova pela tela precisa
-de `RECADOS_CHAVE_PUBLICA` e `RECADOS_ORIGEM` de teste e de um receptor HTTP local que **conte acessos**.
+[`docs/architecture/canal-de-recados.architecture.json`](../architecture/canal-de-recados.architecture.json)). **O produto traz as
+chaves do mantenedor, então o canal nasce ligado** (`grep -n -A3 "CHAVES_EMBUTIDAS:" lib/recados/chaves.ts`): numa instalação
+fresca, quem administra vê a faixa de estreia no topo.
 
-**No CI, só o J79.1 tem spec de tela:** `tests/e2e/recados-canal-dormente.spec.ts` (sem chave, o estado em
-que esta versão sai). Os outros casos foram **provados pela tela em 2026-12-22**, na bancada (`vps-deskvoice`,
-candidato = `main` + head `bcc6006cbd` do PR #6850), com o servidor nascido com uma chave de teste descartável e um receptor
-HTTP local que registra cada pedido e seus cabeçalhos. A coluna "Hoje" diz o resultado visto nessa data e, depois do ponto, o
-teste de unidade que cobre a regra — que não substitui a prova da jornada. **Um caso saiu com defeito, corrigido no mesmo PR (J79.5), um
-tem uma ressalva de 1 px (J79.11) e um ficou incompleto (J79.10, sessão de suporte).** A spec do canal ativo rodou e passou lá (7 de 7, três vezes seguidas) e
-está em `tests/e2e/recados-canal-ativo.spec.ts`; ela fica **fora do CI**, porque exige o servidor nascido com a chave de teste
-e a origem local (a receita está no cabeçalho dela, e ela se pula sozinha sem as variáveis) — e tem de rodar de novo antes do
-PR que embute a chave, que é o que torna estas telas visíveis. Fotos, medidas e roteiros (não versionados):
-`.superpowers/evidence/canal-de-recados/prova-pela-tela/`.
+**No CI, só o desligamento pelo `.env` tem spec de tela:** `tests/e2e/recados-desligado-no-servidor.spec.ts` (J79.9). A suíte
+inteira roda com `RECADOS_GERAL=desligado` (`scripts/gerar-env-e2e.sh`), porque com o canal ligado a faixa de estreia entraria em
+toda tela do dono e mudaria o que as outras specs medem. Os outros casos foram **provados pela tela em 2026-12-22**, na bancada
+(`vps-deskvoice`, candidato = `main` + head `bcc6006cbd` do PR #6850), com o servidor nascido com uma chave de teste descartável
+(a chave do `.env` substitui as embutidas) e um receptor HTTP local que registra cada pedido e seus cabeçalhos. A coluna "Hoje"
+diz o resultado visto na data que ela cita e, depois do ponto, o teste de unidade que cobre a regra — que não substitui a prova
+da jornada. **Um caso saiu com defeito, corrigido no mesmo PR (J79.5), um tem uma ressalva de 1 px (J79.11) e um ficou
+incompleto (J79.10, sessão de suporte); os três foram revistos em 2026-12-29, e a coluna "Hoje" diz como ficaram.** A spec do canal ligado é `tests/e2e/recados-canal-ativo.spec.ts` (7 de 7, duas vezes seguidas, na bancada de 2026-12-29); ela fica **fora do
+CI**, porque exige o servidor nascido com a chave de teste e a origem local (a receita está no cabeçalho dela, e ela se pula
+sozinha sem as variáveis). Fotos, medidas e roteiros (não versionados): `.superpowers/evidence/canal-de-recados/prova-pela-tela/` (22/12) e `prova-chaves-oficiais/` (29/12).
 
 | Caso | O quê | Prioridade | Esperado | Hoje |
 |---|---|---|---|---|
-| J79.1 | Instalação fresca, sem chave no `.env` | P0 | Nenhuma faixa, nenhum ícone, `/app/settings/recados` mostra a página de não encontrada e o receptor não recebe nada | **provado pela tela** (2026-12-22): sem ícone, faixa nem cartão em 4 telas; página de não encontrada; as cinco rotas 403; 0 pedidos do navegador à API; 0 linhas `RECADOS_*` no banco; a spec dormente passou na bancada (3 de 3) · `lib/recados/busca.test.ts` ("canal dormente"), `app/api/v1/system/recados/route.test.ts` |
+| J79.1 | Instalação fresca, como o produto sai (chaves do mantenedor, origem no GitHub, nada no `.env`) | P0 | A faixa de estreia aparece no topo para quem administra e nada é buscado; "Ver os recados" busca o arquivo publicado e mostra o que a assinatura confirma | **provado** (2026-12-29, bancada `vps-deskvoice`, PR #7311, em duas rodadas). **Com o arquivo ainda não publicado** (head `280c03c85f`, o GitHub respondendo 404): a faixa de estreia aparece em Inbox, Contatos e Configurações, em 1440 px (77 px de altura) e 390 px (169 px), claro e escuro, e o conteúdo começa exatamente abaixo dela; o ícone está no cabeçalho; antes de pedir, a API devolve `ultima_tentativa: null`; no onboarding não há faixa nem ícone; "De onde vem" mostra o endereço do GitHub. Nessa rodada, "Ver os recados" mostrou "A última busca falhou…" seguido de "O que está abaixo veio da última busca que deu certo", sem nunca ter havido uma: **defeito de texto corrigido neste PR** e revisto pela tela na segunda rodada (origem apontada para uma porta fechada, numa instalação com as marcas apagadas no banco: a nota é só "A última busca falhou. Seu sistema tenta de novo mais tarde, quando você abrir o sistema."). **Com o primeiro arquivo publicado e assinado pela chave de uso** (head `3eb6cf28f5`, o GitHub respondendo 200): depois de "Ver os recados" a gaveta mostra o aviso com título e resumo idênticos aos publicados, sem nota de falha; a API passa a `situacao: "ok"` com `ultima_confirmacao` preenchida; o corpo aparece inteiro em 1440 px e 390 px; o "visto" persiste depois de recarregar; Configurações › Recados mostra "Deu certo" na última busca; atendente e admin de organização seguem sem nada (24 de 24); zero erro de console ou de hidratação. **Ressalvas:** a organização foi marcada como configurada direto no banco para o dono sair do onboarding; e a faixa do aviso de verdade não foi medida parada na tela, porque abrir a lista já marca o recado como visto (a faixa de aviso parada é a da J79.3, com chave de teste) · `lib/recados/quem-ve.test.ts` (as chaves embutidas e a impressão digital de cada uma), `components/recados/GavetaDeRecados.test.tsx` ("falha sem nenhuma busca confirmada") |
 | J79.2 | Dono abre o sistema com o canal ativo: a faixa de estreia aparece | P1 | Faixa no topo; o receptor continua em 0 acessos | **provado pela tela** (2026-12-22): a faixa empurra o conteúdo (77 px em 1440, 169 px em 390), em 3 telas, claro e escuro; receptor em 0 acessos · `components/recados/FaixaDeRecado.test.tsx` |
 | J79.3 | Estreia com outra faixa do produto no topo (conexão caída) | P1 | A de estreia empilha abaixo dela e o relógio das 24 h começa | **provado pela tela** (2026-12-22): a estreia fica abaixo da faixa de conexão caída (47 + 77 = 124 px em 1440; 113 + 169 = 282 px em 390), o cabeçalho começa depois das duas e `RECADOS_AVISO_EXIBIDO_EM` é gravado; a de segurança também empilha; aviso, oportunidade e contagem esperam e aparecem quando a outra sai · `components/recados/FaixaDeRecado.test.tsx` |
 | J79.4 | "Ver como funciona" e o X da estreia | P1 | Abre a apresentação / fecha; nenhum dos dois faz o receptor contar | **provado pela tela** (2026-12-22): apresentação, "Desligar"/"Desfazer" e o X; receptor em 0 acessos em todos · `components/recados/FaixaDeRecado.test.tsx` |
-| J79.5 | "Ver os recados" | P1 | 1 acesso no receptor; o recado chega com a sua faixa, uma vez | **provado com defeito** (2026-12-22): 1 acesso no receptor, sem cookie, identificador nem cabeçalho de telemetria (medido também com Sentry ligado). **Defeito achado e corrigido no mesmo PR:** pelo caminho da apresentação, em 4 de 6 rodadas a marca de "visto" foi sobrescrita por "anunciado" — quem acabou de ler a lista voltava a ver "2 recados novos" no ícone e a faixa de contagem (`medidas-B1x-corrida.json`). As duas gravações das marcas agora só valem se ninguém gravou desde a leitura, e relêem quando alguém gravou. **O conserto foi medido por teste de unidade, não de novo pela tela** · `lib/recados/acoes.test.ts` ("abrir a lista e a faixa desenhada atrás dela…"), `lib/recados/busca.test.ts` |
+| J79.5 | "Ver os recados" | P1 | 1 acesso no receptor; o recado chega com a sua faixa, uma vez | **provado com defeito** (2026-12-22): 1 acesso no receptor, sem cookie, identificador nem cabeçalho de telemetria (medido também com Sentry ligado). **Defeito achado e corrigido no mesmo PR:** pelo caminho da apresentação, em 4 de 6 rodadas a marca de "visto" foi sobrescrita por "anunciado" — quem acabou de ler a lista voltava a ver "2 recados novos" no ícone e a faixa de contagem (`medidas-B1x-corrida.json`). As duas gravações das marcas agora só valem se ninguém gravou desde a leitura, e relêem quando alguém gravou. **O conserto foi visto pela tela em 2026-12-29:** no mesmo roteiro, 6 rodadas, 0 com a marca de "visto" perdida · `lib/recados/acoes.test.ts` ("abrir a lista e a faixa desenhada atrás dela…"), `lib/recados/busca.test.ts` |
 | J79.6 | Recarregar depois de fechar a faixa do recado | P1 | A faixa não volta; o ícone continua com o ponto até a gaveta ser aberta | **provado pela tela** (2026-12-22): a faixa fechada não volta ao recarregar e o ponto fica até a lista ser aberta · `lib/recados/faixa.test.ts` |
 | J79.7 | Abrir um aviso e clicar na ação | P1 | Destino escrito ao lado do botão; link externo em outra aba, sem Referer | **provado pela tela** (2026-12-22): "Abre github.com em outra aba." ao lado do botão; `target=_blank`, `rel="noopener noreferrer"`, pedido sem Referer e sem `window.opener` · `components/recados/GavetaDeRecados.test.tsx` |
 | J79.8 | "Desligar" e recarregar | P0 | 0 acessos novos no receptor e a frase "não busca mais nada" (ou "não chegou a buscar nada") | **provado pela tela** (2026-12-22): "Desligar" na estreia e "Desligar tudo" em Configurações persistem ao recarregar, o ícone some, 0 acessos novos navegando por 4 telas; frase vista: "Desligada. Seu sistema não busca mais nada." (a variante "não chegou a buscar nada" não foi vista) · `lib/recados/busca.test.ts` |
-| J79.9 | `RECADOS_GERAL=desligado` no `.env` | P1 | Chaves travadas em Configurações › Recados, com o motivo; ligar pela tela é recusado | **provado pela tela** (2026-12-22): com `RECADOS_GERAL=desligado` as duas chaves travadas com o motivo, sem ícone, 0 acessos, e ligar pela API responde 409 `recados_travado_pelo_servidor`; com `RECADOS_OPORTUNIDADES=desligado` só essa chave trava ("Desligado na configuração do servidor.") e os avisos continuam · `lib/recados/preferencias.test.ts` |
-| J79.10 | Quem atende, admin de organização e sessão de suporte | P0 | Sem faixa, sem ícone, sem cartão no hub, página de não encontrada, rotas 403 e 0 acessos | **provado em parte** (2026-12-22): atendente e admin da organização sem faixa, ícone nem cartão, página de não encontrada, cinco rotas 403 e 0 acessos. **Sessão de suporte: não provada** · `app/api/v1/system/recados/route.test.ts`, `components/recados/CartaoDeRecados.test.tsx` |
+| J79.9 | `RECADOS_GERAL=desligado` no `.env` | P1 | Chaves travadas em Configurações › Recados, com o motivo; ligar pela tela é recusado | **provado pela tela** (2026-12-22): com `RECADOS_GERAL=desligado` as duas chaves travadas com o motivo, sem ícone, 0 acessos, e ligar pela API responde 409 `recados_travado_pelo_servidor`; com `RECADOS_OPORTUNIDADES=desligado` só essa chave trava ("Desligado na configuração do servidor.") e os avisos continuam **No CI desde o PR #7311:** `tests/e2e/recados-desligado-no-servidor.spec.ts`; na bancada (2026-12-29) 3 de 3, e com o servidor ligado de propósito ela reprova ("há ícone de recados no cabeçalho") · `lib/recados/preferencias.test.ts` |
+| J79.10 | Quem atende, admin de organização e sessão de suporte | P0 | Sem faixa, sem ícone, sem cartão no hub, página de não encontrada, rotas 403 e 0 acessos | **provado em parte** (2026-12-22): atendente e admin da organização sem faixa, ícone nem cartão, página de não encontrada, cinco rotas 403 e 0 acessos. **Sessão de suporte: provada em 2026-12-29** (o dono acompanhando uma organização, com edição permitida: sem ícone, faixa nem cartão, página de não encontrada, cinco rotas 403, e tudo volta ao sair; a sessão somente leitura não foi medida) · `app/api/v1/system/recados/route.test.ts`, `components/recados/CartaoDeRecados.test.tsx` |
 | J79.11 | Cabeçalho no celular com o ícone (412, 411, 360 e 359 px) | P1 | Sem transbordar; o tema cede até 411 px e o ícone sai abaixo de 360 px | **provado pela tela, com uma ressalva de 1 px** (2026-12-22): em 320, 359, 360, 375, 390, 411 e 412 px o cabeçalho tem 56 px, nada sobrepõe nem transborda. **Ressalva:** os cortes caem 1 px antes do que a coluna ao lado diz — em 359 px o ícone ainda aparece e em 411 px o botão de tema também (`max-[359px]` do Tailwind 4 vira `width < 359px`). Não foi mexido: é a mesma convenção dos cortes que o cabeçalho já tinha (`TopBar.tsx`, `UserMenu.tsx`), e trocar só os do ícone deixaria o cabeçalho com duas réguas · `components/shell/TopBar.celular.test.tsx` (classes, não medida) |
 | J79.12 | Marca própria | P1 | Nenhuma oportunidade; os avisos continuam | **provado pela tela** (2026-12-22): com o nome trocado em `/admin/marca`, só o aviso chega, sem o link do repositório; estreia, apresentação, Configurações e o cartão não falam de oportunidade · `lib/recados/busca.test.ts` |
 
@@ -5065,3 +5088,94 @@ do formulário). E a publicação confere, no servidor, que o rascunho ainda é 
 **Provado pela tela** no build de produção, sobre um banco aplicado do `baseline.sql` (prova no PR #6968): J82.1, J82.2, J82.3 e J82.4,
 a caixa em 1280 px e em 375 px, item arquivado ou apagado que saiu do rascunho aparecendo pelo nome, e a J82.5 com um token de aplicativo
 real (um aviso só para vários salvamentos). A spec passa no head e falha na `main`. **Não provado:** lista longa de mudanças.
+
+## J83 — Passagens para uma pessoa: a mesma conta em Uso, Evolução e Atrito `[P1]` (2026-12-24)
+
+PR #7010. Telas: Agente de IA › Uso e orçamento, Evolução da IA e Desempenho › Atrito. Provada pela tela em 2026-12-24, na
+bancada, com `next build` e `next start` sobre um banco vazio do `supabase/baseline.sql`, sem chave de IA nem de e-mail. Cabeça
+provada: `077e4c75ea`. Os textos do aviso, a nota do J83.6
+e o cartão da Evolução no celular mudaram depois e passaram por uma segunda prova pela tela, em `02052fa234`, que também
+aplicou o baseline novo sobre um banco da versão anterior com dados.
+
+| Caso | O quê | Prioridade | Esperado | Hoje |
+|---|---|---|---|---|
+| J83.1 | O mesmo período nas três telas, todo depois do início do registro | P1 | As duas taxas e o total saem da mesma conta | **provado pela tela**: Uso `7.50%`, Evolução `7,5 a cada 100`, Atrito `15` (15 passagens em 200 mensagens) · `tests/invariants/passagens-conta-unica.test.ts` |
+| J83.2 | O registro começou no meio do período | P1 | Uso e Evolução: traço e a data a partir da qual escolher. Atrito: o total e desde quando conta. Trocar o "De" para a data do aviso faz a taxa aparecer | **provado pela tela** · `tests/unit/uso-de-ia-aviso-de-passagens.test.tsx`, `tests/unit/evolucao-avisa-fontes-incompletas.test.tsx` |
+| J83.3 | O período começa no dia em que o registro começou | P2 | O número com "Contado desde…" nas três telas | **provado pela tela** · `lib/metrics/aviso-do-registro-de-passagens.test.ts` |
+| J83.4 | O período inteiro é anterior ao registro | P1 | Traço nas três telas, nunca 0, com o aviso | **provado pela tela** · os mesmos testes e `tests/unit/atrito-par-eficiencia-dano.test.ts` |
+| J83.5 | Empresa nova, sem passagem nenhuma | P1 | 0 nas três telas, sem aviso | **provado pela tela**, com e sem mensagens recebidas |
+| J83.6 | Atendente com visão restrita abre o Atrito | P1 | Conta só as passagens que pode ver, e a nota diz isso; a gerente não vê a nota | **número provado pela tela** (6 ou 9 para a atendente, 15 para a gerente); a nota só para a atendente, também pela tela: `app/api/v1/metrics/atrito/route.test.ts` |
+| J83.7 | Um só dia de dado no gráfico de Uso | P2 | Um ponto visível | **provado pela tela** · `components/ai/UsageChart.passagens.test.tsx` |
+| J83.8 | As telas em 390 px, em português, espanhol e inglês | P1 | Nada cortado nem sobreposto | **provado com defeito, já corrigido**: em 390 px o campo "Até" da Evolução saía do cartão e da tela (já era assim na main). Agora ele desce para a linha de baixo: **provado pela tela** em 360 e 390 px |
+
+**Não provado:** francês e uma passagem feita por um agente de IA real (as do cenário foram semeadas por SQL).
+
+## J84 — Cobrar o cliente na conversa: conectar o Asaas, cobrar, receber `[P0]` (2026-12-29)
+
+ADR-0009, Entregas 1 a 6. Telas: Configurações › Receber pagamentos, a conversa e Análise › Pagamentos de clientes. Spec:
+`tests/e2e/pagamentos-na-conversa.spec.ts`, com o Asaas e o WhatsApp trocados por receptores HTTP locais.
+
+| Caso | O quê | Prioridade | Esperado |
+|---|---|---|---|
+| J84.1 | Abrir a conversa sem conta conectada | P0 | O menu **+** não mostra Cobrar |
+| J84.2 | Colar uma chave errada e depois a certa | P0 | Frase clara na errada; na certa, o nome da conta e tudo pronto |
+| J84.3 | Cobrar R$ 150,00 de quem não tem CPF no cadastro | P0 | A janela pede o CPF; o cliente recebe o link e, em outra mensagem, só o código Pix |
+| J84.4 | Aviso com segredo errado, e aviso certo sem pagamento | P0 | A cobrança continua aguardando nos dois |
+| J84.5 | O cliente paga | P0 | O cartão vira Paga sem recarregar a tela, e o negócio fica ganho |
+| J84.6 | Cancelar, e o cliente pagar mesmo assim | P1 | Cancelada nos dois lados; o pagamento vai para A conferir e não fecha negócio |
+| J84.8 | Enviar de novo, e marcar como paga à mão | P1 | As mesmas duas mensagens, sem outro cartão; o link deixa de valer no Asaas e nada vai ao cliente |
+| J84.9 | Agente sem permissão recebe "quero pagar" | P0 | A IA não tem como cobrar; nada chega ao Asaas |
+| J84.10 | Permitir o agente e o cliente pedir o link de um item do catálogo | P0 | O cliente recebe o link, o código Pix sozinho e a fala da IA; o valor é o do catálogo; ao pagar, recebe a confirmação |
+| J84.11 | O cliente e a IA combinam um valor | P0 | Nada vai ao Asaas; aparece **Sugerida pela IA** e a cobrança só sai quando alguém da equipe confirma |
+| J84.12 | Salvar a chave Pix da empresa com um telefone, e depois com a chave aleatória | P0 | Telefone é recusado com frase; a chave aleatória é salva |
+| J84.13 | Cobrar R$ 45,00 com a chave da empresa e marcar como paga | P0 | Nada vai ao Asaas; o cliente recebe só o código, com o valor dentro; o cartão diz "Confirmação manual"; a baixa vira uma venda registrada e aparece em Cobranças na ficha do contato |
+| J84.14 | Abrir os cinco números e clicar em Pagas | P1 | Cobrança de teste não entra; a lista abre com exatamente o que foi contado |
+| J84.15 | Cobrar sem negócio e ligar a um depois | P1 | O cartão oferece "Ligar a um negócio" e some depois de ligar |
+| J84.16 | Ligar o lembrete com uma cobrança que vence hoje | P0 | Desligado, nada sai; ligado, sai o texto e o código, uma vez só, mesmo com a rodada repetida |
+| J84.17 | Escolher "Cobrança enviada" como gatilho do follow-up | P1 | A opção aparece com o módulo ligado e continua salva ao recarregar |
+| J84.7 | As telas em 390 px | P1 | Nada rola para o lado; o item Cobrar tem 44 px de altura |
+
+## J86 — Saber o que falta para o agente atender `[P0]` (2026-12-26)
+
+Quem compra sozinho não tem ninguém para dizer que o número nasce em modo de teste. O guia
+(`/app/primeiros-passos`, com o progresso no topo nos primeiros 30 dias) lê cada passo do banco.
+Achado: a primeira versão era uma faixa em toda tela, e tirava 47px — em 900px o menu voltava a rolar
+(`navegacao.spec.ts` acusou). No computador o aviso passou para dentro do topo; a faixa ficou só no celular.
+Spec: `tests/e2e/guia-de-primeiros-passos.spec.ts`.
+
+| Caso | Spec | Estado |
+|---|---|---|
+| Empresa nova em espanhol, com número conectado em modo de teste: o topo diz "1 de 5" e leva ao guia; "Libere a IA" segue pendente | `tests/e2e/guia-de-primeiros-passos.spec.ts` | CI |
+| Liberar o atendimento em Conexões marca o passo sozinho | idem | CI |
+| No celular é uma faixa; ocultar vale para a empresa nas duas formas e sobrevive à recarga; o guia continua no menu | idem | CI |
+| 390 px sem transbordar e botões com 44 px | idem | CI |
+| Canal caído não conta; os opcionais não seguram o guia; leitura que falha não vira guia vazio | `lib/onboarding/guia-de-inicio.test.ts` | unit |
+
+**Evidência** (PNG em `evidence/primeiros-passos/`):
+- `evidence/primeiros-passos/aviso-no-topo.png`
+- `evidence/primeiros-passos/faixa-celular.png`
+- `evidence/primeiros-passos/guia.png`
+- `evidence/primeiros-passos/guia-celular.png`
+
+## J87 — O dono da instalação escolhe os modelos de IA que o plano inclui `[P1]` (2026-12-29)
+
+O dono vende o plano e paga a IA; um cliente que troca o modelo do agente por um mais caro esgota o teto do plano antes do
+fim do mês. Telas: Administração › Cobrança › Planos, a página da empresa em Administração e o editor do agente. Spec:
+`tests/e2e/modelos-do-plano.spec.ts`, **fora do CI** porque o servidor tem de nascer com uma chave de IA (pode ser falsa; a
+receita está no cabeçalho dela).
+
+| Caso | O quê | Prioridade | Esperado | Prova |
+|---|---|---|---|---|
+| J87.1 | O dono marca os modelos em Planos | P1 | Salva e mostra quantos estão marcados; sem nenhum marcado, qualquer modelo vale | a spec · `components/admin/cobranca/ModelosDeIa.test.tsx` |
+| J87.2 | A empresa abre o seletor de modelo do agente | P1 | Os que o plano não paga dizem "Pede chave própria" | a spec |
+| J87.3 | A empresa publica com um deles | P0 | Recusado com o motivo na tela, e nada vai ao ar | a spec · `tests/unit/modelo-fora-do-plano-e-recusado-nas-portas.test.ts` (também testar, painel de provedores e padrão da empresa) |
+| J87.4 | O dono libera o modelo só para aquela empresa | P1 | A mesma publicação passa | a spec · `app/api/v1/admin/tenants/[id]/modelos/route.test.ts` |
+| J87.5 | Chave própria, empresa isenta, cobrança desligada ou agente que já atende com o modelo | P1 | Nada muda | `lib/ai/modelos-do-plano/regra.test.ts` |
+
+**Não provado:** uma chamada real de IA com o modelo liberado.
+
+**Evidência** (PNG em `evidence/modelos-do-plano/`):
+- `evidence/modelos-do-plano/1-modelos-dos-planos.png`
+- `evidence/modelos-do-plano/2-seletor-da-empresa.png`
+- `evidence/modelos-do-plano/3-publicar-recusado.png`
+- `evidence/modelos-do-plano/4-so-para-esta-empresa.png`

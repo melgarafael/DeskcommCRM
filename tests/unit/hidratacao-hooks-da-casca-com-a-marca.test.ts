@@ -22,7 +22,7 @@
  * parser do TypeScript — regex casava import escrito em comentário.
  */
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
@@ -135,7 +135,7 @@ function alcancaveisDaCasca(): Map<string, ts.SourceFile> {
   const fila = [join(RAIZ, CASCA)];
   while (fila.length > 0) {
     const arquivo = fila.pop()!;
-    const rel = relative(RAIZ, arquivo);
+    const rel = relative(RAIZ, arquivo).split(sep).join("/");
     if (vistos.has(rel)) continue;
     const fonte = lerFonte(arquivo);
     vistos.set(rel, fonte);

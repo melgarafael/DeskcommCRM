@@ -88,6 +88,9 @@ export const REFERENCIAS_DE_AVISO = {
   // A anotação do agente que espera aprovação (`lib/ai/aviso-de-anotacao-pendente.ts`).
   // `manager`: a régua da tela Memória da IA e do PATCH que aprova.
   org_memory_entry: { tabela: "org_memory_entries", papel: "manager", rotulo: "Revisar anotações", href: () => "/app/ai/memory" },
+  // A cobrança do cliente final (ADR-0009). A lista, e não a conversa: ela pode
+  // ter sido apagada, e o dinheiro continua precisando de alguém.
+  pagamento_recebimento: { tabela: "pagamento_recebimentos", papel: "agent", rotulo: "Abrir a cobrança", href: (id: string) => `/app/pagamentos?cobranca=${id}` },
 } satisfies Record<string, Alvo>;
 
 export type InboxRefKind = keyof typeof REFERENCIAS_DE_AVISO | "organization" | "ai_budget" | "plano" | "job_queue" | "cron_jobs";
@@ -225,6 +228,12 @@ export const POLITICAS_DE_AVISO = {
   // A troca do e-mail de login pelo admin da plataforma. Sem referência: o
   // aviso não leva o id da pessoa (a Central é lida por toda a empresa), e
   // quem precisa conferir é quem administra a equipe.
+  pagamento_do_cliente: { refs: ["pagamento_recebimento"], orientacao: "Abra a cobrança, confira o que o cliente pagou e decida o que fazer." },
+  conta_de_recebimento: {
+    refs: [],
+    orientacao: "Abra Receber pagamentos e confira a conta conectada. Só quem administra a empresa vê essa tela.",
+    geral: { papel: "admin", href: "/app/settings/pagamentos", rotulo: "Abrir Receber pagamentos" },
+  },
   email_de_login_trocado: {
     refs: [],
     orientacao: "Confirme com a pessoa que ela reconhece a troca. Se não reconhece, fale com quem administra o servidor.",
@@ -545,7 +554,7 @@ export const PAPEL_MINIMO_DA_CENTRAL: Role = "agent";
  * resolvidos" e o resolver de um aviso aplicam — os quatro com o mesmo texto,
  * para que o que a pessoa vê seja exatamente o que ela resolve. `userId` vem do
  * JWT validado (`requireRole` → `getUser`), nunca do corpo. `null` é a leitura sem
- * pessoa (relatório da organização, token): só os da empresa inteira.
+ * pessoa (relatório da organização): só os da empresa inteira.
  */
 export function avisoVisivelPara(userId: string | null): string {
   return userId === null ? "para_user_id.is.null" : `para_user_id.is.null,para_user_id.eq.${userId}`;

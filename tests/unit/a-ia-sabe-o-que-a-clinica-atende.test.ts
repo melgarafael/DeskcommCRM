@@ -69,6 +69,7 @@ function tipo(over: Partial<TipoDeAtendimento> = {}): TipoDeAtendimento {
     descricao: null,
     categoria: "procedimento",
     duracaoMin: 45,
+    intervaloMin: null,
     localKind: "in_person",
     localDetalhes: "Sala 2",
     precisaConfirmacao: false,

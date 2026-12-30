@@ -38,6 +38,7 @@ import { bloqueioDeChamadasLigado } from "@/lib/organizacao/bloqueio-de-chamadas
 import { lerConfigDoJev } from "@/lib/ai/decisao/config";
 import { capacidadesLigadas, type CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
 import { assumirPreencheCarteira, conversaFicaComQuemAtendeu } from "@/lib/schemas/routing";
+import { avisoDeQuemAtende } from "@/lib/atendimento/aviso-de-quem-atende";
 import { configAssinatura } from "@/lib/messaging/assinatura";
 import { regraDaOrganizacao } from "@/lib/agenda/colegas-na-agenda";
 
@@ -157,6 +158,11 @@ const TEXTO_DO_MODULO: Record<ModuloOpcional, { nome: string; oQueFaz: string }>
     nome: "Hotelaria (hotéis, resorts e pousadas)",
     oQueFaz: "Reservas de qualquer sistema de hotel chegam por webhook ou API: o hóspede vira contato, a reserva entra no funil e a jornada anda pelas automações.",
   },
+  // Sem linha na tela enquanto não se instala (`moduloTemLinha`).
+  trabalhadores: {
+    nome: "Trabalhadores de IA",
+    oQueFaz: "Guarda as tarefas e os relatórios dos trabalhadores de IA sobre as conversas da empresa. Ainda não pode ser instalado.",
+  },
   ouvidoria: {
     nome: "Ouvidoria",
     oQueFaz: "Reclamações, denúncias, elogios e sugestões com protocolo próprio, lidas só por administradores e fora do funil.",
@@ -206,7 +212,7 @@ const TEXTO_DO_MODULO: Record<ModuloOpcional, { nome: string; oQueFaz: string }>
   link_de_pagamento: {
     nome: "Link de pagamento na conversa",
     oQueFaz:
-      "O valor a cobrar é registrado numa conversa pela API, em /api/v1/conversations/[id]/pagamentos (uma integração; ainda não há botão na tela), e a resposta traz um endereço para colar no link de pagamento; quando o cliente paga, o provedor avisa e o negócio vai para ganho.",
+      "Cada empresa conecta a conta em que recebe e a equipe cobra o cliente dentro da conversa, por link e Pix; quando ele paga, o sistema confere no meio de pagamento, marca a cobrança como paga e pode fechar o negócio.",
   },
   canal_bot: {
     nome: "Robô de mensagens (@BotFather)",
@@ -223,7 +229,12 @@ const TEXTO_DO_MODULO: Record<ModuloOpcional, { nome: string; oQueFaz: string }>
   revisao_por_km: {
     nome: "Revisão por quilometragem",
     oQueFaz: "O km informado no negócio vira a data prevista da próxima revisão, no campo de data que o funil escolheu.",
-  },  agencias: {
+  },
+  faturacao_do_negocio: {
+    nome: "Faturamento do negócio",
+    oQueFaz: "O negócio registra para quem a venda é faturada: o próprio contato ou uma empresa, com razão social, número fiscal e endereço fiscal.",
+  },
+  agencias: {
     nome: "Agências administram clientes",
     oQueFaz: "Uma empresa-agência cria as empresas dos clientes dela e entra nelas para administrar, sem login separado em cada uma; tudo o que faz lá fica registrado com o nome da agência.",
   },
@@ -612,6 +623,16 @@ const DA_EMPRESA: RecursoOpcional[] = [
     }),
   },
   {
+    id: "aviso_de_quem_atende",
+    nome: "Avisar o cliente quem vai atender",
+    oQueFaz: "Envia ao cliente uma frase com o nome de quem assumiu ou recebeu a conversa.",
+    nivel: "organizacao",
+    padrao: "desligado",
+    quemDecide: "admin",
+    href: "/app/settings/atendimento",
+    ler: peloSettings((s) => avisoDeQuemAtende(s)?.ativo === true),
+  },
+  {
     id: "etapa_move_o_card",
     nome: "Para onde o card vai em cada passo",
     oQueFaz: "Diz ao agente para qual etapa do funil levar o negócio quando qualifica ou agenda.",
@@ -885,6 +906,19 @@ const DA_EMPRESA: RecursoOpcional[] = [
     quemDecide: "admin",
     href: "/app/connections",
     capacidade: "rede_social",
+    ler: () => "nao_verificado",
+  },
+  {
+    // ADR-0009 — como a rede social: o sinal é a conta conectada, que esta lista não lê.
+    id: "recebimento_da_empresa",
+    nome: "Conta para receber dos clientes",
+    oQueFaz: "Com a conta da empresa conectada em Receber pagamentos, a equipe cobra o cliente dentro da conversa.",
+    nivel: "organizacao",
+    padrao: "desligado",
+    quemDecide: "admin",
+    href: "/app/settings/pagamentos",
+    modulo: "link_de_pagamento",
+    capacidade: "recebimento_conectado",
     ler: () => "nao_verificado",
   },
   {

@@ -11,7 +11,7 @@ owner: Rafael Melgaço
 
 # Spec 11 — Internal MCP Server (Tool Catalog)
 
-> Servidor MCP interno que expõe **as operações já existentes do CRM** como tools consumíveis por agentes (Spec 10) e, futuramente, por clientes externos MCP (Cursor, Claude Desktop). Este spec descreve **somente as tools que mapeiam endpoints já existentes em `app/api/v1/`** — não cria CRUD novo, apenas reembala.
+> Servidor MCP interno que expõe **as operações já existentes do CRM** como tools consumíveis por agentes (Spec 10) e por clientes externos MCP (guia: [`conectar-uma-ia.md`](../../.agents/skills/deskcomm-operacao/references/conectar-uma-ia.md)). Este spec descreve **somente as tools que mapeiam endpoints já existentes em `app/api/v1/`** — não cria CRUD novo, apenas reembala.
 
 ---
 
@@ -20,7 +20,7 @@ owner: Rafael Melgaço
 ### 1.1 Propósito
 
 - **Para agentes internos (Spec 10)**: ToolLoopAgent consome via `createMCPClient` HTTP/SSE, executa tools no loop conforme system prompt instrui.
-- **Para clientes externos (futuro)**: lojista pode plugar Cursor/Claude Desktop ao próprio CRM via API key. Out of MVP, mas o design não fecha porta.
+- **Para clientes externos**: a pessoa liga o próprio assistente de IA ao CRM com um token `dsk_` (tela API Tokens) ou por OAuth 2.1 (§2.2.1). Ficou fora do MVP original e foi entregue depois.
 
 ### 1.2 Stack
 

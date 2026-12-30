@@ -33,6 +33,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useT } from "@/hooks/i18n/useT";
 
+import { FRASE_DO_MODELO_FORA_DO_PLANO, MODELO_FORA_DO_PLANO } from "@/lib/ai/modelos-do-plano/vocabulario";
 import type { AgentVersionRow } from "@/hooks/ai/useAgentVersions";
 import { revertToVersionAction } from "../_actions";
 import { VersionDiff } from "./VersionDiff";
@@ -120,7 +121,7 @@ export function VersionHistory({ agentId, versions, readOnly }: Props) {
     try {
       const res = await revertToVersionAction(agentId, revertTarget.id);
       if (!res.ok) {
-        toast.error(res.message ?? `${t("Erro")}: ${res.error}`);
+        toast.error(res.error === MODELO_FORA_DO_PLANO ? t(FRASE_DO_MODELO_FORA_DO_PLANO) : (res.message ?? `${t("Erro")}: ${res.error}`));
         return;
       }
       toast.success(

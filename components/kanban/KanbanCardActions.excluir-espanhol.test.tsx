@@ -28,6 +28,7 @@ vi.mock("@/hooks/i18n/useT", async () => {
   return { useT: () => (chave: string) => traduzirDeVerdade(chave, idioma.atual) };
 });
 vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useModulosLigados: () => [],
   usePermission: () => true,
 }));
 vi.mock("@/hooks/kanban/useUpdateLead", () => ({

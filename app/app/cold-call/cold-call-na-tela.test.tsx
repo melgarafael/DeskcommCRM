@@ -171,6 +171,33 @@ describe("quem não recebe ligação chega sem telefone, e a fila segue funciona
   });
 });
 
+it("resumes the session when deals disappear from the refreshed queue", async () => {
+  const initial = { data: { funil: FUNIL, roteiro: "", leads: [lead(1), lead(2), lead(3), lead(4)] } };
+  const refreshed = { data: { ...initial.data, leads: [lead(1), lead(4)] } };
+  vi.mocked(apiClient.get).mockResolvedValueOnce(initial).mockResolvedValue(refreshed);
+  vi.mocked(apiClient.post).mockResolvedValue({});
+  render(comQuery(<ColdCall />));
+  fireEvent.click(await screen.findByTestId("vamos-comecar"));
+  expect(screen.getByRole("heading", { name: "Lead 1" })).toBeInTheDocument();
+
+  fireEvent.change(screen.getByTestId("resultado-cold-call"), { target: { value: "nao_atendeu" } });
+  fireEvent.click(screen.getByTestId("seguir-no-topo"));
+  const unavailable = await screen.findByRole("heading", { name: "Este lead saiu da fila" });
+  expect(unavailable).toBeInTheDocument();
+  expect(screen.queryByText("Fila concluída")).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Seguinte" }));
+  expect(await screen.findByRole("heading", { name: "Lead 4" })).toBeInTheDocument();
+  expect(screen.getByTestId("resultado-cold-call")).toHaveValue("");
+  expect(apiClient.post).toHaveBeenCalledExactlyOnceWith(
+    "/api/v1/cold-call/resultado",
+    expect.objectContaining({ lead_id: "lead-1", resultado: "nao_atendeu" }),
+  );
+
+  fireEvent.click(screen.getByTestId("seguir-no-topo"));
+  expect(await screen.findByRole("heading", { name: "Fila concluída" })).toBeInTheDocument();
+});
+
 describe("vários roteiros no funil", () => {
   const ROTEIROS = [
     { id: "abertura", nome: "Primeiro contato", texto: "# Abertura\n- Falo da Clínica" },

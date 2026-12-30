@@ -389,10 +389,13 @@ describe("verificarWebhook", () => {
   );
 
   it("⭐ tempo constante: compara sha256 dos dois lados com timingSafeEqual, nunca ===", () => {
-    const fonte = readFileSync(join(__dirname, "asaas.ts"), "utf8");
-    const corpo = fonte.slice(fonte.indexOf("export function verificarWebhookAsaas"), fonte.indexOf("export function criarAdaptadorAsaas"));
-    expect(corpo).toMatch(/timingSafeEqual\(createHash\("sha256"\)/);
-    expect(corpo).not.toMatch(/recebido\s*[!=]==|[!=]==\s*recebido/);
+    const adaptador = readFileSync(join(__dirname, "asaas.ts"), "utf8");
+    const fonte = readFileSync(join(__dirname, "../../asaas/transporte.ts"), "utf8");
+    const corpo = fonte.slice(fonte.indexOf("export function avisoDoAsaasAutentico"), fonte.indexOf("export function criarTransporteAsaas"));
+    expect(adaptador).toMatch(/if \(!avisoDoAsaasAutentico\(headers, segredo\)\) return null;/);
+    expect(corpo).toMatch(/createHash\("sha256"\)/);
+    expect(corpo).toMatch(/return timingSafeEqual\(resumo\(recebido\), resumo\(segredo\)\)/);
+    expect(adaptador + corpo).not.toMatch(/recebido\s*[!=]==|[!=]==\s*recebido/);
   });
 
   it("é o verificarWebhook do adaptador", () => {

@@ -288,6 +288,17 @@ describe.skipIf(!temAwk)("recriar o que falta: o comando INTEIRO, nunca o nome",
     expect(saida.trim()).toBe("");
   });
 
+  it("passagens: recria a leitura resolvida uma vez por consulta, não a antiga linha a linha", () => {
+    const baseline = fs.readFileSync(path.join(RAIZ, "supabase", "baseline.sql"), "utf8");
+    const saida = recria(baseline, [
+      "tenant_isolation_passagens_de_atendimento_select|passagens_de_atendimento",
+    ]);
+    expect(saida.match(/create policy/g)).toHaveLength(1);
+    expect(saida).toContain("for select to authenticated");
+    expect(saida).toContain("fn_conversation_scope()");
+    expect(saida).not.toContain("fn_can_view_conversation");
+  });
+
   it("CONTROLE: nada faltando devolve vazio", () => {
     expect(recria(`create policy "a1" on public.a for select using (true);\n`, []).trim()).toBe("");
   });

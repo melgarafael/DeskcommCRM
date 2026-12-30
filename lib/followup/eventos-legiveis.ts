@@ -671,6 +671,21 @@ export function descreveEvento(
         detalhe: "depois do tempo de silêncio escolhido no gatilho deste fluxo",
         ...motor,
       };
+    case "enrolled_by_payment_sent":
+      return {
+        titulo: "Começou porque uma cobrança foi enviada",
+        detalhe: "o cliente recebeu o link de pagamento",
+        ...motor,
+      };
+    case "cancelled_by_payment":
+      return {
+        titulo:
+          texto(p.motivo) === "pagamento.pago"
+            ? "Encerrado porque o cliente pagou"
+            : "Encerrado porque a cobrança não está mais aberta",
+        detalhe: "o follow-up existia para essa cobrança e parou junto com ela",
+        ...motor,
+      };
     case "cancelled_by_case_closed":
       return {
         titulo: "Cancelado porque o caso foi resolvido",

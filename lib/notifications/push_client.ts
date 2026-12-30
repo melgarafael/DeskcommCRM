@@ -94,6 +94,11 @@ export type MotivoDoIgnorado =
    * desligá-lo sozinho seria tirar a escolha da pessoa — a tela NÃO desliga.
    */
   | "preferencia_do_usuario"
+  /**
+   * A empresa ativa é a do cliente (#7206): regravar aqui prenderia o aparelho
+   * nela. A inscrição que já existia continua de pé, então nada desliga.
+   */
+  | "em_acompanhamento"
   | MotivoDoAparelho;
 
 /**
@@ -215,7 +220,9 @@ export async function syncPushSubscription(
   const reg = await ensureNotifyServiceWorker();
   if (!reg?.pushManager) return ignorado("sem_service_worker");
 
-  let cfg: { data?: { enabled?: boolean; public_key?: string } } | null;
+  let cfg: {
+    data?: { enabled?: boolean; public_key?: string; em_acompanhamento?: boolean };
+  } | null;
   try {
     cfg = (await fetch("/api/v1/notifications/push").then((r) => r.json())) as typeof cfg;
   } catch {
@@ -225,6 +232,7 @@ export async function syncPushSubscription(
     // PUT logo abaixo, e a tela já sabe dizer este.
     return { situacao: "sem_rede", motivo: "" };
   }
+  if (cfg?.data?.em_acompanhamento) return ignorado("em_acompanhamento");
   const publicKey = cfg?.data?.public_key;
   if (!cfg?.data?.enabled || !publicKey) return ignorado("sem_vapid");
 

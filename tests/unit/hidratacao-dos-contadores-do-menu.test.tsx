@@ -32,6 +32,9 @@ import { hidratarComCacheCheio } from "@/tests/helpers/hidratar-com-cache";
 /** O que "chega" do servidor de dados. `null`/vazio = ainda não chegou. */
 let contagemDaFila: { fila: number } | null = null;
 
+vi.mock("@/hooks/inbox/useMinhasNaoLidas", () => ({
+  useMinhasNaoLidas: () => ({ data: 0 }),
+}));
 vi.mock("@/hooks/inbox/useConversationCounts", () => ({
   useConversationCounts: () => ({ data: contagemDaFila }),
 }));

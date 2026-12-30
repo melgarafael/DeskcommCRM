@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { GOV_ORG, lastLine, seedGov, sql } from "./gov-helpers";
+import { GOV_ORG, GOV_SESSION, lastLine, seedGov, sql } from "./gov-helpers";
 
 /**
  * RE-APLICAR O BASELINE SOBRE UM ACERVO DE VERDADE NÃO ERRA.
@@ -36,6 +36,14 @@ const BASELINE = readFileSync(join(process.cwd(), "supabase", "baseline.sql"), "
 const AGENTE = "eeeeeeee-1111-4000-8000-000000000001";
 const FONTE_1 = "eeeeeeee-2222-4000-8000-000000000001";
 const FONTE_2 = "eeeeeeee-2222-4000-8000-000000000002";
+
+/**
+ * Contatos unidos cuja conversa ficou no cadastro antigo. Na 1, o que ficou já tem conversa no
+ * mesmo canal: ela não cabe e permanece (é o que `fn_mesclar_contatos` deixa). Na 2, cabe. Nas
+ * 3 e 4, dois antigos apontam para o mesmo contato sem conversa: só uma cabe.
+ */
+const CONTATO = (n: number) => `eeeeeeee-3333-4000-8000-00000000000${n}`;
+const CONVERSA = (n: number) => `eeeeeeee-4444-4000-8000-00000000000${n}`;
 
 /** Os três índices únicos do modelo por agente, na forma exata do corpo do dump. */
 const INDICES_DO_MODELO_ANTIGO = [
@@ -84,6 +92,20 @@ beforeAll(() => {
              ('${GOV_ORG}', '${AGENTE}', '${FONTE_1}', 2, 'ready', true),
              ('${GOV_ORG}', '${AGENTE}', '${FONTE_2}', 1, 'ready', false),
              ('${GOV_ORG}', '${AGENTE}', '${FONTE_2}', 2, 'ready', true);
+
+    insert into public.contacts (id, organization_id, display_name, is_merged_into)
+      values ('${CONTATO(5)}', '${GOV_ORG}', 'Ficou, com conversa', null),
+             ('${CONTATO(6)}', '${GOV_ORG}', 'Ficou, sem conversa', null),
+             ('${CONTATO(7)}', '${GOV_ORG}', 'Ficou, dois antigos', null),
+             ('${CONTATO(1)}', '${GOV_ORG}', 'Antigo 1', '${CONTATO(5)}'),
+             ('${CONTATO(2)}', '${GOV_ORG}', 'Antigo 2', '${CONTATO(6)}'),
+             ('${CONTATO(3)}', '${GOV_ORG}', 'Antigo 3', '${CONTATO(7)}'),
+             ('${CONTATO(4)}', '${GOV_ORG}', 'Antigo 4', '${CONTATO(7)}');
+
+    insert into public.conversations (id, organization_id, contact_id, channel_session_id, status)
+      select ('eeeeeeee-4444-4000-8000-00000000000' || n)::uuid, '${GOV_ORG}',
+             ('eeeeeeee-3333-4000-8000-00000000000' || n)::uuid, '${GOV_SESSION}', 'closed'
+        from unnest(array[1, 2, 3, 4, 5]) n;
   `);
 }, 60_000);
 
@@ -160,6 +182,10 @@ describe("baseline re-aplicado sobre acervo do modelo por material", () => {
 
       const erros = r.stderr.split("\n").filter((l) => /\b(ERROR|FATAL)\b/.test(l));
       expect(erros, "re-aplicar sobre dado real errou — é o que o update.sh mostraria ao dono").toEqual([]);
+
+      // A que não cabe fica onde estava, e não impede as outras de irem para o contato certo.
+      const dono = (n: number) => lastLine(sql(`select contact_id from public.conversations where id = '${CONVERSA(n)}';`));
+      expect([1, 2, 3, 4, 5].map(dono)).toEqual([CONTATO(1), CONTATO(6), CONTATO(7), CONTATO(4), CONTATO(5)]);
 
       // Sair limpo não pode ser por ter apagado o que atrapalhava.
       expect(contagemDoAcervo(), "re-aplicar o baseline mexeu no acervo").toBe(antes);

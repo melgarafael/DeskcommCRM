@@ -8,6 +8,10 @@ vi.mock("@/lib/instalacao/modulos", async (importOriginal) => ({
   modulosLigados: vi.fn(async () => []),
 }));
 
+/** O recibo de idempotência é gravado pelo cliente de serviço, sobre a mesma base do teste. */
+const servidor = vi.hoisted(() => ({ db: {} as unknown }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => servidor.db }));
+
 const consulta = vi.hoisted(() => ({
   horarios: vi.fn(async (db: unknown, _org: string, intervalo: { de: Date; ate: Date }) => ({
     ok: true,
@@ -145,6 +149,7 @@ function bancoDeTeste() {
     },
   };
 
+  servidor.db = db;
   return { db: db as unknown as SupabaseClient, inseridos, recibos };
 }
 

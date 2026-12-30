@@ -30,6 +30,7 @@ const sessao = vi.hoisted(() => ({ support: null as null | { access_mode: string
 const marcarMutate = vi.hoisted(() => vi.fn());
 const desfazerMutate = vi.hoisted(() => vi.fn());
 
+vi.mock("@/components/pagamentos/CobrancasDoCliente", () => ({ CobrancasDoCliente: () => null }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
   useActiveOrg: () => ({ orgId: "org-1", name: "Loja", role: papel.atual, cliente_pela_agenda: false }),
   useAuth: () => ({

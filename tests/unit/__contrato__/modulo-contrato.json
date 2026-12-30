@@ -325,6 +325,7 @@
       "DELETE /api/v1/messages/[id]/hide",
       "GET /api/v1/conversations",
       "GET /api/v1/conversations/[id]",
+      "GET /api/v1/conversations/[id]/cobrancas",
       "GET /api/v1/conversations/[id]/group-members",
       "GET /api/v1/conversations/[id]/messages",
       "GET /api/v1/conversations/[id]/notes",
@@ -339,6 +340,7 @@
       "GET /api/v1/conversations/counts",
       "PATCH /api/v1/conversations/[id]",
       "POST /api/v1/conversations/[id]/close",
+      "POST /api/v1/conversations/[id]/cobrancas",
       "POST /api/v1/conversations/[id]/drafts",
       "POST /api/v1/conversations/[id]/drafts/consume",
       "POST /api/v1/conversations/[id]/ia-com-dono",
@@ -736,6 +738,11 @@
     "/api/v1/ai/evolution": {
       "corpo": [
         {
+          "nome": "passagensSchema",
+          "origem": "local",
+          "hash": "0e310757d9f95f71"
+        },
+        {
           "nome": "querySchema",
           "origem": "local",
           "hash": "9dc67378df615886"
@@ -743,7 +750,7 @@
         {
           "nome": "usoDeIaSchema",
           "origem": "@/lib/ai/usage/aggregate",
-          "hash": "2e65f363eeff4213"
+          "hash": "4b058f76fc9a3bec"
         }
       ],
       "resposta": []
@@ -778,7 +785,7 @@
         {
           "nome": "triggerConfigSchema",
           "origem": "@/lib/followup/api-schemas",
-          "hash": "628c82021c4e9969"
+          "hash": "ecf9624ad05c6768"
         }
       ],
       "resposta": []
@@ -1138,7 +1145,7 @@
         {
           "nome": "usoDeIaSchema",
           "origem": "@/lib/ai/usage/aggregate",
-          "hash": "2e65f363eeff4213"
+          "hash": "4b058f76fc9a3bec"
         }
       ],
       "resposta": []
@@ -1158,7 +1165,7 @@
         {
           "nome": "contactListQuerySchema",
           "origem": "@/lib/schemas",
-          "hash": "db565f7c70db0ae6"
+          "hash": "1581cd55f36a2281"
         }
       ],
       "resposta": []
@@ -1219,6 +1226,16 @@
           "nome": "listConversationsQuerySchema",
           "origem": "@/lib/schemas",
           "hash": "f84120ef8f9ac93b"
+        }
+      ],
+      "resposta": []
+    },
+    "/api/v1/conversations/[id]/cobrancas": {
+      "corpo": [
+        {
+          "nome": "corpoSchema",
+          "origem": "local",
+          "hash": "fa4cf5d1a6eb4a40"
         }
       ],
       "resposta": []
@@ -1383,7 +1400,7 @@
         {
           "nome": "querySchema",
           "origem": "local",
-          "hash": "6a8036181242e911"
+          "hash": "ef76f214f76e450d"
         }
       ],
       "resposta": []
@@ -1963,7 +1980,7 @@
         {
           "nome": "vocabularioDeTagsSchema",
           "origem": "@/lib/schemas/tags",
-          "hash": "ae8fa751d8a15906"
+          "hash": "6b070a0dfc968d9d"
         }
       ],
       "resposta": [

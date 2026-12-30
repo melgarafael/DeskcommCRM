@@ -1,5 +1,7 @@
 import { isValidElement, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+// Carrega a árvore junto com o arquivo. Cada caso mede a execução com seu próprio acesso.
+import AppLayout from "@/app/app/layout";
 
 // A promessa do #6111 é "empresa sem o módulo não vê nada": a janela flutuante
 // só monta com a capacidade ligada, papel manager+ e sessão que não é só
@@ -29,6 +31,7 @@ vi.mock("@/lib/channels/health", () => ({ listarConexoesCaidas: async () => [] }
 // Sem este dublê a leitura da rede social vai à rede de verdade e cada caso
 // espera ~7 s pelo `fetch failed`.
 vi.mock("@/lib/channels/social/em-uso", () => ({ redeSocialEmUso: async () => false }));
+vi.mock("@/lib/pagamentos/em-uso", () => ({ recebimentoConectado: async () => false }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => adminClient }));
 vi.mock("@/lib/auth/server", () => ({
   loadAuthUser: async () => ({
@@ -64,7 +67,6 @@ function montaAssistente(no: ReactNode): boolean {
 }
 
 async function layout() {
-  const { default: AppLayout } = await import("@/app/app/layout");
   return montaAssistente(await AppLayout({ children: null }));
 }
 

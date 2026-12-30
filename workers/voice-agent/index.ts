@@ -110,11 +110,14 @@ export async function handleStasisStart(event: AriEvent) {
       supabaseAdmin,
       routing.organization_id,
       callerNumber,
+      routing.number,
     );
   } catch (err) {
     console.error(`[voice-agent] falha ao resolver contato de ${callerNumber}:`, err);
   }
   const callerContactId = contatoDeQuemLiga?.id ?? null;
+  // Em E.164 quando o número foi lido; sem contato, como o tronco entregou.
+  const peerPhone = contatoDeQuemLiga?.telefone ?? callerNumber;
 
   // BLOQUEADO NA LIGAÇÃO É RECUSADO: depois do contato resolvido,
   // antes do insert, antes do dialplan e antes da IA. Grava a linha já
@@ -130,7 +133,7 @@ export async function handleStasisStart(event: AriEvent) {
       direction: "inbound",
       status: "ended",
       end_reason: END_REASON_CONTACT_BLOCKED,
-      peer_phone: callerNumber,
+      peer_phone: peerPhone,
       contact_id: callerContactId,
       asterisk_channel_id: randomUUID(),
       started_at: agora,
@@ -161,7 +164,7 @@ export async function handleStasisStart(event: AriEvent) {
       direction: "inbound",
       status: "ended",
       end_reason: END_REASON_CONTACT_PERSONAL,
-      peer_phone: callerNumber,
+      peer_phone: peerPhone,
       contact_id: callerContactId,
       asterisk_channel_id: randomUUID(),
       started_at: agora,
@@ -198,7 +201,7 @@ export async function handleStasisStart(event: AriEvent) {
       provider: "sip",
       direction: "inbound",
       status: "ringing",
-      peer_phone: callerNumber,
+      peer_phone: peerPhone,
       contact_id: callerContactId,
       // #6777: o agente escolhido no número da Telefonia vale já na entrada;
       // nulo cai no agente ativo da org em handleAudioSocketConnection.
@@ -245,6 +248,8 @@ export async function handleStasisStart(event: AriEvent) {
 }
 
 type RoteamentoInbound = {
+  /** A linha que recebeu a ligação, como está em `phone_numbers`. */
+  number: string;
   organization_id: string;
   routing_mode: "ai" | "human" | "ai_then_human";
   default_ai_agent_id: string | null;
@@ -261,7 +266,7 @@ async function resolveInboundNumber(dialedNumber: string): Promise<RoteamentoInb
   if (dialedNumber === "s") {
     const { data, error } = await supabaseAdmin
       .from("phone_numbers")
-      .select("organization_id, routing_mode, default_ai_agent_id, fallback_user_id")
+      .select("number, organization_id, routing_mode, default_ai_agent_id, fallback_user_id")
       .eq("is_active", true)
       .limit(2);
     if (error || !data || data.length !== 1) {
@@ -277,7 +282,8 @@ async function resolveInboundNumber(dialedNumber: string): Promise<RoteamentoInb
     .rpc("fn_resolve_inbound_number", { p_number: dialedNumber })
     .single();
   if (error || !data) return null;
-  return data as RoteamentoInbound;
+  // A função casa por igualdade: o número discado É o cadastrado.
+  return { ...(data as Omit<RoteamentoInbound, "number">), number: dialedNumber };
 }
 
 // ---------- AudioSocket (entrada E saída convergem aqui) ----------

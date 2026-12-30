@@ -2,20 +2,26 @@ import { CardDeAgencia } from "@/components/admin/tenants/CardDeAgencia";
 import { requirePlatformAdmin } from "@/lib/auth/requirePlatformAdmin";
 import { z } from "zod";
 
+import { CardDoConviteDoDono } from "@/components/admin/tenants/CardDoConviteDoDono";
 import { CartaoDaIaDoMolde, type IaDoMolde } from "@/components/admin/tenants/CartaoDaIaDoMolde";
 import {
   CardDeCobranca,
   type AssinaturaDoCard,
   type PlanoDoCard,
 } from "@/components/admin/tenants/CardDeCobranca";
+import { ModelosDaEmpresa } from "@/components/admin/cobranca/ModelosDeIa";
+import { catalogoDaInstalacao, modelosExtras, modelosLiberados } from "@/lib/ai/modelos-do-plano/regra";
 import { provedorDaInstalacao } from "@/lib/cobranca/configuracao";
 import { exigeDocumento, sugestaoDoCadastro } from "@/lib/cobranca/documento";
+import { lerSituacaoDoDono } from "@/lib/cobranca/situacao-do-dono";
 import type { ProvedorDeCobranca } from "@/lib/cobranca/vocabulario";
 import { loadAuthUser } from "@/lib/auth/server";
 import { tagDeIdioma } from "@/lib/i18n/datas";
 import { normalizarIdioma } from "@/lib/i18n/idiomas";
 import { moduloLigado } from "@/lib/instalacao/modulos";
+import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { lerConviteDoDono } from "@/lib/team/convite-do-dono";
 
 import { TenantOverviewClient } from "./_client";
 
@@ -25,15 +31,23 @@ interface TenantDetailPageProps {
 
 export default async function TenantDetailPage({ params }: TenantDetailPageProps) {
   const { id } = await params;
-  const [cobranca, iaDoMolde, ctx, agencia] = await Promise.all([
+  const [cobranca, iaDoMolde, ctx, agencia, conviteDoDono] = await Promise.all([
     lerCobrancaDoTenant(id),
     lerIaDoMolde(id),
     requirePlatformAdmin(),
     lerAgenciaDoTenant(id),
+    lerConviteDoDonoDoTenant(id),
   ]);
   return (
     <div className="space-y-6">
       <TenantOverviewClient id={id} cobrancaLigada={cobranca !== null} />
+      {conviteDoDono && (
+        <CardDoConviteDoDono
+          orgId={id}
+          {...conviteDoDono}
+          podeEditar={ctx.platformAdmin.scope === "full"}
+        />
+      )}
       {agencia && (
         <CardDeAgencia
           organizationId={id}
@@ -43,9 +57,32 @@ export default async function TenantDetailPage({ params }: TenantDetailPageProps
         />
       )}
       {iaDoMolde && <CartaoDaIaDoMolde ia={iaDoMolde} />}
-      {cobranca && <CardDeCobranca orgId={id} {...cobranca} />}
+      {cobranca && <CardDeCobranca orgId={id} {...cobranca.card} />}
+      {cobranca?.modelos && <ModelosDaEmpresa orgId={id} {...cobranca.modelos} />}
     </div>
   );
+}
+
+/** `null` = o dono já assumiu (ou a leitura falhou): sem o cartão de reenvio (#7208). */
+async function lerConviteDoDonoDoTenant(orgId: string) {
+  if (!z.string().uuid().safeParse(orgId).success) return null;
+  const admin = createAdminClient();
+  try {
+    const situacao = await lerSituacaoDoDono(admin, orgId);
+    if (!situacao?.donoPendente) return null;
+    const convite = await lerConviteDoDono(admin, orgId);
+    return {
+      emailInicial: convite.email,
+      areasConhecidas: convite.interfaceSettings !== null,
+      aceitaConvite: situacao.aceitaConvite,
+    };
+  } catch (err) {
+    logger.warn("admin.tenants.convite_do_dono_ilegivel", {
+      organization_id: orgId,
+      causa: err instanceof Error ? err.message : String(err),
+    });
+    return null;
+  }
 }
 
 /** `null` com o módulo `agencias` desligado (doc 321): o card nem é lido. */
@@ -131,7 +168,7 @@ async function lerCobrancaDoTenant(orgId: string) {
   if (!z.string().uuid().safeParse(orgId).success) return null;
   const admin = createAdminClient();
   if (!(await moduloLigado(admin, "cobranca"))) return null;
-  const [planos, assinatura, org, daInstalacao] = await Promise.all([
+  const [planos, assinatura, org, daInstalacao, incluidos] = await Promise.all([
     admin.from("cobranca_planos").select("id, nome, arquivado_em").order("nome"),
     admin
       .from("cobranca_assinaturas")
@@ -146,6 +183,7 @@ async function lerCobrancaDoTenant(orgId: string) {
       .eq("id", orgId)
       .maybeSingle(),
     provedorDaInstalacao(),
+    modelosLiberados(),
   ]);
   if (planos.error || assinatura.error || org.error) {
     throw new Error(
@@ -157,7 +195,7 @@ async function lerCobrancaDoTenant(orgId: string) {
   const { provedor_cliente_id: clienteNoProvedor, ...semIdDoProvedor } = assinatura.data ?? {
     provedor_cliente_id: null,
   };
-  return {
+  const card = {
     planos: (planos.data ?? []) as PlanoDoCard[],
     assinatura: (assinatura.data ? semIdDoProvedor : null) as AssinaturaDoCard | null,
     pedeDocumento: exigeDocumento(
@@ -169,4 +207,9 @@ async function lerCobrancaDoTenant(orgId: string) {
       org.data?.status === "suspended" && org.data?.suspended_kind === "cobranca",
     rotuloAntigo: typeof rotulo === "string" && rotulo !== "" ? rotulo : null,
   };
+  // Só há o que liberar a mais para quem assina, e com a lista dos planos preenchida.
+  const modelos = assinatura.data && incluidos.length > 0
+    ? { modelos: await catalogoDaInstalacao(admin), incluidos, atuais: modelosExtras(org.data?.settings) }
+    : null;
+  return { card, modelos };
 }

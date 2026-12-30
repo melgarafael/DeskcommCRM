@@ -871,6 +871,11 @@ type CategoriaDeHost =
 type EntradaDeHost = { categoria: CategoriaDeHost; motivo: string };
 
 const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
+  "br.gov": {
+    categoria: "PROTOCOLO",
+    motivo:
+      "identificador do arranjo Pix (`br.gov.bcb.pix`) que o Banco Central exige dentro do código copia e cola montado em lib/pagamentos/pix-da-empresa.ts; não é endereço e nada é chamado",
+  },
   // ── o próprio projeto: exceção nomeada, um host, uma constante ──
   "github.com": {
     categoria: "PRODUTO",
@@ -893,6 +898,12 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     categoria: "FORNECEDOR",
     motivo:
       "eco de IP público usado SÓ no clique de \"Testar proxy\" (`lib/channels/saida-pelo-proxy.ts`): é para onde o produto fala para saber por qual endereço a requisição saiu, direto e pelo proxy do número — sem resposta dele não há como provar que o tráfego passou pelo proxy. Devolve só o IP; sem chave, sem restrição de uso comercial e sem identificador da instalação (o request leva só o IP de quem chamou, como qualquer requisição HTTP). Endereço sobrescrevível por `PROXY_ECHO_URL` — quem não quiser falar com este host, ou quiser a cidade, aponta o eco da própria infraestrutura. Nenhum caminho quente chama: receber mensagem, listar números e abrir Conexões não disparam requisição.",
+  },
+  // ── Verificação humana do chat no site (Spec 36), opcional e desligada de fábrica ──
+  "challenges.cloudflare.com": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "Cloudflare Turnstile no chat do site: o script do desafio na janela (`lib/channels/webchat/janela-html.ts`, só na CSP) e a conferência do token no servidor (`lib/channels/webchat/verificacao-humana.ts`). Só é chamado com `TURNSTILE_SITE_KEY` e `TURNSTILE_SECRET_KEY` preenchidas pelo operador, e o navegador do visitante só o carrega depois do aceite do aviso. Sem as duas, nenhuma requisição sai.",
   },
   // ── Módulo opcional `amigo` (#4227): a API do sistema de clínicas ──
   "amigobot-api.amigoapp.com.br": {
@@ -1114,6 +1125,11 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     motivo:
       "endpoint de PRODUÇÃO da API do Asaas (`lib/cobranca/provedores/asaas.ts`): Pix e boleto recorrentes com que o DONO da instalação cobra as empresas dele, com a chave da conta Asaas DELE. Destino do request, não marca.",
   },
+  "www.asaas.com": {
+    categoria: "CONSOLE",
+    motivo:
+      "painel do Asaas (`app/app/settings/pagamentos/_client.tsx`): é onde a empresa gera a chave de API da conta dela para receber dos clientes (ADR-0009). Só link que a pessoa abre; o produto nunca chama este host.",
+  },
   "api-sandbox.asaas.com": {
     categoria: "FORNECEDOR",
     motivo:
@@ -1138,6 +1154,11 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     categoria: "FORNECEDOR",
     motivo:
       "endpoint padrão do adapter do canal de mensagens, com override por ZERNIO_API_BASE_URL. Fixo de propósito: instalação que não configura nada tem de funcionar.",
+  },
+  "api.zernio.com": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "host da API v2 do mesmo fornecedor (`lib/channels/zernio/api-v2.ts`): a v1 mora em zernio.com/api, a v2 em host próprio. Com ZERNIO_API_BASE_URL definido, a v2 segue o override em /v2.",
   },
   "cloud.datafyapi.com.br": {
     categoria: "FORNECEDOR",
@@ -1546,6 +1567,9 @@ describe("catraca de host de terceiro no código que embarca", () => {
       // Decisão escrita (spec 24, auditoria de site): agregador de bio-links,
       // marca agregador sem fetch — nunca chamado, nunca exibido.
       "beacons.ai",
+      // Decisão escrita (ADR-0009, Entrega 3): identificador do arranjo Pix dentro
+      // do código copia e cola — não é endereço, nunca chamado.
+      "br.gov",
       // Decisão escrita (spec 24, auditoria de site): assinatura de construtor
       // (Canva) — nunca chamada, nunca exibida.
       "canva.site",
@@ -1665,6 +1689,9 @@ describe("catraca de host de terceiro no código que embarca", () => {
       // Decisão escrita (spec 24, auditoria de site): assinatura de construtor
       // (WordPress.com gratuito) — nunca chamada, nunca exibida.
       "wordpress.com",
+      // Decisão escrita (ADR-0009): painel do Asaas onde a empresa gera a chave da conta
+      // dela, na tela Receber pagamentos. Mesmo caso do link "Onde pegar a chave".
+      "www.asaas.com",
       // Decisão escrita (#2354): a CNPD, autoridade de controlo citada na
       // alínea f) do relatório de acesso de Portugal. Categoria própria,
       // AUTORIDADE, porque não é painel, amostra nem plataforma: é o endereço

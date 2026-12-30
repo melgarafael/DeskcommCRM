@@ -49,6 +49,8 @@ export type EnrollFollowupInput = {
    * FUTURO — é o ritmo por número que impede a rajada de primeiras mensagens.
    */
   nextEvalAt?: Date;
+  /** A cobrança enviada que abriu o fluxo: paga ou encerrada, a inscrição para. */
+  recebimentoId?: string;
 };
 
 export type EnrollFollowupOk = { ok: true; enrollment: Record<string, unknown> };
@@ -254,6 +256,7 @@ export async function enrollFollowupFlow(
       agent_id: agentId,
       service_boundary: boundary,
       conversation_id: boundary.conversation_id,
+      ...(input.recebimentoId ? { recebimento_id: input.recebimentoId } : {}),
     })
     .select(ENROLLMENT_LIST_COLUMNS)
     .single();
