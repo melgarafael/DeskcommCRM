@@ -57,6 +57,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { audit } from "@/lib/audit";
+import { moduloLigado } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
 import { atendenteRemovePessoaSemContatoLigado } from "@/lib/schemas/settings";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -92,14 +93,24 @@ async function papelNoMinimo(db: SB, organizationId: string, minimo: "agent" | "
   return !error && data === true;
 }
 
-/** A empresa ligou "Atendente pode remover a pessoa que ficou sem contato"? Erro é "não". */
+/**
+ * A empresa ligou "Atendente pode remover a pessoa que ficou sem contato", e o
+ * módulo Empresas e pessoas está ligado para ela? Erro, ou o módulo desligado,
+ * é "não": com o módulo desligado o cartão da opção fica escondido, e a opção
+ * não pode continuar valendo sozinha.
+ */
 async function opcaoDoAtendenteLigada(servico: SB, organizationId: string): Promise<boolean> {
   const { data, error } = await servico
     .from("organizations")
     .select("settings")
     .eq("id", organizationId)
     .maybeSingle();
-  return !error && atendenteRemovePessoaSemContatoLigado(data?.settings);
+  if (error || !atendenteRemovePessoaSemContatoLigado(data?.settings)) return false;
+  try {
+    return await moduloLigado(servico, "crm_b2b", organizationId);
+  } catch {
+    return false;
+  }
 }
 
 /** Quem leva a pessoa junto e com que cliente; `null` quando a pessoa fica. */
@@ -194,6 +205,9 @@ export async function apagarPessoaSeFicouVazia(
       resourceType: "people",
       resourceId: personId,
       requestId: entrada.requestId,
+      // A exclusão pela opção da empresa passa por cima da RLS, com o cliente
+      // de serviço. A auditoria marca isso, como o restante do repositório.
+      bypassedRls: quem.pelaOpcaoDaEmpresa,
       metadata: {
         ...(entrada.metadataActor ?? {}),
         motivo: "ultimo_contato_excluido",

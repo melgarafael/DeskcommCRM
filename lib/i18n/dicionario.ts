@@ -8866,6 +8866,16 @@ export const DICIONARIO: Traducoes = {
   "Pode ser que esta mensagem já tenha chegado. Confira no WhatsApp do cliente antes de enviar de novo.": {
     es: "Puede que este mensaje ya haya llegado. Verifica en el WhatsApp del cliente antes de enviarlo de nuevo.",
   },
+  "Sem confirmação": { es: "Sin confirmación" },
+  "Sem confirmação do canal: esta mensagem pode ter chegado ao cliente. Ela não será reenviada sozinha, para não chegar duas vezes. Confira a conversa no aparelho antes de enviar de novo.": {
+    es: "Sin confirmación del canal: este mensaje puede haber llegado al cliente. No se reenviará solo, para que no llegue dos veces. Revisa la conversación en el teléfono antes de enviarlo de nuevo.",
+  },
+  "Não enviada: o atendimento mudou antes de a mensagem sair.": {
+    es: "No enviado: la atención cambió antes de que saliera el mensaje.",
+  },
+  "o canal não confirmou o envio; confira na conversa se a mensagem chegou": {
+    es: "el canal no confirmó el envío; revisa en la conversación si el mensaje llegó",
+  },
   "O WhatsApp não confirmou o envio a tempo. Pode ser que a mensagem tenha chegado.": {
     es: "WhatsApp no confirmó el envío a tiempo. Puede que el mensaje haya llegado.",
   },
@@ -9806,8 +9816,11 @@ export const DICIONARIO: Traducoes = {
   "Agentes de IA podem AGIR no CRM (MCP)": {
     es: "Los agentes de IA pueden ACTUAR en el CRM (MCP)",
   },
-  "Marcar comparecimento na agenda (Realizado / Não compareceu) depois do horário, sem abrir a tela (exige também AGIR no CRM e tratar o token como gerente)": {
-    es: "Marcar asistencia en la agenda (Realizado / No vino) después del horario, sin abrir la pantalla (también exige ACTUAR en el CRM y tratar el token como gerente)",
+  "Marcar comparecimento na agenda (Realizado / Não compareceu) depois do horário, sem abrir a tela (exige também AGIR no CRM e tratar o token como operador ou gerente)": {
+    es: "Marcar asistencia en la agenda (Realizado / No vino) después del horario, sin abrir la pantalla (también exige ACTUAR en el CRM y tratar el token como operador o gerente)",
+  },
+  "Tratar o token como operador: junto de AGIR no CRM, marca, remarca, confirma e cancela compromissos na agenda, agenda e cancela retornos e põe o cliente num fluxo de retorno; com a caixa de comparecimento, registra também se o cliente compareceu (sem o poder de gerente)": {
+    es: "Tratar el token como operador: junto con ACTUAR en el CRM, agenda, reprograma, confirma y cancela citas en la agenda, programa y cancela seguimientos e inscribe al cliente en un flujo de seguimiento; con la casilla de asistencia, también registra si el cliente asistió (sin el poder de gerente)",
   },
   "Tratar o token como gerente (necessário p/ criar e atribuir)": {
     es: "Tratar el token como gerente (necesario para crear y asignar)",
@@ -16969,6 +16982,10 @@ export const DICIONARIO: Traducoes = {
   "Esta automação não tem mais nenhuma ação de webhook — não há o que reenviar.": { es: "Esta automatización ya no tiene ninguna acción de webhook — no hay nada que reenviar." },
   "Esta conversa está encerrada — não há atendimento automático a pausar.": { es: "Esta conversación está cerrada — no hay atención automática que pausar." },
   "Esta sugestão já foi decidida.": { es: "Ya se tomó una decisión sobre esta sugerencia." },
+  "O segredo de assinatura deste webhook não pôde ser aberto, e nada foi enviado: o aviso não sai sem assinatura. Use Reenviar. Se falhar de novo, abra a automação, grave o segredo outra vez e reenvie.": { es: "El secreto de firma de este webhook no se pudo abrir, y no se envió nada: el aviso no sale sin firma. Usa Reenviar. Si vuelve a fallar, abre la automatización, guarda el secreto otra vez y reenvía." },
+  "Com o padrão, 50, o sistema só avisa na Central quando um atendimento passa do valor. Com outro número, a IA para ao chegar nele.": { es: "Con el valor predeterminado, 50, el sistema solo avisa en la Central cuando una atención supera el valor. Con otro número, la IA se detiene al alcanzarlo." },
+  "Esta proposta venceu pelo prazo de validade. Envie uma nova proposta para registrar o aceite.": { es: "Esta propuesta venció por su plazo de validez. Envía una propuesta nueva para registrar la aceptación." },
+  "A IA parou porque este atendimento chegou ao custo máximo definido no agente. Ajuste o limite em Freios de segurança, na tela do agente.": { es: "La IA se detuvo porque esta atención llegó al costo máximo definido en el agente. Ajusta el límite en Límites de seguridad, en la pantalla del agente." },
   "Esta sugestão venceu pelo prazo.": { es: "Esta sugerencia venció al cumplirse el plazo." },
   "Este canal é o oficial (API da plataforma): ele não tem sessão de WhatsApp para reiniciar. Se parou de entregar, atualize a credencial na tela do canal oficial.": { es: "Este es el canal oficial (API de la plataforma) y no tiene una sesión de WhatsApp que reiniciar. Si dejó de entregar mensajes, actualiza la credencial en la pantalla del canal oficial." },
   "Este negócio não tem contato, então não há proposta do agente.": { es: "Este negocio no tiene contacto, así que no hay propuesta del agente." },
@@ -22453,6 +22470,17 @@ export const DICIONARIO: Traducoes = {
   "Última leitura": { es: "Última lectura" },
   "Em atraso desde": { es: "Atrasada desde" },
   "Copiar link de pagamento": { es: "Copiar enlace de pago" },
+  "Enviar link por e-mail": { es: "Enviar enlace por correo" },
+  "Link enviado para {email}.": { es: "Enlace enviado a {email}." },
+  "Seu link de pagamento": { es: "Tu enlace de pago" },
+  "O pagamento da assinatura da sua empresa está em aberto. Use o botão abaixo para pagar com segurança.": {
+    es: "El pago de la suscripción de tu empresa está pendiente. Usa el botón de abajo para pagar con seguridad.",
+  },
+  "Configure o envio de e-mail da instalação antes de mandar o link.": { es: "Configura el envío de correo de la instalación antes de enviar el enlace." },
+  "Não há link de pagamento em aberto. Gere o link no painel da empresa e tente de novo.": { es: "No hay ningún enlace de pago pendiente. Genera el enlace en el panel de la empresa e inténtalo de nuevo." },
+  "A empresa ainda não tem administrador com e-mail válido. Copie o link e mande por outro meio.": { es: "La empresa aún no tiene un administrador con correo electrónico válido. Copia el enlace y envíalo por otro medio." },
+  "Este link já foi enviado várias vezes na última hora. Aguarde para mandar de novo.": { es: "Este enlace ya se envió varias veces en la última hora. Espera para enviarlo de nuevo." },
+  "O serviço de e-mail recusou o envio. Confira a configuração de e-mail, ou copie o link.": { es: "El servicio de correo rechazó el envío. Revisa la configuración de correo o copia el enlace." },
   "Copiar link de cadastro": { es: "Copiar enlace de registro" },
   "Link de cadastro copiado.": { es: "Enlace de registro copiado." },
   "Link copiado. Mande para a empresa pelo WhatsApp.": { es: "Enlace copiado. Envíalo a la empresa por WhatsApp." },

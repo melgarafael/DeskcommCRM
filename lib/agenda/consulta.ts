@@ -72,6 +72,7 @@ import { agendaAuthority, AMIGO_CONTEXT_REQUIRED, FEEGOW_CONTEXT_REQUIRED, provi
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { ApiError } from "@/lib/api/types";
 import { nomeDoContato, type ContatoNomeavel } from "@/lib/contacts/rotulo-do-contato";
 
 import { diaLocalISO, instanteDe } from "./fuso";
@@ -1275,12 +1276,14 @@ export async function idDoTipoPorSlug(
   organizationId: string,
   slug: string,
 ): Promise<{ id: string; nome: string; servicoLigado?: boolean } | null> {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("calendar_event_types")
     .select("id, name, service_enabled")
     .eq("organization_id", organizationId)
     .eq("slug", slug)
     .maybeSingle();
+  // Leitura que falhou não é tipo inexistente: dito assim, a recusa encerraria a chave do pedido.
+  if (error) throw new ApiError(500, "internal_error", undefined, "agenda", error.message);
   return data ? { id: String(data.id), nome: String(data.name), servicoLigado: data.service_enabled === true } : null;
 }
 

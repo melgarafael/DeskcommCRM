@@ -31,6 +31,12 @@ vi.mock("@/lib/logger", () => ({
   logger: { warn: (...a: unknown[]) => loggerWarn(...a), error: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
 
+/** O módulo Empresas e pessoas (`crm_b2b`) está ligado para a empresa. */
+const moduloCrmB2b = vi.hoisted(() => ({ ligado: true }));
+vi.mock("@/lib/instalacao/modulos", () => ({
+  moduloLigado: async (_db: unknown, modulo: string) => modulo === "crm_b2b" && moduloCrmB2b.ligado,
+}));
+
 /** Tudo o que o cliente de SERVIÇO recebeu (só o caminho do atendente com a opção o usa). */
 const tabelasNoServico: string[] = [];
 vi.mock("@/lib/supabase/admin", () => ({
@@ -193,6 +199,7 @@ function zera(): void {
   chamadas.length = 0;
   chamadasNoServico.length = 0;
   tabelasNoServico.length = 0;
+  moduloCrmB2b.ligado = true;
   cfg.personId = PESSOA;
   cfg.papel = "manager";
   cfg.opcao = undefined;
@@ -428,6 +435,18 @@ describe("doc 544 (B) — a opção da empresa deixa o atendente levar a pessoa 
       contact_id: CONTATO,
       pela_opcao_da_empresa: true,
     });
+    // A exclusão passou por cima da RLS: a auditoria diz isso.
+    expect(a[0]?.bypassedRls).toBe(true);
+  });
+
+  it("com o módulo Empresas e pessoas desligado, a opção ligada não leva a pessoa", async () => {
+    moduloCrmB2b.ligado = false;
+
+    await deleteContactHandler(clienteDaSessao() as never, ctx(), CONTATO);
+
+    expect(apagouPeloServico()).toBe(false);
+    expect(auditoriasDe("people.deleted")).toHaveLength(0);
+    expect(auditoriasDe("contact.deleted")).toHaveLength(1);
   });
 
   it("os papéis são perguntados à função das policies, gerente primeiro, na organização de quem chama", async () => {
@@ -498,6 +517,8 @@ describe("doc 544 (B) — a opção da empresa deixa o atendente levar a pessoa 
     expect(apagouPessoa()).toBe(true);
     expect(tabelasNoServico).toEqual([]);
     expect(auditoriasDe("people.deleted")[0]?.metadata).not.toHaveProperty("pela_opcao_da_empresa");
+    // A sessão do gerente apaga dentro da RLS, então a marca fica desligada.
+    expect(auditoriasDe("people.deleted")[0]?.bypassedRls).toBe(false);
   });
 
   it("prévia: atendente com a opção ligada, último contato: pessoa_sai_junto = true, contado pelo serviço", async () => {

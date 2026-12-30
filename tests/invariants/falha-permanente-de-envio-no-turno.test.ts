@@ -51,6 +51,7 @@ type Modules = {
   createLogger: typeof ObsLogger.createLogger;
   createFakeRegistry: typeof Providers.createFakeRegistry;
   titulo: string;
+  tituloIncerto: string;
 };
 let m: Modules;
 
@@ -103,7 +104,7 @@ function modeloQueInsiste(n: number, rotulo: string) {
   };
 }
 
-function montaHandler(doGenerate: unknown, permanente: boolean) {
+function montaHandler(doGenerate: unknown, permanente: boolean, incerto = false) {
   return m.createInboundTurnHandler({
     crmCfg: { supabase: {} as never },
     llmCfg: { anthropicApiKey: "fake" } as never,
@@ -131,7 +132,7 @@ function montaHandler(doGenerate: unknown, permanente: boolean) {
         send: async (i: { body: string }) => {
           chamadasAoCanal.push(i);
           const n = chamadasAoCanal.length;
-          return { kind: "failed" as const, idempotencyKey: `k${n}`, messageId: `m${n}`, permanente };
+          return { kind: "failed" as const, idempotencyKey: `k${n}`, messageId: `m${n}`, permanente, ...(incerto ? { incerto: true as const } : {}) };
         },
         sessionHealth: async () => ({ healthy: true, status: "WORKING" }),
         capabilities: () => ({ freeform: true, media: true, audio: true }),
@@ -168,11 +169,11 @@ async function rodaTurno(handler: ReturnType<typeof montaHandler>): Promise<Erro
   }
 }
 
-async function avisosAbertos(): Promise<number> {
+async function avisosAbertos(titulo = m.titulo): Promise<number> {
   const { rows } = await pool.query<{ n: string }>(
     `select count(*) as n from agent_inbox_items
       where organization_id = $1 and status = 'open' and ref_kind = 'conversation' and ref_id = $2 and title = $3`,
-    [ORG, CONV, m.titulo],
+    [ORG, CONV, titulo],
   );
   return Number(rows[0]!.n);
 }
@@ -184,6 +185,7 @@ beforeAll(async () => {
     createLogger: (await import("@/lib/agent-engine/obs/logger")).createLogger,
     createFakeRegistry: (await import("@/lib/agent-engine/edge/llm/providers")).createFakeRegistry,
     titulo: (await import("@/lib/agent-engine/agent/falha-permanente-de-envio")).TITULO_DO_AVISO_DE_FALHA_PERMANENTE,
+    tituloIncerto: (await import("@/lib/agent-engine/agent/falha-permanente-de-envio")).TITULO_DO_AVISO_DE_ENVIO_INCERTO,
   };
 
   await pool.query(
@@ -244,6 +246,15 @@ describe("turno completo — o canal recusa o envio", () => {
     expect(await rodaTurno(montaHandler(modeloQueInsiste(1, "permanente-b"), true))).toBeNull();
     expect(await rodaTurno(montaHandler(modeloQueInsiste(1, "permanente-c"), true))).toBeNull();
     expect(await avisosAbertos()).toBe(1);
+  });
+
+  it("sem confirmação do canal: ninguém repete, e nem o modelo nem a equipe leem que o canal recusou", async () => {
+    expect(await rodaTurno(montaHandler(modeloQueInsiste(3, "incerta-a"), true, true))).toBeNull();
+    expect(chamadasAoCanal).toHaveLength(1);
+    expect(JSON.stringify(resultadosVistos)).toMatch(/envio_sem_confirmacao/);
+    expect(JSON.stringify(resultadosVistos)).not.toMatch(/envio_recusado_pelo_canal|error-text/);
+    expect(await avisosAbertos(m.tituloIncerto)).toBe(1);
+    expect(await avisosAbertos()).toBe(0);
   });
 
   it("falha transitória (5xx/rede): o turno lança e a fila re-tenta, como sempre — sem aviso", async () => {

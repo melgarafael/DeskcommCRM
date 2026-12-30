@@ -136,6 +136,7 @@ const resultadoGravado = z.object({
   type: z.string(),
   detail: z
     .object({
+      acao_alvo: z.string().optional(),
       delivery_id: z.string().optional(),
       attempt: z.number().int().optional(),
       attempts: z.number().int().optional(),
@@ -164,7 +165,9 @@ export function tentativasRegistradas(runs: ReadonlyArray<{ actions_result?: unk
     if (!Array.isArray(run.actions_result)) continue;
     for (const bruto of run.actions_result) {
       const lido = resultadoGravado.safeParse(bruto);
-      if (!lido.success || lido.data.type !== "call_webhook" || !lido.data.detail) continue;
+      if (!lido.success || !lido.data.detail) continue;
+      // O webhook escolhido por um "a IA decide" fica gravado com o tipo do passo.
+      if (lido.data.type !== "call_webhook" && lido.data.detail.acao_alvo !== "call_webhook") continue;
       const { delivery_id: deQualEntrega, attempt, attempts } = lido.data.detail;
       if (deQualEntrega !== undefined && deQualEntrega !== entrega) continue;
       maior = Math.max(maior, attempt ?? attempts ?? 0);
@@ -529,16 +532,12 @@ export async function executeCallWebhook(
     [CABECALHOS.entrega]: entrega,
   };
   // secret_enc (cifrado at-rest, migration 0041) tem precedência; config.secret
-  // plaintext fica só como legado pré-retrofit. Decrypt indisponível (chave da
-  // GUC ausente) → envia SEM assinatura em vez de falhar a entrega; quem recebe
-  // e exige assinatura recusa do lado de lá.
-  let secret: string | null = typeof config.secret === "string" && config.secret ? config.secret : null;
-  if (typeof config.secret_enc === "string" && config.secret_enc) {
-    secret = await decryptWebhookSecret(ctx.admin, config.secret_enc);
-  }
-  if (secret) {
-    headers[CABECALHOS.assinaturaLegada] = createHmac("sha256", secret).update(body).digest("hex");
-  }
+  // plaintext fica só como legado pré-retrofit. Segredo gravado que não abre
+  // (chave da GUC ausente ou trocada, banco fora) → nada sai: o laço abaixo tenta de
+  // novo, e a execução falha com motivo próprio se ele continuar fechado.
+  const secretEnc = typeof config.secret_enc === "string" && config.secret_enc ? config.secret_enc : null;
+  let secret: string | null =
+    !secretEnc && typeof config.secret === "string" && config.secret ? config.secret : null;
 
   const retryDelaysMs = opts.retryDelaysMs ?? RETRY_DELAYS_MS;
   const primeiraTentativa = opts.primeiraTentativa ?? 1;
@@ -548,6 +547,15 @@ export async function executeCallWebhook(
   let tentativa = primeiraTentativa;
   for (let i = 0; i < tentativasNestaExecucao; i++) {
     tentativa = primeiraTentativa + i;
+    if (secretEnc && !secret) {
+      secret = await decryptWebhookSecret(ctx.admin, secretEnc);
+      if (!secret) {
+        lastError = "segredo_ilegivel";
+        const espera = retryDelaysMs[i];
+        if (espera !== undefined) await sleep(espera);
+        continue;
+      }
+    }
     // Carimbo por TENTATIVA: uma retentativa 5 s depois leva a própria hora, e
     // a janela do receptor mede a idade desta requisição, não a da primeira.
     const carimbo = Math.floor(Date.now() / 1000);
@@ -557,6 +565,7 @@ export async function executeCallWebhook(
       [CABECALHOS.carimbo]: String(carimbo),
     };
     if (secret) {
+      headersDaTentativa[CABECALHOS.assinaturaLegada] = createHmac("sha256", secret).update(body).digest("hex");
       headersDaTentativa[CABECALHOS.assinaturaComCarimbo] = assinaturaComCarimbo(secret, carimbo, entrega, body);
     }
     try {

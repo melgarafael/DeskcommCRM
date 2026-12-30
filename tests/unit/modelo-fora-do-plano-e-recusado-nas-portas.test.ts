@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MODELO_FORA_DO_PLANO } from "@/lib/ai/modelos-do-plano/vocabulario";
 
-const h = vi.hoisted(() => ({ fora: vi.fn(), doPlano: vi.fn(), liberados: vi.fn(), rodar: vi.fn(), gravar: vi.fn(), apagar: vi.fn(), escritas: [] as string[], atual: null as Record<string, unknown> | null }));
+const h = vi.hoisted(() => ({ fora: vi.fn(), doPlano: vi.fn(), liberados: vi.fn(), rodar: vi.fn(), gravar: vi.fn(), apagar: vi.fn(), escritas: [] as string[], atual: null as Record<string, unknown> | null, chave: null as Record<string, unknown> | null }));
 vi.mock("@/lib/ai/modelos-do-plano/regra", () => ({ versaoForaDoPlano: h.fora, modelosDoPlano: h.doPlano, modelosLiberados: h.liberados }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 vi.mock("@/lib/ai/runtime/agent", () => ({ chaveDePlataforma: () => true }));
@@ -29,11 +29,19 @@ const banco = {
       : tabela === "ai_models" ? { model_id: "claude-sonnet-5-5", supports_tools: true, supports_vision: true }
       : tabela === "ai_agent_versions" ? { id: "v", provider: "anthropic", model: "claude-sonnet-5-5", credential_id: null, channel_session_id: null }
       : null;
+    // A chave da empresa responde por FILTRO, como o PostgREST: desativada ou nunca conferida
+    // só aparece para quem não perguntou por isso.
+    const filtros: Array<(l: Record<string, unknown>) => boolean> = [];
     const cadeia: Record<string, unknown> = {
-      maybeSingle: async () => ({ data: linha, error: null }),
+      maybeSingle: async () => ({
+        data: tabela === "ai_provider_credentials" ? (h.chave && filtros.every((f) => f(h.chave!)) ? h.chave : null) : linha,
+        error: null,
+      }),
       single: async () => ({ data: { id: "run" }, error: null }),
     };
-    for (const m of ["select", "eq", "is", "not", "in", "order", "limit"]) cadeia[m] = () => cadeia;
+    for (const m of ["select", "is", "in", "order", "limit"]) cadeia[m] = () => cadeia;
+    cadeia.eq = (coluna: string, valor: unknown) => { filtros.push((l) => !(coluna in l) || l[coluna] === valor); return cadeia; };
+    cadeia.not = (coluna: string) => { filtros.push((l) => l[coluna] !== null && l[coluna] !== undefined); return cadeia; };
     for (const m of ["insert", "update", "upsert", "delete"]) cadeia[m] = () => { h.escritas.push(`${m}:${tabela}`); return cadeia; };
     return cadeia;
   },
@@ -48,12 +56,14 @@ import { publishAgentVersion } from "@/lib/ai/agents/publish";
 import { testarVersaoDoAgente } from "@/lib/ai/agents/teste-da-versao";
 
 const pedido = (corpo: unknown, method: string) => new NextRequest("http://localhost/x", { method, body: JSON.stringify(corpo), headers: { "content-type": "application/json" } });
+const CHAVE = "55555555-5555-4555-8555-555555555555";
 const PONTO = { purpose: "followup_turn", provider: "anthropic", model_id: "claude-sonnet-5-5" };
 
 beforeEach(() => {
   vi.clearAllMocks();
   h.escritas = [];
   h.atual = null;
+  h.chave = null;
   h.fora.mockResolvedValue(true);
   h.doPlano.mockResolvedValue(new Set(["openai/gpt-5.6-luna"]));
   h.liberados.mockResolvedValue([]);
@@ -91,6 +101,23 @@ describe("o modelo que o plano não paga", () => {
     const res = await trocarPadrao(pedido({ provider: "anthropic", default_model: "claude-sonnet-5-5" }, "PATCH"));
     expect(res.status).toBe(422);
     expect(h.escritas).toEqual([]);
+  });
+
+  it.each([
+    ["desativada", { is_active: false, validated_at: "2026-12-01" }],
+    ["nunca conferida", { is_active: true, validated_at: null }],
+  ])("⭐ a chave da empresa %s não serve de passe: 422, nada gravado", async (_nome, estado) => {
+    h.chave = { id: CHAVE, provider: "anthropic", ...estado };
+    const res = await trocarPonto(pedido({ ...PONTO, credential_id: CHAVE }, "PUT"));
+    expect(res.status).toBe(422);
+    expect((await res.json()).error.code).toBe("credencial_invalida");
+    expect(h.escritas).toEqual([]);
+  });
+
+  it("a chave ativa e conferida da empresa segue valendo", async () => {
+    h.chave = { id: CHAVE, provider: "anthropic", is_active: true, validated_at: "2026-12-01" };
+    await trocarPonto(pedido({ ...PONTO, credential_id: CHAVE }, "PUT"));
+    expect(h.escritas).toEqual(["upsert:ai_purpose_bindings"]);
   });
 
   it("sem limite, a troca segue", async () => {

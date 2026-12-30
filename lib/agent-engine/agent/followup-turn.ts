@@ -1,5 +1,5 @@
 import {carimboExigido,claimOfJob,type JobClaim} from "../queue/claim";
-import {MOTIVO_DA_JANELA_DE_24H_FECHADA,resultadoDoEnvioDoFollowup} from "../edge/crm/send-ledger";
+import {MOTIVO_DA_JANELA_DE_24H_FECHADA,MOTIVO_DO_ENVIO_INCERTO,resultadoDoEnvioDoFollowup} from "../edge/crm/send-ledger";
 import { parseServiceBoundary } from "@/lib/atendimento/fronteira";
 import { requireCurrentServiceBoundary } from "@/lib/atendimento/fronteira-server";
 import { falasDaEquipeNoFim, ultimaFalaEDaEquipe } from "@/lib/escalacao/fala-da-equipe";
@@ -1379,7 +1379,8 @@ async function runFlowDrivenTurn(
         candidateText: resposta.body,
         classes,
         ...(input.hint !== undefined ? { hint: input.hint } : {}),
-        ...(deps.knobs.followupAi?.model !== undefined ? { model: deps.knobs.followupAi.model } : {}),
+        // O knob FOLLOWUP_AI_MODEL do `.env`: escolha de quem opera a instalação.
+        ...(deps.knobs.followupAi?.model !== undefined ? { model: deps.knobs.followupAi.model, modeloDoAmbiente: true as const } : {}),
       },
       { ...(deps.registry !== undefined ? { registry: deps.registry } : {}), log: runLog },
     ).catch((erro: unknown) => {
@@ -1424,7 +1425,8 @@ async function runFlowDrivenTurn(
     {
       context: context.context,
       esperas,
-      ...(deps.knobs.followupAi?.model !== undefined ? { model: deps.knobs.followupAi.model } : {}),
+      // O knob FOLLOWUP_AI_MODEL do `.env`: escolha de quem opera a instalação.
+        ...(deps.knobs.followupAi?.model !== undefined ? { model: deps.knobs.followupAi.model, modeloDoAmbiente: true as const } : {}),
     },
     { ...(deps.registry !== undefined ? { registry: deps.registry } : {}), log: runLog, clock },
   );
@@ -2133,7 +2135,8 @@ async function sendFixedOutbound(
               pool,
               deps.llmCfg,
               { tenantId, leadId, jobId: job.id },
-              { candidate, ...(deps.knobs.promiseSemantic?.model !== undefined ? { model: deps.knobs.promiseSemantic.model } : {}) },
+              // O knob PROMISE_SEMANTIC_MODEL do `.env`: escolha de quem opera a instalação.
+              { candidate, ...(deps.knobs.promiseSemantic?.model !== undefined ? { model: deps.knobs.promiseSemantic.model, modeloDoAmbiente: true as const } : {}) },
               { ...(deps.registry !== undefined ? { registry: deps.registry } : {}), log: runLog },
             ),
         }
@@ -2258,6 +2261,7 @@ async function sendFixedOutbound(
       });
       throw new JobSettledError('envio fixo vetado pelo sink (is_blocked) — job cancelado em definitivo');
     case 'failed':
+      if (outcome.incerto) return { kind: "skipped", reason: MOTIVO_DO_ENVIO_INCERTO };
       throw new Error('envio fixo: CRM marcou o envio como failed — run re-tentado pela fila');
     case 'unavailable':
       throw new Error(`envio fixo: canal indisponível (${outcome.reason}) — run re-tentado pela fila`);
