@@ -1358,7 +1358,7 @@ describe("a opção que entrega a conversa a um agente de IA", () => {
       menu: MENU_COM_AGENTE,
       metadata: ESPERANDO,
       rpcResult: (nome) =>
-        nome === FUNCAO_DO_PATCH ? { data: null, error: { message: "banco fora" } } : undefined,
+        nome === FUNCAO_DO_PATCH ? { data: null, error: { message: "banco fora" } } : null,
     });
     await passar(registro, { messageId: "msg-2", texto: "2" });
     expect(triggerHandoff).toHaveBeenCalledTimes(1);
