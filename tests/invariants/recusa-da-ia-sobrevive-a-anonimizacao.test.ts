@@ -765,6 +765,64 @@ describe("o lid do WhatsApp não vira marca", () => {
   });
 });
 
+describe("a ficha anonimizada não diz quem recusou", () => {
+  it("a que recusou e a que tinha a IA autorizada ficam iguais na trava e na autorização", async () => {
+    const recusou = await fichaQueRecusou(ORG);
+    const { rows: a } = await pool.query<{ id: string }>(
+      `insert into contacts (organization_id, name, source, phone_number, ai_authorized_at, ai_authorized_reason)
+       values ($1, 'Autorizada', 'manual', $2, now(), 'manual') returning id`,
+      [ORG, numero()],
+    );
+    const autorizada = a[0]!.id;
+    await anonimizar(ORG, recusou);
+    await anonimizar(ORG, autorizada);
+    const { rows } = await pool.query<{ f: boolean; em: string | null; motivo: string | null }>(
+      `select force_human as f, ai_authorized_at::text as em, ai_authorized_reason as motivo
+         from contacts where id = any($1::uuid[]) order by id`,
+      [[recusou, autorizada]],
+    );
+    expect(rows).toEqual([
+      { f: true, em: null, motivo: null },
+      { f: true, em: null, motivo: null },
+    ]);
+    // E não volta a ter autorização depois.
+    await pool.query("update contacts set ai_authorized_at = now(), ai_authorized_reason = 'manual' where id = $1", [
+      autorizada,
+    ]);
+    const { rows: depois } = await pool.query<{ em: string | null }>(
+      "select ai_authorized_at::text as em from contacts where id = $1",
+      [autorizada],
+    );
+    expect(depois[0]!.em).toBeNull();
+  });
+
+  it("o preenchimento das já anonimizadas passa com 20 mil fichas e não deixa gatilho desligado", () => {
+    const org = "98460000-0000-4000-8000-0000000000f4";
+    // O estado de antes desta versão: anonimizadas sem a trava e com a autorização.
+    sql(`
+      insert into organizations (id, slug, legal_name, display_name) values ('${org}', 'org-9846-preenche', 'P', 'P')
+      on conflict do nothing;
+      alter table public.contacts disable trigger trg_contacts_anonimizada_fica_com_a_equipe;
+      insert into contacts (organization_id, display_name, is_anonymized, anonymized_at, force_human, ai_authorized_at, ai_authorized_reason)
+        select '${org}', 'Cliente Anonimizado #' || g, true, now(), false, now(), 'manual' from generate_series(1, 20000) g;
+      alter table public.contacts enable trigger trg_contacts_anonimizada_fica_com_a_equipe;
+    `);
+    // O bloco é lido da migration, não copiado.
+    const arquivo = readdirSync(join(process.cwd(), "supabase/migrations")).find((n) => /^\d{14}_9846_.*\.sql$/.test(n))!;
+    const mig = readFileSync(join(process.cwd(), "supabase/migrations", arquivo), "utf8");
+    const bloco = mig.slice(mig.indexOf("do $anonimizadas$"), mig.indexOf("end $anonimizadas$;") + "end $anonimizadas$;".length);
+    expect(bloco).toContain("update public.contacts c set force_human = true");
+    sql(bloco);
+    const saida = sql(`
+      select count(*) from contacts
+       where is_anonymized and (force_human is distinct from true or ai_authorized_at is not null or ai_authorized_reason is not null);
+      select string_agg(tgname::text || '=' || tgenabled::text, ',' order by tgname) from pg_trigger
+       where tgrelid = 'public.contacts'::regclass and tgname in ('trg_contact_redaction_lock', 'trg_contacts_updated_at');
+    `).split("\n");
+    expect(saida).toEqual(["0", "trg_contact_redaction_lock=O,trg_contacts_updated_at=O"]);
+  }, 180_000);
+});
+
 describe("custo por linha", () => {
   it("T11: as funções de herança rodam sem JIT, e a sonda da marca vai pela chave primária", async () => {
     const { rows } = await pool.query<{ proname: string; cfg: string[] }>(

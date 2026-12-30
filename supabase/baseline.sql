@@ -104171,9 +104171,10 @@ revoke execute on function public.fn_contact_phones_recusa_da_ia_segue_o_numero(
 
 
 -- ── 5. A ficha anonimizada fica com a equipe, e todas do mesmo jeito ────────
--- `force_human` constante (verdadeiro) em toda ficha anonimizada: a ficha
--- anonimizada nunca volta à IA, e o campo deixa de distinguir quem tinha
--- recusado de quem não tinha.
+-- Em toda ficha anonimizada: `force_human` verdadeiro e a autorização de IA
+-- vazia (`ai_authorized_at`, `ai_authorized_reason`). A ficha anonimizada nunca
+-- volta à IA, e esses campos deixam de distinguir quem tinha recusado (a
+-- recusa já zerava a autorização) de quem não tinha.
 create or replace function public.fn_contacts_anonimizada_fica_com_a_equipe()
 returns trigger
 language plpgsql
@@ -104181,23 +104182,34 @@ set search_path = ''
 as $$
 begin
   new.force_human := true;
+  new.ai_authorized_at := null;
+  new.ai_authorized_reason := null;
   return new;
 end $$;
 revoke execute on function public.fn_contacts_anonimizada_fica_com_a_equipe() from public, anon, authenticated, service_role;
 
 drop trigger if exists trg_contacts_anonimizada_fica_com_a_equipe on public.contacts;
 create trigger trg_contacts_anonimizada_fica_com_a_equipe
-  before insert or update of is_anonymized, force_human on public.contacts
+  before insert or update of is_anonymized, force_human, ai_authorized_at, ai_authorized_reason on public.contacts
   for each row when (new.is_anonymized)
   execute function public.fn_contacts_anonimizada_fica_com_a_equipe();
 
 -- As fichas já anonimizadas, uma vez. `updated_at` fica como está (molde da
--- 9844). Reaplicar não toca nada: só a anonimizada sem a trava.
+-- 9844), e `trg_contact_redaction_lock` também fica desligado: ele toma uma
+-- trava consultiva por linha, presa até o fim da transação, e com milhares de
+-- anonimizadas a tabela de travas estourava (`out of shared memory`). O
+-- `alter table` trava `contacts` com exclusividade, então não há anonimização
+-- concorrente, e o bloco é uma transação só: se cair no meio, os gatilhos não
+-- ficam desligados. Reaplicar não toca nada: só a anonimizada que ainda
+-- diverge.
 do $anonimizadas$
 begin
   alter table public.contacts disable trigger trg_contacts_updated_at;
-  update public.contacts c set force_human = true
-   where c.is_anonymized and c.force_human is distinct from true;
+  alter table public.contacts disable trigger trg_contact_redaction_lock;
+  update public.contacts c set force_human = true, ai_authorized_at = null, ai_authorized_reason = null
+   where c.is_anonymized
+     and (c.force_human is distinct from true or c.ai_authorized_at is not null or c.ai_authorized_reason is not null);
+  alter table public.contacts enable trigger trg_contact_redaction_lock;
   alter table public.contacts enable trigger trg_contacts_updated_at;
 end $anonimizadas$;
 
