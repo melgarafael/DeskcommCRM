@@ -469,7 +469,7 @@ async function exigeDonoDoCompromisso(
   throw new ApiError(403, "appointment_do_colega", undefined, ctx.requestId, RECUSA_DO_COLEGA);
 }
 
-const ENDPOINT_IDEMPOTENCIA_AGENDA = "/api/v1/agenda/agendamentos";
+export const ENDPOINT_IDEMPOTENCIA_AGENDA = "/api/v1/agenda/agendamentos";
 
 /**
  * Cria o recibo no handler compartilhado, onde REST e MCP chegam ao mesmo
@@ -508,18 +508,36 @@ export async function marcarAgendamentoHandler(
   const chave =
     ctx.idempotencyKey ??
     (ctx.sourceJobId ? `agent-job:${ctx.sourceJobId}:${hashDoCorpo(input)}` : null);
-  if (chave === null) return executarCriacaoDeAgendamento(supabase, ctx, input);
+  const criar = () => executarCriacaoDeAgendamento(supabase, ctx, input);
+  if (chave === null || ctx.chaveJaReservada) return criar();
+  return marcarComChave(supabase, ctx, { chave, pedido: input, executar: criar });
+}
 
+/**
+ * A chave ANTES de qualquer pré-condição, com o hash do pedido COMO CHEGOU.
+ *
+ * Quem escolhe algo no lugar de quem pediu (a primeira sala livre, a vaga daquele
+ * horário) faz a escolha dentro de `executar`. Fora dela, a repetição de uma
+ * marcação que gravou acha o horário ocupado por ela mesma, ou escolhe outra sala
+ * e vira conflito, e nos dois casos quem chamou ouve que nada foi marcado.
+ */
+export async function marcarComChave(
+  supabase: SB,
+  ctx: HandlerCtx,
+  entrada: {
+    chave: string;
+    pedido: unknown;
+    executar: () => Promise<Record<string, unknown>>;
+    corpoDaVersaoAnterior?: (resposta: Record<string, unknown>) => Promise<unknown>;
+  },
+): Promise<Record<string, unknown>> {
   const desfecho = await comIdempotencia({
-    db: supabase,
     organizationId: ctx.organization_id,
     endpoint: ENDPOINT_IDEMPOTENCIA_AGENDA,
-    chave,
-    corpo: input,
-    executar: async () => ({
-      resposta: await executarCriacaoDeAgendamento(supabase, ctx, input),
-      status: 201,
-    }),
+    chave: entrada.chave,
+    corpo: entrada.pedido,
+    executar: async () => ({ resposta: await entrada.executar(), status: 201 }),
+    ...(entrada.corpoDaVersaoAnterior ? { corpoDaVersaoAnterior: entrada.corpoDaVersaoAnterior } : {}),
   });
 
   if (desfecho.tipo === "conflito") {
@@ -920,7 +938,6 @@ export async function alterarAgendamentoHandler(
   const chave = ctx.idempotencyKey;
   if (chave === undefined) return executarAlteracaoDeAgendamento(supabase, ctx, input);
   const desfecho = await comIdempotencia({
-    db: supabase,
     organizationId: ctx.organization_id,
     endpoint: ENDPOINT_IDEMPOTENCIA_ALTERACAO,
     chave,

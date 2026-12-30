@@ -349,7 +349,7 @@ export function AtendimentoForm({
               </span>
               <span className="block text-xs text-muted-foreground">
                 {t(
-                  "Ligado, o Atendente vê na lista de Contatos só as fichas que ele criou ou que têm negócio ou conversa com ele como responsável. Contatos que ainda não têm dono continuam visíveis; Gerente, Administrador e quem é Somente leitura continuam vendo a empresa toda. Desligado, a lista de Contatos segue visível para toda a empresa.",
+                  "Ligado, o Atendente vê na lista de Contatos só as fichas que ele criou, que estão na carteira dele ou que têm negócio ou conversa com ele como responsável. Contatos que ainda não têm dono continuam visíveis; Gerente, Administrador e quem é Somente leitura continuam vendo a empresa toda. Desligado, a lista de Contatos segue visível para toda a empresa.",
                 )}
               </span>
             </span>

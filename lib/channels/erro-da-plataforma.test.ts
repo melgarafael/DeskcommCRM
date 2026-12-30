@@ -67,6 +67,34 @@ describe("falhaDoEnvioInteiro", () => {
   });
 });
 
+describe("os códigos da API v2 do parceiro (11/12/2026)", () => {
+  it("são lidos do texto que o envio de modelo grava", () => {
+    for (const c of ["template_required", "template_not_found", "template_pending", "template_rejected", "insufficient_balance"]) {
+      expect(codigoDaPlataforma("zernio_error", `zernio_template_failed: 400 ${c}: x`), c).toBe(c);
+    }
+  });
+
+  it("o marcador da Meta continua ganhando do código do parceiro", () => {
+    expect(
+      codigoDaPlataforma("zernio_error", "zernio_template_failed: 400 template_rejected: x [plataforma:132001]"),
+    ).toBe("132001");
+  });
+
+  it("param a campanha: o modelo não serve, ou o saldo pré-pago acabou — insistir repetiria a recusa", () => {
+    for (const c of ["template_required", "template_not_found", "template_pending", "template_rejected", "insufficient_balance"]) {
+      expect(falhaDoEnvioInteiro(c), c).toBe(true);
+    }
+  });
+
+  it("cada um tem frase para a pessoa, nunca o código cru", () => {
+    expect(fraseDaFalha("insufficient_balance", "x")).toMatch(/saldo pré-pago/);
+    expect(fraseDaFalha("template_not_found", "x")).toMatch(/não existe neste número/);
+    for (const c of ["template_required", "template_pending", "template_rejected"]) {
+      expect(fraseDaFalha(c, "texto cru"), c).not.toBe("texto cru");
+    }
+  });
+});
+
 describe("fraseDaFalha", () => {
   it("código conhecido vira frase; desconhecido devolve o texto cru da plataforma", () => {
     expect(fraseDaFalha("131050", "x")).toMatch(/desligou as mensagens de marketing/);

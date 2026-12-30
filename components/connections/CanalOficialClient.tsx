@@ -71,6 +71,14 @@ export function CanalOficialClient() {
   const [form, setForm] = useState({ phone_number_id: "", waba_id: "", token: "" });
 
   const estado = data?.data;
+  // Outro ID no lugar do que está em produção troca o número, não adiciona um
+  // segundo. O mesmo ID só troca o token, e isso segue sem pergunta.
+  const trocaDeNumero = Boolean(
+    estado?.connected &&
+      estado.phoneNumberId &&
+      form.phone_number_id.trim() !== "" &&
+      form.phone_number_id.trim() !== estado.phoneNumberId,
+  );
 
   async function enviar(e: React.FormEvent) {
     e.preventDefault();
@@ -305,8 +313,30 @@ export function CanalOficialClient() {
               {t("Guardado cifrado. Não é exibido de volta em nenhum momento.")}
             </span>
           </div>
-          <Button type="submit" disabled={conectar.isPending} data-testid="btn-conectar">
-            {conectar.isPending ? t("Validando com a Meta…") : t("Validar e conectar")}
+          {estado?.connected ? (
+            <p className="text-sm text-amber-700 dark:text-amber-400" data-testid="aviso-troca-de-numero">
+              {t(
+                "Informar outro ID de número substitui o número que está em produção. Para trocar só o token, use o mesmo ID.",
+              )}
+            </p>
+          ) : null}
+          {trocaDeNumero ? (
+            <p className="text-sm" data-testid="confirma-troca-de-numero">
+              {t("O ID informado é diferente do conectado. Confirme para substituir {atual} por {novo}.")
+                .replace("{atual}", () => estado?.phoneNumberId ?? "")
+                .replace("{novo}", () => form.phone_number_id.trim())}
+            </p>
+          ) : null}
+          <Button
+            type="submit"
+            disabled={conectar.isPending}
+            data-testid="btn-conectar"
+          >
+            {conectar.isPending
+              ? t("Validando com a Meta…")
+              : trocaDeNumero
+                ? t("Substituir o número em produção")
+                : t("Validar e conectar")}
           </Button>
         </form>
       </Card>

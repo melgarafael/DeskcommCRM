@@ -17,6 +17,7 @@ import type { Contact } from "@/lib/types/contacts";
 const ORG = { orgId: "org-1", name: "Loja", role: "admin", cliente_pela_agenda: false };
 const USER = { id: "u-1", is_platform_admin: false, support: null };
 
+vi.mock("@/components/pagamentos/CobrancasDoCliente", () => ({ CobrancasDoCliente: () => null }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
   useActiveOrg: () => ORG,
   useAuth: () => ({ user: USER, activeOrg: ORG }),

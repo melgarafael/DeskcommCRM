@@ -91,6 +91,16 @@ O núcleo conhece o contrato/porta do módulo para chamá-lo quando o módulo es
 | `lib/schemas/webhooks.ts` | `hotelaria` | o schema de webhooks aceita os gatilhos de hotelaria (`hotelaria/gatilhos`) |
 | `lib/tenants/exclusao.ts` | `cobranca` | a exclusão da empresa sincroniza o estado da assinatura (`cobranca/sincronizar`) |
 
+### Módulo cuja pasta tem outro nome
+
+`lib/pagamentos` é o código do módulo `link_de_pagamento`: a relação é módulo → módulo, e só
+aparece aqui porque o nome da pasta não é o do módulo.
+
+| arquivo | pasta | motivo |
+|---|---|---|
+| `lib/pagamentos/adaptadores/asaas.ts` | `cobranca` | validador puro de CPF/CNPJ do pagador (`cobranca/documento`) |
+| `lib/pagamentos/pix-da-empresa.ts` | `cobranca` | o mesmo validador puro, para a chave Pix que é um CNPJ |
+
 ### Registro de handlers do event-log
 
 O `event-log` é o ponto de extensão que registra o handler de cada módulo; cada handler

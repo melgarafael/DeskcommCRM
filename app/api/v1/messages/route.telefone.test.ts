@@ -45,7 +45,7 @@ vi.mock("./_handler", () => ({ sendMessageHandler: vi.fn() }));
 
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { resolveAuthDual } from "@/lib/api/auth-dual";
-import { PROVIDERS_DE_TELEFONE } from "@/lib/channels/capabilities";
+import { PROVIDERS_DE_MENSAGEM, PROVIDERS_DE_TELEFONE } from "@/lib/channels/capabilities";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getAdapter } from "@/lib/channels";
 
@@ -80,7 +80,7 @@ const mockedAdmin = vi.mocked(createAdminClient);
 const mockedTeto = vi.mocked(checkRateLimit);
 const mockedSend = vi.mocked(sendMessageHandler);
 
-// ─── Banco da IDEMPOTÊNCIA (o da sessão/token da rota) ────────────────────────
+// ─── Banco da IDEMPOTÊNCIA (o recibo, que é do servidor) ────────────────────────
 // As cadeias exatas de `lib/api/idempotency.ts`: o helper roda de VERDADE, e o
 // número que decide o caso é a CONTAGEM de envios, não a igualdade das
 // respostas (um caminho que devolvesse o recibo e mandasse de novo passaria na
@@ -137,7 +137,7 @@ function bancoDaIdempotencia() {
   return { tabelas, supabase: { from } };
 }
 
-// ─── Banco do RESOLVEDOR (o admin, que a rota usa só na porta por telefone) ──
+// ─── Banco do RESOLVEDOR (o admin, na porta por telefone) ──
 type Filtro = { tabela: string; coluna: string; valor: unknown };
 
 function bancoDoResolvedor(linhas: {
@@ -256,7 +256,13 @@ let resolvedor = bancoDoResolvedor();
 function autenticado(opcoes: { conversaResolvida?: string; sessoes?: Linha[] } = {}) {
   idempotencia = bancoDaIdempotencia();
   resolvedor = bancoDoResolvedor({ channel_sessions: opcoes.sessoes }, opcoes.conversaResolvida);
-  mockedAdmin.mockImplementation(() => resolvedor.db as never);
+  mockedAdmin.mockImplementation(
+    () =>
+      ({
+        ...resolvedor.db,
+        from: (tabela: string) => (tabela === "idempotency_keys" ? idempotencia.supabase : resolvedor.db).from(tabela),
+      }) as never,
+  );
   mockedAuth.mockResolvedValue({
     ok: true,
     organizationId: ORG,
@@ -719,5 +725,20 @@ it("na sessão, telefone cuja conversa está fora do alcance: 409, sem abrir nem
 
   expect(res.status).toBe(409);
   expect(resolvedor.rpcs).toHaveLength(0);
+  expect(mockedSend).not.toHaveBeenCalled();
+});
+
+it.each([
+  [false, 409],
+  [true, 422],
+] as const)("telefone em canal social (escolhido: %s) recusa antes de abrir ou enviar (#7064)", async (escolhido, status) => {
+  const social = PROVIDERS_DE_MENSAGEM.find((p) => !PROVIDERS_DE_TELEFONE.some((t) => t === p));
+  const sessoes = [sessao(SESSAO, { provider: social })];
+  if (escolhido) sessoes.push(sessao(SESSAO_ESCOLHIDA));
+  autenticado({ sessoes });
+  const res = await POST(pedido(escolhido ? { ...POR_TELEFONE, channel_session_id: SESSAO } : POR_TELEFONE));
+  expect(res.status).toBe(status);
+  expect((await res.json()).error.message).toContain("telefone");
+  expect(sessaoDaConversa()).toBeUndefined();
   expect(mockedSend).not.toHaveBeenCalled();
 });

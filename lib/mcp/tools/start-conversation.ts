@@ -36,6 +36,7 @@ import { z } from "zod";
 
 import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
 import { openSharedContactConversation } from "@/lib/messaging/open-shared-contact-conversation";
+import { FRASES_DE_FALHA } from "@/lib/channels/frases-de-falha";
 import { encontrarContatoPorTelefone } from "@/lib/channels/contato-por-telefone";
 import { telefoneWhatsappSchema } from "@/lib/schemas/contacts";
 import { mediaMimeSchema, sendMessageSchema } from "@/lib/schemas/messaging";
@@ -164,6 +165,11 @@ export const crmStartConversationAndSend: McpToolDefinition<typeof inputShape> =
           phone_number: input.phone_number,
           name: input.name,
           phone_whatsapp: input.phone_whatsapp,
+        }).catch((erro: unknown) => {
+          if (erro instanceof Error && erro.message === "sem_canal_de_telefone") {
+            throw new Error(FRASES_DE_FALHA.sem_canal_de_telefone);
+          }
+          throw erro;
         });
 
         const parsed = { ...mensagem, conversation_id: opened.conversation_id };

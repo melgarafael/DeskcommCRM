@@ -75,6 +75,7 @@ const COLUNAS_NO_FUNIL = COLUNAS.replace("lead:crm_leads(", "lead:crm_leads!inne
 const ENDPOINT_IDEMPOTENCIA_TAREFAS = "/api/v1/tasks";
 
 export interface FiltrosDaLista {
+  id?: string;
   status?: SituacaoDaTarefa;
   priority?: PrioridadeDaTarefa;
   lead_id?: string;
@@ -204,6 +205,7 @@ export async function listarTarefasHandler(
     .limit(filtros.limite ?? LIMITE_MAXIMO_DA_LISTA);
 
   if (filtros.status) query = query.eq("status", filtros.status);
+  if (filtros.id) query = query.eq("id", filtros.id);
   if (filtros.priority) query = query.eq("priority", filtros.priority);
   if (filtros.lead_id) query = query.eq("lead_id", filtros.lead_id);
   if (filtros.contact_id) query = query.eq("contact_id", filtros.contact_id);
@@ -500,7 +502,6 @@ export async function criarTarefaHandler(
   if (chave === null) return executar();
 
   const desfecho = await comIdempotencia({
-    db: supabase,
     organizationId: ctx.organization_id,
     endpoint: ENDPOINT_IDEMPOTENCIA_TAREFAS,
     chave,
@@ -533,6 +534,7 @@ export async function editarTarefaHandler(
   supabase: SB,
   ctx: HandlerCtx,
   input: EdicaoDaTarefa,
+  prazoRevisado?: { versao: string; anterior: string },
 ): Promise<{ task: Tarefa }> {
   const { id, ...campos } = input;
   const doToken = ctx.via !== undefined ? ctx.via === "token" : ctx.actor.type !== "user";
@@ -584,11 +586,22 @@ export async function editarTarefaHandler(
     }
   }
 
-  const { data, error } = await supabase
+  let escrita = supabase
     .from("crm_tasks")
     .update(alteracao)
     .eq("id", id)
-    .eq("organization_id", ctx.organization_id)
+    .eq("organization_id", ctx.organization_id);
+  // A condição precisa valer no UPDATE, inclusive se houver edição depois da leitura.
+  if (prazoRevisado) {
+    escrita = escrita
+      .eq("assigned_to", ctx.actor.id)
+      .eq("updated_at", prazoRevisado.versao)
+      .eq("due_date", prazoRevisado.anterior)
+      .in("status", SITUACOES_ABERTAS_DA_TAREFA)
+      .is("recurrence", null)
+      .is("recurrence_source_id", null);
+  }
+  const { data, error } = await escrita
     .select(doToken ? COLUNAS_DA_TAREFA : COLUNAS)
     .single();
 
@@ -633,6 +646,9 @@ export async function editarTarefaHandler(
     metadata: {
       campos: Object.keys(campos),
       ...transicao,
+      ...(prazoRevisado
+        ? { prazo_anterior: prazoRevisado.anterior, prazo_novo: tarefa.due_date }
+        : {}),
       ...(ctx.actor.type === "user" ? {} : { via: "token" }),
     },
   });

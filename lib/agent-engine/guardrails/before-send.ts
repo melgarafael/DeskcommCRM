@@ -1795,6 +1795,8 @@ export interface RunBeforeSendArgs {
    * diário (`recordSend`) continua valendo — o aviso é uma mensagem de verdade.
    */
   enforceSpinning?: boolean;
+  /** O texto leva link ou código de pagamento: o veto entra na linha do tempo sem ele. */
+  corpoForaDoRastro?: boolean;
   /**
    * Arma o `agendaStallGate` para ESTA tentativa — ver `GateContext.agenda`. Ausente = gate
    * no-op (retrocompatível com todo caller que não conhece agenda, ex.: `followup-turn.ts`).
@@ -2270,7 +2272,7 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
             agentId: args.agentId ?? null,
             // O texto e o trecho vão SÓ na linha da timeline: o rastro da cadeia
             // (`persistTrace`) segue sem corpo e sem trecho (Spec 34, C7).
-            textoBarrado: bodyDoModelo,
+            ...(args.corpoForaDoRastro ? {} : { textoBarrado: bodyDoModelo }),
             trecho: veto.gate === 'commercial_restriction' ? trechoComercialNaSaida(bodyDoModelo) : null,
           });
           if (!r.routed) {

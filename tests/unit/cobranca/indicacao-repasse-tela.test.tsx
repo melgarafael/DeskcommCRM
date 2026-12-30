@@ -9,7 +9,7 @@ vi.mock("@/lib/api/client", () => ({ apiClient: { post: h.post, patch: h.patch }
 vi.mock("@/components/feedback/ApiErrorToast", () => ({ showApiError: h.showApiError }));
 
 import { IndicacoesDaCobranca } from "@/app/admin/(protected)/cobranca/_indicacoes";
-import type { IndicacaoDaLista, RepasseDaIndicacao } from "@/lib/cobranca/indicacao";
+import { linhasDaComissao, type IndicacaoDaLista, type RepasseDaIndicacao } from "@/lib/cobranca/indicacao";
 
 const INDICADORA = "0b7c1f2e-1111-4a2b-9c3d-4e5f60718293";
 const INDICADA = "9f8e7d6c-2222-4b3c-8d4e-5f6071829304";
@@ -97,6 +97,23 @@ describe("aba Indicações — marcar repasse e ver histórico", () => {
     montar([{ ...dezembro, estornadoEm: "2026-12-06T10:00:00Z", estornadoPor: ATOR }]);
     expect(valorDe("A pagar neste mês")).toHaveTextContent("9,98");
     expect(valorDe("Já pago neste mês")).toHaveTextContent(/^—$/);
+  });
+
+  it("⭐ plano anual: um doze avos no 'a pagar' e no 'Valor pago', e o mês já pago fica como foi gravado", () => {
+    const valorDe = (rotulo: string) => screen.getByText(rotulo).nextElementSibling;
+    const [comissao] = linhasDaComissao([{ ...indicacoes[0]!.comissao!, plano: "Anual", precoCents: 120_000, intervalo: "ano" }]);
+    const anual: IndicacaoDaLista[] = [{ ...indicacoes[0]!, comissao: comissao! }];
+    const novembro = { ...repasseNovembro[0]!, valorCents: 24_000 };
+
+    montar([novembro], anual);
+    expect(valorDe("A pagar neste mês")).toHaveTextContent(/^R\$\s20,00$/);
+    expect(screen.getByLabelText("Valor pago")).toHaveValue("20,00");
+    expect(valorDe("Total já pago")).toHaveTextContent(/^R\$\s240,00$/);
+    cleanup();
+
+    montar([{ ...novembro, competencia: "2026-12" }], anual);
+    expect(valorDe("A pagar neste mês")).toHaveTextContent(/^—$/);
+    expect(valorDe("Já pago neste mês")).toHaveTextContent(/^R\$\s240,00$/);
   });
 
   it("⭐ marca o mês com valor e data e envia o corpo certo para a rota", async () => {

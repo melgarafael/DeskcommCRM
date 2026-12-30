@@ -36,10 +36,11 @@ select date_trunc('week', m.sent_at at time zone o.timezone)::date as semana,
 ```sql
 select l.source, l.currency, count(*) as leads,
        count(*) filter (where l.status='won')  as ganhos,
-       count(*) filter (where l.status='lost') as perdidos,
+       count(*) filter (where l.status='lost' and l.lost_reason <> 'moved_to_another_pipeline') as perdidos,
        count(*) filter (where l.status='open') as abertos,
        round(count(*) filter (where l.status='won')::numeric
-             / nullif(count(*) filter (where l.status in ('won','lost')),0), 4) as taxa_ganho_sobre_fechados,
+             / nullif(count(*) filter (where l.status='won'
+                 or (l.status='lost' and l.lost_reason <> 'moved_to_another_pipeline')),0), 4) as taxa_ganho_sobre_fechados,
        percentile_cont(0.5) within group (order by extract(epoch from (l.closed_at - l.created_at))/86400)
          filter (where l.status='won') as dias_ate_ganho_p50,
        sum(l.value_cents) filter (where l.status='won') as receita_ganha_cents
@@ -48,6 +49,8 @@ select l.source, l.currency, count(*) as leads,
  group by 1,2 order by 3 desc;
 ```
 Régua: leads **criados** na janela; `source` é texto livre (`manual`, `whatsapp`, `meta_ads`…).
+Troca de funil não é perda: sai de `perdidos` e da taxa. `leads` conta cards e ainda
+inclui o card de saída da troca, por isso pode passar da soma das situações.
 `currency` é grupo (#1531): uma linha por moeda, porque `receita_ganha_cents` de
 real e de euro somado junto é um número que não existe em moeda nenhuma. Nunca
 converter, nunca somar entre moedas.
@@ -68,27 +71,16 @@ select p.name as funil, s.name as etapa, s.position, count(*) as abertos,
  group by 1,2,3 order by 1,3;
 ```
 
-**P5 — Handoffs por agente (proxy) e por mensagem recebida — soma os dois runtimes**
+**P5 — Handoffs por agente (proxy) e por mensagem recebida — um por passagem registrada**
 ```sql
 with h as (
-  select i.created_at,
-         case i.ref_kind
-           when 'conversation' then (select c.active_ai_agent_id from public.conversations c
-                                      where c.id = i.ref_id and c.organization_id = i.organization_id)
-           when 'contact'      then (select c.active_ai_agent_id from public.conversations c
-                                      where c.contact_id = i.ref_id and c.organization_id = i.organization_id
-                                      order by c.last_message_at desc nulls last limit 1)
-         end as agent_id
-    from public.agent_inbox_items i
-   where i.organization_id = :org and i.kind = 'handoff'
-     and i.created_at >= :de and i.created_at < :ate
-  union all
-  select e.created_at, null::uuid from public.event_log e
-   where e.organization_id = :org and e.event_type = 'ai.handoff_triggered'
-     and e.created_at >= :de and e.created_at < :ate),
+  select c.active_ai_agent_id as agent_id
+    from public.passagens_de_atendimento p
+    join public.conversations c on c.id = p.conversation_id and c.organization_id = p.organization_id
+   where p.organization_id = :org and p.criado_em >= :de and p.criado_em < :ate),
 inb as (select count(*) as n from public.messages
          where organization_id = :org and direction = 'inbound' and sent_at >= :de and sent_at < :ate)
-select coalesce(a.name, '(sem agente atribuído / runtime legado)') as agente, count(*) as handoffs,
+select coalesce(a.name, '(sem agente atribuído)') as agente, count(*) as handoffs,
        round(count(*)::numeric / nullif((select n from inb), 0), 4) as handoffs_por_msg_recebida
   from h left join public.ai_agents a on a.id = h.agent_id and a.organization_id = :org
  group by 1 order by 2 desc;

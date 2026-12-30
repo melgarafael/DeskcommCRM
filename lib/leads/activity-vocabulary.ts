@@ -198,6 +198,11 @@ export type ActivityType =
    * (o compare-and-set de `lib/pagamentos/confirmar.ts` é quem garante).
    */
   | "payment_confirmed"
+  /** A cobrança criada pelo CRM na conta da empresa (ADR-0009): criada, com dinheiro que não bate, cancelada. */
+  | "charge_created"
+  | "charge_to_check"
+  | "charge_canceled"
+  | "charge_refunded"
   /**
    * A TAREFA COMBINADA, na linha do tempo do negócio (migration 0210).
    *
@@ -437,7 +442,11 @@ export const ACTIVITY_LABELS: Record<ActivityType, string> = {
   voice_call: "Chamada de voz",
   voice_call_missed: "Chamada de voz perdida",
   voice_call_unanswered: "Chamada de voz sem resposta",
-  payment_confirmed: "Pagamento confirmado pelo aviso do provedor",
+  payment_confirmed: "Pagamento confirmado pelo provedor",
+  charge_created: "Cobrança criada",
+  charge_to_check: "Pagamento a conferir",
+  charge_canceled: "Cobrança cancelada",
+  charge_refunded: "Pagamento devolvido",
   task_created: "Tarefa combinada",
   task_completed: "Tarefa concluída",
   task_attached: "Tarefa anexada à pendente",

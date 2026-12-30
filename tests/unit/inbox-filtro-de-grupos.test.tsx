@@ -60,6 +60,8 @@ function montar() {
 }
 
 async function clicarEmGrupos() {
+  // «Grupos» mora no painel «Filtros» (linha «Tipo»), fechado ao abrir a tela.
+  fireEvent.click(await screen.findByTestId("abrir-painel-de-filtros"));
   const botao = await screen.findByRole("button", { name: "Grupos" });
   fireEvent.click(botao);
 }

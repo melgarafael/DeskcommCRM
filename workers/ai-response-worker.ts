@@ -61,6 +61,7 @@ import type { EventRow } from "@/lib/event-log/dispatcher";
 import { resolverModeloDoPonto } from "@/lib/ai/gateway-binding";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { semLinkNemCodigo } from "@/lib/messaging/ponteiro-da-cobranca";
 
 const RECENT_MESSAGES_LIMIT = 20;
 const RAG_TOP_K = 5;
@@ -965,12 +966,14 @@ async function buildContext(input: BuildContextInput): Promise<GuardDecision> {
   // Recent messages (chronological, last RECENT_MESSAGES_LIMIT)
   const { data: recents } = await admin
     .from("messages")
-    .select("id, body, direction, created_at")
+    .select("id, body, direction, created_at, metadata")
     .eq("organization_id", input.organizationId)
     .eq("conversation_id", input.conversationId)
     .order("created_at", { ascending: false })
     .limit(RECENT_MESSAGES_LIMIT);
-  const recent_messages: RecentMessage[] = ((recents ?? []) as RecentMessage[]).slice().reverse();
+  const recent_messages: RecentMessage[] = ((recents ?? []) as (RecentMessage & { metadata: unknown })[])
+    .map(({ metadata, ...m }) => ({ ...m, body: m.body && semLinkNemCodigo(m.body, metadata) }))
+    .reverse();
 
   // RAG best-effort: lista vazia quando não há material ou não há chave.
   const retrieved_chunks = elegivelParaWorkerLegado(agent)

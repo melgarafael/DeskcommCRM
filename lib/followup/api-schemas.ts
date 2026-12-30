@@ -138,6 +138,12 @@ export const triggerConfigSchema = z.discriminatedUnion("kind", [
     ...CANCEL_ON_REPLY,
   }),
   z.strictObject({
+    // Cobrança entregue ao cliente (ADR-0009). Sem params: toda cobrança enviada dispara.
+    kind: z.literal("payment_link_sent"),
+    params: z.strictObject({}).optional(),
+    ...CANCEL_ON_REPLY,
+  }),
+  z.strictObject({
     kind: z.literal("conversation_end"),
     params: z.strictObject({}),
     ...CANCEL_ON_REPLY,

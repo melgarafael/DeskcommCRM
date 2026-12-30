@@ -28,6 +28,7 @@ vi.mock("@/hooks/inbox/useSendMessage", () => ({
   useSendMessage: () => ({ mutate: sendMock, mutateAsync: sendMock, isPending: false }),
 }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useCapacidadesLigadas: () => [],
   usePermission: () => true,
   usePaisDaOrgAtiva: () => null,
 }));

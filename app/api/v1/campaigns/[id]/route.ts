@@ -23,6 +23,7 @@ import {
   fraseDaRecusa,
   lerModoDoCanal,
 } from "@/lib/campanhas/conteudo-do-canal";
+import { janelasDosNumeros } from "@/lib/campanhas/janelas-dos-numeros";
 import { colunasDaMidia, lerMidiaDaCampanha, prepararMidiaDaCampanha } from "@/lib/campanhas/midia";
 import { variaveisDaCampanhaSchema } from "@/lib/campanhas/modelo";
 import { avisoDoModoDeTesteDoCanal } from "@/lib/campanhas/modo-de-teste-do-canal";
@@ -99,8 +100,28 @@ export async function GET(
           campaignId: id,
         })
       : null;
+  // A janela dos números, para a confirmação de "Iniciar envio" dizer se a
+  // campanha sai agora ou espera (#6145). O broadcast não reveza: só o principal
+  // manda (`transmissao.ts`), então só a janela dele conta.
+  const { channel_session_id: principal, velocidade } = data as {
+    channel_session_id?: string | null;
+    velocidade?: string;
+  };
+  const janelas =
+    status === "ready" && principal
+      ? await janelasDosNumeros(admin, org.orgId, [
+          principal,
+          ...(velocidade === "transmissao" ? [] : extras.filter((x) => x !== principal)),
+        ])
+      : null;
   return ok(
-    { ...(data as object), channel_session_ids: extras, modo_de_teste: modoDeTeste, midia_url: midiaUrl },
+    {
+      ...(data as object),
+      channel_session_ids: extras,
+      modo_de_teste: modoDeTeste,
+      janelas_dos_numeros: janelas,
+      midia_url: midiaUrl,
+    },
     { requestId },
   );
 }

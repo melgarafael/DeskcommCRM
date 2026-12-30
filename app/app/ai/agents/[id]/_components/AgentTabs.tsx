@@ -56,6 +56,8 @@ interface Props {
   provedoresDaInstalacao?: string[];
   /** Os provedores que a instalação oferece — ver `AgentForm`. */
   provedoresOferecidos?: readonly string[];
+  /** Ninguém transcreve as notas de voz desta organização — ver `AgentForm`. */
+  semOuvirAudio?: boolean;
   /** `settings.llm` da organização: decide o modo em que o editor abre — ver `AgentForm`. */
   provedorPadrao?: string;
   modeloPadrao?: string;
@@ -103,6 +105,7 @@ export function AgentTabs(props: Props) {
           credentials={props.credentials}
           provedoresDaInstalacao={props.provedoresDaInstalacao}
           provedoresOferecidos={props.provedoresOferecidos}
+          semOuvirAudio={props.semOuvirAudio}
           provedorPadrao={props.provedorPadrao}
           modeloPadrao={props.modeloPadrao}
           channelSessions={props.channelSessions}

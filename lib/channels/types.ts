@@ -522,7 +522,7 @@ export interface ChannelAdapter {
    * OPCIONAL: um canal cujo id já é único e simétrico não implementa, e quem
    * chama grava o `externalId` exatamente como veio.
    */
-  canonicalExternalId?(externalId: string): string;
+  canonicalExternalId?(externalId: string, recipient: string): string;
 
   /**
    * O telefone por trás de um identificador opaco, quando o canal souber.

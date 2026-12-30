@@ -26,6 +26,7 @@ ser fonte sem ninguém decidir isso.
 | `etiquetas-paginadas.architecture.json` | vocabulário paginado, busca e sugestões nos editores do Inbox |
 | `nomes-internos-das-conexoes.architecture.json` | renomeação interna dos canais — cartões de WhatsApp, parceiro e redes sociais → rota tenant-aware → `channel_sessions.display_name` → cartões e seletores, com auditoria e sem alterar o nome público no provedor |
 | `canal-de-sms.architecture.json` | canal de SMS (#4415) — 14 peças, 17 arestas, 4 faixas; a conexão conferida na conta do fornecedor antes de gravar, a entrada assinada pela URL pública + formulário (sem URL falha fechado), o contato casado pelo telefone sem afirmar WhatsApp, e a desconexão que devolve o recebimento do número |
+| `pagamentos-na-conversa.architecture.json` | a empresa cobra o cliente dela pela conversa (ADR-0009): conta própria no gateway, cobrança em três fases, aviso que só manda reler, rodada que cobre aviso perdido e efeito no negócio |
 | `conversoes-de-anuncios.architecture.json` | Purchase, etapas e LeadSubmitted por clique CTWA; entrega, livro de cliques e reprocessamento |
 | `prospeccao-nativa.architecture.json` | busca comercial, fila gradual, configuração conversacional persistente, sandbox e assistente de voz opcional |
 | `pre-go-live-whatsapp.architecture.json` | modo de teste por canal (issue #573): configuração administrativa, gate compartilhado, releitura no envio e validação pelo Inbox |
@@ -135,6 +136,10 @@ implementação, com a peça já meio pronta.
 ### Módulo opcional Hotelaria
 
 `hotelaria.architecture.json` liga o sistema do hotel (PMS, n8n) e a API ao webhook, aos adaptadores e ao tradutor, à `processarEntrega` (contato, reserva, negócio, recibo, avisos), ao `event_log` e ao motor de automações que fala com o hóspede pelo WhatsApp; e as leituras: painel do dia, bloco Hospedagem, ferramentas da IA e estadia no turno. Tudo atrás do módulo `hotelaria` (ADR-0002) e da chave da empresa. Guia em [Hotelaria — adaptadores](../integracao/hotelaria-adaptadores.md).
+
+### Módulo opcional Trabalhadores (em construção)
+
+`trabalhadores.architecture.json` mostra só a base de dados (migration 9842): as nove tabelas, os caminhos que tiram o texto quando o contato é anonimizado, excluído, marcado como pessoal ou fundido numa ficha pessoal, o prazo de guarda pelo cron `data-retention` e a cópia do titular. Ainda sem tela e fora do catálogo. Desenho em [Trabalhadores](../superpowers/specs/2026-12-28-trabalhadores-design.md).
 
 ## Regra de fronteira de imports de `lib/`
 

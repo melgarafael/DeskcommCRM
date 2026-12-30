@@ -155,6 +155,7 @@ function mensagem(texto: string) {
     organizationId: org,
     conversationId: conversa,
     contactId: contato,
+    channelSessionId: canal,
     messageId: randomUUID(),
     texto,
   };
