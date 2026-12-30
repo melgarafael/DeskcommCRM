@@ -55,7 +55,7 @@ import { emitirFalhaDeEntrega, telefoneDoEmbed, type EmbedDoContato } from "@/li
 import type { WahaEnvelope, WahaPayload } from "@/lib/waha/envelope";
 import { bareWaMessageId, chatIdFromWaMessageId, partesDoIdDeMensagem, wahaEchoExternalIds } from "@/lib/waha/message-id";
 import { idDoEnvioNoWhatsapp, podeSerIdDoNossoEnvio } from "@/lib/waha/id-do-envio";
-import { mensagemIncerta } from "@/lib/channels/falha-de-envio";
+import { CODIGO_DO_ENVIO_INCERTO, mensagemIncerta } from "@/lib/channels/falha-de-envio";
 import { logger } from "@/lib/logger";
 import { numeroJaAquecido } from "@/lib/ai/pacing-knobs";
 import { nomeDeArquivoLimpo } from "@/lib/messaging/media/nome-de-arquivo";
@@ -164,13 +164,16 @@ const JANELA_DA_PROVA_MS = 24 * 60 * 60 * 1000;
  * é "texto parecido": é a mesma mensagem.
  *
  * `failed` entra: o id exato desmente a falha, qualquer que tenha sido.
+ *
+ * O eco com `ack` negativo prova o CONTRÁRIO: o WhatsApp tem a mensagem e a
+ * recusou. A linha fecha como no aviso de erro (`marcarAckDeErro`).
  */
 async function confirmarEnvioPeloEco(
   admin: Admin,
   session: Session,
   p: WahaPayload,
   externalId: string,
-): Promise<{ conversationId: string; institucional: boolean } | null> {
+): Promise<{ conversationId: string; institucional: boolean; recusada: boolean } | null> {
   const idDaMensagem = partesDoIdDeMensagem(p.id ?? "").mensagem;
   if (!podeSerIdDoNossoEnvio(idDaMensagem)) return null;
   const { data, error } = await admin
@@ -189,23 +192,50 @@ async function confirmarEnvioPeloEco(
     (m) => idDoEnvioNoWhatsapp(m.id) === idDaMensagem,
   );
   if (!linha) return null;
-  const { error: erroAoGravar } = await admin
+  const recusada = (p.ack ?? 0) < 0;
+  const { data: gravadas, error: erroAoGravar } = await admin
     .from("messages")
     .update({
-      status: "sent",
       external_id: externalId,
       ack: p.ack ?? 0,
-      error_code: null,
-      error_message: null,
+      ...(recusada ? FALHA_NO_ACK : { status: "sent", error_code: null, error_message: null }),
     })
     .eq("organization_id", session.organization_id)
     .eq("id", linha.id)
     // Quem chegou primeiro (a resposta do envio ou outra entrega deste eco) vale.
-    .is("external_id", null);
+    .is("external_id", null)
+    .select("id");
   if (erroAoGravar && erroAoGravar.code !== "23505") {
     lancarFalhaDeIngestao("messages.update confirmação do envio", erroAoGravar);
   }
-  return { conversationId: linha.conversation_id, institucional: ehMensagemInstitucional(linha.metadata) };
+  if (recusada) {
+    if (gravadas?.length) {
+      const { data: falhas } = await admin
+        .from("messages")
+        .select(COLUNAS_DA_FALHA_NO_ACK)
+        .eq("organization_id", session.organization_id)
+        .eq("id", linha.id);
+      await emitirFalhasNoAck(admin, session, falhas);
+    }
+  } else {
+    // A campanha já tinha contado esta pessoa como falha. Daqui em diante os
+    // avisos de entrega a fazem avançar sozinhos (`fn_campanha_sincroniza_ack`).
+    const { error: erroNaCampanha } = await admin
+      .from("campaign_recipients")
+      .update({ status: "sent", last_error_code: null, last_error_detail: null })
+      .eq("organization_id", session.organization_id)
+      .eq("message_id", linha.id)
+      .eq("status", "failed")
+      .eq("last_error_code", CODIGO_DO_ENVIO_INCERTO);
+    if (erroNaCampanha) {
+      logger.warn("waha.ingest: destinatário da campanha não corrigido", { detail: erroNaCampanha.message });
+    }
+  }
+  return {
+    conversationId: linha.conversation_id,
+    institucional: ehMensagemInstitucional(linha.metadata),
+    recusada,
+  };
 }
 
 /**
@@ -1886,7 +1916,7 @@ async function handleOutboundFromUserPhone(
   if (confirmado) {
     // Mesma regra do eco em voo, no fim desta função: a institucional não mexe
     // na conversa. A de grupo tem a prévia própria, gravada pelo envio.
-    if (!grupo && !confirmado.institucional) {
+    if (!grupo && !confirmado.institucional && !confirmado.recusada) {
       await markConversation(
         admin,
         session.organization_id,
@@ -2297,6 +2327,14 @@ async function carimbarUmaVez(
   }
 }
 
+/** O desfecho de `ack = -1`, igual no aviso de entrega e no eco do envio. */
+const FALHA_NO_ACK = {
+  status: "failed",
+  error_code: "ack_error",
+  error_message: fraseDaFalhaDeCanal("ack_error"),
+};
+const COLUNAS_DA_FALHA_NO_ACK = "id, conversation_id, contact_id, sent_via, contacts:contact_id(phone_number)";
+
 /**
  * ack = -1: o WhatsApp recusou a mensagem DEPOIS de o transporte tê-la aceitado.
  * Só vale para o que nunca foi confirmado como entregue (`sending`/`sent`); uma
@@ -2312,26 +2350,25 @@ async function marcarAckDeErro(
   candidates: string[],
   now: string,
 ): Promise<void> {
-  const frase = fraseDaFalhaDeCanal("ack_error");
   const { data, error } = await admin
     .from("messages")
-    .update({
-      ack: -1,
-      status: "failed",
-      error_code: "ack_error",
-      error_message: frase,
-      updated_at: now,
-    })
+    .update({ ack: -1, ...FALHA_NO_ACK, updated_at: now })
     .eq("organization_id", session.organization_id)
     .in("external_id", candidates)
     .in("status", ["sending", "sent"])
-    .select("id, conversation_id, contact_id, sent_via, contacts:contact_id(phone_number)");
+    .select(COLUNAS_DA_FALHA_NO_ACK);
   if (error) {
     logger.warn("waha.ingest: aviso de erro não gravado", { detail: error.message });
     return;
   }
-  // Só as linhas que ESTE aviso marcou: emitir por linha que não casou seria
-  // evento de uma falha que não aconteceu aqui.
+  await emitirFalhasNoAck(admin, session, data);
+}
+
+/**
+ * Só as linhas que ESTE aviso marcou: emitir por linha que não casou seria
+ * evento de uma falha que não aconteceu aqui.
+ */
+async function emitirFalhasNoAck(admin: Admin, session: Session, data: unknown): Promise<void> {
   const linhas = (data ?? []) as unknown as Array<{
     id: string;
     conversation_id: string | null;
@@ -2349,7 +2386,7 @@ async function marcarAckDeErro(
         contact_id: linha.contact_id,
         contact: telefoneDoEmbed(linha.contacts),
         sent_via: linha.sent_via,
-        erro: { codigo: "ack_error", titulo: frase },
+        erro: { codigo: "ack_error", titulo: FALHA_NO_ACK.error_message },
       },
     });
   }

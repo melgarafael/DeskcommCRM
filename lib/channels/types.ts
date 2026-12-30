@@ -511,7 +511,8 @@ export interface ChannelAdapter {
    * O canal TEM a mensagem deste envio? Perguntado quando a resposta do envio se
    * perdeu. Só devolve o id com prova exata (o id derivado de `messageId`);
    * `null` = sem prova, e o envio fica incerto. "Não achei" também é `null`: o
-   * canal pode ainda estar processando o pedido.
+   * canal pode ainda estar processando o pedido. `recusada` = o canal tem a
+   * mensagem e a marcou com ERRO: ela não foi entregue, e não é prova de envio.
    *
    * OPCIONAL: canal que não sabe consultar por uma identidade nossa não implementa.
    */
@@ -519,7 +520,7 @@ export interface ChannelAdapter {
     sessionRef: string;
     recipient: string;
     messageId: string;
-  }): Promise<{ externalId: string } | null>;
+  }): Promise<{ externalId: string; recusada?: boolean } | null>;
 
   /**
    * A forma CANÔNICA de gravar `messages.external_id` de uma mensagem que este

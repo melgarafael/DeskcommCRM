@@ -327,8 +327,8 @@ export class RecusaDoEnvioDoWhatsapp extends Error {
     /** O código que o WhatsApp devolveu no corpo (463, 475…), quando há. */
     public readonly codigo: number | null,
     /**
-     * O corpo diz que o canal desistiu de ESPERAR (tempo esgotado), não que
-     * recusou: a mensagem pode ter saído (`envioFicouIncerto`).
+     * O WAHA quebrou sem dizer que o WhatsApp recusou: a mensagem pode ter
+     * saído (`envioFicouIncerto`). Decidido em `recusaDoEnvio`.
      */
     public readonly respostaIncerta: boolean = false,
   ) {
@@ -350,6 +350,38 @@ const CODIGO_NO_CORPO = /server returned error\s+(\d{1,4})/i;
 export function codigoDaRecusaNoCorpo(corpo: string): number | null {
   const achado = CODIGO_NO_CORPO.exec(corpo);
   return achado ? Number(achado[1]) : null;
+}
+
+/**
+ * Os textos de 5xx que PROVAM que nada saiu: a sessão não existe ou não tem
+ * aparelho, ou o processo do motor não atendeu.
+ *
+ * "websocket not connected" e "Connection Closed" ficam FORA de propósito: o
+ * motor GOWS também devolve o primeiro depois de já ter mandado a mensagem e
+ * perdido a conexão esperando o recibo.
+ */
+const NADA_SAIU =
+  /session (?:is )?not (?:found|started)|doesn't contain a device JID|No connection established|ECONNREFUSED/i;
+
+/**
+ * A resposta de erro de um ENVIO, com o código do WhatsApp lido do CORPO.
+ *
+ * Num 5xx o padrão é a DÚVIDA: o WAHA devolve 500 também quando a conexão cai ou
+ * o tempo acaba DEPOIS de a mensagem sair. Só provam o contrário o código do
+ * WhatsApp, um texto de `NADA_SAIU` e o 503 (o serviço não atendeu o pedido).
+ *
+ * `res.text()` num `!res.ok` é leitura única e barata — o corpo do erro do WAHA
+ * é um JSON curto. Falha ao ler o corpo não impede a recusa: o erro sai com
+ * `codigo: null` (o envio não deixa de falhar por causa do diagnóstico).
+ */
+export async function recusaDoEnvio(res: Response): Promise<RecusaDoEnvioDoWhatsapp> {
+  const corpo = await res.text().catch(() => "");
+  const codigo = codigoDaRecusaNoCorpo(corpo);
+  return new RecusaDoEnvioDoWhatsapp(
+    res.status,
+    codigo,
+    res.status >= 500 && res.status !== 503 && codigo === null && !NADA_SAIU.test(corpo),
+  );
 }
 
 const errorEnvelope = z.object({ statusCode: z.number(), error: z.string(), message: z.string() });
@@ -433,21 +465,6 @@ export class WahaClient {
       }
       throw e;
     }
-  }
-
-  /**
-   * A recusa de um envio, com o código do WhatsApp lido do CORPO.
-   *
-   * `res.text()` num `!res.ok` é leitura única e barata — o corpo do erro do
-   * WAHA é um JSON curto. Falha ao ler o corpo não impede a recusa: o erro sai
-   * com `codigo: null` e o caminho genérico de antes (o envio não deixa de
-   * falhar por causa do diagnóstico).
-   */
-  private async recusaDoEnvio(res: Response): Promise<RecusaDoEnvioDoWhatsapp> {
-    const corpo = await res.text().catch(() => "");
-    const codigo = codigoDaRecusaNoCorpo(corpo);
-    const esperaEsgotada = codigo === null && res.status >= 500 && /timed?[\s_-]?out|deadline[\s_-]?exceeded/i.test(corpo);
-    return new RecusaDoEnvioDoWhatsapp(res.status, codigo, esperaEsgotada);
   }
 
   /** server/version é diagnóstico, nunca uma licença inventada pelo cliente. */
@@ -1306,7 +1323,7 @@ export class WahaClient {
       }),
     });
     // `recusaDoEnvio` lê o CORPO: é lá que o código do WhatsApp (463/475) vem.
-    if (!res.ok) throw await this.recusaDoEnvio(res);
+    if (!res.ok) throw await recusaDoEnvio(res);
     return res.json();
   }
 
@@ -1576,7 +1593,7 @@ export class WahaClient {
       body: JSON.stringify({ session, chatId, contacts, ...(id ? { id } : {}) }),
     });
     if (!res.ok) {
-      throw await this.recusaDoEnvio(res);
+      throw await recusaDoEnvio(res);
     }
     return res.json();
   }
@@ -1596,7 +1613,7 @@ export class WahaClient {
       body: JSON.stringify({ session, chatId, ...plan.payload }),
     }, TETO_DE_MIDIA_MS);
     if (!res.ok) {
-      throw await this.recusaDoEnvio(res);
+      throw await recusaDoEnvio(res);
     }
     return res.json();
   }

@@ -141,6 +141,13 @@ const PROVEDOR_RECUSOU =
   /^(?:[a-z]+(?:_[a-z]+)*_(\d+)\b|[a-z]+(?:_[a-z]+)*_failed: (\d+)\b|template_|[a-z]+_erro:)/;
 
 /**
+ * Tempo esgotado ou resposta perdida entre o intermediário e o provedor. 520 e
+ * 524 são da Cloudflare; 521, 522 e 523 ficam fora porque ali a conexão com o
+ * provedor nem abriu.
+ */
+const STATUS_SEM_PROVA: ReadonlySet<number> = new Set([408, 502, 504, 520, 524]);
+
+/**
  * O pedido SAIU daqui e deu erro. A mensagem pode ter ido?
  *
  * Só vale para erro ocorrido depois do corte `beforeSend` do adapter — antes
@@ -148,18 +155,17 @@ const PROVEDOR_RECUSOU =
  * `naturezaDaFalhaDeEnvio`: sem PROVA de que não saiu, é incerto. Provam:
  *
  *   - a conexão nunca abriu (`CONEXAO_NUNCA_ABERTA`);
- *   - o provedor respondeu e recusou. 502 e 504 não provam: quem respondeu foi
- *     o gateway, e o provedor atrás dele pode ter aceitado.
+ *   - o provedor respondeu e recusou. Os `STATUS_SEM_PROVA` não provam: quem
+ *     respondeu foi um intermediário, e o provedor atrás dele pode ter aceitado.
  *
  * Tempo esgotado, conexão cortada e resposta sem id não provam nada.
  */
 export function envioFicouIncerto(err: unknown): boolean {
-  const deGateway = (status: number) => status === 502 || status === 504;
   if (err instanceof FalhaDeEnvioDoCanal) {
     return (
       err.natureza === "incerta" ||
       codigoDeEnvioIncerto(err.codigo) ||
-      (err.statusHttp !== undefined && deGateway(err.statusHttp))
+      (err.statusHttp !== undefined && STATUS_SEM_PROVA.has(err.statusHttp))
     );
   }
   let atual: unknown = err;
@@ -174,12 +180,12 @@ export function envioFicouIncerto(err: unknown): boolean {
       respostaIncerta?: unknown;
     };
     if (respostaIncerta === true) return true;
-    if (typeof upstreamStatus === "number") return deGateway(upstreamStatus);
+    if (typeof upstreamStatus === "number") return STATUS_SEM_PROVA.has(upstreamStatus);
   }
   const recusa = PROVEDOR_RECUSOU.exec(err instanceof Error ? err.message : "");
   if (!recusa) return true;
   const codigo = recusa[1] ?? recusa[2];
-  return codigo !== undefined && deGateway(Number(codigo));
+  return codigo !== undefined && STATUS_SEM_PROVA.has(Number(codigo));
 }
 
 /**

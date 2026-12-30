@@ -116,6 +116,7 @@ import {
   registroDaFalhaDeEnvio,
   codigoDaFalhaDeEnvio,
 } from "@/lib/channels/falha-de-envio";
+import { FRASES_DE_FALHA } from "@/lib/channels/frases-de-falha";
 import {
   CHAVE_SEM_ASSINATURA,
   aplicarAssinatura,
@@ -1857,6 +1858,13 @@ export async function sendMessageHandler(
   } else {
     // O canal aceitou: nenhum erro DAQUI em diante é falha de envio.
     let aceito: { externalId: string | null } | null = null;
+    // O adapter chama `beforeSend` encostado no pedido ao provedor. Dali em
+    // diante um erro sem resposta não prova que a mensagem ficou — só o que
+    // vem antes prova (`envioFicouIncerto`).
+    let pedidoSaiu = false;
+    // O canal TEM a mensagem e a marcou com erro: o id dela, para o eco e os
+    // avisos de entrega acharem esta linha.
+    let idDaRecusada: string | null = null;
     try {
       // O `guardServiceEffect` de cada corte relê, pelo pg, a fronteira e a operação do
       // escopo de execução. Quando o ctx carrega EXATAMENTE essas mesmas, reler
@@ -1890,10 +1898,6 @@ export async function sendMessageHandler(
           await assertAgentOperationSupabase(supabase, ctx.agentOperation);
       };
       const sessionRef = resolveSessionRef(c.channel_sessions);
-      // O adapter chama `beforeSend` encostado no pedido ao provedor. Dali em
-      // diante um erro sem resposta não prova que a mensagem ficou — só o que
-      // vem antes prova (`envioFicouIncerto`).
-      let pedidoSaiu = false;
       const beforeSend = async () => {
         pedidoSaiu = false;
         await checkBoundary();
@@ -1938,11 +1942,17 @@ export async function sendMessageHandler(
           logger.warn("messages.send.resposta_do_canal_perdida", {
             organization_id: ctx.organization_id,
             message_id: message.id,
-            confirmada: prova !== null,
+            confirmada: prova !== null && !prova.recusada,
+            // O texto cru só aqui: a linha é lida na tela, e ele traz endereço interno.
+            motivo: (texto || adapter.codes.unknownError).slice(0, 160),
           });
+          if (prova?.recusada) {
+            idDaRecusada = prova.externalId;
+            throw new FalhaDeEnvioDoCanal(FRASES_DE_FALHA.ack_error!, "permanente", undefined, "ack_error");
+          }
           if (prova) return prova;
           throw new FalhaDeEnvioDoCanal(
-            texto || adapter.codes.unknownError,
+            FRASES_DE_FALHA[CODIGO_DO_ENVIO_INCERTO]!,
             "incerta",
             undefined,
             CODIGO_DO_ENVIO_INCERTO,
@@ -2361,7 +2371,26 @@ export async function sendMessageHandler(
         await reservarAoReplay(supabase, message, ctx.requestId);
         throw err;
       }
-      if (err instanceof StaleServiceBoundaryError || err instanceof ApprovedReplyReceiptPersistenceError) throw err;
+      if (err instanceof StaleServiceBoundaryError || err instanceof ApprovedReplyReceiptPersistenceError) {
+        // Barrada antes do pedido ao canal: é certeza de que não saiu. Em `queued`
+        // sem motivo ela pareceria envio sem resposta, e a varredura diria "pode
+        // ter chegado".
+        if (!pedidoSaiu && !aceito) {
+          await supabase
+            .from("messages")
+            .update({
+              status: "failed",
+              error_code: "atendimento_mudou",
+              error_message: FRASES_DE_FALHA.atendimento_mudou,
+            })
+            .eq("id", message.id)
+            .eq("organization_id", ctx.organization_id)
+            .eq("status", "queued")
+            .select("id")
+            .maybeSingle();
+        }
+        throw err;
+      }
       if (aceito) {
         // O canal ACEITOU e o que falhou foi a escrituração daqui: marcar
         // `failed` chamaria de não-enviada uma mensagem que o cliente recebeu, e
@@ -2505,6 +2534,9 @@ export async function sendMessageHandler(
           status: "failed",
           error_code: code,
           error_message: msg,
+          ...(idDaRecusada !== null
+            ? { ack: -1, external_id: adapter.canonicalExternalId?.(idDaRecusada, chatId) ?? idDaRecusada }
+            : {}),
           metadata: {
             ...((message.metadata ?? {}) as Record<string, unknown>),
             [CHAVE_DA_FALHA_DE_ENVIO]: registroDaFalhaDeEnvio(err),

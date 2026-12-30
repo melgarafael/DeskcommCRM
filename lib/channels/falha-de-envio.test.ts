@@ -178,6 +178,9 @@ describe("envioFicouIncerto — o pedido saiu e deu erro", () => {
     ["conexão reiniciada", comCausa("fetch failed", "ECONNRESET")],
     ["502 do gateway", new Error("waha_502")],
     ["504 do gateway", new Error("telegram_504")],
+    ["408", new Error("zernio_send_failed: 408")],
+    ["520 do proxy", new Error("zernio_send_failed: 520")],
+    ["524 do proxy", new Error("zernio_send_failed: 524 A timeout occurred")],
     ["erro que ninguém conhece", new Error("qualquer coisa")],
   ])("%s: incerto", (_n, err) => expect(envioFicouIncerto(err)).toBe(true));
 
@@ -186,6 +189,7 @@ describe("envioFicouIncerto — o pedido saiu e deu erro", () => {
     ["nome que não resolve", comCausa("fetch failed", "ENOTFOUND")],
     ["400 do provedor", new Error("waha_400")],
     ["500 do provedor", new Error("waha_500")],
+    ["522: o proxy nem conectou", new Error("zernio_send_failed: 522")],
     ["429 do provedor", new Error("zernio_send_failed: 429")],
     ["recusa classificada", new FalhaDeEnvioDoCanal("x", "permanente", 400)],
     ["modelo recusado aqui", new Error("template_nao_encontrado")],

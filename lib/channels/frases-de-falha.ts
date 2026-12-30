@@ -49,6 +49,8 @@ export const FRASES_DE_FALHA: Record<string, string> = {
   // O pedido chegou ao canal e a resposta se perdeu: pode ter saído ou não.
   envio_incerto:
     "Sem confirmação do canal: esta mensagem pode ter chegado ao cliente. Ela não será reenviada sozinha, para não chegar duas vezes. Confira a conversa no aparelho antes de enviar de novo.",
+  // A conferência de última hora recusou ANTES de chamar o canal: nada saiu.
+  atendimento_mudou: "Não enviada: o atendimento mudou antes de a mensagem sair.",
   // O watchdog desistiu de uma linha parada em `sending`: o canal pode ter
   // aceitado sem confirmar, então a frase não promete que não saiu.
   send_timeout: "O WhatsApp não confirmou o envio a tempo. Pode ser que a mensagem tenha chegado.",

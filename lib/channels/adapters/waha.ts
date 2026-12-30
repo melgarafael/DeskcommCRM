@@ -189,13 +189,16 @@ export const wahaAdapter: ChannelAdapter = {
     sessionRef: string;
     recipient: string;
     messageId: string;
-  }): Promise<{ externalId: string } | null> {
+  }): Promise<{ externalId: string; recusada?: boolean } | null> {
     const client = getWahaClient();
     if (!client) return null;
     const id = idDoEnvioNoWhatsapp(input.messageId);
     const chat = await resolveCanonicalCusChatId(client, input.sessionRef, input.recipient);
-    const achada = parseWahaMessageId(await client.mensagemPorId(input.sessionRef, chat, id));
-    return achada !== null && partesDoIdDeMensagem(achada).mensagem === id ? { externalId: achada } : null;
+    const mensagem = await client.mensagemPorId(input.sessionRef, chat, id);
+    const achada = parseWahaMessageId(mensagem);
+    if (achada === null || partesDoIdDeMensagem(achada).mensagem !== id) return null;
+    const { ack, ackName } = mensagem as { ack?: unknown; ackName?: unknown };
+    return { externalId: achada, recusada: (typeof ack === "number" && ack < 0) || ackName === "ERROR" };
   },
 
   // Mesmo pre-check que o handler já fazia com `getWahaClient() !== null`,

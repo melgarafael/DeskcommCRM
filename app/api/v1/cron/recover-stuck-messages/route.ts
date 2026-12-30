@@ -231,29 +231,39 @@ async function encerrarEnviosSemResposta(
               })
               .catch(() => null)
           : null;
-      const { data: gravada, error: updErr } = await admin
-        .from("messages")
-        .update(
-          prova
-            ? {
-                status: "sent",
-                ack: 0,
-                external_id: adapter?.canonicalExternalId?.(prova.externalId, recipient!) ?? prova.externalId,
-              }
-            : {
-                status: "failed",
-                error_code: CODIGO_DO_ENVIO_INCERTO,
-                error_message: FRASES_DE_FALHA[CODIGO_DO_ENVIO_INCERTO],
-                metadata: { ...(m.metadata ?? {}), [CHAVE_DA_FALHA_DE_ENVIO]: { natureza: "incerta" } },
-              },
-        )
-        .eq("organization_id", m.organization_id)
-        .eq("id", m.id)
-        // O claim: o envio (ou o eco) que terminou entre a leitura e aqui vence.
-        .eq("status", "queued")
-        .is("external_id", null)
-        .select("id")
-        .maybeSingle();
+      const enviada = prova !== null && !prova.recusada;
+      const codigo = prova?.recusada ? "ack_error" : CODIGO_DO_ENVIO_INCERTO;
+      const gravar = (comId: boolean) =>
+        admin
+          .from("messages")
+          .update({
+            ...(enviada
+              ? { status: "sent", ack: 0 }
+              : {
+                  status: "failed",
+                  error_code: codigo,
+                  error_message: FRASES_DE_FALHA[codigo],
+                  metadata: {
+                    ...(m.metadata ?? {}),
+                    [CHAVE_DA_FALHA_DE_ENVIO]: { natureza: prova ? "permanente" : "incerta" },
+                  },
+                  ...(prova ? { ack: -1 } : {}),
+                }),
+            ...(prova && comId
+              ? { external_id: adapter?.canonicalExternalId?.(prova.externalId, recipient!) ?? prova.externalId }
+              : {}),
+          })
+          .eq("organization_id", m.organization_id)
+          .eq("id", m.id)
+          // O claim: o envio (ou o eco) que terminou entre a leitura e aqui vence.
+          .eq("status", "queued")
+          .is("external_id", null)
+          .select("id")
+          .maybeSingle();
+      let { data: gravada, error: updErr } = await gravar(true);
+      // O id já está em outra linha (o eco entrou como mensagem própria): o
+      // desfecho vale sem ele, como no envio normal.
+      if (prova && updErr?.code === "23505") ({ data: gravada, error: updErr } = await gravar(false));
       if (updErr) {
         logger.error("[recover-stuck-messages] envio sem desfecho não gravado", {
           error: updErr.message,
@@ -265,8 +275,8 @@ async function encerrarEnviosSemResposta(
       }
       if (!gravada) return;
       encerradas += 1;
-      if (prova) return;
-      incertas.set(m.organization_id, [...(incertas.get(m.organization_id) ?? []), m]);
+      if (enviada) return;
+      if (!prova) incertas.set(m.organization_id, [...(incertas.get(m.organization_id) ?? []), m]);
       await emitirFalhaDeEntrega(admin, {
         organizationId: m.organization_id,
         source: "recover-stuck-messages",
@@ -277,7 +287,7 @@ async function encerrarEnviosSemResposta(
           contact_id: m.contact_id,
           contact: telefoneDoEmbed(m.contacts),
           sent_via: m.sent_via,
-          erro: { codigo: CODIGO_DO_ENVIO_INCERTO, titulo: FRASES_DE_FALHA[CODIGO_DO_ENVIO_INCERTO]! },
+          erro: { codigo, titulo: FRASES_DE_FALHA[codigo]! },
         },
       });
     }),
