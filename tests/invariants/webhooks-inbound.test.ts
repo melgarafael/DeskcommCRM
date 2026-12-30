@@ -797,6 +797,8 @@ describe("POST /api/v1/webhooks/in/[token] — Respondi (payload aninhado, achad
       declined_phone: "+5515988880041",
       declined_wa_lid: null,
       declined_phone_origem: "na_recusa",
+      declined_extra_phones: [],
+      declined_extra_lids: [],
     });
     expect(depois.force_human).toBe(true);
   });

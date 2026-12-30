@@ -538,3 +538,173 @@ describe("as recusas de antes da migration", () => {
     expect((await ler()).rows[0]).toEqual(primeira);
   });
 });
+
+async function extra(contato: string, telefone: string | null, lid: string | null = null): Promise<string> {
+  const { rows } = await pool.query<{ id: string }>(
+    `insert into contact_phones (organization_id, contact_id, phone_number, tipo, whatsapp, origem, wa_lid)
+     values ($1, $2, $3, 'celular', 'sim', 'manual', $4) returning id`,
+    [ORG, contato, telefone, lid],
+  );
+  return rows[0]!.id;
+}
+
+async function campo(id: string, chave: string): Promise<unknown> {
+  const { rows } = await pool.query<{ v: unknown }>(
+    "select consent -> 'automated_service' -> $2 as v from contacts where id = $1",
+    [id, chave],
+  );
+  return rows[0]!.v;
+}
+
+describe("os números extras de quem recusou", () => {
+  it("a sessão não apaga nem muda o número, o lid ou a ficha de um extra", async () => {
+    const id = await fichaQueRecusou();
+    const outro = await fichaSemRecusa();
+    const tel = numero();
+    const e = await extra(id, tel, "984400000010");
+    for (const [sql, args] of [
+      ["delete from contact_phones where id = $1", [e]],
+      ["update contact_phones set phone_number = '+5511900000001' where id = $1", [e]],
+      ["update contact_phones set wa_lid = null where id = $1", [e]],
+      ["update contact_phones set contact_id = $2 where id = $1", [e, outro]],
+    ] as const) {
+      expect(await comoSessao(AGENT, sql, [...args]), sql).toEqual(NEGADO);
+    }
+    // Controle: o rótulo do extra muda, e o extra de uma ficha sem recusa sai.
+    expect(await comoSessao(AGENT, "update contact_phones set rotulo = 'trabalho' where id = $1", [e])).toEqual({
+      linhas: 1,
+    });
+    const livre = await extra(outro, numero());
+    expect(await comoSessao(AGENT, "delete from contact_phones where id = $1", [livre])).toEqual({ linhas: 1 });
+  });
+
+  it("o extra acrescentado passa a constar da recusa, e a ficha nova com ele nasce recusada", async () => {
+    const id = await fichaQueRecusou();
+    const tel = numero();
+    await extra(id, tel, "984400000011");
+    expect(await campo(id, "declined_extra_phones")).toEqual([tel]);
+    expect(await campo(id, "declined_extra_lids")).toEqual(["984400000011"]);
+
+    // O servidor tira o extra da ficha; a próxima mensagem desse número cria outra ficha.
+    await pool.query("delete from contact_phones where contact_id = $1", [id]);
+    const { rows } = await pool.query<{ id: string }>(
+      "select public.fn_upsert_wa_contact($1, 'c', $2, null, null, null) as id",
+      [ORG, tel],
+    );
+    expect(rows[0]!.id).not.toBe(id);
+    expect(await recusou(rows[0]!.id)).toBe(true);
+    expect((await retrato(rows[0]!.id)).force_human).toBe(true);
+  });
+
+  it("o extra gravado em outra ficha com o número de quem recusou leva a recusa para ela", async () => {
+    const tel = numero();
+    const original = await fichaQueRecusou({ telefone: tel });
+    await pool.query("update contacts set phone_number = '+5511984408888' where id = $1", [original]);
+    const outra = await fichaSemRecusa();
+    await extra(outra, tel);
+    expect(await recusou(outra)).toBe(true);
+    expect((await retrato(outra)).force_human).toBe(true);
+    expect(await campo(outra, "herdada_de")).toBe(original);
+  });
+});
+
+describe("o número da recusa gravado nulo é 'ainda não gravado'", () => {
+  it("a ingestão completa o número e ele entra na recusa; depois, não muda", async () => {
+    const id = await fichaQueRecusou({ telefone: null });
+    expect(await campo(id, "declined_phone")).toBeNull();
+    await pool.query("update contacts set source_metadata = jsonb_set(source_metadata, '{waha_lid}', '\"984400000020\"') where id = $1", [id]);
+    expect(await campo(id, "declined_wa_lid")).toBe("984400000020");
+    const { rows } = await pool.query<{ id: string }>(
+      "select public.fn_upsert_wa_contact($1, 'c', '+5511984403001', '984400000020@lid', null, null) as id",
+      [ORG],
+    );
+    expect(rows[0]!.id).toBe(id);
+    expect(await campo(id, "declined_phone")).toBe("+5511984403001");
+    expect(await campo(id, "declined_phone_origem")).toBe("preenchido_depois");
+
+    expect(
+      await comoServidor(
+        "update contacts set consent = jsonb_set(consent, '{automated_service,declined_phone}', '\"+5511900000000\"') where id = $1",
+        [id],
+      ),
+    ).toEqual(NEGADO);
+    await pool.query("update contacts set phone_number = '+5511984403002' where id = $1", [id]);
+    expect(await campo(id, "declined_phone")).toBe("+5511984403001");
+  });
+
+  it("o número que a sessão ou a API põem na ficha vazia não vira o número da recusa", async () => {
+    const id = await fichaQueRecusou({ telefone: null });
+    expect(await comoSessao(AGENT, "update contacts set phone_number = '+5511984403003' where id = $1 returning consent #>> '{automated_service,declined_phone}' as p", [id])).toEqual({ linhas: 1 });
+    const c = await pool.connect();
+    try {
+      await c.query("begin");
+      await c.query("set local role service_role");
+      const { rows } = await c.query<{ p: string | null }>(
+        "update contacts set phone_number = '+5511984403003' where id = $1 returning consent #>> '{automated_service,declined_phone}' as p",
+        [id],
+      );
+      expect(rows[0]!.p).toBeNull();
+    } finally {
+      await c.query("rollback");
+      c.release();
+    }
+  });
+});
+
+describe("a recusa alcança as fichas que já existem com o mesmo número", () => {
+  it("a ficha gêmea ganha a recusa, a trava e perde a autorização de IA", async () => {
+    seq += 1;
+    const local = String(84400000 + seq);
+    const gemea = await fichaSemRecusa(`+5511${local}`);
+    await pool.query(
+      "update contacts set ai_authorized_at = now(), ai_authorized_reason = 'retomada_manual' where id = $1",
+      [gemea],
+    );
+    const id = await fichaSemRecusa(`+55119${local}`);
+    await pool.query(
+      "update contacts set consent = jsonb_set(consent, '{automated_service}', $2::jsonb), force_human = true where id = $1",
+      [id, JSON.stringify(RECUSA)],
+    );
+    const { rows } = await pool.query<{ r: boolean; f: boolean; a: boolean; de: string }>(
+      `select public.fn_recusou_atendimento_automatizado(consent) as r, force_human as f,
+              ai_authorized_at is not null as a, consent #>> '{automated_service,herdada_de}' as de
+         from contacts where id = $1`,
+      [gemea],
+    );
+    expect(rows[0]).toEqual({ r: true, f: true, a: false, de: id });
+  });
+
+  it("o preenchimento das recusas antigas também a leva à ficha gêmea", async () => {
+    seq += 1;
+    const local = String(84400000 + seq);
+    const gemea = await fichaSemRecusa(`+5511${local}`);
+    const c = await pool.connect();
+    let antiga: string;
+    try {
+      await c.query("begin");
+      await c.query("alter table contacts disable trigger trg_contacts_recusa_da_ia_presa_ao_titular");
+      await c.query("alter table contacts disable trigger trg_contacts_recusa_da_ia_alcanca_o_mesmo_numero");
+      const { rows } = await c.query<{ id: string }>(
+        `insert into contacts (organization_id, name, source, phone_number, force_human, consent)
+         values ($1, 'Recusa antiga gêmea', 'manual', $2, true, '{"automated_service": {"granted": false}}'::jsonb) returning id`,
+        [ORG, `+55119${local}`],
+      );
+      antiga = rows[0]!.id;
+      await c.query("alter table contacts enable trigger trg_contacts_recusa_da_ia_presa_ao_titular");
+      await c.query("alter table contacts enable trigger trg_contacts_recusa_da_ia_alcanca_o_mesmo_numero");
+      await c.query("commit");
+    } finally {
+      c.release();
+    }
+    expect(await recusou(gemea)).toBe(false);
+    const migration = readFileSync(
+      join(process.cwd(), "supabase/migrations/20261229183344_9844_recusa_da_ia_presa_ao_titular.sql"),
+      "utf8",
+    );
+    await pool.query(
+      migration.slice(migration.indexOf("do $recusas_antigas$"), migration.indexOf("end $recusas_antigas$;") + 22),
+    );
+    expect(await recusou(gemea)).toBe(true);
+    expect(await campo(gemea, "herdada_de")).toBe(antiga);
+  });
+});

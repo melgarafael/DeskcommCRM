@@ -91,7 +91,9 @@ async function ficha(id: string): Promise<Ficha> {
 
 /**
  * 9844: o banco grava na recusa o número (e o `lid`) de quem recusou, e a fusão o
- * leva junto. Lido da ficha que recusou, para a comparação ser exata.
+ * leva junto. Lido da ficha que recusou, para a comparação ser exata. Quando a
+ * ficha que fica não recusou, a recusa chega a ela pelo número da absorvida, que
+ * vira extra dela, e por isso aponta a origem (`herdada_de`).
  */
 async function numeroDaRecusa(id: string): Promise<Record<string, unknown>> {
   const { rows } = await pool.query<{ n: Record<string, unknown> }>(
@@ -103,6 +105,13 @@ async function numeroDaRecusa(id: string): Promise<Record<string, unknown>> {
     [id],
   );
   return rows[0]!.n;
+}
+
+/** Os extras da ficha que fica entram na recusa dela (9844): a comparação exata é do resto. */
+function semExtras(recusa: unknown): Record<string, unknown> {
+  const { declined_extra_phones, declined_extra_lids, ...resto } = recusa as Record<string, unknown>;
+  expect(Array.isArray(declined_extra_phones) && Array.isArray(declined_extra_lids)).toBe(true);
+  return resto;
 }
 
 async function mesclar(principal: string, secundarios: string[]): Promise<void> {
@@ -131,7 +140,7 @@ describe("a recusa do atendimento automatizado vale para a ficha que fica", () =
 
     const f = await ficha(fica);
     expect((await ficha(sai)).is_merged_into, "a fusão não aconteceu").toBe(fica);
-    expect(f.consent.automated_service).toEqual({ ...RECUSA_DO_FORMULARIO, ...(await numeroDaRecusa(sai)) });
+    expect(semExtras(f.consent.automated_service)).toEqual({ ...RECUSA_DO_FORMULARIO, ...(await numeroDaRecusa(sai)), herdada_de: sai });
     expect(recusouAtendimentoAutomatizado(f.consent)).toBe(true);
     expect(f.force_human).toBe(true);
     expect(f.autorizado).toBe(false);
@@ -146,7 +155,7 @@ describe("a recusa do atendimento automatizado vale para a ficha que fica", () =
 
     const f = await ficha(fica);
     expect((await ficha(sai)).is_merged_into).toBe(fica);
-    expect(f.consent.automated_service).toEqual({ ...RECUSA_DO_FORMULARIO, ...(await numeroDaRecusa(fica)) });
+    expect(semExtras(f.consent.automated_service)).toEqual({ ...RECUSA_DO_FORMULARIO, ...(await numeroDaRecusa(fica)) });
     expect(f.force_human).toBe(true);
     expect(f.autorizado).toBe(false);
   });
@@ -158,7 +167,7 @@ describe("a recusa do atendimento automatizado vale para a ficha que fica", () =
     await mesclar(fica, [sai]);
 
     const f = await ficha(fica);
-    expect(f.consent.automated_service).toEqual({ ...RECUSA_DA_FICHA, ...(await numeroDaRecusa(sai)) });
+    expect(semExtras(f.consent.automated_service)).toEqual({ ...RECUSA_DA_FICHA, ...(await numeroDaRecusa(sai)), herdada_de: sai });
     expect(f.force_human).toBe(true);
   });
 
@@ -170,7 +179,10 @@ describe("a recusa do atendimento automatizado vale para a ficha que fica", () =
     await mesclar(fica, [sai]);
 
     const f = await ficha(fica);
-    expect(f.consent).toEqual({ marketing, automated_service: { ...RECUSA_DO_FORMULARIO, ...(await numeroDaRecusa(sai)) } });
+    expect({ ...f.consent, automated_service: semExtras(f.consent.automated_service) }).toEqual({
+      marketing,
+      automated_service: { ...RECUSA_DO_FORMULARIO, ...(await numeroDaRecusa(sai)), herdada_de: sai },
+    });
     expect(f.force_human).toBe(true);
     expect(f.autorizado).toBe(false);
   });
