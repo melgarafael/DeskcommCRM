@@ -774,6 +774,62 @@ describe("o lid que a ingestão grava depois da recusa, e a mensagem repetida du
   });
 });
 
+describe("o lid só entra na recusa vindo de quem escreve confiável", () => {
+  /** A equipe pela tela (PostgREST): papel `authenticated` com o JWT do agent. */
+  async function pelaTela(sql: string, args: unknown[]): Promise<void> {
+    const c = await pool.connect();
+    try {
+      await c.query("begin");
+      await c.query("select set_config('request.jwt.claims', $1, true)", [
+        JSON.stringify({ sub: AGENT, role: "authenticated", aal: "aal1" }),
+      ]);
+      await c.query("set local role authenticated");
+      const r = await c.query(sql, args);
+      expect(r.rowCount, sql).toBe(1);
+      await c.query("commit");
+    } finally {
+      c.release();
+    }
+  }
+  const RECUSAR = "update contacts set consent = jsonb_set(consent, '{automated_service}', $2::jsonb), force_human = true where id = $1";
+
+  it("o lid posto pela tela ANTES da recusa não entra nela, e o dono dele nasce sem recusa", async () => {
+    const plantado = lid();
+    const ficha = await fichaSemRecusa(ORG);
+    await pelaTela(
+      "update contacts set source_metadata = jsonb_set(source_metadata, '{waha_lid}', to_jsonb($2::text)) where id = $1",
+      [ficha, plantado],
+    );
+    await pelaTela(RECUSAR, [ficha, JSON.stringify(RECUSA)]);
+    expect((await retrato(ficha)).recusa).toMatchObject({ declined_wa_lid: null, declined_extra_lids: [] });
+    await anonimizar(ORG, ficha);
+    expect(await retrato(await chegaPeloWhatsApp(ORG, numero(), plantado))).toMatchObject({
+      recusou: false,
+      force_human: false,
+    });
+  });
+
+  it("o lid que a ingestão confirma sem mudar entra na recusa, e quem volta só por ele nasce recusado", async () => {
+    const tel = numero();
+    const waLid = lid();
+    const mensagem = (t: string | null) =>
+      pool.query<{ id: string }>("select public.fn_upsert_wa_contact($1, 'c', $2, $3, 'chat-confirma', 'Nome') as id", [
+        ORG,
+        t,
+        `${waLid}@lid`,
+      ]);
+    const ficha = (await mensagem(tel)).rows[0]!.id;
+    // A recusa pela tela: o `lid` que já estava na ficha não entra por ela.
+    await pelaTela(RECUSAR, [ficha, JSON.stringify(RECUSA)]);
+    expect((await retrato(ficha)).recusa).toMatchObject({ declined_wa_lid: null });
+    // A mesma mensagem de novo (nada muda na ficha): a ingestão confirma o lid.
+    expect((await mensagem(tel)).rows[0]!.id).toBe(ficha);
+    expect((await retrato(ficha)).recusa).toMatchObject({ declined_wa_lid: waLid });
+    await anonimizar(ORG, ficha);
+    expect((await retrato(await chegaPeloWhatsApp(ORG, null, waLid))).recusou).toBe(true);
+  });
+});
+
 describe("custo por linha", () => {
   it("T11: as funções de herança rodam sem JIT, e a sonda da marca vai pela chave primária", async () => {
     const { rows } = await pool.query<{ proname: string; cfg: string[] }>(

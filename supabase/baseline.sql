@@ -104184,11 +104184,15 @@ end $$;
 revoke execute on function public.fn_contact_phones_recusa_da_ia_segue_o_numero() from public, anon, authenticated, service_role;
 
 
--- ── 4b. O `lid` novo da ingestão entra na recusa ────────────────────────────
--- A guarda da 9844, com o mesmo corpo, mais: o `lid` que a ingestão grava na
--- ficha depois da recusa entra em `declined_extra_lids`, e o `lid` ainda não
--- gravado só entra trazido pela própria escrita de dentro do banco. A marca lê
--- só o que a recusa gravou, e um `lid` escrito pela tela não vira marca.
+-- ── 4b. O `lid` só entra na recusa vindo de quem escreve confiável ─────────
+-- A guarda da 9844, com o mesmo corpo, mais uma regra só para o `lid`: ele
+-- entra na recusa (em `declined_wa_lid`, quando ainda não há, ou nos extras)
+-- só quando veio de quem escreve confiável. Isto é: a ingestão o confirmou
+-- nesta escrita (`deskcomm.lid_confirmado_pela_ingestao`, local à transação,
+-- ligada por `fn_upsert_wa_contact`), ou outro escritor de dentro do banco o
+-- trouxe nesta escrita. O `lid` que a sessão ou a API puseram em
+-- `source_metadata`, antes ou depois da recusa, não entra, e a marca lê só o
+-- que a recusa gravou.
 create or replace function public.fn_contacts_recusa_da_ia_presa_ao_titular()
 returns trigger
 language plpgsql
@@ -104209,6 +104213,8 @@ declare
     then nullif(pg_catalog.regexp_replace(coalesce(old.source_metadata ->> 'waha_lid', ''), '@.*$', ''), '') end;
   v_lid_depois text := case when tg_op <> 'DELETE'
     then nullif(pg_catalog.regexp_replace(coalesce(new.source_metadata ->> 'waha_lid', ''), '@.*$', ''), '') end;
+  v_lid_da_ingestao text := nullif(current_setting('deskcomm.lid_confirmado_pela_ingestao', true), '');
+  v_lid_confiavel text;
 begin
   if tg_op = 'DELETE' then
     -- A exclusão em cascata da organização passa: nela a organização já saiu.
@@ -104227,6 +104233,15 @@ begin
   if coalesce(new.is_anonymized, false) or v_liberado then
     return new;
   end if;
+
+  -- (9846) A procedência do `lid` desta escrita. A chave da ingestão só vale
+  -- fora da sessão e para o `lid` que está nesta linha.
+  v_lid_confiavel := case
+    when not v_de_dentro or v_lid_depois is null then null
+    when v_lid_da_ingestao is not null then
+      case when v_lid_da_ingestao = v_lid_depois then v_lid_depois end
+    when v_lid_depois is distinct from v_lid_antes then v_lid_depois
+  end;
 
   if tg_op = 'UPDATE' and public.fn_recusou_atendimento_automatizado(old.consent) then
     if not public.fn_recusou_atendimento_automatizado(new.consent) then
@@ -104285,12 +104300,10 @@ begin
     else
       v_depois := v_depois || jsonb_build_object('declined_phone_origem', v_antes -> 'declined_phone_origem');
     end if;
-    -- (9846) O `lid` ainda não gravado só entra trazido por quem escreve de
-    -- dentro do banco, NESTA escrita: o que já estava na ficha pode ter sido
-    -- posto pela sessão.
+    -- (9846) O `lid` ainda não gravado só entra vindo de quem escreve
+    -- confiável: o que já estava na ficha pode ter sido posto pela sessão.
     if coalesce(jsonb_typeof(v_antes -> 'declined_wa_lid'), 'null') = 'null' then
-      v_depois := v_depois || jsonb_build_object('declined_wa_lid',
-        case when v_de_dentro and v_lid_depois is distinct from v_lid_antes then v_lid_depois end);
+      v_depois := v_depois || jsonb_build_object('declined_wa_lid', v_lid_confiavel);
     end if;
     if jsonb_typeof(v_antes -> 'declined_extra_phones') = 'array' then
       v_base_tel := v_antes -> 'declined_extra_phones';
@@ -104316,7 +104329,9 @@ begin
     else
       v_depois := v_depois || jsonb_build_object(
         'declined_phone', public.fn_telefone_da_recusa(new.phone_number),
-        'declined_wa_lid', v_lid_depois,
+        -- (9846) Só o `lid` de quem escreve confiável, nunca o que já estava em
+        -- `source_metadata` antes da recusa.
+        'declined_wa_lid', v_lid_confiavel,
         'declined_phone_origem', 'na_recusa');
     end if;
 
@@ -104324,15 +104339,12 @@ begin
     return new;
   end if;
 
-  -- (9846) O `lid` que a ingestão grava depois da recusa, diferente do que a
-  -- recusa já tem, entra nos extras dela: a pessoa que volta só por ele segue
-  -- recusada, também depois da anonimização. Só quem escreve de dentro do banco
-  -- (a ingestão), e só o que ESTA escrita trouxe: o `lid` que a sessão ou a
-  -- API puseram na ficha não entra, nem quando a ingestão toca a ficha depois.
-  if v_de_dentro and v_lid_depois is not null
-     and v_lid_depois is distinct from v_lid_antes
-     and v_lid_depois is distinct from (v_depois ->> 'declined_wa_lid') then
-    v_base_lid := v_base_lid || pg_catalog.to_jsonb(v_lid_depois);
+  -- (9846) O `lid` confiável desta escrita, diferente do que a recusa já tem,
+  -- entra nos extras dela: a pessoa que volta só por ele segue recusada,
+  -- também depois da anonimização.
+  if v_lid_confiavel is not null
+     and v_lid_confiavel is distinct from (v_depois ->> 'declined_wa_lid') then
+    v_base_lid := v_base_lid || pg_catalog.to_jsonb(v_lid_confiavel);
   end if;
 
   -- Os números extras da ficha entram na recusa, e dela não saem.
@@ -104405,6 +104417,8 @@ declare
   v_tag text;
   v_anonimizada boolean;
   v_em_alteracao boolean;
+  v_lid_confirmado text;
+  v_gravou boolean;
 begin
   -- Celular BR de 12 dígitos (local 6–9) ganha o nono. A grafia sem o 9 fica
   -- em v_alt só para a BUSCA — não se escreve mais.
@@ -104529,6 +104543,14 @@ begin
         from public.contacts where id = v_id for update;
     end if;
 
+    -- (9846) O `lid` desta mensagem está confirmado quando a ficha foi achada
+    -- também pelo número: aí o par número e `lid` veio do WhatsApp, e não só
+    -- do `lid` que a ficha já tinha (que a tela pode ter posto). A guarda da
+    -- recusa só aceita o `lid` com esta chave, local à transação.
+    v_lid_confirmado := case
+      when v_lid is not null and v_phone is not null and v_telefone_antes in (v_phone, v_alt) then v_lid end;
+    perform set_config('deskcomm.lid_confirmado_pela_ingestao', coalesce(v_lid_confirmado, ''), true);
+
     update public.contacts set
       -- Promove 12→13 quando é a MESMA pessoa e o canônico está livre.
       -- Outro número (pessoa diferente) continua intocável.
@@ -104563,7 +104585,14 @@ begin
         or (p_chat_id is not null and coalesce(source_metadata->>'waha_chat_id', '') <> p_chat_id)
         or (nullif(p_notify, '') is not null and coalesce(source_metadata->>'notify_name', '') <> p_notify)
         or (v_conflito is not null and coalesce(source_metadata->>'telefone_em_conflito', '') <> v_conflito)
+        -- (9846) A recusa ainda não tem o `lid` confirmado desta mensagem.
+        or (v_lid_confirmado is not null and public.fn_recusou_atendimento_automatizado(consent)
+            and not coalesce(consent #>> '{automated_service,declined_wa_lid}' = v_lid_confirmado
+                             or (consent #> '{automated_service,declined_extra_lids}') ? v_lid_confirmado, false))
       );
+    -- `found` é do UPDATE: guardado antes do `perform`, que o sobrescreveria.
+    v_gravou := found;
+    perform set_config('deskcomm.lid_confirmado_pela_ingestao', '', true);
 
     -- (#3315) `contact.phone_added` sai da MESMA transação da gravação, e só
     -- quando ELA preencheu a ficha que estava vazia — a regra que este gatilho
@@ -104576,13 +104605,13 @@ begin
     --
     -- Sem disparo em dobro: emitiu aqui, o `update` de `lib/channels/zernio/ingest.ts`
     -- (que exige `phone_number is null`) já não casa linha nenhuma e não emite.
-    if found and v_phone is not null and v_telefone_antes is null then
+    if v_gravou and v_phone is not null and v_telefone_antes is null then
       perform public.emit_event(
         'contact.phone_added', 'contact', v_id,
         jsonb_build_object('phone_number', v_phone), '{}'::jsonb, p_org);
     end if;
 
-    if found then
+    if v_gravou then
       return v_id;
     end if;
     -- (9846) Nada a gravar: a guarda do `where` casou zero linhas sem travar.
@@ -104617,6 +104646,8 @@ begin
     into v_tag
     from public.organizations o where o.id = p_org;
 
+  -- (9846) Ficha que nasce: o `lid` é o de quem escreveu.
+  perform set_config('deskcomm.lid_confirmado_pela_ingestao', coalesce(v_lid, ''), true);
   begin
     insert into public.contacts (organization_id, phone_number, phone_whatsapp, source, consent, tags, source_metadata, display_name)
     values (p_org, v_phone, case when v_phone is not null then 'sim' end, 'whatsapp', '{}'::jsonb,
@@ -104626,8 +104657,10 @@ begin
         else jsonb_build_object('waha_chat_id', p_chat_id, 'notify_name', nullif(p_notify, '')) end,
       nullif(p_notify, ''))
     returning id into v_id;
+    perform set_config('deskcomm.lid_confirmado_pela_ingestao', '', true);
     return v_id;
   exception when unique_violation then
+    perform set_config('deskcomm.lid_confirmado_pela_ingestao', '', true);
     -- A corrida perdida: quem ganhou pode ter gravado o número como principal
     -- OU como extra (a regra "um número, uma ficha" também levanta 23505).
     select id into v_id from public.contacts
