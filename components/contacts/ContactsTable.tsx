@@ -37,6 +37,7 @@ import { useActiveOrg } from "@/hooks/auth/AuthProvider";
 import { useContactTagVocabulary } from "@/hooks/contacts/useContactTagVocabulary";
 import { useCamposDeContatoDaOrg } from "@/hooks/contacts/useCamposDeContatoDaOrg";
 import { useDeleteContact, mensagemDeBloqueioPorVinculo, destinoDoBloqueio } from "@/hooks/contacts/useDeleteContact";
+import { roleAtLeast } from "@/lib/auth/types";
 import type { ContactOrderBy } from "@/lib/schemas/contacts";
 import type { Contact } from "@/lib/types/contacts";
 import { rotuloParaAEquipe } from "@/lib/contacts/rotulo-do-contato";
@@ -134,12 +135,15 @@ export function ContactsTable({
   const t = useT();
   const orgAtiva = useActiveOrg();
   const clientesLigado = orgAtiva?.cliente_pela_agenda === true;
+  // Issue #7424 — PATCH /api/v1/contacts/[id] exige `agent+`; quem só visualiza
+  // (viewer) não vê o lápis de edição nem dispara a busca de campos da edição.
+  const podeEditar = roleAtLeast(orgAtiva?.role, "agent");
   // O autocompletar de etiquetas do diálogo de edição (issue #2732): o mesmo
   // vocabulário da ficha. O caminho rápido NÃO traz as `canonical_tags` do funil
   // — ele já abre sem os campos do funil (ver o comentário de `contatoEmEdicao`),
   // e o diálogo segue contando com o vocabulário da organização para sugerir o
   // que já existe.
-  const vocabularioDeEtiquetas = useContactTagVocabulary(orgAtiva?.orgId ?? null);
+  const vocabularioDeEtiquetas = useContactTagVocabulary(podeEditar ? (orgAtiva?.orgId ?? null) : null);
   const del = useDeleteContact();
   const [alvo, setAlvo] = useState<Contact | null>(null);
   // Issue #2715 — editar pela linha, sem abrir a ficha.
@@ -148,7 +152,7 @@ export function ContactsTable({
   // os funis, que é exatamente o que o PATCH valida. Uma chamada só, pelo mesmo
   // leitor do servidor (`defsDeContatoDaOrg`).
   const [contatoEmEdicao, setContatoEmEdicao] = useState<Contact | null>(null);
-  const camposDeContato = useCamposDeContatoDaOrg(Boolean(orgAtiva?.orgId));
+  const camposDeContato = useCamposDeContatoDaOrg(Boolean(orgAtiva?.orgId) && podeEditar);
   const router = useRouter();
   const qc = useQueryClient();
   // Issue #2382 — seletor de canal ao INICIAR a conversa. O diálogo é o retorno
@@ -384,8 +388,9 @@ export function ContactsTable({
                   </Button>
                 ) : null}
                 {/* Issue #2715 — atalho de edição na linha: o MESMO diálogo da ficha (EditContactDialog), sem formulário novo. A lista já é invalidada pelo useUpdateContact (["contacts"]).
-                    Anonimizado não ganha lápis, como na ficha: o servidor recusa com lgpd_anonymization_irreversible. */}
-                {!c.is_anonymized && (
+                    Anonimizado não ganha lápis, como na ficha: o servidor recusa com lgpd_anonymization_irreversible.
+                    Quem só visualiza (abaixo de `agent`) também não vê o lápis (#7424). */}
+                {podeEditar && !c.is_anonymized && (
                   <Button
                     variant="ghost"
                     size="icon"
@@ -465,7 +470,7 @@ export function ContactsTable({
         mostrava. `camposDeTodosOsFunis` só muda a frase da seção: o diálogo
         diz de onde vêm os campos em vez de repetir a da ficha, que fala do
         funil padrão. */}
-    {contatoEmEdicao && (
+    {podeEditar && contatoEmEdicao && (
       <EditContactDialog
         contact={contatoEmEdicao}
         open
