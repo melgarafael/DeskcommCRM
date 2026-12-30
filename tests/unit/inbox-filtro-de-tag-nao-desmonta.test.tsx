@@ -30,6 +30,9 @@ import type { ActiveOrg } from "@/lib/auth/types";
 import { abrirPainelDeFiltros } from "@/tests/helpers/abrir-painel-de-filtros";
 
 const activeOrgRef: { current: ActiveOrg | null } = { current: null };
+vi.mock("@/hooks/inbox/useMinhasNaoLidas", () => ({
+  useMinhasNaoLidas: () => ({ data: 0 }),
+}));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
   useAuth: () => ({ activeOrg: activeOrgRef.current }),
 }));

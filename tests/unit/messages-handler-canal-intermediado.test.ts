@@ -222,12 +222,18 @@ const ctx: HandlerCtx = {
 const texto = (over: Partial<SendMessageInput> = {}): SendMessageInput =>
   ({ conversation_id: CONV, type: "text", body: "oi", ...over }) as SendMessageInput;
 
+/** Resposta da API v2 do provedor: o wamid vem na raiz, em `messageId`. */
 function respostaOk(messageId = "wamid.OK") {
   return vi.fn(async (..._args: unknown[]) => ({
     ok: true,
     status: 200,
-    json: async () => ({ success: true, data: { messageId } }),
+    json: async () => ({ conversationId: THREAD, messageId, messageIds: [messageId] }),
   }));
+}
+
+/** O corpo da chamada `i` ao provedor. Na v2 a thread viaja no corpo, não na URL. */
+function corpoDaChamada(fetchMock: ReturnType<typeof respostaOk>, i = 0): Record<string, unknown> {
+  return JSON.parse(String((fetchMock.mock.calls[i]?.[1] as RequestInit | undefined)?.body ?? "{}"));
 }
 
 /** Resposta da Graph API (canal oficial): o id vem em `messages[0].id`. */
@@ -305,9 +311,11 @@ describe("a thread do provider atravessa os três elos até o transporte", () =>
     expect(msg.status).toBe("sent");
     expect(msg.external_id).toBe("wamid.THREAD");
     const url = String(fetchMock.mock.calls[0]?.[0] ?? "");
-    expect(url).toContain(THREAD);
+    expect(url).toBe("https://api.zernio.com/v2/messages");
+    expect(corpoDaChamada(fetchMock).conversationId).toBe(THREAD);
     // O telefone identifica o contato, não endereça este envio.
     expect(url).not.toContain("595991733685");
+    expect(JSON.stringify(corpoDaChamada(fetchMock))).not.toContain("595991733685");
     // E a coluna foi de fato PEDIDA — a prova de que o elo existe, sem depender
     // de onde ela aparece na string.
     expect(estado.selects.every((s) => colunasDoSelect(s).includes("provider_conversation_id"))).toBe(
@@ -338,7 +346,7 @@ describe("a thread do provider atravessa os três elos até o transporte", () =>
     );
 
     expect(msg.status).toBe("sent");
-    expect(String(fetchMock.mock.calls[0]?.[0] ?? "")).toContain(THREAD);
+    expect(corpoDaChamada(fetchMock).conversationId).toBe(THREAD);
     // Prova de que foi o ramo de MÍDIA: a URL assinada do Storage viaja no corpo.
     const corpo = JSON.parse(
       String((fetchMock.mock.calls[0]?.[1] as RequestInit | undefined)?.body ?? "{}"),

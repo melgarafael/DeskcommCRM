@@ -36,10 +36,11 @@ select date_trunc('week', m.sent_at at time zone o.timezone)::date as semana,
 ```sql
 select l.source, l.currency, count(*) as leads,
        count(*) filter (where l.status='won')  as ganhos,
-       count(*) filter (where l.status='lost') as perdidos,
+       count(*) filter (where l.status='lost' and l.lost_reason <> 'moved_to_another_pipeline') as perdidos,
        count(*) filter (where l.status='open') as abertos,
        round(count(*) filter (where l.status='won')::numeric
-             / nullif(count(*) filter (where l.status in ('won','lost')),0), 4) as taxa_ganho_sobre_fechados,
+             / nullif(count(*) filter (where l.status='won'
+                 or (l.status='lost' and l.lost_reason <> 'moved_to_another_pipeline')),0), 4) as taxa_ganho_sobre_fechados,
        percentile_cont(0.5) within group (order by extract(epoch from (l.closed_at - l.created_at))/86400)
          filter (where l.status='won') as dias_ate_ganho_p50,
        sum(l.value_cents) filter (where l.status='won') as receita_ganha_cents
@@ -48,6 +49,8 @@ select l.source, l.currency, count(*) as leads,
  group by 1,2 order by 3 desc;
 ```
 Régua: leads **criados** na janela; `source` é texto livre (`manual`, `whatsapp`, `meta_ads`…).
+Troca de funil não é perda: sai de `perdidos` e da taxa. `leads` conta cards e ainda
+inclui o card de saída da troca, por isso pode passar da soma das situações.
 `currency` é grupo (#1531): uma linha por moeda, porque `receita_ganha_cents` de
 real e de euro somado junto é um número que não existe em moeda nenhuma. Nunca
 converter, nunca somar entre moedas.
