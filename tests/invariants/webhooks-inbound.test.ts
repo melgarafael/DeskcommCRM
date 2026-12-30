@@ -790,10 +790,15 @@ describe("POST /api/v1/webhooks/in/[token] — Respondi (payload aninhado, achad
     };
     // Controle: o envio regravou o que ele afirma.
     expect(consent.marketing.declined_at).toBeTruthy();
-    // A regra: a recusa do titular saiu como entrou.
+    // A regra: a recusa do titular saiu como entrou, com o número que o banco gravou nela (9844).
     expect(consent.automated_service).toEqual({
       declined_at: "2026-12-17T12:00:00Z",
       source: "formulario:teste",
+      declined_phone: "+5515988880041",
+      declined_wa_lid: null,
+      declined_phone_origem: "na_recusa",
+      declined_extra_phones: [],
+      declined_extra_lids: [],
     });
     expect(depois.force_human).toBe(true);
   });
