@@ -135,6 +135,10 @@ export function ContactsTable({
   const t = useT();
   const orgAtiva = useActiveOrg();
   const clientesLigado = orgAtiva?.cliente_pela_agenda === true;
+  // Issue #7424 — PATCH /api/v1/contacts/[id] exige `agent+`; quem só visualiza
+  // (viewer) não vê o lápis de edição nem dispara a busca de campos da edição.
+  const podeEditar = roleAtLeast(orgAtiva?.role, "agent");
+
   // A lixeira segue o piso da rota DELETE /api/v1/contacts/[id]
   // (`requireRole("agent")`) e da policy `papel_minimo_delete` em `contacts`.
   // O visualizador só lê: o botão aparecia, o clique levava 403 e o contato
@@ -145,7 +149,7 @@ export function ContactsTable({
   // — ele já abre sem os campos do funil (ver o comentário de `contatoEmEdicao`),
   // e o diálogo segue contando com o vocabulário da organização para sugerir o
   // que já existe.
-  const vocabularioDeEtiquetas = useContactTagVocabulary(orgAtiva?.orgId ?? null);
+  const vocabularioDeEtiquetas = useContactTagVocabulary(podeEditar ? (orgAtiva?.orgId ?? null) : null);
   const del = useDeleteContact();
   const [alvo, setAlvo] = useState<Contact | null>(null);
   // Issue #2715 — editar pela linha, sem abrir a ficha.
@@ -154,7 +158,7 @@ export function ContactsTable({
   // os funis, que é exatamente o que o PATCH valida. Uma chamada só, pelo mesmo
   // leitor do servidor (`defsDeContatoDaOrg`).
   const [contatoEmEdicao, setContatoEmEdicao] = useState<Contact | null>(null);
-  const camposDeContato = useCamposDeContatoDaOrg(Boolean(orgAtiva?.orgId));
+  const camposDeContato = useCamposDeContatoDaOrg(Boolean(orgAtiva?.orgId) && podeEditar);
   const router = useRouter();
   const qc = useQueryClient();
   // Issue #2382 — seletor de canal ao INICIAR a conversa. O diálogo é o retorno
@@ -390,8 +394,9 @@ export function ContactsTable({
                   </Button>
                 ) : null}
                 {/* Issue #2715 — atalho de edição na linha: o MESMO diálogo da ficha (EditContactDialog), sem formulário novo. A lista já é invalidada pelo useUpdateContact (["contacts"]).
-                    Anonimizado não ganha lápis, como na ficha: o servidor recusa com lgpd_anonymization_irreversible. */}
-                {!c.is_anonymized && (
+                    Anonimizado não ganha lápis, como na ficha: o servidor recusa com lgpd_anonymization_irreversible.
+                    Quem só visualiza (abaixo de `agent`) também não vê o lápis (#7424). */}
+                {podeEditar && !c.is_anonymized && (
                   <Button
                     variant="ghost"
                     size="icon"
@@ -473,7 +478,7 @@ export function ContactsTable({
         mostrava. `camposDeTodosOsFunis` só muda a frase da seção: o diálogo
         diz de onde vêm os campos em vez de repetir a da ficha, que fala do
         funil padrão. */}
-    {contatoEmEdicao && (
+    {podeEditar && contatoEmEdicao && (
       <EditContactDialog
         contact={contatoEmEdicao}
         open

@@ -17,6 +17,8 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { ARCHIVED_AT, queryTolerantToMissingArchived } from "@/lib/channels/archived";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { classificadorDoRoteadorForaDoPlano } from "@/lib/ai/modelos-do-plano/regra";
+import { FRASE_DO_MODELO_FORA_DO_PLANO, MODELO_FORA_DO_PLANO } from "@/lib/ai/modelos-do-plano/vocabulario";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { NEW_ROUTER_CONTEXT_MESSAGES, MAX_CLASSIFIER_CONTEXT_MESSAGES } from "@/lib/ai/classifier-context";
 
@@ -125,6 +127,11 @@ export async function POST(req: NextRequest): Promise<Response> {
   const input = parsed.data;
 
   const admin = createAdminClient();
+
+  // O modelo do roteador é escolha da empresa: a mesma régua do plano das outras portas.
+  if (await classificadorDoRoteadorForaDoPlano(admin, organizationId, input.config)) {
+    return fail(MODELO_FORA_DO_PLANO, t(FRASE_DO_MODELO_FORA_DO_PLANO), 422, { requestId });
+  }
 
   // Arquivado não é destino válido — a linha só sobrevive por causa das FKs.
   //
