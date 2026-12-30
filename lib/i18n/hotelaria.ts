@@ -108,6 +108,7 @@ export const TEXTOS_HOTELARIA = {
   "Check-out até": { es: "Check-out hasta" },
   "Código da reserva": { es: "Código de la reserva" },
   "Cole no sistema do hotel (ou no n8n/Make) no cabeçalho {cabecalho}. Se perder, gere um novo na aba Conexão.": { es: "Péguelo en el sistema del hotel (o en n8n/Make) en el encabezado {cabecalho}. Si lo pierde, genere uno nuevo en la pestaña Conexión." },
+  "Com falha há 1 tentativa": { es: "Con fallas desde hace 1 intento" },
   "Com falha há {n} tentativas": { es: "Con fallas desde hace {n} intentos" },
   "Como veio": { es: "Tal como llegó" },
   "Conexão universal": { es: "Conexión universal" },

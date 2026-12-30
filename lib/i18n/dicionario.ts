@@ -9816,8 +9816,11 @@ export const DICIONARIO: Traducoes = {
   "Agentes de IA podem AGIR no CRM (MCP)": {
     es: "Los agentes de IA pueden ACTUAR en el CRM (MCP)",
   },
-  "Marcar comparecimento na agenda (Realizado / Não compareceu) depois do horário, sem abrir a tela (exige também AGIR no CRM e tratar o token como gerente)": {
-    es: "Marcar asistencia en la agenda (Realizado / No vino) después del horario, sin abrir la pantalla (también exige ACTUAR en el CRM y tratar el token como gerente)",
+  "Marcar comparecimento na agenda (Realizado / Não compareceu) depois do horário, sem abrir a tela (exige também AGIR no CRM e tratar o token como operador ou gerente)": {
+    es: "Marcar asistencia en la agenda (Realizado / No vino) después del horario, sin abrir la pantalla (también exige ACTUAR en el CRM y tratar el token como operador o gerente)",
+  },
+  "Tratar o token como operador: junto de AGIR no CRM, marca, remarca, confirma e cancela compromissos na agenda, agenda e cancela retornos e põe o cliente num fluxo de retorno; com a caixa de comparecimento, registra também se o cliente compareceu (sem o poder de gerente)": {
+    es: "Tratar el token como operador: junto con ACTUAR en el CRM, agenda, reprograma, confirma y cancela citas en la agenda, programa y cancela seguimientos e inscribe al cliente en un flujo de seguimiento; con la casilla de asistencia, también registra si el cliente asistió (sin el poder de gerente)",
   },
   "Tratar o token como gerente (necessário p/ criar e atribuir)": {
     es: "Tratar el token como gerente (necesario para crear y asignar)",
@@ -21163,6 +21166,7 @@ export const DICIONARIO: Traducoes = {
   "Nome ou telefone": { es: "Nombre o teléfono" },
   "Escolha o contato": { es: "Elige el contacto" },
   "Escolha o atendimento": { es: "Elige la atención" },
+  "Nenhum atendimento ativo. Crie ou reative um em Configurações › Tipos de agendamento.": { es: "No hay ninguna atención activa. Crea o reactiva una en Configuración › Tipos de cita." },
   "A pessoa aceitou ser avisada quando abrir uma vaga": { es: "La persona aceptó recibir el aviso cuando se abra una plaza" },
   "Inscrever": { es: "Inscribir" },
   "Ninguém na fila.": { es: "Nadie en la fila." },
@@ -26682,6 +26686,8 @@ export const DICIONARIO: Traducoes = {
   "Para mudar a data, use Pausar e depois Agendar (Retomar inicia o envio na hora).": { es: "Para cambiar la fecha, usa Pausar y luego Programar (Reanudar inicia el envío de inmediato)." },
   "Tipo de conversa": { es: "Tipo de conversación" },
   "Limpar estes filtros": { es: "Limpiar estos filtros" },
+  "Campanha duplicada.": { es: "Campaña duplicada." },
+  "Abrir cópia": { es: "Abrir copia" },
 };
 
 /**

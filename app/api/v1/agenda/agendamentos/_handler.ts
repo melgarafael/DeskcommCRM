@@ -1,7 +1,7 @@
 import { guardServiceEffect } from "@/lib/atendimento/fronteira-server";
 import { currentExecutionBoundary } from "@/lib/atendimento/fronteira-server";
 import { atualizarFontesDoServico } from "@/lib/agenda/servicos/consulta";
-import { execucaoDoServico, reciboDoServico, rpcDoServico } from "@/lib/agenda/servicos/escrita";
+import { execucaoDoServico, FALHA_AO_GRAVAR, falhaDoBanco, reciboDoServico, rpcDoServico } from "@/lib/agenda/servicos/escrita";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { randomUUID } from "node:crypto";
 import type { Json } from "@/lib/database.types";
@@ -76,7 +76,13 @@ import {
 } from "@/lib/agenda/tipos";
 import { ApiError, FalhaExplicada } from "@/lib/api/types";
 import { efeitoComRecibo } from "@/lib/agenda/efeito-com-recibo";
-import { comIdempotencia, hashDoCorpo, type ReservaDaChave } from "@/lib/api/idempotency";
+import {
+  comIdempotencia,
+  ENDPOINT_IDEMPOTENCIA_AGENDA,
+  ENDPOINT_IDEMPOTENCIA_ALTERACAO,
+  hashDoCorpo,
+  type ReservaDaChave,
+} from "@/lib/api/idempotency";
 import type { Actor, HandlerCtx } from "@/lib/api/handlers/types";
 import { audit } from "@/lib/audit";
 import { roleAtLeast } from "@/lib/auth/types";
@@ -507,8 +513,6 @@ async function exigeDonoDoCompromisso(
   throw new ApiError(403, "appointment_do_colega", undefined, ctx.requestId, RECUSA_DO_COLEGA);
 }
 
-export const ENDPOINT_IDEMPOTENCIA_AGENDA = "/api/v1/agenda/agendamentos";
-
 /**
  * Cria o recibo no handler compartilhado, onde REST e MCP chegam ao mesmo
  * efeito persistente. Requests externos fornecem a chave pelo header; o
@@ -560,6 +564,16 @@ function recusarDeNovo(ctx: HandlerCtx, status: number, guardada: unknown): neve
   throw new ApiError(status, codigo ?? "conflict", resposta === undefined ? undefined : { resposta }, ctx.requestId, mensagem);
 }
 
+/** Falam de OUTRO pedido, de um resultado que outro sistema não confirmou ou de agenda que não pôde ser lida: não encerram a chave. */
+const NAO_ENCERRAM = new Set(["agenda_amigo_unconfirmed", "idempotency_conflict", "idempotency_in_progress", "erro_interno"]);
+
+/** A recusa que prova que nada foi gravado, na forma em que a chave a guarda. Falha 5xx não prova: `null`. */
+function recusaDaAgenda(erro: unknown) {
+  if (!(erro instanceof ApiError) || erro.status >= 500 || NAO_ENCERRAM.has(erro.code)) return null;
+  const { resposta } = erro.details ?? {};
+  return { status: erro.status, resposta: { codigo: erro.code, mensagem: erro.message, ...(resposta === undefined ? {} : { resposta }) } };
+}
+
 /**
  * A chave ANTES de qualquer pré-condição, com o hash do pedido COMO CHEGOU.
  *
@@ -586,6 +600,7 @@ export async function marcarComChave(
     exigeReserva: true,
     executar: async (reserva) => ({ resposta: await entrada.executar(reserva), status: 201 }),
     ...(entrada.corpoDaVersaoAnterior ? { corpoDaVersaoAnterior: entrada.corpoDaVersaoAnterior } : {}),
+    ...(ctx.recusaEncerraAChave ? { recusaQueEncerra: recusaDaAgenda } : {}),
   });
 
   if (desfecho.tipo === "replay" && desfecho.status >= 400) recusarDeNovo(ctx, desfecho.status, desfecho.resposta);
@@ -1002,6 +1017,7 @@ export async function alterarAgendamentoHandler(
       resposta: await executarAlteracaoDeAgendamento(supabase, { ...ctx, reserva }, input),
       status: 200,
     }),
+    ...(ctx.recusaEncerraAChave ? { recusaQueEncerra: recusaDaAgenda } : {}),
   });
   if (desfecho.tipo === "replay" && desfecho.status >= 400) recusarDeNovo(ctx, desfecho.status, desfecho.resposta);
   if (desfecho.tipo === "conflito") {
@@ -1015,9 +1031,6 @@ export async function alterarAgendamentoHandler(
     ? reciboDoServico(desfecho.resposta)
     : desfecho.resposta;
 }
-
-/** Outro endpoint que o da criação: a mesma chave numa marcação e numa alteração não se confundem. */
-const ENDPOINT_IDEMPOTENCIA_ALTERACAO = "/api/v1/agenda/agendamentos/:id";
 
 async function executarAlteracaoDeAgendamento(
   supabase: SB,
@@ -1164,12 +1177,13 @@ async function executarAlteracaoDeAgendamento(
    */
   if (input.starts_at || input.duration_minutes !== undefined) {
     const novoInicio = input.starts_at ? new Date(input.starts_at) : new Date(atual.starts_at as string);
-    const { data: tipo } = await supabase
+    const { data: tipo, error: erroTipo } = await supabase
       .from("calendar_event_types")
       .select("id, duration_minutes, service_enabled")
       .eq("organization_id", ctx.organization_id)
       .eq("id", (atual.event_type_id as string | null) ?? "")
       .maybeSingle();
+    if (erroTipo) throw new ApiError(500, "internal_error", undefined, ctx.requestId, erroTipo.message);
     if (!tipo) {
       throw new ApiError(404, "not_found", undefined, ctx.requestId, "O tipo deste agendamento não existe mais.");
     }
@@ -2092,6 +2106,10 @@ async function alteraComRevisao(supabase:SB,ctx:HandlerCtx,id:string,revision:nu
   const {data,error}=await efeitoComRecibo(supabase,ctx,"fn_appointment_change",{p_id:id,p_revision:revision,p_patch:{...patch,...(execution ? {_service_execution:execution} : {})}},200);
   // Preserve upstream PT409 and the backward-compatible 40001 conflict mapping.
   const conflito=error?.code === "PT409" || error?.code === "40001";
+  if (error && falhaDoBanco(error.code)) {
+    logger.error("[agenda] a alteração falhou no banco", { requestId: ctx.requestId, code: error.code ?? null, error: error.message });
+    throw new ApiError(500, "internal_error", undefined, ctx.requestId, FALHA_AO_GRAVAR);
+  }
   if (error) {
     // Erro nomeado de responsáveis (teto, membro, principal, ocupação, equipe) vence o genérico.
     const nomeado = traduzErroResponsaveis(error, ctx.requestId);

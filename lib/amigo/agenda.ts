@@ -374,7 +374,15 @@ export async function changeAmigoAppointment(
     .eq("appointment_id", String(appointment.id))
     .eq("connection_id", authority.connectionId)
     .maybeSingle();
-  if (error || !link)
+  if (error)
+    throw new ApiError(
+      503,
+      "agenda_provider_unavailable",
+      undefined,
+      ctx.requestId,
+      "Não foi possível conferir a consulta Amigo.",
+    );
+  if (!link)
     refuse(
       ctx,
       "agenda_amigo_context_required",

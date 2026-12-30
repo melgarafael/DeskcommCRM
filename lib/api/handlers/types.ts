@@ -126,6 +126,11 @@ export interface HandlerCtx {
   via?: "session" | "token";
   /** A `idempotencyKey` já reservada por `marcarComChave`: o handler não a reserva de novo e grava o recibo com o efeito. */
   reserva?: ReservaDaChave;
+  /**
+   * Protocolo DeskLabs: a chave é da OPERAÇÃO. A recusa sem efeito fica gravada e a encerra
+   * (`recusaDaAgenda`), e a escrita não vale se outra ação já usou a chave.
+   */
+  recusaEncerraAChave?: boolean;
   /** Módulo `amigo`: a escrita vem do turno do agente (contexto do servidor, nunca do corpo). */
   amigoAgentExecution?: boolean;
   amigoAgentToolIds?: readonly string[];
