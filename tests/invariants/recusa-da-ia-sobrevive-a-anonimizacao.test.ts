@@ -554,6 +554,144 @@ describe("corrida", () => {
   });
 });
 
+describe("o número só no telefone da ficha, a mensagem no meio da anonimização e o que a marca não guarda", () => {
+  /** Recusou com o telefone vazio, e o telefone veio depois pelo servidor: `declined_phone` fica nulo. */
+  async function recusouSemTelefoneDepoisPreenchido(tel: string): Promise<string> {
+    const id = await fichaQueRecusou(ORG, { telefone: null });
+    const c = await pool.connect();
+    try {
+      await c.query("begin");
+      await c.query("set local role service_role");
+      await c.query("update contacts set phone_number = $2 where id = $1", [id, tel]);
+      await c.query("commit");
+    } finally {
+      c.release();
+    }
+    expect((await retrato(id)).recusa).toMatchObject({ declined_phone: null });
+    return id;
+  }
+
+  /** Abre a anonimização de `id` sem confirmar, roda `durante`, e confirma depois de `espera` ms. */
+  async function noMeioDaAnonimizacao<T>(id: string, durante: (c: pg.PoolClient) => Promise<T>): Promise<T> {
+    const anonimiza = await pool.connect();
+    const chega = await pool.connect();
+    try {
+      await anonimiza.query("begin");
+      await anonimiza.query("select public.fn_lgpd_cascade_redact_contact($1, $2, gen_random_uuid())", [ORG, id]);
+      await chega.query("set lock_timeout = '20s'");
+      const pendente = durante(chega);
+      await new Promise((r) => setTimeout(r, 700));
+      await anonimiza.query("commit");
+      return await pendente;
+    } finally {
+      await chega.query("reset lock_timeout");
+      anonimiza.release();
+      chega.release();
+    }
+  }
+
+  it("controle: a recusa com o telefone só na ficha deixa marca, e a ficha nova nasce recusada", async () => {
+    const tel = numero();
+    await anonimizar(ORG, await recusouSemTelefoneDepoisPreenchido(tel));
+    expect((await retrato(await chegaPeloWhatsApp(ORG, tel))).recusou).toBe(true);
+  });
+
+  it("corrida com o número só no telefone da ficha: a nova espera e nasce recusada", async () => {
+    const tel = numero();
+    const y = await recusouSemTelefoneDepoisPreenchido(tel);
+    const nova = await noMeioDaAnonimizacao(y, async (c) => {
+      const { rows } = await c.query<{ id: string }>(
+        "insert into contacts (organization_id, name, source, phone_number) values ($1, 'No meio', 'manual', $2) returning id",
+        [ORG, tel],
+      );
+      return rows[0]!.id;
+    });
+    expect(await retrato(nova)).toMatchObject({ recusou: true, force_human: true });
+  });
+
+  it("a mensagem que chega durante a anonimização não devolve o número à ficha anonimizada", async () => {
+    const tel = numero();
+    const y = await fichaQueRecusou(ORG, { telefone: tel });
+    const devolvida = await noMeioDaAnonimizacao(y, async (c) => {
+      await c.query("begin");
+      await c.query("set local role service_role");
+      const { rows } = await c.query<{ id: string }>(
+        "select public.fn_upsert_wa_contact($1, 'c', $2, null, 'chat-9846', 'Quem escreve') as id",
+        [ORG, tel],
+      );
+      await c.query("commit");
+      return rows[0]!.id;
+    });
+    expect(devolvida).not.toBe(y);
+    const { rows } = await pool.query<{ phone_number: string | null; anon: boolean }>(
+      "select phone_number, is_anonymized as anon from contacts where id = $1",
+      [y],
+    );
+    expect(rows[0]).toEqual({ phone_number: null, anon: true });
+    expect(await retrato(devolvida)).toMatchObject({ recusou: true, force_human: true });
+    // A mensagem seguinte cai na ficha nova, não na anonimizada.
+    expect(await chegaPeloWhatsApp(ORG, tel)).toBe(devolvida);
+  });
+
+  it("toda ficha anonimizada fica com a mesma trava, tenha recusado ou não, e a equipe não a solta", async () => {
+    const recusou = await fichaQueRecusou(ORG);
+    const naoRecusou = await fichaSemRecusa(ORG);
+    await anonimizar(ORG, recusou);
+    await anonimizar(ORG, naoRecusou);
+    const { rows } = await pool.query<{ id: string; f: boolean }>(
+      "select id, force_human as f from contacts where id = any($1::uuid[])",
+      [[recusou, naoRecusou]],
+    );
+    expect(rows.map((r) => r.f)).toEqual([true, true]);
+    const c = await pool.connect();
+    try {
+      await c.query("begin");
+      await c.query("select set_config('request.jwt.claims', $1, true)", [
+        JSON.stringify({ sub: AGENT, role: "authenticated", aal: "aal1" }),
+      ]);
+      await c.query("set local role authenticated");
+      await c.query("savepoint s");
+      const passou = await c.query("update contacts set force_human = false where id = $1", [naoRecusou]).then(
+        () => true,
+        () => false,
+      );
+      if (!passou) await c.query("rollback to savepoint s");
+      await c.query("reset role");
+      const { rows: depois } = await c.query<{ f: boolean }>("select force_human as f from contacts where id = $1", [
+        naoRecusou,
+      ]);
+      expect(depois[0]!.f).toBe(true);
+    } finally {
+      await c.query("rollback");
+      c.release();
+    }
+  });
+
+  it("o lid escrito pela tela em source_metadata não vira marca, e o dono dele nasce sem recusa", async () => {
+    const plantado = lid();
+    const ficha = await fichaQueRecusou(ORG);
+    const c = await pool.connect();
+    try {
+      await c.query("begin");
+      await c.query("select set_config('request.jwt.claims', $1, true)", [
+        JSON.stringify({ sub: AGENT, role: "authenticated", aal: "aal1" }),
+      ]);
+      await c.query("set local role authenticated");
+      const r = await c.query(
+        "update contacts set source_metadata = jsonb_set(source_metadata, '{waha_lid}', to_jsonb($2::text)) where id = $1",
+        [ficha, plantado],
+      );
+      expect(r.rowCount).toBe(1);
+      await c.query("commit");
+    } finally {
+      c.release();
+    }
+    await anonimizar(ORG, ficha);
+    const inocente = await chegaPeloWhatsApp(ORG, numero(), plantado);
+    expect(await retrato(inocente)).toMatchObject({ recusou: false, force_human: false });
+  });
+});
+
 describe("custo por linha", () => {
   it("T11: as funções de herança rodam sem JIT, e a sonda da marca vai pela chave primária", async () => {
     const { rows } = await pool.query<{ proname: string; cfg: string[] }>(

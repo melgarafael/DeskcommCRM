@@ -1,9 +1,11 @@
--- manifest: **Quem pediu para não ser atendido pela IA continua recusado depois de ter os dados apagados.** A anonimização de uma ficha com a recusa do atendimento por IA (`fn_recusou_atendimento_automatizado`) passa a deixar, em `lgpd_marcas_da_recusa_da_ia`, só uma marca irreversível de cada número e de cada `lid` da ficha: HMAC-SHA256 com uma chave da própria instalação (`private.app_secrets`, linha `marca_da_recusa_da_ia`, criada pelo banco, sem variável nova e sem `.env`), sobre a organização, o tipo e o valor canônico (`fn_telefone_da_recusa`). Sem o número, sem nome, sem ligação com a ficha, e com a data arredondada para o fim do dia. O gravador é o gatilho `trg_contacts_recusa_da_ia_marca` (AFTER UPDATE OF is_anonymized), que alcança todo caminho que anonimiza sem redefinir a cascata. Os dois gatilhos de herança da 9844 (`fn_contacts_recusa_da_ia_segue_o_numero`, `fn_contact_phones_recusa_da_ia_segue_o_numero`) passam a consultar a marca quando não acham recusa viva: a ficha que nasce com o número marcado nasce recusada, com a trava, `source = 'marca_da_recusa'` e `declined_at` do momento em que nasce, e o acerto vai para a auditoria (`lgpd.refusal_mark_matched`, sem número). As duas funções ganham `set jit = off`. A tabela é só do servidor (RLS sem policy, `service_role` só lê); a marca não tem prazo de expiração. Prova em `tests/invariants/recusa-da-ia-sobrevive-a-anonimizacao.test.ts`.
+-- manifest: **Quem pediu para não ser atendido pela IA continua recusado depois de ter os dados apagados.** A anonimização de uma ficha com a recusa do atendimento por IA (`fn_recusou_atendimento_automatizado`) passa a deixar, em `lgpd_marcas_da_recusa_da_ia`, só uma marca irreversível de cada número e de cada `lid` da ficha: HMAC-SHA256 com uma chave da própria instalação (`private.app_secrets`, linha `marca_da_recusa_da_ia`, criada pelo banco, sem variável nova e sem `.env`), sobre a organização, o tipo e o valor canônico (`fn_telefone_da_recusa`). Sem o número, sem nome, sem ligação com a ficha, e com a data arredondada para o fim do dia. O gravador é o gatilho `trg_contacts_recusa_da_ia_marca` (AFTER UPDATE OF is_anonymized), que alcança todo caminho que anonimiza sem redefinir a cascata. Os dois gatilhos de herança da 9844 (`fn_contacts_recusa_da_ia_segue_o_numero`, `fn_contact_phones_recusa_da_ia_segue_o_numero`) passam a consultar a marca quando não acham recusa viva: a ficha que nasce com o número marcado nasce recusada, com a trava, `source = 'marca_da_recusa'` e `declined_at` do momento em que nasce, e o acerto vai para a auditoria (`lgpd.refusal_mark_matched`, sem número). As duas funções ganham `set jit = off` e a de `contacts` um quinto ramo de busca, pelo telefone canônico da ficha que recusou (a recusa gravada com o telefone vazio). O `lid` da marca vem só da recusa (`declined_wa_lid`, `declined_extra_lids`). Toda ficha anonimizada fica com `force_human = true` (`trg_contacts_anonimizada_fica_com_a_equipe`, mais o preenchimento das já anonimizadas, sem mexer em `updated_at`). `fn_upsert_wa_contact` não devolve ficha anonimizada e reconfere a gravação depois da espera pela linha: a mensagem que chega durante a anonimização não devolve o número à ficha anonimizada, e o contato nasce de novo. A tabela é só do servidor (RLS sem policy, `service_role` só lê); a marca não tem prazo de expiração. Prova em `tests/invariants/recusa-da-ia-sobrevive-a-anonimizacao.test.ts`.
 --
 -- Idempotente: a chave entra com `on conflict do nothing` (reaplicar não a
 -- troca), `create table if not exists`, `create or replace function`,
--- `drop trigger if exists` + `create`. Sem id de tenant e sem backfill: quem foi
--- anonimizado antes desta versão já não tem número de onde tirar a marca.
+-- `drop trigger if exists` + `create`. Sem id de tenant e sem backfill de
+-- marca: quem foi anonimizado antes desta versão já não tem número de onde
+-- tirá-la. O único preenchimento é o de `force_human` (seção 5), que só toca
+-- ficha anonimizada sem a trava.
 -- Espelho no apêndice do `supabase/baseline.sql`, depois do bloco da 9844 (que
 -- define as duas funções de herança redefinidas aqui) e antes da VARREDURA anon.
 
@@ -96,17 +98,22 @@ grant select on public.lgpd_marcas_da_recusa_da_ia to service_role;
 -- Toda anonimização (o botão, o pedido formal, o store/redact, as fichas
 -- absorvidas) passa pelo UPDATE de `is_anonymized` da cascata, e o `old` ainda
 -- tem os números. Os extras de `contact_phones` também: o DELETE deles vem
--- depois, em outro comando da cascata. Coleta o número e o `lid` gravados na
--- recusa, os extras dela, os da ficha e os de `contact_phones`.
+-- depois, em outro comando da cascata. Coleta o número gravado na recusa, os
+-- extras dela, o da ficha e os de `contact_phones`. O `lid` vem só da recusa
+-- (`declined_wa_lid` e `declined_extra_lids`), que só o banco grava: um `lid`
+-- escrito pela tela em `source_metadata` não vira marca.
 --
 -- O número fora de E.164 (`+0…`, `0…`, `00…`) também deixa marca, na forma
 -- brasileira (`0` + DDD) ou internacional (`00` + DDI): marca a mais é o lado
 -- seguro, e é só aqui, no gravador.
 --
 -- Sem trava consultiva por número, de propósito: a anonimização e as marcas
--- confirmam juntas, e a consulta de quem nasce lê ou a recusa viva (antes) ou
--- a marca (depois). Uma trava aqui, tomada com a ficha já alterada, faria
--- deadlock com a ficha nova do mesmo número que espera o índice único.
+-- confirmam juntas. A ficha nova do mesmo número que chega antes do commit
+-- espera o índice único (`uniq_contacts_org_phone`) na versão antiga da ficha,
+-- e a busca da herança enxerga essa versão pelo `phone_number`, pelos números
+-- da recusa ou pelos extras; depois do commit, enxerga a marca. Uma trava
+-- aqui, tomada com a ficha já alterada, é a ordem inversa da de quem nasce
+-- (trava, depois o índice único): as duas poderiam esperar uma pela outra.
 --
 -- A chave é recriada se faltar: anonimizar nunca falha por causa da marca.
 create or replace function public.fn_contacts_recusa_da_ia_marca()
@@ -150,10 +157,7 @@ begin
               union all select pg_catalog.jsonb_array_elements_text(
                 case when jsonb_typeof(v_recusa -> 'declined_extra_lids') = 'array'
                      then v_recusa -> 'declined_extra_lids' else '[]'::jsonb end)
-              union all select old.wa_lid
-              union all select old.source_metadata ->> 'waha_lid'
-              union all select p.wa_lid from public.contact_phones p
-               where p.organization_id = new.organization_id and p.contact_id = new.id) as l
+             ) as l
     ) as m
    where m.marca is not null
   on conflict (organization_id, marca) do nothing;
@@ -236,7 +240,19 @@ begin
              and c3.consent #>> '{automated_service,declined_wa_lid}' = v_lid
           union all
           (select c4.* from public.contacts c4
-            where (c4.consent #> '{automated_service,declined_extra_lids}') ? v_lid offset 0)) c
+            where (c4.consent #> '{automated_service,declined_extra_lids}') ? v_lid offset 0)
+          union all
+          -- O número só no telefone da ficha (a recusa gravada com ele vazio): é o
+          -- que a ficha que nasce com o mesmo número enxerga enquanto a
+          -- anonimização dessa ficha ainda não confirmou (9846). Pela forma
+          -- canônica, que só o índice dela casa nas duas colunas: com a
+          -- igualdade crua, o plano genérico sem estatística escolhia este
+          -- mesmo índice só pela organização e lia a organização inteira.
+          select c5.* from public.contacts c5
+           where c5.organization_id = new.organization_id
+             and public.fn_telefone_canonico(c5.phone_number) = v_tel
+             and c5.phone_number is not null
+             and c5.is_merged_into is null) c
    where c.organization_id = new.organization_id
      and c.id <> new.id
      and not coalesce(c.is_anonymized, false)
@@ -338,7 +354,8 @@ begin
              and c3.consent #>> '{automated_service,declined_wa_lid}' = v_lid
           union all
           (select c4.* from public.contacts c4
-            where (c4.consent #> '{automated_service,declined_extra_lids}') ? v_lid offset 0)) c
+            where (c4.consent #> '{automated_service,declined_extra_lids}') ? v_lid offset 0)
+) c
    where c.organization_id = new.organization_id
      and c.id <> new.contact_id
      and not coalesce(c.is_anonymized, false)
@@ -385,5 +402,293 @@ begin
   return null;
 end $$;
 revoke execute on function public.fn_contact_phones_recusa_da_ia_segue_o_numero() from public, anon, authenticated, service_role;
+
+
+-- ── 5. A ficha anonimizada fica com a equipe, e todas do mesmo jeito ────────
+-- `force_human` constante (verdadeiro) em toda ficha anonimizada: a ficha
+-- anonimizada nunca volta à IA, e o campo deixa de distinguir quem tinha
+-- recusado de quem não tinha.
+create or replace function public.fn_contacts_anonimizada_fica_com_a_equipe()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  new.force_human := true;
+  return new;
+end $$;
+revoke execute on function public.fn_contacts_anonimizada_fica_com_a_equipe() from public, anon, authenticated, service_role;
+
+drop trigger if exists trg_contacts_anonimizada_fica_com_a_equipe on public.contacts;
+create trigger trg_contacts_anonimizada_fica_com_a_equipe
+  before insert or update of is_anonymized, force_human on public.contacts
+  for each row when (new.is_anonymized)
+  execute function public.fn_contacts_anonimizada_fica_com_a_equipe();
+
+-- As fichas já anonimizadas, uma vez. `updated_at` fica como está (molde da
+-- 9844). Reaplicar não toca nada: só a anonimizada sem a trava.
+do $anonimizadas$
+begin
+  alter table public.contacts disable trigger trg_contacts_updated_at;
+  update public.contacts c set force_human = true
+   where c.is_anonymized and c.force_human is distinct from true;
+  alter table public.contacts enable trigger trg_contacts_updated_at;
+end $anonimizadas$;
+
+-- ── 6. A mensagem que chega durante a anonimização ──────────────────────────
+-- `fn_upsert_wa_contact` com o corpo da última definição, mais: a busca não
+-- devolve ficha anonimizada, e a gravação é reconferida depois da espera pela
+-- linha. A mensagem que chega enquanto a anonimização não confirmou não grava
+-- o número de volta na ficha anonimizada: o contato nasce de novo, e a ficha
+-- nova herda a recusa pela marca.
+create or replace function public.fn_upsert_wa_contact(
+  p_org uuid, p_kind text, p_phone text, p_lid text, p_chat_id text, p_notify text
+) returns uuid language plpgsql security definer set search_path = public as $$
+declare
+  v_id uuid;
+  v_extra uuid;
+  v_conflito text;
+  v_lid text := nullif(regexp_replace(coalesce(p_lid, ''), '@.*$', ''), '');
+  v_phone text := nullif(p_phone, '');
+  v_canon text;
+  v_digits text;
+  v_alt text;
+  v_telefone_antes text;
+  v_tag text;
+begin
+  -- Celular BR de 12 dígitos (local 6–9) ganha o nono. A grafia sem o 9 fica
+  -- em v_alt só para a BUSCA — não se escreve mais.
+  if v_phone is not null then
+    v_digits := regexp_replace(v_phone, '\D', '', 'g');
+    if v_digits ~ '^55[1-9][0-9][6-9][0-9]{7}$' then
+      v_alt := '+' || v_digits;
+      v_phone := '+55' || substring(v_digits from 3 for 2) || '9' || substring(v_digits from 5);
+    elsif v_digits ~ '^55[1-9][0-9]9[6-9][0-9]{7}$' then
+      v_phone := '+' || v_digits;
+      v_alt := '+55' || substring(v_digits from 3 for 2) || substring(v_digits from 6);
+    end if;
+    v_canon := public.fn_telefone_canonico(v_phone);
+  end if;
+
+  if v_lid is not null then
+    select id into v_id from public.contacts
+     where organization_id = p_org and wa_lid = v_lid and is_merged_into is null
+       and not coalesce(is_anonymized, false)
+     limit 1;
+    if v_id is null then
+      select t.contact_id, t.id into v_id, v_extra
+        from public.contact_phones t
+        join public.contacts c on c.id = t.contact_id and c.organization_id = t.organization_id
+       where t.organization_id = p_org and t.wa_lid = v_lid and c.is_merged_into is null
+         and not coalesce(c.is_anonymized, false)
+       limit 1;
+    end if;
+  end if;
+
+  if v_id is null and v_phone is not null then
+    select id into v_id from public.contacts
+     where organization_id = p_org and is_merged_into is null
+       and not coalesce(is_anonymized, false)
+       and phone_number in (v_phone, v_alt)
+     order by case when phone_number = v_phone then 0 else 1 end
+     limit 1;
+  end if;
+
+  if v_id is null and v_canon is not null then
+    select t.contact_id, t.id into v_id, v_extra
+      from public.contact_phones t
+      join public.contacts c on c.id = t.contact_id and c.organization_id = t.organization_id
+     where t.organization_id = p_org and t.phone_number = v_canon and c.is_merged_into is null
+       and not coalesce(c.is_anonymized, false)
+     limit 1;
+  end if;
+
+  -- Achada pelo `lid` do principal, com um número que já é extra DESTA ficha:
+  -- é o extra falando, não um principal novo.
+  if v_id is not null and v_extra is null and v_canon is not null then
+    select t.id into v_extra from public.contact_phones t
+     where t.organization_id = p_org and t.contact_id = v_id and t.phone_number = v_canon;
+  end if;
+
+  if v_extra is not null then
+    -- O `lid` de quem escreveu fica com o extra, se ainda não é de ninguém.
+    update public.contact_phones t set
+      wa_lid = case
+        when t.wa_lid is null and v_lid is not null
+         and not exists (select 1 from public.contacts c
+                          where c.organization_id = p_org and c.is_merged_into is null and c.wa_lid = v_lid)
+         and not exists (select 1 from public.contact_phones o
+                          where o.organization_id = p_org and o.wa_lid = v_lid)
+        then v_lid else t.wa_lid end,
+      whatsapp = case when v_canon is not null and t.phone_number = v_canon then 'sim' else t.whatsapp end
+     where t.id = v_extra and t.organization_id = p_org;
+
+    update public.contacts set
+      display_name = coalesce(display_name, nullif(p_notify, '')),
+      updated_at = now()
+    where id = v_id and organization_id = p_org
+      and not coalesce(is_anonymized, false);
+    if found then
+      return v_id;
+    end if;
+    -- (9846) A ficha foi anonimizada enquanto esta mensagem esperava a linha:
+    -- ela não volta a receber número nem mensagem, e o contato nasce de novo
+    -- abaixo (e herda a recusa, se havia).
+    v_id := null;
+    v_extra := null;
+  end if;
+
+  if v_id is not null and v_phone is not null and (
+    exists (
+      select 1 from public.contacts
+       where organization_id = p_org and phone_number = v_phone
+         and is_merged_into is null and id <> v_id
+    ) or exists (
+      select 1 from public.contact_phones t
+       where t.organization_id = p_org and t.phone_number = v_canon and t.contact_id <> v_id
+    )
+  ) then
+    v_conflito := v_phone;
+    v_phone := null;
+  end if;
+
+  if v_id is not null then
+    -- (#3315) O estado ANTES da gravação decide se houve TRANSIÇÃO de vazio
+    -- para preenchido. `phone_number = v_alt` não é transição — é a promoção da
+    -- grafia de 12 para a canônica de 13, do MESMO número que já estava na
+    -- ficha, e não "um contato ganhou telefone".
+    --
+    -- A primeira leitura vai SEM `for update`: travar aqui reintroduziria, em
+    -- toda mensagem, exatamente a fila que esta migration tira (issue #5219).
+    -- Ficha que já tem telefone não volta a ficar vazia por esta função, então
+    -- a leitura sem trava basta para decidir que NÃO há transição.
+    select phone_number into v_telefone_antes
+      from public.contacts where id = v_id;
+
+    -- (#3315) Só quando PODE haver transição — o payload traz telefone e a
+    -- ficha parece vazia — a leitura se repete com a linha travada. Sem isso,
+    -- dois escritores na mesma ficha vazia (a agenda do celular, o histórico,
+    -- Meta ou Zernio, ou um chat `@lid` e um `@c.us` da mesma pessoa, que não
+    -- dividem a fila da conversa) liam os dois "vazio": o primeiro gravava e
+    -- emitia, e o UPDATE do segundo, reavaliado na versão nova, passava pela
+    -- guarda com outro `notify_name`/`waha_chat_id`/`waha_lid` e emitia de
+    -- novo. Esta releitura espera o primeiro terminar e enxerga o telefone já
+    -- gravado. Não é o caminho da rajada: acontece uma vez por ficha.
+    if v_phone is not null and v_telefone_antes is null then
+      select phone_number into v_telefone_antes
+        from public.contacts where id = v_id for update;
+    end if;
+
+    update public.contacts set
+      -- Promove 12→13 quando é a MESMA pessoa e o canônico está livre.
+      -- Outro número (pessoa diferente) continua intocável.
+      phone_number = case
+        when v_phone is not null and (phone_number is null or phone_number = v_alt) then v_phone
+        else phone_number
+      end,
+      phone_whatsapp = case
+        when v_phone is not null and (phone_number is null or phone_number in (v_phone, v_alt)) then 'sim'
+        else phone_whatsapp
+      end,
+      display_name = coalesce(display_name, nullif(p_notify, '')),
+      source_metadata = source_metadata
+        || case when v_lid is not null then jsonb_build_object('waha_lid', v_lid) else '{}'::jsonb end
+        || case when p_chat_id is not null then jsonb_build_object('waha_chat_id', p_chat_id) else '{}'::jsonb end
+        || case when nullif(p_notify, '') is not null then jsonb_build_object('notify_name', p_notify) else '{}'::jsonb end
+        || case when v_conflito is not null then jsonb_build_object('telefone_em_conflito', v_conflito) else '{}'::jsonb end,
+      updated_at = now()
+    -- A GUARDA DO WHERE é o conserto: sem ela, todo webhook reescrevia a ficha
+    -- (versão nova + trava exclusiva de tupla) só para carimbar `updated_at`.
+    -- As condições repetem, uma a uma, o que o `set` mudaria — se nenhuma for
+    -- verdadeira, o UPDATE casa ZERO linhas e não pega trava nenhuma.
+    where id = v_id
+      -- (9846) Reconferida depois da espera pela linha: a ficha anonimizada
+      -- enquanto esta mensagem esperava não recebe o número de volta.
+      and not coalesce(is_anonymized, false)
+      and (
+           (v_phone is not null and (phone_number is null or phone_number = v_alt))
+        or (v_phone is not null and phone_number in (v_phone, v_alt) and phone_whatsapp is distinct from 'sim')
+        or (display_name is null and nullif(p_notify, '') is not null)
+        or (v_lid is not null and coalesce(source_metadata->>'waha_lid', '') <> v_lid)
+        or (p_chat_id is not null and coalesce(source_metadata->>'waha_chat_id', '') <> p_chat_id)
+        or (nullif(p_notify, '') is not null and coalesce(source_metadata->>'notify_name', '') <> p_notify)
+        or (v_conflito is not null and coalesce(source_metadata->>'telefone_em_conflito', '') <> v_conflito)
+      );
+
+    -- (#3315) `contact.phone_added` sai da MESMA transação da gravação, e só
+    -- quando ELA preencheu a ficha que estava vazia — a regra que este gatilho
+    -- dispara lê o contato para decidir, e a guarda `no_phone` mata com
+    -- `no_phone` quem chega sem número. Emitir antes da gravação entregaria à
+    -- regra um contato ainda vazio — e o defeito é MUDO.
+    --
+    -- `found` confirma a transição: com a guarda, a gravação pode casar zero
+    -- linhas, e aí não houve ganho nenhum de telefone.
+    --
+    -- Sem disparo em dobro: emitiu aqui, o `update` de `lib/channels/zernio/ingest.ts`
+    -- (que exige `phone_number is null`) já não casa linha nenhuma e não emite.
+    if found and v_phone is not null and v_telefone_antes is null then
+      perform public.emit_event(
+        'contact.phone_added', 'contact', v_id,
+        jsonb_build_object('phone_number', v_phone), '{}'::jsonb, p_org);
+    end if;
+
+    if found or not exists (select 1 from public.contacts c where c.id = v_id and c.is_anonymized) then
+      return v_id;
+    end if;
+    -- (9846) Anonimizada durante a espera: o contato nasce de novo abaixo.
+    v_id := null;
+  end if;
+
+  -- (9611) A tag de contato novo da organização (doc 436, opção B): só a ficha
+  -- que NASCE aqui a recebe, e só se a organização ligou a opção. Desligada
+  -- (chave ausente, vazia ou que não é texto) a ficha nasce sem tag, como
+  -- sempre. Mesma régua de `normalizarTag` (lib/contacts/tag-normalizada.ts):
+  -- aparada, minúscula, até 40.
+  select case when jsonb_typeof(o.settings #> '{crm,tag_de_contato_novo}') = 'string'
+           then nullif(left(lower(btrim(o.settings #>> '{crm,tag_de_contato_novo}')), 40), '')
+         end
+    into v_tag
+    from public.organizations o where o.id = p_org;
+
+  begin
+    insert into public.contacts (organization_id, phone_number, phone_whatsapp, source, consent, tags, source_metadata, display_name)
+    values (p_org, v_phone, case when v_phone is not null then 'sim' end, 'whatsapp', '{}'::jsonb,
+      case when v_tag is null then '{}'::text[] else array[v_tag] end,
+      case when v_lid is not null
+        then jsonb_build_object('waha_lid', v_lid, 'waha_chat_id', p_chat_id, 'notify_name', nullif(p_notify, ''))
+        else jsonb_build_object('waha_chat_id', p_chat_id, 'notify_name', nullif(p_notify, '')) end,
+      nullif(p_notify, ''))
+    returning id into v_id;
+    return v_id;
+  exception when unique_violation then
+    -- A corrida perdida: quem ganhou pode ter gravado o número como principal
+    -- OU como extra (a regra "um número, uma ficha" também levanta 23505).
+    select id into v_id from public.contacts
+     where organization_id = p_org and is_merged_into is null
+       and not coalesce(is_anonymized, false)
+       and (
+         (v_phone is not null and phone_number = v_phone)
+         or (v_alt is not null and phone_number = v_alt)
+         or (v_lid is not null and wa_lid = v_lid)
+       )
+     order by case when phone_number = v_phone then 0 else 1 end
+     limit 1;
+    if v_id is null then
+      select t.contact_id into v_id
+        from public.contact_phones t
+        join public.contacts c on c.id = t.contact_id and c.organization_id = t.organization_id
+       where t.organization_id = p_org and c.is_merged_into is null
+         and not coalesce(c.is_anonymized, false)
+         and ((v_canon is not null and t.phone_number = v_canon)
+              or (v_lid is not null and t.wa_lid = v_lid))
+       limit 1;
+    end if;
+    return v_id;
+  end;
+end; $$;
+
+revoke all on function public.fn_upsert_wa_contact(uuid, text, text, text, text, text) from public;
+revoke execute on function public.fn_upsert_wa_contact(uuid, text, text, text, text, text) from anon, authenticated;
+grant execute on function public.fn_upsert_wa_contact(uuid, text, text, text, text, text) to service_role;
 
 notify pgrst, 'reload schema';
