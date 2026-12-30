@@ -141,6 +141,7 @@ const INVENTARIO: readonly Declarada[] = [
   { funcao: "listPipelinesHandler", origem: "app/api/v1/pipelines/_handler.ts", classe: "dual" },
   { funcao: "loadEligibleAttendants", origem: "lib/routing/eligibles.ts", classe: "dual" },
   { funcao: "marcarAgendamentoHandler", origem: "app/api/v1/agenda/agendamentos/_handler.ts", classe: "dual" },
+  { funcao: "marcarComChave", origem: "app/api/v1/agenda/agendamentos/_handler.ts", classe: "dual" },
   { funcao: "moduloLigado", origem: "lib/instalacao/modulos.ts", classe: "dual" },
   { funcao: "moduloLigadoComMemo", origem: "lib/instalacao/modulos.ts", classe: "dual" },
   { funcao: "modulosLigados", origem: "lib/instalacao/modulos.ts", classe: "dual" },

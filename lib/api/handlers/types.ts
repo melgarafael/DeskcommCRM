@@ -123,6 +123,8 @@ export interface HandlerCtx {
    * exemplo). Sem o campo, o handler cai na heurística de sempre.
    */
   via?: "session" | "token";
+  /** Quem chama já reservou a `idempotencyKey` por `marcarComChave`: o handler não a reserva de novo. */
+  chaveJaReservada?: boolean;
   /** Módulo `amigo`: a escrita vem do turno do agente (contexto do servidor, nunca do corpo). */
   amigoAgentExecution?: boolean;
   amigoAgentToolIds?: readonly string[];
