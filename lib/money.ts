@@ -371,16 +371,32 @@ export function formatCents(cents: number, moeda: string): string {
 export function formatValorDoNegocio(
   valueCents: number,
   moeda: string,
-  opcoes: { semCentavos?: boolean } = {},
+  opcoes: { semCentavos?: boolean; locale?: string } = {},
 ): string {
   const valor = (valueCents ?? 0) / 100;
   try {
+    // Sem locale, a moeda escolhe a escrita, como antes. Com ele, o painel
+    // escolhe: o mesmo dólar sai "1,234.56" em inglês e "1.234,56" em pt-BR.
+    if (opcoes.locale) return formatarNaLinguaDoPainel(valor, moeda, opcoes.locale, opcoes.semCentavos);
     if (opcoes.semCentavos) return formatadorSemCentavosDa(moeda).format(valor);
     // Da régua do negócio (×100) para a de `formatCents` (unidades menores).
     return formatCents(Math.round((valueCents ?? 0) / 10 ** (2 - casasDaMoeda(moeda))), moeda);
   } catch {
     return `${moeda || "?"} ${valor.toFixed(opcoes.semCentavos ? 0 : 2)}`;
   }
+}
+
+function formatarNaLinguaDoPainel(
+  valor: number,
+  moeda: string,
+  locale: string,
+  semCentavos: boolean | undefined,
+): string {
+  return new Intl.NumberFormat(locale, {
+    style: "currency",
+    currency: moeda,
+    ...(semCentavos ? { minimumFractionDigits: 0, maximumFractionDigits: 0 } : {}),
+  }).format(valor);
 }
 
 /**

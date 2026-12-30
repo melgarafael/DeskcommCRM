@@ -326,6 +326,11 @@ describe("formatValorDoNegocio — a régua do negócio é ×100 em qualquer moe
     expect(semNbsp(formatValorDoNegocio(125_000, "BRL", { semCentavos: true }))).toBe("R$ 1.250");
     expect(semNbsp(formatValorDoNegocio(12_500_000, "PYG", { semCentavos: true }))).toBe("Gs. 125.000");
   });
+
+  it("o idioma do painel escreve o número; a moeda continua a do negócio", () => {
+    expect(semNbsp(formatValorDoNegocio(123_456, "USD", { locale: "en" }))).toContain("1,234.56");
+    expect(semNbsp(formatValorDoNegocio(123_456, "USD", { locale: "pt-BR" }))).toContain("1.234,56");
+  });
 });
 
 describe("somaPorMoeda — cada moeda no seu balde (#1531)", () => {

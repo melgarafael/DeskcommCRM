@@ -161,12 +161,15 @@ export function rotuloDaRecorrencia(
   recurringValueCents: number | null | undefined,
   periodicidade: string | null | undefined,
   moeda: string = MOEDA_PADRAO,
-  opcoes: { semCentavos?: boolean; sufixo?: string } = {},
+  opcoes: { semCentavos?: boolean; sufixo?: string; locale?: string } = {},
 ): string | null {
   if (recurringValueCents === null || recurringValueCents === undefined) return null;
   const sufixo =
     opcoes.sufixo ??
     ROTULO_DA_PERIODICIDADE[periodicidade ?? PERIODICIDADE_PADRAO] ??
     ROTULO_DA_PERIODICIDADE[PERIODICIDADE_PADRAO]!;
-  return `${formatValorDoNegocio(recurringValueCents, moeda, { semCentavos: opcoes.semCentavos })}${sufixo}`;
+  return `${formatValorDoNegocio(recurringValueCents, moeda, {
+    semCentavos: opcoes.semCentavos,
+    locale: opcoes.locale,
+  })}${sufixo}`;
 }

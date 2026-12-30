@@ -127,6 +127,7 @@ export const KanbanCard = memo(function KanbanCard({
   naColuna = true,
 }: KanbanCardProps) {
   const t = useT();
+  const tag = useTagDeIdioma();
   const value = formatValor(card.valueCents, card.currency);
   /**
    * A MENSALIDADE, ao lado do valor único (fatia 1 da #3602): o card escreve
@@ -140,7 +141,7 @@ export const KanbanCard = memo(function KanbanCard({
     card.recurringValueCents,
     card.recurringPeriod,
     card.currency ?? MOEDA_PADRAO,
-    { semCentavos: true, sufixo: t("/mês") },
+    { semCentavos: true, sufixo: t("/mês"), locale: tag },
   );
   const state = resolveCardState(card, t);
   const age = stageAgeLabel(card.hoursInStage, t);
@@ -148,7 +149,6 @@ export const KanbanCard = memo(function KanbanCard({
   // #5825 — o ASSUNTO e o PRAZO na face do card. A formatação da data é a mesma
   // régua da coluna da Lista (`diaMesAno`): `date` do banco é dia civil, e
   // `new Date("2026-12-08")` escrito à mão voltaria um dia em UTC-3.
-  const tag = useTagDeIdioma();
   const fechamento = diaMesAno(card.expectedCloseDate, tag);
   const rotuloDoPrazo = fechamento ? `${t("Fechamento previsto")}: ${fechamento}` : null;
 

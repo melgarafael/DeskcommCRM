@@ -154,6 +154,7 @@ export function ListaDoFunil({ pipelineId, pipeline: funil, stages, filtros = SE
     rotuloDaRecorrencia(l.recurring_value_cents, l.recurring_period, l.currency ?? "BRL", {
       semCentavos: true,
       sufixo: t("/mês"),
+      locale: tag,
     });
 
   return (
