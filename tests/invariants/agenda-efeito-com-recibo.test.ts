@@ -1,5 +1,5 @@
 /**
- * O COMPROMISSO E O RECIBO NO MESMO COMMIT (migration 9845), com as ferramentas de verdade
+ * O COMPROMISSO E O RECIBO NO MESMO COMMIT (migration 9846), com as ferramentas de verdade
  * sobre o Postgres de verdade.
  *
  * Cada caso interrompe a operação num ponto e repete o MESMO pedido com a mesma chave. O que se
@@ -482,10 +482,11 @@ describe("a função do banco", () => {
     }
   });
 
-  // As duas transações abertas ao mesmo tempo, e a segunda decidida só depois do commit da primeira.
+  // As duas transações abertas ao mesmo tempo, com donos diferentes. A fila é a da agenda da organização:
+  // a segunda espera nos dois casos, e só `exclusive` a desfaz.
   it.each([[true], [false]])("exclusive=%s: marcar e remarcar com a mesma chave, em duas conexões", async (exclusive) => {
     const [chave, dia, novoDia, outroDia] = [randomUUID(), proximaTerca(), proximaTerca(), proximaTerca()];
-    const alvo = (await marcar("visita", dia, ctx(undefined))).compromisso!.id;
+    const alvo = (await marcar("visita-nunca-lida", dia, ctx(undefined))).compromisso!.id;
     const ate = new Date(Date.now() + 60_000).toISOString();
     const { rows: [linha] } = await pool.query(`select revision, event_type_id from public.calendar_appointments where id = $1`, [alvo]);
     for (const endpoint of [ENDPOINT, `${ENDPOINT}/:id`])
@@ -512,7 +513,8 @@ describe("a função do banco", () => {
       const segunda = chamar(b, `${ENDPOINT}/:id`, "fn_appointment_change", {
         p_id: alvo, p_revision: linha.revision, p_patch: { starts_at: `${outroDia}T17:00:00Z`, ends_at: `${outroDia}T17:30:00Z` },
       }).then(() => null, (e: Error) => e.message);
-      await new Promise((ok) => setTimeout(ok, 300));
+      const esperou = await Promise.race([segunda.then(() => false), new Promise<boolean>((ok) => setTimeout(() => ok(true), 1_000))]);
+      expect(esperou).toBe(true);
       await a.query("commit");
       expect(await segunda).toBe(exclusive ? "idempotency_conflict" : null);
       await b.query(exclusive ? "rollback" : "commit");
