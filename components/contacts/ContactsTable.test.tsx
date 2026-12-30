@@ -15,13 +15,17 @@ vi.mock("sonner", () => ({
   toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+const papelDaOrg = vi.hoisted(() => ({ atual: "agent" as string }));
+
 vi.mock("@/hooks/auth/AuthProvider", () => ({
   // `orgId` existe para os hooks de leitura da organização (vocabulário e, desde
-  // a #4929, as definições de campo do contato) rodarem como na tela.
+  // a #4929, as definições de campo do contato) rodarem como na tela. O papel
+  // padrão é o de quem atende: a lixeira só some para o visualizador (#7390).
   useActiveOrg: () => ({
     country: "BR",
     orgId: "00000000-0000-4000-8000-000000000002",
     cliente_pela_agenda: false,
+    role: papelDaOrg.atual,
   }),
 }));
 vi.mock("@/components/channels/SeletorDeCanalParaConversa", () => ({
@@ -103,7 +107,10 @@ function linhaDoContato() {
 }
 
 describe("ContactsTable — atalho de edição na linha (issue #2715)", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    papelDaOrg.atual = "agent";
+    vi.clearAllMocks();
+  });
   afterEach(() => cleanup());
 
   it("mostra o lápis entre a ação de conversa e a de excluir, nomeando o contato", () => {
@@ -162,8 +169,35 @@ describe("ContactsTable — atalho de edição na linha (issue #2715)", () => {
 // de sempre (nenhuma caixa nasce sozinha); COM elas, cada linha ganha caixa e a
 // cabeça marca todos os visíveis de uma vez. A barra de ações em lote mora no
 // cliente da página e tem teste próprio — aqui só se mede a seleção.
+describe("ContactsTable — a lixeira segue o papel (issue #7390)", () => {
+  beforeEach(() => {
+    papelDaOrg.atual = "agent";
+    vi.clearAllMocks();
+  });
+  afterEach(() => cleanup());
+
+  it("o visualizador não vê a lixeira de excluir contato", () => {
+    papelDaOrg.atual = "viewer";
+    renderTabela();
+    expect(screen.queryByRole("button", { name: /Excluir contato/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Editar contato Web Speed" })).toBeInTheDocument();
+  });
+
+  it("quem o servidor deixa excluir continua vendo a lixeira", () => {
+    for (const papel of ["agent", "manager", "admin"]) {
+      papelDaOrg.atual = papel;
+      renderTabela();
+      expect(screen.getByRole("button", { name: "Excluir contato Web Speed" })).toBeInTheDocument();
+      cleanup();
+    }
+  });
+});
+
 describe("ContactsTable — seleção múltipla (#2484, F3)", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    papelDaOrg.atual = "agent";
+    vi.clearAllMocks();
+  });
   afterEach(() => cleanup());
 
   const outroContato: Contact = {
@@ -268,7 +302,10 @@ describe("ContactsTable — campos personalizados no lápis (issue #4929)", () =
     );
   }
 
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    papelDaOrg.atual = "agent";
+    vi.clearAllMocks();
+  });
   afterEach(() => cleanup());
 
   it("o campo personalizado do contato APARECE ao abrir pelo lápis, como na ficha", async () => {

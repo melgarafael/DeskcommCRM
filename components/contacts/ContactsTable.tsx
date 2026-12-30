@@ -34,6 +34,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useActiveOrg } from "@/hooks/auth/AuthProvider";
+import { roleAtLeast } from "@/lib/auth/types";
 import { useContactTagVocabulary } from "@/hooks/contacts/useContactTagVocabulary";
 import { useCamposDeContatoDaOrg } from "@/hooks/contacts/useCamposDeContatoDaOrg";
 import { useDeleteContact, mensagemDeBloqueioPorVinculo, destinoDoBloqueio } from "@/hooks/contacts/useDeleteContact";
@@ -134,6 +135,11 @@ export function ContactsTable({
   const t = useT();
   const orgAtiva = useActiveOrg();
   const clientesLigado = orgAtiva?.cliente_pela_agenda === true;
+  // A lixeira segue o piso da rota DELETE /api/v1/contacts/[id]
+  // (`requireRole("agent")`) e da policy `papel_minimo_delete` em `contacts`.
+  // O visualizador só lê: o botão aparecia, o clique levava 403 e o contato
+  // ficava. «Excluir pessoa» já se esconde pelo mesmo tipo de conferência.
+  const podeExcluirContato = roleAtLeast(orgAtiva?.role, "agent");
   // O autocompletar de etiquetas do diálogo de edição (issue #2732): o mesmo
   // vocabulário da ficha. O caminho rápido NÃO traz as `canonical_tags` do funil
   // — ele já abre sem os campos do funil (ver o comentário de `contatoEmEdicao`),
@@ -397,16 +403,18 @@ export function ContactsTable({
                     <PencilSimple size={16} weight="regular" aria-hidden />
                   </Button>
                 )}
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="text-muted-foreground hover:text-error-fg md:h-8 md:w-8"
-                  title={t("Excluir contato")}
-                  aria-label={`${t("Excluir contato")} ${displayName(c, t)}`}
-                  onClick={() => setAlvo(c)}
-                >
-                  <Trash size={16} weight="regular" aria-hidden />
-                </Button>
+                {podeExcluirContato ? (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="text-muted-foreground hover:text-error-fg md:h-8 md:w-8"
+                    title={t("Excluir contato")}
+                    aria-label={`${t("Excluir contato")} ${displayName(c, t)}`}
+                    onClick={() => setAlvo(c)}
+                  >
+                    <Trash size={16} weight="regular" aria-hidden />
+                  </Button>
+                ) : null}
               </div>
             </TableCell>
           </TableRow>
