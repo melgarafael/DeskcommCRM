@@ -2,6 +2,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import { afterEach, expect, it, vi } from "vitest";
+import { POST } from "../route";
 import { PATCH } from "./route";
 
 vi.mock("@/lib/auth/require-role", () => ({
@@ -41,6 +42,7 @@ afterEach(() => vi.useRealTimers());
 it.each([
   ["editing only the text keeps the next day", rule.inicio_local, "2026-09-07T03:30:00Z"],
   ["changing the time can bring the next send forward", "2026-09-05T01:45", "2026-09-06T04:45:00Z"],
+  ["February 29 is accepted in a leap year", "2028-02-29T09:00", "2028-02-29T12:00:00Z"],
 ])("%s", async (_, start, expected) => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-09-06T03:45:00Z"));
@@ -51,4 +53,42 @@ it.each([
   const response = await PATCH(request, { params: Promise.resolve({ id }) });
   expect(response.status).toBe(200);
   expect(new Date((await response.json()).data.scheduled_at)).toEqual(new Date(expected));
+});
+
+it.each([
+  ["inicio_local", "2026-09-31T09:00"],
+  ["inicio_local", "2026-10-01T09:60"],
+  ["inicio_local", "2026-10-01T09:00Z"],
+  ["termino_local", "2027-02-29T09:00"],
+])("rejects an invalid local time in %s (%s)", async (field, value) => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-09-06T03:45:00Z"));
+  const request = new NextRequest("http://localhost/api/v1/mensagens-agendadas/" + id, {
+    method: "PATCH",
+    body: JSON.stringify({ ...rule, body: "Updated reminder", [field]: value }),
+  });
+  const response = await PATCH(request, { params: Promise.resolve({ id }) });
+  expect(response.status).toBe(422);
+  expect(await response.json()).toMatchObject({
+    error: { code: "validation_failed", details: [{ path: field, message: "data_local_invalida" }] },
+  });
+});
+
+it("returns a validation error for an unknown time zone on a one-time schedule", async () => {
+  const request = new NextRequest("http://localhost/api/v1/mensagens-agendadas", {
+    method: "POST",
+    body: JSON.stringify({
+      ...rule,
+      conversation_id: id,
+      recorrencia: "nenhuma",
+      inicio_local: "2030-10-01T09:00",
+      tz: "America/Asunción",
+      body: "A reminder",
+    }),
+  });
+  const response = await POST(request);
+  expect(response.status).toBe(422);
+  expect(await response.json()).toMatchObject({
+    error: { code: "validation_failed", details: [{ path: "tz", message: "fuso_invalido" }] },
+  });
 });

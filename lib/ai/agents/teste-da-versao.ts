@@ -26,6 +26,8 @@ import type { testRunSchema } from "@/lib/ai/agents/validation";
 import { testAgentVersion } from "@/lib/agent-engine/agent/sandbox";
 import { somarCustoDoRunDePrevia } from "@/lib/ai/agents/custo-do-run-de-previa";
 import { codigo } from "@/lib/agent-engine/agent/recibo-do-traco";
+import { versaoForaDoPlano } from "@/lib/ai/modelos-do-plano/regra";
+import { FRASE_DO_MODELO_FORA_DO_PLANO, MODELO_FORA_DO_PLANO } from "@/lib/ai/modelos-do-plano/vocabulario";
 import { requestTurnDeps } from "@/lib/agent-engine/agent/request-deps";
 import { redigirMensagemDoProvedor } from "@/lib/agent-engine/edge/llm/run-model-call";
 import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
@@ -159,7 +161,7 @@ export async function testarVersaoDoAgente(
   const { data: version } = await admin
     .from("ai_agent_versions")
     .select(
-      "id, channel_session_id",
+      "id, channel_session_id, provider, model, credential_id, operator_enabled, operator_model",
     )
     .eq("id", vid)
     .eq("organization_id", organizationId)
@@ -167,6 +169,11 @@ export async function testarVersaoDoAgente(
     .maybeSingle();
 
   if (!version) return { ok: false, codigo: "not_found", mensagem: "Version não encontrada.", traduzivel: true, status: 404 };
+
+  // Testar gasta a mesma chave que atender: sem isto o rascunho no modelo caro roda à vontade.
+  if (await versaoForaDoPlano(admin, organizationId, id, version)) {
+    return { ok: false, codigo: MODELO_FORA_DO_PLANO, mensagem: FRASE_DO_MODELO_FORA_DO_PLANO, traduzivel: true, status: 422 };
+  }
 
   const contatoDoTeste = pedido.contact_id
     ? await resolverContatoDoTeste(admin, organizationId, pedido.contact_id)

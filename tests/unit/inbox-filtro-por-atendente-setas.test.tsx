@@ -14,6 +14,9 @@ import type { ActiveOrg } from "@/lib/auth/types";
 const ATENDENTE = "bf49a9c8-9fbd-448c-8a94-4db4b14b7219";
 const activeOrgRef: { current: ActiveOrg | null } = { current: null };
 
+vi.mock("@/hooks/inbox/useMinhasNaoLidas", () => ({
+  useMinhasNaoLidas: () => ({ data: 0 }),
+}));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
   useAuth: () => ({ activeOrg: activeOrgRef.current }),
 }));

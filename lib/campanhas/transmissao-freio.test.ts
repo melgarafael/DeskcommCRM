@@ -793,14 +793,14 @@ describe("opt-out com a lista `sending`", () => {
 
 // ─── Achado 4: a segunda rodada que manda a mesma transmissão ────────────────
 
-describe("400 no envio de uma transmissão que outra rodada já mandou", () => {
+describe("409 no envio de uma transmissão que outra rodada já mandou", () => {
   it("relê o estado e segue acompanhando, sem pausar a campanha", async () => {
     const t = mundoCom(null, tres(), campanhaLinha({ provider_broadcast_id: "b1" }));
     let lidas = 0;
     const { ops } = provedor({
       ler: async () => ({ estado: lidas++ === 0 ? "draft" : "sending" }),
       enviar: async () => {
-        throw new ErroDaTransmissao(400, "http_400", "400 Broadcast is not in draft");
+        throw new ErroDaTransmissao(409, "invalid_resource_state", "Broadcast is not in draft");
       },
     });
     mundo.ops = ops;

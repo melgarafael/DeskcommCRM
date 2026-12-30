@@ -129,6 +129,11 @@ export type InboxKind =
   // pessoa da equipe. O aviso leva o nome e a data, nunca o endereço — é
   // gravado pela rota `PATCH /api/v1/admin/tenants/[id]/members/[userId]/email`.
   | 'email_de_login_trocado'
+  // (migration 9837, ADR-0009) O pagamento do cliente final: pago, a conferir, em
+  // dobro, devolvido ou cancelado pelo sistema (`ref_kind='pagamento_recebimento'`);
+  // e a conta de recebimento que parou ou foi trocada, para quem administra.
+  | 'pagamento_do_cliente'
+  | 'conta_de_recebimento'
   // (migration 0655, issue #2529) O prazo da tarefa pede gente ANTES de vencer
   // (`task_due`) e pede quando ela vence sem conclusão (`task_overdue`). Dois
   // kinds, e não um: quem lê a Central decide pelo rótulo se ainda dá tempo de

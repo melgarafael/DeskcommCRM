@@ -175,6 +175,14 @@ describe("manual do MCP — conteúdo dos roteiros", () => {
       expect(campo).not.toMatch(MARCA);
     }
   });
+
+  // `lost` de `crm_count_leads` conta o negócio só levado para outro funil, que não é perda.
+  it("retrato-do-funil: não ensina taxa com o `lost` da contagem, avisa o que ele inclui e aponta taxa_do_funil", () => {
+    const texto = GUIA.find((r) => r.id === "retrato-do-funil")?.texto ?? "";
+    expect(texto).not.toMatch(/`won` dividido por/);
+    expect(texto).toMatch(/`lost` inclui o negócio levado para outro funil/);
+    expect(texto).toMatch(/Taxa pela contagem do passo 3\.[^\n]*`won`[^\n]*`taxa_do_funil`/);
+  });
 });
 
 // ---------------------------------------------------------------------------

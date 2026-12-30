@@ -1112,6 +1112,9 @@ chave, `fn_agenda_com_recibo` grava o compromisso e o recibo na mesma transaçã
 reserva. Quem a perdeu não grava nada e recebe a resposta da tentativa que a assumiu. Agenda em
 sistema externo (Amigo) segue os quatro passos, com o diário de operações dela.
 
+A tabela é do servidor: só `service_role` tem privilégio nela, e a rota põe a organização no
+filtro de toda consulta.
+
 `request_hash` é `bytea`: gravado como o literal `\x<hex>` e normalizado na leitura
 (`\x…` do PostgREST, `Buffer` do driver `pg`).
 

@@ -32,6 +32,7 @@ import {
   markVersionReady,
 } from "@/lib/ai/rag/version";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { semLinkNemCodigo } from "@/lib/messaging/ponteiro-da-cobranca";
 
 const CONV_MAX_CHARS = 1600;
 const CONV_OVERLAP_CHARS = 200;
@@ -122,12 +123,13 @@ interface MsgRow {
   body: string | null;
   direction: string;
   sent_at: string;
+  metadata?: unknown;
 }
 
 function buildTranscript(messages: MsgRow[]): string {
   const lines: string[] = [];
   for (const m of messages) {
-    const body = (m.body ?? "").trim();
+    const body = semLinkNemCodigo((m.body ?? "").trim(), m.metadata);
     if (!body) continue;
     const speaker = m.direction === "inbound" ? "Cliente" : "Atendente";
     lines.push(`${speaker}: ${body}`);
@@ -272,7 +274,7 @@ export async function ingestConversationsBatch(
     // a. Load messages (filter org).
     const { data: msgRows, error: msgErr } = await admin
       .from("messages")
-      .select("body, direction, sent_at")
+      .select("body, direction, sent_at, metadata")
       .eq("organization_id", organizationId)
       .eq("conversation_id", conv.id)
       .order("sent_at", { ascending: true });

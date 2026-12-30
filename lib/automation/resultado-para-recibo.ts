@@ -89,6 +89,7 @@ const CODIGOS_DAS_ACOES = new Set([
   "sem_compromisso",
   "sem_contato",
   /* #3881 — a ação `define_sector`: a régua da fila recusa com código próprio. */
+  "cobranca_sem_conferencia",
   "conversa_encerrada",
   "conversa_nao_encontrada",
   "falha_ao_gravar",

@@ -117,11 +117,11 @@ tabela do §0: medir em **Settings → Usage**, limpar o que dá (§0.4), ou sub
 | 3 | **Autohospedar** o Supabase | a cota deixa de existir; o custo vira a VPS | instalação nova é um comando; migração com dados é à mão, pelo [runbook de migração](migrar-para-supabase-local.md) |
 
 **1. Limpar — custo zero, e o que exatamente sai.** O cron `data-retention` roda às 04h40
-(`docker/scheduler/entrypoint.sh:192`) e poda as tabelas que crescem sozinhas; o que ele apaga e as
+(`docker/scheduler/entrypoint.sh:196`) e poda as tabelas que crescem sozinhas; o que ele apaga e as
 alavancas (`JOB_QUEUE_RETENTION_DAYS`, `AUDIT_LOG_RETENTION_DAYS`, as de telemetria de IA) estão em
 §4.1 e §4.2. Para o storage há dois crons, e eles trabalham em par:
 
-- `media-retention`, às 05h20 (`docker/scheduler/entrypoint.sh:196`), enfileira o arquivo de mensagem
+- `media-retention`, às 05h20 (`docker/scheduler/entrypoint.sh:200`), enfileira o arquivo de mensagem
   mais velho que `organizations.media_retention_days` — padrão **365** dias, piso **30**
   (`supabase/migrations/20260926200200_0432_poda_de_midia.sql:35`) — e o órfão de conversa apagada;
   a rodada enfileira até 10 mil arquivos (`app/api/v1/cron/media-retention/route.ts:39-41`);
@@ -565,6 +565,13 @@ triggers; a introspecção do schema cache do PostgREST leva ~722 ms com o banco
 de 8 s do papel `authenticator`. Naquela instalação, a Nano entrou em swap, esgotou o *Disk IO Budget*, e essa
 consulta passou do teto: o cache se perdeu e o PostgREST ficou em laço. **Não está medido** se a Nano falha assim
 em toda instalação: o plano grátis continua sendo o caminho documentado de instalação.
+
+**Um segundo caso, relatado (dezembro de 2026, PR #7389).** Numa instalação de pequeno negócio no Nano, a memória
+chegou a 78%, as consultas davam tempo esgotado e a tela de login não respondia; o painel do Supabase mostrava o
+projeto como "Unhealthy". O *Restart project* devolveu o serviço, mas a memória voltou a 76% em poucas horas. A
+troca para o Micro era o passo seguinte e ainda não foi testada nesse caso. O relato não traz os sinais que fecharam
+o diagnóstico de 29/10 (`522`/`PGRST002`, swap, *Disk IO Budget* esgotado): são sintomas parecidos, não um segundo
+caso medido do mesmo mecanismo.
 
 **Se acontecer com você:** *Restart project* devolve o serviço. Se voltar a cair parado, subir o compute para
 **Micro (1 GB)** é o próximo passo a testar: dá o dobro de memória à introspecção. **Não está medido que resolva:**
