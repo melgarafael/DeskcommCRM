@@ -25,6 +25,8 @@ import type { McpContext } from "@/lib/mcp/types";
  */
 vi.mock("@/app/api/v1/agenda/agendamentos/_handler", () => ({
   marcarAgendamentoHandler: vi.fn(),
+  // Só o efeito: a chave em si é medida em `a-ferramenta-que-consulta-e-marca.test.ts`.
+  marcarComChave: async (_db: unknown, _ctx: unknown, e: { executar: () => Promise<unknown> }) => e.executar(),
   alterarAgendamentoHandler: vi.fn(),
   cancelarAgendamentoHandler: vi.fn(),
 }));

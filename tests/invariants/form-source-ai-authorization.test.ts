@@ -64,7 +64,10 @@ beforeAll(() => {
   `);
 });
 beforeEach(() => {
-  sql(`delete from public.conversations where organization_id='${org}';
+  // 9844: o contato volta ao estado inicial com a chave da confirmação do titular (a recusa
+  // de um caso anterior só sai por ela).
+  sql(`select set_config('deskcomm.reconsentimento_do_titular', 'on', false);
+    delete from public.conversations where organization_id='${org}';
     update public.webhook_sources set authorize_ai_on_capture=true,is_active=true,secret_encrypted='synthetic-cipher' where id='${source}';
     update public.contacts set ai_authorized_at=null,ai_authorized_reason=null,force_human=false,is_blocked=false,is_anonymized=false,is_personal=false,
       blocked_at=null,anonymized_at=null,is_merged_into=null,merged_at=null,phone_number='+5511999990000',consent='{}' where id='${contact}';

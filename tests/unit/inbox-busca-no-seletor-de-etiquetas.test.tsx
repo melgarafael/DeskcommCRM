@@ -32,6 +32,7 @@ import { InboxFilters, type InboxFiltersValue } from "@/components/inbox/InboxFi
 import type * as CanaisModule from "@/hooks/channels/useChannelSessions";
 import type { ChannelSession } from "@/hooks/channels/useChannelSessions";
 import type { ActiveOrg } from "@/lib/auth/types";
+import { abrirPainelDeFiltros } from "@/tests/helpers/abrir-painel-de-filtros";
 
 const h = vi.hoisted(() => ({
   /**
@@ -77,6 +78,7 @@ function abrirMenu(value: InboxFiltersValue = VALUE) {
   const onChange = vi.fn();
   const user = userEvent.setup({ delay: null });
   render(<InboxFilters value={value} onChange={onChange} />);
+  abrirPainelDeFiltros();
   return { user, onChange };
 }
 

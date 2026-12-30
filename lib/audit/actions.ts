@@ -855,6 +855,8 @@ export const AUDIT_ACTIONS = [
   // O passo de ver o funcionário responder antes de terminar o wizard.
   "onboarding.agente_testado",
   "onboarding.agente_teste_pulado",
+  // A faixa dos primeiros passos dispensada nesta empresa (a tela segue no menu).
+  "onboarding.guia_dispensada",
   "security.mfa_exigida",
   "security.mfa_dispensada",
   "security.mfa_desativada",
@@ -1508,6 +1510,8 @@ export const AUDIT_ACTIONS = [
   "cobranca.org_reativada",
   "cobranca.rodada",
   "cobranca.regua_salva",
+  // Os modelos que rodam com a chave da instalação (lib/ai/modelos-do-plano/regra.ts).
+  "cobranca.modelos_salvos",
   // #2609, a conferência da releitura: o preço da assinatura NO PROVEDOR
   // divergiu do preço do PLANO gravado (metadata com os DOIS números, o plano e
   // a assinatura). Detecção, não correção — o preço de quem já assinou é

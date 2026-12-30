@@ -11,9 +11,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
+import { useLocaleDeData, useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { Paginacao } from "@/components/ui/paginacao";
 import { useT } from "@/hooks/i18n/useT";
+import { casasDaMoeda, formatCents } from "@/lib/money";
 import { CaretDown, CaretUp } from "@/lib/ui/icons";
 import {
   armazenamentoLocal,
@@ -80,10 +81,11 @@ const TOM_DO_ESTADO: Record<string, string> = {
 const TRACO = "—";
 
 function Numero({ valor, casas = 0 }: { valor: number | null; casas?: number }) {
+  const tag = useTagDeIdioma();
   if (valor === null) return <span className="text-muted-foreground">{TRACO}</span>;
   return (
     <>
-      {valor.toLocaleString("pt-BR", {
+      {valor.toLocaleString(tag, {
         minimumFractionDigits: casas,
         maximumFractionDigits: casas,
       })}
@@ -159,6 +161,7 @@ function Percentual({
    */
   titulo?: string;
 }) {
+  const tag = useTagDeIdioma();
   if (valor === null)
     return (
       <span className="text-muted-foreground" title={titulo}>
@@ -167,7 +170,7 @@ function Percentual({
     );
   return (
     <>
-      {valor.toLocaleString("pt-BR", {
+      {valor.toLocaleString(tag, {
         minimumFractionDigits: casas,
         maximumFractionDigits: casas,
       })}
@@ -261,18 +264,13 @@ export function TabelaDeCampanhas({ linhas, moeda, avisos }: Props) {
    */
   const ressalvaDoConnectRate = avisos?.length ? avisos.join(" ") : undefined;
 
-  const dinheiro = (valor: number | null, casas = 2) => {
+  const dinheiro = (valor: number | null) => {
     if (valor === null) return <span className="text-muted-foreground">{TRACO}</span>;
-    return (
-      <>
-        {valor.toLocaleString("pt-BR", {
-          style: "currency",
-          currency: moeda,
-          minimumFractionDigits: casas,
-          maximumFractionDigits: casas,
-        })}
-      </>
-    );
+    // A plataforma manda o valor inteiro (4321.5). formatCents lê as unidades
+    // menores da moeda, então a conta devolve a mesma escala — e guarani e
+    // iene, sem centavos, não saem cem vezes maiores. O formato é o da moeda,
+    // não o do idioma do painel.
+    return <>{formatCents(Math.round(valor * 10 ** casasDaMoeda(moeda)), moeda)}</>;
   };
 
   const estado = (valor: string | null) => {
