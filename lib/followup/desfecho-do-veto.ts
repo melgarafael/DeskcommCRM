@@ -118,6 +118,38 @@ export function decidirDesfechoDoVeto(input: {
 }
 
 /**
+ * #7495 — Dono humano sem silêncio, só para o envio fixo do follow-up.
+ *
+ * `isLeadInHandoff` permanece lendo apenas `force_human` + `bot_silenced_until`
+ * (contrato espelhado em `lib/inbox/comando-da-conversa.ts` e guardado pelo
+ * teste de espelho). No follow-up, porém, o cron veta `conversa_de_humano` via
+ * `decidirElegibilidade`; `sendFixedOutbound` consulta esta função para chegar
+ * ao mesmo desfecho sem alterar o gate do motor moderno.
+ */
+export async function conversaDeHumanoNoFollowup(
+  pool: pg.Pool,
+  tenantId: string,
+  leadId: string,
+  opcoes: { conversationId?: string | null } = {},
+): Promise<boolean> {
+  const conversationId = opcoes.conversationId ?? null;
+  const escopo = conversationId === null ? "" : "and v.id = $3";
+  const { rows } = await pool.query<{ conversa_de_humano: boolean }>(
+    `select exists (
+       select 1 from conversations v
+        where v.organization_id = $1
+          and v.contact_id = $2
+          and v.status not in (${STATUS_TERMINAIS_EM_SQL})
+          and v.assignee_kind = 'user'
+          and coalesce((v.metadata->>'${CHAVE_DA_IA_COM_DONO}')::boolean, false) is not true
+          ${escopo}
+     ) as conversa_de_humano`,
+    escopo === "" ? [tenantId, leadId] : [tenantId, leadId, conversationId],
+  );
+  return rows[0]?.conversa_de_humano === true;
+}
+
+/**
  * Leitura via pool `pg` no worker (`sendFixedOutbound`), espelhando `desfechoDoVeto`
  * de `enviar-texto-fixo.ts` sobre a mesma regra pura `decidirDesfechoDoVeto`.
  */
