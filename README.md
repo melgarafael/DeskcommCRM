@@ -1114,10 +1114,8 @@ Este é um projeto **self-host**: cada pessoa roda o CRM na **própria infraestr
   **Configurações › Recados** (tudo, ou só um dos tipos). Com tudo desligado, o sistema não
   busca mais nada. Quem administra o servidor também pode desligar pelo `.env`
   (`RECADOS_GERAL=desligado`), e aí a tela não consegue religar.
-  **Nesta versão o canal vem sem chave, e por isso não busca nem mostra nada** — nem faixa,
-  nem ícone, nem a tela de Recados. Ele acorda numa versão futura que traga a chave. Para
-  conferir, a lista de chaves embutidas está vazia:
-  `grep -n "CHAVES_EMBUTIDAS:" lib/recados/chaves.ts`. Uma chave posta em
+  As chaves que conferem a assinatura vêm dentro do sistema:
+  `grep -n -A3 "CHAVES_EMBUTIDAS:" lib/recados/chaves.ts`. Uma chave posta em
   `RECADOS_CHAVE_PUBLICA` no `.env` substitui as embutidas (existe para teste e para um fork
   com canal próprio, junto de `RECADOS_ORIGEM`).
 

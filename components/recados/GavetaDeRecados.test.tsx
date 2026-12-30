@@ -229,6 +229,18 @@ describe("a lista, em cada situação", () => {
     },
   );
 
+  it("falha sem nenhuma busca confirmada: não fala de uma busca que deu certo", async () => {
+    await montar(comSituacao("indisponivel"), { tipo: "lista" });
+    expect(await screen.findByText(/^A última busca falhou\./)).toBeInTheDocument();
+    expect(screen.queryByText(/veio da última busca que deu certo/)).toBeNull();
+  });
+
+  it("falha depois de uma busca confirmada: diz de onde vem o que está abaixo", async () => {
+    const estado = { ...situacaoDeTeste("indisponivel", "2026-12-21T14:32:00.000Z"), ultima_confirmacao: "2026-12-21T08:00:00.000Z" };
+    await montar(painelDeTeste({ estado, recados: [aviso("a1", { visto: true })] }), { tipo: "lista" });
+    expect(await screen.findByText(/veio da última busca que deu certo\.$/)).toBeInTheDocument();
+  });
+
   it("atualize para receber: leva à tela de atualização deste sistema", async () => {
     await montar(comSituacao("atualize"), { tipo: "lista" });
     expect(await screen.findByText("Atualize o sistema para voltar a receber recados.")).toBeInTheDocument();

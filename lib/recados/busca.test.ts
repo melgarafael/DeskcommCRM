@@ -31,9 +31,17 @@ const h = vi.hoisted(() => ({
     APP_ACCENT_HEX: "",
   },
   auditorias: [] as Array<{ action: string; metadata?: Record<string, unknown> }>,
+  /** A lista embutida esvaziada, como num fork que não quer canal nenhum. */
+  semChaveNenhuma: false,
 }));
 
 vi.mock("@/lib/env", () => ({ env: h.env }));
+// A lista embutida tem as chaves do mantenedor; "nenhuma chave" só existe se ligada aqui.
+vi.mock("./chaves", async (original) => {
+  const real = await original<typeof Chaves>();
+  const emVigor = () => (h.semChaveNenhuma ? [] : real.chavesEmVigor());
+  return { ...real, chavesEmVigor: emVigor, canalAtivo: () => emVigor().length > 0 };
+});
 vi.mock("@/lib/audit", () => ({
   audit: async (entrada: { action: string; metadata?: Record<string, unknown> }) => {
     h.auditorias.push(entrada);
@@ -82,6 +90,7 @@ vi.mock("@/lib/instalacao/config", () => {
 import { DEFAULT_APP_NAME, enderecoDoPedidoDeEstrela } from "@/lib/branding";
 
 import { alterarPreferencias, marcarRecados, registrarEventoDaEstreia, registrarEventoDaFaixa } from "./acoes";
+import type * as Chaves from "./chaves";
 import { ORIGEM_DOS_RECADOS, esquecerRecados } from "./busca";
 import { TELA_DE_ATUALIZACAO } from "./destinos";
 import { lerPainelDosRecados, recadosNoCabecalho } from "./painel";
@@ -143,6 +152,7 @@ beforeEach(() => {
   h.env.RECADOS_OPORTUNIDADES = "";
   h.env.RECADOS_ORIGEM = "";
   h.env.RECADOS_CHAVE_PUBLICA = SPKI;
+  h.semChaveNenhuma = false;
   h.auditorias.length = 0;
   respostas = [json(envelope(PADRAO))];
   fetchEspiao.mockClear();
@@ -159,6 +169,7 @@ const dono = { is_platform_admin: true, platform_admin_scope: "full", support: n
 describe("canal dormente (nenhuma chave pública)", () => {
   it("nenhuma faixa de estreia, nenhum ícone, ninguém vê, ZERO pedido de rede", async () => {
     h.env.RECADOS_CHAVE_PUBLICA = "";
+    h.semChaveNenhuma = true;
     liberar();
     expect(podeVerRecados(dono)).toBe(false);
     expect(await recadosNoCabecalho(dono)).toBe(false);

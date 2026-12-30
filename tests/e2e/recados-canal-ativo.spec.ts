@@ -3,10 +3,12 @@
  *
  * ═══ FORA DO CI, E POR QUÊ ═══
  *
- * Nesta versão o canal é dormente: `CHAVES_EMBUTIDAS` (`lib/recados/chaves.ts`)
- * é vazia, e o servidor do job `e2e` nasce sem chave. O canal só acorda quando
- * o servidor NASCE com uma chave pública de teste e uma origem local — e isso é
- * do ambiente do `next start`, que uma spec não tem como mudar. Sem as três
+ * A suíte do CI roda com o canal desligado (`RECADOS_GERAL=desligado`, gravado
+ * por `scripts/gerar-env-e2e.sh`): ligado, ele poria a faixa de estreia em toda
+ * tela do dono. E esta spec precisa assinar os arquivos que publica, o que pede
+ * um servidor que NASCEU com uma chave pública de teste e uma origem local — a
+ * chave do `.env` substitui as embutidas (`lib/recados/chaves.ts`). Isso é do
+ * ambiente do `next start`, que uma spec não tem como mudar. Sem as três
  * variáveis abaixo o arquivo inteiro PULA, dizendo quais faltam.
  *
  * ═══ RECEITA ═══
@@ -20,8 +22,8 @@
  *        fs.writeFileSync("/tmp/recados-teste.pem", privateKey.export({ type: "pkcs8", format: "pem" }), { mode: 0o600 });
  *        console.log(publicKey.export({ type: "spki", format: "der" }).toString("base64"));'
  *
- * 2. Acrescente ao `.env.e2e` (o `playwright.config.ts` o publica para a spec, e
- *    o servidor o lê ao nascer):
+ * 2. No `.env.e2e` (o `playwright.config.ts` o publica para a spec, e o servidor
+ *    o lê ao nascer), APAGUE a linha `RECADOS_GERAL=desligado` e acrescente:
  *
  *      RECADOS_CHAVE_PUBLICA=<a linha impressa no passo 1>
  *      RECADOS_ORIGEM=http://127.0.0.1:55190/v1/publicado.json
@@ -34,7 +36,8 @@
  *
  *      pnpm exec playwright test recados-canal-ativo
  *
- * 4. Ao terminar, tire as três linhas do `.env.e2e` e apague a chave privada.
+ * 4. Ao terminar, tire as três linhas do `.env.e2e`, devolva `RECADOS_GERAL=desligado`
+ *    e apague a chave privada.
  *
  * ═══ COMO A SPEC TROCA O ARQUIVO SEM REINICIAR O SERVIDOR ═══
  *
@@ -81,6 +84,10 @@ const FALTAM = [
   .filter(([, valor]) => valor === "")
   .map(([nome]) => nome);
 
+test.skip(
+  (process.env.RECADOS_GERAL ?? "").trim() === "desligado",
+  "RECADOS_GERAL=desligado está no ambiente: este servidor nasceu com o canal desligado. Apague a linha do `.env.e2e` e suba o app de novo (receita no cabeçalho).",
+);
 test.skip(
   FALTAM.length > 0,
   `Canal de recados ativo: falta ${FALTAM.join(", ")} no ambiente. O servidor precisa NASCER com a chave de teste e a origem local — a receita está no cabeçalho desta spec.`,
