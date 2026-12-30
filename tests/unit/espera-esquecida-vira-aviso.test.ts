@@ -88,6 +88,13 @@ function clientDuble(
           chamadas.push({ tabela, op: "insert", filtros: {}, valores: v });
           return Promise.resolve({ data: null, error: null });
         },
+        // A varredura dos envios sem desfecho é a única que usa `is`; aqui ela vem
+        // vazia. Quem a mede é `tests/invariants/envio-sem-resposta-do-canal.test.ts`.
+        is() {
+          const vazia: Record<string, unknown> = { limit: async () => ({ data: [], error: null }) };
+          for (const m of ["is", "lt", "gte", "order"]) vazia[m] = () => vazia;
+          return vazia;
+        },
         eq(col: string, val: unknown) {
           filtros[`eq:${col}`] = val;
           return cadeia;

@@ -17,6 +17,8 @@ import type { HandlerCtx } from "@/lib/api/handlers/types";
 import { ApiError } from "@/lib/api/types";
 import { fail, ok } from "@/lib/api/wrappers";
 import { roleAtLeast } from "@/lib/auth/types";
+import { comResultadoIncerto } from "@/lib/channels/falha-de-envio";
+import { identidadeDoEnvioComChave } from "@/lib/messaging/identidade-do-envio";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { podeAbrirConversa } from "@/lib/inbox/conversa-ao-alcance";
 import { assumirConversaAposEnvio } from "@/lib/inbox/assumir-conversa-apos-envio";
@@ -505,6 +507,14 @@ export async function POST(req: NextRequest): Promise<Response> {
         // Só chega aqui com o escopo e o membership já validados acima; o
         // handler recusa se `on_behalf_of_user_id` vier sem este ctx (#1613).
         ...(onBehalf ? { onBehalfOf: onBehalf } : {}),
+        // A retentativa com a mesma chave encontra a linha da primeira, mesmo
+        // que a primeira tenha caído no meio: nunca um segundo envio.
+        ...(await identidadeDoEnvioComChave(createAdminClient(), {
+          organizationId,
+          endpoint: ENDPOINT,
+          chave,
+          corpo: entrada,
+        })),
         ...(ehInstitucional ? { dispatchMode: MODO_DE_ENVIO_INSTITUCIONAL } : {}),
       },
       input,
@@ -587,7 +597,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     // 201, e não `desfecho.status`: o efeito desta rota termina sempre em 201
     // (a mensagem aceita) e é esse número que o recibo guarda — o replay
     // responde 201 também, que é a MESMA resposta da primeira chamada.
-    return ok(desfecho.resposta, { status: 201, requestId });
+    return ok(comResultadoIncerto(desfecho.resposta), { status: 201, requestId });
   } catch (err) {
     if (err instanceof ApiError) {
       const retryAfter = (err.details as { retry_after_seconds?: number } | undefined)

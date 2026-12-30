@@ -42,7 +42,7 @@ import { telefoneWhatsappSchema } from "@/lib/schemas/contacts";
 import { mediaMimeSchema, sendMessageSchema } from "@/lib/schemas/messaging";
 import { depsDoRitmo, registrarEnvioPorToken, segurarEnvioPorToken } from "@/lib/messaging/ritmo-do-envio-por-token";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { enviarComChave } from "../idempotencia-da-ferramenta";
+import { avisoDeEnvioIncerto, enviarComChave } from "../idempotencia-da-ferramenta";
 import type { McpToolDefinition } from "../types";
 
 const ENDPOINT_TAG = "mcp:crm_start_conversation_and_send";
@@ -146,7 +146,7 @@ export const crmStartConversationAndSend: McpToolDefinition<typeof inputShape> =
       ctx,
       endpoint: ENDPOINT_TAG,
       argumentos: input,
-      executar: async () => {
+      executar: async (identidade) => {
         // Freio anti-ban do número (#1491): aplicar ANTES de criar ou reabrir a
         // conversa. Se o freio segurar o envio por teto diário ou espaçamento,
         // recusa com 429 sem deixar uma conversa vazia pendente no CRM.
@@ -180,6 +180,7 @@ export const crmStartConversationAndSend: McpToolDefinition<typeof inputShape> =
             organization_id: ctx.organizationId,
             actor: ctx.actor,
             requestId: ctx.requestId,
+            ...identidade,
           },
           parsed,
         );
@@ -192,6 +193,7 @@ export const crmStartConversationAndSend: McpToolDefinition<typeof inputShape> =
           status: message.status,
           external_id: message.external_id,
           sent_at: message.sent_at,
+          ...avisoDeEnvioIncerto(message),
         };
       },
     });

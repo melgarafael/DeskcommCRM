@@ -1,6 +1,12 @@
 import { ApiError } from "@/lib/api/types";
 import { OrgNaoOperanteError } from "@/lib/organizacao/operante";
-import { CHAVE_DA_FALHA_DE_ENVIO, falhaPermanenteNaMensagem } from "@/lib/channels/falha-de-envio";
+import {
+  CHAVE_DA_FALHA_DE_ENVIO,
+  CODIGO_DO_ENVIO_INCERTO,
+  falhaPermanenteNaMensagem,
+  mensagemIncerta,
+} from "@/lib/channels/falha-de-envio";
+import { FRASES_DE_FALHA } from "@/lib/channels/frases-de-falha";
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Queryable } from "../../queue/queue";
@@ -23,10 +29,16 @@ export type SendOutcome =
        * re-tenta, como sempre.
        */
       permanente: boolean;
+      /**
+       * Não se sabe se a mensagem saiu. Vem sempre com `permanente: true` — para
+       * quem re-tenta é o mesmo desfecho (não repetir) —, e quem fala com a
+       * pessoa usa isto para não dizer "recusada".
+       */
+      incerto?: true;
     }
   | { kind: "blocked"; idempotencyKey: string };
 /** A linha de `messages` que o ledger lê: o status e — só na `failed` — a natureza da recusa. */
-export type MensagemDoLedger = { id: string; status: string; metadata?: unknown };
+export type MensagemDoLedger = { id: string; status: string; error_code?: string | null; metadata?: unknown };
 /**
  * A intenção de uma MENSAGEM FÍSICA no ledger.
  *
@@ -66,7 +78,8 @@ export type Row = {
 export interface LedgerStore {
   create(input: Intent, hash: string): Promise<string>;
   find(input: Intent): Promise<Row | null>;
-  rotate(input: Intent, hash: string): Promise<string>;
+  /** `anterior` é a chave que o chamador leu: só quem ainda a encontra gira. */
+  rotate(input: Intent, hash: string, anterior: string): Promise<string>;
   /** Pela PK primeiro: o envio grava `messages.id = chave` (`internalMessageId`). O
    * `metadata->>'idempotency_key'` não tem índice e só alcança linha gravada antes
    * dessa convenção, então fica de reserva para quando a PK não acha. */
@@ -106,7 +119,8 @@ type ResolucaoDeChave =
   | { kind: "key"; key: string; row: Row | null }
   | { kind: "already_sent"; key: string; crmMessageId: string | null }
   | { kind: "blocked"; key: string }
-  | { kind: "failed_permanent"; key: string; crmMessageId: string | null };
+  | { kind: "failed_permanent"; key: string; crmMessageId: string | null }
+  | { kind: "failed_uncertain"; key: string; crmMessageId: string | null };
 
 export async function resolverChaveDoLedger(
   store: LedgerStore,
@@ -125,16 +139,29 @@ export async function resolverChaveDoLedger(
       return { kind: "already_sent", key: prior.id, crmMessageId: prior.crm_message_id };
     if (prior.status === "vetoed") return { kind: "blocked", key: prior.id };
     if (prior.status === "failed") {
+      const anterior = await store.message(input.tenantId, prior.crm_message_id ?? prior.id);
+      // A dúvida se resolveu DEPOIS do turno: o eco do canal provou que a
+      // mensagem saiu. O livro acompanha a linha, e nada é mandado de novo.
+      if (anterior && ["sent", "delivered", "read"].includes(anterior.status)) {
+        await store.update(input.tenantId, prior.id, "accepted", anterior.id, null);
+        return { kind: "already_sent", key: prior.id, crmMessageId: anterior.id };
+      }
+      // Pode ter saído. Aqui o corpo NÃO importa: `(job, seq)` é a mesma
+      // operação, e o turno re-rodado que reescreveu a frase entregaria ao
+      // cliente a segunda resposta para a mesma pergunta.
+      if (anterior && mensagemIncerta(anterior))
+        return { kind: "failed_uncertain", key: prior.id, crmMessageId: anterior.id };
       // A MESMA intenção, com o MESMO corpo, já foi recusada em definitivo pelo
       // canal: mandar de novo só deixaria outro balão vermelho na conversa. O
       // desfecho é o que já se sabe — nada sai. Corpo diferente é pedido novo
       // (o turno re-rodado escreveu outra coisa) e segue rotacionando.
-      if (prior.body_hash === hash) {
-        const recusada = await store.message(input.tenantId, prior.crm_message_id ?? prior.id);
-        if (recusada?.status === "failed" && falhaPermanenteNaMensagem(recusada.metadata))
-          return { kind: "failed_permanent", key: prior.id, crmMessageId: recusada.id };
-      }
-      return { kind: "key", key: await store.rotate(input, hash), row: null };
+      if (
+        prior.body_hash === hash &&
+        anterior?.status === "failed" &&
+        falhaPermanenteNaMensagem(anterior.metadata)
+      )
+        return { kind: "failed_permanent", key: prior.id, crmMessageId: anterior.id };
+      return { kind: "key", key: await store.rotate(input, hash, prior.id), row: null };
     }
     return { kind: "key", key: prior.id, row: prior };
   }
@@ -155,6 +182,14 @@ export async function sendWithLedger(
   if (resolucao.kind === "blocked") return { kind: "blocked", idempotencyKey: resolucao.key };
   if (resolucao.kind === "failed_permanent")
     return { kind: "failed", idempotencyKey: resolucao.key, crmMessageId: resolucao.crmMessageId, permanente: true };
+  if (resolucao.kind === "failed_uncertain")
+    return {
+      kind: "failed",
+      idempotencyKey: resolucao.key,
+      crmMessageId: resolucao.crmMessageId,
+      permanente: true,
+      incerto: true,
+    };
   const key = resolucao.key;
   // Chave saída de `create` ou `rotate` é um uuid que acabou de nascer (`row`
   // null): nenhuma mensagem pode carregá-la ainda. Procurar seria uma leitura
@@ -182,7 +217,8 @@ export async function sendWithLedger(
     : message.status === "failed"
       ? "failed"
       : "queued";
-  const permanente = status === "failed" && falhaPermanenteNaMensagem(message.metadata);
+  const incerto = mensagemIncerta(message);
+  const permanente = status === "failed" && (incerto || falhaPermanenteNaMensagem(message.metadata));
   await store.update(
     input.tenantId,
     key,
@@ -190,12 +226,21 @@ export async function sendWithLedger(
     message.id,
     status !== "failed"
       ? null
-      : permanente
-        ? "canal recusou a mensagem em definitivo — não re-tentar o mesmo conteúdo"
-        : "handler marcou a mensagem como failed",
+      : incerto
+        ? CODIGO_DO_ENVIO_INCERTO
+        : permanente
+          ? "canal recusou a mensagem em definitivo — não re-tentar o mesmo conteúdo"
+          : "handler marcou a mensagem como failed",
   );
   if (status === "accepted") return { kind: "sent", idempotencyKey: key, crmMessageId: message.id };
-  if (status === "failed") return { kind: "failed", idempotencyKey: key, crmMessageId: message.id, permanente };
+  if (status === "failed")
+    return {
+      kind: "failed",
+      idempotencyKey: key,
+      crmMessageId: message.id,
+      permanente,
+      ...(incerto ? { incerto: true as const } : {}),
+    };
   return { kind: "queued", idempotencyKey: key, crmMessageId: message.id };
 }
 /** Reconcilia um recibo já existente sem criar intenção nem chamar o canal.
@@ -233,15 +278,18 @@ export function pgSendLedger(db: Queryable): LedgerStore {
       );
       return rows[0] ?? null;
     },
-    async rotate(i, hash) {
+    async rotate(i, hash, anterior) {
+      // `id=$5` é o CLAIM: dois trabalhadores que leram a mesma falha não giram
+      // os dois — o segundo não acha mais a chave e não manda nada.
+      //
       // `media_storage_path=null` É PARTE DA ROTAÇÃO, não um extra: rotate()
       // é uma tentativa lógica NOVA (a anterior falhou), e o áudio que a
       // tentativa anterior sintetizou — se houver — pode não corresponder ao
       // texto desta. Herdar o path antigo serviria o ÁUDIO ERRADO para a
       // mensagem nova, calado.
       const { rows } = await db.query<{ id: string }>(
-        "update send_ledger set id=gen_random_uuid(),status='requested',body_hash=$4,crm_message_id=null,last_error=null,media_storage_path=null,updated_at=now() where organization_id=$1 and job_id=$2 and seq=$3 returning id",
-        [i.tenantId, i.jobId, i.seq, hash],
+        "update send_ledger set id=gen_random_uuid(),status='requested',body_hash=$4,crm_message_id=null,last_error=null,media_storage_path=null,updated_at=now() where organization_id=$1 and job_id=$2 and seq=$3 and id=$5 returning id",
+        [i.tenantId, i.jobId, i.seq, hash, anterior],
       );
       if (!rows[0]) throw new Error("send_ledger_rotation_missing");
       return rows[0].id;
@@ -250,12 +298,12 @@ export function pgSendLedger(db: Queryable): LedgerStore {
       // Só a chave da natureza da recusa sai do `metadata` — o resto (PII de
       // contato compartilhado, botões) não tem por que atravessar o ledger.
       const { rows } = await db.query<MensagemDoLedger>(
-        "select id,status,jsonb_build_object($3::text, metadata->($3::text)) as metadata from messages where organization_id=$1 and id=$2",
+        "select id,status,error_code,jsonb_build_object($3::text, metadata->($3::text)) as metadata from messages where organization_id=$1 and id=$2",
         [org, key, CHAVE_DA_FALHA_DE_ENVIO],
       );
       if (rows[0]) return rows[0];
       const legado = await db.query<MensagemDoLedger>(
-        "select id,status,jsonb_build_object($3::text, metadata->($3::text)) as metadata from messages where organization_id=$1 and metadata->>'idempotency_key'=$2 limit 1",
+        "select id,status,error_code,jsonb_build_object($3::text, metadata->($3::text)) as metadata from messages where organization_id=$1 and metadata->>'idempotency_key'=$2 limit 1",
         [org, key, CHAVE_DA_FALHA_DE_ENVIO],
       );
       return legado.rows[0] ?? null;
@@ -281,6 +329,7 @@ function comNatureza(linha: Record<string, unknown>): MensagemDoLedger {
   return {
     id: String(linha.id),
     status: String(linha.status),
+    error_code: (linha.error_code as string | null | undefined) ?? null,
     metadata: { [CHAVE_DA_FALHA_DE_ENVIO]: linha[CHAVE_DA_FALHA_DE_ENVIO] ?? null },
   };
 }
@@ -314,7 +363,7 @@ export function supabaseSendLedger(db: SupabaseClient): LedgerStore {
       if (error) throw error;
       return data as Row | null;
     },
-    async rotate(i, hash) {
+    async rotate(i, hash, anterior) {
       // Ver o comentário irmão em `pgSendLedger.rotate`: path antigo não pode
       // sobreviver a uma tentativa lógica nova.
       const { data, error } = await db
@@ -331,6 +380,7 @@ export function supabaseSendLedger(db: SupabaseClient): LedgerStore {
         .eq("organization_id", i.tenantId)
         .eq("job_id", i.jobId)
         .eq("seq", i.seq)
+        .eq("id", anterior)
         .select("id")
         .single();
       if (error) throw error;
@@ -341,7 +391,7 @@ export function supabaseSendLedger(db: SupabaseClient): LedgerStore {
       // recebe o mesmo formato do caminho `pg`.
       const porId = await db
         .from("messages")
-        .select(`id,status,${CHAVE_DA_FALHA_DE_ENVIO}:metadata->${CHAVE_DA_FALHA_DE_ENVIO}`)
+        .select(`id,status,error_code,${CHAVE_DA_FALHA_DE_ENVIO}:metadata->${CHAVE_DA_FALHA_DE_ENVIO}`)
         .eq("organization_id", org)
         .eq("id", key)
         .maybeSingle();
@@ -349,7 +399,7 @@ export function supabaseSendLedger(db: SupabaseClient): LedgerStore {
       if (porId.data) return comNatureza(porId.data as unknown as Record<string, unknown>);
       const { data, error } = await db
         .from("messages")
-        .select(`id,status,${CHAVE_DA_FALHA_DE_ENVIO}:metadata->${CHAVE_DA_FALHA_DE_ENVIO}`)
+        .select(`id,status,error_code,${CHAVE_DA_FALHA_DE_ENVIO}:metadata->${CHAVE_DA_FALHA_DE_ENVIO}`)
         .eq("organization_id", org)
         .eq("metadata->>idempotency_key", key)
         .limit(1)
@@ -414,6 +464,9 @@ export const MOTIVO_DO_VETO_DA_TRAVA_DE_REPETICAO =
 export const MOTIVO_DA_JANELA_DE_24H_FECHADA =
   "A janela de 24 horas deste canal estava fechada: fora dela só um modelo aprovado pode sair. A mensagem não foi enviada. Use um modelo aprovado neste passo.";
 
+/** O canal não confirmou o envio do passo: a mesma frase que a bolha da conversa mostra. */
+export const MOTIVO_DO_ENVIO_INCERTO = FRASES_DE_FALHA[CODIGO_DO_ENVIO_INCERTO]!;
+
 /** O motivo de sempre, para toda causa de não-envio sem motivo próprio. */
 export const MOTIVO_DO_PASSO_SEM_ENVIO =
   "O assistente concluiu este passo sem enviar uma mensagem. Revise o próximo passo.";
@@ -473,8 +526,8 @@ export async function resultadoDoEnvioDoFollowup(
   org: string,
   job: string,
 ): Promise<{ kind: "sent" } | { kind: "skipped"; reason: string }> {
-  const { rows } = await db.query<{ status: string }>(
-    "select status from send_ledger where organization_id=$1 and job_id=$2",
+  const { rows } = await db.query<{ status: string; last_error?: string | null }>(
+    "select status, last_error from send_ledger where organization_id=$1 and job_id=$2",
     [org, job],
   );
   if (!rows.length) {
@@ -488,6 +541,10 @@ export async function resultadoDoEnvioDoFollowup(
   }
   if (rows.every((row) => row.status === "vetoed"))
     return { kind: "skipped", reason: "O envio foi recusado pelas regras do atendimento." };
+  // A mensagem pode ter saído: o passo termina com o motivo à vista, em vez de
+  // re-rodar o turno para esbarrar na mesma dúvida.
+  if (rows.some((row) => row.status === "failed" && row.last_error === CODIGO_DO_ENVIO_INCERTO))
+    return { kind: "skipped", reason: MOTIVO_DO_ENVIO_INCERTO };
   if (rows.some((row) => row.status !== "accepted")) throw new Error("followup_message_not_sent");
   return { kind: "sent" };
 }

@@ -20,7 +20,7 @@ import { credenciaisSupabaseDeTeste } from "../../scripts/lib/env-de-teste";
  *        reenvia a mensagem do atendente sozinho quando o número volta); o
  *        botão continua lá, e como nada saiu a bolha mantém o lugar no fio;
  *   C-3  no caso em que a mensagem pode ter chegado, o toque abre a confirmação;
- *        "Cancelar" mantém "Falhou" e "Enviar de novo" reenvia;
+ *        a bolha diz "Sem confirmação" (e não "Falhou"), "Cancelar" não muda isso e "Enviar de novo" reenvia;
  *   C-4  mensagem da IA que falhou mostra o motivo e não tem botão.
  *
  * ─── De onde vem cada falha, e o que é feito à mão ───────────────────────────
@@ -273,7 +273,9 @@ test.describe("reenvio pelo celular", () => {
     await page.screenshot({ path: path.join(EVIDENCE, "c3-confirmacao.png") });
     await aviso.getByRole("button", { name: "Cancelar" }).tap();
     await expect(aviso).toHaveCount(0);
-    await expect(b.getByText("Falhou")).toBeVisible();
+    // Pode ter chegado: a bolha não afirma a falha.
+    await expect(b.getByText("Sem confirmação")).toBeVisible();
+    await expect(b.getByText("Falhou")).toHaveCount(0);
 
     await tentarDeNovo(b).tap();
     await page.getByRole("alertdialog").getByRole("button", { name: "Enviar de novo" }).tap();
