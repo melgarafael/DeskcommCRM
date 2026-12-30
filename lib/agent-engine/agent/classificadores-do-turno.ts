@@ -36,11 +36,17 @@ export interface EntradaDosClassificadores {
 export function classificadoresDoTurno(e: EntradaDosClassificadores): {
   estagio: boolean;
   manipulacao: boolean;
+  semProposito: boolean;
 } {
   const mensagemNova = e.jobKind === null || e.jobKind === 'inbound_turn';
+  // Mensagem vazia não tem o que classificar: era uma chamada paga sobre "".
+  const temTexto = e.ultimaMensagemDoCliente.trim() !== '';
   return {
     estagio: e.estagioLigado && mensagemNova && e.temQuemConfirmeOEstagio,
-    // Mensagem vazia não tem o que classificar: era uma chamada paga sobre "".
-    manipulacao: e.manipulacaoLigada && mensagemNova && e.ultimaMensagemDoCliente.trim() !== '',
+    manipulacao: e.manipulacaoLigada && mensagemNova && temTexto,
+    // Conversa sem propósito: roda SEMPRE que há mensagem nova com texto — não
+    // depende de camada da organização (é trava de custo do atendimento, como o
+    // teto de respostas, e custa centésimos de centavo pelo tier econômico).
+    semProposito: mensagemNova && temTexto,
   };
 }

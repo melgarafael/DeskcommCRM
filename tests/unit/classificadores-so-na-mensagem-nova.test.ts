@@ -34,16 +34,28 @@ const base = {
 
 describe("classificadoresDoTurno", () => {
   it("turno da mensagem nova: os dois rodam", () => {
-    expect(classificadoresDoTurno(base)).toEqual({ estagio: true, manipulacao: true });
+    expect(classificadoresDoTurno(base)).toEqual({
+      estagio: true,
+      manipulacao: true,
+      semProposito: true,
+    });
   });
 
   it("a prévia (sem job) simula mensagem nova e classifica", () => {
-    expect(classificadoresDoTurno({ ...base, jobKind: null })).toEqual({ estagio: true, manipulacao: true });
+    expect(classificadoresDoTurno({ ...base, jobKind: null })).toEqual({
+      estagio: true,
+      manipulacao: true,
+      semProposito: true,
+    });
   });
 
   it("follow-up e resposta de caso não reclassificam a mensagem que o turno dela já classificou", () => {
     for (const jobKind of ["followup_turn", "case_reply_turn"]) {
-      expect(classificadoresDoTurno({ ...base, jobKind }), jobKind).toEqual({ estagio: false, manipulacao: false });
+      expect(classificadoresDoTurno({ ...base, jobKind }), jobKind).toEqual({
+        estagio: false,
+        manipulacao: false,
+        semProposito: false,
+      });
     }
   });
 
@@ -51,6 +63,7 @@ describe("classificadoresDoTurno", () => {
     expect(classificadoresDoTurno({ ...base, temQuemConfirmeOEstagio: false })).toEqual({
       estagio: false,
       manipulacao: true,
+      semProposito: true,
     });
   });
 
@@ -62,19 +75,27 @@ describe("classificadoresDoTurno", () => {
     expect(classificadoresDoTurno({ ...base, estagioLigado: false, manipulacaoLigada: false })).toEqual({
       estagio: false,
       manipulacao: false,
+      // A conversa sem propósito não depende de camada/knob: é trava de custo do
+      // atendimento, como o teto de respostas, e roda sempre que há mensagem nova.
+      semProposito: true,
     });
+  });
+
+  it("mensagem vazia também não vai ao classificador de conversa sem propósito", () => {
+    expect(classificadoresDoTurno({ ...base, ultimaMensagemDoCliente: "   " }).semProposito).toBe(false);
   });
 });
 
 describe("a fiação no turno", () => {
   const fonte = readFileSync(join(process.cwd(), "lib/agent-engine/agent/inbound-turn.ts"), "utf8");
-  const inicio = fonte.indexOf("const [stageResultado, jailbreakVerdict, manipulacaoDoJev] = await Promise.all([");
-  const array = fonte.slice(inicio, fonte.indexOf("perguntaAoJev,\n    ])", inicio));
+  const inicio = fonte.indexOf("const [stageResultado, jailbreakVerdict, manipulacaoDoJev, semPropositoVerdict] = await Promise.all([");
+  const array = fonte.slice(inicio, fonte.indexOf("\n    ]).catch(async", inicio));
 
   it("o Promise.all dos classificadores existe onde este teste procura", () => {
     expect(inicio).toBeGreaterThan(-1);
     expect(array).toContain("classifyStage(");
     expect(array).toContain("classifyJailbreak(");
+    expect(array).toContain("classifySemProposito(");
   });
 
   it("cada classificador é condicionado pela decisão de `classificadoresDoTurno`", () => {
@@ -82,6 +103,11 @@ describe("a fiação no turno", () => {
     const antesDaManipulacao = array.slice(array.indexOf("Promise.resolve(null),"), array.indexOf("classifyJailbreak("));
     expect(antesDoEstagio).toMatch(/vaiClassificar\.estagio\s*\?\s*$/);
     expect(antesDaManipulacao).toMatch(/vaiClassificar\.manipulacao\s*\?\s*$/);
+    const antesDoSemProposito = array.slice(
+      array.lastIndexOf("Promise.resolve(null),", array.indexOf("classifySemProposito(")),
+      array.indexOf("classifySemProposito("),
+    );
+    expect(antesDoSemProposito).toMatch(/vaiClassificar\.semProposito\s*\?\s*$/);
     expect(fonte).toMatch(/const vaiClassificar = classificadoresDoTurno\(\{/);
   });
 

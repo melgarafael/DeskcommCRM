@@ -68,6 +68,11 @@ const NAO_AVALIAVEIS_SEM_TURNO: ReadonlyArray<{ gate: string; porque: string }> 
     porque:
       "depende das mensagens que o outro lado já mandou nesta conversa — o teste do agente não tem interlocutor real",
   },
+  {
+    gate: "sem_proposito",
+    porque:
+      "depende de esta conversa já ter sido marcada como sem intenção real de atendimento — o teste do agente não é uma conversa real",
+  },
   { gate: "limite_da_rede", porque: "depende de quantas mensagens a conversa já recebeu da empresa e de quando o cliente escreveu por último — o teste do agente não é uma conversa real" },
   { gate: "spinning", porque: "depende das últimas mensagens enviadas por este número" },
   { gate: "promise", porque: "depende da tabela de preços e condições da organização" },

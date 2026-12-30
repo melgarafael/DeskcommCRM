@@ -60,6 +60,10 @@ export const PISO_DE_TETO_CENTS = 100;
 export const PURPOSES_ISENTOS = [
   'connection_test',
   'jailbreak_detect',
+  // Guardrail de conversa sem propósito: estouro de orçamento não pode desligar
+  // a trava que encerra o atendimento de quem só brinca — e a chamada custa
+  // centésimos de centavo, como o jailbreak irmão.
+  'sem_proposito_detect',
   'promise_semantic',
 ] as const;
 

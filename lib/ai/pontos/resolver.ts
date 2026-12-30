@@ -355,6 +355,7 @@ function doBinding(
 export const PONTOS_QUE_HERDAM_DO_AGENTE: ReadonlySet<string> = new Set([
   "stage_classifier",
   "jailbreak_detect",
+  "sem_proposito_detect",
   "promise_semantic",
   "compaction",
   "flush",
@@ -403,6 +404,7 @@ export const PONTOS_QUE_HERDAM_DO_AGENTE: ReadonlySet<string> = new Set([
 export const PONTOS_DE_TIER_ECONOMICO: ReadonlySet<string> = new Set([
   "stage_classifier",
   "jailbreak_detect",
+  "sem_proposito_detect",
 ]);
 
 /**

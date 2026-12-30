@@ -557,6 +557,18 @@ export const PONTOS_DE_IA: readonly PontoDeIa[] = [
     },
   },
   {
+    id: "sem_proposito_detect",
+    rotulo: "Encerrar conversa sem intenção real",
+    oQueFaz:
+      "Percebe quando a mensagem é só brincadeira, provocação ou falta de intenção real de atendimento — e, repetindo o sinal, encerra a conversa para a IA parar de gastar respostas com quem não quer nada.",
+    papel: "proteger",
+    exige: {},
+    emissor: "lib/agent-engine/guardrails/sem-proposito/classifier.ts",
+    sintomaDeFalha:
+      "A IA continua respondendo a quem só está brincando ou enrolando, e os créditos de IA da empresa escorrem numa conversa que não leva a lugar nenhum.",
+    registraEm: "llm_calls",
+  },
+  {
     id: "promise_semantic",
     rotulo: "Impedir promessa que não se cumpre",
     oQueFaz:

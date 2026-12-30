@@ -512,7 +512,7 @@ describe("a forma da cadeia", () => {
     const nomes = BEFORE_SEND_GATES.map((g) => g.name);
     expect(nomes.indexOf("factual_claim")).toBe(nomes.indexOf("semantic_promise") + 1);
     expect(nomes.indexOf("factual_claim")).toBeGreaterThan(nomes.indexOf("promise"));
-    expect(BEFORE_SEND_CHAIN_VERSION).toBe(16); // v16 (#4590 item 2): `interlocutor_automatico`; v15 (A21) já na main: `limite_da_rede`
+    expect(BEFORE_SEND_CHAIN_VERSION).toBe(17); // v17: `sem_proposito`; v16 (#4590 item 2): `interlocutor_automatico`; v15 (A21): `limite_da_rede`
   });
 });
 
