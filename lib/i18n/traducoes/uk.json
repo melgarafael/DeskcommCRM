@@ -8199,7 +8199,7 @@
   "Marcar como pessoal": "Позначити як особистий",
   "Marcar como recusada": "Позначити відхиленою",
   "Marcar como sempre humano": "Позначити «завжди людина»",
-  "Marcar comparecimento na agenda (Realizado / Não compareceu) depois do horário, sem abrir a tela (exige também AGIR no CRM e tratar o token como gerente)": "Відзначати явку в розкладі (Відбулося / Не з'явився) після часу зустрічі без відкриття екрана (також потрібні ДІЯТИ в CRM і токен із правами менеджера)",
+  "Marcar comparecimento na agenda (Realizado / Não compareceu) depois do horário, sem abrir a tela (exige também AGIR no CRM e tratar o token como operador ou gerente)": "Відзначати явку в розкладі (Відбулося / Не з'явився) після часу зустрічі без відкриття екрана (також потрібні ДІЯТИ в CRM і токен із правами оператора або менеджера)",
   "Marcar compromisso": "Запланувати зустріч",
   "Marcar consulta ou sessão": "Записати на консультацію чи сеанс",
   "Marcar e remarcar horários na ligação": "Записувати й переносити час під час дзвінка",
