@@ -108,6 +108,8 @@ const numeroSchema = z.object({
 
 export interface NumeroNoServico {
   id: string;
+  /** O ID do número na Meta: diz se conectar troca o número em produção ou só a credencial dele. */
+  phoneNumberId: string | null;
   telefone: string | null;
   nome: string | null;
   /** `false` = o serviço ainda não tem o token do número (ou o suspendeu). */
@@ -118,6 +120,7 @@ export interface NumeroNoServico {
 
 const paraATela = (n: z.infer<typeof numeroSchema>): NumeroNoServico => ({
   id: n.id,
+  phoneNumberId: n.phone_number_id ?? null,
   telefone: n.phone ?? null,
   nome: n.name ?? null,
   pronto: n.token_ready && Boolean(n.waba_id && n.phone_number_id),

@@ -28,10 +28,13 @@ export function ConectarPorServico({
   rotulo,
   urlDeCadastro,
   conectado,
+  phoneNumberIdAtual = null,
 }: {
   rotulo: string;
   urlDeCadastro: string;
   conectado: boolean;
+  /** O número em produção, se há um: conectar outro o substitui, e a pessoa precisa saber antes. */
+  phoneNumberIdAtual?: string | null;
 }) {
   const t = useT();
   const buscar = useNumerosDoServico();
@@ -43,6 +46,10 @@ export function ConectarPorServico({
 
   const numeros = buscar.data?.data.numeros ?? null;
   const prontos = numeros?.filter((n) => n.pronto) ?? [];
+  const escolhido = numeros?.find((n) => n.id === numero);
+  const trocaDeNumero = Boolean(
+    conectado && phoneNumberIdAtual && escolhido && escolhido.phoneNumberId !== phoneNumberIdAtual,
+  );
   const ocupado = buscar.isPending || conectar.isPending;
 
   function trocarChave(valor: string) {
@@ -146,6 +153,11 @@ export function ConectarPorServico({
             ))}
           </NativeSelect>
 
+          {trocaDeNumero ? (
+            <p className="text-sm text-amber-700 dark:text-amber-400" data-testid="aviso-troca-pelo-servico">
+              {t("Este número substitui o que está em produção nesta empresa.")}
+            </p>
+          ) : null}
           {entregaAtual ? (
             <div
               className="flex flex-col items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm"
@@ -168,7 +180,11 @@ export function ConectarPorServico({
                 disabled={ocupado || !numero}
                 data-testid="btn-conectar-pelo-servico"
               >
-                {conectar.isPending ? t("Conectando…") : t("Conectar este número")}
+                {conectar.isPending
+                  ? t("Conectando…")
+                  : trocaDeNumero
+                    ? t("Substituir o número em produção")
+                    : t("Conectar este número")}
               </Button>
             </div>
           )}

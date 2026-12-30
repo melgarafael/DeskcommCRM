@@ -43,7 +43,9 @@ import { TEXTOS_APARENCIA } from "./aparencia";
 import { TEXTOS_ATALHOS_EXTERNOS } from "./atalhos-externos";
 import { TEXTOS_FERRAMENTAS_EXTERNAS } from "./ferramentas-externas";
 import { TEXTOS_PROSPECCAO_ARQUIVO_DA_ABORDAGEM } from "./prospeccao-arquivo-da-abordagem";
+import { TEXTOS_GUIA_DE_INICIO } from "./guia-de-inicio";
 import { TEXTOS_CONTRATACAO } from "./contratacao";
+import { TEXTOS_MODELOS_DO_PLANO } from "./modelos-do-plano";
 import { TEXTOS_INDICACAO } from "./indicacao";
 import { TEXTOS_MCP_AGENTES } from "./mcp-agentes";
 import { TEXTOS_MCP_OAUTH } from "./mcp-oauth";
@@ -54,9 +56,11 @@ import { TEXTOS_JANELA_DO_CHAT } from "./janela-do-chat";
 import { TEXTOS_BUSCA_DE_FERRAMENTAS } from "./busca-de-ferramentas";
 import { TEXTOS_MIDIA_DO_PASSO_DO_FOLLOWUP } from "./midia-do-passo-do-followup";
 import { TEXTOS_VETOS_DA_PREVIA } from "./vetos-da-previa";
+import { TEXTOS_PLANOS_DO_OPERADOR } from "./planos-do-operador";
 import { TEXTOS_ASSISTENTES_CANVAS } from "./assistentes-canvas";
 import { TEXTOS_PAREAMENTO_DE_VOZ } from "./pareamento-de-voz";
 import { TEXTOS_RECADOS } from "./recados";
+import { TEXTOS_PAGAMENTOS } from "./pagamentos";
 
 /** `pt-BR` não aparece: é a chave. Só o que DIFERE precisa de linha. */
 type Traducoes = Record<string, Partial<Record<Exclude<Idioma, "pt-BR">, string>>>;
@@ -236,6 +240,8 @@ export const DICIONARIO: Traducoes = {
   "A conexão pelo Facebook não está configurada nesta instalação. Quem administra cadastra o App ID, o Configuration ID e a chave secreta em Admin › API Oficial (Meta).": { es: "La conexión por Facebook no está configurada en esta instalación. Quien administra registra el App ID, el Configuration ID y la clave secreta en Admin › API Oficial (Meta)." },
   "A Meta não aceitou a conexão:": { es: "Meta no aceptó la conexión:" },
   ...TEXTOS_CONTRATACAO,
+  ...TEXTOS_GUIA_DE_INICIO,
+  ...TEXTOS_MODELOS_DO_PLANO,
   ...TEXTOS_INDICACAO,
   ...TEXTOS_MCP_AGENTES,
   ...TEXTOS_MCP_OAUTH,
@@ -252,7 +258,9 @@ export const DICIONARIO: Traducoes = {
   ...TEXTOS_PAREAMENTO_DE_VOZ,
   // O canal de recados: faixa do topo, ícone, gaveta e Configurações › Recados.
   ...TEXTOS_RECADOS,
+  ...TEXTOS_PAGAMENTOS,
   ...TEXTOS_ASSISTENTES_CANVAS,
+  ...TEXTOS_PLANOS_DO_OPERADOR,
   ...TEXTOS_CADENCIAS_ORIGINAIS,
   ...TEXTOS_CADENCIAS,
   ...TEXTOS_HOTELARIA,
@@ -556,6 +564,7 @@ export const DICIONARIO: Traducoes = {
   "Escreva o roteiro antes de salvar.": { es: "Escribe el guion antes de guardar." },
   "Este lead não está no funil de cold call.": { es: "Este lead no está en el embudo de cold call." },
   "Este lead não tem telefone.": { es: "Este lead no tiene teléfono." },
+  "Este lead saiu da fila": { es: "Este lead salió de la cola", en: "This lead left the queue" },
   "Falta a etapa no funil:": { es: "Falta la etapa en el embudo:" },
   "Fila concluída": { es: "Cola terminada" },
   "Fila de ligações": { es: "Cola de llamadas" },
@@ -1170,6 +1179,8 @@ export const DICIONARIO: Traducoes = {
   "Nenhuma pessoa ainda.": {"es": "Ninguna persona todavía."},
   "Nenhuma pessoa vinculada.": {"es": "Ninguna persona vinculada."},
   // Vínculos pessoa ↔ empresa e contato ↔ pessoa pela tela (issue #3198).
+  "Não foi possível carregar a ficha da pessoa.": { es: "No se pudo cargar la ficha de la persona.", en: "Could not load the person’s record." },
+  "Pessoa não encontrada.": { es: "Persona no encontrada.", en: "Person not found." },
   "Adicionar a uma empresa": { es: "Agregar a una empresa" },
   "Adicionar pessoa": { es: "Agregar persona" },
   "Adicionar pessoa com contato": { es: "Agregar persona con contacto" },
@@ -5561,6 +5572,8 @@ export const DICIONARIO: Traducoes = {
   "casos esperando você": { es: "casos esperándote" },
   "1 conversa esperando uma pessoa": { es: "1 conversación esperando a una persona" },
   "conversas esperando uma pessoa": { es: "conversaciones esperando a una persona" },
+  "1 conversa sua não lida": { es: "1 conversación tuya sin leer" },
+  "conversas suas não lidas": { es: "conversaciones tuyas sin leer" },
   // O contador de Tarefas (`components/shell/ContadorDeTarefas.tsx`): as em
   // aberto do próprio usuário logado.
   "1 tarefa em aberto": { es: "1 tarea abierta" },
@@ -8862,6 +8875,9 @@ export const DICIONARIO: Traducoes = {
   "Este número está desativado. Reative em Conexões para enviar.": {
     es: "Este número está desactivado. Reactívalo en Conexiones para enviar.",
   },
+  "Este canal não aceita iniciar conversas por telefone. Conecte um número ou aguarde uma mensagem do contato neste canal.": {
+    es: "Este canal no permite iniciar conversaciones por teléfono. Conecta un número o espera a que el contacto te escriba por este canal.",
+  },
   "Este número não tem WhatsApp.": {
     es: "Este número no tiene WhatsApp.",
   },
@@ -9280,6 +9296,14 @@ export const DICIONARIO: Traducoes = {
   "•••• (já guardado — preencha para trocar)": {
     es: "•••• (ya guardado; escribe uno nuevo para reemplazarlo)",
   },
+  "Informar outro ID de número substitui o número que está em produção. Para trocar só o token, use o mesmo ID.":
+    {
+      es: "Indicar otro ID de número reemplaza el número que está en producción. Para cambiar solo el token, usa el mismo ID.",
+    },
+  "O ID informado é diferente do conectado. Confirme para substituir {atual} por {novo}.": {
+    es: "El ID indicado es distinto del conectado. Confirma para reemplazar {atual} por {novo}.",
+  },
+  "Substituir o número em produção": { es: "Reemplazar el número en producción" },
   "Guardado cifrado. Não é exibido de volta em nenhum momento.": {
     es: "Se guarda cifrado y nunca se vuelve a mostrar.",
   },
@@ -9702,6 +9726,14 @@ export const DICIONARIO: Traducoes = {
   "Bogotá (Colômbia)": { es: "Bogotá (Colombia)" },
   "Quito e Guayaquil (Equador)": { es: "Quito y Guayaquil (Ecuador)" },
   "Cidade do México (México)": { es: "Ciudad de México (México)" },
+  "Caracas (Venezuela)": { es: "Caracas (Venezuela)" },
+  "Santo Domingo (República Dominicana)": { es: "Santo Domingo (República Dominicana)" },
+  "San José (Costa Rica)": { es: "San José (Costa Rica)" },
+  "Cidade do Panamá (Panamá)": { es: "Ciudad de Panamá (Panamá)" },
+  "Cidade da Guatemala (Guatemala)": { es: "Ciudad de Guatemala (Guatemala)" },
+  "San Salvador (El Salvador)": { es: "San Salvador (El Salvador)" },
+  "Tegucigalpa (Honduras)": { es: "Tegucigalpa (Honduras)" },
+  "Manágua (Nicarágua)": { es: "Managua (Nicaragua)" },
   "São Paulo (Brasil)": { es: "São Paulo (Brasil)" },
   "Manaus (Brasil)": { es: "Manaus (Brasil)" },
   "Belém (Brasil)": { es: "Belém (Brasil)" },
@@ -9939,8 +9971,8 @@ export const DICIONARIO: Traducoes = {
   "Esconder também os contatos de outros vendedores": {
     es: "Ocultar también los contactos de otros vendedores",
   },
-  "Ligado, o Atendente vê na lista de Contatos só as fichas que ele criou ou que têm negócio ou conversa com ele como responsável. Contatos que ainda não têm dono continuam visíveis; Gerente, Administrador e quem é Somente leitura continuam vendo a empresa toda. Desligado, a lista de Contatos segue visível para toda a empresa.": {
-    es: "Activado, el Asesor ve en la lista de Contactos solo las fichas que él creó o que tienen un negocio o una conversación con él como responsable. Los contactos que aún no tienen dueño siguen visibles; el Gerente, el Administrador y quien es Solo lectura siguen viendo toda la empresa. Desactivado, la lista de Contactos sigue visible para toda la empresa.",
+  "Ligado, o Atendente vê na lista de Contatos só as fichas que ele criou, que estão na carteira dele ou que têm negócio ou conversa com ele como responsável. Contatos que ainda não têm dono continuam visíveis; Gerente, Administrador e quem é Somente leitura continuam vendo a empresa toda. Desligado, a lista de Contatos segue visível para toda a empresa.": {
+    es: "Activado, el Asesor ve en la lista de Contactos solo las fichas que él creó, que están en su cartera o que tienen un negocio o una conversación con él como responsable. Los contactos que aún no tienen dueño siguen visibles; el Gerente, el Administrador y quien es Solo lectura siguen viendo toda la empresa. Desactivado, la lista de Contactos sigue visible para toda la empresa.",
   },
   "Os seus e os do seu setor": { es: "Los tuyos y los de tu sector" },
   "O atendente vê a própria carteira, as conversas que estão no setor dele e os negócios cujo responsável está num setor em comum com o dele — é o modo para cobrir férias e ausências. As conversas e os negócios dos outros setores continuam fora do alcance dele.": {
@@ -12022,6 +12054,7 @@ export const DICIONARIO: Traducoes = {
   "Criar oportunidade no funil": { es: "Crear oportunidad en el embudo" },
   "Atualizar uma oportunidade": { es: "Actualizar una oportunidad" },
   "Mover oportunidade de etapa": { es: "Mover oportunidad de etapa" },
+  "Anotar no negócio": { es: "Anotar en el negocio" },
   "Ver as compras do cliente": { es: "Ver las compras del cliente" },
   "Procurar produto na loja": { es: "Buscar producto en la tienda" },
   "Anotar dado que o cliente informou": { es: "Anotar dato que informó el cliente" },
@@ -12086,6 +12119,14 @@ export const DICIONARIO: Traducoes = {
   "Bogotá": { es: "Bogotá" },
   "Quito e Guayaquil": { es: "Quito y Guayaquil" },
   "Cidade do México": { es: "Ciudad de México" },
+  "Caracas": { es: "Caracas" },
+  "Santo Domingo": { es: "Santo Domingo" },
+  "San José": { es: "San José" },
+  "Cidade do Panamá": { es: "Ciudad de Panamá" },
+  "Cidade da Guatemala": { es: "Ciudad de Guatemala" },
+  "San Salvador": { es: "San Salvador" },
+  "Tegucigalpa": { es: "Tegucigalpa" },
+  "Manágua": { es: "Managua" },
   "Lisboa": { es: "Lisboa" },
   "Madri": { es: "Madrid" },
   "Nova York": { es: "Nueva York" },
@@ -12501,6 +12542,10 @@ export const DICIONARIO: Traducoes = {
   "O mesmo contato aparece duas vezes na seleção.": {
     es: "El mismo contacto aparece dos veces en la selección.",
   },
+  "Não dá para juntar a ficha de um grupo do WhatsApp com a de uma pessoa: as conversas dos dois ficariam misturadas, e juntar não tem desfazer.":
+    {
+      es: "No se puede juntar la ficha de un grupo de WhatsApp con la de una persona: las conversaciones de ambos quedarían mezcladas, y juntar no se puede deshacer.",
+    },
   "O contato principal não está disponível — ele pode ter sido anonimizado ou já mesclado em outro.":
     {
       es: "El contacto principal no está disponible. Puede haberse anonimizado o fusionado con otro.",
@@ -16125,7 +16170,7 @@ export const DICIONARIO: Traducoes = {
   "Chamada de voz sem resposta": { es: "Llamada de voz sin respuesta" },
   // #3509: a linha da timeline quando o provedor confirma o pagamento. Diz que
   // foi o AVISO do provedor, e não uma conferência no extrato.
-  "Pagamento confirmado pelo aviso do provedor": { es: "Pago confirmado por el aviso del proveedor" },
+  "Pagamento confirmado pelo provedor": { es: "Pago confirmado por el proveedor" },
   "A chamada de voz não está configurada.": { es: "La llamada de voz no está configurada." },
   "Falta o endereço do serviço (": { es: "Falta la dirección del servicio (" },
   ") nas variáveis de ambiente desta instalação.": {
@@ -16924,6 +16969,10 @@ export const DICIONARIO: Traducoes = {
   "Esta automação não tem mais nenhuma ação de webhook — não há o que reenviar.": { es: "Esta automatización ya no tiene ninguna acción de webhook — no hay nada que reenviar." },
   "Esta conversa está encerrada — não há atendimento automático a pausar.": { es: "Esta conversación está cerrada — no hay atención automática que pausar." },
   "Esta sugestão já foi decidida.": { es: "Ya se tomó una decisión sobre esta sugerencia." },
+  "O segredo de assinatura deste webhook não pôde ser aberto, e nada foi enviado: o aviso não sai sem assinatura. Use Reenviar. Se falhar de novo, abra a automação, grave o segredo outra vez e reenvie.": { es: "El secreto de firma de este webhook no se pudo abrir, y no se envió nada: el aviso no sale sin firma. Usa Reenviar. Si vuelve a fallar, abre la automatización, guarda el secreto otra vez y reenvía." },
+  "Com o padrão, 50, o sistema só avisa na Central quando um atendimento passa do valor. Com outro número, a IA para ao chegar nele.": { es: "Con el valor predeterminado, 50, el sistema solo avisa en la Central cuando una atención supera el valor. Con otro número, la IA se detiene al alcanzarlo." },
+  "Esta proposta venceu pelo prazo de validade. Envie uma nova proposta para registrar o aceite.": { es: "Esta propuesta venció por su plazo de validez. Envía una propuesta nueva para registrar la aceptación." },
+  "A IA parou porque este atendimento chegou ao custo máximo definido no agente. Ajuste o limite em Freios de segurança, na tela do agente.": { es: "La IA se detuvo porque esta atención llegó al costo máximo definido en el agente. Ajusta el límite en Límites de seguridad, en la pantalla del agente." },
   "Esta sugestão venceu pelo prazo.": { es: "Esta sugerencia venció al cumplirse el plazo." },
   "Este canal é o oficial (API da plataforma): ele não tem sessão de WhatsApp para reiniciar. Se parou de entregar, atualize a credencial na tela do canal oficial.": { es: "Este es el canal oficial (API de la plataforma) y no tiene una sesión de WhatsApp que reiniciar. Si dejó de entregar mensajes, actualiza la credencial en la pantalla del canal oficial." },
   "Este negócio não tem contato, então não há proposta do agente.": { es: "Este negocio no tiene contacto, así que no hay propuesta del agente." },
@@ -20104,6 +20153,15 @@ export const DICIONARIO: Traducoes = {
   "Atualize os dados desta empresa.": { es: "Actualiza los datos de esta empresa." },
   "Empresa atualizada": { es: "Empresa actualizada" },
   "Contatos da empresa": { es: "Contactos de la empresa" },
+  "Este é o último contato da pessoa vinculada a ele: a pessoa e os vínculos dela com empresas também serão excluídos.": { es: "Este es el último contacto de la persona vinculada a él: la persona y sus vínculos con empresas también se eliminarán." },
+  "Excluir pessoa": { es: "Eliminar persona" },
+  "Excluir pessoa?": { es: "¿Eliminar persona?" },
+  "Isso remove a pessoa e os vínculos dela com empresas. Os contatos, as conversas e os negócios dela continuam, só deixam de estar ligados a esta pessoa. Esta ação não pode ser desfeita.": { es: "Esto elimina a la persona y sus vínculos con empresas. Sus contactos, conversaciones y negocios continúan, solo dejan de estar vinculados a esta persona. Esta acción no se puede deshacer." },
+  "Não foi possível excluir a pessoa.": { es: "No se pudo eliminar a la persona." },
+  "Atendente pode remover a pessoa que ficou sem contato": { es: "El agente puede eliminar a la persona que se quedó sin contacto" },
+  "Quando alguém exclui o último contato de uma pessoa, a pessoa fica sem telefone nem e-mail. Gerente e administrador sempre a removem junto, com os vínculos dela com empresas, e o diálogo de exclusão avisa antes. Ligar esta opção dá aos atendentes o poder de excluir pessoas, com os vínculos delas com empresas: na prática, qualquer pessoa desta empresa, não só a que ficou sem contato por acaso. Serve para a equipe em que ninguém é gerente. Cada pessoa removida fica registrada na auditoria. Desligada, o atendente exclui só o contato, e a pessoa fica até um gerente ou administrador usar \"Excluir pessoa\" na ficha dela.": { es: "Cuando alguien elimina el último contacto de una persona, la persona se queda sin teléfono ni correo. El gerente y el administrador siempre la eliminan junto, con sus vínculos con empresas, y el diálogo de eliminación avisa antes. Activar esta opción da a los agentes el poder de eliminar personas, con sus vínculos con empresas: en la práctica, cualquier persona de esta empresa, no solo la que se quedó sin contacto por casualidad. Sirve para el equipo en el que nadie es gerente. Cada persona eliminada queda registrada en la auditoría. Desactivada, el agente elimina solo el contacto, y la persona se queda hasta que un gerente o administrador use \"Eliminar persona\" en su ficha." },
+  "Ligado: os atendentes podem excluir pessoas desta empresa, com os vínculos delas.": { es: "Activado: los agentes pueden eliminar personas de esta empresa, con sus vínculos." },
+  "Desligado: só gerente e administrador removem a pessoa junto com o último contato dela.": { es: "Desactivado: solo el gerente y el administrador eliminan a la persona junto con su último contacto." },
   "Cliente que volta: devolver a conversa à IA e passar ao agente da etapa": { es: "Cliente que vuelve: devolver la conversación a la IA y pasarla al agente de la etapa" },
   "Ligado, quando um negócio é retomado (Retomar como novo negócio) e a conversa do contato está calada sem ninguém no comando, inclusive a que a IA passou para a equipe, ela volta ao automático e o agente da etapa assume. Contato marcado como sempre atendimento humano, ou que recusou o atendimento automatizado, nunca é devolvido. Desligado, a conversa segue como está até alguém devolver.": { es: "Activado, cuando se retoma un negocio (Retomar como nuevo negocio) y la conversación del contacto está en silencio sin nadie al mando, incluida la que la IA pasó al equipo, vuelve al automático y el agente de la etapa asume. Un contacto marcado como siempre atención humana, o que rechazó la atención automatizada, nunca se devuelve. Desactivado, la conversación sigue como está hasta que alguien la devuelva." },
   "Adicionar contato": { es: "Añadir contacto" },
@@ -20723,6 +20781,7 @@ export const DICIONARIO: Traducoes = {
   "O valor de um botão não confere com o modelo. Nada foi enviado.": { es: "El valor de un botón no coincide con la plantilla. No se envió nada." },
   "O envio precisa de um modelo aprovado.": { es: "El envío necesita una plantilla aprobada." },
   "Acabou a cota mensal de mensagens do provedor do número. Cadastre um meio de pagamento lá.": { es: "Se agotó la cuota mensual de mensajes del proveedor del número. Registra un medio de pago allí." },
+  "O saldo pré-pago do provedor do número acabou: é preciso recarregá-lo para voltar a enviar.": { es: "Se agotó el saldo prepago del proveedor del número: hay que recargarlo para volver a enviar." },
   "O modelo não está aprovado na plataforma neste momento.": { es: "La plantilla no está aprobada en la plataforma en este momento." },
   "Falta o valor de uma variável do modelo para este contato.": { es: "Falta el valor de una variable de la plantilla para este contacto." },
   "Sem telefone no cadastro": { es: "Sin teléfono en el registro" },
@@ -21234,6 +21293,9 @@ export const DICIONARIO: Traducoes = {
     es: "Elige y confirma el modelo de la propuesta antes de enviar.",
   },
   "Ver como o cliente recebe": {"es": "Ver como lo recibe el cliente"},
+  "Salve as alterações para atualizar a prévia.": {
+    es: "Guarda los cambios para actualizar la vista previa.",
+  },
   "Não foi possível gerar a prévia agora.": {"es": "No fue posible generar la vista previa ahora."},
   "Descartar rascunho": {"es": "Descartar borrador"},
   "Descartar este rascunho? A proposta anterior (se houver) não é afetada.": {"es": "¿Descartar este borrador? La propuesta anterior (si la hay) no se ve afectada."},
@@ -23974,8 +24036,8 @@ export const DICIONARIO: Traducoes = {
   "Não foi possível ler a conversa.": { es: "No fue posible leer la conversación." },
   "Não foi possível registrar o pagamento.": { es: "No fue posible registrar el pago." },
   "O valor precisa ser maior que zero e caber no teto.": { es: "El valor debe ser mayor que cero y caber en el tope." },
-  "O valor a cobrar é registrado numa conversa pela API, em /api/v1/conversations/[id]/pagamentos (uma integração; ainda não há botão na tela), e a resposta traz um endereço para colar no link de pagamento; quando o cliente paga, o provedor avisa e o negócio vai para ganho.": {
-    es: "El valor a cobrar se registra en una conversación por la API, en /api/v1/conversations/[id]/pagamentos (una integración; todavía no hay botón en la pantalla), y la respuesta trae una dirección para pegar en el enlace de pago; cuando el cliente paga, el proveedor avisa y el negocio pasa a ganado.",
+  "Cada empresa conecta a conta em que recebe e a equipe cobra o cliente dentro da conversa, por link e Pix; quando ele paga, o sistema confere no meio de pagamento, marca a cobrança como paga e pode fechar o negócio.": {
+    es: "Cada empresa conecta la cuenta en la que cobra y el equipo le cobra al cliente dentro de la conversación, por enlace y Pix; cuando paga, el sistema lo verifica en el medio de pago, marca el cobro como pagado y puede cerrar el negocio.",
   },
   "Ligado, cada empresa pode cadastrar na agenda um lugar, como sala, mesa, camarote ou quadra, com capacidade em pessoas, e a reserva passa a escolher o lugar e dizer quantas pessoas vêm. Desligado, ninguém cria lugar novo; os lugares e as reservas que já existem ficam guardados, e reservar em lugar que já existe continua valendo — o serviço com lugar exige lugar na reserva.": { es: "Activado, cada empresa puede registrar en la agenda un lugar, como mesa, palco o cancha, con capacidad en personas, y la reserva pasa a elegir el lugar e indicar cuántas personas vienen. Desactivado, nadie crea un lugar nuevo; los lugares y las reservas que ya existen quedan guardados, y reservar en un lugar que ya existe sigue funcionando — un servicio que requiere un lugar sigue necesitando uno en la reserva." },
   "Não cria porta no menu do CRM: por enquanto o lugar é cadastrado e reservado pela API, em /api/v1/agenda/servicos.": { es: "No crea entrada en el menú del CRM: por ahora el lugar se registra y se reserva por la API, en /api/v1/agenda/servicos." },
@@ -25152,6 +25214,9 @@ export const DICIONARIO: Traducoes = {
   "Se você continuar, elas passam a chegar só aqui.": { es: "Si continúas, pasarán a llegar solo aquí." },
   "Trazer as mensagens para cá": { es: "Traer los mensajes aquí" },
   "Conectar este número": { es: "Conectar este número" },
+  "Este número substitui o que está em produção nesta empresa.": {
+    es: "Este número reemplaza al que está en producción en esta empresa.",
+  },
   "o número envia, mas ainda não recebe. Veja o motivo nesta tela.": {
     es: "el número envía, pero aún no recibe. Mira el motivo en esta pantalla.",
   },
@@ -26658,7 +26723,21 @@ export const DICIONARIO: Traducoes = {
   "ontem às {hora}": { es: "ayer a las {hora}" },
   "há {n} min": { es: "hace {n} min" },
   "há {n} h": { es: "hace {n} h" },
+  "O canal {nome} está pausado.": { es: "El canal {nome} está en pausa." },
+  "Canais pausados: {nomes}.": { es: "Canales en pausa: {nomes}." },
+  "Há conversas que não aparecem no Inbox por causa da pausa. Nada foi apagado: elas voltam quando o canal for retomado.": { es: "Hay conversaciones que no aparecen en el Inbox por la pausa. No se borró nada: vuelven cuando se reanude el canal." },
+  "Retomar em Conexões": { es: "Reanudar en Conexiones" },
+  "Peça a quem administra para retomar o canal em Conexões.": { es: "Pide a quien administra que reanude el canal en Conexiones." },
   "há {n} d": { es: "hace {n} d" },
+  "Data e hora de início": { es: "Fecha y hora de inicio" },
+  "O horário escolhido usa o fuso do seu navegador. As janelas diárias de envio — a desta campanha (se configurada) e a do número (padrão 7h às 22h, em Conexões › Proteção de envio) — seguem o fuso da conexão e continuam valendo.": { es: "La hora elegida usa la zona horaria de tu navegador. Las ventanas diarias de envío — la de esta campaña (si está configurada) y la del número (predeterminada de 7:00 a 22:00, en Conexiones › Protección de envío) — siguen la zona horaria de la conexión y continúan aplicándose." },
+  "O horário escolhido usa o fuso do seu navegador. A janela diária de envio desta campanha (se configurada) continua valendo.": { es: "La hora elegida usa la zona horaria de tu navegador. La ventana diaria de envío de esta campaña (si está configurada) continúa aplicándose." },
+  "Escolha uma data e hora no futuro.": { es: "Elige una fecha y hora en el futuro." },
+  "Confirmar agendamento": { es: "Confirmar programación" },
+  "Agendada para": { es: "Programada para" },
+  "Para mudar a data, use Pausar e depois Agendar (Retomar inicia o envio na hora).": { es: "Para cambiar la fecha, usa Pausar y luego Programar (Reanudar inicia el envío de inmediato)." },
+  "Tipo de conversa": { es: "Tipo de conversación" },
+  "Limpar estes filtros": { es: "Limpiar estos filtros" },
 };
 
 /**

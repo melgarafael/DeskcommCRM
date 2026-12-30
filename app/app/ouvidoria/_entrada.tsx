@@ -28,13 +28,19 @@ export function EntradaDaOuvidoria({ ligada }: { ligada: boolean }) {
   async function trocar(proxima: boolean) {
     setSalvando(true);
     setErro(false);
-    const resultado = await definirOuvidoriaDaEmpresa({ ativa: proxima });
-    setSalvando(false);
-    if (!resultado.ok) {
+    try {
+      const resultado = await definirOuvidoriaDaEmpresa({ ativa: proxima });
+      if (!resultado.ok) {
+        setErro(true);
+        return;
+      }
+      setAtiva(proxima);
+    } catch {
       setErro(true);
       return;
+    } finally {
+      setSalvando(false);
     }
-    setAtiva(proxima);
     router.refresh();
   }
 

@@ -6,6 +6,7 @@ vi.mock("@/lib/api/client", () => ({ apiClient: { post: h.post } }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (value: string) => value }));
 beforeEach(() => {
   cleanup();
+  localStorage.clear();
   vi.clearAllMocks();
   h.post.mockResolvedValue({ data: { code: "ABCD-1234" } });
 });

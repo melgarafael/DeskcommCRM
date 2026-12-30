@@ -96,7 +96,9 @@ import { textoParaFalar } from '@/lib/ai/voz/texto-falavel';
 import { extensaoDoMime } from '@/lib/ai/voz/formato';
 import {
   LlmAssinaturaSemReservaError,
+  gastoDoAtendimento,
   LlmBudgetExceededError,
+  LlmModeloForaDoPlanoError,
   runModelCall,
   tool,
   type LlmEdgeConfig,
@@ -105,6 +107,7 @@ import {
 } from '../edge/llm/run-model-call';
 import type { ProviderRegistry } from '../edge/llm/providers';
 import { HANDOFF_REASON_ORCAMENTO } from '../edge/llm/orcamento';
+import { LlmTetoDoAtendimentoError } from '../edge/llm/erro-do-provedor';
 import { bindingOuNulo } from '../edge/llm/binding-do-ponto';
 import { applyLeadStateUpdateAndMirror } from './lead-state-operation';
 import { insertInboxItem } from '../db/repository';
@@ -409,6 +412,15 @@ import {
   ERRO_DA_FALHA_PERMANENTE,
 } from './falha-permanente-de-envio';
 import {
+  ABORTO_POR_CUSTO,
+  avisarCorteDepoisDaResposta,
+  avisarPadraoUltrapassado,
+  CUSTO_PADRAO_CENTAVOS,
+  RESUMO_DO_HANDOFF_POR_CUSTO,
+  tentativaAnteriorRespondeu,
+  TITULO_DO_HANDOFF_POR_CUSTO,
+} from './limite-por-atendimento';
+import {
   desfechoSemCandidato,
   previaPedeCorrecaoDoTurnoMudo,
   tetoDePassosAtingido,
@@ -453,6 +465,7 @@ import {
 import {
   CAMPO_ENCERRA_TURNO,
   criarParadaAposEnvioFinal,
+  criarRespostaJaEntregue,
   type ModoDaParada,
 } from './parada-apos-envio';
 import { passarAudioParaEquipe, temAudioSemResposta } from './pausa-por-audio';
@@ -972,6 +985,13 @@ export const MOTIVO_PESSOA_ASSUMIU_NO_TURNO = 'pessoa_assumiu_a_conversa';
  */
 export const MOTIVO_RESPOSTA_OBSOLETA_NO_ENVIO = 'resposta_obsoleta';
 
+/**
+ * Pedidos de envio tolerados depois que o turno foi descartado. São dois, e não um:
+ * trocar o texto por um template é uma tentativa legítima, e o modelo precisa ler que
+ * ela também foi barrada.
+ */
+const INSISTENCIAS_ATE_ENCERRAR_O_DESCARTE = 2;
+
 // Shape que o drain (F2-05) grava no payload do job — organization/lead vêm da
 // ROW do job (fonte confiável), nunca daqui; o payload só carrega ponteiros do CRM.
 const inboundTurnPayloadSchema = z
@@ -1234,6 +1254,21 @@ export const RESUMO_DO_HANDOFF_POR_ORCAMENTO =
 /** Título do item da Central que este handoff abre — rótulo visível, logo constante. */
 export const TITULO_DO_HANDOFF_POR_ORCAMENTO = 'Teto de gasto com IA atingido — assumir a conversa';
 
+/** Título do item da Central quando o modelo fora do plano é recusado com a chave da instalação. */
+export const TITULO_DO_HANDOFF_POR_MODELO_FORA_DO_PLANO =
+  'Modelo de IA fora do plano desta empresa — assumir a conversa';
+
+/**
+ * A primeira frase de quem assume. Não pode dizer que o teto de gasto estourou (não estourou) nem
+ * que o cliente pediu uma pessoa: o que parou foi o MODELO, e a saída é outra.
+ */
+export const RESUMO_DO_HANDOFF_POR_MODELO_FORA_DO_PLANO =
+  'A IA parou de responder porque o modelo escolhido não está incluído no plano desta empresa, ' +
+  'e fora do plano um modelo só roda com a chave da própria empresa — o lead NÃO pediu ' +
+  'atendimento humano. Assuma a conversa; para devolvê-la ao atendimento automático, escolha ' +
+  'um modelo incluído em Agente de IA › Provedores (ou cadastre e valide a chave da empresa em ' +
+  'IA › Credenciais) e use "Devolver ao automático" no cabeçalho da conversa.';
+
 /** Título do item da Central do teto do visitante anônimo (Spec 36, F4): ninguém pediu uma pessoa. */
 export const TITULO_DO_HANDOFF_POR_TETO_DO_ANONIMO =
   'Visitante do chat no site chegou ao limite da IA — assumir a conversa';
@@ -1422,17 +1457,31 @@ export async function comHandoffSeOrcamentoAcabar<T>(
     return await chamada();
   } catch (err) {
     if (!(err instanceof LlmBudgetExceededError)) throw err;
+    const doAtendimento = err instanceof LlmTetoDoAtendimentoError;
+    // O modelo fora do plano herda o encanamento do orçamento, não a frase.
+    const foraDoPlano = err instanceof LlmModeloForaDoPlanoError;
     const { avisado } = await abrirHandoffDaIa(ctx, {
       reason: HANDOFF_REASON_ORCAMENTO,
-      titulo: TITULO_DO_HANDOFF_POR_ORCAMENTO,
-      resumo: RESUMO_DO_HANDOFF_POR_ORCAMENTO,
+      titulo: doAtendimento
+        ? TITULO_DO_HANDOFF_POR_CUSTO
+        : foraDoPlano
+          ? TITULO_DO_HANDOFF_POR_MODELO_FORA_DO_PLANO
+          : TITULO_DO_HANDOFF_POR_ORCAMENTO,
+      resumo: doAtendimento
+        ? RESUMO_DO_HANDOFF_POR_CUSTO
+        : foraDoPlano
+          ? RESUMO_DO_HANDOFF_POR_MODELO_FORA_DO_PLANO
+          : RESUMO_DO_HANDOFF_POR_ORCAMENTO,
       origem: 'teto_de_gasto',
       motivoCodigo: 'orcamento_de_ia',
       motivoDoAviso: 'orcamento_de_ia',
     });
-    ctx.log.warn('turno interrompido pelo teto de gasto — conversa devolvida à fila humana', {
-      lead_avisado: avisado,
-    });
+    ctx.log.warn(
+      foraDoPlano
+        ? 'turno interrompido: modelo fora do plano com a chave da instalação — conversa devolvida à fila humana'
+        : 'turno interrompido pelo teto de gasto — conversa devolvida à fila humana',
+      { lead_avisado: avisado },
+    );
     throw err;
   }
 }
@@ -1986,12 +2035,17 @@ export function blocosDoSistemaDoTurno(input: BlocosDoSistemaDoTurno): string[] 
  * ponytail: `crm_query_external_data` fica de fora — coluna livre de banco alheio.
  */
 const LEITURAS_DE_REGISTRO_DA_ORG = new Set([
+  // Devolve o valor que o SERVIDOR cobrou; o combinado na conversa volta sem `valor_cents`.
+  'crm_solicitar_pagamento',
   'crm_search_products',
   'crm_search_knowledge',
   'crm_list_contact_orders',
   'crm_list_honorarios_parcelas',
   'crm_get_honorarios_contrato',
 ]);
+
+/** Abaixo da passagem (-1): as mensagens de cobrança descem a partir daqui. */
+const PRIMEIRO_SEQ_DA_COBRANCA = -10;
 
 /**
  * Tools de agenda cuja EXECUÇÃO neste turno arma o `agendaStallGate` (before-send.ts) —
@@ -3005,6 +3059,7 @@ export async function runAgentTurn(
     // do turno: é um turno que não devia acontecer agora, e o motivo fica no
     // registro para quem for ler depois.
     status = e instanceof JobSettledError ? 'aborted' : 'failed';
+    if (e instanceof LlmTetoDoAtendimentoError) desfecho.abortReason = ABORTO_POR_CUSTO;
     throw e;
   } finally {
     await gravarTracoDoTurno(deps.log, pool, {
@@ -4653,8 +4708,12 @@ async function executarTurnoDoAgente(
         'NÃO envie mais nada neste turno (nem texto nem template) — encerre agora. O próximo turno lê a conversa inteira e responde a tudo de uma vez.',
     },
   };
-  const erroDoTurnoDescartado = () =>
-    motivoDoDescarte === 'pessoa_assumiu' ? ERRO_PESSOA_ASSUMIU : ERRO_RESPOSTA_OBSOLETA;
+  // Quantas vezes o modelo pediu envio DEPOIS do descarte, já avisado para encerrar.
+  let insistenciasNoDescarte = 0;
+  const erroDoTurnoDescartado = () => {
+    insistenciasNoDescarte += 1;
+    return motivoDoDescarte === 'pessoa_assumiu' ? ERRO_PESSOA_ASSUMIU : ERRO_RESPOSTA_OBSOLETA;
+  };
   // TURNO MUDO: quantas vezes o modelo chamou `send_message` e se passou a conversa à
   // equipe. Os dois dizem que o silêncio foi decisão — só sem eles o motor pede a
   // correção do turno que terminou sem falar com o cliente (ver depois da chamada principal).
@@ -5175,6 +5234,62 @@ async function executarTurnoDoAgente(
     }
   }
 
+  // ADR-0009 — a cobrança que o agente pediu sai pela MESMA cadeia de travas das
+  // respostas. É texto do sistema: a restrição comercial e o spinning não o julgam,
+  // e o serviço de pagamentos já recusou a empresa que deixa valores com a equipe.
+  // `seq` negativo e próprio: não disputa a posição das falas do modelo.
+  let seqDaCobranca = PRIMEIRO_SEQ_DA_COBRANCA;
+  const cobrancasEntregues = new Set<string>();
+  const entregarCobranca = async (cobrancaId: string, mensagens: readonly string[]): Promise<boolean> => {
+    // O modelo que chama a ferramenta duas vezes no turno não manda o link duas vezes.
+    if (cobrancasEntregues.has(cobrancaId)) return true;
+    for (const [i, body] of mensagens.entries()) {
+      const seqDesta = seqDaCobranca--;
+      const chain = await runBeforeSend({
+        pool,
+        log: runLog,
+        agentOperation,
+        tenantId,
+        leadId,
+        jobId: liveJob().id,
+        channelSessionId: input.channelSessionId,
+        body,
+        optedOutThisTurn,
+        resposta: eTurnoDeResposta(liveJob()),
+        crmDailyLimit: null,
+        now: clock(),
+        ...(deps.sleep !== undefined ? { sleep: deps.sleep } : {}),
+        ...(lgpd !== undefined ? { lgpd } : {}),
+        ...(agentConfig?.agentId != null ? { agentId: agentConfig.agentId } : {}),
+        ...(deps.knobs.disclosureMode !== undefined ? { disclosureMode: deps.knobs.disclosureMode } : {}),
+        enforceCommercialRestriction: false,
+        enforceSpinning: false,
+        corpoForaDoRastro: true,
+        send: async (finalBody: string) => {
+          if (await pessoaAssumiuDuranteOTurno()) return ENVIO_ABORTADO_PELA_PESSOA;
+          return liveChannel().send({
+            tenantId,
+            leadId,
+            jobId: liveJob().id,
+            jobClaim: claimOfJob(liveJob()),
+            agentOperation,
+            seq: seqDesta,
+            conversationId: input.conversationId,
+            body: finalBody,
+            cobrancaId,
+          });
+        },
+      });
+      rastroDoEnvio.registrarCadeia(chain);
+      if (chain.status === 'sent') outcomes.push(chain.outcome);
+      // Na fila não é entregue: a equipe é avisada, e `enviado_em` não mente.
+      const saiu = chain.status === 'sent' && ['sent', 'already_sent'].includes(chain.outcome.kind);
+      // O link é a primeira; sem o código, o cliente ainda paga por ele.
+      if (!saiu) return i > 0;
+      cobrancasEntregues.add(cobrancaId);
+    }
+    return mensagens.length > 0;
+  };
   const rawTools: ToolSet = {
     get_lead_context: tool({
       ...AGENT_TOOL_DEFS.get_lead_context,
@@ -6616,7 +6731,8 @@ async function executarTurnoDoAgente(
                 ...(materialApresentado !== null
                   ? {
                       material_enviado: materialApresentado,
-                      aviso:
+                      // Chave própria: `aviso` é o que NÃO saiu (as fotos, abaixo).
+                      orientacao:
                         'o material foi enviado como documento. Não o reenvie nesta conversa; ' +
                         'não escreva outro texto sobre ele neste turno.',
                     }
@@ -7258,9 +7374,11 @@ async function executarTurnoDoAgente(
           runLog,
           // #3333 — o MESMO coletor que o gate lê. A ponte anota o desfecho de cada escrita
           // (o `success` do audit), e `registroDoTurno()` o entrega ao `before-send`.
+          // Cobrança: na prévia a ferramenta aparece e vira proposta, sem entregar; no turno real,
+          // só cobra quem está respondendo ao cliente (acompanhamento não cobra).
           preview
-            ? { readOnly: true, efeitos: efeitosDoTurno, nativasDoTurno, camposDaFicha }
-            : { readOnly: false, efeitos: efeitosDoTurno, nativasDoTurno, camposDaFicha },
+            ? { readOnly: true, efeitos: efeitosDoTurno, nativasDoTurno, camposDaFicha, entregarCobranca: async () => false }
+            : { readOnly: false, efeitos: efeitosDoTurno, nativasDoTurno, camposDaFicha, ...(eTurnoDeResposta(liveJob()) ? { entregarCobranca } : {}) },
         );
         if (mcp !== null) {
           mcpCleanup = mcp.cleanup;
@@ -7281,6 +7399,10 @@ async function executarTurnoDoAgente(
                   else if (name === 'crm_search_knowledge') evidenciasComerciais.registrarConhecimento(resultado);
                   // Lastro comercial: o valor do registro, com ou sem critério de oferta.
                   if (name !== 'crm_search_knowledge') valoresConsultados.push(...valoresDoRegistro(resultado));
+                  // A cobrança já está com uma pessoa: "a equipe confirma e envia" tem quem a cumpra.
+                  if (name === 'crm_solicitar_pagamento' && (resultado as { situacao?: string } | null)?.situacao === 'a_equipe_confirma') {
+                    estadoDoTurno.followupAgendadoNesteTurno = true;
+                  }
                   return resultado;
                 }) as typeof mcpTool.execute,
               };
@@ -8122,16 +8244,32 @@ async function executarTurnoDoAgente(
     // Turno de resposta com o knob em 'on': para depois do envio final declarado,
     // se nenhum corpo anunciar ação que ainda falta. A MESMA regra vale na
     // correção do turno mudo, logo abaixo.
+    const opcoesDaParada = {
+      handoffKeywords: agentConfig?.handoffKeywords ?? [],
+      casoAbertoNesteTurno: () => estadoDoTurno.openedCaseThisTurn,
+      retornoAgendadoNesteTurno: () => estadoDoTurno.followupAgendadoNesteTurno,
+    };
     const paradaAposEnvio =
-      modoDaParada === 'on' && paradaElegivel
-        ? criarParadaAposEnvioFinal({
-            handoffKeywords: agentConfig?.handoffKeywords ?? [],
-            casoAbertoNesteTurno: () => estadoDoTurno.openedCaseThisTurn,
-            retornoAgendadoNesteTurno: () => estadoDoTurno.followupAgendadoNesteTurno,
-          })
-        : null;
+      modoDaParada === 'on' && paradaElegivel ? criarParadaAposEnvioFinal(opcoesDaParada) : null;
+    // O custo máximo por atendimento da versão publicada. Só chama uma pessoa quando
+    // o corte deixaria o cliente sem resposta: turno descartado e veto definitivo já
+    // são o desfecho.
+    const respostaJaEntregue = criarRespostaJaEntregue(opcoesDaParada);
+    const custoNoPadrao = agentConfig?.costBudgetCents === CUSTO_PADRAO_CENTAVOS;
+    const limiteDeCusto =
+      agentConfig?.costBudgetCents === undefined || custoNoPadrao
+        ? {}
+        : {
+            tetoDeCusto: {
+              centavos: agentConfig.costBudgetCents,
+              jaRespondeu: (estado: Parameters<typeof respostaJaEntregue>[0]) =>
+                preview
+                  ? preview.result.candidates.length > 0
+                  : turnoDescartado || vetoIrrevogavel || respostaJaEntregue(estado),
+            },
+          };
     // A apresentação do catálogo é terminal: ela soma à parada do envio final, não a troca.
-    const paradaDoLaco =
+    const paradaDeclarada: { pararQuando?: NonNullable<typeof paradaAposEnvio> } =
       preview?.kind === 'assisted'
         ? { pararQuando: () => preview.result.candidates.length > 0 }
         : rawTools.present_catalog_items
@@ -8142,6 +8280,54 @@ async function executarTurnoDoAgente(
           : paradaAposEnvio
             ? { pararQuando: paradaAposEnvio }
             : {};
+    // Turno DESCARTADO (o cliente escreveu de novo, ou uma pessoa assumiu): nada mais
+    // sai dele, e o erro já manda o modelo encerrar. Nem todo modelo obedece: um pediu
+    // `send_message` 8 vezes seguidas, e a mensagem nova do cliente só foi atendida
+    // quando o laço acabou. Ele é avisado e ainda pode encerrar sozinho; na segunda
+    // insistência quem encerra é o motor, com qualquer valor do knob de parada.
+    const paradaDoLaco = {
+      pararQuando: (estado: Parameters<NonNullable<typeof paradaAposEnvio>>[0]) =>
+        insistenciasNoDescarte >= INSISTENCIAS_ATE_ENCERRAR_O_DESCARTE ||
+        (paradaDeclarada.pararQuando?.(estado) ?? false),
+    };
+
+    const registrarCorteDepoisDaResposta = async (): Promise<void> => {
+      if (input.tracoDoTurno !== undefined) input.tracoDoTurno.desfecho.abortReason = ABORTO_POR_CUSTO;
+      // Passada para uma pessoa, a passagem já tem o próprio item na Central.
+      if (preview || passouParaAEquipe || (outcomes.length === 0 && !respondidoAntes)) return;
+      await avisarCorteDepoisDaResposta(pool, {
+        organizationId: tenantId,
+        conversationId: input.conversationId,
+        idioma: idiomaDaOrg,
+        log: runLog,
+      });
+    };
+    // Tentativa nova do mesmo job: o gasto soma o das anteriores, e o cliente pode já ter
+    // a resposta de uma delas. Aí o corte encerra o turno sem avisar nem passar a conversa.
+    let respondidoAntes = false;
+    const encerrarSeJaRespondido = async (err: unknown): Promise<null> => {
+      if (!(err instanceof LlmTetoDoAtendimentoError) || preview || outcomes.length > 0) throw err;
+      respondidoAntes = await tentativaAnteriorRespondeu(pool, {
+        organizationId: tenantId,
+        jobId: liveJob().id,
+        handoffKeywords: opcoesDaParada.handoffKeywords,
+        log: runLog,
+      });
+      if (!respondidoAntes) throw err;
+      await registrarCorteDepoisDaResposta();
+      return null;
+    };
+    const avisarSePassouDoPadrao = async (): Promise<void> => {
+      if (!custoNoPadrao || preview || !agentConfig) return;
+      const gasto = await gastoDoAtendimento(pool, { tenantId, jobId: liveJob().id }, runLog);
+      if (gasto < CUSTO_PADRAO_CENTAVOS) return;
+      await avisarPadraoUltrapassado(pool, {
+        organizationId: tenantId,
+        agentId: agentConfig.agentId,
+        idioma: idiomaDaOrg,
+        log: runLog,
+      });
+    };
 
     // O modelo decide tools livremente dentro do teto de steps (knob AGENT_MAX_STEPS).
     //
@@ -8173,6 +8359,7 @@ async function executarTurnoDoAgente(
         messages: openingMessages,
         tools,
         maxSteps,
+        ...limiteDeCusto,
         ...paradaDoLaco,
         ...(agentConfig !== null
           ? {
@@ -8182,7 +8369,10 @@ async function executarTurnoDoAgente(
           : {}),
       },
       { registry: deps.registry, log: runLog },
-    );
+    ).catch(encerrarSeJaRespondido);
+    if (turn === null) return;
+    if (turn.cortadaPeloTeto) await registrarCorteDepoisDaResposta();
+    await avisarSePassouDoPadrao();
 
     if (apresentacaoEncerrouOTurno()) return;
 
@@ -8203,6 +8393,7 @@ async function executarTurnoDoAgente(
     if (
       modoDaParada === 'on' &&
       paradaElegivel &&
+      !turnoDescartado &&
       turn.result.finishReason === 'tool-calls' &&
       (turn.result.steps?.length ?? 0) < maxSteps
     ) {
@@ -8389,6 +8580,7 @@ async function executarTurnoDoAgente(
           // Teto em `PASSOS_DA_CORRECAO` (turno-mudo.ts) — o MESMO número mede
           // `tetoNaCorrecao` logo abaixo; dois literais já divergiram (6 aqui, 3 lá).
           maxSteps: Math.min(maxSteps, PASSOS_DA_CORRECAO),
+          ...limiteDeCusto,
           ...paradaDoLaco,
           // Decisão explícita encerra mesmo com parada após envio desligada/shadow.
           pararQuando: (estado) => encerramentoSemResposta.declarado() ||
@@ -8401,7 +8593,10 @@ async function executarTurnoDoAgente(
             : {}),
         },
         { registry: deps.registry, log: runLog },
-      );
+      ).catch(encerrarSeJaRespondido);
+      if (correcao === null) return;
+      if (correcao.cortadaPeloTeto) await registrarCorteDepoisDaResposta();
+      await avisarSePassouDoPadrao();
       // A correção tem as mesmas ferramentas: se ela apresentou, o turno acabou
       // aqui, e o desfecho de turno mudo logo abaixo não vale para ele.
       if (apresentacaoEncerrouOTurno()) return;

@@ -5,6 +5,7 @@
  * oldest-first) and trims to fit `tokenWindow`. Token estimation is the
  * cheap-and-cheerful len/4 heuristic — within the noise of the runtime budget.
  */
+import { semLinkNemCodigo } from "@/lib/messaging/ponteiro-da-cobranca";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 export interface HistoryMessage {
@@ -32,7 +33,7 @@ export async function loadHistoryWithBudget(
   const limit = Math.max(input.messageWindow, 1);
   const { data, error } = await supabase
     .from("messages")
-    .select("id, body, direction, sent_at")
+    .select("id, body, direction, sent_at, metadata")
     .eq("organization_id", input.organizationId)
     .eq("conversation_id", input.conversationId)
     .order("sent_at", { ascending: false })
@@ -45,6 +46,7 @@ export async function loadHistoryWithBudget(
     body: string | null;
     direction: string;
     sent_at: string;
+    metadata?: unknown;
   }>)
     .filter((m) => m.id !== input.excludeMessageId)
     .filter((m) => (m.body ?? "").trim().length > 0);
@@ -56,7 +58,7 @@ export async function loadHistoryWithBudget(
   const kept: HistoryMessage[] = [];
   for (let i = filtered.length - 1; i >= 0; i--) {
     const m = filtered[i]!;
-    const text = (m.body ?? "").trim();
+    const text = semLinkNemCodigo((m.body ?? "").trim(), m.metadata);
     const tokens = estimateTokens(text);
     if (totalTokens + tokens > input.tokenWindow) break;
     totalTokens += tokens;

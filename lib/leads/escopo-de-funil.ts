@@ -72,6 +72,7 @@ export const ALVO_DE_FUNIL: Record<string, AlvoDeFunil> = {
   // #1506 F3 — vincular uma pessoa ao negócio é mexer no card: o funil sai do
   // `lead_id` informado, como em `crm_update_lead`.
   crm_link_contact_to_lead: "funil_vem_do_lead",
+  crm_add_lead_note: "funil_vem_do_lead",
   crm_move_lead_stage: "funil_vem_do_lead",
   // Encerrar é a escrita de MAIOR dano do inventário e não aparece na frase
   // "mover card": dá o negócio por ganho ou perdido, tira do radar e das
@@ -171,6 +172,9 @@ export const ALVO_DE_FUNIL: Record<string, AlvoDeFunil> = {
   // #4129 — envia o DOCUMENTO da empresa na conversa; não lê nem move negócio,
   // e o material é catálogo da organização. Mesmo alvo da irmã acima.
   crm_send_material: "sem_funil",
+  // ADR-0009 — cobra o contato do turno; o negócio que o pagamento fecha é o da
+  // proposta aceita, e quem o move é a conferência, não o agente.
+  crm_solicitar_pagamento: "sem_funil",
   // #5836 — guarda o arquivo na conversa e devolve o caminho para o envio.
   // Não recebe `lead_id` nem `pipeline_id` e não toca `crm_leads`; a barreira
   // dela é a posse da conversa (organização) na regra compartilhada do upload.

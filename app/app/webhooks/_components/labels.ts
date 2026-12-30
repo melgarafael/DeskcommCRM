@@ -128,6 +128,12 @@ export const TRIGGER_LABELS: Record<TriggerEvent, string> = {
   "order.payment_refused": "Quando um pagamento for recusado no checkout",
   "order.tracking_updated": "Quando o rastreio do pedido for atualizado",
   "cart.abandoned": "Quando um carrinho for abandonado no checkout",
+  "pagamento.pago": "Quando um cliente pagar uma cobrança",
+  "pagamento.a_conferir": "Quando um pagamento precisar ser conferido",
+  "pagamento.link_enviado": "Quando uma cobrança for enviada ao cliente",
+  "pagamento.cancelado": "Quando uma cobrança for cancelada",
+  "pagamento.expirado": "Quando uma cobrança vencer sem pagamento",
+  "pagamento.estornado": "Quando um pagamento for devolvido",
 };
 
 export const ACTION_LABELS: Record<ActionType, string> = {
@@ -224,6 +230,12 @@ export const MODULO_DO_GATILHO: Partial<Record<TriggerEvent, ModuloOpcional>> = 
   "order.payment_refused": "yampi",
   "order.tracking_updated": "yampi",
   "cart.abandoned": "yampi",
+  "pagamento.pago": "link_de_pagamento",
+  "pagamento.a_conferir": "link_de_pagamento",
+  "pagamento.link_enviado": "link_de_pagamento",
+  "pagamento.cancelado": "link_de_pagamento",
+  "pagamento.expirado": "link_de_pagamento",
+  "pagamento.estornado": "link_de_pagamento",
 };
 
 export function gatilhoOferecido(

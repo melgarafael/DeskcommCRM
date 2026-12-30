@@ -42,7 +42,7 @@
  * "pulado" com "passou". A catraca barata que roda no CI é
  * `tests/unit/inbox-toque-e-filtros.test.tsx`; esta sonda é a medição.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { render } from "@testing-library/react";
 import postcss from "postcss";
@@ -122,8 +122,8 @@ function fonteRealEmBase64(): string {
   return `@font-face{font-family:"AtkinsonSonda";src:url(data:font/woff2;base64,${readFileSync(woff2).toString("base64")}) format("woff2");}`;
 }
 
-function htmlDoInboxFilters(): string {
-  const { container } = render(<InboxFilters value={VALUE} onChange={() => {}} filas={FILAS} />);
+function htmlDoInboxFilters(value: InboxFiltersValue = VALUE): string {
+  const { container } = render(<InboxFilters value={value} onChange={() => {}} filas={FILAS} />);
   const raiz = container.firstElementChild;
   expect(raiz, "o InboxFilters não renderizou nada").toBeTruthy();
   return raiz!.outerHTML;
@@ -135,92 +135,98 @@ function htmlDoInboxFilters(): string {
  */
 const ARMADA = process.env.SONDA_TOPO_INBOX === "1";
 
+/** Com filtro do painel ligado ele nasce ABERTO — é o estado "com filtros abertos". */
+const VALUE_COM_FILTROS: InboxFiltersValue = { ...VALUE, onlyGroups: true, tag: ["vip"] };
+
+/** Onde as capturas ficam, versionadas (doutrina de QA visual). */
+const EVIDENCIA = "evidence/inbox-filtros-em-painel";
+
 describe("sonda — o topo da lista do Inbox, medido em browser", () => {
   it.skipIf(!ARMADA)(
-    "os filtros cabem numa fila só e o bloco encolhe em toda a faixa de coluna",
+    "a linha de filtros é UMA linha, nada rola escondido, e o painel aberto cabe na coluna",
     async () => {
       const css = await compilarCssDoProduto();
-      const html = htmlDoInboxFilters();
+      const estados = [
+        ["fechado", htmlDoInboxFilters()],
+        ["aberto", htmlDoInboxFilters(VALUE_COM_FILTROS)],
+      ] as const;
+      mkdirSync(EVIDENCIA, { recursive: true });
       let browser: Browser | null = null;
       const linhas: Array<Record<string, unknown>> = [];
       try {
         browser = await chromium.launch({ executablePath: chromeBinario() });
         const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-        await page.setContent(
-          `<!doctype html><html><head><meta charset="utf-8"><style>${fonteRealEmBase64()}</style>` +
-            `<style>:root{--font-atkinson:"AtkinsonSonda"}</style><style>${css}</style></head>` +
-            `<body style="margin:0"><div id="coluna" style="width:272px">${html}</div></body></html>`,
-        );
-        for (const larguraDaColuna of COLUNAS) {
-          await page.evaluate((w) => {
-            document.getElementById("coluna")!.style.width = `${w}px`;
-          }, larguraDaColuna);
-          linhas.push(
-            await page.evaluate(`(() => {
+        for (const [estado, html] of estados) {
+          await page.setContent(
+            `<!doctype html><html class="dark" data-theme="dark"><head><meta charset="utf-8"><style>${fonteRealEmBase64()}</style>` +
+              `<style>:root{--font-atkinson:"AtkinsonSonda"}</style><style>${css}</style></head>` +
+              `<body style="margin:0;padding:16px" class="bg-background text-text"><div id="coluna" style="width:272px">${html}</div></body></html>`,
+          );
+          for (const larguraDaColuna of COLUNAS) {
+            await page.evaluate((w) => {
+              document.getElementById("coluna")!.style.width = `${w}px`;
+            }, larguraDaColuna);
+            const medida = (await page.evaluate(`(() => {
               const coluna = document.getElementById("coluna");
               const raiz = coluna.firstElementChild;
-              const fila = coluna.querySelector('[data-testid="fila-de-filtros"]');
+              const linha = coluna.querySelector('[data-testid="linha-de-filtros"]');
+              const painel = coluna.querySelector('[data-testid="painel-de-filtros"]');
               const campo = coluna.querySelector('input[aria-label]');
-              const retanguloDaFila = fila ? fila.getBoundingClientRect() : null;
-              // "Linhas" da fila = tops distintos entre os filhos visíveis.
-              const filhosDaFila = fila
-                ? Array.prototype.filter.call(fila.children, (c) => c.getBoundingClientRect().width > 0)
-                : [];
-              const tops = new Set(filhosDaFila.map((c) => Math.round(c.getBoundingClientRect().top)));
-              const retanguloDoCampo = campo ? campo.getBoundingClientRect() : null;
-              const abas = coluna.querySelector('[role="tablist"]');
-              const filhos = Array.prototype.map.call(raiz.children, (c) => ({
-                h: Math.round(c.getBoundingClientRect().height),
-                cls: String(c.className || "").slice(0, 60),
-              }));
+              const visiveis = (el) =>
+                el ? Array.prototype.filter.call(el.querySelectorAll("button,[role=combobox]"),
+                  (c) => c.getBoundingClientRect().width > 0) : [];
+              const tops = new Set(
+                Array.prototype.filter.call(linha ? linha.children : [], (c) => c.getBoundingClientRect().width > 0)
+                  .map((c) => Math.round(c.getBoundingClientRect().top)));
+              const direita = coluna.getBoundingClientRect().right;
+              // Controle que passa da borda da coluna = controle cortado.
+              const cortados = visiveis(raiz)
+                .filter((c) => c.getBoundingClientRect().right > direita + 0.5)
+                .map((c) => c.getAttribute("aria-label") || c.textContent.trim());
               return {
-                abas_h: abas ? Math.round(abas.getBoundingClientRect().height) : 0,
-                abas_w: abas ? Math.round(abas.getBoundingClientRect().width) : 0,
-                filhos,
                 coluna: Math.round(coluna.getBoundingClientRect().width),
                 topo_h: Math.round(raiz.getBoundingClientRect().height),
-                campo_w: retanguloDoCampo ? Math.round(retanguloDoCampo.width) : 0,
-                fila_h: retanguloDaFila ? Math.round(retanguloDaFila.height) : 0,
-                fila_linhas: retanguloDaFila ? tops.size : 0,
-                fila_rolagem: fila ? fila.scrollWidth - fila.clientWidth : 0,
+                campo_w: campo ? Math.round(campo.getBoundingClientRect().width) : 0,
+                linha_h: linha ? Math.round(linha.getBoundingClientRect().height) : 0,
+                linha_linhas: tops.size,
+                linha_rolagem: linha ? linha.scrollWidth - linha.clientWidth : -1,
+                painel_h: painel ? Math.round(painel.getBoundingClientRect().height) : 0,
+                painel_rolagem: painel ? painel.scrollWidth - painel.clientWidth : -1,
+                painel_controles: visiveis(painel).length,
+                cortados,
               };
-            })()`),
-          );
+            })()`)) as Record<string, unknown>;
+            linhas.push({ estado, ...medida });
+            await page
+              .locator("#coluna")
+              .screenshot({ path: `${EVIDENCIA}/${estado}-${larguraDaColuna}px.png` });
+          }
         }
       } finally {
         await browser?.close();
       }
 
       // `info`, e não `log`: o `no-console` do projeto só deixa warn/error/info.
-      console.info("\n#6667 — topo do Inbox (browser real, fonte real, CSS do produto)");
-      for (const r of linhas) {
-        console.info(
-          `coluna=${String(r.coluna).padStart(4)}px topo=${String(r.topo_h).padStart(3)}px ` +
-            `campo=${String(r.campo_w).padStart(3)}px fila=${String(r.fila_h).padStart(2)}px ` +
-            `linhas_da_fila=${r.fila_linhas} rolagem_da_fila=${r.fila_rolagem}px ` +
-            `abas=${r.abas_h}px`,
-          JSON.stringify(r.filhos),
-        );
-      }
+      console.info("\nInbox — linha de filtros + painel (browser real, fonte real, CSS do produto)");
+      for (const r of linhas) console.info(JSON.stringify(r));
 
       // Guarda de vacuidade: sem nada medido, tudo abaixo passaria por não haver o
       // que verificar.
-      expect(linhas).toHaveLength(COLUNAS.length);
+      expect(linhas).toHaveLength(COLUNAS.length * 2);
       for (const r of linhas) {
-        // A fila existe e é UMA linha: 32 px de controle + o resto do nada.
-        expect(r.fila_h as number, "a fila de filtros quebrou em mais de uma linha").toBeLessThanOrEqual(34);
-        expect(r.fila_linhas as number, "os controles da fila não estão lado a lado").toBe(1);
-        // O campo de busca ganhou largura: antes, dividindo a linha com os
-        // chips, sobravam ~92 px a 272.
+        // «Filtros» + «Não lidos» numa linha só, e nada rolando por dentro: era
+        // a rolagem com a barra escondida que cortava o último seletor.
+        expect(r.linha_linhas, `${r.estado}/${r.coluna}: a linha de filtros quebrou`).toBe(1);
+        expect(r.linha_rolagem, `${r.estado}/${r.coluna}: a linha de filtros rola`).toBe(0);
+        expect(r.cortados, `${r.estado}/${r.coluna}: controle passando da coluna`).toEqual([]);
         expect(r.campo_w as number, "o campo de busca sumiu ou não é flex-1").toBeGreaterThan(200);
-        // O bloco inteiro (busca + fila + abas) cabe em menos que antes.
-        // Medido no `origin/main` com esta MESMA sonda, com os 4 seletores:
-        //   240 → 325 · 272 → 325 · 300 → 287 · 380 → 249
-        // e aqui: 240 → 241 · 272 → 241 · 300 → 203 · 380 → 165 (−84 em toda a faixa).
-        expect(
-          r.topo_h as number,
-          "o topo não encolheu: no origin/main este bloco media 325 px a 272 px",
-        ).toBeLessThanOrEqual(245);
+        if (r.estado === "fechado") {
+          expect(r.painel_h, "o painel fechado ocupa espaço").toBe(0);
+        } else {
+          // Tipo (2) + número + etiqueta + atendente + fila + «Limpar filtros».
+          expect(r.painel_controles as number, "o painel aberto não mostra os seletores").toBeGreaterThanOrEqual(6);
+          expect(r.painel_rolagem, `${r.coluna}: o painel rola de lado`).toBe(0);
+        }
       }
     },
   );

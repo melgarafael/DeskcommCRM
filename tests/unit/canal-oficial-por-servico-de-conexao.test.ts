@@ -167,8 +167,8 @@ describe("listar", () => {
     const corpo = (await res.json()) as { data: unknown };
     expect(corpo.data).toEqual({
       numeros: [
-        { id: "c1", telefone: NUMERO.phone, nome: "Loja", pronto: true, coexistencia: true },
-        { id: "c2", telefone: NUMERO.phone, nome: "Loja", pronto: false, coexistencia: false },
+        { id: "c1", phoneNumberId: NUMERO.phone_number_id, telefone: NUMERO.phone, nome: "Loja", pronto: true, coexistencia: true },
+        { id: "c2", phoneNumberId: NUMERO.phone_number_id, telefone: NUMERO.phone, nome: "Loja", pronto: false, coexistencia: false },
       ],
     });
     expect(chamadas).toEqual([

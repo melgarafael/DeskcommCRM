@@ -78,6 +78,7 @@ import { ComandosDoCelular } from "./ComandosDoCelular";
 import { FraseDoAviso } from "./FraseDoAviso";
 import { ServidorExternoNoAtendimento } from "./ServidorExternoNoAtendimento";
 import { ServidoresMcpDoAgente } from "./ServidoresMcpDoAgente";
+import { FRASE_DO_MODELO_FORA_DO_PLANO, MODELO_FORA_DO_PLANO } from "@/lib/ai/modelos-do-plano/vocabulario";
 import { saveAgentDraftAction, publishAgentAction, createMcpAgentAction } from "../_actions";
 
 import {
@@ -1211,7 +1212,7 @@ export function AgentForm(props: Props) {
           comecarAtualizacao(() => router.refresh());
           return;
         }
-        toast.error(`${t("Falha ao publicar:")} ${res.error}`);
+        toast.error(res.error === MODELO_FORA_DO_PLANO ? t(FRASE_DO_MODELO_FORA_DO_PLANO) : `${t("Falha ao publicar:")} ${res.error}`);
         // Como sempre foi: a falha fecha a caixa e fica no aviso do canto.
         setConfirmOpen(false);
         return;
@@ -1862,7 +1863,13 @@ export function AgentForm(props: Props) {
                     value={form.cost_budget_cents}
                     onChange={(e) => patch({ cost_budget_cents: Number(e.target.value) })}
                     disabled={disabled}
+                    aria-describedby="cost_budget_cents_ajuda"
                   />
+                  <p id="cost_budget_cents_ajuda" className="text-xs text-muted-foreground">
+                    {t(
+                      "Com o padrão, 50, o sistema só avisa na Central quando um atendimento passa do valor. Com outro número, a IA para ao chegar nele.",
+                    )}
+                  </p>
                 </div>
                 <div className="space-y-1">
                   <Label htmlFor="history_message_window">

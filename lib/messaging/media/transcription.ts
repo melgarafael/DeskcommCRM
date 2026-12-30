@@ -151,6 +151,25 @@ export function extFor(mime: string): string {
   return "bin";
 }
 
+/** Os endereços em que um recurso do Azure OpenAI atende. */
+const HOST_DO_AZURE = /\.(openai|services\.ai|cognitiveservices)\.azure\.com$/;
+const API_VERSION_DO_AZURE = "2024-10-21";
+
+/**
+ * O endereço da chamada. Todo serviço compatível atende em
+ * `{base}/v1/audio/transcriptions`, menos o Azure OpenAI: lá a conversa e o
+ * embedding funcionam em `/openai/v1`, mas o áudio devolve 404
+ * `DeploymentNotFound` com o deployment de pé (medido em 28/12/2026). O áudio
+ * só atende na rota do deployment, cujo nome é o modelo cadastrado.
+ */
+function enderecoDaTranscricao(base: string, model: string): string {
+  const url = URL.canParse(base) ? new URL(base) : null;
+  if (url && HOST_DO_AZURE.test(url.hostname)) {
+    return `${url.origin}/openai/deployments/${encodeURIComponent(model)}/audio/transcriptions?api-version=${API_VERSION_DO_AZURE}`;
+  }
+  return `${base}/v1/audio/transcriptions`;
+}
+
 export function apiTranscriptionProvider(
   creds: TranscriptionCreds,
   fetchImpl: typeof fetch = fetch,
@@ -170,7 +189,7 @@ export function apiTranscriptionProvider(
       `audio.${extFor(mime)}`,
     );
     for (const [campo, valor] of camposDeIdioma(model, creds.languages ?? [])) form.append(campo, valor);
-    const res = await fetchImpl(`${base}/v1/audio/transcriptions`, {
+    const res = await fetchImpl(enderecoDaTranscricao(base, model), {
       method: "POST",
       headers: { ...creds.headers, Authorization: `Bearer ${creds.apiKey}` },
       body: form,

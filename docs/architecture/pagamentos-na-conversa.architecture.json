@@ -1,0 +1,531 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Pagamentos na conversa (ADR-0009, Entregas 1 a 6)",
+    "subtitle": "A empresa cobra o cliente dela, na conta dela. O aviso do gateway só manda reler; quem marca como paga é a leitura. Laço de retorno: a rodada periódica cobre aviso perdido, e o que não bate vai para uma pessoa conferir. Separado da cobrança do revendedor (lib/cobranca): só o transporte do Asaas é comum",
+    "output": "pagamentos-na-conversa.html",
+    "quality_profile": "standard"
+  },
+  "lanes": [
+    {
+      "id": "tela",
+      "label": "Tela"
+    },
+    {
+      "id": "servidor",
+      "label": "Servidor"
+    },
+    {
+      "id": "banco",
+      "label": "Persistência"
+    },
+    {
+      "id": "gateway",
+      "label": "Gateway da empresa"
+    }
+  ],
+  "mainPath": [
+    "cobrar",
+    "servico",
+    "asaas",
+    "aviso",
+    "conferir",
+    "efeitos",
+    "mensagens"
+  ],
+  "nodes": [
+    {
+      "id": "conectar",
+      "lane": "tela",
+      "col": 1,
+      "type": "frontend",
+      "label": "Configurações › Receber pagamentos — só admin: chave do Asaas, o que está pronto, Conferir agora, desconectar"
+    },
+    {
+      "id": "cobrar",
+      "lane": "tela",
+      "col": 1,
+      "type": "frontend",
+      "label": "Conversa › + › Cobrar (CobrarDialog) — valor, descrição, vencimento, negócio e o que fazer quando pagar; pede CPF/CNPJ só quando falta"
+    },
+    {
+      "id": "cartao",
+      "lane": "tela",
+      "col": 1,
+      "type": "frontend",
+      "label": "Cartão da cobrança na conversa e Análise › Pagamentos de clientes — situação, enviar de novo, cancelar e marcar como paga (gerente)"
+    },
+    {
+      "id": "conta",
+      "lane": "servidor",
+      "col": 2,
+      "type": "service",
+      "label": "lib/pagamentos/conta.ts — testa a chave antes de gravar, cifra, cadastra o aviso no gateway e lê a prontidão"
+    },
+    {
+      "id": "servico",
+      "lane": "servidor",
+      "col": 2,
+      "type": "service",
+      "label": "lib/pagamentos/cobrar.ts — confere antes, reserva a linha em 'criando', cria no gateway e só então passa a 'pendente'"
+    },
+    {
+      "id": "entrega",
+      "lane": "servidor",
+      "col": 2,
+      "type": "service",
+      "label": "lib/pagamentos/entregar.ts — link numa mensagem, código Pix sozinho na outra, pelo envio comum da conversa"
+    },
+    {
+      "id": "aviso",
+      "lane": "servidor",
+      "col": 2,
+      "type": "route",
+      "label": "POST /api/v1/webhooks/pagamento/[provedor]?l= — acha a conta pelo localizador, confere o segredo; o aviso é pista, nunca prova"
+    },
+    {
+      "id": "rodada",
+      "lane": "servidor",
+      "col": 2,
+      "type": "service",
+      "label": "cron pagamentos-conferir (rodada.ts) — relê as abertas, encerra no gateway as que passaram do prazo combinado, adota a que ficou em 'criando', refaz a prontidão"
+    },
+    {
+      "id": "conferir",
+      "lane": "servidor",
+      "col": 2,
+      "type": "service",
+      "label": "lib/pagamentos/conferir.ts + desfecho.ts — relê a cobrança no gateway e decide paga, a conferir, cancelada ou expirada"
+    },
+    {
+      "id": "efeitos",
+      "lane": "servidor",
+      "col": 2,
+      "type": "service",
+      "label": "lib/pagamentos/efeitos.ts — marca o negócio como ganho quando foi pedido e avisa a equipe na Central"
+    },
+    {
+      "id": "baixa",
+      "lane": "servidor",
+      "col": 2,
+      "type": "service",
+      "label": "lib/pagamentos/baixa.ts — a equipe diz que recebeu: apaga o link no gateway antes, guarda quem e por quê, não fala com o cliente"
+    },
+    {
+      "id": "gateways",
+      "lane": "banco",
+      "col": 3,
+      "type": "database",
+      "label": "organization_payment_gateways — uma conta ativa por empresa; chave e segredo do aviso cifrados, fora do alcance da sessão"
+    },
+    {
+      "id": "recebimentos",
+      "lane": "banco",
+      "col": 3,
+      "type": "database",
+      "label": "pagamento_recebimentos — a cobrança, a situação, o valor pago e a referência no gateway"
+    },
+    {
+      "id": "mensagens",
+      "lane": "banco",
+      "col": 3,
+      "type": "database",
+      "label": "messages, crm_leads e agent_inbox_items — o que o cliente recebeu, o negócio e o aviso à equipe"
+    },
+    {
+      "id": "asaas",
+      "lane": "gateway",
+      "col": 4,
+      "type": "external",
+      "label": "Asaas da empresa — cliente, cobrança Pix, link, código e aviso; o dinheiro cai lá, nunca no CRM"
+    },
+    {
+      "id": "quem_cobra",
+      "lane": "tela",
+      "col": 1,
+      "type": "frontend",
+      "label": "Receber pagamentos › Quais agentes podem cobrar — liga por agente, prazo, aviso ao cliente e o religar de quem foi freado"
+    },
+    {
+      "id": "agente",
+      "lane": "servidor",
+      "col": 2,
+      "type": "service",
+      "label": "crm_solicitar_pagamento (só no turno de resposta) — o modelo diz o quê; nunca o valor do catálogo, o link ou o código"
+    },
+    {
+      "id": "pedido",
+      "lane": "servidor",
+      "col": 2,
+      "type": "service",
+      "label": "lib/pagamentos/pedido-da-ia.ts — preço do catálogo ou proposta aceita cobra; valor combinado, negócio já cobrado ou agente freado vira sugestão (vence em 24 h)"
+    },
+    {
+      "id": "freio",
+      "lane": "servidor",
+      "col": 2,
+      "type": "service",
+      "label": "lib/pagamentos/freio.ts — três cobranças da IA canceladas pela equipe em 7 dias e o agente passa a só sugerir; avisa quem administra"
+    },
+    {
+      "id": "aviso_cliente",
+      "lane": "servidor",
+      "col": 2,
+      "type": "service",
+      "label": "lib/pagamentos/aviso-ao-cliente.ts — 'recebemos seu pagamento', só depois da conferência no gateway"
+    },
+    {
+      "id": "pix_empresa",
+      "lane": "tela",
+      "col": 1,
+      "type": "frontend",
+      "label": "Receber pagamentos › Pix da empresa — só admin; chave aleatória ou CNPJ, nome e cidade; dispensa conta em gateway"
+    },
+    {
+      "id": "numeros",
+      "lane": "tela",
+      "col": 1,
+      "type": "frontend",
+      "label": "Pagamentos de clientes › os cinco números — por pessoa e por IA; clicar abre a lista que foi contada"
+    },
+    {
+      "id": "ficha",
+      "lane": "tela",
+      "col": 1,
+      "type": "frontend",
+      "label": "Seção Cobranças na ficha do contato, no negócio e na lateral da conversa; ligar uma cobrança a um negócio"
+    },
+    {
+      "id": "codigo",
+      "lane": "servidor",
+      "col": 2,
+      "type": "service",
+      "label": "lib/pagamentos/pix-da-empresa.ts — monta o código Pix com o valor; ninguém confere sozinho, a equipe marca como paga"
+    },
+    {
+      "id": "venda",
+      "lane": "servidor",
+      "col": 2,
+      "type": "service",
+      "label": "lib/pagamentos/venda.ts — o pago vira venda registrada, uma vez, com o id da cobrança; devolução inteira desfaz; conta de teste não conta"
+    },
+    {
+      "id": "lembrete",
+      "lane": "servidor",
+      "col": 2,
+      "type": "service",
+      "label": "lib/pagamentos/lembrete.ts — véspera e dia, a partir das 9h; relê no gateway antes e só fala se continua em aberto; desligado de fábrica"
+    },
+    {
+      "id": "followup",
+      "lane": "servidor",
+      "col": 2,
+      "type": "service",
+      "label": "lib/followup/gatilho-pagamento.ts — cobrança enviada abre o fluxo; paga, cancelada ou expirada encerra"
+    },
+    {
+      "id": "vendas",
+      "lane": "banco",
+      "col": 3,
+      "type": "database",
+      "label": "vendas_registradas e followup_enrollments — o que as metas somam e a sequência aberta por cobrança"
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "from": "conectar",
+      "to": "conta",
+      "label": "chave colada"
+    },
+    {
+      "id": "e2",
+      "from": "conta",
+      "to": "asaas",
+      "label": "testa a chave, lê a prontidão e cadastra o aviso"
+    },
+    {
+      "id": "e3",
+      "from": "conta",
+      "to": "gateways",
+      "label": "grava cifrado; auditoria"
+    },
+    {
+      "id": "e4",
+      "from": "cobrar",
+      "to": "servico",
+      "label": "chave de idempotência por intenção"
+    },
+    {
+      "id": "e5",
+      "from": "servico",
+      "to": "gateways",
+      "label": "abre a conta ativa desta empresa"
+    },
+    {
+      "id": "e6",
+      "from": "servico",
+      "to": "recebimentos",
+      "label": "reserva 'criando' e depois 'pendente'"
+    },
+    {
+      "id": "e7",
+      "from": "servico",
+      "to": "asaas",
+      "label": "cria a cobrança, com a referência da reserva"
+    },
+    {
+      "id": "e8",
+      "from": "servico",
+      "to": "entrega",
+      "label": "cobrança pronta"
+    },
+    {
+      "id": "e9",
+      "from": "entrega",
+      "to": "mensagens",
+      "label": "duas mensagens"
+    },
+    {
+      "id": "e10",
+      "from": "entrega",
+      "to": "cartao",
+      "label": "o cartão aparece sob a primeira mensagem"
+    },
+    {
+      "id": "e11",
+      "from": "asaas",
+      "to": "aviso",
+      "label": "PAYMENT_*"
+    },
+    {
+      "id": "e12",
+      "from": "aviso",
+      "to": "gateways",
+      "label": "localizador e segredo"
+    },
+    {
+      "id": "e13",
+      "from": "aviso",
+      "to": "conferir",
+      "label": "releia esta cobrança"
+    },
+    {
+      "id": "e14",
+      "from": "rodada",
+      "to": "conferir",
+      "label": "as abertas, a cada rodada"
+    },
+    {
+      "id": "e15",
+      "from": "rodada",
+      "to": "servico",
+      "label": "resolve a que ficou em 'criando'"
+    },
+    {
+      "id": "e16",
+      "from": "rodada",
+      "to": "conta",
+      "label": "chave ou aviso quebrou: avisa quem administra"
+    },
+    {
+      "id": "e17",
+      "from": "conferir",
+      "to": "asaas",
+      "label": "leitura da cobrança pelo id"
+    },
+    {
+      "id": "e18",
+      "from": "conferir",
+      "to": "recebimentos",
+      "label": "compara e troca: duas leituras ao mesmo tempo não valem em dobro"
+    },
+    {
+      "id": "e19",
+      "from": "conferir",
+      "to": "efeitos",
+      "label": "mudou de situação"
+    },
+    {
+      "id": "e20",
+      "from": "efeitos",
+      "to": "mensagens",
+      "label": "negócio ganho; aviso na Central"
+    },
+    {
+      "id": "e21",
+      "from": "cartao",
+      "to": "recebimentos",
+      "label": "lê pela RLS da empresa"
+    },
+    {
+      "id": "e22",
+      "from": "cartao",
+      "to": "conferir",
+      "label": "Conferir agora"
+    },
+    {
+      "id": "e23",
+      "from": "cartao",
+      "to": "asaas",
+      "label": "cancelar: primeiro no gateway"
+    },
+    {
+      "id": "e24",
+      "from": "cartao",
+      "to": "baixa",
+      "label": "marcar como paga; dar como paga a que está a conferir"
+    },
+    {
+      "id": "e25",
+      "from": "baixa",
+      "to": "asaas",
+      "label": "primeiro apaga lá; se já pagou, o dinheiro vence"
+    },
+    {
+      "id": "e26",
+      "from": "baixa",
+      "to": "recebimentos",
+      "label": "compara e troca; auditoria"
+    },
+    {
+      "id": "e27",
+      "from": "cartao",
+      "to": "entrega",
+      "label": "enviar de novo"
+    },
+    {
+      "id": "e28",
+      "from": "quem_cobra",
+      "to": "agente",
+      "label": "permitir publica a versão com a ferramenta"
+    },
+    {
+      "id": "e29",
+      "from": "agente",
+      "to": "pedido",
+      "label": "itens, proposta ou valor combinado"
+    },
+    {
+      "id": "e30",
+      "from": "pedido",
+      "to": "servico",
+      "label": "preço do servidor"
+    },
+    {
+      "id": "e31",
+      "from": "pedido",
+      "to": "recebimentos",
+      "label": "sugestão 'sugerida', sem tocar o gateway"
+    },
+    {
+      "id": "e32",
+      "from": "cartao",
+      "to": "servico",
+      "label": "Revisar e cobrar: a pessoa confirma a sugestão"
+    },
+    {
+      "id": "e33",
+      "from": "cartao",
+      "to": "freio",
+      "label": "cancelar uma cobrança da IA pesa no freio"
+    },
+    {
+      "id": "e34",
+      "from": "freio",
+      "to": "pedido",
+      "label": "freado: só sugere, até religar"
+    },
+    {
+      "id": "e35",
+      "from": "conferir",
+      "to": "aviso_cliente",
+      "label": "virou paga, conferida"
+    },
+    {
+      "id": "e36",
+      "from": "aviso_cliente",
+      "to": "mensagens",
+      "label": "uma mensagem, no idioma da empresa"
+    },
+    {
+      "id": "e37",
+      "from": "pix_empresa",
+      "to": "codigo",
+      "label": "chave validada, em organizations.settings"
+    },
+    {
+      "id": "e38",
+      "from": "codigo",
+      "to": "servico",
+      "label": "no lugar do gateway, sem link"
+    },
+    {
+      "id": "e39",
+      "from": "conferir",
+      "to": "venda",
+      "label": "antes de fechar o negócio"
+    },
+    {
+      "id": "e40",
+      "from": "baixa",
+      "to": "venda",
+      "label": "a equipe disse que recebeu"
+    },
+    {
+      "id": "e41",
+      "from": "venda",
+      "to": "vendas",
+      "label": "insere ou desfaz; auditoria"
+    },
+    {
+      "id": "e42",
+      "from": "rodada",
+      "to": "lembrete",
+      "label": "a cada rodada"
+    },
+    {
+      "id": "e43",
+      "from": "lembrete",
+      "to": "conferir",
+      "label": "continua em aberto?"
+    },
+    {
+      "id": "e44",
+      "from": "lembrete",
+      "to": "mensagens",
+      "label": "texto e código, uma vez por dia devido"
+    },
+    {
+      "id": "e45",
+      "from": "entrega",
+      "to": "followup",
+      "label": "evento pagamento.link_enviado"
+    },
+    {
+      "id": "e46",
+      "from": "efeitos",
+      "to": "followup",
+      "label": "eventos pago, cancelado e expirado"
+    },
+    {
+      "id": "e47",
+      "from": "followup",
+      "to": "vendas",
+      "label": "abre e encerra a inscrição"
+    },
+    {
+      "id": "e48",
+      "from": "numeros",
+      "to": "recebimentos",
+      "label": "conta só dinheiro de verdade"
+    },
+    {
+      "id": "e49",
+      "from": "ficha",
+      "to": "recebimentos",
+      "label": "lê pela RLS; liga ao negócio com auditoria"
+    }
+  ]
+}

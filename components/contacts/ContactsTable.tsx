@@ -34,6 +34,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useActiveOrg } from "@/hooks/auth/AuthProvider";
+import { roleAtLeast } from "@/lib/auth/types";
 import { useContactTagVocabulary } from "@/hooks/contacts/useContactTagVocabulary";
 import { useCamposDeContatoDaOrg } from "@/hooks/contacts/useCamposDeContatoDaOrg";
 import { useDeleteContact, mensagemDeBloqueioPorVinculo, destinoDoBloqueio } from "@/hooks/contacts/useDeleteContact";
@@ -134,12 +135,21 @@ export function ContactsTable({
   const t = useT();
   const orgAtiva = useActiveOrg();
   const clientesLigado = orgAtiva?.cliente_pela_agenda === true;
+  // Issue #7424 — PATCH /api/v1/contacts/[id] exige `agent+`; quem só visualiza
+  // (viewer) não vê o lápis de edição nem dispara a busca de campos da edição.
+  const podeEditar = roleAtLeast(orgAtiva?.role, "agent");
+
+  // A lixeira segue o piso da rota DELETE /api/v1/contacts/[id]
+  // (`requireRole("agent")`) e da policy `papel_minimo_delete` em `contacts`.
+  // O visualizador só lê: o botão aparecia, o clique levava 403 e o contato
+  // ficava. «Excluir pessoa» já se esconde pelo mesmo tipo de conferência.
+  const podeExcluirContato = roleAtLeast(orgAtiva?.role, "agent");
   // O autocompletar de etiquetas do diálogo de edição (issue #2732): o mesmo
   // vocabulário da ficha. O caminho rápido NÃO traz as `canonical_tags` do funil
   // — ele já abre sem os campos do funil (ver o comentário de `contatoEmEdicao`),
   // e o diálogo segue contando com o vocabulário da organização para sugerir o
   // que já existe.
-  const vocabularioDeEtiquetas = useContactTagVocabulary(orgAtiva?.orgId ?? null);
+  const vocabularioDeEtiquetas = useContactTagVocabulary(podeEditar ? (orgAtiva?.orgId ?? null) : null);
   const del = useDeleteContact();
   const [alvo, setAlvo] = useState<Contact | null>(null);
   // Issue #2715 — editar pela linha, sem abrir a ficha.
@@ -148,7 +158,7 @@ export function ContactsTable({
   // os funis, que é exatamente o que o PATCH valida. Uma chamada só, pelo mesmo
   // leitor do servidor (`defsDeContatoDaOrg`).
   const [contatoEmEdicao, setContatoEmEdicao] = useState<Contact | null>(null);
-  const camposDeContato = useCamposDeContatoDaOrg(Boolean(orgAtiva?.orgId));
+  const camposDeContato = useCamposDeContatoDaOrg(Boolean(orgAtiva?.orgId) && podeEditar);
   const router = useRouter();
   const qc = useQueryClient();
   // Issue #2382 — seletor de canal ao INICIAR a conversa. O diálogo é o retorno
@@ -177,13 +187,13 @@ export function ContactsTable({
     enabled: alvoId !== null,
     retry: false,
     queryFn: async () => {
-      if (!alvoId) return { vinculos: [], por_tabela: {} };
+      if (!alvoId) return { vinculos: [], por_tabela: {}, pessoa_sai_junto: false };
       const corpo = await apiClient.get<{
-        data?: { vinculos: string[]; por_tabela: Record<string, number> };
+        data?: { vinculos: string[]; por_tabela: Record<string, number>; pessoa_sai_junto?: boolean };
       }>(`/api/v1/contacts/${alvoId}/vinculos`);
       // O MESMO formato do `error.details` do 409: a frase da tela é uma só,
       // servida pela mesma função dos dois caminhos.
-      return corpo.data ?? { vinculos: [], por_tabela: {} };
+      return corpo.data ?? { vinculos: [], por_tabela: {}, pessoa_sai_junto: false };
     },
   });
   const avisoDeVinculo = alvo ? mensagemDeBloqueioPorVinculo(vinculos.data, t) : null;
@@ -384,8 +394,9 @@ export function ContactsTable({
                   </Button>
                 ) : null}
                 {/* Issue #2715 — atalho de edição na linha: o MESMO diálogo da ficha (EditContactDialog), sem formulário novo. A lista já é invalidada pelo useUpdateContact (["contacts"]).
-                    Anonimizado não ganha lápis, como na ficha: o servidor recusa com lgpd_anonymization_irreversible. */}
-                {!c.is_anonymized && (
+                    Anonimizado não ganha lápis, como na ficha: o servidor recusa com lgpd_anonymization_irreversible.
+                    Quem só visualiza (abaixo de `agent`) também não vê o lápis (#7424). */}
+                {podeEditar && !c.is_anonymized && (
                   <Button
                     variant="ghost"
                     size="icon"
@@ -397,16 +408,18 @@ export function ContactsTable({
                     <PencilSimple size={16} weight="regular" aria-hidden />
                   </Button>
                 )}
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="text-muted-foreground hover:text-error-fg md:h-8 md:w-8"
-                  title={t("Excluir contato")}
-                  aria-label={`${t("Excluir contato")} ${displayName(c, t)}`}
-                  onClick={() => setAlvo(c)}
-                >
-                  <Trash size={16} weight="regular" aria-hidden />
-                </Button>
+                {podeExcluirContato ? (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="text-muted-foreground hover:text-error-fg md:h-8 md:w-8"
+                    title={t("Excluir contato")}
+                    aria-label={`${t("Excluir contato")} ${displayName(c, t)}`}
+                    onClick={() => setAlvo(c)}
+                  >
+                    <Trash size={16} weight="regular" aria-hidden />
+                  </Button>
+                ) : null}
               </div>
             </TableCell>
           </TableRow>
@@ -428,6 +441,15 @@ export function ContactsTable({
               (plural e chave vindos do servidor), e o link vai direto para a
               Agenda — é lá que o compromisso é cancelado.
             */}
+            {/*
+              A33: este é o ÚLTIMO contato da pessoa, e ela sai junto (com os
+              vínculos dela com empresas). Só informação: não barra nada.
+            */}
+            {vinculos.data?.pessoa_sai_junto ? (
+              <span className="mt-2 block text-sm" data-testid="aviso-pessoa-sai-junto">
+                {t("Este é o último contato da pessoa vinculada a ele: a pessoa e os vínculos dela com empresas também serão excluídos.")}
+              </span>
+            ) : null}
             {avisoDeVinculo ? (
               <span className="mt-2 block text-sm font-medium text-warning-fg">
                 {avisoDeVinculo}{" "}
@@ -456,7 +478,7 @@ export function ContactsTable({
         mostrava. `camposDeTodosOsFunis` só muda a frase da seção: o diálogo
         diz de onde vêm os campos em vez de repetir a da ficha, que fala do
         funil padrão. */}
-    {contatoEmEdicao && (
+    {podeEditar && contatoEmEdicao && (
       <EditContactDialog
         contact={contatoEmEdicao}
         open

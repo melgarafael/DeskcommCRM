@@ -39,6 +39,7 @@ import {
 import { useAgentesPublicados, useFunis } from "@/hooks/campanhas/useDestinoDaCampanha";
 import { channelLabel, useChannelSessions } from "@/hooks/channels/useChannelSessions";
 import { useContactList } from "@/hooks/contacts/useContactList";
+import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
 import { ArrowBendUpLeft, ArrowSquareOut, FileText, ImageIcon, VideoCamera } from "@/lib/ui/icons";
 import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
@@ -48,6 +49,7 @@ import { oQueSegura } from "@/lib/campanhas/o-que-segura";
 import { tamanhoLegivel } from "@/lib/materiais/materiais";
 import { classificarMidiaDaAbordagem } from "@/lib/prospecting/midia-da-abordagem";
 
+import { AgendarCampanha } from "../_components/AgendarCampanha";
 import { AvisoDeModoDeTeste } from "../_components/AvisoDeModoDeTeste";
 import { ModeloDaCampanhaNoDetalhe } from "../_components/ModeloDaCampanhaNoDetalhe";
 import { JanelaDeEnvio, janelaIncompleta, type HorasDeEnvio } from "../_components/JanelaDeEnvio";
@@ -62,6 +64,7 @@ import {
 
 export function DetalheDaCampanha({ id }: { id: string }) {
   const t = useT();
+  const idioma = useTagDeIdioma();
   const campanha = useCampanha(id);
   const metricas = useMetricasDaCampanha(id, campanha.data?.status);
   const [filtroDeStatus, setFiltroDeStatus] = useState("");
@@ -69,6 +72,7 @@ export function DetalheDaCampanha({ id }: { id: string }) {
   const acao = useAcaoDeCampanha(id);
   const [confirmando, setConfirmando] = useState<AcaoDeCampanha | null>(null);
   const [testando, setTestando] = useState(false);
+  const [agendando, setAgendando] = useState(false);
   const [edicao, setEdicao] = useState<{ id: string; janela: HorasDeEnvio } | null>(null);
   // O número que a campanha usa, pelo nome que a pessoa reconhece na Central de
   // Conexões: a frase do modo de teste precisa apontar para AQUELE número, não
@@ -125,10 +129,10 @@ export function DetalheDaCampanha({ id }: { id: string }) {
   // antes do fim, e é mais segura quanto mais cedo. Ver a tabela em
   // `lib/campanhas/maquina-de-estados.ts`, que diverge da Spec 12 §7.3 aqui.
   if (c.status === "draft") disponiveis.push("preparar", "cancelar");
-  if (c.status === "ready") disponiveis.push("testar", "iniciar", "cancelar");
+  if (c.status === "ready") disponiveis.push("testar", "iniciar", "agendar", "cancelar");
   if (c.status === "running") disponiveis.push("pausar", "cancelar");
   if (c.status === "scheduled") disponiveis.push("pausar", "cancelar");
-  if (c.status === "paused") disponiveis.push("retomar", "cancelar");
+  if (c.status === "paused") disponiveis.push("retomar", "agendar", "cancelar");
   // Cancelada com gente ainda na fila: o fechamento dos destinatários falhou
   // depois de a campanha ser gravada. Repetir o cancelamento termina o serviço.
   if (c.status === "cancelled" && (m?.contagem.pendentes ?? 0) + (m?.contagem.naFila ?? 0) > 0) {
@@ -154,6 +158,11 @@ export function DetalheDaCampanha({ id }: { id: string }) {
             <h1 className="text-2xl font-semibold tracking-tight">{c.name}</h1>
             <EstadoDaCampanha status={c.status} />
           </div>
+          {c.status === "scheduled" && c.scheduled_at && (
+            <p className="mt-1 text-sm text-muted-foreground" data-testid="data-agendada">
+              {`${t("Agendada para")} ${new Date(c.scheduled_at).toLocaleString(idioma, { dateStyle: "short", timeStyle: "short" })}. ${t("Para mudar a data, use Pausar e depois Agendar (Retomar inicia o envio na hora).")}`}
+            </p>
+          )}
           {c.failure_code && (
             <p className="mt-1 text-sm text-warning-fg" data-testid="motivo-da-pausa">
               {t("Último problema")}: {c.failure_detail ? t(c.failure_detail) : c.failure_code}
@@ -172,16 +181,35 @@ export function DetalheDaCampanha({ id }: { id: string }) {
           {disponiveis.map((a) => (
             <Button
               key={a}
-              variant={a === "cancelar" ? "outline" : "default"}
-              disabled={acao.isPending || (envioBloqueado && (a === "iniciar" || a === "retomar"))}
+              variant={a === "cancelar" || a === "agendar" ? "outline" : "default"}
+              disabled={
+                acao.isPending ||
+                (envioBloqueado && (a === "iniciar" || a === "retomar" || a === "agendar"))
+              }
               onClick={() => {
                 // Iniciar e cancelar mexem com gente de verdade: confirmação
                 // explícita (PRD §34). As outras não pedem cerimônia.
-                if (a === "iniciar" || a === "cancelar") setConfirmando(a);
+                if (a === "iniciar" || a === "cancelar") {
+                  setTestando(false);
+                  setAgendando(false);
+                  setConfirmando(a);
+                }
                 // O teste precisa saber PARA QUEM: mandar para o primeiro da
                 // lista transformaria um teste num envio real a um prospect.
-                else if (a === "testar") setTestando(true);
-                else acao.mutate({ acao: a });
+                else if (a === "testar") {
+                  setConfirmando(null);
+                  setAgendando(false);
+                  setTestando(true);
+                } else if (a === "agendar") {
+                  setConfirmando(null);
+                  setTestando(false);
+                  setAgendando(true);
+                } else {
+                  setConfirmando(null);
+                  setTestando(false);
+                  setAgendando(false);
+                  acao.mutate({ acao: a });
+                }
               }}
             >
               {t(ROTULO_DA_ACAO[a])}
@@ -251,6 +279,21 @@ export function DetalheDaCampanha({ id }: { id: string }) {
             setTestando(false);
           }}
           enviando={acao.isPending}
+        />
+      )}
+
+      {agendando && (
+        <AgendarCampanha
+          temNumero={c.channel_session_id !== null}
+          enviando={acao.isPending}
+          bloqueado={envioBloqueado}
+          onCancelar={() => setAgendando(false)}
+          onConfirmar={(scheduledAt) => {
+            acao.mutate(
+              { acao: "agendar", corpo: { scheduled_at: scheduledAt } },
+              { onSuccess: () => setAgendando(false) },
+            );
+          }}
         />
       )}
 

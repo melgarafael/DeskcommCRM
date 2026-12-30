@@ -53,6 +53,8 @@ const RECUSA_DO_BANCO = {
 interface Estado {
   /** `lost_reason` que os cards JÁ têm (troca entre etapas de perda). */
   motivoAtual: string | null;
+  /** O `status` dos cards: é ele que diz se o motivo gravado ainda vale. */
+  status: "open" | "lost";
   rpcChamado: boolean;
   rpcArgs: Record<string, unknown> | null;
   isLostDaEtapa: boolean;
@@ -69,6 +71,7 @@ function clienteStub(estado: Estado) {
     pipeline_id: PIPELINE_ID,
     contact_id: "66666666-6666-4666-8666-666666666666",
     lost_reason: estado.motivoAtual,
+    status: estado.status,
   }));
 
   return {
@@ -176,7 +179,7 @@ function pedido(params: Record<string, unknown>) {
 describe("mover o lote para uma etapa de perda (#917)", () => {
   let estado: Estado;
   beforeEach(() => {
-    estado = { motivoAtual: null, rpcChamado: false, rpcArgs: null, isLostDaEtapa: true };
+    estado = { motivoAtual: null, status: "open", rpcChamado: false, rpcArgs: null, isLostDaEtapa: true };
     void ROLE_RANK;
   });
 
@@ -199,8 +202,24 @@ describe("mover o lote para uma etapa de perda (#917)", () => {
     expect(estado.rpcChamado).toBe(false);
   });
 
-  it("card que JÁ tem motivo passa (trocar de etapa de perda não é perda nova)", async () => {
+  it.each(["moved_to_another_pipeline", "price"])(
+    "cards reabertos com o motivo antigo `%s`: 422 nomeando os cards, e a função do banco NÃO é chamada",
+    async (motivoAntigo) => {
+      estado.motivoAtual = motivoAntigo;
+      sessao(estado);
+      const res = await POST(pedido({ stage_id: PERDIDO_ID }));
+
+      expect(res.status).toBe(422);
+      const corpo = (await res.json()) as { error?: { code?: string; details?: { lead_ids?: string[] } } };
+      expect(corpo.error?.code).toBe("lost_reason_required");
+      expect(corpo.error?.details?.lead_ids).toEqual([CARD_A, CARD_B]);
+      expect(estado.rpcChamado).toBe(false);
+    },
+  );
+
+  it("card JÁ perdido passa com o motivo que tem (trocar de etapa de perda não é perda nova)", async () => {
     estado.motivoAtual = "price";
+    estado.status = "lost";
     sessao(estado);
     const res = await POST(pedido({ stage_id: PERDIDO_ID }));
 

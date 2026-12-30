@@ -19,16 +19,21 @@ vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
 import { ConectarPorServico } from "./ConectarPorServico";
 
 const CHAVE = "ec_live_chave-de-teste-0000000000000000";
-const numero = (id: string, pronto = true) => ({ id, telefone: `+55 ${id}`, nome: "Loja", pronto, coexistencia: true });
+const numero = (id: string, pronto = true) => ({ id, phoneNumberId: `pn-${id}`, telefone: `+55 ${id}`, nome: "Loja", pronto, coexistencia: true });
 const conectado = (registrado = true) => ({
   data: { displayName: "Loja", phoneNumber: "+5511", webhookRegistro: { registrado, erro: registrado ? null : "motivo" } },
 });
 
-function abrir() {
+function abrir(atual: string | null = null) {
   const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <ConectarPorServico rotulo="Serviço X" urlDeCadastro="https://servico.exemplo/entrar" conectado={false} />
+      <ConectarPorServico
+        rotulo="Serviço X"
+        urlDeCadastro="https://servico.exemplo/entrar"
+        conectado={atual !== null}
+        phoneNumberIdAtual={atual}
+      />
     </QueryClientProvider>,
   );
   return userEvent.setup();
@@ -87,6 +92,18 @@ describe("ConectarPorServico", () => {
     await buscar(user, [numero("1", false)]);
     expect(await screen.findByTestId("sem-numero-pronto")).toBeInTheDocument();
     expect(screen.queryByTestId("btn-conectar-pelo-servico")).toBeNull();
+  });
+
+  it("outro número no lugar do que está em produção: avisa e o botão diz que substitui", async () => {
+    const user = abrir("pn-1");
+    await buscar(user, [numero("2"), numero("1")]);
+    expect(await screen.findByTestId("btn-conectar-pelo-servico")).toHaveTextContent("Substituir o número em produção");
+    expect(screen.getByTestId("aviso-troca-pelo-servico")).toBeInTheDocument();
+
+    // O mesmo número só troca a credencial: segue sem aviso.
+    await user.selectOptions(screen.getByLabelText("Número"), "1");
+    expect(screen.queryByTestId("aviso-troca-pelo-servico")).toBeNull();
+    expect(screen.getByTestId("btn-conectar-pelo-servico")).toHaveTextContent("Conectar este número");
   });
 
   it("mudar a chave descarta os números da conta anterior", async () => {
