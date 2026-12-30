@@ -321,11 +321,12 @@ test.describe("Hotelaria: instalar, ligar, cadastrar o hotel e receber a reserva
     await page.screenshot({ path: path.join(EVIDENCIA, "04-recebimento-recusado.png"), animations: "disabled", fullPage: true });
 
     // 10. A lista com o hotel, em inglês (#6809). A entrega recusada do passo 9 é
-    //     o que põe a conexão em falha.
+    //     o que põe a conexão em falha — UMA falha, e por isso no singular
+    //     (#7445): o plural com 1 era o defeito, e esta linha o aceitava.
     await page.goto("/app/hotelaria/hoteis");
     await trocarIdiomaPelaTela(page, "en");
     const linhaDoHotel = page.getByRole("row").filter({ hasText: HOTEL });
-    await expect(linhaDoHotel).toContainText(/Failing for \d+ attempts/, { timeout: 30_000 });
+    await expect(linhaDoHotel).toContainText(/Failing for 1 attempt(?!s)/, { timeout: 30_000 });
     await expect(page.getByRole("main").getByRole("heading", { name: "Hotels", exact: true })).toBeVisible();
     await page.screenshot({ path: path.join(EVIDENCIA_EM_INGLES, "02-lista-com-hotel.png"), animations: "disabled" });
 

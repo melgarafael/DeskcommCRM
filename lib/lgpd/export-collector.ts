@@ -72,6 +72,15 @@ export interface ContactSnapshot {
   /** Primeiro atendimento marcado. Sobrevive à anonimização: é registro de operação. */
   first_service_at: string | null;
   /**
+   * Se a ficha fica só com a equipe, e se havia autorização para o atendimento
+   * por IA (quando e por quê: `retomada_manual`, `campanha:<id>`…). São fatos do titular,
+   * e a anonimização os reescreve (migration 9847): ela deixa `force_human`
+   * verdadeiro e a autorização nula, então quem pede acesso antes recebe o que havia.
+   */
+  force_human: boolean;
+  ai_authorized_at: string | null;
+  ai_authorized_reason: string | null;
+  /**
    * Os telefones EXTRAS da ficha (Spec 31, B1), com o `lid` do WhatsApp de cada
    * número. Ausente quando a ficha não tem extra: o `data.json` dela sai como saía
    * antes (a chave só aparece quando há o que entregar).
@@ -1470,7 +1479,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     const { data, error } = await admin
       .from("contacts")
       .select(
-        "id, name, display_name, address_book_name, zip_code, street, number, complement, district, city, state, email, phone_number, wa_lid, cpf_encrypted, birthdate, is_blocked, is_anonymized, consent, tags, source, source_metadata, custom_fields, created_at, last_activity_at, first_service_at",
+        "id, name, display_name, address_book_name, zip_code, street, number, complement, district, city, state, email, phone_number, wa_lid, cpf_encrypted, birthdate, is_blocked, is_anonymized, consent, tags, source, source_metadata, custom_fields, created_at, last_activity_at, first_service_at, force_human, ai_authorized_at, ai_authorized_reason",
       )
       .eq("organization_id", organizationId)
       .eq("id", contactId)
@@ -1545,6 +1554,9 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
         created_at: data.created_at,
         last_activity_at: data.last_activity_at ?? null,
         first_service_at: data.first_service_at ?? null,
+        force_human: Boolean(data.force_human),
+        ai_authorized_at: data.ai_authorized_at ?? null,
+        ai_authorized_reason: data.ai_authorized_reason ?? null,
         custom_fields: customFields,
         campos_legiveis: legiveis.campos,
         cpf_informado_na_conversa: legiveis.cpfInformado,

@@ -29,6 +29,8 @@
  *
  * Puro e sem I/O — a tela e o despacho importam daqui.
  */
+import { CODIGO_DO_ENVIO_INCERTO } from "./falha-de-envio";
+import { FRASES_DE_FALHA } from "./frases-de-falha";
 
 /** Códigos que valem para o ENVIO INTEIRO: insistir só repete a falha. */
 const DO_ENVIO_INTEIRO = new Set([
@@ -254,6 +256,8 @@ export function codigoDaFalhaDoDestinatario(
 
 export function fraseDaFalha(codigo: string | null, textoCru: string | null | undefined): string | null {
   if (codigo !== null && Object.hasOwn(FRASES_DA_PLATAFORMA, codigo)) return FRASES_DA_PLATAFORMA[codigo]!;
+  // O texto cru deste desfecho é o do erro de rede; a frase é que diz o que fazer.
+  if (codigo === CODIGO_DO_ENVIO_INCERTO) return FRASES_DE_FALHA[CODIGO_DO_ENVIO_INCERTO]!;
   const cru = (textoCru ?? "").trim();
   return cru === "" ? null : cru.slice(0, 300);
 }
