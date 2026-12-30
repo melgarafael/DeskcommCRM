@@ -11,8 +11,8 @@
  * foi aceito e nada foi descartado. Só lê: não grava nada e não fala com banco.
  *
  * As chaves são as do produto (`chavesEmVigor`): as embutidas ou, como no
- * produto, a de `RECADOS_CHAVE_PUBLICA`. Com o canal dormente (nenhuma chave
- * embutida) só dá para conferir um arquivo de teste, com a pública dele:
+ * produto, a de `RECADOS_CHAVE_PUBLICA`, que SUBSTITUI as embutidas. É assim
+ * que se confere um arquivo de teste, com a pública dele:
  *
  *   RECADOS_CHAVE_PUBLICA=<spki> pnpm exec tsx scripts/recados/conferir.ts lib/recados/__fixtures__/assinado-de-teste.json
  */
