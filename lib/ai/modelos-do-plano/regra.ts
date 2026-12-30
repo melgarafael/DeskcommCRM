@@ -184,10 +184,41 @@ const memoDoPlano = new Map<string, PlanoNaExecucao & { ate: number }>();
 // O histórico é anterior ao corte: um fato que não muda, guardado a vida do processo.
 const memoDoHistorico = new Map<string, boolean>();
 
+const memoDaChavePropria = new Map<string, { teve: boolean; ate: number }>();
+
 /** Só para teste. */
 export function esquecerMemoDoPlanoNaExecucao(): void {
   memoDoPlano.clear();
   memoDoHistorico.clear();
+  memoDaChavePropria.clear();
+}
+
+/**
+ * A empresa tem ou já teve chave própria deste provedor? `llm_calls` não guarda de quem era a chave,
+ * então uma resposta antiga pode ter sido paga pela própria empresa, e essa não dá prazo à
+ * instalação. Conta a credencial em qualquer estado (ativa, inativa, não conferida) e o rastro
+ * da criada e da apagada na auditoria (o delete da credencial é físico; a auditoria fica).
+ * Erro de banco LANÇA (quem chama segue, como em toda leitura desta régua).
+ */
+async function teveChavePropria(admin: SupabaseClient, orgId: string, provider: string, agora: number): Promise<boolean> {
+  const chave = `${orgId}|${provider}`;
+  const guardado = memoDaChavePropria.get(chave);
+  if (guardado && guardado.ate > agora) return guardado.teve;
+  const [{ data: credenciais, error: e1 }, { data: rastro, error: e2 }] = await Promise.all([
+    admin.from("ai_provider_credentials").select("id").eq("organization_id", orgId).eq("provider", provider).limit(1),
+    admin
+      .from("api_audit_log")
+      .select("id")
+      .eq("organization_id", orgId)
+      .in("action", ["ai.credential_created", "ai.credential_deleted"])
+      .eq("metadata->>provider", provider)
+      .limit(1),
+  ]);
+  if (e1) throw new Error(`chave própria ilegível: ${e1.code ?? "sem_sqlstate"}`);
+  if (e2) throw new Error(`auditoria ilegível: ${e2.code ?? "sem_sqlstate"}`);
+  const teve = (credenciais ?? []).length > 0 || (rastro ?? []).length > 0;
+  memoDaChavePropria.set(chave, { teve, ate: agora + MEMO_DO_PLANO_MS });
+  return teve;
 }
 
 async function modelosPagosPelaInstalacao(admin: SupabaseClient, orgId: string, provider: string, agora: number) {
@@ -292,7 +323,10 @@ export async function modeloDoPlanoNaExecucao(
     if (e.origem === "economico_do_provedor" && economicoCabeNoPlano(plano, modelo)) return { acao: "seguir" };
     if (e.credencialPedida === true) return { acao: "recusar", modelo };
     if (e.agora.getTime() >= Date.parse(RECUSA_DO_MODELO_FORA_DO_PLANO_A_PARTIR_DE)) return { acao: "recusar", modelo };
-    return { acao: (await atendiaAntesDoCorte(admin, e.orgId, e.provider, e.model)) ? "avisar" : "recusar", modelo };
+    const atendia =
+      (await atendiaAntesDoCorte(admin, e.orgId, e.provider, e.model)) &&
+      !(await teveChavePropria(admin, e.orgId, e.provider, e.agora.getTime()));
+    return { acao: atendia ? "avisar" : "recusar", modelo };
   } catch (erro) {
     return { acao: "seguir", indisponivel: erro instanceof Error ? erro.message : String(erro) };
   }

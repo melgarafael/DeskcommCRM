@@ -24,7 +24,9 @@ const LUNA: ModelosDaVersao = { provider: "openai", model: "gpt-5.6-luna", crede
 const SONNET: ModelosDaVersao = { ...LUNA, provider: "anthropic", model: "claude-sonnet-5-5" };
 
 let assinatura: { organization_id: string } | null;
-let chaves: { id: string }[];
+let chaves: { id: string; provider?: string }[];
+/** O rastro de credencial criada/apagada na auditoria, por provedor. */
+let rastro: { provider: string }[];
 let noAr: ModelosDaVersao | null;
 let erroEm: string | null;
 let extras: unknown;
@@ -51,7 +53,11 @@ const responder = (c: Cadeia): Resposta => {
   const eq = (coluna: string) => c.passos.find((p) => p.metodo === "eq" && p.args[0] === coluna)?.args[1];
   if (c.tabela === "cobranca_assinaturas") return { data: assinatura };
   // A consulta por id devolve só a chave daquele id: a que não está em `chaves` não serve.
-  if (c.tabela === "ai_provider_credentials") return { data: eq("id") === undefined ? chaves : chaves.filter((k) => k.id === eq("id")) };
+  if (c.tabela === "ai_provider_credentials") {
+    const doProvedor = chaves.filter((k) => k.provider === undefined || eq("provider") === undefined || k.provider === eq("provider"));
+    return { data: eq("id") === undefined ? doProvedor : doProvedor.filter((k) => k.id === eq("id")) };
+  }
+  if (c.tabela === "api_audit_log") return { data: rastro.filter((r) => r.provider === eq("metadata->>provider") && eq("organization_id") === "org") };
   if (c.tabela === "organizations" && eq("id") === MOLDE) return { data: { settings: { llm: { provider: "openai", default_model: "gpt-do-molde" } } } };
   if (c.tabela === "organizations") return { data: { settings: { llm: { provider: "openai", default_model: padraoAtual }, modelos_extras: extras } } };
   if (c.tabela === "platform_settings") return { data: { molde_de_ia_org_id: molde } };
@@ -77,6 +83,7 @@ beforeEach(() => {
   molde = null;
   catalogo = [];
   historico = [];
+  rastro = [];
   esquecerMemoDoPlanoNaExecucao();
 });
 
@@ -194,6 +201,20 @@ describe("modeloDoPlanoNaExecucao (na hora de responder, com a chave da instala�
   ])("⭐ %s não é histórico: recusa", async (_nome, troca) => {
     historico = [{ ...RESPOSTA_ANTIGA, ...troca }];
     expect((await decidir("gpt-6-pro")).acao).toBe("recusar");
+  });
+  it.each<[string, () => void]>([
+    ["credencial própria inativa do mesmo provedor", () => { chaves = [{ id: "k-inativa", provider: "openai" }]; }],
+    ["credencial já apagada (rastro na auditoria)", () => { rastro = [{ provider: "openai" }]; }],
+  ])("⭐ histórico de antes do corte, mas %s: pode ter sido pago por ela — recusa", async (_nome, preparar) => {
+    historico = [RESPOSTA_ANTIGA];
+    preparar();
+    expect((await decidir("gpt-6-pro")).acao).toBe("recusar");
+  });
+  it("credencial de OUTRO provedor não tira o prazo", async () => {
+    historico = [RESPOSTA_ANTIGA];
+    chaves = [{ id: "k", provider: "anthropic" }];
+    rastro = [{ provider: "anthropic" }];
+    expect((await decidir("gpt-6-pro")).acao).toBe("avisar");
   });
   it("⭐ com a chave escolhida pela empresa (e que não serve), recusa já, mesmo com histórico", async () => {
     historico = [RESPOSTA_ANTIGA];

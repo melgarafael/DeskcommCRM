@@ -25,6 +25,8 @@ const h = vi.hoisted(() => ({
   assinatura: true,
   credencialValida: false,
   historico: false,
+  /** A empresa tem (ou teve) credencial própria do provedor, em qualquer estado. */
+  teveChave: false,
   molde: null as string | null,
   padrao: "gpt-caro",
   admin: null as unknown,
@@ -62,6 +64,7 @@ function adminFalso() {
     if (c.tabela === "platform_settings") return { data: { molde_de_ia_org_id: h.molde } };
     if (c.tabela === "ai_purpose_bindings") return { data: [{ model_id: "gpt-caro" }] };
     if (c.tabela === "llm_calls") return { data: h.historico ? [{ id: "antiga" }] : [] };
+    if (c.tabela === "ai_provider_credentials") return { data: h.teveChave ? [{ id: "inativa" }] : [] };
     // O padrão do catálogo do provedor (`is_default_for_provider`) é de nascimento.
     if (c.tabela === "ai_models") {
       const padrao = c.passos.some((p) => p.metodo === "eq" && p.args[0] === "is_default_for_provider");
@@ -145,6 +148,7 @@ beforeEach(() => {
     assinatura: true,
     credencialValida: false,
     historico: false,
+    teveChave: false,
     molde: null,
     padrao: "gpt-caro",
   });
@@ -247,6 +251,14 @@ describe("quem já atendia segue até a data", () => {
     expect(aviso!.body.startsWith("Até 01/02/2027 ele segue respondendo.")).toBe(true);
     // O aviso não diz por onde a chave veio.
     expect(aviso!.body).not.toMatch(/sk-|credential|\.env/);
+  });
+
+  it("⭐ histórico antes do corte, mas a empresa tem credencial própria (inativa) do provedor → recusa", async () => {
+    h.historico = true;
+    h.teveChave = true;
+    const c = chamar({});
+    await expect(c.execucao).rejects.toBeInstanceOf(LlmModeloForaDoPlanoError);
+    expect(c.chamadas).toEqual([]);
   });
 
   it("⭐ depois da data, o mesmo histórico não segura mais", async () => {
