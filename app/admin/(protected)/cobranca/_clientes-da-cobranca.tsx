@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { CopiarLinkDePagamento } from "@/components/admin/cobranca/CopiarLinkDePagamento";
+import { EnviarLinkPorEmail } from "@/components/admin/cobranca/EnviarLinkPorEmail";
 import { ROTULO_DO_ERRO, ROTULO_DO_ESTADO } from "@/lib/cobranca/rotulos";
 import { leituraAtrasada } from "@/lib/cobranca/visao-geral";
 import type { ErroDeLeitura, EstadoDaAssinatura } from "@/lib/cobranca/vocabulario";
@@ -47,6 +48,7 @@ export function ClientesDaCobranca({
   nomeDoPlano,
   idioma,
   agora,
+  emailDisponivel = false,
 }: {
   pagantes: ClienteDaTela[];
   totalDeClientes: number;
@@ -55,6 +57,8 @@ export function ClientesDaCobranca({
   nomeDoPlano: Map<string, string>;
   idioma: Idioma;
   agora: Date;
+  /** Há envio de e-mail configurado na instalação. O e-mail da empresa é conferido no clique. */
+  emailDisponivel?: boolean;
 }) {
   const t = (texto: string) => traduzir(texto, idioma);
   const data = new Intl.DateTimeFormat(idioma, { dateStyle: "short" });
@@ -102,6 +106,7 @@ export function ClientesDaCobranca({
                 <td className="py-1">
                   <div className="flex flex-wrap items-center gap-2">
                     {a.link_de_pagamento && <CopiarLinkDePagamento link={a.link_de_pagamento} />}
+                    {a.link_de_pagamento && emailDisponivel && <EnviarLinkPorEmail orgId={c.id} />}
                     <Link href={`/admin/tenants/${c.id}`} className="underline">{t("Abrir")}</Link>
                   </div>
                 </td>
