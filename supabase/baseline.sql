@@ -103782,6 +103782,17 @@ end $recusas_antigas$;
 
 notify pgrst, 'reload schema';
 
+-- ---- a trava da conversa segue sempre o contato (migration 9847) ----
+-- Espelho de supabase/migrations/20261230084923_9847_trava_da_conversa_segue_o_contato.sql.
+-- `conversations.contato_trava_humano` é derivado de `contacts.force_human or
+-- contacts.is_blocked`. O gatilho passa a recalcular também quando a edição cita
+-- a própria coluna, então nenhuma edição a muda por fora do contato. Não cria
+-- função (a última definição é a da 0658); idempotente por `drop if exists`.
+drop trigger if exists trg_conversa_calcula_trava_do_contato on public.conversations;
+create trigger trg_conversa_calcula_trava_do_contato
+  before insert or update of contact_id, contato_trava_humano on public.conversations
+  for each row execute function public.fn_conversa_calcula_trava_do_contato();
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
