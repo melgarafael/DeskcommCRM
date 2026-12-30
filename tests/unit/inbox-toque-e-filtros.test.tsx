@@ -26,6 +26,10 @@
  *        busca (`acaoDaBusca`), com o mesmo nome acessível.
  *   G2 — chips e seletores passam a uma fila única, com rolagem interna, e a
  *        linha "Ordem:" vira ícone com rótulo só do ativo.
+ *        REVISTO: a fila rolava com a barra escondida e cortava o último
+ *        seletor sem dizer que havia mais. Hoje, abaixo das abas, uma linha
+ *        com «Filtros · N», «Não lidos» e a ordem (menu) à direita; o resto
+ *        mora num painel com rótulo por linha, aberto por «Filtros».
  *   Toque — 44 px nas setas das abas, no gatilho do menu do celular e nas
  *        caixas de seleção em lote; celular deitado ganha teto de 45 % no
  *        cabeçalho.
@@ -47,7 +51,12 @@ import { AssistenteFlutuante } from "@/components/assistente-gerencial/Assistent
 import { VagaDoAssistente } from "@/components/assistente-gerencial/VagaDoAssistente";
 import { apiClient } from "@/lib/api/client";
 import { ProvedorDaOcupacaoDoRodape } from "@/lib/ui/rodape-ocupado";
-import { InboxFilters, type InboxFiltersValue } from "@/components/inbox/InboxFilters";
+import {
+  InboxFilters,
+  contarFiltrosDoPainel,
+  semFiltrosDoPainel,
+  type InboxFiltersValue,
+} from "@/components/inbox/InboxFilters";
 
 vi.mock("@/hooks/inbox/useMinhasNaoLidas", () => ({
   useMinhasNaoLidas: () => ({ data: 0 }),
@@ -88,34 +97,118 @@ function classes(el: Element): string[] {
 
 afterEach(cleanup);
 
-describe("G2 — uma fila só de filtros no computador", () => {
-  it("chips e seletores moram na MESMA fila, escondida no celular", () => {
+describe("G2 — o painel «Filtros · N» no computador (era a fila que rolava escondida)", () => {
+  it("«Filtros» e «Não lidos» moram na linha de filtros; os seletores, no painel", () => {
     render(<InboxFilters value={VALUE} onChange={() => {}} filas={FILAS} />);
 
-    const fila = screen.getByTestId("fila-de-filtros");
-    const naoLidos = screen.getByRole("button", { name: "Não lidos" });
-    const grupos = screen.getByRole("button", { name: "Grupos" });
-    const seletorDeFila = screen.getByLabelText("Filtrar por fila");
+    const linha = screen.getByTestId("linha-de-filtros");
+    const painel = screen.getByTestId("painel-de-filtros");
+    const botao = screen.getByTestId("abrir-painel-de-filtros");
 
-    // Os quatro controles na fila: nada empilha em três faixas.
-    expect(fila.contains(naoLidos)).toBe(true);
-    expect(fila.contains(grupos)).toBe(true);
-    expect(fila.contains(seletorDeFila)).toBe(true);
+    expect(linha.contains(botao)).toBe(true);
+    expect(linha.contains(screen.getByRole("button", { name: "Não lidos" }))).toBe(true);
+    // A fila que cortava o último seletor não volta: nada rola por dentro.
+    expect(classes(linha)).not.toContain("overflow-x-auto");
+    expect(screen.queryByTestId("fila-de-filtros")).toBeNull();
 
-    // Uma linha só, que rola por dentro e não aparece no celular (lá a ganha
-    // a gaveta do #5465).
-    expect(classes(fila)).toContain("flex-nowrap");
-    expect(classes(fila)).toContain("overflow-x-auto");
-    expect(classes(fila)).toContain("hidden");
-    expect(classes(fila)).toContain("md:flex");
-    // A busca não entra na fila.
-    expect(fila.contains(screen.getByLabelText("Buscar conversas"))).toBe(false);
+    // Fechado, o painel existe (o menu de etiqueta não desmonta) mas escondido.
+    expect(painel.hidden).toBe(true);
+    expect(botao.getAttribute("aria-expanded")).toBe("false");
+    expect(botao.getAttribute("aria-controls")).toBe(painel.id);
+    expect(painel.contains(screen.getByLabelText("Filtrar por fila"))).toBe(true);
+    // A busca não entra no painel.
+    expect(painel.contains(screen.getByLabelText("Buscar conversas"))).toBe(false);
+
+    fireEvent.click(botao);
+    expect(painel.hidden).toBe(false);
+    expect(botao.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("button", { name: "Grupos" })).toBeInTheDocument();
   });
 
-  it("no computador os chips encolhem para a altura dos seletores", () => {
+  it("o número conta só o que está no painel, e «Não lidos» fica fora da conta", () => {
+    expect(contarFiltrosDoPainel({ ...VALUE, onlyUnread: true })).toBe(0);
+    expect(
+      contarFiltrosDoPainel({ ...VALUE, onlyUnread: true, onlyGroups: true, tag: ["vip"] }),
+    ).toBe(2);
+  });
+
+  it("com filtro do painel ligado ele nasce aberto e mostra «Filtros · N»", () => {
+    render(<InboxFilters value={{ ...VALUE, onlyGroups: true }} onChange={() => {}} filas={FILAS} />);
+    const botao = screen.getByTestId("abrir-painel-de-filtros");
+    expect(botao.getAttribute("aria-expanded")).toBe("true");
+    expect(botao.textContent).toContain("· 1");
+  });
+
+  it("«Limpar filtros» desfaz o painel e preserva busca, aba e «Não lidos»", () => {
+    const onChange = vi.fn();
+    const value: InboxFiltersValue = {
+      ...VALUE,
+      search: "ana",
+      onlyUnread: true,
+      onlyGroups: true,
+      sector_id: "fila-1",
+    };
+    render(<InboxFilters value={value} onChange={onChange} filas={FILAS} />);
+    fireEvent.click(screen.getByRole("button", { name: "Limpar estes filtros" }));
+    expect(onChange).toHaveBeenCalledWith(semFiltrosDoPainel(value));
+    const limpo = onChange.mock.calls[0]![0] as InboxFiltersValue;
+    expect(limpo).toMatchObject({ search: "ana", onlyUnread: true, tab: "all", onlyGroups: false });
+    expect(limpo.sector_id).toBeUndefined();
+  });
+
+  it("abre quando a contagem sai de zero DEPOIS de montar (os filtros lembrados chegam num efeito)", () => {
+    const { rerender } = render(<InboxFilters value={VALUE} onChange={() => {}} filas={FILAS} />);
+    const botao = screen.getByTestId("abrir-painel-de-filtros");
+    expect(botao.getAttribute("aria-expanded")).toBe("false");
+
+    // O `InboxLayout` aplica os filtros lembrados um render depois da montagem.
+    rerender(<InboxFilters value={{ ...VALUE, sector_id: "fila-1" }} onChange={() => {}} filas={FILAS} />);
+    expect(botao.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByTestId("painel-de-filtros").hidden).toBe(false);
+  });
+
+  it("fechado pela pessoa com filtro ligado, outro filtro não o reabre", () => {
+    const { rerender } = render(
+      <InboxFilters value={{ ...VALUE, onlyGroups: true }} onChange={() => {}} filas={FILAS} />,
+    );
+    const botao = screen.getByTestId("abrir-painel-de-filtros");
+    fireEvent.click(botao);
+    expect(botao.getAttribute("aria-expanded")).toBe("false");
+
+    rerender(
+      <InboxFilters
+        value={{ ...VALUE, onlyGroups: true, sector_id: "fila-1" }}
+        onChange={() => {}}
+        filas={FILAS}
+      />,
+    );
+    expect(botao.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("no toque os botões da linha e do painel têm 36 px; no ponteiro fino, 32", () => {
     render(<InboxFilters value={VALUE} onChange={() => {}} filas={FILAS} />);
-    expect(classes(screen.getByRole("button", { name: "Não lidos" }))).toContain("md:pointer-fine:h-8");
-    expect(classes(screen.getByRole("button", { name: "Grupos" }))).toContain("md:pointer-fine:h-8");
+    for (const botao of [
+      screen.getByTestId("abrir-painel-de-filtros"),
+      screen.getByRole("button", { name: "Não lidos" }),
+    ]) {
+      expect(classes(botao)).toContain("h-9");
+      expect(classes(botao)).toContain("md:pointer-fine:h-8");
+    }
+  });
+
+  it("a ordem que vem de fora entra na linha, à direita", () => {
+    render(
+      <InboxFilters
+        value={VALUE}
+        onChange={() => {}}
+        ordenacao={<button type="button" data-testid="ordem">ordem</button>}
+      />,
+    );
+    const linha = screen.getByTestId("linha-de-filtros");
+    expect(linha.contains(screen.getByTestId("ordem"))).toBe(true);
+    // Com ordem a linha existe também no celular (só a ordem aparece lá).
+    expect(classes(linha)).toContain("flex");
+    expect(classes(linha)).not.toContain("hidden");
   });
 });
 
@@ -154,27 +247,37 @@ describe("G1 — «Iniciar conversa» na linha da busca", () => {
   });
 });
 
-describe("G2 — a linha «Ordem:» cabe em 272 px", () => {
+describe("G2 — a ordem da fila é um menu na linha de filtros, sem faixa própria", () => {
   const layout = fonte("components/inbox/InboxLayout.tsx");
-  const inicioDoBloco = layout.indexOf('{filterValue.tab === "unassigned" && (');
-  const ordem = layout.slice(inicioDoBloco, inicioDoBloco + 4000);
+  const inicio = layout.indexOf("function OrdemDaFila(");
+  const ordem = layout.slice(inicio, inicio + 7000);
 
-  it("o rótulo «Ordem:» vira só texto para leitor de tela", () => {
-    expect(ordem).toContain('<span className="sr-only">{t("Ordem:")}</span>');
-    // O texto visível que sobrava na linha era o "mr-1 text-text-muted".
-    expect(layout).not.toContain('mr-1 text-text-muted">{t("Ordem:")}');
+  it("a faixa de dois botões abaixo das abas não volta", () => {
+    expect(layout).not.toContain('{filterValue.tab === "unassigned" && (');
+    expect(layout).not.toContain("@container flex flex-nowrap");
   });
 
-  it("os dois botões têm ícone, nome acessível e dica", () => {
+  it("só a aba Fila manda a ordem para a linha de filtros", () => {
+    expect(layout).toMatch(
+      /ordenacao=\{\s*filterValue\.tab === "unassigned" \? \(\s*<OrdemDaFila valor=\{ordemDaFila\} onEscolher=\{escolherOrdemDaFila\} \/>/,
+    );
+  });
+
+  it("no celular seguem os dois botões de um toque; o menu é só do computador", () => {
+    // O grupo de botões some do `md` para cima…
+    expect(ordem).toMatch(/className="flex flex-nowrap items-center gap-1 text-xs md:hidden"\s+role="group"/);
+    expect(ordem).toContain("aria-pressed={valor === v}");
+    expect(ordem).toContain("onClick={() => onEscolher(v)}");
+    // …e o gatilho do menu, abaixo dele.
+    expect(ordem).toMatch(/data-testid="ordem-da-fila-menu"[\s\S]{0,400}max-md:hidden/);
+  });
+
+  it("o gatilho diz a ordem escolhida por extenso e o grupo se chama «Ordem da fila»", () => {
+    expect(inicio).toBeGreaterThan(-1);
+    expect(ordem).toContain('aria-label={`${t("Ordem da fila")}: ${rotulo}`}');
+    expect(ordem).toContain("DropdownMenuRadioGroup");
     expect(ordem).toContain("ClockCounterClockwise");
     expect(ordem).toContain("Hourglass");
-    expect(ordem).toContain("aria-label={rotulo}");
-    expect(ordem).toContain("title={rotulo}");
-  });
-
-  it("a linha usa contêiner: em 272 px só o ativo mostra o texto", () => {
-    expect(ordem).toContain("@container flex flex-nowrap");
-    expect(ordem).toContain('hidden @[21rem]:inline');
   });
 });
 

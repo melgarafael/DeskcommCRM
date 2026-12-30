@@ -34,6 +34,8 @@ export interface ModelOption {
   /** Centavos de dólar por milhão de tokens. `null` = desconhecido, não grátis. */
   input_price_per_million_cents?: number | null;
   output_price_per_million_cents?: number | null;
+  /** Só roda com chave própria da empresa. */
+  fora_do_plano?: boolean;
 }
 
 interface Props {
@@ -309,6 +311,9 @@ export function ModelPicker({ provider, value, onChange, disabled, id, placehold
                           {m.display_name}
                           {m.is_default_for_provider ? ` · ${t("default")}` : ""}
                         </span>
+                        {m.fora_do_plano ? (
+                          <span className="shrink-0 text-xs text-muted-foreground">{t("Pede chave própria")}</span>
+                        ) : null}
                         <PrecoDoModelo modelo={m} />
                       </div>
                     );
