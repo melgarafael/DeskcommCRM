@@ -86208,8 +86208,8 @@ end $$;
 revoke all on function public.fn_appointment_insert_with_responsibles(uuid,jsonb,uuid[]) from public,anon;
 grant execute on function public.fn_appointment_insert_with_responsibles(uuid,jsonb,uuid[]) to authenticated,service_role;
 
--- ---- o compromisso e o recibo da chave na mesma transação (migration 9842) ----
--- Espelho de `supabase/migrations/20261229210000_9842_efeito_da_agenda_com_recibo.sql`. Cria função: fica antes da VARREDURA anon.
+-- ---- o compromisso e o recibo da chave na mesma transação (migration 9845) ----
+-- Espelho de `supabase/migrations/20261230062859_9845_efeito_da_agenda_com_recibo.sql`. Cria função: fica antes da VARREDURA anon.
 create or replace function public.fn_agenda_grava_recibo(p_org uuid, p_recibo jsonb, p_corpo jsonb)
 returns void language plpgsql security definer set search_path = public, pg_temp as $$
 declare
