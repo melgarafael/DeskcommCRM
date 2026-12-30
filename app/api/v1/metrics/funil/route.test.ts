@@ -1065,13 +1065,15 @@ describe("GET /api/v1/metrics/funil: origem e troca de funil", () => {
   const copia = (parcial: Record<string, unknown> = {}) =>
     lead("d1", { pipeline_id: "f2", status: "won", created_at: SET(10), closed_at: SET(20), retomado_de_lead_id: null, ...parcial });
 
-  async function origemDe(leads: Linha[]): Promise<string[]> {
+  let consultas: ReturnType<typeof fakeSupabase>["consultas"] = [];
+  async function origemDe(leads: Linha[], atividades: Linha[] = []): Promise<string[]> {
     permitido();
-    const { client } = fakeSupabase(
-      { crm_pipelines: FUNIS, crm_stages: ETAPAS, crm_lead_activities: [], crm_leads: leads },
+    const falso = fakeSupabase(
+      { crm_pipelines: FUNIS, crm_stages: ETAPAS, crm_lead_activities: atividades, crm_leads: leads },
       RPC_OK,
     );
-    vi.mocked(createClient).mockResolvedValue(client as never);
+    consultas = falso.consultas;
+    vi.mocked(createClient).mockResolvedValue(falso.client as never);
     const corpo = ((await (await chamar()).json()) as { data: Record<string, unknown> }).data;
     return (corpo.origem as { linhas: Array<{ status: string; quantidade: number }> }).linhas.map(
       (l) => `${l.status}:${l.quantidade}`,
@@ -1105,5 +1107,118 @@ describe("GET /api/v1/metrics/funil: origem e troca de funil", () => {
 
   it("perda sem motivo continua perda", async () => {
     expect(await origemDe([saida({ lost_reason: null })])).toEqual(["lost:1"]);
+  });
+
+  // ─── A perda depois de reabrir: o vínculo é de um fecho ANTERIOR ────────────
+  const ORG = { organization_id: ORG_ID };
+  /** A linha que a troca grava no card de saída, logo depois de fechá-lo. */
+  const ida = (quando: string, parcial: Linha = {}): Linha => ({
+    ...ORG,
+    lead_id: "o1",
+    type: "demand_closed",
+    performed_at: quando,
+    payload: { desfecho: "lost", to_pipeline_id: "f2", to_lead_id: "d1" },
+    ...parcial,
+  });
+  const vinculada = (parcial: Linha = {}) =>
+    saida({ lost_reason: "price", levado_para: "d1", ...parcial });
+  const copiaDaOrigem = (parcial: Linha = {}) => copia({ copia_de: "o1", ...parcial });
+
+  it("levado, reaberto e perdido de verdade: a perda conta", async () => {
+    const leads = [vinculada({ closed_at: SET(25) }), copiaDaOrigem()];
+    expect(await origemDe(leads, [ida(SET(10))])).toEqual(["won:1", "lost:1"]);
+  });
+
+  it("o fecho da perda de verdade não é uma ida: não a transforma em troca", async () => {
+    const perda = ida(SET(25), { payload: { desfecho: "lost", to_stage_id: "P" } });
+    const leads = [vinculada({ closed_at: SET(25) }), copiaDaOrigem()];
+    expect(await origemDe(leads, [perda, ida(SET(10))])).toEqual(["won:1", "lost:1"]);
+  });
+
+  it("reaberto e levado de novo com a cópia reaproveitada: é troca", async () => {
+    const leads = [vinculada({ closed_at: SET(25) }), copiaDaOrigem()];
+    const idas = [ida(SET(10)), ida("2026-09-25T12:00:01.000Z")];
+    expect(await origemDe(leads, idas)).toEqual(["won:1"]);
+    expect(await origemDe(leads, [...idas].reverse())).toEqual(["won:1"]);
+  });
+
+  it("troca sem a atividade de ida gravada: continua troca", async () => {
+    expect(await origemDe([vinculada(), copiaDaOrigem()])).toEqual(["won:1"]);
+    // A ida de OUTRO card não fala deste.
+    const deOutro = ida(SET(1), { lead_id: "o2" });
+    expect(await origemDe([vinculada(), copiaDaOrigem()], [deOutro])).toEqual(["won:1"]);
+  });
+
+  it("vínculo herdado da origem (a cópia é de outro card): a perda conta", async () => {
+    expect(await origemDe([vinculada(), copiaDaOrigem({ copia_de: "outro" })])).toEqual([
+      "won:1",
+      "lost:1",
+    ]);
+  });
+
+  it("nova tentativa continua perda, mesmo com uma ida gravada depois do fecho", async () => {
+    const tentativa = copiaDaOrigem({ status: "open", closed_at: null, retomado_de_lead_id: "o1" });
+    expect(await origemDe([vinculada(), tentativa], [ida(SET(12))])).toEqual(["lost:1", "open:1"]);
+  });
+
+  // `closed_at` e `performed_at` vêm em microssegundos e sem os zeros do fim.
+  it.each([
+    ["1 µs antes", "123455", "123456", ["won:1", "lost:1"]],
+    ["antes, com os zeros do fim cortados", "123", "123456", ["won:1", "lost:1"]],
+    ["no mesmo instante", "123456", "123456", ["won:1"]],
+    ["1 µs depois", "123457", "123456", ["won:1"]],
+    ["depois, com os zeros do fim cortados", "1235", "123456", ["won:1"]],
+  ])("ida %s do fecho atual", async (_caso, daIda, doFecho, esperado) => {
+    const em = (fracao: string) => `2026-09-10T12:00:00.${fracao}+00:00`;
+    const leads = [vinculada({ closed_at: em(doFecho) }), copiaDaOrigem()];
+    expect(await origemDe(leads, [ida(em(daIda))])).toEqual(esperado);
+  });
+
+  it("só pergunta pelas idas dos cards em dúvida, na organização; sem dúvida, nenhuma consulta", async () => {
+    const lidas = () => consultas.filter((c) => c.tabela === "crm_lead_activities").slice(1);
+    await origemDe([
+      saida({ levado_para: "d1" }), // motivo próprio: já sai
+      vinculada({ id: "o2" }), // a cópia é de outro card
+      vinculada({ id: "o3", levado_para: "sumiu" }),
+      vinculada({ id: "o4", levado_para: undefined }),
+      vinculada({ id: "o5", status: "won" }),
+      copiaDaOrigem(),
+    ]);
+    expect(lidas()).toEqual([]);
+
+    await origemDe([vinculada(), vinculada({ id: "o2" }), copiaDaOrigem()], [ida(SET(10))]);
+    expect(lidas()).toHaveLength(1);
+    expect(lidas()[0]?.filtros).toEqual([
+      ["organization_id", ORG_ID],
+      ["type", "demand_closed"],
+      ["payload->>demanda_id", null],
+      ["lead_id", ["o1"]],
+    ]);
+    expect(lidas()[0]?.ordens).toEqual(["performed_at", "id"]);
+  });
+
+  it("a leitura das idas cortada no teto avisa em `truncado`; com erro, a rota responde 500", async () => {
+    const agosto = Array.from({ length: PAGINAS_MAXIMAS * MAX_ROWS + 1 }, () =>
+      ida("2026-08-10T12:00:00.000Z"),
+    );
+    const base = { crm_pipelines: FUNIS, crm_stages: ETAPAS, crm_leads: [vinculada(), copiaDaOrigem()] };
+    permitido();
+    const cortado = fakeSupabase({ ...base, crm_lead_activities: agosto }, RPC_OK);
+    vi.mocked(createClient).mockResolvedValue(cortado.client as never);
+    const corpo = (await (await chamar()).json()) as { data: { truncado: boolean } };
+    expect(corpo.data.truncado).toBe(true);
+
+    // Só a SEGUNDA leitura de atividades falha: a primeira é a da janela.
+    const bom = fakeSupabase({ ...base, crm_lead_activities: [] }, RPC_OK);
+    const ruim = fakeSupabase({}, RPC_OK, "crm_lead_activities");
+    let leituras = 0;
+    const client = {
+      ...bom.client,
+      from: (t: string) =>
+        (t === "crm_lead_activities" && ++leituras === 2 ? ruim : bom).client.from(t),
+    };
+    vi.mocked(createClient).mockResolvedValue(client as never);
+    expect((await chamar()).status).toBe(500);
+    expect(leituras).toBe(2);
   });
 });

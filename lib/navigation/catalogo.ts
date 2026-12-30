@@ -190,7 +190,8 @@ export const NAV_CATALOG = [
     icon: "Inbox",
     group: "atendimento",
     sidebar: true,
-    // Quantas conversas a IA passou para a equipe e esperam uma pessoa (aba Fila).
+    // Vermelho: quantas esperam uma pessoa (aba Fila). Sem ninguém esperando,
+    // amarelo: as não lidas de quem está logado.
     contador: "fila",
   },
   {

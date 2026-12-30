@@ -38,6 +38,7 @@ function banco(recebeu = false) {
           filters.push({ table, key, value });
           return chain;
         },
+        order: () => chain,
         limit: () => chain,
         maybeSingle: async () => ({
           error: null,
