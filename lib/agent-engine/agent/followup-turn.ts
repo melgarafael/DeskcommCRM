@@ -2135,7 +2135,8 @@ async function sendFixedOutbound(
               pool,
               deps.llmCfg,
               { tenantId, leadId, jobId: job.id },
-              { candidate, ...(deps.knobs.promiseSemantic?.model !== undefined ? { model: deps.knobs.promiseSemantic.model } : {}) },
+              // O knob PROMISE_SEMANTIC_MODEL do `.env`: escolha de quem opera a instalação.
+              { candidate, ...(deps.knobs.promiseSemantic?.model !== undefined ? { model: deps.knobs.promiseSemantic.model, modeloDoAmbiente: true as const } : {}) },
               { ...(deps.registry !== undefined ? { registry: deps.registry } : {}), log: runLog },
             ),
         }

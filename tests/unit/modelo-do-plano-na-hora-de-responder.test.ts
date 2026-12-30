@@ -46,6 +46,9 @@ vi.mock("@/lib/instalacao/config", async (original) => {
 
 import { LlmBudgetExceededError, LlmModeloForaDoPlanoError, normalizarErro, runModelCall } from "@/lib/agent-engine/edge/llm/run-model-call";
 import { esquecerMemoDoPlanoNaExecucao } from "@/lib/ai/modelos-do-plano/regra";
+import { classifyPromise } from "@/lib/agent-engine/guardrails/promise/semantic";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { esquecerMemoDosModulos } from "@/lib/instalacao/modulos";
 
 function adminFalso() {
@@ -189,6 +192,34 @@ describe("a isenção do knob de ambiente é dada por quem leu o knob, nunca pel
     await c.execucao;
     expect(c.chamadas).toEqual([{ chave: "sk-instalacao", modelo: "gpt-caro" }]);
     expect(c.avisos()).toEqual([]);
+  });
+});
+
+describe("todo knob de modelo do `.env` é marcado por quem o lê", () => {
+  it("⭐ PROMISE_SEMANTIC_MODEL fora do plano → a classificação de promessa segue (paridade, falha fechada por engano)", async () => {
+    const banco = adminFalso();
+    h.admin = banco.cliente;
+    const p = poolFalso();
+    const r = registryQueAnota();
+    await classifyPromise(
+      p.pool,
+      { openaiApiKey: "sk-instalacao", cacheTtl: "1h" } as never,
+      { tenantId: ORG, leadId: null },
+      { candidate: "Seu pedido chega amanhã.", model: "gpt-caro", modeloDoAmbiente: true },
+      { registry: r.registry as never, log: { info() {}, warn() {}, error() {} } as never },
+    ).catch(() => undefined);
+    expect(r.chamadas.map((x) => x.modelo)).toEqual(["gpt-caro"]);
+  });
+
+  it("⭐ cerca: toda leitura de `knobs.<x>.model` no motor passa a marca (ou vai por `argsAux`)", () => {
+    const dir = join(process.cwd(), "lib/agent-engine/agent");
+    const sem: string[] = [];
+    for (const nome of readdirSync(dir).filter((n) => n.endsWith(".ts") && !n.endsWith(".test.ts"))) {
+      readFileSync(join(dir, nome), "utf8").split("\n").forEach((linha, i) => {
+        if (/knobs\.\w+\??\.model\b/.test(linha) && !/modeloDoAmbiente|argsAux\(/.test(linha)) sem.push(`${nome}:${i + 1}`);
+      });
+    }
+    expect(sem, "modelo do `.env` sem a marca vira escolha da empresa e é cobrado por engano").toEqual([]);
   });
 });
 
