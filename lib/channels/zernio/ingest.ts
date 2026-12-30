@@ -272,7 +272,7 @@ export async function ingestZernioInbound(
         .update({ phone_number: telefone })
         .eq("id", existente.contact_id)
         .is("phone_number", null)
-        // A ficha anonimizada não volta a ter número (migration 9846).
+        // A ficha anonimizada não volta a ter número (migration 9847).
         .eq("is_anonymized", false)
         .select("id");
       if (((afetadas as { id: string }[] | null) ?? []).length > 0) {
@@ -818,7 +818,7 @@ async function upsertContact(
       .update({ phone_number: telefone })
       .eq("id", contactId)
       .is("phone_number", null)
-      // A ficha anonimizada não volta a ter número (migration 9846).
+      // A ficha anonimizada não volta a ter número (migration 9847).
       .eq("is_anonymized", false)
       .select("id");
     if (((afetadas as { id: string }[] | null) ?? []).length > 0) {

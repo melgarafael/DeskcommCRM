@@ -194,7 +194,7 @@ export const RETENCAO_PROSPECCAO_DIAS_PISO = 90;
 
 /**
  * SEM PRAZO, de propósito: as MARCAS DA RECUSA DO ATENDIMENTO POR IA
- * (`lgpd_marcas_da_recusa_da_ia`, migration 9846).
+ * (`lgpd_marcas_da_recusa_da_ia`, migration 9847).
  *
  * Quem recusou o atendimento por IA e depois teve os dados anonimizados deixa
  * só uma marca irreversível de cada número (HMAC com a chave da instalação),

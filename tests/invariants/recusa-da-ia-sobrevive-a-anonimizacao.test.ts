@@ -7,7 +7,7 @@ import pg from "pg";
 import { sql } from "./gov-helpers";
 
 /**
- * QUEM RECUSOU O ATENDIMENTO POR IA CONTINUA RECUSADO DEPOIS DA ANONIMIZAÇÃO (migration 9846).
+ * QUEM RECUSOU O ATENDIMENTO POR IA CONTINUA RECUSADO DEPOIS DA ANONIMIZAÇÃO (migration 9847).
  *
  * Contra Postgres real. A anonimização passa sempre pelo caminho de produção
  * (`fn_lgpd_cascade_redact_contact`), nunca por um UPDATE à mão, e a ficha nova
@@ -33,11 +33,11 @@ if (!container) {
 const PORT = Number(process.env.TEST_DB_PORT ?? 54329);
 const pool = new pg.Pool({ connectionString: `postgresql://postgres:postgres@127.0.0.1:${PORT}/postgres`, max: 4 });
 
-const ORG = "98460000-0000-4000-8000-0000000000f1";
-const OUTRA_ORG = "98460000-0000-4000-8000-0000000000f2";
-const ORG_CUSTO = "98460000-0000-4000-8000-0000000000f3";
-const AGENT = "98460000-0000-4000-8000-0000000000a2";
-const AGENT_DA_OUTRA = "98460000-0000-4000-8000-0000000000b2";
+const ORG = "98470000-0000-4000-8000-0000000000f1";
+const OUTRA_ORG = "98470000-0000-4000-8000-0000000000f2";
+const ORG_CUSTO = "98470000-0000-4000-8000-0000000000f3";
+const AGENT = "98470000-0000-4000-8000-0000000000a2";
+const AGENT_DA_OUTRA = "98470000-0000-4000-8000-0000000000b2";
 
 const RECUSA = { granted: false, declined_at: "2026-12-17T12:00:00.000Z", source: "formulario:x" };
 
@@ -48,7 +48,7 @@ function numero(): string {
 }
 function lid(): string {
   seq += 1;
-  return String(984600000000 + seq);
+  return String(984700000000 + seq);
 }
 
 async function fichaQueRecusou(
@@ -142,9 +142,9 @@ async function recusouEFoiAnonimizado(org = ORG): Promise<{ tel: string; waLid: 
 beforeAll(async () => {
   await pool.query(
     `insert into organizations (id, slug, legal_name, display_name) values
-       ($1, 'org-9846-recusa', 'Recusa Sobrevive LTDA', 'Recusa Sobrevive'),
-       ($2, 'org-9846-outra', 'Outra LTDA', 'Outra'),
-       ($3, 'org-9846-custo', 'Custo LTDA', 'Custo')
+       ($1, 'org-9847-recusa', 'Recusa Sobrevive LTDA', 'Recusa Sobrevive'),
+       ($2, 'org-9847-outra', 'Outra LTDA', 'Outra'),
+       ($3, 'org-9847-custo', 'Custo LTDA', 'Custo')
      on conflict (id) do nothing`,
     [ORG, OUTRA_ORG, ORG_CUSTO],
   );
@@ -154,7 +154,7 @@ beforeAll(async () => {
   ] as const) {
     await pool.query("insert into auth.users (id, email) values ($1, $2) on conflict (id) do nothing", [
       id,
-      `qa-9846-${id.slice(-2)}@invariant.test`,
+      `qa-9847-${id.slice(-2)}@invariant.test`,
     ]);
     await pool.query(
       `insert into user_organizations (user_id, organization_id, role, accepted_at) values ($1, $2, 'agent', now())
@@ -613,7 +613,7 @@ describe("o número só no telefone da ficha, a mensagem no meio da anonimizaç�
       await c.query("begin");
       await c.query("set local role service_role");
       const { rows } = await c.query<{ id: string }>(
-        "select public.fn_upsert_wa_contact($1, 'c', $2, null, 'chat-9846', 'Quem escreve') as id",
+        "select public.fn_upsert_wa_contact($1, 'c', $2, null, 'chat-9847', 'Quem escreve') as id",
         [ORG, tel],
       );
       await c.query("commit");
@@ -799,7 +799,7 @@ describe("a ficha anonimizada não diz quem recusou", () => {
   it("as conversas da que recusou, da que passou para a equipe e da que tinha a IA autorizada ficam com a mesma trava", async () => {
     const { rows: sessao } = await pool.query<{ id: string }>(
       `insert into channel_sessions (organization_id, provider, waha_session_name, webhook_secret_encrypted)
-       values ($1, 'waha', 'sessao-9846', '\\x00') returning id`,
+       values ($1, 'waha', 'sessao-9847', '\\x00') returning id`,
       [ORG],
     );
     const recusou = await fichaQueRecusou(ORG);
@@ -831,10 +831,10 @@ describe("a ficha anonimizada não diz quem recusou", () => {
   });
 
   it("o preenchimento das já anonimizadas passa com 20 mil fichas e não deixa gatilho desligado", () => {
-    const org = "98460000-0000-4000-8000-0000000000f4";
+    const org = "98470000-0000-4000-8000-0000000000f4";
     // O estado de antes desta versão: anonimizadas sem a trava e com a autorização.
     sql(`
-      insert into organizations (id, slug, legal_name, display_name) values ('${org}', 'org-9846-preenche', 'P', 'P')
+      insert into organizations (id, slug, legal_name, display_name) values ('${org}', 'org-9847-preenche', 'P', 'P')
       on conflict do nothing;
       alter table public.contacts disable trigger trg_contacts_anonimizada_fica_com_a_equipe;
       insert into contacts (organization_id, display_name, is_anonymized, anonymized_at, force_human, ai_authorized_at, ai_authorized_reason)
@@ -845,7 +845,7 @@ describe("a ficha anonimizada não diz quem recusou", () => {
           from generate_series(1, 20000) g;
       alter table public.contacts enable trigger trg_contacts_anonimizada_fica_com_a_equipe;
       insert into channel_sessions (organization_id, provider, waha_session_name, webhook_secret_encrypted)
-        values ('${org}', 'waha', 'sessao-9846-preenche', '\\x00');
+        values ('${org}', 'waha', 'sessao-9847-preenche', '\\x00');
     `);
     // Uma conversa por ficha, sem a trava (o estado de antes desta versão), em lotes.
     for (let lote = 0; lote < 5; lote++) {
@@ -858,7 +858,7 @@ describe("a ficha anonimizada não diz quem recusou", () => {
     sql(`update conversations set contato_trava_humano = false where organization_id = '${org}';`);
     expect(sql(`select count(*) from conversations where organization_id = '${org}' and not contato_trava_humano;`)).toBe("20000");
     // O bloco é lido da migration, não copiado.
-    const arquivo = readdirSync(join(process.cwd(), "supabase/migrations")).find((n) => /^\d{14}_9846_.*\.sql$/.test(n))!;
+    const arquivo = readdirSync(join(process.cwd(), "supabase/migrations")).find((n) => /^\d{14}_9847_.*\.sql$/.test(n))!;
     const mig = readFileSync(join(process.cwd(), "supabase/migrations", arquivo), "utf8");
     const bloco = mig.slice(mig.indexOf("do $anonimizadas$"), mig.indexOf("end $anonimizadas$;") + "end $anonimizadas$;".length);
     expect(bloco).toContain("update public.contacts c set force_human = true");
@@ -934,7 +934,7 @@ describe("idempotência", () => {
     const antes = (await pool.query<{ v: string }>("select value as v from private.app_secrets where name = 'marca_da_recusa_da_ia'"))
       .rows[0]!.v;
     const arquivo = readdirSync(join(process.cwd(), "supabase/migrations")).find((n) =>
-      /^\d{14}_9846_.*\.sql$/.test(n),
+      /^\d{14}_9847_.*\.sql$/.test(n),
     );
     expect(arquivo).toBeDefined();
     await pool.query(readFileSync(join(process.cwd(), "supabase/migrations", arquivo!), "utf8"));

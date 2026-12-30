@@ -103865,8 +103865,8 @@ end $recusas_antigas$;
 
 notify pgrst, 'reload schema';
 
--- ---- a recusa do atendimento por IA sobrevive à anonimização (migration 9846) ----
--- Espelho de supabase/migrations/20261230081544_9846_a_recusa_da_ia_sobrevive_a_anonimizacao.sql.
+-- ---- a recusa do atendimento por IA sobrevive à anonimização (migration 9847) ----
+-- Espelho de supabase/migrations/20261230121750_9847_a_recusa_da_ia_sobrevive_a_anonimizacao.sql.
 -- Cria função e redefine as duas funções de herança da 9844: fica depois do
 -- bloco dela e acima da VARREDURA anon. Redefine também `fn_upsert_wa_contact`
 -- (a última definição dela no arquivo). Sem backfill de marca (não há número de
@@ -104098,7 +104098,7 @@ begin
           union all
           -- O número só no telefone da ficha (a recusa gravada com ele vazio): é o
           -- que a ficha que nasce com o mesmo número enxerga enquanto a
-          -- anonimização dessa ficha ainda não confirmou (9846). Pela forma
+          -- anonimização dessa ficha ainda não confirmou (9847). Pela forma
           -- canônica, que só o índice dela casa nas duas colunas: com a
           -- igualdade crua, o plano genérico sem estatística escolhia este
           -- mesmo índice só pela organização e lia a organização inteira.
@@ -104114,7 +104114,7 @@ begin
    order by c.created_at, c.id
    limit 1;
   if v_de is null then
-    -- Sem recusa viva: a marca de quem recusou e foi anonimizado (9846).
+    -- Sem recusa viva: a marca de quem recusou e foi anonimizado (9847).
     if not exists (select 1 from public.lgpd_marcas_da_recusa_da_ia m
                     where m.organization_id = new.organization_id) then
       return new;
@@ -104214,7 +104214,7 @@ begin
    order by c.created_at, c.id
    limit 1;
   if v_de is null then
-    -- Sem recusa viva: a marca de quem recusou e foi anonimizado (9846).
+    -- Sem recusa viva: a marca de quem recusou e foi anonimizado (9847).
     if not exists (select 1 from public.lgpd_marcas_da_recusa_da_ia m
                     where m.organization_id = new.organization_id) then
       return null;
@@ -104410,7 +104410,7 @@ begin
     if found then
       return v_id;
     end if;
-    -- (9846) A ficha foi anonimizada enquanto esta mensagem esperava a linha:
+    -- (9847) A ficha foi anonimizada enquanto esta mensagem esperava a linha:
     -- ela não volta a receber número nem mensagem, e o contato nasce de novo
     -- abaixo (e herda a recusa, se havia).
     v_id := null;
@@ -104481,7 +104481,7 @@ begin
     -- As condições repetem, uma a uma, o que o `set` mudaria — se nenhuma for
     -- verdadeira, o UPDATE casa ZERO linhas e não pega trava nenhuma.
     where id = v_id
-      -- (9846) Reconferida depois da espera pela linha: a ficha anonimizada
+      -- (9847) Reconferida depois da espera pela linha: a ficha anonimizada
       -- enquanto esta mensagem esperava não recebe o número de volta.
       and not coalesce(is_anonymized, false)
       and (
@@ -104514,7 +104514,7 @@ begin
     if found then
       return v_id;
     end if;
-    -- (9846) Nada a gravar: a guarda do `where` casou zero linhas sem travar.
+    -- (9847) Nada a gravar: a guarda do `where` casou zero linhas sem travar.
     -- Anonimizada (já confirmada), o contato nasce de novo abaixo. Com alguém
     -- alterando a ficha agora (`xmax` na versão visível: a anonimização em
     -- curso, por exemplo), a leitura travada espera e reconfere. Sem ninguém, a
