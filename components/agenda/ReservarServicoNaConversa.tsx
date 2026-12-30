@@ -14,7 +14,7 @@ import { diaLocalISO } from "@/lib/agenda/fuso";
 import { MOTIVOS_DO_SERVICO } from "@/lib/agenda/servicos/motivos";
 import type { DisponibilidadeDoServico } from "@/lib/agenda/servicos/consulta";
 
-type Service = { id: string; name: string; service_enabled?: boolean; requires_confirmation: boolean; booking_mode?: string };
+type Service = { id: string; name: string; is_active: boolean; service_enabled?: boolean; requires_confirmation: boolean; booking_mode?: string };
 type Receipt = { id: string; status: string; starts_at: string; ends_at: string; time_zone: string; participant_name: string | null; google_publication: string; human_confirmation: string; deduplicated?: boolean; service_space_id: string | null; space_name: string | null };
 const PUBLICATION: Record<string, string> = { not_configured: "Somente no CRM", pending: "Publicação pendente", synced: "Publicado no Google", failed: "Falha de publicação", conflict: "Conflito com o Google", removed: "Remoção confirmada no Google" };
 // 16px abaixo do md: o Safari do iPhone amplia a página ao focar campo menor.
@@ -66,10 +66,11 @@ export function ReservarServicoNaConversa({ contactId, conversationId, contactNa
     setAvailability((result.servico?.availability ?? []).filter((row) => diaLocalISO(new Date(row.starts_at), result.fuso_da_regra) === day));
   }
   // Cada abertura relê os serviços, como o clique no antigo botão fazia.
+  // Desativar o tipo não desliga `service_enabled`, e o servidor recusa horário de tipo desativado.
   React.useEffect(() => {
     if (!aberto) return;
     apiClient.get<{ data: Service[] }>("/api/v1/agenda/tipos")
-      .then(({ data: rows }) => { const valid = rows.filter((r) => r.service_enabled); setServices(valid); setTypeId((atual) => atual || valid[0]?.id || ""); })
+      .then(({ data: rows }) => { const valid = rows.filter((r) => r.service_enabled && r.is_active); setServices(valid); setTypeId((atual) => atual || valid[0]?.id || ""); })
       .catch(showApiError);
   }, [aberto]);
   return <Sheet open={aberto} onOpenChange={onAbertoChange}><SheetContent className="overflow-y-auto sm:max-w-lg"><SheetHeader><SheetTitle className="break-words">{services.find((s) => s.id === typeId)?.name ? <>{t("Agendar")} {services.find((s) => s.id === typeId)?.name}</> : t("Reservar serviço")}</SheetTitle></SheetHeader>
