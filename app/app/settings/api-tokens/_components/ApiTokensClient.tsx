@@ -48,12 +48,14 @@ const SCOPES: { id: string; label: string }[] = [
   // O MENOR papel que escreve na agenda: `crm_book_appointment` e as irmãs cobram
   // `ai_operator`, e a tela só oferecia gerente ou administrador. Uma integração
   // que só marca horário, como a de telefonia, não precisa de nenhum dos dois.
-  // O rótulo diz o poder inteiro: com `mcp:write`, o papel alcança toda ferramenta
-  // que cobra `ai_operator` (agenda, retornos, apagar tarefa, Amigo e Feegow).
+  // O rótulo diz o poder inteiro que um token de fora alcança com `mcp:write`. As
+  // escritas do Amigo e do Feegow também cobram `ai_operator`, mas pedem o contato
+  // do turno do agente (`amigo_scope_denied`, `feegow_revisao`): por token, nunca.
+  // O comparecimento pede ainda a caixa `agenda:attendance`.
   {
     id: "role:ai_operator",
     label:
-      "Tratar o token como operador: junto de AGIR no CRM, marca, remarca, confirma e cancela compromissos na agenda, registra se o cliente compareceu, agenda e cancela retornos, põe o cliente num fluxo de retorno, apaga tarefas e, se a clínica usa Amigo ou Feegow, marca consultas por lá e, no Amigo, cadastra e vincula o paciente (sem o poder de gerente)",
+      "Tratar o token como operador: junto de AGIR no CRM, marca, remarca, confirma e cancela compromissos na agenda, agenda e cancela retornos, põe o cliente num fluxo de retorno e apaga tarefas; com a caixa de comparecimento, registra também se o cliente compareceu (sem o poder de gerente)",
   },
   // Sem isto o token nasce como 'agent' e as ferramentas de nível gerente
   // (criar lead, atribuir conversa) respondem "Role 'agent' insufficient".
@@ -110,12 +112,12 @@ const SCOPES: { id: string; label: string }[] = [
   // escopo existiria na rota e ninguém conseguiria concedê-lo — o mesmo defeito
   // que o #1613 e o #2052 fecharam nos escopos vizinhos.
   // O rótulo nomeia as DUAS caixas que a rota também cobra (`mcp:write` e o
-  // papel de gerente, em `despachar` de app/api/v1/agenda/agendamentos/route.ts):
+  // papel de operador, `tokenRole: "ai_operator"` em app/api/v1/agenda/agendamentos/route.ts):
   // na prova pela tela do #4523, quem marcou só esta recebeu 403 sem saber por quê.
   {
     id: "agenda:attendance",
     label:
-      "Marcar comparecimento na agenda (Realizado / Não compareceu) depois do horário, sem abrir a tela (exige também AGIR no CRM e tratar o token como gerente)",
+      "Marcar comparecimento na agenda (Realizado / Não compareceu) depois do horário, sem abrir a tela (exige também AGIR no CRM e tratar o token como operador ou gerente)",
   },
   { id: "audit:read", label: "Ler o log de auditoria" },
 ];

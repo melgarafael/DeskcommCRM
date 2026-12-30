@@ -6,6 +6,7 @@ import { z } from "zod";
 import type * as Handler from "@/app/api/v1/agenda/agendamentos/_handler";
 import type * as Consulta from "@/lib/agenda/consulta";
 import type * as Agendamento from "@/lib/mcp/tools/agendamento";
+import type * as Pagamentos from "@/lib/mcp/tools/pagamentos";
 import type { McpAuthResult } from "@/lib/mcp/auth";
 
 /**
@@ -129,8 +130,12 @@ vi.mock("@/app/api/v1/agenda/agendamentos/_handler", async (original) => {
 
 vi.mock("@/lib/mcp/tools", async () => {
   const a = await vi.importActual<typeof Agendamento>("@/lib/mcp/tools/agendamento");
+  const { crmSolicitarPagamento } = await vi.importActual<typeof Pagamentos>("@/lib/mcp/tools/pagamentos");
   return {
     allTools: [
+      // Só existe no turno do agente (ADR-0009): o servidor de fora não a publica nem
+      // a anuncia no manifesto, com módulo e capacidade ligados (teste em "desklabs_get_manifest").
+      crmSolicitarPagamento,
       a.crmBookAppointment,
       a.crmFindAndBookAppointment,
       a.crmRescheduleAppointment,
@@ -174,7 +179,13 @@ const contexto = (over: Record<string, unknown> = {}) => ({
 async function chamar(
   name: string,
   args: Record<string, unknown>,
-  o: { contexto?: unknown; cabecalho?: string; auth?: Partial<McpAuthResult> } = {},
+  o: {
+    contexto?: unknown;
+    cabecalho?: string;
+    auth?: Partial<McpAuthResult>;
+    modulos?: Parameters<typeof createMcpServer>[2];
+    capacidades?: Parameters<typeof createMcpServer>[3];
+  } = {},
 ): Promise<Resposta> {
   const server = createMcpServer(
     {
@@ -186,8 +197,8 @@ async function chamar(
       ...o.auth,
     },
     REQUEST_ID,
-    [],
-    [],
+    o.modulos ?? [],
+    o.capacidades ?? [],
     o.cabecalho,
   );
   const [doCliente, doServidor] = InMemoryTransport.createLinkedPair();
@@ -661,12 +672,12 @@ describe("desklabs_get_receipt", () => {
 
 describe("desklabs_get_manifest", () => {
   type Capacidade = { name: string; tool: string; requires_approval: boolean; kind: string; effect: string; idempotency: { honored: boolean; ttl_seconds?: number } };
-  const manifesto = async (auth: Partial<McpAuthResult> = {}) => {
+  const manifesto = async (auth: Partial<McpAuthResult> = {}, ligados: Pick<Parameters<typeof chamar>[2], "modulos" | "capacidades"> = {}) => {
     banco.tabelas.api_tokens = [
       { id: TOKEN, organization_id: OUTRA_ORG, expires_at: "2000-01-01T00:00:00Z" },
       { id: TOKEN, organization_id: ORG, expires_at: "2030-01-01T00:00:00+00:00" },
     ];
-    const r = await chamar("desklabs_get_manifest", {}, { auth });
+    const r = await chamar("desklabs_get_manifest", {}, { auth, ...ligados });
     return r.structuredContent as unknown as {
       protocol: { version: string; compatible: string[]; profiles: string[] };
       installation_id: string;
@@ -698,6 +709,14 @@ describe("desklabs_get_manifest", () => {
       idempotency: { honored: false },
     });
     expect(m.link.granted).toEqual(m.capabilities.map((c) => c.name));
+  });
+
+  it("cobrar o cliente só existe no turno do agente: o manifesto não a anuncia, com módulo e capacidade ligados", async () => {
+    const m = await manifesto({}, { modulos: ["link_de_pagamento"], capacidades: ["recebimento_conectado"] });
+    // Controle: o manifesto respondeu com as ações do token.
+    expect(m.capabilities.map((c) => c.tool)).toContain("crm_create_task");
+    expect(m.capabilities.map((c) => c.tool)).not.toContain("crm_solicitar_pagamento");
+    expect(m.link.granted).not.toContain("crm_solicitar_pagamento");
   });
 
   it("não declara perfil enquanto o verificador não roda no CI", async () => {
