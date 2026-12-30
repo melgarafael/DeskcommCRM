@@ -106,6 +106,23 @@ async function chegaPeloWhatsApp(org: string, telefone: string | null, waLid: st
   }
 }
 
+/** A ingestão com o nome de quem escreve (a ficha que já existe é tocada). */
+async function chegaPeloWhatsAppComNome(org: string, telefone: string, nome: string): Promise<string> {
+  const c = await pool.connect();
+  try {
+    await c.query("begin");
+    await c.query("set local role service_role");
+    const { rows } = await c.query<{ id: string }>(
+      "select public.fn_upsert_wa_contact($1, 'c', $2, null, null, $3) as id",
+      [org, telefone, nome],
+    );
+    await c.query("commit");
+    return rows[0]!.id;
+  } finally {
+    c.release();
+  }
+}
+
 interface Retrato {
   recusa: Record<string, unknown> | null;
   force_human: boolean;
@@ -686,9 +703,74 @@ describe("o número só no telefone da ficha, a mensagem no meio da anonimizaç�
     } finally {
       c.release();
     }
+    // A ingestão toca a ficha depois (mensagem pelo número, sem lid): o lid que
+    // a tela pôs continua fora da recusa.
+    const tel = (await pool.query<{ p: string }>("select phone_number as p from contacts where id = $1", [ficha])).rows[0]!.p;
+    expect(await chegaPeloWhatsAppComNome(ORG, tel, "Outro nome")).toBe(ficha);
+    expect((await retrato(ficha)).recusa).toMatchObject({ declined_wa_lid: null, declined_extra_lids: [] });
     await anonimizar(ORG, ficha);
     const inocente = await chegaPeloWhatsApp(ORG, numero(), plantado);
     expect(await retrato(inocente)).toMatchObject({ recusou: false, force_human: false });
+  });
+});
+
+describe("o lid que a ingestão grava depois da recusa, e a mensagem repetida durante a anonimização", () => {
+  it("o lid muda depois da recusa: anonimizada, a pessoa que volta só pelo lid novo nasce recusada", async () => {
+    const tel = numero();
+    const antigo = lid();
+    const novo = lid();
+    const ficha = await fichaQueRecusou(ORG, { telefone: tel, lid: antigo });
+    // A ingestão: a mensagem chega pelo número com o lid novo.
+    const c = await pool.connect();
+    try {
+      await c.query("begin");
+      await c.query("set local role service_role");
+      const { rows } = await c.query<{ id: string }>(
+        "select public.fn_upsert_wa_contact($1, 'c', $2, $3, null, null) as id",
+        [ORG, tel, `${novo}@lid`],
+      );
+      await c.query("commit");
+      expect(rows[0]!.id).toBe(ficha);
+    } finally {
+      c.release();
+    }
+    expect((await retrato(ficha)).recusa).toMatchObject({ declined_wa_lid: antigo, declined_extra_lids: [novo] });
+    await anonimizar(ORG, ficha);
+    expect((await retrato(await chegaPeloWhatsApp(ORG, null, novo))).recusou).toBe(true);
+  });
+
+  it("a mesma mensagem repetida durante a anonimização (nada a gravar) também não cai na ficha anonimizada", async () => {
+    const tel = numero();
+    const y = await fichaQueRecusou(ORG, { telefone: tel });
+    const mensagem = "select public.fn_upsert_wa_contact($1, 'c', $2, null, 'chat-repetida', 'Mesmo nome') as id";
+    // A primeira mensagem grava tudo o que a ingestão grava; a repetida não tem o que gravar.
+    expect((await pool.query<{ id: string }>(mensagem, [ORG, tel])).rows[0]!.id).toBe(y);
+    const anonimiza = await pool.connect();
+    const chega = await pool.connect();
+    let devolvida: string;
+    try {
+      await anonimiza.query("begin");
+      await anonimiza.query("select public.fn_lgpd_cascade_redact_contact($1, $2, gen_random_uuid())", [ORG, y]);
+      await chega.query("set lock_timeout = '20s'");
+      const pendente = (async () => {
+        await chega.query("begin");
+        await chega.query("set local role service_role");
+        const { rows } = await chega.query<{ id: string }>(mensagem, [ORG, tel]);
+        await chega.query("commit");
+        return rows[0]!.id;
+      })();
+      await new Promise((r) => setTimeout(r, 700));
+      await anonimiza.query("commit");
+      devolvida = await pendente;
+    } finally {
+      await chega.query("reset lock_timeout");
+      anonimiza.release();
+      chega.release();
+    }
+    expect(devolvida).not.toBe(y);
+    expect(await retrato(devolvida)).toMatchObject({ recusou: true, force_human: true });
+    const { rows } = await pool.query<{ p: string | null }>("select phone_number as p from contacts where id = $1", [y]);
+    expect(rows[0]!.p).toBeNull();
   });
 });
 

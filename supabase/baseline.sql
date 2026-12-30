@@ -103785,8 +103785,8 @@ notify pgrst, 'reload schema';
 -- ---- a recusa do atendimento por IA sobrevive à anonimização (migration 9846) ----
 -- Espelho de supabase/migrations/20261230081544_9846_a_recusa_da_ia_sobrevive_a_anonimizacao.sql.
 -- Cria função e redefine as duas funções de herança da 9844: fica depois do
--- bloco dela e acima da VARREDURA anon. Redefine também `fn_upsert_wa_contact`
--- (a última definição dela no arquivo). Sem backfill de marca (não há número de
+-- bloco dela e acima da VARREDURA anon. Redefine também `fn_upsert_wa_contact` e
+-- a guarda da 9844 (as últimas definições delas no arquivo). Sem backfill de marca (não há número de
 -- onde tirá-la de quem já foi anonimizado).
 
 -- ── 1. A chave da instalação ────────────────────────────────────────────────
@@ -104184,6 +104184,174 @@ end $$;
 revoke execute on function public.fn_contact_phones_recusa_da_ia_segue_o_numero() from public, anon, authenticated, service_role;
 
 
+-- ── 4b. O `lid` novo da ingestão entra na recusa ────────────────────────────
+-- A guarda da 9844, com o mesmo corpo, mais: o `lid` que a ingestão grava na
+-- ficha depois da recusa entra em `declined_extra_lids`, e o `lid` ainda não
+-- gravado só entra trazido pela própria escrita de dentro do banco. A marca lê
+-- só o que a recusa gravou, e um `lid` escrito pela tela não vira marca.
+create or replace function public.fn_contacts_recusa_da_ia_presa_ao_titular()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_sessao boolean := current_user in ('authenticated', 'anon');
+  v_de_dentro boolean := current_user not in ('authenticated', 'anon', 'service_role');
+  v_liberado boolean := current_user not in ('authenticated', 'anon')
+    and coalesce(current_setting('deskcomm.reconsentimento_do_titular', true), '') = 'on';
+  v_antes jsonb;
+  v_depois jsonb;
+  v_chave text;
+  v_valor text;
+  v_base_tel jsonb := '[]'::jsonb;
+  v_base_lid jsonb := '[]'::jsonb;
+  v_lid_antes text := case when tg_op = 'UPDATE'
+    then nullif(pg_catalog.regexp_replace(coalesce(old.source_metadata ->> 'waha_lid', ''), '@.*$', ''), '') end;
+  v_lid_depois text := case when tg_op <> 'DELETE'
+    then nullif(pg_catalog.regexp_replace(coalesce(new.source_metadata ->> 'waha_lid', ''), '@.*$', ''), '') end;
+begin
+  if tg_op = 'DELETE' then
+    -- A exclusão em cascata da organização passa: nela a organização já saiu.
+    if public.fn_recusou_atendimento_automatizado(old.consent)
+       and not coalesce(old.is_anonymized, false)
+       and not v_liberado
+       and exists (select 1 from public.organizations o where o.id = old.organization_id) then
+      raise exception 'recusa_da_ia_so_pelo_titular'
+        using errcode = '42501',
+              detail = 'A ficha de quem recusou o atendimento por IA não é apagada; a anonimização segue disponível.';
+    end if;
+    return old;
+  end if;
+
+  -- A anonimização passa sempre (ela já é só do servidor).
+  if coalesce(new.is_anonymized, false) or v_liberado then
+    return new;
+  end if;
+
+  if tg_op = 'UPDATE' and public.fn_recusou_atendimento_automatizado(old.consent) then
+    if not public.fn_recusou_atendimento_automatizado(new.consent) then
+      raise exception 'recusa_da_ia_so_pelo_titular'
+        using errcode = '42501', detail = 'A recusa do atendimento por IA só é desfeita pelo titular.';
+    end if;
+    if old.force_human and not coalesce(new.force_human, false) then
+      raise exception 'recusa_da_ia_so_pelo_titular'
+        using errcode = '42501', detail = 'Quem recusou o atendimento por IA segue com a equipe.';
+    end if;
+    -- A sessão não troca nem apaga o número nem o `lid` que a ficha já tinha.
+    -- Completar o que estava vazio continua livre; a ingestão (servidor) também.
+    if v_sessao and (
+         (public.fn_telefone_canonico(old.phone_number) is not null
+          and public.fn_telefone_canonico(new.phone_number)
+                is distinct from public.fn_telefone_canonico(old.phone_number))
+      or (v_lid_antes is not null and v_lid_depois is distinct from v_lid_antes)
+    ) then
+      raise exception 'recusa_da_ia_so_pelo_titular'
+        using errcode = '42501', detail = 'O telefone e o WhatsApp de quem recusou o atendimento por IA não mudam pela tela.';
+    end if;
+
+    v_antes := old.consent -> 'automated_service';
+    if jsonb_typeof(v_antes) is distinct from 'object' then
+      v_antes := '{}'::jsonb;
+    end if;
+    v_depois := new.consent -> 'automated_service';
+    if jsonb_typeof(v_depois) is distinct from 'object' then
+      v_depois := jsonb_build_object('granted', false, 'valor_original', v_depois);
+    end if;
+
+    -- Gravado (não nulo) não muda: mandado diferente é recusado, omitido é mantido.
+    foreach v_chave in array array['declined_phone', 'declined_wa_lid'] loop
+      if coalesce(jsonb_typeof(v_antes -> v_chave), 'null') <> 'null' then
+        -- Quem é de dentro do banco (a fusão trazendo a recusa da absorvida) não
+        -- troca: o número da ficha fica, e o da absorvida já está nos extras dela.
+        if not v_de_dentro and v_depois ? v_chave and (v_depois -> v_chave) is distinct from (v_antes -> v_chave) then
+          raise exception 'recusa_da_ia_so_pelo_titular'
+            using errcode = '42501', detail = 'O número gravado na recusa do atendimento por IA não muda.';
+        end if;
+        v_depois := v_depois || jsonb_build_object(v_chave, v_antes -> v_chave);
+      end if;
+    end loop;
+
+    -- Ainda não gravado: o da ficha antes desta escrita; o que a escrita traz
+    -- só vale vindo de dentro do banco (a ingestão completando o número).
+    if coalesce(jsonb_typeof(v_antes -> 'declined_phone'), 'null') = 'null' then
+      v_valor := coalesce(public.fn_telefone_da_recusa(old.phone_number),
+                          case when v_de_dentro then public.fn_telefone_da_recusa(new.phone_number) end);
+      v_depois := v_depois || jsonb_build_object(
+        'declined_phone', v_valor,
+        'declined_phone_origem', case
+          when not (v_antes ? 'declined_phone_origem') then 'backfill'
+          when v_valor is null then v_antes ->> 'declined_phone_origem'
+          else 'preenchido_depois' end);
+    else
+      v_depois := v_depois || jsonb_build_object('declined_phone_origem', v_antes -> 'declined_phone_origem');
+    end if;
+    -- (9846) O `lid` ainda não gravado só entra trazido por quem escreve de
+    -- dentro do banco, NESTA escrita: o que já estava na ficha pode ter sido
+    -- posto pela sessão.
+    if coalesce(jsonb_typeof(v_antes -> 'declined_wa_lid'), 'null') = 'null' then
+      v_depois := v_depois || jsonb_build_object('declined_wa_lid',
+        case when v_de_dentro and v_lid_depois is distinct from v_lid_antes then v_lid_depois end);
+    end if;
+    if jsonb_typeof(v_antes -> 'declined_extra_phones') = 'array' then
+      v_base_tel := v_antes -> 'declined_extra_phones';
+    end if;
+    if jsonb_typeof(v_antes -> 'declined_extra_lids') = 'array' then
+      v_base_lid := v_antes -> 'declined_extra_lids';
+    end if;
+
+  elsif public.fn_recusou_atendimento_automatizado(new.consent) then
+    -- Recusa nova: o número é o da ficha neste momento.
+    v_depois := new.consent -> 'automated_service';
+    if jsonb_typeof(v_depois) is distinct from 'object' then
+      v_depois := jsonb_build_object('granted', false, 'valor_original', v_depois);
+    end if;
+    if v_de_dentro and v_depois ? 'declined_phone'
+       and (v_depois ->> 'declined_phone') is not distinct from public.fn_telefone_da_recusa(v_depois ->> 'declined_phone') then
+      if jsonb_typeof(v_depois -> 'declined_extra_phones') = 'array' then
+        v_base_tel := v_depois -> 'declined_extra_phones';
+      end if;
+      if jsonb_typeof(v_depois -> 'declined_extra_lids') = 'array' then
+        v_base_lid := v_depois -> 'declined_extra_lids';
+      end if;
+    else
+      v_depois := v_depois || jsonb_build_object(
+        'declined_phone', public.fn_telefone_da_recusa(new.phone_number),
+        'declined_wa_lid', v_lid_depois,
+        'declined_phone_origem', 'na_recusa');
+    end if;
+
+  else
+    return new;
+  end if;
+
+  -- (9846) O `lid` que a ingestão grava depois da recusa, diferente do que a
+  -- recusa já tem, entra nos extras dela: a pessoa que volta só por ele segue
+  -- recusada, também depois da anonimização. Só quem escreve de dentro do banco
+  -- (a ingestão), e só o que ESTA escrita trouxe: o `lid` que a sessão ou a
+  -- API puseram na ficha não entra, nem quando a ingestão toca a ficha depois.
+  if v_de_dentro and v_lid_depois is not null
+     and v_lid_depois is distinct from v_lid_antes
+     and v_lid_depois is distinct from (v_depois ->> 'declined_wa_lid') then
+    v_base_lid := v_base_lid || pg_catalog.to_jsonb(v_lid_depois);
+  end if;
+
+  -- Os números extras da ficha entram na recusa, e dela não saem.
+  select coalesce((select jsonb_agg(distinct x order by x) from (
+           select jsonb_array_elements_text(v_base_tel) as x
+           union select t.phone_number from public.contact_phones t
+            where t.organization_id = new.organization_id and t.contact_id = new.id and t.phone_number is not null) s), '[]'::jsonb),
+         coalesce((select jsonb_agg(distinct x order by x) from (
+           select jsonb_array_elements_text(v_base_lid) as x
+           union select t.wa_lid from public.contact_phones t
+            where t.organization_id = new.organization_id and t.contact_id = new.id and t.wa_lid is not null) s), '[]'::jsonb)
+    into v_base_tel, v_base_lid;
+  v_depois := v_depois || jsonb_build_object('declined_extra_phones', v_base_tel, 'declined_extra_lids', v_base_lid);
+
+  new.consent := pg_catalog.jsonb_set(new.consent, '{automated_service}', v_depois);
+  return new;
+end $$;
+revoke execute on function public.fn_contacts_recusa_da_ia_presa_ao_titular() from public, anon, authenticated, service_role;
+
 -- ── 5. A ficha anonimizada fica com a equipe, e todas do mesmo jeito ────────
 -- `force_human` constante (verdadeiro) em toda ficha anonimizada: a ficha
 -- anonimizada nunca volta à IA, e o campo deixa de distinguir quem tinha
@@ -104235,6 +104403,8 @@ declare
   v_alt text;
   v_telefone_antes text;
   v_tag text;
+  v_anonimizada boolean;
+  v_em_alteracao boolean;
 begin
   -- Celular BR de 12 dígitos (local 6–9) ganha o nono. A grafia sem o 9 fica
   -- em v_alt só para a BUSCA — não se escreve mais.
@@ -104412,10 +104582,27 @@ begin
         jsonb_build_object('phone_number', v_phone), '{}'::jsonb, p_org);
     end if;
 
-    if found or not exists (select 1 from public.contacts c where c.id = v_id and c.is_anonymized) then
+    if found then
       return v_id;
     end if;
-    -- (9846) Anonimizada durante a espera: o contato nasce de novo abaixo.
+    -- (9846) Nada a gravar: a guarda do `where` casou zero linhas sem travar.
+    -- Anonimizada (já confirmada), o contato nasce de novo abaixo. Com alguém
+    -- alterando a ficha agora (`xmax` na versão visível: a anonimização em
+    -- curso, por exemplo), a leitura travada espera e reconfere. Sem ninguém, a
+    -- leitura fica sem trava: travar sempre gravava a cada mensagem repetida
+    -- (medido: 0,11 ms → 1,0 ms por mensagem).
+    select coalesce(c.is_anonymized, false), c.xmax::text <> '0'
+      into v_anonimizada, v_em_alteracao
+      from public.contacts c where c.id = v_id;
+    if not v_anonimizada and v_em_alteracao then
+      perform 1 from public.contacts c
+       where c.id = v_id and not coalesce(c.is_anonymized, false)
+         for share;
+      v_anonimizada := not found;
+    end if;
+    if not v_anonimizada then
+      return v_id;
+    end if;
     v_id := null;
   end if;
 
