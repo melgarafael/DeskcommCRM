@@ -30,7 +30,7 @@ vi.mock("@/lib/agenda/consulta", async (importOriginal) => ({
   coletaOQueOcupa: consulta.ocupacao,
 }));
 
-import { marcarAgendamentoHandler } from "@/app/api/v1/agenda/agendamentos/_handler";
+import { marcarAgendamentoHandler, marcarComChave } from "@/app/api/v1/agenda/agendamentos/_handler";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -222,4 +222,33 @@ it("Idempotency-Key repetida com outro conteúdo devolve conflito sem gravar", a
 
   expect(banco.inseridos).toHaveLength(1);
   expect(banco.recibos).toHaveLength(1);
+});
+
+it("reserva em grupo: a repetição devolve o mesmo principal e a mesma ordem, seja qual for a do banco", async () => {
+  const banco = bancoDeTeste();
+  const linha = (n: number, participant_name: string) => ({
+    id: `00000000-0000-4000-8000-0000000000f${n}`,
+    starts_at: INICIO, ends_at: OUTRO_INICIO, time_zone: "America/Sao_Paulo", status: "confirmed", revision: 1,
+    owner_user_id: DONO, service_occurrence_id: TIPO, participant_name, service_booking_mode: "group",
+    service_capacity_rule: "limited", service_capacity_limit: 5, service_rule_revision: 1,
+    service_publication_mode: "none", service_requires_confirmation: false, meeting_state: "none", meeting_url: null,
+    google_event_id: null, google_synced_local_revision: 0, google_local_revision: 0, google_conflict: null,
+  });
+  const grupo = [linha(1, "Ana"), linha(2, "Bia"), linha(3, "Caio")];
+  const relido = Promise.resolve({ data: [grupo[2], grupo[0], grupo[1]], error: null });
+  const q = { select: () => q, eq: () => q, in: () => relido };
+  const db = { from: () => q } as unknown as SupabaseClient;
+  const marcar = () =>
+    marcarComChave(db, ctxComChave("00000000-0000-4000-8000-0000000000ee"), {
+      chave: "00000000-0000-4000-8000-0000000000ee",
+      pedido: { participants: ["Ana", "Bia", "Caio"] },
+      executar: async () => ({ ...grupo[0], appointments: grupo }),
+    });
+
+  const primeira = await marcar();
+  const repetida = await marcar();
+
+  expect(banco.recibos).toHaveLength(1);
+  expect(repetida).toMatchObject({ id: primeira.id, participant_name: "Ana", deduplicated: true });
+  expect((repetida.appointments as Array<{ id: string }>).map((a) => a.id)).toEqual(grupo.map((a) => a.id));
 });

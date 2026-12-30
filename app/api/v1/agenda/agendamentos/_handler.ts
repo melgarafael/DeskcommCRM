@@ -585,9 +585,12 @@ export async function marcarComChave(
   }
   if (desfecho.tipo === "replay" && desfecho.resposta.service_occurrence_id) {
     const receipts = Array.isArray(desfecho.resposta.appointments) ? desfecho.resposta.appointments as Record<string, unknown>[] : [desfecho.resposta];
+    const ids = receipts.map((r) => String(r.id));
     const { data: rows, error } = await supabase.from("calendar_appointments").select("*")
-      .eq("organization_id", ctx.organization_id).in("id", receipts.map((r) => String(r.id)));
+      .eq("organization_id", ctx.organization_id).in("id", ids);
     if (error || !rows || rows.length !== receipts.length) throw new ApiError(409, "conflict", undefined, ctx.requestId, "O recibo mudou. Consulte as reservas atuais antes de continuar.");
+    // O banco devolve em qualquer ordem, e o primeiro do grupo é o principal da resposta.
+    rows.sort((a, b) => ids.indexOf(String(a.id)) - ids.indexOf(String(b.id)));
     const current = rows.map((row) => reciboDoServico({ ...row, deduplicated: true }));
     const { agenda_externa_nunca_lida: naHora } = desfecho.resposta;
     return { ...current[0], ...(Array.isArray(desfecho.resposta.appointments) ? { appointments: current } : {}),
