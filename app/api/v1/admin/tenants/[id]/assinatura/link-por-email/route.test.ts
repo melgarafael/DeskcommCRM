@@ -1,6 +1,9 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { apiClient } from "@/lib/api/client";
+import type { ApiError } from "@/lib/api/types";
+import { EscritaDePlatformAdminNegada } from "@/lib/auth/recusa-de-escrita-de-admin";
 import { bancoFalso, type BancoFalso } from "@/tests/helpers/banco-falso-da-cobranca";
 
 const h = vi.hoisted(() => ({
@@ -100,9 +103,35 @@ describe("POST /admin/tenants/[id]/assinatura/link-por-email", () => {
     expect(h.escrita).not.toHaveBeenCalled();
   });
 
-  it("provedor recusou: erro na tela e nada auditado", async () => {
-    h.enviar.mockResolvedValue({ ok: false, error: "send_failed" });
-    expect((await chamar()).status).toBe(503);
+  it("dono só leitura é barrado antes do envio e do teto", async () => {
+    h.escrita.mockRejectedValue(new EscritaDePlatformAdminNegada("forbidden_scope"));
+    expect((await chamar()).status).toBe(403);
+    expect(h.teto).not.toHaveBeenCalled();
+    expect(h.enviar).not.toHaveBeenCalled();
     expect(h.audit).not.toHaveBeenCalled();
+  });
+
+  it("provedor recusou: 502, nada auditado", async () => {
+    h.enviar.mockResolvedValue({ ok: false, error: "send_failed" });
+    expect((await chamar()).status).toBe(502);
+    expect(h.audit).not.toHaveBeenCalled();
+  });
+
+  it("provedor recusou pelo botão: o apiClient não repete, e o clique gasta UMA vaga do teto", async () => {
+    // O botão chama `apiClient.post`, que repete escrita com 503 (`lib/api/retentativa.ts`).
+    // Pelo cliente de verdade: com 503 aqui seriam 3 POSTs, 3 vagas e até 3 e-mails.
+    h.enviar.mockResolvedValue({ ok: false, error: "send_failed" });
+    const fetchFalso = vi.fn(() => chamar());
+    vi.stubGlobal("fetch", fetchFalso);
+    let erro: unknown;
+    try {
+      erro = await apiClient.post(`/api/v1/admin/tenants/${TENANT}/assinatura/link-por-email`, {}).catch((e: unknown) => e);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(fetchFalso, "o apiClient repetiu o POST").toHaveBeenCalledTimes(1);
+    expect(h.teto, "o clique gastou mais de uma vaga").toHaveBeenCalledTimes(1);
+    expect(h.enviar).toHaveBeenCalledTimes(1);
+    expect((erro as ApiError).status).toBe(502);
   });
 });

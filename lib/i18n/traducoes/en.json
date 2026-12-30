@@ -16725,5 +16725,10 @@
   "Link enviado para {email}.": "Link sent to {email}.",
   "Enviar link por e-mail": "Send link by email",
   "Seu link de pagamento": "Your payment link",
-  "O pagamento da assinatura da sua empresa está em aberto. Use o botão abaixo para pagar com segurança.": "Your company's subscription payment is due. Use the button below to pay securely."
+  "O pagamento da assinatura da sua empresa está em aberto. Use o botão abaixo para pagar com segurança.": "Your company's subscription payment is due. Use the button below to pay securely.",
+  "Configure o envio de e-mail da instalação antes de mandar o link.": "Set up the installation's email sending before sending the link.",
+  "Não há link de pagamento em aberto. Gere o link no painel da empresa e tente de novo.": "There is no open payment link. Generate the link in the company panel and try again.",
+  "A empresa ainda não tem administrador com e-mail válido. Copie o link e mande por outro meio.": "The company doesn't have an administrator with a valid email yet. Copy the link and send it another way.",
+  "Este link já foi enviado várias vezes na última hora. Aguarde para mandar de novo.": "This link has already been sent several times in the last hour. Wait before sending it again.",
+  "O serviço de e-mail recusou o envio. Confira a configuração de e-mail, ou copie o link.": "The email service rejected the message. Check the email settings, or copy the link."
 }

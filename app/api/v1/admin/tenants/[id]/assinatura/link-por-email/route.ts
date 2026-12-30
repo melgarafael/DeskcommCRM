@@ -104,7 +104,9 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
       erro: envio.error ?? "desconhecido",
       via: envio.via ?? null,
     });
-    return fail("unavailable", "O serviço de e-mail recusou o envio. Confira a configuração de e-mail, ou copie o link.", 503, { requestId });
+    // 502, não 503: o envio foi TENTADO, e o `apiClient` repete escrita com 503 — cada repetição
+    // gastaria uma vaga do teto e poderia entregar o link em dobro (`lib/api/retentativa.ts`).
+    return fail("email_send_failed", "O serviço de e-mail recusou o envio. Confira a configuração de e-mail, ou copie o link.", 502, { requestId });
   }
 
   void audit({
