@@ -78,5 +78,17 @@ Quem escolhe o serviço compatível nunca tem o material enviado a outro
 provedor. Se a chave escolhida for apagada, desativada ou deixar de passar na
 validação, o material espera, e o cartão do ponto e a Central dizem por quê.
 
+## Usando para ouvir áudios
+
+Em **IA › Provedores**, o ponto **Ouvir o áudio do cliente** também oferece
+**Serviço compatível com OpenAI**. Escolha a credencial, informe o modelo de
+transcrição e, se quiser, o idioma. O endpoint precisa atender
+`POST /v1/audio/transcriptions`.
+
+No Azure OpenAI, use o mesmo endereço da conversa
+(`https://seu-recurso.openai.azure.com/openai/v1`) e, no modelo, o nome do
+deployment. O Azure não atende áudio nesse caminho, então o CRM chama sozinho a
+rota do deployment.
+
 Os quatro provedores nativos não mudam nada: continua valendo para eles o que
 sempre valeu.

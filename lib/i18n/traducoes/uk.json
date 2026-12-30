@@ -10990,6 +10990,7 @@
   "O material que a resposta ia anexar não está ativo na lista deste agente — material de outro agente, inativo ou inexistente não é enviado. Ligue o material no agente e gere de novo.": "Матеріал, який збиралися вкласти, не активний у списку агента: матеріали іншого агента, неактивні чи неіснуючі не надсилаються. Увімкніть його в агента та згенеруйте знову.",
   "O material é preparado pela OpenAI (text-embedding-3-small, também pela OpenRouter) ou pelo Google (gemini-embedding-001). Sem uma dessas chaves, você pode cadastrar o documento, mas ele fica esperando para ser preparado.": "Матеріал готує OpenAI (text-embedding-3-small, також через OpenRouter) або Google (gemini-embedding-001). Без такого ключа документ можна додати, але він чекатиме на підготовку.",
   "O mesmo contato aparece duas vezes na seleção.": "Той самий контакт двічі у виборі.",
+  "Não dá para juntar a ficha de um grupo do WhatsApp com a de uma pessoa: as conversas dos dois ficariam misturadas, e juntar não tem desfazer.": "Не можна об’єднати картку групи WhatsApp з карткою людини: їхні розмови змішаються, а об’єднання не можна скасувати.",
   "O mesmo evento": "Та сама подія",
   "O mesmo texto para todos": "Однаковий текст для всіх",
   "O modelo \"{modelo}\" não está configurado no provedor personalizado — escolha o modelo em um ponto ou no padrão antes de marcar a capacidade": "Модель «{modelo}» не налаштована у власному провайдері — виберіть модель у точці чи в типовій, перш ніж позначати можливість",
@@ -18101,5 +18102,13 @@
   "Escolha uma data e hora no futuro.": "Виберіть дату й час у майбутньому.",
   "Confirmar agendamento": "Підтвердити планування",
   "Agendada para": "Заплановано на",
-  "Para mudar a data, use Pausar e depois Agendar (Retomar inicia o envio na hora).": "Щоб змінити дату, натисніть «Призупинити», а потім «Запланувати» («Відновити» запускає надсилання одразу)."
+  "Para mudar a data, use Pausar e depois Agendar (Retomar inicia o envio na hora).": "Щоб змінити дату, натисніть «Призупинити», а потім «Запланувати» («Відновити» запускає надсилання одразу).",
+  "O segredo de assinatura deste webhook não pôde ser aberto, e nada foi enviado: o aviso não sai sem assinatura. Use Reenviar. Se falhar de novo, abra a automação, grave o segredo outra vez e reenvie.": "Не вдалося відкрити секрет підпису цього webhook, і нічого не надіслано: сповіщення не виходить без підпису. Натисніть «Надіслати повторно». Якщо знову не вийде, відкрийте автоматизацію, збережіть секрет ще раз і надішліть повторно.",
+  "Com o padrão, 50, o sistema só avisa na Central quando um atendimento passa do valor. Com outro número, a IA para ao chegar nele.": "Зі стандартним значенням 50 система лише сповіщає в Центрі, коли звернення перевищує цю суму. З іншим числом ШІ зупиняється, досягнувши його.",
+  "Um atendimento deste agente passou de 50 centavos de dólar": "Звернення цього агента перевищило 50 центів США",
+  "Nada foi interrompido: o agente está com o custo máximo por atendimento no padrão, e o padrão só avisa. Para a IA parar ao chegar a um valor, escolha outro número em Freios de segurança, na tela do agente, e publique.": "Нічого не перервано: максимальна вартість звернення в агента має стандартне значення, а воно лише попереджає. Щоб ШІ зупинявся на певній сумі, виберіть інше число в розділі «Запобіжні обмеження» на екрані агента й опублікуйте.",
+  "Esta proposta venceu pelo prazo de validade. Envie uma nova proposta para registrar o aceite.": "Термін дії цієї пропозиції минув. Надішліть нову пропозицію, щоб зафіксувати згоду.",
+  "A IA parou porque este atendimento chegou ao custo máximo definido no agente. Ajuste o limite em Freios de segurança, na tela do agente.": "ШІ зупинився, бо це звернення досягло максимальної вартості, заданої в агенті. Змініть ліміт у розділі «Запобіжні обмеження» на екрані агента.",
+  "A IA parou no custo máximo depois de responder": "ШІ зупинився на максимальній вартості після відповіді",
+  "O cliente recebeu a resposta, mas o atendimento chegou ao custo máximo definido no agente e a IA parou ali. A conversa continua com ela. Se isso se repetir, ajuste o limite em Freios de segurança, na tela do agente.": "Клієнт отримав відповідь, але звернення досягло максимальної вартості, заданої в агенті, і ШІ на цьому зупинився. Розмова залишається за ним. Якщо це повторюється, змініть ліміт у розділі «Запобіжні обмеження» на екрані агента."
 }

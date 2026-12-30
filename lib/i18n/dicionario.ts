@@ -43,7 +43,9 @@ import { TEXTOS_APARENCIA } from "./aparencia";
 import { TEXTOS_ATALHOS_EXTERNOS } from "./atalhos-externos";
 import { TEXTOS_FERRAMENTAS_EXTERNAS } from "./ferramentas-externas";
 import { TEXTOS_PROSPECCAO_ARQUIVO_DA_ABORDAGEM } from "./prospeccao-arquivo-da-abordagem";
+import { TEXTOS_GUIA_DE_INICIO } from "./guia-de-inicio";
 import { TEXTOS_CONTRATACAO } from "./contratacao";
+import { TEXTOS_MODELOS_DO_PLANO } from "./modelos-do-plano";
 import { TEXTOS_INDICACAO } from "./indicacao";
 import { TEXTOS_MCP_AGENTES } from "./mcp-agentes";
 import { TEXTOS_MCP_OAUTH } from "./mcp-oauth";
@@ -238,6 +240,8 @@ export const DICIONARIO: Traducoes = {
   "A conexão pelo Facebook não está configurada nesta instalação. Quem administra cadastra o App ID, o Configuration ID e a chave secreta em Admin › API Oficial (Meta).": { es: "La conexión por Facebook no está configurada en esta instalación. Quien administra registra el App ID, el Configuration ID y la clave secreta en Admin › API Oficial (Meta)." },
   "A Meta não aceitou a conexão:": { es: "Meta no aceptó la conexión:" },
   ...TEXTOS_CONTRATACAO,
+  ...TEXTOS_GUIA_DE_INICIO,
+  ...TEXTOS_MODELOS_DO_PLANO,
   ...TEXTOS_INDICACAO,
   ...TEXTOS_MCP_AGENTES,
   ...TEXTOS_MCP_OAUTH,
@@ -1175,6 +1179,8 @@ export const DICIONARIO: Traducoes = {
   "Nenhuma pessoa ainda.": {"es": "Ninguna persona todavía."},
   "Nenhuma pessoa vinculada.": {"es": "Ninguna persona vinculada."},
   // Vínculos pessoa ↔ empresa e contato ↔ pessoa pela tela (issue #3198).
+  "Não foi possível carregar a ficha da pessoa.": { es: "No se pudo cargar la ficha de la persona.", en: "Could not load the person’s record." },
+  "Pessoa não encontrada.": { es: "Persona no encontrada.", en: "Person not found." },
   "Adicionar a uma empresa": { es: "Agregar a una empresa" },
   "Adicionar pessoa": { es: "Agregar persona" },
   "Adicionar pessoa com contato": { es: "Agregar persona con contacto" },
@@ -9290,6 +9296,14 @@ export const DICIONARIO: Traducoes = {
   "•••• (já guardado — preencha para trocar)": {
     es: "•••• (ya guardado; escribe uno nuevo para reemplazarlo)",
   },
+  "Informar outro ID de número substitui o número que está em produção. Para trocar só o token, use o mesmo ID.":
+    {
+      es: "Indicar otro ID de número reemplaza el número que está en producción. Para cambiar solo el token, usa el mismo ID.",
+    },
+  "O ID informado é diferente do conectado. Confirme para substituir {atual} por {novo}.": {
+    es: "El ID indicado es distinto del conectado. Confirma para reemplazar {atual} por {novo}.",
+  },
+  "Substituir o número em produção": { es: "Reemplazar el número en producción" },
   "Guardado cifrado. Não é exibido de volta em nenhum momento.": {
     es: "Se guarda cifrado y nunca se vuelve a mostrar.",
   },
@@ -12528,6 +12542,10 @@ export const DICIONARIO: Traducoes = {
   "O mesmo contato aparece duas vezes na seleção.": {
     es: "El mismo contacto aparece dos veces en la selección.",
   },
+  "Não dá para juntar a ficha de um grupo do WhatsApp com a de uma pessoa: as conversas dos dois ficariam misturadas, e juntar não tem desfazer.":
+    {
+      es: "No se puede juntar la ficha de un grupo de WhatsApp con la de una persona: las conversaciones de ambos quedarían mezcladas, y juntar no se puede deshacer.",
+    },
   "O contato principal não está disponível — ele pode ter sido anonimizado ou já mesclado em outro.":
     {
       es: "El contacto principal no está disponible. Puede haberse anonimizado o fusionado con otro.",
@@ -16951,6 +16969,10 @@ export const DICIONARIO: Traducoes = {
   "Esta automação não tem mais nenhuma ação de webhook — não há o que reenviar.": { es: "Esta automatización ya no tiene ninguna acción de webhook — no hay nada que reenviar." },
   "Esta conversa está encerrada — não há atendimento automático a pausar.": { es: "Esta conversación está cerrada — no hay atención automática que pausar." },
   "Esta sugestão já foi decidida.": { es: "Ya se tomó una decisión sobre esta sugerencia." },
+  "O segredo de assinatura deste webhook não pôde ser aberto, e nada foi enviado: o aviso não sai sem assinatura. Use Reenviar. Se falhar de novo, abra a automação, grave o segredo outra vez e reenvie.": { es: "El secreto de firma de este webhook no se pudo abrir, y no se envió nada: el aviso no sale sin firma. Usa Reenviar. Si vuelve a fallar, abre la automatización, guarda el secreto otra vez y reenvía." },
+  "Com o padrão, 50, o sistema só avisa na Central quando um atendimento passa do valor. Com outro número, a IA para ao chegar nele.": { es: "Con el valor predeterminado, 50, el sistema solo avisa en la Central cuando una atención supera el valor. Con otro número, la IA se detiene al alcanzarlo." },
+  "Esta proposta venceu pelo prazo de validade. Envie uma nova proposta para registrar o aceite.": { es: "Esta propuesta venció por su plazo de validez. Envía una propuesta nueva para registrar la aceptación." },
+  "A IA parou porque este atendimento chegou ao custo máximo definido no agente. Ajuste o limite em Freios de segurança, na tela do agente.": { es: "La IA se detuvo porque esta atención llegó al costo máximo definido en el agente. Ajusta el límite en Límites de seguridad, en la pantalla del agente." },
   "Esta sugestão venceu pelo prazo.": { es: "Esta sugerencia venció al cumplirse el plazo." },
   "Este canal é o oficial (API da plataforma): ele não tem sessão de WhatsApp para reiniciar. Se parou de entregar, atualize a credencial na tela do canal oficial.": { es: "Este es el canal oficial (API de la plataforma) y no tiene una sesión de WhatsApp que reiniciar. Si dejó de entregar mensajes, actualiza la credencial en la pantalla del canal oficial." },
   "Este negócio não tem contato, então não há proposta do agente.": { es: "Este negocio no tiene contacto, así que no hay propuesta del agente." },
@@ -26699,6 +26721,8 @@ export const DICIONARIO: Traducoes = {
   "Confirmar agendamento": { es: "Confirmar programación" },
   "Agendada para": { es: "Programada para" },
   "Para mudar a data, use Pausar e depois Agendar (Retomar inicia o envio na hora).": { es: "Para cambiar la fecha, usa Pausar y luego Programar (Reanudar inicia el envío de inmediato)." },
+  "Tipo de conversa": { es: "Tipo de conversación" },
+  "Limpar estes filtros": { es: "Limpiar estos filtros" },
 };
 
 /**

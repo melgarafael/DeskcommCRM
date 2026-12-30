@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ContactsTable } from "./ContactsTable";
 import { apiClient } from "@/lib/api/client";
+import type { Role } from "@/lib/auth/types";
 import { camposPorEscopoDosFunis } from "@/lib/leads/campos-do-funil";
 import type { Contact } from "@/lib/types/contacts";
 import { contrasteNoTema, tokenDaClasse } from "@/tests/setup/contraste-do-utilitario";
@@ -15,13 +16,22 @@ vi.mock("sonner", () => ({
   toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+let papelAtivo: Role | undefined = "agent";
+
+const orgAtivaMock = () => ({
+  country: "BR",
+  orgId: "00000000-0000-4000-8000-000000000002",
+  role: papelAtivo,
+  cliente_pela_agenda: false,
+});
+
 vi.mock("@/hooks/auth/AuthProvider", () => ({
   // `orgId` existe para os hooks de leitura da organização (vocabulário e, desde
   // a #4929, as definições de campo do contato) rodarem como na tela.
-  useActiveOrg: () => ({
-    country: "BR",
-    orgId: "00000000-0000-4000-8000-000000000002",
-    cliente_pela_agenda: false,
+  useActiveOrg: () => orgAtivaMock(),
+  useAuth: () => ({
+    user: { id: "u-1", is_platform_admin: false, support: null },
+    activeOrg: orgAtivaMock(),
   }),
 }));
 vi.mock("@/components/channels/SeletorDeCanalParaConversa", () => ({
@@ -103,7 +113,10 @@ function linhaDoContato() {
 }
 
 describe("ContactsTable — atalho de edição na linha (issue #2715)", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    papelAtivo = "agent";
+  });
   afterEach(() => cleanup());
 
   it("mostra o lápis entre a ação de conversa e a de excluir, nomeando o contato", () => {
@@ -162,8 +175,37 @@ describe("ContactsTable — atalho de edição na linha (issue #2715)", () => {
 // de sempre (nenhuma caixa nasce sozinha); COM elas, cada linha ganha caixa e a
 // cabeça marca todos os visíveis de uma vez. A barra de ações em lote mora no
 // cliente da página e tem teste próprio — aqui só se mede a seleção.
+describe("ContactsTable — a lixeira segue o papel (issue #7390)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    papelAtivo = "agent";
+  });
+  afterEach(() => cleanup());
+
+  it("o visualizador não vê a lixeira de excluir contato", () => {
+    papelAtivo = "viewer";
+    renderTabela();
+    // Controle de vacuidade: a linha renderizou (o lápis também some para o
+    // visualizador desde a #7424, então não serve mais de controle).
+    expect(screen.getByText("Web Speed")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Excluir contato/ })).toBeNull();
+  });
+
+  it("quem o servidor deixa excluir continua vendo a lixeira", () => {
+    for (const papel of ["agent", "manager", "admin"] as const) {
+      papelAtivo = papel;
+      renderTabela();
+      expect(screen.getByRole("button", { name: "Excluir contato Web Speed" })).toBeInTheDocument();
+      cleanup();
+    }
+  });
+});
+
 describe("ContactsTable — seleção múltipla (#2484, F3)", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    papelAtivo = "agent";
+  });
   afterEach(() => cleanup());
 
   const outroContato: Contact = {
@@ -268,7 +310,10 @@ describe("ContactsTable — campos personalizados no lápis (issue #4929)", () =
     );
   }
 
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    papelAtivo = "agent";
+  });
   afterEach(() => cleanup());
 
   it("o campo personalizado do contato APARECE ao abrir pelo lápis, como na ficha", async () => {
@@ -312,4 +357,38 @@ describe("ContactsTable — campos personalizados no lápis (issue #4929)", () =
     expect(await screen.findByText("Editar contato")).toBeInTheDocument();
     expect(screen.queryByText("Campos personalizados")).toBeNull();
   });
+});
+
+// Issue #7424 — PATCH /api/v1/contacts/[id] exige `agent+`; quem só visualiza
+// (viewer) não vê o lápis de edição nem dispara a busca de campos da edição.
+describe("ContactsTable — papel na edição pela linha (issue #7424)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    papelAtivo = "agent";
+  });
+  afterEach(() => cleanup());
+
+  it("viewer não vê o lápis de edição nem busca campos personalizados da edição", () => {
+    papelAtivo = "viewer";
+    renderTabela();
+    // Controle de vacuidade: a linha renderizou.
+    expect(screen.getByText("Web Speed")).toBeInTheDocument();
+    expect(within(linhaDoContato()).queryByRole("button", { name: "Editar contato Web Speed" })).toBeNull();
+    expect(vi.mocked(apiClient.get)).not.toHaveBeenCalledWith("/api/v1/contacts/campos-de-contato");
+  });
+
+  it.each<Role>(["agent", "manager", "admin"])(
+    "%s vê o lápis de edição e abre o diálogo ao clicar",
+    async (papel) => {
+      papelAtivo = papel;
+      const user = userEvent.setup();
+      renderTabela();
+      const botaoEditar = within(linhaDoContato()).getByRole("button", {
+        name: "Editar contato Web Speed",
+      });
+      expect(botaoEditar).toBeInTheDocument();
+      await user.click(botaoEditar);
+      expect(await screen.findByText("Editar contato")).toBeInTheDocument();
+    },
+  );
 });

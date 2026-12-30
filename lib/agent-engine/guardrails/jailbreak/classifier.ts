@@ -151,7 +151,7 @@ export async function classifyJailbreak(
     agentId?: string | null;
     previewRunId?: string | null;
   },
-  args: { message: string; model?: string; llmOverride?: LlmResolveOverride },
+  args: { message: string; model?: string; llmOverride?: LlmResolveOverride; modeloDoAmbiente?: true },
   deps: { registry?: ProviderRegistry; log: Logger },
 ): Promise<JailbreakClassification> {
   let call: Awaited<ReturnType<typeof runModelCall>>;
@@ -170,6 +170,7 @@ export async function classifyJailbreak(
         purpose: 'jailbreak_detect',
         ...(args.model !== undefined ? { model: args.model } : {}),
         ...(args.llmOverride !== undefined ? { llmOverride: args.llmOverride } : {}),
+        ...(args.modeloDoAmbiente ? { modeloDoAmbiente: true as const } : {}),
         ...pedidoDaManipulacao(args.message),
       },
       { registry: deps.registry, log: deps.log },

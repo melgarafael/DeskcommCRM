@@ -227,6 +227,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
       .eq("id", p.id)
       .eq("organization_id", orgId)
       .eq("status", "pending")
+      .gt("expires_at", new Date().toISOString())
       .select("id")
       .maybeSingle();
     if (error) return fail("internal_error", error.message, 500, { requestId });
@@ -311,7 +312,8 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     });
   }
 
-  // A TRAVA: só uma decisão vence, e o banco é quem decide quem.
+  // A TRAVA: só uma decisão vence, e o banco é quem decide quem. O prazo vai junto:
+  // ele pode ter passado entre a conferência lá de cima e este ponto.
   const { data: decidida, error: erroDecisao } = await supabase
     .from("lead_field_proposals")
     .update({
@@ -322,6 +324,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     .eq("id", p.id)
     .eq("organization_id", orgId)
     .eq("status", "pending")
+    .gt("expires_at", new Date().toISOString())
     .select("id")
     .maybeSingle();
 
@@ -338,7 +341,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
       const st = (existe as { status: string }).status;
       return fail(
         "proposal_not_pending",
-        st === "expired"
+        st === "expired" || st === "pending"
           ? t("Esta sugestão venceu pelo prazo.")
           : t("Esta sugestão já foi decidida."),
         409,

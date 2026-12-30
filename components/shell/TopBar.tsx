@@ -5,11 +5,20 @@ import { MobileSidebar } from "./MobileSidebar";
 import { TenantSwitcher } from "./TenantSwitcher";
 import { UserMenu } from "./UserMenu";
 import { SearchTrigger } from "./SearchTrigger";
+import type { FaixaDaGuia } from "@/lib/onboarding/guia-de-inicio";
+
+import { AvisoDaGuiaNoTopo } from "./FaixaDaGuiaDeInicio";
 import { BotaoDoPainelDoModulo, PainelDoModuloProvider } from "@/components/modulo/PainelDoModulo";
 import { BotaoDoTelefone } from "@/components/voice/ramal/BotaoDoTelefone";
 import { RecadosNoCabecalho } from "@/components/recados/RecadosNoCabecalho";
 
-export function TopBar({ recados = false }: { recados?: boolean }) {
+export function TopBar({
+  recados = false,
+  guiaDeInicio = null,
+}: {
+  recados?: boolean;
+  guiaDeInicio?: FaixaDaGuia;
+}) {
   return (
     <PainelDoModuloProvider>
       <header className="sticky top-[var(--faixas-de-cima,0px)] z-20 flex h-14 items-center justify-between gap-2 border-b bg-background/95 px-3 backdrop-blur md:gap-4 md:px-6" data-casca="topo">
@@ -34,6 +43,7 @@ export function TopBar({ recados = false }: { recados?: boolean }) {
           <SearchTrigger />
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          {guiaDeInicio !== null && <AvisoDaGuiaNoTopo guia={guiaDeInicio} />}
           <BotaoDoPainelDoModulo />
           <BotaoDoTelefone />
           <AlertsBell />

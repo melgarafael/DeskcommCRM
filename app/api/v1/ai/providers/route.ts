@@ -62,6 +62,8 @@ import {
 } from "@/lib/ai/pontos/transcricao-da-organizacao";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { modelosDoPlano } from "@/lib/ai/modelos-do-plano/regra";
+import { FRASE_DO_MODELO_FORA_DO_PLANO, idDoModelo, MODELO_FORA_DO_PLANO } from "@/lib/ai/modelos-do-plano/vocabulario";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { temPrecoNoMotor } from "@/lib/agent-engine/edge/llm/pricing";
 import { modeloAposentadoNoProvedor } from "@/lib/agent-engine/edge/llm/modelos-aposentados";
@@ -526,6 +528,10 @@ export async function PUT(req: NextRequest): Promise<Response> {
       .select("id, provider")
       .eq("id", corpo.credential_id)
       .eq("organization_id", org.orgId)
+      // Só a chave que o motor de fato carrega: uma desativada ou nunca conferida não paga nada,
+      // e com ela o ponto pularia a régua do plano abaixo.
+      .eq("is_active", true)
+      .not("validated_at", "is", null)
       .maybeSingle();
     if (!cred) return fail("credencial_invalida", t("chave não encontrada nesta organização"), 422);
     if (cred.provider !== corpo.provider) {
@@ -566,6 +572,20 @@ export async function PUT(req: NextRequest): Promise<Response> {
       ),
       422,
     );
+  }
+
+  // Ponto de modelo FIXO (transcrição, embedding) usa o que o produto escolheu, e não um modelo de
+  // conversa: a lista do dono não o contém, e recusá-lo travaria o "Automático".
+  if (!ponto.fixo && !corpo.credential_id && !corpo.base_url) {
+    const liberados = await modelosDoPlano(createAdminClient(), org.orgId, corpo.provider);
+    if (liberados && !liberados.has(idDoModelo(corpo.provider, corpo.model_id))) {
+      // Regravar o que já valia (ligar, desligar) não é troca de modelo.
+      const { data: atual } = await db
+        .from("ai_purpose_bindings").select("provider, model_id").eq("organization_id", org.orgId).eq("purpose", corpo.purpose).maybeSingle();
+      if (atual?.provider !== corpo.provider || atual?.model_id !== corpo.model_id) {
+        return fail(MODELO_FORA_DO_PLANO, t(FRASE_DO_MODELO_FORA_DO_PLANO), 422);
+      }
+    }
   }
 
   const { data: gravado, error } = await db
@@ -715,6 +735,11 @@ export async function PATCH(req: NextRequest): Promise<Response> {
         `o catálogo de ${corpo.provider} ainda não foi sincronizado nesta instalação, então não deu para conferir "${corpo.default_model}" — se o identificador estiver errado, todo ponto que herda o padrão vai falhar.`,
       ),
     ];
+  }
+
+  const liberados = await modelosDoPlano(createAdminClient(), org.orgId, corpo.provider);
+  if (liberados && !liberados.has(idDoModelo(corpo.provider, corpo.default_model))) {
+    return fail(MODELO_FORA_DO_PLANO, t(FRASE_DO_MODELO_FORA_DO_PLANO), 422);
   }
 
   // ⚠️ CLIENTE ADMIN, E NÃO É ATALHO: a RLS de `organizations` só deixa
