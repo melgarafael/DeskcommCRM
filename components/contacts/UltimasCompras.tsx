@@ -72,7 +72,7 @@ export function UltimasCompras({
             compra.recurring_value_cents,
             compra.recurring_period,
             compra.currency ?? "BRL",
-            { sufixo: t("/mês"), locale: tagDeIdioma },
+            { sufixo: t("/mês") },
           );
           return (
           <li

@@ -14,7 +14,7 @@ import type { PersonalizacaoProspeccao } from "@/lib/prospecting/personalizar";
 import type { SituacaoDaRecusaDeOfertas } from "@/lib/lgpd/sem-interesse";
 import { useAuth } from "@/hooks/auth/AuthProvider";
 import { roleAtLeast } from "@/lib/auth/types";
-import { useLocaleDeData, useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
+import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
 
 import type { Locale } from "date-fns";
 import Link from "next/link";
@@ -526,11 +526,9 @@ function InboxLeadEditor({
    * mesma tela de antes. `sufixo` entra traduzido porque a frase é da tela, e a
    * regra de qual texto cabe em qual periodicidade é do módulo puro.
    */
-  const tag = useTagDeIdioma();
   const recorrenteDoNegocio = (l: LeadRow) =>
     rotuloDaRecorrencia(l.recurring_value_cents, l.recurring_period, l.currency ?? "BRL", {
       sufixo: t("/mês"),
-      locale: tag,
     });
 
   return (
