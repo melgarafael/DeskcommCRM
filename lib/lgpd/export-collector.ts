@@ -73,7 +73,7 @@ export interface ContactSnapshot {
   first_service_at: string | null;
   /**
    * Se a ficha fica só com a equipe, e se havia autorização para o atendimento
-   * por IA (quando e por quê: `manual`, `campanha:<id>`…). São fatos do titular,
+   * por IA (quando e por quê: `retomada_manual`, `campanha:<id>`…). São fatos do titular,
    * e a anonimização os reescreve (migration 9847): ela deixa `force_human`
    * verdadeiro e a autorização nula, então quem pede acesso antes recebe o que havia.
    */

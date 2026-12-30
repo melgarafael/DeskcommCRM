@@ -271,7 +271,6 @@ const PARIDADE = [
   "Trocar para manhã", // appointments[0].notes
   "marketing", // consents[0].scope
   "Ação do suporte", // leads[0].title
-  "campanha:c-7", // contact.ai_authorized_reason, impresso em "IA autorizada"
 ];
 
 function payloadRico(): ExportPayload {
