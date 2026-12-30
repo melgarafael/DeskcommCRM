@@ -393,6 +393,53 @@ describe("a função do banco", () => {
     }
   });
 
+  // `exclusive` decidido com as duas transações abertas ao mesmo tempo: a segunda ESPERA a primeira.
+  it.each([[true], [false]])("exclusive=%s: marcar e remarcar com a mesma chave, em duas conexões", async (exclusive) => {
+    const [chave, dia, novoDia, outroDia] = [randomUUID(), proximaTerca(), proximaTerca(), proximaTerca()];
+    const alvo = (await marcar("visita", dia, ctx(undefined))).compromisso!.id;
+    const ate = new Date(Date.now() + 60_000).toISOString();
+    const { rows: [linha] } = await pool.query(`select revision, event_type_id from public.calendar_appointments where id = $1`, [alvo]);
+    for (const endpoint of [ENDPOINT, `${ENDPOINT}/:id`])
+      await pool.query(
+        `insert into public.idempotency_keys (organization_id, key, endpoint, request_hash, expires_at) values ($1, $2, $3, '\\x00', $4)`,
+        [ORG, chave, endpoint, ate],
+      );
+    const chamar = (c: pg.PoolClient, endpoint: string, efeito: string, args: unknown) =>
+      c.query("select public.fn_agenda_com_recibo($1, $2, $3, $4)", [
+        ORG,
+        JSON.stringify({ key: chave, endpoint, reserved_until: ate, expires_at: new Date(Date.now() + 86_400_000).toISOString(), status: 200, exclusive }),
+        efeito,
+        JSON.stringify(args),
+      ]);
+    const [a, b] = [await pool.connect(), await pool.connect()];
+    try {
+      await a.query("begin");
+      await b.query("begin");
+      await chamar(a, ENDPOINT, "insert", {
+        event_type_id: linha.event_type_id, title: "Visita", starts_at: `${novoDia}T17:00:00Z`, ends_at: `${novoDia}T17:30:00Z`,
+        time_zone: "America/Sao_Paulo", status: "confirmed", owner_user_id: ATENDE, location_kind: "in_person",
+        created_by_kind: "user", created_by_user_id: ATENDE, source: "ui",
+      });
+      let terminou = false;
+      const segunda = chamar(b, `${ENDPOINT}/:id`, "fn_appointment_change", {
+        p_id: alvo, p_revision: linha.revision, p_patch: { starts_at: `${outroDia}T17:00:00Z`, ends_at: `${outroDia}T17:30:00Z` },
+      })
+        .then(() => null, (e: Error) => e.message)
+        .finally(() => (terminou = true));
+      await new Promise((ok) => setTimeout(ok, 500));
+      expect(terminou).toBe(!exclusive);
+      await a.query("commit");
+      expect(await segunda).toBe(exclusive ? "idempotency_conflict" : null);
+      await b.query(exclusive ? "rollback" : "commit");
+    } finally {
+      a.release();
+      b.release();
+    }
+    expect(await compromissos(novoDia)).toHaveLength(1);
+    expect(await compromissos(dia)).toHaveLength(exclusive ? 1 : 0);
+    expect(await compromissos(outroDia)).toHaveLength(exclusive ? 0 : 1);
+  });
+
   it("com o bilhete de outra tentativa, o compromisso é desfeito", async () => {
     await expect(comoPessoa(ATENDE, ORG, { reserved_until: new Date(0).toISOString() })).rejects.toThrow("idempotency_reservation_lost");
   });
