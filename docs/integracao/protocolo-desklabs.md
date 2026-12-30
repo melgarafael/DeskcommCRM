@@ -122,7 +122,7 @@ não sabe** (recibo gravado por uma versão anterior), e nunca `false`: trate co
 
 ## Voltar de versão
 
-A versão mínima para voltar é a **1.179.0**, com o banco já atualizado. Dentro das 24 horas da chave:
+A versão mínima para voltar é a **1.179.0** (a 1.180.0 se comporta igual), com o banco já atualizado. Dentro das 24 horas da chave:
 
 - a repetição de um pedido feito na outra versão devolve a mesma marcação ou é recusada
   (`idempotency_conflict` ou `horario_indisponivel`, porque a 1.179.0 olha a vaga antes da chave). Não

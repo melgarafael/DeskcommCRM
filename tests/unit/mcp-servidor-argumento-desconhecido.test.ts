@@ -108,9 +108,9 @@ const { allTools } = await import("@/lib/mcp/tools");
 const { crmGetGuide } = await import("@/lib/mcp/guia");
 const { catalogEntry } = await import("@/lib/mcp/tools/catalogo");
 /**
- * Tudo o que o servidor de fora publica com argumento estrito: o catálogo, menos o que
- * só existe no turno do agente, e o manual. As duas do Protocolo DeskLabs ficam à parte:
- * o protocolo manda ignorar campo desconhecido (`mcp-protocolo-desklabs.test.ts` confere).
+ * Tudo o que o servidor de fora publica com argumento estrito: o catálogo, menos o que só
+ * existe no turno do agente, e o manual. As duas do Protocolo DeskLabs ficam à parte: o
+ * protocolo manda ignorar campo desconhecido (`mcp-protocolo-desklabs.test.ts` confere).
  */
 const servidas = [...allTools.filter((t) => !catalogEntry(t.name)?.apenasNoTurno), crmGetGuide as unknown as (typeof allTools)[number]];
 

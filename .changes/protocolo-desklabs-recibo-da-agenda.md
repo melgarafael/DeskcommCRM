@@ -6,8 +6,8 @@ titulo: Sistemas integrados sabem se o compromisso foi mesmo marcado
 
 Quando um sistema integrado, como uma central de telefonia, marca um horário e a conexão cai antes da resposta, ele agora consegue perguntar ao CRM o que aconteceu. A resposta diz se foi marcado, se foi recusado ou se não dá para saber, em vez de deixar o outro lado supor que falhou e marcar de novo. A auditoria passa a mostrar qual sistema pediu, em qual atendimento e qual compromisso resultou.
 
-Ao criar uma chave de API, há um papel novo, o de operador: ele marca e remarca na agenda sem receber o poder de gerente.
+Ao criar uma chave de API, há um papel novo, o de operador. Junto de AGIR no CRM, ele marca, remarca, confirma e cancela compromissos, agenda e cancela retornos, sem receber o poder de gerente. Com a caixa de comparecimento, também registra se o cliente compareceu, e essa caixa passa a aceitar o operador, não só o gerente.
 
-Quem voltar para a 1.179.0 não perde marcação nem marca em dobro: por 24 horas, a repetição de um pedido recusado é avaliada de novo naquela versão.
+Quem voltar para a 1.180.0 ou a 1.179.0 não perde marcação nem marca em dobro: por 24 horas, a repetição de um pedido recusado é avaliada de novo naquela versão.
 
 Nada muda para as integrações que já existem. Para quem desenvolve: `docs/integracao/protocolo-desklabs.md`.

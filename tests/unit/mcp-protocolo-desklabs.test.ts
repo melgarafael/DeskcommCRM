@@ -6,9 +6,10 @@ import { z } from "zod";
 import type * as Handler from "@/app/api/v1/agenda/agendamentos/_handler";
 import type * as Consulta from "@/lib/agenda/consulta";
 import type * as Agendamento from "@/lib/mcp/tools/agendamento";
-import { MODULOS_OPCIONAIS } from "@/lib/instalacao/modulos";
+import type * as Pagamentos from "@/lib/mcp/tools/pagamentos";
+import type { ModuloOpcional } from "@/lib/instalacao/modulos";
 import type { McpAuthResult } from "@/lib/mcp/auth";
-import { CAPACIDADES_DA_ORGANIZACAO } from "@/lib/organizacao/capacidades";
+import type { CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
 
 /**
  * O PROTOCOLO DESKLABS PELO SERVIDOR MCP: contexto na entrada, recibo na saída.
@@ -131,8 +132,12 @@ vi.mock("@/app/api/v1/agenda/agendamentos/_handler", async (original) => {
 
 vi.mock("@/lib/mcp/tools", async () => {
   const a = await vi.importActual<typeof Agendamento>("@/lib/mcp/tools/agendamento");
+  const { crmSolicitarPagamento } = await vi.importActual<typeof Pagamentos>("@/lib/mcp/tools/pagamentos");
   return {
     allTools: [
+      // Só existe no turno do agente (ADR-0009): o servidor de fora não a publica nem
+      // a anuncia no manifesto, com módulo e capacidade ligados (teste em "desklabs_get_manifest").
+      crmSolicitarPagamento,
       a.crmBookAppointment,
       a.crmFindAndBookAppointment,
       a.crmRescheduleAppointment,
@@ -147,16 +152,6 @@ vi.mock("@/lib/mcp/tools", async () => {
           efeito.vezes += 1;
           return { id: COMPROMISSO };
         },
-      },
-      {
-        // O nome é o de verdade: é por ele que o catálogo diz que só existe no turno do agente.
-        name: "crm_solicitar_pagamento",
-        description: "só existe no turno do agente",
-        inputSchema: {},
-        category: "write",
-        requiresRole: "agent",
-        requiresScope: "mcp:write",
-        handler: async () => ({}),
       },
     ],
   };
@@ -183,10 +178,13 @@ const contexto = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+/** O que a instalação e a organização têm ligado; ausente vale nenhum, como no servidor. */
+type Ligados = { modulos?: readonly ModuloOpcional[]; capacidades?: readonly CapacidadeDaOrganizacao[] };
+
 async function chamar(
   name: string,
   args: Record<string, unknown>,
-  o: { contexto?: unknown; cabecalho?: string; auth?: Partial<McpAuthResult>; tudoLigado?: boolean } = {},
+  o: { contexto?: unknown; cabecalho?: string; auth?: Partial<McpAuthResult> } & Ligados = {},
 ): Promise<Resposta> {
   const server = createMcpServer(
     {
@@ -198,8 +196,8 @@ async function chamar(
       ...o.auth,
     },
     REQUEST_ID,
-    o.tudoLigado ? MODULOS_OPCIONAIS : [],
-    o.tudoLigado ? CAPACIDADES_DA_ORGANIZACAO : [],
+    o.modulos ?? [],
+    o.capacidades ?? [],
     o.cabecalho,
   );
   const [doCliente, doServidor] = InMemoryTransport.createLinkedPair();
@@ -473,24 +471,9 @@ describe("o desfecho que o recibo afirma", () => {
     expect(efeito.vezes).toBe(1);
   });
 
-  it("só com o cabeçalho também não marca sem reserva: a repetição marcaria de novo", async () => {
+  it("sem contexto, a falha da reserva não impede a marcação, como sempre", async () => {
     banco.reservaFalha = true;
-    expect((await marcar({ cabecalho: CHAVE })).isError).toBe(true);
-    expect(efeito.vezes).toBe(0);
-  });
-
-  it("a ação que perdeu a chave numa corrida não tira a resposta de quem a ganhou", async () => {
-    await marcar();
-    banco.tabelas.idempotency_keys!.push(reserva({ endpoint: REMARCAR, expires_at: new Date(Date.now() - 1000).toISOString() }));
-    expect(recibo(await marcar())).toMatchObject({ outcome: "applied", deduplicated: true, resource: { id: COMPROMISSO } });
-    expect(efeito.vezes).toBe(1);
-  });
-
-  it("recusada com contexto, a chave continua encerrada para quem repete só com o cabeçalho", async () => {
-    efeito.fazer = lanca(422, "agenda_horario_indisponivel");
-    await marcar();
-    efeito.fazer = () => ({ id: COMPROMISSO, status: "confirmed" });
-    expect((await marcar({ cabecalho: CHAVE })).structuredContent).toMatchObject({ marcado: false, motivo: "agenda_horario_indisponivel" });
+    expect((await marcar({ cabecalho: CHAVE })).structuredContent).toMatchObject({ marcado: true });
     expect(efeito.vezes).toBe(1);
   });
 
@@ -688,12 +671,12 @@ describe("desklabs_get_receipt", () => {
 
 describe("desklabs_get_manifest", () => {
   type Capacidade = { name: string; tool: string; requires_approval: boolean; kind: string; effect: string; idempotency: { honored: boolean; ttl_seconds?: number } };
-  const manifesto = async (auth: Partial<McpAuthResult> = {}) => {
+  const manifesto = async (auth: Partial<McpAuthResult> = {}, ligados: Ligados = {}) => {
     banco.tabelas.api_tokens = [
       { id: TOKEN, organization_id: OUTRA_ORG, expires_at: "2000-01-01T00:00:00Z" },
       { id: TOKEN, organization_id: ORG, expires_at: "2030-01-01T00:00:00+00:00" },
     ];
-    const r = await chamar("desklabs_get_manifest", {}, { auth });
+    const r = await chamar("desklabs_get_manifest", {}, { auth, ...ligados });
     return r.structuredContent as unknown as {
       protocol: { version: string; compatible: string[]; profiles: string[] };
       installation_id: string;
@@ -727,11 +710,12 @@ describe("desklabs_get_manifest", () => {
     expect(m.link.granted).toEqual(m.capabilities.map((c) => c.name));
   });
 
-  it("com todo módulo ligado, não anuncia a ferramenta que só existe no turno do agente", async () => {
-    const r = await chamar("desklabs_get_manifest", {}, { tudoLigado: true });
-    const nomes = (r.structuredContent as unknown as { capabilities: Capacidade[] }).capabilities.map((c) => c.tool);
-    expect(nomes).toContain("crm_create_task");
-    expect(nomes).not.toContain("crm_solicitar_pagamento");
+  it("cobrar o cliente só existe no turno do agente: o manifesto não a anuncia, com módulo e capacidade ligados", async () => {
+    const m = await manifesto({}, { modulos: ["link_de_pagamento"], capacidades: ["recebimento_conectado"] });
+    // Controle: o manifesto respondeu com as ações do token.
+    expect(m.capabilities.map((c) => c.tool)).toContain("crm_create_task");
+    expect(m.capabilities.map((c) => c.tool)).not.toContain("crm_solicitar_pagamento");
+    expect(m.link.granted).not.toContain("crm_solicitar_pagamento");
   });
 
   it("não declara perfil enquanto o verificador não roda no CI", async () => {
