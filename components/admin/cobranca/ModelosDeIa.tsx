@@ -116,7 +116,7 @@ function ListaDeModelos({ titulo, explicacao, vazio, url, modelos, atuais, inclu
         })}
       </ul>
       <p className="text-xs text-muted-foreground">
-        {t("Preço de entrada e de saída por 1 milhão de tokens. O que já está em uso continua funcionando, e o modelo padrão de cada empresa vale sempre.")}
+        {t("Preço de entrada e de saída por 1 milhão de tokens. O modelo padrão do produto vale sempre. Quem já atendia com outro modelo segue até 01/02/2027, com aviso na Central.")}
       </p>
       <Button disabled={ocupado} onClick={() => void salvar()}>{t("Salvar modelos")}</Button>
     </Card>
