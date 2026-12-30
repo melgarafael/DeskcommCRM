@@ -1,8 +1,8 @@
 /**
  * OS NÚMEROS DA TABELA DE CAMPANHAS SEGUEM O IDIOMA DO PAINEL (#7313).
  *
- * Impressões, porcentagens e valores saíam sempre no formato brasileiro. A moeda
- * é outra pergunta: continua a da conta de anúncios, em qualquer idioma.
+ * Impressões e porcentagens saíam sempre no formato brasileiro. O dinheiro é
+ * outra pergunta (#7417): sai no formato da moeda da conta, em qualquer idioma.
  */
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -48,17 +48,24 @@ async function celulas(locale: string, moeda: string): Promise<string[]> {
 }
 
 describe("os números da tabela de campanhas seguem o idioma do painel", () => {
-  it("em inglês, usa o formato inglês e mantém a moeda da conta", async () => {
+  it("em inglês, usa o formato inglês e escreve o dinheiro no formato da moeda", async () => {
     const textos = await celulas("en", "BRL");
 
-    expect(textos).toEqual(expect.arrayContaining(["12,345", "R$4,321.50", "1.25%", "1.20"]));
+    expect(textos).toEqual(expect.arrayContaining(["12,345", "R$ 4.321,50", "1.25%", "1.20"]));
     expect(textos).toContain("—");
   });
 
-  it("em português, continua como antes, com a moeda da conta", async () => {
+  it("em português, escreve o dinheiro no formato da moeda da conta", async () => {
     const textos = await celulas("pt-BR", "USD");
 
-    expect(textos).toEqual(expect.arrayContaining(["12.345", "US$ 4.321,50", "1,25%", "1,20"]));
+    expect(textos).toEqual(expect.arrayContaining(["12.345", "$4,321.50", "1,25%", "1,20"]));
     expect(textos).toContain("—");
+  });
+
+  it("em espanhol, peso mexicano não sai no jeito da Espanha", async () => {
+    const textos = await celulas("es", "MXN");
+
+    expect(textos).toEqual(expect.arrayContaining(["12.345", "$4,321.50", "1,25%", "1,20"]));
+    expect(textos.join(" ")).not.toContain("MXN");
   });
 });
