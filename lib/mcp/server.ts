@@ -263,6 +263,7 @@ export function createMcpServer(
   for (const tool of ferramentas) {
     if (deModuloDesligado(tool.name, modulosLigados)) continue;
     if (deCapacidadeDesligada(tool.name, capacidadesLigadas)) continue;
+    if (catalogEntry(tool.name)?.apenasNoTurno) continue;
     // ESTRITO. O `z.object` que o SDK monta da forma crua DESCARTA a chave que
     // o esquema não declara, e a chamada seguia sem ela: medido, `crm_count_leads`
     // com `periodo` e `created_after` devolveu o histórico inteiro, sem erro, e o

@@ -252,6 +252,12 @@ export const ApiErrorCodes = {
   publicacao_requer_confirmacao: "publicacao_requer_confirmacao",
   // A chave não passou no teste do provedor (`details.motivo`).
   chave_recusada: "chave_recusada",
+  // Pagamentos na conversa (ADR-0009): a chave é de OUTRA conta (409, pede o nome
+  // da nova), a cobrança não pôde nascer (422, `details.motivo` diz por quê) e a
+  // cobrança que não dá mais para cancelar (409).
+  troca_de_conta_requer_confirmacao: "troca_de_conta_requer_confirmacao",
+  cobranca_recusada: "cobranca_recusada",
+  cobranca_nao_cancelavel: "cobranca_nao_cancelavel",
   // Sem https público o provedor não entrega os avisos de pagamento.
   url_publica_invalida: "url_publica_invalida",
   // Outro clique está gerando o link de pagamento desta empresa (reserva de 2 min).

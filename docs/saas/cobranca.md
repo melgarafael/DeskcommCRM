@@ -305,6 +305,11 @@ endereço, e quem se cadastra por ele nasce ligado a quem indicou.
   Teste grátis, atraso e cancelamento aparecem na lista com zero — a pessoa vê a indicação
   dela sem o sistema prometer o que não entrou. O padrão é **20% do preço do plano**; o valor
   é calculado em centavos e somado **por moeda** (real, dólar e euro não se misturam).
+- **Plano anual.** O valor mostrado é sempre o **do mês**, então a comissão do ano é dividida
+  por 12: um plano de R$ 1.200,00 por ano, a 20%, rende R$ 20,00 por mês enquanto a assinatura
+  estiver paga, e não R$ 240,00 todo mês. Cada parcela é arredondada no centavo, e a soma das doze
+  pode diferir da comissão do ano em até 6 centavos por assinatura. Se a assinatura é cancelada
+  antes do fim do ano, as parcelas param quando ela deixa de estar ativa.
 - **O pagamento da comissão fica fora do sistema.** O DeskcommCRM calcula o **a receber** de
   cada indicador (`relatorioDoIndicador`) e o mostra na tela da empresa-cliente, com as
   empresas que ela indicou, se a assinatura de cada uma está paga e a comissão — sem o dono

@@ -7,6 +7,7 @@ import { AcervoSearch } from "./AcervoSearch";
 import { LeadEnrichment } from "./LeadEnrichment";
 import { AnuncioDoContato, type AnuncioDeOrigem, type AnuncioMaisRecente } from "./AnuncioDoContato";
 import { UltimasComprasDoContato } from "@/components/contacts/UltimasCompras";
+import { CobrancasDoCliente } from "@/components/pagamentos/CobrancasDoCliente";
 import { HospedagemDoContato } from "./HospedagemDoContato";
 import type { ProspectEnrichment } from "@/lib/prospecting/schema";
 import type { PersonalizacaoProspeccao } from "@/lib/prospecting/personalizar";
@@ -1954,6 +1955,8 @@ export function CRMSidePanel({
     compras: contactId && !contact?.is_anonymized ? (
       <>
         <UltimasComprasDoContato contactId={contactId} />
+        {/* ponytail: as cobranças moram no bloco das compras; id próprio na lateral se alguém pedir para mover só uma. */}
+        <CobrancasDoCliente contactId={contactId} />
         <Separator />
       </>
     ) : null,

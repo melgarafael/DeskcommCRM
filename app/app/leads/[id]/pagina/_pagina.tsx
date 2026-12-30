@@ -125,14 +125,15 @@ export function PaginaDoNegocio({
 
       const fresquinho = await lerONegocio(negocio.id);
       const regua = fresquinho?.updated_at ?? negocio.updated_at;
-      const motivoAtual =
-        fresquinho && (fresquinho.status === "lost" || fresquinho.stage_id === stageId)
-          ? fresquinho.lost_reason
-          : null;
 
       // A etapa de PERDA pede o motivo ANTES de escrever, pela mesma decisão do
       // quadro (`decideMotivoDaPerda`) — e a janela é o MESMO diálogo.
-      if (!decideMotivoDaPerda({ etapaDeDestino: etapa, motivoAtual }).ok) {
+      const veredito = decideMotivoDaPerda({
+        etapaDeDestino: etapa,
+        motivoAtual: fresquinho?.lost_reason ?? null,
+        statusAtual: fresquinho?.status ?? null,
+      });
+      if (!veredito.ok) {
         setPerda({ leadId: negocio.id, stageId, expectedUpdatedAt: regua });
         return;
       }
