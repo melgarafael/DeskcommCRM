@@ -311,7 +311,7 @@ describe("POST /api/v1/vendas — a mesma tentativa não grava duas vezes", () =
     auth();
     const { admin } = montar();
     vi.mocked(comIdempotencia).mockImplementation(async (entrada) => {
-      const { resposta, status } = await entrada.executar();
+      const { resposta, status } = await entrada.executar(undefined as never);
       return { tipo: "executou", resposta, status } as never;
     });
 

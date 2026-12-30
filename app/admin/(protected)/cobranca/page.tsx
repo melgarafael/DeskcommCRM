@@ -19,6 +19,7 @@ import { lerClientesDaPagina } from "./_clientes-da-pagina";
 import { ClientesDaCobranca, type ClienteDaTela } from "./_clientes-da-cobranca";
 import { ABAS_DA_COBRANCA, type AbaDaCobranca } from "./_abas-lista";
 import { ConexaoDaCobranca } from "./_conexao";
+import { emailConfigurado } from "@/lib/email/roteador";
 import { IndicacoesDaCobranca } from "./_indicacoes";
 import { PlanosDaInstalacao, type PlanoDaTela } from "./_planos";
 import { ReguaDaCobranca } from "./_regua";
@@ -93,6 +94,7 @@ export default async function CobrancaPage({
       nomeDoPlano={nomeDoPlano}
       idioma={idioma}
       agora={agora}
+      emailDisponivel={await emailConfigurado().catch(() => false)}
     />
   );
 

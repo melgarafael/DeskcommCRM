@@ -19,6 +19,7 @@ import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
 import type { ApiSuccess } from "@/lib/api/wrappers";
+import { FRASES_DE_FALHA } from "@/lib/channels/frases-de-falha";
 import { formatCents, separadoresDaMoeda } from "@/lib/money";
 import { calcularMargem, formatarPontosBase } from "@/lib/propostas/margem";
 import type { ProposalStatus } from "@/lib/propostas/tipos";
@@ -797,7 +798,12 @@ export function ProposalEditorClient({
         </section>
       )}
 
-      {proposta.status === "rascunho" && proposta.ultima_falha_envio && (
+      {proposta.status === "rascunho" && proposta.ultima_falha_envio === FRASES_DE_FALHA.envio_incerto && (
+        <div className="rounded-lg border border-warning/40 bg-warning-bg p-3 text-sm text-warning-fg">
+          {t(FRASES_DE_FALHA.envio_incerto!)}
+        </div>
+      )}
+      {proposta.status === "rascunho" && proposta.ultima_falha_envio && proposta.ultima_falha_envio !== FRASES_DE_FALHA.envio_incerto && (
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
           {t("O último envio falhou")}: {proposta.ultima_falha_envio}
         </div>

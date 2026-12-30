@@ -70,7 +70,7 @@ vi.mock("@/lib/api/idempotency", async (importOriginal) => {
         if (anterior.hash !== hash) return { tipo: "conflito" };
         return { tipo: "replay", resposta: anterior.resposta, status: anterior.status };
       }
-      const { resposta, status } = await e.executar();
+      const { resposta, status } = await e.executar(undefined as never);
       recibos.set(id, { hash, resposta, status });
       return { tipo: "executou", resposta, status };
     }),

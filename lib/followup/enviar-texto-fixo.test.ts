@@ -26,6 +26,8 @@ vi.mock("@/lib/followup/engine", () => ({ createSupabaseAdminClient: () => ({}) 
 vi.mock("@/lib/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 
 import { enviarTextoFixoPendente } from "./enviar-texto-fixo";
+import { MOTIVO_DO_ENVIO_INCERTO } from "@/lib/agent-engine/edge/crm/send-ledger";
+import { CODIGO_DO_ENVIO_INCERTO } from "@/lib/channels/falha-de-envio";
 import { StaleServiceBoundaryError } from "@/lib/atendimento/fronteira";
 import { OrgNaoOperanteError } from "@/lib/organizacao/operante";
 import { CHANNEL_CAPABILITIES, PROVIDERS_DE_MENSAGEM } from "@/lib/channels/capabilities";
@@ -250,6 +252,14 @@ it.each(["queued","failed"])("%s não conta envio nem avança o fluxo",async sta
  decidir.mockResolvedValue({permite:true});sendMessageHandler.mockResolvedValueOnce({id:"msg-1",status});
  expect(await enviarTextoFixoPendente(admin())).toBe(0);
  expect(completeTurnForEnrollment).not.toHaveBeenCalled();expect(statusUpdates).toContain("pending");
+});
+
+it("sem confirmação do canal: o passo termina com o motivo, e o job não volta à fila", async () => {
+  decidir.mockResolvedValue({ permite: true });
+  sendMessageHandler.mockResolvedValueOnce({ id: "msg-1", status: "failed", error_code: CODIGO_DO_ENVIO_INCERTO } as never);
+  expect(await enviarTextoFixoPendente(admin())).toBe(0);
+  expect(completeTurnForEnrollment.mock.calls[0]).toContainEqual({ kind: "skipped", reason: MOTIVO_DO_ENVIO_INCERTO });
+  expect(statusUpdates).not.toContain("pending");
 });
 
 it("org suspensa entre o gate e o envio → job encerrado (done), sem reenvio nem avanço do fluxo", async () => {
