@@ -37144,7 +37144,17 @@ create policy campaign_recipients_select on public.campaign_recipients
 -- (#5422). A definição intermediária rodaria a cada update.
 
 revoke all on public.campaign_recipients from anon, authenticated;
-grant select on public.campaign_recipients to authenticated;
+-- A sessão lê só as colunas que as telas pedem, de manager para cima, o papel das rotas (migration
+-- 9834). Lista FECHADA: coluna nova que uma tela leia pela sessão precisa de `grant select (<coluna>)`.
+-- `channel_session_id` nasce mais abaixo e é liberada lá.
+grant select (id, organization_id, campaign_id, contact_id, conversation_id, status, eligibility_status,
+  exclusion_reason, last_error_code, last_error_detail, sent_at, delivered_at, read_at, replied_at,
+  opted_out_at, created_at) on public.campaign_recipients to authenticated;
+drop policy if exists papel_da_rota_select on public.campaign_recipients;
+create policy papel_da_rota_select on public.campaign_recipients
+  as restrictive for select to authenticated
+  using ((select public.fn_is_platform_admin())
+    or organization_id in (select o from public.fn_user_org_ids() o where public.fn_role_at_least(o, 'manager')));
 grant all on public.campaign_recipients to service_role;
 
 
@@ -37370,6 +37380,7 @@ create index if not exists idx_campaign_channel_sessions_campanha
 
 alter table public.campaign_recipients
   add column if not exists channel_session_id uuid;
+grant select (channel_session_id) on public.campaign_recipients to authenticated;
 
 do $$
 begin
@@ -88841,6 +88852,78 @@ grant execute on function public.fn_colegas_podem_mexer_na_agenda(uuid) to authe
 comment on function public.fn_colegas_podem_mexer_na_agenda(uuid) is
   'A opção "Atendentes podem mexer na agenda dos colegas" (#978) nesta organização, respondida POR CHAMADOR desde a #5304: ausente ou true = todos; false = ninguém; {"modo":"setores","setores":[ids]} = só quem está num dos setores. As policies de calendar_appointments e crm_tasks e os núcleos leem esta função. Nunca lança: para quem não é membro da organização devolve false (migration 9654).';
 
+-- ---- a agenda dos colegas considera todos os setores da pessoa (migration 9845, #6434) ----
+-- Espelho de supabase/migrations/20261230093924_9845_agenda_dos_colegas_todos_os_setores.sql.
+-- Recria as funções da 9650 e da 9654 (blocos acima): a decisão por setor é interseção com
+-- TODOS os setores de quem pede. Cria função: fica antes da VARREDURA anon.
+create or replace function public.fn_regra_dos_colegas_na_agenda(p_org uuid)
+returns jsonb language plpgsql stable security definer set search_path=public as $$
+declare v jsonb; v_setores_do_ator jsonb;
+begin
+ -- A organização do argumento é conferida contra a de quem chama (0149): sem
+ -- isto, um usuário do tenant A leria a regra do tenant B. Sessão de serviço
+ -- (auth.uid() nulo: rota interna, worker) segue passando.
+ if auth.uid() is not null and not public.fn_role_at_least(p_org,'viewer') then
+  raise exception 'caller_not_authorized_for_org' using errcode='42501';
+ end if;
+ select o.settings->'colegas_podem_mexer_na_agenda' into v
+   from public.organizations o where o.id = p_org;
+ -- TODOS os setores de quem pede, só os desta organização (#6434).
+ select coalesce(jsonb_agg(m.sector_id order by m.sector_id),'[]'::jsonb) into v_setores_do_ator
+   from public.attendant_sector_members m
+  where m.organization_id = p_org and m.user_id = auth.uid();
+ return jsonb_build_object(
+   'modo',
+   case
+     when v is null then 'todos'
+     when jsonb_typeof(v) = 'boolean' then case when v = 'false'::jsonb then 'ninguem' else 'todos' end
+     when jsonb_typeof(v) <> 'object' then 'todos'
+     when v->>'modo' in ('todos','ninguem','setores') then v->>'modo'
+     else 'todos'
+   end,
+   'setores',
+   case
+     when jsonb_typeof(v) = 'object' and v->>'modo' = 'setores' and jsonb_typeof(v->'setores') = 'array'
+       then v->'setores'
+     else '[]'::jsonb
+   end,
+   -- Compatibilidade: um setor só, sempre o mesmo. Quem decide usa a lista.
+   'setor', v_setores_do_ator->0,
+   'setores_do_ator', v_setores_do_ator
+ );
+end; $$;
+
+revoke all on function public.fn_regra_dos_colegas_na_agenda(uuid) from public,anon;
+grant execute on function public.fn_regra_dos_colegas_na_agenda(uuid) to authenticated,service_role;
+
+comment on function public.fn_regra_dos_colegas_na_agenda(uuid) is
+  'A regra de "Atendentes podem mexer na agenda dos colegas" (#978) com a terceira posição por SETOR (#5304): {modo: todos|ninguem|setores, setores: [uuid], setores_do_ator: [uuid] de quem pede nesta organização, setor: o primeiro deles, por compatibilidade}. Ausente ou lixo = todos; só o booleano false explícito desliga; {"modo":"setores"} exige que o chamador esteja em pelo menos um dos setores (#6434).';
+
+create or replace function public.fn_colegas_podem_mexer_na_agenda(p_org uuid)
+returns boolean language plpgsql stable security definer set search_path=public as $$
+declare v_regra jsonb; v_modo text;
+begin
+ -- Quem não é da organização não passa — e a resposta é `false`, nunca exceção:
+ -- esta função é avaliada dentro das policies de SELECT, e lançar ali derrubaria
+ -- a leitura inteira em vez de só esconder a linha (9654).
+ if auth.uid() is not null and not public.fn_role_at_least(p_org,'viewer') then
+  return false;
+ end if;
+ v_regra := public.fn_regra_dos_colegas_na_agenda(p_org);
+ v_modo := v_regra->>'modo';
+ if v_modo = 'todos' then return true; end if;
+ if v_modo <> 'setores' then return false; end if;
+ -- Basta UM setor da pessoa estar entre os escolhidos. Sem setor a lista é
+ -- vazia e a interseção também: fica como com a opção desligada.
+ return (v_regra->'setores') ?| array(select jsonb_array_elements_text(v_regra->'setores_do_ator'));
+end; $$;
+
+revoke all on function public.fn_colegas_podem_mexer_na_agenda(uuid) from public,anon;
+grant execute on function public.fn_colegas_podem_mexer_na_agenda(uuid) to authenticated,service_role;
+
+comment on function public.fn_colegas_podem_mexer_na_agenda(uuid) is
+  'A opção "Atendentes podem mexer na agenda dos colegas" (#978) nesta organização, respondida POR CHAMADOR desde a #5304: ausente ou true = todos; false = ninguém; {"modo":"setores","setores":[ids]} = quem está em pelo menos um dos setores, considerando todos os da pessoa (#6434). As policies de calendar_appointments e crm_tasks e os núcleos leem esta função. Nunca lança: para quem não é membro da organização devolve false (migration 9654).';
+
 -- ---- mensagem do Meet no tipo de agendamento (migration 9658) ----
 -- A entrega do link e a remarcação deixam de usar frase fixa no TypeScript.
 -- NULL = a frase de fábrica, o comportamento anterior; nenhum backfill.
@@ -113545,5 +113628,26 @@ begin
     'A cobrança que abriu esta inscrição (gatilho "cobrança enviada"). Paga, cancelada ou vencida, ela encerra só esta.';
 end
 $comentarios_do_lembrete$;
+
+notify pgrst, 'reload schema';
+
+-- ---- o registro de envio segue quem atende (migration 9834) ----
+-- Espelho de supabase/migrations/20261229140002_9834_leitura_de_campanha_e_do_registro_de_envio.sql.
+-- A parte de `campaign_recipients` está junto da criação da tabela.
+-- O registro de envio de um contato é lido por quem o atende: quem lê a organização inteira ou
+-- enxerga alguma conversa dele. Contato pessoal é só de quem o marcou. Restritiva: a policy de
+-- organização continua valendo.
+do $registro_de_envio$
+begin
+  drop policy if exists segue_o_atendimento_do_contato on public.before_send_traces;
+  create policy segue_o_atendimento_do_contato on public.before_send_traces
+    as restrictive for select to authenticated
+    using (contact_id not in (select public.fn_contatos_pessoais_de_outras_pessoas()) and (
+      organization_id in (select s.organization_id from public.fn_conversation_scope() s where s.org_wide_read)
+      or exists (select 1 from public.conversations c
+                  where c.contact_id = before_send_traces.contact_id
+                    and c.organization_id = before_send_traces.organization_id)));
+end
+$registro_de_envio$;
 
 notify pgrst, 'reload schema';

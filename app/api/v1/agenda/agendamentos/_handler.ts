@@ -47,7 +47,8 @@ import { aposVagaLiberada, fecharEncaixeConfirmado } from "@/lib/agenda/encaixe-
 import {
   liberaAgendaDosColegas,
   regraDosColegasNaAgenda,
-  setorDoAtorNaRegra,
+  regraTrazSetoresAgregados,
+  setoresDoAtorNaRegra,
 } from "@/lib/agenda/colegas-na-agenda";
 import { colide } from "@/lib/agenda/horarios-livres";
 import {
@@ -345,9 +346,10 @@ export interface CancelarInput {
  *              Administrador seguem mexendo em tudo.
  *   POR SETOR (#5304): quem está num dos setores escolhidos (Equipe →
  *              Atendimento) mexe na agenda de todos; quem está fora fica
- *              exatamente como em DESLIGADA. A comparação é feita no banco
- *              (`auth.uid()` → `attendant_sector_members`), e a rota lê a
- *              mesma resposta.
+ *              exatamente como em DESLIGADA. A comparação usa TODOS os setores
+ *              da pessoa (`auth.uid()` → `attendant_sector_members`), e a rota
+ *              agrega os mesmos vínculos quando a resposta do banco só traz um
+ *              deles (#6434).
  *
  * ─── A MESMA REGRA ESTÁ NO BANCO, E DE PROPÓSITO ──────────────────────────
  *
@@ -381,17 +383,52 @@ export interface CancelarInput {
  */
 async function colegasPodemMexerNaAgenda(supabase: SB, ctx: HandlerCtx): Promise<boolean> {
   // A REGRA INTEIRA, e não só o booleano: desde a #5304 a opção tem uma terceira
-  // posição (setores), e a resposta vale por CHAMADOR — `setor` é o setor de
-  // quem pede, resolvido no banco por `auth.uid()`. Deixar a comparação de setor
-  // só na tela faria a rota aceitar quem o banco recusa; ler o booleano
-  // pré-mastigado esconderia o modo escolhido de quem precisa explicá-lo.
+  // posição (setores), e a resposta vale por CHAMADOR — o setor de quem pede é
+  // resolvido no banco por `auth.uid()`. Deixar a comparação de setor só na
+  // tela faria a rota aceitar quem o banco recusa; ler o booleano pré-mastigado
+  // esconderia o modo escolhido de quem precisa explicá-lo.
   const { data, error } = await supabase.rpc("fn_regra_dos_colegas_na_agenda", {
     p_org: ctx.organization_id,
   });
   if (error) throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);
   // Corpo ausente ou estranho é LIGADO — o padrão, a mesma régua do banco e de
   // `colegasPodemMexerNaAgendaLigado` (lib/schemas/settings.ts).
-  return liberaAgendaDosColegas(regraDosColegasNaAgenda(data), setorDoAtorNaRegra(data));
+  const regra = regraDosColegasNaAgenda(data);
+  if (regra.modo !== "setores") return liberaAgendaDosColegas(regra, null);
+  // O banco novo devolve `setores_do_ator` (array). Enquanto a resposta traz só
+  // o escalar `setor` — que é UMA linha qualquer da tabela —, a rota lê o
+  // conjunto pela tabela de vínculos: a permissão não pode mudar com a ordem
+  // das linhas devolvidas (#6434).
+  const setores = regraTrazSetoresAgregados(data)
+    ? setoresDoAtorNaRegra(data)
+    : await setoresDoAtorNaOrganizacao(supabase, ctx);
+  return liberaAgendaDosColegas(regra, setores);
+}
+
+/**
+ * TODOS os setores de quem pede — a leitura que o escalar `setor` não faz.
+ *
+ * Desde a migration 9062 a PK de `attendant_sector_members` é
+ * `(organization_id, user_id, sector_id)`: a pessoa pode estar em N setores, e
+ * decidir pela primeira linha que o banco devolver (#6434) faz a permissão
+ * oscilar com a ordem do plano. Aqui a lista é o CONJUNTO inteiro, sem depender
+ * de ordem nenhuma; a decisão de interseção fica na régua pura.
+ */
+async function setoresDoAtorNaOrganizacao(
+  supabase: SB,
+  ctx: HandlerCtx,
+): Promise<string[]> {
+  if (ctx.actor.type !== "user") return [];
+  const { data, error } = await supabase
+    .from("attendant_sector_members")
+    .select("sector_id")
+    .eq("organization_id", ctx.organization_id)
+    .eq("user_id", ctx.actor.id);
+  if (error) throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);
+  const ids = ((data ?? []) as Array<{ sector_id?: unknown }>)
+    .map((linha) => (typeof linha.sector_id === "string" ? linha.sector_id.trim() : ""))
+    .filter((sectorId) => sectorId.length > 0);
+  return [...new Set(ids)].sort();
 }
 
 /** A recusa de mexer na agenda alheia com a opção desligada — uma frase só. */
