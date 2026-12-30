@@ -12,7 +12,9 @@ import type * as ObsLogger from "@/lib/agent-engine/obs/logger";
  * já tem a resposta, ou é avisado e uma pessoa assume.
  *
  * Harness de `parada-apos-envio-final.test.ts`. Cada chamada do laço custa 30
- * centavos (100 mil tokens de entrada no modelo da versão), e o limite é 50.
+ * centavos (100 mil tokens de entrada no modelo da versão), e o limite é o padrão
+ * do banco, 50. A versão publicada é imutável: o caso "dentro do limite" barateia
+ * a chamada em vez de subir o limite.
  */
 
 const container = process.env.TEST_DB_CONTAINER;
@@ -60,12 +62,12 @@ const texto = (t: string, entrada = 100_000) => ({
   usage: uso(entrada),
   warnings: [],
 });
-const chamar = (toolName: string, input: Record<string, unknown>) => ({
+const chamar = (toolName: string, input: Record<string, unknown>, entrada = 100_000) => ({
   content: [
     { type: "tool-call" as const, toolCallId: `c-${crypto.randomUUID()}`, toolName, input: JSON.stringify(input) },
   ],
   finishReason: { unified: "tool-calls" as const, raw: undefined },
-  usage: uso(100_000),
+  usage: uso(entrada),
   warnings: [],
 });
 type Resposta = ReturnType<typeof texto> | ReturnType<typeof chamar>;
@@ -82,8 +84,7 @@ function modelo(roteiro: Resposta[]) {
   };
 }
 
-async function turno(roteiro: Resposta[], limiteCents: number): Promise<{ jobId: string; erro: Error | null }> {
-  await pool.query("update ai_agent_versions set cost_budget_cents = $1 where id = $2", [limiteCents, VERSION]);
+async function turno(roteiro: Resposta[]): Promise<{ jobId: string; erro: Error | null }> {
   const msgId = crypto.randomUUID();
   await pool.query(
     `insert into messages (id, organization_id, conversation_id, channel_session_id, contact_id,
@@ -238,11 +239,11 @@ async function estado(jobId: string) {
   return { comPessoa: contato.rows[0]?.force_human, central: central.rows, traco: traco.rows };
 }
 
-const CONSULTA = () => chamar("read_lead_note", { slug: "nao-existe" });
+const CONSULTA = (entrada?: number) => chamar("read_lead_note", { slug: "nao-existe" }, entrada);
 
 describe("custo máximo por atendimento, no turno que atende o cliente", () => {
   it("chega ao limite sem ter respondido: para, avisa o cliente e passa para uma pessoa", async () => {
-    const { jobId, erro } = await turno([CONSULTA(), CONSULTA(), CONSULTA(), CONSULTA()], 50);
+    const { jobId, erro } = await turno([CONSULTA(), CONSULTA(), CONSULTA(), CONSULTA()]);
 
     expect(chamadasComFerramentas, "o laço passou do limite").toBe(2);
     expect((erro as { terminal?: boolean } | null)?.terminal, "a fila não pode repetir o gasto").toBe(true);
@@ -263,7 +264,6 @@ describe("custo máximo por atendimento, no turno que atende o cliente", () => {
         chamar("save_lead_note", {}),
         CONSULTA(),
       ],
-      50,
     );
 
     expect(erro).toBeNull();
@@ -278,11 +278,10 @@ describe("custo máximo por atendimento, no turno que atende o cliente", () => {
   it("dentro do limite, nada muda", async () => {
     const { jobId, erro } = await turno(
       [
-        CONSULTA(),
-        chamar("send_message", { body: "Funcionamos de segunda a sexta, das 9h às 18h." }),
-        texto("fim"),
+        CONSULTA(10_000),
+        chamar("send_message", { body: "Funcionamos de segunda a sexta, das 9h às 18h." }, 10_000),
+        texto("fim", 10_000),
       ],
-      1000,
     );
 
     expect(erro).toBeNull();
