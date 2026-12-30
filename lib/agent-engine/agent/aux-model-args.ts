@@ -43,13 +43,15 @@ export interface AgenteParaAux {
 export interface AuxModelArgs {
   model?: string;
   llmOverride?: LlmResolveOverride;
+  /** `model` veio do knob de ambiente: a régua do plano não cobra escolha de quem opera a instalação. */
+  modeloDoAmbiente?: true;
 }
 
 export function auxModelArgs(
   configuredModel: string | undefined,
   agente: AgenteParaAux | null,
 ): AuxModelArgs {
-  if (configuredModel !== undefined) return { model: configuredModel };
+  if (configuredModel !== undefined) return { model: configuredModel, modeloDoAmbiente: true };
   const agentModel = agente?.model;
   if (agentModel === undefined) return {};
   return {

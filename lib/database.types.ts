@@ -16563,12 +16563,20 @@ export type Database = {
         Returns: Json;
       };
       fn_agencia_pode_gerir: { Args: { p_agencia: string }; Returns: boolean };
+      fn_agenda_com_recibo: {
+        Args: { p_args: Json; p_efeito: string; p_org: string; p_recibo: Json };
+        Returns: Json;
+      };
       fn_agenda_conexoes_google_do_dono: {
         Args: { p_org: string; p_owner: string };
         Returns: {
           last_sync_at: string;
           status: string;
         }[];
+      };
+      fn_agenda_grava_recibo: {
+        Args: { p_corpo: Json; p_org: string; p_recibo: Json };
+        Returns: undefined;
       };
       fn_agenda_minutes: {
         Args: { p_default: number; p_key: string; p_settings: Json };

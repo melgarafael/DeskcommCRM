@@ -51,7 +51,8 @@ describe("canal dormente", () => {
 
   it("o ícone (e a gaveta, que mora nele) só é montado atrás da mesma resposta", () => {
     const topo = fonte("components/shell/TopBar.tsx");
-    expect(topo).toContain("export function TopBar({ recados = false }");
+    // A propriedade é o padrão desligado, não quantas outras o cabeçalho recebe.
+    expect(topo).toMatch(/export function TopBar\(\{\s*recados = false[,\s}]/);
     expect(topo.match(/<RecadosNoCabecalho\b/g)).toHaveLength(1);
     expect(topo).toContain("{recados && <RecadosNoCabecalho />}");
     expect(fonte("app/app/_components/AppShell.tsx")).toContain("recados = false");

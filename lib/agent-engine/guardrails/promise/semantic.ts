@@ -387,6 +387,7 @@ type ArgsDaClassificacao = {
   candidate: string;
   model?: string;
   llmOverride?: LlmResolveOverride;
+  modeloDoAmbiente?: true;
   /** Somente evidências recolhidas das consultas reais do servidor neste turno. */
   commercialEvidence?: readonly EvidenciaComercial[];
   /** Conversa curada pelo servidor, nunca autorização comercial. */
@@ -555,6 +556,7 @@ async function classificarPromisePeloModelo(
       temperature: 0,
       ...(args.model !== undefined ? { model: args.model } : {}),
       ...(args.llmOverride !== undefined ? { llmOverride: args.llmOverride } : {}),
+      ...(args.modeloDoAmbiente ? { modeloDoAmbiente: true as const } : {}),
       ...pedidoDaRevisao({
         candidate: args.candidate,
         commercialEvidence: args.commercialEvidence,

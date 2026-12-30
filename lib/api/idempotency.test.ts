@@ -134,13 +134,12 @@ function duble(opcoes: OpcoesDoDuble = {}) {
         const alvos = aplicar();
         return { data: alvos[0] ? { id: alvos[0].id } : null, error: null };
       },
-      // Sem `.select()`, o PostgREST devolve `{ data: null }` — é o que a
-      // gravação do recibo terminal recebe, e ela não olha o retorno.
+      // As linhas alteradas: vazio é a reserva que já não é desta tentativa.
       then: (aoResolver?: ((v: unknown) => unknown) | null) => {
         atualizacoes.push({ patch, filtros: [...filtros] });
         eventos.push("recibo");
-        aplicar();
-        return Promise.resolve({ data: null, error: null }).then(aoResolver ?? ((v) => v));
+        const alvos = aplicar();
+        return Promise.resolve({ data: alvos.map((l) => ({ id: l.id })), error: null }).then(aoResolver ?? ((v) => v));
       },
     };
     return builder;
@@ -193,6 +192,7 @@ function duble(opcoes: OpcoesDoDuble = {}) {
           ? { select: () => selecao(), insert: (l: Linha) => insercao(l), update: (p: Linha) => gravacao(p) }
           : {},
     },
+    linhas,
     inseridos,
     atualizacoes,
     eventos,
@@ -282,6 +282,8 @@ describe("comIdempotencia", () => {
       ["key", CHAVE],
       ["endpoint", ENDPOINT],
       ["request_hash", hashDaColuna(hashDoCorpoPadrao)],
+      // O bilhete: só a reserva DESTA tentativa.
+      ["expires_at", RESERVA_VIVA],
     ]);
   });
 
@@ -458,6 +460,8 @@ describe("comIdempotencia", () => {
       ["key", CHAVE],
       ["endpoint", ENDPOINT],
       ["request_hash", hashDaColuna(hashDoCorpoPadrao)],
+      // O bilhete: só a reserva DESTA tentativa.
+      ["expires_at", RESERVA_VIVA],
     ]);
 
     const executar = vi.fn(async () => ({ resposta: { id: "t1" }, status: 201 }));
@@ -465,6 +469,34 @@ describe("comIdempotencia", () => {
 
     expect(retentativa).toEqual({ tipo: "executou", resposta: { id: "t1" }, status: 201 });
     expect(executar).toHaveBeenCalledTimes(1);
+  });
+
+  it("(13) a tentativa que passou da janela não escreve por cima da que assumiu a chave", async () => {
+    const d = duble();
+    const daOutra = { status_code: 201, response_body: { id: "da-outra" }, expires_at: RECIBO_VALIDO };
+    const assumir = () => {
+      Object.assign(d.linhas[0]!, daOutra);
+    };
+    await comIdempotencia(entrada(d, async () => { assumir(); return { resposta: { id: "atrasada" }, status: 201 }; }));
+    expect(d.linhas[0]).toMatchObject(daOutra);
+  });
+
+  it("(14) `exigeReserva`: sem reserva gravada, o efeito não roda", async () => {
+    const d = duble({ erroNoInsert: { code: "08006" } });
+    const executar = vi.fn(async () => ({ resposta: { id: "t1" }, status: 201 }));
+    await expect(comIdempotencia({ ...entrada(d, executar), exigeReserva: true })).rejects.toThrow("reserva_da_chave_falhou");
+    expect(executar).not.toHaveBeenCalled();
+  });
+
+  it("(15) `exigeReserva`: quem falhou depois de perder a chave recebe o recibo da que assumiu", async () => {
+    const d = duble();
+    const executar = async () => {
+      Object.assign(d.linhas[0]!, { status_code: 201, response_body: { id: "da-outra" }, expires_at: RECIBO_VALIDO });
+      throw new Error("horário ocupado");
+    };
+    expect(await comIdempotencia({ ...entrada(d, executar), exigeReserva: true })).toEqual({
+      tipo: "replay", resposta: { id: "da-outra" }, status: 201,
+    });
   });
 });
 

@@ -1,0 +1,6 @@
+---
+impacto: capacidade_nova
+secao: alterado
+titulo: O modelo de IA fora do plano só roda com a chave da própria empresa, também na hora de responder
+---
+Quando o dono da instalação define quais modelos de IA o plano inclui, um modelo fora do plano só roda com a chave da própria empresa. Até aqui isso era conferido quando a empresa escolhia o modelo. Agora também vale a cada resposta da IA. Se o modelo não estiver incluído e a chave da empresa não puder ser usada, a IA não responde com ele: a conversa vai para a equipe e um aviso na Central diz o que fazer (escolher um modelo incluído, cadastrar e validar a chave da empresa ou pedir ao dono da instalação que libere o modelo no plano dela). Quem já atendia com um modelo fora do plano continua atendendo até 01/02/2027, com aviso na Central desde já. O modelo padrão do produto continua valendo; um modelo do molde de IA que não esteja no plano precisa ser incluído no plano ou nos extras da empresa. Os modelos que o produto ou o dono da instalação escolhem (pontos fixos, modelos definidos no ambiente da instalação) não mudam. O modelo do roteador de intenção segue a mesma regra, ao salvar e ao responder. Ao salvar em Provedores, uma chave desativada ou não validada é recusada. Sem efeito em instalações sem a cobrança ligada, em empresas isentas e em planos sem lista de modelos.
