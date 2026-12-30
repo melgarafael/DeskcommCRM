@@ -45,7 +45,7 @@ beforeEach(async () => {
     ],
     edges: [{ id: "t1-e1", source: "t1", target: "e1", priority: 0, condition: { type: "always" } }],
   };
-  const versao = (await pool.query(`insert into followup_flow_versions (organization_id, pointer_id, version_number, graph) values ($1, $2, 1, $3) returning id`, [org, fluxo, JSON.stringify(grafo)])).rows[0].id;
+  const versao = (await pool.query(`insert into followup_flow_versions (organization_id, graph) values ($1, $2) returning id`, [org, JSON.stringify(grafo)])).rows[0].id;
   await pool.query(`update followup_flow_pointers set active_version_id = $2, status = 'active' where id = $1`, [fluxo, versao]);
 });
 
