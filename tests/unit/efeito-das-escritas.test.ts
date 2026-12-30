@@ -234,8 +234,9 @@ describe("a fiação do predicado (quem responde × quem pergunta)", () => {
     // O que esta linha protege é o coletor único nos DOIS modos; por isso ela
     // passou a nomear o campo novo (em vez de virar um `.*` que aceitaria
     // qualquer coisa) e a exigir que o alvo venha do carregador do turno.
+    // #4093: idem para `entregarCobranca`, que a prévia nunca executa e só o turno de resposta recebe.
     expect(fonte).toMatch(
-      /preview\s*\?\s*\{ readOnly: true, efeitos: efeitosDoTurno, nativasDoTurno, camposDaFicha \}\s*:\s*\{ readOnly: false, efeitos: efeitosDoTurno, nativasDoTurno, camposDaFicha \}/,
+      /preview\s*\?\s*\{ readOnly: true, efeitos: efeitosDoTurno, nativasDoTurno, camposDaFicha, entregarCobranca: async \(\) => false \}\s*:\s*\{ readOnly: false, efeitos: efeitosDoTurno, nativasDoTurno, camposDaFicha, \.\.\.\(eTurnoDeResposta\(liveJob\(\)\) \? \{ entregarCobranca \} : \{\}\) \}/,
     );
     expect(fonte).toMatch(/const camposDaFicha = await carregarCamposDaFichaDoTurno\(/);
     // o before-send recebe a leitura do MESMO coletor

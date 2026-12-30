@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const { estado, salvarMock, invalidar, definirDados } = vi.hoisted(() => ({
@@ -111,6 +111,36 @@ describe("PainelDeFontes", () => {
       source_mode: "list",
       sources: [{ schema: "public", tabela: "pedidos", colunas: ["id", "telefone", "total"], descricao: "" }],
     });
+  });
+
+  it("keeps description edits made while a source list is saving", async () => {
+    const fonte = { schema: "public", tabela: "pedidos", colunas: ["id"], descricao: "Pedidos" };
+    const primeira = { source_mode: "list", sources: [{ ...fonte, descricao: "Pedidos ativos" }] };
+    const segunda = { source_mode: "list", sources: [{ ...fonte, descricao: "Pedidos ativos e entregues" }] };
+    const resposta = Promise.withResolvers<typeof primeira>();
+    preparar({ fontes: [fonte] });
+    salvarMock.mockReturnValueOnce(resposta.promise).mockResolvedValueOnce(segunda);
+    definirDados.mockImplementation((_key, data) => {
+      estado.salvas.data = data;
+    });
+    montar();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Detalhes" }));
+    const descricao = screen.getByPlaceholderText("Ex.: pedidos dos clientes, com status e valor");
+    fireEvent.change(descricao, { target: { value: primeira.sources[0]!.descricao } });
+    await user.click(screen.getByRole("button", { name: "Salvar" }));
+    expect(screen.getByRole("button", { name: "Salvando…" })).toBeDisabled();
+    fireEvent.change(descricao, { target: { value: segunda.sources[0]!.descricao } });
+
+    await act(async () => resposta.resolve(primeira));
+    expect(descricao).toHaveValue("Pedidos ativos e entregues");
+    expect(screen.getByText("Alterações não salvas")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Salvar" }));
+
+    expect(salvarMock.mock.calls).toEqual([["conn-1", primeira], ["conn-1", segunda]]);
+    expect(screen.getByRole("button", { name: "Salvar" })).toBeDisabled();
+    expect(screen.queryByText("Alterações não salvas")).not.toBeInTheDocument();
   });
 
   it("4. a coluna do cliente fica marcada e travada", async () => {

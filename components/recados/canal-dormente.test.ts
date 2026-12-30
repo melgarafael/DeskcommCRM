@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import type * as Chaves from "@/lib/recados/chaves";
 import { canalAtivo } from "@/lib/recados/chaves";
 import { recadosNoCabecalho } from "@/lib/recados/painel";
 
@@ -14,13 +15,21 @@ import {
   URL_DO_VIDEO_DA_APRESENTACAO,
 } from "./regras";
 
+// O produto oficial traz as chaves do mantenedor. "Sem chave" é a lista embutida
+// esvaziada (um fork que não quer canal nenhum), e é esse caminho que este arquivo prende.
+vi.mock("@/lib/recados/chaves", async (original) => ({
+  ...(await original<typeof Chaves>()),
+  chavesEmVigor: () => [],
+  canalAtivo: () => false,
+}));
+
 const fonte = (caminho: string) => readFileSync(join(__dirname, "..", "..", caminho), "utf8");
 const DONO = { is_platform_admin: true, platform_admin_scope: "full", support: null } as const;
 
 /**
- * O CANAL DORME ATÉ EXISTIR UMA CHAVE PÚBLICA.
+ * SEM CHAVE PÚBLICA, O CANAL NÃO EXISTE.
  *
- * Sem chave embutida, ninguém vê recados — nem o dono da instalação. E "não vê"
+ * Com a lista embutida vazia, ninguém vê recados — nem o dono da instalação. E "não vê"
  * quer dizer NADA montado: nem ícone, nem faixa, nem pedido às rotas. Este
  * arquivo prende o caminho inteiro: o servidor responde `false`, e os dois
  * pontos de montagem só existem atrás desse `false`. (Que o cabeçalho sem a

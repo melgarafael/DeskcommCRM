@@ -32,6 +32,7 @@ import { EtapaNoDossie } from "./EtapaNoDossie";
 import { BarraDeEtapas } from "./BarraDeEtapas";
 import { diasNaEtapa, type EtapaDaBarra } from "@/lib/kanban/barra-de-etapas";
 import { SecaoDoDossie, useSecoesRecolhidas } from "./SecaoDoDossie";
+import { CobrancasDoCliente } from "@/components/pagamentos/CobrancasDoCliente";
 import { VendasDoNegocio } from "@/components/vendas/VendasDoNegocio";
 import { resolveLeadOwner } from "@/lib/kanban/owner";
 import type { AtalhoDoCard } from "@/lib/leads/atalhos-do-card";
@@ -547,6 +548,7 @@ export function LeadDossier({
         moeda={(lead.currency ?? activeOrg?.currency ?? MOEDA_PADRAO).toUpperCase()}
         somenteLeitura={!podeEditarTarefas}
       />
+      <CobrancasDoCliente leadId={lead.id} />
     </SecaoDoDossie>
   );
 

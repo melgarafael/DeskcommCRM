@@ -1,4 +1,7 @@
+import { lerCobranca } from "@/lib/pagamentos/cobranca";
+import { EVENTO_DA_SITUACAO } from "@/lib/pagamentos/vocabulario";
 import type { VariaveisDoModelo } from "@/lib/channels/meta/variaveis-do-fluxo";
+import { pagamentoDoContato } from "@/lib/pagamentos/variaveis";
 import type { EnviarComo } from "@/lib/messaging/media/enviar-como";
 import { normalizarNota, type FaixaDaNota } from "@/lib/leads/score-writer";
 import type { JobClaim } from "@/lib/agent-engine/queue/claim";
@@ -190,6 +193,8 @@ export interface AdminClient {
    * nada a segura. Só fluxo de silêncio — ver `retorno-segura-o-fluxo.ts`.
    */
   retornoQueSeguraOFluxo?(enrollment: EnrollmentRow): Promise<string | null>;
+  /** O evento que encerrou a cobrança desta inscrição, ou `null` enquanto ela está em aberto. */
+  cobrancaEncerrada?(enrollment: EnrollmentRow): Promise<string | null>;
   /**
    * O turno de envio desta inscrição, neste nó, que ainda está `pending` na fila;
    * `null` quando não há (#7201). Opcional como os demais: sem ele o motor conta
@@ -1073,6 +1078,29 @@ async function processEnrollment(
   inboundBodyOverride?: string,
 ): Promise<void> {
   const { db, clock } = deps;
+  // A cobrança manda antes de tudo: o evento do pagamento pode ter se perdido
+  // (empresa suspensa) ou ainda estar na fila, e ninguém é cobrado do que já pagou.
+  const encerrou = enrollment.recebimento_id ? await db.cobrancaEncerrada?.(enrollment) : null;
+  if (encerrou) {
+    const agora = clock().toISOString();
+    await db.updateEnrollment(enrollment.id, enrollment.organization_id, {
+      status: "cancelled",
+      outcome: encerrou === "pagamento.pago" ? "converted" : null,
+      cancel_reason: encerrou.replace(".", "_"),
+      next_eval_at: null,
+      claimed_until: null,
+      completed_at: agora,
+    });
+    await db.insertEnrollmentEvent({
+      organization_id: enrollment.organization_id,
+      enrollment_id: enrollment.id,
+      node_id: enrollment.current_node_id,
+      event_type: "cancelled_by_payment",
+      payload: { recebimento_id: enrollment.recebimento_id, motivo: encerrou },
+      idempotency_key: `cobranca-encerrada:${enrollment.id}`,
+    });
+    return;
+  }
   // O despertar do `dormente` não é um efeito (nada é enviado aqui): a guarda
   // de agenda (`fn_appointment_enrollment_current`, que só aceita
   // `active`/`waiting_reply`) vetaria TODA inscrição dormente na hora do
@@ -1568,6 +1596,10 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
         boundary: enrollment.service_boundary ?? null,
       });
     },
+    async cobrancaEncerrada(enrollment) {
+      const c = await lerCobranca(admin, enrollment.organization_id, enrollment.recebimento_id!);
+      return (c && EVENTO_DA_SITUACAO[c.status]) ?? null;
+    },
     async retornoQueSeguraOFluxo(enrollment) {
       const quando = await quandoDoRetornoVivo(admin, enrollment.organization_id, enrollment.contact_id);
       if (quando === null) return null;
@@ -1746,6 +1778,8 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
       const contexto: Record<string, unknown> = {};
       if (contact) contexto.contact = contact;
       if (lead) contexto.lead = lead;
+      const pagamento = await pagamentoDoContato(admin, orgId, contactId);
+      if (pagamento) contexto.pagamento = pagamento;
       return contexto;
     },
     async loadLastInboundBody(orgId, contactId, conversationId, naoAntesDe) {

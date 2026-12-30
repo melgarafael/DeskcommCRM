@@ -226,7 +226,8 @@ export function PainelDeFontes({ connectionId, canWrite, colunaDoCliente, aberto
     try {
       const resposta = await salvarFontes(connectionId, { source_mode: atual.modo, sources: atual.fontes });
       qc.setQueryData(fontesQueryKey(connectionId), resposta);
-      setAlteracoes(null);
+      // Clear the submitted draft after saving. Keep edits made while the request was pending.
+      setAlteracoes((rascunho) => (rascunho === atual ? null : rascunho));
       toast.success(t("Lista salva. O assistente já usa a nova lista."));
       await Promise.all([
         qc.invalidateQueries({ queryKey: conexoesExternasQueryKey }),
