@@ -59,6 +59,10 @@ export const ERRO_DO_ENVIO_INCERTO = {
     'neste turno: encerre o turno agora. A equipe foi avisada e vai conferir a conversa.',
 } as const;
 
+/** O que o modelo lê quando o envio terminou sem poder ser repetido. */
+export const erroDoEnvioEncerrado = (envio: { incerto?: true }) =>
+  envio.incerto ? ERRO_DO_ENVIO_INCERTO : ERRO_DA_FALHA_PERMANENTE;
+
 /** Título FIXO: é parte da chave do dedupe (`kind_ref_e_titulo`) — mudar o texto reabre avisos. */
 export const TITULO_DO_AVISO_DE_FALHA_PERMANENTE =
   'A IA não conseguiu responder: o canal recusou a mensagem';

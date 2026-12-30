@@ -447,6 +447,29 @@ describe("o canal tem a mensagem, marcada com ERRO", () => {
   });
 });
 
+describe("a varredura não toca a mensagem que tem quem a mande", () => {
+  // Os motivos que o handler grava quando a linha espera por alguém: o vigia, o reenvio do canal que
+  // pediu calma, a credencial que falta e o replay da agenda. Mais o envio que ainda está em voo.
+  it.each([
+    [{ queued_reason: "channel_session_not_working" }],
+    [{ queued_reason: "waha_not_configured" }],
+    [{ queued_reason: "zernio_throttled" }],
+    [{ adiado_sem_envio: true }],
+  ])("%j segue na fila depois do prazo", async (motivo) => {
+    const texto = `na fila ${JSON.stringify(motivo)}`;
+    await linhaNaFila(texto, motivo);
+    await varredura();
+    expect(await linha(texto)).toMatchObject([{ status: "queued", error_code: null }]);
+  });
+
+  it("sem motivo, mas dentro do prazo do envio em voo: também não", async () => {
+    const texto = "ainda em voo";
+    await linhaNaFila(texto);
+    await recoverStuckMessages(banco, new Date(Date.now() + 9 * 60_000), "req-cron");
+    expect(await linha(texto)).toMatchObject([{ status: "queued", error_code: null }]);
+  });
+});
+
 describe("a varredura diz só o que sabe", () => {
   it("o id do canal já está em outra linha: encerra como enviada, sem o id", async () => {
     const texto = "nota fiscal em anexo (id repetido)";

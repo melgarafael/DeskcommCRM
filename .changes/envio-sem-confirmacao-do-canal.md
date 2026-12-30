@@ -1,5 +1,5 @@
 ---
-impacto: nada_mudou
+impacto: capacidade_nova
 secao: corrigido
 titulo: Mensagem sem confirmação do canal não é mais enviada em dobro
 ---
@@ -10,6 +10,6 @@ Agora o CRM primeiro tenta confirmar com o canal se a mensagem saiu. Se não hou
 
 Propostas e cobranças também passam a avisar quando o envio ficou sem confirmação, em vez de dizer que falhou.
 
-Para quem usa a API ou o conector MCP: a resposta desse caso traz `resultado_incerto: true`, e repetir o pedido com a mesma chave de idempotência não gera um segundo envio.
+Para quem usa a API, o conector MCP ou os webhooks: se a sua integração lê o resultado de um envio, ela vai passar a ver também o campo `resultado_incerto: true` e os valores `envio_incerto` e `atendimento_mudou` em `error_code`. Se ela lê `status`, uma mensagem que ficava parada em `queued` sem motivo passa a `failed` depois de 10 minutos, com o evento `message.failed`. Outros valores podem aparecer no futuro. Repetir o pedido com a mesma chave de idempotência não gera um segundo envio.
 
 Você não precisa fazer nada.

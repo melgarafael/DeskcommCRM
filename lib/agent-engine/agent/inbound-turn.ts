@@ -406,8 +406,7 @@ import { JobSettledError } from './job-settled-error';
 import {
   avisarEquipeDaFalhaPermanenteDeEnvio,
   desfechoDosEnvios,
-  ERRO_DA_FALHA_PERMANENTE,
-  ERRO_DO_ENVIO_INCERTO,
+  erroDoEnvioEncerrado,
 } from './falha-permanente-de-envio';
 import {
   desfechoSemCandidato,
@@ -4982,7 +4981,7 @@ async function executarTurnoDoAgente(
   // O canal recusou um envio DESTE turno em definitivo (`falha-permanente-de-envio.ts`).
   // Daqui em diante nada mais sai neste turno: cada nova tentativa seria outro
   // balão vermelho na conversa, com o mesmo destino.
-  let falhaPermanenteNoTurno = false;
+  let envioEncerrado: ReturnType<typeof erroDoEnvioEncerrado> | null = null;
   // Citações acumuladas por buscas de conhecimento DESTE turno — anexadas à
   // próxima outbound enviada (shape de lib/ai/citations/types, que a UI já lê).
   let pendingCitations: ReturnType<typeof citationsFromHits> = [];
@@ -5299,7 +5298,7 @@ async function executarTurnoDoAgente(
       ...AGENT_TOOL_DEFS.send_template,
       execute: async ({ template_name, language, values }) => {
         tentativasDeEnvio += 1;
-        if (falhaPermanenteNoTurno) return { ok: false, error: ERRO_DA_FALHA_PERMANENTE };
+        if (envioEncerrado) return { ok: false, error: envioEncerrado };
         if (turnoDescartado) return erroDoTurnoDescartado();
         // #6124: mesma guarda de resposta obsoleta do `send_message` — se o cliente
         // escreveu de novo enquanto o modelo pensava (e ainda nada saiu neste turno),
@@ -5488,8 +5487,8 @@ async function executarTurnoDoAgente(
           return ERRO_PESSOA_ASSUMIU;
         }
         if (outcome.kind === 'failed' && outcome.permanente === true) {
-          falhaPermanenteNoTurno = true;
-          return { ok: false, error: outcome.incerto ? ERRO_DO_ENVIO_INCERTO : ERRO_DA_FALHA_PERMANENTE };
+          envioEncerrado = erroDoEnvioEncerrado(outcome);
+          return { ok: false, error: envioEncerrado };
         }
         if (outcome.kind === 'sent' || outcome.kind === 'already_sent') {
           return {
@@ -5597,7 +5596,7 @@ async function executarTurnoDoAgente(
       }) => {
         const numeroDaCandidata = ++tentativasDeEnvio;
         // Recusa definitiva já neste turno: nem chama a cadeia (ver a declaração da flag).
-        if (falhaPermanenteNoTurno) return { ok: false, error: ERRO_DA_FALHA_PERMANENTE };
+        if (envioEncerrado) return { ok: false, error: envioEncerrado };
         if (turnoDescartado) return erroDoTurnoDescartado();
         // ─── A CITAÇÃO (#4880, ponto 2) ──────────────────────────────────────
         // Resolvida AQUI, antes da cadeia e fora do lock do número (a leitura é
@@ -6722,8 +6721,8 @@ async function executarTurnoDoAgente(
               };
             case 'failed':
               if (outcome.permanente === true) {
-                falhaPermanenteNoTurno = true;
-                return { ok: false, error: outcome.incerto ? ERRO_DO_ENVIO_INCERTO : ERRO_DA_FALHA_PERMANENTE };
+                envioEncerrado = erroDoEnvioEncerrado(outcome);
+                return { ok: false, error: envioEncerrado };
               }
               return {
                 ok: false,
@@ -8703,7 +8702,7 @@ async function executarTurnoDoAgente(
             // #1943: turno descartado como obsoleto → a pergunta do roteiro NÃO
             // sai (segue pendente para o turno seguinte). Também vigia o teto
             // de mensagens físicas do turno (F2-15b).
-            if (falhaPermanenteNoTurno) return false; // o canal já recusou neste turno
+            if (envioEncerrado) return false; // o canal já recusou, ou não confirmou, neste turno
             if (!perguntaDoRoteiroPodeSair({ turnoDescartado, seq, maxSendsPerTurn })) return false;
             const chain = await runBeforeSend({
               pool,
