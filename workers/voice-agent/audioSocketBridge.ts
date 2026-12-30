@@ -472,6 +472,8 @@ export class AudioSocketCallBridge {
   private outboundQueue = Buffer.alloc(0);
   /** De qual fala é o áudio da fila, na ordem, e quanto dela já tocou (bytes PCM16). */
   private falasNaFila: Array<{ itemId: string; parte: number; recebido: number; tocado: number }> = [];
+  /** Os cortes pedidos à API, até ela aceitar ou recusar. Ver `refazerCorte`. */
+  private cortesPedidos: Array<{ itemId: string; parte: number; ms: number }> = [];
   /** Falas cortadas pela pessoa: o que ainda chegar delas não toca. */
   private falasCortadas = new Set<string>();
   private pacerTimer: NodeJS.Timeout | null = null;
@@ -867,7 +869,11 @@ export class AudioSocketCallBridge {
           if (this.despedindoPorSilencio) this.desligarPorSilencio = true;
           break;
         }
+        case "conversation.item.truncated":
+          this.cortesPedidos = this.cortesPedidos.filter((c) => c.itemId !== event.item_id);
+          break;
         case "error":
+          if (this.refazerCorte(event.error?.message)) break;
           console.error(`[realtime] call=${this.ctx.callId} erro:`, JSON.stringify(event.error));
           // A API recusou a despedida (ex.: já havia uma resposta em curso, que
           // então herdou a marca no response.created): ela não vai existir.
@@ -1176,16 +1182,40 @@ export class AudioSocketCallBridge {
     console.info(`[realtime] call=${this.ctx.callId} interrompida: a IA parou de falar`);
     for (const fala of cortadas) {
       this.falasCortadas.add(fala.itemId);
-      if (this.realtimeWs.readyState !== WebSocket.OPEN) continue;
-      this.realtimeWs.send(
-        JSON.stringify({
-          type: "conversation.item.truncate",
-          item_id: fala.itemId,
-          content_index: fala.parte,
-          audio_end_ms: Math.floor((fala.tocado / FRAME_BYTES) * FRAME_MS),
-        }),
-      );
+      const corte = { itemId: fala.itemId, parte: fala.parte, ms: Math.floor((fala.tocado / FRAME_BYTES) * FRAME_MS) };
+      this.cortesPedidos.push(corte);
+      this.pedirCorte(corte);
     }
+  }
+
+  private pedirCorte(corte: { itemId: string; parte: number; ms: number }) {
+    if (this.realtimeWs.readyState !== WebSocket.OPEN) return;
+    this.realtimeWs.send(
+      JSON.stringify({
+        type: "conversation.item.truncate",
+        item_id: corte.itemId,
+        content_index: corte.parte,
+        audio_end_ms: corte.ms,
+      }),
+    );
+  }
+
+  /**
+   * A API às vezes guarda menos áudio do que mandou, e recusa o corte que passa desse ponto:
+   * "Audio content of 8500ms is already shorter than 8920ms" (ao vivo, 29/12/2026). O corte é
+   * também o que apaga o texto que a pessoa não ouviu; recusado, a IA segue achando que disse a
+   * frase inteira. A recusa vem sem `event_id`, e por isso o pedido é achado pelo tempo. Repete
+   * uma vez só, no limite que ela informou.
+   */
+  private refazerCorte(mensagem: unknown): boolean {
+    const m = /Audio content of (\d+)ms is already shorter than (\d+)ms/.exec(String(mensagem ?? ""));
+    if (!m) return false;
+    const i = this.cortesPedidos.findIndex((c) => c.ms === Number(m[2]));
+    if (i < 0) return false;
+    const [corte] = this.cortesPedidos.splice(i, 1);
+    console.info(`[realtime] call=${this.ctx.callId} corte refeito em ${m[1]}ms (pedido: ${m[2]}ms)`);
+    this.pedirCorte({ ...corte!, ms: Number(m[1]) });
+    return true;
   }
 
   close() {

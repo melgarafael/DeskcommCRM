@@ -98,4 +98,27 @@ describe("a pessoa interrompe a IA", () => {
     evento({ type: "input_audio_buffer.speech_started" });
     expect(truncados()).toEqual([]);
   });
+
+  describe("a API recusa o corte por guardar menos áudio do que mandou", () => {
+    const recusa = (tem: number, pedido: number) =>
+      evento({
+        type: "error",
+        error: { type: "invalid_request_error", event_id: null, message: `Audio content of ${tem}ms is already shorter than ${pedido}ms` },
+      });
+
+    it("refaz no limite informado, uma vez só", () => {
+      evento({ type: "input_audio_buffer.speech_started" });
+      recusa(150, 200);
+      recusa(100, 150);
+      expect(truncados().map((c) => [c.item_id, c.audio_end_ms])).toEqual([["item-1", 200], ["item-1", 150]]);
+    });
+
+    it("corte já aceito não é refeito, nem recusa de outro pedido", () => {
+      evento({ type: "input_audio_buffer.speech_started" });
+      recusa(150, 999);
+      evento({ type: "conversation.item.truncated", item_id: "item-1", content_index: 0, audio_end_ms: 200 });
+      recusa(150, 200);
+      expect(truncados()).toHaveLength(1);
+    });
+  });
 });
