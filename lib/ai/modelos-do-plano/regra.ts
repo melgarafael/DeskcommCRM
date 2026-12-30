@@ -166,14 +166,18 @@ export const CORTE_DO_HISTORICO = "2026-12-30T00:00:00.000Z";
 export const RECUSA_DO_MODELO_FORA_DO_PLANO_A_PARTIR_DE = "2027-02-01T00:00:00.000Z";
 
 /**
- * As escolhas que são do PRODUTO ou do dono da instalação, nunca da empresa: classificadores e voz
- * com modelo fixo, o knob do `.env`, o mais barato do provedor. LISTA FECHADA: toda outra origem,
- * conhecida ou nova, é cobrada.
+ * As escolhas que são do PRODUTO ou do dono da instalação, nunca da empresa: o modelo fixo de um
+ * ponto e o knob do `.env` (este só quando quem chamou marcou que leu o knob, ver
+ * `RunModelCallInput.modeloDoAmbiente`). LISTA FECHADA: toda outra origem, conhecida ou nova, é
+ * cobrada.
+ *
+ * `economico_do_provedor` NÃO entra: o produto escolhe o mais barato, mas entre os modelos que a
+ * empresa habilitou, e uma lista de habilitados estreita o bastante faz o "econômico" ser caro.
+ * Ele passa quando não custa mais que o modelo mais caro que o plano já paga naquele provedor.
  */
 export const ORIGENS_ESCOLHIDAS_PELO_PRODUTO = [
   "fixo_do_produto",
   "variavel_de_ambiente",
-  "economico_do_provedor",
 ] as const satisfies readonly OrigemDaEscolha[];
 const ESCOLHIDAS_PELO_PRODUTO: ReadonlySet<string> = new Set(ORIGENS_ESCOLHIDAS_PELO_PRODUTO);
 
@@ -183,7 +187,12 @@ export type ModeloNaExecucao =
 
 // ponytail: memo em processo — a troca da lista pelo dono leva até 60 s para valer.
 const MEMO_DO_PLANO_MS = 60_000;
-const memoDoPlano = new Map<string, { conjunto: ReadonlySet<string> | null; ate: number }>();
+interface PlanoNaExecucao {
+  conjunto: ReadonlySet<string> | null;
+  /** Preço de entrada (centavos por milhão) de cada modelo do provedor no catálogo. */
+  precos: ReadonlyMap<string, number>;
+}
+const memoDoPlano = new Map<string, PlanoNaExecucao & { ate: number }>();
 // O histórico é anterior ao corte: um fato que não muda, guardado a vida do processo.
 const memoDoHistorico = new Map<string, boolean>();
 
@@ -196,11 +205,33 @@ export function esquecerMemoDoPlanoNaExecucao(): void {
 async function modelosPagosPelaInstalacao(admin: SupabaseClient, orgId: string, provider: string, agora: number) {
   const chave = `${orgId}|${provider}`;
   const guardado = memoDoPlano.get(chave);
-  if (guardado && guardado.ate > agora) return guardado.conjunto;
+  if (guardado && guardado.ate > agora) return guardado;
   const lista = await modelosLiberados();
   const conjunto = lista.length === 0 ? null : await conjuntoDoPlano(admin, orgId, provider, lista);
-  memoDoPlano.set(chave, { conjunto, ate: agora + MEMO_DO_PLANO_MS });
-  return conjunto;
+  const precos = new Map<string, number>();
+  if (conjunto !== null) {
+    const { data, error } = await admin.from("ai_models").select("model_id, input_price_per_million_cents").eq("provider", provider);
+    if (error) throw new Error(`catálogo de modelos ilegível: ${error.code ?? "sem_sqlstate"}`);
+    for (const m of data ?? []) {
+      const preco = Number(m.input_price_per_million_cents);
+      if (m.input_price_per_million_cents !== null && Number.isFinite(preco)) precos.set(idDoModelo(provider, String(m.model_id)), preco);
+    }
+  }
+  const plano = { conjunto, precos };
+  memoDoPlano.set(chave, { ...plano, ate: agora + MEMO_DO_PLANO_MS });
+  return plano;
+}
+
+/** O econômico não custa mais que o modelo mais caro que o plano já paga neste provedor? */
+function economicoCabeNoPlano(plano: PlanoNaExecucao, modelo: string): boolean {
+  const preco = plano.precos.get(modelo);
+  if (preco === undefined || plano.conjunto === null) return false;
+  let teto = -1;
+  for (const m of plano.conjunto) {
+    const p = plano.precos.get(m);
+    if (p !== undefined && p > teto) teto = p;
+  }
+  return preco <= teto;
 }
 
 async function atendiaAntesDoCorte(admin: SupabaseClient, orgId: string, provider: string, model: string): Promise<boolean> {
@@ -241,8 +272,9 @@ export async function modeloDoPlanoNaExecucao(
   if (ESCOLHIDAS_PELO_PRODUTO.has(e.origem)) return { acao: "seguir" };
   const modelo = idDoModelo(e.provider, e.model);
   try {
-    const conjunto = await modelosPagosPelaInstalacao(admin, e.orgId, e.provider, e.agora.getTime());
-    if (conjunto === null || conjunto.has(modelo)) return { acao: "seguir" };
+    const plano = await modelosPagosPelaInstalacao(admin, e.orgId, e.provider, e.agora.getTime());
+    if (plano.conjunto === null || plano.conjunto.has(modelo)) return { acao: "seguir" };
+    if (e.origem === "economico_do_provedor" && economicoCabeNoPlano(plano, modelo)) return { acao: "seguir" };
     if (e.agora.getTime() >= Date.parse(RECUSA_DO_MODELO_FORA_DO_PLANO_A_PARTIR_DE)) return { acao: "recusar", modelo };
     return { acao: (await atendiaAntesDoCorte(admin, e.orgId, e.provider, e.model)) ? "avisar" : "recusar", modelo };
   } catch (erro) {
@@ -390,4 +422,31 @@ export async function modeloForaDoPlanoForaDoGate(
   const venceu = agora.getTime() >= Date.parse(RECUSA_DO_MODELO_FORA_DO_PLANO_A_PARTIR_DE);
   await avisarModeloForaDoPlano(admin, { orgId: e.orgId, purpose: e.purpose, provider: e.provider, modelo: v.modelo, degrau: venceu ? "recusar" : "avisar", ...(log ? { log } : {}) });
   return venceu;
+}
+
+/**
+ * O modelo do roteador de intenção (`ai_routers.config.classifier_model`) é escolha da EMPRESA,
+ * com ou sem provedor (sem ele, vale o provedor padrão dela): passa pela mesma régua da troca.
+ * Regravar o que já valia não é troca. Erro de banco LANÇA, como nas outras portas.
+ */
+export async function classificadorDoRoteadorForaDoPlano(
+  admin: SupabaseClient,
+  orgId: string,
+  config: Readonly<Record<string, unknown>> | null | undefined,
+  atual?: Readonly<Record<string, unknown>> | null,
+): Promise<boolean> {
+  const texto = (v: unknown) => (typeof v === "string" && v.trim() !== "" ? v : null);
+  const model = texto(config?.classifier_model);
+  if (model === null) return false;
+  const escolhido = texto(config?.classifier_provider);
+  if (atual && texto(atual.classifier_model) === model && texto(atual.classifier_provider) === escolhido) return false;
+  let provider = escolhido;
+  if (provider === null) {
+    const { data: org, error } = await admin.from("organizations").select("settings").eq("id", orgId).maybeSingle();
+    if (error) throw new Error(`empresa ilegível: ${error.code ?? "sem_sqlstate"}`);
+    provider = texto((org?.settings as { llm?: { provider?: unknown } } | null)?.llm?.provider);
+    if (provider === null) return false;
+  }
+  const liberados = await modelosDoPlano(admin, orgId, provider);
+  return liberados !== null && !liberados.has(idDoModelo(provider, model));
 }

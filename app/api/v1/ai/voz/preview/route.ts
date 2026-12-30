@@ -95,7 +95,9 @@ export async function POST(req: NextRequest): Promise<Response> {
       purpose: "sintese_de_voz",
       provider: "elevenlabs",
       model: modelId,
-      origem: "fixo_do_produto",
+      // O modelo da voz é escolhido no agente (não é fixo do produto): fica do lado cobrado da
+      // régua do plano. Hoje a ElevenLabs só roda com a chave da empresa, e a régua nem é lida.
+      origem: "agente_publicado",
       input: { tenantId: org.orgId, leadId: null, jobId: null, agentId: null },
     });
     apiKey = elevenlabs.apiKey;

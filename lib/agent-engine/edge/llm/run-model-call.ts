@@ -391,6 +391,12 @@ export interface RunModelCallInput {
    * Override de provider/credencial vindo da versão PUBLICADA do agente (Fase
    * 2B) — resolvido no seam, nunca no call site. Sem ele, config da org.
    */
+  /**
+   * O `model` acima é um knob de AMBIENTE (decisão de quem opera a instalação). Só quem leu o knob
+   * marca; a ausência de `llmOverride` não diz nada, e um modelo escolhido pela empresa sem ela (o
+   * do roteador) seria rotulado de ambiente e isento da régua do plano.
+   */
+  modeloDoAmbiente?: true;
   llmOverride?: import('./credentials').LlmResolveOverride;
   /**
    * Só o fechamento do turno: repete no modelo do agente depois de duas recusas
@@ -1072,6 +1078,7 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
     purpose,
     ...(bindingLido !== undefined ? { bindingLido } : {}),
     modeloDoCallSite: input.model,
+    ...(input.modeloDoAmbiente ? { modeloDoAmbiente: true as const } : {}),
     overrideDoAgente:
       input.llmOverride === undefined
         ? null

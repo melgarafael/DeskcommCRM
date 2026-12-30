@@ -7,6 +7,7 @@ vi.mock("@/lib/instalacao/config", () => ({ valorDaInstalacao: async () => ({ fo
 vi.mock("@/lib/instalacao/modulos", () => ({ moduloLigado: async () => h.cobranca, moduloLigadoComMemo: async () => h.cobranca }));
 
 import {
+  classificadorDoRoteadorForaDoPlano,
   esquecerMemoDoPlanoNaExecucao,
   lerListaDeModelos,
   modeloDoPlanoNaExecucao,
@@ -172,9 +173,21 @@ describe("modeloDoPlanoNaExecucao (na hora de responder, com a chave da instala�
   it("⭐ origem desconhecida é cobrada; só as do produto são isentas", async () => {
     expect((await decidir("gpt-6-pro", "origem_que_ainda_nao_existe")).acao).toBe("recusar");
     expect((await decidir("gpt-6-pro", "modelo_da_organizacao")).acao).toBe("recusar");
-    for (const doProduto of ["fixo_do_produto", "variavel_de_ambiente", "economico_do_provedor"]) {
+    for (const doProduto of ["fixo_do_produto", "variavel_de_ambiente"]) {
       expect(await decidir("gpt-6-pro", doProduto)).toEqual({ acao: "seguir" });
     }
+  });
+  it("⭐ o econômico passa só se não custar mais que o mais caro que o plano já paga", async () => {
+    // Sem ferramentas: não viram modelo de nascimento, só preço.
+    catalogo = [
+      { model_id: "gpt-5.6-luna", input_price_per_million_cents: 100, supports_tools: false },
+      { model_id: "gpt-mini", input_price_per_million_cents: 50, supports_tools: false },
+      { model_id: "gpt-6-pro", input_price_per_million_cents: 900, supports_tools: false },
+    ];
+    expect(await decidir("gpt-mini", "economico_do_provedor")).toEqual({ acao: "seguir" });
+    // Habilitados estreitos fazem o "econômico" ser caro: cobrado.
+    expect((await decidir("gpt-6-pro", "economico_do_provedor")).acao).toBe("recusar");
+    expect((await decidir("gpt-mini", "binding")).acao).toBe("recusar");
   });
   it("⭐ padrão atual trocado não é de nascimento; o do molde é", async () => {
     padraoAtual = "gpt-6-pro";
@@ -223,5 +236,22 @@ describe("modeloForaDoPlanoForaDoGate (onboarding e clima)", () => {
     const b = bancoFalso(responder);
     expect(await modeloForaDoPlanoForaDoGate(b.cliente as never, { ...e, agora: new Date("2027-02-01T00:00:00.000Z") })).toBe(false);
     expect(b.cadeias).toEqual([]);
+  });
+});
+
+describe("classificadorDoRoteadorForaDoPlano", () => {
+  const fora = (config: Record<string, unknown>, atual?: Record<string, unknown>) =>
+    classificadorDoRoteadorForaDoPlano(banco(), "org", config, atual);
+  it("⭐ sem provedor, vale o padrão da empresa — e é conferido", async () => {
+    expect(await fora({ classifier_model: "gpt-6-pro", classifier_provider: null })).toBe(true);
+    expect(await fora({ classifier_model: "gpt-5.6-luna" })).toBe(false);
+  });
+  it("com provedor, confere naquele provedor", async () => {
+    expect(await fora({ classifier_model: "claude-haiku-5-5", classifier_provider: "anthropic" })).toBe(false);
+    expect(await fora({ classifier_model: "claude-opus-5-5", classifier_provider: "anthropic" })).toBe(true);
+  });
+  it("Automático (sem modelo) e regravar o que já valia não são troca", async () => {
+    expect(await fora({ classifier_model: null })).toBe(false);
+    expect(await fora({ classifier_model: "gpt-6-pro" }, { classifier_model: "gpt-6-pro" })).toBe(false);
   });
 });

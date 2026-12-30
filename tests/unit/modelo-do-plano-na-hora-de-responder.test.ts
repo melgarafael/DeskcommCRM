@@ -177,6 +177,21 @@ describe("recusa: nada sai ao provedor", () => {
   });
 });
 
+describe("a isenção do knob de ambiente é dada por quem leu o knob, nunca pela falta de override", () => {
+  it("⭐ modelo do roteador escolhido pela empresa, sem provedor → cobrado e recusado", async () => {
+    const c = chamar({ purpose: "intent_router", model: "gpt-caro" });
+    await expect(c.execucao).rejects.toBeInstanceOf(LlmModeloForaDoPlanoError);
+    expect(c.chamadas).toEqual([]);
+  });
+
+  it("o knob do `.env` marcado por quem o leu segue isento", async () => {
+    const c = chamar({ purpose: "stage_classifier", model: "gpt-caro", modeloDoAmbiente: true });
+    await c.execucao;
+    expect(c.chamadas).toEqual([{ chave: "sk-instalacao", modelo: "gpt-caro" }]);
+    expect(c.avisos()).toEqual([]);
+  });
+});
+
 describe("quem já atendia segue até a data", () => {
   it("⭐ histórico ok antes do corte → passa com aviso até 01/02/2027", async () => {
     h.historico = true;
