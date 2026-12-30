@@ -1395,6 +1395,17 @@ export const NAV_CATALOG = [
     minRole: "manager",
   },
   {
+    // Sem `sidebar`: some do dia a dia quando termina. Quem traz a pessoa para cá
+    // enquanto falta algo é a faixa do topo (`FaixaDaGuiaDeInicio`).
+    href: "/app/primeiros-passos",
+    label: "Primeiros passos",
+    description: "O que falta para o seu agente atender: número, materiais, agente e acesso da IA.",
+    icon: "ListChecks",
+    group: "organizacao",
+    section: "Sua empresa",
+    minRole: "admin",
+  },
+  {
     href: "/app/settings/tenant",
     label: "Organização",
     description: "Dados da empresa, retenção de dados e encarregado de LGPD.",

@@ -47,6 +47,8 @@ import { FaixaDeVersaoNova } from "@/components/app/FaixaDeVersaoNova";
 import { FaixaDaCobranca } from "@/components/cobranca/FaixaDaCobranca";
 import { FaixaDeRecado } from "@/components/recados/FaixaDeRecado";
 import { FaixasDeCima } from "@/components/shell/FaixasDeCima";
+import { FaixaDaGuiaDeInicio } from "@/components/shell/FaixaDaGuiaDeInicio";
+import { faixaDaGuiaCabe, lerFaixaDaGuia, type FaixaDaGuia } from "@/lib/onboarding/guia-de-inicio";
 import { faixaDaCobranca, type FaixaDaCobranca as Faixa } from "@/lib/cobranca/faixa";
 import { recadosNoCabecalho } from "@/lib/recados/painel";
 import { logger } from "@/lib/logger";
@@ -100,6 +102,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // EPIC-11: gate /app/* on org not being suspended (S-11.08).
   let conexoesCaidas: ConexaoCaida[] = [];
   let faixa: Faixa = null;
+  // O que falta para a empresa recém-configurada atender. Só para quem pode agir
+  // (admin), nunca em acompanhamento.
+  let guiaDeInicio: FaixaDaGuia = null;
   let orgFuso: string | null = null;
   let enrolled = false;
   let needsMfaGate = false;
@@ -280,6 +285,16 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       modulos_conectados: conectados.map((m) => ({ slug: m.slug, titulo: m.titulo })),
     };
 
+    // Só a empresa recém-configurada paga estas consultas (`faixaDaGuiaCabe`).
+    if (
+      orgRow &&
+      roleAtLeast(activeOrg.role, "admin") &&
+      !user.support &&
+      faixaDaGuiaCabe(orgRow, new Date())
+    ) {
+      guiaDeInicio = await lerFaixaDaGuia(admin, activeOrg.orgId);
+    }
+
     // A faixa do teste grátis (spec da cobrança §9): uma consulta a mais SÓ com
     // a cobrança ligada (quem não administra só vê o atraso). Falha aberta na INFORMAÇÃO: sem a
     // leitura, nenhuma faixa — o que ela diz não trava nada.
@@ -428,6 +443,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           sidebarCollapsed={collapsed}
           podeAtender={Boolean(activeOrg && roleAtLeast(activeOrg.role, "agent"))}
           recados={comRecados}
+          guiaDeInicio={guiaDeInicio}
         >
           {children}
         </AppShell>
@@ -494,6 +510,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           {/* Montada UMA vez, e só para quem vê recados. A de segurança e a de
               estreia empilham; as outras esperam o topo livre. */}
           {comRecados && <FaixaDeRecado />}
+          {guiaDeInicio !== null && <FaixaDaGuiaDeInicio guia={guiaDeInicio} />}
           {/* Sempre a ÚLTIMA: não disputa o topo com os avisos de cobrança e de conexão. */}
           <FaixaDeVersaoNova versaoCarregada={process.env.APP_VERSION ?? ""} />
         </FaixasDeCima>
