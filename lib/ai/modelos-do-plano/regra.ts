@@ -9,7 +9,11 @@
  * O dono libera modelos a mais por empresa (`organizations.settings.modelos_extras`); o gasto deles
  * conta no teto de IA do plano da empresa como qualquer outro.
  *
- * Vale só na TROCA (publicar, testar, escolher no painel): o que já está no ar segue no ar.
+ * Vale na TROCA (publicar, testar, escolher no painel) e na HORA DE RESPONDER
+ * (`modeloDoPlanoNaExecucao`, chamada pelo gate de toda chamada paga pela chave da
+ * instalação). O que já atendia antes de `CORTE_DO_HISTORICO` segue no ar, com aviso, até
+ * `RECUSA_DO_MODELO_FORA_DO_PLANO_A_PARTIR_DE`; depois disso, só com a chave da empresa,
+ * com o modelo incluído no plano ou liberado nos extras dela.
  * Lista vazia, cobrança desligada ou empresa isenta (sem assinatura) = sem limite.
  *
  * Mora no núcleo, e não em `lib/cobranca`: quem pergunta é a publicação do agente, que existe com ou
@@ -17,9 +21,16 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { prazoLegivel } from "@/lib/agent-engine/edge/llm/prazo-do-endereco-proprio";
+import { escolherModeloNoCatalogo } from "@/lib/ai/agents/escolher-modelo";
+import { PONTO_POR_ID } from "@/lib/ai/pontos/registro";
+import { traduzir } from "@/lib/i18n/dicionario";
+import { idiomaDoAviso, preencher } from "@/lib/i18n/idioma-do-aviso";
+import type { Idioma } from "@/lib/i18n/idiomas";
+import type { OrigemDaEscolha } from "@/lib/ai/pontos/resolver";
 import { lerAmbiente } from "@/lib/instalacao/ambiente";
 import { valorDaInstalacao } from "@/lib/instalacao/config";
-import { moduloLigado } from "@/lib/instalacao/modulos";
+import { moduloLigado, moduloLigadoComMemo } from "@/lib/instalacao/modulos";
 
 import { idDoModelo, type ModeloOferecido } from "./vocabulario";
 
@@ -58,40 +69,185 @@ export async function catalogoDaInstalacao(admin: SupabaseClient): Promise<Model
   }));
 }
 
-/** Tem chave própria ativa e conferida deste provedor? O motor a prefere à da instalação. */
-async function temChavePropria(admin: SupabaseClient, orgId: string, provider: string): Promise<boolean> {
-  const { data, error } = await admin
+/** Tem chave própria ativa e conferida deste provedor (ou esta, quando `id` vem)? O motor a prefere à da instalação. */
+async function temChavePropria(admin: SupabaseClient, orgId: string, provider: string, id?: string): Promise<boolean> {
+  let consulta = admin
     .from("ai_provider_credentials")
     .select("id")
     .eq("organization_id", orgId)
     .eq("provider", provider)
     .eq("is_active", true)
-    .not("validated_at", "is", null)
-    .limit(1);
+    .not("validated_at", "is", null);
+  if (id !== undefined) consulta = consulta.eq("id", id);
+  const { data, error } = await consulta.limit(1);
   if (error) throw new Error(`chave própria ilegível: ${error.code ?? "sem_sqlstate"}`);
   return (data ?? []).length > 0;
 }
 
 /**
- * Os modelos que esta empresa pode usar deste provedor sem chave própria. `null` = qualquer um.
- * O padrão atual da empresa entra sempre: é com ele que ela nasceu, e barrá-lo travaria o início.
- * Erro de banco LANÇA: é uma troca, e quem chama devolve a falha em vez de deixar passar.
+ * Os modelos com que uma empresa NASCE neste provedor: só o que o produto ou o dono da instalação
+ * escrevem, nunca o padrão atual da empresa (esse se troca por ela, e não pode virar "do plano"
+ * por ter sido salvo com uma chave própria que depois deixou de valer).
+ *
+ * É o que o gatilho de criação grava (`fn_seed_org_llm_defaults`: o padrão do molde de IA, o
+ * `is_default_for_provider` do catálogo, o literal do produto), o que o molde copia para as
+ * empresas novas (`fn_molde_de_ia_na_org_nova`: os modelos das funções do molde) e a régua do
+ * onboarding (`escolherModeloNoCatalogo`). Erro de banco LANÇA.
  */
-export async function modelosDoPlano(admin: SupabaseClient, orgId: string, provider: string): Promise<ReadonlySet<string> | null> {
-  const lista = await modelosLiberados();
-  if (lista.length === 0 || !(await moduloLigado(admin, "cobranca"))) return null;
+async function modelosDeNascimento(admin: SupabaseClient, provider: string): Promise<string[]> {
+  const ids: string[] = provider === "anthropic" ? [MODELO_DE_NASCIMENTO_DO_PRODUTO] : [];
+  const escolha = await escolherModeloNoCatalogo(admin, provider);
+  if (escolha?.escolhido) ids.push(escolha.modelId);
+  const { data: padroes, error } = await admin
+    .from("ai_models").select("model_id").eq("provider", provider).eq("is_default_for_provider", true);
+  if (error) throw new Error(`catálogo de modelos ilegível: ${error.code ?? "sem_sqlstate"}`);
+  ids.push(...(padroes ?? []).map((m) => String(m.model_id)));
+  const { data: ps, error: erroDoMolde } = await admin
+    .from("platform_settings").select("molde_de_ia_org_id").eq("id", 1).maybeSingle();
+  if (erroDoMolde) throw new Error(`molde de IA ilegível: ${erroDoMolde.code ?? "sem_sqlstate"}`);
+  const molde = (ps as { molde_de_ia_org_id?: string | null } | null)?.molde_de_ia_org_id;
+  if (molde) {
+    const [{ data: org, error: e1 }, { data: funcoes, error: e2 }] = await Promise.all([
+      admin.from("organizations").select("settings").eq("id", molde).maybeSingle(),
+      admin.from("ai_purpose_bindings").select("model_id").eq("organization_id", molde).eq("provider", provider),
+    ]);
+    if (e1 || e2) throw new Error(`molde de IA ilegível: ${(e1 ?? e2)?.code ?? "sem_sqlstate"}`);
+    const llm = (org?.settings as { llm?: { provider?: string; default_model?: string } } | null)?.llm;
+    if (llm?.provider === provider && llm.default_model) ids.push(llm.default_model);
+    ids.push(...(funcoes ?? []).map((f) => String(f.model_id)));
+  }
+  return ids.map((m) => idDoModelo(provider, m));
+}
+
+/** O último degrau do gatilho de criação (`fn_seed_org_llm_defaults`), quando o catálogo não tem padrão. */
+const MODELO_DE_NASCIMENTO_DO_PRODUTO = "claude-sonnet-4-6";
+
+/** Lista do dono ∪ extras da empresa ∪ nascimento; `null` = empresa isenta (sem assinatura). */
+async function conjuntoDoPlano(admin: SupabaseClient, orgId: string, provider: string, lista: string[]): Promise<ReadonlySet<string> | null> {
   const { data: assinatura, error } = await admin
     .from("cobranca_assinaturas")
     .select("organization_id")
     .eq("organization_id", orgId)
     .maybeSingle();
   if (error) throw new Error(`assinatura ilegível: ${error.code ?? "sem_sqlstate"}`);
-  if (!assinatura || (await temChavePropria(admin, orgId, provider))) return null;
+  if (!assinatura) return null;
   const { data: org, error: erroDaOrg } = await admin.from("organizations").select("settings").eq("id", orgId).maybeSingle();
   if (erroDaOrg) throw new Error(`empresa ilegível: ${erroDaOrg.code ?? "sem_sqlstate"}`);
-  const llm = (org?.settings as { llm?: { provider?: string; default_model?: string } } | null)?.llm;
-  const padrao = llm?.provider && llm.default_model ? [idDoModelo(llm.provider, llm.default_model)] : [];
-  return new Set([...lista, ...padrao, ...modelosExtras(org?.settings)]);
+  return new Set([...lista, ...modelosExtras(org?.settings), ...(await modelosDeNascimento(admin, provider))]);
+}
+
+/**
+ * Os modelos que esta empresa pode ESCOLHER deste provedor sem chave própria. `null` = qualquer um.
+ * O padrão atual da empresa não entra sozinho: entra o de nascimento (`modelosDeNascimento`).
+ * Erro de banco LANÇA: é uma troca, e quem chama devolve a falha em vez de deixar passar.
+ */
+export async function modelosDoPlano(admin: SupabaseClient, orgId: string, provider: string): Promise<ReadonlySet<string> | null> {
+  if (await temChavePropria(admin, orgId, provider)) return null;
+  return planoDaInstalacao(admin, orgId, provider);
+}
+
+/** O conjunto do plano sem perguntar por chave própria: para quando já se sabe que a carregada é a da instalação. */
+async function planoDaInstalacao(admin: SupabaseClient, orgId: string, provider: string): Promise<ReadonlySet<string> | null> {
+  const lista = await modelosLiberados();
+  if (lista.length === 0 || !(await moduloLigado(admin, "cobranca"))) return null;
+  return conjuntoDoPlano(admin, orgId, provider, lista);
+}
+
+// ─── Na hora de responder ────────────────────────────────────────────────────
+
+/**
+ * Quem tinha resposta com o modelo antes deste dia já atendia com ele: segue até o prazo, com aviso.
+ * Data FIXA (a do conserto): uma linha de `llm_calls` anterior a ela não se fabrica depois, porque a
+ * tabela só é escrita pelo servidor. Mover esta data para frente reabre a porta que ela fecha.
+ */
+export const CORTE_DO_HISTORICO = "2026-12-30T00:00:00.000Z";
+
+/** Até este dia, quem já atendia com o modelo segue atendendo; depois dele, a resposta é recusada. */
+export const RECUSA_DO_MODELO_FORA_DO_PLANO_A_PARTIR_DE = "2027-02-01T00:00:00.000Z";
+
+/**
+ * As escolhas que são do PRODUTO ou do dono da instalação, nunca da empresa: classificadores e voz
+ * com modelo fixo, o knob do `.env`, o mais barato do provedor. LISTA FECHADA: toda outra origem,
+ * conhecida ou nova, é cobrada.
+ */
+export const ORIGENS_ESCOLHIDAS_PELO_PRODUTO = [
+  "fixo_do_produto",
+  "variavel_de_ambiente",
+  "economico_do_provedor",
+] as const satisfies readonly OrigemDaEscolha[];
+const ESCOLHIDAS_PELO_PRODUTO: ReadonlySet<string> = new Set(ORIGENS_ESCOLHIDAS_PELO_PRODUTO);
+
+export type ModeloNaExecucao =
+  | { acao: "seguir"; indisponivel?: string }
+  | { acao: "avisar" | "recusar"; modelo: string };
+
+// ponytail: memo em processo — a troca da lista pelo dono leva até 60 s para valer.
+const MEMO_DO_PLANO_MS = 60_000;
+const memoDoPlano = new Map<string, { conjunto: ReadonlySet<string> | null; ate: number }>();
+// O histórico é anterior ao corte: um fato que não muda, guardado a vida do processo.
+const memoDoHistorico = new Map<string, boolean>();
+
+/** Só para teste. */
+export function esquecerMemoDoPlanoNaExecucao(): void {
+  memoDoPlano.clear();
+  memoDoHistorico.clear();
+}
+
+async function modelosPagosPelaInstalacao(admin: SupabaseClient, orgId: string, provider: string, agora: number) {
+  const chave = `${orgId}|${provider}`;
+  const guardado = memoDoPlano.get(chave);
+  if (guardado && guardado.ate > agora) return guardado.conjunto;
+  const lista = await modelosLiberados();
+  const conjunto = lista.length === 0 ? null : await conjuntoDoPlano(admin, orgId, provider, lista);
+  memoDoPlano.set(chave, { conjunto, ate: agora + MEMO_DO_PLANO_MS });
+  return conjunto;
+}
+
+async function atendiaAntesDoCorte(admin: SupabaseClient, orgId: string, provider: string, model: string): Promise<boolean> {
+  const chave = `${orgId}|${provider}|${model}`;
+  const guardado = memoDoHistorico.get(chave);
+  if (guardado !== undefined) return guardado;
+  const { data, error } = await admin
+    .from("llm_calls")
+    .select("id")
+    .eq("organization_id", orgId)
+    .eq("provider", provider)
+    .eq("model", model)
+    .eq("status", "ok")
+    .lt("created_at", CORTE_DO_HISTORICO)
+    .limit(1);
+  if (error) throw new Error(`histórico de chamadas ilegível: ${error.code ?? "sem_sqlstate"}`);
+  const atendia = (data ?? []).length > 0;
+  memoDoHistorico.set(chave, atendia);
+  return atendia;
+}
+
+/**
+ * A chamada vai sair com a chave da INSTALAÇÃO (quem chama já sabe disso, e que a cobrança está
+ * ligada): o modelo é do plano desta empresa?
+ *
+ * `seguir`: origem do produto, empresa isenta, lista vazia ou modelo incluído. `avisar`: fora do
+ * plano, mas a empresa já atendia com ele antes do corte e o prazo não venceu (a chamada segue).
+ * `recusar`: todo o resto. A chave da empresa nem chega aqui: com ela, quem paga é a empresa.
+ *
+ * NUNCA LANÇA. Erro de leitura devolve `seguir` com a causa, para quem chama logar: derrubar o
+ * atendimento de todas as empresas por uma leitura falha é o pior desfecho, o mesmo lado que o
+ * teto do plano escolheu.
+ */
+export async function modeloDoPlanoNaExecucao(
+  admin: SupabaseClient,
+  e: { orgId: string; provider: string; model: string; origem: string; agora: Date },
+): Promise<ModeloNaExecucao> {
+  if (ESCOLHIDAS_PELO_PRODUTO.has(e.origem)) return { acao: "seguir" };
+  const modelo = idDoModelo(e.provider, e.model);
+  try {
+    const conjunto = await modelosPagosPelaInstalacao(admin, e.orgId, e.provider, e.agora.getTime());
+    if (conjunto === null || conjunto.has(modelo)) return { acao: "seguir" };
+    if (e.agora.getTime() >= Date.parse(RECUSA_DO_MODELO_FORA_DO_PLANO_A_PARTIR_DE)) return { acao: "recusar", modelo };
+    return { acao: (await atendiaAntesDoCorte(admin, e.orgId, e.provider, e.model)) ? "avisar" : "recusar", modelo };
+  } catch (erro) {
+    return { acao: "seguir", indisponivel: erro instanceof Error ? erro.message : String(erro) };
+  }
 }
 
 export interface ModelosDaVersao {
@@ -109,8 +265,14 @@ function modelosGastos(v: ModelosDaVersao): string[] {
 
 /** Publicar ou testar esta versão põe a chave da instalação para pagar um modelo fora do plano? */
 export async function versaoForaDoPlano(admin: SupabaseClient, orgId: string, agentId: string, versao: ModelosDaVersao): Promise<boolean> {
-  if (versao.credential_id !== null) return false;
-  const liberados = await modelosDoPlano(admin, orgId, versao.provider);
+  // Sem limite só quando a chave que vai ser CARREGADA é da empresa: uma escolhida que não serve
+  // (desativada, não conferida, de outro provedor) não paga nada, e a conta cairia na instalação.
+  // E com a escolhida quebrada o motor vai direto à chave da instalação, sem tentar outra da empresa.
+  if (versao.credential_id !== null && (await temChavePropria(admin, orgId, versao.provider, versao.credential_id))) return false;
+  const liberados =
+    versao.credential_id !== null
+      ? await planoDaInstalacao(admin, orgId, versao.provider)
+      : await modelosDoPlano(admin, orgId, versao.provider);
   if (liberados === null) return false;
   const fora = modelosGastos(versao).filter((m) => !liberados.has(m));
   if (fora.length === 0) return false;
@@ -126,4 +288,106 @@ export async function versaoForaDoPlano(admin: SupabaseClient, orgId: string, ag
     .maybeSingle();
   const atuais = noAr && noAr.credential_id === null ? modelosGastos(noAr as ModelosDaVersao) : [];
   return fora.some((m) => !atuais.includes(m));
+}
+
+/** Os dois títulos, no idioma da organização: a dedup é pelo título aberto. */
+export function tituloDoModeloForaDoPlano(degrau: "avisar" | "recusar", modelo: string, idioma: Idioma): string {
+  return degrau === "recusar"
+    ? preencher(traduzir("A IA não respondeu com o modelo {modelo}: ele não está incluído no plano desta empresa", idioma), { modelo })
+    : preencher(traduzir("A IA vai deixar de usar o modelo {modelo} pela chave da instalação em {data}", idioma), {
+        modelo,
+        data: prazoLegivel(RECUSA_DO_MODELO_FORA_DO_PLANO_A_PARTIR_DE),
+      });
+}
+
+/** O corpo: o ponto, o modelo e as três saídas. Nunca cita chave nem por onde a chave veio. */
+export function corpoDoModeloForaDoPlano(d: { purpose: string; provider: string; modelo: string; degrau: "avisar" | "recusar"; idioma: Idioma }): string {
+  const corpo = preencher(
+    traduzir(
+      "O ponto \"{ponto}\" está usando o modelo {modelo}, que não faz parte do plano desta empresa. Fora do plano, um modelo só roda com a chave da própria empresa. Para voltar a responder, escolha um dos modelos incluídos em Agente de IA › Provedores, ou cadastre e valide a chave de {provedor} em IA › Credenciais. Se a empresa precisa deste modelo pela instalação, peça a quem administra o servidor para liberá-lo no plano dela.",
+      d.idioma,
+    ),
+    { ponto: PONTO_POR_ID.get(d.purpose)?.rotulo ?? d.purpose, modelo: d.modelo, provedor: d.provider },
+  );
+  if (d.degrau === "recusar") return corpo;
+  const ate = preencher(traduzir("Até {data} ele segue respondendo.", d.idioma), {
+    data: prazoLegivel(RECUSA_DO_MODELO_FORA_DO_PLANO_A_PARTIR_DE),
+  });
+  return `${ate} ${corpo}`;
+}
+
+/**
+ * O aviso na Central, para quem administra a empresa. `kind='other'` sem referência, como o do
+ * endereço próprio: `budget_exceeded` tem índice único por (org, kind), e este aviso calaria o do
+ * orçamento (ou seria calado por ele). Dedup pelo título aberto: uma rajada de conversas vira UM
+ * aviso por modelo. NUNCA LANÇA: o aviso não pode mudar a decisão.
+ */
+export async function avisarModeloForaDoPlano(
+  admin: SupabaseClient,
+  d: {
+    orgId: string;
+    purpose: string;
+    provider: string;
+    modelo: string;
+    degrau: "avisar" | "recusar";
+    log?: { warn: (msg: string, campos?: Record<string, unknown>) => void };
+  },
+): Promise<void> {
+  try {
+    const idioma = await idiomaDoAviso(admin, d.orgId);
+    const title = tituloDoModeloForaDoPlano(d.degrau, d.modelo, idioma);
+    const { data: aberto, error } = await admin
+      .from("agent_inbox_items")
+      .select("id")
+      .eq("organization_id", d.orgId)
+      .eq("kind", "other")
+      .eq("title", title)
+      .eq("status", "open")
+      .limit(1)
+      .maybeSingle();
+    if (error) throw new Error(error.code ?? "sem_sqlstate");
+    if (aberto) return;
+    const { error: erroDoInsert } = await admin.from("agent_inbox_items").insert({
+      organization_id: d.orgId,
+      kind: "other",
+      severity: "critical",
+      title,
+      body: corpoDoModeloForaDoPlano({ ...d, idioma }),
+    });
+    if (erroDoInsert) throw new Error(erroDoInsert.code ?? "sem_sqlstate");
+  } catch (erro) {
+    d.log?.warn("ia: o aviso do modelo fora do plano não abriu — a decisão segue", {
+      organization_id: d.orgId,
+      purpose: d.purpose,
+      causa: erro instanceof Error ? erro.message : String(erro),
+    });
+  }
+}
+
+/**
+ * Para quem fala com o provedor FORA do gate, com a chave da instalação e um modelo da empresa (a
+ * sugestão de funil do onboarding, o clima pelo padrão da empresa): a mesma régua e o mesmo aviso,
+ * mas sem recusa antes do prazo — são a parte menor do custo, e mudar de repente uma tela de
+ * primeiro uso ou a nota de clima no dia da atualização seria pior. `true` = não chamar o modelo.
+ * NUNCA LANÇA.
+ */
+export async function modeloForaDoPlanoForaDoGate(
+  admin: SupabaseClient,
+  e: { orgId: string; purpose: string; provider: string; model: string; origem: OrigemDaEscolha; agora?: Date },
+  log?: { warn: (msg: string, campos?: Record<string, unknown>) => void },
+): Promise<boolean> {
+  try {
+    if (!(await moduloLigadoComMemo(admin, "cobranca"))) return false;
+  } catch {
+    return false;
+  }
+  const agora = e.agora ?? new Date();
+  const v = await modeloDoPlanoNaExecucao(admin, { ...e, agora });
+  if (v.acao === "seguir") {
+    if (v.indisponivel) log?.warn("ia: modelos do plano não puderam ser lidos — a chamada SEGUE sem a régua", { organization_id: e.orgId, causa: v.indisponivel });
+    return false;
+  }
+  const venceu = agora.getTime() >= Date.parse(RECUSA_DO_MODELO_FORA_DO_PLANO_A_PARTIR_DE);
+  await avisarModeloForaDoPlano(admin, { orgId: e.orgId, purpose: e.purpose, provider: e.provider, modelo: v.modelo, degrau: venceu ? "recusar" : "avisar", ...(log ? { log } : {}) });
+  return venceu;
 }

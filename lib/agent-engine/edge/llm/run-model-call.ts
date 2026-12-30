@@ -42,6 +42,7 @@ import { identificarConteudoBloqueado } from './conteudo-bloqueado';
 import {
   LlmBudgetExceededError,
   LlmEnderecoExigeChaveDaEmpresaError,
+  LlmModeloForaDoPlanoError,
   limitarMensagemDoProvedor,
   normalizarErroDoProvedor,
   redigirSegredoDoProvedor,
@@ -50,7 +51,9 @@ import {
 import type { Logger } from '../../obs/logger';
 import { ehPontoDoAssistente } from '@/lib/assistente-gerencial/pontos';
 import { carregarBinding, decidirParaOSeam, marcarEconomicoQueFalhou } from './binding-do-ponto';
-import type { DecisaoDeBinding } from '@/lib/ai/pontos/resolver';
+import type { DecisaoDeBinding, OrigemDaEscolha } from '@/lib/ai/pontos/resolver';
+import type { OrigemDaTranscricao } from '@/lib/messaging/media/escada-de-transcricao';
+import { avisarModeloForaDoPlano, modeloDoPlanoNaExecucao, RECUSA_DO_MODELO_FORA_DO_PLANO_A_PARTIR_DE } from '@/lib/ai/modelos-do-plano/regra';
 import {
   resolveOrgLlmConfig,
   temChaveDeReserva,
@@ -109,7 +112,7 @@ export type { ModelMessage, ToolSet } from 'ai';
 export type { LlmEdgeConfig } from './credentials';
 export { llmEdgeConfigFromEnv, LlmNotConfiguredError } from './credentials';
 
-export { LlmBudgetExceededError, LlmEnderecoExigeChaveDaEmpresaError } from './erro-do-provedor';
+export { LlmBudgetExceededError, LlmEnderecoExigeChaveDaEmpresaError, LlmModeloForaDoPlanoError } from './erro-do-provedor';
 
 /**
  * A ASSINATURA FALHOU E NÃO HÁ PARA ONDE CAIR (#3371) — a conversa vai para uma
@@ -535,9 +538,16 @@ export interface EntradaDoGate {
   purpose: string;
   provider: string;
   model: string;
-  origem: string;
+  /**
+   * De quem foi a ESCOLHA do modelo. União fechada: uma origem nova reprova no `tsc` até alguém
+   * decidir se ela é do produto (isenta da régua do plano) ou da empresa (cobrada). `padrao` e
+   * `binding` são as do worker de mídia (visão).
+   */
+  origem: OrigemDaEscolha | OrigemDaTranscricao | 'padrao';
   input: RastroDaChamada;
   log?: Logger;
+  /** O relógio, injetável pelo prazo do modelo fora do plano. */
+  agora?: Date;
 }
 
 /**
@@ -556,6 +566,9 @@ export async function aplicarOrcamento(d: EntradaDoGate): Promise<void> {
   if (d.chave === 'off') {
     return;
   }
+
+  // (2a) O MODELO DO PLANO: com a chave da instalação, só o que o plano inclui.
+  await cobrarModeloDoPlano(d);
 
   // (2) O TETO DO PLANO, antes do orçamento da org: o `modo 'off'` dela não
   // desliga o que o dono da instalação vende. Só a chave da instalação consulta
@@ -669,6 +682,68 @@ export async function aplicarOrcamento(d: EntradaDoGate): Promise<void> {
     tetoCents,
     inicio,
   });
+}
+
+/**
+ * A RÉGUA DO PLANO NA HORA DE RESPONDER. A escrita (publicar, testar, salvar em Provedores) já
+ * conferia o modelo; aqui confere o que de fato vai sair, com a chave que de fato foi CARREGADA,
+ * depois de toda queda (chave escolhida que não serve, reserva, assinatura).
+ *
+ * Roda antes do teto do plano e só com a chave da instalação e a cobrança ligada (sem ela, nem uma
+ * consulta a mais). O interruptor de emergência (`chave === 'off'`) desliga junto, como o teto
+ * (decisão D-9). Exportada para o desvio do econômico, que troca o modelo sem passar pelo gate.
+ *
+ * `avisar`: a chamada SEGUE e a Central ganha o aviso com a data. `recusar`: aviso, linha em
+ * `llm_calls` e `LlmModeloForaDoPlanoError`, antes de qualquer byte. Leitura falha: SEGUE, com a
+ * causa no log.
+ */
+export async function cobrarModeloDoPlano(d: EntradaDoGate): Promise<void> {
+  if (d.chave === 'off' || d.origemDaChave !== 'chave_da_instalacao' || !(await cobrancaLigadaComMemo(d.db))) return;
+  const comum = { organization_id: d.organizationId, purpose: d.purpose, provider: d.provider, model: d.model };
+  const v = await modeloDoPlanoNaExecucao(createAdminClient(), {
+    orgId: d.organizationId,
+    provider: d.provider,
+    model: d.model,
+    origem: d.origem,
+    agora: d.agora ?? new Date(),
+  });
+  if (v.acao === 'seguir') {
+    if (v.indisponivel) {
+      d.log?.warn('llm: modelos do plano não puderam ser lidos — a chamada SEGUE sem a régua', { ...comum, causa: v.indisponivel });
+    }
+    return;
+  }
+  await avisarModeloForaDoPlano(createAdminClient(), {
+    orgId: d.organizationId,
+    purpose: d.purpose,
+    provider: d.provider,
+    modelo: v.modelo,
+    degrau: v.acao,
+    ...(d.log ? { log: d.log } : {}),
+  });
+  if (v.acao === 'avisar') {
+    // A chamada vai acontecer: a linha dela é a normal, logo abaixo, não uma de falha.
+    d.log?.warn('llm: modelo fora do plano com a chave da instalação — a chamada SEGUE até o prazo', {
+      ...comum,
+      origem_da_escolha: d.origem,
+      recusa_a_partir_de: RECUSA_DO_MODELO_FORA_DO_PLANO_A_PARTIR_DE,
+    });
+    return;
+  }
+  const erro = new LlmModeloForaDoPlanoError();
+  await registrarFalha(d.db, {
+    input: d.input,
+    purpose: d.purpose,
+    provider: d.provider,
+    model: d.model,
+    origem: d.origem,
+    latencyMs: 0,
+    erro,
+  }).catch(() => {
+    // Gravar a recusa não pode impedir a recusa.
+  });
+  d.log?.warn('llm: chamada recusada — modelo fora do plano com a chave da instalação', { ...comum, origem_da_escolha: d.origem });
+  throw erro;
 }
 
 /**
@@ -1128,8 +1203,7 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
   // inclusive a reserva que a assinatura pode acionar mais abaixo (mesma
   // organização, mesmo purpose, mesmo teto: recusar na assinatura e deixar a
   // reserva passar seria o mesmo furo de antes, com outro nome).
-  const gateDeOrcamento = async (cfgUsada: OrgLlmConfig): Promise<void> =>
-    aplicarOrcamento({
+  const entradaDoGate = (cfgUsada: OrgLlmConfig): EntradaDoGate => ({
       db,
       organizationId: input.tenantId,
       orcamentoDaConfig: cfgUsada.orcamento,
@@ -1145,10 +1219,13 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
       purpose,
       provider: cfgUsada.provider,
       model,
-      origem: decisao.origem,
+      // A origem CORRENTE: depois da troca para a reserva, é a da reserva que fala.
+      origem,
       input,
       ...(deps.log ? { log: deps.log } : {}),
+      ...(deps.agora ? { agora: deps.agora } : {}),
     });
+  const gateDeOrcamento = (cfgUsada: OrgLlmConfig): Promise<void> => aplicarOrcamento(entradaDoGate(cfgUsada));
   await gateDeOrcamento(config);
 
   // Disciplina de cache: o prefixo estável org-wide (system do playbook + tools
@@ -2053,6 +2130,9 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
     });
     model = reservaDoModelo.modelId;
     origem = reservaDoModelo.origem;
+    // O único desvio de modelo que não volta ao gate: o orçamento já foi decidido para esta
+    // chamada, mas o modelo mudou, e a régua do plano é sobre o modelo.
+    await cobrarModeloDoPlano(entradaDoGate(config));
     startedAt = Date.now();
     try {
       result = await chamarCom(config, fabricaAtual);
