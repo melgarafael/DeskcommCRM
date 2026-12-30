@@ -130,7 +130,7 @@ protocolo ainda não roda no CI deste repositório. O que se sabe que falta para
   remarcar com a mesma chave no mesmo instante podem passar as duas, e a consulta do recibo responde
   `idempotency_conflict`. Fechar isso pede mudar o índice da tabela.
 
-E mais três:
+E mais quatro:
 
 - `correlation_id` do recibo de uma repetição ou consulta é o de quem está chamando; em
   `desklabs_get_receipt` sem contexto, é a própria chave. A correlação original está na auditoria,
@@ -138,3 +138,9 @@ E mais três:
 - `installation_id` é derivado do endereço público da instalação: trocar o domínio troca o id.
 - Só as três ferramentas de agenda honram a chave do contexto. As de envio de mensagem continuam com o
   argumento `idempotency_key` próprio, e o manifesto diz `honored: false` para elas.
+- **Voltar para a versão anterior nas 24 h seguintes.** Esta versão guarda a recusa da agenda junto da
+  chave (`status_code` 4xx), e a guarda vale 24 h. A versão anterior lê essa linha como repetição de algo
+  feito, e a ferramenta responde `marcado: true` sem compromisso nenhum. Pede quatro coisas juntas:
+  recusa, resposta perdida, volta de versão e repetição com a mesma chave dentro das 24 h; e só alcança
+  quem manda contexto. Não há conserto no código: a versão anterior não sabe ler marca nova. Quem volta
+  de versão espera 24 h antes de repetir uma marcação com chave antiga.
