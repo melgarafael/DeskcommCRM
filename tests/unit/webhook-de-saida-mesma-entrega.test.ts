@@ -247,6 +247,89 @@ describe("webhook de saída: o Reenviar é a mesma entrega (#1529)", () => {
     );
   });
 
+  it("webhook escolhido por 'a IA decide': o segredo não abriu, e o Reenviar refaz a entrega sem perguntar à IA", async () => {
+    const opcaoWebhook = { id: "avisar", rotulo: "Avisar o ERP", acao: { type: "call_webhook", config: { url, secret_enc: "00" } } };
+    const acoes = [
+      { type: "acao_inexistente" },
+      {
+        type: "ai_decide",
+        config: {
+          opcoes: [{ id: "nada", rotulo: "Etiquetar", acao: { type: "add_tag", config: { tags: ["x"] } } }, opcaoWebhook],
+        },
+      },
+    ];
+    const entrega = idDaEntrega(EVENTO, REGRA, 1, acoes);
+    const escolha = { escolha: "avisar", rotulo: "Avisar o ERP", acao_alvo: "call_webhook" };
+    const tabelas: Record<string, Linha[]> = {
+      automation_rules: [{ id: REGRA, organization_id: ORG, name: "Regra", actions: acoes }],
+      event_log: [evento()],
+      automation_rule_runs: [
+        {
+          id: "run-original",
+          organization_id: ORG,
+          rule_id: REGRA,
+          event_id: EVENTO,
+          actions_result: [
+            { type: "acao_inexistente", status: "failed", error: "unknown_action" },
+            {
+              type: "ai_decide",
+              status: "failed",
+              error: "segredo_ilegivel",
+              detail: { ...escolha, delivery_id: entrega, attempt: 3, attempts: 3 },
+            },
+          ],
+        },
+      ],
+    };
+    const banco = Object.assign(bancoFalso(tabelas), { rpc: async () => ({ data: "s3cr3t", error: null }) });
+    deps.criarClientDeSessao.mockResolvedValue(banco);
+    deps.criarClientAdmin.mockReturnValue(banco);
+
+    expect((await reenviar("run-original")).status).toBe(201);
+    expect(recebidas[0]?.["x-webhook-delivery"]).toBe(entrega);
+    expect(recebidas[0]?.["x-webhook-attempt"]).toBe("4");
+    expect(Object.values(recebidas[0] ?? {}).some((v) => String(v).includes("v1="))).toBe(true);
+    const novo = tabelas.automation_rule_runs?.[1];
+    expect(novo?.actions_result).toEqual([
+      expect.objectContaining({
+        type: "ai_decide",
+        status: "success",
+        detail: expect.objectContaining({ ...escolha, attempt: 4, resent_from_run_id: "run-original" }),
+      }),
+    ]);
+
+    // A partir do run do Reenviar, que só guarda os webhooks: a mesma entrega.
+    expect((await reenviar(novo?.id as string)).status).toBe(201);
+    expect(recebidas[1]?.["x-webhook-delivery"]).toBe(entrega);
+    expect(recebidas[1]?.["x-webhook-attempt"]).toBe("5");
+  });
+
+  it("'a IA decide' que escolheu outra ação não vira webhook no Reenviar", async () => {
+    const acoes = [
+      {
+        type: "ai_decide",
+        config: { opcoes: [{ id: "avisar", rotulo: "Avisar", acao: { type: "call_webhook", config: { url } } }] },
+      },
+    ];
+    const banco = bancoFalso({
+      automation_rules: [{ id: REGRA, organization_id: ORG, name: "Regra", actions: acoes }],
+      event_log: [evento()],
+      automation_rule_runs: [
+        {
+          id: "run-original",
+          organization_id: ORG,
+          rule_id: REGRA,
+          event_id: EVENTO,
+          actions_result: [{ type: "ai_decide", status: "success", detail: { escolha: "nada", acao_alvo: "add_tag" } }],
+        },
+      ],
+    });
+    deps.criarClientDeSessao.mockResolvedValue(banco);
+    deps.criarClientAdmin.mockReturnValue(banco);
+    expect((await reenviar("run-original")).status).toBe(409);
+    expect(recebidas).toHaveLength(0);
+  });
+
   it("ação removida antes do Reenviar: a que herda a posição sai com id novo, não com o da removida", async () => {
     // Duas ações IGUAIS para a mesma URL — o pior caso: nem a config as separa.
     const webhook = { type: "call_webhook", config: { url } };

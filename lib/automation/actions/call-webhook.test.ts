@@ -915,4 +915,31 @@ describe("segredo gravado que não abre", () => {
       await close();
     }
   });
+
+  it("falha passageira ao abrir: tenta de novo e a entrega sai assinada", async () => {
+    const assinaturas: unknown[] = [];
+    const servidor = createServer((req, res) => {
+      assinaturas.push(req.headers["x-webhook-signature-v2"] ?? Object.values(req.headers).find((v) => String(v).includes("v1=")));
+      res.writeHead(200);
+      res.end();
+    });
+    const { port, close } = await listen(servidor);
+    let leituras = 0;
+    try {
+      const ctx = baseCtx();
+      ctx.admin = {
+        rpc: async () =>
+          ++leituras === 1 ? { data: null, error: { message: "timeout" } } : { data: "s3cr3t", error: null },
+      } as unknown as ActionCtx["admin"];
+      const result = await executeCallWebhook(
+        ctx,
+        { url: `http://127.0.0.1:${port}/hook`, secret_enc: "00" },
+        { skipUrlCheck: true, retryDelaysMs: [0] },
+      );
+      expect(result.status).toBe("success");
+      expect(assinaturas).toEqual([expect.stringContaining("v1=")]);
+    } finally {
+      await close();
+    }
+  });
 });
