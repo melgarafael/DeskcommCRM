@@ -297,6 +297,25 @@ describe('transferirAgenteDaConversa — a passagem que não depende do classifi
     );
   });
 
+  it('⭐ com `revalidarMesmoAgente`, o mesmo agente é regravado — e as outras recusas continuam', async () => {
+    const jaNoDestino = { channel_session_id: SESSAO, active_ai_agent_id: AGENTE_DESTINO };
+    const entrada = { ...ENTRADA, revalidarMesmoAgente: true };
+
+    const p = poolFake({ ...CENARIO_OK, conversa: jaNoDestino });
+    await transferirAgenteDaConversa(p.db, entrada);
+    expect(p.escritas).toHaveLength(1);
+
+    const pausado = poolFake({
+      ...CENARIO_OK,
+      conversa: jaNoDestino,
+      publicados: { ...CENARIO_OK.publicados, [AGENTE_DESTINO]: '2026-12-01T00:00:00Z' },
+    });
+    await expect(transferirAgenteDaConversa(pausado.db, entrada)).rejects.toMatchObject({
+      codigo: 'agente_pausado',
+    });
+    expect(pausado.escritas).toHaveLength(0);
+  });
+
   it('conversa que sumiu entre a leitura e a escrita: erro claro, sem trilha órfã', async () => {
     const p = poolFake({ ...CENARIO_OK, updateSemLinha: true });
 
