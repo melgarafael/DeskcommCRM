@@ -7,7 +7,9 @@ import type * as Handler from "@/app/api/v1/agenda/agendamentos/_handler";
 import type * as Consulta from "@/lib/agenda/consulta";
 import type * as Agendamento from "@/lib/mcp/tools/agendamento";
 import type * as Pagamentos from "@/lib/mcp/tools/pagamentos";
+import type { ModuloOpcional } from "@/lib/instalacao/modulos";
 import type { McpAuthResult } from "@/lib/mcp/auth";
+import type { CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
 
 /**
  * O PROTOCOLO DESKLABS PELO SERVIDOR MCP: contexto na entrada, recibo na saída.
@@ -176,16 +178,13 @@ const contexto = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+/** O que a instalação e a organização têm ligado; ausente vale nenhum, como no servidor. */
+type Ligados = { modulos?: readonly ModuloOpcional[]; capacidades?: readonly CapacidadeDaOrganizacao[] };
+
 async function chamar(
   name: string,
   args: Record<string, unknown>,
-  o: {
-    contexto?: unknown;
-    cabecalho?: string;
-    auth?: Partial<McpAuthResult>;
-    modulos?: Parameters<typeof createMcpServer>[2];
-    capacidades?: Parameters<typeof createMcpServer>[3];
-  } = {},
+  o: { contexto?: unknown; cabecalho?: string; auth?: Partial<McpAuthResult> } & Ligados = {},
 ): Promise<Resposta> {
   const server = createMcpServer(
     {
@@ -672,7 +671,7 @@ describe("desklabs_get_receipt", () => {
 
 describe("desklabs_get_manifest", () => {
   type Capacidade = { name: string; tool: string; requires_approval: boolean; kind: string; effect: string; idempotency: { honored: boolean; ttl_seconds?: number } };
-  const manifesto = async (auth: Partial<McpAuthResult> = {}, ligados: Pick<Parameters<typeof chamar>[2], "modulos" | "capacidades"> = {}) => {
+  const manifesto = async (auth: Partial<McpAuthResult> = {}, ligados: Ligados = {}) => {
     banco.tabelas.api_tokens = [
       { id: TOKEN, organization_id: OUTRA_ORG, expires_at: "2000-01-01T00:00:00Z" },
       { id: TOKEN, organization_id: ORG, expires_at: "2030-01-01T00:00:00+00:00" },
