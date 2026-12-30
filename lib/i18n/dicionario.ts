@@ -21153,6 +21153,7 @@ export const DICIONARIO: Traducoes = {
   "Nome ou telefone": { es: "Nombre o teléfono" },
   "Escolha o contato": { es: "Elige el contacto" },
   "Escolha o atendimento": { es: "Elige la atención" },
+  "Nenhum atendimento ativo. Crie ou reative um em Configurações › Tipos de agendamento.": { es: "No hay ninguna atención activa. Crea o reactiva una en Configuración › Tipos de cita." },
   "A pessoa aceitou ser avisada quando abrir uma vaga": { es: "La persona aceptó recibir el aviso cuando se abra una plaza" },
   "Inscrever": { es: "Inscribir" },
   "Ninguém na fila.": { es: "Nadie en la fila." },
