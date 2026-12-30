@@ -269,6 +269,8 @@ const SITES: { arquivo: string; fronteira: string; papel?: "gerador" | "validado
   // derivado da mensagem — a mesma chave devolveria a recusa velha na nova tentativa.
   { arquivo: "lib/channels/zernio/api-v2.ts", fronteira: "api.idempotency-key", papel: "gerador" },
   { arquivo: "lib/api/idempotency.ts", fronteira: "api.idempotency-key", papel: "validador" },
+  // O executor repassa o UUID estável de chaveDoPasso. plano.test.ts verifica formato e repetição por alvo.
+  { arquivo: "lib/assistente-gerencial/executar-plano.ts", fronteira: "api.idempotency-key" },
   // A revisão exige um UUID e repassa a mesma chave à criação nativa de tarefa.
   { arquivo: "app/api/v1/assistente-gerencial/tarefa/route.ts", fronteira: "api.idempotency-key", papel: "validador" },
   { arquivo: "lib/extensions/http.ts", fronteira: "api.idempotency-key", papel: "validador" },

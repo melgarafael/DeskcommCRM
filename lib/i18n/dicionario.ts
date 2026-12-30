@@ -54,6 +54,7 @@ import { TEXTOS_JANELA_DO_CHAT } from "./janela-do-chat";
 import { TEXTOS_BUSCA_DE_FERRAMENTAS } from "./busca-de-ferramentas";
 import { TEXTOS_MIDIA_DO_PASSO_DO_FOLLOWUP } from "./midia-do-passo-do-followup";
 import { TEXTOS_VETOS_DA_PREVIA } from "./vetos-da-previa";
+import { TEXTOS_PLANOS_DO_OPERADOR } from "./planos-do-operador";
 import { TEXTOS_ASSISTENTES_CANVAS } from "./assistentes-canvas";
 import { TEXTOS_PAREAMENTO_DE_VOZ } from "./pareamento-de-voz";
 import { TEXTOS_RECADOS } from "./recados";
@@ -253,6 +254,7 @@ export const DICIONARIO: Traducoes = {
   // O canal de recados: faixa do topo, ícone, gaveta e Configurações › Recados.
   ...TEXTOS_RECADOS,
   ...TEXTOS_ASSISTENTES_CANVAS,
+  ...TEXTOS_PLANOS_DO_OPERADOR,
   ...TEXTOS_CADENCIAS_ORIGINAIS,
   ...TEXTOS_CADENCIAS,
   ...TEXTOS_HOTELARIA,
@@ -556,6 +558,7 @@ export const DICIONARIO: Traducoes = {
   "Escreva o roteiro antes de salvar.": { es: "Escribe el guion antes de guardar." },
   "Este lead não está no funil de cold call.": { es: "Este lead no está en el embudo de cold call." },
   "Este lead não tem telefone.": { es: "Este lead no tiene teléfono." },
+  "Este lead saiu da fila": { es: "Este lead salió de la cola", en: "This lead left the queue" },
   "Falta a etapa no funil:": { es: "Falta la etapa en el embudo:" },
   "Fila concluída": { es: "Cola terminada" },
   "Fila de ligações": { es: "Cola de llamadas" },
@@ -5561,6 +5564,8 @@ export const DICIONARIO: Traducoes = {
   "casos esperando você": { es: "casos esperándote" },
   "1 conversa esperando uma pessoa": { es: "1 conversación esperando a una persona" },
   "conversas esperando uma pessoa": { es: "conversaciones esperando a una persona" },
+  "1 conversa sua não lida": { es: "1 conversación tuya sin leer" },
+  "conversas suas não lidas": { es: "conversaciones tuyas sin leer" },
   // O contador de Tarefas (`components/shell/ContadorDeTarefas.tsx`): as em
   // aberto do próprio usuário logado.
   "1 tarefa em aberto": { es: "1 tarea abierta" },
@@ -9705,6 +9710,14 @@ export const DICIONARIO: Traducoes = {
   "Bogotá (Colômbia)": { es: "Bogotá (Colombia)" },
   "Quito e Guayaquil (Equador)": { es: "Quito y Guayaquil (Ecuador)" },
   "Cidade do México (México)": { es: "Ciudad de México (México)" },
+  "Caracas (Venezuela)": { es: "Caracas (Venezuela)" },
+  "Santo Domingo (República Dominicana)": { es: "Santo Domingo (República Dominicana)" },
+  "San José (Costa Rica)": { es: "San José (Costa Rica)" },
+  "Cidade do Panamá (Panamá)": { es: "Ciudad de Panamá (Panamá)" },
+  "Cidade da Guatemala (Guatemala)": { es: "Ciudad de Guatemala (Guatemala)" },
+  "San Salvador (El Salvador)": { es: "San Salvador (El Salvador)" },
+  "Tegucigalpa (Honduras)": { es: "Tegucigalpa (Honduras)" },
+  "Manágua (Nicarágua)": { es: "Managua (Nicaragua)" },
   "São Paulo (Brasil)": { es: "São Paulo (Brasil)" },
   "Manaus (Brasil)": { es: "Manaus (Brasil)" },
   "Belém (Brasil)": { es: "Belém (Brasil)" },
@@ -12089,6 +12102,14 @@ export const DICIONARIO: Traducoes = {
   "Bogotá": { es: "Bogotá" },
   "Quito e Guayaquil": { es: "Quito y Guayaquil" },
   "Cidade do México": { es: "Ciudad de México" },
+  "Caracas": { es: "Caracas" },
+  "Santo Domingo": { es: "Santo Domingo" },
+  "San José": { es: "San José" },
+  "Cidade do Panamá": { es: "Ciudad de Panamá" },
+  "Cidade da Guatemala": { es: "Ciudad de Guatemala" },
+  "San Salvador": { es: "San Salvador" },
+  "Tegucigalpa": { es: "Tegucigalpa" },
+  "Manágua": { es: "Managua" },
   "Lisboa": { es: "Lisboa" },
   "Madri": { es: "Madrid" },
   "Nova York": { es: "Nueva York" },
@@ -21247,6 +21268,9 @@ export const DICIONARIO: Traducoes = {
     es: "Elige y confirma el modelo de la propuesta antes de enviar.",
   },
   "Ver como o cliente recebe": {"es": "Ver como lo recibe el cliente"},
+  "Salve as alterações para atualizar a prévia.": {
+    es: "Guarda los cambios para actualizar la vista previa.",
+  },
   "Não foi possível gerar a prévia agora.": {"es": "No fue posible generar la vista previa ahora."},
   "Descartar rascunho": {"es": "Descartar borrador"},
   "Descartar este rascunho? A proposta anterior (se houver) não é afetada.": {"es": "¿Descartar este borrador? La propuesta anterior (si la hay) no se ve afectada."},

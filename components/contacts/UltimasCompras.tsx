@@ -4,7 +4,7 @@ import { format } from "date-fns";
 import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
-import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
+import { useLocaleDeData, useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
 import { useUltimasCompras } from "@/hooks/contacts/useUltimasCompras";
 import type { CompraDoContato } from "@/lib/leads/compras-do-contato";
@@ -36,6 +36,7 @@ export function UltimasCompras({
 }) {
   const t = useT();
   const localeDaData = useLocaleDeData();
+  const tagDeIdioma = useTagDeIdioma();
 
   // Leitura que FALHA não vira "sem compras" — é o defeito que o painel inteiro
   // combate: dizer que o cliente não comprou nada em cima de um erro de leitura.
@@ -84,7 +85,7 @@ export function UltimasCompras({
                 {compra.title}
               </span>
               <span className="shrink-0 tabular-nums text-muted-foreground" data-testid="compra-valor">
-                {formatMoney(compra.value_cents, compra.currency)}
+                {formatMoney(compra.value_cents, compra.currency, tagDeIdioma)}
                 {recorrente && (
                   <span data-testid="compra-recorrente" className="ml-1">
                     + {recorrente}
@@ -142,11 +143,11 @@ export function UltimasComprasDoContato({ contactId }: { contactId: string }) {
   );
 }
 
-function formatMoney(cents: number | null, currency: string | null): string {
+function formatMoney(cents: number | null, currency: string | null, idioma: string): string {
   if (cents == null) return "—";
   const cur = currency ?? "BRL";
   try {
-    return new Intl.NumberFormat("pt-BR", { style: "currency", currency: cur }).format(cents / 100);
+    return new Intl.NumberFormat(idioma, { style: "currency", currency: cur }).format(cents / 100);
   } catch {
     return `${(cents / 100).toFixed(2)} ${cur}`;
   }

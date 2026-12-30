@@ -20,12 +20,18 @@ export interface ChaveDeRecados {
 }
 
 /**
- * VAZIA DE PROPÓSITO: o canal nasce dormente. A cerimônia de chaves é ato humano
- * do mantenedor e ainda não aconteceu; com a lista vazia não há faixa, ícone nem
- * pedido de rede (`canalAtivo`). A chave real entra aqui, num PR próprio, depois
- * da cerimônia.
+ * As chaves do mantenedor, geradas na cerimônia de 2026-12-29. Trocar uma linha
+ * daqui troca quem pode falar com toda instalação: a impressão digital de cada
+ * uma está presa em `quem-ve.test.ts`, e uma chave nova sempre ganha `id` novo
+ * (R2, R3...), nunca reaproveita um.
+ *
+ * Lista vazia desliga o canal inteiro (`canalAtivo`): sem faixa, sem ícone, sem
+ * pedido de rede. É o que um fork faz para não ter canal nenhum.
  */
-export const CHAVES_EMBUTIDAS: readonly ChaveDeRecados[] = [];
+export const CHAVES_EMBUTIDAS: readonly ChaveDeRecados[] = [
+  { id: "R1", papel: "uso", spki: "MCowBQYDK2VwAyEAXygwxrM+qNZ50sdsaamEO9QnZwzYKwcZovru4Kk7HhQ=" },
+  { id: "R0", papel: "reserva", spki: "MCowBQYDK2VwAyEAoZclNTTu4WknoAkwB7jhwvcp1B9rVCr707a+TjsWjdg=" },
+];
 
 /** O id que a chave do `.env` recebe — uma só, de uso. */
 const ID_DA_CHAVE_DO_AMBIENTE = "LOCAL";
