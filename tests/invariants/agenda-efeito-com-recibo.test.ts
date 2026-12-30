@@ -519,6 +519,9 @@ describe("a função do banco", () => {
       expect(await segunda).toBe(exclusive ? "idempotency_conflict" : null);
       await b.query(exclusive ? "rollback" : "commit");
     } finally {
+      // `a` primeiro: `b` pode estar esperando a trava dela. Depois do commit, o rollback não faz nada.
+      await a.query("rollback");
+      await b.query("rollback");
       a.release();
       b.release();
     }
