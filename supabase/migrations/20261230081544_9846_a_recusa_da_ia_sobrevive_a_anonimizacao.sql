@@ -1,4 +1,4 @@
--- manifest: **Quem pediu para não ser atendido pela IA continua recusado depois de ter os dados apagados.** A anonimização de uma ficha com a recusa do atendimento por IA (`fn_recusou_atendimento_automatizado`) passa a deixar, em `lgpd_marcas_da_recusa_da_ia`, só uma marca irreversível de cada número de telefone da ficha (o `lid` do WhatsApp não vira marca): HMAC-SHA256 com uma chave da própria instalação (`private.app_secrets`, linha `marca_da_recusa_da_ia`, criada pelo banco, sem variável nova e sem `.env`), sobre a organização, o tipo e o valor canônico (`fn_telefone_da_recusa`). Sem o número, sem nome, sem ligação com a ficha, e com a data arredondada para o fim do dia. O gravador é o gatilho `trg_contacts_recusa_da_ia_marca` (AFTER UPDATE OF is_anonymized), que alcança todo caminho que anonimiza sem redefinir a cascata. Os dois gatilhos de herança da 9844 (`fn_contacts_recusa_da_ia_segue_o_numero`, `fn_contact_phones_recusa_da_ia_segue_o_numero`) passam a consultar a marca quando não acham recusa viva: a ficha que nasce com o número marcado nasce recusada, com a trava, `source = 'marca_da_recusa'` e `declined_at` do momento em que nasce, e o acerto vai para a auditoria (`lgpd.refusal_mark_matched`, sem número). As duas funções ganham `set jit = off` e a de `contacts` um quinto ramo de busca, pelo telefone canônico da ficha que recusou (a recusa gravada com o telefone vazio). Toda ficha anonimizada fica com `force_human = true` e sem autorização de IA (`ai_authorized_at`/`ai_authorized_reason` nulos), pelo `trg_contacts_anonimizada_fica_com_a_equipe`, mais o preenchimento das já anonimizadas (sem mexer em `updated_at` e sem a trava por linha de `trg_contact_redaction_lock`, num bloco só). `fn_upsert_wa_contact` não devolve ficha anonimizada e reconfere a gravação depois da espera pela linha (sem nada a gravar, confere a ficha e, com ela em alteração naquele momento, espera com leitura travada): a mensagem que chega durante a anonimização não devolve o número à ficha anonimizada, e o contato nasce de novo. A tabela é só do servidor (RLS sem policy, `service_role` só lê); a marca não tem prazo de expiração. Prova em `tests/invariants/recusa-da-ia-sobrevive-a-anonimizacao.test.ts`.
+-- manifest: **Quem pediu para não ser atendido pela IA continua recusado depois de ter os dados apagados.** A anonimização de uma ficha com a recusa do atendimento por IA (`fn_recusou_atendimento_automatizado`) passa a deixar, em `lgpd_marcas_da_recusa_da_ia`, só uma marca irreversível de cada número de telefone da ficha (o `lid` do WhatsApp não vira marca): HMAC-SHA256 com uma chave da própria instalação (`private.app_secrets`, linha `marca_da_recusa_da_ia`, criada pelo banco, sem variável nova e sem `.env`), sobre a organização, o tipo e o valor canônico (`fn_telefone_da_recusa`). Sem o número, sem nome, sem ligação com a ficha, e com a data arredondada para o fim do dia. O gravador é o gatilho `trg_contacts_recusa_da_ia_marca` (AFTER UPDATE OF is_anonymized), que alcança todo caminho que anonimiza sem redefinir a cascata. Os dois gatilhos de herança da 9844 (`fn_contacts_recusa_da_ia_segue_o_numero`, `fn_contact_phones_recusa_da_ia_segue_o_numero`) passam a consultar a marca quando não acham recusa viva: a ficha que nasce com o número marcado nasce recusada, com a trava, `source = 'marca_da_recusa'` e `declined_at` do momento em que nasce, e o acerto vai para a auditoria (`lgpd.refusal_mark_matched`, sem número). As duas funções ganham `set jit = off` e a de `contacts` um quinto ramo de busca, pelo telefone canônico da ficha que recusou (a recusa gravada com o telefone vazio). Toda ficha anonimizada fica com `force_human = true` e sem autorização de IA (`ai_authorized_at`/`ai_authorized_reason` nulos), pelo `trg_contacts_anonimizada_fica_com_a_equipe`, e as conversas dela com `contato_trava_humano = true` (`trg_contacts_anonimizada_trava_as_conversas`), mais o preenchimento das já anonimizadas (sem mexer em `updated_at` e sem a trava por linha de `trg_contact_redaction_lock`, num bloco só). `fn_upsert_wa_contact` não devolve ficha anonimizada e reconfere a gravação depois da espera pela linha (sem nada a gravar, confere a ficha e, com ela em alteração naquele momento, espera com leitura travada): a mensagem que chega durante a anonimização não devolve o número à ficha anonimizada, e o contato nasce de novo. A tabela é só do servidor (RLS sem policy, `service_role` só lê); a marca não tem prazo de expiração. Prova em `tests/invariants/recusa-da-ia-sobrevive-a-anonimizacao.test.ts`.
 --
 -- Idempotente: a chave entra com `on conflict do nothing` (reaplicar não a
 -- troca), `create table if not exists`, `create or replace function`,
@@ -414,6 +414,17 @@ create trigger trg_contacts_anonimizada_fica_com_a_equipe
   for each row when (new.is_anonymized)
   execute function public.fn_contacts_anonimizada_fica_com_a_equipe();
 
+-- As conversas da ficha anonimizada também ficam travadas. A cascata não põe
+-- `force_human` no SET, então o gatilho que recalcula a trava das conversas
+-- (`trg_contato_atualiza_trava_nas_conversas`, AFTER UPDATE OF force_human)
+-- não dispara nela: este dispara na virada de `is_anonymized` com a mesma
+-- função, que lê o `force_human` já verdadeiro.
+drop trigger if exists trg_contacts_anonimizada_trava_as_conversas on public.contacts;
+create trigger trg_contacts_anonimizada_trava_as_conversas
+  after update of is_anonymized on public.contacts
+  for each row when (new.is_anonymized and not coalesce(old.is_anonymized, false))
+  execute function public.fn_contato_atualiza_trava_nas_conversas();
+
 -- As fichas já anonimizadas, uma vez. `updated_at` fica como está (molde da
 -- 9844), e `trg_contact_redaction_lock` também fica desligado: ele toma uma
 -- trava consultiva por linha, presa até o fim da transação, e com milhares de
@@ -431,6 +442,11 @@ begin
      and (c.force_human is distinct from true or c.ai_authorized_at is not null or c.ai_authorized_reason is not null);
   alter table public.contacts enable trigger trg_contact_redaction_lock;
   alter table public.contacts enable trigger trg_contacts_updated_at;
+  -- As conversas delas, num comando só e sem gatilho por linha que trave.
+  update public.conversations v set contato_trava_humano = true
+    from public.contacts c
+   where c.id = v.contact_id and c.organization_id = v.organization_id
+     and c.is_anonymized and v.contato_trava_humano is distinct from true;
 end $anonimizadas$;
 
 -- ── 6. A mensagem que chega durante a anonimização ──────────────────────────

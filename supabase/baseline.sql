@@ -104194,6 +104194,17 @@ create trigger trg_contacts_anonimizada_fica_com_a_equipe
   for each row when (new.is_anonymized)
   execute function public.fn_contacts_anonimizada_fica_com_a_equipe();
 
+-- As conversas da ficha anonimizada também ficam travadas. A cascata não põe
+-- `force_human` no SET, então o gatilho que recalcula a trava das conversas
+-- (`trg_contato_atualiza_trava_nas_conversas`, AFTER UPDATE OF force_human)
+-- não dispara nela: este dispara na virada de `is_anonymized` com a mesma
+-- função, que lê o `force_human` já verdadeiro.
+drop trigger if exists trg_contacts_anonimizada_trava_as_conversas on public.contacts;
+create trigger trg_contacts_anonimizada_trava_as_conversas
+  after update of is_anonymized on public.contacts
+  for each row when (new.is_anonymized and not coalesce(old.is_anonymized, false))
+  execute function public.fn_contato_atualiza_trava_nas_conversas();
+
 -- As fichas já anonimizadas, uma vez. `updated_at` fica como está (molde da
 -- 9844), e `trg_contact_redaction_lock` também fica desligado: ele toma uma
 -- trava consultiva por linha, presa até o fim da transação, e com milhares de
@@ -104211,6 +104222,11 @@ begin
      and (c.force_human is distinct from true or c.ai_authorized_at is not null or c.ai_authorized_reason is not null);
   alter table public.contacts enable trigger trg_contact_redaction_lock;
   alter table public.contacts enable trigger trg_contacts_updated_at;
+  -- As conversas delas, num comando só e sem gatilho por linha que trave.
+  update public.conversations v set contato_trava_humano = true
+    from public.contacts c
+   where c.id = v.contact_id and c.organization_id = v.organization_id
+     and c.is_anonymized and v.contato_trava_humano is distinct from true;
 end $anonimizadas$;
 
 -- ── 6. A mensagem que chega durante a anonimização ──────────────────────────

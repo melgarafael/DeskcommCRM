@@ -796,6 +796,40 @@ describe("a ficha anonimizada não diz quem recusou", () => {
     expect(depois[0]!.em).toBeNull();
   });
 
+  it("as conversas da que recusou, da que passou para a equipe e da que tinha a IA autorizada ficam com a mesma trava", async () => {
+    const { rows: sessao } = await pool.query<{ id: string }>(
+      `insert into channel_sessions (organization_id, provider, waha_session_name, webhook_secret_encrypted)
+       values ($1, 'waha', 'sessao-9846', '\\x00') returning id`,
+      [ORG],
+    );
+    const recusou = await fichaQueRecusou(ORG);
+    const equipe = await fichaSemRecusa(ORG);
+    await pool.query("update contacts set force_human = true where id = $1", [equipe]);
+    const { rows: a } = await pool.query<{ id: string }>(
+      `insert into contacts (organization_id, name, source, phone_number, ai_authorized_at, ai_authorized_reason)
+       values ($1, 'Autorizada', 'manual', $2, now(), 'manual') returning id`,
+      [ORG, numero()],
+    );
+    const autorizada = a[0]!.id;
+    const fichas = [recusou, equipe, autorizada];
+    await pool.query(
+      `insert into conversations (organization_id, contact_id, channel, status, channel_session_id)
+       select $1, x, 'whatsapp', 'open', $3 from unnest($2::uuid[]) x`,
+      [ORG, fichas, sessao[0]!.id],
+    );
+    const travas = async () =>
+      (
+        await pool.query<{ t: boolean }>(
+          "select contato_trava_humano as t from conversations where contact_id = any($1::uuid[]) order by array_position($1::uuid[], contact_id)",
+          [fichas],
+        )
+      ).rows.map((r) => r.t);
+    // Controle: antes da anonimização, só a autorizada está sem a trava.
+    expect(await travas()).toEqual([true, true, false]);
+    for (const id of fichas) await anonimizar(ORG, id);
+    expect(await travas()).toEqual([true, true, true]);
+  });
+
   it("o preenchimento das já anonimizadas passa com 20 mil fichas e não deixa gatilho desligado", () => {
     const org = "98460000-0000-4000-8000-0000000000f4";
     // O estado de antes desta versão: anonimizadas sem a trava e com a autorização.
@@ -804,9 +838,25 @@ describe("a ficha anonimizada não diz quem recusou", () => {
       on conflict do nothing;
       alter table public.contacts disable trigger trg_contacts_anonimizada_fica_com_a_equipe;
       insert into contacts (organization_id, display_name, is_anonymized, anonymized_at, force_human, ai_authorized_at, ai_authorized_reason)
-        select '${org}', 'Cliente Anonimizado #' || g, true, now(), false, now(), 'manual' from generate_series(1, 20000) g;
+        select '${org}', 'Cliente Anonimizado #' || g, true, now(),
+               -- Metade já com a trava e sem autorização (o UPDATE das fichas não as toca):
+               -- só o preenchimento das conversas as corrige.
+               g % 2 = 0, case when g % 2 = 1 then now() end, case when g % 2 = 1 then 'manual' end
+          from generate_series(1, 20000) g;
       alter table public.contacts enable trigger trg_contacts_anonimizada_fica_com_a_equipe;
+      insert into channel_sessions (organization_id, provider, waha_session_name, webhook_secret_encrypted)
+        values ('${org}', 'waha', 'sessao-9846-preenche', '\\x00');
     `);
+    // Uma conversa por ficha, sem a trava (o estado de antes desta versão), em lotes.
+    for (let lote = 0; lote < 5; lote++) {
+      sql(`
+        insert into conversations (organization_id, contact_id, channel, status, channel_session_id)
+        select '${org}', c.id, 'whatsapp', 'open', (select id from channel_sessions where organization_id = '${org}')
+          from (select id from contacts where organization_id = '${org}' order by id offset ${lote * 4000} limit 4000) c;
+      `);
+    }
+    sql(`update conversations set contato_trava_humano = false where organization_id = '${org}';`);
+    expect(sql(`select count(*) from conversations where organization_id = '${org}' and not contato_trava_humano;`)).toBe("20000");
     // O bloco é lido da migration, não copiado.
     const arquivo = readdirSync(join(process.cwd(), "supabase/migrations")).find((n) => /^\d{14}_9846_.*\.sql$/.test(n))!;
     const mig = readFileSync(join(process.cwd(), "supabase/migrations", arquivo), "utf8");
@@ -816,10 +866,12 @@ describe("a ficha anonimizada não diz quem recusou", () => {
     const saida = sql(`
       select count(*) from contacts
        where is_anonymized and (force_human is distinct from true or ai_authorized_at is not null or ai_authorized_reason is not null);
+      select count(*) from conversations v join contacts c on c.id = v.contact_id
+       where c.is_anonymized and not v.contato_trava_humano;
       select string_agg(tgname::text || '=' || tgenabled::text, ',' order by tgname) from pg_trigger
        where tgrelid = 'public.contacts'::regclass and tgname in ('trg_contact_redaction_lock', 'trg_contacts_updated_at');
     `).split("\n");
-    expect(saida).toEqual(["0", "trg_contact_redaction_lock=O,trg_contacts_updated_at=O"]);
+    expect(saida).toEqual(["0", "0", "trg_contact_redaction_lock=O,trg_contacts_updated_at=O"]);
   }, 180_000);
 });
 
