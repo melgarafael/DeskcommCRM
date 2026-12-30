@@ -43,7 +43,13 @@ import { copiaDoTitular, O_QUE_FICA, SECOES_DA_EQUIPE } from "@/lib/lgpd/copia-d
 import { collectExportData, type ExportPayload } from "@/lib/lgpd/export-collector";
 
 /** Seções inteiras que não podem sair. */
-const SECOES_PROIBIDAS = ["conversation_notes", "case_chat_messages", "appointment_notices"];
+const SECOES_PROIBIDAS = [
+  "conversation_notes",
+  "case_chat_messages",
+  "appointment_notices",
+  "trabalhadores_achados",
+  "trabalhadores_correcoes",
+];
 
 /**
  * As seis notas da equipe SOBRE o titular (doc 110, 3A), escritas à mão: fora
@@ -241,6 +247,9 @@ function payloadCheio(): ExportPayload {
       },
     ],
     case_chat_messages: [{ id: "y", body: "SEGREDO-chat-interno" }],
+    trabalhadores_leituras: [{ conversation_id: "SEGREDO-tl", lida_em: "FICA-quando-leu", inteira: true }],
+    trabalhadores_achados: [{ id: "SEGREDO-ta", titulo: "SEGREDO-titulo", explicacao: "SEGREDO-explicacao" }],
+    trabalhadores_correcoes: [{ id: "SEGREDO-tc", confere: false, texto: "SEGREDO-correcao" }],
     // A forma de `toolCallsParaOTitular`: passo → chamadas → args. O funcionário da
     // agenda (`owner_user_id`, agendamento.ts) e o do repasse (`target_user_id`,
     // handoff.ts) moram nos argumentos; o termo da busca de contato pode ser o
@@ -432,6 +441,9 @@ const OUTRO_CONTATO = "contato-b";
 
 type Row = Record<string, unknown>;
 let banco: Record<string, Row[]>;
+/** Tabelas cuja leitura falha neste caso, e as que o coletor leu. */
+let falham: Set<string>;
+let lidas: string[];
 
 /** Banco falso que aplica `eq`/`in` como o Postgres; método que não conhece não filtra. */
 function consulta(tabela: string): unknown {
@@ -440,6 +452,8 @@ function consulta(tabela: string): unknown {
   let colunas = "";
   let faixa: [number, number] = [0, Number.MAX_SAFE_INTEGER];
   const executar = async () => {
+    lidas.push(tabela);
+    if (falham.has(tabela)) return { data: null, error: { message: "falhou (dublê)" }, count: null };
     const data = (banco[tabela] ?? [])
       .filter((r) => eqs.every(([k, v]) => r[k] === v))
       .filter((r) => ins.every(([k, vs]) => vs.includes(r[k])))
@@ -460,7 +474,7 @@ function consulta(tabela: string): unknown {
         if (prop === "maybeSingle" || prop === "single")
           return async () => {
             const r = await executar();
-            return { ...r, data: r.data[0] ?? null };
+            return { ...r, data: r.data?.[0] ?? null };
           };
         if (prop === "select")
           return (c: string) => {
@@ -505,6 +519,8 @@ beforeEach(() => {
   const meu = { org: ORG, contato: CONTATO };
   const doVizinho = { org: ORG, contato: OUTRO_CONTATO };
   const daOutraOrg = { org: OUTRA_ORG, contato: CONTATO };
+  falham = new Set();
+  lidas = [];
   banco = {
     organizations: [{ id: ORG, legal_name: "Empresa A", display_name: "A", dpo_email: null }],
     contacts: [
@@ -587,5 +603,91 @@ describe("isolamento do arquivo do titular", () => {
     const secoes = new Set([...Object.keys(data), ...Object.keys(cheio), ...Object.keys(payloadCheio())]);
     expect(secoes.size).toBeGreaterThan(40);
     expect([...secoes].filter((s) => !decididas.has(s))).toEqual([]);
+  });
+});
+
+describe("módulo Trabalhadores na coleta", () => {
+  const coletar = () =>
+    collectExportData({
+      organizationId: ORG,
+      requestId: "pedido-1",
+      contactId: CONTATO,
+      externalCustomerId: null,
+      pais: "BR",
+    });
+  const doModulo = (nomes: string[]) => nomes.filter((n) => n.startsWith("trabalhadores_"));
+  const instalar = () => {
+    banco.modulos_instalados = [{ modulo: "trabalhadores" }];
+  };
+
+  it("sem o módulo, nenhuma chave nova e nenhuma tabela dele é lida", async () => {
+    expect(doModulo(Object.keys(await coletar()))).toEqual([]);
+    expect(doModulo(lidas)).toEqual([]);
+    // Controle: instalado, sem nada sobre ele, as seções saem vazias.
+    instalar();
+    expect(await coletar()).toMatchObject({
+      trabalhadores_leituras: [],
+      trabalhadores_achados: [],
+      trabalhadores_correcoes: [],
+    });
+  });
+
+  it("todas as leituras saem, além de um lote de conversas e de uma página de linhas", async () => {
+    instalar();
+    const conversas = Array.from({ length: 130 }, (_, i) => `conv-${i}`);
+    banco.conversations = conversas.map((id) => linha({ org: ORG, contato: CONTATO }, { id }));
+    banco.trabalhadores_leituras = [...conversas, "conv-vizinho"].flatMap((conversation_id) =>
+      Array.from({ length: 6 }, () => ({ organization_id: ORG, conversation_id, lida_em: "x", inteira: true })),
+    );
+    // O mesmo achado cita conversas de lotes diferentes: sai uma vez só.
+    banco.trabalhadores_provas = ["conv-0", "conv-129"].map((conversation_id) => ({
+      organization_id: ORG, conversation_id, achado_id: "achado-1",
+    }));
+    banco.trabalhadores_achados = [{ organization_id: ORG, id: "achado-1" }, { organization_id: ORG, id: "achado-2" }];
+    banco.trabalhadores_correcoes = [{ organization_id: ORG, achado_id: "achado-1", id: "correcao-1" }];
+    // Outra empresa, com os MESMOS ids de conversa e de achado: nada dela entra.
+    const daOutra = { organization_id: OUTRA_ORG, conversation_id: "conv-0", achado_id: "achado-1" };
+    banco.trabalhadores_leituras.push({ ...daOutra, lida_em: "de-outra-empresa", inteira: true });
+    banco.trabalhadores_provas.push({ ...daOutra, achado_id: "achado-2" });
+    banco.trabalhadores_achados.push({ ...daOutra, id: "achado-1", titulo: "de-outra-empresa" });
+    banco.trabalhadores_correcoes.push({ ...daOutra, id: "correcao-de-outra-empresa" });
+    const dados = await coletar();
+    expect(dados.trabalhadores_leituras).toHaveLength(780);
+    expect(dados.trabalhadores_leituras?.some((l) => l.conversation_id === "conv-vizinho")).toBe(false);
+    expect(dados.trabalhadores_achados?.map((a) => a.id)).toEqual(["achado-1"]);
+    expect(dados.trabalhadores_correcoes?.map((c) => c.id)).toEqual(["correcao-1"]);
+    expect(JSON.stringify(dados)).not.toContain("de-outra-empresa");
+  });
+
+  it.each([
+    "conversations",
+    "trabalhadores_leituras",
+    "trabalhadores_provas",
+    "trabalhadores_achados",
+    "trabalhadores_correcoes",
+  ])("falha ao ler %s derruba a coleta, nunca entrega pela metade", async (tabela) => {
+    instalar();
+    banco.trabalhadores_provas = [{ organization_id: ORG, conversation_id: "conv-meu", achado_id: "achado-1" }];
+    falham.add(tabela);
+    await expect(coletar()).rejects.toThrow("trabalhadores_export_load_failed");
+  });
+
+  it("falha ao ler o registro do módulo em `modulos_instalados` lança", async () => {
+    const real = mock.admin() as { from: (t: string) => unknown };
+    mock.admin.mockReturnValue({
+      rpc: async () => ({ data: null, error: null }),
+      from: (tabela: string) => {
+        if (tabela !== "modulos_instalados") return real.from(tabela);
+        let modulo: unknown;
+        const q = {
+          select: () => q,
+          eq: (_: string, v: unknown) => ((modulo = v), q),
+          maybeSingle: async () =>
+            modulo === "trabalhadores" ? { data: null, error: { message: "falhou" } } : { data: null, error: null },
+        };
+        return q;
+      },
+    });
+    await expect(coletar()).rejects.toThrow("trabalhadores_export_module_read_failed");
   });
 });

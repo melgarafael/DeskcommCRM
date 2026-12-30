@@ -1,6 +1,6 @@
 # Canal de recados: arquitetura técnica
 
-Status: desenho final, implementado; o canal sai **dormente** (`CHAVES_EMBUTIDAS` vazia em `lib/recados/chaves.ts`: nada é buscado nem mostrado). Sobe junto com `prototipo.html` (o desenho visual), nesta pasta. O que ficou de fora ou mudou está marcado em C15.
+Status: desenho final, implementado; o canal saiu dormente na versão 1.173.0 e passou a funcionar na versão que trouxe as chaves do mantenedor (`grep -n -A3 "CHAVES_EMBUTIDAS:" lib/recados/chaves.ts`). Sobe junto com `prototipo.html` (o desenho visual), nesta pasta. O que ficou de fora ou mudou está marcado em C15.
 Repositório conferido: `main` em `b58a6b80e5` (21/12/2026). Todo caminho:linha abaixo foi relido nessa revisão.
 
 Marcas: **[visto]** = li no arquivo, com caminho:linha · **[medido]** = executei e vi a saída · **[suposto]** = inferência ou fato externo que não medi.

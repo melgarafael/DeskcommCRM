@@ -1631,6 +1631,10 @@ export const AUDIT_ACTIONS = [
   // que decide se a tela de limpeza de contatos mostra "Parecidos — confira" —
   // o ato administrativo que abriu (ou fechou) essa seção para a organização.
   "crm.duplicados_por_nome_alterado",
+  // O admin ligou/desligou "Atendente pode remover a pessoa que ficou sem
+  // contato" (doc 544, #6399): muda quem leva a pessoa junto ao excluir o último
+  // contato dela.
+  "crm.atendente_remove_pessoa_sem_contato_alterado",
   // O admin ligou/desligou o aviso das transferências para atendimento humano
   // (#3784) — o mesmo número e o mesmo teto diário do Aviso de caso.
   "crm.aviso_de_transferencia_alterado",
@@ -1853,6 +1857,29 @@ export const AUDIT_ACTIONS = [
   // valor — nunca o link: a trilha é append-only e a cascata de LGPD não a alcança.
   "pagamento.link_registrado",
   "pagamento.confirmado",
+  // A conta de recebimento da empresa (ADR-0009): provedor, modo, quatro últimos e
+  // id da conta. Nunca a chave. Trocar de conta leva as duas.
+  "pagamento.conta_conectada",
+  "pagamento.conta_chave_trocada",
+  "pagamento.conta_trocada",
+  "pagamento.conta_desconectada",
+  // A cobrança criada pelo CRM na conta da empresa. Nunca link, código ou descrição.
+  "pagamento.cobranca_criada",
+  "pagamento.cobranca_cancelada",
+  // Passou do prazo combinado: encerrada no gateway pela conferência periódica.
+  "pagamento.cobranca_vencida",
+  // A equipe deu a cobrança como paga à mão; `metadata.baixa` diz por quê.
+  "pagamento.baixa_manual",
+  "pagamento.devolvido",
+  "pagamento.a_conferir",
+  "pagamento.rodada",
+  // Receber pagamentos: prazo, aviso ao cliente, e o agente freado que voltou a cobrar.
+  "pagamento.ajustes_alterados",
+  "pagamento.agente_religado",
+  // Para onde vai o Pix sem meio de pagamento: tipo e quatro últimos da chave.
+  "pagamento.chave_pix_alterada",
+  // Uma cobrança criada sem negócio ganhou um.
+  "pagamento.cobranca_ligada_ao_negocio",
   // Reação enviada pelo inbox (#4194). Sem o emoji no metadata: a trilha guarda
   // o evento, não o conteúdo — mesma regra de message.edited/revoked.
   "message.reaction_sent",

@@ -39,6 +39,9 @@ import { cleanup, render, screen } from "@testing-library/react";
 
 import { InboxFilters, type InboxFiltersValue } from "@/components/inbox/InboxFilters";
 
+vi.mock("@/hooks/inbox/useMinhasNaoLidas", () => ({
+  useMinhasNaoLidas: () => ({ data: 0 }),
+}));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
 vi.mock("@/hooks/channels/useChannelSessions", () => ({
   useChannelSessions: () => ({ data: [] }),

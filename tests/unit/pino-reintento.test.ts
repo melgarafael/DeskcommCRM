@@ -81,7 +81,7 @@ function adminFalso(opcoes: { tipo?: string; chaveDeMapas?: boolean } = {}) {
 
 const listagemComPino = () =>
   new Response(
-    JSON.stringify({ status: "success", messages: [{ id: "wamid.PINO", metadata: { location: { latitude: -23.5613991, longitude: -46.6565323 } } }] }),
+    JSON.stringify({ pagination: { nextCursor: null, hasMore: false }, data: [{ id: "wamid.PINO", metadata: { location: { latitude: -23.5613991, longitude: -46.6565323 } } }] }),
     { status: 200 },
   );
 
@@ -192,7 +192,7 @@ describe("a nova busca do pino", () => {
   });
 
   it("a API ainda sem coordenadas (ou não era pino): tenta de novo, e desiste aos 15 minutos", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({ status: "success", messages: [] }), { status: 200 }));
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({ pagination: { nextCursor: null, hasMore: false }, data: [] }), { status: 200 }));
     const r = await tratarNovaBuscaDoPino(evento(), { admin: adminFalso() as never, agora: () => CRIADO + ESPERA_INICIAL_MS });
     expect(r.status).toBe("retry");
     const tarde = await tratarNovaBuscaDoPino(evento(), { admin: adminFalso() as never, agora: () => CRIADO + DESISTE_APOS_MS });

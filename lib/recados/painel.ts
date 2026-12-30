@@ -93,7 +93,7 @@ export type SituacaoDosRecados =
   | "nunca_buscou"
   | "ainda_nao_buscou_desde_que_religou"
   | "sem_confirmacao"
-  /** Nenhuma chave pública nesta imagem: o canal nasce dormente até a cerimônia de chaves. */
+  /** Nenhuma chave pública em vigor (um fork que esvaziou `CHAVES_EMBUTIDAS` e não pôs a sua no `.env`): o canal não existe. */
   | "canal_inativo";
 
 export type RecadoNaTela = Recado & { readonly visto: boolean };

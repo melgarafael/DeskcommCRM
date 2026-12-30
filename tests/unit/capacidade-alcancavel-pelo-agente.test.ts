@@ -177,6 +177,9 @@ const ESCRITA_QUE_E_TRABALHO_DE_ATENDENTE: ReadonlyArray<string> = [
   // envia — só o manager envia). O dano máximo é um rascunho a mais para
   // descartar.
   "crm_draft_proposal",
+  // ADR-0009 — a rota equivalente (`POST conversations/[id]/cobrancas`) pede papel
+  // `agent`: o atendente cobra o cliente da conversa dele.
+  "crm_solicitar_pagamento",
   // `app/api/v1/conversations/[id]/drafts/` — POST exige `agent` (auth-dual).
   // Paridade medida com a própria rota: quem integra e quem atende criam
   // rascunho com o MESMO papel. O poder concedido é o MENOR possível — a tool

@@ -120,6 +120,11 @@ export interface ChannelSendInput {
    */
   materialId?: string;
   /**
+   * A cobrança que ESTA mensagem entrega (ADR-0009): vira o ponteiro no `metadata`
+   * da linha, de onde a conversa desenha o cartão. Só o servidor a preenche.
+   */
+  cobrancaId?: string;
+  /**
    * A mensagem que ESTA resposta CITA (#4880, ponto 2) — o NOSSO id
    * (`messages.id`), não o do provider.
    *
