@@ -973,6 +973,13 @@ export const MOTIVO_PESSOA_ASSUMIU_NO_TURNO = 'pessoa_assumiu_a_conversa';
  */
 export const MOTIVO_RESPOSTA_OBSOLETA_NO_ENVIO = 'resposta_obsoleta';
 
+/**
+ * Pedidos de envio tolerados depois que o turno foi descartado. São dois, e não um:
+ * trocar o texto por um template é uma tentativa legítima, e o modelo precisa ler que
+ * ela também foi barrada.
+ */
+const INSISTENCIAS_ATE_ENCERRAR_O_DESCARTE = 2;
+
 // Shape que o drain (F2-05) grava no payload do job — organization/lead vêm da
 // ROW do job (fonte confiável), nunca daqui; o payload só carrega ponteiros do CRM.
 const inboundTurnPayloadSchema = z
@@ -4679,8 +4686,12 @@ async function executarTurnoDoAgente(
         'NÃO envie mais nada neste turno (nem texto nem template) — encerre agora. O próximo turno lê a conversa inteira e responde a tudo de uma vez.',
     },
   };
-  const erroDoTurnoDescartado = () =>
-    motivoDoDescarte === 'pessoa_assumiu' ? ERRO_PESSOA_ASSUMIU : ERRO_RESPOSTA_OBSOLETA;
+  // Quantas vezes o modelo pediu envio DEPOIS do descarte, já avisado para encerrar.
+  let insistenciasNoDescarte = 0;
+  const erroDoTurnoDescartado = () => {
+    insistenciasNoDescarte += 1;
+    return motivoDoDescarte === 'pessoa_assumiu' ? ERRO_PESSOA_ASSUMIU : ERRO_RESPOSTA_OBSOLETA;
+  };
   // TURNO MUDO: quantas vezes o modelo chamou `send_message` e se passou a conversa à
   // equipe. Os dois dizem que o silêncio foi decisão — só sem eles o motor pede a
   // correção do turno que terminou sem falar com o cliente (ver depois da chamada principal).
@@ -8219,7 +8230,7 @@ async function executarTurnoDoAgente(
           })
         : null;
     // A apresentação do catálogo é terminal: ela soma à parada do envio final, não a troca.
-    const paradaDoLaco =
+    const paradaDeclarada: { pararQuando?: NonNullable<typeof paradaAposEnvio> } =
       preview?.kind === 'assisted'
         ? { pararQuando: () => preview.result.candidates.length > 0 }
         : rawTools.present_catalog_items
@@ -8230,6 +8241,16 @@ async function executarTurnoDoAgente(
           : paradaAposEnvio
             ? { pararQuando: paradaAposEnvio }
             : {};
+    // Turno DESCARTADO (o cliente escreveu de novo, ou uma pessoa assumiu): nada mais
+    // sai dele, e o erro já manda o modelo encerrar. Nem todo modelo obedece: um pediu
+    // `send_message` 8 vezes seguidas, e a mensagem nova do cliente só foi atendida
+    // quando o laço acabou. Ele é avisado e ainda pode encerrar sozinho; na segunda
+    // insistência quem encerra é o motor, com qualquer valor do knob de parada.
+    const paradaDoLaco = {
+      pararQuando: (estado: Parameters<NonNullable<typeof paradaAposEnvio>>[0]) =>
+        insistenciasNoDescarte >= INSISTENCIAS_ATE_ENCERRAR_O_DESCARTE ||
+        (paradaDeclarada.pararQuando?.(estado) ?? false),
+    };
 
     // O modelo decide tools livremente dentro do teto de steps (knob AGENT_MAX_STEPS).
     //
@@ -8291,6 +8312,7 @@ async function executarTurnoDoAgente(
     if (
       modoDaParada === 'on' &&
       paradaElegivel &&
+      !turnoDescartado &&
       turn.result.finishReason === 'tool-calls' &&
       (turn.result.steps?.length ?? 0) < maxSteps
     ) {
