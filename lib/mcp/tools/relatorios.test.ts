@@ -1442,6 +1442,35 @@ describe("crm_get_funnel_report — a taxa do funil inteiro", () => {
     });
   });
 
+  it("⭐ levado, reaberto e perdido de verdade: a perda volta a contar no funil de saída", async () => {
+    const levadoNoDia10 = (saida: Linha, destino: Linha = {}) => {
+      const conjunto = conjuntoDaTrocaPelaRota(saida, {
+        source_metadata: { clonado_de: { lead_id: "o1", pipeline_id: F1 } },
+        ...destino,
+      });
+      conjunto.crm_lead_activities = [
+        {
+          organization_id: ORG_A,
+          id: "ida-o1",
+          type: "demand_closed",
+          lead_id: "o1",
+          payload: { desfecho: "lost", to_pipeline_id: F2, to_lead_id: "d1" },
+          performed_at: "2026-09-10T12:00:01.000Z",
+        },
+      ];
+      return relatorio({ ...SETEMBRO, funil_id: F1 }, bancoFalso(conjunto, ATRITO));
+    };
+    // Reaberto e perdido por preço no dia 25: a ida do dia 10 é de um fecho anterior.
+    const perdido = await levadoNoDia10({ closed_at: "2026-09-25T12:00:00.000Z" });
+    expect(perdido.taxa_do_funil).toMatchObject({ criados: 1, ganhos: 0, taxa: 0 });
+    expect(perdido.origem.linhas.map((l) => `${l.status}:${l.quantidade}`)).toEqual(["lost:1"]);
+    // Controle: sem reabrir, o fecho atual é a própria ida, e o card não conta.
+    expect((await levadoNoDia10({})).taxa_do_funil).toMatchObject({ criados: 0, taxa: null });
+    // Vínculo herdado: a cópia `d1` nasceu de outro card, e a perda deste é dele.
+    const herdado = await levadoNoDia10({}, { source_metadata: { clonado_de: { lead_id: "l0" } } });
+    expect(herdado.taxa_do_funil).toMatchObject({ criados: 1, ganhos: 0, taxa: 0 });
+  });
+
   it("⭐ cópia apagada ou de outra organização: a origem perdida continua em criados", async () => {
     const apagada = await pelaRota(
       { ...SETEMBRO, funil_id: F1 },

@@ -143,6 +143,7 @@ export interface InboundMessageEvent {
    * leitura é de `extrairAtribuicaoMeta`. Opcional porque só a ingestão o lê.
    */
   referral?: unknown;
+  quotedExternalId?: string;
 }
 
 /** Status de entrega de uma mensagem que ENVIAMOS (sent/delivered/read/failed). */
@@ -192,6 +193,7 @@ export interface OutboundEchoEvent {
     /** Nome original do arquivo, só em `document` — idem a recebida (#2613). */
     filename?: string | null;
   } | null;
+  quotedExternalId?: string;
 }
 
 /**
@@ -288,6 +290,12 @@ function str(v: unknown): string | null {
 /** Objeto simples (nem array, nem null) — a guarda para dado que vem do fio. */
 function objetoSimples(v: unknown): Record<string, unknown> | null {
   return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+}
+
+function idDaCitada(raw: Record<string, unknown>): string | null {
+  const contexto = objetoSimples(raw.context);
+  const id = str(contexto?.id)?.trim();
+  return id && id.length > 0 ? id : null;
 }
 
 /** Rótulo do botão tocado: `button.text` (modelo) ou `interactive.button_reply|list_reply.title`. */
@@ -425,6 +433,7 @@ export function parseMetaWebhook(envelope: MetaWebhookEnvelope): MetaWebhookEven
             tipo !== "contacts" && !cliqueDeBotao ? (raw[tipo] as Record<string, unknown> | undefined) : undefined;
           const sharedContact = tipo === "contacts" ? parseMetaInboundContact(raw) : null;
           const { tipoCrm, rawType } = noVocabularioDoCrm(tipo);
+          const quotedExternalId = idDaCitada(raw);
 
           out.push({
             kind: "inbound_message",
@@ -456,6 +465,7 @@ export function parseMetaWebhook(envelope: MetaWebhookEnvelope): MetaWebhookEven
                   }
                 : null,
             referral: raw.referral ?? null,
+            ...(quotedExternalId ? { quotedExternalId } : {}),
           });
         }
         continue;
@@ -497,6 +507,7 @@ export function parseMetaWebhook(envelope: MetaWebhookEnvelope): MetaWebhookEven
           const corpoMidia = tipo !== "contacts" ? (raw[tipo] as Record<string, unknown> | undefined) : undefined;
           const sharedContact = tipo === "contacts" ? parseMetaInboundContact(raw) : null;
           const { tipoCrm, rawType } = noVocabularioDoCrm(tipo);
+          const quotedExternalId = idDaCitada(raw);
           out.push({
             kind: "outbound_echo",
             wabaId,
@@ -523,6 +534,7 @@ export function parseMetaWebhook(envelope: MetaWebhookEnvelope): MetaWebhookEven
                     filename: str(corpoMidia.filename),
                   }
                 : null,
+            ...(quotedExternalId ? { quotedExternalId } : {}),
           });
         }
         continue;

@@ -272,6 +272,22 @@ describe("POST /api/v1/contacts/import — desfecho por linha", () => {
     expect(db.rpc).toHaveBeenCalledTimes(1);
   });
 
+  it("linha em branco no meio não desloca o número da linha com erro", async () => {
+    const db = banco();
+    const resumo = await importar([
+      `Ana,${PHONE},ana@example.com`,
+      "",
+      "Inválida,,ana..silva@example.com",
+    ]);
+
+    // Cabeçalho = 1, Ana = 2, em branco = 3: o erro está na linha 4 do arquivo.
+    expect(resumo).toEqual({
+      total_linhas: 2, imported: 1, skipped_duplicates: 0,
+      errors: [{ linha: 4, motivo: expect.any(String) }],
+    });
+    expect(db.tentativas).toHaveLength(1);
+  });
+
   it("continua após erro de gravação sem reservar o telefone da linha que falhou", async () => {
     const db = banco({ falhas: [{ code: "23514", message: "Falha de gravação" }, null] });
     const resumo = await importar([`Primeira,${PHONE},`, `Segunda,${PHONE},`]);

@@ -879,7 +879,7 @@ async function runRetomadaAoDevolver(
     media_storage_path: string | null;
     media_derived_text: string | null;
   }>(
-    `select direction, sent_via, type, body, media_url, media_storage_path, media_derived_text
+    `select direction, sent_via, type, body, media_url, media_storage_path, media_derived_text, metadata
        from messages
       where organization_id = $1 and conversation_id = $2
         and coalesce(metadata->>'dispatch_mode', '') <> 'institutional'

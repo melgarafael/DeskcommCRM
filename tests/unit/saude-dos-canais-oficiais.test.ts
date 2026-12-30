@@ -182,7 +182,7 @@ describe("canal intermediado", () => {
   });
 
   it("pergunta pela CONTA, no caminho de saúde — não varre a lista", async () => {
-    // A varredura de `GET /v1/accounts` respondia "a conta existe", que é outra
+    // A varredura da lista de contas respondia "a conta existe", que é outra
     // pergunta. Se alguém voltar a ela, os casos acima passam a ser encenação.
     // Restaura a credencial explicitamente: `mockClear` zera CHAMADAS, não a
     // implementação, e o caso anterior deixou `null` — sem isto o teste passaria
@@ -196,8 +196,11 @@ describe("canal intermediado", () => {
     const espia = respondeCom(ELO_VIVO);
     globalThis.fetch = espia;
     await saude();
-    const url = String((espia as unknown as { mock: { calls: unknown[][] } }).mock.calls[0]![0]);
-    expect(url).toContain("/v1/accounts/conta-1/health");
+    const [url, init] = (espia as unknown as { mock: { calls: [unknown, RequestInit | undefined][] } }).mock.calls[0]!;
+    // Na v2 a leitura `GET /accounts/{id}/health` devolve a saúde GUARDADA, sem
+    // `platformConnection`; a sonda AO VIVO do elo com a Meta é o POST abaixo.
+    expect(String(url)).toBe("https://z.example/v2/accounts/conta-1/health-checks");
+    expect(init?.method).toBe("POST");
   });
 });
 

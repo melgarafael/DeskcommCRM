@@ -34,7 +34,7 @@ export interface ModeloDoCatalogo {
 }
 
 export type EscolhaDeModelo =
-  | { escolhido: true; modelId: string; origem: "curado" | "automatico" }
+  | { escolhido: true; modelId: string; origem: "organizacao" | "curado" | "automatico" }
   | { escolhido: false; motivo: "catalogo_vazio" | "nenhum_com_ferramentas" };
 
 /**
@@ -75,8 +75,16 @@ function ehGratuito(m: ModeloDoCatalogo): boolean {
 
 export function escolherModeloDoProvedor(
   modelos: ReadonlyArray<ModeloDoCatalogo>,
+  /** `organizations.settings.llm.default_model`; só vale se estiver entre `modelos` e servir. */
+  daOrganizacao?: string | null,
 ): EscolhaDeModelo {
   if (modelos.length === 0) return { escolhido: false, motivo: "catalogo_vazio" };
+
+  // 0) O padrão que a EMPRESA já tem (o do molde de IA, ou o que alguém escolheu
+  //    em Provedores). Ignorá-lo fazia a empresa nova nascer com o modelo barato
+  //    do molde e o 1º agente dela sair no curado do provedor, dez vezes mais caro.
+  const proprio = daOrganizacao ? modelos.find((m) => m.model_id === daOrganizacao && serve(m)) : undefined;
+  if (proprio) return { escolhido: true, modelId: proprio.model_id, origem: "organizacao" };
 
   // 1) O curado vence sempre — é uma escolha que alguém fez de propósito, e ela
   //    não deve ser reavaliada por preço.

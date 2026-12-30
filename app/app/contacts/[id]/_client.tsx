@@ -56,6 +56,7 @@ import { NiveisDaOrigem } from "@/components/contacts/NiveisDaOrigem";
 import { PropostasDeDado } from "@/components/contacts/PropostasDeDado";
 import { RoteirosDoContato } from "@/components/contacts/RoteirosDoContato";
 import { UltimasComprasDoContato } from "@/components/contacts/UltimasCompras";
+import { CobrancasDoCliente } from "@/components/pagamentos/CobrancasDoCliente";
 import { ConversaNoDossie } from "@/components/kanban/ConversaNoDossie";
 import { nomeDoContato, rotuloParaAEquipe } from "@/lib/contacts/rotulo-do-contato";
 import { ORIGEM_AGENDA_DO_CELULAR, origemDoContato } from "@/lib/leads/origem-do-contato";
@@ -714,8 +715,9 @@ export function ContactDetailClient({
               na ficha do contato — negócios ganhos em todos os funis, com data,
               título, valor, campos escolhidos pela organização e atalho. */}
           {!contact.is_anonymized && (
-            <div className="mt-4">
+            <div className="mt-4 space-y-4">
               <UltimasComprasDoContato contactId={contactId} />
+              <CobrancasDoCliente contactId={contactId} />
             </div>
           )}
           {/*
