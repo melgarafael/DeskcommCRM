@@ -28,6 +28,7 @@ import userEvent from "@testing-library/user-event";
 import { InboxFilters, type InboxFiltersValue } from "@/components/inbox/InboxFilters";
 import type * as CanaisModule from "@/hooks/channels/useChannelSessions";
 import type { ActiveOrg } from "@/lib/auth/types";
+import { abrirPainelDeFiltros } from "@/tests/helpers/abrir-painel-de-filtros";
 
 const activeOrgRef: { current: ActiveOrg | null } = { current: null };
 /** `undefined` = consulta em voo (ou desabilitada por `enabled: !!orgId`). */
@@ -85,6 +86,7 @@ describe("(a) ainda não sei — org nula / consultas em voo", () => {
   it("com filtro aplicado: o gatilho está na tela, mostra a etiqueta e limpa", async () => {
     const onChange = vi.fn();
     render(<InboxFilters value={{ ...base, tag: "vip" }} onChange={onChange} />);
+    abrirPainelDeFiltros();
 
     // O gatilho existe E diz qual filtro está valendo — não é um botão mudo.
     const botao = gatilho();
@@ -106,6 +108,7 @@ describe("(a) ainda não sei — org nula / consultas em voo", () => {
   it('com filtro aplicado: o item "Todas as tags" também desfaz o filtro', async () => {
     const onChange = vi.fn();
     render(<InboxFilters value={{ ...base, tag: "vip" }} onChange={onChange} />);
+    abrirPainelDeFiltros();
     const user = await abreOMenu();
     await user.click(screen.getByRole("menuitem", { name: "Todas as tags" }));
     expect(onChange).toHaveBeenCalledWith(
@@ -115,6 +118,7 @@ describe("(a) ainda não sei — org nula / consultas em voo", () => {
 
   it("sem filtro: a barra não quebra e o gatilho anuncia o carregamento", async () => {
     render(<InboxFilters value={base} onChange={() => {}} />);
+    abrirPainelDeFiltros();
     // A busca do topo continua na tela — a barra inteira não depende do vocabulário.
     expect(screen.getByLabelText("Buscar conversas")).toBeInTheDocument();
     expect(gatilho()).not.toBeNull();
@@ -132,6 +136,7 @@ describe("(a) ainda não sei — org nula / consultas em voo", () => {
       visibility_mode: "all",
     };
     render(<InboxFilters value={{ ...base, tag: "vip" }} onChange={() => {}} />);
+    abrirPainelDeFiltros();
     expect(gatilho()).not.toBeNull();
   });
 });
@@ -147,6 +152,7 @@ describe("(b) sei, e está vazio", () => {
     tagsRef.current = [];
     tagsDoContatoRef.current = [];
     render(<InboxFilters value={base} onChange={() => {}} />);
+    abrirPainelDeFiltros();
     expect(gatilho()).toBeNull();
   });
 
@@ -161,6 +167,7 @@ describe("(b) sei, e está vazio", () => {
     tagsDoContatoRef.current = [];
     const onChange = vi.fn();
     render(<InboxFilters value={{ ...base, tag: "apagada" }} onChange={onChange} />);
+    abrirPainelDeFiltros();
 
     expect(gatilho()!.textContent).toContain("apagada");
     const user = await abreOMenu();
@@ -182,6 +189,7 @@ describe("(c) sei, e tem itens", () => {
     tagsRef.current = ["retorno"];
     tagsDoContatoRef.current = ["vip"];
     render(<InboxFilters value={base} onChange={() => {}} />);
+    abrirPainelDeFiltros();
 
     expect(gatilho()).not.toBeNull();
     await abreOMenu();
@@ -202,6 +210,7 @@ describe("o menu aberto sobrevive a re-render do pai", () => {
     tagsRef.current = ["vip"];
     tagsDoContatoRef.current = [];
     const { rerender } = render(<InboxFilters value={base} onChange={() => {}} />);
+    abrirPainelDeFiltros();
     await abreOMenu();
     expect(screen.getByRole("menuitemcheckbox", { name: /vip/ })).toBeInTheDocument();
 
@@ -222,6 +231,7 @@ describe("o menu aberto sobrevive a re-render do pai", () => {
     tagsRef.current = ["vip"];
     tagsDoContatoRef.current = [];
     const { rerender } = render(<InboxFilters value={base} onChange={() => {}} />);
+    abrirPainelDeFiltros();
     await abreOMenu();
 
     // A organização ficou sem etiqueta nenhuma com o menu aberto (a última foi
