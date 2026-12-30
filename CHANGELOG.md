@@ -8,6 +8,245 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [1.180.0] — 2026-12-30
+
+### Adicionado
+
+- **O agente de IA pode enviar o link de pagamento durante a conversa** Em Configurações › Receber pagamentos, quem administra escolhe **quais agentes podem cobrar**. Quando o cliente quer pagar, o agente cobra sozinho o que tem preço no catálogo ou a proposta que o cliente aceitou: o sistema envia o link e, em outra mensagem, o código Pix. O valor vem sempre do cadastro, nunca da IA.
+
+  Valor combinado na conversa não é cobrado direto. Ele aparece como **Sugerida pela IA**, e alguém da equipe revisa e cobra, ou descarta. A sugestão vence em 24 horas. Se a equipe cancelar três cobranças de um agente em sete dias, ele passa a só sugerir até um administrador liberar de novo.
+
+  Quando o pagamento é conferido, o cliente recebe uma mensagem de confirmação. Dá para mudar o texto, desligar o aviso e definir o prazo das cobranças da IA na mesma tela. Todos os agentes começam sem permissão para cobrar.
+
+  Fora do horário do canal, a confirmação ao cliente não sai. Em canais sem número de telefone, como o Instagram, quem cobra continua sendo a equipe.
+
+- **A sua empresa pode cobrar o cliente dentro da conversa, pelo Asaas** Quem administra liga **Link de pagamento na conversa** em Recursos opcionais e conecta a conta do Asaas em Configurações › Receber pagamentos. A partir daí, o botão **+** da conversa ganha **Cobrar**: a pessoa informa valor, descrição e vencimento, e o cliente recebe o link de pagamento e, numa mensagem separada, o código Pix pronto para copiar.
+
+  Quando o cliente paga, a cobrança vira **Paga** sozinha, na conversa e em Análise › Pagamentos de clientes, e, se quem cobrou escolheu isso, o negócio é marcado como ganho. Pagamento a menos, ou que chega depois de a cobrança ser encerrada, vai para **A conferir** e avisa a equipe, sem fechar negócio.
+
+  O dinheiro cai direto na conta do Asaas da empresa. A chave fica guardada com cifra e não volta a aparecer na tela. O recurso vem desligado, e nada muda para quem não ligar.
+
+  Crédito: @webtecnica, pela base da conta de recebimento.
+
+- **Dá para reenviar a cobrança, marcar como paga e deixar que ela encerre sozinha** Em cada cobrança aberta, na conversa e em Análise › Pagamentos de clientes, aparece **Enviar de novo**. Gerentes e administradores também veem **Marcar como paga**, para quando o cliente pagou de outro jeito: a pessoa escolhe o motivo, o link deixa de valer no Asaas e o sistema guarda quem marcou. A mesma ação resolve o que está em **A conferir**.
+
+  Ao cobrar, a caixa **Encerrar sozinha se não for paga até esse dia** cancela a cobrança no Asaas quando o prazo passa e avisa a equipe. Se o cliente pagar na última hora, o pagamento vale.
+
+  Quando o Asaas informa uma devolução, a cobrança mostra o valor devolvido e, se foi inteira, vira **Devolvida**. O negócio não é mexido sozinho. Um mesmo contato recebe no máximo 10 cobranças em 24 horas.
+
+- **Lembrete de vencimento e follow-up que conhecem a cobrança** Quem administra pode ligar, em Configurações › Receber pagamentos, um lembrete na véspera e no dia do vencimento. Antes de enviar, o sistema confere no Asaas se a cobrança continua sem pagar. O lembrete vem desligado.
+
+  O follow-up ganha o gatilho **Cobrança enviada**: a sequência começa quando a cobrança sai e para sozinha quando o cliente paga ou a cobrança é encerrada. As mensagens podem usar o valor, o vencimento e a descrição da cobrança.
+
+  Lembrete e gatilho valem para cobranças do Asaas, não para as feitas com a chave Pix da empresa.
+
+- **Os pagamentos de clientes ganham números, entram nas vendas e aparecem na ficha** Análise › Pagamentos de clientes mostra cinco números do período, também por pessoa da equipe e por agente de IA. Clicar num número abre a lista do que foi contado. Cobranças feitas com a conta de teste não entram.
+
+  Cobrança paga agora vira **venda registrada** e soma nas metas. Se o valor for devolvido por inteiro, a venda é desfeita. Cobranças pagas antes desta versão não são lançadas.
+
+  A ficha do contato, o negócio e a lateral da conversa ganham a seção **Cobranças**, e uma cobrança sem negócio pode ser ligada a um.
+
+- **Dá para cobrar na conversa com a chave Pix da empresa, sem conta no Asaas** Em Configurações › Receber pagamentos, quem administra cadastra a chave Pix da empresa (aleatória ou CNPJ). A partir daí, **Cobrar** envia ao cliente o código Pix já com o valor, sem link e sem pedir CPF.
+
+  Com a chave da empresa o sistema não tem como saber que o cliente pagou: a cobrança aparece com **Confirmação manual**, e gerentes ou administradores marcam como paga depois de ver o dinheiro na conta. O agente de IA continua cobrando só pelo Asaas.
+
+- **O canal de recados de quem mantém o sistema passa a funcionar** O canal de recados existia desde a versão 1.173.0, mas dormia: faltavam as chaves que conferem a assinatura dos recados. Esta versão traz as chaves, e o canal passa a funcionar em toda instalação.
+
+  **O que muda na tela de quem administra a instalação.** No primeiro acesso depois de atualizar, aparece uma faixa no topo apresentando o canal, com as opções de ver como funciona, desligar ou manter só os avisos sobre o sistema. O cabeçalho ganha o ícone de recados, e Configurações ganha a tela Recados. Quem atende não vê nada disso.
+
+  **O que muda na rede.** O sistema passa a baixar um arquivo assinado do GitHub, só quando alguém que administra abre o sistema. O normal é no máximo uma busca a cada 6 horas; ela sai antes disso 1 hora depois de uma busca que falhou, quando o sistema reinicia e quando alguém desliga e religa os recados. O pedido não leva nome, conversa, cliente nem a versão do sistema. A primeira busca só sai um dia depois de a faixa de estreia aparecer, ou antes, se quem administra pedir para ver.
+
+  **Para desligar.** Em Configurações › Recados (tudo, ou só um dos tipos), ou com `RECADOS_GERAL=desligado` no `.env`, que a tela não consegue religar. Com tudo desligado, o sistema não busca mais nada. Não há nada a fazer para atualizar.
+
+  Detalhes na seção de privacidade do README.
+
+- **Botão Agendar na tela de detalhes da campanha** Campanhas prontas ou pausadas agora exibem o botão Agendar para escolher a data e a hora de início pela própria tela, com aviso sobre o fuso e as janelas diárias de envio da campanha e do número. Campanhas agendadas passam a mostrar a data prevista no cabeçalho e como alterá-la. Crédito: @fabiohsouza.
+
+- **O chat do site ganhou proteção opcional contra robô** Um robô podia abrir conversas sem parar no chat do site e consumir o crédito de IA da empresa. Agora quem administra a instalação pode ligar duas proteções, e as duas vêm desligadas: sem configurar nada, o chat continua como era. Com `WEBCHAT_LIMITES_DIARIOS=true`, que não depende de nenhum serviço externo, cada chat tem um teto de mensagens por dia (1.000 de fábrica, ajustável em Conexões › Chat no site), além de limites por visitante e por endereço de internet; quem passa vê um aviso e a mensagem não chega à IA. Antes de ligar, confira que o servidor enxerga o endereço real de cada visitante. Com `TURNSTILE_SITE_KEY` e `TURNSTILE_SECRET_KEY` preenchidas, o chat pede a verificação contra robô da Cloudflare (basta uma conta gratuita: o domínio não precisa estar na Cloudflare); nesse caso, cite a Cloudflare na sua política de privacidade. Crédito: @seax-trophy.
+
+- **Chat no site — a conversa continua quando o visitante muda de página, e os links funcionam** Quem conversa pelo **chat no site** não perde mais a conversa de vista: ao mudar de página ou
+  voltar depois, a janela mostra o que já foi dito. Com o site aberto em várias abas, as mensagens
+  aparecem em todas. Link enviado pela equipe ou pelo agente de IA agora é clicável e abre em outra
+  aba, e o visitante vê o indicador de **digitando…** enquanto o agente de IA prepara a resposta. Quem já
+  tem o código do chat instalado recebe tudo isso sem trocar nada no site. Num computador
+  compartilhado, a conversa fica visível para quem abrir o mesmo site no mesmo navegador.
+  Contribuição de @seax-trophy.
+
+- **Investigue uma automação pela janela do assistente** Descreva o problema de qualquer tela. O assistente consulta a regra aberta ou busca pelo nome, verifica o último registro e indica o que revisar. Administradores podem consultar a conexão associada. Ao mudar de tela, você pode reutilizar o pedido e conferir o registro aberto. A investigação não ativa a regra nem reenvia mensagens. O assistente mantém as operações de tarefa que você revisa e confirma.
+
+- **Contatos agora podem ser filtrados pelo responsável** A tela de Contatos ganhou o menu "Responsável", com Todos, Meus, cada pessoa da equipe e Sem responsável. Ele soma com os outros filtros e vale também na exportação. Crédito: @xofrd.
+
+- **O menu avisa as suas conversas não lidas** Quando ninguém está esperando na Fila, o número ao lado de Inbox mostra, em amarelo, quantas das suas conversas têm mensagem não lida. A aba Minhas mostra o mesmo número. O vermelho continua sendo o cliente sem dono e tem prioridade no menu. Crédito: @xofrd.
+
+- **O lembrete da agenda pode sair por e-mail quando não dá pelo WhatsApp** Em Configurações › Tipos de agendamento, junto do lembrete, a opção **Se não der pelo WhatsApp, avisar por e-mail** manda o aviso ao e-mail da ficha do contato quando a empresa não tem número que possa enviar, quando o contato não tem telefone ou quando a reserva veio pelo chat do site, que ele já pode ter fechado. O e-mail leva o mesmo texto do lembrete, com a marca da empresa, e sai pela conta de e-mail dela ou pela da instalação. Nunca sai pelos dois caminhos. Se o chat do site for o canal escolhido no tipo de agendamento, a escolha vale. A opção vem desligada e só pode ser ligada com o envio de e-mail configurado.
+
+- **Integrações pelo conector MCP e o agente de IA podem anotar na linha do tempo do negócio** A ferramenta nova `crm_add_lead_note` acrescenta um texto livre à linha do tempo
+  do negócio, onde a equipe já lê as mudanças de etapa. Cada anotação é uma linha
+  nova: as anteriores continuam lá, a etapa não muda e nenhuma mensagem sai para o
+  cliente. Antes, quem operava por integração precisava mover o negócio de etapa ou
+  reescrever a descrição para deixar um contexto.
+
+  Uma integração com token que já age no CRM enxerga a ferramenta sozinha. No agente
+  de IA da casa ela não é ligada automaticamente: quem configura liga no modo
+  avançado, ou pelo pacote "Não perder o cliente". Crédito: @thdokra.
+
+- **O módulo conectado pode acompanhar as cores do CRM** A tela de um módulo conectado agora pode usar as mesmas cores do CRM: a aparência escolhida pela
+  empresa, a cor da marca e o tema claro ou escuro. Quando você troca qualquer uma delas, o módulo
+  aberto acompanha na hora. O módulo precisa pedir essas cores. Os que já estão instalados continuam
+  funcionando como antes, até o autor adotar o recurso, e o guia de extensões traz a lista das cores e
+  uma página de exemplo pronta para copiar.
+
+- **Empresas de mais oito países da América Latina nascem na própria moeda e no próprio fuso** Argentina, Bolívia, Costa Rica, Guatemala, Honduras, Nicarágua, República Dominicana e Uruguai ganham a própria moeda no sistema. Quem se cadastra em espanhol de El Salvador, do Panamá ou da Venezuela nasce em dólar. Oito fusos novos entram na lista (Caracas, Cidade da Guatemala, Cidade do Panamá, Manágua, San José, San Salvador, Santo Domingo e Tegucigalpa). A trava que confere os preços ditos pelo agente já lê as moedas novas. As empresas que já existem não mudam; quem quiser troca a moeda em Configurações › Empresa. Crédito: @jmpo.
+
+- **Confirme um plano de negócios e tarefas na janela do assistente** Peça para incluir contatos no funil e agendar tarefas vinculadas. Revise o público e os prazos. Confirme um passo ou todos e confira os resultados pelos links. Também pode revisar separadamente a pausa ou reativação de uma regra simples de etiquetas para negócios novos. Perguntas de orientação não gravam alterações.
+
+- **Preparação do banco para um módulo opcional futuro, o Trabalhadores** Esta versão traz a base de dados do Trabalhadores, um módulo opcional ainda em construção. Ele ainda
+  não aparece em nenhuma tela e não pode ser instalado. Você não precisa fazer nada, e nada muda no
+  atendimento.
+
+- **Vincule tarefas e revise prazos pelo assistente** Ao preparar uma tarefa, escolha o contato ou o negócio aberto ao qual deseja vinculá-la. Você também pode consultar os avisos de uma tarefa sua. Para adiar uma tarefa aberta e sem repetição, peça outro dia e horário, compare os dois prazos e confirme.
+
+### Alterado
+
+- **Resumo do contato, retornos e sugestões seguem quem atende** As notas e as sugestões de dados de um contato aparecem para quem enxerga uma conversa dele. Os retornos agendados, a próxima ação e as demandas aparecem também para quem enxerga um negócio dele. No painel de atrito, o atendente vê os números das demandas que alcança. Quem enxerga a organização inteira continua vendo tudo, menos os contatos pessoais de outra pessoa.
+
+- **O número oficial pelo provedor associado passa a usar a API v2 dele** O provedor associado só acrescenta recursos na API v2 desde 07/12/2026, e a v1 deixa de ter suporte em 07/03/2027. O envio de mensagens e de modelos, a conferência de saúde do número, os modelos (listar, criar, editar e apagar), as conversões para a Meta, o pino de localização e as transmissões passaram para a v2, com a mesma chave — não há nada para configurar. O que muda para quem usa: quando o saldo pré-pago do provedor acaba, a falha diz isso com todas as letras («O saldo pré-pago do provedor do número acabou: é preciso recarregá-lo para voltar a enviar») e a campanha para. Continuam na v1, por enquanto, a conexão do número, o aviso de mensagens recebidas (webhook) e Instagram/Facebook. Crédito: @jmpo.
+
+- **O registro de pedidos repetidos da API fica só com o servidor** Quem integra pela API continua mandando o cabeçalho `Idempotency-Key` do mesmo jeito, e o pedido repetido recebe a mesma resposta. A tabela que guarda esse registro passa a ser lida e gravada só pelo servidor.
+
+### Corrigido
+
+- **O Inbox avisa quando um canal pausado está escondendo conversas** Ao pausar um canal, as conversas dele saem do Inbox, mas a tela não dizia por quê, e parecia que tinham sumido. Agora uma faixa acima da lista mostra o nome do canal pausado e lembra que nada foi apagado. Quem administra tem ali o caminho para retomar em Conexões; os demais veem a quem pedir. A faixa só aparece quando a pausa esconde conversa que a pessoa poderia ver. Crédito: @DIOGRO83, pelo relato.
+
+  Refs #6216, #6217.
+
+- **O envio pelo CRM deixa de aparecer duas vezes no grupo do WhatsApp quando o eco chega atrasado** Em grupos conectados por QR com o WAHA NOWEB, a confirmação de uma mensagem
+  enviada pelo CRM podia aparecer como outra mensagem enviada pelo celular.
+  O ajuste vale para novos envios, inclusive os que saem da fila após a reconexão.
+  As mensagens já gravadas continuam como estão.
+
+- **Salvar e iniciar conversa usa só o número escolhido** Ao cadastrar um contato em Contatos e escolher um número para iniciar a
+  conversa, a equipe do número mais antigo deixa de receber uma conversa
+  vazia. Se você cancelar a escolha, o contato fica salvo sem abrir conversa.
+  O botão Criar contato mantém o comportamento anterior.
+
+- **Abrir conversa por telefone evita conversas vazias em redes sociais** Ao iniciar uma conversa, o CRM considera também o telefone salvo na ficha.
+  Para abrir a conversa de um contato com telefone em uma rede social,
+  é preciso que ele já tenha escrito naquela conversa. Se a empresa só tem
+  canais sociais, o cadastro manual de um contato
+  com telefone salva a ficha sem abrir conversa nem criar o negócio automático
+  que dependia dessa abertura.
+
+- **As telas não mostram mais link para página que a pessoa não pode abrir** Várias telas ofereciam um link que terminava em «sem permissão». O gerente, por exemplo, clicava em «Conexões» no aviso de uma campanha e era barrado, porque só o administrador abre essa página.
+
+  Agora o link aparece só para quem abre o destino. Os demais continuam lendo o texto e, quando há algo a resolver, a orientação é pedir a quem administra. A mudança vale para campanhas, agentes de IA, distribuição de atendimento, mensagens agendadas, operação do dia, Cold Call, sincronização da agenda do celular, casos, follow-ups, fluxos de atendimento, agenda ligada ao Amigo e Nuvemshop.
+
+  Refs #7068.
+
+- **O cliente recebe o link para autorizar a consulta à própria conta** O assistente podia retirar da resposta o link de autorização gerado pelo CRM e deixar o cliente sem como continuar. Agora o link chega na conversa e a proteção contra termos internos continua valendo para o restante da mensagem.
+
+  Refs #7082. Crédito: @farinazzo.
+
+- **O Inbox recupera espaço com o Assistente do CRM ligado** No computador, o botão do Assistente fica ao lado da busca do Inbox, mesmo
+  sem uma conversa selecionada. A lista, a conversa e a ficha do contato ganham
+  de volta o espaço que ficava vazio no rodapé.
+
+- **A mensagem agendada num grupo do WhatsApp sai no grupo** Agendar uma mensagem na conversa de um grupo era aceito, mas o grupo não recebia nada: o envio procurava uma conversa individual e falhava nela. Agora a mensagem sai no próprio grupo, com texto ou anexo, uma vez ou repetida, e também depois de reconectar o número por QR. Se o envio falhar, o motivo aparece na conversa do grupo. As conversas individuais com o nome do grupo que sobraram continuam onde estão. Relatado na comunidade (#7226).
+
+- **O histórico explica quando a contagem do Google Ads impede uma conversão** Em Configurações › Conversões, use “Verificar contagem” junto ao ID da ação
+  para conferir se ela aceita conversões com gbraid ou wbraid. Se o Google
+  recusar o envio pela contagem “Uma”, o histórico indica onde mudar para
+  “Todas” e como tentar de novo. A escolha continua na sua conta do Google Ads.
+
+- **A resposta do cliente citando uma mensagem aparece ligada a ela no WhatsApp conectado pelo Zernio** Quando o cliente respondia em cima de uma mensagem, num número de WhatsApp conectado pelo Zernio, o Inbox mostrava só o texto novo, solto, e o agente de IA não sabia a que a pessoa estava respondendo. Agora a conversa mostra a mensagem citada, e o agente recebe o texto dela. Vale para as mensagens novas: as que já entraram sem a citação continuam como estão. Crédito: @TOSTES-LAB, pelo relato e pela medição.
+
+- **Os horários de Lembrar cabem na tela do celular** No Inbox, toque em Lembrar no menu da conversa para ver os três horários
+  dentro do próprio menu. O texto da ação aberta também fica legível sobre o destaque.
+
+- **A importação de contatos pela API aponta a linha certa do erro** Quem importava contatos pela API com um CSV que tinha linha em branco no meio recebia o erro com o número da linha errado. Agora o número é o que aparece no arquivo. Crédito: @fredtedt.
+
+  Refs #7312.
+
+- **O valor em Últimas compras segue o idioma do painel** Na ficha do contato e no painel ao lado da conversa, os valores de Últimas compras saíam sempre no formato brasileiro. Agora quem usa o painel em inglês vê 1,234.56; em português nada muda. Crédito: @fredtedt.
+
+  Refs #7314.
+
+- **O cartão "Pausa da IA na prospecção" aparece em inglês** Na Prospecção com o painel em inglês, o título do cartão "Pausa da IA na prospecção", as duas explicações, a opção de não pausar a IA antes da primeira resposta do lead, o botão de salvar e o aviso de pausa atualizada apareciam em português por falta das entradas no catálogo `en.json`. Foram adicionadas as seis traduções. Crédito: @Sultanast01.
+
+- **Quadro "Uso de SMS neste mês" aparece em inglês quando o painel está em inglês** Em Conexões › SMS, com o painel em inglês, os textos do quadro "Uso de SMS neste mês" agora saem traduzidos em inglês (incluindo o aviso de atualização com a data no formato do idioma).
+
+  Refs #7317.
+
+- **Com o painel em inglês, as vendas por conta do Google Ads aparecem em inglês** Em Configurações › Conversões, o bloco «Vendas por conta do Google Ads», com os campos, os avisos e o botão de salvar, agora aparece em inglês para quem usa a tela em EN (#7318). Crédito: @joshsegatt.
+
+- **A anotação do negócio mantém as quebras de linha** Na linha do tempo do negócio, uma anotação com várias linhas aparecia toda corrida. Agora as quebras de linha aparecem como foram escritas; os outros registros da linha do tempo continuam numa linha só. O nome da ferramenta "Anotar no negócio", no catálogo de capacidades do agente, também ganhou tradução em espanhol e em inglês. Crédito: @tuandtb0801.
+
+- **A tela avisa quando o agente não vai ouvir os áudios do cliente** A assinatura do ChatGPT cobre a conversa, mas não transcreve notas de voz, e nada na tela dela dizia isso. Agora o painel de conexão diz que, para ouvir áudios, é preciso também uma chave de API da OpenAI ou do ElevenLabs, e aponta onde escolher o ElevenLabs.
+
+  O editor do agente também avisa quando a empresa não tem nenhuma chave que transforme áudio em texto, com os links para resolver. O aviso não impede salvar nem publicar, e o jeito de o agente atender não mudou.
+
+- **A confirmação de "Iniciar envio" diz se a campanha sai agora ou espera** Ao clicar em **Iniciar envio**, a campanha podia ficar em "Enviando" sem mandar nada até o
+  horário de proteção do número abrir (7h às 22h, para quem nunca configurou), e a tela não dizia.
+  Agora a confirmação informa se o envio começa agora ou a partir de que dia e hora pode sair, no
+  fuso da conexão. Ela também avisa quando o horário da campanha e o do número nunca se encontram.
+  Nenhum horário de envio mudou.
+
+- **Funis, Novo negócio e Nota interna mais claros no celular, e textos sem termos internos** No celular, a aba Funis continua destacada enquanto o quadro está aberto. Em Novo negócio, os campos ficam um abaixo do outro e o ícone da data aparece inteiro. Na conversa, o campo da nota interna mostra o aviso em uma linha só. O botão Nova conversa usa a mesma cor do Novo negócio.
+
+  Avisos que citavam documentos e etapas internas de desenvolvimento, como o de Administradores da plataforma e o de Plano e cobrança, agora explicam a situação em linguagem de uso. O link que levava a uma página inexistente saiu.
+
+  Crédito: @seax-trophy.
+
+- **Um código do WhatsApp que não foi digitado a tempo não trava mais a conexão** Quando alguém pedia o código para conectar o WhatsApp e ele vencia antes de ser digitado, a conexão ficava pela metade: dali em diante gerar outro código falhava sempre no assistente de início, e só quem administra a instalação conseguia destravar. Agora a tentativa morta é descartada sozinha e a próxima começa limpa; um número que já foi conectado nunca perde a vinculação por isso. E quem sai da página para digitar o código no WhatsApp encontra, ao voltar, o mesmo código na tela, em vez de pedir outro que anulava o primeiro. Crédito: @jmpo.
+
+- **Cold Call permite continuar quando um lead sai da fila** Se um lead sair da fila durante a sessão, o botão Seguinte abre o próximo lead disponível na ordem original. A sessão só aparece como concluída quando não há mais leads nessa ordem. Crédito: @samirhvbr.
+
+- **A comissão de indicação de um plano anual não é mais cobrada inteira todo mês** No programa de indicação, um plano anual de R$ 1.200,00 com comissão de 20% aparecia com R$ 240,00 em "A pagar neste mês" todos os meses, o que daria R$ 2.880,00 num ano. Agora a comissão do ano é dividida por 12: R$ 20,00 por mês, enquanto a assinatura estiver paga. Vale para a aba **Indicações** de Cobrança e para o cartão que a empresa que indica vê em **Plano e cobrança**. Plano mensal não muda.
+
+  Os repasses já marcados como pagos ficam como estão. Quem tem indicação de plano anual deve conferir o histórico: se a comissão do ano já foi paga, a tela continua mostrando a parcela de cada mês. Crédito: @davidcelekli.
+
+- **No modo "Só os seus", o contato na carteira segue o dono da carteira** Com a opção "Esconder também os contatos de outros vendedores" ligada, o Atendente vê na lista de Contatos os clientes que estão na carteira dele, mesmo sem negócio nem conversa. Contato que está na carteira de alguém não conta como contato sem dono. Quem não usa a opção não nota diferença.
+
+- **Excluir o último contato de uma pessoa leva a pessoa junto para gerente e administrador, e para o atendente quando a empresa liga a opção** Antes, excluir um contato em Contatos apagava só as mensagens, as conversas e o contato: a pessoa ligada a ele e o vínculo dela com a empresa ficavam na base, sem telefone nem e-mail, e ainda barravam a exclusão da empresa. Agora, quando o gerente ou o administrador exclui o último contato de uma pessoa, a pessoa sai junto e os vínculos dela com empresas caem com ela; o diálogo "Excluir contato?" avisa isso antes do clique. Quando quem exclui é o atendente, o padrão não muda: o contato sai e a pessoa fica, porque excluir pessoa segue sendo do gerente. Para a equipe em que ninguém é gerente, há uma opção nova em Configurações › Distribuição de atendimento, que aparece com o módulo Empresas e pessoas ligado e que só o administrador muda: "Atendente pode remover a pessoa que ficou sem contato". Ela vem desligada; ligada, o atendente que exclui o último contato de uma pessoa também a leva junto, com o mesmo aviso no diálogo. O texto da opção diz com todas as letras o que ela entrega: ligá-la dá aos atendentes, na prática, o poder de excluir pessoas da empresa, e cada pessoa removida fica registrada na auditoria. A pessoa que ainda tem outro contato e o contato sem pessoa não são tocados. Na ficha da pessoa, o gerente e o administrador ganham o botão "Excluir pessoa" (os contatos, as conversas e os negócios continuam, só deixam de estar ligados a ela), que também serve para remover a pessoa que ficou sem contato. E, quando o vínculo com a empresa é recusado ao criar uma pessoa, o atendente deixa de ficar com uma pessoa solta na base: o desfazer da criação passa a valer também para o atendente.
+
+  Contribuição de @xofrd.
+
+- **Tradutor de reservas só mostra a prévia do mapeamento atual** Se você mudar o mapeamento durante ou depois da consulta, a prévia antiga deixa de aparecer. Clique em Pré-visualizar para conferir como a reserva será entendida com as novas escolhas. Crédito: @samirhvbr.
+
+- **A ligação por telefone reconhece o contato quando o número chega sem o 55** Muitos provedores e PABX brasileiros entregam o número de quem liga só com o DDD. O CRM não o relacionava ao contato do WhatsApp: criava outra ficha e outro negócio, e um contato bloqueado conseguia ser atendido. Agora o número recebido por uma linha brasileira é completado com o +55 antes da busca. Linhas de outros países não mudam, e um contato estrangeiro já cadastrado continua sendo encontrado. As fichas duplicadas que já existem não são alteradas; junte-as pela tela de contatos.
+
+- **Mensagens agendadas validam a data e o fuso antes de salvar** A API indica o campo que precisa ser corrigido quando a data, o horário ou o fuso informado é inválido.
+  Crédito: @samirhvbr.
+
+- **Mídias de campanhas, prospecção e follow-ups continuam abrindo no Inbox após 24 horas** Imagens, vídeos, áudios e PDFs enviados por campanhas, prospecção fria, follow-ups, respostas rápidas ou propostas deixavam de abrir no Inbox quando o link assinado de envio expirava, exibindo "Mídia indisponível". A rota de mídia passa a gerar um novo link assinado direto do Storage da organização, corrigindo tanto novos envios quanto mensagens já enviadas. Crédito: @fabiohsouza.
+
+- **Negócio reaberto não é mais perdido de novo com o motivo da perda antiga** Um negócio perdido que voltou a ficar aberto guarda o motivo da primeira perda. Se ele fosse levado de novo para a etapa de perda sem um motivo novo, o sistema aceitava e gravava a causa antiga, e o relatório de perdas contava um motivo que ninguém informou. No quadro e na página do negócio a janela do motivo já abria. Agora a mesma regra vale nos outros caminhos: mover em lote, webhook de entrada, automação, acompanhamento, API e a ferramenta `crm_move_lead_stage` do MCP.
+
+  Nesses caminhos, mover um negócio reaberto para a etapa de perda sem motivo é recusado com `lost_reason_required` (422 na API) e o negócio fica onde está, como já acontecia com um negócio que nunca foi perdido. Você não precisa fazer nada para atualizar. Se uma automação ou um fluxo antigo seu move para a etapa de perda sem motivo, escolha o motivo na ação ou no bloco «Mover lead no funil»; na API e no MCP, mande o campo `lost_reason`. O webhook de entrada e a opção de mover o card quando o cliente responde não têm onde informar o motivo: por eles, o negócio reaberto não vai para a etapa de perda. Negócio que já está perdido continua podendo ser reordenado sem motivo novo, e perdas já registradas não mudam.
+
+- **Operação do dia abre o relatório que acabou de ser salvo** O link de confirmação mostra a data do relatório salvo e continua abrindo esse relatório mesmo se você escolher outro dia na tela. Crédito: @samirhvbr.
+
+- **Levar um negócio para outro funil não aparece mais como perda no relatório do dia, e a perda depois de reabrir volta à conta do funil** Na Operação do dia e no relatório do dia, a lista de perdidos trazia também o negócio que só tinha sido levado para outro funil. Agora ela não traz mais essas trocas. Se a troca foi registrada pela API com um motivo de perda, como preço, ela continua na lista. E uma perda antiga que ficou gravada com o motivo da troca, porque o negócio foi reaberto e perdido de novo sem um motivo novo, também sai da lista.
+
+  No relatório de funil, que a IA conectada e a API consultam, acontecia o contrário: um negócio levado para outro funil, depois reaberto e perdido de verdade ficava fora da conta. Agora essa perda entra.
+
+  Por isso, números de períodos passados podem mudar no relatório de funil: a taxa de conversão pode cair um pouco e os perdidos por origem podem subir. Os relatórios do dia já salvos continuam como estão; só mudam se aquele dia for gerado de novo.
+
+  O manual que a IA conectada lê também deixou de ensinar uma taxa de fechamento que contava essas trocas como perda.
+
+- **Prévia da proposta usa as alterações salvas** O editor avisa quando você precisa salvar as alterações para atualizar o PDF da proposta.
+  Crédito: @samirhvbr.
+
+- **Quem escreve "não quero que me escreva" deixa de receber mensagens** O CRM passa a reconhecer como pedido de descadastro as frases "não quero que me escreva", "não quero que me mandem mensagem", "no quiero que escribas" e "no me escriban". O contato fica bloqueado na hora, como já acontecia com "parar" e "baja"; antes ele continuava na fila do follow-up. Frases parecidas que pedem outra coisa, como "no quiero que me escriba un robot", seguem sendo atendidas. Quando o pedido vem depois de outra coisa, como "de noche no me escriban" ou "estou dirigindo, não me escreva", o contato não é bloqueado: a IA para de responder e chama uma pessoa da equipe. Crédito: @jmpo.
+
+- **O reenvio do convite do dono não falha mais quando o convite da criação mudou de papel ou já foi aceito** No cartão "Convite do dono", em `/admin`, o reenvio respondia erro em dois casos: quando a Equipe tinha reconvidado o mesmo e-mail com outro papel, e quando o dono já era membro com outro papel e tinha clicado no link. Agora o convite sai como administrador nos dois. Ao trocar o e-mail, o link de administrador que a Equipe havia reconvidado com outro papel também deixa de valer.
+
+- **O uso das capacidades do agente passa a contar os atendimentos do WhatsApp** Na tela do agente, o painel de uso das capacidades e a lista de termos não encontrados contavam só as chamadas feitas no teste da versão. Uma capacidade usada todo dia no WhatsApp podia aparecer como "nunca usada". Agora os atendimentos reais entram na conta, inclusive os que já aconteceram na janela do painel. O aviso de busca vazia na Central também passa a trazer o atalho para o agente.
+
+  Você não precisa fazer nada.
+
+- **Conectar o WhatsApp digitando o código volta a completar** O WAHA 2026.11.1 mandava ao celular um dos campos do código num formato que o WhatsApp recusa, e quem digitava o código podia nunca terminar de conectar (o QR não passa por aí). O serviço de WhatsApp passa a ligar com o conserto que a biblioteca dele já aceitou, sem imagem nova; os números conectados caem e voltam uma vez, sem QR. Ele se aplica sozinho na atualização, deixa de agir quando uma versão do WAHA trouxer o conserto, e sai no bump do WAHA que trouxer o conserto. Crédito: @jmpo.
+
 ## [1.179.0] — 2026-12-29
 
 ### ⚠️ Requer atenção
@@ -26613,7 +26852,8 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.179.0...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.180.0...HEAD
+[1.180.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.179.0...v1.180.0
 [1.179.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.178.0...v1.179.0
 [1.178.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.177.0...v1.178.0
 [1.177.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.176.0...v1.177.0
