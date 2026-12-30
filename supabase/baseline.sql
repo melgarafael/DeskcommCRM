@@ -111332,14 +111332,6 @@ do $travas$ begin perform public.fn_aplicar_travas_de_suporte(); end $travas$;
 
 notify pgrst, 'reload schema';
 
--- ---- o lembrete da agenda por e-mail quando não dá pelo WhatsApp (migration 9800) ----
--- Espelho EXATO de `supabase/migrations/20261228230000_9800_lembrete_da_agenda_por_email.sql`.
-alter table public.calendar_event_types
-  add column if not exists reminder_email_enabled boolean not null default false;
-
-comment on column public.calendar_event_types.reminder_email_enabled is
-  'true = quando o lembrete não pode sair por mensagem (sem canal que envie, ou contato sem telefone), o cron agenda-reminder o manda ao e-mail do contato, com o mesmo texto. Desligado de fábrica (migration 9800).';
-
 -- ---- segredo de token e de conexão fica no servidor (migration 9794) ----
 -- Espelho de supabase/migrations/20261223110000_9794_segredo_de_token_e_conexao_fica_no_servidor.sql.
 -- `fn_hotelaria_provisionar()` é definida uma vez, no lugar dela acima. No FIM do arquivo de
