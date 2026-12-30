@@ -714,8 +714,9 @@ async function travarLinhaQueEspera(
 
 /**
  * O envio adiado pela agenda não saiu: marca a linha para o replay do mesmo
- * envio levá-la (`travarLinhaQueEspera`). Sem a marca, ela fica `queued` para a
- * Central (`recover-stuck-messages`) — não sair é o desfecho que a doutrina
+ * envio levá-la (`travarLinhaQueEspera`). Se a gravação da marca falha, a varredura
+ * (`recover-stuck-messages`) a encerra como sem confirmação: diz "pode ter chegado" de
+ * uma mensagem que não saiu, e chama uma pessoa. Não sair é o desfecho que a doutrina
  * aceita; sair duas vezes, não.
  */
 async function reservarAoReplay(supabase: SB, m: Message, requestId: string): Promise<void> {
