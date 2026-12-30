@@ -59,7 +59,7 @@ export interface PedidoDaCobranca {
   /** Ausente: fecha o negócio; na conta de teste, só registra. */
   aoPagar?: AoPagar;
   documento: string | null;
-  /** Pela chave Pix da empresa, sem meio de pagamento. Só pessoa: a IA não sabe quando foi paga. */
+  /** Pela chave Pix da empresa, sem meio de pagamento: ninguém avisa que foi paga, uma pessoa confere. */
   pelaChaveDaEmpresa?: boolean;
   chaveDeIdempotencia: string;
   origem: OrigemDoRecebimento;
@@ -191,7 +191,7 @@ export async function criarCobranca(admin: SupabaseClient, p: PedidoDaCobranca):
     const falta = via.conta ? await via.conta.instrumento.faltaDoPagador(via.conta.aberta.ctx, pagador) : null;
     if (falta) return { ok: false, motivo: falta === "documento" ? "falta_documento" : "documento_invalido" };
   } catch (e) {
-    return recusaDoGateway(e);
+    return recusaDoGateway(e, p.organizationId);
   }
 
   const referencia = randomBytes(10).toString("hex").toUpperCase();
@@ -266,8 +266,10 @@ export async function criarCobranca(admin: SupabaseClient, p: PedidoDaCobranca):
       return { ok: false, motivo: "ainda_criando", cobranca: reserva };
     }
     // A sugestão recusada pelo gateway volta a ser sugestão: a pessoa corrige e tenta de novo.
-    await mudarSe(admin, reserva, p.sugestao ? { status: "sugerida", gateway_id: null } : { status: "cancelada", cancelada_em: new Date().toISOString() });
-    return recusaDoGateway(e);
+    // Nos dois casos a chave do pedido é solta: nada existe lá, e repetir o pedido tenta de verdade.
+    const chave_de_idempotencia = `recusada:${reserva.id}:${reserva.referencia}`;
+    await mudarSe(admin, reserva, p.sugestao ? { status: "sugerida", gateway_id: null, chave_de_idempotencia } : { status: "cancelada", cancelada_em: new Date().toISOString(), chave_de_idempotencia });
+    return recusaDoGateway(e, p.organizationId);
   }
 
   // ── 3. Gravação ───────────────────────────────────────────────────────────
@@ -301,11 +303,12 @@ async function viaDaChave(admin: SupabaseClient, organizationId: string): Promis
   return pix ? { conta: null, pix } : { motivo: "sem_chave_pix" };
 }
 
-function recusaDoGateway(e: unknown): ResultadoDaCobranca {
+function recusaDoGateway(e: unknown, organizationId: string): ResultadoDaCobranca {
   if (!(e instanceof ErroDoProvedor)) throw e;
+  logger.warn("pagamentos.gateway_recusou", { organization_id: organizationId, status: e.status, codigo: e.codigo });
   if (e.codigo === "documento_obrigatorio") return { ok: false, motivo: "falta_documento" };
   if (e.codigo === "documento_invalido" || e.codigo === "invalid_cpfCnpj") return { ok: false, motivo: "documento_invalido" };
-  if (e.status === 401 || e.codigo === "sem_chave") return { ok: false, motivo: "chave_recusada" };
+  if (e.status === 401 || e.codigo === "sem_chave") return { ok: false, motivo: "chave_recusada", detalhe: { codigo: e.codigo } };
   if (e.transitorio) return { ok: false, motivo: "gateway_fora" };
   return { ok: false, motivo: "gateway_recusou", detalhe: { codigo: e.codigo } };
 }
