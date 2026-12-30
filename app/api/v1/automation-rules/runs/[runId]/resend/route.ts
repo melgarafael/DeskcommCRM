@@ -2,7 +2,8 @@ import { resultadosParaRecibo } from "@/lib/automation/resultado-para-recibo";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 /**
  * POST /api/v1/automation-rules/runs/[runId]/resend — reexecuta SÓ as ações
- * `call_webhook` da regra do run, contra o evento original (`event_log` do
+ * `call_webhook` da regra do run (inclusive a que um "a IA decide" escolheu
+ * naquele run, sem consultar a IA de novo), contra o evento original (`event_log` do
  * run.event_id). Se o evento foi apagado (FK on delete set null zera
  * event_id) → 409 `event_gone`. Grava um run NOVO com o resultado.
  *
@@ -44,6 +45,42 @@ interface RuleAction {
   config?: Record<string, unknown>;
 }
 
+interface WebhookAReenviar {
+  config?: Record<string, unknown>;
+  indice: number;
+  /** Só no webhook escolhido pela IA: o que o recibo novo repete. */
+  recibo?: Record<string, unknown>;
+}
+
+/**
+ * O webhook que o "a IA decide" da posição `indice` escolheu no run clicado. A
+ * escolha vem do recibo, e a configuração, da regra de agora: é ela que tem o
+ * segredo regravado. O run de um Reenviar guarda só os webhooks, e por isso
+ * leva a posição em `posicao_na_regra`.
+ */
+function webhookEscolhido(
+  action: RuleAction,
+  indice: number,
+  resultados: ActionResultDetail[],
+): WebhookAReenviar | null {
+  if (action.type !== "ai_decide" || !Array.isArray(action.config?.opcoes)) return null;
+  const detail = resultados.find(
+    (r, i) => r.type === "ai_decide" && (r.detail?.posicao_na_regra ?? i) === indice,
+  )?.detail;
+  if (detail?.acao_alvo !== "call_webhook") return null;
+  const opcao = (action.config.opcoes as Array<{ id?: unknown; acao?: RuleAction }>).find(
+    (o) => o?.id === detail.escolha,
+  );
+  if (opcao?.acao?.type !== "call_webhook") return null;
+  const recibo = {
+    escolha: detail.escolha,
+    rotulo: detail.rotulo,
+    acao_alvo: "call_webhook",
+    posicao_na_regra: indice,
+  };
+  return { config: opcao.acao.config, indice, recibo };
+}
+
 export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
@@ -59,7 +96,7 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
 
   const { data: run, error: runErr } = await supabase
     .from("automation_rule_runs")
-    .select("id, rule_id, event_id")
+    .select("id, rule_id, event_id, actions_result")
     .eq("id", runId)
     .eq("organization_id", activeOrg.orgId)
     .maybeSingle();
@@ -99,9 +136,14 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
   // O índice é tirado ANTES do filtro: é a posição na lista inteira que compõe
   // o id da entrega, e a da lista filtrada daria outro id para a mesma ação.
   const acoesDaRegra = (rule.actions ?? []) as RuleAction[];
-  const callWebhookActions = acoesDaRegra
-    .map((action, indice) => ({ action, indice }))
-    .filter(({ action }) => action.type === "call_webhook");
+  const resultadosDoRun = Array.isArray(run.actions_result)
+    ? (run.actions_result as unknown as ActionResultDetail[])
+    : [];
+  const callWebhookActions = acoesDaRegra.flatMap((action, indice): WebhookAReenviar[] => {
+    if (action.type === "call_webhook") return [{ config: action.config, indice }];
+    const escolhido = webhookEscolhido(action, indice, resultadosDoRun);
+    return escolhido ? [escolhido] : [];
+  });
 
   // ─── REENVIAR NADA NÃO É SUCESSO ──────────────────────────────────────────
   //
@@ -139,11 +181,11 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
   if (runsErr) return fail("internal_error", runsErr.message, 500, { requestId });
 
   // Admin real no ctx: o executor decifra config.secret_enc via RPC
-  // fn_decrypt_oauth (grant só service_role) — client de sessão falharia e o
-  // outbound sairia sem assinatura silenciosamente.
+  // fn_decrypt_oauth (grant só service_role) — client de sessão falharia e
+  // nenhuma entrega com segredo sairia.
   const adminForActions = createAdminClient();
   const results: ActionResultDetail[] = [];
-  for (const { action, indice } of callWebhookActions) {
+  for (const { config, indice, recibo } of callWebhookActions) {
     const actionCtx: ActionCtx = {
       admin: adminForActions,
       organizationId: activeOrg.orgId,
@@ -156,10 +198,14 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
       ruleActions: acoesDaRegra,
     };
     const entrega = idDaEntrega(typedEvent.id, rule.id, indice, acoesDaRegra);
-    const resultado = await executeCallWebhook(actionCtx, action.config ?? {}, {
+    const resultado = await executeCallWebhook(actionCtx, config ?? {}, {
       primeiraTentativa: tentativasRegistradas(runsDoPar ?? [], entrega) + 1,
     });
-    results.push({ ...resultado, detail: { ...resultado.detail, resent_from_run_id: runId } });
+    results.push({
+      ...resultado,
+      ...(recibo ? { type: "ai_decide" } : {}),
+      detail: { ...resultado.detail, ...recibo, resent_from_run_id: runId },
+    });
   }
 
   const failed = results.filter((r) => r.status === "failed").length;
