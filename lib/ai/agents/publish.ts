@@ -6,6 +6,8 @@
  * with a stable error code, and unknown errors to 500.
  */
 import { chaveDePlataforma } from "@/lib/ai/runtime/agent";
+import { versaoForaDoPlano } from "@/lib/ai/modelos-do-plano/regra";
+import { MODELO_FORA_DO_PLANO } from "@/lib/ai/modelos-do-plano/vocabulario";
 import { audit } from "@/lib/audit";
 import { logger } from "@/lib/logger";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -53,7 +55,7 @@ export async function publishAgentVersion(
 ): Promise<PublishResult> {
   const { data: version, error: readError } = await admin
     .from("ai_agent_versions")
-    .select("provider,credential_id,handoff_legal_enabled")
+    .select("provider,model,credential_id,operator_enabled,operator_model,handoff_legal_enabled")
     .eq("organization_id", params.orgId)
     .eq("agent_id", params.agentId)
     .eq("id", params.versionId)
@@ -75,6 +77,9 @@ export async function publishAgentVersion(
   const platform = version.credential_id === null;
   if (platform && !chaveDePlataforma(version.provider))
     return { ok: false, code: "credential_missing", message: "credential_missing" };
+  // Ponto único: tela, API, MCP, reverter e proposta publicam por aqui.
+  if (await versaoForaDoPlano(admin, params.orgId, params.agentId, version))
+    return { ok: false, code: MODELO_FORA_DO_PLANO, message: MODELO_FORA_DO_PLANO };
   const { data, error } = await admin.rpc("fn_publish_ai_agent_version", {
     p_org_id: params.orgId,
     p_agent_id: params.agentId,

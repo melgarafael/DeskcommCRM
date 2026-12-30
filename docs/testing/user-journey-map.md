@@ -5156,3 +5156,26 @@ Spec: `tests/e2e/guia-de-primeiros-passos.spec.ts`.
 - `evidence/primeiros-passos/faixa-celular.png`
 - `evidence/primeiros-passos/guia.png`
 - `evidence/primeiros-passos/guia-celular.png`
+
+## J87 — O dono da instalação escolhe os modelos de IA que o plano inclui `[P1]` (2026-12-29)
+
+O dono vende o plano e paga a IA; um cliente que troca o modelo do agente por um mais caro esgota o teto do plano antes do
+fim do mês. Telas: Administração › Cobrança › Planos, a página da empresa em Administração e o editor do agente. Spec:
+`tests/e2e/modelos-do-plano.spec.ts`, **fora do CI** porque o servidor tem de nascer com uma chave de IA (pode ser falsa; a
+receita está no cabeçalho dela).
+
+| Caso | O quê | Prioridade | Esperado | Prova |
+|---|---|---|---|---|
+| J87.1 | O dono marca os modelos em Planos | P1 | Salva e mostra quantos estão marcados; sem nenhum marcado, qualquer modelo vale | a spec · `components/admin/cobranca/ModelosDeIa.test.tsx` |
+| J87.2 | A empresa abre o seletor de modelo do agente | P1 | Os que o plano não paga dizem "Pede chave própria" | a spec |
+| J87.3 | A empresa publica com um deles | P0 | Recusado com o motivo na tela, e nada vai ao ar | a spec · `tests/unit/modelo-fora-do-plano-e-recusado-nas-portas.test.ts` (também testar, painel de provedores e padrão da empresa) |
+| J87.4 | O dono libera o modelo só para aquela empresa | P1 | A mesma publicação passa | a spec · `app/api/v1/admin/tenants/[id]/modelos/route.test.ts` |
+| J87.5 | Chave própria, empresa isenta, cobrança desligada ou agente que já atende com o modelo | P1 | Nada muda | `lib/ai/modelos-do-plano/regra.test.ts` |
+
+**Não provado:** uma chamada real de IA com o modelo liberado.
+
+**Evidência** (PNG em `evidence/modelos-do-plano/`):
+- `evidence/modelos-do-plano/1-modelos-dos-planos.png`
+- `evidence/modelos-do-plano/2-seletor-da-empresa.png`
+- `evidence/modelos-do-plano/3-publicar-recusado.png`
+- `evidence/modelos-do-plano/4-so-para-esta-empresa.png`

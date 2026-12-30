@@ -1510,6 +1510,8 @@ export const AUDIT_ACTIONS = [
   "cobranca.org_reativada",
   "cobranca.rodada",
   "cobranca.regua_salva",
+  // Os modelos que rodam com a chave da instalação (lib/ai/modelos-do-plano/regra.ts).
+  "cobranca.modelos_salvos",
   // #2609, a conferência da releitura: o preço da assinatura NO PROVEDOR
   // divergiu do preço do PLANO gravado (metadata com os DOIS números, o plano e
   // a assinatura). Detecção, não correção — o preço de quem já assinou é

@@ -197,6 +197,16 @@ export const CATALOGO_DA_INSTALACAO: readonly ChaveDaInstalacao[] = [
     telaDona: "cobranca",
   },
   {
+    chave: "COBRANCA_MODELOS_DE_IA",
+    rotulo: "Modelos de IA incluídos nos planos",
+    explicacao:
+      "Os modelos que os clientes podem usar com a chave desta instalação. Vazio, qualquer um; com chave própria, o cliente usa o que quiser.",
+    grupo: "integracao",
+    natureza: "texto",
+    controle: "edita",
+    telaDona: "cobranca",
+  },
+  {
     chave: "COBRANCA_COMISSAO_INDICACAO_PERCENTUAL",
     rotulo: "Comissão de indicação (%)",
     explicacao: "Percentual inteiro de 0 a 100 sobre o preço do plano pago. O padrão é 20%.",
