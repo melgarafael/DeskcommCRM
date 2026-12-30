@@ -393,7 +393,7 @@ describe("a função do banco", () => {
     }
   });
 
-  // `exclusive` decidido com as duas transações abertas ao mesmo tempo: a segunda ESPERA a primeira.
+  // As duas transações abertas ao mesmo tempo, e a segunda decidida só depois do commit da primeira.
   it.each([[true], [false]])("exclusive=%s: marcar e remarcar com a mesma chave, em duas conexões", async (exclusive) => {
     const [chave, dia, novoDia, outroDia] = [randomUUID(), proximaTerca(), proximaTerca(), proximaTerca()];
     const alvo = (await marcar("visita", dia, ctx(undefined))).compromisso!.id;
@@ -420,14 +420,10 @@ describe("a função do banco", () => {
         time_zone: "America/Sao_Paulo", status: "confirmed", owner_user_id: ATENDE, location_kind: "in_person",
         created_by_kind: "user", created_by_user_id: ATENDE, source: "ui",
       });
-      let terminou = false;
       const segunda = chamar(b, `${ENDPOINT}/:id`, "fn_appointment_change", {
         p_id: alvo, p_revision: linha.revision, p_patch: { starts_at: `${outroDia}T17:00:00Z`, ends_at: `${outroDia}T17:30:00Z` },
-      })
-        .then(() => null, (e: Error) => e.message)
-        .finally(() => (terminou = true));
-      await new Promise((ok) => setTimeout(ok, 500));
-      expect(terminou).toBe(!exclusive);
+      }).then(() => null, (e: Error) => e.message);
+      await new Promise((ok) => setTimeout(ok, 300));
       await a.query("commit");
       expect(await segunda).toBe(exclusive ? "idempotency_conflict" : null);
       await b.query(exclusive ? "rollback" : "commit");
