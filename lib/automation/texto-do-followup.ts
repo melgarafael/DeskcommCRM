@@ -25,6 +25,7 @@ import { anexarCamposDoFunil } from "./campos-do-render";
 import { anexarOpcoesDoRender } from "./opcoes-do-render";
 import { camposDoFunil } from "@/lib/leads/campos-do-funil";
 import { fusoDaOrganizacao } from "./cron-de-data";
+import { pagamentoDoContatoPg } from "@/lib/pagamentos/variaveis";
 import { resolverVariaveis, saudacaoDaHora, type InstanteDoEnvio } from "@/lib/variaveis/resolvedor";
 
 /**
@@ -88,6 +89,8 @@ export async function contextoDoContato(
   });
   if (contatos.rows[0]) contexto.contact = contatos.rows[0];
   if (negocios.rows[0]) contexto.lead = negocios.rows[0];
+  const pagamento = await pagamentoDoContatoPg(pool, organizationId, contactId);
+  if (pagamento) contexto.pagamento = pagamento;
 
   // `{{saudacao}}` (#3687): o follow-up não tem a sessão do canal em mãos, então
   // o fuso é o da ORGANIZAÇÃO — o mesmo que a janela usa como reserva

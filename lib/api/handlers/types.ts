@@ -134,6 +134,8 @@ export interface HandlerCtx {
   approvedReply?: ApprovedReplyContext;
   meetingBooking?: MeetingBookingContext;
   internalMessageId?: string;
+  /** A cobrança que esta mensagem entrega (ADR-0009). Só `lib/pagamentos/entregar.ts` preenche. */
+  cobrancaId?: string;
   /**
    * O envio é de UMA ocorrência de mensagem agendada e o id interno é a chave
    * dela (#6450): no replay do 23505, a linha já existente é a resposta, seja

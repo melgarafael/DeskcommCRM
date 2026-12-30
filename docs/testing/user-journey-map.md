@@ -5109,3 +5109,28 @@ aplicou o baseline novo sobre um banco da versão anterior com dados.
 | J83.8 | As telas em 390 px, em português, espanhol e inglês | P1 | Nada cortado nem sobreposto | **provado com defeito, já corrigido**: em 390 px o campo "Até" da Evolução saía do cartão e da tela (já era assim na main). Agora ele desce para a linha de baixo: **provado pela tela** em 360 e 390 px |
 
 **Não provado:** francês e uma passagem feita por um agente de IA real (as do cenário foram semeadas por SQL).
+
+## J84 — Cobrar o cliente na conversa: conectar o Asaas, cobrar, receber `[P0]` (2026-12-29)
+
+ADR-0009, Entregas 1 a 6. Telas: Configurações › Receber pagamentos, a conversa e Análise › Pagamentos de clientes. Spec:
+`tests/e2e/pagamentos-na-conversa.spec.ts`, com o Asaas e o WhatsApp trocados por receptores HTTP locais.
+
+| Caso | O quê | Prioridade | Esperado |
+|---|---|---|---|
+| J84.1 | Abrir a conversa sem conta conectada | P0 | O menu **+** não mostra Cobrar |
+| J84.2 | Colar uma chave errada e depois a certa | P0 | Frase clara na errada; na certa, o nome da conta e tudo pronto |
+| J84.3 | Cobrar R$ 150,00 de quem não tem CPF no cadastro | P0 | A janela pede o CPF; o cliente recebe o link e, em outra mensagem, só o código Pix |
+| J84.4 | Aviso com segredo errado, e aviso certo sem pagamento | P0 | A cobrança continua aguardando nos dois |
+| J84.5 | O cliente paga | P0 | O cartão vira Paga sem recarregar a tela, e o negócio fica ganho |
+| J84.6 | Cancelar, e o cliente pagar mesmo assim | P1 | Cancelada nos dois lados; o pagamento vai para A conferir e não fecha negócio |
+| J84.8 | Enviar de novo, e marcar como paga à mão | P1 | As mesmas duas mensagens, sem outro cartão; o link deixa de valer no Asaas e nada vai ao cliente |
+| J84.9 | Agente sem permissão recebe "quero pagar" | P0 | A IA não tem como cobrar; nada chega ao Asaas |
+| J84.10 | Permitir o agente e o cliente pedir o link de um item do catálogo | P0 | O cliente recebe o link, o código Pix sozinho e a fala da IA; o valor é o do catálogo; ao pagar, recebe a confirmação |
+| J84.11 | O cliente e a IA combinam um valor | P0 | Nada vai ao Asaas; aparece **Sugerida pela IA** e a cobrança só sai quando alguém da equipe confirma |
+| J84.12 | Salvar a chave Pix da empresa com um telefone, e depois com a chave aleatória | P0 | Telefone é recusado com frase; a chave aleatória é salva |
+| J84.13 | Cobrar R$ 45,00 com a chave da empresa e marcar como paga | P0 | Nada vai ao Asaas; o cliente recebe só o código, com o valor dentro; o cartão diz "Confirmação manual"; a baixa vira uma venda registrada e aparece em Cobranças na ficha do contato |
+| J84.14 | Abrir os cinco números e clicar em Pagas | P1 | Cobrança de teste não entra; a lista abre com exatamente o que foi contado |
+| J84.15 | Cobrar sem negócio e ligar a um depois | P1 | O cartão oferece "Ligar a um negócio" e some depois de ligar |
+| J84.16 | Ligar o lembrete com uma cobrança que vence hoje | P0 | Desligado, nada sai; ligado, sai o texto e o código, uma vez só, mesmo com a rodada repetida |
+| J84.17 | Escolher "Cobrança enviada" como gatilho do follow-up | P1 | A opção aparece com o módulo ligado e continua salva ao recarregar |
+| J84.7 | As telas em 390 px | P1 | Nada rola para o lado; o item Cobrar tem 44 px de altura |

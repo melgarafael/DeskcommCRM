@@ -36,6 +36,8 @@ import type { ActionResultDetail } from "@/lib/automation/types";
 import { audit } from "@/lib/audit";
 import { regraDoEvento } from "@/lib/automation/gatilho-de-data-do-funil";
 import { reservaDoContexto } from "@/lib/hotelaria/contexto-do-motor";
+import { lerCobranca } from "@/lib/pagamentos/cobranca";
+import { cobrancaNoContexto } from "@/lib/pagamentos/variaveis";
 import { recorteDoGatilhoCasa } from "@/lib/automation/recorte-do-gatilho";
 import {
   acoesQueFechamLaco,
@@ -264,6 +266,17 @@ export async function buildContext(admin: SupabaseClient, row: EventRow): Promis
       typeof contato?.id === "string" ? contato.id : row.entity_kind === "contact" ? row.entity_id : null;
     const reserva = await reservaDoContexto(admin, org, { reservaId, contactId }, new Date());
     if (reserva) context.reserva = reserva;
+  }
+  // ── A COBRANÇA (`{{pagamento.*}}`, ADR-0009) ────────────────────────────────
+  // Lida da linha atual, não do payload. O negócio é o DELA: o contato pode ter
+  // outro aberto, e o que foi pago já não está `open`.
+  if (row.event_type.startsWith("pagamento.") && typeof row.payload?.recebimento_id === "string") {
+    const cobranca = await lerCobranca(admin, org, row.payload.recebimento_id);
+    if (cobranca) context.pagamento = cobrancaNoContexto(cobranca);
+    if (cobranca?.lead_id) {
+      const { data: lead } = await admin.from("crm_leads").select("*").eq("organization_id", org).eq("id", cobranca.lead_id).maybeSingle();
+      if (lead) context.lead = ocultarProvaMetaNaResposta(lead as Record<string, unknown>);
+    }
   }
   return context;
 }
