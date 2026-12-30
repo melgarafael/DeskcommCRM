@@ -319,6 +319,18 @@ describe("com contexto, o recibo volta em `_meta` e o corpo não muda", () => {
     expect(banco.tabelas.idempotency_keys?.[0]?.endpoint).toBe(REMARCAR);
   });
 
+  it("remarcar o que ainda aguarda a equipe diz isso no recibo, na resposta e na consulta", async () => {
+    efeito.fazer = () => ({ id: COMPROMISSO, status: "pending" });
+    const approval = { required: true, state: "pending" };
+    const r = await chamar(
+      "crm_reschedule_appointment",
+      { appointment_id: COMPROMISSO, new_starts_at: PEDIDO.starts_at },
+      { contexto: contexto() },
+    );
+    expect(recibo(r)).toMatchObject({ outcome: "applied", approval });
+    expect((await chamar("desklabs_get_receipt", { idempotency_key: CHAVE })).structuredContent).toMatchObject({ receipt: { approval } });
+  });
+
   it("ferramenta que não honra a chave roda, é auditada com a correlação e não promete recibo", async () => {
     const r = await chamar("crm_create_task", { titulo: "x" }, { contexto: contexto() });
     expect(efeito.vezes).toBe(1);
@@ -470,6 +482,14 @@ describe("o desfecho que o recibo afirma", () => {
     expect(recibo(r)).toMatchObject({ outcome, error: { code } });
   });
 
+  it("a agenda que não pôde ser lida não é recusa: nada fica gravado, e a chave continua servindo", async () => {
+    agenda.falha = true;
+    const r = await conferirEMarcar();
+    expect(r.structuredContent).toMatchObject({ marcado: false, motivo: "erro_interno" });
+    expect(recibo(r)).toMatchObject({ outcome: "unknown", error: { retry: "same_key" } });
+    expect(banco.tabelas.idempotency_keys).toMatchObject([{ status_code: null }]);
+  });
+
   it("sem conseguir ler a chave, a recusa não vira prova de que nada foi feito", async () => {
     banco.leituraFalha = true;
     expect(recibo(await conferirEMarcar())).toMatchObject({ outcome: "unknown" });
@@ -482,14 +502,6 @@ describe("o desfecho que o recibo afirma", () => {
     expect(recibo(r)).toMatchObject({ outcome: "unknown", error: { retry: "same_key" } });
     expect(JSON.stringify(r)).not.toContain("conexao caiu");
     banco.reservaFalha = false;
-  it("a agenda que não pôde ser lida não é recusa: nada fica gravado, e a chave continua servindo", async () => {
-    agenda.falha = true;
-    const r = await conferirEMarcar();
-    expect(r.structuredContent).toMatchObject({ marcado: false, motivo: "erro_interno" });
-    expect(recibo(r)).toMatchObject({ outcome: "unknown", error: { retry: "same_key" } });
-    expect(banco.tabelas.idempotency_keys).toMatchObject([{ status_code: null }]);
-  });
-
     expect(recibo(await marcar())).toMatchObject({ outcome: "applied" });
     expect(efeito.vezes).toBe(1);
   });
@@ -681,11 +693,31 @@ describe("desklabs_get_receipt", () => {
     expect((await consultar()).structuredContent).toEqual({ found: false, absence_is_proof: false });
   });
 
-  it("a mesma chave em duas operações é recusada: não dá para saber de qual se fala", async () => {
-    banco.tabelas.idempotency_keys = [gravado(), gravado({ endpoint: REMARCAR })];
+  const recusada = (over: Linha = {}) =>
+    gravado({ status_code: 409, response_body: { codigo: "horario_indisponivel" }, expires_at: new Date().toISOString(), ...over });
+
+  it("uma ação recusada e a outra feita com a mesma chave: o recibo é o da que foi feita", async () => {
+    for (const linhas of [
+      [recusada(), gravado({ endpoint: REMARCAR, status_code: 200 })],
+      [gravado(), recusada({ endpoint: REMARCAR })],
+    ]) {
+      banco.tabelas.idempotency_keys = linhas;
+      expect((await consultar()).structuredContent).toMatchObject({
+        found: true,
+        receipt: { state: "completed", outcome: "applied", resource: { id: COMPROMISSO } },
+      });
+    }
+  });
+
+  it.each([
+    ["as duas feitas", () => [gravado(), gravado({ endpoint: REMARCAR })]],
+    ["as duas recusadas", () => [recusada(), recusada({ endpoint: REMARCAR })]],
+    ["uma recusada e a outra em curso", () => [recusada(), reserva({ endpoint: REMARCAR })]],
+  ])("a mesma chave em duas operações, %s: conflito, sem afirmar que nada foi feito", async (_caso, linhas) => {
+    banco.tabelas.idempotency_keys = linhas();
     const r = await consultar();
     expect(r.isError).toBe(true);
-    expect(erro(r)).toMatchObject({ code: "idempotency_conflict" });
+    expect(erro(r)).toMatchObject({ code: "idempotency_conflict", outcome: "unknown" });
   });
 
   it("falha de leitura é erro do protocolo, e não ausência, sem a mensagem do banco", async () => {

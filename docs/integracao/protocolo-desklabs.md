@@ -79,8 +79,9 @@ quando a ferramenta falhou no meio, inclusive por prazo, trava ou queda do banco
 primeira tentativa ainda está em curso (`idempotency_in_progress`); e quando a chamada foi recusada, mas uma tentativa anterior com a mesma chave
 acabou sem dizer o fim. Neste último, a recusa pode ser justamente "horário ocupado", ocupado por ela.
 
-`approval: { "required": true, "state": "pending" }` diz que o compromisso nasceu aguardando a
-confirmação da equipe: a reserva existe (`applied`), e quem falta dizer sim é uma pessoa. É o retrato do momento da marcação e não se atualiza no recibo.
+`approval: { "required": true, "state": "pending" }` diz que o compromisso, marcado ou remarcado, aguarda a
+confirmação da equipe: a reserva existe (`applied`), e quem falta dizer sim é uma pessoa. É o retrato do
+momento da ação e não se atualiza no recibo.
 
 O motivo de negócio da recusa vem em `error.detail`, como código (`horario_indisponivel`).
 
@@ -92,6 +93,9 @@ corpo do pedido e sem dado do contato. O recibo é guardado por 24 horas.
 `absence_is_proof` é sempre `false`: o recibo vence em 24 horas, e o que um sistema de agenda externo não
 confirmou não deixa recibo. `found: false` não quer dizer "não marcou". Confira
 a agenda com `crm_list_appointments` antes de repetir, e repita com a mesma chave.
+
+Se a mesma chave foi usada por engano em duas ações e só uma foi feita, o recibo é o dela. Se não dá para
+dizer de qual se fala, a resposta é `idempotency_conflict` com `outcome: "unknown"`: confira a agenda.
 
 As duas ferramentas `desklabs_*` devolvem todo erro também em `_meta["desklabs.protocol/error"]`, com ou
 sem contexto. Falha de leitura é `internal`, com o `request_id` no texto, e nunca `found: false`.

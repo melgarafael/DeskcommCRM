@@ -331,7 +331,10 @@ export function createMcpServer(
       // chave não é gasta. Se ela já tem história, o erro não afirma `not_applied`.
       const comErro = async (resposta: CallToolResult, code: CodigoDoProtocolo, detail?: string): Promise<CallToolResult> => {
         if (contexto === undefined && recusaDoContexto === undefined && !IGNORAM_DESCONHECIDO.has(tool.name)) return resposta;
-        const semHistoria = code === "idempotency_conflict" || rota === null || (await lerChave(rota)) === null;
+        // Na consulta do recibo, o conflito é da chave perguntada, e uma das ações pode ter acontecido.
+        const semHistoria = code === "idempotency_conflict"
+          ? tool.name !== "desklabs_get_receipt"
+          : rota === null || (await lerChave(rota)) === null;
         const desfecho = code !== "internal" && semHistoria ? "not_applied" : "unknown";
         return { ...resposta, isError: true, _meta: { ...resposta._meta, [CHAVE_DO_ERRO]: problema(code, desfecho, detail) } };
       };

@@ -82,8 +82,8 @@ function feito(quem: Identidade, compromisso: unknown, deduplicated: boolean, em
     deduplicated,
     occurred_at: em.toISOString(),
     ...(typeof c.id === "string" ? { resource: { type: "appointment", id: c.id } } : {}),
-    // Marcado não é confirmado: tipo que exige aprovação nasce `pending`.
-    ...(quem.rota === ENDPOINT_IDEMPOTENCIA_AGENDA && c.status === "pending"
+    // Marcado não é confirmado: tipo que exige aprovação nasce `pending`, e remarcar não aprova.
+    ...(c.status === "pending"
       ? { approval: { required: true, state: "pending" as const } }
       : {}),
   };
@@ -174,6 +174,9 @@ export async function consultarRecibo(quem: { organizationId: string; chave: str
     const recibo = reciboGravado({ ...quem, rota }, estado, true);
     if (recibo !== null) achados.push(recibo);
   }
+  // Uma ação recusada e a outra feita, com a mesma chave: quem pergunta precisa saber da que aconteceu.
+  const feitos = achados.filter((r) => r.outcome === "applied");
+  if (feitos.length === 1) return feitos[0]!;
   if (achados.length > 1) {
     throw new ApiError(409, "idempotency_conflict", undefined, quem.requestId, CHAVE_EM_OUTRA_ACAO);
   }
