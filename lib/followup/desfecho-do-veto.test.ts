@@ -118,8 +118,9 @@ const MOTIVOS_COMPARTILHADOS: readonly MotivoDeHandoff[] = [
   "contato_interno",
 ];
 
-const TABELA_PARIDADE = TABELA_COMPLETA.filter((linha) =>
-  (MOTIVOS_COMPARTILHADOS as readonly string[]).includes(linha.motivo),
+const TABELA_PARIDADE = TABELA_COMPLETA.filter(
+  (linha): linha is LinhaDaTabela & { motivo: MotivoDeHandoff } =>
+    (MOTIVOS_COMPARTILHADOS as readonly string[]).includes(linha.motivo),
 );
 
 let enviarTextoFixoPendente: typeof EnviarTextoFixoPendenteFn;

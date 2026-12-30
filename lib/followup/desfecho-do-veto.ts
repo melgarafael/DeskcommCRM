@@ -17,8 +17,17 @@
 import type pg from "pg";
 
 import { sqlContatoInterno } from "@/lib/contacts/tags-internas";
+import { CONVERSATION_TERMINAL_STATUSES } from "@/lib/schemas";
 
 import { ACTION_RECHECK_MAX_MS } from "./node-handlers";
+
+/**
+ * Status terminais em SQL (`'closed', 'archived'`), derivados da fonte única
+ * `CONVERSATION_TERMINAL_STATUSES` — a mesma derivação de `isLeadInHandoff`.
+ * A conversa calada que dispara o veto e a que dá o motivo dele contam pela
+ * mesma lista; um literal aqui faria as duas réguas divergirem.
+ */
+export const STATUS_TERMINAIS_EM_SQL = CONVERSATION_TERMINAL_STATUSES.map((s) => `'${s}'`).join(", ");
 
 export type PoliticaDeHandoff = "allow" | "pause" | "cancel";
 
@@ -139,7 +148,7 @@ export async function desfechoDoVetoNoWorker(
               select 1 from conversations v
                where v.organization_id = e.organization_id
                  and v.contact_id = e.contact_id
-                 and v.status not in ('closed', 'archived', 'resolved')
+                 and v.status not in (${STATUS_TERMINAIS_EM_SQL})
                  and v.bot_silenced_until is not null
                  and v.bot_silenced_until > now()
                  ${escopo}
@@ -148,7 +157,7 @@ export async function desfechoDoVetoNoWorker(
                from conversations v
               where v.organization_id = e.organization_id
                 and v.contact_id = e.contact_id
-                and v.status not in ('closed', 'archived', 'resolved')
+                and v.status not in (${STATUS_TERMINAIS_EM_SQL})
                 and v.bot_silenced_until is not null
                 and v.bot_silenced_until <> 'infinity'
                 ${escopo}) as fim_do_silencio_ms

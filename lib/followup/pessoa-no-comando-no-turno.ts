@@ -32,6 +32,7 @@ import {
   decidirDesfechoDoVeto,
   motivoDoHandoff,
   normalizarPoliticaDeHandoff,
+  STATUS_TERMINAIS_EM_SQL,
   VETOS_DE_PESSOA,
 } from './desfecho-do-veto';
 import { lerEstadoDoComando, opcaoLiberaEnvio } from './envio-com-o-dono';
@@ -74,7 +75,7 @@ export async function aplicarPessoaNoComandoAoTurno(
             exists (
               select 1 from conversations v
                where v.organization_id = e.organization_id and v.contact_id = e.contact_id
-                 and v.status not in ('closed', 'archived', 'resolved')
+                 and v.status not in (${STATUS_TERMINAIS_EM_SQL})
                  and v.bot_silenced_until is not null and v.bot_silenced_until > now()
             ) as conversa_silenciada,
             (select (extract(epoch from max(v.bot_silenced_until)) * 1000)::float8 from conversations v
