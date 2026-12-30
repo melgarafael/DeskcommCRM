@@ -12,6 +12,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { NextRequest } from "next/server";
 
+import { FRASE_DO_LIMITE_POR_ATENDIMENTO } from "@/lib/agent-engine/edge/llm/erro-do-provedor";
 import { redigirTextoDoProvedor } from "@/lib/agent-engine/edge/llm/run-model-call";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { fail, ok } from "@/lib/api/wrappers";
@@ -57,6 +58,7 @@ const O_QUE_FAZER: Record<string, string> = {
   // caso em que o silêncio é intencional.
   orcamento_esgotado:
     "A IA parou porque o gasto do mês atingiu o limite que você definiu. Ajuste o limite (ou desligue a parada) em Uso de IA › Orçamento.",
+  limite_por_atendimento: FRASE_DO_LIMITE_POR_ATENDIMENTO,
   // A outra recusa deliberada: o ponto aponta para um endereço escolhido pela
   // empresa, e a chave que ia junto era a da instalação (decisão 22-a).
   endereco_exige_chave_da_empresa:

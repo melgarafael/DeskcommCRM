@@ -30,6 +30,8 @@ const h = vi.hoisted(() => ({
   molde: null as string | null,
   padrao: "gpt-caro",
   admin: null as unknown,
+  /** O que este atendimento já gastou, em centavos. */
+  gasto: 0,
 }));
 
 vi.mock("@/lib/crypto/aes_gcm", () => ({
@@ -46,6 +48,7 @@ vi.mock("@/lib/instalacao/config", async (original) => {
   };
 });
 
+import { LlmTetoDoAtendimentoError } from "@/lib/agent-engine/edge/llm/erro-do-provedor";
 import { LlmBudgetExceededError, LlmModeloForaDoPlanoError, normalizarErro, runModelCall } from "@/lib/agent-engine/edge/llm/run-model-call";
 import { esquecerMemoDoPlanoNaExecucao } from "@/lib/ai/modelos-do-plano/regra";
 import { classifyPromise } from "@/lib/agent-engine/guardrails/promise/semantic";
@@ -87,6 +90,7 @@ function poolFalso() {
     if (sql.includes("from ai_provider_credentials")) {
       return { rows: h.credencialValida ? [{ id: "cred", api_key_encrypted: "x", api_key_iv: "y", api_key_tag: "z" }] : [] };
     }
+    if (sql.includes("sum(cost_cents) as gasto")) return { rows: [{ gasto: h.gasto }] };
     if (sql.includes("insert into llm_calls")) {
       if (sql.includes("'erro'")) falhas.push(params);
       return { rows: [{ id: "call-1" }] };
@@ -151,6 +155,7 @@ beforeEach(() => {
     teveChave: false,
     molde: null,
     padrao: "gpt-caro",
+    gasto: 0,
   });
 });
 
@@ -196,6 +201,23 @@ describe("recusa: nada sai ao provedor", () => {
     const c = chamar({});
     await expect(c.execucao).rejects.toBeInstanceOf(LlmModeloForaDoPlanoError);
     expect(c.chamadas).toEqual([]);
+  });
+
+  it("⭐ modelo fora do plano E custo do atendimento estourado: só a primeira regra barra, com uma falha registrada", async () => {
+    h.gasto = 90;
+    const estourado = { jobId: "99999999-9999-4999-8999-999999999999", tetoDeCusto: { centavos: 60, jaRespondeu: () => false } };
+    const c = chamar({ ...VERSAO_COM_CHAVE, ...estourado });
+    await expect(c.execucao).rejects.toBeInstanceOf(LlmModeloForaDoPlanoError);
+    expect(c.chamadas).toEqual([]);
+    expect(c.falhas).toHaveLength(1);
+    expect(JSON.stringify(c.falhas[0])).toContain("modelo_fora_do_plano");
+    // Controle: com o modelo incluído no plano, o mesmo gasto barra pelo custo.
+    const incluido = chamar({ model: "gpt-barato", ...estourado });
+    const erro = await incluido.execucao.catch((e: unknown) => e);
+    expect(erro).toBeInstanceOf(LlmTetoDoAtendimentoError);
+    expect(erro).not.toBeInstanceOf(LlmModeloForaDoPlanoError);
+    expect(incluido.chamadas).toEqual([]);
+    expect(JSON.stringify(incluido.falhas)).toContain("limite_por_atendimento");
   });
 
   it("⭐ reserva de modelo fora do plano não é chamada", async () => {

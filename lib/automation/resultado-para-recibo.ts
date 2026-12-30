@@ -84,6 +84,7 @@ const CODIGOS_DAS_ACOES = new Set([
   "resposta_vazia",
   "roteiro_nao_iniciado",
   "same_flow",
+  "segredo_ilegivel",
   "sem_agente_publicado",
   "sem_alvo",
   "sem_compromisso",
