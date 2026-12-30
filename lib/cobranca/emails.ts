@@ -9,7 +9,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { marcaDaSaida } from "@/lib/branding/saida";
 import type { TextoDoAviso } from "@/lib/cobranca/avisos";
-import { sendEmail } from "@/lib/email/roteador";
+import { sendEmail, type EmailSendResult } from "@/lib/email/roteador";
 import { buildEmailDaCobranca } from "@/lib/email/templates/cobranca";
 import { env } from "@/lib/env";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -123,6 +123,28 @@ export async function enviarAvisoAosAdmins(
   } catch (e) {
     logger.warn("cobranca.email_nao_saiu", { organization_id: org.id, erro: e instanceof Error ? e.message : "desconhecido" });
   }
+}
+
+/**
+ * O link de pagamento que o dono manda por um clique. Diferente dos avisos acima, aqui há alguém
+ * esperando a resposta na tela: o resultado do envio volta para quem chamou.
+ */
+export async function enviarLinkDePagamento(
+  org: { id: string; idioma: Idioma },
+  para: string,
+  link: string,
+): Promise<EmailSendResult> {
+  const t = (s: string) => traduzir(s, org.idioma);
+  const marca = await marcaDaSaida(org.id, { semMemo: true });
+  const email = buildEmailDaCobranca({
+    titulo: t("Seu link de pagamento"),
+    corpo: t("O pagamento da assinatura da sua empresa está em aberto. Use o botão abaixo para pagar com segurança."),
+    marca,
+    idioma: org.idioma,
+    botao: { rotulo: t("Pagar agora"), href: link },
+    rodape: t("Você recebe este aviso porque administra esta empresa."),
+  });
+  return sendEmail({ to: para, ...email, fromName: marca.nome, tags: [{ name: "tipo", value: "cobranca" }] });
 }
 
 /** Troca da chave da instalação (§7a): todo platform admin com acesso total fica sabendo. */

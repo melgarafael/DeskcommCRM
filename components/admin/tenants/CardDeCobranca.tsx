@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
 import { CopiarLinkDePagamento } from "@/components/admin/cobranca/CopiarLinkDePagamento";
+import { EnviarLinkPorEmail } from "@/components/admin/cobranca/EnviarLinkPorEmail";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -80,6 +81,7 @@ export function CardDeCobranca({
   rotuloAntigo,
   pedeDocumento = false,
   documentoDoCadastro = null,
+  podeEnviarPorEmail = false,
 }: {
   orgId: string;
   planos: readonly PlanoDoCard[];
@@ -90,6 +92,8 @@ export function CardDeCobranca({
   pedeDocumento?: boolean;
   /** CNPJ do cadastro, já conferido e sem máscara: pré-preenche o documento. */
   documentoDoCadastro?: string | null;
+  /** Há envio de e-mail configurado E a empresa tem administrador com e-mail. */
+  podeEnviarPorEmail?: boolean;
 }) {
   const t = useT();
   const idioma = useIdioma();
@@ -266,6 +270,7 @@ export function CardDeCobranca({
               <div className="flex flex-wrap items-center gap-2">
                 <Input id="link-de-pagamento" className="max-w-md" readOnly value={link} onFocus={(e) => e.currentTarget.select()} />
                 <CopiarLinkDePagamento link={link} />
+                {podeEnviarPorEmail && <EnviarLinkPorEmail orgId={orgId} />}
               </div>
               <p className="text-xs text-muted-foreground">{t("Mande para a empresa. Se o link expirar, gere de novo.")}</p>
             </div>

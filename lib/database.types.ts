@@ -11210,6 +11210,39 @@ export type Database = {
           },
         ];
       };
+      lgpd_marcas_da_recusa_da_ia: {
+        Row: {
+          chave: string;
+          created_at: string;
+          marca: string;
+          organization_id: string;
+          origem: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          chave: string;
+          created_at?: string;
+          marca: string;
+          organization_id: string;
+          origem?: string;
+        };
+        Update: {
+          chave?: string;
+          created_at?: string;
+          marca?: string;
+          organization_id?: string;
+          origem?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "lgpd_marcas_da_recusa_da_ia_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       lgpd_marcas_de_apagamento: {
         Row: {
           created_at: string;

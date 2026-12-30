@@ -213,6 +213,27 @@ const noticeStatus: Record<string, string> = {
  * chave que reconheceu. Sem valor achado, a frase sai SEM ponteiro: nunca o
  * texto antigo.
  */
+/**
+ * De onde veio a autorização para a IA, em palavras. O motivo gravado leva ids
+ * internos (`respondi:<formulário>:<envio>`, `automacao:<regra>`), que o titular
+ * não tem como ler; o PDF diz só a origem. O `data.json` leva o valor cru.
+ */
+export function origemDaAutorizacaoDeIA(motivo: string | null): string {
+  switch ((motivo ?? "").split(":")[0]) {
+    case "respondi":
+    case "formulario":
+      return "por um formulário respondido";
+    case "campanha":
+      return "por uma campanha";
+    case "automacao":
+      return "por uma automação";
+    case "retomada_manual":
+      return "devolvida pela equipe";
+    default:
+      return "por outro motivo registrado";
+  }
+}
+
 function cpfMascarado(contact: ExportPayload["contact"]): string {
   const campos = contact?.custom_fields ?? {};
   const candidatos = new Set(
@@ -381,6 +402,18 @@ export function LgpdExportPdf({ data, unsignedWarning }: Props): React.ReactElem
             <View style={styles.row}>
               <Text style={styles.label}>Anonimizado:</Text>
               <Text style={styles.value}>{data.contact.is_anonymized ? "Sim" : "Não"}</Text>
+            </View>
+            <View style={styles.row}>
+              <Text style={styles.label}>Só pela equipe:</Text>
+              <Text style={styles.value}>{data.contact.force_human ? "Sim" : "Não"}</Text>
+            </View>
+            <View style={styles.row}>
+              <Text style={styles.label}>IA autorizada:</Text>
+              <Text style={styles.value}>
+                {data.contact.ai_authorized_at
+                  ? `${fmtDate(data.contact.ai_authorized_at)}, ${origemDaAutorizacaoDeIA(data.contact.ai_authorized_reason)}`
+                  : "Não"}
+              </Text>
             </View>
           </View>
         ) : null}

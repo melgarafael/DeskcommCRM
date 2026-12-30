@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
+import { FRASES_DE_FALHA } from "@/lib/channels/frases-de-falha";
 
 import { ProposalEditorClient } from "./_client";
 
@@ -46,6 +47,13 @@ describe("ProposalEditorClient — desfecho do envio (D3)", () => {
     responderProposta({ data: { ...PROPOSTA_BASE, status: "rascunho", ultima_falha_envio: "canal desconectado" } });
     render(<ProposalEditorClient id="p1" podeEditar={true} />);
     await waitFor(() => expect(screen.getByText(/canal desconectado/i)).toBeInTheDocument());
+  });
+
+  it("envio sem confirmação: diz que pode ter chegado, e não que falhou", async () => {
+    responderProposta({ data: { ...PROPOSTA_BASE, status: "rascunho", ultima_falha_envio: FRASES_DE_FALHA.envio_incerto } });
+    render(<ProposalEditorClient id="p1" podeEditar={true} />);
+    await waitFor(() => expect(screen.getByText(/pode ter chegado ao cliente/i)).toBeInTheDocument());
+    expect(screen.queryByText(/o último envio falhou/i)).not.toBeInTheDocument();
   });
 
   it("nao mostra aviso de falha quando rascunho nunca falhou", async () => {

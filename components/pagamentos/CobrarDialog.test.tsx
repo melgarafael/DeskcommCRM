@@ -8,7 +8,10 @@ vi.mock("@/lib/api/client", () => ({ apiClient: { get: h.get, post: h.post } }))
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
 
+import { toast } from "sonner";
+
 import { ApiError } from "@/lib/api/types";
+import { FRASES_DE_FALHA } from "@/lib/channels/frases-de-falha";
 
 import { CobrarDialog } from "./CobrarDialog";
 
@@ -40,6 +43,14 @@ it("cobra uma vez mesmo com dois cliques, e o único negócio vai junto", async 
   await waitFor(() => expect(onClose).toHaveBeenCalled());
   expect(h.post).toHaveBeenCalledTimes(1);
   expect(pedido(0)[1]).toEqual({ valor_cents: 15_000, descricao: "Consulta", vence_em: "2026-12-29", vence_sozinha: false, lead_id: "n1", ao_pagar: "ganhar_negocio", enviar: true });
+});
+
+it("envio sem confirmação: avisa que pode ter chegado, e não que não saiu", async () => {
+  const onClose = await abrir();
+  h.post.mockResolvedValue({ data: { cobranca: { status: "pendente" }, entrega: { enviada: false, motivo: null, incerta: true } } });
+  fireEvent.click(screen.getByRole("button", { name: "Criar e enviar" }));
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(vi.mocked(toast.warning).mock.calls).toEqual([[FRASES_DE_FALHA.envio_incerto]]);
 });
 
 it("rede caiu: a tentativa seguinte leva a MESMA chave; recusa definitiva pede chave nova e o CPF", async () => {
