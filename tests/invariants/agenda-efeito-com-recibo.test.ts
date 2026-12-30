@@ -25,8 +25,30 @@ if (!process.env.TEST_DB_CONTAINER) throw new Error("TEST_DB_CONTAINER not set �
 const pool = new pg.Pool({
   connectionString: `postgresql://postgres:postgres@127.0.0.1:${Number(process.env.TEST_DB_PORT ?? 54329)}/postgres`,
   max: 8,
+  // Datas como texto ISO, como no PostgREST: é o que as ferramentas leem.
+  types: {
+    getTypeParser: ((oid: number, formato?: "text" | "binary") =>
+      oid === 1184
+        ? (v: string) => v.replace(" ", "T").replace(/([+-]\d\d)$/, "$1:00")
+        : pg.types.getTypeParser(oid, formato as "text")) as typeof pg.types.getTypeParser,
+  },
 });
-const banco = pgComoSupabase(pool);
+const cru = pgComoSupabase(pool);
+/** Consulta que não acha nada, qualquer que seja o filtro. */
+const vazia: unknown = new Proxy({}, {
+  get: (_alvo, p) => (p === "then" ? (ok: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(ok) : () => vazia),
+});
+/**
+ * Dois limites do adaptador, contornados aqui: ele não traduz `!inner`, que só a leitura de responsáveis
+ * adicionais usa (aqui ninguém tem um), e não abre em linhas a função que devolve tabela.
+ */
+const banco = {
+  from: (tabela: string) => (tabela === "calendar_appointment_responsibles" ? vazia : cru.from(tabela)),
+  rpc: async (nome: never, args: { p_org: string; p_owner: string }) =>
+    nome === "fn_agenda_conexoes_google_do_dono"
+      ? { data: (await pool.query(`select * from public.fn_agenda_conexoes_google_do_dono($1, $2)`, [args.p_org, args.p_owner])).rows, error: null }
+      : cru.rpc(nome, args as never),
+} as unknown as SupabaseClient;
 
 const ORG = "9841aaaa-0000-4000-8000-000000000001";
 const OUTRA_ORG = "9841bbbb-0000-4000-8000-000000000001";
@@ -76,7 +98,7 @@ beforeAll(async () => {
   );
   await pool.query(
     `insert into public.calendar_connections (organization_id, user_id, provider, account_email, status)
-     values ($1, $2, 'google', 'nunca-lida@invariant.test', 'connected')`,
+     values ($1, $2, 'google_calendar', 'nunca-lida@invariant.test', 'healthy')`,
     [ORG, NUNCA_LIDO],
   );
   await pool.query(`insert into public.contacts (id, organization_id, name, phone_number) values ($1, $2, 'Contato 9841', '+5511900009841')`, [CONTATO, ORG]);
