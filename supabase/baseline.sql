@@ -102935,6 +102935,12 @@ returns trigger
 language plpgsql
 security definer
 set search_path = ''
+-- A busca abaixo roda uma vez por linha gravada: plano genérico (sem replanejar
+-- a cada linha) e sempre pelos índices parciais, mesmo com a tabela vazia ou
+-- a estatística velha, quando o planejador preferiria varrer e a importação
+-- em lote ficaria quadrática.
+set plan_cache_mode = force_generic_plan
+set enable_seqscan = off
 as $$
 declare
   v_tel text;
@@ -102964,15 +102970,29 @@ begin
       'lid:' || new.organization_id::text || ':' || v_lid, 0));
   end if;
 
+  -- Uma busca por índice parcial, e não um OR: com a estatística velha (a
+  -- importação em lote, antes do autovacuum) o OR virava varredura da
+  -- organização inteira por linha inserida, e importar N fichas custava N².
+  -- Nulo não casa em nenhum ramo (`=` e `?` são estritos).
   select c.id, c.consent -> 'automated_service' into v_de, v_recusa
-    from public.contacts c
+    from (select c1.* from public.contacts c1
+           where c1.organization_id = new.organization_id
+             and c1.consent #>> '{automated_service,declined_phone}' = v_tel
+          union all
+          -- `offset 0`: a organização fica fora deste ramo, senão o planejador a
+          -- combina com o índice da organização e lê a organização inteira.
+          (select c2.* from public.contacts c2
+            where (c2.consent #> '{automated_service,declined_extra_phones}') ? v_tel offset 0)
+          union all
+          select c3.* from public.contacts c3
+           where c3.organization_id = new.organization_id
+             and c3.consent #>> '{automated_service,declined_wa_lid}' = v_lid
+          union all
+          (select c4.* from public.contacts c4
+            where (c4.consent #> '{automated_service,declined_extra_lids}') ? v_lid offset 0)) c
    where c.organization_id = new.organization_id
      and c.id <> new.id
      and not coalesce(c.is_anonymized, false)
-     and ((v_tel is not null and (c.consent #>> '{automated_service,declined_phone}' = v_tel
-                                  or (c.consent #> '{automated_service,declined_extra_phones}') ? v_tel))
-       or (v_lid is not null and (c.consent #>> '{automated_service,declined_wa_lid}' = v_lid
-                                  or (c.consent #> '{automated_service,declined_extra_lids}') ? v_lid)))
      and public.fn_recusou_atendimento_automatizado(c.consent)
    order by c.created_at, c.id
    limit 1;
@@ -103121,6 +103141,12 @@ returns trigger
 language plpgsql
 security definer
 set search_path = ''
+-- A busca abaixo roda uma vez por linha gravada: plano genérico (sem replanejar
+-- a cada linha) e sempre pelos índices parciais, mesmo com a tabela vazia ou
+-- a estatística velha, quando o planejador preferiria varrer e a importação
+-- em lote ficaria quadrática.
+set plan_cache_mode = force_generic_plan
+set enable_seqscan = off
 as $$
 declare
   v_de uuid;
@@ -103149,17 +103175,26 @@ begin
     return null;
   end if;
 
+  -- Uma busca por índice parcial, como em fn_contacts_recusa_da_ia_segue_o_numero.
   select c.id, c.consent -> 'automated_service' into v_de, v_recusa
-    from public.contacts c
+    from (select c1.* from public.contacts c1
+           where c1.organization_id = new.organization_id
+             and c1.consent #>> '{automated_service,declined_phone}' = new.phone_number
+          union all
+          -- `offset 0`: a organização fica fora deste ramo, senão o planejador a
+          -- combina com o índice da organização e lê a organização inteira.
+          (select c2.* from public.contacts c2
+            where (c2.consent #> '{automated_service,declined_extra_phones}') ? new.phone_number offset 0)
+          union all
+          select c3.* from public.contacts c3
+           where c3.organization_id = new.organization_id
+             and c3.consent #>> '{automated_service,declined_wa_lid}' = v_lid
+          union all
+          (select c4.* from public.contacts c4
+            where (c4.consent #> '{automated_service,declined_extra_lids}') ? v_lid offset 0)) c
    where c.organization_id = new.organization_id
      and c.id <> new.contact_id
      and not coalesce(c.is_anonymized, false)
-     and ((new.phone_number is not null
-           and (c.consent #>> '{automated_service,declined_phone}' = new.phone_number
-                or (c.consent #> '{automated_service,declined_extra_phones}') ? new.phone_number))
-       or (v_lid is not null
-           and (c.consent #>> '{automated_service,declined_wa_lid}' = v_lid
-                or (c.consent #> '{automated_service,declined_extra_lids}') ? v_lid)))
      and public.fn_recusou_atendimento_automatizado(c.consent)
    order by c.created_at, c.id
    limit 1;
