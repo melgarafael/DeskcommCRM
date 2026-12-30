@@ -85,6 +85,17 @@ async function lista(): Promise<Resposta> {
 beforeEach(() => vi.clearAllMocks());
 
 describe("crm_list_pipelines — campos do funil", () => {
+  it("devolve os motivos de perda do funil, com a categoria quando há uma", async () => {
+    respondeCom([funil({ lost_reasons: ["Sem timing", { label: "Fraude", categoria: "Risco" }] }), funil(null, { id: "f2" })]);
+    const r = (await crmListPipelines.handler({ include_archived: false }, ctx)) as {
+      pipelines: Array<{ motivos_de_perda: unknown }>;
+    };
+    expect(r.pipelines.map((p) => p.motivos_de_perda)).toEqual([
+      [{ label: "Sem timing" }, { label: "Fraude", categoria: "Risco" }],
+      [],
+    ]);
+  });
+
   it("traz chave, rótulo, tipo e escopo de cada campo do funil", async () => {
     respondeCom([
       funil({

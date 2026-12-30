@@ -1,5 +1,5 @@
 import {carimboExigido,claimOfJob,type JobClaim} from "../queue/claim";
-import {MOTIVO_DA_JANELA_DE_24H_FECHADA,resultadoDoEnvioDoFollowup} from "../edge/crm/send-ledger";
+import {MOTIVO_DA_JANELA_DE_24H_FECHADA,MOTIVO_DO_ENVIO_INCERTO,resultadoDoEnvioDoFollowup} from "../edge/crm/send-ledger";
 import { parseServiceBoundary } from "@/lib/atendimento/fronteira";
 import { requireCurrentServiceBoundary } from "@/lib/atendimento/fronteira-server";
 import { falasDaEquipeNoFim, ultimaFalaEDaEquipe } from "@/lib/escalacao/fala-da-equipe";
@@ -90,6 +90,7 @@ import { AgendaPuladoError, MOTIVO_DO_PULO, decidirNoEnvio } from '@/lib/agenda/
 import { escolhaDoFluxoPg } from '@/lib/agenda/escolha-no-envio-leitura';
 import { protecaoAgendaPg } from '@/lib/agenda/protecao-followup';
 import { aplicarPessoaNoComandoAoTurno } from '@/lib/followup/pessoa-no-comando-no-turno';
+import { desfechoDoVetoNoWorker } from '@/lib/followup/desfecho-do-veto';
 import { liberaEnvioComODono } from '@/lib/followup/envio-com-o-dono';
 import { fusoDaOrganizacao } from './fuso-da-org';
 import {
@@ -1964,15 +1965,46 @@ async function sendFixedOutbound(
     // contato bloqueado e as janelas continuam valendo (os três primeiros pelo
     // próprio `isLeadInHandoff` + `liberaEnvioComODono`, os demais na cadeia).
     // O veto da IA não é tocado aqui — este caminho só envia texto de operador.
+    const enrollmentId =
+      typeof job.payload.followup_enrollment_id === 'string'
+        ? job.payload.followup_enrollment_id
+        : null;
     const liberado = await liberaEnvioComODono(pool, {
       organizationId: tenantId,
       contactId: leadId,
-      enrollmentId:
-        typeof job.payload.followup_enrollment_id === 'string'
-          ? job.payload.followup_enrollment_id
-          : null,
+      enrollmentId,
     });
     if (!liberado) {
+      // #7434 — o worker usa a MESMA regra pura do cron (`decidirDesfechoDoVeto`):
+      // com `allow` em veto de pessoa o passo adia (nunca cancela); em `ai_opt_out`
+      // ou contato interno encerra com o motivo real do veto.
+      if (enrollmentId !== null) {
+        const desfecho = await desfechoDoVetoNoWorker(
+          pool,
+          { organizationId: tenantId, contactId: leadId, conversationId, enrollmentId },
+          clock(),
+        );
+        runLog.info(
+          'envio fixo bloqueado — desfecho decidido pela política do fluxo e motivo do veto',
+          { kind: job.kind, desfecho: desfecho.kind, reason: desfecho.reason },
+        );
+        if (desfecho.kind === 'deferred') {
+          await rescheduleReentry(pool, {
+            tenantId,
+            leadId,
+            jobId: job.id,
+            at: desfecho.until,
+            payload: job.payload,
+          });
+          return {
+            kind: 'deferred',
+            until: desfecho.until,
+            reason: desfecho.reason,
+            janelaRegulatoria: await janelaRegulatoriaDoCanal(pool, tenantId, channelSessionId),
+          };
+        }
+        return { kind: 'skipped', reason: desfecho.reason };
+      }
       // Três causas no MESMO veto (#2353): handoff humano (`force_human`), a marca
       // permanente "sempre atendimento humano" (`ai_opt_out`) e a etiqueta de
       // contato interno. O texto nomeia as três — dizer só "opt-out" atribuía a
@@ -2261,6 +2293,7 @@ async function sendFixedOutbound(
       });
       throw new JobSettledError('envio fixo vetado pelo sink (is_blocked) — job cancelado em definitivo');
     case 'failed':
+      if (outcome.incerto) return { kind: "skipped", reason: MOTIVO_DO_ENVIO_INCERTO };
       throw new Error('envio fixo: CRM marcou o envio como failed — run re-tentado pela fila');
     case 'unavailable':
       throw new Error(`envio fixo: canal indisponível (${outcome.reason}) — run re-tentado pela fila`);
