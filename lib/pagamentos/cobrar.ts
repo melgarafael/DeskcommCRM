@@ -310,7 +310,8 @@ function recusaDoGateway(e: unknown, organizationId: string): ResultadoDaCobranc
   if (e.codigo === "documento_invalido" || e.codigo === "invalid_cpfCnpj") return { ok: false, motivo: "documento_invalido" };
   if (e.status === 401 || e.codigo === "sem_chave") return { ok: false, motivo: "chave_recusada", detalhe: { codigo: e.codigo } };
   if (e.transitorio) return { ok: false, motivo: "gateway_fora" };
-  return { ok: false, motivo: "gateway_recusou", detalhe: { codigo: e.codigo } };
+  // Sempre com código: sem ele, `gateway_recusou` quer dizer que a conferência encerrou a que ficou sem resposta.
+  return { ok: false, motivo: "gateway_recusou", detalhe: { codigo: e.codigo || "recusado" } };
 }
 
 const adotar = (admin: SupabaseClient, reserva: Cobranca, criada: CobrancaLida & MeiosDePagar) =>
@@ -337,7 +338,7 @@ export async function resolverCriando(admin: SupabaseClient, reserva: Cobranca, 
     if (!adotada) {
       if (Date.now() - Date.parse(reserva.created_at) < CARENCIA_DO_CRIANDO_MS) return false;
       const encerrada = await mudarSe(admin, reserva, { status: "cancelada", cancelada_em: new Date().toISOString() });
-      if (encerrada) await avisarSobreCobranca(admin, reserva.organization_id, reserva.id, { titulo: "Uma cobrança não foi criada", corpo: "O meio de pagamento não respondeu, e a cobrança não existe lá. Nada foi enviado ao cliente: crie de novo.", teste: reserva.conta?.mode === "teste" });
+      if (encerrada) await avisarSobreCobranca(admin, reserva.organization_id, reserva.id, { titulo: "Uma cobrança não foi criada", corpo: "O meio de pagamento não respondeu, e a cobrança não existe lá. Nada foi enviado ao cliente. Antes de criar de novo, veja na conversa se já saiu outra.", teste: reserva.conta?.mode === "teste" });
       return encerrada !== null;
     }
     const meios = await instrumento.lerMeiosDePagar(aberta.ctx, adotada.provedorRef);
