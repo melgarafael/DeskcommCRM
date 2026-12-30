@@ -143,10 +143,10 @@ describe("BulkActionBar — F2 (#2484): perdido em lote", () => {
     // O MESMO diálogo do card: acha-se pela acessibilidade, não por testid.
     const caixa = await screen.findByRole("dialog");
     // Os motivos do funil — não o padrão do produto (mock devolve o funil).
-    expect(within(caixa).getByRole("radio", { name: "preço alto" })).toBeInTheDocument();
-    expect(within(caixa).getByRole("radio", { name: "prazo curto" })).toBeInTheDocument();
+    expect(within(caixa).getByRole("button", { name: "preço alto" })).toBeInTheDocument();
+    expect(within(caixa).getByRole("button", { name: "prazo curto" })).toBeInTheDocument();
 
-    await user.click(within(caixa).getByRole("radio", { name: "preço alto" }));
+    await user.click(within(caixa).getByRole("button", { name: "preço alto" }));
     await user.click(within(caixa).getByRole("button", { name: "Confirmar" }));
 
     await waitFor(() =>

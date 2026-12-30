@@ -424,8 +424,8 @@ describe("painel da conversa — Etapa do funil", () => {
 
     // Não moveu: perder pede motivo. A janela traz os motivos DO FUNIL, não o padrão do produto.
     expect(post).not.toHaveBeenCalled();
-    await user.click(await screen.findByRole("radio", { name: "preço" }));
-    expect(screen.getByRole("radio", { name: "sumiu" })).toBeTruthy();
+    await user.click(await screen.findByRole("button", { name: "preço" }));
+    expect(screen.getByRole("button", { name: "sumiu" })).toBeTruthy();
 
     const leiturasAntes = get.mock.calls.length;
     await user.click(screen.getByRole("button", { name: "Confirmar" }));

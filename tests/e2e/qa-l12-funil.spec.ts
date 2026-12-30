@@ -140,13 +140,13 @@ test.describe("Lote 12 — quadro do funil", () => {
     await expect(dialogo).toBeVisible();
 
     const valores = await page
-      .locator('input[name="lost-reason"]')
-      .evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
+      .locator("button[data-motivo]")
+      .evaluateAll((els) => els.map((e) => e.getAttribute("data-motivo") ?? ""));
     registra(`#938 menu · motivos oferecidos = ${JSON.stringify(valores)}`);
     expect(valores).toEqual([...MOTIVOS, "other"]);
     await captura(page, "938-01-menu-motivos-do-funil");
 
-    await page.locator('input[name="lost-reason"][value="Sem orçamento"]').check();
+    await page.locator('button[data-motivo="Sem orçamento"]').click();
     const resposta = page.waitForResponse(
       (r) => r.url().includes(`/leads/${leads.menu}/lose`) && r.request().method() === "POST",
     );
@@ -175,7 +175,7 @@ test.describe("Lote 12 — quadro do funil", () => {
     await card.getByRole("button", { name: "Ações do negócio" }).click();
     await page.getByRole("menuitem", { name: "Marcar como perdido" }).click();
 
-    await page.locator('input[name="lost-reason"][value="other"]').check();
+    await page.locator('button[data-motivo="other"]').click();
     const confirmar = page.getByRole("button", { name: "Confirmar" });
     registra(`#938 outro · vazio, Confirmar habilitado = ${await confirmar.isEnabled()}`);
     expect(await confirmar.isEnabled()).toBe(true);
@@ -239,7 +239,7 @@ test.describe("Lote 12 — quadro do funil", () => {
     expect(moves).toEqual([]);
     await captura(page, "935-05-arrasto-pede-o-motivo");
 
-    await page.locator('input[name="lost-reason"][value="Fora do perfil"]').check();
+    await page.locator('button[data-motivo="Fora do perfil"]').click();
     const resposta = page.waitForResponse(
       (r) => r.url().includes(`/leads/${leads.arrasto}/move`) && r.request().method() === "POST",
     );
@@ -614,7 +614,7 @@ test.describe("Lote 12 — #911 no TOQUE (sem hover)", () => {
       expect(moves).toEqual([]);
       await captura(page, "mover-04-janela-do-motivo");
 
-      await page.locator('input[name="lost-reason"]').first().check();
+      await page.locator("button[data-motivo]").first().click();
       const perda = page.waitForResponse(
         (r) => r.url().includes(`/leads/${ids.movido}/move`) && r.request().method() === "POST",
       );

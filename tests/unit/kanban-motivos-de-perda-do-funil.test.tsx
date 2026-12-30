@@ -100,14 +100,14 @@ function abrir(qc: QueryClient) {
   );
 }
 
-/** Pelas VALUES, não pelos rótulos: o valor é o contrato com o servidor. */
-const valuesDosMotivos = () =>
-  Array.from(document.querySelectorAll<HTMLInputElement>('input[name="lost-reason"]')).map(
-    (r) => r.value,
-  );
+/** As VALUES dos botões, não pelos rótulos: o valor é o contrato com o servidor. */
+const botoesDosMotivos = () =>
+  Array.from(document.querySelectorAll<HTMLButtonElement>("button[data-motivo]"));
 
-const radio = (valor: string) =>
-  document.querySelector<HTMLInputElement>(`input[name="lost-reason"][value="${valor}"]`)!;
+const valuesDosMotivos = () => botoesDosMotivos().map((b) => b.dataset.motivo ?? "");
+
+const botaoDoMotivo = (valor: string) =>
+  botoesDosMotivos().find((b) => b.dataset.motivo === valor)!;
 
 const confirmar = () => screen.getByRole("button", { name: "Confirmar" }) as HTMLButtonElement;
 
@@ -123,7 +123,7 @@ describe("motivos de perda configurados no funil", () => {
   it("grava o motivo do funil escolhido, com o texto dele", async () => {
     abrir(comFunil({ lost_reasons: ["Sem orçamento", "Fora do perfil"] }));
 
-    fireEvent.click(radio("Fora do perfil"));
+    fireEvent.click(botaoDoMotivo("Fora do perfil"));
     fireEvent.click(confirmar());
 
     await waitFor(() => expect(apiPost).toHaveBeenCalledTimes(1));
@@ -140,7 +140,7 @@ describe("motivos de perda configurados no funil", () => {
     // lista não tinha ação correta nenhuma.
     abrir(comFunil({ lost_reasons: ["Sem orçamento"] }));
 
-    fireEvent.click(radio("other"));
+    fireEvent.click(botaoDoMotivo("other"));
     expect(confirmar().disabled).toBe(false);
 
     fireEvent.click(confirmar());
@@ -151,7 +151,7 @@ describe("motivos de perda configurados no funil", () => {
   it("com funil configurado, 'Outro' recusa ANTES DO CLIQUE o texto que o servidor negaria", () => {
     abrir(comFunil({ lost_reasons: ["Sem orçamento"] }));
 
-    fireEvent.click(radio("other"));
+    fireEvent.click(botaoDoMotivo("other"));
     // O rótulo é "opcional" nos dois casos: deixar em branco é uma saída válida.
     const detalhe = screen.getByLabelText(/Detalhe \(opcional\)/);
     fireEvent.change(detalhe, { target: { value: "Sem orçamento" } });
@@ -172,13 +172,13 @@ describe("motivos de perda configurados no funil", () => {
     // Beco sem saída: a tela oferece "Outro", recusa todo texto que não seja um
     // motivo já cadastrado, e sem esta frase não diz onde se cadastra um novo.
     abrir(comFunil({ lost_reasons: ["Sem orçamento"] }));
-    fireEvent.click(radio("other"));
+    fireEvent.click(botaoDoMotivo("other"));
     expect(screen.getByText(ONDE_CADASTRAR, { exact: false })).toBeTruthy();
   });
 
   it("sem funil configurado a frase NÃO aparece antes de digitar — nada a corrigir ainda", () => {
     abrir(comFunil({}));
-    fireEvent.click(radio("other"));
+    fireEvent.click(botaoDoMotivo("other"));
     expect(screen.queryByText(ONDE_CADASTRAR, { exact: false })).toBeNull();
   });
 
@@ -190,7 +190,7 @@ describe("motivos de perda configurados no funil", () => {
     // clique, porque a tela só validava isto quando o funil tinha cadastro.
     abrir(comFunil({}));
 
-    fireEvent.click(radio("other"));
+    fireEvent.click(botaoDoMotivo("other"));
     const detalhe = screen.getByLabelText(/Detalhe \(opcional\)/);
     fireEvent.change(detalhe, { target: { value: "Lead optou em outra solução" } });
 
@@ -208,7 +208,7 @@ describe("motivos de perda configurados no funil", () => {
       CANONICAL_LOST_REASONS.filter((motivo) => motivo !== MOTIVO_DA_TRANSFERENCIA),
     );
 
-    fireEvent.click(radio("other"));
+    fireEvent.click(botaoDoMotivo("other"));
     expect(confirmar().disabled).toBe(false);
     fireEvent.click(confirmar());
 
@@ -306,4 +306,69 @@ it("identifica o negócio sem alterar o motivo selecionado ou o cancelamento", (
   fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
   expect(close).toHaveBeenCalledWith(false);
   expect(apiPost).not.toHaveBeenCalled();
+});
+
+describe("motivos de perda em botões, todos visíveis de uma vez (#6432 fatia 1)", () => {
+  const MOTIVOS_12 = [
+    "Sem orçamento neste momento",
+    "Fora do perfil de cliente",
+    "Escolheu um concorrente com preço menor",
+    "Não respondeu às tentativas de contato",
+    "Comprou com outro vendedor da mesma empresa",
+    "Ainda não é o momento de decidir",
+    "Endereço fora da área de atendimento",
+    "Pediu para não receber mais contato",
+    "Projeto cancelado pelo cliente",
+    "Prazo de entrega incompatível com a necessidade",
+    "Falta de estoque do produto escolhido",
+    "Outro motivo qualquer",
+  ];
+
+  it("renderiza os 12 motivos como botões em grade, sem rádio nem rolagem no bloco", () => {
+    abrir(comFunil({ lost_reasons: MOTIVOS_12 }));
+
+    const botoes = Array.from(document.querySelectorAll<HTMLButtonElement>("button[data-motivo]"));
+    expect(botoes).toHaveLength(MOTIVOS_12.length + 1); // 12 do funil + "Outro"
+    expect(document.querySelector('input[name="lost-reason"]')).toBeNull();
+    expect(document.querySelector('[role="radio"]')).toBeNull();
+    for (const motivo of MOTIVOS_12) {
+      expect(
+        botoes.some((b) => b.dataset.motivo === motivo && (b.textContent ?? "").includes(motivo)),
+      ).toBe(true);
+    }
+
+    const grade = botoes[0]!.parentElement!;
+    expect(grade.className).toMatch(/\bgrid\b/);
+    expect(grade.className).toMatch(/grid-cols-/);
+    expect(grade.className).not.toMatch(/overflow-(y-)?auto/);
+    expect(grade.className).not.toMatch(/max-h-/);
+
+    // Motivo longo quebra linha e não corta o texto.
+    const classeDoBotao = botoes[0]!.className;
+    expect(classeDoBotao).toContain("whitespace-normal");
+    expect(classeDoBotao).toContain("[overflow-wrap:anywhere]");
+    expect(classeDoBotao).not.toMatch(/\btruncate\b|line-clamp-|whitespace-nowrap/);
+  });
+
+  it("destaca o motivo escolhido e só liga o Confirmar depois da escolha", () => {
+    abrir(comFunil({ lost_reasons: ["Sem orçamento", "Fora do perfil"] }));
+
+    const confirmar = screen.getByRole("button", { name: "Confirmar" }) as HTMLButtonElement;
+    expect(confirmar.disabled).toBe(true);
+
+    const semOrcamento = document.querySelector<HTMLButtonElement>(
+      'button[data-motivo="Sem orçamento"]',
+    )!;
+    expect(semOrcamento.getAttribute("aria-pressed")).toBe("false");
+
+    fireEvent.click(semOrcamento);
+
+    expect(semOrcamento.getAttribute("aria-pressed")).toBe("true");
+    expect(
+      document
+        .querySelector<HTMLButtonElement>('button[data-motivo="Fora do perfil"]')!
+        .getAttribute("aria-pressed"),
+    ).toBe("false");
+    expect(confirmar.disabled).toBe(false);
+  });
 });
