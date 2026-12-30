@@ -86235,12 +86235,11 @@ begin
     raise exception 'agenda_receipt_forbidden' using errcode = '42501';
   end if;
 
-  -- `exclusive`: a chave é da OPERAÇÃO, e não de cada ação. Marcar e remarcar ao mesmo tempo com
-  -- a mesma chave têm reservas diferentes; a trava põe as duas em fila, e a segunda vê o recibo
-  -- da primeira e é desfeita. É opcional: só vale quando quem chama manda `exclusive`. Sem ele, cada
-  -- ação continua com a própria chave, como sempre foi.
+  -- `exclusive`: a chave é da OPERAÇÃO, e não de cada ação. É opcional: só vale quando quem chama
+  -- manda. Marcar e remarcar ao mesmo tempo com a mesma chave têm reservas diferentes; quem chega
+  -- aqui em segundo vê o recibo da primeira e é desfeito. Não precisa de trava própria: toda escrita
+  -- da agenda já passou por `fn_calendar_service_lock`, que as põe em fila por organização.
   if coalesce((p_recibo->>'exclusive')::boolean, false) then
-    perform pg_advisory_xact_lock(hashtextextended('agenda_operacao:' || p_org::text || ':' || v_chave, 0));
     if exists (
       select 1 from public.idempotency_keys
        where organization_id = p_org and key = v_chave and endpoint <> v_endpoint
