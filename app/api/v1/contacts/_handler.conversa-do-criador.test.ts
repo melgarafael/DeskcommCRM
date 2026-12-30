@@ -29,6 +29,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { perfilDoPais } from "@/lib/legal/perfil-do-pais";
+import { contactCreateSchemaDoPais } from "@/lib/schemas/contacts";
+
 const mantido = vi.hoisted(() => ({
   db: null as unknown as SupabaseClient,
 }));
@@ -330,6 +333,24 @@ describe("cadastro de contato no modo 'Só os seus' — a conversa nasce do Aten
 
     expect(banco.rpcs.some((r) => r.nome === "fn_service_begin")).toBe(false);
     expect(claimDoBanco(banco.rpcs)).toBeUndefined();
+  });
+
+  it("salvar e iniciar conversa deixa a abertura e o dono para o canal escolhido (#6969)", async () => {
+    const banco = bancoDeMentira({ modo: "own" });
+    mantido.db = banco.db;
+    const pedido = contactCreateSchemaDoPais(perfilDoPais("BR")).parse({
+      ...entrada,
+      phone_number: "+5532999990000",
+      abrir_conversa: false,
+    });
+
+    const saida = await createContactHandler(banco.db, contexto(atendente), pedido);
+
+    expect(saida.action).toBe("created");
+    expect(banco.rpcs.filter((r) => r.nome === "fn_service_begin")).toEqual([]);
+    expect(claimDoBanco(banco.rpcs)).toBeUndefined();
+    expect(banco.leituras.some((l) => l.tabela === "channel_sessions")).toBe(false);
+    expect(saida.conversa).toEqual({ aberta: false, motivo: "porta_nao_abre" });
   });
 
   it("falha do claim não derruba o cadastro: o contato já está gravado", async () => {

@@ -43,6 +43,7 @@ export const TEXTOS_JANELA_DO_CHAT = {
     es: "Revisa los datos e inténtalo de nuevo.",
     en: "Check your details and try again.",
   },
+  "digitando…": { es: "escribiendo…", en: "typing…" },
   "Digite sua mensagem": { es: "Escribe tu mensaje", en: "Type your message" },
   "Digite uma mensagem para enviar.": {
     es: "Escribe un mensaje para enviar.",

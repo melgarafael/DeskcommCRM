@@ -101,6 +101,10 @@ export const TEXTOS_RECADOS = {
     es: "No se muestra nada hasta que la próxima descarga salga bien.",
     en: "Nothing is shown until the next fetch succeeds.",
   },
+  "A última busca falhou. Seu sistema tenta de novo mais tarde, quando você abrir o sistema.": {
+    es: "La última descarga falló. Tu sistema lo intenta de nuevo más tarde, cuando abras el sistema.",
+    en: "The last fetch failed. Your system tries again later, when you open the system.",
+  },
   "A última busca falhou. Seu sistema tenta de novo mais tarde, quando você abrir o sistema. O que está abaixo veio da última busca que deu certo.": {
     es: "La última descarga falló. Tu sistema lo intenta de nuevo más tarde, cuando abras el sistema. Lo que aparece abajo viene de la última descarga que salió bien.",
     en: "The last fetch failed. Your system tries again later, when you open the system. What is below came from the last fetch that succeeded.",

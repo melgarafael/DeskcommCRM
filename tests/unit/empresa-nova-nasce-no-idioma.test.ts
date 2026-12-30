@@ -89,16 +89,43 @@ describe("perfilDaEmpresaNova — a regra", () => {
   });
 
   it("fuso válido mas fora das opções de Configurações não é gravado (o <select> mostraria outro)", () => {
-    const perfil = perfilDaEmpresaNova({ idioma: "es", fuso: "America/Caracas" });
+    const perfil = perfilDaEmpresaNova({ idioma: "es", fuso: "America/Havana" });
     expect(perfil).toEqual({ locale: "es" });
   });
 
   it("país cuja moeda o produto não serve fica com a moeda padrão (não inventa)", () => {
-    expect(perfilDaEmpresaNova({ idioma: "es", fuso: "America/Argentina/Buenos_Aires" })).toEqual({
+    // O peso chileno se escreve sem centavos, e as telas de preço ainda multiplicam por 100.
+    expect(perfilDaEmpresaNova({ idioma: "es", fuso: "America/Santiago" })).toEqual({
       locale: "es",
-      timezone: "America/Argentina/Buenos_Aires",
+      timezone: "America/Santiago",
     });
     expect(perfilDaEmpresaNova({ idioma: "es", fuso: "Europe/Madrid" }).currency).toBe("EUR");
+  });
+
+  it("a América hispânica nasce na moeda de lá, nunca em reais", () => {
+    for (const [codigo, moeda] of [
+      ["America/Argentina/Buenos_Aires", "ARS"],
+      ["America/Montevideo", "UYU"],
+      ["America/La_Paz", "BOB"],
+      ["America/Santo_Domingo", "DOP"],
+      ["America/Costa_Rica", "CRC"],
+      ["America/Guatemala", "GTQ"],
+      ["America/Tegucigalpa", "HNL"],
+      ["America/Managua", "NIO"],
+      ["America/El_Salvador", "USD"],
+      ["America/Panama", "USD"],
+      ["America/Caracas", "USD"],
+    ] as const) {
+      expect(perfilDaEmpresaNova({ idioma: "es", fuso: codigo }), codigo).toEqual({ locale: "es", timezone: codigo, currency: moeda });
+    }
+  });
+
+  it("só pela região do cabeçalho, o país também decide fuso e moeda", () => {
+    expect(perfilDaEmpresaNova({ idioma: "es", acceptLanguage: "es-DO" })).toEqual({
+      locale: "es",
+      timezone: "America/Santo_Domingo",
+      currency: "DOP",
+    });
   });
 
   it("toda moeda da tabela é servida, e todo fuso da tabela é oferecido", () => {

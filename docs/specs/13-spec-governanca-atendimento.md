@@ -307,7 +307,7 @@ contacts operacionais etc.) não são "config" e ficam fora do alvo desta fase.
 | messages | `messages_insert/update/delete` + `papel_minimo_*` | agent (texto: só quem escreveu; mídia e autoria: servidor) | não | não (operacional; escopo segue conversations) | **migration 9788** |
 | contacts | `tenant_isolation_contacts_write/insert/delete` + `papel_minimo_*` | agent | não | não (agent tem org:write, nota 3) | **migration 9788** |
 | crm_leads / crm_lead_activities / crm_lead_links | `tenant_isolation_*` (ALL) | qualquer membro | sim | não (operacional; escopo own é G4-01) | G4-01 |
-| channel_sessions, ai_*, orders, nuvemshop_products, idempotency_keys, warmup, storage_redaction_queue | `*_tenant_isolation_*` (ALL) | qualquer membro | sim | não classificado na matriz §4 | fora do escopo G2-03 |
+| channel_sessions, ai_*, orders, nuvemshop_products, warmup, storage_redaction_queue | `*_tenant_isolation_*` (ALL) | qualquer membro | sim | não classificado na matriz §4 | fora do escopo G2-03 |
 | api_audit_log | `audit_log_insert_tenant_member` (insert-only, append) | qualquer membro | por design | — | manter (select manager é read, não write) |
 
 Resultado: as tabelas de **config org-flat** são `crm_pipelines` e `crm_stages`;
