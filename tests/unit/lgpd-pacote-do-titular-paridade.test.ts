@@ -271,6 +271,7 @@ const PARIDADE = [
   "Trocar para manhã", // appointments[0].notes
   "marketing", // consents[0].scope
   "Ação do suporte", // leads[0].title
+  "campanha:c-7", // contact.ai_authorized_reason, impresso em "IA autorizada"
 ];
 
 function payloadRico(): ExportPayload {
@@ -299,6 +300,9 @@ function payloadRico(): ExportPayload {
       source: "whatsapp",
       created_at: "2029-12-01T10:00:00.000Z",
       is_anonymized: false,
+      force_human: false,
+      ai_authorized_at: "2029-12-02T10:00:00.000Z",
+      ai_authorized_reason: "campanha:c-7",
     },
     consents: [{ scope: "marketing", granted: true, granted_at: "2029-12-01T10:00:00.000Z" }],
     conversations: [

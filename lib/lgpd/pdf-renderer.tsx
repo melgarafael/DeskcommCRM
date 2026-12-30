@@ -382,6 +382,18 @@ export function LgpdExportPdf({ data, unsignedWarning }: Props): React.ReactElem
               <Text style={styles.label}>Anonimizado:</Text>
               <Text style={styles.value}>{data.contact.is_anonymized ? "Sim" : "Não"}</Text>
             </View>
+            <View style={styles.row}>
+              <Text style={styles.label}>Só pela equipe:</Text>
+              <Text style={styles.value}>{data.contact.force_human ? "Sim" : "Não"}</Text>
+            </View>
+            <View style={styles.row}>
+              <Text style={styles.label}>IA autorizada:</Text>
+              <Text style={styles.value}>
+                {data.contact.ai_authorized_at
+                  ? `${fmtDate(data.contact.ai_authorized_at)}${data.contact.ai_authorized_reason ? ` (${data.contact.ai_authorized_reason})` : ""}`
+                  : "Não"}
+              </Text>
+            </View>
           </View>
         ) : null}
 
