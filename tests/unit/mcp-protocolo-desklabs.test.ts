@@ -148,6 +148,16 @@ vi.mock("@/lib/mcp/tools", async () => {
           return { id: COMPROMISSO };
         },
       },
+      {
+        // O nome é o de verdade: é por ele que o catálogo diz que só existe no turno do agente.
+        name: "crm_solicitar_pagamento",
+        description: "só existe no turno do agente",
+        inputSchema: {},
+        category: "write",
+        requiresRole: "agent",
+        requiresScope: "mcp:write",
+        handler: async () => ({}),
+      },
     ],
   };
 });
@@ -720,7 +730,7 @@ describe("desklabs_get_manifest", () => {
   it("com todo módulo ligado, não anuncia a ferramenta que só existe no turno do agente", async () => {
     const r = await chamar("desklabs_get_manifest", {}, { tudoLigado: true });
     const nomes = (r.structuredContent as unknown as { capabilities: Capacidade[] }).capabilities.map((c) => c.tool);
-    expect(nomes.length).toBeGreaterThan(50);
+    expect(nomes).toContain("crm_create_task");
     expect(nomes).not.toContain("crm_solicitar_pagamento");
   });
 
