@@ -37144,7 +37144,17 @@ create policy campaign_recipients_select on public.campaign_recipients
 -- (#5422). A definição intermediária rodaria a cada update.
 
 revoke all on public.campaign_recipients from anon, authenticated;
-grant select on public.campaign_recipients to authenticated;
+-- A sessão lê só as colunas que as telas pedem, de manager para cima, o papel das rotas (migration
+-- 9834). Lista FECHADA: coluna nova que uma tela leia pela sessão precisa de `grant select (<coluna>)`.
+-- `channel_session_id` nasce mais abaixo e é liberada lá.
+grant select (id, organization_id, campaign_id, contact_id, conversation_id, status, eligibility_status,
+  exclusion_reason, last_error_code, last_error_detail, sent_at, delivered_at, read_at, replied_at,
+  opted_out_at, created_at) on public.campaign_recipients to authenticated;
+drop policy if exists papel_da_rota_select on public.campaign_recipients;
+create policy papel_da_rota_select on public.campaign_recipients
+  as restrictive for select to authenticated
+  using ((select public.fn_is_platform_admin())
+    or organization_id in (select o from public.fn_user_org_ids() o where public.fn_role_at_least(o, 'manager')));
 grant all on public.campaign_recipients to service_role;
 
 
@@ -37370,6 +37380,7 @@ create index if not exists idx_campaign_channel_sessions_campanha
 
 alter table public.campaign_recipients
   add column if not exists channel_session_id uuid;
+grant select (channel_session_id) on public.campaign_recipients to authenticated;
 
 do $$
 begin
@@ -112893,5 +112904,26 @@ begin
     'A cobrança que abriu esta inscrição (gatilho "cobrança enviada"). Paga, cancelada ou vencida, ela encerra só esta.';
 end
 $comentarios_do_lembrete$;
+
+notify pgrst, 'reload schema';
+
+-- ---- o registro de envio segue quem atende (migration 9834) ----
+-- Espelho de supabase/migrations/20261229140002_9834_leitura_de_campanha_e_do_registro_de_envio.sql.
+-- A parte de `campaign_recipients` está junto da criação da tabela.
+-- O registro de envio de um contato é lido por quem o atende: quem lê a organização inteira ou
+-- enxerga alguma conversa dele. Contato pessoal é só de quem o marcou. Restritiva: a policy de
+-- organização continua valendo.
+do $registro_de_envio$
+begin
+  drop policy if exists segue_o_atendimento_do_contato on public.before_send_traces;
+  create policy segue_o_atendimento_do_contato on public.before_send_traces
+    as restrictive for select to authenticated
+    using (contact_id not in (select public.fn_contatos_pessoais_de_outras_pessoas()) and (
+      organization_id in (select s.organization_id from public.fn_conversation_scope() s where s.org_wide_read)
+      or exists (select 1 from public.conversations c
+                  where c.contact_id = before_send_traces.contact_id
+                    and c.organization_id = before_send_traces.organization_id)));
+end
+$registro_de_envio$;
 
 notify pgrst, 'reload schema';
