@@ -41,6 +41,8 @@ import { traduzir } from "@/lib/i18n/dicionario";
 export const dynamic = "force-dynamic";
 
 interface RouteCtx {
+  // Somente chamadas internas após revisão. O roteador não lê isto do body.
+  revisao?: { empresa: string; usuario: string; versao: string; ativa: boolean };
   params: Promise<{ id: string }>;
 }
 
@@ -221,12 +223,17 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
     patch.actions = safeActions;
   }
 
-  const { data: updated, error: updErr } = await supabase
-    .from("automation_rules")
-    .update(patch)
-    .eq("id", id)
-    .select("*")
-    .single();
+  const revisao = ctx.revisao;
+  if (revisao && (activeOrg.orgId !== revisao.empresa || user.id !== revisao.usuario))
+    return fail("conflict", t("A organização mudou. Reabra a tela."), 409, { requestId });
+  let escrita = supabase.from("automation_rules").update(patch).eq("id", id);
+  if (revisao) {
+    escrita = escrita.eq("organization_id", activeOrg.orgId)
+      .eq("updated_at", revisao.versao).eq("is_active", revisao.ativa);
+  }
+  const { data: updated, error: updErr } = await escrita.select("*").single();
+  if (revisao && updErr?.code === "PGRST116")
+    return fail("conflict", t("A regra mudou. Peça uma nova revisão."), 409, { requestId });
   if (updErr) return fail("internal_error", updErr.message, 500, { requestId });
 
   const { actions: _actionsWithSecrets, ...auditableRule } = parsed.data;
