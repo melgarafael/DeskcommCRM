@@ -1909,6 +1909,7 @@ export async function moveLeadHandler(
     etapaDeDestino: stage,
     motivo: input.lost_reason,
     motivoAtual: (lead as { lost_reason?: string | null }).lost_reason ?? null,
+    statusAtual: (lead as { status?: string }).status ?? null,
     idioma: ctx.idioma,
   });
   if (!veredito.ok) {

@@ -141,6 +141,7 @@ const INVENTARIO: readonly Declarada[] = [
   { funcao: "listPipelinesHandler", origem: "app/api/v1/pipelines/_handler.ts", classe: "dual" },
   { funcao: "loadEligibleAttendants", origem: "lib/routing/eligibles.ts", classe: "dual" },
   { funcao: "marcarAgendamentoHandler", origem: "app/api/v1/agenda/agendamentos/_handler.ts", classe: "dual" },
+  { funcao: "marcarComChave", origem: "app/api/v1/agenda/agendamentos/_handler.ts", classe: "dual" },
   { funcao: "moduloLigado", origem: "lib/instalacao/modulos.ts", classe: "dual" },
   { funcao: "moduloLigadoComMemo", origem: "lib/instalacao/modulos.ts", classe: "dual" },
   { funcao: "modulosLigados", origem: "lib/instalacao/modulos.ts", classe: "dual" },
@@ -171,6 +172,8 @@ const INVENTARIO: readonly Declarada[] = [
   { funcao: "sendMessageHandler", origem: "app/api/v1/messages/_handler.ts", classe: "dual" },
   { funcao: "settingsDoFunil", origem: "lib/leads/campos-exigidos.ts", classe: "dual" },
   { funcao: "sincronizaEstagioDoAgente", origem: "lib/leads/agent-stage-sync.ts", classe: "dual" },
+  // `crm_solicitar_pagamento`: toda leitura e escrita filtra pelo `organizationId` do turno.
+  { funcao: "solicitarPagamento", origem: "lib/pagamentos/pedido-da-ia.ts", classe: "dual" },
   { funcao: "subirMidiaDaConversa", origem: "lib/messaging/media/upload-da-conversa.ts", classe: "dual" },
   { funcao: "telefonesDaFichaParaIa", origem: "lib/mcp/tools/contacts.ts", classe: "admin" },
   { funcao: "todosOsDetalhes", origem: "lib/catalogo/servicos-supabase.ts", classe: "dual" },

@@ -260,6 +260,14 @@ const DECISOES: Record<string, Decisao> = {
       "`trg_vendas_do_contato_anonimizado`, em `contacts` AFTER UPDATE OF is_anonymized, zera as duas. " +
       "Valor, moeda e dia FICAM: são o registro do dinheiro, e o painel de vendas continua somando.",
   },
+  pagamento_recebimentos: {
+    decidida: "redigir",
+    caminho: "gatilho",
+    razao:
+      "9837 (ADR-0009): descrição, link e código Pix saem na virada de is_anonymized e também ao APAGAR o contato " +
+      "(fn_recebimentos_do_contato_redigidos). Valor, datas e ids do gateway ficam: sem eles a cobrança aberta não " +
+      "poderia mais ser conferida. Efeito provado em tests/invariants/pagamento-na-conversa-cobranca.test.ts.",
+  },
   mensagens_agendadas: {
     decidida: "redigir",
     caminho: "gatilho",

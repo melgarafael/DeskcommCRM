@@ -40,6 +40,7 @@ const CAMPOS_DO_CONTATO = [
   { key: "observacao", label: "Observação", type: "text", escopo: "contato" },
 ];
 
+vi.mock("@/components/pagamentos/CobrancasDoCliente", () => ({ CobrancasDoCliente: () => null }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
   useActiveOrg: () => ORG,
   useAuth: () => ({ user: USER, activeOrg: ORG }),

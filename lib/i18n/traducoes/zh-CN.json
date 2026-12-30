@@ -3617,6 +3617,7 @@
   "Contatos juntados. {n} registro(s) continuaram no cadastro antigo — veja a auditoria.": "联系人已合并。{n} 条记录仍保留在旧档案中——请查看审计。",
   "Seleção inválida: escolha um contato principal e ao menos um a ser absorvido.": "选择无效：请选择一个主联系人，并至少选择一个要合并吸收的联系人。",
   "O mesmo contato aparece duas vezes na seleção.": "同一联系人在选择中出现了两次。",
+  "Não dá para juntar a ficha de um grupo do WhatsApp com a de uma pessoa: as conversas dos dois ficariam misturadas, e juntar não tem desfazer.": "无法将 WhatsApp 群组的资料与个人的资料合并：两者的对话会混在一起，而且合并无法撤销。",
   "Organização ativa não resolvida.": "当前组织未解析。",
   "Mostrando os duplicados entre os contatos mais antigos. Junte estes e reabra para ver os próximos.": "正在显示最早联系人中的重复项。合并这些并重新打开以查看下一批。",
   "Novo contato": "新建联系人",

@@ -48,7 +48,7 @@
  * `settings` e dentro de `llm`, cujos `params` e `enabled_models` o turno lê
  * (`lib/agent-engine/edge/llm/credentials.ts`).
  */
-import { escolherModeloNoCatalogo } from "@/lib/ai/agents/escolher-modelo";
+import { escolherModeloNoCatalogo, type EscolhaDeModelo } from "@/lib/ai/agents/escolher-modelo";
 import { audit } from "@/lib/audit";
 import type { createAdminClient } from "@/lib/supabase/admin";
 
@@ -57,8 +57,8 @@ export type ResultadoDoPadrao =
       ok: true;
       provider: string;
       modelo: string;
-      /** De onde o modelo saiu: o marcado como padrão, ou a escolha automática. */
-      origem: "curado" | "automatico";
+      /** De onde o modelo saiu, no vocabulário de quem escolhe. */
+      origem: Extract<EscolhaDeModelo, { escolhido: true }>["origem"];
     }
   | {
       ok: false;
