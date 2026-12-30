@@ -10,6 +10,7 @@ import { registrarEnvioDaRespostaAprovada } from "@/lib/ai/decisao/afirmacao-de-
 import { createAdminClient } from "@/lib/supabase/admin";
 import { StaleServiceBoundaryError } from "@/lib/atendimento/fronteira";
 import { withServiceJob } from "@/lib/atendimento/fronteira-server";
+import { CODIGO_DO_ENVIO_INCERTO } from "@/lib/channels/falha-de-envio";
 import type { InboundTurnDeps } from "./inbound-turn";
 export function createApprovedReplyHandler(
   deps: Pick<InboundTurnDeps, "crmCfg" | "log" | "sleep"> & {
@@ -154,6 +155,14 @@ export function createApprovedReplyHandler(
             break;
           case "blocked":
             await settle("failed", "blocked");
+            break;
+          case "failed":
+            // Pode ter saído: a pessoa confere na conversa; o job não insiste.
+            if (result.outcome.incerto) {
+              await settle("failed", CODIGO_DO_ENVIO_INCERTO);
+              break;
+            }
+            await settle("retry", "send_failed");
             break;
           default:
             await settle("retry", "send_failed");

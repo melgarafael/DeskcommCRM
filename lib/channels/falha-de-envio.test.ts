@@ -22,6 +22,7 @@ vi.mock("@/lib/channels/zernio/credentials", () => ({
 }));
 
 import {
+  envioFicouIncerto,
   falhaPermanenteNaMensagem,
   FalhaDeEnvioDoCanal,
   naturezaDaFalhaDeEnvio,
@@ -166,4 +167,31 @@ describe("adapter do WhatsApp intermediado", () => {
     });
     expect((await naturezaDoQueLancou(zernioAdapter.send(envelope))).natureza).toBe("transitoria");
   });
+});
+
+describe("envioFicouIncerto — o pedido saiu e deu erro", () => {
+  const comCausa = (msg: string, code: string) => new Error(msg, { cause: Object.assign(new Error(code), { code }) });
+
+  it.each([
+    ["tempo esgotado", new DOMException("The operation was aborted due to timeout", "TimeoutError")],
+    ["conexão cortada", comCausa("fetch failed", "UND_ERR_SOCKET")],
+    ["conexão reiniciada", comCausa("fetch failed", "ECONNRESET")],
+    ["502 do gateway", new Error("waha_502")],
+    ["504 do gateway", new Error("telegram_504")],
+    ["408", new Error("zernio_send_failed: 408")],
+    ["520 do proxy", new Error("zernio_send_failed: 520")],
+    ["524 do proxy", new Error("zernio_send_failed: 524 A timeout occurred")],
+    ["erro que ninguém conhece", new Error("qualquer coisa")],
+  ])("%s: incerto", (_n, err) => expect(envioFicouIncerto(err)).toBe(true));
+
+  it.each([
+    ["conexão recusada", comCausa("fetch failed", "ECONNREFUSED")],
+    ["nome que não resolve", comCausa("fetch failed", "ENOTFOUND")],
+    ["400 do provedor", new Error("waha_400")],
+    ["500 do provedor", new Error("waha_500")],
+    ["522: o proxy nem conectou", new Error("zernio_send_failed: 522")],
+    ["429 do provedor", new Error("zernio_send_failed: 429")],
+    ["recusa classificada", new FalhaDeEnvioDoCanal("x", "permanente", 400)],
+    ["modelo recusado aqui", new Error("template_nao_encontrado")],
+  ])("%s: provado que não saiu", (_n, err) => expect(envioFicouIncerto(err)).toBe(false));
 });

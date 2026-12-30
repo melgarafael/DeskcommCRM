@@ -15,7 +15,7 @@ type ErroDoBanco = { message: string; code?: string; details?: string | null; hi
  */
 export async function efeitoComRecibo(
   db: SupabaseClient,
-  ctx: Pick<HandlerCtx, "organization_id" | "requestId" | "reserva">,
+  ctx: Pick<HandlerCtx, "organization_id" | "requestId" | "reserva" | "recusaEncerraAChave">,
   efeito: string,
   args: Record<string, unknown>,
   status: 200 | 201,
@@ -33,6 +33,7 @@ export async function efeitoComRecibo(
       expires_at: expiraEm,
       status,
       attach: reserva.anexo ?? {},
+      ...(ctx.recusaEncerraAChave ? { exclusive: true } : {}),
     } as Json,
     p_efeito: efeito,
     p_args: args as Json,

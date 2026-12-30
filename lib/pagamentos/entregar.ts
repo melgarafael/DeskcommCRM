@@ -16,6 +16,7 @@ import { CHANNEL_SESSION_REF_COLUMNS, getAdapter } from "@/lib/channels";
 import { ARCHIVED_AT, queryTolerantToMissingArchived } from "@/lib/channels/archived";
 import { PROVIDERS_DE_TELEFONE } from "@/lib/channels/capabilities";
 import { canalDesativado } from "@/lib/channels/desativado";
+import { mensagemIncerta } from "@/lib/channels/falha-de-envio";
 import { estadoDaJanela } from "@/lib/channels/janela";
 import { quadroDoNumero, vereditoDoNumero } from "@/lib/channels/numero-do-atendente";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -163,7 +164,7 @@ export async function carimbarEnvio(admin: SupabaseClient, c: Cobranca): Promise
   return enviadoEm;
 }
 
-export type ResultadoDaEntrega = { enviada: true; enviadoEm: string } | { enviada: false; motivo: string | null };
+export type ResultadoDaEntrega = { enviada: true; enviadoEm: string } | { enviada: false; motivo: string | null; /** Pode ter chegado: não diga que não saiu. */ incerta?: true };
 
 /**
  * `sessao` é o cliente de quem clicou: a porta de saída aplica as regras dessa
@@ -194,7 +195,10 @@ export async function entregarCobranca(
         },
         { conversation_id: c.conversation_id, type: "text", body },
       );
-      if (m.status === "failed") return i === 0 ? { enviada: false, motivo: m.error_message ?? null } : { enviada: true, enviadoEm: enviadoEm! };
+      if (m.status === "failed") {
+        if (i > 0) return { enviada: true, enviadoEm: enviadoEm! };
+        return { enviada: false, motivo: m.error_message ?? null, ...(mensagemIncerta(m) ? { incerta: true as const } : {}) };
+      }
       if (i === 0) {
         enviadoEm = await carimbarEnvio(admin, c);
         await assumirConversaAposEnvio({
