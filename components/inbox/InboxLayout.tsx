@@ -22,7 +22,7 @@ import {
   type ConversationsFilters,
   type ConversationWithContact,
 } from "@/hooks/inbox/useConversationsRealtime";
-import { useConversation, isNotFound } from "@/hooks/inbox/useConversation";
+import { useConversation, isNotFound, leituraRecusada } from "@/hooks/inbox/useConversation";
 import { useParticipantesDaConversa } from "@/hooks/inbox/useParticipantesDaConversa";
 import { filtrarListaProtegida, useRecuperacaoDaConversa } from "@/hooks/inbox/useRecuperacaoDaConversa";
 import { useTrocaDeOrganizacaoDaConversa } from "@/hooks/inbox/useTrocaDeOrganizacaoDaConversa";
@@ -852,9 +852,21 @@ function InboxNoEscopo({
   // aí `inList` já a tem no primeiro render.
   const needsFetch = !!selectedId && !recuperando && !acessoEncerrado && (!inList || estado === "confirmada");
   const single = useConversation(selectedId, needsFetch, orgId ?? undefined);
+  // A CONVERSA ABERTA NÃO DEPENDE DE CONTINUAR NA LISTA. A busca (250 ms depois da
+  // digitação) e qualquer outro filtro trocam a lista, e a aberta pode sair dela.
+  // Até a leitura por id responder não havia objeto: a tela mostrava "Selecione
+  // uma conversa" e o Composer desmontava, perdendo o texto. A última cópia vista
+  // na lista cobre esse intervalo. Uma recusa de acesso ou sessão a DESCARTA, em
+  // vez de só escondê-la: a releitura limpa o erro e a traria de volta à tela.
+  const [ultimaVista, setUltimaVista] = useState<ConversationWithContact | null>(null);
+  const aGuardar = acessoEncerrado || leituraRecusada(single.error) ? null : inList ?? ultimaVista;
+  if (aGuardar !== ultimaVista) setUltimaVista(aGuardar);
+  const copiaDaAberta = ultimaVista?.id === selectedId ? ultimaVista : null;
+  // A releitura recusada mantém em `data` a última leitura boa: ela também não vale.
+  const lidaPorId = leituraRecusada(single.error) ? null : single.data;
   const selectedConversation: ConversationWithContact | null = recuperando || acessoEncerrado
     ? null
-    : estado === "confirmada" ? single.data ?? null : inList ?? single.data ?? null;
+    : estado === "confirmada" ? single.data ?? null : inList ?? lidaPorId ?? copiaDaAberta;
   useEffect(() => {
     if (estado === "confirmada" && single.error) registrarFalha(single.error);
   }, [estado, single.error, registrarFalha]);
