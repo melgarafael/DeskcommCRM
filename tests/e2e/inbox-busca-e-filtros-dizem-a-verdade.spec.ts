@@ -27,7 +27,7 @@
  * O caminho feliz é o que teste manual já cobre. O que paga é provocar a falha:
  * uma letra só, espaço duplo, termo inexistente, filtro que zera a lista.
  */
-import { expect, test } from "./helpers/test";
+import { esperarARevelacao, expect, test } from "./helpers/test";
 
 import { esperarCacheCurtoVencer, esperarEscritaDeFora } from "./helpers/cache-curto";
 import { lerCreds, loginComoAdmin } from "./helpers/login-admin";
@@ -209,7 +209,14 @@ test("número e Não lidos sobrevivem à recarga e permanecem na sua organizaç�
   const trocar = async (id: string) => {
     const seletor = page.getByTestId("tenant-switcher");
     await seletor.click();
+    // A troca recarrega a página por `window.location.assign`, fora do `goto`/`reload`
+    // da suíte: espera-se a carga NOVA e a revelação dela (helpers/test.ts), senão a
+    // cópia do servidor ainda escondida e a do cliente coexistem e o `getByTestId`
+    // reprova no modo estrito.
+    const carga = page.waitForEvent("load");
     await page.getByTestId(`tenant-switcher-item-${id}`).click();
+    await carga;
+    await esperarARevelacao(page);
     await expect(seletor).toBeEnabled();
     await expect.poll(async () => (await page.context().cookies()).find((cookie) => cookie.name === "active_org")?.value).toBe(id);
   };
