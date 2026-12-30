@@ -77,8 +77,16 @@ export function OcultarGuiaDeInicio({ porExtenso = false }: { porExtenso?: boole
       disabled={pendente}
       onClick={() =>
         startTransition(async () => {
-          const r = await dispensarGuiaDeInicio();
-          if (!r.ok) toast.error(t("Não foi possível ocultar agora. Tente de novo."));
+          // A action também LANÇA (resposta 500, rede caída, `mfaEmDivida()` com o rpc
+          // fora): sem o catch, a rejeição sai da transição e a página inteira cai na
+          // error boundary (prova pela tela do #7191, passo 7). Aqui só resta avisar.
+          const falha = t("Não foi possível ocultar agora. Tente de novo.");
+          try {
+            const r = await dispensarGuiaDeInicio();
+            if (!r.ok) toast.error(falha);
+          } catch {
+            toast.error(falha);
+          }
         })
       }
       className="min-h-11 shrink-0 px-2 text-sm text-muted-foreground underline-offset-2 hover:underline disabled:opacity-60"
