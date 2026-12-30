@@ -151,7 +151,7 @@ export function capacidadesEntreguesAoOperador(input: {
  * mesma decisão (levantar o que perguntar), e o Operador não tem a conversa
  * para perguntar nada.
  */
-export const FORA_DO_OPERADOR: readonly string[] = ['crm_draft_proposal', 'crm_preparar_proposta'];
+export const FORA_DO_OPERADOR: readonly string[] = ['crm_draft_proposal', 'crm_preparar_proposta', 'crm_solicitar_pagamento'];
 
 /**
  * Retorno agendado: o catálogo os marca `atencao` ("agendar não fala com ninguém

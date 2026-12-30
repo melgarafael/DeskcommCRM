@@ -514,6 +514,31 @@ const PARES: Array<{
     arquivo: "lib/pagamentos/vocabulario.ts",
     simbolo: "SITUACOES_DO_RECEBIMENTO",
   },
+  // Migration 9837 (ADR-0009): a cobrança do cliente final na conversa.
+  {
+    tabela: "pagamento_recebimentos",
+    coluna: "origem",
+    arquivo: "lib/pagamentos/vocabulario.ts",
+    simbolo: "ORIGENS_DO_RECEBIMENTO",
+  },
+  {
+    tabela: "pagamento_recebimentos",
+    coluna: "ao_pagar",
+    arquivo: "lib/pagamentos/vocabulario.ts",
+    simbolo: "AO_PAGAR",
+  },
+  {
+    tabela: "pagamento_recebimentos",
+    coluna: "prova",
+    arquivo: "lib/pagamentos/vocabulario.ts",
+    simbolo: "PROVAS_DO_RECEBIMENTO",
+  },
+  {
+    tabela: "pagamento_recebimentos",
+    coluna: "conferir_motivo",
+    arquivo: "lib/pagamentos/vocabulario.ts",
+    simbolo: "MOTIVOS_DE_CONFERENCIA",
+  },
   {
     tabela: "cobranca_assinaturas",
     coluna: "provedor",

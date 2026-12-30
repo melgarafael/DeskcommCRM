@@ -1292,6 +1292,8 @@ export type Database = {
           active_kb_version_id: string | null;
           archived_at: string | null;
           channel: string;
+          cobranca_freada_em: string | null;
+          cobranca_religada_em: string | null;
           config: NonNullable<Json>;
           created_at: string;
           created_by: string | null;
@@ -1317,6 +1319,8 @@ export type Database = {
           active_kb_version_id?: string | null;
           archived_at?: string | null;
           channel?: string;
+          cobranca_freada_em?: string | null;
+          cobranca_religada_em?: string | null;
           config?: NonNullable<Json>;
           created_at?: string;
           created_by?: string | null;
@@ -1341,6 +1345,8 @@ export type Database = {
           active_kb_version_id?: string | null;
           archived_at?: string | null;
           channel?: string;
+          cobranca_freada_em?: string | null;
+          cobranca_religada_em?: string | null;
           config?: NonNullable<Json>;
           created_at?: string;
           created_by?: string | null;
@@ -12660,6 +12666,96 @@ export type Database = {
           },
         ];
       };
+      organization_payment_gateways: {
+        Row: {
+          account_id: string | null;
+          account_name: string | null;
+          api_key_encrypted: string;
+          api_key_iv: string;
+          api_key_last4: string;
+          api_key_tag: string;
+          created_at: string;
+          created_by: string | null;
+          id: string;
+          is_active: boolean;
+          mode: string;
+          organization_id: string;
+          prontidao: Json | null;
+          prontidao_em: string | null;
+          provider: string;
+          ultimo_aviso_em: string | null;
+          updated_at: string;
+          updated_by: string | null;
+          webhook_id: string | null;
+          webhook_locator: string;
+          webhook_secret_encrypted: string | null;
+          webhook_secret_iv: string | null;
+          webhook_secret_last4: string | null;
+          webhook_secret_tag: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          account_id?: string | null;
+          account_name?: string | null;
+          api_key_encrypted: string;
+          api_key_iv: string;
+          api_key_last4: string;
+          api_key_tag: string;
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          is_active?: boolean;
+          mode: string;
+          organization_id: string;
+          prontidao?: Json | null;
+          prontidao_em?: string | null;
+          provider: string;
+          ultimo_aviso_em?: string | null;
+          updated_at?: string;
+          updated_by?: string | null;
+          webhook_id?: string | null;
+          webhook_locator?: string;
+          webhook_secret_encrypted?: string | null;
+          webhook_secret_iv?: string | null;
+          webhook_secret_last4?: string | null;
+          webhook_secret_tag?: string | null;
+        };
+        Update: {
+          account_id?: string | null;
+          account_name?: string | null;
+          api_key_encrypted?: string;
+          api_key_iv?: string;
+          api_key_last4?: string;
+          api_key_tag?: string;
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          is_active?: boolean;
+          mode?: string;
+          organization_id?: string;
+          prontidao?: Json | null;
+          prontidao_em?: string | null;
+          provider?: string;
+          ultimo_aviso_em?: string | null;
+          updated_at?: string;
+          updated_by?: string | null;
+          webhook_id?: string | null;
+          webhook_locator?: string;
+          webhook_secret_encrypted?: string | null;
+          webhook_secret_iv?: string | null;
+          webhook_secret_last4?: string | null;
+          webhook_secret_tag?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "organization_payment_gateways_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       organization_resend_accounts: {
         Row: {
           api_key_ciphertext: string;
@@ -12942,6 +13038,169 @@ export type Database = {
           },
           {
             foreignKeyName: "pacing_ledger_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      pagamento_recebimentos: {
+        Row: {
+          ao_pagar: string;
+          aviso_token_hash: string;
+          baixa_motivo: string | null;
+          baixado_por_user_id: string | null;
+          cancelada_em: string | null;
+          cancelada_por_user_id: string | null;
+          chave_de_idempotencia: string | null;
+          conferida_em: string | null;
+          conferir_motivo: string | null;
+          contact_id: string | null;
+          conversation_id: string | null;
+          created_at: string;
+          criado_por_agente_id: string | null;
+          criado_por_user_id: string | null;
+          descricao: string | null;
+          enviado_em: string | null;
+          external_id: string | null;
+          gateway_id: string | null;
+          id: string;
+          instrumento: string | null;
+          lead_id: string | null;
+          link_url: string | null;
+          moeda: string;
+          organization_id: string;
+          origem: string;
+          pago_em: string | null;
+          pix_copia_e_cola: string | null;
+          proposta_id: string | null;
+          prova: string | null;
+          provedor: string;
+          provedor_ref: string | null;
+          referencia: string | null;
+          status: string;
+          updated_at: string;
+          valida_ate: string | null;
+          valor_cents: number;
+          valor_devolvido_cents: number | null;
+          valor_pago_cents: number | null;
+          vence_em: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          ao_pagar?: string;
+          aviso_token_hash: string;
+          baixa_motivo?: string | null;
+          baixado_por_user_id?: string | null;
+          cancelada_em?: string | null;
+          cancelada_por_user_id?: string | null;
+          chave_de_idempotencia?: string | null;
+          conferida_em?: string | null;
+          conferir_motivo?: string | null;
+          contact_id?: string | null;
+          conversation_id?: string | null;
+          created_at?: string;
+          criado_por_agente_id?: string | null;
+          criado_por_user_id?: string | null;
+          descricao?: string | null;
+          enviado_em?: string | null;
+          external_id?: string | null;
+          gateway_id?: string | null;
+          id?: string;
+          instrumento?: string | null;
+          lead_id?: string | null;
+          link_url?: string | null;
+          moeda?: string;
+          organization_id: string;
+          origem?: string;
+          pago_em?: string | null;
+          pix_copia_e_cola?: string | null;
+          proposta_id?: string | null;
+          prova?: string | null;
+          provedor: string;
+          provedor_ref?: string | null;
+          referencia?: string | null;
+          status?: string;
+          updated_at?: string;
+          valida_ate?: string | null;
+          valor_cents: number;
+          valor_devolvido_cents?: number | null;
+          valor_pago_cents?: number | null;
+          vence_em?: string | null;
+        };
+        Update: {
+          ao_pagar?: string;
+          aviso_token_hash?: string;
+          baixa_motivo?: string | null;
+          baixado_por_user_id?: string | null;
+          cancelada_em?: string | null;
+          cancelada_por_user_id?: string | null;
+          chave_de_idempotencia?: string | null;
+          conferida_em?: string | null;
+          conferir_motivo?: string | null;
+          contact_id?: string | null;
+          conversation_id?: string | null;
+          created_at?: string;
+          criado_por_agente_id?: string | null;
+          criado_por_user_id?: string | null;
+          descricao?: string | null;
+          enviado_em?: string | null;
+          external_id?: string | null;
+          gateway_id?: string | null;
+          id?: string;
+          instrumento?: string | null;
+          lead_id?: string | null;
+          link_url?: string | null;
+          moeda?: string;
+          organization_id?: string;
+          origem?: string;
+          pago_em?: string | null;
+          pix_copia_e_cola?: string | null;
+          proposta_id?: string | null;
+          prova?: string | null;
+          provedor?: string;
+          provedor_ref?: string | null;
+          referencia?: string | null;
+          status?: string;
+          updated_at?: string;
+          valida_ate?: string | null;
+          valor_cents?: number;
+          valor_devolvido_cents?: number | null;
+          valor_pago_cents?: number | null;
+          vence_em?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "pagamento_recebimentos_contato_fk";
+            columns: ["contact_id"];
+            isOneToOne: false;
+            referencedRelation: "contacts";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "pagamento_recebimentos_conta_fk";
+            columns: ["organization_id", "gateway_id"];
+            isOneToOne: false;
+            referencedRelation: "organization_payment_gateways";
+            referencedColumns: ["organization_id", "id"];
+          },
+          {
+            foreignKeyName: "pagamento_recebimentos_conversation_id_fkey";
+            columns: ["conversation_id"];
+            isOneToOne: false;
+            referencedRelation: "conversations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "pagamento_recebimentos_lead_id_fkey";
+            columns: ["lead_id"];
+            isOneToOne: false;
+            referencedRelation: "crm_leads";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "pagamento_recebimentos_organization_id_fkey";
             columns: ["organization_id"];
             isOneToOne: false;
             referencedRelation: "organizations";

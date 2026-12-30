@@ -120,7 +120,10 @@ export default async function RecursosOpcionaisPage() {
                 ajustar={
                   estado === "ligado" && porta && (dono || ROLE_RANK[activeOrg.role] >= ROLE_RANK[porta.minRole ?? "viewer"])
                     ? porta.href
-                    : null
+                    : // Quem administra o servidor vai direto ao interruptor, em vez de ler "peça a essa pessoa".
+                      estado === "desligado" && dono && r.href
+                      ? r.href
+                      : null
                 }
                 idioma={idioma}
               />
