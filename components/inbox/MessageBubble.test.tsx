@@ -972,6 +972,12 @@ describe("MessageBubble — envio sem confirmação do canal", () => {
     expect(screen.getByText(/pode ter chegado ao cliente/)).toBeInTheDocument();
   });
 
+  it("a linha parada que a varredura encerrou também não afirma a falha", () => {
+    render(<MessageBubble message={msg({ status: "failed", error_code: "send_timeout" })} />);
+    expect(screen.getByText("Sem confirmação")).toBeInTheDocument();
+    expect(screen.queryByText("Falhou")).not.toBeInTheDocument();
+  });
+
   it("a falha provada continua dizendo que falhou", () => {
     render(<MessageBubble message={msg({ status: "failed", error_code: "envio_recusado" })} />);
     expect(screen.getByText("Falhou")).toBeInTheDocument();
