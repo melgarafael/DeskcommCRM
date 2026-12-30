@@ -1133,6 +1133,9 @@ export const AUDIT_ACTIONS = [
   "call.created",
   "voip_trunk.created",
   "voip_trunk.updated",
+  "voip_ramal.created",
+  "voip_ramal.updated",
+  "voip_ramal.deleted",
 
   // Chamada de voz WhatsApp (spec 18, migration 0234). Ligá-la vincula um
   // SEGUNDO aparelho ao número que já atende, por um caminho que não é o

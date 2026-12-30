@@ -79,6 +79,7 @@ interface Excecao {
  * linhas da OUTRA organização, não uma leitura como superusuário.
  */
 const PROVA_PROPRIA: readonly Excecao[] = [
+  { tabela: "voip_ramais", razao: "tests/invariants/voip-ramais-isolamento.test.ts (migration 9843) — duas organizações com o mesmo número de ramal, por JWT authenticated: o atendente lê só o próprio, o gestor lê os da empresa e zero da outra, o admin vizinho lê zero; a senha cifrada e a escrita direta são recusadas (permission denied). Fora de TABLES porque o agent não lê a linha do colega." },
   { tabela: "indicacao_repasses", razao: "tests/invariants/indicacao-repasse-idempotente.test.ts (migration 9802, #6464) — histórico do repasse da comissão: RLS ligada sem policy, anon e authenticated sem privilégio (permission denied), com o grant de leitura reintroduzido o JWT authenticated ainda lê zero linhas; service_role grava e lê; a chave única parcial (organization_id, competencia, moeda) where estornado_em is null recusa duplicata com 23505 e mantém o valor antigo, outra moeda no mesmo mês é livre, o estorno preserva a linha original e libera novo lançamento, e o repasse sobrevive à exclusão da empresa indicadora e do usuário que marcou." },
   ...["org_memory_entries", "org_memory_pointers", "org_memory_versions", "flywheel_distiller_proposals"].map((tabela) => ({
     tabela,

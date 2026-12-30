@@ -1,7 +1,7 @@
 "use client";
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
@@ -27,6 +27,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { useVoiceAgents, type VoiceAgentOption } from "@/hooks/ai/useVoiceAgents";
 import { useT } from "@/hooks/i18n/useT";
 import { useTelefoneExemplo } from "@/hooks/contacts/useTelefoneExemplo";
 import {
@@ -39,23 +40,6 @@ import type { RoutingMode } from "@/lib/schemas/phone-numbers";
 
 /** Sentinela do Select — Radix rejeita `value=""` num SelectItem. */
 const SEM_AGENTE = "__none__";
-
-interface VoiceAgentOption {
-  agent_id: string;
-  name: string;
-}
-
-function useVoiceAgents() {
-  return useQuery({
-    queryKey: ["ai-agents-assignable", "voice"],
-    queryFn: async () => {
-      const res = await apiClient.get<{ data: VoiceAgentOption[] }>(
-        "/api/v1/ai/agents/assignable?channel=voice",
-      );
-      return res.data;
-    },
-  });
-}
 
 const ROUTING_LABELS: Record<RoutingMode, string> = {
   ai: "IA responde",

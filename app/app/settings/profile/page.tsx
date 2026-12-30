@@ -1,8 +1,12 @@
 import { CabecalhoDaSubTela } from "@/components/settings/CabecalhoDaSubTela";
-import { requireAuth } from "@/lib/auth/server";
+import { MeuRamal } from "@/components/voice/ramal/MeuRamal";
+import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
+import { ROLE_RANK } from "@/lib/auth/types";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { normalizarIdioma } from "@/lib/i18n/idiomas";
 import { SEM_PREFERENCIA_DE_IDIOMA } from "@/lib/schemas/settings";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { ramaisDisponiveis } from "@/lib/voip/ramais/modulo";
 import { ProfileForm } from "./_form";
 
 export const dynamic = "force-dynamic";
@@ -27,6 +31,19 @@ export default async function ProfilePage() {
   //                    uma preferência que ela nunca escolheu — e daí em diante
   //                    a troca de idioma da empresa passaria por cima dela.
   const idioma = user.idioma;
+
+  // "Meu ramal" só existe com o recurso ligado para a empresa E o Asterisk respondendo.
+  const org = user.support ? null : await resolveActiveOrg(user);
+  const comRamal =
+    org !== null && ROLE_RANK[org.role] >= ROLE_RANK.agent && (await ramaisDisponiveis(org.orgId));
+  // Admin client porque o atendente não lê a tabela do PABX; sai daqui só um sim ou não.
+  const pabx = comRamal
+    ? await createAdminClient()
+        .from("voip_trunk_settings")
+        .select("organization_id")
+        .eq("organization_id", org.orgId)
+        .maybeSingle()
+    : null;
   return (
     <div className="flex h-full flex-col gap-6 p-6">
       <CabecalhoDaSubTela titulo={traduzir("Perfil", idioma)} idioma={idioma}>
@@ -41,6 +58,7 @@ export default async function ProfilePage() {
         initialLocale={user.locale ? normalizarIdioma(user.locale) : SEM_PREFERENCIA_DE_IDIOMA}
         initialTimezone={meta.timezone ?? "America/Sao_Paulo"}
       />
+      {comRamal ? <MeuRamal pabxCadastrado={Boolean(pabx?.data)} /> : null}
     </div>
   );
 }

@@ -55,6 +55,7 @@ import { AtalhosDoMenuProvider } from "@/lib/branding/atalhos-contexto";
 import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 import { listarConexoesCaidas, type ConexaoCaida } from "@/lib/channels/health";
 import { VoiceCallProvider } from "@/components/voice/VoiceCallContext";
+import { TelefoneProvider } from "@/components/voice/ramal/TelefoneContext";
 import { ProvedorDaOcupacaoDoRodape } from "@/lib/ui/rodape-ocupado";
 import { acessoFoiRevogado } from "@/lib/auth/vinculo-revogado";
 
@@ -421,6 +422,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <ProvedorDaOcupacaoDoRodape>
       <AtalhosDoMenuProvider atalhos={atalhos}>
       <VoiceCallProvider>
+      {/* Suporte acompanhando outra empresa não atende o telefone dela. */}
+      <TelefoneProvider
+        ligado={Boolean(
+          activeOrg &&
+            !user.support &&
+            roleAtLeast(activeOrg.role, "agent") &&
+            activeOrg.modulos_ligados?.includes("ramais"),
+        )}
+      >
         <AppShell
           sidebarCollapsed={collapsed}
           podeAtender={Boolean(activeOrg && roleAtLeast(activeOrg.role, "agent"))}
@@ -437,6 +447,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               usuario={user.id}
             />
           )}
+      </TelefoneProvider>
       </VoiceCallProvider>
       </AtalhosDoMenuProvider>
     </ProvedorDaOcupacaoDoRodape>

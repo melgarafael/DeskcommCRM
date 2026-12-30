@@ -33,6 +33,8 @@ export function deveAvisarChamadaEntrante(row: Record<string, unknown>): boolean
   if (row.provider !== "sip") return false;
   if (row.direction !== "inbound") return false;
   if (row.status === "ended" && row.end_reason === "contact_blocked") return false;
+  // Ligação no ramal toca só para quem é chamado: avisar a empresa toda seria ruído.
+  if ((row.metadata as { no_ramal?: boolean } | null)?.no_ramal === true) return false;
   return true;
 }
 

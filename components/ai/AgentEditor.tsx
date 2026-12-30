@@ -20,6 +20,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { GuardrailsEditor } from "@/components/ai/GuardrailsEditor";
 import { SystemPromptEditor } from "@/components/ai/SystemPromptEditor";
+import { MODELOS_DE_INSTRUCAO_DE_VOZ } from "@/lib/ai/modelos-de-instrucao-de-voz";
 import { useAgent, useUpdateAgent, type AgentRow } from "@/hooks/ai/useAgent";
 import { useT } from "@/hooks/i18n/useT";
 import {
@@ -276,6 +277,7 @@ export function AgentEditor({ agentId, initialData, readOnly = false }: Props) {
               value={formState.system_prompt}
               onChange={(v) => patchForm({ system_prompt: v })}
               disabled={disabled}
+              modelos={agent.channel === "voice" ? MODELOS_DE_INSTRUCAO_DE_VOZ : undefined}
             />
 
             <FieldRow cols={3} desde="md">

@@ -55,6 +55,8 @@ const PECAS = [
   // Fora daqui ele cobria o "Responder" do Inbox em 768px, o "Excluir nó" do
   // editor no celular e era coberto pelo aviso de proposta (prova do #6111).
   "components/assistente-gerencial/AssistenteFlutuante.tsx",
+  // A ligação do ramal ocupa o mesmo canto do painel de chamada.
+  "components/voice/ramal/PainelDaLigacaoNoRamal.tsx",
 ] as const;
 
 /** O arquivo sem comentários: o que o código diz, não o que o comentário conta. */

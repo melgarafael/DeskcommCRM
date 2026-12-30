@@ -21,6 +21,7 @@ const fakes = vi.hoisted(() => ({
   ultimoWs: null as (EventEmitter & { send: ReturnType<typeof vi.fn>; readyState: number }) | null,
   direcao: "inbound" as string,
   locale: null as string | null,
+  linha: {} as Record<string, unknown>,
 }));
 
 // WebSocket de brinquedo: nenhum byte sai para a OpenAI.
@@ -53,6 +54,7 @@ vi.mock("@/lib/supabase/admin", () => ({
             organization_id: "org-1",
             contact_id: "contato-1",
             direction: fakes.direcao,
+            ...fakes.linha,
           },
           error: null,
         }),
@@ -196,6 +198,37 @@ describe("o fio: a direção da chamada decide", () => {
   it('saída (outbound): espera o "alô" de quem atende', async () => {
     fakes.direcao = "outbound";
     expect(await conectar()).not.toContain("response.create");
+  });
+});
+
+describe("a ligação que voltou porque a pessoa não atendeu", () => {
+  afterEach(() => {
+    fakes.linha = {};
+  });
+
+  it("a IA continua a conversa: recebe o que foi dito, não se apresenta de novo nem oferece passar", async () => {
+    fakes.linha = {
+      status: "connected",
+      metadata: { passa_para_equipe: true, triagem: true, volta_para_ia: true },
+      transcript: [{ speaker: "customer", text: "Aqui é o Celso, quero um orçamento", ts: "x" }],
+    };
+    await handleAudioSocketConnection(socketDeBrinquedo() as never, "uuid-1", Buffer.alloc(0));
+    await abrirSessao();
+    expect(enviados().slice(0, 3)).toEqual(["session.update", "conversation.item.create", "response.create"]);
+    const [sessao, aviso] = fakes.ultimoWs!.send.mock.calls.map((c) => JSON.parse(c[0] as string));
+    expect(sessao.session.instructions).not.toContain("Fale primeiro");
+    expect(JSON.stringify(sessao.session.tools)).not.toContain("chamar_pessoa");
+    expect(aviso.item.content[0].text).toContain("Cliente: Aqui é o Celso, quero um orçamento");
+  });
+
+  it("na primeira vez, o roteiro da triagem não vem do código: só as instruções do agente", async () => {
+    fakes.linha = { status: "ringing", metadata: { passa_para_equipe: true, triagem: true } };
+    await handleAudioSocketConnection(socketDeBrinquedo() as never, "uuid-1", Buffer.alloc(0));
+    await abrirSessao();
+    const sessao = JSON.parse(fakes.ultimoWs!.send.mock.calls[0]![0] as string);
+    expect(JSON.stringify(sessao.session.tools)).toContain("chamar_pessoa");
+    expect(sessao.session.instructions).toContain("está nas suas instruções acima");
+    expect(sessao.session.instructions).not.toMatch(/empresa \(se houver\)/);
   });
 });
 

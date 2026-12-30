@@ -15110,6 +15110,89 @@ export type Database = {
           },
         ];
       };
+      voip_ramais: {
+        Row: {
+          ai_agent_id: string | null;
+          created_at: string;
+          credencial_em: string;
+          id: string;
+          is_active: boolean;
+          organization_id: string;
+          password_encrypted: string;
+          password_iv: string;
+          password_tag: string;
+          quem_atende: string;
+          ramal: string;
+          situacao: string;
+          situacao_em: string | null;
+          updated_at: string;
+          updated_by: string | null;
+          user_id: string;
+          username: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          ai_agent_id?: string | null;
+          created_at?: string;
+          credencial_em?: string;
+          id?: string;
+          is_active?: boolean;
+          organization_id: string;
+          password_encrypted: string;
+          password_iv: string;
+          password_tag: string;
+          quem_atende?: string;
+          ramal: string;
+          situacao?: string;
+          situacao_em?: string | null;
+          updated_at?: string;
+          updated_by?: string | null;
+          user_id: string;
+          username: string;
+        };
+        Update: {
+          ai_agent_id?: string | null;
+          created_at?: string;
+          credencial_em?: string;
+          id?: string;
+          is_active?: boolean;
+          organization_id?: string;
+          password_encrypted?: string;
+          password_iv?: string;
+          password_tag?: string;
+          quem_atende?: string;
+          ramal?: string;
+          situacao?: string;
+          situacao_em?: string | null;
+          updated_at?: string;
+          updated_by?: string | null;
+          user_id?: string;
+          username?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "voip_ramais_ai_agent_id_fkey";
+            columns: ["ai_agent_id"];
+            isOneToOne: false;
+            referencedRelation: "ai_agents";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "voip_ramais_membro_fkey";
+            columns: ["user_id", "organization_id"];
+            isOneToOne: false;
+            referencedRelation: "user_organizations";
+            referencedColumns: ["user_id", "organization_id"];
+          },
+          {
+            foreignKeyName: "voip_ramais_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       voip_trunk_settings: {
         Row: {
           created_at: string;

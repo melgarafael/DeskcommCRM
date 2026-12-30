@@ -1,6 +1,7 @@
 "use client";
 import { useEffect } from "react";
 
+import { tocarCampainha } from "@/components/voice/campainha";
 import { useVoiceCall } from "@/components/voice/VoiceCallContext";
 import { useContact } from "@/hooks/contacts/useContact";
 import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
@@ -30,36 +31,7 @@ export function IncomingCallBanner() {
   // visual é a garantia de que a chamada não passa despercebida, o som é reforço.
   useEffect(() => {
     if (!call) return;
-    const AudioCtx =
-      window.AudioContext ??
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const beep = (quando: number) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.frequency.value = 880;
-      gain.gain.setValueAtTime(0.0001, quando);
-      gain.gain.exponentialRampToValueAtTime(0.15, quando + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, quando + 0.35);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(quando);
-      osc.stop(quando + 0.4);
-    };
-    let ativo = true;
-    const tocar = () => {
-      if (!ativo) return;
-      const agora = ctx.currentTime;
-      beep(agora);
-      beep(agora + 0.45);
-    };
-    tocar();
-    const intervalo = setInterval(tocar, 2000);
-    return () => {
-      ativo = false;
-      clearInterval(intervalo);
-      void ctx.close().catch(() => {});
-    };
+    return tocarCampainha();
   }, [call]);
 
   if (!call) return null;

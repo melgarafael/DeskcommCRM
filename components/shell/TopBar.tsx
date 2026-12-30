@@ -6,6 +6,7 @@ import { TenantSwitcher } from "./TenantSwitcher";
 import { UserMenu } from "./UserMenu";
 import { SearchTrigger } from "./SearchTrigger";
 import { BotaoDoPainelDoModulo, PainelDoModuloProvider } from "@/components/modulo/PainelDoModulo";
+import { BotaoDoTelefone } from "@/components/voice/ramal/BotaoDoTelefone";
 import { RecadosNoCabecalho } from "@/components/recados/RecadosNoCabecalho";
 
 export function TopBar({ recados = false }: { recados?: boolean }) {
@@ -34,6 +35,7 @@ export function TopBar({ recados = false }: { recados?: boolean }) {
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <BotaoDoPainelDoModulo />
+          <BotaoDoTelefone />
           <AlertsBell />
           {recados && <RecadosNoCabecalho />}
           <AvisoDePropostaEmDestaque />

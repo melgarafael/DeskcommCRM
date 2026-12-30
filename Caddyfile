@@ -29,6 +29,21 @@
 		@waha_global path /api/v1/webhooks/waha
 		respond @waha_global 403
 
+		# Telefone do ramal no navegador (perfil `telefonia`). SÓ este caminho exato, e
+		# só para o WebSocket SIP: a ARI mora na mesma porta 8088 e é controle total das
+		# ligações, então nada mais dela pode sair daqui.
+		@ramal_ws path /ramal/ws
+		handle @ramal_ws {
+			rewrite * /ws
+			# Sem os cookies: o Asterisk recusa cabeçalho com mais de ~4096 caracteres
+			# (400 "Header line too long"), e a sessão do CRM somada aos cookies da
+			# Cloudflare e de analytics passa disso. O telefone daquela pessoa nunca
+			# conectava. Ele não usa cookie: quem autentica é a senha SIP do ramal.
+			reverse_proxy asterisk:8088 {
+				header_up -Cookie
+			}
+		}
+
 		# Todo o resto do app.
 		reverse_proxy app:3000
 	}

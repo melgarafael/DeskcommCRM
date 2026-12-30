@@ -57,6 +57,10 @@ vi.mock("@/lib/supabase/admin", () => ({
             then: (ok: (r: unknown) => unknown) => Promise.resolve(resultado).then(ok),
           };
         },
+        // Leitura: os mesmos filtros, sem mudar nada.
+        select() {
+          return this.update({});
+        },
         update: (mudanca: Linha) => {
           const filtros: Array<(l: Linha) => boolean> = [];
           const consulta = {
