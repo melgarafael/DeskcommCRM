@@ -18076,5 +18076,19 @@
   "Escolha uma data e hora no futuro.": "Choisissez une date et une heure dans le futur.",
   "Confirmar agendamento": "Confirmer la planification",
   "Agendada para": "Planifiée pour",
-  "Para mudar a data, use Pausar e depois Agendar (Retomar inicia o envio na hora).": "Pour modifier la date, utilisez Mettre en pause puis Planifier (Reprendre lance l'envoi immédiatement)."
+  "Para mudar a data, use Pausar e depois Agendar (Retomar inicia o envio na hora).": "Pour modifier la date, utilisez Mettre en pause puis Planifier (Reprendre lance l'envoi immédiatement).",
+  "Este modelo não está incluído no seu plano. Para usá-lo, cadastre a sua própria chave em IA › Credenciais, ou escolha um dos modelos incluídos.": "Ce modèle n'est pas inclus dans votre offre. Pour l'utiliser, ajoutez votre propre clé dans IA › Identifiants, ou choisissez l'un des modèles inclus.",
+  "Pede chave própria": "Nécessite votre propre clé",
+  "Modelos de IA incluídos nos planos": "Modèles d'IA inclus dans les offres",
+  "Seus clientes só podem trocar o atendente para um destes modelos, que a sua chave paga. Para usar outro, eles cadastram a própria chave.": "Vos clients ne peuvent passer l'assistant que sur l'un de ces modèles, payés par votre clé. Pour en utiliser un autre, ils ajoutent leur propre clé.",
+  "Nenhum marcado: os clientes podem usar qualquer modelo com a sua chave.": "Aucun coché : les clients peuvent utiliser n'importe quel modèle avec votre clé.",
+  "Modelos marcados:": "Modèles cochés :",
+  "Preço de entrada e de saída por 1 milhão de tokens. O que já está em uso continua funcionando, e o modelo padrão de cada empresa vale sempre.": "Prix d'entrée et de sortie pour 1 million de tokens. Ce qui est déjà utilisé continue de fonctionner, et le modèle par défaut de chaque entreprise reste toujours autorisé.",
+  "Modelos de IA só para esta empresa": "Modèles d'IA réservés à cette entreprise",
+  "Libere aqui um modelo mais caro só para ela. A sua chave paga, e o gasto entra no limite de IA do plano dela: com um modelo mais caro, o limite chega antes.": "Autorisez ici un modèle plus cher rien que pour elle. Votre clé le paie, et la dépense compte dans la limite d'IA de son offre : avec un modèle plus cher, la limite arrive plus tôt.",
+  "Nenhum a mais: valem os modelos incluídos nos planos.": "Aucun de plus : les modèles inclus dans les offres s'appliquent.",
+  "Em todos os planos": "Dans toutes les offres",
+  "Salvar modelos": "Enregistrer les modèles",
+  "Modelos salvos.": "Modèles enregistrés.",
+  "Escolha os modelos da lista.": "Choisissez les modèles dans la liste."
 }
