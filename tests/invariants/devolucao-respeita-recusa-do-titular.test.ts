@@ -159,10 +159,12 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  // Contato em atendimento humano, sem resposta nenhuma à pergunta do formulário.
+  // Contato em atendimento humano, sem resposta nenhuma à pergunta do formulário. A recusa de
+  // um caso anterior só sai pela chave da confirmação do titular (9844), ligada só nesta escrita.
   await pool.query(
-    `update public.contacts set force_human = true, ai_authorized_at = null, ai_authorized_reason = null, consent = '{}'::jsonb
-      where organization_id = $1 and id = $2`,
+    `with chave as (select set_config('deskcomm.reconsentimento_do_titular', 'on', true))
+     update public.contacts set force_human = true, ai_authorized_at = null, ai_authorized_reason = null, consent = '{}'::jsonb
+      where organization_id = $1 and id = $2 and exists (select 1 from chave)`,
     [ORG, CONTACT],
   );
   await pool.query(

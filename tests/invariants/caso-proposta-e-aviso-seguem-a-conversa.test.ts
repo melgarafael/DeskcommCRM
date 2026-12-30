@@ -48,8 +48,8 @@ const DA_EMPRESA = [
   "number_health", "numero_mudo", "janela_de_envio_fechada", "agenda_reminder_sender", "catalog_feed_source",
   "hotelaria_propriedade",
 ];
-/** De manager ou acima: a reserva leva o nome do hóspede, e a anotação pendente é da gestão, que a aprova. */
-const DA_GESTAO = ["hotelaria_reserva", "org_memory_entry"];
+/** De manager ou acima: a reserva leva o nome do hóspede, a anotação pendente é da gestão, que a aprova, e o pagamento a conferir só ela resolve. */
+const DA_GESTAO = ["hotelaria_reserva", "org_memory_entry", "pagamento_recebimento"];
 const AVISO = {
   daConversa: id(91), doCaso: id(92), daProposta: id(93), daOrg: id(94),
   daPropostaDaAna: id(99), daAna: id(95), doBruno: id(96), conversaApagada: id(97), pessoalDaConversa: id(98),

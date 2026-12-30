@@ -415,6 +415,19 @@ export const RETENCAO_RECEBIMENTOS_DA_HOTELARIA_DIAS_PADRAO = 90;
 export const RETENCAO_RECEBIMENTOS_DA_HOTELARIA_DIAS_PISO = 7;
 
 /**
+ * 365 dias para as TAREFAS DO TRABALHADORES (módulo opcional, migration 9842) e
+ * tudo que pende delas: execuções, leituras, relatório, achados, provas e
+ * correções. Knob `TRABALHADORES_RETENCAO_DIAS`.
+ *
+ * Quem APLICA é `fn_expurgar_trabalhadores_vencidos`, em lotes pelo cron
+ * `data-retention`, também com o módulo suspenso; sem ele a função devolve 0.
+ * Ela repete o piso.
+ */
+export const RETENCAO_TRABALHADORES_DIAS_PADRAO = 365;
+/** Piso de 90 dias: o relatório do trimestre ainda está em uso pela gestão. */
+export const RETENCAO_TRABALHADORES_DIAS_PISO = 90;
+
+/**
  * Teto de 36500 dias (100 anos) para todo knob que passa por
  * `interpretarRetencao`. Os dois do arquivo de webhooks
  * (`WEBHOOK_LOG_*_RETENTION_DAYS`) NÃO passam por essa função, mas importam

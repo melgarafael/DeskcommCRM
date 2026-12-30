@@ -85,6 +85,8 @@ export const GRUPOS_DE_VARIAVEL = [
   // Hotelaria (T5): a reserva do hóspede. Só aparece no seletor com a
   // capacidade `hotelaria` ligada (`VariavelDoCatalogo.capacidade`).
   "hospedagem",
+  // A cobrança enviada pela conversa (ADR-0009), com a capacidade `recebimento_conectado`.
+  "pagamento",
   "acao",
 ] as const;
 
@@ -99,6 +101,7 @@ export const ROTULO_DO_GRUPO: Readonly<Record<GrupoDeVariavel, string>> = {
   "campo-do-negocio": "Campo do negócio",
   "campo-do-contato": "Campo do contato",
   hospedagem: "Hospedagem",
+  pagamento: "Cobrança",
   // Grupo das variáveis que a AÇÃO preenche (o `{{resumo}}` do e-mail): não são
   // variáveis de CRM e por isso não estão no catálogo.
   acao: "Da ação",
@@ -122,7 +125,7 @@ export interface VariavelDoCatalogo {
    * dos módulos opcionais: a clínica não vê `{{reserva.quarto}}` na lista.
    * Ausente = toda organização vê.
    */
-  capacidade?: "hotelaria";
+  capacidade?: "hotelaria" | "recebimento_conectado";
 }
 
 /** A chave que o catálogo usa para um caminho: raiz + `.*`. */
@@ -348,6 +351,42 @@ export const VARIAVEIS_DO_CATALOGO: readonly VariavelDoCatalogo[] = [
     disponivelEm: ["automacao"],
     capacidade: "hotelaria",
   },
+  {
+    nome: "pagamento.valor",
+    grupo: "pagamento",
+    descricao: "Valor da cobrança",
+    exemplo: "R$ 150,00",
+    origem: {
+      fonte: "pagamento_recebimentos.valor_cents",
+      regra: "A cobrança do evento; no follow-up, a que abriu o fluxo ou a última enviada ao contato.",
+    },
+    disponivelEm: ["automacao"],
+    capacidade: "recebimento_conectado",
+  },
+  {
+    nome: "pagamento.vencimento",
+    grupo: "pagamento",
+    descricao: "Vencimento da cobrança (use {{pagamento.vencimento|data}} para o formato do idioma)",
+    exemplo: "2026-12-31",
+    origem: {
+      fonte: "pagamento_recebimentos.vence_em",
+      regra: "A mesma cobrança de `pagamento.valor`, em `AAAA-MM-DD`; `|data` formata no idioma da empresa.",
+    },
+    disponivelEm: ["automacao"],
+    capacidade: "recebimento_conectado",
+  },
+  {
+    nome: "pagamento.descricao",
+    grupo: "pagamento",
+    descricao: "Descrição da cobrança",
+    exemplo: "Sinal da consulta",
+    origem: {
+      fonte: "pagamento_recebimentos.descricao",
+      regra: "A mesma cobrança de `pagamento.valor`.",
+    },
+    disponivelEm: ["automacao"],
+    capacidade: "recebimento_conectado",
+  },
 ];
 
 /** As variáveis da reserva (Hotelaria) — só a automação as resolve. */
@@ -358,6 +397,9 @@ const VARIAVEIS_DA_RESERVA = [
   "reserva.hotel",
   "reserva.link_de_avaliacao",
 ] as const;
+
+/** As variáveis da cobrança (módulo de pagamentos) — idem. */
+const VARIAVEIS_DO_PAGAMENTO = ["pagamento.valor", "pagamento.vencimento", "pagamento.descricao"] as const;
 
 /** Um curinga cobre um mapa inteiro (`lead.*`); o resto é chave fechada. */
 export function eCuringa(nome: string): boolean {
@@ -558,6 +600,23 @@ export const LACUNAS_CONHECIDAS: readonly Lacuna[] = [
       variavel,
       fonte: "fluxo",
       efeito: "Sem origem equivalente: o slot do modelo aprovado não oferece dado da reserva.",
+    },
+  ]),
+  ...VARIAVEIS_DO_PAGAMENTO.flatMap((variavel): Lacuna[] => [
+    {
+      variavel,
+      fonte: "inbox",
+      efeito: `Literal \`{{${variavel}}}\` na mensagem do cliente — a resposta rápida não conhece cobrança.`,
+    },
+    {
+      variavel,
+      fonte: "campanha",
+      efeito: `Fica LITERAL e entra em \`desconhecidas\` na prévia: campanha não é disparada por cobrança.`,
+    },
+    {
+      variavel,
+      fonte: "fluxo",
+      efeito: "Sem origem equivalente: o slot do modelo aprovado não oferece dado da cobrança.",
     },
   ]),
 ];

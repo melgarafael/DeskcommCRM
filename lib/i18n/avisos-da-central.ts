@@ -52,6 +52,7 @@ export const TEXTOS_AVISOS_DA_CENTRAL = {
   "quando alguém confirma que o contato não compareceu": { es: "cuando alguien confirma que el contacto no se presentó" },
   "quando o contato volta a escrever depois de um tempo sem falar": { es: "cuando el contacto vuelve a escribir después de un tiempo sin hablar" },
   "quando um negócio nasce": { es: "cuando se crea un negocio" },
+  "quando uma cobrança é enviada": { es: "cuando se envía un cobro" },
   "pelo gatilho configurado": { es: "por el disparador configurado" },
   "Uma proposta venceu sem decisão do cliente": { es: "Una propuesta venció sin decisión del cliente" },
   "O prazo de validade passou e ninguém marcou aceite ou recusa. Reveja a proposta e decida os próximos passos com o cliente.": { es: "El plazo de validez pasó y nadie marcó aceptación ni rechazo. Revisa la propuesta y decide los próximos pasos con el cliente." },

@@ -369,3 +369,52 @@ describe("data-retention × recibo de entrega da hotelaria (módulo opcional, de
     expect(r.jobs_apagados).toBe(0);
   });
 });
+
+describe("data-retention × tarefas do Trabalhadores (módulo opcional)", () => {
+  const FN = "fn_expurgar_trabalhadores_vencidos";
+  function dbDosTrabalhadores(lotes: number[], opts: { erro?: boolean } = {}) {
+    const chamadas: Array<{ dias: number; lote: number }> = [];
+    const restante = [...lotes];
+    const db: PodaDb = {
+      ...dbZerado().db,
+      async rpc(nome, args) {
+        if (nome !== FN) return { data: 0, error: null };
+        chamadas.push({ dias: args.p_retencao_dias, lote: args.p_limite });
+        if (opts.erro) return { data: null, error: { message: "permission denied (dublê)" } };
+        return { data: restante.shift() ?? 0, error: null };
+      },
+    };
+    return { db, chamadas };
+  }
+
+  it("sem valor no .env pede 365 dias, em lotes de 100, e a rodada que apagou conta como mutação", async () => {
+    const { db, chamadas } = dbDosTrabalhadores([100, 5]);
+    const r = await podarHistorico(db, {});
+    expect(chamadas).toEqual([
+      { dias: 365, lote: 100 },
+      { dias: 365, lote: 100 },
+    ]);
+    expect(r).toMatchObject({
+      tarefas_dos_trabalhadores_apagadas: 105,
+      lotes_tarefas_dos_trabalhadores: 2,
+      tarefas_dos_trabalhadores_tem_resto: false,
+      retencao_trabalhadores_dias: 365,
+    });
+    expect(houveEfeito(r)).toBe(true);
+  });
+
+  it("valor abaixo do piso vira 90, com aviso, e a rodada vazia não conta como mutação", async () => {
+    const { db, chamadas } = dbDosTrabalhadores([0]);
+    const r = await podarHistorico(db, { TRABALHADORES_RETENCAO_DIAS: "10" });
+    expect(chamadas).toEqual([{ dias: 90, lote: 100 }]);
+    expect(r.avisos).toEqual([expect.stringContaining("TRABALHADORES_RETENCAO_DIAS")]);
+    expect(houveEfeito(r)).toBe(false);
+  });
+
+  it("falha da poda é nomeada", async () => {
+    const { db } = dbDosTrabalhadores([], { erro: true });
+    const r = await podarHistorico(db, {});
+    expect(r.falhas).toEqual([`${FN}: permission denied (dublê)`]);
+    expect(r.tarefas_dos_trabalhadores_apagadas).toBe(0);
+  });
+});

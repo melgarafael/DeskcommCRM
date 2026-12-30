@@ -52,6 +52,13 @@ describe("isValidCpf", () => {
 });
 
 describe("contactCreateSchema", () => {
+  it("abrir_conversa é booleano opcional só da criação, nunca do PATCH (#6969)", () => {
+    const pedido = { name: "Ana", abrir_conversa: false };
+    expect(contactCreateSchema.parse(pedido)).toMatchObject(pedido);
+    expect(contactCreateSchema.safeParse({ ...pedido, abrir_conversa: "false" }).success).toBe(false);
+    expect(contactPatchSchema.parse(pedido)).not.toHaveProperty("abrir_conversa");
+  });
+
   it("accepts minimal valid payload (defaults source=manual)", () => {
     const parsed = contactCreateSchema.parse({ name: "Ana" });
     expect(parsed.source).toBe("manual");

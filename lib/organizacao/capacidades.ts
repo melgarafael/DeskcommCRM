@@ -34,6 +34,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { redeSocialEmUso } from "@/lib/channels/social/em-uso";
 import { modulosLigados, type ModuloOpcional } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
+import { recebimentoConectado } from "@/lib/pagamentos/em-uso";
 import { hotelariaAtivaNaEmpresa } from "@/lib/schemas/settings";
 import { telefoniaEmUso } from "@/lib/telefonia/em-uso";
 
@@ -69,6 +70,10 @@ import { telefoniaEmUso } from "@/lib/telefonia/em-uso";
  * chave que se liga: o sinal é a conexão (`lib/channels/social/em-uso.ts`), como
  * o tronco salvo é o da telefonia. Decide se o gatilho do comentário no
  * Instagram aparece no editor de regras.
+ *
+ * `recebimento_conectado` (ADR-0009): a empresa conectou a própria conta de
+ * recebimento, e o módulo `link_de_pagamento` está ligado para ela. O sinal é a
+ * conta ativa (`lib/pagamentos/em-uso.ts`).
  */
 export const CAPACIDADES_DA_ORGANIZACAO = [
   "propostas",
@@ -80,6 +85,7 @@ export const CAPACIDADES_DA_ORGANIZACAO = [
   "nota_da_equipe",
   "hotelaria",
   "rede_social",
+  "recebimento_conectado",
   // #5178 — módulos de TABELA com interruptor da empresa. Ficam depois das
   // capacidades que nasceram com a instalação: a empresa só pode DESLIGAR.
   "honorarios",
@@ -124,6 +130,7 @@ const MODULO_DA_CAPACIDADE: Record<CapacidadeDaOrganizacao, ModuloOpcional | nul
   nota_da_equipe: null,
   hotelaria: "hotelaria",
   rede_social: null,
+  recebimento_conectado: "link_de_pagamento",
   // #5178 — os três módulos de TABELA. `financeiro` e `catalogo_servicos` são
   // os slugs da INSTALAÇÃO; "comandas" e "servicos" são os nomes que o produto
   // usa na tela. O casamento entre os dois mundos mora aqui, num lugar só.
@@ -190,6 +197,7 @@ export function capacidadesLigadas(
   modulos: readonly ModuloOpcional[],
   telefoniaEmUsoDaOrganizacao = false,
   redeSocialConectada = false,
+  contaDeRecebimentoAtiva = false,
 ): CapacidadeDaOrganizacao[] {
   const daEmpresa: CapacidadeDaOrganizacao[] = [];
   if (empresaHabilitouAssistente(settings) && modulos.includes("studio")) {
@@ -218,6 +226,10 @@ export function capacidadesLigadas(
     daEmpresa.push("hotelaria");
   }
   if (redeSocialConectada) daEmpresa.push("rede_social");
+  const moduloDoRecebimento = MODULO_DA_CAPACIDADE.recebimento_conectado;
+  if (contaDeRecebimentoAtiva && moduloDoRecebimento && modulos.includes(moduloDoRecebimento)) {
+    daEmpresa.push("recebimento_conectado");
+  }
   // #5178 — módulos de TABELA com interruptor da empresa: a instalação é o TETO
   // (sem ela, nada), e a empresa desliga com `ativa: false`. Ausente segue a
   // instalação — a régua está declarada no cabeçalho, e é diferente das de cima.
@@ -236,11 +248,12 @@ export async function capacidadesDaOrganizacao(
   organizationId: string,
 ): Promise<CapacidadeDaOrganizacao[]> {
   try {
-    const [{ data, error }, modulos, telefonia, redeSocial] = await Promise.all([
+    const [{ data, error }, modulos, telefonia, redeSocial, recebimento] = await Promise.all([
       db.from("organizations").select("settings").eq("id", organizationId).maybeSingle(),
       modulosLigados(db, organizationId),
       telefoniaEmUso(db, organizationId),
       redeSocialEmUso(db, organizationId),
+      recebimentoConectado(db, organizationId),
     ]);
     if (error) {
       logger.warn("capacidades da organização: leitura recusada — tratando todas como desligadas", {
@@ -249,7 +262,7 @@ export async function capacidadesDaOrganizacao(
       });
       return [];
     }
-    return capacidadesLigadas((data as { settings?: unknown } | null)?.settings, modulos, telefonia, redeSocial);
+    return capacidadesLigadas((data as { settings?: unknown } | null)?.settings, modulos, telefonia, redeSocial, recebimento);
   } catch (erro) {
     logger.warn("capacidades da organização: leitura falhou — tratando todas como desligadas", {
       organization_id: organizationId,

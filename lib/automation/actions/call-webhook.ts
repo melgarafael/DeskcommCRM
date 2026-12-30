@@ -292,6 +292,9 @@ function contatoPublico(row: unknown): Record<string, unknown> | undefined {
   return atribuicao ? { ...contact, attribution: atribuicao } : contact;
 }
 
+/** A cobrança sem link, código, ids do meio de pagamento nem quem a criou. */
+const PAGAMENTO_PUBLIC_FIELDS = ["id", "status", "valor_cents", "valor_pago_cents", "valor_devolvido_cents", "moeda", "descricao", "vence_em", "enviado_em", "pago_em", "prova", "origem"] as const;
+
 function projectPublicFields(
   row: unknown,
   fields: readonly string[],
@@ -498,6 +501,7 @@ export async function executeCallWebhook(
     ctx.event.event_type === "lead.won"
       ? await itensDoNegocio(ctx.admin, ctx.organizationId, leadIdDoEvento(ctx))
       : undefined;
+  const pagamento = projectPublicFields(ctx.context.pagamento, PAGAMENTO_PUBLIC_FIELDS);
   const ownerPublic = await responsavelPublico(ctx, config);
   const compromissoPublic = localDoCompromisso(ctx.context.appointment);
   const entrega = idDaEntrega(ctx.event.id, ctx.ruleId, ctx.actionIndex ?? 0, ctx.ruleActions ?? []);
@@ -511,6 +515,7 @@ export async function executeCallWebhook(
       ...(leadPublic ? { lead: leadPublic } : {}),
       ...(contactPublic ? { contact: contactPublic } : {}),
       ...(items ? { items } : {}),
+      ...(pagamento ? { pagamento } : {}),
       ...(compromissoPublic ?? {}),
       // Só com `include_owner: true` (#1612) — ver `responsavelPublico`.
       ...(ownerPublic ? { owner: ownerPublic } : {}),

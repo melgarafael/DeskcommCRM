@@ -11,6 +11,7 @@ import { extrairJsonDoTexto } from '@/lib/agent-engine/texto/extrair-json-do-tex
 import { runModelCall, type LlmEdgeConfig } from '../edge/llm/run-model-call';
 import type { Logger } from '../obs/logger';
 import { aggregateFollowupOutcomes, type FlowOutcomeStat } from '../../followup/outcome-stats';
+import { semLinkNemCodigo } from '@/lib/messaging/ponteiro-da-cobranca';
 
 // Os dois pontos do flywheel NÃO fixam modelo aqui. Fixavam `claude-haiku-4-5`,
 // e um id de modelo só é válido no vocabulário do provedor que a instalação usa:
@@ -72,15 +73,15 @@ async function collectRecentTurns(pool: pg.Pool, limit: number, janelaMs: number
 }
 
 async function buildMaterial(pool: pg.Pool, turn: TurnRow): Promise<TraceMaterial> {
-  const { rows: msgs } = await pool.query<{ direction: string; body: string | null }>(
-    `select direction, body from messages
+  const { rows: msgs } = await pool.query<{ direction: string; body: string; metadata: unknown }>(
+    `select direction, body, metadata from messages
      where organization_id = $1 and contact_id = $2 and body is not null
      order by sent_at desc limit 12`,
     [turn.organization_id, turn.contact_id],
   );
   const transcript = msgs
     .reverse()
-    .map((m) => `${m.direction === 'inbound' ? 'LEAD' : 'AGENTE'}: ${m.body}`)
+    .map((m) => `${m.direction === 'inbound' ? 'LEAD' : 'AGENTE'}: ${semLinkNemCodigo(m.body, m.metadata)}`)
     .join('\n');
 
   const { rows: notes } = await pool.query<{ headline: string }>(
