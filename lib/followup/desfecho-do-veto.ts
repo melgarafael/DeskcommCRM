@@ -16,6 +16,7 @@
  */
 import type pg from "pg";
 
+import { CHAVE_DA_IA_COM_DONO } from "@/lib/ai/elegibilidade/ia-com-dono";
 import { sqlContatoInterno } from "@/lib/contacts/tags-internas";
 import { CONVERSATION_TERMINAL_STATUSES } from "@/lib/schemas";
 
@@ -62,11 +63,14 @@ export function motivoDoHandoff(flags: {
   forceHuman: boolean;
   aiOptOut: boolean;
   conversaSilenciada: boolean;
+  /** Dono humano sem silêncio. A mesma pergunta de `donoHumanoVetaIA`. */
+  conversaDeHumano?: boolean;
   contatoInterno: boolean;
 }): string | null {
   if (flags.forceHuman) return "force_human";
   if (flags.aiOptOut) return "ai_opt_out";
   if (flags.conversaSilenciada) return "conversa_silenciada";
+  if (flags.conversaDeHumano) return "conversa_de_humano";
   if (flags.contatoInterno) return "contato_interno";
   return null;
 }
@@ -138,6 +142,7 @@ export async function desfechoDoVetoNoWorker(
     ai_opt_out: boolean;
     contato_interno: boolean;
     conversa_silenciada: boolean;
+    conversa_de_humano: boolean;
     fim_do_silencio_ms: number | null;
   }>(
     `select p.handoff_policy,
@@ -153,6 +158,15 @@ export async function desfechoDoVetoNoWorker(
                  and v.bot_silenced_until > now()
                  ${escopo}
             ) as conversa_silenciada,
+            exists (
+              select 1 from conversations v
+               where v.organization_id = e.organization_id
+                 and v.contact_id = e.contact_id
+                 and v.status not in (${STATUS_TERMINAIS_EM_SQL})
+                 and v.assignee_kind = 'user'
+                 and coalesce((v.metadata->>'${CHAVE_DA_IA_COM_DONO}')::boolean, false) is not true
+                 ${escopo}
+            ) as conversa_de_humano,
             (select (extract(epoch from max(v.bot_silenced_until)) * 1000)::float8
                from conversations v
               where v.organization_id = e.organization_id
@@ -179,6 +193,7 @@ export async function desfechoDoVetoNoWorker(
       forceHuman: linha.force_human === true,
       aiOptOut: linha.ai_opt_out === true,
       conversaSilenciada: linha.conversa_silenciada === true,
+      conversaDeHumano: linha.conversa_de_humano === true,
       contatoInterno: linha.contato_interno === true,
     }) ?? "conversa_silenciada";
 

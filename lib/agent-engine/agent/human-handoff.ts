@@ -434,7 +434,16 @@ export async function isLeadInHandoff(
            -- silêncio de uma conversa arquivada seguia vetando as outras do
            -- mesmo contato, para sempre ('infinity' não vence nunca).
            and v.status not in (${STATUS_TERMINAIS_EM_SQL})
-           and v.bot_silenced_until is not null and v.bot_silenced_until > now()
+           and (
+             (v.bot_silenced_until is not null and v.bot_silenced_until > now())
+             -- #7495: dono humano sem silêncio. O rodízio atribui sem gravar
+             -- 'infinity', e o cron já veta esse caso como conversa_de_humano.
+             -- O modo "IA com o dono" continua liberando, pela mesma chave.
+             or (
+               v.assignee_kind = 'user'
+               and coalesce((v.metadata->>'ai_com_dono')::boolean, false) is not true
+             )
+           )
            ${escopo}
        )
      ) as handoff

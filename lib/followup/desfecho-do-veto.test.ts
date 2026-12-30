@@ -110,9 +110,15 @@ const TABELA_COMPLETA: readonly LinhaDaTabela[] = POLITICAS.flatMap((politica): 
   ),
 ]);
 
-type MotivoDeHandoff = "conversa_silenciada" | "force_human" | "ai_opt_out" | "contato_interno";
+type MotivoDeHandoff =
+  | "conversa_silenciada"
+  | "conversa_de_humano"
+  | "force_human"
+  | "ai_opt_out"
+  | "contato_interno";
 const MOTIVOS_COMPARTILHADOS: readonly MotivoDeHandoff[] = [
   "conversa_silenciada",
+  "conversa_de_humano",
   "force_human",
   "ai_opt_out",
   "contato_interno",
@@ -267,6 +273,7 @@ async function rodarNoWorker(
             ai_opt_out: motivo === "ai_opt_out",
             contato_interno: motivo === "contato_interno",
             conversa_silenciada: motivo === "conversa_silenciada",
+            conversa_de_humano: motivo === "conversa_de_humano",
             fim_do_silencio_ms: fimMs,
           },
         ],
@@ -418,6 +425,7 @@ describe("paridade cron × worker na mesma tabela de (política, motivo) (#7434)
                 ai_opt_out: flag === "ai_opt_out",
                 contato_interno: flag === "contato_interno",
                 conversa_silenciada: false,
+                conversa_de_humano: false,
                 fim_do_silencio_ms: null,
               },
             ],
