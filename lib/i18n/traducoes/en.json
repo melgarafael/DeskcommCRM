@@ -16334,6 +16334,8 @@
   "(desativado)": "(disabled)",
   "Nunca recebeu": "Never received",
   "Com falha há {n} tentativas": "Failing for {n} attempts",
+  "Com falha há 1 tentativa": "Failing for 1 attempt",
+  "Conexão universal": "Universal connection",
   "Cadastrando…": "Registering…",
   "Para mudar a ordem, arraste a coluna pela alça ou use as setas.": "To change the order, drag the column by its handle or use the arrows.",
   "Cor da etapa": "Stage color",
