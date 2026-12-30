@@ -23,7 +23,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { prazoLegivel } from "@/lib/agent-engine/edge/llm/prazo-do-endereco-proprio";
 import { escolherModeloNoCatalogo } from "@/lib/ai/agents/escolher-modelo";
-import { PONTO_POR_ID } from "@/lib/ai/pontos/registro";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { idiomaDoAviso, preencher } from "@/lib/i18n/idioma-do-aviso";
 import type { Idioma } from "@/lib/i18n/idiomas";
@@ -112,13 +111,22 @@ const MODELO_DE_NASCIMENTO_DO_PRODUTO = "claude-sonnet-4-6";
 
 /** Lista do dono ∪ extras da empresa ∪ nascimento; `null` = empresa isenta (sem assinatura). */
 async function conjuntoDoPlano(admin: SupabaseClient, orgId: string, provider: string, lista: string[]): Promise<ReadonlySet<string> | null> {
+  if (!(await temAssinatura(admin, orgId))) return null;
+  return conjuntoDaEmpresa(admin, orgId, provider, lista);
+}
+
+/** Sem assinatura, a empresa é isenta. */
+async function temAssinatura(admin: SupabaseClient, orgId: string): Promise<boolean> {
   const { data: assinatura, error } = await admin
     .from("cobranca_assinaturas")
     .select("organization_id")
     .eq("organization_id", orgId)
     .maybeSingle();
   if (error) throw new Error(`assinatura ilegível: ${error.code ?? "sem_sqlstate"}`);
-  if (!assinatura) return null;
+  return assinatura !== null && assinatura !== undefined;
+}
+
+async function conjuntoDaEmpresa(admin: SupabaseClient, orgId: string, provider: string, lista: string[]): Promise<ReadonlySet<string>> {
   const { data: org, error: erroDaOrg } = await admin.from("organizations").select("settings").eq("id", orgId).maybeSingle();
   if (erroDaOrg) throw new Error(`empresa ilegível: ${erroDaOrg.code ?? "sem_sqlstate"}`);
   return new Set([...lista, ...modelosExtras(org?.settings), ...(await modelosDeNascimento(admin, provider))]);
@@ -130,15 +138,18 @@ async function conjuntoDoPlano(admin: SupabaseClient, orgId: string, provider: s
  * Erro de banco LANÇA: é uma troca, e quem chama devolve a falha em vez de deixar passar.
  */
 export async function modelosDoPlano(admin: SupabaseClient, orgId: string, provider: string): Promise<ReadonlySet<string> | null> {
+  // A ordem é a do custo: sem lista ou com a cobrança desligada (quase toda instalação), nenhuma
+  // consulta da empresa; depois a assinatura; só então a chave própria.
+  const lista = await listaEmVigor(admin);
+  if (lista === null || !(await temAssinatura(admin, orgId))) return null;
   if (await temChavePropria(admin, orgId, provider)) return null;
-  return planoDaInstalacao(admin, orgId, provider);
+  return conjuntoDaEmpresa(admin, orgId, provider, lista);
 }
 
-/** O conjunto do plano sem perguntar por chave própria: para quando já se sabe que a carregada é a da instalação. */
-async function planoDaInstalacao(admin: SupabaseClient, orgId: string, provider: string): Promise<ReadonlySet<string> | null> {
+/** A lista do dono, quando há lista E a cobrança está ligada; `null` = sem limite. */
+async function listaEmVigor(admin: SupabaseClient): Promise<string[] | null> {
   const lista = await modelosLiberados();
-  if (lista.length === 0 || !(await moduloLigado(admin, "cobranca"))) return null;
-  return conjuntoDoPlano(admin, orgId, provider, lista);
+  return lista.length === 0 || !(await moduloLigado(admin, "cobranca")) ? null : lista;
 }
 
 // ─── Na hora de responder ────────────────────────────────────────────────────
@@ -356,10 +367,13 @@ export async function versaoForaDoPlano(admin: SupabaseClient, orgId: string, ag
   // Sem limite só quando a chave que vai ser CARREGADA é da empresa: uma escolhida que não serve
   // (desativada, não conferida, de outro provedor) não paga nada, e a conta cairia na instalação.
   // E com a escolhida quebrada o motor vai direto à chave da instalação, sem tentar outra da empresa.
+  // Sem lista ou com a cobrança desligada, nada mais é lido (o custo de antes, quase toda instalação).
+  const lista = await listaEmVigor(admin);
+  if (lista === null) return false;
   if (versao.credential_id !== null && (await temChavePropria(admin, orgId, versao.provider, versao.credential_id))) return false;
   const liberados =
     versao.credential_id !== null
-      ? await planoDaInstalacao(admin, orgId, versao.provider)
+      ? (await temAssinatura(admin, orgId)) ? await conjuntoDaEmpresa(admin, orgId, versao.provider, lista) : null
       : await modelosDoPlano(admin, orgId, versao.provider);
   if (liberados === null) return false;
   const fora = modelosGastos(versao).filter((m) => !liberados.has(m));
@@ -389,13 +403,15 @@ export function tituloDoModeloForaDoPlano(degrau: "avisar" | "recusar", modelo: 
 }
 
 /** O corpo: o ponto, o modelo e as três saídas. Nunca cita chave nem por onde a chave veio. */
-export function corpoDoModeloForaDoPlano(d: { purpose: string; provider: string; modelo: string; degrau: "avisar" | "recusar"; idioma: Idioma }): string {
+export function corpoDoModeloForaDoPlano(d: { provider: string; modelo: string; degrau: "avisar" | "recusar"; idioma: Idioma }): string {
   const corpo = preencher(
     traduzir(
-      "O ponto \"{ponto}\" está usando o modelo {modelo}, que não faz parte do plano desta empresa. Fora do plano, um modelo só roda com a chave da própria empresa. Para voltar a responder, escolha um dos modelos incluídos em Agente de IA › Provedores, ou cadastre e valide a chave de {provedor} em IA › Credenciais. Se a empresa precisa deste modelo pela instalação, peça a quem administra o servidor para liberá-lo no plano dela.",
+      "O agente de IA desta empresa está configurado com o modelo {modelo}, que não faz parte do plano dela. Fora do plano, um modelo só roda com a chave da própria empresa. Para voltar a responder, escolha um dos modelos incluídos em Agente de IA › Provedores, ou cadastre e valide a chave de {provedor} em IA › Credenciais. Se a empresa precisa deste modelo pela instalação, peça a quem administra o servidor para liberá-lo no plano dela.",
       d.idioma,
     ),
-    { ponto: PONTO_POR_ID.get(d.purpose)?.rotulo ?? d.purpose, modelo: d.modelo, provedor: d.provider },
+    // Sem o nome do ponto: a primeira chamada recusada costuma ser uma checagem interna do turno
+    // (estágio, manipulação), e quem lê precisa ajustar o AGENTE e o modelo, não a checagem.
+    { modelo: d.modelo, provedor: d.provider },
   );
   if (d.degrau === "recusar") return corpo;
   const ate = preencher(traduzir("Até {data} ele segue respondendo.", d.idioma), {

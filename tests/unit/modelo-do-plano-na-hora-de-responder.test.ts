@@ -179,6 +179,19 @@ describe("recusa: nada sai ao provedor", () => {
     expect(c.avisos()[0]!.title).toBe("A IA não respondeu com o modelo openai/gpt-caro: ele não está incluído no plano desta empresa");
   });
 
+  it("⭐ o aviso fala do agente e do modelo, nunca da checagem interna que foi recusada primeiro", async () => {
+    const c = chamar({ purpose: "jailbreak_detect", model: "gpt-caro" });
+    await expect(c.execucao).rejects.toBeInstanceOf(LlmModeloForaDoPlanoError);
+    const [aviso] = c.avisos();
+    expect(aviso!.body).toContain("O agente de IA desta empresa está configurado com o modelo openai/gpt-caro");
+    expect(aviso!.body).not.toMatch(/manipula|ponto|etapa do lead/i);
+    // O título (a chave da dedup) é o mesmo para qualquer checagem do turno.
+    const outra = chamar({ purpose: "stage_classifier", model: "gpt-caro" });
+    await expect(outra.execucao).rejects.toBeInstanceOf(LlmModeloForaDoPlanoError);
+    expect(outra.avisos()[0]!.title).toBe(aviso!.title);
+    expect(outra.avisos()[0]!.body).toBe(aviso!.body);
+  });
+
   it("⭐ padrão caro salvo (não é o de nascimento), sem histórico → recusa já", async () => {
     const c = chamar({});
     await expect(c.execucao).rejects.toBeInstanceOf(LlmModeloForaDoPlanoError);
