@@ -13,6 +13,9 @@ const compose = readFileSync(path.resolve(__dirname, "../../docker-compose.prod.
 const servico = compose.slice(compose.indexOf("\n  waha:\n"), compose.indexOf("\n  redis:\n"));
 // Sem parser de YAML: o repositório não tem um. É o bloco literal do `command`, sem o recuo dele.
 const roteiro = /\n {4}command:\n {6}- \/bin\/sh\n {6}- -c\n {6}- \|\n((?: {8}.*\n)+)/.exec(servico)?.[1]?.replace(/^ {8}/gm, "");
+// O roteiro é o da imagem (sed GNU): `sed -i` sem sufixo e `\n` na substituição. O sed BSD do
+// macOS recusa os dois. No CI nunca pula: lá o sed é GNU, e se deixar de ser o caso tem de reprovar.
+const SED_GNU = spawnSync("sed", ["--version"]).status === 0;
 const DA_IMAGEM = "/app/node_modules/@adiwajshing/baileys/lib/Socket";
 const RECV = `            case 'link_code_companion_reg':
                 const linkCodeCompanionReg = getBinaryNodeChild(node, 'link_code_companion_reg');
@@ -43,7 +46,8 @@ function imagem(arquivos: Record<string, string>) {
 describe("vincular o WhatsApp por código (WAHA NOWEB)", () => {
   it("o serviço tem o comando que conserta", () => expect(roteiro).toContain("primary_hello"));
 
-  it("⭐ os três defeitos saem ao ligar, e ligar de novo não mexe em nada", () => {
+  it("⭐ os três defeitos saem ao ligar, e ligar de novo não mexe em nada", (ctx) => {
+    ctx.skip(!SED_GNU && !process.env.CI, "precisa do sed GNU da imagem; o sed BSD do macOS recusa o roteiro");
     const pasta = imagem({ "messages-recv.js": RECV, "socket.js": SOCKET });
     const primeira = ligar(pasta);
     expect(primeira.erro).toBe("");

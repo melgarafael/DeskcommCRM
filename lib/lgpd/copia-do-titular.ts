@@ -60,6 +60,9 @@ export const SECOES_DA_EQUIPE = {
   case_chat_messages: "a conversa interna da equipe com a IA sobre o caso",
   appointment_notices:
     "aviso da Central PARA a equipe sobre o compromisso (registrar desfecho, revisar recuperação): tarefa interna, não dado dele",
+  trabalhadores_achados:
+    "o que o trabalhador de IA escreveu para a gestão no relatório: texto da IA para a equipe (doc 110, 1A), que pode falar de várias pessoas",
+  trabalhadores_correcoes: "o que a gestão respondeu ao achado: conversa interna da equipe sobre o relatório",
 } as const satisfies Partial<Record<keyof ExportPayload, string>>;
 
 /**
@@ -100,6 +103,8 @@ export const O_QUE_FICA = {
   feegow_recibos: "os registros de agendamento e respectivos protocolos no Feegow",
   hotelaria_reservas: "as reservas dele nos hotéis da empresa (datas, quarto, valores e observações)",
   hotelaria_amostras: "a entrega do sistema do hotel guardada para configurar a integração, quando ele aparece nela",
+  trabalhadores_leituras:
+    "quando um trabalhador de IA da empresa leu uma conversa dele, e se a leu inteira (o que ele escreveu para a equipe não vai: `SECOES_DA_EQUIPE`)",
   lead_field_proposals:
     "os campos que a IA leu num documento do negocio dele e propos para o card (o documento e os valores ficam no anexo)",
   orders: "os pedidos dele na loja",
@@ -116,6 +121,7 @@ export const O_QUE_FICA = {
   proposals: "as propostas comerciais enviadas a ele",
   tasks: "o que se combinou fazer para ele",
   scheduled_messages: "as mensagens agendadas para ele: o texto, o horário e se saíram",
+  pagamentos: "as cobranças feitas a ele na conversa: valor, vencimento, situação, o link e o código que recebeu",
   vendas_registradas: "as vendas registradas nos negócios dele: valor, dia, etiquetas e a observação",
   webhook_captures:
     "o que ele enviou num formulário, com o IP e o navegador de onde enviou: dado dele, origem do contato (art. 19, II)",

@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -151,6 +151,7 @@ describe("quem lê a coluna", () => {
     const citam = ["app", "lib", "components", "hooks", "workers"]
       .flatMap((d) => arquivos(d))
       .filter((f) => readFileSync(f, "utf8").includes("address_book_name"))
+      .map((f) => f.split(sep).join("/"))
       .sort();
     expect(citam).toEqual(Object.keys(QUEM_LE_A_AGENDA).sort());
   });

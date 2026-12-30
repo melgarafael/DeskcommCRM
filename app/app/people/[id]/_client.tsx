@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
@@ -22,6 +23,8 @@ import { NovoContato, type ContatoInicial } from "@/components/crm-b2b/NovoConta
 import { JuntarEmailAoContato } from "@/components/crm-b2b/JuntarEmailAoContato";
 import { useAuth } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
+import { apiClient } from "@/lib/api/client";
+import { ApiError, type ApiSuccess } from "@/lib/api/types";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { phoneForDisplay } from "@/lib/channels/phone-variants";
 import { telefoneOuEmail } from "@/components/crm-b2b/telefone-ou-email";
@@ -47,15 +50,28 @@ function opcaoDeContato(linha: Record<string, unknown>): Opcao {
   };
 }
 
+type FichaDaPessoa = {
+  person: Record<string, unknown>;
+  companies: Array<Record<string, unknown>>;
+  contacts: Array<Record<string, unknown>>;
+};
+
 export function PersonDetailClient({ id }: { id: string }) {
   const t = useT();
   const router = useRouter();
   const { user, activeOrg } = useAuth();
-  const [data, setData] = useState<{
-    person: Record<string, unknown>;
-    companies: Array<Record<string, unknown>>;
-    contacts: Array<Record<string, unknown>>;
-  } | null>(null);
+  const { data, error, isError, isFetching, refetch: load } = useQuery({
+    queryKey: ["people", "detail", activeOrg?.orgId, id],
+    queryFn: async ({ signal }) => {
+      const resposta = await apiClient.get<ApiSuccess<FichaDaPessoa>>(`/api/v1/people/${id}`, { signal });
+      const ficha = resposta?.data;
+      if (!ficha?.person || !Array.isArray(ficha.companies) || !Array.isArray(ficha.contacts)) {
+        throw new Error("Invalid person detail response");
+      }
+      return ficha;
+    },
+    staleTime: 0,
+  });
   const [empresaAberto, setEmpresaAberto] = useState(false);
   const [contatoAberto, setContatoAberto] = useState(false);
   const [vinculo, setVinculo] = useState<Vinculo>(VINCULO_VAZIO);
@@ -64,16 +80,6 @@ export function PersonDetailClient({ id }: { id: string }) {
   const [novoContato, setNovoContato] = useState<ContatoInicial | null>(null);
   const [excluirAberto, setExcluirAberto] = useState(false);
   const [excluindo, setExcluindo] = useState(false);
-
-  const load = useCallback(async () => {
-    const res = await fetch(`/api/v1/people/${id}`);
-    const json = await res.json();
-    if (res.ok) setData(json.data);
-  }, [id]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
 
   // Mesmos pisos das rotas (issue #3198): ligar telefone é `agent`
   // (PATCH contacts/:id/person); ligar empresa é `agent` (POST company-people, migration 9370);
@@ -176,7 +182,33 @@ export function PersonDetailClient({ id }: { id: string }) {
     void load();
   }
 
-  if (!data) return <div className="p-6 text-muted-foreground">{t("Carregando…")}</div>;
+  const naoEncontrada = error instanceof ApiError && error.status === 404;
+  const voltar = (
+    <Link href="/app/people" className="text-sm text-muted-foreground hover:underline">
+      ← {t("Pessoas")}
+    </Link>
+  );
+  const avisoDeLeitura = isError ? (
+    <div className="space-y-2">
+      <p className="text-sm text-destructive" role="alert">
+        {naoEncontrada ? t("Pessoa não encontrada.") : t("Não foi possível carregar a ficha da pessoa.")}
+      </p>
+      {!naoEncontrada && (
+        <Button variant="outline" size="sm" onClick={() => void load()} disabled={isFetching}>
+          {t("Tentar de novo")}
+        </Button>
+      )}
+    </div>
+  ) : null;
+
+  if (!data || naoEncontrada) {
+    return (
+      <div className="flex flex-col items-start gap-3 p-4 md:p-6">
+        {voltar}
+        {avisoDeLeitura ?? <p className="text-muted-foreground">{t("Carregando…")}</p>}
+      </div>
+    );
+  }
 
   // O e-mail da ficha da pessoa, quando nenhum contato dela o tem: aparece no
   // mesmo cartão dos telefones e e-mails, sem link (não é um contato).
@@ -196,9 +228,7 @@ export function PersonDetailClient({ id }: { id: string }) {
   return (
     <div className="flex flex-col gap-4 p-4 md:p-6">
       <div>
-        <Link href="/app/people" className="text-sm text-muted-foreground hover:underline">
-          ← {t("Pessoas")}
-        </Link>
+        {voltar}
         <div className="flex items-start justify-between gap-2">
           <h1 className="text-xl font-semibold">{(data.person.full_name as string)}</h1>
           {podeExcluirPessoa ? (
@@ -225,6 +255,8 @@ export function PersonDetailClient({ id }: { id: string }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {avisoDeLeitura}
 
       {erroDaLista ? (
         <p className="text-sm text-destructive" role="alert">

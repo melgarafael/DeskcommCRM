@@ -55,9 +55,11 @@ import { TEXTOS_JANELA_DO_CHAT } from "./janela-do-chat";
 import { TEXTOS_BUSCA_DE_FERRAMENTAS } from "./busca-de-ferramentas";
 import { TEXTOS_MIDIA_DO_PASSO_DO_FOLLOWUP } from "./midia-do-passo-do-followup";
 import { TEXTOS_VETOS_DA_PREVIA } from "./vetos-da-previa";
+import { TEXTOS_PLANOS_DO_OPERADOR } from "./planos-do-operador";
 import { TEXTOS_ASSISTENTES_CANVAS } from "./assistentes-canvas";
 import { TEXTOS_PAREAMENTO_DE_VOZ } from "./pareamento-de-voz";
 import { TEXTOS_RECADOS } from "./recados";
+import { TEXTOS_PAGAMENTOS } from "./pagamentos";
 
 /** `pt-BR` não aparece: é a chave. Só o que DIFERE precisa de linha. */
 type Traducoes = Record<string, Partial<Record<Exclude<Idioma, "pt-BR">, string>>>;
@@ -254,7 +256,9 @@ export const DICIONARIO: Traducoes = {
   ...TEXTOS_PAREAMENTO_DE_VOZ,
   // O canal de recados: faixa do topo, ícone, gaveta e Configurações › Recados.
   ...TEXTOS_RECADOS,
+  ...TEXTOS_PAGAMENTOS,
   ...TEXTOS_ASSISTENTES_CANVAS,
+  ...TEXTOS_PLANOS_DO_OPERADOR,
   ...TEXTOS_CADENCIAS_ORIGINAIS,
   ...TEXTOS_CADENCIAS,
   ...TEXTOS_HOTELARIA,
@@ -558,6 +562,7 @@ export const DICIONARIO: Traducoes = {
   "Escreva o roteiro antes de salvar.": { es: "Escribe el guion antes de guardar." },
   "Este lead não está no funil de cold call.": { es: "Este lead no está en el embudo de cold call." },
   "Este lead não tem telefone.": { es: "Este lead no tiene teléfono." },
+  "Este lead saiu da fila": { es: "Este lead salió de la cola", en: "This lead left the queue" },
   "Falta a etapa no funil:": { es: "Falta la etapa en el embudo:" },
   "Fila concluída": { es: "Cola terminada" },
   "Fila de ligações": { es: "Cola de llamadas" },
@@ -1172,6 +1177,8 @@ export const DICIONARIO: Traducoes = {
   "Nenhuma pessoa ainda.": {"es": "Ninguna persona todavía."},
   "Nenhuma pessoa vinculada.": {"es": "Ninguna persona vinculada."},
   // Vínculos pessoa ↔ empresa e contato ↔ pessoa pela tela (issue #3198).
+  "Não foi possível carregar a ficha da pessoa.": { es: "No se pudo cargar la ficha de la persona.", en: "Could not load the person’s record." },
+  "Pessoa não encontrada.": { es: "Persona no encontrada.", en: "Person not found." },
   "Adicionar a uma empresa": { es: "Agregar a una empresa" },
   "Adicionar pessoa": { es: "Agregar persona" },
   "Adicionar pessoa com contato": { es: "Agregar persona con contacto" },
@@ -5563,6 +5570,8 @@ export const DICIONARIO: Traducoes = {
   "casos esperando você": { es: "casos esperándote" },
   "1 conversa esperando uma pessoa": { es: "1 conversación esperando a una persona" },
   "conversas esperando uma pessoa": { es: "conversaciones esperando a una persona" },
+  "1 conversa sua não lida": { es: "1 conversación tuya sin leer" },
+  "conversas suas não lidas": { es: "conversaciones tuyas sin leer" },
   // O contador de Tarefas (`components/shell/ContadorDeTarefas.tsx`): as em
   // aberto do próprio usuário logado.
   "1 tarefa em aberto": { es: "1 tarea abierta" },
@@ -9285,6 +9294,14 @@ export const DICIONARIO: Traducoes = {
   "•••• (já guardado — preencha para trocar)": {
     es: "•••• (ya guardado; escribe uno nuevo para reemplazarlo)",
   },
+  "Informar outro ID de número substitui o número que está em produção. Para trocar só o token, use o mesmo ID.":
+    {
+      es: "Indicar otro ID de número reemplaza el número que está en producción. Para cambiar solo el token, usa el mismo ID.",
+    },
+  "O ID informado é diferente do conectado. Confirme para substituir {atual} por {novo}.": {
+    es: "El ID indicado es distinto del conectado. Confirma para reemplazar {atual} por {novo}.",
+  },
+  "Substituir o número em produção": { es: "Reemplazar el número en producción" },
   "Guardado cifrado. Não é exibido de volta em nenhum momento.": {
     es: "Se guarda cifrado y nunca se vuelve a mostrar.",
   },
@@ -9707,6 +9724,14 @@ export const DICIONARIO: Traducoes = {
   "Bogotá (Colômbia)": { es: "Bogotá (Colombia)" },
   "Quito e Guayaquil (Equador)": { es: "Quito y Guayaquil (Ecuador)" },
   "Cidade do México (México)": { es: "Ciudad de México (México)" },
+  "Caracas (Venezuela)": { es: "Caracas (Venezuela)" },
+  "Santo Domingo (República Dominicana)": { es: "Santo Domingo (República Dominicana)" },
+  "San José (Costa Rica)": { es: "San José (Costa Rica)" },
+  "Cidade do Panamá (Panamá)": { es: "Ciudad de Panamá (Panamá)" },
+  "Cidade da Guatemala (Guatemala)": { es: "Ciudad de Guatemala (Guatemala)" },
+  "San Salvador (El Salvador)": { es: "San Salvador (El Salvador)" },
+  "Tegucigalpa (Honduras)": { es: "Tegucigalpa (Honduras)" },
+  "Manágua (Nicarágua)": { es: "Managua (Nicaragua)" },
   "São Paulo (Brasil)": { es: "São Paulo (Brasil)" },
   "Manaus (Brasil)": { es: "Manaus (Brasil)" },
   "Belém (Brasil)": { es: "Belém (Brasil)" },
@@ -12027,6 +12052,7 @@ export const DICIONARIO: Traducoes = {
   "Criar oportunidade no funil": { es: "Crear oportunidad en el embudo" },
   "Atualizar uma oportunidade": { es: "Actualizar una oportunidad" },
   "Mover oportunidade de etapa": { es: "Mover oportunidad de etapa" },
+  "Anotar no negócio": { es: "Anotar en el negocio" },
   "Ver as compras do cliente": { es: "Ver las compras del cliente" },
   "Procurar produto na loja": { es: "Buscar producto en la tienda" },
   "Anotar dado que o cliente informou": { es: "Anotar dato que informó el cliente" },
@@ -12091,6 +12117,14 @@ export const DICIONARIO: Traducoes = {
   "Bogotá": { es: "Bogotá" },
   "Quito e Guayaquil": { es: "Quito y Guayaquil" },
   "Cidade do México": { es: "Ciudad de México" },
+  "Caracas": { es: "Caracas" },
+  "Santo Domingo": { es: "Santo Domingo" },
+  "San José": { es: "San José" },
+  "Cidade do Panamá": { es: "Ciudad de Panamá" },
+  "Cidade da Guatemala": { es: "Ciudad de Guatemala" },
+  "San Salvador": { es: "San Salvador" },
+  "Tegucigalpa": { es: "Tegucigalpa" },
+  "Manágua": { es: "Managua" },
   "Lisboa": { es: "Lisboa" },
   "Madri": { es: "Madrid" },
   "Nova York": { es: "Nueva York" },
@@ -16130,7 +16164,7 @@ export const DICIONARIO: Traducoes = {
   "Chamada de voz sem resposta": { es: "Llamada de voz sin respuesta" },
   // #3509: a linha da timeline quando o provedor confirma o pagamento. Diz que
   // foi o AVISO do provedor, e não uma conferência no extrato.
-  "Pagamento confirmado pelo aviso do provedor": { es: "Pago confirmado por el aviso del proveedor" },
+  "Pagamento confirmado pelo provedor": { es: "Pago confirmado por el proveedor" },
   "A chamada de voz não está configurada.": { es: "La llamada de voz no está configurada." },
   "Falta o endereço do serviço (": { es: "Falta la dirección del servicio (" },
   ") nas variáveis de ambiente desta instalação.": {
@@ -21249,6 +21283,9 @@ export const DICIONARIO: Traducoes = {
     es: "Elige y confirma el modelo de la propuesta antes de enviar.",
   },
   "Ver como o cliente recebe": {"es": "Ver como lo recibe el cliente"},
+  "Salve as alterações para atualizar a prévia.": {
+    es: "Guarda los cambios para actualizar la vista previa.",
+  },
   "Não foi possível gerar a prévia agora.": {"es": "No fue posible generar la vista previa ahora."},
   "Descartar rascunho": {"es": "Descartar borrador"},
   "Descartar este rascunho? A proposta anterior (se houver) não é afetada.": {"es": "¿Descartar este borrador? La propuesta anterior (si la hay) no se ve afectada."},
@@ -23989,8 +24026,8 @@ export const DICIONARIO: Traducoes = {
   "Não foi possível ler a conversa.": { es: "No fue posible leer la conversación." },
   "Não foi possível registrar o pagamento.": { es: "No fue posible registrar el pago." },
   "O valor precisa ser maior que zero e caber no teto.": { es: "El valor debe ser mayor que cero y caber en el tope." },
-  "O valor a cobrar é registrado numa conversa pela API, em /api/v1/conversations/[id]/pagamentos (uma integração; ainda não há botão na tela), e a resposta traz um endereço para colar no link de pagamento; quando o cliente paga, o provedor avisa e o negócio vai para ganho.": {
-    es: "El valor a cobrar se registra en una conversación por la API, en /api/v1/conversations/[id]/pagamentos (una integración; todavía no hay botón en la pantalla), y la respuesta trae una dirección para pegar en el enlace de pago; cuando el cliente paga, el proveedor avisa y el negocio pasa a ganado.",
+  "Cada empresa conecta a conta em que recebe e a equipe cobra o cliente dentro da conversa, por link e Pix; quando ele paga, o sistema confere no meio de pagamento, marca a cobrança como paga e pode fechar o negócio.": {
+    es: "Cada empresa conecta la cuenta en la que cobra y el equipo le cobra al cliente dentro de la conversación, por enlace y Pix; cuando paga, el sistema lo verifica en el medio de pago, marca el cobro como pagado y puede cerrar el negocio.",
   },
   "Ligado, cada empresa pode cadastrar na agenda um lugar, como sala, mesa, camarote ou quadra, com capacidade em pessoas, e a reserva passa a escolher o lugar e dizer quantas pessoas vêm. Desligado, ninguém cria lugar novo; os lugares e as reservas que já existem ficam guardados, e reservar em lugar que já existe continua valendo — o serviço com lugar exige lugar na reserva.": { es: "Activado, cada empresa puede registrar en la agenda un lugar, como mesa, palco o cancha, con capacidad en personas, y la reserva pasa a elegir el lugar e indicar cuántas personas vienen. Desactivado, nadie crea un lugar nuevo; los lugares y las reservas que ya existen quedan guardados, y reservar en un lugar que ya existe sigue funcionando — un servicio que requiere un lugar sigue necesitando uno en la reserva." },
   "Não cria porta no menu do CRM: por enquanto o lugar é cadastrado e reservado pela API, em /api/v1/agenda/servicos.": { es: "No crea entrada en el menú del CRM: por ahora el lugar se registra y se reserva por la API, en /api/v1/agenda/servicos." },
@@ -26612,6 +26649,8 @@ export const DICIONARIO: Traducoes = {
   "Confirmar agendamento": { es: "Confirmar programación" },
   "Agendada para": { es: "Programada para" },
   "Para mudar a data, use Pausar e depois Agendar (Retomar inicia o envio na hora).": { es: "Para cambiar la fecha, usa Pausar y luego Programar (Reanudar inicia el envío de inmediato)." },
+  "Tipo de conversa": { es: "Tipo de conversación" },
+  "Limpar estes filtros": { es: "Limpiar estos filtros" },
 };
 
 /**

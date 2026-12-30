@@ -269,6 +269,8 @@ const SITES: { arquivo: string; fronteira: string; papel?: "gerador" | "validado
   // derivado da mensagem — a mesma chave devolveria a recusa velha na nova tentativa.
   { arquivo: "lib/channels/zernio/api-v2.ts", fronteira: "api.idempotency-key", papel: "gerador" },
   { arquivo: "lib/api/idempotency.ts", fronteira: "api.idempotency-key", papel: "validador" },
+  // O executor repassa o UUID estável de chaveDoPasso. plano.test.ts verifica formato e repetição por alvo.
+  { arquivo: "lib/assistente-gerencial/executar-plano.ts", fronteira: "api.idempotency-key" },
   // A revisão exige um UUID e repassa a mesma chave à criação nativa de tarefa.
   { arquivo: "app/api/v1/assistente-gerencial/tarefa/route.ts", fronteira: "api.idempotency-key", papel: "validador" },
   { arquivo: "lib/extensions/http.ts", fronteira: "api.idempotency-key", papel: "validador" },
@@ -277,6 +279,8 @@ const SITES: { arquivo: string; fronteira: string; papel?: "gerador" | "validado
   { arquivo: "app/api/v1/channel-sessions/route.ts", fronteira: "api.idempotency-key", papel: "validador" },
   { arquivo: "app/api/v1/lgpd/requests/[id]/approve/route.ts", fronteira: "api.idempotency-key", papel: "validador" },
   { arquivo: "app/api/v1/onboarding/whatsapp/session/route.ts", fronteira: "api.idempotency-key", papel: "validador" },
+  { arquivo: "app/api/v1/pagamentos/cobrancas/[id]/reenviar/route.ts", fronteira: "api.idempotency-key", papel: "validador" },
+  { arquivo: "app/api/v1/conversations/[id]/cobrancas/route.ts", fronteira: "api.idempotency-key", papel: "validador" },
   // Módulo `amigo` (#4227): a tela gera a chave e a rota de operações a valida.
   { arquivo: "app/app/integrations/amigo/_api.ts", fronteira: "api.idempotency-key", papel: "gerador" },
   { arquivo: "app/api/v1/integrations/amigo/execute/route.ts", fronteira: "api.idempotency-key", papel: "validador" },

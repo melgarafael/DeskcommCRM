@@ -20,6 +20,7 @@ import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { requireRole } from "@/lib/auth/require-role";
 import { isPublicPath } from "@/lib/auth/public-paths";
 import type { AuthUser } from "@/lib/auth/types";
+import type * as AutenticacaoMcp from "@/lib/mcp/auth";
 import { McpAuthError } from "@/lib/mcp/auth";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -39,7 +40,7 @@ vi.mock("./_handler", () => ({
 }));
 
 vi.mock("@/lib/mcp/auth", async () => {
-  const real = await vi.importActual<typeof import("@/lib/mcp/auth")>("@/lib/mcp/auth");
+  const real = await vi.importActual<typeof AutenticacaoMcp>("@/lib/mcp/auth");
   return { ...real, validateBearerToken: vi.fn() };
 });
 

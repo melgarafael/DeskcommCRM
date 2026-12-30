@@ -871,6 +871,11 @@ type CategoriaDeHost =
 type EntradaDeHost = { categoria: CategoriaDeHost; motivo: string };
 
 const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
+  "br.gov": {
+    categoria: "PROTOCOLO",
+    motivo:
+      "identificador do arranjo Pix (`br.gov.bcb.pix`) que o Banco Central exige dentro do código copia e cola montado em lib/pagamentos/pix-da-empresa.ts; não é endereço e nada é chamado",
+  },
   // ── o próprio projeto: exceção nomeada, um host, uma constante ──
   "github.com": {
     categoria: "PRODUTO",
@@ -1119,6 +1124,11 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     categoria: "FORNECEDOR",
     motivo:
       "endpoint de PRODUÇÃO da API do Asaas (`lib/cobranca/provedores/asaas.ts`): Pix e boleto recorrentes com que o DONO da instalação cobra as empresas dele, com a chave da conta Asaas DELE. Destino do request, não marca.",
+  },
+  "www.asaas.com": {
+    categoria: "CONSOLE",
+    motivo:
+      "painel do Asaas (`app/app/settings/pagamentos/_client.tsx`): é onde a empresa gera a chave de API da conta dela para receber dos clientes (ADR-0009). Só link que a pessoa abre; o produto nunca chama este host.",
   },
   "api-sandbox.asaas.com": {
     categoria: "FORNECEDOR",
@@ -1557,6 +1567,9 @@ describe("catraca de host de terceiro no código que embarca", () => {
       // Decisão escrita (spec 24, auditoria de site): agregador de bio-links,
       // marca agregador sem fetch — nunca chamado, nunca exibido.
       "beacons.ai",
+      // Decisão escrita (ADR-0009, Entrega 3): identificador do arranjo Pix dentro
+      // do código copia e cola — não é endereço, nunca chamado.
+      "br.gov",
       // Decisão escrita (spec 24, auditoria de site): assinatura de construtor
       // (Canva) — nunca chamada, nunca exibida.
       "canva.site",
@@ -1676,6 +1689,9 @@ describe("catraca de host de terceiro no código que embarca", () => {
       // Decisão escrita (spec 24, auditoria de site): assinatura de construtor
       // (WordPress.com gratuito) — nunca chamada, nunca exibida.
       "wordpress.com",
+      // Decisão escrita (ADR-0009): painel do Asaas onde a empresa gera a chave da conta
+      // dela, na tela Receber pagamentos. Mesmo caso do link "Onde pegar a chave".
+      "www.asaas.com",
       // Decisão escrita (#2354): a CNPD, autoridade de controlo citada na
       // alínea f) do relatório de acesso de Portugal. Categoria própria,
       // AUTORIDADE, porque não é painel, amostra nem plataforma: é o endereço
