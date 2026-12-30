@@ -110642,13 +110642,19 @@ create unique index if not exists agent_inbox_cliente_sem_resposta_na_queda_aber
 -- `ON_ERROR_STOP`, então o `drop ... if exists` vem antes do `add`. O corpo
 -- acima (CREATE TABLE) já nasce com a régua nova; este bloco é a cura para quem
 -- instalou antes da 9056. O porquê está no cabeçalho da migration.
-alter table public.companies
-  drop constraint if exists companies_normalized_cnpj_digits;
-
--- (migration 9800) e o número da empresa ucraniana: ЄДРПОУ (8) ou РНОКПП (10).
-alter table public.companies
-  add constraint companies_normalized_cnpj_digits
-  check (normalized_cnpj is null or normalized_cnpj ~ '^([0-9A-Z]{14}|[0-9]{8}|[0-9]{10})$');
+-- (migration 9849, #7095) A régua aceita também o número da empresa ucraniana:
+-- ЄДРПОУ (8 dígitos) ou РНОКПП (10). Num bloco só: o update.sh aplica sem
+-- ON_ERROR_STOP e em autocommit, e um add que falhasse depois do drop solto
+-- deixaria a tabela sem CHECK nenhum.
+do $cnpj_da_empresa$
+begin
+  alter table public.companies
+    drop constraint if exists companies_normalized_cnpj_digits;
+  alter table public.companies
+    add constraint companies_normalized_cnpj_digits
+    check (normalized_cnpj is null or normalized_cnpj ~ '^([0-9A-Z]{14}|[0-9]{8}|[0-9]{10})$');
+end
+$cnpj_da_empresa$;
 
 notify pgrst, 'reload schema';
 
