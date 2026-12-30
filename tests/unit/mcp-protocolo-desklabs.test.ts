@@ -6,7 +6,9 @@ import { z } from "zod";
 import type * as Handler from "@/app/api/v1/agenda/agendamentos/_handler";
 import type * as Consulta from "@/lib/agenda/consulta";
 import type * as Agendamento from "@/lib/mcp/tools/agendamento";
+import { MODULOS_OPCIONAIS } from "@/lib/instalacao/modulos";
 import type { McpAuthResult } from "@/lib/mcp/auth";
+import { CAPACIDADES_DA_ORGANIZACAO } from "@/lib/organizacao/capacidades";
 
 /**
  * O PROTOCOLO DESKLABS PELO SERVIDOR MCP: contexto na entrada, recibo na saída.
@@ -174,7 +176,7 @@ const contexto = (over: Record<string, unknown> = {}) => ({
 async function chamar(
   name: string,
   args: Record<string, unknown>,
-  o: { contexto?: unknown; cabecalho?: string; auth?: Partial<McpAuthResult> } = {},
+  o: { contexto?: unknown; cabecalho?: string; auth?: Partial<McpAuthResult>; tudoLigado?: boolean } = {},
 ): Promise<Resposta> {
   const server = createMcpServer(
     {
@@ -186,8 +188,8 @@ async function chamar(
       ...o.auth,
     },
     REQUEST_ID,
-    [],
-    [],
+    o.tudoLigado ? MODULOS_OPCIONAIS : [],
+    o.tudoLigado ? CAPACIDADES_DA_ORGANIZACAO : [],
     o.cabecalho,
   );
   const [doCliente, doServidor] = InMemoryTransport.createLinkedPair();
@@ -713,6 +715,13 @@ describe("desklabs_get_manifest", () => {
       idempotency: { honored: false },
     });
     expect(m.link.granted).toEqual(m.capabilities.map((c) => c.name));
+  });
+
+  it("com todo módulo ligado, não anuncia a ferramenta que só existe no turno do agente", async () => {
+    const r = await chamar("desklabs_get_manifest", {}, { tudoLigado: true });
+    const nomes = (r.structuredContent as unknown as { capabilities: Capacidade[] }).capabilities.map((c) => c.tool);
+    expect(nomes.length).toBeGreaterThan(50);
+    expect(nomes).not.toContain("crm_solicitar_pagamento");
   });
 
   it("não declara perfil enquanto o verificador não roda no CI", async () => {

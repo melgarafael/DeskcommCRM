@@ -66,6 +66,8 @@ const customFieldsSchema = z
 export { isValidCpf };
 
 export const contactCreateSchema = z.object({
+  // Só o cadastro: false deixa a abertura para o seletor de canal (#6969).
+  abrir_conversa: z.boolean().optional(),
   name: z.string().min(1).max(200).optional(),
   display_name: z.string().min(1).max(200).optional(),
   email: z.string().email().optional(),
@@ -113,7 +115,7 @@ export const telefoneWhatsappSchema = z.enum(WHATSAPP_DO_TELEFONE);
 export type TelefoneTipo = z.infer<typeof telefoneTipoSchema>;
 export type TelefoneWhatsapp = z.infer<typeof telefoneWhatsappSchema>;
 
-export const contactPatchSchema = contactCreateSchema.partial().extend({
+export const contactPatchSchema = contactCreateSchema.omit({ abrir_conversa: true }).partial().extend({
   source: z.string().min(1).optional(),
   // Tipo e WhatsApp do telefone PRINCIPAL. Ausente = a coluna fica como está.
   phone_type: telefoneTipoSchema.optional(),

@@ -49,6 +49,7 @@ vi.mock("@/hooks/inbox/useAssignableMembers", () => ({
 // O seletor de transferência lê a MESMA lista (`membros`) do compositor: é o que
 // deixa o teste afirmar que os dois pontos mostram o MESMO rótulo.
 vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useCapacidadesLigadas: () => [],
   useAuth: () => ({ user: { id: "eu-mesmo-0000" } }),
   // A escolha de contato do Composer lê o país da organização (o exemplo do telefone); sem organização, o Brasil.
   usePaisDaOrgAtiva: () => null,

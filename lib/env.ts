@@ -396,6 +396,9 @@ const schema = z.object({
   // só a aceita em loopback E com o próprio app em loopback: numa VPS ela é
   // ignorada, com log. Vazio = as URLs oficiais do provedor.
   COBRANCA_API_BASE_URL_TESTE: z.string().optional().default(""),
+  // O mesmo, para a conta de recebimento da EMPRESA (lib/pagamentos/instalacao.ts):
+  // outra variável porque são duas credenciais e dois dublês.
+  PAGAMENTOS_API_BASE_URL_TESTE: z.string().optional().default(""),
   // Destinos internos que o DONO DA INSTALAÇÃO autoriza (decisão 22-d, #1004):
   // IPv4 e faixas CIDR IPv4 que a saída pode alcançar mesmo sendo rede interna,
   // e só para destinos que a própria INSTALAÇÃO configura (nunca o endereço que
@@ -618,6 +621,11 @@ const schema = z.object({
    * irmãs — quem interpreta é `lib/retencao/politica.ts`. Padrão 90, piso 7.
    */
   HOTELARIA_RECEBIMENTOS_RETENCAO_DIAS: z.string().optional().default(""),
+  /**
+   * Tarefas e relatórios do Trabalhadores (módulo opcional, migration 9842).
+   * `z.string()` pela MESMA razão das irmãs. Padrão 365, piso 90.
+   */
+  TRABALHADORES_RETENCAO_DIAS: z.string().optional().default(""),
 
   // LGPD export (S-08.04)
   LGPD_SIGNING_KEY: z.string().optional().default(""),

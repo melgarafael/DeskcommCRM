@@ -148,3 +148,50 @@ describe("rótulos dos campos da intenção no editor do roteador (#7148)", () =
     expect(nomes[0]).not.toHaveFocus();
   });
 });
+
+/**
+ * #7315 — os seletores da intenção (`Select`, que renderiza um
+ * `<button role="combobox">`) seguem a mesma regra: sem `htmlFor`/`id`,
+ * `getByLabelText` não acha o gatilho e o leitor de tela não anuncia qual
+ * seletor é qual. O "Fluxo de atendimento (opcional)" só aparece com o módulo
+ * de fluxos ligado, então o caso liga o módulo.
+ */
+describe("rótulos dos seletores da intenção no editor do roteador (#7315)", () => {
+  it("cada linha liga 'Agente que atende' ao seletor da própria intenção", async () => {
+    renderEditor();
+
+    const seletores = await screen.findAllByLabelText("Agente que atende");
+
+    expect(seletores).toHaveLength(2);
+    expect(seletores[0]).not.toBe(seletores[1]);
+    expect(seletores[0]!.id).not.toBe(seletores[1]!.id);
+    for (const seletor of seletores) {
+      expect(seletor).toHaveAttribute("role", "combobox");
+    }
+    const rotulos = screen.getAllByText("Agente que atende");
+    expect(rotulos[0]).toHaveAttribute("for", seletores[0]!.id);
+    expect(rotulos[1]).toHaveAttribute("for", seletores[1]!.id);
+  });
+
+  it("com o módulo de fluxos ligado, cada linha liga o nome do fluxo ao seletor da própria intenção", async () => {
+    authMock.mockReturnValue({ activeOrg: { modulos_ligados: ["fluxos_atendimento"] } });
+    flowsMock.mockReturnValue({ data: [{ id: "f1", name: "Boas-vindas" }] });
+    renderEditor();
+
+    const seletores = await screen.findAllByLabelText("Fluxo de atendimento (opcional)");
+
+    expect(seletores).toHaveLength(2);
+    expect(seletores[0]).not.toBe(seletores[1]);
+    expect(seletores[0]!.id).not.toBe(seletores[1]!.id);
+    const rotulos = screen.getAllByText("Fluxo de atendimento (opcional)");
+    expect(rotulos[0]).toHaveAttribute("for", seletores[0]!.id);
+    expect(rotulos[1]).toHaveAttribute("for", seletores[1]!.id);
+  });
+
+  it("com o módulo de fluxos desligado, o seletor de fluxo continua sem aparecer", async () => {
+    renderEditor();
+
+    await screen.findAllByLabelText("Nome da intenção");
+    expect(screen.queryByText("Fluxo de atendimento (opcional)")).toBeNull();
+  });
+});
