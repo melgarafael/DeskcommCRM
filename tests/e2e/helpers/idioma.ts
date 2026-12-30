@@ -12,8 +12,8 @@ import { expect, type Page } from "@playwright/test";
  * página inteira. Esperar o texto do botão mudar é esperar a pintura otimista;
  * o carimbo no `window` some só com a recarga — é ela que se espera aqui.
  */
-export async function trocarIdiomaPelaTela(page: Page, codigo: "pt-BR" | "es"): Promise<void> {
-  const curto = codigo === "es" ? "ES" : "PT";
+export async function trocarIdiomaPelaTela(page: Page, codigo: "pt-BR" | "es" | "en"): Promise<void> {
+  const curto = codigo === "es" ? "ES" : codigo === "en" ? "EN" : "PT";
   const botao = page.getByTestId("seletor-de-idioma");
   if ((await botao.innerText()).trim() === curto) return;
   await page.evaluate(() => {

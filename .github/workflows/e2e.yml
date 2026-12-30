@@ -1608,6 +1608,7 @@ jobs:
       # provedor de IA. PREVISÃO, não medida no CI: ~1,5 min (dois casos, quatro
       # publicações).
       SPECS_PARTE_7: >-
+        guia-de-primeiros-passos.spec.ts
         celular-toque-nos-controles.spec.ts
         fotos-skills-e-peso-da-memoria-pela-tela.spec.ts
         equipe-no-celular.spec.ts
