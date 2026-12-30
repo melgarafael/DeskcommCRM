@@ -184,7 +184,8 @@ async function criarPorOndeDer(admin: SupabaseClient, pedido: PedidoDaCobranca, 
   if (await jaSaiuPelaChave(admin, pelaChave)) return criarCobranca(admin, pelaChave);
   const r = await criarCobranca(admin, pedido);
   if (r.ok || r.motivo === "ainda_criando") return r;
-  if (PEDEM_A_EQUIPE.has(r.motivo)) {
+  // `gateway_recusou` sem código é a que ficou sem resposta e a conferência encerrou: a equipe já foi avisada lá.
+  if (PEDEM_A_EQUIPE.has(r.motivo) && !(r.motivo === "gateway_recusou" && !r.detalhe?.codigo)) {
     await avisarSobreConta(admin, pedido.organizationId, {
       titulo: "O meio de pagamento recusou uma cobrança da IA",
       corpo: "Motivo informado: {codigo}. Abra Receber pagamentos e confira a conta.",

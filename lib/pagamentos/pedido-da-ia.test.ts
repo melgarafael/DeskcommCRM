@@ -409,4 +409,33 @@ describe("pela chave Pix da empresa", () => {
     await tresCanceladas("nova");
     expect(banco.tabelas.ai_agents![0]!.cobranca_freada_em).not.toBeNull();
   });
+
+  it("cancelar às 22h do último dia ainda é no prazo, pelo relógio da empresa", async () => {
+    h.semConta = true;
+    comChave();
+    banco.tabelas.organizations![0]!.timezone = "America/Sao_Paulo";
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-31T01:00:00Z") });
+    try {
+      for (const n of [1, 2, 3]) {
+        novaMensagem(`tarde-${n}`);
+        await pedir(itens());
+        const c = linhas().at(-1)!;
+        c.vence_em = "2026-12-30";
+        await cancelarCobranca(admin(), { ...c }, porPessoa);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(banco.tabelas.ai_agents![0]!.cobranca_freada_em).not.toBeNull();
+  });
+
+  it("a que ficou sem resposta e a conferência encerrou cai na chave, sem dizer que houve recusa", async () => {
+    comChave();
+    recusar(new ErroDoProvedor(null, "sem_resposta", true));
+    await pedir(itens());
+    Object.assign(linhas()[0]!, { status: "cancelada", cancelada_em: new Date().toISOString() });
+    expect(await pedir(itens())).toMatchObject({ situacao: "a_caminho" });
+    expect(la.size).toBe(0);
+    expect(h.avisos.map((a) => a.titulo)).toEqual(["A IA cobrou {valor} pela chave Pix da empresa"]);
+  });
 });
