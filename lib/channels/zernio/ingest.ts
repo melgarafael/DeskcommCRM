@@ -979,7 +979,16 @@ async function insertMessage(
       // duplicada na tela.
       sent_via: eco ? "automation" : "external_device",
       status: msg.direction === "outbound" ? (msg.status ?? "sent") : "delivered",
-      type: eco ? "template" : temAnexo ? tipoDoAnexo(primeiro?.type) : msg.location ? "location" : "text",
+      // Anexo sem link leva o tipo de arquivo: como `text` sem corpo, a tela o esconderia (#7364).
+      type: eco
+        ? "template"
+        : temAnexo
+          ? tipoDoAnexo(primeiro?.type)
+          : msg.location
+            ? "location"
+            : msg.anexoSemLink
+              ? tipoDoAnexo(msg.anexoSemLink.type)
+              : "text",
       // O pino vira link do mapa no corpo: é o que o agente lê e o que a
       // prévia da conversa mostra. As coordenadas ficam no metadata para a tela.
       //
@@ -1004,7 +1013,9 @@ async function insertMessage(
           ? { provider_attachments: msg.attachments }
           : msg.location
             ? { location: msg.location }
-            : {}),
+            : msg.anexoSemLink
+              ? { media_status: "sem_link" }
+              : {}),
         ...anuncio,
         ...(eco ? metadataDoEco(eco) : {}),
         ...(msg.direction === "inbound" ? ancoraCtwaDaMensagem(extrairAtribuicaoMeta(msg.referral)) : {}),
@@ -1082,7 +1093,8 @@ async function ehEcoDeEnvioInstitucional(
   if (error || !Array.isArray(data)) return false;
 
   const textoDoEco = (msg.text ?? "").trim();
-  const temMidiaOuPino = msg.attachments.length > 0 || msg.location != null;
+  const temMidiaOuPino =
+    msg.attachments.length > 0 || msg.anexoSemLink !== undefined || msg.location != null;
 
   for (const linha of data) {
     const l = linha as {
