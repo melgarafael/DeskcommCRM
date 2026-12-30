@@ -48,7 +48,13 @@ const SCOPES: { id: string; label: string }[] = [
   // O MENOR papel que escreve na agenda: `crm_book_appointment` e as irmãs cobram
   // `ai_operator`, e a tela só oferecia gerente ou administrador. Uma integração
   // que só marca horário, como a de telefonia, não precisa de nenhum dos dois.
-  { id: "role:ai_operator", label: "Tratar o token como operador (marcar e remarcar na agenda, sem o poder de gerente)" },
+  // O rótulo diz o poder inteiro: com `mcp:write`, o papel alcança toda ferramenta
+  // que cobra `ai_operator` (agenda, retornos, apagar tarefa, Amigo e Feegow).
+  {
+    id: "role:ai_operator",
+    label:
+      "Tratar o token como operador: junto de AGIR no CRM, marca, remarca, confirma e cancela compromissos na agenda, registra se o cliente compareceu, agenda e cancela retornos, põe o cliente num fluxo de retorno, apaga tarefas e, se a clínica usa Amigo ou Feegow, marca consultas por lá e, no Amigo, cadastra e vincula o paciente (sem o poder de gerente)",
+  },
   // Sem isto o token nasce como 'agent' e as ferramentas de nível gerente
   // (criar lead, atribuir conversa) respondem "Role 'agent' insufficient".
   // O papel viaja junto dos escopos (ver lib/mcp/auth.ts) e também não

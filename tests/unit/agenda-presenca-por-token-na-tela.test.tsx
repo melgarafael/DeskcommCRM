@@ -142,9 +142,25 @@ describe("a caixa agenda:attendance avisa o que mais a rota exige", () => {
 });
 
 describe("a tela oferece o menor papel que marca na agenda", () => {
+  // O rótulo diz o poder inteiro do papel com AGIR no CRM: toda ferramenta que cobra
+  // `ai_operator` (agenda, retornos, apagar tarefa, Amigo, Feegow), em cada idioma.
   it.each([
-    ["pt-BR", "Tratar o token como operador (marcar e remarcar na agenda, sem o poder de gerente)"],
-    ["es", "Tratar el token como operador (agendar y reprogramar en la agenda, sin el poder de gerente)"],
+    [
+      "pt-BR",
+      "Tratar o token como operador: junto de AGIR no CRM, marca, remarca, confirma e cancela compromissos na agenda, registra se o cliente compareceu, agenda e cancela retornos, põe o cliente num fluxo de retorno, apaga tarefas e, se a clínica usa Amigo ou Feegow, marca consultas por lá e, no Amigo, cadastra e vincula o paciente (sem o poder de gerente)",
+    ],
+    [
+      "es",
+      "Tratar el token como operador: junto con ACTUAR en el CRM, agenda, reprograma, confirma y cancela citas en la agenda, registra si el cliente asistió, programa y cancela seguimientos, inscribe al cliente en un flujo de seguimiento, borra tareas y, si la clínica usa Amigo o Feegow, agenda consultas allí y, en Amigo, registra y vincula al paciente (sin el poder de gerente)",
+    ],
+    [
+      "en",
+      "Treat the token as an operator: together with ACT in the CRM, it books, reschedules, confirms and cancels appointments in the calendar, records whether the customer showed up, schedules and cancels follow-ups, enrolls the customer in a follow-up flow, deletes tasks and, if the clinic uses Amigo or Feegow, books appointments there and, in Amigo, registers and links the patient (without manager power)",
+    ],
+    [
+      "fr",
+      "Traiter le jeton comme un opérateur : avec AGIR dans le CRM, il prend, déplace, confirme et annule des rendez-vous dans l'agenda, indique si le client est venu, programme et annule des relances, inscrit le client dans un parcours de relance, supprime des tâches et, si la clinique utilise Amigo ou Feegow, y prend des rendez-vous et, dans Amigo, enregistre et associe le patient (sans le pouvoir de manager)",
+    ],
   ])("role:ai_operator aparece com rótulo em %s", (locale, rotulo) => {
     render(
       <IdiomaProvider locale={locale}>
