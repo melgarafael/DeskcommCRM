@@ -299,6 +299,8 @@ export interface SilenceSweepDb {
     contactIds: string[],
     cutoffIso: string,
   ): Promise<Set<string>>;
+  /** Dos `contactIds`, quem pagou uma cobrança DEPOIS da última mensagem. Opcional como os irmãos. */
+  loadContatosQuePagaram?(orgId: string, contactIds: string[]): Promise<Set<string>>;
   /**
    * Dos `contactIds`, os que JÁ têm um enrollment VIVO (qualquer fluxo da org —
    * o índice único `idx_followup_enrollments_one_live` é por organização e
@@ -341,6 +343,8 @@ export interface SilenceSweepSummary {
   skipped_sem_resposta_da_equipe: number;
   /** Silenciosos cuja última mensagem recebida é RESPOSTA a uma automática nossa (#3720). */
   skipped_resposta_a_automacao: number;
+  /** Silenciosos que pagaram uma cobrança depois da última mensagem: calaram porque resolveram. */
+  skipped_ja_pagou: number;
   /** Silenciosos que já bateram o teto de repetições deste fluxo. */
   skipped_teto_de_repeticoes: number;
   /**
@@ -377,6 +381,7 @@ export async function runSilenceSweep(deps: SilenceSweepDeps): Promise<SilenceSw
     skipped_human_owned: 0,
     skipped_sem_resposta_da_equipe: 0,
     skipped_resposta_a_automacao: 0,
+    skipped_ja_pagou: 0,
     skipped_teto_de_repeticoes: 0,
     skipped_sem_agente_no_canal: 0,
     pointers_failed: 0,
@@ -474,6 +479,7 @@ export async function runSilenceSweep(deps: SilenceSweepDeps): Promise<SilenceSw
       const soResponderamAAutomacao =
         (await db.loadContatosQueSoResponderamAAutomacao?.(pointer.organization_id, contactIds)) ??
         new Set<string>();
+      const pagaram = (await db.loadContatosQuePagaram?.(pointer.organization_id, contactIds)) ?? new Set<string>();
       // Teto de repetições: a pausa só ESPAÇA, e quem nunca responde segue
       // elegível para sempre. Falha FECHADA como a guarda de resposta — mapa
       // vazio aqui leria como "ninguém repetiu", que é o oposto do seguro.
@@ -505,6 +511,10 @@ export async function runSilenceSweep(deps: SilenceSweepDeps): Promise<SilenceSw
         // A mensagem dele existe porque a NOSSA existiu primeiro.
         if (soResponderamAAutomacao.has(contactId)) {
           summary.skipped_resposta_a_automacao++;
+          continue;
+        }
+        if (pagaram.has(contactId)) {
+          summary.skipped_ja_pagou++;
           continue;
         }
         if (teto > 0 && (repeticoes.get(contactId) ?? 0) >= teto) {
@@ -934,6 +944,27 @@ export function createSupabaseSilenceSweepDb(admin: SupabaseClient): SilenceSwee
         });
       }
       return contatosQueSoResponderamAAutomacao(admin, orgId, candidatos);
+    },
+
+    async loadContatosQuePagaram(orgId, contactIds) {
+      const pagaram = new Set<string>();
+      for (let i = 0; i < contactIds.length; i += LOTE_DE_CONTATOS) {
+        const lote = contactIds.slice(i, i + LOTE_DE_CONTATOS);
+        const falaram = lote.map((id) => ultimaMensagem.get(`${orgId}:${id}`)).filter((v): v is number => v !== undefined);
+        if (falaram.length === 0) continue;
+        const { data, error } = await admin
+          .from("pagamento_recebimentos")
+          .select("contact_id, pago_em")
+          .eq("organization_id", orgId)
+          .eq("status", "paga")
+          .in("contact_id", lote)
+          .gte("pago_em", new Date(Math.min(...falaram)).toISOString());
+        if (error) throw new Error(error.message);
+        for (const p of (data ?? []) as Array<{ contact_id: string; pago_em: string }>) {
+          if (Date.parse(p.pago_em) >= (ultimaMensagem.get(`${orgId}:${p.contact_id}`) ?? Infinity)) pagaram.add(p.contact_id);
+        }
+      }
+      return pagaram;
     },
 
     async loadContagemDeInscricoes(orgId, pointerId, contactIds) {

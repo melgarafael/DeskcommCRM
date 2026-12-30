@@ -5,6 +5,9 @@ vi.mock("@/lib/followup/enroll", () => ({
   enrollFollowupFlow: vi.fn(),
 }));
 
+const cobranca = vi.hoisted(() => ({ lida: null as { id: string; gateway_id: string | null } | null }));
+vi.mock("@/lib/pagamentos/cobranca", () => ({ lerCobranca: async () => cobranca.lida }));
+
 import { enrollFollowupFlow } from "@/lib/followup/enroll";
 import {
   EVENTO_SUBSTITUIDO_POR_REGRA,
@@ -40,6 +43,23 @@ function baseCtx(context: Record<string, unknown>): ActionCtx {
 describe("executeStartMessageFlow", () => {
   beforeEach(() => {
     enroll.mockReset();
+  });
+
+  it("⭐ a cobrança enviada amarra o fluxo a ela; o pagamento dela, não; sem conferência não começa", async () => {
+    enroll.mockResolvedValue({ ok: true, enrollment: { id: "e-1" } });
+    const com = (event_type: string): ActionCtx => {
+      const ctx = baseCtx({ contact: { id: "c-1" } });
+      return { ...ctx, event: { ...ctx.event, event_type, payload: { recebimento_id: "cob-1" } } };
+    };
+    cobranca.lida = { id: "cob-1", gateway_id: "conta-1" };
+    await executeStartMessageFlow(com("pagamento.link_enviado"), { flow_pointer_id: POINTER });
+    expect(enroll.mock.calls[0]![1]).toMatchObject({ recebimentoId: "cob-1" });
+    // Agradecimento depois do pagamento: amarrado, pararia antes da primeira mensagem.
+    await executeStartMessageFlow(com("pagamento.pago"), { flow_pointer_id: POINTER });
+    expect(enroll.mock.calls[1]![1]).not.toHaveProperty("recebimentoId");
+    cobranca.lida = { id: "cob-1", gateway_id: null };
+    expect(await executeStartMessageFlow(com("pagamento.link_enviado"), { flow_pointer_id: POINTER })).toMatchObject({ status: "skipped", detail: { reason: "cobranca_sem_conferencia" } });
+    expect(enroll).toHaveBeenCalledTimes(2);
   });
 
   it("skip: sem contato no contexto", async () => {

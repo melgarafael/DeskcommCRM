@@ -43,6 +43,10 @@ import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import { encerraDemanda } from "@/lib/leads/encerramento";
 import { formatCents } from "@/lib/money";
 
+import { lerCobranca, type Cobranca } from "./cobranca";
+import { avisoDoEvento } from "./aviso-a-equipe";
+import { avisarSobreCobranca } from "./avisos";
+import { registrarNaLinhaDoTempo } from "./efeitos";
 import { COLUNAS_DO_RECEBIMENTO, type Recebimento } from "./registrar";
 import { NOME_DO_PROVEDOR, ehProvedorDeRecebimento, type SituacaoDoRecebimento } from "./vocabulario";
 
@@ -64,7 +68,9 @@ export type ResultadoDaConfirmacao =
   | { ok: true; efeito: "pago"; recebimento: Recebimento; movido: VereditoDoMovimento }
   /** Já estava resolvido (ou outra entrega do mesmo evento chegou primeiro): NADA mudou. */
   | { ok: true; efeito: "duplicado"; status: SituacaoDoRecebimento }
-  /** O valor do aviso não é o registrado: NADA muda, e o humano confere. */
+  /** Chegou dinheiro, mas não o valor registrado: a conferir, e o negócio não fecha. */
+  | { ok: true; efeito: "a_conferir"; recebimento: Recebimento }
+  /** O aviso não diz quanto entrou: NADA muda. */
   | { ok: true; efeito: "valor_divergente" }
   /** Este pagamento do provedor já confirmou OUTRO recebimento da empresa: NADA muda. */
   | { ok: true; efeito: "id_ja_usado" }
@@ -115,22 +121,31 @@ export async function confirmarPagamento(
 
   // A conferência do valor pega DIVERGÊNCIA entre o link criado no provedor e o
   // valor registrado aqui (link de outro valor, dígito trocado): o recebimento
-  // não vira pago por um valor que ninguém registrou. Ela não segura quem tem a
-  // URL — o valor não é segredo. Aviso sem valor não marca.
-  if (entrada.valorAvisadoCents !== recebimento.valor_cents) {
-    logger.warn("[pagamentos.confirmar] valor do aviso diverge do registrado; nada marcado", {
+  // fica "a conferir", porque dinheiro chegou, e o negócio não fecha. Ela não
+  // segura quem tem a URL — o valor não é segredo. Aviso sem valor não marca.
+  const avisado = entrada.valorAvisadoCents;
+  if (avisado === null || avisado <= 0) {
+    logger.warn("[pagamentos.confirmar] aviso sem valor; nada marcado", {
       organization_id: recebimento.organization_id,
       recebimento_id: recebimento.id,
-      com_valor: entrada.valorAvisadoCents !== null,
     });
     return { ok: true, efeito: "valor_divergente" };
   }
+
+  const bate = avisado === recebimento.valor_cents;
 
   // ── O compare-and-set ─────────────────────────────────────────────────────
   const pagoEm = quando.toISOString();
   const { data: atualizadas, error: erroDoUpdate } = await admin
     .from("pagamento_recebimentos")
-    .update({ status: "paga", pago_em: pagoEm, external_id: entrada.idNoProvedor })
+    .update({
+      status: bate ? "paga" : "a_conferir",
+      pago_em: pagoEm,
+      external_id: entrada.idNoProvedor,
+      valor_pago_cents: avisado,
+      ...(bate ? {} : { conferir_motivo: avisado < recebimento.valor_cents ? "a_menor" : "a_maior" }),
+      prova: "aviso_sem_conferencia",
+    })
     .eq("id", recebimento.id)
     .eq("organization_id", recebimento.organization_id)
     .eq("status", "pendente")
@@ -156,11 +171,31 @@ export async function confirmarPagamento(
     return { ok: true, efeito: "duplicado", status: "paga" };
   }
 
+  if (!bate) {
+    const cobranca = await relerSemDerrubar(admin, recebimento);
+    if (cobranca) {
+      await registrarNaLinhaDoTempo(admin, cobranca, "charge_to_check", ATOR_DO_AVISO);
+      // Sem releitura no gateway, é só aviso à equipe: automação e follow-up não partem de um aviso sem prova.
+      await avisarSobreCobranca(admin, cobranca.organization_id, cobranca.id, avisoDoEvento("pagamento.a_conferir", cobranca));
+    }
+    return { ok: true, efeito: "a_conferir", recebimento: { ...recebimento, status: "a_conferir", pago_em: pagoEm, external_id: entrada.idNoProvedor } };
+  }
+
   const pago: Recebimento = { ...recebimento, status: "paga", pago_em: pagoEm, external_id: entrada.idNoProvedor };
   const movido = await moverParaGanho(admin, pago);
   await registrarNaTimeline(admin, pago, movido);
 
   return { ok: true, efeito: "pago", recebimento: pago, movido };
+}
+
+/** A linha inteira, para o que segue do pagamento. Ilegível não desfaz o que já foi marcado. */
+async function relerSemDerrubar(admin: SupabaseClient, r: Recebimento): Promise<Cobranca | null> {
+  try {
+    return await lerCobranca(admin, r.organization_id, r.id);
+  } catch (e) {
+    logger.warn("[pagamentos.confirmar] recebimento não relido", { recebimento_id: r.id, erro: e instanceof Error ? e.message : "desconhecido" });
+    return null;
+  }
 }
 
 /**
@@ -177,7 +212,10 @@ export async function confirmarPagamento(
  */
 const ATOR_DO_AVISO = { type: "webhook_source", id: "pagamentos" } as const;
 
-async function moverParaGanho(admin: SupabaseClient, recebimento: Recebimento): Promise<VereditoDoMovimento> {
+export async function moverParaGanho(
+  admin: SupabaseClient,
+  recebimento: Pick<Recebimento, "id" | "organization_id" | "lead_id">,
+): Promise<VereditoDoMovimento> {
   if (!recebimento.lead_id) return { moveu: false, motivo: "sem_negocio" };
 
   const { data: leadBruto, error: erroDoLead } = await admin

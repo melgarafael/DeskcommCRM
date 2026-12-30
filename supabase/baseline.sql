@@ -10595,6 +10595,11 @@ alter table public.agent_inbox_items
     -- que nunca sairia. Nasce com `ref_kind='conversation'` (destino clicável) e
     -- dedup por (kind, conversa). Entra NESTA lista (#159, bloco único).
     'followup_descartado',
+    -- (migration 9837) o pagamento do cliente final: pago, a conferir, em dobro,
+    -- devolvido, cancelado pelo sistema (ref_kind='pagamento_recebimento'); e a
+    -- conta de recebimento que parou ou foi trocada, para quem administra.
+    'pagamento_do_cliente',
+    'conta_de_recebimento',
     'other'
   ));
 
@@ -98090,7 +98095,7 @@ begin
    return query select (select l.contact_id from public.crm_leads l where l.organization_id=p_org and l.id=p_entity_id),true;
  elsif p_event_type in ('lead.won','lead.lost') and p_entity_kind in ('crm_lead','lead') then
    return query select (select l.contact_id from public.crm_leads l where l.organization_id=p_org and l.id=p_entity_id),true;
- elsif p_event_type in ('contact.tag_added','contact.birthday','contact.phone_added','satisfaction.rated') and p_entity_kind='contact' then
+ elsif p_event_type in ('contact.tag_added','contact.birthday','contact.phone_added','satisfaction.rated','pagamento.pago','pagamento.a_conferir','pagamento.cancelado','pagamento.link_enviado','pagamento.expirado','pagamento.estornado') and p_entity_kind='contact' then
    return query select (select c.id from public.contacts c where c.organization_id=p_org and c.id=p_entity_id),true;
  elsif p_event_type in ('appointment.created','appointment.confirmed','appointment.rescheduled','appointment.cancelled','appointment.completed','appointment.no_show') and p_entity_kind='calendar_appointment' then
    return query select (select a.contact_id from public.calendar_appointments a where a.organization_id=p_org and a.id=p_entity_id),true;
@@ -98150,7 +98155,11 @@ begin
   -- aniversário (0551): quem o emite é o servidor, na mesma transação que
   -- gravou a nota, e o tipo dispara automação que manda mensagem ao cliente —
   -- então ele não é um pedido que a sessão faz.
+  -- `pagamento.*` entra pela 9837: quem o emite é o servidor, depois de ler a
+  -- cobrança no gateway — forjado por login, seria "pago" sem dinheiro.
   if auth.uid() is not null and p_event_type in (
+    'pagamento.pago','pagamento.a_conferir','pagamento.cancelado',
+    'pagamento.link_enviado','pagamento.expirado','pagamento.estornado',
     'message.received','appointment.outcome_confirmed',
     'ai.case_opened','ai.case_closed','ai.case_updated','contact.birthday','contact.phone_added',
     'lead.date_field_due','lead.stage_stale','lead.score_band_changed','conversation.autonomous_turn_revoked',
@@ -102233,6 +102242,27 @@ comment on function public.fn_agent_tool_usage_por_termo(uuid, uuid, timestamptz
   'Uso das capacidades (tools MCP) de um agente agrupado POR TERMO declarado pela tool (metadata.termo): total, falhas e a última vez. Mesmo elo com o agente de fn_agent_tool_usage.';
 
 notify pgrst, 'reload schema';
+
+-- ---- LGPD da cobrança do cliente final: a função (migration 9837) ----
+-- Os gatilhos que a chamam ficam no bloco da 9837, depois das colunas.
+create or replace function public.fn_recebimentos_do_contato_redigidos()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if tg_op = 'DELETE' or (new.is_anonymized and not coalesce(old.is_anonymized, false)) then
+    update public.pagamento_recebimentos
+       set descricao = null, link_url = null, pix_copia_e_cola = null, updated_at = now()
+     where organization_id = old.organization_id
+       and contact_id = old.id;
+  end if;
+  if tg_op = 'DELETE' then return old; end if;
+  return null;
+end;
+$$;
+revoke execute on function public.fn_recebimentos_do_contato_redigidos() from public, anon, authenticated;
 
 -- ---- módulo opcional Trabalhadores (migration 9842) ----
 -- Espelho de supabase/migrations/20261229170000_9842_trabalhadores_base.sql.
@@ -109902,12 +109932,16 @@ begin
   end if;
 end $$;
 
-alter table public.pagamento_recebimentos
-  drop constraint if exists pagamento_recebimentos_status_check;
-alter table public.pagamento_recebimentos
-  add constraint pagamento_recebimentos_status_check check (
-    status = any (array['pendente', 'paga', 'expirada', 'cancelada', 'estornada']::text[])
-  );
+do $situacoes_do_recebimento$
+begin
+  alter table public.pagamento_recebimentos
+    drop constraint if exists pagamento_recebimentos_status_check;
+  alter table public.pagamento_recebimentos
+    add constraint pagamento_recebimentos_status_check check (
+      status = any (array['pendente', 'paga', 'expirada', 'cancelada', 'estornada', 'criando', 'a_conferir', 'sugerida']::text[])
+    );
+end
+$situacoes_do_recebimento$;
 
 alter table public.pagamento_recebimentos
   drop constraint if exists pagamento_recebimentos_valor_check;
@@ -109916,12 +109950,18 @@ alter table public.pagamento_recebimentos
 
 -- `paga` sem data é registro que não sabe dizer QUANDO pagou; data em
 -- recebimento que não está pago é mentira guardada.
-alter table public.pagamento_recebimentos
-  drop constraint if exists pagamento_recebimentos_pago_datado_check;
-alter table public.pagamento_recebimentos
-  add constraint pagamento_recebimentos_pago_datado_check check (
-    (status = 'paga') = (pago_em is not null)
-  );
+do $recebimento_datado$
+begin
+  alter table public.pagamento_recebimentos
+    drop constraint if exists pagamento_recebimentos_pago_datado_check;
+  -- `pago_em` acompanha todo estado em que houve dinheiro. `estornada` fica
+  -- livre: ninguém a escreve ainda.
+  alter table public.pagamento_recebimentos
+    add constraint pagamento_recebimentos_pago_datado_check check (
+      status = 'estornada' or (status in ('paga', 'a_conferir')) = (pago_em is not null)
+    );
+end
+$recebimento_datado$;
 
 -- `paga` sem o id do provedor é pagamento que ninguém consegue conferir no extrato.
 alter table public.pagamento_recebimentos
@@ -110571,6 +110611,385 @@ begin
       check (cardinality(escopos) >= 1 and escopos <@ array['mcp:read', 'mcp:write', 'contacts:write', 'conversations:write']::text[]);
   end if;
 end $x$;
+
+notify pgrst, 'reload schema';
+
+-- ---- conta de recebimento do pagamento na conversa — Entrega 1 (migration 9779, #4093/#4241) ----
+-- Espelho idempotente de
+-- `supabase/migrations/20261220140000_9779_conta_de_recebimento_entrega1.sql`.
+-- Não cria função e não devolve `anon`: a tabela nasce fechada para a anon key.
+--
+-- 9779 — conta de recebimento, primeira fatia da Entrega 1 (#4093/#4241).
+--
+-- ═══ A DOR ═══
+--
+-- O desenho de pagamentos na conversa (PR #6482, seções 8.1, 8.2 e 13.1) troca
+-- o contrato do gateway por organização. O #4058/#4093 tinha uma linha por
+-- organização (PK em `organization_id`) e `provider` fechado em
+-- `stripe`/`asaas`; o contrato novo pede `id` próprio, no máximo UMA conta
+-- ATIVA por empresa (a anterior não é apagada), uma conta que criou cada
+-- cobrança, identidade da conta lida no gateway e prontidão. Esta migration
+-- cria só o contrato de BANCO — nada que fale com o gateway, nenhuma rota,
+-- nenhuma tela.
+--
+-- ═══ O QUE FICA NO BANCO ═══
+--
+--   id                       identidade própria da conexão;
+--   organization_id          o tenant; apagar a empresa leva as contas dela;
+--   (organization_id, id)    único: a próxima fatia amarra `gateway_id` por FK
+--                            composta `(organization_id, gateway_id)`;
+--   provider                 SÓ A FORMA (`^[a-z][a-z0-9_]{2,31}$`). O
+--                            vocabulário é do registro de adaptadores no TS;
+--                            na Entrega 1 só `asaas`; Stripe fora;
+--   mode                     `teste` | `producao`, derivado da chave ao salvar;
+--   api_key_*                credencial do provedor (ciphertext/iv/tag/last4);
+--   webhook_id               id do aviso devolvido pelo gateway;
+--   webhook_locator          localizador da conta no aviso (query da rota
+--                            §8.4), próprio da conexão, NÃO é segredo e é
+--                            único no banco inteiro (índice único);
+--   webhook_secret_*         segredo do aviso, OPCIONAL: as quatro colunas
+--                            andam juntas (CHECK), nulas permitidas;
+--   account_id/account_name  identidade da conta LIDA no gateway, nunca digitada;
+--   prontidao/prontidao_em   retrato item a item e a hora da conferência;
+--   is_active                desligar sem apagar: a credencial é história de
+--                            cobrança e a cobrança já emitida aponta para ela.
+--
+-- ═══ UMA CONTA ATIVA POR EMPRESA ═══
+--
+-- O índice único PARCIAL em `(organization_id) where is_active` é a regra: duas
+-- contas ativas na mesma empresa colidem; desativar a primeira libera a vaga e
+-- a segunda entra. A anterior continua na tabela (inativa), porque cobranças
+-- antigas ainda precisam ser conferidas com a credencial DELA.
+--
+-- ═══ A CIFRA É A DO REPO ═══
+--
+-- AES-256-GCM de `lib/crypto/aes_gcm.ts` (`AI_CRED_AES_KEY`), o mesmo envelope
+-- de `voip_trunk_settings` e `external_db_connections`: três colunas bytea por
+-- segredo e `last4` em claro para a tela identificar a chave sem recebê-la.
+--
+-- ═══ A SESSÃO NÃO LÊ NEM ESCREVE SEGREDO ═══
+--
+-- Toda escrita é de rota do servidor (`service_role`). `authenticated` recebe
+-- SELECT por COLUNA só das colunas sem segredo (molde da 0150), o que mantém a
+-- view `organization_payment_gateways_safe` (`security_invoker = true`)
+-- funcionando para o membro da empresa sem abrir as colunas cifradas. `anon`
+-- não recebe nada. Sem policy de escrita para `authenticated`.
+--
+-- Idempotente: `create table if not exists`, `create ... if not exists`,
+-- `drop view/policy/trigger if exists` antes de cada `create`, e `comment on`
+-- dentro de guarda `to_regclass`.
+
+create table if not exists public.organization_payment_gateways (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+
+  -- Localizador da conta na query da rota de aviso (§8.4). É próprio da
+  -- conexão, NÃO é segredo, e identifica a conta: único no banco inteiro.
+  webhook_locator text not null default replace(gen_random_uuid()::text, '-', ''),
+
+  -- Provedor: texto sem CHECK fechado de vocabulário. A FORMA é o que o banco
+  -- confere; o registro de adaptadores do TypeScript é quem diz quais existem.
+  provider text not null,
+  mode text not null,
+
+  -- AES-256-GCM (`lib/crypto/aes_gcm.ts`): nunca há coluna em claro além do last4.
+  api_key_encrypted bytea not null,
+  api_key_iv bytea not null,
+  api_key_tag bytea not null,
+  api_key_last4 text not null,
+
+  -- Aviso registrado por API no gateway. O segredo é OPCIONAL, mas as quatro
+  -- colunas andam juntas ou não existem (CHECK). O id do aviso vem do gateway.
+  webhook_id text,
+  webhook_secret_encrypted bytea,
+  webhook_secret_iv bytea,
+  webhook_secret_tag bytea,
+  webhook_secret_last4 text,
+
+  -- Identidade da conta LIDA no gateway (não digitada).
+  account_id text,
+  account_name text,
+
+  -- Retrato de prontidão item a item e a hora da conferência.
+  prontidao jsonb,
+  prontidao_em timestamptz,
+
+  -- Desligar sem apagar: a empresa para de cobrar e a credencial continua na
+  -- linha, porque a cobrança já emitida aponta para ela.
+  is_active boolean not null default true,
+
+  created_by uuid references auth.users(id) on delete set null,
+  updated_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+
+  -- Próxima fatia: `pagamento_recebimentos.gateway_id` com FK composta
+  -- `(organization_id, gateway_id)` — uma cobrança não aponta para a conta de
+  -- outra empresa nem por erro de código.
+  unique (organization_id, id),
+
+  constraint organization_payment_gateways_provider_forma
+    check (provider ~ '^[a-z][a-z0-9_]{2,31}$'),
+  constraint organization_payment_gateways_mode_conhecido
+    check (mode = any (array['teste', 'producao']::text[])),
+  constraint organization_payment_gateways_segredo_coerente
+    check (
+      (webhook_secret_encrypted is null
+        and webhook_secret_iv is null
+        and webhook_secret_tag is null
+        and webhook_secret_last4 is null)
+      or (webhook_secret_encrypted is not null
+        and webhook_secret_iv is not null
+        and webhook_secret_tag is not null
+        and webhook_secret_last4 is not null)
+    )
+);
+
+-- ⚠️ ESTE ÍNDICE É PARTE DO CONTRATO — não é otimização: é a regra de UMA
+-- conta ativa por empresa. Parcial em `is_active`, então uma conta inativa não
+-- ocupa a vaga e a anterior pode conviver com a nova.
+create unique index if not exists organization_payment_gateways_uma_ativa_por_empresa
+  on public.organization_payment_gateways (organization_id)
+  where is_active;
+
+-- O localizador identifica a conta no aviso (§8.4): único no banco inteiro,
+-- não só por empresa, para um aviso não achar duas contas.
+create unique index if not exists organization_payment_gateways_webhook_locator_idx
+  on public.organization_payment_gateways (webhook_locator);
+
+-- Índice para listar as contas de uma empresa por data de criação.
+create index if not exists organization_payment_gateways_org_idx
+  on public.organization_payment_gateways (organization_id, created_at desc);
+
+-- `comment on` em tabela ausente é ERRO, não aviso: tudo vai dentro da guarda.
+do $conta_de_recebimento_comentarios$
+begin
+  if to_regclass('public.organization_payment_gateways') is not null then
+    comment on table public.organization_payment_gateways is
+      'Conta de recebimento PRÓPRIA da organização (Entrega 1 de pagamentos na conversa, #4093/#4241, desenho #6482 §8.2): no máximo UMA ativa por empresa, a anterior não é apagada. Credencial e segredo de aviso são cifrados com AES-256-GCM (AI_CRED_AES_KEY) e nunca saem do servidor; a tela lê organization_payment_gateways_safe.';
+    comment on column public.organization_payment_gateways.provider is
+      'Provedor da conta: o banco confere só a FORMA (^[a-z][a-z0-9_]{2,31}$). O vocabulário mora no registro de adaptadores do TypeScript; na Entrega 1 só asaas, Stripe fora.';
+    comment on column public.organization_payment_gateways.mode is
+      'teste | producao, DERIVADO do prefixo da chave ao salvar — campo digitado deixaria gravar producao com chave de teste.';
+    comment on column public.organization_payment_gateways.api_key_last4 is
+      'Últimos 4 caracteres da credencial, em claro, para a tela identificar qual chave está configurada sem receber a chave.';
+    comment on column public.organization_payment_gateways.webhook_id is
+      'Id do aviso devolvido pelo gateway ao registrar o aviso por API.';
+    comment on column public.organization_payment_gateways.webhook_locator is
+      'Localizador da conta na query da rota de aviso (§8.4): próprio da conexão, NÃO é segredo, e único no banco inteiro (índice único).';
+    comment on column public.organization_payment_gateways.webhook_secret_last4 is
+      'Últimos 4 caracteres do segredo do aviso, em claro. As quatro colunas do segredo andam juntas ou são todas nulas.';
+    comment on column public.organization_payment_gateways.account_id is
+      'Identificador da conta LIDO no gateway (não digitado). No Asaas é o id de GET /v3/myAccount/status/.';
+    comment on column public.organization_payment_gateways.account_name is
+      'Nome da conta LIDO no gateway (não digitado), para a tela mostrar "Conectado a: <nome>".';
+    comment on column public.organization_payment_gateways.prontidao is
+      'Retrato de prontidão item a item (chave válida, conta aprovada, chave Pix, aviso registrado, endereço público, limite diário).';
+    comment on column public.organization_payment_gateways.is_active is
+      'Desligar sem apagar: a organização para de cobrar e a credencial continua na linha, porque cobrança já emitida aponta para ela. No máximo uma ativa por empresa (índice único parcial).';
+    comment on index public.organization_payment_gateways_uma_ativa_por_empresa is
+      'No máximo UMA conta ativa por empresa (#4093/#4241): a anterior fica inativa, nunca é apagada, porque cobrança emitida aponta para ela.';
+    comment on index public.organization_payment_gateways_webhook_locator_idx is
+      'O localizador identifica a conta no aviso (§8.4) e precisa ser único no banco inteiro, não só por empresa.';
+  end if;
+end
+$conta_de_recebimento_comentarios$;
+
+drop trigger if exists trg_organization_payment_gateways_updated_at on public.organization_payment_gateways;
+create trigger trg_organization_payment_gateways_updated_at
+  before update on public.organization_payment_gateways
+  for each row execute function public.fn_set_updated_at();
+
+alter table public.organization_payment_gateways enable row level security;
+
+-- Leitura: quem enxerga a organização. SEM policy de escrita para a sessão: a
+-- escrita é de rota do servidor (`service_role`).
+drop policy if exists tenant_isolation_organization_payment_gateways_select on public.organization_payment_gateways;
+create policy tenant_isolation_organization_payment_gateways_select on public.organization_payment_gateways
+  for select to authenticated
+  using (organization_id in (select public.fn_user_org_ids()));
+
+-- Garante que a policy de escrita do contrato antigo (se um banco a tiver) não
+-- sobreviva à atualização.
+drop policy if exists tenant_isolation_organization_payment_gateways_write on public.organization_payment_gateways;
+
+-- ⚠️ PRIVILÉGIO EXPLÍCITO. O default ACL do baseline concede ALL ao `anon` e ao
+-- `authenticated` em toda tabela nova; aqui os dois saem e só a sessão recebe
+-- SELECT POR COLUNA das colunas SEM segredo (molde 0150). A view
+-- `organization_payment_gateways_safe` é `security_invoker = true` e continua
+-- legível porque usa só estas colunas.
+revoke all on public.organization_payment_gateways from anon;
+revoke all on public.organization_payment_gateways from authenticated;
+grant select (
+  id, organization_id, webhook_locator, provider, mode, api_key_last4,
+  webhook_id, webhook_secret_last4,
+  account_id, account_name, prontidao, prontidao_em,
+  is_active, created_by, updated_by, created_at, updated_at
+) on public.organization_payment_gateways to authenticated;
+grant all on public.organization_payment_gateways to service_role;
+
+-- View segura: NUNCA expõe as seis colunas cifradas. security_invoker = true
+-- para a RLS da tabela base valer através dela.
+drop view if exists public.organization_payment_gateways_safe;
+create view public.organization_payment_gateways_safe
+  with (security_invoker = true)
+  as
+  select id, organization_id, webhook_locator, provider, mode, api_key_last4,
+         webhook_id, webhook_secret_last4,
+         account_id, account_name, prontidao, prontidao_em,
+         is_active, created_by, updated_by, created_at, updated_at
+  from public.organization_payment_gateways;
+
+revoke all on public.organization_payment_gateways_safe from anon;
+grant select on public.organization_payment_gateways_safe to authenticated;
+grant all on public.organization_payment_gateways_safe to service_role;
+
+-- Travas de suporte (migration 0274): tabela criada DEPOIS do fim do baseline
+-- precisa chamar a função no fim do bloco. Como `authenticated` não tem
+-- insert/update/delete, a varredura mantém ZERO policies de escrita.
+do $f$ begin perform public.fn_aplicar_travas_de_suporte(); end $f$;
+
+notify pgrst, 'reload schema';
+
+-- ---- cobrança do cliente final na conversa (migration 9837, ADR-0009) ----
+-- Espelho de `supabase/migrations/20261229162655_9837_cobranca_na_conversa.sql`.
+--
+-- A sessão segue só lendo (invariante da 9312). O vocabulário tem par no
+-- TypeScript em `lib/pagamentos/vocabulario.ts`.
+
+alter table public.pagamento_recebimentos
+  add column if not exists contact_id uuid,
+  add column if not exists gateway_id uuid,
+  add column if not exists descricao text,
+  add column if not exists instrumento text,
+  add column if not exists referencia text,
+  add column if not exists vence_em date,
+  add column if not exists link_url text,
+  add column if not exists pix_copia_e_cola text,
+  add column if not exists provedor_ref text,
+  add column if not exists origem text not null default 'pessoa',
+  add column if not exists criado_por_user_id uuid,
+  add column if not exists chave_de_idempotencia text,
+  add column if not exists ao_pagar text not null default 'ganhar_negocio',
+  add column if not exists valor_pago_cents bigint,
+  add column if not exists prova text,
+  add column if not exists conferir_motivo text,
+  add column if not exists enviado_em timestamptz,
+  add column if not exists conferida_em timestamptz,
+  add column if not exists cancelada_por_user_id uuid,
+  add column if not exists cancelada_em timestamptz;
+
+-- (os CHECKs de `status` e de `pago_em` moram no bloco de origem, 9312)
+
+-- A hora do último aviso autêntico: é a prova de que o aviso cadastrado à mão funciona.
+alter table public.organization_payment_gateways
+  add column if not exists ultimo_aviso_em timestamptz;
+
+do $formas_da_cobranca$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'pagamento_recebimentos_contato_fk') then
+    alter table public.pagamento_recebimentos add constraint pagamento_recebimentos_contato_fk
+      foreign key (contact_id) references public.contacts(id) on delete set null;
+  end if;
+  -- Composta: a cobrança não aponta para a conta de outra empresa nem por erro.
+  if not exists (select 1 from pg_constraint where conname = 'pagamento_recebimentos_conta_fk') then
+    alter table public.pagamento_recebimentos add constraint pagamento_recebimentos_conta_fk
+      foreign key (organization_id, gateway_id)
+      references public.organization_payment_gateways(organization_id, id) on delete set null (gateway_id);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'pagamento_recebimentos_criador_fk') then
+    alter table public.pagamento_recebimentos add constraint pagamento_recebimentos_criador_fk
+      foreign key (criado_por_user_id) references auth.users(id) on delete set null;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'pagamento_recebimentos_cancelador_fk') then
+    alter table public.pagamento_recebimentos add constraint pagamento_recebimentos_cancelador_fk
+      foreign key (cancelada_por_user_id) references auth.users(id) on delete set null;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'pagamento_recebimentos_origem_check') then
+    alter table public.pagamento_recebimentos add constraint pagamento_recebimentos_origem_check
+      check (origem = any (array['pessoa', 'ia']::text[]));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'pagamento_recebimentos_ao_pagar_check') then
+    alter table public.pagamento_recebimentos add constraint pagamento_recebimentos_ao_pagar_check
+      check (ao_pagar = any (array['ganhar_negocio', 'so_registrar']::text[]));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'pagamento_recebimentos_prova_check') then
+    alter table public.pagamento_recebimentos add constraint pagamento_recebimentos_prova_check
+      check (prova = any (array['conferido_no_gateway', 'aviso_sem_conferencia', 'baixa_manual']::text[]));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'pagamento_recebimentos_conferir_motivo_check') then
+    alter table public.pagamento_recebimentos add constraint pagamento_recebimentos_conferir_motivo_check
+      check (conferir_motivo = any (array['a_menor', 'a_maior', 'fora_do_prazo', 'em_dobro']::text[]));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'pagamento_recebimentos_textos_check') then
+    alter table public.pagamento_recebimentos add constraint pagamento_recebimentos_textos_check
+      check (
+        (descricao is null or char_length(descricao) <= 200)
+        and (referencia is null or referencia ~ '^[A-Za-z0-9]{1,25}$')
+        and (link_url is null or link_url ~ '^https?://')
+        and (valor_pago_cents is null or valor_pago_cents >= 0)
+      );
+  end if;
+end
+$formas_da_cobranca$;
+
+create unique index if not exists pagamento_recebimentos_idempotencia_uniq
+  on public.pagamento_recebimentos (organization_id, chave_de_idempotencia)
+  where chave_de_idempotencia is not null;
+create unique index if not exists pagamento_recebimentos_referencia_uniq
+  on public.pagamento_recebimentos (organization_id, referencia)
+  where referencia is not null;
+create unique index if not exists pagamento_recebimentos_provedor_ref_uniq
+  on public.pagamento_recebimentos (gateway_id, provedor_ref)
+  where provedor_ref is not null;
+create index if not exists pagamento_recebimentos_contato_idx
+  on public.pagamento_recebimentos (organization_id, contact_id, created_at desc);
+create index if not exists pagamento_recebimentos_a_reler_idx
+  on public.pagamento_recebimentos (gateway_id, conferida_em nulls first)
+  where gateway_id is not null and status in ('criando', 'pendente', 'a_conferir', 'cancelada');
+
+-- As linhas de antes: o contato vem da conversa que ainda existe, e o "pago" de
+-- então foi o aviso, sem leitura no gateway.
+update public.pagamento_recebimentos r
+   set contact_id = c.contact_id
+  from public.conversations c
+  join public.contacts k on k.id = c.contact_id and not k.is_anonymized
+ where r.contact_id is null and c.id = r.conversation_id and c.organization_id = r.organization_id;
+update public.pagamento_recebimentos
+   set prova = 'aviso_sem_conferencia'
+ where status = 'paga' and prova is null and gateway_id is null;
+
+do $comentarios_da_cobranca$
+begin
+  if to_regclass('public.pagamento_recebimentos') is not null then
+    comment on table public.pagamento_recebimentos is
+      'A cobrança do CLIENTE FINAL na conversa (ADR-0009). `gateway_id` nulo = modo manual (o aviso prova a origem com o segredo deste recebimento); preenchido = criada na conta da empresa e conferida lá. Só o servidor escreve. Guarda descrição, link e código, redigidos ao anonimizar ou apagar o contato; NUNCA CPF, e-mail, nome ou telefone do pagador.';
+    comment on column public.pagamento_recebimentos.status is
+      'criando → pendente → paga | a_conferir | cancelada | expirada | estornada. Toda transição é compare-and-set: só quem vence a escrita dispara efeito. a_conferir = o dinheiro chegou e não bate (ver conferir_motivo).';
+    comment on column public.pagamento_recebimentos.provedor_ref is
+      'Id do que o CRM CRIOU no gateway. external_id segue sendo o pagamento que confirmou.';
+    comment on column public.pagamento_recebimentos.referencia is
+      'Código curto do CRM, enviado ao gateway como referência externa: é por ele que uma criação sem resposta é reencontrada.';
+    comment on column public.pagamento_recebimentos.prova is
+      'conferido_no_gateway (releitura com a credencial da conta) | aviso_sem_conferencia (modo manual) | baixa_manual.';
+  end if;
+end
+$comentarios_da_cobranca$;
+
+-- ─── LGPD: anonimizar E apagar o contato redigem do mesmo jeito ─────────────
+-- Descrição, link e código saem. Valor, datas e ids do gateway ficam: sem eles a
+-- cobrança ainda aberta não poderia mais ser conferida.
+-- (a função `fn_recebimentos_do_contato_redigidos` está antes da VARREDURA anon)
+
+drop trigger if exists trg_recebimentos_do_contato_anonimizado on public.contacts;
+create trigger trg_recebimentos_do_contato_anonimizado
+  after update of is_anonymized on public.contacts
+  for each row execute function public.fn_recebimentos_do_contato_redigidos();
+-- BEFORE: depois do DELETE a FK já soltou o contato e ninguém acharia as linhas.
+drop trigger if exists trg_recebimentos_do_contato_apagado on public.contacts;
+create trigger trg_recebimentos_do_contato_apagado
+  before delete on public.contacts
+  for each row execute function public.fn_recebimentos_do_contato_redigidos();
 
 notify pgrst, 'reload schema';
 
@@ -111693,5 +112112,133 @@ alter table public.calendar_event_types
 
 comment on column public.calendar_event_types.reminder_email_enabled is
   'true = quando o lembrete não pode sair por mensagem (sem canal que envie, ou contato sem telefone), o cron agenda-reminder o manda ao e-mail do contato, com o mesmo texto. Desligado de fábrica (migration 9800).';
+
+notify pgrst, 'reload schema';
+
+-- ---- o depois da cobrança na conversa (migration 9838, ADR-0009 Entrega 2) ----
+
+alter table public.pagamento_recebimentos
+  add column if not exists valida_ate date,
+  add column if not exists valor_devolvido_cents bigint,
+  add column if not exists baixa_motivo text,
+  add column if not exists baixado_por_user_id uuid;
+
+do $depois_da_cobranca$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'pagamento_recebimentos_baixador_fk') then
+    alter table public.pagamento_recebimentos add constraint pagamento_recebimentos_baixador_fk
+      foreign key (baixado_por_user_id) references auth.users(id) on delete set null;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'pagamento_recebimentos_baixa_motivo_check') then
+    alter table public.pagamento_recebimentos add constraint pagamento_recebimentos_baixa_motivo_check
+      check (baixa_motivo = any (array['recebido_por_fora', 'conferido_na_conta', 'combinado_com_cliente']::text[]));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'pagamento_recebimentos_devolvido_check') then
+    alter table public.pagamento_recebimentos add constraint pagamento_recebimentos_devolvido_check
+      check (valor_devolvido_cents is null or valor_devolvido_cents >= 0);
+  end if;
+end
+$depois_da_cobranca$;
+
+create index if not exists pagamento_recebimentos_vencidas_idx
+  on public.pagamento_recebimentos (gateway_id, conferida_em nulls first)
+  where gateway_id is not null and status = 'expirada';
+
+comment on column public.pagamento_recebimentos.valida_ate is
+  'Último dia em que a cobrança aceita pagamento, no fuso da empresa. Nulo = não vence sozinha. `expirada` só depois de apagada no gateway.';
+comment on column public.pagamento_recebimentos.baixa_motivo is
+  'Por que uma pessoa deu a cobrança como paga à mão (prova = baixa_manual). Código fechado: texto livre guardaria dado do cliente.';
+
+notify pgrst, 'reload schema';
+
+-- ---- a IA cobra na conversa (migration 9839, ADR-0009 Entrega 4) ----
+-- O valor `sugerida` está no CHECK do bloco de origem da tabela, acima.
+
+alter table public.pagamento_recebimentos
+  add column if not exists criado_por_agente_id uuid,
+  add column if not exists proposta_id uuid;
+
+alter table public.ai_agents
+  add column if not exists cobranca_freada_em timestamptz,
+  add column if not exists cobranca_religada_em timestamptz;
+
+do $a_ia_cobra$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'pagamento_recebimentos_agente_fk') then
+    alter table public.pagamento_recebimentos add constraint pagamento_recebimentos_agente_fk
+      foreign key (criado_por_agente_id) references public.ai_agents(id) on delete set null;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'pagamento_recebimentos_proposta_fk') then
+    alter table public.pagamento_recebimentos add constraint pagamento_recebimentos_proposta_fk
+      foreign key (proposta_id) references public.crm_proposals(id) on delete set null;
+  end if;
+end
+$a_ia_cobra$;
+
+create index if not exists pagamento_recebimentos_do_agente_idx
+  on public.pagamento_recebimentos (criado_por_agente_id, cancelada_em)
+  where criado_por_agente_id is not null;
+create index if not exists pagamento_recebimentos_da_proposta_idx
+  on public.pagamento_recebimentos (proposta_id)
+  where proposta_id is not null;
+-- Duas conversas do mesmo cliente ao mesmo tempo não criam duas cobranças da mesma proposta.
+create unique index if not exists pagamento_recebimentos_proposta_aberta_uniq
+  on public.pagamento_recebimentos (proposta_id)
+  where proposta_id is not null and status in ('criando', 'pendente');
+create index if not exists pagamento_recebimentos_sugeridas_idx
+  on public.pagamento_recebimentos (created_at)
+  where status = 'sugerida';
+
+comment on column public.pagamento_recebimentos.criado_por_agente_id is
+  'O agente de IA que pediu a cobrança. Com criado_por_user_id nulo, ela saiu sozinha: é a que conta para o freio.';
+comment on column public.pagamento_recebimentos.proposta_id is
+  'A proposta aceita cujo total esta cobrança cobra. Impede cobrar de novo o que já foi pago.';
+comment on column public.ai_agents.cobranca_freada_em is
+  'Desde quando este agente só sugere cobranças, porque a equipe cancelou várias dele. Nulo = cobra normalmente.';
+comment on column public.ai_agents.cobranca_religada_em is
+  'Quando um administrador deixou o agente voltar a cobrar. Só cancelamentos depois disto contam para o freio.';
+
+notify pgrst, 'reload schema';
+
+-- ---- lembrete e follow-up da cobrança (migration 9841, ADR-0009 Entrega 6) ----
+-- O lembrete é da cobrança: um carimbo por aviso, gravado ANTES do envio. A rodada
+-- que cair no meio perde um lembrete; nunca manda dois.
+alter table public.pagamento_recebimentos
+  add column if not exists lembrete_vespera_em timestamptz,
+  add column if not exists lembrete_dia_em timestamptz;
+
+-- De qual cobrança a inscrição nasceu: o pago de uma não encerra o fluxo de outra.
+alter table public.followup_enrollments
+  add column if not exists recebimento_id uuid;
+
+do $follow_up_da_cobranca$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'followup_enrollments_recebimento_fk') then
+    alter table public.followup_enrollments add constraint followup_enrollments_recebimento_fk
+      foreign key (recebimento_id) references public.pagamento_recebimentos(id) on delete set null;
+  end if;
+end
+$follow_up_da_cobranca$;
+
+create index if not exists followup_enrollments_do_recebimento_idx
+  on public.followup_enrollments (recebimento_id)
+  where recebimento_id is not null;
+create index if not exists pagamento_recebimentos_a_lembrar_idx
+  on public.pagamento_recebimentos (gateway_id, vence_em)
+  where gateway_id is not null and status = 'pendente';
+create index if not exists pagamento_recebimentos_enviadas_idx
+  on public.pagamento_recebimentos (organization_id, enviado_em desc)
+  where enviado_em is not null;
+
+do $comentarios_do_lembrete$
+begin
+  comment on column public.pagamento_recebimentos.lembrete_vespera_em is
+    'Quando o lembrete da véspera do vencimento foi reservado para envio. Nulo = não saiu.';
+  comment on column public.pagamento_recebimentos.lembrete_dia_em is
+    'Quando o lembrete do dia do vencimento foi reservado para envio. Nulo = não saiu.';
+  comment on column public.followup_enrollments.recebimento_id is
+    'A cobrança que abriu esta inscrição (gatilho "cobrança enviada"). Paga, cancelada ou vencida, ela encerra só esta.';
+end
+$comentarios_do_lembrete$;
 
 notify pgrst, 'reload schema';
