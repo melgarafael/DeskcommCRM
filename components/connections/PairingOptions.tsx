@@ -8,6 +8,7 @@ import { ApiError } from "@/lib/api/types";
 import { useT } from "@/hooks/i18n/useT";
 import { useTelefoneExemplo } from "@/hooks/contacts/useTelefoneExemplo";
 import type { AceiteDoRiscoNoQrNaTela } from "@/lib/instalacao/aceite-do-risco-no-qr";
+import { guardarCodigo, lerCodigo } from "./codigo-em-uso";
 
 /**
  * Both entry points share the form; the parent keeps polling for WORKING.
@@ -25,12 +26,17 @@ export function PairingOptions({
   sessionId,
   qr,
   telefoneExemplo,
+  telefoneInicial = "",
+  aoDigitarTelefone,
   aceiteDoRiscoNoQr,
   onCancelar,
 }: {
   sessionId: string;
   qr: ReactNode;
   telefoneExemplo?: string;
+  /** O telefone da tentativa anterior: o código vence, e a pessoa não o reescreve. */
+  telefoneInicial?: string;
+  aoDigitarTelefone?: (telefone: string) => void;
   aceiteDoRiscoNoQr?: AceiteDoRiscoNoQrNaTela;
   onCancelar?: () => void;
 }) {
@@ -38,8 +44,8 @@ export function PairingOptions({
   const exemploDoPais = useTelefoneExemplo();
   const id = useId();
   const aceiteId = useId();
-  const [mode, setMode] = useState<"qr" | "code">("qr");
-  const [phone, setPhone] = useState("");
+  const [mode, setMode] = useState<"qr" | "code">(telefoneInicial ? "code" : "qr");
+  const [phone, setPhone] = useState(telefoneInicial);
   const [code, setCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -58,6 +64,15 @@ export function PairingOptions({
     },
     [],
   );
+  // Voltou do WhatsApp: o código que a pessoa saiu para digitar continua na tela.
+  useEffect(() => {
+    const emUso = lerCodigo(sessionId);
+    if (!emUso) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setMode("code");
+    setPhone(emUso.telefone);
+    setCode(emUso.code);
+  }, [sessionId]);
   useEffect(() => {
     if (cooldown <= 0) return;
     const timer = setTimeout(() => setCooldown((value) => value - 1), 1000);
@@ -111,6 +126,7 @@ export function PairingOptions({
       );
       if (generation.current !== current) return;
       setCode(result.data.code);
+      guardarCodigo({ sessionId, code: result.data.code, telefone: phone, em: Date.now() });
       setCooldown(30);
     } catch (err) {
       if (generation.current !== current) return;
@@ -236,6 +252,7 @@ export function PairingOptions({
                 disabled={busy}
                 onChange={(event) => {
                   setPhone(event.target.value);
+                  aoDigitarTelefone?.(event.target.value);
                   setCode(null);
                   setError(null);
                 }}
@@ -282,6 +299,29 @@ export function PairingOptions({
           )}
         </>
       )}
+    </div>
+  );
+}
+
+/**
+ * O código venceu na tela de quem ainda não conectou. É o caso comum (o WhatsApp dá
+ * menos de 3 minutos), não uma falha: diz isso e oferece outro. O onboarding e
+ * Conexões mostram o mesmo, porque a pessoa pode estar em qualquer um dos dois.
+ */
+export function CodigoVencido({ gerando, aoGerar }: { gerando: boolean; aoGerar: () => void }) {
+  const t = useT();
+  return (
+    <div className="space-y-2" data-testid="codigo-vencido">
+      <p className="text-sm">
+        {t("O código expirou antes de alguém escanear. É normal — ele vale só alguns minutos.")}
+      </p>
+      <p className="text-xs text-muted-foreground">
+        {t("Deixe o WhatsApp já aberto em")} <strong>{t("Aparelhos conectados")}</strong>{" "}
+        {t("antes de gerar o próximo, que aí dá tempo de sobra.")}
+      </p>
+      <Button type="button" size="sm" className="max-md:min-h-11" disabled={gerando} onClick={aoGerar}>
+        {gerando ? t("Gerando…") : t("Gerar outro código")}
+      </Button>
     </div>
   );
 }

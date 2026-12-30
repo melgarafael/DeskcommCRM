@@ -224,6 +224,19 @@ test.describe("cuidar da equipe pelo celular", () => {
     expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
     const emailDoAgente = c.users.agent!.email;
 
+    // O defeito de #7074 só aparece com jornada publicada: o resumo longo é que
+    // espreme o botão «Editar horário». Publica-se segunda a sexta, 09:00–18:00,
+    // pela mesma rota que o diálogo usa, antes de a tela ser aberta.
+    const jornada = await page.request.patch(`/api/v1/attendants/availability/${c.users.agent!.id}`, {
+      data: {
+        schedule: {
+          timezone: "America/Sao_Paulo",
+          windows: [1, 2, 3, 4, 5].map((dow) => ({ dow, start: "09:00", end: "18:00" })),
+        },
+      },
+    });
+    expect(jornada.status(), await jornada.text()).toBe(200);
+
     // ── 1. Membros ─────────────────────────────────────────────────────────
     await page.goto("/app/team");
     const painel = page.getByRole("tabpanel");

@@ -235,8 +235,8 @@ create table if not exists agent_case_events (
 );
 create index if not exists agent_case_events_case_idx on agent_case_events (case_id, created_at);
 ```
-Append-only, sem RLS de UPDATE/DELETE (como `api_audit_log`). **RLS de SELECT por org — e só
-ela, desde a migration 0279**: a policy de INSERT saiu junto com o GRANT de escrita de
+Append-only, sem RLS de UPDATE/DELETE (como `api_audit_log`). **RLS só de SELECT, desde a migration 0279, e a leitura
+segue a conversa do caso (migration 9793)**: a policy de INSERT saiu junto com o GRANT de escrita de
 `authenticated`, aqui e em `agent_cases`. Quem escreve caso é o motor (`pg.Pool` em
 `lib/agent-engine/agent/human-cases.ts`) e o cron (service role); nenhum caminho do produto
 escrevia por login de usuário, e enquanto a porta existiu um `viewer` reescrevia pelo PostgREST

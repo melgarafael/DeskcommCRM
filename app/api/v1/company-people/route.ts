@@ -31,6 +31,7 @@ async function vincularPeloToken(req: NextRequest, requestId: string): Promise<R
     resource: "company_people",
     role: "agent",
     scope: "mcp:write",
+    leituraSemPessoal: true, // A pessoa vem no corpo.
   });
   if (!authz.ok) return authz.response;
   const teto = await tetoDeEscritaDoToken(authz, "company_people_link", requestId);

@@ -17,6 +17,7 @@ import { z } from "zod";
 import { excluirTarefaHandler } from "@/app/api/v1/tasks/_handler";
 import { ApiError } from "@/lib/api/types";
 import { ensureRole } from "@/lib/mcp/auth";
+import { falhaInterna } from "@/lib/mcp/falha-interna";
 import type { McpContext, McpToolDefinition } from "@/lib/mcp/types";
 
 /** O ensinamento por código de recusa — o mesmo tom das tools de agenda. */
@@ -35,8 +36,14 @@ const ENSINO_POR_CODIGO: Record<string, string> = {
  * Recusa de negócio vira RESPOSTA, não exceção: o cliente precisa do `motivo`
  * para decidir (repetir? pedir correção?), e uma string de erro crua perde o
  * código. Infra quebra continua subindo — não é limite de negócio.
+ *
+ * `ApiError` de status 500 ou maior: a mensagem dele vai ao log por
+ * `falhaInterna`, com o nome da ferramenta em `onde`, e a resposta soma ao
+ * ensino do código o `request_id`.
  */
 async function comRecusa<T>(
+  ctx: McpContext,
+  ferramenta: string,
   chave: string,
   fn: () => Promise<T>,
 ): Promise<T | { [k: string]: unknown; motivo: string; mensagem: string }> {
@@ -44,11 +51,12 @@ async function comRecusa<T>(
     return await fn();
   } catch (e) {
     if (!(e instanceof ApiError)) throw e;
-    return {
-      [chave]: false,
-      motivo: e.code,
-      mensagem: ENSINO_POR_CODIGO[e.code] ?? "não consegui completar agora.",
-    };
+    let mensagem = ENSINO_POR_CODIGO[e.code] ?? "não consegui completar agora.";
+    if (e.status >= 500) {
+      falhaInterna(ctx, ferramenta, e);
+      mensagem += ` Se repetir, informe o request_id ${ctx.requestId} a quem administra a instalação (o detalhe fica no log do servidor).`;
+    }
+    return { [chave]: false, motivo: e.code, mensagem };
   }
 }
 
@@ -77,7 +85,7 @@ export const crmDeleteTask: McpToolDefinition<typeof exclusaoShape> = {
   requiresRole: "ai_operator",
   requiresScope: "mcp:write",
   handler: async (input, ctx) =>
-    comRecusa("deleted", async () => {
+    comRecusa(ctx, "crm_delete_task", "deleted", async () => {
       // O mesmo papel que o `DELETE /api/v1/tasks/[id]` cobra do token.
       if (ctx.tokenScopes !== undefined) ensureRole(ctx.role, "manager");
       const r = await excluirTarefaHandler(ctx.supabase, ctxDoHandler(ctx), { id: input.task_id });

@@ -6,13 +6,12 @@
  * as mesmas fontes; SQL duplicado entre os dois faria o sistema mentir para um
  * deles (BRIEFING §3, Decisão 4). Aqui está a regra; a rota e a tool são fachadas.
  *
- * ⚠️ A VALIDAÇÃO DE TENANCY DO FUNIL É REGRA NOVA, E É OBRIGATÓRIA AQUI. A rota
- * usa o client do usuário e a RLS a protege de graça. A tool usa o **service
- * role**, que bypassa RLS: sem o `eq("organization_id", …)` explícito, um
+ * ⚠️ A VALIDAÇÃO DE TENANCY DO FUNIL É OBRIGATÓRIA AQUI. A rota e a tool usam o
+ * **service role**, que bypassa RLS (os segredos da fonte são lidos só por ele,
+ * migration 9794): sem o `eq("organization_id", …)` explícito, um
  * `default_pipeline_id` de outro tenant passaria pela FK (que não conhece
  * organização) e a fonte nasceria despejando contatos no funil de outra empresa.
- * A rota ganha a mesma checagem de graça — defesa em profundidade, e o
- * comportamento dela não muda.
+ * O papel é conferido por quem chama.
  *
  * ⚠️ `secret_encrypted` NUNCA SAI DAQUI. A leitura devolve `has_secret`, como a
  * rota sempre fez: o plaintext aparece uma vez, na resposta de quem o definiu.
@@ -143,7 +142,7 @@ async function fonteDaOrg(
  * A etapa é conferida contra o funil TAMBÉM: uma etapa da org mas de outro funil
  * faria os contatos entrarem num quadro e caírem numa coluna de outro.
  */
-async function destinoValido(
+export async function destinoValido(
   deps: DepsDaOperacao,
   pipelineId: string,
   stageId: string,

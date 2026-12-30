@@ -720,6 +720,8 @@ idioma_da_instalacao() {  # idioma_da_instalacao [.env do app]
     3)       printf 'en' ;;
     fr|fr-*) printf 'fr' ;;
     4)       printf 'fr' ;;
+    uk|uk-*) printf 'uk' ;;
+    5)       printf 'uk' ;;
     *)       printf 'pt-BR' ;;
   esac
 }
@@ -735,10 +737,12 @@ assunto_do_email_de_acesso() {  # assunto_do_email_de_acesso <confirmation|recov
     confirmation:es) frase="Confirma tu correo" ;;
     confirmation:en) frase="Confirm your email" ;;
     confirmation:fr) frase="Confirmez votre e-mail" ;;
+    confirmation:uk) frase="Підтвердьте e-mail" ;;
     confirmation:*)  frase="Confirme seu e-mail" ;;
     recovery:es)     frase="Restablecer tu contraseña" ;;
     recovery:en)     frase="Reset your password" ;;
     recovery:fr)     frase="Réinitialiser votre mot de passe" ;;
+    recovery:uk)     frase="Скинути пароль" ;;
     recovery:*)      frase="Redefinir sua senha" ;;
     *) return 1 ;;
   esac
@@ -1009,14 +1013,24 @@ volume_waha_data() {
   printf '%s' "$(nome_do_projeto_atual)_waha-data"
 }
 
-# O `.tgz` de um volume VAZIO tem ~87 bytes, uma entrada só (`.`) e o `tar` SAI
-# COM ZERO. Quem decide se o snapshot presta é o CONTEÚDO, não o código de saída
-# dele: contar as entradas além da raiz é o que separa um backup de verdade do
-# volume errado — a diferença que só aparecia no dia do restore.
-tar_tem_sessao() {  # tar_tem_sessao <arquivo.tgz>
+# Read and validate the entire gzip stream and its tar structure in one pass.
+# As in the restore preflight, drain padding after tar reaches its end marker
+# so gunzip checks the CRC without reporting a SIGPIPE on a valid archive.
+listar_snapshot() {  # listar_snapshot <arquivo.tgz>
+  gunzip -c "$1" 2>/dev/null | (
+    rc_tar=0
+    tar tf - 2>/dev/null || rc_tar=$?
+    cat >/dev/null || exit 1
+    exit "$rc_tar"
+  )
+}
+
+# A valid empty volume contains only the root directory. Distinguish it from
+# a corrupt archive whose listing still includes one or more session names.
+tar_tem_sessao() {  # tar_tem_sessao <arquivo.tgz> → 0 nonempty, 1 empty, 2 invalid
   local itens
-  itens="$(tar tzf "$1" 2>/dev/null | grep -cvxE '\./?$' || true)"
-  [ "${itens:-0}" -gt 0 ]
+  itens="$(listar_snapshot "$1" | awk '$0 !~ /^\.\/?$/ { n++ } END { print n+0 }')" || return 2
+  [ "$itens" -gt 0 ]
 }
 
 # ── QUEM FALA COM O BANCO E PODE SER PARADO ──────────────────────────────────
@@ -2662,7 +2676,7 @@ step()  { printf '\n'; paint 1 "▶ $*"; UPDATE_ETAPA="$*"; }
 resposta_sim() {
   local r
   r="$(printf '%s' "${1:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
-  case "$r" in s|sim|si|sí|sÍ|y|yes) return 0;; *) return 1;; esac
+  case "$r" in s|sim|si|sí|sÍ|y|yes|т|Т|так|Так|ТАК) return 0;; *) return 1;; esac
 }
 
 # Saúde do app pela rota que ele responde de verdade, não pela porta. A porta

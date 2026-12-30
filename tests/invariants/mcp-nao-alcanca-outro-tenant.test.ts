@@ -7,6 +7,7 @@ import {
   moveLeadHandler,
   updateLeadHandler,
 } from "@/app/api/v1/leads/_handler";
+import { crmAddLeadNote } from "@/lib/mcp/tools/lead-note";
 import { crmLinkContactToLead } from "@/lib/mcp/tools/leads";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
 import type { McpContext } from "@/lib/mcp/types";
@@ -219,5 +220,32 @@ describe("o negócio da outra organização", () => {
     )) as { erro?: { codigo?: string } };
 
     expect(r.erro?.codigo).toBe("negocio_nao_encontrado");
+  });
+
+  it("`crm_add_lead_note` anota no negócio da própria organização e não alcança o da outra", async () => {
+    const ctxDe = (organizationId: string): McpContext => ({
+      organizationId,
+      role: "agent",
+      actor: { type: "ai_agent", id: "run-da-nota", role: "agent" },
+      apiTokenId: "tok-cross-tenant",
+      requestId: "req-cross-tenant",
+      supabase: db as never,
+    });
+    const anotacoes = async () =>
+      (
+        await pool.query<{ organization_id: string; reason: string }>(
+          "select organization_id, reason from crm_lead_activities where lead_id = $1 and type = 'note'",
+          [leadDaVitima],
+        )
+      ).rows;
+
+    await expect(
+      crmAddLeadNote.handler({ lead_id: leadDaVitima, note: "de fora" }, ctxDe(ORG_A)),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(await anotacoes()).toEqual([]);
+
+    // O controle: a MESMA chamada, feita pela dona do negócio, grava no banco real.
+    await crmAddLeadNote.handler({ lead_id: leadDaVitima, note: "de casa" }, ctxDe(ORG_B));
+    expect(await anotacoes()).toEqual([{ organization_id: ORG_B, reason: "de casa" }]);
   });
 });

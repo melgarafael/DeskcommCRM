@@ -27,6 +27,7 @@ interface Modulo {
     leitor: { read: () => Promise<{ done: boolean; value?: unknown }> },
     aoEvento: (ev: { evento: string; dados: string }) => void,
   ) => Promise<void>;
+  escreverComLinks: (doc: Document, elemento: HTMLElement, texto: string) => void;
   iniciar: (opcoes: Record<string, unknown>) => unknown;
 }
 
@@ -226,6 +227,7 @@ function stream(pedacos: unknown[]) {
 
 interface Rotas {
   sessao?: () => Promise<unknown>;
+  historico?: () => unknown;
   mensagens?: (corpo: { mensagem_id: string }, n: number) => unknown;
   eventos?: () => Promise<unknown>;
 }
@@ -243,6 +245,9 @@ function roteador(rotas: Rotas = {}, eventos: string[] = []) {
     }
     if (url.endsWith("/eventos")) {
       return rotas.eventos ? rotas.eventos() : Promise.resolve(stream(eventos));
+    }
+    if (url.endsWith("/mensagens") && init.method === "GET") {
+      return Promise.resolve(rotas.historico ? rotas.historico() : json(200, { data: { mensagens: [] } }));
     }
     if (url.endsWith("/mensagens")) {
       const corpo = JSON.parse(String(init.body)) as { mensagem_id: string };
@@ -331,7 +336,7 @@ function enviarColeta() {
 
 function corposDeMensagens(chamadas: Chamada[]) {
   return chamadas
-    .filter((c) => c.url.endsWith("/mensagens"))
+    .filter((c) => c.url.endsWith("/mensagens") && c.init.method === "POST")
     .map((c) => JSON.parse(String(c.init.body)) as Record<string, unknown>);
 }
 
@@ -1113,5 +1118,391 @@ describe("janela no DOM", () => {
 
     const [primeira] = corposDeMensagens(r.chamadas);
     expect(primeira!.contexto).toEqual({ utm: { utm_campaign: "natal" } });
+  });
+});
+
+describe("telefone do Brasil na tela", () => {
+  const SO_TELEFONE = {
+    ...CONFIG_PADRAO,
+    coleta: { nome: "oculto", telefone: "obrigatorio", email: "oculto" },
+  };
+  const COM_BRASIL = { ...SO_TELEFONE, paisDoTelefone: "BR" };
+  const SEM_PAIS = { ...SO_TELEFONE, paisDoTelefone: null };
+
+  afterEach(() => {
+    document.body.textContent = "";
+  });
+
+  function campoDoTelefone(): HTMLInputElement {
+    return document.querySelector('input[name="telefone"]') as HTMLInputElement;
+  }
+
+  function digitar(campo: HTMLInputElement, valor: string) {
+    campo.value = valor;
+    campo.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  it("empresa do Brasil: +55 à vista, exemplo no campo, máscara ao digitar e envio em E.164", async () => {
+    const r = roteador();
+    await abrirJanela(r.fn, COM_BRASIL);
+    botao("Aceitar e continuar").click();
+    await esperarTudo();
+
+    const campo = campoDoTelefone();
+    const ddi = document.querySelector(".ddi") as HTMLElement | null;
+    expect(ddi?.textContent).toBe("+55");
+    expect(ddi?.hidden).toBe(false);
+    expect(campo.placeholder).toBe("(11) 99999-9999");
+    expect(campo.getAttribute("aria-describedby")).toBe(
+      "webchat-coleta-telefone-dica webchat-coleta-telefone-erro",
+    );
+
+    digitar(campo, "11999990001");
+    expect(campo.value).toBe("(11) 99999-0001");
+    enviarColeta();
+    await esperarTudo();
+    digitarEEnviar("Oi");
+    await esperarTudo();
+
+    expect(corposDeMensagens(r.chamadas)[0]!.contato).toEqual({ telefone: "+5511999990001" });
+  });
+
+  it("empresa do Brasil: quem começa com + é de outro país, e o +55 sai da frente", async () => {
+    await abrirJanela(roteador().fn, COM_BRASIL);
+    botao("Aceitar e continuar").click();
+    await esperarTudo();
+
+    const campo = campoDoTelefone();
+    digitar(campo, "+351 912 345 678");
+    expect(campo.value).toBe("+351 912 345 678");
+    expect((document.querySelector(".ddi") as HTMLElement).hidden).toBe(true);
+  });
+
+  it("empresa de outro país: sem +55, sem máscara, e o número sem código é recusado", async () => {
+    const r = roteador();
+    await abrirJanela(r.fn, SEM_PAIS);
+    botao("Aceitar e continuar").click();
+    await esperarTudo();
+
+    const campo = campoDoTelefone();
+    expect(document.querySelector(".ddi")).toBeNull();
+    expect(campo.placeholder).toBe("");
+    digitar(campo, "11999990001");
+    expect(campo.value).toBe("11999990001");
+    enviarColeta();
+    await esperarTudo();
+
+    expect(corposDeMensagens(r.chamadas)).toHaveLength(0);
+    expect(campo.getAttribute("aria-invalid")).toBe("true");
+    expect(temTexto("código do país")).toBe(true);
+  });
+});
+
+describe("escreverComLinks", () => {
+  function escrever(texto: string) {
+    const p = document.createElement("p");
+    modulo.escreverComLinks(document, p, texto);
+    return { p, links: Array.from(p.querySelectorAll("a")).map((a) => a.getAttribute("href")) };
+  }
+
+  it("URL vira link em aba nova, e o texto em volta não muda", () => {
+    const texto = "Entre em https://meet.google.com/abc-defg-hij, por favor.";
+    const { p, links } = escrever(texto);
+    expect(links).toEqual(["https://meet.google.com/abc-defg-hij"]);
+    expect(p.textContent).toBe(texto);
+    expect(p.querySelector("a")!.getAttribute("target")).toBe("_blank");
+    expect(p.querySelector("a")!.getAttribute("rel")).toContain("noopener");
+  });
+
+  it("tira a pontuação da frase e guarda o parêntese que é da URL", () => {
+    expect(escrever("(veja https://a.com/x)").links).toEqual(["https://a.com/x"]);
+    expect(escrever("https://a.com/x_(y)?").links).toEqual(["https://a.com/x_(y)"]);
+    expect(escrever("*https://a.com/pagar?id=1&v=2*").links).toEqual(["https://a.com/pagar?id=1&v=2"]);
+    expect(escrever("https://a.com e http://b.com/c!").links).toEqual(["https://a.com", "http://b.com/c"]);
+  });
+
+  it("javascript:, data: e marcação seguem sendo texto", () => {
+    for (const texto of ["javascript:alert(1)", "data:text/html,x", "<b>oi</b>", "https://", "https:///x"]) {
+      const { p, links } = escrever(texto);
+      expect(links).toEqual([]);
+      expect(p.children).toHaveLength(0);
+      expect(p.textContent).toBe(texto);
+    }
+    const { p } = escrever('https://a.com/"onmouseover="alert(1)');
+    expect(p.querySelector("a")!.getAttribute("href")).toBe("https://a.com/");
+    expect(p.querySelector("a")!.hasAttribute("onmouseover")).toBe(false);
+  });
+});
+
+describe("histórico, várias abas e digitando", () => {
+  beforeEach(() => {
+    document.body.textContent = "";
+  });
+
+  const hoje = () => new Date().toISOString();
+  const LISTA = () => [
+    { id: "q1", autor: "visitante", texto: "Quero uma cozinha", em: hoje() },
+    { id: "r1", autor: "atendente", texto: "Claro! Qual o tamanho?", em: hoje() },
+  ];
+  const historico = (lista: unknown[]) => () => json(200, { data: { mensagens: lista } });
+  const evento = (id: string, texto: string) =>
+    `event: mensagem\ndata: ${JSON.stringify({ id, texto, em: hoje() })}\n\n`;
+
+  function quemVolta() {
+    const armazenamento = memoria();
+    armazenamento.mapa.set("webchat:wck_teste:iniciada", "1");
+    armazenamento.mapa.set("webchat:wck_teste", "T0");
+    return armazenamento;
+  }
+
+  function linhas() {
+    return Array.from(document.querySelectorAll(".msg-texto")).map((p) => p.textContent);
+  }
+
+  /** Canal entre abas de mentira: guarda o que saiu e deixa o teste entregar um recado. */
+  function abas() {
+    const canais: Array<{ onmessage: (() => void) | null }> = [];
+    const enviados: unknown[] = [];
+    class Canal {
+      onmessage: (() => void) | null = null;
+      constructor() {
+        canais.push(this);
+      }
+      postMessage(m: unknown) {
+        enviados.push(m);
+      }
+    }
+    const janela = new Proxy(window, {
+      get: (alvo, nome) => {
+        if (nome === "BroadcastChannel") return Canal;
+        const v = Reflect.get(alvo, nome, alvo) as unknown;
+        return typeof v === "function" ? (v as () => unknown).bind(alvo) : v;
+      },
+    });
+    return { janela, enviados, recado: () => canais.forEach((c) => c.onmessage?.()) };
+  }
+
+  it("quem volta vê a conversa que já houve, uma vez só, e a resposta nova embaixo", async () => {
+    // O stream repete a r1 (entregue há pouco) e traz a r2.
+    const r = roteador({ historico: historico(LISTA()) }, [evento("r1", "Claro! Qual o tamanho?"), evento("r2", "Ainda aí?")]);
+    const { pai } = await abrirJanela(r.fn, SOMENTE_CONVERSA, { armazenamento: quemVolta() });
+    await esperarTudo();
+
+    expect(linhas()).toEqual(["Olá!", "Quero uma cozinha", "Claro! Qual o tamanho?", "Ainda aí?"]);
+    expect(document.querySelectorAll(".msg-visitante")).toHaveLength(1);
+    // Só a nova conta como resposta (não lida, som): o passado não apita.
+    expect(pai.postMessage.mock.calls.filter(([m]) => m.tipo === "resposta")).toHaveLength(1);
+  });
+
+  it("o que o visitante escreve enquanto o histórico carrega fica abaixo dele", async () => {
+    let soltar: (v: unknown) => void = () => undefined;
+    const r = roteador({ historico: () => new Promise((ok) => (soltar = ok)) });
+    await abrirJanela(r.fn, SOMENTE_CONVERSA, { armazenamento: quemVolta() });
+    digitarEEnviar("Voltei");
+    await esperarTudo();
+    soltar(historico(LISTA())());
+    await esperarTudo();
+    expect(linhas()).toEqual(["Olá!", "Quero uma cozinha", "Claro! Qual o tamanho?", "Voltei"]);
+  });
+
+  it("sem agente: quem já foi respondido não relê 'recebemos sua mensagem' a cada página", async () => {
+    const AVISO = "Recebemos sua mensagem. Nossa equipe responde por aqui.";
+    const sessao = () =>
+      Promise.resolve(
+        json(200, { data: { token: "T1", atendimento: { estado: "sem_agente", abre_em: null, aviso: null } } }),
+      );
+    for (const [lista, mostra] of [[LISTA(), false], [LISTA().slice(0, 1), true]] as const) {
+      document.body.textContent = "";
+      const r = roteador({ sessao, historico: historico([...lista]) });
+      await abrirJanela(r.fn, SOMENTE_CONVERSA, { armazenamento: quemVolta() });
+      await esperarTudo();
+      digitarEEnviar("mais uma");
+      await esperarTudo();
+      expect(linhas().includes(AVISO)).toBe(mostra);
+    }
+  });
+
+  it("histórico que falha não impede a conversa: o stream abre assim mesmo", async () => {
+    const r = roteador({ historico: () => json(500, null) }, [evento("r2", "Oi de novo")]);
+    await abrirJanela(r.fn, SOMENTE_CONVERSA, { armazenamento: quemVolta() });
+    await esperarTudo();
+    expect(linhas()).toEqual(["Olá!", "Oi de novo"]);
+  });
+
+  it("visitante novo não pede histórico", async () => {
+    const r = roteador();
+    await abrirJanela(r.fn, SOMENTE_CONVERSA);
+    botao("Aceitar e continuar").click();
+    await esperarTudo();
+    expect(r.chamadas.filter((c) => c.url.endsWith("/mensagens"))).toHaveLength(0);
+  });
+
+  it("mensagem de outro dia mostra a data", async () => {
+    const em = new Date(2020, 0, 5, 9, 7).toISOString();
+    const r = roteador({ historico: historico([{ id: "a", autor: "atendente", texto: "antiga", em }]) });
+    await abrirJanela(r.fn, SOMENTE_CONVERSA, { armazenamento: quemVolta() });
+    await esperarTudo();
+    expect(document.querySelector(".msg-hora")!.textContent).toBe("05/01 09:07");
+  });
+
+  it("enviar avisa as outras abas; receber o aviso traz a mensagem de lá", async () => {
+    const lista: unknown[] = [];
+    const r = roteador({ historico: () => json(200, { data: { mensagens: lista } }) });
+    const { janela, enviados, recado } = abas();
+    await abrirJanela(r.fn, SOMENTE_CONVERSA, { armazenamento: quemVolta(), janela });
+    await esperarTudo();
+    digitarEEnviar("daqui");
+    await esperarTudo();
+    expect(enviados).toEqual(["mensagem"]);
+
+    lista.push({ id: "z", autor: "visitante", texto: "da outra aba", em: hoje() });
+    recado();
+    recado();
+    await esperarTudo();
+    expect(linhas()).toEqual(["Olá!", "daqui", "da outra aba"]);
+  });
+
+  it("aba parada no aceite entra na conversa que começou na outra, com o token de lá", async () => {
+    const r = roteador({ historico: historico(LISTA()) });
+    const { janela, recado } = abas();
+    const armazenamento = memoria();
+    await abrirJanela(r.fn, SOMENTE_CONVERSA, { armazenamento, janela });
+    expect(botao("Aceitar e continuar")).toBeDefined();
+
+    // Sem a marca de conversa iniciada, o recado não pula o aceite.
+    recado();
+    await esperarTudo();
+    expect(botao("Aceitar e continuar")).toBeDefined();
+
+    armazenamento.mapa.set("webchat:wck_teste", "T-OUTRA");
+    armazenamento.mapa.set("webchat:wck_teste:iniciada", "1");
+    recado();
+    await esperarTudo();
+    expect(linhas()).toEqual(["Olá!", "Quero uma cozinha", "Claro! Qual o tamanho?"]);
+    expect(r.chamadas.at(-1)!.init.headers?.Authorization).toBe("Bearer T-OUTRA");
+  });
+
+  it("aparelho que dormiu relê a conversa ao reabrir o fluxo; reabertura normal não", async () => {
+    let relogio = 1_000_000;
+    const lista: unknown[] = [];
+    const r = roteador({ historico: () => json(200, { data: { mensagens: lista } }) });
+    const { agendados, pai } = await abrirJanela(r.fn, SOMENTE_CONVERSA, {
+      armazenamento: quemVolta(),
+      agora: () => relogio,
+    });
+    await esperarTudo();
+    const leituras = () => r.chamadas.filter((c) => c.init.method === "GET" && c.url.endsWith("/mensagens")).length;
+    expect(leituras()).toBe(1);
+
+    relogio += 61_000;
+    agendados.at(-1)!.fn();
+    await esperarTudo();
+    expect(leituras()).toBe(1);
+
+    lista.push({ id: "r9", autor: "atendente", texto: "Conseguiu ver?", em: hoje() });
+    relogio += 600_000;
+    agendados.at(-1)!.fn();
+    await esperarTudo();
+    expect(leituras()).toBe(2);
+    expect(linhas()).toContain("Conseguiu ver?");
+    expect(pai.postMessage).toHaveBeenCalledWith({ tipo: "resposta" }, "*");
+  });
+
+  it("digitando aparece por último, some com a resposta e apaga sozinho sem renovação", async () => {
+    const DIGITANDO = "event: digitando\ndata: {}\n\n";
+    const r = roteador({}, [DIGITANDO, DIGITANDO]);
+    const { agendados } = await abrirJanela(r.fn, SOMENTE_CONVERSA, { armazenamento: quemVolta() });
+    await esperarTudo();
+    const linha = document.querySelectorAll(".msg-digitando");
+    expect(linha).toHaveLength(1);
+    expect(linha[0]!.getAttribute("aria-label")).toBe("digitando…");
+
+    digitarEEnviar("mais uma coisa");
+    await esperarTudo();
+    expect(document.getElementById("webchat-mensagens")!.lastElementChild).toBe(linha[0]);
+
+    const prazos = agendados.filter((a) => a.ms === 15000);
+    expect(prazos).toHaveLength(2);
+    prazos[0]!.fn(); // vencido por uma renovação: não apaga
+    expect(document.querySelector(".msg-digitando")).not.toBeNull();
+    prazos[1]!.fn();
+    expect(document.querySelector(".msg-digitando")).toBeNull();
+
+    document.body.textContent = "";
+    const comResposta = roteador({}, [DIGITANDO, evento("r1", "Pronto")]);
+    await abrirJanela(comResposta.fn, SOMENTE_CONVERSA, { armazenamento: quemVolta() });
+    await esperarTudo();
+    expect(document.querySelector(".msg-digitando")).toBeNull();
+    expect(linhas()).toContain("Pronto");
+  });
+});
+
+describe("verificação humana e teto diário na janela", () => {
+  const COM_VERIFICACAO = { ...SOMENTE_CONVERSA, chaveDaVerificacao: "0xchave" };
+  const recusa = (status: number, code: string) => json(status, { error: { code } });
+  const comTurnstile = (render: unknown) => {
+    (window as unknown as { turnstile?: unknown }).turnstile = { render };
+  };
+
+  afterEach(() => {
+    delete (window as unknown as { turnstile?: unknown }).turnstile;
+    document.body.textContent = "";
+  });
+
+  async function enviarPrimeira(fn: Fetch) {
+    const aberta = await abrirJanela(fn, COM_VERIFICACAO);
+    botao("Aceitar e continuar").click();
+    digitarEEnviar("oi");
+    await esperarTudo();
+    await esperarTudo();
+    return aberta;
+  }
+
+  it("403 abre o desafio e reenvia a MESMA mensagem com o token, ainda com o aceite", async () => {
+    comTurnstile((_el: unknown, o: { sitekey: string; action: string; callback: (t: string) => void }) => {
+      expect(o.sitekey).toBe("0xchave");
+      expect(o.action).toBe("webchat");
+      o.callback("TOKEN");
+    });
+    const { fn, chamadas } = roteador({
+      mensagens: (corpo, n) =>
+        n === 1
+          ? recusa(403, "human_verification_required")
+          : json(201, { data: { mensagem_id: corpo.mensagem_id, token_novo: "T2" } }),
+    });
+    await enviarPrimeira(fn);
+    const [primeiro, segundo] = corposDeMensagens(chamadas);
+    expect(primeiro).not.toHaveProperty("verificacao");
+    expect(segundo).toMatchObject({
+      mensagem_id: primeiro!.mensagem_id,
+      verificacao: "TOKEN",
+      aceite: { versao: "v1" },
+    });
+    expect(temTexto("enviada")).toBe(true);
+  });
+
+  it("desafio que o servidor recusa não vira laço: marca como não enviada", async () => {
+    comTurnstile((_el: unknown, o: { callback: (t: string) => void }) => o.callback("RUIM"));
+    const { fn, chamadas } = roteador({ mensagens: () => recusa(403, "human_verification_required") });
+    await enviarPrimeira(fn);
+    expect(corposDeMensagens(chamadas)).toHaveLength(2);
+    expect(temTexto("não enviada")).toBe(true);
+  });
+
+  it("falha do desafio devolve o controle ao visitante", async () => {
+    comTurnstile((_el: unknown, o: { "error-callback": () => void }) => o["error-callback"]());
+    const { fn, chamadas } = roteador({ mensagens: () => recusa(403, "human_verification_required") });
+    await enviarPrimeira(fn);
+    expect(corposDeMensagens(chamadas)).toHaveLength(1);
+    expect(temTexto("Não consegui confirmar a verificação")).toBe(true);
+    expect((document.getElementById("webchat-enviar") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("teto do dia avisa e não reagenda o envio", async () => {
+    const { fn } = roteador({ mensagens: () => recusa(429, "daily_limit_reached") });
+    const { agendados } = await enviarPrimeira(fn);
+    const antes = agendados.filter((a) => a.ms >= 60000).length;
+    expect(antes).toBe(0);
+    expect(temTexto("limite de mensagens de hoje")).toBe(true);
   });
 });

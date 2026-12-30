@@ -118,6 +118,7 @@ export function NavHub({
       {role === null && (
         <AvisoSemOrganizacao
           idioma={locale}
+          podeEscolherOrg={isPlatformAdmin}
           className="flex flex-col items-start gap-3 text-sm text-muted-foreground"
         />
       )}

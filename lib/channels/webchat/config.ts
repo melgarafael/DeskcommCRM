@@ -10,9 +10,13 @@ import { z } from "zod";
 
 import { env } from "@/lib/env";
 import { TETO_ANONIMO_MAXIMO } from "../teto-do-anonimo";
+import { TETO_DIARIO_MAXIMO } from "./teto-diario";
 import { enderecoDaPropriaMaquina } from "@/lib/webhooks/url-publica";
 
 export const MAXIMO_DE_ORIGENS = 20;
+
+/** Teto do CSS personalizado da janela, em caracteres. */
+export const CSS_DA_JANELA_MAXIMO = 8192;
 
 /** Formato padrão da janela do chat. */
 export const FORMATO_PADRAO = "bolha" as const;
@@ -45,6 +49,19 @@ export const configuracaoDoChatSchema = z
       .string()
       .regex(/^#[0-9a-fA-F]{6}$/)
       .optional(),
+    /**
+     * Cor de fundo da janela. A cor da letra NÃO é escolhida: sai calculada do fundo
+     * (`paleta-da-janela.ts`). "" = voltar ao branco de sempre.
+     */
+    cor_de_fundo: z
+      .string()
+      .regex(/^(#[0-9a-fA-F]{6})?$/)
+      .optional(),
+    /**
+     * CSS personalizado da janela. Aqui só o tamanho; o conteúdo é conferido pela rota com
+     * `erroDoCssDaJanela`, que devolve a frase do que está errado, e de novo ao montar a janela.
+     */
+    css: z.string().max(CSS_DA_JANELA_MAXIMO).optional(),
     coleta: z
       .object({
         nome: campoDaColeta,
@@ -116,6 +133,11 @@ export const configuracaoDoChatSchema = z
       .min(1)
       .max(TETO_ANONIMO_MAXIMO)
       .optional(),
+    /**
+     * Teto de mensagens que a conexão inteira aceita por dia (UTC), somando todos os visitantes.
+     * Só é aplicado com `WEBCHAT_LIMITES_DIARIOS=true`; aí, ausente = `TETO_DIARIO_PADRAO`.
+     */
+    teto_diario: z.number().int().min(1).max(TETO_DIARIO_MAXIMO).optional(),
   })
   .strict();
 

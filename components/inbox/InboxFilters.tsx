@@ -2,6 +2,7 @@
 import { useT } from "@/hooks/i18n/useT";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CaretDown, CaretLeft, CaretRight, DotsThree, Funnel, MagnifyingGlass, X } from "@/lib/ui/icons";
+import { VagaDoAssistente } from "@/components/assistente-gerencial/VagaDoAssistente";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -36,6 +37,7 @@ import { termoSemAcento } from "@/lib/inbox/termo-de-busca";
 import { useAuth } from "@/hooks/auth/AuthProvider";
 import { useContactTagVocabulary } from "@/hooks/contacts/useContactTagVocabulary";
 import { useConversationTagVocabulary } from "@/hooks/inbox/useConversationTags";
+import { useMinhasNaoLidas } from "@/hooks/inbox/useMinhasNaoLidas";
 import { useConversationCounts } from "@/hooks/inbox/useConversationCounts";
 import { useDepoisDeMontar } from "@/hooks/ui/useDepoisDeMontar";
 import { roleAtLeast, type Role, type VisibilityMode } from "@/lib/auth/types";
@@ -402,6 +404,13 @@ export function InboxFilters({
   const depoisDeMontar = useDepoisDeMontar();
   const { data: counts } = useConversationCounts(activeOrg?.orgId ?? null, {
     assigned_to: value.assigned_to,
+    unread: value.onlyUnread,
+    tag: etiquetas,
+    tagMode: value.tagMode,
+    channel_session_id: value.channel_session_id,
+    sector_id: value.sector_id,
+  });
+  const { data: minhasNaoLidas = 0 } = useMinhasNaoLidas(activeOrg?.orgId ?? null, {
     unread: value.onlyUnread,
     tag: etiquetas,
     tagMode: value.tagMode,
@@ -1033,6 +1042,7 @@ export function InboxFilters({
               celular — nenhum dos dois rouba faixa de ninguém.
             */}
             {acaoDaBusca}
+            <VagaDoAssistente local="busca" />
             {/* A PORTA DA GAVETA (#5465). O número é o que impede a porta cega:
                 com três filtros ligados e escondidos, a lista vazia parecia
                 defeito. É o `SheetTrigger` da gaveta: ele dá `aria-haspopup`,
@@ -1271,6 +1281,15 @@ export function InboxFilters({
                           número com cara de exato seria a mesma mentira do
                           `count: planned` por outra porta (#4451). */}
                       {truncada ? `${count}+` : count}
+                    </span>
+                  )}
+                  {depoisDeMontar && tab === "mine" && minhasNaoLidas > 0 && (
+                    <span
+                      data-testid="nao-lidas-da-aba"
+                      className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 text-xs font-semibold tabular-nums text-black"
+                      title={`${minhasNaoLidas} ${t("conversas suas não lidas")}`}
+                    >
+                      {minhasNaoLidas}
                     </span>
                   )}
                 </TabsTrigger>

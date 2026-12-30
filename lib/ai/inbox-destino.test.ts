@@ -75,6 +75,7 @@ describe("destinos da Central", () => {
     ["other", "agent_case", `/app/ai/cases?caso=${ID}`],
     // Doc 301 = B: o run em que a automação segurou o que fala com o cliente.
     ["other", "automation_rule_run", "/app/webhooks?aba=atividade"],
+    ["other", "org_memory_entry", "/app/ai/memory"],
   ])("%s/%s abre somente contexto real", async (kind, ref, href) => {
     const l = leitor(); const [item] = await resolverDestinosDosAvisos(l.client, ORG, "admin", [aviso(kind, ref)]);
     expect(item?.destination).toMatchObject({ estado: "disponivel", href });

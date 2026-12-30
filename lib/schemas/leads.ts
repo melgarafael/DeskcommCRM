@@ -10,6 +10,7 @@
 import { z } from "zod";
 
 import { normalizarTags } from "@/lib/contacts/tag-normalizada";
+import { camposDeFaturacao } from "@/lib/leads/faturacao";
 
 /**
  * Accept either ISO 8601 (e.g. "2026-04-29T03:15:54.000Z") or Postgres-style
@@ -278,6 +279,14 @@ export const createLeadSchema = z.object({
    * nunca o schema.
    */
   custom_fields: z.record(z.string(), z.unknown()).optional(),
+  /**
+   * A FATURAÇÃO DO NEGÓCIO (issue #6420, fatia 1): a quem a venda é faturada —
+   * o próprio contato ou uma empresa — e os dados fiscais dela. O shape mora em
+   * `lib/leads/faturacao.ts`, com a régua do país (NIF/NIPC em PT). O PATCH
+   * recebe o mesmo recorte; a validação de país é do handler, que conhece a
+   * organização.
+   */
+  ...camposDeFaturacao,
 });
 export type CreateLeadInput = z.infer<typeof createLeadSchema>;
 
@@ -342,6 +351,8 @@ export const updateLeadSchema = z.object({
   tags_adicionar: z.array(z.string()).transform(normalizarTags).optional(),
   tags_remover: z.array(z.string()).transform(normalizarTags).optional(),
   custom_fields: z.record(z.string(), z.unknown()).optional(),
+  /** A faturação do negócio (issue #6420, fatia 1) — ver `createLeadSchema`. */
+  ...camposDeFaturacao,
 });
 export type UpdateLeadInput = z.infer<typeof updateLeadSchema>;
 
@@ -359,7 +370,7 @@ export const bulkLeadActionSchema = z.discriminatedUnion("action", [
       /**
        * O motivo da perda, quando a etapa de destino é de perda (issue #917):
        * o lote fecha N negócios de uma vez, então UM motivo vale para todos os
-       * cards que ainda não têm um. A decisão (e a recusa de negócio) mora em
+       * cards que não estão perdidos ainda. A decisão (e a recusa de negócio) mora em
        * `lib/leads/motivo-da-perda.ts`.
        */
       lost_reason: z.string().max(500).optional(),

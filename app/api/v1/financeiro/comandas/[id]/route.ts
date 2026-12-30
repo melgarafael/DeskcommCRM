@@ -21,6 +21,7 @@ import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { alterarComandaSchema } from "@/lib/financeiro/comanda";
 import { requireSupportWrite } from "@/lib/impersonate/support";
+import { pessoaisEntre } from "@/lib/inbox/contato-e-pessoal";
 import { moduloDaEmpresaLigado } from "@/lib/organizacao/capacidades";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { lerPaginado } from "@/lib/supabase/pagina";
@@ -69,7 +70,14 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
     .maybeSingle();
 
   if (error) return fail("internal_error", error.message, 500, { requestId });
-  if (!data) return fail("not_found", "Comanda não encontrada.", 404, { requestId });
+  // Comanda de contato pessoal, pelo vínculo direto ou pelo compromisso, responde ao token como comanda que não existe.
+  const alheiaAoToken =
+    authz.via === "token" &&
+    ((await pessoaisEntre(authz.organizationId, "contacts", [data?.contact_id])).size > 0 ||
+      (await pessoaisEntre(authz.organizationId, "calendar_appointments", [data?.appointment_id])).size > 0);
+  if (!data || alheiaAoToken) {
+    return fail("not_found", "Comanda não encontrada.", 404, { requestId });
+  }
 
   const { linhas: itens, erro, truncado } = await lerPaginado<{ total_cents: number }>(
     (inicio, fim, contar) =>

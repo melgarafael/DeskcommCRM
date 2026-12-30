@@ -21,7 +21,7 @@
 - Segredos nunca voltam em resposta de API, log, `metadata`, `webhook_events_log.raw_body` ou `payload_parsed`; token da instância e `x-fzap-secret` são redigidos antes do arquivamento.
 - Webhook FZAP é fail-closed: path token válido + sessão não arquivada + segredo conferido em tempo constante. Fallback por campo `token` do corpo só é ativado depois de medição ao vivo provar que o FZAP não entrega cabeçalhos customizados.
 - Toda rota mutante usa `requireRole("admin")`, `requireSupportWrite()` antes do efeito, `organization_id` da sessão (nunca do corpo), Zod, `ok()`/`fail()`, `audit()`; consultas com service role filtram `organization_id` manualmente.
-- Migração em tripla: `supabase/migrations/20261223120000_9793_canal_fzap.sql` com linha `-- manifest:`, apêndice idempotente **idêntico byte a byte** no fim de `supabase/baseline.sql`, sem editar migração aplicada e sem linha nova em `MANIFEST.md`. Nunca reescrever CHECK fora dos blocos finais autoritativos do baseline.
+- Migração em tripla: `supabase/migrations/20261230000145_9843_canal_fzap.sql` com linha `-- manifest:`, apêndice idempotente **idêntico byte a byte** no fim de `supabase/baseline.sql`, sem editar migração aplicada e sem linha nova em `MANIFEST.md`. Nunca reescrever CHECK fora dos blocos finais autoritativos do baseline.
 - Env nova obrigatoriamente em `lib/env.ts` **e** `.env.example`; opcional, nunca derruba o boot.
 - Fragmento `.changes/` com `impacto: capacidade_nova`, seção de adicionado, efeito do operador: quem não usa FZAP não muda nada.
 - Documentação e guias: criar `docs/integracao/fzap-canal.md`; atualizar `.agents/skills/deskcomm-instalar/SKILL.md`, `.agents/skills/deskcomm-operacao/SKILL.md` e `.agents/skills/deskcomm-cliente-novo/SKILL.md`; rodar `pnpm skills:sync`. **Não** inserir nome de provedor nas skills genéricas do superpowers.
@@ -34,8 +34,8 @@
 
 | Caminho | Responsabilidade |
 |---|---|
-| `supabase/migrations/20261223120000_9793_canal_fzap.sql` | Colunas FZAP, CHECKs, índice único parcial, trigger de servidor |
-| `supabase/baseline.sql` | Blocos finais de CHECK atualizados + apêndice idêntico da 9793 |
+| `supabase/migrations/20261230000145_9843_canal_fzap.sql` | Colunas FZAP, CHECKs, índice único parcial, trigger de servidor |
+| `supabase/baseline.sql` | Blocos finais de CHECK atualizados + apêndice idêntico da 9843 |
 | `tests/invariants/canal-fzap-credencial-e-vinculo.test.ts` | Prova de banco: CHECK, índice, trigger, RLS, `webhook_events_log` |
 | `lib/env.ts`, `.env.example` | `FZAP_BASE_URL`, `FZAP_ADMIN_TOKEN` opcionais |
 | `lib/channels/types.ts` | `ChannelProvider` ganha `"fzap"` |
@@ -68,7 +68,7 @@
 ### Task 1: Schema, migração em tripla e invariantes de banco
 
 **Files:**
-- Create: `supabase/migrations/20261223120000_9793_canal_fzap.sql`
+- Create: `supabase/migrations/20261230000145_9843_canal_fzap.sql`
 - Modify: `supabase/baseline.sql` (blocos finais de CHECK em `channel_sessions_provider_check`, `channel_sessions_provider_ref_check`, `webhook_events_log_provider_check`; apêndice no fim)
 - Create: `tests/invariants/canal-fzap-credencial-e-vinculo.test.ts`
 - Modify: `tests/unit/baseline-e-cadeia-chegam-ao-mesmo-schema.test.ts` somente se a lista de migrations versionadas for explícita (verificar; se derivada, não tocar)
@@ -79,12 +79,12 @@
 
 - [ ] **Step 1: Escrever a migração**
 
-Crie `supabase/migrations/20261223120000_9793_canal_fzap.sql` com exatamente este conteúdo (o `-- manifest:` é obrigatório e o bloco é idempotente):
+Crie `supabase/migrations/20261230000145_9843_canal_fzap.sql` com exatamente este conteúdo (o `-- manifest:` é obrigatório e o bloco é idempotente):
 
 ```sql
 -- manifest: canal FZAP — colunas fzap_instance_id, fzap_token_encrypted, fzap_base_url e fzap_webhook_id em channel_sessions; provider 'fzap' nos CHECKs de channel_sessions e webhook_events_log; ramo fzap em channel_sessions_provider_ref_check exigindo token cifrado e base URL; índice único parcial por (organization_id, fzap_instance_id) ativo; trigger de ligação ao provedor passa a proteger as colunas FZAP de escrita por authenticated/anon.
 --
--- 9793 · Canal FZAP. Provider de WhatsApp por QR/Whatsmeow operado por API nativa.
+-- 9843 · Canal FZAP. Provider de WhatsApp por QR/Whatsmeow operado por API nativa.
 -- A credencial da instância (token) e o segredo do webhook são cifrados;
 -- `fzap_instance_id` pode ser nulo no modo manual quando a instância não informa id,
 -- e por isso o ramo do CHECK não o exige. A URL base é exigida em todo modo porque
@@ -219,8 +219,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { GOV_ADMIN, GOV_ORG, lastLine, seedGov, sql } from "./gov-helpers";
 import { motivoDoErro } from "./psql-transporte";
 
-const FZAP = "f9793000-0000-4000-8000-000000000001";
-const ORG_B = "f9793000-0000-4000-8000-0000000000b1";
+const FZAP = "f9843000-0000-4000-8000-000000000001";
+const ORG_B = "f9843000-0000-4000-8000-0000000000b1";
 const RECUSA = "canal_ligacao_ao_provedor_e_do_servidor";
 
 const linhaValida = `
@@ -228,7 +228,7 @@ const linhaValida = `
     (id, organization_id, provider, fzap_instance_id, fzap_token_encrypted, fzap_base_url,
      fzap_webhook_id, webhook_secret_encrypted, webhook_path_token, phone_number, display_name)
   values ('${FZAP}', '${GOV_ORG}', 'fzap', 'inst-1', '\\x01'::bytea, 'https://fzap.example.com',
-          'wh-1', '\\x00'::bytea, 'tok-fzap-9793', '+5511999990001', 'FZAP teste');`;
+          'wh-1', '\\x00'::bytea, 'tok-fzap-9843', '+5511999990001', 'FZAP teste');`;
 
 function erroDe(fn: () => unknown): string | null {
   try {
@@ -263,11 +263,11 @@ beforeAll(() => {
   seedGov();
   sql(`
     insert into public.organizations (id, slug, legal_name, display_name)
-      values ('${ORG_B}', 'fzap-9793-b', 'FZAP 9793 B', 'FZAP 9793 B') on conflict do nothing;
+      values ('${ORG_B}', 'fzap-9843-b', 'FZAP 9843 B', 'FZAP 9843 B') on conflict do nothing;
   `);
 });
 
-describe("9793: credenciais FZAP são do servidor e o vínculo ativo é único", () => {
+describe("9843: credenciais FZAP são do servidor e o vínculo ativo é único", () => {
   it("⭐ o service role grava a sessão FZAP válida; o admin da organização não consegue ler o token cifrado nem gravar as colunas FZAP", () => {
     sql(`
       begin;
@@ -367,7 +367,7 @@ Expected: PASS.
 - [ ] **Step 6: Commit**
 
 ```bash
-git add supabase/migrations/20261223120000_9793_canal_fzap.sql supabase/baseline.sql tests/invariants/canal-fzap-credencial-e-vinculo.test.ts
+git add supabase/migrations/20261230000145_9843_canal_fzap.sql supabase/baseline.sql tests/invariants/canal-fzap-credencial-e-vinculo.test.ts
 git commit -m "feat(canais): schema e invariantes do canal FZAP"
 ```
 

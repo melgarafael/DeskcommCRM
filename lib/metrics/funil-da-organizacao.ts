@@ -21,6 +21,8 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { apenasComerciais } from "@/lib/leads/elegibilidade-comercial";
+import { MOTIVO_DA_TRANSFERENCIA, saiuPorTrocaDeFunil } from "@/lib/leads/motivo-da-perda";
 import {
   type AtividadeDeEtapa,
   type EtapaReferencia,
@@ -36,7 +38,8 @@ import {
   TIPOS_DE_PASSAGEM,
 } from "@/lib/metrics/passagem-de-etapa";
 import { separarValoresDoPeriodo, type ValoresDoPeriodo } from "@/lib/metrics/valores-do-periodo";
-import { lerPaginado } from "@/lib/supabase/pagina";
+import { buscaEmLotes } from "@/lib/supabase/em-lotes";
+import { lerPaginado, lerPaginadoEmLotes } from "@/lib/supabase/pagina";
 
 /** A janela de quem não informa período: os últimos 30 dias até agora. */
 export const JANELA_PADRAO_DO_FUNIL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -46,6 +49,20 @@ export type FunilDaOrganizacao = RelatorioDeFunil & {
   truncado: boolean;
   valores_do_periodo: ValoresDoPeriodo;
 };
+
+/**
+ * Os negócios comerciais CRIADOS na janela e, deles, os que estão ganhos AGORA,
+ * no total e por funil, sem o card de saída de uma troca de funil. É a base da
+ * taxa do funil inteiro que a ferramenta devolve (`taxa_do_funil`).
+ */
+export interface CriadosNaJanela {
+  criados: number;
+  ganhos: number;
+  /** Só os funis com negócio criado na janela, por nome. */
+  porFunil: Array<{ pipeline_id: string; funil: string; criados: number; ganhos: number }>;
+  /** A leitura de criados parou no teto: o que foi contado são os mais recentes, não a janela. */
+  truncado: boolean;
+}
 
 export type ResultadoDoFunil =
   | {
@@ -58,6 +75,8 @@ export type ResultadoDoFunil =
        * mostra e o que só registra.
        */
       erroDaContraMetrica: string | null;
+      /** Também FORA de `relatorio`: a rota não devolve, e o corpo dela não muda. */
+      criadosNaJanela: CriadosNaJanela;
     }
   | { ok: false; motivo: "leitura"; erro: string }
   | { ok: false; motivo: "funil_nao_encontrado" };
@@ -83,10 +102,26 @@ interface LeadCru {
   recurring_period: string | null;
   /** #4191 — classificação não comercial; `null` é o estado comercial. */
   nao_comercial_em: string | null;
+  /** Os dois só para reconhecer o card de saída de uma troca de funil (fora de `origem` e de criados); não vão para o relatório. */
+  lost_reason: string | null;
+  /** O id do card de destino. Só a chave: `source_metadata` inteiro pesa e não é lido aqui. */
+  levado_para: string | null;
 }
 
 const COLUNAS_DO_LEAD =
-  "id, pipeline_id, stage_id, status, source, value_cents, currency, created_at, closed_at, recurring_value_cents, recurring_period, nao_comercial_em";
+  "id, pipeline_id, stage_id, status, source, value_cents, currency, created_at, closed_at, recurring_value_cents, recurring_period, nao_comercial_em, lost_reason, levado_para:source_metadata->movido_para->>lead_id";
+
+/**
+ * `a` é anterior a `b`? Os dois como o PostgREST devolve: em microssegundos e sem
+ * os zeros do fim. `Date.parse` corta em milissegundos, então dentro do mesmo
+ * milissegundo quem decide são as casas que ele cortou.
+ */
+function antesDe(a: string, b: string): boolean {
+  const ms = Date.parse(a) - Date.parse(b);
+  if (ms !== 0) return ms < 0;
+  const micros = (t: string) => (/\.(\d+)/.exec(t)?.[1] ?? "").padEnd(6, "0").slice(3, 6);
+  return micros(a) < micros(b);
+}
 
 /** Número do jsonb vira `null` se não for número de verdade — nunca NaN. */
 function numeroOuNull(valor: unknown): number | null {
@@ -292,6 +327,101 @@ export async function carregarFunilDaOrganizacao(
   const linhasDeLead = [...leituraDeCriados.linhas, ...leituraDeEncerrados.linhas];
   const porId = new Map<string, LeadCru>();
   for (const l of linhasDeLead) if (l.id) porId.set(l.id, l);
+  // ─── O card de saída de uma troca de funil ────────────────────────────────
+  //
+  // O card de saída de uma troca de funil sai de `origem` e de criados: a troca o
+  // encerra como perdido e cria a cópia no destino, e contar os dois cards é
+  // contar um negócio duas vezes. Quem conta é a cópia, quando cai no período.
+  // Quem diz qual é o card de saída é `saiuPorTrocaDeFunil`.
+  // A decisão vale para a UNIÃO de criados e encerrados (o negócio criado antes
+  // da janela e levado dentro dela também sai) e alimenta `origem` e a taxa.
+  //
+  // O vínculo `movido_para` também fica na origem de uma nova tentativa em outro
+  // funil, e só a cópia separa os dois casos. Por isso as cópias são lidas, em
+  // lote e na organização, para o perdido com vínculo e sem o motivo próprio
+  // (com o motivo próprio ele já sai).
+  const soComVinculo = [...porId.values()].filter(
+    (l) =>
+      l.status === "lost" &&
+      l.lost_reason?.trim() !== MOTIVO_DA_TRANSFERENCIA &&
+      l.levado_para?.trim(),
+  );
+  const idsDasCopias = [...new Set(soComVinculo.map((l) => l.levado_para!.trim()))];
+  const leituraDasCopias = await buscaEmLotes<{
+    id: string;
+    retomado_de_lead_id: string | null;
+    copia_de: string | null;
+  }>(idsDasCopias, (lote) =>
+    supabase
+      .from("crm_leads")
+      .select("id, retomado_de_lead_id, copia_de:source_metadata->clonado_de->>lead_id")
+      .eq("organization_id", orgId)
+      .in("id", lote),
+  );
+  if (leituraDasCopias.error) {
+    return {
+      ok: false,
+      motivo: "leitura",
+      erro: `crm_leads: cópias da troca: ${leituraDasCopias.error.message}`,
+    };
+  }
+  const copias = new Map(leituraDasCopias.data.map((c) => [c.id, c]));
+  const levadosPeloVinculo = soComVinculo.filter((l) => {
+    const copia = copias.get(l.levado_para!.trim());
+    // Vínculo para uma cópia que a leitura não vê (apagada, ou fora do que quem está na sessão enxerga): a
+    // origem fica, senão o negócio não contaria em lugar nenhum. A origem com o motivo próprio sai de qualquer jeito (`saiuPorTrocaDeFunil`).
+    if (!copia || copia.retomado_de_lead_id === l.id) return false;
+    // Vínculo HERDADO: a cópia nasce com o `movido_para` da origem, que aponta para a cópia de outro card.
+    const copiaDe = copia.copia_de?.trim();
+    return !copiaDe || copiaDe === l.id;
+  });
+
+  // O vínculo sobrevive à reabertura: o card levado, reaberto e perdido de verdade
+  // ainda aponta para a cópia. Quem data a troca é a atividade de ida, gravada logo
+  // DEPOIS do fecho que ela descreve: se todas as idas do card são anteriores ao
+  // `closed_at` atual, este fecho é outro, e é perda. Sem ida gravada (o pedido caiu
+  // antes de gravar) nada data a troca, e vale o vínculo.
+  const leituraDasIdas = await lerPaginadoEmLotes<AtividadeCrua>(
+    levadosPeloVinculo.map((l) => l.id),
+    (lote, inicio, fim, contar) =>
+      supabase
+        .from("crm_lead_activities")
+        .select("lead_id, payload, performed_at", contar ? { count: "exact" } : undefined)
+        .eq("organization_id", orgId)
+        .eq("type", "demand_closed")
+        .is(CHAVE_DO_ATENDIMENTO, null)
+        .in("lead_id", lote)
+        .order("performed_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(inicio, fim),
+  );
+  if (leituraDasIdas.erro) {
+    return {
+      ok: false,
+      motivo: "leitura",
+      erro: `crm_lead_activities: idas da troca: ${leituraDasIdas.erro}`,
+    };
+  }
+  const ultimaIda = new Map<string, string>();
+  for (const a of leituraDasIdas.linhas) {
+    if (!ehIdaParaOutroFunil(a.payload)) continue;
+    const anterior = ultimaIda.get(a.lead_id);
+    if (!anterior || antesDe(anterior, a.performed_at)) ultimaIda.set(a.lead_id, a.performed_at);
+  }
+  const fechoETroca = new Set(
+    levadosPeloVinculo
+      .filter((l) => {
+        const ida = ultimaIda.get(l.id);
+        return !ida || !l.closed_at || !antesDe(ida, l.closed_at);
+      })
+      .map((l) => l.id),
+  );
+  const saiuDaTroca = new Set(
+    [...porId.values()]
+      .filter((l) => saiuPorTrocaDeFunil({ ...l, destino_e_troca: fechoETroca.has(l.id) }))
+      .map((l) => l.id),
+  );
+
   const leads: LeadDaJanela[] = [...porId.values()].map((l) => ({
     id: l.id,
     pipeline_id: l.pipeline_id,
@@ -303,6 +433,7 @@ export async function carregarFunilDaOrganizacao(
     created_at: l.created_at,
     closed_at: l.closed_at,
     nao_comercial_em: l.nao_comercial_em ?? null,
+    saiu_por_troca: saiuDaTroca.has(l.id),
   }));
 
   const funis: FunilReferencia[] = (
@@ -321,13 +452,43 @@ export async function carregarFunilDaOrganizacao(
     funis,
   });
 
+  // ─── Criados na janela e ganhos AGORA (a taxa do funil inteiro) ───────────
+  //
+  // Conta sobre a leitura de CRIADOS, e não sobre a união com os encerrados:
+  // com a leitura de criados cortada, a união traria a mais justamente quem já
+  // fechou. O corte de não comercial e o `won` são os mesmos do relatório; o
+  // card de saída de uma troca (acima) fica de fora.
+  const criados = new Map(
+    apenasComerciais(leituraDeCriados.linhas)
+      .filter((l) => !saiuDaTroca.has(l.id))
+      .map((l) => [l.id, l]),
+  );
+  const criadosDoFunil = new Map<string, { criados: number; ganhos: number }>();
+  for (const l of criados.values()) {
+    const soma = criadosDoFunil.get(l.pipeline_id) ?? { criados: 0, ganhos: 0 };
+    soma.criados += 1;
+    if (l.status === "won") soma.ganhos += 1;
+    criadosDoFunil.set(l.pipeline_id, soma);
+  }
+  const nomeDoFunil = new Map(funis.map((f) => [f.id, f.nome]));
+  const porFunil = [...criadosDoFunil]
+    .map(([pipeline_id, soma]) => ({
+      pipeline_id,
+      funil: nomeDoFunil.get(pipeline_id) ?? pipeline_id,
+      ...soma,
+    }))
+    .sort((a, b) => a.funil.localeCompare(b.funil, "pt-BR"));
+
   const contraMetrica = lerContraMetrica(
     atritoRes.error ? null : atritoRes.data,
     atritoRes.error ? `Contra-métrica não medida nesta resposta: ${atritoRes.error.message}` : null,
   );
 
   const truncado =
-    leituraDeAtividades.truncado || leituraDeCriados.truncado || leituraDeEncerrados.truncado;
+    leituraDeAtividades.truncado ||
+    leituraDeCriados.truncado ||
+    leituraDeEncerrados.truncado ||
+    leituraDasIdas.truncado;
 
   // ─── As DUAS parcelas do período (fatia 2, item 1, da #3602) ──────────────
   //
@@ -359,5 +520,11 @@ export async function carregarFunilDaOrganizacao(
     },
     funil,
     erroDaContraMetrica: atritoRes.error?.message ?? null,
+    criadosNaJanela: {
+      criados: criados.size,
+      ganhos: porFunil.reduce((soma, f) => soma + f.ganhos, 0),
+      porFunil,
+      truncado: leituraDeCriados.truncado,
+    },
   };
 }

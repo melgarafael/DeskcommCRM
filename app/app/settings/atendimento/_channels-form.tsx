@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
+import { LinkPorPapel } from "@/components/auth/LinkPorPapel";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks/i18n/useT";
 import { nomeDoCanal } from "@/lib/channels/estado";
@@ -51,7 +51,10 @@ export function ChannelRoutingForm({ initial, setores }: { initial: ChannelRouti
   return <section className="space-y-4" aria-labelledby="channel-routing-title">
     <h2 id="channel-routing-title" className="text-lg font-semibold">{t("Responsáveis por número")}</h2>
     <p className="text-sm text-muted-foreground">{t("A capacidade e o horário de cada pessoa valem para todos os números. A distribuição automática respeita os responsáveis de cada canal.")}</p>
-    {!channels.length && <Link className="underline" href="/app/connections">{t("Conecte um número para escolher os responsáveis.")}</Link>}
+    {!channels.length && <LinkPorPapel className="underline" href="/app/connections"
+      semAcesso={<p className="text-sm">{t("Peça a quem administra que conecte um número para você escolher os responsáveis.")}</p>}>
+      {t("Conecte um número para escolher os responsáveis.")}
+    </LinkPorPapel>}
     {channels.map((channel) => <fieldset key={channel.id} className="rounded-lg border p-4 space-y-3" disabled={busy !== null}>
       <legend className="px-2 font-medium">{t(nomeDoCanal(channel))}</legend>
       <p className="text-sm" data-testid="channel-routing-state">{t(channel.mode === "legacy_unconfigured" ? "Usa todos os atendentes elegíveis da organização." : channel.mode === "restricted_empty" ? "Ninguém configurado — as conversas ficarão na fila." : "Somente as pessoas selecionadas recebem este número.")}</p>

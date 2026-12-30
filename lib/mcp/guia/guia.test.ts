@@ -175,6 +175,14 @@ describe("manual do MCP — conteúdo dos roteiros", () => {
       expect(campo).not.toMatch(MARCA);
     }
   });
+
+  // `lost` de `crm_count_leads` conta o negócio só levado para outro funil, que não é perda.
+  it("retrato-do-funil: não ensina taxa com o `lost` da contagem, avisa o que ele inclui e aponta taxa_do_funil", () => {
+    const texto = GUIA.find((r) => r.id === "retrato-do-funil")?.texto ?? "";
+    expect(texto).not.toMatch(/`won` dividido por/);
+    expect(texto).toMatch(/`lost` inclui o negócio levado para outro funil/);
+    expect(texto).toMatch(/Taxa pela contagem do passo 3\.[^\n]*`won`[^\n]*`taxa_do_funil`/);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -378,7 +386,12 @@ function ctx(extra: Partial<McpContext> = {}): McpContext {
 
 const INDICE = {
   versao: VERSAO,
-  seu_token: { papel: "agent", escreve: false, regra: REGRA_DO_TOKEN_QUE_SO_LE },
+  seu_token: {
+    papel: "agent",
+    escreve: false,
+    configura: { le: false, altera: false, publica: false },
+    regra: REGRA_DO_TOKEN_QUE_SO_LE,
+  },
   roteiros: GUIA.map((r) => ({ id: r.id, titulo: r.titulo, quando: r.quando, tamanho: r.texto.length })),
 };
 
@@ -429,7 +442,24 @@ describe("crm_get_guide — a ferramenta", () => {
     vi.stubEnv("APP_VERSION", VERSAO);
     expect(
       await crmGetGuide.handler({}, ctx({ role: "admin", tokenScopes: ["mcp:read", "mcp:write", "role:admin"] })),
-    ).toStrictEqual({ ...INDICE, seu_token: { papel: "admin", escreve: true } });
+    ).toStrictEqual({
+      ...INDICE,
+      seu_token: { papel: "admin", escreve: true, configura: { le: false, altera: false, publica: false } },
+    });
+  });
+
+  it("o índice diz o que o token configura: papel de administrador e o escopo de configuração", async () => {
+    vi.stubEnv("APP_VERSION", VERSAO);
+    const escopos = ["mcp:read", "mcp:write", "role:admin", "config:read", "config:write"];
+    expect(await crmGetGuide.handler({}, ctx({ role: "admin", tokenScopes: escopos }))).toStrictEqual({
+      ...INDICE,
+      seu_token: { papel: "admin", escreve: true, configura: { le: true, altera: true, publica: true } },
+    });
+    // Os mesmos escopos num token de gerente: o papel não alcança a configuração.
+    expect(await crmGetGuide.handler({}, ctx({ role: "manager", tokenScopes: escopos }))).toStrictEqual({
+      ...INDICE,
+      seu_token: { papel: "manager", escreve: true, configura: { le: false, altera: false, publica: false } },
+    });
   });
 
   it.each(GUIA.map((r) => [r.id, r] as const))("com o tópico %s devolve exatamente id, título, versão e texto", async (id, r) => {
@@ -456,9 +486,13 @@ describe("crm_get_guide — a ferramenta", () => {
   // O Proxy acima só vigia `ctx.supabase`. As outras portas para o banco e
   // para a rede (cliente admin, pool da requisição, porta da aplicação) só se
   // abrem por import, então a lista de imports é fechada aqui.
-  it("o módulo só importa zod, um tipo e o conteúdo gerado; nada que alcance banco ou rede", () => {
+  it("o módulo só importa zod, a regra de alcance, um tipo e o conteúdo gerado; nada que alcance banco ou rede", () => {
     const indice = fonte("index.ts");
-    expect(importados(indice)).toEqual(["zod", "../types", "./conteudo.gerado"]);
+    expect(importados(indice)).toEqual(["zod", "../alcance-de-configuracao", "../types", "./conteudo.gerado"]);
+    // A regra de alcance só importa tipos: nada dela chega à execução.
+    const regra = fonte("../alcance-de-configuracao.ts");
+    expect(importados(regra).length).toBeGreaterThan(0);
+    expect(regra.match(/^import (?!type )/gm)).toBeNull();
     expect(indice).toMatch(/^import type \{[^}]+\} from "\.\.\/types";$/m);
     expect(indice).not.toMatch(/\bfetch\s*\(/);
     expect(importados(fonte("conteudo.gerado.ts"))).toEqual([]);

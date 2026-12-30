@@ -46,6 +46,8 @@ import {
 } from "@/lib/escalacao/chamados";
 
 const ORG = "aaaaaaaa-0000-4000-8000-00000000000a";
+/** Quem pede: a régua do contato pessoal é por pessoa. */
+const QUEM = { type: "user", id: "quem-pede" } as const;
 const CONV_MINHA = "bbbbbbbb-0000-4000-8000-00000000000b";
 const CONV_ALHEIA = "cccccccc-0000-4000-8000-00000000000c";
 const CASO_MEU = "dddddddd-0000-4000-8000-00000000000d";
@@ -276,13 +278,13 @@ describe("conversasVisiveisDosCasos pergunta ao banco quem vê o quê", () => {
   it("devolve só as conversas que a sessão enxerga", async () => {
     const { cliente } = bancoDeUmAtendenteRestrito();
 
-    expect(await conversasVisiveisDosCasos(cliente, ORG)).toEqual([CONV_MINHA]);
+    expect(await conversasVisiveisDosCasos(cliente, ORG, QUEM)).toEqual([CONV_MINHA]);
   });
 
   it("o gate é a tabela `conversations`, não `agent_cases`", async () => {
     const { cliente, consultas } = bancoDeUmAtendenteRestrito();
 
-    await conversasVisiveisDosCasos(cliente, ORG);
+    await conversasVisiveisDosCasos(cliente, ORG, QUEM);
 
     // A sabotagem que este caso existe para pegar: devolver as candidatas de
     // `agent_cases` sem confrontá-las com `conversations` recorta NADA — a
@@ -297,7 +299,7 @@ describe("conversasVisiveisDosCasos pergunta ao banco quem vê o quê", () => {
   it("com um caso nomeado, o universo é só aquele caso — não a organização inteira", async () => {
     const { cliente, consultas } = bancoDeUmAtendenteRestrito();
 
-    expect(await conversasVisiveisDosCasos(cliente, ORG, { caseId: CASO_ALHEIO })).toEqual([]);
+    expect(await conversasVisiveisDosCasos(cliente, ORG, QUEM, { caseId: CASO_ALHEIO })).toEqual([]);
 
     // Enumerar todas as conversas da organização voltaria numa query string até
     // o PostgREST: numa instalação antiga, uma URL de megabytes.
@@ -305,10 +307,22 @@ describe("conversasVisiveisDosCasos pergunta ao banco quem vê o quê", () => {
     expect(dosCasos?.eqs).toContainEqual(["id", CASO_ALHEIO]);
   });
 
+  it("a conversa de contato pessoal só entra para quem o marcou", async () => {
+    const { cliente } = bancoFake({
+      agent_cases: [casoFixture(CASO_ALHEIO, CONV_ALHEIA, "Pessoal")],
+      conversations: [
+        { id: CONV_ALHEIA, organization_id: ORG, contato_pessoal: true, contato_dono_pessoal: "dono" },
+      ],
+    });
+
+    expect(await conversasVisiveisDosCasos(cliente, ORG, QUEM)).toEqual([]);
+    expect(await conversasVisiveisDosCasos(cliente, ORG, { type: "user", id: "dono" })).toEqual([CONV_ALHEIA]);
+  });
+
   it("organização sem caso nenhum devolve conjunto vazio sem ir a `conversations`", async () => {
     const { cliente, consultas } = bancoFake({ agent_cases: [], conversations: [] });
 
-    expect(await conversasVisiveisDosCasos(cliente, ORG)).toEqual([]);
+    expect(await conversasVisiveisDosCasos(cliente, ORG, QUEM)).toEqual([]);
     expect(consultas.map((c) => c.tabela)).not.toContain("conversations");
   });
 });

@@ -38,6 +38,7 @@ vi.mock("@/lib/leads/negocio-aberto-duplicado", () => ({
 vi.mock("@/app/api/v1/leads/_handler", () => ({ createLeadHandler: vi.fn() }));
 
 import { requireRole } from "@/lib/auth/require-role";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 import { createLeadHandler } from "@/app/api/v1/leads/_handler";
@@ -134,7 +135,16 @@ beforeEach(() => {
     user: { id: USER, idioma: "pt-BR" },
     org: { orgId: ORG },
   } as never);
-  vi.mocked(createClient).mockResolvedValue(bancoFalso() as never);
+  const banco = bancoFalso();
+  // O recibo é do servidor: pela sessão, tocar nele é defeito.
+  vi.mocked(createClient).mockResolvedValue({
+    ...banco,
+    from: (tabela: string) => {
+      if (tabela === "idempotency_keys") throw new Error("recibo pela sessão");
+      return banco.from(tabela);
+    },
+  } as never);
+  vi.mocked(createAdminClient).mockReturnValue(banco as never);
   // Cada chamada do efeito cria um lead NOVO: é a contagem dele que denuncia a
   // duplicata — asserção de igualdade de resposta não denunciaria.
   let n = 0;

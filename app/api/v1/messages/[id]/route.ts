@@ -15,6 +15,7 @@ import {
   type ChannelProvider,
   type ChannelSessionRef,
 } from "@/lib/channels";
+import { mensagemForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { traduzir } from "@/lib/i18n/dicionario";
 import {
   aplicarAssinatura,
@@ -49,6 +50,13 @@ async function alterar(req: NextRequest, ctx: Ctx, acao: "edit" | "revoke"): Pro
   }
 
   const supabase = await createClient();
+  const foraDoAlcance = await mensagemForaDoAlcance(
+    supabase,
+    { organizationId: authz.org.orgId, actor: { type: "user", id: authz.user.id } },
+    id,
+    { requestId, t },
+  );
+  if (foraDoAlcance) return foraDoAlcance;
   const { data: message, error: messageError } = await supabase.from("messages")
     .select("id, organization_id, conversation_id, channel_session_id, external_id, direction, type, status, body, metadata, sent_via, sent_by_user_id, sent_at, revoked_at")
     .eq("id", id).eq("organization_id", authz.org.orgId).maybeSingle();

@@ -86,6 +86,7 @@ O núcleo conhece o contrato/porta do módulo para chamá-lo quando o módulo es
 | `lib/lgpd/export-collector.ts` | `hotelaria` | a exportação LGPD inclui a amostra de hotelaria do titular (`hotelaria/amostra-do-titular`, `hotelaria/mapeamento`) |
 | `lib/modulos/desvios-da-entrada.ts` | `ouvidoria` | o roteador de desvios da entrada chama a porta de ouvidoria (`ouvidoria/whatsapp`) |
 | `lib/schemas/cobranca-plano.ts` | `cobranca` | o schema de plano usa o vocabulário de assinatura (`cobranca/vocabulario`) |
+| `lib/schemas/cobranca-indicacao-repasse.ts` | `cobranca` | o schema do repasse usa a competência, o dia do pagamento e o vocabulário monetário da cobrança (`cobranca/indicacao`, `cobranca/pagamento-manual`, `cobranca/vocabulario`) |
 | `lib/schemas/tenant-creation.ts` | `agencias` | o schema de criação de empresa valida a configuração de agência (`agencias/configuracao`) |
 | `lib/schemas/webhooks.ts` | `hotelaria` | o schema de webhooks aceita os gatilhos de hotelaria (`hotelaria/gatilhos`) |
 | `lib/tenants/exclusao.ts` | `cobranca` | a exclusão da empresa sincroniza o estado da assinatura (`cobranca/sincronizar`) |

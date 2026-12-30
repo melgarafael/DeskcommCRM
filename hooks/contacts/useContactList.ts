@@ -27,6 +27,8 @@ export interface ContactListFilters {
   /** E ou OU entre as etiquetas escolhidas (#1274). `e` e o padrao. */
   tagMode?: ModoDeEtiqueta;
   source?: string;
+  /** Id do responsável ou `ninguem`; ausente = todos. */
+  responsavel?: string;
   /**
    * Só pessoais (spec 21, etapa 13): `true` lista SÓ pessoais, ausente/false
    * exclui. Viaja como `?pessoais=true` — só o ligado viaja, como o `modo=ou`.
@@ -52,6 +54,7 @@ export function useContactList(filters: ContactListFilters) {
       // mudaria a URL sem mudar o sentido do filtro.
       if (filters.tagMode === "ou") qs.set("modo", "ou");
       if (filters.source) qs.set("source", filters.source);
+      if (filters.responsavel) qs.set("responsavel", filters.responsavel);
       // Só o ligado viaja: desligado é o padrão do servidor, e um
       // `&pessoais=false` colado num link de hoje mudaria a URL sem mudar nada.
       if (filters.pessoais) qs.set("pessoais", "true");

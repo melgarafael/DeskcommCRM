@@ -71,6 +71,14 @@ export async function decidirElegibilidadeDaConversaViaSupabase(
     ttlMs: number;
     /** Opcional: chamada existente não passa. */
     log?: Logger;
+    /**
+     * Um silêncio que ESTE chamador já conhece e assume: só a passagem do menu de
+     * atendimento passa, com o silêncio que a passagem do atendimento anterior
+     * deixou. Vale só se a coluna ainda tiver exatamente esse valor; qualquer
+     * outro silêncio continua barrando. O silêncio não sai do banco: quem o
+     * regrava é a própria passagem.
+     */
+    silencioIgnorado?: string;
   },
 ): Promise<DecisaoDaConversa | null> {
   const { data, error } = await admin
@@ -130,7 +138,10 @@ export async function decidirElegibilidadeDaConversaViaSupabase(
     aiOptOut: row.contacts?.ai_opt_out ?? false,
     assigneeKind: row.assignee_kind,
     metadataDaConversa: row.metadata,
-    botSilencedUntil: row.bot_silenced_until,
+    botSilencedUntil:
+      input.silencioIgnorado !== undefined && row.bot_silenced_until === input.silencioIgnorado
+        ? null
+        : row.bot_silenced_until,
     aiAuthorizedAt: row.contacts?.ai_authorized_at ?? null,
     agora: input.agora,
     ttlMs: input.ttlMs,

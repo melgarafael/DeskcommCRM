@@ -1021,6 +1021,21 @@ export const crmSettingsSchema = z
      * comportamento de antes. Ficha que já existe nunca é tocada.
      */
     tag_de_contato_novo: z.string().optional().catch(undefined),
+    /**
+     * `atendente_remove_pessoa_sem_contato` (doc 544, opção B; #6399): quando o
+     * ATENDENTE exclui o último contato de uma pessoa, a pessoa sai junto, como
+     * já acontece com gerente e administrador.
+     *
+     * ⚠️ NASCE DESLIGADA, e a régua é a das vizinhas: só o booleano `true` liga.
+     * Desligada vale a regra do doc 353 ("apagar segue com o Gerente"): o
+     * atendente exclui o contato e a pessoa fica. Existe para a equipe sem
+     * gerente (todos com papel de atendente), em que a pessoa sem contato não
+     * teria quem a removesse. Ligada, dá ao atendente, na prática, o poder de
+     * excluir pessoas (o texto da opção na tela diz isso; doc 544, B2). Lida por
+     * `lib/crm-b2b/pessoa-vazia.ts`, que é o único lugar que decide quem leva a
+     * pessoa junto.
+     */
+    atendente_remove_pessoa_sem_contato: z.boolean().catch(false),
   })
   .catch({
     cliente_pela_agenda: false,
@@ -1035,6 +1050,7 @@ export const crmSettingsSchema = z
     duplicados_por_nome: false,
     esconder_contatos_de_outros_vendedores: false,
     tag_de_contato_novo: undefined,
+    atendente_remove_pessoa_sem_contato: false,
   });
 
 /**
@@ -1225,6 +1241,21 @@ export function duplicadosPorNomeLigado(settings: unknown): boolean {
 }
 
 /**
+ * O ATENDENTE pode levar junto a pessoa cujo último contato ele excluiu? **Desligada
+ * por padrão**, e nunca lança (doc 544, opção B; #6399).
+ *
+ * Só o booleano `true` liga; ausente, `false`, a string `"true"` ou lixo é
+ * desligado. Gerente e administrador levam a pessoa junto com ou sem a opção.
+ */
+export function atendenteRemovePessoaSemContatoLigado(settings: unknown): boolean {
+  const crm =
+    settings && typeof settings === "object" && !Array.isArray(settings)
+      ? (settings as Record<string, unknown>).crm
+      : undefined;
+  return crmSettingsSchema.parse(crm ?? {}).atendente_remove_pessoa_sem_contato === true;
+}
+
+/**
  * A OPÇÃO "ESCONDER TAMBÉM OS CONTATOS DE OUTROS VENDEDORES" está ligada nesta
  * organização? **Desligada por padrão**, e nunca lança (#4381).
  *
@@ -1372,6 +1403,22 @@ export function limiteDoPesoDaMemoria(settings: unknown): number {
       ? (bloco as Record<string, unknown>).limite_do_aviso_tokens
       : undefined;
   return limiteDoPesoDaMemoriaWriteSchema.catch(LIMITE_RECOMENDADO_DO_PESO_DA_MEMORIA).parse(valor);
+}
+
+/**
+ * `organizations.settings.memoria_da_ia.aprovar_anotacoes_do_agente` — a anotação
+ * do agente na memória da empresa espera uma pessoa aprovar antes de valer?
+ *
+ * LIGADA por padrão: só o booleano `false` desliga; ausente ou torto é ligada.
+ * Lida por `crm_save_org_memory` (via `anotacaoEsperaAprovacao`) e pela tela
+ * Memória da IA; gravada só por `definirAprovacaoDasAnotacoes`.
+ */
+export function aprovarAnotacoesDoAgente(settings: unknown): boolean {
+  const bloco = (settings as { memoria_da_ia?: unknown } | null | undefined)?.memoria_da_ia;
+  return (
+    (bloco as { aprovar_anotacoes_do_agente?: unknown } | null | undefined)
+      ?.aprovar_anotacoes_do_agente !== false
+  );
 }
 
 /**

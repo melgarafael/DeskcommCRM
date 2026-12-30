@@ -22,6 +22,7 @@ import { EvolutionTimeline } from "@/components/ai/EvolutionTimeline";
 import { useEvolution } from "@/hooks/ai/useEvolution";
 import type { EvolutionPayload } from "@/lib/ai/evolution/aggregate";
 import { useT } from "@/hooks/i18n/useT";
+import { avisoDaTaxaDePassagens } from "@/lib/metrics/aviso-do-registro-de-passagens";
 
 /**
  * O painel responde UMA pergunta do dono do negócio: "o que meu agente aprendeu
@@ -72,15 +73,9 @@ const SIGNIFICA_PERDIDOS =
 const SIGNIFICA_MUDANCAS =
   "Quantas vezes o agente registrou que um cliente mudou de passo no atendimento — o sinal de que a conversa andou, e não só aconteceu. Inclui as mudanças para fechado e para perdido, então não leia como só progresso. Cartão movido à mão no quadro não entra aqui.";
 
-/**
- * O numerador soma DUAS fontes com garantias diferentes: o runtime atual
- * deduplica por episódio aberto; o antigo só ignora repetição dentro de 5s com a
- * mesma razão. "Conta uma vez só" seria verdade para metade do número, e "modo
- * antigo do sistema" seria jargão que o dono da clínica não sabe se o afeta — a
- * frase entrega a CONSEQUÊNCIA (leia como estimativa) e para por aí.
- */
+/** Uma linha de `passagens_de_atendimento` por passagem (`fn_passagens_para_pessoa`). */
 const SIGNIFICA_AJUDA =
-  "Conversas que o agente passou para um atendente humano, a cada 100 mensagens recebidas. Leia como estimativa: no geral o mesmo caso conta uma vez só, mesmo que o cliente peça ajuda várias vezes, mas em parte dos atendimentos ele pode contar mais de uma.";
+  "Conversas que o agente passou para um atendente humano, a cada 100 mensagens recebidas. Cada passagem registrada conta uma vez; a mesma conversa pode ter mais de uma.";
 
 /**
  * Uma ajuda em 5.000 mensagens é 0,02 a cada 100 — com uma casa decimal isso
@@ -88,11 +83,16 @@ const SIGNIFICA_AJUDA =
  * dos outros números do bloco, só que produzido pelo formatador. Exportada por
  * ser o único jeito de alcançar o ramo `< 0,1`: a org de prova não o produz.
  */
-export function taxaDeAjuda(rate: number, t: (texto: string) => string = (texto) => texto): string {
+export function taxaDeAjuda(
+  rate: number | null,
+  t: (texto: string) => string = (texto) => texto,
+  idioma = "pt-BR",
+): string {
+  if (rate === null) return "—";
   if (rate <= 0) return "0";
   const porCem = rate * 100;
   if (porCem < 0.1) return t("menos de 0,1 a cada 100");
-  return `${porCem.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} ${t("a cada 100")}`;
+  return `${porCem.toLocaleString(idioma, { maximumFractionDigits: 1 })} ${t("a cada 100")}`;
 }
 
 /**
@@ -128,8 +128,8 @@ export function descricaoResultado(
   return t(outcome.messages_received > 0 ? DESCRICAO_RESULTADO : DESCRICAO_RESULTADO_SEM_ATIVIDADE);
 }
 
-function num(n: number): string {
-  return n.toLocaleString("pt-BR");
+function num(n: number, idioma: string): string {
+  return n.toLocaleString(idioma);
 }
 
 function diaCurto(s: string, idioma: string): string {
@@ -165,10 +165,13 @@ function Bloco({
 function StatCard({
   rotulo,
   valor,
+  aviso,
   significa,
 }: {
   rotulo: string;
   valor: string;
+  /** Ressalva do próprio número, logo abaixo dele. */
+  aviso?: string | null;
   /** O que o número quer dizer. Nunca opcional: número sozinho não informa. */
   significa: string;
 }) {
@@ -176,6 +179,7 @@ function StatCard({
     <Card className="flex flex-col p-4">
       <p className="text-xs text-text-muted">{rotulo}</p>
       <p className="mt-1 text-2xl font-semibold tracking-tight">{valor}</p>
+      {aviso && <p className="mt-1 text-xs">{aviso}</p>}
       <p className="mt-2 text-xs leading-relaxed text-text-muted">{significa}</p>
     </Card>
   );
@@ -240,7 +244,7 @@ function GraficoDiario({
       ) : (
         <>
           <p className="mt-3 text-2xl font-semibold tracking-tight">
-            {num(total)}{" "}
+            {num(total, tagDoIdioma)}{" "}
             <span className="text-xs font-normal text-text-muted">{t("no período")}</span>
           </p>
           <div className="mt-2">
@@ -263,7 +267,7 @@ function GraficoDiario({
                   width={36}
                 />
                 <Tooltip
-                  formatter={(v) => [num(Number(v)), t("no dia")]}
+                  formatter={(v) => [num(Number(v), tagDoIdioma), t("no dia")]}
                   labelFormatter={(l) => diaCurto(String(l), tagDoIdioma)}
                   contentStyle={{
                     borderRadius: "8px",
@@ -293,6 +297,7 @@ function Ranking({
   contagem: Record<string, number>;
   vazio: React.ReactNode;
 }) {
+  const tagDoIdioma = useTagDeIdioma();
   const linhas = Object.entries(contagem)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 8);
@@ -312,7 +317,7 @@ function Ranking({
                   {nome}
                 </span>
                 <span className="shrink-0 text-sm tabular-nums text-text-muted">
-                  {num(qtd)}
+                  {num(qtd, tagDoIdioma)}
                 </span>
               </div>
               <div className="h-1.5 w-full rounded-full bg-surface-elevated">
@@ -392,16 +397,15 @@ const BLOCOS_DA_FONTE: Record<string, Bloco[]> = {
   lead_state_transitions: ["fechados", "perdidos", "mudancas"],
   llm_calls: ["custo"],
   messages: ["ajuda", "resultado"],
-  agent_inbox_items: ["ajuda"],
-  event_log: ["ajuda"],
+  passagens_de_atendimento: ["ajuda"],
   crm_stages: ["travando"],
 };
 
 /** Fontes sem janela de data: encurtar o período não as completa. */
 const FONTES_SEM_DATA = new Set(["crm_stages"]);
 
-/** As três contagens da taxa de ajuda. */
-const FONTES_DA_AJUDA = new Set(["messages", "agent_inbox_items", "event_log"]);
+/** As duas contagens da taxa de ajuda. */
+const FONTES_DA_AJUDA = new Set(["messages", "passagens_de_atendimento"]);
 
 /** As fontes de onde "O que está travando" tira as lacunas e a boa notícia. */
 const FONTES_DAS_LACUNAS = new Set(["ai_router_decisions", "knowledge_searches", "crm_stages"]);
@@ -463,7 +467,7 @@ export function EvolutionClient({ defaultRange }: { defaultRange: { from: string
             )}
           </p>
         </div>
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-3">
           <div className="space-y-1">
             <Label htmlFor="evolution-de" className="text-xs text-text-muted">
               {t("De")}
@@ -510,11 +514,12 @@ export function EvolutionClient({ defaultRange }: { defaultRange: { from: string
 }
 
 function Conteudo({ payload }: { payload: NonNullable<ReturnType<typeof useEvolution>["data"]> }) {
+  const tagDoIdioma = useTagDeIdioma();
   const t = useT();
   const { learned, activity, outcome, gaps } = payload;
   const incompletas = payload.fontes_incompletas ?? [];
   const recebidasIncompletas = incompletas.some((f) => f.fonte === "messages");
-  // A taxa de ajuda é razão de três contagens: qualquer uma que falhou faz o
+  // A taxa de ajuda é razão de duas contagens: qualquer uma que falhou faz o
   // número não querer dizer nada — um 0 ali seria "ninguém precisou de pessoa".
   const ajudaIncompleta = incompletas.some(
     (f) => f.motivo === "falhou" && FONTES_DA_AJUDA.has(f.fonte),
@@ -538,21 +543,21 @@ function Conteudo({ payload }: { payload: NonNullable<ReturnType<typeof useEvolu
         <div className="grid gap-3 sm:grid-cols-3">
           <StatCard
             rotulo={t("Regras que você ensinou")}
-            valor={num(learned.memory_entries)}
+            valor={num(learned.memory_entries, tagDoIdioma)}
             significa={t(
               "Instruções publicadas na Memória da IA. Valem para toda conversa, de todos os agentes.",
             )}
           />
           <StatCard
             rotulo={t("Melhorias que você aprovou")}
-            valor={num(learned.proposals_applied)}
+            valor={num(learned.proposals_applied, tagDoIdioma)}
             significa={t(
               "Sugestões que o sistema tirou dos próprios atendimentos e que você revisou e aceitou.",
             )}
           />
           <StatCard
             rotulo={t("Habilidades instaladas")}
-            valor={num(learned.skills_installed)}
+            valor={num(learned.skills_installed, tagDoIdioma)}
             significa={t(
               "Skills que o agente passou a carregar quando a conversa pede — por exemplo, fechar um agendamento.",
             )}
@@ -696,22 +701,33 @@ function Conteudo({ payload }: { payload: NonNullable<ReturnType<typeof useEvolu
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <StatCard
             rotulo={t("Negócios fechados pelo agente")}
-            valor={num(outcome.won)}
+            valor={num(outcome.won, tagDoIdioma)}
             significa={t(SIGNIFICA_GANHOS)}
           />
           <StatCard
             rotulo={t("Negócios perdidos pelo agente")}
-            valor={num(outcome.lost)}
+            valor={num(outcome.lost, tagDoIdioma)}
             significa={t(SIGNIFICA_PERDIDOS)}
           />
           <StatCard
             rotulo={t("Mudanças de passo no atendimento")}
-            valor={num(outcome.stage_transitions)}
+            valor={num(outcome.stage_transitions, tagDoIdioma)}
             significa={t(SIGNIFICA_MUDANCAS)}
           />
           <StatCard
             rotulo={t("Casos que precisaram de uma pessoa")}
-            valor={ajudaIncompleta ? t("Indisponível agora") : taxaDeAjuda(outcome.handoff_rate, t)}
+            valor={ajudaIncompleta ? t("Indisponível agora") : taxaDeAjuda(outcome.handoff_rate, t, tagDoIdioma)}
+            aviso={
+              ajudaIncompleta
+                ? null
+                : avisoDaTaxaDePassagens(
+                    outcome.passagens_registro_desde,
+                    payload.range,
+                    // Dia UTC, como o período e os gráficos desta tela.
+                    (iso) => new Date(iso).toLocaleDateString(tagDoIdioma, { timeZone: "UTC" }),
+                    t,
+                  )
+            }
             significa={t(SIGNIFICA_AJUDA)}
           />
           <StatCard

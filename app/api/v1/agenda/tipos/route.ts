@@ -130,6 +130,7 @@ export async function GET(req: NextRequest): Promise<Response> {
       description: t.descricao,
       category: t.categoria,
       duration_minutes: t.duracaoMin,
+      slot_interval_minutes: t.intervaloMin,
       location_kind: t.localKind,
       location_details: t.localDetalhes,
       default_owner_user_id: t.donoPadraoId,
@@ -143,6 +144,7 @@ export async function GET(req: NextRequest): Promise<Response> {
       // ligado — só como pedir que ligue. Um PATCH cego sobre um estado que a
       // leitura não conta é o mesmo controle decorativo, do outro lado.
       reminder_enabled: t.lembreteLigado,
+      reminder_email_enabled: t.lembretePorEmail ?? false,
       levar_dados_do_negocio: t.levarDadosDoNegocio,
       reminder_channel_session_id: t.lembreteCanalId ?? null,
       reminder_meta_template_id: t.lembreteModeloId ?? null,

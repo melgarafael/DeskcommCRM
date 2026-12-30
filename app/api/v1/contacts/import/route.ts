@@ -213,11 +213,11 @@ export async function POST(req: NextRequest): Promise<Response> {
   if (csv.erro !== undefined) {
     return fail("validation_failed", t(csv.erro), 422, { requestId });
   }
-  const rows = csv.linhas.map(({ cells }) => cells);
+  const rows = csv.linhas;
   if (rows.length < 2) {
     return fail("validation_failed", t("CSV vazio ou sem linhas de dados."), 422, { requestId });
   }
-  const header = rows[0]!;
+  const header = rows[0]!.cells;
   const mapeado = mapHeader(header, t, doc);
   if (mapeado.motivo !== null) {
     return fail("validation_failed", `${t("Cabeçalho inválido:")} ${mapeado.motivo}.`, 422, {
@@ -240,9 +240,9 @@ export async function POST(req: NextRequest): Promise<Response> {
   const candidatos: Array<{ linha: number; contato: Record<string, unknown> }> = [];
   const errors: LinhaErro[] = [];
 
-  for (let i = 0; i < dataRows.length; i++) {
-    const linha = i + 2; // 1-based contando o cabeçalho — bate com o editor de planilhas.
-    const { contato, motivo } = mapLinha(dataRows[i]!, indices, t, doc, perfil.telefoneExemplo);
+  // `rowNumber` nasce antes de a linha em branco sair: é o número que a pessoa vê no arquivo.
+  for (const { cells, rowNumber: linha } of dataRows) {
+    const { contato, motivo } = mapLinha(cells, indices, t, doc, perfil.telefoneExemplo);
     if (motivo !== null) {
       errors.push({ linha, motivo });
       continue;
@@ -378,13 +378,16 @@ export async function POST(req: NextRequest): Promise<Response> {
     if (ids.length > 0) {
       const { data, error } = await buscaEmLotes(
         ids,
-        (lote) =>
-          supabase
+        (lote) => {
+          const consulta = supabase
             .from("contacts")
             .select("id, tags, updated_at")
             .eq("organization_id", orgId)
             .is("is_merged_into", null)
-            .in("id", lote),
+            .in("id", lote);
+          // O token reconhece a ficha pessoal e não a altera: sem as etiquetas dela, a linha é pulada.
+          return authz.via === "token" ? consulta.eq("is_personal", false) : consulta;
+        },
         { bytesPorLote: BYTES_DE_VALORES_POR_LOTE },
       );
       if (error) return lookupFailure();
@@ -446,6 +449,7 @@ export async function POST(req: NextRequest): Promise<Response> {
         atualizadoEm: versaoPorContato.get(idExistente),
         etiquetas: tags,
         requestId,
+        semPessoal: authz.via === "token",
       });
       if (resultado.tipo === "acrescentado") {
         taggedExisting += 1;

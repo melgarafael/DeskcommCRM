@@ -179,7 +179,8 @@ export const ApiErrorCodes = {
   api_token_teto_atingido: "api_token_teto_atingido",
   // POST /api/v1/contacts com telefone já cadastrado na mesma organização
   // (índice uniq_contacts_org_phone). O corpo traz `details.contact_id` para a
-  // tela oferecer o contato existente em vez de só mostrar que deu erro.
+  // tela oferecer o contato existente em vez de só mostrar que deu erro. A ficha fora da
+  // vista de quem pede responde sem `details`.
   contact_exists: "contact_exists",
   // POST/PATCH /api/v1/attendants/sectors com nome que já existe na organização
   // (índice attendant_sectors_org_name_unique, migration 0801).

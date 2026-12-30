@@ -177,13 +177,13 @@ export function ContactsTable({
     enabled: alvoId !== null,
     retry: false,
     queryFn: async () => {
-      if (!alvoId) return { vinculos: [], por_tabela: {} };
+      if (!alvoId) return { vinculos: [], por_tabela: {}, pessoa_sai_junto: false };
       const corpo = await apiClient.get<{
-        data?: { vinculos: string[]; por_tabela: Record<string, number> };
+        data?: { vinculos: string[]; por_tabela: Record<string, number>; pessoa_sai_junto?: boolean };
       }>(`/api/v1/contacts/${alvoId}/vinculos`);
       // O MESMO formato do `error.details` do 409: a frase da tela é uma só,
       // servida pela mesma função dos dois caminhos.
-      return corpo.data ?? { vinculos: [], por_tabela: {} };
+      return corpo.data ?? { vinculos: [], por_tabela: {}, pessoa_sai_junto: false };
     },
   });
   const avisoDeVinculo = alvo ? mensagemDeBloqueioPorVinculo(vinculos.data, t) : null;
@@ -428,6 +428,15 @@ export function ContactsTable({
               (plural e chave vindos do servidor), e o link vai direto para a
               Agenda — é lá que o compromisso é cancelado.
             */}
+            {/*
+              A33: este é o ÚLTIMO contato da pessoa, e ela sai junto (com os
+              vínculos dela com empresas). Só informação: não barra nada.
+            */}
+            {vinculos.data?.pessoa_sai_junto ? (
+              <span className="mt-2 block text-sm" data-testid="aviso-pessoa-sai-junto">
+                {t("Este é o último contato da pessoa vinculada a ele: a pessoa e os vínculos dela com empresas também serão excluídos.")}
+              </span>
+            ) : null}
             {avisoDeVinculo ? (
               <span className="mt-2 block text-sm font-medium text-warning-fg">
                 {avisoDeVinculo}{" "}

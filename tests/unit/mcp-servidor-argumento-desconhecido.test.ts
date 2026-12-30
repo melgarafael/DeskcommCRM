@@ -36,7 +36,11 @@ vi.mock("@/lib/mcp/rate-limit", () => ({
   // O teto próprio de uma ferramenta (o relatório do funil tem um) vem depois do papel.
   verificarTetoDaFerramenta: async () => {},
 }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
+// A conversa existe: a escrita que a recebe por id é conferida antes do handler.
+vi.mock("@/lib/supabase/admin", () => {
+  const conversa = { select: () => conversa, eq: () => conversa, maybeSingle: async () => ({ data: { id: "conversa" }, error: null }) };
+  return { createAdminClient: () => ({ from: () => conversa }) };
+});
 vi.mock("@/lib/logger", () => ({
   logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
@@ -110,7 +114,8 @@ const AUTH = {
   role: "admin" as const,
   actor: { type: "api_token" as const, id: "tok", role: "admin" as const },
   apiTokenId: "tok",
-  scopes: ["mcp:read", "mcp:write"],
+  // Com os escopos de configuração: a varredura chama o catálogo inteiro.
+  scopes: ["mcp:read", "mcp:write", "config:read", "config:write"],
 };
 const UUID = "00000000-0000-4000-8000-000000000009";
 const INVENTADO = "argumento_que_nao_existe";

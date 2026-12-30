@@ -49,7 +49,7 @@ describe("visibilidade de senha no acesso", () => {
       expect(password).toHaveAttribute("type", "password");
       expect(confirmation).toHaveAttribute("type", "password");
 
-      fireEvent.change(password, { target: { value: "Senha123!" } });
+      fireEvent.change(password, { target: { value: "Senha1234567!" } });
       expect(screen.getByRole("meter", { name: "Força da senha" })).toHaveAttribute(
         "aria-valuenow",
         "4",

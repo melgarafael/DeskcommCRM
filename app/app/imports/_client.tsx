@@ -170,16 +170,26 @@ export function ImportsListClient() {
   }, [podeEscolherODono]);
 
   async function enviar(modo: "previa" | "importar") {
-    if (!file) return;
+    if (!file || uploading) return;
     setUploading(true);
     setMessage(null);
     const fd = new FormData();
     fd.set("file", file);
-    if (modo === "previa") fd.set("previa", "true");
-    else fd.set("dono_user_id", donoId);
-    const res = await fetch("/api/v1/imports", { method: "POST", body: fd });
-    const json = await res.json();
+    if (modo === "previa") {
+      setPrevia(null);
+      fd.set("previa", "true");
+    } else {
+      fd.set("dono_user_id", donoId);
+    }
+    const resposta = await fetch("/api/v1/imports", { method: "POST", body: fd })
+      .then(async (res) => ({ res, json: await res.json() }))
+      .catch(() => null);
     setUploading(false);
+    if (!resposta) {
+      setMessage(t("Falha na importação."));
+      return;
+    }
+    const { res, json } = resposta;
     if (!res.ok) {
       setMessage(json.error?.message ?? t("Falha na importação."));
       return;
@@ -240,6 +250,7 @@ export function ImportsListClient() {
         >
           <Input
             type="file"
+            disabled={uploading}
             accept=".csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
             onChange={(e) => {
               setFile(e.target.files?.[0] ?? null);

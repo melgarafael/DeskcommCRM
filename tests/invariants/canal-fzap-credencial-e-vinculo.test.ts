@@ -3,9 +3,9 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { GOV_ADMIN, GOV_ORG, lastLine, seedGov, sql, writeCountAs } from "./gov-helpers";
 import { motivoDoErro } from "./psql-transporte";
 
-const FZAP = "f9793000-0000-4000-8000-000000000001";
-const FZAP_B = "f9793000-0000-4000-8000-000000000002";
-const ORG_B = "f9793000-0000-4000-8000-0000000000b1";
+const FZAP = "f9843000-0000-4000-8000-000000000001";
+const FZAP_B = "f9843000-0000-4000-8000-000000000002";
+const ORG_B = "f9843000-0000-4000-8000-0000000000b1";
 const RECUSA = "canal_ligacao_ao_provedor_e_do_servidor";
 
 const linhaValida = `
@@ -13,7 +13,7 @@ const linhaValida = `
     (id, organization_id, provider, fzap_instance_id, fzap_token_encrypted, fzap_base_url,
      fzap_webhook_id, webhook_secret_encrypted, webhook_path_token, phone_number, display_name)
   values ('${FZAP}', '${GOV_ORG}', 'fzap', 'inst-1', '\\x01'::bytea, 'https://fzap.example.com',
-          'wh-1', '\\x00'::bytea, 'tok-fzap-9793', '+5511999990001', 'FZAP teste');`;
+          'wh-1', '\\x00'::bytea, 'tok-fzap-9843', '+5511999990001', 'FZAP teste');`;
 
 function erroDe(fn: () => unknown): string | null {
   try {
@@ -56,18 +56,18 @@ beforeAll(() => {
   seedGov();
   sql(`
     insert into public.organizations (id, slug, legal_name, display_name)
-      values ('${ORG_B}', 'fzap-9793-b', 'FZAP 9793 B', 'FZAP 9793 B') on conflict do nothing;
+      values ('${ORG_B}', 'fzap-9843-b', 'FZAP 9843 B', 'FZAP 9843 B') on conflict do nothing;
     do $b$ begin
       insert into public.channel_sessions
         (id, organization_id, provider, fzap_instance_id, fzap_token_encrypted, fzap_base_url,
          fzap_webhook_id, webhook_secret_encrypted, webhook_path_token, phone_number, display_name)
       values ('${FZAP_B}', '${ORG_B}', 'fzap', 'inst-b', '\\x01'::bytea, 'https://fzap-b.example.com',
-              'wh-b', '\\x00'::bytea, 'tok-fzap-9793-b', '+5511999990009', 'FZAP B teste');
+              'wh-b', '\\x00'::bytea, 'tok-fzap-9843-b', '+5511999990009', 'FZAP B teste');
     exception when unique_violation then null; end $b$;
   `);
 });
 
-describe("9793: credenciais FZAP são do servidor e o vínculo ativo é único", () => {
+describe("9843: credenciais FZAP são do servidor e o vínculo ativo é único", () => {
   it("⭐ o service role grava a sessão FZAP válida; o admin da organização não consegue ler o token cifrado nem gravar as colunas FZAP", () => {
     const erroInsert = erroDe(() =>
       sql(`
@@ -127,7 +127,7 @@ describe("9793: credenciais FZAP são do servidor e o vínculo ativo é único",
     ).toBe("FZAP B teste");
   });
 
-  it("⭐ authenticated lê as colunas não secretas da própria sessão FZAP (grant da 9793) sem ler o token", () => {
+  it("⭐ authenticated lê as colunas não secretas da própria sessão FZAP (grant da 9843) sem ler o token", () => {
     const leitura = sql(`
       begin;
       ${linhaValida};

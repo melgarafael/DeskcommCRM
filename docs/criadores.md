@@ -113,11 +113,30 @@ para os seus clientes. Siga o [guia de revenda](white-label.md).
 
 ## Vitrine: vídeos e textos da comunidade
 
-Ainda não há nenhum conteúdo listado. O seu pode ser o primeiro.
+Conteúdo de quem não é do projeto, do mais recente para o mais antigo. Falta o seu? Veja
+abaixo como enviar.
 
 | Conteúdo | Autor | Idioma | Tipo | Gravado na versão |
 |---|---|---|---|---|
-| | | | | |
+| [CRM + WhatsApp + IA + Estoque + Financeiro + Automações - PARTE 4](https://www.youtube.com/watch?v=YUEzYGTwpVI) | [CRM com Marcos](https://www.youtube.com/channel/UC92smn7BZO58nGOcI-oulAg) | Português | Tutorial | v1.142.0 |
+| [Como Implementar e Revender o DeskcommCRM: 12 Pontos Técnicos](https://www.youtube.com/watch?v=0TmLt40VAQ0) | [CRM com Marcos](https://www.youtube.com/channel/UC92smn7BZO58nGOcI-oulAg) | Português | Tutorial | v1.141.0 |
+| [CRM + IA + Estoque + Financeiro + Marketing GRATUITO na Sua VPS \| DeskcommCRM Parte 3](https://www.youtube.com/watch?v=BK6otoBRw9A) | [CRM com Marcos](https://www.youtube.com/channel/UC92smn7BZO58nGOcI-oulAg) | Português | Tutorial | v1.134.0 |
+| [CRM de WhatsApp Grátis com Agente de IA (Tour pelo DeskcommCRM)](https://www.youtube.com/watch?v=_wH99P4CDbk) | [CRM com Marcos](https://www.youtube.com/channel/UC92smn7BZO58nGOcI-oulAg) | Português | Visão geral | v1.129.0 |
+| [Configurando IA avançada no DeskcommCRM: transferência, rodízio e filas no WhatsApp](https://www.youtube.com/watch?v=3ikOg22v1Gs) | [CRM com Marcos](https://www.youtube.com/channel/UC92smn7BZO58nGOcI-oulAg) | Português | Tutorial | v1.128.0 |
+| [Qual VPS da Hostinger escolher para o DeskcommCRM? 4 GB ou 8 GB?](https://www.youtube.com/watch?v=VM8RIZrcfVM) | [CRM com Marcos](https://www.youtube.com/channel/UC92smn7BZO58nGOcI-oulAg) | Português | Tutorial | v1.128.0 |
+| [Como Instalar um CRM Grátis com WhatsApp e IA na Sua VPS (DeskcommCRM na Hostinger) PARTE 3](https://www.youtube.com/watch?v=1a6vwsCQFk0) | [CRM com Marcos](https://www.youtube.com/channel/UC92smn7BZO58nGOcI-oulAg) | Português | Tutorial | v1.126.0 |
+| [Agente de IA no WhatsApp: Funil CRM e Configuração Completa \| DeskcommCRM Parte 4](https://www.youtube.com/watch?v=NDjs6mUX6nk) | [CRM com Marcos](https://www.youtube.com/channel/UC92smn7BZO58nGOcI-oulAg) | Português | Tutorial | v1.126.0 |
+| [Como Instalar um CRM Grátis com WhatsApp e IA na Sua VPS (DeskcommCRM na Hostinger) PARTE 2](https://www.youtube.com/watch?v=d2wgamwEfvk) | [CRM com Marcos](https://www.youtube.com/channel/UC92smn7BZO58nGOcI-oulAg) | Português | Tutorial | v1.126.0 |
+| [Como Instalar o DeskcommCRM Gratuito \| Parte 1: VPS e Domínio](https://www.youtube.com/watch?v=dksso7zrEoo) | [CRM com Marcos](https://www.youtube.com/channel/UC92smn7BZO58nGOcI-oulAg) | Português | Tutorial | v1.125.0 |
+| [DeskcommCRM: CRM Grátis para WhatsApp Sem Termo Técnico](https://www.youtube.com/watch?v=OF8WZF0SUz8) | [CRM com Marcos](https://www.youtube.com/channel/UC92smn7BZO58nGOcI-oulAg) | Português | Visão geral | v1.124.0 |
+| [Como Rastrear Leads da Meta e do Google no CRM \| DeskcommCRM Passo a Passo](https://www.youtube.com/watch?v=Yz_nrCWf6X0) | [CRM com Marcos](https://www.youtube.com/channel/UC92smn7BZO58nGOcI-oulAg) | Português | Tutorial | v1.116.0 |
+| [DeskcommCRM Ainda melhor na versão nova: testei os 7 pontos](https://www.youtube.com/watch?v=FhAAKOzV-pQ) | [CRM com Marcos](https://www.youtube.com/channel/UC92smn7BZO58nGOcI-oulAg) | Português | Análise | v1.109.0 |
+| [DeskcommCRM: CRM Grátis para WhatsApp com IA Vale a Pena?](https://www.youtube.com/watch?v=3eM6RU6CDPw) | [CRM com Marcos](https://www.youtube.com/channel/UC92smn7BZO58nGOcI-oulAg) | Português | Análise | v1.88.0 |
+| [DeskcommCRM GitHub Setup Guide: Self-Hosted WhatsApp AI Sales Without SaaS Fees](https://www.youtube.com/watch?v=PhCAfy0oUYk) | [Alex Hitt](https://www.youtube.com/channel/UCKhKnxp8JhHu1FsbyZYxqwg) | Inglês | Tutorial | v1.30.0 |
+| [DeskcommCRM: Open-Source WhatsApp CRM Full Setup Guide](https://www.youtube.com/watch?v=lrmJ_zDpqyg) | [CLI Stack](https://www.youtube.com/channel/UC8oGJUnTu5_-byJPdntiQsQ) | Inglês | Tutorial | v1.19.0 |
+
+A coluna de versão traz a que estava publicada no dia do vídeo; o autor pode ter gravado numa
+anterior. Você é o autor e a versão está errada? Mande a correção pelo mesmo caminho do envio.
 
 **Para entrar**, o conteúdo precisa:
 

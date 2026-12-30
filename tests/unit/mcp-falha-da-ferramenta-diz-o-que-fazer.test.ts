@@ -126,6 +126,13 @@ function mensagensForaDoLog(arquivo: string, texto: string): Achado[] {
  */
 const MENSAGENS_ESCRITAS_PARA_QUEM_CHAMOU: ReadonlyArray<{ arquivo: string; codigo: string; motivo: string }> = [
   {
+    arquivo: "lib/mcp/tools/agendamento.ts",
+    codigo: "if (e instanceof FalhaExplicada) mensagem = e.message;",
+    motivo:
+      "`semDerrubarOTurno`: a mensagem de `FalhaExplicada` foi escrita para quem chamou. " +
+      "O outro `ApiError` de status 500 ou maior vai por `falhaInterna`, no ramo seguinte.",
+  },
+  {
     arquivo: "lib/mcp/tools/agentes.ts",
     codigo:
       'return r.error === "internal_error" ? falhaInterna(ctx, onde, r.message, "en", jaGravouParte) : (r.message ?? padrao);',
@@ -176,6 +183,13 @@ const MENSAGENS_ESCRITAS_PARA_QUEM_CHAMOU: ReadonlyArray<{ arquivo: string; codi
     arquivo: "lib/mcp/tools/receitas-externas.ts",
     codigo: 'return { erro: "filtro_invalido", mensagem: err.message };',
     motivo: "é sobre o pedido: `ErroDeFiltroDesconhecido`, escrito em `lib/external-db/receitas/tabela-direta.ts`.",
+  },
+  {
+    arquivo: "lib/mcp/tools/start-conversation.ts",
+    codigo: 'if (erro instanceof Error && erro.message === "sem_canal_de_telefone") {',
+    motivo:
+      "não devolve o `.message`: compara o código que `lib/messaging/open-shared-contact-conversation.ts` lança e troca pela " +
+      "frase de `FRASES_DE_FALHA.sem_canal_de_telefone`, escrita para quem chamou.",
   },
   {
     arquivo: "lib/mcp/tools/retencao.ts",

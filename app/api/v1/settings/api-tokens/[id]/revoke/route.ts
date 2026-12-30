@@ -1,4 +1,4 @@
-import { requireSupportWrite } from "@/lib/impersonate/support";
+import { PERMANENT_ACCESS_MESSAGE, requireSupportWrite } from "@/lib/impersonate/support";
 /**
  * POST /api/v1/settings/api-tokens/[id]/revoke — revoke an API token.
  * Idempotent: revoking an already-revoked token returns ok with already_revoked=true.
@@ -11,7 +11,7 @@ import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { desativarAtivacaoDoModulo } from "@/lib/extensions/desativar-do-token";
 import { extensionFailure } from "@/lib/extensions/http";
-import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { traduzir } from "@/lib/i18n/dicionario";
 
 export const dynamic = "force-dynamic";
@@ -30,8 +30,14 @@ export async function POST(
   if (!authz.ok) return authz.response;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const { user: authUser, org: activeOrg } = authz;
+  // O acesso delegado da agência não gere credencial da empresa.
+  if (authUser.support?.agency_id) {
+    return fail("forbidden", PERMANENT_ACCESS_MESSAGE, 403, { requestId });
+  }
 
-  const supabase = await createClient();
+  // `api_tokens` é escrita só pelo servidor (migration 9794): toda consulta abaixo leva a
+  // organização da sessão no filtro.
+  const supabase = createAdminClient();
   const { data: token, error: fetchErr } = await supabase
     .from("api_tokens")
     .select("id, revoked_at, extension_installation_id, module_slug")
@@ -84,7 +90,8 @@ export async function POST(
   const { error: updErr } = await supabase
     .from("api_tokens")
     .update({ revoked_at: nowIso, revoked_by: authUser.id, updated_at: nowIso })
-    .eq("id", id);
+    .eq("id", id)
+    .eq("organization_id", activeOrg.orgId);
   if (updErr) return fail("internal_error", updErr.message, 500, { requestId });
 
   await audit({
