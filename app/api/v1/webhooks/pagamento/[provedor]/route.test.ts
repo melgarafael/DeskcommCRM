@@ -1,13 +1,15 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { argumentos, bancoFalso, operacao, type BancoFalso, type Cadeia, type Resposta } from "@/tests/helpers/banco-falso-da-cobranca";
+import { argumentos, bancoFalso, operacao, valorDoFiltro, type BancoFalso, type Cadeia, type Resposta } from "@/tests/helpers/banco-falso-da-cobranca";
 
 import { novoTokenDoAviso } from "@/lib/pagamentos/assinatura";
 import type { Recebimento } from "@/lib/pagamentos/registrar";
 
 const h = vi.hoisted(() => ({
   ligado: true,
+  ligadoPorEmpresa: {} as Record<string, boolean>,
+  chamadasModulo: [] as Array<{ modulo: string; organizacaoId?: string | null }>,
   permitido: true,
   baldes: [] as string[],
   aviso: vi.fn(),
@@ -20,7 +22,13 @@ vi.mock("@/lib/audit", () => ({
     h.auditorias.push(entrada);
   },
 }));
-vi.mock("@/lib/instalacao/modulos", () => ({ moduloLigado: async () => h.ligado }));
+vi.mock("@/lib/instalacao/modulos", () => ({
+  moduloLigado: async (_db: unknown, modulo: string, organizacaoId?: string | null) => {
+    h.chamadasModulo.push({ modulo, organizacaoId });
+    if (organizacaoId) return h.ligadoPorEmpresa[organizacaoId] ?? h.ligado;
+    return h.ligado;
+  },
+}));
 vi.mock("@/lib/ai/dispatcher/rate-limit", () => ({
   checkRateLimit: async (balde: string) => {
     h.baldes.push(balde);
@@ -39,6 +47,7 @@ const REC = "cccccccc-0000-4000-8000-000000000005";
 const ETAPA_GANHO = "cccccccc-0000-4000-8000-000000000007";
 const ETAPA_ATUAL = "cccccccc-0000-4000-8000-000000000008";
 const PIPELINE = "cccccccc-0000-4000-8000-000000000009";
+const LOCATOR = "loc-conta-webhook-teste";
 
 /** O segredo DESTE recebimento, como o registro o entregou. */
 const { token: TOKEN, hash: HASH } = novoTokenDoAviso();
@@ -73,6 +82,11 @@ let m: Mundo;
 function responder(c: Cadeia): Resposta {
   const op = operacao(c);
   if (c.tabela === "pagamento_recebimentos") return op === "update" ? m.cas : { data: m.linha };
+  if (c.tabela === "organization_payment_gateways") {
+    return valorDoFiltro(c, "eq", "webhook_locator") === LOCATOR
+      ? { data: { organization_id: ORG } }
+      : { data: null };
+  }
   if (c.tabela === "crm_stages") return { data: { id: ETAPA_GANHO, name: "Pago" } };
   if (c.tabela === "crm_leads") return op === "update" ? m.moveu : { data: m.lead };
   if (c.tabela === "crm_lead_activities") return { data: null };
@@ -131,6 +145,8 @@ const escritas = () => h.banco.cadeias.filter((c) => operacao(c) !== "select");
 beforeEach(() => {
   vi.clearAllMocks();
   h.ligado = true;
+  h.ligadoPorEmpresa = {};
+  h.chamadasModulo = [];
   h.permitido = true;
   h.baldes = [];
   h.auditorias = [];
@@ -153,6 +169,15 @@ describe("webhook do pagamento do cliente final", () => {
   it("⭐ módulo `link_de_pagamento` desligado: 404, e nem o recebimento é lido", async () => {
     h.ligado = false;
     const r = await entregar();
+    expect(r.status).toBe(404);
+    expect(h.banco.cadeias).toEqual([]);
+    // O caminho manual (sem localizador) continua perguntando só a instalação (§8.1).
+    expect(h.chamadasModulo).toEqual([{ modulo: "link_de_pagamento", organizacaoId: undefined }]);
+  });
+
+  it("com o localizador da conta, segue o contrato por conta e nunca o manual", async () => {
+    // Provedor sem adaptador de conta: 404, sem olhar `?r=`/`?t=` nem o recebimento.
+    const r = await entregar({ query: `?l=loc&r=${REC}&t=${TOKEN}` });
     expect(r.status).toBe(404);
     expect(h.banco.cadeias).toEqual([]);
   });
@@ -193,13 +218,12 @@ describe("webhook do pagamento do cliente final", () => {
     expect(escritas()).toEqual([]);
   });
 
-  it("⭐ valor do aviso diferente do registrado: 200 sem efeito (reentregar não muda o valor)", async () => {
+  it("⭐ valor do aviso diferente do registrado: 200, a conferir e auditado (reentregar não muda o valor)", async () => {
     m.linha = pendente({ valor_cents: 15000 });
     const r = await entregar();
     expect(r.status).toBe(200);
-    expect(((await r.json()) as { data: unknown }).data).toMatchObject({ ignorado: "valor_divergente" });
-    expect(escritas()).toEqual([]);
-    expect(h.auditorias).toEqual([]);
+    expect(((await r.json()) as { data: unknown }).data).toMatchObject({ recebido: true, status: "a_conferir", negocio: "a_conferir" });
+    expect(h.auditorias).toEqual([expect.objectContaining({ action: "pagamento.a_conferir" })]);
   });
 
   describe("prova de origem", () => {

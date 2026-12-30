@@ -1986,12 +1986,17 @@ export function blocosDoSistemaDoTurno(input: BlocosDoSistemaDoTurno): string[] 
  * ponytail: `crm_query_external_data` fica de fora — coluna livre de banco alheio.
  */
 const LEITURAS_DE_REGISTRO_DA_ORG = new Set([
+  // Devolve o valor que o SERVIDOR cobrou; o combinado na conversa volta sem `valor_cents`.
+  'crm_solicitar_pagamento',
   'crm_search_products',
   'crm_search_knowledge',
   'crm_list_contact_orders',
   'crm_list_honorarios_parcelas',
   'crm_get_honorarios_contrato',
 ]);
+
+/** Abaixo da passagem (-1): as mensagens de cobrança descem a partir daqui. */
+const PRIMEIRO_SEQ_DA_COBRANCA = -10;
 
 /**
  * Tools de agenda cuja EXECUÇÃO neste turno arma o `agendaStallGate` (before-send.ts) —
@@ -5175,6 +5180,62 @@ async function executarTurnoDoAgente(
     }
   }
 
+  // ADR-0009 — a cobrança que o agente pediu sai pela MESMA cadeia de travas das
+  // respostas. É texto do sistema: a restrição comercial e o spinning não o julgam,
+  // e o serviço de pagamentos já recusou a empresa que deixa valores com a equipe.
+  // `seq` negativo e próprio: não disputa a posição das falas do modelo.
+  let seqDaCobranca = PRIMEIRO_SEQ_DA_COBRANCA;
+  const cobrancasEntregues = new Set<string>();
+  const entregarCobranca = async (cobrancaId: string, mensagens: readonly string[]): Promise<boolean> => {
+    // O modelo que chama a ferramenta duas vezes no turno não manda o link duas vezes.
+    if (cobrancasEntregues.has(cobrancaId)) return true;
+    for (const [i, body] of mensagens.entries()) {
+      const seqDesta = seqDaCobranca--;
+      const chain = await runBeforeSend({
+        pool,
+        log: runLog,
+        agentOperation,
+        tenantId,
+        leadId,
+        jobId: liveJob().id,
+        channelSessionId: input.channelSessionId,
+        body,
+        optedOutThisTurn,
+        resposta: eTurnoDeResposta(liveJob()),
+        crmDailyLimit: null,
+        now: clock(),
+        ...(deps.sleep !== undefined ? { sleep: deps.sleep } : {}),
+        ...(lgpd !== undefined ? { lgpd } : {}),
+        ...(agentConfig?.agentId != null ? { agentId: agentConfig.agentId } : {}),
+        ...(deps.knobs.disclosureMode !== undefined ? { disclosureMode: deps.knobs.disclosureMode } : {}),
+        enforceCommercialRestriction: false,
+        enforceSpinning: false,
+        corpoForaDoRastro: true,
+        send: async (finalBody: string) => {
+          if (await pessoaAssumiuDuranteOTurno()) return ENVIO_ABORTADO_PELA_PESSOA;
+          return liveChannel().send({
+            tenantId,
+            leadId,
+            jobId: liveJob().id,
+            jobClaim: claimOfJob(liveJob()),
+            agentOperation,
+            seq: seqDesta,
+            conversationId: input.conversationId,
+            body: finalBody,
+            cobrancaId,
+          });
+        },
+      });
+      rastroDoEnvio.registrarCadeia(chain);
+      if (chain.status === 'sent') outcomes.push(chain.outcome);
+      // Na fila não é entregue: a equipe é avisada, e `enviado_em` não mente.
+      const saiu = chain.status === 'sent' && ['sent', 'already_sent'].includes(chain.outcome.kind);
+      // O link é a primeira; sem o código, o cliente ainda paga por ele.
+      if (!saiu) return i > 0;
+      cobrancasEntregues.add(cobrancaId);
+    }
+    return mensagens.length > 0;
+  };
   const rawTools: ToolSet = {
     get_lead_context: tool({
       ...AGENT_TOOL_DEFS.get_lead_context,
@@ -7258,9 +7319,11 @@ async function executarTurnoDoAgente(
           runLog,
           // #3333 — o MESMO coletor que o gate lê. A ponte anota o desfecho de cada escrita
           // (o `success` do audit), e `registroDoTurno()` o entrega ao `before-send`.
+          // Cobrança: na prévia a ferramenta aparece e vira proposta, sem entregar; no turno real,
+          // só cobra quem está respondendo ao cliente (acompanhamento não cobra).
           preview
-            ? { readOnly: true, efeitos: efeitosDoTurno, nativasDoTurno, camposDaFicha }
-            : { readOnly: false, efeitos: efeitosDoTurno, nativasDoTurno, camposDaFicha },
+            ? { readOnly: true, efeitos: efeitosDoTurno, nativasDoTurno, camposDaFicha, entregarCobranca: async () => false }
+            : { readOnly: false, efeitos: efeitosDoTurno, nativasDoTurno, camposDaFicha, ...(eTurnoDeResposta(liveJob()) ? { entregarCobranca } : {}) },
         );
         if (mcp !== null) {
           mcpCleanup = mcp.cleanup;
@@ -7281,6 +7344,10 @@ async function executarTurnoDoAgente(
                   else if (name === 'crm_search_knowledge') evidenciasComerciais.registrarConhecimento(resultado);
                   // Lastro comercial: o valor do registro, com ou sem critério de oferta.
                   if (name !== 'crm_search_knowledge') valoresConsultados.push(...valoresDoRegistro(resultado));
+                  // A cobrança já está com uma pessoa: "a equipe confirma e envia" tem quem a cumpra.
+                  if (name === 'crm_solicitar_pagamento' && (resultado as { situacao?: string } | null)?.situacao === 'a_equipe_confirma') {
+                    estadoDoTurno.followupAgendadoNesteTurno = true;
+                  }
                   return resultado;
                 }) as typeof mcpTool.execute,
               };

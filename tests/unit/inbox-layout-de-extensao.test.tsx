@@ -64,6 +64,7 @@ get.mockImplementation(async (url?: string) => {
   return { data: [] };
 });
 
+vi.mock("@/components/pagamentos/CobrancasDoCliente", () => ({ CobrancasDoCliente: () => null }));
 vi.mock("@/lib/api/client", () => ({
   apiClient: {
     get: (...args: unknown[]) => get(...args),

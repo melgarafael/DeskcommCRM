@@ -1106,6 +1106,9 @@ segunda requisição simultânea colidir no índice único em vez de executar de
    Falha ao gravar o recibo não vira erro: o efeito já aconteceu, e erro faria o cliente
    retentar e duplicar.
 
+A tabela é do servidor: só `service_role` tem privilégio nela, e a rota põe a organização no
+filtro de toda consulta.
+
 `request_hash` é `bytea`: gravado como o literal `\x<hex>` e normalizado na leitura
 (`\x…` do PostgREST, `Buffer` do driver `pg`).
 

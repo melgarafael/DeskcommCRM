@@ -126,7 +126,7 @@ export async function lerConversaDoCaso(
   const { rows } = await db.query<
     CorpoDaMensagemRow & { direction: string; sent_at: Date | null; depois_da_abertura: boolean }
   >(
-    `select direction, type, body, media_url, media_storage_path, media_derived_text,
+    `select direction, type, body, media_url, media_storage_path, media_derived_text, metadata,
             sent_at, (sent_at > $5) as depois_da_abertura
        from messages
       where organization_id = $1

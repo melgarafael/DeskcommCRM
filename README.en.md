@@ -1086,10 +1086,8 @@ This is a **self-hosted** project: each person runs the CRM on their **own infra
   **Settings › Notices** (everything, or just one of the two kinds). With
   everything off, the system fetches nothing. The server administrator can
   also turn it off in `.env` (`RECADOS_GERAL=desligado`), and then the screen
-  cannot turn it back on. **In this version the channel ships without a key,
-  so it fetches and shows nothing**: no banner, no icon, no Notices screen. It
-  wakes up in a future version that brings the key. To check, the list of
-  built-in keys is empty: `grep -n "CHAVES_EMBUTIDAS:" lib/recados/chaves.ts`.
+  cannot turn it back on. The keys that check the signature ship inside the
+  system: `grep -n -A3 "CHAVES_EMBUTIDAS:" lib/recados/chaves.ts`.
   A key set in `RECADOS_CHAVE_PUBLICA` in `.env` replaces the built-in ones
   (it exists for testing and for a fork with its own channel, together with
   `RECADOS_ORIGEM`).

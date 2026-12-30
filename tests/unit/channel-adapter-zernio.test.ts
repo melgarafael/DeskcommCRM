@@ -9,6 +9,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  *   POST /v1/inbox/conversations              → 201 { success, data:{ messageId, conversationId } }
  *   POST /v1/inbox/conversations/{id}/messages → 200 { success, data:{ messageId, conversationId } }
  *
+ * Na v2 (openapi-v2 lido em 11/12/2026) os dois viraram um só:
+ *
+ *   POST /v2/messages  { conversationId, message }               → 200 { conversationId, messageId }
+ *   POST /v2/messages  { accountId, to, template:{…components} } → 200 { conversationId, messageId }
+ *
  * O `messageId` é um **wamid da Meta**, não um id do intermediário — mesmo
  * espaço de identificador do canal oficial, então o eco do webhook casa direto.
  *
@@ -62,7 +67,18 @@ function respondeOk(status = 200) {
   fetchMock.mockResolvedValueOnce({
     ok: true,
     status,
-    json: async () => ({ success: true, data: { messageId: WAMID, conversationId: THREAD } }),
+    json: async () => ({ conversationId: THREAD, messageId: WAMID, messageIds: [WAMID] }),
+  });
+}
+
+/** A recusa no corpo único da v2: `error.{code, message, retryable, details}`. */
+function respondeErro(status: number, erro: Record<string, unknown>, headers?: Record<string, string>) {
+  fetchMock.mockResolvedValueOnce({
+    ok: false,
+    status,
+    statusText: "Bad Request",
+    headers: new Headers(headers ?? {}),
+    json: async () => ({ error: { type: "invalid_request_error", requestId: "req_1", ...erro } }),
   });
 }
 
@@ -139,7 +155,7 @@ describe("resolveRecipient", () => {
 });
 
 describe("send — endereça pela THREAD, não pelo telefone", () => {
-  it("põe a thread na URL e o accountId no corpo", async () => {
+  it("manda a thread no corpo do POST /v2/messages — e SEM accountId, que a v2 recusa junto", async () => {
     respondeOk(200);
     await zernioAdapter.send({
       organizationId: ORG,
@@ -150,13 +166,11 @@ describe("send — endereça pela THREAD, não pelo telefone", () => {
       body: "olá",
     });
 
-    expect(ultimaChamada().url).toBe(
-      `https://zernio.com/api/v1/inbox/conversations/${THREAD}/messages`,
-    );
-    expect(corpo()).toMatchObject({ accountId: CREDS.accountId, message: "olá" });
-    // O telefone NÃO endereça este envio — se aparecer na URL, alguém copiou o
-    // adapter do canal oficial sem ler a diferença.
-    expect(ultimaChamada().url).not.toContain("595991733685");
+    expect(ultimaChamada().url).toBe("https://api.zernio.com/v2/messages");
+    expect(corpo()).toEqual({ conversationId: THREAD, message: "olá" });
+    // O telefone NÃO endereça este envio — se aparecer no pedido, alguém copiou
+    // o adapter do canal oficial sem ler a diferença.
+    expect(ultimaChamada().init.body).not.toContain("595991733685");
   });
 
   it("autentica com Bearer", async () => {
@@ -170,6 +184,41 @@ describe("send — endereça pela THREAD, não pelo telefone", () => {
       body: "x",
     });
     expect(ultimaChamada().init.headers?.Authorization).toBe("Bearer sk_test");
+  });
+
+  it("leva Idempotency-Key NOVA a cada envio — a v2 recusa o envio sem ela", async () => {
+    respondeOk();
+    respondeOk();
+    const envelope = {
+      organizationId: ORG,
+      sessionRef: CREDS.accountId,
+      to: "595991733685",
+      providerConversationId: THREAD,
+      kind: "text" as const,
+      body: "x",
+    };
+    await zernioAdapter.send(envelope);
+    const primeira = ultimaChamada().init.headers?.["Idempotency-Key"];
+    await zernioAdapter.send(envelope);
+    const segunda = ultimaChamada().init.headers?.["Idempotency-Key"];
+    expect(primeira).toMatch(/^[0-9a-f-]{36}$/);
+    // Nova, e não derivada da mensagem: a mesma chave devolveria a PRIMEIRA
+    // resposta — uma recusa guardada repetiria a recusa velha na nova tentativa.
+    expect(segunda).not.toBe(primeira);
+  });
+
+  it("com ZERNIO_API_BASE_URL (homologação, dublê), a v2 segue o override em /v2", async () => {
+    credsRef.current = { ...CREDS, baseUrl: "http://127.0.0.1:4010/" };
+    respondeOk();
+    await zernioAdapter.send({
+      organizationId: ORG,
+      sessionRef: CREDS.accountId,
+      to: "5959",
+      providerConversationId: THREAD,
+      kind: "text",
+      body: "x",
+    });
+    expect(ultimaChamada().url).toBe("http://127.0.0.1:4010/v2/messages");
   });
 
   it("devolve o wamid como externalId", async () => {
@@ -300,49 +349,60 @@ describe("send — mídia", () => {
 });
 
 describe("erros", () => {
-  it("erro do provider carrega o CODE — é o que distingue fora-da-janela de bloqueado", async () => {
-    fetchMock.mockResolvedValueOnce({
-      ok: false,
-      status: 400,
-      statusText: "Bad Request",
-      json: async () => ({ error: "24h window closed", code: "PLATFORM_LIMITATION" }),
+  const envio = () =>
+    zernioAdapter.send({
+      organizationId: ORG,
+      sessionRef: CREDS.accountId,
+      to: "5959",
+      providerConversationId: THREAD,
+      kind: "text",
+      body: "x",
     });
-    await expect(
-      zernioAdapter.send({
-        organizationId: ORG,
-        sessionRef: CREDS.accountId,
-        to: "5959",
-        providerConversationId: THREAD,
-        kind: "text",
-        body: "x",
-      }),
-    ).rejects.toThrow(/PLATFORM_LIMITATION/);
+
+  it("erro do provider carrega o CODE — é o que distingue fora-da-janela de bloqueado", async () => {
+    respondeErro(400, { code: "platform_limitation", message: "24h window closed" });
+    await expect(envio()).rejects.toThrow(/zernio_send_failed: 400 platform_limitation: 24h window closed/);
   });
 
-  it("success:false com HTTP 200 também é falha", async () => {
-    fetchMock.mockResolvedValueOnce({
-      ok: true,
-      status: 200,
-      json: async () => ({ success: false, error: "nope" }),
+  it("a recusa da Meta, que na v2 mora em error.details, vai marcada como [plataforma:NNN]", async () => {
+    respondeErro(400, {
+      code: "platform_api_error",
+      message: "Re-engagement message",
+      details: { platformError: { code: 131047, message: "Re-engagement message" } },
     });
-    await expect(
-      zernioAdapter.send({
-        organizationId: ORG,
-        sessionRef: CREDS.accountId,
-        to: "5959",
-        providerConversationId: THREAD,
-        kind: "text",
-        body: "x",
-      }),
-    ).rejects.toThrow(/zernio_send_failed/);
+    await expect(envio()).rejects.toThrow(/\[plataforma:131047\]/);
+  });
+
+  it("429 do provedor vira zernio_throttled, com a espera do Retry-After carimbada", async () => {
+    respondeErro(429, { code: "rate_limited", message: "Too many requests" }, { "retry-after": "30" });
+    await expect(envio()).rejects.toThrow(/^zernio_throttled: 429 rate_limited: Too many requests \[espera:30s\]$/);
+  });
+
+  it("131056 da Meta (em error.details) também é desacelerar, não falhar", async () => {
+    respondeErro(400, {
+      code: "platform_api_error",
+      message: "pair rate limit",
+      details: { platformError: { code: 131056 } },
+    });
+    await expect(envio()).rejects.toThrow(/^zernio_throttled: 400/);
+  });
+
+  it("retryable:true faz a recusa ser transitória — é a v2 dizendo que tentar de novo pode dar certo", async () => {
+    const { naturezaDaFalhaDeEnvio } = await import("@/lib/channels/falha-de-envio");
+    respondeErro(409, { code: "idempotency_conflict", message: "in flight", retryable: true });
+    const erro = await envio().catch((e: unknown) => e);
+    expect(naturezaDaFalhaDeEnvio(erro).natureza).toBe("transitoria");
+
+    respondeErro(400, { code: "invalid_field_value", message: "bad", retryable: false });
+    const definitivo = await envio().catch((e: unknown) => e);
+    expect(naturezaDaFalhaDeEnvio(definitivo).natureza).toBe("permanente");
   });
 });
 
 describe("sendTemplate — o contrato conferido decide onde cada valor vai", () => {
-  // docs.zernio.com/messages/create-inbox-conversation (15/10/2026): texto do
-  // cabeçalho + corpo + sufixo de link numa lista plana; imagem em headerMedia.
-  // Antes, só as chaves numéricas do corpo saíam: a imagem trocada e o valor do
-  // cabeçalho se perdiam sem aviso.
+  // v2 (openapi-v2, 11/12/2026): `template.components` na forma de ENVIO da
+  // plataforma. Antes da v1 ganhar o contrato, só as chaves numéricas do corpo
+  // saíam: a imagem trocada e o valor do cabeçalho se perdiam sem aviso.
   const contrato = deriveTemplateContract({
     name: "oferta_cafeteira",
     language: "pt_BR",
@@ -354,7 +414,7 @@ describe("sendTemplate — o contrato conferido decide onde cada valor vai", () 
     ] as never,
   });
 
-  it("manda headerMedia e a lista na ordem do contrato", async () => {
+  it("abre pelo POST /v2/messages com accountId + to em E.164 e os components na ordem do contrato", async () => {
     respondeOk(201);
     await zernioAdapter.sendTemplate!({
       organizationId: ORG,
@@ -365,21 +425,63 @@ describe("sendTemplate — o contrato conferido decide onde cada valor vai", () 
       values: { "button0:1": "cafeteira", "2": "encomenda", "1": "Ana", "header:1": "https://cdn.x/p.jpg" },
       contrato,
     });
-    expect(ultimaChamada().url).toBe(`${CREDS.baseUrl}/v1/inbox/conversations`);
-    expect(corpo()).toMatchObject({
-      templateName: "oferta_cafeteira",
-      templateLanguage: "pt_BR",
-      templateParams: ["Ana", "encomenda", "cafeteira"],
-      headerMedia: { type: "image", link: "https://cdn.x/p.jpg" },
+    expect(ultimaChamada().url).toBe("https://api.zernio.com/v2/messages");
+    expect(corpo()).toEqual({
+      accountId: CREDS.accountId,
+      to: "+5511900000710",
+      template: {
+        name: "oferta_cafeteira",
+        language: "pt_BR",
+        components: [
+          { type: "header", parameters: [{ type: "image", image: { link: "https://cdn.x/p.jpg" } }] },
+          {
+            type: "body",
+            parameters: [
+              { type: "text", text: "Ana" },
+              { type: "text", text: "encomenda" },
+            ],
+          },
+          { type: "button", sub_type: "url", index: "0", parameters: [{ type: "text", text: "cafeteira" }] },
+        ],
+      },
     });
+    expect(ultimaChamada().init.headers?.["Idempotency-Key"]).toBeTruthy();
+  });
+
+  it("sem link da imagem, o cabeçalho fica de fora — o parceiro manda a amostra aprovada", async () => {
+    respondeOk();
+    await zernioAdapter.sendTemplate!({
+      organizationId: ORG,
+      sessionRef: CREDS.accountId,
+      to: "5511900000710",
+      name: "oferta_cafeteira",
+      language: "pt_BR",
+      values: { "1": "Ana", "2": "encomenda", "button0:1": "cafeteira" },
+      contrato,
+    });
+    const componentes = (corpo().template as { components: Array<{ type: string }> }).components;
+    expect(componentes.map((c) => c.type)).toEqual(["body", "button"]);
+  });
+
+  it("devolve o wamid da raiz da resposta como externalId", async () => {
+    respondeOk();
+    const r = await zernioAdapter.sendTemplate!({
+      organizationId: ORG,
+      sessionRef: CREDS.accountId,
+      to: "5511900000710",
+      name: "oferta_cafeteira",
+      language: "pt_BR",
+      values: { "1": "Ana", "2": "x", "button0:1": "y" },
+      contrato,
+    });
+    expect(r.externalId).toBe(WAMID);
   });
 
   it("a recusa carrega o código da plataforma marcado — é ele que diz se a campanha para", async () => {
-    fetchMock.mockResolvedValueOnce({
-      ok: false,
-      status: 400,
-      statusText: "Bad Request",
-      json: async () => ({ error: "Template paused", code: "platform_api_error", platformError: { code: 132015 } }),
+    respondeErro(400, {
+      code: "platform_api_error",
+      message: "Template paused",
+      details: { platformError: { code: 132015, message: "Template paused" } },
     });
     await expect(
       zernioAdapter.sendTemplate!({

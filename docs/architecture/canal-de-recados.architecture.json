@@ -3,7 +3,7 @@
   "diagram_type": "architecture",
   "meta": {
     "title": "Canal de recados — a instalação busca, ninguém empurra",
-    "subtitle": "arquivo assinado num repositório público; só quem administra vê; nasce dormente (lista de chaves vazia)",
+    "subtitle": "arquivo assinado num repositório público; só quem administra vê; as chaves do mantenedor vêm dentro do produto",
     "output": "canal-de-recados.html",
     "quality_profile": "standard"
   },
@@ -18,7 +18,7 @@
     { "id": "arquivo", "lane": "fora", "col": 0, "type": "external", "label": "v1/publicado.json · ORIGEM_DOS_RECADOS", "sublabel": "raw.githubusercontent.com/melgarafael/recados · assinado (Ed25519)" },
     { "id": "env", "lane": "fora", "col": 3, "type": "config", "label": ".env · RECADOS_*", "sublabel": "GERAL/AVISOS/OPORTUNIDADES: vazio ou 'ligado' deixam com a tela; qualquer outro valor desliga e trava · RECADOS_ORIGEM · RECADOS_CHAVE_PUBLICA" },
 
-    { "id": "chaves", "lane": "servidor", "col": 0, "type": "lib", "label": "lib/recados/chaves.ts", "sublabel": "CHAVES_EMBUTIDAS vazia nesta versão → canal dormente · chavesEmVigor · canalAtivo" },
+    { "id": "chaves", "lane": "servidor", "col": 0, "type": "lib", "label": "lib/recados/chaves.ts", "sublabel": "CHAVES_EMBUTIDAS: R1 (uso) e R0 (reserva) · chavesEmVigor · canalAtivo" },
     { "id": "busca", "lane": "servidor", "col": 1, "type": "service", "label": "lib/recados/busca.ts", "sublabel": "o único fetch · pedidoDosRecados · cache de 6 h, 1 h depois de falha · uma busca por vez · ≤ 512 KB" },
     { "id": "assinatura", "lane": "servidor", "col": 2, "type": "lib", "label": "lib/recados/assinatura.ts · verificarArquivo", "sublabel": "assinaturas → revogação só pela reserva → janela de 24 h → piso único (maior marca entre as chaves não revogadas) → itens" },
     { "id": "conteudo", "lane": "servidor", "col": 3, "type": "lib", "label": "lib/recados/conteudo.ts + destinos.ts", "sublabel": "Zod do item · validade ≤ 90 dias · lista fechada de destinos (crítico só tela interna) · texto puro" },
@@ -72,11 +72,12 @@
   "cards": [
     {
       "dot": "rose",
-      "title": "Dormente nesta versão",
+      "title": "Ligado, com limites",
       "items": [
-        "CHAVES_EMBUTIDAS está vazia: canalAtivo() é falso, podeVerRecados() é falso para todos, as rotas respondem 403 e nenhum pedido de rede sai (grep -n \"CHAVES_EMBUTIDAS:\" lib/recados/chaves.ts)",
-        "DESTINOS_DE_OPORTUNIDADE também está vazia: uma oportunidade com botão seria descartada inteira (lib/recados/destinos.ts)",
-        "acorda com a chave pública embutida, o repositório de recados publicado e o primeiro recado assinado"
+        "CHAVES_EMBUTIDAS traz as chaves do mantenedor (grep -n -A3 \"CHAVES_EMBUTIDAS:\" lib/recados/chaves.ts); a impressão digital de cada uma está presa em lib/recados/quem-ve.test.ts",
+        "lista vazia (um fork que não quer canal) volta ao estado sem canal: canalAtivo() falso, rotas 403, nenhum pedido de rede",
+        "DESTINOS_DE_OPORTUNIDADE está vazia: uma oportunidade com botão seria descartada inteira (lib/recados/destinos.ts)",
+        "o vídeo da apresentação ainda não tem endereço (grep -n \"URL_DO_VIDEO_DA_APRESENTACAO\" components/recados/regras.ts)"
       ]
     },
     {
@@ -93,7 +94,7 @@
       "dot": "sky",
       "title": "Ainda não construído",
       "items": [
-        "o e2e com receptor que conta acessos (desenho C15)",
+        "o e2e do canal ligado dentro do CI: tests/e2e/recados-canal-ativo.spec.ts tem receptor que conta acessos, mas pede servidor próprio e roda na bancada",
         "a cerca de que toda faixa inativa não põe nada na pilha do topo"
       ]
     }

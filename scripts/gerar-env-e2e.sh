@@ -174,6 +174,10 @@ JEV_API_BASE_URL=http://127.0.0.1:3996
 # e do next start.
 COBRANCA_API_BASE_URL_TESTE=http://127.0.0.1:3995
 
+# A conta de recebimento da EMPRESA (pagamentos na conversa) fala com o duble
+# tests/e2e/fixtures/gateway-de-recebimento.ts, na porta seguinte.
+PAGAMENTOS_API_BASE_URL_TESTE=http://127.0.0.1:3994
+
 # Placeholders: 'next start' roda em NODE_ENV=production, e lib/env.ts exige
 # estas vars em produção. As specs não exercitam os serviços por trás delas.
 # Local e CI falham pelos mesmos motivos porque leem ESTE arquivo: o workflow
@@ -244,6 +248,13 @@ NEXT_TELEMETRY_DISABLED=1
 # exercita a política do DSN da comunidade — quem a guarda é
 # \`tests/unit/sentry-comunidade-so-erro.test.ts\`.
 SENTRY_DSN=off
+
+# Canal de recados DESLIGADO na suíte. O produto traz as chaves do mantenedor, então
+# sem isto a faixa de estreia entraria no topo de toda tela do dono e mudaria o que
+# as outras specs medem (altura do topo, o que está sob o clique). O desligamento
+# em si é medido por \`recados-desligado-no-servidor.spec.ts\`; o canal ligado, por
+# \`recados-canal-ativo.spec.ts\`, que precisa de servidor próprio.
+RECADOS_GERAL=desligado
 EOF
 
 echo "==> .env.e2e gerado, apontando para $API_URL (Postgres em $(printf '%s' "$DB_URL" | sed -E 's#^.*@##'))"

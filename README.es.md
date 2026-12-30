@@ -996,10 +996,8 @@ Este es un proyecto **self-host**: cada persona corre el CRM en su **propia infr
   Recados** (todo, o solo uno de los dos tipos). Con todo apagado, el sistema
   no busca nada más. Quien administra el servidor también puede apagarlo en el
   `.env` (`RECADOS_GERAL=desligado`), y entonces la pantalla no puede volver a
-  encenderlo. **En esta versión el canal viene sin clave, y por eso no busca ni
-  muestra nada**: ni franja, ni icono, ni la pantalla de Recados. Despierta en
-  una versión futura que traiga la clave. Para comprobarlo, la lista de claves
-  incluidas está vacía: `grep -n "CHAVES_EMBUTIDAS:" lib/recados/chaves.ts`.
+  encenderlo. Las claves que comprueban la firma vienen dentro del sistema:
+  `grep -n -A3 "CHAVES_EMBUTIDAS:" lib/recados/chaves.ts`.
   Una clave puesta en `RECADOS_CHAVE_PUBLICA` en el `.env` sustituye a las
   incluidas (existe para pruebas y para un fork con canal propio, junto con
   `RECADOS_ORIGEM`).

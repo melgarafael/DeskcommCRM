@@ -45,6 +45,9 @@ const h = vi.hoisted(() => ({
 }));
 
 const activeOrgRef: { current: ActiveOrg | null } = { current: null };
+vi.mock("@/hooks/inbox/useMinhasNaoLidas", () => ({
+  useMinhasNaoLidas: () => ({ data: 0 }),
+}));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
   useAuth: () => ({ activeOrg: activeOrgRef.current }),
 }));
