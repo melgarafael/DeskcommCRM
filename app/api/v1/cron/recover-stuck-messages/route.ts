@@ -28,6 +28,9 @@
  *   - avisa (sem tocar na linha) a outbound `queued` vencida numa conexão que
  *     JÁ VOLTOU a WORKING — a espera que ninguém vê (`avisarEsperaEsquecida`,
  *     abaixo);
+ *   - encerra a `queued` cujo envio nunca voltou com desfecho — a resposta do
+ *     canal se perdeu, ou o processo caiu no meio (`encerrarEnviosSemResposta`):
+ *     pergunta ao canal e, sem prova, marca `envio_incerto`;
  *   - **não reenvia nada.** Reenviar exigiria saber POR QUE não foi, e o envio
  *     em dobro é pior que o não-envio: o cliente recebe a mesma mensagem duas
  *     vezes. Retry é decisão de quem lê o aviso.
@@ -43,6 +46,15 @@ import type { NextRequest } from "next/server";
 
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
+import {
+  CHANNEL_SESSION_REF_COLUMNS,
+  DEFAULT_CHANNEL_PROVIDER,
+  getAdapter,
+  resolveSessionRef,
+  type ChannelSessionRef,
+} from "@/lib/channels";
+import { CHAVE_DA_FALHA_DE_ENVIO, CODIGO_DO_ENVIO_INCERTO } from "@/lib/channels/falha-de-envio";
+import { FRASES_DE_FALHA } from "@/lib/channels/frases-de-falha";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { idiomaDoAviso, preencher } from "@/lib/i18n/idioma-do-aviso";
 import { logger } from "@/lib/logger";
@@ -115,6 +127,15 @@ function vencimentoDaEspera(m: EsperaRow): number {
   return new Date(m.created_at).getTime() + prazo;
 }
 
+/**
+ * Quando um envio em voo já deveria ter terminado. Maior que o pior envio
+ * legítimo — converter o áudio e esperar os 3 min do teto de mídia.
+ */
+const ENVIO_SEM_DESFECHO_MS = 10 * 60 * 1000;
+
+/** Cada linha pode custar uma consulta ao canal: lote pequeno, o resto na rodada seguinte. */
+const LOTE_SEM_DESFECHO = 50;
+
 /** Teto por invocação — a rodada seguinte pega o resto. */
 const SCAN_LIMIT = 500;
 
@@ -134,6 +155,170 @@ export interface RecoverResult {
   organizations: number;
   /** Mensagens que esperavam num canal que já voltou — viraram aviso. */
   esperando: number;
+  /** Envios sem desfecho encerrados: confirmados pelo canal ou marcados `envio_incerto`. */
+  sem_desfecho: number;
+}
+
+interface EnvioSemDesfecho {
+  id: string;
+  organization_id: string;
+  conversation_id: string;
+  contact_id: string | null;
+  sent_via: string;
+  metadata: Record<string, unknown> | null;
+  contacts: { phone_number: string | null; wa_identity: string | null; wa_lid: string | null } | null;
+  conversations: { is_group: boolean; group_chat_id: string | null } | null;
+  channel_sessions: ChannelSessionRef | null;
+}
+
+/**
+ * O ENVIO QUE COMEÇOU E NUNCA DISSE COMO TERMINOU.
+ *
+ * `queued` SEM motivo é a linha entregue ao canal: o envio grava a linha, chama o
+ * provedor e só depois marca `sent`. Se o processo cai nesse meio, ela fica
+ * assim para sempre — ninguém a reenvia, de propósito (pode ter saído), e a tela
+ * a mostra como "indo". Aqui ela ganha desfecho: o canal que sabe responder por
+ * ela confirma; sem prova, vira `envio_incerto` e uma pessoa confere.
+ */
+async function encerrarEnviosSemResposta(
+  admin: ReturnType<typeof createAdminClient>,
+  now: Date,
+  requestId: string,
+): Promise<number> {
+  // O relógio é `updated_at`: o reenvio manual reaproveita a linha antiga.
+  const { data, error } = await admin
+    .from("messages")
+    .select(
+      `id, organization_id, conversation_id, contact_id, sent_via, metadata, contacts:contact_id(phone_number, wa_identity, wa_lid), conversations:conversation_id(is_group, group_chat_id), channel_sessions:channel_session_id(${CHANNEL_SESSION_REF_COLUMNS})`,
+    )
+    .eq("direction", "outbound")
+    .eq("status", "queued")
+    .is("external_id", null)
+    .is("metadata->>queued_reason", null)
+    .is("metadata->>adiado_sem_envio", null)
+    .lt("updated_at", new Date(now.getTime() - ENVIO_SEM_DESFECHO_MS).toISOString())
+    .gte("updated_at", new Date(now.getTime() - ESPERA_TETO_MS).toISOString())
+    .order("updated_at", { ascending: true })
+    .limit(LOTE_SEM_DESFECHO);
+  if (error) {
+    logger.warn("[recover-stuck-messages] varredura de envios sem desfecho falhou", {
+      error: error.message,
+      requestId,
+    });
+    return 0;
+  }
+
+  const incertas = new Map<string, EnvioSemDesfecho[]>();
+  let encerradas = 0;
+  await Promise.all(
+    ((data ?? []) as unknown as EnvioSemDesfecho[]).map(async (m) => {
+      const adapter = m.channel_sessions ? getAdapter(m.channel_sessions.provider ?? DEFAULT_CHANNEL_PROVIDER) : null;
+      const recipient =
+        adapter?.resolveRecipient({
+          isGroup: m.conversations?.is_group ?? false,
+          groupChatId: m.conversations?.group_chat_id ?? null,
+          phoneNumber: m.contacts?.phone_number,
+          waIdentity: m.contacts?.wa_identity,
+          waLid: m.contacts?.wa_lid,
+        }) ?? null;
+      const prova =
+        adapter?.confirmarEnvio && recipient && m.channel_sessions
+          ? await adapter
+              .confirmarEnvio({
+                sessionRef: resolveSessionRef(m.channel_sessions),
+                recipient,
+                messageId: m.id,
+              })
+              .catch(() => null)
+          : null;
+      const enviada = prova !== null && !prova.recusada;
+      const codigo = prova?.recusada ? "ack_error" : CODIGO_DO_ENVIO_INCERTO;
+      const gravar = (comId: boolean) =>
+        admin
+          .from("messages")
+          .update({
+            ...(enviada
+              ? { status: "sent", ack: 0 }
+              : {
+                  status: "failed",
+                  error_code: codigo,
+                  error_message: FRASES_DE_FALHA[codigo],
+                  metadata: {
+                    ...(m.metadata ?? {}),
+                    [CHAVE_DA_FALHA_DE_ENVIO]: { natureza: prova ? "permanente" : "incerta" },
+                  },
+                  ...(prova ? { ack: -1 } : {}),
+                }),
+            ...(prova && comId
+              ? { external_id: adapter?.canonicalExternalId?.(prova.externalId, recipient!) ?? prova.externalId }
+              : {}),
+          })
+          .eq("organization_id", m.organization_id)
+          .eq("id", m.id)
+          // O claim: o envio (ou o eco) que terminou entre a leitura e aqui vence.
+          .eq("status", "queued")
+          .is("external_id", null)
+          .select("id")
+          .maybeSingle();
+      let { data: gravada, error: updErr } = await gravar(true);
+      // O id já está em outra linha (o eco entrou como mensagem própria): o
+      // desfecho vale sem ele, como no envio normal.
+      if (prova && updErr?.code === "23505") ({ data: gravada, error: updErr } = await gravar(false));
+      if (updErr) {
+        logger.error("[recover-stuck-messages] envio sem desfecho não gravado", {
+          error: updErr.message,
+          organization_id: m.organization_id,
+          message_id: m.id,
+          requestId,
+        });
+        return;
+      }
+      if (!gravada) return;
+      encerradas += 1;
+      if (enviada) return;
+      if (!prova) incertas.set(m.organization_id, [...(incertas.get(m.organization_id) ?? []), m]);
+      await emitirFalhaDeEntrega(admin, {
+        organizationId: m.organization_id,
+        source: "recover-stuck-messages",
+        requestId,
+        falha: {
+          message_id: m.id,
+          conversation_id: m.conversation_id,
+          contact_id: m.contact_id,
+          contact: telefoneDoEmbed(m.contacts),
+          sent_via: m.sent_via,
+          erro: { codigo, titulo: FRASES_DE_FALHA[codigo]! },
+        },
+      });
+    }),
+  );
+
+  for (const [orgId, linhas] of incertas) {
+    const idioma = await idiomaDoAviso(admin, orgId);
+    const { error: insErr } = await admin.from("agent_inbox_items").insert({
+      organization_id: orgId,
+      kind: "message_send_stuck",
+      severity: "critical",
+      title:
+        linhas.length === 1
+          ? traduzir("Uma mensagem ficou sem confirmação de envio", idioma)
+          : preencher(traduzir("{n} mensagens ficaram sem confirmação de envio", idioma), { n: linhas.length }),
+      body: traduzir(
+        "O canal não confirmou o envio, e a mensagem pode ter chegado ou não. Nada foi reenviado, para o cliente não receber duas vezes. Abra a conversa, confira no WhatsApp e envie de novo só se for preciso.",
+        idioma,
+      ),
+      ref_kind: "conversation",
+      ref_id: linhas[0]?.conversation_id ?? null,
+    });
+    if (insErr) {
+      logger.error("[recover-stuck-messages] aviso de envio sem confirmação falhou", {
+        error: insErr.message,
+        organization_id: orgId,
+        requestId,
+      });
+    }
+  }
+  return encerradas;
 }
 
 /**
@@ -294,6 +479,8 @@ export async function recoverStuckMessages(
   now: Date,
   requestId: string,
 ): Promise<RecoverResult> {
+  // Antes da varredura de espera: o que já tem desfecho não é espera.
+  const sem_desfecho = await encerrarEnviosSemResposta(admin, now, requestId);
   const cutoff = new Date(now.getTime() - STUCK_AFTER_MS).toISOString();
 
   // O corte é por `created_at`, como a regra W-12 escreve — e não por `sent_at`,
@@ -318,7 +505,7 @@ export async function recoverStuckMessages(
     // num canal que já voltou. A primeira versão deste conserto tinha esse
     // buraco, e teria deixado o defeito exatamente onde estava.
     const esperando = await avisarEsperaEsquecida(admin, now, requestId);
-    return { scanned: 0, failed: 0, organizations: 0, esperando };
+    return { scanned: 0, failed: 0, organizations: 0, esperando, sem_desfecho };
   }
 
   const porOrg = new Map<string, StuckMessage[]>();
@@ -434,6 +621,7 @@ export async function recoverStuckMessages(
     failed: marcadas,
     organizations: orgsComAviso.length,
     esperando,
+    sem_desfecho,
   };
 }
 
@@ -449,7 +637,7 @@ export async function recoverStuckMessages(
 const PASSOS_DEPOIS_DO_PORTAO = [
   "let result",
   "try",
-  "if (result.failed > 0 || result.esperando > 0)",
+  "if (result.failed > 0 || result.esperando > 0 || result.sem_desfecho > 0)",
   "return",
 ] as const;
 void PASSOS_DEPOIS_DO_PORTAO;
@@ -478,7 +666,7 @@ async function handle(req: NextRequest): Promise<Response> {
 
   // Varredura que não marcou nada nem abriu aviso não é mutação e não ocupa linha
   // de auditoria (mesmo critério do snooze-watcher e do followup-flow-worker).
-  if (result.failed > 0 || result.esperando > 0) {
+  if (result.failed > 0 || result.esperando > 0 || result.sem_desfecho > 0) {
     void audit({
       action: "message.recover_stuck_run",
       organizationId: null,

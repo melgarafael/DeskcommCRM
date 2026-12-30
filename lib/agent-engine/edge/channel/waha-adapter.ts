@@ -60,6 +60,7 @@ export class WahaChannelAdapter implements ChannelAdapter {
             idempotencyKey: outcome.idempotencyKey,
             messageId: outcome.crmMessageId,
             permanente: outcome.permanente,
+            ...(outcome.incerto ? { incerto: true as const } : {}),
           };
       }
     } catch (err) {

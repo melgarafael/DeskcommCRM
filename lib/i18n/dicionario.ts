@@ -8866,6 +8866,16 @@ export const DICIONARIO: Traducoes = {
   "Pode ser que esta mensagem já tenha chegado. Confira no WhatsApp do cliente antes de enviar de novo.": {
     es: "Puede que este mensaje ya haya llegado. Verifica en el WhatsApp del cliente antes de enviarlo de nuevo.",
   },
+  "Sem confirmação": { es: "Sin confirmación" },
+  "Sem confirmação do canal: esta mensagem pode ter chegado ao cliente. Ela não será reenviada sozinha, para não chegar duas vezes. Confira a conversa no aparelho antes de enviar de novo.": {
+    es: "Sin confirmación del canal: este mensaje puede haber llegado al cliente. No se reenviará solo, para que no llegue dos veces. Revisa la conversación en el teléfono antes de enviarlo de nuevo.",
+  },
+  "Não enviada: o atendimento mudou antes de a mensagem sair.": {
+    es: "No enviado: la atención cambió antes de que saliera el mensaje.",
+  },
+  "o canal não confirmou o envio; confira na conversa se a mensagem chegou": {
+    es: "el canal no confirmó el envío; revisa en la conversación si el mensaje llegó",
+  },
   "O WhatsApp não confirmou o envio a tempo. Pode ser que a mensagem tenha chegado.": {
     es: "WhatsApp no confirmó el envío a tiempo. Puede que el mensaje haya llegado.",
   },

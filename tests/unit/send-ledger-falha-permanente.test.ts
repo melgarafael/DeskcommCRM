@@ -99,7 +99,6 @@ it("recusa definitiva de OUTRO corpo: é pedido novo — rotaciona e tenta", asy
   const send = vi.fn(async (_k: string, id: string) => ({ id, status: "sent" }));
   expect((await sendWithLedger(s, intent, send)).kind).toBe("sent");
   expect(s.rotate).toHaveBeenCalledTimes(1);
-  expect(s.message, "corpo diferente nem precisa ler a mensagem anterior").not.toHaveBeenCalled();
 });
 
 it("linha anterior sem `body_hash` (dublê antigo / leitura parcial): rotaciona, como antes", async () => {
@@ -108,4 +107,36 @@ it("linha anterior sem `body_hash` (dublê antigo / leitura parcial): rotaciona,
   const send = vi.fn(async (_k: string, id: string) => ({ id, status: "sent" }));
   expect((await sendWithLedger(s, intent, send)).kind).toBe("sent");
   expect(s.rotate).toHaveBeenCalledTimes(1);
+});
+
+const INCERTA = { natureza: "incerta" };
+const storeEmDuvida = (corpo: string, linha: { status: string; error_code: string | null }) => {
+  const s = storeComFalhaAnterior(corpo, INCERTA);
+  s.message = vi.fn(async () => ({ id: "msg-anterior", ...linha }));
+  return s;
+};
+
+it.each([
+  ["o mesmo corpo", intent.body],
+  ["OUTRO corpo: é a mesma operação, reescrita", "o texto que o turno anterior escreveu"],
+])("falha anterior SEM CONFIRMAÇÃO com %s: não gira nem manda", async (_nome, corpo) => {
+  const s = storeEmDuvida(corpo, { status: "failed", error_code: "envio_incerto" });
+  const send = vi.fn();
+  expect(await sendWithLedger(s, intent, send)).toEqual({
+    kind: "failed",
+    idempotencyKey: "ledger-anterior",
+    crmMessageId: "msg-anterior",
+    permanente: true,
+    incerto: true,
+  });
+  expect(send).not.toHaveBeenCalled();
+  expect(s.rotate).not.toHaveBeenCalled();
+});
+
+it("a dúvida se resolveu depois (o eco provou o envio): o livro acompanha e nada sai de novo", async () => {
+  const s = storeEmDuvida(intent.body, { status: "delivered", error_code: null });
+  const send = vi.fn();
+  expect((await sendWithLedger(s, intent, send)).kind).toBe("already_sent");
+  expect(send).not.toHaveBeenCalled();
+  expect(s.update).toHaveBeenCalledWith("org", "ledger-anterior", "accepted", "msg-anterior", null);
 });
