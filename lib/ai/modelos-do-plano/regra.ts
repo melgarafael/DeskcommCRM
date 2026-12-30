@@ -198,6 +198,12 @@ export function esquecerMemoDoPlanoNaExecucao(): void {
  * então uma resposta antiga pode ter sido paga pela própria empresa, e essa não dá prazo à
  * instalação. Conta a credencial em qualquer estado (ativa, inativa, não conferida) e o rastro
  * da criada e da apagada na auditoria (o delete da credencial é físico; a auditoria fica).
+ * A fonte primária é `ai_provider_credentials` (todos os estados: `is_active` é o único "apagar
+ * sem apagar" que ela tem). A auditoria é complemento, e ela pode ser escrita por quem administra a
+ * empresa. Mesmo assim é segura AQUI porque só RESTRINGE: uma linha forjada só tira o prazo de quem a
+ * forjou, e nenhum papel tem UPDATE/DELETE em `api_audit_log`, então o rastro de quem teve chave não
+ * se apaga. Não use esta leitura para LIBERAR nada.
+ *
  * Erro de banco LANÇA (quem chama segue, como em toda leitura desta régua).
  */
 async function teveChavePropria(admin: SupabaseClient, orgId: string, provider: string, agora: number): Promise<boolean> {
