@@ -8,7 +8,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger } from "@/lib/logger";
 
 import { avisarSobreConta, resolverAvisoDaConta } from "./avisos";
-import { COLUNAS_DA_COBRANCA, TABELA_DE_COBRANCAS, FalhaDaCobranca, type Cobranca } from "./cobranca";
+import { COLUNAS_DA_COBRANCA, TABELA_DE_COBRANCAS, FalhaDaCobranca, pelaChaveDaEmpresa, type Cobranca } from "./cobranca";
 
 export const CANCELAMENTOS_QUE_FREIAM = 3;
 export const JANELA_DO_FREIO_MS = 7 * 86_400_000;
@@ -25,8 +25,11 @@ export async function agenteFreado(admin: SupabaseClient, organizationId: string
   return data === null || (data as { cobranca_freada_em: string | null }).cobranca_freada_em !== null;
 }
 
+/** O Pix da empresa não vence sozinho: cancelar depois do prazo é arrumar a lista, não reprovar o agente. */
+const pelaChaveNoPrazo = (c: Cobranca) => pelaChaveDaEmpresa(c) && c.vence_em !== null && c.cancelada_em !== null && c.cancelada_em.slice(0, 10) <= c.vence_em;
 /** Só conta o que a IA cobrou sozinha, em conta de verdade: sugestão aprovada é decisão da pessoa, e quem experimenta cancela. */
-export const contaParaOFreio = (c: Cobranca) => c.origem === "ia" && c.criado_por_user_id === null && c.criado_por_agente_id !== null && c.provedor_ref !== null && c.conta?.mode !== "teste";
+export const contaParaOFreio = (c: Cobranca) =>
+  c.origem === "ia" && c.criado_por_user_id === null && c.criado_por_agente_id !== null && (c.provedor_ref !== null || pelaChaveNoPrazo(c)) && c.conta?.mode !== "teste";
 
 /** Chamada depois que uma PESSOA cancelou. Nunca lança: a cobrança já foi cancelada. */
 export async function pesarCancelamento(admin: SupabaseClient, c: Cobranca): Promise<void> {
@@ -43,7 +46,6 @@ export async function pesarCancelamento(admin: SupabaseClient, c: Cobranca): Pro
       .eq("organization_id", c.organization_id)
       .eq("criado_por_agente_id", agentId)
       .is("criado_por_user_id", null)
-      .not("provedor_ref", "is", null)
       .not("cancelada_por_user_id", "is", null)
       .eq("status", "cancelada")
       .gte("cancelada_em", desde);
