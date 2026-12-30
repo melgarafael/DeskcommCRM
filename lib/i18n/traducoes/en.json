@@ -16729,5 +16729,7 @@
   "Pausa da IA atualizada.": "AI pause updated.",
   "Não pausar a IA antes da primeira resposta do lead": "Don't pause the AI before the lead's first reply",
   "Ligada, a mensagem que você manda do celular numa conversa de campanha não desliga a IA enquanto o lead não respondeu — a abordagem não fica sem resposta automática. Desligada (padrão), a IA pausa por 60 minutos a cada mensagem sua, como sempre.": "When on, a message you send from your phone in a campaign conversation doesn't turn off the AI until the lead has replied, so the outreach still gets automatic replies. When off (default), the AI pauses for 60 minutes after each message you send, as usual.",
-  "Salvar pausa da IA": "Save AI pause"
+  "Salvar pausa da IA": "Save AI pause",
+  "Campanha duplicada.": "Campaign duplicated.",
+  "Abrir cópia": "Open copy"
 }

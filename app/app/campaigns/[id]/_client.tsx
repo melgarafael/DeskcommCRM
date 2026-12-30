@@ -15,7 +15,9 @@
  * lado do número, ele conclui que o sistema comeu a lista.
  */
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { toast } from "sonner";
 
 import { LinkPorPapel } from "@/components/auth/LinkPorPapel";
 import { EstadoDaCampanha } from "@/components/campanhas/EstadoDaCampanha";
@@ -63,6 +65,7 @@ import {
 } from "../_components/VelocidadeDaCampanha";
 
 export function DetalheDaCampanha({ id }: { id: string }) {
+  const router = useRouter();
   const t = useT();
   const idioma = useTagDeIdioma();
   const campanha = useCampanha(id);
@@ -204,6 +207,32 @@ export function DetalheDaCampanha({ id }: { id: string }) {
                   setConfirmando(null);
                   setTestando(false);
                   setAgendando(true);
+                } else if (a === "duplicar") {
+                  setConfirmando(null);
+                  setTestando(false);
+                  setAgendando(false);
+                  acao.mutate(
+                    { acao: "duplicar" },
+                    {
+                      onSuccess: (resposta) => {
+                        const idDaCopia =
+                          typeof resposta.data?.id === "string" && resposta.data.id
+                            ? resposta.data.id
+                            : null;
+                        toast.success(
+                          t("Campanha duplicada."),
+                          idDaCopia
+                            ? {
+                                action: {
+                                  label: t("Abrir cópia"),
+                                  onClick: () => router.push(`/app/campaigns/${idDaCopia}`),
+                                },
+                              }
+                            : undefined,
+                        );
+                      },
+                    },
+                  );
                 } else {
                   setConfirmando(null);
                   setTestando(false);
