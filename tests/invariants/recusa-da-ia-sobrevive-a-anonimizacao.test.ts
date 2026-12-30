@@ -855,7 +855,14 @@ describe("a ficha anonimizada não diz quem recusou", () => {
           from (select id from contacts where organization_id = '${org}' order by id offset ${lote * 4000} limit 4000) c;
       `);
     }
-    sql(`update conversations set contato_trava_humano = false where organization_id = '${org}';`);
+    // Um banco de antes da 9848 podia ter a trava das conversas fora de sincronia com o
+    // contato; desde a 9848 o gatilho a recalcula em toda edição. Para montar esse estado
+    // antigo, o gatilho fica desligado só durante esta edição.
+    sql(`
+      alter table public.conversations disable trigger trg_conversa_calcula_trava_do_contato;
+      update conversations set contato_trava_humano = false where organization_id = '${org}';
+      alter table public.conversations enable trigger trg_conversa_calcula_trava_do_contato;
+    `);
     expect(sql(`select count(*) from conversations where organization_id = '${org}' and not contato_trava_humano;`)).toBe("20000");
     // O bloco é lido da migration, não copiado.
     const arquivo = readdirSync(join(process.cwd(), "supabase/migrations")).find((n) => /^\d{14}_9847_.*\.sql$/.test(n))!;
