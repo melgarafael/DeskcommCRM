@@ -147,6 +147,8 @@ export interface EntradaDoSeam {
    * publicado preenche, ver `aux-model-args.ts`).
    */
   modeloDoCallSite: string | undefined;
+  /** O call site leu `modeloDoCallSite` de um knob de ambiente (ver `RunModelCallInput.modeloDoAmbiente`). */
+  modeloDoAmbiente?: true;
   /** Preenchido apenas quando a origem é a versão publicada do agente. */
   overrideDoAgente: AgentePublicado | null;
   padraoDaOrganizacao: { provider: string; defaultModel: string | null };
@@ -186,7 +188,7 @@ export async function decidirParaOSeam(
     }
   }
 
-  return decidirBinding({
+  const decisao = decidirBinding({
     pontoId: entrada.purpose,
     binding,
     agentePublicado: entrada.overrideDoAgente,
@@ -218,4 +220,10 @@ export async function decidirParaOSeam(
         }
       : {}),
   });
+  // O modelo do call site só é "variável de ambiente" quando o call site DIZ que leu o knob. Sem a
+  // marca, é escolha de quem chamou (o roteador grava o modelo da empresa sem provedor), e a régua
+  // do plano cobra. A escolha do modelo não muda: só o rótulo, que decide a isenção.
+  return decisao.origem === 'variavel_de_ambiente' && entrada.modeloDoAmbiente !== true
+    ? { ...decisao, origem: 'herdado_de_quem_chamou' }
+    : decisao;
 }
