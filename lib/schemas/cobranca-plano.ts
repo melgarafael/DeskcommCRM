@@ -31,6 +31,15 @@ const TETOS_OPCIONAIS = Object.fromEntries(
   RECURSOS_DO_PLANO.map((recurso) => [RECURSOS[recurso].coluna, teto(recurso).optional()]),
 ) as { [C in ColunaDeRecurso]: z.ZodOptional<z.ZodNullable<z.ZodNumber>> };
 
+/**
+ * Clientes atendidos por mês que o plano inclui.
+ * O painel da empresa mostra «x de N», e acima de N mais 10% a IA não atende
+ * cliente novo. Mora fora de `RECURSOS` porque não é um teto simples: tem
+ * cortesia e olha a ordem de chegada (`fn_cota_de_clientes`), e por isso não
+ * passa por `fn_limite_do_plano`. `null` = o plano não é vendido por clientes.
+ */
+const cotaDeClientes = z.number().int().min(1).max(INT4_MAX).nullable();
+
 const campos = {
   nome: z.string().trim().min(1).max(60),
   preco_cents: z.number().int().min(500, "O preço mínimo é 5,00 na moeda do plano: abaixo disso o boleto não sai."),
@@ -38,6 +47,7 @@ const campos = {
   trial_dias: z.number().int().min(0).max(90),
   padrao_no_cadastro: z.boolean(),
   oferecido_ao_cliente: z.boolean(),
+  cota_clientes_mes: cotaDeClientes,
 };
 
 export const novoPlanoSchema = z.strictObject({
@@ -49,6 +59,7 @@ export const novoPlanoSchema = z.strictObject({
   ...TETOS_OPCIONAIS,
   padrao_no_cadastro: campos.padrao_no_cadastro.optional(),
   oferecido_ao_cliente: campos.oferecido_ao_cliente.optional(),
+  cota_clientes_mes: campos.cota_clientes_mes.optional(),
 });
 
 export const edicaoDoPlanoSchema = z
@@ -64,4 +75,4 @@ export const edicaoDoPlanoSchema = z
  * aqui — a lista digitada não fica sem gate.
  */
 export const COLUNAS_DO_PLANO =
-  "id, nome, preco_cents, moeda, intervalo, trial_dias, max_assentos, max_canais, teto_ia_usd_cents, padrao_no_cadastro, oferecido_ao_cliente, arquivado_em, created_at, updated_at";
+  "id, nome, preco_cents, moeda, intervalo, trial_dias, max_assentos, max_canais, teto_ia_usd_cents, cota_clientes_mes, padrao_no_cadastro, oferecido_ao_cliente, arquivado_em, created_at, updated_at";

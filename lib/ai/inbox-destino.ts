@@ -93,7 +93,7 @@ export const REFERENCIAS_DE_AVISO = {
   pagamento_recebimento: { tabela: "pagamento_recebimentos", papel: "agent", rotulo: "Abrir a cobrança", href: (id: string) => `/app/pagamentos?cobranca=${id}` },
 } satisfies Record<string, Alvo>;
 
-export type InboxRefKind = keyof typeof REFERENCIAS_DE_AVISO | "organization" | "ai_budget" | "plano" | "job_queue" | "cron_jobs";
+export type InboxRefKind = keyof typeof REFERENCIAS_DE_AVISO | "organization" | "ai_budget" | "plano" | "cota" | "job_queue" | "cron_jobs";
 type ContextoGeral = { papel: Role; href: string; rotulo: string };
 interface Politica { refs: readonly InboxRefKind[]; orientacao: string; geral?: ContextoGeral }
 const EVOLUCAO: ContextoGeral = { papel: "manager", href: "/app/ai/evolution", rotulo: "Abrir evolução do assistente" };
@@ -219,8 +219,10 @@ export const POLITICAS_DE_AVISO = {
   // `ref_kind='plano'` e usa o ramo de `plano` do resolvedor. Os dois levam ao
   // mesmo lugar — Plano e cobrança, onde está o "Pagar agora" — e só quem
   // administra a empresa chega lá (a entrada do menu é `minRole: "admin"`).
+  // `cota` é o aviso da cota de clientes, com referência própria
+  // para não ocupar a vaga do aviso de 80% da IA (um `plano` por mês).
   cobranca: {
-    refs: ["plano"],
+    refs: ["plano", "cota"],
     orientacao:
       "Abra Plano e cobrança: lá estão o link para pagar, a troca do cartão e a troca de plano. Só quem administra a empresa vê essa tela.",
     geral: { papel: "admin", href: "/app/settings/billing", rotulo: "Abrir plano e cobrança" },
@@ -512,7 +514,7 @@ export async function resolverDestinosDosAvisos<T extends ReferenciaDoAviso>(
                 // citado carrega o próprio link — a lista deixa de ser um beco.
                 ...(negocios.length > 0 ? { negocios } : {}),
               };
-        } else if (item.ref_kind === "plano") {
+        } else if (item.ref_kind === "plano" || item.ref_kind === "cota") {
           // Plano é assunto do ADMIN (a entrada de Configurações é `minRole: "admin"`).
           destination = item.ref_id !== organizationId ? INDISPONIVEL
             : !permite(papel, "admin") ? semPermissao("admin")

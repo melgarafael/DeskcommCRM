@@ -119,6 +119,7 @@ Aba **Planos**:
 | Dias de teste grátis | De 0 a 90; o padrão é 14. **0 = entrada paga:** a empresa que nasce nesse plano fica suspensa até o provedor confirmar o primeiro pagamento |
 | Máximo de pessoas | Vazio = sem limite |
 | Máximo de números conectados | Vazio = sem limite |
+| Clientes atendidos por mês | Vazio = o plano não é vendido por clientes. Preenchido, vale como cota: veja [A cota de clientes](#a-cota-de-clientes) |
 | Teto de uso de IA por mês (US$) | Só para a empresa que usa a chave de IA da instalação. Com a chave da própria empresa (BYOK), não se aplica |
 
 - **Salvar plano** grava. Depois, no plano que quem se cadastra sozinho deve ganhar, clique em
@@ -151,6 +152,27 @@ em **Cobrança › Planos**. O botão copia o endereço absoluto do cadastro com
 arquivado, que são os únicos que o cadastro aceita. Quem abre o link cai em `/signup` com o plano já marcado no
 seletor; o próprio `?plano=` escolhe a moeda do plano, então não é preciso juntar `?moeda=` —
 `/signup?moeda=USD` continua servindo para filtrar pela moeda sem escolher plano.
+
+### A cota de clientes
+
+Para vender "até N conversas por mês" em vez de custo de IA. Cada pessoa que escreve num dia conta
+uma vez naquele dia, por quantas mensagens mandar; grupo não conta. O mês é o do calendário, no
+fuso da empresa, e não a data em que a assinatura renova.
+
+| Quando | O que acontece |
+|---|---|
+| **80% de N** | Aviso na Central da empresa e e-mail aos administradores dela, com o botão **Ver planos**. Você recebe uma cópia por e-mail |
+| **N** | Segundo aviso. A IA segue atendendo até **N mais 10%**, sem custo extra |
+| **N mais 10%** | Terceiro aviso. A IA deixa de atender **conversas novas**: o cliente recebe o aviso de que a equipe vai responder e a conversa entra na fila da equipe. As mensagens continuam chegando, e quem já conversava naquele dia termina com a IA |
+| **O plano aumenta ou o mês vira** | Em até uma hora, as conversas que a cota parou voltam sozinhas para a IA, exceto as que alguém da equipe assumiu ou respondeu |
+
+- Trocar para um plano maior vale assim que a diferença é paga (ver [Trocar de plano](#trocar-de-plano));
+  no teste grátis, na hora.
+- A mensagem que ficou sem resposta é respondida na volta só se o agente tiver **Continuar a
+  conversa assim que a equipe devolver ao automático** ligado e se ela tiver menos de 24 horas.
+- A cota corta **conversa nova**. Follow-up e resposta de caso seguem, e o **teto de uso de IA**
+  continua valendo por cima, para o cliente que conversa muito mais que a média: deixe os dois.
+- Sem conseguir ler a cota, a IA atende: um erro de consulta não cala o atendimento de quem paga.
 
 ## Testar e publicar
 

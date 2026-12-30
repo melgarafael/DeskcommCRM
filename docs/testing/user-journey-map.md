@@ -1658,6 +1658,8 @@ real, não pela tela).
 
 **Não coberto pela tela:** a publicação (troca da chave de teste pela de produção, D-7); "Tornar isenta" com assinatura viva no provedor; o aviso de 80% do teto de IA; o e-mail dos avisos (o fresco não tem envio configurado, e o checklist mostra isso); o cancelamento de org redigida. Onde são provados: nos testes unitários das rotas e da régua (`lib/cobranca/regua.test.ts`, `lib/cobranca/estado.test.ts`) e nos invariantes da PR 3a. A suspensão usa datas recuadas no banco, não relógio falso: cron e régua rodam com o `now()` real.
 
+**Cota de clientes do plano (2026-12-28):** a empresa vê até onde a IA atende, recebe o aviso na Central e, com um plano maior, a conversa parada volta sozinha para a IA: `tests/e2e/cota-de-clientes-do-plano.spec.ts` (CI), evidência em `evidence/cota-de-clientes/plano-a-caminho-da-cota.png` (o aviso no plano), `evidence/cota-de-clientes/central-aviso-de-80.png` (a Central), `evidence/cota-de-clientes/plano-cota-cheia.png` (a cota cheia, com «Ver planos») e `evidence/cota-de-clientes/plano-maior-ia-de-volta.png` (o plano maior e a IA de volta). O corte no turno é provado em `tests/unit/cota-de-clientes-no-turno.test.ts` (o e2e não roda o motor com modelo) e as contas em `tests/invariants/cota-de-clientes-do-plano.test.ts`. Não coberto pela tela: os dois e-mails.
+
 **Nota (2026-10-14):** o "Assinar" desta jornada e o "Gerar link de pagamento" do dono (J45) passam pelo mesmo núcleo (`lib/cobranca/checkout.ts`); o contrato do "Assinar" é provado pelo `route.test.ts` dele, mantido sem edição na extração.
 
 **Evidência** (PNG em `evidence/cobranca-revendedor/`):

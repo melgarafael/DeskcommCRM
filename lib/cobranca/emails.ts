@@ -125,12 +125,38 @@ export async function enviarAvisoAosAdmins(
   }
 }
 
+/** Todo platform admin com acesso total. */
+async function emailsDosDonos(admin: SupabaseClient): Promise<string[]> {
+  const { data, error } = await admin.from("platform_admins").select("user_id").eq("scope", "full").is("revoked_at", null);
+  if (error) throw new Error(`donos ilegíveis (${error.code ?? "sem_codigo"})`);
+  return emailsDe(admin, ((data ?? []) as Array<{ user_id: string }>).map((l) => l.user_id));
+}
+
+/** O que aconteceu com UMA empresa-cliente e interessa a quem vende (a cota do plano). */
+export async function enviarAvisoAosDonos(admin: SupabaseClient, o: { idioma: Idioma; titulo: string; corpo: string }): Promise<void> {
+  try {
+    const para = await emailsDosDonos(admin);
+    if (para.length === 0) return;
+    const t = (s: string) => traduzir(s, o.idioma);
+    const marca = await marcaDaSaida(null, { semMemo: true });
+    const email = buildEmailDaCobranca({
+      titulo: o.titulo,
+      corpo: o.corpo,
+      marca,
+      idioma: o.idioma,
+      botao: { rotulo: t("Abrir Cobrança"), href: `${base()}/admin/cobranca` },
+      rodape: t("Você recebe este aviso porque administra esta instalação."),
+    });
+    await enviarParaCada(para, email, marca.nome, { destino: "donos_da_instalacao" });
+  } catch (e) {
+    logger.warn("cobranca.email_nao_saiu", { destino: "donos_da_instalacao", erro: e instanceof Error ? e.message : "desconhecido" });
+  }
+}
+
 /** Troca da chave da instalação (§7a): todo platform admin com acesso total fica sabendo. */
 export async function avisarTrocaDeChave(admin: SupabaseClient, o: { antigo: string | null; novo: string }): Promise<void> {
   try {
-    const { data, error } = await admin.from("platform_admins").select("user_id").eq("scope", "full").is("revoked_at", null);
-    if (error) throw new Error(`donos ilegíveis (${error.code ?? "sem_codigo"})`);
-    const para = await emailsDe(admin, ((data ?? []) as Array<{ user_id: string }>).map((l) => l.user_id));
+    const para = await emailsDosDonos(admin);
     if (para.length === 0) return;
     const marca = await marcaDaSaida(null, { semMemo: true });
     const titulo = o.antigo

@@ -10,6 +10,8 @@
  *     sobre uma linha velha;
  *  3. aviso de 80% do teto de IA do plano, um por empresa por mês (a função
  *     do banco deduplica); de 100% em diante quem fala é o bloqueio do motor.
+ *  4. avisos da cota de clientes do plano (80, 100 e 110%) e a volta
+ *     à IA das conversas que ela parou (`cota.ts`).
  * Cada empresa é isolada: a falha de uma vira contagem e log, e a rodada segue.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -20,6 +22,7 @@ import { normalizarIdioma, type Idioma } from "@/lib/i18n/idiomas";
 import { logger } from "@/lib/logger";
 import { ehOperante } from "@/lib/organizacao/operante";
 
+import { avisarCotas, devolverParadasPelaCota } from "./cota";
 import { aplicarRegua, sincronizar, type DependenciasDaCobranca } from "./sincronizar";
 
 export interface ResumoDaRodada {
@@ -30,6 +33,8 @@ export interface ResumoDaRodada {
   reativadas: number;
   canceladas: number;
   avisosDeIa: number;
+  avisosDeCota: number;
+  devolvidasDaCota: number;
 }
 
 export const LIMITE_DA_RECONCILIACAO = 50;
@@ -47,7 +52,7 @@ interface Reconciliavel {
 const instante = (v: string | null) => (v === null ? Number.MIN_SAFE_INTEGER : Date.parse(v));
 
 export async function rodadaDaCobranca(admin: SupabaseClient, deps: DependenciasDaCobranca = {}): Promise<ResumoDaRodada> {
-  const resumo: ResumoDaRodada = { relidas: 0, falhas: 0, avisos: 0, suspensas: 0, reativadas: 0, canceladas: 0, avisosDeIa: 0 };
+  const resumo: ResumoDaRodada = { relidas: 0, falhas: 0, avisos: 0, suspensas: 0, reativadas: 0, canceladas: 0, avisosDeIa: 0, avisosDeCota: 0, devolvidasDaCota: 0 };
   const contar = (acao: AcaoDaRegua["tipo"]) => {
     if (acao === "avisar") resumo.avisos += 1;
     else if (acao === "suspender") resumo.suspensas += 1;
@@ -117,6 +122,8 @@ export async function rodadaDaCobranca(admin: SupabaseClient, deps: Dependencias
   }
 
   resumo.avisosDeIa = await avisarTetoDeIa(admin);
+  resumo.avisosDeCota = await avisarCotas(admin);
+  resumo.devolvidasDaCota = await devolverParadasPelaCota(admin);
   return resumo;
 }
 
@@ -178,15 +185,15 @@ async function avisarTetoDeIa(admin: SupabaseClient): Promise<number> {
     const gasto = Number(gastoLido ?? 0);
     if (gasto < teto * LIMIAR_DO_AVISO_DE_IA || gasto >= teto) continue;
     const t = (s: string) => traduzir(s, idioma);
-    const usd = (centavos: number) => (centavos / 100).toFixed(2);
+    // O aviso fala em porcentagem, como o painel. O teto é CUSTO de
+    // IA, sem margem — mostrar «US$ x de US$ y» à empresa expunha o custo, e não
+    // a unidade que ela comprou.
     const { data: ganhou, error: erroDoAviso } = await admin.rpc("fn_cobranca_avisar_teto_de_ia", {
       p_org: org,
       p_titulo: t("O uso de IA do plano chegou a 80%"),
       p_corpo: t(
-        "Neste mês a empresa já usou US$ {gasto} de US$ {teto} incluídos no plano. Ao chegar ao limite, as conversas passam para a equipe. Para aumentar, troque de plano em Plano e cobrança.",
-      )
-        .replace("{gasto}", usd(gasto))
-        .replace("{teto}", usd(teto)),
+        "Neste mês a empresa já usou {pct}% da IA incluída no plano. Ao chegar a 100%, as conversas passam para a equipe. Para aumentar, troque de plano em Plano e cobrança.",
+      ).replace("{pct}", String(Math.floor((gasto / teto) * 100))),
     });
     if (erroDoAviso) {
       logger.warn("cobranca.aviso_de_ia_nao_registrado", { organization_id: org, codigo: erroDoAviso.code ?? null });

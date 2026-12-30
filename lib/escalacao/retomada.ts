@@ -164,7 +164,13 @@ export type RetomadaFalha =
  * isso, senão a linha do tempo mostra "devolvido ao agente" sem ninguém ter
  * devolvido, e quem lê procura o colega que clicou.
  */
-export type OrigemDaRetomada = { automatica: { minutos: number } };
+export type OrigemDaRetomada = {
+  automatica: {
+    minutos: number;
+    /** A frase da linha do tempo quando a volta NÃO foi por prazo vencido (a cota do plano). */
+    motivo?: string;
+  };
+};
 
 export type RetomadaResultado =
   | {
@@ -767,7 +773,8 @@ async function emitirAtividadeDeRetomada(
     sourceId: conversationId,
     actor: deps.actor,
     reason: origem
-      ? `Atendimento devolvido ao agente automaticamente após ${origem.automatica.minutos} min sem resposta da equipe`
+      ? (origem.automatica.motivo ??
+        `Atendimento devolvido ao agente automaticamente após ${origem.automatica.minutos} min sem resposta da equipe`)
       : continuidade.houveAtendimentoHumano
         ? "Atendimento devolvido ao agente com o registro do que a equipe decidiu"
         : "Atendimento devolvido ao agente",
