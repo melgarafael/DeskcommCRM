@@ -213,7 +213,8 @@ test("número e Não lidos sobrevivem à recarga e permanecem na sua organizaç�
     // da suíte: espera-se a carga NOVA e a revelação dela (helpers/test.ts), senão a
     // cópia do servidor ainda escondida e a do cliente coexistem e o `getByTestId`
     // reprova no modo estrito.
-    const carga = page.waitForEvent("load");
+    // Teto próprio: se a troca falhar (toast, sem recarga), reprova aqui em 30 s e não no teto do teste.
+    const carga = page.waitForEvent("load", { timeout: 30_000 });
     await page.getByTestId(`tenant-switcher-item-${id}`).click();
     await carga;
     await esperarARevelacao(page);
