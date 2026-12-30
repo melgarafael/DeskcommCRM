@@ -251,6 +251,17 @@ const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
       "as recusas.",
   },
   {
+    fn: "fn_agenda_grava_recibo(uuid,jsonb,jsonb)",
+    razao:
+      "app/api/v1/agenda/agendamentos/_handler.ts passa o client da sessão a fn_agenda_com_recibo " +
+      "(invoker: a escrita da agenda segue sob a RLS de quem chama), e é ela que chama esta. É " +
+      "definer porque o recibo da chave é do servidor, e a sessão pode não ter privilégio na " +
+      "tabela dele. auth.uid() exige papel agent em p_org (fn_role_at_least); só os dois endpoints " +
+      "da agenda, e só a linha que ainda é reserva com o expires_at exato de quem reservou. " +
+      "tests/invariants/agenda-efeito-com-recibo.test.ts prova a sessão de quem atende, a " +
+      "organização alheia, o endpoint alheio e o bilhete de outra tentativa.",
+  },
+  {
     fn: "fn_agenda_settings(uuid,jsonb)",
     razao:
       "PATCH app/api/v1/agenda/configuracao/route.ts chama com createClient " +

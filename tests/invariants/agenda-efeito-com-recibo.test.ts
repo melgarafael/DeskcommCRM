@@ -378,6 +378,21 @@ describe("a função do banco", () => {
     await expect(comoPessoa(ATENDE, ORG, { endpoint: "/api/v1/messages" })).rejects.toThrow("agenda_receipt_forbidden");
   });
 
+  it("chamada direto pela sessão, a gravação do recibo recusa a organização de outro", async () => {
+    const c = await pool.connect();
+    try {
+      await c.query("begin");
+      await c.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: ATENDE, role: "authenticated", aal: "aal2" })]);
+      await c.query("set local role authenticated");
+      await expect(
+        c.query("select public.fn_agenda_grava_recibo($1, $2, '{}')", [OUTRA_ORG, JSON.stringify({ key: "x", endpoint: ENDPOINT })]),
+      ).rejects.toThrow("agenda_receipt_forbidden");
+    } finally {
+      await c.query("rollback");
+      c.release();
+    }
+  });
+
   it("com o bilhete de outra tentativa, o compromisso é desfeito", async () => {
     await expect(comoPessoa(ATENDE, ORG, { reserved_until: new Date(0).toISOString() })).rejects.toThrow("idempotency_reservation_lost");
   });
