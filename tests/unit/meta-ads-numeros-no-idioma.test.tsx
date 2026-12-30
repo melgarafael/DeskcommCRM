@@ -68,4 +68,11 @@ describe("os números da tabela de campanhas seguem o idioma do painel", () => {
     expect(textos).toEqual(expect.arrayContaining(["12.345", "$4,321.50", "1,25%", "1,20"]));
     expect(textos.join(" ")).not.toContain("MXN");
   });
+
+  it("guarani, sem centavos, não sai cem vezes maior", async () => {
+    const textos = await celulas("pt-BR", "PYG");
+
+    expect(textos).toEqual(expect.arrayContaining(["Gs. 4.322", "Gs. 5"]));
+    expect(textos.join(" ")).not.toContain("432.150");
+  });
 });
