@@ -1658,6 +1658,11 @@ export interface RunBeforeSendArgs {
    * (texto e mídia com legenda seguem como antes).
    */
   chaveDeRepeticao?: string;
+  /**
+   * O corpo veio pronto do sistema da empresa e sai letra por letra (`agent/oferta-pronta.ts`):
+   * a preferência de ESTILO da organização não o reescreve. Todos os gates continuam valendo.
+   */
+  textoFiel?: boolean;
   /** `contacts.is_blocked` lido no get_lead_context deste turno; OR com a leitura direta da fonte no gate stop. */
   optedOutThisTurn: boolean;
   /**
@@ -1965,7 +1970,7 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
   // custa o default (desligado) e uma linha no trace, não o envio. Pelo pool,
   // e não pela conexão do envio, para a classificação abaixo poder começar antes.
   const estilo =
-    args.enforceInternalVocabulary !== undefined
+    args.enforceInternalVocabulary !== undefined && args.textoFiel !== true
       ? await lerAjustesDeEstiloDaOrg(args.pool, args.tenantId)
       : null;
 

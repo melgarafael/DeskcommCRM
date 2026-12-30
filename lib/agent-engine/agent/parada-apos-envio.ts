@@ -36,6 +36,7 @@ import { z } from 'zod';
 import { anunciaVerificacaoDeAgenda } from '../guardrails/before-send';
 import { detectHumanPromise } from '../guardrails/human-promise';
 import { detectarPromessaDeRetornoDoAssistente } from '../guardrails/retorno-do-assistente';
+import { ENVIAR_OFERTA_PRONTA } from './oferta-pronta';
 
 /** `off` = hoje, byte a byte; `observe` = só expõe e registra a marca; `on` = para. */
 export type ModoDaParada = 'off' | 'observe' | 'on';
@@ -55,6 +56,9 @@ export const CAMPO_ENCERRA_TURNO = {
         'nota, etiqueta ou estágio), não marque. Marcar não dispensa nenhuma dessas ações.',
     ),
 };
+
+/** Os envios que respondem ao cliente: o texto do modelo e a oferta que o sistema montou. */
+const ENVIOS_DE_TEXTO: ReadonlySet<string> = new Set(['send_message', ENVIAR_OFERTA_PRONTA]);
 
 /** `simulated` (prévia) fica fora: a prévia nunca para. */
 const ENVIO_ACEITO: ReadonlySet<string> = new Set(['enviada', 'aceita_aguardando_canal']);
@@ -125,10 +129,10 @@ const anunciaConsulta = (body: string): boolean =>
 export function criarRespostaJaEntregue(opcoes: OpcoesDaParada): StopCondition<ToolSet> {
   return ({ steps }) => {
     if (passagemFeita(steps)) return true;
-    const passo = steps.findLast((s) => s.toolCalls.some((c) => c.toolName === 'send_message'));
-    const envios = passo?.toolCalls.filter((c) => c.toolName === 'send_message') ?? [];
+    const passo = steps.findLast((s) => s.toolCalls.some((c) => ENVIOS_DE_TEXTO.has(c.toolName)));
+    const envios = passo?.toolCalls.filter((c) => ENVIOS_DE_TEXTO.has(c.toolName)) ?? [];
     const aceitos =
-      passo?.toolResults.filter((r) => r.toolName === 'send_message' && envioAceito(r.output)) ?? [];
+      passo?.toolResults.filter((r) => ENVIOS_DE_TEXTO.has(r.toolName) && envioAceito(r.output)) ?? [];
     return (
       envios.length > 0 &&
       aceitos.length === envios.length &&

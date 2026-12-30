@@ -667,3 +667,23 @@ com o destino configurado o negócio nasceu apontando para um item inexistente. 
   `indisponivel`, e o agente passa para a equipe.
 - Os textos que o modelo lê (descrição de `referencia_externa` e a recusa de formato) não trazem
   mais número de exemplo.
+
+## Oferta pronta de servidor MCP externo (30/12/2026)
+
+`imagem_url` depende de o modelo copiar o endereço e escrever o texto. Quando o sistema da empresa já devolve a
+mensagem inteira (`oferta_texto`) e a imagem (`oferta_imagem`), isso muda o que o cliente lê. `oferta-pronta.ts` cobre
+esse caso, só para a ferramenta `pulse_montar_oferta_extrato` (com ou sem o prefixo do servidor), que o administrador
+liga por agente.
+
+- **O modelo não recebe o texto nem o endereço.** O turno guarda os dois; o modelo vê que a oferta existe e chama
+  `enviar_oferta_pronta`, sem argumento de texto. O endereço assinado também não vai para o log, para o rastro
+  (`ai_agent_runs.tool_calls`) nem para a conferência de promessa.
+- **Envio.** É o `send_message` do turno, com a cadeia `before_send` inteira. O texto fiel não passa por formatação,
+  ajuste de estilo, voz nem bolhas; acima de 4096 caracteres divide entre parágrafos. A imagem sai depois, sem legenda.
+- **Imagem.** https, `.png`, assinada e não vencida; o download segue as regras da R4. Se falhar em qualquer ponto, o
+  texto sai sozinho. `imagem_pendente` dispara uma segunda consulta em paralelo.
+- **Sem repetir.** Consulta igual no mesmo turno usa o resultado que já veio; a simulação depois da oferta não vai à
+  rede; texto já enviado na conversa nos últimos 7 dias só sai de novo se o cliente pedir.
+- **Valor em reais** em `send_message` é recusado no turno com oferta. Na segunda tentativa sai a própria oferta.
+- Aviso de IA (`disclosure`) e saída configurável continuam podendo acrescentar texto antes ou depois da oferta.
+- Modo assistido: o rascunho leva o texto fiel; a imagem não vai junto, como na R4.

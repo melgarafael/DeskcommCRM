@@ -1,5 +1,7 @@
 import type { ToolSet } from 'ai';
 
+import { ENVIAR_OFERTA_PRONTA } from './oferta-pronta';
+
 /**
  * AS MENSAGENS DE UM PASSO SAEM NA ORDEM EM QUE O MODELO AS ESCREVEU.
  *
@@ -56,6 +58,7 @@ export const FERRAMENTAS_QUE_FALAM_COM_O_CLIENTE = [
   'send_template',
   'present_catalog_items',
   'request_human_handoff',
+  ENVIAR_OFERTA_PRONTA,
 ] as const;
 
 /** Põe as ferramentas nomeadas numa fila única; as demais seguem como estão. */
