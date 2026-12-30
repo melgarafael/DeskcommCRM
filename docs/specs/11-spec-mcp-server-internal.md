@@ -454,6 +454,36 @@ inputSchema: z.object({
 })
 ```
 
+#### `crm_add_lead_note`
+**No REST mirror**: a anotação é gravada direto em `crm_lead_activities`, com `type='note'`.
+
+```ts
+inputSchema: z.object({
+  lead_id: z.string().uuid(),
+  note: z.string().trim().min(1).max(4000)
+})
+outputSchema: z.object({
+  note_id: z.string().uuid(),
+  lead_id: z.string().uuid()
+})
+```
+
+Acrescenta um texto livre à linha do tempo do negócio. Cada chamada cria uma anotação nova: não
+apaga as anteriores, não move a etapa, não sobrescreve a descrição e não envia mensagem. Ela conta
+como movimento do negócio: `last_activity_at` é atualizado (`fn_update_last_activity_at`).
+
+**Escopo e papel**: `write`, `requiresRole: "agent"`, `requiresScope: "mcp:write"`, os mesmos de
+`crm_update_lead`.
+
+**Recusas**: `not_found` (404) para negócio inexistente **ou de outra organização**, sem distinguir
+os dois casos. Negócio de contato pessoal não recebe anotação, pela mesma regra das demais escritas
+em negócio (`recusaSeLeadDePessoal`, `lib/mcp/tools/leads.ts`).
+
+**Auditoria**: `lead.note_added`, com o negócio e o tamanho do texto. O texto fica só na linha do
+tempo; em `mcp.tool_called` ele sai redigido (`redigirParaAuditoria`).
+
+**Pacote**: `reter`, `risco: atencao`.
+
 #### `crm_move_lead_stage`
 **Maps to**: `PATCH /api/v1/leads/:id` (atalho semanticamente claro)
 
