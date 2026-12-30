@@ -23,8 +23,8 @@ begin
 
   -- `exclusive`: a chave é da OPERAÇÃO, e não de cada ação. Marcar e remarcar ao mesmo tempo com
   -- a mesma chave têm reservas diferentes; a trava põe as duas em fila, e a segunda vê o recibo
-  -- da primeira e é desfeita. Quem a liga é a chamada com o contexto do Protocolo DeskLabs; sem
-  -- ela, cada ação continua com a própria chave, como sempre foi.
+  -- da primeira e é desfeita. É opcional: só vale quando quem chama manda `exclusive`. Sem ele, cada
+  -- ação continua com a própria chave, como sempre foi.
   if coalesce((p_recibo->>'exclusive')::boolean, false) then
     perform pg_advisory_xact_lock(hashtextextended('agenda_operacao:' || p_org::text || ':' || v_chave, 0));
     if exists (
