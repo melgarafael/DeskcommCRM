@@ -299,6 +299,9 @@ function payloadRico(): ExportPayload {
       source: "whatsapp",
       created_at: "2029-12-01T10:00:00.000Z",
       is_anonymized: false,
+      force_human: false,
+      ai_authorized_at: "2029-12-02T10:00:00.000Z",
+      ai_authorized_reason: "campanha:c-7",
     },
     consents: [{ scope: "marketing", granted: true, granted_at: "2029-12-01T10:00:00.000Z" }],
     conversations: [

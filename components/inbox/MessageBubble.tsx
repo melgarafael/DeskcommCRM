@@ -26,6 +26,7 @@ import {
 } from "@/lib/messaging/mencoes-de-grupo";
 import { lerRemetenteDeGrupo, rotuloDoRemetente } from "@/lib/messaging/remetente-de-grupo";
 import { corDoParticipante } from "@/lib/messaging/cor-do-participante";
+import { mensagemIncerta } from "@/lib/channels/falha-de-envio";
 import { motivoDaFalhaDaMensagem } from "@/lib/inbox/motivo-da-falha";
 import { primeiroNomeDeQuemEnviou } from "@/lib/inbox/nome-no-balao";
 import { nomeDaIntegracaoDaMensagem } from "@/lib/messaging/nome-da-integracao";
@@ -973,7 +974,8 @@ export function MessageBubble({
               <Tooltip>
                 <TooltipTrigger asChild>
                   <span className="inline-flex items-center gap-0.5 font-semibold text-destructive">
-                    <WarningOctagon size={10} weight="fill" aria-hidden /> {t("Falhou")}
+                    <WarningOctagon size={10} weight="fill" aria-hidden />{" "}
+                    {mensagemIncerta(message) ? t("Sem confirmação") : t("Falhou")}
                   </span>
                 </TooltipTrigger>
                 <TooltipContent>{motivoDaFalha}</TooltipContent>

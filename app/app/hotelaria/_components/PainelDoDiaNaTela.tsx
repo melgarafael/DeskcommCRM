@@ -110,7 +110,9 @@ export function PainelDoDiaNaTela({ painel, podeConfigurar }: { painel: PainelDo
                     <span className="text-success-fg">{t("Recebendo")}</span>
                   ) : c.estado === "com_falha" ? (
                     <span className="text-warning-fg">
-                      {t("Com falha há {n} tentativas").replace("{n}", String(c.falhas_seguidas))}
+                      {c.falhas_seguidas === 1
+                        ? t("Com falha há 1 tentativa")
+                        : t("Com falha há {n} tentativas").replace("{n}", String(c.falhas_seguidas))}
                     </span>
                   ) : (
                     <span className="text-text-muted">{t("Nunca recebeu")}</span>

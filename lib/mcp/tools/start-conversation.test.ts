@@ -63,7 +63,8 @@ function makeCtx(idem: IdemState = new Map()): McpContext {
       // base do teste, a consulta volta vazia e o fluxo segue igual a antes.
       // Spec 31 B1: a busca do telefone extra lê `contact_phones`; sem extra na
       // base do teste ela também volta vazia (`maybeSingle` com data nulo).
-      if (table === "contacts" || table === "contact_phones") {
+      // `messages`: a linha que a chave de idempotência decide; nenhuma ainda.
+      if (["contacts", "contact_phones", "messages"].includes(table)) {
         const cadeia: Record<string, () => unknown> = {};
         for (const metodo of ["select", "eq", "in", "is", "limit"]) {
           cadeia[metodo] = () => cadeia;

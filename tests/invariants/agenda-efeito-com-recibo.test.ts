@@ -22,7 +22,7 @@ import type { McpContext } from "@/lib/mcp/types";
 import { pgComoSupabase } from "../pg-como-supabase";
 
 if (!process.env.TEST_DB_CONTAINER) throw new Error("TEST_DB_CONTAINER not set — rode via `pnpm test:db`");
-const pool = new pg.Pool({
+const conexao: pg.PoolConfig = {
   connectionString: `postgresql://postgres:postgres@127.0.0.1:${Number(process.env.TEST_DB_PORT ?? 54329)}/postgres`,
   max: 8,
   // Datas como texto ISO, como no PostgREST: é o que as ferramentas leem.
@@ -32,8 +32,8 @@ const pool = new pg.Pool({
         ? (v: string) => v.replace(" ", "T").replace(/([+-]\d\d)$/, "$1:00")
         : pg.types.getTypeParser(oid, formato as "text")) as typeof pg.types.getTypeParser,
   },
-});
-const cru = pgComoSupabase(pool);
+};
+const pool = new pg.Pool(conexao);
 /** Consulta que não acha nada, qualquer que seja o filtro. */
 const vazia: unknown = new Proxy({}, {
   get: (_alvo, p) => (p === "then" ? (ok: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(ok) : () => vazia),
@@ -42,13 +42,17 @@ const vazia: unknown = new Proxy({}, {
  * Dois limites do adaptador, contornados aqui: ele não traduz `!inner`, que só a leitura de responsáveis
  * adicionais usa (aqui ninguém tem um), e não abre em linhas a função que devolve tabela.
  */
-const banco = {
-  from: (tabela: string) => (tabela === "calendar_appointment_responsibles" ? vazia : cru.from(tabela)),
-  rpc: async (nome: never, args: { p_org: string; p_owner: string }) =>
-    nome === "fn_agenda_conexoes_google_do_dono"
-      ? { data: (await pool.query(`select * from public.fn_agenda_conexoes_google_do_dono($1, $2)`, [args.p_org, args.p_owner])).rows, error: null }
-      : cru.rpc(nome, args as never),
-} as unknown as SupabaseClient;
+function bancoSobre(p: pg.Pool): SupabaseClient {
+  const cru = pgComoSupabase(p);
+  return {
+    from: (tabela: string) => (tabela === "calendar_appointment_responsibles" ? vazia : cru.from(tabela)),
+    rpc: async (nome: never, args: { p_org: string; p_owner: string }) =>
+      nome === "fn_agenda_conexoes_google_do_dono"
+        ? { data: (await p.query(`select * from public.fn_agenda_conexoes_google_do_dono($1, $2)`, [args.p_org, args.p_owner])).rows, error: null }
+        : cru.rpc(nome, args as never),
+  } as unknown as SupabaseClient;
+}
+const banco = bancoSobre(pool);
 
 const ORG = "9841aaaa-0000-4000-8000-000000000001";
 const OUTRA_ORG = "9841bbbb-0000-4000-8000-000000000001";
@@ -334,6 +338,91 @@ describe("recibo com status de recusa", () => {
   });
 });
 
+describe("Protocolo DeskLabs: a chave é da operação", () => {
+  const doProtocolo = (chave: string, supabase?: SupabaseClient): McpContext => ({
+    ...ctx(chave, supabase),
+    protocolo: { idempotency_key: chave } as McpContext["protocolo"],
+  });
+
+  it("marcar e remarcar ao mesmo tempo com a mesma chave: só uma acontece", async () => {
+    for (let vez = 0; vez < 5; vez += 1) {
+      const [chave, dia, novoDia, outroDia] = [randomUUID(), proximaTerca(), proximaTerca(), proximaTerca()];
+      const id = (await marcar("visita", dia, ctx(undefined))).compromisso!.id;
+      const [marcada, remarcada] = await Promise.all([
+        marcar("visita", novoDia, doProtocolo(chave)),
+        crmRescheduleAppointment.handler({ appointment_id: id, new_starts_at: `${outroDia}T14:00:00-03:00` }, doProtocolo(chave)) as Promise<Resposta>,
+      ]);
+      expect([marcada.marcado, remarcada.remarcado].filter(Boolean)).toHaveLength(1);
+      expect((await compromissos(novoDia)).length + (await compromissos(outroDia)).length).toBe(1);
+      expect([marcada.motivo, remarcada.motivo]).toContain("idempotency_conflict");
+      const { rows } = await pool.query(`select 1 from public.idempotency_keys where key = $1 and status_code is not null`, [chave]);
+      expect(rows).toHaveLength(1);
+    }
+  });
+
+  it("a recusa fica guardada e encerra a chave, numa linha que a versão anterior não lê como viva", async () => {
+    const [chave, dia] = [randomUUID(), proximaTerca()];
+    const ocupa = (await marcar("visita", dia, ctx(undefined))).compromisso!.id;
+    const recusada = await consultarEMarcar("visita", dia, doProtocolo(chave));
+    expect(recusada.marcado).toBe(false);
+    const { rows } = await pool.query(`select status_code, expires_at <= now() as vencida from public.idempotency_keys where key = $1`, [chave]);
+    expect(rows).toEqual([{ status_code: expect.any(Number), vencida: true }]);
+    expect(rows[0].status_code).toBeGreaterThanOrEqual(400);
+
+    await pool.query(`update public.calendar_appointments set status = 'cancelled', cancelled_at = now(), cancellation_reason = 'teste' where id = $1`, [ocupa]);
+    expect(await consultarEMarcar("visita", dia, doProtocolo(chave))).toMatchObject({ marcado: false, motivo: recusada.motivo });
+    expect(await compromissos(dia)).toHaveLength(1);
+  });
+});
+
+describe("falha passageira do banco não encerra a chave", () => {
+  it("o tipo de atendimento que não pôde ser lido não é tipo inexistente: a repetição marca e remarca", async () => {
+    const falhou: unknown = new Proxy({}, {
+      get: (_a, p) => (p === "then" ? (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message: "canceling statement", code: "57014" } }).then(ok) : () => falhou),
+    });
+    const semTipos = { from: (t: string) => (t === "calendar_event_types" ? falhou : banco.from(t)), rpc: banco.rpc } as unknown as SupabaseClient;
+    const [dia, outroDia] = [proximaTerca(), proximaTerca()];
+    const doProtocolo = (chave: string, db: SupabaseClient): McpContext => ({ ...ctx(chave, db), protocolo: { idempotency_key: chave } as McpContext["protocolo"] });
+
+    const chaveDeMarcar = randomUUID();
+    expect(await marcar("visita", dia, doProtocolo(chaveDeMarcar, semTipos))).toMatchObject({ marcado: false, motivo: "internal_error" });
+    const marcada = await marcar("visita", dia, doProtocolo(chaveDeMarcar, banco));
+    expect(marcada.marcado, JSON.stringify(marcada)).toBe(true);
+
+    const chaveDeRemarcar = randomUUID();
+    const remarcar = async (db: SupabaseClient) =>
+      crmRescheduleAppointment.handler({ appointment_id: marcada.compromisso!.id, new_starts_at: `${outroDia}T14:00:00-03:00` }, doProtocolo(chaveDeRemarcar, db));
+    expect(await remarcar(semTipos)).toMatchObject({ remarcado: false, motivo: "internal_error" });
+    expect(await remarcar(banco)).toMatchObject({ remarcado: true });
+  });
+
+  it.each(["visita", "exame-9841"])("remarcar %s com o compromisso travado além do prazo: solta a trava, e a repetição remarca", async (slug) => {
+    const [chave, dia, outroDia] = [randomUUID(), proximaTerca(), proximaTerca()];
+    const id = (await marcar(slug, dia, ctx(undefined))).compromisso!.id;
+    // Prazo folgado para as leituras do caminho; a trava é que não solta.
+    const apressado = new pg.Pool({ ...conexao, options: "-c statement_timeout=3000" });
+    const remarcar = async (db: SupabaseClient) =>
+      (await crmRescheduleAppointment.handler(
+        { appointment_id: id, new_starts_at: `${outroDia}T14:00:00-03:00` },
+        { ...ctx(chave, db), protocolo: { idempotency_key: chave } as McpContext["protocolo"] },
+      )) as Resposta;
+    const outra = await pool.connect();
+    try {
+      await outra.query("begin");
+      await outra.query(`select 1 from public.calendar_appointments where id = $1 for update`, [id]);
+      expect(await remarcar(bancoSobre(apressado))).toMatchObject({ remarcado: false, motivo: "internal_error" });
+    } finally {
+      await outra.query("rollback");
+      outra.release();
+      await apressado.end();
+    }
+    const { rows } = await pool.query(`select status_code from public.idempotency_keys where key = $1`, [chave]);
+    expect(rows).toEqual([{ status_code: null }]);
+    expect(await remarcar(banco)).toMatchObject({ remarcado: true, compromisso: { id } });
+    expect(await compromissos(outroDia)).toHaveLength(1);
+  });
+});
+
 describe("a função do banco", () => {
   const comoPessoa = async (sub: string, org: string, extra: Record<string, unknown> = {}) => {
     const c = await pool.connect();
@@ -430,6 +519,9 @@ describe("a função do banco", () => {
       expect(await segunda).toBe(exclusive ? "idempotency_conflict" : null);
       await b.query(exclusive ? "rollback" : "commit");
     } finally {
+      // `a` primeiro: `b` pode estar esperando a trava dela. Depois do commit, o rollback não faz nada.
+      await a.query("rollback");
+      await b.query("rollback");
       a.release();
       b.release();
     }

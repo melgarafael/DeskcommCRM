@@ -30,7 +30,8 @@ Escolha só o que a IA vai precisar. Dá para começar só com leitura e criar o
 | Só consultar: funis, conversas, fila, números | `mcp:read` |
 | Também agir: criar tarefa, atribuir conversa, abrir negócio, mover de etapa | `mcp:read` e `mcp:write`. Os dois: o de agir não inclui o de ler |
 | Cadastrar e editar contatos | os dois acima e `contacts:write` |
-| Marcar compromisso na agenda | `mcp:read`, `mcp:write` e `role:manager` (ou `role:admin`) |
+| Marcar, remarcar, confirmar e cancelar compromisso, agendar e cancelar retorno | `mcp:read`, `mcp:write` e `role:ai_operator` |
+| Registrar se o cliente compareceu | os três acima e `agenda:attendance` |
 | Listar os assistentes de IA da empresa | `mcp:read` e `role:admin` |
 | Ler as instruções e os turnos de um assistente, as anotações da empresa e a lista de materiais | `mcp:read`, `role:admin` e `config:read` |
 | Editar, testar e publicar um assistente, e anotar um aprendizado da empresa | os três acima, `mcp:write` e `config:write` |
@@ -40,6 +41,7 @@ As frases dos botões desta tabela, como a tela as escreve:
 - `mcp:read`: "Agentes de IA podem LER o CRM (MCP)"
 - `mcp:write`: "Agentes de IA podem AGIR no CRM (MCP)"
 - `contacts:write`: "Criar e editar contatos"
+- `role:ai_operator`: "Tratar o token como operador: junto de AGIR no CRM, marca, remarca, confirma e cancela compromissos na agenda, agenda e cancela retornos e põe o cliente num fluxo de retorno; com a caixa de comparecimento, registra também se o cliente compareceu (sem o poder de gerente)"
 - `role:manager`: "Tratar o token como gerente (necessário p/ criar e atribuir)"
 - `role:admin`: "Tratar o token como administrador: as permissões marcadas agem com poder de administrador (junto de AGIR no CRM, configura, busca e pausa a prospecção)"
 - `config:read`: "Ler a configuração do agente de IA e dos roteadores de IA (exige papel de administrador)"
@@ -47,7 +49,7 @@ As frases dos botões desta tabela, como a tela as escreve:
 
 A frase do botão `role:manager` diz "necessário p/ criar e atribuir", e a tabela acima não o pede para criar tarefa, atribuir conversa nem abrir negócio. Vale a tabela: essas ações são aceitas sem ele. A frase do botão está desatualizada.
 
-Sem `role:manager` nem `role:admin`, o token age como um atendente comum. O `role:admin` dá à IA o poder de um administrador nas permissões escolhidas: use só quando precisar.
+Sem botão de papel (`role:…`), o token age como um atendente comum. O `role:admin` dá à IA o poder de um administrador nas permissões escolhidas: use só quando precisar.
 
 ### Cuidados com o token
 
