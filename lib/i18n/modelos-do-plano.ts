@@ -15,9 +15,9 @@ export const TEXTOS_MODELOS_DO_PLANO = {
     en: "None selected: customers can use any model with your key.",
   },
   "Modelos marcados:": { es: "Modelos marcados:", en: "Models selected:" },
-  "Preço de entrada e de saída por 1 milhão de tokens. O modelo com que cada empresa começou vale sempre. Quem já atendia com outro modelo segue até 01/02/2027, com aviso na Central.": {
-    es: "Precio de entrada y de salida por 1 millón de tokens. El modelo con el que empezó cada empresa vale siempre. Quien ya atendía con otro modelo sigue hasta el 01/02/2027, con un aviso en la Central.",
-    en: "Input and output price per 1 million tokens. The model each company started with is always allowed. Companies already answering with another model keep going until 01/02/2027, with a notice in the Notification center.",
+  "Preço de entrada e de saída por 1 milhão de tokens. O modelo padrão do produto vale sempre. Quem já atendia com outro modelo segue até 01/02/2027, com aviso na Central.": {
+    es: "Precio de entrada y de salida por 1 millón de tokens. El modelo predeterminado del producto vale siempre. Quien ya atendía con otro modelo sigue hasta el 01/02/2027, con un aviso en la Central.",
+    en: "Input and output price per 1 million tokens. The product's default model is always allowed. Companies already answering with another model keep going until 01/02/2027, with a notice in the Notification center.",
   },
   "Modelos de IA só para esta empresa": { es: "Modelos de IA solo para esta empresa", en: "AI models just for this company" },
   "Libere aqui um modelo mais caro só para ela. A sua chave paga, e o gasto entra no limite de IA do plano dela: com um modelo mais caro, o limite chega antes.": {

@@ -554,6 +554,12 @@ export interface EntradaDoGate {
   log?: Logger;
   /** O relógio, injetável pelo prazo do modelo fora do plano. */
   agora?: Date;
+  /**
+   * A chamada pediu uma chave da EMPRESA (versão, binding ou override com credencial) e esta config
+   * foi a carregada para esse pedido. Com `origemDaChave` da instalação, quer dizer que a escolhida
+   * não serve: a régua do plano recusa sem prazo.
+   */
+  credencialPedida?: boolean;
 }
 
 /**
@@ -712,6 +718,7 @@ export async function cobrarModeloDoPlano(d: EntradaDoGate): Promise<void> {
     model: d.model,
     origem: d.origem,
     agora: d.agora ?? new Date(),
+    ...(d.credencialPedida === true ? { credencialPedida: true } : {}),
   });
   if (v.acao === 'seguir') {
     if (v.indisponivel) {
@@ -1114,6 +1121,11 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
       })
     : padrao;
 
+  // A credencial que esta config foi carregada para atender. Só a config principal a carrega: as
+  // reservas resolvem sem credencial (`credentialId: null`), e são outros objetos.
+  const configPedida = config;
+  const credencialPedida =
+    (precisaOutraCredencial ? decisao.credentialId : (credencialInicial?.credentialId ?? null)) !== null;
   const modeloDecidido = decisao.modelId;
   if (modeloDecidido === null || modeloDecidido === undefined) {
     throw new Error(
@@ -1231,6 +1243,7 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
       input,
       ...(deps.log ? { log: deps.log } : {}),
       ...(deps.agora ? { agora: deps.agora } : {}),
+      ...(credencialPedida && cfgUsada === configPedida ? { credencialPedida: true } : {}),
     });
   const gateDeOrcamento = (cfgUsada: OrgLlmConfig): Promise<void> => aplicarOrcamento(entradaDoGate(cfgUsada));
   await gateDeOrcamento(config);

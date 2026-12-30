@@ -85,14 +85,16 @@ async function temChavePropria(admin: SupabaseClient, orgId: string, provider: s
 }
 
 /**
- * Os modelos com que uma empresa NASCE neste provedor: só o que o produto ou o dono da instalação
- * escrevem, nunca o padrão atual da empresa (esse se troca por ela, e não pode virar "do plano"
- * por ter sido salvo com uma chave própria que depois deixou de valer).
+ * Os modelos com que uma empresa NASCE neste provedor: só o que o PRODUTO escreve, nunca o padrão
+ * atual da empresa (esse se troca por ela, e não pode virar "do plano" por ter sido salvo com uma
+ * chave própria que depois deixou de valer).
  *
- * É o que o gatilho de criação grava (`fn_seed_org_llm_defaults`: o padrão do molde de IA, o
- * `is_default_for_provider` do catálogo, o literal do produto), o que o molde copia para as
- * empresas novas (`fn_molde_de_ia_na_org_nova`: os modelos das funções do molde) e a régua do
- * onboarding (`escolherModeloNoCatalogo`). Erro de banco LANÇA.
+ * É o que o gatilho de criação grava quando não há molde (`fn_seed_org_llm_defaults`: o
+ * `is_default_for_provider` do catálogo, o literal do produto) e a régua do onboarding
+ * (`escolherModeloNoCatalogo`). O molde de IA fica de fora de propósito: ele é uma empresa da
+ * instalação, que pode ter quem administre e grave as próprias funções, e o estado vivo dela não
+ * pode decidir o que a chave da instalação paga para todas as outras. Quem nasceu de um molde com
+ * modelo fora do plano: o dono inclui o modelo no plano ou nos extras da empresa. Erro de banco LANÇA.
  */
 async function modelosDeNascimento(admin: SupabaseClient, provider: string): Promise<string[]> {
   const ids: string[] = provider === "anthropic" ? [MODELO_DE_NASCIMENTO_DO_PRODUTO] : [];
@@ -102,20 +104,6 @@ async function modelosDeNascimento(admin: SupabaseClient, provider: string): Pro
     .from("ai_models").select("model_id").eq("provider", provider).eq("is_default_for_provider", true);
   if (error) throw new Error(`catálogo de modelos ilegível: ${error.code ?? "sem_sqlstate"}`);
   ids.push(...(padroes ?? []).map((m) => String(m.model_id)));
-  const { data: ps, error: erroDoMolde } = await admin
-    .from("platform_settings").select("molde_de_ia_org_id").eq("id", 1).maybeSingle();
-  if (erroDoMolde) throw new Error(`molde de IA ilegível: ${erroDoMolde.code ?? "sem_sqlstate"}`);
-  const molde = (ps as { molde_de_ia_org_id?: string | null } | null)?.molde_de_ia_org_id;
-  if (molde) {
-    const [{ data: org, error: e1 }, { data: funcoes, error: e2 }] = await Promise.all([
-      admin.from("organizations").select("settings").eq("id", molde).maybeSingle(),
-      admin.from("ai_purpose_bindings").select("model_id").eq("organization_id", molde).eq("provider", provider),
-    ]);
-    if (e1 || e2) throw new Error(`molde de IA ilegível: ${(e1 ?? e2)?.code ?? "sem_sqlstate"}`);
-    const llm = (org?.settings as { llm?: { provider?: string; default_model?: string } } | null)?.llm;
-    if (llm?.provider === provider && llm.default_model) ids.push(llm.default_model);
-    ids.push(...(funcoes ?? []).map((f) => String(f.model_id)));
-  }
   return ids.map((m) => idDoModelo(provider, m));
 }
 
@@ -189,8 +177,8 @@ export type ModeloNaExecucao =
 const MEMO_DO_PLANO_MS = 60_000;
 interface PlanoNaExecucao {
   conjunto: ReadonlySet<string> | null;
-  /** Preço de entrada (centavos por milhão) de cada modelo do provedor no catálogo. */
-  precos: ReadonlyMap<string, number>;
+  /** Preços de entrada e de saída (centavos por milhão) de cada modelo do provedor no catálogo. */
+  precos: ReadonlyMap<string, { entrada: number; saida: number }>;
 }
 const memoDoPlano = new Map<string, PlanoNaExecucao & { ate: number }>();
 // O histórico é anterior ao corte: um fato que não muda, guardado a vida do processo.
@@ -208,13 +196,18 @@ async function modelosPagosPelaInstalacao(admin: SupabaseClient, orgId: string, 
   if (guardado && guardado.ate > agora) return guardado;
   const lista = await modelosLiberados();
   const conjunto = lista.length === 0 ? null : await conjuntoDoPlano(admin, orgId, provider, lista);
-  const precos = new Map<string, number>();
+  const precos = new Map<string, { entrada: number; saida: number }>();
   if (conjunto !== null) {
-    const { data, error } = await admin.from("ai_models").select("model_id, input_price_per_million_cents").eq("provider", provider);
+    const { data, error } = await admin
+      .from("ai_models")
+      .select("model_id, input_price_per_million_cents, output_price_per_million_cents")
+      .eq("provider", provider);
     if (error) throw new Error(`catálogo de modelos ilegível: ${error.code ?? "sem_sqlstate"}`);
     for (const m of data ?? []) {
-      const preco = Number(m.input_price_per_million_cents);
-      if (m.input_price_per_million_cents !== null && Number.isFinite(preco)) precos.set(idDoModelo(provider, String(m.model_id)), preco);
+      if (m.input_price_per_million_cents === null || m.output_price_per_million_cents === null) continue;
+      const entrada = Number(m.input_price_per_million_cents);
+      const saida = Number(m.output_price_per_million_cents);
+      if (Number.isFinite(entrada) && Number.isFinite(saida)) precos.set(idDoModelo(provider, String(m.model_id)), { entrada, saida });
     }
   }
   const plano = { conjunto, precos };
@@ -222,16 +215,23 @@ async function modelosPagosPelaInstalacao(admin: SupabaseClient, orgId: string, 
   return plano;
 }
 
-/** O econômico não custa mais que o modelo mais caro que o plano já paga neste provedor? */
+/**
+ * O econômico não custa mais que o modelo mais caro que o plano já paga neste provedor, NA ENTRADA
+ * E NA SAÍDA? Só a entrada deixaria passar modelo de entrada barata e saída cara. Sem os dois
+ * preços no catálogo, não cabe.
+ */
 function economicoCabeNoPlano(plano: PlanoNaExecucao, modelo: string): boolean {
   const preco = plano.precos.get(modelo);
   if (preco === undefined || plano.conjunto === null) return false;
-  let teto = -1;
+  let tetoDeEntrada = -1;
+  let tetoDeSaida = -1;
   for (const m of plano.conjunto) {
     const p = plano.precos.get(m);
-    if (p !== undefined && p > teto) teto = p;
+    if (p === undefined) continue;
+    tetoDeEntrada = Math.max(tetoDeEntrada, p.entrada);
+    tetoDeSaida = Math.max(tetoDeSaida, p.saida);
   }
-  return preco <= teto;
+  return preco.entrada <= tetoDeEntrada && preco.saida <= tetoDeSaida;
 }
 
 async function atendiaAntesDoCorte(admin: SupabaseClient, orgId: string, provider: string, model: string): Promise<boolean> {
@@ -246,6 +246,9 @@ async function atendiaAntesDoCorte(admin: SupabaseClient, orgId: string, provide
     .eq("model", model)
     .eq("status", "ok")
     .lt("created_at", CORTE_DO_HISTORICO)
+    // Só a linha que o próprio servidor gravou ao chamar: a cópia de registros antigos de outra
+    // tabela traz a data de lá, e essa data não é prova de nada.
+    .is("legacy_invocation_id", null)
     .limit(1);
   if (error) throw new Error(`histórico de chamadas ilegível: ${error.code ?? "sem_sqlstate"}`);
   const atendia = (data ?? []).length > 0;
@@ -267,7 +270,19 @@ async function atendiaAntesDoCorte(admin: SupabaseClient, orgId: string, provide
  */
 export async function modeloDoPlanoNaExecucao(
   admin: SupabaseClient,
-  e: { orgId: string; provider: string; model: string; origem: string; agora: Date },
+  e: {
+    orgId: string;
+    provider: string;
+    model: string;
+    origem: string;
+    agora: Date;
+    /**
+     * A empresa ESCOLHEU a própria chave para esta chamada, e a carregada foi a da instalação (a
+     * escolhida não serve). Recusa já, sem olhar histórico: com chave escolhida, o combinado sempre
+     * foi a empresa pagar (decisão de 30/12).
+     */
+    credencialPedida?: boolean;
+  },
 ): Promise<ModeloNaExecucao> {
   if (ESCOLHIDAS_PELO_PRODUTO.has(e.origem)) return { acao: "seguir" };
   const modelo = idDoModelo(e.provider, e.model);
@@ -275,6 +290,7 @@ export async function modeloDoPlanoNaExecucao(
     const plano = await modelosPagosPelaInstalacao(admin, e.orgId, e.provider, e.agora.getTime());
     if (plano.conjunto === null || plano.conjunto.has(modelo)) return { acao: "seguir" };
     if (e.origem === "economico_do_provedor" && economicoCabeNoPlano(plano, modelo)) return { acao: "seguir" };
+    if (e.credencialPedida === true) return { acao: "recusar", modelo };
     if (e.agora.getTime() >= Date.parse(RECUSA_DO_MODELO_FORA_DO_PLANO_A_PARTIR_DE)) return { acao: "recusar", modelo };
     return { acao: (await atendiaAntesDoCorte(admin, e.orgId, e.provider, e.model)) ? "avisar" : "recusar", modelo };
   } catch (erro) {

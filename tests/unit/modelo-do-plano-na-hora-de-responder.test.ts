@@ -56,13 +56,17 @@ function adminFalso() {
     const eqId = c.passos.find((p) => p.metodo === "eq" && p.args[0] === "id")?.args[1];
     if (c.tabela === "cobranca_assinaturas") return { data: h.assinatura ? { organization_id: ORG } : null };
     if (c.tabela === "organizations") {
-      if (eqId === MOLDE) return { data: { settings: { llm: { provider: "openai", default_model: "gpt-do-molde" } } } };
+      if (eqId === MOLDE) return { data: { settings: { llm: { provider: "openai", default_model: "gpt-caro" } } } };
       return { data: { settings: { llm: { provider: "openai", default_model: h.padrao } }, locale: "pt-BR" } };
     }
     if (c.tabela === "platform_settings") return { data: { molde_de_ia_org_id: h.molde } };
-    if (c.tabela === "ai_purpose_bindings") return { data: [{ model_id: "gpt-da-funcao-do-molde" }] };
+    if (c.tabela === "ai_purpose_bindings") return { data: [{ model_id: "gpt-caro" }] };
     if (c.tabela === "llm_calls") return { data: h.historico ? [{ id: "antiga" }] : [] };
-    if (c.tabela === "ai_models") return { data: [] };
+    // O padrão do catálogo do provedor (`is_default_for_provider`) é de nascimento.
+    if (c.tabela === "ai_models") {
+      const padrao = c.passos.some((p) => p.metodo === "eq" && p.args[0] === "is_default_for_provider");
+      return { data: padrao ? [{ model_id: "gpt-curado" }] : [] };
+    }
     return { data: null };
   };
   return bancoFalso(responder);
@@ -163,6 +167,14 @@ describe("recusa: nada sai ao provedor", () => {
     expect(c.avisos()[0]!.title).toBe("A IA não respondeu com o modelo openai/gpt-caro: ele não está incluído no plano desta empresa");
   });
 
+  it("⭐ chave escolhida que não serve → recusa já, MESMO com histórico de antes do corte", async () => {
+    h.historico = true;
+    const c = chamar(VERSAO_COM_CHAVE);
+    await expect(c.execucao).rejects.toBeInstanceOf(LlmModeloForaDoPlanoError);
+    expect(c.chamadas).toEqual([]);
+    expect(c.avisos()[0]!.title).toBe("A IA não respondeu com o modelo openai/gpt-caro: ele não está incluído no plano desta empresa");
+  });
+
   it("⭐ padrão caro salvo (não é o de nascimento), sem histórico → recusa já", async () => {
     const c = chamar({});
     await expect(c.execucao).rejects.toBeInstanceOf(LlmModeloForaDoPlanoError);
@@ -246,13 +258,19 @@ describe("quem já atendia segue até a data", () => {
 });
 
 describe("controles: nada muda para quem não está fora do plano", () => {
-  it("⭐ empresa nova com o padrão do molde do dono → passa, sem aviso", async () => {
-    h.molde = MOLDE;
-    h.padrao = "gpt-do-molde";
+  it("⭐ empresa nova com o padrão do catálogo do provedor → passa, sem aviso", async () => {
+    h.padrao = "gpt-curado";
     const c = chamar({});
     await c.execucao;
-    expect(c.chamadas.map((x) => x.modelo)).toEqual(["gpt-do-molde"]);
+    expect(c.chamadas.map((x) => x.modelo)).toEqual(["gpt-curado"]);
     expect(c.avisos()).toEqual([]);
+  });
+
+  it("⭐ molde = empresa cliente cujas funções e padrão gravam gpt-caro → não libera", async () => {
+    h.molde = MOLDE;
+    const c = chamar({});
+    await expect(c.execucao).rejects.toBeInstanceOf(LlmModeloForaDoPlanoError);
+    expect(c.chamadas).toEqual([]);
   });
 
   it("modelo incluído na lista → passa", async () => {
