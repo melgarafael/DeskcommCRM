@@ -18130,5 +18130,14 @@
   "Em todos os planos": "Dans toutes les offres",
   "Salvar modelos": "Enregistrer les modèles",
   "Modelos salvos.": "Modèles enregistrés.",
-  "Escolha os modelos da lista.": "Choisissez les modèles dans la liste."
+  "Escolha os modelos da lista.": "Choisissez les modèles dans la liste.",
+  "A empresa ainda não tem administrador com e-mail válido. Copie o link e mande por outro meio.": "L'entreprise n'a pas encore d'administrateur avec une adresse e-mail valide. Copiez le lien et envoyez-le autrement.",
+  "O serviço de e-mail recusou o envio. Confira a configuração de e-mail, ou copie o link.": "Le service d'e-mail a refusé l'envoi. Vérifiez la configuration des e-mails, ou copiez le lien.",
+  "Configure o envio de e-mail da instalação antes de mandar o link.": "Configurez l'envoi d'e-mails de l'installation avant d'envoyer le lien.",
+  "O pagamento da assinatura da sua empresa está em aberto. Use o botão abaixo para pagar com segurança.": "Le paiement de l'abonnement de votre entreprise est en attente. Utilisez le bouton ci-dessous pour payer en toute sécurité.",
+  "Este link já foi enviado várias vezes na última hora. Aguarde para mandar de novo.": "Ce lien a déjà été envoyé plusieurs fois au cours de la dernière heure. Patientez avant de le renvoyer.",
+  "Enviar link por e-mail": "Envoyer le lien par e-mail",
+  "Não há link de pagamento em aberto. Gere o link no painel da empresa e tente de novo.": "Aucun lien de paiement en attente. Générez le lien dans le panneau de l'entreprise et réessayez.",
+  "Seu link de pagamento": "Votre lien de paiement",
+  "Link enviado para {email}.": "Lien envoyé à {email}."
 }

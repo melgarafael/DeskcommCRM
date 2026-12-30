@@ -1504,6 +1504,8 @@ export const AUDIT_ACTIONS = [
   "cobranca.provedor_conectado",
   "cobranca.modo_publicado",
   "cobranca.checkout_iniciado",
+  // O dono mandou o link em aberto ao administrador da empresa (sem o endereço no metadata).
+  "cobranca.link_enviado_por_email",
   "cobranca.estado_mudou",
   "cobranca.assinatura_cancelada",
   "cobranca.org_suspensa",
