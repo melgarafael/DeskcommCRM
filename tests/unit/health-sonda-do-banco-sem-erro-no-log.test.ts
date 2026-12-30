@@ -24,6 +24,7 @@ import { NextRequest } from "next/server";
 const SEGREDO = "segredo-interno-de-teste-com-tamanho-suficiente";
 
 const URL_DO_BANCO = "https://projeto-do-cliente.supabase.co";
+const URL_DO_REDIS = "https://fila-do-cliente.exemplo";
 const URL_RPC = `${URL_DO_BANCO}/rest/v1/rpc/fn_health_ping`;
 const URL_ORGANIZACOES = `${URL_DO_BANCO}/rest/v1/organizations?select=id&limit=1`;
 
@@ -37,7 +38,7 @@ function comEnv() {
       NEXT_PUBLIC_SUPABASE_URL: URL_DO_BANCO,
       NEXT_PUBLIC_SUPABASE_ANON_KEY: "chave-anonima-de-teste",
       SUPABASE_SERVICE_ROLE_KEY: "chave-de-teste",
-      UPSTASH_REDIS_REST_URL: "https://fila-do-cliente.exemplo",
+      UPSTASH_REDIS_REST_URL: URL_DO_REDIS,
       UPSTASH_REDIS_REST_TOKEN: "token-de-teste",
       INTERNAL_CRON_SECRET: SEGREDO,
       INTERNAL_SECRET: "",
@@ -70,7 +71,7 @@ describe("GET /api/v1/health — a sonda do banco pergunta à fn_health_ping", (
       const url = String(alvo);
       chamadas.push(url);
       if (url === URL_RPC) return resposta(200, "true");
-      if (url.startsWith("https://fila-do-cliente.exemplo")) return resposta(200, '{"result":"OK"}');
+      if (url === URL_DO_REDIS) return resposta(200, '{"result":"OK"}');
       throw new Error(`endereço inesperado no teste: ${url}`);
     });
 
@@ -92,7 +93,7 @@ describe("GET /api/v1/health — a sonda do banco pergunta à fn_health_ping", (
         return resposta(404, JSON.stringify({ code: "PGRST202", message: "Could not find the function public.fn_health_ping" }));
       }
       if (url === URL_ORGANIZACOES) return resposta(401, '{"message":"permission denied"}');
-      if (url.startsWith("https://fila-do-cliente.exemplo")) return resposta(200, '{"result":"OK"}');
+      if (url === URL_DO_REDIS) return resposta(200, '{"result":"OK"}');
       throw new Error(`endereço inesperado no teste: ${url}`);
     });
 
@@ -111,7 +112,7 @@ describe("GET /api/v1/health — a sonda do banco pergunta à fn_health_ping", (
       const url = String(alvo);
       chamadas.push(url);
       if (url === URL_RPC) return resposta(404, "<html>tela de um proxy</html>");
-      if (url.startsWith("https://fila-do-cliente.exemplo")) return resposta(200, '{"result":"OK"}');
+      if (url === URL_DO_REDIS) return resposta(200, '{"result":"OK"}');
       throw new Error(`endereço inesperado no teste: ${url}`);
     });
 
