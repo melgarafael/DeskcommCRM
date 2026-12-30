@@ -159,7 +159,7 @@ it("recalcula exigências, envia a etapa escolhida e restaura a etapa inicial ap
   await user.keyboard("{Enter}{ArrowDown}{Enter}");
   await user.type(await screen.findByLabelText("Detalhe da etapa"), "Cliente qualificado");
   await user.type(screen.getByLabelText("Título"), "Nova proposta");
-  await user.click(screen.getByRole("button", { name: "Criar negócio", exact: true }));
+  await user.click(screen.getByRole("button", { name: "Criar negócio" }));
 
   await waitFor(() =>
     expect(fetch).toHaveBeenCalledWith(
