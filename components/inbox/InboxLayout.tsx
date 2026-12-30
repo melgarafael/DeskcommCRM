@@ -292,11 +292,6 @@ function parseFilterParam(v: string | null): InboxTab {
 }
 
 /**
- * O getter de `window.localStorage` LANÇA (`SecurityError`) quando o navegador
- * bloqueia o armazenamento do site. O `try` de `lerLarguras`/`gravarLarguras`
- * só protege `getItem`/`setItem`; o getter tem de ser lido aqui dentro.
- */
-/**
  * A ORDEM DA FILA, na linha de «Filtros» (ver `ordenacao` em `InboxFilters`).
  * No computador vira um menu à direita de «Filtros» e «Não lidos»: os dois
  * botões não cabiam ao lado deles em 272 px. No celular seguem os dois botões
@@ -394,6 +389,11 @@ function OrdemDaFila({
   );
 }
 
+/**
+ * O getter de `window.localStorage` LANÇA (`SecurityError`) quando o navegador
+ * bloqueia o armazenamento do site. O `try` de `lerLarguras`/`gravarLarguras`
+ * só protege `getItem`/`setItem`; o getter tem de ser lido aqui dentro.
+ */
 function armazenamentoDoNavegador(): Storage | null {
   try {
     return window.localStorage;
