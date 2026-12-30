@@ -272,7 +272,7 @@ function formatadorSemCentavosDa(moeda: string): Intl.NumberFormat {
  * pontas nunca divergirem: BRL 2, PYG e JPY 0, KWD 3. Moeda que o `Intl`
  * recusa fica em 2.
  */
-function casasDaMoeda(moeda: string): number {
+export function casasDaMoeda(moeda: string): number {
   try {
     return formatadorDa(moeda).resolvedOptions().maximumFractionDigits ?? 2;
   } catch {
