@@ -186,7 +186,7 @@ describe("a recusa sobrevive à anonimização", () => {
     });
   });
 
-  it("T1b: a grafia sem o nono dígito, o número extra e o lid sozinho também nascem recusados", async () => {
+  it("T1b: a grafia sem o nono dígito e o número extra também nascem recusados", async () => {
     // Sem o nono dígito: a ingestão do celular antigo.
     const tel = numero();
     await anonimizar(ORG, await fichaQueRecusou(ORG, { telefone: tel }));
@@ -199,11 +199,8 @@ describe("a recusa sobrevive à anonimização", () => {
     const pelaExtra = await chegaPeloWhatsApp(ORG, extra);
     expect((await retrato(pelaExtra)).recusou).toBe(true);
 
-    // Só o `lid`, sem número.
-    const waLid = lid();
-    await anonimizar(ORG, await fichaQueRecusou(ORG, { telefone: null, lid: waLid }));
-    const peloLid = await chegaPeloWhatsApp(ORG, null, waLid);
-    expect((await retrato(peloLid)).recusou).toBe(true);
+    // Só o `lid`, sem número, NÃO é coberto por este PR: o `lid` não vira marca
+    // (o teste "o lid posto pela tela antes da recusa" prova que nenhuma é gravada).
 
     // O extra acrescentado a uma ficha que já existia leva a recusa a ela.
     const outroExtra = numero();
@@ -725,6 +722,46 @@ describe("a mensagem repetida durante a anonimização", () => {
     expect(await retrato(devolvida)).toMatchObject({ recusou: true, force_human: true });
     const { rows } = await pool.query<{ p: string | null }>("select phone_number as p from contacts where id = $1", [y]);
     expect(rows[0]!.p).toBeNull();
+  });
+});
+
+describe("o lid do WhatsApp não vira marca", () => {
+  it("o lid posto pela tela antes da recusa entra nela (como na main), mas a anonimização não grava marca de lid", async () => {
+    const plantado = lid();
+    const ficha = await fichaSemRecusa(ORG);
+    for (const [sql, args] of [
+      [
+        "update contacts set source_metadata = jsonb_set(source_metadata, '{waha_lid}', to_jsonb($2::text)) where id = $1",
+        [ficha, plantado],
+      ],
+      [
+        "update contacts set consent = jsonb_set(consent, '{automated_service}', $2::jsonb), force_human = true where id = $1",
+        [ficha, JSON.stringify(RECUSA)],
+      ],
+    ] as const) {
+      const c = await pool.connect();
+      try {
+        await c.query("begin");
+        await c.query("select set_config('request.jwt.claims', $1, true)", [
+          JSON.stringify({ sub: AGENT, role: "authenticated", aal: "aal1" }),
+        ]);
+        await c.query("set local role authenticated");
+        expect((await c.query(sql, [...args])).rowCount).toBe(1);
+        await c.query("commit");
+      } finally {
+        c.release();
+      }
+    }
+    // O limite herdado da 9844: a recusa viva guarda esse lid enquanto a ficha existe.
+    expect((await retrato(ficha)).recusa).toMatchObject({ declined_wa_lid: plantado });
+    const antes = await marcasDa(ORG);
+    await anonimizar(ORG, ficha);
+    // Uma marca só: a do telefone da ficha. Nenhuma do lid.
+    expect(await marcasDa(ORG)).toBe(antes + 1);
+    expect(await retrato(await chegaPeloWhatsApp(ORG, numero(), plantado))).toMatchObject({
+      recusou: false,
+      force_human: false,
+    });
   });
 });
 

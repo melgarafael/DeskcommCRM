@@ -1,4 +1,4 @@
--- manifest: **Quem pediu para não ser atendido pela IA continua recusado depois de ter os dados apagados.** A anonimização de uma ficha com a recusa do atendimento por IA (`fn_recusou_atendimento_automatizado`) passa a deixar, em `lgpd_marcas_da_recusa_da_ia`, só uma marca irreversível de cada número e de cada `lid` da ficha: HMAC-SHA256 com uma chave da própria instalação (`private.app_secrets`, linha `marca_da_recusa_da_ia`, criada pelo banco, sem variável nova e sem `.env`), sobre a organização, o tipo e o valor canônico (`fn_telefone_da_recusa`). Sem o número, sem nome, sem ligação com a ficha, e com a data arredondada para o fim do dia. O gravador é o gatilho `trg_contacts_recusa_da_ia_marca` (AFTER UPDATE OF is_anonymized), que alcança todo caminho que anonimiza sem redefinir a cascata. Os dois gatilhos de herança da 9844 (`fn_contacts_recusa_da_ia_segue_o_numero`, `fn_contact_phones_recusa_da_ia_segue_o_numero`) passam a consultar a marca quando não acham recusa viva: a ficha que nasce com o número marcado nasce recusada, com a trava, `source = 'marca_da_recusa'` e `declined_at` do momento em que nasce, e o acerto vai para a auditoria (`lgpd.refusal_mark_matched`, sem número). As duas funções ganham `set jit = off` e a de `contacts` um quinto ramo de busca, pelo telefone canônico da ficha que recusou (a recusa gravada com o telefone vazio). O `lid` da marca vem só da recusa (`declined_wa_lid`, `declined_extra_lids`). Toda ficha anonimizada fica com `force_human = true` (`trg_contacts_anonimizada_fica_com_a_equipe`, mais o preenchimento das já anonimizadas, sem mexer em `updated_at`). `fn_upsert_wa_contact` não devolve ficha anonimizada e reconfere a gravação depois da espera pela linha (sem nada a gravar, confere a ficha e, com ela em alteração naquele momento, espera com leitura travada): a mensagem que chega durante a anonimização não devolve o número à ficha anonimizada, e o contato nasce de novo. A tabela é só do servidor (RLS sem policy, `service_role` só lê); a marca não tem prazo de expiração. Prova em `tests/invariants/recusa-da-ia-sobrevive-a-anonimizacao.test.ts`.
+-- manifest: **Quem pediu para não ser atendido pela IA continua recusado depois de ter os dados apagados.** A anonimização de uma ficha com a recusa do atendimento por IA (`fn_recusou_atendimento_automatizado`) passa a deixar, em `lgpd_marcas_da_recusa_da_ia`, só uma marca irreversível de cada número de telefone da ficha (o `lid` do WhatsApp não vira marca): HMAC-SHA256 com uma chave da própria instalação (`private.app_secrets`, linha `marca_da_recusa_da_ia`, criada pelo banco, sem variável nova e sem `.env`), sobre a organização, o tipo e o valor canônico (`fn_telefone_da_recusa`). Sem o número, sem nome, sem ligação com a ficha, e com a data arredondada para o fim do dia. O gravador é o gatilho `trg_contacts_recusa_da_ia_marca` (AFTER UPDATE OF is_anonymized), que alcança todo caminho que anonimiza sem redefinir a cascata. Os dois gatilhos de herança da 9844 (`fn_contacts_recusa_da_ia_segue_o_numero`, `fn_contact_phones_recusa_da_ia_segue_o_numero`) passam a consultar a marca quando não acham recusa viva: a ficha que nasce com o número marcado nasce recusada, com a trava, `source = 'marca_da_recusa'` e `declined_at` do momento em que nasce, e o acerto vai para a auditoria (`lgpd.refusal_mark_matched`, sem número). As duas funções ganham `set jit = off` e a de `contacts` um quinto ramo de busca, pelo telefone canônico da ficha que recusou (a recusa gravada com o telefone vazio). Toda ficha anonimizada fica com `force_human = true` (`trg_contacts_anonimizada_fica_com_a_equipe`, mais o preenchimento das já anonimizadas, sem mexer em `updated_at`). `fn_upsert_wa_contact` não devolve ficha anonimizada e reconfere a gravação depois da espera pela linha (sem nada a gravar, confere a ficha e, com ela em alteração naquele momento, espera com leitura travada): a mensagem que chega durante a anonimização não devolve o número à ficha anonimizada, e o contato nasce de novo. A tabela é só do servidor (RLS sem policy, `service_role` só lê); a marca não tem prazo de expiração. Prova em `tests/invariants/recusa-da-ia-sobrevive-a-anonimizacao.test.ts`.
 --
 -- Idempotente: a chave entra com `on conflict do nothing` (reaplicar não a
 -- troca), `create table if not exists`, `create or replace function`,
@@ -18,11 +18,11 @@ insert into private.app_secrets (name, value)
 values ('marca_da_recusa_da_ia', pg_catalog.encode(extensions.gen_random_bytes(32), 'hex'))
 on conflict (name) do nothing;
 
--- A marca de um valor nesta organização. A organização e o tipo entram na
+-- A marca de um telefone nesta organização. A organização e o tipo entram na
 -- mensagem: o mesmo número dá marcas diferentes em duas organizações, e o
--- espaço de `lid` não colide com o de telefone. Telefone passa pela régua da
--- recusa (E.164 plausível); `lid` vai sem o `@…`. Nulo para valor nulo ou
--- implausível e para chave ausente: quem consulta deixa passar, como antes.
+-- formato fica aberto a outro tipo de identificador. Só `telefone` é marcado,
+-- pela régua da recusa (E.164 plausível). Nulo para outro tipo, para valor nulo
+-- ou implausível e para chave ausente: quem consulta deixa passar, como antes.
 -- Em plpgsql, e não em SQL: roda por linha gravada, e o plano fica guardado na
 -- sessão (medido: uma importação de 4.000 fichas numa organização com marcas
 -- custava 2,0 s em SQL e 1,1 s assim; sem marcas, 0,85 s nos dois).
@@ -36,7 +36,6 @@ as $$
 declare
   v_valor text := case p_tipo
     when 'telefone' then public.fn_telefone_da_recusa(p_valor)
-    when 'lid' then nullif(pg_catalog.regexp_replace(coalesce(p_valor, ''), '@.*$', ''), '')
   end;
   v_chave text;
 begin
@@ -85,7 +84,7 @@ create table if not exists public.lgpd_marcas_da_recusa_da_ia (
   primary key (organization_id, marca)
 );
 comment on table public.lgpd_marcas_da_recusa_da_ia is
-  'Marca irreversível (HMAC com a chave da instalação) de cada número e lid de quem recusou o atendimento por IA e foi anonimizado. A ficha que nascer com o número nasce recusada. Só do servidor; sem prazo de expiração.';
+  'Marca irreversível (HMAC com a chave da instalação) de cada número de quem recusou o atendimento por IA e foi anonimizado. A ficha que nascer com o número nasce recusada. Só do servidor; sem prazo de expiração.';
 
 -- Só do servidor: RLS ligada e nenhuma policy. Ninguém grava pela API, nem o
 -- `service_role`: quem grava é o gatilho abaixo (`security definer`), e a
@@ -99,9 +98,9 @@ grant select on public.lgpd_marcas_da_recusa_da_ia to service_role;
 -- absorvidas) passa pelo UPDATE de `is_anonymized` da cascata, e o `old` ainda
 -- tem os números. Os extras de `contact_phones` também: o DELETE deles vem
 -- depois, em outro comando da cascata. Coleta o número gravado na recusa, os
--- extras dela, o da ficha e os de `contact_phones`. O `lid` vem só da recusa
--- (`declined_wa_lid` e `declined_extra_lids`), que só o banco grava: um `lid`
--- escrito pela tela em `source_metadata` não vira marca.
+-- extras dela, o da ficha e os de `contact_phones`. Só telefone: o `lid` do
+-- WhatsApp não vira marca (quem volta só por ele, sem telefone, ainda não é
+-- coberto).
 --
 -- O número fora de E.164 (`+0…`, `0…`, `00…`) também deixa marca, na forma
 -- brasileira (`0` + DDD) ou internacional (`00` + DDI): marca a mais é o lado
@@ -151,13 +150,6 @@ begin
               union all select p.phone_number from public.contact_phones p
                where p.organization_id = new.organization_id and p.contact_id = new.id) as t
         cross join lateral (select pg_catalog.regexp_replace(coalesce(t.x, ''), '\D', '', 'g') as d) as d
-      union all
-      select private.fn_marca_da_recusa(new.organization_id, 'lid', l.x)
-        from (select v_recusa ->> 'declined_wa_lid' as x
-              union all select pg_catalog.jsonb_array_elements_text(
-                case when jsonb_typeof(v_recusa -> 'declined_extra_lids') = 'array'
-                     then v_recusa -> 'declined_extra_lids' else '[]'::jsonb end)
-             ) as l
     ) as m
    where m.marca is not null
   on conflict (organization_id, marca) do nothing;
@@ -197,7 +189,6 @@ declare
   v_de uuid;
   v_recusa jsonb;
   v_marca_tel bytea;
-  v_marca_lid bytea;
 begin
   if coalesce(new.is_anonymized, false) or new.is_merged_into is not null
      or public.fn_recusou_atendimento_automatizado(new.consent) then
@@ -265,17 +256,15 @@ begin
                     where m.organization_id = new.organization_id) then
       return new;
     end if;
-    -- As marcas calculadas ANTES da consulta, e cada uma numa sonda de igualdade
-    -- na chave primária inteira: com a chamada dentro do `where`, o plano genérico
-    -- do pg15 com a tabela sem estatística a deixava como filtro e calculava o
-    -- HMAC uma vez por marca da organização, por linha gravada (medido: 96 s para
+    -- A marca calculada ANTES da consulta, numa sonda de igualdade na chave
+    -- primária inteira: com a chamada dentro do `where`, o plano genérico do
+    -- pg15 com a tabela sem estatística a deixava como filtro e calculava o HMAC
+    -- uma vez por marca da organização, por linha gravada (medido: 96 s para
     -- importar 4.000 fichas numa organização com 500 marcas, contra 1,2 s assim).
+    -- Só o telefone: o `lid` não tem marca.
     v_marca_tel := private.fn_marca_da_recusa(new.organization_id, 'telefone', v_tel);
-    v_marca_lid := private.fn_marca_da_recusa(new.organization_id, 'lid', v_lid);
     if not exists (select 1 from public.lgpd_marcas_da_recusa_da_ia m
-                    where m.organization_id = new.organization_id and m.marca = v_marca_tel)
-       and not exists (select 1 from public.lgpd_marcas_da_recusa_da_ia m
-                        where m.organization_id = new.organization_id and m.marca = v_marca_lid) then
+                    where m.organization_id = new.organization_id and m.marca = v_marca_tel) then
       return new;
     end if;
     v_recusa := jsonb_build_object(
@@ -314,7 +303,6 @@ declare
   v_recusa jsonb;
   v_lid text := nullif(new.wa_lid, '');
   v_marca_tel bytea;
-  v_marca_lid bytea;
 begin
   if tg_op = 'UPDATE'
      and new.phone_number is not distinct from old.phone_number
@@ -368,17 +356,15 @@ begin
                     where m.organization_id = new.organization_id) then
       return null;
     end if;
-    -- As marcas calculadas ANTES da consulta, e cada uma numa sonda de igualdade
-    -- na chave primária inteira: com a chamada dentro do `where`, o plano genérico
-    -- do pg15 com a tabela sem estatística a deixava como filtro e calculava o
-    -- HMAC uma vez por marca da organização, por linha gravada (medido: 96 s para
+    -- A marca calculada ANTES da consulta, numa sonda de igualdade na chave
+    -- primária inteira: com a chamada dentro do `where`, o plano genérico do
+    -- pg15 com a tabela sem estatística a deixava como filtro e calculava o HMAC
+    -- uma vez por marca da organização, por linha gravada (medido: 96 s para
     -- importar 4.000 fichas numa organização com 500 marcas, contra 1,2 s assim).
+    -- Só o telefone: o `lid` não tem marca.
     v_marca_tel := private.fn_marca_da_recusa(new.organization_id, 'telefone', new.phone_number);
-    v_marca_lid := private.fn_marca_da_recusa(new.organization_id, 'lid', v_lid);
     if not exists (select 1 from public.lgpd_marcas_da_recusa_da_ia m
-                    where m.organization_id = new.organization_id and m.marca = v_marca_tel)
-       and not exists (select 1 from public.lgpd_marcas_da_recusa_da_ia m
-                        where m.organization_id = new.organization_id and m.marca = v_marca_lid) then
+                    where m.organization_id = new.organization_id and m.marca = v_marca_tel) then
       return null;
     end if;
     v_recusa := jsonb_build_object(
