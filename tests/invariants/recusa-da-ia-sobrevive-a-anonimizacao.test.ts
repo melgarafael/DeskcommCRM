@@ -1,0 +1,625 @@
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import pg from "pg";
+
+import { sql } from "./gov-helpers";
+
+/**
+ * QUEM RECUSOU O ATENDIMENTO POR IA CONTINUA RECUSADO DEPOIS DA ANONIMIZAÇÃO (migration 9846).
+ *
+ * Contra Postgres real. A anonimização passa sempre pelo caminho de produção
+ * (`fn_lgpd_cascade_redact_contact`), nunca por um UPDATE à mão, e a ficha nova
+ * nasce pela ingestão (`fn_upsert_wa_contact`, como `service_role`) ou pela
+ * sessão (`authenticated` com o JWT do usuário, o que o PostgREST faz).
+ *
+ * O que se prova: a ficha que nasce com o número (ou o `lid`, ou um extra) de
+ * quem recusou e foi anonimizado nasce recusada; o que fica guardado é só a
+ * marca, que não se desfaz em número sem a chave da instalação, não liga a
+ * ficha nova à anonimizada (nem pela data nem pela auditoria) e não vale em
+ * outra organização; a tabela é só do servidor; a chave trocada ou apagada
+ * nunca quebra a ingestão nem a anonimização; e a importação em lote não
+ * fica mais cara com marcas na organização.
+ *
+ * Comando:
+ *     pnpm test:db tests/invariants/recusa-da-ia-sobrevive-a-anonimizacao.test.ts
+ */
+const container = process.env.TEST_DB_CONTAINER;
+if (!container) {
+  throw new Error("TEST_DB_CONTAINER not set — rode via `pnpm test:db` (scripts/test-db.sh)");
+}
+
+const PORT = Number(process.env.TEST_DB_PORT ?? 54329);
+const pool = new pg.Pool({ connectionString: `postgresql://postgres:postgres@127.0.0.1:${PORT}/postgres`, max: 4 });
+
+const ORG = "98460000-0000-4000-8000-0000000000f1";
+const OUTRA_ORG = "98460000-0000-4000-8000-0000000000f2";
+const ORG_CUSTO = "98460000-0000-4000-8000-0000000000f3";
+const AGENT = "98460000-0000-4000-8000-0000000000a2";
+const AGENT_DA_OUTRA = "98460000-0000-4000-8000-0000000000b2";
+
+const RECUSA = { granted: false, declined_at: "2026-12-17T12:00:00.000Z", source: "formulario:x" };
+
+let seq = 0;
+function numero(): string {
+  seq += 1;
+  return `+55119${String(84600000 + seq)}`;
+}
+function lid(): string {
+  seq += 1;
+  return String(984600000000 + seq);
+}
+
+async function fichaQueRecusou(
+  org: string,
+  opcoes: { telefone?: string | null; lid?: string; extras?: string[] } = {},
+): Promise<string> {
+  const telefone = opcoes.telefone === undefined ? numero() : opcoes.telefone;
+  const meta = opcoes.lid ? { waha_lid: opcoes.lid } : {};
+  const { rows } = await pool.query<{ id: string }>(
+    `insert into contacts (organization_id, name, source, phone_number, source_metadata, force_human, consent)
+     values ($1, 'Quem recusou', 'manual', $2, $3::jsonb, true, jsonb_build_object('automated_service', $4::jsonb))
+     returning id`,
+    [org, telefone, JSON.stringify(meta), JSON.stringify(RECUSA)],
+  );
+  const id = rows[0]!.id;
+  for (const extra of opcoes.extras ?? []) {
+    await pool.query(
+      `insert into contact_phones (organization_id, contact_id, phone_number, tipo, whatsapp)
+       values ($1, $2, $3, 'celular', 'nao_sei')`,
+      [org, id, extra],
+    );
+  }
+  return id;
+}
+
+async function fichaSemRecusa(org: string, telefone = numero()): Promise<string> {
+  const { rows } = await pool.query<{ id: string }>(
+    `insert into contacts (organization_id, name, source, phone_number) values ($1, 'Sem recusa', 'manual', $2) returning id`,
+    [org, telefone],
+  );
+  return rows[0]!.id;
+}
+
+async function anonimizar(org: string, id: string): Promise<void> {
+  await pool.query("select public.fn_lgpd_cascade_redact_contact($1, $2, gen_random_uuid())", [org, id]);
+}
+
+/** A ingestão do WhatsApp, como o servidor a chama. */
+async function chegaPeloWhatsApp(org: string, telefone: string | null, waLid: string | null = null): Promise<string> {
+  const c = await pool.connect();
+  try {
+    await c.query("begin");
+    await c.query("set local role service_role");
+    const { rows } = await c.query<{ id: string }>(
+      "select public.fn_upsert_wa_contact($1, 'c', $2, $3, null, null) as id",
+      [org, telefone, waLid ? `${waLid}@lid` : null],
+    );
+    await c.query("commit");
+    return rows[0]!.id;
+  } catch (e) {
+    await c.query("rollback");
+    throw e;
+  } finally {
+    c.release();
+  }
+}
+
+interface Retrato {
+  recusa: Record<string, unknown> | null;
+  force_human: boolean;
+  recusou: boolean;
+}
+
+async function retrato(id: string): Promise<Retrato> {
+  const { rows } = await pool.query<Retrato>(
+    `select consent -> 'automated_service' as recusa, force_human,
+            public.fn_recusou_atendimento_automatizado(consent) as recusou
+       from contacts where id = $1`,
+    [id],
+  );
+  return rows[0]!;
+}
+
+async function marcasDa(org: string): Promise<number> {
+  const { rows } = await pool.query<{ n: number }>(
+    "select count(*)::int as n from lgpd_marcas_da_recusa_da_ia where organization_id = $1",
+    [org],
+  );
+  return rows[0]!.n;
+}
+
+/** Recusou, foi anonimizado: devolve o número, o `lid` e o id da ficha anonimizada. */
+async function recusouEFoiAnonimizado(org = ORG): Promise<{ tel: string; waLid: string; anonimizada: string }> {
+  const tel = numero();
+  const waLid = lid();
+  const anonimizada = await fichaQueRecusou(org, { telefone: tel, lid: waLid });
+  await anonimizar(org, anonimizada);
+  return { tel, waLid, anonimizada };
+}
+
+beforeAll(async () => {
+  await pool.query(
+    `insert into organizations (id, slug, legal_name, display_name) values
+       ($1, 'org-9846-recusa', 'Recusa Sobrevive LTDA', 'Recusa Sobrevive'),
+       ($2, 'org-9846-outra', 'Outra LTDA', 'Outra'),
+       ($3, 'org-9846-custo', 'Custo LTDA', 'Custo')
+     on conflict (id) do nothing`,
+    [ORG, OUTRA_ORG, ORG_CUSTO],
+  );
+  for (const [id, org] of [
+    [AGENT, ORG],
+    [AGENT_DA_OUTRA, OUTRA_ORG],
+  ] as const) {
+    await pool.query("insert into auth.users (id, email) values ($1, $2) on conflict (id) do nothing", [
+      id,
+      `qa-9846-${id.slice(-2)}@invariant.test`,
+    ]);
+    await pool.query(
+      `insert into user_organizations (user_id, organization_id, role, accepted_at) values ($1, $2, 'agent', now())
+       on conflict do nothing`,
+      [id, org],
+    );
+  }
+});
+
+afterAll(async () => {
+  // A organização do custo fica: o banco é recriado por arquivo, e apagar 40 mil fichas só gastaria tempo.
+  await pool.query("delete from organizations where id = any($1::uuid[])", [[ORG, OUTRA_ORG]]);
+  await pool.end();
+});
+
+describe("a recusa sobrevive à anonimização", () => {
+  it("T1: o número volta pelo WhatsApp e a ficha nova nasce recusada, com a trava e os números DELA", async () => {
+    const { tel, anonimizada } = await recusouEFoiAnonimizado();
+    const nova = await chegaPeloWhatsApp(ORG, tel);
+    expect(nova).not.toBe(anonimizada);
+    const r = await retrato(nova);
+    expect(r.recusou).toBe(true);
+    expect(r.force_human).toBe(true);
+    expect(r.recusa).toMatchObject({
+      granted: false,
+      source: "marca_da_recusa",
+      declined_phone: tel,
+      declined_phone_origem: "na_recusa",
+    });
+  });
+
+  it("T1b: a grafia sem o nono dígito, o número extra e o lid sozinho também nascem recusados", async () => {
+    // Sem o nono dígito: a ingestão do celular antigo.
+    const tel = numero();
+    await anonimizar(ORG, await fichaQueRecusou(ORG, { telefone: tel }));
+    const semNove = `55${tel.slice(3, 5)}${tel.slice(6)}`;
+    expect((await retrato(await chegaPeloWhatsApp(ORG, semNove))).recusou).toBe(true);
+
+    // O extra de `contact_phones`, que a cascata apaga depois.
+    const extra = numero();
+    await anonimizar(ORG, await fichaQueRecusou(ORG, { extras: [extra] }));
+    const pelaExtra = await chegaPeloWhatsApp(ORG, extra);
+    expect((await retrato(pelaExtra)).recusou).toBe(true);
+
+    // Só o `lid`, sem número.
+    const waLid = lid();
+    await anonimizar(ORG, await fichaQueRecusou(ORG, { telefone: null, lid: waLid }));
+    const peloLid = await chegaPeloWhatsApp(ORG, null, waLid);
+    expect((await retrato(peloLid)).recusou).toBe(true);
+
+    // O extra acrescentado a uma ficha que já existia leva a recusa a ela.
+    const outroExtra = numero();
+    await anonimizar(ORG, await fichaQueRecusou(ORG, { extras: [outroExtra] }));
+    const existente = await fichaSemRecusa(ORG);
+    await pool.query(
+      `insert into contact_phones (organization_id, contact_id, phone_number, tipo, whatsapp)
+       values ($1, $2, $3, 'celular', 'nao_sei')`,
+      [ORG, existente, outroExtra],
+    );
+    const r = await retrato(existente);
+    expect(r).toMatchObject({ recusou: true, force_human: true });
+    expect(r.recusa).toMatchObject({ source: "marca_da_recusa" });
+  });
+
+  it("T1c: a ficha criada pela tela com o número marcado nasce recusada, e a equipe não a desfaz", async () => {
+    const { tel } = await recusouEFoiAnonimizado();
+    const c = await pool.connect();
+    try {
+      await c.query("begin");
+      await c.query("select set_config('request.jwt.claims', $1, true)", [
+        JSON.stringify({ sub: AGENT, role: "authenticated", aal: "aal1" }),
+      ]);
+      await c.query("set local role authenticated");
+      const { rows } = await c.query<{ id: string }>(
+        "insert into contacts (organization_id, name, source, phone_number) values ($1, 'Pela tela', 'manual', $2) returning id",
+        [ORG, tel],
+      );
+      await c.query("savepoint s");
+      const tirar = await c
+        .query("update contacts set consent = consent - 'automated_service', force_human = false where id = $1", [
+          rows[0]!.id,
+        ])
+        .then(
+          () => "passou",
+          (e: { code?: string }) => e.code,
+        );
+      expect(tirar).toBe("42501");
+      await c.query("rollback to savepoint s");
+      await c.query("reset role");
+      const { rows: r } = await c.query<{ r: boolean; f: boolean }>(
+        "select public.fn_recusou_atendimento_automatizado(consent) as r, force_human as f from contacts where id = $1",
+        [rows[0]!.id],
+      );
+      expect(r[0]).toEqual({ r: true, f: true });
+    } finally {
+      await c.query("rollback");
+      c.release();
+    }
+  });
+
+  it("T2: número diferente não herda nada", async () => {
+    await recusouEFoiAnonimizado();
+    const r = await retrato(await chegaPeloWhatsApp(ORG, numero()));
+    expect(r).toEqual({ recusa: null, force_human: false, recusou: false });
+  });
+
+  it("T3: o mesmo número em OUTRA organização não herda, e a marca dele lá é outra", async () => {
+    const { tel, waLid } = await recusouEFoiAnonimizado(ORG);
+    expect(await marcasDa(OUTRA_ORG)).toBe(0);
+    const r = await retrato(await chegaPeloWhatsApp(OUTRA_ORG, tel, waLid));
+    expect(r.recusou).toBe(false);
+    expect(r.force_human).toBe(false);
+    const { rows } = await pool.query<{ igual: boolean; existe_aqui: boolean; existe_la: boolean }>(
+      `select private.fn_marca_da_recusa($1, 'telefone', $3) = private.fn_marca_da_recusa($2, 'telefone', $3) as igual,
+              exists (select 1 from lgpd_marcas_da_recusa_da_ia
+                       where organization_id = $1 and marca = private.fn_marca_da_recusa($1, 'telefone', $3)) as existe_aqui,
+              exists (select 1 from lgpd_marcas_da_recusa_da_ia
+                       where marca = private.fn_marca_da_recusa($2, 'telefone', $3)) as existe_la`,
+      [ORG, OUTRA_ORG, tel],
+    );
+    expect(rows[0]).toEqual({ igual: false, existe_aqui: true, existe_la: false });
+  });
+
+  it("T4: anonimizar quem NÃO recusou não deixa marca", async () => {
+    const antes = await marcasDa(ORG);
+    const id = await fichaSemRecusa(ORG);
+    await pool.query(
+      `insert into contact_phones (organization_id, contact_id, phone_number, tipo, whatsapp)
+       values ($1, $2, $3, 'celular', 'nao_sei')`,
+      [ORG, id, numero()],
+    );
+    await anonimizar(ORG, id);
+    expect(await marcasDa(ORG)).toBe(antes);
+  });
+
+  it("T5: o número digitado com 0 ou 00 também deixa marca, na forma de quem volta pelo WhatsApp", async () => {
+    const tel = numero(); // +5511 9xxxxxxxx
+    // `+0` + DDD (o 0 da ligação nacional) e `+00` + DDI: fora de E.164, a recusa não grava `declined_phone`.
+    const nacional = `+0${tel.slice(3)}`;
+    const ficha = await fichaQueRecusou(ORG, { telefone: nacional });
+    expect((await retrato(ficha)).recusa).toMatchObject({ declined_phone: null });
+    await anonimizar(ORG, ficha);
+    expect((await retrato(await chegaPeloWhatsApp(ORG, tel))).recusou).toBe(true);
+
+    const tel2 = numero();
+    await anonimizar(ORG, await fichaQueRecusou(ORG, { telefone: `+00${tel2.slice(1)}` }));
+    expect((await retrato(await chegaPeloWhatsApp(ORG, tel2))).recusou).toBe(true);
+  });
+});
+
+describe("o que fica guardado é só a marca", () => {
+  it("T6: a marca não é hash do número, nem com a organização, nem HMAC com outra chave, e não contém o número", async () => {
+    const antes = await marcasDa(ORG);
+    const tel = numero();
+    await anonimizar(ORG, await fichaQueRecusou(ORG, { telefone: tel }));
+    expect(await marcasDa(ORG)).toBe(antes + 1);
+    const { rows } = await pool.query<Record<string, boolean | string>>(
+      `with m as (select marca from lgpd_marcas_da_recusa_da_ia
+                   where organization_id = $1 and marca = private.fn_marca_da_recusa($1, 'telefone', $2))
+       select (select count(*) from m)::text as n,
+              exists (select 1 from m where marca in (
+                extensions.digest($2, 'sha256'),
+                extensions.digest($1 || $2, 'sha256'),
+                extensions.digest('v1|' || $1 || '|telefone|' || $2, 'sha256'),
+                extensions.hmac('v1|' || $1 || '|telefone|' || $2, 'outra chave', 'sha256'))) as derivavel,
+              exists (select 1 from lgpd_marcas_da_recusa_da_ia t
+                       where encode(t.marca, 'hex') like '%' || right($2, 8) || '%'
+                          or encode(t.chave, 'hex') like '%' || right($2, 8) || '%'
+                          or t::text like '%' || right($2, 8) || '%') as contem`,
+      [ORG, tel],
+    );
+    expect(rows[0]).toEqual({ n: "1", derivavel: false, contem: false });
+    // As colunas da tabela são estas, e nenhuma aponta para a ficha.
+    const { rows: colunas } = await pool.query<{ c: string }>(
+      `select string_agg(column_name, ',' order by ordinal_position) as c
+         from information_schema.columns where table_schema = 'public' and table_name = 'lgpd_marcas_da_recusa_da_ia'`,
+    );
+    expect(colunas[0]!.c).toBe("organization_id,marca,chave,origem,created_at");
+  });
+
+  it("T7: com a chave trocada o número volta sem herdar (e se conta), e a anonimização seguinte usa a nova", async () => {
+    const { tel } = await recusouEFoiAnonimizado();
+    const c = await pool.connect();
+    try {
+      await c.query("begin");
+      await c.query(
+        "update private.app_secrets set value = encode(extensions.gen_random_bytes(32), 'hex') where name = 'marca_da_recusa_da_ia'",
+      );
+      const { rows: mortas } = await c.query<{ n: number }>(
+        `select count(*)::int as n from lgpd_marcas_da_recusa_da_ia
+          where organization_id = $1 and chave <> private.fn_id_da_chave_da_marca_da_recusa()`,
+        [ORG],
+      );
+      expect(mortas[0]!.n).toBeGreaterThan(0);
+      const { rows } = await c.query<{ id: string }>(
+        "select public.fn_upsert_wa_contact($1, 'c', $2, null, null, null) as id",
+        [ORG, tel],
+      );
+      const { rows: r } = await c.query<{ r: boolean }>(
+        "select public.fn_recusou_atendimento_automatizado(consent) as r from contacts where id = $1",
+        [rows[0]!.id],
+      );
+      expect(r[0]!.r).toBe(false);
+
+      const tel2 = numero();
+      const { rows: f } = await c.query<{ id: string }>(
+        `insert into contacts (organization_id, name, source, phone_number, force_human, consent)
+         values ($1, 'x', 'manual', $2, true, jsonb_build_object('automated_service', $3::jsonb)) returning id`,
+        [ORG, tel2, JSON.stringify(RECUSA)],
+      );
+      await c.query("select public.fn_lgpd_cascade_redact_contact($1, $2, gen_random_uuid())", [ORG, f[0]!.id]);
+      const { rows: nova } = await c.query<{ ok: boolean }>(
+        `select exists (select 1 from lgpd_marcas_da_recusa_da_ia
+                         where organization_id = $1 and marca = private.fn_marca_da_recusa($1, 'telefone', $2)
+                           and chave = private.fn_id_da_chave_da_marca_da_recusa()) as ok`,
+        [ORG, tel2],
+      );
+      expect(nova[0]!.ok).toBe(true);
+    } finally {
+      await c.query("rollback");
+      c.release();
+    }
+  });
+
+  it("T7b: sem a chave, a ingestão não quebra nem herda, e a anonimização a recria e grava a marca", async () => {
+    const { tel } = await recusouEFoiAnonimizado();
+    const c = await pool.connect();
+    try {
+      await c.query("begin");
+      await c.query("delete from private.app_secrets where name = 'marca_da_recusa_da_ia'");
+      await c.query("set local role service_role");
+      const { rows } = await c.query<{ id: string }>(
+        "select public.fn_upsert_wa_contact($1, 'c', $2, null, null, null) as id",
+        [ORG, tel],
+      );
+      await c.query("reset role");
+      const { rows: r } = await c.query<{ r: boolean }>(
+        "select public.fn_recusou_atendimento_automatizado(consent) as r from contacts where id = $1",
+        [rows[0]!.id],
+      );
+      expect(r[0]!.r).toBe(false);
+
+      const tel2 = numero();
+      const { rows: f } = await c.query<{ id: string }>(
+        `insert into contacts (organization_id, name, source, phone_number, force_human, consent)
+         values ($1, 'x', 'manual', $2, true, jsonb_build_object('automated_service', $3::jsonb)) returning id`,
+        [ORG, tel2, JSON.stringify(RECUSA)],
+      );
+      await c.query("select public.fn_lgpd_cascade_redact_contact($1, $2, gen_random_uuid())", [ORG, f[0]!.id]);
+      const { rows: k } = await c.query<{ chave: boolean; marca: boolean }>(
+        `select exists (select 1 from private.app_secrets where name = 'marca_da_recusa_da_ia') as chave,
+                exists (select 1 from lgpd_marcas_da_recusa_da_ia
+                         where organization_id = $1 and marca = private.fn_marca_da_recusa($1, 'telefone', $2)) as marca`,
+        [ORG, tel2],
+      );
+      expect(k[0]).toEqual({ chave: true, marca: true });
+    } finally {
+      await c.query("rollback");
+      c.release();
+    }
+  });
+});
+
+describe("a tabela e a chave são só do servidor", () => {
+  it("T9/T10: RLS sem policy, só leitura para o service_role, e nenhum papel da API alcança a chave", async () => {
+    const { rows } = await pool.query<Record<string, unknown>>(
+      `select c.relrowsecurity as rls,
+              (select count(*)::int from pg_policies where tablename = 'lgpd_marcas_da_recusa_da_ia') as policies,
+              has_table_privilege('anon', 'public.lgpd_marcas_da_recusa_da_ia', 'select') as anon_le,
+              has_table_privilege('authenticated', 'public.lgpd_marcas_da_recusa_da_ia', 'select') as auth_le,
+              has_table_privilege('authenticated', 'public.lgpd_marcas_da_recusa_da_ia', 'insert') as auth_grava,
+              has_table_privilege('service_role', 'public.lgpd_marcas_da_recusa_da_ia', 'select') as srv_le,
+              has_table_privilege('service_role', 'public.lgpd_marcas_da_recusa_da_ia', 'insert,update,delete,truncate') as srv_grava,
+              has_schema_privilege('anon', 'private', 'usage')
+                or has_schema_privilege('authenticated', 'private', 'usage')
+                or has_schema_privilege('service_role', 'private', 'usage') as alcanca_private,
+              has_function_privilege('service_role', 'private.fn_marca_da_recusa(uuid, text, text)', 'execute')
+                or has_function_privilege('authenticated', 'private.fn_marca_da_recusa(uuid, text, text)', 'execute')
+                or has_function_privilege('anon', 'private.fn_marca_da_recusa(uuid, text, text)', 'execute') as executa_marca,
+              has_function_privilege('authenticated', 'public.fn_contacts_recusa_da_ia_marca()', 'execute')
+                or has_function_privilege('anon', 'public.fn_contacts_recusa_da_ia_marca()', 'execute')
+                or has_function_privilege('service_role', 'public.fn_contacts_recusa_da_ia_marca()', 'execute') as executa_gravador
+         from pg_class c where c.oid = 'public.lgpd_marcas_da_recusa_da_ia'::regclass`,
+    );
+    expect(rows[0]).toEqual({
+      rls: true,
+      policies: 0,
+      anon_le: false,
+      auth_le: false,
+      auth_grava: false,
+      srv_le: true,
+      srv_grava: false,
+      alcanca_private: false,
+      executa_marca: false,
+      executa_gravador: false,
+    });
+  });
+
+  it("T9: no comportamento, o servidor não grava nem apaga, e a equipe das duas organizações não lê", async () => {
+    await recusouEFoiAnonimizado(ORG);
+    const tentar = async (preparo: string[], comando: string, args: unknown[] = []) => {
+      const c = await pool.connect();
+      try {
+        await c.query("begin");
+        for (const p of preparo) await c.query(p);
+        await c.query(comando, args);
+        return "passou";
+      } catch (e) {
+        return (e as { code?: string }).code;
+      } finally {
+        await c.query("rollback");
+        c.release();
+      }
+    };
+    const servidor = ["set local role service_role"];
+    expect(
+      await tentar(servidor, "insert into lgpd_marcas_da_recusa_da_ia (organization_id, marca, chave) values ($1, '\\x00', '\\x00')", [ORG]),
+    ).toBe("42501");
+    expect(await tentar(servidor, "delete from lgpd_marcas_da_recusa_da_ia where organization_id = $1", [ORG])).toBe("42501");
+    expect(await tentar(servidor, "select value from private.app_secrets")).toBe("42501");
+    for (const usuario of [AGENT, AGENT_DA_OUTRA]) {
+      const sessao = [
+        `select set_config('request.jwt.claims', '${JSON.stringify({ sub: usuario, role: "authenticated" })}', true)`,
+        "set local role authenticated",
+      ];
+      expect(await tentar(sessao, "select count(*) from lgpd_marcas_da_recusa_da_ia")).toBe("42501");
+      expect(await tentar(sessao, "select private.fn_marca_da_recusa($1, 'telefone', '+5511999999999')", [ORG])).toBe(
+        "42501",
+      );
+    }
+    // Controle: o servidor lê.
+    expect(await tentar(servidor, "select count(*) from lgpd_marcas_da_recusa_da_ia")).toBe("passou");
+  });
+});
+
+describe("a marca não liga a ficha nova à anonimizada", () => {
+  it("T12/T12b: a data herdada é a de agora, e a auditoria não cita o número nem a ficha anonimizada", async () => {
+    const { tel, waLid, anonimizada } = await recusouEFoiAnonimizado();
+    const nova = await chegaPeloWhatsApp(ORG, tel);
+    const { rows } = await pool.query<{ agora: boolean; difere: boolean; fim_do_dia: boolean }>(
+      `select abs(extract(epoch from now() - (c.consent #>> '{automated_service,declined_at}')::timestamptz)) < 120 as agora,
+              (c.consent #>> '{automated_service,declined_at}')::timestamptz <> m.created_at as difere,
+              m.created_at = date_trunc('day', m.created_at, 'UTC') as fim_do_dia
+         from contacts c
+         join lgpd_marcas_da_recusa_da_ia m
+           on m.organization_id = $2 and m.marca = private.fn_marca_da_recusa($2, 'telefone', $3)
+        where c.id = $1`,
+      [nova, ORG, tel],
+    );
+    // A data herdada é a de quando ESTA ficha nasce recusada; a da marca é só o
+    // fim do dia (UTC), e não a hora da anonimização.
+    expect(rows[0]).toEqual({ agora: true, difere: true, fim_do_dia: true });
+
+    const { rows: audit } = await pool.query<{ action: string; resource_id: string; metadata: unknown }>(
+      `select action, resource_id::text, metadata from api_audit_log
+        where organization_id = $1 and action like 'lgpd.refusal_mark%'
+          and (resource_id = $2 or resource_id = $3)`,
+      [ORG, nova, anonimizada],
+    );
+    expect(audit).toEqual([{ action: "lgpd.refusal_mark_matched", resource_id: nova, metadata: { via: "marca_da_recusa" } }]);
+    const { rows: vaza } = await pool.query<{ n: number }>(
+      `select count(*)::int as n from api_audit_log
+        where organization_id = $1 and action like 'lgpd.refusal_mark%'
+          and (metadata::text like '%' || right($2, 8) || '%' or metadata::text like '%' || $3 || '%'
+               or metadata::text like '%' || $4 || '%')`,
+      [ORG, tel, waLid, anonimizada],
+    );
+    expect(vaza[0]!.n).toBe(0);
+  });
+});
+
+describe("corrida", () => {
+  it("T13: a ficha nova chega enquanto a anonimização não confirmou: espera, nasce recusada e não trava", async () => {
+    const tel = numero();
+    const ficha = await fichaQueRecusou(ORG, { telefone: tel });
+    const anonimiza = await pool.connect();
+    const chega = await pool.connect();
+    try {
+      await anonimiza.query("begin");
+      await anonimiza.query("select public.fn_lgpd_cascade_redact_contact($1, $2, gen_random_uuid())", [ORG, ficha]);
+      await chega.query("set lock_timeout = '20s'");
+      const nova = chega.query<{ id: string }>(
+        "insert into contacts (organization_id, name, source, phone_number) values ($1, 'No meio', 'manual', $2) returning id",
+        [ORG, tel],
+      );
+      await new Promise((r) => setTimeout(r, 500));
+      await anonimiza.query("commit");
+      const { rows } = await nova;
+      const r = await retrato(rows[0]!.id);
+      expect(r).toMatchObject({ recusou: true, force_human: true });
+      expect(await marcasDa(ORG)).toBeGreaterThan(0);
+    } finally {
+      await chega.query("reset lock_timeout");
+      anonimiza.release();
+      chega.release();
+    }
+  });
+});
+
+describe("custo por linha", () => {
+  it("T11: as funções de herança rodam sem JIT, e a sonda da marca vai pela chave primária", async () => {
+    const { rows } = await pool.query<{ proname: string; cfg: string[] }>(
+      `select proname, proconfig as cfg from pg_proc
+        where proname in ('fn_contacts_recusa_da_ia_segue_o_numero', 'fn_contact_phones_recusa_da_ia_segue_o_numero')
+        order by proname`,
+    );
+    expect(rows).toHaveLength(2);
+    for (const r of rows) {
+      expect(r.cfg, r.proname).toEqual(
+        expect.arrayContaining(["plan_cache_mode=force_generic_plan", "enable_seqscan=off", "jit=off"]),
+      );
+    }
+    const plano = sql(`
+      set plan_cache_mode = force_generic_plan;
+      set enable_seqscan = off;
+      prepare sonda(uuid, bytea, bytea) as
+        select 1 from public.lgpd_marcas_da_recusa_da_ia m where m.organization_id = $1 and m.marca = any (array[$2, $3]);
+      explain execute sonda('${ORG_CUSTO}', '\\x00', '\\x01');
+      prepare existe(uuid) as select exists (select 1 from public.lgpd_marcas_da_recusa_da_ia m where m.organization_id = $1);
+      explain execute existe('${ORG_CUSTO}');
+    `);
+    expect(plano).toMatch(/Index (Only )?Scan using lgpd_marcas_da_recusa_da_ia_pkey/);
+    expect(plano).not.toMatch(/Seq Scan/);
+  });
+
+  it("T11: 40 mil fichas em lotes de 4.000 numa organização com 500 marcas, e o lote não fica mais caro", () => {
+    sql(`
+      insert into public.lgpd_marcas_da_recusa_da_ia (organization_id, marca, chave)
+      select '${ORG_CUSTO}', extensions.gen_random_bytes(32), private.fn_id_da_chave_da_marca_da_recusa()
+        from generate_series(1, 500)
+      on conflict do nothing;
+    `);
+    const tempos: number[] = [];
+    for (let lote = 0; lote < 10; lote++) {
+      const de = lote * 4000 + 1;
+      const inicio = performance.now();
+      sql(`
+        insert into public.contacts (organization_id, display_name, phone_number)
+        select '${ORG_CUSTO}', 'Lote ' || g, '+55119' || lpad(g::text, 8, '0')
+          from generate_series(${de}, ${de + 3999}) g;
+      `);
+      tempos.push((performance.now() - inicio) / 1000);
+    }
+    const resumo = tempos.map((t) => t.toFixed(2)).join(" ");
+    // A régua de fn-contatos-da-busca-usa-o-indice: sem curva (o último lote
+    // não passa de 2× o primeiro, com folga para o ruído), e nada de N².
+    expect(tempos[9]!, resumo).toBeLessThanOrEqual(2 * tempos[0]! + 1);
+    expect(Math.max(...tempos), resumo).toBeLessThan(10);
+    console.info(`T11 lotes (s): ${resumo}`);
+  }, 180_000);
+});
+
+describe("idempotência", () => {
+  it("T14: reaplicar a migration não troca a chave, e as marcas seguem casando", async () => {
+    const { tel } = await recusouEFoiAnonimizado();
+    const antes = (await pool.query<{ v: string }>("select value as v from private.app_secrets where name = 'marca_da_recusa_da_ia'"))
+      .rows[0]!.v;
+    const arquivo = readdirSync(join(process.cwd(), "supabase/migrations")).find((n) =>
+      /^\d{14}_9846_.*\.sql$/.test(n),
+    );
+    expect(arquivo).toBeDefined();
+    await pool.query(readFileSync(join(process.cwd(), "supabase/migrations", arquivo!), "utf8"));
+    const depois = (await pool.query<{ v: string }>("select value as v from private.app_secrets where name = 'marca_da_recusa_da_ia'"))
+      .rows[0]!.v;
+    expect(depois).toBe(antes);
+    expect((await retrato(await chegaPeloWhatsApp(ORG, tel))).recusou).toBe(true);
+  });
+});
