@@ -1,4 +1,4 @@
--- manifest: **A recusa do atendimento por IA fica presa ao cliente, e não só à ficha.** Com a recusa gravada em `contacts.consent.automated_service` (régua dura de `recusouAtendimentoAutomatizado`, agora também em SQL: `fn_recusou_atendimento_automatizado`), o gatilho `trg_contacts_recusa_da_ia_presa_ao_titular` (BEFORE INSERT/UPDATE/DELETE, para todo papel) recusa com 42501 `recusa_da_ia_so_pelo_titular` tirar a recusa, trocar o número gravado nela e soltar `force_human`; recusa a exclusão da ficha (a anonimização passa sempre, e a exclusão em cascata da organização também); e, para a sessão (`authenticated`/`anon`), congela o telefone e o `lid` do WhatsApp que a ficha já tinha, e também os números extras (`trg_contact_phones_recusa_da_ia_presa_ao_titular`). Só a futura confirmação do titular passa, pela chave `deskcomm.reconsentimento_do_titular` local à transação, e só fora da sessão. O banco grava na recusa o número (`declined_phone`, E.164 plausível, por `fn_telefone_da_recusa`), o `lid` (`declined_wa_lid`), os extras (`declined_extra_phones`/`declined_extra_lids`, só crescem) e `declined_phone_origem`; nulo é "ainda não gravado" e é preenchido com o primeiro valor válido, e o gravado não muda; o valor mandado pela sessão ou pela API é ignorado. A recusa alcança o mesmo titular em qualquer ficha da organização: a ficha que nasce ou passa a ter o número, o `lid` ou um extra de uma recusa viva nasce recusada (`trg_contacts_recusa_da_ia_segue_o_numero`, `trg_contact_phones_recusa_da_ia_segue_o_numero`), e a recusa gravada se aplica às fichas vivas que já existem com o mesmo número canônico, `lid` ou extra (`trg_contacts_recusa_da_ia_alcanca_o_mesmo_numero`), sempre com a trava e sem autorização de IA, sob a trava consultiva por número da 9043. Preenchimento genérico das recusas antigas (`declined_phone_origem = 'backfill'`), sem mexer em `updated_at`. Funções com `revoke` de `public, anon`. Prova em `tests/invariants/recusa-da-ia-presa-ao-titular.test.ts`.
+-- manifest: **A recusa do atendimento por IA fica presa ao cliente, e não só à ficha.** Com a recusa gravada em `contacts.consent.automated_service` (régua dura de `recusouAtendimentoAutomatizado`, agora também em SQL: `fn_recusou_atendimento_automatizado`), o gatilho `trg_contacts_recusa_da_ia_presa_ao_titular` (BEFORE INSERT/UPDATE/DELETE, para todo papel) recusa com 42501 `recusa_da_ia_so_pelo_titular` tirar a recusa, trocar o número gravado nela e soltar `force_human`; recusa a exclusão da ficha (a anonimização passa sempre, e a exclusão em cascata da organização também); e, para a sessão (`authenticated`/`anon`), congela o telefone e o `lid` do WhatsApp que a ficha já tinha, e também os números extras (`trg_contact_phones_recusa_da_ia_presa_ao_titular`). Só a futura confirmação do titular passa, pela chave `deskcomm.reconsentimento_do_titular` local à transação, e só fora da sessão. O banco grava na recusa o número (`declined_phone`, E.164 plausível, por `fn_telefone_da_recusa`), o `lid` (`declined_wa_lid`), os extras (`declined_extra_phones`/`declined_extra_lids`, só crescem) e `declined_phone_origem`; nulo é "ainda não gravado" e é preenchido com o primeiro valor válido, e o gravado não muda; o valor mandado pela sessão ou pela API é ignorado. A recusa alcança o mesmo titular em qualquer ficha da organização: a ficha que nasce ou passa a ter o número, o `lid` ou um extra de uma recusa viva nasce recusada (`trg_contacts_recusa_da_ia_herda_pelo_numero`, `trg_contact_phones_recusa_da_ia_segue_o_numero`), e a recusa gravada se aplica às fichas vivas que já existem com o mesmo número canônico, `lid` ou extra (`trg_contacts_recusa_da_ia_alcanca_o_mesmo_numero`), sempre com a trava e sem autorização de IA; a ficha que recebe leva só os fatos da recusa (`fn_fatos_da_recusa`: `granted`, `declined_at`, `source`) e grava os próprios números, sem cópia dos dados da outra ficha, sob a trava consultiva por número da 9043. Preenchimento genérico das recusas antigas (`declined_phone_origem = 'backfill'`), sem mexer em `updated_at`. Funções com `revoke` de `public, anon`. Prova em `tests/invariants/recusa-da-ia-presa-ao-titular.test.ts`.
 --
 -- Idempotente: `create or replace function`, `drop trigger if exists` + `create`,
 -- `create index if not exists`, e o preenchimento só toca recusa que ainda não
@@ -72,6 +72,24 @@ $$;
 revoke execute on function public.fn_contato_recusou_atendimento_automatizado(uuid, uuid) from public, anon;
 grant execute on function public.fn_contato_recusou_atendimento_automatizado(uuid, uuid) to authenticated, service_role;
 
+-- Só os FATOS da recusa (o que o titular fez, e quando), para levá-la a outra
+-- ficha do mesmo titular. Os números, os `lid` e o id da ficha de origem não
+-- viajam: a guarda grava na ficha que recebe os números DELA, e a anonimização
+-- de uma ficha não deixa cópia dos dados dela em outra.
+create or replace function public.fn_fatos_da_recusa(p_recusa jsonb)
+returns jsonb
+language sql
+immutable
+parallel safe
+set search_path = ''
+as $$
+  select coalesce(pg_catalog.jsonb_object_agg(e.key, e.value), '{}'::jsonb)
+    from pg_catalog.jsonb_each(case when pg_catalog.jsonb_typeof(p_recusa) = 'object' then p_recusa else '{}'::jsonb end) as e
+   where e.key in ('granted', 'declined_at', 'source');
+$$;
+revoke execute on function public.fn_fatos_da_recusa(jsonb) from public, anon, authenticated;
+grant execute on function public.fn_fatos_da_recusa(jsonb) to service_role;
+
 -- ── 2. A guarda ─────────────────────────────────────────────────────────────
 -- Para TODO papel, `service_role` incluído: um escritor do servidor que esqueça
 -- de preservar a recusa também é barrado. A chave da transação só vale fora da
@@ -84,6 +102,8 @@ grant execute on function public.fn_contato_recusou_atendimento_automatizado(uui
 --     daí em diante não muda;
 --   `declined_extra_phones` / `declined_extra_lids`: os números extras da ficha
 --     (`contact_phones`). Só crescem;
+--   sempre os da PRÓPRIA ficha: a recusa levada a outra ficha leva só os fatos
+--     (`fn_fatos_da_recusa`), e a guarda grava ali os números dela;
 --   `declined_phone_origem`: `na_recusa`, `preenchido_depois` ou `backfill`.
 -- O que a sessão ou a API mandam nessas chaves é ignorado. Só um escritor de
 -- dentro do banco (a fusão, `security definer`) traz o número do ciclo herdado.
@@ -159,7 +179,9 @@ begin
     -- Gravado (não nulo) não muda: mandado diferente é recusado, omitido é mantido.
     foreach v_chave in array array['declined_phone', 'declined_wa_lid'] loop
       if coalesce(jsonb_typeof(v_antes -> v_chave), 'null') <> 'null' then
-        if v_depois ? v_chave and (v_depois -> v_chave) is distinct from (v_antes -> v_chave) then
+        -- Quem é de dentro do banco (a fusão trazendo a recusa da absorvida) não
+        -- troca: o número da ficha fica, e o da absorvida já está nos extras dela.
+        if not v_de_dentro and v_depois ? v_chave and (v_depois -> v_chave) is distinct from (v_antes -> v_chave) then
           raise exception 'recusa_da_ia_so_pelo_titular'
             using errcode = '42501', detail = 'O número gravado na recusa do atendimento por IA não muda.';
         end if;
@@ -245,7 +267,8 @@ create trigger trg_contacts_recusa_da_ia_presa_ao_titular
 -- número ou o `lid` gravado numa recusa viva da organização (o principal ou um
 -- extra de quem recusou) nasce recusada, com a trava e sem autorização de IA.
 -- `security definer` para enxergar a organização inteira, e não só o recorte de
--- quem grava. Roda depois da guarda (ordem alfabética dos gatilhos BEFORE). A
+-- quem grava. Roda ANTES da guarda (ordem alfabética dos gatilhos BEFORE), que
+-- grava na recusa herdada os números desta ficha. A
 -- trava consultiva é a do "um número, uma ficha" (9043): uma recusa gravada ao
 -- mesmo tempo espera, e uma das duas enxerga a outra.
 create or replace function public.fn_contacts_recusa_da_ia_segue_o_numero()
@@ -299,7 +322,7 @@ begin
   end if;
 
   new.consent := case when jsonb_typeof(new.consent) = 'object' then new.consent else '{}'::jsonb end
-    || jsonb_build_object('automated_service', v_recusa || jsonb_build_object('herdada_de', v_de));
+    || jsonb_build_object('automated_service', public.fn_fatos_da_recusa(v_recusa));
   new.force_human := true;
   new.ai_authorized_at := null;
   new.ai_authorized_reason := null;
@@ -320,8 +343,8 @@ create index if not exists idx_contacts_recusa_declined_extra_lids
   on public.contacts using gin ((consent #> '{automated_service,declined_extra_lids}'))
   where consent #> '{automated_service,declined_extra_lids}' is not null;
 
-drop trigger if exists trg_contacts_recusa_da_ia_segue_o_numero on public.contacts;
-create trigger trg_contacts_recusa_da_ia_segue_o_numero
+drop trigger if exists trg_contacts_recusa_da_ia_herda_pelo_numero on public.contacts;
+create trigger trg_contacts_recusa_da_ia_herda_pelo_numero
   before insert or update of phone_number, source_metadata on public.contacts
   for each row
   execute function public.fn_contacts_recusa_da_ia_segue_o_numero();
@@ -375,7 +398,7 @@ begin
 
   update public.contacts c set
     consent = pg_catalog.jsonb_set(case when jsonb_typeof(c.consent) = 'object' then c.consent else '{}'::jsonb end,
-                                   '{automated_service}', v_recusa || jsonb_build_object('herdada_de', new.id)),
+                                   '{automated_service}', public.fn_fatos_da_recusa(v_recusa)),
     force_human = true,
     ai_authorized_at = null,
     ai_authorized_reason = null
@@ -484,7 +507,7 @@ begin
   if v_de is not null then
     update public.contacts c set
       consent = pg_catalog.jsonb_set(case when jsonb_typeof(c.consent) = 'object' then c.consent else '{}'::jsonb end,
-                                     '{automated_service}', v_recusa || jsonb_build_object('herdada_de', v_de)),
+                                     '{automated_service}', public.fn_fatos_da_recusa(v_recusa)),
       force_human = true,
       ai_authorized_at = null,
       ai_authorized_reason = null

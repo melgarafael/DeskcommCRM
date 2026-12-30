@@ -405,8 +405,16 @@ describe("a recusa segue o número", () => {
     const r = await retrato(nova);
     expect(r.force_human).toBe(true);
     expect(await recusou(nova)).toBe(true);
-    expect((r.recusa as Record<string, unknown>).herdada_de).toBe(original);
-    expect((r.recusa as Record<string, unknown>).declined_phone).toBe(tel);
+    // Leva só os fatos da recusa; os números gravados são os DESTA ficha, e nada aponta a outra.
+    expect(r.recusa).toEqual({
+      ...RECUSA,
+      declined_phone: tel,
+      declined_wa_lid: null,
+      declined_phone_origem: "na_recusa",
+      declined_extra_phones: [],
+      declined_extra_lids: [],
+    });
+    expect(JSON.stringify(r.recusa)).not.toContain(original);
   });
 
   it("ficha nova pelo mesmo lid nasce recusada, e a ficha criada pela tela com o número também", async () => {
@@ -604,7 +612,15 @@ describe("os números extras de quem recusou", () => {
     await extra(outra, tel);
     expect(await recusou(outra)).toBe(true);
     expect((await retrato(outra)).force_human).toBe(true);
-    expect(await campo(outra, "herdada_de")).toBe(original);
+    // Nada da ficha de origem (o número dela, o id) é copiado para a que recebe.
+    const recebida = JSON.stringify((await retrato(outra)).recusa);
+    expect(recebida).not.toContain("+5511984408888");
+    expect(recebida).not.toContain(original);
+    expect(await campo(outra, "declined_extra_phones")).toEqual([tel]);
+    // LGPD: anonimizar a ficha de origem não deixa dado dela na outra, e a recusa da outra fica.
+    await pool.query("select public.fn_lgpd_cascade_redact_contact($1, $2, gen_random_uuid())", [ORG, original]);
+    expect(await recusou(outra)).toBe(true);
+    expect(JSON.stringify((await retrato(outra)).recusa)).toBe(recebida);
   });
 });
 
@@ -665,13 +681,14 @@ describe("a recusa alcança as fichas que já existem com o mesmo número", () =
       "update contacts set consent = jsonb_set(consent, '{automated_service}', $2::jsonb), force_human = true where id = $1",
       [id, JSON.stringify(RECUSA)],
     );
-    const { rows } = await pool.query<{ r: boolean; f: boolean; a: boolean; de: string }>(
+    const { rows } = await pool.query<{ r: boolean; f: boolean; a: boolean; p: string; origem: boolean }>(
       `select public.fn_recusou_atendimento_automatizado(consent) as r, force_human as f,
-              ai_authorized_at is not null as a, consent #>> '{automated_service,herdada_de}' as de
+              ai_authorized_at is not null as a, consent #>> '{automated_service,declined_phone}' as p,
+              (consent::text like '%' || $2 || '%') as origem
          from contacts where id = $1`,
-      [gemea],
+      [gemea, id],
     );
-    expect(rows[0]).toEqual({ r: true, f: true, a: false, de: id });
+    expect(rows[0]).toEqual({ r: true, f: true, a: false, p: `+55119${local}`, origem: false });
   });
 
   it("o preenchimento das recusas antigas também a leva à ficha gêmea", async () => {
@@ -705,6 +722,7 @@ describe("a recusa alcança as fichas que já existem com o mesmo número", () =
       migration.slice(migration.indexOf("do $recusas_antigas$"), migration.indexOf("end $recusas_antigas$;") + 22),
     );
     expect(await recusou(gemea)).toBe(true);
-    expect(await campo(gemea, "herdada_de")).toBe(antiga);
+    expect((await retrato(gemea)).force_human).toBe(true);
+    expect(JSON.stringify((await retrato(gemea)).recusa)).not.toContain(antiga);
   });
 });
