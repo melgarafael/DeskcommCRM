@@ -618,6 +618,11 @@ const schema = z.object({
    * irmãs — quem interpreta é `lib/retencao/politica.ts`. Padrão 90, piso 7.
    */
   HOTELARIA_RECEBIMENTOS_RETENCAO_DIAS: z.string().optional().default(""),
+  /**
+   * Tarefas e relatórios do Trabalhadores (módulo opcional, migration 9842).
+   * `z.string()` pela MESMA razão das irmãs. Padrão 365, piso 90.
+   */
+  TRABALHADORES_RETENCAO_DIAS: z.string().optional().default(""),
 
   // LGPD export (S-08.04)
   LGPD_SIGNING_KEY: z.string().optional().default(""),

@@ -929,6 +929,25 @@ export interface ExportPayload {
   hotelaria_reservas?: HotelariaReservaRow[];
   /** Módulo `hotelaria`: a amostra do PMS em captura, só quando o titular aparece nela. */
   hotelaria_amostras?: HotelariaAmostraRow[];
+  /** Módulo `trabalhadores` (migration 9842): quando um trabalhador de IA leu uma conversa do titular. */
+  trabalhadores_leituras?: { conversation_id: string; lida_em: string; inteira: boolean }[];
+  /** Módulo `trabalhadores`: texto PARA a equipe. Coletado, e fora do arquivo do titular (`SECOES_DA_EQUIPE`). */
+  trabalhadores_achados?: {
+    id: string;
+    categoria: string;
+    titulo: string;
+    explicacao: string;
+    redigido_em: string | null;
+    created_at: string;
+  }[];
+  trabalhadores_correcoes?: {
+    id: string;
+    achado_id: string;
+    confere: boolean;
+    texto: string | null;
+    redigida_em: string | null;
+    created_at: string;
+  }[];
   lead_field_proposals: LeadFieldProposalRow[];
   orders: OrderRow[];
   activities: ActivityRow[];
@@ -2750,10 +2769,15 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
   const avisos_de_caso: AvisoDeCasoEntregaRow[] = [];
   const conversation_drafts: NonNullable<ExportPayload["conversation_drafts"]> = [];
   const conversation_notes: NonNullable<ExportPayload["conversation_notes"]> = [];
+  let trabalhadores: Pick<
+    ExportPayload,
+    "trabalhadores_leituras" | "trabalhadores_achados" | "trabalhadores_correcoes"
+  > = {};
   if (contactId) {
     const pageSize = 500;
     const refBatchSize = 100; // Mantém o filtro IN abaixo dos limites de URL dos proxies.
     const conversationIds: string[] = [];
+    let conversasIncompletas = false;
     for (let offset = 0; ; offset += pageSize) {
       const { data, error } = await admin
         .from("conversations")
@@ -2767,6 +2791,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
           request_id: requestId,
           error: error.message,
         });
+        conversasIncompletas = true;
         break;
       }
       for (const conversa of data ?? []) conversationIds.push(conversa.id);
@@ -2928,6 +2953,51 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
         if (!data || data.length < pageSize) break;
       }
     }
+    // Módulo `trabalhadores` (migration 9842), pelo mesmo caminho de hotelaria: o
+    // REGISTRO diz se o módulo existe; ausente, nada muda. Suspenso também exporta.
+    // Tudo chega ao titular pela conversa, com os ids já paginados acima.
+    const { data: moduloTrabalhadores, error: erroModuloTrabalhadores } = await admin
+      .from("modulos_instalados")
+      .select("modulo")
+      .eq("modulo", "trabalhadores")
+      .maybeSingle();
+    if (erroModuloTrabalhadores) throw new Error("trabalhadores_export_module_read_failed");
+    if (moduloTrabalhadores) {
+      // ADR-0002 D8: seção de módulo ilegível nunca sai como completa.
+      if (conversasIncompletas) throw new Error("trabalhadores_export_load_failed");
+      // O catálogo gerado não inclui tabelas provisionadas sob demanda.
+      const banco = admin as unknown as SupabaseClient;
+      const lerPorIds = async <T>(
+        ids: string[],
+        pagina: (lote: string[], de: number, ate: number) => PromiseLike<{ data: T[] | null; error: unknown }>,
+      ): Promise<T[]> => {
+        const linhas: T[] = [];
+        for (let batch = 0; batch < ids.length; batch += refBatchSize) {
+          for (let offset = 0; ; offset += pageSize) {
+            const { data, error } = await pagina(ids.slice(batch, batch + refBatchSize), offset, offset + pageSize - 1);
+            if (error) throw new Error("trabalhadores_export_load_failed");
+            linhas.push(...(data ?? []));
+            if (!data || data.length < pageSize) break;
+          }
+        }
+        return linhas;
+      };
+      const provas = await lerPorIds<{ achado_id: string }>(conversationIds, (lote, de, ate) =>
+        banco.from("trabalhadores_provas").select("achado_id")
+          .eq("organization_id", organizationId).in("conversation_id", lote).order("id").range(de, ate));
+      const achadoIds = [...new Set(provas.map((p) => p.achado_id))];
+      trabalhadores = {
+        trabalhadores_leituras: await lerPorIds(conversationIds, (lote, de, ate) =>
+          banco.from("trabalhadores_leituras").select("conversation_id, lida_em, inteira")
+            .eq("organization_id", organizationId).in("conversation_id", lote).order("id").range(de, ate)),
+        trabalhadores_achados: await lerPorIds(achadoIds, (lote, de, ate) =>
+          banco.from("trabalhadores_achados").select("id, categoria, titulo, explicacao, redigido_em, created_at")
+            .eq("organization_id", organizationId).in("id", lote).order("id").range(de, ate)),
+        trabalhadores_correcoes: await lerPorIds(achadoIds, (lote, de, ate) =>
+          banco.from("trabalhadores_correcoes").select("id, achado_id, confere, texto, redigida_em, created_at")
+            .eq("organization_id", organizationId).in("achado_id", lote).order("id").range(de, ate)),
+      };
+    }
     // O registro de entrega do aviso ao suporte (migration 0292). O escopo sai
     // dos CASOS já coletados, e não de uma segunda derivação pela conversa: um
     // `case_id` que não esteja em `cases` seria de outro titular.
@@ -3077,6 +3147,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     ...(amigoInstalado ? { amigo_vinculos } : {}),
     ...feegow,
     ...(hotelariaInstalada ? { hotelaria_reservas, hotelaria_amostras } : {}),
+    ...trabalhadores,
     orders,
     activities,
     ...(channel_comments.length > 0 ? { channel_comments } : {}),
