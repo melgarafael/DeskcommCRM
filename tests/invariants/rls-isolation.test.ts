@@ -919,7 +919,8 @@ export const TABLES = [
   // migrations 0374/0375 — a campanha guarda o que foi DITO à pessoa
   // (`rendered_body`) e o endereço para onde foi. Entram aqui no MESMO commit
   // da migration, como a nota acima exige.
-  "campaign_recipients",
+  // `campaign_recipients` é lida de `manager` para cima e o usuário semeado aqui é `agent`: a
+  // prova dela vive em `leitura-de-campanha-e-registro-de-envio.test.ts`.
   "campaign_suppressions",
   "campaigns",
   "campaign_templates",
