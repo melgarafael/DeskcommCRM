@@ -24,6 +24,7 @@ import {
   linhaDeAssinatura,
 } from "@/lib/messaging/assinatura";
 import { lerMencoesDeGrupo, textoComMencoesResolvidas } from "@/lib/messaging/mencoes-de-grupo";
+import { cobrancaDaMensagem, semLinkNemCodigo } from "@/lib/messaging/ponteiro-da-cobranca";
 import { previaDaMensagem } from "@/lib/messaging/previa-da-mensagem";
 import { createClient } from "@/lib/supabase/server";
 import { nomesDosAtendentes } from "@/lib/users/nome-do-atendente";
@@ -70,6 +71,10 @@ async function alterar(req: NextRequest, ctx: Ctx, acao: "edit" | "revoke"): Pro
     || message.revoked_at || !["sent", "delivered", "read"].includes(message.status)
     || (acao === "edit" && message.type !== "text")) {
     return fail("forbidden", t("Esta mensagem não pode ser alterada."), 403, { requestId });
+  }
+  // A mensagem da cobrança é do sistema: texto trocado diria um valor que o link não cobra.
+  if (acao === "edit" && cobrancaDaMensagem(message.metadata) !== null) {
+    return fail("forbidden", t("Mensagem de cobrança não pode ser editada. Cancele a cobrança e crie outra."), 403, { requestId });
   }
   if (acao === "edit" && Date.now() - new Date(message.sent_at).getTime() > JANELA_EDICAO_MS) {
     return fail("edit_window_closed", t("O prazo para editar esta mensagem terminou."), 409, { requestId });
@@ -179,7 +184,7 @@ async function alterar(req: NextRequest, ctx: Ctx, acao: "edit" | "revoke"): Pro
     // identificador cru (`@<lid>`). Mesma regra da rota de ocultar. Sem menção
     // (conversa individual), `textoComMencoesResolvidas` devolve o corpo como veio.
     const mencoes = lerMencoesDeGrupo(message.metadata);
-    const antigoPreview = previaDaMensagem(textoComMencoesResolvidas(message.body, mencoes), message.type);
+    const antigoPreview = previaDaMensagem(semLinkNemCodigo(textoComMencoesResolvidas(message.body, mencoes) ?? "", message.metadata), message.type);
     const novoPreview = acao === "edit" && parsed?.success
       ? (textoComMencoesResolvidas(parsed.data.text, mencoes) ?? parsed.data.text).slice(0, 280)
       : "Esta mensagem foi apagada";

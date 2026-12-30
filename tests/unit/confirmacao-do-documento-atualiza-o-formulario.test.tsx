@@ -14,6 +14,7 @@ import type { Lead } from "@/lib/types/leads";
 
 // A seção de vendas tem consulta própria (TanStack Query); aqui ela não é o assunto.
 // O Valor do negócio consulta as vendas registradas (TanStack Query); aqui o negócio não tem venda.
+vi.mock("@/components/pagamentos/CobrancasDoCliente", () => ({ CobrancasDoCliente: () => null }));
 vi.mock("@/hooks/vendas/useVendasRegistradas", () => ({
   useVendasDoNegocio: () => ({ data: [] }),
   useRegistrarVenda: () => ({ mutateAsync: async () => ({}), isPending: false }),

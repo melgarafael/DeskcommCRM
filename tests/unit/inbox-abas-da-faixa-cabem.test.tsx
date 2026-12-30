@@ -48,6 +48,9 @@ import {
   type InboxFiltersValue,
 } from "@/components/inbox/InboxFilters";
 
+vi.mock("@/hooks/inbox/useMinhasNaoLidas", () => ({
+  useMinhasNaoLidas: () => ({ data: 0 }),
+}));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
   useAuth: () => ({
     activeOrg: { orgId: "org-1", name: "Org", role: "manager", visibility_mode: "all" },

@@ -161,6 +161,8 @@ async function responderDuplicates(
       .from("contacts")
       .select(COLUNAS_DO_CONTATO, pagina === 0 ? { count: "exact" } : undefined)
       .eq("organization_id", organizationId)
+      // Grupo do WhatsApp não é pessoa repetida, e a fusão recusa juntar os dois (#7271).
+      .eq("kind", "person")
       .is("is_merged_into", null)
       .eq("is_anonymized", false)
       .order("created_at", { ascending: true })

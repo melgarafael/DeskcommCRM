@@ -49,6 +49,7 @@ import { crmSendMaterial, crmSendWhatsappMessage } from "./messages";
 // e devolve o `storage_path` que o envio acima aceita.
 import { crmUploadConversationMedia } from "./midia";
 import { crmPublishWhatsappStatus } from "./status";
+import { crmSolicitarPagamento } from "./pagamentos";
 import { crmStartConversationAndSend } from "./start-conversation";
 import {
   crmAssignConversation,
@@ -188,6 +189,7 @@ export const allTools: ReadonlyArray<McpToolDefinition> = [
   crmSaveOrgMemory,
   crmListContactOrders,
   crmSearchProducts,
+  crmSolicitarPagamento,
   crmGetHonorariosContrato,
   crmListHonorariosParcelas,
   crmPrepararProposta,

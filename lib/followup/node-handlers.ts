@@ -70,6 +70,8 @@ export interface EnrollmentRow {
    * como legado e NÃO cala o contato por falta de vínculo.
    */
   lead_id?: string | null;
+  /** A cobrança de que esta inscrição nasceu (ADR-0009): encerrada ela, a inscrição para. */
+  recebimento_id?: string | null;
   conversation_id: string | null;
   current_node_id: string;
   status: EnrollmentStatus;

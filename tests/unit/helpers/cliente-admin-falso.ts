@@ -196,7 +196,11 @@ class Cadeia {
       this.sales.addFilter(coluna, (value) => !igual(value, valor));
       return this.filtrar(coluna, valor, null);
     }
-    return this.filtrar(coluna, valor, (l) => !igual(valorDaColunaFake(l, coluna), valor));
+    // Como no Postgres: `nulo <> valor` não é verdadeiro, e a linha some.
+    return this.filtrar(coluna, valor, (l) => {
+      const atual = valorDaColunaFake(l, coluna);
+      return atual !== null && atual !== undefined && !igual(atual, valor);
+    });
   }
   in(coluna: string, valores: readonly unknown[]): this {
     return this.filtrar(coluna, valores, (l) => valores.some((v) => igual(l[coluna], v)));
