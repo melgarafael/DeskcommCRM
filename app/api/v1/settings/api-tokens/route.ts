@@ -1,6 +1,7 @@
 import { permanentAccessError, requireSupportWrite } from "@/lib/impersonate/support";
 /**
- * GET  /api/v1/settings/api-tokens — list tokens for the active org (no plaintext).
+ * GET  /api/v1/settings/api-tokens — list tokens for the active org (no plaintext),
+ *      sem os temporários que o agente cria a cada execução (#7415).
  * POST /api/v1/settings/api-tokens — create token. Plaintext returned UMA VEZ.
  *
  * Token format: `dsk_<8-hex-prefix>_<32-byte-random-base64url>`.
@@ -12,6 +13,7 @@ import type { NextRequest } from "next/server";
 import { ok, fail } from "@/lib/api/wrappers";
 import { ApiError } from "@/lib/api/types";
 import { audit } from "@/lib/audit";
+import { PADRAO_DO_TOKEN_TEMPORARIO } from "@/lib/ai/runtime/prefixo-do-token-temporario";
 import { requireRole } from "@/lib/auth/require-role";
 import { ESCOPO_SO_MCP, PREFIXO_DE_INTEGRACAO } from "@/lib/mcp/auth";
 import { createApiTokenSchema, validateRequest } from "@/lib/schemas";
@@ -38,6 +40,7 @@ export async function GET(_req: NextRequest): Promise<Response> {
       .from("api_tokens")
       .select(SELECT_COLS)
       .eq("organization_id", activeOrg.orgId)
+      .not("prefix", "like", PADRAO_DO_TOKEN_TEMPORARIO)
       .order("created_at", { ascending: false })
       .order("id", { ascending: true })
       .range(inicio, inicio + tamanhoDaFatia - 1);
