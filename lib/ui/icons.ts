@@ -159,6 +159,9 @@ export {
   ArrowCircleUp,
   // navegação agrupada (registro em lib/navigation/registry.ts)
   Funnel,
+  // painel de filtros e ordem da fila do Inbox
+  SlidersHorizontal,
+  ArrowsDownUp,
   BookOpen,
   Key,
   UserCircle,

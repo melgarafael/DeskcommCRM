@@ -328,6 +328,7 @@ export function SectorsClient({
                           variant="ghost"
                           size="icon"
                           aria-label={`${t("Horário do setor")} ${s.name}`}
+                          title={`${t("Horário do setor")} ${s.name}`}
                           onClick={() => setHorario(s)}
                         >
                           <Clock size={16} />
@@ -336,6 +337,7 @@ export function SectorsClient({
                           variant="ghost"
                           size="icon"
                           aria-label={`${t("Editar setor")} ${s.name}`}
+                          title={`${t("Editar setor")} ${s.name}`}
                           onClick={() => setEditing(s)}
                         >
                           <PencilSimple size={16} />
@@ -344,6 +346,7 @@ export function SectorsClient({
                           variant="ghost"
                           size="icon"
                           aria-label={`${t("Apagar setor")} ${s.name}`}
+                          title={`${t("Apagar setor")} ${s.name}`}
                           onClick={() => setDeleting(s)}
                         >
                           <Trash size={16} />

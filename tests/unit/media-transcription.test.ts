@@ -61,6 +61,51 @@ describe("apiTranscriptionProvider", () => {
       expect(String(fetchMock.mock.calls[0]![0])).toBe(c.esperado);
     }
   });
+
+  // Medido em 28/12/2026: num recurso real, `/openai/v1/audio/transcriptions`
+  // devolve 404 `DeploymentNotFound` com o deployment de pé, e a rota do
+  // deployment transcreve o mesmo áudio com a mesma chave.
+  it("no Azure OpenAI, chama a rota do deployment, seja qual for o caminho cadastrado", async () => {
+    const rota = "/openai/deployments/gpt-4o-mini-transcribe/audio/transcriptions?api-version=2024-10-21";
+    const cenarios = [
+      { input: "https://rec.openai.azure.com/openai/v1", esperado: `https://rec.openai.azure.com${rota}` },
+      { input: "https://rec.openai.azure.com/openai/v1/", esperado: `https://rec.openai.azure.com${rota}` },
+      { input: "https://rec.openai.azure.com", esperado: `https://rec.openai.azure.com${rota}` },
+      { input: "https://REC.services.ai.azure.com/openai/v1", esperado: `https://rec.services.ai.azure.com${rota}` },
+      { input: "https://rec.cognitiveservices.azure.com/", esperado: `https://rec.cognitiveservices.azure.com${rota}` },
+    ];
+    for (const c of cenarios) {
+      const fetchMock = respostaOk();
+      await apiTranscriptionProvider(
+        { apiKey: "chave-azure", baseUrl: c.input, model: "gpt-4o-mini-transcribe", languages: ["pt"] },
+        fetchMock,
+      ).transcribe(Buffer.from([1]), "audio/ogg");
+      const [url, init] = fetchMock.mock.calls[0]!;
+      expect(String(url)).toBe(c.esperado);
+      expect((init.headers as Record<string, string>).Authorization).toBe("Bearer chave-azure");
+      expect((init.body as FormData).get("language")).toBe("pt");
+    }
+  });
+
+  it("o nome do deployment vai escapado no caminho", async () => {
+    const fetchMock = respostaOk();
+    await apiTranscriptionProvider(
+      { apiKey: "k", baseUrl: "https://rec.openai.azure.com/openai/v1", model: "a/../b?c" },
+      fetchMock,
+    ).transcribe(Buffer.from([1]), "audio/ogg");
+    expect(String(fetchMock.mock.calls[0]![0])).toBe(
+      "https://rec.openai.azure.com/openai/deployments/a%2F..%2Fb%3Fc/audio/transcriptions?api-version=2024-10-21",
+    );
+  });
+
+  it("um endereço que só parece do Azure continua na rota de sempre", async () => {
+    for (const base of ["https://openai.azure.com.exemplo.com", "https://gateway.exemplo.com/openai.azure.com"]) {
+      const fetchMock = respostaOk();
+      await apiTranscriptionProvider({ apiKey: "k", baseUrl: `${base}/v1` }, fetchMock)
+        .transcribe(Buffer.from([1]), "audio/ogg");
+      expect(String(fetchMock.mock.calls[0]![0])).toBe(`${base}/v1/audio/transcriptions`);
+    }
+  });
 });
 
 // Medido numa loja em espanhol (26/09/2026): sem idioma declarado, `whisper-1`
