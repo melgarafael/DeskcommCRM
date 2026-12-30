@@ -14,6 +14,8 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 - **O link de pagamento da assinatura pode ser enviado por e-mail à empresa** Em Admin › Cobrança e no painel da empresa, ao lado de **Copiar link de pagamento**, há o botão **Enviar link por e-mail**. Ele manda o link em aberto ao administrador da empresa, com a marca. O botão aparece quando a instalação tem envio de e-mail configurado, e cada empresa recebe no máximo cinco envios por hora.
 
+  Contribuição de @seax-trophy (#7436).
+
 - **Sistemas integrados sabem se o compromisso foi mesmo marcado** Quando um sistema integrado, como uma central de telefonia, marca um horário e a conexão cai antes da resposta, ele agora consegue perguntar ao CRM o que aconteceu. A resposta diz se foi marcado, se foi recusado ou se não dá para saber, em vez de deixar o outro lado supor que falhou e marcar de novo. Uma falha passageira do banco não conta como recusa: a repetição do mesmo pedido tenta de novo. A auditoria passa a mostrar qual sistema pediu, em qual atendimento e qual compromisso resultou.
 
   Ao criar uma chave de API, há um papel novo, o de operador. Junto de AGIR no CRM, ele marca, remarca, confirma e cancela compromissos, agenda e cancela retornos, sem receber o poder de gerente. Com a caixa de comparecimento, também registra se o cliente compareceu, e a tela passa a oferecer o papel de operador para isso, não só o de gerente.
@@ -30,7 +32,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 - **Uma falha de conexão do hotel aparece no singular** Na Hotelaria, a lista de hotéis e o painel do dia diziam "Com falha há 1 tentativas" quando a conexão tinha falhado uma vez só. Agora, com uma falha, as duas telas dizem "Com falha há 1 tentativa", também em espanhol, inglês, francês e ucraniano; com duas ou mais, nada muda. E "Conexão universal" passou a aparecer traduzida no painel em inglês.
 
-  Refs #7445. Contribuição de @hdphuc201.
+  Primeira contribuição de @hdphuc201 (#7456, a partir da #7445). Boas-vindas!
 
 - **Mensagem sem confirmação do canal não é mais enviada em dobro** Quando o canal aceitava a mensagem e a resposta se perdia no caminho (demora, queda de conexão ou reinício do sistema), o CRM tratava o envio como falha e podia mandar a mesma mensagem outra vez.
 
@@ -42,9 +44,13 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   Você não precisa fazer nada.
 
-- **No Inbox, filtrar por uma fila sem conversas não parece mais caixa vazia** Com uma fila escolhida nos filtros do Inbox e nenhuma conversa nela, a tela dizia «Sem conversas por aqui», como se não houvesse conversa nenhuma. Agora ela diz que nenhuma conversa combina com os filtros, mostra «Fila» entre os filtros ligados e oferece «Limpar filtros», como já fazia com os outros. Crédito: @tdressano.
+- **No Inbox, filtrar por uma fila sem conversas não parece mais caixa vazia** Com uma fila escolhida nos filtros do Inbox e nenhuma conversa nela, a tela dizia «Sem conversas por aqui», como se não houvesse conversa nenhuma. Agora ela diz que nenhuma conversa combina com os filtros, mostra «Fila» entre os filtros ligados e oferece «Limpar filtros», como já fazia com os outros.
 
-- **A lista de espera e a reserva pela conversa só oferecem atendimentos ativos** Em Agenda › Lista de espera, o campo Atendimento mostrava também os tipos desativados, e a inscrição com um deles era recusada. Em Reservar serviço, no menu da conversa, um serviço desativado também aparecia, e a consulta de horários falhava. Agora as duas telas mostram só o que está ativo. Se não houver nenhum, a lista de espera diz onde criar ou reativar. Crédito: @seax-trophy.
+  Contribuição de @tdressano (#7457).
+
+- **A lista de espera e a reserva pela conversa só oferecem atendimentos ativos** Em Agenda › Lista de espera, o campo Atendimento mostrava também os tipos desativados, e a inscrição com um deles era recusada. Em Reservar serviço, no menu da conversa, um serviço desativado também aparecia, e a consulta de horários falhava. Agora as duas telas mostram só o que está ativo. Se não houver nenhum, a lista de espera diz onde criar ou reativar.
+
+  Contribuição de @seax-trophy (#7487).
 
 ## [1.181.0] — 2026-12-30
 
