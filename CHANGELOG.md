@@ -8,6 +8,37 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [1.183.0] — 2026-12-30
+
+### Adicionado
+
+- **A IA também cobra pela chave Pix da empresa** O agente que tem permissão para cobrar agora usa a chave Pix cadastrada em Receber pagamentos quando a empresa não conectou uma conta, ou quando o meio de pagamento recusa a cobrança. O cliente recebe o código Pix já com o valor. O sistema não fica sabendo quando esse Pix cai: a equipe recebe um aviso, confere o extrato e marca a cobrança como paga, e a IA não confirma o pagamento ao cliente. Se o meio de pagamento não responder, a chave não é usada, para o cliente não ser cobrado duas vezes. Quem já cadastrou a chave e já permite que um agente cobre passa a ter isso sem mudar nada; para não usar, remova a chave ou tire a permissão do agente.
+
+  Quando o meio de pagamento recusa uma cobrança da IA, a equipe agora recebe um aviso com o motivo informado. E, depois que alguém resolve o problema, a IA consegue cobrar sem esperar outra mensagem do cliente.
+
+- **Integrações pelo conector MCP podem ver e mudar os motivos de perda de um funil** A lista de funis do conector passa a trazer os motivos de perda de cada um, e a
+  ferramenta nova `crm_update_pipeline_lost_reasons` acrescenta, remove ou troca a
+  categoria de um motivo. Antes a integração não tinha como saber quais motivos o
+  funil aceitava, e cadastrar um só era possível em Configurações › Funis.
+
+  Para mudar, o token precisa ser de administrador, como na tela. O agente de IA
+  que atende os clientes não alcança a ferramenta. Remover um motivo não altera os
+  negócios já perdidos com ele.
+
+### Corrigido
+
+- **Follow-up bloqueado decide igual no cron e no worker** Antes, um envio de texto fixo barrado podia terminar em estados diferentes
+  conforme o caminho que pegava o job: com política `allow`, o worker cancelava a
+  inscrição enquanto o cron adiava; com política `pause` em opt-out de IA ou
+  contato interno, o worker adiava para sempre enquanto o cron encerrava. Agora
+  os dois caminhos usam a mesma decisão. Nada a fazer do seu lado.
+
+  Refs #7434. Contribuição de @lwy785050-blip.
+
+- **Duplicar uma campanha passa a confirmar a cópia com atalho para abri-la** Ao clicar em Duplicar na tela de detalhes da campanha, a interface agora exibe um aviso confirmando que a cópia foi criada com um botão Abrir cópia para ir direto ao rascunho recém-criado, sem descartar alterações não salvas na campanha original. Crédito: @fabiohsouza.
+
+- **A trava de atendimento humano da conversa segue sempre o contato** A trava de atendimento humano da conversa é sempre recalculada a partir do contato, e nenhuma edição a desliga por fora. Quem recusou o atendimento por IA ou pediu para sair continua na Fila humana, aguardando uma pessoa, até que a própria ficha do contato mude.
+
 ## [1.182.0] — 2026-12-30
 
 ### Adicionado
@@ -27075,7 +27106,8 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.182.0...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.183.0...HEAD
+[1.183.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.182.0...v1.183.0
 [1.182.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.181.0...v1.182.0
 [1.181.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.180.0...v1.181.0
 [1.180.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.179.0...v1.180.0
