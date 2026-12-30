@@ -558,6 +558,7 @@ export const DICIONARIO: Traducoes = {
   "Escreva o roteiro antes de salvar.": { es: "Escribe el guion antes de guardar." },
   "Este lead não está no funil de cold call.": { es: "Este lead no está en el embudo de cold call." },
   "Este lead não tem telefone.": { es: "Este lead no tiene teléfono." },
+  "Este lead saiu da fila": { es: "Este lead salió de la cola", en: "This lead left the queue" },
   "Falta a etapa no funil:": { es: "Falta la etapa en el embudo:" },
   "Fila concluída": { es: "Cola terminada" },
   "Fila de ligações": { es: "Cola de llamadas" },
