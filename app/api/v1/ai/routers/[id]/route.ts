@@ -17,6 +17,8 @@ import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { classificadorDoRoteadorForaDoPlano } from "@/lib/ai/modelos-do-plano/regra";
+import { FRASE_DO_MODELO_FORA_DO_PLANO, MODELO_FORA_DO_PLANO } from "@/lib/ai/modelos-do-plano/vocabulario";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { moverRoteadorParaNumero } from "@/lib/ai/agents/mover-roteador-de-numero";
 import { senderRoutesSchema } from "@/lib/ai/agents/sender-routes";
@@ -170,6 +172,22 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
   const patch = parsed.data;
 
   const admin = createAdminClient();
+
+  // O modelo do roteador é escolha da empresa: a mesma régua do plano das outras portas, antes de
+  // qualquer escrita (inclusive a troca de número abaixo). Regravar o que já valia não é troca.
+  if (patch.config?.classifier_model !== undefined || patch.config?.classifier_provider !== undefined) {
+    const { data: atual, error: erroDoAtual } = await admin
+      .from("ai_routers")
+      .select("config")
+      .eq("id", id)
+      .eq("organization_id", organizationId)
+      .maybeSingle();
+    if (erroDoAtual) return fail("internal_error", "Erro ao carregar router.", 500, { requestId });
+    const configAtual = (atual?.config ?? {}) as Record<string, unknown>;
+    if (await classificadorDoRoteadorForaDoPlano(admin, organizationId, { ...configAtual, ...patch.config }, configAtual)) {
+      return fail(MODELO_FORA_DO_PLANO, t(FRASE_DO_MODELO_FORA_DO_PLANO), 422, { requestId });
+    }
+  }
 
   // #4340 — a troca de número vem PRIMEIRO e tem régua própria. Ela não é um
   // campo do formulário: é o gesto de resgatar um roteador cujo número foi

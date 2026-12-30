@@ -20,6 +20,7 @@ import { generateText } from "ai";
 import { loadOnboardingState } from "@/app/actions/onboarding/_shared";
 import { buildModel, chaveDePlataforma } from "@/lib/ai/runtime/agent";
 import { loadCredential } from "@/lib/ai/credentials";
+import { modeloForaDoPlanoForaDoGate } from "@/lib/ai/modelos-do-plano/regra";
 import { escolherPacotePorTexto, sugerirFunil, type Sugestao } from "@/lib/onboarding/sugerir-funil";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -86,6 +87,10 @@ async function cerebroDoFuncionario(
 
   const daInstalacao = chaveDePlataforma(provider);
   if (!daInstalacao) return { erro: `esta instalação não tem chave de ${provider}` };
+  // A chave da instalação paga só o que o plano da empresa inclui (o mesmo prazo e aviso do turno).
+  if (await modeloForaDoPlanoForaDoGate(admin, { orgId, purpose: "agent_turn", provider, model, origem: "agente_publicado" })) {
+    return { erro: "o modelo do seu funcionário não está incluído no plano desta empresa" };
+  }
   return { provider, model, apiKey: daInstalacao };
 }
 

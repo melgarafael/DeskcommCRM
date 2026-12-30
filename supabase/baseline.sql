@@ -4950,7 +4950,18 @@ with ranked as (
 update public.contacts c set is_merged_into = r.canonical_id, merged_at = now()
 from ranked r where c.id = r.id and r.id <> r.canonical_id;
 
-update public.conversations       t set contact_id = c.is_merged_into from public.contacts c where t.contact_id = c.id and c.is_merged_into is not null;
+-- A conversa que não cabe (o contato que ficou já tem a sua no mesmo canal) permanece no contato
+-- unido, como em `fn_mesclar_contatos`. Sem o filtro, UMA dessas derruba o comando inteiro a cada
+-- atualização. Antes de o índice existir, todas passam: é o B2 quem as junta.
+update public.conversations       t set contact_id = c.is_merged_into from public.contacts c where t.contact_id = c.id and c.is_merged_into is not null
+  and (t.is_group
+    or to_regclass('public.uniq_conversations_1to1_per_contact_session') is null
+    or not exists (
+    select 1 from public.conversations w join public.contacts cw on cw.id = w.contact_id
+     where w.organization_id = t.organization_id and w.channel_session_id = t.channel_session_id
+       and w.is_group = false and w.id <> t.id
+       and (w.contact_id = c.is_merged_into or (cw.is_merged_into = c.is_merged_into and w.id < t.id))
+  ));
 update public.messages            t set contact_id = c.is_merged_into from public.contacts c where t.contact_id = c.id and c.is_merged_into is not null;
 update public.ai_agent_runs       t set contact_id = c.is_merged_into from public.contacts c where t.contact_id = c.id and c.is_merged_into is not null;
 update public.crm_lead_activities t set contact_id = c.is_merged_into from public.contacts c where t.contact_id = c.id and c.is_merged_into is not null;
@@ -11905,7 +11916,14 @@ update public.contacts c
   from ranked r
  where c.id = r.id and r.id <> r.canonical_id;
 
-update public.conversations       t set contact_id = c.is_merged_into from public.contacts c where t.contact_id = c.id and c.is_merged_into is not null;
+-- A conversa que não cabe permanece no contato unido (ver o bloco B1 da 0027).
+update public.conversations       t set contact_id = c.is_merged_into from public.contacts c where t.contact_id = c.id and c.is_merged_into is not null
+  and (t.is_group or not exists (
+    select 1 from public.conversations w join public.contacts cw on cw.id = w.contact_id
+     where w.organization_id = t.organization_id and w.channel_session_id = t.channel_session_id
+       and w.is_group = false and w.id <> t.id
+       and (w.contact_id = c.is_merged_into or (cw.is_merged_into = c.is_merged_into and w.id < t.id))
+  ));
 update public.messages            t set contact_id = c.is_merged_into from public.contacts c where t.contact_id = c.id and c.is_merged_into is not null;
 update public.ai_agent_runs       t set contact_id = c.is_merged_into from public.contacts c where t.contact_id = c.id and c.is_merged_into is not null;
 update public.crm_lead_activities t set contact_id = c.is_merged_into from public.contacts c where t.contact_id = c.id and c.is_merged_into is not null;
@@ -14536,7 +14554,14 @@ update public.followup_enrollments e
         and w.status in ('active', 'waiting_reply', 'paused_handoff')
    );
 
-update public.conversations       t set contact_id = c.is_merged_into from public.contacts c where t.contact_id = c.id and c.is_merged_into is not null;
+-- A conversa que não cabe permanece no contato unido (ver o bloco B1 da 0027).
+update public.conversations       t set contact_id = c.is_merged_into from public.contacts c where t.contact_id = c.id and c.is_merged_into is not null
+  and (t.is_group or not exists (
+    select 1 from public.conversations w join public.contacts cw on cw.id = w.contact_id
+     where w.organization_id = t.organization_id and w.channel_session_id = t.channel_session_id
+       and w.is_group = false and w.id <> t.id
+       and (w.contact_id = c.is_merged_into or (cw.is_merged_into = c.is_merged_into and w.id < t.id))
+  ));
 update public.messages            t set contact_id = c.is_merged_into from public.contacts c where t.contact_id = c.id and c.is_merged_into is not null;
 update public.ai_agent_runs       t set contact_id = c.is_merged_into from public.contacts c where t.contact_id = c.id and c.is_merged_into is not null;
 update public.crm_lead_activities t set contact_id = c.is_merged_into from public.contacts c where t.contact_id = c.id and c.is_merged_into is not null;
@@ -37144,7 +37169,17 @@ create policy campaign_recipients_select on public.campaign_recipients
 -- (#5422). A definição intermediária rodaria a cada update.
 
 revoke all on public.campaign_recipients from anon, authenticated;
-grant select on public.campaign_recipients to authenticated;
+-- A sessão lê só as colunas que as telas pedem, de manager para cima, o papel das rotas (migration
+-- 9834). Lista FECHADA: coluna nova que uma tela leia pela sessão precisa de `grant select (<coluna>)`.
+-- `channel_session_id` nasce mais abaixo e é liberada lá.
+grant select (id, organization_id, campaign_id, contact_id, conversation_id, status, eligibility_status,
+  exclusion_reason, last_error_code, last_error_detail, sent_at, delivered_at, read_at, replied_at,
+  opted_out_at, created_at) on public.campaign_recipients to authenticated;
+drop policy if exists papel_da_rota_select on public.campaign_recipients;
+create policy papel_da_rota_select on public.campaign_recipients
+  as restrictive for select to authenticated
+  using ((select public.fn_is_platform_admin())
+    or organization_id in (select o from public.fn_user_org_ids() o where public.fn_role_at_least(o, 'manager')));
 grant all on public.campaign_recipients to service_role;
 
 
@@ -37370,6 +37405,7 @@ create index if not exists idx_campaign_channel_sessions_campanha
 
 alter table public.campaign_recipients
   add column if not exists channel_session_id uuid;
+grant select (channel_session_id) on public.campaign_recipients to authenticated;
 
 do $$
 begin
@@ -86222,6 +86258,98 @@ end $$;
 revoke all on function public.fn_appointment_insert_with_responsibles(uuid,jsonb,uuid[]) from public,anon;
 grant execute on function public.fn_appointment_insert_with_responsibles(uuid,jsonb,uuid[]) to authenticated,service_role;
 
+-- ---- o compromisso e o recibo da chave na mesma transação (migration 9846) ----
+-- Espelho de `supabase/migrations/20261230121702_9846_efeito_da_agenda_com_recibo.sql`. Cria função: fica antes da VARREDURA anon.
+create or replace function public.fn_agenda_grava_recibo(p_org uuid, p_recibo jsonb, p_corpo jsonb)
+returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_chave text := p_recibo->>'key';
+  v_endpoint text := p_recibo->>'endpoint';
+begin
+  if v_endpoint is null or v_endpoint not in ('/api/v1/agenda/agendamentos', '/api/v1/agenda/agendamentos/:id')
+    or (auth.uid() is not null and not public.fn_role_at_least(p_org, 'agent')) then
+    raise exception 'agenda_receipt_forbidden' using errcode = '42501';
+  end if;
+
+  -- `exclusive`: a chave é da OPERAÇÃO, e não de cada ação. É opcional: só vale quando quem chama
+  -- manda. Marcar e remarcar ao mesmo tempo com a mesma chave têm reservas diferentes; quem chega
+  -- aqui em segundo vê o recibo da primeira e é desfeito. Não precisa de trava própria: toda escrita
+  -- da agenda já passou por `fn_calendar_service_lock`, que as põe em fila por organização.
+  if coalesce((p_recibo->>'exclusive')::boolean, false) then
+    if exists (
+      select 1 from public.idempotency_keys
+       where organization_id = p_org and key = v_chave and endpoint <> v_endpoint
+         and endpoint in ('/api/v1/agenda/agendamentos', '/api/v1/agenda/agendamentos/:id')
+         and status_code < 400 and expires_at > now()
+    ) then
+      raise exception 'idempotency_conflict' using errcode = 'PT409';
+    end if;
+  end if;
+
+  update public.idempotency_keys
+     set status_code = (p_recibo->>'status')::integer,
+         response_body = p_corpo,
+         expires_at = (p_recibo->>'expires_at')::timestamptz
+   where organization_id = p_org and key = v_chave and endpoint = v_endpoint
+     and status_code is null
+     and expires_at = (p_recibo->>'reserved_until')::timestamptz;
+  if not found then
+    raise exception 'idempotency_reservation_lost' using errcode = 'PT409';
+  end if;
+end $$;
+revoke execute on function public.fn_agenda_grava_recibo(uuid, jsonb, jsonb) from public, anon;
+grant execute on function public.fn_agenda_grava_recibo(uuid, jsonb, jsonb) to authenticated, service_role;
+
+-- `p_efeito` é o nome da escrita, de uma lista fechada, e `p_args` são os argumentos dela, menos
+-- `p_org`. Devolve o que a escrita devolve.
+create or replace function public.fn_agenda_com_recibo(p_org uuid, p_recibo jsonb, p_efeito text, p_args jsonb)
+returns jsonb language plpgsql security invoker set search_path = public, pg_temp as $$
+declare
+  v_saida jsonb;
+  v_linha jsonb;
+  v_corpo jsonb;
+  v_colunas text;
+begin
+  case p_efeito
+    when 'insert' then
+      -- As colunas são as que vieram, como no INSERT direto do PostgREST; a organização é a do parâmetro.
+      v_linha := p_args || jsonb_build_object('organization_id', p_org);
+      select string_agg(quote_ident(k), ', ') into v_colunas from jsonb_object_keys(v_linha) k;
+      execute format('insert into public.calendar_appointments as a (%1$s)
+        select %1$s from jsonb_populate_record(null::public.calendar_appointments, $1) returning to_jsonb(a)', v_colunas)
+        into v_saida using v_linha;
+    when 'fn_appointment_insert_with_responsibles' then
+      v_saida := public.fn_appointment_insert_with_responsibles(p_org, p_args->'p_f',
+        array(select u::uuid from jsonb_array_elements_text(p_args->'p_responsibles') u));
+    when 'fn_calendar_service_book' then
+      v_saida := public.fn_calendar_service_book(p_org, p_args->'p_actor', p_args->'p_input', nullif(p_args->'p_execution', 'null'::jsonb));
+    when 'fn_calendar_service_book_group' then
+      v_saida := public.fn_calendar_service_book_group(p_org, p_args->'p_actor', p_args->'p_input', nullif(p_args->'p_execution', 'null'::jsonb));
+    when 'fn_appointment_change' then
+      v_saida := public.fn_appointment_change(p_org, (p_args->>'p_id')::uuid, (p_args->>'p_revision')::bigint, p_args->'p_patch');
+    else
+      raise exception 'agenda_effect_unknown' using errcode = '22023';
+  end case;
+
+  v_linha := case when jsonb_typeof(v_saida) = 'array' then v_saida->0 else v_saida end;
+  if p_recibo->>'endpoint' = '/api/v1/agenda/agendamentos' then
+    -- O recibo da criação guarda o que identifica o compromisso, nunca notas ou descrição.
+    select jsonb_object_agg(c.key, c.value) into v_corpo from jsonb_each(v_linha) c
+     where c.key in ('id', 'starts_at', 'ends_at', 'status', 'time_zone', 'revision', 'meeting_state', 'meeting_url')
+        or (c.key in ('service_occurrence_id', 'service_space_id') and c.value <> 'null'::jsonb);
+    if jsonb_typeof(v_saida) = 'array' then
+      v_corpo := v_corpo || jsonb_build_object('appointments',
+        (select jsonb_agg(jsonb_build_object('id', a->'id')) from jsonb_array_elements(v_saida) a));
+    end if;
+  else
+    v_corpo := v_linha;
+  end if;
+  perform public.fn_agenda_grava_recibo(p_org, p_recibo, v_corpo || coalesce(p_recibo->'attach', '{}'::jsonb));
+  return v_saida;
+end $$;
+revoke execute on function public.fn_agenda_com_recibo(uuid, jsonb, text, jsonb) from public, anon;
+grant execute on function public.fn_agenda_com_recibo(uuid, jsonb, text, jsonb) to authenticated, service_role;
+
 
 -- ---- a agenda de serviço não consulta pg_timezone_names por profissional (migration 9500) ----
 create or replace function public.fn_calendar_service_person_available(p_org uuid,p_owner uuid,p_start timestamptz,p_end timestamptz,p_ignore uuid default null,p_type uuid default null)
@@ -88840,6 +88968,78 @@ grant execute on function public.fn_colegas_podem_mexer_na_agenda(uuid) to authe
 
 comment on function public.fn_colegas_podem_mexer_na_agenda(uuid) is
   'A opção "Atendentes podem mexer na agenda dos colegas" (#978) nesta organização, respondida POR CHAMADOR desde a #5304: ausente ou true = todos; false = ninguém; {"modo":"setores","setores":[ids]} = só quem está num dos setores. As policies de calendar_appointments e crm_tasks e os núcleos leem esta função. Nunca lança: para quem não é membro da organização devolve false (migration 9654).';
+
+-- ---- a agenda dos colegas considera todos os setores da pessoa (migration 9845, #6434) ----
+-- Espelho de supabase/migrations/20261230093924_9845_agenda_dos_colegas_todos_os_setores.sql.
+-- Recria as funções da 9650 e da 9654 (blocos acima): a decisão por setor é interseção com
+-- TODOS os setores de quem pede. Cria função: fica antes da VARREDURA anon.
+create or replace function public.fn_regra_dos_colegas_na_agenda(p_org uuid)
+returns jsonb language plpgsql stable security definer set search_path=public as $$
+declare v jsonb; v_setores_do_ator jsonb;
+begin
+ -- A organização do argumento é conferida contra a de quem chama (0149): sem
+ -- isto, um usuário do tenant A leria a regra do tenant B. Sessão de serviço
+ -- (auth.uid() nulo: rota interna, worker) segue passando.
+ if auth.uid() is not null and not public.fn_role_at_least(p_org,'viewer') then
+  raise exception 'caller_not_authorized_for_org' using errcode='42501';
+ end if;
+ select o.settings->'colegas_podem_mexer_na_agenda' into v
+   from public.organizations o where o.id = p_org;
+ -- TODOS os setores de quem pede, só os desta organização (#6434).
+ select coalesce(jsonb_agg(m.sector_id order by m.sector_id),'[]'::jsonb) into v_setores_do_ator
+   from public.attendant_sector_members m
+  where m.organization_id = p_org and m.user_id = auth.uid();
+ return jsonb_build_object(
+   'modo',
+   case
+     when v is null then 'todos'
+     when jsonb_typeof(v) = 'boolean' then case when v = 'false'::jsonb then 'ninguem' else 'todos' end
+     when jsonb_typeof(v) <> 'object' then 'todos'
+     when v->>'modo' in ('todos','ninguem','setores') then v->>'modo'
+     else 'todos'
+   end,
+   'setores',
+   case
+     when jsonb_typeof(v) = 'object' and v->>'modo' = 'setores' and jsonb_typeof(v->'setores') = 'array'
+       then v->'setores'
+     else '[]'::jsonb
+   end,
+   -- Compatibilidade: um setor só, sempre o mesmo. Quem decide usa a lista.
+   'setor', v_setores_do_ator->0,
+   'setores_do_ator', v_setores_do_ator
+ );
+end; $$;
+
+revoke all on function public.fn_regra_dos_colegas_na_agenda(uuid) from public,anon;
+grant execute on function public.fn_regra_dos_colegas_na_agenda(uuid) to authenticated,service_role;
+
+comment on function public.fn_regra_dos_colegas_na_agenda(uuid) is
+  'A regra de "Atendentes podem mexer na agenda dos colegas" (#978) com a terceira posição por SETOR (#5304): {modo: todos|ninguem|setores, setores: [uuid], setores_do_ator: [uuid] de quem pede nesta organização, setor: o primeiro deles, por compatibilidade}. Ausente ou lixo = todos; só o booleano false explícito desliga; {"modo":"setores"} exige que o chamador esteja em pelo menos um dos setores (#6434).';
+
+create or replace function public.fn_colegas_podem_mexer_na_agenda(p_org uuid)
+returns boolean language plpgsql stable security definer set search_path=public as $$
+declare v_regra jsonb; v_modo text;
+begin
+ -- Quem não é da organização não passa — e a resposta é `false`, nunca exceção:
+ -- esta função é avaliada dentro das policies de SELECT, e lançar ali derrubaria
+ -- a leitura inteira em vez de só esconder a linha (9654).
+ if auth.uid() is not null and not public.fn_role_at_least(p_org,'viewer') then
+  return false;
+ end if;
+ v_regra := public.fn_regra_dos_colegas_na_agenda(p_org);
+ v_modo := v_regra->>'modo';
+ if v_modo = 'todos' then return true; end if;
+ if v_modo <> 'setores' then return false; end if;
+ -- Basta UM setor da pessoa estar entre os escolhidos. Sem setor a lista é
+ -- vazia e a interseção também: fica como com a opção desligada.
+ return (v_regra->'setores') ?| array(select jsonb_array_elements_text(v_regra->'setores_do_ator'));
+end; $$;
+
+revoke all on function public.fn_colegas_podem_mexer_na_agenda(uuid) from public,anon;
+grant execute on function public.fn_colegas_podem_mexer_na_agenda(uuid) to authenticated,service_role;
+
+comment on function public.fn_colegas_podem_mexer_na_agenda(uuid) is
+  'A opção "Atendentes podem mexer na agenda dos colegas" (#978) nesta organização, respondida POR CHAMADOR desde a #5304: ausente ou true = todos; false = ninguém; {"modo":"setores","setores":[ids]} = quem está em pelo menos um dos setores, considerando todos os da pessoa (#6434). As policies de calendar_appointments e crm_tasks e os núcleos leem esta função. Nunca lança: para quem não é membro da organização devolve false (migration 9654).';
 
 -- ---- mensagem do Meet no tipo de agendamento (migration 9658) ----
 -- A entrega do link e a remarcação deixam de usar frase fixa no TypeScript.
@@ -112821,5 +113021,26 @@ begin
     'A cobrança que abriu esta inscrição (gatilho "cobrança enviada"). Paga, cancelada ou vencida, ela encerra só esta.';
 end
 $comentarios_do_lembrete$;
+
+notify pgrst, 'reload schema';
+
+-- ---- o registro de envio segue quem atende (migration 9834) ----
+-- Espelho de supabase/migrations/20261229140002_9834_leitura_de_campanha_e_do_registro_de_envio.sql.
+-- A parte de `campaign_recipients` está junto da criação da tabela.
+-- O registro de envio de um contato é lido por quem o atende: quem lê a organização inteira ou
+-- enxerga alguma conversa dele. Contato pessoal é só de quem o marcou. Restritiva: a policy de
+-- organização continua valendo.
+do $registro_de_envio$
+begin
+  drop policy if exists segue_o_atendimento_do_contato on public.before_send_traces;
+  create policy segue_o_atendimento_do_contato on public.before_send_traces
+    as restrictive for select to authenticated
+    using (contact_id not in (select public.fn_contatos_pessoais_de_outras_pessoas()) and (
+      organization_id in (select s.organization_id from public.fn_conversation_scope() s where s.org_wide_read)
+      or exists (select 1 from public.conversations c
+                  where c.contact_id = before_send_traces.contact_id
+                    and c.organization_id = before_send_traces.organization_id)));
+end
+$registro_de_envio$;
 
 notify pgrst, 'reload schema';

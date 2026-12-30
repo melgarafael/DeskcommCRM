@@ -881,7 +881,9 @@ export function MessageBubble({
                       ? t("Trazendo o arquivo do WhatsApp…")
                       : estadoSemArquivo === "fora_do_crm"
                         ? t("Veja no WhatsApp do celular.")
-                        : t("O arquivo não está no CRM. Veja no WhatsApp do celular.")
+                        : estadoSemArquivo === "sem_link"
+                          ? undefined
+                          : t("O arquivo não está no CRM. Veja no WhatsApp do celular.")
                   }
                 />
               </div>

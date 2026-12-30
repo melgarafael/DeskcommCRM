@@ -81,6 +81,11 @@ export interface ZernioInboundMessage {
   accountId: string | null;
   text: string | null;
   attachments: { type: string; url: string }[];
+  /**
+   * A mensagem só trazia anexo sem link: não há texto nem arquivo, mas ela
+   * existiu. Só a leitura das redes sociais preenche (#7364).
+   */
+  anexoSemLink?: { type: string };
   sentAt: string | null;
   identity: ZernioIdentity;
   /**

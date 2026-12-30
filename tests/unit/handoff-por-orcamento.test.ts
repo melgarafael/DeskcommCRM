@@ -37,12 +37,19 @@ import ts from "typescript";
 import {
   comHandoffSeOrcamentoAcabar,
   HANDOFF_REASON_ORCAMENTO,
+  RESUMO_DO_HANDOFF_POR_MODELO_FORA_DO_PLANO,
   RESUMO_DO_HANDOFF_POR_ORCAMENTO,
+  TITULO_DO_HANDOFF_POR_MODELO_FORA_DO_PLANO,
   TITULO_DO_HANDOFF_POR_ORCAMENTO,
 } from "@/lib/agent-engine/agent/inbound-turn";
 import type { DesfechoDoAviso } from "@/lib/agent-engine/agent/aviso-de-escalacao";
 import { corpoDoBloqueio } from "@/lib/agent-engine/edge/llm/orcamento";
-import { LlmBudgetExceededError } from "@/lib/agent-engine/edge/llm/run-model-call";
+import { LlmTetoDoAtendimentoError } from "@/lib/agent-engine/edge/llm/erro-do-provedor";
+import {
+  RESUMO_DO_HANDOFF_POR_CUSTO,
+  TITULO_DO_HANDOFF_POR_CUSTO,
+} from "@/lib/agent-engine/agent/limite-por-atendimento";
+import { LlmBudgetExceededError, LlmModeloForaDoPlanoError } from "@/lib/agent-engine/edge/llm/run-model-call";
 import { montarBriefingDaPassagem } from "@/lib/escalacao/briefing-da-passagem";
 
 const RAIZ = process.cwd();
@@ -190,6 +197,42 @@ describe("a escolta do orçamento", () => {
     expect(passagem, "a passagem por teto de gasto não virou registro").toBeDefined();
     expect(passagem?.params).toContain("teto_de_gasto");
     expect(passagem?.params).toContain("orcamento_de_ia");
+  });
+
+  it("custo máximo por atendimento: a mesma passagem, com o título e o resumo DESTE limite", async () => {
+    const { pool, chamadas } = poolFalso();
+    const avisar = avisoEspiao();
+    const erro = new LlmTetoDoAtendimentoError(61.2, 50);
+
+    await expect(
+      comHandoffSeOrcamentoAcabar(contexto(pool, logFalso(), avisar), async () => {
+        throw erro;
+      }),
+    ).rejects.toBe(erro);
+
+    expect(avisar).toHaveBeenCalledTimes(1);
+    expect(chamadas.some((c) => c.sql.includes("set force_human = true"))).toBe(true);
+    const inbox = chamadas.find((c) => c.sql.includes("agent_inbox_items"));
+    expect(inbox?.params).toContain(TITULO_DO_HANDOFF_POR_CUSTO);
+    // Mandar mexer no orçamento do mês não resolveria: o resumo aponta o limite do agente.
+    const passagem = chamadas.find((c) => c.sql.includes("insert into passagens_de_atendimento"));
+    expect(JSON.stringify(passagem?.params)).toContain(JSON.stringify(RESUMO_DO_HANDOFF_POR_CUSTO).slice(1, -1));
+  });
+
+  it("⭐ modelo fora do plano: o mesmo humano, com título e resumo próprios (não fala em teto)", async () => {
+    const { pool, chamadas } = poolFalso();
+    const erro = new LlmModeloForaDoPlanoError();
+    await expect(
+      comHandoffSeOrcamentoAcabar(contexto(pool, logFalso()), async () => {
+        throw erro;
+      }),
+    ).rejects.toBe(erro);
+    expect(chamadas.some((c) => c.sql.includes("set force_human = true"))).toBe(true);
+    const inbox = chamadas.find((c) => c.sql.includes("agent_inbox_items"));
+    expect(inbox?.params).toContain(TITULO_DO_HANDOFF_POR_MODELO_FORA_DO_PLANO);
+    expect(inbox?.params).not.toContain(TITULO_DO_HANDOFF_POR_ORCAMENTO);
+    expect(JSON.stringify(chamadas.map((c) => c.params))).toContain(RESUMO_DO_HANDOFF_POR_MODELO_FORA_DO_PLANO.slice(0, 60));
+    expect(RESUMO_DO_HANDOFF_POR_MODELO_FORA_DO_PLANO).not.toMatch(/teto|orçamento/i);
   });
 
   it("o resumo do handoff é texto fixo + checkpoint — nunca um resumo gerado", async () => {
