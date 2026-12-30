@@ -304,6 +304,11 @@ export const AUDIT_ACTIONS = [
   // (#6739): `causa` diz por quê (sem e-mail do titular, envio falhou ou
   // e-mail não configurado). A recusa não volta atrás.
   "lgpd.refusal_notice_not_sent",
+  // A ficha nova nasceu com a recusa do atendimento por IA porque o número (ou
+  // o `lid`) dela tem a marca de quem recusou e foi anonimizado (migration
+  // 9846). Gravada pelo SQL; `resource_id` é a ficha NOVA, e o metadata não
+  // leva número, `lid`, marca nem a ficha anonimizada.
+  "lgpd.refusal_mark_matched",
   "lgpd.manually_approved",
   "webhook.hmac_invalid",
   // Uma rodada do cron `webhook-replay` que reprocessou ou desistiu de algum
