@@ -19,7 +19,14 @@ import { aJanelaRegulatoriaSeAplica } from "@/lib/channels/janela";
 import { liberaEnvioComODonoViaSupabase } from "@/lib/followup/envio-com-o-dono";
 import { criarPacingDoCanal } from "@/lib/agent-engine/pacing/ledger-supabase";
 import { adiamentoPorRitmo } from "@/lib/followup/ritmo-do-texto-fixo";
-import { ACTION_RECHECK_MAX_MS, type EnrollmentRow } from "@/lib/followup/node-handlers";
+import { type EnrollmentRow } from "@/lib/followup/node-handlers";
+import {
+  decidirDesfechoDoVeto,
+  normalizarPoliticaDeHandoff,
+  VETOS_DE_PESSOA,
+  VETOS_PASSAGEIROS,
+  type DesfechoDoVetoDeEnvio,
+} from "@/lib/followup/desfecho-do-veto";
 import { completeTurnForEnrollment, type TurnBridgeAdminClient } from "@/lib/followup/turn-bridge";
 import { logger } from "@/lib/logger";
 import { aplicarEnviarComo, type TipoDaMidiaEnviada } from "@/lib/messaging/media/enviar-como";
@@ -27,27 +34,20 @@ import { resolverMidiaDoPasso } from "@/lib/followup/midia-do-passo";
 import { recusaDeMidiaForaDaJanela } from "@/lib/messaging/media/recusa-de-midia-fora-da-janela";
 import { OrgNaoOperanteError } from "@/lib/organizacao/operante";
 
-/** Vetos de "há uma pessoa nesta conversa": quem decide o que fazer é o fluxo. */
-const VETOS_DE_PESSOA: ReadonlySet<string> = new Set(["conversa_silenciada", "conversa_de_humano", "force_human"]);
-/** Vetos que passam sozinhos: o passo espera em vez de encerrar a inscrição. */
-const VETOS_PASSAGEIROS: ReadonlySet<string> = new Set(["canal_desativado", "org_nao_operante"]);
-
 /**
- * #7369 — o que o veto do gate faz com o passo. Fechar só o job deixava o nó em
- * recheck até o dead-man matar a inscrição com `action_turn_never_completed`.
- * Espelha o worker (`aplicarPessoaNoComandoAoTurno`): com uma pessoa na
- * conversa, `cancel` encerra e o resto adia até o silêncio vencer ou até o
- * próximo recheck.
+ * #7369 / #7434 — o que o veto do gate faz com o passo. Usa a mesma regra pura
+ * (`decidirDesfechoDoVeto`) que o caminho do worker (`followup-turn.ts`), para
+ * cron e worker chegarem ao mesmo estado da inscrição em todas as políticas.
  */
 async function desfechoDoVeto(
   admin: SupabaseClient,
   alvo: { organizationId: string; contactId: string; enrollmentId: string },
   motivo: string,
-): Promise<{ kind: "skipped"; reason: string } | { kind: "deferred"; until: Date; reason: string }> {
-  const agora = Date.now();
-  const teto = agora + ACTION_RECHECK_MAX_MS;
-  if (VETOS_PASSAGEIROS.has(motivo)) return { kind: "deferred", until: new Date(teto), reason: motivo };
-  if (!VETOS_DE_PESSOA.has(motivo)) return { kind: "skipped", reason: motivo };
+): Promise<DesfechoDoVetoDeEnvio> {
+  const agora = new Date();
+  if (VETOS_PASSAGEIROS.has(motivo) || !VETOS_DE_PESSOA.has(motivo)) {
+    return decidirDesfechoDoVeto({ motivo, politica: "pause", agora });
+  }
 
   const { data: inscricao, error } = await admin.from("followup_enrollments").select("pointer_id")
     .eq("organization_id", alvo.organizationId).eq("id", alvo.enrollmentId).maybeSingle();
@@ -55,17 +55,21 @@ async function desfechoDoVeto(
   const { data: fluxo, error: erroDoFluxo } = await admin.from("followup_flow_pointers").select("handoff_policy")
     .eq("organization_id", alvo.organizationId).eq("id", inscricao?.pointer_id).maybeSingle();
   if (erroDoFluxo) throw new Error(`followup_veto: ${erroDoFluxo.message}`);
-  if (fluxo?.handoff_policy === "cancel") return { kind: "skipped", reason: "pessoa_no_comando" };
+  const politica = normalizarPoliticaDeHandoff(fluxo?.handoff_policy);
+  if (politica === "cancel") {
+    return decidirDesfechoDoVeto({ motivo, politica, agora });
+  }
 
   const { data: conversas, error: erroDasConversas } = await admin.from("conversations").select("bot_silenced_until")
     .eq("organization_id", alvo.organizationId).eq("contact_id", alvo.contactId);
   if (erroDasConversas) throw new Error(`followup_veto: ${erroDasConversas.message}`);
   // `infinity` não parseia como data e fica de fora: sem fim, vale o teto.
+  const agoraMs = agora.getTime();
   const fins = ((conversas ?? []) as Array<{ bot_silenced_until: string | null }>)
     .map((c) => Date.parse(c.bot_silenced_until ?? ""))
-    .filter((fim) => fim > agora);
-  const ate = fins.length > 0 ? Math.min(Math.max(...fins), teto) : teto;
-  return { kind: "deferred", until: new Date(ate), reason: "pessoa_no_comando" };
+    .filter((fim) => fim > agoraMs);
+  const fimDoSilencioMs = fins.length > 0 ? Math.max(...fins) : null;
+  return decidirDesfechoDoVeto({ motivo, politica, agora, fimDoSilencioMs });
 }
 
 function ponteSupabase(admin: SupabaseClient): TurnBridgeAdminClient {
