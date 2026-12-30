@@ -227,6 +227,7 @@ export type EntradaDaIdempotencia<T> = {
    * não prova isso. Gravada, a recusa encerra a chave por 24h: a repetição volta
    * como `replay` com status 4xx. Sem isto, falha libera a chave, como sempre.
    * Vai junto de `exigeReserva`: efeito sem reserva tornaria a recusa falsa.
+   * Só vale para os endpoints de `GUARDAM_RECUSA`.
    */
   recusaQueEncerra?: (erro: unknown) => { resposta: unknown; status: number } | null;
 };
@@ -234,15 +235,27 @@ export type EntradaDaIdempotencia<T> = {
 /** As colunas que a linha precisa devolver; nenhuma consulta pede menos que isto. */
 const COLUNAS = "id, request_hash, status_code, response_body, expires_at";
 
+export const ENDPOINT_IDEMPOTENCIA_AGENDA = "/api/v1/agenda/agendamentos";
+/** Outro endpoint que o da criação: a mesma chave numa marcação e numa alteração não se confundem. */
+export const ENDPOINT_IDEMPOTENCIA_ALTERACAO = "/api/v1/agenda/agendamentos/:id";
+
 /**
- * A linha ainda responde pela chave? Reserva e recibo, até `expires_at`. A RECUSA
- * (`status_code` >= 400) é gravada já vencida e vale 24h a partir daí: a 1.179.0
+ * Os únicos que gravam a recusa já vencida (`recusaQueEncerra`). Nos outros, um 4xx/5xx
+ * é recibo comum, com as próprias 24h (hotelaria, publicação de Status).
+ */
+const GUARDAM_RECUSA: ReadonlySet<string> = new Set([ENDPOINT_IDEMPOTENCIA_AGENDA, ENDPOINT_IDEMPOTENCIA_ALTERACAO]);
+
+/**
+ * A linha ainda responde pela chave? Reserva e recibo, até `expires_at`. A RECUSA da
+ * agenda (`status_code` >= 400) é gravada já vencida e vale 24h a partir daí: a 1.179.0
  * devolveria o corpo de uma linha viva como sucesso, e a vencida ela só retoma.
  * Quem voltar para aquela versão tem o pedido executado de novo, e nunca um
  * "marcado" que não aconteceu.
  */
-const valeAinda = (linha: LinhaDaChave, agora: number): boolean =>
-  agora < new Date(linha.expires_at).getTime() + ((linha.status_code ?? 0) >= 400 ? TTL_MS : 0);
+const valeAinda = (endpoint: string, linha: LinhaDaChave, agora: number): boolean => {
+  const recusa = GUARDAM_RECUSA.has(endpoint) && (linha.status_code ?? 0) >= 400;
+  return agora < new Date(linha.expires_at).getTime() + (recusa ? TTL_MS : 0);
+};
 
 /**
  * O que se sabe de uma chave, para quem precisa DIZER o que aconteceu (o recibo do
@@ -273,7 +286,7 @@ export async function estadoDaChave<T>(
   const linha = (data as LinhaDaChave | null) ?? null;
   if (linha === null) return null;
   const vence = new Date(linha.expires_at).getTime();
-  const viva = valeAinda(linha, Date.now());
+  const viva = valeAinda(entrada.endpoint, linha, Date.now());
   if (linha.status_code === null) {
     return viva ? { situacao: "em_curso", em: new Date(vence - JANELA_DA_RESERVA_MS) } : { situacao: "sem_desfecho" };
   }
@@ -334,7 +347,7 @@ export async function comIdempotencia<T>(
   /** O que a linha diz agora, seja de quem for; `null` se ninguém responde por ela. */
   const doDonoAtual = async (): Promise<DesfechoIdempotente<T> | null> => {
     const linha = await lerLinha(false);
-    return linha && valeAinda(linha, agora().getTime()) ? classificar(linha) : null;
+    return linha && valeAinda(endpoint, linha, agora().getTime()) ? classificar(linha) : null;
   };
 
   const anterior = await lerLinha(true);
@@ -362,7 +375,7 @@ export async function comIdempotencia<T>(
     // expirados no meio do caminho. Retentar resolve; 500, não.
     if (!linha) return { tipo: "em_curso" };
 
-    if (valeAinda(linha, agora().getTime())) return classificar(linha);
+    if (valeAinda(endpoint, linha, agora().getTime())) return classificar(linha);
 
     // Linha VENCIDA: recibo vencido não conta (o efeito roda de novo, como a
     // spec promete) e reserva vencida é de quem chegar depois. Nos dois casos a

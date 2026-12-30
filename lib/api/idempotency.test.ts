@@ -30,6 +30,8 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => servidor.db })
 
 import {
   comIdempotencia,
+  ENDPOINT_IDEMPOTENCIA_AGENDA,
+  ENDPOINT_IDEMPOTENCIA_ALTERACAO,
   hashDaColuna,
   hashDoCorpo,
   hashLido,
@@ -564,12 +566,12 @@ describe("a recusa que encerra a chave: `recusaQueEncerra`", () => {
     });
   });
 
-  const recusada = (ha: number) =>
-    recibo({ status_code: 422, response_body: { codigo: "ocupado" }, expires_at: new Date(RELOGIO().getTime() - ha).toISOString() });
+  const recusada = (ha: number, endpoint = ENDPOINT_IDEMPOTENCIA_AGENDA, status_code = 422) =>
+    recibo({ endpoint, status_code, response_body: { codigo: "ocupado" }, expires_at: new Date(RELOGIO().getTime() - ha).toISOString() });
   const repetir = async (linha: Linha, corpo: unknown = CORPO) => {
     const executar = vi.fn(async () => ({ resposta: { id: "novo" }, status: 201 }));
     const refazer = async () => CORPO;
-    const desfecho = await comIdempotencia({ ...entrada(duble({ linhas: [linha] }), executar), corpo, corpoDaVersaoAnterior: refazer });
+    const desfecho = await comIdempotencia({ ...entrada(duble({ linhas: [linha] }), executar), endpoint: String(linha.endpoint), corpo, corpoDaVersaoAnterior: refazer });
     return { desfecho, vezes: executar.mock.calls.length };
   };
 
@@ -578,6 +580,14 @@ describe("a recusa que encerra a chave: `recusaQueEncerra`", () => {
       desfecho: { tipo: "replay", resposta: { codigo: "ocupado" }, status: 422 }, vezes: 0,
     });
     expect(await repetir(recusada(0), { title: "outro" })).toEqual({ desfecho: { tipo: "conflito" }, vezes: 0 });
+  });
+
+  it("a alteração guarda a recusa como a marcação", async () => {
+    expect(await repetir(recusada(TTL_MS - 1, ENDPOINT_IDEMPOTENCIA_ALTERACAO))).toMatchObject({ desfecho: { tipo: "replay" }, vezes: 0 });
+  });
+
+  it.each([422, 504])("fora da agenda, o recibo %i vence em `expires_at`, sem 24h a mais", async (status) => {
+    expect(await repetir(recusada(1, ENDPOINT, status))).toMatchObject({ desfecho: { tipo: "executou" }, vezes: 1 });
   });
 
   it("passadas as 24h, a chave está livre", async () => {

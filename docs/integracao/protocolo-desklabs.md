@@ -145,7 +145,8 @@ protocolo ainda não roda no CI deste repositório. O que se sabe que falta para
 - **A agenda em sistema externo (Amigo) fica fora da transação.** Na agenda do CRM, o compromisso e o
   recibo entram no mesmo commit, e uma chave vale para uma ação só, mesmo com duas ao mesmo tempo. O que
   outro sistema grava não dá para prender a essa transação: sem confirmação dele, o recibo é `unknown`, e a
-  repetição com a mesma chave não manda marcar outra vez.
+  repetição com a mesma chave não manda marcar outra vez. Ali também não vale "uma ação só por chave": se
+  marcar e remarcar chegam no mesmo instante com a mesma chave, as duas podem acontecer.
 
 E mais três:
 

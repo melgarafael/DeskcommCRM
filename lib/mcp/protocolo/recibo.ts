@@ -20,8 +20,9 @@
 import {
   ENDPOINT_IDEMPOTENCIA_AGENDA,
   ENDPOINT_IDEMPOTENCIA_ALTERACAO,
-} from "@/app/api/v1/agenda/agendamentos/_handler";
-import { estadoDaChave, type EstadoDaChave } from "@/lib/api/idempotency";
+  estadoDaChave,
+  type EstadoDaChave,
+} from "@/lib/api/idempotency";
 import { ApiError } from "@/lib/api/types";
 import { uuidV5 } from "@/lib/automation/actions/call-webhook";
 

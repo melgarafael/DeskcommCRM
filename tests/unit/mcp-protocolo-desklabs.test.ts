@@ -108,7 +108,7 @@ vi.mock("@/lib/agenda/consulta", async (original) => ({
 
 /** Só o EFEITO é dublê: a chave, a recusa guardada e o recibo passam pelo código de verdade. */
 vi.mock("@/app/api/v1/agenda/agendamentos/_handler", async (original) => {
-  const { comIdempotencia } = await import("@/lib/api/idempotency");
+  const { comIdempotencia, ENDPOINT_IDEMPOTENCIA_ALTERACAO } = await import("@/lib/api/idempotency");
   const real = await original<typeof Handler>();
   const fazer = () => {
     efeito.vezes += 1;
@@ -124,7 +124,7 @@ vi.mock("@/app/api/v1/agenda/agendamentos/_handler", async (original) => {
       if (ctx.idempotencyKey === undefined) return fazer();
       const d = await comIdempotencia({
         organizationId: ctx.organization_id,
-        endpoint: real.ENDPOINT_IDEMPOTENCIA_ALTERACAO,
+        endpoint: ENDPOINT_IDEMPOTENCIA_ALTERACAO,
         chave: ctx.idempotencyKey,
         corpo: input,
         executar: async () => ({ resposta: fazer(), status: 200 }),

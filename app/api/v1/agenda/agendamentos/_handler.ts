@@ -76,7 +76,13 @@ import {
 } from "@/lib/agenda/tipos";
 import { ApiError, FalhaExplicada } from "@/lib/api/types";
 import { efeitoComRecibo } from "@/lib/agenda/efeito-com-recibo";
-import { comIdempotencia, hashDoCorpo, type ReservaDaChave } from "@/lib/api/idempotency";
+import {
+  comIdempotencia,
+  ENDPOINT_IDEMPOTENCIA_AGENDA,
+  ENDPOINT_IDEMPOTENCIA_ALTERACAO,
+  hashDoCorpo,
+  type ReservaDaChave,
+} from "@/lib/api/idempotency";
 import type { Actor, HandlerCtx } from "@/lib/api/handlers/types";
 import { audit } from "@/lib/audit";
 import { roleAtLeast } from "@/lib/auth/types";
@@ -506,10 +512,6 @@ async function exigeDonoDoCompromisso(
   if (!recusaMudancaNaAgendaAlheia(ctx.actor, ligada, ehDono)) return;
   throw new ApiError(403, "appointment_do_colega", undefined, ctx.requestId, RECUSA_DO_COLEGA);
 }
-
-export const ENDPOINT_IDEMPOTENCIA_AGENDA = "/api/v1/agenda/agendamentos";
-/** Outro endpoint que o da criação: a mesma chave numa marcação e numa alteração não se confundem. */
-export const ENDPOINT_IDEMPOTENCIA_ALTERACAO = "/api/v1/agenda/agendamentos/:id";
 
 /**
  * Cria o recibo no handler compartilhado, onde REST e MCP chegam ao mesmo
