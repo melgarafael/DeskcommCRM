@@ -1,5 +1,5 @@
 /**
- * O COMPROMISSO E O RECIBO NO MESMO COMMIT (migration 9845), com as ferramentas de verdade
+ * O COMPROMISSO E O RECIBO NO MESMO COMMIT (migration 9846), com as ferramentas de verdade
  * sobre o Postgres de verdade.
  *
  * Cada caso interrompe a operação num ponto e repete o MESMO pedido com a mesma chave. O que se
