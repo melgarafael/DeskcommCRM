@@ -103865,8 +103865,8 @@ end $recusas_antigas$;
 
 notify pgrst, 'reload schema';
 
--- ---- a trava da conversa segue sempre o contato (migration 9847) ----
--- Espelho de supabase/migrations/20261230084923_9847_trava_da_conversa_segue_o_contato.sql.
+-- ---- a trava da conversa segue sempre o contato (migration 9848) ----
+-- Espelho de supabase/migrations/20261230122000_9848_trava_da_conversa_segue_o_contato.sql.
 -- `conversations.contato_trava_humano` é derivado de `contacts.force_human or
 -- contacts.is_blocked`. O gatilho passa a recalcular também quando a edição cita
 -- a própria coluna, então nenhuma edição a muda por fora do contato. Não cria

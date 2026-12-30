@@ -1,5 +1,5 @@
 /**
- * A TRAVA DE ATENDIMENTO HUMANO DA CONVERSA SEGUE SEMPRE O CONTATO (migration 9847).
+ * A TRAVA DE ATENDIMENTO HUMANO DA CONVERSA SEGUE SEMPRE O CONTATO (migration 9848).
  *
  * `conversations.contato_trava_humano` é derivado de `contacts.force_human or
  * contacts.is_blocked`, e é dele que `comando_da_conversa` tira `aguardando`.
@@ -21,7 +21,7 @@ import { comandosDaFila } from "@/lib/inbox/comando-da-conversa";
 
 import { lastLine, sql, writeCountAs } from "./gov-helpers";
 
-const id = (n: string) => `bbbbbbbb-9847-4000-8000-0000000000${n}`;
+const id = (n: string) => `bbbbbbbb-9848-4000-8000-0000000000${n}`;
 const I = {
   org: id("01"),
   sessao: id("02"),
@@ -47,14 +47,14 @@ function semear(): void {
     delete from user_organizations where organization_id = '${I.org}';
     delete from organizations where id = '${I.org}';
 
-    insert into auth.users (id, email) values ('${I.vendedor}', 'vendedor-9847@invariant.test')
+    insert into auth.users (id, email) values ('${I.vendedor}', 'vendedor-9848@invariant.test')
       on conflict (id) do nothing;
     insert into organizations (id, slug, legal_name, display_name)
-      values ('${I.org}', 'trava-segue-contato-9847', 'Trava LTDA', 'Trava');
+      values ('${I.org}', 'trava-segue-contato-9848', 'Trava LTDA', 'Trava');
     insert into user_organizations (user_id, organization_id, role, accepted_at)
       values ('${I.vendedor}', '${I.org}', 'agent', now());
     insert into channel_sessions (id, organization_id, webhook_secret_encrypted, waha_session_name)
-      values ('${I.sessao}', '${I.org}', '\\x00', 'trava-9847');
+      values ('${I.sessao}', '${I.org}', '\\x00', 'trava-9848');
 
     insert into contacts (id, organization_id, name, source, force_human, is_blocked, consent) values
       ('${I.contatoRecusou}', '${I.org}', 'Recusou', 'manual', true,  false,
@@ -68,7 +68,7 @@ function semear(): void {
       ('${I.conversaLivre}',   '${I.org}', '${I.contatoLivre}',   '${I.sessao}', 'open');
 
     insert into ai_agents (id, organization_id, name, system_prompt)
-      values ('${I.agente}', '${I.org}', 'Agente 9847', 'prompt');
+      values ('${I.agente}', '${I.org}', 'Agente 9848', 'prompt');
     insert into ai_agent_versions (id, organization_id, agent_id, version_number, system_prompt, provider, model, channel_session_id, status, published_at)
       values ('${I.versao}', '${I.org}', '${I.agente}', 1, 'prompt', 'anthropic', 'claude-sonnet-4-6', '${I.sessao}', 'published', now());
     update ai_agents set published_version_id = '${I.versao}' where id = '${I.agente}';
@@ -101,7 +101,7 @@ function vendedorGrava(conversa: string, valor: boolean): number {
   );
 }
 
-describe("a trava da conversa segue sempre o contato (9847)", () => {
+describe("a trava da conversa segue sempre o contato (9848)", () => {
   semear();
 
   it("pré-condição: com agente publicado, a livre é automática e as travadas aguardam", () => {
