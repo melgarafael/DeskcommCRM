@@ -103973,6 +103973,8 @@ declare
   v_lid text;
   v_de uuid;
   v_recusa jsonb;
+  v_marca_tel bytea;
+  v_marca_lid bytea;
 begin
   if coalesce(new.is_anonymized, false) or new.is_merged_into is not null
      or public.fn_recusou_atendimento_automatizado(new.consent) then
@@ -104028,10 +104030,17 @@ begin
                     where m.organization_id = new.organization_id) then
       return new;
     end if;
+    -- As marcas calculadas ANTES da consulta, e cada uma numa sonda de igualdade
+    -- na chave primária inteira: com a chamada dentro do `where`, o plano genérico
+    -- do pg15 com a tabela sem estatística a deixava como filtro e calculava o
+    -- HMAC uma vez por marca da organização, por linha gravada (medido: 96 s para
+    -- importar 4.000 fichas numa organização com 500 marcas, contra 1,2 s assim).
+    v_marca_tel := private.fn_marca_da_recusa(new.organization_id, 'telefone', v_tel);
+    v_marca_lid := private.fn_marca_da_recusa(new.organization_id, 'lid', v_lid);
     if not exists (select 1 from public.lgpd_marcas_da_recusa_da_ia m
-                    where m.organization_id = new.organization_id
-                      and m.marca = any (array[private.fn_marca_da_recusa(new.organization_id, 'telefone', v_tel),
-                                               private.fn_marca_da_recusa(new.organization_id, 'lid', v_lid)])) then
+                    where m.organization_id = new.organization_id and m.marca = v_marca_tel)
+       and not exists (select 1 from public.lgpd_marcas_da_recusa_da_ia m
+                        where m.organization_id = new.organization_id and m.marca = v_marca_lid) then
       return new;
     end if;
     v_recusa := jsonb_build_object(
@@ -104069,6 +104078,8 @@ declare
   v_de uuid;
   v_recusa jsonb;
   v_lid text := nullif(new.wa_lid, '');
+  v_marca_tel bytea;
+  v_marca_lid bytea;
 begin
   if tg_op = 'UPDATE'
      and new.phone_number is not distinct from old.phone_number
@@ -104121,10 +104132,17 @@ begin
                     where m.organization_id = new.organization_id) then
       return null;
     end if;
+    -- As marcas calculadas ANTES da consulta, e cada uma numa sonda de igualdade
+    -- na chave primária inteira: com a chamada dentro do `where`, o plano genérico
+    -- do pg15 com a tabela sem estatística a deixava como filtro e calculava o
+    -- HMAC uma vez por marca da organização, por linha gravada (medido: 96 s para
+    -- importar 4.000 fichas numa organização com 500 marcas, contra 1,2 s assim).
+    v_marca_tel := private.fn_marca_da_recusa(new.organization_id, 'telefone', new.phone_number);
+    v_marca_lid := private.fn_marca_da_recusa(new.organization_id, 'lid', v_lid);
     if not exists (select 1 from public.lgpd_marcas_da_recusa_da_ia m
-                    where m.organization_id = new.organization_id
-                      and m.marca = any (array[private.fn_marca_da_recusa(new.organization_id, 'telefone', new.phone_number),
-                                               private.fn_marca_da_recusa(new.organization_id, 'lid', v_lid)])) then
+                    where m.organization_id = new.organization_id and m.marca = v_marca_tel)
+       and not exists (select 1 from public.lgpd_marcas_da_recusa_da_ia m
+                        where m.organization_id = new.organization_id and m.marca = v_marca_lid) then
       return null;
     end if;
     v_recusa := jsonb_build_object(
