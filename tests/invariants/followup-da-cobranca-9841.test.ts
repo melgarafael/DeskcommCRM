@@ -96,7 +96,7 @@ describe("9841 — a cobrança abre e fecha o follow-up", () => {
   it("evento atrasado de cobrança já paga não abre", async () => {
     const c = await cobranca();
     const atrasado = await evento("pagamento.link_enviado", c);
-    await pool.query(`update pagamento_recebimentos set status = 'paga', pago_em = now() where id = $1`, [c]);
+    await pool.query(`update pagamento_recebimentos set status = 'paga', pago_em = now(), external_id = 'pay_9841' where id = $1`, [c]);
     expect(await aplicaGatilhoDePagamento(admin, atrasado)).toEqual({ efeito: 0, detalhe: "cobranca_encerrada" });
     expect(await inscricoes()).toEqual([]);
   });
