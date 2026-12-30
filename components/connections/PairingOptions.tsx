@@ -8,6 +8,7 @@ import { ApiError } from "@/lib/api/types";
 import { useT } from "@/hooks/i18n/useT";
 import { useTelefoneExemplo } from "@/hooks/contacts/useTelefoneExemplo";
 import type { AceiteDoRiscoNoQrNaTela } from "@/lib/instalacao/aceite-do-risco-no-qr";
+import { guardarCodigo, lerCodigo } from "./codigo-em-uso";
 
 /**
  * Both entry points share the form; the parent keeps polling for WORKING.
@@ -63,6 +64,15 @@ export function PairingOptions({
     },
     [],
   );
+  // Voltou do WhatsApp: o código que a pessoa saiu para digitar continua na tela.
+  useEffect(() => {
+    const emUso = lerCodigo(sessionId);
+    if (!emUso) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setMode("code");
+    setPhone(emUso.telefone);
+    setCode(emUso.code);
+  }, [sessionId]);
   useEffect(() => {
     if (cooldown <= 0) return;
     const timer = setTimeout(() => setCooldown((value) => value - 1), 1000);
@@ -116,6 +126,7 @@ export function PairingOptions({
       );
       if (generation.current !== current) return;
       setCode(result.data.code);
+      guardarCodigo({ sessionId, code: result.data.code, telefone: phone, em: Date.now() });
       setCooldown(30);
     } catch (err) {
       if (generation.current !== current) return;

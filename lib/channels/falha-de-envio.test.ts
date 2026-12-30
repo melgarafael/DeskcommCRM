@@ -150,16 +150,20 @@ describe("adapter do WhatsApp intermediado", () => {
     fetchMock.mockResolvedValueOnce({ ok: status < 400, status, statusText: "", headers: new Headers(), json: async () => json });
 
   it("400 sai permanente, com o MESMO texto de antes", async () => {
-    responde(400, { success: false, code: "INVALID_MEDIA", error: "bad" });
+    // O corpo de erro é o da v2 (`error.{code, message}`); o texto gravado é o
+    // mesmo que a v1 produzia com `{code, error}` na raiz.
+    responde(400, { error: { code: "INVALID_MEDIA", message: "bad" } });
     const erro = await zernioAdapter.send(envelope).catch((e: unknown) => e);
     expect(String((erro as Error).message)).toBe("zernio_send_failed: 400 INVALID_MEDIA: bad");
     expect(naturezaDaFalhaDeEnvio(erro)).toEqual({ natureza: "permanente", statusHttp: 400 });
   });
 
   it("500 segue transitório; o limite de velocidade num 400 também", async () => {
-    responde(500, { success: false, error: "boom" });
+    responde(500, { error: { code: "internal_error", message: "boom" } });
     expect((await naturezaDoQueLancou(zernioAdapter.send(envelope))).natureza).toBe("transitoria");
-    responde(400, { success: false, code: "platform_api_error", error: "slow", platformError: { code: 130429 } });
+    responde(400, {
+      error: { code: "platform_api_error", message: "slow", details: { platformError: { code: 130429 } } },
+    });
     expect((await naturezaDoQueLancou(zernioAdapter.send(envelope))).natureza).toBe("transitoria");
   });
 });

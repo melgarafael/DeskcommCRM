@@ -1079,6 +1079,7 @@ test.describe("followup flow builder — controle de gatilho na PublishBar (Task
       // consome — e está REGISTRADO em `lib/event-log/register-handlers.ts`, que é
       // onde "tem consumidor" deixa de ser promessa; ele chama `fn_appointment_recover`,
       // que insere em `followup_enrollments`. O publish já o aceita em `KINDS_COM_MOTOR`.
+      // "Cobrança enviada" só aparece com o módulo de pagamentos ligado, e ele nasce desligado.
       const OFERECIDOS = [
         "Manual",
         "Silêncio",

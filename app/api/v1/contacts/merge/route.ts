@@ -54,6 +54,12 @@ const DESFECHOS: Record<string, { code: string; status: number; message: string 
     status: 422,
     message: "O mesmo contato aparece duas vezes na seleção.",
   },
+  grupo_com_pessoa: {
+    code: "validation_failed",
+    status: 422,
+    message:
+      "Não dá para juntar a ficha de um grupo do WhatsApp com a de uma pessoa: as conversas dos dois ficariam misturadas, e juntar não tem desfazer.",
+  },
   contato_principal_indisponivel: {
     code: "not_found",
     status: 404,
@@ -132,7 +138,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     // basta ele passar a decorar a linha ("...: insufficient_role") para a
     // igualdade parar de casar — e o modo de falha seria 500 em TODO desfecho
     // previsto, ou seja, o operador lendo "o sistema quebrou" quando o que houve
-    // foi "esse contato não serve". A continência sobrevive à decoração; os seis
+    // foi "esse contato não serve". A continência sobrevive à decoração; os
     // rótulos não são prefixo um do outro, então não há ambiguidade.
     const bruto = error.message ?? "";
     const chave = Object.keys(DESFECHOS).find((k) => bruto.includes(k));

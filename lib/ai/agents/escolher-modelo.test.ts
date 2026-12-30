@@ -24,6 +24,17 @@ const comTools = (id: string, entrada = 100, saida = 200): ModeloDoCatalogo => (
 });
 
 describe("escolherModeloDoProvedor", () => {
+  it("⭐ o padrão da EMPRESA vence o curado — é o que o molde de IA deixou nela", () => {
+    const catalogo = [{ ...comTools("caro-curado", 200, 1200), is_default_for_provider: true }, comTools("barato-da-empresa", 20, 120)];
+    expect(escolherModeloDoProvedor(catalogo, "barato-da-empresa")).toEqual({ escolhido: true, modelId: "barato-da-empresa", origem: "organizacao" });
+  });
+
+  it("padrão de outro provedor, sem ferramentas ou vazio não vale: segue o curado", () => {
+    const catalogo = [{ ...comTools("curado"), is_default_for_provider: true }, { model_id: "sem-ferramentas", supports_tools: false }];
+    for (const padrao of ["modelo-de-outro-provedor", "sem-ferramentas", "", null])
+      expect(escolherModeloDoProvedor(catalogo, padrao)).toEqual({ escolhido: true, modelId: "curado", origem: "curado" });
+  });
+
   it("o curado vence — e não é reavaliado por preço", () => {
     // Uma escolha que alguém fez de propósito não deve ser desfeita por um
     // modelo mais barato que apareceu no catálogo.

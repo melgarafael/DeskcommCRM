@@ -17,8 +17,9 @@ import {
 import { buscarLocalizacaoZernio, ehMarcadorDeLocalizacao } from "@/lib/channels/zernio/localizacao";
 
 const CREDS = { accountId: "acc_1", apiKey: "k", baseUrl: "https://z.test/api", source: "session" as const };
+/** A página da v2: `{ data, pagination }`. */
 const listagem = (mensagens: unknown[]) =>
-  new Response(JSON.stringify({ status: "success", messages: mensagens }), { status: 200 });
+  new Response(JSON.stringify({ data: mensagens, pagination: { nextCursor: null, hasMore: false } }), { status: 200 });
 
 describe("leitura das coordenadas", () => {
   it("aceita latitude/longitude e as formas curtas", () => {
@@ -80,6 +81,18 @@ describe("busca das coordenadas na API do canal", () => {
     const [url, init] = f.mock.calls[0]!;
     expect(String(url)).not.toContain("k&");
     expect((init?.headers as Record<string, string>).Authorization).toBe("Bearer k");
+    f.mockRestore();
+  });
+
+  it("pede `include=metadata` — na v2 as coordenadas só vêm quando pedidas", async () => {
+    const f = vi.spyOn(globalThis, "fetch").mockResolvedValue(listagem([]));
+    await buscarLocalizacaoZernio(CREDS, "conv", "wamid.X", async () => {});
+    const url = new URL(String(f.mock.calls[0]![0]));
+    expect(url.pathname).toBe("/api/v2/conversations/conv/messages");
+    expect(url.searchParams.get("include")).toBe("metadata");
+    expect(url.searchParams.get("sort")).toBe("sent-desc");
+    // A conta não vai na consulta: a v2 recusa campo desconhecido.
+    expect(url.searchParams.has("accountId")).toBe(false);
     f.mockRestore();
   });
 
