@@ -51,7 +51,23 @@ interface Conferida {
   aviso_manual: PassoManual | null;
 }
 const CHAVE = ["pagamentos", "conta"];
-const PAINEL_DO_ASAAS = "https://www.asaas.com/customerApiAccessToken/index";
+/** O que muda na tela de um meio para o outro. */
+const MEIOS: Record<string, { painel: string; rotulo: string; ajuda: string; exemplo: string; avisoManual: string }> = {
+  asaas: {
+    painel: "https://www.asaas.com/customerApiAccessToken/index",
+    rotulo: "Chave de API do Asaas",
+    ajuda: "No Asaas, abra Integrações › Chaves de API, crie uma chave e cole aqui. Ela fica guardada cifrada.",
+    exemplo: "$aact_…",
+    avisoManual: "O Asaas não deixou cadastrar o aviso sozinho. Lá, abra Integrações › Webhooks, crie um aviso e copie os três valores abaixo. Eles só aparecem agora.",
+  },
+  pagarme: {
+    painel: "https://id.pagar.me",
+    rotulo: "Chave secreta do Pagar.me",
+    ajuda: "No Pagar.me, abra Desenvolvimento › Chaves, copie a chave secreta e cole aqui. Ela fica guardada cifrada.",
+    exemplo: "sk_…",
+    avisoManual: "O Pagar.me só aceita o cadastro do aviso pelo painel. Lá, abra Webhooks, crie um com autenticação por usuário e senha e copie os valores abaixo. Eles só aparecem agora.",
+  },
+};
 
 type Estado = "ok" | "falta" | "nao_lido";
 interface Item {
@@ -68,6 +84,7 @@ export function ReceberPagamentos() {
   const router = useRouter();
   const consultas = useQueryClient();
   const [chave, setChave] = useState("");
+  const [escolhido, setEscolhido] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [troca, setTroca] = useState<{ nova: string; atual: string } | null>(null);
   const [nomeDigitado, setNomeDigitado] = useState("");
@@ -85,11 +102,13 @@ export function ReceberPagamentos() {
     router.refresh();
   };
 
+  const provedor = escolhido ?? leitura.data?.conta?.provedor ?? "asaas";
+
   const conectar = useMutation({
     mutationFn: async (confirmacao: string | null) =>
       (
         await apiClient.post<{ data: Conectada }>("/api/v1/pagamentos/conta", {
-          provedor: "asaas",
+          provedor,
           chave: chave.trim(),
           ...(confirmacao ? { confirmacao } : {}),
         })
@@ -146,9 +165,12 @@ export function ReceberPagamentos() {
       </div>
     );
   }
-  const { conta, endereco_publico } = leitura.data;
+  const { conta, provedores, endereco_publico } = leitura.data;
+  const meio = MEIOS[provedor] ?? MEIOS.asaas!;
+  const nomeDoMeio = provedores.find((x) => x.id === provedor)?.nome ?? provedor;
+  const nomeDoConectado = conta?.nome_do_provedor ?? nomeDoMeio;
   const irParaAChave = () => {
-    const campo = document.getElementById("chave-do-asaas");
+    const campo = document.getElementById("chave-do-meio");
     campo?.scrollIntoView({ block: "center" });
     campo?.focus();
   };
@@ -163,7 +185,8 @@ export function ReceberPagamentos() {
     },
     ...(conta
       ? ([
-          {
+          // Só o Asaas deixa ler estes três: nos outros, "não consegui conferir" seria para sempre.
+          ...(conta.provedor === "asaas" ? ([{
             id: "aprovada",
             estado: p?.conta_aprovada ?? "nao_lido",
             titulo: t("Conta aprovada para receber"),
@@ -183,7 +206,7 @@ export function ReceberPagamentos() {
             titulo: t("Limite de cobranças do dia"),
             detalhe: p?.limite_diario === "falta" ? t("A conta atingiu o limite de hoje no Asaas. Amanhã volta sozinho.") : null,
             acao: "conferir",
-          },
+          }] satisfies Item[]) : []),
           {
             id: "endereco",
             estado: endereco_publico ? "ok" : "falta",
@@ -202,8 +225,8 @@ export function ReceberPagamentos() {
                     : p?.aviso === "ok"
                       ? t("Cadastrado. Nenhum aviso recebido ainda.")
                       : p?.aviso === "manual"
-                        ? t("Falta cadastrar o aviso no painel do Asaas. Se você já cadastrou, espere o primeiro pagamento: conferir de novo gera valores novos, e os antigos param de valer.")
-                        : t("O Asaas ainda não está avisando este sistema. Enquanto isso, os pagamentos aparecem com atraso."),
+                        ? t("Falta cadastrar o aviso no painel do {meio}. Se você já cadastrou, espere o primeiro pagamento: conferir de novo gera valores novos, e os antigos param de valer.").replace("{meio}", nomeDoConectado)
+                        : t("O {meio} ainda não está avisando este sistema. Enquanto isso, os pagamentos aparecem com atraso.").replace("{meio}", nomeDoConectado),
                   acao: "conferir",
                 } satisfies Item,
               ]
@@ -272,13 +295,13 @@ export function ReceberPagamentos() {
         )}
       </Card>
 
-      {manual && <PassoManualDoAviso passo={manual} />}
+      {manual && <PassoManualDoAviso passo={manual} nome={nomeDoConectado} instrucao={t((MEIOS[conta?.provedor ?? provedor] ?? meio).avisoManual)} />}
 
       {conta && <CobrancaPelaIa />}
 
       <Card className="space-y-4 p-4">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-base font-semibold">{conta ? t("Trocar a chave ou a conta") : t("Conectar o Asaas")}</h2>
+          <h2 className="text-base font-semibold">{conta ? t("Trocar a chave ou a conta") : t("Conectar o {meio}").replace("{meio}", nomeDoMeio)}</h2>
           {conta && <Badge variant={conta.modo === "producao" ? "success" : "warning"}>{conta.modo === "producao" ? t("Produção") : t("Teste")}</Badge>}
         </div>
         {conta && (
@@ -293,19 +316,35 @@ export function ReceberPagamentos() {
             if (chave.trim().length >= 10) conectar.mutate(null);
           }}
         >
+          <Field label={t("Meio de pagamento")}>
+            <select
+              id="meio-de-pagamento"
+              className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm"
+              value={provedor}
+              onChange={(e) => {
+                setEscolhido(e.target.value);
+                setChave("");
+                setErro(null);
+              }}
+            >
+              {provedores.map((x) => (
+                <option key={x.id} value={x.id}>{x.nome}</option>
+              ))}
+            </select>
+          </Field>
           <Field
-            label={t("Chave de API do Asaas")}
+            label={t(meio.rotulo)}
             error={troca ? undefined : (erro ?? undefined)}
-            description={t("No Asaas, abra Integrações › Chaves de API, crie uma chave e cole aqui. Ela fica guardada cifrada.")}
+            description={t(meio.ajuda)}
           >
-            <Input id="chave-do-asaas" type="password" autoComplete="off" spellCheck={false} maxLength={300} placeholder="$aact_…" value={chave} onChange={(e) => setChave(e.target.value)} />
+            <Input id="chave-do-meio" type="password" autoComplete="off" spellCheck={false} maxLength={300} placeholder={meio.exemplo} value={chave} onChange={(e) => setChave(e.target.value)} />
           </Field>
           <div className="flex flex-wrap gap-2">
             <Button type="submit" disabled={chave.trim().length < 10 || conectar.isPending}>
               {conectar.isPending ? t("Conferindo…") : conta ? t("Trocar") : t("Conectar")}
             </Button>
             <Button asChild variant="outline">
-              <a href={PAINEL_DO_ASAAS} target="_blank" rel="noopener noreferrer">{t("Abrir o Asaas")}</a>
+              <a href={meio.painel} target="_blank" rel="noopener noreferrer">{t("Abrir o {meio}").replace("{meio}", nomeDoMeio)}</a>
             </Button>
           </div>
         </form>
@@ -354,8 +393,8 @@ export function ReceberPagamentos() {
   );
 }
 
-/** Quando o Asaas não deixa cadastrar por API. O segredo aparece uma vez: quem o perder confere de novo e recebe outro. */
-function PassoManualDoAviso({ passo }: { passo: PassoManual }) {
+/** Quando o gateway não deixa cadastrar por API. O segredo aparece uma vez: quem o perder confere de novo e recebe outro. */
+function PassoManualDoAviso({ passo, nome, instrucao }: { passo: PassoManual; nome: string; instrucao: string }) {
   const t = useT();
   async function copiar(valor: string) {
     if (await copyToClipboard(valor)) toast.success(t("Copiado."));
@@ -363,13 +402,14 @@ function PassoManualDoAviso({ passo }: { passo: PassoManual }) {
   }
   const campos = [
     { rotulo: t("Endereço"), valor: passo.url },
-    { rotulo: t("Token de autenticação"), valor: passo.segredo },
+    ...(passo.usuario ? [{ rotulo: t("Usuário"), valor: passo.usuario }] : []),
+    { rotulo: passo.usuario ? t("Senha") : t("Token de autenticação"), valor: passo.segredo },
     { rotulo: t("Eventos"), valor: passo.eventos.join(", ") },
   ];
   return (
     <Card className="space-y-3 border-warning-fg p-4" data-testid="passo-manual">
-      <h2 className="text-base font-semibold">{t("Falta um passo no Asaas")}</h2>
-      <p className="text-sm">{t("O Asaas não deixou cadastrar o aviso sozinho. Lá, abra Integrações › Webhooks, crie um aviso e copie os três valores abaixo. Eles só aparecem agora.")}</p>
+      <h2 className="text-base font-semibold">{t("Falta um passo no {meio}").replace("{meio}", nome)}</h2>
+      <p className="text-sm">{instrucao}</p>
       {campos.map((c) => (
         <div key={c.rotulo} className="space-y-1">
           <p className="text-xs font-medium">{c.rotulo}</p>

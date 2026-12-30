@@ -43,7 +43,7 @@ export type ResultadoDaConexao =
   | { ok: false; motivo: "chave_invalida" | "sem_permissao" | "provedor_fora" };
 
 /** `manual`: o gateway recusou o cadastro por API; a tela mostra o passo à mão. */
-export type AvisoPreparado = { avisoId: string } | { manual: { url: string; eventos: string[] } };
+export type AvisoPreparado = { avisoId: string } | { manual: { url: string; eventos: string[]; /** Só onde o gateway autentica por usuário e senha. */ usuario?: string } };
 
 /** O que um aviso autêntico diz. É ponteiro para reler, nunca prova. */
 export interface PistaDoAviso {
@@ -92,6 +92,8 @@ export interface Pagador {
   nome: string;
   /** CPF/CNPJ. `null` quando não foi pedido (o cadastro pode já existir no gateway). */
   documento: string | null;
+  /** E.164, quando o contato tem. Há gateway que o exige no Pix. */
+  telefone?: string | null;
 }
 
 export interface PedidoDeCobranca {
