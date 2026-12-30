@@ -316,6 +316,27 @@ describe("ChaveDeConhecimento — o beco vira saída", () => {
     expect(screen.getByTestId("conhecimento-chave-input")).toBeInTheDocument();
   });
 
+  it("sem chave, aponta a Leitura direta, que dispensa esta chave (#7022)", () => {
+    render(
+      <ChaveDeConhecimento
+        estado={{ ...CHAVE_OK, pode_indexar: false, chave_em_uso: null }}
+        onChaveCadastrada={() => {}}
+      />,
+    );
+    const saida = screen.getByTestId("conhecimento-leitura-direta");
+    expect(saida).toHaveTextContent("Leitura direta");
+    expect(saida).toHaveTextContent("Como ele consulta esse material");
+    expect(screen.getByRole("link", { name: "IA › Agentes" })).toHaveAttribute(
+      "href",
+      "/app/ai/agents",
+    );
+  });
+
+  it("com chave, a saída da Leitura direta não aparece (#7022)", () => {
+    render(<ChaveDeConhecimento estado={CHAVE_OK} onChaveCadastrada={() => {}} />);
+    expect(screen.queryByTestId("conhecimento-leitura-direta")).toBeNull();
+  });
+
   it("com chave, diz QUAL está valendo", () => {
     render(<ChaveDeConhecimento estado={CHAVE_OK} onChaveCadastrada={() => {}} />);
     expect(screen.getByTestId("conhecimento-chave-ok")).toBeInTheDocument();

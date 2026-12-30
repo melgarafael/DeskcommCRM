@@ -10,6 +10,7 @@ Todo número sai com a régua: o que foi contado, com qual filtro e o que ficou 
 2. **Nomes das etapas.** `crm_list_stages` com `{"pipeline_id": "<pipelines[].id>"}` devolve `etapas[]` na ordem do quadro, com `id`, `name`, `is_won`, `is_lost` e `win_probability`.
 3. **Quantos negócios, por situação e por etapa.** `crm_count_leads` com `{"pipeline_id": "<pipelines[].id>", "por_etapa": true}` devolve `total`, `by_status` (com `open`, `won` e `lost`) e `por_etapa[]`, cada item com `stage_id` e `total`. Como ler:
    - É o histórico inteiro do funil, não um mês.
+   - `lost` inclui o negócio levado para outro funil, que não é perda: avise.
    - Sem `status`, `por_etapa` soma abertos e fechados. Para os abertos em cada etapa, chame de novo com `{"pipeline_id": "<pipelines[].id>", "status": "open", "por_etapa": true}`. Com `status` a resposta traz só `total` e `por_etapa`.
    - `por_etapa` inclui etapas arquivadas. Um `stage_id` que não está em `etapas[]` do passo 2 é etapa arquivada: mostre a linha como "etapa arquivada", não a apague.
    - Negócio de contato marcado como pessoal não entra na conta.
@@ -21,9 +22,9 @@ Todo número sai com a régua: o que foi contado, com qual filtro e o que ficou 
    - `recorrencia_nao_mensal` é recorrência que não entra em nenhuma das duas parcelas. As linhas dela trazem só `moeda`, `n`, `bruto_cents` e `ponderado_cents`, que são os da própria recorrência. Informe à parte.
    - `vencidos` são negócios com data prevista já passada. Eles já estão dentro de `meses` e de `totais`: não some de novo.
    - `sem_data` entra em `totais` e fica fora de `meses`.
-   - `sem_probabilidade` (negócio em etapa sem chance definida, ou em etapa arquivada) fica fora de `totais` e de `meses`. Informe à parte, como valor sem previsão, nunca como zero. Se quase tudo cai aqui, as etapas não têm chance de ganho preenchida: diga isso em vez de apresentar um ponderado pequeno.
+   - `sem_probabilidade` (negócio em etapa sem chance definida, ou em etapa arquivada) fica fora de `totais` e de `meses`. Informe à parte, como valor sem previsão, nunca como zero. Se quase tudo cai aqui, diga que as etapas estão sem chance de ganho, em vez de dar um ponderado pequeno.
    - `truncado: true` avisa que a leitura não chegou ao fim da carteira. Os valores são parciais: diga.
-   - A previsão não aplica o corte de contato pessoal do passo 3. O `n` somado pode passar do `open` da contagem. São réguas diferentes: não force a igualdade.
+   - A previsão não aplica o corte de contato pessoal do passo 3. O `n` somado pode passar do `open` da contagem. Não force a igualdade.
 5. **Negócios em risco.** `crm_list_at_risk_leads` com `{"limit": 200}`. Sem `limit` vêm 50; o máximo é 200. Devolve `items[]` com `id` (o do negócio), `title`, `contact_name`, `risk`, `hours_since_activity` e `pipeline_id`, mais `counts` e `total`. Como ler:
    - `risk` vale `critico`, `em_risco` ou `em_voo`. Os dois primeiros são negócio aberto parado além do prazo da própria etapa; `critico` é também o de contato com compromisso vencido sem desfecho, mesmo sem estar parado. `em_voo` é outro grupo: negócio parado que já tem retorno agendado, ou negócio cujo contato tem compromisso futuro na agenda, e esse entra mesmo sem estar parado. `total` soma os três. Para "quantos em risco", some só `counts.critico` e `counts.em_risco`.
    - Não há argumento de funil: `pipeline_id` é recusado (ou ignorado, se a instalação desligou a recusa). Para um funil só, filtre `items[]` pelo `pipeline_id`. `counts` e `total` são de todos os funis e contam antes do corte de `limit`: com `total` maior que o tamanho de `items[]`, o seu filtro por funil está incompleto. Diga.
@@ -41,19 +42,17 @@ Todo número sai com a régua: o que foi contado, com qual filtro e o que ficou 
 
 Diga "isto eu não consigo medir por aqui". Não estime.
 
-- **Conversão pela contagem do passo 3.** Uma etapa dividida pela anterior não é conversão: use o passo 7.
-- **Tempo médio por etapa.** Só há `stage_changed_at`, a entrada na etapa atual: dá para dizer há quanto tempo um negócio aberto está onde está. O tempo em etapas anteriores não está aqui, nem no passo 7.
+- **Taxa pela contagem do passo 3.** Não divida uma etapa pela anterior, nem `won` por `won` mais `lost`, que inclui as trocas de funil. Use `taxa_do_funil`, no passo 7, que vai até 90 dias; do histórico inteiro não há taxa.
+- **Tempo médio por etapa.** Só há `stage_changed_at`, a entrada na etapa atual: dá para dizer há quanto tempo um negócio aberto está onde está. O das etapas anteriores, não.
 - **Período nos passos 1 a 6.** `created_after`, `from` ou `periodo` não filtram: são recusados (ou ignorados, na mesma condição).
 - **Comparação entre meses, com precisão.** Mês fechado sai aproximado no passo 7: repita `regua.periodo_encerrado` e não o iguale ao mês corrente.
 - **Motivos de perda por período.** O passo 7 conta perdidos por origem, não por motivo. `lost_reason` só vem no passo 6, e contar à mão só vale lendo todas as páginas, até `has_more: false`. Não meça por amostra: diga que não dá.
-
-A taxa de ganho do histórico inteiro dá: `won` dividido por `won` mais `lost`, de `by_status`. Declare que é do histórico todo e sem os abertos.
 
 Para o resto, indique a tela Análise → Desempenho (atrito, funil e desempenho por atendente), sem afirmar que o número pedido está lá.
 
 ## Como relatar
 
-- Comece pelo nome do funil. Exemplo de forma: "Funil Vendas, histórico inteiro, sem contatos pessoais: 42 abertos, 18 ganhos, 31 perdidos." Os números são os que você leu, nunca os deste exemplo.
+- Comece pelo nome do funil. Exemplo de forma: "Funil Vendas, histórico inteiro, sem contatos pessoais: 42 abertos, 18 ganhos, 31 perdidos, contando os levados para outro funil." Use os números que você leu, nunca estes.
 - Etapas na ordem do quadro, pelo `name`, com o total de cada uma. Ids não vão para a pessoa.
 - Dinheiro em unidade inteira, com a moeda: 150000 centavos são 1.500,00.
 - Um parágrafo final com o que não foi medido e por quê.

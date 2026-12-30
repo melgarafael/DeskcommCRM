@@ -120,6 +120,11 @@ export interface ChannelSendInput {
    */
   materialId?: string;
   /**
+   * A cobrança que ESTA mensagem entrega (ADR-0009): vira o ponteiro no `metadata`
+   * da linha, de onde a conversa desenha o cartão. Só o servidor a preenche.
+   */
+  cobrancaId?: string;
+  /**
    * A mensagem que ESTA resposta CITA (#4880, ponto 2) — o NOSSO id
    * (`messages.id`), não o do provider.
    *
@@ -151,9 +156,10 @@ export type ChannelSendResult =
   /**
    * o canal registrou a mensagem como falha. `permanente` = recusa definitiva
    * deste conteúdo (4xx do provedor): o turno encerra sem retry. Ausente/false =
-   * transitória: o retry consome tentativa, como sempre.
+   * transitória: o retry consome tentativa, como sempre. `incerto` (sempre com
+   * `permanente`) = o canal não confirmou e a mensagem pode ter saído.
    */
-  | { kind: 'failed'; idempotencyKey: string; messageId: string | null; permanente?: boolean }
+  | { kind: 'failed'; idempotencyKey: string; messageId: string | null; permanente?: boolean; incerto?: true }
   /** transporte/tool indisponível (transiente) — o job re-tenta com a MESMA key */
   | { kind: 'unavailable'; reason: string };
 

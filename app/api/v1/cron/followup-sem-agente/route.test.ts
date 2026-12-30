@@ -160,6 +160,7 @@ describe("GET /api/v1/cron/followup-sem-agente", () => {
   it.each([
     ["stage_change", "entra numa etapa do funil"],
     ["case_opened", "atendimento é aberto"],
+    ["payment_link_sent", "cobrança é enviada"],
     ["appointment_no_show", "não compareceu"],
     ["inbound_after_silence", "volta a escrever"],
     ["lead_created", "negócio nasce"],

@@ -29,6 +29,8 @@ const SAFE_COLUMNS =
   "id, organization_id, provider, label, api_key_last4, base_url, validated_at, validation_error, models_available, is_active, created_by, created_at, updated_at";
 
 const createSchema = z.object({
+  organizacao_da_aba: z.uuid().optional(),
+  usuario_da_aba: z.uuid().optional(),
   // Derivado de `lib/ai/pontos/provedores.ts`, a lista única desde a migration
   // 0127. Enquanto era uma cópia à mão, o banco aceitava OpenRouter e ESTA rota
   // recusava com 422 — o operador via a tela de Provedores oferecer OpenRouter
@@ -96,6 +98,12 @@ export async function POST(req: NextRequest): Promise<Response> {
     });
   }
   const input = parsed.data;
+  if (
+    (input.organizacao_da_aba && input.organizacao_da_aba !== activeOrg.orgId) ||
+      (input.usuario_da_aba && input.usuario_da_aba !== authUser.id)
+  ) {
+    return fail("conflict", t("A conta ou empresa mudou. Reabra o primeiro acesso."), 409, { requestId });
+  }
   const provider = input.provider;
 
   // Barra final removida antes de gravar, como `lib/webhooks/url-publica.ts`

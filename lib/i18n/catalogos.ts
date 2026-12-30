@@ -26,6 +26,7 @@ const CARREGADORES: Partial<Record<Idioma, () => Promise<{ default: Catalogo }>>
   en: () => import("./traducoes/en.json"),
   fr: () => import("./traducoes/fr.json"),
   "pt-PT": () => import("./traducoes/pt-PT.json"),
+  uk: () => import("./traducoes/uk.json"),
 };
 
 const carregados: Partial<Record<Idioma, Catalogo>> = { ...CATALOGOS_EMBUTIDOS };

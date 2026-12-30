@@ -18,6 +18,8 @@ import { env } from "@/lib/env";
 export const CAMINHO_DO_CALLBACK_MCP = "/api/v1/mcp-oauth/callback";
 export const CAMINHO_DO_INICIO_MCP = "/api/v1/mcp-oauth/iniciar";
 
+export const STATE_VALIDO = /^[A-Za-z0-9_-]{43}$/;
+
 function base(): string {
   return (env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/+$/, "");
 }
@@ -28,4 +30,10 @@ export function urlDoCallbackMcp(servidorId: string): string {
 
 export function urlDeInicioMcp(state: string): string {
   return `${base()}${CAMINHO_DO_INICIO_MCP}/${encodeURIComponent(state)}`;
+}
+
+/** Reconhece o formato emitido aqui. Validade e uso único continuam a cargo da rota. */
+export function ehUrlDeInicioMcp(url: string): boolean {
+  const state = url.slice(url.lastIndexOf("/") + 1);
+  return STATE_VALIDO.test(state) && url === urlDeInicioMcp(state);
 }

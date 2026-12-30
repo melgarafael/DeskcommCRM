@@ -41,7 +41,7 @@
  * o dublê prova a ligação, e a spec `buffer-ssr-caixa-orfa` continua sendo a
  * que mede o streaming de fato.
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import type { Page } from "@playwright/test";
@@ -189,6 +189,36 @@ describe("o test da suíte usa o embrulho provado (issue #884)", () => {
       fonte.match(aMao)?.[0] ?? null,
       "embrulhe só por `embrulharANavegacao` (revelacao-nas-cargas.ts) — é ele que este teste prova",
     ).toBeNull();
+  });
+});
+
+/**
+ * A recarga que o PRÓPRIO APP dispara (a troca de idioma) não chama nenhum método
+ * embrulhado: a spec espera o `load` à mão, e ele chega antes da revelação. Foi o
+ * vermelho do run 51643256757 da `main`: o aviso em espanhol em dobro, uma cópia
+ * no `<main>` e a outra em `<div hidden id="S:0">`.
+ */
+describe("quem espera o load à mão espera também a revelação", () => {
+  const pasta = join(__dirname, "../e2e");
+  const specs = readdirSync(pasta)
+    .filter((nome) => nome.endsWith(".spec.ts"))
+    .map((nome) => ({ nome, fonte: readFileSync(join(pasta, nome), "utf8") }))
+    .filter(({ fonte }) => fonte.includes('waitForEvent("load")'));
+
+  it("a varredura acha specs — sem isto, a cerca passaria vazia", () => {
+    expect(specs.length).toBeGreaterThan(0);
+  });
+
+  it("cada espera do load é seguida de esperarARevelacao(page)", () => {
+    const faltando = specs.flatMap(({ nome, fonte }) =>
+      [...fonte.matchAll(/const (\w+) = page\.waitForEvent\("load"\);/g)]
+        .filter(
+          ([, espera]) =>
+            !new RegExp(`await ${espera};\\s*await esperarARevelacao\\(page\\);`).test(fonte),
+        )
+        .map(([, espera]) => `${nome}: ${espera}`),
+    );
+    expect(faltando).toEqual([]);
   });
 });
 

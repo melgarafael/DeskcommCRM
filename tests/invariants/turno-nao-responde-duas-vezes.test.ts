@@ -471,11 +471,13 @@ describe("resposta obsoleta — a porta: o handler real não envia o que ficou d
 
   /**
    * Modelo fake: na 1ª chamada a pergunta do cliente CHEGA (como no caso medido,
-   * durante os 10–40 s do modelo) e ele pede `send_message`; depois encerra.
+   * durante os 10–40 s do modelo) e ele pede `send_message`; depois encerra. Com
+   * `insiste`, ele ignora o erro e pede `send_message` em toda etapa do laço.
    */
-  function modeloQueDemora(resultados: unknown[]) {
+  let etapasDoLaco = 0;
+  function modeloQueDemora(resultados: unknown[], insiste: boolean) {
     let chamadas = 0;
-    return async (opts: { prompt?: unknown }) => {
+    return async (opts: { prompt?: unknown; tools?: unknown[] }) => {
       for (const msg of (opts.prompt ?? []) as Array<{ content?: unknown }>) {
         if (!Array.isArray(msg.content)) continue;
         for (const parte of msg.content as Array<Record<string, unknown>>) {
@@ -483,13 +485,18 @@ describe("resposta obsoleta — a porta: o handler real não envia o que ficou d
         }
       }
       chamadas += 1;
+      // O fechamento (checkpoint) vai sem ferramentas: só o laço conta.
+      const noLaco = (opts.tools ?? []).length > 0;
+      if (noLaco) etapasDoLaco += 1;
       if (chamadas === 1) {
         await inbound("Eu precisava comprar um pneu para a minha D01", new Date().toISOString());
+      }
+      if (chamadas === 1 || (insiste && noLaco)) {
         return {
           content: [
             {
               type: "tool-call" as const,
-              toolCallId: "c1",
+              toolCallId: `c${chamadas}`,
               toolName: "send_message",
               input: JSON.stringify({ body: "Tudo bem também! Como posso te ajudar?" }),
             },
@@ -513,8 +520,9 @@ describe("resposta obsoleta — a porta: o handler real não envia o que ficou d
     };
   }
 
-  async function rodar(tetoMs: number): Promise<unknown[]> {
+  async function rodar(tetoMs: number, insiste = false): Promise<unknown[]> {
     const resultados: unknown[] = [];
+    etapasDoLaco = 0;
     await inbound("Oi", haSegundos(20));
     const msg = await inbound("Tudo bem?", haSegundos(15));
     const { job } = await m.queue.enqueueJob(pool, ORG, {
@@ -551,7 +559,7 @@ describe("resposta obsoleta — a porta: o handler real não envia o que ficou d
         },
       },
       log: m.createLogger(),
-      registry: m.createFakeRegistry(modeloQueDemora(resultados) as never),
+      registry: m.createFakeRegistry(modeloQueDemora(resultados, insiste) as never),
       channel: () =>
         ({
           channel: "captura",
@@ -575,6 +583,13 @@ describe("resposta obsoleta — a porta: o handler real não envia o que ficou d
     const resultados = await rodar(120_000);
     expect(enviados).toBe(0);
     expect(JSON.stringify(resultados)).toContain("resposta_obsoleta");
+  });
+
+  it("o modelo que ignora o erro e insiste não prende o turno: o laço para na 2ª insistência", async () => {
+    await rodar(120_000, true);
+    expect(enviados).toBe(0);
+    // O envio descartado e duas insistências. Sem a parada, ia até o teto (12).
+    expect(etapasDoLaco, "cada etapa a mais atrasa a resposta à mensagem nova").toBe(3);
   });
 
   it("controle: com a régua desligada, a mesma cena envia (é o defeito de antes)", async () => {

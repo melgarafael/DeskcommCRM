@@ -1099,12 +1099,24 @@ segunda requisição simultânea colidir no índice único em vez de executar de
 2. Sem linha viva: **reserva** (`insert` com `status_code`/`response_body` nulos). Quem leva
    `23505` relê: linha viva é classificada como no passo 1; linha vencida é retomada por
    `update` otimista (`id` + `expires_at` lido como bilhete) — quem perde a retomada recebe
-   `idempotency_in_progress`.
+   `idempotency_in_progress`. Outro erro na reserva não impede o efeito, salvo para quem
+   passa `exigeReserva` (a agenda): esse não executa.
 3. Executa o efeito. Se ele **lança**, a reserva vence na hora e o erro propaga: a
-   retentativa com a mesma chave executa em vez de receber "em curso".
-4. Grava o **recibo** na mesma linha (filtrada por `request_hash`), `expires_at` = 24h.
-   Falha ao gravar o recibo não vira erro: o efeito já aconteceu, e erro faria o cliente
-   retentar e duplicar.
+   retentativa com a mesma chave executa em vez de receber "em curso". No Protocolo DeskLabs, a
+   **recusa** que prova que nada foi feito é gravada junto (`status_code` >= 400) e vale 24h
+   depois de vencer. A linha nasce vencida para a 1.179.0, que devolveria uma viva como sucesso.
+4. Grava o **recibo** na mesma linha, `expires_at` = 24h, só se a linha ainda tem o
+   `expires_at` que esta tentativa reservou: a que passou da janela não escreve por cima da
+   que assumiu a chave. Falha ao gravar o recibo não vira erro: o efeito já aconteceu, e erro
+   faria o cliente retentar e duplicar.
+
+Marcar e alterar compromisso na agenda do CRM não têm o intervalo entre os passos 3 e 4: com
+chave, `fn_agenda_com_recibo` grava o compromisso e o recibo na mesma transação, conferindo a
+reserva. Quem a perdeu não grava nada e recebe a resposta da tentativa que a assumiu. Agenda em
+sistema externo (Amigo) segue os quatro passos, com o diário de operações dela.
+
+A tabela é do servidor: só `service_role` tem privilégio nela, e a rota põe a organização no
+filtro de toda consulta.
 
 `request_hash` é `bytea`: gravado como o literal `\x<hex>` e normalizado na leitura
 (`\x…` do PostgREST, `Buffer` do driver `pg`).
@@ -1452,7 +1464,9 @@ A porta vigente é Administração → Gerenciar organizações. Ela aparece par
 
 Se o responsável é diferente do ator criador, `issueInvite` emite o convite somente depois do commit. O resultado sempre mostra link copiável e validade, além do estado real da tentativa de e-mail. Sem `RESEND_API_KEY`, ou se o envio falhar, a organização permanece criada e a pessoa administradora entrega o link manualmente; não há mensagem de entrega fictícia.
 
-O token assina convite, organização, papel, emissor, instante e `interface_settings`. O aceite é serializado por `fn_accept_team_invite`: cria ou reativa o vínculo e aplica a interface assinada; replay de vínculo já ativo devolve `changed=false` antes de alterar papel ou preferência. Um vínculo revogado exige convite emitido depois da revogação. Após o aceite, a organização convidada se torna ativa no cookie.
+O token assina convite, organização, papel, emissor, instante e `interface_settings`. O aceite é serializado por `fn_accept_team_invite`: cria ou reativa o vínculo e aplica a interface assinada; replay de vínculo já ativo devolve `changed=false` antes de alterar papel ou preferência. Um vínculo revogado exige convite emitido depois da revogação. A empresa precisa estar ativa; a única exceção é o convite de `admin` na empresa suspensa por cobrança que ainda espera o primeiro pagamento, porque é o dono quem paga (o CRM segue bloqueado até lá). Após o aceite, a organização convidada se torna ativa no cookie.
+
+A criação também grava o convite do dono em `team_invites`, com o `invite_id` do link, o e-mail e as áreas escolhidas. Enquanto o vínculo do criador é provisório (`provisional_until_handover`), o admin da plataforma com escopo `full` reenvia esse convite pela página da empresa em `/admin` (`POST /api/v1/admin/tenants/[id]/owner-invite`, corpo `{ email }`). O papel é sempre `admin` e a empresa não muda de situação. Trocar o e-mail revoga os outros convites de `admin` em aberto. Empresa criada antes dessa linha existir tem o link da criação invalidado pelo `invite_id` do recibo idempotente, e o reenvio sai com a interface completa, porque as áreas escolhidas não ficaram registradas. Depois que o dono assume, a rota responde 409 `state_conflict`; o reenvio é auditado em `tenant.owner_invite_resent`.
 
 Criação, convite e troca de organização não prometem seed de pipeline, OAuth ou conexão WhatsApp. Esses fluxos mantêm seus próprios contratos. A interface de troca valida membership aceita e não revogada, organização ativa e MFA em dívida, audita origem/destino e usa navegação de documento completo para estabelecer a nova fronteira de cache.
 

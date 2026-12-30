@@ -100,6 +100,8 @@ describe("PainelDeVendas — cartões e período", () => {
     expect(texto("cartao-vendas")).toContain("34");
     expect(texto("cartao-valor")).toMatch(/R\$.55\.701,20/);
     expect(texto("cartao-ticket")).toMatch(/R\$.1\.638,27/);
+    expect(texto("cartao-conversao")).toContain("Taxa de fechamento");
+    expect(texto("cartao-conversao")).not.toContain("Conversão");
     expect(texto("cartao-conversao")).toContain("16%");
     expect(texto("cartao-conversao")).toContain("30 ganhos");
     expect(texto("cartao-conversao")).toContain("158 perdidos");

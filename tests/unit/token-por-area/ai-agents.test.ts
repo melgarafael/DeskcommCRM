@@ -7,7 +7,7 @@
  *   GET  ai/agents/assignable                    agent    receita A
  *   POST ai/agents/[id]/duplicate                admin    receita A
  *   POST ai/agents/[id]/pause                    admin    receita A
- *   GET  ai/agents/[id]/proposals                agent    receita A
+ *   GET  ai/agents/[id]/proposals                manager  receita A
  *   POST ai/agents/[id]/proposals/[pid]/apply    admin    receita A
  *   POST ai/agents/[id]/reconcile                admin    receita A
  *   GET  ai/agents/[id]/runs                     manager  receita A
@@ -142,6 +142,11 @@ const SEM_ORGANIZACAO = [
   // model_id + preços). Não é filha de organização nenhuma — baseline.sql:1180.
   // A reconciliação lê dele o modelo escolhido, e é a única consulta sem o filtro.
   "ai_models",
+  // `platform_config`: chave/valor da INSTALAÇÃO, sem `organization_id`. Publicar e testar uma versão
+  // leem dela a lista de modelos que o plano inclui (`COBRANCA_MODELOS_DE_IA`,
+  // `lib/ai/modelos-do-plano/regra.ts`), uma decisão do dono da instalação, igual para toda empresa.
+  // A leitura não traz dado de organização nenhuma; o resto do caminho segue filtrado pela do token.
+  "platform_config",
 ] as const;
 
 // ─── Tipos do teste ──────────────────────────────────────────────────────────
@@ -404,7 +409,7 @@ const CASOS: Caso[] = [
         propostaDe(B, B.proposta, "playbook_bullet"),
       ],
     },
-    papel: "agent",
+    papel: "manager",
     escopo: "config:read",
     papelDoToken: "admin",
     resource: "flywheel_proposals",

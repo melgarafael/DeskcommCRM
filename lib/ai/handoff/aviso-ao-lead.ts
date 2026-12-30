@@ -81,6 +81,7 @@ import {
 } from "@/lib/ai/agents/agente-da-conversa";
 import { logger } from "@/lib/logger";
 import { adiarAteAJanelaAbrir } from "@/lib/automation/janela-do-canal";
+import { mensagemIncerta } from "@/lib/channels/falha-de-envio";
 import { windowRemainingMs } from "@/lib/agent-engine/guardrails/messaging-window";
 
 /** Ator do envio — é o automático falando, não uma pessoa. */
@@ -182,7 +183,7 @@ export async function avisarLeadDoCrm(
     // sem aviso nenhum.
     const { data: falas, error: erroDasFalas } = await admin
       .from("messages")
-      .select("metadata, created_at, status")
+      .select("metadata, created_at, status, error_code")
       .eq("organization_id", input.organizationId)
       .eq("conversation_id", input.conversationId)
       .eq("direction", "outbound")
@@ -200,6 +201,7 @@ export async function avisarLeadDoCrm(
       metadata: Record<string, unknown> | null;
       created_at: string;
       status: string | null;
+      error_code?: string | null;
     }[];
     const iaJaFalou = linhas.some((m) => m.metadata?.aviso_de_escalacao !== true);
     if (!iaJaFalou && input.origem !== "mcp_externo") {
@@ -214,7 +216,8 @@ export async function avisarLeadDoCrm(
     const avisosRecentes = linhas.filter(
       (m) =>
         m.metadata?.aviso_de_escalacao === true &&
-        m.status !== "failed" &&
+        // `failed` sem confirmação PODE ter chegado: conta, para não repetir.
+        (m.status !== "failed" || mensagemIncerta(m)) &&
         new Date(m.created_at).getTime() > corte,
     );
     // O desfecho de quem é barrado diz a verdade sobre o aviso que JÁ existe —

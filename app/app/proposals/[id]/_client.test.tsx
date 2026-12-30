@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
+import { FRASES_DE_FALHA } from "@/lib/channels/frases-de-falha";
 
 import { ProposalEditorClient } from "./_client";
 
@@ -10,7 +11,13 @@ const get = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api/client", () => ({ apiClient: { get, post: vi.fn(), patch: vi.fn() } }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (chave: string) => chave }));
 vi.mock("@/components/feedback/ApiErrorToast", () => ({ showApiError: vi.fn() }));
-vi.mock("./_components/AssistantPanel", () => ({ AssistantPanel: () => null }));
+vi.mock("./_components/AssistantPanel", () => ({
+  AssistantPanel: ({ onAplicado }: { onAplicado: (r: { revision: number; total_cents: number }) => void }) => (
+    <button type="button" onClick={() => onAplicado({ revision: 2, total_cents: 1000 })}>
+      Apply assistant changes
+    </button>
+  ),
+}));
 
 const PROPOSTA_BASE = {
   id: "p1",
@@ -40,6 +47,13 @@ describe("ProposalEditorClient — desfecho do envio (D3)", () => {
     responderProposta({ data: { ...PROPOSTA_BASE, status: "rascunho", ultima_falha_envio: "canal desconectado" } });
     render(<ProposalEditorClient id="p1" podeEditar={true} />);
     await waitFor(() => expect(screen.getByText(/canal desconectado/i)).toBeInTheDocument());
+  });
+
+  it("envio sem confirmação: diz que pode ter chegado, e não que falhou", async () => {
+    responderProposta({ data: { ...PROPOSTA_BASE, status: "rascunho", ultima_falha_envio: FRASES_DE_FALHA.envio_incerto } });
+    render(<ProposalEditorClient id="p1" podeEditar={true} />);
+    await waitFor(() => expect(screen.getByText(/pode ter chegado ao cliente/i)).toBeInTheDocument());
+    expect(screen.queryByText(/o último envio falhou/i)).not.toBeInTheDocument();
   });
 
   it("nao mostra aviso de falha quando rascunho nunca falhou", async () => {
@@ -196,6 +210,64 @@ describe("ProposalEditorClient — C1: enviar exige modelo confirmado", () => {
 });
 
 describe("ProposalEditorClient — C2: ver como o cliente recebe", () => {
+  it("keeps preview available after loading changes saved by the assistant", async () => {
+    const draft = { ...PROPOSTA_BASE, status: "rascunho", template_slug: "site_institucional" };
+    responderProposta({ data: draft });
+    render(<ProposalEditorClient id="p1" podeEditar />);
+    const apply = await screen.findByRole("button", { name: "Apply assistant changes" });
+
+    responderProposta({ data: { ...draft, condicoes: "Pagamento em 15 dias", revision: 2 } });
+    fireEvent.click(apply);
+
+    expect(await screen.findByDisplayValue("Pagamento em 15 dias")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ver como o cliente recebe" })).toBeEnabled();
+  });
+
+  it("waits for a successful save before previewing edited terms", async () => {
+    responderProposta({
+      data: { ...PROPOSTA_BASE, status: "rascunho", template_slug: "site_institucional" },
+    });
+    const pending = Promise.withResolvers<void>();
+    const patch = vi
+      .mocked(apiClient.patch)
+      .mockRejectedValueOnce(new Error("Save failed"))
+      .mockImplementationOnce(async () => {
+        await pending.promise;
+        return { data: { id: "p1", revision: 2, total_cents: 1000 } } as never;
+      });
+    const previewRequest = vi.fn(async () => new Response(null, { status: 422 }));
+    vi.stubGlobal("fetch", previewRequest);
+    try {
+      render(<ProposalEditorClient id="p1" podeEditar />);
+      const preview = await screen.findByRole("button", { name: "Ver como o cliente recebe" });
+      expect(preview).toBeEnabled();
+
+      fireEvent.change(screen.getByPlaceholderText("Ex: Prazo de 30 dias, 50% adiantado"), {
+        target: { value: "Pagamento em 15 dias" },
+      });
+      expect(preview).toBeDisabled();
+      expect(preview).toHaveAccessibleDescription("Salve as alterações para atualizar a prévia.");
+      fireEvent.click(preview);
+      expect(previewRequest).not.toHaveBeenCalled();
+      expect(patch).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+      await screen.findByRole("alert");
+      expect(preview).toBeDisabled();
+
+      fireEvent.click(await screen.findByRole("button", { name: "Salvar" }));
+      expect(preview).toBeDisabled();
+      pending.resolve();
+      await waitFor(() => expect(preview).toBeEnabled());
+      fireEvent.click(preview);
+      expect(previewRequest).toHaveBeenCalledWith("/api/v1/proposals/p1/previa", { credentials: "same-origin" });
+      await screen.findByRole("alert");
+    } finally {
+      vi.unstubAllGlobals();
+      patch.mockReset();
+    }
+  });
+
   it("o botão existe em qualquer status (é leitura: não precisa de rascunho)", async () => {
     for (const status of ["rascunho", "enviada", "aceita"]) {
       responderProposta({ data: { ...PROPOSTA_BASE, status, ultima_falha_envio: null, template_slug: "site_institucional" } });
@@ -351,6 +423,7 @@ describe("ProposalEditorClient — o que realmente sai no PATCH", () => {
     await screen.findByRole("button", { name: "Salvar" });
     expect(screen.getByDisplayValue("Website")).toBeInTheDocument();
     expect(screen.getByDisplayValue("Hosting")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ver como o cliente recebe" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Enviar ao cliente" }));
     await waitFor(() => expect(post).toHaveBeenCalledOnce());
     expect(patch).toHaveBeenCalledTimes(2);

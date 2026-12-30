@@ -29,7 +29,7 @@ export default async function Page() {
       <div>
         <h1 className="text-xl font-semibold">{t("Vendas")}</h1>
         <p className="text-sm text-text-muted">
-          {t("Quanto você vendeu, quantas vendas, o ticket médio e a conversão — os negócios ganhos no funil.")}
+          {t("Quanto você vendeu, quantas vendas, o ticket médio e a taxa de fechamento — os negócios ganhos no funil.")}
         </p>
       </div>
       <PainelDeVendas periodoInicial={periodoDoAtalho("mes", new Date(), tz)} tz={tz} />

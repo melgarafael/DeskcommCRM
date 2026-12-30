@@ -42,6 +42,8 @@ import { identificarConteudoBloqueado } from './conteudo-bloqueado';
 import {
   LlmBudgetExceededError,
   LlmEnderecoExigeChaveDaEmpresaError,
+  LlmTetoDoAtendimentoError,
+  LlmModeloForaDoPlanoError,
   limitarMensagemDoProvedor,
   normalizarErroDoProvedor,
   redigirSegredoDoProvedor,
@@ -50,7 +52,9 @@ import {
 import type { Logger } from '../../obs/logger';
 import { ehPontoDoAssistente } from '@/lib/assistente-gerencial/pontos';
 import { carregarBinding, decidirParaOSeam, marcarEconomicoQueFalhou } from './binding-do-ponto';
-import type { DecisaoDeBinding } from '@/lib/ai/pontos/resolver';
+import type { DecisaoDeBinding, OrigemDaEscolha } from '@/lib/ai/pontos/resolver';
+import type { OrigemDaTranscricao } from '@/lib/messaging/media/escada-de-transcricao';
+import { avisarModeloForaDoPlano, modeloDoPlanoNaExecucao, RECUSA_DO_MODELO_FORA_DO_PLANO_A_PARTIR_DE } from '@/lib/ai/modelos-do-plano/regra';
 import {
   resolveOrgLlmConfig,
   temChaveDeReserva,
@@ -109,7 +113,7 @@ export type { ModelMessage, ToolSet } from 'ai';
 export type { LlmEdgeConfig } from './credentials';
 export { llmEdgeConfigFromEnv, LlmNotConfiguredError } from './credentials';
 
-export { LlmBudgetExceededError, LlmEnderecoExigeChaveDaEmpresaError } from './erro-do-provedor';
+export { LlmBudgetExceededError, LlmEnderecoExigeChaveDaEmpresaError, LlmModeloForaDoPlanoError } from './erro-do-provedor';
 
 /**
  * A ASSINATURA FALHOU E NÃO HÁ PARA ONDE CAIR (#3371) — a conversa vai para uma
@@ -355,6 +359,17 @@ export interface RunModelCallInput {
    * (`agent/parada-apos-envio.ts`) lê o resultado e o argumento de cada envio.
    */
   pararQuando?: StopCondition<ToolSet>;
+  /**
+   * O custo máximo do ATENDIMENTO, em centavos de dólar: o que o job (ou a
+   * prévia) já gravou em `llm_calls` mais o que esta chamada vai gastando. É
+   * conferido antes de sair byte e depois de cada etapa do laço. Modelo sem
+   * preço conhecido não conta — sem número não há o que comparar.
+   *
+   * Ao parar, `jaRespondeu` decide o desfecho: `true` devolve o resultado com
+   * `cortadaPeloTeto`; `false` lança `LlmTetoDoAtendimentoError`, e a escolta do
+   * turno passa a conversa para uma pessoa.
+   */
+  tetoDeCusto?: { centavos: number; jaRespondeu: StopCondition<ToolSet> };
   /** Teto por chamada auxiliar; nunca aumenta o limite configurado pela organização. */
   maxOutputTokens?: number;
   /**
@@ -388,6 +403,12 @@ export interface RunModelCallInput {
    * Override de provider/credencial vindo da versão PUBLICADA do agente (Fase
    * 2B) — resolvido no seam, nunca no call site. Sem ele, config da org.
    */
+  /**
+   * O `model` acima é um knob de AMBIENTE (decisão de quem opera a instalação). Só quem leu o knob
+   * marca; a ausência de `llmOverride` não diz nada, e um modelo escolhido pela empresa sem ela (o
+   * do roteador) seria rotulado de ambiente e isento da régua do plano.
+   */
+  modeloDoAmbiente?: true;
   llmOverride?: import('./credentials').LlmResolveOverride;
   /**
    * Só o fechamento do turno: repete no modelo do agente depois de duas recusas
@@ -535,9 +556,22 @@ export interface EntradaDoGate {
   purpose: string;
   provider: string;
   model: string;
-  origem: string;
+  /**
+   * De quem foi a ESCOLHA do modelo. União fechada: uma origem nova reprova no `tsc` até alguém
+   * decidir se ela é do produto (isenta da régua do plano) ou da empresa (cobrada). `padrao` e
+   * `binding` são as do worker de mídia (visão).
+   */
+  origem: OrigemDaEscolha | OrigemDaTranscricao | 'padrao';
   input: RastroDaChamada;
   log?: Logger;
+  /** O relógio, injetável pelo prazo do modelo fora do plano. */
+  agora?: Date;
+  /**
+   * A chamada pediu uma chave da EMPRESA (versão, binding ou override com credencial) e esta config
+   * foi a carregada para esse pedido. Com `origemDaChave` da instalação, quer dizer que a escolhida
+   * não serve: a régua do plano recusa sem prazo.
+   */
+  credencialPedida?: boolean;
 }
 
 /**
@@ -556,6 +590,9 @@ export async function aplicarOrcamento(d: EntradaDoGate): Promise<void> {
   if (d.chave === 'off') {
     return;
   }
+
+  // (2a) O MODELO DO PLANO: com a chave da instalação, só o que o plano inclui.
+  await cobrarModeloDoPlano(d);
 
   // (2) O TETO DO PLANO, antes do orçamento da org: o `modo 'off'` dela não
   // desliga o que o dono da instalação vende. Só a chave da instalação consulta
@@ -669,6 +706,69 @@ export async function aplicarOrcamento(d: EntradaDoGate): Promise<void> {
     tetoCents,
     inicio,
   });
+}
+
+/**
+ * A RÉGUA DO PLANO NA HORA DE RESPONDER. A escrita (publicar, testar, salvar em Provedores) já
+ * conferia o modelo; aqui confere o que de fato vai sair, com a chave que de fato foi CARREGADA,
+ * depois de toda queda (chave escolhida que não serve, reserva, assinatura).
+ *
+ * Roda antes do teto do plano e só com a chave da instalação e a cobrança ligada (sem ela, nem uma
+ * consulta a mais). O interruptor de emergência (`chave === 'off'`) desliga junto, como o teto
+ * (decisão D-9). Exportada para o desvio do econômico, que troca o modelo sem passar pelo gate.
+ *
+ * `avisar`: a chamada SEGUE e a Central ganha o aviso com a data. `recusar`: aviso, linha em
+ * `llm_calls` e `LlmModeloForaDoPlanoError`, antes de qualquer byte. Leitura falha: SEGUE, com a
+ * causa no log.
+ */
+export async function cobrarModeloDoPlano(d: EntradaDoGate): Promise<void> {
+  if (d.chave === 'off' || d.origemDaChave !== 'chave_da_instalacao' || !(await cobrancaLigadaComMemo(d.db))) return;
+  const comum = { organization_id: d.organizationId, purpose: d.purpose, provider: d.provider, model: d.model };
+  const v = await modeloDoPlanoNaExecucao(createAdminClient(), {
+    orgId: d.organizationId,
+    provider: d.provider,
+    model: d.model,
+    origem: d.origem,
+    agora: d.agora ?? new Date(),
+    ...(d.credencialPedida === true ? { credencialPedida: true } : {}),
+  });
+  if (v.acao === 'seguir') {
+    if (v.indisponivel) {
+      d.log?.warn('llm: modelos do plano não puderam ser lidos — a chamada SEGUE sem a régua', { ...comum, causa: v.indisponivel });
+    }
+    return;
+  }
+  await avisarModeloForaDoPlano(createAdminClient(), {
+    orgId: d.organizationId,
+    purpose: d.purpose,
+    provider: d.provider,
+    modelo: v.modelo,
+    degrau: v.acao,
+    ...(d.log ? { log: d.log } : {}),
+  });
+  if (v.acao === 'avisar') {
+    // A chamada vai acontecer: a linha dela é a normal, logo abaixo, não uma de falha.
+    d.log?.warn('llm: modelo fora do plano com a chave da instalação — a chamada SEGUE até o prazo', {
+      ...comum,
+      origem_da_escolha: d.origem,
+      recusa_a_partir_de: RECUSA_DO_MODELO_FORA_DO_PLANO_A_PARTIR_DE,
+    });
+    return;
+  }
+  const erro = new LlmModeloForaDoPlanoError();
+  await registrarFalha(d.db, {
+    input: d.input,
+    purpose: d.purpose,
+    provider: d.provider,
+    model: d.model,
+    origem: d.origem,
+    latencyMs: 0,
+    erro,
+  }).catch(() => {
+    // Gravar a recusa não pode impedir a recusa.
+  });
+  d.log?.warn('llm: chamada recusada — modelo fora do plano com a chave da instalação', { ...comum, origem_da_escolha: d.origem });
+  throw erro;
 }
 
 /**
@@ -967,6 +1067,36 @@ function acumularUsoDoPasso(uso: UsoDosPassosDaTentativa, passo: PassoDaTentativ
   });
 }
 
+/**
+ * Quanto este atendimento já gastou, somado do que ele gravou em `llm_calls`:
+ * classificadores, compactação e tentativas anteriores do mesmo job entram, sem
+ * contador em memória para se perder numa retomada.
+ *
+ * Falha de leitura não para o atendimento — a mesma régua do orçamento mensal —
+ * e vai para o log.
+ */
+export async function gastoDoAtendimento(
+  db: pg.Pool,
+  input: Pick<RunModelCallInput, 'tenantId' | 'jobId' | 'previewRunId'>,
+  log?: Logger,
+): Promise<number> {
+  const [coluna, id] = input.jobId ? ['job_id', input.jobId] : ['preview_run_id', input.previewRunId];
+  if (!id) return 0;
+  try {
+    const { rows } = await db.query<{ gasto: string | number | null }>(
+      `select sum(cost_cents) as gasto from llm_calls where organization_id = $1 and ${coluna} = $2`,
+      [input.tenantId, id],
+    );
+    return Number(rows[0]?.gasto ?? 0);
+  } catch (err) {
+    log?.warn('llm: gasto do atendimento não pôde ser lido — a chamada SEGUE', {
+      organization_id: input.tenantId,
+      ...normalizarErro(err),
+    });
+    return 0;
+  }
+}
+
 export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunModelCallInput, deps: RunModelCallDeps = {}) {
   // O knob do raciocínio da DeepSeek entra pela fábrica: `deepseekThinking` só é
   // lido pela fábrica `deepseek`, então os outros provedores não têm como mudar.
@@ -997,6 +1127,7 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
     purpose,
     ...(bindingLido !== undefined ? { bindingLido } : {}),
     modeloDoCallSite: input.model,
+    ...(input.modeloDoAmbiente ? { modeloDoAmbiente: true as const } : {}),
     overrideDoAgente:
       input.llmOverride === undefined
         ? null
@@ -1032,6 +1163,11 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
       })
     : padrao;
 
+  // A credencial que esta config foi carregada para atender. Só a config principal a carrega: as
+  // reservas resolvem sem credencial (`credentialId: null`), e são outros objetos.
+  const configPedida = config;
+  const credencialPedida =
+    (precisaOutraCredencial ? decisao.credentialId : (credencialInicial?.credentialId ?? null)) !== null;
   const modeloDecidido = decisao.modelId;
   if (modeloDecidido === null || modeloDecidido === undefined) {
     throw new Error(
@@ -1128,8 +1264,7 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
   // inclusive a reserva que a assinatura pode acionar mais abaixo (mesma
   // organização, mesmo purpose, mesmo teto: recusar na assinatura e deixar a
   // reserva passar seria o mesmo furo de antes, com outro nome).
-  const gateDeOrcamento = async (cfgUsada: OrgLlmConfig): Promise<void> =>
-    aplicarOrcamento({
+  const entradaDoGate = (cfgUsada: OrgLlmConfig): EntradaDoGate => ({
       db,
       organizationId: input.tenantId,
       orcamentoDaConfig: cfgUsada.orcamento,
@@ -1145,11 +1280,36 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
       purpose,
       provider: cfgUsada.provider,
       model,
-      origem: decisao.origem,
+      // A origem CORRENTE: depois da troca para a reserva, é a da reserva que fala.
+      origem,
       input,
       ...(deps.log ? { log: deps.log } : {}),
+      ...(deps.agora ? { agora: deps.agora } : {}),
+      ...(credencialPedida && cfgUsada === configPedida ? { credencialPedida: true } : {}),
     });
+  const gateDeOrcamento = (cfgUsada: OrgLlmConfig): Promise<void> => aplicarOrcamento(entradaDoGate(cfgUsada));
   await gateDeOrcamento(config);
+
+  const teto = input.tetoDeCusto;
+  const corte: { gastoCents: number; jaRespondeu: boolean | null } = { gastoCents: 0, jaRespondeu: null };
+  if (teto !== undefined) {
+    corte.gastoCents = await gastoDoAtendimento(db, input, deps.log);
+    if (corte.gastoCents >= teto.centavos) {
+      const erro = new LlmTetoDoAtendimentoError(corte.gastoCents, teto.centavos);
+      await registrarFalha(db, {
+        input,
+        purpose,
+        provider: config.provider,
+        model,
+        origem,
+        latencyMs: 0,
+        erro,
+      }).catch(() => {
+        // Gravar a recusa não pode impedir a recusa.
+      });
+      throw erro;
+    }
+  }
 
   // Disciplina de cache: o prefixo estável org-wide (system do playbook + tools
   // em ordem determinística) ganha os breakpoints AQUI, no seam — call sites
@@ -1320,6 +1480,18 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
       ? (cfgUsada.baseUrl ?? undefined)
       : (decisao.baseUrl ?? cfgUsada.baseUrl ?? undefined);
     baseUrlDaChamadaEfetiva = baseUrlDaChamada;
+    const pararNoTeto: StopCondition<ToolSet> = async (estado) => {
+      if (teto === undefined) return false;
+      // O laço já ia parar aqui: não houve corte, e o desfecho é o de sempre.
+      if (input.maxSteps !== undefined && estado.steps.length >= input.maxSteps) return false;
+      if (await input.pararQuando?.(estado)) return false;
+      const { costCents: destaChamada } = await usoRegistravel(cfgUsada, model, baseUrlDaChamada);
+      const gasto = (await gastoDoAtendimento(db, input, deps.log)) + (destaChamada ?? 0);
+      if (gasto < teto.centavos) return false;
+      corte.gastoCents = gasto;
+      corte.jaRespondeu = await teto.jaRespondeu(estado);
+      return true;
+    };
     const opcoesBase = {
       // O 4º argumento só é lido pela fábrica `openrouter`, com o knob ligado. A
       // sessão é um hash — nenhum id de organização sai no corpo — e leva o
@@ -1346,9 +1518,11 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
       stopWhen:
         input.maxSteps === undefined
           ? undefined
-          : input.pararQuando === undefined
-            ? stepCountIs(input.maxSteps)
-            : [stepCountIs(input.maxSteps), input.pararQuando],
+          : [
+              stepCountIs(input.maxSteps),
+              ...(input.pararQuando === undefined ? [] : [input.pararQuando]),
+              ...(teto === undefined ? [] : [pararNoTeto]),
+            ],
       ...cacheDaCauda(cfgUsada.provider, input.maxSteps),
     };
 
@@ -2053,6 +2227,9 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
     });
     model = reservaDoModelo.modelId;
     origem = reservaDoModelo.origem;
+    // O único desvio de modelo que não volta ao gate: o orçamento já foi decidido para esta
+    // chamada, mas o modelo mudou, e a régua do plano é sobre o modelo.
+    await cobrarModeloDoPlano(entradaDoGate(config));
     startedAt = Date.now();
     try {
       result = await chamarCom(config, fabricaAtual);
@@ -2213,8 +2390,22 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
     });
   }
 
+  // Depois da linha em `llm_calls`: o que foi gasto fica registrado mesmo quando
+  // o atendimento termina aqui.
+  if (teto !== undefined && corte.jaRespondeu !== null) {
+    deps.log?.warn('llm: custo máximo por atendimento atingido — laço interrompido', {
+      organization_id: input.tenantId,
+      purpose,
+      gasto_cents: corte.gastoCents,
+      teto_cents: teto.centavos,
+      cliente_ja_respondido: corte.jaRespondeu,
+    });
+    if (!corte.jaRespondeu) throw new LlmTetoDoAtendimentoError(corte.gastoCents, teto.centavos);
+  }
+
   return {
     result,
+    ...(corte.jaRespondeu === true ? { cortadaPeloTeto: true as const } : {}),
     callId: rows[0]?.id ?? null,
     provider: config.provider,
     model,

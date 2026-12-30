@@ -26,6 +26,7 @@ import { MARCADOR_NAO_LIDA } from '@/lib/messaging/media/derivable';
 
 // A régua mora num módulo folha para a tela usar a mesma conta (ver o cabeçalho de lá).
 import { countPayloadTokens } from '@/lib/ai/estimativa-de-tokens';
+import { semLinkNemCodigo } from '@/lib/messaging/ponteiro-da-cobranca';
 import { corpoComACitacao, semACitacao } from '../../agent/citacao-da-bolha';
 // #4880 (ponto 2) — o rótulo curto que o modelo devolve em `send_message.citando`.
 import { refDaMensagem } from '../../agent/citacao-do-envio';
@@ -629,7 +630,10 @@ export interface CorpoDaMensagemRow {
   media_derived_text: string | null;
   /** Ausente = recebida (a linha do job só lê inbound). Decide o aviso de imagem não vista. */
   direction?: string;
-  /** Só a reação o lê (`metadata.reaction.emoji`); quem não seleciona a coluna recebe o marcador genérico. */
+  /**
+   * A reação o lê (`metadata.reaction.emoji`; sem a coluna, o marcador genérico) e a
+   * cobrança também: sem ele, o link de pagamento chega cru ao modelo.
+   */
   metadata?: unknown;
 }
 
@@ -667,6 +671,7 @@ export function corpoDaMensagem(m: CorpoDaMensagemRow, verImagens = true): strin
   }
   const hasMedia = Boolean(m.media_storage_path || m.media_url);
   const enviada = m.direction === 'outbound';
+  const texto = m.body === null ? null : semLinkNemCodigo(m.body, m.metadata);
   // O marcador de leitura falha diz "o cliente enviou": na mídia que NÓS
   // enviamos ele vira o `[tipo]` de sempre (#5585).
   const derived = enviada && m.media_derived_text === MARCADOR_NAO_LIDA ? null : m.media_derived_text;
@@ -675,7 +680,7 @@ export function corpoDaMensagem(m: CorpoDaMensagemRow, verImagens = true): strin
   // "não consigo ver mídia" mesmo tendo o conteúdo. Sem derivado, marcador [tipo].
   // A mídia que enviamos leva a moldura de saída: a do cliente atribuía a ele a
   // fala do atendente.
-  if (!derived) return m.body ?? (hasMedia ? `[${m.type}]` : '');
+  if (!derived) return texto ?? (hasMedia ? `[${m.type}]` : '');
   return enviada ? frameMidiaEnviada(m.type, m.body, derived) : frameMediaBody(m.type, m.body, derived);
 }
 
@@ -727,7 +732,7 @@ export async function resolverCitacoes(
   let porId: Map<string, string>;
   try {
     const { rows } = await db.query<CorpoDaMensagemRow & { id: string }>(
-      `select id, direction, type, body, media_url, media_storage_path, media_mime, media_derived_text
+      `select id, direction, type, body, media_url, media_storage_path, media_mime, media_derived_text, metadata
        from messages
        where organization_id = $1 and conversation_id = $2 and id = any($3::uuid[])`,
       [tenantId, conversationId, ids],

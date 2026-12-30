@@ -12,11 +12,15 @@ import type { Actor } from "@/lib/api/handlers/types";
 import type { Role } from "@/lib/auth/types";
 import type { createAdminClient } from "@/lib/supabase/admin";
 
+import type { ContextoDoProtocolo } from "./protocolo/contexto";
+
 export interface McpContext {
   /** Somente o runtime in-process fornece o job original, nunca o cliente MCP. */
   meetingBooking?: MeetingBookingContext;
   /** Chave `Idempotency-Key` da requisição MCP externa, quando enviada. */
   idempotencyKey?: string;
+  /** Contexto do Protocolo DeskLabs já validado (`_meta` da chamada externa). Ausente = cliente comum. */
+  protocolo?: ContextoDoProtocolo;
   /** Job estável do runtime in-process; nunca vem dos argumentos da tool. */
   sourceJobId?: string;
   /**
@@ -41,6 +45,12 @@ export interface McpContext {
   contatoDoTurno?: string;
   /** Conversa resolvida pelo runtime, para encaminhamentos acionados pelas ferramentas. */
   conversaDoTurno?: string;
+  /**
+   * Quem leva ao cliente as mensagens de uma cobrança, pela cadeia de travas do
+   * turno (ADR-0009). Só o turno que responde ao cliente o põe aqui: sem ele, as
+   * capacidades `apenasNoTurno` não são montadas. `false` = a primeira não saiu.
+   */
+  entregarCobranca?: (cobrancaId: string, mensagens: readonly string[]) => Promise<boolean>;
   /** Ferramentas da versão publicada do agente, postas pelo runtime (módulo `amigo`). */
   amigoAgentToolIds?: readonly string[];
   organizationId: string;

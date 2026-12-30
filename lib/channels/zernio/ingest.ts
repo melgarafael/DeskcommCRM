@@ -187,6 +187,11 @@ export async function ingestZernioInbound(
       direction: msg.direction,
       texto: msg.text,
       externalId: msg.externalId,
+      // Resposta citando o aviso de caso (#5257): o id citado casa com a entrega.
+      citacao:
+        msg.direction === "inbound" && msg.quotedExternalId
+          ? { idsDoAviso: [msg.quotedExternalId] }
+          : null,
     })
   ) {
     return { status: "ignored", reason: "numero_interno_de_aviso" };
@@ -267,6 +272,8 @@ export async function ingestZernioInbound(
         .update({ phone_number: telefone })
         .eq("id", existente.contact_id)
         .is("phone_number", null)
+        // A ficha anonimizada não volta a ter número (migration 9847).
+        .eq("is_anonymized", false)
         .select("id");
       if (((afetadas as { id: string }[] | null) ?? []).length > 0) {
         await emitirTelefoneGanho(admin, {
@@ -811,6 +818,8 @@ async function upsertContact(
       .update({ phone_number: telefone })
       .eq("id", contactId)
       .is("phone_number", null)
+      // A ficha anonimizada não volta a ter número (migration 9847).
+      .eq("is_anonymized", false)
       .select("id");
     if (((afetadas as { id: string }[] | null) ?? []).length > 0) {
       await emitirTelefoneGanho(admin, {
@@ -868,6 +877,50 @@ async function upsertConversation(
   return conversationId;
 }
 
+/**
+ * Acha a linha da mensagem que o cliente CITOU, presa à MESMA conversa (#7266).
+ *
+ * O filtro de conversa é obrigatório: a bolha mostra o TEXTO da citada, e apontar
+ * para fora exibiria outro atendimento. O de organização vai explícito porque
+ * service role não passa pela RLS. A régua é a de `resolverMensagemCitada`
+ * (`lib/waha/ingest.ts`); a busca por sufixo de lá não é precisa aqui, porque o
+ * id citado e o `external_id` vêm no mesmo formato.
+ *
+ * Nunca lança: a citação é um detalhe da mensagem, e perder a mensagem por causa
+ * dela seria pior que gravá-la solta.
+ */
+async function resolverMensagemCitada(
+  admin: SupabaseClient,
+  input: { organizationId: string; conversationId: string; msg: ZernioInboundMessage },
+): Promise<string | null> {
+  const { msg } = input;
+  // Só a entrada: não há medição de que o evento de saída traga a citação.
+  if (msg.direction !== "inbound" || !msg.quotedExternalId) return null;
+  const avisar = (detail: string) =>
+    logger.warn("zernio.ingest: não consegui ler a mensagem citada", {
+      organization_id: input.organizationId,
+      conversation_id: input.conversationId,
+      detail,
+    });
+  try {
+    const { data, error } = await admin
+      .from("messages")
+      .select("id")
+      .eq("organization_id", input.organizationId)
+      .eq("conversation_id", input.conversationId)
+      .eq("external_id", msg.quotedExternalId)
+      .maybeSingle();
+    if (error) {
+      avisar(error.message);
+      return null;
+    }
+    return (data as { id: string } | null)?.id ?? null;
+  } catch (e) {
+    avisar(e instanceof Error ? e.message : String(e));
+    return null;
+  }
+}
+
 async function insertMessage(
   admin: SupabaseClient,
   input: {
@@ -889,6 +942,7 @@ async function insertMessage(
   // Só na entrada: eco de saída não vem de clique de ninguém.
   const anuncio =
     msg.direction === "inbound" ? metadataDoAnuncio(extrairAtribuicaoMeta(msg.referral)) : {};
+  const citadaId = await resolverMensagemCitada(admin, input);
 
   const { data, error } = await admin
     .from("messages")
@@ -898,6 +952,7 @@ async function insertMessage(
       contact_id: input.contactId,
       channel_session_id: input.channelSessionId,
       external_id: msg.externalId,
+      ...(citadaId ? { reply_to_message_id: citadaId } : {}),
       // ─── Por que a SAÍDA também entra ──────────────────────────────────
       //
       // A primeira versão descartava tudo que era `outgoing`, para não duplicar
@@ -924,7 +979,16 @@ async function insertMessage(
       // duplicada na tela.
       sent_via: eco ? "automation" : "external_device",
       status: msg.direction === "outbound" ? (msg.status ?? "sent") : "delivered",
-      type: eco ? "template" : temAnexo ? tipoDoAnexo(primeiro?.type) : msg.location ? "location" : "text",
+      // Anexo sem link leva o tipo de arquivo: como `text` sem corpo, a tela o esconderia (#7364).
+      type: eco
+        ? "template"
+        : temAnexo
+          ? tipoDoAnexo(primeiro?.type)
+          : msg.location
+            ? "location"
+            : msg.anexoSemLink
+              ? tipoDoAnexo(msg.anexoSemLink.type)
+              : "text",
       // O pino vira link do mapa no corpo: é o que o agente lê e o que a
       // prévia da conversa mostra. As coordenadas ficam no metadata para a tela.
       //
@@ -949,7 +1013,9 @@ async function insertMessage(
           ? { provider_attachments: msg.attachments }
           : msg.location
             ? { location: msg.location }
-            : {}),
+            : msg.anexoSemLink
+              ? { media_status: "sem_link" }
+              : {}),
         ...anuncio,
         ...(eco ? metadataDoEco(eco) : {}),
         ...(msg.direction === "inbound" ? ancoraCtwaDaMensagem(extrairAtribuicaoMeta(msg.referral)) : {}),
@@ -1027,7 +1093,8 @@ async function ehEcoDeEnvioInstitucional(
   if (error || !Array.isArray(data)) return false;
 
   const textoDoEco = (msg.text ?? "").trim();
-  const temMidiaOuPino = msg.attachments.length > 0 || msg.location != null;
+  const temMidiaOuPino =
+    msg.attachments.length > 0 || msg.anexoSemLink !== undefined || msg.location != null;
 
   for (const linha of data) {
     const l = linha as {

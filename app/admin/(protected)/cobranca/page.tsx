@@ -1,8 +1,10 @@
 import { notFound } from "next/navigation";
 
+import { ModelosDosPlanos } from "@/components/admin/cobranca/ModelosDeIa";
+import { catalogoDaInstalacao, modelosLiberados } from "@/lib/ai/modelos-do-plano/regra";
 import { requirePlatformAdmin } from "@/lib/auth/requirePlatformAdmin";
 import { toleranciaDias } from "@/lib/cobranca/configuracao";
-import { relatorioDasIndicacoes } from "@/lib/cobranca/indicacao";
+import { diaNoFuso, listarRepasses, relatorioDasIndicacoes } from "@/lib/cobranca/indicacao";
 import { lerPercentualDeIndicacao } from "@/lib/cobranca/percentual-de-comissao";
 import { lerVisaoGeral, montarChecklist } from "@/lib/cobranca/visao-geral";
 import { env } from "@/lib/env";
@@ -17,6 +19,7 @@ import { lerClientesDaPagina } from "./_clientes-da-pagina";
 import { ClientesDaCobranca, type ClienteDaTela } from "./_clientes-da-cobranca";
 import { ABAS_DA_COBRANCA, type AbaDaCobranca } from "./_abas-lista";
 import { ConexaoDaCobranca } from "./_conexao";
+import { emailConfigurado } from "@/lib/email/roteador";
 import { IndicacoesDaCobranca } from "./_indicacoes";
 import { PlanosDaInstalacao, type PlanoDaTela } from "./_planos";
 import { ReguaDaCobranca } from "./_regua";
@@ -55,7 +58,7 @@ export default async function CobrancaPage({
   // O percentual da instalação vira `bps` nas duas leituras (#6442). A leitura
   // do percentual começa junto com as outras; o relatório espera por ela.
   const leituraDoPercentual = lerPercentualDeIndicacao();
-  const [planos, clientes, visao, tolerancia, indicacoes] = await Promise.all([
+  const [planos, clientes, visao, tolerancia, indicacoes, repasses, liberados, modelos] = await Promise.all([
     admin.from("cobranca_planos").select(COLUNAS_DO_PLANO).order("nome"),
     lerClientesDaPagina(admin, paginaPedida, tamanho),
     lerVisaoGeral(admin),
@@ -63,6 +66,9 @@ export default async function CobrancaPage({
     leituraDoPercentual.then((percentual) =>
       relatorioDasIndicacoes(admin, { bps: percentual.bps }),
     ),
+    listarRepasses(admin),
+    modelosLiberados(),
+    catalogoDaInstalacao(admin),
   ]);
   const percentualDeComissao = (await leituraDoPercentual).percentual;
   if (planos.error || clientes.error) {
@@ -77,6 +83,7 @@ export default async function CobrancaPage({
   const pagantes = (clientes.data ?? []) as unknown as ClienteDaTela[];
   const totalDeClientes = clientes.count ?? pagantes.length;
   const agora = new Date();
+  const hoje = diaNoFuso(agora);
 
   const clientesDaTela = (
     <ClientesDaCobranca
@@ -87,6 +94,7 @@ export default async function CobrancaPage({
       nomeDoPlano={nomeDoPlano}
       idioma={idioma}
       agora={agora}
+      emailDisponivel={await emailConfigurado().catch(() => false)}
     />
   );
 
@@ -105,11 +113,19 @@ export default async function CobrancaPage({
           "visao-geral": <VisaoGeral dados={visao} checklist={montarChecklist(visao)} idioma={idioma} agora={agora} />,
           conexao: <ConexaoDaCobranca provedor={visao.provedor} modo={visao.modo} last4={visao.chaveLast4} urlDoWebhook={visao.urlDoWebhook} />,
           regua: <ReguaDaCobranca tolerancia={tolerancia} />,
-          planos: <PlanosDaInstalacao planos={lista} />,
+          planos: (
+            <div className="space-y-4">
+              <PlanosDaInstalacao planos={lista} />
+              <ModelosDosPlanos modelos={modelos} atuais={liberados} />
+            </div>
+          ),
           clientes: clientesDaTela,
           indicacoes: (
             <IndicacoesDaCobranca
               indicacoes={indicacoes}
+              repasses={repasses}
+              hoje={hoje}
+              competenciaAtual={hoje.slice(0, 7)}
               base={env.NEXT_PUBLIC_APP_URL ?? ""}
               idioma={idioma}
               percentualDeComissao={percentualDeComissao}

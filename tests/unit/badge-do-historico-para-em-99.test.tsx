@@ -19,6 +19,9 @@ import type { ActiveOrg } from "@/lib/auth/types";
 
 const countsRef: { current: Record<string, unknown> | undefined } = { current: undefined };
 
+vi.mock("@/hooks/inbox/useMinhasNaoLidas", () => ({
+  useMinhasNaoLidas: () => ({ data: 0 }),
+}));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
   useAuth: () => ({ activeOrg: countsRef.current?.org ?? null }),
 }));

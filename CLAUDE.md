@@ -107,7 +107,7 @@ DeskcommCRM é um sistema operacional de vendas open source com agentes de IA na
 - Anti-banimento: throttle 1 msg/1.2s + jitter ≤800ms; campanha 1 msg/5s; janela de disparo 7h-22h (knob por canal)
 - STOP detection: uma regra só, em `lib/opt-out/deteccao.ts`, usada pela ingestão e pelo runtime. O Jev nunca bloqueia
 - Mídia: Storage primeiro, URL ao WAHA. Multi-device: assinar `message.any`. Grupos: só os ligados em Conexões › Grupos
-- Cron `recover-stuck-messages`: `sending` >5min vira `failed` + aviso na Central; **não toca `queued`** e não reenvia (envio em dobro é pior que não-envio)
+- Cron `recover-stuck-messages`: `sending` >5min vira `failed` + aviso na Central; não reenvia (envio em dobro é pior que não-envio). `queued` com motivo gravado (`queued_reason`, `adiado_sem_envio`) tem dono e **não é tocada**; sem motivo há mais de 10min é envio que caiu no meio e ninguém repete: confirma com o canal ou vira `envio_incerto` + aviso
 - Detalhe, motivos e medições: [`docs/doctrine/waha.md`](docs/doctrine/waha.md)
 
 ### Marca própria (white-label)

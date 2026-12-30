@@ -640,6 +640,11 @@ export function criarDubleDoHandler(
                 capturas.filtros.messages!.push({ coluna, valor: `gt:${String(valor)}` });
                 return cadeia;
               },
+              gte: (coluna: string, valor: unknown) => {
+                filtros.push((r) => String(r[coluna] ?? "") >= String(valor));
+                capturas.filtros.messages!.push({ coluna, valor: `gte:${String(valor)}` });
+                return cadeia;
+              },
               order: () => cadeia,
               limit: () => cadeia,
               // A leitura em lote casa os filtros como o PostgREST faria. Era

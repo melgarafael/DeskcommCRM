@@ -75,6 +75,7 @@ const COMO_DISPARA: Record<string, string> = {
   appointment_no_show: "quando alguém confirma que o contato não compareceu",
   inbound_after_silence: "quando o contato volta a escrever depois de um tempo sem falar",
   lead_created: "quando um negócio nasce",
+  payment_link_sent: "quando uma cobrança é enviada",
 };
 
 interface PonteiroDesarmado {

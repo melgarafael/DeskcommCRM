@@ -6,7 +6,7 @@
  * A lista é fechada, e `calendar_appointments` fica fora dela: o cálculo de horário livre precisa
  * enxergar todo horário ocupado. Só GET e HEAD são recortados; escrita e RPC seguem intactas.
  *
- * `contato_pessoal` é campo calculado do PostgREST (migrations 9765 e 9798). Tabela nova aqui
+ * `contato_pessoal` é campo calculado do PostgREST (migrations 9765, 9798 e 9804). Tabela nova aqui
  * precisa da função dela no banco.
  */
 export const COLUNA_DA_MARCA_POR_TABELA: ReadonlyMap<string, "is_personal" | "contato_pessoal"> = new Map([
@@ -19,6 +19,7 @@ export const COLUNA_DA_MARCA_POR_TABELA: ReadonlyMap<string, "is_personal" | "co
   ["followup_enrollments", "contato_pessoal"],
   ["cron_jobs", "contato_pessoal"],
   ["crm_lead_activities", "contato_pessoal"],
+  ["people", "contato_pessoal"],
 ]);
 
 const TABELA_DO_ENDERECO = /^[^?#]*\/rest\/v1\/([^/?#]+)(?=[?#]|$)/;

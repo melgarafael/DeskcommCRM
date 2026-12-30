@@ -113,6 +113,13 @@ describe("MessageBubble — mídia que chegou sem o arquivo (#6156)", () => {
     },
   );
 
+  // #7364: a rede social mandou o anexo sem link. "Veja no WhatsApp" seria falso.
+  it("sem_link (Instagram/Facebook) mostra o aviso genérico, sem falar em WhatsApp", () => {
+    render(<MessageBubble message={msg({ type: "document", metadata: { media_status: "sem_link" } })} />);
+    expect(screen.getByText("Mídia indisponível")).toBeInTheDocument();
+    expect(screen.queryByText(/WhatsApp/)).not.toBeInTheDocument();
+  });
+
   // (b) CONTROLE: com arquivo, o aviso não existe e a mídia é que aparece.
   it.each(TIPOS_DE_ARQUIVO)(
     "CONTROLE: %s COM media_url mostra a mídia e não o aviso",

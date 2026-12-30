@@ -46,6 +46,9 @@ test("o código aparece; expirar o QR sem parear libera a vaga e permite retomar
 
   const sessao = `pc-${randomUUID().slice(0, 8)}`;
   let estado = "STOPPED";
+  let existe = false;
+  /** Quantas credenciais pela metade foram descartadas antes de subir de novo. */
+  let descartes = 0;
   const pedidosDeCodigo: { caminho: string; corpo: string }[] = [];
   const upstream = createServer((req, res) => {
     const url = req.url ?? "";
@@ -61,9 +64,18 @@ test("o código aparece; expirar o QR sem parear libera a vaga e permite retomar
       if (metodo === "GET" && url === daSessao) {
         return json(200, { name: sessao, status: estado, engine: { engine: "NOWEB" }, config: {}, me: null });
       }
-      if (metodo === "POST" && url === "/api/sessions") return json(201, { name: sessao });
+      if (metodo === "POST" && url === "/api/sessions") {
+        // Como o WAHA: criar de novo uma sessão que já existe é 422, não 201.
+        if (existe) return json(422, { statusCode: 422, error: "Unprocessable Entity", message: `Session '${sessao}' already exists. Use PUT to update it.` });
+        existe = true;
+        return json(201, { name: sessao });
+      }
       if (metodo === "POST" && url === `${daSessao}/stop`) {
         estado = "STOPPED";
+        return json(201, { name: sessao });
+      }
+      if (metodo === "POST" && url === `${daSessao}/logout`) {
+        descartes += 1;
         return json(201, { name: sessao });
       }
       if (metodo === "POST" && url === `${daSessao}/start`) {
@@ -174,6 +186,15 @@ test("o código aparece; expirar o QR sem parear libera a vaga e permite retomar
       )
       .toBe(1);
 
+    // Ir ao WhatsApp digitar o código fecha a página no celular. Ao voltar, o MESMO código
+    // continua ali: pedir outro anularia o que está sendo digitado.
+    await page.goto("/app/connections");
+    await page.getByRole("button", { name: "Mostrar o QR" }).first().click();
+    await expect(dialogo.getByLabel("Código de pareamento")).toHaveText("ABCD-1234", { timeout: 30_000 });
+    await expect(dialogo.getByLabel("Telefone com código do país e DDD")).toHaveValue("+55 (11) 99999-1234");
+    expect(pedidosDeCodigo).toHaveLength(1);
+    await page.screenshot({ path: `${EVIDENCIA}/voltou-do-whatsapp-mesmo-codigo.png`, fullPage: true });
+
     // Ninguém leu o código nem o QR. O evento entra pela rota real, não por
     // UPDATE da spec; arquivamento, contador e reativação passam pelo baseline.
     await dialogo.getByRole("button", { name: "QR Code", exact: true }).click();
@@ -200,6 +221,12 @@ test("o código aparece; expirar o QR sem parear libera a vaga e permite retomar
       .eq("organization_id", org).is("archived_at", null);
     expect(ativos.error).toBeNull();
     expect(ativos.count).toBe(0);
+    // O diálogo ainda aberto diz que VENCEU e oferece outro: antes dizia que o número
+    // tinha sido desvinculado, a quem nunca tinha conectado nenhum.
+    await expect(dialogo.getByTestId("codigo-vencido")).toBeVisible({ timeout: 15_000 });
+    await expect(dialogo.getByRole("button", { name: "Gerar outro código" })).toBeEnabled();
+    await expect(dialogo.getByText(/desvinculado/)).toHaveCount(0);
+    await page.screenshot({ path: `${EVIDENCIA}/codigo-vencido-oferece-outro.png`, fullPage: true });
     const reaberto = await page.request.get("/api/v1/onboarding/whatsapp/session");
     expect(reaberto.status()).toBe(200);
     expect((await reaberto.json()).data.status).toBe("NOT_STARTED");
@@ -219,6 +246,8 @@ test("o código aparece; expirar o QR sem parear libera a vaga e permite retomar
     expect(retomar.status(), await retomar.text()).toBe(200);
     expect((await retomar.json()).data.channel_session_id).toBe(canal);
     expect(await lerCanal()).toMatchObject({ id: canal, archived_at: null, status: "SCAN_QR_CODE" });
+    // O código vencido deixou uma credencial pela metade: sem descartá-la, todo start falharia.
+    expect(descartes).toBeGreaterThan(0);
     const listaAposRetomar = page.waitForResponse(r => new URL(r.url()).pathname === "/api/v1/channel-sessions" && r.request().method() === "GET");
     await page.reload();
     expect((await listaAposRetomar).status()).toBe(200);

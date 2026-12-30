@@ -72,6 +72,15 @@ export interface ContactSnapshot {
   /** Primeiro atendimento marcado. Sobrevive à anonimização: é registro de operação. */
   first_service_at: string | null;
   /**
+   * Se a ficha fica só com a equipe, e se havia autorização para o atendimento
+   * por IA (quando e por quê: `retomada_manual`, `campanha:<id>`…). São fatos do titular,
+   * e a anonimização os reescreve (migration 9847): ela deixa `force_human`
+   * verdadeiro e a autorização nula, então quem pede acesso antes recebe o que havia.
+   */
+  force_human: boolean;
+  ai_authorized_at: string | null;
+  ai_authorized_reason: string | null;
+  /**
    * Os telefones EXTRAS da ficha (Spec 31, B1), com o `lid` do WhatsApp de cada
    * número. Ausente quando a ficha não tem extra: o `data.json` dela sai como saía
    * antes (a chave só aparece quando há o que entregar).
@@ -470,6 +479,25 @@ export interface VendaRegistradaRow {
   data: string;
   tags: string[];
   observacao: string | null;
+  created_at: string;
+}
+
+/**
+ * Cobrança feita ao titular na conversa (migration 9837). A anonimização apaga
+ * descrição, link e código; valor, situação e datas ficam.
+ */
+export interface PagamentoRow {
+  id: string;
+  valor_cents: number;
+  valor_pago_cents: number | null;
+  moeda: string;
+  status: string;
+  descricao: string | null;
+  vence_em: string | null;
+  link_url: string | null;
+  pix_copia_e_cola: string | null;
+  enviado_em: string | null;
+  pago_em: string | null;
   created_at: string;
 }
 
@@ -929,6 +957,25 @@ export interface ExportPayload {
   hotelaria_reservas?: HotelariaReservaRow[];
   /** Módulo `hotelaria`: a amostra do PMS em captura, só quando o titular aparece nela. */
   hotelaria_amostras?: HotelariaAmostraRow[];
+  /** Módulo `trabalhadores` (migration 9842): quando um trabalhador de IA leu uma conversa do titular. */
+  trabalhadores_leituras?: { conversation_id: string; lida_em: string; inteira: boolean }[];
+  /** Módulo `trabalhadores`: texto PARA a equipe. Coletado, e fora do arquivo do titular (`SECOES_DA_EQUIPE`). */
+  trabalhadores_achados?: {
+    id: string;
+    categoria: string;
+    titulo: string;
+    explicacao: string;
+    redigido_em: string | null;
+    created_at: string;
+  }[];
+  trabalhadores_correcoes?: {
+    id: string;
+    achado_id: string;
+    confere: boolean;
+    texto: string | null;
+    redigida_em: string | null;
+    created_at: string;
+  }[];
   lead_field_proposals: LeadFieldProposalRow[];
   orders: OrderRow[];
   activities: ActivityRow[];
@@ -963,6 +1010,8 @@ export interface ExportPayload {
   scheduled_messages?: ScheduledMessageRow[];
   /** Presente só quando há linha, como `scheduled_messages`. */
   vendas_registradas?: VendaRegistradaRow[];
+  /** Presente só quando há linha, como `scheduled_messages`. */
+  pagamentos?: PagamentoRow[];
   webhook_captures: CaptureRow[];
   audit_log_extract: AuditRow[];
   meeting_deliveries: MeetingDeliveryRow[];
@@ -1430,7 +1479,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     const { data, error } = await admin
       .from("contacts")
       .select(
-        "id, name, display_name, address_book_name, zip_code, street, number, complement, district, city, state, email, phone_number, wa_lid, cpf_encrypted, birthdate, is_blocked, is_anonymized, consent, tags, source, source_metadata, custom_fields, created_at, last_activity_at, first_service_at",
+        "id, name, display_name, address_book_name, zip_code, street, number, complement, district, city, state, email, phone_number, wa_lid, cpf_encrypted, birthdate, is_blocked, is_anonymized, consent, tags, source, source_metadata, custom_fields, created_at, last_activity_at, first_service_at, force_human, ai_authorized_at, ai_authorized_reason",
       )
       .eq("organization_id", organizationId)
       .eq("id", contactId)
@@ -1505,6 +1554,9 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
         created_at: data.created_at,
         last_activity_at: data.last_activity_at ?? null,
         first_service_at: data.first_service_at ?? null,
+        force_human: Boolean(data.force_human),
+        ai_authorized_at: data.ai_authorized_at ?? null,
+        ai_authorized_reason: data.ai_authorized_reason ?? null,
         custom_fields: customFields,
         campos_legiveis: legiveis.campos,
         cpf_informado_na_conversa: legiveis.cpfInformado,
@@ -2348,6 +2400,29 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     }
   }
 
+  // Cobranças feitas ao titular — contact_id direto em pagamento_recebimentos (9837).
+  let pagamentos: PagamentoRow[] = [];
+  if (contactId) {
+    const { data, error } = await admin
+      .from("pagamento_recebimentos")
+      .select(
+        "id, valor_cents, valor_pago_cents, moeda, status, descricao, vence_em, link_url, pix_copia_e_cola, enviado_em, pago_em, created_at",
+      )
+      .eq("organization_id", organizationId)
+      .eq("contact_id", contactId)
+      .order("created_at", { ascending: false })
+      .limit(500);
+    if (error) {
+      logger.warn("[lgpd-export-worker] pagamentos load failed", {
+        request_id: requestId,
+        error: error.message,
+      });
+    } else if (data) {
+      conferirTeto("pagamentos", data, 500);
+      pagamentos = data;
+    }
+  }
+
   // Chamadas de voz — `contact_id` direto em `voice_calls` (migration 0232).
   //
   // O que existe aqui é o REGISTRO da ligação, nunca o áudio: gravação está
@@ -2750,10 +2825,15 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
   const avisos_de_caso: AvisoDeCasoEntregaRow[] = [];
   const conversation_drafts: NonNullable<ExportPayload["conversation_drafts"]> = [];
   const conversation_notes: NonNullable<ExportPayload["conversation_notes"]> = [];
+  let trabalhadores: Pick<
+    ExportPayload,
+    "trabalhadores_leituras" | "trabalhadores_achados" | "trabalhadores_correcoes"
+  > = {};
   if (contactId) {
     const pageSize = 500;
     const refBatchSize = 100; // Mantém o filtro IN abaixo dos limites de URL dos proxies.
     const conversationIds: string[] = [];
+    let conversasIncompletas = false;
     for (let offset = 0; ; offset += pageSize) {
       const { data, error } = await admin
         .from("conversations")
@@ -2767,6 +2847,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
           request_id: requestId,
           error: error.message,
         });
+        conversasIncompletas = true;
         break;
       }
       for (const conversa of data ?? []) conversationIds.push(conversa.id);
@@ -2928,6 +3009,51 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
         if (!data || data.length < pageSize) break;
       }
     }
+    // Módulo `trabalhadores` (migration 9842), pelo mesmo caminho de hotelaria: o
+    // REGISTRO diz se o módulo existe; ausente, nada muda. Suspenso também exporta.
+    // Tudo chega ao titular pela conversa, com os ids já paginados acima.
+    const { data: moduloTrabalhadores, error: erroModuloTrabalhadores } = await admin
+      .from("modulos_instalados")
+      .select("modulo")
+      .eq("modulo", "trabalhadores")
+      .maybeSingle();
+    if (erroModuloTrabalhadores) throw new Error("trabalhadores_export_module_read_failed");
+    if (moduloTrabalhadores) {
+      // ADR-0002 D8: seção de módulo ilegível nunca sai como completa.
+      if (conversasIncompletas) throw new Error("trabalhadores_export_load_failed");
+      // O catálogo gerado não inclui tabelas provisionadas sob demanda.
+      const banco = admin as unknown as SupabaseClient;
+      const lerPorIds = async <T>(
+        ids: string[],
+        pagina: (lote: string[], de: number, ate: number) => PromiseLike<{ data: T[] | null; error: unknown }>,
+      ): Promise<T[]> => {
+        const linhas: T[] = [];
+        for (let batch = 0; batch < ids.length; batch += refBatchSize) {
+          for (let offset = 0; ; offset += pageSize) {
+            const { data, error } = await pagina(ids.slice(batch, batch + refBatchSize), offset, offset + pageSize - 1);
+            if (error) throw new Error("trabalhadores_export_load_failed");
+            linhas.push(...(data ?? []));
+            if (!data || data.length < pageSize) break;
+          }
+        }
+        return linhas;
+      };
+      const provas = await lerPorIds<{ achado_id: string }>(conversationIds, (lote, de, ate) =>
+        banco.from("trabalhadores_provas").select("achado_id")
+          .eq("organization_id", organizationId).in("conversation_id", lote).order("id").range(de, ate));
+      const achadoIds = [...new Set(provas.map((p) => p.achado_id))];
+      trabalhadores = {
+        trabalhadores_leituras: await lerPorIds(conversationIds, (lote, de, ate) =>
+          banco.from("trabalhadores_leituras").select("conversation_id, lida_em, inteira")
+            .eq("organization_id", organizationId).in("conversation_id", lote).order("id").range(de, ate)),
+        trabalhadores_achados: await lerPorIds(achadoIds, (lote, de, ate) =>
+          banco.from("trabalhadores_achados").select("id, categoria, titulo, explicacao, redigido_em, created_at")
+            .eq("organization_id", organizationId).in("id", lote).order("id").range(de, ate)),
+        trabalhadores_correcoes: await lerPorIds(achadoIds, (lote, de, ate) =>
+          banco.from("trabalhadores_correcoes").select("id, achado_id, confere, texto, redigida_em, created_at")
+            .eq("organization_id", organizationId).in("achado_id", lote).order("id").range(de, ate)),
+      };
+    }
     // O registro de entrega do aviso ao suporte (migration 0292). O escopo sai
     // dos CASOS já coletados, e não de uma segunda derivação pela conversa: um
     // `case_id` que não esteja em `cases` seria de outro titular.
@@ -3077,6 +3203,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     ...(amigoInstalado ? { amigo_vinculos } : {}),
     ...feegow,
     ...(hotelariaInstalada ? { hotelaria_reservas, hotelaria_amostras } : {}),
+    ...trabalhadores,
     orders,
     activities,
     ...(channel_comments.length > 0 ? { channel_comments } : {}),
@@ -3090,6 +3217,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     tasks,
     ...(scheduled_messages.length > 0 ? { scheduled_messages } : {}),
     ...(vendas_registradas.length > 0 ? { vendas_registradas } : {}),
+    ...(pagamentos.length > 0 ? { pagamentos } : {}),
     webhook_captures,
     audit_log_extract,
     reply_drafts,

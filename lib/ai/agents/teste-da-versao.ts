@@ -26,12 +26,18 @@ import type { testRunSchema } from "@/lib/ai/agents/validation";
 import { testAgentVersion } from "@/lib/agent-engine/agent/sandbox";
 import { somarCustoDoRunDePrevia } from "@/lib/ai/agents/custo-do-run-de-previa";
 import { codigo } from "@/lib/agent-engine/agent/recibo-do-traco";
+import { versaoForaDoPlano } from "@/lib/ai/modelos-do-plano/regra";
+import { FRASE_DO_MODELO_FORA_DO_PLANO, MODELO_FORA_DO_PLANO } from "@/lib/ai/modelos-do-plano/vocabulario";
 import { requestTurnDeps } from "@/lib/agent-engine/agent/request-deps";
 import { redigirMensagemDoProvedor } from "@/lib/agent-engine/edge/llm/run-model-call";
 import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
 import { contatoEhPessoal } from "@/lib/inbox/contato-e-pessoal";
 import { logger } from "@/lib/logger";
 import { LlmConteudoBloqueadoError } from "@/lib/agent-engine/edge/llm/conteudo-bloqueado";
+import {
+  FRASE_DO_LIMITE_POR_ATENDIMENTO,
+  LlmTetoDoAtendimentoError,
+} from "@/lib/agent-engine/edge/llm/erro-do-provedor";
 
 /**
  * A frase que a tela diz quando a falha é do PROVEDOR (chave recusada, modelo
@@ -159,7 +165,7 @@ export async function testarVersaoDoAgente(
   const { data: version } = await admin
     .from("ai_agent_versions")
     .select(
-      "id, channel_session_id",
+      "id, channel_session_id, provider, model, credential_id, operator_enabled, operator_model",
     )
     .eq("id", vid)
     .eq("organization_id", organizationId)
@@ -167,6 +173,11 @@ export async function testarVersaoDoAgente(
     .maybeSingle();
 
   if (!version) return { ok: false, codigo: "not_found", mensagem: "Version não encontrada.", traduzivel: true, status: 404 };
+
+  // Testar gasta a mesma chave que atender: sem isto o rascunho no modelo caro roda à vontade.
+  if (await versaoForaDoPlano(admin, organizationId, id, version)) {
+    return { ok: false, codigo: MODELO_FORA_DO_PLANO, mensagem: FRASE_DO_MODELO_FORA_DO_PLANO, traduzivel: true, status: 422 };
+  }
 
   const contatoDoTeste = pedido.contact_id
     ? await resolverContatoDoTeste(admin, organizationId, pedido.contact_id)
@@ -323,6 +334,9 @@ export async function testarVersaoDoAgente(
       // Recusa nossa, com texto próprio e sem detalhe interno — não é caso de
       // banco nem de credencial, e a frase já é a explicação.
       return { ok: false, codigo: "preview_failed", mensagem: err.message, traduzivel: false, status: 422 };
+    }
+    if (err instanceof LlmTetoDoAtendimentoError) {
+      return { ok: false, codigo: "preview_failed", mensagem: FRASE_DO_LIMITE_POR_ATENDIMENTO, traduzivel: true, status: 422 };
     }
     if (falhaDoBanco) {
       // 502, não 422: não há nada para a pessoa corrigir na configuração do

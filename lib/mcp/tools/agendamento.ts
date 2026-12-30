@@ -37,12 +37,14 @@ import {
   alterarAgendamentoHandler,
   cancelarAgendamentoHandler,
   marcarAgendamentoHandler,
+  marcarComChave,
 } from "@/app/api/v1/agenda/agendamentos/_handler";
 import { negociosDoCompromisso } from "@/lib/agenda/negocios-do-compromisso";
 import {
   podeRegistrarComparecimento,
   RECUSA_DO_COMPARECIMENTO,
 } from "@/lib/agenda/comparecimento";
+import type { ReservaDaChave } from "@/lib/api/idempotency";
 import { ApiError, FalhaExplicada } from "@/lib/api/types";
 import { SITUACOES_DO_AGENDAMENTO } from "@/lib/agenda/tipos";
 import { contatoDoNegocio } from "@/lib/operacao/modelos-de-mensagem";
@@ -781,6 +783,8 @@ async function semDerrubarOTurno<T>(
     return await fn();
   } catch (e) {
     if (!(e instanceof ApiError)) throw e; // infra sobe: não é limite de negócio.
+    // A recusa que a própria ferramenta escreveu (`recusar`) já é a resposta.
+    if (e.details?.resposta !== undefined) return e.details.resposta as { motivo: string; mensagem: string };
     let mensagem =
       (e.code === "agenda_amigo_context_required"
         ? AMIGO_CONTEXT_REQUIRED
@@ -808,6 +812,14 @@ async function semDerrubarOTurno<T>(
       mensagem,
     };
   }
+}
+
+/**
+ * A recusa que a ferramenta decide DENTRO da operação com chave: sai como exceção
+ * para a chave não guardar "marcado", e `semDerrubarOTurno` a devolve como veio.
+ */
+function recusar(ctx: McpContext, resposta: { motivo: string; mensagem?: unknown; [k: string]: unknown }): never {
+  throw new ApiError(409, resposta.motivo, { resposta }, ctx.requestId);
 }
 
 /**
@@ -922,184 +934,188 @@ export const crmBookAppointment: McpToolDefinition<typeof marcarShape> = {
   category: "write",
   requiresRole: "ai_operator",
   requiresScope: "mcp:write",
-  handler: async (input, ctx) =>
-    semDerrubarOTurno(ctx, "crm_book_appointment", "marcado", async () => {
+  handler: async (input, ctx) => marcarPelaFerramenta(ctx, input, async () => ({ args: input }), () => input),
+};
+
+type ArgsDeMarcar = z.infer<z.ZodObject<typeof marcarShape>>;
+
+/** O que o handler recebe: o hash da versão anterior era deste corpo, e `corpoDaVersaoAnterior` o refaz. */
+function corpoDaMarcacao(tipoId: string, input: ArgsDeMarcar, spaceId: string | undefined) {
+  return {
+    event_type_id: tipoId,
+    starts_at: input.starts_at,
+    contact_id: input.contact_id,
+    ...(input.owner_user_id ? { owner_user_id: input.owner_user_id } : {}),
+    ...(input.title ? { title: input.title } : {}),
+    ...(input.notes ? { notes: input.notes } : {}),
+    ...(input.description ? { description: input.description } : {}),
+    ...(input.location_details !== undefined ? { location_details: input.location_details } : {}),
+    ...(input.guest_email !== undefined ? { guest_email: input.guest_email } : {}),
+    ...(input.participant_name !== undefined ? { participant_name: input.participant_name } : {}),
+    ...(input.participants !== undefined ? { participants: input.participants } : {}),
+    ...(input.expected_service_revision !== undefined ? { expected_service_revision: input.expected_service_revision } : {}),
+    ...(spaceId !== undefined ? { space_id: spaceId } : {}),
+  };
+}
+
+/**
+ * O caminho de MARCAÇÃO das duas ferramentas: a que recebe o instante
+ * (`crm_book_appointment`) e a que consulta E marca (`crm_find_and_book_appointment`,
+ * issue #831). Um só, porque a mesma marcação em dois lugares divergiria na
+ * primeira mudança.
+ *
+ * Com chave, `pedido` é o que foi pedido, e tudo o que depende do estado da agenda
+ * (`escolherHorario`, o tipo, o convidado, a sala) roda DEPOIS de a chave ser
+ * conferida e reservada: ver `marcarComChave`.
+ */
+async function marcarPelaFerramenta(
+  ctx: McpContext,
+  pedido: { event_type_slug: string },
+  escolherHorario: () => Promise<{ args: ArgsDeMarcar; agendaExternaNuncaLida?: boolean }>,
+  horarioDaVersaoAnterior: (recibo: Record<string, unknown>) => ArgsDeMarcar | null,
+) {
+  return semDerrubarOTurno(ctx, "crm_book_appointment", "marcado", async () => {
+    const visto: { servico?: DadosDoServico | null } = {};
+    const handlerCtx = {
+      organization_id: ctx.organizationId,
+      actor: ctx.actor,
+      // O domínio do Amigo lê o papel; ele vem do contexto autenticado do MCP,
+      // nunca dos argumentos.
+      amigoRole: ctx.role,
+      amigoAgentExecution: Boolean(ctx.contatoDoTurno),
+      amigoAgentToolIds: ctx.amigoAgentToolIds,
+      requestId: ctx.requestId,
+      meetingBooking: ctx.meetingBooking,
+      ...(ctx.idempotencyKey !== undefined ? { idempotencyKey: ctx.idempotencyKey } : {}),
+      ...(ctx.protocolo !== undefined ? { recusaEncerraAChave: true } : {}),
+      ...(ctx.sourceJobId !== undefined ? { sourceJobId: ctx.sourceJobId } : {}),
+    };
+    const executar = async (reserva?: ReservaDaChave) => {
+      const { args: input, agendaExternaNuncaLida } = await escolherHorario();
+      // Vai com o recibo: a repetição não olha a agenda, e tem de dizer o que valia quando marcou.
+      const anexo = agendaExternaNuncaLida === undefined ? {} : { agenda_externa_nunca_lida: agendaExternaNuncaLida };
+      if (reserva) reserva.anexo = anexo;
       const tipo = await idDoTipoPorSlug(ctx.supabase, ctx.organizationId, input.event_type_slug);
       if (!tipo) {
-        return {
+        recusar(ctx, {
           marcado: false,
           motivo: "tipo_desconhecido",
           mensagem: `não existe atendimento chamado "${input.event_type_slug}". Pergunte que tipo de atendimento a pessoa quer.`,
-        };
+        });
       }
       if (input.guest_email !== undefined && !(await convidadoEhDaEquipe(ctx, input.guest_email))) {
-        return {
+        recusar(ctx, {
           marcado: false,
           motivo: "convidado_fora_da_equipe",
           mensagem:
             "NADA foi marcado: o convite só pode incluir e-mail de alguém da equipe desta empresa. " +
             "Marque de novo SEM `guest_email` e, se a pessoa quer outro participante, diga que a " +
             "equipe inclui no convite.",
-        };
+        });
       }
       // Sem space_id e o serviço tem lugar (e está habilitado): escolhe uma sala livre.
       // Não grava se nenhuma estiver livre. Só lê `lerServico` quando o tipo é
       // service_enabled — um tipo comum não passa pelo `parse` estrito de
       // `lerServico` e não deve derrubar a marcação de consultas sem sala.
       let spaceId = input.space_id;
-      let serviceComLugar: DadosDoServico | null = null;
       if (tipo.servicoLigado && !spaceId) {
-        serviceComLugar = await lerServico(ctx.supabase, ctx.organizationId, tipo.id);
-        if (serviceComLugar && lugaresDoServico(serviceComLugar).length > 0) {
+        visto.servico = await lerServico(ctx.supabase, ctx.organizationId, tipo.id);
+        if (visto.servico && lugaresDoServico(visto.servico).length > 0) {
           const { livre, motivo: motivoSemLugar } = await primeiroLugarLivre(
-            ctx.supabase, ctx.organizationId, serviceComLugar, input.starts_at, input.owner_user_id ?? null,
+            ctx.supabase, ctx.organizationId, visto.servico, input.starts_at, input.owner_user_id ?? null,
             input.participants?.length ?? undefined,
           );
           if (!livre) {
             // O motivo real do horário (fora da programação, bloqueio...), não "lugar ocupado" fixo.
             const motivo = motivoSemLugar ?? "space_capacity_reached";
-            return {
+            recusar(ctx, {
               marcado: false,
               motivo,
               mensagem: `${MOTIVOS_DO_SERVICO[motivo] ?? "Horário indisponível."} Consulte os horários de novo.`,
-            };
+            });
           }
           spaceId = livre.id;
         }
       }
-      const r = await marcarAgendamentoHandler(
+      const marcada = await marcarAgendamentoHandler(
         ctx.supabase,
-        {
-          organization_id: ctx.organizationId,
-          actor: ctx.actor,
-          // O domínio do Amigo lê o papel; ele vem do contexto autenticado do MCP,
-          // nunca dos argumentos.
-          amigoRole: ctx.role,
-          amigoAgentExecution: Boolean(ctx.contatoDoTurno),
-          amigoAgentToolIds: ctx.amigoAgentToolIds,
-          requestId: ctx.requestId,
-          meetingBooking: ctx.meetingBooking,
-          ...(ctx.idempotencyKey !== undefined ? { idempotencyKey: ctx.idempotencyKey } : {}),
-          ...(ctx.sourceJobId !== undefined ? { sourceJobId: ctx.sourceJobId } : {}),
-        },
-        {
-          event_type_id: tipo.id,
-          starts_at: input.starts_at,
-          contact_id: input.contact_id,
-          ...(input.owner_user_id ? { owner_user_id: input.owner_user_id } : {}),
-          ...(input.title ? { title: input.title } : {}),
-          ...(input.notes ? { notes: input.notes } : {}),
-          ...(input.description ? { description: input.description } : {}),
-          ...(input.location_details !== undefined
-            ? { location_details: input.location_details }
-            : {}),
-          ...(input.guest_email !== undefined ? { guest_email: input.guest_email } : {}),
-          ...(input.participant_name !== undefined ? { participant_name: input.participant_name } : {}),
-          ...(input.participants !== undefined ? { participants: input.participants } : {}),
-          ...(input.expected_service_revision !== undefined ? { expected_service_revision: input.expected_service_revision } : {}),
-          ...(spaceId !== undefined ? { space_id: spaceId } : {}),
-        },
+        { ...handlerCtx, ...(reserva ? { reserva } : {}) },
+        corpoDaMarcacao(tipo.id, input, spaceId),
       );
-      /**
-       * ⚠️ MARCADO NÃO É CONFIRMADO, e o modelo precisa ouvir isso em voz alta.
-       *
-       * Um tipo com `requires_confirmation` nasce `pending`: o horário fica
-       * RESERVADO (some da lista de livres, e outra marcação no mesmo horário é
-       * recusada), mas alguém da equipe ainda precisa dizer sim. É o arranjo de
-       * quem quer que uma pessoa aprove cada atendimento.
-       *
-       * Até aqui, a única pista disso era `status: "pending"` enterrado dentro
-       * de `compromisso` — enquanto a descrição desta tool diz "o cliente conta
-       * com ele" e o bloco de sistema da agenda manda o modelo dizer que está
-       * confirmado depois de marcar. O produto ENSINAVA o modelo a afirmar
-       * "está marcado!" num compromisso que ainda podia ser recusado, e o
-       * cliente ouviria uma confirmação que ninguém deu.
-       *
-       * Os dois "pending" deste retorno são coisas diferentes e coincidem no
-       * nome: `status` é o do compromisso, `meeting_state` é o do link do Meet.
-       * Por isso as mensagens são separadas e nomeadas.
-       */
-      const aguardaConfirmacao = r.status === "pending";
-      const avisos = [
-        aguardaConfirmacao
-          ? (r.service_booking_mode && r.service_booking_mode !== "individual" ? "A pessoa ficou RESERVADA neste serviço — mas " : "O horário ficou RESERVADO para esta pessoa, e ninguém mais consegue pegá-lo — mas ") +
-            "ainda NÃO está confirmado: alguém da equipe precisa aprovar. Não diga que está " +
-            "confirmado, marcado ou garantido. Diga que o horário foi separado e que a equipe " +
-            "confirma."
-          : null,
-        r.meeting_state === "pending"
-          ? "O link ainda está sendo criado. Não invente um link nem afirme que ele já foi enviado."
-          : null,
-      ].filter(Boolean);
-      if (r.service_occurrence_id) avisos.push("A reserva CRM e a publicação Google são estados separados. Use o estado google_publication do recibo; não afirme publicação ou comunicação que ainda não foi comprovada.");
+      return { ...marcada, ...anexo };
+    };
+    // O campo falta no recibo gravado por versão anterior: aí não se sabe, e nada é afirmado.
+    const { agenda_externa_nunca_lida: agendaExternaNuncaLida, ...r }: Record<string, unknown> =
+      ctx.idempotencyKey === undefined
+        ? await executar()
+        : await marcarComChave(ctx.supabase, handlerCtx, {
+            chave: ctx.idempotencyKey,
+            pedido,
+            executar,
+            // ponytail: só serve aos recibos gravados antes desta mudança, que vencem em
+            // 24 h. Sai quando nenhuma instalação atualizar mais a partir de lá.
+            corpoDaVersaoAnterior: async (recibo) => {
+              const input = horarioDaVersaoAnterior(recibo);
+              const tipo = input && (await idDoTipoPorSlug(ctx.supabase, ctx.organizationId, input.event_type_slug));
+              if (!input || !tipo) return null;
+              const sala = typeof recibo.service_space_id === "string" ? recibo.service_space_id : undefined;
+              return corpoDaMarcacao(tipo.id, input, input.space_id ?? sala);
+            },
+          });
+    /**
+     * ⚠️ MARCADO NÃO É CONFIRMADO, e o modelo precisa ouvir isso em voz alta.
+     *
+     * Um tipo com `requires_confirmation` nasce `pending`: o horário fica
+     * RESERVADO (some da lista de livres, e outra marcação no mesmo horário é
+     * recusada), mas alguém da equipe ainda precisa dizer sim. É o arranjo de
+     * quem quer que uma pessoa aprove cada atendimento.
+     *
+     * Até aqui, a única pista disso era `status: "pending"` enterrado dentro
+     * de `compromisso` — enquanto a descrição desta tool diz "o cliente conta
+     * com ele" e o bloco de sistema da agenda manda o modelo dizer que está
+     * confirmado depois de marcar. O produto ENSINAVA o modelo a afirmar
+     * "está marcado!" num compromisso que ainda podia ser recusado, e o
+     * cliente ouviria uma confirmação que ninguém deu.
+     *
+     * Os dois "pending" deste retorno são coisas diferentes e coincidem no
+     * nome: `status` é o do compromisso, `meeting_state` é o do link do Meet.
+     * Por isso as mensagens são separadas e nomeadas.
+     */
+    const aguardaConfirmacao = r.status === "pending";
+    const avisos = [
+      aguardaConfirmacao
+        ? (r.service_booking_mode && r.service_booking_mode !== "individual" ? "A pessoa ficou RESERVADA neste serviço — mas " : "O horário ficou RESERVADO para esta pessoa, e ninguém mais consegue pegá-lo — mas ") +
+          "ainda NÃO está confirmado: alguém da equipe precisa aprovar. Não diga que está " +
+          "confirmado, marcado ou garantido. Diga que o horário foi separado e que a equipe " +
+          "confirma."
+        : null,
+      r.meeting_state === "pending"
+        ? "O link ainda está sendo criado. Não invente um link nem afirme que ele já foi enviado."
+        : null,
+    ].filter(Boolean);
+    if (r.service_occurrence_id) avisos.push("A reserva CRM e a publicação Google são estados separados. Use o estado google_publication do recibo; não afirme publicação ou comunicação que ainda não foi comprovada.");
 
-      // O nome do lugar vem do service_space_id do recibo, resolvido contra
-      // lugaresDoServico(service). O recibo não tem space_name.
-      let lugarNome: string | null = null;
-      if (r.service_space_id) {
-        if (!serviceComLugar && tipo.servicoLigado) {
-          serviceComLugar = await lerServico(ctx.supabase, ctx.organizationId, tipo.id);
-        }
-        lugarNome =
-          serviceComLugar && lugaresDoServico(serviceComLugar).some((l) => l.id === r.service_space_id)
-            ? lugaresDoServico(serviceComLugar).find((l) => l.id === r.service_space_id)!.name
-            : null;
+    // O nome do lugar vem do service_space_id do recibo, resolvido contra
+    // lugaresDoServico(service). O recibo não tem space_name.
+    let lugarNome: string | null = null;
+    if (r.service_space_id) {
+      if (!visto.servico) {
+        const tipo = await idDoTipoPorSlug(ctx.supabase, ctx.organizationId, pedido.event_type_slug);
+        if (tipo?.servicoLigado) visto.servico = await lerServico(ctx.supabase, ctx.organizationId, tipo.id);
       }
-      return {
-        marcado: r.service_occurrence_id ? r.status === "pending" || r.status === "confirmed" : true,
-        compromisso: compromissoComHorarioLocal(r),
-        // Campo próprio, além da mensagem: um booleano no topo é o que o modelo
-        // enxerga sem precisar interpretar prosa.
-        aguarda_confirmacao: aguardaConfirmacao,
-        ...(lugarNome ? { lugar: lugarNome } : {}),
-        ...(avisos.length > 0 ? { mensagem: avisos.join(" ") } : {}),
-      };
-    }),
-};
-
-/**
- * O caminho de MARCAÇÃO de quem já TEM a hora na mão — usado pela ferramenta que
- * só marca (`crm_book_appointment`) e pela que consulta E marca numa chamada só
- * (`crm_find_and_book_appointment`, issue #831).
- *
- * ⚠️ Delega para o handler REGISTRADO de `crm_book_appointment` em vez de repetir
- * as chamadas: é a MESMA marcação, com a mesma reserva de horário, o mesmo
- * `aguarda_confirmacao` e a mesma recusa de negócio. Uma segunda implementação
- * aqui divergiria da primeira na primeira mudança, e o sintoma seria o mesmo
- * horário marcar de um jeito numa ferramenta e de outro na outra.
- */
-async function marcarHorario(
-  ctx: McpContext,
-  args: {
-    eventTypeSlug: string;
-    startsAt: string;
-    contactId: string;
-    ownerUserId?: string;
-    title?: string;
-    notes?: string;
-    guestEmail?: string;
-    participants?: string[];
-    participantName?: string;
-    serviceRevision?: number;
-    spaceId?: string;
-  },
-): Promise<unknown> {
-  return crmBookAppointment.handler(
-    {
-      event_type_slug: args.eventTypeSlug,
-      starts_at: args.startsAt,
-      contact_id: args.contactId,
-      ...(args.ownerUserId !== undefined ? { owner_user_id: args.ownerUserId } : {}),
-      ...(args.title !== undefined ? { title: args.title } : {}),
-      ...(args.notes !== undefined ? { notes: args.notes } : {}),
-      ...(args.guestEmail !== undefined ? { guest_email: args.guestEmail } : {}),
-      ...(args.participants !== undefined ? { participants: args.participants } : {}),
-      ...(args.participantName !== undefined ? { participant_name: args.participantName } : {}),
-      ...(args.serviceRevision !== undefined ? { expected_service_revision: args.serviceRevision } : {}),
-      ...(args.spaceId !== undefined ? { space_id: args.spaceId } : {}),
-    },
-    ctx,
-  );
+      lugarNome = visto.servico ? (lugaresDoServico(visto.servico).find((l) => l.id === r.service_space_id)?.name ?? null) : null;
+    }
+    return {
+      marcado: r.service_occurrence_id ? r.status === "pending" || r.status === "confirmed" : true,
+      compromisso: compromissoComHorarioLocal(r),
+      // Campo próprio, além da mensagem: um booleano no topo é o que o modelo
+      // enxerga sem precisar interpretar prosa.
+      aguarda_confirmacao: aguardaConfirmacao,
+      ...(lugarNome ? { lugar: lugarNome } : {}),
+      ...(typeof agendaExternaNuncaLida === "boolean" ? { agenda_externa_nunca_lida: agendaExternaNuncaLida } : {}),
+      ...(avisos.length > 0 ? { mensagem: avisos.join(" ") } : {}),
+    };
+  });
 }
 
 const consultarEMarcarShape = {
@@ -1183,78 +1199,102 @@ export const crmFindAndBookAppointment: McpToolDefinition<typeof consultarEMarca
   requiresRole: "ai_operator",
   requiresScope: "mcp:write",
   handler: async (input, ctx) => {
-    const agora = new Date();
-    const { de, ate } = faixaAmplaDoDia(input.dia);
+    const { dia, horario, ...comuns } = input;
+    const pedido = normalizarHorario(horario);
+    // Preenchido só quando a agenda foi consultada: a repetição que a chave
+    // reconhece volta com a marcação que já existe, sem olhar vaga.
+    const visto: { consulta?: ConsultaOk; slotsDoDia: ConsultaOk["slots"]; achado?: ConsultaOk["slots"][number] } = { slotsDoDia: [] };
 
-    const consulta = await horariosLivresDaOrg(ctx.supabase, ctx.organizationId, {
-      eventTypeSlug: input.event_type_slug,
-      ownerUserId: input.owner_user_id ?? null,
-      de,
-      ate,
-      agora,
-    });
+    const escolherHorario = async () => {
+      const agora = new Date();
+      const { de, ate } = faixaAmplaDoDia(dia);
+      const consulta = await horariosLivresDaOrg(ctx.supabase, ctx.organizationId, {
+        eventTypeSlug: input.event_type_slug,
+        ownerUserId: input.owner_user_id ?? null,
+        de,
+        ate,
+        agora,
+      });
 
-    // A recusa de NEGÓCIO da própria consulta (tipo desconhecido, atendente sem
-    // jornada, agenda ilegível) volta como RESPOSTA: exceção mataria o turno e o
-    // cliente ficaria sem ninguém (`repo-mcp.md` §7.5).
-    if (!consulta.ok) {
+      // A recusa de NEGÓCIO da própria consulta (tipo desconhecido, atendente sem
+      // jornada, agenda ilegível) volta como RESPOSTA: exceção mataria o turno e o
+      // cliente ficaria sem ninguém (`repo-mcp.md` §7.5).
+      if (!consulta.ok) {
+        recusar(ctx, {
+          marcado: false,
+          horarios: [],
+          motivo: consulta.codigo,
+          ...(consulta.provider ? { provider: consulta.provider, provider_context: consulta.provider_context } : {}),
+          // A face do CLIENTE, nunca a do operador (DECISÃO 20).
+          mensagem: consulta.motivoParaCliente,
+        });
+      }
+
+      const slotsDoDia = consulta.slots.filter(
+        (s) => diaLocalISO(s.inicio, consulta.fusoDaRegra) === dia,
+      );
+      // A comparação é entre o RÓTULO que a consulta publica e a hora que o cliente
+      // falou — a mesma régua, o mesmo fuso. Comparar `Date` contra texto, ou usar
+      // o fuso do processo, é o defeito que faria a ferramenta recusar 14:00 numa
+      // agenda que tem 14:00.
+      const achado = slotsDoDia.find(
+        (s) => horaLocalDoRotulo(rotuloLocal(s.inicio, consulta.fusoDaRegra)) === pedido,
+      );
+
+      if (achado === undefined) {
+        // Dia passado não tem horário nenhum: "não está livre" levaria o modelo a
+        // dizer ao cliente que alguém reservou (#5620).
+        const passado = avisoDeDataNoPassado(dia, agora, consulta.fusoDaRegra);
+        recusar(ctx, {
+          ...payloadDeHorarios(consulta, slotsDoDia, HORARIOS_PADRAO),
+          marcado: false,
+          ...(passado ?? {
+            motivo: "horario_indisponivel",
+            // O tom importa: o cliente não fez nada errado, e "não está livre" NÃO é
+            // "não existe". A instrução é oferecer o que a agenda tem.
+            mensagem:
+              `${pedido} não está livre em ${dia}, e NADA foi marcado. Ofereça ao cliente uma ` +
+              "das opções de `horarios` (é o que a agenda realmente tem nesse dia); se a lista " +
+              "vier vazia, ofereça consultar outro dia com `crm_find_free_slots`.",
+          }),
+        });
+      }
+
+      visto.consulta = consulta;
+      visto.slotsDoDia = slotsDoDia;
+      visto.achado = achado;
       return {
-        marcado: false,
-        horarios: [],
-        motivo: consulta.codigo,
-        ...(consulta.provider ? { provider: consulta.provider, provider_context: consulta.provider_context } : {}),
-        // A face do CLIENTE, nunca a do operador (DECISÃO 20).
-        mensagem: consulta.motivoParaCliente,
+        args: {
+          ...comuns,
+          // O instante vem do SLOT, não do que o modelo escreveu: é o horário que a
+          // agenda confirmou como livre.
+          starts_at: achado.inicio.toISOString(),
+          ...(consulta.servico ? { expected_service_revision: consulta.servico.revision } : {}),
+        },
+        agendaExternaNuncaLida: consulta.agendaExternaNuncaLida,
       };
-    }
+    };
 
-    const slotsDoDia = consulta.slots.filter(
-      (s) => diaLocalISO(s.inicio, consulta.fusoDaRegra) === input.dia,
-    );
-    const pedido = normalizarHorario(input.horario);
-    // A comparação é entre o RÓTULO que a consulta publica e a hora que o cliente
-    // falou — a mesma régua, o mesmo fuso. Comparar `Date` contra texto, ou usar
-    // o fuso do processo, é o defeito que faria a ferramenta recusar 14:00 numa
-    // agenda que tem 14:00.
-    const achado = slotsDoDia.find(
-      (s) => horaLocalDoRotulo(rotuloLocal(s.inicio, consulta.fusoDaRegra)) === pedido,
-    );
-
-    if (achado === undefined) {
-      // Dia passado não tem horário nenhum: "não está livre" levaria o modelo a
-      // dizer ao cliente que alguém reservou (#5620).
-      const passado = avisoDeDataNoPassado(input.dia, agora, consulta.fusoDaRegra);
-      if (passado !== null) {
-        return { ...payloadDeHorarios(consulta, slotsDoDia, HORARIOS_PADRAO), marcado: false, ...passado };
+    // O recibo da versão anterior guarda o instante, e não o dia e a hora do pedido:
+    // só é a mesma operação se os dois disserem o mesmo horário.
+    const horarioDaVersaoAnterior = (recibo: Record<string, unknown>): ArgsDeMarcar | null => {
+      if (typeof recibo.starts_at !== "string" || typeof recibo.time_zone !== "string") return null;
+      const inicio = new Date(recibo.starts_at);
+      if (
+        diaLocalISO(inicio, recibo.time_zone) !== dia ||
+        horaLocalDoRotulo(rotuloLocal(inicio, recibo.time_zone)) !== pedido
+      ) {
+        return null;
       }
       return {
-        ...payloadDeHorarios(consulta, slotsDoDia, HORARIOS_PADRAO),
-        marcado: false,
-        motivo: "horario_indisponivel",
-        // O tom importa: o cliente não fez nada errado, e "não está livre" NÃO é
-        // "não existe". A instrução é oferecer o que a agenda tem.
-        mensagem:
-          `${pedido} não está livre em ${input.dia}, e NADA foi marcado. Ofereça ao cliente uma ` +
-          "das opções de `horarios` (é o que a agenda realmente tem nesse dia); se a lista " +
-          "vier vazia, ofereça consultar outro dia com `crm_find_free_slots`.",
+        ...comuns,
+        starts_at: inicio.toISOString(),
+        ...(typeof recibo.service_rule_revision === "number" ? { expected_service_revision: recibo.service_rule_revision } : {}),
       };
-    }
+    };
 
-    const resultado = await marcarHorario(ctx, {
-      eventTypeSlug: input.event_type_slug,
-      // O instante vem do SLOT, não do que o modelo escreveu: é o horário que a
-      // agenda confirmou como livre.
-      startsAt: achado.inicio.toISOString(),
-      contactId: input.contact_id,
-      ...(input.owner_user_id !== undefined ? { ownerUserId: input.owner_user_id } : {}),
-      ...(input.participants !== undefined ? { participants: input.participants } : {}),
-      ...(input.participant_name !== undefined ? { participantName: input.participant_name } : {}),
-      ...(consulta.servico ? { serviceRevision: consulta.servico.revision } : {}),
-      ...(input.title !== undefined ? { title: input.title } : {}),
-      ...(input.notes !== undefined ? { notes: input.notes } : {}),
-      ...(input.guest_email !== undefined ? { guestEmail: input.guest_email } : {}),
-      ...(input.space_id !== undefined ? { spaceId: input.space_id } : {}),
-    });
+    const resultado = await marcarPelaFerramenta(ctx, input, escolherHorario, horarioDaVersaoAnterior);
+    const { consulta, slotsDoDia, achado } = visto;
 
     const recusado =
       typeof resultado === "object" &&
@@ -1262,6 +1302,8 @@ export const crmFindAndBookAppointment: McpToolDefinition<typeof consultarEMarca
       (resultado as { marcado?: unknown }).marcado === false;
 
     if (recusado) {
+      // Recusada antes de haver horário escolhido (pela consulta ou pela chave): já é a resposta inteira.
+      if (consulta === undefined || achado === undefined) return resultado;
       // A marcação foi recusada depois de o horário estar livre (aprovação
       // interna, conflito de última hora, erro de negócio). O turno continua, e
       // a resposta junta a recusa ao que estava livre no dia: é o material que o
@@ -1305,22 +1347,24 @@ export const crmFindAndBookAppointment: McpToolDefinition<typeof consultarEMarca
       };
     }
 
+    const compromisso = (resultado as { compromisso?: { starts_at?: unknown; time_zone?: unknown } }).compromisso;
+    const inicio = achado?.inicio ?? new Date(String(compromisso?.starts_at));
+    const fuso = consulta?.fusoDaRegra ?? String(compromisso?.time_zone);
     return {
       ...(resultado as Record<string, unknown>),
       // O horário que ESTA chamada usou, explícito: o modelo não precisa deduzir
       // de dentro de `compromisso` o que ele mesmo pediu.
-      inicio: achado.inicio.toISOString(),
+      inicio: inicio.toISOString(),
       // A data CIVIL completa do horário marcado, pela mesma régua de
       // `crm_find_free_slots`: `quando` é fala e não tem ano (#2889).
-      dia: diaLocalISO(achado.inicio, consulta.fusoDaRegra),
-      quando: rotuloLocal(achado.inicio, consulta.fusoDaRegra),
-      agenda_externa_nunca_lida: consulta.agendaExternaNuncaLida,
+      dia: diaLocalISO(inicio, fuso),
+      quando: rotuloLocal(inicio, fuso),
       // ⚠️ A ressalva vai JUNTO da confirmação, e concatenada — não por cima. O
       // texto que `resultado` traz é o da marcação ("marquei tal dia"), e é ele
       // que o modelo repete ao cliente; sobrescrever perderia o que foi marcado.
       // Recusar a marcação nesse estado é decisão do dono do produto, não um
       // ajuste de consistência: hoje a ferramenta marca.
-      ...(consulta.agendaExternaNuncaLida
+      ...((resultado as Record<string, unknown>).agenda_externa_nunca_lida === true
         ? { mensagem: comRessalvaDeAgendaNuncaLida(resultado) }
         : {}),
     };
@@ -1371,6 +1415,7 @@ export const crmRescheduleAppointment: McpToolDefinition<typeof remarcarShape> =
           amigoAgentExecution: Boolean(ctx.contatoDoTurno),
           amigoAgentToolIds: ctx.amigoAgentToolIds,
           ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
+          ...(ctx.protocolo !== undefined ? { recusaEncerraAChave: true } : {}),
         },
         {
           id: input.appointment_id,

@@ -40,6 +40,7 @@ const RECURSOS: ReadonlyArray<[recurso: string, tabela: string, coluna: string]>
   ["demandas", "demandas", "contato_pessoal"],
   ["ai/followups/enrollments", "followup_enrollments", "contato_pessoal"],
   ["ai/followups/promises", "cron_jobs", "contato_pessoal"],
+  ["people", "people", "contato_pessoal"],
 ];
 
 const linhas = Object.fromEntries(
@@ -184,6 +185,7 @@ describe("o cliente entregue ao token", () => {
     ["tasks", "POST"],
     ["tasks/[id]", "PATCH"],
     ["leads/[id]/contatos-relacionados", "POST"],
+    ["contacts/[id]/person", "PATCH"],
   ])("/api/v1/%s %s, que recebe id no corpo, pede o recorte", (rota, metodo) => {
     const fonte = readFileSync(join(process.cwd(), "app/api/v1", rota, "route.ts"), "utf8");
     const chamada = fonte.split(`export async function ${metodo}(`)[1]!.split("resolveAuthDual(")[1]!.split("});")[0];

@@ -16,6 +16,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
+import { LinkPorPapel } from "@/components/auth/LinkPorPapel";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -50,6 +51,7 @@ import {
 import { rotuloDoEstadoDoCanal } from "@/lib/channels/estado";
 import { decidirAvisoDoModoDeTeste } from "@/lib/ai/elegibilidade/aviso-do-modo-de-teste";
 import { AvisoDoModoDeTeste } from "./AvisoDoModoDeTeste";
+import { AvisoSemOuvirAudio } from "./AvisoSemOuvirAudio";
 import { bloqueioDePublicacao } from "@/lib/ai/agents/bloqueio-de-publicacao";
 import { RASCUNHO_MUDOU, mesmoRascunho } from "@/lib/ai/agents/mesmo-rascunho";
 import {
@@ -76,6 +78,7 @@ import { ComandosDoCelular } from "./ComandosDoCelular";
 import { FraseDoAviso } from "./FraseDoAviso";
 import { ServidorExternoNoAtendimento } from "./ServidorExternoNoAtendimento";
 import { ServidoresMcpDoAgente } from "./ServidoresMcpDoAgente";
+import { FRASE_DO_MODELO_FORA_DO_PLANO, MODELO_FORA_DO_PLANO } from "@/lib/ai/modelos-do-plano/vocabulario";
 import { saveAgentDraftAction, publishAgentAction, createMcpAgentAction } from "../_actions";
 
 import {
@@ -152,6 +155,12 @@ interface BaseProps {
    * `login_codex` ligado). Ausente = sem a assinatura (falha fechada).
    */
   provedoresOferecidos?: readonly string[];
+  /**
+   * A escada de transcrição terminou em `nada` para esta organização: o agente
+   * não vai ouvir nota de voz, seja qual for o provedor escolhido (#7022).
+   * Ausente = sem o aviso.
+   */
+  semOuvirAudio?: boolean;
   channelSessions: ChannelSessionLite[];
   routerMembership?: {
     routerId: string;
@@ -166,6 +175,12 @@ interface BaseProps {
    * Ausente = desligado (falha fechada): a seção Servidores MCP não aparece.
    */
   mcpPorAgente?: boolean;
+  /**
+   * `COMPACTION_TRIGGER_MESSAGES` do motor (#6845). Com a janela de histórico
+   * nesse número ou acima, o flush e a compaction podem rodar a cada turno, e o
+   * campo avisa. Ausente = sem o aviso.
+   */
+  gatilhoDaCompaction?: number;
 }
 
 interface EditProps extends BaseProps {
@@ -873,12 +888,13 @@ export function AgentForm(props: Props) {
         {props.channelSessions.length === 0 ? (
           <>
             {t("Nenhum número conectado ainda — o rascunho salva sem ele.")}{" "}
-            <Link
+            <LinkPorPapel
               href="/app/connections"
               className="font-medium text-foreground underline underline-offset-4"
+              semAcesso={t("Peça a quem administra que conecte o WhatsApp")}
             >
               {t("Conectar WhatsApp")}
-            </Link>{" "}
+            </LinkPorPapel>{" "}
             {t("para poder publicar.")}
           </>
         ) : (
@@ -1196,7 +1212,7 @@ export function AgentForm(props: Props) {
           comecarAtualizacao(() => router.refresh());
           return;
         }
-        toast.error(`${t("Falha ao publicar:")} ${res.error}`);
+        toast.error(res.error === MODELO_FORA_DO_PLANO ? t(FRASE_DO_MODELO_FORA_DO_PLANO) : `${t("Falha ao publicar:")} ${res.error}`);
         // Como sempre foi: a falha fecha a caixa e fica no aviso do canto.
         setConfirmOpen(false);
         return;
@@ -1550,6 +1566,7 @@ export function AgentForm(props: Props) {
                   {avisoSemNumero}
                 </div>
               </Card>
+              <AvisoSemOuvirAudio mostrar={props.semOuvirAudio === true} />
               {cartaoDoPrompt(t("Instruções"), t("Instruções do agente"))}
               <div className="space-y-4" data-testid="de-onde-tira-as-respostas">
                 <h3 className="text-sm font-medium">{t("De onde tira as respostas")}</h3>
@@ -1745,6 +1762,7 @@ export function AgentForm(props: Props) {
                   {t(". Publish bloqueado até validar.")}
                 </p>
               ) : null}
+              <AvisoSemOuvirAudio mostrar={props.semOuvirAudio === true} />
             </Card>
 
             {/* WhatsApp session */}
@@ -1845,7 +1863,13 @@ export function AgentForm(props: Props) {
                     value={form.cost_budget_cents}
                     onChange={(e) => patch({ cost_budget_cents: Number(e.target.value) })}
                     disabled={disabled}
+                    aria-describedby="cost_budget_cents_ajuda"
                   />
+                  <p id="cost_budget_cents_ajuda" className="text-xs text-muted-foreground">
+                    {t(
+                      "Com o padrão, 50, o sistema só avisa na Central quando um atendimento passa do valor. Com outro número, a IA para ao chegar nele.",
+                    )}
+                  </p>
                 </div>
                 <div className="space-y-1">
                   <Label htmlFor="history_message_window">
@@ -1876,6 +1900,14 @@ export function AgentForm(props: Props) {
                     disabled={disabled}
                   />
                 </div>
+                {props.gatilhoDaCompaction !== undefined &&
+                  form.history_message_window >= props.gatilhoDaCompaction && (
+                    <p className="col-span-2 text-xs text-amber-700 dark:text-amber-400">
+                      {t(
+                        "A partir de {n} mensagens, o resumo automático da conversa pode rodar a cada resposta: são duas chamadas a mais ao modelo antes de responder, e a resposta demora mais. Só chegam a esse ponto as conversas com mensagens suficientes, porque o tamanho máximo do histórico também corta as mais antigas. Para evitar, use um número menor.",
+                      ).replace("{n}", String(props.gatilhoDaCompaction))}
+                    </p>
+                  )}
                 <div className="col-span-2 space-y-1">
                   <Label htmlFor="inbound_debounce_ms">
                     {t("Esperar antes de responder (segundos)")}
