@@ -88841,8 +88841,8 @@ grant execute on function public.fn_colegas_podem_mexer_na_agenda(uuid) to authe
 comment on function public.fn_colegas_podem_mexer_na_agenda(uuid) is
   'A opção "Atendentes podem mexer na agenda dos colegas" (#978) nesta organização, respondida POR CHAMADOR desde a #5304: ausente ou true = todos; false = ninguém; {"modo":"setores","setores":[ids]} = só quem está num dos setores. As policies de calendar_appointments e crm_tasks e os núcleos leem esta função. Nunca lança: para quem não é membro da organização devolve false (migration 9654).';
 
--- ---- a agenda dos colegas considera todos os setores da pessoa (migration 9844, #6434) ----
--- Espelho de supabase/migrations/20261230002000_9844_agenda_dos_colegas_todos_os_setores.sql.
+-- ---- a agenda dos colegas considera todos os setores da pessoa (migration 9845, #6434) ----
+-- Espelho de supabase/migrations/20261230093924_9845_agenda_dos_colegas_todos_os_setores.sql.
 -- Recria as funções da 9650 e da 9654 (blocos acima): a decisão por setor é interseção com
 -- TODOS os setores de quem pede. Cria função: fica antes da VARREDURA anon.
 create or replace function public.fn_regra_dos_colegas_na_agenda(p_org uuid)
