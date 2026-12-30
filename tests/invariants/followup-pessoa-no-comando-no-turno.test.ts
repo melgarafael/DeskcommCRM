@@ -204,9 +204,10 @@ describe("a política de handoff do fluxo na hora do turno, com uma pessoa no co
     expect(ev[0]!.idempotency_key).toBe(`pessoa_no_comando:${NO}:3`);
   });
 
-  it("rodízio atribui sem calar a IA: o passo segue, como a IA segue", async () => {
+  it("rodízio atribui sem calar a IA: sem a opção, o passo é adiado como conversa_de_humano (#7495)", async () => {
     const s = await cenario("pause", "rodizio");
-    expect(await aplicar(s)).toBeNull();
+    const agora = new Date();
+    expect(await aplicar(s, agora)).toEqual({ kind: "adiada", ate: new Date(agora.getTime() + UMA_HORA) });
     await semRastro(s);
   });
 
