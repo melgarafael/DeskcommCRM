@@ -16,6 +16,7 @@ import { NODE_VISUALS } from "./nodes/nodeVisuals";
 
 vi.mock("@/hooks/auth/AuthProvider", () => ({
   usePermission: () => false,
+  useCapacidadesLigadas: () => [],
 }));
 // A lista de atribuição vem de uma rota; aqui o formulário só precisa de um
 // nome para mostrar — e jsdom não tem servidor.

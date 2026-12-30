@@ -530,7 +530,7 @@ async function despachar<T>(
     return fail("not_found", t("Contato não encontrado."), 404, { requestId });
   }
   const conversaDoCorpo = (parsed.data as { conversation_id?: string | null }).conversation_id;
-  if (authz.via === "token" && conversaDoCorpo) {
+  if (conversaDoCorpo) {
     const fora = await conversaForaDoAlcance(supabase, authz, conversaDoCorpo, { requestId, t });
     if (fora) return fora;
   }

@@ -18,6 +18,8 @@ import { decidirCustoDaChamada, haUsoMedido } from "@/lib/agent-engine/edge/llm/
 import {
   aplicarOrcamento,
   LlmBudgetExceededError,
+  LlmModeloForaDoPlanoError,
+  type EntradaDoGate,
   normalizarErro,
   tetoDeSaida,
   tetoDeSaidaDaOrganizacao,
@@ -369,7 +371,7 @@ export async function deriveMessageMedia(row: EventRow): Promise<HandlerResult> 
     let llm: Awaited<ReturnType<typeof resolveOrgLlmConfig>> | null = null;
     // De onde veio o MODELO que vai sair (binding do ponto ou padrão da org) —
     // é metade do log estruturado da chamada (issue #2377).
-    let origemDoModelo = "padrao";
+    let origemDoModelo: "padrao" | "binding" = "padrao";
 
     if (bindingDaVisao) {
       try {
@@ -610,7 +612,9 @@ export async function deriveMessageMedia(row: EventRow): Promise<HandlerResult> 
 
     // O 5º argumento é a `base_url` do binding: o factory precisa dela para não
     // cair no endpoint padrão do provedor (ver o comentário lá em cima).
-    const deps = buildDeriveDeps(llm, decisao, row.organization_id, admin, baseUrlDaVisao, chaveEhDaInstalacao, origemDoModelo, avisar);
+    // O degrau 4 fala com a config de CONVERSA, que pode não ser a da visão: a régua do plano
+    // olha a chave dela, não a do binding de visão.
+    const deps = buildDeriveDeps(llm, decisao, row.organization_id, admin, baseUrlDaVisao, chaveEhDaInstalacao, origemDoModelo, avisar, conversa?.origemDaChave ?? null);
 
     const text = await deriveMediaText(msg.type, buffer, msg.media_mime ?? "application/octet-stream", deps);
 
@@ -880,8 +884,11 @@ function buildDeriveDeps(
   chaveEhDaInstalacao = false,
   // De onde veio o MODELO (issue #2377): o log da recusa de par precisa dizer
   // se veio do binding do ponto ou do padrao da organizacao.
-  origemDoModelo = "padrao",
+  origemDoModelo: "padrao" | "binding" = "padrao",
   avisar: typeof avisarMidiaNaoLida = avisarMidiaNaoLida,
+  // A chave que o degrau 4 da transcrição carrega (a config de conversa). Sem binding de visão,
+  // é a mesma de `llm`.
+  origemDaChaveDaConversa: OrgLlmConfig["origemDaChave"] | null = llm?.origemDaChave ?? null,
 ): DeriveDeps {
   const registry = createDefaultRegistry();
   // Thunk, não consulta: nada vai ao banco até a visão ser de fato perguntada,
@@ -919,7 +926,9 @@ function buildDeriveDeps(
     purpose: string;
     provider: string;
     model: string;
-    origem: string;
+    origem: EntradaDoGate["origem"];
+    /** De quem é a chave que vai falar nesta chamada; o padrão é a de `llm` (a visão). */
+    origemDaChave?: OrgLlmConfig["origemDaChave"];
   }): Promise<boolean> => {
     if (!llm) return false;
     try {
@@ -931,7 +940,7 @@ function buildDeriveDeps(
         // A mesma chave efetiva do seam: a tela de admin vence, o `.env` é o piso.
         chave: chaveDeOrcamentoDaInstalacao(normalizarChaveDeOrcamento(env.AI_BUDGET_ENFORCEMENT)),
         // O teto do PLANO só vincula a chave da instalação (cobrança do revendedor §5).
-        origemDaChave: llm.origemDaChave,
+        origemDaChave: d.origemDaChave ?? llm.origemDaChave,
         purpose: d.purpose,
         provider: d.provider,
         model: d.model,
@@ -941,6 +950,21 @@ function buildDeriveDeps(
       });
       return false;
     } catch (err) {
+      if (err instanceof LlmModeloForaDoPlanoError) {
+        // Antes do orçamento: subir o limite não resolve um modelo fora do plano.
+        await avisar(
+          orgId,
+          d.tipo,
+          {
+            chave: "o modelo {modelo} não está incluído no plano desta empresa e só roda com a chave dela, então {o_que_nao_saiu} ao provedor",
+            valores: { modelo: d.model, o_que_nao_saiu: { traduzivel: d.oQueNaoSaiu } },
+          },
+          undefined,
+          undefined,
+          "Para resolver, escolha um modelo incluído em Agente de IA › Provedores, ou cadastre e valide a chave da empresa em IA › Credenciais.",
+        );
+        return true;
+      }
       if (!(err instanceof LlmBudgetExceededError)) throw err;
       await avisar(
         orgId,
@@ -1244,6 +1268,7 @@ function buildDeriveDeps(
           provider: decisao.anuncio.provider,
           model: decisao.anuncio.modelId ?? "",
           origem: decisao.origem,
+          ...(origemDaChaveDaConversa !== null ? { origemDaChave: origemDaChaveDaConversa } : {}),
         })
       ) {
         return MARCADOR_NAO_LIDA;

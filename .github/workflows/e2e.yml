@@ -1608,6 +1608,7 @@ jobs:
       # provedor de IA. PREVISÃO, não medida no CI: ~1,5 min (dois casos, quatro
       # publicações).
       SPECS_PARTE_7: >-
+        guia-de-primeiros-passos.spec.ts
         celular-toque-nos-controles.spec.ts
         fotos-skills-e-peso-da-memoria-pela-tela.spec.ts
         equipe-no-celular.spec.ts
@@ -1704,7 +1705,10 @@ jobs:
         agente-novo-e-uso.spec.ts
         capacidades-do-agente.spec.ts
         codigo-pix-sem-assinatura.spec.ts
-        recados-canal-dormente.spec.ts
+        pagamentos-na-conversa.spec.ts
+        recados-desligado-no-servidor.spec.ts
+        chat-no-site-continuidade.spec.ts
+        modulo-recebe-cores.spec.ts
 
       # ─── FORA_DO_CI — as que ficaram fora, e o motivo de cada uma ───
       #
@@ -1743,12 +1747,20 @@ jobs:
       # `recados-canal-ativo` entrou aqui em 2026-12-22: o servidor do app tem de
       # NASCER com uma chave pública de teste (RECADOS_CHAVE_PUBLICA) e apontado
       # para um receptor local (RECADOS_ORIGEM), e isso é ambiente do
-      # `next start`, não da spec — ligá-lo no `.env.e2e` de todas as partes
-      # poria a faixa de estreia em toda tela do dono e mudaria o que as outras
-      # specs medem. O que o CI prova é a `recados-canal-dormente` (PARTE_8): a
-      # versão sem chave não mostra nem pede nada. Sem as variáveis, a ativa
-      # pula; o cabeçalho dela tem a receita. Ela TEM de rodar antes do PR que
-      # embute a chave, que também aposenta a dormente.
+      # `next start`, não da spec. A suíte roda com o canal desligado
+      # (`RECADOS_GERAL=desligado`, em `scripts/gerar-env-e2e.sh`), porque ligado
+      # ele poria a faixa de estreia em toda tela do dono e mudaria o que as
+      # outras specs medem. O que o CI prova é a `recados-desligado-no-servidor`
+      # (PARTE_8): com essa linha no `.env`, nada aparece e nada é pedido. Sem as
+      # variáveis dela, a ativa pula; o cabeçalho tem a receita. Ela roda na
+      # bancada antes de todo PR que mexa no canal.
+      #
+      # `modelos-do-plano` entrou aqui em 2026-12-29: o catálogo que o dono marca só
+      # tem modelo de provedor com chave no servidor (ANTHROPIC_API_KEY, que pode
+      # ser falsa), e isso é ambiente do `next start`, não da spec. Ligá-la no
+      # `.env.e2e` de todas as partes tiraria das outras specs o estado "sem chave
+      # de IA", que é o de uma instalação nova. O que o CI prova são a regra e as
+      # portas, no `verify`. Sem a variável, ela pula; o cabeçalho tem a receita.
       FORA_DO_CI: >-
         cadastro-sem-confirmacao-de-email.spec.ts
         aviso-de-caso-chega-no-whatsapp.spec.ts
@@ -1756,6 +1768,7 @@ jobs:
         modelos-do-parceiro-editar-apagar.spec.ts
         cobranca-stripe-teste.spec.ts
         recados-canal-ativo.spec.ts
+        modelos-do-plano.spec.ts
     steps:
       # ── O RELÓGIO DESTA PARTE: ONDE O TETO DE 30 MIN COMEÇA A CONTAR ──────
       #

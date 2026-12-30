@@ -9,6 +9,10 @@ import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 
 const contagem: { fila?: number; unassigned: number } = { unassigned: 0 };
+let naoLidas = 0;
+vi.mock("@/hooks/inbox/useMinhasNaoLidas", () => ({
+  useMinhasNaoLidas: () => ({ data: naoLidas }),
+}));
 vi.mock("@/hooks/auth/AuthProvider", () => ({ useAuth: () => ({ activeOrg: { orgId: "org-1" } }) }));
 vi.mock("@/hooks/inbox/useConversationCounts", () => ({
   useConversationCounts: () => ({ data: { ...contagem, mine: 0, all: 0 } }),
@@ -36,6 +40,25 @@ describe("contador da fila no menu", () => {
     contagem.unassigned = 0;
     const { container } = render(<ContadorDaFila compacto={false} />);
     expect(container.innerHTML).toBe("");
+  });
+
+  it("sem ninguém na Fila, mostra em amarelo as não lidas de quem está logado", () => {
+    contagem.fila = 0;
+    contagem.unassigned = 0;
+    naoLidas = 4;
+    const { container } = render(<ContadorDaFila compacto={false} />);
+    const selo = container.querySelector('[data-testid="contador-de-nao-lidas"]');
+    expect(selo?.textContent).toBe("4");
+    expect(selo?.className).toContain("bg-amber-400");
+  });
+
+  it("cliente sem dono vem antes: um número só, o vermelho", () => {
+    contagem.fila = 2;
+    naoLidas = 4;
+    const { container } = render(<ContadorDaFila compacto={false} />);
+    expect(container.textContent).toBe("2");
+    expect(container.querySelector('[data-testid="contador-de-nao-lidas"]')).toBeNull();
+    naoLidas = 0;
   });
 
   it("Inbox está no menu com o contador da fila declarado", () => {

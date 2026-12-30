@@ -245,7 +245,6 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   try {
     const desfecho = await comIdempotencia({
-      db: supabase,
       organizationId: orgId,
       endpoint: ENDPOINT,
       chave,

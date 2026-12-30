@@ -267,6 +267,27 @@ describe("MOEDAS_SERVIDAS — a lista que a tela oferece", () => {
     expect(MOEDA_PADRAO).toBe("BRL");
   });
 
+  it("serve as moedas da América hispânica que têm centavos, escritas como no país", () => {
+    const escrito = Object.fromEntries(
+      (["ARS", "BOB", "CRC", "DOP", "GTQ", "HNL", "NIO", "UYU"] as const).map((m) => [m, semNbsp(formatCents(123450, m))]),
+    );
+    expect(escrito).toEqual({
+      ARS: "$ 1.234,50",
+      BOB: "Bs 1.234,50",
+      CRC: "₡1 234,50",
+      DOP: "RD$1,234.50",
+      GTQ: "Q 1,234.50",
+      HNL: "L 1,234.50",
+      NIO: "C$1,234.50",
+      UYU: "$ 1.234,50",
+    });
+  });
+
+  it("não serve moeda sem centavos: quem lê o preço digitado ainda multiplica por 100", () => {
+    for (const moeda of MOEDAS_SERVIDAS)
+      expect(new Intl.NumberFormat("en", { style: "currency", currency: moeda }).resolvedOptions().maximumFractionDigits, moeda).toBe(2);
+  });
+
   /**
    * O sol peruano (PEN), para quem opera no Peru (#6667). Servir é o conjunto
    * das três coisas do bloco de `MOEDAS_SERVIDAS`: o seletor oferece, o

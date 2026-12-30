@@ -2,6 +2,8 @@
 /**
  * Quem vê os recados (desenho: C8), e a marca própria em falha fechada.
  */
+import { createHash, createPublicKey } from "node:crypto";
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
@@ -47,10 +49,24 @@ describe("podeVerRecados", () => {
     expect(podeVerRecados({ is_platform_admin: true, platform_admin_scope: "full", support: suporte })).toBe(false);
   });
 
-  it("o canal nasce dormente: a lista embutida é vazia e, sem chave no `.env`, ninguém vê", () => {
-    expect(CHAVES_EMBUTIDAS).toEqual([]);
+  it("as chaves embutidas são as do mantenedor: uma de uso e uma de reserva, com a impressão digital da cerimônia", () => {
+    // Trocar uma chave é trocar quem fala com toda instalação. Este caso obriga a
+    // troca a aparecer em dois arquivos, com a impressão digital à vista de quem revisa.
+    const impressao = (spki: string) =>
+      createHash("sha256").update(Buffer.from(spki, "base64")).digest("hex").slice(0, 16).toUpperCase().match(/.{4}/g)!.join("-");
+    expect(CHAVES_EMBUTIDAS.map((c) => [c.id, c.papel, impressao(c.spki)])).toEqual([
+      ["R1", "uso", "A008-E2E0-4D4E-7FB5"],
+      ["R0", "reserva", "E3AA-8B4F-E3CC-433E"],
+    ]);
+    // Cada uma é uma chave Ed25519 de verdade, não um texto qualquer em base64.
+    for (const c of CHAVES_EMBUTIDAS) {
+      expect(createPublicKey({ key: Buffer.from(c.spki, "base64"), format: "der", type: "spki" }).asymmetricKeyType).toBe("ed25519");
+    }
+  });
+
+  it("sem chave no `.env`, valem as embutidas: o dono vê", () => {
     h.env.RECADOS_CHAVE_PUBLICA = "";
-    expect(podeVerRecados({ is_platform_admin: true, platform_admin_scope: "full", support: null })).toBe(false);
+    expect(podeVerRecados({ is_platform_admin: true, platform_admin_scope: "full", support: null })).toBe(true);
   });
 });
 

@@ -879,7 +879,7 @@ async function runRetomadaAoDevolver(
     media_storage_path: string | null;
     media_derived_text: string | null;
   }>(
-    `select direction, sent_via, type, body, media_url, media_storage_path, media_derived_text
+    `select direction, sent_via, type, body, media_url, media_storage_path, media_derived_text, metadata
        from messages
       where organization_id = $1 and conversation_id = $2
         and coalesce(metadata->>'dispatch_mode', '') <> 'institutional'
@@ -1379,7 +1379,8 @@ async function runFlowDrivenTurn(
         candidateText: resposta.body,
         classes,
         ...(input.hint !== undefined ? { hint: input.hint } : {}),
-        ...(deps.knobs.followupAi?.model !== undefined ? { model: deps.knobs.followupAi.model } : {}),
+        // O knob FOLLOWUP_AI_MODEL do `.env`: escolha de quem opera a instalação.
+        ...(deps.knobs.followupAi?.model !== undefined ? { model: deps.knobs.followupAi.model, modeloDoAmbiente: true as const } : {}),
       },
       { ...(deps.registry !== undefined ? { registry: deps.registry } : {}), log: runLog },
     ).catch((erro: unknown) => {
@@ -1424,7 +1425,8 @@ async function runFlowDrivenTurn(
     {
       context: context.context,
       esperas,
-      ...(deps.knobs.followupAi?.model !== undefined ? { model: deps.knobs.followupAi.model } : {}),
+      // O knob FOLLOWUP_AI_MODEL do `.env`: escolha de quem opera a instalação.
+        ...(deps.knobs.followupAi?.model !== undefined ? { model: deps.knobs.followupAi.model, modeloDoAmbiente: true as const } : {}),
     },
     { ...(deps.registry !== undefined ? { registry: deps.registry } : {}), log: runLog, clock },
   );
@@ -2133,7 +2135,8 @@ async function sendFixedOutbound(
               pool,
               deps.llmCfg,
               { tenantId, leadId, jobId: job.id },
-              { candidate, ...(deps.knobs.promiseSemantic?.model !== undefined ? { model: deps.knobs.promiseSemantic.model } : {}) },
+              // O knob PROMISE_SEMANTIC_MODEL do `.env`: escolha de quem opera a instalação.
+              { candidate, ...(deps.knobs.promiseSemantic?.model !== undefined ? { model: deps.knobs.promiseSemantic.model, modeloDoAmbiente: true as const } : {}) },
               { ...(deps.registry !== undefined ? { registry: deps.registry } : {}), log: runLog },
             ),
         }

@@ -40,6 +40,8 @@ export const CABECALHO_DO_TOKEN = "x-webhook-token";
 export const PARAMETRO_DO_TOKEN_NA_URL = "t";
 /** O parâmetro de query que leva o id do recebimento. */
 export const PARAMETRO_DO_RECEBIMENTO_NA_URL = "r";
+/** O parâmetro de query que leva o localizador da conta de recebimento (§8.4). */
+export const PARAMETRO_DO_LOCALIZADOR_NA_URL = "l";
 
 export type VereditoDaOrigem =
   | { ok: true; modo: "token" | "url_token" }

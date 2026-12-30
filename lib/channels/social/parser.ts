@@ -3,6 +3,8 @@ import { inboxSupported, socialMessageId } from "./catalog";
 import type { ZernioInboundMessage } from "../zernio/webhook";
 
 const text = z.string().min(1);
+const anexoComLink = z.object({ type: text.catch("file"), url: z.url() });
+const tipoDoAnexo = z.object({ type: text });
 const schema = z.object({
   event: z.enum([
     "message.received",
@@ -25,7 +27,8 @@ const schema = z.object({
     sender: z
       .object({ id: text, name: z.string().nullish(), username: z.string().nullish() })
       .nullish(),
-    attachments: z.array(z.object({ type: text, url: z.url() })).default([]),
+    /** Cada anexo é conferido à parte: `url` é opcional no provedor (#7364). */
+    attachments: z.array(z.unknown()).nullish(),
   }),
   conversation: z
     .object({
@@ -39,6 +42,25 @@ export interface SocialMessage extends ZernioInboundMessage {
   platform: string;
   participantId: string;
 }
+
+/**
+ * Descarta só o anexo sem link, como o leitor do WhatsApp; a mensagem fica
+ * (#7364). Se não sobrou texto nem anexo, `anexoSemLink` guarda o tipo do que
+ * veio, para a conversa mostrar que chegou algo em vez de um texto vazio.
+ */
+function lerAnexos(
+  brutos: unknown[],
+  texto: string | null | undefined,
+): Pick<SocialMessage, "attachments" | "anexoSemLink"> {
+  const attachments = brutos.flatMap((bruto) => {
+    const lido = anexoComLink.safeParse(bruto);
+    return lido.success ? [lido.data] : [];
+  });
+  if (attachments.length > 0 || brutos.length === 0 || texto?.trim()) return { attachments };
+  const tipo = tipoDoAnexo.safeParse(brutos[0]);
+  return { attachments, anexoSemLink: { type: tipo.success ? tipo.data.type : "file" } };
+}
+
 export function parseSocialMessage(
   payload: unknown,
   accountId: string,
@@ -75,7 +97,7 @@ export function parseSocialMessage(
     sentVia: p.message.sentVia ?? null,
     text: p.message.text ?? null,
     sentAt: p.message.sentAt ?? null,
-    attachments: p.message.attachments,
+    ...lerAnexos(p.message.attachments ?? [], p.message.text),
     referral: null,
     identity: {
       phone: null,

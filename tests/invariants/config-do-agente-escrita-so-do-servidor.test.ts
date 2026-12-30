@@ -8,7 +8,7 @@
 import { execFileSync } from "node:child_process";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { GOV_ADMIN, GOV_AGENT_A, GOV_MANAGER, GOV_ORG, GOV_PIPELINE, GOV_SESSION, GOV_STAGE, GOV_VIEWER, countAs, seedGov, sql } from "./gov-helpers";
+import { GOV_ADMIN, GOV_AGENT_A, GOV_CONTACT_1, GOV_MANAGER, GOV_ORG, GOV_PIPELINE, GOV_SESSION, GOV_STAGE, GOV_VIEWER, countAs, seedGov, sql } from "./gov-helpers";
 
 const container = process.env.TEST_DB_CONTAINER;
 const molde = process.env.TEST_DB_TEMPLATE_UMA_APLICACAO;
@@ -20,15 +20,24 @@ const FONTE = "97900000-2222-4000-8000-000000000001";
 const TELEFONE = "97900000-3333-4000-8000-000000000001";
 
 const DO_SERVIDOR = [
-  "agent_inbox_items", "ai_agent_runs", "before_send_traces", "channel_knobs", "channel_session_health",
-  "cron_jobs", "disclosure_template_pointers", "disclosure_template_versions", "flywheel_distiller_proposals",
-  "flywheel_judge_verdicts", "job_queue", "judge_alignment_pool", "knowledge_searches", "lead_checkpoints",
-  "lead_notes", "lead_state", "lead_state_transitions", "llm_calls", "metrics", "org_memory_entries",
-  "org_memory_pointers", "org_memory_versions", "outbound_copies", "pacing_ledger", "playbook_pointers",
-  "playbook_versions", "promise_table_pointers", "promise_table_versions", "reentry_knob_pointers",
-  "reentry_knob_versions", "reentry_template_pointers", "reentry_template_versions", "send_ledger",
-  "skill_activations", "skill_pointers", "skill_versions",
+  "agent_inbox_items", "ai_agent_runs", "channel_knobs", "channel_session_health", "cron_jobs",
+  "disclosure_template_pointers", "disclosure_template_versions", "flywheel_distiller_proposals",
+  "knowledge_searches", "lead_checkpoints", "lead_notes", "llm_calls", "metrics", "org_memory_entries",
+  "org_memory_pointers", "org_memory_versions", "pacing_ledger", "playbook_pointers", "playbook_versions",
+  "promise_table_pointers", "promise_table_versions", "reentry_knob_pointers", "reentry_knob_versions",
+  "reentry_template_pointers", "reentry_template_versions", "send_ledger", "skill_activations",
+  "skill_pointers", "skill_versions",
 ];
+/** Também só o servidor escreve; a sessão lê SÓ estas colunas. */
+const POR_COLUNA: Record<string, string[]> = {
+  before_send_traces: ["contact_id", "created_at", "id", "job_id", "organization_id", "tipo_envio", "vetoed_code", "vetoed_gate"],
+  flywheel_judge_verdicts: [],
+  job_queue: ["id", "organization_id", "status"],
+  judge_alignment_pool: [],
+  lead_state: ["contact_id", "next_action", "next_action_seq", "organization_id", "updated_at"],
+  lead_state_transitions: ["created_at", "organization_id", "to_stage"],
+  outbound_copies: [],
+};
 
 function psql(db: string, script: string): string {
   return execFileSync(
@@ -61,7 +70,7 @@ beforeAll(() => {
   seedGov();
   sql(`
     insert into public.lead_notes (organization_id, contact_id, headline, body)
-      select '${GOV_ORG}', id, 'nota 9790', 'corpo' from public.contacts where organization_id = '${GOV_ORG}' limit 1;
+      values ('${GOV_ORG}', '${GOV_CONTACT_1}', 'nota 9790', 'corpo');
     insert into public.meta_templates (organization_id, waba_id, name, language, status, components, contract_hash)
       values ('${GOV_ORG}', 'waba-9790', 'aviso', 'pt_BR', 'APPROVED', '[]'::jsonb, 'h');
     insert into public.phone_numbers (id, organization_id, number, trunk_endpoint)
@@ -113,6 +122,22 @@ describe.each([["instalação", INSTALADO], ["atualização", "postgres"]])("cat
       ),
     ).filter((l) => !l.endsWith(":true:false:false:true"));
     expect(fora).toEqual([]);
+  });
+
+  it.each(Object.entries(POR_COLUNA))("%s: a sessão lê só as colunas da lista e não escreve; o servidor lê e escreve", (tabela, colunas) => {
+    const pode = (papel: string, privilegio: string) =>
+      psql(db, `select has_table_privilege('${papel}', 'public.${tabela}', '${privilegio}');`);
+    const lidas = psql(
+      db,
+      `select a.attname from pg_attribute a
+        where a.attrelid = 'public.${tabela}'::regclass and a.attnum > 0 and not a.attisdropped
+          and has_column_privilege('authenticated', a.attrelid, a.attname, 'select');`,
+    );
+    expect(linhas(lidas).sort()).toEqual(colunas);
+    expect(pode("authenticated", "insert, update, delete, truncate")).toBe("f");
+    expect(psql(db, `select has_any_column_privilege('anon', 'public.${tabela}', 'select, insert, update');`)).toBe("f");
+    expect(pode("anon", "delete, truncate")).toBe("f");
+    expect(["select", "insert", "update", "delete"].map((p) => pode("service_role", p))).toEqual(["t", "t", "t", "t"]);
   });
 
   it.each(["channel_sessions", "tenant_integrations"])(

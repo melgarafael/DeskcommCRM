@@ -32,3 +32,8 @@ export function useConversation(id: string | null, enabled: boolean, orgId?: str
 export function isNotFound(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404;
 }
+
+/** true quando o servidor recusou a leitura (sessão, permissão ou escopo), e não quando ela só falhou. */
+export function leituraRecusada(error: unknown): boolean {
+  return error instanceof ApiError && [401, 403, 404].includes(error.status);
+}

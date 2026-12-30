@@ -123,6 +123,8 @@ const CONTEXTO = {
     custom_fields: { gancho: "cf-contato" },
   },
   lead: { title: "Negocio X", custom_fields: { gancho: "cf-negocio" } },
+  // A cobrança que o `buildContext` põe nos gatilhos `pagamento.*`.
+  pagamento: { valor: "R$ 150,00", vencimento: "2026-12-31", descricao: "Sinal" },
   // Hotelaria (T5): a reserva que o `buildContext` põe nos gatilhos `hotelaria.*`.
   reserva: {
     quarto: "214",
@@ -152,6 +154,9 @@ const TOKEN_DE_EXEMPLO: Record<string, string> = {
   "reserva.saida": "{{reserva.saida}}",
   "reserva.hotel": "{{reserva.hotel}}",
   "reserva.link_de_avaliacao": "{{reserva.link_de_avaliacao}}",
+  "pagamento.valor": "{{pagamento.valor}}",
+  "pagamento.vencimento": "{{pagamento.vencimento}}",
+  "pagamento.descricao": "{{pagamento.descricao}}",
 };
 
 describe("o catálogo descreve o que o Inbox e a campanha fazem, variável por variável", () => {
@@ -214,6 +219,9 @@ describe("o catálogo descreve o que a automação faz, variável por variável"
     { token: "{{reserva.link_de_avaliacao}}", esperado: "https://g.page/r/xyz" },
     { token: "{{reserva.chegada}}", esperado: "2026-12-20" },
     { token: "{{reserva.saida}}", esperado: "2026-12-23" },
+    { token: "{{pagamento.valor}}", esperado: "R$ 150,00" },
+    { token: "{{pagamento.vencimento}}", esperado: "2026-12-31" },
+    { token: "{{pagamento.descricao}}", esperado: "Sinal" },
   ];
 
   for (const caso of casos) {
@@ -426,6 +434,9 @@ describe("a divergência entre as fontes não fica escondida", () => {
         "reserva.saida",
         "reserva.hotel",
         "reserva.link_de_avaliacao",
+        "pagamento.valor",
+        "pagamento.vencimento",
+        "pagamento.descricao",
       ].sort(),
     );
     for (const lacuna of doInbox) {
@@ -636,6 +647,9 @@ describe("as variáveis exclusivas de cada fonte", () => {
         "reserva.saida",
         "reserva.hotel",
         "reserva.link_de_avaliacao",
+        "pagamento.valor",
+        "pagamento.vencimento",
+        "pagamento.descricao",
       ].sort(),
     );
     expect([...exclusivasDe("fluxo")].sort()).toEqual(["lead.*"].sort());

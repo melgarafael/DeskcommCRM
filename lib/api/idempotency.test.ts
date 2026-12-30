@@ -25,6 +25,9 @@
 
 import { describe, expect, it, vi } from "vitest";
 
+const servidor = vi.hoisted(() => ({ db: {} as unknown }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => servidor.db }));
+
 import {
   comIdempotencia,
   hashDaColuna,
@@ -229,8 +232,8 @@ function reserva(over: Partial<Linha> = {}): Linha {
 }
 
 function entrada(d: ReturnType<typeof duble>, executar: () => Promise<{ resposta: unknown; status: number }>) {
+  servidor.db = d.db;
   return {
-    db: d.db as never,
     organizationId: ORG,
     endpoint: ENDPOINT,
     chave: CHAVE,
@@ -359,6 +362,7 @@ describe("comIdempotencia", () => {
       expires_at: expiraReserva,
     });
     expect(posse.filtros).toEqual([
+      ["organization_id", ORG],
       ["id", "linha-fixture"],
       ["expires_at", RECIBO_VENCIDO],
     ]);
@@ -477,5 +481,34 @@ describe("a fronteira da coluna `bytea` (request_hash)", () => {
     // nenhum — erra para o lado do conflito, nunca do replay indevido.
     expect(hashLido({ inesperado: true })).toBeNull();
     expect(hashLido(null)).toBeNull();
+  });
+});
+
+describe("o hash mudou de versão: `corpoDaVersaoAnterior`", () => {
+  const ANTIGO = { title: "Boas-vindas", escolhido_pelo_servidor: "t1" };
+  const repetir = async (linha: Linha, corpoDaVersaoAnterior?: (r: unknown) => Promise<unknown>) => {
+    const executar = vi.fn(async () => ({ resposta: { id: "DUPLICADO" }, status: 201 }));
+    const d = duble({ linhas: [linha] });
+    const desfecho = await comIdempotencia({ ...entrada(d, executar), ...(corpoDaVersaoAnterior ? { corpoDaVersaoAnterior } : {}) });
+    expect(executar).not.toHaveBeenCalled();
+    return desfecho.tipo;
+  };
+  const refazer = async (r: unknown) => ({ ...CORPO, escolhido_pelo_servidor: (r as { id: string }).id });
+  const antigo = { request_hash: hashDaColuna(hashDoCorpo(ANTIGO)) };
+
+  it("recibo antigo do MESMO pedido: replay, nunca um segundo efeito", async () => {
+    expect(await repetir(recibo(antigo), refazer)).toBe("replay");
+  });
+
+  it.each([
+    ["o corpo refeito é de outro pedido", async () => ({ title: "Outro" })],
+    ["não há como refazer o corpo", async () => null],
+    ["ninguém ensinou a refazer", undefined],
+  ])("%s: conflito", async (_caso, refaz) => {
+    expect(await repetir(recibo(antigo), refaz)).toBe("conflito");
+  });
+
+  it("reserva antiga ainda em curso: em_curso, porque não há resposta para comparar", async () => {
+    expect(await repetir(reserva(antigo), refazer)).toBe("em_curso");
   });
 });

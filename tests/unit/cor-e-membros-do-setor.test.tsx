@@ -324,3 +324,20 @@ describe("#3876 F3 — módulo desligado", () => {
     expect(screen.queryByTestId("cor-do-setor")).toBeNull();
   });
 });
+
+describe("#7137 — dica ao passar o mouse nos botões do setor", () => {
+  it("horário, editar e apagar mostram title igual ao aria-label", async () => {
+    renderClient();
+
+    const comercial = await cardDoSetor("Comercial");
+    for (const nome of [
+      "Horário do setor Comercial",
+      "Editar setor Comercial",
+      "Apagar setor Comercial",
+    ]) {
+      const botao = within(comercial).getByRole("button", { name: nome });
+      expect(botao.getAttribute("aria-label")).toBe(nome);
+      expect(botao.getAttribute("title")).toBe(botao.getAttribute("aria-label"));
+    }
+  });
+});

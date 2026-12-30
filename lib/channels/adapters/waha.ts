@@ -179,8 +179,8 @@ export const wahaAdapter: ChannelAdapter = {
    * a segunda linha (#196). Reduzir aqui (não no handler) mantém a regra do id
    * dentro da fronteira de canal.
    */
-  canonicalExternalId(externalId: string): string {
-    return canonicalWahaExternalId(externalId);
+  canonicalExternalId(externalId: string, recipient: string): string {
+    return canonicalWahaExternalId(externalId, recipient);
   },
 
   // Mesmo pre-check que o handler já fazia com `getWahaClient() !== null`,

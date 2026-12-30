@@ -45,6 +45,7 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
+import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
 
@@ -104,6 +105,25 @@ export async function PATCH(
       422,
       { details: parsed.error.flatten().fieldErrors as Record<string, unknown>, requestId },
     );
+  }
+
+  // Quem decide se a demanda está ao alcance é o cliente de quem pede; a escrita é do servidor.
+  const visivel = await authz.supabase
+    .from("demandas")
+    .select("id")
+    .eq("id", id)
+    .eq("organization_id", organizationId)
+    .maybeSingle();
+  if (visivel.error && visivel.error.code !== "22P02") {
+    logger.error("[demandas] leitura falhou", {
+      requestId,
+      organization_id: organizationId,
+      codigo: visivel.error.code ?? null,
+    });
+    return fail("internal_error", t("Não foi possível ler a demanda."), 500, { requestId });
+  }
+  if (!visivel.data) {
+    return fail("not_found", t("Demanda não encontrada, ou já encerrada."), 404, { requestId });
   }
 
   const admin = createAdminClient();

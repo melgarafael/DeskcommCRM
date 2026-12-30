@@ -56,6 +56,7 @@ const NOMES_PROPRIOS_COM_ACENTO = new Set([
   "Cuiabá",
   "Brasília",
   "Bogotá",
+  "José", // San José (Costa Rica)
   "Asunción", // capital do Paraguai: o inglês usa a grafia espanhola
   "María", // nome de exemplo num placeholder
 ]);

@@ -39,7 +39,7 @@ type Props = {
   aoMudarAbertura: (aberto: boolean) => void;
   /** `YYYY-MM-DD` vindo do clique numa célula do calendário. */
   prazoSugerido?: string;
-  sugestao?: { title: string; description: string; hora: string | null };
+  sugestao?: { title: string; description: string; hora: string | null; vinculo?: string };
   aoSalvar: (entrada: NovaTarefa) => Promise<unknown>;
   leadId?: string | null;
   contactId?: string | null;
@@ -267,6 +267,7 @@ export function FormularioDeTarefa({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{editando ? t("Editar tarefa") : t("Nova tarefa")}</DialogTitle>
+          {sugestao?.vinculo && <p className="text-sm break-words">{sugestao.vinculo}</p>}
         </DialogHeader>
 
         <form onSubmit={enviar} className="space-y-4">

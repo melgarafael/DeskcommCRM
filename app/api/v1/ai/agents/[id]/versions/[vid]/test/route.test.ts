@@ -489,7 +489,8 @@ describe("POST .../versions/:vid/test — core compartilhado", () => {
 
     expect(selectsDeVersao).toHaveLength(1);
     const colunas = (selectsDeVersao[0] ?? "").split(",").map((c) => c.trim()).sort();
-    expect(colunas).toEqual(["channel_session_id", "id"]);
+    // Modelo, chave e operador são lidos só para recusar o modelo que o plano não paga.
+    expect(colunas).toEqual(["channel_session_id", "credential_id", "id", "model", "operator_enabled", "operator_model", "provider"]);
     expect(vi.mocked(testAgentVersion)).toHaveBeenCalledWith(
       expect.anything(),
       expect.anything(),

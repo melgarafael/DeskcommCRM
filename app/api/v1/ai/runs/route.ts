@@ -61,6 +61,9 @@ const O_QUE_FAZER: Record<string, string> = {
   // empresa, e a chave que ia junto era a da instalação (decisão 22-a).
   endereco_exige_chave_da_empresa:
     "A chamada foi recusada porque este ponto usa um endereço próprio e a empresa não tem chave cadastrada para ele — a chave da instalação não vai para endereço escolhido pela empresa. Cadastre a chave da empresa em Agente de IA › Provedores, ou tire o endereço próprio do ponto.",
+  // A terceira: modelo fora do plano da empresa com a chave da instalação.
+  modelo_fora_do_plano:
+    "A IA não respondeu porque este modelo não está incluído no plano desta empresa, e fora do plano um modelo só roda com a chave da própria empresa. Escolha um modelo incluído em Agente de IA › Provedores, cadastre e valide a chave da empresa em IA › Credenciais, ou peça a quem administra o servidor para liberar o modelo no plano dela.",
   erro_desconhecido:
     "Não conseguimos classificar esta falha. A mensagem original do provedor está abaixo.",
   // As falhas do Jev (`jev_*`), escritas junto do cliente dele.
