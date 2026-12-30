@@ -1,7 +1,16 @@
 "use client";
 import { useT } from "@/hooks/i18n/useT";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { CaretDown, CaretLeft, CaretRight, DotsThree, Funnel, MagnifyingGlass, X } from "@/lib/ui/icons";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  CaretDown,
+  CaretLeft,
+  CaretRight,
+  DotsThree,
+  Funnel,
+  MagnifyingGlass,
+  SlidersHorizontal,
+  X,
+} from "@/lib/ui/icons";
 import { VagaDoAssistente } from "@/components/assistente-gerencial/VagaDoAssistente";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Input } from "@/components/ui/input";
@@ -191,6 +200,40 @@ export function contarFiltrosAtivos(value: InboxFiltersValue): number {
 }
 
 /**
+ * Uma linha do painel de filtros: rótulo e controle nas duas colunas da grade
+ * de fora (`subgrid`, para os rótulos alinharem). Some quando o controle não
+ * desenha nada — o `SeletorDeAtendente` devolve `null` sem provedor de consultas,
+ * e um rótulo sem controle ao lado parece defeito.
+ */
+const LINHA_DO_PAINEL = "col-span-2 grid grid-cols-subgrid items-center has-[>div:empty]:hidden";
+
+/**
+ * Quantos filtros moram DENTRO do painel do computador — tudo o que
+ * `contarFiltrosAtivos` conta, menos «Não lidos», que fica à vista ao lado do
+ * botão «Filtros» e por isso não precisa do número para ser lembrado.
+ */
+export function contarFiltrosDoPainel(value: InboxFiltersValue): number {
+  return contarFiltrosAtivos(value) - (value.onlyUnread ? 1 : 0);
+}
+
+/**
+ * O que «Limpar estes filtros» desfaz: só o painel. Busca, aba e «Não lidos»
+ * ficam. O nome é outro que o «Limpar filtros» da lista vazia de propósito: o
+ * de lá limpa TUDO, e com os dois na tela o mesmo nome prometeria o mesmo.
+ */
+export function semFiltrosDoPainel(value: InboxFiltersValue): InboxFiltersValue {
+  return {
+    ...value,
+    onlyGroups: false,
+    channel_session_id: undefined,
+    sector_id: undefined,
+    tag: undefined,
+    tagMode: undefined,
+    assigned_to: undefined,
+  };
+}
+
+/**
  * O conteúdo de UMA opção do seletor de fila (#3876): o ponto da cor, o nome e
  * quantas conversas esperam ali.
  *
@@ -273,6 +316,12 @@ interface Props {
    * continua sem saber de permissão nem de rota: isto é só um lugar na linha.
    */
   acaoDaBusca?: ReactNode;
+  /**
+   * A ordem da lista, à DIREITA da linha de «Filtros» (hoje só a aba Fila tem
+   * ordem a escolher). Vem de quem monta pela mesma razão de `acaoDaBusca`: a
+   * preferência é do layout; aqui é só o lugar na linha.
+   */
+  ordenacao?: ReactNode;
 }
 
 export function InboxFilters({
@@ -281,6 +330,7 @@ export function InboxFilters({
   filas: filasDaOrganizacao,
   abasIniciais,
   acaoDaBusca,
+  ordenacao,
 }: Props) {
   const t = useT();
   const [abasDaPessoa, setAbasDaPessoa] = useState<AbaDaPessoa[]>(() => abasIniciais ?? abasPadrao());
@@ -300,6 +350,32 @@ export function InboxFilters({
    */
   const [filtrosAbertos, setFiltrosAbertos] = useState(false);
   const filtrosAtivos = contarFiltrosAtivos(value);
+  /**
+   * O PAINEL DE FILTROS DO COMPUTADOR — trocou a fila única que rolava por
+   * dentro com a barra escondida: na coluna de 272 px o último seletor ficava
+   * cortado e não havia como alcançá-lo sem saber que a fila rolava.
+   *
+   * Fechado, mostra só «Filtros · N» e «Não lidos»; aberto, cada filtro numa
+   * linha com rótulo e a largura toda. ABRE quando a contagem do painel sai
+   * de zero — no primeiro render (tag da URL) ou depois dele: os filtros
+   * lembrados chegam num efeito do `InboxLayout`, um render DEPOIS da montagem,
+   * e um `useState(() => …)` sozinho os perdia («Filtros · 1» com o painel
+   * fechado). Só a passagem de 0 para mais abre: com filtro ligado e o painel
+   * fechado pela pessoa, nada o reabre.
+   *
+   * Fechado ele continua montado (`hidden`), e não desmontado: o menu de
+   * etiqueta guarda estado próprio (busca, aberto) que não pode sumir.
+   */
+  const filtrosDoPainel = contarFiltrosDoPainel(value);
+  const [painelAberto, setPainelAberto] = useState(() => filtrosDoPainel > 0);
+  // Estado derivado no render (o padrão do React para "reagir a uma prop"),
+  // e não `useEffect`: sem um render a mais com o painel fechado.
+  const [contagemVista, setContagemVista] = useState(filtrosDoPainel);
+  if (contagemVista !== filtrosDoPainel) {
+    setContagemVista(filtrosDoPainel);
+    if (contagemVista === 0 && filtrosDoPainel > 0) setPainelAberto(true);
+  }
+  const idDoPainel = useId();
   const tabsListRef = useRef<HTMLDivElement>(null);
   const [moreTabs, setMoreTabs] = useState({ left: false, right: false });
   const updateMoreTabs = useCallback(() => {
@@ -718,11 +794,11 @@ export function InboxFilters({
   // bloco estático do computador OU na gaveta do celular (#5465).
   const temSeletoresDeFiltro =
     showChannelSwitch || mostrarSeletorDeTag || mostrarSeletorDeAtendente || mostrarSeletorDeFila;
-  const seletoresDeFiltro = (
-    <>
-      {(showChannelSwitch || mostrarSeletorDeTag || mostrarSeletorDeAtendente) && (
-        <div className="flex gap-2">
-          {showChannelSwitch && (
+  //
+  // Cada seletor é uma peça solta: a gaveta do celular os arruma em cápsulas
+  // lado a lado, e o painel do computador em linhas com rótulo (o painel que
+  // trocou a fila que rolava escondida). Os controles são os MESMOS.
+  const seletorDeNumero = showChannelSwitch && (
             <Select
               value={value.channel_session_id ?? "all"}
               onValueChange={(v) =>
@@ -756,9 +832,9 @@ export function InboxFilters({
                 ))}
               </SelectContent>
             </Select>
-          )}
+  );
 
-          {mostrarSeletorDeTag && (
+  const seletorDeTag = mostrarSeletorDeTag && (
             <DropdownMenu
               onOpenChange={(aberto) => {
                 // `menuDeEtiquetaAberto` é o que impede a condição de
@@ -909,26 +985,22 @@ export function InboxFilters({
                 )}
               </DropdownMenuContent>
             </DropdownMenu>
-          )}
+  );
 
-          {mostrarSeletorDeAtendente && (
+  const seletorDeAtendente = mostrarSeletorDeAtendente && (
             <SeletorDeAtendente
               value={value.assigned_to}
               onChange={(atendente) => onChange({ ...value, assigned_to: atendente })}
             />
-          )}
-        </div>
-      )}
+  );
 
-      {/* A FILA (#3876) ganha LINHA PRÓPRIA, e não a quarta cápsula da fileira
-          de cima: aquela linha divide 280 px entre número, etiqueta e
-          atendente, e um quarto controle truncaria os quatro. Aqui o seletor
-          tem a largura toda, o que deixa o nome da fila legível — e a cor
-          (migration 9084) aparece no item e no gatilho, porque o `SelectValue`
-          desenha os filhos do item escolhido. Sem cor, nada muda: o ponto só
-          existe quando a fila declarou uma. */}
-      {mostrarSeletorDeFila && (
-        <div className="flex gap-2">
+  // A FILA (#3876) ganha LINHA PRÓPRIA na gaveta, e não a quarta cápsula da
+  // fileira de cima: aquela linha divide 280 px entre número, etiqueta e
+  // atendente, e um quarto controle truncaria os quatro. A cor (migration 9084)
+  // aparece no item e no gatilho, porque o `SelectValue` desenha os filhos do
+  // item escolhido. Sem cor, nada muda: o ponto só existe quando a fila
+  // declarou uma.
+  const seletorDeFila = mostrarSeletorDeFila && (
           <Select
             value={value.sector_id ?? "todas"}
             onValueChange={(v) =>
@@ -961,8 +1033,18 @@ export function InboxFilters({
               ))}
             </SelectContent>
           </Select>
+  );
+
+  const seletoresDeFiltro = (
+    <>
+      {(showChannelSwitch || mostrarSeletorDeTag || mostrarSeletorDeAtendente) && (
+        <div className="flex gap-2">
+          {seletorDeNumero}
+          {seletorDeTag}
+          {seletorDeAtendente}
         </div>
       )}
+      {mostrarSeletorDeFila && <div className="flex gap-2">{seletorDeFila}</div>}
     </>
   );
 
@@ -1070,67 +1152,6 @@ export function InboxFilters({
                 )}
               </button>
             </SheetTrigger>
-          </div>
-
-          {/*
-            UMA FILA SÓ NO COMPUTADOR (auditoria de design, G2).
-
-            Antes: os dois chips «Não lidos»/«Grupos» numa linha e os seletores
-            de número, etiqueta, atendente e fila em até duas linhas abaixo —
-            três faixas, ~112 px de topo numa coluna de 272 px, e a lista abria
-            mostrando 2 ou 3 conversas. Agora chips e seletores moram numa fila
-            única que rola POR DENTRO; a barra de rolagem some
-            (`[scrollbar-width:none]`) porque o corte do último controle já diz
-            que a fila anda — e nada fica escondido atrás de um menu (#5465).
-
-            Nada foi apagado: os mesmos controles, o mesmo `value`, o mesmo
-            `onChange`. Abaixo de `md` a fila não existe (`hidden md:flex`): lá
-            eles moram na gaveta do #5465, que segue sendo a mesma instância.
-          */}
-          <div
-            data-testid="fila-de-filtros"
-            className="hidden w-full min-w-0 flex-nowrap items-center gap-2 overflow-x-auto [scrollbar-width:none] md:flex [&>div]:flex-none [&>div]:flex-nowrap [&_[role=combobox]]:w-44 [&_[role=combobox]]:flex-none"
-          >
-            {/* Os chips ficam NESSA fila (antes desciam a uma linha própria).
-                `md:pointer-fine:h-8` alinha a altura deles à dos seletores no
-                computador; no toque seguem com 36 px, como estavam. */}
-            <div className="hidden shrink-0 items-center gap-2 md:flex">
-              {/* Botão pressionável em vez de Switch: o filtro vive na mesma linha
-                  da busca, e o Switch com rótulo pedia uma linha inteira só para
-                  si numa coluna de 280px. */}
-              <button
-                type="button"
-                aria-pressed={value.onlyUnread}
-                onClick={() => onChange({ ...value, onlyUnread: !value.onlyUnread })}
-                className={cn(
-                  "h-9 shrink-0 rounded-full border px-3 text-xs font-medium transition-colors md:pointer-fine:h-8",
-                  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-                  value.onlyUnread
-                    ? "border-accent bg-accent text-accent-foreground"
-                    : "border-border bg-transparent text-text-muted hover:bg-surface-elevated",
-                )}
-              >
-                {t("Não lidos")}
-              </button>
-              {/* MESMO PADRÃO do botão acima: filtro auxiliar pressionável, na
-                  mesma linha. "Grupos" manda `is_group=true` na listagem — sem ele
-                  a aba mostra tudo, individual e grupo misturados, como hoje. */}
-              <button
-                type="button"
-                aria-pressed={value.onlyGroups ?? false}
-                onClick={() => onChange({ ...value, onlyGroups: !value.onlyGroups })}
-                className={cn(
-                  "h-9 shrink-0 rounded-full border px-3 text-xs font-medium transition-colors md:pointer-fine:h-8",
-                  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-                  value.onlyGroups
-                    ? "border-accent bg-accent text-accent-foreground"
-                    : "border-border bg-transparent text-text-muted hover:bg-surface-elevated",
-                )}
-              >
-                {t("Grupos")}
-              </button>
-            </div>
-            {temSeletoresDeFiltro && seletoresDeFiltro}
           </div>
 
           {/* A GAVETA DO CELULAR (#5465) — o `Sheet` do repo (Radix Dialog), e não
@@ -1473,6 +1494,133 @@ export function InboxFilters({
           </DropdownMenu>
         </div>
       </Tabs>
+
+      {/*
+        A LINHA DE FILTROS DO COMPUTADOR, abaixo das abas: a aba diz ONDE se
+        olha, os filtros refinam dentro dela. «Filtros · N» abre o painel;
+        «Não lidos» é o filtro de todo dia e fica fora; a ordem vai à direita.
+        No celular só a ordem aparece aqui — o resto mora na gaveta (#5465).
+      */}
+      <div
+        data-testid="linha-de-filtros"
+        className={cn(
+          "@container items-center gap-2 border-t border-border px-3 py-2 max-md:border-t-0 max-md:border-b max-md:py-px",
+          ordenacao ? "flex" : "hidden md:flex",
+        )}
+      >
+        <div className="hidden shrink-0 items-center gap-2 md:flex">
+          <button
+            type="button"
+            data-testid="abrir-painel-de-filtros"
+            aria-expanded={painelAberto}
+            aria-controls={idDoPainel}
+            onClick={() => setPainelAberto((aberto) => !aberto)}
+            className={cn(
+              "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors md:pointer-fine:h-8",
+              "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+              filtrosDoPainel > 0 || painelAberto
+                ? "border-accent bg-accent-soft text-accent"
+                : "border-border bg-transparent text-text-muted hover:bg-surface-elevated hover:text-text",
+            )}
+          >
+            <SlidersHorizontal size={14} aria-hidden />
+            {t("Filtros")}
+            {filtrosDoPainel > 0 && <span className="tabular-nums">· {filtrosDoPainel}</span>}
+          </button>
+          <button
+            type="button"
+            aria-pressed={value.onlyUnread}
+            onClick={() => onChange({ ...value, onlyUnread: !value.onlyUnread })}
+            className={cn(
+              "h-9 shrink-0 rounded-full border px-3 text-xs font-medium transition-colors md:pointer-fine:h-8",
+              "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+              value.onlyUnread
+                ? "border-accent bg-accent-soft text-accent"
+                : "border-border bg-transparent text-text-muted hover:bg-surface-elevated hover:text-text",
+            )}
+          >
+            {t("Não lidos")}
+          </button>
+        </div>
+        {ordenacao && <div className="flex min-w-0 items-center md:ml-auto">{ordenacao}</div>}
+      </div>
+
+      {/* O PAINEL. Rótulo à esquerda e controle com a largura que sobra: nada
+          rola, nada corta. `hidden` quando fechado — ver `painelAberto`. */}
+      <div
+        id={idDoPainel}
+        data-testid="painel-de-filtros"
+        hidden={!painelAberto}
+        className="max-md:hidden px-3 pb-3"
+      >
+        <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 rounded-lg border border-border p-3 text-xs">
+          <div className={LINHA_DO_PAINEL}>
+          <span className="text-text-muted">{t("Tipo")}</span>
+          <div className="flex gap-2" role="group" aria-label={t("Tipo de conversa")}>
+            {(
+              [
+                [false, t("Todos")],
+                [true, t("Grupos")],
+              ] as const
+            ).map(([grupos, rotulo]) => {
+              const ativo = (value.onlyGroups ?? false) === grupos;
+              return (
+                <button
+                  key={String(grupos)}
+                  type="button"
+                  aria-pressed={ativo}
+                  onClick={() => onChange({ ...value, onlyGroups: grupos })}
+                  className={cn(
+                    "h-9 shrink-0 rounded-full border px-3 text-xs font-medium transition-colors md:pointer-fine:h-8",
+                    "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+                    ativo
+                      ? "border-accent bg-accent-soft text-accent"
+                      : "border-border bg-transparent text-text-muted hover:bg-surface-elevated hover:text-text",
+                  )}
+                >
+                  {rotulo}
+                </button>
+              );
+            })}
+          </div>
+          </div>
+          {seletorDeNumero && (
+            <div className={LINHA_DO_PAINEL}>
+              <span className="text-text-muted">{t("Número")}</span>
+              <div className="flex min-w-0">{seletorDeNumero}</div>
+            </div>
+          )}
+          {seletorDeTag && (
+            <div className={LINHA_DO_PAINEL}>
+              <span className="text-text-muted">{t("Tags")}</span>
+              <div className="flex min-w-0">{seletorDeTag}</div>
+            </div>
+          )}
+          {seletorDeAtendente && (
+            <div className={LINHA_DO_PAINEL}>
+              <span className="text-text-muted">{t("Atendente")}</span>
+              <div className="flex min-w-0">{seletorDeAtendente}</div>
+            </div>
+          )}
+          {seletorDeFila && (
+            <div className={LINHA_DO_PAINEL}>
+              <span className="text-text-muted">{t("Fila")}</span>
+              <div className="flex min-w-0">{seletorDeFila}</div>
+            </div>
+          )}
+          {filtrosDoPainel > 0 && (
+            <div className="col-span-2 flex justify-end">
+              <button
+                type="button"
+                onClick={() => onChange(semFiltrosDoPainel(value))}
+                className="rounded-md text-xs font-medium text-accent hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {t("Limpar estes filtros")}
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
       <DialogoDasAbas
         aberto={organizandoAbas}
         onAbertoChange={setOrganizandoAbas}
