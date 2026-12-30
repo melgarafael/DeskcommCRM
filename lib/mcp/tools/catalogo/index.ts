@@ -30,6 +30,7 @@ import { TOOLS_HONORARIOS } from "./honorarios";
 import { TOOLS_HOTELARIA } from "./hotelaria";
 import { TOOLS_MARKETING } from "./marketing";
 import { TOOLS_OPERACAO } from "./operacao";
+import { TOOLS_PAGAMENTOS } from "./pagamentos";
 import { TOOLS_RECEITAS_EXTERNAS } from "./receitas-externas";
 import { TOOLS_RETENCAO } from "./retencao";
 import { TOOLS_TAREFAS } from "./tarefas";
@@ -55,6 +56,7 @@ export const TOOL_CATALOG: ReadonlyArray<McpToolCatalogEntry> = [
   ...TOOLS_HOTELARIA,
   ...TOOLS_MARKETING,
   ...TOOLS_OPERACAO,
+  ...TOOLS_PAGAMENTOS,
   ...TOOLS_RETENCAO,
   ...TOOLS_TAREFAS,
 ];

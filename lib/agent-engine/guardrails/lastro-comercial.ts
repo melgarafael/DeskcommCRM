@@ -16,9 +16,9 @@
  *
  * Puro: sem rede e sem banco. Quem monta as fontes é o turno do agente.
  */
-import { MOEDAS_SERVIDAS, formatCents, parseReaisToCents } from '@/lib/money';
+import { MOEDAS_SERVIDAS, formatCents, parseReaisToCents, separadoresDaMoeda } from '@/lib/money';
 import type { LeadContext } from '@/lib/agent-engine/edge/crm/get-lead-context';
-import { extractPromises, normalizarParaLeitura } from './promise/engine';
+import { ehLidaSoNaOrg, extractPromises, normalizarParaLeitura } from './promise/engine';
 import type { PromiseTable } from './promise/table';
 
 /**
@@ -62,7 +62,7 @@ const PERCENTUAL = /(?<![\d.,])(\d{1,3}(?:,\d+)?)\s*(?:%|por\s*cento)/gi;
 // "R$ 5 mil-folhas" não são R$ 5.000.
 const PRECO_SOLTO = /(R\$|€|S\/\.?)\s*(\d[\d.,]*\d|\d)([\u0020\u00a0\u202f]?(?:mil|k)(?![\p{L}\p{N}-]))?/giu;
 const DECIMAL_SEM_MOEDA = /(?<![\d.,])\d{1,3}(?:\.\d{3})*,\d{2}(?![\d,])/g;
-// O kwanza escreve o milhar por ESPAÇO ("Plano;1 234,50"). A leitura acima pega só "234,50"; esta,
+// O kwanza e o colón escrevem o milhar por ESPAÇO ("Plano;1 234,50"). A leitura acima pega só "234,50"; esta,
 // o número inteiro. As duas ficam, como na candidata, que registra as duas leituras do espaço.
 const DECIMAL_SEM_MOEDA_MILHAR_POR_ESPACO = /(?<![\d.,]|\d[\u0020\u00a0\u202f])\d{1,3}(?:[\u0020\u00a0\u202f]\d{3})+,\d{2}(?![\d,])/gu;
 // A tabela sem moeda em sol, dólar ou peso mexicano escreve o decimal por PONTO
@@ -94,9 +94,11 @@ const NUMERO_OU_DESCONTO = /\d|\bdesconto|\breembols|\bestorn/;
 const naoConcede = (f: string): boolean =>
   RECUSA_OU_PENDENCIA.test(NUMERO_OU_DESCONTO.test(f) ? f : f.replace(NEGA_O_CUSTO, ' '));
 
-// `\.(?!\d)`: "R$ 1.400" não se parte em "R$ 1" e "400"; nem "S/. 2,500" em "S/" e "2,500"
+// `\.(?!\d)`: "R$ 1.400" não se parte em "R$ 1" e "400"; nem "S/. 2,500" em "S/" e "2,500", nem
+// "Bs. 250", "Lps. 250", "L. 250" e "Q. 250" (só quando o número vem logo depois: "tamanho L. Fica R$ 5" parte).
 // (sem flag de caixa: o texto chega também em minúsculas).
-const frases = (t: string): string[] => t.split(/\n+|[!?]+|(?<!\bs\/)\.(?!\d)/i);
+const frases = (t: string): string[] =>
+  t.split(/\n+|[!?]+|(?<!\bs\/)(?<!\b(?:bs|l(?:ps)?|q)(?=\.\s*\d))\.(?!\d)/i);
 
 const semAcento = (t: string): string =>
   t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -111,7 +113,11 @@ function valores(cru: string, daEmpresa = false, moedaDaOrg?: string): Set<strin
   // `extractPromises` recebe o cru: ela procura o numeral especial antes de normalizar.
   const texto = normalizarParaLeitura(cru);
   const lePen = moedaDaOrg === 'PEN';
-  const moedaDecimalPorPonto = lePen || moedaDaOrg === 'USD' || moedaDaOrg === 'MXN' ? moedaDaOrg : undefined;
+  // A tabela sem símbolo ("Limpieza;220.00") é lida na convenção da moeda da org.
+  const moedaLida = lePen || ehLidaSoNaOrg(moedaDaOrg) ? moedaDaOrg : undefined;
+  const separadores = moedaLida === undefined ? undefined : separadoresDaMoeda(moedaLida);
+  const moedaDecimalPorPonto = separadores?.decimal === '.' ? moedaLida : undefined;
+  const moedaDecimalPorVirgula = separadores?.decimal === ',' ? moedaLida : undefined;
   for (const p of extractPromises(cru, moedaDaOrg)) {
     switch (p.kind) {
       case 'price':
@@ -145,13 +151,13 @@ function valores(cru: string, daEmpresa = false, moedaDaOrg?: string): Set<strin
     for (const m of texto.matchAll(DECIMAL_SEM_MOEDA)) {
       const cents = parseReaisToCents(m[0], 'BRL');
       if (cents !== null)
-        for (const moeda of moedaDaOrg === 'AOA' ? ['BRL', 'EUR', 'AOA'] : ['BRL', 'EUR'])
+        for (const moeda of moedaDecimalPorVirgula === undefined ? ['BRL', 'EUR'] : ['BRL', 'EUR', moedaDecimalPorVirgula])
           out.add(`price:${moeda}:${cents}`);
     }
-    if (moedaDaOrg === 'AOA')
+    if (moedaDecimalPorVirgula !== undefined && /\s/.test(separadores?.grupo ?? ''))
       for (const m of texto.matchAll(DECIMAL_SEM_MOEDA_MILHAR_POR_ESPACO)) {
-        const cents = parseReaisToCents(m[0], 'AOA');
-        if (cents !== null) out.add(`price:AOA:${cents}`);
+        const cents = parseReaisToCents(m[0], moedaDecimalPorVirgula);
+        if (cents !== null) out.add(`price:${moedaDecimalPorVirgula}:${cents}`);
       }
     if (moedaDecimalPorPonto)
       for (const m of texto.matchAll(DECIMAL_POR_PONTO_SEM_MOEDA)) {

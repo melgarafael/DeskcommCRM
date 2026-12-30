@@ -364,6 +364,31 @@ export function chaveDaContagem(orgId: string | null, sufixo: string, somenteFil
 }
 
 /**
+ * De quanto em quanto tempo perguntar as contagens — `false` com a aba do
+ * navegador oculta. Vale para TODA contagem da casca, para nenhuma ficar com
+ * relógio próprio.
+ *
+ * O CANAL DA LISTA ESTÁ MONTADO? (#5403) COM ele (dentro do Inbox), o motor do
+ * número é o evento e o relógio pode ser a rede de 5 min. SEM ele (badge do
+ * shell em qualquer tela fora do Inbox), não há evento que chegue até aqui: a
+ * cadência é de 30 s.
+ *
+ * `useSyncExternalStore` pela mesma razão da visibilidade: o snapshot do
+ * servidor é determinístico (`false`) e o do cliente só é lido depois da
+ * montagem — inicializador de estado que lê o navegador divergiria do HTML.
+ */
+export function useIntervaloDasContagens(): number | false {
+  const documentoVisivel = useDocumentoVisivel();
+  const canalDaListaMontado = useSyncExternalStore(
+    assinarCanalDaLista,
+    lerCanalDaListaMontado,
+    () => false,
+  );
+  if (!documentoVisivel) return false;
+  return canalDaListaMontado ? INTERVALO_DE_SEGURANCA_MS : INTERVALO_DAS_CONTAGENS_MS;
+}
+
+/**
  * Contagens por visão do inbox (G4-02). O endpoint usa o client RLS-scoped —
  * um agent em modo own* recebe a contagem do seu escopo, não o total da org.
  *
@@ -386,25 +411,7 @@ export function useConversationCounts(
   filtros: FiltrosDaContagem = {},
   opcoes: OpcoesDaContagem = {},
 ) {
-  const documentoVisivel = useDocumentoVisivel();
-  /**
-   * O CANAL DA LISTA ESTÁ MONTADO? (#5403)
-   *
-   * COM ele (dentro do Inbox), o motor do número é o evento e o relógio pode
-   * ser a rede de 5 min. SEM ele (badge do shell no Kanban, na Agenda, em
-   * qualquer tela fora do Inbox), não há evento que chegue até aqui: a cadência
-   * volta a ser a de hoje, 30 s.
-   *
-   * `useSyncExternalStore` pela mesma razão da visibilidade: o snapshot do
-   * servidor é determinístico (`false`) e o do cliente só é lido depois da
-   * montagem — inicializador de estado que lê o navegador divergiria do HTML.
-   */
-  const canalDaListaMontado = useSyncExternalStore(
-    assinarCanalDaLista,
-    lerCanalDaListaMontado,
-    () => false,
-  );
-  const intervalo = canalDaListaMontado ? INTERVALO_DE_SEGURANCA_MS : INTERVALO_DAS_CONTAGENS_MS;
+  const intervalo = useIntervaloDasContagens();
   const qs = new URLSearchParams();
   if (filtros.unread) qs.set("unread", "true");
   for (const marcador of marcadoresEscolhidos(
@@ -447,7 +454,7 @@ export function useConversationCounts(
     // Com o canal montado a rede é de 5 min (o evento é o motor); sem ele, os
     // 30 s de sempre (#5403).
     refetchIntervalInBackground: false,
-    refetchInterval: documentoVisivel ? intervalo : false,
+    refetchInterval: intervalo,
     // #4325: a requisição é ÚNICA por recorte enquanto está em voo, e uma
     // resposta que chega fora de ordem não volta o número para trás — as duas
     // regras moram em `pedirContagemCompleta`/`pedirContagemDaFila`, acima.

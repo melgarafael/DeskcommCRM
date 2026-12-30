@@ -9,6 +9,9 @@ import { type NextRequest } from "next/server";
 
 import { ok, fail } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
+import { modelosDoPlano } from "@/lib/ai/modelos-do-plano/regra";
+import { idDoModelo } from "@/lib/ai/modelos-do-plano/vocabulario";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { ehProvedorSuportado, PROVEDOR_POR_ASSINATURA } from "@/lib/ai/pontos/provedores";
 import {
@@ -119,5 +122,10 @@ export async function GET(
     (m) => m.supports_tools === true && !ehVarianteEmLote(m.model_id),
   );
 
-  return ok({ models }, { requestId });
+  // O seletor avisa ANTES de publicar quais modelos pedem chave própria.
+  const liberados = await modelosDoPlano(createAdminClient(), activeOrg.orgId, provider);
+  return ok(
+    { models: liberados === null ? models : models.map((m) => ({ ...m, fora_do_plano: !liberados.has(idDoModelo(provider, m.model_id)) })) },
+    { requestId },
+  );
 }

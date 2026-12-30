@@ -325,6 +325,51 @@ const PROVA_DE_MODULO: Record<string, { readonly arquivo: string; readonly razao
       "própria organização; a função que anexa recusa anon e authenticated e só o service_role " +
       "a executa.",
   },
+  trabalhadores_equipe: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: viewer, agent, manager e admin da própria empresa e anon recebem permission denied nos quatro comandos; quem lê a equipe de IA é o servidor.",
+  },
+  trabalhadores_rotinas: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: nenhum papel da sessão lê ou grava o pedido recorrente (permission denied nos quatro comandos), e apagar a rotina conserva a tarefa que ela gerou.",
+  },
+  trabalhadores_tarefas: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: o pedido e o período não são lidos nem gravados pela sessão, e a tarefa de uma empresa não aponta para trabalhador da outra (23503).",
+  },
+  trabalhadores_execucoes: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: a situação e o motivo da falha de cada tentativa são só do servidor; os quatro comandos da sessão, em todo papel, dão permission denied.",
+  },
+  trabalhadores_leituras: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: a sessão não vê quais conversas foram lidas, e a leitura com conversa de outra empresa é recusada na criação e na troca, mesmo pelo servidor.",
+  },
+  trabalhadores_relatorios: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: os totais do período são negados a todos os papéis e a anon, e a política restritiva esconde a linha até de quem ganhasse o privilégio.",
+  },
+  trabalhadores_achados: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: título e explicação falam de clientes, e nenhum papel da sessão os lê, nem o admin da própria empresa; permission denied nos quatro comandos.",
+  },
+  trabalhadores_provas: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: a sessão não lê nem grava, a prova com conversa de outra empresa é recusada, e apagar a conversa deixa a prova contando, sem o vínculo.",
+  },
+  trabalhadores_correcoes: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: o texto da correção é negado a todos os papéis da sessão e a anon; service_role lê e grava as linhas das duas empresas no mesmo arquivo.",
+  },
 };
 
 /* ── probe 1: a varredura de RLS, copiada do irmão (rls-completude-varredura.test.ts) ── */

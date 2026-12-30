@@ -180,6 +180,13 @@ export type EntradaDaIdempotencia<T> = {
   executar: () => Promise<{ resposta: T; status: number }>;
   /** Relógio injetado — o repo testa janela de tempo assim, não com sleep. */
   agora?: () => Date;
+  /**
+   * Só para quem MUDOU o que entra no hash: o corpo que a versão anterior teria
+   * gravado para este mesmo pedido, reconstruído da resposta dela, ou `null` se
+   * não é o mesmo pedido. Sem isto, a repetição que atravessa uma atualização
+   * viraria conflito, e quem chamou marcaria de novo com outra chave.
+   */
+  corpoDaVersaoAnterior?: (resposta: T) => Promise<unknown>;
 };
 
 /** As colunas que a linha precisa devolver; nenhuma consulta pede menos que isto. */
@@ -219,8 +226,15 @@ export async function comIdempotencia<T>(
    * `status_code` nulo → reserva em curso, que a segunda requisição não pode
    * atropelar.
    */
-  const classificar = (linha: LinhaDaChave): DesfechoIdempotente<T> => {
-    if (hashLido(linha.request_hash) !== hash) return { tipo: "conflito" };
+  const classificar = async (linha: LinhaDaChave): Promise<DesfechoIdempotente<T>> => {
+    const gravado = hashLido(linha.request_hash);
+    if (gravado !== hash) {
+      if (!entrada.corpoDaVersaoAnterior) return { tipo: "conflito" };
+      // Reserva viva de outro hash: ainda não há resposta para dizer se é o mesmo pedido.
+      if (linha.status_code === null) return { tipo: "em_curso" };
+      const antigo = await entrada.corpoDaVersaoAnterior(linha.response_body as T);
+      if (antigo === null || hashDoCorpo(antigo) !== gravado) return { tipo: "conflito" };
+    }
     if (linha.status_code === null) return { tipo: "em_curso" };
     return { tipo: "replay", resposta: linha.response_body as T, status: linha.status_code };
   };

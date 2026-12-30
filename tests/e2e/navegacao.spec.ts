@@ -14,6 +14,7 @@ import * as path from "node:path";
 import { test, expect, type Page } from "./helpers/test";
 
 import { lerCreds, loginComoAdmin, loginComoDono } from "./helpers/login-admin";
+import { abrirPainelDeFiltros } from "./helpers/painel-de-filtros";
 import { afirmarAdminDeTenantPuro, afirmarDonoDoServidor } from "./utils/precondicao";
 
 let creds = lerCreds();
@@ -330,6 +331,7 @@ test.describe("navegação agrupada", () => {
     );
     await page.goto("/app/inbox");
     await page.getByRole("tab", { name: /^Todas/ }).click();
+    await abrirPainelDeFiltros(page);
     await expect(page.getByLabel("Filtrar por atendente")).toBeVisible();
     const resposta = await equipeRecebida;
     expect(resposta.ok()).toBe(true);

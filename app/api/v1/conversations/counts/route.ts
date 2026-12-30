@@ -265,6 +265,24 @@ export async function GET(req: NextRequest): Promise<Response> {
     donoId?: string,
   ) => consultaCom({}, filtrosDaAba, donoId).limit(TETO_DAS_PASTAS);
 
+  /**
+   * `?somente=nao_lidas`: as conversas abertas DE QUEM PEDE com mensagem não
+   * lida — o número amarelo do menu e da aba Minhas. É recorte próprio, fora do
+   * modo completo, para a passada única (#4325) continuar sendo uma só. Conta
+   * por dono (`assigned_to_user_id`), sem as conversas em que sou só convidado;
+   * o atendente escolhido pelo gerente não vale aqui.
+   */
+  if (sp.get("somente") === "nao_lidas") {
+    const minhas = await countExact(auxiliares.filter(([coluna]) => coluna !== "assigned_to_user_id"))
+      .eq("assigned_to_user_id", user.id)
+      .gt("unread_count_for_assignee", 0)
+      .not("status", "in", `(${CONVERSATION_TERMINAL_STATUSES.join(",")})`);
+    if (minhas.error) {
+      return fail("internal_error", minhas.error.message, 500, { requestId });
+    }
+    return ok({ minhas_nao_lidas: minhas.count ?? 0 }, { requestId });
+  }
+
   // Espelha tabToFilter (InboxLayout): unassigned = fila aberta sem dono;
   // mine = atribuídas a mim e ainda ABERTAS; all = tudo que o usuário VÊ.
   //

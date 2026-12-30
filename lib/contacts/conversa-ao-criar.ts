@@ -95,13 +95,14 @@ import { logger } from "@/lib/logger";
  * As portas que criam contato, e só elas.
  *
  * `manual` é a criação de UMA ficha por vez — o `POST /api/v1/contacts`.
+ * `manual_com_escolha` salva a ficha e deixa a conversa para o canal escolhido.
  * `prospeccao` é a mesma criação unitária chamada pela prospecção, que abre a
  * conversa no canal da campanha por conta própria. O MCP não passa por aqui:
  * abre conversa por `openSharedContactConversation`, com a sessão escolhida por
  * quem chama. `importacao_csv` é a planilha, que é o único caminho em que
  * "abrir conversa" acontece centenas de vezes de uma vez.
  */
-export type PortaDaCriacao = "manual" | "importacao_csv" | "prospeccao";
+export type PortaDaCriacao = "manual" | "manual_com_escolha" | "importacao_csv" | "prospeccao";
 
 /**
  * A REGRA. Uma linha por porta — mudar o comportamento é mudar aqui, e as duas
@@ -109,6 +110,7 @@ export type PortaDaCriacao = "manual" | "importacao_csv" | "prospeccao";
  */
 const ABRE_CONVERSA: Readonly<Record<PortaDaCriacao, boolean>> = {
   manual: true,
+  manual_com_escolha: false,
   importacao_csv: false,
   prospeccao: false,
 };
