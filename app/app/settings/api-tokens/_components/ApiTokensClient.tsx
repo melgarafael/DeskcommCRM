@@ -55,7 +55,7 @@ const SCOPES: { id: string; label: string }[] = [
   {
     id: "role:ai_operator",
     label:
-      "Tratar o token como operador: junto de AGIR no CRM, marca, remarca, confirma e cancela compromissos na agenda, agenda e cancela retornos, põe o cliente num fluxo de retorno e apaga tarefas; com a caixa de comparecimento, registra também se o cliente compareceu (sem o poder de gerente)",
+      "Tratar o token como operador: junto de AGIR no CRM, marca, remarca, confirma e cancela compromissos na agenda, agenda e cancela retornos e põe o cliente num fluxo de retorno; com a caixa de comparecimento, registra também se o cliente compareceu (sem o poder de gerente)",
   },
   // Sem isto o token nasce como 'agent' e as ferramentas de nível gerente
   // (criar lead, atribuir conversa) respondem "Role 'agent' insufficient".

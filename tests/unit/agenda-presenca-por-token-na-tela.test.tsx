@@ -148,19 +148,19 @@ describe("a tela oferece o menor papel que marca na agenda", () => {
   it.each([
     [
       "pt-BR",
-      "Tratar o token como operador: junto de AGIR no CRM, marca, remarca, confirma e cancela compromissos na agenda, agenda e cancela retornos, põe o cliente num fluxo de retorno e apaga tarefas; com a caixa de comparecimento, registra também se o cliente compareceu (sem o poder de gerente)",
+      "Tratar o token como operador: junto de AGIR no CRM, marca, remarca, confirma e cancela compromissos na agenda, agenda e cancela retornos e põe o cliente num fluxo de retorno; com a caixa de comparecimento, registra também se o cliente compareceu (sem o poder de gerente)",
     ],
     [
       "es",
-      "Tratar el token como operador: junto con ACTUAR en el CRM, agenda, reprograma, confirma y cancela citas en la agenda, programa y cancela seguimientos, inscribe al cliente en un flujo de seguimiento y borra tareas; con la casilla de asistencia, también registra si el cliente asistió (sin el poder de gerente)",
+      "Tratar el token como operador: junto con ACTUAR en el CRM, agenda, reprograma, confirma y cancela citas en la agenda, programa y cancela seguimientos e inscribe al cliente en un flujo de seguimiento; con la casilla de asistencia, también registra si el cliente asistió (sin el poder de gerente)",
     ],
     [
       "en",
-      "Treat the token as an operator: together with ACT in the CRM, it books, reschedules, confirms and cancels appointments in the calendar, schedules and cancels follow-ups, enrolls the customer in a follow-up flow and deletes tasks; with the attendance box, it also records whether the customer showed up (without manager power)",
+      "Treat the token as an operator: together with ACT in the CRM, it books, reschedules, confirms and cancels appointments in the calendar, schedules and cancels follow-ups and enrolls the customer in a follow-up flow; with the attendance box, it also records whether the customer showed up (without manager power)",
     ],
     [
       "fr",
-      "Traiter le jeton comme un opérateur : avec AGIR dans le CRM, il prend, déplace, confirme et annule des rendez-vous dans l'agenda, programme et annule des relances, inscrit le client dans un parcours de relance et supprime des tâches ; avec la case de présence, il indique aussi si le client est venu (sans le pouvoir de manager)",
+      "Traiter le jeton comme un opérateur : avec AGIR dans le CRM, il prend, déplace, confirme et annule des rendez-vous dans l'agenda, programme et annule des relances et inscrit le client dans un parcours de relance ; avec la case de présence, il indique aussi si le client est venu (sans le pouvoir de manager)",
     ],
   ])("role:ai_operator aparece com rótulo em %s", (locale, rotulo) => {
     render(
