@@ -1,10 +1,24 @@
 // @vitest-environment node
 import { beforeEach, expect, it, vi } from "vitest";
 import { POST } from "./route";
+import { investigar } from "@/lib/assistente-gerencial/investigar";
+import type * as Investigacao from "@/lib/assistente-gerencial/investigar";
+import type * as Prazo from "@/lib/assistente-gerencial/prazo-da-tarefa";
+import { proporPrazo } from "@/lib/assistente-gerencial/prazo-da-tarefa";
+import { conferirLembrete } from "@/lib/assistente-gerencial/lembrete-da-tarefa";
 import { rastrearAtendimento } from "@/lib/assistente-gerencial/atendimento";
 import { requireRole } from "@/lib/auth/require-role";
 import { responderComIaDaEmpresa } from "@/lib/assistente-gerencial/modelo";
 
+vi.mock("@/lib/assistente-gerencial/investigar", async (original) => ({
+  ...(await original<typeof Investigacao>()),
+  investigar: vi.fn(),
+}));
+vi.mock("@/lib/assistente-gerencial/lembrete-da-tarefa", () => ({ conferirLembrete: vi.fn() }));
+vi.mock("@/lib/assistente-gerencial/prazo-da-tarefa", async (original) => ({
+  ...(await original<typeof Prazo>()),
+  proporPrazo: vi.fn(),
+}));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: async () => null }));
 vi.mock("@/lib/assistente-gerencial/habilitado", () => ({
@@ -76,6 +90,57 @@ it.each([true, false])(
   },
 );
 
+it.each(["orientar", "preparar"])("consulta lembretes em %s sem preparar tarefa", async (modo) => {
+  vi.mocked(responderComIaDaEmpresa).mockImplementation(async (params) => {
+    const executar = params.tools?.conferir_lembrete?.execute;
+    if (!executar) throw new Error("Ferramenta de lembretes ausente");
+    await executar({ titulo: "Orçamento" }, { toolCallId: "teste", messages: [], context: {} });
+    return { result: { text: "Teste" } } as never;
+  });
+  vi.mocked(conferirLembrete)
+    .mockResolvedValueOnce({ estado: "consulta_indisponivel" } as never)
+    .mockResolvedValueOnce({
+      preferencias: {},
+      situacao: "pending",
+      avisos_na_central_para_este_prazo: [],
+    } as never);
+  const campos = { modo, fuso_local: "America/Sao_Paulo" };
+  expect((await (await pedir(campos)).json()).data.fontes).toEqual([]);
+  const { data } = await (await pedir(campos)).json();
+  expect(data.fontes).toEqual(["lembretes_de_tarefa", "minhas_tarefas", "alertas"]);
+  expect(data.tarefa).toBeUndefined();
+  expect(conferirLembrete).toHaveBeenCalledWith(
+    org,
+    usuario,
+    expect.any(String),
+    "Orçamento",
+    "America/Sao_Paulo",
+  );
+});
+
+it.each([1, 2])(
+  "separa os dados da revisão da resposta ao modelo e recusa propostas simultâneas: %s",
+  async (quantidade) => {
+    const pedido = { titulo: "Ametista", dia: "2040-10-01", hora: "16:00" };
+    const proposta = { ...pedido, titulo: "Ametista QA", id, anterior: "antes", versao: "v1" };
+    vi.mocked(proporPrazo).mockResolvedValue({ proposta });
+    vi.mocked(responderComIaDaEmpresa).mockImplementationOnce(async (params) => {
+      expect(params.system).not.toMatch(/Faça comigo|Me oriente/);
+      const executar = params.tools?.propor_prazo?.execute;
+      if (!executar) throw new Error("Ferramenta ausente");
+      for (let i = 0; i < quantidade; i++)
+        expect(await executar(pedido, { toolCallId: "prazo", messages: [], context: {} })).toEqual({
+          estado: "aguardando_revisao",
+        });
+      return { result: { text: "Já salvei" } } as never;
+    });
+    const { data } = await (await pedir({ modo: "preparar" })).json();
+    expect(data.prazo).toEqual(quantidade === 1 ? proposta : undefined);
+    expect(data.resposta).not.toMatch(/salvei/);
+    expect(data.tarefa).toBeUndefined();
+  },
+);
+
 it("só atribui fonte à leitura bem-sucedida da Inbox", async () => {
   vi.mocked(rastrearAtendimento)
     .mockResolvedValueOnce({ estado: "conversa_indisponivel" } as never)
@@ -105,13 +170,59 @@ it("sem permissão para execuções só libera a parte autorizada", async () => 
   expect(rastrearAtendimento).toHaveBeenCalledWith({}, org, id, false);
 });
 
+it("conclui a investigação sem repetir ferramentas quando o último passo veio sem texto", async () => {
+  vi.mocked(investigar).mockImplementationOnce(async (c) => {
+    c.referencia({
+      nome: "Boas-vindas Jade QA",
+      href: "/app/webhooks/automacoes/" + id,
+      estado: "Regra pausada",
+    });
+    return {
+      ativa_agora: false,
+      ultima_execucao_criada: { estado: "Execução sem sucesso" },
+    } as never;
+  });
+  const modelo = vi.mocked(responderComIaDaEmpresa);
+  modelo
+    .mockImplementationOnce(async (params) => {
+      const ler = params.tools?.investigar_operacao?.execute;
+      if (!ler) throw Error("Faltou a investigação");
+      await ler(
+        { alvo: "regra", nome: "Jade QA" },
+        { toolCallId: "regra", messages: [], context: {} },
+      );
+      return { result: { text: "" } } as never;
+    })
+    .mockImplementationOnce(async (params) => {
+      expect(params.tools).toBeUndefined();
+      expect(params.organizationId).toBe(org);
+      expect(params.messages.at(-1)?.content).toContain("Execução sem sucesso");
+      return {
+        result: { text: "Confira a [execução](/app/webhooks/automacoes/" + id + ")." },
+      } as never;
+    });
+  const resposta = await pedir({
+    modo: "preparar",
+    caminho: "/app/tasks",
+    conversa_id: null,
+    mensagens: [{ role: "user", content: "O boas-vindas Jade QA não chamou a pessoa. Deu bug?" }],
+  });
+  const { data } = await resposta.json();
+  expect(data.resposta).toBe("Confira a execução.");
+  expect(data.referencias[0].estado).toBe("Regra pausada");
+  expect(data.tarefa).toBeUndefined();
+  expect(modelo).toHaveBeenCalledTimes(2);
+});
+
 it.each(["O robô ficou quieto depois da Júlia", "Tava atendendo e de repente parou"])(
   "entrega o relato livre ao modelo e aceita o pedido de esclarecimento: %s",
   async (relato) => {
     vi.mocked(responderComIaDaEmpresa).mockImplementationOnce(async (params) => {
       expect(params.messages).toEqual([{ role: "user", content: relato }]);
       expect(Object.keys(params.tools ?? {}).sort()).toEqual([
+        "conferir_lembrete",
         "consultar_manual",
+        "investigar_operacao",
         "perguntar_ao_operador",
         "rastrear_atendimento",
       ]);
@@ -146,7 +257,7 @@ it("se o modelo pergunta e propõe no mesmo turno, aguarda a resposta sem oferec
     if (!perguntar || !preparar) throw new Error("Faltou uma ferramenta de preparação");
     await Promise.all([
       preparar(
-        { title: "Ligar", description: "", prazo: null, hora: null, para_mim: false },
+        { title: "Ligar", description: "", prazo: null, hora: null, para_mim: false, busca: null },
         { toolCallId: "tarefa", messages: [], context: {} },
       ),
       perguntar(
@@ -182,12 +293,34 @@ it("aceita uma resposta livre à oferta da IA e só devolve o rascunho", async (
     expect(params.messages).toEqual(mensagens);
     expect(params.system).not.toMatch(/Faça comigo|Me oriente/);
     expect(params.system).toContain("dúvida entre ensinar e fazer");
+    expect(params.tools?.propor_plano?.execute).toBeTypeOf("function");
+    expect(params.tools?.propor_prazo?.execute).toBeTypeOf("function");
     const preparar = params.tools?.preparar_tarefa?.execute;
     if (!preparar) throw new Error("Esperava a preparação do formulário");
-    await preparar(tarefa, { toolCallId: "tarefa", messages: [], context: {} });
+    await preparar({ ...tarefa, busca: null }, { toolCallId: "tarefa", messages: [], context: {} });
     return { result: { text: "" } } as never;
   });
   const res = await pedir({ modo: "conversar", mensagens });
   expect(res.status).toBe(200);
   expect((await res.json()).data.tarefa).toMatchObject(tarefa);
+});
+
+it("não apresenta só a última de duas tarefas pedidas em paralelo", async () => {
+  vi.mocked(responderComIaDaEmpresa).mockImplementationOnce(async (params) => {
+    const preparar = params.tools?.preparar_tarefa?.execute;
+    if (!preparar) throw new Error("Esperava o formulário");
+    await Promise.all(
+      ["Ligar", "Enviar orçamento"].map((title) =>
+        preparar(
+          { title, description: "", prazo: null, hora: null, para_mim: true, busca: null },
+          { toolCallId: title, messages: [], context: {} },
+        ),
+      ),
+    );
+    return { result: { text: "" } } as never;
+  });
+  const { data } = await (await pedir({ modo: "conversar" })).json();
+  expect(data.resposta).toBe("Qual mudança você quer revisar primeiro?");
+  expect(data).not.toHaveProperty("tarefa");
+  expect(data).not.toHaveProperty("plano");
 });
