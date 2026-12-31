@@ -25,6 +25,7 @@ export const VAZIO: Record<string, string | { nulo: string; lista: string }> = {
   handoff_keywords: "Nenhuma a mais: o sistema ainda reconhece quem pede uma pessoa",
   inbound_debounce_ms: "O tempo padrão da instalação",
   reply_min_interval_ms: "Sem intervalo",
+  voz_max_por_conversa: "Sem limite",
   trigger_config: "Responde a todos, a qualquer hora",
   filters: "Todos, a qualquer hora",
   // Nenhum código lê a lista: o agente responde do mesmo jeito.
