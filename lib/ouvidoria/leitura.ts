@@ -33,6 +33,7 @@ import { z } from "zod";
 
 import { logger } from "@/lib/logger";
 
+import { lerAvisoPorEmail, type AvisoPorEmail } from "./aviso";
 import type { CanalDaOuvidoria, StatusDaOuvidoria } from "./registro";
 
 export interface ManifestacaoLida {
@@ -44,6 +45,7 @@ export interface ManifestacaoLida {
   status: StatusDaOuvidoria;
   createdAt: string;
   updatedAt: string;
+  avisoPorEmail: AvisoPorEmail | null;
 }
 
 export type ResultadoDaLeitura =
@@ -56,7 +58,7 @@ export interface DepsDaLeitura {
   organizationId: string;
 }
 
-const COLUNAS = "id, protocolo, canal, texto, contact_id, status, created_at, updated_at";
+const COLUNAS = "id, protocolo, canal, texto, contact_id, status, created_at, updated_at, aviso_status, aviso_em";
 
 function objeto(v: unknown): Record<string, unknown> | null {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
@@ -66,6 +68,7 @@ function objeto(v: unknown): Record<string, unknown> | null {
 export async function lerManifestacao(
   deps: DepsDaLeitura,
   id: unknown,
+  agora: Date = new Date(),
 ): Promise<ResultadoDaLeitura> {
   const lido = z.uuid().safeParse(id);
   // Id que não é id não pode existir: a resposta é a mesma de "não é sua".
@@ -100,6 +103,10 @@ export async function lerManifestacao(
       status: linha.status as StatusDaOuvidoria,
       createdAt: String(linha.created_at),
       updatedAt: String(linha.updated_at),
+      avisoPorEmail: lerAvisoPorEmail(
+        { status: linha.aviso_status, em: linha.aviso_em, createdAt: String(linha.created_at) },
+        agora,
+      ),
     },
   };
 }

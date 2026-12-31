@@ -682,7 +682,7 @@ export function AgendaInterativa({
                   new Date(pendenteDuracao.comeca).getTime() + pendenteDuracao.duracaoMin * 60_000,
                 ).toISOString(),
               )}{" "}
-              ({pendenteDuracao.duracaoMin} min)
+              ({pendenteDuracao.duracaoMin} {t("min")})
             </span>
             ?{" "}
             <span className="text-text-muted">

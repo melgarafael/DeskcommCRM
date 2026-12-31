@@ -130,7 +130,7 @@ const ALVOS: Record<Exclude<AlvoDeConfiguracao, "operacao">, Alvo> = {
     listar: async (ctx) => ({
       materiais: (
         await ler<Linha[]>(
-          "conhecimento", da(ctx, "ai_knowledge_sources", "id, name, source_type, status, chunks_count, is_active").order("name").order("id").limit(LISTA),
+          "conhecimento", da(ctx, "ai_knowledge_sources", "id, name, source_type, status, chunks_count").eq("is_active", true).order("name").order("id").limit(LISTA),
         )
       ).map((m) => ({ ...m, name: textoDoCliente(m.name as string) })),
     }),
@@ -138,7 +138,7 @@ const ALVOS: Record<Exclude<AlvoDeConfiguracao, "operacao">, Alvo> = {
       const material = await uma(
         ctx, "ai_knowledge_sources", "id, name, source_type, status, chunks_count, is_active, active_kb_version_id, updated_at", id,
       );
-      if (!material) return null;
+      if (!material?.is_active) return null;
       // O material feito de conversas é fala de cliente: conversa só se lê em trabalho_ler_conversa.
       const deConversas = canonizarTipoDeFonte(material.source_type as string) === "conversas";
       const trechos = material.active_kb_version_id && !deConversas
