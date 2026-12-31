@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
+import { z } from "zod";
 
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
@@ -27,6 +28,9 @@ export async function POST(
   if (!authz.ok) return authz.response;
   const { user: authUser, org: activeOrg } = authz;
   const t = (texto: string) => traduzir(texto, authUser.idioma);
+  if (!z.string().uuid().safeParse(targetUserId).success) {
+    return fail("not_found", t("Membro não encontrado."), 404, { requestId });
+  }
 
   const supabase = await createClient();
   const { data: target, error: fetchErr } = await supabase

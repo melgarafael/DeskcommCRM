@@ -39,10 +39,13 @@ vi.mock("@/lib/supabase/server", () => ({
       const c = {
         select: () => c,
         eq: (k: string, v: unknown) => ((filtros[k] = v), c),
-        maybeSingle: async () => ({
-          data: h.vinculos.find((l) => l.organization_id === filtros.organization_id && l.user_id === filtros.user_id) ?? null,
-          error: null,
-        }),
+        maybeSingle: async () =>
+          /^[0-9a-f-]{36}$/.test(String(filtros.user_id))
+            ? {
+                data: h.vinculos.find((l) => l.organization_id === filtros.organization_id && l.user_id === filtros.user_id) ?? null,
+                error: null,
+              }
+            : { data: null, error: { message: "invalid input syntax for type uuid" } },
       };
       return c;
     },
@@ -51,7 +54,12 @@ vi.mock("@/lib/supabase/server", () => ({
 
 import { POST } from "./route";
 
-const [ORG_A, ORG_B, ADMIN, PESSOA] = ["org-a", "org-b", "admin-a", "pessoa"];
+const [ORG_A, ORG_B] = ["org-a", "org-b"];
+const ADMIN = "11111111-1111-4111-8111-111111111111";
+const PESSOA = "22222222-2222-4222-8222-222222222222";
+const SO_NA_B = "33333333-3333-4333-8333-333333333333";
+const REVOGADA = "44444444-4444-4444-8444-444444444444";
+const INEXISTENTE = "55555555-5555-4555-8555-555555555555";
 const destrancar = (id: string) =>
   POST(new NextRequest("http://localhost/x", { method: "POST" }), { params: Promise.resolve({ user_id: id }) });
 
@@ -60,13 +68,13 @@ beforeEach(() => {
   h.requireRole.mockResolvedValue({ ok: true, user: { id: ADMIN, idioma: "pt-BR" }, org: { orgId: ORG_A } });
   h.vinculos = [
     { id: "v1", organization_id: ORG_A, user_id: PESSOA, revoked_at: null },
-    { id: "v2", organization_id: ORG_B, user_id: "so-na-b", revoked_at: null },
-    { id: "v3", organization_id: ORG_A, user_id: "revogada", revoked_at: "2026-12-01T00:00:00Z" },
+    { id: "v2", organization_id: ORG_B, user_id: SO_NA_B, revoked_at: null },
+    { id: "v3", organization_id: ORG_A, user_id: REVOGADA, revoked_at: "2026-12-01T00:00:00Z" },
   ];
   h.daInstalacao = [];
   h.tabelaForaDoAr = null;
   h.devendoCodigo = false;
-  h.emails = { [PESSOA]: "pessoa@a.test", "so-na-b": "b@b.test", revogada: "r@a.test" };
+  h.emails = { [PESSOA]: "pessoa@a.test", [SO_NA_B]: "b@b.test", [REVOGADA]: "r@a.test" };
 });
 
 describe("destrancar o login de um membro", () => {
@@ -85,7 +93,12 @@ describe("destrancar o login de um membro", () => {
     );
   });
 
-  it.each(["so-na-b", "revogada", "inexistente"])("%s: 404, sem tocar na conta", async (id) => {
+  it.each([
+    ["só na outra empresa", SO_NA_B],
+    ["revogada", REVOGADA],
+    ["inexistente", INEXISTENTE],
+    ["com id torto", "nao-e-uuid"],
+  ])("pessoa %s: 404, sem tocar na conta", async (_n, id) => {
     const res = await destrancar(id);
     expect(res.status).toBe(404);
     expect(h.destrancar).not.toHaveBeenCalled();
