@@ -247,6 +247,25 @@ describe("editor de agente — a tela", () => {
     );
     expect(acoes.salvar, "mandou um valor que o servidor recusa").not.toHaveBeenCalled();
   });
+
+  it("mostra alerta visível e mantém o botão disponível quando Salvar rascunho lança erro 500 (#7531)", async () => {
+    acoes.salvar.mockRejectedValueOnce(new Error("HTTP 500"));
+    const { campo } = abrirEditor();
+    fireEvent.change(campo("name"), { target: { value: "Recepção Editada" } });
+
+    const botao = screen.getByRole("button", { name: /salvar rascunho/i });
+    fireEvent.click(botao);
+
+    const alerta = await screen.findByRole("alert");
+    expect(alerta).toHaveTextContent(/não foi possível salvar o rascunho/i);
+    expect(botao).not.toBeDisabled();
+
+    // Tentar novamente funciona e limpa o alerta.
+    acoes.salvar.mockResolvedValueOnce({ ok: true, data: { version_id: "v2", version_number: 2 } });
+    fireEvent.click(botao);
+    await waitFor(() => expect(acoes.salvar).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  });
 });
 
 describe("editor de agente — skills por agente (9107)", () => {
