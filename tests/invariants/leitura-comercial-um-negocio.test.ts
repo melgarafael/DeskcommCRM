@@ -106,4 +106,39 @@ describe("leitura comercial de um negócio só", () => {
     });
     expect(leituras).toEqual([]);
   });
+
+  it("negócio de contato pessoal fica fora da lista e da leitura por leadId", async () => {
+    const contato = await cliente.query<{ id: string }>(
+      `insert into contacts (organization_id, display_name) values ($1, 'Contato Dois') returning id`,
+      [ORG],
+    );
+    // O mais parado de todos: sem o recorte, seria o primeiro da lista.
+    const lead = await cliente.query<{ id: string }>(
+      `insert into crm_leads (organization_id, pipeline_id, stage_id, contact_id, title, status, last_activity_at)
+       values ($1, $2, $3, $4, 'Mais parado', 'open', '2026-08-01T00:00:00Z') returning id`,
+      [ORG, PIPELINE, ETAPA, contato.rows[0]!.id],
+    );
+    const leadId = lead.rows[0]!.id;
+    const ler = async (filtro: { leadId?: string }) =>
+      (
+        await carregaLeiturasComerciais(porta, {
+          organizationId: ORG,
+          limite: 200,
+          agora: AGORA,
+          ...filtro,
+        })
+      ).map((l) => l.lead_id);
+
+    expect(await ler({})).toContain(leadId);
+    expect(await ler({ leadId })).toEqual([leadId]);
+
+    await cliente.query("update contacts set is_personal = true where id = $1", [
+      contato.rows[0]!.id,
+    ]);
+
+    const lista = await ler({});
+    expect(lista).toHaveLength(200);
+    expect(lista).not.toContain(leadId);
+    expect(await ler({ leadId })).toEqual([]);
+  });
 });

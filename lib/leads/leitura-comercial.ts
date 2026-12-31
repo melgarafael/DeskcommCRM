@@ -488,6 +488,12 @@ const SQL_DOS_LEADS = `
    where l.organization_id = $1
      and l.status = 'open'
      and l.nao_comercial_em is null
+     and not exists (
+       select 1 from contacts k
+        where k.id = l.contact_id
+          and k.organization_id = l.organization_id
+          and k.is_personal
+     )
      and ($5::uuid is null or l.id = $5::uuid)
      and not exists (
        select 1 from crm_pipelines p

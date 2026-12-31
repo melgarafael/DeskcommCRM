@@ -293,3 +293,34 @@ it("respeita o teto de linhas e o filtro de origem sem mexer nos totais", async 
     cliente.release();
   }
 });
+
+it("contato pessoal fica fora das três fontes: linhas e totais", async () => {
+  cliente = await pool.connect();
+  try {
+    await cliente.query("begin");
+    const { org, antigo, novo, googleAntigo, vAntigo } = await semearDezembro();
+    // Outro dia, sem clique rastreado: entra pelo caminho de reserva, como "outras".
+    await cliente.query(`insert into public.messages
+      (organization_id, contact_id, conversation_id, channel_session_id, external_id,
+       type, direction, status, created_at, metadata)
+      select v.organization_id, v.contact_id, v.id, v.channel_session_id, 'ext-reserva-pessoal',
+        'text', 'inbound', 'received', '2026-12-20T18:00:00Z',
+        '{"anuncio":{"titulo":"Anúncio da Reserva","ad_id":"ad-reserva"}}'::jsonb
+      from public.conversations v where v.id = $1`, [vAntigo]);
+    const dezembro = janelaDoRelatorio("2026-12-01", "2026-12-31", "America/Mexico_City");
+    const antes = await consultarCliquesDeAnuncioDoPeriodo(org, dezembro);
+    expect(antes.totais).toEqual({ meta: 2, google: 1, outras: 1 });
+
+    await cliente.query(
+      "update public.contacts set is_personal = true where organization_id = $1 and id = any($2::uuid[])",
+      [org, [antigo, googleAntigo]],
+    );
+
+    const depois = await consultarCliquesDeAnuncioDoPeriodo(org, dezembro);
+    expect(depois.totais).toEqual({ meta: 1, google: 0, outras: 0 });
+    expect(depois.linhas.map((l) => l.contato_id)).toEqual([novo]);
+  } finally {
+    await cliente.query("rollback");
+    cliente.release();
+  }
+});

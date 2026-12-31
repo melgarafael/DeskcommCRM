@@ -98,7 +98,7 @@ const tabelaDeCliquesSql = `with cliques_meta as (
     on m.organization_id = d.organization_id and m.id = d.first_message_id
   where d.organization_id = $1
     and d.captured_at >= $2 and d.captured_at < $3
-    and not c.is_anonymized and c.is_merged_into is null
+    and not c.is_anonymized and not coalesce(c.is_personal, false) and c.is_merged_into is null
 ), cliques_google as (
   select 'google:' || g.id::text as chave,
     g.contact_id as contato_id,
@@ -118,7 +118,7 @@ const tabelaDeCliquesSql = `with cliques_meta as (
   where g.organization_id = $1
     and g.matched_at is not null
     and g.matched_at >= $2 and g.matched_at < $3
-    and not c.is_anonymized and c.is_merged_into is null
+    and not c.is_anonymized and not coalesce(c.is_personal, false) and c.is_merged_into is null
 ), reserva_bruta as (
   select m.id,
     m.conversation_id,
@@ -142,7 +142,7 @@ const tabelaDeCliquesSql = `with cliques_meta as (
     and m.created_at >= $2 and m.created_at < $3
     and jsonb_typeof(m.metadata->'anuncio') = 'object'
     and not v.is_group
-    and not c.is_anonymized and c.is_merged_into is null
+    and not c.is_anonymized and not coalesce(c.is_personal, false) and c.is_merged_into is null
     and not exists (
       select 1 from public.meta_ctwa_click_dispatches d
       where d.organization_id = m.organization_id and d.first_message_id = m.id
