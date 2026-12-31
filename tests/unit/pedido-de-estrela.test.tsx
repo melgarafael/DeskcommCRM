@@ -7,7 +7,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PedidoDeEstrela } from "@/components/branding/PedidoDeEstrela";
-import { DEFAULT_APP_NAME, enderecoDoPedidoDeEstrela } from "@/lib/branding";
+import { DEFAULT_APP_NAME, enderecoDaDocumentacao, enderecoDoPedidoDeEstrela } from "@/lib/branding";
 
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (texto: string) => texto }));
 
@@ -45,6 +45,23 @@ describe("quem vê o pedido de estrela", () => {
     expect(
       enderecoDoPedidoDeEstrela({ adminDaPlataforma: true, marcaDaInstalacao, marcaDaOrganizacao }),
     ).toBeNull();
+  });
+});
+
+describe("o link de guia do painel segue a mesma regra de marca (#7519)", () => {
+  const GUIA = "docs/saas/cobranca.md#modelos-de-ia-nos-planos";
+
+  it("com a marca do produto, aponta para o guia no repositório", () => {
+    expect(enderecoDaDocumentacao(GUIA, PRODUTO)).toMatch(
+      /^https:\/\/github\.com\/[^/]+\/[^/]+\/blob\/main\/docs\/saas\/cobranca\.md#modelos-de-ia-nos-planos$/,
+    );
+  });
+
+  it.each([
+    ["nome trocado na instalação", NOME_DO_REVENDEDOR],
+    ["logo trocado na instalação", LOGO_DO_REVENDEDOR],
+  ])("%s → sem link", (_caso, marcaDaInstalacao) => {
+    expect(enderecoDaDocumentacao(GUIA, marcaDaInstalacao)).toBeNull();
   });
 });
 
