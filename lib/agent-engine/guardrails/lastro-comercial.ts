@@ -113,10 +113,12 @@ function valores(cru: string, daEmpresa = false, moedaDaOrg?: string): Set<strin
   // `extractPromises` recebe o cru: ela procura o numeral especial antes de normalizar.
   const texto = normalizarParaLeitura(cru);
   const lePen = moedaDaOrg === 'PEN';
-  // A tabela sem símbolo ("Limpieza;220.00") é lida na convenção da moeda da org.
-  const moedaLida = lePen || ehLidaSoNaOrg(moedaDaOrg) ? moedaDaOrg : undefined;
+  // A tabela sem símbolo ("Limpieza;220.00") é lida na convenção da moeda da org. A hryvnia
+  // tem leitor próprio (`RE_PRICE_UAH`) e é lida nas duas convenções: vírgula com milhar por
+  // espaço (a do `Intl`) e ponto.
+  const moedaLida = lePen || ehLidaSoNaOrg(moedaDaOrg) || moedaDaOrg === 'UAH' ? moedaDaOrg : undefined;
   const separadores = moedaLida === undefined ? undefined : separadoresDaMoeda(moedaLida);
-  const moedaDecimalPorPonto = separadores?.decimal === '.' ? moedaLida : undefined;
+  const moedaDecimalPorPonto = separadores?.decimal === '.' || moedaDaOrg === 'UAH' ? moedaLida : undefined;
   const moedaDecimalPorVirgula = separadores?.decimal === ',' ? moedaLida : undefined;
   for (const p of extractPromises(cru, moedaDaOrg)) {
     switch (p.kind) {

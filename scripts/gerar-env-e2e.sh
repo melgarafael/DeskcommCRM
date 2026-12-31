@@ -187,6 +187,9 @@ PAGAMENTOS_API_BASE_URL_TESTE=http://127.0.0.1:3994
 # coincidência durou até a primeira divergência, que custou 8 specs em 401.
 INTERNAL_SECRET=e2e-placeholder-nao-e-segredo
 IMPERSONATE_COOKIE_SECRET=e2e-support-cookie-local-placeholder-32-chars
+# Sem ele (32 letras ou mais) as rotas do executor dos Trabalhadores de IA não
+# existem, e as specs \`trabalhadores-*\` param no primeiro aviso de vida.
+TRABALHADORES_SECRET=e2e-placeholder-dos-trabalhadores-nao-e-segredo
 # As três abaixo são chaves de CIFRA de verdade: o app exige 32 bytes e recusa
 # um rótulo. Medido — com o placeholder, criar credencial de IA devolvia 500
 # ("AI_CRED_AES_KEY deve ter exatamente 32 bytes (lido: 21)") e todo run do

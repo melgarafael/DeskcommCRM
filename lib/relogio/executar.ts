@@ -27,6 +27,13 @@ export type ResultadoDeTarefa = {
   detalhe?: string;
 };
 
+/** Tarefa que quem bate o relógio traz de um módulo opcional: o núcleo não sabe de qual. */
+export type TarefaDeModulo = {
+  id: string;
+  /** `null`: o módulo não está instalado, e a tarefa nem aparece no resultado. */
+  rodar: (admin: SupabaseClient) => Promise<{ feitos: Record<string, number>; falharam: string[] } | null>;
+};
+
 async function enfileirarFollowup(job: FollowupJobRequest): Promise<void> {
   const admin = createAdminClient();
   const { error } = await admin.from("job_queue").insert({
@@ -105,7 +112,7 @@ export async function aplicarRespostasQueChegaram(admin: SupabaseClient, deps: T
  * Roda as tarefas de minuto neste processo — sem depender do contêiner
  * `scheduler` do compose nem de um cron da hospedagem.
  */
-export async function executarTickDoRelogio(): Promise<{
+export async function executarTickDoRelogio(deModulos: readonly TarefaDeModulo[] = []): Promise<{
   tarefas: ResultadoDeTarefa[];
   mexeu: boolean;
 }> {
@@ -116,6 +123,7 @@ export async function executarTickDoRelogio(): Promise<{
   const uma = async (id: string, fn: () => Promise<unknown>): Promise<void> => {
     try {
       const r = await fn();
+      if (r === null) return;
       tarefas.push({ id, ok: true, detalhe: r === undefined ? undefined : JSON.stringify(r).slice(0, 400) });
     } catch (err) {
       const detalhe = err instanceof Error ? err.message : String(err);
@@ -194,6 +202,17 @@ export async function executarTickDoRelogio(): Promise<{
     if (summary.failed > 0) mexeu = true;
     return summary;
   });
+
+  // Por último: tarefa de módulo pode esperar resposta de IA, e não atrasa as do núcleo.
+  for (const { id, rodar } of deModulos) {
+    await uma(id, async () => {
+      const rodada = await rodar(admin);
+      if (!rodada) return null;
+      if (Object.values(rodada.feitos).some((n) => n > 0)) mexeu = true;
+      if (rodada.falharam.length > 0) throw new Error(`passos que falharam: ${rodada.falharam.join(", ")}`);
+      return rodada.feitos;
+    });
+  }
 
   return { tarefas, mexeu };
 }

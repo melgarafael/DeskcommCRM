@@ -112,6 +112,8 @@ export interface RegraDeSerieRecebida {
 }
 
 export interface CriacaoDaTarefa {
+  /** De quem precisa reconhecer a própria tarefa depois de uma queda. As bordas não o aceitam no corpo. */
+  id?: string;
   title: string;
   description?: string | null;
   due_date?: string | null;
@@ -126,6 +128,8 @@ export interface CriacaoDaTarefa {
    * ocorrências; `null` (ou ausente) = tarefa avulsa, como sempre foi.
    */
   recurrence?: RegraDeSerieRecebida | null;
+  /** De onde nasceu (`lib/tarefas/vocabulario-de-origem.ts`). Como o `id`, as bordas não o aceitam no corpo. */
+  source_kind?: string;
 }
 
 export interface EdicaoDaTarefa {

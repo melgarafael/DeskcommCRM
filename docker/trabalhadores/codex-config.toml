@@ -1,0 +1,33 @@
+model_provider = "porteiro"
+developer_instructions = @INSTRUCOES@
+web_search = "disabled"
+cli_auth_credentials_store = "file"
+check_for_update_on_startup = false
+analytics.enabled = false
+[model_providers.porteiro]
+name = "porteiro"
+base_url = @ENDERECO@
+wire_api = "responses"
+requires_openai_auth = @CONTA@
+supports_websockets = false
+stream_max_retries = 10 # com a espera de executor-repasse.ts, dez minutos: o que dura a reserva de verba de outra chamada
+[features]
+apps = false
+plugins = false
+remote_plugin = false
+shell_tool = false
+view_image = false
+image_generation = false
+multi_agent = false
+enable_request_compression = false
+sleep_tool = false
+[features.code_mode] # sem isto, o modelo só alcança as ferramentas pelo exec, que falta e que o registro não detalha
+direct_only_tool_namespaces = ["mcp__deskcomm"]
+[agents]
+enabled = false
+[skills.bundled]
+enabled = false
+[mcp_servers.deskcomm]
+url = @MCP@
+enabled_tools = @FERRAMENTAS@
+default_tools_approval_mode = "approve"

@@ -1,4 +1,5 @@
 import type { FormatoDaVoz } from '@/lib/ai/voz/formato';
+import type { MotivoDaVoz } from '@/lib/ai/voz/motivo';
 import type { AgentOperationContext } from '@/lib/ai/agents/operation';
 import type { JobClaim } from './queue/claim';
 // Tipo SÓ (erased no build): o vocabulário de mídia do passo automático vem da
@@ -67,6 +68,7 @@ export interface ChannelSendInput {
    */
   voz?: {
     textoOriginal: string;
+    motivo: MotivoDaVoz;
     apiKey: string;
     voiceId: string;
     modelId?: string;
