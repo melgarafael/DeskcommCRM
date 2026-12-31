@@ -155,7 +155,8 @@ instalação:
 - **Três saídas quando uma empresa precisa de outro modelo:**
   1. Escolher um modelo da lista incluída nos planos.
   2. A própria empresa cadastrar a chave dela (BYOK) daquele provedor — nesse caso, a lista do plano
-     não bloqueia e o consumo não entra no seu teto de IA.
+     não bloqueia e o teto não trava o que roda com a chave dela. O gasto, porém, soma no mês: numa
+     empresa que usa as duas chaves, o teto chega antes para o que roda com a sua.
   3. Você liberar o modelo só para aquela empresa em **Empresas › [Empresa]**, no quadro
      **Modelos de IA só para esta empresa**. A sua chave paga e o gasto entra no teto de uso de IA
      do plano dela (com um modelo mais caro, o teto chega antes).

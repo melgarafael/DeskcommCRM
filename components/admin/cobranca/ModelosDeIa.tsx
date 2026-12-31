@@ -11,11 +11,13 @@ import { useT } from "@/hooks/i18n/useT";
 import { formatarDolaresPorMilhao } from "@/lib/ai/catalogo/preco-do-modelo";
 import { apiClient } from "@/lib/api/client";
 import type { ModeloOferecido } from "@/lib/ai/modelos-do-plano/vocabulario";
-import { enderecoDaDocumentacao } from "@/lib/branding";
 import { useIdioma } from "@/lib/i18n/IdiomaProvider";
 
-/** Os modelos que rodam com a chave da instalação, em todos os planos. `lib/ai/modelos-do-plano/regra.ts`. */
-export function ModelosDosPlanos({ modelos, atuais }: { modelos: ModeloOferecido[]; atuais: string[] }) {
+/**
+ * Os modelos que rodam com a chave da instalação, em todos os planos. `lib/ai/modelos-do-plano/regra.ts`.
+ * `guiaHref` vem pronto da página (`enderecoDaDocumentacao`), já `null` com marca própria.
+ */
+export function ModelosDosPlanos({ modelos, atuais, guiaHref }: { modelos: ModeloOferecido[]; atuais: string[]; guiaHref: string | null }) {
   const t = useT();
   return (
     <ListaDeModelos
@@ -26,7 +28,7 @@ export function ModelosDosPlanos({ modelos, atuais }: { modelos: ModeloOferecido
       modelos={modelos}
       atuais={atuais}
       incluidos={[]}
-      guiaHref={enderecoDaDocumentacao("docs/saas/cobranca.md#modelos-de-ia-nos-planos")}
+      guiaHref={guiaHref}
     />
   );
 }
@@ -56,7 +58,7 @@ interface PropsDaLista {
   atuais: string[];
   /** Já valem por outro caminho: aparecem marcados e travados. */
   incluidos: string[];
-  guiaHref?: string;
+  guiaHref?: string | null;
 }
 
 function ListaDeModelos({ titulo, explicacao, vazio, url, modelos, atuais, incluidos, guiaHref }: PropsDaLista) {
