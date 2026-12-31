@@ -91,7 +91,14 @@ import { TETO_DA_ESPERA_DA_DERIVACAO_MS } from '@/lib/messaging/media/derivable'
 import { citationsFromHits, searchKnowledge } from './search-knowledge';
 import type { CrmEdgeConfig } from '../edge/crm/mcp-client';
 import { WahaChannelAdapter } from '../edge/channel/waha-adapter';
-import { blocoDaRespostaFalada, CAMPO_FALAR, deveFalarNesteEnvio, resolverVozDoTurno } from './voz-do-turno';
+import {
+  blocoDaRespostaFalada,
+  CAMPO_FALAR,
+  criarTetoDeNotasDoAgente,
+  deveFalarNesteEnvio,
+  motivoDaNota,
+  resolverVozDoTurno,
+} from './voz-do-turno';
 import { textoParaFalar } from '@/lib/ai/voz/texto-falavel';
 import { extensaoDoMime } from '@/lib/ai/voz/formato';
 import {
@@ -4072,6 +4079,12 @@ async function executarTurnoDoAgente(
           inboundType: inboundTypeDoTurno,
         })
       : null;
+  const tetoDeNotasDoAgente = criarTetoDeNotasDoAgente({
+    pool,
+    tenantId,
+    conversationId: input.conversationId,
+    maximo: agentConfig?.vozMaxPorConversa ?? null,
+  });
 
   // A resposta que vai virar ÁUDIO é escrita PARA SER OUVIDA. Sem este bloco o
   // modelo escrevia como sempre — três bolhas, lista e sigla — e a síntese lia
@@ -6066,49 +6079,55 @@ async function executarTurnoDoAgente(
           // mensagem física, mas ela pertence ao envio do `send_message` que a
           // pediu — a fronteira vai junto para o ledger, senão o reprocesso desta
           // bolha cai na régua antiga (`seq >= $3`) sozinho, misturando turno.
-          const enviarVoz = (texto: string, envioSeqDoEnvio: number): Promise<ChannelSendResult> | null => {
+          const enviarVoz = async (texto: string, envioSeqDoEnvio: number): Promise<ChannelSendResult | null> => {
             const voz = vozParaEsteTurno;
+            const vozQuando = agentConfig?.vozQuando ?? 'nunca';
             // #4228: no `agente_decide` a voz resolvida é DISPONIBILIDADE; este
             // envio só fala se o modelo pediu (`falar: true`) ou se o cliente
             // mandou áudio. Nos demais modos a resposta é a do turno.
-            if (!voz || !deveFalarNesteEnvio(voz, agentConfig?.vozQuando ?? 'nunca', inboundTypeDoTurno, falar)) return null;
+            if (!voz || !deveFalarNesteEnvio(voz, vozQuando, inboundTypeDoTurno, falar)) return null;
             // Link ou resposta longa: `null` e o texto segue em bolhas (ver `textoParaFalar`).
             const falado = textoParaFalar(texto);
             if (falado === null) return null;
-            return (async (): Promise<ChannelSendResult> => {
-              if (await pessoaAssumiuDuranteOTurno()) return ENVIO_ABORTADO_PELA_PESSOA;
-              seq += 1;
-              const seqDesteEnvio = seq;
-              return liveChannel().send({
-                tenantId,
-                leadId,
-                jobId: liveJob().id,
-                jobClaim: claimOfJob(liveJob()),
-                agentOperation,
-                seq: seqDesteEnvio,
-                envioSeq: envioSeqDoEnvio,
-                conversationId: input.conversationId,
-                // `body` continua sendo o texto FALADO — é ele que entra no
-                // hash de idempotência do ledger (ver o comentário de
-                // `SendMessageInput.voz` em send-message.ts).
-                body: falado,
-                // #4880 (ponto 2) — a nota de voz é a primeira (e única)
-                // mensagem física deste envio quando o turno fala: ela leva o
-                // fio da citação, como o texto levaria.
-                ...(citacaoDoEnvio !== null && seqDesteEnvio === envioSeqDoEnvio
-                  ? { replyToMessageId: citacaoDoEnvio }
-                  : {}),
-                voz: {
-                  textoOriginal: texto,
-                  apiKey: voz.apiKey,
-                  voiceId: voz.voiceId,
-                  ...(voz.modelId ? { modelId: voz.modelId } : {}),
-                  formato: voz.formato,
-                  upload: (audio, mimeType) =>
-                    uploadDeVoz({ tenantId, conversationId: input.conversationId, jobId: liveJob().id, seq: seqDesteEnvio, audio, mimeType }),
+            const motivo = motivoDaNota(vozQuando, inboundTypeDoTurno);
+            const escolhaDoAgente = motivo === 'escolha_do_agente';
+            if (escolhaDoAgente && !(await tetoDeNotasDoAgente.cabe())) return null;
+            if (await pessoaAssumiuDuranteOTurno()) return ENVIO_ABORTADO_PELA_PESSOA;
+            seq += 1;
+            const seqDesteEnvio = seq;
+            return liveChannel().send({
+              tenantId,
+              leadId,
+              jobId: liveJob().id,
+              jobClaim: claimOfJob(liveJob()),
+              agentOperation,
+              seq: seqDesteEnvio,
+              envioSeq: envioSeqDoEnvio,
+              conversationId: input.conversationId,
+              // `body` continua sendo o texto FALADO — é ele que entra no
+              // hash de idempotência do ledger (ver o comentário de
+              // `SendMessageInput.voz` em send-message.ts).
+              body: falado,
+              // #4880 (ponto 2) — a nota de voz é a primeira (e única)
+              // mensagem física deste envio quando o turno fala: ela leva o
+              // fio da citação, como o texto levaria.
+              ...(citacaoDoEnvio !== null && seqDesteEnvio === envioSeqDoEnvio
+                ? { replyToMessageId: citacaoDoEnvio }
+                : {}),
+              voz: {
+                textoOriginal: texto,
+                apiKey: voz.apiKey,
+                voiceId: voz.voiceId,
+                ...(voz.modelId ? { modelId: voz.modelId } : {}),
+                formato: voz.formato,
+                motivo,
+                upload: async (audio, mimeType) => {
+                  const path = await uploadDeVoz({ tenantId, conversationId: input.conversationId, jobId: liveJob().id, seq: seqDesteEnvio, audio, mimeType });
+                  if (escolhaDoAgente) tetoDeNotasDoAgente.registrar();
+                  return path;
                 },
-              });
-            })();
+              },
+            });
           };
           // #4590 — este turno RESPONDE a alguém que escreveu? É o que decide a
           // janela (`resposta*`) e é o que arma o teto de respostas por conversa:
@@ -6402,8 +6421,8 @@ async function executarTurnoDoAgente(
                         ? { legendaSeparada: true, maxFotos: maxFotosDaRede }
                         : {}),
                       enviarFoto: (foto, legenda) => enviar(legenda, foto).then(marcarFoto),
-                      enviarTexto: (texto) =>
-                        enviarVoz(texto, seqDoEnvio) ??
+                      enviarTexto: async (texto) =>
+                        (await enviarVoz(texto, seqDoEnvio)) ??
                         sendInBubbles(texto, {
                           enabled: agentConfig?.splitMessages ?? false,
                           maxChars: agentConfig?.splitMaxChars ?? 600,

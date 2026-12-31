@@ -31,6 +31,7 @@ import { ehMensagemInstitucional } from "@/lib/messaging/modo-de-envio";
 import { encontrarContatoPorTelefone } from "@/lib/channels/contato-por-telefone";
 import { canonicalPhoneBR } from "@/lib/channels/phone-variants";
 import { marcarConversaComMensagem } from "@/lib/channels/marcar-conversa";
+import { buscarMensagemCitada } from "@/lib/channels/mensagem-citada";
 import { emitirTelefoneGanho } from "@/lib/contacts/telefone-ganho";
 import {
   ehCanalDeIdentidade,
@@ -891,7 +892,12 @@ async function upsertConversation(
  */
 async function resolverMensagemCitada(
   admin: SupabaseClient,
-  input: { organizationId: string; conversationId: string; msg: ZernioInboundMessage },
+  input: {
+    organizationId: string;
+    conversationId: string;
+    channelSessionId: string;
+    msg: ZernioInboundMessage;
+  },
 ): Promise<string | null> {
   const { msg } = input;
   // Só a entrada: não há medição de que o evento de saída traga a citação.
@@ -903,18 +909,14 @@ async function resolverMensagemCitada(
       detail,
     });
   try {
-    const { data, error } = await admin
-      .from("messages")
-      .select("id")
-      .eq("organization_id", input.organizationId)
-      .eq("conversation_id", input.conversationId)
-      .eq("external_id", msg.quotedExternalId)
-      .maybeSingle();
-    if (error) {
-      avisar(error.message);
-      return null;
-    }
-    return (data as { id: string } | null)?.id ?? null;
+    const { id, erro } = await buscarMensagemCitada(admin, {
+      organizationId: input.organizationId,
+      conversationId: input.conversationId,
+      channelSessionId: input.channelSessionId,
+      externalId: msg.quotedExternalId,
+    });
+    if (erro !== null) avisar(erro);
+    return id;
   } catch (e) {
     avisar(e instanceof Error ? e.message : String(e));
     return null;

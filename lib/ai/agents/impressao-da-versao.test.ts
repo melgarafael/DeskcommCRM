@@ -54,6 +54,7 @@ const LINHA: LinhaDaVersao = {
   followup: { enabled: false, flow_pointer_ids: [] },
   voz_enabled: false,
   voz_quando: "espelhar",
+  voz_max_por_conversa: null,
 };
 
 /** Um valor diferente do de `LINHA`, por campo. `Record` cheio: campo novo sem troca não compila. */
@@ -89,6 +90,7 @@ const OUTRO_VALOR: { [C in keyof LinhaDaVersao]: LinhaDaVersao[C] } = {
   followup: { enabled: true, flow_pointer_ids: [] },
   voz_enabled: true,
   voz_quando: "sempre",
+  voz_max_por_conversa: 3,
 };
 
 /** O que não vai ao ar: a identidade da linha e o ciclo de vida dela. */
