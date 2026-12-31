@@ -66,6 +66,13 @@ function clientDuble(presas: Record<string, unknown>[], atualizadas?: Record<str
           chamadas.push({ tabela, op: "insert", filtros: {}, valores: v });
           return Promise.resolve({ data: null, error: null });
         },
+        // A varredura dos envios sem desfecho é a única que usa `is`; aqui ela vem
+        // vazia. Quem a mede é `tests/invariants/envio-sem-resposta-do-canal.test.ts`.
+        is() {
+          const vazia: Record<string, unknown> = { limit: async () => ({ data: [], error: null }) };
+          for (const m of ["is", "lt", "gte", "order"]) vazia[m] = () => vazia;
+          return vazia;
+        },
         eq(col: string, val: unknown) {
           filtros[`eq:${col}`] = val;
           return cadeia;
@@ -144,7 +151,7 @@ describe("recover-stuck-messages", () => {
     const { client, chamadas } = clientDuble([]);
     const r = await recoverStuckMessages(client as never, AGORA, "req-2");
 
-    expect(r).toEqual({ scanned: 0, failed: 0, organizations: 0, esperando: 0 });
+    expect(r).toEqual({ scanned: 0, failed: 0, organizations: 0, esperando: 0, sem_desfecho: 0 });
     expect(chamadas.filter((c) => c.op !== "select")).toEqual([]);
   });
 
@@ -180,7 +187,7 @@ describe("recover-stuck-messages", () => {
     expect(avisos[0]?.valores?.kind).toBe("message_send_stuck");
     expect(avisos[0]?.valores?.severity).toBe("critical");
     expect(String(avisos[0]?.valores?.title)).toContain("3");
-    expect(r).toEqual({ scanned: 3, failed: 3, organizations: 1, esperando: 0 });
+    expect(r).toEqual({ scanned: 3, failed: 3, organizations: 1, esperando: 0, sem_desfecho: 0 });
   });
 
   it("emite message.failed por mensagem marcada (W-12)", async () => {
@@ -234,6 +241,6 @@ describe("recover-stuck-messages", () => {
 
     expect(chamadas.filter((c) => c.tabela === "agent_inbox_items")).toEqual([]);
     expect(chamadas.filter((c) => c.tabela === "rpc:emit_event")).toEqual([]);
-    expect(r).toEqual({ scanned: 1, failed: 0, organizations: 0, esperando: 0 });
+    expect(r).toEqual({ scanned: 1, failed: 0, organizations: 0, esperando: 0, sem_desfecho: 0 });
   });
 });

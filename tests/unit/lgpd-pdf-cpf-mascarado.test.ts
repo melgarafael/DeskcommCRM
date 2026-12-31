@@ -104,6 +104,9 @@ function contato(custom_fields: Record<string, unknown>) {
     created_at: "2030-01-02T13:05:00Z",
     last_activity_at: null,
     first_service_at: null,
+    force_human: false,
+    ai_authorized_at: null,
+    ai_authorized_reason: null,
     custom_fields,
     campos_legiveis: campos,
     cpf_informado_na_conversa: cpfInformado,
@@ -189,4 +192,23 @@ it("um campo sem dígitos (`tem_cpf: sim`) não esconde o CPF verdadeiro (#2355)
   const pdf = await rendered(data);
 
   expect(pdf.text).toContain(`Informado na conversa (${CPF_MASCARADO})`);
+});
+
+it("a autorização para a IA sai como origem legível, sem os ids do motivo", async () => {
+  const data = payload();
+  data.contact = {
+    ...contato({}),
+    ai_authorized_at: "2030-01-02T13:05:00Z",
+    ai_authorized_reason: "respondi:form-7a1:envio-93c",
+  } as ExportPayload["contact"];
+  const respondi = await rendered(data);
+  expect(respondi.text).toContain("por um formulário respondido");
+  expect(respondi.text).not.toContain("form-7a1");
+  expect(respondi.text).not.toContain("envio-93c");
+
+  data.contact = { ...data.contact!, ai_authorized_reason: "prefixo_novo:id-interno-55" };
+  const desconhecido = await rendered(data);
+  expect(desconhecido.text).toContain("por outro motivo registrado");
+  expect(desconhecido.text).not.toContain("prefixo_novo");
+  expect(desconhecido.text).not.toContain("id-interno-55");
 });

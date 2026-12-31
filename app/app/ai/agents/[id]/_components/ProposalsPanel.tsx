@@ -7,6 +7,7 @@ import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
  * humano; aplicar cria uma versão NOVA do agente (publish-por-ponteiro).
  */
 import { formatDistanceToNowStrict } from "date-fns";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -35,6 +36,7 @@ export function ProposalsPanel({
 }) {
   const localeDaData = useLocaleDeData();
   const t = useT();
+  const router = useRouter();
   const { data, isLoading } = useAgentProposals(agentId, active);
   const apply = useApplyProposal(agentId);
 
@@ -47,7 +49,14 @@ export function ProposalsPanel({
           : t("Proposta aplicada como versão nova do agente."),
       );
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : t("Não foi possível aplicar a proposta."));
+      // Uma pergunta protegida segura a melhoria, e é na página do teste que ela se resolve.
+      const teste = err instanceof ApiError ? err.details?.ensaio_id : undefined;
+      toast.error(
+        err instanceof ApiError ? t(err.message) : t("Não foi possível aplicar a proposta."),
+        typeof teste === "string"
+          ? { action: { label: t("Abrir o teste"), onClick: () => router.push(`/app/trabalhadores/ensaios/${teste}`) } }
+          : undefined,
+      );
     }
   };
 

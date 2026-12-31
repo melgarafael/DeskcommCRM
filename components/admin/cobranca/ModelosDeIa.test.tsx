@@ -23,7 +23,7 @@ beforeEach(() => {
 
 describe("modelos de todos os planos", () => {
   it("sem nenhum marcado, diz que não há limite; marcar e salvar manda a lista", async () => {
-    render(<ModelosDosPlanos modelos={MODELOS} atuais={[]} />);
+    render(<ModelosDosPlanos modelos={MODELOS} atuais={[]} guiaHref={null} />);
     expect(screen.getByText(/podem usar qualquer modelo/)).toBeInTheDocument();
     await userEvent.click(caixa(/Luna/));
     expect(screen.getByText("Modelos marcados: 1")).toBeInTheDocument();
@@ -32,10 +32,24 @@ describe("modelos de todos os planos", () => {
   });
 
   it("⭐ o modelo liberado que saiu do catálogo aparece, e salvar não o apaga calado", async () => {
-    render(<ModelosDosPlanos modelos={MODELOS} atuais={["openai/antigo"]} />);
+    render(<ModelosDosPlanos modelos={MODELOS} atuais={["openai/antigo"]} guiaHref={null} />);
     expect(caixa(/openai\/antigo/)).toBeChecked();
     await salvar();
     expect(apiClient.patch).toHaveBeenCalledWith(expect.any(String), { modelos: ["openai/antigo"] });
+  });
+
+  it("mostra link para a seção de modelos no guia de cobrança (#7517)", () => {
+    const guia = "https://exemplo.test/docs/saas/cobranca.md#modelos-de-ia-nos-planos";
+    render(<ModelosDosPlanos modelos={MODELOS} atuais={[]} guiaHref={guia} />);
+    const link = screen.getByRole("link", { name: "Como funciona (guia)" });
+    expect(link).toHaveAttribute("href", guia);
+    expect(link).toHaveAttribute("target", "_blank");
+  });
+
+  it("sem guia (marca própria), o quadro não mostra link nenhum", () => {
+    render(<ModelosDosPlanos modelos={MODELOS} atuais={[]} guiaHref={null} />);
+    expect(screen.queryByText("Como funciona (guia)")).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
   });
 });
 

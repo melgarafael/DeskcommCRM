@@ -193,6 +193,23 @@ export const RETENCAO_PROSPECCAO_DIAS_PADRAO = 365;
 export const RETENCAO_PROSPECCAO_DIAS_PISO = 90;
 
 /**
+ * SEM PRAZO, de propósito: as MARCAS DA RECUSA DO ATENDIMENTO POR IA
+ * (`lgpd_marcas_da_recusa_da_ia`, migration 9847).
+ *
+ * Quem recusou o atendimento por IA e depois teve os dados anonimizados deixa
+ * só uma marca irreversível de cada número (HMAC com a chave da instalação),
+ * sem o número, sem nome e sem ligação com a ficha. Ela existe para cumprir o
+ * pedido do próprio titular, que continua de pé depois da anonimização: a
+ * ficha que nascer com o número nasce recusada. Por isso vive enquanto a
+ * organização existir, e o cron `data-retention` NUNCA a expurga — é o mesmo
+ * raciocínio do tombstone de supressão da prospecção acima.
+ *
+ * Não há constante nem knob: um prazo configurável seria um jeito de apagar a
+ * recusa por idade. Quem a desfaz é o titular (a confirmação pelo próprio
+ * número, quando existir), nunca o relógio.
+ */
+
+/**
  * 90 dias para as OBSERVAÇÕES DO JEV (`jev_observacoes`, migration 0421).
  *
  * A linha não guarda texto de cliente — só os rótulos do Jev e do mecanismo de

@@ -184,7 +184,7 @@ describe('as mensagens de um passo saem na ordem em que o modelo as escreveu', (
     expect(enviadas).toEqual(['segue']);
   });
 
-  it('texto, catálogo, modelo e passagem para humano dividem a mesma fila', async () => {
+  it('texto, catálogo, modelo, cobrança e passagem para humano dividem a mesma fila', async () => {
     const saida: string[] = [];
     const ferramenta = (nome: string, ms: number) => ({
       inputSchema: {} as never,
@@ -198,14 +198,15 @@ describe('as mensagens de um passo saem na ordem em que o modelo as escreveu', (
       send_message: ferramenta('send_message', 30),
       present_catalog_items: ferramenta('present_catalog_items', 0),
       send_template: ferramenta('send_template', 20),
+      crm_solicitar_pagamento: ferramenta('crm_solicitar_pagamento', 10),
       request_human_handoff: ferramenta('request_human_handoff', 0),
     } as unknown as ToolSet);
     await Promise.all(
-      ['send_message', 'present_catalog_items', 'send_template', 'request_human_handoff'].map(
+      ['send_message', 'present_catalog_items', 'send_template', 'crm_solicitar_pagamento', 'request_human_handoff'].map(
         (nome) => tools[nome]!.execute!({}, {} as never),
       ),
     );
-    expect(saida).toEqual(['send_message', 'present_catalog_items', 'send_template', 'request_human_handoff']);
+    expect(saida).toEqual(['send_message', 'present_catalog_items', 'send_template', 'crm_solicitar_pagamento', 'request_human_handoff']);
   });
 
   it('a guarda do atendimento que recusa uma chamada não trava a seguinte', async () => {

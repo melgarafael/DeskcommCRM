@@ -626,6 +626,11 @@ const schema = z.object({
    * `z.string()` pela MESMA razão das irmãs. Padrão 365, piso 90.
    */
   TRABALHADORES_RETENCAO_DIAS: z.string().optional().default(""),
+  /**
+   * O segredo entre o app e o programa que executa as tarefas (kit `trabalhadores.sh`, que o gera).
+   * Vazio ou com menos de 32 caracteres: as rotas do executor não existem, e o app sobe normalmente.
+   */
+  TRABALHADORES_SECRET: z.string().optional().default(""),
 
   // LGPD export (S-08.04)
   LGPD_SIGNING_KEY: z.string().optional().default(""),

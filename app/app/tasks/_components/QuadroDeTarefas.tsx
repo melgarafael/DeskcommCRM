@@ -29,6 +29,7 @@ import { Kanban, UserCircle } from "@/lib/ui/icons";
 import { cn } from "@/lib/utils";
 
 import { COR_DA_PRIORIDADE, COR_DA_SITUACAO, ESTILO_DA_URGENCIA } from "./estilo-da-prioridade";
+import { LinkDaMissao } from "./LinkDaMissao";
 import { rotulosDoTipo } from "./rotulos-do-tipo";
 import { SeloDeSetor } from "./SeloDeSetor";
 
@@ -329,6 +330,7 @@ export function QuadroDeTarefas({
                                 </span>
                               ) : null}
                               <SeloDeSetor setor={tarefa.setor} setores={setores} />
+                              <LinkDaMissao tarefa={tarefa} />
                               {tarefa.lead ? (
                                 <Link
                                   href={`/app/leads/${tarefa.lead.id}`}

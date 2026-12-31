@@ -27,6 +27,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
 
 import { aplicarPessoaNoComandoAoTurno } from "@/lib/followup/pessoa-no-comando-no-turno";
+import { desfechoDoVetoNoWorker } from "@/lib/followup/desfecho-do-veto";
 import { isLeadInHandoff } from "@/lib/agent-engine/agent/human-handoff";
 import { flowGraphSchema } from "@/lib/followup/graph-schema";
 
@@ -332,5 +333,104 @@ describe("#3974 — a opção por fluxo 'enviar mesmo com a conversa atribuída'
     expect(await aplicar(s)).toBeNull();
     await semRastro(s);
     expect(await isLeadInHandoff(pool, ORG, s.contato)).toBe(false);
+  });
+});
+
+/**
+ * #7434 — O DESFECHO DO VETO NO WORKER, contra o banco.
+ *
+ * `desfechoDoVetoNoWorker` decide o que `sendFixedOutbound` faz com o texto fixo
+ * barrado, e `aplicarPessoaNoComandoAoTurno` decide antes se o turno nem chega
+ * lá. Os dois leem o motivo do veto com a precedência de `decidirElegibilidade`
+ * (`force_human` → `ai_opt_out` → `conversa_silenciada` → `contato_interno`), e
+ * a conversa calada conta pela MESMA lista de status terminais da guarda
+ * (`isLeadInHandoff`): uma conversa `resolved` não é terminal para ela, e não
+ * pode ser para o motivo.
+ */
+describe("#7434 — o desfecho do veto no worker, pela mesma régua da guarda", () => {
+  const ETIQUETA_INTERNA = "equipe-7434";
+
+  beforeAll(async () => {
+    await pool.query(
+      `update organizations
+          set settings = coalesce(settings, '{}'::jsonb)
+                || jsonb_build_object('crm', coalesce(settings -> 'crm', '{}'::jsonb)
+                || jsonb_build_object('internal_contact_tags', jsonb_build_array($2::text)))
+        where id = $1`,
+      [ORG, ETIQUETA_INTERNA],
+    );
+  });
+
+  const desfecho = (s: { inscricao: string; contato: string; conversa: string }, agora = new Date()) =>
+    desfechoDoVetoNoWorker(
+      pool,
+      { organizationId: ORG, contactId: s.contato, enrollmentId: s.inscricao, conversationId: s.conversa },
+      agora,
+    );
+
+  const tornarInterno = (contato: string) =>
+    pool.query(`update contacts set tags = array[$2::text] where organization_id = $1 and id = $3`, [
+      ORG,
+      ETIQUETA_INTERNA,
+      contato,
+    ]);
+
+  it("ai_opt_out + pause: o turno não adia, e o envio encerra com o motivo real", async () => {
+    const s = await cenario("pause", "ninguem");
+    await pool.query(`update contacts set ai_opt_out = true where organization_id = $1 and id = $2`, [ORG, s.contato]);
+    expect(await isLeadInHandoff(pool, ORG, s.contato)).toBe(true);
+    expect(await aplicar(s), "opt-out de IA é veto permanente, não pessoa no comando: não pode adiar para sempre").toBeNull();
+    expect(await desfecho(s)).toEqual({ kind: "skipped", reason: "ai_opt_out" });
+    await semRastro(s);
+  });
+
+  it("contato interno + cancel: encerra por contato_interno, nunca por pessoa_no_comando", async () => {
+    const s = await cenario("cancel", "ninguem");
+    await tornarInterno(s.contato);
+    expect(await isLeadInHandoff(pool, ORG, s.contato)).toBe(true);
+    expect(await aplicar(s)).toBeNull();
+    expect(await desfecho(s)).toEqual({ kind: "skipped", reason: "contato_interno" });
+    await semRastro(s);
+    expect((await inscricao(s.inscricao)).cancel_reason).toBeNull();
+  });
+
+  it("silêncio finito + allow: adia até o fim do silêncio, nunca cancela", async () => {
+    const s = await cenario("allow", "silencio_5min");
+    const agora = new Date();
+    expect(await aplicar(s, agora)).toBeNull();
+    const d = await desfecho(s, agora);
+    expect(d.kind).toBe("deferred");
+    expect(d.reason).toBe("pessoa_no_comando");
+    const ate = (d as { until: Date }).until.getTime();
+    expect(ate).toBeGreaterThan(agora.getTime());
+    expect(ate, "o adiamento passou do fim do silêncio").toBeLessThanOrEqual(agora.getTime() + 5 * 60 * 1000 + 1000);
+    await semRastro(s);
+  });
+
+  it("conversa resolved calada: o motivo é o silêncio, como a guarda o vê — não o contato interno", async () => {
+    const s = await cenario("pause", "ninguem");
+    // Houve handoff (`last_handoff_at`) e DEPOIS a conversa foi resolvida: é o
+    // caso em que `fn_service_stamp_status` preserva o silêncio ao encerrar.
+    await pool.query(
+      `update conversations set last_handoff_at = now(), bot_silenced_until = now() + interval '5 minutes'
+        where organization_id = $1 and id = $2`,
+      [ORG, s.conversa],
+    );
+    await pool.query(`update conversations set status = 'resolved' where organization_id = $1 and id = $2`, [
+      ORG,
+      s.conversa,
+    ]);
+    expect(
+      await isLeadInHandoff(pool, ORG, s.contato, { conversationId: s.conversa }),
+      "controle: para a guarda, a conversa resolved calada é uma pessoa no comando",
+    ).toBe(true);
+    await tornarInterno(s.contato);
+    const agora = new Date();
+    const r = await aplicar(s, agora);
+    expect(r?.kind, "o turno leu contato_interno onde a guarda lê conversa_silenciada").toBe("adiada");
+    const d = await desfecho(s, agora);
+    expect(d).toMatchObject({ kind: "deferred", reason: "pessoa_no_comando" });
+    expect((d as { until: Date }).until.getTime()).toBeLessThanOrEqual(agora.getTime() + 5 * 60 * 1000 + 1000);
+    await semRastro(s);
   });
 });

@@ -73,11 +73,13 @@ describe("sendWithLedger só procura a mensagem no replay", () => {
     expect(send).toHaveBeenCalledWith("ledger-novo", "ledger-novo");
   });
 
-  it("rotate (falha anterior) gera chave nova e também não consulta messages", async () => {
+  it("rotate (falha anterior) gera chave nova e não procura mensagem por ela: só lê, pela PK, a que falhou", async () => {
     const db = store("failed");
     const send = vi.fn(async (_k: string, id: string) => ({ id, status: "sent" }));
     expect((await sendWithLedger(db, intent, send)).kind).toBe("sent");
-    expect(db.message).not.toHaveBeenCalled();
+    // Uma leitura só, a da mensagem que falhou: é ela que diz se a falha é
+    // provada (gira) ou se o envio pode ter saído (não gira).
+    expect(vi.mocked(db.message).mock.calls).toEqual([["org", "ledger-original"]]);
     expect(send).toHaveBeenCalledWith("ledger-rodado", "ledger-rodado");
   });
 
@@ -137,6 +139,7 @@ describe("store.message busca pela PK e só cai no metadata se a PK não achar",
     expect(await supabaseSendLedger(sb).message("org", "k")).toEqual({
       id: "k",
       status: "sent",
+      error_code: null,
       metadata: { falha_de_envio: null },
     });
     expect(filtros).toEqual([[["organization_id", "org"], ["id", "k"]]]);

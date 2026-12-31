@@ -46,6 +46,8 @@ describe("de onde o classificador auxiliar tira modelo e provider", () => {
   it("com knob de env, NÃO força override — o operador escolheu, e a escolha pressupõe o default da org", () => {
     const args = auxModelArgs("anthropic/claude-haiku-4-5", AGENTE_OPENAI);
     expect(args.model).toBe("anthropic/claude-haiku-4-5");
+    // Quem leu o knob diz que leu: é isso, e não a falta de override, que isenta da régua do plano.
+    expect(args.modeloDoAmbiente).toBe(true);
     expect(
       args.llmOverride,
       "carregar o provider do agente por cima de um modelo escolhido no env inverteria o defeito",

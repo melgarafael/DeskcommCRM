@@ -11,12 +11,17 @@ import type { z } from "zod";
 import type { Actor } from "@/lib/api/handlers/types";
 import type { Role } from "@/lib/auth/types";
 import type { createAdminClient } from "@/lib/supabase/admin";
+import type { CtxDoTrabalhador } from "@/lib/trabalhadores/ferramentas/servicos";
+
+import type { ContextoDoProtocolo } from "./protocolo/contexto";
 
 export interface McpContext {
   /** Somente o runtime in-process fornece o job original, nunca o cliente MCP. */
   meetingBooking?: MeetingBookingContext;
   /** Chave `Idempotency-Key` da requisição MCP externa, quando enviada. */
   idempotencyKey?: string;
+  /** Contexto do Protocolo DeskLabs já validado (`_meta` da chamada externa). Ausente = cliente comum. */
+  protocolo?: ContextoDoProtocolo;
   /** Job estável do runtime in-process; nunca vem dos argumentos da tool. */
   sourceJobId?: string;
   /**
@@ -41,6 +46,8 @@ export interface McpContext {
   contatoDoTurno?: string;
   /** Conversa resolvida pelo runtime, para encaminhamentos acionados pelas ferramentas. */
   conversaDoTurno?: string;
+  /** A execução de trabalhador conferida no banco nesta chamada. Só `lib/mcp/server.ts` preenche. */
+  trabalho?: CtxDoTrabalhador;
   /**
    * Quem leva ao cliente as mensagens de uma cobrança, pela cadeia de travas do
    * turno (ADR-0009). Só o turno que responde ao cliente o põe aqui: sem ele, as
@@ -81,7 +88,7 @@ export interface McpToolDefinition<TInput extends z.ZodRawShape = z.ZodRawShape>
    * Scope obrigatório no `api_tokens.scopes` (ex: `mcp:read`, `mcp:write`).
    * Ausência → -32002 forbidden.
    */
-  requiresScope: "mcp:read" | "mcp:write";
+  requiresScope: "mcp:read" | "mcp:write" | "trabalhador:agir";
   /**
    * Os campos de id OPCIONAIS que são filtro: sem eles a ferramenta responde
    * por todos os registros. Uuid de aterro neles é recusado com mensagem, em vez

@@ -79,6 +79,13 @@ interface Excecao {
  * linhas da OUTRA organização, não uma leitura como superusuário.
  */
 const PROVA_PROPRIA: readonly Excecao[] = [
+  // 9834: a leitura pede papel (campanha) ou alcance da conversa (registro de envio).
+  ...["campaign_recipients", "before_send_traces"].map((tabela) => ({
+    tabela,
+    razao:
+      "tests/invariants/leitura-de-campanha-e-registro-de-envio.test.ts — manager de outra " +
+      "organização não vê linha nenhuma, e a gestora da organização vê.",
+  })),
   { tabela: "indicacao_repasses", razao: "tests/invariants/indicacao-repasse-idempotente.test.ts (migration 9802, #6464) — histórico do repasse da comissão: RLS ligada sem policy, anon e authenticated sem privilégio (permission denied), com o grant de leitura reintroduzido o JWT authenticated ainda lê zero linhas; service_role grava e lê; a chave única parcial (organization_id, competencia, moeda) where estornado_em is null recusa duplicata com 23505 e mantém o valor antigo, outra moeda no mesmo mês é livre, o estorno preserva a linha original e libera novo lançamento, e o repasse sobrevive à exclusão da empresa indicadora e do usuário que marcou." },
   ...["org_memory_entries", "org_memory_pointers", "org_memory_versions", "flywheel_distiller_proposals"].map((tabela) => ({
     tabela,
@@ -113,6 +120,7 @@ const PROVA_PROPRIA: readonly Excecao[] = [
   { tabela: "prospecting_settings", razao: "tests/invariants/prospecting.test.ts — tabela exclusiva do servidor, ACL e RLS verificadas; FK composta e comandos autenticados cercam a organização." },
   { tabela: "prospecting_campaigns", razao: "tests/invariants/prospecting.test.ts — tabela exclusiva do servidor, ACL e RLS verificadas; FK composta e comandos autenticados cercam a organização." },
   { tabela: "prospecting_candidates", razao: "tests/invariants/prospecting.test.ts — tabela exclusiva do servidor, ACL e RLS verificadas; FK composta e comandos autenticados cercam a organização." },
+  { tabela: "lgpd_marcas_da_recusa_da_ia", razao: "tests/invariants/recusa-da-ia-sobrevive-a-anonimizacao.test.ts — tabela exclusiva do servidor (migration 9847): RLS ligada, zero policies, anon/authenticated sem privilégio; membro de cada uma das duas organizações com JWT authenticated recebe permission denied; service_role só lê (insert/delete recusados); a marca de um número numa organização não casa na outra." },
   { tabela: "lgpd_marcas_de_apagamento", razao: "tests/invariants/lgpd-marca-de-apagamento.test.ts — tabela exclusiva do servidor (migration 0750): RLS ligada, zero policies, anon/authenticated sem privilégio; membro da própria organização com JWT authenticated recebe permission denied; a pergunta fn_titular_apagado_a_pedido não responde sim para a mesma pessoa noutra organização." },
   { tabela: "importacoes_de_historico", razao: "tests/invariants/importacoes-de-historico-rls.test.ts (migration 0761, #999, teste de @sergiobragah) — dois tenants reais por JWT: membro lê a importação da própria organização e zero da outra, nos dois sentidos; authenticated e anon sem insert/update/delete (escrita só pelo service_role); uma importação rodando por número." },
   { tabela: "crm_lead_attachments", razao: "tests/invariants/anexo-de-lead-isolamento-e-poda.test.ts e anexo-de-lead-caminho-e-escopo.test.ts (migration 0731): membro com JWT authenticated lê os anexos da própria organização e zero do vizinho, e não grava, altera nem apaga na linha dele; viewer lê mas não anexa nem apaga; anon sem privilégio de leitura; leitura e escrita seguem a visibilidade do negócio pai; storage_path preso à organização, ao negócio e ao campo da própria linha." },
@@ -555,7 +563,6 @@ const DEBITO_CONHECIDO: readonly Excecao[] = [
   "api_audit_log",
   "api_tokens",
   "attendant_availability",
-  "before_send_traces",
   "calendar_oauth_nonces",
   "channel_knobs",
   "channel_session_health",

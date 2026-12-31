@@ -27,8 +27,15 @@
 import type pg from 'pg';
 
 import { isLeadInHandoff } from '@/lib/agent-engine/agent/human-handoff';
+import { sqlContatoInterno } from '@/lib/contacts/tags-internas';
+import {
+  decidirDesfechoDoVeto,
+  motivoDoHandoff,
+  normalizarPoliticaDeHandoff,
+  STATUS_TERMINAIS_EM_SQL,
+  VETOS_DE_PESSOA,
+} from './desfecho-do-veto';
 import { lerEstadoDoComando, opcaoLiberaEnvio } from './envio-com-o-dono';
-import { ACTION_RECHECK_MAX_MS } from './node-handlers';
 
 export type DesfechoDaPessoaNoComando = { kind: 'adiada'; ate: Date } | { kind: 'cancelada' } | null;
 
@@ -58,13 +65,25 @@ export async function aplicarPessoaNoComandoAoTurno(
     handoff_policy: string | null;
     fim_do_silencio_ms: number | null;
     send_when_assigned: boolean;
+    force_human: boolean;
+    ai_opt_out: boolean;
+    contato_interno: boolean;
+    conversa_silenciada: boolean;
   }>(
     `select e.status, e.current_node_id, e.steps_taken, p.handoff_policy, p.send_when_assigned,
+            c.force_human, c.ai_opt_out, (${sqlContatoInterno('c')}) as contato_interno,
+            exists (
+              select 1 from conversations v
+               where v.organization_id = e.organization_id and v.contact_id = e.contact_id
+                 and v.status not in (${STATUS_TERMINAIS_EM_SQL})
+                 and v.bot_silenced_until is not null and v.bot_silenced_until > now()
+            ) as conversa_silenciada,
             (select (extract(epoch from max(v.bot_silenced_until)) * 1000)::float8 from conversations v
               where v.organization_id = e.organization_id and v.contact_id = e.contact_id
                 and v.bot_silenced_until is not null and v.bot_silenced_until <> 'infinity') as fim_do_silencio_ms
        from followup_enrollments e
        join followup_flow_pointers p on p.id = e.pointer_id and p.organization_id = e.organization_id
+       join contacts c on c.id = e.contact_id and c.organization_id = e.organization_id
       where e.organization_id = $1 and e.id = $2`,
     [alvo.organizationId, alvo.enrollmentId],
   );
@@ -72,8 +91,19 @@ export async function aplicarPessoaNoComandoAoTurno(
   if (!linha) return null;
   if (linha.current_node_id !== alvo.nodeId) return null;
   if (linha.status !== 'active' && linha.status !== 'waiting_reply') return null;
+  // #7434 — `ai_opt_out` e `contato_interno` são vetos permanentes do contato,
+  // não "pessoa no comando" temporária: com `pause` não devem adiar para sempre
+  // nem cancelar com motivo falso `pessoa_no_comando`. O desfecho real segue
+  // pela regra única (`decidirDesfechoDoVeto`) em `sendFixedOutbound`.
+  const motivo = motivoDoHandoff({
+    forceHuman: linha.force_human === true,
+    aiOptOut: linha.ai_opt_out === true,
+    conversaSilenciada: linha.conversa_silenciada === true,
+    contatoInterno: linha.contato_interno === true,
+  });
+  if (motivo !== null && !VETOS_DE_PESSOA.has(motivo)) return null;
   // Ausente vale `pause`, o default da coluna — a mesma leitura da varredura.
-  const politica = linha.handoff_policy === 'allow' || linha.handoff_policy === 'cancel' ? linha.handoff_policy : 'pause';
+  const politica = normalizarPoliticaDeHandoff(linha.handoff_policy);
   if (politica === 'allow') return null;
 
   // #3974 — A OPÇÃO POR FLUXO VENCE A POSSE, NÃO O HANDOFF.
@@ -95,10 +125,16 @@ export async function aplicarPessoaNoComandoAoTurno(
   }
 
   if (politica === 'pause') {
-    const teto = agora.getTime() + ACTION_RECHECK_MAX_MS;
-    // Silêncio sem fim (`infinity`), já vencido ou ausente (a trava é `force_human`): confere de novo no teto.
-    const fim = linha.fim_do_silencio_ms ?? teto;
-    return { kind: 'adiada', ate: new Date(fim > agora.getTime() ? Math.min(fim, teto) : teto) };
+    const desfecho = decidirDesfechoDoVeto({
+      motivo: motivo ?? 'conversa_silenciada',
+      politica: 'pause',
+      agora,
+      fimDoSilencioMs: linha.fim_do_silencio_ms,
+    });
+    if (desfecho.kind === 'deferred') {
+      return { kind: 'adiada', ate: desfecho.until };
+    }
+    return null;
   }
 
   // O evento e a mudança de estado andam juntos: sem o evento (já aplicado

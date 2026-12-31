@@ -158,10 +158,9 @@ const TEXTO_DO_MODULO: Record<ModuloOpcional, { nome: string; oQueFaz: string }>
     nome: "Hotelaria (hotéis, resorts e pousadas)",
     oQueFaz: "Reservas de qualquer sistema de hotel chegam por webhook ou API: o hóspede vira contato, a reserva entra no funil e a jornada anda pelas automações.",
   },
-  // Sem linha na tela enquanto não se instala (`moduloTemLinha`).
   trabalhadores: {
     nome: "Trabalhadores de IA",
-    oQueFaz: "Guarda as tarefas e os relatórios dos trabalhadores de IA sobre as conversas da empresa. Ainda não pode ser instalado.",
+    oQueFaz: "Uma equipe de IA que lê as conversas, mostra o que encontrou com provas e prepara melhorias para alguém aprovar.",
   },
   ouvidoria: {
     nome: "Ouvidoria",
@@ -249,7 +248,7 @@ const TEXTO_DO_MODULO: Record<ModuloOpcional, { nome: string; oQueFaz: string }>
   },
   menu_de_atendimento: {
     nome: "Menu de atendimento sem IA",
-    oQueFaz: "A primeira mensagem recebe um menu com opções numeradas e o cliente escolhe por número — fila, pessoa ou arquivo — sem nenhuma resposta gerada por IA.",
+    oQueFaz: "A primeira mensagem recebe um menu com opções numeradas e o cliente escolhe por número — fila, pessoa, agente de IA ou arquivo —, e nenhuma resposta é gerada por IA antes da escolha.",
   },
   loja_integrada: {
     nome: "Loja Integrada",
@@ -513,6 +512,7 @@ const DA_EMPRESA: RecursoOpcional[] = [
   // docs/superpowers/plans/2026-12-03-hotelaria.md, `/app/settings/hotelaria`):
   // link para tela que não existe é o defeito que o catálogo proíbe.
   { id: "hotelaria_da_empresa", nome: "Hotelaria da empresa", oQueFaz: "Esta empresa recebe reservas de hotéis, resorts ou pousadas. Desligada, nenhuma tela, gatilho ou ferramenta da IA de hotelaria aparece para ela.", nivel: "organizacao", padrao: "desligado", quemDecide: "admin", href: "/app/settings/hotelaria", modulo: "hotelaria", capacidade: "hotelaria", ler: (f) => f.settings === null || f.modulos === null ? "nao_lido" : capacidadesLigadas(f.settings, f.modulos).includes("hotelaria") ? "ligado" : "desligado" },
+  { id: "trabalhadores_da_empresa", nome: "Trabalhadores de IA da empresa", oQueFaz: "Esta empresa usa a equipe de IA. Desligada, nenhuma tela dela aparece e nenhuma conversa é lida.", nivel: "organizacao", padrao: "desligado", quemDecide: "admin", href: "/app/settings/trabalhadores", modulo: "trabalhadores", capacidade: "trabalhadores", ler: (f) => f.settings === null || f.modulos === null ? "nao_lido" : capacidadesLigadas(f.settings, f.modulos).includes("trabalhadores") ? "ligado" : "desligado" },
   { id: "cadencias_da_empresa", nome: "Cadências de e-mail da empresa", oQueFaz: "Sequências opcionais com inscrição manual e descadastro, usando o e-mail da instalação.", nivel: "organizacao", padrao: "desligado", quemDecide: "admin", href: "/app/settings/cadencias", modulo: "cadencias", capacidade: "cadencias", ler: (f) => f.settings === null || f.modulos === null ? "nao_lido" : capacidadesLigadas(f.settings, f.modulos).includes("cadencias") ? "ligado" : "desligado" },
   {
     // #5178 — o interruptor da EMPRESA nos três módulos de TABELA. Vem logo

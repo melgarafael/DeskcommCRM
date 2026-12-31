@@ -47,6 +47,7 @@ export function TarefasClient({
   escopoProprio = null,
   funis = [],
   setoresLigados = false,
+  verMissoes = false,
 }: {
   podeEditar: boolean;
   /**
@@ -68,6 +69,8 @@ export function TarefasClient({
   funis?: FunilDoFiltro[];
   /** Módulo opcional de setores (doc 213), lido no servidor pela página. Ausente = desligado. */
   setoresLigados?: boolean;
+  /** A pessoa pode abrir as missões dos Trabalhadores de IA, e a empresa usa o módulo. */
+  verMissoes?: boolean;
 }) {
   const t = useT();
   const usuario = useUser();
@@ -145,6 +148,7 @@ export function TarefasClient({
       // O selo vem do servidor: conversa → negócio → responsável. Só a tela de
       // Tarefas pede o campo derivado (as outras listas não têm setor a mostrar).
       com_setor: setoresLigados,
+      com_missao: verMissoes,
     },
     /*
      * No QUADRO esta busca fica parada. A visão em quadro faz a SUA própria
@@ -431,6 +435,7 @@ export function TarefasClient({
                   sector_id: setor === "todos" ? undefined : setor,
                   task_type: tipo === "todos" ? undefined : tipo,
                   com_setor: setoresLigados,
+                  com_missao: verMissoes,
                 }}
                 aoEditar={abrirEdicao}
                 setores={setoresPorId}
