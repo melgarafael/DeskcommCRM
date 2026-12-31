@@ -16859,7 +16859,7 @@
   "No painel da Meta, abra WhatsApp › Configuração › Webhook.": "In the Meta dashboard, open WhatsApp › Configuration › Webhook.",
   "Em “Verificar token”, cole este token.": "Under “Verify token”, paste this token.",
   "Em “URL de callback”, cole o endereço do número, que aparece em Conexões depois de conectá-lo.": "Under “Callback URL”, paste the number's address, shown under Connections once it's connected.",
-  "Opcional, para quem tem o app aprovado como Tech Provider. A empresa conecta o número numa janela da Meta, sem copiar token.": "Optional, for apps approved as a Tech Provider. The company connects its number in a Meta window, with no token to copy.",
+  "Opcional, para quem tem o app aprovado como Tech Provider. A empresa conecta o número numa janela da Meta, sem copiar token.": "Optional, for apps approved as a Tech Provider. The company connects its number in a Meta pop-up, with no token to copy.",
   "Cadastre o aplicativo da Microsoft uma vez. Depois, cada pessoa conecta a própria agenda.": "Register the Microsoft app once. After that, each person connects their own calendar.",
   "Aplicativo da Microsoft": "Microsoft app",
   "Em branco, aceita contas de qualquer empresa e contas pessoais. Preencha se o aplicativo é só do seu diretório.": "Leave blank to accept accounts from any company and personal accounts. Fill it in if the app belongs only to your directory.",
