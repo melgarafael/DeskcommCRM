@@ -29,6 +29,9 @@
  */
 import type pg from 'pg';
 
+import { envioFicouIncerto } from '@/lib/channels/falha-de-envio';
+import { recusaDoEnvio } from '@/lib/waha/client';
+import { idDoEnvioNoWhatsapp } from '@/lib/waha/id-do-envio';
 import { canonicalWahaExternalId, chatIdFromWaMessageId, parseWahaMessageId, wahaEchoExternalIds } from '@/lib/waha/message-id';
 import { chatIndividualDaMensagem, chatSegueNaFicha, telefoneDoDestino } from '@/lib/waha/ultima-recebida';
 import { lerNumerosDeTeste, numeroPodeTestar, preGoLiveAtivo } from '@/lib/ai/elegibilidade/pre-go-live';
@@ -588,18 +591,6 @@ async function devolverAFila(pool: pg.Pool, m: QueuedRow, log: Logger): Promise<
 }
 
 /**
- * Erro de conexão que PROVA que o pedido não chegou ao provedor: recusado ou
- * sem nome resolvido. Timeout e reset depois de conectar não provam nada — o
- * WAHA pode ter recebido e mandado (#6722).
- */
-const SEM_CONEXAO = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN']);
-function pedidoNaoChegou(err: unknown): boolean {
-  const causa: unknown = err instanceof Error ? err.cause : undefined;
-  const code = typeof causa === 'object' && causa !== null && 'code' in causa ? causa.code : undefined;
-  return typeof code === 'string' && SEM_CONEXAO.has(code);
-}
-
-/**
  * Reenvia mensagens AI presas em queued com sessão WORKING.
  *
  * `signal` é o do desligamento (#2823) e é OPCIONAL: sem ele o lote anda inteiro
@@ -802,13 +793,13 @@ export async function redriveQueued(
       const res = await fetch(`${cfg.wahaBaseUrl}/api/sendText`, {
         method: 'POST',
         headers: { 'X-Api-Key': cfg.wahaApiKey, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ session: m.waha_session_name, chatId, text: m.body }),
+        body: JSON.stringify({ session: m.waha_session_name, chatId, text: m.body, id: idDoEnvioNoWhatsapp(m.id) }),
         signal: AbortSignal.timeout(cfg.redriveTimeoutMs ?? 15_000),
       });
       if (!res.ok) {
-        // 502/504: o gateway pode ter repassado o pedido ao WAHA e perdido a
-        // resposta. Ambíguo, então não volta à fila (#6722).
-        const ambiguo = res.status === 502 || res.status === 504;
+        // Pode ter saído? A mesma régua do envio normal: ambíguo não volta à
+        // fila (#6722).
+        const ambiguo = envioFicouIncerto(await recusaDoEnvio(res));
         log.warn(
           ambiguo
             ? 'watchdog: redrive sem resposta do WAHA — pode ter saído, fica para a Central'
@@ -852,7 +843,7 @@ export async function redriveQueued(
           message_id: m.id,
           error: erro,
         });
-      } else if (chamouProvedor && !pedidoNaoChegou(err)) {
+      } else if (chamouProvedor && envioFicouIncerto(err)) {
         // Timeout ou reset depois de conectar: o WAHA pode ter recebido. Sem
         // motivo a linha não volta ao vigia; o `recover-stuck-messages` a leva à
         // Central (#6722).

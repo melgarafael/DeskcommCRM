@@ -38,6 +38,7 @@ import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 import { escolherModeloNoCatalogo } from "./agents/escolher-modelo";
+import { modeloForaDoPlanoForaDoGate } from "./modelos-do-plano/regra";
 import { DEFAULT_CLASSIFIER_MODEL, OPENROUTER_BASE_URL, resolveLanguageModel, type ModelId } from "./gateway";
 import { logarResolucaoDeModelo, provedorNaturalDoModelo, validarParProvedorModelo } from "./par-provedor-modelo";
 
@@ -628,6 +629,24 @@ async function padraoDaOrganizacao(
     const id = idParaOProvider(llm.provider, modelId);
     const model = id === null ? null : instanciar(llm.provider, daOrg.apiKey, id, null);
     if (model !== null) return { model, modelId, origem: "credencial_da_organizacao" };
+  }
+  // A chave da instalação paga só o que o plano da empresa inclui (o mesmo prazo e aviso do turno).
+  // Depois do prazo, `null`: quem chama já trata como "sem modelo".
+  const idNoProvedor = idParaOProvider(llm.provider, modelId);
+  if (
+    idNoProvedor !== null &&
+    (await modeloForaDoPlanoForaDoGate(
+      createAdminClient(),
+      { orgId: organizationId, purpose, provider: llm.provider, model: idNoProvedor, origem: "padrao_da_organizacao" },
+      logger,
+    ))
+  ) {
+    logger.warn("[gateway-binding] padrão da organização fora do plano com a chave da instalação — sem modelo", {
+      organization_id: organizationId,
+      purpose,
+      provider: llm.provider,
+    });
+    return null;
   }
   const model = await padraoDaInstalacao(llm.provider, modelId as ModelId, {
     purpose,

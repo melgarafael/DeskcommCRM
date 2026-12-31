@@ -26,6 +26,8 @@ vi.mock("@/lib/followup/engine", () => ({ createSupabaseAdminClient: () => ({}) 
 vi.mock("@/lib/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 
 import { enviarTextoFixoPendente } from "./enviar-texto-fixo";
+import { MOTIVO_DO_ENVIO_INCERTO } from "@/lib/agent-engine/edge/crm/send-ledger";
+import { CODIGO_DO_ENVIO_INCERTO } from "@/lib/channels/falha-de-envio";
 import { StaleServiceBoundaryError } from "@/lib/atendimento/fronteira";
 import { OrgNaoOperanteError } from "@/lib/organizacao/operante";
 import { CHANNEL_CAPABILITIES, PROVIDERS_DE_MENSAGEM } from "@/lib/channels/capabilities";
@@ -94,6 +96,7 @@ const CONFIG = {
    */
   opcaoComDono: {
     ligada: false,
+    politica: "pause",
     contato: null as Record<string, unknown> | null,
     conversas: [] as Record<string, unknown>[],
   },
@@ -117,7 +120,7 @@ function reiniciarConfig() {
   CONFIG.provider = null;
   CONFIG.ultimoInbound = null;
   CONFIG.camadaComercial = false;
-  CONFIG.opcaoComDono = { ligada: false, contato: null, conversas: [] };
+  CONFIG.opcaoComDono = { ligada: false, politica: "pause", contato: null, conversas: [] };
   JOB.payload.fixed_body = "Oi, tudo bem?";
   delete (JOB.payload as Record<string, unknown>).fixed_media_url;
 }
@@ -166,7 +169,7 @@ function admin(revogado = false, falhaDeLeitura: Error | null = null) {
           return Promise.resolve({ data: { current_node_id: "node-1",status:"active",revision:1,agent_id:"ag-1", pointer_id: "ptr-1" }, error: null });
         // #3974 — a opção por fluxo e o estado do comando (contato + conversas).
         if (table === "followup_flow_pointers")
-          return Promise.resolve({ data: { send_when_assigned: CONFIG.opcaoComDono.ligada }, error: null });
+          return Promise.resolve({ data: { send_when_assigned: CONFIG.opcaoComDono.ligada, handoff_policy: CONFIG.opcaoComDono.politica }, error: null });
         if (table === "contacts") return Promise.resolve({ data: CONFIG.opcaoComDono.contato, error: null });
         if (table === "conversations") return Promise.resolve({ data: { channel_session_id: CONFIG.sessao, last_inbound_at: CONFIG.ultimoInbound }, error: null });
         if (table === "channel_sessions") return Promise.resolve({ data: CONFIG.provider ? { provider: CONFIG.provider } : null, error: null });
@@ -249,6 +252,14 @@ it.each(["queued","failed"])("%s não conta envio nem avança o fluxo",async sta
  decidir.mockResolvedValue({permite:true});sendMessageHandler.mockResolvedValueOnce({id:"msg-1",status});
  expect(await enviarTextoFixoPendente(admin())).toBe(0);
  expect(completeTurnForEnrollment).not.toHaveBeenCalled();expect(statusUpdates).toContain("pending");
+});
+
+it("sem confirmação do canal: o passo termina com o motivo, e o job não volta à fila", async () => {
+  decidir.mockResolvedValue({ permite: true });
+  sendMessageHandler.mockResolvedValueOnce({ id: "msg-1", status: "failed", error_code: CODIGO_DO_ENVIO_INCERTO } as never);
+  expect(await enviarTextoFixoPendente(admin())).toBe(0);
+  expect(completeTurnForEnrollment.mock.calls[0]).toContainEqual({ kind: "skipped", reason: MOTIVO_DO_ENVIO_INCERTO });
+  expect(statusUpdates).not.toContain("pending");
 });
 
 it("org suspensa entre o gate e o envio → job encerrado (done), sem reenvio nem avanço do fluxo", async () => {
@@ -777,7 +788,7 @@ describe("enviarTextoFixoPendente · opção 'enviar com a conversa atribuída' 
   const conversaComDono = { assigned_to_user_id: "user-1", bot_silenced_until: "infinity", status: "open" };
   const conversaComDonoVencida = { assigned_to_user_id: "user-1", bot_silenced_until: null, status: "open" };
 
-  it("RED literal: fluxo SEM a opção + conversa com dono → NÃO envia e o job é encerrado", async () => {
+  it("RED literal: fluxo SEM a opção + conversa com dono → NÃO envia e o passo é adiado", async () => {
     decidir.mockResolvedValue({ permite: false, motivo: "conversa_de_humano", bloqueioPorAllowlist: false });
     CONFIG.opcaoComDono.ligada = false;
     CONFIG.opcaoComDono.contato = { force_human: false, ai_opt_out: false, is_blocked: false, tags: [] };
@@ -787,8 +798,8 @@ describe("enviarTextoFixoPendente · opção 'enviar com a conversa atribuída' 
 
     expect(enviados).toBe(0);
     expect(sendMessageHandler).not.toHaveBeenCalled();
-    expect(completeTurnForEnrollment).not.toHaveBeenCalled();
-    expect(statusUpdates).toContain("done");
+    expect(completeTurnForEnrollment.mock.calls[0]![4]).toMatchObject({ kind: "deferred", reason: "pessoa_no_comando" });
+    expect(statusUpdates).toContain("pending");
   });
 
   it("GREEN: fluxo COM a opção + conversa com dono → ENVIA e o turno conclui como enviado", async () => {
@@ -883,4 +894,61 @@ describe("enviarTextoFixoPendente · opção 'enviar com a conversa atribuída' 
 
     expect(await enviarTextoFixoPendente(admin())).toBe(0);
   });
+});
+
+/**
+ * #7369 — o veto do gate fechava só o job: a inscrição não ficava sabendo,
+ * esperava em recheck e morria horas depois com `action_turn_never_completed`.
+ */
+describe("enviarTextoFixoPendente · o veto volta para a inscrição (#7369)", () => {
+  const veto = (motivo: string) => decidir.mockResolvedValue({ permite: false, motivo, bloqueioPorAllowlist: false });
+  const desfecho = () => completeTurnForEnrollment.mock.calls[0]![4];
+
+  it.each(["conversa_silenciada", "conversa_de_humano", "force_human"])(
+    "%s com a política padrão → adia o passo e segura o mesmo job",
+    async (motivo) => {
+      veto(motivo);
+      await comRelogoEm("2026-12-30T12:00:00Z", () => enviarTextoFixoPendente(admin()));
+
+      expect(sendMessageHandler).not.toHaveBeenCalled();
+      expect(desfecho()).toEqual({ kind: "deferred", until: new Date("2026-12-30T13:00:00Z"), reason: "pessoa_no_comando" });
+      expect(settleCalls.at(-1)).toMatchObject({ p_done: false, p_hold: true, p_retry_at: "2026-12-30T13:00:00.000Z" });
+    },
+  );
+
+  it("silêncio com hora para acabar → adia só até lá", async () => {
+    veto("conversa_silenciada");
+    CONFIG.opcaoComDono.conversas = [{ bot_silenced_until: "2026-12-30T12:05:00Z" }, { bot_silenced_until: "infinity" }];
+    await comRelogoEm("2026-12-30T12:00:00Z", () => enviarTextoFixoPendente(admin()));
+
+    expect(desfecho()).toMatchObject({ until: new Date("2026-12-30T12:05:00Z") });
+  });
+
+  it("política 'cancel' → encerra a inscrição dizendo que há uma pessoa no comando", async () => {
+    veto("conversa_de_humano");
+    CONFIG.opcaoComDono.politica = "cancel";
+    await enviarTextoFixoPendente(admin());
+
+    expect(desfecho()).toEqual({ kind: "skipped", reason: "pessoa_no_comando" });
+    expect(statusUpdates.at(-1)).toBe("done");
+  });
+
+  it.each(["canal_desativado", "org_nao_operante"])("%s é passageiro → adia com o próprio motivo", async (motivo) => {
+    veto(motivo);
+    await enviarTextoFixoPendente(admin());
+
+    expect(desfecho()).toMatchObject({ kind: "deferred", reason: motivo });
+    expect(statusUpdates.at(-1)).toBe("pending");
+  });
+
+  it.each(["ai_opt_out", "contato_interno", "sem_autorizacao", "autorizacao_expirada"])(
+    "%s → pula o passo com o motivo do veto",
+    async (motivo) => {
+      veto(motivo);
+      await enviarTextoFixoPendente(admin());
+
+      expect(desfecho()).toEqual({ kind: "skipped", reason: motivo });
+      expect(statusUpdates.at(-1)).toBe("done");
+    },
+  );
 });

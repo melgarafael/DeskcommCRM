@@ -138,6 +138,35 @@ Aba **Planos**:
 - Plano negociado com um só cliente: **Esconder das empresas**. Ele ganha o selo "Só você
   atribui", e a empresa não o vê nem o escolhe.
 
+### Modelos de IA nos planos
+
+A lista **Modelos de IA incluídos nos planos** (em **Cobrança › Planos**) é **única para todos os
+planos**. Ela controla quais modelos as empresas podem escolher usando a chave de IA da sua
+instalação:
+
+- **Nenhum modelo marcado:** não há limite — as empresas podem escolher qualquer modelo que a chave
+  da instalação alcance.
+- **Exemplo prático:** você marca só os modelos mais econômicos (por exemplo, `GPT-5.6 Luna` ou
+  equivalente barato) na lista dos planos. Todas as empresas com plano ativo usam esses modelos com
+  a sua chave, dentro do **Teto de uso de IA por mês (US$)** de cada plano.
+- **O que a empresa vê quando tenta outro modelo:** no seletor do agente, os modelos fora da lista
+  aparecem com o selo **"Pede chave própria"**, e tentar publicar um agente com modelo fora da lista
+  (sem chave própria) é recusado.
+- **Três saídas quando uma empresa precisa de outro modelo:**
+  1. Escolher um modelo da lista incluída nos planos.
+  2. A própria empresa cadastrar a chave dela (BYOK) daquele provedor — nesse caso, a lista do plano
+     não bloqueia e o teto não trava o que roda com a chave dela. O gasto, porém, soma no mês: numa
+     empresa que usa as duas chaves, o teto chega antes para o que roda com a sua.
+  3. Você liberar o modelo só para aquela empresa em **Empresas › [Empresa]**, no quadro
+     **Modelos de IA só para esta empresa**. A sua chave paga e o gasto entra no teto de uso de IA
+     do plano dela (com um modelo mais caro, o teto chega antes).
+- **O que fica fora da regra:** o modelo padrão de nascimento do produto, empresas sem plano
+  (isentas) e instalações com a cobrança desligada.
+- **Prazo de transição (01/02/2027):** agentes que já estavam atendendo com um modelo fora da lista
+  antes de **30/12/2026** seguem funcionando, com aviso na Central, até **01/02/2027**. A partir
+  dessa data, precisam usar um modelo incluído, ter liberação extra na empresa ou cadastrar chave
+  própria.
+
 ### Página de vendas e link de cadastro
 
 O caminho que já funciona: a página de vendas fica no domínio principal

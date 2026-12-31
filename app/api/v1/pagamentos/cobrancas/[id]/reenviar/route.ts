@@ -6,6 +6,7 @@ import { chaveDaRequisicao } from "@/lib/api/idempotency";
 import { fail, ok } from "@/lib/api/wrappers";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { cobrancaParaTela } from "@/lib/pagamentos/cobranca";
+import { FRASES_DE_FALHA } from "@/lib/channels/frases-de-falha";
 import { FRASE_DO_IMPEDIMENTO, entregarCobranca, prepararEntrega } from "@/lib/pagamentos/entregar";
 
 import { abrirCobranca } from "../_abrir";
@@ -32,6 +33,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       return fail("cobranca_recusada", t(FRASE_DO_IMPEDIMENTO[conversa.impedimento]), 422, { requestId, details: { motivo: conversa.impedimento } });
     }
     const r = await entregarCobranca(p.admin, p.sessao, cobranca, { ator: p.ator, requestId, idioma: user.idioma, reenvio: chave });
+    if (!r.enviada && r.incerta) return fail("cobranca_recusada", t(FRASES_DE_FALHA.envio_incerto!), 422, { requestId, details: { resultado_incerto: true } });
     if (!r.enviada) return fail("cobranca_recusada", r.motivo ?? t("A mensagem não saiu. Copie o link e mande ao cliente."), 422, { requestId });
     return ok({ ...tela, enviado_em: cobranca.enviado_em ?? r.enviadoEm }, { requestId });
   } catch (e) {

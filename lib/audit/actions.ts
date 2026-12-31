@@ -304,6 +304,11 @@ export const AUDIT_ACTIONS = [
   // (#6739): `causa` diz por quê (sem e-mail do titular, envio falhou ou
   // e-mail não configurado). A recusa não volta atrás.
   "lgpd.refusal_notice_not_sent",
+  // A ficha nova nasceu com a recusa do atendimento por IA porque o número (ou
+  // o `lid`) dela tem a marca de quem recusou e foi anonimizado (migration
+  // 9847). Gravada pelo SQL; `resource_id` é a ficha NOVA, e o metadata não
+  // leva número, `lid`, marca nem a ficha anonimizada.
+  "lgpd.refusal_mark_matched",
   "lgpd.manually_approved",
   "webhook.hmac_invalid",
   // Uma rodada do cron `webhook-replay` que reprocessou ou desistiu de algum
@@ -855,6 +860,8 @@ export const AUDIT_ACTIONS = [
   // O passo de ver o funcionário responder antes de terminar o wizard.
   "onboarding.agente_testado",
   "onboarding.agente_teste_pulado",
+  // A faixa dos primeiros passos dispensada nesta empresa (a tela segue no menu).
+  "onboarding.guia_dispensada",
   "security.mfa_exigida",
   "security.mfa_dispensada",
   "security.mfa_desativada",
@@ -1502,6 +1509,8 @@ export const AUDIT_ACTIONS = [
   "cobranca.provedor_conectado",
   "cobranca.modo_publicado",
   "cobranca.checkout_iniciado",
+  // O dono mandou o link em aberto ao administrador da empresa (sem o endereço no metadata).
+  "cobranca.link_enviado_por_email",
   "cobranca.estado_mudou",
   "cobranca.assinatura_cancelada",
   "cobranca.org_suspensa",

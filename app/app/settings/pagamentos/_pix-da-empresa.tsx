@@ -18,10 +18,13 @@ import type { PixDaEmpresa as Pix } from "@/lib/pagamentos/pix-da-empresa";
 
 const CHAVE = ["pagamentos", "pix"];
 
+export const usePixDaEmpresa = () =>
+  useQuery({ queryKey: CHAVE, queryFn: async () => (await apiClient.get<{ data: { pix: Pix | null } }>("/api/v1/pagamentos/pix")).data.pix });
+
 /** Cobrar com a chave Pix da empresa: sem taxa e sem conta conectada, mas quem confere é uma pessoa. */
 export function PixDaEmpresa() {
   const t = useT();
-  const leitura = useQuery({ queryKey: CHAVE, queryFn: async () => (await apiClient.get<{ data: { pix: Pix | null } }>("/api/v1/pagamentos/pix")).data.pix });
+  const leitura = usePixDaEmpresa();
   if (leitura.isPending) return <Skeleton className="h-48 w-full" />;
   if (leitura.isError) {
     return (
@@ -68,6 +71,9 @@ function Formulario({ pix }: { pix: Pix | null }) {
           <h2 className="text-base font-semibold">{t("Pix com a chave da empresa")}</h2>
           <p className="text-sm text-text-muted">
             {t("O cliente paga direto na conta da empresa, sem taxa. Ninguém avisa o sistema: quem gerencia olha o extrato e marca como paga.")}
+          </p>
+          <p className="text-sm text-text-muted">
+            {t("O agente que pode cobrar usa esta chave quando não há conta conectada ou quando o meio de pagamento recusa a cobrança.")}
           </p>
         </div>
         <Field label={t("Chave Pix")} error={erro ?? undefined} description={t("Chave aleatória ou CNPJ. O cliente vê a chave ao pagar.")}>

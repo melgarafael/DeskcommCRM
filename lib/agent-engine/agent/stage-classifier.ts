@@ -191,6 +191,7 @@ export async function classifyStage(
     resumo?: string | null;
     model?: string;
     llmOverride?: LlmResolveOverride;
+    modeloDoAmbiente?: true;
   },
   deps: { registry?: ProviderRegistry; log: Logger },
 ): Promise<LeadStage | null> {
@@ -210,6 +211,7 @@ export async function classifyStage(
         purpose: 'stage_classifier',
         ...(args.model !== undefined ? { model: args.model } : {}),
         ...(args.llmOverride !== undefined ? { llmOverride: args.llmOverride } : {}),
+        ...(args.modeloDoAmbiente ? { modeloDoAmbiente: true as const } : {}),
         ...pedidoDoEstagio(args.context, args.currentStage, args.resumo ?? null),
       },
       { registry: deps.registry, log: deps.log },

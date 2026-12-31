@@ -11827,5 +11827,13 @@
   "Canais pausados: {nomes}.": "Duraklatılan kanallar: {nomes}.",
   "Há conversas que não aparecem no Inbox por causa da pausa. Nada foi apagado: elas voltam quando o canal for retomado.": "Duraklatma nedeniyle bazı konuşmalar gelen kutusunda görünmüyor. Hiçbir şey silinmedi: kanal yeniden başlatıldığında geri gelirler.",
   "Retomar em Conexões": "Bağlantılar'da yeniden başlat",
-  "Peça a quem administra para retomar o canal em Conexões.": "Kanalı Bağlantılar'da yeniden başlatması için yöneticiden isteyin."
+  "Peça a quem administra para retomar o canal em Conexões.": "Kanalı Bağlantılar'da yeniden başlatması için yöneticiden isteyin.",
+  "O segredo de assinatura deste webhook não pôde ser aberto, e nada foi enviado: o aviso não sai sem assinatura. Use Reenviar. Se falhar de novo, abra a automação, grave o segredo outra vez e reenvie.": "Bu webhook'un imza anahtarı açılamadı ve hiçbir şey gönderilmedi: bildirim imzasız gönderilmez. Yeniden gönder'i kullanın. Tekrar başarısız olursa otomasyonu açın, anahtarı yeniden kaydedin ve yeniden gönderin.",
+  "Com o padrão, 50, o sistema só avisa na Central quando um atendimento passa do valor. Com outro número, a IA para ao chegar nele.": "Varsayılan değer olan 50'de sistem, bir görüşme bu tutarı aştığında yalnızca Bildirim merkezinde uyarı verir. Başka bir sayıda AI o tutara ulaşınca durur.",
+  "Um atendimento deste agente passou de 50 centavos de dólar": "Bu temsilcinin bir görüşmesi 50 ABD sentini aştı",
+  "Nada foi interrompido: o agente está com o custo máximo por atendimento no padrão, e o padrão só avisa. Para a IA parar ao chegar a um valor, escolha outro número em Freios de segurança, na tela do agente, e publique.": "Hiçbir şey kesilmedi: temsilcinin görüşme başına azami maliyeti varsayılan değerde ve varsayılan değer yalnızca uyarır. AI'ın bir tutarda durması için temsilci ekranındaki Güvenlik sınırları bölümünden başka bir sayı seçin ve yayınlayın.",
+  "Esta proposta venceu pelo prazo de validade. Envie uma nova proposta para registrar o aceite.": "Bu teklifin geçerlilik süresi doldu. Kabulü kaydetmek için yeni bir teklif gönderin.",
+  "A IA parou porque este atendimento chegou ao custo máximo definido no agente. Ajuste o limite em Freios de segurança, na tela do agente.": "AI durdu çünkü bu görüşme temsilcide tanımlı azami maliyete ulaştı. Sınırı temsilci ekranındaki Güvenlik sınırları bölümünden ayarlayın.",
+  "A IA parou no custo máximo depois de responder": "AI yanıt verdikten sonra azami maliyette durdu",
+  "O cliente recebeu a resposta, mas o atendimento chegou ao custo máximo definido no agente e a IA parou ali. A conversa continua com ela. Se isso se repetir, ajuste o limite em Freios de segurança, na tela do agente.": "Müşteri yanıtı aldı, ancak görüşme temsilcide tanımlı azami maliyete ulaştı ve AI orada durdu. Görüşme AI'da kalıyor. Bu tekrarlanırsa sınırı temsilci ekranındaki Güvenlik sınırları bölümünden ayarlayın."
 }
