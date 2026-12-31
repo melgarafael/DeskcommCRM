@@ -1984,7 +1984,7 @@ preflight_atualizacao() {  # preflight_atualizacao <versão alvo>
       printf '%s' "a versão $versao está INCOMPLETA no registro: uma ou mais das quatro imagens (app, worker, scheduler, voz) ainda não existe — o run de publicação não terminou."
       return 1 ;;
     *)
-      printf '%s' "não consegui falar com o registro de imagens (DNS/rede) para a versão $versao."
+      printf '%s' "o registro de imagens não respondeu para a versão $versao (DNS/rede, ou a tag ainda sem nenhuma imagem publicada — de fora os dois se parecem, e o kit não adivinha pelo texto do erro). Tente novamente em alguns minutos."
       return 1 ;;
   esac
 }
