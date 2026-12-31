@@ -6743,6 +6743,7 @@
   "Campo 'file' ausente ou inválido.": "'file' field missing or invalid.",
   "Campo 'file' (multipart) obrigatório.": "'file' field (multipart) is required.",
   "Campo 'nota_de_voz' inválido.": "Invalid 'nota_de_voz' field.",
+  "Campo 'como_documento' inválido.": "Invalid 'como_documento' field.",
   "Formato não suportado: use ?formato=aac.": "Unsupported format: use ?formato=aac.",
   "Muitas conversões de áudio seguidas. Tente em um minuto.": "Too many audio conversions in a row. Try again in a minute.",
   "Muitos áudios sendo preparados agora. Tente em alguns segundos.": "Many audio files are being prepared right now. Try again in a few seconds.",

@@ -845,6 +845,15 @@ export async function sendMessageHandler(
   };
   const c = conv as unknown as Joined;
 
+  // MENU "DOCUMENTO" (#6439): o pedido de "como documento" vence o tipo que o
+  // MIME sugeriu. Uma foto escolhida pelo Documento sai por `sendFile`, sem
+  // conversão, e a linha grava `type = 'document'` — é o cartão de documento
+  // na conversa. Só com mídia: sem anexo não há o que converter.
+  if (input.como_documento === true && (input.media_storage_path || input.media_url)) {
+    const { como_documento: _comoDocumento, como_nota_de_video: _comoNota, ...semComoDocumento } = input;
+    input = { ...semComoDocumento, type: "document" };
+  }
+
   // FIGURINHA E NOTA DE VÍDEO: quem decide é o CANAL desta conversa, antes de a
   // linha existir — a linha grava o que de fato sai. Sem a capacidade, a
   // figurinha vira imagem e a bolinha vira vídeo comum; figurinha que não é

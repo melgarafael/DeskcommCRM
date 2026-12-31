@@ -77,6 +77,12 @@ export interface PedidoDeMidiaDaConversa {
   filename?: string | null;
   /** Marca do gravador do composer: só com ela o AAC do iPhone vira opus. */
   notaDeVoz?: boolean;
+  /**
+   * Marca do menu "+ › Documento" (#6439): só com ela vale a recusa curta de
+   * `validateOutboundMedia`. O MCP e as outras portas não a mandam — seguem a
+   * allowlist fechada da `main`.
+   */
+  comoDocumento?: boolean;
   /** Textos de recusa já no idioma de quem chamou (a rota passa `t`). */
   traduzir?: (texto: string) => string;
 }
@@ -143,7 +149,9 @@ export async function gravarMidiaDaConversa(
   const t = pedido.traduzir ?? ((texto: string) => texto);
   const mime = mimeParaUpload(pedido.mime, pedido.filename ?? "");
 
-  const verdict = validateOutboundMedia(mime, pedido.bytes.length);
+  const verdict = validateOutboundMedia(mime, pedido.bytes.length, pedido.filename, {
+    comoDocumento: pedido.comoDocumento === true,
+  });
   if (!verdict.ok) {
     return { ok: false, code: verdict.code, message: verdict.message };
   }

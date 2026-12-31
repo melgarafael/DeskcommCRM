@@ -178,7 +178,10 @@ describe("Composer — colar imagem", () => {
   it("com anexo já em preview, colar não substitui em silêncio o que o operador escolheu", async () => {
     renderComposer();
     fireEvent.click(screen.getByRole("button", { name: /anexar/i }));
-    const inputDoc = document.querySelector('input[accept^=".pdf"]') as HTMLInputElement;
+    // O input de Documento NÃO tem `accept` desde a #6439 (aceita qualquer
+    // arquivo, como no WhatsApp); a posição no DOM — fotos/vídeos primeiro,
+    // documento depois — é o que separa os dois seletores.
+    const inputDoc = document.querySelectorAll<HTMLInputElement>('input[type="file"]')[1]!;
     const doc = new File([new Uint8Array([1])], "contrato-assinado.pdf", { type: "application/pdf" });
     fireEvent.change(inputDoc, { target: { files: [doc] } });
 

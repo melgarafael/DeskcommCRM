@@ -32,7 +32,7 @@
  * na borda de rede).
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 
@@ -45,7 +45,7 @@ const deps = vi.hoisted(() => ({
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (texto: string) => texto }));
 
 vi.mock("@/hooks/inbox/useSendMessage", () => ({
-  useSendMessage: () => ({ mutate: deps.sendMutate, isPending: false }),
+  useSendMessage: () => ({ mutate: deps.sendMutate, mutateAsync: deps.sendMutate, isPending: false }),
 }));
 vi.mock("@/hooks/inbox/useCreateNote", () => ({
   useCreateNote: () => ({ mutate: deps.noteMutate, isPending: false }),
@@ -246,6 +246,24 @@ describe("o drop cai na MESMA função de anexo do botão", () => {
       "a.pdf",
       "b.pdf",
     ]);
+  });
+
+  it("imagem arrastada continua decidindo pelo MIME — não vira documento", async () => {
+    deps.uploadMutateAsync.mockResolvedValue({
+      storage_path: "conv-1/out-foto.jpg",
+      media_filename: "foto.jpg",
+      media_mime: "image/jpeg",
+      media_size_bytes: 3,
+      kind: "image",
+    });
+    renderComposer();
+    soltar(area(), [arquivoDe("foto.jpg", "image/jpeg")]);
+    await userEvent.click(screen.getByText("Enviar anexo"));
+    await waitFor(() => expect(deps.sendMutate).toHaveBeenCalledTimes(1));
+
+    const enviado = deps.sendMutate.mock.calls[0]![0] as Record<string, unknown>;
+    expect(enviado).toMatchObject({ type: "image" });
+    expect(enviado).not.toHaveProperty("como_documento");
   });
 });
 
