@@ -48,6 +48,7 @@
  * automaticamente", "Vou chamar o responsável" (tem alvo humano — o léxico o pega).
  */
 
+import { prometeRetornoUk } from "./ucraniano";
 /**
  * Normaliza como o `human-promise.ts`: minúsculas + sem diacríticos (NFD). Casa acento e
  * caixa uniformemente. O `\b` do JS é ASCII — por isso normalizar ANTES de casar, para
@@ -129,5 +130,5 @@ const RETOMADA_COM_QUANDO = new RegExp(
 export function detectarPromessaDeRetornoDoAssistente(body: string): boolean {
   if (body.trim() === "") return false;
   const text = normalize(body);
-  return PATTERNS.some((re) => re.test(text)) || RETOMADA_COM_QUANDO.test(text);
+  return PATTERNS.some((re) => re.test(text)) || RETOMADA_COM_QUANDO.test(text) || prometeRetornoUk(body);
 }

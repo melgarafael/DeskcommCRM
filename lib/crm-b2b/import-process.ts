@@ -5,11 +5,13 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { enrichCompanyFromBrasilApi } from "@/lib/crm-b2b/enrich";
+import { normalizePersonName } from "@/lib/crm-b2b/normalize";
 import {
-  MENSAGEM_DE_CNPJ_INVALIDO,
-  normalizeCnpj,
-  normalizePersonName,
-} from "@/lib/crm-b2b/normalize";
+  mensagemDeNumeroInvalido,
+  normalizaNumero,
+  registroDaOrganizacao,
+} from "@/lib/crm-b2b/numero-da-empresa";
+import type { RegistroDeEmpresaDoPais } from "@/lib/legal/perfil-do-pais";
 import { applyMapping, type MappingField, type SheetMatrix } from "@/lib/crm-b2b/spreadsheet";
 import { normalizePhoneBR } from "@/lib/webhooks/inbound";
 import { contatosDonosDosExtras } from "@/lib/channels/contato-por-telefone";
@@ -59,6 +61,7 @@ export async function processCompaniesPeopleImport(
 ): Promise<ProcessImportResult> {
   const { organizationId, batchId, userId, sheet, mapping } = opts;
   const enrich = opts.enrichCompanies !== false;
+  const registro = await registroDaOrganizacao(supabase, organizationId);
 
   await supabase
     .from("import_batches")
@@ -142,6 +145,7 @@ export async function processCompaniesPeopleImport(
         personByKey,
         companiesToEnrich,
         tagDeContatoNovo,
+        registro,
       });
 
       await supabase
@@ -222,6 +226,8 @@ async function processOneRow(
     companiesToEnrich: Set<string>;
     /** A31: a etiqueta que o contato CRIADO recebe no INSERT (`null` = opção desligada). */
     tagDeContatoNovo: string | null;
+    /** A régua do número onde o país não usa CNPJ. */
+    registro: RegistroDeEmpresaDoPais | undefined;
   },
 ): Promise<{
   status: "success" | "conflict" | "failed";
@@ -234,11 +240,11 @@ async function processOneRow(
 }> {
   const { organizationId, userId, mapped } = ctx;
   const phoneE164 = mapped.phone ? normalizePhoneBR(mapped.phone) : null;
-  const normalizedCnpj = mapped.cnpj ? normalizeCnpj(mapped.cnpj) : null;
+  const normalizedCnpj = mapped.cnpj ? normalizaNumero(mapped.cnpj, ctx.registro) : null;
   // Documento informado e inválido não é ausência: cair no cache por nome
   // juntaria empresas distintas e seus contatos sem avisar (#3497).
   if (mapped.cnpj.trim() && !normalizedCnpj) {
-    return { status: "failed", error: MENSAGEM_DE_CNPJ_INVALIDO, normalizedCnpj: null };
+    return { status: "failed", error: mensagemDeNumeroInvalido(ctx.registro), normalizedCnpj: null };
   }
   const personName = mapped.person_name.trim();
   const trade =

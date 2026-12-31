@@ -12,7 +12,7 @@
  * `app/actions/settings/updateTenant.ts`). Quem chama já decidiu a autorização.
  */
 import { invalidarOrg } from "@/lib/auth/cache-curto";
-import { paisesOferecidos } from "@/lib/legal/perfil-do-pais";
+import { paisesOferecidos, perfilDoPais } from "@/lib/legal/perfil-do-pais";
 import type { TenantInput } from "@/lib/schemas/settings";
 import type { createAdminClient } from "@/lib/supabase/admin";
 
@@ -26,6 +26,13 @@ export async function gravarDadosCadastrais(
   const pais = dados.country ?? null;
   if (pais !== null && !paisesOferecidos().some((p) => p.codigo === pais)) {
     return { ok: false, erro: `País sem perfil revisado: ${pais}` };
+  }
+
+  // Onde o número tem dígito de controle próprio (UA), ele é conferido aqui. A
+  // tela da empresa não tem tipo: vale ЄДРПОУ ou РНОКПП.
+  const registro = pais ? perfilDoPais(pais).empresa.registro : undefined;
+  if (registro && dados.cnpj && !registro.valida(dados.cnpj, null)) {
+    return { ok: false, erro: registro.mensagemInvalido(null) };
   }
 
   const { error } = await admin
