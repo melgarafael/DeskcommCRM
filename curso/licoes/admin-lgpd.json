@@ -246,7 +246,7 @@
         {
           "id": "p3",
           "titulo": "A lista filtrada",
-          "texto": "Agora a lista mostra só os pedidos vencidos, de todas as empresas, e o número abaixo do título conta só eles. Enquanto houver algum filtro ligado, aparece ao lado dos filtros o selo \"Limpar filtros\". Clique nele para voltar à lista completa.",
+          "texto": "Agora a lista mostra só os pedidos vencidos, de todas as empresas, e o número abaixo do título conta só eles. Enquanto houver algum filtro ligado, aparece ao lado dos filtros o botão \"Limpar filtros\". Clique nele para voltar à lista completa.",
           "antes": [
             {
               "acao": "click",
@@ -259,7 +259,7 @@
             {
               "acao": "aguardar",
               "alvo": {
-                "texto": "Limpar filtros ×",
+                "texto": "Limpar filtros",
                 "exato": true
               }
             },
@@ -285,7 +285,7 @@
             },
             {
               "alvo": {
-                "texto": "Limpar filtros ×",
+                "texto": "Limpar filtros",
                 "exato": true
               },
               "rotulo": "Volta à lista completa",
@@ -293,7 +293,7 @@
             }
           ],
           "clicar": {
-            "texto": "Limpar filtros ×",
+            "texto": "Limpar filtros",
             "exato": true
           }
         },
@@ -306,7 +306,7 @@
             {
               "acao": "click",
               "alvo": {
-                "texto": "Limpar filtros ×",
+                "texto": "Limpar filtros",
                 "exato": true
               }
             },
@@ -333,7 +333,7 @@
             {
               "acao": "aguardar",
               "alvo": {
-                "texto": "Limpar filtros ×",
+                "texto": "Limpar filtros",
                 "exato": true
               }
             },
