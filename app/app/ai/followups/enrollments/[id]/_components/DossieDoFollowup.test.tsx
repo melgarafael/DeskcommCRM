@@ -142,4 +142,20 @@ describe("motivo do encerramento legível (#7533)", () => {
       dados.data.cancel_reason = null;
     }
   });
+
+  // A nota livre do nó final vira `cancel_reason` (node-handlers.ts), então o
+  // motivo pode ser qualquer texto. Com `in`, "__proto__" casava a herança de
+  // Object e a tela tentava renderizar um objeto, derrubando o dossiê.
+  it.each(["__proto__", "constructor"])("motivo %s sai cru, sem derrubar a tela", (motivoLivre) => {
+    dados.data.last_error = null;
+    dados.data.outcome = null;
+    dados.data.cancel_reason = motivoLivre;
+    try {
+      render(<DossieDoFollowup id={dados.data.id} canWrite={true} />);
+      const motivo = screen.getByText(/^Motivo:/);
+      expect(motivo.textContent).toBe(`Motivo: ${motivoLivre}`);
+    } finally {
+      dados.data.cancel_reason = null;
+    }
+  });
 });

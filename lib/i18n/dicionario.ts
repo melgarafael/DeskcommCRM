@@ -26724,9 +26724,6 @@ export const DICIONARIO: Traducoes = {
   "O identificador técnico não muda ao renomear o funil.": {
     es: "El identificador técnico no cambia al renombrar el embudo.",
   },
-  "O contato pediu para não receber mensagens automáticas": {
-    es: "El contacto pidió no recibir mensajes automáticos",
-  },
   "Contato marcado como interno ou da equipe": {
     es: "Contacto marcado como interno o del equipo",
   },
