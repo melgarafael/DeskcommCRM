@@ -18163,5 +18163,7 @@
   "Texto de base diferente do padrão desta versão": "Texte de base différent du modèle de cette version",
   "O texto de base gravado no banco é diferente do arquivo que vem nesta versão (pode ter sido personalizado ou ser de outra versão). Se quiser comparar antes de decidir, siga o guia docs/runbooks/trocar-texto-de-base-antigo.md.": "Le texte de base enregistré dans la base de données est différent du fichier fourni avec cette version (il a peut-être été personnalisé ou provient d'une autre version). Si vous souhaitez comparer avant de décider, suivez le guide docs/runbooks/trocar-texto-de-base-antigo.md.",
   "Como funciona (guia)": "Comment ça fonctionne (guide)",
-  "Outros negócios deste contato": "Autres affaires de ce contact"
+  "Outros negócios deste contato": "Autres affaires de ce contact",
+  "Identificador técnico:": "Identifiant technique :",
+  "O identificador técnico não muda ao renomear o funil.": "L'identifiant technique ne change pas lorsqu'on renomme le pipeline."
 }

@@ -18142,5 +18142,7 @@
   "Texto de base diferente do padrão desta versão": "Базовий текст відрізняється від стандарту цієї версії",
   "O texto de base gravado no banco é diferente do arquivo que vem nesta versão (pode ter sido personalizado ou ser de outra versão). Se quiser comparar antes de decidir, siga o guia docs/runbooks/trocar-texto-de-base-antigo.md.": "Базовий текст у базі даних відрізняється від файлу, що постачається з цією версією (він міг бути змінений або належати іншій версії). Щоб порівняти перед рішенням, скористайтеся посібником docs/runbooks/trocar-texto-de-base-antigo.md.",
   "Como funciona (guia)": "Як це працює (посібник)",
-  "Outros negócios deste contato": "Інші угоди цього контакту"
+  "Outros negócios deste contato": "Інші угоди цього контакту",
+  "Identificador técnico:": "Технічний ідентифікатор:",
+  "O identificador técnico não muda ao renomear o funil.": "Технічний ідентифікатор не змінюється під час перейменування воронки."
 }
