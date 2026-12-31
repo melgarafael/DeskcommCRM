@@ -120,6 +120,29 @@ describe("empresa em organização ucraniana", () => {
     for (const linha of gravado) expect(linha).not.toHaveProperty("legal_nature");
   });
 
+  it.each(["BR", "PT", null])("país %s: o texto da BrasilAPI de volta no pedido não reprova", async (pais) => {
+    // Uma integração que lê a empresa e devolve o objeto inteiro manda esse texto.
+    const legal_nature = "Sociedade Empresária Limitada";
+    const { cliente, gravado } = banco({}, pais as string);
+    await createCompanyHandler(cliente, CTX, ID, { trade_name: "A", legal_nature });
+    await patchCompanyHandler(cliente, CTX, ID, ID, { trade_name: "B", legal_nature });
+    expect(gravado.map((linha) => linha.trade_name)).toEqual(["A", "B"]);
+    for (const linha of gravado) expect(linha).not.toHaveProperty("legal_nature");
+  });
+
+  it("na Ucrânia, tipo desconhecido é recusado ao criar e ao editar", async () => {
+    const legal_nature = "Sociedade Empresária Limitada";
+    const { cliente, gravado } = banco();
+    const recusa = { status: 422, message: "Tipo de empresa inválido." };
+    await expect(
+      createCompanyHandler(cliente, CTX, ID, { trade_name: "A", legal_nature }),
+    ).rejects.toMatchObject(recusa);
+    await expect(
+      patchCompanyHandler(cliente, CTX, ID, ID, { trade_name: "B", legal_nature }),
+    ).rejects.toMatchObject(recusa);
+    expect(gravado).toHaveLength(0);
+  });
+
   it("a consulta à BrasilAPI é recusada antes de sair o número", async () => {
     const lookupCnpj = vi.fn();
     await expect(

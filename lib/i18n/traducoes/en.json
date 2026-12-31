@@ -16959,5 +16959,20 @@
   "Protege as rotinas que rodam sozinhas, como cobrança de follow-up e limpeza.": "Protects the routines that run on their own, such as follow-ups and cleanup.",
   "Cifra as senhas guardadas, inclusive as que você digita nesta tela.": "Encrypts stored passwords, including the ones you type on this screen.",
   "O endereço que o sistema usa para ler e gravar.": "The address the system uses to read and write.",
-  "O botão só aparece com a chave secreta do aplicativo, acima, cadastrada.": "The button only appears once the app secret above is saved."
+  "O botão só aparece com a chave secreta do aplicativo, acima, cadastrada.": "The button only appears once the app secret above is saved.",
+  "O dia de cada hotel, no fuso de cada um.": "Each hotel's day, in its own time zone.",
+  "Não consegui carregar o painel agora. Recarregue a página.": "Couldn't load the dashboard right now. Reload the page.",
+  "Peça a um gerente para cadastrar o primeiro hotel.": "Ask a manager to add the first hotel.",
+  "Chegam hoje": "Arriving today",
+  "Hospedados agora": "Currently staying",
+  "Saem hoje": "Departing today",
+  "Próximos 7 dias": "Next 7 days",
+  "Sem telefone nem e-mail": "No phone or email",
+  "Estas reservas não recebem as mensagens automáticas. Peça o contato ao hotel.": "These reservations do not receive automated messages. Ask the hotel for contact details.",
+  "Satisfação (30 dias)": "Satisfaction (30 days)",
+  "sem respostas": "no responses",
+  "{media} de 5 · {n} respostas": "{media} of 5 · {n} responses",
+  "Nenhuma reserva.": "No reservations.",
+  "Abrir contato": "Open contact",
+  "Reserva {codigo}": "Reservation {codigo}"
 }
