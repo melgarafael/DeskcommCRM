@@ -26692,6 +26692,9 @@ export const DICIONARIO: Traducoes = {
   "Limpar estes filtros": { es: "Limpiar estos filtros" },
   "Campanha duplicada.": { es: "Campaña duplicada." },
   "Abrir cópia": { es: "Abrir copia" },
+  "Ler a configuração da organização: agentes e roteadores de IA, funis, etiquetas, respostas rápidas, equipe atribuível, janelas de manutenção dos canais e modelos (exige papel de administrador)": {
+    es: "Leer la configuración de la organización: agentes y enrutadores de IA, embudos, etiquetas, respuestas rápidas, equipo asignable, ventanas de mantenimiento de los canales y plantillas (requiere rol de administrador)",
+  },
   "Texto de base anterior à v1.22.0 em uso": {
     es: "Texto base anterior a la v1.22.0 en uso",
   },
@@ -26704,6 +26707,7 @@ export const DICIONARIO: Traducoes = {
   "O texto de base gravado no banco é diferente do arquivo que vem nesta versão (pode ter sido personalizado ou ser de outra versão). Se quiser comparar antes de decidir, siga o guia docs/runbooks/trocar-texto-de-base-antigo.md.": {
     es: "El texto base guardado en la base de datos es diferente del archivo que viene en esta versión (puede haber sido personalizado o ser de otra versión). Si quieres compararlo antes de decidir, sigue la guía docs/runbooks/trocar-texto-de-base-antigo.md.",
   },
+  "Outros negócios deste contato": { es: "Otros negocios de este contacto" },
 };
 
 /**
