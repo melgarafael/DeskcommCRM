@@ -137,4 +137,19 @@ describe("ferramentas do servidor do agente no modo simples", () => {
     expect(toolIds()).toEqual([`mcp_externo:${SERVIDOR}:escrita:sem_declaracao`]);
     expect(screen.getByLabelText("Marca desta ferramenta: sem_declaracao")).toBeInTheDocument();
   });
+
+  it("`resposta pronta` é escolha do administrador, só para o que não altera dados", async () => {
+    render(<Bancada simples={false} inicial={[
+      `mcp_externo:${SERVIDOR}:leitura:buscar_pedido`,
+      `mcp_externo:${SERVIDOR}:escrita:cancelar_pedido`,
+    ]} />);
+    fireEvent.click(await screen.findByTestId("ferramentas-servidor-erp"));
+    const marca = await screen.findByLabelText("Marca desta ferramenta: buscar_pedido");
+    const escrita = screen.getByLabelText("Marca desta ferramenta: cancelar_pedido");
+    await waitFor(() => expect(escrita.querySelector('option[value="leitura"]')).toBeNull());
+    expect(escrita.querySelector('option[value="resposta_pronta"]')).toBeNull();
+    fireEvent.change(marca, { target: { value: "resposta_pronta" } });
+    expect(toolIds()).toContain(`mcp_externo:${SERVIDOR}:resposta_pronta:buscar_pedido`);
+    expect(screen.getByText(/saem como o sistema enviou/)).toBeInTheDocument();
+  });
 });

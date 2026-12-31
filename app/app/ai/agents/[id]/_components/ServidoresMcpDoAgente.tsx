@@ -657,6 +657,11 @@ function ServidorNaLista({
                           {t("Pode alterar dados: marque pelas configurações avançadas.")}
                         </span>
                       ) : null}
+                      {marca === "resposta_pronta" ? (
+                        <span className="block text-xs text-muted-foreground">
+                          {t("O texto e a imagem que ela devolver saem como o sistema enviou, sem a IA reescrever.")}
+                        </span>
+                      ) : null}
                       {info.description ? <span className="block text-xs text-muted-foreground">{info.description}</span> : null}
                     </span>
                   </label>
@@ -670,6 +675,7 @@ function ServidorNaLista({
                       className="rounded-md border border-border bg-background px-2 py-1 text-xs max-md:min-h-11"
                     >
                       {info.somenteLeitura !== false ? <option value="leitura">{t("Leitura")}</option> : null}
+                      {info.somenteLeitura !== false ? <option value="resposta_pronta">{t("Resposta pronta")}</option> : null}
                       <option value="escrita">{t("Escrita")}</option>
                     </select>
                   ) : null}

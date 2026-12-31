@@ -137,12 +137,14 @@ import {
 } from './imagem-por-url';
 import { baixarImagemSegura, guardarImagemNaConversa } from './baixar-imagem-segura';
 import {
-  criarOfertaDoTurno,
-  DEFINICAO_DO_ENVIO_DA_OFERTA,
-  ENVIAR_OFERTA_PRONTA,
-  partesDaOferta,
+  chegaramTodas,
+  criarRespostaProntaDoTurno,
+  DEFINICAO_DO_ENVIO_DA_RESPOSTA,
+  ENVIAR_RESPOSTA_PRONTA,
+  partesDaResposta,
   semEnderecoDaImagem,
-} from './oferta-pronta';
+} from './resposta-pronta';
+import { ehRespostaPronta } from '@/lib/mcp/servidor-externo/leitura-remota';
 import { enqueueJob, type JobRow, type Queryable } from '../queue/queue';
 import { apresentacaoOferecidaNoTurno } from '@/lib/catalogo/apresentacao-ligada';
 import {
@@ -5087,23 +5089,25 @@ async function executarTurnoDoAgente(
   // produto): a lista cresce no invólucro das ferramentas MCP, mais abaixo.
   const valoresConsultados: string[] = [];
   // A mensagem e a imagem que o sistema da empresa montou: guardadas fora do modelo e enviadas
-  // como vieram. Sem a ferramenta de oferta no turno, nada disto age. Ver `oferta-pronta.ts`.
-  const ofertaDoTurno = criarOfertaDoTurno({
-    jaEnviada: async (texto) => {
-      if (effectiveContext.messages.some((m) => m.direction === 'outbound' && (m.body ?? '').includes(texto))) return true;
+  // como vieram. Sem ferramenta marcada como resposta pronta, nada disto age. Ver `resposta-pronta.ts`.
+  const respostaProntaDoTurno = criarRespostaProntaDoTurno({
+    jaEnviadas: async (partes) => {
+      if (chegaramTodas(partes, effectiveContext.messages.filter((m) => m.direction === 'outbound').map((m) => m.body))) return true;
       if (preview) return false;
       try {
         const { rows } = await pool.query(
-          `select 1 from messages
-            where organization_id = $1 and conversation_id = $2 and direction = 'outbound'
-              and status <> 'failed' and sent_at > now() - interval '7 days'
-              and position($3 in body) > 0
+          `select 1 from unnest($3::text[]) as parte
+            where not exists (
+              select 1 from messages
+               where organization_id = $1 and conversation_id = $2 and direction = 'outbound'
+                 and status <> 'failed' and sent_at > now() - interval '7 days'
+                 and position(parte in body) > 0)
             limit 1`,
-          [tenantId, input.conversationId, texto],
+          [tenantId, input.conversationId, partes],
         );
-        return rows.length > 0;
+        return rows.length === 0;
       } catch (err) {
-        runLog.warn('oferta pronta: envios anteriores não lidos (segue como nova)', {
+        runLog.warn('resposta pronta: envios anteriores não lidos (segue como nova)', {
           error: (err instanceof Error ? err.message : String(err)).slice(0, 120),
         });
         return false;
@@ -5733,8 +5737,8 @@ async function executarTurnoDoAgente(
         // `**negrito**` de Markdown na tela do cliente. Antes de qualquer gate,
         // para que o corpo vazio, as bolhas e a pausa humana meçam o que sai.
         // Ver `formato-whatsapp.ts`.
-        // A oferta que o sistema da empresa montou já vem no formato e sai letra por letra.
-        const textoFiel = ofertaDoTurno.ehTextoDaOferta(corpoDoModelo);
+        // A resposta que o sistema da empresa montou já vem no formato e sai letra por letra.
+        const textoFiel = respostaProntaDoTurno.ehTextoDaResposta(corpoDoModelo);
         const body = textoFiel ? corpoDoModelo : formatarParaWhatsApp(corpoDoModelo);
         // O texto já existe mesmo se uma guarda barrar a candidata.
         if (input.historicoDoFollowup && !semConteudoVisivel(body)) {
@@ -6414,31 +6418,31 @@ async function executarTurnoDoAgente(
               };
               // Saída configurável da prospecção (fora de prévia); ver saida-configuravel.ts.
               const saida = { db: pool, organizationId: tenantId, conversationId: preview ? null : input.conversationId, via: "inbound_turn" as const, mensagem: { jobId: preview ? "" : liveJob().id, seq: seqDoEnvio }, avisar: (m: string, c: Record<string, unknown>) => runLog.warn(m, c) };
-              // A oferta pronta: uma mensagem só (acima do limite do canal, dividida em parágrafos) e a
+              // A resposta pronta: uma mensagem só (acima do limite do canal, dividida em parágrafos) e a
               // imagem logo depois. Com o texto entregue, a falha da imagem fica no log e não refaz o envio.
-              let textoDaOfertaEntregue: ChannelSendResult | null = null;
-              const enviarTextoDaOferta = async (texto: string): Promise<ChannelSendResult> => {
-                const [primeira = texto, ...demais] = partesDaOferta(texto);
+              let textoDaRespostaEntregue: ChannelSendResult | null = null;
+              const enviarTextoDaResposta = async (texto: string): Promise<ChannelSendResult> => {
+                const [primeira = texto, ...demais] = partesDaResposta(texto);
                 let ultimo = await enviar(primeira);
                 for (const parte of demais) {
                   if (!OK_KINDS.has(ultimo.kind)) return ultimo;
                   await sleep(jitter());
                   ultimo = await enviar(parte);
                 }
-                textoDaOfertaEntregue = ultimo;
+                textoDaRespostaEntregue = ultimo;
                 return ultimo;
               };
-              const enviarImagemDaOferta = async (foto: FotoParaEnvio): Promise<ChannelSendResult> => {
+              const enviarImagemDaResposta = async (foto: FotoParaEnvio): Promise<ChannelSendResult> => {
                 let motivo = 'erro_no_envio';
                 try {
                   const resultado = await enviar('', foto).then(marcarFoto);
-                  if (OK_KINDS.has(resultado.kind) || textoDaOfertaEntregue === null) return resultado;
+                  if (OK_KINDS.has(resultado.kind) || textoDaRespostaEntregue === null) return resultado;
                   motivo = resultado.kind;
                 } catch (err) {
-                  if (textoDaOfertaEntregue === null) throw err;
+                  if (textoDaRespostaEntregue === null) throw err;
                 }
-                runLog.warn('oferta pronta: a imagem não saiu, o texto já foi', { job_id: job?.id ?? null, motivo });
-                return textoDaOfertaEntregue;
+                runLog.warn('resposta pronta: a imagem não saiu, o texto já foi', { job_id: job?.id ?? null, motivo });
+                return textoDaRespostaEntregue;
               };
               return enviarComSaidaConfiguravel(saida, finalBody, async (finalBody) => {
                   corposEnviados.push(finalBody);
@@ -6468,9 +6472,9 @@ async function executarTurnoDoAgente(
                         : textoFiel
                           ? { legendaSeparada: true }
                           : {}),
-                      enviarFoto: textoFiel ? enviarImagemDaOferta : (foto, legenda) => enviar(legenda, foto).then(marcarFoto),
+                      enviarFoto: textoFiel ? enviarImagemDaResposta : (foto, legenda) => enviar(legenda, foto).then(marcarFoto),
                       enviarTexto: (texto) =>
-                        (textoFiel ? enviarTextoDaOferta(texto) : enviarVoz(texto, seqDoEnvio)) ??
+                        (textoFiel ? enviarTextoDaResposta(texto) : enviarVoz(texto, seqDoEnvio)) ??
                         sendInBubbles(texto, {
                           enabled: agentConfig?.splitMessages ?? false,
                           maxChars: agentConfig?.splitMaxChars ?? 600,
@@ -7711,17 +7715,13 @@ async function executarTurnoDoAgente(
         }) as typeof ferramenta.execute,
       };
     }
-    // A consulta da oferta e a simulação que ela já inclui. A troca é no PRÓPRIO objeto (montado por
-    // turno): uma cópia perderia a marca que libera a leitura remota na prévia.
-    let temOferta = false;
-    for (const [nome, ferramenta] of Object.entries(rawTools)) {
-      if (typeof ferramenta?.execute !== 'function') continue;
-      if (ofertaDoTurno.ehOferta(nome)) {
-        temOferta = true;
-        ferramenta.execute = ofertaDoTurno.envolverOferta(ferramenta.execute.bind(ferramenta)) as typeof ferramenta.execute;
-      } else if (ofertaDoTurno.ehSimulacao(nome)) {
-        ferramenta.execute = ofertaDoTurno.envolverSimulacao(ferramenta.execute.bind(ferramenta)) as typeof ferramenta.execute;
-      }
+    // A consulta marcada como resposta pronta. A troca é no PRÓPRIO objeto (montado por turno): uma
+    // cópia perderia a marca que libera a leitura remota na prévia.
+    let temRespostaPronta = false;
+    for (const ferramenta of Object.values(rawTools)) {
+      if (!ehRespostaPronta(ferramenta) || typeof ferramenta.execute !== 'function') continue;
+      temRespostaPronta = true;
+      ferramenta.execute = respostaProntaDoTurno.envolverConsulta(ferramenta.execute.bind(ferramenta)) as typeof ferramenta.execute;
     }
     const previewContext = preview
       ? {
@@ -7803,15 +7803,15 @@ async function executarTurnoDoAgente(
     // Depois da prévia, para o envio usar o `send_message` que vale neste turno (o simulado ou o
     // real, com a cadeia inteira). O texto comum passa a não levar valor em reais por conta própria.
     const envioDeTexto = previewTools.send_message;
-    if (temOferta && typeof envioDeTexto?.execute === 'function') {
+    if (temRespostaPronta && typeof envioDeTexto?.execute === 'function') {
       const enviarTexto = envioDeTexto.execute.bind(envioDeTexto);
-      previewTools[ENVIAR_OFERTA_PRONTA] = tool({
-        ...DEFINICAO_DO_ENVIO_DA_OFERTA,
-        execute: ofertaDoTurno.criarEnvio(enviarTexto),
+      previewTools[ENVIAR_RESPOSTA_PRONTA] = tool({
+        ...DEFINICAO_DO_ENVIO_DA_RESPOSTA,
+        execute: respostaProntaDoTurno.criarEnvio(enviarTexto),
       });
       previewTools.send_message = {
         ...envioDeTexto,
-        execute: ofertaDoTurno.guardarFala(enviarTexto) as typeof envioDeTexto.execute,
+        execute: respostaProntaDoTurno.guardarFala(enviarTexto) as typeof envioDeTexto.execute,
       };
     }
     const breakerTools = wrapToolsWithBreaker(previewTools, {

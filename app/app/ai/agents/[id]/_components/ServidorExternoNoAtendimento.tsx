@@ -328,6 +328,11 @@ export function ServidorExternoNoAtendimento({
                           {t("Pode alterar dados: marque pelas configurações avançadas.")}
                         </span>
                       ) : null}
+                      {marca === "resposta_pronta" ? (
+                        <span className="block text-xs text-muted-foreground">
+                          {t("O texto e a imagem que ela devolver saem como o sistema enviou, sem a IA reescrever.")}
+                        </span>
+                      ) : null}
                       {opcao.descricao ? (
                         // Descrição vem do SERVIDOR REMOTO: dado de terceiro, não
                         // frase deste produto — por isso não passa por `t()`.
@@ -355,6 +360,9 @@ export function ServidorExternoNoAtendimento({
                         */}
                         {opcao.declaradaLeitura ? (
                           <option value="leitura">{t("Leitura")}</option>
+                        ) : null}
+                        {opcao.declaradaLeitura ? (
+                          <option value="resposta_pronta">{t("Resposta pronta")}</option>
                         ) : null}
                         <option value="escrita">{t("Escrita")}</option>
                       </select>

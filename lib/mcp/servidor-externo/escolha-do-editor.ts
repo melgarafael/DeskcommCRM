@@ -43,6 +43,7 @@ export function marcaDaRemota(
   for (const id of toolIds) {
     const escolha = lerToolIdRemoto(id);
     if (escolha && escolha.nome === nome && escolha.servidorId === servidorId) {
+      if (escolha.respostaPronta) return "resposta_pronta";
       return escolha.leitura ? "leitura" : "escrita";
     }
   }

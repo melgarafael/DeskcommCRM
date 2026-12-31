@@ -25,3 +25,18 @@ export function marcarLeituraRemota<T extends object>(ferramenta: T): T {
 export function ehLeituraRemota(ferramenta: unknown): boolean {
   return typeof ferramenta === "object" && ferramenta !== null && leituras.has(ferramenta);
 }
+
+/**
+ * As leituras que o administrador marcou como "Resposta pronta". Mesmo contrato, por identidade:
+ * o turno acha a ferramenta pela marca, nunca pelo nome que um servidor de terceiro anuncia.
+ */
+const respostasProntas = new WeakSet<object>();
+
+export function marcarRespostaPronta<T extends object>(ferramenta: T): T {
+  respostasProntas.add(ferramenta);
+  return ferramenta;
+}
+
+export function ehRespostaPronta(ferramenta: unknown): boolean {
+  return typeof ferramenta === "object" && ferramenta !== null && respostasProntas.has(ferramenta);
+}

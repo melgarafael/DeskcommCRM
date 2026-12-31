@@ -186,6 +186,7 @@ export function definirFerramentasRemotas(
       remotoExterno: {
         conexao: CONEXAO_COMPARTILHADA,
         escritaLiberada: !ehLeitura && escritaLiberada(escritasLiberadas, ferramenta.name),
+        ...(ehLeitura && escolha.respostaPronta ? { respostaPronta: true as const } : {}),
       },
       handler: async (input) => {
         // O ORÇAMENTO DO TURNO, aqui e não no cliente: a mesma chamada feita
@@ -272,6 +273,7 @@ export function definirFerramentasDoServidorDoAgente(
       remotoExterno: {
         conexao: servidor.id,
         escritaLiberada: !ehLeitura && escritaLiberada(montado.escritasLiberadas ?? [], escolha.nome),
+        ...(ehLeitura && escolha.respostaPronta ? { respostaPronta: true as const } : {}),
       },
       handler: async (input) => {
         const argumentos = (input ?? {}) as Record<string, unknown>;

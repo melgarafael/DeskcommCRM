@@ -36,7 +36,7 @@ import { z } from 'zod';
 import { anunciaVerificacaoDeAgenda } from '../guardrails/before-send';
 import { detectHumanPromise } from '../guardrails/human-promise';
 import { detectarPromessaDeRetornoDoAssistente } from '../guardrails/retorno-do-assistente';
-import { ENVIAR_OFERTA_PRONTA } from './oferta-pronta';
+import { ENVIAR_RESPOSTA_PRONTA } from './resposta-pronta';
 
 /** `off` = hoje, byte a byte; `observe` = só expõe e registra a marca; `on` = para. */
 export type ModoDaParada = 'off' | 'observe' | 'on';
@@ -57,8 +57,8 @@ export const CAMPO_ENCERRA_TURNO = {
     ),
 };
 
-/** Os envios que respondem ao cliente: o texto do modelo e a oferta que o sistema montou. */
-const ENVIOS_DE_TEXTO: ReadonlySet<string> = new Set(['send_message', ENVIAR_OFERTA_PRONTA]);
+/** Os envios que respondem ao cliente: o texto do modelo e a resposta que o sistema montou. */
+const ENVIOS_DE_TEXTO: ReadonlySet<string> = new Set(['send_message', ENVIAR_RESPOSTA_PRONTA]);
 
 /** `simulated` (prévia) fica fora: a prévia nunca para. */
 const ENVIO_ACEITO: ReadonlySet<string> = new Set(['enviada', 'aceita_aguardando_canal']);

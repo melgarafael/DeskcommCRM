@@ -22,7 +22,7 @@
  *
  * ── O formato ──────────────────────────────────────────────────────────────
  *
- * `mcp_externo:<leitura|escrita>:<nome>` — prefixo estável que o editor do
+ * `mcp_externo:<leitura|escrita|resposta_pronta>:<nome>` — prefixo estável que o editor do
  * agente lista, marca explícita e o nome como o servidor o anuncia. O nome
  * segue a mesma régua do protocolo MCP (`[A-Za-z0-9_-]{1,64}`): um id fora
  * dela nunca monta ferramenta, então recusá-lo aqui é recusar cedo o que de
@@ -33,7 +33,7 @@
 export const PREFIXO_TOOL_ID_MCP_EXTERNO = "mcp_externo:";
 
 /** O que a escolha do agente declara sobre a ferramenta remota. */
-export type MarcaRemota = "leitura" | "escrita";
+export type MarcaRemota = "leitura" | "escrita" | "resposta_pronta";
 
 /** Uma escolha lida de volta de `tool_ids`. */
 export interface EscolhaRemota {
@@ -41,6 +41,11 @@ export interface EscolhaRemota {
   nome: string;
   /** `true` só quando o administrador marcou a ferramenta como leitura. */
   leitura: boolean;
+  /**
+   * Leitura cujo texto e imagem (`resposta_pronta`) saem ao cliente como vieram, sem o modelo
+   * reescrever (`lib/agent-engine/agent/resposta-pronta.ts`). Só o administrador marca.
+   */
+  respostaPronta?: true;
   /**
    * O servidor DO AGENTE a que a escolha pertence (`ai_agent_mcp_servers.id`).
    * Ausente = o servidor compartilhado da organização (o formato de antes,
@@ -60,7 +65,7 @@ function ehNomeDeProtocolo(nome: unknown): nome is string {
  * Monta o id que vai para `tool_ids` — o inverso exato de `lerToolIdRemoto`.
  *
  * Com `servidorId`, o formato dos servidores POR AGENTE:
- * `mcp_externo:<servidor_id>:<leitura|escrita>:<nome>`. O id do servidor no
+ * `mcp_externo:<servidor_id>:<leitura|escrita|resposta_pronta>:<nome>`. O id do servidor no
  * prefixo é o que impede o `buscar_pedido` de um servidor de ser confundido
  * com o `buscar_pedido` de outro — nomes iguais em servidores diferentes são
  * escolhas diferentes.
@@ -88,10 +93,13 @@ export function lerToolIdRemoto(id: string): EscolhaRemota | null {
     partes.length === 3 ? partes : partes.length === 2 ? [undefined, ...partes] : [];
   if (servidorId !== undefined && !UUID.test(servidorId)) return null;
   if (!ehNomeDeProtocolo(nome)) return null;
-  if (marca !== "leitura" && marca !== "escrita") return null;
-  return servidorId
-    ? { nome: nome!, leitura: marca === "leitura", servidorId }
-    : { nome: nome!, leitura: marca === "leitura" };
+  if (marca !== "leitura" && marca !== "escrita" && marca !== "resposta_pronta") return null;
+  return {
+    nome: nome!,
+    leitura: marca !== "escrita",
+    ...(marca === "resposta_pronta" ? { respostaPronta: true as const } : {}),
+    ...(servidorId ? { servidorId } : {}),
+  };
 }
 
 /** É um id de ferramenta remota bem formado? (`false` para ids compilados.) */

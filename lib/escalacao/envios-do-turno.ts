@@ -69,7 +69,7 @@ const ENVIOS_AO_CLIENTE: ReadonlySet<unknown> = new Set([
   "send_message",
   "send_template",
   "present_catalog_items",
-  "enviar_oferta_pronta",
+  "enviar_resposta_pronta",
 ]);
 
 /** Teto da frase exibida. O `erro` do traço já vem truncado em 300 chars. */

@@ -55,3 +55,15 @@ describe("ids com servidor do agente", () => {
     expect(nomeDaFerramentaDeAcesso("casa")).toBe("solicitar_acesso_casa");
   });
 });
+
+describe("marca `resposta_pronta`", () => {
+  it("é leitura, por servidor, e volta para a tela como foi gravada", () => {
+    const id = toolIdRemoto("montar", "resposta_pronta", S1);
+    expect(id).toBe(`mcp_externo:${S1}:resposta_pronta:montar`);
+    expect(lerToolIdRemoto(id)).toEqual({ nome: "montar", leitura: true, respostaPronta: true, servidorId: S1 });
+    expect(lerToolIdRemoto(toolIdRemoto("montar", "resposta_pronta"))).toEqual({ nome: "montar", leitura: true, respostaPronta: true });
+    expect(toolIdAceito(id, new Set())).toBe(true);
+    expect(marcaDaRemota([id], "montar", S1)).toBe("resposta_pronta");
+    expect(marcarRemota([id], "montar", "leitura", S1)).toEqual([toolIdRemoto("montar", "leitura", S1)]);
+  });
+});

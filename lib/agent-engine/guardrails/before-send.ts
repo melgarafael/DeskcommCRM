@@ -1661,7 +1661,7 @@ export interface RunBeforeSendArgs {
    */
   chaveDeRepeticao?: string;
   /**
-   * O corpo veio pronto do sistema da empresa e sai letra por letra (`agent/oferta-pronta.ts`):
+   * O corpo veio pronto do sistema da empresa e sai letra por letra (`agent/resposta-pronta.ts`):
    * a preferência de ESTILO da organização não o reescreve. Todos os gates continuam valendo.
    */
   textoFiel?: boolean;
