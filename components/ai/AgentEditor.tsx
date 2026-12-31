@@ -200,7 +200,7 @@ export function AgentEditor({ agentId, initialData, readOnly = false }: Props) {
           <TabsTrigger value="model">{t("Modelo")}</TabsTrigger>
           <TabsTrigger value="rag">RAG</TabsTrigger>
           {agent.channel === "voice" && <TabsTrigger value="voz">{t("Voz")}</TabsTrigger>}
-          <TabsTrigger value="guardrails">Guardrails</TabsTrigger>
+          <TabsTrigger value="guardrails">{t("Guardrails")}</TabsTrigger>
         </TabsList>
 
         <TabsContent value="general">

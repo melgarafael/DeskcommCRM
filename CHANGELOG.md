@@ -8,6 +8,91 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [1.185.0] — 2026-12-31
+
+### Adicionado
+
+- **Card do negócio mostra outros negócios do mesmo contato** Ao abrir um negócio no funil, o dossiê passa a listar outros negócios do mesmo contato em funis não arquivados (com funil, etapa, status, valor e link direto), reaproveitando a leitura que já existe no painel do Inbox.
+
+  Contribuição de @fabiohsouza (#7521, a partir da #6412).
+
+- **Contrato das rotas que aceitam token de integração e rótulo completo de config:read** A documentação agora traz a lista completa das rotas `/api/v1` que aceitam token de integração (`docs/api/rotas-com-token.md`), com métodos, escopos, papel mínimo e alternativas via MCP, vigiada por teste-guarda. Na tela de Tokens de API, o rótulo de `config:read` passa a refletir que o escopo também cobre funis, etiquetas, respostas rápidas, equipe atribuível, janelas de manutenção dos canais e modelos.
+
+  Contribuição de @fabiohsouza (#7520, a partir da #6654).
+
+- **Aviso quando o texto de base gravado difere da versão instalada** A tela Recursos opcionais do painel da plataforma e o log de inicialização do worker agora avisam quando o texto de base da instalação ainda é o padrão anterior à v1.22.0 ou difere do arquivo desta versão, apontando o guia seguro para comparar ou trocar. O ponteiro continua não sendo alterado sozinho.
+
+  Contribuição de @fabiohsouza (#7518, a partir da #7034).
+
+- **Guia de cobrança explica como escolher os modelos de IA nos planos** O guia de cobrança agora traz a subseção "Modelos de IA nos planos" com exemplo prático, selo "Pede chave própria", as três saídas para a empresa, exceções e o prazo de 01/02/2027. O quadro "Modelos de IA incluídos nos planos" em Cobrança › Planos passa a apontar direto para essa seção.
+
+  Contribuição de @fabiohsouza (#7519, a partir da #7517).
+
+- **Empresas da Ucrânia com ЄДРПОУ e РНОКПП** Com o país Ucrânia em Configurações › Organização, o cadastro de empresas pede o tipo (pessoa jurídica, pessoa física ou ФОП) e confere o ЄДРПОУ ou o РНОКПП pelo dígito de controle, também na importação e no diagnóstico do contato. A consulta à BrasilAPI fica desligada para essas empresas. A empresa importada entra sem tipo, e dá para escolher um na edição. Nos outros países, o cadastro com CNPJ não muda.
+
+  Contribuição de @alikkis (#7095).
+
+- **Módulo opcional Trabalhadores: uma equipe de IA que analisa o atendimento e prepara melhorias** Trabalhadores é um módulo opcional. Ele traz uma equipe de IA que lê as conversas e os números da empresa, mostra o que encontrou com as conversas que provam e prepara as melhorias. Ela não conversa com clientes, e só muda o que você aprovar ou o que couber no limite que você autorizou antes.
+
+  Você pode pedir uma análise, ver o que está atrapalhando o atendimento, comparar o antes e o depois de cada mudança e aprovar tudo ou só uma parte. Antes de aprovar, a tela diz se dá para desfazer aquela mudança. Também dá para repetir um pedido por horário ou quando algo acontece, como um negócio que ficou parado.
+
+  O módulo vem desligado de fábrica e só cria as tabelas dele em quem o instalar. Quem administra o servidor instala em Módulos, e cada empresa liga em Configurações › Configurar trabalhadores, onde a tela mostra o que falta fazer. Os trechos de conversa que a equipe lê são enviados ao fornecedor de IA que você conectar. Quem não instalar não precisa fazer nada, e nada muda no atendimento.
+
+  Para usar, o servidor precisa ser x86_64, com 8 GB de memória, 3 GB livres no disco e Docker 28 ou mais novo, e alguém precisa rodar um comando no terminal dele. O uso da IA é pago por você, com a sua conta do programa ou com uma chave de API, e a tela tem limites de execuções e de gasto. O passo a passo está em `docs/runbooks/trabalhadores.md`.
+
+  O módulo também traz o Contribuidor, que prepara melhorias para o próprio sistema num espaço separado dos dados da empresa. Ele não envia nada: quem decide é você. O guia está em `docs/runbooks/contribuidor.md`.
+
+- **As travas do agente entendem mensagens em ucraniano** Pedido de saída, pedido de atendente, promessa de chamar a equipe ou de voltar a falar, agendamento afirmado sem marcar, registro afirmado sem gravar, sinal de urgência e desconto passam a ser reconhecidos também em ucraniano. A hryvnia (UAH) passa a ser uma moeda que se escolhe na organização, e a trava de preço lê "грн", "₴" e "гривень" quando ela está escolhida. Ficam de fora datas por extenso, o lastro de concessões comerciais e a trava opcional de afirmação clínica.
+
+  Contribuição de @alikkis (#7095).
+
+### Alterado
+
+- **Lista de funis identifica o slug como identificador técnico fixo** Em Configurações › Funis, o texto abaixo do nome de cada funil deixa de aparecer como `/slug` e passa a mostrar `Identificador técnico: slug`, com dica explicando que ele não muda ao renomear o funil.
+
+  Contribuição de @fabiohsouza (#7529, a partir da #6412).
+
+- **A tela da API Oficial da Meta explica o que é um Tech Provider, e há um guia do app próprio** O quadro "Conexão pelo Facebook (Embedded Signup)", em Admin › API Oficial (Meta), ganha o link "O que é um Tech Provider", para a documentação da Meta. O guia `docs/runbooks/app-proprio-da-meta.md` ensina o caminho inteiro para cada cliente conectar o número oficial no app da própria instalação, inclusive o prazo de 60 dias do token no modelo pronto da Meta, que o CRM não renova sozinho. Quem não preenche esses campos continua colando o token.
+
+  Contribuição de @tuandtb0801 (#7507, a partir da #7500).
+
+### Corrigido
+
+- **Em Funis, clicar no rótulo leva ao campo certo** Em Configurações › Funis, clicar no nome de um campo do vocabulário ou dos motivos
+  de perda e de ganho agora posiciona o cursor no campo correspondente do funil aberto.
+
+  Primeira contribuição de @Duskva (#7525, a partir da #7483). Boas-vindas!
+
+- **A atualização deixa de culpar só a rede quando a versão nova ainda não tem imagens publicadas** Nos minutos logo depois de uma versão sair, as imagens dela ainda estão sendo publicadas. Quem rodava o `update.sh` nesse intervalo recebia "não consegui falar com o registro de imagens (DNS/rede)", numa VPS com a rede boa. A partir da próxima atualização feita já nesta versão, a recusa nomeia as duas causas possíveis (rede, ou a versão ainda sem nenhuma imagem publicada) e pede para tentar de novo em alguns minutos, o mesmo diagnóstico que o `install.sh` já dava. A recusa continua vindo antes de qualquer mudança, e a versão atual segue no ar. Nada a fazer do seu lado.
+
+  Contribuição de @lwy785050-blip (#7530, a partir da #7493).
+
+- **Em Uso de IA, clicar no rótulo dos filtros Agente e Tipo de uso leva ao seletor** Nos filtros da tela de uso de IA (`/app/ai/usage`), os rótulos "Agente" e "Tipo de uso" agora estão ligados aos seus seletores (`htmlFor`/`id`), melhorando o clique e a leitura por leitores de tela.
+
+  Contribuição de @fabiohsouza (#7551, a partir da #7534).
+
+- **Painel do dia da Hotelaria traduzido para inglês** As 15 frases do painel do dia da Hotelaria que ainda apareciam em português com o sistema em inglês passam a ser exibidas em inglês.
+
+  Contribuição de @fabiohsouza (#7550, a partir da #7535).
+
+- **Na lista de Contatos, quem só visualiza deixa de ver botões que o servidor recusaria** Quem tem o papel de visualizador via na lista de Contatos os botões "Novo contato", "Importar CSV", "Sincronizar agenda" e "Importar etiquetas do WhatsApp", e o balão "Iniciar conversa" em cada linha. O servidor já recusava essas ações para esse papel, então o clique só devolvia um erro. Agora esses botões aparecem a partir de atendente; o visualizador continua vendo a lista, as fichas, "Duplicados" e o atalho para conversas que já existem. Nada a fazer do seu lado.
+
+  Contribuição de @lwy785050-blip (#7542, a partir da #7532).
+
+- **A cópia de dados do titular traz a empresa quando ela é a própria pessoa** Quando um cliente que é MEI ou empresário individual pede acesso aos próprios dados, o relatório em PDF e o arquivo de dados passam a trazer também o cadastro da empresa dele: razão social, CNPJ, endereço, telefone e e-mail. Antes saía só o vínculo dele com a empresa.
+
+  A empresa só entra quando tem o CPF do titular: o CPF que está na razão social tem de ser o da ficha do contato. O nome igual, sozinho, não basta. Funcionário ou outro contato do mesmo MEI continua recebendo só o próprio vínculo, e empresa que é pessoa jurídica não entra. Para o pedido sair completo, confira se a ficha tem o CPF da pessoa. A anonimização não mudou.
+
+  Contribuição de @diegoeduardo-dev (#7527, a partir da #7506).
+
+- **Lista de motivos em "Marcar como perdido" passa a ser anunciada como grupo de opções** Na janela "Marcar como perdido", a lista de motivos agora usa `role="radiogroup"`
+  associado ao rótulo "Motivo", alinhando a acessibilidade com a janela "Marcar
+  como ganho" para leitores de tela. Nada a fazer do seu lado.
+
+  Contribuição de @lwy785050-blip (#7510).
+
+- **As regras em ucraniano reconhecem mais formas de escrever telefone, preço e desconto** Numa organização da Ucrânia, a máscara de dados pessoais passa a reconhecer o telefone com o código da operadora separado do 0 ou entre parênteses ("+380 67 123 45 67", "+380 (67) 123-45-67", "+380-67-123-45-67"). A trava de preço lê a hryvnia em qualquer flexão ("1 гривню", "21 гривню"), e a trava de desconto aceita um trecho curto entre a palavra e o número ("знижка до 50%", "знижка: 50%", "знижка становить 50%"). Nada muda para quem não atende na Ucrânia.
+
 ## [1.184.0] — 2026-12-31
 
 ### Adicionado
@@ -27136,7 +27221,8 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.184.0...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.185.0...HEAD
+[1.185.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.184.0...v1.185.0
 [1.184.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.183.0...v1.184.0
 [1.183.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.182.0...v1.183.0
 [1.182.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.181.0...v1.182.0
