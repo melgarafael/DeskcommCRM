@@ -2133,7 +2133,7 @@
   "Automações": "Автоматизації",
   "Automações e integrações (N8N)": "Автоматизації та інтеграції (N8N)",
   "Automações prontas da estadia": "Готові автоматизації проживання",
-  "Automático": "Автоматично",
+  "Automático": "Авто",
   "Automático atendendo": "Автоматичний режим обслуговує",
   "Automático pausado": "Автоматичний режим призупинено",
   "Automático pausado para este cliente": "Автоматичний режим призупинено для цього клієнта",
@@ -18213,5 +18213,6 @@
   "Sem confirmação do canal: esta mensagem pode ter chegado ao cliente. Ela não será reenviada sozinha, para não chegar duas vezes. Confira a conversa no aparelho antes de enviar de novo.": "Канал не підтвердив надсилання: повідомлення могло дійти до клієнта. Автоматично воно не надсилатиметься ще раз, щоб не прийшло двічі. Перш ніж надсилати знову, перевірте розмову на телефоні.",
   "Não enviada: o atendimento mudou antes de a mensagem sair.": "Не надіслано: звернення змінилося до того, як повідомлення пішло.",
   "o canal não confirmou o envio; confira na conversa se a mensagem chegou": "канал не підтвердив надсилання; перевірте в розмові, чи дійшло повідомлення",
-  "Tratar o token como operador: junto de AGIR no CRM, marca, remarca, confirma e cancela compromissos na agenda, agenda e cancela retornos e põe o cliente num fluxo de retorno; com a caixa de comparecimento, registra também se o cliente compareceu (sem o poder de gerente)": "Вважати токен оператором: разом із дозволом ДІЯТИ в CRM він призначає, переносить, підтверджує та скасовує зустрічі в календарі, планує й скасовує повторні контакти та додає клієнта до сценарію повторних контактів; із позначкою про явку також фіксує, чи прийшов клієнт (без прав менеджера)"
+  "Tratar o token como operador: junto de AGIR no CRM, marca, remarca, confirma e cancela compromissos na agenda, agenda e cancela retornos e põe o cliente num fluxo de retorno; com a caixa de comparecimento, registra também se o cliente compareceu (sem o poder de gerente)": "Вважати токен оператором: разом із дозволом ДІЯТИ в CRM він призначає, переносить, підтверджує та скасовує зустрічі в календарі, планує й скасовує повторні контакти та додає клієнта до сценарію повторних контактів; із позначкою про явку також фіксує, чи прийшов клієнт (без прав менеджера)",
+  "{hora}h": "{hora}:00"
 }
