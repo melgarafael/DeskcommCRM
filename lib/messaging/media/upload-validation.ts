@@ -1,5 +1,6 @@
 /** Validação do upload outbound (Onda 2). Allowlist por categoria + cap MAX_MEDIA_BYTES. */
 import { TIPO_GENERICO, tipoCanonico } from "@/lib/messaging/media/tipo-canonico";
+import { nomeDeArquivoLimpo } from "@/lib/messaging/media/nome-de-arquivo";
 import { recusaDeAnexoGrande } from "@/lib/messaging/media/types";
 
 export type MessageKind = "image" | "video" | "audio" | "document";
@@ -139,9 +140,9 @@ const EXTENSOES_RECUSADAS = new Set([
   // scripts e atalhos que o aparelho abre como programa
   "bat", "cmd", "ps1", "ps2", "psm1", "psd1", "vbs", "vbe", "vb", "js", "mjs", "cjs", "jse", "wsf", "wsh",
   "hta", "sct", "htt", "jnlp", "sh", "bash", "zsh", "py", "pl", "rb", "php", "asp", "aspx", "jsp", "cgi",
-  "lnk", "url", "scf", "msc",
+  "lnk", "url", "scf", "msc", "chm", "appx", "msix",
   // páginas e vetores que o navegador executa (SVG carrega script)
-  "html", "htm", "xhtml", "shtml", "svg",
+  "html", "htm", "xhtml", "xht", "shtml", "mht", "mhtml", "svg", "svgz",
 ]);
 
 const MIMES_RECUSADOS = new Set([
@@ -171,7 +172,8 @@ const MIMES_RECUSADOS = new Set([
 ]);
 
 function extensaoDoNome(nome: string | null | undefined): string {
-  const base = (nome ?? "").trim().split(/[\\/]/).pop() ?? "";
+  // A extensão sai do nome como ele chega ao cliente.
+  const base = (nomeDeArquivoLimpo(nome) ?? "").split(/[\\/]/).pop() ?? "";
   const semFim = base.replace(/[.\s]+$/, "");
   const ponto = semFim.lastIndexOf(".");
   if (ponto < 0) return "";

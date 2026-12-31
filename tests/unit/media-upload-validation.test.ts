@@ -131,15 +131,36 @@ describe("validateOutboundMedia", () => {
       "imagem.dmg",
       "rota.php",
       "atalho.scf",
+      "ajuda.chm",
+      "pagina.mht",
+      "pagina.mhtml",
+      "pagina.xht",
+      "desenho.svgz",
+      "pacote.appx",
+      "pacote.msix",
     ]) {
       const r = validateOutboundMedia("image/png", 1000, nome, comoDocumento);
       expect(r.ok, nome).toBe(false);
       if (!r.ok) expect(r.code, nome).toBe("unsupported_media_type");
     }
-    // Maiúsculas, extensão dupla e espaço no fim não escapam da regra.
-    for (const nome of ["SETUP.EXE", "foto.png.EXE", "contrato.pdf.exe", "pagina.HTML", "pagina.svg "]) {
+    // Maiúsculas, extensão dupla, ponto e espaço no fim não escapam da regra.
+    for (const nome of ["SETUP.EXE", "foto.png.EXE", "contrato.pdf.exe", "pagina.HTML", "pagina.svg ", "x.exe."]) {
       const r = validateOutboundMedia("application/octet-stream", 1000, nome, comoDocumento);
       expect(r.ok, nome).toBe(false);
+    }
+    // A extensão é conferida no nome já limpo, o mesmo que segue para o cliente.
+    for (const nome of [
+      "x.exe\u200E",
+      "x.exe\u202C",
+      "x.exe\u0000",
+      "x.ex\u200Ee",
+      "x.html\u2069",
+      "x.exe\u200B",
+      "x.exe\u061C",
+    ]) {
+      const r = validateOutboundMedia("application/octet-stream", 1000, nome, comoDocumento);
+      expect(r.ok, JSON.stringify(nome)).toBe(false);
+      if (!r.ok) expect(r.code, JSON.stringify(nome)).toBe("unsupported_media_type");
     }
     // Conteúdo ativo também é recusado pelo MIME, mesmo sem extensão no nome.
     for (const mime of ["image/svg+xml", "application/x-httpd-php", "application/x-shockwave-flash"]) {
