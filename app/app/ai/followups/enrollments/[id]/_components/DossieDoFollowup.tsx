@@ -272,7 +272,7 @@ export function DossieDoFollowup({ id, canWrite }: Props) {
               {/* Códigos conhecidos viram frase (#7533); motivos já gravados como
                   frase (ou fora da tabela) continuam aparecendo como antes. */}
               {t("Motivo")}:{" "}
-              {data.cancel_reason in MOTIVOS_DE_ENCERRAMENTO
+              {Object.hasOwn(MOTIVOS_DE_ENCERRAMENTO, data.cancel_reason)
                 ? t(MOTIVOS_DE_ENCERRAMENTO[data.cancel_reason as keyof typeof MOTIVOS_DE_ENCERRAMENTO])
                 : t(data.cancel_reason)}
             </p>

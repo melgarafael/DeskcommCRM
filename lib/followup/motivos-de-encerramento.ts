@@ -7,7 +7,7 @@
  * aparecendo como foram gravados.
  */
 export const MOTIVOS_DE_ENCERRAMENTO = {
-  ai_opt_out: "O contato pediu para não receber mensagens automáticas",
+  ai_opt_out: "Contato marcado como sempre atendimento humano.",
   contato_interno: "Contato marcado como interno ou da equipe",
   teto_do_visitante_anonimo: "Limite de mensagens para visitante sem cadastro atingido",
   fora_da_lista_de_teste: "Número do canal em modo de teste e contato fora da lista de teste",
@@ -22,7 +22,7 @@ export type CodigoMotivoDeEncerramento = keyof typeof MOTIVOS_DE_ENCERRAMENTO;
 
 /** Devolve a frase legível para um código conhecido, ou o próprio motivo gravado. */
 export function rotuloDoMotivoDeEncerramento(motivo: string): string {
-  return motivo in MOTIVOS_DE_ENCERRAMENTO
+  return Object.hasOwn(MOTIVOS_DE_ENCERRAMENTO, motivo)
     ? MOTIVOS_DE_ENCERRAMENTO[motivo as CodigoMotivoDeEncerramento]
     : motivo;
 }
