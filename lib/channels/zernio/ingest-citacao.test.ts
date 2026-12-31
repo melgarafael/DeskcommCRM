@@ -24,6 +24,21 @@ let buscasPelaCitada = 0;
 
 function chain(tabela: string, op: string, payload?: unknown): Record<string, unknown> {
   const filtros: [string, unknown][] = [];
+  let ordem: { coluna: string; asc: boolean } | null = null;
+  let teto = Infinity;
+  const lerMensagens = (): { data: Linha[]; error: { message: string } | null } => {
+    if (filtros.some(([c, v]) => c === "external_id" && v === CITADA)) {
+      buscasPelaCitada += 1;
+      if (excecaoDaCitada) throw excecaoDaCitada;
+      if (erroDaCitada) return { data: [], error: erroDaCitada };
+    }
+    const achadas = mensagens.filter((m) => filtros.every(([c, v]) => m[c] === v));
+    if (ordem) {
+      const { coluna, asc } = ordem;
+      achadas.sort((a, b) => String(a[coluna]).localeCompare(String(b[coluna])) * (asc ? 1 : -1));
+    }
+    return { data: achadas.slice(0, teto), error: null };
+  };
   const proxy: Record<string, unknown> = new Proxy(
     {},
     {
@@ -32,15 +47,11 @@ function chain(tabela: string, op: string, payload?: unknown): Record<string, un
           return async () => {
             if (tabela === "conversations" && op === "select") return { data: conversaExistente, error: null };
             if (tabela === "messages" && op === "select") {
-              if (filtros.some(([c, v]) => c === "external_id" && v === CITADA)) {
-                buscasPelaCitada += 1;
-                if (excecaoDaCitada) throw excecaoDaCitada;
-                if (erroDaCitada) return { data: null, error: erroDaCitada };
-              }
-              const achadas = mensagens.filter((m) => filtros.every(([c, v]) => m[c] === v));
+              const { data, error } = lerMensagens();
+              if (error) return { data: null, error };
               // Como o PostgREST: mais de uma linha é erro, não "a primeira".
-              if (achadas.length > 1) return { data: null, error: { message: "multiple rows" } };
-              return { data: achadas[0] ?? null, error: null };
+              if (data.length > 1) return { data: null, error: { message: "multiple rows" } };
+              return { data: data[0] ?? null, error: null };
             }
             if (tabela === "messages" && op === "insert") {
               mensagens.push({ id: "msg-nova", ...(payload as Linha) });
@@ -49,9 +60,21 @@ function chain(tabela: string, op: string, payload?: unknown): Record<string, un
             return { data: null, error: null };
           };
         }
-        if (prop === "then") return (ok: (v: unknown) => unknown) => ok({ data: [], error: null });
+        if (prop === "then") {
+          return (ok: (v: unknown) => unknown, falha: (e: unknown) => unknown) =>
+            Promise.resolve()
+              .then(() => (tabela === "messages" && op === "select" ? lerMensagens() : { data: [], error: null }))
+              .then(ok, falha);
+        }
         return (...args: unknown[]) => {
           if (prop === "eq") filtros.push([String(args[0]), args[1]]);
+          if (prop === "order") {
+            ordem = {
+              coluna: String(args[0]),
+              asc: (args[1] as { ascending?: boolean } | undefined)?.ascending !== false,
+            };
+          }
+          if (prop === "limit") teto = Number(args[0]);
           return proxy;
         };
       },
@@ -181,6 +204,41 @@ describe.each([
     expect(registrado).not.toContain("texto do cliente");
     expect(registrado).not.toContain("texto da citada");
     expect(registrado).not.toContain("11912345678");
+  });
+
+  // #7342: a unicidade de `messages` é por conexão, e a conversa muda de conexão
+  // quando o número volta por outra. A mesma conversa pode ter o id duas vezes.
+  it.each([
+    ["a outra conexão gravou por último", "2026-12-01T10:00:00Z", "2026-12-02T10:00:00Z"],
+    ["a outra conexão gravou primeiro", "2026-12-02T10:00:00Z", "2026-12-01T10:00:00Z"],
+  ])("id repetido em duas conexões, %s: cita a linha da conexão que recebeu", async (_caso, daqui, deLa) => {
+    const aviso = vi.spyOn(logger, "warn");
+    const doisIds = [
+      linhaCitada({ id: "msg-outra", channel_session_id: "sess-2", created_at: deLa }),
+      linhaCitada({ id: "msg-daqui", channel_session_id: "sess-1", created_at: daqui }),
+    ];
+    for (const linhas of [doisIds, [...doisIds].reverse()]) {
+      mensagens = [...linhas];
+      const { r, gravada } = await ingerir(evento(citando));
+      expect(r.status).toBe("ingested");
+      expect(gravada).toMatchObject({ reply_to_message_id: "msg-daqui" });
+    }
+    expect(aviso).not.toHaveBeenCalledWith(
+      expect.stringContaining("mensagem citada"),
+      expect.anything(),
+    );
+  });
+
+  it("id repetido só em conexões anteriores: cita a linha mais recente", async () => {
+    const linhas = [
+      linhaCitada({ id: "msg-antiga", channel_session_id: "sess-2", created_at: "2026-12-01T10:00:00Z" }),
+      linhaCitada({ id: "msg-recente", channel_session_id: "sess-3", created_at: "2026-12-02T10:00:00Z" }),
+    ];
+    for (const ordem of [linhas, [...linhas].reverse()]) {
+      mensagens = [...ordem];
+      const { gravada } = await ingerir(evento(citando));
+      expect(gravada).toMatchObject({ reply_to_message_id: "msg-recente" });
+    }
   });
 
   it("sem citação: não procura nada e a linha não ganha a coluna", async () => {

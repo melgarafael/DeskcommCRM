@@ -20,6 +20,7 @@ import { chaveDeOrcamentoDaInstalacao } from '@/lib/instalacao/comportamento';
 import { logger } from '@/lib/logger';
 import type { ChannelCapabilities } from '@/lib/channels/types';
 import { formatoDaVozParaCanal, type FormatoDaVoz } from '@/lib/ai/voz/formato';
+import type { MotivoDaVoz } from '@/lib/ai/voz/motivo';
 import { lerPedidoDeAudio } from './pedido-de-audio';
 import { z } from 'zod';
 
@@ -223,6 +224,63 @@ export function deveFalarNesteEnvio(
   if (vozQuando !== 'agente_decide') return true;
   if (inboundType === 'audio') return true;
   return falarDoModelo === true;
+}
+
+export function motivoDaNota(vozQuando: VozQuando, inboundType: string | null): MotivoDaVoz {
+  if (vozQuando === 'sempre') return 'sempre';
+  if (inboundType === 'audio') return 'espelho';
+  if (vozQuando === 'quando_pede') return 'pedido_do_cliente';
+  if (vozQuando === 'agente_decide') return 'escolha_do_agente';
+  return 'espelho';
+}
+
+const ESCOLHA_DO_AGENTE: MotivoDaVoz = 'escolha_do_agente';
+
+export interface TetoDeNotasDoAgente {
+  cabe(): Promise<boolean>;
+  registrar(): void;
+}
+
+export function criarTetoDeNotasDoAgente(input: {
+  pool: pg.Pool;
+  tenantId: string;
+  conversationId: string;
+  maximo: number | null;
+}): TetoDeNotasDoAgente {
+  let antesDoTurno: number | null = null;
+  let nesteTurno = 0;
+  return {
+    async cabe() {
+      if (input.maximo === null) return true;
+      try {
+        if (antesDoTurno === null) {
+          const { rows } = await input.pool.query<{ total: number }>(
+            `select count(*)::int as total
+               from llm_calls c
+               join job_queue j on j.id = c.job_id and j.organization_id = c.organization_id
+              where c.organization_id = $1
+                and j.payload #>> '{service_boundary,conversation_id}' = $2
+                and c.purpose = 'sintese_de_voz'
+                and c.motivo_da_voz = $3
+                and c.created_at > now() - interval '24 hours'`,
+            [input.tenantId, input.conversationId, ESCOLHA_DO_AGENTE],
+          );
+          antesDoTurno = rows[0]?.total ?? 0;
+        }
+        return antesDoTurno + nesteTurno < input.maximo;
+      } catch (err) {
+        logger.warn('[voz-do-turno] não consegui contar as notas de voz da conversa — respondendo em texto', {
+          organization_id: input.tenantId,
+          conversation_id: input.conversationId,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        return false;
+      }
+    },
+    registrar() {
+      nesteTurno += 1;
+    },
+  };
 }
 
 export async function resolverVozDoTurno(

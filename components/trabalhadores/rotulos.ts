@@ -768,6 +768,7 @@ export const CAMPO: Record<string, string> = {
   followup: "Retorno do agente",
   voz_enabled: "Responde em áudio",
   voz_quando: "Quando responde em áudio",
+  voz_max_por_conversa: "Máximo de notas de voz por conversa em 24 horas",
   trigger_config: "Quando o agente responde",
   channel_session_id: "Número de WhatsApp",
   pausado: "Começa pausado",

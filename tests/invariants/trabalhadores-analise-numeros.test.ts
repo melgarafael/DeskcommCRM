@@ -390,6 +390,25 @@ describe("avaliação depois da mudança", () => {
       "select ref_id, status, body from public.agent_inbox_items where organization_id = $1 and ref_kind = 'trabalhadores_proposta'", [e.org]);
     expect(avisos.map((a) => [a.ref_id, a.status, /desfazer|ajustar/.exec(a.body)?.[0]]).sort()).toEqual(
       [[propostas[0], "open", "desfazer"], [propostas[1], "open", "ajustar"]].sort());
+    // O índice único segura o segundo aberto; com o primeiro resolvido, cabe outro.
+    const avisar = () => pool.query(
+      `insert into public.agent_inbox_items (organization_id, kind, severity, ref_kind, ref_id, title)
+       values ($1, 'other', 'warn', 'trabalhadores_proposta', $2, 'Aviso fictício')`, [e.org, propostas[0]]);
+    await expect(avisar()).rejects.toMatchObject({ code: "23505" });
+    await pool.query("update public.agent_inbox_items set status = 'resolved', resolved_at = now() where ref_id = $1", [propostas[0]]);
+    await avisar();
+  });
+
+  it("empresa que desligou o módulo: a medição continua, e ninguém é chamado para uma tela que não existe", async () => {
+    const e = await abrirEmpresa();
+    const gente = await Promise.all(Array.from({ length: 12 }, () => pessoa(e.org)));
+    const tarefa = await acompanhando(e);
+    await agendarAvaliacoes(db, e.org, await aplicada(e, tarefa, gente, APLICADA));
+    await pool.query("update public.contacts set is_blocked = true, blocked_at = '2026-03-11T12:00:00Z' where id = $1", [gente[0]!.contato]);
+    await pool.query("update public.organizations set settings = jsonb_set(settings, '{trabalhadores,ativa}', 'false') where id = $1", [e.org]);
+    await andarAvaliacoes(db, [], "r", { agora: new Date("2026-03-18T12:00:00Z") });
+    expect((await medidas(tarefa)).find((m) => m.indicador === "descadastros_no_grupo")).toMatchObject({ situacao: "medida", recomendacao: "ajustar" });
+    expect(await valor("select count(*)::int from public.agent_inbox_items where organization_id = $1", [e.org])).toBe(0);
   });
 
   it("grupo pequeno não conclui, grupo que sumiu fica sem dado, desfeita não mede", async () => {
