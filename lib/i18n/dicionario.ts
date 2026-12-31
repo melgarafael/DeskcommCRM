@@ -26688,6 +26688,7 @@ export const DICIONARIO: Traducoes = {
   "Limpar estes filtros": { es: "Limpiar estos filtros" },
   "Campanha duplicada.": { es: "Campaña duplicada." },
   "Abrir cópia": { es: "Abrir copia" },
+  "Outros negócios deste contato": { es: "Otros negocios de este contacto" },
 };
 
 /**
