@@ -16,6 +16,7 @@ import { PROVEDOR_POR_ASSINATURA } from "@/lib/ai/pontos/provedores";
 import { audit } from "@/lib/audit";
 import { RecusaDeProposta } from "@/lib/trabalhadores/propostas/comum";
 import { proporMudanca } from "@/lib/trabalhadores/propostas/criar";
+import { registrarEvento } from "@/lib/trabalhadores/analise/banco";
 import { detalharLinha } from "@/lib/trabalhadores/propostas/fila";
 import type { CasoEscrito } from "@/lib/trabalhadores/respostas";
 
@@ -168,6 +169,61 @@ describe("os casos", () => {
     }
     expect(doTrabalhador.casos.filter((x) => !x.reservado).every((c) => c.pergunta !== null)).toBe(true);
     expect((await verEnsaio(admin, pool, e.org, id, "pessoa")).casos.every((c) => c.pergunta !== null)).toBe(true);
+  });
+});
+
+describe("a isenção do teste", () => {
+  it("quem leu a semana inteira ainda é avaliado pelo que não leu; período pedido por alguém vale", async () => {
+    const lidas = [];
+    for (let i = 1; i <= 41; i += 1) lidas.push((await conversa(i)).id);
+    const antiga = (await conversa(20 * 24)).id;
+    const p = await proposta();
+    const execucao = await valor<string>("select execucao_id from public.trabalhadores_propostas where id = $1", [p.id]);
+    await pool.query(
+      "insert into public.trabalhadores_leituras (organization_id, execucao_id, conversation_id, inteira) select $1, $2, unnest($3::uuid[]), true", [e.org, execucao, lidas],
+    );
+    await pool.query("update public.trabalhadores_tarefas set periodo_inicio = now() - interval '7 days', periodo_fim = now() where id = $1", [p.tarefa]);
+    const reservados = async () => {
+      const { id } = await criarEnsaio(admin, pool, quem(), { proposta_id: p.id });
+      await pool.query("update public.trabalhadores_ensaios set situacao = 'falhou' where id = $1", [id]);
+      return (await linhas<{ c: string }>("select origem_conversation_id as c from public.trabalhadores_ensaio_casos where ensaio_id = $1 and reservado", [id])).map((l) => l.c);
+    };
+    expect(await reservados()).toEqual([]);
+    // A marca de que ninguém pediu o período: a leitura o fixou sozinha.
+    await registrarEvento(admin, e.org, p.tarefa, execucao, "ferramenta_chamada", { sem_data: true });
+    expect(await reservados()).toEqual([antiga]);
+  });
+
+  it("quem compara recebe o que os documentos do agente dizem, e só os dele", async () => {
+    await conversa(1);
+    const material = async (texto: string, noAr = true) => {
+      const [fonte, versao] = [randomUUID(), randomUUID()];
+      await pool.query("insert into public.ai_knowledge_versions (id, organization_id, agent_id, version_number, is_active) values ($1, $2, $3, (random() * 1e6)::int, false)", [versao, e.org, a.agente]);
+      await pool.query(
+        "insert into public.ai_knowledge_sources (id, organization_id, source_type, name, status, chunks_count, is_active, active_kb_version_id) values ($1::uuid, $2, 'faq', $1::uuid::text, 'ready', 1, $4, $3)",
+        [fonte, e.org, versao, noAr],
+      );
+      await pool.query(
+        `insert into public.ai_chunks (organization_id, knowledge_source_id, kb_version_id, position, content, content_hash, token_count, embedding)
+         values ($1, $2::uuid, $3, 0, $4, $2::uuid::text, 9, array_fill(0.1::real, array[1536])::vector)`,
+        [e.org, fonte, versao, texto],
+      );
+      return fonte;
+    };
+    const preco = await material("O corte de cabelo custa R$ 80.");
+    await material("O corte de cabelo custa R$ 999 na tabela que este agente não usa.");
+    const p = await propondo(e);
+    const { id } = await pedir(admin, p, "agente.alterar", { agent_id: a.agente, configuracoes: { materiais_adicionar: [preco] } });
+    await criarEnsaio(admin, pool, quem(), { proposta_id: id });
+    const m = motor((x) => pronta(x.versionId === a.versao ? "Não sei informar." : "O corte de cabelo custa R$ 80."));
+    const recebidos: unknown[] = [];
+    const julgar = m.julgar;
+    m.julgar = async (caso, envolver) => {
+      recebidos.push(caso.materiais);
+      return julgar(caso, envolver);
+    };
+    await rodar(m);
+    expect(recebidos).toEqual([["O corte de cabelo custa R$ 80."]]);
   });
 });
 

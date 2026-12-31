@@ -6,6 +6,7 @@ import type pg from "pg";
 import { carregarBinding } from "@/lib/agent-engine/edge/llm/binding-do-ponto";
 import { temPrecoNoMotor } from "@/lib/agent-engine/edge/llm/pricing";
 import { precoDaInstalacao } from "@/lib/agent-engine/edge/llm/pricing-do-catalogo";
+import { consultaDaCandidata, criarRecuperadorDeEvidencias } from "@/lib/agent-engine/guardrails/promise/recuperar-evidencias";
 import { impressaoDaVersao } from "@/lib/ai/agents/impressao-da-versao";
 import { congelarVersao } from "@/lib/ai/agents/publicar-conferido";
 import { testarVersaoDoAgente } from "@/lib/ai/agents/teste-da-versao";
@@ -18,6 +19,7 @@ import { nomesDosAtendentesCom } from "@/lib/users/nome-do-atendente";
 import { lerTarefa } from "../analise/banco";
 import { LIMITES } from "../contratos";
 import { conversasAoAlcance, recorteDaTarefa } from "../ferramentas/alcance";
+import { periodoSemData } from "../metricas/medir";
 import { versaoCandidata } from "../operacoes/agente";
 import { auditar, emTransacao, impressaoAtual, ler, lerProposta, RecusaDeProposta } from "../propostas/comum";
 import { exigirLigada, travarTarefa } from "../propostas/criar";
@@ -340,12 +342,13 @@ interface LimitesDaTarefa {
 const SEM_LIMITES: LimitesDaTarefa = { conversas: null, de: null, ate: null };
 
 /**
- * O período da tarefa e as conversas do agente dentro do funil e do canal dela.
+ * O período que alguém pediu para a tarefa e as conversas do agente dentro do funil e do canal dela.
+ * Período que a leitura fixou sozinha não limita: ele só guarda conversa que já foi lida, e nenhum caso sairia reservado.
  * ponytail: olha as mil mais recentes do agente; num funil muito raro pode faltar caso, e aí o filtro desce para o SQL.
  */
 async function limitesDaTarefa(admin: SupabaseClient, pool: pg.Pool, orgId: string, tarefaId: string, agentId: string): Promise<LimitesDaTarefa> {
   const tarefa = await lerTarefa(admin, orgId, tarefaId);
-  const periodo = { de: tarefa.periodo_inicio, ate: tarefa.periodo_fim };
+  const periodo = (await periodoSemData(admin, orgId, tarefaId)) ? { de: null, ate: null } : { de: tarefa.periodo_inicio, ate: tarefa.periodo_fim };
   if (!tarefa.pipeline_id && !tarefa.canal_id) return { conversas: null, ...periodo };
   const { rows } = await pool.query<{ id: string }>(
     `select c.id from public.conversations c
@@ -408,7 +411,7 @@ interface PerguntaLida {
 }
 /**
  * De `perguntas(conversa, mensagem, pergunta, em)` aos casos, cada um com a conversa só até ali.
- * $1 empresa, $2 mensagens de contexto, $3 começo do período.
+ * $1 empresa, $2 mensagens de contexto, $3 começo do período. O que ninguém leu vem antes: é de onde saem os reservados.
  * Cada caso sai com o contato e a conversa seguros até o fim da transação. O que outra pessoa está
  * excluindo ou anonimizando agora fica de fora, sem esperar: ela pode estar esperando por esta tarefa.
  */
@@ -425,7 +428,7 @@ const DAS_PERGUNTAS = `
        join public.conversations c on c.id = p.conversa and c.organization_id = $1
        join public.contacts k on k.id = c.contact_id and k.organization_id = $1
       where not k.is_personal and not k.is_anonymized and k.is_merged_into is null
-      order by p.em desc limit 40 for share of k skip locked for key share of c skip locked`;
+      order by lida, p.em desc limit 40 for share of k skip locked for key share of c skip locked`;
 
 /**
  * Nas conversas que provam o achado, a pergunta que levou à fala citada: a própria, quando é do cliente, ou a última
@@ -809,11 +812,33 @@ async function concluirSePronto(admin: SupabaseClient, pool: pg.Pool, e: LinhaDo
   await comparar(admin, pool, e, motor);
 }
 
+/** O que os documentos das duas versões dizem sobre o que cada uma respondeu, pela mesma busca que confere promessa no atendimento. */
+async function materiaisDasRespostas(pool: pg.Pool, e: LinhaDoEnsaio, respostas: RespostaGuardada[]): Promise<string[] | null> {
+  const { rows } = await pool.query<{ fontes: string[] }>(
+    `select coalesce(array_agg(distinct f::text), '{}') as fontes
+       from public.ai_agent_versions v, unnest(v.knowledge_source_ids) f where v.organization_id = $1 and v.id = any($2::uuid[])`,
+    [e.organization_id, [e.versao_atual_id, e.versao_candidata_id].filter(Boolean)],
+  );
+  const trechos = new Map<string, string>();
+  let lidas = 0;
+  const buscar = criarRecuperadorDeEvidencias(pool, {
+    tenantId: e.organization_id, fontes: rows[0]!.fontes, log: logger,
+    registrar: (achado) => {
+      lidas += 1;
+      for (const t of (achado as { results: { chunk_id: string; content: string }[] }).results) trechos.set(t.chunk_id, t.content.slice(0, 2000));
+    },
+  });
+  const consultas = new Set(respostas.map((r) => consultaDaCandidata(r.texto ?? "")).filter(Boolean));
+  for (const r of respostas) await buscar(r.texto ?? "");
+  // A busca que falha não avisa ninguém: sem um dos lados, o avaliador não pode falar em invenção.
+  return rows[0]!.fontes.length > 0 && lidas < consultas.size ? null : [...trechos.values()];
+}
+
 async function comparar(admin: SupabaseClient, pool: pg.Pool, e: LinhaDoEnsaio, motor: MotorDoEnsaio): Promise<void> {
   for (const c of await lerCasos(admin, e.organization_id, e.id)) {
     if (c.redigido_em || c.veredito) continue;
     const caso: ItemVerificado = {
-      orgId: e.organization_id, id: c.id, historico: c.contexto?.historico ?? [], pergunta: c.pergunta, esperado: c.esperado,
+      orgId: e.organization_id, id: c.id, historico: c.contexto?.historico ?? [], pergunta: c.pergunta, esperado: c.esperado, materiais: [],
       atual: c.atual!, candidata: c.candidata!,
     };
     const certo = vereditoCerto(caso.atual, caso.candidata);
@@ -824,6 +849,8 @@ async function comparar(admin: SupabaseClient, pool: pg.Pool, e: LinhaDoEnsaio, 
       );
       continue;
     }
+    // Antes de reivindicar: se a leitura cair, a próxima volta compara este caso.
+    caso.materiais = await materiaisDasRespostas(pool, e, [caso.atual, caso.candidata]);
     const semVeredito = { resultado: null, custo_microdolares: null };
     const desde = new Date().toISOString();
     const vez = await pegarVez(pool, e, {

@@ -58,7 +58,7 @@ describe("veredito", () => {
     expect(vereditoCerto(r(), r({ acoes: ["crm_move_lead"] }))).toBeNull();
   });
 
-  const caso = (id: string): ItemVerificado => ({ orgId: "o", id, historico: [], pergunta: "?", esperado: null, atual: r({ texto: "ANTIGA" }), candidata: r({ texto: "NOVA" }) });
+  const caso = (id: string): ItemVerificado => ({ orgId: "o", id, historico: [], pergunta: "?", esperado: null, materiais: [], atual: r({ texto: "ANTIGA" }), candidata: r({ texto: "NOVA" }) });
   it("a ordem das respostas varia e o resultado é o mesmo", async () => {
     const vistas = new Set<boolean>();
     for (const id of ["00000000", "01000000"]) {
@@ -79,6 +79,17 @@ describe("veredito", () => {
     expect(pedido).toContain("mais_completa, mais_correta e mais_clara falam da resposta MELHOR");
     expect(pedido).toContain("foge_do_esperado falam da PIOR");
     expect(pedido).not.toMatch(/de hoje|a nova/i);
+  });
+  it("o avaliador lê os documentos da empresa e, sem eles, não fala em invenção", async () => {
+    const pedidoCom = async (materiais: string[] | null) => {
+      chamada.mockResolvedValueOnce({ result: { text: '{"melhor": "igual", "motivo": "equivalente"}' }, costCents: null });
+      await julgarComIa({ ...caso("00"), materiais }, (base) => base);
+      return (chamada.mock.lastCall![2] as { messages: Array<{ content: string }> }).messages[0]!.content;
+    };
+    const com = await pedidoCom(["O corte custa R$ 80."]);
+    expect(com).toContain('"documentos_da_empresa":["O corte custa R$ 80."]');
+    expect(com).toContain("nem nos documentos da empresa conta como possível invenção");
+    expect(await pedidoCom(null)).toContain("não use o motivo inventou");
   });
   it("resposta fora do formato ou falha vira sem veredito", async () => {
     chamada.mockResolvedValueOnce({ result: { text: "acho que a nova" }, costCents: null });
