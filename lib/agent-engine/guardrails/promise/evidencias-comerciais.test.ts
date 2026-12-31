@@ -105,6 +105,63 @@ describe("evidências comerciais do turno", () => {
     expect(e.materialDaOrganizacao()).toBe("[]");
   });
 
+  it.each(["\n", "\r\n"])(
+    "recupera seções completas da memória longa com separador %j",
+    (quebra) => {
+      const introducao = "# Manual da loja\nVálido para compras no site.";
+      const envio = "## Envio\n" + "Consulte o prazo na página do pedido. ".repeat(52);
+      const troca = [
+        "## Troca",
+        "O pedido pode ser trocado.",
+        "",
+        "### Condições",
+        "Apenas produtos lacrados podem ser trocados.",
+        '"Consulte as instruções da embalagem." '.repeat(64),
+      ].join("\n");
+      const content = [introducao, envio, troca].join("\n\n").replaceAll("\n", quebra);
+      expect(content.length).toBeGreaterThan(4_000);
+
+      const e = criarEvidenciasComerciaisDoTurno([]);
+      e.registrarMemoriaDaOrganizacao({ content, entries: [] });
+      const evidencias = e.ler("Qual é a condição da troca?");
+      expect(evidencias.map((item) => item.conteudo)).toEqual(
+        expect.arrayContaining([
+          introducao + "\n\n" + envio.trimEnd(),
+          introducao + "\n\n" + troca.trimEnd(),
+        ]),
+      );
+      expect(evidencias).toHaveLength(2);
+      expect(evidencias.every((item) => JSON.stringify(item).length <= 4_000)).toBe(true);
+      expect(e.materialDaOrganizacao()).toBe("[]");
+    },
+  );
+
+  it("descarta seção longa inteira e recupera a próxima seção independente", () => {
+    const e = criarEvidenciasComerciaisDoTurno([]);
+    e.registrarMemoriaDaOrganizacao({
+      content: [
+        "## Garantia",
+        "A garantia cobre determinados pedidos conforme a regra abaixo.",
+        "",
+        '"\\Detalhes da cobertura." '.repeat(142),
+        "",
+        "~~~md",
+        "## Exemplo dentro de um bloco Markdown",
+        "A garantia vale para todos os produtos.",
+        "~~~",
+        "",
+        "Não se aplica a produtos de mostruário.",
+        "",
+        "## Pagamento",
+        "O pagamento pode ser feito por Pix.",
+      ].join("\n"),
+      entries: [],
+    });
+    expect(e.ler().map((item) => item.conteudo)).toEqual([
+      "## Pagamento\nO pagamento pode ser feito por Pix.",
+    ]);
+  });
+
   it("não compartilha evidências entre turnos ou organizações", () => {
     const a = criarEvidenciasComerciaisDoTurno(["fonte-a"]);
     const b = criarEvidenciasComerciaisDoTurno(["fonte-b"]);

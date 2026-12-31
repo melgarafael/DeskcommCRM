@@ -170,10 +170,11 @@ do Google — tinha "gratuito", "incluso" e "garantia" vetados mesmo quando a
 memória dizia exatamente aquilo. O mesmo texto, cadastrado como documento,
 passava: a diferença era a origem, não o conteúdo.
 
-Pela origem `memoria`, entram: o documento publicado (uma evidência) e cada
-aprendizado vigente (uma evidência, com a referência do id da entrada). As duas
-coisas que o prompt já usava continuam iguais — a memória não é duplicada em
-material nem exige nova configuração.
+Pela origem `memoria`, entram o documento publicado e cada aprendizado vigente.
+O documento curto mantém uma evidência. Quando excede o teto, entram seções
+Markdown completas que caibam, com referências próprias. Cada evidência inclui
+o preâmbulo comum e mantém as subseções da regra juntas. A memória continua no
+prompt do turno e dispensa configuração adicional.
 
 O recorte é o mesmo do lastro de concessão (`memoriaEscritaPorPessoas`): só o que
 uma PESSOA escreveu (`manual`) ou aprovou (`flywheel`). A anotação que o próprio
@@ -184,11 +185,12 @@ não chega ao coletor: o loader a descarta pelo `valid_until` no fuso da organiz
 
 A instrução com evidências passa a nomear `memoria` ao lado de `catalogo` e
 `conhecimento`: repetir fielmente a condição que ela registra não é promessa, e o
-que passa dela continua sendo. O teto por item vale igual — um documento maior
-que o limite fica de fora INTEIRO, sem calar os aprendizados, que são itens
-próprios. A memória entra no material da organização do lastro de concessão como
-já entrava (o `renderOrgMemory` do turno), e o registro de `servidor_externo`
-segue fora dele.
+que passa dela continua sendo. O teto por item inclui os campos serializados.
+Texto sem divisões Markdown elegíveis e seções que excedam o teto ficam fora
+das evidências; aprendizados continuam como itens próprios. A memória entra
+no lastro de concessão pelo `renderOrgMemory` do turno, que já entrega o texto
+integral. As seções recuperadas alimentam apenas a conferência de promessas.
+O registro de `servidor_externo` segue fora do lastro de concessão.
 
 ## Operação e visibilidade
 

@@ -149,6 +149,37 @@ function rotuloDeDuracao(minutos: number): string {
   return `duração ${minutos} minutos (${falado})`;
 }
 
+/** Mantém subseções e ressalvas juntas; o preâmbulo vale para cada seção. */
+function secoesCompletasDaMemoria(documento: string): string[] {
+  const conteudo = documento.replaceAll("\r\n", "\n");
+  const cabecalhos: Array<{ nivel: number; inicio: number }> = [];
+  let cerca: string | undefined;
+  for (const linha of conteudo.matchAll(/^ {0,3}(?:(\x60{3,}|~{3,})(.*)|(#{1,6})[ \t]+\S.*)$/gm)) {
+    const [, marcador, resto, titulo] = linha;
+    if (marcador) {
+      if (!cerca) cerca = marcador;
+      else if (marcador.startsWith(cerca) && !resto?.trim()) cerca = undefined;
+    } else if (!cerca && titulo) {
+      cabecalhos.push({ nivel: titulo.length, inicio: linha.index });
+    }
+  }
+
+  let nivel = cabecalhos.reduce((menor, item) => Math.min(menor, item.nivel), 7);
+  const primeiro = cabecalhos[0];
+  if (primeiro?.nivel === nivel && cabecalhos.slice(1).every((item) => item.nivel > nivel)) {
+    // Um único título externo funciona como capa. Particiona no nível logo abaixo.
+    nivel = cabecalhos.slice(1).reduce((menor, item) => Math.min(menor, item.nivel), 7);
+  }
+  const limites = cabecalhos.filter((item) => item.nivel === nivel);
+  if (limites.length < 2) return [];
+  const prefixo = conteudo.slice(0, limites[0]?.inicio).trimEnd();
+  if (prefixo.length >= MAX_POR_EVIDENCIA) return [];
+  return limites.map(({ inicio }, i) => {
+    const secao = conteudo.slice(inicio, limites[i + 1]?.inicio).trimEnd();
+    return prefixo ? prefixo + "\n\n" + secao : secao;
+  });
+}
+
 export function criarEvidenciasComerciaisDoTurno(fontesHabilitadas: readonly string[]) {
   const fontes = new Set(fontesHabilitadas);
   const evidencias = new Map<string, EvidenciaComercial>();
@@ -239,20 +270,24 @@ export function criarEvidenciasComerciaisDoTurno(fontesHabilitadas: readonly str
    * a mesma régua do lastro de concessão. Entrada vencida já não chega aqui: o
    * loader a descarta pelo `valid_until` no fuso da organização.
    *
-   * Um item por seção, com referência própria, porque o teto de item é aplicado
-   * por evidência: um documento grande demais fica de fora INTEIRO, como nas
-   * outras origens, e não cala as entradas que caberiam.
+   * O documento cabe inteiro ou entra por seções Markdown completas. Assim
+   * as condições de uma seção não são separadas da regra que qualificam.
    */
   function registrarMemoriaDaOrganizacao(mem: LoadedOrgMemory) {
     const escrita = memoriaEscritaPorPessoas(mem);
     const conteudoDoDocumento = texto(escrita.content);
     if (conteudoDoDocumento !== null) {
-      guardar({
+      const documento: EvidenciaComercial = {
         origem: "memoria",
         referencia: "memoria:documento",
         titulo: "Memória da organização (documento publicado)",
         conteudo: conteudoDoDocumento,
-      });
+      };
+      if (!guardar(documento)) {
+        secoesCompletasDaMemoria(conteudoDoDocumento).forEach((conteudo, i) => {
+          guardar({ ...documento, referencia: `memoria:documento:${i + 1}`, conteudo });
+        });
+      }
     }
     for (const entrada of escrita.entries) {
       const corpo = texto(entrada.body);
@@ -488,7 +523,14 @@ export function criarEvidenciasComerciaisDoTurno(fontesHabilitadas: readonly str
     contexto: (): string => JSON.stringify([...evidencias.values()]),
     // O que a ORGANIZAÇÃO escreveu ou cadastrou, para o lastro de concessão. O
     // registro do servidor externo fica fora: ele relata, não autoriza.
+    // O lastro já recebe o documento inteiro via renderOrgMemory no turno.
     materialDaOrganizacao: (): string =>
-      JSON.stringify([...evidencias.values()].filter((e) => e.origem !== "servidor_externo")),
+      JSON.stringify(
+        [...evidencias.values()].filter(
+          (e) =>
+            e.origem !== "servidor_externo" &&
+            !(e.origem === "memoria" && e.referencia.startsWith("memoria:documento:")),
+        ),
+      ),
   };
 }

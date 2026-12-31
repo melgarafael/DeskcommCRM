@@ -899,7 +899,7 @@
       "id": "evidencias-comerciais-gates",
       "from": "turn",
       "to": "gates",
-      "label": "Catálogo/acervo + busca textual na base ativa → seleção pertinente à candidata → promessa semântica; sem bypass"
+      "label": "Catálogo/acervo + busca na base ativa + memória publicada (seções completas se necessário) → seleção pertinente à candidata → promessa semântica"
     },
     {
       "id": "turn-contexto-revisor",
