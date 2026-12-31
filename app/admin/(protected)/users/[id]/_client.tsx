@@ -19,6 +19,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { CaretLeft } from "@/lib/ui/icons";
+import { DestrancarLogin } from "@/components/admin/users/DestrancarLogin";
 import { useAdminUser } from "@/hooks/useAdminUser";
 import { useT } from "@/hooks/i18n/useT";
 
@@ -134,6 +135,7 @@ export function UserDetailClient({ id }: UserDetailClientProps) {
         )}
         <p className="text-xs text-muted-foreground font-mono">{user.id}</p>
       </div>
+      <DestrancarLogin userId={user.id} />
 
       <Separator />
 

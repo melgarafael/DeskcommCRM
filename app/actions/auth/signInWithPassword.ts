@@ -22,7 +22,12 @@ import {
 
 export type SignInResult = {
   ok: false;
-  error: "invalid_credentials" | "rate_limited" | "validation_error" | "mfa_required";
+  error:
+    | "invalid_credentials"
+    | "rate_limited"
+    | "conta_trancada"
+    | "validation_error"
+    | "mfa_required";
   details?: Record<string, unknown>;
   challengeId?: string;
 };
@@ -87,7 +92,7 @@ export async function signInWithPassword(input: LoginInput, next?: string): Prom
       ip,
       userAgent,
     });
-    return { ok: false, error: "rate_limited" };
+    return { ok: false, error: bloqueio.trancada ? "conta_trancada" : "rate_limited" };
   }
 
   const { data, error } = await supabase.auth.signInWithPassword({

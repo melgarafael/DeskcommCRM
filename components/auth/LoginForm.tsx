@@ -58,6 +58,8 @@ export function LoginForm({ next, email }: { next?: string; email?: string }) {
         setServerError(t("Email ou senha incorretos."));
       } else if (res.error === "rate_limited") {
         setServerError(t("Muitas tentativas. Aguarde alguns minutos."));
+      } else if (res.error === "conta_trancada") {
+        setServerError(t("Conta trancada por excesso de tentativas. Redefina a senha pelo e-mail para destravar, ou peça a um administrador da sua empresa que destranque em Equipe."));
       } else if (res.error === "validation_error") {
         setServerError(t("Dados inválidos. Confira os campos."));
       } else {

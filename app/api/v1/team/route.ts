@@ -11,10 +11,11 @@ import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 
 import { ok, fail } from "@/lib/api/wrappers";
+import { contasTrancadas } from "@/lib/auth/conta-trancada";
 import { requireRole } from "@/lib/auth/require-role";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { isServiceRoleConfigured } from "@/lib/audit";
+import { hashEmail, isServiceRoleConfigured } from "@/lib/audit";
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +33,7 @@ interface MemberDto extends MembershipRow {
   email: string | null;
   full_name: string | null;
   last_sign_in_at: string | null;
+  login_locked: boolean;
 }
 
 export async function GET(_req: NextRequest): Promise<Response> {
@@ -67,6 +69,7 @@ export async function GET(_req: NextRequest): Promise<Response> {
       email: null,
       full_name: null,
       last_sign_in_at: null,
+      login_locked: false,
     }));
     return ok(degraded, { requestId });
   }
@@ -88,7 +91,10 @@ export async function GET(_req: NextRequest): Promise<Response> {
         };
       }),
     );
-    enriched.push(...lote);
+    const trancadas = await contasTrancadas(lote.flatMap((m) => (m.email ? [m.email] : [])));
+    enriched.push(
+      ...lote.map((m) => ({ ...m, login_locked: !!m.email && trancadas.has(hashEmail(m.email)) })),
+    );
   }
 
   return ok(enriched, { requestId });

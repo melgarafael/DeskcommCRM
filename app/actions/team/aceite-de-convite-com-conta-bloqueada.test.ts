@@ -14,12 +14,18 @@ const h = vi.hoisted(() => ({
   aplicarConvite: vi.fn(),
   getUser: vi.fn(),
   redirect: vi.fn(),
+  contaTrancada: vi.fn(async (_email: string) => false),
 }));
 
 vi.mock("next/headers", () => ({ headers: vi.fn(async () => ({ get: () => null })) }));
 vi.mock("next/navigation", () => ({ redirect: h.redirect }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => ({ auth: { getUser: h.getUser } })),
+}));
+vi.mock("@/lib/auth/conta-trancada", () => ({
+  contaTrancada: h.contaTrancada,
+  contarFalhaDaConta: vi.fn(async () => false),
+  destrancarConta: vi.fn(async () => true),
 }));
 vi.mock("@/lib/auth/aplicar-convite", () => ({ aplicarConvite: h.aplicarConvite }));
 vi.mock("@/lib/impersonate/support", () => ({
@@ -56,6 +62,16 @@ describe("acceptInviteAction — régua do bloqueio progressivo (issue #4743)", 
     const res = await acceptInviteAction(convitePara(email));
 
     expect(res).toEqual({ ok: false, error: "rate_limited" });
+    expect(h.getUser).not.toHaveBeenCalled();
+    expect(h.aplicarConvite).not.toHaveBeenCalled();
+  });
+
+  it("conta trancada até redefinir a senha não aceita convite", async () => {
+    h.contaTrancada.mockResolvedValueOnce(true);
+
+    const res = await acceptInviteAction(convitePara("ate-redefinir@empresa.test"));
+
+    expect(res).toEqual({ ok: false, error: "conta_trancada" });
     expect(h.getUser).not.toHaveBeenCalled();
     expect(h.aplicarConvite).not.toHaveBeenCalled();
   });

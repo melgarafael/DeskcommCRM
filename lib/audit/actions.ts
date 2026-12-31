@@ -55,6 +55,7 @@ export const AUDIT_ACTIONS = [
    */
   "auth.login_bloqueio_5min",
   "auth.login_bloqueio_30min",
+  "auth.login_bloqueio_ate_redefinir",
   /** A senha foi redefinida pelo e-mail e o castigo caiu (issue #4743). */
   "auth.login_bloqueio_removido",
   "auth.logout",
@@ -148,6 +149,7 @@ export const AUDIT_ACTIONS = [
   // pergunta "quem devolveu o acesso desta pessoa, e quando?" só tem resposta
   // aqui — a coluna `revoked_at` volta a NULL e não guarda histórico.
   "member.reactivated",
+  "member.login_unlocked",
   // Um convite PENDENTE cancelado na tela de Equipe (migration 0238). Distinto
   // de `member.revoked` (tira acesso de quem já entrou): aqui ninguém chegou a
   // ser membro. O REENVIO de um convite audita como `member.invited` — é uma
@@ -338,6 +340,7 @@ export const AUDIT_ACTIONS = [
   "platform_admin.usage_viewed",
   "platform_admin.users_listed",
   "platform_admin.user_viewed",
+  "platform_admin.user_login_unlocked",
   "platform_admin.platform_admins_listed",
   "mcp.tool_called",
   "ai.credential_created",

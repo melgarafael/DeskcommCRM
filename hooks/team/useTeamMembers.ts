@@ -14,6 +14,7 @@ export interface TeamMember {
   email: string | null;
   full_name: string | null;
   last_sign_in_at: string | null;
+  login_locked?: boolean;
 }
 
 export function useTeamMembers(opts?: { enabled?: boolean }) {

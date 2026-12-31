@@ -20,6 +20,12 @@ vi.mock("@/lib/audit", async (orig) => ({
   audit: vi.fn(async () => undefined),
 }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
+const h = vi.hoisted(() => ({ contaTrancada: vi.fn(async (_email: string) => false) }));
+vi.mock("@/lib/auth/conta-trancada", () => ({
+  contaTrancada: h.contaTrancada,
+  contarFalhaDaConta: vi.fn(async () => false),
+  destrancarConta: vi.fn(async () => true),
+}));
 vi.mock("@/lib/auth/dispositivo-confiavel", () => ({ reconhecerDispositivoConfiavel: vi.fn(async () => false) }));
 
 const signIn = vi.fn(async () => ({
@@ -44,6 +50,16 @@ describe("signInWithPassword — teto de tentativas", () => {
         mfa: { listFactors: vi.fn(async () => ({ data: { totp: [{ id: "f1" }] } })) },
       },
     } as never);
+  });
+
+  it("conta trancada até redefinir a senha: nem a senha certa chega ao provedor", async () => {
+    h.contaTrancada.mockResolvedValueOnce(true);
+    const { signInWithPassword } = await import("./signInWithPassword");
+
+    const r = await signInWithPassword({ email: "trancada@example.com", password: "senha-certa-123" });
+
+    expect(r).toEqual({ ok: false, error: "conta_trancada" });
+    expect(signIn).not.toHaveBeenCalled();
   });
 
   it("recusa a 6ª tentativa contra a mesma conta sem chamar o provedor", async () => {

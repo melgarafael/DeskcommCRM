@@ -51,6 +51,7 @@ beforeEach(() => {
       ('${PESSOA}', 'tentativas-9791@invariant.test'), ('${OUTRA}', 'outra-9791@invariant.test')
     on conflict (id) do nothing;
     delete from public.auth_tentativas where user_id in ('${PESSOA}', '${OUTRA}');
+    delete from public.auth_falhas_de_login where user_id in ('${PESSOA}', '${OUTRA}');
   `);
 });
 

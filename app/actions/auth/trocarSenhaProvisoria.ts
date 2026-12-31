@@ -25,7 +25,8 @@ export type TrocaSenhaProvisoriaResult = {
     | "not_required"
     | "same_password"
     | "update_failed"
-    | "rate_limited";
+    | "rate_limited"
+    | "conta_trancada";
   details?: Record<string, unknown>;
 };
 
@@ -89,7 +90,9 @@ export async function trocarSenhaProvisoria(
   const emailDaConta = user.email || null;
   if (emailDaConta) {
     const bloqueio = await bloqueioProgressivoDeConta(emailDaConta);
-    if (bloqueio.bloqueado) return { ok: false, error: "rate_limited" };
+    if (bloqueio.bloqueado) {
+      return { ok: false, error: bloqueio.trancada ? "conta_trancada" : "rate_limited" };
+    }
   }
 
   const erroDeContexto = await validarSenhaComContexto({
