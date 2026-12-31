@@ -105,6 +105,7 @@ const PUBLICADA = {
   followup: { enabled: false, flow_pointer_ids: [], send_window: null, callback_enabled: true },
   voz_enabled: false,
   voz_quando: "espelhar",
+  voz_max_por_conversa: null,
   operator_enabled: false,
   operator_model: null,
   operator_tool_ids: [],

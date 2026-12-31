@@ -94,6 +94,16 @@ export const CATALOGO_DE_MODULOS: readonly ModuloCatalogo[] = [
       "automações. Sem instalar, não existe tabela, tela, rota, ferramenta da IA nem robô de hotelaria.",
   },
   {
+    // Migration 9842: desligado de fábrica e, depois de instalado, ainda
+    // desligado por empresa (`settings.trabalhadores.ativa`).
+    slug: "trabalhadores",
+    nome: "Trabalhadores de IA",
+    descricao:
+      "Uma equipe de IA que lê as conversas da empresa, mostra o que encontrou com provas e prepara melhorias " +
+      "para alguém aprovar. Não conversa com clientes. Precisa de um programa ligado no servidor e de uma conta " +
+      "ou chave de IA.",
+  },
+  {
     slug: "studio",
     nome: "Assistente do CRM",
     descricao: "Permite que cada empresa habilite a IA nos editores de follow-up e automação.",

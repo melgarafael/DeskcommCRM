@@ -899,16 +899,29 @@ function detailDoBloqueio(motivos: readonly MotivoDoBloqueio[]): string {
   return motivos.includes("intervalo_por_contato") ? "intervalo_por_contato" : "uma_vez_por_contato";
 }
 
-export async function runAutomationForEvent(
+interface RegrasDoEvento {
+  /** As que rodam, na ordem em que rodam. */
+  applicable: RuleRow[];
+  barradasPeloLimite: Array<{ rule: RuleRow; motivo: MotivoDoBloqueio }>;
+  context: Record<string, unknown>;
+  contatoIdDoEvento: string | null;
+}
+
+/**
+ * Quais regras este evento faz rodar. Só lê: o motor grava e executa depois, e a
+ * prévia de uma mudança pergunta o mesmo antes de ela acontecer. `negocioDepois`
+ * é o negócio como ficaria — na prévia o banco ainda tem a etapa antiga.
+ */
+export async function selecionarRegrasDoEvento(
   admin: SupabaseClient,
   row: EventRow,
-): Promise<HandlerResult> {
-  const serviceBoundaries = new Map<string, Promise<ServiceBoundary>>();
+  negocioDepois?: Record<string, unknown>,
+): Promise<{ fim: HandlerResult } | RegrasDoEvento> {
   const requestId = row.metadata?.request_id;
   const causedByRule =
     Boolean(row.metadata?.caused_by_rule) || (typeof requestId === "string" && requestId.startsWith("rule:"));
   if (causedByRule) {
-    return { consumer_key: AUTOMATION_CONSUMER_KEY, status: "skipped", detail: "caused_by_rule" };
+    return { fim: { consumer_key: AUTOMATION_CONSUMER_KEY, status: "skipped", detail: "caused_by_rule" } };
   }
 
   // ── O GATILHO que este evento representa (#4900) ─────────────────────────
@@ -922,7 +935,7 @@ export async function runAutomationForEvent(
   const expectedKind = EXPECTED_ENTITY_KIND[gatilho];
   if (expectedKind && entidadeDoEvento(row) !== expectedKind) {
 
-    return { consumer_key: AUTOMATION_CONSUMER_KEY, status: "skipped", detail: "entity_kind_mismatch" };
+    return { fim: { consumer_key: AUTOMATION_CONSUMER_KEY, status: "skipped", detail: "entity_kind_mismatch" } };
   }
 
   // ── O PAYLOAD QUE A AÇÃO PRECISA (#4900) ─────────────────────────────────
@@ -935,16 +948,18 @@ export async function runAutomationForEvent(
   const faltandoNoPayload = campoFaltandoNoPayload(gatilho, row.payload);
   if (faltandoNoPayload) {
     return {
-      consumer_key: AUTOMATION_CONSUMER_KEY,
-      status: "skipped",
-      detail: `payload_incompleto:${faltandoNoPayload}`,
+      fim: {
+        consumer_key: AUTOMATION_CONSUMER_KEY,
+        status: "skipped",
+        detail: `payload_incompleto:${faltandoNoPayload}`,
+      },
     };
   }
 
   // Contato pessoal (spec 21, caminho 8): evento de pessoal não casa com regra
   // nenhuma — nem webhook externo sai por ele.
   if (await eventoEhDeContatoPessoal(admin, row)) {
-    return { consumer_key: AUTOMATION_CONSUMER_KEY, status: "skipped", detail: "contato_pessoal" };
+    return { fim: { consumer_key: AUTOMATION_CONSUMER_KEY, status: "skipped", detail: "contato_pessoal" } };
   }
 
   const { data: rules, error } = await admin
@@ -957,11 +972,11 @@ export async function runAutomationForEvent(
     .eq("is_active", true)
     .order("created_at", { ascending: true });
   if (error) {
-    return { consumer_key: AUTOMATION_CONSUMER_KEY, status: "error", detail: error.message };
+    return { fim: { consumer_key: AUTOMATION_CONSUMER_KEY, status: "error", detail: error.message } };
   }
   const todas = (rules ?? []) as unknown as RuleRow[];
   if (!todas.length) {
-    return { consumer_key: AUTOMATION_CONSUMER_KEY, status: "ok", detail: "no_rules" };
+    return { fim: { consumer_key: AUTOMATION_CONSUMER_KEY, status: "ok", detail: "no_rules" } };
   }
 
   // ═══ EVENTO DIRIGIDO: A REGRA QUE O RELÓGIO APONTOU ═══
@@ -979,16 +994,17 @@ export async function runAutomationForEvent(
   const regraApontada = regraDoEvento(row.payload);
   const matched = regraApontada ? todas.filter((r) => r.id === regraApontada) : todas;
   if (!matched.length) {
-    return { consumer_key: AUTOMATION_CONSUMER_KEY, status: "ok", detail: "no_rules" };
+    return { fim: { consumer_key: AUTOMATION_CONSUMER_KEY, status: "ok", detail: "no_rules" } };
   }
 
   const context = await buildContext(admin, row);
+  if (negocioDepois && context.lead) Object.assign(context.lead, negocioDepois);
   // O pré-check acima só acha o contato pelo payload (`contact_id`/`conversation_id`).
   // O aniversário (`contact.birthday`) traz o contato em `entity_id`, e o evento de
   // negócio ou de compromisso traz o contato pelo lead/compromisso: o contexto
   // hidratado é quem os alcança.
   if ((context.contact as { is_personal?: boolean } | undefined)?.is_personal === true) {
-    return { consumer_key: AUTOMATION_CONSUMER_KEY, status: "skipped", detail: "contato_pessoal" };
+    return { fim: { consumer_key: AUTOMATION_CONSUMER_KEY, status: "skipped", detail: "contato_pessoal" } };
   }
   const lead = context.lead as
     | { source_metadata?: Record<string, unknown> | null }
@@ -1102,6 +1118,18 @@ export async function runAutomationForEvent(
     }
     return true;
   });
+
+  return { applicable, barradasPeloLimite, context, contatoIdDoEvento };
+}
+
+export async function runAutomationForEvent(
+  admin: SupabaseClient,
+  row: EventRow,
+): Promise<HandlerResult> {
+  const serviceBoundaries = new Map<string, Promise<ServiceBoundary>>();
+  const selecao = await selecionarRegrasDoEvento(admin, row);
+  if ("fim" in selecao) return selecao.fim;
+  const { applicable, barradasPeloLimite, context, contatoIdDoEvento } = selecao;
 
   // A decisão fica REGISTRADA, ainda que nada tenha rodado: quem montou a regra
   // precisa ver na aba Atividade que ela pulou este contato de propósito.

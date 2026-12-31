@@ -56,7 +56,6 @@ export const TEXTOS_MCP_OAUTH = {
     es: "Puedes desactivar esta conexión cuando quieras en la pantalla API Tokens del CRM.",
   },
   "Autorizando…": { es: "Autorizando…" },
-  Permitir: { es: "Permitir" },
   Cancelar: { es: "Cancelar" },
   "Durante um acompanhamento de suporte não é possível conectar aplicativos.": {
     es: "Durante un acompañamiento de soporte no es posible conectar aplicaciones.",

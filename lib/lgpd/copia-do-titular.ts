@@ -63,6 +63,8 @@ export const SECOES_DA_EQUIPE = {
   trabalhadores_achados:
     "o que o trabalhador de IA escreveu para a gestão no relatório: texto da IA para a equipe (doc 110, 1A), que pode falar de várias pessoas",
   trabalhadores_correcoes: "o que a gestão respondeu ao achado: conversa interna da equipe sobre o relatório",
+  trabalhadores_registros:
+    "os ids das tarefas de IA ligadas a ele e do que elas escreveram: registro interno da equipe, que pode falar de várias pessoas",
 } as const satisfies Partial<Record<keyof ExportPayload, string>>;
 
 /**
@@ -153,7 +155,7 @@ export const O_QUE_FICA = {
   ai_agent_runs:
     "o que a IA fez na conversa com ele e quando: o nome de cada ação, sem o que ela digitou (#1965, revisto no doc 110, 1A)",
   lead_state: "o próximo passo e a qualificação dele, por máquina (LGPD art. 20)",
-  b2b: "a pessoa para quem a ficha dele aponta, os vínculos com empresas e as linhas de planilha sobre ele",
+  b2b: "a pessoa para quem a ficha dele aponta, os vínculos com empresas, o cadastro da empresa que é ele mesmo (MEI, empresário individual) e as linhas de planilha sobre ele",
   reply_drafts: "as respostas sugeridas a ele e a revisão (o PDF já entrega)",
 } as const;
 

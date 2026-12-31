@@ -286,6 +286,7 @@ interface FormState {
   followup: FollowupValue;
   voz_enabled: boolean;
   voz_quando: "nunca" | "espelhar" | "sempre" | "quando_pede" | "agente_decide";
+  voz_max_por_conversa: number | null;
   // Papel OPERADOR (spec 16 §3.2) — o que mexe no sistema depois da conversa.
   operator_enabled: boolean;
   /** "" = herda o modelo do Conversador (vira null no payload). */
@@ -417,6 +418,7 @@ export function buildState(args: {
       : DEFAULT_FOLLOWUP,
     voz_enabled: version?.voz_enabled ?? false,
     voz_quando: version?.voz_quando ?? "espelhar",
+    voz_max_por_conversa: version?.voz_max_por_conversa ?? null,
     operator_enabled: version?.operator_enabled ?? false,
     // O form usa "" onde o banco usa null — Select controlado não aceita null.
     // A conversão de volta acontece em `toVersionPayload`, num ponto só.
@@ -482,6 +484,7 @@ function toVersionPayload(s: FormState) {
     followup: s.followup,
     voz_enabled: s.voz_enabled,
     voz_quando: s.voz_quando,
+    voz_max_por_conversa: s.voz_max_por_conversa,
     operator_enabled: s.operator_enabled,
     // "" (não escolheu) → null (herda o do Conversador). São o mesmo conceito em
     // camadas diferentes, e o mapeamento vive AQUI para não se espalhar.
@@ -2119,6 +2122,35 @@ export function AgentForm(props: Props) {
                       )}
                     </p>
                   ) : null}
+                </div>
+              ) : null}
+              {form.voz_enabled && form.voz_quando === "agente_decide" ? (
+                <div className="space-y-1">
+                  <Label htmlFor="voz_max_por_conversa">
+                    {t("Máximo de notas de voz por conversa em 24 horas")}
+                  </Label>
+                  <Input
+                    id="voz_max_por_conversa"
+                    type="number"
+                    min={1}
+                    max={100}
+                    step={1}
+                    placeholder={t("Vazio = sem máximo")}
+                    value={form.voz_max_por_conversa ?? ""}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      patch({
+                        voz_max_por_conversa:
+                          raw === "" ? null : Math.max(1, Math.min(100, Math.round(Number(raw)))),
+                      });
+                    }}
+                    disabled={disabled}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    {t(
+                      "Conta só as notas que o agente escolheu mandar. Passado o máximo (de 1 a 100), ele responde em texto. Quem manda áudio continua recebendo áudio.",
+                    )}
+                  </p>
                 </div>
               ) : null}
             </Card>

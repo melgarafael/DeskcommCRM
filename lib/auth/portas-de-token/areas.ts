@@ -135,6 +135,9 @@ const SEM_AREA: readonly EntradaSemArea[] = [
   e("ai/knowledge/reindex-all", "escrita"), // reindexação inteira gasta IA
   e("contacts/merge", "escrita"), // fusão de contatos não se desfaz
 
+  // --- 5c. Trabalhadores de IA: gasta a conta da pessoa ou a chave da empresa, e só com escopo próprio.
+  e("trabalhadores"),
+
   // --- 6. Leitura-apenas por decisão do mapa: regras de automação só têm área na leitura.
   e("automation-rules", "escrita"),
 

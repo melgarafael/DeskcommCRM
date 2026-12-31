@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 
+import { PedirAEquipe } from "@/components/trabalhadores/PedirAEquipe";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -41,6 +42,7 @@ export default async function EvolutionPage() {
           )}
         </p>
       </header>
+      <PedirAEquipe de="evolucao" />
       <EvolutionClient defaultRange={ultimosTrintaDiasUtc()} />
     </div>
   );

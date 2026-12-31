@@ -48,10 +48,10 @@ const semearPessoas = (e: number) => sql(`
 
 /** Achado 1 com as conversas das pessoas 1 a 9; achado 2 só com a da pessoa 10. */
 const semearRelatorio = (e: number) => sql(`
-  insert into public.trabalhadores_equipe (organization_id, id, nome, papel)
-    values ('${id(e, ORG)}', '${id(e, TRABALHADOR)}', 'Ana', 'analista');
-  insert into public.trabalhadores_tarefas (organization_id, id, trabalhador_id, pedido, periodo_inicio, periodo_fim)
-    values ('${id(e, ORG)}', '${id(e, TAREFA)}', '${id(e, TRABALHADOR)}', 'Leia o dia', '2030-01-01', '2030-01-02');
+  insert into public.trabalhadores_equipe (organization_id, id, nome, funcoes)
+    values ('${id(e, ORG)}', '${id(e, TRABALHADOR)}', 'Ana', '{analista}');
+  insert into public.trabalhadores_tarefas (organization_id, id, trabalhador_id, titulo, pedido, periodo_inicio, periodo_fim)
+    values ('${id(e, ORG)}', '${id(e, TAREFA)}', '${id(e, TRABALHADOR)}', 'Dia fictício', 'Leia o dia', '2030-01-01', '2030-01-02');
   insert into public.trabalhadores_execucoes (organization_id, id, tarefa_id)
     values ('${id(e, ORG)}', '${id(e, EXECUCAO)}', '${id(e, TAREFA)}');
   insert into public.trabalhadores_leituras (organization_id, execucao_id, conversation_id, inteira)
@@ -365,9 +365,8 @@ describe("Trabalhadores: o texto some com a pessoa", () => {
       update public.organizations set status = 'suspended', suspended_at = now() where id = '${id(7, ORG)}';
       select public.fn_excluir_organizacao('${id(7, ORG)}', '${ADMIN}', 'privacidade-7', 'Motivo fictício do teste');
     `);
-    const sobras = ["equipe", "rotinas", "tarefas", "execucoes", "leituras", "relatorios", "achados", "provas", "correcoes"]
-      .map((t) => `(select count(*) from public.trabalhadores_${t} where organization_id = '${id(7, ORG)}')`)
-      .join(" + ");
+    const sobras = sql(`select string_agg(format('(select count(*) from public.%I where organization_id = %L)', table_name, '${id(7, ORG)}'), ' + ')
+      from information_schema.columns where table_schema = 'public' and table_name like 'trabalhadores\\_%' and column_name = 'organization_id';`);
     expect(sql(`select ${sobras} + (select count(*) from public.organizations where id = '${id(7, ORG)}');`)).toBe("0");
   });
 
@@ -387,7 +386,8 @@ describe("Trabalhadores: o texto some com a pessoa", () => {
   it.each([["rodando", 19], ["parando", 20]])("prazo de guarda: tarefa antiga com execução %s fica até terminar", (situacao, e) => {
     semear(e);
     const passarPara = (s: string) =>
-      sql(`update public.trabalhadores_execucoes set situacao = '${s}' where organization_id = '${id(e, ORG)}';`);
+      sql(`update public.trabalhadores_execucoes
+        set situacao = '${s}', posse_id = gen_random_uuid(), prazo_em = now(), iniciada_em = now() where organization_id = '${id(e, ORG)}';`);
     passarPara(situacao);
     envelhecer({ [e]: 400 });
     expect(expurgar(365)).toBe("0");
@@ -408,8 +408,8 @@ describe("Trabalhadores: o texto some com a pessoa", () => {
 
   it("prazo de guarda: o lote é respeitado, a mais antiga sai primeiro", () => {
     semear(23);
-    sql(`insert into public.trabalhadores_tarefas (organization_id, trabalhador_id, pedido, periodo_inicio, periodo_fim)
-      select '${id(23, ORG)}', '${id(23, TRABALHADOR)}', 'Leia o dia', '2030-01-01', '2030-01-02' from generate_series(1, 2);`);
+    sql(`insert into public.trabalhadores_tarefas (organization_id, trabalhador_id, titulo, pedido, periodo_inicio, periodo_fim)
+      select '${id(23, ORG)}', '${id(23, TRABALHADOR)}', 'Dia fictício', 'Leia o dia', '2030-01-01', '2030-01-02' from generate_series(1, 2);`);
     envelhecer({ 23: 400 });
     sql(`update public.trabalhadores_tarefas set created_at = now() - interval '500 days' where id = '${id(23, TAREFA)}';`);
     expect(expurgar(365, 1)).toBe("1");

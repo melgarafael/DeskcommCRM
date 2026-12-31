@@ -27,6 +27,8 @@ describe("pr-mexe-na-imagem", () => {
     ["lib/qualquer.ts"],
     ["workers/event-log.ts"],
     ["docker/scheduler/entrypoint.sh"],
+    ["docker/contribuidor/porta.py"],
+    ["docker/contribuidor/instrucoes.md"],
     ["public/logo.png"],
     ["lib/agent-engine/playbooks/platform.md"],
     ["supabase/baseline.sql"],
@@ -108,6 +110,9 @@ describe("pr-mexe-na-imagem", () => {
     // dublê de tests/ DE PROPÓSITO — o trabalho dele é medir se as suposições do
     // dublê (somarCiclo, cobranças geradas de saída) batem com o Asaas de verdade.
     "scripts/smoke-asaas.ts",
+    // demonstração dos trabalhadores: só roda em desenvolvimento, com o cenário e o executor
+    // roteirizado das specs, que é o que ela mostra.
+    "scripts/demonstracao-trabalhadores.ts",
   ]);
 
   // O backup.sh grava em $PROJECT_DIR/backups por padrão (dump do banco, sessão
@@ -115,6 +120,13 @@ describe("pr-mexe-na-imagem", () => {
   it("a pasta de backups da instalação fica fora do contexto de build", () => {
     expect(readFileSync("hostgator-setup-kit/backup.sh", "utf-8")).toContain("$PROJECT_DIR/backups");
     expect(ignorados).toContain("backups");
+  });
+
+  // O mesmo com o que o Contribuidor prepara: fica ao lado do código, e pode citar o que a pessoa pediu.
+  it("a pasta de contribuições fica fora do contexto de build e do controle de versão", () => {
+    expect(readFileSync("hostgator-setup-kit/contribuidor.sh", "utf-8")).toContain("mkdir -p contribuicoes");
+    expect(ignorados).toContain("contribuicoes");
+    expect(readFileSync(".gitignore", "utf-8").split("\n")).toContain("/contribuicoes/");
   });
 
   it("nenhum arquivo que entra na imagem importa de pasta que o .dockerignore exclui", () => {

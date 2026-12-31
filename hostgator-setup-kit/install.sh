@@ -40,7 +40,8 @@ source "$KIT_DIR/_i18n.sh"
 
 # Este script é standalone de propósito (roda antes do clone, então não dá para
 # usar o _common.sh). As duas funções abaixo são gêmeas das de lá — se mexer
-# numa, mexa na outra.
+# numa, mexa na outra. Os overlays opcionais (trabalhadores) só estão na de lá, que
+# substitui esta depois do clone e antes de qualquer `up -d`.
 dc() {
   # Overlay da CA do Supabase (#829) — mesma condição da gêmea em _common.sh.
   # Aqui ela importa: antes do clone o overlay pode ainda não existir, e um -f
@@ -1852,6 +1853,14 @@ esac
   # a versão: gravar não liga nada, e no dia em que ligarem ela sobe casada.
   envq VOICE_AGENT_IMAGE "${IMG_VOICE_AGENT}:${TAG_ALVO}"
   envq VOICE_AGENT_PULL_POLICY "$PULL_POLICY_ALVO"
+  # Trabalhadores de IA: quem liga é o trabalhadores.sh. Aqui a versão acompanha as
+  # outras, e reinstalar por cima não desliga nem troca o segredo de quem já ligou.
+  # Exportadas porque o ambiente vence o `.env`, e o `load_env` trouxe as da versão anterior.
+  export TRABALHADORES_IMAGE="${IMG_TRABALHADORES}:${TAG_ALVO}" TRABALHADORES_PULL_POLICY="$PULL_POLICY_ALVO"
+  envq TRABALHADORES_IMAGE "${IMG_TRABALHADORES}:${TAG_ALVO}"
+  envq TRABALHADORES_PULL_POLICY "$PULL_POLICY_ALVO"
+  envq TRABALHADORES_PROGRAMAS "${TRABALHADORES_PROGRAMAS:-}"
+  envq TRABALHADORES_SECRET "${TRABALHADORES_SECRET:-}"
   envq DOMAIN "$DOMAIN"
   envq ACME_EMAIL "$ACME_EMAIL"
   printf '# Proxy reverso: "caddy" (o kit sobe o dele nas portas 80/443), "traefik"\n'
@@ -2630,6 +2639,16 @@ if [ "${APP_SAUDAVEL:-0}" = 1 ]; then
   else
     c_ylw "$(t "⚠ não consegui semear o catálogo de modelos agora; o agendador tenta de novo às 04:15 UTC.")"
     [ -n "$catalogo_body" ] && c_dim "$(t "  detalhe: {1}" "$(printf '%s' "$catalogo_body" | head -c 200 || true)")"
+  fi
+fi
+
+# Trabalhadores de IA: só para quem já os ligou, com o CRM de pé. A falha deles avisa e não para a instalação.
+if [ "${APP_SAUDAVEL:-0}" = 1 ] && trabalhadores_ligados; then
+  step "$(t "Atualizando os trabalhadores de IA")"
+  if atualizar_trabalhadores; then
+    c_grn "$(t "✓ trabalhadores de IA na mesma versão do CRM")"
+  else
+    c_ylw "$(t "⚠ O CRM está no ar, mas os trabalhadores de IA não foram atualizados. Para tentar de novo: {1}" "bash hostgator-setup-kit/trabalhadores.sh ligar")"
   fi
 fi
 

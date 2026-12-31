@@ -7,6 +7,7 @@ import { modulosLigados } from "@/lib/instalacao/modulos";
 import {
   CAPACIDADES_DE_MODULO_DE_TABELA,
   MODULO_DA_CAPACIDADE_DA_EMPRESA,
+  capacidadesLigadas,
   empresaDesligouModulo,
   type CapacidadeDeModuloDeTabela,
 } from "@/lib/organizacao/capacidades";
@@ -56,9 +57,17 @@ export default async function Page() {
 
   // A hotelaria liga na tela dela (nasce desligada; ligar pede hotel e
   // tradutor): aqui só o estado e o caminho, e só se a instalação a tem.
-  const comTelaPropria: ModuloComTelaPropria[] = modulos.includes("hotelaria")
-    ? [{ modulo: "hotelaria", ativa: hotelariaAtivaNaEmpresa(settings) }]
-    : [];
+  // Os trabalhadores seguem o mesmo desenho: ligar pede uma conta.
+  const comTelaPropria: ModuloComTelaPropria[] = [];
+  if (modulos.includes("hotelaria")) {
+    comTelaPropria.push({ modulo: "hotelaria", ativa: hotelariaAtivaNaEmpresa(settings) });
+  }
+  if (modulos.includes("trabalhadores")) {
+    comTelaPropria.push({
+      modulo: "trabalhadores",
+      ativa: capacidadesLigadas(settings, modulos).includes("trabalhadores"),
+    });
+  }
 
   return (
     <>
