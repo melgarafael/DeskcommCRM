@@ -26724,6 +26724,33 @@ export const DICIONARIO: Traducoes = {
   "O identificador técnico não muda ao renomear o funil.": {
     es: "El identificador técnico no cambia al renombrar el embudo.",
   },
+  "O contato pediu para não receber mensagens automáticas": {
+    es: "El contacto pidió no recibir mensajes automáticos",
+  },
+  "Contato marcado como interno ou da equipe": {
+    es: "Contacto marcado como interno o del equipo",
+  },
+  "Limite de mensagens para visitante sem cadastro atingido": {
+    es: "Límite de mensajes para visitante sin registro alcanzado",
+  },
+  "Número do canal em modo de teste e contato fora da lista de teste": {
+    es: "Número del canal en modo de prueba y contacto fuera de la lista de prueba",
+  },
+  "Contato sem autorização para receber mensagens de acompanhamento": {
+    es: "Contacto sin autorización para recibir mensajes de seguimiento",
+  },
+  "Autorização do contato para mensagens expirou": {
+    es: "La autorización del contacto para mensajes ha expirado",
+  },
+  "Conversa assumida por um atendente humano": {
+    es: "Conversación asumida por un agente humano",
+  },
+  "Encerrado manualmente pela equipe": {
+    es: "Cerrado manualmente por el equipo",
+  },
+  "Limite máximo de etapas do fluxo atingido": {
+    es: "Límite máximo de etapas del flujo alcanzado",
+  },
 };
 
 /**

@@ -16764,5 +16764,14 @@
   "Como funciona (guia)": "How it works (guide)",
   "Outros negócios deste contato": "Other deals for this contact",
   "Identificador técnico:": "Technical identifier:",
-  "O identificador técnico não muda ao renomear o funil.": "The technical identifier does not change when renaming the pipeline."
+  "O identificador técnico não muda ao renomear o funil.": "The technical identifier does not change when renaming the pipeline.",
+  "O contato pediu para não receber mensagens automáticas": "The contact asked not to receive automated messages",
+  "Contato marcado como interno ou da equipe": "Contact marked as internal or team member",
+  "Limite de mensagens para visitante sem cadastro atingido": "Message limit for unregistered visitor reached",
+  "Número do canal em modo de teste e contato fora da lista de teste": "Channel number in test mode and contact not on the test list",
+  "Contato sem autorização para receber mensagens de acompanhamento": "Contact without consent to receive follow-up messages",
+  "Autorização do contato para mensagens expirou": "Contact messaging consent has expired",
+  "Conversa assumida por um atendente humano": "Conversation taken over by a human agent",
+  "Encerrado manualmente pela equipe": "Manually closed by the team",
+  "Limite máximo de etapas do fluxo atingido": "Maximum number of flow steps reached"
 }

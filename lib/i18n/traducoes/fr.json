@@ -18166,5 +18166,14 @@
   "Como funciona (guia)": "Comment ça fonctionne (guide)",
   "Outros negócios deste contato": "Autres affaires de ce contact",
   "Identificador técnico:": "Identifiant technique :",
-  "O identificador técnico não muda ao renomear o funil.": "L'identifiant technique ne change pas lorsqu'on renomme le pipeline."
+  "O identificador técnico não muda ao renomear o funil.": "L'identifiant technique ne change pas lorsqu'on renomme le pipeline.",
+  "O contato pediu para não receber mensagens automáticas": "Le contact a demandé à ne pas recevoir de messages automatiques",
+  "Contato marcado como interno ou da equipe": "Contact marqué comme interne ou membre de l'équipe",
+  "Limite de mensagens para visitante sem cadastro atingido": "Limite de messages pour un visiteur non inscrit atteinte",
+  "Número do canal em modo de teste e contato fora da lista de teste": "Numéro du canal en mode test et contact absent de la liste de test",
+  "Contato sem autorização para receber mensagens de acompanhamento": "Contact sans autorisation pour recevoir des messages de suivi",
+  "Autorização do contato para mensagens expirou": "L'autorisation du contact pour les messages a expiré",
+  "Conversa assumida por um atendente humano": "Conversation reprise par un agent humain",
+  "Encerrado manualmente pela equipe": "Clôturé manuellement par l'équipe",
+  "Limite máximo de etapas do fluxo atingido": "Nombre maximal d'étapes du flux atteint"
 }
