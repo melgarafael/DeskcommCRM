@@ -462,6 +462,12 @@
       "label": "no lugar do gateway, sem link"
     },
     {
+      "id": "e50",
+      "from": "pedido",
+      "to": "codigo",
+      "label": "sem conta, ou o gateway recusou"
+    },
+    {
       "id": "e39",
       "from": "conferir",
       "to": "venda",

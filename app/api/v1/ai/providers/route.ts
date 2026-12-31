@@ -528,6 +528,10 @@ export async function PUT(req: NextRequest): Promise<Response> {
       .select("id, provider")
       .eq("id", corpo.credential_id)
       .eq("organization_id", org.orgId)
+      // Só a chave que o motor de fato carrega: uma desativada ou nunca conferida não paga nada,
+      // e com ela o ponto pularia a régua do plano abaixo.
+      .eq("is_active", true)
+      .not("validated_at", "is", null)
       .maybeSingle();
     if (!cred) return fail("credencial_invalida", t("chave não encontrada nesta organização"), 422);
     if (cred.provider !== corpo.provider) {

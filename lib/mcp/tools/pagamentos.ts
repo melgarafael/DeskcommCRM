@@ -31,7 +31,7 @@ const recusa = (motivo: string, mensagem: string) => ({ permitido: false as cons
 export const crmSolicitarPagamento: McpToolDefinition<typeof inputShape> = {
   name: "crm_solicitar_pagamento",
   description:
-    "Cobra o cliente desta conversa. Use só quando ele quiser pagar. O sistema decide o valor pelo cadastro e envia sozinho o link e o código Pix: nunca escreva link, código ou chave. Também serve para reenviar uma cobrança aberta. Siga a mensagem que ela devolve.",
+    "Cobra o cliente desta conversa. Use só quando ele quiser pagar. O sistema decide o valor pelo cadastro e envia sozinho o link e o código Pix: nunca escreva link, código ou chave. Também serve para reenviar uma cobrança aberta. Se ele disser que já pagou, não confirme nem cobre de novo. Siga a mensagem que ela devolve.",
   inputSchema: inputShape,
   category: "write",
   requiresRole: "agent",

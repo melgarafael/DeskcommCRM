@@ -39,6 +39,7 @@ vi.mock("@/hooks/inbox/useMarcarComoExemplo", () => ({
 }));
 
 const { ConversationList } = await import("@/components/inbox/ConversationList");
+const { tabToFilter } = await import("@/components/inbox/InboxLayout");
 
 function listaFalsa({ itens = [], hasNextPage = false }: { itens?: unknown[]; hasNextPage?: boolean }) {
   return {
@@ -78,6 +79,11 @@ describe("quais filtros a tela nomeia", () => {
       filtrosAuxiliaresAtivos({ unread: true, tag: "urgente" } as ConversationsFilters),
     ).toEqual(["Não lidos", "Etiqueta"]);
   });
+
+  it("a fila escolhida no seletor entra; a ABA Fila, não", () => {
+    expect(filtrosAuxiliaresAtivos({ sector_id: "fila-1" } as ConversationsFilters)).toEqual(["Fila"]);
+    expect(filtrosAuxiliaresAtivos(tabToFilter("unassigned") as ConversationsFilters)).toEqual([]);
+  });
 });
 
 describe("o vazio por FILTRO não se disfarça de caixa vazia", () => {
@@ -91,6 +97,12 @@ describe("o vazio por FILTRO não se disfarça de caixa vazia", () => {
     expect(screen.queryByText(/Sem conversas por aqui/i)).not.toBeInTheDocument();
     expect(screen.getByText(/Nenhuma conversa com esses filtros/i)).toBeInTheDocument();
     expect(screen.getByText(/Não lidos/i)).toBeInTheDocument();
+  });
+
+  it("só com a fila escolhida e sem resultado: nomeia a fila, não diz que a caixa está vazia", () => {
+    montar({ sector_id: "fila-1" } as ConversationsFilters);
+    expect(screen.queryByText(/Sem conversas por aqui/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/Ativos:.*Fila/)).toBeInTheDocument();
   });
 
   it("⭐ COM filtro, sem resultado e com próxima página: o 'Carregar mais' CONTINUA lá", () => {

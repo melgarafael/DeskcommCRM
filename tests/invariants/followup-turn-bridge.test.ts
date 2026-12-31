@@ -6,7 +6,7 @@ import { createApprovedReplyHandler } from "@/lib/agent-engine/agent/approved-re
 import type { ChannelAdapter } from "@/lib/agent-engine/channel-adapter";
 import { createFakeRegistry } from "@/lib/agent-engine/edge/llm/providers";
 import { claimJobs, completeJob, enqueueJob, type JobRow } from "@/lib/agent-engine/queue/queue";
-import { pgSendLedger, sendWithLedger } from "@/lib/agent-engine/edge/crm/send-ledger";
+import { MOTIVO_DO_ENVIO_INCERTO, pgSendLedger, sendWithLedger } from "@/lib/agent-engine/edge/crm/send-ledger";
 
 import { runFollowupTick, type FollowupJobRequest, type TickDeps } from "@/lib/followup/engine";
 import { completeTurnForEnrollment, createPgAdminClient } from "@/lib/followup/turn-bridge";
@@ -759,6 +759,18 @@ it.each([
   expect(trilha.filter((tipo) => tipo.startsWith("followup_"))).toEqual([
     "followup_job_queued", "followup_message_sent",
   ]);
+});
+
+it("texto fixo sem confirmação do canal: o fluxo termina com o motivo e o job não é re-tentado", async () => {
+  const cenario = await prepararEnvioDoDossie("text");
+  const canal: ChannelAdapter = {
+    ...canalDeTeste(cenario, "failed"),
+    send: async () => ({ kind: "failed", idempotencyKey: "k1", messageId: null, permanente: true, incerto: true }),
+  };
+  await rodarTurnoDeEnvio(cenario, "failed", undefined, canal);
+  expect(await getEnrollment(cenario.enrollmentId)).toMatchObject({
+    status: "cancelled", cancel_reason: MOTIVO_DO_ENVIO_INCERTO,
+  });
 });
 
 it("preserva a falha quando o mesmo job reenvia com nova mensagem física", async () => {

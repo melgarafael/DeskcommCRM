@@ -306,6 +306,8 @@ outputSchema: z.object({
       key, label, type, escopo,
       options: z.array(z.object({ value, label })).optional(),
     })),
+    // Os cadastrados no funil. Vazio: valem só os motivos padrão do produto.
+    motivos_de_perda: z.array(z.object({ label, categoria: z.string().optional() })),
   }))
 })
 ```
@@ -315,7 +317,7 @@ As etapas não vêm aqui: saem de `crm_list_stages`. A forma que vale é a do `m
 `crm_create_lead` chamados pelo agente de IA recusam, em `custom_fields`, a chave que o funil
 não declara (`lib/mcp/conferencia-de-campos.ts`).
 
-### 3.2 Write tools (mutations, role >= manager)
+### 3.2 Write tools (mutations, role >= agent)
 
 #### `crm_send_whatsapp_message`
 **Maps to**: `POST /api/v1/messages` (envio outbound) — handler já existente
@@ -454,6 +456,36 @@ inputSchema: z.object({
 })
 ```
 
+#### `crm_add_lead_note`
+**No REST mirror**: a anotação é gravada direto em `crm_lead_activities`, com `type='note'`.
+
+```ts
+inputSchema: z.object({
+  lead_id: z.string().uuid(),
+  note: z.string().trim().min(1).max(4000)
+})
+outputSchema: z.object({
+  note_id: z.string().uuid(),
+  lead_id: z.string().uuid()
+})
+```
+
+Acrescenta um texto livre à linha do tempo do negócio. Cada chamada cria uma anotação nova: não
+apaga as anteriores, não move a etapa, não sobrescreve a descrição e não envia mensagem. Ela conta
+como movimento do negócio: `last_activity_at` é atualizado (`fn_update_last_activity_at`).
+
+**Escopo e papel**: `write`, `requiresRole: "agent"`, `requiresScope: "mcp:write"`, os mesmos de
+`crm_update_lead`.
+
+**Recusas**: `not_found` (404) para negócio inexistente **ou de outra organização**, sem distinguir
+os dois casos. Negócio de contato pessoal não recebe anotação, pela mesma regra das demais escritas
+em negócio (`recusaSeLeadDePessoal`, `lib/mcp/tools/leads.ts`).
+
+**Auditoria**: `lead.note_added`, com o negócio e o tamanho do texto. O texto fica só na linha do
+tempo; em `mcp.tool_called` ele sai redigido (`redigirParaAuditoria`).
+
+**Pacote**: `reter`, `risco: atencao`.
+
 #### `crm_move_lead_stage`
 **Maps to**: `PATCH /api/v1/leads/:id` (atalho semanticamente claro)
 
@@ -466,6 +498,35 @@ inputSchema: z.object({
 ```
 
 Audit log entry com `change.from_stage_id`, `change.to_stage_id`, `reason`.
+
+#### `crm_update_pipeline_lost_reasons`
+**No REST mirror**: faz o que a tela Configurações › Funis faz em `settings.lost_reasons`.
+
+```ts
+inputSchema: z.object({
+  pipeline_id: z.string().uuid(),
+  adicionar: z.array(z.object({ label: z.string(), categoria: z.string().optional() })).max(50).default([]),
+  remover: z.array(z.string()).max(50).default([])
+})
+outputSchema: z.object({
+  pipeline_id: z.string().uuid(),
+  motivos_de_perda: z.array(z.object({ label, categoria: z.string().optional() })),
+  nao_encontrados: z.array(z.string())  // pedidos em `remover` que o funil não tinha
+})
+```
+
+Recebe só a diferença; os motivos não citados ficam como estão. `adicionar` com um motivo que já
+existe troca a categoria dele. O rótulo não aceita vírgula, porque a tela a usa como separador.
+Remover um motivo não altera negócio já perdido.
+
+**Escopo e papel**: `write`, `requiresRole: "admin"`, `requiresScope: "mcp:write"`, `apenasHumano`: o
+papel é o da tela, e o turno do assistente não monta a ferramenta.
+
+**Recusas**: `not_found` (404) para funil inexistente ou de outra organização, `state_conflict` (409)
+quando o funil mudou entre a leitura e a gravação, `unprocessable_entity` (422) para pedido vazio,
+motivo nas duas listas ou mais de 50 motivos.
+
+**Auditoria**: `pipeline.config_updated`, com a contagem e sem os textos.
 
 ### 3.3 Tool especial (sem espelho REST)
 
@@ -711,6 +772,8 @@ export function createMcpServer() {
 - **Falha interna registrada por `falhaInterna`** (`lib/mcp/falha-interna.ts`): a ferramenta que registra por essa função a leitura ou a gravação que não concluiu grava o detalhe técnico no log, com o `request_id`, e a mensagem que sai diz o que fazer — tentar de novo em instantes e, se repetir, informar o `request_id` a quem administra a instalação. As oito ferramentas do item «`ApiError` que a ferramenta responde sem lançar», mais abaixo nesta lista, usam a função só para o registro, e a mensagem delas é a descrita lá. Quando parte da operação já tinha sido gravada antes do ponto que falhou (a passagem para humano já registrada, um dos assistentes já salvo numa chamada com vários), a função é chamada com `jaGravouParte` e a frase é outra: não manda tentar de novo, diz que parte já foi gravada e que é para conferir antes de repetir. A ferramenta segue avisando no formato dela: exceção com o código que já usava, `{ erro, mensagem }` ou `FalhaExplicada`. Texto em forma de nome segue na mensagem, pela mesma régua da exceção acima. Em `crm_request_human_handoff`, a conferência do atendimento, que vem depois de a passagem estar registrada, sai com essa segunda frase; quando o texto dela tem forma de nome (`service_boundary_stale`), a mensagem é o nome seguido de `: a passagem JÁ foi registrada nesta chamada (a conversa saiu do atendimento automático). Não repita a passagem.`; a leitura de quem pode receber, que também vem depois de a passagem estar registrada, quando não conclui registra a causa no log pela mesma função (`onde: crm_request_human_handoff.elegiveis`), a conversa segue para a fila como quando ninguém pode receber, e a resposta é a de fila (`queued: true` e `position`), também quando a causa tem forma de nome (`routing_channel_invalid`); a leitura da posição, feita com a conversa já na fila, quando não conclui registra a causa no log pela mesma função (`onde: crm_request_human_handoff.posicao`) e a resposta de fila sai com `position: null`; se a própria entrada na fila não conclui, vale a segunda frase; e quando o próprio motor da passagem não conclui por motivo interno (`orchestrator_error`, `elegibilidade_indeterminada`, ou `conversation_not_found` para a conversa que a ferramenta acabou de ler), a resposta mantém a forma de sempre (`handoff_recorded: false`) e o `next_action` traz a orientação de tentar de novo, com o `request_id`. `crm_get_channel_status` registra o detalhe pela mesma função e responde com o retorno dela. `crm_enroll_followup_flow` repassa a frase da inscrição (`lib/followup/enroll.ts`), que registra o detalhe na linha `[followup/enroll] a inscrição não concluiu`. O contrato está preso em `tests/unit/mcp-falha-da-ferramenta-diz-o-que-fazer.test.ts`, que varre `lib/mcp/tools` e a inscrição, e em `tests/unit/mcp-falha-interna-pela-rota.test.ts`.
 - **`ApiError` de status 500 ou maior na execução da ferramenta** (`mensagemDaExcecao`, em `lib/mcp/falha-interna.ts`): quando a exceção capturada no tratador de `tools/call` é um `ApiError` com `status` de 500 para cima e não é `FalhaExplicada`, o servidor chama `falhaInterna` com o nome da ferramenta em `onde`, e a mensagem do erro vai ao log (até 500 caracteres), na linha `[mcp] a ferramenta não concluiu`, com o `request_id`. O texto da resposta é o mesmo que a auditoria grava. Mensagem em forma de nome volta como está: o `ApiError` criado sem mensagem tem o próprio código como mensagem, e um código como `internal_error` sai como está. Para as outras mensagens, a resposta é uma das duas frases de `mensagemDaExcecao`, e nenhuma das duas diz de quem é a causa: em ferramenta de leitura (`category: "read"`), que não foi possível concluir agora e que é para tentar de novo em instantes e, se repetir, informar o `request_id` a quem administra a instalação; nas outras categorias, que não foi possível concluir, que dali não dá para saber se algo foi gravado, que é para conferir antes de repetir e, se repetir, informar o `request_id`. `FalhaExplicada` (`lib/api/types.ts`) é a subclasse de `ApiError` para a mensagem de status 500 ou maior escrita para quem chamou, a que diz em que estado a operação ficou ou o que fazer em seguida: sai com a própria mensagem, e o servidor não chama `falhaInterna` para ela. Para ler onde ela é usada: `git grep -n "new FalhaExplicada(" -- lib app`. Em `crm_get_channel_status`, a leitura dos canais que falha lança `FalhaExplicada` com o retorno de `falhaInterna` como mensagem. `ApiError` abaixo de 500 e os outros `Error` saem com a própria mensagem, como no item da exceção. No turno do assistente, `lib/ai/runtime/tools.ts` chama a mesma função para o `Error` capturado na execução da ferramenta: a mensagem que ela devolve vai para a auditoria e, nos ramos que respondem ao modelo com a mensagem da exceção, é o `error` que o modelo recebe. O contrato está preso em `tests/unit/mcp-falha-5xx-do-handler-vira-orientacao.test.ts` e em `tests/unit/mcp-falha-5xx-pela-ponte-e-frase-do-handler.test.ts`. A varredura de `tests/unit/mcp-falha-da-ferramenta-diz-o-que-fazer.test.ts` reprova, em `lib/mcp/tools`, o `new ApiError(` com `falhaInterna(` na mensagem, e confere, em `lib` e `app`, que a mensagem de todo `new FalhaExplicada(` é texto escrito ali (string, ou template sem `.message`, com ou sem `t(…)` ou `traduzir(…)` em volta) ou chamada de `falhaInterna`, salvo as linhas declaradas nela com o motivo.
 - **`ApiError` que a ferramenta responde sem lançar**: `crm_book_appointment`, `crm_reschedule_appointment`, `crm_cancel_appointment`, `crm_confirm_appointment`, `crm_set_appointment_outcome`, `crm_update_contact`, `crm_create_contact` e `crm_delete_task` capturam o `ApiError` da operação e respondem com um objeto em que o campo do verbo é `false` (`marcado`, `remarcado`, `cancelado`, `confirmado`, `registrado`, `atualizado`, `criado`, `deleted`), com `motivo` e `mensagem`. Abaixo de 500, `mensagem` é a recusa escrita na própria ferramenta. Com `status` de 500 para cima (nas cinco de agenda, salvo `FalhaExplicada`, adiante neste item), a ferramenta chama `falhaInterna` uma vez, com o próprio nome em `onde`, e a mensagem do erro vai ao log na linha `[mcp] a ferramenta não concluiu`, com o `request_id`; `mensagem` começa pelo texto da ferramenta para o erro e termina com uma frase que traz o `request_id`. O começo é, nas cinco de agenda e em `crm_delete_task`, o texto que a ferramenta dá para o código do erro; em `crm_update_contact`, `não consegui gravar agora; o cadastro ficou como estava.`; em `crm_create_contact`, `não consegui cadastrar agora; o cadastro ficou como estava.`. O fim é, nas cinco de agenda, `Daqui não dá para saber se algo foi gravado. Para investigar, informe o request_id … a quem administra a instalação (o detalhe fica no log do servidor).`; nas outras três, `Se repetir, informe o request_id … a quem administra a instalação (o detalhe fica no log do servidor).`. O agente de voz (`workers/voice-agent/agenda-da-voz.ts`) repassa só as duas primeiras frases de `mensagem`, e por isso, nas de agenda, o texto do código vem primeiro. Só nas cinco de agenda, `FalhaExplicada` sai com a própria mensagem em `mensagem`, e a captura não chama `falhaInterna` para ela. O que não é `ApiError` sobe, e vale o item da exceção. `crm_find_and_book_appointment` marca pelo handler de `crm_book_appointment`: a linha do log sai com `onde: crm_book_appointment`. O contrato está preso em `tests/unit/mcp-ferramenta-que-responde-ao-erro-do-handler.test.ts`.
+
+**Contexto do Protocolo DeskLabs.** De `_meta` o servidor lê só `desklabs.protocol/context`; ausente, a chamada segue como sempre. O contrato (recusas, recibo em `_meta`, `desklabs_get_receipt` e `desklabs_get_manifest`, que ignoram argumento desconhecido) está em [`docs/integracao/protocolo-desklabs.md`](../integracao/protocolo-desklabs.md).
 
 Recusa em formato que a régua não reconhece volta sem a marca. Para ler os formatos que ela reconhece hoje: `grep -n -A11 "OS FORMATOS RECONHECIDOS" lib/mcp/desfecho-da-chamada.ts`. O contrato está preso em `tests/unit/mcp-servidor-recusa-nao-e-sucesso.test.ts`.
 

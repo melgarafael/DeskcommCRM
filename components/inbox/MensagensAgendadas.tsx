@@ -105,6 +105,8 @@ function rotuloDoMotivo(motivo: string | null, t: (texto: string) => string): st
     // provedor…): a causa certa está na mensagem que falhou, na conversa.
     case "envio_recusado":
       return t("o envio foi recusado; veja o motivo na mensagem, dentro da conversa");
+    case "envio_incerto":
+      return t("o canal não confirmou o envio; confira na conversa se a mensagem chegou");
     default:
       return motivo;
   }

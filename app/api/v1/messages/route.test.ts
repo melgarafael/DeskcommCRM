@@ -53,10 +53,12 @@ function bancoFalso() {
   // — e as três tabelas deste teste sempre existem.
   const tabelas: {
     idempotency_keys: Linha[];
+    messages: Linha[];
     user_organizations: Linha[];
     api_tokens: Linha[];
   } = {
     idempotency_keys: [],
+    messages: [],
     user_organizations: [
       { user_id: PESSOA, organization_id: ORG_ID, role: "agent", revoked_at: null },
     ],
@@ -221,6 +223,61 @@ describe("POST /api/v1/messages — idempotência (#1613, item A)", () => {
     expect(res.status).toBe(400);
     expect(mockedSend).not.toHaveBeenCalled();
     expect(banco.tabelas.idempotency_keys).toHaveLength(0);
+  });
+});
+
+describe("POST /api/v1/messages — envio sem confirmação do canal", () => {
+  const ctxDe = (n: number) => mockedSend.mock.calls[n]![1] as { internalMessageId?: string; envioAgendadoIdempotente?: boolean };
+
+  it("a chave decide o id da mensagem: a retentativa depois da queda cai na MESMA linha", async () => {
+    autenticado("token");
+    await POST(pedido({ chave: CHAVE }));
+    // O processo caiu antes do recibo, e a reserva venceu.
+    banco.tabelas.idempotency_keys.length = 0;
+    await POST(pedido({ chave: CHAVE }));
+
+    expect(ctxDe(0).internalMessageId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(ctxDe(1).internalMessageId).toBe(ctxDe(0).internalMessageId);
+    expect(ctxDe(1).envioAgendadoIdempotente).toBe(true);
+  });
+
+  it("sem chave, cada pedido é um envio próprio, mesmo com texto igual", async () => {
+    autenticado("token");
+    await POST(pedido());
+    await POST(pedido());
+    expect(ctxDe(0).internalMessageId).toBeUndefined();
+    expect(ctxDe(1).internalMessageId).toBeUndefined();
+  });
+
+  it("a chave reusada depois de 24 h é operação nova, e não a linha antiga", async () => {
+    autenticado("token");
+    await POST(pedido({ chave: CHAVE }));
+    banco.tabelas.idempotency_keys.length = 0;
+    banco.tabelas.messages.push({
+      id: ctxDe(0).internalMessageId,
+      organization_id: ORG_ID,
+      created_at: new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString(),
+    });
+    await POST(pedido({ chave: CHAVE }));
+    expect(ctxDe(1).internalMessageId).toBeUndefined();
+  });
+
+  it("201 com a dúvida dita: `status: failed`, `error_code: envio_incerto`, `resultado_incerto: true`", async () => {
+    autenticado("token");
+    mockedSend.mockResolvedValue({ id: "m1", status: "failed", error_code: "envio_incerto" } as never);
+    const primeira = await POST(pedido({ chave: CHAVE }));
+    expect(primeira.status).toBe(201);
+    const corpo = (await primeira.json()) as { data: unknown };
+    expect(corpo.data).toMatchObject({ status: "failed", error_code: "envio_incerto", resultado_incerto: true });
+    // O recibo repetido diz a mesma coisa.
+    expect(((await (await POST(pedido({ chave: CHAVE }))).json()) as { data: unknown }).data).toEqual(corpo.data);
+  });
+
+  it("falha comum não ganha o campo", async () => {
+    autenticado("token");
+    mockedSend.mockResolvedValue({ id: "m1", status: "failed", error_code: "envio_recusado" } as never);
+    const corpo = (await (await POST(pedido())).json()) as { data: Record<string, unknown> };
+    expect(corpo.data).not.toHaveProperty("resultado_incerto");
   });
 });
 

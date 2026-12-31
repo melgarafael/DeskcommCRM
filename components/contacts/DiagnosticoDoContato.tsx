@@ -14,6 +14,7 @@ import { ListaDeLinks } from "@/components/contacts/ListaDeLinks";
 import { useUpdateContact } from "@/hooks/contacts/useUpdateContact";
 import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
+import { usePaisDaOrgAtiva } from "@/hooks/auth/AuthProvider";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { apiClient } from "@/lib/api/client";
 import {
@@ -38,6 +39,7 @@ import {
   type LinksDoContato,
   type TipoDeLink,
 } from "@/lib/leads/links-de-contato";
+import { perfilDoPais } from "@/lib/legal/perfil-do-pais";
 import type { Contact } from "@/lib/types/contacts";
 
 interface Props {
@@ -66,7 +68,8 @@ interface Props {
 export function DiagnosticoDoContato({ contato, podeEditar, usuarioId }: Props) {
   const t = useT();
   const localeDaData = useLocaleDeData();
-  const diagnostico = lerDiagnostico(contato.custom_fields);
+  const { registro, rotuloNumero } = perfilDoPais(usePaisDaOrgAtiva()).empresa;
+  const diagnostico = lerDiagnostico(contato.custom_fields, registro);
   const links = linksParaExibir(contato.custom_fields);
   const daIA = escritoPelaIA(diagnostico);
 
@@ -93,7 +96,10 @@ export function DiagnosticoDoContato({ contato, podeEditar, usuarioId }: Props) 
         ) : (
           <dl className="grid grid-cols-1 gap-4 text-sm md:grid-cols-2">
             <Linha rotulo={t("Segmento")} valor={diagnostico.segmento} />
-            <Linha rotulo={t("CNPJ")} valor={textosDoDiagnostico(diagnostico).cnpj} />
+            <Linha
+              rotulo={registro ? rotuloNumero : t("CNPJ")}
+              valor={textosDoDiagnostico(diagnostico, registro).cnpj}
+            />
             <Linha rotulo={t("Diagnóstico")} valor={diagnostico.resumo} largo />
             <Linha rotulo={t("Oferta sugerida")} valor={diagnostico.oferta} largo />
             <Linha rotulo={t("Observações da equipe")} valor={diagnostico.observacoes} largo />
@@ -136,9 +142,10 @@ function Linha({ rotulo, valor, largo }: { rotulo: string; valor?: string; largo
 
 function FormularioDoDiagnostico({ contato, usuarioId }: { contato: Contact; usuarioId: string }) {
   const t = useT();
+  const { registro, rotuloNumero } = perfilDoPais(usePaisDaOrgAtiva()).empresa;
   const atualizar = useUpdateContact(contato.id);
   const [inicial] = useState<TextosDoDiagnostico>(() =>
-    textosDoDiagnostico(lerDiagnostico(contato.custom_fields)),
+    textosDoDiagnostico(lerDiagnostico(contato.custom_fields, registro), registro),
   );
   const [textos, setTextos] = useState<TextosDoDiagnostico>(inicial);
   const [linksIniciais] = useState<LinksDoContato>(() => lerLinks(contato.custom_fields));
@@ -149,7 +156,7 @@ function FormularioDoDiagnostico({ contato, usuarioId }: { contato: Contact; usu
   const [relendo, setRelendo] = useState(false);
   const ocupado = relendo || atualizar.isPending;
   const linksInvalidos = new Set<TipoDeLink>(tiposInvalidos(links));
-  const cnpjRecusado = cnpjInvalido(textos.cnpj);
+  const cnpjRecusado = cnpjInvalido(textos.cnpj, registro);
 
   function definir(campo: CampoDeTexto, valor: string) {
     setTextos((atual) => ({ ...atual, [campo]: valor }));
@@ -159,7 +166,9 @@ function FormularioDoDiagnostico({ contato, usuarioId }: { contato: Contact; usu
     e.preventDefault();
     setTentouSalvar(true);
     if (cnpjRecusado) {
-      toast.error(t("O CNPJ digitado não é válido. Confira e salve de novo."));
+      toast.error(
+        t(registro?.mensagemInvalido(null) ?? "O CNPJ digitado não é válido. Confira e salve de novo."),
+      );
       return;
     }
     if (linksInvalidos.size > 0) {
@@ -185,6 +194,7 @@ function FormularioDoDiagnostico({ contato, usuarioId }: { contato: Contact; usu
           linksIniciais,
           linksEditados: links,
           autor: autoriaDoUsuario(usuarioId),
+          registro,
         }),
       });
       toast.success(t("Diagnóstico salvo."));
@@ -212,7 +222,7 @@ function FormularioDoDiagnostico({ contato, usuarioId }: { contato: Contact; usu
         </div>
         <div className="space-y-1">
           <Label htmlFor="diag-cnpj" className="text-xs">
-            {t("CNPJ")}
+            {registro ? rotuloNumero : t("CNPJ")}
           </Label>
           <Input
             id="diag-cnpj"
@@ -224,7 +234,7 @@ function FormularioDoDiagnostico({ contato, usuarioId }: { contato: Contact; usu
             aria-invalid={(tentouSalvar && cnpjRecusado) || undefined}
           />
           {tentouSalvar && cnpjRecusado && (
-            <p className="text-[11px] text-destructive">{t("CNPJ inválido.")}</p>
+            <p className="text-[11px] text-destructive">{t(registro?.mensagemInvalido(null) ?? "CNPJ inválido.")}</p>
           )}
         </div>
       </div>
