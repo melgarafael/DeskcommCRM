@@ -160,6 +160,10 @@ const TEXTO_DO_MODULO: Record<ModuloOpcional, { nome: string; oQueFaz: string }>
     nome: "Hotelaria (hotéis, resorts e pousadas)",
     oQueFaz: "Reservas de qualquer sistema de hotel chegam por webhook ou API: o hóspede vira contato, a reserva entra no funil e a jornada anda pelas automações.",
   },
+  trabalhadores: {
+    nome: "Trabalhadores de IA",
+    oQueFaz: "Uma equipe de IA que lê as conversas, mostra o que encontrou com provas e prepara melhorias para alguém aprovar.",
+  },
   ouvidoria: {
     nome: "Ouvidoria",
     oQueFaz: "Reclamações, denúncias, elogios e sugestões com protocolo próprio, lidas só por administradores e fora do funil.",
@@ -209,7 +213,7 @@ const TEXTO_DO_MODULO: Record<ModuloOpcional, { nome: string; oQueFaz: string }>
   link_de_pagamento: {
     nome: "Link de pagamento na conversa",
     oQueFaz:
-      "O valor a cobrar é registrado numa conversa pela API, em /api/v1/conversations/[id]/pagamentos (uma integração; ainda não há botão na tela), e a resposta traz um endereço para colar no link de pagamento; quando o cliente paga, o provedor avisa e o negócio vai para ganho.",
+      "Cada empresa conecta a conta em que recebe e a equipe cobra o cliente dentro da conversa, por link e Pix; quando ele paga, o sistema confere no meio de pagamento, marca a cobrança como paga e pode fechar o negócio.",
   },
   canal_bot: {
     nome: "Robô de mensagens (@BotFather)",
@@ -246,7 +250,7 @@ const TEXTO_DO_MODULO: Record<ModuloOpcional, { nome: string; oQueFaz: string }>
   },
   menu_de_atendimento: {
     nome: "Menu de atendimento sem IA",
-    oQueFaz: "A primeira mensagem recebe um menu com opções numeradas e o cliente escolhe por número — fila, pessoa ou arquivo — sem nenhuma resposta gerada por IA.",
+    oQueFaz: "A primeira mensagem recebe um menu com opções numeradas e o cliente escolhe por número — fila, pessoa, agente de IA ou arquivo —, e nenhuma resposta é gerada por IA antes da escolha.",
   },
   loja_integrada: {
     nome: "Loja Integrada",
@@ -504,7 +508,7 @@ const DA_EMPRESA: RecursoOpcional[] = [
     ler: (f) => {
       if (f.settings === null || f.modulos === null) return "nao_lido";
       if (f.politicaAssistente === null) return "nao_lido";
-      return capacidadesLigadas(f.settings, f.modulos, false, false, f.politicaAssistente)
+      return capacidadesLigadas(f.settings, f.modulos, false, false, false, f.politicaAssistente)
         .includes("assistente_do_crm") ? "ligado" : "desligado";
     },
   },
@@ -512,6 +516,7 @@ const DA_EMPRESA: RecursoOpcional[] = [
   // docs/superpowers/plans/2026-12-03-hotelaria.md, `/app/settings/hotelaria`):
   // link para tela que não existe é o defeito que o catálogo proíbe.
   { id: "hotelaria_da_empresa", nome: "Hotelaria da empresa", oQueFaz: "Esta empresa recebe reservas de hotéis, resorts ou pousadas. Desligada, nenhuma tela, gatilho ou ferramenta da IA de hotelaria aparece para ela.", nivel: "organizacao", padrao: "desligado", quemDecide: "admin", href: "/app/settings/hotelaria", modulo: "hotelaria", capacidade: "hotelaria", ler: (f) => f.settings === null || f.modulos === null ? "nao_lido" : capacidadesLigadas(f.settings, f.modulos).includes("hotelaria") ? "ligado" : "desligado" },
+  { id: "trabalhadores_da_empresa", nome: "Trabalhadores de IA da empresa", oQueFaz: "Esta empresa usa a equipe de IA. Desligada, nenhuma tela dela aparece e nenhuma conversa é lida.", nivel: "organizacao", padrao: "desligado", quemDecide: "admin", href: "/app/settings/trabalhadores", modulo: "trabalhadores", capacidade: "trabalhadores", ler: (f) => f.settings === null || f.modulos === null ? "nao_lido" : capacidadesLigadas(f.settings, f.modulos).includes("trabalhadores") ? "ligado" : "desligado" },
   { id: "cadencias_da_empresa", nome: "Cadências de e-mail da empresa", oQueFaz: "Sequências opcionais com inscrição manual e descadastro, usando o e-mail da instalação.", nivel: "organizacao", padrao: "desligado", quemDecide: "admin", href: "/app/settings/cadencias", modulo: "cadencias", capacidade: "cadencias", ler: (f) => f.settings === null || f.modulos === null ? "nao_lido" : capacidadesLigadas(f.settings, f.modulos).includes("cadencias") ? "ligado" : "desligado" },
   {
     // #5178 — o interruptor da EMPRESA nos três módulos de TABELA. Vem logo
@@ -905,6 +910,19 @@ const DA_EMPRESA: RecursoOpcional[] = [
     quemDecide: "admin",
     href: "/app/connections",
     capacidade: "rede_social",
+    ler: () => "nao_verificado",
+  },
+  {
+    // ADR-0009 — como a rede social: o sinal é a conta conectada, que esta lista não lê.
+    id: "recebimento_da_empresa",
+    nome: "Conta para receber dos clientes",
+    oQueFaz: "Com a conta da empresa conectada em Receber pagamentos, a equipe cobra o cliente dentro da conversa.",
+    nivel: "organizacao",
+    padrao: "desligado",
+    quemDecide: "admin",
+    href: "/app/settings/pagamentos",
+    modulo: "link_de_pagamento",
+    capacidade: "recebimento_conectado",
     ler: () => "nao_verificado",
   },
   {

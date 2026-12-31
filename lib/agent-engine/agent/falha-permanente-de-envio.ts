@@ -51,9 +51,25 @@ export const ERRO_DA_FALHA_PERMANENTE = {
     'encerre o turno agora. A equipe foi avisada e vai assumir a conversa.',
 } as const;
 
+/** O mesmo desfecho quando não se sabe se a mensagem saiu: o modelo também não repete. */
+export const ERRO_DO_ENVIO_INCERTO = {
+  code: 'envio_sem_confirmacao',
+  message:
+    'o canal não confirmou esta mensagem e ela pode ter chegado ao cliente — não reenvie nem reescreva ' +
+    'neste turno: encerre o turno agora. A equipe foi avisada e vai conferir a conversa.',
+} as const;
+
+/** O que o modelo lê quando o envio terminou sem poder ser repetido. */
+export const erroDoEnvioEncerrado = (envio: { incerto?: true }) =>
+  envio.incerto ? ERRO_DO_ENVIO_INCERTO : ERRO_DA_FALHA_PERMANENTE;
+
 /** Título FIXO: é parte da chave do dedupe (`kind_ref_e_titulo`) — mudar o texto reabre avisos. */
 export const TITULO_DO_AVISO_DE_FALHA_PERMANENTE =
   'A IA não conseguiu responder: o canal recusou a mensagem';
+
+/** Fixo pela mesma razão do título acima. */
+export const TITULO_DO_AVISO_DE_ENVIO_INCERTO =
+  'Resposta da IA sem confirmação: confira se chegou ao cliente';
 
 /**
  * Avisa a equipe na Central, um aviso ABERTO por conversa (dedupe
@@ -66,7 +82,7 @@ export const TITULO_DO_AVISO_DE_FALHA_PERMANENTE =
  */
 export async function avisarEquipeDaFalhaPermanenteDeEnvio(
   db: Queryable,
-  input: { organizationId: string; conversationId: string; log?: Logger },
+  input: { organizationId: string; conversationId: string; incerto?: boolean; log?: Logger },
 ): Promise<void> {
   try {
     await insertInboxItem(
@@ -75,9 +91,12 @@ export async function avisarEquipeDaFalhaPermanenteDeEnvio(
       {
         kind: 'other',
         severity: 'warn',
-        title: TITULO_DO_AVISO_DE_FALHA_PERMANENTE,
-        body:
-          'O canal recusou a resposta da IA nesta conversa, e o sistema não vai tentar de novo: ' +
+        title: input.incerto ? TITULO_DO_AVISO_DE_ENVIO_INCERTO : TITULO_DO_AVISO_DE_FALHA_PERMANENTE,
+        body: input.incerto
+          ? 'O canal não confirmou a resposta da IA nesta conversa. Ela pode ter chegado ou não, e o ' +
+            'sistema não vai mandar de novo para não repetir a mensagem. Abra a conversa, confira no ' +
+            'WhatsApp e responda o cliente se for preciso.'
+          : 'O canal recusou a resposta da IA nesta conversa, e o sistema não vai tentar de novo: ' +
           'repetir só repetiria a recusa. Abra a conversa para ver o motivo na mensagem que falhou ' +
           'e responda o cliente.',
         refKind: 'conversation',

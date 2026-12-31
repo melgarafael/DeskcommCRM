@@ -49,6 +49,18 @@ describe("capacidadesLigadas — hotelaria (módulo de tabela + chave da empresa
   });
 });
 
+describe("capacidadesLigadas — trabalhadores (módulo de tabela + chave da empresa)", () => {
+  it("só com o módulo instalado e settings.trabalhadores.ativa === true", () => {
+    expect(capacidadesLigadas({ trabalhadores: { ativa: true } }, ["trabalhadores"])).toEqual(["trabalhadores"]);
+    expect(capacidadesLigadas({ trabalhadores: { ativa: true } }, ["hotelaria"])).toEqual([]);
+  });
+  it("nasce desligada: ausente, false, texto e lixo não ligam", () => {
+    for (const s of [{}, null, "x", { trabalhadores: true }, { trabalhadores: { ativa: false } }, { trabalhadores: { ativa: "true" } }]) {
+      expect(capacidadesLigadas(s, ["trabalhadores"]), JSON.stringify(s)).toEqual([]);
+    }
+  });
+});
+
 describe("capacidadesLigadas — apresentação do catálogo", () => {
   it("settings.catalogo.apresentacao === true liga, sem depender de módulo da instalação", () => {
     expect(capacidadesLigadas({ catalogo: { apresentacao: true } }, [])).toEqual(["apresentacao_do_catalogo"]);

@@ -241,5 +241,6 @@ function linhaDoBanco(over: { config?: Record<string, unknown> | null } = {}) {
     agent_created_by: null,
     voz_enabled: true,
     voz_quando: "sempre",
+    voz_max_por_conversa: null,
   };
 }

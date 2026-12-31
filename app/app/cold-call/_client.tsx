@@ -930,13 +930,13 @@ function Sessao({
 
   const ligacao = useLigacao(lead);
 
-  const proximo = () => {
+  const proximo = (destino?: number) => {
     ligacao.limpar();
     setResultado(null);
     setNota("");
     setAbaDoRoteiro("roteiro");
     setRemovendo(false);
-    setPosicao((p) => p + 1);
+    setPosicao((p) => destino ?? p + 1);
   };
 
   const salvar = useMutation({
@@ -981,15 +981,31 @@ function Sessao({
   }, [leads]);
 
   if (!lead) {
+    const disponiveis = new Set(leads.map((l) => l.id));
+    const seguinte = ordem.findIndex((id, indice) => indice > posicao && disponiveis.has(id));
+    const concluida = seguinte === -1;
     return (
-      <div className="flex flex-col items-start gap-3" data-testid="sessao-concluida">
+      <div className="flex flex-col items-start gap-3" data-testid={concluida ? "sessao-concluida" : undefined}>
         <h1>{t("Cold Call")}</h1>
         <section className={cn(CARTAO, "flex w-full max-w-xl flex-col items-start gap-3 p-6")}>
-          <h2 className="text-xl font-bold tracking-tight text-text">{t("Fila concluída")}</h2>
-          <p className="text-sm text-text-muted">
-            {feitas} {t("ligações registradas nesta sessão.")}
-          </p>
-          <Button onClick={aoSair}>{t("Voltar para a fila")}</Button>
+          <h2 className="text-xl font-bold tracking-tight text-text">
+            {concluida ? t("Fila concluída") : t("Este lead saiu da fila")}
+          </h2>
+          {concluida && (
+            <p className="text-sm text-text-muted">
+              {feitas} {t("ligações registradas nesta sessão.")}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            {!concluida && (
+              <Button onClick={() => proximo(seguinte)} disabled={salvar.isPending}>
+                {t("Seguinte")}
+              </Button>
+            )}
+            <Button variant={concluida ? "default" : "outline"} onClick={aoSair}>
+              {t("Voltar para a fila")}
+            </Button>
+          </div>
         </section>
       </div>
     );

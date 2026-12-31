@@ -1,13 +1,14 @@
 /**
  * A TELA DE TOKENS NÃO EMITE OS ESCOPOS RESERVADOS.
  *
- * Três marcas de `api_tokens.scopes` têm emissor próprio, e `POST
+ * Quatro marcas de `api_tokens.scopes` têm emissor próprio, e `POST
  * /api/v1/settings/api-tokens` recusa cada uma com 422, antes do banco:
  *   - `aud:mcp`: a conexão por autorização, emitida pelo banco na troca do
  *     código do OAuth do MCP. É por ela que `lib/mcp/alcance-de-configuracao.ts`
  *     reconhece a conexão;
  *   - `actor:module:…`: o token de módulo conectado;
- *   - `integration:…`: a chave de integração do provisionamento.
+ *   - `integration:…`: a chave de integração do provisionamento;
+ *   - `trabalhador…:`: o acesso de uma execução de trabalhador, emitido pelo servidor.
  */
 import { beforeEach, expect, it, vi } from "vitest";
 
@@ -64,12 +65,15 @@ beforeEach(() => {
 });
 
 const RESERVADO_A_CONEXAO = "O escopo aud:mcp é reservado às conexões por autorização.";
+const RESERVADO_AOS_TRABALHADORES = "O escopo trabalhador é reservado às tarefas dos trabalhadores de IA.";
 
 it.each([
   [[ESCOPO_SO_MCP], RESERVADO_A_CONEXAO],
   [["mcp:read", "mcp:write", "role:admin", ESCOPO_SO_MCP], RESERVADO_A_CONEXAO],
   [["mcp:read", "actor:module:acme/comanda"], "O escopo actor:module é reservado aos módulos conectados."],
   [["mcp:read", "integration:hostgator"], "O escopo integration é reservado às chaves de integração."],
+  [["mcp:read", "trabalhador:agir"], RESERVADO_AOS_TRABALHADORES],
+  [["mcp:read", "trabalhador_run:00000000-0000-4000-8000-00000000000c"], RESERVADO_AOS_TRABALHADORES],
 ])("escopos %j → 422 com a frase do escopo reservado, sem gravar token nem auditar", async (scopes, frase) => {
   const res = await emitir(scopes);
 
@@ -96,4 +100,5 @@ it("os escopos que a tela oferece, com os dois de configuração, são gravados 
 
 it("a frase da recusa tem tradução", () => {
   expect(traduzir(RESERVADO_A_CONEXAO, "es")).toBe("El alcance aud:mcp está reservado a las conexiones por autorización.");
+  expect(traduzir(RESERVADO_AOS_TRABALHADORES, "es")).toBe("El alcance trabalhador está reservado a las tareas de los trabajadores de IA.");
 });

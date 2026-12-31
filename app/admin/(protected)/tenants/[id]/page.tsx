@@ -9,6 +9,11 @@ import {
   type AssinaturaDoCard,
   type PlanoDoCard,
 } from "@/components/admin/tenants/CardDeCobranca";
+import { emailDoAdminDaEmpresa } from "@/lib/cobranca/emails";
+import { enderecoDeEmail } from "@/lib/email/envio-da-organizacao";
+import { emailConfigurado } from "@/lib/email/roteador";
+import { ModelosDaEmpresa } from "@/components/admin/cobranca/ModelosDeIa";
+import { catalogoDaInstalacao, modelosExtras, modelosLiberados } from "@/lib/ai/modelos-do-plano/regra";
 import { provedorDaInstalacao } from "@/lib/cobranca/configuracao";
 import { exigeDocumento, sugestaoDoCadastro } from "@/lib/cobranca/documento";
 import { lerSituacaoDoDono } from "@/lib/cobranca/situacao-do-dono";
@@ -55,7 +60,8 @@ export default async function TenantDetailPage({ params }: TenantDetailPageProps
         />
       )}
       {iaDoMolde && <CartaoDaIaDoMolde ia={iaDoMolde} />}
-      {cobranca && <CardDeCobranca orgId={id} {...cobranca} />}
+      {cobranca && <CardDeCobranca orgId={id} {...cobranca.card} />}
+      {cobranca?.modelos && <ModelosDaEmpresa orgId={id} {...cobranca.modelos} />}
     </div>
   );
 }
@@ -165,7 +171,7 @@ async function lerCobrancaDoTenant(orgId: string) {
   if (!z.string().uuid().safeParse(orgId).success) return null;
   const admin = createAdminClient();
   if (!(await moduloLigado(admin, "cobranca"))) return null;
-  const [planos, assinatura, org, daInstalacao] = await Promise.all([
+  const [planos, assinatura, org, daInstalacao, incluidos, podeEnviarPorEmail] = await Promise.all([
     admin.from("cobranca_planos").select("id, nome, arquivado_em").order("nome"),
     admin
       .from("cobranca_assinaturas")
@@ -180,6 +186,11 @@ async function lerCobrancaDoTenant(orgId: string) {
       .eq("id", orgId)
       .maybeSingle(),
     provedorDaInstalacao(),
+    modelosLiberados(),
+    // Só decide se o botão aparece: leitura que falha esconde o botão, nunca a página.
+    Promise.all([emailConfigurado(), emailDoAdminDaEmpresa(admin, orgId)])
+      .then(([configurado, email]) => configurado && enderecoDeEmail(email) !== null)
+      .catch(() => false),
   ]);
   if (planos.error || assinatura.error || org.error) {
     throw new Error(
@@ -191,16 +202,22 @@ async function lerCobrancaDoTenant(orgId: string) {
   const { provedor_cliente_id: clienteNoProvedor, ...semIdDoProvedor } = assinatura.data ?? {
     provedor_cliente_id: null,
   };
-  return {
+  const card = {
     planos: (planos.data ?? []) as PlanoDoCard[],
     assinatura: (assinatura.data ? semIdDoProvedor : null) as AssinaturaDoCard | null,
     pedeDocumento: exigeDocumento(
       (assinatura.data?.provedor ?? daInstalacao) as ProvedorDeCobranca | null,
       clienteNoProvedor !== null,
     ),
+    podeEnviarPorEmail,
     documentoDoCadastro: sugestaoDoCadastro(org.data?.cnpj ?? null),
     suspensaPorCobranca:
       org.data?.status === "suspended" && org.data?.suspended_kind === "cobranca",
     rotuloAntigo: typeof rotulo === "string" && rotulo !== "" ? rotulo : null,
   };
+  // Só há o que liberar a mais para quem assina, e com a lista dos planos preenchida.
+  const modelos = assinatura.data && incluidos.length > 0
+    ? { modelos: await catalogoDaInstalacao(admin), incluidos, atuais: modelosExtras(org.data?.settings) }
+    : null;
+  return { card, modelos };
 }

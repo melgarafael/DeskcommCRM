@@ -96,6 +96,7 @@ function bancoComExiste(
           mocks.atualizacoes.push(payload);
           const b: Record<string, unknown> = {
             eq: () => b,
+            gt: () => b,
             select: () => encadeia(async () => ({ data: null, error: null })),
           };
           return b;

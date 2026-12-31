@@ -1,6 +1,7 @@
 # Runbook — ativar a doutrina de packaging (uma vez só)
 
-> **CONCLUÍDO em 2026-08-14. Este runbook é histórico** — guardado porque descreve o
+> **Os passos 1 a 5 foram CONCLUÍDOS em 2026-08-14 e são históricos** — a exceção é o
+> [passo 6](#6-tornar-pública-a-imagem-dos-trabalhadores-de-ia), da quinta imagem. O resto fica guardado porque descreve o
 > procedimento e as armadilhas de cada passo, não porque haja algo a fazer.
 >
 > | Passo | Estado | Prova |
@@ -159,6 +160,30 @@ O que este ensaio prova e nenhum teste do CI prova: que uma VPS **saiu do estado
 estado B**. O CI prova que os scripts fazem o que dizem — não que a máquina de alguém mudou.
 É o caso U6 de [`../testing/user-journey-map.md`](../testing/user-journey-map.md), declarado
 como não coberto de propósito.
+
+---
+
+## 6. Tornar pública a imagem dos trabalhadores de IA
+
+`deskcomm-trabalhadores` é opcional e tem trabalhos próprios no `publish-image.yml`. O primeiro
+push na `main` com eles cria o pacote, e ele nasce **privado**, como todos. Privado, o CRM instala
+e atualiza normalmente, mas `trabalhadores.sh ligar` e `contribuidor.sh ligar` são recusados em todo
+servidor. É ato de uma pessoa que administra o pacote, uma vez só, de preferência **antes** da
+primeira tag que o leva:
+
+> github.com/users/melgarafael/packages/container/deskcomm-trabalhadores/settings → Danger Zone →
+> Change visibility → **Public**
+
+**Verificação** (com a sonda do começo deste documento):
+
+```bash
+ghcr_status deskcomm-trabalhadores latest    # esperado: 200
+docker buildx imagetools inspect ghcr.io/melgarafael/deskcomm-trabalhadores:latest   # só linux/amd64
+```
+
+Se a tag saiu antes disso, o trabalho `trabalhadores-baixam-sem-login` dela está vermelho: torne o
+pacote público e rode só ele de novo (`Re-run failed jobs`). Nada é reconstruído, e as outras
+quatro imagens não dependem dele.
 
 ---
 

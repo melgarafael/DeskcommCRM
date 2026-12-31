@@ -739,6 +739,52 @@ export const TEMPLATES: readonly Template[] = [
       },
     },
   },
+  {
+    id: "menta",
+    nome: "Menta",
+    categoria: "Fresco e próximo",
+    descricao:
+      "Menu verde-noite com o item ativo em menta, papel claro e cantos bem redondos, com a letra Poppins. Leve e simpático, com ar de aplicativo de conversa.",
+    fonteTexto: "poppins",
+    fonteTitulo: "poppins",
+    forma: {
+      raios: ["8px", "12px", "18px", "24px"],
+      menuRecuoY: "0px", menuRecuoX: "0px", menuRaio: "0px", menuRaioItem: "999px", menuDesfoque: "0px",
+      indicadorLargura: "0px", conteudoRespiro: "0px", conteudoRaio: "26px",
+      tituloPeso: "600", tituloEspaco: "-0.03em",
+    },
+    cores: {
+      // O topo é opaco: translúcido, deixaria ver a casca escura na quina redonda do painel.
+      claro: {
+        fundo: "#f3f6f2", superficie: "#ffffff", elevada: "#e8eee6",
+        texto: "#102318", textoSuave: "#4f5b52", textoSutil: "#6c7a70", borda: "#dbe4da", bordaForte: "#c2d0c2",
+        acento: "#157f3c",
+        casca: `radial-gradient(420px 380px at 0% 0%, ${tinta(sec("#2f9e5a"), 42)}, transparent 70%), radial-gradient(420px 420px at 0% 100%, ${tinta(sec("#2f9e5a"), 20)}, transparent 70%), #0b231a`,
+        cascaSutil: "#0b231a",
+        conteudo: "#f3f6f2", conteudoSombra: "none", topo: "#f3f6f2",
+        sombras: sombras("16 35 24", 1.1),
+        menu: {
+          fundo: "transparent", fundoSolido: "#0b231a", texto: "#e3f2e6", textoSuave: "#93b8a0", borda: "transparent",
+          ativoFundo: "#a9f5b8", ativoFundoSolido: "#a9f5b8", ativoTexto: "#0b231a",
+          brilho: "0 10px 24px -12px rgb(169 245 184 / 0.7)", indicador: "transparent",
+        },
+      },
+      escuro: {
+        fundo: "#0b1611", superficie: "#13241b", elevada: "#1a3025",
+        texto: "#eaf3ec", textoSuave: "#a9bbae", textoSutil: "#80958a", borda: "#223a2d", bordaForte: "#30503f",
+        acento: "#57c97a",
+        casca: `radial-gradient(420px 380px at 0% 0%, ${tinta(sec("#2f9e5a"), 30)}, transparent 70%), #06100b`,
+        cascaSutil: "#06100b",
+        conteudo: "#0b1611", conteudoSombra: "none", topo: "#0b1611",
+        sombras: sombras("0 0 0", 4),
+        menu: {
+          fundo: "transparent", fundoSolido: "#081a12", texto: "#dcefe1", textoSuave: "#8aad97", borda: "transparent",
+          ativoFundo: "#a9f5b8", ativoFundoSolido: "#a9f5b8", ativoTexto: "#0b231a",
+          brilho: "0 10px 28px -12px rgb(169 245 184 / 0.55)", indicador: "transparent",
+        },
+      },
+    },
+  },
 ];
 
 const POR_ID: ReadonlyMap<string, Template> = new Map(TEMPLATES.map((t) => [t.id, t]));

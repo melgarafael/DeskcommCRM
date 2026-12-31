@@ -19,7 +19,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { verificarArquivo, type ContextoDaVerificacao } from "./assinatura";
-import type { ChaveDeRecados } from "./chaves";
+import { CHAVES_EMBUTIDAS, type ChaveDeRecados } from "./chaves";
 import { recadosVisiveis } from "./exibicao";
 
 const PASTA = path.join(process.cwd(), "lib/recados/__fixtures__");
@@ -35,11 +35,11 @@ if (!linha) throw new Error("chave-publica-de-teste.txt não tem a linha { id, p
 const CHAVE: ChaveDeRecados = { id: linha[1]!, papel: linha[2] as ChaveDeRecados["papel"], spki: linha[3]! };
 
 const AGORA = Date.parse("2026-12-23T12:00:00Z");
-const ctx = (chaves: readonly ChaveDeRecados[]): ContextoDaVerificacao => ({
+const ctx = (chaves: readonly ChaveDeRecados[], agora = AGORA): ContextoDaVerificacao => ({
   chaves,
   revogadas: new Set(),
   pisos: new Map(),
-  agora: AGORA,
+  agora,
 });
 
 /** Troca UM caractere, mantendo o tamanho e o alfabeto (letra por outra letra). */
@@ -98,5 +98,30 @@ describe("o arquivo do assinador real", () => {
     bytes[bytes.length - 1] = bytes[bytes.length - 1]! ^ 0x01;
     const outra: ChaveDeRecados = { ...CHAVE, spki: bytes.toString("base64") };
     expect(verificarArquivo(ASSINADO, ctx([outra]))).toEqual({ situacao: "recusado" });
+  });
+});
+
+/**
+ * O primeiro arquivo que o mantenedor publicou (2026-12-29), copiado byte a byte
+ * de `melgarafael/recados`. O teste da impressão digital (`quem-ve.test.ts`)
+ * prova que a chave embutida não mudou; este prova que ela é a chave que ASSINA:
+ * trocar `CHAVES_EMBUTIDAS` por um par que o mantenedor não tem reprova aqui.
+ */
+describe("o primeiro arquivo publicado, contra as chaves embutidas", () => {
+  const PUBLICADO = JSON.parse(readFileSync(path.join(PASTA, "primeiro-publicado.json"), "utf8")) as typeof ASSINADO;
+  const NO_DIA_SEGUINTE = Date.parse("2026-12-30T12:00:00Z");
+
+  it("as chaves do produto aceitam: assinado pela R1, um aviso, nada descartado", () => {
+    expect(PUBLICADO.assinaturas.map((a) => a.chave)).toEqual(["R1"]);
+    const r = verificarArquivo(PUBLICADO, ctx(CHAVES_EMBUTIDAS, NO_DIA_SEGUINTE));
+    if (r.situacao !== "aceito") throw new Error(`esperava aceito, veio ${r.situacao}`);
+    expect(r.arquivo.recados.map((x) => [x.id, x.tipo])).toEqual([["canal-de-recados-no-ar", "aviso"]]);
+    expect(r.arquivo.descartados).toBe(0);
+  });
+
+  it("só com a chave de reserva → não é aceito: quem assina o dia a dia é a de uso", () => {
+    const soReserva = CHAVES_EMBUTIDAS.filter((c) => c.papel === "reserva");
+    expect(soReserva).toHaveLength(1);
+    expect(verificarArquivo(PUBLICADO, ctx(soReserva, NO_DIA_SEGUINTE)).situacao).not.toBe("aceito");
   });
 });

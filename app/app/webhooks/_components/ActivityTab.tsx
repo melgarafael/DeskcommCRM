@@ -101,6 +101,7 @@ const MOTIVO_DA_PARADA: Record<string, string> = {
     "Não foi possível ler a conta de e-mail da empresa. Confira a conexão em Configurações › Marca e tente de novo.",
   no_contact: "Esse lead entrou sem contato vinculado, então não havia para quem escrever.",
   contact_blocked: "O contato pediu para não receber mensagens (opt-out).",
+  cobranca_sem_conferencia: "Esta cobrança só é confirmada à mão, então o fluxo não começou: ele poderia insistir com quem já pagou.",
   no_phone: "O contato não tem telefone cadastrado.",
   /* #3813 — a escolha "não enviar" quando o contato tem horário marcado. O pulo
      é decisão de quem montou a regra/fluxo, não falha: a frase diz o motivo para
@@ -255,6 +256,8 @@ const MOTIVO_DA_PARADA: Record<string, string> = {
   commercial_requires_human_sem_passagem:
     "Esta empresa deixou valores e negociação só com a equipe, e a mensagem escrita pela IA falava disso: ela não foi enviada. A conversa não foi passada para a equipe nesta execução — abra a conversa e confira quem vai responder ao cliente.",
   missing_url: "Esta ação de webhook não tem endereço configurado. Abra a automação e preencha.",
+  segredo_ilegivel:
+    "O segredo de assinatura deste webhook não pôde ser aberto, e nada foi enviado: o aviso não sai sem assinatura. Use Reenviar. Se falhar de novo, abra a automação, grave o segredo outra vez e reenvie.",
   unknown_action:
     "A regra usa um tipo de ação que esta instalação não tem (pode ter saído em uma atualização). Abra a automação e escolha outra ação.",
   /* #2974 — o motor verifica os dois limites na entrada. A resposta privada
@@ -625,7 +628,7 @@ function ActionLine({ action, run }: { action: AutomationRuleRunActionResult; ru
               </p>
             ) : null}
           </div>
-          {action.type === "call_webhook" ? (
+          {action.type === "call_webhook" || action.detail?.acao_alvo === "call_webhook" ? (
             <Button
               type="button"
               variant="secondary"

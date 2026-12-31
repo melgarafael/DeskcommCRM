@@ -4,7 +4,8 @@ import type { HandlerCtx } from "@/lib/api/handlers/types";
 import { ApiError } from "@/lib/api/types";
 import { currentExecutionAgentOperation, currentExecutionBoundary, currentExecutionJob } from "@/lib/atendimento/fronteira-server";
 import { claimOfJob } from "@/lib/agent-engine/queue/claim";
-import { googleRpc } from "../google/sync-store";
+import { ReservaPerdida } from "@/lib/api/idempotency";
+import { efeitoComRecibo } from "../efeito-com-recibo";
 import { MOTIVOS_DO_SERVICO } from "./consulta";
 import { traduzErroResponsaveis } from "@/lib/agenda/responsaveis";
 import { logger } from "@/lib/logger";
@@ -54,10 +55,23 @@ export function reciboDoServico(raw: unknown) {
     ...(human === "confirmed" ? { human_confirmed_at: privateRow.service_confirmed_at } : {}) };
 }
 
+/**
+ * Só é recusa o que a regra de negócio ou o dado produzem: os códigos que as funções da
+ * agenda levantam, valor inválido (22) e restrição da tabela (23). Conexão, prazo, trava,
+ * deadlock e PostgREST fora do ar são falha: repetir pode dar certo, ou a função pode até
+ * ter gravado. Falha não sai como 4xx, porque a chave de idempotência guardaria a recusa.
+ */
+export const falhaDoBanco = (code: string | undefined): boolean => !/^(2[23][0-9A-Z]{3}|40001|42501|P000[12]|PT4\d\d)$/.test(code ?? "");
+/** O que a pessoa lê na falha; o texto do banco vai só para o log. */
+export const FALHA_AO_GRAVAR = "Não foi possível gravar na agenda agora. Confira o compromisso antes de tentar de novo.";
+
 export async function rpcDoServico(db: SupabaseClient, ctx: HandlerCtx, name: string, args: Record<string, unknown>, includeActor = true): Promise<unknown> {
   try {
-    return await googleRpc(db, name, { p_org: ctx.organization_id, ...(includeActor ? { p_actor: { ...ctx.actor, ...(ctx.sourceJobId ? { native_job: ctx.sourceJobId } : {}) } } : {}), ...args });
+    const { data, error } = await efeitoComRecibo(db, ctx, name, { ...(includeActor ? { p_actor: { ...ctx.actor, ...(ctx.sourceJobId ? { native_job: ctx.sourceJobId } : {}) } } : {}), ...args }, 201);
+    if (error) throw error;
+    return data;
   } catch (error) {
+    if (error instanceof ApiError || error instanceof ReservaPerdida) throw error;
     const e = error as { message?: string; code?: string; details?: string | null };
     const nomeado = traduzErroResponsaveis(e, ctx.requestId);
     if (nomeado) throw nomeado;
@@ -73,6 +87,7 @@ export async function rpcDoServico(db: SupabaseClient, ctx: HandlerCtx, name: st
     // é o que a pessoa consegue relatar. Texto de SQL não vai para a tela —
     // nome de constraint e de tabela não é linguagem de quem marca horário —,
     // então o que não é um código vira o SQLSTATE.
+    if (falhaDoBanco(e.code)) throw new ApiError(500, "internal_error", undefined, ctx.requestId, FALHA_AO_GRAVAR);
     const tecnico = /^[a-z0-9_]{3,64}$/.test(reason) ? reason : (e.code ?? "desconhecido");
     throw new ApiError(e.code === "42501" ? 403 : e.code === "P0002" ? 404 : e.code === "PT409" || e.code === "40001" ? 409 : 422,
       e.code === "42501" ? "forbidden" : e.code === "P0002" ? "not_found" : "validation_failed", undefined, ctx.requestId,

@@ -49,6 +49,7 @@ import { crmSendMaterial, crmSendWhatsappMessage } from "./messages";
 // e devolve o `storage_path` que o envio acima aceita.
 import { crmUploadConversationMedia } from "./midia";
 import { crmPublishWhatsappStatus } from "./status";
+import { crmSolicitarPagamento } from "./pagamentos";
 import { crmStartConversationAndSend } from "./start-conversation";
 import {
   crmAssignConversation,
@@ -66,6 +67,7 @@ import {
 } from "./escalacao";
 import { crmRequestHumanHandoff } from "./handoff";
 import { crmAddLeadNote } from "./lead-note";
+import { crmUpdatePipelineLostReasons } from "./motivos-de-perda";
 import {
   crmSearchKnowledge,
   crmListKnowledgeSources,
@@ -188,6 +190,7 @@ export const allTools: ReadonlyArray<McpToolDefinition> = [
   crmSaveOrgMemory,
   crmListContactOrders,
   crmSearchProducts,
+  crmSolicitarPagamento,
   crmGetHonorariosContrato,
   crmListHonorariosParcelas,
   crmPrepararProposta,
@@ -261,6 +264,7 @@ export const allTools: ReadonlyArray<McpToolDefinition> = [
   crmCreateStage,
   crmUpdateStage,
   crmArchiveStage,
+  crmUpdatePipelineLostReasons,
   crmCreateWebhookSource,
   crmSetWebhookSourceActive,
   crmSetAutomationRuleActive,

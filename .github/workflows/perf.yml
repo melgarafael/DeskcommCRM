@@ -35,7 +35,18 @@ jobs:
         timeout-minutes: 5
 
       - name: Build
-        run: pnpm build
+        # O build não reprova sozinho quando uma página passa a rastrear o
+        # projeto inteiro: o Turbopack só avisa, e o check fica verde. Foi assim
+        # que o #7518 levaria lib/, app/, supabase/ e o kit para dentro da imagem
+        # do app (um readFileSync com caminho dinâmico importado pela página).
+        # A main tinha zero ocorrências quando esta guarda entrou.
+        run: |
+          set -o pipefail
+          pnpm build 2>&1 | tee "$RUNNER_TEMP/build.log"
+          if grep -q "Dynamic filesystem access causes tracing of the whole project" "$RUNNER_TEMP/build.log"; then
+            echo "::error::Uma página passou a rastrear o projeto inteiro (acesso dinâmico ao sistema de arquivos). Veja o aviso do Turbopack acima, que aponta o arquivo e a linha."
+            exit 1
+          fi
         env:
           NEXT_TELEMETRY_DISABLED: "1"
           # "off", não vazio: vazio seleciona o Sentry DA COMUNIDADE

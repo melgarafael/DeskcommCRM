@@ -3615,6 +3615,7 @@
   "Contatos juntados. {n} registro(s) continuaram no cadastro antigo — veja a auditoria.": "联系人已合并。{n} 条记录仍保留在旧档案中——请查看审计。",
   "Seleção inválida: escolha um contato principal e ao menos um a ser absorvido.": "选择无效：请选择一个主联系人，并至少选择一个要合并吸收的联系人。",
   "O mesmo contato aparece duas vezes na seleção.": "同一联系人在选择中出现了两次。",
+  "Não dá para juntar a ficha de um grupo do WhatsApp com a de uma pessoa: as conversas dos dois ficariam misturadas, e juntar não tem desfazer.": "无法将 WhatsApp 群组的资料与个人的资料合并：两者的对话会混在一起，而且合并无法撤销。",
   "Organização ativa não resolvida.": "当前组织未解析。",
   "Mostrando os duplicados entre os contatos mais antigos. Junte estes e reabra para ver os próximos.": "正在显示最早联系人中的重复项。合并这些并重新打开以查看下一批。",
   "Novo contato": "新建联系人",
@@ -6294,5 +6295,13 @@
   "Canais pausados: {nomes}.": "已暂停的渠道：{nomes}。",
   "Há conversas que não aparecem no Inbox por causa da pausa. Nada foi apagado: elas voltam quando o canal for retomado.": "由于渠道暂停，部分会话未显示在会话收件箱中。没有任何内容被删除：恢复渠道后它们会重新出现。",
   "Retomar em Conexões": "在“连接”中恢复",
-  "Peça a quem administra para retomar o canal em Conexões.": "请管理员在“连接”中恢复该渠道。"
+  "Peça a quem administra para retomar o canal em Conexões.": "请管理员在“连接”中恢复该渠道。",
+  "O segredo de assinatura deste webhook não pôde ser aberto, e nada foi enviado: o aviso não sai sem assinatura. Use Reenviar. Se falhar de novo, abra a automação, grave o segredo outra vez e reenvie.": "无法打开此 webhook 的签名密钥，未发送任何内容：通知不会在没有签名的情况下发出。请使用重新发送。如果再次失败，请打开自动化，重新保存密钥，然后重新发送。",
+  "Com o padrão, 50, o sistema só avisa na Central quando um atendimento passa do valor. Com outro número, a IA para ao chegar nele.": "使用默认值 50 时，某次接待超过该金额，系统只在通知中心发出提醒。使用其他数字时，AI 达到该值就会停止。",
+  "Um atendimento deste agente passou de 50 centavos de dólar": "此代理的一次接待超过了 50 美分",
+  "Nada foi interrompido: o agente está com o custo máximo por atendimento no padrão, e o padrão só avisa. Para a IA parar ao chegar a um valor, escolha outro número em Freios de segurança, na tela do agente, e publique.": "没有任何内容被中断：该代理的每次接待最高成本为默认值，而默认值只作提醒。如需 AI 在达到某个金额时停止，请在代理页面的安全限制中选择其他数字并发布。",
+  "Esta proposta venceu pelo prazo de validade. Envie uma nova proposta para registrar o aceite.": "此提案已超过有效期。请发送新的提案以记录接受。",
+  "A IA parou porque este atendimento chegou ao custo máximo definido no agente. Ajuste o limite em Freios de segurança, na tela do agente.": "AI 已停止，因为本次接待达到了代理中设置的最高成本。请在代理页面的安全限制中调整。",
+  "A IA parou no custo máximo depois de responder": "AI 在回复后达到最高成本并停止",
+  "O cliente recebeu a resposta, mas o atendimento chegou ao custo máximo definido no agente e a IA parou ali. A conversa continua com ela. Se isso se repetir, ajuste o limite em Freios de segurança, na tela do agente.": "客户已收到回复，但本次接待达到了代理中设置的最高成本，AI 就此停止。会话仍由 AI 处理。如果反复出现，请在代理页面的安全限制中调整。"
 }

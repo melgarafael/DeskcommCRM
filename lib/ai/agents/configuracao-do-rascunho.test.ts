@@ -35,6 +35,7 @@ const BASE = {
   followup: null,
   voz_enabled: false,
   voz_quando: "espelhar",
+  voz_max_por_conversa: null,
 } as unknown as LinhaDaVersao;
 
 describe("aplicarConfiguracoes", () => {

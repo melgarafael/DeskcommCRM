@@ -34,6 +34,7 @@
 import { TEXTOS_CADENCIAS } from "./cadencias";
 import { TEXTOS_CADENCIAS_ORIGINAIS } from "./cadencias-originais";
 import { TEXTOS_HOTELARIA } from "./hotelaria";
+import { TEXTOS_TRABALHADORES } from "./trabalhadores";
 import { entradaDoCatalogo } from "./catalogos";
 import type { Idioma } from "./idiomas";
 import { TEXTOS_AGENDA_CONFIGURACAO } from "./agenda-configuracao";
@@ -43,7 +44,9 @@ import { TEXTOS_APARENCIA } from "./aparencia";
 import { TEXTOS_ATALHOS_EXTERNOS } from "./atalhos-externos";
 import { TEXTOS_FERRAMENTAS_EXTERNAS } from "./ferramentas-externas";
 import { TEXTOS_PROSPECCAO_ARQUIVO_DA_ABORDAGEM } from "./prospeccao-arquivo-da-abordagem";
+import { TEXTOS_GUIA_DE_INICIO } from "./guia-de-inicio";
 import { TEXTOS_CONTRATACAO } from "./contratacao";
+import { TEXTOS_MODELOS_DO_PLANO } from "./modelos-do-plano";
 import { TEXTOS_INDICACAO } from "./indicacao";
 import { TEXTOS_MCP_AGENTES } from "./mcp-agentes";
 import { TEXTOS_MCP_OAUTH } from "./mcp-oauth";
@@ -54,9 +57,11 @@ import { TEXTOS_JANELA_DO_CHAT } from "./janela-do-chat";
 import { TEXTOS_BUSCA_DE_FERRAMENTAS } from "./busca-de-ferramentas";
 import { TEXTOS_MIDIA_DO_PASSO_DO_FOLLOWUP } from "./midia-do-passo-do-followup";
 import { TEXTOS_VETOS_DA_PREVIA } from "./vetos-da-previa";
+import { TEXTOS_PLANOS_DO_OPERADOR } from "./planos-do-operador";
 import { TEXTOS_ASSISTENTES_CANVAS } from "./assistentes-canvas";
 import { TEXTOS_PAREAMENTO_DE_VOZ } from "./pareamento-de-voz";
 import { TEXTOS_RECADOS } from "./recados";
+import { TEXTOS_PAGAMENTOS } from "./pagamentos";
 
 /** `pt-BR` não aparece: é a chave. Só o que DIFERE precisa de linha. */
 type Traducoes = Record<string, Partial<Record<Exclude<Idioma, "pt-BR">, string>>>;
@@ -216,6 +221,7 @@ export const DICIONARIO: Traducoes = {
   "Conexão pelo Facebook salva.": { es: "Conexión por Facebook guardada." },
   "Conexão pelo Facebook (Embedded Signup)": { es: "Conexión por Facebook (Embedded Signup)" },
   "Para quem tem o app aprovado como Tech Provider. Com estes dois campos e a chave secreta acima, aparece em Conexões › API Oficial o botão “Conectar com o Facebook”: a empresa escolhe o número numa janela da Meta, sem copiar token nenhum.": { es: "Para quien tiene la app aprobada como Tech Provider. Con estos dos campos y la clave secreta de arriba, aparece en Conexiones › API Oficial el botón “Conectar con Facebook”: la empresa elige el número en una ventana de Meta, sin copiar ningún token." },
+  "O que é um Tech Provider": { es: "Qué es un Tech Provider" },
   "App ID (ID do aplicativo)": { es: "App ID (ID de la aplicación)" },
   "No painel da Meta, em Configurações do app › Básico, no topo da página.": { es: "En el panel de Meta, en Configuración de la app › Básica, en la parte superior de la página." },
   "Configuration ID (ID da configuração)": { es: "Configuration ID (ID de la configuración)" },
@@ -236,6 +242,8 @@ export const DICIONARIO: Traducoes = {
   "A conexão pelo Facebook não está configurada nesta instalação. Quem administra cadastra o App ID, o Configuration ID e a chave secreta em Admin › API Oficial (Meta).": { es: "La conexión por Facebook no está configurada en esta instalación. Quien administra registra el App ID, el Configuration ID y la clave secreta en Admin › API Oficial (Meta)." },
   "A Meta não aceitou a conexão:": { es: "Meta no aceptó la conexión:" },
   ...TEXTOS_CONTRATACAO,
+  ...TEXTOS_GUIA_DE_INICIO,
+  ...TEXTOS_MODELOS_DO_PLANO,
   ...TEXTOS_INDICACAO,
   ...TEXTOS_MCP_AGENTES,
   ...TEXTOS_MCP_OAUTH,
@@ -252,10 +260,13 @@ export const DICIONARIO: Traducoes = {
   ...TEXTOS_PAREAMENTO_DE_VOZ,
   // O canal de recados: faixa do topo, ícone, gaveta e Configurações › Recados.
   ...TEXTOS_RECADOS,
+  ...TEXTOS_PAGAMENTOS,
   ...TEXTOS_ASSISTENTES_CANVAS,
+  ...TEXTOS_PLANOS_DO_OPERADOR,
   ...TEXTOS_CADENCIAS_ORIGINAIS,
   ...TEXTOS_CADENCIAS,
   ...TEXTOS_HOTELARIA,
+  ...TEXTOS_TRABALHADORES,
   // Operação do dia e relatório diário (lib/operacao, app/app/operacao).
   "não registrado": { es: "no registrado" },
   "outros": { es: "otros" },
@@ -556,6 +567,7 @@ export const DICIONARIO: Traducoes = {
   "Escreva o roteiro antes de salvar.": { es: "Escribe el guion antes de guardar." },
   "Este lead não está no funil de cold call.": { es: "Este lead no está en el embudo de cold call." },
   "Este lead não tem telefone.": { es: "Este lead no tiene teléfono." },
+  "Este lead saiu da fila": { es: "Este lead salió de la cola", en: "This lead left the queue" },
   "Falta a etapa no funil:": { es: "Falta la etapa en el embudo:" },
   "Fila concluída": { es: "Cola terminada" },
   "Fila de ligações": { es: "Cola de llamadas" },
@@ -1170,6 +1182,8 @@ export const DICIONARIO: Traducoes = {
   "Nenhuma pessoa ainda.": {"es": "Ninguna persona todavía."},
   "Nenhuma pessoa vinculada.": {"es": "Ninguna persona vinculada."},
   // Vínculos pessoa ↔ empresa e contato ↔ pessoa pela tela (issue #3198).
+  "Não foi possível carregar a ficha da pessoa.": { es: "No se pudo cargar la ficha de la persona.", en: "Could not load the person’s record." },
+  "Pessoa não encontrada.": { es: "Persona no encontrada.", en: "Person not found." },
   "Adicionar a uma empresa": { es: "Agregar a una empresa" },
   "Adicionar pessoa": { es: "Agregar persona" },
   "Adicionar pessoa com contato": { es: "Agregar persona con contacto" },
@@ -5448,6 +5462,12 @@ export const DICIONARIO: Traducoes = {
     es: "Nunca (desactivado, sin borrar la configuración)",
   },
   "O agente decide quando falar": { es: "El agente decide cuándo hablar" },
+  "Máximo de notas de voz por conversa em 24 horas": { es: "Máximo de notas de voz por conversación en 24 horas" },
+  "Vazio = sem máximo": { es: "Vacío = sin máximo" },
+  "Conta só as notas que o agente escolheu mandar. Passado o máximo (de 1 a 100), ele responde em texto. Quem manda áudio continua recebendo áudio.":
+    {
+      es: "Cuenta solo las notas que el agente eligió enviar. Pasado el máximo (de 1 a 100), responde con texto. Quien envía audio sigue recibiendo audio.",
+    },
   "O agente escolhe a cada resposta: fala em explicações, acolhimento e respostas a áudio; responde em texto em links, números para copiar, saudações e confirmações curtas. Quem manda áudio continua recebendo áudio.":
     {
       es: "El agente elige en cada respuesta: habla en explicaciones, acogida y respuestas a audio; responde con texto en enlaces, números para copiar, saludos y confirmaciones cortas. Quien envía audio sigue recibiendo audio.",
@@ -5561,6 +5581,8 @@ export const DICIONARIO: Traducoes = {
   "casos esperando você": { es: "casos esperándote" },
   "1 conversa esperando uma pessoa": { es: "1 conversación esperando a una persona" },
   "conversas esperando uma pessoa": { es: "conversaciones esperando a una persona" },
+  "1 conversa sua não lida": { es: "1 conversación tuya sin leer" },
+  "conversas suas não lidas": { es: "conversaciones tuyas sin leer" },
   // O contador de Tarefas (`components/shell/ContadorDeTarefas.tsx`): as em
   // aberto do próprio usuário logado.
   "1 tarefa em aberto": { es: "1 tarea abierta" },
@@ -8853,6 +8875,16 @@ export const DICIONARIO: Traducoes = {
   "Pode ser que esta mensagem já tenha chegado. Confira no WhatsApp do cliente antes de enviar de novo.": {
     es: "Puede que este mensaje ya haya llegado. Verifica en el WhatsApp del cliente antes de enviarlo de nuevo.",
   },
+  "Sem confirmação": { es: "Sin confirmación" },
+  "Sem confirmação do canal: esta mensagem pode ter chegado ao cliente. Ela não será reenviada sozinha, para não chegar duas vezes. Confira a conversa no aparelho antes de enviar de novo.": {
+    es: "Sin confirmación del canal: este mensaje puede haber llegado al cliente. No se reenviará solo, para que no llegue dos veces. Revisa la conversación en el teléfono antes de enviarlo de nuevo.",
+  },
+  "Não enviada: o atendimento mudou antes de a mensagem sair.": {
+    es: "No enviado: la atención cambió antes de que saliera el mensaje.",
+  },
+  "o canal não confirmou o envio; confira na conversa se a mensagem chegou": {
+    es: "el canal no confirmó el envío; revisa en la conversación si el mensaje llegó",
+  },
   "O WhatsApp não confirmou o envio a tempo. Pode ser que a mensagem tenha chegado.": {
     es: "WhatsApp no confirmó el envío a tiempo. Puede que el mensaje haya llegado.",
   },
@@ -9283,6 +9315,14 @@ export const DICIONARIO: Traducoes = {
   "•••• (já guardado — preencha para trocar)": {
     es: "•••• (ya guardado; escribe uno nuevo para reemplazarlo)",
   },
+  "Informar outro ID de número substitui o número que está em produção. Para trocar só o token, use o mesmo ID.":
+    {
+      es: "Indicar otro ID de número reemplaza el número que está en producción. Para cambiar solo el token, usa el mismo ID.",
+    },
+  "O ID informado é diferente do conectado. Confirme para substituir {atual} por {novo}.": {
+    es: "El ID indicado es distinto del conectado. Confirma para reemplazar {atual} por {novo}.",
+  },
+  "Substituir o número em produção": { es: "Reemplazar el número en producción" },
   "Guardado cifrado. Não é exibido de volta em nenhum momento.": {
     es: "Se guarda cifrado y nunca se vuelve a mostrar.",
   },
@@ -9705,6 +9745,14 @@ export const DICIONARIO: Traducoes = {
   "Bogotá (Colômbia)": { es: "Bogotá (Colombia)" },
   "Quito e Guayaquil (Equador)": { es: "Quito y Guayaquil (Ecuador)" },
   "Cidade do México (México)": { es: "Ciudad de México (México)" },
+  "Caracas (Venezuela)": { es: "Caracas (Venezuela)" },
+  "Santo Domingo (República Dominicana)": { es: "Santo Domingo (República Dominicana)" },
+  "San José (Costa Rica)": { es: "San José (Costa Rica)" },
+  "Cidade do Panamá (Panamá)": { es: "Ciudad de Panamá (Panamá)" },
+  "Cidade da Guatemala (Guatemala)": { es: "Ciudad de Guatemala (Guatemala)" },
+  "San Salvador (El Salvador)": { es: "San Salvador (El Salvador)" },
+  "Tegucigalpa (Honduras)": { es: "Tegucigalpa (Honduras)" },
+  "Manágua (Nicarágua)": { es: "Managua (Nicaragua)" },
   "São Paulo (Brasil)": { es: "São Paulo (Brasil)" },
   "Manaus (Brasil)": { es: "Manaus (Brasil)" },
   "Belém (Brasil)": { es: "Belém (Brasil)" },
@@ -9721,6 +9769,17 @@ export const DICIONARIO: Traducoes = {
   "Roma": { es: "Roma" },
   "Kyiv (Ucrânia)": { es: "Kyiv (Ucrania)" },
   "Beirute (Líbano)": { es: "Beirut (Líbano)" },
+  "Pessoa jurídica": { es: "Persona jurídica" },
+  "Pessoa física": { es: "Persona física" },
+  "Empresário individual (ФОП)": { es: "Empresario individual (ФОП)" },
+  "Ucrânia": { es: "Ucrania" },
+  "Tipo de empresa": { es: "Tipo de empresa" },
+  "Cadastro de empresas clientes.": { es: "Registro de empresas clientes." },
+  "Buscar por nome ou ЄДРПОУ": { es: "Buscar por nombre o ЄДРПОУ" },
+  "Buscar empresa por nome ou ЄДРПОУ": { es: "Buscar empresa por nombre o ЄДРПОУ" },
+  "Número inválido: informe o ЄДРПОУ (8 dígitos) ou o РНОКПП (10 dígitos).": { es: "Número no válido: indique el ЄДРПОУ (8 dígitos) o el РНОКПП (10 dígitos)." },
+  "Código postal": { es: "Código postal" },
+  "A citação da lei ucraniana (nº 2297-VI, art. 8, parte 2, item 3) foi conferida com o texto oficial em zakon.rada.gov.ua, sem parecer de advogado. O sistema não traz todas as obrigações dessa lei, e a política de privacidade pública ainda não foi adaptada à Ucrânia. Confirme os textos enviados aos titulares com quem responde por proteção de dados.": { es: "La cita de la ley ucraniana (n.º 2297-VI, art. 8, parte 2, punto 3) se verificó con el texto oficial en zakon.rada.gov.ua, sin dictamen de abogado. El sistema no incluye todas las obligaciones de esa ley, y la política de privacidad pública aún no se ha adaptado a Ucrania. Confirma los textos enviados a los titulares con quien responde por la protección de datos." },
   Beirute: { es: "Beirut" },
   UTC: { es: "UTC" },
   // ─── Idiomas de definição de template (canal parceiro) ───
@@ -9752,6 +9811,7 @@ export const DICIONARIO: Traducoes = {
   "O escopo actor:module é reservado aos módulos conectados.": { es: "El alcance actor:module está reservado a los módulos conectados." },
   "O escopo integration é reservado às chaves de integração.": { es: "El alcance integration está reservado a las claves de integración." },
   "O escopo aud:mcp é reservado às conexões por autorização.": { es: "El alcance aud:mcp está reservado a las conexiones por autorización." },
+  "O escopo trabalhador é reservado às tarefas dos trabalhadores de IA.": { es: "El alcance trabalhador está reservado a las tareas de los trabajadores de IA." },
   Revogar: { es: "Revocar" },
   "Criar novo token": { es: "Crear nuevo token" },
   "O plaintext será mostrado apenas uma vez.": {
@@ -9777,8 +9837,11 @@ export const DICIONARIO: Traducoes = {
   "Agentes de IA podem AGIR no CRM (MCP)": {
     es: "Los agentes de IA pueden ACTUAR en el CRM (MCP)",
   },
-  "Marcar comparecimento na agenda (Realizado / Não compareceu) depois do horário, sem abrir a tela (exige também AGIR no CRM e tratar o token como gerente)": {
-    es: "Marcar asistencia en la agenda (Realizado / No vino) después del horario, sin abrir la pantalla (también exige ACTUAR en el CRM y tratar el token como gerente)",
+  "Marcar comparecimento na agenda (Realizado / Não compareceu) depois do horário, sem abrir a tela (exige também AGIR no CRM e tratar o token como operador ou gerente)": {
+    es: "Marcar asistencia en la agenda (Realizado / No vino) después del horario, sin abrir la pantalla (también exige ACTUAR en el CRM y tratar el token como operador o gerente)",
+  },
+  "Tratar o token como operador: junto de AGIR no CRM, marca, remarca, confirma e cancela compromissos na agenda, agenda e cancela retornos e põe o cliente num fluxo de retorno; com a caixa de comparecimento, registra também se o cliente compareceu (sem o poder de gerente)": {
+    es: "Tratar el token como operador: junto con ACTUAR en el CRM, agenda, reprograma, confirma y cancela citas en la agenda, programa y cancela seguimientos e inscribe al cliente en un flujo de seguimiento; con la casilla de asistencia, también registra si el cliente asistió (sin el poder de gerente)",
   },
   "Tratar o token como gerente (necessário p/ criar e atribuir)": {
     es: "Tratar el token como gerente (necesario para crear y asignar)",
@@ -12025,6 +12088,7 @@ export const DICIONARIO: Traducoes = {
   "Criar oportunidade no funil": { es: "Crear oportunidad en el embudo" },
   "Atualizar uma oportunidade": { es: "Actualizar una oportunidad" },
   "Mover oportunidade de etapa": { es: "Mover oportunidad de etapa" },
+  "Anotar no negócio": { es: "Anotar en el negocio" },
   "Ver as compras do cliente": { es: "Ver las compras del cliente" },
   "Procurar produto na loja": { es: "Buscar producto en la tienda" },
   "Anotar dado que o cliente informou": { es: "Anotar dato que informó el cliente" },
@@ -12089,6 +12153,14 @@ export const DICIONARIO: Traducoes = {
   "Bogotá": { es: "Bogotá" },
   "Quito e Guayaquil": { es: "Quito y Guayaquil" },
   "Cidade do México": { es: "Ciudad de México" },
+  "Caracas": { es: "Caracas" },
+  "Santo Domingo": { es: "Santo Domingo" },
+  "San José": { es: "San José" },
+  "Cidade do Panamá": { es: "Ciudad de Panamá" },
+  "Cidade da Guatemala": { es: "Ciudad de Guatemala" },
+  "San Salvador": { es: "San Salvador" },
+  "Tegucigalpa": { es: "Tegucigalpa" },
+  "Manágua": { es: "Managua" },
   "Lisboa": { es: "Lisboa" },
   "Madri": { es: "Madrid" },
   "Nova York": { es: "Nueva York" },
@@ -12444,7 +12516,6 @@ export const DICIONARIO: Traducoes = {
   "Agrupados por": { es: "Agrupados por" },
   "mesmo telefone": { es: "mismo teléfono" },
   "mesmo e-mail": { es: "mismo correo" },
-  "mesmo CPF": { es: "mismo CPF" },
   "mesma conta de WhatsApp": { es: "misma cuenta de WhatsApp" },
   "telefone que o WhatsApp deixou em conflito": {
     es: "teléfono que WhatsApp dejó en conflicto",
@@ -12504,6 +12575,10 @@ export const DICIONARIO: Traducoes = {
   "O mesmo contato aparece duas vezes na seleção.": {
     es: "El mismo contacto aparece dos veces en la selección.",
   },
+  "Não dá para juntar a ficha de um grupo do WhatsApp com a de uma pessoa: as conversas dos dois ficariam misturadas, e juntar não tem desfazer.":
+    {
+      es: "No se puede juntar la ficha de un grupo de WhatsApp con la de una persona: las conversaciones de ambos quedarían mezcladas, y juntar no se puede deshacer.",
+    },
   "O contato principal não está disponível — ele pode ter sido anonimizado ou já mesclado em outro.":
     {
       es: "El contacto principal no está disponible. Puede haberse anonimizado o fusionado con otro.",
@@ -12515,9 +12590,6 @@ export const DICIONARIO: Traducoes = {
   "Organização ativa não resolvida.": { es: "No se pudo determinar la organización activa." },
   "Um dos contatos não está disponível — ele pode ter sido anonimizado ou já mesclado em outro.": {
     es: "Uno de los contactos no está disponible. Puede haberse anonimizado o fusionado con otro.",
-  },
-  "Mesmo telefone, mesmo e-mail, mesmo CPF ou a mesma conta de WhatsApp não se dispensa: junte as fichas.": {
-    es: "Mismo teléfono, mismo correo, mismo CPF o la misma cuenta de WhatsApp no se descarta: fusione las fichas.",
   },
   "Não foi possível dispensar a sugestão agora.": { es: "No fue posible descartar la sugerencia ahora." },
   "Mostrando os duplicados entre os contatos mais antigos. Junte estes e reabra para ver os próximos.": {
@@ -16128,7 +16200,7 @@ export const DICIONARIO: Traducoes = {
   "Chamada de voz sem resposta": { es: "Llamada de voz sin respuesta" },
   // #3509: a linha da timeline quando o provedor confirma o pagamento. Diz que
   // foi o AVISO do provedor, e não uma conferência no extrato.
-  "Pagamento confirmado pelo aviso do provedor": { es: "Pago confirmado por el aviso del proveedor" },
+  "Pagamento confirmado pelo provedor": { es: "Pago confirmado por el proveedor" },
   "A chamada de voz não está configurada.": { es: "La llamada de voz no está configurada." },
   "Falta o endereço do serviço (": { es: "Falta la dirección del servicio (" },
   ") nas variáveis de ambiente desta instalação.": {
@@ -16927,6 +16999,10 @@ export const DICIONARIO: Traducoes = {
   "Esta automação não tem mais nenhuma ação de webhook — não há o que reenviar.": { es: "Esta automatización ya no tiene ninguna acción de webhook — no hay nada que reenviar." },
   "Esta conversa está encerrada — não há atendimento automático a pausar.": { es: "Esta conversación está cerrada — no hay atención automática que pausar." },
   "Esta sugestão já foi decidida.": { es: "Ya se tomó una decisión sobre esta sugerencia." },
+  "O segredo de assinatura deste webhook não pôde ser aberto, e nada foi enviado: o aviso não sai sem assinatura. Use Reenviar. Se falhar de novo, abra a automação, grave o segredo outra vez e reenvie.": { es: "El secreto de firma de este webhook no se pudo abrir, y no se envió nada: el aviso no sale sin firma. Usa Reenviar. Si vuelve a fallar, abre la automatización, guarda el secreto otra vez y reenvía." },
+  "Com o padrão, 50, o sistema só avisa na Central quando um atendimento passa do valor. Com outro número, a IA para ao chegar nele.": { es: "Con el valor predeterminado, 50, el sistema solo avisa en la Central cuando una atención supera el valor. Con otro número, la IA se detiene al alcanzarlo." },
+  "Esta proposta venceu pelo prazo de validade. Envie uma nova proposta para registrar o aceite.": { es: "Esta propuesta venció por su plazo de validez. Envía una propuesta nueva para registrar la aceptación." },
+  "A IA parou porque este atendimento chegou ao custo máximo definido no agente. Ajuste o limite em Freios de segurança, na tela do agente.": { es: "La IA se detuvo porque esta atención llegó al costo máximo definido en el agente. Ajusta el límite en Límites de seguridad, en la pantalla del agente." },
   "Esta sugestão venceu pelo prazo.": { es: "Esta sugerencia venció al cumplirse el plazo." },
   "Este canal é o oficial (API da plataforma): ele não tem sessão de WhatsApp para reiniciar. Se parou de entregar, atualize a credencial na tela do canal oficial.": { es: "Este es el canal oficial (API de la plataforma) y no tiene una sesión de WhatsApp que reiniciar. Si dejó de entregar mensajes, actualiza la credencial en la pantalla del canal oficial." },
   "Este negócio não tem contato, então não há proposta do agente.": { es: "Este negocio no tiene contacto, así que no hay propuesta del agente." },
@@ -17497,14 +17573,8 @@ export const DICIONARIO: Traducoes = {
   "Sugerir contatos duplicados pelo nome": {
     es: "Sugerir contactos duplicados por el nombre",
   },
-  "Ligada, a tela Contatos › Duplicados mostra a seção \"Parecidos — confira\": fichas cujo NOME se parece o bastante para valer uma conferência, com os dados lado a lado. É sugestão, não prova: nada é juntado sozinho, e juntar continua sendo um clique de gestor. Nunca aparece o par com CPFs diferentes. Vem desligada porque, em base de pessoa física, o nome repete e a sugestão vira ruído.": {
-    es: "Activada, la pantalla Contactos › Duplicados muestra la sección \"Parecidos — revise\": fichas cuyo NOMBRE se parece lo suficiente para valer una revisión, con los datos uno al lado del otro. Es una sugerencia, no una prueba: nada se fusiona solo, y unir sigue siendo un clic del gestor. Nunca aparece el par con CPF diferentes. Viene desactivada porque, en una base de personas físicas, el nombre se repite y la sugerencia se vuelve ruido.",
-  },
   "Ligado: a seção \"Parecidos — confira\" aparece na tela de duplicados, depois dos motivos fortes.": {
     es: "Activado: la sección \"Parecidos — revise\" aparece en la pantalla de duplicados, después de los motivos fuertes.",
-  },
-  "Desligado: a tela de duplicados mostra só os motivos fortes — telefone, e-mail e CPF.": {
-    es: "Desactivado: la pantalla de duplicados muestra solo los motivos fuertes — teléfono, correo y CPF.",
   },
   "A sugestão por nome está desligada. Para ver a seção \"Parecidos — confira\", ligue a opção em Configurações › Atendimento.": {
     es: "La sugerencia por nombre está desactivada. Para ver la sección \"Parecidos — revise\", activa la opción en Configuración › Atención.",
@@ -21107,6 +21177,7 @@ export const DICIONARIO: Traducoes = {
   "Nome ou telefone": { es: "Nombre o teléfono" },
   "Escolha o contato": { es: "Elige el contacto" },
   "Escolha o atendimento": { es: "Elige la atención" },
+  "Nenhum atendimento ativo. Crie ou reative um em Configurações › Tipos de agendamento.": { es: "No hay ninguna atención activa. Crea o reactiva una en Configuración › Tipos de cita." },
   "A pessoa aceitou ser avisada quando abrir uma vaga": { es: "La persona aceptó recibir el aviso cuando se abra una plaza" },
   "Inscrever": { es: "Inscribir" },
   "Ninguém na fila.": { es: "Nadie en la fila." },
@@ -21247,6 +21318,9 @@ export const DICIONARIO: Traducoes = {
     es: "Elige y confirma el modelo de la propuesta antes de enviar.",
   },
   "Ver como o cliente recebe": {"es": "Ver como lo recibe el cliente"},
+  "Salve as alterações para atualizar a prévia.": {
+    es: "Guarda los cambios para actualizar la vista previa.",
+  },
   "Não foi possível gerar a prévia agora.": {"es": "No fue posible generar la vista previa ahora."},
   "Descartar rascunho": {"es": "Descartar borrador"},
   "Descartar este rascunho? A proposta anterior (se houver) não é afetada.": {"es": "¿Descartar este borrador? La propuesta anterior (si la hay) no se ve afectada."},
@@ -22408,6 +22482,17 @@ export const DICIONARIO: Traducoes = {
   "Última leitura": { es: "Última lectura" },
   "Em atraso desde": { es: "Atrasada desde" },
   "Copiar link de pagamento": { es: "Copiar enlace de pago" },
+  "Enviar link por e-mail": { es: "Enviar enlace por correo" },
+  "Link enviado para {email}.": { es: "Enlace enviado a {email}." },
+  "Seu link de pagamento": { es: "Tu enlace de pago" },
+  "O pagamento da assinatura da sua empresa está em aberto. Use o botão abaixo para pagar com segurança.": {
+    es: "El pago de la suscripción de tu empresa está pendiente. Usa el botón de abajo para pagar con seguridad.",
+  },
+  "Configure o envio de e-mail da instalação antes de mandar o link.": { es: "Configura el envío de correo de la instalación antes de enviar el enlace." },
+  "Não há link de pagamento em aberto. Gere o link no painel da empresa e tente de novo.": { es: "No hay ningún enlace de pago pendiente. Genera el enlace en el panel de la empresa e inténtalo de nuevo." },
+  "A empresa ainda não tem administrador com e-mail válido. Copie o link e mande por outro meio.": { es: "La empresa aún no tiene un administrador con correo electrónico válido. Copia el enlace y envíalo por otro medio." },
+  "Este link já foi enviado várias vezes na última hora. Aguarde para mandar de novo.": { es: "Este enlace ya se envió varias veces en la última hora. Espera para enviarlo de nuevo." },
+  "O serviço de e-mail recusou o envio. Confira a configuração de e-mail, ou copie o link.": { es: "El servicio de correo rechazó el envío. Revisa la configuración de correo o copia el enlace." },
   "Copiar link de cadastro": { es: "Copiar enlace de registro" },
   "Link de cadastro copiado.": { es: "Enlace de registro copiado." },
   "Link copiado. Mande para a empresa pelo WhatsApp.": { es: "Enlace copiado. Envíalo a la empresa por WhatsApp." },
@@ -23968,8 +24053,8 @@ export const DICIONARIO: Traducoes = {
   "O km informado no negócio vira a data prevista da próxima revisão, no campo de data que o funil escolheu.": { es: "El kilometraje informado en el negocio se convierte en la fecha prevista de la próxima revisión, en el campo de fecha que eligió el embudo." },
   // O módulo opcional do menu de atendimento sem IA (#4594, fatia 1) em /admin/sistema e em Recursos opcionais.
   "Menu de atendimento sem IA": { es: "Menú de atención sin IA" },
-  "A primeira mensagem recebe um menu com opções numeradas e o cliente escolhe por número — fila, pessoa ou arquivo — sem nenhuma resposta gerada por IA.": { es: "El primer mensaje recibe un menú con opciones numeradas y el cliente elige por número — cola, persona o archivo — sin ninguna respuesta generada por IA." },
-  "Ligado, a primeira mensagem de uma conversa sem dono recebe um menu com opções numeradas, escrito pela empresa, e o cliente escolhe por número: a conversa vai para a fila, para uma pessoa, ou recebe um arquivo que já existe. Enquanto o menu espera a escolha, nenhuma resposta é gerada por IA — não há token gasto. Desligado, a entrada continua sendo da IA ou de quem atende, como hoje. A empresa ainda precisa ligar o menu em settings.menu_de_atendimento.ativa.": { es: "Activado, el primer mensaje de una conversación sin dueño recibe un menú con opciones numeradas, escrito por la empresa, y el cliente elige por número: la conversación va a la cola, a una persona, o recibe un archivo que ya existe. Mientras el menú espera la elección, ninguna respuesta se genera por IA — no se gastan tokens. Desactivado, la entrada sigue siendo de la IA o de quien atiende, como hoy. La empresa todavía tiene que activar el menú en settings.menu_de_atendimento.ativa." },
+  "A primeira mensagem recebe um menu com opções numeradas e o cliente escolhe por número — fila, pessoa, agente de IA ou arquivo —, e nenhuma resposta é gerada por IA antes da escolha.": { es: "El primer mensaje recibe un menú con opciones numeradas y el cliente elige por número — cola, persona, agente de IA o archivo —, y ninguna respuesta se genera por IA antes de la elección." },
+  "Ligado, a primeira mensagem de uma conversa sem dono recebe um menu com opções numeradas, escrito pela empresa, e o cliente escolhe por número: a conversa vai para a fila, para uma pessoa ou para um agente de IA, ou recebe um arquivo que já existe. Enquanto o menu espera a escolha, nenhuma resposta é gerada por IA — não há token gasto. Desligado, a entrada continua sendo da IA ou de quem atende, como hoje. A empresa ainda precisa ligar o menu em settings.menu_de_atendimento.ativa.": { es: "Activado, el primer mensaje de una conversación sin dueño recibe un menú con opciones numeradas, escrito por la empresa, y el cliente elige por número: la conversación va a la cola, a una persona o a un agente de IA, o recibe un archivo que ya existe. Mientras el menú espera la elección, ninguna respuesta se genera por IA — no se gastan tokens. Desactivado, la entrada sigue siendo de la IA o de quien atiende, como hoy. La empresa todavía tiene que activar el menú en settings.menu_de_atendimento.ativa." },
   "Não cria porta no menu do CRM: o menu de atendimento é escrito em settings.menu_de_atendimento e ainda não tem tela de edição.": {
     es: "No crea entrada en el menú del CRM: el menú de atención se escribe en settings.menu_de_atendimento y todavía no tiene pantalla de edición.",
   },
@@ -23987,8 +24072,8 @@ export const DICIONARIO: Traducoes = {
   "Não foi possível ler a conversa.": { es: "No fue posible leer la conversación." },
   "Não foi possível registrar o pagamento.": { es: "No fue posible registrar el pago." },
   "O valor precisa ser maior que zero e caber no teto.": { es: "El valor debe ser mayor que cero y caber en el tope." },
-  "O valor a cobrar é registrado numa conversa pela API, em /api/v1/conversations/[id]/pagamentos (uma integração; ainda não há botão na tela), e a resposta traz um endereço para colar no link de pagamento; quando o cliente paga, o provedor avisa e o negócio vai para ganho.": {
-    es: "El valor a cobrar se registra en una conversación por la API, en /api/v1/conversations/[id]/pagamentos (una integración; todavía no hay botón en la pantalla), y la respuesta trae una dirección para pegar en el enlace de pago; cuando el cliente paga, el proveedor avisa y el negocio pasa a ganado.",
+  "Cada empresa conecta a conta em que recebe e a equipe cobra o cliente dentro da conversa, por link e Pix; quando ele paga, o sistema confere no meio de pagamento, marca a cobrança como paga e pode fechar o negócio.": {
+    es: "Cada empresa conecta la cuenta en la que cobra y el equipo le cobra al cliente dentro de la conversación, por enlace y Pix; cuando paga, el sistema lo verifica en el medio de pago, marca el cobro como pagado y puede cerrar el negocio.",
   },
   "Ligado, cada empresa pode cadastrar na agenda um lugar, como sala, mesa, camarote ou quadra, com capacidade em pessoas, e a reserva passa a escolher o lugar e dizer quantas pessoas vêm. Desligado, ninguém cria lugar novo; os lugares e as reservas que já existem ficam guardados, e reservar em lugar que já existe continua valendo — o serviço com lugar exige lugar na reserva.": { es: "Activado, cada empresa puede registrar en la agenda un lugar, como mesa, palco o cancha, con capacidad en personas, y la reserva pasa a elegir el lugar e indicar cuántas personas vienen. Desactivado, nadie crea un lugar nuevo; los lugares y las reservas que ya existen quedan guardados, y reservar en un lugar que ya existe sigue funcionando — un servicio que requiere un lugar sigue necesitando uno en la reserva." },
   "Não cria porta no menu do CRM: por enquanto o lugar é cadastrado e reservado pela API, em /api/v1/agenda/servicos.": { es: "No crea entrada en el menú del CRM: por ahora el lugar se registra y se reserva por la API, en /api/v1/agenda/servicos." },
@@ -26610,6 +26695,41 @@ export const DICIONARIO: Traducoes = {
   "Confirmar agendamento": { es: "Confirmar programación" },
   "Agendada para": { es: "Programada para" },
   "Para mudar a data, use Pausar e depois Agendar (Retomar inicia o envio na hora).": { es: "Para cambiar la fecha, usa Pausar y luego Programar (Reanudar inicia el envío de inmediato)." },
+  "Tipo de conversa": { es: "Tipo de conversación" },
+  "Limpar estes filtros": { es: "Limpiar estos filtros" },
+  "Campanha duplicada.": { es: "Campaña duplicada." },
+  "Abrir cópia": { es: "Abrir copia" },
+  "Como funciona (guia)": { es: "Cómo funciona (guía)" },
+  "Ler a configuração da organização: agentes e roteadores de IA, funis, etiquetas, respostas rápidas, equipe atribuível, janelas de manutenção dos canais e modelos (exige papel de administrador)": {
+    es: "Leer la configuración de la organización: agentes y enrutadores de IA, embudos, etiquetas, respuestas rápidas, equipo asignable, ventanas de mantenimiento de los canales y plantillas (requiere rol de administrador)",
+  },
+  "Texto de base anterior à v1.22.0 em uso": {
+    es: "Texto base anterior a la v1.22.0 en uso",
+  },
+  "O texto de base gravado no banco ainda é o padrão antigo, que instrui os agentes a se apresentarem como assistente virtual mesmo com outra instrução na tela. Atualizar a versão não troca esse texto sozinho. Para atualizar com segurança, siga o guia docs/runbooks/trocar-texto-de-base-antigo.md.": {
+    es: "El texto base guardado en la base de datos sigue siendo el predeterminado antiguo, que indica a los agentes presentarse como asistente virtual incluso con otra instrucción en pantalla. Actualizar la versión no cambia ese texto por sí solo. Para actualizarlo de forma segura, sigue la guía docs/runbooks/trocar-texto-de-base-antigo.md.",
+  },
+  "Texto de base diferente do padrão desta versão": {
+    es: "Texto base diferente del predeterminado de esta versión",
+  },
+  "O texto de base gravado no banco é diferente do arquivo que vem nesta versão (pode ter sido personalizado ou ser de outra versão). Se quiser comparar antes de decidir, siga o guia docs/runbooks/trocar-texto-de-base-antigo.md.": {
+    es: "El texto base guardado en la base de datos es diferente del archivo que viene en esta versión (puede haber sido personalizado o ser de otra versión). Si quieres compararlo antes de decidir, sigue la guía docs/runbooks/trocar-texto-de-base-antigo.md.",
+  },
+  "Outros negócios deste contato": { es: "Otros negocios de este contacto" },
+  "Identificador técnico:": { es: "Identificador técnico:" },
+  "O identificador técnico não muda ao renomear o funil.": {
+    es: "El identificador técnico no cambia al renombrar el embudo.",
+  },
+  "mesmo {documento}": { es: "mismo {documento}" },
+  "Mesmo telefone, mesmo e-mail, mesmo {documento} ou a mesma conta de WhatsApp não se dispensa: junte as fichas.": {
+    es: "El mismo teléfono, mismo correo, mismo {documento} o la misma cuenta de WhatsApp no se descartan: fusiona las fichas.",
+  },
+  "Ligada, a tela Contatos › Duplicados mostra a seção \"Parecidos — confira\": fichas cujo NOME se parece o bastante para valer uma conferência, com os dados lado a lado. É sugestão, não prova: nada é juntado sozinho, e juntar continua sendo um clique de gestor. Nunca aparece o par com {documento} diferente em cada ficha. Vem desligada porque, em base de pessoa física, o nome repete e a sugestão vira ruído.": {
+    es: "Activada, la pantalla Contactos › Duplicados muestra la sección \"Parecidos — revisa\": fichas cuyo NOMBRE se parece lo suficiente como para revisarlo, con los datos lado a lado. Es una sugerencia, no una prueba: nada se fusiona solo, y fusionar sigue siendo un clic de gerente. Nunca aparece el par con {documento} distinto en cada ficha. Viene desactivada porque, en bases de personas físicas, los nombres se repiten y la sugerencia genera ruido.",
+  },
+  "Desligado: a tela de duplicados mostra só os motivos fortes — telefone, e-mail e {documento}.": {
+    es: "Desactivado: la pantalla de duplicados muestra solo los motivos fuertes: teléfono, correo y {documento}.",
+  },
 };
 
 /**

@@ -995,6 +995,7 @@ export const GATILHOS: Record<TipoDeGatilho, string> = {
   // clínica, não quem escreveu o schema.
   case_opened: "Quando o agente pede ajuda de um humano",
   inbound_after_silence: "Cliente voltou",
+  payment_link_sent: "Cobrança enviada",
   conversation_end: "Fim da conversa",
 };
 

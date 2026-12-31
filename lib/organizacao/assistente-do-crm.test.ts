@@ -19,6 +19,17 @@ describe("ativação da IA dos editores", () => {
     );
   });
 
+  it.each([
+    [false, "todas", ["assistente_do_crm"]],
+    [true, "todas", ["assistente_do_crm", "recebimento_conectado"]],
+    [true, "desligado", ["recebimento_conectado"]],
+    [true, null, ["recebimento_conectado"]],
+    [false, "individual", []],
+  ] as const)("separa recebimento=%s da política de IA=%s", (recebimento, politica, esperado) => {
+    const modulos = ["studio", "link_de_pagamento"] as const;
+    expect(capacidadesLigadas({}, modulos, false, false, recebimento, politica)).toEqual(esperado);
+  });
+
   it("liga por padrão para quem não escolheu e respeita a recusa de outra empresa", async () => {
     const banco = bancoDeDuasEmpresas({
       platform_config: [{ chave: "ASSISTENTE_CRM_ATIVACAO", valor: "todas" }],

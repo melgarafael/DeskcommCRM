@@ -279,9 +279,12 @@ function Lista({
       )}
       {buscaFalhou(situacao) && (
         <Nota tom="neutro">
-          {t(
-            "A última busca falhou. Seu sistema tenta de novo mais tarde, quando você abrir o sistema. O que está abaixo veio da última busca que deu certo.",
-          )}
+          {/* Sem nenhuma busca confirmada não há "o que está abaixo": a frase longa mentiria. */}
+          {painel.estado.ultima_confirmacao === null
+            ? t("A última busca falhou. Seu sistema tenta de novo mais tarde, quando você abrir o sistema.")
+            : t(
+                "A última busca falhou. Seu sistema tenta de novo mais tarde, quando você abrir o sistema. O que está abaixo veio da última busca que deu certo.",
+              )}
         </Nota>
       )}
       {situacao === "recusado" && (

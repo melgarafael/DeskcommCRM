@@ -72,9 +72,14 @@ let tabelasLidas: string[] = [];
  * ele apaga está no fim deste arquivo — é o que prova `houveEfeito` contando.
  */
 let rascunhosApagados: Array<{ id: string }> = [];
+/** As funções que o handler chamou pelo `rpc`. */
+let funcoesChamadas: string[] = [];
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
-    rpc: async () => respostaRpc,
+    rpc: async (nome: string) => {
+      funcoesChamadas.push(nome);
+      return respostaRpc;
+    },
     // #5139: o dreno dos arquivos da abordagem lê o Storage depois de listar
     // `organizations`; aqui a lista de organizações é VAZIA (este arquivo mede a
     // poda), então o `list`/`remove` do bucket nunca é chamado.
@@ -406,11 +411,11 @@ describe("podarHistorico — o laço de lotes", () => {
     };
     const r = await podarHistorico(db, {});
 
-    // 21 drenos: 19 pelo rpc (o 15º é o aviso de agendamento, 0753; o 16º é o
+    // 22 drenos: 20 pelo rpc (o 15º é o aviso de agendamento, 0753; o 16º é o
     // traço do turno, 0778; o 17º as chaves de idempotência, 9506; o 18º a
     // identidade do clique Meta, #5391; o 19º o conteúdo de evento processado,
-    // 9761) + a mídia + a décima poda (o DELETE do admin).
-    expect(r.falhas).toHaveLength(21);
+    // 9761; o 20º as tarefas do Trabalhadores, 9842) + a mídia + a décima poda (o DELETE do admin).
+    expect(r.falhas).toHaveLength(22);
     expect(r.falhas.some((f) => f.includes("conversation_drafts"))).toBe(true);
     expect(r.falhas.some((f) => f.includes("fn_enfileirar_midia_vencida"))).toBe(true);
     expect(r.jobs_apagados).toBe(0);
@@ -464,8 +469,8 @@ describe("podarHistorico — o laço de lotes", () => {
     };
     const r = await podarHistorico(db, {});
 
-    // Só os 19 drenos do rpc falham nesta rodada (mídia e rascunhos vão bem).
-    expect(r.falhas).toHaveLength(19);
+    // Só os 20 drenos do rpc falham nesta rodada (mídia e rascunhos vão bem).
+    expect(r.falhas).toHaveLength(20);
     for (const f of r.falhas) expect(f.length).toBeLessThanOrEqual(300);
   });
 });
@@ -675,6 +680,11 @@ describe("houveEfeito — as duas direções", () => {
     lotes_conteudo_de_eventos: 0,
     conteudo_de_eventos_tem_resto: false,
     retencao_conteudo_de_eventos_dias: 14,
+    // As tarefas do Trabalhadores (módulo opcional, 9842).
+    tarefas_dos_trabalhadores_apagadas: 0,
+    lotes_tarefas_dos_trabalhadores: 0,
+    tarefas_dos_trabalhadores_tem_resto: false,
+    retencao_trabalhadores_dias: 365,
     // Décima oitava etapa (issue #5139): o arquivo órfão da primeira abordagem,
     // removido do Storage. Não é poda de banco — mas é mutação e precisa de
     // trilha como qualquer DELETE (por isso entra em `houveEfeito`).
@@ -848,6 +858,17 @@ describe("o handler HTTP — a falha entra na trilha, o vazio não", () => {
     contatosAnonimizados = [];
     rascunhosApagados = [];
     tabelasLidas = [];
+    funcoesChamadas = [];
+  });
+
+  it("a poda do Trabalhadores corre sem módulo ligado (suspenso ou ausente), e vazia não audita", async () => {
+    // Nenhum módulo ligado neste dublê. O que o banco faz em cada estado é medido em
+    // `tests/invariants/trabalhadores-privacidade.test.ts`.
+    respostaRpc = { data: 0, error: null };
+    const resposta = await GET(requisicaoAutorizada());
+    expect(resposta.status).toBe(200);
+    expect(funcoesChamadas).toContain("fn_expurgar_trabalhadores_vencidos");
+    expect(auditou).not.toHaveBeenCalled();
   });
 
   it("rodada que não apagou nada responde 200 e NÃO audita", async () => {

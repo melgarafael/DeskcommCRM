@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
 import { SecoesDaOperacao } from "@/components/operacao/SecoesDaOperacao";
+import { PedirAEquipe } from "@/components/trabalhadores/PedirAEquipe";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -39,7 +40,7 @@ export default async function RelatorioDoDiaPage({ params }: { params: Promise<{
   const db = await createClient();
   const { data, error } = await db
     .from(TABELA_DOS_RELATORIOS)
-    .select("dia, fuso, gerado_em, gerado_por, conteudo")
+    .select("id, dia, fuso, gerado_em, gerado_por, conteudo")
     .eq("organization_id", activeOrg.orgId)
     .eq("dia", dia)
     .maybeSingle();
@@ -50,7 +51,7 @@ export default async function RelatorioDoDiaPage({ params }: { params: Promise<{
     );
   }
   if (!data) notFound();
-  const linha = data as { dia: string; fuso: string; gerado_em: string; gerado_por: string; conteudo: unknown };
+  const linha = data as { id: string; dia: string; fuso: string; gerado_em: string; gerado_por: string; conteudo: unknown };
   const guardado = lerConteudo(linha.conteudo);
   const conteudo = guardado
     ? await hidratar(
@@ -75,6 +76,7 @@ export default async function RelatorioDoDiaPage({ params }: { params: Promise<{
             {linha.gerado_por === "cron" ? t("Automático") : t("Gerado por uma pessoa")}
           </p>
         </div>
+        <PedirAEquipe de="relatorio" relatorio={{ id: linha.id, dia: linha.dia }} />
         <Link href="/app/operacao/relatorios" className="h-9 rounded-md border border-border px-3 text-sm leading-9">
           {t("Relatórios salvos")}
         </Link>

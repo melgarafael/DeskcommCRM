@@ -200,6 +200,7 @@ const ENDERECO_FORA_DO_MAPA: Record<string, readonly string[]> = {
     "financeiro/comandas",
     "honorarios/contratos",
     "messages",
+    "trabalhadores/tarefas",
   ],
 };
 

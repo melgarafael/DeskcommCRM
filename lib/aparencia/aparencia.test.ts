@@ -147,11 +147,11 @@ describe("cssDaCorSecundaria", () => {
   });
 });
 
-describe("catálogo — os 13 templates", () => {
-  it("são treze, com id único no formato de atributo", () => {
-    expect(TEMPLATES).toHaveLength(13);
+describe("catálogo — os 14 templates", () => {
+  it("são catorze, com id único no formato de atributo", () => {
+    expect(TEMPLATES).toHaveLength(14);
     const ids = TEMPLATES.map((t) => t.id);
-    expect(new Set(ids).size).toBe(13);
+    expect(new Set(ids).size).toBe(14);
     for (const id of ids) expect(id).toMatch(/^[a-z][a-z0-9-]{1,31}$/);
   });
 
@@ -243,11 +243,11 @@ describe("cssDoTemplate — o CSS que pinta a organização", () => {
     }
   });
 
-  it("menu escuro em template claro troca o logo do revendedor (só nesses seis)", () => {
+  it("menu escuro em template claro troca o logo do revendedor (só nesses sete)", () => {
     const comTroca = TEMPLATES.filter((t) =>
       cssDoTemplate(t, { escopo: escopoDoTemplate(t.id) })!.includes('[data-logo="escuro"]'),
     ).map((t) => t.id);
-    expect(comTroca.sort()).toEqual(["grafite", "jade", "neon", "obsidiana", "safira", "vinho"]);
+    expect(comTroca.sort()).toEqual(["grafite", "jade", "menta", "neon", "obsidiana", "safira", "vinho"]);
   });
 
   it("nenhum template vaza: todo seletor carrega o id do próprio template", () => {

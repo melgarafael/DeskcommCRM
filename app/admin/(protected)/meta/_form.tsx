@@ -278,7 +278,16 @@ export function FormularioDaMeta({
         <div className="flex flex-col gap-1">
           <h2 className="font-medium">{t("Conexão pelo Facebook (Embedded Signup)")}</h2>
           <p className="text-sm text-muted-foreground">
-            {t("Para quem tem o app aprovado como Tech Provider. Com estes dois campos e a chave secreta acima, aparece em Conexões › API Oficial o botão “Conectar com o Facebook”: a empresa escolhe o número numa janela da Meta, sem copiar token nenhum.")}
+            {t("Para quem tem o app aprovado como Tech Provider. Com estes dois campos e a chave secreta acima, aparece em Conexões › API Oficial o botão “Conectar com o Facebook”: a empresa escolhe o número numa janela da Meta, sem copiar token nenhum.")}{" "}
+            <a
+              href="https://developers.facebook.com/docs/whatsapp/solution-providers/get-started-for-tech-providers"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="meta-tech-provider"
+              className="font-medium text-foreground underline underline-offset-2"
+            >
+              {t("O que é um Tech Provider")}
+            </a>
           </p>
         </div>
         <div className="flex flex-col gap-1.5">
