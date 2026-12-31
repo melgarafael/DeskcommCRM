@@ -1048,7 +1048,7 @@ describe("a pergunta protegida vale para o agente, e só uma pessoa a solta", ()
       const daTela = async (tipo?: string) => recusa(exigirQueNadaSegureAMelhoria(pool as never, e.org, a.agente, await sugerir(tipo)));
       expect(await daTela()).toBe("ensaio_piorou_caso_protegido");
       expect(await daTela("org_memory_entry")).toBe("passou");
-      await pool.query("select public.fn_trabalhadores_configurar($1, false, $2)", [e.org, dono.userId]);
+      await pool.query("update public.organizations set settings = jsonb_set(settings, '{trabalhadores,ativa}', 'false') where id = $1", [e.org]);
       expect(await daTela()).toBe("passou");
     });
   });

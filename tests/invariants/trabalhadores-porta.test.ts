@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 
 import { pgComoSupabase } from "../pg-como-supabase";
 import {
-  abrirEmpresa, contratar, criar, encerrar, eventos, instalar, linhas, membro, mudar, pessoa, pool, reivindicarSempre, valor, varrer,
+  abrirEmpresa, contratar, criar, encerrar, eventos, instalar, linhas, mudar, pessoa, pool, reivindicarSempre, valor, varrer,
   type Empresa, type Trabalho,
 } from "./trabalhadores-apoio";
 
@@ -160,7 +160,7 @@ describe("o token é de uma execução só", () => {
     ["de autor rebaixado", (p: Porta) =>
       pool.query("update public.user_organizations set role = 'agent' where user_id = $1", [p.e.autor])],
     ["de empresa que desligou os trabalhadores", async (p: Porta) =>
-      pool.query("select public.fn_trabalhadores_configurar($1, false, $2)", [p.e.org, await membro(p.e.org, "admin")])],
+      pool.query("update public.organizations set settings = jsonb_set(settings, '{trabalhadores,ativa}', 'false') where id = $1", [p.e.org])],
     ["de empresa suspensa", (p: Porta) => pool.query("update public.organizations set status = 'suspended' where id = $1", [p.e.org])],
   ] as [string, (p: Porta) => Promise<unknown>][])("%s não executa nada", async (_caso, estragar) => {
     const p = await abrir();
@@ -175,7 +175,7 @@ describe("o token é de uma execução só", () => {
   it.each([
     ["execucao_encerrada", (p: Porta) => mudar(p.e, p.t.tarefa_id, "cancelar")],
     ["prazo_esgotado", (p: Porta) => pool.query("update public.trabalhadores_execucoes set prazo_em = now() where id = $1", [p.t.execucao_id])],
-    ["empresa_desligada", async (p: Porta) => pool.query("select public.fn_trabalhadores_configurar($1, false, $2)", [p.e.org, await membro(p.e.org, "admin")])],
+    ["empresa_desligada", async (p: Porta) => pool.query("update public.organizations set settings = jsonb_set(settings, '{trabalhadores,ativa}', 'false') where id = $1", [p.e.org])],
     ["autor_sem_acesso", (p: Porta) => pool.query("update public.user_organizations set role = 'agent' where user_id = $1", [p.e.autor])],
     ["limite_apagado", async (p: Porta) => {
       // O canal apagado enquanto a execução roda: a tarefa guarda a marca, e o id fica nulo.

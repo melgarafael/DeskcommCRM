@@ -58,8 +58,9 @@ com token, vale apenas o que está na coluna **Métodos** da rota.
 | `config:write` | 69 |
 | `conversations:write` | 4 |
 | `contacts:read` | 1 |
+| `trabalhadores:missoes` | 3 |
 
-## Inventário completo (271 rotas)
+## Inventário completo
 
 | Rota | Métodos | Escopo(s) | Papel mínimo do token |
 | --- | --- | --- | --- |

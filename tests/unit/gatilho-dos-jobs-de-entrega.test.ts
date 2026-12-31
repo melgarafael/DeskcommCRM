@@ -142,14 +142,14 @@ const GATILHO_ESPERADO: Record<string, { condicao: string | null; efeito: string
       "imagens de fundo que ninguém executou — o defeito da #648, de volta e em silêncio.",
   },
 
-  // A imagem OPCIONAL dos trabalhadores de IA. Os quatro ficam fora do `imagens-ok`
-  // e do `promover-stable` de propósito: a falha dela não segura a versão de quem
-  // não a usa. Vigiado em compose-dos-trabalhadores.test.ts.
+  // A imagem OPCIONAL dos trabalhadores de IA. Os quatro ficam fora do
+  // `promover-stable` de propósito: a falha dela não segura a versão de quem não a
+  // usa. O `imagens-ok` cobra a construção, só em pull request. Vigiado em compose-dos-trabalhadores.test.ts.
   "publish-image.yml::imagem-dos-trabalhadores": {
     condicao: "needs.a-tag-veio-da-main.outputs.imagem == 'sim'",
     efeito:
-      "Este job constrói a imagem opcional e roda os testes do porteiro dentro dela. É INFORMATIVO " +
-      "no PR; fora dele, sem isto a imagem não é publicada.",
+      "Este job constrói a imagem opcional e roda os testes do porteiro dentro dela. No PR, o " +
+      "`imagens-ok` cobra o resultado; fora dele, sem isto a imagem não é publicada.",
   },
   "publish-image.yml::publicar-trabalhadores": {
     condicao: "github.event_name != 'pull_request'",

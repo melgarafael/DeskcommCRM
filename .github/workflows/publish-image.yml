@@ -952,8 +952,9 @@ jobs:
 
   # ─── TRABALHADORES DE IA: IMAGEM OPCIONAL ─────────────────────────────────
   #
-  # Fora da matriz, do `imagens-ok` e do `promover-stable` de propósito: quase
-  # ninguém usa a peça, e a falha dela não pode segurar a versão de quem não usa.
+  # Fora da matriz e do `promover-stable` de propósito: quase ninguém usa a peça,
+  # e a falha dela não pode segurar a versão de quem não usa. O `imagens-ok` a
+  # cobra só em pull request: imagem quebrada não entra na main.
   # Só amd64: é a única arquitetura com os programas presos em VERSOES, e o
   # trabalhadores.sh recusa as outras antes de baixar.
   #

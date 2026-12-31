@@ -1175,26 +1175,6 @@ $f$;
 revoke execute on function public.fn_trabalhadores_autor_vale(uuid, uuid) from public, anon, authenticated;
 grant execute on function public.fn_trabalhadores_autor_vale(uuid, uuid) to service_role;
 
-create or replace function public.fn_trabalhadores_configurar(p_org uuid, p_ligar boolean, p_autor uuid)
-returns void language plpgsql security definer set search_path = public, pg_temp as $f$
-begin
-  if p_ligar is null then raise exception 'trabalhadores_configuracao_invalida'; end if;
-  -- Ligar e desligar é do administrador, como na rota. O gerente usa.
-  if not exists (select 1 from public.user_organizations
-                  where organization_id = p_org and user_id = p_autor and accepted_at is not null
-                    and revoked_at is null and role::text = 'admin') then
-    raise exception 'trabalhadores_autor_sem_acesso';
-  end if;
-  update public.organizations
-     set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{trabalhadores}',
-           coalesce(settings -> 'trabalhadores', '{}'::jsonb)
-             || jsonb_build_object('ativa', p_ligar, 'alterado_por', p_autor, 'alterado_em', now()))
-   where id = p_org;
-end;
-$f$;
-revoke execute on function public.fn_trabalhadores_configurar(uuid, boolean, uuid) from public, anon, authenticated;
-grant execute on function public.fn_trabalhadores_configurar(uuid, boolean, uuid) to service_role;
-
 -- O número sai da própria linha da tarefa: dois eventos juntos esperam um pelo outro e não há buraco.
 create or replace function public.fn_trabalhadores_evento(
   p_org uuid, p_tarefa uuid, p_execucao uuid, p_tipo text, p_ator text, p_ator_id uuid, p_dados jsonb default '{}'::jsonb)
@@ -2459,6 +2439,10 @@ end;
 $f$;
 revoke execute on function public.fn_trabalhadores_registrar_contribuicao(uuid, uuid, uuid, text, jsonb) from public, anon, authenticated;
 grant execute on function public.fn_trabalhadores_registrar_contribuicao(uuid, uuid, uuid, text, jsonb) to service_role;
+
+-- Um aviso aberto por mudança que piorou o resultado: a medição pode repetir sem chamar a pessoa duas vezes.
+create unique index if not exists agent_inbox_items_trabalhadores_proposta_aberto_uidx
+  on public.agent_inbox_items (organization_id, ref_id) where ref_kind = 'trabalhadores_proposta' and status <> 'resolved';
 
 -- A situação da proposta sai da soma dos itens. `p_sem_nada`: a situação quando nenhum chegou a ser aplicado.
 create or replace function public.fn_trabalhadores_fechar_proposta(p_org uuid, p_proposta uuid, p_sem_nada text default 'aplicada_em_parte')

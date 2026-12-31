@@ -877,11 +877,13 @@ describe("leitura contínua", () => {
       const { conversas, cobertura } = await conversasProximas(ctx, { limite: 20 });
       expect(performance.now() - inicio).toBeLessThan(20_000);
       expect(cobertura.no_periodo).toBe(650);
+      const resto = performance.now();
       for (const c of conversas) await lerTudo(ctx, c.conversation_id);
       await entregarAnalise(ctx, analise());
       const seguinte = await analisar(e, dia(12, "11"), { ...continua, ...diaria(12) });
       expect((await conversasProximas(seguinte, { limite: 20 })).cobertura.no_periodo).toBe(630);
-      // Quase todo o tempo é gravar as 130 mil linhas do cenário; o do produto está medido acima.
+      expect(performance.now() - resto).toBeLessThan(20_000);
+      // Quase todo o tempo é gravar as 130 mil linhas do cenário (na bancada, 7 a 8 s de 9); o do produto tem os dois tetos acima.
     }, 300_000);
 
     it("a sobra mais antiga só é guardada quando começa antes das mais novas", () => {

@@ -134,7 +134,10 @@ describe("Início", () => {
         precisa_de_voce: [{ tipo: "contribuicao", id: uuid(5), tarefa_id: uuid(5), titulo: "Ordenar por prazo", em: "2026-12-21T12:00:00Z" }],
         trabalhando_agora: [{ ...tarefa({ id: uuid(1), titulo: "Ler dezembro", situacao: "em_execucao" }), iniciada_em: "2026-12-21T12:00:00Z", lidas: 3, a_ler: 12 }],
         entregas: [{ id: uuid(2), titulo: "Dúvidas de entrega", resumo: null, tipo: "texto", ref_id: null, tarefa_id: uuid(3), criada_em: "2026-12-21T12:00:00Z", tarefa_titulo: null, trabalhador: { id: uuid(9), nome: "Ana" } } as InicioDosTrabalhadores["entregas"][number]],
-        mudancas: { desde: "2026-12-20T12:00:00Z", itens: [{ tipo: "proposta_aplicada", ref_id: uuid(4), titulo: "Etapa nova", em: "2026-12-21T12:00:00Z" }] },
+        mudancas: { desde: "2026-12-20T12:00:00Z", itens: [
+          { tipo: "proposta_aplicada", ref_id: uuid(4), titulo: "Etapa nova", em: "2026-12-21T12:00:00Z" },
+          { tipo: "resultado_piorou", ref_id: uuid(6), titulo: "Mover os parados", em: "2026-12-21T11:00:00Z" },
+        ] },
       }),
     );
     montar(<Inicio />);
@@ -142,6 +145,8 @@ describe("Início", () => {
     const destino = (nome: string) => screen.getByRole("link", { name: nome }).getAttribute("href");
     expect(destino("Acompanhar")).toBe(`/app/trabalhadores/tarefas/${uuid(1)}`);
     expect(destino("Dúvidas de entrega")).toContain(uuid(3));
+    expect(screen.getByText(/Resultado pede a sua atenção/)).toBeTruthy();
+    expect(destino("Mover os parados")).toBe(`/app/trabalhadores/resultados?tarefa=${uuid(6)}`);
     expect(screen.getByText(/^Ana · /)).toBeTruthy();
     expect(screen.getByText("Mudança aplicada")).toBeTruthy();
     expect(destino("Etapa nova")).toBe(`/app/trabalhadores/propostas/${uuid(4)}`);

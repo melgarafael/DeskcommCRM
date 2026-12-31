@@ -327,6 +327,8 @@ describe("avaliação depois da mudança", () => {
     ]);
     for (const m of feitas) expect(m.ressalvas).toEqual(expect.arrayContaining([RESSALVA.sem_causa, RESSALVA.grupo_encolheu]));
     expect(await valor("select count(*)::int from public.trabalhadores_eventos where tarefa_id = $1 and tipo = 'avaliacao_medida'", [tarefa])).toBe(3);
+    // Só a que pede ajuste chama a pessoa, e uma vez, mesmo com as duas voltas juntas.
+    expect(await valor("select count(*)::int from public.agent_inbox_items where organization_id = $1 and ref_id = $2", [e.org, proposta])).toBe(1);
     const outra = await abrirEmpresa();
     expect((await listarAvaliacoes(db, outra.org, {})).data).toEqual([]);
     expect((await listarAvaliacoes(db, e.org, { tarefa_id: tarefa })).data).toHaveLength(3);
@@ -404,6 +406,7 @@ describe("avaliação depois da mudança", () => {
     expect(await mede(a, async () => {})).toEqual([["medida", "insuficiente", null], ["medida", "insuficiente", null]]);
     expect(await mede(b, () => tornarPessoal(b))).toEqual([["sem_dado", "insuficiente", "esperar"], ["sem_dado", "insuficiente", "esperar"]]);
     expect(await mede(c, (id) => pool.query("update public.trabalhadores_propostas set situacao = 'revertida' where id = $1", [id]))).toEqual([]);
+    expect(await valor("select count(*)::int from public.agent_inbox_items where organization_id = $1", [e.org])).toBe(0);
   });
 
   it("a que falha não segura a fila, e depois de dias falhando é encerrada sem dado", async () => {

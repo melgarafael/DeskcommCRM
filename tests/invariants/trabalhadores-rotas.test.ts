@@ -284,12 +284,23 @@ describe("configuração", () => {
     expect(sessao.registros[0]).toMatchObject({ action: "trabalhadores.settings_updated", organizationId: a.org });
   });
 
-  it("guarda as outras chaves da empresa e não mexe na vizinha", async () => {
+  it("guarda as outras chaves da empresa, fecha os avisos do módulo ao desligar e não mexe na vizinha", async () => {
     entrar(a, "admin");
     await pool.query(`update public.organizations set settings = settings || '{"outra": {"x": 1}}' where id = $1`, [a.org]);
+    const avisar = (org: string) => pool.query(
+      `insert into public.agent_inbox_items (organization_id, kind, severity, ref_kind, ref_id, title)
+       select $1, 'other', 'warn', tipo, gen_random_uuid(), 'Aviso fictício' from unnest(array['trabalhadores_proposta', 'trabalhadores_rotina', 'outro']) tipo`, [org]);
+    await avisar(a.org);
+    await avisar(b.org);
+    const abertos = (org: string) => valor("select array_agg(ref_kind order by ref_kind) from public.agent_inbox_items where organization_id = $1 and status <> 'resolved'", [org]);
+    await chamar(rConfiguracao.PUT, "PUT", "configuracao", { ativa: true });
+    expect(await abertos(a.org)).toEqual(["outro", "trabalhadores_proposta", "trabalhadores_rotina"]);
     await chamar(rConfiguracao.PUT, "PUT", "configuracao", { ativa: false });
     expect(await valor("select settings -> 'outra' from public.organizations where id = $1", [a.org])).toEqual({ x: 1 });
     expect(await valor("select settings -> 'trabalhadores' -> 'ativa' from public.organizations where id = $1", [b.org])).toBe(true);
+    // Desligada, a tela do aviso não existe: os do módulo fecham, só os desta empresa.
+    expect(await abertos(a.org)).toEqual(["outro"]);
+    expect(await abertos(b.org)).toEqual(["outro", "trabalhadores_proposta", "trabalhadores_rotina"]);
   });
 
   it("empresa suspensa: nem o administrador vê", async () => {

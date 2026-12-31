@@ -643,17 +643,6 @@ describe("Trabalhadores: registro", () => {
     expect(await valor("select revisao from public.trabalhadores_equipe where id = $1", [e.trabalhador])).toBe(3);
   });
 
-  it("ligar e desligar conserva o resto das configurações", async () => {
-    const e = await abrirEmpresa();
-    await pool.query(`update public.organizations set settings = '{"outra": 1, "trabalhadores": {"ativa": true, "x": 2}}' where id = $1`, [e.org]);
-    await pool.query("select public.fn_trabalhadores_configurar($1, false, $2)", [e.org, await membro(e.org, "admin")]);
-    expect(await valor("select settings from public.organizations where id = $1", [e.org])).toMatchObject({ outra: 1, trabalhadores: { ativa: false, x: 2 } });
-    expect(await valor("select public.fn_trabalhadores_empresa_ligada($1)", [e.org])).toBe(false);
-    // Ligar é do administrador: o gerente, que cria tarefas, não passa.
-    for (const papel of ["agent", "manager"])
-      expect(await erro(valor("select public.fn_trabalhadores_configurar($1, true, $2)", [e.org, await membro(e.org, papel)]))).toBe("trabalhadores_autor_sem_acesso");
-  });
-
   it("nenhuma função do módulo é da sessão, e as internas não são nem do servidor", async () => {
     const abertas = await linhas<{ nome: string }>(
       `select p.proname as nome from pg_proc p, unnest(array['anon', 'authenticated']) papel

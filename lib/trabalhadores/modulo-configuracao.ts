@@ -79,6 +79,18 @@ export async function configuracaoDaEmpresa(
   return { ...trabalhadoresDeclarados(linha.settings), uso: await usoDoMes(admin, orgId, fusoDe(linha), agora) };
 }
 
+/** Com a empresa desligada, as telas para onde estes avisos levam não existem. O que eles contam segue no módulo. */
+const fecharAvisos = (admin: SupabaseClient, orgId: string) =>
+  ler<null>(
+    admin
+      .from("agent_inbox_items")
+      .update({ status: "resolved", resolved_at: new Date().toISOString() })
+      .eq("organization_id", orgId)
+      .in("ref_kind", ["trabalhadores_proposta", "trabalhadores_rotina"])
+      .neq("status", "resolved"),
+    "agent_inbox_items",
+  );
+
 /**
  * Troca só a chave do módulo em `settings`. O `updated_at` lido vai no filtro: se outra tela gravou no
  * meio, a linha não casa e a leitura recomeça, em vez de apagar a mudança da outra.
@@ -101,7 +113,9 @@ export async function gravarConfiguracao(
         .select("id"),
       "organizations",
     );
-    if (gravadas.length === 1) return trabalhadoresDeclarados({ [TRABALHADORES_CHAVE]: bloco });
+    if (gravadas.length === 0) continue;
+    if (!mudanca.ativa) await fecharAvisos(admin, orgId);
+    return trabalhadoresDeclarados({ [TRABALHADORES_CHAVE]: bloco });
   }
   throw new Error("organizations: a configuração mudou durante a gravação");
 }
