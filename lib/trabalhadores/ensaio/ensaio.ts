@@ -6,7 +6,7 @@ import type pg from "pg";
 import { carregarBinding } from "@/lib/agent-engine/edge/llm/binding-do-ponto";
 import { temPrecoNoMotor } from "@/lib/agent-engine/edge/llm/pricing";
 import { precoDaInstalacao } from "@/lib/agent-engine/edge/llm/pricing-do-catalogo";
-import { consultaDaCandidata, criarRecuperadorDeEvidencias } from "@/lib/agent-engine/guardrails/promise/recuperar-evidencias";
+import { criarRecuperadorDeEvidencias } from "@/lib/agent-engine/guardrails/promise/recuperar-evidencias";
 import { impressaoDaVersao } from "@/lib/ai/agents/impressao-da-versao";
 import { congelarVersao } from "@/lib/ai/agents/publicar-conferido";
 import { testarVersaoDoAgente } from "@/lib/ai/agents/teste-da-versao";
@@ -49,7 +49,7 @@ export const TETOS_DO_ENSAIO = {
    * ponytail: valor fixo; se um agente caro parar aqui com frequência, calcular pelos limites da versão.
    */
   reservaDaResposta: 500_000,
-  reservaDaComparacao: 100_000,
+  reservaDaComparacao: 200_000,
   minutosDaResposta: 10,
   letrasDosDocumentos: 4000,
 } as const;
@@ -829,7 +829,7 @@ async function concluirSePronto(admin: SupabaseClient, pool: pg.Pool, e: LinhaDo
 
 /**
  * O que os documentos das duas versões dizem sobre o que cada uma respondeu, pela mesma busca que confere promessa no
- * atendimento. Curto de propósito: o pedido inteiro precisa caber na reserva da comparação, no modelo mais caro.
+ * atendimento. Curto de propósito: o pedido inteiro precisa caber na reserva da comparação.
  */
 async function materiaisDasRespostas(pool: pg.Pool, e: LinhaDoEnsaio, respostas: RespostaGuardada[]): Promise<string[]> {
   const { rows } = await pool.query<{ fontes: string[] }>(
@@ -845,10 +845,11 @@ async function materiaisDasRespostas(pool: pg.Pool, e: LinhaDoEnsaio, respostas:
   for (const r of respostas) await buscar(r.texto ?? "");
   // Um trecho de cada resposta por vez: nenhuma das duas ocupa o espaço da outra.
   const trechos = new Set([0, 1, 2, 3, 4].flatMap((n) => achados.flatMap((a) => a[n] ?? [])));
-  let cabem = TETOS_DO_ENSAIO.letrasDosDocumentos;
+  let cabem: number = TETOS_DO_ENSAIO.letrasDosDocumentos;
   return [...trechos].flatMap((t) => {
-    const parte = t.slice(0, cabem);
-    cabem -= parte.length;
+    // O corte cai entre palavras: "R$ 100" partido em "R$ 1" contradiria a resposta certa.
+    const parte = t.length <= cabem ? t : t.slice(0, cabem).replace(/\S*$/, "");
+    cabem = t.length <= cabem ? cabem - t.length : 0;
     return parte || [];
   });
 }

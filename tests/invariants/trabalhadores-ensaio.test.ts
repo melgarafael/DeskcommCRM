@@ -252,7 +252,9 @@ describe("a isenção do teste", () => {
     expect(recebidos[0]).toContain("O corte de cabelo custa R$ 80.");
     expect(recebidos[0]!.join("")).not.toMatch(/R\$ (999|50)/);
     // O pedido inteiro tem de caber na reserva da comparação.
-    expect(recebidos[0]!.join("")).toHaveLength(TETOS_DO_ENSAIO.letrasDosDocumentos);
+    const letras = recebidos[0]!.join("");
+    expect(letras.length).toBeLessThanOrEqual(TETOS_DO_ENSAIO.letrasDosDocumentos);
+    expect(letras).toMatch(/(regra|da|casa) $/);
   });
 });
 
