@@ -218,7 +218,7 @@ export interface ReactivitySummary {
   reacted: number;
 }
 
-function parseCancelOnReply(raw: unknown): boolean {
+export function parseCancelOnReply(raw: unknown): boolean {
   const parsed = triggerConfigSchema.safeParse(raw);
   if (!parsed.success) return false;
   // ⚠️ `appointment_no_show` CANCELA MESMO SEM O CAMPO GRAVADO — é o único

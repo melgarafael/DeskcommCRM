@@ -686,7 +686,12 @@ function CardDoFunil({
             />
           </Button>
         </h2>
-        <p className="text-xs text-muted-foreground">/{pipeline.slug}</p>
+        <p
+          className="text-xs text-muted-foreground"
+          title={t("O identificador técnico não muda ao renomear o funil.")}
+        >
+          {t("Identificador técnico:")} <span className="font-mono">{pipeline.slug}</span>
+        </p>
       </header>
       <div id={idDoCorpo} hidden={!aberto} data-testid={idDoCorpo}>
         <div className="flex flex-col gap-6">
@@ -1369,6 +1374,13 @@ function PipelineEditor({
     ? `${etapas.find((e) => e.id === etapaDeclarada)?.name ?? t("Etapa removida")} (${t("indisponível")})`
     : "";
 
+  const idContato = `funil-${pipeline.id}-contato`;
+  const idNegocio = `funil-${pipeline.id}-negocio`;
+  const idGanho = `funil-${pipeline.id}-ganho`;
+  const idPerdido = `funil-${pipeline.id}-perdido`;
+  const idMotivosDePerda = `funil-${pipeline.id}-motivos-de-perda`;
+  const idMotivosDeGanho = `funil-${pipeline.id}-motivos-de-ganho`;
+
   return (
     <div className="space-y-4" data-testid={`editor-${pipeline.id}`}>
       <h3 className="text-sm font-semibold">{t("Vocabulário e campos")}</h3>
@@ -1378,20 +1390,20 @@ function PipelineEditor({
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <div className="space-y-1">
-          <Label className="text-xs">{t("Contato")}</Label>
-          <Input value={lead} onChange={(e) => setLead(e.target.value)} />
+          <Label className="text-xs" htmlFor={idContato}>{t("Contato")}</Label>
+          <Input id={idContato} value={lead} onChange={(e) => setLead(e.target.value)} />
         </div>
         <div className="space-y-1">
-          <Label className="text-xs">{t("Negócio")}</Label>
-          <Input value={deal} onChange={(e) => setDeal(e.target.value)} />
+          <Label className="text-xs" htmlFor={idNegocio}>{t("Negócio")}</Label>
+          <Input id={idNegocio} value={deal} onChange={(e) => setDeal(e.target.value)} />
         </div>
         <div className="space-y-1">
-          <Label className="text-xs">{t("Ganho")}</Label>
-          <Input value={won} onChange={(e) => setWon(e.target.value)} />
+          <Label className="text-xs" htmlFor={idGanho}>{t("Ganho")}</Label>
+          <Input id={idGanho} value={won} onChange={(e) => setWon(e.target.value)} />
         </div>
         <div className="space-y-1">
-          <Label className="text-xs">{t("Perdido")}</Label>
-          <Input value={lost} onChange={(e) => setLost(e.target.value)} />
+          <Label className="text-xs" htmlFor={idPerdido}>{t("Perdido")}</Label>
+          <Input id={idPerdido} value={lost} onChange={(e) => setLost(e.target.value)} />
         </div>
       </div>
 
@@ -1415,8 +1427,11 @@ function PipelineEditor({
       />
 
       <div className="space-y-1">
-        <Label className="text-xs">{t("Motivos de perda (separados por vírgula)")}</Label>
+        <Label className="text-xs" htmlFor={idMotivosDePerda}>
+          {t("Motivos de perda (separados por vírgula)")}
+        </Label>
         <Input
+          id={idMotivosDePerda}
           aria-label={t("Motivos de perda")}
           value={reasonsText}
           onChange={(e) => aoEditarMotivosDePerda(e.target.value)}
@@ -1477,8 +1492,14 @@ function PipelineEditor({
       </div>
 
       <div className="space-y-1">
-        <Label className="text-xs">{t("Motivos de ganho (separados por vírgula)")}</Label>
-        <Input value={wonReasonsText} onChange={(e) => setWonReasonsText(e.target.value)} />
+        <Label className="text-xs" htmlFor={idMotivosDeGanho}>
+          {t("Motivos de ganho (separados por vírgula)")}
+        </Label>
+        <Input
+          id={idMotivosDeGanho}
+          value={wonReasonsText}
+          onChange={(e) => setWonReasonsText(e.target.value)}
+        />
         <p className="text-xs text-muted-foreground">
           {t(
             "Sem motivos cadastrados o motivo de ganho é texto livre. Com a lista, só o que está nela é aceito.",

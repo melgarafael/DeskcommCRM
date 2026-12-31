@@ -594,7 +594,7 @@
         },
         {
           "nome": "criarComRascunhoSchema",
-          "origem": "local",
+          "origem": "@/lib/agenda/tipos-de-agendamento",
           "hash": "8fba77b82a7329bc"
         },
         {

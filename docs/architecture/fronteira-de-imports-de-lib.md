@@ -84,6 +84,7 @@ O núcleo conhece o contrato/porta do módulo para chamá-lo quando o módulo es
 | `lib/followup/atendimento.ts` | `revisao-por-km` | ao fim do fluxo, arma a próxima revisão (`revisao-por-km/pelo-fluxo`) |
 | `lib/leads/encerramento.ts` | `financeiro` | o fecho do negócio move a recorrência (`financeiro/recorrencia-do-fecho`) |
 | `lib/lgpd/export-collector.ts` | `hotelaria` | a exportação LGPD inclui a amostra de hotelaria do titular (`hotelaria/amostra-do-titular`, `hotelaria/mapeamento`) |
+| `lib/mcp/server.ts` | `trabalhadores` | a porta única do MCP oferece as ferramentas do módulo à execução de um trabalhador, confere a execução a cada chamada e redige a saída dela (`trabalhadores/execucao-viva`, `trabalhadores/ferramentas`) |
 | `lib/modulos/desvios-da-entrada.ts` | `ouvidoria` | o roteador de desvios da entrada chama a porta de ouvidoria (`ouvidoria/whatsapp`) |
 | `lib/schemas/cobranca-plano.ts` | `cobranca` | o schema de plano usa o vocabulário de assinatura (`cobranca/vocabulario`) |
 | `lib/schemas/cobranca-indicacao-repasse.ts` | `cobranca` | o schema do repasse usa a competência, o dia do pagamento e o vocabulário monetário da cobrança (`cobranca/indicacao`, `cobranca/pagamento-manual`, `cobranca/vocabulario`) |

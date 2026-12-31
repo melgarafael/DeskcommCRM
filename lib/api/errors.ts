@@ -483,6 +483,98 @@ export const ApiErrorCodes = {
   hotelaria_signature_invalid: "hotelaria_signature_invalid", // 401: assinatura ou segredo do webhook não confere
   hotelaria_property_needs_channel: "hotelaria_property_needs_channel", // 422: a jornada pronta precisa do número de WhatsApp do hotel
   hotelaria_funnel_required: "hotelaria_funnel_required", // 422: todo hotel tem funil (decisão 5 do desenho)
+  // Trabalhadores de IA: a frase e a situação de cada um estão em `lib/trabalhadores/modulo-recusas.ts`.
+  trabalhadores_acao_indisponivel: "trabalhadores_acao_indisponivel", // 409
+  trabalhadores_acao_invalida: "trabalhadores_acao_invalida", // 422
+  trabalhadores_ainda_parando: "trabalhadores_ainda_parando", // 409
+  trabalhadores_alvo_fora: "trabalhadores_alvo_fora", // 422
+  trabalhadores_autonomia_maior_que_a_da_mae: "trabalhadores_autonomia_maior_que_a_da_mae", // 422
+  trabalhadores_autor_sem_acesso: "trabalhadores_autor_sem_acesso", // 403
+  trabalhadores_combinacao_invalida: "trabalhadores_combinacao_invalida", // 422
+  trabalhadores_comentario_invalido: "trabalhadores_comentario_invalido", // 422
+  trabalhadores_conta_de_outra_pessoa: "trabalhadores_conta_de_outra_pessoa", // 403
+  trabalhadores_conta_ja_ligada: "trabalhadores_conta_ja_ligada", // 409
+  trabalhadores_conta_sem_login: "trabalhadores_conta_sem_login", // 409
+  trabalhadores_dependencia_em_ciclo: "trabalhadores_dependencia_em_ciclo", // 422
+  trabalhadores_dependencia_inexistente: "trabalhadores_dependencia_inexistente", // 422
+  trabalhadores_em_execucao: "trabalhadores_em_execucao", // 409
+  trabalhadores_empresa_desligada: "trabalhadores_empresa_desligada", // 409
+  trabalhadores_execucao_encerrada: "trabalhadores_execucao_encerrada", // 409
+  trabalhadores_ferramenta_fora_da_mae: "trabalhadores_ferramenta_fora_da_mae", // 422
+  trabalhadores_filhas_demais: "trabalhadores_filhas_demais", // 422
+  trabalhadores_gatilho_invalido: "trabalhadores_gatilho_invalido", // 422
+  trabalhadores_limite_apagado: "trabalhadores_limite_apagado", // 409
+  trabalhadores_mandato_so_da_pessoa: "trabalhadores_mandato_so_da_pessoa", // 403
+  trabalhadores_modelo_sem_preco: "trabalhadores_modelo_sem_preco", // 422
+  trabalhadores_pedido_vazio: "trabalhadores_pedido_vazio", // 422
+  trabalhadores_chave_indisponivel: "trabalhadores_chave_indisponivel", // 422
+  trabalhadores_pergunta_inexistente: "trabalhadores_pergunta_inexistente", // 422
+  trabalhadores_periodo_invalido: "trabalhadores_periodo_invalido", // 422
+  trabalhadores_profundidade_maxima: "trabalhadores_profundidade_maxima", // 422
+  trabalhadores_recorte_inexistente: "trabalhadores_recorte_inexistente", // 422
+  trabalhadores_rotina_mudou: "trabalhadores_rotina_mudou", // 409
+  trabalhadores_revisao_mudou: "trabalhadores_revisao_mudou", // 409
+  trabalhadores_sem_trabalhador: "trabalhadores_sem_trabalhador", // 422
+  trabalhadores_tarefa_encerrada: "trabalhadores_tarefa_encerrada", // 409
+  trabalhadores_texto_vazio: "trabalhadores_texto_vazio", // 422
+  trabalhadores_trabalhador_indisponivel: "trabalhadores_trabalhador_indisponivel", // 422
+  trabalhadores_verba_maior_que_a_da_mae: "trabalhadores_verba_maior_que_a_da_mae", // 422
+  trabalhadores_verba_obrigatoria: "trabalhadores_verba_obrigatoria", // 422
+  trabalhadores_codigo_invalido: "trabalhadores_codigo_invalido", // 422
+  trabalhadores_fora_do_alcance_da_mae: "trabalhadores_fora_do_alcance_da_mae", // 422
+  trabalhadores_tarefa_redigida: "trabalhadores_tarefa_redigida", // 409
+  trabalhadores_tentativas_demais: "trabalhadores_tentativas_demais", // 429
+  trabalhadores_tentativa_em_andamento: "trabalhadores_tentativa_em_andamento", // 429: outra chamada de modelo da mesma execução ainda está aberta
+  trabalhadores_verba_reservada: "trabalhadores_verba_reservada", // 429: a verba que falta está reservada por outra chamada em andamento
+  // Propostas e ensaios: `lib/trabalhadores/propostas/comum.ts`.
+  trabalhadores_agente_a_escolher: "trabalhadores_agente_a_escolher", // 422
+  trabalhadores_aprovador_sem_acesso: "trabalhadores_aprovador_sem_acesso", // 409
+  trabalhadores_autonomia_insuficiente: "trabalhadores_autonomia_insuficiente", // 403
+  trabalhadores_conteudo_invalido: "trabalhadores_conteudo_invalido", // 422
+  trabalhadores_decisao_indisponivel: "trabalhadores_decisao_indisponivel", // 422
+  trabalhadores_efeito_desconhecido: "trabalhadores_efeito_desconhecido", // 422
+  trabalhadores_ensaio_caso_protegido_em_teste: "trabalhadores_ensaio_caso_protegido_em_teste", // 409
+  trabalhadores_ensaio_caso_protegido_sem_resposta: "trabalhadores_ensaio_caso_protegido_sem_resposta", // 409
+  trabalhadores_ensaio_caso_sem_liberacao: "trabalhadores_ensaio_caso_sem_liberacao", // 409
+  trabalhadores_ensaio_casos_demais: "trabalhadores_ensaio_casos_demais", // 422
+  trabalhadores_ensaio_conversa_indisponivel: "trabalhadores_ensaio_conversa_indisponivel", // 422
+  trabalhadores_ensaio_em_andamento: "trabalhadores_ensaio_em_andamento", // 409
+  trabalhadores_ensaio_piorou_caso_protegido: "trabalhadores_ensaio_piorou_caso_protegido", // 409
+  trabalhadores_ensaio_sem_casos: "trabalhadores_ensaio_sem_casos", // 422
+  trabalhadores_ensaios_demais: "trabalhadores_ensaios_demais", // 429
+  trabalhadores_impedida: "trabalhadores_impedida", // 422
+  trabalhadores_item_inexistente: "trabalhadores_item_inexistente", // 422
+  trabalhadores_model_requires_own_key: "trabalhadores_model_requires_own_key", // 422
+  trabalhadores_mudou_desde_a_aplicacao: "trabalhadores_mudou_desde_a_aplicacao", // 409
+  trabalhadores_mudou_desde_a_previa: "trabalhadores_mudou_desde_a_previa", // 409
+  trabalhadores_nada_a_aplicar: "trabalhadores_nada_a_aplicar", // 422
+  trabalhadores_operacao_fora_da_funcao: "trabalhadores_operacao_fora_da_funcao", // 403
+  trabalhadores_papel_insuficiente: "trabalhadores_papel_insuficiente", // 403
+  trabalhadores_proposta_ja_decidida: "trabalhadores_proposta_ja_decidida", // 409
+  trabalhadores_proposta_mudou: "trabalhadores_proposta_mudou", // 409
+  trabalhadores_proposta_nao_aprovada: "trabalhadores_proposta_nao_aprovada", // 409
+  trabalhadores_proposta_vencida: "trabalhadores_proposta_vencida", // 409
+  trabalhadores_sem_ensaio_para_isto: "trabalhadores_sem_ensaio_para_isto", // 422
+  trabalhadores_sem_volta: "trabalhadores_sem_volta", // 422
+  trabalhadores_sugestao_nao_aplicada: "trabalhadores_sugestao_nao_aplicada", // 409
+  // Análises, achados e avaliações: `lib/trabalhadores/analise/`.
+  trabalhadores_analise_recusada: "trabalhadores_analise_recusada", // 422
+  trabalhadores_metrica_so_da_avaliacao: "trabalhadores_metrica_so_da_avaliacao", // 422
+  trabalhadores_achado_ja_entregue: "trabalhadores_achado_ja_entregue", // 422
+  trabalhadores_achado_redigido: "trabalhadores_achado_redigido", // 422
+  trabalhadores_conversa_fora_do_alcance: "trabalhadores_conversa_fora_do_alcance", // 422
+  trabalhadores_entrega_em_andamento: "trabalhadores_entrega_em_andamento", // 422
+  trabalhadores_funil_nao_encontrado: "trabalhadores_funil_nao_encontrado", // 422
+  trabalhadores_periodo_grande_demais: "trabalhadores_periodo_grande_demais", // 422
+  trabalhadores_sem_grupo: "trabalhadores_sem_grupo", // 422
+  // Contribuição com o sistema: `lib/trabalhadores/contribuidor/`.
+  trabalhadores_outro_tipo: "trabalhadores_outro_tipo", // 409
+  trabalhadores_texto_apagado: "trabalhadores_texto_apagado", // 409
+  trabalhadores_tem_vinculo: "trabalhadores_tem_vinculo", // 409
+  trabalhadores_sem_pais: "trabalhadores_sem_pais", // 409
+  trabalhadores_tem_dado_pessoal: "trabalhadores_tem_dado_pessoal", // 422
+  trabalhadores_protocol_unsupported: "trabalhadores_protocol_unsupported", // 426: o executor fala outra versão
+  trabalhadores_model_request_refused: "trabalhadores_model_request_refused", // 400, 403 ou 415: pedido de modelo fora das regras
 
   // 500 / upstream
   internal_error: "internal_error",

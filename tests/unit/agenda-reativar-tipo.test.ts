@@ -389,10 +389,10 @@ describe("travessia tela → rota: a tela não manda campo que a rota descarta",
   const modulo = ast(MODULO_TIPOS);
   const tela = ast(TELA);
   // `camposDoTipo` e `alterarSchema` moraram nesta rota até a #4688; hoje moram
-  // no módulo. `criarComRascunhoSchema` nunca saiu da rota (a criação ficou).
+  // no módulo, e `criarComRascunhoSchema` foi junto quando a criação virou serviço.
   const camposDoTipo = chavesDaConstante([rota, modulo], "camposDoTipo");
   const soNoPatch = chavesDoExtend([rota, modulo], "alterarSchema");
-  const soNaCriacao = chavesDoExtend([rota], "criarComRascunhoSchema");
+  const soNaCriacao = chavesDoExtend([rota, modulo], "criarComRascunhoSchema");
 
   it("CONTROLE: as duas pontas foram realmente lidas", () => {
     // Sem isto, um `camposDoTipo` que o leitor não achasse viraria lista vazia e

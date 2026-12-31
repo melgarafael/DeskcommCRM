@@ -28,7 +28,7 @@ const DOIS = [
 describe("grupo Módulos gerado: sem módulo, nada muda", () => {
   for (const { platform, role } of PAPEIS) {
     it(`sidebarGroups idêntico com lista vazia ou ausente (${role ?? "plataforma"})`, () => {
-      const sem = sidebarGroups(platform, role);
+      const sem = sidebarGroups(platform, role, undefined, [], []);
       expect(sidebarGroups(platform, role, undefined, [], [], [])).toEqual(sem);
       expect(sidebarGroups(platform, role, undefined, [], [], undefined)).toEqual(sem);
       expect(sem.some((g) => g.group.id === "modulos")).toBe(false);

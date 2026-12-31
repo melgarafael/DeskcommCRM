@@ -41,7 +41,7 @@
  *    rankings e a lista desta tela saem da MESMA lista de vendas — nunca de
  *    réguas diferentes.
  */
-import { MOTIVO_DA_TRANSFERENCIA } from "@/lib/leads/motivo-da-perda";
+import { contarFechados } from "@/lib/metrics/negocios-fechados";
 import { normalizarTagDoRelatorio, passaNoFiltro, type FiltroDoRelatorio } from "./comercial";
 import { dataNoFuso, proximoDia, type JanelaDoRelatorio } from "./janela";
 
@@ -305,14 +305,13 @@ export function montarPainelDeVendas(entrada: {
   }
 
   // ── 5. A conversão: negócios FECHADOS na janela (ganhos e perdidos) ──────
-  let ganhos = 0;
-  let perdidos = 0;
-  for (const n of entrada.negocios) {
-    if (naJanela(n.closed_at) === null) continue;
-    if (!passaNoFiltro({ pipeline_id: n.pipeline_id ?? null, tags: n.tags ?? null }, filtro)) continue;
-    if (n.status === "won") ganhos++;
-    else if (n.status === "lost" && n.lost_reason?.trim() !== MOTIVO_DA_TRANSFERENCIA) perdidos++;
-  }
+  const { ganhos, perdidos, taxa } = contarFechados(
+    entrada.negocios.filter(
+      (n) =>
+        naJanela(n.closed_at) !== null &&
+        passaNoFiltro({ pipeline_id: n.pipeline_id ?? null, tags: n.tags ?? null }, filtro),
+    ),
+  );
 
   // ── 6. Rankings e a lista ────────────────────────────────────────────────
   const ordenadas = [...vendas].sort((a, b) => b.dia.localeCompare(a.dia) || a.id.localeCompare(b.id));
@@ -325,7 +324,7 @@ export function montarPainelDeVendas(entrada: {
     ticket_medio_centavos: comValor > 0 ? Math.round(vendido / comValor) : null,
     negocios_ganhos: ganhos,
     perdidos,
-    conversao: ganhos + perdidos > 0 ? ganhos / (ganhos + perdidos) : null,
+    conversao: taxa,
     granularidade,
     serie,
     origens: {
