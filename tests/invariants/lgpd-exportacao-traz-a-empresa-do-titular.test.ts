@@ -141,6 +141,19 @@ describe("o titular é outra pessoa ligada ao mesmo MEI", () => {
     }
   });
 
+  it("homônimo exato ligado a um MEI sem documento de pessoa: não recebe a empresa", async () => {
+    const semDocumento = await empresa(
+      ORG,
+      "JOAO CARLOS DA SILVA - ME",
+      "Empresário (Individual)",
+      "11444777000161",
+    );
+    const { contato: homonimo } = await pessoaComContato(NOME_DO_DONO, [semDocumento]);
+    const dados = await exportar(homonimo);
+    expect(dados.b2b?.vinculos).toHaveLength(1);
+    expect(dados.b2b).not.toHaveProperty("empresas");
+  });
+
   it.each([
     ["com outro nome", "Maria Souza"],
     ["homônimo exato sem CPF na ficha", NOME_DO_DONO],

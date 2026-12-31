@@ -21,13 +21,13 @@ describe("a empresa que é o próprio titular", () => {
     ["CPF da razão social igual ao da ficha", mei, titular("Joãozinho", CPF)],
     [
       "razão social com a raiz do CNPJ na frente",
-      { ...mei, legal_name: "11.222.333 JOÃO CARLOS DA SILVA" },
+      { ...mei, legal_name: `11.222.333 JOÃO CARLOS DA SILVA ${CPF}` },
       titular("João Carlos da Silva", CPF),
     ],
     [
       "razão social com o sufixo ME",
-      { ...mei, legal_name: "JOAO CARLOS DA SILVA - ME" },
-      titular("João Carlos da Silva"),
+      { ...mei, legal_name: `JOAO CARLOS DA SILVA ${CPF} - ME` },
+      titular("João Carlos da Silva", CPF),
     ],
     ["natureza ainda não consultada, CPF no nome", { ...mei, legal_nature: null }, titular(null, CPF)],
     [
@@ -59,22 +59,31 @@ describe("a empresa que é de outra pessoa, ou de uma pessoa jurídica", () => {
       },
       titular("Іваненко Іван Іванович"),
     ],
+    [
+      "empresa sem documento de pessoa, homônimo exato",
+      { ...mei, legal_name: "JOAO CARLOS DA SILVA - ME" },
+      titular("João Carlos da Silva"),
+    ],
+    [
+      "empresa sem documento de pessoa, homônimo com CPF na ficha",
+      { ...mei, legal_name: "11.222.333 JOÃO CARLOS DA SILVA" },
+      titular("João Carlos da Silva", CPF),
+    ],
     ["parte do nome", mei, titular("João Silva")],
     ["só o primeiro nome", { ...mei, legal_name: "JOAO" }, titular("João")],
     ["titular sem nome e sem CPF", { ...mei, legal_name: null }, titular(null)],
     [
       "limitada com o nome do sócio",
-      { ...mei, legal_name: "JOAO CARLOS DA SILVA", legal_nature: "Sociedade Empresária Limitada" },
-      titular("João Carlos da Silva"),
+      { ...mei, legal_nature: "Sociedade Empresária Limitada" },
+      titular("João Carlos da Silva", CPF),
     ],
     [
       "EIRELI, que é pessoa jurídica",
       {
         ...mei,
-        legal_name: "JOAO CARLOS DA SILVA",
         legal_nature: "Empresa Individual de Responsabilidade Limitada (de Natureza Empresária)",
       },
-      titular("João Carlos da Silva"),
+      titular("João Carlos da Silva", CPF),
     ],
     [
       "natureza desconhecida e só o nome igual",

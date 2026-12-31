@@ -2323,7 +2323,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
   if (contactId) {
     const { data: vinculo, error: eVinculo } = await admin
       .from("contacts")
-      .select("person_id, company_id, name, cpf_hash")
+      .select("person_id, company_id, cpf_hash")
       .eq("organization_id", organizationId)
       .eq("id", contactId)
       .maybeSingle();
@@ -2363,10 +2363,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
         .in("id", lote),
     );
     if (eE) throw eE;
-    const titular = {
-      nome: pessoa ? pessoa.full_name : (vinculo?.name ?? null),
-      cpf_hash: vinculo?.cpf_hash ?? null,
-    };
+    const titular = { cpf_hash: vinculo?.cpf_hash ?? null };
     const empresas = ligadas.filter((empresa) => empresaEhDoTitular(empresa, titular));
     const { data: linhas, error: eL } = await admin
       .from("import_rows")
