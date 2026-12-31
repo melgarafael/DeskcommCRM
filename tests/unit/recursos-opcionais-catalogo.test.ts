@@ -82,6 +82,15 @@ describe("o catálogo de recursos opcionais não deixa recurso de fora", () => {
     const doServidor = RECURSOS_OPCIONAIS.filter((r) => r.nivel === "servidor");
     expect(doServidor.length).toBeGreaterThan(5);
     expect(doServidor.filter((r) => !new RegExp(`\\b${r.id}\\b`).test(estado)).map((r) => r.id)).toEqual([]);
+    // O detector existir não basta: a linha precisa repetir o que ele respondeu.
+    const lido = (r: (typeof doServidor)[number], v: boolean | "sem_resposta" | null) =>
+      r.ler?.({ modulos: [], settings: {}, servidor: { [r.id]: v }, telefonia: null });
+    expect(
+      doServidor
+        .filter((r) => lido(r, true) !== "ligado" || lido(r, false) !== "desligado" || lido(r, null) !== "nao_lido")
+        .map((r) => r.id),
+    ).toEqual([]);
+    expect(lido(doServidor.find((r) => r.id === "telefonia_sip")!, "sem_resposta")).toBe("sem_resposta");
     expect(
       doServidor.filter((r) => !r.href && !r.variaveis?.length && !r.comoLigar?.includes(".env.example")).map((r) => r.id),
     ).toEqual([]);
