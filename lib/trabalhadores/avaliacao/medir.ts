@@ -13,7 +13,7 @@ import { calcularMetrica, type RetratoCalculado } from "../metricas/calcular";
 import { DEFINICAO, RESSALVA } from "../metricas/definicoes";
 import { guardarRetrato } from "../metricas/medir";
 import { estadoNaEmpresa } from "../modulo";
-import { agendarAvaliacoes, foiAplicada } from "./agendar";
+import { agendarAvaliacoes, foiAplicada, itensAplicados } from "./agendar";
 import { concluir, type Conclusao } from "./concluir";
 import { ehDeGrupo, medirGrupo, type AlvoDaAvaliacao, type IndicadorDeGrupo } from "./grupo";
 
@@ -95,7 +95,7 @@ const fechar = (admin: SupabaseClient, v: Vencida, campos: Record<string, unknow
   );
 
 async function desistir(admin: SupabaseClient, v: Vencida): Promise<void> {
-  const fim = { situacao: "sem_dado", grau: "insuficiente", recomendacao: "esperar" } as const;
+  const fim = { situacao: "sem_dado", grau: "insuficiente", recomendacao: v.proposta_id ? "esperar" : null } as const;
   const fechadas = await fechar(admin, v, { ...fim, ressalvas: [RESSALVA.nao_deu_para_medir] });
   if (fechadas.length === 0) return;
   await registrarEvento(admin, v.organization_id, v.tarefa_id, null, "avaliacao_medida", { avaliacao_id: v.id, indicador: v.indicador, ...fim });
@@ -123,14 +123,17 @@ async function medirUma(admin: SupabaseClient, v: Vencida, agora: Date): Promise
           .eq("organization_id", orgId).eq("id", v.proposta_id).maybeSingle(),
       )
     : null;
-  // Rejeitada, desfeita ou parada antes de aplicar: não há mudança a medir.
-  if (proposta && !foiAplicada(proposta.situacao)) {
+  const aplicados = proposta && foiAplicada(proposta.situacao) ? await itensAplicados(admin, orgId, v.proposta_id!) : [];
+  // Rejeitada, desfeita ou sem nenhum item aplicado: não há mudança a medir.
+  if (proposta && aplicados.length === 0) {
     await fechar(admin, v, { situacao: "cancelada" });
     return false;
   }
-  const calculado = await resultadoDe(admin, orgId, v, agora);
+  const calculado = await resultadoDe(admin, orgId, v, new Set(aplicados.map((i) => i.alvo_id)), agora);
   const resultado: RetratoDeMetrica = await guardarRetrato(admin, orgId, v.tarefa_id, null, calculado);
-  const c = concluir(resultado, v.referencia, proposta?.reversivel === true);
+  const conclusao = concluir(resultado, v.referencia, proposta?.reversivel === true);
+  // Sem mudança, não há o que manter, ajustar ou desfazer: só se mostra o número.
+  const c = v.proposta_id ? conclusao : { ...conclusao, recomendacao: null, ressalvas: conclusao.ressalvas.filter((r) => r !== "sem_causa") };
   // Antes de fechar: se isto falhar, a próxima rodada mede de novo. Repetir não abre outro aviso.
   if (v.proposta_id && c.piorou) {
     // A correção não serviu: o achado volta para a lista, mesmo que já estivesse resolvido.
@@ -154,7 +157,8 @@ async function medirUma(admin: SupabaseClient, v: Vencida, agora: Date): Promise
   await ler(
     "entrega da avaliação",
     admin.from("trabalhadores_entregas").insert({
-      organization_id: orgId, tarefa_id: v.tarefa_id, tipo: "avaliacao", titulo: "Resultado depois da mudança",
+      organization_id: orgId, tarefa_id: v.tarefa_id, tipo: "avaliacao",
+      titulo: v.proposta_id ? "Resultado depois da mudança" : "Resultado da medição",
       resumo: DEFINICAO[v.indicador].texto, ref_id: v.id, conteudo: { indicador: v.indicador, grau: c.grau, recomendacao: c.recomendacao },
     }),
   ).catch((erro: unknown) => {
@@ -181,7 +185,7 @@ async function avisarQuePiorou(admin: SupabaseClient, orgId: string, propostaId:
   if (error && error.code !== "23505") throw new Error(`aviso de resultado: ${error.message}`);
 }
 
-async function resultadoDe(admin: SupabaseClient, orgId: string, v: Vencida, agora: Date): Promise<RetratoCalculado> {
+async function resultadoDe(admin: SupabaseClient, orgId: string, v: Vencida, aplicados: ReadonlySet<string | null>, agora: Date): Promise<RetratoCalculado> {
   const fuso = await fusoDaEmpresa(admin, orgId);
   if (!ehDeGrupo(v.indicador)) {
     const { pipeline_id, canal_id } = await recorteDaTarefa({ admin, orgId, tarefaId: v.tarefa_id });
@@ -189,18 +193,20 @@ async function resultadoDe(admin: SupabaseClient, orgId: string, v: Vencida, ago
       metrica: v.indicador, de: v.janela_inicio, ate: v.medir_em, fuso, pipelineId: pipeline_id, canalId: canal_id, agora,
     });
   }
-  return retratoDoGrupo(admin, orgId, v, v.indicador, fuso, agora);
+  return retratoDoGrupo(admin, orgId, v, v.indicador, aplicados, fuso, agora);
 }
 
 async function retratoDoGrupo(
-  admin: SupabaseClient, orgId: string, v: Vencida, indicador: IndicadorDeGrupo, fuso: string, agora: Date,
+  admin: SupabaseClient, orgId: string, v: Vencida, indicador: IndicadorDeGrupo, aplicados: ReadonlySet<string | null>, fuso: string, agora: Date,
 ): Promise<RetratoCalculado> {
-  const { linhas: alvos, truncado, erro } = await lerPaginado<AlvoDaAvaliacao>((inicio, fim, contar) =>
+  const { linhas, truncado, erro } = await lerPaginado<AlvoDaAvaliacao & { lead_id: string | null }>((inicio, fim, contar) =>
     admin
-      .from("trabalhadores_avaliacao_alvos").select("contact_id, incluido_em", contar ? { count: "exact" } : undefined)
+      .from("trabalhadores_avaliacao_alvos").select("contact_id, lead_id, incluido_em", contar ? { count: "exact" } : undefined)
       .eq("organization_id", orgId).eq("avaliacao_id", v.id).order("contact_id").range(inicio, fim),
   );
   if (erro || truncado) throw new Error(`grupo da avaliação: ${erro ?? "leitura cortada"}`);
+  // Quem teve a mudança desfeita sai da conta. Com o negócio apagado não dá para saber, e a pessoa fica.
+  const alvos = v.proposta_id ? linhas.filter((a) => !a.lead_id || aplicados.has(a.lead_id)) : linhas;
   const { fizeram, total, ressalvas } = await medirGrupo(
     admin, orgId, indicador, alvos, Date.parse(v.medir_em) - Date.parse(v.janela_inicio),
   );

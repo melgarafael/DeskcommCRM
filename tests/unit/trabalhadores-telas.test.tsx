@@ -848,7 +848,7 @@ describe("Análise", () => {
     await waitFor(() => expect(s.enviadas("post", "/achados")[0]!.corpo).toEqual({ acao: "ignorar", texto: "Já foi corrigido" }));
   });
 
-  it.each(["novo", "em_correcao"])("achado %s: a pessoa marca como resolvido", async (situacao) => {
+  it.each(["novo", "em_correcao", "monitorando"])("achado %s: a pessoa marca como resolvido", async (situacao) => {
     const a = analise();
     s.responder(`get ${caminho}`, { data: { ...a, achados: [{ ...a.achados[0]!, situacao }] } });
     s.responder("post /achados", { data: { id: uuid(4), situacao: "resolvido", tarefa_id: null } });
@@ -1040,7 +1040,7 @@ describe("Ensaio e resultados", () => {
           id: uuid(70),
           tarefa_id: uuid(1),
           tarefa_titulo: "Retorno de orçamento",
-          proposta_id: null,
+          proposta_id: uuid(2),
           indicador: "responderam_no_grupo",
           situacao: "sem_dado",
           grupo_total: 12,
@@ -1095,6 +1095,14 @@ describe("Ensaio e resultados", () => {
     montar(<Resultados />);
     await screen.findByText("Ajustar a mudança");
     expect(screen.queryByText(frase)).toBeNull();
+    cleanup();
+
+    // Medição pedida sem mudança: não fala em mudança nem em decisão.
+    s.responder("get /avaliacoes", { data: [{ ...medida, proposta_id: null }] });
+    montar(<Resultados />);
+    await screen.findByText("Esta medição não é de uma mudança. Ela só mostra o antes e o depois.");
+    expect(screen.queryByText(frase)).toBeNull();
+    expect(screen.queryByText(/^Só observado/)).toBeNull();
   });
 
   it("pergunta que não foi comparada diz por quê", async () => {

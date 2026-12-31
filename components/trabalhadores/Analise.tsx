@@ -373,7 +373,7 @@ function Achado({ achado: a }: { achado: AchadoDaAnalise }) {
             {t("Monitorar")}
           </Button>
         ) : null}
-        {a.situacao === "novo" || a.situacao === "em_correcao" ? (
+        {a.situacao !== "ignorado" && a.situacao !== "resolvido" ? (
           <>
             <Button size="sm" variant="outline" disabled={agir.isPending} onClick={() => fazer({ acao: "resolver" })}>
               {t("Marcar como resolvido")}

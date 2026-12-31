@@ -595,8 +595,12 @@ describe("aplicar", () => {
     // Aplicar de novo não tenta o item em dúvida.
     await aplicar(id);
     expect(await itens(id)).toEqual(["incerto/sem_confirmacao"]);
+    // Em dúvida não se mede; confirmado, a medição entra.
+    const medicoes = () => valor("select count(*)::int from public.trabalhadores_avaliacoes where proposta_id = $1", [id]);
+    expect(await medicoes()).toBe(0);
     await resolverIncertos(admin, pool, "r");
     expect(await itens(id)).toEqual(["aplicado"]);
+    expect(await medicoes()).toBe(1);
     expect(await anotacoes()).toBe(1);
     expect(await situacao(id)).toBe("aplicada");
   });

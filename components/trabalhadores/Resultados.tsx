@@ -134,11 +134,14 @@ function Avaliacao({ avaliacao: a }: { avaliacao: AvaliacaoDoResultado }) {
           ))}
         </dl>
       ) : null}
-      {a.grau ? <p>{t(GRAU[a.grau])}</p> : null}
+      {a.grau && a.proposta_id ? <p>{t(GRAU[a.grau])}</p> : null}
+      {a.situacao === "medida" && !a.proposta_id ? (
+        <p>{t("Esta medição não é de uma mudança. Ela só mostra o antes e o depois.")}</p>
+      ) : null}
       {a.ressalvas.filter((r) => SEM_CONCLUSAO.has(r)).map(t).map((r) => (
         <p key={r}>{r}</p>
       ))}
-      {a.recomendacao ? (
+      {!a.proposta_id ? null : a.recomendacao ? (
         <p>
           <span className="text-text-muted">{t("Recomendação")}: </span>
           <span className="font-medium">{t(RECOMENDACAO[a.recomendacao])}</span>

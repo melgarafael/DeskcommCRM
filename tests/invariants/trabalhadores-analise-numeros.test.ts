@@ -460,7 +460,7 @@ describe("avaliação depois da mudança", () => {
     const feitas = (await Promise.all(tarefas.map(medidas))).flat();
     expect(feitas.map((m) => [m.indicador, m.numerador, m.grau, m.recomendacao, m.ressalvas.includes(RESSALVA.sem_teste)])).toEqual([
       ["atendimentos", 1, "observado", null, true],
-      ["atendimentos", 1, "comparado", "ajustar", false],
+      ["atendimentos", 1, "comparado", null, false],
       ["negocios_sem_proximo_passo", 0, "observado", null, true],
     ]);
   });
@@ -472,21 +472,59 @@ describe("avaliação depois da mudança", () => {
     const proposta = await aplicada(e, ctx.tarefaId, [], APLICADA, { operacao: "agente.alterar", situacao: "em_revisao" });
     const medicoes = () => linhas("select situacao from public.trabalhadores_avaliacoes where proposta_id = $1", [proposta]);
     const mudarPara = (situacao: string) => semGatilhos("update public.trabalhadores_propostas set situacao = $2 where id = $1", [proposta, situacao]);
-    for (const situacao of ["em_revisao", "rejeitada", "aprovada", "aplicando"]) {
+    // Em parte também é o estado de quem só tem item recusado ou em dúvida.
+    const item = await gravar("trabalhadores_itens", {
+      organization_id: e.org, proposta_id: proposta, ordem: 1, alvo_tipo: "agente", acao: "alterar", situacao: "incerto",
+    });
+    const itemPara = (situacao: string) =>
+      semGatilhos("update public.trabalhadores_itens set situacao = $2, aplicado_em = $3 where id = $1", [item, situacao, APLICADA]);
+    for (const situacao of ["em_revisao", "rejeitada", "aprovada", "aplicando", "aplicada_em_parte"]) {
       await mudarPara(situacao);
       await expect(avaliar(ctx, { proposta_id: proposta, ...pedido })).rejects.toMatchObject({ codigo: "proposta_nao_aplicada" });
     }
+    expect(await agendarAvaliacoes(db, e.org, proposta)).toBe(0);
     expect(await medicoes()).toEqual([]);
-    await mudarPara("aplicada");
-    await gravar("trabalhadores_itens", {
-      organization_id: e.org, proposta_id: proposta, ordem: 1, alvo_tipo: "agente", acao: "alterar", situacao: "aplicado", aplicado_em: APLICADA,
-    });
-    expect(await agendarAvaliacoes(db, e.org, proposta)).toBe(1);
-    expect(await medicoes()).toEqual([{ situacao: "agendada" }]);
-    // Medição que já estava marcada quando a mudança deixou de valer.
-    await mudarPara("rejeitada");
-    expect(await andarAvaliacoes(db, [], "r", { agora: new Date("2026-03-18T12:00:00Z") })).toBe(0);
-    expect(await medicoes()).toEqual([{ situacao: "cancelada" }]);
+    // Medição que já estava marcada quando a mudança deixou de valer, por inteiro ou por não restar item aplicado.
+    const canceladas = [];
+    for (const deixarDeValer of [() => mudarPara("rejeitada"), () => itemPara("recusado")]) {
+      await mudarPara("aplicada_em_parte");
+      await itemPara("aplicado");
+      expect(await agendarAvaliacoes(db, e.org, proposta)).toBe(1);
+      expect(await medicoes()).toHaveLength(canceladas.length + 1);
+      await deixarDeValer();
+      expect(await andarAvaliacoes(db, [], "r", { agora: new Date("2026-03-18T12:00:00Z") })).toBe(0);
+      canceladas.push({ situacao: "cancelada" });
+      expect(await medicoes()).toEqual(canceladas);
+    }
+  });
+
+  it("pedido com outro prazo não ocupa o lugar da medição que o sistema marca sozinho", async () => {
+    const e = await abrirEmpresa();
+    const ctx = await analisar(e, APLICADA, {});
+    const proposta = await aplicada(e, ctx.tarefaId, [await pessoa(e.org)], APLICADA);
+    const pedir = (indicador: ChaveDeMetrica, dias: number) => avaliar(ctx, { proposta_id: proposta, indicador, dias });
+    const pedida = await pedir("responderam_no_grupo", 90);
+    expect(new Date(pedida.medir_em).toISOString()).toBe("2026-03-12T12:00:00.000Z");
+    expect(await agendarAvaliacoes(db, e.org, proposta)).toBe(2);
+    // O que o sistema não marca sozinho segue o prazo pedido.
+    expect(new Date((await pedir("atendimentos", 14)).medir_em).toISOString()).toBe("2026-03-24T12:00:00.000Z");
+  });
+
+  it("lote desfeito em parte: quem teve a mudança desfeita sai da conta", async () => {
+    const e = await abrirEmpresa();
+    const gente = await Promise.all(Array.from({ length: 14 }, () => pessoa(e.org)));
+    const tarefa = await acompanhando(e);
+    const proposta = await aplicada(e, tarefa, gente, APLICADA);
+    await agendarAvaliacoes(db, e.org, proposta);
+    const desfeitos = gente.slice(0, 3);
+    await descadastrar(desfeitos);
+    await semGatilhos("update public.trabalhadores_itens set situacao = 'revertido' where proposta_id = $1 and alvo_id = any($2)", [proposta, desfeitos.map((p) => p.negocio)]);
+    await semGatilhos("update public.trabalhadores_propostas set situacao = 'aplicada_em_parte' where id = $1", [proposta]);
+    await andarAvaliacoes(db, [], "r", { agora: new Date("2026-03-18T12:00:00Z") });
+    const m = (await medidas(tarefa)).find((x) => x.indicador === "descadastros_no_grupo");
+    expect(m).toMatchObject({ situacao: "medida", grupo_total: 14, numerador: 0, denominador: 11, recomendacao: null });
+    expect(m!.ressalvas).toContain(RESSALVA.grupo_encolheu);
+    expect(await avisosDe(e)).toBe(0);
   });
 
   it("achado nunca se resolve sozinho, nem quando as passagens melhoram", async () => {
@@ -572,7 +610,7 @@ describe("avaliação depois da mudança", () => {
     // O dia marcado passou há pouco: ainda tenta de novo.
     expect(await de(presas.slice(1))).toMatchObject([{ situacao: "agendada" }]);
     expect(await andarAvaliacoes(comFalha, [], "r", { agora: new Date("2026-02-08T12:00:00Z"), limite: 1 })).toBe(0);
-    const fim = { situacao: "sem_dado", grau: "insuficiente", recomendacao: "esperar", ressalvas: [RESSALVA.nao_deu_para_medir] };
+    const fim = { situacao: "sem_dado", grau: "insuficiente", recomendacao: null, ressalvas: [RESSALVA.nao_deu_para_medir] };
     expect(await de(presas)).toEqual([fim, fim]);
   });
 
@@ -598,8 +636,9 @@ describe("avaliação depois da mudança", () => {
     const alheia = await aplicada(e, await criar(e), [await pessoa(e.org)], APLICADA);
     await expect(avaliar(ctx, { proposta_id: alheia, indicador: "responderam_no_grupo", dias: 2 })).rejects.toMatchObject({ codigo: "proposta_inexistente" });
     // Só mudou o rascunho de agente nunca publicado: não há atendimento a medir. A que foi ao ar segue medida.
+    const alguem = await pessoa(e.org);
     const mudanca = (versao_publicada: string | null) =>
-      aplicada(e, ctx.tarefaId, [], APLICADA, { operacao: "agente.alterar", base: JSON.stringify({ versao_publicada }) });
+      aplicada(e, ctx.tarefaId, [alguem], APLICADA, { operacao: "agente.alterar", base: JSON.stringify({ versao_publicada }) });
     const noRascunho = await mudanca(null);
     await expect(avaliar(ctx, { proposta_id: noRascunho, indicador: "clientes_aguardando", dias: 2 })).rejects.toMatchObject({ codigo: "so_no_rascunho" });
     expect(await agendarAvaliacoes(db, e.org, noRascunho)).toBe(0);
