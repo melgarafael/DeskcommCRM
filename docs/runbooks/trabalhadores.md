@@ -109,7 +109,11 @@ Uma tarefa também pode ter o próprio gasto máximo, em **Nova tarefa › Mais 
 
 Os testes de correção contam nos mesmos limites. Antes de cada chamada, o CRM separa o máximo que ela pode custar. Por isso, perto do limite, uma tarefa pode parar com um pouco de valor sobrando.
 
-A base de conhecimento é cadastrada por você, em **Agente de IA › Ver tudo em IA › Conhecimento**. O trabalhador não cadastra texto nem arquivo. Se quer um agente que responda com a sua tabela de preços, cadastre a tabela e, depois que o agente for criado, marque esse material na tela dele, em **O que ele consulta antes de responder**, antes de ligar o agente. O trabalhador não faz essa marcação.
+A base de conhecimento é cadastrada por você, em **Agente de IA › Ver tudo em IA › Conhecimento**. O trabalhador não cadastra texto nem arquivo. Se quer um agente que responda com a sua tabela de preços, cadastre a tabela, espere ela ficar pronta e peça ao trabalhador para usar esse material no agente. A proposta mostra o nome de cada material, e a ligação só vale depois que você aprovar.
+
+O trabalhador liga o material ao criar um agente ou em um agente que já está no ar. Se o agente foi criado e ainda não foi publicado, marque você na tela dele, em **O que ele consulta antes de responder**.
+
+Para preparar o material, o CRM precisa de uma chave da OpenAI, da OpenRouter ou do Google. Sem nenhuma delas, marque o material na tela do agente e, em **Como ele consulta esse material**, escolha **Leitura direta**.
 
 Só uma tarefa roda por vez no servidor. Se houver cliente esperando resposta do agente, a tarefa espera.
 

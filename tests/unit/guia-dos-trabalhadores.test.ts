@@ -78,7 +78,8 @@ describe("guia dos Trabalhadores", () => {
   it("junto dos limites, diz que quem cadastra a base de conhecimento é a pessoa, e onde", () => {
     const limites = secao("## Quanto custa e quais são os limites");
     expect(limites).toContain("A base de conhecimento é cadastrada por você, em **Agente de IA › Ver tudo em IA › Conhecimento**.");
-    // O trabalhador não liga material a agente nenhum: quem marca é a pessoa, na tela dele.
+    // O trabalhador liga ao agente o que já existe, com aprovação; a pessoa também marca na tela dele.
+    expect(limites).toContain("a ligação só vale depois que você aprovar");
     expect(limites).toContain("em **O que ele consulta antes de responder**");
     expect(ler("app/app/ai/agents/[id]/_components/BasesDoAgente.tsx")).toContain('t("O que ele consulta antes de responder")');
   });

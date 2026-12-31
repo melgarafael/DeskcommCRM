@@ -862,11 +862,9 @@ function InboxNoEscopo({
   const aGuardar = acessoEncerrado || leituraRecusada(single.error) ? null : inList ?? ultimaVista;
   if (aGuardar !== ultimaVista) setUltimaVista(aGuardar);
   const copiaDaAberta = ultimaVista?.id === selectedId ? ultimaVista : null;
-  // A releitura recusada mantém em `data` a última leitura boa: ela também não vale.
-  const lidaPorId = leituraRecusada(single.error) ? null : single.data;
   const selectedConversation: ConversationWithContact | null = recuperando || acessoEncerrado
     ? null
-    : estado === "confirmada" ? single.data ?? null : inList ?? lidaPorId ?? copiaDaAberta;
+    : estado === "confirmada" ? single.data ?? null : inList ?? single.data ?? copiaDaAberta;
   useEffect(() => {
     if (estado === "confirmada" && single.error) registrarFalha(single.error);
   }, [estado, single.error, registrarFalha]);

@@ -54,10 +54,11 @@ async function empresas(): Promise<{ id: string; slug: string; settings: Record<
 }
 
 async function criarVazia() {
-  const { abrirCenario, cadastrarChave } = await pecas();
+  const { abrirCenario, cadastrarChave, cadastrarMaterial } = await pecas();
   const c = await abrirCenario(VAZIA.nome, VAZIA.sufixo);
   // O agente nasce com o modelo da chave que a empresa cadastrou em Provedores.
   await cadastrarChave(c);
+  await cadastrarMaterial(c, "Perguntas da clínica (fictícias)", "Quanto custa a primeira consulta?", "A primeira consulta custa R$ 200 e dura 50 minutos.");
   return c;
 }
 
@@ -172,7 +173,10 @@ export async function roteiro(e: Execucao): Promise<void> {
   // Toda empresa nasce com um funil padrão: quem ainda não foi montada é a que não tem agente nenhum.
   const { agentes } = await e.usar<{ agentes: { id: string; published_version_id: string | null }[] }>("trabalho_ver_configuracao", { alvo: "agente" });
   if (agentes.length === 0) {
-    await propor("operacao.montar", "Operação inicial da clínica", "A empresa ainda não tem agente, agenda nem retorno.", PLANTAS.clinica);
+    const { materiais } = await e.usar<{ materiais: { id: string }[] }>("trabalho_ver_configuracao", { alvo: "conhecimento" });
+    await propor("operacao.montar", "Operação inicial da clínica", "A empresa ainda não tem agente, agenda nem retorno.", {
+      ...PLANTAS.clinica, agente: { ...PLANTAS.clinica.agente, materiais: materiais.map((m) => m.id) },
+    });
     return;
   }
   if (achado || /agente|resposta/i.test(tarefa.pedido)) {
