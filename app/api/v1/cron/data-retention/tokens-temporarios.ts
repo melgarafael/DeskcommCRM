@@ -24,6 +24,7 @@ export const QUEM_APONTA_PARA_O_TOKEN = [
   { tabela: "conversation_drafts", coluna: "created_by_api_token_id" },
   { tabela: "calendar_appointments", coluna: "outcome_api_token_id" },
   { tabela: "mcp_oauth_concessoes", coluna: "api_token_id" },
+  { tabela: "trabalhadores_execucoes", coluna: "api_token_id" },
 ] as const;
 
 /**
