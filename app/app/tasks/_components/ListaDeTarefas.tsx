@@ -10,6 +10,7 @@ import { useT } from "@/hooks/i18n/useT";
 import { useAssignableMembers } from "@/hooks/inbox/useAssignableMembers";
 import type { Sector } from "@/hooks/team/useSectors";
 import { COR_DA_PRIORIDADE, ESTILO_DA_URGENCIA } from "./estilo-da-prioridade";
+import { LinkDaMissao } from "./LinkDaMissao";
 import { SeloDeSetor } from "./SeloDeSetor";
 import {
   agrupaPorPrazo,
@@ -173,6 +174,7 @@ function Linha({
             </span>
           ) : null}
           <SeloDeSetor setor={tarefa.setor} setores={setores} />
+          <LinkDaMissao tarefa={tarefa} />
           {mostrarNegocio && tarefa.lead ? (
             <Link
               href={`/app/leads/${tarefa.lead.id}`}

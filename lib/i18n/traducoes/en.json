@@ -8382,6 +8382,10 @@
   "Gerar um segredo para {titulo}?": "Generate a secret for {titulo}?",
   "O módulo atual deixará de funcionar até receber o novo segredo. Os acessos que ele tem agora são revogados.": "The current module will stop working until it receives the new secret. The access it has now is revoked.",
   "Esta instalação ainda não tem segredo. Ele aparece uma única vez, logo depois de gerado.": "This installation has no secret yet. It is shown only once, right after it is generated.",
+  "{hora}h": "{hora}:00",
+  "Guardrails": "Guardrails",
+  "Cole exatamente isto em “URIs de redirecionamento autorizados”, na tela de credenciais do Google Cloud.": "Paste exactly this into “Authorized redirect URIs” on the Google Cloud credentials screen.",
+  "ID do cliente": "Client ID",
   "Segredo do módulo": "Module secret",
   "Copie agora: este segredo não será mostrado de novo.": "Copy it now: this secret will not be shown again.",
   "Não consegui copiar — selecione e copie o segredo manualmente.": "Could not copy. Select the secret and copy it manually.",
@@ -16763,8 +16767,6 @@
   "O texto de base gravado no banco é diferente do arquivo que vem nesta versão (pode ter sido personalizado ou ser de outra versão). Se quiser comparar antes de decidir, siga o guia docs/runbooks/trocar-texto-de-base-antigo.md.": "The base prompt stored in the database differs from the file bundled with this version (it may have been customized or come from another version). To compare before deciding, follow docs/runbooks/trocar-texto-de-base-antigo.md.",
   "Como funciona (guia)": "How it works (guide)",
   "Outros negócios deste contato": "Other deals for this contact",
-  "{hora}h": "{hora}:00",
-  "Guardrails": "Guardrails",
-  "Cole exatamente isto em “URIs de redirecionamento autorizados”, na tela de credenciais do Google Cloud.": "Paste exactly this into “Authorized redirect URIs” on the Google Cloud credentials screen.",
-  "ID do cliente": "Client ID"
+  "Identificador técnico:": "Technical identifier:",
+  "O identificador técnico não muda ao renomear o funil.": "The technical identifier does not change when renaming the pipeline."
 }

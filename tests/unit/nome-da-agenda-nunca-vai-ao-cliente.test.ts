@@ -134,6 +134,8 @@ const QUEM_LE_A_AGENDA: Record<string, string> = {
   "app/api/v1/contacts/compare/route.ts": "a comparação lado a lado da tela Duplicados (tela da equipe)",
   "hooks/contacts/useContactDuplicates.ts": "tipo da lista de duplicados (tela da equipe)",
   "hooks/contacts/useCompararFichas.ts": "tipo da comparação lado a lado (tela da equipe)",
+  "lib/trabalhadores/analise/consulta.ts":
+    "o rótulo do contato nas provas da análise (rotuloParaAEquipe), só nas rotas de sessão da tela de gerente; o trabalhador e o token recebem a conversa sem nome",
   "components/contacts/ComparacaoDeFichas.tsx": "a comparação mostra o nome da agenda à equipe, ao lado do nome da ficha",
 };
 

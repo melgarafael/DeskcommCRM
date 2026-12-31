@@ -2,8 +2,12 @@
 
 *28/12/2026. Versão curta, para quem vai ler ou contribuir com o código.*
 
-**Situação:** só a base de dados existe. O que está marcado como **planejado** ainda não foi
-construído e pode mudar.
+> **Superado.** Este é o desenho da primeira entrega, só com a base de dados, e fica aqui como histórico.
+> O módulo hoje está no [guia de uso](../../runbooks/trabalhadores.md) e no
+> [mapa do módulo](../../architecture/trabalhadores.architecture.json).
+
+**Situação naquela entrega:** só a base de dados existia. O que está marcado como **planejado** ainda não
+tinha sido construído.
 
 ## Intenção
 

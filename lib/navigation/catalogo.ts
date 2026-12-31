@@ -63,11 +63,19 @@ export interface NavMetadata {
    * Contador de pendências ao lado do rótulo. `casos`: casos em que a IA espera
    * uma pessoa (`awaiting_human`) — quem desenha é `ContadorDeCasos`. `fila`:
    * conversas que esperam uma pessoa (a aba Fila do Inbox) — `ContadorDaFila`.
+   * `trabalhadores`: tarefas da equipe de IA que esperam uma decisão —
+   * `ContadorDeTrabalhadores`.
    * `tarefas`: tarefas em aberto do PRÓPRIO usuário (`pending` + `in_progress`,
    * responsável = ele) — `ContadorDeTarefas`.
    * Zero não desenha nada: número que nunca some ensina a ignorar o número.
    */
-  contador?: "casos" | "fila" | "tarefas";
+  contador?: "casos" | "fila" | "tarefas" | "trabalhadores";
+  /**
+   * A porta que cede o lugar no menu LATERAL quando esta aparece. O menu está no
+   * limite medido de altura, então entra uma e sai outra. A que sai continua no
+   * hub e no ⌘K, e continua no menu de quem não enxerga esta.
+   */
+  substitui?: string;
   /**
    * A porta de um MÓDULO OPCIONAL da instalação (`lib/instalacao/modulos.ts`).
    * Com o módulo desligado ela some do menu, do hub e do ⌘K — para todo papel.
@@ -765,6 +773,21 @@ export const NAV_CATALOG = [
     contador: "casos",
   },
   {
+    href: "/app/trabalhadores",
+    label: "Trabalhadores",
+    description: "A equipe de IA que lê as conversas, mostra o que encontrou e prepara melhorias para você aprovar.",
+    icon: "UsersThree",
+    group: "ia",
+    section: "Acompanhar o agente",
+    minRole: "manager",
+    sidebar: true,
+    // Nunca Casos, que é a fila de gente esperando. O fluxo de retorno se monta poucas vezes.
+    substitui: "/app/ai/followups",
+    contador: "trabalhadores",
+    modulo: "trabalhadores",
+    capacidade: "trabalhadores",
+  },
+  {
     href: "/app/ai/inbox",
     label: "Alertas",
     description: "O que a IA encontrou e precisa de uma decisão sua.",
@@ -1058,6 +1081,17 @@ export const NAV_CATALOG = [
     section: "Sua empresa",
     minRole: "admin",
     modulo: "hotelaria",
+  },
+  {
+    // SEM `capacidade`: é por aqui que a empresa liga (molde da hotelaria).
+    href: "/app/settings/trabalhadores",
+    label: "Configurar trabalhadores",
+    description: "Ligar a equipe de IA nesta empresa, conectar uma conta e definir limites.",
+    icon: "UsersThree",
+    group: "organizacao",
+    section: "Sua empresa",
+    minRole: "admin",
+    modulo: "trabalhadores",
   },
   {
     // A MESA DE INTERRUPTORES DA EMPRESA (#5178). Sem `modulo` e sem
