@@ -34,6 +34,7 @@
 import { TEXTOS_CADENCIAS } from "./cadencias";
 import { TEXTOS_CADENCIAS_ORIGINAIS } from "./cadencias-originais";
 import { TEXTOS_HOTELARIA } from "./hotelaria";
+import { TEXTOS_TRABALHADORES } from "./trabalhadores";
 import { entradaDoCatalogo } from "./catalogos";
 import type { Idioma } from "./idiomas";
 import { TEXTOS_AGENDA_CONFIGURACAO } from "./agenda-configuracao";
@@ -264,6 +265,7 @@ export const DICIONARIO: Traducoes = {
   ...TEXTOS_CADENCIAS_ORIGINAIS,
   ...TEXTOS_CADENCIAS,
   ...TEXTOS_HOTELARIA,
+  ...TEXTOS_TRABALHADORES,
   // Operação do dia e relatório diário (lib/operacao, app/app/operacao).
   "não registrado": { es: "no registrado" },
   "outros": { es: "otros" },
@@ -9791,6 +9793,7 @@ export const DICIONARIO: Traducoes = {
   "O escopo actor:module é reservado aos módulos conectados.": { es: "El alcance actor:module está reservado a los módulos conectados." },
   "O escopo integration é reservado às chaves de integração.": { es: "El alcance integration está reservado a las claves de integración." },
   "O escopo aud:mcp é reservado às conexões por autorização.": { es: "El alcance aud:mcp está reservado a las conexiones por autorización." },
+  "O escopo trabalhador é reservado às tarefas dos trabalhadores de IA.": { es: "El alcance trabalhador está reservado a las tareas de los trabajadores de IA." },
   Revogar: { es: "Revocar" },
   "Criar novo token": { es: "Crear nuevo token" },
   "O plaintext será mostrado apenas uma vez.": {

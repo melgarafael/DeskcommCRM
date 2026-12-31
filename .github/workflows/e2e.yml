@@ -1607,6 +1607,15 @@ jobs:
       # mesmo agente criado e arquivado pela API. Não fala com WAHA nem com
       # provedor de IA. PREVISÃO, não medida no CI: ~1,5 min (dois casos, quatro
       # publicações).
+      #
+      # `trabalhadores-analise` e `trabalhadores-lote-de-negocios` entraram em
+      # 2026-12-29 (Trabalhadores de IA 2.0). Cada uma cria a própria empresa
+      # pelo service role e a apaga no fim; INSTALAM o módulo (da instalação,
+      # não se desfaz), que só aparece para a empresa que liga. O executor é de
+      # teste e fala por HTTP com o `next start`, com o TRABALHADORES_SECRET do
+      # `.env.e2e`; não usam WAHA, Graph nem provedor de IA. MEDIDO em
+      # 2026-12-30 numa bancada de 3 processadores, não no CI: 1,6 min (três
+      # logins) e 15 s (um login).
       SPECS_PARTE_7: >-
         guia-de-primeiros-passos.spec.ts
         celular-toque-nos-controles.spec.ts
@@ -1625,6 +1634,8 @@ jobs:
         operacao-do-dia.spec.ts
         hotelaria-reserva-chega-na-conversa.spec.ts
         publicar-mostra-o-que-mudou.spec.ts
+        trabalhadores-analise.spec.ts
+        trabalhadores-lote-de-negocios.spec.ts
       # Ambiente isolado: esta spec exige HMAC WAHA e Graph sintético no
       # processo next start. As demais partes preservam a configuração WAHA.
       #
@@ -1682,6 +1693,17 @@ jobs:
       # `system-update`: usa o mesmo arranjo (o `e2e-dono` com TOTP, o seed
       # `seed-e2e-system-update` e um heartbeat assinado com INTERNAL_SECRET) e
       # um login só. PREVISÃO, não medida no CI: ~30 s.
+      #
+      # `trabalhadores-correcao` e `trabalhadores-montar-operacao` entraram em
+      # 2026-12-29: o mesmo arranjo das duas `trabalhadores-*` da PARTE_7 (ver
+      # lá). Separadas para dividir o tempo entre as duas partes. Não postam no
+      # webhook do WAHA nem usam o Graph. A de correção sobe um segundo
+      # `next start` do mesmo build e um fornecedor de IA local, de respostas
+      # fixas (`fixtures/ia-falsa.ts`), e encerra os dois no fim.
+      # `trabalhadores-dia-a-dia` entrou em 2026-12-30, com o mesmo arranjo.
+      # MEDIDO em 2026-12-30 numa bancada de 3 processadores, não no CI:
+      # correção ~45 s (três logins), montar a operação 22 s (dois logins) e
+      # dia a dia 45 s (nove logins).
       SPECS_PARTE_8: >-
         paineis-de-origem-e-vendas.spec.ts
         numero-sem-whatsapp.spec.ts
@@ -1709,6 +1731,9 @@ jobs:
         recados-desligado-no-servidor.spec.ts
         chat-no-site-continuidade.spec.ts
         modulo-recebe-cores.spec.ts
+        trabalhadores-correcao.spec.ts
+        trabalhadores-dia-a-dia.spec.ts
+        trabalhadores-montar-operacao.spec.ts
 
       # ─── FORA_DO_CI — as que ficaram fora, e o motivo de cada uma ───
       #

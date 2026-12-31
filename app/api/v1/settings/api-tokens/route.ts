@@ -13,7 +13,7 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { ApiError } from "@/lib/api/types";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
-import { ESCOPO_SO_MCP, PREFIXO_DE_INTEGRACAO } from "@/lib/mcp/auth";
+import { ESCOPO_DE_TRABALHADOR, ESCOPO_SO_MCP, PREFIXO_DE_EXECUCAO, PREFIXO_DE_INTEGRACAO } from "@/lib/mcp/auth";
 import { createApiTokenSchema, validateRequest } from "@/lib/schemas";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -43,7 +43,8 @@ export async function GET(_req: NextRequest): Promise<Response> {
       .range(inicio, inicio + tamanhoDaFatia - 1);
     if (error) return fail("internal_error", error.message, 500, { requestId });
     const fatia = data ?? [];
-    tokens.push(...fatia);
+    // O de uma execução de trabalhador dura minutos e se revoga sozinho: não é integração de ninguém.
+    tokens.push(...fatia.filter((t) => !(t.scopes as string[] | null)?.some((s) => s.startsWith(PREFIXO_DE_EXECUCAO))));
     if (fatia.length === 0) break;
     inicio += fatia.length;
   }
@@ -102,6 +103,16 @@ export async function POST(req: NextRequest): Promise<Response> {
     return fail(
       "validation_failed",
       t("O escopo aud:mcp é reservado às conexões por autorização."),
+      422,
+      { requestId },
+    );
+  }
+
+  // `trabalhador…` é o acesso de uma execução, emitido e revogado pelo servidor (`lib/trabalhadores/token.ts`).
+  if (input.scopes.some((s) => ESCOPO_DE_TRABALHADOR.test(s))) {
+    return fail(
+      "validation_failed",
+      t("O escopo trabalhador é reservado às tarefas dos trabalhadores de IA."),
       422,
       { requestId },
     );

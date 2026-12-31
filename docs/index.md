@@ -238,7 +238,9 @@ anterior à v1.0.0; regenere (`/graphify .`) antes de confiar em detalhe fino.
 - [Configuração e operação do módulo piloto](feegow-api.md)
 - [Mapa de integração](architecture/feegow-api.architecture.json)
 
-### Trabalhadores (em construção)
+### Trabalhadores (módulo opcional)
 
-- [Desenho](superpowers/specs/2026-12-28-trabalhadores-design.md)
-- [Mapa da base de dados](architecture/trabalhadores.architecture.json)
+- [Ligar, usar e desligar](runbooks/trabalhadores.md)
+- [Mapa do módulo](architecture/trabalhadores.architecture.json)
+- [Desenho da base de dados](superpowers/specs/2026-12-28-trabalhadores-design.md) (histórico)
+- [Contribuidor: preparar uma melhoria para o sistema](runbooks/contribuidor.md)

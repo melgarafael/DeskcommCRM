@@ -976,6 +976,11 @@ export interface ExportPayload {
     redigida_em: string | null;
     created_at: string;
   }[];
+  /**
+   * Módulo `trabalhadores` (migration 9853): os registros internos das tarefas ligadas ao titular, os mesmos que a
+   * anonimização dele redige. Só o ponteiro: o texto é da equipe e pode falar de outras pessoas.
+   */
+  trabalhadores_registros?: { tabela: string; id: string; created_at: string }[];
   lead_field_proposals: LeadFieldProposalRow[];
   orders: OrderRow[];
   activities: ActivityRow[];
@@ -2827,7 +2832,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
   const conversation_notes: NonNullable<ExportPayload["conversation_notes"]> = [];
   let trabalhadores: Pick<
     ExportPayload,
-    "trabalhadores_leituras" | "trabalhadores_achados" | "trabalhadores_correcoes"
+    "trabalhadores_leituras" | "trabalhadores_achados" | "trabalhadores_correcoes" | "trabalhadores_registros"
   > = {};
   if (contactId) {
     const pageSize = 500;
@@ -3011,7 +3016,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     }
     // Módulo `trabalhadores` (migration 9842), pelo mesmo caminho de hotelaria: o
     // REGISTRO diz se o módulo existe; ausente, nada muda. Suspenso também exporta.
-    // Tudo chega ao titular pela conversa, com os ids já paginados acima.
+    // Achado e leitura chegam ao titular pela conversa, com os ids já paginados acima.
     const { data: moduloTrabalhadores, error: erroModuloTrabalhadores } = await admin
       .from("modulos_instalados")
       .select("modulo")
@@ -3053,6 +3058,14 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
           banco.from("trabalhadores_correcoes").select("id, achado_id, confere, texto, redigida_em, created_at")
             .eq("organization_id", organizationId).in("achado_id", lote).order("id").range(de, ate)),
       };
+
+      // Quem está ligado ao titular é regra do banco, a mesma que a redação usa.
+      const { data: registros, error: erroRegistros } = await banco.rpc("fn_trabalhadores_registros_da_pessoa", {
+        p_org: organizationId,
+        p_contato: contactId,
+      });
+      if (erroRegistros || !Array.isArray(registros)) throw new Error("trabalhadores_export_load_failed");
+      trabalhadores.trabalhadores_registros = registros as NonNullable<ExportPayload["trabalhadores_registros"]>;
     }
     // O registro de entrega do aviso ao suporte (migration 0292). O escopo sai
     // dos CASOS já coletados, e não de uma segunda derivação pela conversa: um
