@@ -52,7 +52,7 @@ Para o resto, indique a tela Análise → Desempenho (atrito, funil e desempenho
 
 ## Como relatar
 
-- Comece pelo nome do funil. Exemplo de forma: "Funil Vendas, histórico inteiro, sem contatos pessoais: 42 abertos, 18 ganhos, 31 perdidos, contando os levados para outro funil." Use os números que você leu, nunca estes.
+- Comece pelo nome do funil. Exemplo de forma: "Funil Vendas, histórico inteiro, sem contatos pessoais: 42 abertos, 18 ganhos, 31 perdidos, sem contar os levados para outro funil." Use os números que você leu, nunca estes.
 - Etapas na ordem do quadro, pelo `name`, com o total de cada uma. Ids não vão para a pessoa.
 - Dinheiro em unidade inteira, com a moeda: 150000 centavos são 1.500,00.
 - Um parágrafo final com o que não foi medido e por quê.
