@@ -277,4 +277,19 @@ export const TEXTOS_SEGURANCA_DO_LOGIN = {
     en: "Test the keys",
     fr: "Tester les clés",
   },
+  "Exigir a verificação em duas etapas dos administradores?": {
+    es: "¿Exigir la verificación en dos pasos a los administradores?",
+    en: "Require two-step verification for administrators?",
+    fr: "Exiger la vérification en deux étapes des administrateurs ?",
+  },
+  "Além da senha, cada administrador, inclusive você, usa um código do celular para entrar. São 7 dias para cadastrar. Dá para mudar depois em Configurações › Segurança.": {
+    es: "Además de la contraseña, cada administrador, incluido tú, usa un código del celular para entrar. Hay 7 días para registrarlo. Se puede cambiar después en Configuración › Seguridad.",
+    en: "Besides the password, every administrator, including you, uses a code from their phone to log in. There are 7 days to set it up. You can change this later in Settings › Security.",
+    fr: "En plus du mot de passe, chaque administrateur, vous compris, utilise un code de son téléphone pour se connecter. Il y a 7 jours pour l'enregistrer. Vous pourrez changer cela plus tard dans Paramètres › Sécurité.",
+  },
+  "Você é administrador e entra só com a senha. Quem descobrir essa senha entra com o seu acesso à equipe, aos clientes e às configurações. Ative a verificação para impedir isso.": {
+    es: "Eres administrador y entras solo con la contraseña. Quien descubra esa contraseña entra con tu acceso al equipo, a los clientes y a la configuración. Activa la verificación para impedirlo.",
+    en: "You are an administrator and log in with only a password. Anyone who finds out that password gets your access to the team, the customers and the settings. Turn on verification to prevent that.",
+    fr: "Vous êtes administrateur et vous vous connectez avec le seul mot de passe. Quiconque découvre ce mot de passe obtient votre accès à l'équipe, aux clients et aux paramètres. Activez la vérification pour l'empêcher.",
+  },
 };

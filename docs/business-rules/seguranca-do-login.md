@@ -39,3 +39,8 @@ Configurações › Segurança mostra ao administrador as entradas e as senhas e
 - Tentativa recusada pela verificação não conta como senha errada.
 - **O captcha do próprio serviço de login (GoTrue) fica desligado.** Ele exige token em toda entrada por senha, cadastro e recuperação, sem esperar falhas, e o token só vale uma vez. Se alguém o ligar, a tela de login avisa e ninguém entra por senha.
 - A verificação protege a tela. Quem chama o serviço de login direto não passa por ela: ali valem o limite por conta e a trava de vinte falhas.
+
+## Segundo fator dos administradores
+
+- O padrão continua sendo não exigir. Configurações › Segurança avisa o administrador que entra só com a senha.
+- O passo da equipe, na primeira configuração da empresa, pergunta se os administradores devem ter a verificação em duas etapas. A caixa vem desmarcada. Marcada, vale a mesma regra de Configurações › Segurança, com 7 dias de carência, para ninguém cair num bloqueio logo depois de configurar a empresa.

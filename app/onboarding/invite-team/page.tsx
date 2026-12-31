@@ -1,6 +1,8 @@
 import { emailConfigurado } from "@/lib/email/roteador";
 import { InviteTeamForm } from "./_form";
-import { requireAuth } from "@/lib/auth/server";
+import { empresaExigeMfa, politicaDaEmpresa } from "@/lib/auth/politica-mfa";
+import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { traduzir } from "@/lib/i18n/dicionario";
 
 export const dynamic = "force-dynamic";
@@ -9,6 +11,17 @@ export default async function InviteTeamPage() {
   const user = await requireAuth();
   const idioma = user.idioma;
   const emailReady = await emailConfigurado();
+  const org = await resolveActiveOrg(user);
+  let exigeSegundoFator = false;
+  if (org) {
+    const { data } = await createAdminClient()
+      .from("organizations")
+      .select("settings")
+      .eq("id", org.orgId)
+      .maybeSingle();
+    const papel = politicaDaEmpresa(data?.settings).papelMinimo;
+    exigeSegundoFator = papel ? papel !== "none" : empresaExigeMfa(data?.settings);
+  }
   return (
     <div className="space-y-6">
       <header className="space-y-1">
@@ -38,7 +51,7 @@ export default async function InviteTeamPage() {
           </p>
         </div>
       ) : null}
-      <InviteTeamForm />
+      <InviteTeamForm exigeSegundoFator={exigeSegundoFator} />
     </div>
   );
 }

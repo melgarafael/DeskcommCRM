@@ -8,6 +8,8 @@ import { copyToClipboard } from "@/lib/clipboard";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { OnboardingActions } from "../_components/OnboardingActions";
+import { CheckboxField } from "@/components/ui/checkbox";
+import { definirExigenciaDeMfa } from "@/app/actions/auth/politicaDeMfa";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
@@ -20,16 +22,36 @@ import { sendOnboardingInvites } from "@/app/actions/onboarding/sendOnboardingIn
 import { ROLES, type Role } from "@/lib/schemas/team";
 import { ROTULO_DO_PAPEL } from "@/lib/auth/types";
 
-export function InviteTeamForm() {
+const CARENCIA_DO_SEGUNDO_FATOR_DIAS = 7;
+
+export function InviteTeamForm({ exigeSegundoFator = false }: { exigeSegundoFator?: boolean }) {
   const t = useT();
   const [emailsRaw, setEmailsRaw] = useState("");
   const [role, setRole] = useState<Role>("agent");
   const [undelivered, setUndelivered] = useState<{ email: string; accept_url: string }[]>([]);
+  const [exigir, setExigir] = useState(exigeSegundoFator);
+  const [exigirSalvo, setExigirSalvo] = useState(exigeSegundoFator);
   const [pending, startTransition] = useTransition();
+
+  async function salvarSegundoFator(): Promise<boolean> {
+    if (exigir === exigirSalvo) return true;
+    const r = await definirExigenciaDeMfa(
+      exigir
+        ? { minRole: "admin", graceDays: CARENCIA_DO_SEGUNDO_FATOR_DIAS }
+        : { minRole: "none", graceDays: 0 },
+    );
+    if (!r.ok) {
+      toast.error(t(r.erro));
+      return false;
+    }
+    setExigirSalvo(exigir);
+    return true;
+  }
 
   const submit = (skip: boolean) => {
     startTransition(async () => {
       if (skip) {
+        if (!(await salvarSegundoFator())) return;
         const res = await sendOnboardingInvites({ invitations: [], skip: true });
         if (res && !res.ok) toast.error(`${t("Falha:")} ${res.error}`);
         return;
@@ -50,6 +72,7 @@ export function InviteTeamForm() {
         toast.error(t("Máximo 20 emails por convite."));
         return;
       }
+      if (!(await salvarSegundoFator())) return;
       const res = await sendOnboardingInvites({
         invitations: emails.map((email) => ({ email, role })),
       });
@@ -103,6 +126,17 @@ export function InviteTeamForm() {
           </Select>
         )}
       </Field>
+
+      <CheckboxField
+        id="exigir-segundo-fator"
+        checked={exigir}
+        disabled={pending}
+        onChange={(e) => setExigir(e.target.checked)}
+        label={t("Exigir a verificação em duas etapas dos administradores?")}
+        description={t(
+          "Além da senha, cada administrador, inclusive você, usa um código do celular para entrar. São 7 dias para cadastrar. Dá para mudar depois em Configurações › Segurança.",
+        )}
+      />
 
       {undelivered.length > 0 && (
         <div className="space-y-3 rounded-md border border-amber-300/60 bg-amber-50 p-4 dark:border-amber-500/30 dark:bg-amber-950/20">
