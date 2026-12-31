@@ -11836,5 +11836,6 @@
   "A IA parou porque este atendimento chegou ao custo máximo definido no agente. Ajuste o limite em Freios de segurança, na tela do agente.": "AI durdu çünkü bu görüşme temsilcide tanımlı azami maliyete ulaştı. Sınırı temsilci ekranındaki Güvenlik sınırları bölümünden ayarlayın.",
   "A IA parou no custo máximo depois de responder": "AI yanıt verdikten sonra azami maliyette durdu",
   "O cliente recebeu a resposta, mas o atendimento chegou ao custo máximo definido no agente e a IA parou ali. A conversa continua com ela. Se isso se repetir, ajuste o limite em Freios de segurança, na tela do agente.": "Müşteri yanıtı aldı, ancak görüşme temsilcide tanımlı azami maliyete ulaştı ve AI orada durdu. Görüşme AI'da kalıyor. Bu tekrarlanırsa sınırı temsilci ekranındaki Güvenlik sınırları bölümünden ayarlayın.",
-  "{hora}h": "{hora}:00"
+  "{hora}h": "{hora}:00",
+  "Guardrails": "Guardrails"
 }

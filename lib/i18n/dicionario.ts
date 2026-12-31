@@ -5125,6 +5125,7 @@ export const DICIONARIO: Traducoes = {
   "Hora fim (0-23)": { es: "Hora de fin (0-23)" },
   "Valor esperado": { es: "Valor esperado" },
   "Carregando agent…": { es: "Cargando agente…" },
+  "Guardrails": { es: "Guardrails" },
   "Guardrails inválidos.": { es: "Guardrails inválidos." },
   "Guardrails inválidos": { es: "Guardrails inválidos" },
   "Nada para salvar.": { es: "Nada que guardar." },

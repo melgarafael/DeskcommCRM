@@ -18145,5 +18145,6 @@
   "Link enviado para {email}.": "Lien envoyé à {email}.",
   "Campanha duplicada.": "Campagne dupliquée.",
   "Abrir cópia": "Ouvrir la copie",
-  "{hora}h": "{hora}h"
+  "{hora}h": "{hora}h",
+  "Guardrails": "Garde-fous"
 }

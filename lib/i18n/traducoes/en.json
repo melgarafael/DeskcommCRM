@@ -16745,5 +16745,6 @@
   "O serviço de e-mail recusou o envio. Confira a configuração de e-mail, ou copie o link.": "The email service rejected the message. Check the email settings, or copy the link.",
   "Campanha duplicada.": "Campaign duplicated.",
   "Abrir cópia": "Open copy",
-  "{hora}h": "{hora}:00"
+  "{hora}h": "{hora}:00",
+  "Guardrails": "Guardrails"
 }
