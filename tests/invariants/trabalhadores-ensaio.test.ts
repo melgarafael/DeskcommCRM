@@ -189,19 +189,41 @@ describe("a isenção do teste", () => {
       return (await linhas<{ c: string }>("select origem_conversation_id as c from public.trabalhadores_ensaio_casos where ensaio_id = $1 and reservado", [id])).map((l) => l.c);
     };
     expect(await reservados()).toEqual([]);
-    // A marca de que ninguém pediu o período: a leitura o fixou sozinha.
-    await registrarEvento(admin, e.org, p.tarefa, execucao, "ferramenta_chamada", { sem_data: true });
+    // Quem leu foi a tarefa mãe, e só ela tem a marca de que ninguém pediu o período. A filha com datas próprias fica nelas.
+    const mae = await criar(e);
+    await pool.query("update public.trabalhadores_tarefas set tarefa_mae_id = $2 where id = $1", [p.tarefa, mae]);
+    await registrarEvento(admin, e.org, mae, null, "ferramenta_chamada", { sem_data: true });
+    expect(await reservados()).toEqual([]);
+    await pool.query("update public.trabalhadores_tarefas m set periodo_inicio = f.periodo_inicio, periodo_fim = f.periodo_fim from public.trabalhadores_tarefas f where m.id = $1 and f.id = $2", [mae, p.tarefa]);
     expect(await reservados()).toEqual([antiga]);
+  });
+
+  it("conversa que o trabalhador já viu em outro teste não volta como reservada", async () => {
+    for (let i = 1; i <= 8; i += 1) await conversa(i);
+    const p = await proposta();
+    const ensaio = async () => {
+      const { id } = await criarEnsaio(admin, pool, quem(), { proposta_id: p.id });
+      await pool.query("update public.trabalhadores_ensaios set situacao = 'falhou' where id = $1", [id]);
+      return linhas<{ c: string; reservado: boolean }>("select origem_conversation_id as c, reservado from public.trabalhadores_ensaio_casos where ensaio_id = $1", [id]);
+    };
+    const primeiro = await ensaio();
+    const reservadas = primeiro.filter((c) => c.reservado).map((c) => c.c);
+    expect([primeiro.length, reservadas.length]).toEqual([8, TETOS_DO_ENSAIO.casosReservados]);
+    const execucao = await valor("select execucao_id from public.trabalhadores_propostas where id = $1", [p.id]);
+    await pool.query(
+      "insert into public.trabalhadores_leituras (organization_id, execucao_id, conversation_id, inteira) select $1, $2, unnest($3::uuid[]), true", [e.org, execucao, reservadas],
+    );
+    expect((await ensaio()).filter((c) => c.reservado)).toEqual([]);
   });
 
   it("quem compara recebe o que os documentos do agente dizem, e só os dele", async () => {
     await conversa(1);
-    const material = async (texto: string, noAr = true) => {
+    const material = async (texto: string) => {
       const [fonte, versao] = [randomUUID(), randomUUID()];
       await pool.query("insert into public.ai_knowledge_versions (id, organization_id, agent_id, version_number, is_active) values ($1, $2, $3, (random() * 1e6)::int, false)", [versao, e.org, a.agente]);
       await pool.query(
-        "insert into public.ai_knowledge_sources (id, organization_id, source_type, name, status, chunks_count, is_active, active_kb_version_id) values ($1::uuid, $2, 'faq', $1::uuid::text, 'ready', 1, $4, $3)",
-        [fonte, e.org, versao, noAr],
+        "insert into public.ai_knowledge_sources (id, organization_id, source_type, name, status, chunks_count, active_kb_version_id) values ($1::uuid, $2, 'faq', $1::uuid::text, 'ready', 1, $3)",
+        [fonte, e.org, versao],
       );
       await pool.query(
         `insert into public.ai_chunks (organization_id, knowledge_source_id, kb_version_id, position, content, content_hash, token_count, embedding)
@@ -211,19 +233,26 @@ describe("a isenção do teste", () => {
       return fonte;
     };
     const preco = await material("O corte de cabelo custa R$ 80.");
+    const longo = await material(`Corte de cabelo: ${"regra da casa ".repeat(600)}`);
+    const arquivado = await material("O corte de cabelo custava R$ 50.");
     await material("O corte de cabelo custa R$ 999 na tabela que este agente não usa.");
     const p = await propondo(e);
-    const { id } = await pedir(admin, p, "agente.alterar", { agent_id: a.agente, configuracoes: { materiais_adicionar: [preco] } });
+    const { id } = await pedir(admin, p, "agente.alterar", { agent_id: a.agente, configuracoes: { materiais_adicionar: [preco, longo, arquivado] } });
+    await pool.query("update public.ai_knowledge_sources set is_active = false where id = $1", [arquivado]);
     await criarEnsaio(admin, pool, quem(), { proposta_id: id });
     const m = motor((x) => pronta(x.versionId === a.versao ? "Não sei informar." : "O corte de cabelo custa R$ 80."));
-    const recebidos: unknown[] = [];
+    const recebidos: string[][] = [];
     const julgar = m.julgar;
     m.julgar = async (caso, envolver) => {
       recebidos.push(caso.materiais);
       return julgar(caso, envolver);
     };
     await rodar(m);
-    expect(recebidos).toEqual([["O corte de cabelo custa R$ 80."]]);
+    expect(recebidos).toHaveLength(1);
+    expect(recebidos[0]).toContain("O corte de cabelo custa R$ 80.");
+    expect(recebidos[0]!.join("")).not.toMatch(/R\$ (999|50)/);
+    // O pedido inteiro tem de caber na reserva da comparação.
+    expect(recebidos[0]!.join("")).toHaveLength(TETOS_DO_ENSAIO.letrasDosDocumentos);
   });
 });
 

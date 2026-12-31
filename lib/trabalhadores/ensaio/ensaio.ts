@@ -19,7 +19,6 @@ import { nomesDosAtendentesCom } from "@/lib/users/nome-do-atendente";
 import { lerTarefa } from "../analise/banco";
 import { LIMITES } from "../contratos";
 import { conversasAoAlcance, recorteDaTarefa } from "../ferramentas/alcance";
-import { periodoSemData } from "../metricas/medir";
 import { versaoCandidata } from "../operacoes/agente";
 import { auditar, emTransacao, impressaoAtual, ler, lerProposta, RecusaDeProposta } from "../propostas/comum";
 import { exigirLigada, travarTarefa } from "../propostas/criar";
@@ -52,6 +51,7 @@ export const TETOS_DO_ENSAIO = {
   reservaDaResposta: 500_000,
   reservaDaComparacao: 100_000,
   minutosDaResposta: 10,
+  letrasDosDocumentos: 4000,
 } as const;
 
 interface CasoNovo {
@@ -348,7 +348,18 @@ const SEM_LIMITES: LimitesDaTarefa = { conversas: null, de: null, ate: null };
  */
 async function limitesDaTarefa(admin: SupabaseClient, pool: pg.Pool, orgId: string, tarefaId: string, agentId: string): Promise<LimitesDaTarefa> {
   const tarefa = await lerTarefa(admin, orgId, tarefaId);
-  const periodo = (await periodoSemData(admin, orgId, tarefaId)) ? { de: null, ate: null } : { de: tarefa.periodo_inicio, ate: tarefa.periodo_fim };
+  // A tarefa delegada herda o período da mãe, mas não a marca de que ninguém o pediu: sobe enquanto ele for o mesmo.
+  const { rows: marca } = await pool.query<{ sozinho: boolean }>(
+    `with recursive subida as (
+       select t.id, t.tarefa_mae_id, t.periodo_inicio, t.periodo_fim from public.trabalhadores_tarefas t where t.organization_id = $1 and t.id = $2
+       union
+       select m.id, m.tarefa_mae_id, m.periodo_inicio, m.periodo_fim from subida s join public.trabalhadores_tarefas m
+          on m.organization_id = $1 and m.id = s.tarefa_mae_id and m.periodo_inicio = s.periodo_inicio and m.periodo_fim = s.periodo_fim)
+     select exists (select 1 from public.trabalhadores_eventos v join subida s on s.id = v.tarefa_id
+                     where v.organization_id = $1 and v.dados ->> 'sem_data' = 'true') as sozinho`,
+    [orgId, tarefaId],
+  );
+  const periodo = marca[0]!.sozinho ? { de: null, ate: null } : { de: tarefa.periodo_inicio, ate: tarefa.periodo_fim };
   if (!tarefa.pipeline_id && !tarefa.canal_id) return { conversas: null, ...periodo };
   const { rows } = await pool.query<{ id: string }>(
     `select c.id from public.conversations c
@@ -411,13 +422,16 @@ interface PerguntaLida {
 }
 /**
  * De `perguntas(conversa, mensagem, pergunta, em)` aos casos, cada um com a conversa só até ali.
- * $1 empresa, $2 mensagens de contexto, $3 começo do período. O que ninguém leu vem antes: é de onde saem os reservados.
+ * $1 empresa, $2 mensagens de contexto, $3 começo do período. O que ninguém leu, nem viu em outro
+ * teste, vem antes: é de onde saem os reservados.
  * Cada caso sai com o contato e a conversa seguros até o fim da transação. O que outra pessoa está
  * excluindo ou anonimizando agora fica de fora, sem esperar: ela pode estar esperando por esta tarefa.
  */
 const DAS_PERGUNTAS = `
      select p.conversa, p.pergunta,
-            exists (select 1 from public.trabalhadores_leituras l where l.organization_id = $1 and l.conversation_id = p.conversa) as lida,
+            exists (select 1 from public.trabalhadores_leituras l where l.organization_id = $1 and l.conversation_id = p.conversa)
+              or exists (select 1 from public.trabalhadores_ensaio_casos v
+                          where v.organization_id = $1 and v.origem_conversation_id = p.conversa and not v.reservado) as lida,
             coalesce((select jsonb_agg(jsonb_build_object('direction', h.direction, 'body', left(btrim(h.body), 4000)) order by h.em)
                from (select a.direction, a.body, coalesce(a.sent_at, a.created_at) as em from public.messages a
                       where a.organization_id = $1 and a.conversation_id = p.conversa and a.id <> p.mensagem and ${legivel("a")}
@@ -481,7 +495,8 @@ async function casosDasConversas(
     [orgId, TETOS_DO_ENSAIO.mensagensDeContexto, limites.de, agentId, canal, limites.conversas, limites.ate, jaEntraram],
   );
   const reservados = rows.filter((r) => !r.lida).slice(0, TETOS_DO_ENSAIO.casosReservados);
-  const comuns = rows.filter((r) => !reservados.includes(r)).slice(0, TETOS_DO_ENSAIO.casosDoAgente - ocupados);
+  // O trabalhador vê os comuns: o que já leu primeiro, para não gastar o que ainda serve de reservado.
+  const comuns = rows.filter((r) => !reservados.includes(r)).sort((a, b) => Number(b.lida) - Number(a.lida)).slice(0, TETOS_DO_ENSAIO.casosDoAgente - ocupados);
   return [...comuns, ...reservados].map((r) => ({
     conversa: r.conversa, historico: r.historico, pergunta: r.pergunta,
     reservado: reservados.includes(r), esperado: null, protegido: false,
@@ -812,26 +827,30 @@ async function concluirSePronto(admin: SupabaseClient, pool: pg.Pool, e: LinhaDo
   await comparar(admin, pool, e, motor);
 }
 
-/** O que os documentos das duas versões dizem sobre o que cada uma respondeu, pela mesma busca que confere promessa no atendimento. */
-async function materiaisDasRespostas(pool: pg.Pool, e: LinhaDoEnsaio, respostas: RespostaGuardada[]): Promise<string[] | null> {
+/**
+ * O que os documentos das duas versões dizem sobre o que cada uma respondeu, pela mesma busca que confere promessa no
+ * atendimento. Curto de propósito: o pedido inteiro precisa caber na reserva da comparação, no modelo mais caro.
+ */
+async function materiaisDasRespostas(pool: pg.Pool, e: LinhaDoEnsaio, respostas: RespostaGuardada[]): Promise<string[]> {
   const { rows } = await pool.query<{ fontes: string[] }>(
     `select coalesce(array_agg(distinct f::text), '{}') as fontes
        from public.ai_agent_versions v, unnest(v.knowledge_source_ids) f where v.organization_id = $1 and v.id = any($2::uuid[])`,
     [e.organization_id, [e.versao_atual_id, e.versao_candidata_id].filter(Boolean)],
   );
-  const trechos = new Map<string, string>();
-  let lidas = 0;
+  const achados: string[][] = [];
   const buscar = criarRecuperadorDeEvidencias(pool, {
     tenantId: e.organization_id, fontes: rows[0]!.fontes, log: logger,
-    registrar: (achado) => {
-      lidas += 1;
-      for (const t of (achado as { results: { chunk_id: string; content: string }[] }).results) trechos.set(t.chunk_id, t.content.slice(0, 2000));
-    },
+    registrar: (achado) => achados.push((achado as { results: { content: string }[] }).results.map((t) => t.content)),
   });
-  const consultas = new Set(respostas.map((r) => consultaDaCandidata(r.texto ?? "")).filter(Boolean));
   for (const r of respostas) await buscar(r.texto ?? "");
-  // A busca que falha não avisa ninguém: sem um dos lados, o avaliador não pode falar em invenção.
-  return rows[0]!.fontes.length > 0 && lidas < consultas.size ? null : [...trechos.values()];
+  // Um trecho de cada resposta por vez: nenhuma das duas ocupa o espaço da outra.
+  const trechos = new Set([0, 1, 2, 3, 4].flatMap((n) => achados.flatMap((a) => a[n] ?? [])));
+  let cabem = TETOS_DO_ENSAIO.letrasDosDocumentos;
+  return [...trechos].flatMap((t) => {
+    const parte = t.slice(0, cabem);
+    cabem -= parte.length;
+    return parte || [];
+  });
 }
 
 async function comparar(admin: SupabaseClient, pool: pg.Pool, e: LinhaDoEnsaio, motor: MotorDoEnsaio): Promise<void> {
