@@ -1,6 +1,7 @@
 /**
  * "Entradas por anúncio" (#6424, fatia 1): os cliques de anúncio que viraram
- * conversa no período, lidos pela DATA DO CLIQUE — não pela criação do contato.
+ * conversa no período — não pela criação do contato. A Meta entra pela data do
+ * clique (`captured_at`); o Google, pela data do consumo (`matched_at`).
  *
  * ## Por que esta leitura é neutra
  *
