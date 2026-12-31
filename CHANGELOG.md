@@ -16,7 +16,7 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
   O agente precisa estar publicado e ser membro do roteador ativo do número, com a opção de manter o mesmo agente ligada. Quando ele não pode atender (pausado, sem publicação ou fora do roteador), o cliente segue para a fila de atendimento. A opção é escrita em `settings.menu_de_atendimento`, que ainda não tem tela de edição. Quem já usa o menu não percebe mudança.
 
-  Refs #4594. Contribuição de @tdressano.
+  Contribuição de @tdressano (#7509, a partir da #4594).
 
 ### Corrigido
 
@@ -24,9 +24,13 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 - **Rótulo da etapa associado ao seletor no novo negócio** Na janela Novo negócio, o rótulo “Etapa” agora permite acessar o seletor e identificá-lo pelo nome com tecnologias assistivas, inclusive sem uma etapa selecionada. A correção vale para o funil e o Inbox, sem alterar textos, aparência ou regras de seleção.
 
+  Contribuição de @rohecher (#7497).
+
 - **Cobrança da IA pela chave Pix não duplica nem dá aviso errado** Se a IA pedisse a mesma cobrança duas vezes seguidas enquanto o meio de pagamento estava instável, podiam sair duas cobranças para o cliente. Agora a segunda espera a primeira terminar. O aviso de que o meio de pagamento recusou a cobrança não aparece mais quando ele, na verdade, só não respondeu. E cancelar à noite, no último dia do prazo, uma cobrança feita pela chave Pix volta a contar para a trava que faz a IA parar de cobrar sozinha.
 
 - **A IA de voz para de falar quando a pessoa a interrompe** Na ligação, a IA continuava falando por vários segundos depois que a pessoa começava a falar por cima. Agora ela se cala na hora e responde ao que ouviu, sem achar que disse a frase inteira. Não é preciso fazer nada.
+
+  Contribuição de @seax-trophy (#7503).
 
 ## [1.183.0] — 2026-12-30
 
