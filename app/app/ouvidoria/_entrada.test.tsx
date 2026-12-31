@@ -21,7 +21,7 @@ it("keeps the confirmed setting after a rejected request and lets the operator r
   const pending = Promise.withResolvers<{ ok: true }>();
   mocks.definir.mockReturnValueOnce(pending.promise).mockResolvedValueOnce({ ok: true });
   const user = userEvent.setup();
-  render(<EntradaDaOuvidoria ligada={false} />);
+  render(<EntradaDaOuvidoria ligada={false} emailDoAviso={null} />);
   const intake = screen.getByRole("switch", { name: "Receber manifestações nesta empresa" });
 
   await user.click(intake);
@@ -45,7 +45,7 @@ it("keeps the confirmed setting after a rejected request and lets the operator r
 it("keeps intake enabled when the server refuses to disable it", async () => {
   mocks.definir.mockResolvedValueOnce({ ok: false, error: "erro_ao_gravar" });
   const user = userEvent.setup();
-  render(<EntradaDaOuvidoria ligada />);
+  render(<EntradaDaOuvidoria ligada emailDoAviso={null} />);
   const intake = screen.getByRole("switch", { name: "Receber manifestações nesta empresa" });
 
   await user.click(intake);
@@ -54,4 +54,32 @@ it("keeps intake enabled when the server refuses to disable it", async () => {
   expect(intake).toBeEnabled();
   expect(mocks.definir).toHaveBeenCalledWith({ ativa: false });
   expect(mocks.refresh).not.toHaveBeenCalled();
+});
+
+it("saves the notification e-mail and tells the operator it was saved", async () => {
+  mocks.definir.mockResolvedValueOnce({ ok: true });
+  const user = userEvent.setup();
+  render(<EntradaDaOuvidoria ligada emailDoAviso="antigo@empresa.test" />);
+  const campo = screen.getByLabelText("E-mail que recebe o aviso de manifestação nova");
+  expect(campo).toHaveValue("antigo@empresa.test");
+
+  await user.clear(campo);
+  await user.type(campo, "nova@empresa.test");
+  await user.click(screen.getByRole("button", { name: "Salvar" }));
+
+  expect(await screen.findByRole("status")).toHaveTextContent("E-mail do aviso salvo.");
+  expect(mocks.definir).toHaveBeenCalledWith({ email_do_aviso: "nova@empresa.test" });
+});
+
+it("explains an invalid notification e-mail and keeps what was typed", async () => {
+  mocks.definir.mockResolvedValueOnce({ ok: false, error: "validation_failed" });
+  const user = userEvent.setup();
+  render(<EntradaDaOuvidoria ligada emailDoAviso={null} />);
+  const campo = screen.getByLabelText("E-mail que recebe o aviso de manifestação nova");
+
+  await user.type(campo, "sem-arroba");
+  await user.click(screen.getByRole("button", { name: "Salvar" }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("Informe um e-mail válido ou deixe em branco.");
+  expect(campo).toHaveValue("sem-arroba");
 });

@@ -14,6 +14,7 @@ import {
   banco,
   baterRelogio,
   cadastrarChave,
+  cadastrarMaterial,
   contratar,
   darSinalDeVida,
   entrar,
@@ -30,10 +31,12 @@ import { expect, test } from "./helpers/test";
 test.describe.configure({ mode: "serial", timeout: 240_000 });
 
 let c: Cenario;
+let material: string;
 test.beforeAll(async () => {
   c = await abrirCenario("Clínica Aurora", undefined, false);
   // O agente nasce com o modelo da chave que a empresa cadastrou em Provedores.
   await cadastrarChave(c);
+  material = await cadastrarMaterial(c, "Perguntas da clínica", "Atende convênio?", "Atendemos os convênios da lista da recepção.");
 });
 test.afterAll(() => fecharCenario(c));
 
@@ -62,7 +65,8 @@ test("da empresa vazia à operação montada", async ({ page }) => {
   const tarefa = await pedirPelaTela(page, { pedido: "Prepare a operação inicial da clínica.", tipo: "Preparar mudanças" });
   await trabalhar(async (e) => {
     await e.usar("trabalho_ver");
-    const conteudo = PLANTAS.clinica as Record<string, unknown>;
+    const { materiais } = await e.usar<{ materiais: { id: string }[] }>("trabalho_ver_configuracao", { alvo: "conhecimento" });
+    const conteudo = { ...PLANTAS.clinica, agente: { ...PLANTAS.clinica.agente, materiais: materiais.map((m) => m.id) } };
     const previa = await e.usar<{ impedimentos: unknown[] }>("trabalho_prever", { operacao: "operacao.montar", conteudo });
     expect(previa.impedimentos).toEqual([]);
     await e.usar("trabalho_propor", {
@@ -78,6 +82,8 @@ test("da empresa vazia à operação montada", async ({ page }) => {
   const [proposta] = await lerLinhas("trabalhadores_propostas", c.org, "id", { tarefa_id: tarefa });
   await abrirProposta(page, proposta!.id as string);
   await expect(tela.getByText("Consulta marcada").first()).toBeVisible();
+  // O documento que a pessoa cadastrou aparece pelo nome, à vista.
+  await expect(tela.getByText("Perguntas da clínica").first()).toBeVisible();
   // Código do sistema não aparece para quem decide.
   await expect(tela).not.toContainText(/\b(crm_[a-z_]+|tipo_de_agendamento|fluxo_de_retorno|criar_[a-z]+)\b/);
   await fotografar(page, "1-proposta");
@@ -88,9 +94,10 @@ test("da empresa vazia à operação montada", async ({ page }) => {
   const [agente] = await lerLinhas("ai_agents", c.org, "id, name, paused_at, published_version_id", { name: "Recepção" });
   expect(agente).toMatchObject({ published_version_id: null });
   expect(agente!.paused_at).not.toBeNull();
-  const [versao] = await lerLinhas("ai_agent_versions", c.org, "system_prompt, tool_ids", { agent_id: agente!.id });
+  const [versao] = await lerLinhas("ai_agent_versions", c.org, "system_prompt, tool_ids, knowledge_source_ids", { agent_id: agente!.id });
   expect(versao!.system_prompt).toBe(PLANTAS.clinica.agente!.instrucoes);
   expect((versao!.tool_ids as string[]).length).toBeGreaterThan(0);
+  expect(versao!.knowledge_source_ids).toEqual([material]);
   const [funil] = await lerLinhas("crm_pipelines", c.org, "id", { name: "Pacientes" });
   expect(await lerLinhas("crm_stages", c.org, "id", { pipeline_id: funil!.id })).toHaveLength(6);
   expect((await lerLinhas("calendar_event_types", c.org, "name")).map((t) => t.name)).toEqual(
@@ -100,6 +107,9 @@ test("da empresa vazia à operação montada", async ({ page }) => {
 
   await page.goto("/app/ai/agents");
   await expect(tela.getByText("Recepção").first()).toBeVisible();
+  await page.goto(`/app/ai/agents/${agente!.id}`);
+  await expect(page.getByTestId(`base-${material}`)).toBeChecked();
+  await fotografar(page, "1-material-ligado");
   await page.goto("/app/ai/followups");
   await expect(tela.getByText("Quis marcar e não marcou").first()).toBeVisible();
   await expect(tela.getByRole("link", { name: "Pedir à equipe de IA" })).toBeVisible();

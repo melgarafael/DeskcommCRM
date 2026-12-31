@@ -495,6 +495,8 @@ export const DICIONARIO: Traducoes = {
   "Nenhuma ferramenta vista ainda.": { es: "Todavía no se vio ninguna herramienta." },
   "Nome da ferramenta": { es: "Nombre de la herramienta" },
   "Não foi possível gravar. Tente de novo.": { es: "No se pudo guardar. Inténtalo de nuevo." },
+  "Não foi possível salvar o rascunho. Tente novamente.": { es: "No se pudo guardar el borrador. Inténtalo de nuevo." },
+  "Não foi possível criar o agente. Tente novamente.": { es: "No se pudo crear el agente. Inténtalo de nuevo." },
   "Quem administra o servidor desligou as ferramentas externas por agente.": { es: "Quien administra el servidor desactivó las herramientas externas por agente." },
   "Não foi possível revogar o acesso.": { es: "No se pudo revocar el acceso." },
   "Não foi possível executar o teste. Confira modelo, credencial e materiais do agente.": { es: "No fue posible ejecutar la prueba. Revisa el modelo, la credencial y los materiales del agente." },
@@ -5128,6 +5130,7 @@ export const DICIONARIO: Traducoes = {
   "Hora fim (0-23)": { es: "Hora de fin (0-23)" },
   "Valor esperado": { es: "Valor esperado" },
   "Carregando agent…": { es: "Cargando agente…" },
+  "Guardrails": { es: "Guardrails" },
   "Guardrails inválidos.": { es: "Guardrails inválidos." },
   "Guardrails inválidos": { es: "Guardrails inválidos" },
   "Nada para salvar.": { es: "Nada que guardar." },
@@ -14665,7 +14668,10 @@ export const DICIONARIO: Traducoes = {
   "Tags": { es: "Etiquetas" },
 
   // ─── Agenda interativa (PR #382, entrou pela main durante este PR) ───
+  "Cole exatamente isto em “URIs de redirecionamento autorizados”, na tela de credenciais do Google Cloud.": { es: "Pega exactamente esto en “URIs de redirección autorizados”, en la pantalla de credenciales de Google Cloud." },
+  "ID do cliente": { es: "ID de cliente" },
   "Horários livres de": { es: "Horarios libres de" },
+  "{hora}h": { es: "{hora}h" },
   "Você ainda não publicou seus horários de atendimento.": { es: "Todavía no has publicado tus horarios de atención." },
   "Sem eles ninguém consegue marcar clicando na grade — nem você, nem o agente.": { es: "Sin ellos, nadie puede programar citas haciendo clic en la cuadrícula, ni tú ni el agente." },
   // #896: a jornada de atendimento que ainda não foi publicada — DOIS textos, um
@@ -24796,6 +24802,31 @@ export const DICIONARIO: Traducoes = {
     es: "Las manifestaciones aparecen aquí en cuanto alguien hable con la empresa.",
   },
   "Receber manifestações nesta empresa": { es: "Recibir manifestaciones en esta empresa" },
+  "E-mail que recebe o aviso de manifestação nova": {
+    es: "Correo que recibe el aviso de manifestación nueva",
+  },
+  "Opcional. O e-mail leva só o protocolo e o link; o relato fica no sistema.": {
+    es: "Opcional. El correo lleva solo el protocolo y el enlace; el relato queda en el sistema.",
+  },
+  "E-mail do aviso salvo.": { es: "Correo del aviso guardado." },
+  "Informe um e-mail válido ou deixe em branco.": {
+    es: "Indica un correo válido o déjalo en blanco.",
+  },
+  "Aviso por e-mail": { es: "Aviso por correo" },
+  "Não foi enviado": { es: "No se envió" },
+  "Não foi enviado: este servidor não tem e-mail configurado": {
+    es: "No se envió: este servidor no tiene correo configurado",
+  },
+  "Sem confirmação de envio": { es: "Sin confirmación de envío" },
+  "Nova manifestação na Ouvidoria": { es: "Nueva manifestación en la Defensoría del cliente" },
+  "Protocolo: {protocolo}": { es: "Protocolo: {protocolo}" },
+  "Por sigilo, o relato não vem neste e-mail. Abra a manifestação no sistema para ler.": {
+    es: "Por confidencialidad, el relato no viene en este correo. Abre la manifestación en el sistema para leerlo.",
+  },
+  "Você recebe este e-mail porque este endereço foi informado na tela da Ouvidoria.": {
+    es: "Recibes este correo porque esta dirección se indicó en la pantalla de la Defensoría del cliente.",
+  },
+  "Abrir manifestação": { es: "Abrir manifestación" },
   "Manifestações recebidas pela empresa. Só quem a organização autoriza lê o relato.": {
     es: "Manifestaciones recibidas por la empresa. Solo quien la organización autoriza lee el relato.",
   },
@@ -26720,6 +26751,30 @@ export const DICIONARIO: Traducoes = {
   "O identificador técnico não muda ao renomear o funil.": {
     es: "El identificador técnico no cambia al renombrar el embudo.",
   },
+  "Contato marcado como interno ou da equipe": {
+    es: "Contacto marcado como interno o del equipo",
+  },
+  "Limite de mensagens para visitante sem cadastro atingido": {
+    es: "Límite de mensajes para visitante sin registro alcanzado",
+  },
+  "Número do canal em modo de teste e contato fora da lista de teste": {
+    es: "Número del canal en modo de prueba y contacto fuera de la lista de prueba",
+  },
+  "Contato sem autorização para receber mensagens de acompanhamento": {
+    es: "Contacto sin autorización para recibir mensajes de seguimiento",
+  },
+  "Autorização do contato para mensagens expirou": {
+    es: "La autorización del contacto para mensajes ha expirado",
+  },
+  "Conversa assumida por um atendente humano": {
+    es: "Conversación asumida por un agente humano",
+  },
+  "Encerrado manualmente pela equipe": {
+    es: "Cerrado manualmente por el equipo",
+  },
+  "Limite máximo de etapas do fluxo atingido": {
+    es: "Límite máximo de etapas del flujo alcanzado",
+  },
   "mesmo {documento}": { es: "mismo {documento}" },
   "Mesmo telefone, mesmo e-mail, mesmo {documento} ou a mesma conta de WhatsApp não se dispensa: junte as fichas.": {
     es: "El mismo teléfono, mismo correo, mismo {documento} o la misma cuenta de WhatsApp no se descartan: fusiona las fichas.",
@@ -26741,5 +26796,8 @@ export const DICIONARIO: Traducoes = {
  */
 export function traduzir(texto: string, idioma: Idioma): string {
   if (idioma === "pt-BR") return texto;
-  return DICIONARIO[texto]?.[idioma] ?? entradaDoCatalogo(idioma, texto) ?? texto;
+  // Só chave PRÓPRIA: texto do usuário como "__proto__" ou "constructor" voltaria
+  // o protótipo ou uma função, e objeto na tela derruba o React (#31).
+  const entrada = Object.hasOwn(DICIONARIO, texto) ? DICIONARIO[texto]?.[idioma] : undefined;
+  return (typeof entrada === "string" ? entrada : undefined) ?? entradaDoCatalogo(idioma, texto) ?? texto;
 }

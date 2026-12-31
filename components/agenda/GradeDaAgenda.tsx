@@ -850,6 +850,7 @@ function ReguaDoAgora({ agora, fuso }: { agora: Date; fuso: string }) {
 }
 
 function ColunaDeHoras() {
+  const t = useT();
   return (
     <div className="w-12 shrink-0 border-r border-border select-none" aria-hidden>
       <div className="h-8 border-b border-border" />
@@ -860,7 +861,7 @@ function ColunaDeHoras() {
           style={{ height: ALTURA_DA_HORA }}
         >
           <span className="absolute -top-1.5 right-1 text-[10px] text-text-subtle tabular-nums">
-            {String(h).padStart(2, "0")}h
+            {t("{hora}h").replace("{hora}", String(h).padStart(2, "0"))}
           </span>
         </div>
       ))}
