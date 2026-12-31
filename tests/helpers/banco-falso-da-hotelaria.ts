@@ -24,7 +24,7 @@ export type Chamada = {
 };
 
 /** Tabelas em que o dublê exige a organização. */
-const EXIGEM_ORGANIZACAO = /^(hotelaria_|idempotency_keys$|agent_inbox_items$|organizations$)/;
+const EXIGEM_ORGANIZACAO = /^(hotelaria_|trabalhadores_|idempotency_keys$|agent_inbox_items$|organizations$)/;
 
 /** Índices únicos que o dublê imita (por tabela): as colunas que não se repetem. */
 const UNICOS: Record<string, string[][]> = {

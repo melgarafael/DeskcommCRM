@@ -43,6 +43,12 @@ export const ESCOPO_CONVERSAS_ESCRITA = "conversations:write";
  * alterar fila, SLA, silêncio da IA, carteira ou últimas interações.
  */
 export const ESCOPO_MENSAGENS_INSTITUCIONAIS = "messages:institutional";
+/**
+ * PEDIR TRABALHO À EQUIPE DE IA (módulo Trabalhadores): criar tarefa e acompanhar o andamento e as
+ * entregas dela, com o acesso de quem emitiu o token. Decidir, aplicar e mexer em conta não têm escopo:
+ * são de pessoa, na tela.
+ */
+export const ESCOPO_TAREFAS_DE_TRABALHADOR = "trabalhadores:missoes";
 
 /**
  * O token tem o escopo? `undefined` (sessão de navegador, que não tem escopos)

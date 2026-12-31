@@ -10713,6 +10713,7 @@
   "O envio usa o transporte de e-mail da instalação. A resposta vai para o dono do negócio quando ele tem e-mail cadastrado.": "L'envoi utilise le transport e-mail de l'installation. La réponse va au propriétaire de l'affaire quand il a un e-mail enregistré.",
   "O escopo actor:module é reservado aos módulos conectados.": "Le périmètre actor:module est réservé aux modules connectés.",
   "O escopo aud:mcp é reservado às conexões por autorização.": "Le périmètre aud:mcp est réservé aux connexions par autorisation.",
+  "O escopo trabalhador é reservado às tarefas dos trabalhadores de IA.": "Le périmètre trabalhador est réservé aux tâches des travailleurs IA.",
   "O escopo integration é reservado às chaves de integração.": "Le périmètre integration est réservé aux clés d'intégration.",
   "O estado exibido está desatualizado": "L'état affiché est obsolète",
   "O estado foi conferido novamente. Revise o guia antes de tentar outra vez.": "L'état a été vérifié à nouveau. Relisez le guide avant de réessayer.",

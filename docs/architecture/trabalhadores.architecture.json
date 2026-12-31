@@ -1,8 +1,12 @@
 {
   "schema_version": 1,
-  "titulo": "Módulo opcional Trabalhadores: a base de dados",
-  "descricao": "Só o que existe nesta entrega (migration 9842): as tabelas, os caminhos que tiram o texto quando a pessoa pede ou muda de situação, o prazo de guarda e a cópia do titular. As tabelas nascem em fn_trabalhadores_provisionar (ADR-0002). O módulo ainda não está no catálogo, não tem tela e nenhuma parte do produto cria tarefa. O que vem depois está em docs/superpowers/specs/2026-12-28-trabalhadores-design.md, não neste mapa.",
+  "titulo": "Módulo opcional Trabalhadores de IA",
+  "descricao": "Dois desenhos no mesmo mapa: a base de dados (migration 9842), com os caminhos que tiram o texto quando a pessoa pede, o prazo de guarda e a cópia do titular; e o trabalho (migration 9853): a pessoa pede ou a rotina dispara, a fila entrega uma execução por vez, um programa num contêiner fechado trabalha pelas ferramentas, e o que ele quer mudar vira proposta para uma pessoa aprovar. Os contêineres só existem em quem os ligou (hostgator-setup-kit/trabalhadores.sh). Os contratos estão em lib/trabalhadores/contratos.ts.",
   "lanes": [
+    {
+      "id": "tela",
+      "label": "Tela"
+    },
     {
       "id": "servidor",
       "label": "Aplicação"
@@ -18,15 +22,22 @@
     {
       "id": "tabelas",
       "label": "Tabelas do módulo"
+    },
+    {
+      "id": "conteiner",
+      "label": "Contêineres opcionais"
     }
   ],
   "mainPath": [
-    "equipe",
+    "telas",
+    "rotasDoModulo",
     "tarefas",
     "execucoes",
-    "relatorios",
-    "achados",
-    "provas"
+    "portaDoExecutor",
+    "porteiro",
+    "programa",
+    "ferramentas",
+    "propostas"
   ],
   "nodes": [
     {
@@ -144,7 +155,7 @@
     {
       "id": "gatilhoPessoal",
       "lane": "funcoes",
-      "label": "trg_trabalhadores_contato_pessoal",
+      "label": "trg_a_trabalhadores_contato_pessoal",
       "sublabel": "supabase/migrations/20261229170000_9842_trabalhadores_base.sql · marcar pessoal ou fundir",
       "type": "service"
     },
@@ -231,6 +242,132 @@
       "label": "trabalhadores_correcoes",
       "sublabel": "o que a gestão respondeu ao achado",
       "type": "database"
+    },
+    {
+      "id": "telas",
+      "lane": "tela",
+      "label": "Telas do módulo",
+      "sublabel": "app/app/trabalhadores · início, tarefas, equipe, rotinas, aprovações, resultados",
+      "type": "screen"
+    },
+    {
+      "id": "rotasDoModulo",
+      "lane": "servidor",
+      "label": "Rotas do módulo",
+      "sublabel": "app/api/v1/trabalhadores · uma porta comum em _porta.ts: módulo ligado, papel, empresa da sessão",
+      "type": "route"
+    },
+    {
+      "id": "relogio",
+      "lane": "servidor",
+      "label": "Relógio",
+      "sublabel": "app/api/v1/cron/trabalhadores-relogio · lib/trabalhadores/relogio.ts · varre primeiro; cada passo é isolado",
+      "type": "route"
+    },
+    {
+      "id": "detectores",
+      "lane": "servidor",
+      "label": "Detectores",
+      "sublabel": "lib/trabalhadores/detectores · negócio parado, promessa vencida, espera longa",
+      "type": "lib"
+    },
+    {
+      "id": "portaDoExecutor",
+      "lane": "servidor",
+      "label": "Porta do executor",
+      "sublabel": "lib/trabalhadores/executor.ts · reivindicar, sinal, encerrar, estado · fechada por TRABALHADORES_SECRET",
+      "type": "route"
+    },
+    {
+      "id": "repasse",
+      "lane": "servidor",
+      "label": "Repasse ao fornecedor",
+      "sublabel": "lib/trabalhadores/executor-repasse.ts · só por chave: uma chamada paga por vez, dentro do que resta da verba",
+      "type": "service"
+    },
+    {
+      "id": "ferramentas",
+      "lane": "servidor",
+      "label": "Ferramentas do trabalhador",
+      "sublabel": "lib/trabalhadores/ferramentas · alcance conferido a cada chamada; nenhuma escreve no CRM",
+      "type": "service"
+    },
+    {
+      "id": "aplicador",
+      "lane": "servidor",
+      "label": "Aplicação das propostas",
+      "sublabel": "lib/trabalhadores/propostas/aplicar.ts · lib/trabalhadores/operacoes · confere de novo antes de escrever",
+      "type": "service"
+    },
+    {
+      "id": "avaliador",
+      "lane": "servidor",
+      "label": "Avaliação e ensaio",
+      "sublabel": "lib/trabalhadores/avaliacao · lib/trabalhadores/ensaio",
+      "type": "service"
+    },
+    {
+      "id": "fila",
+      "lane": "funcoes",
+      "label": "fn_trabalhadores_reivindicar, sinal, encerrar, varrer",
+      "sublabel": "supabase/migrations/20261231123000_9853_trabalhadores_v2.sql · uma execução por vez, posse e prazo",
+      "type": "service"
+    },
+    {
+      "id": "propostas",
+      "lane": "tabelas",
+      "label": "trabalhadores_propostas, itens, decisoes",
+      "sublabel": "o que o trabalhador quer mudar, e quem decidiu",
+      "type": "database"
+    },
+    {
+      "id": "avaliacoes",
+      "lane": "tabelas",
+      "label": "trabalhadores_avaliacoes, metricas, ensaios",
+      "sublabel": "o que mudou depois de aplicar",
+      "type": "database"
+    },
+    {
+      "id": "contas",
+      "lane": "tabelas",
+      "label": "trabalhadores_contas",
+      "sublabel": "de quem é o login e que empresa pode usá-lo",
+      "type": "database"
+    },
+    {
+      "id": "executores",
+      "lane": "tabelas",
+      "label": "trabalhadores_executores",
+      "sublabel": "o que está ligado neste servidor, e o último sinal",
+      "type": "database"
+    },
+    {
+      "id": "porteiro",
+      "lane": "conteiner",
+      "label": "Porteiro",
+      "sublabel": "docker/trabalhadores/porteiro.py · guarda o segredo; o único que fala com o CRM e com o fornecedor",
+      "type": "service"
+    },
+    {
+      "id": "programa",
+      "lane": "conteiner",
+      "label": "Programa de IA",
+      "sublabel": "docker/trabalhadores/iniciar.py · rede interna, sem saída própria",
+      "type": "service"
+    },
+    {
+      "id": "kit",
+      "lane": "conteiner",
+      "label": "trabalhadores.sh",
+      "sublabel": "hostgator-setup-kit/trabalhadores.sh · ligar, entrar, codigo, sair, desligar, situacao",
+      "type": "service"
+    },
+    {
+      "id": "contribuicao",
+      "lane": "tela",
+      "label": "Melhorar o próprio sistema",
+      "sublabel": "components/trabalhadores/Contribuicao.tsx · só administrador; sem trabalhador e sem execução: a pessoa leva o pedido e traz o resultado",
+      "type": "screen"
     }
   ],
   "edges": [
@@ -244,7 +381,7 @@
       "id": "e1",
       "from": "provisionar",
       "to": "equipe",
-      "label": "cria as nove tabelas, fechadas à sessão"
+      "label": "cria as tabelas do módulo, fechadas à sessão"
     },
     {
       "id": "e2",
@@ -503,6 +640,240 @@
       "from": "copia",
       "to": "worker",
       "label": "o que entra no arquivo do titular"
+    },
+    {
+      "id": "e45",
+      "from": "telas",
+      "to": "rotasDoModulo",
+      "label": "a pessoa pede, responde, decide"
+    },
+    {
+      "id": "e46",
+      "from": "modulosInstalados",
+      "to": "rotasDoModulo",
+      "label": "sem o módulo ou com a empresa desligada: 404"
+    },
+    {
+      "id": "e47",
+      "from": "rotasDoModulo",
+      "to": "tarefas",
+      "label": "cria, comenta, pausa, retoma"
+    },
+    {
+      "id": "e48",
+      "from": "rotasDoModulo",
+      "to": "rotinas",
+      "label": "cria, simula, vira rotina a partir da tarefa"
+    },
+    {
+      "id": "e49",
+      "from": "rotasDoModulo",
+      "to": "propostas",
+      "label": "aprova, recusa, aplica, reverte"
+    },
+    {
+      "id": "e50",
+      "from": "rotasDoModulo",
+      "to": "contas",
+      "label": "liga o login com o código do servidor"
+    },
+    {
+      "id": "e51",
+      "from": "rotasDoModulo",
+      "to": "auditoria",
+      "label": "toda mudança, sem o texto"
+    },
+    {
+      "id": "e52",
+      "from": "relogio",
+      "to": "fila",
+      "label": "varre o que passou do prazo"
+    },
+    {
+      "id": "e53",
+      "from": "rotinas",
+      "to": "relogio",
+      "label": "as que estão na hora"
+    },
+    {
+      "id": "e54",
+      "from": "relogio",
+      "to": "detectores",
+      "label": "rotinas que esperam um acontecimento"
+    },
+    {
+      "id": "e55",
+      "from": "detectores",
+      "to": "rotinas",
+      "label": "dispara no máximo uma vez por alvo"
+    },
+    {
+      "id": "e56",
+      "from": "relogio",
+      "to": "aplicador",
+      "label": "aplicação pendente"
+    },
+    {
+      "id": "e57",
+      "from": "relogio",
+      "to": "avaliador",
+      "label": "mede o que venceu e avança os ensaios"
+    },
+    {
+      "id": "e58",
+      "from": "relogio",
+      "to": "auditoria",
+      "label": "quando houve efeito ou um passo falhou"
+    },
+    {
+      "id": "e59",
+      "from": "aplicador",
+      "to": "propostas",
+      "label": "grava o resultado de cada item"
+    },
+    {
+      "id": "e60",
+      "from": "aplicador",
+      "to": "avaliador",
+      "label": "agenda a medida do que foi aplicado"
+    },
+    {
+      "id": "e61",
+      "from": "avaliador",
+      "to": "avaliacoes",
+      "label": "antes, depois e grupo de comparação"
+    },
+    {
+      "id": "e62",
+      "from": "avaliacoes",
+      "to": "telas",
+      "label": "o resultado volta para quem aprovou, que decide se reverte"
+    },
+    {
+      "id": "e63",
+      "from": "tarefas",
+      "to": "fila",
+      "label": "a mais antiga que cabe nos limites; o atendimento passa na frente"
+    },
+    {
+      "id": "e64",
+      "from": "fila",
+      "to": "execucoes",
+      "label": "posse, prazo e motivo do fim"
+    },
+    {
+      "id": "e65",
+      "from": "portaDoExecutor",
+      "to": "fila",
+      "label": "pede trabalho, dá sinal, encerra"
+    },
+    {
+      "id": "e66",
+      "from": "contas",
+      "to": "portaDoExecutor",
+      "label": "login só trabalha para quem o ligou, e só enquanto a entrada no servidor for a mesma"
+    },
+    {
+      "id": "e67",
+      "from": "portaDoExecutor",
+      "to": "executores",
+      "label": "programa, versão, saúde, conta e a marca de cada entrada nela"
+    },
+    {
+      "id": "e68",
+      "from": "executores",
+      "to": "telas",
+      "label": "por que a tarefa está esperando"
+    },
+    {
+      "id": "e69",
+      "from": "porteiro",
+      "to": "portaDoExecutor",
+      "label": "assina com o segredo da instalação"
+    },
+    {
+      "id": "e70",
+      "from": "porteiro",
+      "to": "programa",
+      "label": "entrega o trabalho e confere cada pedido que sai"
+    },
+    {
+      "id": "e71",
+      "from": "programa",
+      "to": "ferramentas",
+      "label": "pelo porteiro, com o acesso desta execução"
+    },
+    {
+      "id": "e72",
+      "from": "porteiro",
+      "to": "repasse",
+      "label": "trabalho por chave: a chave fica no CRM"
+    },
+    {
+      "id": "e73",
+      "from": "execucoes",
+      "to": "repasse",
+      "label": "quanto resta da verba"
+    },
+    {
+      "id": "e74",
+      "from": "repasse",
+      "to": "execucoes",
+      "label": "consumo declarado, ou o máximo autorizado"
+    },
+    {
+      "id": "e75",
+      "from": "ferramentas",
+      "to": "leituras",
+      "label": "registra antes de devolver"
+    },
+    {
+      "id": "e76",
+      "from": "ferramentas",
+      "to": "propostas",
+      "label": "propõe; não escreve no CRM"
+    },
+    {
+      "id": "e77",
+      "from": "ferramentas",
+      "to": "relatorios",
+      "label": "entrega a análise"
+    },
+    {
+      "id": "e78",
+      "from": "kit",
+      "to": "porteiro",
+      "label": "sobe, para e mostra o código de ligar a conta"
+    },
+    {
+      "id": "e79",
+      "from": "kit",
+      "to": "programa",
+      "label": "login da pessoa, no terminal do servidor"
+    },
+    {
+      "id": "e80",
+      "from": "tarefas",
+      "to": "contribuicao",
+      "label": "tarefa de contribuir: fica com a pessoa, fora da fila"
+    },
+    {
+      "id": "e81",
+      "from": "contribuicao",
+      "to": "rotasDoModulo",
+      "label": "baixa o pedido e traz o resultado"
+    },
+    {
+      "id": "e82",
+      "from": "achados",
+      "to": "rotasDoModulo",
+      "label": "a tarefa que nasceu de um achado mostra o texto dele lido na hora"
+    },
+    {
+      "id": "e83",
+      "from": "contas",
+      "to": "rotasDoModulo",
+      "label": "quem conectou a conta: só essa pessoa pede, e a recusa diz o nome dela"
     }
   ]
 }

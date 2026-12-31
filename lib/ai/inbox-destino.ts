@@ -93,7 +93,7 @@ export const REFERENCIAS_DE_AVISO = {
   pagamento_recebimento: { tabela: "pagamento_recebimentos", papel: "agent", rotulo: "Abrir a cobrança", href: (id: string) => `/app/pagamentos?cobranca=${id}` },
 } satisfies Record<string, Alvo>;
 
-export type InboxRefKind = keyof typeof REFERENCIAS_DE_AVISO | "organization" | "ai_budget" | "plano" | "job_queue" | "cron_jobs";
+export type InboxRefKind = keyof typeof REFERENCIAS_DE_AVISO | "organization" | "ai_budget" | "plano" | "job_queue" | "cron_jobs" | "trabalhadores_rotina" | "trabalhadores_proposta";
 type ContextoGeral = { papel: Role; href: string; rotulo: string };
 interface Politica { refs: readonly InboxRefKind[]; orientacao: string; geral?: ContextoGeral }
 const EVOLUCAO: ContextoGeral = { papel: "manager", href: "/app/ai/evolution", rotulo: "Abrir evolução do assistente" };
@@ -277,7 +277,7 @@ export const POLITICAS_DE_AVISO = {
   // `message_send_stuck` cala o aviso de automação aberto na mesma janela. A porta
   // passa pela MESMA conferência dos outros kinds: RLS de `conversations` no
   // client da request, papel `agent` da entrada `conversation`.
-  other: { refs: ["agenda_reminder_sender", "lead", "conversation", "channel_session", "number_health", "appointment", "ai_agent", "ai_provider_credential", "agent_case", "automation_rule_run", "org_memory_entry"], orientacao: "Confira a situação descrita neste aviso com a pessoa responsável." },
+  other: { refs: ["agenda_reminder_sender", "lead", "conversation", "channel_session", "number_health", "appointment", "ai_agent", "ai_provider_credential", "agent_case", "automation_rule_run", "org_memory_entry", "trabalhadores_rotina", "trabalhadores_proposta"], orientacao: "Confira a situação descrita neste aviso com a pessoa responsável." },
 } satisfies Record<InboxKind, Politica>;
 
 /**
@@ -517,6 +517,13 @@ export async function resolverDestinosDosAvisos<T extends ReferenciaDoAviso>(
           destination = item.ref_id !== organizationId ? INDISPONIVEL
             : !permite(papel, "admin") ? semPermissao("admin")
             : { estado: "disponivel", href: "/app/settings/billing", rotulo: "Abrir plano e cobrança" };
+        } else if (item.ref_kind === "trabalhadores_rotina") {
+          // A sessão não lê as tabelas dos trabalhadores; a rotina excluída fecha o próprio aviso.
+          destination = !permite(papel, "manager") ? semPermissao("manager")
+            : { estado: "disponivel", href: `/app/trabalhadores/rotinas#rotina-${item.ref_id}`, rotulo: "Abrir a rotina" };
+        } else if (item.ref_kind === "trabalhadores_proposta") {
+          destination = !permite(papel, "manager") ? semPermissao("manager")
+            : { estado: "disponivel", href: `/app/trabalhadores/propostas/${item.ref_id}`, rotulo: "Abrir a mudança" };
         } else destination = { estado: "sem_destino", orientacao: p.orientacao };
       }
     }

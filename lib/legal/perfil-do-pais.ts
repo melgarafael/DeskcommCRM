@@ -831,3 +831,23 @@ export async function perfilDaOrganizacao(
 
   return perfil;
 }
+
+/**
+ * Como `perfilDaOrganizacao`, mas sem padrão: `null` quando o país não pôde ser
+ * lido, ou não tem perfil. É para quem decide o que pode SAIR da instalação:
+ * ali, procurar só o documento brasileiro no texto de uma empresa de outro país
+ * seria responder "está limpo" sem ter olhado. Coluna vazia continua Brasil.
+ */
+export async function perfilLidoDaOrganizacao(
+  supabase: SupabaseClient,
+  orgId: string,
+): Promise<PerfilDoPais | null> {
+  const { data, error } = await supabase
+    .from("organizations")
+    .select("country")
+    .eq("id", orgId)
+    .maybeSingle();
+  if (error || !data) return null;
+  const chave = ((data as { country: string | null }).country ?? "").trim().toUpperCase();
+  return PERFIS_DO_PAIS[chave || PAIS_PADRAO] ?? null;
+}

@@ -63,6 +63,8 @@ export const SECOES_DA_EQUIPE = {
   trabalhadores_achados:
     "o que o trabalhador de IA escreveu para a gestão no relatório: texto da IA para a equipe (doc 110, 1A), que pode falar de várias pessoas",
   trabalhadores_correcoes: "o que a gestão respondeu ao achado: conversa interna da equipe sobre o relatório",
+  trabalhadores_registros:
+    "os ids das tarefas de IA ligadas a ele e do que elas escreveram: registro interno da equipe, que pode falar de várias pessoas",
 } as const satisfies Partial<Record<keyof ExportPayload, string>>;
 
 /**
