@@ -147,6 +147,11 @@ export const TEXTOS_SEGURANCA_DO_LOGIN = {
     en: "Also notify about login security",
     fr: "Prévenir aussi au sujet de la sécurité de connexion",
   },
+  "Nenhum aviso de login sai enquanto \"Receber avisos no WhatsApp\" estiver desligado. Ligue essa opção acima e salve.": {
+    es: "Ningún aviso de acceso se envía mientras \"Recibir avisos por WhatsApp\" esté desactivado. Activa esa opción arriba y guarda.",
+    en: "No login alerts are sent while \"Receive alerts on WhatsApp\" is off. Turn that option on above and save.",
+    fr: "Aucun avertissement de connexion n'est envoyé tant que \"Recevoir les avertissements sur WhatsApp\" est désactivé. Activez cette option ci-dessus et enregistrez.",
+  },
   "Manda uma mensagem quando o login de alguém da equipe é trancado ou quando há muitas senhas erradas em contas diferentes. A mensagem leva o nome da pessoa e vai para o mesmo número dos avisos acima, por uma conexão que aceite texto livre.": {
     es: "Envía un mensaje cuando el acceso de alguien del equipo se bloquea o cuando hay muchas contraseñas incorrectas en distintas cuentas. El mensaje lleva el nombre de la persona y va al mismo número de los avisos de arriba, por una conexión que acepte texto libre.",
     en: "Sends a message when a team member's login is locked or when there are many wrong passwords across accounts. The message carries the person's name and goes to the same number as the notices above, through a connection that accepts free text.",
