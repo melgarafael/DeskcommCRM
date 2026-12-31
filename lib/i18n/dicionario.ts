@@ -26688,6 +26688,9 @@ export const DICIONARIO: Traducoes = {
   "Limpar estes filtros": { es: "Limpiar estos filtros" },
   "Campanha duplicada.": { es: "Campaña duplicada." },
   "Abrir cópia": { es: "Abrir copia" },
+  "Ler a configuração da organização: agentes e roteadores de IA, funis, etiquetas, respostas rápidas, equipe atribuível, agenda e modelos (exige papel de administrador)": {
+    es: "Leer la configuración de la organización: agentes y enrutadores de IA, embudos, etiquetas, respuestas rápidas, equipo asignable, agenda y plantillas (requiere rol de administrador)",
+  },
 };
 
 /**

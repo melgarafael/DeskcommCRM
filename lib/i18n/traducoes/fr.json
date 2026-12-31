@@ -18144,5 +18144,6 @@
   "Seu link de pagamento": "Votre lien de paiement",
   "Link enviado para {email}.": "Lien envoyé à {email}.",
   "Campanha duplicada.": "Campagne dupliquée.",
-  "Abrir cópia": "Ouvrir la copie"
+  "Abrir cópia": "Ouvrir la copie",
+  "Ler a configuração da organização: agentes e roteadores de IA, funis, etiquetas, respostas rápidas, equipe atribuível, agenda e modelos (exige papel de administrador)": "Lire la configuration de l'organisation : agents et routeurs IA, pipelines, étiquettes, réponses rapides, équipe assignable, agenda et modèles (exige le rôle d'administrateur)"
 }

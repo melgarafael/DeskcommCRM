@@ -16744,5 +16744,6 @@
   "Este link já foi enviado várias vezes na última hora. Aguarde para mandar de novo.": "This link has already been sent several times in the last hour. Wait before sending it again.",
   "O serviço de e-mail recusou o envio. Confira a configuração de e-mail, ou copie o link.": "The email service rejected the message. Check the email settings, or copy the link.",
   "Campanha duplicada.": "Campaign duplicated.",
-  "Abrir cópia": "Open copy"
+  "Abrir cópia": "Open copy",
+  "Ler a configuração da organização: agentes e roteadores de IA, funis, etiquetas, respostas rápidas, equipe atribuível, agenda e modelos (exige papel de administrador)": "Read the organization configuration: AI agents and routers, pipelines, tags, quick replies, assignable team, schedule, and templates (requires administrator role)"
 }
