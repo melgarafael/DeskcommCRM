@@ -161,6 +161,7 @@ acessibilidade).
 | [`runbooks/waha-hostgator.md`](runbooks/waha-hostgator.md) | Runbook do WAHA em produção |
 | [`runbooks/cloudpanel.md`](runbooks/cloudpanel.md) | **VPS que já tem CloudPanel/Nginx nas portas 80/443** — o modo proxy externo do kit, o endereço fixo para o Nginx do host e o 403 do webhook global |
 | [`runbooks/agenda-outlook.md`](runbooks/agenda-outlook.md) | **Agenda do Outlook** — registrar o aplicativo na Microsoft, o que a leitura faz e não faz, e o que olhar quando não conecta |
+| [`runbooks/app-proprio-da-meta.md`](runbooks/app-proprio-da-meta.md) | **App próprio da Meta** — Tech Provider, App Review, Embedded Signup e o prazo de 60 dias do token, para cada cliente conectar o número oficial |
 | [`saas/README.md`](saas/README.md) | **Revender como SaaS** — a jornada do dono da instalação, do servidor ao primeiro cliente pagando; modelo, painel do dono, primeiro cliente, custo por cliente |
 | [`saas/cobranca.md`](saas/cobranca.md) | **Cobrar os clientes** — Stripe × Asaas, planos, teste e publicação, régua de atraso, troca de plano, nota fiscal, caminho manual |
 | [`saas/contrato-e-lgpd.md`](saas/contrato-e-lgpd.md) | **Contrato e LGPD com o cliente final** — controlador × operador, cláusulas para o advogado revisar, transferência internacional pela IA |

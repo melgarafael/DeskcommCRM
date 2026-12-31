@@ -61,8 +61,8 @@
  * ─── O que fica de fora desta fatia (declarado no PR) ───────────────────────
  *
  * Formulário conversacional (guardar a resposta do cliente num campo) e menus
- * aninhados. O modelo aceita UM nível de escolha e três ações — fila, pessoa e
- * arquivo existente. Também fica fora o editor visual do menu: nesta fatia a
+ * aninhados. O modelo aceita UM nível de escolha; as ações são as de
+ * `acaoDaOpcaoSchema`. Também fica fora o editor visual do menu: nesta fatia a
  * configuração é escrita em `settings.menu_de_atendimento` e validada por
  * `validarMenu`, que é a régua que a tela vai usar.
  */
@@ -177,6 +177,14 @@ export interface PortasDoMenu {
   }) => Promise<{ ok: boolean; motivo?: string }>;
   /** Grava o setor escolhido na conversa. Não a passa para ninguém. */
   defineSetor: (p: { sectorId: string; chave: string }) => Promise<{ ok: boolean; motivo?: string }>;
+  /**
+   * Entrega a conversa a um agente de IA. Não acorda a IA nem tira o silêncio
+   * herdado: quem faz as duas coisas é quem chama, e só depois do `ok`.
+   */
+  passaParaAgente: (p: {
+    agentId: string;
+    silencioHerdado?: string;
+  }) => Promise<{ ok: boolean; motivo?: string }>;
   /** Atribui a conversa a uma pessoa. */
   passaParaPessoa: (p: {
     userId: string;
@@ -188,7 +196,11 @@ export interface PortasDoMenu {
 
 /** O que aconteceu com a mensagem, para o log da ingestão. */
 export interface AtendimentoDoMenu {
-  /** `true` = o menu é dono desta mensagem; a ingestão NÃO acorda a IA. */
+  /**
+   * `true` = o menu é dono desta mensagem; a ingestão NÃO acorda a IA. A opção
+   * `agente` devolve `false` de propósito: a escolha É a mensagem que o agente
+   * responde, pelo despacho de sempre.
+   */
   tratado: boolean;
   motivo: string;
 }
@@ -594,6 +606,49 @@ export async function atenderMenuSemIa(
   };
 
   /**
+   * Conclui o menu na opção `agente` e, na MESMA instrução, tira o silêncio
+   * herdado do atendimento anterior — com ele de pé, o turno sairia calado.
+   *
+   * A escrita só vale se os três campos do silêncio ainda forem os que o menu
+   * leu (os mesmos de `marcaDoSilencioHerdado`): uma pausa posta por alguém no
+   * meio da escolha muda um deles, a escrita não casa e a pausa fica.
+   */
+  const silencioLido = {
+    bot_silenced_until: conversa.bot_silenced_until ?? null,
+    last_handoff_at: conversa.last_handoff_at ?? null,
+    last_handoff_reason: conversa.last_handoff_reason ?? null,
+  };
+  const concluirNoAgente = async (
+    posicao: number,
+  ): Promise<"liberada" | "conversa_mudou" | "falha"> => {
+    let detail: string;
+    try {
+      const resultado = await patchDaConversa(admin, {
+        organizationId: entrada.organizationId,
+        conversationId: entrada.conversationId,
+        gravar: {
+          [CHAVE_NO_METADATA]: comAtendimento(
+            estadoConcluido(agora, `agente:${posicao}`, entrada.messageId),
+          ),
+        },
+        ...(silencioHerdado !== null ? { colunas: { bot_silenced_until: null } } : {}),
+        exigir: silencioLido,
+      });
+      if (resultado.ok) return "liberada";
+      if (resultado.motivo === "nao_casou") return "conversa_mudou";
+      detail = erroCurto(resultado.mensagem);
+    } catch (erro) {
+      detail = erroCurto(erro);
+    }
+    log.error("[menu-de-atendimento] conversa NÃO liberada para o agente", {
+      organization_id: entrada.organizationId,
+      conversation_id: entrada.conversationId,
+      detail,
+    });
+    return "falha";
+  };
+
+  /**
    * A saída de emergência do menu: a conversa vai para uma pessoa.
    *
    * Usada quando o cliente não consegue escolher, quando o arquivo não sai e
@@ -757,6 +812,49 @@ export async function atenderMenuSemIa(
             posicao: passo.posicao,
           });
           return { tratado: true, motivo: "pessoa_atribuida" };
+        }
+
+        if (opcao.tipo === "agente") {
+          let resultado: { ok: boolean; motivo?: string };
+          try {
+            resultado = await portas.passaParaAgente({
+              agentId: opcao.agent_id,
+              ...(silencioHerdado !== null ? { silencioHerdado } : {}),
+            });
+          } catch (erro) {
+            resultado = { ok: false, motivo: erroCurto(erro) };
+          }
+          if (!resultado.ok) {
+            // Agente pausado, despublicado ou fora do roteador do número: acordar
+            // a IA assim daria silêncio ou outro agente. Quem atende é gente.
+            log.warn("[menu-de-atendimento] agente indisponível — caindo para a fila", {
+              organization_id: entrada.organizationId,
+              conversation_id: entrada.conversationId,
+              posicao: passo.posicao,
+              motivo: resultado.motivo ?? "desconhecido",
+            });
+            return cairParaHumano("agente_indisponivel");
+          }
+
+          const liberada = await concluirNoAgente(passo.posicao);
+          if (liberada === "falha") return cairParaHumano("agente_nao_liberado");
+          if (liberada === "conversa_mudou") {
+            // Alguém pausou ou assumiu enquanto a escolha era aplicada: a palavra
+            // é dessa pessoa, e a IA não é acordada.
+            log.info("[menu-de-atendimento] conversa pausada durante a escolha — IA não acordada", {
+              organization_id: entrada.organizationId,
+              conversation_id: entrada.conversationId,
+              posicao: passo.posicao,
+            });
+            return { tratado: true, motivo: "conversa_mudou" };
+          }
+          log.info("[menu-de-atendimento] conversa entregue ao agente de IA pela opção", {
+            organization_id: entrada.organizationId,
+            conversation_id: entrada.conversationId,
+            posicao: passo.posicao,
+            agent_id: opcao.agent_id,
+          });
+          return { tratado: false, motivo: "agente" };
         }
 
         // `setor`: a fila do setor é gravada ANTES da passagem, porque é o
