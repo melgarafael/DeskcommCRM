@@ -20,6 +20,7 @@
  * Puro (sem banco, sem relógio global): o call site entrega o que as tools devolveram.
  */
 
+import { afirmaQueMarcouUk } from "./ucraniano";
 export interface HorariosDaAgenda {
   /** Arma o gate. Falso/ausente = no-op. */
   ativo: boolean;
@@ -185,6 +186,7 @@ export function horariosCitados(corpo: string, agora: Date, fuso: string): Horar
 }
 
 export function afirmaQueMarcou(corpo: string): boolean {
+  if (afirmaQueMarcouUk(corpo)) return true;
   const b = semAcento(corpo);
   return CONFIRMACAO.some((re) => {
     const m = re.exec(b);

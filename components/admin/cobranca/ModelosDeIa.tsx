@@ -13,8 +13,11 @@ import { apiClient } from "@/lib/api/client";
 import type { ModeloOferecido } from "@/lib/ai/modelos-do-plano/vocabulario";
 import { useIdioma } from "@/lib/i18n/IdiomaProvider";
 
-/** Os modelos que rodam com a chave da instalação, em todos os planos. `lib/ai/modelos-do-plano/regra.ts`. */
-export function ModelosDosPlanos({ modelos, atuais }: { modelos: ModeloOferecido[]; atuais: string[] }) {
+/**
+ * Os modelos que rodam com a chave da instalação, em todos os planos. `lib/ai/modelos-do-plano/regra.ts`.
+ * `guiaHref` vem pronto da página (`enderecoDaDocumentacao`), já `null` com marca própria.
+ */
+export function ModelosDosPlanos({ modelos, atuais, guiaHref }: { modelos: ModeloOferecido[]; atuais: string[]; guiaHref: string | null }) {
   const t = useT();
   return (
     <ListaDeModelos
@@ -25,6 +28,7 @@ export function ModelosDosPlanos({ modelos, atuais }: { modelos: ModeloOferecido
       modelos={modelos}
       atuais={atuais}
       incluidos={[]}
+      guiaHref={guiaHref}
     />
   );
 }
@@ -54,9 +58,10 @@ interface PropsDaLista {
   atuais: string[];
   /** Já valem por outro caminho: aparecem marcados e travados. */
   incluidos: string[];
+  guiaHref?: string | null;
 }
 
-function ListaDeModelos({ titulo, explicacao, vazio, url, modelos, atuais, incluidos }: PropsDaLista) {
+function ListaDeModelos({ titulo, explicacao, vazio, url, modelos, atuais, incluidos, guiaHref }: PropsDaLista) {
   const t = useT();
   const idioma = useIdioma();
   const router = useRouter();
@@ -92,6 +97,18 @@ function ListaDeModelos({ titulo, explicacao, vazio, url, modelos, atuais, inclu
       <div className="space-y-1">
         <h2 className="text-base font-semibold">{titulo}</h2>
         <p className="text-sm text-muted-foreground">{explicacao}</p>
+        {guiaHref && (
+          <p className="text-xs">
+            <a
+              href={guiaHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-muted-foreground underline hover:text-foreground"
+            >
+              {t("Como funciona (guia)")}
+            </a>
+          </p>
+        )}
         <p className="text-sm font-medium">{marcados.size === 0 ? vazio : `${t("Modelos marcados:")} ${marcados.size}`}</p>
       </div>
       <ul className="max-h-80 space-y-1 overflow-y-auto rounded-md border p-2">

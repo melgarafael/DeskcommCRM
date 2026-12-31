@@ -25,6 +25,7 @@ import { useAuth } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
 import { ApiError, type ApiSuccess } from "@/lib/api/types";
+import { perfilDoPais } from "@/lib/legal/perfil-do-pais";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { phoneForDisplay } from "@/lib/channels/phone-variants";
 import { telefoneOuEmail } from "@/components/crm-b2b/telefone-ou-email";
@@ -60,6 +61,7 @@ export function PersonDetailClient({ id }: { id: string }) {
   const t = useT();
   const router = useRouter();
   const { user, activeOrg } = useAuth();
+  const registro = perfilDoPais(activeOrg?.country).empresa.registro;
   const { data, error, isError, isFetching, refetch: load } = useQuery({
     queryKey: ["people", "detail", activeOrg?.orgId, id],
     queryFn: async ({ signal }) => {
@@ -433,7 +435,9 @@ export function PersonDetailClient({ id }: { id: string }) {
         endpoint="/api/v1/companies"
         mapear={opcaoDeEmpresa}
         ocultar={empresasLigadas}
-        placeholder={t("Buscar empresa por nome ou CNPJ")}
+        placeholder={
+          registro ? t("Buscar empresa por nome ou ЄДРПОУ") : t("Buscar empresa por nome ou CNPJ")
+        }
         rotuloConfirmar={t("Adicionar")}
         onConfirmar={ligarEmpresa}
       >
