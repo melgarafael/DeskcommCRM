@@ -16764,5 +16764,7 @@
   "Como funciona (guia)": "How it works (guide)",
   "Outros negócios deste contato": "Other deals for this contact",
   "Identificador técnico:": "Technical identifier:",
-  "O identificador técnico não muda ao renomear o funil.": "The technical identifier does not change when renaming the pipeline."
+  "O identificador técnico não muda ao renomear o funil.": "The technical identifier does not change when renaming the pipeline.",
+  "{media} de 5 · 1 resposta": "{media} out of 5 · 1 response",
+  "{media} de 5 · {n} respostas": "{media} out of 5 · {n} responses"
 }

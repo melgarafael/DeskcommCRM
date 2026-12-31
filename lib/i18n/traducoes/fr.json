@@ -17462,6 +17462,7 @@
   "{falhas} de {total} buscas sem resultado": "{falhas} recherches sur {total} sans résultat",
   "{gravadas} mensagens trazidas; {indisponiveis} áudios ou imagens não estavam mais disponíveis.": "{gravadas} messages importés ; {indisponiveis} audios ou images n'étaient plus disponibles.",
   "{item}: {motivo}": "{item} : {motivo}",
+  "{media} de 5 · 1 resposta": "{media} sur 5 · 1 réponse",
   "{media} de 5 · {n} respostas": "{media} sur 5 · {n} réponses",
   "{m} contatos perderam a etiqueta “cliente”: enquanto a regra estava desligada, os horários deles foram cancelados, marcados como falta ou apagados.": "{m} contacts ont perdu l'étiquette “cliente” : pendant que la règle était désactivée, leurs rendez-vous ont été annulés, marqués comme absences ou supprimés.",
   "{nome} não está disponível neste horário. Escolha outro horário ou retire essa pessoa de Quem conduz.": "{nome} n'est pas disponible à cet horaire. Choisissez un autre horaire ou retirez cette personne de Qui s'en charge.",
