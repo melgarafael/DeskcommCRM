@@ -10611,7 +10611,7 @@ alter table public.agent_inbox_items
     -- conta de recebimento que parou ou foi trocada, para quem administra.
     'pagamento_do_cliente',
     'conta_de_recebimento',
-    -- (migration 9854, #4743) o login de alguém da equipe trancou, e o pico de
+    -- (migration 9856, #4743) o login de alguém da equipe trancou, e o pico de
     -- senhas erradas em contas diferentes. Um por administrador (para_user_id).
     'conta_de_login_trancada',
     'pico_de_falhas_de_login',
@@ -104721,8 +104721,8 @@ create trigger trg_conversa_calcula_trava_do_contato
   before insert or update of contact_id, contato_trava_humano on public.conversations
   for each row execute function public.fn_conversa_calcula_trava_do_contato();
 
--- ---- conta trancada até redefinir a senha (migration 9853) ----
--- Espelho EXATO de `supabase/migrations/20261231130000_9853_conta_trancada_ate_redefinir_a_senha.sql`.
+-- ---- conta trancada até redefinir a senha (migration 9855) ----
+-- Espelho EXATO de `supabase/migrations/20261231150000_9855_conta_trancada_ate_redefinir_a_senha.sql`.
 -- Antes da VARREDURA anon; idempotente.
 -- manifest: A conta que erra a senha 20 vezes em 24 horas fica trancada até a senha ser redefinida pelo e-mail ou um administrador destrancar. A contagem e a trava saem da memória do app e vão para `auth_falhas_de_login`, pelo hash do e-mail apresentado (exista ou não a conta), então sobrevivem a reinício. `fn_registrar_falha_de_login` conta uma falha e diz se ela trancou; `fn_limite_de_tentativas_do_auth` (9791) passa a recusar a conta trancada e a contar também as falhas que chegam direto ao serviço de login.
 --
@@ -104878,10 +104878,10 @@ end $$;
 
 notify pgrst, 'reload schema';
 
--- ---- avisos de segurança do login (migration 9854) ----
--- Espelho EXATO de `supabase/migrations/20261231140000_9854_avisos_de_seguranca_do_login.sql`.
+-- ---- avisos de segurança do login (migration 9856) ----
+-- Espelho EXATO de `supabase/migrations/20261231160000_9856_avisos_de_seguranca_do_login.sql`.
 -- Antes da VARREDURA anon; idempotente.
--- manifest: **Quem administra fica sabendo da conta trancada e do pico de senhas erradas, e o dono da conta também (#4743).** O gatilho de `auth_falhas_de_login` (9853) emite em `event_log`, uma vez por organização ativa da pessoa, `auth.login_trancado` quando a conta tranca e `auth.pico_de_falhas_de_login` quando a equipe soma mais de 20 senhas erradas em 10 minutos em contas diferentes (no máximo um por hora). Sem HTTP: quem avisa é o worker. Destrancar resolve o aviso da Central. `agent_inbox_items.kind` ganha `conta_de_login_trancada` e `pico_de_falhas_de_login`. `auth_dispositivos_conhecidos` guarda o hash do cookie de cada navegador em que a pessoa já entrou, para o e-mail de dispositivo novo. Índice em `api_audit_log` pelo hash do e-mail, para a lista de acessos. `emit_event` reserva os dois eventos ao servidor.
+-- manifest: **Quem administra fica sabendo da conta trancada e do pico de senhas erradas, e o dono da conta também (#4743).** O gatilho de `auth_falhas_de_login` (9855) emite em `event_log`, uma vez por organização ativa da pessoa, `auth.login_trancado` quando a conta tranca e `auth.pico_de_falhas_de_login` quando a equipe soma mais de 20 senhas erradas em 10 minutos em contas diferentes (no máximo um por hora). Sem HTTP: quem avisa é o worker. Destrancar resolve o aviso da Central. `agent_inbox_items.kind` ganha `conta_de_login_trancada` e `pico_de_falhas_de_login`. `auth_dispositivos_conhecidos` guarda o hash do cookie de cada navegador em que a pessoa já entrou, para o e-mail de dispositivo novo. Índice em `api_audit_log` pelo hash do e-mail, para a lista de acessos. `emit_event` reserva os dois eventos ao servidor.
 
 alter table public.auth_falhas_de_login
   add column if not exists dono_avisado_em timestamptz;

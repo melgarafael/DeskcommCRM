@@ -3,11 +3,11 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { lastLine, sql } from "./gov-helpers";
 import { motivoDoErro } from "./psql-transporte";
 
-const ORG_A = "aaaaaaaa-9854-4000-8000-00000000000a";
-const ORG_B = "aaaaaaaa-9854-4000-8000-00000000000b";
-const ORG_C = "aaaaaaaa-9854-4000-8000-00000000000c";
-const pessoa = (n: number) => `dddddddd-9854-4000-8000-00000000000${n}`;
-const email = (n: number) => `p${n}-9854@invariant.test`;
+const ORG_A = "aaaaaaaa-9856-4000-8000-00000000000a";
+const ORG_B = "aaaaaaaa-9856-4000-8000-00000000000b";
+const ORG_C = "aaaaaaaa-9856-4000-8000-00000000000c";
+const pessoa = (n: number) => `dddddddd-9856-4000-8000-00000000000${n}`;
+const email = (n: number) => `p${n}-9856@invariant.test`;
 const PESSOAS = [1, 2, 3, 4, 5, 6];
 
 const falhar = (n: number, vezes: number, origem = "tela") =>
@@ -19,7 +19,7 @@ beforeEach(() => {
   sql(`
     delete from public.auth_falhas_de_login where user_id in (${PESSOAS.map((n) => `'${pessoa(n)}'`).join(",")});
     insert into public.organizations (id, legal_name, display_name, slug) values
-      ('${ORG_A}', 'A 9854', 'A 9854', 'a-9854'), ('${ORG_B}', 'B 9854', 'B 9854', 'b-9854'), ('${ORG_C}', 'C 9854', 'C 9854', 'c-9854')
+      ('${ORG_A}', 'A 9856', 'A 9856', 'a-9856'), ('${ORG_B}', 'B 9856', 'B 9856', 'b-9856'), ('${ORG_C}', 'C 9856', 'C 9856', 'c-9856')
     on conflict (id) do nothing;
     insert into auth.users (id, email) values ${PESSOAS.map((n) => `('${pessoa(n)}', '${email(n)}')`).join(",")}
     on conflict (id) do nothing;
@@ -34,7 +34,7 @@ beforeEach(() => {
   `);
 });
 
-describe("9854 — a conta trancada avisa quem administra", () => {
+describe("9856 — a conta trancada avisa quem administra", () => {
   it("um evento por organização em que o acesso está ativo, uma vez só", () => {
     falhar(1, 19);
     expect(eventos(ORG_A, "auth.login_trancado")).toBe(0);
@@ -63,7 +63,7 @@ describe("9854 — a conta trancada avisa quem administra", () => {
   });
 });
 
-describe("9854 — o pico de senhas erradas", () => {
+describe("9856 — o pico de senhas erradas", () => {
   it("21 falhas em contas diferentes da mesma empresa avisam uma vez por hora", () => {
     for (const n of [1, 2, 3, 4]) falhar(n, 5);
     expect(eventos(ORG_A, "auth.pico_de_falhas_de_login")).toBe(0);
@@ -94,7 +94,7 @@ describe("9854 — o pico de senhas erradas", () => {
   });
 });
 
-describe("9854 — quem alcança", () => {
+describe("9856 — quem alcança", () => {
   const como = (papel: string, comando: string) => {
     try {
       sql(`set role ${papel}; ${comando}`);

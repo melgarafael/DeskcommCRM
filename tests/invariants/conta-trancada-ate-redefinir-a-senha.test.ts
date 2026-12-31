@@ -5,9 +5,9 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { lastLine, sql } from "./gov-helpers";
 import { motivoDoErro } from "./psql-transporte";
 
-const PESSOA = "dddddddd-9853-4000-8000-000000000001";
-const EMAIL = "dona-9853@invariant.test";
-const NINGUEM = "ninguem-9853@invariant.test";
+const PESSOA = "dddddddd-9855-4000-8000-000000000001";
+const EMAIL = "dona-9855@invariant.test";
+const NINGUEM = "ninguem-9855@invariant.test";
 const hash = (e: string) => createHash("sha256").update(e).digest("hex");
 
 const falhar = (email: string, vezes = 1, origem = "tela") =>
@@ -35,7 +35,7 @@ beforeEach(() => {
   `);
 });
 
-describe("9853, a trava longa da conta", () => {
+describe("9855, a trava longa da conta", () => {
   it("só a 20ª falha tranca, e diz isso uma vez", () => {
     expect(falhar(EMAIL, 19)).toBe(Array(19).fill("false").join(","));
     expect(trancada(EMAIL)).toBe(false);
@@ -90,10 +90,10 @@ describe("9853, a trava longa da conta", () => {
     falhar(EMAIL, 1);
     sql(`update public.auth_falhas_de_login set atualizada_em = now() - interval '30 days'
           where email_hash in ('${hash(EMAIL)}', '${hash(NINGUEM)}');`);
-    falhar("terceiro-9853@invariant.test");
+    falhar("terceiro-9855@invariant.test");
     expect(sql(`select count(*) from public.auth_falhas_de_login where email_hash = '${hash(EMAIL)}';`).trim()).toBe("0");
     expect(trancada(NINGUEM)).toBe(true);
-    sql(`delete from public.auth_falhas_de_login where email_hash = '${hash("terceiro-9853@invariant.test")}';`);
+    sql(`delete from public.auth_falhas_de_login where email_hash = '${hash("terceiro-9855@invariant.test")}';`);
   });
 
   it.each(["anon", "authenticated"])("%s não lê a tabela nem conta falha", (papel) => {
