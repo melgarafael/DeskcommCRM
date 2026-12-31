@@ -81,6 +81,11 @@ describe("a assinatura de eventos do canal por QR", () => {
       const eventos = (linha.split('"')[1] ?? "").split(",").map((e) => e.trim());
       expect(eventos).toContain("call.received");
     });
+
+    it(`${arquivo}: assina \`message.ack.group\``, () => {
+      const eventos = (linha.split('"')[1] ?? "").split(",").map((e) => e.trim());
+      expect(eventos).toContain("message.ack.group");
+    });
   }
 });
 
