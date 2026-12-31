@@ -29,6 +29,8 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { dispensarParDeContatos } from "@/lib/contacts/dispensar-par";
 import { pessoaisEntre } from "@/lib/inbox/contato-e-pessoal";
+import { traduzir } from "@/lib/i18n/dicionario";
+import { perfilDaOrganizacao } from "@/lib/legal/perfil-do-pais";
 import { contactsDismissDuplicateSchema, validateRequest } from "@/lib/schemas";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 
@@ -93,12 +95,12 @@ export async function POST(req: NextRequest): Promise<Response> {
     if (resultado.motivo === "nao_encontrado") {
       return naoEncontrado();
     }
-    return fail(
-      "not_dismissable",
-      "Mesmo telefone, mesmo e-mail, mesmo CPF ou a mesma conta de WhatsApp não se dispensa: junte as fichas.",
-      422,
-      { requestId },
-    );
+    const { documento } = await perfilDaOrganizacao(authz.supabase, organizationId);
+    const mensagem = traduzir(
+      "Mesmo telefone, mesmo e-mail, mesmo {documento} ou a mesma conta de WhatsApp não se dispensa: junte as fichas.",
+      authz.idioma ?? "pt-BR",
+    ).replace("{documento}", () => documento.rotulo);
+    return fail("not_dismissable", mensagem, 422, { requestId });
   }
 
   // Audit SÓ quando houve efeito: repetir a dispensa de um par já dispensado não

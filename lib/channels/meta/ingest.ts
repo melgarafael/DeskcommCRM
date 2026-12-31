@@ -43,6 +43,7 @@ import { extrairAtribuicaoMeta } from "../atribuicao-de-anuncio-oficial";
 import { aplicarEfeitosPosEntrada, aplicarOptOutPendente } from "../pos-entrada";
 import { encontrarContatoPorTelefone, encontrarContatoPorTelefoneComAnonimizacao } from "../contato-por-telefone";
 import { marcarConversaComMensagem } from "../marcar-conversa";
+import { buscarMensagemCitada } from "../mensagem-citada";
 import { gravarReacaoDeMensagem, type DesfechoDaReacao } from "../reacao";
 import { lerReacaoAbreTurno, reacaoQualificaContraAlvo } from "@/lib/agent-engine/agent/reacao-abre-turno";
 import { opcaoDoAgenteDaConversaCom, type AgenteComVersao } from "@/lib/escalacao/retomada-ao-devolver";
@@ -237,6 +238,7 @@ async function resolverMensagemCitada(
   admin: Admin,
   organizationId: string,
   conversationId: string,
+  channelSessionId: string,
   quotedExternalId: string | null | undefined,
 ): Promise<string | null> {
   const externalId = quotedExternalId?.trim();
@@ -248,18 +250,14 @@ async function resolverMensagemCitada(
       detail,
     });
   try {
-    const { data, error } = await admin
-      .from("messages")
-      .select("id")
-      .eq("organization_id", organizationId)
-      .eq("conversation_id", conversationId)
-      .eq("external_id", externalId)
-      .maybeSingle();
-    if (error) {
-      avisar(error.message);
-      return null;
-    }
-    return (data as { id: string } | null)?.id ?? null;
+    const { id, erro } = await buscarMensagemCitada(admin, {
+      organizationId,
+      conversationId,
+      channelSessionId,
+      externalId,
+    });
+    if (erro !== null) avisar(erro);
+    return id;
   } catch (err) {
     avisar(err instanceof Error ? err.message : String(err));
     return null;
@@ -379,6 +377,7 @@ export async function ingestMetaInbound(
     admin,
     orgId,
     conversationId as string,
+    sessao.id,
     e.quotedExternalId,
   );
   const { data: inserida, error: erroInsert } = await admin
@@ -751,6 +750,7 @@ export async function ingestMetaEcho(
     admin,
     orgId,
     conversationId as string,
+    sessao.id,
     e.quotedExternalId,
   );
   const { data: inserida, error: erroInsert } = await admin

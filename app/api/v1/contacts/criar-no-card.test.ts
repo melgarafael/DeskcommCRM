@@ -105,6 +105,34 @@ describe("criar contato no card", () => {
       }),
     );
   });
+  it("abrir_conversa: false não vale pelo negócio: a conversa abre no próprio cadastro (#7344)", async () => {
+    // O adiamento existe para o seletor de canal da tela de Contatos. O negócio
+    // não tem seletor: se a chave valesse aqui, ninguém abriria a conversa.
+    vi.mocked(escolherSessaoParaEnvio).mockResolvedValue({
+      id: "session-a",
+      provider: null,
+      todosDesligados: false,
+      atendeuOPedido: true,
+    });
+    vi.mocked(ensureConversation).mockResolvedValue("conversation-a" as never);
+    const rpc = vi.fn(async (nome: string) =>
+      nome === "fn_create_contact_for_lead"
+        ? {
+            data: { id: "contact-a", organization_id: "org-a", phone_number: input.phone_number, source: "manual" },
+            error: null,
+          }
+        : { data: null, error: null },
+    );
+    const from = vi.fn(() => ({ insert: vi.fn().mockResolvedValue({ error: null }) }));
+    const result = await createContactHandler(
+      { rpc, from } as never,
+      ctx,
+      { ...input, abrir_conversa: false },
+      "lead-a",
+    );
+    expect(ensureConversation).toHaveBeenCalledTimes(1);
+    expect(result.conversa).toEqual({ aberta: true, conversationId: "conversation-a" });
+  });
   it("telefone duplicado exige revisão dentro da mesma organização", async () => {
     vi.mocked(encontrarContatoPorTelefone).mockResolvedValue({ id: "existing" } as never);
     const rpc = vi.fn().mockResolvedValue({ data: null, error: { code: "23505" } });
