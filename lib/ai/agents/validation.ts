@@ -307,6 +307,7 @@ const versionShapeSchema = z
     // o mesmo significado, e o default segue `espelhar`, então nenhuma versão
     // existente muda de comportamento.
     voz_quando: z.enum(["nunca", "espelhar", "sempre", "quando_pede", "agente_decide"]).default("espelhar"),
+    voz_max_por_conversa: z.number().int().min(1).max(100).nullable().optional(),
     operator_enabled: z.boolean().default(false),
     // `.nullable()` e não opcional: null é o valor que SIGNIFICA "herda o modelo
     // do Conversador". Omitir seria indistinguível de "ainda não decidi".

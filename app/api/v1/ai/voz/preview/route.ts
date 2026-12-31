@@ -134,6 +134,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       jobId: null,
       caracteres,
       modelId,
+      motivo: null,
     });
     return ok(
       { audioBase64: audio.toString("base64"), mimeType },
