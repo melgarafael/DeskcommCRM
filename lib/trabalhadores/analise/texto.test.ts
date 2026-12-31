@@ -60,12 +60,68 @@ describe("conclusão da avaliação", () => {
   };
   it("compara taxa com taxa: semana mais cheia não é pior", () => {
     expect(diz(r("passados_para_pessoa", 20, 100), r("passados_para_pessoa", 10, 50), true)).toBe("medida/comparado/manter");
-    expect(diz(r("passados_para_pessoa", 13, 50), r("passados_para_pessoa", 10, 50), true)).toBe("medida/comparado/reverter");
-    expect(diz(r("passados_para_pessoa", 13, 50), r("passados_para_pessoa", 10, 50), false)).toBe("medida/comparado/ajustar");
+    expect(diz(r("passados_para_pessoa", 30, 50), r("passados_para_pessoa", 10, 50), true)).toBe("medida/comparado/reverter");
+    expect(diz(r("passados_para_pessoa", 30, 50), r("passados_para_pessoa", 10, 50), false)).toBe("medida/comparado/ajustar");
   });
   it("o sentido depende do número: menos fechamento é pior", () => {
-    expect(diz(r("taxa_de_fechamento", 5, 20, "proporcao"), r("taxa_de_fechamento", 10, 20, "proporcao"), true)).toBe("medida/comparado/reverter");
-    expect(diz(r("taxa_de_fechamento", 10, 20, "proporcao"), r("taxa_de_fechamento", 5, 20, "proporcao"), true)).toBe("medida/comparado/manter");
+    expect(diz(r("taxa_de_fechamento", 10, 40, "proporcao"), r("taxa_de_fechamento", 20, 40, "proporcao"), true)).toBe("medida/comparado/reverter");
+    expect(diz(r("taxa_de_fechamento", 20, 40, "proporcao"), r("taxa_de_fechamento", 10, 40, "proporcao"), true)).toBe("medida/comparado/manter");
+  });
+
+  type Par = [numerador: number, denominador: number | null];
+  const compara = (metrica: (typeof METRICAS)[number], antes: Par, depois: Par) => {
+    const c = concluir(r(metrica, ...depois), r(metrica, ...antes), true);
+    return [c.recomendacao, c.efeito, c.ressalvas[0]];
+  };
+  const PIOROU = ["reverter", "piorou", "sem_causa"];
+  const MELHOROU = ["manter", "melhorou", "sem_causa"];
+  const IGUAL = ["manter", null, "sem_causa"];
+  const ACASO = ["esperar", null, "pode_ser_acaso"];
+  const SEM_BASE = ["esperar", null, "sem_base"];
+  const DA_PESSOA = [null, null, "sem_teste"];
+  it.each<[string, (typeof METRICAS)[number], Par, Par, unknown[]]>([
+    ["um lado só com base não basta", "faltas_na_agenda", [1, 10], [1, 2], SEM_BASE],
+    ["nem quando o lado pequeno é o de antes", "passados_para_pessoa", [1, 2], [1, 10], SEM_BASE],
+    ["nenhum atendimento depois", "passados_para_pessoa", [10, 50], [0, 0], SEM_BASE],
+    ["variação grande em poucos casos", "faltas_na_agenda", [2, 10], [5, 10], ACASO],
+    ["melhora que também cabe no acaso", "faltas_na_agenda", [5, 10], [2, 10], ACASO],
+    ["variação grande em mais casos", "passados_para_pessoa", [10, 50], [13, 50], ACASO],
+    ["a mesma variação com muitos casos", "passados_para_pessoa", [1000, 5000], [1300, 5000], PIOROU],
+    ["abaixo do limite, mesmo sem ser acaso", "passados_para_pessoa", [1000, 5000], [1150, 5000], IGUAL],
+    ["mais passagens do que atendimentos", "passados_para_pessoa", [10, 20], [40, 20], PIOROU],
+    ["menos faltas é melhor", "faltas_na_agenda", [20, 40], [8, 40], MELHOROU],
+    ["mais conversão é melhor", "conversao_dos_criados", [8, 40], [20, 40], MELHOROU],
+    ["menos conversão é pior", "conversao_dos_criados", [20, 40], [8, 40], PIOROU],
+    ["zero antes, um depois", "faltas_na_agenda", [0, 20], [1, 20], ACASO],
+    ["zero antes, muitos depois", "faltas_na_agenda", [0, 20], [8, 20], PIOROU],
+    ["muitos antes, zero depois", "passados_para_pessoa", [12, 40], [0, 40], MELHOROU],
+    ["zero dos dois lados", "faltas_na_agenda", [0, 20], [0, 20], IGUAL],
+    ["contagem que some", "negocios_criados", [30, null], [0, null], PIOROU],
+    ["contagem que cabe no acaso", "negocios_criados", [10, null], [7, null], ACASO],
+    ["contagem pequena", "perdidos_no_periodo", [0, null], [6, null], SEM_BASE],
+    ["fila do momento não tem teste", "clientes_aguardando", [5, null], [50, null], DA_PESSOA],
+    ["passagens sem o total de atendimentos", "passados_para_pessoa", [10, 50], [40, null], DA_PESSOA],
+  ])("acaso: %s", (_, metrica, antes, depois, esperado) => expect(compara(metrica, antes, depois)).toEqual(esperado));
+
+  it("a conta do acaso é a dos testes exatos conhecidos, com o corte em um para vinte", () => {
+    // Fisher unilateral: 3 em 10 contra 8 em 10 = 0,0349; contra 7 em 10 = 0,0894.
+    expect(compara("faltas_na_agenda", [3, 10], [8, 10])).toEqual(PIOROU);
+    expect(compara("faltas_na_agenda", [3, 10], [7, 10])).toEqual(ACASO);
+    // Duas contagens: 5 contra 13 = 0,0481; 5 contra 12 = 0,0717.
+    expect(compara("negocios_criados", [13, null], [5, null])).toEqual(PIOROU);
+    expect(compara("negocios_criados", [12, null], [5, null])).toEqual(ACASO);
+  });
+
+  it("tempo: só há o percentil, então mostra o número e a decisão é da pessoa", () => {
+    const espera = (valor: number) => ({ metrica: "espera_por_resposta_p90" as const, unidade: "segundos" as const, valor, numerador: null, denominador: 80 });
+    expect(concluir(espera(7200), espera(600), true)).toEqual({
+      situacao: "medida", grau: "observado", recomendacao: null, efeito: null, ressalvas: ["sem_teste", "sem_causa"],
+    });
+  });
+
+  it("grupo: só o descadastro bem acima do limite é piora afirmada", () => {
+    const efeito = (m: (typeof METRICAS)[number], n: number, d: number) => concluir(r(m, n, d, "proporcao"), null, true).efeito;
+    expect([efeito("descadastros_no_grupo", 1, 11), efeito("descadastros_no_grupo", 3, 11), efeito("responderam_no_grupo", 0, 10)]).toEqual([null, "piorou", null]);
   });
   it("sem comparação não recomenda, salvo sinal claramente ruim", () => {
     expect(diz({ ...r("faltas_na_agenda", 0, 0), valor: null }, r("faltas_na_agenda", 5, 20), true)).toBe("sem_dado/insuficiente/esperar");

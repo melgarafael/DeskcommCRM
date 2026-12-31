@@ -140,7 +140,7 @@ function Avaliacao({ avaliacao: a }: { avaliacao: AvaliacaoDoResultado }) {
           <span className="font-medium">{t(RECOMENDACAO[a.recomendacao])}</span>
         </p>
       ) : a.situacao === "medida" ? (
-        <p>{t("Sem comparação, o sistema não recomenda. A decisão é sua.")}</p>
+        <p>{t("Só com este número, o sistema não recomenda. A decisão é sua.")}</p>
       ) : null}
       {a.ressalvas.length > 0 || a.resultado ? (
         <Detalhes titulo={t("Como foi medido")}>

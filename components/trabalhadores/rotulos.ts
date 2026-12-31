@@ -622,7 +622,7 @@ export const SITUACAO_DA_AVALIACAO: Record<(typeof SITUACOES_DA_AVALIACAO)[numbe
 export const GRAU: Record<(typeof GRAUS_DE_EVIDENCIA)[number], string> = {
   observado: "Só observado: mostra o que aconteceu, não prova que foi por causa da mudança.",
   comparado: "Comparado com o período anterior do mesmo grupo. É um sinal, não uma prova.",
-  insuficiente: "Poucos casos para concluir qualquer coisa.",
+  insuficiente: "Ainda não dá para dizer se a mudança ajudou ou atrapalhou.",
 };
 export const RECOMENDACAO: Record<(typeof RECOMENDACOES)[number], string> = {
   manter: "Manter a mudança",

@@ -369,14 +369,14 @@ function Achado({ achado: a }: { achado: AchadoDaAnalise }) {
           </p>
         ) : null}
         {a.situacao === "novo" ? (
-          <>
-            <Button size="sm" variant="outline" disabled={agir.isPending} onClick={() => fazer({ acao: "monitorar" })}>
-              {t("Monitorar")}
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => setEscrevendo("ignorar")}>
-              {t("Ignorar")}
-            </Button>
-          </>
+          <Button size="sm" variant="outline" disabled={agir.isPending} onClick={() => fazer({ acao: "monitorar" })}>
+            {t("Monitorar")}
+          </Button>
+        ) : null}
+        {a.situacao === "novo" || a.situacao === "em_correcao" ? (
+          <Button size="sm" variant="ghost" onClick={() => setEscrevendo("ignorar")}>
+            {t("Ignorar")}
+          </Button>
         ) : null}
       </div>
     </Card>

@@ -7,14 +7,14 @@ import { ehOperante, STATUS_OPERANTE, statusDaOrgEmbutida } from "@/lib/organiza
 import { lerPaginado } from "@/lib/supabase/pagina";
 
 import { fusoDaEmpresa, ler, RecusaDaAnalise, registrarEvento } from "../analise/banco";
-import type { ChaveDeMetrica, RetratoDeMetrica } from "../contratos";
+import type { CategoriaDeAchado, ChaveDeMetrica, RetratoDeMetrica } from "../contratos";
 import { LIMITE_APAGADO, recorteDaTarefa } from "../ferramentas/alcance";
 import { calcularMetrica, type RetratoCalculado } from "../metricas/calcular";
 import { DEFINICAO, RESSALVA } from "../metricas/definicoes";
 import { guardarRetrato } from "../metricas/medir";
 import { estadoNaEmpresa } from "../modulo";
 import { agendarAvaliacoes } from "./agendar";
-import { concluir } from "./concluir";
+import { concluir, type Conclusao } from "./concluir";
 import { ehDeGrupo, medirGrupo, type AlvoDaAvaliacao, type IndicadorDeGrupo } from "./grupo";
 
 /**
@@ -24,6 +24,13 @@ import { ehDeGrupo, medirGrupo, type AlvoDaAvaliacao, type IndicadorDeGrupo } fr
 const DESISTE_MS = 3 * 86_400_000;
 /** Páginas lidas numa volta, no máximo: muita falha junta não estica o relógio sem fim. */
 const PAGINAS = 5;
+
+/**
+ * O achado guarda categoria, texto e conversas, nunca um indicador. Só esta categoria fala do que um número oficial conta com o
+ * antes medido até a mudança. Sem próximo passo e cliente esperando ficam de fora: o retrato deles é do momento, tirado com a
+ * mudança já aplicada. O resto é leitura de conversa, e quem fecha é a pessoa.
+ */
+const ACHADO_DO_INDICADOR: Partial<Record<ChaveDeMetrica, CategoriaDeAchado>> = { passados_para_pessoa: "transferencia_evitavel" };
 
 interface Vencida {
   id: string;
@@ -131,8 +138,8 @@ async function medirUma(admin: SupabaseClient, v: Vencida, agora: Date): Promise
   const resultado: RetratoDeMetrica = await guardarRetrato(admin, orgId, v.tarefa_id, null, calculado);
   const c = concluir(resultado, v.referencia, proposta?.reversivel === true);
   // Antes de fechar: se isto falhar, a próxima rodada mede de novo. Repetir não abre outro aviso.
-  if (v.proposta_id && (c.recomendacao === "reverter" || c.recomendacao === "ajustar")) {
-    // O problema continua lá: o achado volta para a lista, mesmo que outro indicador já o tivesse resolvido.
+  if (v.proposta_id && c.efeito === "piorou") {
+    // A correção não serviu: o achado volta para a lista, mesmo que já estivesse resolvido.
     if (proposta?.achado_id) {
       await ler(
         "reabrir achado",
@@ -163,19 +170,20 @@ async function medirUma(admin: SupabaseClient, v: Vencida, agora: Date): Promise
   await registrarEvento(admin, orgId, v.tarefa_id, null, "avaliacao_medida", {
     avaliacao_id: v.id, indicador: v.indicador, situacao: c.situacao, grau: c.grau, recomendacao: c.recomendacao,
   });
-  if (proposta?.achado_id && c.grau === "comparado" && c.recomendacao === "manter") {
+  const categoria = ACHADO_DO_INDICADOR[v.indicador];
+  if (proposta?.achado_id && c.efeito === "melhorou" && categoria) {
     await ler(
       "resolver achado",
       admin
         .from("trabalhadores_achados").update({ situacao: "resolvido" })
-        .eq("organization_id", orgId).eq("id", proposta.achado_id).eq("situacao", "em_correcao"),
+        .eq("organization_id", orgId).eq("id", proposta.achado_id).eq("situacao", "em_correcao").eq("categoria", categoria),
     );
   }
   return true;
 }
 
 /** Chama a pessoa na Central, um aviso aberto por mudança. Fecha com ela, ou sozinho quando a mudança é desfeita. */
-async function avisarQuePiorou(admin: SupabaseClient, orgId: string, propostaId: string, recomendacao: "reverter" | "ajustar"): Promise<void> {
+async function avisarQuePiorou(admin: SupabaseClient, orgId: string, propostaId: string, recomendacao: Conclusao["recomendacao"]): Promise<void> {
   const idioma = await idiomaDoAviso(admin, orgId);
   const { error } = await admin.from("agent_inbox_items").insert({
     organization_id: orgId, kind: "other", severity: "warn", ref_kind: "trabalhadores_proposta", ref_id: propostaId,

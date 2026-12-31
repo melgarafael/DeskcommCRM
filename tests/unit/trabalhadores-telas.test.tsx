@@ -837,6 +837,17 @@ describe("Análise", () => {
     expect(s.enviadas("post", "/ensaios")[0]!.corpo).toEqual({ proposta_id: uuid(2), conversa_id: uuid(6) });
   });
 
+  it("achado em correção pode ser fechado pela pessoa, com o motivo", async () => {
+    const a = analise();
+    s.responder(`get ${caminho}`, { data: { ...a, achados: [{ ...a.achados[0]!, situacao: "em_correcao", tarefa_id: uuid(1) }] } });
+    s.responder("post /achados", { data: { id: uuid(4), situacao: "ignorado", tarefa_id: null } });
+    montar(<Analise id={uuid(3)} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Ignorar" }));
+    fireEvent.change(screen.getByLabelText("Por que ignorar?"), { target: { value: "Já foi corrigido" } });
+    fireEvent.click(botao("Enviar"));
+    await waitFor(() => expect(s.enviadas("post", "/achados")[0]!.corpo).toEqual({ acao: "ignorar", texto: "Já foi corrigido" }));
+  });
+
   it("dizer que não confere exige a correção", async () => {
     s.responder(`get ${caminho}`, { data: analise() });
     s.responder("post /achados", { data: { id: uuid(4), situacao: "novo", tarefa_id: null } });
@@ -1059,7 +1070,7 @@ describe("Ensaio e resultados", () => {
       recomendacao: null,
       ressalvas: [],
     };
-    const frase = "Sem comparação, o sistema não recomenda. A decisão é sua.";
+    const frase = "Só com este número, o sistema não recomenda. A decisão é sua.";
     s.responder("get /ensaios", { data: [] });
     s.responder("get /avaliacoes", { data: [medida] });
     montar(<Resultados />);

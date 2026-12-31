@@ -964,7 +964,7 @@ export interface AvaliacaoDoResultado {
   referencia: RetratoDeMetrica | null;
   resultado: RetratoDeMetrica | null;
   grau: (typeof GRAUS_DE_EVIDENCIA)[number] | null;
-  /** `null` em medida: sem comparação, o sistema não recomenda. */
+  /** `null` em medida: sem comparação, ou sem como separar do acaso, o sistema não recomenda. */
   recomendacao: (typeof RECOMENDACOES)[number] | null;
   ressalvas: string[];
 }

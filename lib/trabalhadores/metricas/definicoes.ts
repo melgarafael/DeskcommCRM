@@ -47,6 +47,8 @@ export const RESSALVA = {
   sem_causa: "Mostra o que aconteceu depois da mudança. Não prova que foi ela que causou.",
   grupo_pequeno: "O grupo é pequeno demais para tirar conclusão.",
   sem_comparacao: "Não há período anterior para comparar.",
+  sem_teste: "Com este número não dá para separar o efeito da mudança do acaso. Compare o antes e o depois.",
+  pode_ser_acaso: "A diferença é grande, mas com tão poucos casos ela pode ser só acaso.",
   nao_deu_para_medir: "Não foi possível calcular este número depois da mudança.",
 } as const;
 export type Ressalva = keyof typeof RESSALVA;
