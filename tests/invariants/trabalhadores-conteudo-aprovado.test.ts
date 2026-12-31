@@ -89,9 +89,10 @@ const naVersao = async (agente: string, campos: Linha) => {
     await db.query(
       `update public.ai_agent_versions
           set followup = coalesce($2, followup), pipeline_ids = coalesce($3::uuid[], pipeline_ids),
-              channel_session_id = coalesce($4::uuid, channel_session_id), tool_ids = coalesce($5::text[], tool_ids)
+              channel_session_id = coalesce($4::uuid, channel_session_id), tool_ids = coalesce($5::text[], tool_ids),
+              knowledge_source_ids = coalesce($6::uuid[], knowledge_source_ids)
         where agent_id = $1 and status = 'published'`,
-      [agente, campos.followup ? JSON.stringify(campos.followup) : null, campos.funis ?? null, campos.canal ?? null, campos.ferramentas ?? null],
+      [agente, campos.followup ? JSON.stringify(campos.followup) : null, campos.funis ?? null, campos.canal ?? null, campos.ferramentas ?? null, campos.materiais ?? null],
     );
   } finally {
     await db.query("set session_replication_role = origin");
@@ -187,7 +188,7 @@ const doRetorno = (gatilho: unknown): Prova => ({
 });
 const doAgente: Prova = {
   base: { nome: "Atendente", descricao: "Recebe os clientes", instrucoes: "Atenda com cordialidade.", capacidades: [] },
-  outros: { nome: "Vendedor", descricao: "Outra", instrucoes: "Venda com cordialidade.", capacidades: [UMA] },
+  outros: { nome: "Vendedor", descricao: "Outra", instrucoes: "Venda com cordialidade.", capacidades: [UMA], materiais: [randomUUID()] },
 };
 const dentro = (nome: string, { base, outros }: Prova, lista: boolean, noBase = base): Prova => ({
   base: { [nome]: lista ? [noBase] : noBase },
@@ -288,13 +289,14 @@ const PROVAS: Record<ChaveDeOperacao, () => Prova | Promise<Prova>> = {
   },
   "agente.criar": () => doAgente,
   "agente.alterar": async () => {
-    await naVersao(c.agente.agente, { ferramentas: [DUAS] });
+    const ligado = randomUUID();
+    await naVersao(c.agente.agente, { ferramentas: [DUAS], materiais: [ligado] });
     const agente = { agent_id: c.agente.agente };
     const texto = (instrucoes: Linha) => ({ ...agente, instrucoes });
     const troca = (s: Linha) => texto({ substituicoes: [{ procurar: "nove", substituir_por: "dez", ...s }] });
     const configuracao = { ...agente, configuracoes: { tamanho_maximo_da_parte: 500, ferramentas_adicionar: [UMA] } };
     const configuracoes: Linha = {
-      voz_ligada: true, voz_quando: "sempre", ferramentas_adicionar: [TRES], ferramentas_remover: [DUAS],
+      voz_ligada: true, voz_quando: "sempre", ferramentas_adicionar: [TRES], ferramentas_remover: [DUAS], materiais_adicionar: [randomUUID()], materiais_remover: [ligado],
       palavras_para_humano: ["socorro"], pode_chamar_humano: false, assunto_juridico_para_humano: false, dividir_mensagens: true,
       tamanho_maximo_da_parte: 300, ver_imagens: false,
     };
@@ -563,13 +565,15 @@ describe("a linha gravada é a que a pessoa leu, com o que o banco preenche sozi
       for (const k of campos) expect([k, ordenado(agora[k])]).toEqual([k, ordenado(item!.depois[k])]);
       return campos;
     };
-    expect(await mudou(() => aplicar(e, "agente.alterar", { agent_id: agente, instrucoes: { anexar_ao_final: "Avise o prazo." }, configuracoes: { ver_imagens: false } })))
-      .toEqual(["image_vision_enabled", "system_prompt"]);
+    const material = await valor<string>("insert into public.ai_knowledge_sources (organization_id, source_type, name, chunks_count) values ($1, 'faq', 'Preços', 1) returning id", [e.org]);
+    expect(await mudou(() => aplicar(e, "agente.alterar", {
+      agent_id: agente, instrucoes: { anexar_ao_final: "Avise o prazo." }, configuracoes: { ver_imagens: false, materiais_adicionar: [material] },
+    }))).toEqual(["image_vision_enabled", "knowledge_source_ids", "system_prompt"]);
     const velha = randomUUID();
     await versaoDoAgente({ org: e.org, agente, id: velha, numero: 50, prompt: "Texto da versão antiga.", modelo, canal, autor: e.autor, status: "draft" });
     await pool.query("update public.ai_agent_versions set reserve_provider = 'openai', reserve_model = 'gpt-5-mini', multimodal_input = false, video_frames_enabled = true where id = $1", [velha]);
     expect(await mudou(() => aplicar(e, "agente.reverter", { agent_id: agente, versao_id: velha })))
-      .toEqual(["image_vision_enabled", "multimodal_input", "reserve_model", "reserve_provider", "system_prompt", "video_frames_enabled"]);
+      .toEqual(["image_vision_enabled", "knowledge_source_ids", "multimodal_input", "reserve_model", "reserve_provider", "system_prompt", "video_frames_enabled"]);
   });
 
   it("memoria.anotar", async () => {

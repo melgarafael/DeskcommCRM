@@ -231,8 +231,8 @@ const LEMBRETE_NOVO: Objeto = {
 /** O agente novo sem configuração: o mesmo esquema com que o servidor completa a versão, mais o que o banco preenche. */
 const {
   system_prompt: _texto, provider: _fornecedor, model: _modelo, credential_id: _chaveDeIa, channel_session_id: _numero, tool_ids: _capacidades,
-  // Em que funis ele mexe é aviso, não detalhe.
-  pipeline_ids: _funis,
+  // Em que funis ele mexe e o que ele consulta é aviso, não detalhe.
+  pipeline_ids: _funis, knowledge_source_ids: _materiais,
   ...VERSAO_NOVA
 } = versionCreateSchema.parse({ system_prompt: "x".repeat(10), provider: "anthropic", model: "x", credential_id: null, channel_session_id: null, trigger_config: {} });
 

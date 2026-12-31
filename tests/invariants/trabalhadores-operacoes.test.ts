@@ -21,6 +21,7 @@ import {
   retornoReverter,
 } from "@/lib/trabalhadores/operacoes/crm";
 import type { CtxOperacao } from "@/lib/trabalhadores/operacoes/tipos";
+import { agenteAlterar, agenteCriar } from "@/lib/trabalhadores/operacoes/agente";
 import { grafoDoRetorno } from "@/lib/trabalhadores/operacoes/retorno";
 import { temEfeitoDesconhecido } from "@/lib/trabalhadores/propostas/comum";
 import { cabeNoMandato } from "@/lib/trabalhadores/propostas/criar";
@@ -743,6 +744,88 @@ describe("operacao.montar", () => {
       ["funil", "aplicado", null],
       ["agente", "pulado", "sem_modelo_de_ia"],
     ]);
+  });
+});
+
+describe("materiais do agente", () => {
+  const AGENTE = { nome: "Recepção", instrucoes: "Atenda com cordialidade." };
+  const material = async (org: string, trechos = 1, ativo = true) =>
+    (await um<{ id: string }>(
+      "insert into ai_knowledge_sources (organization_id, source_type, name, chunks_count, is_active) values ($1, 'faq', 'Preços ' || gen_random_uuid(), $2, $3) returning id",
+      [org, trechos, ativo],
+    )).id;
+  const comChave = async (nome: string) => {
+    const e = await criarEmpresa(nome);
+    await pool.query(
+      `insert into ai_provider_credentials (organization_id, provider, label, api_key_encrypted, api_key_iv, api_key_tag, api_key_last4, validated_at)
+       values ($1, 'anthropic', 'Fictícia', '\\x00', '\\x00', '\\x00', '0000', now())`,
+      [e.org],
+    );
+    return e;
+  };
+  /** O agente criado pela proposta, publicado por uma pessoa. */
+  const noAr = async (e: Empresa, materiais: string[]) => {
+    const [item] = await aplicarTudo(e.ctx, agenteCriar, await propor(e.ctx, agenteCriar, { ...AGENTE, materiais }));
+    const { alvo_id, detalhe } = item!.recibo!;
+    // O número quem escolhe é a pessoa, e sem ele não se publica.
+    await pool.query("update ai_agent_versions set channel_session_id = $2 where id = $1", [detalhe!.versao_id, e.canal]);
+    await pool.query("select * from fn_publish_ai_agent_version($1, $2, $3, false, null)", [e.org, alvo_id, detalhe!.versao_id]);
+    return alvo_id as string;
+  };
+  const ligados = async (agente: string) =>
+    (await um<{ ids: string[] }>("select v.knowledge_source_ids as ids from ai_agents a join ai_agent_versions v on v.id = a.published_version_id where a.id = $1", [agente])).ids;
+
+  it("o agente nasce ligado ao que foi pedido, uma vez cada", async () => {
+    const e = await comChave("op-material");
+    const id = await material(e.org);
+    const p = await propor(e.ctx, agenteCriar, { ...AGENTE, materiais: [id, id.toUpperCase()] });
+    expect(p.itens[0]!.depois.knowledge_source_ids).toEqual([id]);
+    const [item] = await aplicarTudo(e.ctx, agenteCriar, p);
+    expect((await um<{ ids: string[] }>("select knowledge_source_ids as ids from ai_agent_versions where agent_id = $1", [item!.recibo!.alvo_id])).ids).toEqual([id]);
+  });
+
+  it("de outra empresa, arquivado, inexistente ou sem preparo não entra", async () => {
+    const [e, outra] = [await comChave("op-material-nao"), await criarEmpresa("op-material-outra")];
+    const [bom, vazio] = [await material(e.org), await material(e.org, 0)];
+    const recusa = async (id: string) =>
+      (await agenteCriar.prever(e.ctx, agenteCriar.conteudo.parse({ ...AGENTE, materiais: [bom, id] }))).impedimentos;
+    for (const id of [await material(outra.org), await material(e.org, 1, false), randomUUID()]) {
+      expect(await recusa(id)).toEqual([{ codigo: "material_nao_encontrado", onde: "agente.materiais", detalhe: id }]);
+    }
+    expect(await recusa(vazio)).toEqual([{ codigo: "material_sem_preparo", onde: "agente.materiais", detalhe: vazio }]);
+  });
+
+  it("agente no ar: liga, desliga e desfaz; arquivado depois da prévia é recusado", async () => {
+    const e = await comChave("op-material-no-ar");
+    const [um_, dois, vazio] = [await material(e.org), await material(e.org), await material(e.org, 0)];
+    const agent_id = await noAr(e, [um_]);
+    const mudar = (configuracoes: Record<string, unknown>) => ({ agent_id, configuracoes });
+    const troca = await propor(e.ctx, agenteAlterar, mudar({ materiais_adicionar: [dois], materiais_remover: [um_] }));
+    expect(troca.itens[0]).toMatchObject({ antes: { knowledge_source_ids: [um_] }, depois: { knowledge_source_ids: [dois] } });
+    const [item] = await aplicarTudo(e.ctx, agenteAlterar, troca);
+    expect(await ligados(agent_id)).toEqual([dois]);
+    await agenteAlterar.reverter!(e.ctx, troca, item!);
+    expect(await ligados(agent_id)).toEqual([um_]);
+
+    const impedida = async (c: Record<string, unknown>) =>
+      (await agenteAlterar.prever(e.ctx, agenteAlterar.conteudo.parse(mudar(c)))).impedimentos.map((i) => i.codigo);
+    expect(await impedida({ materiais_adicionar: [um_] })).toEqual(["ja_esta_assim"]);
+    expect(await impedida({ materiais_adicionar: [vazio] })).toEqual(["material_sem_preparo"]);
+    // Na leitura direta o agente abre perguntas e respostas sem preparo; o que só existe em trechos, não.
+    await pool.query("update ai_agents set config = '{\"knowledge_mode\":\"leitura_direta\"}' where id = $1", [agent_id]);
+    expect(await impedida({ materiais_adicionar: [vazio] })).toEqual(["material_sem_preparo"]);
+    await pool.query("insert into ai_faq_items (organization_id, knowledge_source_id, question, answer) values ($1, $2, 'Quanto custa?', 'R$ 10.')", [e.org, vazio]);
+    expect(await impedida({ materiais_adicionar: [vazio] })).toEqual([]);
+
+    const novo = await propor(e.ctx, agenteCriar, { ...AGENTE, nome: "Outra", materiais: [dois] });
+    const liga = await propor(e.ctx, agenteAlterar, mudar({ materiais_adicionar: [dois] }));
+    await pool.query("update ai_knowledge_sources set is_active = false where id = any($1)", [[um_, dois]]);
+    for (const [op, p] of [[agenteCriar, novo], [agenteAlterar, liga]] as const) {
+      expect(await op.conferir(e.ctx, p as never, p.itens[0]!)).toEqual({ ok: false, situacao: "recusado", motivo: "material_nao_encontrado" });
+    }
+    // O arquivado que ficou marcado sai no mesmo pedido.
+    expect(await impedida({ ver_imagens: false })).toEqual(["material_nao_encontrado"]);
+    expect(await impedida({ ver_imagens: false, materiais_remover: [um_] })).toEqual([]);
   });
 });
 
