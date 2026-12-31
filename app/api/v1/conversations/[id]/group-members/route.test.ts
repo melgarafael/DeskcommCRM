@@ -41,13 +41,24 @@ interface Montagem {
   provider?: string;
   meuTelefone?: string | null;
   contatos?: Array<Record<string, unknown>>;
+  vistosNoGrupo?: Array<{ lid: string | null; group_sender: unknown }>;
+  erroVistosNoGrupo?: { message: string } | null;
 }
 
 function fakeSupabase(m: Montagem) {
   const filtros: Array<{ tabela: string; coluna: string; valor: unknown }> = [];
+  const rpcCalls: Array<{ fn: string; params: Record<string, unknown> }> = [];
   return {
     filtros,
+    rpcCalls,
     cliente: {
+      rpc: async (fn: string, params: Record<string, unknown>) => {
+        rpcCalls.push({ fn, params });
+        return {
+          data: m.vistosNoGrupo ?? [],
+          error: m.erroVistosNoGrupo ?? null,
+        };
+      },
       from: (tabela: string) => {
         let dentro: [string, unknown[]] | null = null;
         const q: Record<string, unknown> = {
@@ -153,5 +164,72 @@ describe("GET group-members", () => {
     const { res } = await chamar();
     expect(res.status).toBe(403);
     expect(vi.mocked(requireRole).mock.calls.at(-1)?.[0]).toBe("agent");
+  });
+
+  it("grupo com mais de 10 participantes: o último recebe o nome visto no grupo (#7250)", async () => {
+    const lista = Array.from({ length: 15 }, (_, idx) => {
+      const n = String(idx + 1).padStart(2, "0");
+      const lid = `100000000000${n}`;
+      return { jid: `${lid}@lid`, lid, phone: `+55119000000${n}` };
+    });
+    participantesDoGrupo.mockResolvedValue(lista);
+
+    const { res, corpo, fake } = await chamar({
+      vistosNoGrupo: [
+        {
+          lid: "10000000000015",
+          group_sender: { lid: "10000000000015", phone: null, name: "Zeca do Grupo" },
+        },
+      ],
+    });
+    expect(res.status).toBe(200);
+    const membros = corpo.data as Array<{ lid: string | null; name: string | null }>;
+    expect(membros).toHaveLength(15);
+    expect(membros[0]).toMatchObject({ lid: "10000000000015", name: "Zeca do Grupo" });
+    expect(fake.rpcCalls).toHaveLength(1);
+    expect(fake.rpcCalls[0]).toMatchObject({
+      fn: "fn_grupo_remetentes_vistos",
+      params: { p_organization_id: ORG, p_conversation_id: CONVERSA },
+    });
+  });
+
+  it("precedência: contato do CRM > contato pelo telefone visto > nome visto no grupo > null; pontuação é ignorada (#7250)", async () => {
+    participantesDoGrupo.mockResolvedValue([
+      { jid: "10000000000001@lid", lid: "10000000000001", phone: "+5511900000001" },
+      { jid: "20000000000002@lid", lid: "20000000000002", phone: null },
+      { jid: "30000000000003@lid", lid: "30000000000003", phone: "+5511900000003" },
+      { jid: "40000000000004@lid", lid: "40000000000004", phone: "+5511900000004" },
+    ]);
+
+    const { res, corpo } = await chamar({
+      contatos: [
+        { organization_id: ORG, wa_lid: "10000000000001", name: "Ana do CRM", display_name: null, phone_number: null },
+        { organization_id: ORG, wa_lid: null, name: "Bia pelo Telefone", display_name: null, phone_number: "+5511988887777" },
+      ],
+      vistosNoGrupo: [
+        { lid: "10000000000001", group_sender: { lid: "10000000000001", phone: null, name: "Ana Perfil" } },
+        { lid: "20000000000002", group_sender: { lid: "20000000000002", phone: "+5511988887777", name: "Bia Perfil" } },
+        { lid: "30000000000003", group_sender: { lid: "30000000000003", phone: null, name: "Caio Perfil" } },
+        { lid: "40000000000004", group_sender: { lid: "40000000000004", phone: null, name: "..." } },
+      ],
+    });
+    expect(res.status).toBe(200);
+    expect(corpo.data).toEqual([
+      { jid: "10000000000001@lid", lid: "10000000000001", phone: "+5511900000001", name: "Ana do CRM" },
+      { jid: "20000000000002@lid", lid: "20000000000002", phone: null, name: "Bia pelo Telefone" },
+      { jid: "30000000000003@lid", lid: "30000000000003", phone: "+5511900000003", name: "Caio Perfil" },
+      { jid: "40000000000004@lid", lid: "40000000000004", phone: "+5511900000004", name: null },
+    ]);
+  });
+
+  it("falha na leitura dos nomes vistos no grupo falha aberta (200 com name: null) (#7250)", async () => {
+    const { res, corpo } = await chamar({
+      erroVistosNoGrupo: { message: "rpc timeout" },
+    });
+    expect(res.status).toBe(200);
+    expect(corpo.data).toEqual([
+      { jid: "10000000000001@lid", lid: "10000000000001", phone: "+5511900000001", name: null },
+      { jid: "20000000000002@lid", lid: "20000000000002", phone: "+5511900000002", name: null },
+    ]);
   });
 });

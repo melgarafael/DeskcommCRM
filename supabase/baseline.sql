@@ -104717,6 +104717,43 @@ create trigger trg_conversa_calcula_trava_do_contato
   before insert or update of contact_id, contato_trava_humano on public.conversations
   for each row execute function public.fn_conversa_calcula_trava_do_contato();
 
+-- ---- nomes de perfil vistos no grupo para o menu de menção (migration 9850) ----
+-- Espelho de supabase/migrations/20261230213000_9850_grupo_remetentes_vistos.sql.
+-- Leitura única com DISTINCT ON por LID (ordenada por `sent_at desc`) para o
+-- menu `@` do compositor rotular grupos grandes sem o teto de 10 pessoas das
+-- menções por mensagem (#7250). SECURITY INVOKER: respeita a RLS de `messages`.
+create or replace function public.fn_grupo_remetentes_vistos(
+  p_organization_id uuid,
+  p_conversation_id uuid,
+  p_desde timestamptz
+)
+returns table (
+  lid text,
+  group_sender jsonb
+)
+language sql
+stable
+security invoker
+set search_path = public, pg_temp
+as $$
+  select distinct on (m.metadata->'group_sender'->>'lid')
+    m.metadata->'group_sender'->>'lid' as lid,
+    m.metadata->'group_sender' as group_sender
+  from public.messages m
+  where m.organization_id = p_organization_id
+    and m.conversation_id = p_conversation_id
+    and m.direction = 'inbound'
+    and m.sent_at >= p_desde
+    and m.metadata ? 'group_sender'
+    and nullif(m.metadata->'group_sender'->>'lid', '') is not null
+  order by m.metadata->'group_sender'->>'lid', m.sent_at desc;
+$$;
+
+revoke execute on function public.fn_grupo_remetentes_vistos(uuid, uuid, timestamptz) from public, anon;
+grant execute on function public.fn_grupo_remetentes_vistos(uuid, uuid, timestamptz) to authenticated, service_role;
+
+notify pgrst, 'reload schema';
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
