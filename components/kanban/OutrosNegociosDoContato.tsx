@@ -13,8 +13,9 @@ export interface OutroNegocioResumo {
   status: string;
   value_cents: number | null;
   currency?: string | null;
-  crm_pipelines?: { name?: string | null } | null;
-  crm_stages?: { name?: string | null } | null;
+  // Formato que `crm-summary` devolve: a rota tira os embeds e manda só os nomes.
+  funil_nome?: string | null;
+  etapa_nome?: string | null;
 }
 
 interface Props {
@@ -93,7 +94,7 @@ export function OutrosNegociosDoContato({
       </h3>
       <ul className="space-y-1.5">
         {itens.map((item) => {
-          const contexto = [item.crm_pipelines?.name, item.crm_stages?.name]
+          const contexto = [item.funil_nome, item.etapa_nome]
             .filter(Boolean)
             .join(" · ");
           const moeda = (item.currency ?? moedaPadrao).toUpperCase();
@@ -107,7 +108,7 @@ export function OutrosNegociosDoContato({
                   <span className="min-w-0 flex-1 truncate font-medium text-text">
                     {item.title}
                   </span>
-                  <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-text-muted">
+                  <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-text-muted">
                     {rotuloDoStatus(item.status)}
                   </span>
                 </span>
