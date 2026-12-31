@@ -5,7 +5,8 @@ ou seja, aceitam **tanto cookie de sessão do painel quanto `Authorization: Bear
 
 A completude desta tabela é vigiada pelo teste-guarda
 `tests/unit/contrato-rotas-com-token.test.ts` (nenhuma rota com `resolveAuthDual` pode ficar
-de fora, e nenhuma rota listada pode deixar de existir).
+de fora, nenhuma rota listada pode deixar de existir, e a coluna **Métodos** de cada rota tem de
+listar exatamente os handlers que chamam `resolveAuthDual`).
 
 ## Como autenticar
 
@@ -20,8 +21,10 @@ Authorization: Bearer dsk_...
 - **Papel do token (`role:*`):** sem nenhum escopo `role:*`, o token age como `agent`. Algumas
   rotas exigem `role:ai_operator`, `role:manager` ou `role:admin` (além do escopo).
 - **`config:read` / `config:write`:** não cobrem apenas agentes e roteadores de IA — cobrem
-  também configurações da organização como funis, etiquetas, respostas rápidas, equipe atribuível,
-  agenda e modelos (consulte a tabela abaixo).
+  também configurações da organização como funis, etiquetas, respostas rápidas, equipe atribuível
+  e modelos. Além disso, `config:read` cobre as janelas de manutenção dos canais
+  (`GET /api/v1/channel-schedules`), e `config:write` cobre o título da agenda
+  (`PATCH /api/v1/settings/agenda-apresentacao`). Consulte a tabela abaixo.
 - **Exceção fora de `resolveAuthDual`:** `/api/v1/contacts` aceita Bearer por um helper próprio
   (`resolveContactsAuth`, exigindo `mcp:read` na leitura).
 
@@ -36,6 +39,9 @@ de produto em aberto na issue #6654):
 - Assumir, transferir ou devolver conversa pela rota REST (`claim`, `transfer`, `release`).
 - Marcar conversa como lida/não lida (`mark-read`, `mark-unread`) ou arquivar via `PATCH /api/v1/conversations/[id]`.
 - Agendar envio de mensagem (`/api/v1/mensagens-agendadas`).
+
+Além disso, uma rota do inventário abaixo pode ter outros métodos que só aceitam sessão do painel:
+com token, vale apenas o que está na coluna **Métodos** da rota.
 
 **Alternativas que já funcionam com o mesmo token `dsk_...` via `POST /api/mcp` (`mcp:write`):**
 
@@ -59,14 +65,14 @@ de produto em aberto na issue #6654):
 | --- | --- | --- | --- |
 | `/api/v1/ads/meta/accounts` | `GET` | `mcp:read` | `manager` |
 | `/api/v1/ads/meta/campaigns` | `GET` | `mcp:read` | `manager` |
-| `/api/v1/agenda/agendamentos` | `DELETE`, `GET`, `PATCH`, `POST` | `mcp:write` | `ai_operator` |
-| `/api/v1/agenda/aviso` | `GET`, `PUT` | `mcp:read` | `admin` |
-| `/api/v1/agenda/configuracao` | `GET`, `PATCH` | `mcp:read` | `viewer` |
+| `/api/v1/agenda/agendamentos` | `DELETE`, `PATCH`, `POST` | `mcp:write` | `ai_operator` |
+| `/api/v1/agenda/aviso` | `GET` | `mcp:read` | `admin` |
+| `/api/v1/agenda/configuracao` | `GET` | `mcp:read` | `viewer` |
 | `/api/v1/agenda/enderecos` | `GET`, `POST` | `mcp:read`, `mcp:write` | `agent` |
-| `/api/v1/agenda/excecoes` | `DELETE`, `GET`, `POST` | `mcp:read`, `mcp:write` | `agent`, `manager` |
+| `/api/v1/agenda/excecoes` | `DELETE`, `GET` | `mcp:read`, `mcp:write` | `agent`, `manager` |
 | `/api/v1/agenda/horarios-livres` | `GET` | `mcp:read` | `agent` |
 | `/api/v1/agenda/pessoas` | `GET` | `mcp:read` | `agent (padrão)` |
-| `/api/v1/agenda/servicos` | `GET`, `POST` | `mcp:write` | `manager` |
+| `/api/v1/agenda/servicos` | `POST` | `mcp:write` | `manager` |
 | `/api/v1/agenda/servicos/atualizar` | `POST` | `mcp:write` | `agent` |
 | `/api/v1/agenda/tipos` | `DELETE`, `GET`, `PATCH`, `POST` | `mcp:read`, `mcp:write` | `viewer`, `manager` |
 | `/api/v1/agenda/tipos/reativar` | `POST` | `mcp:write` | `manager` |
@@ -98,7 +104,7 @@ de produto em aberto na issue #6654):
 | `/api/v1/ai/followup-flows/from-model` | `POST` | `mcp:write` | `manager` |
 | `/api/v1/ai/followup-flows/import` | `POST` | `config:write` | `admin` |
 | `/api/v1/ai/followup-flows/modelos-aprovados` | `GET` | `config:read` | `admin` |
-| `/api/v1/ai/followups/enrollments` | `GET`, `POST` | `config:read` | `admin` |
+| `/api/v1/ai/followups/enrollments` | `GET` | `config:read` | `admin` |
 | `/api/v1/ai/followups/enrollments/[id]` | `GET` | `config:read` | `admin` |
 | `/api/v1/ai/followups/enrollments/[id]/cancel` | `POST` | `config:write` | `admin` |
 | `/api/v1/ai/followups/enrollments/[id]/pause` | `POST` | `config:write` | `admin` |
@@ -121,7 +127,7 @@ de produto em aberto na issue #6654):
 | `/api/v1/ai/memory/entries/[id]` | `PATCH` | `config:write` | `admin` |
 | `/api/v1/ai/memory/versions/[id]` | `GET` | `config:read` | `admin` |
 | `/api/v1/ai/operator-metrics` | `GET` | `config:read` | `admin` |
-| `/api/v1/ai/pacing` | `GET`, `PUT` | `config:read` | `admin` |
+| `/api/v1/ai/pacing` | `GET` | `config:read` | `admin` |
 | `/api/v1/ai/routers` | `GET`, `POST` | `config:read`, `config:write` | `admin` |
 | `/api/v1/ai/routers/[id]` | `DELETE`, `GET`, `PATCH` | `config:read`, `config:write` | `admin` |
 | `/api/v1/ai/routers/[id]/members` | `PUT` | `config:write` | `admin` |
@@ -140,13 +146,13 @@ de produto em aberto na issue #6654):
 | `/api/v1/ai/usage` | `GET` | `config:read` | `admin` |
 | `/api/v1/ai/voz` | `GET`, `PATCH` | `config:read`, `config:write` | `admin` |
 | `/api/v1/attendants/availability` | `GET` | `config:read` | `admin` |
-| `/api/v1/attendants/sectors` | `GET`, `POST` | `config:read` | `admin` |
+| `/api/v1/attendants/sectors` | `GET` | `config:read` | `admin` |
 | `/api/v1/audit` | `GET` | `mcp:read` | `manager` |
-| `/api/v1/automation-rules` | `GET`, `POST` | `config:read` | `admin` |
-| `/api/v1/automation-rules/[id]` | `DELETE`, `PATCH` | `config:write` | `admin` |
+| `/api/v1/automation-rules` | `GET` | `config:read` | `admin` |
+| `/api/v1/automation-rules/[id]` | `DELETE` | `config:write` | `admin` |
 | `/api/v1/automation-rules/[id]/runs` | `GET` | `config:read` | `admin` |
 | `/api/v1/automation-rules/runs` | `GET` | `config:read` | `admin` |
-| `/api/v1/calls` | `GET`, `POST` | `mcp:read` | `manager` |
+| `/api/v1/calls` | `GET` | `mcp:read` | `manager` |
 | `/api/v1/campaign-suppressions` | `GET`, `POST` | `mcp:read`, `mcp:write` | `manager` |
 | `/api/v1/campaign-suppressions/[id]` | `DELETE` | `mcp:write` | `manager` |
 | `/api/v1/campaign-templates` | `GET`, `POST` | `mcp:read`, `mcp:write` | `manager` |
@@ -157,30 +163,30 @@ de produto em aberto na issue #6654):
 | `/api/v1/campaigns/[id]/recipients` | `GET` | `mcp:read` | `manager` |
 | `/api/v1/campaigns/modelos` | `GET` | `mcp:read` | `manager` |
 | `/api/v1/campaigns/preview` | `POST` | `mcp:write` | `manager` |
-| `/api/v1/channel-schedules` | `GET`, `POST` | `config:read` | `admin` |
-| `/api/v1/channel-sessions` | `GET`, `POST` | `mcp:read` | `viewer` |
-| `/api/v1/channel-sessions/[id]` | `DELETE`, `GET` | `mcp:read` | `viewer` |
-| `/api/v1/channel-sessions/[id]/acervo` | `GET`, `PATCH` | `mcp:read` | `admin` |
-| `/api/v1/channel-sessions/[id]/ai-access` | `GET`, `PATCH` | `mcp:read` | `admin` |
-| `/api/v1/channel-sessions/[id]/disabled` | `GET`, `PATCH` | `mcp:read` | `admin` |
-| `/api/v1/channel-sessions/[id]/groups` | `GET`, `PUT` | `mcp:read` | `manager` |
-| `/api/v1/channel-sessions/[id]/historico` | `GET`, `POST` | `mcp:read` | `admin` |
-| `/api/v1/channel-sessions/[id]/pausa-antes-da-primeira-resposta` | `GET`, `PATCH` | `mcp:read` | `admin` |
+| `/api/v1/channel-schedules` | `GET` | `config:read` | `admin` |
+| `/api/v1/channel-sessions` | `GET` | `mcp:read` | `viewer` |
+| `/api/v1/channel-sessions/[id]` | `GET` | `mcp:read` | `viewer` |
+| `/api/v1/channel-sessions/[id]/acervo` | `GET` | `mcp:read` | `admin` |
+| `/api/v1/channel-sessions/[id]/ai-access` | `GET` | `mcp:read` | `admin` |
+| `/api/v1/channel-sessions/[id]/disabled` | `GET` | `mcp:read` | `admin` |
+| `/api/v1/channel-sessions/[id]/groups` | `GET` | `mcp:read` | `manager` |
+| `/api/v1/channel-sessions/[id]/historico` | `GET` | `mcp:read` | `admin` |
+| `/api/v1/channel-sessions/[id]/pausa-antes-da-primeira-resposta` | `GET` | `mcp:read` | `admin` |
 | `/api/v1/companies` | `GET`, `POST` | `mcp:read`, `mcp:write` | `viewer`, `agent` |
 | `/api/v1/companies/[id]` | `DELETE`, `GET`, `PATCH` | `mcp:read`, `mcp:write` | `viewer`, `agent`, `manager` |
 | `/api/v1/companies/[id]/enrich` | `POST` | `mcp:write` | `manager` |
 | `/api/v1/companies/lookup` | `GET` | `mcp:read` | `manager` |
 | `/api/v1/company-people` | `POST` | `mcp:write` | `agent` |
-| `/api/v1/company-people/[id]` | `DELETE`, `PATCH` | `mcp:write` | `agent` |
+| `/api/v1/company-people/[id]` | `PATCH` | `mcp:write` | `agent` |
 | `/api/v1/contact-tags` | `GET` | `mcp:read` | `viewer` |
-| `/api/v1/contacts/[id]` | `DELETE`, `GET`, `PATCH` | `mcp:read`, `mcp:write` | `agent` |
+| `/api/v1/contacts/[id]` | `GET`, `PATCH` | `mcp:read`, `mcp:write` | `agent` |
 | `/api/v1/contacts/[id]/always-human` | `DELETE`, `POST` | `mcp:write` | `manager` |
 | `/api/v1/contacts/[id]/avatar` | `DELETE`, `GET`, `POST` | `contacts:read`, `mcp:write` | `viewer`, `agent` |
-| `/api/v1/contacts/[id]/carteira` | `GET`, `PATCH` | `mcp:read` | `agent` |
+| `/api/v1/contacts/[id]/carteira` | `GET` | `mcp:read` | `agent` |
 | `/api/v1/contacts/[id]/compras` | `GET` | `mcp:read` | `viewer` |
 | `/api/v1/contacts/[id]/crm-summary` | `GET` | `mcp:read` | `viewer` |
 | `/api/v1/contacts/[id]/hierarquia-do-anuncio` | `GET` | `mcp:read` | `viewer` |
-| `/api/v1/contacts/[id]/person` | `GET`, `PATCH` | `mcp:write` | `agent` |
+| `/api/v1/contacts/[id]/person` | `PATCH` | `mcp:write` | `agent` |
 | `/api/v1/contacts/[id]/personal` | `DELETE`, `POST` | `mcp:write` | `manager` |
 | `/api/v1/contacts/[id]/proposals` | `GET` | `mcp:read` | `viewer` |
 | `/api/v1/contacts/[id]/proposals/[proposal_id]` | `POST` | `mcp:write` | `agent` |
@@ -198,7 +204,7 @@ de produto em aberto na issue #6654):
 | `/api/v1/contacts/merge` | `POST` | `mcp:write` | `manager` |
 | `/api/v1/conversation-tags` | `GET` | `mcp:read` | `agent` |
 | `/api/v1/conversations` | `GET` | `mcp:read` | `agent` |
-| `/api/v1/conversations/[id]` | `GET`, `PATCH` | `mcp:read` | `agent` |
+| `/api/v1/conversations/[id]` | `GET` | `mcp:read` | `agent` |
 | `/api/v1/conversations/[id]/close` | `POST` | `conversations:write` | `agent` |
 | `/api/v1/conversations/[id]/drafts` | `POST` | `mcp:write` | `agent` |
 | `/api/v1/conversations/[id]/drafts/consume` | `POST` | `mcp:write` | `agent` |
@@ -207,7 +213,7 @@ de produto em aberto na issue #6654):
 | `/api/v1/conversations/[id]/notes` | `GET`, `POST` | `mcp:read`, `mcp:write` | `agent` |
 | `/api/v1/conversations/[id]/notes/[noteId]/media` | `GET` | `mcp:read` | `agent` |
 | `/api/v1/conversations/[id]/notes/media` | `POST` | `mcp:write` | `agent` |
-| `/api/v1/conversations/[id]/participants` | `DELETE`, `GET`, `POST` | `mcp:read` | `agent` |
+| `/api/v1/conversations/[id]/participants` | `GET` | `mcp:read` | `agent` |
 | `/api/v1/conversations/[id]/passagens` | `GET` | `mcp:read` | `agent` |
 | `/api/v1/conversations/[id]/pause-ai` | `POST` | `conversations:write` | `agent` |
 | `/api/v1/conversations/[id]/reactivate-bot` | `POST` | `conversations:write` | `agent` |
@@ -216,24 +222,24 @@ de produto em aberto na issue #6654):
 | `/api/v1/conversations/[id]/ritmo-de-conversas-novas` | `GET` | `mcp:read` | `viewer` |
 | `/api/v1/conversations/[id]/sector` | `GET`, `PUT` | `mcp:write`, `mcp:read` | `agent` |
 | `/api/v1/conversations/[id]/snooze` | `DELETE`, `POST` | `mcp:write` | `agent` |
-| `/api/v1/conversations/[id]/transfer` | `GET`, `POST` | `mcp:read` | `agent` |
+| `/api/v1/conversations/[id]/transfer` | `GET` | `mcp:read` | `agent` |
 | `/api/v1/conversations/[id]/usable-for-rag` | `POST` | `mcp:write` | `agent` |
 | `/api/v1/conversations/open-with-contact` | `POST` | `mcp:write` | `agent` |
 | `/api/v1/demandas/[id]` | `PATCH` | `mcp:write` | `agent` |
-| `/api/v1/financeiro/catalogo/[tipo]` | `DELETE`, `GET`, `PATCH`, `POST` | `mcp:read` | `viewer` |
-| `/api/v1/financeiro/comandas` | `GET`, `POST` | `mcp:read` | `viewer` |
-| `/api/v1/financeiro/comandas/[id]` | `GET`, `PATCH` | `mcp:read` | `viewer` |
+| `/api/v1/financeiro/catalogo/[tipo]` | `GET` | `mcp:read` | `viewer` |
+| `/api/v1/financeiro/comandas` | `GET` | `mcp:read` | `viewer` |
+| `/api/v1/financeiro/comandas/[id]` | `GET` | `mcp:read` | `viewer` |
 | `/api/v1/financeiro/comandas/pendentes` | `GET` | `mcp:read` | `agent` |
-| `/api/v1/financeiro/fidelidade` | `GET`, `POST` | `mcp:read` | `viewer` |
-| `/api/v1/financeiro/lancamentos` | `GET`, `POST` | `mcp:read` | `viewer` |
-| `/api/v1/honorarios/contratos` | `GET`, `POST` | `mcp:read` | `viewer` |
-| `/api/v1/honorarios/contratos/[id]/parcelas` | `GET`, `POST` | `mcp:read` | `viewer` |
+| `/api/v1/financeiro/fidelidade` | `GET` | `mcp:read` | `viewer` |
+| `/api/v1/financeiro/lancamentos` | `GET` | `mcp:read` | `viewer` |
+| `/api/v1/honorarios/contratos` | `GET` | `mcp:read` | `viewer` |
+| `/api/v1/honorarios/contratos/[id]/parcelas` | `GET` | `mcp:read` | `viewer` |
 | `/api/v1/hotelaria/reservas` | `GET`, `POST` | `mcp:write`, `mcp:read` | `manager`, `viewer` |
 | `/api/v1/imports` | `GET`, `POST` | `mcp:read`, `mcp:write` | `viewer`, `agent` |
 | `/api/v1/imports/[id]` | `GET` | `mcp:read` | `viewer` |
 | `/api/v1/imports/[id]/undo` | `GET`, `POST` | `mcp:write` | `admin` |
 | `/api/v1/leads` | `POST` | `mcp:write` | `agent` |
-| `/api/v1/leads/[id]` | `GET`, `PATCH` | `mcp:write` | `agent` |
+| `/api/v1/leads/[id]` | `PATCH` | `mcp:write` | `agent` |
 | `/api/v1/leads/[id]/attachments` | `DELETE`, `GET`, `POST` | `mcp:read`, `mcp:write` | `viewer`, `agent` |
 | `/api/v1/leads/[id]/attachments/[attachmentId]/media` | `GET` | `mcp:read` | `viewer` |
 | `/api/v1/leads/[id]/clone` | `GET`, `POST` | `mcp:read`, `mcp:write` | `agent` |
@@ -274,7 +280,7 @@ de produto em aberto na issue #6654):
 | `/api/v1/metrics/serie` | `GET` | `mcp:read` | `manager` |
 | `/api/v1/modulos/[modulo]/[objeto]` | `GET` | `mcp:read` | `viewer` |
 | `/api/v1/people` | `GET`, `POST` | `mcp:read`, `mcp:write` | `viewer`, `agent` |
-| `/api/v1/people/[id]` | `DELETE`, `GET`, `PATCH` | `mcp:read`, `mcp:write` | `viewer`, `agent` |
+| `/api/v1/people/[id]` | `GET`, `PATCH` | `mcp:read`, `mcp:write` | `viewer`, `agent` |
 | `/api/v1/phone-numbers` | `GET`, `POST` | `mcp:read`, `mcp:write` | `manager` |
 | `/api/v1/phone-numbers/[id]` | `PATCH` | `mcp:write` | `manager` |
 | `/api/v1/pipelines` | `GET`, `POST` | `config:read`, `config:write` | `admin` |
@@ -315,16 +321,16 @@ de produto em aberto na issue #6654):
 | `/api/v1/settings/proposals` | `GET`, `PATCH` | `config:read`, `config:write` | `admin` |
 | `/api/v1/settings/prospeccao` | `GET`, `PATCH` | `config:read`, `config:write` | `admin` |
 | `/api/v1/settings/routing` | `GET`, `PATCH` | `config:read`, `config:write` | `admin` |
-| `/api/v1/settings/routing/channels` | `GET`, `PATCH` | `config:read` | `admin` |
+| `/api/v1/settings/routing/channels` | `GET` | `config:read` | `admin` |
 | `/api/v1/settings/sons` | `DELETE`, `GET`, `POST` | `config:read`, `config:write` | `admin` |
 | `/api/v1/settings/task-plans` | `GET`, `PATCH` | `config:read`, `config:write` | `admin` |
 | `/api/v1/tabelas-de-valores` | `GET`, `POST` | `mcp:read`, `mcp:write` | `viewer`, `admin` |
 | `/api/v1/tabelas-de-valores/[id]/importar` | `POST` | `mcp:write` | `admin` |
 | `/api/v1/tags/cores` | `GET` | `config:read` | `admin` |
-| `/api/v1/tags/vocabulario` | `GET`, `POST` | `config:read` | `admin` |
+| `/api/v1/tags/vocabulario` | `GET` | `config:read` | `admin` |
 | `/api/v1/tasks` | `GET`, `POST` | `mcp:read`, `mcp:write` | `viewer`, `agent` |
 | `/api/v1/tasks/[id]` | `DELETE`, `PATCH` | `mcp:write` | `agent`, `manager` |
 | `/api/v1/team/assignable` | `GET` | `config:read` | `admin` |
 | `/api/v1/voice/calls/history` | `GET` | `mcp:read` | `agent` |
-| `/api/v1/voice/opt-in` | `GET`, `PUT` | `mcp:read` | `manager` |
+| `/api/v1/voice/opt-in` | `GET` | `mcp:read` | `manager` |
 | `/api/v1/voice/sessions/status` | `GET` | `mcp:read` | `viewer` |

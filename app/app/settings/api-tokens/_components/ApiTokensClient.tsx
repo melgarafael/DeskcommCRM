@@ -78,7 +78,7 @@ const SCOPES: { id: string; label: string }[] = [
   {
     id: "config:read",
     label:
-      "Ler a configuração da organização: agentes e roteadores de IA, funis, etiquetas, respostas rápidas, equipe atribuível, agenda e modelos (exige papel de administrador)",
+      "Ler a configuração da organização: agentes e roteadores de IA, funis, etiquetas, respostas rápidas, equipe atribuível, janelas de manutenção dos canais e modelos (exige papel de administrador)",
   },
   {
     id: "config:write",
