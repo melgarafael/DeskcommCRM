@@ -151,6 +151,16 @@ export function caminhoNoRepositorioDoProduto(link: URL): string | null {
   return link.pathname.slice(repositorio.pathname.length);
 }
 
+/**
+ * Monta o endereço de um guia no repositório do produto, para telas exclusivas
+ * de quem opera a instalação (`/admin/*`). Mantém o host concentrado neste
+ * arquivo (vigiado por `tests/unit/branding.test.ts`).
+ */
+export function enderecoDaDocumentacao(caminho: string): string {
+  const limpo = caminho.replace(/^\/+/, "");
+  return `${ENDERECO_DO_PROJETO}/blob/main/${limpo}`;
+}
+
 export function branding(): Branding {
   if (typeof window !== "undefined") {
     const runtime = window.__PUBLIC_ENV__;

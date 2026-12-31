@@ -37,6 +37,16 @@ describe("modelos de todos os planos", () => {
     await salvar();
     expect(apiClient.patch).toHaveBeenCalledWith(expect.any(String), { modelos: ["openai/antigo"] });
   });
+
+  it("mostra link para a seção de modelos no guia de cobrança (#7517)", () => {
+    render(<ModelosDosPlanos modelos={MODELOS} atuais={[]} />);
+    const link = screen.getByRole("link", { name: "Como funciona (guia)" });
+    expect(link).toHaveAttribute(
+      "href",
+      expect.stringContaining("docs/saas/cobranca.md#modelos-de-ia-nos-planos"),
+    );
+    expect(link).toHaveAttribute("target", "_blank");
+  });
 });
 
 describe("modelos só de uma empresa", () => {

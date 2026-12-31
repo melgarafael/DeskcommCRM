@@ -18123,5 +18123,6 @@
   "A IA parou no custo máximo depois de responder": "ШІ зупинився на максимальній вартості після відповіді",
   "O cliente recebeu a resposta, mas o atendimento chegou ao custo máximo definido no agente e a IA parou ali. A conversa continua com ela. Se isso se repetir, ajuste o limite em Freios de segurança, na tela do agente.": "Клієнт отримав відповідь, але звернення досягло максимальної вартості, заданої в агенті, і ШІ на цьому зупинився. Розмова залишається за ним. Якщо це повторюється, змініть ліміт у розділі «Запобіжні обмеження» на екрані агента.",
   "Campanha duplicada.": "Кампанію дубльовано.",
-  "Abrir cópia": "Відкрити копію"
+  "Abrir cópia": "Відкрити копію",
+  "Como funciona (guia)": "Як це працює (посібник)"
 }
