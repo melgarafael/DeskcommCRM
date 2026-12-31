@@ -133,7 +133,15 @@ export function kindFromMime(mime: string): MessageKind | null {
  * nota interna) continuam recusando o que sempre recusaram.
  */
 const EXTENSOES_RECUSADAS = new Set([
-  "exe", "msi", "msp", "bat", "cmd", "com", "scr", "pif", "cpl", "dll", "ps1", "vbs", "vbe", "hta", "jar", "sh", "app",
+  // executáveis, instaladores e bibliotecas
+  "exe", "msi", "msp", "msu", "com", "scr", "pif", "cpl", "dll", "sys", "drv", "ocx", "xll", "inf", "reg",
+  "jar", "class", "app", "apk", "dmg",
+  // scripts e atalhos que o aparelho abre como programa
+  "bat", "cmd", "ps1", "ps2", "psm1", "psd1", "vbs", "vbe", "vb", "js", "mjs", "cjs", "jse", "wsf", "wsh",
+  "hta", "sct", "htt", "jnlp", "sh", "bash", "zsh", "py", "pl", "rb", "php", "asp", "aspx", "jsp", "cgi",
+  "lnk", "url", "scf", "msc",
+  // páginas e vetores que o navegador executa (SVG carrega script)
+  "html", "htm", "xhtml", "shtml", "svg",
 ]);
 
 const MIMES_RECUSADOS = new Set([
@@ -153,6 +161,13 @@ const MIMES_RECUSADOS = new Set([
   "application/xhtml+xml",
   "application/javascript",
   "text/javascript",
+  "application/x-ms-installer",
+  "application/x-shockwave-flash",
+  "application/x-httpd-php",
+  "application/x-php",
+  "image/svg+xml",
+  "application/vnd.android.package-archive",
+  "application/x-apple-diskimage",
 ]);
 
 function extensaoDoNome(nome: string | null | undefined): string {
