@@ -99,13 +99,19 @@ export function MudarStatus({
     setErro(null);
     setSalvo(false);
 
-    const resultado = await mudarStatusDaManifestacao({
-      id,
-      status: escolhido,
-      motivo: precisaDeMotivo ? motivo : undefined,
-    });
-
-    setEnviando(false);
+    let resultado: Awaited<ReturnType<typeof mudarStatusDaManifestacao>>;
+    try {
+      resultado = await mudarStatusDaManifestacao({
+        id,
+        status: escolhido,
+        motivo: precisaDeMotivo ? motivo : undefined,
+      });
+    } catch {
+      setErro(t("Não foi possível salvar o status."));
+      return;
+    } finally {
+      setEnviando(false);
+    }
 
     if (!resultado.ok) {
       setErro(mensagemDoErro(resultado.error, t));
@@ -176,12 +182,13 @@ export function MudarStatus({
           <Button type="button" size="sm" disabled={enviando} onClick={submeter}>
             {enviando ? t("Salvando…") : t("Salvar")}
           </Button>
-          {salvo && (
-            <span role="status" className="text-xs text-muted-foreground">
-              {t("Status atualizado.")}
-            </span>
-          )}
         </div>
+      )}
+
+      {salvo && (
+        <span role="status" className="text-xs text-muted-foreground">
+          {t("Status atualizado.")}
+        </span>
       )}
 
       {erro && (

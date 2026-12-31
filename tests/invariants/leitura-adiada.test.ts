@@ -175,7 +175,7 @@ async function fotoAdiada(
                            direction, status, body, sent_via, sent_at, created_at, media_url, media_mime,
                            media_storage_path, media_derived_status, metadata)
      values ($1, $2, $3, $4, $5, 'image', 'inbound', 'delivered', null, 'external_device',
-             now() - $7::interval, now() - $7::interval, 'http://waha/files/x.jpg', 'image/jpeg', $6,
+             now() - $7::interval, now() - $7::interval, 'http://waha/api/files/default/x.jpg', 'image/jpeg', $6,
              'skipped', jsonb_build_object('media_status', 'stored', 'derivacao_adiada', 'sem_leitor',
                                            'media_derived_motivo', 'sem leitor'))`,
     [id, org, c.conv, c.session, c.contact, path, opts.criadaHa ?? "0 seconds"],

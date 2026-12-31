@@ -158,6 +158,17 @@ beforeEach(() => {
 });
 
 describe("POST /api/v1/conversations/[id]/notes/media — token de integração", () => {
+  it("guarda o arquivo com o tipo canônico", async () => {
+    tokenDe(ORG_A, TOKEN_A);
+    const comParametro = new File([new Uint8Array([1])], "a.txt", { type: "text/plain;charset=utf-8" });
+    const res = await chamar(CONV_A, COMO_A, { arquivo: comParametro });
+    expect((await jsonDe(res)).data?.media_mime).toBe("text/plain");
+
+    const foraDoFormato = new File([new Uint8Array([1])], "a.png", { type: "image/png,image/jpeg" });
+    expect((await chamar(CONV_A, COMO_A, { arquivo: foraDoFormato })).status).toBe(415);
+    expect(falso.uploads).toHaveLength(1);
+  });
+
   it("token de A alcança o recurso de A: lê a conversa de A com o filtro da organização e sobe o arquivo em internal-media sob a organização de A", async () => {
     tokenDe(ORG_A, TOKEN_A);
     const res = await chamar(CONV_A, COMO_A);
@@ -210,6 +221,20 @@ describe("POST /api/v1/conversations/[id]/notes/media — token de integração"
     expect(semMarca.status).toBe(415);
     expect((await jsonDe(semMarca)).error?.code).toBe("unsupported_media_type");
     expect(falso.uploads).toHaveLength(0);
+  });
+
+  it("com como_documento=1 o tipo guardado continua sendo o canônico", async () => {
+    // As duas regras juntas: a marca escolhe a lista, e o tipo gravado é o normalizado.
+    tokenDe(ORG_A, TOKEN_A);
+    const odt = new File([new Uint8Array([1])], "contrato.odt", {
+      type: "application/vnd.oasis.opendocument.text;charset=binary",
+    });
+    const res = await chamar(CONV_A, COMO_A, { arquivo: odt, comoDocumento: "1" });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect((await jsonDe(res)).data).toMatchObject({
+      kind: "document",
+      media_mime: "application/vnd.oasis.opendocument.text",
+    });
   });
 
   it("token de B não alcança o recurso de A: 404 not_found, nada sobe e nenhuma escrita acontece", async () => {

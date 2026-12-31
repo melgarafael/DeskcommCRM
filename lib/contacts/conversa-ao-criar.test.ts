@@ -246,6 +246,12 @@ describe("porta manual — abre, no canal que alcança o telefone", () => {
     ]);
   });
 
+  it("só rede social disponível: salva a ficha sem abrir uma conversa vazia (#7064)", async () => {
+    const banco = bancoDeMentira([SESSAO_SOCIAL]);
+    expect(await abrir("manual", banco)).toEqual({ aberta: false, motivo: "sem_sessao" });
+    expect(banco.rpcs).toEqual([]);
+  });
+
   it("Instagram mais antigo não rouba a sessão: o telefone escolhe o WhatsApp (#3358)", async () => {
     const banco = bancoDeMentira([SESSAO_SOCIAL, SESSAO_QUE_DISCA]);
 

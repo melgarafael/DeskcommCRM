@@ -7,9 +7,11 @@ import { audit } from "@/lib/audit";
 import { fail, ok } from "@/lib/api/wrappers";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
+import { mensagemForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { lerMencoesDeGrupo, textoComMencoesResolvidas } from "@/lib/messaging/mencoes-de-grupo";
+import { semLinkNemCodigo } from "@/lib/messaging/ponteiro-da-cobranca";
 import { previaDaMensagem } from "@/lib/messaging/previa-da-mensagem";
 
 interface Ctx { params: Promise<{ id: string }> }
@@ -31,6 +33,13 @@ async function alterar(req: NextRequest, ctx: Ctx, ocultar: boolean): Promise<Re
     return fail("validation_failed", t("Dados inválidos."), 422, { requestId });
   }
   const supabase = authz.supabase;
+  const foraDoAlcance = await mensagemForaDoAlcance(
+    supabase,
+    { organizationId: authz.organizationId, actor: authz.actor },
+    id,
+    { requestId, t },
+  );
+  if (foraDoAlcance) return foraDoAlcance;
   const { data: message, error } = await supabase.from("messages")
     .select("id, organization_id, conversation_id, direction, body, type, metadata, revoked_at")
     .eq("id", id).eq("organization_id", authz.organizationId).maybeSingle();
@@ -67,7 +76,7 @@ async function alterar(req: NextRequest, ctx: Ctx, ocultar: boolean): Promise<Re
     // 200 e a lista segue mostrando o texto que o gestor acabou de ocultar.
     const antigoPreview = previaDaMensagem(
       // Mesma ORDEM da ingestão (#3566): contato do CRM → palavra de reserva.
-      textoComMencoesResolvidas(message.body, lerMencoesDeGrupo(message.metadata)),
+      semLinkNemCodigo(textoComMencoesResolvidas(message.body, lerMencoesDeGrupo(message.metadata)) ?? "", message.metadata),
       message.type,
     );
     await supabase.from("conversations").update({

@@ -15,6 +15,7 @@ import { audit } from "@/lib/audit";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { requireSupportWrite } from "@/lib/impersonate/support";
+import { pessoaisEntre } from "@/lib/inbox/contato-e-pessoal";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -41,6 +42,19 @@ export async function DELETE(
   const { id } = await ctx.params;
 
   const admin = createAdminClient();
+  const naoEncontrada = () =>
+    fail("campanha_nao_encontrada", t("Exclusão não encontrada."), 404, { requestId });
+  // Por token, a exclusão de contato pessoal responde como a que não existe.
+  if (authz.via === "token") {
+    const { data: linha, error: erroDaLinha } = await admin
+      .from("campaign_suppressions")
+      .select("contact_id")
+      .eq("organization_id", org.orgId)
+      .eq("id", id)
+      .maybeSingle();
+    if (erroDaLinha) return fail("internal_error", erroDaLinha.message, 500, { requestId });
+    if ((await pessoaisEntre(org.orgId, "contacts", [linha?.contact_id])).size > 0) return naoEncontrada();
+  }
   const { data, error } = await admin
     .from("campaign_suppressions")
     .delete()
@@ -49,7 +63,7 @@ export async function DELETE(
     .select("id, address_tail")
     .maybeSingle();
   if (error) return fail("internal_error", error.message, 500, { requestId });
-  if (!data) return fail("campanha_nao_encontrada", t("Exclusão não encontrada."), 404, { requestId });
+  if (!data) return naoEncontrada();
 
   void audit({
     action: "campaign.suppression_removed",

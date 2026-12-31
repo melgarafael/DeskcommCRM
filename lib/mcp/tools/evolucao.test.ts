@@ -119,7 +119,7 @@ describe("crm_save_org_memory e o prazo do aprendizado", () => {
       ctx,
     );
 
-    expect(chamadas.insert).toMatchObject({ valid_until: "2026-11-01", source: "agent", status: "active" });
+    expect(chamadas.insert).toMatchObject({ valid_until: "2026-11-01", source: "agent", status: "proposed" });
   });
 
   it("sem prazo, grava null — o comportamento de antes continua igual", async () => {

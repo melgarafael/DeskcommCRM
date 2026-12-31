@@ -12,9 +12,8 @@ import { criarOrg, criarUsuarios, erroDe, numero, uuid, valor, vincular } from "
  * `webhook_events_log` do invariante 1 da spec da cobrança do revendedor
  * (§2.4, §12), migration 0601.
  *
- * A linha de cobrança nasce com `organization_id` NULO e corpo `{id,type}`. A
- * policy de leitura da tabela (`webhook_events_log_tenant_read`) vale para
- * QUALQUER membro, sem papel: é a org nula que esconde a linha do tenant. O
+ * A linha de cobrança nasce com `organization_id` NULO e corpo `{id,type}`. O
+ * arquivo é lido só pelo servidor: a sessão não tem privilégio na tabela. O
  * `23505` de `uniq_webhook_events_log_cobranca` é a idempotência que a rota do
  * webhook trata (linha `processed` → 200; linha `received` → reemite o sinal).
  *
@@ -111,18 +110,19 @@ describe("inv. 8 — um evento de cobrança, uma linha", () => {
 });
 
 describe("inv. 1 (parte do arquivo) — o tenant não lê a linha de cobrança", () => {
-  it("⭐ viewer de A lê 0 linhas com provider stripe ou asaas", () => {
+  it("⭐ o arquivo é do servidor: a sessão não lê a linha de cobrança nem a da própria org", () => {
     sql(`${evento("stripe", "evt_invisivel")}; ${evento("asaas", "evt_invisivel")};`);
     expect(
       numero(`select count(*) from public.webhook_events_log where provider in ('stripe', 'asaas');`),
     ).toBeGreaterThanOrEqual(2);
-    expect(
-      countAs(VIEWER_A, `select count(*) from public.webhook_events_log where provider in ('stripe', 'asaas');`),
-    ).toBe(0);
-  });
-
-  it("controle: o mesmo viewer lê a linha de canal da própria org (a sonda enxerga)", () => {
-    sql(`${evento("generic", "evt_visivel", ORG_A)};`);
-    expect(countAs(VIEWER_A, `select count(*) from public.webhook_events_log where external_id = 'evt_visivel';`)).toBe(1);
+    sql(`${evento("generic", "evt_da_org", ORG_A)};`);
+    for (const filtro of ["provider in ('stripe', 'asaas')", "external_id = 'evt_da_org'"]) {
+      expect(() => countAs(VIEWER_A, `select count(*) from public.webhook_events_log where ${filtro};`)).toThrow(
+        /permission denied/,
+      );
+      expect(
+        numero(`set role service_role; select count(*) from public.webhook_events_log where ${filtro};`),
+      ).toBeGreaterThanOrEqual(1);
+    }
   });
 });

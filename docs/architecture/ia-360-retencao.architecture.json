@@ -105,6 +105,14 @@
       "sublabel": "escrita · atenção — sugestão que uma pessoa aprova"
     },
     {
+      "id": "anotarTool",
+      "lane": "capacidade",
+      "col": 2,
+      "type": "tool",
+      "label": "crm_add_lead_note",
+      "sublabel": "escrita · atenção — texto livre na linha do tempo; não muda o card"
+    },
+    {
       "id": "rotaCancel",
       "lane": "capacidade",
       "col": 4,
@@ -233,6 +241,9 @@
     { "id": "r5", "from": "catalogo", "to": "radarTool", "label": "declara" },
     { "id": "r6", "from": "catalogo", "to": "encerrarTool", "label": "declara (crítica: fora do pacote)" },
     { "id": "r7", "from": "catalogo", "to": "reativarTool", "label": "declara" },
+    { "id": "r37", "from": "picker", "to": "anotarTool", "label": "liga pelo pacote" },
+    { "id": "r38", "from": "anotarTool", "to": "emissor", "label": "monta a linha note" },
+    { "id": "r39", "from": "anotarTool", "to": "audit", "label": "lead.note_added" },
     { "id": "r8", "from": "agendar", "to": "retornoCrm", "label": "fachada fina" },
     { "id": "r9", "from": "cancelar", "to": "retornoCrm", "label": "fachada fina" },
     { "id": "r10", "from": "listar", "to": "retornoCrm", "label": "fachada fina" },

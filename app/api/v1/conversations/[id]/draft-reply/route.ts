@@ -11,6 +11,7 @@ import { motivoDaFalha } from "@/lib/agent-engine/agent/sugestao-de-resposta";
 import { logger } from "@/lib/logger";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
+import { conversaForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { traduzir } from "@/lib/i18n/dicionario";
 export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ id: string }> };
@@ -20,6 +21,13 @@ async function context(ctx: Ctx, requestId: string) {
   const t = (texto: string) => traduzir(texto, auth.user.idioma);
   const { id } = await ctx.params;
   const db = await createClient();
+  const foraDoAlcance = await conversaForaDoAlcance(
+    db,
+    { organizationId: auth.org.orgId, actor: { type: "user", id: auth.user.id } },
+    id,
+    { requestId, t },
+  );
+  if (foraDoAlcance) return { response: foraDoAlcance } as const;
   const { data: conversation } = await db
     .from("conversations")
     .select("id,contact_id,channel_session_id")

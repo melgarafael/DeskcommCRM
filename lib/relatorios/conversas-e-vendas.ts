@@ -76,6 +76,48 @@ export function consultarConversasAnteriores(orgId: string, janela: JanelaDoRela
   );
 }
 
+export type FunilDoPainel = {
+  funis: { id: string; nome: string }[];
+  selecionado: string | null;
+  etapas: { id: string; nome: string; total: number }[];
+};
+
+// Os negócios dos contatos com conversa nova no período, na etapa em que estão AGORA, no funil
+// que a organização configurou. Etapa arquivada e contato pessoal ficam fora, como no quadro;
+// negócio não comercial fica fora, como nas métricas. Sem `funilId` válido, vale o funil padrão.
+export async function consultarFunilDasConversas(
+  orgId: string, janela: JanelaDoRelatorio, origem: Origem | "todas", funilId: string,
+): Promise<FunilDoPainel> {
+  const dados = await queryOne<FunilDoPainel>(
+    `with contatos as (
+      select distinct contact_id from (${conversasDoPeriodoSql}) c where $4 = 'todas' or c.origem = $4
+    ), funis as (
+      select id, name as nome, position, is_default from public.crm_pipelines
+      where organization_id = $1 and not is_archived
+    ), escolhido as (
+      select id from funis order by (id::text = $5) desc, is_default desc, position, id limit 1
+    ), totais as (
+      select n.stage_id, count(*)::int as total
+      from public.crm_leads n
+      join contatos c on c.contact_id = n.contact_id
+      join public.contacts k on k.organization_id = n.organization_id and k.id = n.contact_id
+      where n.organization_id = $1 and n.pipeline_id = (select id from escolhido)
+        and n.created_at < $3 and n.nao_comercial_em is null and not coalesce(k.is_personal, false)
+      group by n.stage_id
+    ), etapas as (
+      select s.id, s.name as nome, s.position, coalesce(t.total, 0) as total
+      from public.crm_stages s left join totais t on t.stage_id = s.id
+      where s.organization_id = $1 and s.pipeline_id = (select id from escolhido) and not s.is_archived
+    )
+    select coalesce((select jsonb_agg(jsonb_build_object('id', id, 'nome', nome) order by position, id) from funis), '[]') as funis,
+      (select id from escolhido) as selecionado,
+      coalesce((select jsonb_agg(jsonb_build_object('id', id, 'nome', nome, 'total', total) order by position, id) from etapas), '[]') as etapas`,
+    [orgId, janela.from, janela.to, origem, funilId],
+  );
+  if (!dados) throw new Error("A consulta do funil não retornou os agregados");
+  return dados;
+}
+
 export async function consultarConversasEVendas(
   orgId: string, janela: JanelaDoRelatorio, origem: Origem | "todas", moedaDaOrganizacao: string,
 ) {
@@ -87,14 +129,16 @@ export async function consultarConversasEVendas(
     `with conversas as (
       select * from (${conversasDoPeriodoSql}) c where $7 = 'todas' or c.origem = $7
     ), contatos as (
-      select contact_id, min(created_at) as primeira_conversa, origem
-      from conversas group by contact_id, origem
+      -- Uma linha por contato, na origem da primeira conversa dele no recorte: cada conversa pode
+      -- ter a sua origem, e agrupar por ela somaria a mesma venda uma vez em cada uma.
+      select distinct on (contact_id) contact_id, created_at as primeira_conversa, origem
+      from conversas order by contact_id, created_at
     ), funil as (
       select c.contact_id, true as negociou,
         bool_or(n.status = 'won' and n.closed_at >= $2 and n.closed_at < $3) as converteu
       from contatos c
       join public.crm_leads n on n.organization_id = $1 and n.contact_id = c.contact_id
-      where n.created_at < $3
+      where n.created_at < $3 and n.nao_comercial_em is null
       group by c.contact_id
     ), eventos as (
       select created_at as instante, origem, 1, 0, 0, 0 from conversas
@@ -116,6 +160,7 @@ export async function consultarConversasEVendas(
       from contatos c
       join public.crm_leads n on n.organization_id = $1 and n.contact_id = c.contact_id
       where n.status = 'won' and n.closed_at >= $2 and n.closed_at < $3
+        and n.nao_comercial_em is null
     ), registradas as (
       select v.id, v.lead_id, c.contact_id, v.valor_cents::float8 as valor_cents, v.currency,
         to_char(v.data, 'YYYY-MM-DD') as data, v.tags, c.origem

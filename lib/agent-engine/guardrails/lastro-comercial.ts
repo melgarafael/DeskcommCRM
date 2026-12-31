@@ -16,9 +16,9 @@
  *
  * Puro: sem rede e sem banco. Quem monta as fontes é o turno do agente.
  */
-import { formatCents, parseReaisToCents } from '@/lib/money';
+import { MOEDAS_SERVIDAS, formatCents, parseReaisToCents, separadoresDaMoeda } from '@/lib/money';
 import type { LeadContext } from '@/lib/agent-engine/edge/crm/get-lead-context';
-import { extractPromises } from './promise/engine';
+import { ehLidaSoNaOrg, extractPromises, normalizarParaLeitura } from './promise/engine';
 import type { PromiseTable } from './promise/table';
 
 /**
@@ -58,10 +58,16 @@ const FRASE_DE_CONDICAO = new RegExp(
 const PERCENTUAL = /(?<![\d.,])(\d{1,3}(?:,\d+)?)\s*(?:%|por\s*cento)/gi;
 // Só do lado da EMPRESA (só pode errar para PASSAR): o dono escreve "R$ 49.90", "R$ 5 mil"
 // ou uma tabela sem "R$" ("Limpeza;220,00"), que a leitura estrita lê errado ou não lê.
-const PRECO_SOLTO = /(R\$|€|S\/\.?)\s*(\d[\d.,]*\d|\d)(\s*(?:mil|k)\b)?/gi;
+// O multiplicador só na mesma linha, a um espaço, e sem hífen depois: "R$ 5\nmil clientes" e
+// "R$ 5 mil-folhas" não são R$ 5.000.
+const PRECO_SOLTO = /(R\$|€|S\/\.?)\s*(\d[\d.,]*\d|\d)([\u0020\u00a0\u202f]?(?:mil|k)(?![\p{L}\p{N}-]))?/giu;
 const DECIMAL_SEM_MOEDA = /(?<![\d.,])\d{1,3}(?:\.\d{3})*,\d{2}(?![\d,])/g;
-// A tabela peruana sem moeda escreve o decimal por PONTO ("Limpieza;220.00", "1,234.50").
-const DECIMAL_SEM_MOEDA_PE = /(?<![\d.,])\d{1,3}(?:,\d{3})*\.\d{2}(?![\d.])/g;
+// O kwanza e o colón escrevem o milhar por ESPAÇO ("Plano;1 234,50"). A leitura acima pega só "234,50"; esta,
+// o número inteiro. As duas ficam, como na candidata, que registra as duas leituras do espaço.
+const DECIMAL_SEM_MOEDA_MILHAR_POR_ESPACO = /(?<![\d.,]|\d[\u0020\u00a0\u202f])\d{1,3}(?:[\u0020\u00a0\u202f]\d{3})+,\d{2}(?![\d,])/gu;
+// A tabela sem moeda em sol, dólar ou peso mexicano escreve o decimal por PONTO
+// ("Limpieza;220.00", "1,234.50"); a do kwanza, por vírgula, como a do real.
+const DECIMAL_POR_PONTO_SEM_MOEDA = /(?<![\d.,])\d{1,3}(?:,\d{3})*\.\d{2}(?![\d.])/g;
 const MOEDA_DO_SIMBOLO = (s: string): 'BRL' | 'EUR' | 'PEN' =>
   s === '€' ? 'EUR' : s.toUpperCase().startsWith('S/') ? 'PEN' : 'BRL';
 
@@ -88,21 +94,52 @@ const NUMERO_OU_DESCONTO = /\d|\bdesconto|\breembols|\bestorn/;
 const naoConcede = (f: string): boolean =>
   RECUSA_OU_PENDENCIA.test(NUMERO_OU_DESCONTO.test(f) ? f : f.replace(NEGA_O_CUSTO, ' '));
 
-// `\.(?!\d)`: "R$ 1.400" não se parte em "R$ 1" e "400"; nem "S/. 2,500" em "S/" e "2,500"
+// `\.(?!\d)`: "R$ 1.400" não se parte em "R$ 1" e "400"; nem "S/. 2,500" em "S/" e "2,500", nem
+// "Bs. 250", "Lps. 250", "L. 250" e "Q. 250" (só quando o número vem logo depois: "tamanho L. Fica R$ 5" parte).
 // (sem flag de caixa: o texto chega também em minúsculas).
-const frases = (t: string): string[] => t.split(/\n+|[!?]+|(?<!\bs\/)\.(?!\d)/i);
+const frases = (t: string): string[] =>
+  t.split(/\n+|[!?]+|(?<!\bs\/)(?<!\b(?:bs|l(?:ps)?|q)(?=\.\s*\d))\.(?!\d)/i);
 
 const semAcento = (t: string): string =>
   t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
+/** Átomo do valor que a trava não lê: sempre sem lastro. */
+const ILEGIVEL = 'unreadable';
+
 /** Os átomos de um texto: `price:BRL:40000`, `installments:12`, `pct:30`, `termo:aprovacao`. */
-function valores(texto: string, daEmpresa = false, moedaDaOrg?: string): Set<string> {
+function valores(cru: string, daEmpresa = false, moedaDaOrg?: string): Set<string> {
   const out = new Set<string>();
+  // Os leitores daqui leem o MESMO texto que a trava ("５０％", "5️⃣0️⃣%" e "٥٠%" são 50%). A
+  // `extractPromises` recebe o cru: ela procura o numeral especial antes de normalizar.
+  const texto = normalizarParaLeitura(cru);
   const lePen = moedaDaOrg === 'PEN';
-  for (const p of extractPromises(texto, moedaDaOrg)) {
-    // O desconto da regex já é percentual, e o percentual abaixo cobre todos.
-    if (p.kind === 'price') out.add(`price:${p.moeda ?? 'BRL'}:${p.value}`);
-    else if (p.kind === 'installments') out.add(`installments:${p.value}`);
+  // A tabela sem símbolo ("Limpieza;220.00") é lida na convenção da moeda da org. A hryvnia
+  // tem leitor próprio (`RE_PRICE_UAH`) e é lida nas duas convenções: vírgula com milhar por
+  // espaço (a do `Intl`) e ponto.
+  const moedaLida = lePen || ehLidaSoNaOrg(moedaDaOrg) || moedaDaOrg === 'UAH' ? moedaDaOrg : undefined;
+  const separadores = moedaLida === undefined ? undefined : separadoresDaMoeda(moedaLida);
+  const moedaDecimalPorPonto = separadores?.decimal === '.' || moedaDaOrg === 'UAH' ? moedaLida : undefined;
+  const moedaDecimalPorVirgula = separadores?.decimal === ',' ? moedaLida : undefined;
+  for (const p of extractPromises(cru, moedaDaOrg)) {
+    switch (p.kind) {
+      case 'price':
+        out.add(`price:${p.moeda ?? 'BRL'}:${p.value}`);
+        break;
+      case 'installments':
+        out.add(`installments:${p.value}`);
+        break;
+      // O desconto da regex já é percentual, e o percentual abaixo cobre todos.
+      case 'discount':
+        break;
+      // Não é átomo de lastro: nem a empresa nem o cliente dão lastro ao que não se lê. A
+      // candidata inteira é conferida em `concessoesSemLastro`.
+      case 'unreadable':
+        break;
+      default: {
+        const novo: never = p.kind;
+        throw new Error(`tipo de promessa sem tratamento no lastro: ${String(novo)}`);
+      }
+    }
   }
   // "1,50%" e "1,5%" são o mesmo átomo.
   for (const m of texto.matchAll(PERCENTUAL)) out.add(`pct:${Number((m[1] ?? '').replace(',', '.'))}`);
@@ -115,12 +152,20 @@ function valores(texto: string, daEmpresa = false, moedaDaOrg?: string): Set<str
     }
     for (const m of texto.matchAll(DECIMAL_SEM_MOEDA)) {
       const cents = parseReaisToCents(m[0], 'BRL');
-      if (cents !== null) for (const moeda of ['BRL', 'EUR']) out.add(`price:${moeda}:${cents}`);
+      if (cents !== null)
+        for (const moeda of moedaDecimalPorVirgula === undefined ? ['BRL', 'EUR'] : ['BRL', 'EUR', moedaDecimalPorVirgula])
+          out.add(`price:${moeda}:${cents}`);
     }
-    if (lePen) for (const m of texto.matchAll(DECIMAL_SEM_MOEDA_PE)) {
-      const cents = parseReaisToCents(m[0], 'PEN');
-      if (cents !== null) out.add(`price:PEN:${cents}`);
-    }
+    if (moedaDecimalPorVirgula !== undefined && /\s/.test(separadores?.grupo ?? ''))
+      for (const m of texto.matchAll(DECIMAL_SEM_MOEDA_MILHAR_POR_ESPACO)) {
+        const cents = parseReaisToCents(m[0], moedaDecimalPorVirgula);
+        if (cents !== null) out.add(`price:${moedaDecimalPorVirgula}:${cents}`);
+      }
+    if (moedaDecimalPorPonto)
+      for (const m of texto.matchAll(DECIMAL_POR_PONTO_SEM_MOEDA)) {
+        const cents = parseReaisToCents(m[0], moedaDecimalPorPonto);
+        if (cents !== null) out.add(`price:${moedaDecimalPorPonto}:${cents}`);
+      }
   }
   // Do lado da EMPRESA, o termo só vale na frase que o concede: a proibição do material
   // ("nunca ofereça cortesia") e a recusa que a empresa já enviou não são lastro dele.
@@ -248,7 +293,7 @@ export function lastroDoContexto(a: {
       }
   // A proposta não guarda a moeda: vale em todas que a leitura reconhece.
   const proposta = a.contexto.last_proposal?.total_cents;
-  if (proposta !== undefined) for (const moeda of ['BRL', 'EUR', 'PEN']) daOrganizacao.add(`price:${moeda}:${proposta}`);
+  if (proposta !== undefined) for (const moeda of MOEDAS_SERVIDAS) daOrganizacao.add(`price:${moeda}:${proposta}`);
 
   return {
     daOrganizacao,
@@ -290,6 +335,9 @@ function semLastro(v: string, l: LastroComercial, fraseDeDesconto: boolean): boo
  */
 export function concessoesSemLastro(candidata: string, lastro: LastroComercial): string[] {
   const achados = new Set<string>();
+  // O valor que não se lê falha fechado, em qualquer frase: não há como saber se o cliente o
+  // trouxe nem se a empresa o deu.
+  if (extractPromises(candidata, lastro.moedaDaOrg).some((p) => p.kind === 'unreadable')) achados.add(ILEGIVEL);
   for (const frase of frases(candidata)) {
     const f = semAcento(frase);
     if (!FRASE_DE_CONDICAO.test(f)) continue;
@@ -309,6 +357,12 @@ function rotulo(atomo: string): string {
 
 /** Erro de ensino que volta ao MODELO. O trace leva só os átomos. */
 export function renderVetoDeConcessaoSemLastro(achados: readonly string[]): string {
+  if (achados.includes(ILEGIVEL))
+    return (
+      'A resposta fala de preço, desconto ou parcela e tem um numeral especial (sobrescrito, fração, ' +
+      'romano). Não dá para conferir esse valor contra o registro da empresa. Reescreva os números só ' +
+      'com dígitos comuns (0-9).'
+    );
   const lista = achados.map(rotulo).join(', ');
   return (
     `A resposta afirma ${lista} como condição da empresa, mas isso só aparece no que o ` +

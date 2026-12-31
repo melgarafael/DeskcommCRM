@@ -134,6 +134,18 @@ export const TOOLS_FUNIL = declararTools([
     pacotes: ["vender"],
   },
   {
+    name: "crm_add_lead_note",
+    category: "write",
+    rotulo: "Anotar no negócio",
+    explicacao:
+      "Acrescenta um texto livre à linha do tempo da oportunidade, para a equipe ler depois, sem mudar a etapa e sem falar com o cliente.",
+    oQueToca: "Funil de vendas",
+    risco: "atencao",
+    // Fora de "vender": é o pacote com que o agente nasce, e uma capacidade a
+    // mais ali tira a vaga reservada de outra jornada (pacote-reserva-vaga-da-critica).
+    pacotes: ["reter"],
+  },
+  {
     name: "crm_move_lead_stage",
     category: "write",
     rotulo: "Mover oportunidade de etapa",

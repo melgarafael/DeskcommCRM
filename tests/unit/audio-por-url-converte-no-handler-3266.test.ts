@@ -43,7 +43,8 @@ vi.mock("@/lib/supabase/admin", () => ({
         },
       }),
     },
-    from: () => {
+    from: (tabela: string) => {
+      if (tabela === "messages") return ultimoDubleDoHandler().from(tabela);
       const alvo: Record<string, unknown> = {
         maybeSingle: async () => ({ data: null, error: null }),
       };
@@ -73,7 +74,7 @@ import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
 import { VOICE_MIME } from "@/lib/messaging/media/voice-constants";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
 import type { SendMessageInput } from "@/lib/schemas";
-import { criarDubleDoHandler } from "@/tests/helpers/duble-do-handler";
+import { criarDubleDoHandler, ultimoDubleDoHandler } from "@/tests/helpers/duble-do-handler";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const CONV = "22222222-2222-4222-8222-222222222222";
@@ -152,8 +153,10 @@ function fetchDoEnvio(opcoes: { download?: () => Response | Promise<Response> } 
       if (opcoes.download) return opcoes.download();
       return new Response(Buffer.from("bytes-do-mp3"), { status: 200 });
     }
-    if (url.includes("/v1/inbox/conversations/")) {
-      return Response.json({ success: true, data: { messageId: "wamid.TESTE", conversationId: THREAD } });
+    // O envio do provedor intermediado vai pela API v2 (`POST /v2/messages`,
+    // a thread no corpo e o `messageId` na raiz da resposta).
+    if (url.includes("/v2/messages")) {
+      return Response.json({ messageId: "wamid.TESTE", conversationId: THREAD });
     }
     if (url.includes("/api/sendVoice")) {
       return Response.json({ id: "VOZ1" });
@@ -200,7 +203,7 @@ describe("áudio por URL num canal opus-only (#3266)", () => {
     // O corpo que o Zernio recebeu: bolha de voz, URL do objeto convertido,
     // NENHUM `message` — a legenda não acompanha áudio (os outros adapters já
     // provavam isso).
-    const corpo = corpoPara(fetchMock, "/v1/inbox/conversations/");
+    const corpo = corpoPara(fetchMock, "/v2/messages");
     expect(corpo.attachmentType).toBe("audio");
     expect(corpo.voiceNote).toBe(true);
     expect(corpo.attachmentUrl).toBe(
@@ -225,7 +228,7 @@ describe("áudio por URL num canal opus-only (#3266)", () => {
     expect(uploads).toHaveLength(0);
     // O único fetch foi o POST do envio: o download nem foi tentado.
     expect(fetchMock.mock.calls.some((c) => String(c[0]) === OGG_POR_URL)).toBe(false);
-    expect(corpoPara(fetchMock, "/v1/inbox/conversations/").attachmentUrl).toBe(OGG_POR_URL);
+    expect(corpoPara(fetchMock, "/v2/messages").attachmentUrl).toBe(OGG_POR_URL);
   });
 
   it("canal que converte no transporte (QR) não passa pela preparação", async () => {
@@ -250,7 +253,7 @@ describe("áudio por URL num canal opus-only (#3266)", () => {
     const msg = await sendMessageHandler(supabase, ctx, envio({ body: undefined }));
 
     expect(msg.status).toBe("sent");
-    const corpo = corpoPara(fetchMock, "/v1/inbox/conversations/");
+    const corpo = corpoPara(fetchMock, "/v2/messages");
     expect(corpo.attachmentType).toBe("audio");
     expect(corpo).not.toHaveProperty("message");
   });
@@ -274,7 +277,7 @@ describe("áudio por URL num canal opus-only (#3266)", () => {
 
       expect(msg.status, tipo).toBe("sent");
       expect(uploads, tipo).toHaveLength(0);
-      const corpo = corpoPara(fetchMock, "/v1/inbox/conversations/");
+      const corpo = corpoPara(fetchMock, "/v2/messages");
       expect(corpo.message, tipo).toBe("legenda da mídia");
     }
   });
@@ -290,6 +293,6 @@ describe("áudio por URL num canal opus-only (#3266)", () => {
     expect(msg.error_code).toContain("audio_url_indisponivel");
     expect(msg.error_message).toContain("404");
     expect(uploads).toHaveLength(0);
-    expect(fetchMock.mock.calls.some((c) => String(c[0]).includes("/v1/inbox/conversations/"))).toBe(false);
+    expect(fetchMock.mock.calls.some((c) => String(c[0]).includes("/v2/messages"))).toBe(false);
   });
 });

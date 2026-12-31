@@ -7,7 +7,9 @@ import {
   moveLeadHandler,
   updateLeadHandler,
 } from "@/app/api/v1/leads/_handler";
+import { crmAddLeadNote } from "@/lib/mcp/tools/lead-note";
 import { crmLinkContactToLead } from "@/lib/mcp/tools/leads";
+import { crmUpdatePipelineLostReasons } from "@/lib/mcp/tools/motivos-de-perda";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
 import type { McpContext } from "@/lib/mcp/types";
 
@@ -47,6 +49,9 @@ const PORT = Number(process.env.TEST_DB_PORT ?? 54329);
 const pool = new pg.Pool({
   connectionString: `postgresql://postgres:postgres@127.0.0.1:${PORT}/postgres`,
   max: 3,
+  // Data como texto, igual ao PostgREST: em `Date` ela perde os microssegundos, e
+  // a trava por `updated_at` nunca casaria.
+  types: { getTypeParser: (oid, formato) => (oid === 1184 ? (v: string) => v : pg.types.getTypeParser(oid, formato)) },
 });
 const db = pgComoSupabase(pool);
 
@@ -57,6 +62,7 @@ const ORG_B = "c205e700-0000-4000-8000-00000000000b";
 
 let leadDaVitima = "";
 let stageDaVitima = "";
+let funilDaVitima = "";
 
 function ctxDoAgenteDeA(): HandlerCtx {
   return {
@@ -90,6 +96,7 @@ beforeAll(async () => {
   const a = await semearOrg(ORG_A, "cross-a");
   const b = await semearOrg(ORG_B, "cross-b");
   stageDaVitima = b.stage;
+  funilDaVitima = b.pipeline;
 
   const { rows } = await pool.query<{ id: string }>(
     `insert into crm_leads (organization_id, pipeline_id, stage_id, title)
@@ -219,5 +226,66 @@ describe("o negócio da outra organização", () => {
     )) as { erro?: { codigo?: string } };
 
     expect(r.erro?.codigo).toBe("negocio_nao_encontrado");
+  });
+
+  it("`crm_add_lead_note` anota no negócio da própria organização e não alcança o da outra", async () => {
+    const ctxDe = (organizationId: string): McpContext => ({
+      organizationId,
+      role: "agent",
+      actor: { type: "ai_agent", id: "run-da-nota", role: "agent" },
+      apiTokenId: "tok-cross-tenant",
+      requestId: "req-cross-tenant",
+      supabase: db as never,
+    });
+    const anotacoes = async () =>
+      (
+        await pool.query<{ organization_id: string; reason: string }>(
+          "select organization_id, reason from crm_lead_activities where lead_id = $1 and type = 'note'",
+          [leadDaVitima],
+        )
+      ).rows;
+
+    await expect(
+      crmAddLeadNote.handler({ lead_id: leadDaVitima, note: "de fora" }, ctxDe(ORG_A)),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(await anotacoes()).toEqual([]);
+
+    // O controle: a MESMA chamada, feita pela dona do negócio, grava no banco real.
+    await crmAddLeadNote.handler({ lead_id: leadDaVitima, note: "de casa" }, ctxDe(ORG_B));
+    expect(await anotacoes()).toEqual([{ organization_id: ORG_B, reason: "de casa" }]);
+  });
+
+  it("`crm_update_pipeline_lost_reasons` só muda o funil da própria organização, e o banco aceita o motivo novo", async () => {
+    const ctxDe = (organizationId: string): McpContext => ({
+      organizationId,
+      role: "admin",
+      actor: { type: "user", id: "00000000-0000-4000-8000-0000000000aa", role: "admin" },
+      apiTokenId: "tok-cross-tenant",
+      requestId: "req-cross-tenant",
+      supabase: db as never,
+    });
+    const pedido = {
+      pipeline_id: funilDaVitima,
+      adicionar: [{ label: "Sem orçamento", categoria: "Cliente" }],
+      remover: [],
+    };
+    const motivos = async () =>
+      (
+        await pool.query<{ m: unknown }>("select settings->'lost_reasons' as m from crm_pipelines where id = $1", [
+          funilDaVitima,
+        ])
+      ).rows[0]!.m;
+    const perder = () =>
+      pool.query("update crm_leads set status = 'lost', closed_at = now(), lost_reason = 'Sem orçamento' where id = $1", [leadDaVitima]);
+
+    await expect(crmUpdatePipelineLostReasons.handler(pedido, ctxDe(ORG_A))).rejects.toMatchObject({ status: 404 });
+    expect(await motivos()).toEqual([]);
+    await expect(perder()).rejects.toThrow(/lost_reason_invalid/);
+
+    // O controle: a dona do funil grava, e o gatilho do banco passa a aceitar o motivo.
+    await crmUpdatePipelineLostReasons.handler(pedido, ctxDe(ORG_B));
+    expect(await motivos()).toEqual([{ label: "Sem orçamento", categoria: "Cliente" }]);
+    await perder();
+    await pool.query("update crm_leads set status = 'open', closed_at = null, lost_reason = null where id = $1", [leadDaVitima]);
   });
 });

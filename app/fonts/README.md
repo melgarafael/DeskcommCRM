@@ -23,6 +23,7 @@ que o `next/font/google` baixava.
 | `jetbrains-mono-100-800-latin.woff2` | JetBrains Mono | variável 100–800 | latin | `jetbrainsmono/v24` |
 | `sora-100-800-latin.woff2` | Sora | variável 100–800 | latin | `sora/v17` |
 | `inter-100-900-latin.woff2` | Inter | variável 100–900 | latin | `inter/v20` |
+| `poppins-{400,500,600}-latin.woff2` | Poppins | 400, 500, 600 | latin | `poppins/v24` |
 
 ## Como baixar de novo
 

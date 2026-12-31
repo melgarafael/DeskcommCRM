@@ -60,6 +60,11 @@ export interface PublishedAgentConfig {
   reserveProvider?: string | null;
   reserveModel?: string | null;
   maxSteps: number;
+  /**
+   * Custo máximo por atendimento, em centavos de dólar. Opcional porque nasce
+   * depois das fixtures que montam este tipo à mão; ausente = sem limite.
+   */
+  costBudgetCents?: number;
   historyMessageWindow: number;
   historyTokenWindow: number;
   handoffKeywords: string[];
@@ -262,6 +267,7 @@ interface Row {
   reserve_provider: string | null;
   reserve_model: string | null;
   max_steps: number;
+  cost_budget_cents: number;
   history_message_window: number;
   history_token_window: number;
   handoff_keywords: string[] | null;
@@ -302,6 +308,7 @@ const SELECT_AGENT_CONFIG_COLUMNS = `a.operation_mode,a.paused_at,a.operation_re
             v.reserve_provider,
             v.reserve_model,
             v.max_steps,
+            v.cost_budget_cents,
             v.history_message_window,
             v.history_token_window,
             v.handoff_keywords,
@@ -382,6 +389,7 @@ function mapAgentConfigRow(r: Row): PublishedAgentConfig {
     reserveProvider: r.reserve_provider ?? null,
     reserveModel: r.reserve_model ?? null,
     maxSteps: r.max_steps,
+    costBudgetCents: r.cost_budget_cents,
     historyMessageWindow: r.history_message_window,
     historyTokenWindow: r.history_token_window,
     handoffKeywords: palavrasDePassagem(r.handoff_keywords),

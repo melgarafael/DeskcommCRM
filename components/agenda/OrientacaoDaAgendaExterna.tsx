@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { LinkPorPapel } from "@/components/auth/LinkPorPapel";
 import { useT } from "@/hooks/i18n/useT";
 import {
   AMIGO_AGENDA_PATH,
@@ -23,9 +24,14 @@ export function OrientacaoDaAgendaExterna({
     return (
       <>
         {t("A agenda desta clínica está no Amigo: as consultas daqui espelham as de lá.")}{" "}
-        <Link href={`${AMIGO_AGENDA_PATH}?aba=agenda`} className="underline">
+        <LinkPorPapel
+          href={`${AMIGO_AGENDA_PATH}?aba=agenda`}
+          className="underline"
+          soPeloPapel
+          semAcesso={t("Consulte a equipe responsável pela agenda da clínica.")}
+        >
           {t("Marcar uma consulta no Amigo")}
-        </Link>
+        </LinkPorPapel>
       </>
     );
   }

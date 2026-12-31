@@ -30,10 +30,12 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { ApiError } from "@/lib/api/types";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
+import { contatoEhPessoal } from "@/lib/inbox/contato-e-pessoal";
 import { createCallSchema, listCallsQuerySchema } from "@/lib/schemas/calls";
 import { validateRequest } from "@/lib/schemas/_validate";
 import { createClient } from "@/lib/supabase/server";
 import { originateCall } from "@/lib/voip/ariClient";
+import { aplicarReguaDoAgenteDeVoz } from "@/lib/ai/agents/regua-do-agente-de-voz";
 import {
   NUMERO_DE_SAIDA_EXIGE_TRONCO_DA_ORGANIZACAO,
   NUMERO_DE_SAIDA_INVALIDO,
@@ -45,6 +47,22 @@ import {
   troncoDaOrganizacao,
   troncoSalvoDaOrganizacao,
 } from "@/lib/voip/tronco-da-organizacao";
+
+/**
+ * Sem agente de voz elegível a ligação não é originada. O worker de voz
+ * (`atenderAudioSocket`) exige agente para TODA ligação que chega pelo
+ * AudioSocket — não distingue o `mode` (`ai`/`human`) da rota — e encerra o
+ * socket quando não acha nenhum: a linha nascia em `voice_calls`, o destino
+ * tocava e a chamada caía muda. A régua é a MESMA dos leitores de voz do
+ * worker (`aplicarReguaDoAgenteDeVoz`), aplicada pelo mesmo helper para não
+ * divergir deles. Recusa ANTES do insert e do originateCall.
+ */
+const SEM_AGENTE_DE_VOZ = {
+  code: "sem_agente_de_voz",
+  message:
+    "Nenhum agente de voz pode atender esta ligação. Ative ou retome um agente de voz em Agentes e tente de novo.",
+  status: 422,
+} as const;
 
 export const dynamic = "force-dynamic";
 
@@ -247,13 +265,7 @@ export async function POST(req: NextRequest): Promise<Response> {
         | null;
     }
     if (contatoId) {
-      const { data: alvo } = await supabase
-        .from("contacts")
-        .select("is_personal")
-        .eq("organization_id", activeOrg.orgId)
-        .eq("id", contatoId)
-        .maybeSingle();
-      if ((alvo as { is_personal?: boolean } | null)?.is_personal === true) {
+      if (await contatoEhPessoal(supabase, activeOrg.orgId, contatoId)) {
         return fail("forbidden", "Contato marcado como pessoal.", 403, { requestId });
       }
     }
@@ -300,6 +312,26 @@ export async function POST(req: NextRequest): Promise<Response> {
     }
     callerId = escolhido.number;
     numeroDeSaidaId = escolhido.id;
+  }
+
+  // Agente de voz elegível antes de criar a linha: sem nenhum, o worker
+  // encerraria a ligação muda ao atender. Falha de leitura é 500, não "sem
+  // agente" — o cliente não pode ir procurar defeito no cadastro por erro do
+  // servidor.
+  const consultaDeAgente = supabase
+    .from("ai_agents")
+    .select("id")
+    .eq("organization_id", activeOrg.orgId);
+  const { data: agenteDeVoz, error: agenteDeVozError } = await aplicarReguaDoAgenteDeVoz(consultaDeAgente)
+    .limit(1)
+    .maybeSingle();
+  if (agenteDeVozError) {
+    return fail("internal_error", agenteDeVozError.message, 500, { requestId });
+  }
+  if (!agenteDeVoz) {
+    return fail(SEM_AGENTE_DE_VOZ.code, SEM_AGENTE_DE_VOZ.message, SEM_AGENTE_DE_VOZ.status, {
+      requestId,
+    });
   }
 
   // Gerado ANTES do insert e passado como `channelId` pro ARI (originateCall):

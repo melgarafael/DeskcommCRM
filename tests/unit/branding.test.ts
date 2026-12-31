@@ -364,8 +364,8 @@ const MARCA_CONGELADA: Record<string, EntradaDeMarca> = {
   "lib/branding.ts": {
     categoria: "PADRAO",
     motivo:
-      "é a DEFINIÇÃO de DEFAULT_APP_NAME — o valor que aparece quando o operador não configurou marca nenhuma. Se esta linha sumir, some o padrão",
-    marcas: ["deskcommcrm"],
+      "é a DEFINIÇÃO da identidade padrão do produto, em um lugar só: o NOME (DEFAULT_APP_NAME, o valor que aparece quando o operador não configurou marca nenhuma) e o ENDEREÇO do repositório (ENDERECO_DO_PROJETO, que não é exportado e só sai por `enderecoDoPedidoDeEstrela` e `enderecoDaDocumentacao`, as duas atrás de `marcaEhADoProduto`). Se uma das duas linhas sumir, some o padrão — e qualquer outro arquivo com o endereço reprova no caso `PRODUTO` da catraca de host",
+    marcas: ["deskcommcrm", "deskcommcrm"],
   },
   // `lib/video/jitsi.ts` ficou DE FORA por decisão do review do #2441: ele
   // prefixa a sala do Jitsi com `sala-`, neutro. O link é repassado no chat e
@@ -480,7 +480,7 @@ const HOST_EM_URL = /https?:\/\/([a-z0-9][a-z0-9.-]*\.[a-z]{2,})/gi;
  *    esconde host nenhum.
  */
 const HOST_NU_EM_STRING =
-  /["'`](?:https?:\/\/)?((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com\.br|com|net|org|io|app|dev|ai|co|cloud|br|me|tv|edu|gov|info|xyz|site|online|shop|store))(?![a-z0-9_-])/gi;
+  /["'`](?:https?:\/\/)?((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com\.br|gov\.ua|com\.ua|com|net|org|io|app|dev|ai|co|cloud|br|me|tv|edu|gov|info|xyz|site|online|shop|store))(?![a-z0-9_-])/gi;
 
 /**
  * Host que não é terceiro porque não resolve para ninguém: TLD reservado para
@@ -857,11 +857,31 @@ type CategoriaDeHost =
    * reconhecimento sem esconder destino nenhum, porque dado nenhum vai para
    * lá. Cresce por decisão escrita, como as demais fechadas.
    */
-  | "RECONHECIMENTO";
+  | "RECONHECIMENTO"
+  /**
+   * O endereço do PRÓPRIO projeto. Só pode ser exibido atrás de
+   * `marcaEhADoProduto` — numa instalação com marca do revendedor ele não
+   * aparece, pela mesma regra que esconde o logo do produto. Mora num arquivo
+   * só (`lib/branding.ts`, constante não exportada). NÃO cresce: é uma exceção
+   * nomeada de um host, fixada por nome no caso de baixo, e não uma porta para
+   * o próximo link do produto.
+   */
+  | "PRODUTO";
 
 type EntradaDeHost = { categoria: CategoriaDeHost; motivo: string };
 
 const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
+  "br.gov": {
+    categoria: "PROTOCOLO",
+    motivo:
+      "identificador do arranjo Pix (`br.gov.bcb.pix`) que o Banco Central exige dentro do código copia e cola montado em lib/pagamentos/pix-da-empresa.ts; não é endereço e nada é chamado",
+  },
+  // ── o próprio projeto: exceção nomeada, um host, uma constante ──
+  "github.com": {
+    categoria: "PRODUTO",
+    motivo:
+      "repositório do produto, no pedido de estrela (pedir a estrela dentro do produto é decisão do dono, registrada no doc de decisão 572, de 21/12/2026): o produto nunca chama o host, quem abre o link é o dono da instalação. Sai só de `enderecoDoPedidoDeEstrela` (`lib/branding.ts`), que devolve `null` se a marca da instalação ou a da organização não é a do produto — o cliente de um revendedor nunca vê este endereço —, e de `enderecoDaDocumentacao` (o guia linkado em Cobrança › Planos), que devolve `null` se a marca da instalação não é a do produto. O canal de recados (`lib/recados/destinos.ts`) só VALIDA o link de um aviso contra este endereço, por `caminhoNoRepositorioDoProduto`, sem repeti-lo; com marca própria o link não vai à tela (`lib/recados/painel.ts`).",
+  },
   // ── amostra de FORMATO: chega à tela como prévia, não é destino de chamada ──
   "loja.exemplo": {
     categoria: "AMOSTRA",
@@ -878,6 +898,12 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     categoria: "FORNECEDOR",
     motivo:
       "eco de IP público usado SÓ no clique de \"Testar proxy\" (`lib/channels/saida-pelo-proxy.ts`): é para onde o produto fala para saber por qual endereço a requisição saiu, direto e pelo proxy do número — sem resposta dele não há como provar que o tráfego passou pelo proxy. Devolve só o IP; sem chave, sem restrição de uso comercial e sem identificador da instalação (o request leva só o IP de quem chamou, como qualquer requisição HTTP). Endereço sobrescrevível por `PROXY_ECHO_URL` — quem não quiser falar com este host, ou quiser a cidade, aponta o eco da própria infraestrutura. Nenhum caminho quente chama: receber mensagem, listar números e abrir Conexões não disparam requisição.",
+  },
+  // ── Verificação humana do chat no site (Spec 36), opcional e desligada de fábrica ──
+  "challenges.cloudflare.com": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "Cloudflare Turnstile no chat do site: o script do desafio na janela (`lib/channels/webchat/janela-html.ts`, só na CSP) e a conferência do token no servidor (`lib/channels/webchat/verificacao-humana.ts`). Só é chamado com `TURNSTILE_SITE_KEY` e `TURNSTILE_SECRET_KEY` preenchidas pelo operador, e o navegador do visitante só o carrega depois do aceite do aviso. Sem as duas, nenhuma requisição sai.",
   },
   // ── Módulo opcional `amigo` (#4227): a API do sistema de clínicas ──
   "amigobot-api.amigoapp.com.br": {
@@ -962,6 +988,12 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     motivo:
       "servidor de blocos do OpenStreetMap que o NAVEGADOR baixa para desenhar o mapa da busca da Prospecção (`app/app/prospecting/_mapa-da-busca.tsx`). Só quando a pessoa liga a busca por raio; o servidor não chama.",
   },
+  // ── canal de recados: o arquivo assinado e o destino dos avisos ──
+  "raw.githubusercontent.com": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "onde mora o arquivo de recados (`lib/recados/busca.ts`, repositório de nome neutro `melgarafael/recados`). É o destino do ÚNICO pedido do canal: sob demanda, no máximo a cada 6 h, só com o canal ligado e depois da estreia, sem cookie nem versão. O conteúdo só vale com assinatura Ed25519 de uma chave embutida; `RECADOS_ORIGEM` troca a origem (e2e, fork).",
+  },
   // ── identificador de fio: NÃO é destino de chamada nem texto de tela ──────
   "s.whatsapp.net": {
     categoria: "PROTOCOLO",
@@ -1029,6 +1061,11 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     motivo:
       "SDK JavaScript do Facebook que abre a janela do Embedded Signup em Conexões › API Oficial (`components/connections/ConectarPeloFacebook.tsx`, #4074). É o único jeito que a Meta oferece de abrir essa janela — contrato do fornecedor, não escolha nossa.",
   },
+  "developers.facebook.com": {
+    categoria: "CONSOLE",
+    motivo:
+      "documentação de Tech Provider da Meta, o link \"O que é um Tech Provider\" no quadro de Embedded Signup de Admin › API Oficial (`app/admin/(protected)/meta/_form.tsx`, #7500). Quem abre é a pessoa que administra a instalação; o produto não faz requisição para este host.",
+  },
   "graph.facebook.com": {
     categoria: "FORNECEDOR",
     motivo:
@@ -1093,6 +1130,11 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     motivo:
       "endpoint de PRODUÇÃO da API do Asaas (`lib/cobranca/provedores/asaas.ts`): Pix e boleto recorrentes com que o DONO da instalação cobra as empresas dele, com a chave da conta Asaas DELE. Destino do request, não marca.",
   },
+  "www.asaas.com": {
+    categoria: "CONSOLE",
+    motivo:
+      "painel do Asaas (`app/app/settings/pagamentos/_client.tsx`): é onde a empresa gera a chave de API da conta dela para receber dos clientes (ADR-0009). Só link que a pessoa abre; o produto nunca chama este host.",
+  },
   "api-sandbox.asaas.com": {
     categoria: "FORNECEDOR",
     motivo:
@@ -1117,6 +1159,11 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     categoria: "FORNECEDOR",
     motivo:
       "endpoint padrão do adapter do canal de mensagens, com override por ZERNIO_API_BASE_URL. Fixo de propósito: instalação que não configura nada tem de funcionar.",
+  },
+  "api.zernio.com": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "host da API v2 do mesmo fornecedor (`lib/channels/zernio/api-v2.ts`): a v1 mora em zernio.com/api, a v2 em host próprio. Com ZERNIO_API_BASE_URL definido, a v2 segue o override em /v2.",
   },
   "cloud.datafyapi.com.br": {
     categoria: "FORNECEDOR",
@@ -1248,6 +1295,11 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     categoria: "AUTORIDADE",
     motivo:
       "site oficial da Comissão Nacional de Proteção de Dados, a autoridade de controlo portuguesa (`autoridadeDeSupervisao` do perfil PT em lib/legal/perfil-do-pais.ts). Sai impresso no relatório de acesso do titular, alínea f) do art. 15.º, n.º 1 (#2354). O código nunca chama o host — quem o visita é o titular que vai reclamar —, e trocá-lo pelo domínio do revendedor mandaria a reclamação para quem é reclamado.",
+  },
+  "www.ombudsman.gov.ua": {
+    categoria: "AUTORIDADE",
+    motivo:
+      "site oficial do Уповноважений з прав людини, a autoridade ucraniana de proteção de dados (`autoridadeDeSupervisao` do perfil UA em lib/legal/perfil-do-pais.ts). Sai impresso no relatório de acesso do titular; o código nunca chama o host.",
   },
   "deskcomm.app": {
     categoria: "PROTOCOLO",
@@ -1480,6 +1532,7 @@ describe("catraca de host de terceiro no código que embarca", () => {
       "PROTOCOLO",
       "AUTORIDADE",
       "RECONHECIMENTO",
+      "PRODUTO",
     ];
     for (const [host, entrada] of Object.entries(HOSTS_DECLARADOS)) {
       expect(categorias, `${host}: categoria desconhecida`).toContain(entrada.categoria);
@@ -1524,6 +1577,9 @@ describe("catraca de host de terceiro no código que embarca", () => {
       // Decisão escrita (spec 24, auditoria de site): agregador de bio-links,
       // marca agregador sem fetch — nunca chamado, nunca exibido.
       "beacons.ai",
+      // Decisão escrita (ADR-0009, Entrega 3): identificador do arranjo Pix dentro
+      // do código copia e cola — não é endereço, nunca chamado.
+      "br.gov",
       // Decisão escrita (spec 24, auditoria de site): assinatura de construtor
       // (Canva) — nunca chamada, nunca exibida.
       "canva.site",
@@ -1543,6 +1599,10 @@ describe("catraca de host de terceiro no código que embarca", () => {
       // CONSOLE — o link "Onde pegar a chave" da tela de Credenciais.
       "console.typesafe.ai",
       "deskcomm.app",
+      // Decisão escrita (#7500): a documentação de Tech Provider da Meta, o link
+      // do quadro de Embedded Signup. CONSOLE porque é o painel do fornecedor
+      // que a pessoa abre; o produto não fala com este host.
+      "developers.facebook.com",
       // Decisão escrita: painel de chaves do ElevenLabs, o mesmo caso dos outros
       // CONSOLE — o link "Onde pegar a chave" da tela de Credenciais.
       "elevenlabs.io",
@@ -1557,6 +1617,12 @@ describe("catraca de host de terceiro no código que embarca", () => {
       // rede na 1ª mensagem; a tela e o prompt recebem o rótulo, nunca o host
       // como destino de chamada. Mesma classe dos três vizinhos desta lista.
       "fb.com",
+      // Decisão escrita (doc de decisão 572, de 21/12/2026, onde o dono
+      // responde se o produto pede a estrela): o repositório do produto no
+      // pedido de estrela, categoria PRODUTO. Ver o caso "PRODUTO é um host
+      // só" logo abaixo. O canal de recados valida o link de um aviso contra
+      // o mesmo endereço, sem repeti-lo (`caminhoNoRepositorioDoProduto`).
+      "github.com",
       // Decisão escrita (spec 24, auditoria de site): substring `google.com/maps`
       // comparada no HTML para detectar endereço/mapa — nunca chamada por causa
       // desta regra, nunca exibida.
@@ -1637,11 +1703,16 @@ describe("catraca de host de terceiro no código que embarca", () => {
       // Decisão escrita (spec 24, auditoria de site): assinatura de construtor
       // (WordPress.com gratuito) — nunca chamada, nunca exibida.
       "wordpress.com",
+      // Decisão escrita (ADR-0009): painel do Asaas onde a empresa gera a chave da conta
+      // dela, na tela Receber pagamentos. Mesmo caso do link "Onde pegar a chave".
+      "www.asaas.com",
       // Decisão escrita (#2354): a CNPD, autoridade de controlo citada na
       // alínea f) do relatório de acesso de Portugal. Categoria própria,
       // AUTORIDADE, porque não é painel, amostra nem plataforma: é o endereço
       // a que a lei manda o titular ir. País novo com lei revisada traz a sua.
       "www.cnpd.pt",
+      // A autoridade ucraniana, pelo mesmo motivo (perfil UA).
+      "www.ombudsman.gov.ua",
       // Decisão escrita (#5756): o leitor de comentários do YouTube aceita o
       // link do vídeo como a pessoa o copia, e estas são formas reais desse
       // link. O código só compara o host para extrair o id do vídeo; quem fala
@@ -1652,6 +1723,35 @@ describe("catraca de host de terceiro no código que embarca", () => {
       // da rede na 1ª mensagem.
       "youtube.com",
     ]);
+  });
+
+  it("PRODUTO é um host só, e o endereço do projeto mora num arquivo só", () => {
+    // A categoria é uma exceção nomeada, não uma porta: um segundo host nela, ou
+    // o endereço copiado para outro arquivo, deixaria de passar por
+    // `enderecoDoPedidoDeEstrela` ou `enderecoDaDocumentacao` — e são essas
+    // funções que escondem o endereço quando a marca não é a do produto.
+    const doProduto = Object.entries(HOSTS_DECLARADOS)
+      .filter(([, entrada]) => entrada.categoria === "PRODUTO")
+      .map(([host]) => host);
+    expect(doProduto).toEqual(["github.com"]);
+    expect(encontrados.get("github.com")).toEqual(["lib/branding.ts"]);
+
+    // `alvos` = o código que EMBARCA (sem fixture de teste): a fixture do
+    // CHANGELOG em `lib/system/changelog.test.ts` cita o repositório e já está
+    // congelada como DEV na catraca de marca.
+    const ondeEsta = alvos
+      .map((arquivo) => ({
+        arquivo,
+        vezes: linhasQueContam(fs.readFileSync(path.join(RAIZ, arquivo), "utf8")).filter((l) =>
+          /github\.com\/melgarafael\/deskcommcrm/i.test(l),
+        ).length,
+      }))
+      .filter((x) => x.vezes > 0);
+    expect(
+      ondeEsta,
+      "o endereço do repositório apareceu fora da constante de lib/branding.ts. " +
+        "Importe `enderecoDoPedidoDeEstrela` em vez de repetir o endereço.",
+    ).toEqual([{ arquivo: "lib/branding.ts", vezes: 1 }]);
   });
 
   it("o filtro de fixture e a fronteira do app/design funcionam", () => {

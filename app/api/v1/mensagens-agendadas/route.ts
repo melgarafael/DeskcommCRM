@@ -31,6 +31,7 @@ import {
   regraDoCorpo,
 } from "@/lib/agendamento-mensagem/schema";
 import { listarAgendamentosVisiveis, paginaDaConsulta, temMaisPagina } from "@/lib/agendamento-mensagem/lista";
+import { conversaForaDoAlcance, linhasAoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { isMediaPathOwnedBy } from "@/lib/messaging/media/upload-validation";
 
 export const dynamic = "force-dynamic";
@@ -56,7 +57,9 @@ export async function GET(req: NextRequest): Promise<Response> {
       deslocamento,
     });
     if (erro) return fail("internal_error", "Erro ao listar agendamentos.", 500, { requestId });
-    return ok(linhas, {
+    const aoAlcance = await linhasAoAlcance(sessao, { organizationId: auth.org.orgId, actor: { type: "user", id: auth.user.id } }, linhas);
+    if (!aoAlcance) return fail("internal_error", "Erro ao listar agendamentos.", 500, { requestId });
+    return ok(aoAlcance, {
       requestId,
       meta: {
         total,
@@ -70,6 +73,8 @@ export async function GET(req: NextRequest): Promise<Response> {
   if (!z.uuid().safeParse(conversationId).success) {
     return fail("validation_failed", "conversation_id inválido.", 422, { requestId });
   }
+  const foraDoAlcance = await conversaForaDoAlcance(sessao, { organizationId: auth.org.orgId, actor: { type: "user", id: auth.user.id } }, conversationId, { requestId });
+  if (foraDoAlcance) return foraDoAlcance;
   const { data, error } = await sessao
     .from("mensagens_agendadas")
     .select(COLUNAS)
@@ -108,6 +113,8 @@ export async function POST(req: NextRequest): Promise<Response> {
   // A sessão enxerga a conversa? A RLS de `conversations` decide; contato e
   // número saem daqui, nunca do corpo.
   const sessao = await createClient();
+  const foraDoAlcance = await conversaForaDoAlcance(sessao, { organizationId: auth.org.orgId, actor: { type: "user", id: auth.user.id } }, v.conversation_id, { requestId });
+  if (foraDoAlcance) return foraDoAlcance;
   const { data: conversa, error: convErr } = await sessao
     .from("conversations")
     .select("id, contact_id, channel_session_id")

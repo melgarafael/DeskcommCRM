@@ -22,7 +22,7 @@ import {
   CSV_MAX_BYTES,
   CSV_MAX_DATA_ROWS,
   decodificarBytesDeTexto,
-  parseCsvComLinhas,
+  lerCsvDeImportacao,
 } from "./texto";
 
 /** Folga para o envelope multipart e para o cabeçalho repetido em cada lote. */
@@ -85,7 +85,9 @@ export function dividirEmLotes(
     CSV_MAX_BYTES - FOLGA_DE_BYTES,
   );
 
-  const registros = parseCsvComLinhas(texto).filter(({ cells }) =>
+  const csv = lerCsvDeImportacao(texto);
+  if (csv.erro !== undefined) return { erro: csv.erro };
+  const registros = csv.linhas.filter(({ cells }) =>
     cells.some((c) => c.trim() !== ""),
   );
   if (registros.length === 0) return { erro: "A planilha está vazia." };

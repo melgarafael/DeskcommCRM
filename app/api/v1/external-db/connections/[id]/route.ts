@@ -21,7 +21,11 @@ import { requireRole } from "@/lib/auth/require-role";
 import { cifrarSenha } from "@/lib/external-db/credenciais";
 import { fecharPool } from "@/lib/external-db/drivers";
 import { validarHostDeBanco } from "@/lib/external-db/guardas";
-import { atualizarConexaoSchema } from "@/lib/external-db/schemas";
+import {
+  atualizarConexaoSchema,
+  MENSAGEM_SERVICE_NAME_ORACLE,
+  SERVICE_NAME_ORACLE,
+} from "@/lib/external-db/schemas";
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -127,11 +131,32 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     }
   }
 
+  const admin = createAdminClient();
+
+  // O schema da edição não traz o motor: a regra do service name do Oracle
+  // confere o motor GRAVADO, e só quando o nome novo não passaria nela.
+  if (input.database_name !== undefined && !SERVICE_NAME_ORACLE.test(input.database_name)) {
+    const { data: gravada, error: erroDoMotor } = await admin
+      .from("external_db_connections")
+      .select("db_type")
+      .eq("organization_id", activeOrg.orgId)
+      .eq("id", id)
+      .maybeSingle();
+    if (erroDoMotor) {
+      return fail("internal_error", "Erro ao atualizar a conexão.", 500, { requestId });
+    }
+    if (gravada?.db_type === "oracle") {
+      return fail("validation_failed", t("Campos inválidos."), 422, {
+        requestId,
+        details: { formErrors: [], fieldErrors: { database_name: [MENSAGEM_SERVICE_NAME_ORACLE] } },
+      });
+    }
+  }
+
   const { password, ...campos } = input;
   const patch: Record<string, unknown> = { ...campos };
   if (password !== undefined) Object.assign(patch, cifrarSenha(password));
 
-  const admin = createAdminClient();
   const { data: atualizado, error } = await admin
     .from("external_db_connections")
     .update(patch)

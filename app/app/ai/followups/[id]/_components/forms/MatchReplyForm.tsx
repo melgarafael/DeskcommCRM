@@ -79,7 +79,7 @@ export function MatchReplyForm({
         {branches.map((branch, index) => (
           <div key={branch.id} className="space-y-2 rounded-md border border-border p-2">
             <Input
-              aria-label={`Rótulo da regra ${index + 1}`}
+              aria-label={t("Rótulo da regra {n}").replace("{n}", () => String(index + 1))}
               value={branch.label}
               onChange={(e) => atualizar(index, { label: e.target.value })}
               placeholder={t("Rótulo")}
@@ -98,7 +98,7 @@ export function MatchReplyForm({
                 </SelectContent>
               </Select>
               <Input
-                aria-label={`Texto da regra ${index + 1}`}
+                aria-label={t("Texto da regra {n}").replace("{n}", () => String(index + 1))}
                 value={branch.pattern}
                 onChange={(e) => atualizar(index, { pattern: e.target.value })}
                 placeholder={t("texto a casar")}
@@ -107,7 +107,7 @@ export function MatchReplyForm({
                 type="button"
                 variant="ghost"
                 size="sm"
-                aria-label={`Remover regra ${index + 1}`}
+                aria-label={t("Remover regra {n}").replace("{n}", () => String(index + 1))}
                 disabled={branches.length <= 1}
                 onClick={() => {
                   const next = branches.filter((_, i) => i !== index);

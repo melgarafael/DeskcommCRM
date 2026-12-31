@@ -14,6 +14,7 @@ import type { Lead } from "@/lib/types/leads";
 
 // A seção de vendas tem consulta própria (TanStack Query); aqui ela não é o assunto.
 // O Valor do negócio consulta as vendas registradas (TanStack Query); aqui o negócio não tem venda.
+vi.mock("@/components/pagamentos/CobrancasDoCliente", () => ({ CobrancasDoCliente: () => null }));
 vi.mock("@/hooks/vendas/useVendasRegistradas", () => ({
   useVendasDoNegocio: () => ({ data: [] }),
   useRegistrarVenda: () => ({ mutateAsync: async () => ({}), isPending: false }),
@@ -24,6 +25,7 @@ vi.mock("@/components/kanban/ClassificacaoComercial", () => ({ ClassificacaoCome
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (chave: string) => chave }));
 vi.mock("@/hooks/i18n/useLocaleDeData", () => ({ useTagDeIdioma: () => "pt-BR" }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useModulosLigados: () => [],
   useUser: () => ({ id: "u1", is_platform_admin: false, support: false }),
   // `agent`: pode confirmar o que o documento disse (a régua da rota).
   useActiveOrg: () => ({ role: "agent" }),

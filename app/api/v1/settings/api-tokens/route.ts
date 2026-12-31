@@ -1,4 +1,4 @@
-import { requireSupportWrite } from "@/lib/impersonate/support";
+import { permanentAccessError, requireSupportWrite } from "@/lib/impersonate/support";
 /**
  * GET  /api/v1/settings/api-tokens — list tokens for the active org (no plaintext).
  * POST /api/v1/settings/api-tokens — create token. Plaintext returned UMA VEZ.
@@ -13,7 +13,9 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { ApiError } from "@/lib/api/types";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
+import { ESCOPO_SO_MCP, PREFIXO_DE_INTEGRACAO } from "@/lib/mcp/auth";
 import { createApiTokenSchema, validateRequest } from "@/lib/schemas";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { traduzir } from "@/lib/i18n/dicionario";
 
@@ -57,6 +59,9 @@ export async function POST(req: NextRequest): Promise<Response> {
   if (!authz.ok) return authz.response;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const { user: authUser, org: activeOrg } = authz;
+  // O token sobrevive ao acompanhamento: quem cria é administrador direto da empresa.
+  const acessoPermanente = permanentAccessError(authUser.support);
+  if (acessoPermanente) return fail("forbidden", acessoPermanente, 403, { requestId });
 
   let input;
   try {
@@ -82,6 +87,26 @@ export async function POST(req: NextRequest): Promise<Response> {
     );
   }
 
+  // `integration:…` é a marca da chave de integração, emitida só no provisionamento (`lib/tenants/api-key.ts`).
+  if (input.scopes.some((s) => s.startsWith(PREFIXO_DE_INTEGRACAO))) {
+    return fail(
+      "validation_failed",
+      t("O escopo integration é reservado às chaves de integração."),
+      422,
+      { requestId },
+    );
+  }
+
+  // `aud:mcp` é a marca da conexão por autorização: só o banco a emite, na troca do código do OAuth do MCP.
+  if (input.scopes.includes(ESCOPO_SO_MCP)) {
+    return fail(
+      "validation_failed",
+      t("O escopo aud:mcp é reservado às conexões por autorização."),
+      422,
+      { requestId },
+    );
+  }
+
   const prefix = `dsk_${randomBytes(4).toString("hex")}`;
   const secret = randomBytes(32).toString("base64url");
   const plaintext = `${prefix}_${secret}`;
@@ -91,8 +116,9 @@ export async function POST(req: NextRequest): Promise<Response> {
     ? new Date(Date.now() + input.expires_in_days * 24 * 60 * 60 * 1000).toISOString()
     : null;
 
-  const supabase = await createClient();
-  const { data: created, error: insErr } = await supabase
+  // `api_tokens` é escrita só pelo servidor (migration 9794). Organização e autoria vêm da
+  // sessão conferida acima, nunca do corpo.
+  const { data: created, error: insErr } = await createAdminClient()
     .from("api_tokens")
     .insert({
       organization_id: activeOrg.orgId,

@@ -61,6 +61,20 @@ describe("lerFiltroDePalavraChave", () => {
 });
 
 describe("turnoDisparaNaPalavraChave", () => {
+  it("conferência que não termina no prazo segue a falha aberta: o agente entra", () => {
+    const filtro = lerFiltroDePalavraChave(triggerCom("^(a+)+$"));
+    expect(turnoDisparaNaPalavraChave(filtro, `${"a".repeat(28)}!`)).toBe(true);
+    // Controle: o mesmo filtro, com um texto que ele confere a tempo, decide.
+    expect(turnoDisparaNaPalavraChave(filtro, "aaa!")).toBe(false);
+  });
+
+  it("mensagem comprida é conferida inteira", () => {
+    const filtro = lerFiltroDePalavraChave(triggerCom("orçamento|pedido"));
+    const longa = "bom dia, tudo bem? ".repeat(3_000);
+    expect(turnoDisparaNaPalavraChave(filtro, `${longa}quero um orçamento`)).toBe(true);
+    expect(turnoDisparaNaPalavraChave(filtro, longa)).toBe(false);
+  });
+
   const filtro = lerFiltroDePalavraChave(triggerCom("orçamento|pedido"));
 
   it("mensagem COM a keyword dispara o turno", () => {

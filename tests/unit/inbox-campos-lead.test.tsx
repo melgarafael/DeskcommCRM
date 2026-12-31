@@ -7,11 +7,13 @@ import { CRMSidePanel } from "@/components/inbox/CRMSidePanel";
 
 function renderPainel() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const view = (current: typeof conversation) => (
     <QueryClientProvider client={client}>
-      <CRMSidePanel conversation={conversation} />
-    </QueryClientProvider>,
+      <CRMSidePanel conversation={current} />
+    </QueryClientProvider>
   );
+  const utils = render(view(conversation));
+  return { ...utils, refresh: () => utils.rerender(view({ ...conversation, service_revision: 2 })) };
 }
 
 const CONTACT = "c0000000-0000-4000-8000-000000000001";
@@ -22,7 +24,7 @@ const conversation = {
   contact_id: CONTACT,
   tags: [],
   contacts: { id: CONTACT, display_name: "Fulana", name: null, phone_number: "5511999", tags: [] },
-} as unknown as React.ComponentProps<typeof CRMSidePanel>["conversation"];
+} as unknown as NonNullable<React.ComponentProps<typeof CRMSidePanel>["conversation"]>;
 
 const LEAD = {
   id: "l-1",
@@ -139,6 +141,69 @@ describe("painel do inbox — campos do lead", () => {
     await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(chamadasAntes));
   });
 
+  it("refreshes untouched custom fields while retaining the operator's draft", async () => {
+    const lead = {
+      ...LEAD,
+      custom_fields: { empresa: "ACME", prazo: "15 days" },
+      field_defs: [...LEAD.field_defs, { key: "prazo", label: "Prazo", type: "text" as const }],
+    };
+    get.mockResolvedValue({ data: { ...RESPOSTA, leads: [lead] } });
+    const { refresh } = renderPainel();
+
+    const empresa = await screen.findByLabelText("Empresa");
+    await userEvent.clear(empresa);
+    await userEvent.type(empresa, "Local draft");
+
+    get.mockResolvedValue({
+      data: { ...RESPOSTA, leads: [{ ...lead, custom_fields: { empresa: "ACME", prazo: "30 days" } }] },
+    });
+    refresh();
+
+    await waitFor(() => expect(screen.getByLabelText("Prazo")).toHaveValue("30 days"));
+    expect(empresa).toHaveValue("Local draft");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith("/api/v1/leads/l-1", {
+      custom_fields: { empresa: "Local draft" },
+    }));
+  });
+
+  it("keeps newer edits and refreshed values after a pending save completes", async () => {
+    const lead = {
+      ...LEAD,
+      custom_fields: { empresa: "ACME", prazo: "15 days" },
+      field_defs: [...LEAD.field_defs, { key: "prazo", label: "Prazo", type: "text" as const }],
+    };
+    get.mockResolvedValue({ data: { ...RESPOSTA, leads: [lead] } });
+    let completeSave!: (response: { data: typeof lead }) => void;
+    patch.mockImplementationOnce(() => new Promise((resolve) => { completeSave = resolve; }));
+    const { refresh } = renderPainel();
+
+    const empresa = await screen.findByLabelText("Empresa");
+    await userEvent.clear(empresa);
+    await userEvent.type(empresa, "First edit");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
+    await userEvent.clear(empresa);
+    await userEvent.type(empresa, "Second edit");
+
+    get.mockResolvedValue({
+      data: { ...RESPOSTA, leads: [{ ...lead, custom_fields: { empresa: "ACME", prazo: "30 days" } }] },
+    });
+    refresh();
+    await waitFor(() => expect(screen.getByLabelText("Prazo")).toHaveValue("30 days"));
+
+    const saved = { ...lead, custom_fields: { empresa: "First edit", prazo: "30 days" } };
+    get.mockResolvedValue({ data: { ...RESPOSTA, leads: [saved] } });
+    completeSave({ data: saved });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Salvar" })).toBeEnabled());
+    expect(empresa).toHaveValue("Second edit");
+    expect(screen.getByLabelText("Prazo")).toHaveValue("30 days");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(patch).toHaveBeenNthCalledWith(2, "/api/v1/leads/l-1", {
+      custom_fields: { empresa: "Second edit" },
+    }));
+  });
+
   it("dois negócios: trocar o selecionado troca o formulário", async () => {
     get.mockResolvedValue({
       data: {
@@ -194,6 +259,7 @@ describe("painel do inbox — o botão diz o que faz (issue #908)", () => {
 // testes próprios (tarefa-da-demanda-no-inbox, tarefas-da-demanda-no-painel).
 vi.mock("@/components/inbox/TarefasDaDemanda", () => ({ TarefasDaDemanda: () => null }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useModulosLigados: () => [],
   useAuth: () => ({ user: { support: null } }),
   useActiveOrg: () => ({ currency: "BRL", country: null }),
 }));

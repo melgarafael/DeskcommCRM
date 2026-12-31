@@ -14,6 +14,7 @@ import { requireRole } from "@/lib/auth/require-role";
 import { createClient } from "@/lib/supabase/server";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { computeSlaBucket, faixaDeDueAtDoBalde } from "@/lib/lgpd/balde-de-sla";
+import { statusEncerradosIn } from "@/lib/lgpd/status-encerrados";
 
 export const dynamic = "force-dynamic";
 
@@ -91,6 +92,8 @@ export async function GET(req: NextRequest): Promise<Response> {
 
       if (status) batchQuery = batchQuery.eq("status", status);
       if (type) batchQuery = batchQuery.eq("request_type", type);
+      // Pedido encerrado não entra em filtro de balde (#6753).
+      batchQuery = batchQuery.not("status", "in", statusEncerradosIn());
       if (faixaSla.incluiSemPrazo) {
         batchQuery = batchQuery.or(`due_at.is.null,due_at.gte.${faixaSla.aPartirDe}`);
       } else {
@@ -109,7 +112,7 @@ export async function GET(req: NextRequest): Promise<Response> {
 
       const linhas = lote ?? [];
       for (const r of linhas) {
-        const bucket = computeSlaBucket(r.due_at, r.received_at, agora);
+        const bucket = computeSlaBucket(r.due_at, r.received_at, agora, r.status);
         if (bucket === slaBucket) {
           correspondentes.push({ ...r, sla_bucket: bucket });
         }
@@ -140,6 +143,7 @@ export async function GET(req: NextRequest): Promise<Response> {
     .eq("organization_id", orgId);
   if (status) countQuery = countQuery.eq("status", status);
   if (type) countQuery = countQuery.eq("request_type", type);
+  if (slaBucket) countQuery = countQuery.not("status", "in", statusEncerradosIn());
   if (faixaSla?.modo === "exato") {
     if (faixaSla.aPartirDe) countQuery = countQuery.gte("due_at", faixaSla.aPartirDe);
     countQuery = countQuery.lt("due_at", faixaSla.antesDe);
@@ -158,6 +162,7 @@ export async function GET(req: NextRequest): Promise<Response> {
 
   if (status) dataQuery = dataQuery.eq("status", status);
   if (type) dataQuery = dataQuery.eq("request_type", type);
+  if (slaBucket) dataQuery = dataQuery.not("status", "in", statusEncerradosIn());
   if (faixaSla?.modo === "exato") {
     if (faixaSla.aPartirDe) dataQuery = dataQuery.gte("due_at", faixaSla.aPartirDe);
     dataQuery = dataQuery.lt("due_at", faixaSla.antesDe);
@@ -178,7 +183,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   // neste arquivo comparava milissegundos e marcava "Vencido" 26h antes do prazo.
   const enriched = (rows ?? []).map((r) => ({
     ...r,
-    sla_bucket: computeSlaBucket(r.due_at, r.received_at, agora),
+    sla_bucket: computeSlaBucket(r.due_at, r.received_at, agora, r.status),
   }));
 
   return ok(enriched, {

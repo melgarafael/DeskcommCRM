@@ -46,6 +46,8 @@ export type MotivoDaRecusa =
   /** Recusa que não é nem do funil nem da etapa da fonte — o rótulo não mente. */
   | "erro_inesperado"
   | "campo_numerico_invalido"
+  /** O corpo do envio passou do teto da rota; nada dele foi lido. */
+  | "envio_grande_demais"
   /** Formulário da Meta (#3768): o aviso veio sem as respostas e a busca está desligada. */
   | "lead_ads_sem_respostas"
   /** Formulário da Meta: a busca das respostas falhou (token, permissão, tempo). */
@@ -71,6 +73,8 @@ export const MOTIVO_DA_RECUSA_LABEL: Record<MotivoDaRecusa, string> = {
     "Os dados chegaram, mas a criação do negócio falhou por outro motivo — não é nem o funil nem a etapa da fonte.",
   campo_numerico_invalido:
     "Uma resposta numérica não estava no formato aceito pelo formulário. Confira se o campo contém apenas números e use o formato BRL na pergunta de moeda.",
+  envio_grande_demais:
+    "O envio passou de 1 MB e não foi lido. Confira se o formulário está mandando um arquivo dentro da resposta; mande o link do arquivo no lugar dele.",
   lead_ads_sem_respostas:
     "O aviso da Meta chegou sem as respostas do formulário, e a busca das respostas está desligada nesta fonte. Cole o token da página e ligue a busca para os próximos entrarem.",
   lead_ads_busca_falhou:

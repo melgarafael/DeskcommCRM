@@ -5,8 +5,17 @@ import type { HandlerCtx } from '@/lib/api/handlers/types';
 import type { SendMessageInput } from '@/lib/schemas';
 import { criarDubleDoHandler } from '@/tests/helpers/duble-do-handler';
 
+// O servidor escreve no MESMO banco do dublê: é ele que apaga o eco.
+let banco: { from: (tabela: string) => unknown };
+const tabelasDoServidor: string[] = [];
 vi.mock('@/lib/supabase/admin', () => ({
-  createAdminClient: () => ({ storage: { from: () => ({ createSignedUrl: vi.fn() }) } }),
+  createAdminClient: () => ({
+    storage: { from: () => ({ createSignedUrl: vi.fn() }) },
+    from: (tabela: string) => {
+      tabelasDoServidor.push(tabela);
+      return banco.from(tabela);
+    },
+  }),
 }));
 vi.mock('@/lib/audit', () => ({ audit: vi.fn(async () => {}) }));
 
@@ -80,6 +89,8 @@ function dubleCom(preexistentes: Row[] = []) {
     // tem passaria batido.
     indiceUnicoMensagem: true,
   });
+  banco = supabase as unknown as typeof banco;
+  tabelasDoServidor.length = 0;
   return { supabase, messages: mensagens };
 }
 
@@ -127,6 +138,7 @@ describe('eco do próprio envio na janela em que a linha ainda não tem external
 
     const daMensagem = messages.filter((m) => m.external_id === BARE || m.external_id === COMPOSTO);
     expect(daMensagem, 'a mesma frase ficou duas vezes na conversa').toHaveLength(1);
+    expect(tabelasDoServidor, 'mensagem é apagada só pelo servidor').toContain('messages');
   });
 
   it('a linha que sobra é a do ENVIO, com autoria — não a do webhook', async () => {

@@ -48,8 +48,9 @@ async function chamar() {
   await server.connect(servidor);
   const client = new Client({ name: "teste", version: "0.0.0" });
   await client.connect(cliente);
-  await client.callTool({ name: "busca_de_mentira", arguments: { termo: "iphone" } });
+  const resultado = await client.callTool({ name: "busca_de_mentira", arguments: { termo: "iphone" } });
   await client.close();
+  return resultado;
 }
 
 beforeEach(() => auditSpy.mockClear());
@@ -57,7 +58,9 @@ beforeEach(() => auditSpy.mockClear());
 describe("servidor MCP público — busca vazia não é sucesso (#484)", () => {
   it("vazio declarado é auditado como success:false, com o motivo", async () => {
     resposta.atual = { produtos: [] };
-    await chamar();
+    const resultado = await chamar();
+    // "Não achei" é RESPOSTA, não recusa: a marca `isError` é só de quem recusou.
+    expect(resultado).not.toHaveProperty("isError");
     expect(auditSpy).toHaveBeenCalledOnce();
     expect(auditSpy).toHaveBeenCalledWith(
       expect.objectContaining({

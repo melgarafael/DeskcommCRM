@@ -6,7 +6,7 @@ import { createApprovedReplyHandler } from "@/lib/agent-engine/agent/approved-re
 import type { ChannelAdapter } from "@/lib/agent-engine/channel-adapter";
 import { createFakeRegistry } from "@/lib/agent-engine/edge/llm/providers";
 import { claimJobs, completeJob, enqueueJob, type JobRow } from "@/lib/agent-engine/queue/queue";
-import { pgSendLedger, sendWithLedger } from "@/lib/agent-engine/edge/crm/send-ledger";
+import { MOTIVO_DO_ENVIO_INCERTO, pgSendLedger, sendWithLedger } from "@/lib/agent-engine/edge/crm/send-ledger";
 
 import { runFollowupTick, type FollowupJobRequest, type TickDeps } from "@/lib/followup/engine";
 import { completeTurnForEnrollment, createPgAdminClient } from "@/lib/followup/turn-bridge";
@@ -761,6 +761,18 @@ it.each([
   ]);
 });
 
+it("texto fixo sem confirmação do canal: o fluxo termina com o motivo e o job não é re-tentado", async () => {
+  const cenario = await prepararEnvioDoDossie("text");
+  const canal: ChannelAdapter = {
+    ...canalDeTeste(cenario, "failed"),
+    send: async () => ({ kind: "failed", idempotencyKey: "k1", messageId: null, permanente: true, incerto: true }),
+  };
+  await rodarTurnoDeEnvio(cenario, "failed", undefined, canal);
+  expect(await getEnrollment(cenario.enrollmentId)).toMatchObject({
+    status: "cancelled", cancel_reason: MOTIVO_DO_ENVIO_INCERTO,
+  });
+});
+
 it("preserva a falha quando o mesmo job reenvia com nova mensagem física", async () => {
   const cenario = await prepararEnvioDoDossie("text");
   await expect(rodarTurnoDeEnvio(cenario, "failed")).rejects.toThrow("CRM marcou o envio como failed");
@@ -935,7 +947,12 @@ it("o recibo segue a mesma regra de escrita do sistema que o ledger", async () =
     "select crm_message_id from send_ledger where organization_id=$1 and job_id=$2", [cenario.org, cenario.job.id],
   );
   const enviadas = async () => (await cenario.eventos()).filter((e) => e.event_type === "followup_message_sent");
+  // A situação do envio de IA só o administrador da instalação muda pela sessão (migration 9788).
   const membro = await criarMembro(cenario.org);
+  await pool.query(
+    "insert into platform_admins (user_id, granted_by, scope, mfa_required, reason) values ($1,$1,'full',false,'invariante')",
+    [membro],
+  );
 
   const conexao = await pool.connect();
   try {

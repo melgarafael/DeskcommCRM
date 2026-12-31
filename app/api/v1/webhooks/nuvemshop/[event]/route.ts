@@ -14,6 +14,7 @@
  */
 
 import type { NextRequest, NextResponse } from "next/server";
+import { lerCorpoComTeto, TETO_DO_AVISO } from "@/lib/api/corpo-com-teto";
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -53,7 +54,9 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
     return fail("not_found", `unknown nuvemshop event slug: ${slug}`, 404);
   }
 
-  const rawBody = await req.text();
+  const lido = await lerCorpoComTeto(req, TETO_DO_AVISO, {});
+  if (!lido.ok) return lido.response;
+  const rawBody = await lido.corpo.text();
   let body: NuvemshopPayload;
   try {
     body = JSON.parse(rawBody) as NuvemshopPayload;

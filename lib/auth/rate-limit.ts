@@ -25,6 +25,7 @@ import { headers } from "next/headers";
 import {
   aplicarPenalidade,
   checkRateLimit,
+  devolverRateLimit,
   limparRateLimit,
   peekRateLimit,
   segundosDePenalidade,
@@ -133,6 +134,10 @@ export const AUTH_LIMITS = {
   // folga para quem errou o nome duas vezes.
   org_recovery: { ip: 5, id: 3, windowSec: 3600 },
   mfa: { ip: 30, id: 3, windowSec: 60 },
+  // Código de recuperação: a janela é a curta do login, e não uma do dia. O
+  // balde é do e-mail apresentado, e quem perdeu o autenticador não tem outra
+  // porta: uma janela longa deixaria um terceiro fechar esta por horas.
+  recovery_code: { ip: 30, id: 5, windowSec: 300 },
 } satisfies Record<string, AuthRateLimits>;
 
 export const __LOGIN_IP_DEFAULT_PARA_TESTE = LOGIN_IP_DEFAULT;
@@ -456,44 +461,59 @@ export async function registrarFalhaDeToken(
 const MFA_DIARIO = { id: 15, windowSec: 86400 } as const;
 
 /**
- * Bloqueio por FALHA no segundo fator (MFA/TOTP), contado no servidor e não
- * no navegador — a mesma dupla proteção do `login`:
+ * Bloqueio por FALHA no segundo fator (MFA/TOTP), contado no servidor — a mesma
+ * dupla proteção do `login`:
  *  - janela curta (`AUTH_LIMITS.mfa`, 3 falhas / 60s por usuário e 30 por IP);
  *  - janela diária (`MFA_DIARIO`, 15 falhas / 24h por usuário).
  *
- * Toda tela que confere o código do segundo fator consulta e alimenta este
- * mesmo balde: `verifyMfa` e `updatePassword`.
+ * Toda tela que confere o código do segundo fator usa este mesmo balde:
+ * `verifyMfa` e `updatePassword`.
  */
-export async function mfaBloqueadoPorFalhas(
+async function baldesDeMfa(
   userId: string,
-  limits: AuthRateLimits = AUTH_LIMITS.mfa,
-  diario: { id: number; windowSec: number } = MFA_DIARIO,
-): Promise<boolean> {
+): Promise<{ chave: string; limite: number; janela: number }[]> {
   const ip = ipDoCliente(await headers());
-  if (ip !== null) {
-    const atualIp = await peekRateLimit(`auth:mfa_fail:ip:${opaque(ip)}`, limits.windowSec);
-    if (atualIp >= limits.ip) return true;
-  }
-  if (limits.id !== undefined) {
-    const atualId = await peekRateLimit(`auth:mfa_fail:id:${opaque(userId)}`, limits.windowSec);
-    if (atualId >= limits.id) return true;
-  }
-  const atualDia = await peekRateLimit(`auth:mfa_fail_daily:id:${opaque(userId)}`, diario.windowSec);
-  return atualDia >= diario.id;
+  const { mfa } = AUTH_LIMITS;
+  return [
+    { chave: `auth:mfa_fail:id:${opaque(userId)}`, limite: mfa.id, janela: mfa.windowSec },
+    { chave: `auth:mfa_fail_daily:id:${opaque(userId)}`, limite: MFA_DIARIO.id, janela: MFA_DIARIO.windowSec },
+    ...(ip === null
+      ? []
+      : [{ chave: `auth:mfa_fail:ip:${opaque(ip)}`, limite: mfa.ip, janela: mfa.windowSec }]),
+  ];
 }
 
-/** Registra uma tentativa de MFA/TOTP que falhou no contador do servidor. */
-export async function registrarFalhaDeMfa(
-  userId: string,
-  limits: AuthRateLimits = AUTH_LIMITS.mfa,
-  diario: { id: number; windowSec: number } = MFA_DIARIO,
-): Promise<void> {
-  const ip = ipDoCliente(await headers());
-  if (ip !== null) {
-    await checkRateLimit(`auth:mfa_fail:ip:${opaque(ip)}`, limits.ip, limits.windowSec);
+export async function mfaBloqueadoPorFalhas(userId: string): Promise<boolean> {
+  for (const b of await baldesDeMfa(userId)) {
+    if ((await peekRateLimit(b.chave, b.janela)) >= b.limite) return true;
   }
-  if (limits.id !== undefined) {
-    await checkRateLimit(`auth:mfa_fail:id:${opaque(userId)}`, limits.id, limits.windowSec);
-  }
-  await checkRateLimit(`auth:mfa_fail_daily:id:${opaque(userId)}`, diario.id, diario.windowSec);
+  return false;
+}
+
+/**
+ * Reserva a tentativa ANTES de conferir o código: o incremento é atômico, então
+ * pedidos simultâneos disputam as mesmas vagas. Quem acertou devolve a vaga com
+ * `devolverTentativaDeMfa`; quem errou a deixa contada.
+ *
+ * @returns as falhas da janela curta, contando esta tentativa, ou `null` = barre.
+ */
+export async function reservarTentativaDeMfa(userId: string): Promise<number | null> {
+  // A consulta primeiro: insistir durante o bloqueio não gasta a janela do dia.
+  if (await mfaBloqueadoPorFalhas(userId)) return null;
+  const contagens = await Promise.all(
+    (await baldesDeMfa(userId)).map((b) => checkRateLimit(b.chave, b.limite, b.janela)),
+  );
+  if (contagens.every((c) => c.allowed)) return contagens[0]?.count ?? 1;
+  await devolverTentativaDeMfa(userId);
+  return null;
+}
+
+export async function devolverTentativaDeMfa(userId: string): Promise<void> {
+  await Promise.all((await baldesDeMfa(userId)).map((b) => devolverRateLimit(b.chave, b.janela)));
+}
+
+/** Fator removido por código de recuperação: as falhas do fator antigo não valem para o próximo. */
+export async function liberarBloqueioDeMfa(userId: string): Promise<void> {
+  await limparRateLimit(`auth:mfa_fail:id:${opaque(userId)}`, [AUTH_LIMITS.mfa.windowSec]);
+  await limparRateLimit(`auth:mfa_fail_daily:id:${opaque(userId)}`, [MFA_DIARIO.windowSec]);
 }

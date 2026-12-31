@@ -193,6 +193,23 @@ export const RETENCAO_PROSPECCAO_DIAS_PADRAO = 365;
 export const RETENCAO_PROSPECCAO_DIAS_PISO = 90;
 
 /**
+ * SEM PRAZO, de propósito: as MARCAS DA RECUSA DO ATENDIMENTO POR IA
+ * (`lgpd_marcas_da_recusa_da_ia`, migration 9847).
+ *
+ * Quem recusou o atendimento por IA e depois teve os dados anonimizados deixa
+ * só uma marca irreversível de cada número (HMAC com a chave da instalação),
+ * sem o número, sem nome e sem ligação com a ficha. Ela existe para cumprir o
+ * pedido do próprio titular, que continua de pé depois da anonimização: a
+ * ficha que nascer com o número nasce recusada. Por isso vive enquanto a
+ * organização existir, e o cron `data-retention` NUNCA a expurga — é o mesmo
+ * raciocínio do tombstone de supressão da prospecção acima.
+ *
+ * Não há constante nem knob: um prazo configurável seria um jeito de apagar a
+ * recusa por idade. Quem a desfaz é o titular (a confirmação pelo próprio
+ * número, quando existir), nunca o relógio.
+ */
+
+/**
  * 90 dias para as OBSERVAÇÕES DO JEV (`jev_observacoes`, migration 0421).
  *
  * A linha não guarda texto de cliente — só os rótulos do Jev e do mecanismo de
@@ -413,6 +430,19 @@ export function conteudoDoEventoEsvaziado(evento: { metadata?: unknown }): boole
 export const RETENCAO_RECEBIMENTOS_DA_HOTELARIA_DIAS_PADRAO = 90;
 /** Piso de 7 dias: o recibo de uma integração que acabou de falhar ainda é a pista de quem configura. */
 export const RETENCAO_RECEBIMENTOS_DA_HOTELARIA_DIAS_PISO = 7;
+
+/**
+ * 365 dias para as TAREFAS DO TRABALHADORES (módulo opcional, migration 9842) e
+ * tudo que pende delas: execuções, leituras, relatório, achados, provas e
+ * correções. Knob `TRABALHADORES_RETENCAO_DIAS`.
+ *
+ * Quem APLICA é `fn_expurgar_trabalhadores_vencidos`, em lotes pelo cron
+ * `data-retention`, também com o módulo suspenso; sem ele a função devolve 0.
+ * Ela repete o piso.
+ */
+export const RETENCAO_TRABALHADORES_DIAS_PADRAO = 365;
+/** Piso de 90 dias: o relatório do trimestre ainda está em uso pela gestão. */
+export const RETENCAO_TRABALHADORES_DIAS_PISO = 90;
 
 /**
  * Teto de 36500 dias (100 anos) para todo knob que passa por

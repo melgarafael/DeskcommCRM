@@ -9,7 +9,7 @@
 import { createClient as criarClienteDoSdk } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
 
-import { assinarMidiaParaONavegador, exibivelEmLinha } from "./midia-no-navegador";
+import { assinarMidiaParaONavegador, cabecalhosDoArquivo, exibivelEmLinha } from "./midia-no-navegador";
 
 describe("exibivelEmLinha", () => {
   it.each([
@@ -21,7 +21,9 @@ describe("exibivelEmLinha", () => {
     "audio/ogg; codecs=opus",
     "audio/mpeg",
     "video/mp4",
+    "video/webm; codecs=vp9",
     " IMAGE/PNG ",
+    "Audio/OGG;Codecs=opus",
   ])("%j abre na aba", (mime) => {
     expect(exibivelEmLinha(mime)).toBe(true);
   });
@@ -35,11 +37,30 @@ describe("exibivelEmLinha", () => {
     "text/plain",
     "application/octet-stream",
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "audio/ogg,image/png",
+    "audio/ogg;codecs=opus,image/png",
+    "video/mp4 , image/png",
+    "image/png,",
+    "audio/ogg image/png",
+    "audio/ogg\nimage/png",
+    "audio/desconhecido",
+    "video/desconhecido",
     "",
     null,
     undefined,
   ])("%j é baixado", (mime) => {
     expect(exibivelEmLinha(mime)).toBe(false);
+  });
+
+  it("o cabeçalho leva o tipo canônico; fora da lista, como anexo", () => {
+    expect(cabecalhosDoArquivo("APPLICATION/PDF")).toEqual({ "Content-Type": "application/pdf" });
+    expect(cabecalhosDoArquivo("audio/ogg; codecs=opus")).toEqual({ "Content-Type": "audio/ogg; codecs=opus" });
+    expect(cabecalhosDoArquivo("text/html")).toEqual({
+      "Content-Type": "text/html", "Content-Disposition": "attachment",
+    });
+    expect(cabecalhosDoArquivo("audio/ogg,image/png")).toEqual({
+      "Content-Type": "application/octet-stream", "Content-Disposition": "attachment",
+    });
   });
 });
 

@@ -17,7 +17,10 @@ import type { HandlerCtx } from "@/lib/api/handlers/types";
 import { ApiError } from "@/lib/api/types";
 import { fail, ok } from "@/lib/api/wrappers";
 import { roleAtLeast } from "@/lib/auth/types";
+import { comResultadoIncerto } from "@/lib/channels/falha-de-envio";
+import { identidadeDoEnvioComChave } from "@/lib/messaging/identidade-do-envio";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { podeAbrirConversa } from "@/lib/inbox/conversa-ao-alcance";
 import { assumirConversaAposEnvio } from "@/lib/inbox/assumir-conversa-apos-envio";
 import { JANELA_SEGUNDOS, TETO_DE_ESCRITA, TETO_POR_ORGANIZACAO } from "@/lib/mcp/rate-limit";
 import { openSharedContactConversation } from "@/lib/messaging/open-shared-contact-conversation";
@@ -97,16 +100,23 @@ async function conversaDoTelefone(p: {
   telefone: string;
   /** O canal que quem chamou escolheu (#5028); ausente = a escolha de sempre. */
   canalEscolhido?: string;
+  /** Só na sessão: a conversa existente está ao alcance de quem envia? */
+  podeAbrir?: (conversationId: string) => Promise<boolean>;
   requestId: string;
   t: (texto: string) => string;
 }): Promise<string> {
   try {
-    const aberta = await openSharedContactConversation(createAdminClient(), p.organizationId, {
-      phone_number: p.telefone.trim(),
-      // Ausente continua ausente: o helper distingue "escolhida pelo chamador"
-      // de "escolha de sempre" por `Boolean(input.channel_session_id)`.
-      ...(p.canalEscolhido ? { channel_session_id: p.canalEscolhido } : {}),
-    });
+    const aberta = await openSharedContactConversation(
+      createAdminClient(),
+      p.organizationId,
+      {
+        phone_number: p.telefone.trim(),
+        // Ausente continua ausente: o helper distingue "escolhida pelo chamador"
+        // de "escolha de sempre" por `Boolean(input.channel_session_id)`.
+        ...(p.canalEscolhido ? { channel_session_id: p.canalEscolhido } : {}),
+      },
+      ...(p.podeAbrir ? [p.podeAbrir] : []),
+    );
     return aberta.conversation_id;
   } catch (err) {
     // As recusas são as MESMAS da rota irmã `open-with-contact`, com os mesmos
@@ -131,6 +141,15 @@ async function conversaDoTelefone(p: {
         ),
       );
     }
+    if (motivo === "sem_canal_de_telefone") {
+      throw new ApiError(
+        p.canalEscolhido ? 422 : 409,
+        p.canalEscolhido ? "validation_error" : "state_conflict",
+        p.canalEscolhido ? { campo: "channel_session_id" } : undefined,
+        p.requestId,
+        p.t(FRASES_DE_FALHA.sem_canal_de_telefone!),
+      );
+    }
     if (motivo === ApiErrorCodes.numero_sem_whatsapp) {
       throw new ApiError(
         422,
@@ -138,6 +157,15 @@ async function conversaDoTelefone(p: {
         undefined,
         p.requestId,
         p.t(FRASES_DE_FALHA.numero_sem_whatsapp!),
+      );
+    }
+    if (motivo === "conversation_out_of_reach") {
+      throw new ApiError(
+        409,
+        "state_conflict",
+        undefined,
+        p.requestId,
+        p.t("Este contato já tem uma conversa em atendimento na equipe. Peça a um gerente para passá-la a você."),
       );
     }
     if (motivo === "invalid_phone") {
@@ -434,6 +462,12 @@ export async function POST(req: NextRequest): Promise<Response> {
         organizationId,
         telefone: entrada.phone_number ?? "",
         canalEscolhido: entrada.channel_session_id,
+        ...(authz.via === "session"
+          ? {
+              podeAbrir: (id: string) =>
+                podeAbrirConversa(supabase, createAdminClient(), { organizationId, actor }, id, requestId),
+            }
+          : {}),
         requestId,
         t,
       }));
@@ -473,6 +507,14 @@ export async function POST(req: NextRequest): Promise<Response> {
         // Só chega aqui com o escopo e o membership já validados acima; o
         // handler recusa se `on_behalf_of_user_id` vier sem este ctx (#1613).
         ...(onBehalf ? { onBehalfOf: onBehalf } : {}),
+        // A retentativa com a mesma chave encontra a linha da primeira, mesmo
+        // que a primeira tenha caído no meio: nunca um segundo envio.
+        ...(await identidadeDoEnvioComChave(createAdminClient(), {
+          organizationId,
+          endpoint: ENDPOINT,
+          chave,
+          corpo: entrada,
+        })),
         ...(ehInstitucional ? { dispatchMode: MODO_DE_ENVIO_INSTITUCIONAL } : {}),
       },
       input,
@@ -509,7 +551,6 @@ export async function POST(req: NextRequest): Promise<Response> {
       chave === null
         ? { tipo: "executou", resposta: await enviar(), status: 201 }
         : await comIdempotencia({
-            db: supabase,
             organizationId,
             endpoint: ENDPOINT,
             chave,
@@ -556,7 +597,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     // 201, e não `desfecho.status`: o efeito desta rota termina sempre em 201
     // (a mensagem aceita) e é esse número que o recibo guarda — o replay
     // responde 201 também, que é a MESMA resposta da primeira chamada.
-    return ok(desfecho.resposta, { status: 201, requestId });
+    return ok(comResultadoIncerto(desfecho.resposta), { status: 201, requestId });
   } catch (err) {
     if (err instanceof ApiError) {
       const retryAfter = (err.details as { retry_after_seconds?: number } | undefined)

@@ -20,6 +20,28 @@ describe("sendMessageSchema", () => {
     if (r.success) expect(r.data.type).toBe("text"); // default
   });
 
+  it.each([
+    "image/jpeg", "IMAGE/PNG", "image/svg+xml", "application/pdf", "application/pdf;charset=binary",
+    "audio/ogg;codecs=opus", "audio/ogg; codecs=opus", "video/mp4", "application/octet-stream", "", undefined,
+  ])("aceita media_mime %j e entrega como veio", (media_mime) => {
+    const r = sendMessageSchema.safeParse({
+      conversation_id: "11111111-1111-4111-8111-111111111111", body: "olá", media_mime,
+    });
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.media_mime).toBe(media_mime);
+  });
+
+  it.each(["audio/ogg,image/png", "audio/ogg;codecs=opus,image/png", "image/png image/jpeg", "image/png\n", "jpg"])(
+    "recusa media_mime fora da forma tipo/subtipo: %j",
+    (media_mime) => {
+      const r = sendMessageSchema.safeParse({
+        conversation_id: "11111111-1111-4111-8111-111111111111", body: "olá", media_mime,
+      });
+      expect(r.success).toBe(false);
+      if (!r.success) expect(r.error.issues[0]!.path).toEqual(["media_mime"]);
+    },
+  );
+
   it("rejeita payload sem body e sem media_url", () => {
     const r = sendMessageSchema.safeParse({
       conversation_id: "11111111-1111-4111-8111-111111111111",

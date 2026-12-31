@@ -25,6 +25,8 @@ import {
 
 /** Pedidos de descadastro que PRECISAM ser respeitados (bloqueiam o contato). */
 const PEDE_PARA_SAIR = [
+  "não quero que me mande mensagem",
+  "não quero que vocês me escrevam mais",
   "STOP",
   "stop",
   "PARAR",
@@ -34,6 +36,23 @@ const PEDE_PARA_SAIR = [
   "unsubscribe",
   "descadastrar",
   "pode parar de mandar mensagem",
+  // #6807 — forma positiva da frase que a issue trouxe como negativa: a
+  // guarda de negação/sujeito não pode afrouxar este pedido.
+  "Para de mandar mensagem",
+  // #6807 — "não" SEM sujeito de 3ª pessoa antes de "para de" é o pedido: no
+  // WhatsApp quase ninguém põe a vírgula depois do "não". Uma guarda que olhava
+  // só a palavra "não" deixava todas estas sem bloquear e sem escalar.
+  "Não para de me mandar mensagem por favor",
+  "nao para de mandar msg",
+  "nao para de mandar isso",
+  "nao para de me enviar mensagem, ja pedi",
+  "Você não para de me mandar mensagem",
+  "Por que você não para de me mandar mensagem?",
+  "vc nao para de mandar mensagem, que saco",
+  "Por favor, não para de mandar mensagem",
+  "voces nao para de mandar msg",
+  "o senhor nao para de me mandar mensagem",
+  "para de me mandar, não quero",
   "para de me mandar isso",
   "pare de me enviar essas mensagens",
   "quero parar de receber",
@@ -148,6 +167,13 @@ const NAO_PEDE_PARA_SAIR = [
   // comum dos dois, porque é como se reclama direto (issue #435).
   "nao me mande mais boletos",
   "nao me mande mais faturas por email",
+  "nao quero que me escreva um robo",
+  "nao quero que me mande o pedido",
+  // Quem compra atendimento conta o problema com as mesmas palavras do pedido de parada.
+  "quero automatizar para que os clientes não me mandem mensagem",
+  "quero um robô para que eles não me escrevam",
+  "preciso de algo pra que não me escrevam",
+  "quero que o robô só responda, não quero que mande mensagem",
   "nao me mandem mais cobrancas duplicadas",
   "nao me envie mais os produtos errados",
   // clínica — o caso que motivou este arquivo
@@ -316,6 +342,14 @@ const ESPANHOL_PEDE_PARA_SAIR = [
   "no me escriban mas",
   "no me llamen mas",
   "no quiero que me contacten",
+  // Medido em 28/12/2026: a pessoa escreveu exatamente isto e a regra não viu.
+  "No quiero que escribas",
+  "no quiero que me escribas más",
+  "no quiero que me escriban, gracias",
+  "por favor no me escriban",
+  "No me escribas.",
+  "no quiero que me manden mensajes",
+  "quiero que no me escriban más",
   "borrame de tus contactos",
   "eliminame de la base de datos",
   // `salir` é o `sair` em espanhol, e `sair` já estava na lista em português.
@@ -361,6 +395,21 @@ const ESPANHOL_NAO_PEDE = [
   "no me manden mas facturas por correo",
   "no me manden mas paquetes a esa direccion",
   "no me mande mas boletas, ya pague",
+  // CONTROLE do fim de frase: com qualquer coisa depois, o pedido é outro.
+  "no quiero que me escriba un robot",
+  "no quiero que escriban a mis clientes por la noche",
+  "no me escriban al trabajo, escriban a este",
+  "no quiero que me mandes el pedido",
+  "no quiero que me manden",
+  "necesito un sistema para que no me escriban de noche",
+  "como hago para que no me escriban?",
+  // Quem compra atendimento conta o problema com as mesmas palavras do pedido de parada.
+  "necesito un bot para que los clientes no me escriban",
+  "quiero que el bot responda, no quiero que envíe mensajes",
+  // Resposta a "quantos clientes escrevem por dia?": fala do movimento, não pede nada.
+  "No me escribe nadie",
+  "Nadie no me escribes",
+  "No me escriben público",
   // OBJEÇÃO COMERCIAL — o buraco que faltava neste corpus, e por onde um
   // falso positivo entrou. `ESPANHOL_NAO_PEDE` tinha controle de clínica, de
   // e-commerce e de troca de canal, mas nenhum da recusa de VENDA: a frase
@@ -478,6 +527,113 @@ const SUSCRIPCION_ESCALA_SEM_BLOQUEAR = [
   "puedo cancelar la suscripcion y volver despues?",
   "necesito cancelar mi suscripcion, como hago?",
 ];
+
+/**
+ * ─── Negação e relato antes de “parar de” SEGUEM bloqueando (#6807) ─────────
+ *
+ * "Esse cliente não para de mandar mensagem" é relato de quem atende, e bloqueia
+ * quem o escreveu: é o falso positivo do item 1 da #6807, e ele segue aberto.
+ */
+const RELATO_SOBRE_QUEM_E_ATENDIDO_SEGUE_BLOQUEANDO = [
+  // doc 552: não afrouxa a saída em nenhum caminho que hoje bloqueia
+  "Esse cliente não para de mandar mensagem",
+  "esse cliente nao para de entrar em contato",
+  "o paciente nao para de mandar mensagem",
+  "esse lead nao para de ligar",
+];
+
+/**
+ * A MESMA forma é, muitas vezes, queixa contra a própria empresa ("essa loja não
+ * para de me mandar mensagem"), e a forma não separa uma da outra. Ir para o
+ * ambíguo não basta: ele só tem efeito no turno do agente, e sem agente
+ * (pausado, modo externo, resposta de campanha) quem pediu para sair continuaria
+ * recebendo. As frases também rodam pela ingestão, sem agente, em
+ * `tests/unit/pos-entrada-efeitos-do-canal.test.ts`.
+ */
+const QUEIXA_CONTRA_QUEM_ESCREVE_SEGUE_BLOQUEANDO = [
+  "Ele não para de me ligar",
+  "essa loja nao para de me mandar mensagem",
+  "essa empresa nao para de me mandar mensagem, que saco",
+  "sua empresa nao para de me mandar mensagem",
+  "seu robo nao para de mandar msg",
+  "esse bot nao para de me mandar mensagem",
+  "essa ia nao para de me mandar mensagem",
+  "a lia nao para de me mandar mensagem",
+  "a atendente nao para de me ligar",
+  "o vendedor nao para de me ligar",
+  "esse numero nao para de me mandar mensagem",
+  "esse zap nao para de mandar msg",
+  "ela nao para de me mandar msg",
+  "a lia nao para de mandar mensagem",
+  "o vendedor de vcs nao para de ligar",
+  "esse cliente nao para de mandar mensagem pra mim",
+  // pronome solto e família: o cliente diz "ele" do robô; "minha sogra" é ambígua
+  "ele nao para de mandar mensagem",
+  "minha sogra nao para de mandar mensagem",
+  // a mensagem fala do destinatário: é quem recebe se queixando
+  "o cliente nao para de mandar mensagem pra gente",
+  "esse cliente nao para de ligar aqui",
+  "esse cliente nao para de mandar mensagem no meu zap",
+  "o paciente nao para de mandar mensagem pra nós",
+  "esse cliente nao para de mandar mensagem, resolve comigo",
+  "esse lead nao para de ligar, fala conosco",
+  "o cliente nao para de mandar mensagem a gente ja pediu",
+];
+
+/**
+ * ─── Relato de pedido de terceiro SEGUE bloqueando (#6807) ──────────────────
+ *
+ * "O cliente pediu para parar de ligar" é relato; "Meu marido pediu pra parar
+ * de mandar mensagem" é o titular do número pedindo por outra pessoa. A forma
+ * não separa os dois, e a ingestão só bloqueia pelo inequívoco: tirar o relato
+ * do bloqueio seria afrouxar a saída num caminho que hoje bloqueia. Fica como
+ * está até uma decisão de política de opt-out dizer o contrário.
+ */
+const RELATO_DE_TERCEIRO_SEGUE_BLOQUEANDO = [
+  "O cliente pediu para parar de ligar",
+  "Meu marido pediu pra parar de mandar mensagem",
+  "minha mãe pediu para parar de mandar mensagem pra ela",
+  "o dono do numero pediu para parar de mandar mensagem",
+  "a dona do numero pediu pra parar de mandar mensagem",
+  "Pede pra parar de me mandar mensagem",
+  "eu não, mas meu pai quer sair da lista",
+];
+
+describe("negação e relato de terceiro antes de “parar de” seguem bloqueando (#6807)", () => {
+  for (const texto of [
+    ...RELATO_SOBRE_QUEM_E_ATENDIDO_SEGUE_BLOQUEANDO,
+    ...QUEIXA_CONTRA_QUEM_ESCREVE_SEGUE_BLOQUEANDO,
+    ...RELATO_DE_TERCEIRO_SEGUE_BLOQUEANDO,
+  ]) {
+    it(`segue bloqueando: ${texto}`, () => {
+      expect(ehPedidoDeOptOut(texto)).toBe(true);
+    });
+  }
+
+  // Corrida de espaços depois do pedido: o determinante opcional e o espaço
+  // disputavam a mesma corrida, e 50 mil espaços levavam ~1,5 s (texto de fora).
+  it.each([
+    "para de mandar",
+    "nao quero receber mais",
+    "no quiero recibir",
+    "deja de enviarme",
+    "nao me manda mais",
+    "no me mande mas",
+  ])("corrida longa de espaços depois de “%s” termina rápido e bloqueia", (pedido) => {
+    const texto = `${pedido}${" ".repeat(50_000)}x`;
+    const inicio = performance.now();
+    expect(ehPedidoDeOptOut(texto)).toBe(true);
+    expect(performance.now() - inicio).toBeLessThan(500);
+  });
+
+  it("limites declarados, iguais à main", () => {
+    // lacuna antiga: sem "parar de" nem "me", não há pedido inequívoco nem sinal
+    expect(ehOptOutProvavel("ele não quer mais receber")).toBe(false);
+    // falso positivo antigo, do lado conservador: "parar de receber" bloqueia
+    expect(ehPedidoDeOptOut("não quero parar de receber, mas tira minha esposa")).toBe(true);
+    expect(ehPedidoDeOptOut("nao pare de me mandar promoções")).toBe(true);
+  });
+});
 
 describe("cancelar o PLANO escala sem bloquear — a palavra de duas caras (#2886)", () => {
   for (const texto of [...ASSINATURA_ESCALA_SEM_BLOQUEAR, ...SUSCRIPCION_ESCALA_SEM_BLOQUEAR]) {
@@ -607,6 +763,56 @@ describe("espanhol — o ambíguo, que não existia", () => {
   it("o ambíguo em espanhol também NÃO autoriza bloqueio por si só", () => {
     expect(ehOptOutProvavel("déjame en paz")).toBe(true);
     expect(ehPedidoDeOptOut("déjame en paz")).toBe(false);
+  });
+});
+
+/**
+ * "não me escreva" sem o "mais" só bloqueia quando ABRE a mensagem (#7286).
+ *
+ * Com algo antes (hora, lugar, condição, ou alguém contando o que outro
+ * disse), o pedido pode ser só por agora. Antes do ajuste, as frases de
+ * baixo gravavam `is_blocked`, e o contato ficava calado até alguém da
+ * equipe desbloquear. Agora o agente para e chama uma pessoa.
+ */
+describe("o pedido para não escrever no meio da frase escala, e não bloqueia (#7286)", () => {
+  it.each([
+    "hoje não me escreva",
+    "agora não me escreva",
+    "estou dirigindo, agora não me escreva",
+    "estou no trabalho, não me escreva",
+    "antes das 9h não me escreva",
+    "se não tiver estoque, não me escreva",
+    "esta semana não me mandem mensagem",
+    "quero que o robô só responda, não quero que escreva",
+    "hasta el lunes no me escriban",
+    "estoy manejando, no me escribas",
+    "si no tienen stock no me escriban",
+    "de noche no me escriban",
+    "en el trabajo no me escriban",
+    "o cliente respondeu no me escriban",
+  ])("escala sem bloquear: %s", (texto) => {
+    expect(ehPedidoDeOptOut(texto)).toBe(false);
+    expect(ehOptOutProvavel(texto)).toBe(true);
+  });
+
+  it.each([
+    "no me escriban, gracias",
+    "não me escreva, obrigado",
+    "não me escreva por favor",
+    "Oi, não me escreva",
+    "¡No me escriban!",
+    // Abertura neutra, inclusive repetida, não muda o pedido: segue bloqueando.
+    "Bom dia, não me escreva mais",
+    "Boa noite. Não me escrevam",
+    "Número errado, não me escreva mais",
+    "Não tenho interesse, não me escrevam",
+    "Oi, por favor, não me escreva",
+    "Buenos días, no me escriban",
+    "Número equivocado, no me escriban",
+    // Não abre a mensagem, mas tem o "más": já bloqueava na `main` por outra regra.
+    "quiero que no me escriban más",
+  ])("abre a mensagem (só abertura neutra antes) ou tem o «mais», e bloqueia: %s", (texto) => {
+    expect(ehPedidoDeOptOut(texto)).toBe(true);
   });
 });
 

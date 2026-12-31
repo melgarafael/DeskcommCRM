@@ -63,7 +63,8 @@ export function tipoSugerido(valor: unknown): TipoCadastravel {
   if (typeof valor !== "string") return "text";
   const v = valor.trim();
   if (v === "true" || v === "false") return "boolean";
-  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) return "email";
+  // No domínio, o ponto lido é o primeiro depois do caractere inicial.
+  if (/^[^\s@]+@[^\s@][^\s@.]*\.[^\s@]+$/.test(v)) return "email";
   if (/^https?:\/\/\S+$/i.test(v)) return "url";
   if (/^\d{4}-\d{2}-\d{2}(?:[T\s].*)?$/.test(v)) return "date";
   const digitos = v.replace(/\D/g, "");

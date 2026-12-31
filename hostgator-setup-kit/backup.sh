@@ -79,9 +79,18 @@ if [ "${1:-}" = "--podar" ]; then
   exit 0
 fi
 
-# Timestamp vem do host (não do script) pra manter determinismo do kit.
-# Depois da trava de propósito: dois processos não podem nascer com o mesmo nome.
-ts="$(date +%Y%m%d-%H%M%S)"
+# The lock serializes writers, but the host clock can repeat a second. Keep
+# all files from a previous attempt together, including surviving companions
+# whose database dump has already been removed by retention.
+base_ts="$(date +%Y%m%d-%H%M%S)"
+ts="$base_ts"
+sequencia=0
+while [ -e "$BACKUP_DIR/db-$ts.sql.gz" ] || [ -e "$BACKUP_DIR/waha-$ts.tgz" ] ||
+      [ -e "$BACKUP_DIR/storage-$ts.tgz" ] || [ -e "$BACKUP_DIR/.db-$ts.sql.gz.parcial" ] ||
+      [ -e "$BACKUP_DIR/.waha-$ts.tgz.parcial" ] || [ -e "$BACKUP_DIR/.storage-$ts.tgz.parcial" ]; do
+  sequencia=$((sequencia + 1))
+  ts="$base_ts-$sequencia"
+done
 
 step "Dump do banco → $BACKUP_DIR/db-$ts.sql.gz"
 # Pela conexão de SCHEMA (url_do_schema), não pela do app: `pg_dump` só despeja
@@ -120,12 +129,17 @@ parcial="$BACKUP_DIR/.waha-$ts.tgz.parcial"
 if ! docker run --rm -v "${vol}:/data:ro" alpine:3.20 tar czf - -C /data . 2>/dev/null > "$parcial"; then
   rm -f "$parcial"
   c_ylw "⚠ não consegui ler o volume das sessões ('$vol'): o backup do banco está feito, mas o pareamento do WhatsApp NÃO entrou nele."
-elif ! tar_tem_sessao "$parcial"; then
-  rm -f "$parcial"
-  c_ylw "⚠ o snapshot das sessões saiu VAZIO — a montagem /app/.sessions do contêiner waha resolveu para '$vol' e não tem sessão gravada. Este backup NÃO salva o pareamento do WhatsApp (o restore vai pedir o QR code de novo). Confira a montagem antes de considerar o backup completo."
-else
+elif tar_tem_sessao "$parcial"; then
   mv "$parcial" "$BACKUP_DIR/waha-$ts.tgz"
   c_grn "✓ sessões WhatsApp salvas ($(du -h "$BACKUP_DIR/waha-$ts.tgz" | awk '{print $1}'))"
+else
+  rc_sessoes=$?
+  rm -f "$parcial"
+  if [ "$rc_sessoes" -eq 2 ]; then
+    c_ylw "⚠ o snapshot das sessões saiu corrompido ou incompleto — o backup do banco está feito, mas o pareamento do WhatsApp NÃO entrou nele."
+  else
+    c_ylw "⚠ o snapshot das sessões saiu VAZIO — a montagem /app/.sessions do contêiner waha resolveu para '$vol' e não tem sessão gravada. Este backup NÃO salva o pareamento do WhatsApp (o restore vai pedir o QR code de novo). Confira a montagem antes de considerar o backup completo."
+  fi
 fi
 
 # Single-server: os ANEXOS (fotos, documentos) moram no disco desta VPS, no
@@ -143,6 +157,10 @@ if [ "${SINGLE_SERVER:-0}" = "1" ]; then
        tar czf - -C /data . > "$parcial_st"; then
     rm -f "$parcial_st"
     die "Não consegui salvar os arquivos anexados: este backup NÃO está completo."
+  fi
+  if ! listar_snapshot "$parcial_st" >/dev/null; then
+    rm -f "$parcial_st"
+    die "O snapshot dos arquivos anexados saiu corrompido ou incompleto: este backup NÃO está completo."
   fi
   mv "$parcial_st" "$BACKUP_DIR/storage-$ts.tgz"
   c_grn "✓ anexos: $(du -h "$BACKUP_DIR/storage-$ts.tgz" | awk '{print $1}')"

@@ -95,6 +95,19 @@ function buildFakeSupabase() {
           filters.push((row) => row[column] === value);
           return builder;
         },
+        not(column: keyof LgpdRow, operator: string, value: string) {
+          if (operator !== "in") {
+            throw new Error(`Operador .not() não suportado no dublê: ${operator}`);
+          }
+          const valores = value
+            .replace(/^\(/, "")
+            .replace(/\)$/, "")
+            .split(",")
+            .map((item) => item.trim().replace(/^"|"$/g, ""))
+            .filter(Boolean);
+          filters.push((row) => !valores.includes(String(row[column])));
+          return builder;
+        },
         lt(column: keyof LgpdRow, value: string) {
           const target = Date.parse(value);
           filters.push((row) => {

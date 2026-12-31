@@ -22,6 +22,7 @@ let linhasAfetadas: { id: string }[] = [];
 const updatesContacts: { patch: Record<string, unknown>; filtros: Record<string, unknown> }[] = [];
 const upsertsFila: Record<string, unknown>[] = [];
 const uploads: string[] = [];
+let urlDaFoto = "https://cdn.exemplo.invalid/foto.jpg";
 
 vi.mock("@/lib/env", () => ({
   env: { INTERNAL_CRON_SECRET: "segredo-de-teste", INTERNAL_SECRET: "segredo-de-teste" },
@@ -32,9 +33,21 @@ vi.mock("@/lib/channels", () => ({
   CHANNEL_SESSION_REF_COLUMNS: "provider, waha_session_name",
   resolveSessionRef: (session: { waha_session_name: string }) => session.waha_session_name,
   getAdapter: () => ({
-    fetchProfilePictureUrl: async () => "https://cdn.exemplo.invalid/foto.jpg",
+    fetchProfilePictureUrl: async () => urlDaFoto,
   }),
 }));
+
+/**
+ * O download é o real (`baixarMidiaExterna`); só a rede é dublada: o DNS do host
+ * de fixture e a conexão, que cai no `fetch` do arquivo.
+ */
+vi.mock("@/lib/prospecting/site-fetch", () => ({
+  fetchDeSiteComDnsFixado: (url: string, init?: RequestInit) => fetch(url, init),
+}));
+vi.mock("node:dns/promises", () => {
+  const lookup = async () => [{ address: "93.184.216.34", family: 4 }];
+  return { lookup, default: { lookup } };
+});
 
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
@@ -119,6 +132,7 @@ beforeEach(() => {
   updatesContacts.length = 0;
   upsertsFila.length = 0;
   uploads.length = 0;
+  urlDaFoto = "https://cdn.exemplo.invalid/foto.jpg";
   linhasAfetadas = [{ id: CONTATO }];
   vi.stubGlobal(
     "fetch",
@@ -165,5 +179,37 @@ describe("cron de fotos de perfil vs. anonimização", () => {
       object_path: CAMINHO,
       status: "pending",
     });
+  });
+});
+
+describe("cron de fotos de perfil — de onde o arquivo pode vir", () => {
+  it("endereço de rede interna não é baixado: carimba sem foto e segue", async () => {
+    urlDaFoto = "https://127.0.0.1/foto.jpg";
+
+    expect((await chamar()).status).toBe(200);
+
+    expect(fetch).not.toHaveBeenCalled();
+    expect(uploads).toHaveLength(0);
+    expect(updatesContacts.some((u) => u.patch.avatar_storage_path === undefined)).toBe(true);
+  });
+
+  it("a leitura para no teto, com ou sem tamanho declarado", async () => {
+    let lidos = 0;
+    vi.mocked(fetch).mockResolvedValue(
+      new Response(
+        new ReadableStream<Uint8Array>({
+          pull(c) {
+            lidos += 1;
+            if (lidos > 20) c.close();
+            else c.enqueue(new Uint8Array(1024 * 1024));
+          },
+        }),
+      ),
+    );
+
+    expect((await chamar()).status).toBe(200);
+
+    expect(uploads).toHaveLength(0);
+    expect(lidos).toBeLessThan(6);
   });
 });

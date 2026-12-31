@@ -138,6 +138,15 @@ export function parseCsvComLinhas(raw: string): { cells: string[]; rowNumber: nu
   return parseCsvComEstado(raw).linhas;
 }
 
+/** Check before batching, which would silently close the quote around the missing rows. */
+export function lerCsvDeImportacao(raw: string) {
+  const csv = parseCsvComEstado(raw);
+  if (csv.aspasAbertas) {
+    return { erro: "O CSV terminou com aspas abertas. Feche as aspas do campo e tente novamente." };
+  }
+  return { linhas: csv.linhas };
+}
+
 /** A catalog feed needs to know if the last field swallowed subsequent records. */
 export function parseCsvComEstado(raw: string) {
   const text = raw.replace(/^\uFEFF/, "");

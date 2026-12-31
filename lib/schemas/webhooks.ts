@@ -215,6 +215,14 @@ export const ENTIDADE_ESPERADA_POR_GATILHO = {
   "order.payment_refused": "contact",
   "order.tracking_updated": "contact",
   "cart.abandoned": "contact",
+  // A cobrança enviada pela conversa (ADR-0009). O servidor é o único emissor
+  // (tipos reservados em `emit_event`), e a cobrança é relida na hora de agir.
+  "pagamento.pago": "contact",
+  "pagamento.a_conferir": "contact",
+  "pagamento.link_enviado": "contact",
+  "pagamento.cancelado": "contact",
+  "pagamento.expirado": "contact",
+  "pagamento.estornado": "contact",
 } as const;
 
 export type GatilhoDeAutomacao = keyof typeof ENTIDADE_ESPERADA_POR_GATILHO;
@@ -255,6 +263,12 @@ export const CAMPOS_DO_PAYLOAD_DO_CASO = ["case_id", "contact_id", "conversation
 export const PAYLOAD_EXIGIDO_POR_GATILHO: Partial<Record<GatilhoDeAutomacao, readonly string[]>> = {
   "ai.case_opened": CAMPOS_DO_PAYLOAD_DO_CASO,
   "ai.case_closed": CAMPOS_DO_PAYLOAD_DO_CASO,
+  "pagamento.pago": ["recebimento_id"],
+  "pagamento.a_conferir": ["recebimento_id"],
+  "pagamento.link_enviado": ["recebimento_id"],
+  "pagamento.cancelado": ["recebimento_id"],
+  "pagamento.expirado": ["recebimento_id"],
+  "pagamento.estornado": ["recebimento_id"],
 };
 
 /** O primeiro campo exigido que o payload não trouxe (ou vazio), ou `null`. */
@@ -1065,6 +1079,8 @@ export const createWebhookSourceSchema = z.object({
       name: z.array(z.string()).optional(),
       phone: z.array(z.string()).optional(),
       email: z.array(z.string()).optional(),
+      /** Campo(s) do formulário que trazem a resposta de consentimento (#6607). */
+      consent: z.array(z.string()).optional(),
     })
     .optional(),
   form_fields: webhookFormFieldsSchema.optional(),

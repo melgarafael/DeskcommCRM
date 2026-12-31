@@ -27,7 +27,7 @@ const banco = vi.hoisted(() => ({
   /** O que `usePermission("ai.memory.publish")` devolveria para esse usuário. */
   podePublicar: true,
 }));
-const { definir } = vi.hoisted(() => ({ definir: vi.fn() }));
+const { definir, definirAprovacao } = vi.hoisted(() => ({ definir: vi.fn(), definirAprovacao: vi.fn() }));
 
 vi.mock("next/navigation", () => ({
   redirect: vi.fn(),
@@ -40,6 +40,9 @@ vi.mock("@/lib/api/client", () => ({
 }));
 vi.mock("@/app/actions/settings/definirLimiteDoPesoDaMemoria", () => ({
   definirLimiteDoPesoDaMemoria: definir,
+}));
+vi.mock("@/app/actions/settings/definirAprovacaoDasAnotacoes", () => ({
+  definirAprovacaoDasAnotacoes: definirAprovacao,
 }));
 vi.mock("@/hooks/auth/AuthProvider", async (orig) => ({
   ...((await orig()) as Record<string, unknown>),
@@ -160,5 +163,48 @@ describe("quem edita o limite é quem a action aceita", () => {
     banco.support = { status: "active", access_mode: "read_only", organization_id: ORG };
     await abrir();
     expect(screen.queryByRole("spinbutton")).toBeNull();
+  });
+});
+
+describe("a opção de aprovar as anotações do agente", () => {
+  const NOME = "Aprovar as anotações do agente antes de valerem";
+  const quadro = () => screen.getByTestId("memoria-aprovacao");
+
+  it("sem escolha salva, o administrador vê ligada; desligar vale na tela e a frase diz o efeito", async () => {
+    definirAprovacao.mockResolvedValue({ ok: true, ligada: false, mudou: true });
+    await abrir();
+    const chave = screen.getByRole("switch", { name: NOME });
+    expect(chave.getAttribute("aria-checked")).toBe("true");
+    expect(quadro().textContent).toContain("ela vale na hora, para todos os agentes, sem ninguém conferir");
+    expect(quadro().textContent).toContain("A que está pendente continua pendente até alguém decidir");
+    fireEvent.click(chave);
+    await waitFor(() => expect(chave.getAttribute("aria-checked")).toBe("false"));
+    expect(definirAprovacao).toHaveBeenCalledWith(false);
+  });
+
+  it("recusa do servidor deixa a chave onde estava", async () => {
+    definirAprovacao.mockResolvedValue({ ok: false, erro: "falha" });
+    await abrir();
+    fireEvent.click(screen.getByRole("switch", { name: NOME }));
+    await waitFor(() => expect(definirAprovacao).toHaveBeenCalled());
+    expect(screen.getByRole("switch", { name: NOME }).getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("gerente vê o estado salvo, sem o interruptor", async () => {
+    banco.role = "manager";
+    banco.settings = { memoria_da_ia: { aprovar_anotacoes_do_agente: false } };
+    await abrir();
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(quadro().textContent).toContain("Desligada");
+    cleanup();
+    banco.settings = {};
+    await abrir();
+    expect(quadro().textContent).toMatch(/valeremLigada/);
+  });
+
+  it("administrador em acompanhamento somente leitura não recebe o interruptor", async () => {
+    banco.support = { status: "active", access_mode: "support_readonly", organization_id: ORG };
+    await abrir();
+    expect(screen.queryByRole("switch")).toBeNull();
   });
 });

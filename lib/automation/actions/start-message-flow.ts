@@ -1,3 +1,4 @@
+import { lerCobranca } from "@/lib/pagamentos/cobranca";
 import { serviceForAutomation } from "@/lib/atendimento/origem-automacao";
 /**
  * Ação `start_message_flow` — arma um fluxo publicado para o contato do
@@ -156,6 +157,13 @@ export async function executeStartMessageFlow(
     return armarRoteiroDeAtendimento(ctx, pointerId, contactId);
   }
 
+  // Só a cobrança ENVIADA amarra o fluxo a ela: o que nasce do pagamento (um
+  // agradecimento) não pode parar porque a cobrança foi paga.
+  const recebimentoId = ctx.event.event_type === "pagamento.link_enviado" ? ctx.event.payload?.recebimento_id : null;
+  const cobranca = typeof recebimentoId === "string" ? await lerCobranca(ctx.admin, ctx.organizationId, recebimentoId) : null;
+  // Pix da empresa e modo manual: ninguém avisa que pagou, como em `gatilho-pagamento.ts`.
+  if (cobranca && cobranca.gateway_id === null) return { type: TYPE, status: "skipped", detail: { reason: "cobranca_sem_conferencia" } };
+
   const inscrever = () =>
     enrollFollowupFlow(ctx.admin, {
       resolveServiceBoundary: () => serviceForAutomation(ctx, contactId),
@@ -164,6 +172,7 @@ export async function executeStartMessageFlow(
       contactId,
       actorUserId: null,
       requestId: `rule:${ctx.ruleId}`,
+      ...(cobranca ? { recebimentoId: cobranca.id } : {}),
     });
 
   let result = await inscrever();
@@ -206,6 +215,10 @@ export async function executeStartMessageFlow(
     }
     if (result.code === "flow_not_active") {
       return { type: TYPE, status: "skipped", detail: { reason: "flow_not_active" } };
+    }
+    // O contato bloqueou depois do evento: o mesmo recibo da checagem de cima.
+    if (result.code === "contact_blocked") {
+      return { type: TYPE, status: "skipped", detail: { reason: "contact_blocked" } };
     }
     return { type: TYPE, status: "failed", error: result.message, detail: { code: result.code } };
   }

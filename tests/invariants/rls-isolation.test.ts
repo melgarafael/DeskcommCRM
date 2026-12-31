@@ -320,16 +320,6 @@ beforeAll(() => {
             values (v_org, 'jailbreak', true);
         end if;
 
-        if not exists (select 1 from public.org_memory_versions where organization_id = v_org) then
-          insert into public.org_memory_versions (organization_id, version_number, content)
-            values (v_org, 1, 'RLS invariant memory doc');
-        end if;
-
-        if not exists (select 1 from public.org_memory_entries where organization_id = v_org) then
-          insert into public.org_memory_entries (organization_id, title, body, source)
-            values (v_org, 'RLS invariant entry', 'RLS invariant body', 'manual');
-        end if;
-
         if not exists (select 1 from public.skill_activations where organization_id = v_org) then
           insert into public.skill_activations (organization_id, skill_name, trigger)
             values (v_org, 's', 'hard');
@@ -709,6 +699,17 @@ beforeAll(() => {
                   encode(sha256(convert_to('rls-invariant-' || v_org::text, 'UTF8')), 'hex'), 15000, 'pendente');
         end if;
 
+        -- migration 9779 (#4093/#4241, Entrega 1 de pagamentos na conversa) -- a
+        -- conta de recebimento da organização. A leitura é org-scoped sem gate de
+        -- papel (a tela de conexão mostra a própria conta para quem atende), e a
+        -- escrita é só do servidor. Vazar a linha entrega ao vizinho o provedor, o
+        -- modo, os quatro últimos da chave e a identidade da conta lida no gateway.
+        if not exists (select 1 from public.organization_payment_gateways where organization_id = v_org) then
+          insert into public.organization_payment_gateways
+            (organization_id, provider, mode, api_key_encrypted, api_key_iv, api_key_tag, api_key_last4)
+          values (v_org, 'asaas', 'teste', decode('01', 'hex'), decode('02', 'hex'), decode('03', 'hex'), '4242');
+        end if;
+
         -- 9419 (#3764, fatia 1) — a identidade de rede social do contato.
         -- Vazar a linha entrega ao vizinho o perfil de uma pessoa que não é
         -- cliente dele. O identificador é distinto por organização porque o
@@ -784,8 +785,6 @@ export const TABLES = [
   "messages",
   "contacts",
   "crm_leads",
-  "org_memory_versions",
-  "org_memory_entries",
   "skill_activations",
   "ai_routers",
   "ai_router_decisions",
@@ -920,7 +919,8 @@ export const TABLES = [
   // migrations 0374/0375 — a campanha guarda o que foi DITO à pessoa
   // (`rendered_body`) e o endereço para onde foi. Entram aqui no MESMO commit
   // da migration, como a nota acima exige.
-  "campaign_recipients",
+  // `campaign_recipients` é lida de `manager` para cima e o usuário semeado aqui é `agent`: a
+  // prova dela vive em `leitura-de-campanha-e-registro-de-envio.test.ts`.
   "campaign_suppressions",
   "campaigns",
   "campaign_templates",
@@ -1000,6 +1000,12 @@ export const TABLES = [
   // leitura é org-scoped E exige o par conversa/organização. A escrita é só do
   // servidor; quem mede isso é `pagamento-recebimentos-escrita-so-do-servidor.test.ts`.
   "pagamento_recebimentos",
+  // migration 9779 (#4093/#4241, Entrega 1 de pagamentos na conversa) — a conta
+  // de recebimento da organização. A leitura é org-scoped sem gate de papel (o
+  // `agent` semeado é controle positivo legítimo); a escrita é só do servidor, e
+  // o SELECT de `authenticated` é por COLUNA, sem as colunas cifradas. Quem mede
+  // o contrato completo é `conta-de-recebimento-entrega1.test.ts`.
+  "organization_payment_gateways",
   // migration 9386 (#4612, fatia 1) — a tabela de valores de negociação e os
   // procedimentos dela. Vazar a linha entrega ao vizinho o preço de partida E o
   // LIMITE até onde a outra empresa aceita ir — o número que ela negocia para

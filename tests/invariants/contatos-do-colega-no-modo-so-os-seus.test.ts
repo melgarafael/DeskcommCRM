@@ -46,7 +46,7 @@ function chamadasDe(userId: string, consulta: string, funcao: string): number {
  * O contato é visível para o Atendente quando ele é o criador
  * (`contacts.created_by_user_id`), ou quando ele é responsável por algum
  * negócio (`crm_leads.owner_user_id`) ou conversa (`conversations.assigned_to_user_id`)
- * daquele contato. Contato SEM dono nenhum — chegou pelo WhatsApp/importação e
+ * daquele contato, ou quando o tem na carteira (`contacts.carteira_user_id`). Contato SEM dono nenhum — chegou pelo WhatsApp/importação e
  * ninguém o assumiu — continua visível: a opção esconde "os de outros
  * vendedores", não a fila que ainda não é de ninguém.
  *
@@ -90,6 +90,8 @@ const CONTATO = {
   modoTodos: "d4381000-3333-4000-8000-00000000000a",
   semDonoNaOrg: "d4381000-3333-4000-8000-00000000000b",
   outraOrg: "d4381000-3333-4000-8000-00000000000c",
+  carteiraDoB: "d4381000-3333-4000-8000-00000000000d",
+  carteiraDoACriadoPeloGestor: "d4381000-3333-4000-8000-00000000000e",
 } as const;
 
 /** Visíveis para o AGENTE A na ORG com a opção LIGADA no modo "Só os seus". */
@@ -99,6 +101,7 @@ const VISIVEIS_DO_A = [
   CONTATO.semDono,
   CONTATO.negocioDoA,
   CONTATO.compartilhado,
+  CONTATO.carteiraDoACriadoPeloGestor,
 ];
 
 const conv = (id: string, org: string, contato: string, sessao: string, dono: string | null) =>
@@ -183,11 +186,16 @@ beforeAll(() => {
         ('${CONTATO.negocioDoA}', '${ORG}', 'Negócio do A', null),
         ('${CONTATO.negocioDoB}', '${ORG}', 'Negócio do B', null),
         ('${CONTATO.compartilhado}', '${ORG}', 'Compartilhado', null),
+        ('${CONTATO.carteiraDoB}', '${ORG}', 'Carteira do B', null),
+        ('${CONTATO.carteiraDoACriadoPeloGestor}', '${ORG}', 'Carteira do A, criado pelo gestor', '${GESTOR}'),
         ('${CONTATO.opcaoDesligada}', '${ORG_SEM_OPCAO}', 'Opção desligada', null),
         ('${CONTATO.modoTodos}', '${ORG_TODOS}', 'Modo todos', null),
         ('${CONTATO.semDonoNaOrg}', '${ORG_SEM_DONO}', 'Sem dono na fila', null),
         ('${CONTATO.outraOrg}', '${OUTRA_ORG}', 'Outra organização', null)
       on conflict do nothing;
+
+    select public.fn_definir_carteira_do_cliente('${ORG}', '${GESTOR}', '${CONTATO.carteiraDoB}', '${AGENTE_B}', 'manual');
+    select public.fn_definir_carteira_do_cliente('${ORG}', '${GESTOR}', '${CONTATO.carteiraDoACriadoPeloGestor}', '${AGENTE_A}', 'manual');
 
     insert into public.crm_pipelines (id, organization_id, name, slug)
       values ('${PIPELINE}', '${ORG}', 'Contatos 4381', 'contatos-4381')
@@ -238,10 +246,10 @@ describe("#4381 — no modo \"Só os seus\", a opção esconde os contatos de ou
       vistos,
       "contato de outro vendedor continuou visível: a opção ligada não recortou a leitura de contacts",
     ).toEqual([...VISIVEIS_DO_A].sort());
-    // Total da organização: 8 fichas. O recorte tem de ser visível na contagem,
-    // não só na lista: 5 de 8.
-    expect(totalDeContatos(ORG), "o palco tem de ter fichas do colega para o recorte valer").toBe(8);
-    expect(vistos).toHaveLength(5);
+    // Total da organização: 10 fichas. O recorte tem de ser visível na contagem,
+    // não só na lista: 6 de 10.
+    expect(totalDeContatos(ORG), "o palco tem de ter fichas do colega para o recorte valer").toBe(10);
+    expect(vistos).toHaveLength(6);
   });
 
   it("o contato criado pelo próprio Atendente continua visível (#3479 não volta)", () => {
@@ -257,8 +265,18 @@ describe("#4381 — no modo \"Só os seus\", a opção esconde os contatos de ou
         CONTATO.negocioDoB,
         CONTATO.compartilhado,
         CONTATO.semDono,
+        CONTATO.carteiraDoB,
       ].sort(),
     );
+  });
+
+  it("contato na carteira, sem negócio nem conversa, é de quem o tem na carteira", () => {
+    const doA = veContatos(AGENTE_A, ORG);
+    const doB = veContatos(AGENTE_B, ORG);
+    expect(doB).toContain(CONTATO.carteiraDoB);
+    expect(doA).not.toContain(CONTATO.carteiraDoB);
+    expect(doA).toContain(CONTATO.carteiraDoACriadoPeloGestor);
+    expect(doB).not.toContain(CONTATO.carteiraDoACriadoPeloGestor);
   });
 
   it("o contato com negócio de um e conversa de outro fica visível para os DOIS", () => {
@@ -278,7 +296,7 @@ describe("#4381 — no modo \"Só os seus\", a opção esconde os contatos de ou
   });
 
   it("controle: gestor continua vendo a organização inteira", () => {
-    expect(countAs(GESTOR, `select count(*) from public.contacts where organization_id = '${ORG}'`)).toBe(8);
+    expect(countAs(GESTOR, `select count(*) from public.contacts where organization_id = '${ORG}'`)).toBe(10);
   });
 
   it("controle: organização alheia continua fora, mesmo com a opção ligada", () => {
@@ -290,7 +308,7 @@ describe("#4381 — no modo \"Só os seus\", a opção esconde os contatos de ou
             set settings = jsonb_set(settings, '{crm,esconder_contatos_de_outros_vendedores}', 'false'::jsonb)
           where id = '${ORG}';`);
     try {
-      expect(veContatos(AGENTE_A, ORG)).toHaveLength(8);
+      expect(veContatos(AGENTE_A, ORG)).toHaveLength(10);
     } finally {
       sql(`update public.organizations
               set settings = jsonb_set(settings, '{crm,esconder_contatos_de_outros_vendedores}', 'true'::jsonb)

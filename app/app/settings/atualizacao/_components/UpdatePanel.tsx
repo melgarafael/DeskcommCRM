@@ -10,6 +10,7 @@ import { markdownParaTextoSimples } from "@/lib/system/changelog";
 import { ehVersaoPublicada, textoDaRodadaDoBanco } from "@/lib/system/update-run";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { PedidoDeEstrela } from "@/components/branding/PedidoDeEstrela";
 import { useT } from "@/hooks/i18n/useT";
 import { irAoDesafioDeMfa } from "@/lib/auth/ir-ao-desafio-de-mfa";
 
@@ -113,7 +114,11 @@ const PASSOS = [
   { chave: "app", texto: "Reiniciando o sistema" },
 ] as const;
 
-export function UpdatePanel() {
+/**
+ * `enderecoDaEstrela` só chega preenchido quando a página decidiu que o pedido
+ * de estrela pode aparecer (`enderecoDaEstrelaPara`, em `lib/branding/saida.ts`).
+ */
+export function UpdatePanel({ enderecoDaEstrela = null }: { enderecoDaEstrela?: string | null } = {}) {
   const t = useT();
   // Só faz poll rápido (5s) enquanto houver atualização em andamento (run despachado);
   // parado, usa o intervalo relaxado de 5 min do hook (#2235).
@@ -760,6 +765,12 @@ export function UpdatePanel() {
         <p className="text-sm text-muted-foreground">
           {t("É a mais recente. Não há nada a fazer.")}
         </p>
+        {/* É aqui que o painel cai depois de uma atualização concluída. */}
+        {enderecoDaEstrela ? (
+          <div className="mt-4">
+            <PedidoDeEstrela endereco={enderecoDaEstrela} />
+          </div>
+        ) : null}
       </Layout>
     );
   }

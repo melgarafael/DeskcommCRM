@@ -15,7 +15,8 @@ export interface SharedContact {
 }
 
 const VCARD_FN = /^FN:(.+)$/m;
-const VCARD_TEL = /^(?:[\w-]+\.)?TEL[^:]*:(.+)$/mi;
+/** O número é o grupo 1; a linha `TEL` sem número é lida inteira e fica sem grupo. */
+const VCARD_TEL = /^(?:[\w-]+\.)?TEL[^:]*(?::(.+)?)?/gim;
 
 /**
  * Texto de vCard (RFC 2426 §4) pronto para o arquivo.
@@ -50,7 +51,7 @@ export function parseVcard(body: string | null | undefined): SharedContact | nul
   if (!body?.includes("BEGIN:VCARD")) return null;
   const fn = body.match(VCARD_FN)?.[1]?.trim() ?? null;
   const name = fn === null ? null : desescaparTextoDeVcard(fn);
-  const telRaw = body.match(VCARD_TEL)?.[1]?.trim() ?? null;
+  const telRaw = Array.from(body.matchAll(VCARD_TEL), (m) => m[1]).find(Boolean)?.trim() ?? null;
   if (!name && !telRaw) return null;
   const phone = telRaw ? normalizePhoneForDisplay(telRaw) : "";
   if (!name && !phone) return null;

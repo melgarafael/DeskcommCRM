@@ -140,6 +140,23 @@ describe("recibos de cancelamento acumulam no turno", () => {
     expect(efeitos.recibosDeAgendamento().some((r) => r.status === "confirmed")).toBe(false);
   });
 
+  it("só diz que toda escrita está comprovada quando nenhuma ficou em voo, recusada ou incerta", () => {
+    const efeitos = criarEfeitoDasEscrituras();
+    expect(efeitos.todaEscritaDaAgendaComprovada()).toBe(true);
+    const g1 = efeitos.iniciarAgendamento();
+    const g2 = efeitos.iniciarAgendamento();
+    efeitos.registrarRecibosDeAgendamento(g2, { marcado: true, compromisso: confirmado });
+    expect(efeitos.todaEscritaDaAgendaComprovada()).toBe(false); // g1 segue em voo
+    efeitos.registrarRecibosDeAgendamento(g1, { cancelado: true, compromisso: cancelado(idA) });
+    expect(efeitos.todaEscritaDaAgendaComprovada()).toBe(true);
+    const g3 = efeitos.iniciarAgendamento();
+    efeitos.registrarRecibosDeAgendamento(g3, { resultado_incerto: true, compromisso: confirmado });
+    expect(efeitos.todaEscritaDaAgendaComprovada()).toBe(false);
+    // Uma escrita boa depois não apaga a dúvida da anterior.
+    efeitos.registrarRecibosDeAgendamento(efeitos.iniciarAgendamento(), { marcado: true, compromisso: confirmado });
+    expect(efeitos.todaEscritaDaAgendaComprovada()).toBe(false);
+  });
+
   it("o teto de 20 nunca corta o confirmado: 20 cancelamentos + 1 marcação → a marcação está na lista, e o cancelamento mais antigo sai", () => {
     const efeitos = criarEfeitoDasEscrituras();
     const idCancel = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
@@ -217,8 +234,9 @@ describe("a fiação do predicado (quem responde × quem pergunta)", () => {
     // O que esta linha protege é o coletor único nos DOIS modos; por isso ela
     // passou a nomear o campo novo (em vez de virar um `.*` que aceitaria
     // qualquer coisa) e a exigir que o alvo venha do carregador do turno.
+    // #4093: idem para `entregarCobranca`, que a prévia nunca executa e só o turno de resposta recebe.
     expect(fonte).toMatch(
-      /preview\s*\?\s*\{ readOnly: true, efeitos: efeitosDoTurno, nativasDoTurno, camposDaFicha \}\s*:\s*\{ readOnly: false, efeitos: efeitosDoTurno, nativasDoTurno, camposDaFicha \}/,
+      /preview\s*\?\s*\{ readOnly: true, efeitos: efeitosDoTurno, nativasDoTurno, camposDaFicha, entregarCobranca: async \(\) => false \}\s*:\s*\{ readOnly: false, efeitos: efeitosDoTurno, nativasDoTurno, camposDaFicha, \.\.\.\(eTurnoDeResposta\(liveJob\(\)\) \? \{ entregarCobranca \} : \{\}\) \}/,
     );
     expect(fonte).toMatch(/const camposDaFicha = await carregarCamposDaFichaDoTurno\(/);
     // o before-send recebe a leitura do MESMO coletor

@@ -66,13 +66,13 @@ export function PropostasDeDado({ contactId, podeDecidir, aoDecidir }: Props) {
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
 
-  const carregar = useCallback(async () => {
+  const carregar = useCallback(async (preservarErro = false) => {
     try {
       const r = await fetch(`/api/v1/contacts/${contactId}/proposals`, { cache: "no-store" });
       if (!r.ok) throw new Error("falhou");
       const body = (await r.json()) as { data: { items: Proposta[] } };
       setItens(body.data.items);
-      setErro(null);
+      if (!preservarErro) setErro(null);
     } catch {
       // Não some da tela: `itens` fica como está e o erro aparece. Uma lista que
       // esvazia por falha de rede diz "não há nada pendente", que é mentira.
@@ -99,7 +99,9 @@ export function PropostasDeDado({ contactId, podeDecidir, aoDecidir }: Props) {
         // pelo prazo") — e é justamente o caso em que a pessoa precisa entender
         // por que o clique dela não valeu, em vez de tentar de novo.
         setErro(body?.error?.message ? t(body.error.message) : t("Não foi possível registrar a decisão."));
-        await carregar();
+        // The refreshed queue can remove the rejected proposal; keep the
+        // server's explanation visible after a successful reload.
+        await carregar(true);
         return;
       }
       await carregar();

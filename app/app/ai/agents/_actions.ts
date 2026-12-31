@@ -105,7 +105,7 @@ export async function unpauseAgentAction(id: string): Promise<ActionResult> {
   const admin = createAdminClient();
   const { data: existing } = await admin
     .from("ai_agents")
-    .select("id, kind, archived_at, is_active, published_version_id")
+    .select("id, channel, archived_at, is_active, published_version_id")
     .eq("id", id)
     .eq("organization_id", activeOrg.orgId)
     .maybeSingle();
@@ -113,12 +113,16 @@ export async function unpauseAgentAction(id: string): Promise<ActionResult> {
   if (!existing) return { ok: false, error: "not_found" };
   if (existing.archived_at) return { ok: false, error: "state_conflict" };
 
-  if (!existing.published_version_id)
+  // Resuming calls only clears a pause. It must never activate a disabled registration.
+  if (existing.channel === "voice") {
+    if (!existing.is_active) return { ok: false, error: "state_conflict" };
+  } else if (!existing.published_version_id) {
     return {
       ok: false,
       error: "publish_required",
       message: "Conclua a configuração e publique uma versão.",
     };
+  }
   const { error } = await admin
     .from("ai_agents")
     .update({ paused_at: null, updated_at: new Date().toISOString() })

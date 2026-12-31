@@ -676,10 +676,10 @@ describe("aviso ao suporte — RESPONDER/PERGUNTAR só para o número da empresa
       await aplicaAvisoDeCaso(deps, evento());
       expect(estado.enviados[0]?.body.includes(linha), `leCitacao=${String(leCitacao)}`).toBe(ensina);
     }
-    // A régua da conexão: hoje só a ingestão por QR repassa a citação.
+    // A régua da conexão: hoje só a ingestão por QR e a do Zernio repassam a citação.
     expect(ingestaoLeCitacaoDoAviso("waha")).toBe(true);
     expect(ingestaoLeCitacaoDoAviso("meta_cloud")).toBe(false);
-    expect(ingestaoLeCitacaoDoAviso("zernio")).toBe(false);
+    expect(ingestaoLeCitacaoDoAviso("zernio")).toBe(true);
     expect(ingestaoLeCitacaoDoAviso(null)).toBe(false);
   });
 

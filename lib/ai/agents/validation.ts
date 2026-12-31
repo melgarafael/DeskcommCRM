@@ -45,7 +45,11 @@ const triggerConfigSchema = z
       .object({
         ignore_groups: z.boolean().default(true),
         ignore_self: z.boolean().default(true),
-        keyword_regex: z.string().nullable().optional().default(null),
+        // O teto só vale ao SALVAR: o turno lê a versão gravada sem passar por
+        // aqui. É folgado (o mesmo das instruções do agente) para a versão que
+        // já existe continuar editável; o custo da conferência quem limita é o
+        // prazo, em `palavra-chave-do-gatilho.ts`.
+        keyword_regex: z.string().max(20_000).nullable().optional().default(null),
         business_hours: z
           .object({
             timezone: z.string(),
@@ -497,6 +501,7 @@ export type PublishErrorCode =
   | "channel_session_not_found"
   | "channel_session_offline"
   | "model_not_found"
+  | "model_requires_own_key"
   | "tool_id_invalid";
 
 export const PUBLISH_ERROR_CODES: ReadonlySet<string> = new Set<PublishErrorCode>([
@@ -513,5 +518,6 @@ export const PUBLISH_ERROR_CODES: ReadonlySet<string> = new Set<PublishErrorCode
   "channel_session_not_found",
   "channel_session_offline",
   "model_not_found",
+  "model_requires_own_key",
   "tool_id_invalid",
 ]);

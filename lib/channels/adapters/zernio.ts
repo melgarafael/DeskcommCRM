@@ -10,14 +10,25 @@
  * Os dois canais existentes DERIVAM o destinatário do contato: um monta o
  * chatId a partir do telefone, o outro usa o E.164 em dígitos. **Este não.**
  * Quem endereça é um id de thread que o intermediário inventa, e que chega pelo
- * webhook. Medido contra a API real, não lido da doc:
+ * webhook. Medido contra a API real (v1), não lido da doc:
  *
  *   POST /v1/inbox/conversations/6a3580f68fcd5b3a5b946bf8/messages  → 200
  *   { success: true, data: { messageId: "wamid.HBgMNTk1...", conversationId } }
  *
+ * Na v2 é `POST /v2/messages` com `{ conversationId }` no corpo.
+ *
  * Por isso `send` exige `providerConversationId`. Sem ele NÃO existe envio de
  * texto livre: o endpoint que aceita telefone exige template e devolve
  * `TEMPLATE_REQUIRED`, que é o caminho de reengajamento, não o de resposta.
+ *
+ * ─── API v2 (11/12/2026) ────────────────────────────────────────────────────
+ *
+ * O envio, o modelo e a saúde já falam com a v2 (`../zernio/api-v2.ts`): um só
+ * `POST /v2/messages` serve aos dois envios — `conversationId` para responder na
+ * thread, `accountId` + `to` + `template` para abrir com modelo. O id devolvido
+ * continua sendo o wamid da plataforma (`messageId`, agora sem o envelope
+ * `data`). O recebimento (webhook) e a mídia recebida seguem na v1 até o webhook
+ * da v2 entrar: o formato do payload é fixado pela versão que criou a assinatura.
  *
  * `resolveRecipient` continua devolvendo o telefone porque é o que identifica o
  * contato para o resto do sistema (dedup de eco, log, abertura de conversa por
@@ -28,22 +39,25 @@
  * 1. O `messageId` devolvido é um **wamid da Meta**, não um id do
  *    intermediário. É o mesmo espaço de identificador do canal oficial, então
  *    o eco do webhook casa direto e não precisa de `echoExternalIds`.
- * 2. Os dois endpoints devolvem a MESMA forma (`data.messageId`), mas com
+ * 2. Na v1 os dois endpoints devolviam a MESMA forma (`data.messageId`), com
  *    status HTTP diferentes — 201 ao abrir a conversa, 200 ao responder nela.
- *    Ler `res.ok` e não o código exato é o que faz os dois caminhos
- *    conviverem.
+ *    Na v2 é um endpoint só, com `messageId` na raiz; ler `ok` e não o código
+ *    exato continua sendo o que faz os dois caminhos conviverem.
  */
 import { createAdminClient } from "@/lib/supabase/admin";
+import { lerMidiaComTeto } from "@/lib/messaging/media/ler-midia-com-teto";
 import type { FetchedMedia } from "@/lib/messaging/media/types";
 
 import { resolveZernioCreds } from "../zernio/credentials";
 import { zernioTemplateOps } from "../zernio/templates";
 import { zernioReportConversion } from "../zernio/conversoes";
-import { parametrosDoParceiro } from "../zernio/parametros-do-modelo";
+import { componentesDoParceiro } from "../zernio/parametros-do-modelo";
+import { chamarV2, detalheDoErro, marcaDaPlataforma } from "../zernio/api-v2";
 import type { TemplateContract } from "../meta/template-contract";
+import { fetchNoEnderecoConferido } from "@/lib/automation/outbound-fetch";
 import { assertDestinoResolvidoSeguro } from "@/lib/automation/outbound-ip";
 import { assertSafeOutboundUrl } from "@/lib/automation/outbound-url";
-import { zernioMediaFetchInit } from "../zernio/webhook";
+import { enderecoDaMidiaDoProvedor, zernioMediaFetchInit } from "../zernio/webhook";
 import { FalhaDeEnvioDoCanal, naturezaDoStatusHttp } from "../falha-de-envio";
 import { DETALHE_NAO_RECEBE, PREFIXO_ENVIO_RESTRITO } from "../defeito-do-numero";
 import { marcaDeEspera, segundosDoRetryAfter } from "../erro-da-plataforma";
@@ -55,9 +69,22 @@ import type {
   RecipientInput,
 } from "../types";
 
+/** O mesmo prazo do download no WAHA. */
+const MEDIA_TIMEOUT_MS = 30_000;
+
 /** Só dígitos. `+595 (99) 173-3685` → `595991733685`. */
 function toE164Digits(raw: string): string {
   return raw.replace(/\D/g, "");
+}
+
+/**
+ * O `to` da v2: "phone number in international format". O destinatário chega em
+ * dígitos (`resolveRecipient`) e ganha o `+`; um id opaco da plataforma (sem
+ * telefone) segue como veio — a v1 o aceitava assim, e inventar um `+` nele
+ * seria mandar para um número que não existe.
+ */
+function telefoneInternacional(to: string): string {
+  return /^\d+$/.test(to) ? `+${to}` : to;
 }
 
 /** `kind` do envelope → o par (attachmentType, voiceNote) que a API espera. */
@@ -201,12 +228,10 @@ export const zernioAdapter: ChannelAdapter = {
       );
     }
 
-    const url =
-      `${creds.baseUrl}/v1/inbox/conversations/` +
-      `${encodeURIComponent(envelope.providerConversationId)}/messages`;
-
-    const body: Record<string, unknown> = {
-      accountId: creds.accountId,
+    const corpo: Record<string, unknown> = {
+      // Na v2 a thread basta: a conta é lida da conversa, e mandar `accountId`
+      // junto é recusado com 400 (a v1 exigia os dois).
+      conversationId: envelope.providerConversationId,
       ...(envelope.media ? attachmentFields(envelope) : { message: envelope.body ?? "" }),
       // ─── A CITAÇÃO ──────────────────────────────────────────────────────
       // `replyTo` recebe o id que a PLATAFORMA conhece — para WhatsApp, o
@@ -216,28 +241,18 @@ export const zernioAdapter: ChannelAdapter = {
     };
 
     await envelope.beforeSend?.();
-    const res = await fetch(url, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${creds.apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(body),
+    const r = await chamarV2<{ messageId?: string }>(creds, "POST", "/messages", {
+      corpo,
+      idempotente: true,
     });
 
-    const json = (await res.json().catch(() => null)) as {
-      success?: boolean;
-      data?: { messageId?: string };
-      error?: string;
-      code?: string;
-      platformError?: { code?: number | string } | null;
-    } | null;
-
-    if (!res.ok || json?.success === false) {
+    if (!r.ok) {
       // O `code` do provider entra na mensagem quando existe: é ele que
       // distingue "fora da janela" de "número bloqueado" de "conta suspensa", e
-      // sem isso o operador vê só "falhou".
-      const detalhe = json?.code ? `${json.code}: ${json.error ?? ""}` : (json?.error ?? res.statusText);
+      // sem isso o operador vê só "falhou". Na v2 o código da Meta mora em
+      // `error.details.platformError` e vai marcado (`[plataforma:NNN]`), a mesma
+      // marca que o envio de modelo sempre carregou.
+      const detalhe = detalheDoErro(r.erro, r.statusText);
       // ─── DESACELERAR não é falhar ─────────────────────────────────────────
       //
       // Dois avisos de VELOCIDADE, e nenhum diz que a mensagem está errada —
@@ -246,55 +261,46 @@ export const zernioAdapter: ChannelAdapter = {
       // agente; a que tem laço próprio (campanha, automação) segue `failed`,
       // com este texto, e o laço dela reconhece o 429 (`ehLimiteDeVelocidade`):
       //
-      //   - 131056 da Meta ("pace to ~10/min per recipient", changelog 28/08).
-      //     Chega como `code: "131056"` OU, na forma documentada do OpenAPI
-      //     v1.370.0, como `code: "platform_api_error"` com `platformError.code:
-      //     131056` e um `error` de texto livre. Ler só o primeiro deixava o
-      //     segundo virar `failed`;
-      //   - 429 do provedor (changelog 25/09): a conta foi limitada, e a
-      //     especificação diz "No message was sent" — tentar de novo não
-      //     duplica nada. O `Retry-After` vai carimbado (`[espera:Ns]`) para
-      //     quem reagenda respeitar.
-      const codigoDaPlataforma = String(json?.platformError?.code ?? "");
-      if (
-        res.status === 429 ||
-        String(json?.code ?? "") === "131056" ||
-        codigoDaPlataforma === "131056" ||
-        `${detalhe}`.includes("131056")
-      ) {
-        const espera = res.status === 429 ? segundosDoRetryAfter(res.headers?.get("retry-after")) : null;
-        throw new Error(`zernio_throttled: ${res.status} ${detalhe}${marcaDeEspera(espera)}`.trim());
+      //   - 131056 da Meta ("pace to ~10/min per recipient"), que na v2 chega
+      //     em `error.details.platformError.code`;
+      //   - 429 do provedor (`rate_limited`): a conta foi limitada e nada saiu —
+      //     tentar de novo não duplica nada. O `Retry-After` vai carimbado
+      //     (`[espera:Ns]`) para quem reagenda respeitar.
+      const codigoDaPlataforma = r.erro.codigoDaPlataforma ?? "";
+      if (r.status === 429 || codigoDaPlataforma === "131056" || detalhe.includes("131056")) {
+        const espera = r.status === 429 ? segundosDoRetryAfter(r.cabecalho("retry-after")) : null;
+        throw new Error(`zernio_throttled: ${r.status} ${detalhe}${marcaDeEspera(espera)}`.trim());
       }
       // A recusa leva a natureza (`../falha-de-envio.ts`): um 4xx é a resposta
       // do provedor para ESTE conteúdo, e re-tentar o turno só a repetiria. O
-      // texto não muda — é ele que a tela e a campanha leem. O limite de
-      // velocidade da plataforma (130429) chega às vezes num 400 e não é
-      // recusa do conteúdo: segue transitório.
+      // limite de velocidade da plataforma (130429) chega às vezes num 400 e não
+      // é recusa do conteúdo: segue transitório — como tudo o que a v2 marca
+      // `retryable: true`, que é ela dizendo que tentar de novo pode dar certo.
       throw new FalhaDeEnvioDoCanal(
-        `zernio_send_failed: ${res.status} ${detalhe}`.trim(),
-        codigoDaPlataforma === "130429" ? "transitoria" : naturezaDoStatusHttp(res.status),
-        res.status,
+        `zernio_send_failed: ${r.status} ${detalhe}${marcaDaPlataforma(r.erro)}`.trim(),
+        codigoDaPlataforma === "130429" || r.erro.repetivel === true
+          ? "transitoria"
+          : naturezaDoStatusHttp(r.status),
+        r.status,
       );
     }
 
-    // 201 ao abrir a conversa, 200 ao responder nela — os dois caminhos
-    // devolvem a mesma forma, então quem lê não precisa saber qual foi.
-    return { externalId: json?.data?.messageId ?? null };
+    // Na v2 o id vem na raiz (`messageId`), sem o envelope `data` da v1.
+    return { externalId: r.json?.messageId ?? null };
   },
 
   /**
    * Manda uma definição aprovada — e, com ela, REABRE a janela de 24h.
    *
-   * Vai por `POST /v1/inbox/conversations`, que é o endpoint de ABRIR conversa,
-   * e não pelo de mandar mensagem numa thread. É de propósito: fora da janela a
-   * thread antiga não aceita mais nada, e o provider trata "abrir com template"
-   * como o caminho único de reentrada. Quando já existe conversa com o mesmo
-   * destinatário, ele reaproveita em vez de duplicar (documentado no contrato
-   * dele) — por isso `providerConversationId` não entra no corpo.
+   * Vai por `POST /v2/messages` com `accountId` + `to`, que é o caminho de ABRIR
+   * conversa, e não pela thread. É de propósito: fora da janela a thread antiga
+   * não aceita mais nada, e o provider trata "abrir com template" como o caminho
+   * único de reentrada. Quando já existe conversa com o mesmo número, ele a usa
+   * em vez de duplicar (documentado no contrato dele) — por isso
+   * `providerConversationId` não entra no corpo.
    *
-   * `templateParams` é uma LISTA na ordem dos `{{n}}`, não um objeto: é assim
-   * que a plataforma numera os valores, e mandar um mapa faria o segundo
-   * parâmetro virar o primeiro na hora em que alguém renomeasse uma chave.
+   * Os valores vão como os `components[]` de envio da plataforma, montados na
+   * ordem do CONTRATO — ver `../zernio/parametros-do-modelo.ts`.
    */
   async sendTemplate(input: ChannelTenantScope & {
     beforeSend?: () => Promise<void>;
@@ -317,61 +323,43 @@ export const zernioAdapter: ChannelAdapter = {
     }
 
     // A ordem e o lugar de cada valor saem do CONTRATO conferido: cabeçalho,
-    // corpo e sufixo de link numa lista plana; imagem trocada em `headerMedia`;
-    // cupom em `templateButtonParams`. Sem contrato (modelo fora do espelho),
-    // só as chaves numéricas, em ordem numérica — ver `parametros-do-modelo.ts`.
-    const { templateParams: params, headerMedia, templateButtonParams } = parametrosDoParceiro(
-      input.contrato ?? null,
-      input.values,
-    );
+    // corpo e botões, com a imagem do cabeçalho só quando há link. Sem contrato
+    // (modelo fora do espelho), só as chaves numéricas, em ordem numérica.
+    const components = componentesDoParceiro(input.contrato ?? null, input.values);
 
     await input.beforeSend?.();
-    const res = await fetch(`${creds.baseUrl}/v1/inbox/conversations`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${creds.apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
+    const r = await chamarV2<{ messageId?: string }>(creds, "POST", "/messages", {
+      corpo: {
         accountId: creds.accountId,
-        participantId: input.to,
-        templateName: input.name,
-        ...(input.language ? { templateLanguage: input.language } : {}),
-        ...(params.length ? { templateParams: params } : {}),
-        ...(headerMedia ? { headerMedia } : {}),
-        ...(templateButtonParams ? { templateButtonParams } : {}),
-      }),
+        to: telefoneInternacional(input.to),
+        template: {
+          name: input.name,
+          ...(input.language ? { language: input.language } : {}),
+          ...(components.length > 0 ? { components } : {}),
+        },
+      },
+      idempotente: true,
     });
 
-    const json = (await res.json().catch(() => null)) as {
-      success?: boolean;
-      data?: { messageId?: string };
-      error?: string;
-      code?: string;
-      platformError?: { code?: number | string };
-    } | null;
-
-    if (!res.ok || json?.success === false) {
-      const detalhe = json?.code ? `${json.code}: ${json.error ?? ""}` : (json?.error ?? res.statusText);
+    if (!r.ok) {
       // O código da PLATAFORMA (131050, 132015…) vai marcado no texto: é ele que
       // diz se a falha é desta pessoa ou do número inteiro, e quem lê a falha
       // (a campanha) decide por ele — `codigoDaPlataforma` em `erro-da-plataforma.ts`.
-      const plataforma =
-        json?.platformError?.code !== undefined ? ` [plataforma:${json.platformError.code}]` : "";
-      throw new Error(`zernio_template_failed: ${res.status} ${detalhe}${plataforma}`.trim());
+      throw new Error(
+        `zernio_template_failed: ${r.status} ${detalheDoErro(r.erro, r.statusText)}${marcaDaPlataforma(r.erro)}`.trim(),
+      );
     }
 
-    return { externalId: json?.data?.messageId ?? null };
+    return { externalId: r.json?.messageId ?? null };
   },
 
   /**
    * Baixa o anexo que o cliente mandou.
    *
-   * A URL do provider é endpoint AUTENTICADO, não link público: buscá-la sem o
+   * No WhatsApp a URL é endpoint AUTENTICADO da API do provedor: buscá-la sem o
    * Bearer devolve 401, e a plataforma descarta a mídia depois de um tempo,
-   * quando passa a devolver 400. Por isso o `zernioMediaFetchInit` existe desde
-   * que o canal entrou — e ficou sem um único chamador de produção, que é
-   * exatamente por que a mídia recebida aqui nunca virou bytes.
+   * quando passa a devolver 400. Nas outras redes é link direto de CDN, que não
+   * pede chave. Por isso a chave vai só para a rota de mídia do provedor.
    */
   async fetchInboundMedia(input: ChannelTenantScope & {
     sessionRef: string;
@@ -385,21 +373,37 @@ export const zernioAdapter: ChannelAdapter = {
     });
     if (!creds) throw new Error("zernio_not_configured: sem credencial para baixar a mídia.");
 
-    // A URL do anexo vem do PAYLOAD do webhook, e este fetch leva a API key do
-    // tenant no Authorization. Sem guarda, um payload com
-    // `http://169.254.169.254/...` faz o servidor buscar metadado de nuvem —
-    // e, pior que o SSRF comum, ENTREGA a credencial ao host que o payload
-    // escolheu. O irmão WAHA resolve por construção
-    // (`lib/messaging/media/waha-source.ts`), descartando host e porta do
-    // payload; aqui não dá para reconstruir sobre uma base fixa porque o
-    // provedor pode servir mídia de outro host, então vale o par que o repo
-    // já usa em `lib/automation/actions/call-webhook.ts`: o textual recusa de
-    // graça o que dá (esquema, http em produção, literal IPv6, faixa privada)
-    // e o outro paga o DNS e julga o IP resolvido, fechando o rebinding.
+    // A URL do anexo vem do payload e pode ser de outro host (CDN), então aqui
+    // não dá para remontá-la sobre uma base fixa como no irmão WAHA. Vale o par
+    // que o repo já usa em `lib/automation/actions/call-webhook.ts`: o textual
+    // recusa de graça o que dá (esquema, http em produção, faixa privada) e o
+    // outro paga o DNS e julga o IP resolvido, que é o endereço da conexão.
     assertSafeOutboundUrl(input.url);
-    await assertDestinoResolvidoSeguro(new URL(input.url).hostname);
+    const anunciada = new URL(input.url);
+    const enderecos = await assertDestinoResolvidoSeguro(anunciada.hostname);
 
-    const res = await fetch(input.url, zernioMediaFetchInit(creds.apiKey));
+    const daApiDoProvedor = anunciada.origin === new URL(creds.baseUrl).origin;
+    const endereco = daApiDoProvedor
+      ? enderecoDaMidiaDoProvedor(anunciada, creds.baseUrl, input.sessionRef)
+      : input.url;
+    if (!endereco) throw new Error("zernio_media_untrusted_url");
+
+    const signal = AbortSignal.timeout(MEDIA_TIMEOUT_MS);
+    let res = await fetchNoEnderecoConferido(
+      endereco,
+      { ...(daApiDoProvedor ? zernioMediaFetchInit(creds.apiKey) : {}), signal },
+      enderecos,
+    );
+    const desvio = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
+    if (desvio) {
+      // Um desvio só, conferido como o primeiro endereço e sem a chave — a
+      // mesma regra do download de mídia do SMS (`lib/channels/sms/twilio.ts`).
+      const destino = new URL(desvio, endereco);
+      assertSafeOutboundUrl(destino.toString());
+      const enderecosDoDestino = await assertDestinoResolvidoSeguro(destino.hostname);
+      await res.body?.cancel().catch(() => undefined);
+      res = await fetchNoEnderecoConferido(destino, { signal }, enderecosDoDestino);
+    }
     if (!res.ok) {
       // 400 costuma ser mídia já descartada pela plataforma, e 401 credencial —
       // desfechos diferentes, e o status no erro é o que distingue os dois para
@@ -407,7 +411,7 @@ export const zernioAdapter: ChannelAdapter = {
       throw new Error(`zernio_media_failed: ${res.status} ${res.statusText}`.trim());
     }
 
-    const buffer = Buffer.from(await res.arrayBuffer());
+    const buffer = await lerMidiaComTeto(res);
     // O `content-type` da resposta manda sobre a dica do webhook: é o que o
     // arquivo REALMENTE é, e é ele que vai no `contentType` do upload.
     const mime = res.headers.get("content-type")?.split(";")[0]?.trim() || input.hintMime || "application/octet-stream";
@@ -440,8 +444,10 @@ export const zernioAdapter: ChannelAdapter = {
    * WhatsApp."* Alguém desliga o aparelho do lado de lá, a conta segue na
    * lista, e o CRM diz "conectado" para um número que não entrega mais nada.
    *
-   * `GET /v1/accounts/{id}/health` sonda o elo com a Meta na hora do pedido
-   * (`checkedAt` é sempre o agora, nunca cache). MEDIDO contra a API desta
+   * A sonda do elo com a Meta na hora do pedido (`checkedAt` é sempre o agora,
+   * nunca cache). Na v1 era `GET /v1/accounts/{id}/health`; na v2 essa leitura
+   * passou a devolver a saúde GUARDADA, sem `platformConnection`, e a sonda ao
+   * vivo virou `POST /v2/accounts/{id}/health-checks` — com os mesmos campos. MEDIDO contra a API desta
    * instalação, não lido da doc — que é a regra que o comentário anterior já
    * seguia, e o motivo de ele registrar que o endpoint por id respondia 405 ao
    * GET quando foi escrito. Hoje responde 200:
@@ -503,33 +509,7 @@ export const zernioAdapter: ChannelAdapter = {
     });
     if (!creds) return { reachable: false, status: null, detail: "sem_credencial_para_a_sessao" };
 
-    let res: Response;
-    try {
-      // Teto de espera: sem ele, um provedor que pendura a conexão pendura o
-      // cron junto, e a varredura de saúde deixa de rodar para TODAS as sessões.
-      res = await fetch(
-        `${creds.baseUrl}/v1/accounts/${encodeURIComponent(creds.accountId)}/health`,
-        {
-          headers: { Authorization: `Bearer ${creds.apiKey}` },
-          signal: AbortSignal.timeout(15_000),
-        },
-      );
-    } catch (err) {
-      const detail = err instanceof Error ? err.message : "erro_desconhecido";
-      return { reachable: false, status: null, detail: detail.slice(0, 200) };
-    }
-
-    if (res.status === 401 || res.status === 403) {
-      return { reachable: true, status: "FAILED", detail: null };
-    }
-    if (res.status === 404) {
-      return { reachable: true, status: "STOPPED", detail: null };
-    }
-    if (!res.ok) {
-      return { reachable: false, status: null, detail: `provedor_respondeu_${res.status}` };
-    }
-
-    const json = (await res.json().catch(() => null)) as {
+    type Sonda = {
       status?: string;
       platformConnection?: {
         status?: string;
@@ -538,7 +518,33 @@ export const zernioAdapter: ChannelAdapter = {
         inboundWebhookSubscribed?: boolean | null;
       } | null;
       messagingRestriction?: { code?: number | null; subcode?: number | null } | null;
-    } | null;
+    };
+    let r;
+    try {
+      // Teto de espera: sem ele, um provedor que pendura a conexão pendura o
+      // cron junto, e a varredura de saúde deixa de rodar para TODAS as sessões.
+      r = await chamarV2<Sonda>(
+        creds,
+        "POST",
+        `/accounts/${encodeURIComponent(creds.accountId)}/health-checks`,
+        { tempoLimiteMs: 15_000 },
+      );
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : "erro_desconhecido";
+      return { reachable: false, status: null, detail: detail.slice(0, 200) };
+    }
+
+    if (r.status === 401 || r.status === 403) {
+      return { reachable: true, status: "FAILED", detail: null };
+    }
+    if (r.status === 404) {
+      return { reachable: true, status: "STOPPED", detail: null };
+    }
+    if (!r.ok) {
+      return { reachable: false, status: null, detail: `provedor_respondeu_${r.status}` };
+    }
+
+    const json = r.json;
 
     const elo = json?.platformConnection;
 

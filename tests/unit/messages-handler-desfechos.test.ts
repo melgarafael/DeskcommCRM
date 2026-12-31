@@ -18,9 +18,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sendMessageHandler } from '@/app/api/v1/messages/_handler';
 import { corpoDoEnvio } from '@/lib/agent-engine/edge/crm/send-message';
 import type { HandlerCtx } from '@/lib/api/handlers/types';
+import { FRASES_DE_FALHA } from '@/lib/channels/frases-de-falha';
 import { deriveActor } from '@/lib/mcp/auth';
 import type { SendMessageInput } from '@/lib/schemas';
-import { criarDubleDoHandler } from '@/tests/helpers/duble-do-handler';
+import { criarDubleDoHandler, ultimoDubleDoHandler } from '@/tests/helpers/duble-do-handler';
 import { env } from '@/lib/env';
 
 const ORG = '11111111-1111-4111-8111-111111111111';
@@ -37,8 +38,22 @@ const URL_ASSINADA_DO_PROPRIO_STORAGE = `${env.NEXT_PUBLIC_SUPABASE_URL}/storage
 const signedUrl = vi.fn<() => Promise<{ data: { signedUrl: string } | null; error: { message: string } | null }>>(
   async () => ({ data: { signedUrl: 'https://signed.example/a.jpg' }, error: null }),
 );
+/** As tabelas em que o handler INSERIU pelo cliente do servidor. */
+const escritasDoServidor = vi.fn<(tabela: string) => void>();
 vi.mock('@/lib/supabase/admin', () => ({
-  createAdminClient: () => ({ storage: { from: () => ({ createSignedUrl: signedUrl }) } }),
+  createAdminClient: () => ({
+    storage: { from: () => ({ createSignedUrl: signedUrl }) },
+    from: (tabela: string) => {
+      const consulta = ultimoDubleDoHandler().from(tabela);
+      const inserir = consulta.insert;
+      return Object.assign(consulta, {
+        insert: (...args: Parameters<typeof inserir>) => {
+          escritasDoServidor(tabela);
+          return inserir.apply(consulta, args);
+        },
+      });
+    },
+  }),
 }));
 // Audit é fire-and-forget e escreve em outra tabela; fora do escopo dos desfechos.
 vi.mock('@/lib/audit', () => ({ audit: vi.fn(async () => {}) }));
@@ -280,6 +295,42 @@ describe('sendMessageHandler — os 6 desfechos do envio', () => {
     );
   });
 
+  it('a linha de mídia de uma pessoa é gravada pelo servidor, na organização da sessão; a de texto, pela sessão', async () => {
+    wahaConfigured(true);
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ id: { _serialized: 'M1' } })));
+
+    escritasDoServidor.mockClear();
+    await sendMessageHandler(dubleDo(conversationRow()), ctx, textInput());
+    expect(escritasDoServidor).not.toHaveBeenCalledWith('messages');
+
+    const msg = await sendMessageHandler(
+      dubleDo(conversationRow()),
+      ctx,
+      textInput({ type: 'image', body: undefined, media_storage_path: `${ORG}/${CONV}/a.jpg`, media_mime: 'image/jpeg' }),
+    );
+    expect(escritasDoServidor.mock.calls.filter(([tabela]) => tabela === 'messages')).toHaveLength(1);
+    expect(msg.organization_id).toBe(ORG);
+    expect(msg.sent_by_user_id).toBe(USER);
+  });
+
+  it('com arquivo próprio e media_url juntos, a linha guarda só o arquivo próprio', async () => {
+    wahaConfigured(true);
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ id: { _serialized: 'M2' } })));
+    const msg = await sendMessageHandler(
+      dubleDo(conversationRow()),
+      ctx,
+      textInput({
+        type: 'image',
+        body: undefined,
+        media_storage_path: `${ORG}/${CONV}/a.jpg`,
+        media_url: 'https://cdn.exemplo.test/b.jpg',
+        media_mime: 'image/jpeg',
+      }),
+    );
+    expect(msg.media_storage_path).toBe(`${ORG}/${CONV}/a.jpg`);
+    expect(msg.media_url).toBeNull();
+  });
+
   // #6439: o mesmo JPEG, quando o composer diz que é pelo menu "Documento",
   // sai por `sendFile` e a linha grava `type = 'document'` — sem conversão e
   // com o nome original. O tipo deixou de depender só do MIME.
@@ -388,22 +439,21 @@ describe('sendMessageHandler — os 6 desfechos do envio', () => {
     expect(body.session).toBe('default');
   });
 
-  it('6. envio lança: failed/waha_error com a mensagem do erro', async () => {
+  it('6. envio recusado: failed/waha_error com a mensagem do erro', async () => {
     wahaConfigured(true);
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('boom', { status: 500 })));
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('boom', { status: 503 })));
 
     const msg = await sendMessageHandler(dubleDo(conversationRow()), ctx, textInput());
 
     expect(msg.status).toBe('failed');
     expect(msg.error_code).toBe('waha_error');
-    expect(msg.error_message).toBe('waha_500');
+    expect(msg.error_message).toBe('waha_503');
     expect(msg.external_id).toBeNull();
   });
 
-  // Task 7: o fallback de `error_message` quando o throw NÃO é um `Error`. O
-  // valor vai para o banco, então trocá-lo é mudança de comportamento — ele saiu
-  // do literal no handler para `adapter.codes`, com o mesmo texto.
-  it('6c. throw que não é Error: error_message vem de adapter.codes.unknownError', async () => {
+  // O texto gravado é lido na tela (proposta, cobrança): na dúvida ele é a frase,
+  // e o erro cru fica só no log.
+  it('6c. throw que não é Error: dúvida, com a frase da tela e não o código do adapter', async () => {
     wahaConfigured(true);
     vi.stubGlobal(
       'fetch',
@@ -415,8 +465,9 @@ describe('sendMessageHandler — os 6 desfechos do envio', () => {
     const msg = await sendMessageHandler(dubleDo(conversationRow()), ctx, textInput());
 
     expect(msg.status).toBe('failed');
-    expect(msg.error_code).toBe('waha_error');
-    expect(msg.error_message).toBe('waha_unknown');
+    // O pedido já tinha saído e o erro não diz nada: pode ter chegado ao cliente.
+    expect(msg.error_code).toBe('envio_incerto');
+    expect(msg.error_message).toBe(FRASES_DE_FALHA.envio_incerto);
   });
 
   // Task 6: o canal sai do banco (`channel_sessions.provider`, migration 0087) e

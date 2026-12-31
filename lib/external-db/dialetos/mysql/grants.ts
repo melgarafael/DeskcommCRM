@@ -23,8 +23,11 @@ const TETO_DO_AVISO = 500;
 /** O que NÃO é escrita nem administração. */
 const INOFENSIVOS = new Set(["SELECT", "USAGE", "SHOW VIEW", "SHOW DATABASES"]);
 
-const LINHA_DE_GRANT = /^GRANT\s+([\s\S]+?)\s+ON\s+([\s\S]+?)\s+TO\s+/i;
-const LINHA_SEM_ALVO = /^GRANT\s+[\s\S]+?\s+TO\s+/i;
+// Cada trecho começa e termina fora do espaço (ou é só espaço, em `\s(?=…)`), e o
+// lookahead fixa o PRIMEIRO `ON`: o custo cresce junto com a linha.
+const LINHA_DE_GRANT =
+  /^GRANT\s+(?=(\S(?:[\s\S]*?\S)??|\s(?=\sON\s))\s+ON\s)\1\s+ON\s+(\S(?:[\s\S]*?\S)??|\s(?=\sTO\s))\s+TO\s/i;
+const LINHA_SEM_ALVO = /^GRANT\s+(?:\S(?:[\s\S]*?\S)??|\s(?=\sTO\s))\s+TO\s/i;
 const ALVO = /^(\*|`(?:[^`]|``)*`)\.(\*|`(?:[^`]|``)*`)$/;
 
 function desquotar(parte: string): string {
@@ -35,7 +38,7 @@ function desquotar(parte: string): string {
 function privilegiosDe(lista: string): string[] {
   // `SELECT (a, b)` (nível de coluna) traz vírgula dentro de parênteses.
   return lista
-    .replace(/\([^)]*\)/g, "")
+    .replace(/\([^)]*(\)|$)/g, (trecho, fecho: string) => (fecho ? "" : trecho))
     .split(",")
     .map((p) => p.trim().toUpperCase())
     .filter((p) => p.length > 0);

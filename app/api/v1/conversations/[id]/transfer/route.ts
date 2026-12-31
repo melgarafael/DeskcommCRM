@@ -18,6 +18,7 @@ import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { audit, isServiceRoleConfigured } from "@/lib/audit";
 import type { Idioma } from "@/lib/i18n/idiomas";
 import { extractBearer } from "@/lib/mcp/auth";
+import { agendarAvisoDeQuemAtende } from "@/lib/atendimento/avisar-quem-atende";
 import { registrarTrocaDeComando } from "@/lib/inbox/atividade-de-comando";
 import { ApiError } from "@/lib/api/types";
 import { ok, fail } from "@/lib/api/wrappers";
@@ -26,6 +27,7 @@ import { transferConversationSchema, validateRequest } from "@/lib/schemas";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Conversation } from "@/lib/types/messaging";
+import { conversaForaDoAlcance, type QuemPede } from "@/lib/inbox/conversa-ao-alcance";
 import { traduzir } from "@/lib/i18n/dicionario";
 
 export const dynamic = "force-dynamic";
@@ -48,6 +50,13 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const user = authz.user;
   const orgId = authz.org.orgId; // fonte confiável (cookie validado), nunca o body
+  const foraDoAlcance = await conversaForaDoAlcance(
+    supabase,
+    { organizationId: orgId, actor: { type: "user", id: user.id } },
+    id,
+    { requestId, t },
+  );
+  if (foraDoAlcance) return foraDoAlcance;
 
   let input;
   try {
@@ -193,6 +202,14 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     },
   });
 
+  agendarAvisoDeQuemAtende({
+    organizationId: orgId,
+    conversationId: conv.id,
+    atendenteId: input.to_user_id,
+    requestId,
+    origem: "transferir",
+  });
+
   return ok(conv, { requestId });
 }
 
@@ -225,23 +242,25 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     if (!authz.ok) return authz.response;
     const teto = await tetoDeEscritaDoToken(authz, "conversations", requestId);
     if (teto) return teto;
-    return responderPreviaDoNumero(req, authz.supabase, authz.organizationId, authz.idioma, id, requestId);
+    return responderPreviaDoNumero(req, authz.supabase, authz, authz.idioma, id, requestId);
   }
 
   const authz = await requireRole("agent", { requestId, resource: "conversations" });
   if (!authz.ok) return authz.response;
   // fonte confiável (cookie validado), nunca a query
-  return responderPreviaDoNumero(req, await createClient(), authz.org.orgId, authz.user.idioma, id, requestId);
+  const quem: QuemPede = { organizationId: authz.org.orgId, actor: { type: "user", id: authz.user.id } };
+  return responderPreviaDoNumero(req, await createClient(), quem, authz.user.idioma, id, requestId);
 }
 
 async function responderPreviaDoNumero(
   req: NextRequest,
   supabase: SupabaseClient,
-  orgId: string,
+  quem: QuemPede,
   idioma: Idioma | undefined,
   id: string,
   requestId: string,
 ): Promise<Response> {
+  const orgId = quem.organizationId;
   const t = (texto: string) => traduzir(texto, idioma ?? "pt-BR");
 
   const parsed = previaSchema.safeParse({ to_user_id: req.nextUrl.searchParams.get("to_user_id") });
@@ -252,14 +271,8 @@ async function responderPreviaDoNumero(
   // Quem pergunta precisa enxergar a conversa: na sessão a leitura é pelo
   // cliente da SESSÃO, com a RLS de sempre; no token, o filtro de organização
   // abaixo isola. Só depois o admin responde a regra.
-  const { data: conversa, error: erroConversa } = await supabase
-    .from("conversations")
-    .select("id")
-    .eq("id", id)
-    .eq("organization_id", orgId)
-    .maybeSingle();
-  if (erroConversa) return fail("internal_error", erroConversa.message, 500, { requestId });
-  if (!conversa) return fail("not_found", t("Conversa não encontrada."), 404, { requestId });
+  const foraDoAlcance = await conversaForaDoAlcance(supabase, quem, id, { requestId, t });
+  if (foraDoAlcance) return foraDoAlcance;
 
   if (!isServiceRoleConfigured()) return ok({ numero: null, negocio: null }, { requestId });
 

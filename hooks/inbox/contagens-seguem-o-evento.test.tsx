@@ -98,6 +98,7 @@ vi.mock("@/components/feedback/ApiErrorToast", () => ({ showApiError: () => unde
 
 import { useConversationCounts } from "@/hooks/inbox/useConversationCounts";
 import { useConversationsRealtime } from "@/hooks/inbox/useConversationsRealtime";
+import { useMinhasNaoLidas } from "@/hooks/inbox/useMinhasNaoLidas";
 import { makeQueryClient } from "@/lib/query/client";
 
 /** Quantas vezes a rota de contagem foi perguntada (a lista é outra URL). */
@@ -239,5 +240,28 @@ describe("#4325 — a contagem das abas segue o evento do Realtime", () => {
     // o Realtime cair sem a pessoa perceber — apenas deixa de ser o relógio de
     // 30 s o motor da atualização.
     expect(perguntasDeContagem()).toBe(3);
+  });
+});
+
+describe("as não lidas (número amarelo) usam a mesma cadência", () => {
+  it("dentro do Inbox, 4 minutos parados não refazem a consulta", async () => {
+    comCliente(() => {
+      useConversationsRealtime(FILTROS, ORG);
+      useMinhasNaoLidas(ORG);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4 * 60_000);
+    });
+    expect(perguntasDeContagem()).toBe(1);
+  });
+
+  it("fora do Inbox continua a cada 30 s", async () => {
+    comCliente(() => {
+      useMinhasNaoLidas(ORG);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4 * 60_000 + 59_000);
+    });
+    expect(perguntasDeContagem()).toBe(10);
   });
 });

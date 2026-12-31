@@ -29,6 +29,7 @@ import { createClient as criarSupabase } from "@supabase/supabase-js";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type * as ModuloDeAuth from "@/hooks/auth/AuthProvider";
 
 import { GET } from "@/app/api/v1/campaigns/[id]/route";
 
@@ -36,7 +37,9 @@ import type { Metricas } from "@/hooks/campanhas/useCampanhas";
 
 import { DetalheDaCampanha } from "./_client";
 
+const papel = vi.hoisted(() => ({ atual: "admin" }));
 const estado = vi.hoisted(() => ({
+  destinatarios: [] as unknown[],
   status: "ready" as string,
   metricas: undefined as unknown,
   erroDeMetricas: false,
@@ -86,6 +89,10 @@ const deps = vi.hoisted(() => ({
 }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
+vi.mock("@/hooks/auth/AuthProvider", async (original) => ({
+  ...(await original<typeof ModuloDeAuth>()),
+  useAuth: () => ({ user: { is_platform_admin: false }, activeOrg: { role: papel.atual } }),
+}));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (chave: string) => chave }));
 vi.mock("@/lib/api/auth-dual", () => ({
   resolveAuthDual: deps.auth,
@@ -100,7 +107,7 @@ vi.mock("@/hooks/campanhas/useCampanhas", () => ({
     refetch: vi.fn(),
   }),
   useMetricasDaCampanha: () => ({ data: estado.metricas, isError: estado.erroDeMetricas, refetch: estado.tentarMetricas }),
-  useDestinatarios: () => ({ data: { pages: [] }, isLoading: false, hasNextPage: false }),
+  useDestinatarios: () => ({ data: { pages: [{ data: estado.destinatarios }] }, isLoading: false, hasNextPage: false }),
   useAcaoDeCampanha: () => ({ mutate: vi.fn(), isPending: false }),
   useEditarCampanha: () => ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false }),
   useModelosDaCampanha: () => ({ data: undefined, isLoading: false }),
@@ -141,6 +148,8 @@ const PARADA: Metricas = {
 };
 
 afterEach(() => {
+  papel.atual = "admin";
+  estado.destinatarios = [];
   estado.status = "ready";
   campanha.data.janela_inicio_hora = null;
   campanha.data.janela_fim_hora = null;
@@ -347,4 +356,120 @@ it("blocks an open confirmation when the operator enters only an end hour", () =
   fireEvent.change(start, { target: { value: "" } });
   fireEvent.change(end, { target: { value: "" } });
   expect(confirm).toBeEnabled();
+});
+
+it("exibe a miniatura e o link Abrir arquivo quando a campanha tem imagem salva (#6888)", () => {
+  const anterior = { ...campanha.data };
+  Object.assign(campanha.data, {
+    message_mode: "text",
+    midia_storage_path: "org/campaigns/22222222-2222-4222-8222-222222222222.png",
+    midia_media_mime: "image/png",
+    midia_media_size_bytes: 2_153_190,
+    midia_url: "https://storage.local/signed/natal.png",
+  });
+  try {
+    render(<DetalheDaCampanha id="c1" />);
+    const img = screen.getByRole("img", { name: "Mídia anexada" });
+    expect(img).toHaveAttribute("src", "https://storage.local/signed/natal.png");
+    const link = screen.getByRole("link", { name: "Abrir arquivo" });
+    expect(link).toHaveAttribute("href", "https://storage.local/signed/natal.png");
+  } finally {
+    Object.assign(campanha.data, anterior);
+    delete (campanha.data as Record<string, unknown>).midia_storage_path;
+    delete (campanha.data as Record<string, unknown>).midia_media_mime;
+    delete (campanha.data as Record<string, unknown>).midia_media_size_bytes;
+    delete (campanha.data as Record<string, unknown>).midia_url;
+  }
+});
+
+it("mantém a primeira URL da prévia entre as recargas enquanto o arquivo é o mesmo (#6890)", () => {
+  // Em envio o detalhe recarrega a cada 10 s e cada GET assina uma URL nova;
+  // trocar o `src` baixaria a imagem de novo a cada recarga.
+  const anterior = { ...campanha.data };
+  const caminho = "org/campaigns/22222222-2222-4222-8222-222222222222.png";
+  Object.assign(campanha.data, {
+    message_mode: "text",
+    midia_storage_path: caminho,
+    midia_media_mime: "image/png",
+    midia_media_size_bytes: 2_153_190,
+    midia_url: "https://storage.local/signed/natal.png?token=1",
+  });
+  try {
+    const { rerender } = render(<DetalheDaCampanha id="c1" />);
+    Object.assign(campanha.data, { midia_url: "https://storage.local/signed/natal.png?token=2" });
+    rerender(<DetalheDaCampanha id="c1" />);
+    expect(screen.getByRole("img", { name: "Mídia anexada" })).toHaveAttribute(
+      "src",
+      "https://storage.local/signed/natal.png?token=1",
+    );
+    // O link NÃO fica preso: a URL vale 24 h e a tela pode ficar aberta mais que isso.
+    expect(screen.getByRole("link", { name: "Abrir arquivo" })).toHaveAttribute(
+      "href",
+      "https://storage.local/signed/natal.png?token=2",
+    );
+
+    // A miniatura guardada venceu: troca para a mais recente.
+    fireEvent.error(screen.getByRole("img", { name: "Mídia anexada" }));
+    expect(screen.getByRole("img", { name: "Mídia anexada" })).toHaveAttribute(
+      "src",
+      "https://storage.local/signed/natal.png?token=2",
+    );
+    // A mais recente também falhou: aviso no lugar da miniatura, link mantido.
+    fireEvent.error(screen.getByRole("img", { name: "Mídia anexada" }));
+    expect(screen.queryByRole("img", { name: "Mídia anexada" })).toBeNull();
+    expect(screen.getByText("Não foi possível carregar a prévia do arquivo.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Abrir arquivo" })).toHaveAttribute(
+      "href",
+      "https://storage.local/signed/natal.png?token=2",
+    );
+
+    // Arquivo trocado: a URL nova vale.
+    Object.assign(campanha.data, {
+      midia_storage_path: "org/campaigns/44444444-4444-4444-8444-444444444444.png",
+      midia_url: "https://storage.local/signed/outro.png?token=3",
+    });
+    rerender(<DetalheDaCampanha id="c1" />);
+    expect(screen.getByRole("img", { name: "Mídia anexada" })).toHaveAttribute(
+      "src",
+      "https://storage.local/signed/outro.png?token=3",
+    );
+  } finally {
+    Object.assign(campanha.data, anterior);
+    delete (campanha.data as Record<string, unknown>).midia_storage_path;
+    delete (campanha.data as Record<string, unknown>).midia_media_mime;
+    delete (campanha.data as Record<string, unknown>).midia_media_size_bytes;
+    delete (campanha.data as Record<string, unknown>).midia_url;
+  }
+});
+
+describe.each(["pre_go_live", "pre_go_live_indisponivel"])("falha %s do destinatário", (codigo) => {
+  function abrir() {
+    estado.destinatarios = [
+      {
+        id: "d1",
+        contact_id: "p1",
+        status: "failed",
+        eligibility_status: "eligible",
+        codigo_da_falha: codigo,
+        contacts: { name: "Maria", display_name: null },
+      },
+    ];
+    render(<DetalheDaCampanha id="c1" />);
+    return within(screen.getByTestId("motivo-da-falha"));
+  }
+
+  it("o administrador vê o motivo com o link para Conexões", () => {
+    const motivo = abrir();
+    expect(motivo.getByRole("link", { name: "Abrir Conexões" })).toHaveAttribute(
+      "href",
+      "/app/connections",
+    );
+  });
+
+  it("o gerente vê o motivo com o pedido a quem administra, sem o link", () => {
+    papel.atual = "manager";
+    const motivo = abrir();
+    expect(motivo.getByText(/Configurar acesso da IA/)).toHaveTextContent("Peça a quem administra");
+    expect(motivo.queryByRole("link")).toBeNull();
+  });
 });

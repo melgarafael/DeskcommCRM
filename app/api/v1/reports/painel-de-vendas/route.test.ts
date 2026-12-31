@@ -44,6 +44,11 @@ function makeDb(entrada: Linha[] | Record<string, Linha[]>, erro: string | null 
             vendas_registradas: (tabelas.vendas_registradas ?? []).filter((v) => v.lead_id === lead.id),
           }));
         }
+        if (tabela === "crm_leads") {
+          // Só as colunas pedidas, como o PostgREST: coluna esquecida no `select` falta aqui.
+          const pedidas = columns.split(",").map((c) => c.trim().replace(/\(.*$/, ""));
+          linhas = linhas.map((l) => Object.fromEntries(Object.entries(l).filter(([c]) => pedidas.includes(c))));
+        }
         return b;
       },
       limit(n: number, opts: { referencedTable: string }) {
@@ -138,6 +143,21 @@ describe("GET /api/v1/reports/painel-de-vendas", () => {
     });
     expect(corpo.data.conversao).toBeCloseTo(2 / 3);
     expect((corpo.data.serie as unknown[]).length).toBe(19);
+  });
+
+  it("negócio levado para outro funil não entra nos perdidos do cartão", async () => {
+    authOk();
+    makeDb([
+      { status: "won", closed_at: "2026-11-03T15:00:00.000Z", value_cents: 30_000, currency: "BRL" },
+      { status: "lost", lost_reason: "preco", closed_at: "2026-11-05T15:00:00.000Z", value_cents: 9_000, currency: "BRL" },
+      { status: "lost", lost_reason: "moved_to_another_pipeline", closed_at: "2026-11-06T15:00:00.000Z", value_cents: 9_000, currency: "BRL" },
+      { status: "lost", lost_reason: "moved_to_another_pipeline", closed_at: "2026-11-07T15:00:00.000Z", value_cents: 9_000, currency: "BRL" },
+    ]);
+
+    const corpo = (await (await GET(pedir())).json()) as { data: Record<string, unknown> };
+
+    // 1 ganho e 1 perda: 50%. Contando as duas trocas, o cartão dizia 25%.
+    expect(corpo.data).toMatchObject({ negocios_ganhos: 1, perdidos: 1, conversao: 0.5 });
   });
 
   it("sem parâmetro, o período é o mês corrente da organização", async () => {

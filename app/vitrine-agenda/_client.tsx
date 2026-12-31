@@ -236,7 +236,7 @@ export function VitrineDaAgenda() {
           horariosPorDia={{}}
           publicouHorarios={false}
           fusoSuposto
-          fontesDefasadas={[{ nome: "Google · ana@clinica.com", desde: "ontem às 18h" }]}
+          fontesDefasadas={[{ nome: "Google", desde: new Date(ANCORA.getTime() - 86_400_000).toISOString() }]}
         />
       </Secao>
 

@@ -152,3 +152,24 @@ describe("excluir empresa (#1937)", () => {
     expect(deletions[0]![0]).toBe(`/api/v1/companies/${EMPRESA}`);
   });
 });
+
+describe("contato ligado direto à empresa", () => {
+  it("aparece em Telefones e e-mails mesmo sem nenhuma pessoa", async () => {
+    fetchMock.mockImplementationOnce(async () =>
+      resposta(true, {
+        data: {
+          company: empresa,
+          people: [],
+          contacts: [],
+          direct_contacts: [{ id: "c-1", name: "Recepção", phone_number: "+5516999990000" }],
+        },
+      }),
+    );
+    await renderTela();
+
+    const link = screen.getByRole("link", { name: "Recepção" });
+    expect(link.getAttribute("href")).toBe("/app/contacts/c-1");
+    expect(screen.getByText("Ligado direto à empresa")).toBeTruthy();
+    expect(screen.queryByText("Nenhum telefone ligado às pessoas desta empresa.")).toBeNull();
+  });
+});
