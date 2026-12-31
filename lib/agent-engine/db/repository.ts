@@ -134,6 +134,8 @@ export type InboxKind =
   // e a conta de recebimento que parou ou foi trocada, para quem administra.
   | 'pagamento_do_cliente'
   | 'conta_de_recebimento'
+  | 'conta_de_login_trancada'
+  | 'pico_de_falhas_de_login'
   // (migration 0655, issue #2529) O prazo da tarefa pede gente ANTES de vencer
   // (`task_due`) e pede quando ela vence sem conclusão (`task_overdue`). Dois
   // kinds, e não um: quem lê a Central decide pelo rótulo se ainda dá tempo de

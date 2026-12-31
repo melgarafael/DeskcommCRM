@@ -11,6 +11,7 @@ import { loginSchema, type LoginInput } from "@/lib/auth/schemas";
 import { audit, hashEmail } from "@/lib/audit";
 import { reconhecerDispositivoConfiavel } from "@/lib/auth/dispositivo-confiavel";
 import { invalidarUsuario } from "@/lib/auth/cache-curto";
+import { reconhecerDispositivo } from "@/lib/auth/dispositivo-conhecido";
 import {
   authRateLimited,
   bloqueioProgressivoDeConta,
@@ -155,6 +156,8 @@ export async function signInWithPassword(input: LoginInput, next?: string): Prom
     ip,
     userAgent,
   });
+
+  await reconhecerDispositivo(data.user.id, { ip, userAgent, requestId });
 
   // Server-side redirect ensures fresh session cookie is sent to browser.
   redirect(safeNext(next, "/app"));

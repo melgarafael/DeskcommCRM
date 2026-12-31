@@ -88,6 +88,7 @@ export const REFERENCIAS_DE_AVISO = {
   // A anotação do agente que espera aprovação (`lib/ai/aviso-de-anotacao-pendente.ts`).
   // `manager`: a régua da tela Memória da IA e do PATCH que aprova.
   org_memory_entry: { tabela: "org_memory_entries", papel: "manager", rotulo: "Revisar anotações", href: () => "/app/ai/memory" },
+  team_member: { tabela: "user_organizations", papel: "admin", rotulo: "Abrir a equipe", href: () => "/app/team" },
   // A cobrança do cliente final (ADR-0009). A lista, e não a conversa: ela pode
   // ter sido apagada, e o dinheiro continua precisando de alguém.
   pagamento_recebimento: { tabela: "pagamento_recebimentos", papel: "agent", rotulo: "Abrir a cobrança", href: (id: string) => `/app/pagamentos?cobranca=${id}` },
@@ -238,6 +239,15 @@ export const POLITICAS_DE_AVISO = {
     refs: [],
     orientacao: "Confirme com a pessoa que ela reconhece a troca. Se não reconhece, fale com quem administra o servidor.",
     geral: { papel: "admin", href: "/app/team", rotulo: "Abrir a equipe" },
+  },
+  conta_de_login_trancada: {
+    refs: ["team_member"],
+    orientacao: "Confirme com a pessoa se era ela tentando entrar e destranque em Equipe.",
+  },
+  pico_de_falhas_de_login: {
+    refs: [],
+    orientacao: "Confira os últimos acessos da equipe e exija a verificação em duas etapas.",
+    geral: { papel: "admin", href: "/app/settings/security", rotulo: "Abrir Segurança" },
   },
   // Os dois avisos de prazo de tarefa (#2529) levam à tarefa, e a orientação
   // diz as DUAS saídas possíveis — concluir ou reagendar — porque as duas são

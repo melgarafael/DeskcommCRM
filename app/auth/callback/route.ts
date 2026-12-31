@@ -10,6 +10,8 @@ import { respostaDePonte } from "@/lib/auth/ponte-de-volta";
 import { safeNext } from "@/lib/auth/safe-next";
 import { reconhecerDispositivoConfiavel } from "@/lib/auth/dispositivo-confiavel";
 import { invalidarUsuario } from "@/lib/auth/cache-curto";
+import { reconhecerDispositivo } from "@/lib/auth/dispositivo-conhecido";
+import { ipDoCliente } from "@/lib/http/ip-do-cliente";
 import { audit } from "@/lib/audit";
 import { marcaDaSaida } from "@/lib/branding/saida";
 import { env } from "@/lib/env";
@@ -192,12 +194,18 @@ export async function GET(request: NextRequest) {
   }
 
   if (organizacaoId) {
+    const acesso = {
+      ip: ipDoCliente(request.headers),
+      userAgent: request.headers.get("user-agent"),
+      requestId,
+    };
     await audit({
       action: "auth.login_success",
       actorUserId: usuario.id,
       metadata: { provider: "google" },
-      requestId,
+      ...acesso,
     });
+    await reconhecerDispositivo(usuario.id, acesso);
     // ENTRADA: o destino é `/app` (ou o `next` pedido) — tela COM sessão, logo
     // ponte e não 302 (issue #1646).
     return await paraTelaAutenticada(safeNext(next, "/app"));

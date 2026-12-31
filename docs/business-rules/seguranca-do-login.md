@@ -18,3 +18,15 @@ Regras da issue #4743. O mapa é `docs/architecture/limite-de-tentativas-de-logi
 - Sem envio de e-mail e sem outra sessão aberta, a saída é o `reset-password.sh` do kit.
 
 Quem sabe só o e-mail de alguém consegue trancar a senha dessa pessoa. É o preço da trava longa, e as saídas acima existem por isso.
+
+## Avisos
+
+- **Conta trancada:** e-mail ao dono (uma vez por trava) e um aviso na Central para cada administrador de cada organização em que a pessoa tem acesso ativo. Destrancar, por qualquer caminho, resolve o aviso.
+- **Pico de senhas erradas:** mais de 20 em 10 minutos, somando pelo menos duas contas da mesma empresa. Avisa os administradores no máximo uma vez por hora. E-mail que não é de ninguém da empresa não entra na conta.
+- **Navegador novo:** e-mail ao dono. O primeiro navegador de cada pessoa só é registrado, então ninguém recebe e-mail por causa da atualização.
+- **WhatsApp:** desligado de fábrica, em IA › Aviso no WhatsApp. Usa o número da equipe já configurado ali e só conexão que aceite texto livre.
+- Sem envio de e-mail configurado, só o e-mail deixa de sair. A Central avisa e o administrador destranca.
+
+## Últimos acessos
+
+Configurações › Segurança mostra ao administrador as entradas e as senhas erradas de cada pessoa ativa da empresa: últimos 30 dias, a partir da entrada dela na empresa, com data, IP e navegador. A fonte é `api_audit_log`.

@@ -2883,9 +2883,32 @@ export type Database = {
           },
         ];
       };
+      auth_dispositivos_conhecidos: {
+        Row: {
+          primeiro_acesso_em: string;
+          token_hash: string;
+          ultimo_acesso_em: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          primeiro_acesso_em?: string;
+          token_hash: string;
+          ultimo_acesso_em?: string;
+          user_id: string;
+        };
+        Update: {
+          primeiro_acesso_em?: string;
+          token_hash?: string;
+          ultimo_acesso_em?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
       auth_falhas_de_login: {
         Row: {
           atualizada_em: string;
+          dono_avisado_em: string | null;
           email_hash: string;
           falhas_na_tela: string[];
           falhas_no_servico: string[];
@@ -2895,6 +2918,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           atualizada_em?: string;
+          dono_avisado_em?: string | null;
           email_hash: string;
           falhas_na_tela?: string[];
           falhas_no_servico?: string[];
@@ -2903,6 +2927,7 @@ export type Database = {
         };
         Update: {
           atualizada_em?: string;
+          dono_avisado_em?: string | null;
           email_hash?: string;
           falhas_na_tela?: string[];
           falhas_no_servico?: string[];

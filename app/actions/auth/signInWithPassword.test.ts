@@ -27,6 +27,7 @@ vi.mock("@/lib/auth/conta-trancada", () => ({
   destrancarConta: vi.fn(async () => true),
 }));
 vi.mock("@/lib/auth/dispositivo-confiavel", () => ({ reconhecerDispositivoConfiavel: vi.fn(async () => false) }));
+vi.mock("@/lib/auth/dispositivo-conhecido", () => ({ reconhecerDispositivo: vi.fn(async () => undefined) }));
 
 const signIn = vi.fn(async () => ({
   data: { user: null, session: null },

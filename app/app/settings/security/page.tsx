@@ -10,6 +10,7 @@ import { empresaExigeMfa, politicaDaEmpresa, type PapelMinimoDeMfa } from "@/lib
 import { listarDispositivosConfiaveis } from "@/lib/auth/dispositivo-confiavel";
 import { bloqueioDeChamadasLigado } from "@/lib/organizacao/bloqueio-de-chamadas";
 import { BloqueioDeChamadas } from "./_bloqueioDeChamadas";
+import { AcessosDaEquipe } from "./_acessosDaEquipe";
 import { SecurityClient } from "./_client";
 import { traduzir } from "@/lib/i18n/dicionario";
 
@@ -99,6 +100,8 @@ export default async function SecurityPage() {
         dispositivos={dispositivos}
         semCodigos={semCodigos}
       />
+
+      {org?.role === "admin" && <AcessosDaEquipe usuarioAtual={user.id} />}
 
       {org?.role === "admin" && <BloqueioDeChamadas ligado={chamadasBloqueadas} />}
     </div>

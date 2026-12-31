@@ -9,6 +9,7 @@ import { ipDoCliente } from "@/lib/http/ip-do-cliente";
 import { createClient } from "@/lib/supabase/server";
 import { audit } from "@/lib/audit";
 import { logger } from "@/lib/logger";
+import { reconhecerDispositivo } from "@/lib/auth/dispositivo-conhecido";
 import { confiarNesteDispositivo, DIAS_DE_CONFIANCA } from "@/lib/auth/dispositivo-confiavel";
 import {
   AUTH_LIMITS,
@@ -96,6 +97,8 @@ export async function verifyMfa(code: string, next?: string, confiar = false): P
     ip,
     userAgent,
   });
+
+  await reconhecerDispositivo(user.id, { ip, userAgent, requestId });
 
   // O código já foi provado e a sessão já é aal2: falhar em LEMBRAR o navegador
   // não pode virar falha de login. Sem a linha, o próximo login só pede o código.
