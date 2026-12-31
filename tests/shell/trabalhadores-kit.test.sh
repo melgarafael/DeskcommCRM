@@ -229,7 +229,7 @@ nao_desceu() {  # nao_desceu <o que o registro diz> <texto>
 }
 nao_desceu privado "ainda não foi aberta ao público"
 check "    com quem resolve" tem "DeskcommCRM/issues" "$OUT"
-check "    e como seguir sem esperar" tem "docker build -t $NS/deskcomm-trabalhadores:0.9.0 -f docker/trabalhadores/Dockerfile ." "$OUT"
+check "    sem ensinar a construir a imagem no servidor" sh -c '! grep -q "docker build" "$1"' _ "$OUT"
 check "    a que já está no disco basta" tem "pull -q --policy missing trabalhadores-baixar" "$DOCKER_LOG"
 nao_desceu 404 "Espere meia hora"
 nao_desceu 200 "Rode de novo em alguns minutos"

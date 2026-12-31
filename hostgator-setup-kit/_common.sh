@@ -424,7 +424,7 @@ subir_trabalhadores() {  # só com o que já está no disco: não baixa nem cons
 
 # O que a pessoa faz quando a imagem deles não desce. Também serve ao Contribuidor, que usa a mesma.
 QUANDO_TENTAR="Tente de novo daqui a pouco."
-orientar_download_da_imagem() {  # orientar_download_da_imagem <imagem:versão> <política>
+orientar_download_da_imagem() {  # orientar_download_da_imagem <imagem:versão>
   local ref="$1" versao="${1##*:}" estado
   case "$ref" in "$IMG_TRABALHADORES":*) ;; *) return 0 ;; esac
   QUANDO_TENTAR="Veja acima o que fazer."
@@ -436,11 +436,7 @@ orientar_download_da_imagem() {  # orientar_download_da_imagem <imagem:versão> 
     401|403)
       c_ylw "  O registro recusou o download: a imagem dos trabalhadores de IA ainda não foi aberta ao público."
       c_ylw "  O defeito não é deste servidor, e só quem publica o CRM resolve. Avise em:"
-      c_ylw "    https://github.com/${IMG_NS#*/}/DeskcommCRM/issues"
-      if [ "$2" != always ]; then
-        c_ylw "  Se não quiser esperar, monte a imagem aqui (uns 200 MB) e rode de novo o que você tentou:"
-        c_ylw "    cd $PWD && docker build -t $ref -f docker/trabalhadores/Dockerfile ."
-      fi ;;
+      c_ylw "    https://github.com/${IMG_NS#*/}/DeskcommCRM/issues" ;;
     404)
       c_ylw "  A versão $versao ainda não tem a imagem dos trabalhadores de IA. Ela sai alguns minutos depois de cada versão."
       c_ylw "  Espere meia hora e rode de novo. Se continuar, atualize o CRM: bash hostgator-setup-kit/update.sh" ;;
@@ -461,7 +457,7 @@ baixar_trabalhadores() {  # a imagem nossa e os programas de terceiros, da orige
   if [ "${TRABALHADORES_PULL_POLICY:-always}" != "never" ]; then
     # Versão com número não muda: a que já está no disco serve, e o registro nem é consultado.
     dc_trabalhadores 900 pull -q --policy "$([ "${TRABALHADORES_PULL_POLICY:-always}" = missing ] && echo missing || echo always)" \
-      trabalhadores-baixar || { orientar_download_da_imagem "${TRABALHADORES_IMAGE:-${IMG_TRABALHADORES}:stable}" "${TRABALHADORES_PULL_POLICY:-always}"; return 1; }
+      trabalhadores-baixar || { orientar_download_da_imagem "${TRABALHADORES_IMAGE:-${IMG_TRABALHADORES}:stable}"; return 1; }
   fi
   # shellcheck disable=SC2086
   dc_trabalhadores 3600 run --rm -T trabalhadores-baixar $ids

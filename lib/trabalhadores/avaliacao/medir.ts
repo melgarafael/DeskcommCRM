@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { traduzir } from "@/lib/i18n/dicionario";
+import { idiomaDoAviso } from "@/lib/i18n/idioma-do-aviso";
 import { logger } from "@/lib/logger";
 import { ehOperante, STATUS_OPERANTE, statusDaOrgEmbutida } from "@/lib/organizacao/operante";
 import { lerPaginado } from "@/lib/supabase/pagina";
@@ -154,7 +156,41 @@ async function medirUma(admin: SupabaseClient, v: Vencida, agora: Date): Promise
         .eq("organization_id", orgId).eq("id", proposta.achado_id).eq("situacao", "em_correcao"),
     );
   }
+  if (v.proposta_id && (c.recomendacao === "reverter" || c.recomendacao === "ajustar")) {
+    // O problema continua lá: o achado volta para a lista, mesmo que outro indicador já o tivesse resolvido.
+    if (proposta?.achado_id) {
+      await ler(
+        "reabrir achado",
+        admin
+          .from("trabalhadores_achados").update({ situacao: "novo" })
+          .eq("organization_id", orgId).eq("id", proposta.achado_id).in("situacao", ["em_correcao", "resolvido"]),
+      );
+    }
+    await avisarQuePiorou(admin, orgId, v.proposta_id, c.recomendacao);
+  }
   return true;
+}
+
+/** Chama a pessoa na Central, um aviso aberto por mudança. Fecha com ela, ou sozinho quando a mudança é desfeita. */
+async function avisarQuePiorou(admin: SupabaseClient, orgId: string, propostaId: string, recomendacao: "reverter" | "ajustar"): Promise<void> {
+  const abertos = await ler<{ id: string }[]>(
+    "aviso de resultado",
+    admin
+      .from("agent_inbox_items").select("id")
+      .eq("organization_id", orgId).eq("ref_kind", "trabalhadores_proposta").eq("ref_id", propostaId).neq("status", "resolved").limit(1),
+  );
+  if (abertos.length > 0) return;
+  const idioma = await idiomaDoAviso(admin, orgId);
+  await ler(
+    "aviso de resultado",
+    admin.from("agent_inbox_items").insert({
+      organization_id: orgId, kind: "other", severity: "warn", ref_kind: "trabalhadores_proposta", ref_id: propostaId,
+      title: traduzir("O resultado não foi bom depois de uma mudança dos trabalhadores", idioma),
+      body: recomendacao === "reverter"
+        ? traduzir("A medição recomenda desfazer. Abra a mudança para ver o que ela fez e decidir.", idioma)
+        : traduzir("A medição recomenda ajustar. Abra a mudança para ver o que ela fez e pedir uma nova versão.", idioma),
+    }),
+  );
 }
 
 async function resultadoDe(admin: SupabaseClient, orgId: string, v: Vencida, agora: Date): Promise<RetratoCalculado> {

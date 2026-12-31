@@ -175,24 +175,24 @@ describe("sidebarGroups", () => {
     ]);
   });
 
-  describe("Trabalhadores entra no lugar de Casos", () => {
+  describe("Trabalhadores entra no lugar de Follow-ups, e Casos fica", () => {
     const daIa = (role: "agent" | "manager", ligada: boolean) =>
       sidebarGroups(false, role, undefined, ["trabalhadores"], ligada ? ["trabalhadores"] : [])
         .find((g) => g.group.id === "ia")
         ?.items.map((i) => i.href);
 
     it("só para quem enxerga Trabalhadores, na empresa que ligou", () => {
-      expect(daIa("manager", true)).toEqual(["/app/ai/agents", "/app/ai/followups", "/app/trabalhadores"]);
+      expect(daIa("manager", true)).toEqual(["/app/ai/agents", "/app/ai/cases", "/app/trabalhadores"]);
       expect(daIa("manager", false)).toEqual(["/app/ai/agents", "/app/ai/followups", "/app/ai/cases"]);
-      expect(daIa("agent", true)).toContain("/app/ai/cases");
+      expect(daIa("agent", true)).toEqual(expect.arrayContaining(["/app/ai/cases", "/app/ai/followups"]));
       expect(daIa("agent", true)).not.toContain("/app/trabalhadores");
     });
 
-    it("Casos continua no hub e no ⌘K", () => {
+    it("Follow-ups continua no hub e no ⌘K", () => {
       const noHub = hubSections("ia", false, "manager", undefined, ["trabalhadores"], ["trabalhadores"]);
-      expect(noHub.flatMap((s) => s.items).map((i) => i.href)).toContain("/app/ai/cases");
+      expect(noHub.flatMap((s) => s.items).map((i) => i.href)).toContain("/app/ai/followups");
       const naBusca = searchable(false, "manager", undefined, ["trabalhadores"], ["trabalhadores"]);
-      expect(naBusca.map((i) => i.href)).toContain("/app/ai/cases");
+      expect(naBusca.map((i) => i.href)).toContain("/app/ai/followups");
     });
 
     it("não acrescenta item ao menu", () => {

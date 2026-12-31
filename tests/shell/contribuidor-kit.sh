@@ -133,7 +133,7 @@ printf 'MemAvailable: 8000000 kB\n' > "$WORK/meminfo"
 touch "$WORK/travado-9"; kit -- ligar claude; check "espera a atualização do CRM" tem "atualização em andamento" "$OUT"; check "sem tocar no Docker" nada_subiu; rm "$WORK/travado-9"
 touch "$WORK/cfg-privada" "$WORK/cfg-baixa"; kit -- ligar claude; rm "$WORK/cfg-privada" "$WORK/cfg-baixa"
 check "a imagem ainda não é pública: diz quem resolve" sh -c '[ "$1" -ne 0 ] && grep -q "DeskcommCRM/issues" "$2" && ! grep -q "Tente de novo daqui" "$2"' _ "$RC" "$OUT"
-check "  e como seguir sem esperar" tem "docker build -t $NS/deskcomm-trabalhadores:0.9.0" "$OUT"
+check "  sem ensinar a construir a imagem no servidor" sh -c '! grep -q "docker build" "$1"' _ "$OUT"
 kit -- ligar claude; check "liga" igual "$RC" 0
 check "com o programa pedido" tem "run --rm -T --name deskcomm-contribuidor-instalar instalar claude_code" "$DOCKER_LOG"
 

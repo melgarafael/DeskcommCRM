@@ -17,6 +17,7 @@ import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
+import { traduzir } from "@/lib/i18n/dicionario";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -89,7 +90,7 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
         request_id: requestId,
         error: erro instanceof Error ? erro.message : String(erro),
       });
-      return fail("unavailable", "O banco não respondeu agora. Nada foi aplicado. Tente de novo em alguns minutos.", 503, { requestId });
+      return fail("unavailable", traduzir("O banco não respondeu agora. Nada foi aplicado. Tente de novo em alguns minutos.", authz.idioma ?? "pt-BR"), 503, { requestId });
     }
   } else {
     result = await aplicar();

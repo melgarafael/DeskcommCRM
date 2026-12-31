@@ -418,6 +418,8 @@ describe("Trabalhadores: a filha nunca tem mais que a mãe", () => {
   it("ferramentas, autonomia, verba e mandato", async () => {
     const e = await abrirEmpresa();
     const mandato = { operacoes: ["negocios.tarefa"], max_itens: 5, valido_ate: "2099-01-01T00:00:00Z" };
+    // Autorização antes, só de uma pessoa na tela: nem por token, nem por rotina.
+    for (const origem of ["api", "rotina"]) expect(await erro(criar(e, { origem, mandato }))).toBe("trabalhadores_mandato_so_da_pessoa");
     await criar(e, { ferramentas: ["a", "b"], autonomia: 3, verba_centavos: 100, mandato });
     const t = await reivindicarSempre();
     const filha = (dados: object) => delegar(e, t, { verba_centavos: 10, ...dados });
@@ -644,10 +646,12 @@ describe("Trabalhadores: registro", () => {
   it("ligar e desligar conserva o resto das configurações", async () => {
     const e = await abrirEmpresa();
     await pool.query(`update public.organizations set settings = '{"outra": 1, "trabalhadores": {"ativa": true, "x": 2}}' where id = $1`, [e.org]);
-    await pool.query("select public.fn_trabalhadores_configurar($1, false, $2)", [e.org, e.autor]);
+    await pool.query("select public.fn_trabalhadores_configurar($1, false, $2)", [e.org, await membro(e.org, "admin")]);
     expect(await valor("select settings from public.organizations where id = $1", [e.org])).toMatchObject({ outra: 1, trabalhadores: { ativa: false, x: 2 } });
     expect(await valor("select public.fn_trabalhadores_empresa_ligada($1)", [e.org])).toBe(false);
-    expect(await erro(valor("select public.fn_trabalhadores_configurar($1, true, $2)", [e.org, await membro(e.org, "agent")]))).toBe("trabalhadores_autor_sem_acesso");
+    // Ligar é do administrador: o gerente, que cria tarefas, não passa.
+    for (const papel of ["agent", "manager"])
+      expect(await erro(valor("select public.fn_trabalhadores_configurar($1, true, $2)", [e.org, await membro(e.org, papel)]))).toBe("trabalhadores_autor_sem_acesso");
   });
 
   it("nenhuma função do módulo é da sessão, e as internas não são nem do servidor", async () => {

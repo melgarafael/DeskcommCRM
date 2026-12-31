@@ -1179,7 +1179,10 @@ create or replace function public.fn_trabalhadores_configurar(p_org uuid, p_liga
 returns void language plpgsql security definer set search_path = public, pg_temp as $f$
 begin
   if p_ligar is null then raise exception 'trabalhadores_configuracao_invalida'; end if;
-  if not public.fn_trabalhadores_autor_vale(p_org, p_autor) then
+  -- Ligar e desligar é do administrador, como na rota. O gerente usa.
+  if not exists (select 1 from public.user_organizations
+                  where organization_id = p_org and user_id = p_autor and accepted_at is not null
+                    and revoked_at is null and role::text = 'admin') then
     raise exception 'trabalhadores_autor_sem_acesso';
   end if;
   update public.organizations
@@ -1323,6 +1326,8 @@ end;
 $f$;
 revoke execute on function public.fn_trabalhadores_limite_apagado(uuid, uuid) from public, anon, authenticated, service_role;
 
+-- ponytail: a trava da fila é uma só para a instalação, e quem a pega só escreve no banco, sem esperar rede. Com muitas
+-- empresas movimentadas ao mesmo tempo, o caminho é uma trava por empresa.
 -- Depender de si, em círculo, ou da mãe (que espera por ela) nunca terminaria.
 create or replace function public.fn_trabalhadores_sem_ciclo()
 returns trigger language plpgsql security definer set search_path = public, pg_temp as $f$
@@ -2294,6 +2299,8 @@ begin
     v_mandato := v_mae.mandato;
   elsif v_origem = 'trabalhador' or v_execucao_mae is not null then
     raise exception 'trabalhadores_tarefa_inexistente';
+  elsif v_mandato is not null and v_origem not in ('pessoa', 'relatorio_do_dia', 'assistente') then
+    raise exception 'trabalhadores_mandato_so_da_pessoa';
   end if;
   if (v_inicio is null) <> (v_fim is null) or v_fim <= v_inicio then raise exception 'trabalhadores_periodo_invalido'; end if;
 
@@ -2479,6 +2486,11 @@ begin
        else 'aplicada_em_parte' end,
          medicao_pendente_desde = case when v_itens.aplicados > 0 then now() end
    where organization_id = p_org and id = p_proposta;
+  -- Desfeita por inteiro: o aviso de que ela piorou o resultado já foi atendido.
+  if v_itens.revertidos > 0 and v_itens.aplicados + v_itens.incertos = 0 then
+    update public.agent_inbox_items set status = 'resolved', resolved_at = now()
+     where organization_id = p_org and ref_kind = 'trabalhadores_proposta' and ref_id = p_proposta and status <> 'resolved';
+  end if;
   perform public.fn_trabalhadores_assentar(p_org, v_proposta.tarefa_id, public.fn_trabalhadores_quem_decidiu(p_org, p_proposta));
 end;
 $f$;

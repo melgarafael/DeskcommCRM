@@ -31,7 +31,7 @@ test.describe.configure({ mode: "serial", timeout: 240_000 });
 
 let c: Cenario;
 test.beforeAll(async () => {
-  c = await abrirCenario("Clínica Aurora");
+  c = await abrirCenario("Clínica Aurora", undefined, false);
   // O agente nasce com o modelo da chave que a empresa cadastrou em Provedores.
   await cadastrarChave(c);
 });
@@ -39,8 +39,12 @@ test.afterAll(() => fecharCenario(c));
 
 test("da empresa vazia à operação montada", async ({ page }) => {
   await entrar(page, c);
-  await page.goto("/app/trabalhadores");
   const tela = page.getByRole("main");
+  // O módulo nasce desligado em cada empresa: ligar é a primeira coisa que o administrador faz.
+  await page.goto("/app/settings/trabalhadores");
+  await tela.getByRole("switch", { name: "Usar trabalhadores nesta empresa" }).click();
+  await expect(page.getByText("Trabalhadores ligados.", { exact: true })).toBeVisible();
+  await page.goto("/app/trabalhadores");
   await expect(tela.getByText("Uma equipe de IA para melhorar o seu atendimento")).toBeVisible();
   await expect(tela.getByRole("link", { name: "Ver os casos que a IA passou para a sua equipe" })).toHaveAttribute("href", "/app/ai/cases");
   await fotografar(page, "1-primeiro-uso");

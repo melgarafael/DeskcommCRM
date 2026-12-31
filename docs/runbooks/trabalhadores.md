@@ -182,6 +182,14 @@ bash hostgator-setup-kit/trabalhadores.sh situacao
 
 Cada programa usa até 2 GB enquanto trabalha. Se a memória do servidor acabar, quem é parado primeiro é o trabalhador, não o CRM. A tarefa mostra que o programa parou no meio e é tentada mais uma vez. Se isso se repetir, peça tarefas menores ou aumente a memória do servidor. Se faltar memória na hora de ligar, o comando avisa e não muda nada.
 
+### Subir o CRM à mão
+
+Quem roda `docker compose up -d` sem o kit precisa levar também o arquivo dos trabalhadores, senão eles perdem a ligação com o CRM sem aviso. O comando completo está em [Deploy em produção](deploy.md). Se já aconteceu, rode `bash hostgator-setup-kit/trabalhadores.sh ligar claude` (ou `codex`).
+
+### Limitar o processador
+
+Por padrão, não há limite. Para pôr um, escreva `TRABALHADORES_CPUS=1.5` no arquivo `.env` da pasta do CRM, com o número de processadores que cada contêiner deles pode usar, e rode o mesmo `ligar`.
+
 ### Atualização do CRM
 
 A equipe para enquanto o CRM atualiza e volta sozinha no fim. Se não voltar, a atualização mostra o comando para ligar de novo.

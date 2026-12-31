@@ -65,7 +65,7 @@ export async function abrirPessoa(c: Cenario, papel: "manager" | "agent", nome: 
 }
 
 /** Instala o módulo, se a instalação ainda não o tem, e abre uma empresa vazia com um administrador. */
-export async function abrirCenario(nome: string, sufixo = randomUUID().slice(0, 8)): Promise<Cenario> {
+export async function abrirCenario(nome: string, sufixo = randomUUID().slice(0, 8), ativa = true): Promise<Cenario> {
   const org = randomUUID();
   const { usuario, email, senha } = await criarUsuario("Marina Prado", sufixo);
   await gravar("organizations", {
@@ -76,7 +76,7 @@ export async function abrirCenario(nome: string, sufixo = randomUUID().slice(0, 
     timezone: "America/Sao_Paulo",
     locale: "pt-BR",
     onboarded_at: new Date().toISOString(),
-    settings: { trabalhadores: { ativa: true } },
+    settings: { trabalhadores: { ativa } },
   });
   await gravar("user_organizations", {
     organization_id: org,

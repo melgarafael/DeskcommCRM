@@ -181,7 +181,7 @@ baixar_imagem() { com_limite 900 docker pull -q "$IMAGEM" >/dev/null 8>&- 9>&- &
 preparar_pecas() {  # imagem, volumes e programa de IA; o que já está aqui não é baixado de novo
   if [ "$POLITICA" = always ] || ! docker image inspect "$IMAGEM" >/dev/null 2>&1; then
     [ "$POLITICA" = never ] || vigiado - baixar_imagem \
-      || { ! tem_espaco || orientar_download_da_imagem "$IMAGEM" "$POLITICA"; return 1; }
+      || { ! tem_espaco || orientar_download_da_imagem "$IMAGEM"; return 1; }
   fi
   rodar_vigiado 900 /dev/null pastas pastas \
     && vigiado - compose 1800 /dev/null pull -q --policy missing preparar || return 1

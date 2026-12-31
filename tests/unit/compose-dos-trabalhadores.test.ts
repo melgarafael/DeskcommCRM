@@ -109,14 +109,17 @@ describe("a publicação da imagem é opcional", () => {
     }),
   );
 
-  it("nenhum trabalho das outras imagens espera por ela", () => {
+  it("das outras imagens, só o portão do PR olha para ela", () => {
     const dela = Object.keys(jobs).filter((j) => j.includes("trabalhadores"));
     expect(dela.sort()).toEqual([
       "imagem-dos-trabalhadores", "publicar-trabalhadores", "stable-dos-trabalhadores", "trabalhadores-baixam-sem-login",
     ]);
     expect(jobs["imagens-ok"]?.needs.length).toBeGreaterThan(2);
     for (const [nome, { bloco }] of Object.entries(jobs).filter(([n]) => !dela.includes(n)))
-      for (const job of dela) expect(bloco, nome).not.toContain(job);
+      for (const job of dela)
+        if (nome !== "imagens-ok" || job !== "imagem-dos-trabalhadores") expect(bloco, nome).not.toContain(job);
+    // O que ele aceita em cada evento está em imagens-ok-so-aceita-pulo-declarado.test.ts.
+    expect(jobs["imagens-ok"]?.needs).toContain("imagem-dos-trabalhadores");
   });
 
   it("o que roda em PR não pode publicar, e `stable` espera o canal das outras", () => {

@@ -48,9 +48,9 @@ Se a resposta for "o cliente", a peça está errada e vira imagem publicada.
 **Uma imagem nossa é opcional:** `deskcomm-trabalhadores`, em `docker-compose.trabalhadores.yml`.
 O `update.sh` e o `install.sh` só a consideram quando `TRABALHADORES_PROGRAMAS` está preenchido no
 `.env`, e quem preenche é `trabalhadores.sh ligar`. Ela segue os invariantes com três diferenças
-deliberadas: fica fora da matriz, do `imagens-ok` e da promoção de `stable` das outras quatro (tem
-trabalhos próprios no mesmo `publish-image.yml`), porque a falha dela não pode segurar a versão de
-quem não a usa; sai só em `linux/amd64`, e o kit recusa outra arquitetura antes de baixar; e não
+deliberadas: fica fora da matriz e da promoção de `stable` das outras quatro (tem trabalhos próprios
+no mesmo `publish-image.yml`), porque a falha dela não pode segurar a versão de quem não a usa; o
+`imagens-ok` a exige só em PR, para reprovar a mudança que a quebrou; sai só em `linux/amd64`, e o kit recusa outra arquitetura antes de baixar; e não
 leva dentro os programas de IA de terceiros, que são baixados da origem oficial na máquina do
 cliente, com versão e soma presas em `docker/trabalhadores/VERSOES`.
 

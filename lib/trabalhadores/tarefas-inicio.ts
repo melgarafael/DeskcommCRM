@@ -249,10 +249,10 @@ async function mudancasDesde(admin: SupabaseClient, orgId: string, desde: string
         .limit(500),
       "trabalhadores_eventos",
     ),
-    ler<Array<{ tarefa_id: string; created_at: string }>>(
+    ler<Array<{ tarefa_id: string; dados: { recomendacao?: string | null }; created_at: string }>>(
       admin
         .from("trabalhadores_eventos")
-        .select("tarefa_id, created_at")
+        .select("tarefa_id, dados, created_at")
         .eq("organization_id", orgId)
         .eq("tipo", "avaliacao_medida")
         .gt("created_at", desde)
@@ -295,7 +295,7 @@ async function mudancasDesde(admin: SupabaseClient, orgId: string, desde: string
     })),
     ...porProposta.values(),
     ...medidas.map((m): Mudanca => ({
-      tipo: "resultado_medido",
+      tipo: m.dados.recomendacao === "reverter" || m.dados.recomendacao === "ajustar" ? "resultado_piorou" : "resultado_medido",
       ref_id: m.tarefa_id,
       titulo: titulosDasTarefas.find((t) => t.id === m.tarefa_id)?.titulo ?? null,
       em: m.created_at,

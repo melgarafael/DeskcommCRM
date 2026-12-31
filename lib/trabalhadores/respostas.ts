@@ -398,7 +398,7 @@ export interface InicioDosTrabalhadores {
   entregas: (EntregaDaTarefa & { tarefa_titulo: string | null; trabalhador: Referencia | null })[];
   mudancas: {
     desde: string | null;
-    itens: { tipo: "tarefa_concluida" | "tarefa_falhou" | "proposta_aplicada" | "proposta_revertida" | "resultado_medido"; ref_id: string; titulo: string | null; em: string }[];
+    itens: { tipo: "tarefa_concluida" | "tarefa_falhou" | "proposta_aplicada" | "proposta_revertida" | "resultado_medido" | "resultado_piorou"; ref_id: string; titulo: string | null; em: string }[];
   };
 }
 

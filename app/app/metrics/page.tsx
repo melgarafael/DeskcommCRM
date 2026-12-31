@@ -125,9 +125,7 @@ export default async function MetricsPage({
               : t("Atrito, seu funil e seu desempenho.")}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {canRead && <AbrirModoTv />}
-        </div>
+        {canRead && <AbrirModoTv />}
       </header>
 
       {canRead ? (

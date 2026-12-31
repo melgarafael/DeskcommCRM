@@ -5,7 +5,6 @@ import { usePathname } from "next/navigation";
 
 import { ContadorDaFila } from "@/components/shell/ContadorDaFila";
 import { ContadorDeCasos } from "@/components/shell/ContadorDeCasos";
-import { ContadorDeTrabalhadores } from "@/components/shell/ContadorDeTrabalhadores";
 import { GavetaDeNavegacao } from "@/components/shell/MobileSidebar";
 import { useAuth } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
@@ -190,7 +189,6 @@ export function BarraInferior() {
                 */}
                 {aba.contador === "fila" && <ContadorDaFila compacto />}
                 {aba.contador === "casos" && <ContadorDeCasos compacto />}
-                {aba.contador === "trabalhadores" && <ContadorDeTrabalhadores compacto />}
               </Link>
             </li>
           );

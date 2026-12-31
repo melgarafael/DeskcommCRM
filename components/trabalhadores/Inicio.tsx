@@ -311,6 +311,7 @@ const MUDANCA: Record<InicioDosTrabalhadores["mudancas"]["itens"][number]["tipo"
   proposta_aplicada: "Mudança aplicada",
   proposta_revertida: "Mudança desfeita",
   resultado_medido: "Resultado medido",
+  resultado_piorou: "Resultado pede a sua atenção",
 };
 const ONDE: Record<keyof typeof MUDANCA, string> = {
   tarefa_concluida: "/app/trabalhadores/tarefas/",
@@ -318,6 +319,7 @@ const ONDE: Record<keyof typeof MUDANCA, string> = {
   proposta_aplicada: "/app/trabalhadores/propostas/",
   proposta_revertida: "/app/trabalhadores/propostas/",
   resultado_medido: "/app/trabalhadores/resultados?tarefa=",
+  resultado_piorou: "/app/trabalhadores/resultados?tarefa=",
 };
 
 function Mudancas({ mudancas: m, aoRevisar }: { mudancas: InicioDosTrabalhadores["mudancas"]; aoRevisar: () => void }) {

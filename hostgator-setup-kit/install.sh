@@ -40,7 +40,8 @@ source "$KIT_DIR/_i18n.sh"
 
 # Este script é standalone de propósito (roda antes do clone, então não dá para
 # usar o _common.sh). As duas funções abaixo são gêmeas das de lá — se mexer
-# numa, mexa na outra.
+# numa, mexa na outra. Os overlays opcionais (trabalhadores) só estão na de lá, que
+# substitui esta depois do clone e antes de qualquer `up -d`.
 dc() {
   # Overlay da CA do Supabase (#829) — mesma condição da gêmea em _common.sh.
   # Aqui ela importa: antes do clone o overlay pode ainda não existir, e um -f

@@ -354,10 +354,24 @@ describe("avaliação depois da mudança", () => {
       if (i < 5) await passar(e, p, "2026-03-12T13:00:00Z");
     }
     const tarefa = await criar(e);
+    const relatorio = await gravar("trabalhadores_relatorios", {
+      organization_id: e.org, execucao_id: await valor("select id from public.trabalhadores_execucoes where tarefa_id = $1", [tarefa]),
+      periodo_inicio: "2026-03-01", periodo_fim: "2026-03-10", conversas_no_periodo: 0, conversas_lidas: 0,
+    });
+    // O segundo já estava resolvido, por outro indicador medido antes.
+    const achados: string[] = [];
+    for (const situacao of ["em_correcao", "resolvido"]) {
+      achados.push(await gravar("trabalhadores_achados", {
+        organization_id: e.org, relatorio_id: relatorio, ordem: achados.length + 1, categoria: "transferencia_evitavel", titulo: "Achado fictício", explicacao: "Explicação fictícia", situacao,
+      }));
+    }
+    const propostas: string[] = [];
     for (const reversivel of [true, false]) {
       const proposta = await gravar("trabalhadores_propostas", {
         organization_id: e.org, tarefa_id: tarefa, operacao: "agente.alterar", titulo: "Mudança", conteudo: "{}", impressao: "x", situacao: "aplicada", reversivel,
+        achado_id: achados[propostas.length],
       });
+      propostas.push(proposta);
       await gravar("trabalhadores_itens", {
         organization_id: e.org, proposta_id: proposta, ordem: 1, alvo_tipo: "agente", acao: "alterar", situacao: "aplicado", aplicado_em: APLICADA,
       });
@@ -368,6 +382,12 @@ describe("avaliação depois da mudança", () => {
       ["passados_para_pessoa", 5, 10, "comparado", "ajustar"], ["passados_para_pessoa", 5, 10, "comparado", "reverter"],
     ]);
     expect(await valor("select count(*)::int from public.trabalhadores_entregas where tarefa_id = $1 and tipo = 'avaliacao'", [tarefa])).toBe(2);
+    // Piorou: o achado volta para a lista, e uma pessoa é chamada, uma vez por mudança.
+    expect(await linhas("select situacao from public.trabalhadores_achados where id = any($1)", [achados])).toEqual([{ situacao: "novo" }, { situacao: "novo" }]);
+    const avisos = await linhas<{ ref_id: string; status: string; body: string }>(
+      "select ref_id, status, body from public.agent_inbox_items where organization_id = $1 and ref_kind = 'trabalhadores_proposta'", [e.org]);
+    expect(avisos.map((a) => [a.ref_id, a.status, /desfazer|ajustar/.exec(a.body)?.[0]]).sort()).toEqual(
+      [[propostas[0], "open", "desfazer"], [propostas[1], "open", "ajustar"]].sort());
   });
 
   it("grupo pequeno não conclui, grupo que sumiu fica sem dado, desfeita não mede", async () => {

@@ -781,7 +781,8 @@ export const NAV_CATALOG = [
     section: "Acompanhar o agente",
     minRole: "manager",
     sidebar: true,
-    substitui: "/app/ai/cases",
+    // Nunca Casos, que é a fila de gente esperando. O fluxo de retorno se monta poucas vezes.
+    substitui: "/app/ai/followups",
     contador: "trabalhadores",
     modulo: "trabalhadores",
     capacidade: "trabalhadores",

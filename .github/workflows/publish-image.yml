@@ -1135,7 +1135,7 @@ jobs:
     # justificativa do teste antecipa — "um job novo nasce sem bloco e herda o
     # default de novo".
     permissions: {}
-    needs: [a-tag-veio-da-main, build-and-push, juntar-manifestos, imagem-do-app-sobe, imagens-de-fundo-sobem]
+    needs: [a-tag-veio-da-main, build-and-push, juntar-manifestos, imagem-do-app-sobe, imagens-de-fundo-sobem, imagem-dos-trabalhadores]
     steps:
       - name: Falhar se qualquer imagem não construiu — ou se o app não sobe
         env:
@@ -1146,6 +1146,7 @@ jobs:
           MANIFESTO: ${{ needs.juntar-manifestos.result }}
           APP: ${{ needs.imagem-do-app-sobe.result }}
           FUNDO: ${{ needs.imagens-de-fundo-sobem.result }}
+          TRABALHADORES: ${{ needs.imagem-dos-trabalhadores.result }}
         run: |
           set -euo pipefail
           echo "evento=${EVENTO} a-tag-veio-da-main=${PORTAO} imagem=${ALCANCE:-<vazio>}"
@@ -1153,6 +1154,7 @@ jobs:
           echo "juntar-manifestos:      ${MANIFESTO}"
           echo "imagem-do-app-sobe:     ${APP}"
           echo "imagens-de-fundo-sobem: ${FUNDO}"
+          echo "imagem-dos-trabalhadores: ${TRABALHADORES}"
           # O portão reprova antes de tudo: tag fora da main deixa os builds
           # `skipped`, e nenhum `skipped` abaixo pode ler isso como aceitável.
           [ "$PORTAO" = "success" ]
@@ -1177,8 +1179,14 @@ jobs:
             # uma lista `&&` que falha NÃO derruba o script.
             [ "$APP" = "skipped" ]
             [ "$FUNDO" = "skipped" ]
+            [ "$TRABALHADORES" = "skipped" ]
             echo "PR não alcança imagem nenhuma — builds pulados (scripts/pr-mexe-na-imagem.sh)"
           else
             [ "$APP" = "success" ]
             [ "$FUNDO" = "success" ]
+            # A imagem opcional reprova o PR que a quebrou. Fora de PR o resultado dela não
+            # conta: não pode segurar a versão de quem não usa o módulo.
+            if [ "$EVENTO" = "pull_request" ]; then
+              [ "$TRABALHADORES" = "success" ]
+            fi
           fi

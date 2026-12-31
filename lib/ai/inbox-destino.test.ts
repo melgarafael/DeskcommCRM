@@ -51,6 +51,10 @@ describe("destinos da Central", () => {
       expect(item?.destination).toMatchObject(papel === "manager"
         ? { estado: "disponivel", href: `/app/trabalhadores/rotinas#rotina-${ID}`, rotulo: "Abrir a rotina" }
         : { estado: "sem_permissao" });
+      const [mudanca] = await resolverDestinosDosAvisos(l.client, ORG, papel, [aviso("other", "trabalhadores_proposta")]);
+      expect(mudanca?.destination).toMatchObject(papel === "manager"
+        ? { estado: "disponivel", href: `/app/trabalhadores/propostas/${ID}`, rotulo: "Abrir a mudança" }
+        : { estado: "sem_permissao" });
       expect(l.queries).toEqual([]);
     }
   });

@@ -153,7 +153,12 @@ describe("agente", () => {
     expect(await aplicar(id)).toMatchObject({ aplicados: 1 });
     expect((await publicada(a.agente)).id).toBe(nova.id);
 
+    // O aviso de que a mudança piorou o resultado fecha quando ela é desfeita.
+    const aviso = await valor<string>(
+      `insert into public.agent_inbox_items (organization_id, kind, severity, ref_kind, ref_id, title)
+       values ($1, 'other', 'warn', 'trabalhadores_proposta', $2, 'Aviso fictício') returning id`, [e.org, id]);
     expect(await reverterProposta(admin, pool, alvo(id), dono)).toMatchObject({ situacao: "revertida" });
+    expect(await valor("select status from public.agent_inbox_items where id = $1", [aviso])).toBe("resolved");
     expect((await publicada(a.agente)).system_prompt).toBe("Atenda com educação e tire dúvidas da loja.");
     expect((await recusa(reverterProposta(admin, pool, alvo(id), dono))).codigo).toBe("nada_a_aplicar");
   });
