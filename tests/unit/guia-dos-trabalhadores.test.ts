@@ -22,7 +22,7 @@ const secao = (titulo: string) => {
 const TELAS = execFileSync("git", ["ls-files", "components/trabalhadores", "components/modulos", "app/app/ai/credentials"], { encoding: "utf8" })
   .split("\n")
   .filter((f) => /\.tsx?$/.test(f) && !f.includes(".test.") && existsSync(f))
-  .concat(["components/shell/UserMenu.tsx", "lib/admin/navegacao.ts", "lib/navigation/catalogo.ts", "lib/modulos/catalogo.ts", "lib/trabalhadores/modelos.ts"])
+  .concat(["app/app/ai/agents/[id]/_components/BasesDoAgente.tsx", "components/shell/UserMenu.tsx", "lib/admin/navegacao.ts", "lib/navigation/catalogo.ts", "lib/modulos/catalogo.ts", "lib/trabalhadores/modelos.ts"])
   .map(ler)
   .join("\n");
 

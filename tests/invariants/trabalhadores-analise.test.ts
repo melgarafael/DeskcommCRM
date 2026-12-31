@@ -881,7 +881,8 @@ describe("leitura contínua", () => {
       await entregarAnalise(ctx, analise());
       const seguinte = await analisar(e, dia(12, "11"), { ...continua, ...diaria(12) });
       expect((await conversasProximas(seguinte, { limite: 20 })).cobertura.no_periodo).toBe(630);
-    }, 90_000);
+      // Quase todo o tempo é gravar as 130 mil linhas do cenário; o do produto está medido acima.
+    }, 300_000);
 
     it("a sobra mais antiga só é guardada quando começa antes das mais novas", () => {
       const guardadas = new Map<string, Sobra[]>();

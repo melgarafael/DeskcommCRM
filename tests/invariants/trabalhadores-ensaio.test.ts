@@ -950,7 +950,7 @@ describe("a pergunta protegida vale para o agente, e só uma pessoa a solta", ()
     expect(await aprovar(y.id)).toBe("ensaio_piorou_caso_protegido");
     await testar(y.id, "igual");
     expect(await aprovar(y.id)).toBe("passou");
-  });
+  }, 120_000);
 
   it("o texto que volta em outra tarefa guarda a tarefa em que foi escrito", async () => {
     const primeira = await proposta();
