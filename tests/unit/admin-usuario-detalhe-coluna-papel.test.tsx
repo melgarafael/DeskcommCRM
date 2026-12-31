@@ -6,6 +6,7 @@
  * português com um vínculo e confere o cabeçalho pelo papel de coluna.
  */
 import { createElement } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
@@ -45,8 +46,17 @@ vi.mock("@/hooks/useAdminUser", () => ({
   }),
 }));
 
+vi.mock("@/lib/api/client", () => ({
+  apiClient: { get: vi.fn(async () => ({ data: { login_locked: false } })), post: vi.fn() },
+}));
+
 function noIdioma(locale: "pt-BR" | "es") {
-  return render(createElement(IdiomaProvider, { locale, children: <UserDetailClient id="u1" /> }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      {createElement(IdiomaProvider, { locale, children: <UserDetailClient id="u1" /> })}
+    </QueryClientProvider>,
+  );
 }
 
 afterEach(cleanup);
