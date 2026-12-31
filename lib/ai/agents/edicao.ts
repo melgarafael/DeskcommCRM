@@ -269,6 +269,7 @@ export async function salvarRascunhoDaVersao(
         followup: v.followup,
         voz_enabled: v.voz_enabled,
         voz_quando: v.voz_quando,
+        voz_max_por_conversa: v.voz_max_por_conversa ?? null,
         reserve_provider: reserva.reserve_provider,
         reserve_model: reserva.reserve_model,
         status: "draft",
