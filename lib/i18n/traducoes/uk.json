@@ -18145,5 +18145,7 @@
   "Como funciona (guia)": "Як це працює (посібник)",
   "Outros negócios deste contato": "Інші угоди цього контакту",
   "Identificador técnico:": "Технічний ідентифікатор:",
-  "O identificador técnico não muda ao renomear o funil.": "Технічний ідентифікатор не змінюється під час перейменування воронки."
+  "O identificador técnico não muda ao renomear o funil.": "Технічний ідентифікатор не змінюється під час перейменування воронки.",
+  "1 resultado em:": "1 результат у:",
+  "{n} resultados em:": "{n} результатів у:"
 }

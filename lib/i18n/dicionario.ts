@@ -26724,6 +26724,8 @@ export const DICIONARIO: Traducoes = {
   "O identificador técnico não muda ao renomear o funil.": {
     es: "El identificador técnico no cambia al renombrar el embudo.",
   },
+  "1 resultado em:": { es: "1 resultado en:" },
+  "{n} resultados em:": { es: "{n} resultados en:" },
 };
 
 /**

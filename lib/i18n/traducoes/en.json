@@ -16779,5 +16779,7 @@
   "{media} de 5 · {n} respostas": "{media} of 5 · {n} responses",
   "Nenhuma reserva.": "No reservations.",
   "Abrir contato": "Open contact",
-  "Reserva {codigo}": "Reservation {codigo}"
+  "Reserva {codigo}": "Reservation {codigo}",
+  "1 resultado em:": "1 result in:",
+  "{n} resultados em:": "{n} results in:"
 }

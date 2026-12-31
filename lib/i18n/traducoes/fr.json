@@ -18166,5 +18166,7 @@
   "Como funciona (guia)": "Comment ça fonctionne (guide)",
   "Outros negócios deste contato": "Autres affaires de ce contact",
   "Identificador técnico:": "Identifiant technique :",
-  "O identificador técnico não muda ao renomear o funil.": "L'identifiant technique ne change pas lorsqu'on renomme le pipeline."
+  "O identificador técnico não muda ao renomear o funil.": "L'identifiant technique ne change pas lorsqu'on renomme le pipeline.",
+  "1 resultado em:": "1 résultat dans :",
+  "{n} resultados em:": "{n} résultats dans :"
 }
