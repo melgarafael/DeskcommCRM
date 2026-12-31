@@ -247,9 +247,9 @@ ou e-mail; o `beforeSend` do Sentry higieniza, mas não é a única camada.
 **Multi-tenancy** — `organization_id uuid not null references organizations(id) on delete cascade`
 em toda tabela tenant-aware. `lib/supabase/admin.ts` **bypassa RLS**: toda query com service role
 filtra `organization_id` manualmente. Sem gate automático para isso — a responsabilidade é sua.
-Exceção à RLS por `fn_user_org_ids()`: **tabela só do servidor** (hoje o módulo `trabalhadores`,
-migrations 9842/9853), que nenhuma tela lê pela sessão — RLS ligada, `revoke all` de
-`public, anon, authenticated`, GRANT só a `service_role` e policy
+Exceção à RLS por `fn_user_org_ids()`: **tabela só do servidor** (ex.: módulo `trabalhadores`,
+9842/9853; `canvas_ai_histories`, 9689; `feegow_recibos`, 9725), que nenhuma tela lê pela
+sessão — RLS ligada, `revoke all` de `public, anon, authenticated`, GRANT só a `service_role` e policy
 `restrictive ... to authenticated using (false)`. Continuam obrigatórios o filtro manual de
 `organization_id`, o `revoke` das duas origens em função nova e o teste de isolamento com 2
 organizações. Critério e consulta que lista essas tabelas: `CLAUDE.md` › Multi-tenancy.
@@ -290,7 +290,9 @@ o controlador (`organizations.legal_name`) e o DPO.
 - **`.env*`** — não abra, não copie valor, não logue. Só `.env.example` é template.
 - **`docker-compose.traefik.yml`** — numa VPS que já tem proxy reverso próprio
   (Hostinger, Coolify, Dokploy…), é o único lugar que dá ao contêiner `app` as labels
-  de roteamento. Todo `up -d` leva os **dois** arquivos de compose:
+  de roteamento. Todo `up -d` leva os **dois** arquivos de compose — **três** com os
+  trabalhadores de IA ligados (`-f docker-compose.trabalhadores.yml`, depois dos outros); a
+  lista exata da instalação sai do `dc_files` (ver "Deploy em VPS com proxy próprio", abaixo).
 **Anti-patterns proibidos** — string que deveria ser FK (lista `uuid[]` pequena, lida junto com a
 linha e conferida no handler é exceção escrita em `CLAUDE.md`, seção Modelagem); duplicação sem source of truth declarado;
 feature nomeando um provider de canal (gate `pnpm lint:channels`); tela nova sem porta declarada em
