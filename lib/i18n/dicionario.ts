@@ -26735,5 +26735,8 @@ export const DICIONARIO: Traducoes = {
  */
 export function traduzir(texto: string, idioma: Idioma): string {
   if (idioma === "pt-BR") return texto;
-  return DICIONARIO[texto]?.[idioma] ?? entradaDoCatalogo(idioma, texto) ?? texto;
+  // Só chave PRÓPRIA: texto do usuário como "__proto__" ou "constructor" voltaria
+  // o protótipo ou uma função, e objeto na tela derruba o React (#31).
+  const entrada = Object.hasOwn(DICIONARIO, texto) ? DICIONARIO[texto]?.[idioma] : undefined;
+  return (typeof entrada === "string" ? entrada : undefined) ?? entradaDoCatalogo(idioma, texto) ?? texto;
 }
