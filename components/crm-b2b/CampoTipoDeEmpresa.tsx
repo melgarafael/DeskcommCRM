@@ -13,7 +13,8 @@ export function CampoTipoDeEmpresa({
   valor,
   onChange,
 }: {
-  valor: TipoDeEmpresa;
+  /** `null` = empresa sem tipo gravado (a importação não o grava). */
+  valor: TipoDeEmpresa | null;
   onChange: (tipo: TipoDeEmpresa) => void;
 }) {
   const t = useT();
@@ -23,9 +24,14 @@ export function CampoTipoDeEmpresa({
       <select
         id="legal_nature"
         className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-        value={valor}
+        value={valor ?? ""}
         onChange={(e) => onChange(e.target.value as TipoDeEmpresa)}
       >
+        {valor === null ? (
+          <option value="" disabled>
+            {t("Selecione…")}
+          </option>
+        ) : null}
         {TIPOS_DE_EMPRESA.map((tipo) => (
           <option key={tipo} value={tipo}>
             {t(ROTULO_DO_TIPO_DE_EMPRESA[tipo])}

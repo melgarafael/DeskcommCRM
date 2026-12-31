@@ -104522,6 +104522,7 @@ declare
   v_execucao uuid;
   v_tarefa uuid;
   v_confere boolean := false;
+  v_acima uuid[];
   v_raizes uuid[];
   v_desde timestamptz[];
 begin
@@ -104596,6 +104597,8 @@ begin
   if public.fn_trabalhadores_alvo_recusado(new.organization_id, 'conversa', (v_nova ->> 'conversation_id')::uuid) is not null then
     raise exception 'trabalhadores_alvo_fora';
   end if;
+  -- Calculada antes, uma vez: dentro da consulta, o Postgres a refaz a cada linha examinada.
+  v_acima := public.fn_trabalhadores_raizes_acima(new.organization_id, v_tarefa);
   select array_agg(x.raiz_id), array_agg(x.em) into v_raizes, v_desde from (
     select t.raiz_id, min(least(l.lida_em, l.created_at)) as em from public.trabalhadores_tarefas t
       join public.trabalhadores_execucoes e on e.organization_id = t.organization_id and e.tarefa_id = t.id
@@ -104603,7 +104606,7 @@ begin
       join public.conversations c on c.organization_id = l.organization_id and c.id = l.conversation_id
       left join public.contacts k on k.organization_id = c.organization_id and k.id = c.contact_id
      where t.organization_id = new.organization_id and t.redigido_em is null
-       and t.raiz_id = any(public.fn_trabalhadores_raizes_acima(new.organization_id, v_tarefa))
+       and t.raiz_id = any(v_acima)
        and (c.is_group or k.is_personal or k.is_anonymized)
      group by t.raiz_id) x;
   if cardinality(v_raizes) > 0 and exists (

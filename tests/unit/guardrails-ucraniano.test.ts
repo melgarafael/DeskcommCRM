@@ -159,8 +159,44 @@ describe("desconto em ucraniano entra na tabela de promessas", () => {
   it.each(["Зроблю вам знижку 30%", "Для вас 30% знижки", "знижка на 30 відсотків"])("lê: %s", (t) => {
     expect(extractPromises(t).some((p) => p.kind === "discount" && p.value === 30)).toBe(true);
   });
-  it("percentual sem desconto não conta", () => {
-    expect(extractPromises("Склад: 100% бавовна").some((p) => p.kind === "discount")).toBe(false);
+  it.each([
+    "знижка до 50%",
+    "знижка — 50%",
+    "знижка: 50%",
+    "знижка становить 50%",
+    "знижка 50%",
+    "знижкою 50%",
+    "знижками до 50%",
+  ])(
+    "lê com um trecho curto entre a palavra e o número: %s",
+    (t) => {
+      expect(extractPromises(t).some((p) => p.kind === "discount" && p.value === 50)).toBe(true);
+    },
+  );
+  it.each(["знижка\n90%", "знижку на\n90%"])("lê com quebra de linha antes do número: %j", (t) => {
+    expect(extractPromises(t).some((p) => p.kind === "discount" && p.value === 90)).toBe(true);
+  });
+  it.each([
+    "Склад: 100% бавовна",
+    "знижка для вас",
+    "Знижка діє на всі товари нашого магазину, а бавовна 100%",
+    "Знижок немає, 100% передоплата",
+    "Знижки немає, 100% передоплата",
+    "Знижка діє сьогодні. Склад: 100% бавовна",
+  ])("percentual sem desconto perto não conta: %s", (t) => {
+    expect(extractPromises(t).some((p) => p.kind === "discount")).toBe(false);
+  });
+  it("texto longo sem número é lido depressa", () => {
+    const texto = "знижк".repeat(10_000);
+    let melhor = Infinity;
+    for (let i = 0; i < 3; i += 1) {
+      const inicio = performance.now();
+      extractPromises(texto);
+      melhor = Math.min(melhor, performance.now() - inicio);
+    }
+    // ponytail: teto absoluto folgado (a leitura linear fica perto de 10 ms); o crescimento é
+    // medido em leitura-de-texto-longo.test.ts.
+    expect(melhor).toBeLessThan(200);
   });
 });
 

@@ -155,7 +155,7 @@ export const O_QUE_FICA = {
   ai_agent_runs:
     "o que a IA fez na conversa com ele e quando: o nome de cada ação, sem o que ela digitou (#1965, revisto no doc 110, 1A)",
   lead_state: "o próximo passo e a qualificação dele, por máquina (LGPD art. 20)",
-  b2b: "a pessoa para quem a ficha dele aponta, os vínculos com empresas e as linhas de planilha sobre ele",
+  b2b: "a pessoa para quem a ficha dele aponta, os vínculos com empresas, o cadastro da empresa que é ele mesmo (MEI, empresário individual) e as linhas de planilha sobre ele",
   reply_drafts: "as respostas sugeridas a ele e a revisão (o PDF já entrega)",
 } as const;
 
