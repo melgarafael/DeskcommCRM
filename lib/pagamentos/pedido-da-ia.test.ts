@@ -144,12 +144,21 @@ describe("quando não cobra", () => {
   it.each([
     ["valores_com_a_equipe", () => void (h.comHumano = true)],
     ["conversa_de_grupo", () => void (h.entrega.impedimento = "conversa_de_grupo")],
-    ["canal_sem_numero", () => void (h.entrega.porTelefone = false)],
     ["fora_da_conversa", () => void (h.entrega.contactId = "contato-2")],
     ["sem_pedido", () => void (banco.tabelas.messages!.length = 0)],
   ])("%s", async (motivo, preparar) => {
     preparar();
     expect(await pedir(itens())).toMatchObject({ permitido: false, motivo });
+    expect(linhas()).toHaveLength(0);
+  });
+
+  it("no chat do site, sem número, proposta e valor combinado ficam com a equipe", async () => {
+    h.entrega.porTelefone = false;
+    banco.tabelas.crm_proposals!.push({ id: "prop-1", organization_id: ORG, contact_id: "contato-1", status: "aceita", lead_id: "lead-1", titulo: "Reforma", total_cents: 90_000, moeda: "BRL", lead: { status: "open" } });
+    const r = await pedir({ tipo: "proposta_aceita" });
+    expect(r).toMatchObject({ permitido: false, motivo: "canal_sem_numero" });
+    expect(JSON.stringify(r)).not.toContain("900");
+    expect(await pedir(combinado)).toMatchObject({ permitido: false, motivo: "canal_sem_numero" });
     expect(linhas()).toHaveLength(0);
   });
 
@@ -342,6 +351,15 @@ describe("pela chave Pix da empresa", () => {
     expect(entregues[0]![0]).not.toContain("https://");
     expect(ehCodigoPix(entregues[0]![1]!)).toBe(true);
     expect(h.avisos.map((a) => a.titulo)).toEqual(["A IA cobrou {valor} pela chave Pix da empresa"]);
+  });
+
+  it.each([[true], [false]])("com telefone = %s: sai o código do item, e só pede o comprovante ali onde dá para mandar", async (porTelefone) => {
+    h.semConta = true;
+    h.entrega.porTelefone = porTelefone;
+    comChave();
+    expect(await pedir(itens(), { documento: null })).toMatchObject({ situacao: "a_caminho", valor_cents: 15_000 });
+    expect(ehCodigoPix(entregues[0]![1]!)).toBe(true);
+    expect(entregues[0]![0]!.includes("mande o comprovante por aqui")).toBe(porTelefone);
   });
 
   it("sem conta, o valor combinado continua com uma pessoa", async () => {
