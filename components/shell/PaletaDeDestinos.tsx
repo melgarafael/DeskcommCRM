@@ -60,6 +60,10 @@ export interface PaletaDeDestinosProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   destinos: readonly DestinoDaPaleta[];
+  /** Entram só com algo digitado: o catálogo de abertura segue curto. */
+  soNaBusca?: readonly DestinoDaPaleta[];
+  /** Avisa o chamador do termo, para ele buscar registros (empresas) e devolvê-los em `soNaBusca`. */
+  aoBuscar?: (termo: string) => void;
   grupos: readonly GrupoDaPaleta[];
   /**
    * Título acessível do diálogo (sr-only), JÁ TRADUZIDO pelo chamador.
@@ -79,6 +83,8 @@ export function PaletaDeDestinos({
   open,
   onOpenChange,
   destinos,
+  soNaBusca,
+  aoBuscar,
   grupos,
   titulo,
   rotuloLista,
@@ -111,6 +117,8 @@ export function PaletaDeDestinos({
         <Resultados
           aoEscolher={() => onOpenChange(false)}
           destinos={destinos}
+          soNaBusca={soNaBusca}
+          aoBuscar={aoBuscar}
           grupos={grupos}
           rotuloGrupo={rotuloGrupo}
           rotuloLista={rotuloLista}
@@ -123,7 +131,9 @@ export function PaletaDeDestinos({
 
 function Resultados({
   aoEscolher,
-  destinos,
+  destinos: catalogo,
+  soNaBusca,
+  aoBuscar,
   grupos,
   rotuloGrupo,
   rotuloLista,
@@ -131,6 +141,8 @@ function Resultados({
 }: {
   aoEscolher: () => void;
   destinos: readonly DestinoDaPaleta[];
+  soNaBusca?: readonly DestinoDaPaleta[];
+  aoBuscar?: (termo: string) => void;
   grupos: readonly GrupoDaPaleta[];
   rotuloGrupo: Map<string, string>;
   rotuloLista: string;
@@ -142,6 +154,12 @@ function Resultados({
   const [busca, setBusca] = useState("");
   const [destacado, setDestacado] = useState(0);
   const [categoriaAtiva, setCategoriaAtiva] = useState<string>("todos");
+
+  const temTermo = busca.trim().length > 0;
+  const destinos = useMemo(
+    () => (temTermo && soNaBusca ? [...catalogo, ...soNaBusca] : catalogo),
+    [temTermo, catalogo, soNaBusca],
+  );
 
   const ordemGrupo = useMemo(() => new Map(grupos.map((g, i) => [g.id, i])), [grupos]);
 
@@ -231,6 +249,7 @@ function Resultados({
    */
   function aoDigitar(valor: string) {
     setBusca(valor);
+    aoBuscar?.(valor);
     setDestacado(0);
   }
 
