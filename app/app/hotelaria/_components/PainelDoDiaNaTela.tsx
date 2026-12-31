@@ -83,9 +83,11 @@ export function PainelDoDiaNaTela({ painel, podeConfigurar }: { painel: PainelDo
                 <span className="shrink-0 tabular-nums text-text-muted">
                   {s.media === null
                     ? t("sem respostas")
-                    : t("{media} de 5 · {n} respostas")
-                        .replace("{media}", s.media.toFixed(1).replace(".", ","))
-                        .replace("{n}", String(s.respostas))}
+                    : s.respostas === 1
+                      ? t("{media} de 5 · 1 resposta").replace("{media}", s.media.toFixed(1).replace(".", ","))
+                      : t("{media} de 5 · {n} respostas")
+                          .replace("{media}", s.media.toFixed(1).replace(".", ","))
+                          .replace("{n}", String(s.respostas))}
                 </span>
               </li>
             ))}

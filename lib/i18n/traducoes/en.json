@@ -16795,6 +16795,8 @@
   "Conversa assumida por um atendente humano": "Conversation taken over by a human agent",
   "Encerrado manualmente pela equipe": "Manually closed by the team",
   "Limite máximo de etapas do fluxo atingido": "Maximum number of flow steps reached",
+  "{media} de 5 · 1 resposta": "{media} out of 5 · 1 response",
+  "{media} de 5 · {n} respostas": "{media} out of 5 · {n} responses",
   "O dia de cada hotel, no fuso de cada um.": "Each hotel's day, in its own time zone.",
   "Não consegui carregar o painel agora. Recarregue a página.": "Couldn't load the dashboard right now. Reload the page.",
   "Peça a um gerente para cadastrar o primeiro hotel.": "Ask a manager to add the first hotel.",
@@ -16806,7 +16808,6 @@
   "Estas reservas não recebem as mensagens automáticas. Peça o contato ao hotel.": "These reservations do not receive automated messages. Ask the hotel for contact details.",
   "Satisfação (30 dias)": "Satisfaction (30 days)",
   "sem respostas": "no responses",
-  "{media} de 5 · {n} respostas": "{media} of 5 · {n} responses",
   "Nenhuma reserva.": "No reservations.",
   "Abrir contato": "Open contact",
   "Reserva {codigo}": "Reservation {codigo}"

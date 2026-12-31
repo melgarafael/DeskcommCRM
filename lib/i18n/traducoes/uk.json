@@ -18561,6 +18561,7 @@
   "{falhas} de {total} buscas sem resultado": "Пошуків без результату: {falhas} із {total}",
   "{gravadas} mensagens trazidas; {indisponiveis} áudios ou imagens não estavam mais disponíveis.": "Перенесено повідомлень: {gravadas}; недоступних аудіо чи зображень: {indisponiveis}.",
   "{item}: {motivo}": "{item}: {motivo}",
+  "{media} de 5 · 1 resposta": "{media} з 5 · 1 відповідь",
   "{media} de 5 · {n} respostas": "{media} з 5 · відповідей: {n}",
   "{m} contatos perderam a etiqueta “cliente”: enquanto a regra estava desligada, os horários deles foram cancelados, marcados como falta ou apagados.": "{m} контактів втратили мітку «cliente»: поки правило було вимкнене, їхні записи скасували, позначили неявкою чи видалили.",
   "{nomes} são exceção: eles só podem apontar para a etapa de fechamento ou de perda do funil. Se o seu funil não tem essas etapas, isso é com quem instalou o sistema.": "{nomes} — винятки: вони можуть вказувати лише на етап закриття чи втрати воронки. Якщо у вашій воронці їх немає, зверніться до того, хто встановив систему.",
