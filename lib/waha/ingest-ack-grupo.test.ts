@@ -315,6 +315,51 @@ describe("recibo de grupo via message.ack.group e message.ack", () => {
     expect(emitidos).toHaveLength(0);
   });
 
+  it("ack -1 de grupo com id de 3 partes, sem participante, é erro do envio inteiro e marca falha (como na main)", async () => {
+    const filas = [
+      linha({ id: "g-err-s1", status: "sent", ack: 1, conversation_id: "c1", contact_id: "k1" }),
+      linha({ id: "g-err-s2", channel_session_id: SESSAO_2.id, status: "sent", ack: 1 }),
+      linha({ id: "g-err-org-b", organization_id: ORG_B, status: "sent", ack: 1 }),
+    ];
+    const { admin, emitidos } = banco(filas);
+
+    await dispatchWahaEvent(
+      admin as never,
+      SESSAO_1 as never,
+      {
+        event: "message.ack",
+        session: "default",
+        payload: { id: CANONICO_GRUPO, from: GRUPO, fromMe: true, ack: -1, ackName: "ERROR" },
+      } as WahaEnvelope,
+      "req-g-err-3p",
+    );
+
+    expect(filas.find((f) => f.id === "g-err-s1")).toMatchObject({ status: "failed", ack: -1, error_code: "ack_error" });
+    expect(filas.find((f) => f.id === "g-err-s2")).toMatchObject({ status: "sent", ack: 1, error_code: null });
+    expect(filas.find((f) => f.id === "g-err-org-b")).toMatchObject({ status: "sent", ack: 1, error_code: null });
+    expect(emitidos.map((e) => e.p_payload.message_id)).toEqual(["g-err-s1"]);
+  });
+
+  it("ack -1 de grupo com participante (4.º segmento do id ou campo participant) é ignorado", async () => {
+    const filas = [linha({ status: "sent", ack: 1, conversation_id: "c1", contact_id: "k1" })];
+    const { admin, emitidos } = banco(filas);
+
+    for (const payload of [
+      { id: ID_QUATRO_PARTES, from: GRUPO, fromMe: true, ack: -1, ackName: "ERROR" },
+      { id: CANONICO_GRUPO, from: GRUPO, participant: "5511966665555@c.us", fromMe: true, ack: -1, ackName: "ERROR" },
+    ]) {
+      await dispatchWahaEvent(
+        admin as never,
+        SESSAO_1 as never,
+        { event: "message.ack", session: "default", payload } as WahaEnvelope,
+        "req-g-err-part",
+      );
+    }
+
+    expect(filas[0]).toMatchObject({ status: "sent", ack: 1, error_code: null });
+    expect(emitidos).toHaveLength(0);
+  });
+
   it("filtra organização e sessão do canal: dois números da mesma org no mesmo grupo não se cruzam", async () => {
     const filas = [
       linha({ id: "org-a-s1", organization_id: ORG_A, channel_session_id: SESSAO_1.id }),

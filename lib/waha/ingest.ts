@@ -2264,8 +2264,11 @@ async function handleAck(
   const now = new Date().toISOString();
 
   if (ack < 0) {
-    if (ehGrupo) return;
-    await marcarAckDeErro(admin, session, candidates, now);
+    // Em grupo, o -1 com participante (no campo ou no 4.º segmento do id) é o
+    // erro de UM destinatário e não derruba a mensagem. Sem participante
+    // (`true_<grupo>_<chave>`) é o erro do envio inteiro: falha, como na main.
+    if (ehGrupo && (textoNaoVazio(p.participant) !== null || p.id.split("_").length >= 4)) return;
+    await marcarAckDeErro(admin, session, candidates, now, ehGrupo);
     return;
   }
 
@@ -2414,11 +2417,14 @@ async function marcarAckDeErro(
   session: Session,
   candidates: string[],
   now: string,
+  ehGrupo: boolean,
 ): Promise<void> {
-  const { data, error } = await admin
+  let q = admin
     .from("messages")
     .update({ ack: -1, ...FALHA_NO_ACK, updated_at: now })
-    .eq("organization_id", session.organization_id)
+    .eq("organization_id", session.organization_id);
+  if (ehGrupo) q = q.eq("channel_session_id", session.id);
+  const { data, error } = await q
     .in("external_id", candidates)
     .in("status", ["sending", "sent"])
     .select(COLUNAS_DA_FALHA_NO_ACK);
