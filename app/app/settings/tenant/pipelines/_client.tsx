@@ -686,7 +686,12 @@ function CardDoFunil({
             />
           </Button>
         </h2>
-        <p className="text-xs text-muted-foreground">/{pipeline.slug}</p>
+        <p
+          className="text-xs text-muted-foreground"
+          title={t("O identificador técnico não muda ao renomear o funil.")}
+        >
+          {t("Identificador técnico:")} <span className="font-mono">{pipeline.slug}</span>
+        </p>
       </header>
       <div id={idDoCorpo} hidden={!aberto} data-testid={idDoCorpo}>
         <div className="flex flex-col gap-6">

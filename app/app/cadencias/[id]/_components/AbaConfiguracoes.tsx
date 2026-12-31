@@ -3,9 +3,11 @@
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
 import { useT } from "@/hooks/i18n/useT";
 import type { ConfiguracaoDaCadencia, DiaDaSemana } from "@/lib/cadencias/tipos";
+import { FUSOS_OFERECIDOS } from "@/lib/tempo/fusos";
 import { EnvelopeSimple, Lightning, StopCircle, Clock } from "@/lib/ui/icons";
 import { cn } from "@/lib/utils";
 
@@ -58,7 +60,24 @@ export function AbaConfiguracoes({ configuracao: c, somenteLeitura, onMudar }: P
                 onChange={(e) => onMudar({ ...c, janela: { ...c.janela, fim: e.target.value } })}
               />
             </div>
-            <div className="space-y-2"><Label htmlFor="fuso">{t("Fuso horário")}</Label><Input id="fuso" value={c.fuso} onChange={(e) => onMudar({ ...c, fuso: e.target.value })} /></div>
+            <div className="space-y-2">
+              <Label htmlFor="fuso">{t("Fuso horário")}</Label>
+              <NativeSelect
+                id="fuso"
+                value={c.fuso}
+                onChange={(e) => onMudar({ ...c, fuso: e.target.value })}
+              >
+                {/* O campo já foi texto livre: um fuso gravado fora da lista continua à vista. */}
+                {FUSOS_OFERECIDOS.some((f) => f.codigo === c.fuso) ? null : (
+                  <option value={c.fuso}>{c.fuso}</option>
+                )}
+                {FUSOS_OFERECIDOS.map((f) => (
+                  <option key={f.codigo} value={f.codigo}>
+                    {t(f.rotulo)}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
           </div>
           <div className="space-y-2">
             <Label>{t("Dias da semana")}</Label>

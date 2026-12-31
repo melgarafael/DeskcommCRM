@@ -183,6 +183,7 @@ function rascunho(vozEnabled: boolean) {
     followup: { enabled: false, flow_pointer_ids: [] },
     voz_enabled: vozEnabled,
     voz_quando: "espelhar",
+    voz_max_por_conversa: null,
     operator_enabled: false,
     operator_model: null,
     operator_tool_ids: [],

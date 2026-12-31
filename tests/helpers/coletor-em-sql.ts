@@ -117,5 +117,10 @@ export function clienteSqlDoColetor(pool: pg.Pool, opcoes: OpcoesDoColetorEmSql 
       if (code !== "42P01") throw erro;
       return { erro: { code, message } };
     }
+  }, async (nome, argumentos) => {
+    const nomes = Object.keys(argumentos);
+    const lista = nomes.map((n, i) => `${identificador(n)} => $${i + 1}`).join(", ");
+    const { rows } = await pool.query(`select public.${identificador(nome)}(${lista}) as r`, Object.values(argumentos));
+    return { data: rows[0].r as unknown, error: null };
   });
 }

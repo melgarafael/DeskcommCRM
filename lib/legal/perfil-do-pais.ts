@@ -656,11 +656,12 @@ const PERFIL_UA: PerfilDoPais = {
   calendario: { feriados: [], rotulo: "dias úteis, sem feriados (lei marcial)" },
   padroesDePii: [
     {
-      // ANTES do РНОКПП: o telefone nacional também tem 10 dígitos.
+      // ANTES do РНОКПП: o telefone nacional também tem 10 dígitos. Com o 38 na frente, o
+      // código da operadora pode vir separado do 0 e entre parênteses ("+380 (67) 123-45-67").
       tipo: "telefoneUA",
       marcador: "[TELEFONE]",
       fonte:
-        "(?:(?:\\+|\\b)38[\\s.-]?\\(?0\\d{2}|\\(0\\d{2}|\\b0\\d{2})\\)?[\\s.-]?\\d{3}[\\s.-]?\\d{2}[\\s.-]?\\d{2}\\b",
+        "(?:(?:\\+|\\b)38[\\s.-]?\\(?0[\\s.-]?\\(?\\d{2}|\\(0\\d{2}|\\b0\\d{2})\\)?[\\s.-]?\\d{3}[\\s.-]?\\d{2}[\\s.-]?\\d{2}\\b",
       naoCobre:
         "telefone sem o 0 inicial; um РНОКПП começado em 0 é redigido como telefone",
     },
@@ -830,4 +831,24 @@ export async function perfilDaOrganizacao(
   }
 
   return perfil;
+}
+
+/**
+ * Como `perfilDaOrganizacao`, mas sem padrão: `null` quando o país não pôde ser
+ * lido, ou não tem perfil. É para quem decide o que pode SAIR da instalação:
+ * ali, procurar só o documento brasileiro no texto de uma empresa de outro país
+ * seria responder "está limpo" sem ter olhado. Coluna vazia continua Brasil.
+ */
+export async function perfilLidoDaOrganizacao(
+  supabase: SupabaseClient,
+  orgId: string,
+): Promise<PerfilDoPais | null> {
+  const { data, error } = await supabase
+    .from("organizations")
+    .select("country")
+    .eq("id", orgId)
+    .maybeSingle();
+  if (error || !data) return null;
+  const chave = ((data as { country: string | null }).country ?? "").trim().toUpperCase();
+  return PERFIS_DO_PAIS[chave || PAIS_PADRAO] ?? null;
 }

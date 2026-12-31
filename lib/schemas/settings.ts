@@ -1433,8 +1433,8 @@ export function aprovarAnotacoesDoAgente(settings: unknown): boolean {
  *
  * ─── Por que jsonb e não coluna ──────────────────────────────────────────────
  * É preferência da organização, sem invariante que o banco prove sozinho: o
- * resto do estado do módulo (perfis autorizados, destinatários do aviso) chega
- * nas fatias seguintes e cada um é uma decisão de empresa, não uma coluna da
+ * resto do estado do módulo (o e-mail do aviso; os perfis autorizados, numa
+ * fatia seguinte) é decisão de empresa, não uma coluna da
  * manifestação. A manifestação em si é TABELA (`ouvidoria_manifestacoes`,
  * migration 9040) — protocolo, unicidade e privacidade não cabem em jsonb.
  *
@@ -1454,12 +1454,19 @@ export function aprovarAnotacoesDoAgente(settings: unknown): boolean {
  */
 export const OUVIDORIA_CHAVE = "ouvidoria";
 
+export const emailDoAvisoSchema = z
+  .string()
+  .trim()
+  .max(254)
+  .pipe(z.union([z.literal("").transform(() => null), z.email()]));
+
 export const ouvidoriaSchema = z
   .object({
     /** A porta de ENTRADA do módulo. Ausente/`false`/lixo = desligado. */
     ativa: z.boolean().catch(false),
+    email_do_aviso: emailDoAvisoSchema.nullable().catch(null),
   })
-  .catch({ ativa: false });
+  .catch({ ativa: false, email_do_aviso: null });
 
 export type OuvidoriaDaOrganizacao = z.infer<typeof ouvidoriaSchema>;
 
@@ -1514,6 +1521,36 @@ export function hotelariaDeclarada(settings: unknown): HotelariaDaOrganizacao {
 /** A chave da EMPRESA, sozinha. O módulo da instalação é somado por quem chama. */
 export function hotelariaAtivaNaEmpresa(settings: unknown): boolean {
   return hotelariaDeclarada(settings).ativa === true;
+}
+
+/**
+ * O MÓDULO TRABALHADORES POR EMPRESA — `settings.trabalhadores`. Só o `true` EXPLÍCITO liga, como na
+ * hotelaria. Quem grava é `gravarConfiguracao` (`lib/trabalhadores/modulo-configuracao.ts`).
+ */
+export const TRABALHADORES_CHAVE = "trabalhadores";
+
+// Os números de `LIMITES` (`lib/trabalhadores/contratos.ts`), que o núcleo não importa: um teste compara.
+export const trabalhadoresSchema = z.object({
+  ativa: z.boolean().catch(false),
+  /** Tetos da empresa, somando todos os trabalhadores. */
+  execucoes_por_dia: z.number().int().min(1).max(24).catch(24),
+  custo_por_mes_centavos: z.number().int().min(100).max(100_000).catch(1000),
+  espera_longa_minutos: z.number().int().min(5).max(1440).catch(60),
+  /** Id do canal → minutos. Canal fora daqui usa `espera_longa_minutos`. */
+  espera_longa_por_canal: z.record(z.string(), z.number().int().min(5).max(1440)).catch({}),
+  espera_so_no_horario: z.boolean().catch(false),
+});
+
+export type TrabalhadoresDaOrganizacao = z.infer<typeof trabalhadoresSchema>;
+
+/** O bloco lido de `organizations.settings`. Nunca lança. */
+export function trabalhadoresDeclarados(settings: unknown): TrabalhadoresDaOrganizacao {
+  const raiz = z.record(z.string(), z.unknown()).catch({}).parse(settings);
+  return trabalhadoresSchema.parse(z.record(z.string(), z.unknown()).catch({}).parse(raiz[TRABALHADORES_CHAVE]));
+}
+
+export function trabalhadoresAtivosNaEmpresa(settings: unknown): boolean {
+  return trabalhadoresDeclarados(settings).ativa;
 }
 
 /**

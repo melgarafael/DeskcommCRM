@@ -39,6 +39,13 @@ const NAV_ALLOWLIST: Record<string, string> = {
   "/app/team/invite": "sub-fluxo de convite, alcançado de dentro de Equipe",
   "/app/hotelaria/hoteis/novo":
     "sub-fluxo de cadastrar hotel (módulo hotelaria), alcançado pelo botão «Cadastrar hotel» na lista de Hotéis",
+  "/app/trabalhadores/nova":
+    "sub-fluxo de criar tarefa (módulo trabalhadores), alcançado pelo botão «Nova tarefa» no topo de Trabalhadores",
+  "/app/trabalhadores/tarefas": "aba de /app/trabalhadores, na barra de abas de toda tela do módulo",
+  "/app/trabalhadores/aprovacoes": "aba de /app/trabalhadores, na barra de abas de toda tela do módulo",
+  "/app/trabalhadores/rotinas": "aba de /app/trabalhadores, na barra de abas de toda tela do módulo",
+  "/app/trabalhadores/equipe": "aba de /app/trabalhadores, na barra de abas de toda tela do módulo",
+  "/app/trabalhadores/resultados": "aba de /app/trabalhadores, na barra de abas de toda tela do módulo",
   "/app/team/novo":
     "sub-fluxo de criar usuário com senha provisória (#3876), alcançado pelo botão dentro de Equipe — mesma natureza do /app/team/invite",
   "/app/campaigns/new":

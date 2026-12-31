@@ -14,6 +14,7 @@
  *   `mcp:write`        -> habilita write tools (S-13.04)
  *   `actor:module:<publisher>/<name>` -> token de módulo conectado (spec 33, F2)
  *   `integration:<nome>` -> chave de integração emitida no provisionamento
+ *   `trabalhador_run:<uuid>` -> token de UMA execução de trabalhador (só no `/api/mcp`)
  *
  * O token de uma PESSOA acompanha o vínculo dela com a empresa: ver
  * `escoposPeloVinculo`.
@@ -41,6 +42,8 @@ export interface McpAuthResult {
    * (decisão do dono, 30/09). Ausente = empresa opera.
    */
   orgSuspensa?: true;
+  /** O token é de UMA execução de trabalhador (`trabalhador_run:`): só as ferramentas dela respondem. */
+  execucaoId?: string;
 }
 
 /**
@@ -49,6 +52,11 @@ export interface McpAuthResult {
  * conexão de um aplicativo, que consentiu em usar o MCP e nada além dele.
  */
 export const ESCOPO_SO_MCP = "aud:mcp";
+
+/** Marca do token de uma execução de trabalhador: `trabalhador_run:<uuid>`. Só `lib/trabalhadores/token.ts` emite. */
+export const PREFIXO_DE_EXECUCAO = "trabalhador_run:";
+/** Família reservada: `trabalhador_run:…` e `trabalhador:…`. A criação manual de token recusa as duas. */
+export const ESCOPO_DE_TRABALHADOR = /^trabalhador(_run)?:/;
 
 /** Opções de quem valida o token. */
 export interface OpcoesDoToken {
@@ -117,6 +125,20 @@ function moduloDosEscopos(scopes: string[]): string | null {
   if (!escopo) return null;
   const slug = escopo.slice(PREFIXO_DE_MODULO.length);
   return SLUG_DE_MODULO.test(slug) ? slug : null;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Marca torta ou misturada com outra identidade é recusa, nunca um token comum. */
+function execucaoDosEscopos(scopes: string[]): string | undefined {
+  const marcas = scopes.filter((s) => s.startsWith(PREFIXO_DE_EXECUCAO));
+  if (marcas.length === 0) return undefined;
+  const id = marcas[0]!.slice(PREFIXO_DE_EXECUCAO.length);
+  const misturado = scopes.some((s) => s === "mcp:write" || s.startsWith("actor:") || s.startsWith("agent_run:"));
+  if (marcas.length > 1 || !UUID.test(id) || misturado || !scopes.includes(ESCOPO_SO_MCP)) {
+    throw new McpAuthError(-32002, 403, "Token not valid for this execution.");
+  }
+  return id;
 }
 
 /**
@@ -396,6 +418,7 @@ export async function validateBearerToken(
     throw err;
   }
 
+  const execucaoId = execucaoDosEscopos(resolved.scopes);
   const role = scopesRole(resolved.scopes);
   const actor = deriveActor(resolved.scopes, resolved.id);
 
@@ -406,6 +429,7 @@ export async function validateBearerToken(
     apiTokenId: resolved.id,
     scopes: resolved.scopes,
     ...(resolved.orgSuspensa ? { orgSuspensa: true as const } : {}),
+    ...(execucaoId ? { execucaoId } : {}),
   };
 }
 

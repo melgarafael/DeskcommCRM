@@ -321,6 +321,12 @@
       "from": "people",
       "to": "export",
       "label": "entregue ao titular"
+    },
+    {
+      "id": "e26",
+      "from": "companies",
+      "to": "export",
+      "label": "só a que é o próprio titular"
     }
   ]
 }

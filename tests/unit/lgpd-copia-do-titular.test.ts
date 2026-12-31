@@ -49,6 +49,7 @@ const SECOES_PROIBIDAS = [
   "appointment_notices",
   "trabalhadores_achados",
   "trabalhadores_correcoes",
+  "trabalhadores_registros",
 ];
 
 /**
@@ -250,6 +251,7 @@ function payloadCheio(): ExportPayload {
     trabalhadores_leituras: [{ conversation_id: "SEGREDO-tl", lida_em: "FICA-quando-leu", inteira: true }],
     trabalhadores_achados: [{ id: "SEGREDO-ta", titulo: "SEGREDO-titulo", explicacao: "SEGREDO-explicacao" }],
     trabalhadores_correcoes: [{ id: "SEGREDO-tc", confere: false, texto: "SEGREDO-correcao" }],
+    trabalhadores_registros: [{ tabela: "SEGREDO-tr", id: "SEGREDO-tr", created_at: "SEGREDO-tr" }],
     // A forma de `toolCallsParaOTitular`: passo → chamadas → args. O funcionário da
     // agenda (`owner_user_id`, agendamento.ts) e o do repasse (`target_user_id`,
     // handoff.ts) moram nos argumentos; o termo da busca de contato pode ser o
@@ -285,6 +287,7 @@ function payloadCheio(): ExportPayload {
     b2b: {
       pessoa: { id: "SEGREDO-pe", full_name: "FICA-pessoa", notes: "NOTA-b2b" },
       vinculos: [{ company_id: "SEGREDO-co", job_title: "FICA-cargo", notes: "NOTA-vinculo" }],
+      empresas: [{ id: "SEGREDO-em", legal_name: "FICA-empresa-dele" }],
       linhas_importadas: [
         { id: "SEGREDO-li", batch_id: "SEGREDO-lote", raw_data: { nome: "FICA-planilha" }, error: "SEGREDO-imp" },
       ],
@@ -548,7 +551,10 @@ beforeEach(() => {
       linha(daOutraOrg, { id: "n3", headline: "OUTRA-ORG-memoria", body: "x" }),
     ],
   };
-  mock.admin.mockReturnValue({ from: consulta, rpc: async () => ({ data: null, error: null }) });
+  mock.admin.mockReturnValue({
+    from: consulta,
+    rpc: async (nome: string) => (falham.has(nome) ? { data: null, error: { message: "falhou (dublê)" } } : { data: [], error: null }),
+  });
 });
 
 describe("isolamento do arquivo do titular", () => {
@@ -629,6 +635,7 @@ describe("módulo Trabalhadores na coleta", () => {
       trabalhadores_leituras: [],
       trabalhadores_achados: [],
       trabalhadores_correcoes: [],
+      trabalhadores_registros: [],
     });
   });
 
@@ -665,6 +672,7 @@ describe("módulo Trabalhadores na coleta", () => {
     "trabalhadores_provas",
     "trabalhadores_achados",
     "trabalhadores_correcoes",
+    "fn_trabalhadores_registros_da_pessoa",
   ])("falha ao ler %s derruba a coleta, nunca entrega pela metade", async (tabela) => {
     instalar();
     banco.trabalhadores_provas = [{ organization_id: ORG, conversation_id: "conv-meu", achado_id: "achado-1" }];

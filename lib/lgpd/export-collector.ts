@@ -23,10 +23,12 @@ import {
 import { logger } from "@/lib/logger";
 import { textoLegivelDeMencao } from "@/lib/notifications/mentions";
 import { camposLegiveis, perguntasDosGrafos, type CampoLegivel } from "@/lib/lgpd/campos-personalizados";
+import { empresaEhDoTitular } from "@/lib/lgpd/empresa-do-titular";
 import { maskPhone } from "@/lib/lgpd/mask";
 import { phoneLookupVariants } from "@/lib/channels/phone-variants";
 import { trechoDaAmostraDoTitular } from "@/lib/hotelaria/amostra-do-titular";
 import { mapeamentoSchema } from "@/lib/hotelaria/mapeamento";
+import { buscaEmLotes } from "@/lib/supabase/em-lotes";
 import type { Json } from "@/lib/database.types";
 
 // ---------------------------------------------------------------------------
@@ -976,6 +978,11 @@ export interface ExportPayload {
     redigida_em: string | null;
     created_at: string;
   }[];
+  /**
+   * Módulo `trabalhadores` (migration 9853): os registros internos das tarefas ligadas ao titular, os mesmos que a
+   * anonimização dele redige. Só o ponteiro: o texto é da equipe e pode falar de outras pessoas.
+   */
+  trabalhadores_registros?: { tabela: string; id: string; created_at: string }[];
   lead_field_proposals: LeadFieldProposalRow[];
   orders: OrderRow[];
   activities: ActivityRow[];
@@ -1226,6 +1233,7 @@ export interface ExportPayload {
       is_decision_maker: boolean;
       notes: string | null;
     }>;
+    empresas?: EmpresaDoTitularRow[];
     linhas_importadas: Array<{
       id: string;
       batch_id: string;
@@ -1247,6 +1255,36 @@ export interface ExportPayload {
     feedback: unknown;
     created_at: string;
   }>;
+}
+
+export interface EmpresaDoTitularRow {
+  id: string;
+  legal_name: string | null;
+  trade_name: string | null;
+  cnpj: string | null;
+  normalized_cnpj: string | null;
+  registration_status: string | null;
+  legal_nature: string | null;
+  company_size: string | null;
+  share_capital: number | null;
+  opened_at: string | null;
+  main_cnae_code: string | null;
+  main_cnae_description: string | null;
+  secondary_cnaes: unknown;
+  street: string | null;
+  number: string | null;
+  complement: string | null;
+  district: string | null;
+  city: string | null;
+  state: string | null;
+  zip_code: string | null;
+  email: string | null;
+  phone: string | null;
+  website: string | null;
+  maps_url: string | null;
+  brasilapi_raw: unknown;
+  created_at: string;
+  updated_at: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -2290,7 +2328,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
   if (contactId) {
     const { data: vinculo, error: eVinculo } = await admin
       .from("contacts")
-      .select("person_id")
+      .select("person_id, company_id, cpf_hash")
       .eq("organization_id", organizationId)
       .eq("id", contactId)
       .maybeSingle();
@@ -2317,6 +2355,21 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
       conferirTeto("b2b.vinculos", v, 500);
       vinculos = v ?? [];
     }
+    const idsDeEmpresa = [
+      ...new Set([...vinculos.map((v) => v.company_id), vinculo?.company_id].filter((id) => id != null)),
+    ];
+    const { data: ligadas, error: eE } = await buscaEmLotes<EmpresaDoTitularRow>(idsDeEmpresa, (lote) =>
+      admin
+        .from("companies")
+        .select(
+          "id, legal_name, trade_name, cnpj, normalized_cnpj, registration_status, legal_nature, company_size, share_capital, opened_at, main_cnae_code, main_cnae_description, secondary_cnaes, street, number, complement, district, city, state, zip_code, email, phone, website, maps_url, brasilapi_raw, created_at, updated_at",
+        )
+        .eq("organization_id", organizationId)
+        .in("id", lote),
+    );
+    if (eE) throw eE;
+    const titular = { cpf_hash: vinculo?.cpf_hash ?? null };
+    const empresas = ligadas.filter((empresa) => empresaEhDoTitular(empresa, titular));
     const { data: linhas, error: eL } = await admin
       .from("import_rows")
       .select("id, batch_id, row_number, status, raw_data, normalized_data, error, created_at")
@@ -2326,8 +2379,13 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
       .limit(500);
     if (eL) throw eL;
     conferirTeto("b2b.linhas_importadas", linhas, 500);
-    if (pessoa || vinculos.length > 0 || (linhas ?? []).length > 0) {
-      b2b = { pessoa, vinculos, linhas_importadas: linhas ?? [] };
+    if (pessoa || vinculos.length > 0 || empresas.length > 0 || (linhas ?? []).length > 0) {
+      b2b = {
+        pessoa,
+        vinculos,
+        ...(empresas.length > 0 ? { empresas } : {}),
+        linhas_importadas: linhas ?? [],
+      };
     }
   }
 
@@ -2827,7 +2885,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
   const conversation_notes: NonNullable<ExportPayload["conversation_notes"]> = [];
   let trabalhadores: Pick<
     ExportPayload,
-    "trabalhadores_leituras" | "trabalhadores_achados" | "trabalhadores_correcoes"
+    "trabalhadores_leituras" | "trabalhadores_achados" | "trabalhadores_correcoes" | "trabalhadores_registros"
   > = {};
   if (contactId) {
     const pageSize = 500;
@@ -3011,7 +3069,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     }
     // Módulo `trabalhadores` (migration 9842), pelo mesmo caminho de hotelaria: o
     // REGISTRO diz se o módulo existe; ausente, nada muda. Suspenso também exporta.
-    // Tudo chega ao titular pela conversa, com os ids já paginados acima.
+    // Achado e leitura chegam ao titular pela conversa, com os ids já paginados acima.
     const { data: moduloTrabalhadores, error: erroModuloTrabalhadores } = await admin
       .from("modulos_instalados")
       .select("modulo")
@@ -3053,6 +3111,14 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
           banco.from("trabalhadores_correcoes").select("id, achado_id, confere, texto, redigida_em, created_at")
             .eq("organization_id", organizationId).in("achado_id", lote).order("id").range(de, ate)),
       };
+
+      // Quem está ligado ao titular é regra do banco, a mesma que a redação usa.
+      const { data: registros, error: erroRegistros } = await banco.rpc("fn_trabalhadores_registros_da_pessoa", {
+        p_org: organizationId,
+        p_contato: contactId,
+      });
+      if (erroRegistros || !Array.isArray(registros)) throw new Error("trabalhadores_export_load_failed");
+      trabalhadores.trabalhadores_registros = registros as NonNullable<ExportPayload["trabalhadores_registros"]>;
     }
     // O registro de entrega do aviso ao suporte (migration 0292). O escopo sai
     // dos CASOS já coletados, e não de uma segunda derivação pela conversa: um
