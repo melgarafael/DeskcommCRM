@@ -12510,7 +12510,6 @@ export const DICIONARIO: Traducoes = {
   "Agrupados por": { es: "Agrupados por" },
   "mesmo telefone": { es: "mismo teléfono" },
   "mesmo e-mail": { es: "mismo correo" },
-  "mesmo CPF": { es: "mismo CPF" },
   "mesma conta de WhatsApp": { es: "misma cuenta de WhatsApp" },
   "telefone que o WhatsApp deixou em conflito": {
     es: "teléfono que WhatsApp dejó en conflicto",
@@ -12585,9 +12584,6 @@ export const DICIONARIO: Traducoes = {
   "Organização ativa não resolvida.": { es: "No se pudo determinar la organización activa." },
   "Um dos contatos não está disponível — ele pode ter sido anonimizado ou já mesclado em outro.": {
     es: "Uno de los contactos no está disponible. Puede haberse anonimizado o fusionado con otro.",
-  },
-  "Mesmo telefone, mesmo e-mail, mesmo CPF ou a mesma conta de WhatsApp não se dispensa: junte as fichas.": {
-    es: "Mismo teléfono, mismo correo, mismo CPF o la misma cuenta de WhatsApp no se descarta: fusione las fichas.",
   },
   "Não foi possível dispensar a sugestão agora.": { es: "No fue posible descartar la sugerencia ahora." },
   "Mostrando os duplicados entre os contatos mais antigos. Junte estes e reabra para ver os próximos.": {
@@ -17571,14 +17567,8 @@ export const DICIONARIO: Traducoes = {
   "Sugerir contatos duplicados pelo nome": {
     es: "Sugerir contactos duplicados por el nombre",
   },
-  "Ligada, a tela Contatos › Duplicados mostra a seção \"Parecidos — confira\": fichas cujo NOME se parece o bastante para valer uma conferência, com os dados lado a lado. É sugestão, não prova: nada é juntado sozinho, e juntar continua sendo um clique de gestor. Nunca aparece o par com CPFs diferentes. Vem desligada porque, em base de pessoa física, o nome repete e a sugestão vira ruído.": {
-    es: "Activada, la pantalla Contactos › Duplicados muestra la sección \"Parecidos — revise\": fichas cuyo NOMBRE se parece lo suficiente para valer una revisión, con los datos uno al lado del otro. Es una sugerencia, no una prueba: nada se fusiona solo, y unir sigue siendo un clic del gestor. Nunca aparece el par con CPF diferentes. Viene desactivada porque, en una base de personas físicas, el nombre se repite y la sugerencia se vuelve ruido.",
-  },
   "Ligado: a seção \"Parecidos — confira\" aparece na tela de duplicados, depois dos motivos fortes.": {
     es: "Activado: la sección \"Parecidos — revise\" aparece en la pantalla de duplicados, después de los motivos fuertes.",
-  },
-  "Desligado: a tela de duplicados mostra só os motivos fortes — telefone, e-mail e CPF.": {
-    es: "Desactivado: la pantalla de duplicados muestra solo los motivos fuertes — teléfono, correo y CPF.",
   },
   "A sugestão por nome está desligada. Para ver a seção \"Parecidos — confira\", ligue a opção em Configurações › Atendimento.": {
     es: "La sugerencia por nombre está desactivada. Para ver la sección \"Parecidos — revise\", activa la opción en Configuración › Atención.",
@@ -26728,8 +26718,8 @@ export const DICIONARIO: Traducoes = {
   "Mesmo telefone, mesmo e-mail, mesmo {documento} ou a mesma conta de WhatsApp não se dispensa: junte as fichas.": {
     es: "El mismo teléfono, mismo correo, mismo {documento} o la misma cuenta de WhatsApp no se descartan: fusiona las fichas.",
   },
-  "Ligada, a tela Contatos › Duplicados mostra a seção \"Parecidos — confira\": fichas cujo NOME se parece o bastante para valer uma conferência, com os dados lado a lado. É sugestão, não prova: nada é juntado sozinho, e juntar continua sendo um clique de gestor. Nunca aparece o par com {documento} diferentes. Vem desligada porque, em base de pessoa física, o nome repete e a sugestão vira ruído.": {
-    es: "Activada, la pantalla Contactos › Duplicados muestra la sección \"Parecidos — revisa\": fichas cuyo NOMBRE se parece lo suficiente como para revisarlo, con los datos lado a lado. Es una sugerencia, no una prueba: nada se fusiona solo, y fusionar sigue siendo un clic de gerente. Nunca aparece el par con {documento} diferentes. Viene desactivada porque, en bases de personas físicas, los nombres se repiten y la sugerencia genera ruido.",
+  "Ligada, a tela Contatos › Duplicados mostra a seção \"Parecidos — confira\": fichas cujo NOME se parece o bastante para valer uma conferência, com os dados lado a lado. É sugestão, não prova: nada é juntado sozinho, e juntar continua sendo um clique de gestor. Nunca aparece o par com {documento} diferente em cada ficha. Vem desligada porque, em base de pessoa física, o nome repete e a sugestão vira ruído.": {
+    es: "Activada, la pantalla Contactos › Duplicados muestra la sección \"Parecidos — revisa\": fichas cuyo NOMBRE se parece lo suficiente como para revisarlo, con los datos lado a lado. Es una sugerencia, no una prueba: nada se fusiona solo, y fusionar sigue siendo un clic de gerente. Nunca aparece el par con {documento} distinto en cada ficha. Viene desactivada porque, en bases de personas físicas, los nombres se repiten y la sugerencia genera ruido.",
   },
   "Desligado: a tela de duplicados mostra só os motivos fortes — telefone, e-mail e {documento}.": {
     es: "Desactivado: la pantalla de duplicados muestra solo los motivos fuertes: teléfono, correo y {documento}.",

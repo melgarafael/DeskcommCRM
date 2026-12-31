@@ -99,7 +99,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     const mensagem = traduzir(
       "Mesmo telefone, mesmo e-mail, mesmo {documento} ou a mesma conta de WhatsApp não se dispensa: junte as fichas.",
       authz.idioma ?? "pt-BR",
-    ).replace("{documento}", documento.rotulo);
+    ).replace("{documento}", () => documento.rotulo);
     return fail("not_dismissable", mensagem, 422, { requestId });
   }
 

@@ -76,13 +76,13 @@ export function DuplicadosPorNome({
           </Label>
           <p className="max-w-2xl text-xs text-muted-foreground">
             {t(
-              "Ligada, a tela Contatos › Duplicados mostra a seção \"Parecidos — confira\": fichas cujo NOME se parece o bastante para valer uma conferência, com os dados lado a lado. É sugestão, não prova: nada é juntado sozinho, e juntar continua sendo um clique de gestor. Nunca aparece o par com {documento} diferentes. Vem desligada porque, em base de pessoa física, o nome repete e a sugestão vira ruído.",
-            ).replace("{documento}", documento)}
+              "Ligada, a tela Contatos › Duplicados mostra a seção \"Parecidos — confira\": fichas cujo NOME se parece o bastante para valer uma conferência, com os dados lado a lado. É sugestão, não prova: nada é juntado sozinho, e juntar continua sendo um clique de gestor. Nunca aparece o par com {documento} diferente em cada ficha. Vem desligada porque, em base de pessoa física, o nome repete e a sugestão vira ruído.",
+            ).replace("{documento}", () => documento)}
           </p>
           <p className="max-w-2xl text-xs" data-testid="duplicados-por-nome-estado">
             {valor
               ? t("Ligado: a seção \"Parecidos — confira\" aparece na tela de duplicados, depois dos motivos fortes.")
-              : t("Desligado: a tela de duplicados mostra só os motivos fortes — telefone, e-mail e {documento}.").replace("{documento}", documento)}
+              : t("Desligado: a tela de duplicados mostra só os motivos fortes — telefone, e-mail e {documento}.").replace("{documento}", () => documento)}
           </p>
           {!podeMudar && (
             <p className="text-xs text-muted-foreground">

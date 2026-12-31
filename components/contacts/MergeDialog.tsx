@@ -127,7 +127,7 @@ function GrupoDeDuplicados({
         {grupo.motivos
           .map((m) =>
             m === "cpf"
-              ? t("mesmo {documento}").replace("{documento}", rotuloDocumento)
+              ? t("mesmo {documento}").replace("{documento}", () => rotuloDocumento)
               : t(ROTULO_DO_MOTIVO[m]),
           )
           .join(", ")}
