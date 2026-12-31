@@ -1071,6 +1071,11 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     motivo:
       "SDK JavaScript do Facebook que abre a janela do Embedded Signup em Conexões › API Oficial (`components/connections/ConectarPeloFacebook.tsx`, #4074). É o único jeito que a Meta oferece de abrir essa janela — contrato do fornecedor, não escolha nossa.",
   },
+  "developers.facebook.com": {
+    categoria: "CONSOLE",
+    motivo:
+      "documentação de Tech Provider da Meta, o link \"O que é um Tech Provider\" no quadro de Embedded Signup de Admin › API Oficial (`app/admin/(protected)/meta/_form.tsx`, #7500). Quem abre é a pessoa que administra a instalação; o produto não faz requisição para este host.",
+  },
   "graph.facebook.com": {
     categoria: "FORNECEDOR",
     motivo:
@@ -1599,6 +1604,10 @@ describe("catraca de host de terceiro no código que embarca", () => {
       // CONSOLE — o link "Onde pegar a chave" da tela de Credenciais.
       "console.typesafe.ai",
       "deskcomm.app",
+      // Decisão escrita (#7500): a documentação de Tech Provider da Meta, o link
+      // do quadro de Embedded Signup. CONSOLE porque é o painel do fornecedor
+      // que a pessoa abre; o produto não fala com este host.
+      "developers.facebook.com",
       // Decisão escrita: painel de chaves do ElevenLabs, o mesmo caso dos outros
       // CONSOLE — o link "Onde pegar a chave" da tela de Credenciais.
       "elevenlabs.io",

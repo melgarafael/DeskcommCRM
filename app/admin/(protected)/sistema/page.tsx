@@ -9,6 +9,7 @@ import { lerConfiguracaoDoAceiteDoRiscoNoQr } from "@/lib/instalacao/aceite-do-r
 import { tagDeIdioma } from "@/lib/i18n/datas";
 import { carregarComportamentoDaInstalacao } from "@/lib/instalacao/comportamento-servidor";
 import { empresasParaMolde, lerMoldeDeIa, resumoDoMoldeNoBanco } from "@/lib/instalacao/molde-de-ia-servidor";
+import { lerSituacaoDoTextoDeBase } from "@/lib/instalacao/texto-de-base-da-plataforma";
 import { MODULOS_AINDA_NAO_LIGAVEIS, MODULOS_OPCIONAIS_POR_FLAG, modulosLigados, type ModuloOpcional } from "@/lib/instalacao/modulos";
 import { empresasDosModulos, lerModulosDaEmpresa } from "@/lib/instalacao/modulos-por-empresa";
 import type { TipoDeSuspensao } from "@/lib/organizacao/operante";
@@ -25,6 +26,7 @@ import { detectarServidor } from "@/lib/recursos-opcionais/estado";
 import { FormularioDeComportamento, FormularioDeModulos } from "./_form";
 import { FormularioDoAceiteDoRiscoNoQr } from "./_aceite-do-risco";
 import { FormularioDoCaptchaDoLogin } from "./_captcha-do-login";
+import { AvisoTextoDeBase } from "./_aviso-texto-de-base";
 import { FormularioDeModulosPorEmpresa } from "./_modulos-por-empresa";
 import { FormularioDoMoldeDeIa } from "./_molde-de-ia";
 
@@ -100,15 +102,17 @@ export default async function Page({
   // O valor EFETIVO (linha acima, `.env` como piso): a tela mostra o que está
   // valendo de verdade, e não o que a linha diria se ela existisse.
   const admin = createAdminClient();
-  const [comportamento, aceiteDoRiscoNoQr, ligados, servidor, assinatura, molde, captcha] = await Promise.all([
-    carregarComportamentoDaInstalacao(),
-    lerConfiguracaoDoAceiteDoRiscoNoQr(admin),
-    modulosLigados(admin),
-    detectarServidor(),
-    lerAssinaturaDasEntregas(admin),
-    lerMoldeDeIa(admin),
-    lerCaptchaDoLogin(),
-  ]);
+  const [comportamento, aceiteDoRiscoNoQr, ligados, servidor, assinatura, molde, situacaoTextoDeBase, captcha] =
+    await Promise.all([
+      carregarComportamentoDaInstalacao(),
+      lerConfiguracaoDoAceiteDoRiscoNoQr(admin),
+      modulosLigados(admin),
+      detectarServidor(),
+      lerAssinaturaDasEntregas(admin),
+      lerMoldeDeIa(admin),
+      lerSituacaoDoTextoDeBase(admin),
+      lerCaptchaDoLogin(),
+    ]);
   // O molde de IA das empresas novas (migration 9096). Leitura que falhou vira
   // "nenhum" na tela, com a lista travada: o seletor não oferece escolha sobre
   // um estado que ninguém leu.
@@ -163,6 +167,8 @@ export default async function Page({
           )}
         </p>
       </div>
+
+      <AvisoTextoDeBase situacao={situacaoTextoDeBase} idioma={idioma} />
 
       <section className="space-y-3" aria-labelledby="bloco-modulos">
         <h2 id="bloco-modulos" className="text-lg font-semibold">
