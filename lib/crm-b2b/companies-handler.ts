@@ -18,6 +18,11 @@ import {
   registroDaOrganizacao,
 } from "@/lib/crm-b2b/numero-da-empresa";
 import { companyCreateSchema, companyPatchSchema, type CompanyCreate } from "@/lib/crm-b2b/schemas";
+import {
+  tipoDeEmpresa,
+  type RegistroDeEmpresaDoPais,
+  type TipoDeEmpresa,
+} from "@/lib/legal/perfil-do-pais";
 import { buscaEmLotes } from "@/lib/supabase/em-lotes";
 
 type SB = SupabaseClient;
@@ -36,6 +41,20 @@ function err(
   details?: Record<string, unknown>,
 ): never {
   throw new ApiError(status, code, details, ctx.requestId, message);
+}
+
+/**
+ * O tipo de empresa que o pedido escolhe: `undefined` quando não veio ou o país
+ * não tem tipo (aí o valor é ignorado), `null` quando o pedido o limpa.
+ */
+function tipoDoPedido(
+  ctx: HandlerCtx,
+  registro: RegistroDeEmpresaDoPais | undefined,
+  valor: unknown,
+): TipoDeEmpresa | null | undefined {
+  if (!registro || valor === undefined) return undefined;
+  if (valor === null || valor === "") return null;
+  return tipoDeEmpresa(valor) ?? err(ctx, 422, "validation_failed", "Tipo de empresa inválido.");
 }
 
 export async function listCompaniesHandler(
@@ -197,9 +216,10 @@ export async function createCompanyHandler(
 ) {
   const body: CompanyCreate = companyCreateSchema.parse(raw);
   const registro = await registroDaOrganizacao(supabase, ctx.organization_id);
-  const normalized = body.cnpj ? normalizaNumero(body.cnpj, registro, body.legal_nature) : null;
+  const tipo = tipoDoPedido(ctx, registro, body.legal_nature);
+  const normalized = body.cnpj ? normalizaNumero(body.cnpj, registro, tipo) : null;
   if (body.cnpj && !normalized)
-    err(ctx, 422, "validation_failed", mensagemDeNumeroInvalido(registro, body.legal_nature));
+    err(ctx, 422, "validation_failed", mensagemDeNumeroInvalido(registro, tipo));
 
   if (normalized) {
     const { data: dup } = await supabase
@@ -218,7 +238,7 @@ export async function createCompanyHandler(
     trade_name: body.trade_name || body.legal_name || null,
     cnpj: normalized ? formataNumero(normalized, registro) : null,
     normalized_cnpj: normalized,
-    ...(registro && body.legal_nature ? { legal_nature: body.legal_nature } : {}),
+    ...(tipo ? { legal_nature: tipo } : {}),
     email: body.email || null,
     phone: body.phone || null,
     street: body.street || null,
@@ -269,7 +289,7 @@ export async function patchCompanyHandler(
   const body = companyPatchSchema.parse(raw);
   const patch: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(body)) {
-    if (k === "enrich" || k === "cnpj") continue;
+    if (k === "enrich" || k === "cnpj" || k === "legal_nature") continue;
     if (v !== undefined) patch[k] = v === "" ? null : v;
   }
   const registro =
@@ -277,10 +297,14 @@ export async function patchCompanyHandler(
       ? await registroDaOrganizacao(supabase, ctx.organization_id)
       : undefined;
   // Fora da Ucrânia a natureza jurídica é da BrasilAPI: o pedido não a troca.
-  if (!registro) delete patch.legal_nature;
+  const tipo = tipoDoPedido(ctx, registro, body.legal_nature);
+  if (tipo !== undefined) patch.legal_nature = tipo;
   if (registro) {
     const onde = { organizationId: ctx.organization_id, id };
-    const recusa = await recusaDoParTipoENumero(supabase, onde, registro, body);
+    const recusa = await recusaDoParTipoENumero(supabase, onde, registro, {
+      cnpj: body.cnpj,
+      legal_nature: tipo,
+    });
     if (recusa) err(ctx, 422, "validation_failed", recusa);
   }
   let anterior: { cnpj: string | null; normalized_cnpj: string | null } | undefined;

@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { apiClient } from "@/lib/api/client";
+import { pedidoEmMaos } from "@/components/trabalhadores/pedidoEmMaos";
 import { AssistenteFlutuante } from "./AssistenteFlutuante";
 import { VagaDoAssistente } from "./VagaDoAssistente";
 
@@ -11,7 +12,8 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(window.location.search),
 }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (valor: string) => valor }));
-vi.mock("@/lib/api/client", () => ({ apiClient: { post: vi.fn() } }));
+vi.mock("@/hooks/auth/AuthProvider", () => ({ useAuth: () => ({ activeOrg: null }) }));
+vi.mock("@/lib/api/client", () => ({ apiClient: { post: vi.fn(), get: vi.fn() } }));
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -253,4 +255,50 @@ it("conversa sem seletor e descarta a revisão ao trocar de tela", async () => {
   tela.rerender(janela());
   expect(screen.queryByRole("button", { name: "Revisar tarefa" })).toBeNull();
   expect(apiClient.post).toHaveBeenCalledTimes(1);
+});
+
+it("a conversa em curso não é tratada como antiga", async () => {
+  vi.mocked(apiClient.get).mockResolvedValue({ data: [] });
+  window.history.replaceState(null, "", "/app/agenda");
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <AssistenteFlutuante organizacao="empresa" usuario="gestor" temEquipe />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Abrir Assistente do CRM" }));
+  await waitFor(() => expect(apiClient.get).toHaveBeenCalled());
+  expect(screen.queryByText(/não ficam guardadas/)).toBeNull();
+});
+
+it("mostra a tarefa que saiu da conversa, e o link de volta abre a janela com ela", async () => {
+  const volta = "55555555-5555-4555-8555-555555555555";
+  vi.mocked(apiClient.get).mockImplementation(async (url: string) => ({
+    data: url.endsWith(volta) ? [{ id: "t1", titulo: "Quem espera", situacao: "concluida", resultado: "Três clientes esperam." }] : [],
+  }));
+  window.history.replaceState(null, "", "/app/agenda?assistente=" + volta);
+  const altura = vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(900);
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <AssistenteFlutuante organizacao="empresa" usuario="gestor" temEquipe />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByRole("link", { name: "Quem espera" })).toHaveAttribute("href", "/app/trabalhadores/tarefas/t1");
+  expect(screen.getByText("Três clientes esperam.")).toBeInTheDocument();
+  // Abre no começo, onde estão as tarefas de antes; a resposta nova leva ao fim.
+  expect(screen.getByRole("log").scrollTop).toBe(0);
+  expect(screen.getByText(/as mensagens dela não ficam guardadas\. Aqui estão as tarefas/)).toBeInTheDocument();
+
+  vi.mocked(apiClient.post).mockResolvedValueOnce({ data: { resposta: "Vejo na equipe", fontes: [] } });
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "Quem espera hoje?" } });
+  fireEvent.click(screen.getByRole("button", { name: "Enviar" }));
+  const nova = await screen.findByText("Vejo na equipe");
+  expect(screen.getByRole("log").scrollTop).toBe(900);
+  altura.mockRestore();
+  for (const antiga of [screen.getByText(/^Esta é uma conversa antiga/), screen.getByRole("link", { name: "Quem espera" })])
+    expect(antiga.compareDocumentPosition(nova) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(screen.getByRole("link", { name: /equipe/i }));
+  expect(pedidoEmMaos).toMatchObject({ texto: "Quem espera hoje?", assistente: { caminho: "/app/agenda" } });
+  const { id } = pedidoEmMaos.assistente!;
+  expect(vi.mocked(apiClient.get).mock.calls.map(([url]) => url)).toContain("/api/v1/trabalhadores/assistente/" + id);
+  Object.assign(pedidoEmMaos, { texto: "", assistente: null });
 });

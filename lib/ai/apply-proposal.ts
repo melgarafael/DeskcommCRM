@@ -7,6 +7,7 @@
  * auto-aplica; o rastro fica em applied_at/applied_version_id/applied_by (0053).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type pg from "pg";
 
 import { versionPayloadFrom } from "@/lib/ai/agents/duplicate";
 import { publishAgentVersion } from "@/lib/ai/agents/publish";
@@ -25,10 +26,33 @@ export type ApplyProposalResult =
 export type ApplyProposalErrorCode =
   | "proposal_not_found"
   | "proposal_already_applied"
+  | "proposal_discarded"
   | "proposal_type_unsupported"
   | "agent_not_published"
   | "publish_failed"
   | "internal_error";
+
+/**
+ * Uma decisão de cada vez por proposta. A tela do agente e a fila dos trabalhadores decidem a mesma
+ * linha: toda chamada de `applyProposal` e todo descarte passam por aqui, e a leitura vem depois da trava.
+ * Quem precisa do banco lá dentro usa `db`: pedir outra conexão com esta na mão esgota a reserva.
+ */
+export async function comTravaDaMelhoria<T>(pool: pg.Pool, proposalId: string, fazer: (db: pg.PoolClient) => Promise<T>): Promise<T> {
+  const db = await pool.connect();
+  try {
+    await db.query("begin");
+    await db.query("set local idle_in_transaction_session_timeout = 0");
+    await db.query("select pg_advisory_xact_lock(hashtextextended('trabalhadores_sugestao:' || $1, 0))", [proposalId]);
+    const feito = await fazer(db);
+    await db.query("commit");
+    return feito;
+  } catch (erro) {
+    await db.query("rollback").catch(() => undefined);
+    throw erro;
+  } finally {
+    db.release();
+  }
+}
 
 export async function applyProposal(
   admin: SupabaseClient,
@@ -41,7 +65,7 @@ export async function applyProposal(
 
   const { data: proposal } = await admin
     .from("flywheel_distiller_proposals")
-    .select("id, type, content, applied_at")
+    .select("id, type, content, applied_at, evidence")
     .eq("id", proposalId)
     .eq("organization_id", orgId)
     .maybeSingle();
@@ -54,6 +78,9 @@ export async function applyProposal(
       code: "proposal_already_applied",
       message: "Proposta já foi aplicada.",
     };
+  }
+  if ((proposal.evidence as Record<string, unknown> | null)?.descartada_em) {
+    return { ok: false, code: "proposal_discarded", message: "Proposta já foi descartada." };
   }
   if (proposal.type === "org_memory_entry") {
     const title =

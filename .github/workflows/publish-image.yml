@@ -4,7 +4,8 @@ name: Publicar imagem Docker (GHCR)
 # Container Registry. O leigo puxa no VPS (não builda lá). Roda nos runners do
 # GitHub, então o build pesado nunca cai no VPS do usuário.
 #
-# São QUATRO imagens. As primeiras três (worker e scheduler inclusos) entraram
+# São QUATRO imagens, e uma quinta opcional (`deskcomm-trabalhadores`) com trabalhos
+# próprios mais abaixo. As primeiras três (worker e scheduler inclusos) entraram
 # por um defeito real: esses serviços não tinham `image:` no compose de
 # produção, só `build:`. Serviço build-only é pulado por `docker compose pull`
 # e imune a `up -d` sem `--build` — ele era construído na VPS de cada cliente,
@@ -949,6 +950,172 @@ jobs:
           fi
           docker logs sched 2>&1 | tail -20
 
+  # ─── TRABALHADORES DE IA: IMAGEM OPCIONAL ─────────────────────────────────
+  #
+  # Fora da matriz e do `promover-stable` de propósito: quase ninguém usa a peça,
+  # e a falha dela não pode segurar a versão de quem não usa. O `imagens-ok` a
+  # cobra só em pull request: imagem quebrada não entra na main.
+  # Só amd64: é a única arquitetura com os programas presos em VERSOES, e o
+  # trabalhadores.sh recusa as outras antes de baixar.
+  #
+  # Nada de terceiros entra na imagem. Os programas são baixados da origem
+  # oficial, na máquina do cliente, com a soma conferida.
+  imagem-dos-trabalhadores:
+    needs: [a-tag-veio-da-main]
+    if: needs.a-tag-veio-da-main.outputs.imagem == 'sim'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ github.workflow }}-imagem-dos-trabalhadores-${{ github.event.pull_request.number || github.ref }}${{ github.event_name == 'pull_request' && github.run_attempt != '1' && format('-reentrada-{0}', github.event.pull_request.head.sha) || '' }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Buildx
+        uses: ./.github/actions/buildx-pelo-espelho
+
+      - name: Build local da imagem dos trabalhadores (sem push)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/trabalhadores/Dockerfile
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: deskcomm-trabalhadores:pr
+
+      # O repositório inteiro entra, em leitura: os testes conferem casos, preços e o
+      # kit em outras pastas, e uma pasta solta não os tem. Só o `contribuidor/conferir` fica
+      # de fora: ele roda na imagem do Node, com git, e já passa no `test:shell`.
+      - name: Os testes dos trabalhadores e do Contribuidor passam dentro da imagem?
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --cap-drop ALL --read-only --tmpfs /tmp:exec,mode=1777 \
+            -v "$PWD:/repo:ro" -w /repo \
+            deskcomm-trabalhadores:pr bash tests/shell/trabalhadores-python.test.sh \
+            trabalhadores/porteiro trabalhadores/iniciar trabalhadores/baixar contribuidor/porta
+
+  publicar-trabalhadores:
+    needs: [imagem-dos-trabalhadores]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ github.workflow }}-publicar-trabalhadores-${{ github.event.pull_request.number || github.ref }}${{ github.event_name == 'pull_request' && github.run_attempt != '1' && format('-reentrada-{0}', github.event.pull_request.head.sha) || '' }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolver APP_VERSION
+        id: ver
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            echo "value=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "value=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Docker metadata (tags/labels)
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.REGISTRY }}/${{ github.repository_owner }}/deskcomm-trabalhadores
+          flavor: latest=false
+          tags: |
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ github.ref_type == 'branch' && github.ref_name == 'main' }}
+          labels: |
+            org.opencontainers.image.title=DeskcommCRM trabalhadores
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build e push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/trabalhadores/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            APP_VERSION=${{ steps.ver.outputs.value }}
+
+  # `stable` só anda depois que o canal das outras andou: assim ela nunca fica
+  # mais nova que o CRM que a chama.
+  stable-dos-trabalhadores:
+    needs: [publicar-trabalhadores, promover-stable]
+    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Apontar `stable` para esta versão
+        env:
+          VERSAO: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          dono=$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')
+          docker buildx imagetools create \
+            --tag "${REGISTRY}/${dono}/deskcomm-trabalhadores:stable" \
+            "${REGISTRY}/${dono}/deskcomm-trabalhadores:${VERSAO#v}"
+
+  # Pacote novo no GHCR nasce privado, e só uma pessoa o torna público. Privado, a
+  # publicação fica verde e nenhum servidor consegue baixar: aqui se lê sem login, como
+  # eles leem. Trabalho à parte, sem ninguém esperando por ele: reprovar avisa sem
+  # segurar as outras imagens, e rodar de novo não reconstrói nada.
+  trabalhadores-baixam-sem-login:
+    needs: [publicar-trabalhadores]
+    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Um servidor consegue baixar a imagem sem login?
+        env:
+          VERSAO: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          dono=$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')
+          pacote=deskcomm-trabalhadores
+          for tentativa in 1 2 3 4 5; do
+            passe=$(curl -s --max-time 20 "https://${REGISTRY}/token?scope=repository:${dono}/${pacote}:pull&service=${REGISTRY}" \
+              | sed -n 's/.*"token":"\([^"]*\)".*/\1/p') || true
+            codigo=$(curl -s --max-time 20 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${passe}" \
+              -H 'Accept: application/vnd.oci.image.index.v1+json' \
+              "https://${REGISTRY}/v2/${dono}/${pacote}/manifests/${VERSAO#v}") || true
+            echo "tentativa ${tentativa}: ${codigo}"
+            [ "$codigo" != 200 ] || exit 0
+            sleep 15
+          done
+          case "$codigo" in
+            401|403)
+              echo "::error::A imagem ${pacote}:${VERSAO#v} foi publicada, mas o pacote é PRIVADO: nenhum servidor consegue ligar os trabalhadores de IA."
+              echo "::error::Quem administra o pacote abre https://github.com/users/${GITHUB_REPOSITORY_OWNER}/packages/container/${pacote}/settings → Danger Zone → Change visibility → Public."
+              echo "::error::Depois, rode só este trabalho de novo (Re-run failed jobs). As outras imagens não dependem dele." ;;
+            *) echo "::error::O registro respondeu ${codigo:-nada} para ${pacote}:${VERSAO#v} sem login. Rode só este trabalho de novo; se repetir, confira o trabalho publicar-trabalhadores." ;;
+          esac
+          exit 1
+
   # Job de fachada: dá UM nome estável para a branch protection exigir. Sem ele,
   # o required check teria que listar cada instância da matriz pelo nome gerado,
   # e acrescentar uma imagem quebraria o gate em silêncio — o merge voltaria a
@@ -969,7 +1136,7 @@ jobs:
     # justificativa do teste antecipa — "um job novo nasce sem bloco e herda o
     # default de novo".
     permissions: {}
-    needs: [a-tag-veio-da-main, build-and-push, juntar-manifestos, imagem-do-app-sobe, imagens-de-fundo-sobem]
+    needs: [a-tag-veio-da-main, build-and-push, juntar-manifestos, imagem-do-app-sobe, imagens-de-fundo-sobem, imagem-dos-trabalhadores]
     steps:
       - name: Falhar se qualquer imagem não construiu — ou se o app não sobe
         env:
@@ -980,6 +1147,7 @@ jobs:
           MANIFESTO: ${{ needs.juntar-manifestos.result }}
           APP: ${{ needs.imagem-do-app-sobe.result }}
           FUNDO: ${{ needs.imagens-de-fundo-sobem.result }}
+          TRABALHADORES: ${{ needs.imagem-dos-trabalhadores.result }}
         run: |
           set -euo pipefail
           echo "evento=${EVENTO} a-tag-veio-da-main=${PORTAO} imagem=${ALCANCE:-<vazio>}"
@@ -987,6 +1155,7 @@ jobs:
           echo "juntar-manifestos:      ${MANIFESTO}"
           echo "imagem-do-app-sobe:     ${APP}"
           echo "imagens-de-fundo-sobem: ${FUNDO}"
+          echo "imagem-dos-trabalhadores: ${TRABALHADORES}"
           # O portão reprova antes de tudo: tag fora da main deixa os builds
           # `skipped`, e nenhum `skipped` abaixo pode ler isso como aceitável.
           [ "$PORTAO" = "success" ]
@@ -1011,8 +1180,14 @@ jobs:
             # uma lista `&&` que falha NÃO derruba o script.
             [ "$APP" = "skipped" ]
             [ "$FUNDO" = "skipped" ]
+            [ "$TRABALHADORES" = "skipped" ]
             echo "PR não alcança imagem nenhuma — builds pulados (scripts/pr-mexe-na-imagem.sh)"
           else
             [ "$APP" = "success" ]
             [ "$FUNDO" = "success" ]
+            # A imagem opcional reprova o PR que a quebrou. Fora de PR o resultado dela não
+            # conta: não pode segurar a versão de quem não usa o módulo.
+            if [ "$EVENTO" = "pull_request" ]; then
+              [ "$TRABALHADORES" = "success" ]
+            fi
           fi

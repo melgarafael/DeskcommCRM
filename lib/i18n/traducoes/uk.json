@@ -18023,6 +18023,7 @@
   "Ler as instruções dos assistentes de IA, os aprendizados anotados e o registro do que o assistente fez em cada conversa.": "Читати інструкції ШІ-асистентів, записані уроки та журнал дій асистента в кожній розмові.",
   "Nos assistentes de IA, preparar e testar rascunhos, que podem mudar as instruções, as ferramentas e o modelo. Publicar, voltar a uma versão anterior e anotar aprendizado continuam sendo feitos por você, na tela do CRM.": "Готувати й тестувати чернетки ШІ-асистентів, які можуть змінювати інструкції, інструменти та модель. Опублікувати, повернути попередню версію чи записати урок, як і раніше, можете лише ви на екрані CRM.",
   "O escopo aud:mcp é reservado às conexões por autorização.": "Область доступу aud:mcp зарезервовано для підключень через авторизацію.",
+  "O escopo trabalhador é reservado às tarefas dos trabalhadores de IA.": "Область доступу trabalhador зарезервовано для завдань працівників ШІ.",
   "Tratar o token como administrador: as permissões marcadas agem com poder de administrador (junto de AGIR no CRM, configura, busca e pausa a prospecção)": "Вважати токен адміністратором: позначені дозволи діють із правами адміністратора (разом із дозволом ДІЯТИ в CRM він налаштовує, шукає та призупиняє холодні звернення)",
   "Você não pertence a nenhuma organização. Abra “Gerenciar organizações” para escolher ou criar uma.": "Ви не належите до жодної організації. Відкрийте «Керувати організаціями», щоб вибрати або створити її.",
   "Os contatos pessoais dessa pessoa ficam sem dono: gerente e administrador poderão desmarcá-los, e as conversas voltam a aparecer para a equipe.": "Особисті контакти цієї людини залишаться без власника: менеджер і адміністратор зможуть зняти з них позначку, і розмови знову стануть видимими для команди.",
@@ -18142,5 +18143,7 @@
   "Texto de base diferente do padrão desta versão": "Базовий текст відрізняється від стандарту цієї версії",
   "O texto de base gravado no banco é diferente do arquivo que vem nesta versão (pode ter sido personalizado ou ser de outra versão). Se quiser comparar antes de decidir, siga o guia docs/runbooks/trocar-texto-de-base-antigo.md.": "Базовий текст у базі даних відрізняється від файлу, що постачається з цією версією (він міг бути змінений або належати іншій версії). Щоб порівняти перед рішенням, скористайтеся посібником docs/runbooks/trocar-texto-de-base-antigo.md.",
   "Como funciona (guia)": "Як це працює (посібник)",
-  "Outros negócios deste contato": "Інші угоди цього контакту"
+  "Outros negócios deste contato": "Інші угоди цього контакту",
+  "Identificador técnico:": "Технічний ідентифікатор:",
+  "O identificador técnico não muda ao renomear o funil.": "Технічний ідентифікатор не змінюється під час перейменування воронки."
 }

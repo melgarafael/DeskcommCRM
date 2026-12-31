@@ -10713,6 +10713,7 @@
   "O envio usa o transporte de e-mail da instalação. A resposta vai para o dono do negócio quando ele tem e-mail cadastrado.": "L'envoi utilise le transport e-mail de l'installation. La réponse va au propriétaire de l'affaire quand il a un e-mail enregistré.",
   "O escopo actor:module é reservado aos módulos conectados.": "Le périmètre actor:module est réservé aux modules connectés.",
   "O escopo aud:mcp é reservado às conexões por autorização.": "Le périmètre aud:mcp est réservé aux connexions par autorisation.",
+  "O escopo trabalhador é reservado às tarefas dos trabalhadores de IA.": "Le périmètre trabalhador est réservé aux tâches des travailleurs IA.",
   "O escopo integration é reservado às chaves de integração.": "Le périmètre integration est réservé aux clés d'intégration.",
   "O estado exibido está desatualizado": "L'état affiché est obsolète",
   "O estado foi conferido novamente. Revise o guia antes de tentar outra vez.": "L'état a été vérifié à nouveau. Relisez le guide avant de réessayer.",
@@ -18163,5 +18164,7 @@
   "Texto de base diferente do padrão desta versão": "Texte de base différent du modèle de cette version",
   "O texto de base gravado no banco é diferente do arquivo que vem nesta versão (pode ter sido personalizado ou ser de outra versão). Se quiser comparar antes de decidir, siga o guia docs/runbooks/trocar-texto-de-base-antigo.md.": "Le texte de base enregistré dans la base de données est différent du fichier fourni avec cette version (il a peut-être été personnalisé ou provient d'une autre version). Si vous souhaitez comparer avant de décider, suivez le guide docs/runbooks/trocar-texto-de-base-antigo.md.",
   "Como funciona (guia)": "Comment ça fonctionne (guide)",
-  "Outros negócios deste contato": "Autres affaires de ce contact"
+  "Outros negócios deste contato": "Autres affaires de ce contact",
+  "Identificador técnico:": "Identifiant technique :",
+  "O identificador técnico não muda ao renomear o funil.": "L'identifiant technique ne change pas lorsqu'on renomme le pipeline."
 }

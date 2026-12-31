@@ -180,7 +180,9 @@ function requestIdDoErro(err: unknown): string | undefined {
  */
 function toastFor(err: unknown, t: (texto: string) => string): void {
   if (err instanceof ApiError) {
-    const entry = COPY[err.code];
+    // Recusa do módulo de trabalhadores: a rota já explica o que fazer, e regra cumprida não é quebra.
+    const entry: (typeof COPY)[string] | undefined =
+      COPY[err.code] ?? (err.code.startsWith("trabalhadores_") ? { variant: "warning" } : undefined);
     const description = err.requestId ? `ID: ${err.requestId}` : undefined;
     if (entry) {
       const fn =
