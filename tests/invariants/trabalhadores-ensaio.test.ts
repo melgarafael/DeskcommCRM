@@ -943,7 +943,10 @@ describe("a pergunta protegida vale para o agente, e só uma pessoa a solta", ()
     await testar(x.id, "pior", [5, 6, 7].map(protegida));
     await pool.query("update public.trabalhadores_ensaio_casos set contexto = contexto || '{\"nao_pode_piorar\": true}' where organization_id = $1", [e.org]);
     expect((await detalhe(y.id)).piorou).toMatchObject({ perguntas: 7 });
+    const inicio = performance.now();
     const cheio = await testar(y.id, "igual");
+    // Teste cheio: de 2,2 a 2,4 s na bancada. O CI já foi mais de três vezes mais lento que ela neste caso.
+    expect(performance.now() - inicio).toBeLessThan(20_000);
     const visto = await verEnsaio(admin, pool, e.org, cheio, "pessoa");
     expect([visto.casos.length, visto.protegidas_fora]).toEqual([6, 1]);
     expect((await detalhe(y.id)).piorou).toMatchObject({ perguntas: 1 });
