@@ -340,4 +340,3 @@ export async function importarTrabalhador(
   await mudarTrabalhador(admin, orgId, autor, id, { revisao: 1, ativo: false });
   return id;
 }
-
