@@ -59,6 +59,8 @@ export const FERRAMENTAS_QUE_FALAM_COM_O_CLIENTE = [
   'present_catalog_items',
   'request_human_handoff',
   ENVIAR_OFERTA_PRONTA,
+  // Entrega a cobrança. Em série, a segunda chamada da mesma mensagem acha a primeira já gravada.
+  'crm_solicitar_pagamento',
 ] as const;
 
 /** Põe as ferramentas nomeadas numa fila única; as demais seguem como estão. */

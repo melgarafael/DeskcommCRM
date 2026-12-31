@@ -62,6 +62,8 @@ export const JANELA_DO_TURNO_MS = 10 * 60 * 1000;
  * `FERRAMENTAS_QUE_FALAM_COM_O_CLIENTE` (`lib/agent-engine/agent/fila-de-envio.ts`)
  * MENOS o `request_human_handoff`, de propósito: o aviso de passagem é justamente
  * o que o cliente da #6093 recebeu, e contá-lo como "chegou" esconderia o veto.
+ * E MENOS `crm_solicitar_pagamento`: o sucesso dela inclui "a equipe confirma",
+ * em que nada chegou ao cliente.
  */
 const ENVIOS_AO_CLIENTE: ReadonlySet<unknown> = new Set([
   "send_message",

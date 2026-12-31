@@ -8,6 +8,67 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [1.184.0] — 2026-12-31
+
+### Adicionado
+
+- **Uma opção do menu de atendimento pode entregar a conversa a um agente de IA** O menu de atendimento sem IA ganha a opção do tipo `agente`, com o `agent_id` de um agente. O cliente recebe a lista numerada sem gasto de IA e, ao escolher aquela opção, quem responde é o agente indicado, que continua com a conversa nas mensagens seguintes. Se o cliente voltou depois de um atendimento passado a uma pessoa e já fechado, a escolha libera a IA de novo; uma pausa feita por alguém da equipe continua valendo.
+
+  O agente precisa estar publicado e ser membro do roteador ativo do número, com a opção de manter o mesmo agente ligada. Quando ele não pode atender (pausado, sem publicação ou fora do roteador), o cliente segue para a fila de atendimento. A opção é escrita em `settings.menu_de_atendimento`, que ainda não tem tela de edição. Quem já usa o menu não percebe mudança.
+
+  Contribuição de @tdressano (#7509, a partir da #4594).
+
+### Corrigido
+
+- **Aviso de cobrança não criada pede para olhar a conversa antes de criar outra** Quando o meio de pagamento não respondia, o aviso à equipe mandava criar a cobrança de novo. Só que a IA podia já ter feito outra, e o cliente receberia duas. Agora o aviso pede para ver na conversa se já saiu outra antes de criar de novo.
+
+- **Rótulo da etapa associado ao seletor no novo negócio** Na janela Novo negócio, o rótulo “Etapa” agora permite acessar o seletor e identificá-lo pelo nome com tecnologias assistivas, inclusive sem uma etapa selecionada. A correção vale para o funil e o Inbox, sem alterar textos, aparência ou regras de seleção.
+
+  Contribuição de @rohecher (#7497).
+
+- **Cobrança da IA pela chave Pix não duplica nem dá aviso errado** Se a IA pedisse a mesma cobrança duas vezes seguidas enquanto o meio de pagamento estava instável, podiam sair duas cobranças para o cliente. Agora a segunda espera a primeira terminar. O aviso de que o meio de pagamento recusou a cobrança não aparece mais quando ele, na verdade, só não respondeu. E cancelar à noite, no último dia do prazo, uma cobrança feita pela chave Pix volta a contar para a trava que faz a IA parar de cobrar sozinha.
+
+- **A IA de voz para de falar quando a pessoa a interrompe** Na ligação, a IA continuava falando por vários segundos depois que a pessoa começava a falar por cima. Agora ela se cala na hora e responde ao que ouviu, sem achar que disse a frase inteira. Não é preciso fazer nada.
+
+  Contribuição de @seax-trophy (#7503).
+
+## [1.183.0] — 2026-12-30
+
+### Adicionado
+
+- **A IA também cobra pela chave Pix da empresa** O agente que tem permissão para cobrar agora usa a chave Pix cadastrada em Receber pagamentos quando a empresa não conectou uma conta, ou quando o meio de pagamento recusa a cobrança. O cliente recebe o código Pix já com o valor. O sistema não fica sabendo quando esse Pix cai: a equipe recebe um aviso, confere o extrato e marca a cobrança como paga, e a IA é orientada a não confirmar o pagamento ao cliente. Se o meio de pagamento não responder, a chave não é usada, para o cliente não ser cobrado duas vezes. Quem já cadastrou a chave e já permite que um agente cobre passa a ter isso sem mudar nada; para não usar, remova a chave ou tire a permissão do agente.
+
+  Quando o meio de pagamento recusa uma cobrança da IA, a equipe agora recebe um aviso com o motivo informado. E, depois que alguém resolve o problema, a IA consegue cobrar sem esperar outra mensagem do cliente.
+
+  A partir do pedido de @vinicasagranda na #4058.
+
+- **Integrações pelo conector MCP podem ver e mudar os motivos de perda de um funil** A lista de funis do conector passa a trazer os motivos de perda de cada um, e a
+  ferramenta nova `crm_update_pipeline_lost_reasons` acrescenta, remove ou troca a
+  categoria de um motivo. Antes a integração não tinha como saber quais motivos o
+  funil aceitava, e cadastrar um só era possível em Configurações › Funis.
+
+  Para mudar, o token precisa ser de administrador, como na tela. O agente de IA
+  que atende os clientes não alcança a ferramenta. Remover um motivo não altera os
+  negócios já perdidos com ele.
+
+  Contribuição de @thdokra (#7494).
+
+### Corrigido
+
+- **Follow-up bloqueado decide igual no cron e no worker** Antes, um envio de texto fixo barrado podia terminar em estados diferentes
+  conforme o caminho que pegava o job: com política `allow`, o worker cancelava a
+  inscrição enquanto o cron adiava; com política `pause` em opt-out de IA ou
+  contato interno, o worker adiava para sempre enquanto o cron encerrava. Agora
+  os dois caminhos usam a mesma decisão. Nada a fazer do seu lado.
+
+  Primeira contribuição de @lwy785050-blip (#7491, a partir da #7434). Boas-vindas!
+
+- **Duplicar uma campanha passa a confirmar a cópia com atalho para abri-la** Ao clicar em Duplicar na tela de detalhes da campanha, a interface agora exibe um aviso confirmando que a cópia foi criada, sem descartar alterações não salvas na campanha original, e com um botão Abrir cópia para ir direto ao rascunho recém-criado.
+
+  Contribuição de @fabiohsouza (#7480, a partir da #7272).
+
+- **A trava de atendimento humano da conversa segue sempre o contato** A trava de atendimento humano da conversa é sempre recalculada a partir do contato, e nenhuma edição a desliga por fora. Quem recusou o atendimento por IA ou pediu para sair continua na Fila humana, aguardando uma pessoa, até que a própria ficha do contato mude.
+
 ## [1.182.0] — 2026-12-30
 
 ### Adicionado
@@ -27075,7 +27136,9 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.182.0...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.184.0...HEAD
+[1.184.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.183.0...v1.184.0
+[1.183.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.182.0...v1.183.0
 [1.182.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.181.0...v1.182.0
 [1.181.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.180.0...v1.181.0
 [1.180.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.179.0...v1.180.0

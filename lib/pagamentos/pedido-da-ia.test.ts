@@ -3,11 +3,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { tabelasEmMemoria } from "@/tests/helpers/tabelas-em-memoria";
 
+import { emOrdemDeEscrita } from "@/lib/agent-engine/agent/fila-de-envio";
+import { ErroDoProvedor } from "@/lib/erro-do-provedor";
+import { ehCodigoPix } from "@/lib/messaging/codigo-pix";
+
 import type { CobrancaLida, Instrumento } from "./adaptadores/porta";
 
 /** O pedido da IA contra o serviço de verdade, com gateway e entrega de mentira. */
 const h = vi.hoisted(() => ({
   comHumano: false,
+  semConta: false,
   avisos: [] as { titulo: string }[],
   entrega: { contactId: "contato-1", impedimento: null as string | null, channelSessionId: "canal-1", porTelefone: true },
 }));
@@ -20,7 +25,7 @@ vi.mock("./avisos", () => ({
   avisarSobreConta: async (_: unknown, _o: string, a: { titulo: string }) => void h.avisos.push(a),
   avisarSobreCobranca: async (_: unknown, _o: string, _i: string, a: { titulo: string }) => void h.avisos.push(a),
 }));
-vi.mock("./conta", () => ({ contaAtiva: async () => CONTA.linha, contaPorId: async () => CONTA.linha, abrirConta: () => CONTA }));
+vi.mock("./conta", () => ({ contaAtiva: async () => (h.semConta ? null : CONTA.linha), contaPorId: async () => CONTA.linha, abrirConta: () => CONTA }));
 vi.mock("./entregar", async (original) => ({ ...(await original<object>()), prepararEntrega: async () => h.entrega }));
 
 import { cancelarCobranca } from "./cancelar";
@@ -62,6 +67,8 @@ beforeEach(() => {
   la.clear();
   entregues = [];
   h.comHumano = false;
+  h.semConta = false;
+  CONTA.linha.mode = "producao";
   h.avisos.length = 0;
   h.entrega = { contactId: "contato-1", impedimento: null, channelSessionId: "canal-1", porTelefone: true };
   banco = tabelasEmMemoria(
@@ -315,5 +322,159 @@ describe("um pedido, uma cobrança (revisão de 29/12)", () => {
       await cancelarCobranca(admin(), { ...c }, porPessoa);
     }
     expect(banco.tabelas.ai_agents![0]!.cobranca_freada_em).toBeNull();
+  });
+});
+
+describe("pela chave Pix da empresa", () => {
+  const comChave = () => void ((banco.tabelas.organizations![0]!.settings as { pagamentos: Record<string, unknown> }).pagamentos.pix = { chave: "123e4567-e12b-12d1-a456-426655440000", nome: "Clinica", cidade: "Recife" });
+  const recusar = (e: Error) => vi.spyOn(instrumento, "criarCobranca").mockRejectedValueOnce(e);
+  const naoAprovada = () => new ErroDoProvedor(400, "conta_nao_aprovada", false);
+
+  it("sem conta: cobra sem pedir CPF, entrega só o código e avisa quem confere", async () => {
+    h.semConta = true;
+    expect(await pedir(itens())).toMatchObject({ permitido: false, motivo: "sem_conta" });
+    comChave();
+    const r = await pedir(itens(), { documento: null });
+    expect(r).toMatchObject({ situacao: "a_caminho", valor_cents: 15_000 });
+    expect(JSON.stringify(r)).toContain("nunca diga que ele foi recebido");
+    expect(JSON.stringify(r)).not.toContain("123e4567");
+    expect(linhas()[0]).toMatchObject({ status: "pendente", provedor: "pix_da_empresa", gateway_id: null, origem: "ia" });
+    expect(entregues[0]![0]).not.toContain("https://");
+    expect(ehCodigoPix(entregues[0]![1]!)).toBe(true);
+    expect(h.avisos.map((a) => a.titulo)).toEqual(["A IA cobrou {valor} pela chave Pix da empresa"]);
+  });
+
+  it("sem conta, o valor combinado continua com uma pessoa", async () => {
+    h.semConta = true;
+    comChave();
+    expect(await pedir(combinado)).toMatchObject({ situacao: "a_equipe_confirma" });
+    expect(linhas()[0]).toMatchObject({ status: "sugerida", provedor: "pix_da_empresa" });
+  });
+
+  it("o gateway recusou: cai na chave, diz o motivo à equipe, e a mesma mensagem não cobra duas vezes", async () => {
+    comChave();
+    recusar(naoAprovada());
+    expect(await pedir(itens())).toMatchObject({ situacao: "a_caminho" });
+    expect(await pedir(itens())).toMatchObject({ situacao: "a_caminho" });
+    expect(await pedir(itens("CONS", 2))).toMatchObject({ motivo: "ja_cobrou_nesta_mensagem" });
+    expect(linhas().map((l) => l.status)).toEqual(["cancelada", "pendente"]);
+    expect(la.size).toBe(0);
+    expect(h.avisos[0]).toMatchObject({ titulo: "O meio de pagamento recusou uma cobrança da IA", valores: { codigo: "conta_nao_aprovada" } });
+  });
+
+  it("recusa sem código ainda avisa a equipe", async () => {
+    comChave();
+    recusar(new ErroDoProvedor(400, "", false));
+    await pedir(itens());
+    expect(h.avisos[0]).toMatchObject({ titulo: "O meio de pagamento recusou uma cobrança da IA", valores: { codigo: "recusado" } });
+  });
+
+  // A segunda chamada entra depois de a recusa soltar a chave do pedido e antes de a cobrança pela chave Pix ser gravada.
+  it.each([
+    ["com a fila do turno sai uma", true, 1],
+    ["sem ela sairiam duas (controle)", false, 2],
+  ])("duas chamadas da mesma mensagem: %s", async (_, comFila, abertas) => {
+    comChave();
+    recusar(new ErroDoProvedor(429, "rate_limit", true));
+    const cobrar = { crm_solicitar_pagamento: { execute: () => pedir(itens()) } };
+    const { execute } = (comFila ? (emOrdemDeEscrita(cobrar as never) as unknown as typeof cobrar) : cobrar).crm_solicitar_pagamento;
+    let segunda: Promise<unknown> | null = null;
+    const from = banco.cliente.from;
+    banco.cliente.from = (nome) => {
+      const q = from(nome);
+      const insert = q.insert;
+      q.insert = (v) => {
+        if (segunda || !String((v as Record<string, unknown>).chave_de_idempotencia).endsWith(":chave")) return insert(v);
+        const s = (segunda = execute());
+        const espera = async () => {
+          await Promise.race([s, new Promise((r) => setTimeout(r, 50))]);
+          return insert(v).select().single();
+        };
+        return { select: () => ({ single: espera }) } as never;
+      };
+      return q;
+    };
+    await execute();
+    await segunda;
+    expect(segunda).not.toBeNull();
+    expect(linhas().filter((c) => c.status !== "cancelada")).toHaveLength(abertas);
+  });
+
+  it("chave cadastrada depois da recusa vale na mesma mensagem do cliente", async () => {
+    recusar(naoAprovada());
+    expect(await pedir(itens())).toMatchObject({ motivo: "gateway_recusou" });
+    comChave();
+    recusar(naoAprovada());
+    expect(await pedir(itens())).toMatchObject({ situacao: "a_caminho" });
+  });
+
+  it("conta consertada depois da recusa: a mesma mensagem cobra pelo gateway", async () => {
+    recusar(naoAprovada());
+    await pedir(itens());
+    expect(await pedir(itens())).toMatchObject({ situacao: "a_caminho" });
+    expect(la.size).toBe(1);
+  });
+
+  it("gateway que não respondeu não cai na chave: a cobrança pode existir lá", async () => {
+    comChave();
+    recusar(new ErroDoProvedor(null, "sem_resposta", true));
+    expect(await pedir(itens())).toMatchObject({ situacao: "a_equipe_confirma" });
+    expect(linhas().map((l) => l.status)).toEqual(["criando"]);
+    expect(entregues).toHaveLength(0);
+  });
+
+  it("conta de teste recusada nunca manda o Pix de verdade", async () => {
+    comChave();
+    CONTA.linha.mode = "teste";
+    recusar(naoAprovada());
+    expect(await pedir(itens())).toMatchObject({ motivo: "gateway_recusou" });
+    expect(entregues).toHaveLength(0);
+  });
+
+  it("cancelar no prazo pesa no freio; arrumar as vencidas não", async () => {
+    h.semConta = true;
+    comChave();
+    const tresCanceladas = async (prefixo: string, venceEm?: string) => {
+      for (const n of [1, 2, 3]) {
+        novaMensagem(`${prefixo}-${n}`);
+        await pedir(itens());
+        const c = linhas().at(-1)!;
+        if (venceEm) c.vence_em = venceEm;
+        await cancelarCobranca(admin(), { ...c }, porPessoa);
+      }
+    };
+    await tresCanceladas("velha", "2020-01-01");
+    expect(banco.tabelas.ai_agents![0]!.cobranca_freada_em).toBeNull();
+    await tresCanceladas("nova");
+    expect(banco.tabelas.ai_agents![0]!.cobranca_freada_em).not.toBeNull();
+  });
+
+  it("cancelar às 22h do último dia ainda é no prazo, pelo relógio da empresa", async () => {
+    h.semConta = true;
+    comChave();
+    banco.tabelas.organizations![0]!.timezone = "America/Sao_Paulo";
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-31T01:00:00Z") });
+    try {
+      for (const n of [1, 2, 3]) {
+        novaMensagem(`tarde-${n}`);
+        await pedir(itens());
+        const c = linhas().at(-1)!;
+        c.vence_em = "2026-12-30";
+        await cancelarCobranca(admin(), { ...c }, porPessoa);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(banco.tabelas.ai_agents![0]!.cobranca_freada_em).not.toBeNull();
+  });
+
+  it("a que ficou sem resposta e a conferência encerrou cai na chave, sem dizer que houve recusa", async () => {
+    comChave();
+    recusar(new ErroDoProvedor(null, "sem_resposta", true));
+    await pedir(itens());
+    Object.assign(linhas()[0]!, { status: "cancelada", cancelada_em: new Date().toISOString() });
+    expect(await pedir(itens())).toMatchObject({ situacao: "a_caminho" });
+    expect(la.size).toBe(0);
+    expect(h.avisos.map((a) => a.titulo)).toEqual(["A IA cobrou {valor} pela chave Pix da empresa"]);
   });
 });
