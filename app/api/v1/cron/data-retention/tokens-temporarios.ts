@@ -18,14 +18,20 @@ import type { createAdminClient } from "@/lib/supabase/admin";
 /**
  * Quem aponta para `api_tokens`. A lista é conferida contra o banco em
  * `tests/invariants/tokens-temporarios-quem-aponta.test.ts`.
+ *
+ * `opcional`: a tabela só existe depois que o módulo dela é instalado. Sem ela,
+ * ninguém cita por ali. Nas outras, tabela ausente é erro e para a poda.
  */
-export const QUEM_APONTA_PARA_O_TOKEN = [
+export const QUEM_APONTA_PARA_O_TOKEN: ReadonlyArray<{ tabela: string; coluna: string; opcional?: true }> = [
   { tabela: "api_audit_log", coluna: "actor_api_token_id" },
   { tabela: "conversation_drafts", coluna: "created_by_api_token_id" },
   { tabela: "calendar_appointments", coluna: "outcome_api_token_id" },
   { tabela: "mcp_oauth_concessoes", coluna: "api_token_id" },
-  { tabela: "trabalhadores_execucoes", coluna: "api_token_id" },
-] as const;
+  { tabela: "trabalhadores_execucoes", coluna: "api_token_id", opcional: true },
+];
+
+/** Tabela ausente: `PGRST205` vem do PostgREST; `42P01`, do Postgres. */
+const TABELA_AUSENTE = ["PGRST205", "42P01"];
 
 /**
  * Folga depois do vencimento. O turno usa o token em memória e pode passar dos 5
@@ -65,11 +71,12 @@ async function citados(admin: Admin, ids: string[]): Promise<Set<string>> {
   // Sem os tipos gerados: `mcp_oauth_concessoes` não está em `lib/database.types.ts`.
   const db = admin as unknown as SupabaseClient;
   const achados = new Set<string>();
-  for (const { tabela, coluna } of QUEM_APONTA_PARA_O_TOKEN) {
+  for (const { tabela, coluna, opcional } of QUEM_APONTA_PARA_O_TOKEN) {
     for (;;) {
       const faltam = ids.filter((id) => !achados.has(id));
       if (faltam.length === 0) return achados;
       const { data, error } = await db.from(tabela).select(coluna).in(coluna, faltam).limit(1000);
+      if (error && opcional && TABELA_AUSENTE.includes(error.code)) break;
       if (error) throw new Error(`${tabela}: ${error.message}`);
       const linhas = (data ?? []) as unknown as Array<Record<string, string>>;
       if (linhas.length === 0) break;

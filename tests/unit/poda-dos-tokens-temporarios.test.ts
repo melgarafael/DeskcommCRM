@@ -35,7 +35,7 @@ const temporario = (n: number, venceuHaHoras = 48, campos: Linha = {}): Linha =>
 
 function podar(
   tabelas: Record<string, Linha[]>,
-  opcoes: { agora?: () => number; inicio?: string; erros?: Record<string, string> } = {},
+  opcoes: { agora?: () => number; inicio?: string; erros?: Parameters<typeof bancoFalso>[1] } = {},
 ) {
   const banco = bancoFalso(tabelas, opcoes.erros);
   const rodada = podarTokensTemporarios(
@@ -88,8 +88,35 @@ describe("poda dos tokens temporários do agente", () => {
   });
 
   it("sem conseguir ler quem cita, não apaga nada e diz o motivo", async () => {
-    const { banco, rodada } = podar({ api_tokens: [temporario(1)] }, { erros: { api_audit_log: "timeout" } });
+    const { banco, rodada } = podar({ api_tokens: [temporario(1)] }, { erros: { api_audit_log: { message: "timeout" } } });
     expect(await rodada).toMatchObject({ apagados: 0, erro: "api_audit_log: timeout" });
+    expect(banco.deletes).toEqual([]);
+  });
+
+  it.each(["PGRST205", "42P01"])("sem o módulo Trabalhadores (%s), apaga os livres e mantém os citados", async (code) => {
+    const { rodada, sobraram } = podar(
+      { api_tokens: [temporario(1), temporario(2)], api_audit_log: [{ actor_api_token_id: id(1) }] },
+      { erros: { trabalhadores_execucoes: { message: "tabela ausente", code } } },
+    );
+    expect(await rodada).toEqual({ apagados: 1, mantidos: 1, temResto: false, erro: null });
+    expect(sobraram()).toEqual([id(1)]);
+  });
+
+  it("outro erro em trabalhadores_execucoes para a poda", async () => {
+    const { banco, rodada } = podar(
+      { api_tokens: [temporario(1)] },
+      { erros: { trabalhadores_execucoes: { message: "timeout", code: "57014" } } },
+    );
+    expect(await rodada).toMatchObject({ apagados: 0, erro: "trabalhadores_execucoes: timeout" });
+    expect(banco.deletes).toEqual([]);
+  });
+
+  it.each(QUEM_APONTA_PARA_O_TOKEN.filter((q) => !q.opcional))("$tabela ausente para a poda", async ({ tabela }) => {
+    const { banco, rodada } = podar(
+      { api_tokens: [temporario(1)] },
+      { erros: { [tabela]: { message: "tabela ausente", code: "PGRST205" } } },
+    );
+    expect(await rodada).toMatchObject({ apagados: 0, erro: `${tabela}: tabela ausente` });
     expect(banco.deletes).toEqual([]);
   });
 

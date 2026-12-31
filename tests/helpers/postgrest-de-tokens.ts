@@ -20,7 +20,7 @@ export function casaLike(valor: string, padrao: string): boolean {
 
 export function bancoFalso(
   tabelas: Record<string, Linha[]>,
-  erros: Record<string, string> = {},
+  erros: Record<string, { message: string; code?: string }> = {},
 ) {
   const deletes: string[][] = [];
   const cliente = {
@@ -49,7 +49,7 @@ export function bancoFalso(
         limit: (n: number) => ((fatia = [0, Math.min(n, MAX_ROWS) - 1]), q),
         then(resolver: (v: unknown) => unknown) {
           if (erros[tabela]) {
-            return Promise.resolve({ data: null, error: { message: erros[tabela] } }).then(resolver);
+            return Promise.resolve({ data: null, error: erros[tabela] }).then(resolver);
           }
           const todas = tabelas[tabela] ?? [];
           let linhas = todas.filter((l) => filtros.every((f) => f(l)));

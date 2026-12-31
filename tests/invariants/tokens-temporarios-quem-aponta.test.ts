@@ -16,12 +16,18 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 
 describe("tokens temporários do agente no banco", () => {
   it("a poda conhece todas as chaves estrangeiras que apontam para api_tokens", () => {
-    const noBanco = sql(
-      `select string_agg(c.conrelid::regclass::text || '.' || a.attname, ',')
+    // O módulo opcional entra e sai na mesma transação: sem ele a chave não existe, e
+    // o resultado dependeria de outro teste tê-lo instalado antes.
+    const saida = sql(
+      `begin;
+       select public.fn_trabalhadores_provisionar();
+       select 'chaves=' || string_agg(c.conrelid::regclass::text || '.' || a.attname, ',')
          from pg_constraint c
          join pg_attribute a on a.attrelid = c.conrelid and a.attnum = any (c.conkey)
-        where c.contype = 'f' and c.confrelid = 'public.api_tokens'::regclass;`,
+        where c.contype = 'f' and c.confrelid = 'public.api_tokens'::regclass;
+       rollback;`,
     );
+    const noBanco = saida.split("\n").find((l) => l.startsWith("chaves="))?.slice("chaves=".length) ?? "";
     const daPoda = QUEM_APONTA_PARA_O_TOKEN.map((q) => `${q.tabela}.${q.coluna}`);
     expect(noBanco.trim().replaceAll("public.", "").split(",").sort()).toEqual([...daPoda].sort());
   });
