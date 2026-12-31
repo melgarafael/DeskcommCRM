@@ -7,7 +7,7 @@
     {
       "id": "conhecendo-a-tela",
       "titulo": "Conhecendo a tela da Meta",
-      "objetivo": "Achar a tela \"API Oficial (Meta)\" do Admin e reconhecer os dois quadros: a chave secreta e o token de verificação.",
+      "objetivo": "Achar a tela \"API Oficial (Meta)\" do Admin e reconhecer os três quadros: a chave secreta, o token de verificação e a conexão pelo Facebook.",
       "papel": "admin",
       "busca": [
         "whatsapp oficial da meta",
@@ -21,7 +21,7 @@
         {
           "id": "p1",
           "titulo": "Onde fica a tela",
-          "texto": "No Admin, o item \"API Oficial (Meta)\" do menu abre esta tela. Ela guarda duas coisas: a chave secreta do aplicativo que você criou na Meta, que o sistema usa para conferir se cada mensagem recebida pelo número oficial veio mesmo da Meta, e um token de verificação, que a Meta usa para confirmar o endereço do seu servidor. As duas valem para a instalação inteira: cada empresa conecta o próprio número depois, em \"Conexões\".",
+          "texto": "No Admin, o item \"API Oficial (Meta)\" do menu abre esta tela. Ela guarda três coisas: a chave secreta do aplicativo que você criou na Meta, que o sistema usa para conferir se cada mensagem recebida pelo número oficial veio mesmo da Meta, um token de verificação, que a Meta usa para confirmar o endereço do seu servidor, e a conexão pelo Facebook, para quem já tem o app aprovado como Tech Provider. As três valem para a instalação inteira: cada empresa conecta o próprio número depois, em \"Conexões\".",
           "dica": "Só quem é administrador da plataforma abre esta tela. Ela fica aqui, e não nas configurações de uma empresa, porque trocar estes dados mexe na chegada de mensagens de todas as empresas do servidor. A faixa amarela \"Sem SMTP configurado\", no alto, é um aviso geral do Admin: o envio de e-mails ainda não está configurado. O item \"E-mail\" do menu leva ao ajuste.",
           "rota": "/admin/meta",
           "antes": [],
@@ -88,6 +88,29 @@
               },
               "rotulo": "Token de verificação",
               "tipo": "caixa"
+            }
+          ]
+        },
+        {
+          "id": "p4",
+          "titulo": "O quadro da conexão pelo Facebook",
+          "texto": "O terceiro quadro é a \"Conexão pelo Facebook (Embedded Signup)\". Ele é para quem já tem o app aprovado como Tech Provider e quer que cada cliente conecte o número oficial numa janela da Meta, sem copiar token. Pede o App ID e o Configuration ID, além da chave secreta do primeiro quadro. O link \"O que é um Tech Provider\" abre a documentação da Meta. Sem os três, o botão \"Conectar com o Facebook\" não aparece em Conexões, e colar o token continua sendo o caminho.",
+          "dica": "O modelo pronto da Meta para essa configuração vale 60 dias. Quando o token vence, o cliente conecta de novo pela mesma janela.",
+          "antes": [],
+          "destaques": [
+            {
+              "alvo": {
+                "testid": "meta-embedded-signup"
+              },
+              "rotulo": "Conexão pelo Facebook",
+              "tipo": "caixa"
+            },
+            {
+              "alvo": {
+                "testid": "meta-tech-provider"
+              },
+              "rotulo": "O que é um Tech Provider",
+              "tipo": "seta"
             }
           ]
         }
