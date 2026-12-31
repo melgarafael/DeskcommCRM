@@ -10,6 +10,7 @@ import {
   type DesafioDoLogin,
   type ProvedorDeCaptcha,
 } from "@/lib/auth/captcha-provedores";
+import { useTheme } from "@/lib/theme";
 
 interface ApiDoProvedor {
   render: (alvo: HTMLElement, opcoes: Record<string, unknown>) => string | number;
@@ -46,6 +47,7 @@ export function DesafioHumano({
   aoMudar,
 }: DesafioDoLogin & { aoMudar: (token: string | null) => void }) {
   const t = useT();
+  const { resolvedTheme: tema } = useTheme();
   const alvo = useRef<HTMLDivElement>(null);
   const avisar = useRef(aoMudar);
   const [falhou, setFalhou] = useState(false);
@@ -67,8 +69,10 @@ export function DesafioHumano({
     carregar(provedor)
       .then((api) => {
         if (!vivo || !alvo.current) return;
+        avisar.current(null);
         const id = api.render(alvo.current, {
           sitekey: chavePublica,
+          theme: tema,
           ...(provedor === "turnstile" ? { action: ACAO_DO_LOGIN } : {}),
           callback: (token: string) => {
             if (!vivo) return;
@@ -92,11 +96,11 @@ export function DesafioHumano({
       vivo = false;
       desmontar?.();
     };
-  }, [provedor, chavePublica, rodada]);
+  }, [provedor, chavePublica, rodada, tema]);
 
   return (
     <div className="space-y-2" data-testid="desafio-humano">
-      <div ref={alvo} key={rodada} hidden={falhou} />
+      <div ref={alvo} key={`${rodada}-${tema}`} hidden={falhou} />
       {falhou && (
         <div className="space-y-2 text-sm" role="alert">
           <p>{t("A verificação não carregou. Confira a internet ou o bloqueador de anúncios e tente de novo.")}</p>
