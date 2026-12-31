@@ -190,7 +190,9 @@ export function LeadDossier({
   const emFoco = naPagina || open;
   const timeline = useLeadTimeline(emFoco ? lead.id : null, lead.contact_id);
   // A leitura comercial do negócio (gestor): motivos onde a nota já aparece.
-  const { itens: leiturasComerciais } = useLeituraComercial();
+  // Pede só ESTE negócio: a lista da organização tem teto e deixaria de fora
+  // justamente quem teve atividade recente.
+  const { itens: leiturasComerciais } = useLeituraComercial(emFoco ? lead.id : null);
   const leituraComercial =
     leiturasComerciais.find((leitura) => leitura.lead_id === lead.id) ?? null;
   /**

@@ -371,6 +371,23 @@ describe("carregaLeiturasComerciais — somente leitura e escopo de organizaçã
     expect(Array.isArray(parametrosDosLeads?.[3])).toBe(true);
   });
 
+  it("com `leadId` o SQL filtra o negócio antes do teto; sem ele, o filtro fica nulo", async () => {
+    const { db, sqls, parametros } = bancoFalso({ leads: [linha()] });
+
+    await carregaLeiturasComerciais(db, { organizationId: ORG, agora: AGORA, leadId: LEAD });
+    await carregaLeiturasComerciais(db, { organizationId: ORG, agora: AGORA });
+
+    const chamadas = sqls.flatMap((sql, i) =>
+      sql.includes("from crm_leads l") ? [{ sql, params: parametros[i]! }] : [],
+    );
+    expect(chamadas.map((c) => c.params[4])).toEqual([LEAD, null]);
+    // A organização continua valendo junto com o negócio pedido.
+    expect(chamadas[0]!.params[0]).toBe(ORG);
+    const { sql } = chamadas[0]!;
+    expect(sql).toContain("($5::uuid is null or l.id = $5::uuid)");
+    expect(sql.indexOf("l.id = $5::uuid")).toBeLessThan(sql.lastIndexOf("limit $2"));
+  });
+
   it("falha da agenda vira falta explícita em vez de risco inventado", async () => {
     const { db } = bancoFalso({
       leads: [

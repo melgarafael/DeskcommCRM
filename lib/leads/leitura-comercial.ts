@@ -488,6 +488,7 @@ const SQL_DOS_LEADS = `
    where l.organization_id = $1
      and l.status = 'open'
      and l.nao_comercial_em is null
+     and ($5::uuid is null or l.id = $5::uuid)
      and not exists (
        select 1 from crm_pipelines p
         where p.id = l.pipeline_id
@@ -568,6 +569,11 @@ export interface OpcoesDaLeitura {
   organizationId: string;
   /** 1..200; o teto existe para a leitura não varrer a base inteira. */
   limite?: number;
+  /**
+   * Só este negócio (o dossiê). Vai DENTRO do SQL, antes do `limit`: procurar
+   * o negócio na lista já cortada perde quem tem atividade recente.
+   */
+  leadId?: string | null;
   agora?: Date;
   idioma?: Idioma | null;
 }
@@ -598,6 +604,7 @@ export async function carregaLeiturasComerciais(
     limite,
     agora.toISOString(),
     [...STATUS_QUE_MORREM],
+    opcoes.leadId ?? null,
   ]);
   if (linhas.length === 0) return [];
 

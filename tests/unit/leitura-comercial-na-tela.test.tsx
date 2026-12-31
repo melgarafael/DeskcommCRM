@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -18,16 +21,20 @@ import type { Lead } from "@/lib/types/leads";
  *
  * ─── Por que o `apiClient` é dublado, e o hook NÃO ───────────────────────────
  * O hook `useLeituraComercial` é o real: a asserção de que a tela chama
- * `/api/v1/leads/leitura-comercial?limite=200` é a requisição que sai do
- * navegador, não o argumento de um dublê. Se alguém apagar o consumidor do
- * dossiê ou do radar, os casos abaixo caem.
+ * `/api/v1/leads/leitura-comercial` (o dossiê com `lead_id`, o radar com a
+ * lista) é a requisição que sai do navegador, não o argumento de um dublê. Se
+ * alguém apagar o consumidor do dossiê ou do radar, os casos abaixo caem.
  */
 
 const estado = vi.hoisted(() => ({ idioma: "pt" as "pt" | "es" }));
 const linhaDoTempo = vi.hoisted(() => ({ itens: [] as Array<{ id: string; type: string }> }));
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn() }));
 const atRisk = vi.hoisted(() => ({ data: null as unknown }));
-const leiturasDaRota = vi.hoisted(() => ({ itens: [] as LeituraComercial[] }));
+const leiturasDaRota = vi.hoisted(() => ({
+  itens: [] as LeituraComercial[],
+  /** O que só a busca por `lead_id` acha: fora dos 200 primeiros da lista. */
+  foraDaLista: [] as LeituraComercial[],
+}));
 
 vi.mock("@/lib/api/client", () => ({ apiClient: api }));
 vi.mock("@/hooks/i18n/useT", async () => {
@@ -73,6 +80,8 @@ vi.mock("@/components/kanban/ConversaNoDossie", () => ({ ConversaNoDossie: () =>
 vi.mock("@/components/kanban/ScoreSlot", () => ({ ScoreSlot: () => null }));
 vi.mock("@/components/kanban/OwnerBadge", () => ({ OwnerBadge: () => null }));
 vi.mock("@/components/vendas/VendasDoNegocio", () => ({ VendasDoNegocio: () => null }));
+vi.mock("@/components/pagamentos/CobrancasDoCliente", () => ({ CobrancasDoCliente: () => null }));
+vi.mock("@/components/kanban/OutrosNegociosDoContato", () => ({ OutrosNegociosDoContato: () => null }));
 vi.mock("@/components/kanban/ClassificacaoComercial", () => ({ ClassificacaoComercial: () => null }));
 vi.mock("@/components/kanban/LeadTimeline", () => ({ LeadTimeline: () => null }));
 
@@ -149,10 +158,10 @@ const LEITURA_EM_ES: LeituraComercial = {
   ],
 };
 
-function montarDossie() {
+function montarDossie(open = true) {
   return render(
     <LeadDossier
-      open
+      open={open}
       onOpenChange={() => undefined}
       lead={LEAD}
       pipelineId="funil-1"
@@ -201,10 +210,15 @@ beforeEach(() => {
   linhaDoTempo.itens = [];
   atRisk.data = null;
   leiturasDaRota.itens = [];
+  leiturasDaRota.foraDaLista = [];
   api.get.mockImplementation((url: string) => {
     if (url.startsWith("/api/v1/leads/leitura-comercial")) {
+      const leadId = new URL(url, "http://crm.local").searchParams.get("lead_id");
+      const itens = leadId
+        ? [...leiturasDaRota.itens, ...leiturasDaRota.foraDaLista].filter((l) => l.lead_id === leadId)
+        : leiturasDaRota.itens;
       return Promise.resolve({
-        data: { itens: leiturasDaRota.itens, gerado_em: "2026-12-19T12:00:00.000Z", modo: "somente_leitura" },
+        data: { itens, gerado_em: "2026-12-19T12:00:00.000Z", modo: "somente_leitura" },
       });
     }
     return Promise.resolve({ data: null });
@@ -231,7 +245,34 @@ describe("a leitura comercial na tela — dossiê (onde a nota aparece)", () => 
     expect(within(bloco).getByTestId("leitura-falta").textContent).toContain(
       "Falta conteúdo da conversa para calcular a nota",
     );
-    expect(api.get).toHaveBeenCalledWith("/api/v1/leads/leitura-comercial?limite=200");
+    expect(api.get).toHaveBeenCalledWith("/api/v1/leads/leitura-comercial?lead_id=lead-1");
+  });
+
+  it("⭐ mostra a leitura do negócio que ficou FORA dos 200 primeiros da lista", async () => {
+    leiturasDaRota.itens = Array.from({ length: 200 }, (_, i) => ({
+      ...LEITURA,
+      lead_id: `lead-parado-${i}`,
+    }));
+    leiturasDaRota.foraDaLista = [LEITURA];
+    montarDossie();
+
+    const bloco = await screen.findByTestId("leitura-comercial");
+    expect(within(bloco).getByText("sem resposta há muito tempo")).toBeInTheDocument();
+  });
+
+  it("a gaveta fechada não busca a leitura", () => {
+    montarDossie(false);
+    const urls = api.get.mock.calls.map(([url]) => String(url));
+    expect(urls.filter((url) => url.includes("leitura-comercial"))).toEqual([]);
+  });
+
+  it("em inglês os rótulos do consumidor não caem no português", () => {
+    const en = JSON.parse(
+      readFileSync(join(process.cwd(), "lib/i18n/traducoes/en.json"), "utf8"),
+    ) as Record<string, string>;
+    expect(en["Leitura comercial"]).toBe("Sales insight");
+    expect(en["Oportunidade"]).toBe("Opportunity");
+    expect(en["Insuficiente"]).toBe("Insufficient data");
   });
 
   it("em espanhol os rótulos do consumidor saem traduzidos", async () => {
@@ -274,5 +315,6 @@ describe("a leitura comercial na tela — radar (onde o risco aparece)", () => {
     expect(within(bloco).getByTestId("leitura-indicador").textContent).toBe("Risco");
     expect(within(bloco).getByText("sem resposta há muito tempo")).toBeInTheDocument();
     expect(within(bloco).getByText("2 objeções em aberto")).toBeInTheDocument();
+    expect(api.get).toHaveBeenCalledWith("/api/v1/leads/leitura-comercial?limite=200");
   });
 });

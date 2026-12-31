@@ -22,6 +22,8 @@ export const dynamic = "force-dynamic";
 
 const querySchema = z.object({
   limite: z.coerce.number().int().min(1).max(200).default(50),
+  /** Um negócio só (o dossiê); sem ele, a lista da organização (o Radar). */
+  lead_id: z.string().uuid().optional(),
 });
 
 export async function GET(req: NextRequest): Promise<Response> {
@@ -50,6 +52,7 @@ export async function GET(req: NextRequest): Promise<Response> {
     const itens = await carregaLeiturasComerciais(portaDaAplicacao(), {
       organizationId: authz.org.orgId,
       limite: parsed.data.limite,
+      leadId: parsed.data.lead_id,
       agora,
       idioma: authz.user.idioma ?? IDIOMA_PADRAO,
     });

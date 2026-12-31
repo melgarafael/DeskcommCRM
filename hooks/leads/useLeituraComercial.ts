@@ -19,14 +19,22 @@ export interface RespostaDaLeitura {
   modo: "somente_leitura";
 }
 
-export function useLeituraComercial(): { itens: LeituraComercial[] } {
+/**
+ * - sem argumento: a lista da organização (o Radar), até o teto da rota;
+ * - com o id: só aquele negócio (o dossiê), mesmo que ele não caiba na lista;
+ * - `null`: não busca (a gaveta fechada).
+ */
+export function useLeituraComercial(leadId?: string | null): { itens: LeituraComercial[] } {
   const [itens, setItens] = useState<LeituraComercial[]>([]);
 
   useEffect(() => {
+    if (leadId === null) return;
     let vivo = true;
     try {
       const pedido = apiClient.get<{ data: RespostaDaLeitura }>(
-        "/api/v1/leads/leitura-comercial?limite=200",
+        leadId === undefined
+          ? "/api/v1/leads/leitura-comercial?limite=200"
+          : `/api/v1/leads/leitura-comercial?lead_id=${encodeURIComponent(leadId)}`,
       );
       Promise.resolve(pedido)
         .then((r) => {
@@ -41,7 +49,7 @@ export function useLeituraComercial(): { itens: LeituraComercial[] } {
     return () => {
       vivo = false;
     };
-  }, []);
+  }, [leadId]);
 
   return { itens };
 }
