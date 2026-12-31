@@ -580,6 +580,37 @@ describe("a tela da ouvidoria", () => {
     expect(screen.getByRole("switch", { name: "Receber manifestações nesta empresa" })).not.toBeChecked();
   });
 
+  it("o detalhe mostra o resultado do aviso por e-mail, e nada quando não havia aviso", async () => {
+    const casos = [
+      ["enviado", "Enviado"],
+      ["falhou", "Não foi enviado"],
+      ["sem_servidor", "Não foi enviado: este servidor não tem e-mail configurado"],
+      ["pendente", "Sem confirmação de envio"],
+    ] as const;
+    for (const [aviso_status, rotulo] of casos) {
+      prepararBancos({ leitura: { manifestacoes: [{ ...MAN_A, aviso_status, aviso_em: null }] } });
+      const { unmount } = render(await ManifestacaoPage({ params: Promise.resolve({ id: MAN_A.id }) }));
+      expect(screen.getByRole("heading", { name: "Aviso por e-mail" })).toBeInTheDocument();
+      expect(screen.getByText(rotulo)).toBeInTheDocument();
+      unmount();
+    }
+
+    prepararBancos({ leitura: { manifestacoes: [MAN_A] } });
+    render(await ManifestacaoPage({ params: Promise.resolve({ id: MAN_A.id }) }));
+    expect(screen.queryByRole("heading", { name: "Aviso por e-mail" })).toBeNull();
+  });
+
+  it("a tela da lista mostra o e-mail gravado na empresa", async () => {
+    prepararBancos({
+      leitura: {
+        manifestacoes: [],
+        organizationSettings: { ouvidoria: { ativa: true, email_do_aviso: "ouvidoria@empresa.test" } },
+      },
+    });
+    render(await OuvidoriaPage({ searchParams: Promise.resolve({}) }));
+    expect(screen.getByLabelText("E-mail que recebe o aviso de manifestação nova")).toHaveValue("ouvidoria@empresa.test");
+  });
+
   it("detalhe de outra organização: 'não encontrada' e o relato não aparece", async () => {
     prepararBancos({ leitura: { manifestacoes: [MAN_B] } });
 

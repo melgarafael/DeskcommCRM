@@ -31,7 +31,7 @@ import { definirOuvidoriaDaEmpresa } from "./definir-ouvidoria";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 
-function adminQueGrava() {
+function adminQueGrava(settings: Record<string, unknown> = { crm: { x: 1 } }) {
   const updates: unknown[] = [];
   const admin = {
     from(table: string) {
@@ -50,7 +50,7 @@ function adminQueGrava() {
         }
         return b;
       };
-      b.maybeSingle = async () => ({ data: { settings: { crm: { x: 1 } } }, error: null });
+      b.maybeSingle = async () => ({ data: { settings }, error: null });
       return b;
     },
   };
@@ -95,5 +95,57 @@ describe("definirOuvidoriaDaEmpresa — o módulo da instalação", () => {
     expect(mocks.audit).toHaveBeenCalledWith(
       expect.objectContaining({ action: "settings.ouvidoria_updated", metadata: { ativa: true } }),
     );
+  });
+});
+
+describe("definirOuvidoriaDaEmpresa — o e-mail do aviso", () => {
+  const gravado = { crm: { x: 1 }, ouvidoria: { ativa: true, email_do_aviso: "ouvidoria@empresa.test" } };
+
+  it("grava o endereço aparado sem mexer na chave de receber", async () => {
+    fake = adminQueGrava({ ouvidoria: { ativa: true } });
+    mocks.createAdminClient.mockReturnValue(fake.admin);
+
+    expect(await definirOuvidoriaDaEmpresa({ email_do_aviso: "  ouvidoria@empresa.test " })).toEqual({ ok: true });
+    expect(fake.updates).toEqual([
+      { settings: { ouvidoria: { ativa: true, email_do_aviso: "ouvidoria@empresa.test" } } },
+    ]);
+    expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({ metadata: { aviso_por_email: true } }));
+  });
+
+  it("ligar e desligar preservam o endereço", async () => {
+    fake = adminQueGrava(gravado);
+    mocks.createAdminClient.mockReturnValue(fake.admin);
+
+    expect(await definirOuvidoriaDaEmpresa({ ativa: false })).toEqual({ ok: true });
+    expect(fake.updates).toEqual([
+      { settings: { crm: { x: 1 }, ouvidoria: { ativa: false, email_do_aviso: "ouvidoria@empresa.test" } } },
+    ]);
+  });
+
+  it("vazio apaga o endereço", async () => {
+    fake = adminQueGrava(gravado);
+    mocks.createAdminClient.mockReturnValue(fake.admin);
+
+    expect(await definirOuvidoriaDaEmpresa({ email_do_aviso: " " })).toEqual({ ok: true });
+    expect(fake.updates).toEqual([
+      { settings: { crm: { x: 1 }, ouvidoria: { ativa: true, email_do_aviso: null } } },
+    ]);
+  });
+
+  it("endereço inválido, ou pedido vazio, é recusado sem gravar", async () => {
+    for (const entrada of [{ email_do_aviso: "sem-arroba" }, { email_do_aviso: "a@b.test\nBcc: c@d.test" }, {}]) {
+      expect(await definirOuvidoriaDaEmpresa(entrada)).toEqual({ ok: false, error: "validation_failed" });
+    }
+    expect(fake.updates).toHaveLength(0);
+  });
+
+  it("papel abaixo de admin não troca o endereço", async () => {
+    mocks.resolveActiveOrg.mockResolvedValue({ orgId: ORG, role: "manager" });
+
+    expect(await definirOuvidoriaDaEmpresa({ email_do_aviso: "x@empresa.test" })).toEqual({
+      ok: false,
+      error: "forbidden_role",
+    });
+    expect(fake.updates).toHaveLength(0);
   });
 });
