@@ -495,6 +495,8 @@ export const DICIONARIO: Traducoes = {
   "Nenhuma ferramenta vista ainda.": { es: "Todavía no se vio ninguna herramienta." },
   "Nome da ferramenta": { es: "Nombre de la herramienta" },
   "Não foi possível gravar. Tente de novo.": { es: "No se pudo guardar. Inténtalo de nuevo." },
+  "Não foi possível salvar o rascunho. Tente novamente.": { es: "No se pudo guardar el borrador. Inténtalo de nuevo." },
+  "Não foi possível criar o agente. Tente novamente.": { es: "No se pudo crear el agente. Inténtalo de nuevo." },
   "Quem administra o servidor desligou as ferramentas externas por agente.": { es: "Quien administra el servidor desactivó las herramientas externas por agente." },
   "Não foi possível revogar o acesso.": { es: "No se pudo revocar el acceso." },
   "Não foi possível executar o teste. Confira modelo, credencial e materiais do agente.": { es: "No fue posible ejecutar la prueba. Revisa el modelo, la credencial y los materiales del agente." },

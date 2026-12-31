@@ -741,6 +741,7 @@ export function AgentForm(props: Props) {
    * que talvez não exista mais.
    */
   const [erroDoServidorNoNome, setErroDoServidorNoNome] = React.useState<string | null>(null);
+  const [erroAoSalvar, setErroAoSalvar] = React.useState<string | null>(null);
 
   /**
    * A pergunta é "salvar mudaria alguma coisa?", e não "os dois objetos são
@@ -837,6 +838,7 @@ export function AgentForm(props: Props) {
   );
 
   function patch(p: Partial<FormState>) {
+    if (erroAoSalvar) setErroAoSalvar(null);
     setForm((prev) => ({ ...prev, ...p }));
   }
 
@@ -1119,6 +1121,7 @@ export function AgentForm(props: Props) {
       toast.error(first ?? t("Formulário inválido."));
       return;
     }
+    setErroAoSalvar(null);
     setSaving(true);
     try {
       if (isEdit) {
@@ -1149,7 +1152,9 @@ export function AgentForm(props: Props) {
             );
             return;
           }
-          toast.error(res.message ?? `${t("Erro")}: ${res.error}`);
+          const mensagem = res.message ?? `${t("Erro")}: ${res.error}`;
+          setErroAoSalvar(mensagem);
+          toast.error(mensagem);
           return;
         }
         // A tela passa a saber, sem esperar o refresh, que o rascunho está
@@ -1183,12 +1188,20 @@ export function AgentForm(props: Props) {
             setErroDoServidorNoNome(t(NOME_DE_AGENTE_EM_USO));
             return;
           }
-          toast.error(res.message ?? `${t("Erro")}: ${res.error}`);
+          const mensagem = res.message ?? `${t("Erro")}: ${res.error}`;
+          setErroAoSalvar(mensagem);
+          toast.error(mensagem);
           return;
         }
         toast.success(t("Agente criado."));
         router.push(`/app/ai/agents/${res.data!.agent_id}`);
       }
+    } catch {
+      const mensagem = isEdit
+        ? t("Não foi possível salvar o rascunho. Tente novamente.")
+        : t("Não foi possível criar o agente. Tente novamente.");
+      setErroAoSalvar(mensagem);
+      toast.error(mensagem);
     } finally {
       setSaving(false);
     }
@@ -1233,6 +1246,7 @@ export function AgentForm(props: Props) {
     // "Descartar" volta para o que está SALVO — que, logo depois de um
     // salvamento e antes do refresh, é o rascunho desta sessão e não a prop
     // antiga do servidor.
+    setErroAoSalvar(null);
     setForm(salvoDaqui?.formulario ?? baseline);
   }
 
@@ -1332,6 +1346,15 @@ export function AgentForm(props: Props) {
           ) : null}
         </div>
       </div>
+
+      {erroAoSalvar ? (
+        <div
+          role="alert"
+          className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+        >
+          {erroAoSalvar}
+        </div>
+      ) : null}
 
       {/*
         O MOTIVO NA TELA, não só no `title` (issue #951).

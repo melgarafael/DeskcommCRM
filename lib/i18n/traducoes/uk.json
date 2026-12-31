@@ -18944,6 +18944,8 @@
   "Outros negócios deste contato": "Інші угоди цього контакту",
   "Identificador técnico:": "Технічний ідентифікатор:",
   "O identificador técnico não muda ao renomear o funil.": "Технічний ідентифікатор не змінюється під час перейменування воронки.",
+  "Não foi possível salvar o rascunho. Tente novamente.": "Не вдалося зберегти чернетку. Спробуйте ще раз.",
+  "Não foi possível criar o agente. Tente novamente.": "Не вдалося створити агента. Спробуйте ще раз.",
   "Já existe um contato com este РНОКПП.": "Контакт із цим РНОКПП уже існує.",
   "mesmo {documento}": "той самий {documento}",
   "Mesmo telefone, mesmo e-mail, mesmo {documento} ou a mesma conta de WhatsApp não se dispensa: junte as fichas.": "Однакові телефон, e-mail, {documento} чи обліковий запис WhatsApp не відхиляються: об'єднайте картки.",
