@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { fail, ok } from "@/lib/api/wrappers";
 import { acessosRecentes } from "@/lib/auth/acessos-recentes";
+import { RECUSA_DE_VER_ACESSOS, alcanceDoLogin } from "@/lib/auth/alcance-do-login";
 import { requireRole } from "@/lib/auth/require-role";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { logger } from "@/lib/logger";
@@ -35,6 +36,14 @@ export async function GET(
   if (error) return fail("internal_error", error.message, 500, { requestId });
   if (!vinculo) return naoEncontrado();
 
+  const naoCarregou = () =>
+    fail("internal_error", traduzir("Não foi possível carregar os acessos agora.", user.idioma), 500, { requestId });
+  const alcance = await alcanceDoLogin(user, org.orgId, userId);
+  if (alcance === "falhou") return naoCarregou();
+  if (alcance === "fora_do_alcance") {
+    return fail("forbidden", traduzir(RECUSA_DE_VER_ACESSOS, user.idioma), 403, { requestId });
+  }
+
   const { data: conta } = await admin.auth.admin.getUserById(userId);
   try {
     const acessos = await acessosRecentes(admin, {
@@ -45,6 +54,6 @@ export async function GET(
     return ok(acessos, { requestId });
   } catch (e) {
     logger.error("acessos_recentes_nao_lidos", { requestId, message: e instanceof Error ? e.message : String(e) });
-    return fail("internal_error", traduzir("Não foi possível carregar os acessos agora.", user.idioma), 500, { requestId });
+    return naoCarregou();
   }
 }

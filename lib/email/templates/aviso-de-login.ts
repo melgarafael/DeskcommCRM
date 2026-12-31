@@ -25,7 +25,7 @@ export function buildAvisoDeContaTrancada(opts: Base): EmailMontado {
       opts.data,
     ),
     detalhes: [],
-    oQueFazer: t("Para destrancar, redefina a senha pelo botão abaixo ou peça a um administrador da sua empresa."),
+    oQueFazer: t("Para destrancar, redefina a senha pelo botão abaixo ou peça a um administrador."),
     rodape: t("Se não foi você, alguém tentou adivinhar a sua senha. Escolha uma senha nova que você não use em outro lugar."),
   });
 }

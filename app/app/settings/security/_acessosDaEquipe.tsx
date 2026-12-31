@@ -8,6 +8,7 @@ import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
 import { useMemberLogins } from "@/hooks/team/useMemberLogins";
 import { useTeamMembers } from "@/hooks/team/useTeamMembers";
+import { ApiError } from "@/lib/api/types";
 import type { AcaoDeAcesso } from "@/lib/auth/acessos-recentes";
 
 const ROTULO: Record<AcaoDeAcesso, { texto: string; falha: boolean }> = {
@@ -28,6 +29,7 @@ export function AcessosDaEquipe({ usuarioAtual }: { usuarioAtual: string }) {
   const equipe = useTeamMembers();
   const acessos = useMemberLogins(pessoa);
   const membros = (equipe.data?.data ?? []).filter((m) => !m.revoked_at);
+  const recusa = acessos.error instanceof ApiError && acessos.error.code === "forbidden" ? acessos.error.message : null;
   const linhas = acessos.data?.data ?? [];
 
   return (
@@ -53,6 +55,8 @@ export function AcessosDaEquipe({ usuarioAtual }: { usuarioAtual: string }) {
       </label>
       {acessos.isLoading ? (
         <Skeleton className="h-24 w-full" />
+      ) : recusa ? (
+        <p className="text-xs text-muted-foreground">{t(recusa)}</p>
       ) : acessos.isError ? (
         <p role="alert" className="text-xs text-destructive">
           {t("Não foi possível carregar os acessos agora.")}

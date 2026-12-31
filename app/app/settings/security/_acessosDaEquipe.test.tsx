@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/api/client", () => ({ apiClient: { get: vi.fn() } }));
 
 import { apiClient } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/types";
 import { AcessosDaEquipe } from "./_acessosDaEquipe";
 
 const membro = (id: string, nome: string, revogado = false) => ({
@@ -26,8 +27,9 @@ const acesso = (id: string, action: string) => ({
 
 beforeEach(() => {
   vi.mocked(apiClient.get).mockImplementation((async (url: string) => {
-    if (url === "/api/v1/team") return { data: [membro("adm", "Admin"), membro("ana", "Ana"), membro("ex", "Saiu", true)] };
+    if (url === "/api/v1/team") return { data: [membro("adm", "Admin"), membro("ana", "Ana"), membro("dono", "Dono"), membro("ex", "Saiu", true)] };
     if (url === "/api/v1/team/ana/logins") return { data: [acesso("1", "auth.login_failed")] };
+    if (url === "/api/v1/team/dono/logins") throw new ApiError(403, "forbidden", undefined, "req", "Só o administrador da instalação vê.");
     return { data: [] };
   }) as never);
 });
@@ -47,5 +49,10 @@ describe("AcessosDaEquipe", () => {
     expect(await screen.findByText("Senha errada")).toBeInTheDocument();
     expect(screen.getByText("IP 203.0.113.9")).toBeInTheDocument();
     expect(screen.getByText("Chrome · Windows")).toBeInTheDocument();
+
+    await userEvent.selectOptions(screen.getByLabelText("Pessoa"), "dono");
+    expect(await screen.findByText("Só o administrador da instalação vê.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByText("IP 203.0.113.9")).not.toBeInTheDocument();
   });
 });

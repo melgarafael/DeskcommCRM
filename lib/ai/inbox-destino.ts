@@ -242,7 +242,7 @@ export const POLITICAS_DE_AVISO = {
   },
   conta_de_login_trancada: {
     refs: ["team_member"],
-    orientacao: "Confirme com a pessoa se era ela tentando entrar e destranque em Equipe.",
+    orientacao: "Confirme com a pessoa se era ela tentando entrar e veja em Equipe como destrancar.",
   },
   pico_de_falhas_de_login: {
     refs: [],

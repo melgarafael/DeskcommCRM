@@ -13,7 +13,9 @@ import { GET } from "./route";
 const ANA = "11111111-1111-4111-8111-111111111111";
 const SO_NA_B = "22222222-2222-4222-8222-222222222222";
 const SAIU = "33333333-3333-4333-8333-333333333333";
-const EMAILS: Record<string, string> = { [ANA]: "ana@a.test", [SO_NA_B]: "b@b.test", [SAIU]: "saiu@a.test" };
+const DAS_DUAS = "44444444-4444-4444-8444-444444444444";
+const DA_INSTALACAO = "55555555-5555-4555-8555-555555555555";
+const EMAILS: Record<string, string> = { [ANA]: "ana@a.test", [SO_NA_B]: "b@b.test", [SAIU]: "saiu@a.test", [DAS_DUAS]: "duas@a.test", [DA_INSTALACAO]: "dono@a.test" };
 const haDias = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
 const ler = (id: string) => GET(new NextRequest("http://localhost/x"), { params: Promise.resolve({ user_id: id }) });
 
@@ -35,12 +37,18 @@ beforeEach(() => {
       { organization_id: "org-a", user_id: ANA, created_at: haDias(10), accepted_at: haDias(9), revoked_at: null },
       { organization_id: "org-b", user_id: SO_NA_B, created_at: haDias(90), accepted_at: haDias(90), revoked_at: null },
       { organization_id: "org-a", user_id: SAIU, created_at: haDias(90), accepted_at: haDias(90), revoked_at: haDias(1) },
+      ...[DAS_DUAS, DA_INSTALACAO].map((user_id) => ({
+        organization_id: "org-a", user_id, created_at: haDias(90), accepted_at: haDias(90), revoked_at: null,
+      })),
+      { organization_id: "org-b", user_id: DAS_DUAS, created_at: haDias(90), accepted_at: haDias(90), revoked_at: null },
     ],
+    platform_admins: [{ user_id: DA_INSTALACAO, revoked_at: null }],
     api_audit_log: [
       linha("entrou", "auth.login_success", 1, { pessoa: ANA }),
       linha("errou", "auth.login_failed", 2, { email: EMAILS[ANA] }),
       linha("antes-de-entrar-na-empresa", "auth.login_success", 9.5, { pessoa: ANA }),
       linha("outra-acao", "contact.updated", 1, { pessoa: ANA }),
+      linha("da-compartilhada", "auth.login_success", 1, { pessoa: DAS_DUAS }),
       linha("de-outra-pessoa", "auth.login_failed", 1, { email: EMAILS[SO_NA_B] }),
     ],
   });
@@ -71,5 +79,32 @@ describe("últimos acessos de uma pessoa da equipe", () => {
   it("quem não administra recebe a recusa do papel", async () => {
     h.requireRole.mockResolvedValue({ ok: false, response: new Response(null, { status: 403 }) });
     expect((await ler(ANA)).status).toBe(403);
+  });
+
+  it.each([
+    ["com acesso ativo em outra empresa", DAS_DUAS],
+    ["que administra a instalação", DA_INSTALACAO],
+  ])("pessoa %s: recusa, sem acesso nem empresa na resposta", async (_n, id) => {
+    const res = await ler(id);
+    expect(res.status).toBe(403);
+    const corpo = JSON.stringify(await res.json());
+    expect(corpo).toContain("administrador da instalação");
+    expect(corpo).not.toMatch(/203\.0\.113\.9|org-b/);
+  });
+
+  it("a própria pessoa vê os seus", async () => {
+    h.requireRole.mockResolvedValue({ ok: true, user: { id: DAS_DUAS, idioma: "pt-BR" }, org: { orgId: "org-a" } });
+    const res = await ler(DAS_DUAS);
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toHaveLength(1);
+  });
+
+  it("falha ao ler o papel na instalação recusa", async () => {
+    const cliente = h.cliente as { from: (t: string) => unknown };
+    const caida = { in: () => caida, is: async () => ({ data: null, error: { message: "fora do ar" } }) };
+    h.cliente = { ...cliente, from: (t: string) => (t === "platform_admins" ? { select: () => caida } : cliente.from(t)) };
+    const res = await ler(ANA);
+    expect(res.status).toBe(500);
+    expect(JSON.stringify(await res.json())).not.toContain("203.0.113.9");
   });
 });

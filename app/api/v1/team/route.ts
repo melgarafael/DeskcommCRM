@@ -11,6 +11,7 @@ import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 
 import { ok, fail } from "@/lib/api/wrappers";
+import { loginsForaDoAlcance } from "@/lib/auth/alcance-do-login";
 import { contasTrancadas } from "@/lib/auth/conta-trancada";
 import { requireRole } from "@/lib/auth/require-role";
 import { createClient } from "@/lib/supabase/server";
@@ -34,6 +35,7 @@ interface MemberDto extends MembershipRow {
   full_name: string | null;
   last_sign_in_at: string | null;
   login_locked: boolean;
+  login_unlockable: boolean;
 }
 
 export async function GET(_req: NextRequest): Promise<Response> {
@@ -41,7 +43,7 @@ export async function GET(_req: NextRequest): Promise<Response> {
   // spec 13 §4: team read é manager+ (viewer/agent = none; nota 7).
   const authz = await requireRole("manager", { requestId, resource: "team" });
   if (!authz.ok) return authz.response;
-  const { org: activeOrg } = authz;
+  const { user, org: activeOrg } = authz;
 
   const supabase = await createClient();
   // O PostgREST limita cada resposta: percorremos as fatias para que o total
@@ -70,6 +72,7 @@ export async function GET(_req: NextRequest): Promise<Response> {
       full_name: null,
       last_sign_in_at: null,
       login_locked: false,
+      login_unlockable: false,
     }));
     return ok(degraded, { requestId });
   }
@@ -92,9 +95,13 @@ export async function GET(_req: NextRequest): Promise<Response> {
       }),
     );
     const trancadas = await contasTrancadas(lote.flatMap((m) => (m.email ? [m.email] : [])));
-    enriched.push(
-      ...lote.map((m) => ({ ...m, login_locked: !!m.email && trancadas.has(hashEmail(m.email)) })),
+    const comTrava = lote.map((m) => ({ ...m, login_locked: !!m.email && trancadas.has(hashEmail(m.email)) }));
+    const foraDoAlcance = await loginsForaDoAlcance(
+      user,
+      activeOrg.orgId,
+      comTrava.filter((m) => m.login_locked).map((m) => m.user_id),
     );
+    enriched.push(...comTrava.map((m) => ({ ...m, login_unlockable: m.login_locked && !foraDoAlcance.has(m.user_id) })));
   }
 
   return ok(enriched, { requestId });

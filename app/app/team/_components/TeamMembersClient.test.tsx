@@ -88,7 +88,7 @@ beforeEach(() => {
 
 describe("TeamMembersClient — login trancado (issue #4743)", () => {
   const comTrancado = () =>
-    members().map((m) => (m.user_id === AGENT_ID ? { ...m, login_locked: true } : m));
+    members().map((m) => (m.user_id === AGENT_ID ? { ...m, login_locked: true, login_unlockable: true } : m));
 
   it("admin vê o selo e destranca a pessoa certa", async () => {
     vi.mocked(apiClient.get).mockResolvedValue({ data: comTrancado() });
@@ -102,6 +102,15 @@ describe("TeamMembersClient — login trancado (issue #4743)", () => {
     );
     expect(screen.getAllByRole("button", { name: /Destrancar login de/ })).toHaveLength(1);
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
+  });
+
+  it("conta que vale fora da empresa: selo sem botão, e a tela diz quem destranca", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({ data: comTrancado().map((m) => ({ ...m, login_unlockable: false })) });
+    renderClient();
+
+    expect(await screen.findByText("Login trancado")).toBeInTheDocument();
+    expect(screen.getByText(/Quem destranca é o administrador da instalação/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Destrancar/ })).not.toBeInTheDocument();
   });
 
   it("quem não administra vê o selo e não vê o botão", async () => {

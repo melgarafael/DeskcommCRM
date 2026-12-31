@@ -11,9 +11,10 @@ Regras da issue #4743. O mapa é `docs/architecture/limite-de-tentativas-de-logi
 
 ## Quem destranca
 
-- O administrador de qualquer organização em que a pessoa tem acesso **ativo**, em Equipe. A conta é uma só na instalação, então destrancar vale para todas as organizações dela.
-- Vale também quando a pessoa administra a instalação. Destrancar não dá acesso a ninguém: devolve o direito de tentar a senha.
-- O administrador da instalação destranca qualquer conta em `/admin/users`.
+- O administrador da organização, em Equipe, quando a pessoa tem acesso ativo **só ali** e não administra a instalação.
+- A conta é uma só na instalação, e destrancar zera também os bloqueios curtos. Por isso quem tem acesso ativo em outra organização, ou administra a instalação, só é destrancado pelo administrador da instalação ou por si mesmo. Senão o administrador de um cliente alternaria erros e destrancamentos contra a senha de quem administra tudo.
+- Nesse caso Equipe mostra o selo sem o botão e diz quem destranca, e a API recusa sem dizer quais são as outras organizações. Se a consulta do vínculo ou do papel falhar, também recusa.
+- O administrador da instalação destranca qualquer conta em `/admin/users`. Em Equipe, também, desde que tenha provado o segundo fator na sessão, se tiver um, e não esteja acompanhando a empresa.
 - O administrador que se trancou e segue conectado em outro aparelho destranca a si mesmo.
 - Sem envio de e-mail e sem outra sessão aberta, a saída é o `reset-password.sh` do kit.
 
@@ -21,7 +22,7 @@ Quem sabe só o e-mail de alguém consegue trancar a senha dessa pessoa. É o pr
 
 ## Avisos
 
-- **Conta trancada:** e-mail ao dono (uma vez por trava) e um aviso na Central para cada administrador de cada organização em que a pessoa tem acesso ativo. Destrancar, por qualquer caminho, resolve o aviso.
+- **Conta trancada:** e-mail ao dono (uma vez por trava) e um aviso na Central para cada administrador de cada organização em que a pessoa tem acesso ativo. Destrancar, por qualquer caminho, resolve o aviso. Quando a conta só é destrancada pelo administrador da instalação, o aviso diz isso.
 - **Pico de senhas erradas:** mais de 20 em 10 minutos, somando pelo menos duas contas da mesma empresa. Avisa os administradores no máximo uma vez por hora. E-mail que não é de ninguém da empresa não entra na conta.
 - **Navegador novo:** e-mail ao dono. O primeiro navegador de cada pessoa só é registrado, então ninguém recebe e-mail por causa da atualização.
 - **WhatsApp:** desligado de fábrica, em IA › Aviso no WhatsApp. Usa o número da equipe já configurado ali e só conexão que aceite texto livre.
@@ -29,7 +30,7 @@ Quem sabe só o e-mail de alguém consegue trancar a senha dessa pessoa. É o pr
 
 ## Últimos acessos
 
-Configurações › Segurança mostra ao administrador as entradas e as senhas erradas de cada pessoa ativa da empresa: últimos 30 dias, a partir da entrada dela na empresa, com data, IP e navegador. A fonte é `api_audit_log`.
+Configurações › Segurança mostra ao administrador as entradas e as senhas erradas de cada pessoa ativa da empresa: últimos 30 dias, a partir da entrada dela na empresa, com data, IP e navegador. A fonte é `api_audit_log`. Vale a mesma regra de quem destranca: os acessos de quem tem acesso ativo em outra organização, ou administra a instalação, só aparecem para a própria pessoa e para o administrador da instalação.
 
 ## Verificação humana (captcha)
 

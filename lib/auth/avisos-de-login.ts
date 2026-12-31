@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { hashEmail } from "@/lib/audit";
+import { contasCompartilhadas } from "@/lib/auth/conta-compartilhada";
 import { marcaDaSaida } from "@/lib/branding/saida";
 import { idiomaDaInstalacao, idiomaDoEmail } from "@/lib/email/idioma-do-email";
 import { sendEmail } from "@/lib/email/roteador";
@@ -71,13 +72,16 @@ export async function avisarContaTrancadaNaCentral(
     .maybeSingle();
   if (error) throw new Error(`leitura do vínculo falhou: ${error.message}`);
   if (!vinculo) return 0;
+  const compartilhada = (await contasCompartilhadas(admin, orgId, [pessoa.id])).has(pessoa.id);
   const idioma = await idiomaDoAviso(admin, orgId);
   return abrirParaAdministradores(admin, orgId, {
     kind: "conta_de_login_trancada",
     severity: "warn",
     title: preencher(traduzir("O login de {nome} foi trancado", idioma), { nome: nomeNoAviso(pessoa, idioma) }),
     body: traduzir(
-      "Foram 20 senhas erradas em 24 horas. Confirme com a pessoa se era ela tentando entrar. Para liberar, ela redefine a senha pelo e-mail ou você destranca em Equipe.",
+      compartilhada
+        ? "Foram 20 senhas erradas em 24 horas. Confirme com a pessoa se era ela tentando entrar. Para liberar, ela redefine a senha pelo e-mail ou o administrador da instalação destranca."
+        : "Foram 20 senhas erradas em 24 horas. Confirme com a pessoa se era ela tentando entrar. Para liberar, ela redefine a senha pelo e-mail ou você destranca em Equipe.",
       idioma,
     ),
     ref_kind: "team_member",

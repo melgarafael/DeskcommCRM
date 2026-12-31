@@ -288,7 +288,8 @@ o login responde erro. No kit de servidor único, o `update.sh` cuida disso.
 
 Vinte senhas erradas em 24 horas trancam a conta até a pessoa redefinir a senha
 pelo e-mail ou um administrador clicar em **Destrancar** (Equipe, ou `/admin/users`
-para quem administra a instalação). Sem envio de e-mail e sem outro administrador
+para quem administra a instalação). Quem tem acesso a mais de uma empresa, ou
+administra a instalação, só é destrancado por quem administra a instalação. Sem envio de e-mail e sem outro administrador
 conectado, o `reset-password.sh` do kit destrava.
 
 ```bash

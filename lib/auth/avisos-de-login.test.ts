@@ -56,6 +56,8 @@ function banco() {
         update: (v: Linha) => ((mudar = v), q),
         insert: async (novas: Linha[]) => (linhas.push(...novas), { error: null }),
         eq: (c: string, v: unknown) => (filtros.push((l) => l[c] === v), q),
+        neq: (c: string, v: unknown) => (filtros.push((l) => l[c] !== v), q),
+        in: (c: string, v: unknown[]) => (filtros.push((l) => v.includes(l[c])), q),
         is: (c: string, v: unknown) => (filtros.push((l) => (l[c] ?? null) === v), q),
         not: (c: string, _o: string, v: unknown) => (filtros.push((l) => (l[c] ?? null) !== v), q),
         maybeSingle: async () => ({ data: rodar().data[0] ?? null, error: null }),
@@ -110,6 +112,24 @@ describe("conta trancada", () => {
       ref_id: "v-ana",
     });
     expect(JSON.stringify(itens)).not.toContain(EMAIL);
+  });
+
+  it.each([
+    ["só desta empresa", {}, "você destranca em Equipe"],
+    [
+      "com acesso em outra empresa",
+      { user_organizations: { id: "v-ana-b", organization_id: "org-b", user_id: "ana", role: "agent", revoked_at: null } },
+      "o administrador da instalação destranca",
+    ],
+    [
+      "que administra a instalação",
+      { platform_admins: { user_id: "ana", revoked_at: null } },
+      "o administrador da instalação destranca",
+    ],
+  ])("conta %s: o aviso diz quem destranca", async (_n, extra, trecho) => {
+    for (const [tabela, linha] of Object.entries(extra)) (tabelas[tabela] ??= []).push(linha);
+    await avisosDeLoginHandler.handle(evento());
+    expect(tabelas.agent_inbox_items![0]!.body).toContain(trecho);
   });
 
   it("repetir o evento não repete o aviso nem o e-mail ao dono", async () => {

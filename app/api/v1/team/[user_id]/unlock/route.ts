@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
+import { RECUSA_DE_DESTRANCAR, alcanceDoLogin } from "@/lib/auth/alcance-do-login";
 import { destrancarLogin } from "@/lib/auth/destrancar-login";
 import { requireRole } from "@/lib/auth/require-role";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -38,6 +39,12 @@ export async function POST(
   if (!target || target.revoked_at) {
     return fail("not_found", t("Membro não encontrado."), 404, { requestId });
   }
+
+  const alcance = await alcanceDoLogin(authUser, activeOrg.orgId, targetUserId);
+  if (alcance === "falhou") {
+    return fail("internal_error", t("Não foi possível destrancar agora. Tente de novo."), 500, { requestId });
+  }
+  if (alcance === "fora_do_alcance") return fail("forbidden", t(RECUSA_DE_DESTRANCAR), 403, { requestId });
 
   const { data: conta, error: contaErr } = await createAdminClient().auth.admin.getUserById(targetUserId);
   const email = conta?.user?.email;

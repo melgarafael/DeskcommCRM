@@ -219,7 +219,7 @@ export function TeamMembersClient({ currentUserId, canManage, interfaceDaEmpresa
                   {m.login_locked && !m.revoked_at ? (
                     <span className="mt-1 flex flex-wrap items-center gap-2">
                       <Badge variant="warning">{t("Login trancado")}</Badge>
-                      {canManage ? (
+                      {canManage && m.login_unlockable ? (
                         <Button
                           variant="outline"
                           size="sm"
@@ -229,6 +229,12 @@ export function TeamMembersClient({ currentUserId, canManage, interfaceDaEmpresa
                         >
                           {t("Destrancar")}
                         </Button>
+                      ) : canManage ? (
+                        <span className="max-w-xs whitespace-normal text-xs text-muted-foreground">
+                          {t(
+                            "Quem destranca é o administrador da instalação, ou a própria pessoa, redefinindo a senha pelo e-mail.",
+                          )}
+                        </span>
                       ) : null}
                     </span>
                   ) : null}

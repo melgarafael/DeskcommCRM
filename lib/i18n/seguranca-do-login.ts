@@ -1,8 +1,8 @@
 export const TEXTOS_SEGURANCA_DO_LOGIN = {
-  "Conta trancada por excesso de tentativas. Redefina a senha pelo e-mail para destravar, ou peça a um administrador da sua empresa que destranque em Equipe.": {
-    es: "Cuenta bloqueada por exceso de intentos. Restablece la contraseña por correo para desbloquearla, o pide a un administrador de tu empresa que la desbloquee en Equipo.",
-    en: "Account locked after too many attempts. Reset the password by email to unlock it, or ask an administrator in your company to unlock it in Team.",
-    fr: "Compte verrouillé après trop de tentatives. Réinitialisez le mot de passe par e-mail pour le déverrouiller, ou demandez à un administrateur de votre entreprise de le faire dans Équipe.",
+  "Conta trancada por excesso de tentativas. Redefina a senha pelo e-mail para destravar, ou peça a um administrador que destranque.": {
+    es: "Cuenta bloqueada por exceso de intentos. Restablece la contraseña por correo para desbloquearla, o pide a un administrador que la desbloquee.",
+    en: "Account locked after too many attempts. Reset the password by email to unlock it, or ask an administrator to unlock it.",
+    fr: "Compte verrouillé après trop de tentatives. Réinitialisez le mot de passe par e-mail pour le déverrouiller, ou demandez à un administrateur de le faire.",
   },
   "Login trancado": { es: "Acceso bloqueado", en: "Login locked", fr: "Connexion verrouillée" },
   "Destrancar": { es: "Desbloquear", en: "Unlock", fr: "Déverrouiller" },
@@ -32,10 +32,10 @@ export const TEXTOS_SEGURANCA_DO_LOGIN = {
     en: "There were 20 wrong passwords on your account in 24 hours, and password login was locked on {data}.",
     fr: "Il y a eu 20 mots de passe erronés sur votre compte en 24 heures, et la connexion par mot de passe a été verrouillée le {data}.",
   },
-  "Para destrancar, redefina a senha pelo botão abaixo ou peça a um administrador da sua empresa.": {
-    es: "Para desbloquearlo, restablece la contraseña con el botón de abajo o pídelo a un administrador de tu empresa.",
-    en: "To unlock it, reset the password with the button below or ask an administrator in your company.",
-    fr: "Pour la déverrouiller, réinitialisez le mot de passe avec le bouton ci-dessous ou demandez à un administrateur de votre entreprise.",
+  "Para destrancar, redefina a senha pelo botão abaixo ou peça a um administrador.": {
+    es: "Para desbloquearlo, restablece la contraseña con el botón de abajo o pídelo a un administrador.",
+    en: "To unlock it, reset the password with the button below or ask an administrator.",
+    fr: "Pour la déverrouiller, réinitialisez le mot de passe avec le bouton ci-dessous ou demandez à un administrateur.",
   },
   "Se não foi você, alguém tentou adivinhar a sua senha. Escolha uma senha nova que você não use em outro lugar.": {
     es: "Si no fuiste tú, alguien intentó adivinar tu contraseña. Elige una nueva que no uses en otro lugar.",
@@ -77,6 +77,26 @@ export const TEXTOS_SEGURANCA_DO_LOGIN = {
     en: "There were 20 wrong passwords in 24 hours. Check with the person whether they were trying to sign in. To release it, they reset the password by email or you unlock it in Team.",
     fr: "Il y a eu 20 mots de passe erronés en 24 heures. Vérifiez avec la personne si c'était elle qui essayait de se connecter. Pour débloquer, elle réinitialise le mot de passe par e-mail ou vous déverrouillez dans Équipe.",
   },
+  "Foram 20 senhas erradas em 24 horas. Confirme com a pessoa se era ela tentando entrar. Para liberar, ela redefine a senha pelo e-mail ou o administrador da instalação destranca.": {
+    es: "Fueron 20 contraseñas incorrectas en 24 horas. Confirma con la persona si era ella quien intentaba entrar. Para liberarlo, ella restablece la contraseña por correo o el administrador de la instalación lo desbloquea.",
+    en: "There were 20 wrong passwords in 24 hours. Check with the person whether they were trying to sign in. To release it, they reset the password by email or the installation administrator unlocks it.",
+    fr: "Il y a eu 20 mots de passe erronés en 24 heures. Vérifiez avec la personne si c'était elle qui essayait de se connecter. Pour débloquer, elle réinitialise le mot de passe par e-mail ou l'administrateur de l'installation déverrouille.",
+  },
+  "Quem destranca é o administrador da instalação, ou a própria pessoa, redefinindo a senha pelo e-mail.": {
+    es: "Quien desbloquea es el administrador de la instalación, o la propia persona, restableciendo la contraseña por correo.",
+    en: "The installation administrator unlocks it, or the person does, by resetting the password by email.",
+    fr: "C'est l'administrateur de l'installation qui déverrouille, ou la personne elle-même, en réinitialisant le mot de passe par e-mail.",
+  },
+  "Esta conta também vale fora desta empresa. Quem destranca é o administrador da instalação, ou a própria pessoa, redefinindo a senha pelo e-mail.": {
+    es: "Esta cuenta también vale fuera de esta empresa. Quien desbloquea es el administrador de la instalación, o la propia persona, restableciendo la contraseña por correo.",
+    en: "This account is also valid outside this company. The installation administrator unlocks it, or the person does, by resetting the password by email.",
+    fr: "Ce compte est aussi valable en dehors de cette entreprise. C'est l'administrateur de l'installation qui déverrouille, ou la personne elle-même, en réinitialisant le mot de passe par e-mail.",
+  },
+  "Esta conta também vale fora desta empresa. Só a própria pessoa e o administrador da instalação veem os acessos dela.": {
+    es: "Esta cuenta también vale fuera de esta empresa. Solo la propia persona y el administrador de la instalación ven sus accesos.",
+    en: "This account is also valid outside this company. Only the person and the installation administrator can see its logins.",
+    fr: "Ce compte est aussi valable en dehors de cette entreprise. Seuls la personne elle-même et l'administrateur de l'installation voient ses connexions.",
+  },
   "Muitas senhas erradas em contas diferentes da equipe": {
     es: "Muchas contraseñas incorrectas en distintas cuentas del equipo",
     en: "Many wrong passwords across the team's accounts",
@@ -97,10 +117,10 @@ export const TEXTOS_SEGURANCA_DO_LOGIN = {
     en: "Many wrong passwords in the team",
     fr: "Beaucoup de mots de passe erronés dans l'équipe",
   },
-  "Confirme com a pessoa se era ela tentando entrar e destranque em Equipe.": {
-    es: "Confirma con la persona si era ella quien intentaba entrar y desbloquéala en Equipo.",
-    en: "Check with the person whether they were trying to sign in, then unlock it in Team.",
-    fr: "Vérifiez avec la personne si c'était elle qui essayait de se connecter, puis déverrouillez dans Équipe.",
+  "Confirme com a pessoa se era ela tentando entrar e veja em Equipe como destrancar.": {
+    es: "Confirma con la persona si era ella quien intentaba entrar y mira en Equipo cómo desbloquearla.",
+    en: "Check with the person whether they were trying to sign in, then see in Team how to unlock it.",
+    fr: "Vérifiez avec la personne si c'était elle qui essayait de se connecter, puis voyez dans Équipe comment déverrouiller.",
   },
   "Confira os últimos acessos da equipe e exija a verificação em duas etapas.": {
     es: "Revisa los últimos accesos del equipo y exige la verificación en dos pasos.",
