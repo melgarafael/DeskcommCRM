@@ -7,10 +7,30 @@ import { perfilDoPais } from "@/lib/legal/perfil-do-pais";
 const padroes = padroesDePii([perfilDoPais("UA")]);
 
 describe("máscara da Ucrânia", () => {
-  it.each(["+380671234567", "380671234567", "0671234567", "+38 (067) 123-45-67", "067 123 45 67"])(
+  it.each([
+    "+380671234567",
+    "380671234567",
+    "0671234567",
+    "+38 (067) 123-45-67",
+    "067 123 45 67",
+    "+380 67 123 45 67",
+    "+380 (67) 123-45-67",
+    "+380-67-123-45-67",
+    "+380.67.123.45.67",
+  ])(
     "telefone %s sai como [TELEFONE], inteiro",
     (telefone) => {
       expect(anonymize(`тел. ${telefone} дякую`, padroes).anonymized).toBe("тел. [TELEFONE] дякую");
+    },
+  );
+
+  // A regra ucraniana sozinha: o padrão universal de telefone, que vem depois, não entra na conta.
+  it.each(["+55 11 91234-5678", "+351 912 345 678", "551191234567", "+48 67 123 45 67", "conta 4380 67 123 45 67"])(
+    "a regra ucraniana não lê %s como telefone",
+    (texto) => {
+      const telefoneUA = padroes.find((p) => p.tipo === "telefoneUA");
+      expect(telefoneUA).toBeDefined();
+      expect(new RegExp(telefoneUA?.fonte ?? "").test(texto)).toBe(false);
     },
   );
 

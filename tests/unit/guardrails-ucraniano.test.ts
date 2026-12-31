@@ -159,8 +159,20 @@ describe("desconto em ucraniano entra na tabela de promessas", () => {
   it.each(["Зроблю вам знижку 30%", "Для вас 30% знижки", "знижка на 30 відсотків"])("lê: %s", (t) => {
     expect(extractPromises(t).some((p) => p.kind === "discount" && p.value === 30)).toBe(true);
   });
-  it("percentual sem desconto não conta", () => {
-    expect(extractPromises("Склад: 100% бавовна").some((p) => p.kind === "discount")).toBe(false);
+  it.each(["знижка до 50%", "знижка — 50%", "знижка: 50%", "знижка становить 50%", "знижка 50%"])(
+    "lê com um trecho curto entre a palavra e o número: %s",
+    (t) => {
+      expect(extractPromises(t).some((p) => p.kind === "discount" && p.value === 50)).toBe(true);
+    },
+  );
+  it.each([
+    "Склад: 100% бавовна",
+    "знижка для вас",
+    "Знижка діє на всі товари нашого магазину, а бавовна 100%",
+    "Знижок немає, 100% передоплата",
+    "Знижка діє сьогодні. Склад: 100% бавовна",
+  ])("percentual sem desconto perto não conta: %s", (t) => {
+    expect(extractPromises(t).some((p) => p.kind === "discount")).toBe(false);
   });
 });
 
