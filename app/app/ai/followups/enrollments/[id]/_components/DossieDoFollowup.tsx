@@ -40,6 +40,7 @@ import {
   type NoDoDossie,
 } from "@/lib/followup/eventos-legiveis";
 import { DESFECHOS, statusCancelavel } from "@/lib/followup/vocabulario";
+import { MOTIVOS_DE_ENCERRAMENTO } from "@/lib/followup/motivos-de-encerramento";
 import { useFollowupEnrollment, useIntervirNoFollowup } from "@/hooks/followup/useFollowupEnrollment";
 import { useCancelFollowupEnrollment } from "@/hooks/followup/useFollowupQueue";
 import { useT } from "@/hooks/i18n/useT";
@@ -268,10 +269,12 @@ export function DossieDoFollowup({ id, canWrite }: Props) {
           )}
           {data.cancel_reason && (
             <p className="text-sm text-text-muted">
-              {/* `t()` devolve o próprio texto quando não há tradução: motivo gravado
-                  como código cru continua aparecendo como antes, e o que tem entrada no
-                  dicionário (ex.: MOTIVO_DA_VAGA_OCUPADA_DEMAIS) sai no idioma da tela. */}
-              {t("Motivo")}: {t(data.cancel_reason)}
+              {/* Códigos conhecidos viram frase (#7533); motivos já gravados como
+                  frase (ou fora da tabela) continuam aparecendo como antes. */}
+              {t("Motivo")}:{" "}
+              {Object.hasOwn(MOTIVOS_DE_ENCERRAMENTO, data.cancel_reason)
+                ? t(MOTIVOS_DE_ENCERRAMENTO[data.cancel_reason as keyof typeof MOTIVOS_DE_ENCERRAMENTO])
+                : t(data.cancel_reason)}
             </p>
           )}
           {data.last_error && (
