@@ -285,6 +285,7 @@ function payloadCheio(): ExportPayload {
     b2b: {
       pessoa: { id: "SEGREDO-pe", full_name: "FICA-pessoa", notes: "NOTA-b2b" },
       vinculos: [{ company_id: "SEGREDO-co", job_title: "FICA-cargo", notes: "NOTA-vinculo" }],
+      empresas: [{ id: "SEGREDO-em", legal_name: "FICA-empresa-dele" }],
       linhas_importadas: [
         { id: "SEGREDO-li", batch_id: "SEGREDO-lote", raw_data: { nome: "FICA-planilha" }, error: "SEGREDO-imp" },
       ],
