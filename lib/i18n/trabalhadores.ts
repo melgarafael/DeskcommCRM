@@ -1374,7 +1374,7 @@ export const TEXTOS_TRABALHADORES = {
   "Nenhum: falta uma chave de IA": { es: "Ninguno: falta una clave de IA" },
   "Nenhum: só responde o que o roteador de agentes mandar": { es: "Ninguno: solo responde lo que le envíe el enrutador de agentes" },
   "Nenhum: não mexe em funil": { es: "Ninguno: no toca ningún embudo" },
-  "Nenhuma: não consulta material. Para consultar, marque o material na tela do agente": { es: "Ninguna: no consulta material. Para que consulte, marca el material en la pantalla del agente" },
+  "Nenhuma: não consulta material. Para consultar, peça um ajuste ou marque o material na tela do agente": { es: "Ninguna: no consulta material. Para que consulte, pide un ajuste o marca el material en la pantalla del agente" },
   "Nenhuma a mais: o sistema ainda reconhece quem pede uma pessoa": { es: "Ninguna más: el sistema igual reconoce a quien pide una persona" },
   "O tempo padrão da instalação": { es: "El tiempo predeterminado de la instalación" },
   "Responde a todos, a qualquer hora": { es: "Responde a todos, a cualquier hora" },

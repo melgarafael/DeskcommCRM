@@ -21,7 +21,7 @@ import {
   retornoReverter,
 } from "@/lib/trabalhadores/operacoes/crm";
 import type { CtxOperacao } from "@/lib/trabalhadores/operacoes/tipos";
-import { agenteAlterar, agenteCriar } from "@/lib/trabalhadores/operacoes/agente";
+import { agenteAlterar, agenteCriar, agenteReverter } from "@/lib/trabalhadores/operacoes/agente";
 import { grafoDoRetorno } from "@/lib/trabalhadores/operacoes/retorno";
 import { temEfeitoDesconhecido } from "@/lib/trabalhadores/propostas/comum";
 import { cabeNoMandato } from "@/lib/trabalhadores/propostas/criar";
@@ -811,6 +811,15 @@ describe("materiais do agente", () => {
       (await agenteAlterar.prever(e.ctx, agenteAlterar.conteudo.parse(mudar(c)))).impedimentos.map((i) => i.codigo);
     expect(await impedida({ materiais_adicionar: [um_] })).toEqual(["ja_esta_assim"]);
     expect(await impedida({ materiais_adicionar: [vazio] })).toEqual(["material_sem_preparo"]);
+    // Só o material novo precisa de preparo: o que já estava ligado não impede outra mudança nem a volta de versão.
+    const trechos = (n: number) => pool.query("update ai_knowledge_sources set chunks_count = $2 where id = any($1)", [[um_, dois], n]);
+    await trechos(0);
+    expect(await impedida({ ver_imagens: false })).toEqual([]);
+    const versao_id = item!.recibo!.detalhe!.versao_id as string;
+    const volta = await agenteReverter.prever(e.ctx, { agent_id, versao_id });
+    expect(volta.impedimentos).toEqual([]);
+    expect(volta.itens[0]!.depois.knowledge_source_ids).toEqual([dois]);
+    await trechos(1);
     // Na leitura direta o agente abre perguntas e respostas sem preparo; o que só existe em trechos, não.
     await pool.query("update ai_agents set config = '{\"knowledge_mode\":\"leitura_direta\"}' where id = $1", [agent_id]);
     expect(await impedida({ materiais_adicionar: [vazio] })).toEqual(["material_sem_preparo"]);

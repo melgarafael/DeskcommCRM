@@ -102,7 +102,8 @@ async function preverVersao<C>(
   });
   if (!escopo.ok) impedimentos.push({ codigo: codigoDoEscopo(escopo), onde: escopo.campo });
   const materiais = nova.knowledge_source_ids ?? [];
-  const novos = materiais.filter((id) => !publicada.knowledge_source_ids?.includes(id));
+  // O que a versão antiga já usava não é novo: falta de preparo não impede de voltar a ela.
+  const novos = materiais.filter((id) => ![publicada, copiarDe].some((v) => v.knowledge_source_ids?.includes(id)));
   impedimentos.push(...(await impedimentosDosMateriais(ctx, materiais, novos, "knowledge_source_ids", lerModoDeConhecimento(agente.config) === "leitura_direta")));
   if (await versaoForaDoPlano(ctx.admin, ctx.orgId, agente.id, nova)) {
     impedimentos.push({ codigo: MODELO_FORA_DO_PLANO, detalhe: FRASE_DO_MODELO_FORA_DO_PLANO });

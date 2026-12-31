@@ -21,7 +21,7 @@ export const VAZIO: Record<string, string | { nulo: string; lista: string }> = {
   reserve_model: "Nenhum: se o principal falhar, não há outro no lugar",
   channel_session_id: "Nenhum: só responde o que o roteador de agentes mandar",
   pipeline_ids: "Nenhum: não mexe em funil",
-  knowledge_source_ids: "Nenhuma: não consulta material. Para consultar, marque o material na tela do agente",
+  knowledge_source_ids: "Nenhuma: não consulta material. Para consultar, peça um ajuste ou marque o material na tela do agente",
   handoff_keywords: "Nenhuma a mais: o sistema ainda reconhece quem pede uma pessoa",
   inbound_debounce_ms: "O tempo padrão da instalação",
   reply_min_interval_ms: "Sem intervalo",
