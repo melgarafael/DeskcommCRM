@@ -405,7 +405,7 @@ export const TEXTOS_TELAS_DO_ADMIN = {
   "Opcional, para quem tem o app aprovado como Tech Provider. A empresa conecta o número numa janela da Meta, sem copiar token.":
     {
       es: "Opcional, para quien tiene la aplicación aprobada como Tech Provider. La empresa conecta el número en una ventana de Meta, sin copiar tokens.",
-      en: "Optional, for apps approved as a Tech Provider. The company connects its number in a Meta window, with no token to copy.",
+      en: "Optional, for apps approved as a Tech Provider. The company connects its number in a Meta pop-up, with no token to copy.",
     },
   "Cadastre o aplicativo da Microsoft uma vez. Depois, cada pessoa conecta a própria agenda.": {
     es: "Registra la aplicación de Microsoft una vez. Después, cada persona conecta su propia agenda.",
