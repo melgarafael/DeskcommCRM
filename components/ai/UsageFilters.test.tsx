@@ -110,6 +110,12 @@ describe("UsageFilters — Tipo de uso", () => {
 
     expect(await opcoesDoTipo(user)).toEqual(["Todas", "Responder o cliente", "sentiment_check"]);
   });
+
+  it("liga os rótulos Agente e Tipo de uso aos respectivos seletores (#7534)", () => {
+    render(<UsageFilters agents={[]} kinds={["agent_turn"]} initial={{}} />);
+    expect(screen.getByLabelText("Agente")).toHaveTextContent("Todos");
+    expect(screen.getByLabelText("Tipo de uso")).toHaveTextContent("Todas");
+  });
 });
 
 describe("UsageDashboardClient — as opções não encolhem ao filtrar", () => {
