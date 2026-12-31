@@ -64,6 +64,7 @@ vi.mock("./LeadFieldsForm", () => ({ LeadFieldsForm: () => <div data-peca="campo
 vi.mock("./RevisaoDoDocumento", () => ({ RevisaoDoDocumento: () => null }));
 vi.mock("./TarefasDoNegocio", () => ({ TarefasDoNegocio: () => <div data-peca="tarefas" /> }));
 vi.mock("./PropostasDoNegocio", () => ({ PropostasDoNegocio: () => null }));
+vi.mock("./OutrosNegociosDoContato", () => ({ OutrosNegociosDoContato: () => null }));
 vi.mock("./ConversaNoDossie", () => ({ ConversaNoDossie: () => null }));
 vi.mock("./ScoreSlot", () => ({ ScoreSlot: () => null }));
 vi.mock("./OwnerBadge", () => ({ OwnerBadge: () => null }));
