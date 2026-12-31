@@ -21,10 +21,11 @@ export const VAZIO: Record<string, string | { nulo: string; lista: string }> = {
   reserve_model: "Nenhum: se o principal falhar, não há outro no lugar",
   channel_session_id: "Nenhum: só responde o que o roteador de agentes mandar",
   pipeline_ids: "Nenhum: não mexe em funil",
-  knowledge_source_ids: "Nenhuma: não consulta material. Para consultar, marque o material na tela do agente",
+  knowledge_source_ids: "Nenhuma: não consulta material. Para consultar, peça um ajuste ou marque o material na tela do agente",
   handoff_keywords: "Nenhuma a mais: o sistema ainda reconhece quem pede uma pessoa",
   inbound_debounce_ms: "O tempo padrão da instalação",
   reply_min_interval_ms: "Sem intervalo",
+  voz_max_por_conversa: "Sem limite",
   trigger_config: "Responde a todos, a qualquer hora",
   filters: "Todos, a qualquer hora",
   // Nenhum código lê a lista: o agente responde do mesmo jeito.
@@ -231,8 +232,8 @@ const LEMBRETE_NOVO: Objeto = {
 /** O agente novo sem configuração: o mesmo esquema com que o servidor completa a versão, mais o que o banco preenche. */
 const {
   system_prompt: _texto, provider: _fornecedor, model: _modelo, credential_id: _chaveDeIa, channel_session_id: _numero, tool_ids: _capacidades,
-  // Em que funis ele mexe é aviso, não detalhe.
-  pipeline_ids: _funis,
+  // Em que funis ele mexe e o que ele consulta é aviso, não detalhe.
+  pipeline_ids: _funis, knowledge_source_ids: _materiais,
   ...VERSAO_NOVA
 } = versionCreateSchema.parse({ system_prompt: "x".repeat(10), provider: "anthropic", model: "x", credential_id: null, channel_session_id: null, trigger_config: {} });
 

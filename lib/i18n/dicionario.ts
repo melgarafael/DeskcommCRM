@@ -498,6 +498,8 @@ export const DICIONARIO: Traducoes = {
   "Nenhuma ferramenta vista ainda.": { es: "Todavía no se vio ninguna herramienta." },
   "Nome da ferramenta": { es: "Nombre de la herramienta" },
   "Não foi possível gravar. Tente de novo.": { es: "No se pudo guardar. Inténtalo de nuevo." },
+  "Não foi possível salvar o rascunho. Tente novamente.": { es: "No se pudo guardar el borrador. Inténtalo de nuevo." },
+  "Não foi possível criar o agente. Tente novamente.": { es: "No se pudo crear el agente. Inténtalo de nuevo." },
   "Quem administra o servidor desligou as ferramentas externas por agente.": { es: "Quien administra el servidor desactivó las herramientas externas por agente." },
   "Não foi possível revogar o acesso.": { es: "No se pudo revocar el acceso." },
   "Não foi possível executar o teste. Confira modelo, credencial e materiais do agente.": { es: "No fue posible ejecutar la prueba. Revisa el modelo, la credencial y los materiales del agente." },
@@ -5131,6 +5133,7 @@ export const DICIONARIO: Traducoes = {
   "Hora fim (0-23)": { es: "Hora de fin (0-23)" },
   "Valor esperado": { es: "Valor esperado" },
   "Carregando agent…": { es: "Cargando agente…" },
+  "Guardrails": { es: "Guardrails" },
   "Guardrails inválidos.": { es: "Guardrails inválidos." },
   "Guardrails inválidos": { es: "Guardrails inválidos" },
   "Nada para salvar.": { es: "Nada que guardar." },
@@ -5465,6 +5468,12 @@ export const DICIONARIO: Traducoes = {
     es: "Nunca (desactivado, sin borrar la configuración)",
   },
   "O agente decide quando falar": { es: "El agente decide cuándo hablar" },
+  "Máximo de notas de voz por conversa em 24 horas": { es: "Máximo de notas de voz por conversación en 24 horas" },
+  "Vazio = sem máximo": { es: "Vacío = sin máximo" },
+  "Conta só as notas que o agente escolheu mandar. Passado o máximo (de 1 a 100), ele responde em texto. Quem manda áudio continua recebendo áudio.":
+    {
+      es: "Cuenta solo las notas que el agente eligió enviar. Pasado el máximo (de 1 a 100), responde con texto. Quien envía audio sigue recibiendo audio.",
+    },
   "O agente escolhe a cada resposta: fala em explicações, acolhimento e respostas a áudio; responde em texto em links, números para copiar, saudações e confirmações curtas. Quem manda áudio continua recebendo áudio.":
     {
       es: "El agente elige en cada respuesta: habla en explicaciones, acogida y respuestas a audio; responde con texto en enlaces, números para copiar, saludos y confirmaciones cortas. Quien envía audio sigue recibiendo audio.",
@@ -12513,7 +12522,6 @@ export const DICIONARIO: Traducoes = {
   "Agrupados por": { es: "Agrupados por" },
   "mesmo telefone": { es: "mismo teléfono" },
   "mesmo e-mail": { es: "mismo correo" },
-  "mesmo CPF": { es: "mismo CPF" },
   "mesma conta de WhatsApp": { es: "misma cuenta de WhatsApp" },
   "telefone que o WhatsApp deixou em conflito": {
     es: "teléfono que WhatsApp dejó en conflicto",
@@ -12588,9 +12596,6 @@ export const DICIONARIO: Traducoes = {
   "Organização ativa não resolvida.": { es: "No se pudo determinar la organización activa." },
   "Um dos contatos não está disponível — ele pode ter sido anonimizado ou já mesclado em outro.": {
     es: "Uno de los contactos no está disponible. Puede haberse anonimizado o fusionado con otro.",
-  },
-  "Mesmo telefone, mesmo e-mail, mesmo CPF ou a mesma conta de WhatsApp não se dispensa: junte as fichas.": {
-    es: "Mismo teléfono, mismo correo, mismo CPF o la misma cuenta de WhatsApp no se descarta: fusione las fichas.",
   },
   "Não foi possível dispensar a sugestão agora.": { es: "No fue posible descartar la sugerencia ahora." },
   "Mostrando os duplicados entre os contatos mais antigos. Junte estes e reabra para ver os próximos.": {
@@ -14667,6 +14672,7 @@ export const DICIONARIO: Traducoes = {
 
   // ─── Agenda interativa (PR #382, entrou pela main durante este PR) ───
   "Horários livres de": { es: "Horarios libres de" },
+  "{hora}h": { es: "{hora}h" },
   "Você ainda não publicou seus horários de atendimento.": { es: "Todavía no has publicado tus horarios de atención." },
   "Sem eles ninguém consegue marcar clicando na grade — nem você, nem o agente.": { es: "Sin ellos, nadie puede programar citas haciendo clic en la cuadrícula, ni tú ni el agente." },
   // #896: a jornada de atendimento que ainda não foi publicada — DOIS textos, um
@@ -17574,14 +17580,8 @@ export const DICIONARIO: Traducoes = {
   "Sugerir contatos duplicados pelo nome": {
     es: "Sugerir contactos duplicados por el nombre",
   },
-  "Ligada, a tela Contatos › Duplicados mostra a seção \"Parecidos — confira\": fichas cujo NOME se parece o bastante para valer uma conferência, com os dados lado a lado. É sugestão, não prova: nada é juntado sozinho, e juntar continua sendo um clique de gestor. Nunca aparece o par com CPFs diferentes. Vem desligada porque, em base de pessoa física, o nome repete e a sugestão vira ruído.": {
-    es: "Activada, la pantalla Contactos › Duplicados muestra la sección \"Parecidos — revise\": fichas cuyo NOMBRE se parece lo suficiente para valer una revisión, con los datos uno al lado del otro. Es una sugerencia, no una prueba: nada se fusiona solo, y unir sigue siendo un clic del gestor. Nunca aparece el par con CPF diferentes. Viene desactivada porque, en una base de personas físicas, el nombre se repite y la sugerencia se vuelve ruido.",
-  },
   "Ligado: a seção \"Parecidos — confira\" aparece na tela de duplicados, depois dos motivos fortes.": {
     es: "Activado: la sección \"Parecidos — revise\" aparece en la pantalla de duplicados, después de los motivos fuertes.",
-  },
-  "Desligado: a tela de duplicados mostra só os motivos fortes — telefone, e-mail e CPF.": {
-    es: "Desactivado: la pantalla de duplicados muestra solo los motivos fuertes — teléfono, correo y CPF.",
   },
   "A sugestão por nome está desligada. Para ver a seção \"Parecidos — confira\", ligue a opção em Configurações › Atendimento.": {
     es: "La sugerencia por nombre está desactivada. Para ver la sección \"Parecidos — revise\", activa la opción en Configuración › Atención.",
@@ -24803,6 +24803,31 @@ export const DICIONARIO: Traducoes = {
     es: "Las manifestaciones aparecen aquí en cuanto alguien hable con la empresa.",
   },
   "Receber manifestações nesta empresa": { es: "Recibir manifestaciones en esta empresa" },
+  "E-mail que recebe o aviso de manifestação nova": {
+    es: "Correo que recibe el aviso de manifestación nueva",
+  },
+  "Opcional. O e-mail leva só o protocolo e o link; o relato fica no sistema.": {
+    es: "Opcional. El correo lleva solo el protocolo y el enlace; el relato queda en el sistema.",
+  },
+  "E-mail do aviso salvo.": { es: "Correo del aviso guardado." },
+  "Informe um e-mail válido ou deixe em branco.": {
+    es: "Indica un correo válido o déjalo en blanco.",
+  },
+  "Aviso por e-mail": { es: "Aviso por correo" },
+  "Não foi enviado": { es: "No se envió" },
+  "Não foi enviado: este servidor não tem e-mail configurado": {
+    es: "No se envió: este servidor no tiene correo configurado",
+  },
+  "Sem confirmação de envio": { es: "Sin confirmación de envío" },
+  "Nova manifestação na Ouvidoria": { es: "Nueva manifestación en la Defensoría del cliente" },
+  "Protocolo: {protocolo}": { es: "Protocolo: {protocolo}" },
+  "Por sigilo, o relato não vem neste e-mail. Abra a manifestação no sistema para ler.": {
+    es: "Por confidencialidad, el relato no viene en este correo. Abre la manifestación en el sistema para leerlo.",
+  },
+  "Você recebe este e-mail porque este endereço foi informado na tela da Ouvidoria.": {
+    es: "Recibes este correo porque esta dirección se indicó en la pantalla de la Defensoría del cliente.",
+  },
+  "Abrir manifestação": { es: "Abrir manifestación" },
   "Manifestações recebidas pela empresa. Só quem a organização autoriza lê o relato.": {
     es: "Manifestaciones recibidas por la empresa. Solo quien la organización autoriza lee el relato.",
   },
@@ -26727,6 +26752,40 @@ export const DICIONARIO: Traducoes = {
   "O identificador técnico não muda ao renomear o funil.": {
     es: "El identificador técnico no cambia al renombrar el embudo.",
   },
+  "Contato marcado como interno ou da equipe": {
+    es: "Contacto marcado como interno o del equipo",
+  },
+  "Limite de mensagens para visitante sem cadastro atingido": {
+    es: "Límite de mensajes para visitante sin registro alcanzado",
+  },
+  "Número do canal em modo de teste e contato fora da lista de teste": {
+    es: "Número del canal en modo de prueba y contacto fuera de la lista de prueba",
+  },
+  "Contato sem autorização para receber mensagens de acompanhamento": {
+    es: "Contacto sin autorización para recibir mensajes de seguimiento",
+  },
+  "Autorização do contato para mensagens expirou": {
+    es: "La autorización del contacto para mensajes ha expirado",
+  },
+  "Conversa assumida por um atendente humano": {
+    es: "Conversación asumida por un agente humano",
+  },
+  "Encerrado manualmente pela equipe": {
+    es: "Cerrado manualmente por el equipo",
+  },
+  "Limite máximo de etapas do fluxo atingido": {
+    es: "Límite máximo de etapas del flujo alcanzado",
+  },
+  "mesmo {documento}": { es: "mismo {documento}" },
+  "Mesmo telefone, mesmo e-mail, mesmo {documento} ou a mesma conta de WhatsApp não se dispensa: junte as fichas.": {
+    es: "El mismo teléfono, mismo correo, mismo {documento} o la misma cuenta de WhatsApp no se descartan: fusiona las fichas.",
+  },
+  "Ligada, a tela Contatos › Duplicados mostra a seção \"Parecidos — confira\": fichas cujo NOME se parece o bastante para valer uma conferência, com os dados lado a lado. É sugestão, não prova: nada é juntado sozinho, e juntar continua sendo um clique de gestor. Nunca aparece o par com {documento} diferente em cada ficha. Vem desligada porque, em base de pessoa física, o nome repete e a sugestão vira ruído.": {
+    es: "Activada, la pantalla Contactos › Duplicados muestra la sección \"Parecidos — revisa\": fichas cuyo NOMBRE se parece lo suficiente como para revisarlo, con los datos lado a lado. Es una sugerencia, no una prueba: nada se fusiona solo, y fusionar sigue siendo un clic de gerente. Nunca aparece el par con {documento} distinto en cada ficha. Viene desactivada porque, en bases de personas físicas, los nombres se repiten y la sugerencia genera ruido.",
+  },
+  "Desligado: a tela de duplicados mostra só os motivos fortes — telefone, e-mail e {documento}.": {
+    es: "Desactivado: la pantalla de duplicados muestra solo los motivos fuertes: teléfono, correo y {documento}.",
+  },
 };
 
 /**
@@ -26738,5 +26797,8 @@ export const DICIONARIO: Traducoes = {
  */
 export function traduzir(texto: string, idioma: Idioma): string {
   if (idioma === "pt-BR") return texto;
-  return DICIONARIO[texto]?.[idioma] ?? entradaDoCatalogo(idioma, texto) ?? texto;
+  // Só chave PRÓPRIA: texto do usuário como "__proto__" ou "constructor" voltaria
+  // o protótipo ou uma função, e objeto na tela derruba o React (#31).
+  const entrada = Object.hasOwn(DICIONARIO, texto) ? DICIONARIO[texto]?.[idioma] : undefined;
+  return (typeof entrada === "string" ? entrada : undefined) ?? entradaDoCatalogo(idioma, texto) ?? texto;
 }

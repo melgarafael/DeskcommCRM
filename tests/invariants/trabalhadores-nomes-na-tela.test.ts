@@ -75,7 +75,7 @@ beforeAll(async () => {
 
   const tipo = ["category", "default_owner_user_id", "duration_minutes", "is_active", "location_kind", "name"];
   const retorno = ["gatilho", "grafo", "is_active", "nome"];
-  const agente = ["capacidades", "com_numero", "instrucoes", "modelo", "nome", "pausado"];
+  const agente = ["capacidades", "com_numero", "instrucoes", "knowledge_source_ids", "modelo", "nome", "pausado"];
   casos = {
     "funil.criar": { conteudo: FUNIL, aVista: [["etapas", "nome"]] },
     "funil.etapas": { conteudo: { funil_id: lead!.pipeline_id, criar: [{ nome: "Nova" }] }, aVista: [["depois_de", "name"]] },

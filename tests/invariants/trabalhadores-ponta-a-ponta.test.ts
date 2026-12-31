@@ -192,6 +192,12 @@ describe("a configuração e os negócios", () => {
     expect(await p.usar("trabalho_ver_configuracao", { alvo: "agente", id: alheio.agente })).toMatchObject({ erro: "configuracao_inexistente" });
     expect(await p.usar("trabalho_ver_configuracao", { alvo: "funil", id: funil })).toMatchObject({ id: funil, etapas: [expect.anything()] });
     expect(await p.usar("trabalho_ver_configuracao", { alvo: "memoria", id: nota })).toMatchObject({ body: { texto_do_cliente: "Trate por você." } });
+    const [preco, antigo] = [
+      await gravar("ai_knowledge_sources", { organization_id: p.e.org, source_type: "faq", name: "Preços" }),
+      await gravar("ai_knowledge_sources", { organization_id: p.e.org, source_type: "faq", name: "Preços de antes", is_active: false }),
+    ];
+    expect((await p.usar("trabalho_ver_configuracao", { alvo: "conhecimento" })).materiais).toMatchObject([{ id: preco }]);
+    expect(await p.usar("trabalho_ver_configuracao", { alvo: "conhecimento", id: antigo })).toMatchObject({ erro: "configuracao_inexistente" });
     for (const alvo of ["funil", "agenda", "retorno", "memoria", "conhecimento"]) {
       const lista = await p.usar("trabalho_ver_configuracao", { alvo });
       expect(lista.erro, alvo).toBeUndefined();
