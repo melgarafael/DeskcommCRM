@@ -10608,15 +10608,17 @@ export const DICIONARIO: Traducoes = {
   "Ex:": { es: "Ej.:" },
   "Salvar vocabulário e campos": { es: "Guardar vocabulario y campos" },
   // #2995 — o recorte de encerrados antigos do quadro, na tela do funil.
-  "Esconder do quadro os negócios encerrados há mais de": {
-    es: "Ocultar del tablero los negocios cerrados hace más de",
+  "Esconder do quadro e da Lista os negócios encerrados há mais de": {
+    es: "Ocultar del tablero y de la Lista los negocios cerrados hace más de",
   },
-  "Dias de encerrado para esconder do quadro": { es: "Días de cerrado para ocultar del tablero" },
-  "Escolha de 1 a 3650 dias para esconder os negócios encerrados do quadro.": {
-    es: "Elige entre 1 y 3650 días para ocultar del tablero los negocios cerrados.",
+  "Dias de encerrado para esconder do quadro e da Lista": {
+    es: "Días de cerrado para ocultar del tablero y de la Lista",
   },
-  "Negócios abertos nunca são escondidos, e negócios encerrados sem data de encerramento ficam no quadro. Nada é apagado ou arquivado: desligar a opção traz todos de volta.": {
-    es: "Los negocios abiertos nunca se ocultan, y los negocios cerrados sin fecha de cierre permanecen en el tablero. Nada se borra ni se archiva: al desactivar la opción vuelven todos.",
+  "Escolha de 1 a 3650 dias para esconder os negócios encerrados do quadro e da Lista.": {
+    es: "Elige entre 1 y 3650 días para ocultar del tablero y de la Lista los negocios cerrados.",
+  },
+  "Negócios abertos nunca são escondidos, e negócios encerrados sem data de encerramento ficam no quadro e na Lista. Nada é apagado ou arquivado: desligar a opção traz todos de volta.": {
+    es: "Los negocios abiertos nunca se ocultan, y los negocios cerrados sin fecha de cierre permanecen en el tablero y en la Lista. Nada se borra ni se archiva: al desactivar la opción vuelven todos.",
   },
   "As etapas que serviriam para este passo já estão sendo usadas por outros passos. Libere uma delas para poder escolhê-la aqui.": {
     es: "Las etapas que servirían para este paso ya las usan otros pasos. Libera una para poder elegirla aquí.",
