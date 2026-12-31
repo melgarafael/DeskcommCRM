@@ -289,6 +289,8 @@ outputSchema: z.object({
 
 Mesma régua de visibilidade da listagem: `organization_id` na primeira cláusula (client service-role), negócio de contato pessoal não conta e, em conversa de atendimento, conta apenas os negócios do contato do turno. Contagem feita no banco (`head: true`, `count: 'exact'`).
 
+Em `by_status.lost`, a troca de funil (`lost_reason = moved_to_another_pipeline`) não conta como perda. O `total`, as contagens por etapa e o filtro explícito `status: "lost"` continuam contando os registros como na listagem. Por isso a soma de `by_status` pode ficar abaixo do total.
+
 #### `crm_get_lead`
 **Maps to**: `GET /api/v1/leads/:id`
 
