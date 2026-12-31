@@ -19,7 +19,6 @@ const titular = (nome: string | null, cpf?: string) => ({
 describe("a empresa que é o próprio titular", () => {
   it.each([
     ["CPF da razão social igual ao da ficha", mei, titular("Joãozinho", CPF)],
-    ["nome completo igual, ficha sem CPF", mei, titular("João Carlos da Silva")],
     [
       "razão social com a raiz do CNPJ na frente",
       { ...mei, legal_name: "11.222.333 JOÃO CARLOS DA SILVA" },
@@ -38,7 +37,7 @@ describe("a empresa que é o próprio titular", () => {
         legal_nature: "sole_proprietor",
         normalized_cnpj: "1759013776",
       },
-      titular("Іваненко Іван Іванович"),
+      titular("Іваненко Іван Іванович", "1759013776"),
     ],
   ])("vai: %s", (_caso, empresa, pessoa) => {
     expect(empresaEhDoTitular(empresa, pessoa)).toBe(true);
@@ -50,6 +49,16 @@ describe("a empresa que é de outra pessoa, ou de uma pessoa jurídica", () => {
     ["funcionária do MEI", mei, titular("Maria Souza", OUTRO_CPF)],
     ["funcionária sem CPF na ficha", mei, titular("Maria Souza")],
     ["homônimo com outro CPF", mei, titular("João Carlos da Silva", OUTRO_CPF)],
+    ["homônimo exato, ficha sem CPF", mei, titular("João Carlos da Silva")],
+    [
+      "ФОП com o mesmo nome, ficha sem o número fiscal",
+      {
+        legal_name: "ФОП Іваненко Іван Іванович",
+        legal_nature: "sole_proprietor",
+        normalized_cnpj: "1759013776",
+      },
+      titular("Іваненко Іван Іванович"),
+    ],
     ["parte do nome", mei, titular("João Silva")],
     ["só o primeiro nome", { ...mei, legal_name: "JOAO" }, titular("João")],
     ["titular sem nome e sem CPF", { ...mei, legal_name: null }, titular(null)],

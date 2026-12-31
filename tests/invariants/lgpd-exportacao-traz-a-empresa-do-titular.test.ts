@@ -33,31 +33,55 @@ async function empresa(org: string, razao: string, natureza: string, cnpj: strin
   return rows[0].id as string;
 }
 
-async function pessoaComContato(nome: string, empresas: string[], cpf?: string) {
+async function organizacao(id: string = randomUUID()) {
+  await pool.query(
+    "insert into organizations (id, slug, legal_name, display_name) values ($1::uuid, $1::text, 'Loja', 'Loja')",
+    [id],
+  );
+  return id;
+}
+
+async function pessoaComContato(
+  nome: string,
+  empresas: string[],
+  cpf?: string,
+  org: string = ORG,
+) {
   const { rows } = await pool.query(
     "insert into people (organization_id, full_name) values ($1, $2) returning id",
-    [ORG, nome],
+    [org, nome],
   );
   const pessoa = rows[0].id as string;
   for (const id of empresas) {
     await pool.query(
       "insert into company_people (organization_id, company_id, person_id, job_title) values ($1, $2, $3, 'Contato')",
-      [ORG, id, pessoa],
+      [org, id, pessoa],
     );
   }
-  return { pessoa, contato: await contato(nome, { pessoa, cpf }) };
+  return { pessoa, contato: await contato(nome, { pessoa, cpf, org }) };
 }
 
-async function contato(nome: string, com: { pessoa?: string; empresa?: string; cpf?: string }) {
+// O CPF da ficha é único por organização (uniq_contacts_org_cpf): cada cenário
+// que precisa de outro contato com o CPF do dono abre uma organização própria.
+async function contato(
+  nome: string,
+  com: { pessoa?: string; empresa?: string; cpf?: string; org?: string },
+) {
   const { rows } = await pool.query(
     `insert into contacts (organization_id, name, person_id, company_id, cpf_hash, cpf_encrypted)
      values ($1, $2, $3, $4, $5, case when $5::text is null then null else '\\x00'::bytea end) returning id`,
-    [ORG, nome, com.pessoa ?? null, com.empresa ?? null, com.cpf ? hashCpf(com.cpf) : null],
+    [
+      com.org ?? ORG,
+      nome,
+      com.pessoa ?? null,
+      com.empresa ?? null,
+      com.cpf ? hashCpf(com.cpf) : null,
+    ],
   );
   return rows[0].id as string;
 }
 
-const exportar = (contactId: string, organizationId = ORG) =>
+const exportar = (contactId: string, organizationId: string = ORG) =>
   collectExportData({
     organizationId,
     requestId: randomUUID(),
@@ -70,12 +94,7 @@ let limitada: string;
 
 beforeAll(async () => {
   vi.mocked(createAdminClient).mockReturnValue(clienteSqlDoColetor(pool) as never);
-  for (const org of [ORG, OUTRA_ORG]) {
-    await pool.query(
-      "insert into organizations (id, slug, legal_name, display_name) values ($1::uuid, $1::text, 'Loja', 'Loja')",
-      [org],
-    );
-  }
+  for (const org of [ORG, OUTRA_ORG]) await organizacao(org);
   mei = await empresa(ORG, RAZAO_DO_MEI, "Empresário (Individual)", "11222333000181");
   limitada = await empresa(ORG, NOME_DO_DONO, "Sociedade Empresária Limitada", "33547054000120");
 });
@@ -97,8 +116,11 @@ describe("o titular é a empresa", () => {
   });
 
   it("recebe também quando o contato aponta direto para a empresa, sem pessoa", async () => {
-    const dados = await exportar(await contato(NOME_DO_DONO, { empresa: mei }));
-    expect(dados.b2b?.empresas?.map((e) => e.id)).toEqual([mei]);
+    const org = await organizacao();
+    const meiDaOrg = await empresa(org, RAZAO_DO_MEI, "Empresário (Individual)", "11222333000181");
+    const dono = await contato(NOME_DO_DONO, { empresa: meiDaOrg, cpf: CPF_DO_DONO, org });
+    const dados = await exportar(dono, org);
+    expect(dados.b2b?.empresas?.map((e) => e.id)).toEqual([meiDaOrg]);
   });
 });
 
@@ -107,6 +129,7 @@ describe("o titular é outra pessoa ligada ao mesmo MEI", () => {
     ["funcionária com CPF na ficha", "Maria Souza", CPF_DA_FUNCIONARIA],
     ["funcionária sem CPF na ficha", "Maria Souza", undefined],
     ["homônimo com outro CPF", NOME_DO_DONO, CPF_DO_HOMONIMO],
+    ["homônimo exato sem CPF na ficha", NOME_DO_DONO, undefined],
   ])("%s: recebe o vínculo dela e nada do dono", async (_caso, nome, cpf) => {
     const { contato: terceiro } = await pessoaComContato(nome, [mei], cpf);
     const dados = await exportar(terceiro);
@@ -118,36 +141,48 @@ describe("o titular é outra pessoa ligada ao mesmo MEI", () => {
     }
   });
 
-  it("contato ligado direto à empresa, com outro nome: não recebe a empresa", async () => {
-    const dados = await exportar(await contato("Maria Souza", { empresa: mei }));
+  it.each([
+    ["com outro nome", "Maria Souza"],
+    ["homônimo exato sem CPF na ficha", NOME_DO_DONO],
+  ])("contato ligado direto à empresa, %s: não recebe a empresa", async (_caso, nome) => {
+    const dados = await exportar(await contato(nome, { empresa: mei }));
     expect(dados.b2b).toBeUndefined();
   });
 });
 
 describe("isolamento entre organizações", () => {
   it("vínculo forjado para a empresa de outra organização não traz a linha dela", async () => {
+    // O dono tem o CPF da razão social: o hash bate também na empresa de fora,
+    // e só o filtro de organização da consulta a deixa de fora.
+    const org = await organizacao();
+    const meiDaOrg = await empresa(org, RAZAO_DO_MEI, "Empresário (Individual)", "11222333000181");
     const deFora = await empresa(
       OUTRA_ORG,
       RAZAO_DO_MEI,
       "Empresário (Individual)",
       "11222333000181",
     );
-    const { pessoa, contato: dono } = await pessoaComContato(NOME_DO_DONO, [mei]);
+    const { pessoa, contato: dono } = await pessoaComContato(
+      NOME_DO_DONO,
+      [meiDaOrg],
+      CPF_DO_DONO,
+      org,
+    );
     const cliente = await pool.connect();
     try {
       await cliente.query("begin");
       await cliente.query("set local session_replication_role = replica");
       await cliente.query(
         "insert into company_people (organization_id, company_id, person_id) values ($1, $2, $3)",
-        [ORG, deFora, pessoa],
+        [org, deFora, pessoa],
       );
       await cliente.query("commit");
     } finally {
       cliente.release();
     }
-    const dados = await exportar(dono);
+    const dados = await exportar(dono, org);
     expect(dados.b2b?.vinculos).toHaveLength(2);
-    expect(dados.b2b?.empresas?.map((e) => e.id)).toEqual([mei]);
+    expect(dados.b2b?.empresas?.map((e) => e.id)).toEqual([meiDaOrg]);
   });
 
   it("o contato pedido por outra organização não traz nada", async () => {

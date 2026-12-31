@@ -47,7 +47,7 @@ export function empresaEhDoTitular(empresa: EmpresaCadastrada, titular: Titular)
     ? NATUREZA_DE_PESSOA.test(simplificado(empresa.legal_nature))
     : documento !== null;
   if (!ehDePessoa) return false;
-  if (documento && titular.cpf_hash) return hashCpf(documento) === titular.cpf_hash;
+  if (documento) return titular.cpf_hash !== null && hashCpf(documento) === titular.cpf_hash;
   const nome = soONome(titular.nome);
   return nome.includes(" ") && nome === soONome(empresa.legal_name);
 }
