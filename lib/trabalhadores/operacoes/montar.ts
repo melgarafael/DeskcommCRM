@@ -4,6 +4,7 @@ import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
 import { createMcpAgentDraft } from "@/lib/ai/agents/create-draft";
 import { capacidadesPadraoDoOnboarding } from "@/lib/ai/agents/capacidades-padrao";
 import { agentMcpCreateSchema, type VersionInput } from "@/lib/ai/agents/validation";
+import { materiaisParaATela, type LinhaDoAcervo } from "@/lib/ai/knowledge/leitura-sem-preparo";
 import { provedorOferecido } from "@/lib/ai/pontos/provedores-oferecidos";
 import { audit } from "@/lib/audit";
 import { triggerConfigSchema, type TriggerConfig } from "@/lib/followup/api-schemas";
@@ -30,6 +31,8 @@ const retornoDaPlanta = z
   })
   .refine((c) => Boolean(c.grafo) !== Boolean(c.escada), UM_CAMINHO);
 
+export const materiaisSchema = z.array(z.uuid().toLowerCase()).max(50);
+
 /** A planta de uma operação, e o formato dos modelos por segmento. */
 export const operacaoMontarSchema = z
   .strictObject({
@@ -44,6 +47,9 @@ export const operacaoMontarSchema = z
         instrucoes: z.string().trim().min(10).max(20_000),
         /** Vazio: as mesmas que o primeiro agente de uma instalação recebe. */
         capacidades: z.array(z.string().min(1).max(80)).max(25).optional(),
+        materiais: materiaisSchema
+          .optional()
+          .describe("Ids do que o agente consulta antes de responder, de trabalho_ver_configuracao com alvo conhecimento. Com chunks_count 0 ainda não dá para usar. Sem nenhum, ele não consulta nada."),
       })
       .optional(),
     retornos: z.array(retornoDaPlanta).max(20).default([]),
@@ -132,7 +138,8 @@ export const operacaoMontar: Operacao<OperacaoMontar> = {
       // Sem o funil da planta ele nasceria atendendo todos, e não o que a pessoa leu.
       if (item.depois.funil && !funilDaPlanta(proposta)) return { ok: false, situacao: "pulado", motivo: "depende_do_funil" };
       const nome = await nomeDeAgenteLivre(ctx, item.depois.nome as string, idDoItem(item, "agente"));
-      return nome ? { ok: true } : { ok: false, situacao: "recusado", motivo: "nome_de_agente_repetido" };
+      if (!nome) return { ok: false, situacao: "recusado", motivo: "nome_de_agente_repetido" };
+      return conferirMateriais(ctx, item.depois.knowledge_source_ids);
     }
     const pronto = comReferencias(proposta, item);
     if (!pronto) return { ok: false, situacao: "pulado", motivo: "depende_do_funil" };
@@ -216,6 +223,46 @@ async function nomeDeAgenteLivre(ctx: CtxOperacao, nome: string, excetoId: strin
   return !data || (data as { id: string }).id === excetoId;
 }
 
+/** Dos materiais sem trechos, os que a leitura direta também não abre: a mesma regra do aviso da tela do agente. */
+async function semLeituraDireta(ctx: CtxOperacao, linhas: Omit<LinhaDoAcervo, "pares">[]): Promise<string[]> {
+  const comPares = await Promise.all(
+    linhas.map(async (l) => {
+      const { data, error } = await ctx.admin.from("ai_faq_items").select("id").eq("organization_id", ctx.orgId).eq("knowledge_source_id", l.id).limit(1);
+      if (error) throw new Error(`ai_faq_items: ${error.message}`);
+      return { ...l, pares: data as { id: string }[] };
+    }),
+  );
+  return materiaisParaATela(comPares, ctx.orgId).filter((m) => !m.lido_sem_preparo).map((m) => m.id);
+}
+
+/** Os materiais que o agente não acharia: de outra empresa, arquivados ou, entre os `novos`, ainda sem preparo. */
+export async function impedimentosDosMateriais(
+  ctx: CtxOperacao, ids: readonly string[], novos: readonly string[], onde: string, leituraDireta = false,
+): Promise<Impedimento[]> {
+  if (ids.length === 0) return [];
+  const { data, error } = await ctx.admin
+    .from("ai_knowledge_sources")
+    .select("id, name, source_type, chunks_count, last_index_status, source_metadata")
+    .eq("organization_id", ctx.orgId)
+    .eq("is_active", true)
+    .in("id", ids);
+  if (error) throw new Error(`ai_knowledge_sources: ${error.message}`);
+  const achados = data as Omit<LinhaDoAcervo, "pares">[];
+  const ausentes = ids.filter((id) => !achados.some((m) => m.id === id));
+  const semTrechos = achados.filter((m) => novos.includes(m.id) && !m.chunks_count);
+  const semPreparo = leituraDireta ? await semLeituraDireta(ctx, semTrechos) : semTrechos.map((m) => m.id);
+  return [
+    ...(ausentes.length > 0 ? [{ codigo: "material_nao_encontrado", onde, detalhe: ausentes.join(", ") }] : []),
+    ...(semPreparo.length > 0 ? [{ codigo: "material_sem_preparo", onde, detalhe: semPreparo.join(", ") }] : []),
+  ];
+}
+
+/** Na hora de aplicar: material arquivado depois da prévia não entra. */
+export async function conferirMateriais(ctx: CtxOperacao, ids: unknown): Promise<Conferencia> {
+  const [falta] = await impedimentosDosMateriais(ctx, (ids as string[] | undefined) ?? [], [], "materiais");
+  return falta ? { ok: false, situacao: "recusado", motivo: falta.codigo } : { ok: true };
+}
+
 interface Modelo {
   provider: string;
   model: string;
@@ -227,6 +274,7 @@ interface DepoisDoAgente extends Record<string, unknown> {
   instrucoes: string;
   capacidades: string[];
   modelo: Modelo | null;
+  knowledge_source_ids: string[];
   pausado: true;
   com_numero: false;
   /** O funil desta planta, que ainda não tem id. */
@@ -283,6 +331,8 @@ async function preverAgente(ctx: CtxOperacao, a: AgenteDaPlanta, funil: string |
   if (!(await nomeDeAgenteLivre(ctx, a.nome, null))) impedimentos.push({ codigo: "nome_de_agente_repetido", onde: "nome", detalhe: a.nome });
   const contato = await conferirContato(ctx, `${a.descricao ?? ""}\n${a.instrucoes}`, "", "instrucoes");
   impedimentos.push(...contato.impedimentos);
+  const materiais = [...new Set(a.materiais)];
+  impedimentos.push(...(await impedimentosDosMateriais(ctx, materiais, materiais, "materiais")));
   const modelo = await escolherModelo(ctx);
   let depois: DepoisDoAgente = {
     nome: a.nome,
@@ -290,6 +340,7 @@ async function preverAgente(ctx: CtxOperacao, a: AgenteDaPlanta, funil: string |
     instrucoes: a.instrucoes,
     capacidades: a.capacidades ?? capacidadesPadraoDoOnboarding(),
     modelo,
+    knowledge_source_ids: materiais,
     pausado: true,
     com_numero: false,
     ...(funil ? { funil } : { pipeline_ids: [] }),
