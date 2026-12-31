@@ -110,6 +110,14 @@
       "sublabel": "criar · atualizar · arquivar — a ORDEM das escritas mora aqui"
     },
     {
+      "id": "motivosDePerda",
+      "lane": "regra",
+      "col": 5,
+      "type": "tool",
+      "label": "crm_update_pipeline_lost_reasons",
+      "sublabel": "motivos de perda do funil — só administrador; o quadro oferece e o banco confere"
+    },
+    {
       "id": "autoria",
       "lane": "regra",
       "col": 3,
@@ -414,6 +422,24 @@
       "from": "telaCapturas",
       "to": "telas",
       "label": "'Ver no funil' — /app/leads/[id] resolve o funil do lead e redireciona para o card"
+    },
+    {
+      "id": "e33",
+      "from": "mcp",
+      "to": "motivosDePerda",
+      "label": "o que acrescentar e o que remover, nunca a lista inteira"
+    },
+    {
+      "id": "e34",
+      "from": "motivosDePerda",
+      "to": "config",
+      "label": "crm_pipelines.settings.lost_reasons, com updated_at como trava"
+    },
+    {
+      "id": "e35",
+      "from": "motivosDePerda",
+      "to": "audit",
+      "label": "pipeline.config_updated — só a contagem"
     }
   ],
   "cards": [

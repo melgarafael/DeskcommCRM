@@ -91,6 +91,11 @@ function bancoDeEnrich(linha: Record<string, unknown>, updates: Record<string, u
     return q;
   }
   const from = (tabela: string) => {
+    // O país da organização vem antes: sem coluna preenchida, é o Brasil.
+    if (tabela === "organizations") {
+      const pais = { eq: () => pais, maybeSingle: async () => ({ data: null, error: null }) };
+      return { select: () => pais };
+    }
     if (tabela !== "companies") throw new Error(`tabela inesperada: ${tabela}`);
     return {
       select: () => consulta(),

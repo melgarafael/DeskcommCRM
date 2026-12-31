@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { useT } from "@/hooks/i18n/useT";
 import {
   Dialog,
@@ -66,6 +66,7 @@ export function LoseLeadDialog({
   leadLabel,
 }: LoseLeadDialogProps) {
   const t = useT();
+  const motivoLabelId = useId();
   const [reasonCode, setReasonCode] = useState<string>("");
   const [otherText, setOtherText] = useState("");
   const mutation = useLoseLead(pipelineId);
@@ -155,8 +156,12 @@ export function LoseLeadDialog({
         </DialogHeader>
 
         <div className="grid gap-3">
-          <Label>{t("Motivo")}</Label>
-          <div className="grid grid-cols-1 gap-1.5">
+          <Label id={motivoLabelId}>{t("Motivo")}</Label>
+          <div
+            className="grid grid-cols-1 gap-1.5"
+            role="radiogroup"
+            aria-labelledby={motivoLabelId}
+          >
             {opcoes.map((opcao) => (
               <label
                 key={opcao.valor}

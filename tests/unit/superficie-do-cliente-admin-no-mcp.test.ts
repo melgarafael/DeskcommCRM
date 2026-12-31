@@ -121,6 +121,9 @@ const INVENTARIO: readonly Declarada[] = [
   { funcao: "gravarListaDoCanal", origem: "lib/channels/mensagens-do-aparelho-ignoradas-do-canal.ts", classe: "dual" },
   { funcao: "horariosLivresDaOrg", origem: "lib/agenda/consulta.ts", classe: "dual" },
   { funcao: "hotelariaLigada", origem: "lib/hotelaria/modulo.ts", classe: "dual" },
+  // A chave de idempotência decide o id da mensagem: uma leitura em `messages`,
+  // filtrada pelo `organizationId` do contexto. A rota REST usa a mesma função.
+  { funcao: "identidadeDoEnvioComChave", origem: "lib/messaging/identidade-do-envio.ts", classe: "dual" },
   { funcao: "idDoTipoPorSlug", origem: "lib/agenda/consulta.ts", classe: "dual" },
   { funcao: "lerAgendaDaRevisao", origem: "lib/ai/runtime/recibos-de-agendamento.ts", classe: "dual" },
   { funcao: "lerAnexoDoNegocio", origem: "lib/leads/anexos-do-negocio.ts", classe: "dual" },
@@ -141,6 +144,7 @@ const INVENTARIO: readonly Declarada[] = [
   { funcao: "listPipelinesHandler", origem: "app/api/v1/pipelines/_handler.ts", classe: "dual" },
   { funcao: "loadEligibleAttendants", origem: "lib/routing/eligibles.ts", classe: "dual" },
   { funcao: "marcarAgendamentoHandler", origem: "app/api/v1/agenda/agendamentos/_handler.ts", classe: "dual" },
+  { funcao: "marcarComChave", origem: "app/api/v1/agenda/agendamentos/_handler.ts", classe: "dual" },
   { funcao: "moduloLigado", origem: "lib/instalacao/modulos.ts", classe: "dual" },
   { funcao: "moduloLigadoComMemo", origem: "lib/instalacao/modulos.ts", classe: "dual" },
   { funcao: "modulosLigados", origem: "lib/instalacao/modulos.ts", classe: "dual" },

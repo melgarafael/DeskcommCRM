@@ -228,6 +228,7 @@ export const ALVO_DE_FUNIL: Record<string, AlvoDeFunil> = {
   crm_create_stage: "sem_funil",
   crm_update_stage: "sem_funil",
   crm_archive_stage: "sem_funil",
+  crm_update_pipeline_lost_reasons: "sem_funil",
   crm_create_webhook_source: "sem_funil",
   crm_set_webhook_source_active: "sem_funil",
   crm_set_automation_rule_active: "sem_funil",

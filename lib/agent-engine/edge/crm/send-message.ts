@@ -344,6 +344,14 @@ export async function sendTurnMessage(
           return { kind: 'already_sent', idempotencyKey: err.key, crmMessageId: err.crmMessageId };
         if (err.kind === 'failed_permanent')
           return { kind: 'failed', idempotencyKey: err.key, crmMessageId: err.crmMessageId, permanente: true };
+        if (err.kind === 'failed_uncertain')
+          return {
+            kind: 'failed',
+            idempotencyKey: err.key,
+            crmMessageId: err.crmMessageId,
+            permanente: true,
+            incerto: true,
+          };
         return { kind: 'blocked', idempotencyKey: err.key };
       }
       // ⚠️ ACHADO NA REVISÃO, ANTES DA FASE 7: isto já foi `throw err` — e

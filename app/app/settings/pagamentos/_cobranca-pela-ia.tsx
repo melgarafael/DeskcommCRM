@@ -145,7 +145,7 @@ function Ajustes({ leitura }: { leitura: Leitura }) {
         <Field
           label={t("Dias para pagar o que a IA cobrou")}
           error={valido ? undefined : t("Use de 0 a 30 dias.")}
-          description={t("0 é no mesmo dia. Passou do prazo, a cobrança encerra sozinha.")}
+          description={t("0 é no mesmo dia. Passou do prazo, a cobrança encerra sozinha. A do Pix com a chave da empresa fica aberta até alguém marcar.")}
         >
           <Input id="prazo-da-ia" type="number" min={0} max={30} className="max-w-28" value={prazo} onChange={(e) => setPrazo(e.target.value)} />
         </Field>

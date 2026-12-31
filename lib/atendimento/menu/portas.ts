@@ -20,6 +20,10 @@
  *     membro ativo da organização e já silencia o bot (`bot_silenced_until =
  *     'infinity'`), então não há nada a repetir aqui.
  *
+ *   • agente → o gate de elegibilidade da IA e `transferirAgenteDaConversa`
+ *     (`lib/agent-engine/agent/transferir-agente.ts`), a passagem explícita que o
+ *     classificador do roteador não desfaz. O turno nasce do despacho de sempre.
+ *
  * ─── O que acontece quando a régua RECUSA ───────────────────────────────────
  *
  * Cada porta devolve `{ ok, motivo }` — nunca lança. Quem chama decide o que
@@ -29,6 +33,8 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { ttlDaAutorizacaoMs } from "@/lib/ai/elegibilidade/gate";
+import { decidirElegibilidadeDaConversaViaSupabase } from "@/lib/ai/elegibilidade/consulta-supabase";
 import { triggerHandoff } from "@/lib/ai/handoff/orchestrator";
 import { definirSetorDaConversa } from "@/lib/atendimento/setor-da-conversa";
 import { patchDaConversa } from "@/lib/conversations/patch-da-conversa";
@@ -233,6 +239,45 @@ export function portasDoMenu(admin: SupabaseClient, entrada: MensagemDoMenu): Po
         requestId: chave,
       });
       return resultado.ok ? { ok: true } : { ok: false, motivo: resultado.motivo };
+    },
+
+    async passaParaAgente({ agentId, silencioHerdado }) {
+      // O gate ANTES da passagem: sem ele, a conversa que a IA não pode atender
+      // (número em teste, contato sem autorização) seria dada como entregue, o
+      // turno a barraria calado e o cliente ficaria sem resposta nenhuma.
+      const elegibilidade = await decidirElegibilidadeDaConversaViaSupabase(admin, {
+        organizationId: entrada.organizationId,
+        conversationId: entrada.conversationId,
+        agora: new Date(),
+        ttlMs: ttlDaAutorizacaoMs(process.env),
+        ...(silencioHerdado !== undefined ? { silencioIgnorado: silencioHerdado } : {}),
+      });
+      if (elegibilidade === null) return { ok: false, motivo: "conversa_nao_encontrada" };
+      if (!elegibilidade.permite) {
+        return { ok: false, motivo: `nao_elegivel:${elegibilidade.motivo}` };
+      }
+
+      // Importados aqui: o motor do agente é pesado, e a ingestão de quem não tem
+      // opção de agente no menu não precisa carregá-lo.
+      const [{ getRequestPool }, { transferirAgenteDaConversa, TransferenciaDeAgenteRecusada }] =
+        await Promise.all([
+          import("@/lib/agent-engine/db/request-pool"),
+          import("@/lib/agent-engine/agent/transferir-agente"),
+        ]);
+      try {
+        await transferirAgenteDaConversa(getRequestPool(), {
+          organizationId: entrada.organizationId,
+          conversationId: entrada.conversationId,
+          agenteDestinoId: agentId,
+          motivo: "regra_de_automacao",
+          solicitadoPor: null,
+          revalidarMesmoAgente: true,
+        });
+        return { ok: true };
+      } catch (erro) {
+        if (erro instanceof TransferenciaDeAgenteRecusada) return { ok: false, motivo: erro.codigo };
+        throw erro;
+      }
     },
 
     async passaParaPessoa({ userId, chave }) {

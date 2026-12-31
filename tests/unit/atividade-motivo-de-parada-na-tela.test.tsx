@@ -137,6 +137,20 @@ describe("aba Atividade: o motivo de parada chega em português, com o detalhe t
     expect(tela).not.toMatch(CODIGO_CRU);
   });
 
+  it.each([
+    ["call_webhook", true],
+    ["add_tag", false],
+  ])("'a IA decide' que escolheu %s e falhou: botão Reenviar = %s", (acao_alvo, temBotao) => {
+    const tela = telaDaAba(
+      corrida([
+        { type: "ai_decide", status: "failed", error: "segredo_ilegivel", detail: { escolha: "avisar", acao_alvo } },
+      ]),
+    );
+
+    expect(tela).toContain("O segredo de assinatura deste webhook não pôde ser aberto");
+    expect([...document.querySelectorAll("button")].some((b) => b.textContent?.includes("Reenviar"))).toBe(temBotao);
+  });
+
   it("a ação que deu certo não ganha linha técnica", () => {
     const tela = telaDaAba(
       corrida([{ type: "add_tag", status: "success", detail: { added: [] } }], "success"),
