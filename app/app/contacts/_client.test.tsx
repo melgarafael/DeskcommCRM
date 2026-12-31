@@ -14,12 +14,13 @@ import type { ContactListFilters } from "@/hooks/contacts/useContactList";
 import type { Contact } from "@/lib/types/contacts";
 
 let podeEditar = true;
+let papelAtivo = "viewer";
 let clientePelaAgenda = false;
 let duasPaginas = false;
 let ultimoResponsavel: string | undefined;
 
 vi.mock("@/hooks/auth/AuthProvider", () => ({
-  useActiveOrg: () => ({ orgId: "org-1", role: "viewer", cliente_pela_agenda: clientePelaAgenda }),
+  useActiveOrg: () => ({ orgId: "org-1", role: papelAtivo, cliente_pela_agenda: clientePelaAgenda }),
   usePermission: () => podeEditar,
   useUser: () => ({ id: "eu-1" }),
 }));
@@ -116,6 +117,7 @@ const caixas = () => screen.queryAllByRole("checkbox", { name: /^Selecionar/ });
 
 beforeEach(() => {
   podeEditar = true;
+  papelAtivo = "viewer";
   clientePelaAgenda = false;
   duasPaginas = false;
 });
@@ -219,4 +221,21 @@ it("filtra por responsável: eu, um colega, sem responsável e de volta a todos"
   await abrir();
   // Eu entro só como "Meus", não repetido pelo nome.
   expect(screen.queryByRole("menuitemradio", { name: /Eu Mesmo/ })).toBeNull();
+});
+
+it("esconde botões de escrita do cabeçalho para viewer e mostra para agent (#7532)", () => {
+  papelAtivo = "viewer";
+  renderLista();
+  expect(screen.getByRole("button", { name: "Duplicados" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Importar CSV" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Sincronizar agenda" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Importar etiquetas do WhatsApp" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Novo contato" })).toBeNull();
+
+  papelAtivo = "agent";
+  renderLista();
+  expect(screen.getByRole("button", { name: "Importar CSV" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Sincronizar agenda" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Importar etiquetas do WhatsApp" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Novo contato" })).toBeInTheDocument();
 });

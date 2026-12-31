@@ -223,6 +223,7 @@ export function ContactsListClient() {
   // O MESMO gate da rota (`requireRole("manager")`): um botão que só devolve
   // 403 é armadilha — quem tem papel de leitura nem vê a porta.
   const podeExportar = roleAtLeast(orgAtiva?.role, "manager");
+  const podeGravar = roleAtLeast(orgAtiva?.role, "agent");
 
   /**
    * Exportar é exportar o QUE A TELA ESTÁ MOSTRANDO: os mesmos filtros da lista
@@ -321,29 +322,33 @@ export function ContactsListClient() {
             <UsersThree size={16} weight="bold" aria-hidden />
             <span>{t("Duplicados")}</span>
           </Button>
-          <Button variant="outline" onClick={() => setImportOpen(true)}>
-            <UploadSimple size={16} weight="bold" aria-hidden />
-            <span>{t("Importar CSV")}</span>
-          </Button>
-          {/*
-            O lado de cá do mesmo gesto (#2736): a base que a equipe já tem
-            mora na agenda do celular pareado, e ela não passa por CSV nenhum.
-            Colado ao "Importar CSV" de propósito — os dois são "trazer base de
-            fora", e separá-los em cantos diferentes da tela faria cada um
-            parecer um recurso que o outro não é.
-          */}
-          <Button variant="outline" onClick={() => setSyncOpen(true)}>
-            <ArrowsClockwise size={16} weight="bold" aria-hidden />
-            <span>{t("Sincronizar agenda")}</span>
-          </Button>
-          {/* #5296 (saída 3): a etiqueta que a pessoa já organizou no
-              aplicativo WhatsApp Business entra pelo mesmo lugar que as outras
-              portas de "trazer base de fora". O diálogo só aparece com canal
-              que declara a capability — a tela não pergunta provider. */}
-          <Button variant="outline" onClick={() => setImportEtiquetasOpen(true)}>
-            <Tag size={16} weight="bold" aria-hidden />
-            <span>{t("Importar etiquetas do WhatsApp")}</span>
-          </Button>
+          {podeGravar && (
+            <>
+              <Button variant="outline" onClick={() => setImportOpen(true)}>
+                <UploadSimple size={16} weight="bold" aria-hidden />
+                <span>{t("Importar CSV")}</span>
+              </Button>
+              {/*
+                O lado de cá do mesmo gesto (#2736): a base que a equipe já tem
+                mora na agenda do celular pareado, e ela não passa por CSV nenhum.
+                Colado ao "Importar CSV" de propósito — os dois são "trazer base de
+                fora", e separá-los em cantos diferentes da tela faria cada um
+                parecer um recurso que o outro não é.
+              */}
+              <Button variant="outline" onClick={() => setSyncOpen(true)}>
+                <ArrowsClockwise size={16} weight="bold" aria-hidden />
+                <span>{t("Sincronizar agenda")}</span>
+              </Button>
+              {/* #5296 (saída 3): a etiqueta que a pessoa já organizou no
+                  aplicativo WhatsApp Business entra pelo mesmo lugar que as outras
+                  portas de "trazer base de fora". O diálogo só aparece com canal
+                  que declara a capability — a tela não pergunta provider. */}
+              <Button variant="outline" onClick={() => setImportEtiquetasOpen(true)}>
+                <Tag size={16} weight="bold" aria-hidden />
+                <span>{t("Importar etiquetas do WhatsApp")}</span>
+              </Button>
+            </>
+          )}
           {/*
             A porta de VOLTA do mesmo dado: importar sem exportar deixava o CRM
             como saída única (SSH + psql), e o celular nem importa CSV — importa
@@ -369,10 +374,12 @@ export function ContactsListClient() {
               </DropdownMenuContent>
             </DropdownMenu>
           )}
-          <Button onClick={() => setCreateOpen(true)}>
-            <Plus size={16} weight="bold" aria-hidden />
-            <span>{t("Novo contato")}</span>
-          </Button>
+          {podeGravar && (
+            <Button onClick={() => setCreateOpen(true)}>
+              <Plus size={16} weight="bold" aria-hidden />
+              <span>{t("Novo contato")}</span>
+            </Button>
+          )}
         </div>
       </header>
 
