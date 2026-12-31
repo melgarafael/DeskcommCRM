@@ -100,6 +100,7 @@ function buildFieldChanges(a: AgentVersionRow, b: AgentVersionRow): FieldChange[
     ["reply_min_interval_ms", "reply_min_interval_ms"],
     ["voz_enabled", "voz_enabled"],
     ["voz_quando", "voz_quando"],
+    ["voz_max_por_conversa", "voz_max_por_conversa"],
   ];
   return fields
     .filter(([k]) => a[k] !== b[k])
