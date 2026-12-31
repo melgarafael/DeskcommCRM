@@ -16766,5 +16766,19 @@
   "Identificador técnico:": "Technical identifier:",
   "O identificador técnico não muda ao renomear o funil.": "The technical identifier does not change when renaming the pipeline.",
   "{media} de 5 · 1 resposta": "{media} out of 5 · 1 response",
-  "{media} de 5 · {n} respostas": "{media} out of 5 · {n} responses"
+  "{media} de 5 · {n} respostas": "{media} out of 5 · {n} responses",
+  "O dia de cada hotel, no fuso de cada um.": "Each hotel's day, in its own time zone.",
+  "Não consegui carregar o painel agora. Recarregue a página.": "Couldn't load the dashboard right now. Reload the page.",
+  "Peça a um gerente para cadastrar o primeiro hotel.": "Ask a manager to add the first hotel.",
+  "Chegam hoje": "Arriving today",
+  "Hospedados agora": "Currently staying",
+  "Saem hoje": "Departing today",
+  "Próximos 7 dias": "Next 7 days",
+  "Sem telefone nem e-mail": "No phone or email",
+  "Estas reservas não recebem as mensagens automáticas. Peça o contato ao hotel.": "These reservations do not receive automated messages. Ask the hotel for contact details.",
+  "Satisfação (30 dias)": "Satisfaction (30 days)",
+  "sem respostas": "no responses",
+  "Nenhuma reserva.": "No reservations.",
+  "Abrir contato": "Open contact",
+  "Reserva {codigo}": "Reservation {codigo}"
 }
