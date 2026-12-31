@@ -5128,6 +5128,7 @@ export const DICIONARIO: Traducoes = {
   "Hora fim (0-23)": { es: "Hora de fin (0-23)" },
   "Valor esperado": { es: "Valor esperado" },
   "Carregando agent…": { es: "Cargando agente…" },
+  "Guardrails": { es: "Guardrails" },
   "Guardrails inválidos.": { es: "Guardrails inválidos." },
   "Guardrails inválidos": { es: "Guardrails inválidos" },
   "Nada para salvar.": { es: "Nada que guardar." },
@@ -14665,7 +14666,10 @@ export const DICIONARIO: Traducoes = {
   "Tags": { es: "Etiquetas" },
 
   // ─── Agenda interativa (PR #382, entrou pela main durante este PR) ───
+  "Cole exatamente isto em “URIs de redirecionamento autorizados”, na tela de credenciais do Google Cloud.": { es: "Pega exactamente esto en “URIs de redirección autorizados”, en la pantalla de credenciales de Google Cloud." },
+  "ID do cliente": { es: "ID de cliente" },
   "Horários livres de": { es: "Horarios libres de" },
+  "{hora}h": { es: "{hora}h" },
   "Você ainda não publicou seus horários de atendimento.": { es: "Todavía no has publicado tus horarios de atención." },
   "Sem eles ninguém consegue marcar clicando na grade — nem você, nem o agente.": { es: "Sin ellos, nadie puede programar citas haciendo clic en la cuadrícula, ni tú ni el agente." },
   // #896: a jornada de atendimento que ainda não foi publicada — DOIS textos, um

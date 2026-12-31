@@ -76,13 +76,12 @@ export function FormularioDoGoogle({
           */}
           <Input id="redirect" readOnly value={enderecoDeRetorno} data-testid="google-redirect" />
           <p className="text-xs text-muted-foreground">
-            Cole exatamente isto em &ldquo;URIs de redirecionamento autorizados&rdquo;, na tela
-            de credenciais do Google Cloud.
+            {t("Cole exatamente isto em “URIs de redirecionamento autorizados”, na tela de credenciais do Google Cloud.")}
           </p>
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="client-id">ID do cliente</Label>
+          <Label htmlFor="client-id">{t("ID do cliente")}</Label>
           <Input
             id="client-id"
             data-testid="google-client-id"
