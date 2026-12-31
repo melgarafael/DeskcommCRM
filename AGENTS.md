@@ -41,8 +41,8 @@ Playwright 1 · Sentry 11 · WAHA 2026.11.1 (engine NOWEB) · Upstash Redis · V
   autentica a sessão antes da rota).
 - **DB** — Supabase Postgres. RLS em toda tabela tenant-aware via helper
   (`fn_user_org_ids()`/`fn_user_role_in_org()`), a mesma função SECURITY DEFINER que o RBAC de
-  aplicação usa. Schema versionado em `supabase/migrations/`; o que o self-host aplica é
-  `supabase/baseline.sql`.
+  aplicação usa (exceção: tabela só do servidor, ver Multi-tenancy). Schema versionado em
+  `supabase/migrations/`; o que o self-host aplica é `supabase/baseline.sql`.
 - **Auth** — Supabase Auth + `@supabase/ssr`, cookie `SameSite=Strict`. Sempre `getUser()` no
   server; **nunca** `getSession()`. MFA TOTP é opcional e ligado por quem administra
   (duas políticas que somam: plataforma e organização), regra pura em
@@ -247,6 +247,12 @@ ou e-mail; o `beforeSend` do Sentry higieniza, mas não é a única camada.
 **Multi-tenancy** — `organization_id uuid not null references organizations(id) on delete cascade`
 em toda tabela tenant-aware. `lib/supabase/admin.ts` **bypassa RLS**: toda query com service role
 filtra `organization_id` manualmente. Sem gate automático para isso — a responsabilidade é sua.
+Exceção à RLS por `fn_user_org_ids()`: **tabela só do servidor** (hoje o módulo `trabalhadores`,
+migrations 9842/9853), que nenhuma tela lê pela sessão — RLS ligada, `revoke all` de
+`public, anon, authenticated`, GRANT só a `service_role` e policy
+`restrictive ... to authenticated using (false)`. Continuam obrigatórios o filtro manual de
+`organization_id`, o `revoke` das duas origens em função nova e o teste de isolamento com 2
+organizações. Critério e consulta que lista essas tabelas: `CLAUDE.md` › Multi-tenancy.
 
 **Migrations** — mudança de schema sai **sempre** como tripla: migration versionada em
 `supabase/migrations/` com uma linha `-- manifest: <o quê e por quê>` no cabeçalho, e apêndice
@@ -335,7 +341,10 @@ server; segredo em query string; `throw` cru na borda da API.
 - **Deploy em VPS com proxy próprio** — todo `up -d` leva os **dois** arquivos de compose:
   `docker compose -f docker-compose.prod.yml -f docker-compose.traefik.yml --env-file .env up -d app`.
   Esquecer o segundo `-f` recria o contêiner sem labels: o domínio inteiro responde `404` com o
-  contêiner `healthy` (o healthcheck é um probe TCP interno). Runbook:
+  contêiner `healthy` (o healthcheck é um probe TCP interno). Com os trabalhadores de IA ligados
+  (`TRABALHADORES_PROGRAMAS` no `.env`) são **três**: entra `-f docker-compose.trabalhadores.yml`
+  depois dos outros. A lista exata da instalação sai de
+  `cd /var/www/crm && bash -c 'source hostgator-setup-kit/_common.sh; enter_project; dc_files'`. Runbook:
   [`docs/runbooks/deploy.md`](docs/runbooks/deploy.md).
 - **VPS atrás de NAT** — `REVERSE_PROXY=cloudflared` entra o
   `docker-compose.cloudflared.yml`: desliga o Caddy e sobe o `cloudflared` (túnel
