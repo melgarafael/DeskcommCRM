@@ -101,6 +101,10 @@ const ESCRITORES: Record<string, { agenda: "agora" | "futuro" | "nenhum"; nota: 
       "ele é conduzido pelo turno do agente e não tem relógio (o CHECK `relogio_coerente` o põe " +
       "no grupo sem relógio). Omitir a coluna daria o default now() — nulo é não agendar.",
   },
+  "simular-no-tempo.ts": {
+    agenda: "nenhum",
+    nota: "Uma inscrição só na memória, para mostrar quando cada passo aconteceria: o motor escreve nela, e nada vai ao banco.",
+  },
   "encerrar-pela-recusa.ts": {
     agenda: "nenhum",
     nota:

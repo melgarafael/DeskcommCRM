@@ -1517,6 +1517,36 @@ export function hotelariaAtivaNaEmpresa(settings: unknown): boolean {
 }
 
 /**
+ * O MÓDULO TRABALHADORES POR EMPRESA — `settings.trabalhadores`. Só o `true` EXPLÍCITO liga, como na
+ * hotelaria. Quem grava é `gravarConfiguracao` (`lib/trabalhadores/modulo-configuracao.ts`).
+ */
+export const TRABALHADORES_CHAVE = "trabalhadores";
+
+// Os números de `LIMITES` (`lib/trabalhadores/contratos.ts`), que o núcleo não importa: um teste compara.
+export const trabalhadoresSchema = z.object({
+  ativa: z.boolean().catch(false),
+  /** Tetos da empresa, somando todos os trabalhadores. */
+  execucoes_por_dia: z.number().int().min(1).max(24).catch(24),
+  custo_por_mes_centavos: z.number().int().min(100).max(100_000).catch(1000),
+  espera_longa_minutos: z.number().int().min(5).max(1440).catch(60),
+  /** Id do canal → minutos. Canal fora daqui usa `espera_longa_minutos`. */
+  espera_longa_por_canal: z.record(z.string(), z.number().int().min(5).max(1440)).catch({}),
+  espera_so_no_horario: z.boolean().catch(false),
+});
+
+export type TrabalhadoresDaOrganizacao = z.infer<typeof trabalhadoresSchema>;
+
+/** O bloco lido de `organizations.settings`. Nunca lança. */
+export function trabalhadoresDeclarados(settings: unknown): TrabalhadoresDaOrganizacao {
+  const raiz = z.record(z.string(), z.unknown()).catch({}).parse(settings);
+  return trabalhadoresSchema.parse(z.record(z.string(), z.unknown()).catch({}).parse(raiz[TRABALHADORES_CHAVE]));
+}
+
+export function trabalhadoresAtivosNaEmpresa(settings: unknown): boolean {
+  return trabalhadoresDeclarados(settings).ativa;
+}
+
+/**
  * A RECORRÊNCIA DO NEGÓCIO GANHO (#3602, doc 312 = A) —
  * `settings.financeiro.recorrencia_no_ganho`.
  *

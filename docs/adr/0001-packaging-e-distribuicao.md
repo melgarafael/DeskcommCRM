@@ -122,6 +122,14 @@ GHCR. Instalação pinada grava `missing`; canal móvel continua `always`.
 | **Migrar de namespace** | ver D1 | ver D1 |
 | **Trocar `latest` de significado** | ver D4 | nunca sem uma major e um caminho de migração |
 
+### D7 — Uma imagem opcional, com régua própria
+
+`deskcomm-trabalhadores` só roda onde alguém ligou os trabalhadores de IA. Ela não entra na matriz
+nem na promoção de `stable` das outras: a falha dela não pode segurar a versão de quem não a usa. Em
+PR, o `imagens-ok` a exige como as demais. Sai só em `linux/amd64`, e o kit recusa outra arquitetura
+antes de baixar. Recusado: pôr os programas de IA de terceiros dentro dela (são baixados da origem
+oficial, com versão e soma presas) e mandar construí-la no servidor quando o download falha.
+
 ## Consequências
 
 **Ganhamos:** o parque para de rodar código congelado no worker; a versão de cada instalação

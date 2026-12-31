@@ -313,6 +313,7 @@ dc() {
   # Rede do Supabase self-hosted no MESMO host: sem este overlay o compose recria
   # app/worker/scheduler só nas redes do CRM e `supabase-db` deixa de resolver.
   if rede_do_supabase_ok && [ -f docker-compose.supabase-rede.yml ]; then ca+=(-f docker-compose.supabase-rede.yml); fi
+  if trabalhadores_ligados; then ca+=(-f "$COMPOSE_TRABALHADORES"); fi
   if [ "${SINGLE_SERVER:-0}" = "1" ]; then
     # #2099: o single-server também respeita o proxy da hospedagem. Os dois
     # ramos eram `if SINGLE_SERVER` → return ANTES do seletor, então o
@@ -349,6 +350,7 @@ dc_files() {
   if rede_do_supabase_ok && [ -f docker-compose.supabase-rede.yml ]; then
     sufixo="${sufixo} -f docker-compose.supabase-rede.yml"
   fi
+  if trabalhadores_ligados; then sufixo="${sufixo} -f $COMPOSE_TRABALHADORES"; fi
   if [ "${SINGLE_SERVER:-0}" = "1" ]; then
     # #2099: mesma junção de dc() — a lista de -f tem de bater com o que dc()
     # realmente roda, ou a mensagem ensinaria o dono a omitir o overlay do
@@ -366,6 +368,125 @@ dc_files() {
   cloudflared) printf -- '-f %s -f %s%s' "$COMPOSE" "$COMPOSE_CLOUDFLARED" "$sufixo" ;;
   *)       printf -- '-f %s%s' "$COMPOSE" "$sufixo" ;;
   esac
+}
+
+# ── Trabalhadores de IA (peça opcional) ───────────────────────────────────────
+#
+# Ligada por UMA chave no .env, TRABALHADORES_PROGRAMAS (claude,codex), que só o
+# trabalhadores.sh escreve. Vazia ou ausente, o overlay nem entra na lista de -f,
+# e o Docker não sabe que a peça existe. Os serviços têm `profiles`, então o
+# `up -d` do CRM nunca os sobe nem espera por eles: quem os sobe são as funções
+# daqui, e nenhuma falha delas pode derrubar ou desfazer uma atualização.
+COMPOSE_TRABALHADORES="docker-compose.trabalhadores.yml"
+
+programas_dos_trabalhadores() {  # nome fora da lista vale como desligado
+  local p lista="${TRABALHADORES_PROGRAMAS:-}"
+  for p in claude codex; do
+    case ",${lista// /}," in *",$p,"*) printf '%s ' "$p" ;; esac
+  done
+}
+
+trabalhadores_ligados() {
+  [ -n "$(programas_dos_trabalhadores)" ] && [ -f "$COMPOSE_TRABALHADORES" ]
+}
+
+dc_trabalhadores() {  # dc_trabalhadores <prazo em segundos> <argumentos do compose...>
+  local prazo="$1"; shift
+  # shellcheck disable=SC2046
+  com_prazo "$prazo" docker compose $(dc_files) --profile trabalhadores-claude --profile trabalhadores-codex \
+    --profile trabalhadores-baixar "$@"
+}
+
+servicos_dos_trabalhadores() {  # sem argumento, os dos programas ligados
+  local p
+  [ $# -gt 0 ] || set -- $(programas_dos_trabalhadores)
+  for p in "$@"; do printf 'porteiro-%s trabalhador-%s porteiro-%s-chave trabalhador-%s-chave ' "$p" "$p" "$p" "$p"; done
+}
+
+parar_trabalhadores() {
+  trabalhadores_ligados || return 0
+  # shellcheck disable=SC2046
+  dc_trabalhadores 90 stop $(servicos_dos_trabalhadores) >/dev/null 2>&1
+}
+
+remover_trabalhadores() {  # a conta conectada fica no volume
+  trabalhadores_ligados || return 0
+  # Os dois, e não só os ligados: um que foi desligado antes não pode sobrar.
+  # shellcheck disable=SC2046
+  dc_trabalhadores 90 rm -sf $(servicos_dos_trabalhadores claude codex) >/dev/null 2>&1
+}
+
+subir_trabalhadores() {  # só com o que já está no disco: não baixa nem constrói
+  if ! trabalhadores_ligados || acesso_pendente; then return 0; fi
+  # shellcheck disable=SC2046
+  dc_trabalhadores 180 up -d --pull never --no-build $(servicos_dos_trabalhadores) >/dev/null 2>&1
+}
+
+# O que a pessoa faz quando a imagem deles não desce. Também serve ao Contribuidor, que usa a mesma.
+QUANDO_TENTAR="Tente de novo daqui a pouco."
+orientar_download_da_imagem() {  # orientar_download_da_imagem <imagem:versão>
+  local ref="$1" versao="${1##*:}" estado
+  case "$ref" in "$IMG_TRABALHADORES":*) ;; *) return 0 ;; esac
+  QUANDO_TENTAR="Veja acima o que fazer."
+  estado="$(ghcr_status "${IMG_TRABALHADORES##*/}" "$versao")"
+  # Pacote privado não ganha nem o passe de leitura, e a sonda acima devolve 000, igual a sem rede.
+  [ "$estado" != 000 ] || estado="$(curl -s -o /dev/null --max-time 6 -w '%{http_code}' \
+    "https://${IMG_NS%%/*}/token?scope=repository:${IMG_TRABALHADORES#*/}:pull&service=${IMG_NS%%/*}" 2>/dev/null)" || estado=000
+  case "$estado" in
+    401|403)
+      c_ylw "  O registro recusou o download: a imagem dos trabalhadores de IA ainda não foi aberta ao público."
+      c_ylw "  O defeito não é deste servidor, e só quem publica o CRM resolve. Avise em:"
+      c_ylw "    https://github.com/${IMG_NS#*/}/DeskcommCRM/issues" ;;
+    404)
+      c_ylw "  A versão $versao ainda não tem a imagem dos trabalhadores de IA. Ela sai alguns minutos depois de cada versão."
+      c_ylw "  Espere meia hora e rode de novo. Se continuar, atualize o CRM: bash hostgator-setup-kit/update.sh" ;;
+    200)
+      c_ylw "  A imagem está publicada, e o download parou no meio. Rode de novo em alguns minutos." ;;
+    *)
+      c_ylw "  Este servidor não conseguiu falar com ${IMG_NS%%/*}, de onde vem a imagem dos trabalhadores de IA."
+      c_ylw "  Confira a internet e o firewall do servidor e rode de novo." ;;
+  esac
+}
+
+baixar_trabalhadores() {  # a imagem nossa e os programas de terceiros, da origem oficial
+  local p ids=""
+  trabalhadores_ligados || return 0
+  for p in $(programas_dos_trabalhadores); do
+    case "$p" in claude) ids="$ids claude_code" ;; *) ids="$ids $p" ;; esac
+  done
+  if [ "${TRABALHADORES_PULL_POLICY:-always}" != "never" ]; then
+    # Versão com número não muda: a que já está no disco serve, e o registro nem é consultado.
+    dc_trabalhadores 900 pull -q --policy "$([ "${TRABALHADORES_PULL_POLICY:-always}" = missing ] && echo missing || echo always)" \
+      trabalhadores-baixar || { orientar_download_da_imagem "${TRABALHADORES_IMAGE:-${IMG_TRABALHADORES}:stable}"; return 1; }
+  fi
+  # shellcheck disable=SC2086
+  dc_trabalhadores 3600 run --rm -T trabalhadores-baixar $ids
+}
+
+# Chamada no fim da atualização, com o CRM já provado de pé. Devolve 1 para quem
+# chama AVISAR, nunca para desfazer.
+atualizar_trabalhadores() {
+  TRABALHADORES_CONFERIDOS=1
+  trabalhadores_ligados || return 0
+  baixar_trabalhadores && subir_trabalhadores
+}
+
+avisar_trabalhadores_parados() {
+  c_ylw "⚠ Os trabalhadores de IA ficaram parados. O CRM funciona sem eles. Com o CRM no ar, ligue de novo:"
+  c_ylw "    bash hostgator-setup-kit/trabalhadores.sh ligar"
+}
+
+# A volta deles no gatilho de saída. Quem vem de uma versão que não os conhece é atualizado
+# pelo update.sh DELA, que só relê este arquivo e nunca chama `atualizar_trabalhadores`: a
+# imagem da versão nova ainda não desceu, e é aqui que ela desce.
+devolver_trabalhadores() {  # devolver_trabalhadores <código de saída da execução>
+  if [ -n "${TRABALHADORES_CONFERIDOS:-}" ]; then
+    subir_trabalhadores || true  # o update.sh já tentou, e já avisou se não deu
+  elif [ "$1" = 0 ] && [ "${UPDATE_STATUS:-}" = "concluído" ]; then
+    atualizar_trabalhadores || avisar_trabalhadores_parados
+  else
+    subir_trabalhadores || avisar_trabalhadores_parados
+  fi
 }
 
 # ── A CA do Supabase, declarada UMA vez (#829) ────────────────────────────────
@@ -1441,6 +1562,7 @@ restaurar_servicos() {
   # agent.sh também sourceiam este arquivo e não têm o que derrubar.
   declare -F manutencao_desce >/dev/null 2>&1 && manutencao_desce
   dc up -d app worker scheduler >/dev/null 2>&1 || true
+  devolver_trabalhadores "$rc_da_execucao"
   # Por ÚLTIMO: assim o diagnóstico mostra o estado DEPOIS da volta, que é o
   # que interessa a quem for ler o arquivo depois (#1955, critério 5).
   diagnostico_de_atualizacao "$rc_da_execucao"
@@ -1862,7 +1984,7 @@ preflight_atualizacao() {  # preflight_atualizacao <versão alvo>
       printf '%s' "a versão $versao está INCOMPLETA no registro: uma ou mais das quatro imagens (app, worker, scheduler, voz) ainda não existe — o run de publicação não terminou."
       return 1 ;;
     *)
-      printf '%s' "não consegui falar com o registro de imagens (DNS/rede) para a versão $versao."
+      printf '%s' "o registro de imagens não respondeu para a versão $versao (DNS/rede, ou a tag ainda sem nenhuma imagem publicada — de fora os dois se parecem, e o kit não adivinha pelo texto do erro). Tente novamente em alguns minutos."
       return 1 ;;
   esac
 }
@@ -2192,7 +2314,7 @@ recriar_o_proxy() {
 
 # ── O rollback dos pins de versão (#1955, critério 4) ───────────────────────
 #
-# `gravar_imagens` troca os OITO pins de versão do `.env` com o CRM já parado
+# `gravar_imagens` troca os DEZ pins de versão do `.env` com o CRM já parado
 # (as imagens desceram antes, sem tocar o `.env` — #5580), e o `update.sh`
 # exporta as quatro imagens por cima. Daí em
 # diante, TODO `docker compose up -d` usa o endereço da versão NOVA — inclusive
@@ -2204,7 +2326,7 @@ recriar_o_proxy() {
 # arquivo E reexporta as variáveis, porque o compose prefere o ambiente ao
 # `.env` — restaurar só o arquivo seria rollback no papel, com o ambiente ainda
 # apontando para a versão que falhou.
-CHAVES_DE_VERSAO="APP_IMAGE APP_PULL_POLICY WORKER_IMAGE WORKER_PULL_POLICY SCHEDULER_IMAGE SCHEDULER_PULL_POLICY VOICE_AGENT_IMAGE VOICE_AGENT_PULL_POLICY"
+CHAVES_DE_VERSAO="APP_IMAGE APP_PULL_POLICY WORKER_IMAGE WORKER_PULL_POLICY SCHEDULER_IMAGE SCHEDULER_PULL_POLICY VOICE_AGENT_IMAGE VOICE_AGENT_PULL_POLICY TRABALHADORES_IMAGE TRABALHADORES_PULL_POLICY"
 SNAPSHOT_DE_VERSAO=".deskcomm-env-antes-do-update"
 
 armar_rollback_de_versao() {  # armar_rollback_de_versao <envfile>
@@ -3374,6 +3496,10 @@ IMG_SCHEDULER="${IMG_NS}/deskcomm-scheduler"
 # Telefonia por SIP (#677): só roda com `telefonia` em COMPOSE_PROFILES, mas é
 # imagem NOSSA e segue a mesma versão das outras três (gravar_imagens).
 IMG_VOICE_AGENT="${IMG_NS}/deskcomm-voice-agent"
+# Trabalhadores de IA: OPCIONAL. Segue a versão das outras, mas fica fora de
+# `trio_publicado` e do pré-voo — a falta dela não pode segurar a atualização de
+# quem não a usa.
+IMG_TRABALHADORES="${IMG_NS}/deskcomm-trabalhadores"
 
 # A última versão publicada (ex.: "1.2.1"), ou vazio se não deu para saber.
 #
@@ -3625,7 +3751,7 @@ completar_pin_ausente() {  # completar_pin_ausente [envfile]
 reexportar_pull_policies() {  # reexportar_pull_policies <envfile>
   local envfile="$1" chave valor
   [ -f "$envfile" ] || return 0
-  for chave in APP_PULL_POLICY WORKER_PULL_POLICY SCHEDULER_PULL_POLICY VOICE_AGENT_PULL_POLICY; do
+  for chave in APP_PULL_POLICY WORKER_PULL_POLICY SCHEDULER_PULL_POLICY VOICE_AGENT_PULL_POLICY TRABALHADORES_PULL_POLICY; do
     valor="$(sed -n "s/^${chave}=//p" "$envfile" 2>/dev/null | tail -1 | tr -d "\"'")"
     [ -n "$valor" ] || continue
     printf -v "$chave" '%s' "$valor"
@@ -3663,6 +3789,11 @@ gravar_imagens() {
   # não no `stable` móvel do default do compose.
   set_env_var "$envfile" VOICE_AGENT_IMAGE       "${IMG_VOICE_AGENT}:${versao}"
   set_env_var "$envfile" VOICE_AGENT_PULL_POLICY "$politica"
+  # Exportada aqui porque o ambiente vence o `.env`, e o update.sh só exporta as quatro de cima.
+  TRABALHADORES_IMAGE="${IMG_TRABALHADORES}:${versao}"
+  export TRABALHADORES_IMAGE
+  set_env_var "$envfile" TRABALHADORES_IMAGE       "$TRABALHADORES_IMAGE"
+  set_env_var "$envfile" TRABALHADORES_PULL_POLICY "$politica"
   # Os `*_PULL_POLICY` também, e AQUI dentro pela mesma razão do WAHA (abaixo):
   # o `.env` acabou de mudar, mas o ambiente do processo ainda tem o valor do
   # `load_env` — e é o ambiente que o Compose lê. Sem esta releitura, um
@@ -4708,7 +4839,7 @@ tamanho_do_ultimo_backup_kb() {  # tamanho_do_ultimo_backup_kb <dir> → KB
 
 tamanho_das_imagens_em_uso_kb() {  # soma o tamanho das imagens desta instalação
   local img bytes soma=0
-  for img in "${APP_IMAGE:-}" "${WORKER_IMAGE:-}" "${SCHEDULER_IMAGE:-}" "${VOICE_AGENT_IMAGE:-}"; do
+  for img in "${APP_IMAGE:-}" "${WORKER_IMAGE:-}" "${SCHEDULER_IMAGE:-}" "${VOICE_AGENT_IMAGE:-}" "${TRABALHADORES_IMAGE:-}"; do
     [ -n "$img" ] || continue
     bytes="$(docker image inspect --format '{{.Size}}' "$img" 2>/dev/null | head -n 1)"
     case "$bytes" in ''|*[!0-9]*) continue ;; esac
@@ -4845,7 +4976,7 @@ podar_versoes_antigas_das_nossas_imagens() {
   # recusar é o certo — não se usa --force aqui de jeito nenhum). A lista evita
   # a tentativa e o aviso inútil no meio da saída da atualização.
   usadas="$(docker ps -a --format '{{.Image}}' 2>/dev/null || true)"
-  for refs in "${IMG_APP:-}" "${IMG_WORKER:-}" "${IMG_SCHEDULER:-}" "${IMG_VOICE_AGENT:-}"; do
+  for refs in "${IMG_APP:-}" "${IMG_WORKER:-}" "${IMG_SCHEDULER:-}" "${IMG_VOICE_AGENT:-}" "${IMG_TRABALHADORES:-}"; do
     [ -n "$refs" ] || continue
     docker image ls --format '{{.Repository}}:{{.Tag}}' "$refs" 2>/dev/null | while IFS= read -r img; do
       [ -n "$img" ] || continue

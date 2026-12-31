@@ -101,6 +101,62 @@ export async function verificarTetoMcp(
   if (!porEscrita.allowed) throw recusa("escrita");
 }
 
+/** Os dois programas desistem de uma ferramenta em 60 s: sobram 15 para ela rodar. */
+export const ESPERA_MAXIMA_MS = 45_000;
+export const ESPERANDO_POR_EXECUCAO = 10;
+const CONFERE_A_CADA_MS = 3_000;
+/** ponytail: conta neste processo, como a fila de modelo. Com réplicas, o máximo vale para cada uma. */
+const esperando = new Map<string, number>();
+
+/**
+ * Os mesmos tetos, para o token de uma execução de trabalhador: em vez de recusar, segura a chamada até a
+ * janela virar. Nada fica preso enquanto espera (nem conexão de banco), e a chamada ainda não foi contada na
+ * execução. `aindaVale` lança quando a execução foi cancelada ou o prazo dela acabou.
+ */
+export async function esperarTetoMcp(
+  auth: McpAuthResult,
+  categoria: McpToolCategory,
+  execucaoId: string,
+  aindaVale: () => Promise<unknown>,
+): Promise<void> {
+  const desiste = Date.now() + ESPERA_MAXIMA_MS;
+  let naEspera = false;
+  try {
+    for (;;) {
+      try {
+        return await verificarTetoMcp(auth, categoria);
+      } catch (err) {
+        if (!(err instanceof McpAuthError) || err.mcpCode !== MCP_RATE_LIMITED) throw err;
+      }
+      if (!naEspera) {
+        const outras = esperando.get(execucaoId) ?? 0;
+        if (outras >= ESPERANDO_POR_EXECUCAO) {
+          throw semVez("Há chamadas demais esperando ao mesmo tempo. Aguarde as respostas e faça menos por vez.");
+        }
+        esperando.set(execucaoId, outras + 1);
+        naEspera = true;
+      }
+      const janela = JANELA_SEGUNDOS * 1000;
+      const virada = (Math.floor(Date.now() / janela) + 1) * janela;
+      while (Date.now() < virada) {
+        const resta = desiste - Date.now();
+        if (resta <= 0) throw semVez("O limite de chamadas por minuto ainda está cheio. Repita esta mesma chamada: ela espera a vez.");
+        const pausa = Math.min(CONFERE_A_CADA_MS, virada - Date.now(), resta);
+        await new Promise((r) => setTimeout(r, pausa));
+        await aindaVale();
+      }
+    }
+  } finally {
+    if (naEspera) {
+      const restam = (esperando.get(execucaoId) ?? 1) - 1;
+      if (restam > 0) esperando.set(execucaoId, restam);
+      else esperando.delete(execucaoId);
+    }
+  }
+}
+
+const semVez = (frase: string) => new McpAuthError(MCP_RATE_LIMITED, 429, `limite_por_minuto: ${frase}`);
+
 /**
  * Cobra o teto PRÓPRIO de uma ferramenta (`McpToolDefinition.tetoPorMinuto`).
  *

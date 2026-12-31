@@ -1,0 +1,8 @@
+{
+  "disableClaudeAiConnectors": true,
+  "syncClaudeAiSkills": false,
+  "syncClaudeAiPlugins": false,
+  "permissions": {
+    "deny": ["Read(//login/**)", "Read(//proc/**)", "Read(//home/**)", "Read(//tmp/**)", "Read(//etc/**)"]
+  }
+}

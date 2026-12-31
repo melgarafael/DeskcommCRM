@@ -214,4 +214,10 @@ export const MODELOS_DA_OPERACAO: readonly ModeloDePorta[] = [
   },
   "/api/v1/honorarios/contratos",
   "/api/v1/honorarios/contratos/[id]/parcelas",
+  // TRABALHADORES DE IA (módulo opcional): criar tarefa, ver a tarefa e acompanhar os eventos. Quem
+  // autentica é a própria rota, por `resolveAuthDual`, com o escopo `trabalhadores:missoes` e papel de
+  // gerente. Comentar, agir, decidir e contas seguem só de sessão e não têm porta.
+  "/api/v1/trabalhadores/tarefas",
+  "/api/v1/trabalhadores/tarefas/[id]",
+  "/api/v1/trabalhadores/tarefas/[id]/eventos",
 ];
