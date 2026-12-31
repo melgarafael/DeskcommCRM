@@ -9763,6 +9763,17 @@ export const DICIONARIO: Traducoes = {
   "Roma": { es: "Roma" },
   "Kyiv (Ucrânia)": { es: "Kyiv (Ucrania)" },
   "Beirute (Líbano)": { es: "Beirut (Líbano)" },
+  "Pessoa jurídica": { es: "Persona jurídica" },
+  "Pessoa física": { es: "Persona física" },
+  "Empresário individual (ФОП)": { es: "Empresario individual (ФОП)" },
+  "Ucrânia": { es: "Ucrania" },
+  "Tipo de empresa": { es: "Tipo de empresa" },
+  "Cadastro de empresas clientes.": { es: "Registro de empresas clientes." },
+  "Buscar por nome ou ЄДРПОУ": { es: "Buscar por nombre o ЄДРПОУ" },
+  "Buscar empresa por nome ou ЄДРПОУ": { es: "Buscar empresa por nombre o ЄДРПОУ" },
+  "Número inválido: informe o ЄДРПОУ (8 dígitos) ou o РНОКПП (10 dígitos).": { es: "Número no válido: indique el ЄДРПОУ (8 dígitos) o el РНОКПП (10 dígitos)." },
+  "Código postal": { es: "Código postal" },
+  "A citação da lei ucraniana (nº 2297-VI, art. 8, parte 2, item 3) foi conferida com o texto oficial em zakon.rada.gov.ua, sem parecer de advogado. O sistema não traz todas as obrigações dessa lei, e a política de privacidade pública ainda não foi adaptada à Ucrânia. Confirme os textos enviados aos titulares com quem responde por proteção de dados.": { es: "La cita de la ley ucraniana (n.º 2297-VI, art. 8, parte 2, punto 3) se verificó con el texto oficial en zakon.rada.gov.ua, sin dictamen de abogado. El sistema no incluye todas las obligaciones de esa ley, y la política de privacidad pública aún no se ha adaptado a Ucrania. Confirma los textos enviados a los titulares con quien responde por la protección de datos." },
   Beirute: { es: "Beirut" },
   UTC: { es: "UTC" },
   // ─── Idiomas de definição de template (canal parceiro) ───
@@ -26691,6 +26702,9 @@ export const DICIONARIO: Traducoes = {
   "Limpar estes filtros": { es: "Limpiar estos filtros" },
   "Campanha duplicada.": { es: "Campaña duplicada." },
   "Abrir cópia": { es: "Abrir copia" },
+  "Ler a configuração da organização: agentes e roteadores de IA, funis, etiquetas, respostas rápidas, equipe atribuível, janelas de manutenção dos canais e modelos (exige papel de administrador)": {
+    es: "Leer la configuración de la organización: agentes y enrutadores de IA, embudos, etiquetas, respuestas rápidas, equipo asignable, ventanas de mantenimiento de los canales y plantillas (requiere rol de administrador)",
+  },
   "Texto de base anterior à v1.22.0 em uso": {
     es: "Texto base anterior a la v1.22.0 en uso",
   },
@@ -26703,6 +26717,7 @@ export const DICIONARIO: Traducoes = {
   "O texto de base gravado no banco é diferente do arquivo que vem nesta versão (pode ter sido personalizado ou ser de outra versão). Se quiser comparar antes de decidir, siga o guia docs/runbooks/trocar-texto-de-base-antigo.md.": {
     es: "El texto base guardado en la base de datos es diferente del archivo que viene en esta versión (puede haber sido personalizado o ser de otra versión). Si quieres compararlo antes de decidir, sigue la guía docs/runbooks/trocar-texto-de-base-antigo.md.",
   },
+  "Outros negócios deste contato": { es: "Otros negocios de este contacto" },
 };
 
 /**

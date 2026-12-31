@@ -13,6 +13,7 @@ import { useContatosRelacionados } from "@/hooks/leads/useContatosRelacionados";
 import type { Lead } from "@/lib/types/leads";
 import { ArrowLeft, ArrowsOutSimple } from "@/lib/ui/icons";
 import { ContatoDoNegocio } from "./ContatoDoNegocio";
+import { OutrosNegociosDoContato } from "./OutrosNegociosDoContato";
 import { AnotacoesDoCliente } from "@/components/inbox/AnotacoesDoCliente";
 import { podeEditarDiagnostico } from "@/lib/contacts/diagnostico-do-contato";
 import { NiveisDaOrigem } from "@/components/contacts/NiveisDaOrigem";
@@ -621,6 +622,12 @@ export function LeadDossier({
           {/* O que se lê e se preenche. */}
           <div className="flex min-w-0 flex-col gap-4">
             {contato}
+            <OutrosNegociosDoContato
+              contactId={lead.contact_id}
+              leadAtualId={lead.id}
+              ativo={emFoco}
+              moedaPadrao={activeOrg?.currency ?? MOEDA_PADRAO}
+            />
             {numeros}
             {dadosDoNegocio}
             {vendas}
@@ -681,6 +688,12 @@ export function LeadDossier({
         {classificacaoComercial}
         {conversa}
         {contato}
+        <OutrosNegociosDoContato
+          contactId={lead.contact_id}
+          leadAtualId={lead.id}
+          ativo={emFoco}
+          moedaPadrao={activeOrg?.currency ?? MOEDA_PADRAO}
+        />
         {numeros}
         {dadosDoNegocio}
         {vendas}
