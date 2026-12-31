@@ -279,7 +279,7 @@ export async function canalDaConversaSupabase(
  * Roteador ativo sem número (`channel_session_id` nulo) não empresta número
  * nenhum — não existe "canal vazio" para casar com conversa.
  */
-async function numerosDosRoteadores(
+export async function numerosDosRoteadores(
   admin: SupabaseClient,
   orgId: string,
   agentIds: readonly string[],

@@ -104,7 +104,7 @@ export type DesfechoDaDesativacao =
  * `comanda-do-ganho.ts`: dois caminhos do ganho não podem discordar sobre o
  * que é um valor.
  */
-function valorLancavel(bruto: unknown): number | null {
+export function valorLancavel(bruto: unknown): number | null {
   if (typeof bruto === "number") {
     return Number.isInteger(bruto) && bruto > 0 ? bruto : null;
   }

@@ -162,12 +162,17 @@ export function conflitoDoBanco(
   nomeDoFunil: string,
   requestId: string,
 ) {
+  const frase = fraseDoConflito(erro, nomeDoFunil);
+  return frase === null ? null : fail("state_conflict", frase, 409, { requestId });
+}
+
+export function fraseDoConflito(
+  erro: { code?: string } | null | undefined,
+  nomeDoFunil: string,
+): string | null {
   if (erro?.code !== "23505") return null;
-  return fail(
-    "state_conflict",
+  return (
     `«${nomeDoFunil}» mudou enquanto você editava — outro funil já ocupa esse nome ou o lugar de padrão. ` +
-      `Recarregue a página e tente de novo.`,
-    409,
-    { requestId },
+    `Recarregue a página e tente de novo.`
   );
 }

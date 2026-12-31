@@ -151,6 +151,9 @@ evidence/.sonda-score-residuo.json
 # acima não os alcança porque eles vivem num diretório, com outro prefixo.
 backups/
 
+# O que o Contribuidor preparou (contribuidor.sh): fica no servidor de quem pediu, e só a pessoa decide se envia.
+/contribuicoes/
+
 # Marcas de execução do kit (agent.sh / update.sh)
 .update.lock
 .deskcomm-site-url-avisado

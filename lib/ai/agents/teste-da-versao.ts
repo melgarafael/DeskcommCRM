@@ -29,6 +29,7 @@ import { codigo } from "@/lib/agent-engine/agent/recibo-do-traco";
 import { versaoForaDoPlano } from "@/lib/ai/modelos-do-plano/regra";
 import { FRASE_DO_MODELO_FORA_DO_PLANO, MODELO_FORA_DO_PLANO } from "@/lib/ai/modelos-do-plano/vocabulario";
 import { requestTurnDeps } from "@/lib/agent-engine/agent/request-deps";
+import { createDefaultRegistry, type ProviderRegistry } from "@/lib/agent-engine/edge/llm/providers";
 import { redigirMensagemDoProvedor } from "@/lib/agent-engine/edge/llm/run-model-call";
 import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
 import { contatoEhPessoal } from "@/lib/inbox/contato-e-pessoal";
@@ -147,6 +148,13 @@ export async function testarVersaoDoAgente(
     versionId: string;
     pedido: PedidoDeTeste;
     ator: { userId: string | null; apiTokenId: string | null; requestId: string };
+    /** Quem paga por um teto próprio põe o limite em volta de cada chamada ao fornecedor. */
+    envolver?: (base: ProviderRegistry) => ProviderRegistry;
+    /**
+     * A conversa vem de um cliente e já está guardada onde a exclusão dele a alcança: a linha do teste, que não diz
+     * de quem é, fica só com situação, tempo e custo.
+     */
+    semTexto?: boolean;
   },
 ): Promise<ResultadoDoTeste> {
   const organizationId = args.orgId;
@@ -211,7 +219,7 @@ export async function testarVersaoDoAgente(
       // A resposta vem no fechamento, logo abaixo — e se o turno falhar, esta
       // metade fica: a pergunta que quebrou o teste é justamente a que se quer
       // reler.
-      input_text: perguntaDoTeste(pedido.sample_message),
+      input_text: args.semTexto ? null : perguntaDoTeste(pedido.sample_message),
       started_at: startedAt.toISOString(),
     })
     .select("id")
@@ -224,7 +232,11 @@ export async function testarVersaoDoAgente(
   let resultPayload: Record<string, unknown>;
 
   try {
-    const result = await testAgentVersion(getRequestPool(), requestTurnDeps(), {
+    const deps = requestTurnDeps();
+    if (args.envolver) {
+      deps.registry = args.envolver(deps.registry ?? createDefaultRegistry({ deepseekThinking: deps.llmCfg.deepseekThinking }));
+    }
+    const result = await testAgentVersion(getRequestPool(), deps, {
       organizationId: organizationId,
       agentId: id,
       versionId: vid,
@@ -279,11 +291,11 @@ export async function testarVersaoDoAgente(
       // Antes ela só existia no corpo da resposta HTTP: quem abrisse a linha
       // depois via tokens, custo e "Sem trace disponível." — o histórico
       // guardava o preço do teste e não o que ele respondeu.
-      output_text: respostaDoTeste(finalText),
+      output_text: args.semTexto ? null : respostaDoTeste(finalText),
       // `steps_count` segue em zero de propósito: o turno de prévia não devolve
       // a contagem de passos à rota, e gravar `candidates.length` no lugar seria
       // um número errado com cara de certo.
-      tool_calls: JSON.parse(JSON.stringify(result.proposals)),
+      tool_calls: args.semTexto ? [] : JSON.parse(JSON.stringify(result.proposals)),
     });
   } catch (err) {
     // ⚠️ Este `catch` era vazio, e engolir o erro aqui é o que tornava o
@@ -328,7 +340,7 @@ export async function testarVersaoDoAgente(
       // Guardado na linha, com a redação do motor, para quem for diagnosticar depois. A tela NUNCA lê
       // este texto: ela recebe a frase da causa (a de banco ou a genérica),
       // porque `message` de driver pode carregar host, usuário e SQL.
-      error_message: redigirMensagemDoProvedor(mensagem),
+      error_message: args.semTexto ? null : redigirMensagemDoProvedor(mensagem),
     });
     if (err instanceof LlmConteudoBloqueadoError) {
       // Recusa nossa, com texto próprio e sem detalhe interno — não é caso de

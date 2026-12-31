@@ -66,6 +66,10 @@ import { telefoniaEmUso } from "@/lib/telefonia/em-uso";
  * cliente que não é hotel não vê menu, gatilho nem ferramenta da IA de
  * hotelaria — e é esta resposta que todos eles leem.
  *
+ * `trabalhadores`: mesmo desenho da hotelaria, na chave
+ * `settings.trabalhadores.ativa`. Ligar manda trechos de conversa ao fornecedor
+ * de IA que a empresa conectar, e por isso só o booleano `true` liga.
+ *
  * `rede_social` (#4075): a empresa conectou uma conta de rede social. Não é
  * chave que se liga: o sinal é a conexão (`lib/channels/social/em-uso.ts`), como
  * o tronco salvo é o da telefonia. Decide se o gatilho do comentário no
@@ -84,6 +88,7 @@ export const CAPACIDADES_DA_ORGANIZACAO = [
   "capacidade_do_produto",
   "nota_da_equipe",
   "hotelaria",
+  "trabalhadores",
   "rede_social",
   "recebimento_conectado",
   // #5178 — módulos de TABELA com interruptor da empresa. Ficam depois das
@@ -129,6 +134,7 @@ const MODULO_DA_CAPACIDADE: Record<CapacidadeDaOrganizacao, ModuloOpcional | nul
   capacidade_do_produto: null,
   nota_da_equipe: null,
   hotelaria: "hotelaria",
+  trabalhadores: "trabalhadores",
   rede_social: null,
   recebimento_conectado: "link_de_pagamento",
   // #5178 — os três módulos de TABELA. `financeiro` e `catalogo_servicos` são
@@ -224,6 +230,9 @@ export function capacidadesLigadas(
   const moduloDeHotelaria = MODULO_DA_CAPACIDADE.hotelaria;
   if (hotelariaAtivaNaEmpresa(settings) && moduloDeHotelaria && modulos.includes(moduloDeHotelaria)) {
     daEmpresa.push("hotelaria");
+  }
+  if (objeto(objeto(settings)?.trabalhadores)?.ativa === true && modulos.includes("trabalhadores")) {
+    daEmpresa.push("trabalhadores");
   }
   if (redeSocialConectada) daEmpresa.push("rede_social");
   const moduloDoRecebimento = MODULO_DA_CAPACIDADE.recebimento_conectado;

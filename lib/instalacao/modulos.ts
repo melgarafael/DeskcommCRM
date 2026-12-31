@@ -126,10 +126,8 @@ export const MODULOS_OPCIONAIS = [
   "hotelaria",
   "studio",
   // Migration 9842: trabalhadores de IA que leem conversas e entregam relatório.
-  // Módulo de TABELA (`fn_trabalhadores_provisionar`). Está no registro, mas AINDA
-  // NÃO SE INSTALA: fica fora de `CATALOGO_DE_MODULOS`, de
-  // `CAPACIDADES_DA_ORGANIZACAO` e do menu até a última parte da construção
-  // do módulo, que traz as telas.
+  // Módulo de TABELA (`fn_trabalhadores_provisionar`); a empresa ainda liga o uso
+  // dela em `settings.trabalhadores.ativa` (capacidade `trabalhadores`).
   "trabalhadores",
 ] as const;
 export type ModuloOpcional = (typeof MODULOS_OPCIONAIS)[number];

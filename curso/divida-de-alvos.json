@@ -1682,46 +1682,6 @@
   },
   {
    "modulo": "follow-ups",
-   "licao": "instalar-um-modelo",
-   "passo": "p3",
-   "campo": "destaque",
-   "indice": 0,
-   "tipo": "role-nome"
-  },
-  {
-   "modulo": "follow-ups",
-   "licao": "instalar-um-modelo",
-   "passo": "p3",
-   "campo": "antes",
-   "indice": 1,
-   "tipo": "role-nome"
-  },
-  {
-   "modulo": "follow-ups",
-   "licao": "instalar-um-modelo",
-   "passo": "p3",
-   "campo": "antes",
-   "indice": 2,
-   "tipo": "role-nome"
-  },
-  {
-   "modulo": "follow-ups",
-   "licao": "instalar-um-modelo",
-   "passo": "p3",
-   "campo": "clicar",
-   "indice": 0,
-   "tipo": "role-nome"
-  },
-  {
-   "modulo": "follow-ups",
-   "licao": "instalar-um-modelo",
-   "passo": "p4",
-   "campo": "antes",
-   "indice": 0,
-   "tipo": "role-nome"
-  },
-  {
-   "modulo": "follow-ups",
    "licao": "o-dossie",
    "passo": "p1",
    "campo": "destaque",

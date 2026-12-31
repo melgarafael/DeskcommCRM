@@ -56,6 +56,9 @@ vi.mock("@/components/inbox/AnotacoesDoCliente", () => ({
 }));
 vi.mock("@/components/kanban/TarefasDoNegocio", () => ({ TarefasDoNegocio: () => null }));
 vi.mock("@/components/kanban/PropostasDoNegocio", () => ({ PropostasDoNegocio: () => null }));
+vi.mock("@/components/kanban/OutrosNegociosDoContato", () => ({
+  OutrosNegociosDoContato: () => null,
+}));
 vi.mock("@/components/kanban/ConversaNoDossie", () => ({ ConversaNoDossie: () => null }));
 // O dossiê lê as pessoas relacionadas para decidir se a seção dos números
 // existe (#3669), e o hook é react-query; este arquivo não monta
