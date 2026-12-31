@@ -221,6 +221,7 @@ export const DICIONARIO: Traducoes = {
   "Conexão pelo Facebook salva.": { es: "Conexión por Facebook guardada." },
   "Conexão pelo Facebook (Embedded Signup)": { es: "Conexión por Facebook (Embedded Signup)" },
   "Para quem tem o app aprovado como Tech Provider. Com estes dois campos e a chave secreta acima, aparece em Conexões › API Oficial o botão “Conectar com o Facebook”: a empresa escolhe o número numa janela da Meta, sem copiar token nenhum.": { es: "Para quien tiene la app aprobada como Tech Provider. Con estos dos campos y la clave secreta de arriba, aparece en Conexiones › API Oficial el botón “Conectar con Facebook”: la empresa elige el número en una ventana de Meta, sin copiar ningún token." },
+  "O que é um Tech Provider": { es: "Qué es un Tech Provider" },
   "App ID (ID do aplicativo)": { es: "App ID (ID de la aplicación)" },
   "No painel da Meta, em Configurações do app › Básico, no topo da página.": { es: "En el panel de Meta, en Configuración de la app › Básica, en la parte superior de la página." },
   "Configuration ID (ID da configuração)": { es: "Configuration ID (ID de la configuración)" },
@@ -26691,6 +26692,18 @@ export const DICIONARIO: Traducoes = {
   "Limpar estes filtros": { es: "Limpiar estos filtros" },
   "Campanha duplicada.": { es: "Campaña duplicada." },
   "Abrir cópia": { es: "Abrir copia" },
+  "Texto de base anterior à v1.22.0 em uso": {
+    es: "Texto base anterior a la v1.22.0 en uso",
+  },
+  "O texto de base gravado no banco ainda é o padrão antigo, que instrui os agentes a se apresentarem como assistente virtual mesmo com outra instrução na tela. Atualizar a versão não troca esse texto sozinho. Para atualizar com segurança, siga o guia docs/runbooks/trocar-texto-de-base-antigo.md.": {
+    es: "El texto base guardado en la base de datos sigue siendo el predeterminado antiguo, que indica a los agentes presentarse como asistente virtual incluso con otra instrucción en pantalla. Actualizar la versión no cambia ese texto por sí solo. Para actualizarlo de forma segura, sigue la guía docs/runbooks/trocar-texto-de-base-antigo.md.",
+  },
+  "Texto de base diferente do padrão desta versão": {
+    es: "Texto base diferente del predeterminado de esta versión",
+  },
+  "O texto de base gravado no banco é diferente do arquivo que vem nesta versão (pode ter sido personalizado ou ser de outra versão). Se quiser comparar antes de decidir, siga o guia docs/runbooks/trocar-texto-de-base-antigo.md.": {
+    es: "El texto base guardado en la base de datos es diferente del archivo que viene en esta versión (puede haber sido personalizado o ser de otra versión). Si quieres compararlo antes de decidir, sigue la guía docs/runbooks/trocar-texto-de-base-antigo.md.",
+  },
 };
 
 /**
