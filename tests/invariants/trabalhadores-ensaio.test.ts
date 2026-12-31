@@ -21,7 +21,7 @@ import { detalharLinha } from "@/lib/trabalhadores/propostas/fila";
 import type { CasoEscrito } from "@/lib/trabalhadores/respostas";
 
 import { bancoDasOperacoes } from "../support/operacoes-pg";
-import { agenteNoAr, decidir, pedir, pessoaDe, propondo, versaoDoAgente } from "../support/propostas-pg";
+import { agenteNoAr, agenteNuncaPublicado, decidir, pedir, pessoaDe, propondo, versaoDoAgente } from "../support/propostas-pg";
 import { abrirEmpresa, criar, eventos, instalar, linhas, mudar, pool, valor, type Empresa } from "./trabalhadores-apoio";
 
 /** O ensaio contra o Postgres real; quem responde pela IA é um dublê. Só dados fictícios. */
@@ -1416,5 +1416,93 @@ describe("junto com a saída de um cliente", () => {
       await outra.query("rollback");
       outra.release();
     }
+  });
+});
+
+describe("agente que nunca foi publicado", () => {
+  const TROCA: CasoEscrito = { pergunta: "Vocês trocam peça com defeito?", esperado: "Dizer que sim.", nao_pode_piorar: true };
+  let novo: Awaited<ReturnType<typeof agenteNuncaPublicado>>;
+  beforeEach(async () => {
+    novo = await agenteNuncaPublicado(e.org, dono.userId);
+  });
+  const pedirMudanca = async (texto = "Avise que a entrega leva dois dias.") =>
+    (await pedir(admin, await propondo(e), "agente.alterar", { agent_id: novo.agente, instrucoes: { anexar_ao_final: texto } })).id;
+  const motorDe = async (teste: string, resultado?: "melhor" | "pior") => {
+    const atual = await valor<string>("select versao_atual_id from public.trabalhadores_ensaios where id = $1", [teste]);
+    return motor((p) => pronta(p.versionId === atual ? "Resposta antiga" : "Resposta nova"), resultado);
+  };
+  const testar = async (id: string, resultado: "melhor" | "pior", casos: CasoEscrito[] = [TROCA]) => {
+    const teste = (await criarEnsaio(admin, pool, quem(), { proposta_id: id, casos })).id;
+    await rodar(await motorDe(teste, resultado));
+    return teste;
+  };
+  const editar = (texto = "Texto que uma pessoa escreveu agora.") => pool.query("update public.ai_agent_versions set system_prompt = $2 where id = $1", [novo.rascunho, texto]);
+  const publicar = () => pool.query("select * from public.fn_publish_ai_agent_version($1, $2, $3, true, null)", [e.org, novo.agente, novo.rascunho]);
+
+  it("compara o rascunho de agora com a proposta, as duas em cópias que não mudam mais, e nada é publicado", async () => {
+    // Recém-criado pelo trabalhador: nem o número foi escolhido ainda.
+    await pool.query("update public.ai_agent_versions set channel_session_id = null where id = $1", [novo.rascunho]);
+    const id = await pedirMudanca();
+    const { id: teste } = await criarEnsaio(admin, pool, quem(), { proposta_id: id, casos: [TROCA] });
+    const versoes = () =>
+      linhas<{ papel: string; status: string; system_prompt: string }>(
+        `select case v.id when n.versao_atual_id then 'atual' else 'nova' end as papel, v.status, v.system_prompt from public.trabalhadores_ensaios n
+           join public.ai_agent_versions v on v.id in (n.versao_atual_id, n.versao_candidata_id) where n.id = $1 order by 1`, [teste]);
+    const paradas = await versoes();
+    expect(paradas).toEqual([
+      { papel: "atual", status: "superseded", system_prompt: "Atenda com educação e tire dúvidas da loja." },
+      { papel: "nova", status: "superseded", system_prompt: expect.stringContaining("dois dias") },
+    ]);
+    // Editar o rascunho durante o teste não troca o que ele compara.
+    await editar();
+    expect(await versoes()).toEqual(paradas);
+    const m = await motorDe(teste);
+    await rodar(m);
+    expect(new Set(m.pedidos.map((p) => p.versionId)).size).toBe(2);
+    expect(m.pedidos.map((p) => p.versionId)).not.toContain(novo.rascunho);
+    expect(await verEnsaio(admin, pool, e.org, teste, "pessoa")).toMatchObject({ situacao: "concluido", placar: { casos: 1, melhor: 1 } });
+    expect(await valor("select published_version_id from public.ai_agents where id = $1", [novo.agente])).toBeNull();
+    expect(await valor("select id from public.ai_agent_versions where agent_id = $1 and status = 'draft'", [novo.agente])).toBe(novo.rascunho);
+  });
+
+  it("depois do teste a proposta entra no mesmo rascunho; o segundo teste reaproveita a cópia", async () => {
+    const id = await pedirMudanca();
+    await testar(id, "melhor");
+    await testar(id, "melhor");
+    expect(await valor("select count(distinct versao_atual_id)::int from public.trabalhadores_ensaios where agent_id = $1", [novo.agente])).toBe(1);
+    await decidir(admin, e.org, id, dono);
+    expect(await aplicarProposta(admin, pool, alvo(id))).toMatchObject({ situacao: "aplicada" });
+    expect(await linhas("select id, system_prompt like '%dois dias%' as mudou from public.ai_agent_versions where agent_id = $1 and status = 'draft'", [novo.agente]))
+      .toEqual([{ id: novo.rascunho, mudou: true }]);
+    expect(await valor("select published_version_id from public.ai_agents where id = $1", [novo.agente])).toBeNull();
+  });
+
+  it.each([["editou", editar], ["publicou", publicar]] as const)("alguém %s o rascunho entre o teste e a aprovação: a proposta não entra", async (_nome, mexer) => {
+    const id = await pedirMudanca();
+    await testar(id, "melhor");
+    await mexer();
+    const antes = await valor<string>("select system_prompt from public.ai_agent_versions where id = $1", [novo.rascunho]);
+    expect(await recusa(decidir(admin, e.org, id, dono).then(() => aplicarProposta(admin, pool, alvo(id))))).toBe("mudou_desde_a_previa");
+    expect(await valor("select system_prompt from public.ai_agent_versions where id = $1", [novo.rascunho])).toBe(antes);
+  });
+
+  it.each([["editou", editar], ["publicou", publicar]] as const)("alguém %s o rascunho depois da proposta: o teste não começa", async (_nome, mexer) => {
+    const id = await pedirMudanca();
+    await mexer();
+    expect(await recusa(criarEnsaio(admin, pool, quem(), { proposta_id: id, casos: [TROCA] }))).toBe("mudou_desde_a_previa");
+  });
+
+  it("a pergunta que não pode piorar segura a aprovação, e o administrador consegue liberar", async () => {
+    const id = await pedirMudanca();
+    const teste = await testar(id, "pior");
+    expect(await recusa(decidir(admin, e.org, id, dono))).toBe("ensaio_piorou_caso_protegido");
+    // Segura também outra proposta feita sobre o mesmo rascunho.
+    const outra = await pedirMudanca("Avise que a retirada é na loja.");
+    expect(await recusa(decidir(admin, e.org, outra, dono))).toBe("ensaio_piorou_caso_protegido");
+    const [caso] = (await verEnsaio(admin, pool, e.org, teste, "pessoa")).casos;
+    expect(caso).toMatchObject({ impede: true });
+    await liberarCaso(pool, quem(), teste, { caso_id: caso!.id, motivo: "A regra de troca mudou." });
+    await decidir(admin, e.org, id, dono);
+    expect(await aplicarProposta(admin, pool, alvo(id))).toMatchObject({ situacao: "aplicada" });
   });
 });

@@ -133,7 +133,7 @@ export type Decisao = (typeof DECISOES)[number];
 
 /** O que uma mudança provoca além dela mesma. `desconhecido` impede a aplicação. */
 export const EFEITOS = [
-  "fala_com_cliente", "saida_futura", "dispara_automacao", "muda_atendimento_da_ia", "gasta_credito", "aviso_interno",
+  "fala_com_cliente", "saida_futura", "dispara_automacao", "muda_atendimento_da_ia", "so_no_rascunho", "gasta_credito", "aviso_interno",
   "sistema_externo", "desconhecido",
 ] as const;
 export type ClasseDeEfeito = (typeof EFEITOS)[number];

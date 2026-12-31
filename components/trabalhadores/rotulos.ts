@@ -567,6 +567,7 @@ export const EFEITO: Record<ClasseDeEfeito, string> = {
   saida_futura: "Pode enviar mensagem depois",
   dispara_automacao: "Dispara automação",
   muda_atendimento_da_ia: "Muda o atendimento da IA",
+  so_no_rascunho: "Só muda o rascunho",
   gasta_credito: "Gasta crédito",
   aviso_interno: "Avisa a equipe",
   sistema_externo: "Mexe em outro sistema",
@@ -667,6 +668,7 @@ export const FALTA_PARA_COMECAR: Record<FaltaParaComecar, string> = {
 /** O que cada código de consequência quer dizer. `{n}` é a quantidade, quando dá para contar. */
 export const CONSEQUENCIA: Record<string, string> = {
   agente_passa_a_responder_assim: "O agente passa a responder os clientes desta forma.",
+  agente_muda_so_no_rascunho: "A mudança fica no rascunho do agente. Nada muda no atendimento até uma pessoa publicar.",
   todos_os_agentes_passam_a_seguir: "Todos os agentes passam a seguir esta regra.",
   numero_que_pode_ser_telefone: "O texto traz um número que pode ser um telefone. Confira se ele não é de um cliente.",
   agente_da_etapa: "Quem entrar nesta etapa pode passar a ser atendido por outro agente.",
@@ -841,6 +843,7 @@ export const CAMPO: Record<string, string> = {
   depois: "Conteúdo",
   conteudo: "Conteúdo da proposta",
   versao_publicada: "Versão no ar",
+  rascunho: "Rascunho do agente",
   copiar_de: "Versão copiada",
   canal: "Número de WhatsApp",
   impressao_da_nova: "Conteúdo da versão nova",

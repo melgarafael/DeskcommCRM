@@ -54,12 +54,17 @@ const ALVOS: Record<Exclude<AlvoDeConfiguracao, "operacao">, Alvo> = {
         da(ctx, "ai_agent_versions", "id, version_number, status, published_at")
           .eq("agent_id", id).order("version_number", { ascending: false }).limit(VERSOES),
       );
-      const noAr = agente.published_version_id
-        ? ((await uma(ctx, "ai_agent_versions", VERSION_COLUMNS, agente.published_version_id as string)) as unknown as LinhaDaVersao | null)
-        : null;
+      // Nunca publicado: vale o rascunho, que é o que uma proposta muda.
+      const [linha] = await ler<LinhaDaVersao[]>(
+        "versão do agente",
+        (agente.published_version_id
+          ? da(ctx, "ai_agent_versions", VERSION_COLUMNS).eq("id", agente.published_version_id as string)
+          : da(ctx, "ai_agent_versions", VERSION_COLUMNS).eq("agent_id", id).eq("status", "draft").order("version_number", { ascending: false })
+        ).limit(1),
+      );
       // A chave do provedor não é assunto de quem prepara a mudança.
-      const { credential_id: _, ...configuracao } = noAr ? linhaDoRascunhoClonado(noAr) : {};
-      return { ...agente, versoes, configuracao: noAr ? configuracao : null };
+      const { credential_id: _, ...configuracao } = linha ? linhaDoRascunhoClonado(linha) : {};
+      return { ...agente, versoes, configuracao: linha ? configuracao : null, configuracao_de: agente.published_version_id ? "versao_no_ar" : "rascunho" };
     },
   },
   funil: {
