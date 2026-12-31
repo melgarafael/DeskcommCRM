@@ -1,7 +1,7 @@
 /** O que a máscara redige numa organização ucraniana, antes de ir para a IA. */
 import { describe, expect, it } from "vitest";
 
-import { anonymize, padroesDePii } from "@/lib/ai/anonymize";
+import { anonymize, detectResidualPii, padroesDePii } from "@/lib/ai/anonymize";
 import { perfilDoPais } from "@/lib/legal/perfil-do-pais";
 
 const padroes = padroesDePii([perfilDoPais("UA")]);
@@ -20,7 +20,12 @@ describe("máscara da Ucrânia", () => {
   ])(
     "telefone %s sai como [TELEFONE], inteiro",
     (telefone) => {
-      expect(anonymize(`тел. ${telefone} дякую`, padroes).anonymized).toBe("тел. [TELEFONE] дякую");
+      const texto = `тел. ${telefone} дякую`;
+      const mascarado = anonymize(texto, padroes).anonymized;
+      expect(mascarado).toBe("тел. [TELEFONE] дякую");
+      // A guarda final da ingestão no acervo lê o mesmo padrão: vê o número antes e nada depois.
+      expect(detectResidualPii(texto, padroes)).toBe("telefoneUA");
+      expect(detectResidualPii(mascarado, padroes)).toBeNull();
     },
   );
 

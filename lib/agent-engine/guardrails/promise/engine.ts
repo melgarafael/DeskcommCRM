@@ -242,10 +242,13 @@ const RE_CENTAVOS = /(?<![\p{L}\p{N}.,])(\d+)[   ]?(?:¢|[Cc]ents?|[Cc]entavo
 // "100% satisfação" não é desconto).
 const RE_DISCOUNT_PREFIX = /desconto\s+(?:de\s+)?(\d{1,3})\s*(?:%|por\s*cento)/gi;
 const RE_DISCOUNT_SUFFIX = /(\d{1,3})\s*(?:%|por\s*cento)\s*(?:de\s+)?(?:desconto|off)/gi;
-// ucraniano: "знижку 30%" / "30% знижки". Entre a palavra e o número cabe um trecho curto
-// ("знижка до 50%", "знижка: 50%", "знижка становить 50%"), sem dígito e sem fim de frase ou
-// vírgula: "Знижок немає, 100% передоплата" não é desconto.
-const RE_DISCOUNT_UK_PREFIX = /знижк\p{L}*[^\d.,;!?\n]{1,20}(\d{1,3})\s*(?:%|відсотк\p{L}*)/giu;
+// ucraniano: "знижку 30%" / "30% знижки". Entre a palavra e o número vale o espaço (quebra de
+// linha inclusive, "знижку на\n90%") ou um trecho curto ("знижка до 50%", "знижка: 50%",
+// "знижка становить 50%"), sem dígito e sem fim de frase ou vírgula: "Знижки немає, 100%
+// передоплата" não é desconto. A flexão tem teto (`\p{L}{0,6}` cobre "знижками"): sem ele, o
+// custo em texto longo deixa de ser linear.
+const RE_DISCOUNT_UK_PREFIX =
+  /знижк\p{L}{0,6}(?:\s+(?:(?:у|в|на)\s+)?|[^\d.,;!?\n]{1,20})(\d{1,3})\s*(?:%|відсотк\p{L}*)/giu;
 const RE_DISCOUNT_UK_SUFFIX = /(\d{1,3})\s*(?:%|відсотк\p{L}*)\s+знижк/giu;
 // Parcelamento REAL: exige contexto de PAGAMENTO adjacente ao "Nx"/"N vezes" — mesmo
 // rigor do desconto (que exige "desconto"/"off"). Sem o contexto, "10x mais rápido" /
