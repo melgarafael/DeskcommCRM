@@ -184,7 +184,8 @@ describe("sidebarGroups", () => {
     it("só para quem enxerga Trabalhadores, na empresa que ligou", () => {
       expect(daIa("manager", true)).toEqual(["/app/ai/agents", "/app/ai/cases", "/app/trabalhadores"]);
       expect(daIa("manager", false)).toEqual(["/app/ai/agents", "/app/ai/followups", "/app/ai/cases"]);
-      expect(daIa("agent", true)).toEqual(expect.arrayContaining(["/app/ai/cases", "/app/ai/followups"]));
+      expect(daIa("agent", true)).toEqual(daIa("agent", false));
+      expect(daIa("agent", true)).toContain("/app/ai/cases");
       expect(daIa("agent", true)).not.toContain("/app/trabalhadores");
     });
 
