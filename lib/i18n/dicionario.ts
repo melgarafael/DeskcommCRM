@@ -5459,6 +5459,12 @@ export const DICIONARIO: Traducoes = {
     es: "Nunca (desactivado, sin borrar la configuración)",
   },
   "O agente decide quando falar": { es: "El agente decide cuándo hablar" },
+  "Máximo de notas de voz por conversa em 24 horas": { es: "Máximo de notas de voz por conversación en 24 horas" },
+  "Vazio = sem máximo": { es: "Vacío = sin máximo" },
+  "Conta só as notas que o agente escolheu mandar. Passado o máximo (de 1 a 100), ele responde em texto. Quem manda áudio continua recebendo áudio.":
+    {
+      es: "Cuenta solo las notas que el agente eligió enviar. Pasado el máximo (de 1 a 100), responde con texto. Quien envía audio sigue recibiendo audio.",
+    },
   "O agente escolhe a cada resposta: fala em explicações, acolhimento e respostas a áudio; responde em texto em links, números para copiar, saudações e confirmações curtas. Quem manda áudio continua recebendo áudio.":
     {
       es: "El agente elige en cada respuesta: habla en explicaciones, acogida y respuestas a audio; responde con texto en enlaces, números para copiar, saludos y confirmaciones cortas. Quien envía audio sigue recibiendo audio.",

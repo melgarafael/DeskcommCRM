@@ -30,6 +30,7 @@ import { parseServiceBoundary } from '@/lib/atendimento/fronteira';
 import { sendWithLedger, pgSendLedger, type SendOutcome } from './send-ledger';
 import { registrarCustoDeVoz, resolverCaminhoDeVoz, VozLedgerTerminalError } from './send-voice';
 import type { FormatoDaVoz } from '@/lib/ai/voz/formato';
+import type { MotivoDaVoz } from '@/lib/ai/voz/motivo';
 import { logger } from '@/lib/logger';
 export type { SendOutcome, SendLedgerStatus } from './send-ledger';
 
@@ -96,6 +97,7 @@ export interface SendMessageInput {
    */
   voz?: {
     textoOriginal: string;
+    motivo: MotivoDaVoz;
     apiKey: string;
     voiceId: string;
     modelId?: string;
@@ -334,6 +336,7 @@ export async function sendTurnMessage(
           jobId: input.jobId,
           caracteres: r.caracteres,
           modelId: input.voz.modelId ?? 'eleven_multilingual_v2',
+          motivo: input.voz.motivo,
         });
       }
     } catch (err) {
