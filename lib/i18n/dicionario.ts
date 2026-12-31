@@ -26689,6 +26689,18 @@ export const DICIONARIO: Traducoes = {
   "Campanha duplicada.": { es: "Campaña duplicada." },
   "Abrir cópia": { es: "Abrir copia" },
   "Como funciona (guia)": { es: "Cómo funciona (guía)" },
+  "Texto de base anterior à v1.22.0 em uso": {
+    es: "Texto base anterior a la v1.22.0 en uso",
+  },
+  "O texto de base gravado no banco ainda é o padrão antigo, que instrui os agentes a se apresentarem como assistente virtual mesmo com outra instrução na tela. Atualizar a versão não troca esse texto sozinho. Para atualizar com segurança, siga o guia docs/runbooks/trocar-texto-de-base-antigo.md.": {
+    es: "El texto base guardado en la base de datos sigue siendo el predeterminado antiguo, que indica a los agentes presentarse como asistente virtual incluso con otra instrucción en pantalla. Actualizar la versión no cambia ese texto por sí solo. Para actualizarlo de forma segura, sigue la guía docs/runbooks/trocar-texto-de-base-antigo.md.",
+  },
+  "Texto de base diferente do padrão desta versão": {
+    es: "Texto base diferente del predeterminado de esta versión",
+  },
+  "O texto de base gravado no banco é diferente do arquivo que vem nesta versão (pode ter sido personalizado ou ser de outra versão). Se quiser comparar antes de decidir, siga o guia docs/runbooks/trocar-texto-de-base-antigo.md.": {
+    es: "El texto base guardado en la base de datos es diferente del archivo que viene en esta versión (puede haber sido personalizado o ser de otra versión). Si quieres compararlo antes de decidir, sigue la guía docs/runbooks/trocar-texto-de-base-antigo.md.",
+  },
 };
 
 /**
