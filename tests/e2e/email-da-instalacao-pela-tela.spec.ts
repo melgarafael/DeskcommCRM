@@ -144,7 +144,7 @@ test.describe("o servidor de e-mail da instalação, pela tela", () => {
     await porta.click();
     await page.waitForURL(/\/admin\/email/);
 
-    await expect(page.getByRole("heading", { level: 1 })).toContainText("Servidor de e-mail");
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("E-mail da instalação");
     // O estado honesto: numa instalação sem e-mail nenhum, a tela diz o que
     // acontece na prática com os convites, em vez de só "não configurado".
     await expect(page.getByTestId("smtp-estado")).toContainText(/link para copiar/i);
@@ -165,7 +165,7 @@ test.describe("o servidor de e-mail da instalação, pela tela", () => {
     page,
   }) => {
     await entrarComoDono(page);
-    await page.goto("/admin/email");
+    await page.goto("/admin/email?aba=servidor-proprio");
 
     await page.getByTestId("smtp-host").fill(SERVIDOR.host);
     await page.getByTestId("smtp-port").fill(SERVIDOR.porta);
@@ -187,7 +187,7 @@ test.describe("o servidor de e-mail da instalação, pela tela", () => {
 
   test("(3) ao voltar, os campos estão lá — e a SENHA não volta", async ({ page }) => {
     await entrarComoDono(page);
-    await page.goto("/admin/email");
+    await page.goto("/admin/email?aba=servidor-proprio");
 
     await expect(page.getByTestId("smtp-host")).toHaveValue(SERVIDOR.host);
     await expect(page.getByTestId("smtp-port")).toHaveValue(SERVIDOR.porta);
@@ -245,7 +245,7 @@ test.afterAll(async ({ browser }) => {
   esperarARevelacaoNasCargas(page);
   try {
     await entrarComoDono(page);
-    await page.goto("/admin/email");
+    await page.goto("/admin/email?aba=servidor-proprio");
     await page.getByTestId("smtp-host").fill("");
     await page.getByTestId("smtp-from-email").fill("");
     await page.getByTestId("smtp-username").fill("");

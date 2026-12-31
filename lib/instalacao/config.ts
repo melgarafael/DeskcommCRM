@@ -79,6 +79,11 @@ export interface EstadoParaTela {
   readonly ehSegredo: boolean;
   /** Preenchido só para knob — segredo nunca devolve valor. */
   readonly valorVisivel: string | null;
+  /**
+   * O ambiente do servidor também define esta chave. Decide o que "tirar o valor
+   * daqui" significa na tela: voltar ao do servidor, ou ficar sem nenhum.
+   */
+  readonly temNoServidor?: boolean;
 }
 
 function doAmbiente(chave: string): string | null {
@@ -180,6 +185,8 @@ export async function estadoParaTela(
     last4: cru?.last4 ?? (valor !== null && ehSegredo ? valor.slice(-4) : null),
     ehSegredo,
     valorVisivel: ehSegredo ? null : valor,
+    // Variável ausente chega como `""` (default do schema): isso não é um valor.
+    temNoServidor: Boolean(doAmbiente(chave)?.trim()),
   };
 }
 
