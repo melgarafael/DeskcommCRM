@@ -18144,5 +18144,7 @@
   "Como funciona (guia)": "Як це працює (посібник)",
   "Outros negócios deste contato": "Інші угоди цього контакту",
   "Identificador técnico:": "Технічний ідентифікатор:",
-  "O identificador técnico não muda ao renomear o funil.": "Технічний ідентифікатор не змінюється під час перейменування воронки."
+  "O identificador técnico não muda ao renomear o funil.": "Технічний ідентифікатор не змінюється під час перейменування воронки.",
+  "Não foi possível salvar o rascunho. Tente novamente.": "Не вдалося зберегти чернетку. Спробуйте ще раз.",
+  "Não foi possível criar o agente. Tente novamente.": "Не вдалося створити агента. Спробуйте ще раз."
 }

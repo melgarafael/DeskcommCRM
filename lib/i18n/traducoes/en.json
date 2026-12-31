@@ -16764,5 +16764,7 @@
   "Como funciona (guia)": "How it works (guide)",
   "Outros negócios deste contato": "Other deals for this contact",
   "Identificador técnico:": "Technical identifier:",
-  "O identificador técnico não muda ao renomear o funil.": "The technical identifier does not change when renaming the pipeline."
+  "O identificador técnico não muda ao renomear o funil.": "The technical identifier does not change when renaming the pipeline.",
+  "Não foi possível salvar o rascunho. Tente novamente.": "Could not save the draft. Try again.",
+  "Não foi possível criar o agente. Tente novamente.": "Could not create the agent. Try again."
 }
