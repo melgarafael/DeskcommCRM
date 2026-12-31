@@ -10,10 +10,12 @@ import { describe, expect, it, vi } from "vitest";
 import { PLATFORM_PLAYBOOK_PATH } from "@/lib/agent-engine/agent/playbook-seed";
 import {
   MD5_TEXTO_DE_BASE_ANTIGO,
+  MD5_TEXTO_DE_BASE_DESTA_VERSAO,
   classificarTextoDeBase,
   lerSituacaoDoTextoDeBase,
   lerSituacaoDoTextoDeBaseNoPool,
 } from "@/lib/instalacao/texto-de-base-da-plataforma";
+import { logger } from "@/lib/logger";
 
 const FIXTURE_ANTIGO_PATH = path.join(
   process.cwd(),
@@ -23,6 +25,14 @@ const FIXTURE_ANTIGO_PATH = path.join(
 );
 const TEXTO_ANTIGO = readFileSync(FIXTURE_ANTIGO_PATH, "utf8");
 const TEXTO_ATUAL = readFileSync(PLATFORM_PLAYBOOK_PATH, "utf8");
+const FONTE_DO_MODULO = readFileSync(
+  path.join(process.cwd(), "lib", "instalacao", "texto-de-base-da-plataforma.ts"),
+  "utf8",
+);
+
+function md5(texto: string): string {
+  return createHash("md5").update(texto, "utf8").digest("hex");
+}
 
 function supabaseFalso(opts: {
   ponteiro?: { version_id: string } | null;
@@ -58,27 +68,37 @@ function poolFalso(opts: { rows?: Array<{ content: string }>; erro?: Error }): p
 
 describe("texto-de-base-da-plataforma (#7034)", () => {
   it("o MD5 do padrão antigo bate com a fixture real anterior à v1.22.0", () => {
-    const hashFixture = createHash("md5").update(TEXTO_ANTIGO, "utf8").digest("hex");
-    expect(hashFixture).toBe(MD5_TEXTO_DE_BASE_ANTIGO);
+    expect(md5(TEXTO_ANTIGO)).toBe(MD5_TEXTO_DE_BASE_ANTIGO);
+  });
+
+  it("a constante desta versão é o MD5 do platform.md atual", () => {
+    const real = md5(TEXTO_ATUAL);
+    expect(
+      MD5_TEXTO_DE_BASE_DESTA_VERSAO,
+      `o platform.md mudou: cole em MD5_TEXTO_DE_BASE_DESTA_VERSAO o hash novo "${real}"`,
+    ).toBe(real);
+  });
+
+  it("o módulo não lê arquivo: sem node:fs nem playbook-seed (rastreio do build)", () => {
+    expect(FONTE_DO_MODULO).not.toContain("node:fs");
+    expect(FONTE_DO_MODULO).not.toContain("playbook-seed");
   });
 
   describe("classificarTextoDeBase", () => {
     it("reconhece o padrão anterior à v1.22.0", () => {
-      expect(classificarTextoDeBase(TEXTO_ANTIGO, TEXTO_ATUAL)).toBe("padrao_antigo");
+      expect(classificarTextoDeBase(TEXTO_ANTIGO)).toBe("padrao_antigo");
     });
 
     it("reconhece quando o texto gravado é igual ao da versão instalada", () => {
-      expect(classificarTextoDeBase(TEXTO_ATUAL, TEXTO_ATUAL)).toBe("igual");
+      expect(classificarTextoDeBase(TEXTO_ATUAL)).toBe("igual");
     });
 
     it("marca como diferente quando foi personalizado ou é de outra versão", () => {
-      expect(classificarTextoDeBase("## Personalizado\nAtenda com clareza.\n", TEXTO_ATUAL)).toBe(
-        "diferente",
-      );
+      expect(classificarTextoDeBase("## Personalizado\nAtenda com clareza.\n")).toBe("diferente");
     });
 
     it("retorna ausente quando não há conteúdo gravado", () => {
-      expect(classificarTextoDeBase(null, TEXTO_ATUAL)).toBe("ausente");
+      expect(classificarTextoDeBase(null)).toBe("ausente");
     });
   });
 
@@ -128,10 +148,16 @@ describe("texto-de-base-da-plataforma (#7034)", () => {
       await expect(lerSituacaoDoTextoDeBaseNoPool(poolFalso({ rows: [] }))).resolves.toBe("ausente");
     });
 
-    it("é fail-open: erro na query devolve null sem lançar", async () => {
+    it("é fail-open: erro na query devolve null sem lançar e registra no log", async () => {
+      const aviso = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
       await expect(
         lerSituacaoDoTextoDeBaseNoPool(poolFalso({ erro: new Error("connection lost") })),
       ).resolves.toBeNull();
+      expect(aviso).toHaveBeenCalledWith(
+        expect.stringContaining("texto de base"),
+        expect.objectContaining({ detalhe: "connection lost" }),
+      );
+      aviso.mockRestore();
     });
   });
 });
