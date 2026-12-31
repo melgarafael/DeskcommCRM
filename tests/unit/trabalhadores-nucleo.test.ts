@@ -104,10 +104,16 @@ describe("o que o trabalhador lê", () => {
     expect(instrucoesDoTrabalho(trabalho)).toContain("- Termine sempre com");
     expect(instrucoesDoTrabalho(trabalho)).not.toContain("sem concluir");
   });
-  it("modelo que fala em conversas ou dúvidas sabe ler conversa", () => {
-    const falam = listarModelos((t) => t).filter((m) => /conversas|dúvidas/i.test([m.descricao, ...m.tarefas_sugeridas.map((x) => x.pedido)].join(" ")));
-    expect(falam.map((m) => m.id)).toEqual(expect.arrayContaining(["analista", "treinador"]));
+  it("tarefa pronta que fala em conversas ou dúvidas é de quem sabe ler conversa", () => {
+    const falam = listarModelos((t) => t).filter((m) => m.tarefas_sugeridas.some((x) => /conversas|dúvidas/i.test(x.pedido)));
+    expect(falam.map((m) => m.id)).toEqual(["analista"]);
     for (const m of falam) expect(ferramentasDasFuncoes(m.funcoes), m.id).toContain("trabalho_ler_conversa");
+    // Quem prepara a mudança não lê as conversas que vão avaliá-la.
+    expect(listarModelos((t) => t).filter((m) => m.funcoes.includes("treinador") && m.funcoes.includes("analista"))).toEqual([]);
+  });
+  it("quem não tem como propor não recebe ordem de propor, em autonomia nenhuma", () => {
+    for (const funcao of ["coordenador", "analista", "testador"] as const)
+      for (const autonomia of [2, 3, 4] as const) expect(instrucoesDoTrabalho({ ...trabalho, funcoes: [funcao], autonomia })).not.toMatch(/proponha mudança|Você propõe/);
   });
   it("o dia de hoje é o da empresa, não o do servidor", () => {
     expect(pedidoDoTrabalho(trabalho, "America/Sao_Paulo", new Date("2026-01-13T01:00:00Z"))).toContain("Hoje é 2026-01-12 (fuso America/Sao_Paulo).");

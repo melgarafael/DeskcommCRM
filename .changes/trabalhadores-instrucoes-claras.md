@@ -1,7 +1,7 @@
 ---
-impacto: capacidade_nova
-secao: alterado
-titulo: O Treinador do agente lê as conversas antes de sugerir melhorias
+impacto: nada_mudou
+secao: corrigido
+titulo: Trabalhadores de IA recebem instruções mais claras
 ---
 
-O modelo "Treinador do agente" agora também lê as conversas do período, para basear as melhorias no que os clientes perguntam. As mensagens prontas dos modelos por segmento deixaram de afirmar o que ninguém conferiu, como horários acabando ou imóveis novos. Quem já criou um trabalhador por um modelo fica como está; para o Treinador ler conversas, marque também a função Analista.
+As mensagens prontas dos modelos por segmento deixaram de afirmar o que ninguém conferiu, como horários acabando ou imóveis novos. O modelo "Treinador do agente" agora diz que não lê conversas: para melhorar o agente com base nelas, peça antes uma análise ao Analista. A tarefa aberta a partir de um achado não mostra mais nomes internos do sistema.

@@ -138,7 +138,7 @@ Nunca prometa resultado, renda ou prazo de aprendizado.`,
     retornos: [
       retorno(
         "Pagamento não concluído",
-        "Oi! Vi que sua matrícula ficou pela metade. Teve algum problema no pagamento?",
+        "Oi! Ficou alguma dúvida para concluir sua matrícula?",
         "Olá! Ainda quer entrar no curso? Posso tirar qualquer dúvida antes de você decidir.",
       ),
     ],

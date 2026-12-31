@@ -72,14 +72,14 @@ const MODELOS: Record<string, Modelo> = {
   },
   treinador: {
     nome: "Treinador do agente",
-    descricao: "Lê as conversas, prepara melhorias no agente que atende os clientes e testa antes de você publicar.",
-    funcoes: ["analista", "treinador", "testador"],
+    descricao: "Prepara melhorias no agente que atende os clientes e testa antes de você publicar. Não lê conversas: para partir delas, peça antes uma análise ao Analista.",
+    funcoes: ["treinador", "testador"],
     autonomia: 2,
-    missao: "Melhorar as respostas do agente com base em conversas reais, uma mudança pequena por vez.",
+    missao: "Melhorar as respostas do agente, uma mudança pequena por vez, sempre comparada com a versão atual.",
     tarefas: [
       {
         titulo: "Melhorar as respostas do agente",
-        pedido: "Com base nas dúvidas mais comuns, prepare uma melhoria no agente e compare com a versão atual.",
+        pedido: "Revise as instruções, as ferramentas e os materiais do agente, prepare a melhoria que mais ajuda o cliente e compare com a versão atual.",
         tipo: "preparar",
       },
     ],
