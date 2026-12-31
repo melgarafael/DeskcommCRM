@@ -45,6 +45,7 @@ const servidor = lerPasta("lib/trabalhadores") + lerPasta("app/api/v1/trabalhado
 /** O que as operações citam e que nunca chega à tela: tabelas, ações de automação e códigos comparados por dentro. */
 const INTERNOS = [
   "ai_agent", "ai_agents", "ai_agent_versions", "calendar_event_types", "campaign_suppressions", "crm_lead", "crm_leads", "crm_stages", "crm_tasks",
+  "channel_sessions", "message_templates", "meta_templates",
   "followup_flow_pointer", "followup_flow_pointers", "followup_flow_versions", "org_memory_entries", "contact_id", "recipient_address_hash",
   "add_tag", "remove_tag", "apply_task_plan", "archive_conversation", "assign_owner", "create_task", "define_sector", "set_lead_date_field", "move_lead",
   "archived_at", "sem_numero", "crm_pipelines", "pointer_id", "draft_graph", "trigger_config", "handoff_policy",

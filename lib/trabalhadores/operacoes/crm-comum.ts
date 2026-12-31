@@ -44,7 +44,7 @@ export async function impedimentosDe(conferir: () => Promise<unknown>, onde?: st
 }
 
 /** Uma linha da empresa, ou nada. Toda leitura por id daqui passa pela empresa. */
-export async function lerLinha<T>(ctx: CtxOperacao, tabela: string, id: string, colunas: string): Promise<T | null> {
+export async function lerLinha<T>(ctx: Pick<CtxOperacao, "admin" | "orgId">, tabela: string, id: string, colunas: string): Promise<T | null> {
   const { data, error } = await ctx.admin
     .from(tabela)
     .select(colunas)

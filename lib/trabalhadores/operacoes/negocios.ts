@@ -20,6 +20,7 @@ import { LIMITES } from "../contratos";
 import { atorDe, efeitosDaSequencia, idDoItem, itemPrevisto, lerLinha, somarEfeitos } from "./crm-comum";
 import { atende, lerAgentesDaSequencia, numeroParaConversaNova } from "./negocios-agente";
 import { preverCobrancaMensal, preverEntradaNaEtapa, type EtapaDeDestino } from "./negocios-efeitos";
+import { lerGrafo, lerModelosCitados, lerNumeros, numeroMudou, retratoDoNumero } from "./negocios-mensagens";
 import { foraDoLote, lerParaPrever, lerSituacoes, mudouDesdeAPrevia, retratoDe, type SituacaoDoNegocio } from "./negocios-situacao";
 import type { Conferencia, CtxOperacao, EfeitoPrevisto, Impedimento, ItemDaProposta, ItemPrevisto, Operacao } from "./tipos";
 
@@ -381,10 +382,9 @@ export const negociosInscrever: Operacao<NegociosInscrever> = {
     else if (fluxo.surface === "atendimento") impedimentos.push({ codigo: "fluxo_e_roteiro_de_atendimento", onde: "fluxo_id" });
     else if (fluxo.status !== "active" || !fluxo.active_version_id) impedimentos.push({ codigo: "fluxo_desligado", onde: "fluxo_id" });
 
-    const versao = fluxo?.active_version_id
-      ? await lerLinha<{ graph: unknown }>(ctx, "followup_flow_versions", fluxo.active_version_id, "graph")
-      : null;
-    const grafo = flowGraphSchema.safeParse(versao?.graph);
+    const desenho = await lerGrafo(ctx, fluxo?.active_version_id);
+    const grafo = flowGraphSchema.safeParse(desenho);
+    const modelos = (await lerModelosCitados(ctx, desenho)).impressao;
     const org = await ctx.admin.from("organizations").select("timezone").eq("id", ctx.orgId).maybeSingle();
     if (org.error) throw new Error(`organizations: ${org.error.message}`);
     if (c.ritmo?.fuso && !fusoValido(c.ritmo.fuso)) impedimentos.push({ codigo: "fuso_invalido", onde: "ritmo.fuso" });
@@ -423,9 +423,13 @@ export const negociosInscrever: Operacao<NegociosInscrever> = {
       }
       return item;
     });
+    const canalDe = (i: ItemPrevisto) => i.depois.canal_id as string | null;
+    const numeros = await lerNumeros(ctx, itens.flatMap((i) => (i.situacao === "pendente" && canalDe(i)) || []));
+    for (const i of itens) if (i.situacao === "pendente") i.antes = { ...i.antes, ...retratoDoNumero(numeros.get(canalDe(i) ?? "")) };
     return {
       conteudo: c,
-      base: { versao_ativa: fluxo?.active_version_id ?? null, ritmo },
+      // Sem modelo citado, a versão da sequência já guarda todo o texto.
+      base: { versao_ativa: fluxo?.active_version_id ?? null, ritmo, ...(modelos ? { modelos_de_mensagem: modelos } : {}) },
       itens,
       efeitos: somarEfeitos(itens.flatMap((i) => i.efeitos)),
       impedimentos,
@@ -440,6 +444,11 @@ export const negociosInscrever: Operacao<NegociosInscrever> = {
     if (fluxo.active_version_id !== proposta.base.versao_ativa) {
       return { ok: false, situacao: "recusado", motivo: "mudou_desde_a_previa" };
     }
+    // O modelo mora fora da versão: ele muda sem a sequência mudar.
+    const modelos = proposta.base.modelos_de_mensagem;
+    if (modelos && (await lerModelosCitados(ctx, await lerGrafo(ctx, fluxo.active_version_id))).impressao !== modelos) {
+      return { ok: false, situacao: "recusado", motivo: "mudou_desde_a_previa" };
+    }
     const { motivo, s } = await relerParaAplicar(ctx, item);
     if (!s) return pulado(motivo as string);
     if (s.contato_id !== item.depois.contato_id) return { ok: false, situacao: "recusado", motivo: "mudou_desde_a_previa" };
@@ -447,6 +456,9 @@ export const negociosInscrever: Operacao<NegociosInscrever> = {
     const fora = foraDaSequencia(s, vivos, proposta.conteudo.canal_id);
     if (fora) return pulado(fora);
     const { agente, canal_id } = item.depois as unknown as DepoisDeInscrever;
+    if (canal_id && numeroMudou(item.antes, (await lerNumeros(ctx, [canal_id])).get(canal_id))) {
+      return { ok: false, situacao: "recusado", motivo: "mudou_desde_a_previa" };
+    }
     const segue = agente === null || (await lerAgentesDaSequencia(ctx, fluxo.id)).some((a) => a.id === agente && atende(a, canal_id, s.funil_id));
     return segue ? { ok: true } : { ok: false, situacao: "recusado", motivo: "mudou_desde_a_previa" };
   },

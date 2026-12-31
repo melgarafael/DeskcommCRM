@@ -16,6 +16,7 @@ import { ensaioDaProposta } from "../ensaio/ensaio";
 import { exigirQueNadaSegure, exigirQueNadaSegureAMelhoria, oQueSeguraOAgente, protegidasDaProposta, type PerguntaProtegida } from "../ensaio/protegidas";
 import { operacaoDe } from "../operacoes";
 import { idDoItem } from "../operacoes/crm-comum";
+import { lerSequenciaDaProposta } from "../operacoes/negocios-mensagens";
 import { retornoNoTempo } from "../operacoes/retorno-no-tempo";
 import type { EfeitoPrevisto } from "../operacoes/tipos";
 import type {
@@ -196,6 +197,7 @@ async function detalheDoTrabalhador(admin: SupabaseClient, pool: pg.Pool, orgId:
   if (!p) return null;
   const papel = operacaoDe(p.operacao)?.papelParaAprovar ?? "admin";
   const daEmpresa = (tabela: string, colunas: string) => admin.from(tabela).select(colunas).eq("organization_id", orgId);
+  const sequencia = p.operacao === "negocios.inscrever" && !p.redigido_em ? await lerSequenciaDaProposta({ admin, orgId }, p) : null;
   const [tarefa, execucao, decisoes, nova, nomes, ensaio, protegidas, provas] = await Promise.all([
     ler<{ titulo: string | null; trabalhador_id: string | null; redigido_em: string | null } | null>(
       daEmpresa("trabalhadores_tarefas", "titulo, trabalhador_id, redigido_em").eq("id", p.tarefa_id).maybeSingle(), "trabalhadores_tarefas",
@@ -214,7 +216,7 @@ async function detalheDoTrabalhador(admin: SupabaseClient, pool: pg.Pool, orgId:
       daEmpresa("trabalhadores_propostas", "id").eq("substitui_id", id).order("created_at", { ascending: false }).limit(1).maybeSingle(),
       "trabalhadores_propostas",
     ),
-    nomesDosIds(admin, orgId, p.itens.map((i) => [i.alvo_id, i.antes, i.depois])),
+    nomesDosIds(admin, orgId, [p.itens.map((i) => [i.alvo_id, i.antes, i.depois]), sequencia?.grafo]),
     ensaioDaProposta(pool, orgId, id),
     protegidasDaProposta(pool, orgId, id),
     p.achado_id && !p.redigido_em
@@ -276,6 +278,7 @@ async function detalheDoTrabalhador(admin: SupabaseClient, pool: pg.Pool, orgId:
       no_tempo: noTempo[n] ?? null,
     })),
     nomes: redigida ? {} : Object.fromEntries(nomes),
+    sequencia,
     custo_microdolares: execucao?.custo_microdolares ?? null,
     ensaio_id: ensaio?.id ?? null,
     ultimo_teste: ensaio && { situacao: ensaio.situacao, placar: ensaio.placar, por_pessoa: ensaio.por_pessoa },

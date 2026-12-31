@@ -292,6 +292,39 @@ describe("um lote do mesmo tipo", () => {
   });
 });
 
+describe("colocar clientes em uma sequência", () => {
+  const numero = { id: uuid(70), nome: "Loja Centro", telefone: null, conectado: true, mudou: false };
+  const no = (id: string, type: string, config: CampoDeProposta) => ({ id, type, label: id, position: { x: 0, y: 0 }, config });
+  const sequencia = {
+    fluxo_id: uuid(60),
+    grafo: {
+      nodes: [no("i", "trigger", {}), no("a", "action", { mode: "text", body: "Oi! Ainda faz sentido?" }), no("f", "end", { outcome: "exhausted" })],
+      edges: [["i", "a"], ["a", "f"]].map(([source, target], n) => ({ id: `l${n}`, source: source!, target: target!, priority: 0, condition: { type: "always" } })),
+    },
+    modelos: {}, modelos_mudaram: false, numeros: [numero],
+  };
+  const inscrever = proposta().itens.map((i) => ({ ...i, acao: "inscrever", depois: { canal_id: numero.id }, antes: { numero_telefone: null, numero_conectado: true } }));
+
+  it("o texto e o número aparecem antes da lista e do botão, e a conta segue os marcados", async () => {
+    servidor.responder(`get ${caminho}`, { data: proposta({ operacao: "negocios.inscrever", itens: inscrever, sequencia }) });
+    montar(<PropostaNaTela id={ID} />);
+    const quadro = await screen.findByRole("region", { name: "O que o cliente vai receber" });
+    expect(within(quadro).getByText("Oi! Ainda faz sentido?")).toBeTruthy();
+    expect(quadro.textContent).toContain("Loja Centro (2 clientes)");
+    const antes = Node.DOCUMENT_POSITION_FOLLOWING;
+    expect(quadro.compareDocumentPosition(screen.getByRole("list", { name: "O que muda em cada um" })) & antes).toBeTruthy();
+    expect(quadro.compareDocumentPosition(botao("Aprovar e aplicar")) & antes).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Negócio 10"));
+    expect(quadro.textContent).toContain("Loja Centro (1 cliente)");
+  });
+
+  it("nas outras propostas o quadro não existe", async () => {
+    montar(<PropostaNaTela id={ID} />);
+    await screen.findByRole("region", { name: "O que muda" });
+    expect(screen.queryByRole("region", { name: "O que o cliente vai receber" })).toBeNull();
+  });
+});
+
 describe("tudo o que será gravado aparece em palavras", () => {
   const abrir = async (depois: ItemDaProposta["depois"]) => {
     servidor.responder(`get ${caminho}`, { data: proposta({ itens: [{ ...proposta().itens[0]!, depois }] }) });

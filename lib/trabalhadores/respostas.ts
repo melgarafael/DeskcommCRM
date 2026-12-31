@@ -709,6 +709,32 @@ export interface ItemDaProposta {
     ensaio_id: string;
   } | null;
 }
+/** Um modelo que a sequência cita. `textos` tem mais de um quando números diferentes guardam textos diferentes. */
+export interface ModeloDaSequencia {
+  tipo: "pronto" | "aprovado";
+  textos: string[];
+  arquivos: ("imagem" | "video" | "audio" | "arquivo")[];
+  /** Falso: hoje o envio seria recusado, e o cliente não recebe esta mensagem. */
+  pode_sair: boolean;
+}
+export interface NumeroDeSaida {
+  id: string;
+  nome: string | null;
+  telefone: string | null;
+  conectado: boolean;
+  /** Trocou de telefone ou caiu depois que a proposta foi preparada. */
+  mudou: boolean;
+}
+/** O que o cliente vai receber de uma sequência, lido da versão gravada na proposta. */
+export interface SequenciaDaProposta {
+  fluxo_id: string;
+  /** O desenho inteiro. Nulo ou ilegível: a tela diz que não dá para mostrar. */
+  grafo: CampoDeProposta;
+  modelos: { [id: string]: ModeloDaSequencia };
+  /** Um modelo citado não é mais o de quando a proposta foi preparada: o texto dele não vem. */
+  modelos_mudaram: boolean;
+  numeros: NumeroDeSaida[];
+}
 /** GET /propostas/[id] */
 export interface PropostaDetalhe extends PropostaResumo {
   tarefa_titulo: string | null;
@@ -720,6 +746,8 @@ export interface PropostaDetalhe extends PropostaResumo {
   itens: ItemDaProposta[];
   /** Nome de cada id que aparece em `antes` e `depois` (etapa, pessoa, funil, agente). */
   nomes?: { [id: string]: string };
+  /** Só quando a proposta coloca clientes em uma sequência e o texto dela não foi apagado. */
+  sequencia?: SequenciaDaProposta | null;
   custo_microdolares: number | null;
   ensaio_id: string | null;
   /** Como ficou o teste mais novo desta proposta. `por_pessoa` falso: um trabalhador pediu, e ele só informa. */

@@ -22,8 +22,8 @@ const FORA: readonly SituacaoDoItem[] = ["pulado", "recusado", "excluido"];
 export const ehLote = (itens: ItemNaTela[]) =>
   itens.length > 1 && itens.every((i) => i.acao === itens[0]!.acao && i.alvo_tipo === itens[0]!.alvo_tipo);
 
-/** São de cada um por natureza: na linha só repetiriam o nome e a ordem. Ficam no antes e depois aberto. */
-const SO_ABERTO = ["contato_id", "vaga"];
+/** São de cada um por natureza, ou já estão no quadro das mensagens: na linha só repetiriam. Ficam no antes e depois aberto. */
+const SO_ABERTO = ["contato_id", "vaga", "numero_telefone", "numero_conectado"];
 const camposDaLinha = (i: ItemNaTela) => camposAlemDoNome(i).filter((c) => !SO_ABERTO.includes(c));
 
 /** O antes e o depois de um campo, para comparar. `null`: o item não cita o campo. */

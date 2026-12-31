@@ -134,6 +134,8 @@ Quando a equipe prepara uma mudança, ela aparece em **Aprovações** com o ante
 - **Pedir ajuste**, escrevendo o que mudar;
 - **Rejeitar**.
 
+Quando a mudança coloca clientes em uma sequência, o quadro **O que o cliente vai receber** mostra o texto de cada mensagem, a espera entre elas e o número por onde saem, com quantos clientes em cada um. Quando é a IA que escreve na hora, aparece a orientação que ela recebe. Se a sequência ou um modelo de mensagem mudar depois disso, a proposta é refeita para você ler de novo. Se o número mudar ou cair, quem sairia por ele fica de fora.
+
 A proposta espera 72 horas. Depois disso, peça uma nova. Algumas mudanças só um administrador pode aprovar.
 
 Antes de aprovar, a tela diz se dá para desfazer. Se der, o botão **Desfazer** aparece depois que a mudança entra. O que alguém mudou depois dela continua como está.
