@@ -59530,6 +59530,17 @@ create trigger trg_contacts_anonimizado_apaga_cliques_ctwa
   when (new.is_anonymized = true and coalesce(old.is_anonymized, false) = false)
   execute function public.fn_apaga_cliques_ctwa_de_contato_anonimizado();
 
+-- ---- Índices das entradas por anúncio (migration 9854) ----
+-- manifest: Índices para a leitura de "Entradas por anúncio" (#6424): cliques da Meta por organização e data do clique, e os do Google por organização e data do consumo (`matched_at`), sem varrer o acervo inteiro.
+create index if not exists meta_ctwa_click_dispatches_org_captured_idx
+  on public.meta_ctwa_click_dispatches (organization_id, captured_at desc);
+
+-- Só o clique consumido entra no relatório, no mês do consumo; o índice parcial ignora o vestíbulo
+-- de tokens ainda não casados (e cliques que nunca viraram conversa).
+create index if not exists google_ads_click_refs_org_matched_idx
+  on public.google_ads_click_refs (organization_id, matched_at desc)
+  where matched_at is not null;
+
 -- ---- o escopo da conversa avaliado uma vez por consulta (migration 0726) ----
 -- manifest: O escopo de leitura da conversa passa a ser avaliado UMA VEZ por consulta (`fn_conversation_scope()`) em vez de uma vez por linha (`fn_can_view_conversation`): a caixa de entrada deixa de custar ~7 ms por linha no RLS (#3090)
 --
