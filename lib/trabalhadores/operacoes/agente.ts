@@ -77,8 +77,9 @@ async function agenteEVersao(ctx: CtxOperacao, agentId: string) {
   const publicada = agente?.published_version_id ? await lerVersao(ctx, agentId, agente.published_version_id) : null;
   if (!agente || agente.archived_at) return { recusa: "agente_nao_encontrado" } as const;
   if (publicada) return { agente, atual: publicada } as const;
-  const rascunho = agente.published_version_id ? null : await rascunhoVigente(getRequestPool(), ctx.orgId, agentId);
-  if (!rascunho) return { recusa: "agente_sem_versao_publicada" } as const;
+  if (agente.published_version_id) return { recusa: "agente_sem_versao_publicada" } as const;
+  const rascunho = await rascunhoVigente(getRequestPool(), ctx.orgId, agentId);
+  if (!rascunho) return { recusa: "agente_sem_rascunho" } as const;
   return { agente, atual: rascunho.linha, rascunho: rascunho.copia } as const;
 }
 
@@ -176,18 +177,26 @@ async function escreverNoRascunho(ctx: CtxOperacao, item: ItemDaProposta, m: Mud
     requestId: ctx.requestId,
     metadata: { version_id: gravado.id, fields: Object.keys(m.depois), source: "trabalhadores" },
   });
-  return recibo(item, gravado);
+  return reciboDoRascunho(item, gravado);
 }
 
 const publicada = (ctx: CtxOperacao, id: string) =>
   lerLinha<{ id: string; version_number: number; published_at: string | null }>(ctx, "ai_agent_versions", id, "id, version_number, published_at")
     .then((v) => (v?.published_at ? v : null));
 
-const recibo = (item: ItemDaProposta, versao: { id: string; version_number: number }, anterior?: string): Recibo => ({
+const recibo = (item: ItemDaProposta, versao: { id: string; version_number: number }, anterior: string): Recibo => ({
   alvo_tipo: "agente",
   alvo_id: item.alvo_id,
   versao: versao.version_number,
-  detalhe: { versao_id: versao.id, ...(anterior ? { versao_anterior: anterior } : {}) },
+  detalhe: { versao_id: versao.id, versao_anterior: anterior },
+});
+
+/** `versao_id` diria que o trabalhador publicou: quem publica o rascunho é uma pessoa, depois. */
+const reciboDoRascunho = (item: ItemDaProposta, r: { id: string; version_number: number }): Recibo => ({
+  alvo_tipo: "agente",
+  alvo_id: item.alvo_id,
+  versao: r.version_number,
+  detalhe: { rascunho_id: r.id },
 });
 
 /** Conferir, aplicar, achar e desfazer são iguais para quem altera e para quem volta uma versão. */
@@ -226,7 +235,7 @@ const PUBLICACAO = {
     if (noRascunho) {
       // A mesma linha, mesmo que uma pessoa já a tenha publicado.
       const linha = await lerVersao(ctx, item.alvo_id as string, copiar_de);
-      return linha && pontaDoRascunho(linha, noRascunho) === "depois" ? recibo(item, linha) : null;
+      return linha && pontaDoRascunho(linha, noRascunho) === "depois" ? reciboDoRascunho(item, linha) : null;
     }
     const nova = await publicada(ctx, versaoDoItem(item));
     if (!nova || (await publicada(ctx, versaoQueDesfaz(item)))) return null;
@@ -373,8 +382,8 @@ export const agenteReverter: Operacao<AgenteReverter> = {
 
   async prever(ctx, c) {
     const lido = await agenteEVersao(ctx, c.agent_id);
+    if (lido.recusa === "agente_sem_rascunho" || lido.rascunho) return impedida(c, { codigo: "agente_sem_versao_publicada", onde: "agent_id" });
     if (lido.recusa) return impedida(c, { codigo: lido.recusa, onde: "agent_id" });
-    if (lido.rascunho) return impedida(c, { codigo: "agente_sem_versao_publicada", onde: "agent_id" });
     const { agente, atual } = lido;
     const alvo = await lerVersao(ctx, c.agent_id, c.versao_id);
     if (!alvo) return impedida(c, { codigo: "version_not_found", onde: "versao_id" });

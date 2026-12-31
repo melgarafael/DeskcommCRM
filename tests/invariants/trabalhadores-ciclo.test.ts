@@ -312,6 +312,8 @@ describe("agente que nunca foi publicado", () => {
     expect(await valor("select count(*)::int from public.trabalhadores_avaliacoes where proposta_id = $1", [id])).toBe(0);
     const acoes = () => vi.mocked(audit).mock.calls.map(([x]) => x.action as string).filter((x) => x.startsWith("ai_agent."));
     expect(acoes()).toEqual(["ai_agent.version_updated"]);
+    const recibo = () => valor("select recibo from public.trabalhadores_itens where proposta_id = $1", [id]);
+    expect(await recibo()).toMatchObject({ alvo_id: a.agente, detalhe: { rascunho_id: a.rascunho } });
 
     expect(await reverterProposta(admin, pool, alvo(id), dono)).toMatchObject({ situacao: "revertida" });
     expect(await estado()).toEqual(soRascunho(ORIGINAL));
@@ -395,7 +397,7 @@ describe("agente que nunca foi publicado", () => {
     const item = p.itens[0]!;
     expect([await agenteAlterar.localizar(ctx, p as never, item), await agenteAlterar.noAr!(ctx, p as never, item)]).toEqual([null, "nada"]);
     await agenteAlterar.aplicar(ctx, p as never, item);
-    expect(await agenteAlterar.localizar(ctx, p as never, item)).toMatchObject({ alvo_id: a.agente, versao: 1 });
+    expect(await agenteAlterar.localizar(ctx, p as never, item)).toEqual({ alvo_tipo: "agente", alvo_id: a.agente, versao: 1, detalhe: { rascunho_id: a.rascunho } });
     await editar("max_steps", 9);
     expect([await agenteAlterar.localizar(ctx, p as never, item), await agenteAlterar.noAr!(ctx, p as never, item)]).toEqual([null, "nao_da_para_saber"]);
   });
@@ -406,7 +408,8 @@ describe("agente que nunca foi publicado", () => {
     expect(await impedimentos("agente.reverter", { agent_id: a.agente, versao_id: a.rascunho })).toEqual(["agente_sem_versao_publicada"]);
     expect(await impedimentos("agente.alterar", trocarPrompt(a.agente), await abrirEmpresa())).toEqual(["agente_nao_encontrado"]);
     await editar("status", "archived");
-    expect(await impedimentos("agente.alterar", trocarPrompt(a.agente))).toEqual(["agente_sem_versao_publicada"]);
+    expect(await impedimentos("agente.alterar", trocarPrompt(a.agente))).toEqual(["agente_sem_rascunho"]);
+    expect(await impedimentos("agente.reverter", { agent_id: a.agente, versao_id: a.rascunho })).toEqual(["agente_sem_versao_publicada"]);
   });
 });
 

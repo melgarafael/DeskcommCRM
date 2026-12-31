@@ -263,6 +263,7 @@ export const MOTIVO: Record<string, string> = {
   recusado_na_hora: "O sistema recusou a mudança na hora de aplicar.",
   depende_do_funil: "O funil do qual este item depende não foi criado.",
   agente_nao_encontrado: "O agente não existe mais.",
+  agente_sem_rascunho: "O agente não tem versão no ar nem rascunho para mudar. Abra o agente, salve um rascunho e peça de novo.",
   agente_sem_versao_publicada: "O agente ainda não tem uma versão no ar. A primeira publicação é feita por uma pessoa.",
   agente_recusado: "A configuração do agente não foi aceita.",
   nao_encontrado: "O item não existe mais.",
