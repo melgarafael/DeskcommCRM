@@ -121,6 +121,8 @@ export const KIND_LABEL = {
   // Régua de cobrança ou teto de IA do plano: quem resolve é o admin, em Plano e cobrança.
   cobranca: "Plano e cobrança da empresa precisam de atenção",
   email_de_login_trocado: "O e-mail de login de uma pessoa da equipe foi trocado",
+  conta_de_login_trancada: "O login de uma pessoa da equipe foi trancado",
+  pico_de_falhas_de_login: "Muitas senhas erradas na equipe",
   // Rótulo do kind: o que aconteceu (pago, a conferir, devolvido) está no título.
   pagamento_do_cliente: "Pagamento de um cliente",
   conta_de_recebimento: "A conta de recebimento da empresa precisa de atenção",

@@ -54,6 +54,7 @@ import { avisoDeEtapaHandler } from "@/lib/leads/aviso-de-etapa.handler";
 import { avisoAoDonoDaCarteira } from "@/lib/carteira/aviso-ao-dono";
 import { comandaDoGanhoHandler } from "@/lib/financeiro/comanda-do-ganho.handler";
 import { webPushInboundHandler } from "@/lib/notifications/push.handler";
+import { avisosDeLoginHandler, avisosDeLoginNoWhatsAppHandler } from "@/lib/auth/avisos-de-login.handler";
 import { avisoDePropostaNoWhatsAppHandler } from "@/lib/propostas/aviso-no-whatsapp.handler";
 import { aiHandoffFromSentimentHandler } from "@/workers/ai-handoff-from-sentiment.handler";
 import { aiResponseHandler } from "@/workers/ai-response-worker.handler";
@@ -103,6 +104,7 @@ const RODA: EventHandler[] = [
   // Conector nativo da Yampi: entrada do webhook materializada em `orders`,
   // mesma regra da Nuvemshop (sem saída para o cliente).
   yampiOrderHandler,
+  avisosDeLoginHandler,
 ];
 
 const PULA: EventHandler[] = [
@@ -123,6 +125,7 @@ const PULA: EventHandler[] = [
   avisoDeCasoAoSuporteHandler,
   avisoDeHandoffHandler,
   avisoDePropostaNoWhatsAppHandler,
+  avisosDeLoginNoWhatsAppHandler,
   avisoDeAgendamentoNoWhatsAppHandler,
   conversaoDeVendaHandler,
   conversaoDeQualificacaoHandler,

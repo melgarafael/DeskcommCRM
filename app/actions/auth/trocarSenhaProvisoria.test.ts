@@ -29,6 +29,7 @@ const h = vi.hoisted(() => ({
   redirect: vi.fn(),
   log: vi.fn(),
   zerar: vi.fn(async () => undefined),
+  contaTrancada: vi.fn(async (_email: string) => false),
 }));
 
 vi.mock("next/headers", () => ({
@@ -40,6 +41,11 @@ vi.mock("@/lib/auth/server", () => ({ loadAuthUser: h.loadAuthUser }));
 vi.mock("@/lib/auth/cache-curto", () => ({ invalidarUsuario: h.invalidar }));
 vi.mock("@/lib/auth/tentativas-no-servico", () => ({ zerarTentativasNoServico: h.zerar }));
 vi.mock("@/lib/audit", () => ({ audit: h.audit }));
+vi.mock("@/lib/auth/conta-trancada", () => ({
+  contaTrancada: h.contaTrancada,
+  contarFalhaDaConta: vi.fn(async () => false),
+  destrancarConta: vi.fn(async () => true),
+}));
 vi.mock("@/lib/logger", () => ({ logger: { error: h.log, warn: vi.fn(), info: vi.fn() } }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => ({ auth: { updateUser: h.updateUser } })),
@@ -100,6 +106,14 @@ beforeEach(() => {
 });
 
 describe("trocarSenhaProvisoria — o gate do primeiro acesso", () => {
+  it("conta trancada até redefinir: não chega a trocar a senha", async () => {
+    h.contaTrancada.mockResolvedValueOnce(true);
+
+    expect(await trocarSenhaProvisoria(entrada)).toEqual({ ok: false, error: "conta_trancada" });
+    expect(h.contaTrancada).toHaveBeenCalledWith("pessoa@empresa.test");
+    expect(h.updateUser).not.toHaveBeenCalled();
+  });
+
   it("troca a senha, apaga a marca, derruba o snapshot e leva para /app", async () => {
     const res = await trocarSenhaProvisoria(entrada);
 

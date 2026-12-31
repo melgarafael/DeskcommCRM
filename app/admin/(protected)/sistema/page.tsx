@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { notFound } from "next/navigation";
 
 import { LinhaDoRecurso } from "@/components/recursos-opcionais/LinhaDoRecurso";
+import { desafioDe, lerCaptchaDoLogin } from "@/lib/auth/captcha-do-login";
 import { loadAuthUser } from "@/lib/auth/server";
 import { lerAssinaturaDasEntregas } from "@/lib/channels/assinatura-das-entregas";
 import { lerConfiguracaoDoAceiteDoRiscoNoQr } from "@/lib/instalacao/aceite-do-risco-no-qr-servidor";
@@ -24,6 +25,7 @@ import { detectarServidor } from "@/lib/recursos-opcionais/estado";
 
 import { FormularioDeComportamento, FormularioDeModulos } from "./_form";
 import { FormularioDoAceiteDoRiscoNoQr } from "./_aceite-do-risco";
+import { FormularioDoCaptchaDoLogin } from "./_captcha-do-login";
 import { AvisoTextoDeBase } from "./_aviso-texto-de-base";
 import { FormularioDeModulosPorEmpresa } from "./_modulos-por-empresa";
 import { FormularioDoMoldeDeIa } from "./_molde-de-ia";
@@ -100,7 +102,7 @@ export default async function Page({
   // O valor EFETIVO (linha acima, `.env` como piso): a tela mostra o que está
   // valendo de verdade, e não o que a linha diria se ela existisse.
   const admin = createAdminClient();
-  const [comportamento, aceiteDoRiscoNoQr, ligados, servidor, assinatura, molde, situacaoTextoDeBase] =
+  const [comportamento, aceiteDoRiscoNoQr, ligados, servidor, assinatura, molde, situacaoTextoDeBase, captcha] =
     await Promise.all([
       carregarComportamentoDaInstalacao(),
       lerConfiguracaoDoAceiteDoRiscoNoQr(admin),
@@ -109,6 +111,7 @@ export default async function Page({
       lerAssinaturaDasEntregas(admin),
       lerMoldeDeIa(admin),
       lerSituacaoDoTextoDeBase(admin),
+      lerCaptchaDoLogin(),
     ]);
   // O molde de IA das empresas novas (migration 9096). Leitura que falhou vira
   // "nenhum" na tela, com a lista travada: o seletor não oferece escolha sobre
@@ -214,6 +217,7 @@ export default async function Page({
           }
         />
         <FormularioDoAceiteDoRiscoNoQr inicial={aceiteDoRiscoNoQr} />
+        <FormularioDoCaptchaDoLogin inicial={captcha && desafioDe(captcha)} />
         <FormularioDoMoldeDeIa inicial={moldeAtual} empresas={empresasDoMolde} resumoInicial={resumoDoMolde} />
         <ul className="space-y-3">
           {outrasChaves.map((r) => (

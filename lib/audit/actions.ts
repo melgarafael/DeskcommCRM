@@ -55,8 +55,14 @@ export const AUDIT_ACTIONS = [
    */
   "auth.login_bloqueio_5min",
   "auth.login_bloqueio_30min",
+  "auth.login_bloqueio_ate_redefinir",
   /** A senha foi redefinida pelo e-mail e o castigo caiu (issue #4743). */
   "auth.login_bloqueio_removido",
+  "auth.login_dispositivo_novo",
+  "auth.login_captcha_recusado",
+  "auth.aviso_de_conta_trancada",
+  "auth.aviso_whatsapp_enviado",
+  "auth.aviso_whatsapp_falhou",
   "auth.logout",
   "auth.mfa_enrolled",
   "auth.mfa_success",
@@ -148,6 +154,7 @@ export const AUDIT_ACTIONS = [
   // pergunta "quem devolveu o acesso desta pessoa, e quando?" só tem resposta
   // aqui — a coluna `revoked_at` volta a NULL e não guarda histórico.
   "member.reactivated",
+  "member.login_unlocked",
   // Um convite PENDENTE cancelado na tela de Equipe (migration 0238). Distinto
   // de `member.revoked` (tira acesso de quem já entrou): aqui ninguém chegou a
   // ser membro. O REENVIO de um convite audita como `member.invited` — é uma
@@ -338,6 +345,7 @@ export const AUDIT_ACTIONS = [
   "platform_admin.usage_viewed",
   "platform_admin.users_listed",
   "platform_admin.user_viewed",
+  "platform_admin.user_login_unlocked",
   "platform_admin.platform_admins_listed",
   "mcp.tool_called",
   "ai.credential_created",
@@ -1649,6 +1657,7 @@ export const AUDIT_ACTIONS = [
   // O admin ligou/desligou o aviso das transferências para atendimento humano
   // (#3784) — o mesmo número e o mesmo teto diário do Aviso de caso.
   "crm.aviso_de_transferencia_alterado",
+  "security.aviso_de_login_alterado",
   // O admin ligou/desligou o PRIMEIRO nome do cliente na mensagem do aviso de
   // transferência. Nasce desligado por privacidade.
   "crm.aviso_nome_na_transferencia_alterado",

@@ -2,7 +2,7 @@
 
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useState, useSyncExternalStore } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 
 import { useT } from "@/hooks/i18n/useT";
@@ -11,6 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { signInWithPassword } from "@/app/actions/auth/signInWithPassword";
+import { DesafioHumano } from "@/components/auth/DesafioHumano";
+import type { DesafioDoLogin } from "@/lib/auth/captcha-provedores";
 import { Eye, EyeSlash } from "@/lib/ui/icons";
 import { AvisoSemResposta, useEnvioComTeto } from "@/components/auth/teto-da-espera";
 
@@ -24,6 +26,9 @@ export function LoginForm({ next, email }: { next?: string; email?: string }) {
   const { pendente: isPending, semResposta, enviar } = useEnvioComTeto();
   const [serverError, setServerError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
+  const [desafio, setDesafio] = useState<(DesafioDoLogin & { rodada: number }) | null>(null);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const aoMudarCaptcha = useCallback((token: string | null) => setCaptchaToken(token), []);
   // Marca de hidratação, contrato com o e2e (`tests/e2e/helpers/test.ts`): antes
   // dela, "Entrar" faz o envio NATIVO do formulário e a tela só recarrega vazia.
   const hidratado = useSyncExternalStore(semAssinatura, noCliente, noServidor);
@@ -38,10 +43,14 @@ export function LoginForm({ next, email }: { next?: string; email?: string }) {
   });
 
   const onSubmit = (values: LoginInput) => {
+    if (desafio && !captchaToken) {
+      setServerError(t("Confirme que você é uma pessoa para continuar."));
+      return;
+    }
     setServerError(null);
     // Server Action redirects on success — no return value reaches here.
     // On failure, an error discriminator is returned and rendered inline.
-    void enviar(() => signInWithPassword(values, next), (res) => {
+    void enviar(() => signInWithPassword(values, next, captchaToken ?? undefined), (res) => {
       if (!res) {
         // Should be unreachable (redirect throws), but guard anyway.
         router.replace(next || "/app");
@@ -54,10 +63,23 @@ export function LoginForm({ next, email }: { next?: string; email?: string }) {
         router.replace(`/login/mfa${params.toString() ? `?${params}` : ""}`);
         return;
       }
-      if (res.error === "invalid_credentials") {
+      const novoDesafio = res.captcha;
+      setCaptchaToken(null);
+      setDesafio((anterior) =>
+        novoDesafio ? { ...novoDesafio, rodada: (anterior?.rodada ?? 0) + 1 } : null,
+      );
+      if (res.error === "captcha_exigido") {
+        setServerError(t("Confirme que você é uma pessoa para continuar."));
+      } else if (res.error === "captcha_recusado") {
+        setServerError(t("A verificação não foi aceita. Tente de novo."));
+      } else if (res.error === "captcha_no_servico") {
+        setServerError(t("O serviço de login está com um captcha próprio ligado, que esta tela não atende. Avise quem administra a instalação."));
+      } else if (res.error === "invalid_credentials") {
         setServerError(t("Email ou senha incorretos."));
       } else if (res.error === "rate_limited") {
-        setServerError(t("Muitas tentativas. Aguarde alguns minutos."));
+        setServerError(t("Muitas tentativas. Aguarde alguns minutos. Se a sua conta foi bloqueada, redefinir a senha pelo e-mail destrava."));
+      } else if (res.error === "conta_trancada") {
+        setServerError(t("Conta trancada por excesso de tentativas. Redefina a senha pelo e-mail para destravar, ou peça a um administrador que destranque."));
       } else if (res.error === "validation_error") {
         setServerError(t("Dados inválidos. Confira os campos."));
       } else {
@@ -117,6 +139,14 @@ export function LoginForm({ next, email }: { next?: string; email?: string }) {
           <p id="password-error" className="text-xs text-destructive">{t(errors.password.message ?? "")}</p>
         )}
       </div>
+      {desafio && (
+        <DesafioHumano
+          key={desafio.rodada}
+          provedor={desafio.provedor}
+          chavePublica={desafio.chavePublica}
+          aoMudar={aoMudarCaptcha}
+        />
+      )}
       {serverError && (
         <div
           className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"

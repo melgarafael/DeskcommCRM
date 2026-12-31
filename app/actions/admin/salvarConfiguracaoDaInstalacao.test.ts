@@ -58,6 +58,13 @@ describe("as chaves da cobrança só se escrevem pela tela de Cobrança", () => 
     expect(deps.audit).not.toHaveBeenCalled();
   });
 
+  it("o captcha do login também tem escritora própria: só liga depois de testado", async () => {
+    expect((await salvarConfiguracaoDaInstalacao("LOGIN_CAPTCHA", "turnstile:chave:segredo")).ok).toBe(false);
+    expect((await voltarConfiguracaoAoPadrao("LOGIN_CAPTCHA")).ok).toBe(false);
+    expect(deps.gravar).not.toHaveBeenCalled();
+    expect(deps.voltar).not.toHaveBeenCalled();
+  });
+
   it("controle: uma chave de outra tela continua gravando", async () => {
     const r = await salvarConfiguracaoDaInstalacao("SUPPORT_EMAIL", "ajuda@exemplo.com");
     expect(r.ok).toBe(true);

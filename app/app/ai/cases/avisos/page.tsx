@@ -29,11 +29,13 @@ import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { traduzir } from "@/lib/i18n/dicionario";
 import {
+  avisoDeLoginNoWhatsAppLigado,
   avisoDeTransferenciaComNomeLigado,
   avisoDeTransferenciaLigado,
 } from "@/lib/schemas/settings";
 import { createClient } from "@/lib/supabase/server";
 
+import { AvisoDeLogin } from "./_components/AvisoDeLogin";
 import { AvisoDeTransferencia } from "./_components/AvisoDeTransferencia";
 import { AvisoNoWhatsApp } from "./_components/AvisoNoWhatsApp";
 
@@ -72,6 +74,7 @@ export default async function AvisoDeCasoPage() {
       </header>
       <AvisoNoWhatsApp />
       <AvisoDeTransferencia ligada={transferencias} comNome={comNome} />
+      <AvisoDeLogin ligada={avisoDeLoginNoWhatsAppLigado(data?.settings)} />
     </div>
   );
 }

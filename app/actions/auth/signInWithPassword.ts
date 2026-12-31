@@ -11,20 +11,34 @@ import { loginSchema, type LoginInput } from "@/lib/auth/schemas";
 import { audit, hashEmail } from "@/lib/audit";
 import { reconhecerDispositivoConfiavel } from "@/lib/auth/dispositivo-confiavel";
 import { invalidarUsuario } from "@/lib/auth/cache-curto";
+import { reconhecerDispositivo } from "@/lib/auth/dispositivo-conhecido";
+import { conferirCaptcha, desafioDe, lerCaptchaDoLogin } from "@/lib/auth/captcha-do-login";
+import type { DesafioDoLogin } from "@/lib/auth/captcha-provedores";
 import {
   authRateLimited,
   bloqueioProgressivoDeConta,
   contaBloqueadaPorFalhas,
+  falhasPedemCaptcha,
   registrarFalhaDeLogin,
+  registrarFalhaNoIp,
   falhasNaJanelaDiaria,
   AUTH_LIMITS,
 } from "@/lib/auth/rate-limit";
 
 export type SignInResult = {
   ok: false;
-  error: "invalid_credentials" | "rate_limited" | "validation_error" | "mfa_required";
+  error:
+    | "invalid_credentials"
+    | "rate_limited"
+    | "conta_trancada"
+    | "captcha_exigido"
+    | "captcha_recusado"
+    | "captcha_no_servico"
+    | "validation_error"
+    | "mfa_required";
   details?: Record<string, unknown>;
   challengeId?: string;
+  captcha?: DesafioDoLogin;
 };
 
 /**
@@ -37,7 +51,11 @@ export type SignInResult = {
  *
  * On failure: returns an error discriminator. Caller renders inline message.
  */
-export async function signInWithPassword(input: LoginInput, next?: string): Promise<SignInResult> {
+export async function signInWithPassword(
+  input: LoginInput,
+  next?: string,
+  captchaToken?: string,
+): Promise<SignInResult> {
   const parsed = loginSchema.safeParse(input);
   if (!parsed.success) {
     return {
@@ -87,13 +105,30 @@ export async function signInWithPassword(input: LoginInput, next?: string): Prom
       ip,
       userAgent,
     });
-    return { ok: false, error: "rate_limited" };
+    return { ok: false, error: bloqueio.trancada ? "conta_trancada" : "rate_limited" };
+  }
+
+  const captcha = await lerCaptchaDoLogin();
+  if (captcha && (await falhasPedemCaptcha(parsed.data.email, ip))) {
+    if (!captchaToken) return { ok: false, error: "captcha_exigido", captcha: desafioDe(captcha) };
+    if (!(await conferirCaptcha(captcha, captchaToken))) {
+      await audit({
+        action: "auth.login_captcha_recusado",
+        metadata: { email_hash: hashEmail(parsed.data.email), provedor: captcha.provedor },
+        requestId,
+        ip,
+        userAgent,
+      });
+      return { ok: false, error: "captcha_recusado", captcha: desafioDe(captcha) };
+    }
   }
 
   const { data, error } = await supabase.auth.signInWithPassword({
     email: parsed.data.email,
     password: parsed.data.password,
   });
+
+  if (error?.code === "captcha_failed") return { ok: false, error: "captcha_no_servico" };
 
   if (error || !data.user) {
     // Só senha errada gasta o orçamento da conta.
@@ -124,7 +159,13 @@ export async function signInWithPassword(input: LoginInput, next?: string): Prom
         userAgent,
       });
     }
-    return { ok: false, error: "invalid_credentials" };
+    if (!captcha) return { ok: false, error: "invalid_credentials" };
+    await registrarFalhaNoIp(ip);
+    return {
+      ok: false,
+      error: "invalid_credentials",
+      ...((await falhasPedemCaptcha(parsed.data.email, ip)) ? { captcha: desafioDe(captcha) } : {}),
+    };
   }
 
   // Entrar de novo é o jeito que a pessoa tem de "atualizar" o que vê. O cache
@@ -150,6 +191,8 @@ export async function signInWithPassword(input: LoginInput, next?: string): Prom
     ip,
     userAgent,
   });
+
+  await reconhecerDispositivo(data.user.id, { ip, userAgent, requestId });
 
   // Server-side redirect ensures fresh session cookie is sent to browser.
   redirect(safeNext(next, "/app"));

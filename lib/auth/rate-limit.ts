@@ -30,6 +30,7 @@ import {
   peekRateLimit,
   segundosDePenalidade,
 } from "@/lib/ai/dispatcher/rate-limit";
+import { contarFalhaDaConta, contaTrancada, destrancarConta } from "@/lib/auth/conta-trancada";
 import { ipDoCliente } from "@/lib/http/ip-do-cliente";
 
 export interface AuthRateLimits {
@@ -202,20 +203,13 @@ export async function registrarFalhaDeLogin(
  *    5            │  5 min  │ igual à janela curta; o balde do dia só passa
  *                 │         │ a LEMBRAR (é o degrau 1)
  *   10            │ 30 min  │ e cada falha nova a partir daí renova os 30 min
+ *   20 em 24 h    │ sem fim │ trancada até redefinir a senha pelo e-mail ou um
+ *                 │         │ administrador destrancar
  *
- * A conta, do jeito mais rápido possível para quem ataca: 10 falhas na
- * primeira meia hora e depois uma a cada 30 minutos — no máximo 57 por dia
- * UTC contra a mesma conta (medido em `signInWithPassword.test.ts`), em vez de
- * ~1.440.
- *
- * ─── Por que NÃO há degrau "até redefinir a senha" (decisão do dono) ───────
- *
- * A issue sugere um terceiro degrau (20 falhas → trancada até redefinir). Ele
- * ficou de fora de propósito: quem souber o e-mail do dono poderia trancá-lo
- * fora do próprio CRM sem saber a senha, e a saída seria o "esqueci a senha"
- * por e-mail — que numa instalação sem e-mail configurado não chega. O degrau
- * longo entra junto com o destravamento pelo administrador em Equipe (item 1
- * da issue) e o aviso ao dono da conta (item 2).
+ * Os dois primeiros degraus moram no contador deste processo (ou no Redis). O
+ * terceiro mora no banco (`lib/auth/conta-trancada.ts`): sobrevive a reinício e
+ * é o mesmo que o serviço de login consulta. A janela dele é de 24 horas
+ * corridas, não o dia UTC.
  *
  * ─── Enumeração ────────────────────────────────────────────────────────────
  *
@@ -229,32 +223,44 @@ export async function registrarFalhaDeLogin(
 export interface DegrauDoBloqueio {
   /** Falhas dentro da janela do dia que disparam este degrau. */
   falhas: number;
-  /** Duração do castigo. */
-  segundos: number;
+  /** Duração do castigo; `null` = até destrancar. */
+  segundos: number | null;
   /** Evento de auditoria próprio do degrau. */
   acao: AcaoDeBloqueio;
 }
 
-export type AcaoDeBloqueio = "auth.login_bloqueio_5min" | "auth.login_bloqueio_30min";
+export type AcaoDeBloqueio =
+  | "auth.login_bloqueio_5min"
+  | "auth.login_bloqueio_30min"
+  | "auth.login_bloqueio_ate_redefinir";
 
 /** Janela do dia (vira à meia-noite UTC) — o mesmo 86400 do `MFA_DIARIO`. */
 export const JANELA_DIARIA_DA_CONTA_SEC = 86_400;
 
-export const DEGRAUS_DO_BLOQUEIO: readonly DegrauDoBloqueio[] = [
+export const DEGRAUS_DO_BLOQUEIO: readonly (DegrauDoBloqueio & { segundos: number })[] = [
   { falhas: 5, segundos: 300, acao: "auth.login_bloqueio_5min" },
   { falhas: 10, segundos: 1800, acao: "auth.login_bloqueio_30min" },
 ];
+
+export const DEGRAU_LONGO: DegrauDoBloqueio = {
+  falhas: 20,
+  segundos: null,
+  acao: "auth.login_bloqueio_ate_redefinir",
+};
+const INDICE_DO_DEGRAU_LONGO = DEGRAUS_DO_BLOQUEIO.length + 1;
 
 /** Falhas no dia do degrau mais alto — o `limit` do contador do dia. */
 const FALHAS_DO_ULTIMO_DEGRAU = DEGRAUS_DO_BLOQUEIO[DEGRAUS_DO_BLOQUEIO.length - 1]?.falhas ?? 0;
 
 export interface BloqueioProgressivo {
   bloqueado: boolean;
-  /** 0 = livre; 1..2 = degrau da régua. */
+  trancada: boolean;
+  /** 0 = livre; 1..3 = degrau da régua. */
   degrau: number;
   /** Evento de auditoria do degrau ativo (o da última falha registrada). */
   acao: AcaoDeBloqueio | null;
-  restanteSec: number;
+  /** `null` = sem prazo. */
+  restanteSec: number | null;
 }
 
 function chaveDiariaDaConta(email: string): string {
@@ -284,17 +290,27 @@ export function degrauDeFalhas(falhas: number): number {
  * quem chegou ao 2 não pode "cair" para o 1 só porque o castigo do 1 venceu.
  */
 export async function bloqueioProgressivoDeConta(email: string): Promise<BloqueioProgressivo> {
-  const restantes = await Promise.all(
-    DEGRAUS_DO_BLOQUEIO.map((_, i) => segundosDePenalidade(chaveDoDegrau(email, i))),
-  );
+  const [trancada, ...restantes] = await Promise.all([
+    contaTrancada(email),
+    ...DEGRAUS_DO_BLOQUEIO.map((_, i) => segundosDePenalidade(chaveDoDegrau(email, i))),
+  ]);
+  if (trancada) {
+    return {
+      bloqueado: true,
+      trancada: true,
+      degrau: INDICE_DO_DEGRAU_LONGO,
+      acao: DEGRAU_LONGO.acao,
+      restanteSec: null,
+    };
+  }
   for (let i = DEGRAUS_DO_BLOQUEIO.length - 1; i >= 0; i--) {
     const degrau = DEGRAUS_DO_BLOQUEIO[i];
     const restanteSec = restantes[i] ?? 0;
     if (degrau && restanteSec > 0) {
-      return { bloqueado: true, degrau: i + 1, acao: degrau.acao, restanteSec };
+      return { bloqueado: true, trancada: false, degrau: i + 1, acao: degrau.acao, restanteSec };
     }
   }
-  return { bloqueado: false, degrau: 0, acao: null, restanteSec: 0 };
+  return { bloqueado: false, trancada: false, degrau: 0, acao: null, restanteSec: 0 };
 }
 
 /**
@@ -314,32 +330,55 @@ export async function registrarFalhaNaRegua(email: string): Promise<DegrauDoBloq
     FALHAS_DO_ULTIMO_DEGRAU,
     JANELA_DIARIA_DA_CONTA_SEC,
   );
+  const trancou = await contarFalhaDaConta(email);
   const falhas = await falhasNaJanelaDiaria(email);
   const indice = degrauDeFalhas(falhas);
   const degrau = DEGRAUS_DO_BLOQUEIO[indice - 1];
+  if (degrau) await aplicarPenalidade(chaveDoDegrau(email, indice - 1), degrau.segundos);
+  if (trancou) return DEGRAU_LONGO;
   if (!degrau) return null;
-
-  await aplicarPenalidade(chaveDoDegrau(email, indice - 1), degrau.segundos);
 
   // Já estava castigado neste degrau (o castigo foi renovado, não nasceu
   // agora): não é um evento novo. Castigo vencido e reincidente É evento novo.
   return indice > antes.degrau ? degrau : null;
 }
 
+export const FALHAS_ATE_O_CAPTCHA = 3;
+const JANELA_DO_IP_NO_CAPTCHA_SEC = 3600;
+
+function chaveDeFalhaDoIp(ip: string): string {
+  return `auth:login_fail:ip:${opaque(ip)}`;
+}
+
+export async function registrarFalhaNoIp(ip: string | null): Promise<void> {
+  if (ip === null) return;
+  await checkRateLimit(chaveDeFalhaDoIp(ip), FALHAS_ATE_O_CAPTCHA, JANELA_DO_IP_NO_CAPTCHA_SEC);
+}
+
+export async function falhasPedemCaptcha(email: string, ip: string | null): Promise<boolean> {
+  if ((await falhasNaJanelaDiaria(email)) >= FALHAS_ATE_O_CAPTCHA) return true;
+  if (ip === null) return false;
+  return (await peekRateLimit(chaveDeFalhaDoIp(ip), JANELA_DO_IP_NO_CAPTCHA_SEC)) >= FALHAS_ATE_O_CAPTCHA;
+}
+
 /**
- * O desbloqueio antecipado: o caminho de redefinir a senha por e-mail.
+ * O desbloqueio: redefinir a senha por e-mail, ou um administrador destrancar.
  *
  * Medido no código: `/login` → "esqueci a senha" → `requestPasswordReset`
  * (manda o link) → `/auth/confirm` (abre a sessão de recuperação) →
  * `updatePassword` (grava a senha nova). É esse último passo que chama isto.
- * Zera o balde do dia e os castigos, então a conta volta a aceitar a senha
- * nova imediatamente — sem esperar os 30 minutos vencerem.
+ * Zera o balde do dia, os castigos e a trava longa, então a conta volta a
+ * aceitar a senha na hora.
+ *
+ * @returns `false` quando o banco não confirmou a saída da trava longa.
  */
-export async function liberarBloqueioProgressivo(email: string): Promise<void> {
+export async function liberarBloqueioProgressivo(email: string): Promise<boolean> {
   for (let i = 0; i < DEGRAUS_DO_BLOQUEIO.length; i++) {
     await limparRateLimit(chaveDoDegrau(email, i));
   }
   await limparRateLimit(chaveDiariaDaConta(email), [JANELA_DIARIA_DA_CONTA_SEC]);
+  await limparRateLimit(`auth:login_fail:id:${opaque(email)}`, [AUTH_LIMITS.login.windowSec]);
+  return destrancarConta(email);
 }
 
 /**

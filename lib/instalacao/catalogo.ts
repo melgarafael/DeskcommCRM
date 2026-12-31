@@ -74,7 +74,7 @@ export interface ChaveDaInstalacao {
   // `"cobranca"` (spec da cobrança do revendedor §10): as chaves da cobrança
   // moram em `/admin/cobranca`, e SÓ a Conexão e a Régua as escrevem — as ações
   // genéricas de configuração as recusam.
-  readonly telaDona?: "credenciais" | "email" | "cobranca";
+  readonly telaDona?: "credenciais" | "email" | "cobranca" | "recursos";
   readonly rotulo: string;
   /** O que é, para quem não programa. Uma frase. */
   readonly explicacao: string;
@@ -169,6 +169,17 @@ export const CATALOGO_DA_INSTALACAO: readonly ChaveDaInstalacao[] = [
     grupo: "seguranca",
     natureza: "texto",
     controle: "edita",
+  },
+
+  {
+    chave: "LOGIN_CAPTCHA",
+    rotulo: "Verificação humana no login",
+    explicacao:
+      "O provedor e as chaves da verificação pedida depois de 3 senhas erradas. É ligada em Recursos opcionais, depois de testada.",
+    grupo: "seguranca",
+    natureza: "segredo",
+    controle: "edita",
+    telaDona: "recursos",
   },
 
   // ── COBRANÇA DOS SEUS CLIENTES (spec cobrança do revendedor §10) ─────────
@@ -369,6 +380,10 @@ export function chavesDoGrupo(grupo: GrupoDaInstalacao): readonly ChaveDaInstala
 
 export function chavesEditaveis(): readonly ChaveDaInstalacao[] {
   return CATALOGO_DA_INSTALACAO.filter((c) => c.controle === "edita");
+}
+
+export function temEscritoraPropria(chave: ChaveDaInstalacao): boolean {
+  return chave.telaDona === "cobranca" || chave.telaDona === "recursos";
 }
 
 export function acharChave(chave: string): ChaveDaInstalacao | undefined {

@@ -61,6 +61,7 @@ import { TEXTOS_ASSISTENTES_CANVAS } from "./assistentes-canvas";
 import { TEXTOS_PAREAMENTO_DE_VOZ } from "./pareamento-de-voz";
 import { TEXTOS_RECADOS } from "./recados";
 import { TEXTOS_PAGAMENTOS } from "./pagamentos";
+import { TEXTOS_SEGURANCA_DO_LOGIN } from "./seguranca-do-login";
 
 /** `pt-BR` não aparece: é a chave. Só o que DIFERE precisa de linha. */
 type Traducoes = Record<string, Partial<Record<Exclude<Idioma, "pt-BR">, string>>>;
@@ -260,6 +261,7 @@ export const DICIONARIO: Traducoes = {
   // O canal de recados: faixa do topo, ícone, gaveta e Configurações › Recados.
   ...TEXTOS_RECADOS,
   ...TEXTOS_PAGAMENTOS,
+  ...TEXTOS_SEGURANCA_DO_LOGIN,
   ...TEXTOS_ASSISTENTES_CANVAS,
   ...TEXTOS_PLANOS_DO_OPERADOR,
   ...TEXTOS_CADENCIAS_ORIGINAIS,

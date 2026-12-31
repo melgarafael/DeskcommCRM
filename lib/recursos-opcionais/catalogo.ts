@@ -313,6 +313,15 @@ const DA_INSTALACAO: RecursoOpcional[] = [
     href: "/admin/sistema",
   },
   {
+    id: "captcha_do_login",
+    nome: "Verificação humana no login",
+    oQueFaz: "Depois de 3 senhas erradas, a tela de login confirma que é uma pessoa, pelo Cloudflare Turnstile ou pelo hCaptcha.",
+    nivel: "instalacao",
+    padrao: "desligado",
+    quemDecide: "dono_do_servidor",
+    href: "/admin/sistema",
+  },
+  {
     id: "divulgacao_de_pagamento",
     nome: "Divulgação de pagamento no atendimento",
     oQueFaz: "Acrescenta o texto de divulgação à primeira mensagem, ou bloqueia o envio sem ele.",

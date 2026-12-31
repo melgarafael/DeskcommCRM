@@ -86,6 +86,48 @@ beforeEach(() => {
   vi.mocked(apiClient.get).mockResolvedValue({ data: members() });
 });
 
+describe("TeamMembersClient — login trancado (issue #4743)", () => {
+  const comTrancado = () =>
+    members().map((m) => (m.user_id === AGENT_ID ? { ...m, login_locked: true, login_unlockable: true } : m));
+
+  it("admin vê o selo e destranca a pessoa certa", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({ data: comTrancado() });
+    vi.mocked(apiClient.post).mockResolvedValue({ data: { unlocked: true } });
+    renderClient();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Destrancar login de Agente" }));
+
+    await waitFor(() =>
+      expect(apiClient.post).toHaveBeenCalledWith(`/api/v1/team/${AGENT_ID}/unlock`, {}),
+    );
+    expect(screen.getAllByRole("button", { name: /Destrancar login de/ })).toHaveLength(1);
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+  });
+
+  it("conta que vale fora da empresa: selo sem botão, e a tela diz quem destranca", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({ data: comTrancado().map((m) => ({ ...m, login_unlockable: false })) });
+    renderClient();
+
+    expect(await screen.findByText("Login trancado")).toBeInTheDocument();
+    expect(screen.getByText(/Quem destranca é o administrador da instalação/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Destrancar/ })).not.toBeInTheDocument();
+  });
+
+  it("quem não administra vê o selo e não vê o botão", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({ data: comTrancado() });
+    renderClient({ canManage: false });
+
+    expect(await screen.findByText("Login trancado")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Destrancar/ })).not.toBeInTheDocument();
+  });
+
+  it("sem conta trancada, nem selo nem botão", async () => {
+    renderClient();
+    await screen.findByText("Agente");
+    expect(screen.queryByText("Login trancado")).not.toBeInTheDocument();
+  });
+});
+
 describe("TeamMembersClient — seletor de papel (G2-02)", () => {
   it("não-admin não vê seletor de papel (só badge)", async () => {
     const rows = members();

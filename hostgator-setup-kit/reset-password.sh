@@ -25,3 +25,4 @@ curl -fsS -X PUT "${NEXT_PUBLIC_SUPABASE_URL}/auth/v1/admin/users/${uid}" \
   || die "Falha ao redefinir. Confira a service_role key."
 # As falhas contadas com a senha antiga não seguram a nova.
 psql_run -c "delete from public.auth_tentativas where user_id = '${uid}' and tipo = 'senha'" >/dev/null 2>&1 || true
+psql_run -c "delete from public.auth_falhas_de_login where email_hash = (select encode(sha256(convert_to(lower(email), 'UTF8')), 'hex') from auth.users where id = '${uid}')" >/dev/null 2>&1 || true

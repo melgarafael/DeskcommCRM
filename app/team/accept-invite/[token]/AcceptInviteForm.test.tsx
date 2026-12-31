@@ -18,6 +18,7 @@ const ROTULOS = {
   failureLabel: "FALHA GENERICA",
   planLimitLabel: "LIMITE DO PLANO",
   rateLimitedLabel: "MUITAS TENTATIVAS",
+  lockedLabel: "CONTA TRANCADA",
   suspendedLabel: "EMPRESA SUSPENSA",
 };
 

@@ -1356,6 +1356,18 @@ export function avisoDeTransferenciaLigado(settings: unknown): boolean {
   return crmSettingsSchema.parse(crm ?? {}).avisar_transferencia_no_whatsapp;
 }
 
+export function avisoDeLoginNoWhatsAppLigado(settings: unknown): boolean {
+  const seguranca =
+    settings && typeof settings === "object" && !Array.isArray(settings)
+      ? (settings as Record<string, unknown>).security
+      : undefined;
+  return (
+    !!seguranca &&
+    typeof seguranca === "object" &&
+    (seguranca as Record<string, unknown>).avisar_login_no_whatsapp === true
+  );
+}
+
 /** Ausente DESLIGA; só o booleano `true` põe o primeiro nome no aviso de transferência. */
 export function avisoDeTransferenciaComNomeLigado(settings: unknown): boolean {
   const crm =

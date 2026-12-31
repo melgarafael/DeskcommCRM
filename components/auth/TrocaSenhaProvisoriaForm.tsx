@@ -59,6 +59,8 @@ export function TrocaSenhaProvisoriaForm() {
         setServerError(recusaDaSenha ?? t("Dados inválidos. Confira os campos."));
       } else if (res.error === "rate_limited") {
         setServerError(t("Muitas tentativas. Aguarde alguns minutos antes de tentar novamente."));
+      } else if (res.error === "conta_trancada") {
+        setServerError(t("Conta trancada por excesso de tentativas. Redefina a senha pelo e-mail para destravar, ou peça a um administrador que destranque."));
       } else {
         setServerError(t("Não foi possível trocar a senha agora. Tente novamente."));
       }

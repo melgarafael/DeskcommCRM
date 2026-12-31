@@ -286,6 +286,12 @@ O limite de tentativas de senha e de verificação em duas etapas usa a função
 depois de aplicar o baseline neste banco: com o gancho ligado e a função ausente,
 o login responde erro. No kit de servidor único, o `update.sh` cuida disso.
 
+Vinte senhas erradas em 24 horas trancam a conta até a pessoa redefinir a senha
+pelo e-mail ou um administrador clicar em **Destrancar** (Equipe, ou `/admin/users`
+para quem administra a instalação). Quem tem acesso a mais de uma empresa, ou
+administra a instalação, só é destrancado por quem administra a instalação. Sem envio de e-mail e sem outro administrador
+conectado, o `reset-password.sh` do kit destrava.
+
 ```bash
 GOTRUE_HOOK_PASSWORD_VERIFICATION_ATTEMPT_ENABLED=true
 GOTRUE_HOOK_PASSWORD_VERIFICATION_ATTEMPT_URI=pg-functions://postgres/public/fn_limite_de_tentativas_do_auth

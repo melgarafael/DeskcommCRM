@@ -10,7 +10,8 @@
  *     descreve ("5 erros a cada 5 min dão ~1.440 tentativas por dia");
  *   - o castigo em curso sobrevive à virada do dia UTC;
  *   - redefinir a senha destranca na hora;
- *   - NÃO existe degrau "até redefinir a senha" (decisão do dono, doc 418).
+ *   - sem banco, os degraus de 5 e 30 minutos seguem valendo (o degrau longo
+ *     mora nele: `conta-trancada.test.ts`).
  *
  * O limitador é o de verdade: sem Upstash no ambiente de teste, `checkRateLimit`
  * cai para o contador em memória do processo — exatamente o caminho real de uma
@@ -148,7 +149,7 @@ describe("régua do bloqueio progressivo por conta", () => {
     expect(await registrarFalhaNaRegua(email)).toBeNull();
   });
 
-  it("os degraus são 5 e 10 falhas no dia, e o mais alto é 30 min — sem degrau até redefinir", async () => {
+  it("os degraus com prazo são 5 e 10 falhas no dia, e o mais alto deles é 30 min", async () => {
     const { degrauDeFalhas, DEGRAUS_DO_BLOQUEIO, JANELA_DIARIA_DA_CONTA_SEC } = await regua();
 
     expect(DEGRAUS_DO_BLOQUEIO.map((d) => [d.falhas, d.segundos])).toEqual([
@@ -162,7 +163,7 @@ describe("régua do bloqueio progressivo por conta", () => {
     ]);
   });
 
-  it("400 falhas no mesmo dia seguem num castigo de 30 min, que tem fim", async () => {
+  it("sem banco, 400 falhas no mesmo dia seguem num castigo de 30 min, que tem fim", async () => {
     const { bloqueioProgressivoDeConta } = await regua();
     const email = "insistente@example.com";
 

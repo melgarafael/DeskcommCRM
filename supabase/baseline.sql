@@ -10611,6 +10611,10 @@ alter table public.agent_inbox_items
     -- conta de recebimento que parou ou foi trocada, para quem administra.
     'pagamento_do_cliente',
     'conta_de_recebimento',
+    -- (migration 9856, #4743) o login de alguém da equipe trancou, e o pico de
+    -- senhas erradas em contas diferentes. Um por administrador (para_user_id).
+    'conta_de_login_trancada',
+    'pico_de_falhas_de_login',
     'other'
   ));
 
@@ -104716,6 +104720,417 @@ drop trigger if exists trg_conversa_calcula_trava_do_contato on public.conversat
 create trigger trg_conversa_calcula_trava_do_contato
   before insert or update of contact_id, contato_trava_humano on public.conversations
   for each row execute function public.fn_conversa_calcula_trava_do_contato();
+
+-- ---- conta trancada até redefinir a senha (migration 9855) ----
+-- Espelho EXATO de `supabase/migrations/20261231150000_9855_conta_trancada_ate_redefinir_a_senha.sql`.
+-- Antes da VARREDURA anon; idempotente.
+-- manifest: A conta que erra a senha 20 vezes em 24 horas fica trancada até a senha ser redefinida pelo e-mail ou um administrador destrancar. A contagem e a trava saem da memória do app e vão para `auth_falhas_de_login`, pelo hash do e-mail apresentado (exista ou não a conta), então sobrevivem a reinício. `fn_registrar_falha_de_login` conta uma falha e diz se ela trancou; `fn_limite_de_tentativas_do_auth` (9791) passa a recusar a conta trancada e a contar também as falhas que chegam direto ao serviço de login.
+--
+-- A tela e o serviço de login veem a MESMA falha, então cada origem tem a sua
+-- contagem: somadas, uma tentativa pela tela valeria por duas.
+
+create table if not exists public.auth_falhas_de_login (
+  email_hash text primary key check (email_hash ~ '^[0-9a-f]{64}$'),
+  user_id uuid references auth.users(id) on delete cascade,
+  falhas_na_tela timestamptz[] not null default '{}',
+  falhas_no_servico timestamptz[] not null default '{}',
+  trancada_em timestamptz,
+  atualizada_em timestamptz not null default now()
+);
+
+create index if not exists auth_falhas_de_login_user_idx
+  on public.auth_falhas_de_login (user_id) where user_id is not null;
+create index if not exists auth_falhas_de_login_expurgo_idx
+  on public.auth_falhas_de_login (atualizada_em) where trancada_em is null;
+
+comment on table public.auth_falhas_de_login is
+  'Falhas de senha das últimas 24 horas e a trava longa de cada conta, pelo hash do e-mail apresentado. Da pessoa, não do tenant: RLS ligada sem policy; só o servidor lê, escreve e apaga.';
+
+alter table public.auth_falhas_de_login enable row level security;
+revoke all on table public.auth_falhas_de_login from public, anon, authenticated;
+grant select, insert, update, delete on table public.auth_falhas_de_login to service_role;
+
+create or replace function public.fn_registrar_falha_de_login(p_email text, p_origem text)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_email text := lower(btrim(p_email));
+  v_corte timestamptz := now() - interval '24 hours';
+  v_linha public.auth_falhas_de_login;
+  v_falhas timestamptz[];
+begin
+  if p_origem is null or p_origem not in ('tela', 'servico') then
+    raise exception 'origem invalida: %', p_origem using errcode = '22023';
+  end if;
+
+  delete from public.auth_falhas_de_login
+   where email_hash in (
+     select f.email_hash from public.auth_falhas_de_login f
+      where f.trancada_em is null and f.atualizada_em < v_corte
+      limit 50 for update skip locked);
+
+  insert into public.auth_falhas_de_login as f (email_hash, user_id)
+  values (
+    encode(sha256(convert_to(v_email, 'UTF8')), 'hex'),
+    (select u.id from auth.users u where u.email = v_email order by u.created_at limit 1))
+  on conflict (email_hash) do update set user_id = excluded.user_id
+  returning * into v_linha;
+
+  if v_linha.trancada_em is not null then
+    return false;
+  end if;
+
+  select array_agg(x) into v_falhas
+    from unnest(case p_origem when 'tela' then v_linha.falhas_na_tela else v_linha.falhas_no_servico end) x
+   where x > v_corte;
+  v_falhas := coalesce(v_falhas, '{}') || now();
+
+  update public.auth_falhas_de_login
+     set falhas_na_tela = case p_origem when 'tela' then v_falhas else falhas_na_tela end,
+         falhas_no_servico = case p_origem when 'servico' then v_falhas else falhas_no_servico end,
+         trancada_em = case when cardinality(v_falhas) >= 20 then now() end,
+         atualizada_em = now()
+   where email_hash = v_linha.email_hash;
+
+  return cardinality(v_falhas) >= 20;
+end;
+$$;
+
+revoke execute on function public.fn_registrar_falha_de_login(text, text) from public, anon, authenticated;
+grant execute on function public.fn_registrar_falha_de_login(text, text) to service_role;
+
+create or replace function public.fn_limite_de_tentativas_do_auth(event jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_mfa boolean := event ? 'factor_id';
+  v_hoje date := (now() at time zone 'utc')::date;
+  v_linha public.auth_tentativas;
+  v_falhas integer;
+  v_email text;
+begin
+  -- O upsert trava a linha da conta: tentativas simultâneas entram em fila e
+  -- cada uma lê o que a anterior gravou.
+  insert into public.auth_tentativas as t (user_id, tipo, dia)
+  values ((event->>'user_id')::uuid, case when v_mfa then 'mfa' else 'senha' end, v_hoje)
+  on conflict (user_id, tipo) do update
+    set falhas = case when t.dia >= excluded.dia then t.falhas else 0 end,
+        dia = greatest(t.dia, excluded.dia)
+  returning * into v_linha;
+
+  if not v_mfa then
+    select lower(btrim(u.email)) into v_email from auth.users u where u.id = v_linha.user_id;
+    if exists (
+      select 1 from public.auth_falhas_de_login f
+       where f.email_hash = encode(sha256(convert_to(v_email, 'UTF8')), 'hex')
+         and f.trancada_em is not null
+    ) then
+      return jsonb_build_object('decision', 'reject', 'message', 'Invalid login credentials');
+    end if;
+  end if;
+
+  if v_linha.bloqueado_ate > now() then
+    if v_mfa then
+      -- `error`, e não `decision: reject`: a recusa por decisão encerra todas as
+      -- sessões da pessoa, em todos os aparelhos.
+      return jsonb_build_object('error', jsonb_build_object(
+        'http_code', 429, 'message', 'Muitas tentativas. Aguarde e tente de novo.'));
+    end if;
+    -- A mesma resposta de senha errada: o bloqueio não diz se a conta existe.
+    return jsonb_build_object('decision', 'reject', 'message', 'Invalid login credentials');
+  end if;
+
+  if not coalesce((event->>'valid')::boolean, false) then
+    v_falhas := v_linha.falhas + 1;
+    update public.auth_tentativas
+       set falhas = v_falhas,
+           bloqueado_ate = case
+             when v_mfa and v_falhas >= 15 then (v_linha.dia + 1)::timestamp at time zone 'utc'
+             when v_mfa and v_falhas % 3 = 0 then now() + interval '1 minute'
+             when not v_mfa and v_falhas >= 10 then now() + interval '30 minutes'
+             when not v_mfa and v_falhas >= 5 then now() + interval '5 minutes'
+           end
+     where user_id = v_linha.user_id and tipo = v_linha.tipo;
+    if v_email <> '' then
+      perform public.fn_registrar_falha_de_login(v_email, 'servico');
+    end if;
+  end if;
+
+  return jsonb_build_object('decision', 'continue');
+end;
+$$;
+
+revoke execute on function public.fn_limite_de_tentativas_do_auth(jsonb)
+  from public, anon, authenticated, service_role;
+
+do $$
+begin
+  if to_regrole('supabase_auth_admin') is not null then
+    grant execute on function public.fn_limite_de_tentativas_do_auth(jsonb) to supabase_auth_admin;
+  end if;
+end $$;
+
+notify pgrst, 'reload schema';
+
+-- ---- avisos de segurança do login (migration 9856) ----
+-- Espelho EXATO de `supabase/migrations/20261231160000_9856_avisos_de_seguranca_do_login.sql`.
+-- Antes da VARREDURA anon; idempotente.
+-- manifest: **Quem administra fica sabendo da conta trancada e do pico de senhas erradas, e o dono da conta também (#4743).** O gatilho de `auth_falhas_de_login` (9855) emite em `event_log`, uma vez por organização ativa da pessoa, `auth.login_trancado` quando a conta tranca e `auth.pico_de_falhas_de_login` quando a equipe soma mais de 20 senhas erradas em 10 minutos em contas diferentes (no máximo um por hora). Sem HTTP: quem avisa é o worker. Destrancar resolve o aviso da Central. `agent_inbox_items.kind` ganha `conta_de_login_trancada` e `pico_de_falhas_de_login`. `auth_dispositivos_conhecidos` guarda o hash do cookie de cada navegador em que a pessoa já entrou, para o e-mail de dispositivo novo. Índice em `api_audit_log` pelo hash do e-mail, para a lista de acessos. `emit_event` reserva os dois eventos ao servidor.
+
+alter table public.auth_falhas_de_login
+  add column if not exists dono_avisado_em timestamptz;
+
+create table if not exists public.auth_dispositivos_conhecidos (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  token_hash text not null check (token_hash ~ '^[0-9a-f]{64}$'),
+  primeiro_acesso_em timestamptz not null default now(),
+  ultimo_acesso_em timestamptz not null default now(),
+  primary key (user_id, token_hash)
+);
+
+comment on table public.auth_dispositivos_conhecidos is
+  'Navegadores em que a pessoa já entrou, pelo hash do cookie. Da pessoa, não do tenant: RLS ligada sem policy; só o servidor lê, escreve e apaga.';
+
+alter table public.auth_dispositivos_conhecidos enable row level security;
+revoke all on table public.auth_dispositivos_conhecidos from public, anon, authenticated;
+grant select, insert, update, delete on table public.auth_dispositivos_conhecidos to service_role;
+
+create index if not exists api_audit_log_email_hash_idx
+  on public.api_audit_log ((metadata->>'email_hash'), created_at desc)
+  where metadata->>'email_hash' is not null;
+
+
+create or replace function public.fn_avisar_falhas_de_login()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_org uuid;
+  v_falhas integer;
+  v_contas integer;
+begin
+  if tg_op = 'DELETE' then
+    if old.trancada_em is not null and old.user_id is not null then
+      update public.agent_inbox_items i
+         set status = 'resolved', resolved_at = now()
+        from public.user_organizations uo
+       where uo.user_id = old.user_id
+         and i.organization_id = uo.organization_id
+         and i.kind = 'conta_de_login_trancada'
+         and i.ref_id = uo.id
+         and i.status = 'open';
+    end if;
+    return old;
+  end if;
+
+  if new.user_id is null then
+    return new;
+  end if;
+
+  for v_org in
+    select uo.organization_id from public.user_organizations uo
+     where uo.user_id = new.user_id and uo.revoked_at is null
+     order by uo.organization_id
+  loop
+    if new.trancada_em is not null and old.trancada_em is null then
+      insert into public.event_log (organization_id, event_type, entity_kind, entity_id, payload)
+      values (v_org, 'auth.login_trancado', 'user', new.user_id,
+              jsonb_build_object('trancada_em', new.trancada_em));
+    end if;
+
+    select coalesce(sum(c.n), 0), count(*) into v_falhas, v_contas
+      from (
+        select greatest(
+                 (select count(*) from unnest(f.falhas_na_tela) x where x > now() - interval '10 minutes'),
+                 (select count(*) from unnest(f.falhas_no_servico) x where x > now() - interval '10 minutes')) as n
+          from public.user_organizations m
+          join public.auth_falhas_de_login f on f.user_id = m.user_id
+         where m.organization_id = v_org
+           and m.revoked_at is null
+           and f.atualizada_em > now() - interval '10 minutes'
+      ) c
+     where c.n > 0;
+
+    if v_falhas > 20 and v_contas > 1 then
+      perform pg_advisory_xact_lock(hashtextextended('pico_de_falhas_de_login:' || v_org::text, 0));
+      if not exists (
+        select 1 from public.event_log e
+         where e.organization_id = v_org
+           and e.event_type = 'auth.pico_de_falhas_de_login'
+           and e.created_at > now() - interval '1 hour'
+      ) then
+        insert into public.event_log (organization_id, event_type, entity_kind, entity_id, payload)
+        values (v_org, 'auth.pico_de_falhas_de_login', 'organization', v_org,
+                jsonb_build_object('falhas', v_falhas, 'contas', v_contas));
+      end if;
+    end if;
+  end loop;
+
+  return new;
+exception when others then
+  raise warning 'aviso de falha de login: %', sqlerrm;
+  return coalesce(new, old);
+end;
+$$;
+
+revoke execute on function public.fn_avisar_falhas_de_login() from public, anon, authenticated;
+
+drop trigger if exists trg_avisar_falhas_de_login on public.auth_falhas_de_login;
+create trigger trg_avisar_falhas_de_login
+  after delete or update of falhas_na_tela, falhas_no_servico, trancada_em
+  on public.auth_falhas_de_login
+  for each row execute function public.fn_avisar_falhas_de_login();
+
+CREATE OR REPLACE FUNCTION public.emit_event(p_event_type text, p_entity_kind text, p_entity_id uuid, p_payload jsonb DEFAULT '{}'::jsonb, p_metadata jsonb DEFAULT '{}'::jsonb, p_organization_id uuid DEFAULT NULL::uuid)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_org_id uuid;
+  v_event_id uuid;
+  v_contact uuid;
+  v_origin jsonb;
+begin
+  -- message.received nasce somente do INSERT inbound interno. Um chamador
+  -- público não pode reapresentar uma mensagem existente como evento novo.
+  -- `ai.case_opened`/`ai.case_closed` entram pela mesma razão (0279): o caso é
+  -- do motor, e um evento de caso forjado por login move o funil e acorda o
+  -- agente em nome de uma decisão que ninguém tomou.
+  -- `contact.birthday` entra pela 0551: só o cron (`contact-birthdays`, sem
+  -- sessão) o emite, e a partir desta migration ele alcança a origem e manda
+  -- WhatsApp de verdade — forjado por login, seria envio em nome de um
+  -- aniversário que ninguém fez.
+  -- `contact.phone_added` entra pela 0670, pela mesma razão do aniversário:
+  -- quem o emite é o servidor (o PATCH de contatos, com a chave de serviço,
+  -- depois de gravar o número), e ele alcança a origem e manda WhatsApp.
+  -- `lead.date_field_due` entra pela 0743, como o aniversário: quem o emite é
+  -- só o cron `lead-date-field-due` (sem sessão), e a partir dela ele alcança a
+  -- origem e manda WhatsApp.
+  -- `lead.stage_stale` entra pela 9206, pela mesma razão do gatilho de data do
+  -- funil: quem o emite é só a varredura `lead-time-triggers` (sem sessão), e
+  -- a partir dela ele alcança a origem e manda WhatsApp — forjado por login,
+  -- seria envio em nome de uma etapa que ninguém parou.
+  -- `lead.score_band_changed` entra pela 9744, pela mesma razão: quem o emite é
+  -- só o escritor da nota (`lib/leads/score-writer.ts`, pelo servidor, com a
+  -- chave de serviço), depois de gravar uma faixa nova — e o tipo dispara
+  -- automação que manda mensagem ao cliente. Forjado por login, seria envio em
+  -- nome de uma mudança de faixa que ninguém mediu.
+  -- Revogação do turno é fato da tomada nativa, nunca um pedido do login.
+  -- `conversation.closed` entra pela 9212: quem o emite é o gatilho do
+  -- encerramento (o servidor), e a partir dele uma automação reage ao
+  -- atendimento encerrado e manda mensagem ao cliente — forjado por login,
+  -- seria mensagem em nome de um encerramento que ninguém fez.
+  -- `ai.case_updated` entra pela 9240: quem o emite é o servidor, na mesma
+  -- transação da resposta do cliente, e ele manda WhatsApp à equipe com um
+  -- comando preso àquela atualização — forjado por login, seria um ciclo de
+  -- atendimento que ninguém abriu.
+  -- `satisfaction.rated` entra pela 9637, como o encerramento (9212) e o
+  -- aniversário (0551): quem o emite é o servidor, na mesma transação que
+  -- gravou a nota, e o tipo dispara automação que manda mensagem ao cliente —
+  -- então ele não é um pedido que a sessão faz.
+  -- `pagamento.*` entra pela 9837: quem o emite é o servidor, depois de ler a
+  -- cobrança no gateway — forjado por login, seria "pago" sem dinheiro.
+  if auth.uid() is not null and p_event_type in (
+    'pagamento.pago','pagamento.a_conferir','pagamento.cancelado',
+    'auth.login_trancado','auth.pico_de_falhas_de_login',
+    'pagamento.link_enviado','pagamento.expirado','pagamento.estornado',
+    'message.received','appointment.outcome_confirmed',
+    'ai.case_opened','ai.case_closed','ai.case_updated','contact.birthday','contact.phone_added',
+    'lead.date_field_due','lead.stage_stale','lead.score_band_changed','conversation.autonomous_turn_revoked',
+    'conversation.closed','satisfaction.rated'
+  ) then
+    raise exception 'reserved_message_received' using errcode='42501';
+  end if;
+  -- Desfecho e responsável do negócio só nascem do gatilho de `crm_leads`
+  -- (`fn_emit_event_on_lead_change`), quando a linha muda de fato. Nenhum
+  -- emissor do app os pede por RPC; os consumidores produzem efeito real
+  -- (push, webhook de saída, conversão de anúncio).
+  if auth.uid() is not null
+     and p_event_type in ('lead.won','lead.lost','lead.reopened','lead.assigned')
+     and coalesce(current_setting('deskcomm.desfecho_pelo_negocio', true), '') <> 'on' then
+    raise exception 'reserved_message_received' using errcode='42501';
+  end if;
+  -- Estes campos autorizam efeitos operacionais; não são payload público.
+  if auth.uid() is not null and (
+    coalesce(p_payload,'{}'::jsonb) ?| array['service_origin','service_boundary']
+    or coalesce(p_metadata,'{}'::jsonb) ?| array['service_origin','service_boundary']
+  ) then raise exception 'reserved_service_origin' using errcode='42501'; end if;
+  v_org_id := coalesce(p_organization_id, (public.fn_support_context()->>'organization_id')::uuid);
+  if v_org_id is null then
+    select organization_id into v_org_id
+      from public.user_organizations
+      where user_id = auth.uid() and revoked_at is null
+      limit 1;
+  end if;
+  if v_org_id is null then
+    raise exception 'emit_event: organization_id obrigatorio';
+  end if;
+
+  if auth.uid() is not null
+     and not public.fn_role_at_least(v_org_id, 'viewer') then
+    raise exception 'caller_not_authorized_for_org'
+      using hint = 'emit_event: caller must be an active member of the organization';
+  end if;
+
+  if not public.fn_support_write_allowed(v_org_id) then raise exception 'support_readonly' using errcode='42501'; end if;
+
+  -- A ORIGEM E RESERVADA AO SERVIDOR — ENTAO O SERVIDOR TEM DE ESCREVE-LA.
+  --
+  -- O bloco acima recusa `service_origin` vindo de chamador autenticado (42501,
+  -- e com razao: e o campo que AUTORIZA efeito operacional, nao payload
+  -- publico). So que ninguem o escrevia no lugar dele. Efeito medido: quem move
+  -- o negocio pela IA carimba a origem no servidor (`agent-stage-sync`,
+  -- `appointment-stage-move`, `handoff-stage-move`) e o follow-up nasce; quem
+  -- move PELO QUADRO — o operador, pela rota HTTP autenticada — emitia um
+  -- evento SEM origem, `fn_service_event_origin` caia no `service_stale` final
+  -- (40001), `serviceForEvent` engolia como `stale_origin` e o follow-up nunca
+  -- nascia. Sem erro em lugar nenhum: o gatilho de etapa era inalcancavel pelo
+  -- caminho que o produto oferece na tela.
+  --
+  -- O retrato e tirado AQUI, no instante da emissao, que e exatamente a
+  -- semantica de procedencia que a 0223 quer: "quando este evento nasceu, o
+  -- atendimento estava assim". A resolucao do contato vem da mesma tabela de
+  -- `fn_service_event_contact` — se ela nao souber resolver o tipo, nao ha o que
+  -- carimbar e o evento segue sem origem, como antes.
+  if not (coalesce(p_payload,'{}'::jsonb) ? 'service_origin')
+     and not (coalesce(p_metadata,'{}'::jsonb) ? 'service_origin') then
+    select f.contact_id into v_contact
+      from public.fn_service_event_contact(v_org_id, p_event_type, p_entity_kind, p_entity_id) f;
+    if v_contact is not null
+       and exists(select 1 from public.contacts
+                   where organization_id=v_org_id and id=v_contact
+                     and not is_anonymized and is_merged_into is null) then
+      v_origin := jsonb_build_object('kind','command',
+        'observed', public.fn_service_observe_command(v_org_id, v_contact));
+    end if;
+  end if;
+
+  insert into public.event_log
+    (organization_id, event_type, entity_kind, entity_id, payload, metadata)
+  values
+    (v_org_id, p_event_type, p_entity_kind, p_entity_id,
+     coalesce(p_payload, '{}'::jsonb)
+       || case when v_origin is null then '{}'::jsonb else jsonb_build_object('service_origin', v_origin) end,
+     coalesce(p_metadata, '{}'::jsonb)
+       || jsonb_build_object('emitted_at', extract(epoch from now())))
+  returning id into v_event_id;
+
+  return v_event_id;
+end $function$;
+revoke execute on function public.emit_event(text, text, uuid, jsonb, jsonb, uuid) from public, anon;
+grant  execute on function public.emit_event(text, text, uuid, jsonb, jsonb, uuid) to authenticated, service_role;
+
+notify pgrst, 'reload schema';
 
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --

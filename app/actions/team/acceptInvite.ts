@@ -29,7 +29,8 @@ export type AcceptInviteResult =
         | "internal_error"
         | "limite_do_plano"
         | "empresa_suspensa"
-        | "rate_limited";
+        | "rate_limited"
+        | "conta_trancada";
       message?: string;
       expectedEmail?: string;
     };
@@ -43,7 +44,9 @@ export async function acceptInviteAction(token: string): Promise<AcceptInviteRes
   // por IP; o que faltava era a conta entrar na conta do bloqueio progressivo —
   // senão trocar de IP a cada tentativa devolvia o orçamento inteiro.
   const bloqueio = await bloqueioProgressivoDeConta(payload.email);
-  if (bloqueio.bloqueado) return { ok: false, error: "rate_limited" };
+  if (bloqueio.bloqueado) {
+    return { ok: false, error: bloqueio.trancada ? "conta_trancada" : "rate_limited" };
+  }
 
   const supabase = await createClient();
   const {

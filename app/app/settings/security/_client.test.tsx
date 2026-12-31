@@ -166,3 +166,21 @@ describe("Configurações › Segurança — sem códigos de recuperação váli
     expect(screen.queryByText(AVISO)).toBeNull();
   });
 });
+
+describe("administrador sem segundo fator", () => {
+  const AVISO = /Você é administrador e entra só com a senha/;
+
+  it("é avisado, com o botão de ativar logo abaixo", () => {
+    renderTela({ mfaEnrolled: false, podeExigirDaEquipe: true });
+    expect(screen.getByText(AVISO)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Ativar" })).toBeTruthy();
+  });
+
+  it("quem já tem o fator, ou não é administrador, não vê o aviso", () => {
+    const { unmount } = renderTela({ mfaEnrolled: true, podeExigirDaEquipe: true });
+    expect(screen.queryByText(AVISO)).toBeNull();
+    unmount();
+    renderTela({ mfaEnrolled: false, podeExigirDaEquipe: false });
+    expect(screen.queryByText(AVISO)).toBeNull();
+  });
+});

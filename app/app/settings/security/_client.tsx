@@ -164,9 +164,21 @@ export function SecurityClient({
             )}
           </div>
         ) : (
-          <Button size="sm" onClick={() => setAtivando(true)}>
-            {t("Ativar")}
-          </Button>
+          <div className="space-y-3">
+            {podeExigirDaEquipe ? (
+              <p
+                role="status"
+                className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
+              >
+                {t(
+                  "Você é administrador e entra só com a senha. Quem descobrir essa senha entra com o seu acesso à equipe, aos clientes e às configurações. Ative a verificação para impedir isso.",
+                )}
+              </p>
+            ) : null}
+            <Button size="sm" onClick={() => setAtivando(true)}>
+              {t("Ativar")}
+            </Button>
+          </div>
         )}
       </Card>
 

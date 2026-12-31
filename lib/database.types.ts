@@ -2883,6 +2883,59 @@ export type Database = {
           },
         ];
       };
+      auth_dispositivos_conhecidos: {
+        Row: {
+          primeiro_acesso_em: string;
+          token_hash: string;
+          ultimo_acesso_em: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          primeiro_acesso_em?: string;
+          token_hash: string;
+          ultimo_acesso_em?: string;
+          user_id: string;
+        };
+        Update: {
+          primeiro_acesso_em?: string;
+          token_hash?: string;
+          ultimo_acesso_em?: string;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
+      auth_falhas_de_login: {
+        Row: {
+          atualizada_em: string;
+          dono_avisado_em: string | null;
+          email_hash: string;
+          falhas_na_tela: string[];
+          falhas_no_servico: string[];
+          trancada_em: string | null;
+          user_id: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          atualizada_em?: string;
+          dono_avisado_em?: string | null;
+          email_hash: string;
+          falhas_na_tela?: string[];
+          falhas_no_servico?: string[];
+          trancada_em?: string | null;
+          user_id?: string | null;
+        };
+        Update: {
+          atualizada_em?: string;
+          dono_avisado_em?: string | null;
+          email_hash?: string;
+          falhas_na_tela?: string[];
+          falhas_no_servico?: string[];
+          trancada_em?: string | null;
+          user_id?: string | null;
+        };
+        Relationships: [];
+      };
       auth_tentativas: {
         Row: {
           bloqueado_ate: string | null;
@@ -16512,6 +16565,10 @@ export type Database = {
       fn_previa_historico_analise: {
         Args: { p_importacao: string; p_limite: number; p_org: string };
         Returns: Json;
+      };
+      fn_registrar_falha_de_login: {
+        Args: { p_email: string; p_origem: string };
+        Returns: boolean;
       };
       fn_resumo_historico_analise: {
         Args: { p_importacao: string; p_org: string };

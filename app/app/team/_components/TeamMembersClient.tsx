@@ -11,6 +11,7 @@ import { useTeamMembers, type TeamMember } from "@/hooks/team/useTeamMembers";
 import { useChangeRole } from "@/hooks/team/useChangeRole";
 import { useReactivateMember } from "@/hooks/team/useReactivateMember";
 import { useRevokeMember } from "@/hooks/team/useRevokeMember";
+import { useUnlockMember } from "@/hooks/team/useUnlockMember";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -65,6 +66,7 @@ export function TeamMembersClient({ currentUserId, canManage, interfaceDaEmpresa
   const changeRole = useChangeRole();
   const revoke = useRevokeMember();
   const reativar = useReactivateMember();
+  const destrancar = useUnlockMember();
 
   const [pagina, setPagina] = useState(1);
   const [tamanho, setTamanho] = useState(20);
@@ -214,6 +216,28 @@ export function TeamMembersClient({ currentUserId, canManage, interfaceDaEmpresa
                   ) : (
                     <Badge variant="outline">{t("Pendente")}</Badge>
                   )}
+                  {m.login_locked && !m.revoked_at ? (
+                    <span className="mt-1 flex flex-wrap items-center gap-2">
+                      <Badge variant="warning">{t("Login trancado")}</Badge>
+                      {canManage && m.login_unlockable ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={destrancar.isPending}
+                          aria-label={`${t("Destrancar login de")} ${rotuloDoMembro(m, t)}`}
+                          onClick={() => destrancar.mutate(m.user_id)}
+                        >
+                          {t("Destrancar")}
+                        </Button>
+                      ) : canManage ? (
+                        <span className="max-w-xs whitespace-normal text-xs text-muted-foreground">
+                          {t(
+                            "Quem destranca é o administrador da instalação, ou a própria pessoa, redefinindo a senha pelo e-mail.",
+                          )}
+                        </span>
+                      ) : null}
+                    </span>
+                  ) : null}
                 </TableCell>
                 {/* No celular o cabeçalho some, e o rótulo vem do atributo. */}
                 <TableCell
