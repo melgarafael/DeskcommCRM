@@ -24785,6 +24785,31 @@ export const DICIONARIO: Traducoes = {
     es: "Las manifestaciones aparecen aquí en cuanto alguien hable con la empresa.",
   },
   "Receber manifestações nesta empresa": { es: "Recibir manifestaciones en esta empresa" },
+  "E-mail que recebe o aviso de manifestação nova": {
+    es: "Correo que recibe el aviso de manifestación nueva",
+  },
+  "Opcional. O e-mail leva só o protocolo e o link; o relato fica no sistema.": {
+    es: "Opcional. El correo lleva solo el protocolo y el enlace; el relato queda en el sistema.",
+  },
+  "E-mail do aviso salvo.": { es: "Correo del aviso guardado." },
+  "Informe um e-mail válido ou deixe em branco.": {
+    es: "Indica un correo válido o déjalo en blanco.",
+  },
+  "Aviso por e-mail": { es: "Aviso por correo" },
+  "Não foi enviado": { es: "No se envió" },
+  "Não foi enviado: este servidor não tem e-mail configurado": {
+    es: "No se envió: este servidor no tiene correo configurado",
+  },
+  "Sem confirmação de envio": { es: "Sin confirmación de envío" },
+  "Nova manifestação na Ouvidoria": { es: "Nueva manifestación en la Defensoría del cliente" },
+  "Protocolo: {protocolo}": { es: "Protocolo: {protocolo}" },
+  "Por sigilo, o relato não vem neste e-mail. Abra a manifestação no sistema para ler.": {
+    es: "Por confidencialidad, el relato no viene en este correo. Abre la manifestación en el sistema para leerlo.",
+  },
+  "Você recebe este e-mail porque este endereço foi informado na tela da Ouvidoria.": {
+    es: "Recibes este correo porque esta dirección se indicó en la pantalla de la Defensoría del cliente.",
+  },
+  "Abrir manifestação": { es: "Abrir manifestación" },
   "Manifestações recebidas pela empresa. Só quem a organização autoriza lê o relato.": {
     es: "Manifestaciones recibidas por la empresa. Solo quien la organización autoriza lee el relato.",
   },

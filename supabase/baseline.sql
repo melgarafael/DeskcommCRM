@@ -67187,7 +67187,9 @@ $function$;
 -- `fn_proteger_modulo_provisionado()` na mesma transação. Quem não instala o
 -- módulo não carrega a tabela. A ativação por empresa mora em
 -- `organizations.settings.ouvidoria`.
--- Espelho do corpo da 9040. Entra ANTES da VARREDURA anon porque cria função.
+-- Espelho do corpo da 9040, com as colunas do aviso por e-mail da 9852; quem já instalou o
+-- módulo as recebe por `fn_reaplicar_modulos_instalados()`, mais abaixo neste arquivo.
+-- Entra ANTES da VARREDURA anon porque cria função.
 create or replace function public.fn_ouvidoria_provisionar()
 returns void
 language plpgsql
@@ -67210,6 +67212,11 @@ begin
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now()
   );
+
+  alter table public.ouvidoria_manifestacoes
+    add column if not exists aviso_status text
+      check (aviso_status in ('pendente', 'enviando', 'enviado', 'falhou', 'sem_servidor')),
+    add column if not exists aviso_em timestamptz;
 
   create unique index if not exists ouvidoria_manifestacoes_protocolo_org_idx
     on public.ouvidoria_manifestacoes (organization_id, protocolo);
@@ -67242,6 +67249,10 @@ begin
         'Contato do CRM que relatou, OPCIONAL. on delete set null: apagar ou anonimizar a pessoa NÃO apaga a manifestação nem o protocolo (decisão escrita no catálogo LGPD dos invariantes).';
       comment on column public.ouvidoria_manifestacoes.status is
         'recebida -> em_analise -> concluida. A transição é da tela de gestão (fatia seguinte); esta fatia só grava o estado inicial.';
+      comment on column public.ouvidoria_manifestacoes.aviso_status is
+        'Resultado do aviso por e-mail desta manifestação (9852). Nulo = não havia endereço configurado. enviando = reservada pelo worker antes do envio, e nunca reenviada.';
+      comment on column public.ouvidoria_manifestacoes.aviso_em is
+        'Quando o resultado do aviso por e-mail foi gravado (9852).';
     end if;
   end
   $c$;

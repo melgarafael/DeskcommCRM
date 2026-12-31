@@ -12988,6 +12988,8 @@ export type Database = {
       };
       ouvidoria_manifestacoes: {
         Row: {
+          aviso_em: string | null;
+          aviso_status: string | null;
           canal: string;
           contact_id: string | null;
           created_at: string;
@@ -13000,6 +13002,8 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          aviso_em?: string | null;
+          aviso_status?: string | null;
           canal: string;
           contact_id?: string | null;
           created_at?: string;
@@ -13011,6 +13015,8 @@ export type Database = {
           updated_at?: string;
         };
         Update: {
+          aviso_em?: string | null;
+          aviso_status?: string | null;
           canal?: string;
           contact_id?: string | null;
           created_at?: string;

@@ -110,6 +110,7 @@ continua morando na pasta do módulo.
 |---|---|---|
 | `lib/event-log/register-handlers.ts` | `cobranca` | registra `cobranca/sinal.handler` |
 | `lib/event-log/register-handlers.ts` | `financeiro` | registra `financeiro/comanda-do-ganho.handler` |
+| `lib/event-log/register-handlers.ts` | `ouvidoria` | registra `ouvidoria/aviso-por-email.handler` |
 | `lib/event-log/register-handlers.ts` | `propostas` | registra `propostas/aviso-no-whatsapp.handler` |
 
 ### Ferramentas MCP do próprio módulo
