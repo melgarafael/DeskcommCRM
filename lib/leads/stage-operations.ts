@@ -287,7 +287,7 @@ export interface EtapaCriada {
  */
 export async function criarEtapa(
   deps: DepsDeEtapa,
-  input: { pipelineId: string; nome: string; expected_duration_hours?: number | null },
+  input: { id?: string; pipelineId: string; nome: string; expected_duration_hours?: number | null },
 ): Promise<EtapaCriada> {
   const name = input.nome.trim();
   const etapas = await funilOuNadaFeito(deps, input.pipelineId);
@@ -310,6 +310,7 @@ export async function criarEtapa(
 
   const autoria = autoriaDaMudanca(deps.actor);
   const row = {
+    ...(input.id ? { id: input.id } : {}),
     organization_id: deps.organizationId,
     pipeline_id: input.pipelineId,
     name,

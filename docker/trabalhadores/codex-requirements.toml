@@ -1,0 +1,10 @@
+[features]
+apps = false
+plugins = false
+remote_plugin = false
+shell_tool = false
+view_image = false
+image_generation = false
+multi_agent = false
+enable_request_compression = false
+sleep_tool = false

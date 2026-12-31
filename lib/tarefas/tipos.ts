@@ -156,6 +156,11 @@ export interface Tarefa {
    * `lib/tarefas/setor-da-tarefa.ts`.
    */
   setor?: SetorDaTarefa | null;
+  /**
+   * DERIVADO: a missão dos Trabalhadores de IA que criou a tarefa. Só vem para quem pode abri-la, quando a tela pede
+   * `?com_missao=true`.
+   */
+  missao_id?: string;
 }
 
 export interface NovaTarefa {

@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 
+import { PedirAEquipe } from "@/components/trabalhadores/PedirAEquipe";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { ROLE_RANK } from "@/lib/auth/types";
@@ -49,6 +50,7 @@ export default async function FollowupFlowsPage() {
             {t("Fluxos automáticos de reengajamento — silêncio, etapa, webhook ou resposta do contato, sem intervenção em cada mensagem.")}
           </p>
         </div>
+        <PedirAEquipe de="retornos" />
       </header>
       <Tabs defaultValue="fluxos" className="flex flex-1 flex-col">
         <TabsList>

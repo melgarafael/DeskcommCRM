@@ -26,6 +26,11 @@ export const TAREFAS_DO_RELOGIO = [
     rotulo: "Destravar envios parados",
     porque: "Mensagem presa em «enviando» deixa de mentir progresso.",
   },
+  {
+    id: "trabalhadores-relogio",
+    rotulo: "Andar as tarefas dos Trabalhadores",
+    porque: "Começa as rotinas na hora marcada e libera execução que parou no meio.",
+  },
 ] as const;
 
 export type IdDeTarefaDoRelogio = (typeof TAREFAS_DO_RELOGIO)[number]["id"];

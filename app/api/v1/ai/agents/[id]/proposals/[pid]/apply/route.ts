@@ -13,11 +13,17 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
 
+import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
+import { traduzir } from "@/lib/i18n/dicionario";
+import { moduloLigado } from "@/lib/instalacao/modulos";
+import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { applyProposal, type ApplyProposalErrorCode } from "@/lib/ai/apply-proposal";
+import { applyProposal, comTravaDaMelhoria, type ApplyProposalErrorCode, type ApplyProposalResult } from "@/lib/ai/apply-proposal";
+import { exigirQueNadaSegureAMelhoria } from "@/lib/trabalhadores/ensaio/protegidas";
+import { RecusaDeProposta } from "@/lib/trabalhadores/propostas/comum";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +32,7 @@ const UUID_RX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const HTTP_BY_CODE: Record<ApplyProposalErrorCode, number> = {
   proposal_not_found: 404,
   proposal_already_applied: 409,
+  proposal_discarded: 409,
   proposal_type_unsupported: 422,
   agent_not_published: 422,
   publish_failed: 422,
@@ -62,12 +69,32 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   const actorApiTokenId = authz.apiTokenId ?? null;
 
   const admin = createAdminClient();
-  const result = await applyProposal(admin, {
-    orgId: organizationId,
-    agentId: id,
-    proposalId: pid,
-    userId: actorUserId,
-  });
+  const aplicar = () => applyProposal(admin, { orgId: organizationId, agentId: id, proposalId: pid, userId: actorUserId });
+  let result: ApplyProposalResult;
+  // A trava existe por causa da fila dos trabalhadores, que decide a mesma linha, e pede conexão
+  // direta ao banco. Sem o módulo não há outra fila nem pergunta protegida, e a rota só usa a API do Supabase.
+  if (await moduloLigado(admin, "trabalhadores")) {
+    let comecou = false;
+    try {
+      result = await comTravaDaMelhoria(getRequestPool(), pid, async (db) => {
+        await exigirQueNadaSegureAMelhoria(db, organizationId, id, pid);
+        comecou = true;
+        return aplicar();
+      });
+    } catch (erro) {
+      if (erro instanceof RecusaDeProposta) {
+        return fail(`trabalhadores_${erro.codigo}`, erro.frase, erro.status, { requestId, details: erro.detalhes });
+      }
+      if (comecou) throw erro;
+      logger.error("[ai.proposals.apply] sem conexão direta com o banco", {
+        request_id: requestId,
+        error: erro instanceof Error ? erro.message : String(erro),
+      });
+      return fail("unavailable", traduzir("O banco não respondeu agora. Nada foi aplicado. Tente de novo em alguns minutos.", authz.idioma ?? "pt-BR"), 503, { requestId });
+    }
+  } else {
+    result = await aplicar();
+  }
 
   if (!result.ok) {
     return fail(result.code, result.message, HTTP_BY_CODE[result.code], { requestId });
