@@ -266,6 +266,19 @@ describe("editor de agente — a tela", () => {
     await waitFor(() => expect(acoes.salvar).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
   });
+
+  it("mostra na tela a mensagem que a Action devolve quando o rascunho não salva (ok: false)", async () => {
+    acoes.salvar.mockResolvedValueOnce({ ok: false, error: "erro_interno", message: "Falhou no servidor." });
+    const { campo } = abrirEditor();
+    fireEvent.change(campo("name"), { target: { value: "Recepção Editada" } });
+
+    const botao = screen.getByRole("button", { name: /salvar rascunho/i });
+    fireEvent.click(botao);
+
+    const alerta = await screen.findByRole("alert");
+    expect(alerta).toHaveTextContent("Falhou no servidor.");
+    await waitFor(() => expect(botao).not.toBeDisabled());
+  });
 });
 
 describe("editor de agente — skills por agente (9107)", () => {
