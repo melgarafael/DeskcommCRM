@@ -3,10 +3,13 @@ import { join } from "node:path";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { consultarCliques } = vi.hoisted(() => ({ consultarCliques: vi.fn() }));
+const { consultarCliques, usuario } = vi.hoisted(() => ({
+  consultarCliques: vi.fn(),
+  usuario: { idioma: "pt-BR" },
+}));
 
 vi.mock("@/lib/auth/server", () => ({
-  requireAuth: async () => ({ idioma: "pt-BR" }),
+  requireAuth: async () => usuario,
   resolveActiveOrg: async () => ({ orgId: "org-1", role: "manager", timezone: "UTC", currency: "BRL" }),
 }));
 
@@ -64,6 +67,7 @@ async function abrir(origem = "todas") {
 }
 
 beforeEach(() => {
+  usuario.idioma = "pt-BR";
   consultarCliques.mockReset().mockImplementation(
     async (_org: string, _janela: unknown, origem?: string) => ({
       linhas: linhasDeClique.filter((l) => !origem || origem === "todas" || l.origem === origem),
@@ -119,5 +123,37 @@ describe("visão Entradas por anúncio", () => {
 
     await abrir();
     expect(screen.getByText("Mostrando 2 de 3 entradas por anúncio.")).toBeTruthy();
+  });
+
+  it("em inglês, a seção não deixa texto em português", async () => {
+    usuario.idioma = "en";
+    consultarCliques.mockResolvedValue({ linhas: linhasDeClique, totais: { ...totaisDeClique, outras: 1 } });
+
+    await abrir();
+    const secao = screen.getByRole("heading", { name: "Conversations from ads" }).closest("section")!;
+    for (const texto of [
+      "Ad clicks that became conversations in this period.",
+      "4 in this filter",
+      "Other sources",
+      "Showing 3 of 4 conversations from ads.",
+      "Click date",
+      "existing contact",
+      "Campaign: Campanha Google",
+      "Ad set: Conjunto G",
+      "Anonymizing a contact deletes their clicks",
+    ]) expect(secao).toHaveTextContent(texto);
+    expect(secao).not.toHaveTextContent(/já era contato|no filtro|Data do clique|Outras origens/);
+  });
+
+  it("em inglês, a seção vazia e a falha de leitura também falam o idioma", async () => {
+    usuario.idioma = "en";
+    consultarCliques.mockResolvedValue({ linhas: [], totais: { meta: 0, google: 0, outras: 0 } });
+    await abrir();
+    expect(screen.getByText("No ad clicks became conversations in this period.")).toBeTruthy();
+    cleanup();
+
+    consultarCliques.mockRejectedValue(new Error("banco fora"));
+    await abrir();
+    expect(screen.getByText("Could not load conversations from ads.")).toBeTruthy();
   });
 });
