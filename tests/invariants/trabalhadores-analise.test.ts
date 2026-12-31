@@ -884,7 +884,8 @@ describe("leitura contínua", () => {
       expect((await conversasProximas(seguinte, { limite: 20 })).cobertura.no_periodo).toBe(630);
       expect(performance.now() - resto).toBeLessThan(20_000);
       // Quase todo o tempo é gravar as 130 mil linhas do cenário (na bancada, 7 a 8 s de 9); o do produto tem os dois tetos acima.
-    }, 300_000);
+      // No Postgres 17, a entrega já travou aqui: a conferência do texto refazia uma função a cada linha examinada (9857).
+    }, 120_000);
 
     it("a sobra mais antiga só é guardada quando começa antes das mais novas", () => {
       const guardadas = new Map<string, Sobra[]>();

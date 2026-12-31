@@ -36,6 +36,7 @@ import React from "react";
 
 import { env } from "@/lib/env";
 import { rotuloDoValorGuardado } from "@/lib/lgpd/documento";
+import { CPF_NO_TEXTO } from "@/lib/lgpd/empresa-do-titular";
 import { mascaraCpf } from "@/lib/lgpd/mask";
 import {
   COPIA_DO_NUMERO_3,
@@ -44,7 +45,7 @@ import {
 } from "@/lib/legal/art15";
 import { PAIS_PADRAO, PERFIS_DO_PAIS } from "@/lib/legal/perfil-do-pais";
 
-import type { ExportPayload } from "./export-collector";
+import type { EmpresaDoTitularRow, ExportPayload } from "./export-collector";
 
 /**
  * O vocabulário legal do PAÍS que o produto chama de padrão (issue #2344).
@@ -363,10 +364,10 @@ export function LgpdExportPdf({ data, unsignedWarning }: Props): React.ReactElem
               <Text style={styles.value}>{data.contact.phone_number ?? "—"}</Text>
             </View>
             {/* Endereço da pessoa física (issue #3494): só aparece quando há, como na ficha. */}
-            {enderecoDoContato(data.contact) ? (
+            {enderecoEmLinha(data.contact) ? (
               <View style={styles.row}>
                 <Text style={styles.label}>Endereço:</Text>
-                <Text style={styles.value}>{enderecoDoContato(data.contact)}</Text>
+                <Text style={styles.value}>{enderecoEmLinha(data.contact)}</Text>
               </View>
             ) : null}
             <View style={styles.row}>
@@ -428,6 +429,30 @@ export function LgpdExportPdf({ data, unsignedWarning }: Props): React.ReactElem
               <View key={i} style={styles.itemBlock}>
                 <Text style={styles.small}>{campo.rotulo}</Text>
                 <Text>{campo.valor}</Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
+
+        {data.b2b?.empresas?.length ? (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Empresa em seu nome</Text>
+            {data.b2b.empresas.map((e) => (
+              <View key={e.id} style={styles.itemBlock}>
+                <Text>{semCpfNoTexto(e.legal_name) ?? "—"}</Text>
+                {e.trade_name && e.trade_name !== e.legal_name ? (
+                  <Text>Nome fantasia: {semCpfNoTexto(e.trade_name)}</Text>
+                ) : null}
+                <Text>Número de registro: {numeroDaEmpresa(e)}</Text>
+                {enderecoEmLinha(e) ? <Text>Endereço: {enderecoEmLinha(e)}</Text> : null}
+                {e.email ? <Text>Email: {e.email}</Text> : null}
+                {e.phone ? <Text>Telefone: {e.phone}</Text> : null}
+                <Text style={styles.small}>
+                  {[e.legal_nature, e.registration_status, e.main_cnae_description]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </Text>
+                <Text style={styles.small}>Criado em {fmtDate(e.created_at)}</Text>
               </View>
             ))}
           </View>
@@ -723,8 +748,21 @@ export function LgpdExportPdf({ data, unsignedWarning }: Props): React.ReactElem
   );
 }
 
-function enderecoDoContato(c: NonNullable<ExportPayload["contact"]>): string {
+type Endereco = Pick<
+  EmpresaDoTitularRow,
+  "street" | "number" | "complement" | "district" | "city" | "state" | "zip_code"
+>;
+
+function enderecoEmLinha(c: Endereco): string {
   return [c.street, c.number, c.complement, c.district, c.city, c.state, c.zip_code].filter(Boolean).join(", ");
+}
+
+function semCpfNoTexto(texto: string | null): string | null {
+  return texto?.replace(CPF_NO_TEXTO, (cpf) => mascaraCpf(cpf) ?? "") ?? null;
+}
+
+function numeroDaEmpresa(e: EmpresaDoTitularRow): string {
+  return (e.normalized_cnpj?.length === 14 ? e.cnpj : mascaraCpf(e.cnpj)) ?? "—";
 }
 
 export async function renderLgpdPdf(

@@ -656,11 +656,12 @@ const PERFIL_UA: PerfilDoPais = {
   calendario: { feriados: [], rotulo: "dias úteis, sem feriados (lei marcial)" },
   padroesDePii: [
     {
-      // ANTES do РНОКПП: o telefone nacional também tem 10 dígitos.
+      // ANTES do РНОКПП: o telefone nacional também tem 10 dígitos. Com o 38 na frente, o
+      // código da operadora pode vir separado do 0 e entre parênteses ("+380 (67) 123-45-67").
       tipo: "telefoneUA",
       marcador: "[TELEFONE]",
       fonte:
-        "(?:(?:\\+|\\b)38[\\s.-]?\\(?0\\d{2}|\\(0\\d{2}|\\b0\\d{2})\\)?[\\s.-]?\\d{3}[\\s.-]?\\d{2}[\\s.-]?\\d{2}\\b",
+        "(?:(?:\\+|\\b)38[\\s.-]?\\(?0[\\s.-]?\\(?\\d{2}|\\(0\\d{2}|\\b0\\d{2})\\)?[\\s.-]?\\d{3}[\\s.-]?\\d{2}[\\s.-]?\\d{2}\\b",
       naoCobre:
         "telefone sem o 0 inicial; um РНОКПП começado em 0 é redigido como telefone",
     },

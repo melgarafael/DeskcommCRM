@@ -12,6 +12,7 @@ import { LIMITE_APAGADO, recorteDaTarefa } from "../ferramentas/alcance";
 import { calcularMetrica, type RetratoCalculado } from "../metricas/calcular";
 import { DEFINICAO, RESSALVA } from "../metricas/definicoes";
 import { guardarRetrato } from "../metricas/medir";
+import { estadoNaEmpresa } from "../modulo";
 import { agendarAvaliacoes } from "./agendar";
 import { concluir } from "./concluir";
 import { ehDeGrupo, medirGrupo, type AlvoDaAvaliacao, type IndicadorDeGrupo } from "./grupo";
@@ -140,7 +141,8 @@ async function medirUma(admin: SupabaseClient, v: Vencida, agora: Date): Promise
           .eq("organization_id", orgId).eq("id", proposta.achado_id).in("situacao", ["em_correcao", "resolvido"]),
       );
     }
-    await avisarQuePiorou(admin, orgId, v.proposta_id, c.recomendacao);
+    // Desligada, a tela para onde o aviso leva não existe. A medição continua.
+    if ((await estadoNaEmpresa(admin, orgId)) !== "desligado") await avisarQuePiorou(admin, orgId, v.proposta_id, c.recomendacao);
   }
   const fechadas = await fechar(admin, v, {
     situacao: c.situacao, resultado, grau: c.grau, recomendacao: c.recomendacao,

@@ -41,6 +41,9 @@ describe("a trava lê o preço em hryvnia", () => {
     ["UAH 450.50", [45050]],
     ["450 гривень", [45000]],
     ["1 гривня", [100]],
+    ["1 гривню", [100]],
+    ["21 гривню", [2100]],
+    ["Оплата 5 гривнями", [500]],
     ["2 тис. грн", [200000]],
     ["1,5 тисячі гривень", [150000]],
     ["2к грн", [200000]],
@@ -58,6 +61,10 @@ describe("a trava lê o preço em hryvnia", () => {
     "пакет 500 гр",
     "Площа 2 тис. м²",
   ])("não é preço: %s", (texto) => expect(precos(texto)).toEqual([]));
+
+  it.each(["Ⅻ гривню", "Ⅻ гривнями"])("numeral sem leitura ao lado da hryvnia flexionada: %s", (texto) => {
+    expect(extractPromises(texto, "UAH")[0]?.kind).toBe("unreadable");
+  });
 
   it("fora da organização em UAH nada muda", () => {
     expect(precos("1500 грн", "BRL")).toEqual([]);
