@@ -903,7 +903,17 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
   "challenges.cloudflare.com": {
     categoria: "FORNECEDOR",
     motivo:
-      "Cloudflare Turnstile no chat do site: o script do desafio na janela (`lib/channels/webchat/janela-html.ts`, só na CSP) e a conferência do token no servidor (`lib/channels/webchat/verificacao-humana.ts`). Só é chamado com `TURNSTILE_SITE_KEY` e `TURNSTILE_SECRET_KEY` preenchidas pelo operador, e o navegador do visitante só o carrega depois do aceite do aviso. Sem as duas, nenhuma requisição sai.",
+      "Cloudflare Turnstile no chat do site: o script do desafio na janela (`lib/channels/webchat/janela-html.ts`, só na CSP) e a conferência do token no servidor (`lib/channels/webchat/verificacao-humana.ts`). Só é chamado com `TURNSTILE_SITE_KEY` e `TURNSTILE_SECRET_KEY` preenchidas pelo operador, e o navegador do visitante só o carrega depois do aceite do aviso. Sem as duas, nenhuma requisição sai. O login usa o mesmo host quando quem administra a instalação liga a verificação humana com o Turnstile em Recursos opcionais (`lib/auth/captcha-provedores.ts`), e só depois de 3 senhas erradas.",
+  },
+  "js.hcaptcha.com": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "script do desafio do hCaptcha na tela de login (`components/auth/DesafioHumano.tsx`): só é carregado quando quem administra a instalação liga a verificação humana com esse provedor, e só depois de 3 senhas erradas na conta ou no IP.",
+  },
+  "api.hcaptcha.com": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "conferência do token do hCaptcha no servidor (`lib/auth/captcha-do-login.ts`). Mesma condição do script: desligado de fábrica, e o pedido leva só o segredo, a chave pública e o token.",
   },
   // ── Módulo opcional `amigo` (#4227): a API do sistema de clínicas ──
   "amigobot-api.amigoapp.com.br": {

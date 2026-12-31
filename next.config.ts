@@ -25,7 +25,8 @@ import { MAX_MEDIA_BYTES } from "./lib/messaging/media/types";
  */
 const CSP_EM_OBSERVACAO = [
   "default-src 'self'",
-  "script-src 'self'",
+  "script-src 'self' https://challenges.cloudflare.com https://js.hcaptcha.com",
+  "frame-src 'self' https://challenges.cloudflare.com https://*.hcaptcha.com",
   "style-src 'self'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",

@@ -59,6 +59,7 @@ export const AUDIT_ACTIONS = [
   /** A senha foi redefinida pelo e-mail e o castigo caiu (issue #4743). */
   "auth.login_bloqueio_removido",
   "auth.login_dispositivo_novo",
+  "auth.login_captcha_recusado",
   "auth.aviso_de_conta_trancada",
   "auth.aviso_whatsapp_enviado",
   "auth.aviso_whatsapp_falhou",

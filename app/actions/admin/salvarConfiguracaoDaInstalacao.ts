@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { audit } from "@/lib/audit";
 import { escritaDeAdminOuRecusa } from "@/lib/auth/escritaDeAdminOuRecusa";
 import { MENSAGEM_DA_RECUSA_DE_ESCRITA } from "@/lib/auth/recusa-de-escrita-de-admin";
-import { acharChave } from "@/lib/instalacao/catalogo";
+import { acharChave, temEscritoraPropria } from "@/lib/instalacao/catalogo";
 import { estadoParaTela, gravarPelaTela, voltarAoAmbiente, type EstadoParaTela } from "@/lib/instalacao/config";
 
 /**
@@ -62,7 +62,7 @@ export async function salvarConfiguracaoDaInstalacao(
   const { user } = escrita.ctx;
 
   const doCatalogo = acharChave(chave);
-  if (!doCatalogo || doCatalogo.controle !== "edita" || doCatalogo.telaDona === "cobranca") {
+  if (!doCatalogo || doCatalogo.controle !== "edita" || temEscritoraPropria(doCatalogo)) {
     // Falha fechada: chave fora do catálogo, ou que a tela mostra só como
     // diagnóstico, não é editável nem por caminho alternativo. As da cobrança
     // (`telaDona: "cobranca"`) têm escritora própria — a Conexão confere a chave
@@ -125,7 +125,7 @@ export async function voltarConfiguracaoAoPadrao(chave: string): Promise<Resulta
   const { user } = escrita.ctx;
 
   const doCatalogo = acharChave(chave);
-  if (!doCatalogo || doCatalogo.controle !== "edita" || doCatalogo.telaDona === "cobranca") {
+  if (!doCatalogo || doCatalogo.controle !== "edita" || temEscritoraPropria(doCatalogo)) {
     return { ok: false, erro: "Esta configuração não pode ser alterada por aqui." };
   }
 

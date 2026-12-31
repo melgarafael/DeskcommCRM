@@ -30,3 +30,12 @@ Quem sabe só o e-mail de alguém consegue trancar a senha dessa pessoa. É o pr
 ## Últimos acessos
 
 Configurações › Segurança mostra ao administrador as entradas e as senhas erradas de cada pessoa ativa da empresa: últimos 30 dias, a partir da entrada dela na empresa, com data, IP e navegador. A fonte é `api_audit_log`.
+
+## Verificação humana (captcha)
+
+- Desligada de fábrica. Quem administra a instalação liga em `/admin/sistema`, com Cloudflare Turnstile ou hCaptcha. A tela só grava depois que o desafio é resolvido ali, com as chaves digitadas, porque uma chave errada trancaria quem chegasse à terceira falha.
+- É pedida na tela de login depois de 3 senhas erradas na mesma conta (dia UTC) ou no mesmo IP (uma hora). Vale igual para e-mail sem conta.
+- Quem confere o token é o app, com falha fechada: provedor fora do ar recusa a tentativa de quem já passou das 3 falhas. Redefinir a senha pelo e-mail zera a contagem da conta.
+- Tentativa recusada pela verificação não conta como senha errada.
+- **O captcha do próprio serviço de login (GoTrue) fica desligado.** Ele exige token em toda entrada por senha, cadastro e recuperação, sem esperar falhas, e o token só vale uma vez. Se alguém o ligar, a tela de login avisa e ninguém entra por senha.
+- A verificação protege a tela. Quem chama o serviço de login direto não passa por ela: ali valem o limite por conta e a trava de vinte falhas.

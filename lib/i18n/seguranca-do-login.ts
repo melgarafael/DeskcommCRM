@@ -192,4 +192,89 @@ export const TEXTOS_SEGURANCA_DO_LOGIN = {
     en: "Confirm the second factor to save.",
     fr: "Confirmez le second facteur pour enregistrer.",
   },
+  "Confirme que você é uma pessoa para continuar.": {
+    es: "Confirma que eres una persona para continuar.",
+    en: "Confirm you are human to continue.",
+    fr: "Confirmez que vous êtes une personne pour continuer.",
+  },
+  "A verificação não foi aceita. Tente de novo.": {
+    es: "La verificación no fue aceptada. Inténtalo de nuevo.",
+    en: "The verification was not accepted. Try again.",
+    fr: "La vérification n'a pas été acceptée. Réessayez.",
+  },
+  "O serviço de login está com um captcha próprio ligado, que esta tela não atende. Avise quem administra a instalação.": {
+    es: "El servicio de acceso tiene un captcha propio activado que esta pantalla no atiende. Avisa a quien administra la instalación.",
+    en: "The login service has its own captcha turned on, which this screen does not support. Tell whoever manages the installation.",
+    fr: "Le service de connexion a son propre captcha activé, que cet écran ne prend pas en charge. Prévenez la personne qui administre l'installation.",
+  },
+  "A verificação não carregou. Confira a internet ou o bloqueador de anúncios e tente de novo.": {
+    es: "La verificación no cargó. Revisa la conexión o el bloqueador de anuncios e inténtalo de nuevo.",
+    en: "The verification did not load. Check your connection or ad blocker and try again.",
+    fr: "La vérification ne s'est pas chargée. Vérifiez la connexion ou le bloqueur de publicités et réessayez.",
+  },
+  "Verificação humana no login": {
+    es: "Verificación humana en el acceso",
+    en: "Human verification at login",
+    fr: "Vérification humaine à la connexion",
+  },
+  "O provedor e as chaves da verificação pedida depois de 3 senhas erradas. É ligada em Recursos opcionais, depois de testada.": {
+    es: "El proveedor y las claves de la verificación que se pide después de 3 contraseñas incorrectas. Se activa en Recursos opcionales, después de probarla.",
+    en: "The provider and keys for the verification requested after 3 wrong passwords. It is turned on in Optional features, after being tested.",
+    fr: "Le fournisseur et les clés de la vérification demandée après 3 mots de passe erronés. Elle s'active dans Ressources optionnelles, après avoir été testée.",
+  },
+  "Depois de 3 senhas erradas, a tela de login confirma que é uma pessoa, pelo Cloudflare Turnstile ou pelo hCaptcha.": {
+    es: "Después de 3 contraseñas incorrectas, la pantalla de acceso confirma que es una persona, con Cloudflare Turnstile o hCaptcha.",
+    en: "After 3 wrong passwords, the login screen confirms it is a person, with Cloudflare Turnstile or hCaptcha.",
+    fr: "Après 3 mots de passe erronés, l'écran de connexion confirme qu'il s'agit d'une personne, avec Cloudflare Turnstile ou hCaptcha.",
+  },
+  "Depois de 3 senhas erradas na mesma conta ou no mesmo endereço de internet, a tela de login pede a confirmação de que é uma pessoa. Desligada por padrão. O navegador de quem chega a esse ponto fala com o provedor escolhido.": {
+    es: "Después de 3 contraseñas incorrectas en la misma cuenta o en la misma dirección de internet, la pantalla de acceso pide confirmar que es una persona. Desactivada por defecto. El navegador de quien llega a ese punto se comunica con el proveedor elegido.",
+    en: "After 3 wrong passwords on the same account or from the same internet address, the login screen asks for confirmation that it is a person. Off by default. The browser of anyone who reaches that point talks to the chosen provider.",
+    fr: "Après 3 mots de passe erronés sur le même compte ou depuis la même adresse internet, l'écran de connexion demande de confirmer qu'il s'agit d'une personne. Désactivée par défaut. Le navigateur de la personne qui en arrive là communique avec le fournisseur choisi.",
+  },
+  "Confira a chave pública e a chave secreta.": {
+    es: "Revisa la clave pública y la clave secreta.",
+    en: "Check the site key and the secret key.",
+    fr: "Vérifiez la clé publique et la clé secrète.",
+  },
+  "O provedor recusou a verificação. Confira a chave secreta e tente de novo. Nada foi ligado.": {
+    es: "El proveedor rechazó la verificación. Revisa la clave secreta e inténtalo de nuevo. No se activó nada.",
+    en: "The provider rejected the verification. Check the secret key and try again. Nothing was turned on.",
+    fr: "Le fournisseur a refusé la vérification. Vérifiez la clé secrète et réessayez. Rien n'a été activé.",
+  },
+  "Esta instalação está sem a chave que protege segredos guardados, então nada foi salvo.": {
+    es: "Esta instalación no tiene la clave que protege los secretos guardados, así que no se guardó nada.",
+    en: "This installation is missing the key that protects stored secrets, so nothing was saved.",
+    fr: "Cette installation n'a pas la clé qui protège les secrets enregistrés, rien n'a donc été enregistré.",
+  },
+  "Ligada com": {
+    es: "Activada con",
+    en: "On with",
+    fr: "Activée avec",
+  },
+  "Chave pública:": {
+    es: "Clave pública:",
+    en: "Site key:",
+    fr: "Clé publique :",
+  },
+  "Chave pública (site key)": {
+    es: "Clave pública (site key)",
+    en: "Site key",
+    fr: "Clé publique (site key)",
+  },
+  "Chave secreta (secret key)": {
+    es: "Clave secreta (secret key)",
+    en: "Secret key",
+    fr: "Clé secrète (secret key)",
+  },
+  "Resolva a verificação abaixo. Ela só é ligada se funcionar aqui, com as suas chaves.": {
+    es: "Resuelve la verificación de abajo. Solo se activa si funciona aquí, con tus claves.",
+    en: "Solve the verification below. It is only turned on if it works here, with your keys.",
+    fr: "Résolvez la vérification ci-dessous. Elle n'est activée que si elle fonctionne ici, avec vos clés.",
+  },
+  "Testar as chaves": {
+    es: "Probar las claves",
+    en: "Test the keys",
+    fr: "Tester les clés",
+  },
 };

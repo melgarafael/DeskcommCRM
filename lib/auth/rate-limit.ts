@@ -343,6 +343,24 @@ export async function registrarFalhaNaRegua(email: string): Promise<DegrauDoBloq
   return indice > antes.degrau ? degrau : null;
 }
 
+export const FALHAS_ATE_O_CAPTCHA = 3;
+const JANELA_DO_IP_NO_CAPTCHA_SEC = 3600;
+
+function chaveDeFalhaDoIp(ip: string): string {
+  return `auth:login_fail:ip:${opaque(ip)}`;
+}
+
+export async function registrarFalhaNoIp(ip: string | null): Promise<void> {
+  if (ip === null) return;
+  await checkRateLimit(chaveDeFalhaDoIp(ip), FALHAS_ATE_O_CAPTCHA, JANELA_DO_IP_NO_CAPTCHA_SEC);
+}
+
+export async function falhasPedemCaptcha(email: string, ip: string | null): Promise<boolean> {
+  if ((await falhasNaJanelaDiaria(email)) >= FALHAS_ATE_O_CAPTCHA) return true;
+  if (ip === null) return false;
+  return (await peekRateLimit(chaveDeFalhaDoIp(ip), JANELA_DO_IP_NO_CAPTCHA_SEC)) >= FALHAS_ATE_O_CAPTCHA;
+}
+
 /**
  * O desbloqueio: redefinir a senha por e-mail, ou um administrador destrancar.
  *
