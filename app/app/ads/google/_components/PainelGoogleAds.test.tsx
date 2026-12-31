@@ -37,3 +37,21 @@ it("filtra os negócios da conta escolhida e mantém os nomes de campanha ao tro
   expect(tabela.getByText("Campanha Beta")).toBeTruthy();
   expect(screen.getByRole("option", { name: "Todas las cuentas" })).toBeTruthy();
 });
+
+it("exibe nome resolvido com ID sem duplicar o sufixo de ID no subtítulo da linha", () => {
+  render(
+    <PainelGoogleAds
+      hoje="2026-10-09"
+      linhas={[
+        {
+          ...linha,
+          campanha: "Cartão de Visita — SP (24296418390)",
+          campanhaId: "24296418390",
+        },
+      ]}
+    />,
+  );
+  const tabela = within(screen.getByRole("table"));
+  expect(tabela.getByText("Cartão de Visita — SP (24296418390)")).toBeTruthy();
+  expect(tabela.queryByText(/ID 24296418390/)).toBeNull();
+});

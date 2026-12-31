@@ -153,6 +153,14 @@ describe("Tailwind 4 — a ponte token → utilitário", () => {
     ).toEqual([]);
   });
 
+  it("o scanner não lê arquivo de teste", () => {
+    // Teste mora ao lado do componente, dentro das pastas do `@source`. Um
+    // exemplo de classe com `env(...)` num comentário de teste virou regra, e o
+    // `next dev` respondia 500 em toda tela; o `next build` passava, e por isso
+    // nenhum gate viu.
+    expect(CSS).toMatch(/^@source not "\.\.\/\*\*\/\*\.test\.\{ts,tsx\}";/m);
+  });
+
   it("o `@source` cobre toda pasta que realmente escreve className", () => {
     // `source(none)` desliga a descoberta automática. O preço é este: pasta de
     // UI nova fora da lista perde TODAS as classes, sem erro de build — a tela

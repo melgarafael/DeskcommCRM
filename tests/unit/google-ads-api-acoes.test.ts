@@ -14,6 +14,7 @@ const {
   criarAcaoDeConversao,
   listarAcoesDeConversao,
   lerCampanhas,
+  lerNomesDeEntidadesGoogle,
   listarRecursosDeMensagem,
   lerConexaoNativaParaDestinoGoogle,
   lerConexaoGoogleParaApi,
@@ -155,7 +156,31 @@ describe("ações de conversão", () => {
       type: "UPLOAD_CLICKS",
       category: "QUALIFIED_LEAD",
       primaryForGoal: false,
+      countingType: "ONE_PER_CLICK",
       status: "ENABLED",
+    });
+  });
+  it("consulta a contagem de cada ação sem adivinhar valores ausentes (#7253)", async () => {
+    const http = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({
+        results: [
+          { conversionAction: { id: "1", countingType: "ONE_PER_CLICK" } },
+          { conversionAction: { id: "2", countingType: "MANY_PER_CLICK" } },
+          { conversionAction: { id: "3" } },
+        ],
+      }),
+    );
+    const resultado = await listarAcoesDeConversao(conexao);
+    expect(JSON.parse(String(http.mock.calls[0]![1]?.body)).query).toContain(
+      "conversion_action.counting_type",
+    );
+    expect(resultado).toMatchObject({
+      ok: true,
+      dados: [
+        { id: "1", contagem: "ONE_PER_CLICK" },
+        { id: "2", contagem: "MANY_PER_CLICK" },
+        { id: "3" },
+      ],
     });
   });
   it("lista só o que o Google devolveu em forma válida", async () => {
@@ -276,6 +301,43 @@ describe("campanhas e recursos de mensagem", () => {
       await lerCampanhas(conexao, { de: "2026-09-01' OR 1=1", ate: "2026-09-27" }),
     ).toMatchObject({ ok: false });
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+  it("consulta nomes de campanhas e grupos de anúncios para resolução de IDs", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        Response.json({
+          results: [{ campaign: { id: "24296418390", name: "Cartão de Visita — SP" } }],
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          results: [{ adGroup: { id: "181234567890", name: "Grupo Expresso" } }],
+        }),
+      );
+    expect(await lerNomesDeEntidadesGoogle(conexao)).toEqual({
+      ok: true,
+      dados: {
+        campanhas: { "24296418390": "Cartão de Visita — SP" },
+        grupos: { "181234567890": "Grupo Expresso" },
+      },
+    });
+  });
+  it("marca como parcial quando só uma das duas consultas de nomes falha", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        Response.json({
+          results: [{ campaign: { id: "24296418390", name: "Cartão de Visita — SP" } }],
+        }),
+      )
+      .mockResolvedValueOnce(new Response("{}", { status: 503 }));
+    expect(await lerNomesDeEntidadesGoogle(conexao)).toEqual({
+      ok: true,
+      dados: {
+        campanhas: { "24296418390": "Cartão de Visita — SP" },
+        grupos: {},
+        parcial: true,
+      },
+    });
   });
   it("recursos de mensagem sem mensagem inicial são descartados", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(

@@ -21,6 +21,7 @@ export const MOTIVOS_DE_EXCLUSAO = [
   "telefone_invalido",
   "repetido_na_planilha",
   "contato_do_crm",
+  "ja_em_campanha",
   "suprimido_lgpd",
 ] as const;
 
@@ -39,6 +40,9 @@ export const TEXTO_DO_MOTIVO: Record<MotivoDeExclusao, string> = {
   telefone_invalido: "Telefone inválido.",
   repetido_na_planilha: "Telefone repetido na planilha.",
   contato_do_crm: "Já é contato do CRM.",
+  // Não sai da prévia: é o `unique` de telefone por organização que barra, na escrita
+  // (`gravarCandidatos`), a empresa que já é candidata desta ou de outra campanha.
+  ja_em_campanha: "Já está numa campanha.",
   suprimido_lgpd: "Excluído a pedido do titular (LGPD).",
 };
 

@@ -1,14 +1,17 @@
 /*
  * O único service worker do produto, escrito à mão (ADR-0006, D3).
  *
- * Faz três coisas e nada além:
+ * Faz quatro coisas e nada além:
  *  1. todo push recebido vira notificação — o Safari/iOS revoga a inscrição de
  *     quem recebe push sem mostrar nada;
  *  2. o clique na notificação leva para a janela do app, no destino do aviso;
- *  3. uma NAVEGAÇÃO que falha por rede recebe uma página neutra (D4).
+ *  3. uma NAVEGAÇÃO que falha por rede recebe uma página neutra (D4);
+ *  4. quando o navegador troca a inscrição de push, renova no servidor (D8).
  *
  * Não guarda nada: nenhum Cache Storage, nenhuma resposta de API, de HTML
- * autenticado ou de mídia. Toda requisição que não é navegação passa direto.
+ * autenticado ou de mídia. Toda requisição que não é navegação passa direto; a
+ * única chamada própria é a renovação da inscrição (item 4), à API do mesmo
+ * domínio.
  */
 
 /* Os avisos que a própria página também mostra quando está aberta (mesma tag). */
@@ -166,6 +169,75 @@ self.addEventListener("notificationclick", (event) => {
       return undefined;
     })(),
   );
+});
+
+/*
+ * Renovação da inscrição (D8). O navegador pode trocar ou expirar a inscrição de
+ * push por conta própria (`pushsubscriptionchange`); sem esta renovação o
+ * servidor continuaria mandando para um endpoint morto e os avisos parariam em
+ * silêncio. A página não precisa estar aberta: o SW fala com a API, com o cookie
+ * de sessão do mesmo domínio. Sem sessão ou sem push configurado, não inscreve
+ * nada (a pessoa refaz pelo interruptor em Configurações, Notificações).
+ */
+function bytesDaChave(base64) {
+  const preenchimento = "=".repeat((4 - (base64.length % 4)) % 4);
+  const bruto = atob((base64 + preenchimento).replace(/-/g, "+").replace(/_/g, "/"));
+  const saida = new Uint8Array(bruto.length);
+  for (let i = 0; i < bruto.length; i++) saida[i] = bruto.charCodeAt(i);
+  return saida;
+}
+
+function mesmosBytes(a, b) {
+  if (a.byteLength !== b.length) return false;
+  const x = new Uint8Array(a);
+  return x.every((v, i) => v === b[i]);
+}
+
+async function renovarInscricao(event) {
+  try {
+    const leitura = await fetch("/api/v1/notifications/push", {
+      headers: { accept: "application/json" },
+    });
+    if (!leitura.ok) return;
+    const cfg = await leitura.json();
+    const chave = cfg && cfg.data && cfg.data.public_key;
+    if (!cfg || !cfg.data || !cfg.data.enabled || !chave) return;
+    const gerente = self.registration.pushManager;
+    const chaveAtual = bytesDaChave(chave);
+    let nova = event.newSubscription || (await gerente.getSubscription());
+    // Inscrição feita com OUTRA chave (o par do servidor mudou), seja a nova que
+    // o navegador entregou ou a que já existia, nunca mais recebe nada: refaz com
+    // a chave atual, como `lib/notifications/push_client.ts`. Navegador que não
+    // informa a chave da inscrição fica com ela como está.
+    const chaveDaInscricao = nova && nova.options && nova.options.applicationServerKey;
+    if (nova && chaveDaInscricao && !mesmosBytes(chaveDaInscricao, chaveAtual)) {
+      await nova.unsubscribe();
+      nova = null;
+    }
+    if (!nova) {
+      nova = await gerente.subscribe({ userVisibleOnly: true, applicationServerKey: chaveAtual });
+    }
+    const dados = nova.toJSON();
+    if (!dados.endpoint || !dados.keys || !dados.keys.p256dh || !dados.keys.auth) return;
+    const antigo = event.oldSubscription && event.oldSubscription.endpoint;
+    // Renovação é de melhor esforço (D8): recusa do servidor (4xx/5xx) encerra
+    // aqui, sem nova tentativa; a inscrição fica como estava.
+    await fetch("/api/v1/notifications/push", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        endpoint: dados.endpoint,
+        keys: { p256dh: dados.keys.p256dh, auth: dados.keys.auth },
+        ...(typeof antigo === "string" && antigo ? { endpoint_antigo: antigo } : {}),
+      }),
+    });
+  } catch {
+    // Sem rede ou navegador recusou: nada a fazer aqui, e nada é gravado pela metade.
+  }
+}
+
+self.addEventListener("pushsubscriptionchange", (event) => {
+  event.waitUntil(renovarInscricao(event));
 });
 
 /*

@@ -13,6 +13,7 @@ const ROTULO: Record<AbaDaCobranca, string> = {
   regua: "Régua",
   planos: "Planos",
   clientes: "Clientes",
+  indicacoes: "Indicações",
 };
 
 /** As abas de /admin/cobranca. `key` remonta quando `?aba=` muda (link do checklist). */

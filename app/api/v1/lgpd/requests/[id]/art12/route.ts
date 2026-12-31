@@ -270,18 +270,25 @@ export async function POST(
     (diaDoPrazoAtual === null || diaDoNovoPrazo > diaDoPrazoAtual);
   const novoPrazo = empurraOPrazo ? `${diaDoNovoPrazo}T00:00:00.000Z` : null;
 
-  const { error: updErr } = await admin
+  // Só em pedido ainda aberto: o worker que fechou o pedido durante o envio já
+  // tirou dele o contato do titular, e regravar o payload lido o devolveria.
+  // Aberto, e não "igual ao lido": o worker passar de 'received' a 'processing'
+  // no meio do envio não pode custar o marcador, senão o titular recebe de novo.
+  const { data: gravou, error: updErr } = await admin
     .from("lgpd_requests")
     .update({
       request_payload: { ...payload, art12: marcaArt12 },
       ...(novoPrazo ? { due_at: novoPrazo } : {}),
     })
     .eq("organization_id", orgId)
-    .eq("id", pedido.id);
+    .eq("id", pedido.id)
+    .in("status", [...STATUS_ABERTO])
+    .select("id");
 
   if (updErr) {
     return fail("internal_error", updErr.message, 500, { requestId });
   }
+  const marcadorGravado = Boolean(gravou?.length);
 
   void audit({
     action: "lgpd.art12_notice_sent",
@@ -298,9 +305,20 @@ export async function POST(
       // `request_payload.art12`. Aqui fica só a impressão digital, para
       // correlação.
       motivo_hash: createHash("sha256").update(reason).digest("hex").slice(0, 12),
-      prorrogou_prazo: novoPrazo !== null,
+      prorrogou_prazo: novoPrazo !== null && marcadorGravado,
+      // O e-mail saiu; o marcador só não ficou porque o pedido mudou de estado.
+      marcador_gravado: marcadorGravado,
     },
   });
+
+  if (!marcadorGravado) {
+    return fail(
+      "conflict",
+      t("O pedido já foi encerrado — o aviso do art. 12.º só sai de pedido aberto."),
+      409,
+      { details: { status_lido: pedido.status, email_enviado: true }, requestId },
+    );
+  }
 
   return ok(
     {

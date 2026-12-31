@@ -7,12 +7,41 @@
  * de antes. Os valores de runtime (nome de regra, de fluxo, número) entram nos
  * `{marcadores}` DEPOIS da tradução.
  */
+/**
+ * O aviso de rascunho salvo por um aplicativo conectado
+ * (`lib/ai/agents/aviso-de-rascunho-por-aplicativo.ts`). `{nome}` é o nome do
+ * agente, preenchido DEPOIS da tradução. A constante é a chave do dicionário: a
+ * frase não é escrita duas vezes.
+ */
+export const AVISO_DE_RASCUNHO_POR_APLICATIVO = {
+  titulo: "Um aplicativo conectado preparou um rascunho do agente «{nome}»",
+  corpo:
+    "Um aplicativo conectado a esta conta salvou um rascunho do agente «{nome}». Nada foi ao ar: abra o agente, confira o que mudou e publique se estiver de acordo.",
+} as const;
+
 export const TEXTOS_AVISOS_DA_CENTRAL = {
+  "Uma mensagem ficou sem confirmação de envio": { es: "Un mensaje quedó sin confirmación de envío" },
+  "{n} mensagens ficaram sem confirmação de envio": { es: "{n} mensajes quedaron sin confirmación de envío" },
+  "O canal não confirmou o envio, e a mensagem pode ter chegado ou não. Nada foi reenviado, para o cliente não receber duas vezes. Abra a conversa, confira no WhatsApp e envie de novo só se for preciso.": { es: "El canal no confirmó el envío, y el mensaje puede haber llegado o no. No se reenvió nada, para que el cliente no lo reciba dos veces. Abre la conversación, revisa en WhatsApp y vuelve a enviarlo solo si hace falta." },
+  [AVISO_DE_RASCUNHO_POR_APLICATIVO.titulo]: { es: "Una aplicación conectada preparó un borrador del agente «{nome}»" },
+  [AVISO_DE_RASCUNHO_POR_APLICATIVO.corpo]: { es: "Una aplicación conectada a esta cuenta guardó un borrador del agente «{nome}». Nada salió al aire: abre el agente, revisa qué cambió y publícalo si estás de acuerdo." },
   "Este canal está em modo de teste — a IA não responde ninguém": { es: "Este canal está en modo de prueba — la IA no le responde a nadie" },
-  "Este canal está em modo de teste e não tem nenhum número autorizado, então a IA não responde a ninguém nele — as mensagens chegam no Inbox e ficam sem resposta automática. Em Conexões, autorize os números de teste ou abra o canal ao público.": { es: "Este canal está en modo de prueba y no tiene ningún número autorizado, así que la IA no le responde a nadie en él — los mensajes llegan al Inbox y se quedan sin respuesta automática. En Conexiones, autoriza los números de prueba o abre el canal al público." },
+  "Este canal está em modo de teste e não tem nenhum número autorizado, então a IA não responde a ninguém nele — as mensagens chegam no Inbox e ficam sem resposta automática. {saida}": { es: "Este canal está en modo de prueba y no tiene ningún número autorizado, así que la IA no le responde a nadie en él — los mensajes llegan al Inbox y se quedan sin respuesta automática. {saida}" },
   "O canal «{canal}» está em modo de teste — a IA não responde ninguém nele": { es: "El canal «{canal}» está en modo de prueba — la IA no le responde a nadie en él" },
-  "Este canal está em modo de teste e não tem nenhuma conta de teste autorizada, então a IA não responde a ninguém nele — as mensagens chegam no Inbox e ficam sem resposta automática. Em Conexões, autorize as contas de teste ou abra o canal ao público.": { es: "Este canal está en modo de prueba y no tiene ninguna cuenta de prueba autorizada, así que la IA no le responde a nadie en él — los mensajes llegan al Inbox y se quedan sin respuesta automática. En Conexiones, autoriza las cuentas de prueba o abre el canal al público." },
+  "O canal «{canal}» está em modo de teste e não tem nenhum número autorizado, então a IA não responde a ninguém nele — as mensagens chegam no Inbox e ficam sem resposta automática. {saida}": { es: "El canal «{canal}» está en modo de prueba y no tiene ningún número autorizado, así que la IA no le responde a nadie en él — los mensajes llegan al Inbox y se quedan sin respuesta automática. {saida}" },
+  "O canal «{canal}» está em modo de teste e não tem nenhuma conta de teste autorizada, então a IA não responde a ninguém nele — as mensagens chegam no Inbox e ficam sem resposta automática. {saida}": { es: "El canal «{canal}» está en modo de prueba y no tiene ninguna cuenta de prueba autorizada, así que la IA no le responde a nadie en él — los mensajes llegan al Inbox y se quedan sin respuesta automática. {saida}" },
+  "Este canal está em modo de teste e não tem nenhuma conta de teste autorizada, então a IA não responde a ninguém nele — as mensagens chegam no Inbox e ficam sem resposta automática. {saida}": { es: "Este canal está en modo de prueba y no tiene ninguna cuenta de prueba autorizada, así que la IA no le responde a nadie en él — los mensajes llegan al Inbox y se quedan sin respuesta automática. {saida}" },
+  // #4909 — a SAÍDA do corpo, que depende do bloqueio: o clique de "autorizar
+  // testador / abrir ao público" só resolve quando alguém responde pelo canal.
+  "Em Conexões, autorize os números de teste ou abra o canal ao público.": { es: "En Conexiones, autoriza los números de prueba o abre el canal al público." },
+  "Em Conexões, autorize as contas de teste ou abra o canal ao público.": { es: "En Conexiones, autoriza las cuentas de prueba o abre el canal al público." },
   "o canal ganhou conta de teste autorizada": { es: "el canal recibió una cuenta de prueba autorizada" },
+  // #4909, saída 2 — o motivo do silêncio que não é a lista de testadores.
+  "Nenhum agente publicado atende este canal: em IA › Agentes, ligue um agente a ele e publique a versão — autorizar números de teste ou abrir o canal ao público não faz a IA responder sem um agente no canal.": { es: "Ningún agente publicado atiende este canal: en IA › Agentes, conecta un agente a él y publica la versión — autorizar números de prueba o abrir el canal al público no hace que la IA responda sin un agente en el canal." },
+  "Nenhum agente publicado atende este canal: em IA › Agentes, ligue um agente a ele e publique a versão — autorizar contas de teste ou abrir o canal ao público não faz a IA responder sem um agente no canal.": { es: "Ningún agente publicado atiende este canal: en IA › Agentes, conecta un agente a él y publica la versión — autorizar cuentas de prueba o abrir el canal al público no hace que la IA responda sin un agente en el canal." },
+  "O agente publicado que atende este canal está pausado: em IA › Agentes, retome-o para a IA voltar a responder — autorizar números de teste não muda isso.": { es: "El agente publicado que atiende este canal está en pausa: en IA › Agentes, reactívalo para que la IA vuelva a responder — autorizar números de prueba no cambia eso." },
+  "O agente publicado que atende este canal está pausado: em IA › Agentes, retome-o para a IA voltar a responder — autorizar contas de teste não muda isso.": { es: "El agente publicado que atiende este canal está en pausa: en IA › Agentes, reactívalo para que la IA vuelva a responder — autorizar cuentas de prueba no cambia eso." },
+  "O roteador deste canal está inativo e nenhum agente publicado responde por ele: em IA › Roteadores, ligue o roteador, ou ligue um agente a este canal.": { es: "El enrutador de este canal está inactivo y ningún agente publicado responde por él: en IA › Enrutadores, activa el enrutador, o conecta un agente a este canal." },
   "Assim há {dias} dia(s).": { es: "Así desde hace {dias} día(s)." },
   "Resolvido pelo sistema: {motivo}.": { es: "Resuelto por el sistema: {motivo}." },
   "o canal ganhou número autorizado": { es: "el canal recibió un número autorizado" },
@@ -26,6 +55,7 @@ export const TEXTOS_AVISOS_DA_CENTRAL = {
   "quando alguém confirma que o contato não compareceu": { es: "cuando alguien confirma que el contacto no se presentó" },
   "quando o contato volta a escrever depois de um tempo sem falar": { es: "cuando el contacto vuelve a escribir después de un tiempo sin hablar" },
   "quando um negócio nasce": { es: "cuando se crea un negocio" },
+  "quando uma cobrança é enviada": { es: "cuando se envía un cobro" },
   "pelo gatilho configurado": { es: "por el disparador configurado" },
   "Uma proposta venceu sem decisão do cliente": { es: "Una propuesta venció sin decisión del cliente" },
   "O prazo de validade passou e ninguém marcou aceite ou recusa. Reveja a proposta e decida os próximos passos com o cliente.": { es: "El plazo de validez pasó y nadie marcó aceptación ni rechazo. Revisa la propuesta y decide los próximos pasos con el cliente." },
@@ -50,6 +80,13 @@ export const TEXTOS_AVISOS_DA_CENTRAL = {
   "a agenda do acompanhamento deixou de valer": { es: "la agenda del seguimiento dejó de ser válida" },
   "Cliente faltou e não respondeu à recuperação": { es: "El cliente faltó y no respondió a la recuperación" },
   "As mensagens de reengajamento pós-falta foram enviadas e o cliente não respondeu. Decida o próximo passo e mova o card no funil.": { es: "Se enviaron los mensajes de reenganche tras la inasistencia y el cliente no respondió. Decide el siguiente paso y mueve la tarjeta en el embudo." },
+  // (#5238) O aviso nomeia o negócio no título — a etapa entra junto quando a
+  // sugestão venceu com o card parado numa etapa conhecida. ESSAS frases nascem
+  // na LEITURA (`lib/ai/inbox-destino.ts`), com nome e etapa ao vivo; o que fica
+  // gravado é o genérico abaixo.
+  "Decida sobre um negócio parado — a sugestão de retomar venceu": { es: "Decide sobre un negocio detenido — la sugerencia de retomarlo venció" },
+  "Decida sobre «{negocio}» — a sugestão de retomar venceu": { es: "Decide sobre «{negocio}» — la sugerencia de retomarlo venció" },
+  "Decida sobre «{negocio}» na etapa «{etapa}» — a sugestão de retomar venceu": { es: "Decide sobre «{negocio}» en la etapa «{etapa}» — la sugerencia de retomarlo venció" },
   "Decida sobre {n} negócio parado — a sugestão de retomar venceu": { es: "Decide sobre {n} negocio detenido — la sugerencia de retomarlo venció" },
   "Decida sobre {n} negócios parados — a sugestão de retomar venceu": { es: "Decide sobre {n} negocios detenidos — la sugerencia de retomarlos venció" },
   "Um negócio esfriou e a sugestão de retomar contato ficou sem resposta até o prazo. Eles saíram do quadro para não parecerem em andamento. Retomar ou encerrar — as duas são decisões; deixar como está é a única que não é.": { es: "Un negocio se enfrió y la sugerencia de retomar el contacto quedó sin respuesta hasta el plazo. Salió del tablero para no parecer en curso. Retomar o cerrar — las dos son decisiones; dejarlo como está es la única que no lo es." },
@@ -73,6 +110,10 @@ export const TEXTOS_AVISOS_DA_CENTRAL = {
   "Envie um áudio menor, de até 25 MB, para que o conteúdo possa ser transcrito.": { es: "Envía un audio más pequeño, de hasta 25 MB, para que el contenido se pueda transcribir." },
   "o áudio excede o limite de 25 MB da transcrição pela OpenRouter e não foi enviado ao serviço": { es: "el audio supera el límite de 25 MB de la transcripción por OpenRouter y no se envió al servicio" },
   "a leitura deu erro em todas as tentativas, ao abrir o arquivo ou ao chamar o provedor de IA": { es: "la lectura falló en todos los intentos, al abrir el archivo o al llamar al proveedor de IA" },
+  // #5862 — falta de credencial é erro permanente: o aviso chega na PRIMEIRA tentativa.
+  "a organização não tem credencial de IA ativa e válida, e sem ela não há como ler o arquivo — repetir a leitura não muda o resultado": { es: "la organización no tiene una credencial de IA activa y válida, y sin ella no hay cómo leer el archivo — repetir la lectura no cambia el resultado" },
+  "A resposta desta conversa não espera mais pela leitura, e este arquivo não é lido depois: configurada a credencial, a próxima já sai com a leitura.": { es: "La respuesta de esta conversación ya no espera la lectura, y este archivo no se lee después: una vez configurada la credencial, el próximo ya sale con la lectura." },
+  "Para resolver, cadastre uma chave ativa e validada em Agente de IA → Provedores, ou aponte o modelo padrão da organização para um provedor que tenha chave.": { es: "Para resolverlo, registra una clave activa y validada en Agente de IA → Proveedores, o apunta el modelo predeterminado de la organización a un proveedor que tenga clave." },
   "O conteúdo do arquivo não chegou ao agente. Da próxima mensagem em diante ele sabe que houve um arquivo que não deu para ler, e responde avisando em vez de supor o que estava nele.": { es: "El contenido del archivo no llegó al agente. A partir del próximo mensaje sabe que hubo un archivo que no se pudo leer, y responde avisando en lugar de suponer lo que contenía." },
   "o limite de gasto com IA deste mês foi atingido e a IA está configurada para parar nele, então {o_que_nao_saiu} ao provedor": { es: "se alcanzó el límite de gasto en IA de este mes y la IA está configurada para detenerse en él, así que {o_que_nao_saiu} al proveedor" },
   "a foto não foi enviada": { es: "la foto no se envió" },
@@ -81,12 +122,14 @@ export const TEXTOS_AVISOS_DA_CENTRAL = {
   "Para resolver, suba o limite ou desligue a parada em Uso de IA › Orçamento.": { es: "Para resolverlo, sube el límite o desactiva la detención en Uso de IA › Presupuesto." },
   "o modelo {modelo} não enxerga imagens": { es: "el modelo {modelo} no ve imágenes" },
   "não sei se o modelo {modelo} enxerga imagens, então não arrisquei enviar a foto — escolha um modelo do catálogo em Agente de IA → Provedores": { es: "no sé si el modelo {modelo} ve imágenes, así que no me arriesgué a enviar la foto — elige un modelo del catálogo en Agente de IA → Proveedores" },
+  "não sei se o modelo {modelo} enxerga imagens no provedor personalizado, então não arrisquei enviar a foto — ligue \"Este modelo enxerga imagens\" em Agente de IA → Provedores": { es: "no sé si el modelo {modelo} ve imágenes en el proveedor personalizado, así que no me arriesgué a enviar la foto — activa \"Este modelo ve imágenes\" en Agente de IA → Proveedores" },
   "configurado": { es: "configurado" },
   "o endereço de IA configurado para esta empresa só é usado com a credencial dela: cadastre a chave da empresa em Agente de IA e Provedores, ou tire o endereço próprio para voltar ao provedor padrão da instalação": { es: "la dirección de IA configurada para esta empresa solo se usa con su propia credencial: registra la clave de la empresa en Agente de IA y Proveedores, o quita la dirección propia para volver al proveedor predeterminado de la instalación" },
   "o endereço configurado para a visão não foi aceito como destino, então não enviei a imagem nem a chave para lá — confira o endereço do provedor em Agente de IA e Provedores; endereço escolhido pela empresa não pode apontar para a rede interna do servidor": { es: "la dirección configurada para la visión no se aceptó como destino, así que no envié la imagen ni la clave allí — revisa la dirección del proveedor en Agente de IA y Proveedores; una dirección elegida por la empresa no puede apuntar a la red interna del servidor" },
   "o provedor {provedor} não está disponível nesta instalação": { es: "el proveedor {provedor} no está disponible en esta instalación" },
   "falta uma chave da OpenAI para transcrever": { es: "falta una clave de OpenAI para transcribir" },
   "o endereço configurado para a transcrição não foi aceito como destino, então não enviei o áudio nem a chave para lá — confira TRANSCRIPTION_BASE_URL; se o serviço roda na rede interna, quem administra a instalação libera o endereço em Administração › Destinos internos": { es: "la dirección configurada para la transcripción no se aceptó como destino, así que no envié el audio ni la clave allí — revisa TRANSCRIPTION_BASE_URL; si el servicio corre en la red interna, quien administra la instalación habilita la dirección en Administración › Destinos internos" },
+  "o endereço escolhido pela empresa para a transcrição não foi aceito como destino, então não enviei o áudio nem a chave para lá — confira o endereço do serviço de transcrição em Agente de IA e Provedores; endereço escolhido pela empresa não pode apontar para a rede interna do servidor": { es: "la dirección elegida por la empresa para la transcripción no se aceptó como destino, así que no envié el audio ni la clave allí — revisa la dirección del servicio de transcripción en Agente de IA y Proveedores; una dirección elegida por la empresa no puede apuntar a la red interna del servidor" },
   // ─── segunda leva: os escritores restantes da Central ───
   "E-mail de login trocado pelo administrador da plataforma": { es: "Correo de inicio de sesión cambiado por el administrador de la plataforma" },
   "O e-mail de login de {nome} foi trocado pelo administrador da plataforma em {data}.": { es: "El administrador de la plataforma cambió el correo de inicio de sesión de {nome} el {data}." },
@@ -122,6 +165,11 @@ export const TEXTOS_AVISOS_DA_CENTRAL = {
   "a OpenAI recusou a renovação do login": { es: "OpenAI rechazó la renovación del inicio de sesión" },
   "a renovação do login falhou sem motivo identificado": { es: "la renovación del inicio de sesión falló sin un motivo identificado" },
   "Resposta registrada; atendimento mudou": { es: "Respuesta registrada; la atención cambió" },
+  // #5336 — a resposta escrita no caso que o descarte por demanda alterada não enviou.
+  "A resposta para {contato} não foi enviada": { es: "La respuesta para {contato} no se envió" },
+  "A demanda mudou depois que a resposta foi escrita: a mensagem não foi enviada.": { es: "La demanda cambió después de que se escribió la respuesta: el mensaje no se envió." },
+  "Era sobre {negocio}.": { es: "Era sobre {negocio}." },
+  "Abra a conversa para reconferir o atendimento e escrever de novo, se ainda fizer sentido.": { es: "Abre la conversación para revisar la atención y volver a escribir, si todavía tiene sentido." },
   "Apresentação do catálogo interrompida: a mídia do produto mudou": { es: "Presentación del catálogo interrumpida: el contenido multimedia del producto cambió" },
   "A foto ou o áudio do produto {produto} foi trocado ou removido enquanto a apresentação esperava para continuar. O cliente já tinha recebido {enviadas} mensagem(ns); o agente responde o restante com as próprias palavras.": { es: "La foto o el audio del producto {produto} se cambió o se eliminó mientras la presentación esperaba para continuar. El cliente ya había recibido {enviadas} mensaje(s); el agente responde el resto con sus propias palabras." },
   "O webhook da Meta recebeu um payload fora do contrato": { es: "El webhook de Meta recibió un payload fuera del contrato" },
@@ -137,6 +185,10 @@ export const TEXTOS_AVISOS_DA_CENTRAL = {
   "A IA rascunhou esta proposta. Confirme o modelo, preencha o que falta no documento e confira os preços antes de enviar.": { es: "La IA redactó un borrador de esta propuesta. Confirma la plantilla, completa lo que falta en el documento y revisa los precios antes de enviarla." },
   "A IA atendeu esta conversa por {minutos} minutos, o prazo definido para este número, e não a passou para a equipe. A conversa entrou na distribuição. Se isso se repetir, confira o agente de IA deste número e o prazo em Configurações → Atendimento.": { es: "La IA atendió esta conversación durante {minutos} minutos, el plazo definido para este número, y no la pasó al equipo. La conversación entró en la distribución. Si esto se repite, revisa el agente de IA de este número y el plazo en Configuración → Atención." },
   "A IA continua respondendo normalmente — isto é o aviso, não a parada. Veja quanto já foi gasto e ajuste o limite em Uso de IA › Orçamento.": { es: "La IA sigue respondiendo con normalidad — esto es el aviso, no la detención. Mira cuánto se ha gastado y ajusta el límite en Uso de IA › Presupuesto." },
+  "Um atendimento deste agente passou de 50 centavos de dólar": { es: "Una atención de este agente superó los 50 centavos de dólar" },
+  "Nada foi interrompido: o agente está com o custo máximo por atendimento no padrão, e o padrão só avisa. Para a IA parar ao chegar a um valor, escolha outro número em Freios de segurança, na tela do agente, e publique.": { es: "No se interrumpió nada: el agente tiene el costo máximo por atención en el valor predeterminado, que solo avisa. Para que la IA se detenga al llegar a un valor, elige otro número en Límites de seguridad, en la pantalla del agente, y publica." },
+  "A IA parou no custo máximo depois de responder": { es: "La IA se detuvo en el costo máximo después de responder" },
+  "O cliente recebeu a resposta, mas o atendimento chegou ao custo máximo definido no agente e a IA parou ali. A conversa continua com ela. Se isso se repetir, ajuste o limite em Freios de segurança, na tela do agente.": { es: "El cliente recibió la respuesta, pero la atención llegó al costo máximo definido en el agente y la IA se detuvo ahí. La conversación sigue con ella. Si esto se repite, ajusta el límite en Límites de seguridad, en la pantalla del agente." },
   "O limite de gasto com IA foi atingido": { es: "Se alcanzó el límite de gasto en IA" },
   "O gasto de IA deste mês chegou a {gasto} de um limite de {teto} ({pct}%), e você escolheu que a IA parasse ao chegar nele. As conversas que estavam sendo atendidas foram para a FILA DE ATENDIMENTO HUMANO — ninguém ficou sem próximo passo, mas alguém precisa responder. Aumentar o limite ou desligar a parada em Uso de IA › Orçamento evita paradas NOVAS; cada conversa já parada volta ao automático pelo botão \"Devolver ao automático\" no cabeçalho dela.": { es: "El gasto en IA de este mes llegó a {gasto} de un límite de {teto} ({pct}%), y elegiste que la IA se detuviera al alcanzarlo. Las conversaciones que se estaban atendiendo pasaron a la COLA DE ATENCIÓN HUMANA — nadie se quedó sin un próximo paso, pero alguien tiene que responder. Subir el límite o desactivar la detención en Uso de IA › Presupuesto evita NUEVAS detenciones; cada conversación ya detenida vuelve al modo automático con el botón \"Devolver ao automático\" de su encabezado." },
   "A IA recusou usar o endereço próprio desta empresa sem a chave dela": { es: "La IA se negó a usar la dirección propia de esta empresa sin su clave" },
@@ -190,4 +242,15 @@ export const TEXTOS_AVISOS_DA_CENTRAL = {
   "O turno terminou sem mensagem para o cliente e a correção automática da IA também veio cortada no limite de tamanho.": { es: "El turno terminó sin mensaje para el cliente y la corrección automática de la IA también salió cortada en el límite de tamaño." },
   "A IA tentou responder, as regras de segurança barraram a mensagem, e a resposta da correção automática também foi barrada.": { es: "La IA intentó responder, las reglas de seguridad bloquearon el mensaje, y la respuesta de la corrección automática también fue bloqueada." },
   "O turno terminou sem mensagem para o cliente e a correção automática da IA gastou todas as etapas em consultas, sem chegar a responder.": { es: "El turno terminó sin mensaje para el cliente y la corrección automática de la IA gastó todas las etapas en consultas, sin llegar a responder." },
+  // #5358 — número que parece conectado e não entrega (`textoDoNumeroMudo`).
+  "um dos números": { es: "uno de los números" },
+  "O número {numero} parece conectado, mas as mensagens não estão saindo": { es: "El número {numero} parece conectado, pero los mensajes no están saliendo" },
+  "Desde antes das {hora}, {presos} envios deste número não chegaram ao servidor de mensagens, embora a conexão apareça como ativa.": { es: "Desde antes de las {hora}, {presos} envíos de este número no llegaron al servidor de mensajes, aunque la conexión aparece como activa." },
+  "{presos} envios deste número não chegaram ao servidor de mensagens, embora a conexão apareça como ativa.": { es: "{presos} envíos de este número no llegaron al servidor de mensajes, aunque la conexión aparece como activa." },
+  "Os agendamentos deste número ficam retidos até ele voltar a entregar — nada foi perdido nem cancelado.": { es: "Los mensajes programados de este número quedan retenidos hasta que vuelva a entregar — no se perdió ni se canceló nada." },
+  "Reconecte uma vez em Conexões. Se voltar a ficar mudo depois disso, o aparelho provavelmente foi desvinculado: reconecte pelo QR.": { es: "Reconecta una vez en Conexiones. Si vuelve a quedarse mudo después de eso, probablemente el dispositivo se desvinculó: reconecta con el QR." },
+  "Verificado em {hora}.": { es: "Verificado a las {hora}." },
+  "A correção automática terminou sem enviar resposta e sem declarar uma decisão válida de não responder.": { es: "La corrección automática terminó sin enviar una respuesta y sin declarar una decisión válida de no responder." },
+  "Uma anotação do agente espera a sua aprovação": { es: "Una anotación del agente espera tu aprobación" },
+  "Um agente de IA anotou uma regra durante o atendimento. Leia em IA › Memória e escolha Aprovar ou Descartar: nenhum agente segue a anotação antes disso. Este aviso se resolve sozinho quando não houver mais anotação esperando.": { es: "Un agente de IA anotó una regla durante la atención. Léela en IA › Memoria y elige Aprobar o Descartar: ningún agente sigue la anotación antes de eso. Este aviso se resuelve solo cuando no quede ninguna anotación en espera." },
 } as const;

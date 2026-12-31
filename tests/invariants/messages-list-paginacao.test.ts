@@ -131,7 +131,9 @@ class FakeQuery implements PromiseLike<Res> {
       ...this.eqs.map((f) => `${f.col} = ${sqlString(String(f.val))}`),
       ...this.ors,
     ];
-    let q = `select ${this.cols} from public.${this.table}`;
+    // Campo calculado (`contato_pessoal`) é função da linha: em SQL ele só responde com o nome da tabela.
+    const cols = this.cols.replace(/\bcontato_\w+/g, `${this.table}.$&`);
+    let q = `select ${cols} from public.${this.table}`;
     if (where.length) q += ` where ${where.join(" and ")}`;
     if (this.orders.length) {
       q += ` order by ${this.orders.map((o) => `${o.col} ${o.asc ? "asc" : "desc"}`).join(", ")}`;
@@ -516,6 +518,30 @@ describe("histórico da Inbox com RLS", () => {
     const indisponivel = comoSessao(() => { throw new Error("Consulta temporariamente indisponível"); });
     await expect(listMessagesHandler(indisponivel, ctx, CONV_VAZIA, { limit: LIMIT }, opcoes))
       .rejects.toMatchObject({ status: 500, code: "internal_error" });
+  });
+
+  it("quem foi convidado lê o histórico mesmo sem a ficha do contato à vista", async () => {
+    sql(`update public.organizations
+      set settings = '{"visibility_mode":"own","crm":{"esconder_contatos_de_outros_vendedores":true}}' where id = '${ORG}'`);
+    try {
+      expect(Number(lerSobRls(`select count(*) from public.contacts where id = '${CONTACT}'`))).toBe(0);
+      const pagina = await listMessagesHandler(comoSessao(), ctx, CONV, { limit: LIMIT }, opcoes);
+      expect(pagina.messages).toHaveLength(LIMIT);
+    } finally {
+      sql(`update public.organizations set settings = '{"visibility_mode":"own"}' where id = '${ORG}'`);
+    }
+  });
+
+  it("a conversa de contato pessoal de outra pessoa responde 404 pela marca da própria linha", async () => {
+    sql(`update public.contacts set is_personal = true, personal_owner_user_id = '${DONO}' where id = '${CONTACT}'`);
+    try {
+      await expect(listMessagesHandler(fakeAdminClient(), ctx, CONV, { limit: LIMIT }, opcoes))
+        .rejects.toMatchObject({ status: 404, code: "not_found" });
+      const dona = { ...ctx, actor: { type: "user", id: DONO } } as HandlerCtx;
+      expect((await listMessagesHandler(fakeAdminClient(), dona, CONV, { limit: LIMIT }, opcoes)).messages).toHaveLength(LIMIT);
+    } finally {
+      sql(`update public.contacts set is_personal = false, personal_owner_user_id = null where id = '${CONTACT}'`);
+    }
   });
 
   it("detecta a revogação depois de ler o pai e antes de ler as mensagens", async () => {

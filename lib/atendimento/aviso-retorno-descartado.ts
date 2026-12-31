@@ -1,11 +1,12 @@
 import type pg from "pg";
 
 import { insertInboxItem, type InboxItemRow } from "@/lib/agent-engine/db/repository";
-import { copyDoRetornoDescartado } from "@/lib/ai/agent-inbox-copy";
+import { copyDaRespostaDescartada, copyDoRetornoDescartado } from "@/lib/ai/agent-inbox-copy";
 import { partesNoFuso } from "@/lib/agenda/fuso";
 import type { Logger } from "@/lib/agent-engine/obs/logger";
 import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { emitAgentActivityForContact } from "@/lib/leads/agent-activity";
+import type { Idioma } from "@/lib/i18n/idiomas";
 
 /**
  * O retorno COMBINADO com o cliente que não vai sair (#4696).
@@ -47,10 +48,32 @@ import { emitAgentActivityForContact } from "@/lib/leads/agent-activity";
  * silencioso — o descarte (que está certo) se perderia por causa do aviso (que
  * é acessório). Cada escrita roda na própria subtransação: se ela falhar, o
  * savepoint é desfeito, o fato fica registrado no log e o descarte commita.
+ *
+ * ═══ O SEGUNDO CHAMADOR (#5336) ═══
+ *
+ * `descartarRespostaDeCasoObsoleta` usa este mesmo caminho para o
+ * `case_reply_turn`: a fronteira veta a resposta que uma PESSOA escreveu na
+ * tela do caso, e o texto também sumia sem aviso. O canal e a garantia são os
+ * mesmos (Central + linha do tempo, dedup por conversa e título); o que muda é a frase,
+ * escolhida por `origem` — resposta humana não tem horário combinado e precisa
+ * falar com quem escreveu, não sobre um combinado de follow-up.
  */
 
 /** As duas superfícies de escrita que este módulo aceita: pool ou cliente de transação. */
 type Escrita = Pick<pg.Pool, "query">;
+
+/**
+ * DE ONDE VEM O DESCARTE — e é isso que decide a frase.
+ *
+ * `followup_turn` tinha um horário combinado (o aviso fala do combinado que não
+ * sai); `case_reply_turn` é a resposta que uma PESSOA acabou de escrever na tela
+ * do caso (#5336), e o aviso precisa chegar a quem escreveu, não a quem audita a
+ * fila. São dois fatos distintos com o MESMO desfecho técnico; usar a mesma
+ * frase nos dois faria o aviso descrever algo que não aconteceu.
+ *
+ * Ausente = `followup`, o único chamador antes da #5336.
+ */
+export type OrigemDoRetornoDescartado = "followup" | "resposta_humana";
 
 export interface ContextoDoRetornoDescartado {
   organizationId: string;
@@ -63,8 +86,19 @@ export interface ContextoDoRetornoDescartado {
    * combinado do ponto de vista de quem espera). Aceita `Date` ou texto ISO
    * porque o driver devolve um e o clone do payload pode trazer outro. `null` =
    * o job não trouxe instante, e aí a frase não inventa hora.
+   *
+   * Resposta humana não tem horário combinado: quem chama com
+   * `origem: "resposta_humana"` passa `null`.
    */
   combinadoPara: Date | string | null;
+  /** Quem foi descartado. Decide a copy e o vocabulário da linha do tempo. */
+  origem?: OrigemDoRetornoDescartado;
+  /**
+   * Idioma da organização, lido pelo chamador ANTES do `begin` (uma leitura que
+   * falhe dentro da transação a aborta). Hoje só a copy de `resposta_humana` o
+   * usa — a do follow-up ainda é só português. Ausente = `pt-BR`.
+   */
+  idioma?: Idioma;
 }
 
 /** O que ficou registrado — os campos são o que os testes e o chamador cobram. */
@@ -223,7 +257,10 @@ export async function registrarRetornoDescartado(
         ? new Date(ctx.combinadoPara)
         : null;
   const quando = quandoCombinado(combinado, dados.fuso);
-  const copy = copyDoRetornoDescartado({ contato: dados.contato, negocio: dados.negocio, quando });
+  const respostaHumana = ctx.origem === "resposta_humana";
+  const copy = respostaHumana
+    ? copyDaRespostaDescartada({ contato: dados.contato, negocio: dados.negocio }, ctx.idioma)
+    : copyDoRetornoDescartado({ contato: dados.contato, negocio: dados.negocio, quando });
 
   const aviso = await emSavepoint(
     db,
@@ -242,9 +279,12 @@ export async function registrarRetornoDescartado(
           refKind: "conversation",
           refId: ctx.conversationId,
         },
-        // Um aviso por CONVERSA: o segundo descarte do mesmo contato no mesmo dia
-        // não vira segunda notificação — o combinado que não sai é o mesmo.
-        "kind_e_ref",
+        // Um aviso por CONVERSA e por TÍTULO: o segundo descarte do mesmo fato
+        // não vira segunda notificação, mas as duas origens (retorno combinado e
+        // resposta humana) gravam o mesmo kind — por `kind_e_ref`, uma
+        // engoliria a outra na mesma conversa. Os títulos são fixos por
+        // conversa e diferentes entre as origens.
+        "kind_ref_e_titulo",
       ),
   );
 
@@ -258,11 +298,13 @@ export async function registrarRetornoDescartado(
         pool: db,
         organizationId: ctx.organizationId,
         contactId: ctx.contactId,
-        type: "followup_discarded",
+        type: respostaHumana ? "resposta_descartada" : "followup_discarded",
         // O PORQUÊ em língua de gente. O código do erro fica no payload, para
         // quem for investigar — nunca no texto que a pessoa lê.
-        reason: `O retorno combinado${quando ? ` para ${quando}` : ""} não será enviado: o atendimento mudou antes do disparo.`,
-        sourceModule: "followup",
+        reason: respostaHumana
+          ? "A resposta escrita não foi enviada: a demanda mudou antes do envio."
+          : `O retorno combinado${quando ? ` para ${quando}` : ""} não será enviado: o atendimento mudou antes do disparo.`,
+        sourceModule: respostaHumana ? "atendimento" : "followup",
         sourceId: ctx.jobId,
         payload: {
           job_id: ctx.jobId,

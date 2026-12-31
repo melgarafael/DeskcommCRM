@@ -241,6 +241,9 @@ describe("uso sem corte em mil registros", () => {
           input_tokens: 2,
           output_tokens: 3,
           cost_cents: i === 1500 ? null : 1,
+          // `status` é `not null default 'ok'` no schema: sem ele a linha não
+          // existe no banco, e a 1501ª é a única "ok sem preço" do caso.
+          status: "ok",
         })),
       }) as never,
     );
@@ -254,6 +257,33 @@ describe("uso sem corte em mil registros", () => {
     expect(data.series.ai_cost.reduce((n: number, d: { cents: number }) => n + d.cents, 0)).toBe(
       1500,
     );
+  });
+});
+
+describe("chamadas na reserva da assinatura", () => {
+  it("conta só as chamadas ok que caíram na reserva", async () => {
+    const agora = new Date().toISOString();
+    const chamada = (id: string, status: string, origem_da_escolha: string | null) => ({
+      id,
+      organization_id: ORG_A,
+      created_at: agora,
+      cost_cents: 1,
+      status,
+      origem_da_escolha,
+    });
+    vi.mocked(createAdminClient).mockReturnValue(
+      dubleAdmin({
+        organizations: [org(ORG_A, "Cliente A")],
+        llm_calls: [
+          chamada("1", "ok", "reserva_da_assinatura"),
+          chamada("2", "ok", "reserva_da_assinatura"),
+          chamada("3", "ok", null),
+          chamada("4", "erro", "reserva_da_assinatura"),
+        ],
+      }) as never,
+    );
+    const { data } = await (await chamar()).json();
+    expect(data.tenants[0].ai_reserva_da_assinatura_count).toBe(2);
   });
 });
 

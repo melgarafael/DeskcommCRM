@@ -21,6 +21,7 @@ import {
   RETENCAO_FILA_DIAS_PADRAO,
   RETENCAO_PASSAGEM_DIAS_PADRAO,
   RETENCAO_FILA_DIAS_PISO,
+  RETENCAO_IDENTIDADE_DO_CLIQUE_DIAS_PADRAO,
   RETENCAO_MIDIA_DIAS_PISO,
   RETENCAO_OBSERVACOES_DO_JEV_DIAS_PADRAO,
   RETENCAO_OBSERVACOES_DO_JEV_DIAS_PISO,
@@ -71,9 +72,18 @@ let tabelasLidas: string[] = [];
  * ele apaga está no fim deste arquivo — é o que prova `houveEfeito` contando.
  */
 let rascunhosApagados: Array<{ id: string }> = [];
+/** As funções que o handler chamou pelo `rpc`. */
+let funcoesChamadas: string[] = [];
+/** A poda dos tokens temporários (#7415) tem teste próprio; aqui ela não acha nada. */
+vi.mock("@/app/api/v1/cron/data-retention/tokens-temporarios", () => ({
+  podarTokensTemporarios: async () => ({ apagados: 0, mantidos: 0, temResto: false, erro: null }),
+}));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
-    rpc: async () => respostaRpc,
+    rpc: async (nome: string) => {
+      funcoesChamadas.push(nome);
+      return respostaRpc;
+    },
     // #5139: o dreno dos arquivos da abordagem lê o Storage depois de listar
     // `organizations`; aqui a lista de organizações é VAZIA (este arquivo mede a
     // poda), então o `list`/`remove` do bucket nunca é chamado.
@@ -290,6 +300,17 @@ describe("podarHistorico — o laço de lotes", () => {
     expect(chamadas.filter((c) => c.nome === "fn_podar_fila_de_jobs")).toHaveLength(2);
   });
 
+  it("o conteúdo de evento processado anda em lotes de 10000, não de 1000 (9761)", async () => {
+    // Medido numa VPS (1 milhão de eventos, 120 dias, 605 MB): o lote de 10000
+    // pelo índice parcial custa ~0,2–0,3 s; o teto de 20 × 1000 por dia (20 mil)
+    // não alcança o backlog de uma instalação grande, 20 × 10000 alcança.
+    const { db, chamadas } = bancoQueDevolve({ fila: [0], auditoria: [0] });
+    await podarHistorico(db, {});
+    const doConteudo = chamadas.filter((c) => c.nome === "fn_esvaziar_conteudo_de_eventos_processados");
+    expect(doConteudo).toHaveLength(1);
+    expect(doConteudo[0]?.limite).toBe(10000);
+  });
+
   it("respeita o teto por invocação e DECLARA que sobrou trabalho", async () => {
     // Previsão feita ANTES: com todo lote cheio, são exatamente MAX_LOTES
     // chamadas e `fila_tem_resto` verdadeiro.
@@ -394,10 +415,11 @@ describe("podarHistorico — o laço de lotes", () => {
     };
     const r = await podarHistorico(db, {});
 
-    // 19 drenos: 17 pelo rpc (o 15º é o aviso de agendamento, 0753; o 16º é o
-    // traço do turno, 0778; o 17º as chaves de idempotência, 9506) + a mídia +
-    // a décima poda (o DELETE do admin).
-    expect(r.falhas).toHaveLength(19);
+    // 22 drenos: 20 pelo rpc (o 15º é o aviso de agendamento, 0753; o 16º é o
+    // traço do turno, 0778; o 17º as chaves de idempotência, 9506; o 18º a
+    // identidade do clique Meta, #5391; o 19º o conteúdo de evento processado,
+    // 9761; o 20º as tarefas do Trabalhadores, 9842) + a mídia + a décima poda (o DELETE do admin).
+    expect(r.falhas).toHaveLength(22);
     expect(r.falhas.some((f) => f.includes("conversation_drafts"))).toBe(true);
     expect(r.falhas.some((f) => f.includes("fn_enfileirar_midia_vencida"))).toBe(true);
     expect(r.jobs_apagados).toBe(0);
@@ -451,8 +473,8 @@ describe("podarHistorico — o laço de lotes", () => {
     };
     const r = await podarHistorico(db, {});
 
-    // Só os 17 drenos do rpc falham nesta rodada (mídia e rascunhos vão bem).
-    expect(r.falhas).toHaveLength(17);
+    // Só os 20 drenos do rpc falham nesta rodada (mídia e rascunhos vão bem).
+    expect(r.falhas).toHaveLength(20);
     for (const f of r.falhas) expect(f.length).toBeLessThanOrEqual(300);
   });
 });
@@ -652,6 +674,21 @@ describe("houveEfeito — as duas direções", () => {
     lotes_tracos: 0,
     tracos_tem_resto: false,
     retencao_traco_dias: 400,
+    // Identidade do clique Meta (#5391, fatia 4b): IP, navegador e fbc/fbp de query_raw após 90 dias.
+    identidade_do_clique_redigida: 0,
+    lotes_identidade_do_clique: 0,
+    identidade_do_clique_tem_resto: false,
+    retencao_identidade_do_clique_dias: RETENCAO_IDENTIDADE_DO_CLIQUE_DIAS_PADRAO,
+    // Conteúdo de evento processado (9761): a linha fica, o conteúdo sai aos 14 dias.
+    conteudo_de_eventos_esvaziado: 0,
+    lotes_conteudo_de_eventos: 0,
+    conteudo_de_eventos_tem_resto: false,
+    retencao_conteudo_de_eventos_dias: 14,
+    // As tarefas do Trabalhadores (módulo opcional, 9842).
+    tarefas_dos_trabalhadores_apagadas: 0,
+    lotes_tarefas_dos_trabalhadores: 0,
+    tarefas_dos_trabalhadores_tem_resto: false,
+    retencao_trabalhadores_dias: 365,
     // Décima oitava etapa (issue #5139): o arquivo órfão da primeira abordagem,
     // removido do Storage. Não é poda de banco — mas é mutação e precisa de
     // trilha como qualquer DELETE (por isso entra em `houveEfeito`).
@@ -752,6 +789,14 @@ describe("houveEfeito — as duas direções", () => {
     // a fazer" — e a remoção de um arquivo não deixaria rastro nenhum.
     expect(houveEfeito({ ...base, arquivos_orfaos_da_abordagem_removidos: 1 })).toBe(true);
   });
+
+  it("...e redigiu identidade do clique Meta → TAMBÉM audita (#5391)", () => {
+    expect(houveEfeito({ ...base, identidade_do_clique_redigida: 1 })).toBe(true);
+  });
+
+  it("...e esvaziou conteúdo de evento processado → TAMBÉM audita (9761)", () => {
+    expect(houveEfeito({ ...base, conteudo_de_eventos_esvaziado: 1 })).toBe(true);
+  });
 });
 
 describe("os pisos do TypeScript e os do SQL são os mesmos números", () => {
@@ -817,6 +862,17 @@ describe("o handler HTTP — a falha entra na trilha, o vazio não", () => {
     contatosAnonimizados = [];
     rascunhosApagados = [];
     tabelasLidas = [];
+    funcoesChamadas = [];
+  });
+
+  it("a poda do Trabalhadores corre sem módulo ligado (suspenso ou ausente), e vazia não audita", async () => {
+    // Nenhum módulo ligado neste dublê. O que o banco faz em cada estado é medido em
+    // `tests/invariants/trabalhadores-privacidade.test.ts`.
+    respostaRpc = { data: 0, error: null };
+    const resposta = await GET(requisicaoAutorizada());
+    expect(resposta.status).toBe(200);
+    expect(funcoesChamadas).toContain("fn_expurgar_trabalhadores_vencidos");
+    expect(auditou).not.toHaveBeenCalled();
   });
 
   it("rodada que não apagou nada responde 200 e NÃO audita", async () => {

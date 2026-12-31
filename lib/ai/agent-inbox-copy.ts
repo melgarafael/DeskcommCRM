@@ -121,6 +121,9 @@ export const KIND_LABEL = {
   // Régua de cobrança ou teto de IA do plano: quem resolve é o admin, em Plano e cobrança.
   cobranca: "Plano e cobrança da empresa precisam de atenção",
   email_de_login_trocado: "O e-mail de login de uma pessoa da equipe foi trocado",
+  // Rótulo do kind: o que aconteceu (pago, a conferir, devolvido) está no título.
+  pagamento_do_cliente: "Pagamento de um cliente",
+  conta_de_recebimento: "A conta de recebimento da empresa precisa de atenção",
   // Diz QUANDO o prazo está, não que "a tarefa vence": os dois avisos da mesma
   // família (#2529) têm de se ler diferentes num relance, e o que muda é se
   // ainda dá tempo de concluir ou se já é o vencimento que aconteceu.
@@ -355,5 +358,56 @@ export function copyDoRetornoDescartado(dados: DadosDoRetornoDescartado): {
       `encerrada ou virou outro atendimento, então o retorno que estava marcado não será ` +
       `enviado.${sobre} Se ainda fizer sentido falar com essa pessoa, abra a conversa e ` +
       `retome o contato.`,
+  };
+}
+
+/**
+ * A RESPOSTA ESCRITA POR UMA PESSOA que não saiu (#5336).
+ *
+ * Mesmo desfecho da #4696 — a fronteira vetou o envio e o descarte está certo —
+ * e o mesmo defeito de SILÊNCIO: quem respondeu ao caso viu a tela aceitar o
+ * texto e a mensagem nunca chegou à conversa. O aviso tem de ser lido por quem
+ * escreveu, não por quem investiga a fila: por isso a frase diz o que mudou
+ * («depois que a resposta foi escrita»), o que aconteceu com a mensagem («não
+ * foi enviada») e termina no único lugar onde dá para conferir (a conversa).
+ *
+ * Sem «você»: a Central é vista pela equipe inteira e o aviso não registra quem
+ * escreveu — a segunda pessoa falaria com quem não escreveu nada.
+ *
+ * Traduzido no idioma da organização, como o aviso `job_dead` que este
+ * substituiu (`lib/atendimento/aviso-caso-obsoleto.ts`): a Central mostra o
+ * texto como foi gravado. Os valores entram nos `{marcadores}` DEPOIS da
+ * tradução.
+ *
+ * Não há instante combinado aqui: um follow-up tinha hora marcada, uma resposta
+ * humana não tem. Inventar hora — ou repetir «retorno combinado» — descreveria
+ * outro fato. E, como no resto do arquivo, nenhuma palavra daqui é o código do
+ * erro (`service_boundary_stale` não é informação de tela).
+ */
+export interface DadosDaRespostaDescartada {
+  /** Nome do contato, como está na ficha. */
+  contato: string;
+  /** A demanda a que a resposta pertencia, quando existe (nunca id nem etapa). */
+  negocio?: string | null;
+}
+
+export function copyDaRespostaDescartada(
+  dados: DadosDaRespostaDescartada,
+  idioma: Idioma = "pt-BR",
+): {
+  title: string;
+  body: string;
+} {
+  const sobre = dados.negocio
+    ? ` ${preencher(traduzir("Era sobre {negocio}.", idioma), { negocio: dados.negocio })}`
+    : "";
+  return {
+    title: preencher(traduzir("A resposta para {contato} não foi enviada", idioma), {
+      contato: dados.contato,
+    }),
+    body:
+      traduzir("A demanda mudou depois que a resposta foi escrita: a mensagem não foi enviada.", idioma) +
+      `${sobre} ` +
+      traduzir("Abra a conversa para reconferir o atendimento e escrever de novo, se ainda fizer sentido.", idioma),
   };
 }

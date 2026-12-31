@@ -42,8 +42,8 @@ arquitetura_suportada_pelo_kit() {
 # `waha_pin_antigo_do_kit`, para quem já instalou acompanhar.
 imagem_waha_padrao_para_arquitetura() {  # <arquitetura> → imagem; pura no argumento
   case "${1:-}" in
-    aarch64|arm64) printf '%s' 'devlikeapro/waha:noweb-arm-2026.10.1' ;;
-    *)             printf '%s' 'devlikeapro/waha:latest-2026.10.1' ;;
+    aarch64|arm64) printf '%s' 'devlikeapro/waha:noweb-arm-2026.11.1' ;;
+    *)             printf '%s' 'devlikeapro/waha:latest-2026.11.1' ;;
   esac
 }
 imagem_waha_padrao_para_host() {
@@ -58,7 +58,7 @@ imagem_waha_padrao_para_host() {
 waha_amd64_conhecido_em_arm() {  # waha_amd64_conhecido_em_arm <arquitetura> <WAHA_IMAGE do .env> → 0 = trocar
   case "${1:-}" in aarch64|arm64) ;; *) return 1 ;; esac
   case "${2:-}" in
-    ""|devlikeapro/waha|devlikeapro/waha:latest|devlikeapro/waha:latest-2026.7.2|devlikeapro/waha:latest-2026.10.1) return 0 ;;
+    ""|devlikeapro/waha|devlikeapro/waha:latest|devlikeapro/waha:latest-2026.7.2|devlikeapro/waha:latest-2026.10.1|devlikeapro/waha:latest-2026.11.1) return 0 ;;
   esac
   return 1
 }
@@ -69,13 +69,41 @@ waha_amd64_conhecido_em_arm() {  # waha_amd64_conhecido_em_arm <arquitetura> <WA
 # depois do "logging in" e nem sessão nova conseguia pedir QR. Só o 2026.8.1 em
 # diante entende WAHA_NOWEB_WA_VERSION=auto-web (o 2026.7.2 loga "invalid
 # format" e segue com a embutida), então quem tem este pin no .env só sai dele
-# trocando a imagem. Troca SÓ os pins que o próprio kit gravou; uma tag que o
-# operador escolheu fica como está. Pura no argumento.
+# trocando a imagem. O 2026.10.1 que veio depois conecta e envia, mas o NOWEB
+# dele para de receber mensagens (devlikeapro/waha#2346, corrigido na
+# 2026.11.1; #5548). Troca SÓ os pins que o próprio kit gravou; uma tag que o
+# operador escolheu (outro digest, WAHA Plus) fica como está. Pura no argumento.
 waha_pin_antigo_do_kit() {  # waha_pin_antigo_do_kit <WAHA_IMAGE do .env> → 0 = trocar
   case "${1:-}" in
     devlikeapro/waha:latest-2026.7.2|devlikeapro/waha:noweb-arm-2026.7.2) return 0 ;;
+    devlikeapro/waha:latest-2026.10.1|devlikeapro/waha:noweb-arm-2026.10.1) return 0 ;;
   esac
   return 1
+}
+
+# O padrão do WAHA que o `enter_project` exportou veio do kit que estava no
+# disco quando ele rodou. No `update.sh` esse é o kit da versão de ORIGEM: ele
+# roda antes do checkout, e a releitura do kit depois do checkout não reavalia
+# variável já exportada. Com `WAHA_IMAGE` fora do `.env`, o Compose preferia
+# esse ambiente ao padrão do compose novo, e o WAHA era recriado na imagem
+# velha (#5975, v1.124.0 → v1.143.0 em x86_64).
+#
+# Troca SÓ no ambiente, nunca no `.env`, e só quando o valor exportado é um
+# padrão do kit: a marca `WAHA_IMAGE_PADRAO_DO_KIT` (de um `enter_project` a
+# partir deste conserto) ou, para kits de antes dela, um pin de
+# `waha_pin_antigo_do_kit`. A escolha do operador — no `.env` ou exportada à
+# mão — fica como está.
+reavaliar_waha_padrao_no_ambiente() {  # reavaliar_waha_padrao_no_ambiente <envfile>
+  local no_env
+  no_env="$(sed -n 's/^WAHA_IMAGE=//p' "${1:-.env}" 2>/dev/null | tail -1 | tr -d "\"'")"
+  [ -z "$no_env" ] || return 0
+  if [ -z "${WAHA_IMAGE:-}" ] \
+     || [ "${WAHA_IMAGE}" = "${WAHA_IMAGE_PADRAO_DO_KIT:-}" ] \
+     || waha_pin_antigo_do_kit "$WAHA_IMAGE"; then
+    WAHA_IMAGE="$(imagem_waha_padrao_para_host)"
+    WAHA_IMAGE_PADRAO_DO_KIT="$WAHA_IMAGE"
+    export WAHA_IMAGE WAHA_IMAGE_PADRAO_DO_KIT
+  fi
 }
 
 # ── JÁ EXISTE UMA INSTALAÇÃO REAL AQUI? (#1266, corrigido pelo #1778) ───────
@@ -285,6 +313,7 @@ dc() {
   # Rede do Supabase self-hosted no MESMO host: sem este overlay o compose recria
   # app/worker/scheduler só nas redes do CRM e `supabase-db` deixa de resolver.
   if rede_do_supabase_ok && [ -f docker-compose.supabase-rede.yml ]; then ca+=(-f docker-compose.supabase-rede.yml); fi
+  if trabalhadores_ligados; then ca+=(-f "$COMPOSE_TRABALHADORES"); fi
   if [ "${SINGLE_SERVER:-0}" = "1" ]; then
     # #2099: o single-server também respeita o proxy da hospedagem. Os dois
     # ramos eram `if SINGLE_SERVER` → return ANTES do seletor, então o
@@ -321,6 +350,7 @@ dc_files() {
   if rede_do_supabase_ok && [ -f docker-compose.supabase-rede.yml ]; then
     sufixo="${sufixo} -f docker-compose.supabase-rede.yml"
   fi
+  if trabalhadores_ligados; then sufixo="${sufixo} -f $COMPOSE_TRABALHADORES"; fi
   if [ "${SINGLE_SERVER:-0}" = "1" ]; then
     # #2099: mesma junção de dc() — a lista de -f tem de bater com o que dc()
     # realmente roda, ou a mensagem ensinaria o dono a omitir o overlay do
@@ -338,6 +368,125 @@ dc_files() {
   cloudflared) printf -- '-f %s -f %s%s' "$COMPOSE" "$COMPOSE_CLOUDFLARED" "$sufixo" ;;
   *)       printf -- '-f %s%s' "$COMPOSE" "$sufixo" ;;
   esac
+}
+
+# ── Trabalhadores de IA (peça opcional) ───────────────────────────────────────
+#
+# Ligada por UMA chave no .env, TRABALHADORES_PROGRAMAS (claude,codex), que só o
+# trabalhadores.sh escreve. Vazia ou ausente, o overlay nem entra na lista de -f,
+# e o Docker não sabe que a peça existe. Os serviços têm `profiles`, então o
+# `up -d` do CRM nunca os sobe nem espera por eles: quem os sobe são as funções
+# daqui, e nenhuma falha delas pode derrubar ou desfazer uma atualização.
+COMPOSE_TRABALHADORES="docker-compose.trabalhadores.yml"
+
+programas_dos_trabalhadores() {  # nome fora da lista vale como desligado
+  local p lista="${TRABALHADORES_PROGRAMAS:-}"
+  for p in claude codex; do
+    case ",${lista// /}," in *",$p,"*) printf '%s ' "$p" ;; esac
+  done
+}
+
+trabalhadores_ligados() {
+  [ -n "$(programas_dos_trabalhadores)" ] && [ -f "$COMPOSE_TRABALHADORES" ]
+}
+
+dc_trabalhadores() {  # dc_trabalhadores <prazo em segundos> <argumentos do compose...>
+  local prazo="$1"; shift
+  # shellcheck disable=SC2046
+  com_prazo "$prazo" docker compose $(dc_files) --profile trabalhadores-claude --profile trabalhadores-codex \
+    --profile trabalhadores-baixar "$@"
+}
+
+servicos_dos_trabalhadores() {  # sem argumento, os dos programas ligados
+  local p
+  [ $# -gt 0 ] || set -- $(programas_dos_trabalhadores)
+  for p in "$@"; do printf 'porteiro-%s trabalhador-%s porteiro-%s-chave trabalhador-%s-chave ' "$p" "$p" "$p" "$p"; done
+}
+
+parar_trabalhadores() {
+  trabalhadores_ligados || return 0
+  # shellcheck disable=SC2046
+  dc_trabalhadores 90 stop $(servicos_dos_trabalhadores) >/dev/null 2>&1
+}
+
+remover_trabalhadores() {  # a conta conectada fica no volume
+  trabalhadores_ligados || return 0
+  # Os dois, e não só os ligados: um que foi desligado antes não pode sobrar.
+  # shellcheck disable=SC2046
+  dc_trabalhadores 90 rm -sf $(servicos_dos_trabalhadores claude codex) >/dev/null 2>&1
+}
+
+subir_trabalhadores() {  # só com o que já está no disco: não baixa nem constrói
+  if ! trabalhadores_ligados || acesso_pendente; then return 0; fi
+  # shellcheck disable=SC2046
+  dc_trabalhadores 180 up -d --pull never --no-build $(servicos_dos_trabalhadores) >/dev/null 2>&1
+}
+
+# O que a pessoa faz quando a imagem deles não desce. Também serve ao Contribuidor, que usa a mesma.
+QUANDO_TENTAR="Tente de novo daqui a pouco."
+orientar_download_da_imagem() {  # orientar_download_da_imagem <imagem:versão>
+  local ref="$1" versao="${1##*:}" estado
+  case "$ref" in "$IMG_TRABALHADORES":*) ;; *) return 0 ;; esac
+  QUANDO_TENTAR="Veja acima o que fazer."
+  estado="$(ghcr_status "${IMG_TRABALHADORES##*/}" "$versao")"
+  # Pacote privado não ganha nem o passe de leitura, e a sonda acima devolve 000, igual a sem rede.
+  [ "$estado" != 000 ] || estado="$(curl -s -o /dev/null --max-time 6 -w '%{http_code}' \
+    "https://${IMG_NS%%/*}/token?scope=repository:${IMG_TRABALHADORES#*/}:pull&service=${IMG_NS%%/*}" 2>/dev/null)" || estado=000
+  case "$estado" in
+    401|403)
+      c_ylw "  O registro recusou o download: a imagem dos trabalhadores de IA ainda não foi aberta ao público."
+      c_ylw "  O defeito não é deste servidor, e só quem publica o CRM resolve. Avise em:"
+      c_ylw "    https://github.com/${IMG_NS#*/}/DeskcommCRM/issues" ;;
+    404)
+      c_ylw "  A versão $versao ainda não tem a imagem dos trabalhadores de IA. Ela sai alguns minutos depois de cada versão."
+      c_ylw "  Espere meia hora e rode de novo. Se continuar, atualize o CRM: bash hostgator-setup-kit/update.sh" ;;
+    200)
+      c_ylw "  A imagem está publicada, e o download parou no meio. Rode de novo em alguns minutos." ;;
+    *)
+      c_ylw "  Este servidor não conseguiu falar com ${IMG_NS%%/*}, de onde vem a imagem dos trabalhadores de IA."
+      c_ylw "  Confira a internet e o firewall do servidor e rode de novo." ;;
+  esac
+}
+
+baixar_trabalhadores() {  # a imagem nossa e os programas de terceiros, da origem oficial
+  local p ids=""
+  trabalhadores_ligados || return 0
+  for p in $(programas_dos_trabalhadores); do
+    case "$p" in claude) ids="$ids claude_code" ;; *) ids="$ids $p" ;; esac
+  done
+  if [ "${TRABALHADORES_PULL_POLICY:-always}" != "never" ]; then
+    # Versão com número não muda: a que já está no disco serve, e o registro nem é consultado.
+    dc_trabalhadores 900 pull -q --policy "$([ "${TRABALHADORES_PULL_POLICY:-always}" = missing ] && echo missing || echo always)" \
+      trabalhadores-baixar || { orientar_download_da_imagem "${TRABALHADORES_IMAGE:-${IMG_TRABALHADORES}:stable}"; return 1; }
+  fi
+  # shellcheck disable=SC2086
+  dc_trabalhadores 3600 run --rm -T trabalhadores-baixar $ids
+}
+
+# Chamada no fim da atualização, com o CRM já provado de pé. Devolve 1 para quem
+# chama AVISAR, nunca para desfazer.
+atualizar_trabalhadores() {
+  TRABALHADORES_CONFERIDOS=1
+  trabalhadores_ligados || return 0
+  baixar_trabalhadores && subir_trabalhadores
+}
+
+avisar_trabalhadores_parados() {
+  c_ylw "⚠ Os trabalhadores de IA ficaram parados. O CRM funciona sem eles. Com o CRM no ar, ligue de novo:"
+  c_ylw "    bash hostgator-setup-kit/trabalhadores.sh ligar"
+}
+
+# A volta deles no gatilho de saída. Quem vem de uma versão que não os conhece é atualizado
+# pelo update.sh DELA, que só relê este arquivo e nunca chama `atualizar_trabalhadores`: a
+# imagem da versão nova ainda não desceu, e é aqui que ela desce.
+devolver_trabalhadores() {  # devolver_trabalhadores <código de saída da execução>
+  if [ -n "${TRABALHADORES_CONFERIDOS:-}" ]; then
+    subir_trabalhadores || true  # o update.sh já tentou, e já avisou se não deu
+  elif [ "$1" = 0 ] && [ "${UPDATE_STATUS:-}" = "concluído" ]; then
+    atualizar_trabalhadores || avisar_trabalhadores_parados
+  else
+    subir_trabalhadores || avisar_trabalhadores_parados
+  fi
 }
 
 # ── A CA do Supabase, declarada UMA vez (#829) ────────────────────────────────
@@ -614,6 +763,35 @@ sincronizar_signup_mode_do_gotrue() {
   return 0
 }
 
+# ── O GoTrue conta as tentativas de senha e de segundo fator ────────────────
+#
+# Liga os dois ganchos do `supabase-single-server.override.yml` quando a função
+# (migration 9791) está no banco e o papel do GoTrue pode executá-la, e desliga
+# quando não está: gancho sem função é 500 em todo login. Por isso a chamada vem
+# sempre DEPOIS do baseline ou do restore. Banco que não respondeu não muda nada.
+# Só reinicia o auth quando o valor mudou; se o reinício falhar, o valor volta e
+# a próxima chamada tenta de novo.
+SONDA_DO_LIMITE_DE_TENTATIVAS="select to_regclass('public.auth_tentativas') is not null
+  and has_schema_privilege('supabase_auth_admin', 'public', 'usage')
+  and coalesce(has_function_privilege('supabase_auth_admin',
+    to_regprocedure('public.fn_limite_de_tentativas_do_auth(jsonb)')::oid, 'execute'), false)"
+sincronizar_limite_de_tentativas_do_gotrue() {
+  local env_sb alvo atual
+  [ "${SINGLE_SERVER:-0}" = "1" ] || return 0
+  env_sb="$(dir_do_supabase)/.env"
+  [ -f "$env_sb" ] || return 0
+  alvo="$(psql_run -tA -c "$SONDA_DO_LIMITE_DE_TENTATIVAS" 2>/dev/null)" || return 0
+  case "$alvo" in t) alvo=true ;; f) alvo=false ;; *) return 0 ;; esac
+  atual="$(valor_do_env "$env_sb" LIMITE_DE_TENTATIVAS_NO_AUTH)"
+  [ "${atual:-false}" = "$alvo" ] && return 0
+  set_env_var "$env_sb" LIMITE_DE_TENTATIVAS_NO_AUTH "$alvo"
+  if ! dc_supabase up -d --no-deps auth >/dev/null 2>&1; then
+    set_env_var "$env_sb" LIMITE_DE_TENTATIVAS_NO_AUTH "${atual:-false}"
+    c_ylw "$(t "⚠ Não consegui reiniciar o auth do Supabase com o limite de tentativas de login.")"
+  fi
+  return 0
+}
+
 # ── E-mails de acesso: o GoTrue busca o MOLDE no app (#2109) ────────────────
 #
 # O molde padrão do GoTrue linka para `/auth/v1/verify`, e o clique em "esqueci
@@ -642,8 +820,62 @@ sincronizar_signup_mode_do_gotrue() {
 # kit, `SITE_URL` + caminho, que o próprio kit gravou antes do #2587: esse é
 # reescrito para a base nova, e é assim que quem já instalou recebe o conserto.
 BASE_INTERNA_DO_APP="http://app:3000"
-gravar_modelos_do_gotrue() {  # gravar_modelos_do_gotrue <.env do Supabase> <https://DOMINIO | BASE_INTERNA_DO_APP>
-  local env_sb="$1" base="${2:-}" site chave caminho valor atual
+
+# ── O IDIOMA do assunto dos e-mails de acesso (#4302) ──────────────────────
+#
+# O CORPO do molde já sai no idioma da instalação: quem o serve é o app
+# (`/email-templates/...`), que lê `APP_LOCALE`. O ASSUNTO, não: o GoTrue o lê
+# de `GOTRUE_MAILER_SUBJECTS_*`, e quem grava essa chave é este kit. Enquanto
+# ela era português fixo, uma instalação em espanhol recebia « Confirma tu
+# correo » no corpo e « Confirme seu e-mail » na caixa de entrada — meio e-mail
+# traduzido, que é o defeito relatado na issue. O mesmo valia para o inglês
+# (#6284): `idioma_da_instalacao` e o `case` do assunto não conheciam `en` e
+# tudo o que não era `es` caía em português.
+idioma_da_instalacao() {  # idioma_da_instalacao [.env do app]
+  local env_app="${1:-${PROJECT_DIR:-$PWD}/.env}" valor
+  valor="$(valor_do_env "$env_app" APP_LOCALE)"
+  case "$valor" in
+    es|es-*) printf 'es' ;;
+    2)       printf 'es' ;;
+    en|en-*) printf 'en' ;;
+    3)       printf 'en' ;;
+    fr|fr-*) printf 'fr' ;;
+    4)       printf 'fr' ;;
+    uk|uk-*) printf 'uk' ;;
+    5)       printf 'uk' ;;
+    *)       printf 'pt-BR' ;;
+  esac
+}
+
+# A frase LITERAL de cada idioma — nunca um molde com variável. Chave que falta
+# no dicionário cai no português em silêncio, e é assim que o espanhol vira
+# português; por isso cada idioma tem a sua linha, e o texto é o mesmo título
+# do molde no dicionário da interface (`lib/i18n/dicionario.ts`), cobrado por
+# `tests/unit/email-do-sistema-segue-o-idioma.test.ts`.
+assunto_do_email_de_acesso() {  # assunto_do_email_de_acesso <confirmation|recovery> <idioma> [marca]
+  local modelo="$1" idioma="$2" marca="${3:-}" frase
+  case "$modelo:$idioma" in
+    confirmation:es) frase="Confirma tu correo" ;;
+    confirmation:en) frase="Confirm your email" ;;
+    confirmation:fr) frase="Confirmez votre e-mail" ;;
+    confirmation:uk) frase="Підтвердьте e-mail" ;;
+    confirmation:*)  frase="Confirme seu e-mail" ;;
+    recovery:es)     frase="Restablecer tu contraseña" ;;
+    recovery:en)     frase="Reset your password" ;;
+    recovery:fr)     frase="Réinitialiser votre mot de passe" ;;
+    recovery:uk)     frase="Скинути пароль" ;;
+    recovery:*)      frase="Redefinir sua senha" ;;
+    *) return 1 ;;
+  esac
+  if [ -n "${marca//[[:space:]]/}" ]; then
+    printf '%s — %s' "$frase" "$marca"
+  else
+    printf '%s' "$frase"
+  fi
+}
+
+gravar_modelos_do_gotrue() {  # gravar_modelos_do_gotrue <.env do Supabase> <https://DOMINIO | BASE_INTERNA_DO_APP> [.env do app]
+  local env_sb="$1" base="${2:-}" env_app="${3:-${PROJECT_DIR:-$PWD}/.env}" site chave caminho valor atual idioma modelo semente semente_pt
   [ -f "$env_sb" ] || return 0
   case "$base" in https://?*|"$BASE_INTERNA_DO_APP") base="${base%/}" ;; *) return 0 ;; esac
   site="$(valor_do_env "$env_sb" SITE_URL)"; site="${site%/}"
@@ -673,15 +905,29 @@ gravar_modelos_do_gotrue() {  # gravar_modelos_do_gotrue <.env do Supabase> <htt
   # produto vazaria nos e-mails dele. O texto é o título do molde
   # (`lib/email/templates/acesso-gotrue.ts`). Valor já presente manda, como no
   # molde: o assunto que o operador escreveu fica.
+  #
+  # O IDIOMA segue o `.env` do app (#4302): corpo em espanhol com assunto em
+  # português é o meio-e-mail que a issue descreve. A única exceção ao "valor
+  # presente manda" é a semente que este próprio kit gravou em português antes
+  # deste conserto: numa instalação hoje em outro idioma ela é reescrita,
+  # e o que o operador digitou (qualquer outro texto) continua intocado.
+  idioma="$(idioma_da_instalacao "$env_app")"
   for chave in GOTRUE_MAILER_SUBJECTS_CONFIRMATION GOTRUE_MAILER_SUBJECTS_RECOVERY; do
-    [ -z "$(valor_do_env "$env_sb" "$chave")" ] || continue
-    valor="${!chave:-}"
-    if [ -z "$valor" ]; then
-      case "$chave" in
-        *CONFIRMATION) valor="Confirme seu e-mail" ;;
-        *) valor="Redefinir sua senha" ;;
-      esac
+    case "$chave" in
+      *CONFIRMATION) modelo=confirmation ;;
+      *)             modelo=recovery ;;
+    esac
+    semente="$(assunto_do_email_de_acesso "$modelo" "$idioma")"
+    semente_pt="$(assunto_do_email_de_acesso "$modelo" pt-BR)"
+    atual="$(valor_do_env "$env_sb" "$chave")"
+    if [ -n "$atual" ]; then
+      if [ "$idioma" != "pt-BR" ] && [ "$atual" = "$semente_pt" ]; then
+        set_env_var "$env_sb" "$chave" "$semente"
+      fi
+      continue
     fi
+    valor="${!chave:-}"
+    [ -n "$valor" ] || valor="$semente"
     set_env_var "$env_sb" "$chave" "$valor"
   done
   return 0
@@ -750,6 +996,44 @@ AVISO
   esac
 }
 
+# ── O pedido da estrela, UMA vez por instalação ─────────────────────────────
+# Quem instala por `curl | bash` ou `git clone` nunca passa pela página do
+# repositório, onde fica o botão. Sai no fim do install.sh e, para quem instalou
+# antes de o pedido existir, na primeira atualização limpa feita pelo terminal;
+# o marcador nasce junto com o texto, e daí em diante nenhum dos dois repete.
+# O link vai para docs/obrigado.md, e não para a raiz: o caminho dela aparece
+# com contagem de únicos no tráfego do repositório, e é o único número público
+# de quantas pessoas chegaram ao fim de uma instalação.
+MARCA_ESTRELA_NOME=".deskcomm-estrela-pedida"
+pedido_de_estrela() {  # pedido_de_estrela <instalacao|atualizacao>
+  local marca="${PROJECT_DIR:-$PWD}/$MARCA_ESTRELA_NOME"
+  local url="https://github.com/melgarafael/DeskcommCRM/blob/main/docs/obrigado.md"
+  [ -e "$marca" ] && return 0
+  if [ "${1:-}" = atualizacao ]; then
+    cat <<ESTRELA
+
+  ⭐ Tudo no ar. Se o DeskcommCRM está te servindo, deixe uma estrela no
+     GitHub (entre na sua conta e clique em Star, no topo da página):
+     ${url}
+     Este aviso aparece só uma vez.
+ESTRELA
+  else
+    cat <<ESTRELA
+
+$(c_grn "  ─── $(t "Uma ajuda de 10 segundos") ────────────────────────────")
+
+  $(t "O DeskcommCRM é gratuito e aberto. Quando o CRM abrir aí, deixe uma")
+  $(t "estrela no GitHub: abra o link abaixo, entre na sua conta (criar é")
+  $(t "grátis) e clique em ☆ Star, no topo da página.")
+  $(t "A estrela faz o projeto aparecer para mais gente. Não muda nada na")
+  $(t "sua instalação e não custa nada.")
+
+       ${url}
+ESTRELA
+  fi
+  : > "$marca" 2>/dev/null || true
+}
+
 # ── O update.sh leva o Supabase até a versão pinada ──────────────────────────
 #
 # O `update.sh` oficial do Supabase faz o merge de três vias dos arquivos dele
@@ -781,8 +1065,18 @@ atualizar_supabase_single_server() {
   # #2109 — no corpo desta função, e não numa linha do update.sh, pelo mesmo
   # motivo do #1653 logo abaixo. Antes do `up -d --wait`: o compose recria o
   # auth com o ambiente novo, sem reinício à parte.
-  gravar_modelos_do_gotrue "$dir/.env" "$BASE_INTERNA_DO_APP"
-  dc_supabase up -d --wait || return 1
+  gravar_modelos_do_gotrue "$dir/.env" "$BASE_INTERNA_DO_APP" "${PROJECT_DIR:-$PWD}/.env"
+  if acesso_pendente || api_parada; then
+    # A API do banco fica de fora até o acesso conferir. ponytail: as três peças
+    # voltam depois com `docker start`, na imagem que já tinham; se a versão do
+    # Supabase mudou aqui, é a próxima atualização que as recria.
+    local servicos
+    servicos="$(dc_supabase config --services | grep -vxE 'rest|studio|realtime')" || return 1
+    # shellcheck disable=SC2086
+    dc_supabase up -d --no-deps --wait $servicos || return 1
+  else
+    dc_supabase up -d --wait || return 1
+  fi
   # #1653 — a sincronização do modo de cadastro mora AQUI, no corpo desta
   # função, e não numa linha do update.sh. Na atualização que traz este
   # conserto, quem executa é o update.sh ANTIGO: o bash segue lendo o arquivo
@@ -840,14 +1134,24 @@ volume_waha_data() {
   printf '%s' "$(nome_do_projeto_atual)_waha-data"
 }
 
-# O `.tgz` de um volume VAZIO tem ~87 bytes, uma entrada só (`.`) e o `tar` SAI
-# COM ZERO. Quem decide se o snapshot presta é o CONTEÚDO, não o código de saída
-# dele: contar as entradas além da raiz é o que separa um backup de verdade do
-# volume errado — a diferença que só aparecia no dia do restore.
-tar_tem_sessao() {  # tar_tem_sessao <arquivo.tgz>
+# Read and validate the entire gzip stream and its tar structure in one pass.
+# As in the restore preflight, drain padding after tar reaches its end marker
+# so gunzip checks the CRC without reporting a SIGPIPE on a valid archive.
+listar_snapshot() {  # listar_snapshot <arquivo.tgz>
+  gunzip -c "$1" 2>/dev/null | (
+    rc_tar=0
+    tar tf - 2>/dev/null || rc_tar=$?
+    cat >/dev/null || exit 1
+    exit "$rc_tar"
+  )
+}
+
+# A valid empty volume contains only the root directory. Distinguish it from
+# a corrupt archive whose listing still includes one or more session names.
+tar_tem_sessao() {  # tar_tem_sessao <arquivo.tgz> → 0 nonempty, 1 empty, 2 invalid
   local itens
-  itens="$(tar tzf "$1" 2>/dev/null | grep -cvxE '\./?$' || true)"
-  [ "${itens:-0}" -gt 0 ]
+  itens="$(listar_snapshot "$1" | awk '$0 !~ /^\.\/?$/ { n++ } END { print n+0 }')" || return 2
+  [ "$itens" -gt 0 ]
 }
 
 # ── QUEM FALA COM O BANCO E PODE SER PARADO ──────────────────────────────────
@@ -953,14 +1257,190 @@ veredito_da_imagem_do_app() {  # veredito_da_imagem_do_app <versão alvo> <vers�
   fi
 }
 
+# ── O cadeado de quem mexe no banco: `.update.lock` ─────────────────────────
+#
+# Um só para o `agent.sh`, o `update.sh` e o `restore.sh`. Por que ele existe, por
+# que é tomado antes de tudo e por que ninguém o solta à mão: cabeçalho do
+# `update.sh`.
+# Preserva o valor: o update.sh relê este arquivo depois do checkout, já com o
+# cadeado na mão.
+TRAVA_PROPRIA="${TRAVA_PROPRIA:-}"
+# O descritor já aberto aponta para o NOSSO `.update.lock`? `exec 8>&N` falha
+# quando o fd está fechado, e é assim que "herdado" se distingue de "não
+# existe". O `readlink` cobre o caso de quem chama o update.sh de dentro de um
+# processo que já segura o cadeado sem declarar o fd (o `agent.sh` declara).
+trava_herdada() {  # imprime o número do fd herdado; 1 quando não há
+  local fd="${DESKCOMM_UPDATE_LOCK_FD:-9}" alvo aponta
+  ( exec 8>&"$fd" ) 2>/dev/null || return 1
+  if [ -n "${DESKCOMM_UPDATE_LOCK_FD:-}" ]; then printf '%s' "$fd"; return 0; fi
+  alvo="$(readlink -f "$PROJECT_DIR/.update.lock" 2>/dev/null || printf '%s' "$PROJECT_DIR/.update.lock")"
+  aponta="$(readlink -f "/proc/self/fd/$fd" 2>/dev/null || true)"
+  [ -n "$aponta" ] && [ "$aponta" = "$alvo" ] || return 1
+  printf '%s' "$fd"
+}
+tomar_trava_de_atualizacao() {  # 1 = outro processo está com ele; quem chama decide como sair
+  local fd="" alvo="$PROJECT_DIR/.update.lock"
+  if ! command -v flock >/dev/null 2>&1; then
+    # Host sem util-linux (o kit não instala pacote nenhum): seguir como antes é
+    # melhor que inventar uma recusa que o operador não consegue resolver — e o
+    # `agent.sh` já sai sem o flock, então a corrida do painel não existe por
+    # esse caminho.
+    c_ylw "⚠ O comando 'flock' não existe neste servidor: sigo SEM o cadeado que impede duas atualizações ao mesmo tempo. Não clique em \"Atualizar agora\" no painel enquanto esta estiver rodando."
+    return 0
+  fi
+  if fd="$(trava_herdada)"; then
+    # Trava herdada do agent.sh: o cadeado já é desta execução. `flock -n` aqui
+    # só CONFIRMA — falhar significa que o fd herdado não é dono de nada e
+    # outro processo é, o que é a mesma corrida que a trava própria barra.
+    flock -n "$fd" || return 1
+    DESKCOMM_UPDATE_LOCK_FD="$fd"; export DESKCOMM_UPDATE_LOCK_FD
+    return 0
+  fi
+  # `||` explícito: quem chama testa o retorno, e aí o `set -e` não vale aqui dentro.
+  exec 9>"$alvo" || die "Não consegui abrir o cadeado $alvo (disco cheio ou sem permissão?): nada foi alterado."
+  # `-n` e não bloqueante: quem não pegou SAI. Ficar na fila faria a segunda
+  # atualização rodar logo depois da primeira, aplicando um baseline que já não
+  # precisa e reiniciando o app de novo, sem ninguém ter pedido.
+  if ! flock -n 9; then
+    exec 9>&-
+    return 1
+  fi
+  TRAVA_PROPRIA=1
+  DESKCOMM_UPDATE_LOCK_FD=9; export DESKCOMM_UPDATE_LOCK_FD
+}
+
+# ── O ACESSO AINDA NÃO CONFERIDO DEIXA MARCA ─────────────────────────────────
+#
+# O restore.sh grava este arquivo antes de carregar o dump e o apaga quando as
+# regras de acesso do banco conferem. Enquanto ele existe, nada do kit religa o
+# app, o worker, o scheduler nem a API do banco; quem conclui é o próprio
+# restore.sh ou um `update.sh --force`. Precisa ser arquivo, e não variável:
+# quem termina o serviço é outra execução, e é aqui que ela descobre o que
+# religar (`docker ps` não lista o que está parado).
+#
+# Ela vale enquanto existir, qualquer que seja a conexão do .env: quem a tira é
+# a conferência, feita no banco que o .env aponta, e é esse o banco que o CRM usa.
+# Só a API é de UM banco, e por isso só volta quando ELE é o conferido. Se o CRM
+# segue em outro banco, a marca da API (mesmo formato, sufixo -api) guarda as peças
+# que ficaram desligadas até a conferência fechar no banco delas.
+#
+#   linha 1 → o endereço do banco (servidor, porta e base), sem conta nem senha;
+#   linha 2 → a identidade que o próprio Postgres informa;
+#   linha 3 → os serviços do CRM que estavam no ar;
+#   demais  → os contêineres da API do banco que foram parados.
+arquivo_do_acesso_pendente() { printf '%s/.deskcomm-acesso-pendente' "${PROJECT_DIR:-$PWD}"; }
+acesso_pendente() { [ -f "$(arquivo_do_acesso_pendente)" ]; }
+endereco_do_banco() { url_do_schema | sed -E 's#^[^:/]+://(.*@)?##; s#[?].*$##'; }
+# A conta, o endereço e a porta mudam (pooler, conexão direta) e o banco é o mesmo.
+identidade_do_banco() {
+  pg_container postgres:17-alpine psql "$(url_do_schema)" -tA -c "/*id-do-banco*/
+    select system_identifier || '/' || current_database() from pg_control_system()" </dev/null 2>/dev/null || true
+}
+# ponytail: uma marca de API por servidor, que é quantas o kit sobe.
+arquivo_da_api_parada() { printf '%s-api' "$(arquivo_do_acesso_pendente)"; }
+api_parada() { [ -f "$(arquivo_da_api_parada)" ]; }
+marca_deste_banco() {  # marca_deste_banco <marca> — é do banco que o .env aponta agora?
+  local id
+  [ "$(sed -n 1p "$1")" = "$(endereco_do_banco)" ] && return 0
+  id="$(sed -n 2p "$1")"
+  [ -n "$id" ] && [ "$id" = "$(identidade_do_banco)" ]
+}
+# As peças da API que as marcas guardam, só se são do banco que o .env aponta agora.
+# De outro banco, elas seguem desligadas: lá a conferência não fechou.
+pecas_do_acesso_pendente() {
+  local marca
+  for marca in "$(arquivo_do_acesso_pendente)" "$(arquivo_da_api_parada)"; do
+    if [ -f "$marca" ] && marca_deste_banco "$marca"; then tail -n +4 "$marca"; fi
+  done
+}
+# A marca vai sair ou dar lugar a outra: as peças dela que são de outro banco ficam
+# na marca da API, para seguirem desligadas.
+guardar_api_de_outro_banco() {
+  local marca; marca="$(arquivo_do_acesso_pendente)"
+  if [ -f "$marca" ] && [ -n "$(tail -n +4 "$marca")" ] && ! marca_deste_banco "$marca"; then
+    cp -f "$marca" "$(arquivo_da_api_parada)"
+  fi
+}
+# Troca o arquivo de uma vez: uma escrita que falha não estraga a marca anterior.
+marcar_acesso_pendente() {  # marcar_acesso_pendente <serviços do CRM que estavam no ar>
+  local marca; marca="$(arquivo_do_acesso_pendente)"
+  guardar_api_de_outro_banco || return 1
+  # shellcheck disable=SC2086
+  if printf '%s\n' "$(endereco_do_banco)" "$(identidade_do_banco)" "$1" $PARADOS > "$marca.novo" \
+     && mv -f "$marca.novo" "$marca"; then return 0; fi
+  rm -f "$marca.novo"
+  return 1
+}
+# Só para quem acabou de fechar a conferência no banco que o .env aponta.
+acesso_concluido() {
+  local api; api="$(arquivo_da_api_parada)"
+  if [ -f "$api" ] && marca_deste_banco "$api"; then rm -f "$api" || return 1; fi
+  guardar_api_de_outro_banco || return 1
+  rm -f "$(arquivo_do_acesso_pendente)"
+}
+
+# O que fazer com o sistema desligado por uma restauração sem conferência. `dados`
+# (os dados entraram) ou `meio` (a carga parou); sem saber qual, mostra os dois.
+avisar_sistema_desligado() {  # avisar_sistema_desligado [dados|meio]
+  local versao
+  versao="$(git -C "${PROJECT_DIR:-$PWD}" describe --tags --exact-match HEAD 2>/dev/null || printf '<a versão instalada, ex.: v1.2.3>')"
+  c_red "⛔ O SISTEMA ESTÁ DESLIGADO DE PROPÓSITO: o app, o worker, o scheduler e a API do banco ficam parados"
+  c_red "   até as regras de acesso do banco conferirem. Não ligue nada à mão."
+  [ -z "${NUVEM:-}" ] || c_red "   No painel do Supabase, mantenha a Data API desligada até aparecer \"✓ banco atualizado\"."
+  if [ "${1:-}" != meio ]; then
+    [ -n "${1:-}" ] || c_ylw "  Se o restore.sh disse que os dados já estão no banco:"
+    c_ylw "  Os dados já estão no banco: não rode o restore.sh de novo."
+    c_ylw "  1. Confira se o banco está no ar e se a conexão do .env é a do dono dele."
+    c_ylw "  2. Rode:  bash hostgator-setup-kit/update.sh --to $versao --force"
+    c_ylw "     Ele reaplica as regras de acesso, confere e liga o sistema sozinho."
+    c_ylw "  3. Se o erro voltar, guarde o arquivo .deskcomm-banco.log desta pasta e peça ajuda."
+  fi
+  if [ "${1:-}" != dados ]; then
+    [ -n "${1:-}" ] || c_ylw "  Se o restore.sh disse que parou no meio:"
+    c_ylw "  A restauração parou no meio, e este banco está incompleto. Para seguir, escolha um:"
+    c_ylw "  - Tentar de novo: prepare um banco vazio e rode o restore.sh nele. Ele liga o sistema ao terminar."
+    c_ylw "  - Desistir: aponte o .env para o banco que você usava e rode"
+    c_ylw "      bash hostgator-setup-kit/update.sh --to $versao --force"
+  fi
+}
+# Para os instaladores, antes de qualquer efeito: eles sobem o app e a API.
+recusar_instalacao_com_acesso_pendente() {
+  if acesso_pendente; then
+    avisar_sistema_desligado
+    die "Instalação interrompida: nada foi alterado."
+  fi
+}
+
+# Quem do CRM está no ar, pelos rótulos que o compose grava em cada contêiner.
+crm_no_ar() {
+  docker ps --filter "label=com.docker.compose.project=$(nome_do_projeto_atual)" \
+    --format '{{.Label "com.docker.compose.service"}}' 2>/dev/null \
+    | grep -xE 'app|worker|scheduler' | sort -u || true
+}
+
 pausar_o_que_fala_com_o_banco() {
   PARADOS="$(supabase_local_containers)"
+  API_DE_OUTRO_BANCO=""
+  if acesso_pendente || api_parada; then
+    PARADOS="$(printf '%s\n' "$PARADOS" "$(pecas_do_acesso_pendente)" | sed '/^$/d' | sort -u)"
+  fi
+  if acesso_pendente; then
+    API_DE_OUTRO_BANCO="$(tail -n +4 "$(arquivo_do_acesso_pendente)" | grep -vxF -- "${PARADOS:--}" | tr '\n' ' ' || true)"
+  fi
   c_ylw "$(t "Pausando o sistema para mexer no banco com segurança.")"
   dc stop app worker scheduler >/dev/null 2>&1 || true
   if [ -n "$PARADOS" ]; then
     # shellcheck disable=SC2086
     docker stop $PARADOS >/dev/null 2>&1 || true
   fi
+}
+
+avisar_api_de_outro_banco() {
+  [ -n "${API_DE_OUTRO_BANCO:-}" ] || return 0
+  c_ylw "⚠ A API do banco em que a restauração não terminou segue desligada: $API_DE_OUTRO_BANCO"
+  c_ylw "  Não a ligue à mão. Para voltar a usar aquele banco, aponte o .env para ele, conclua a restauração e rode"
+  c_ylw "  o update.sh com --force: ele confere as regras de acesso e a liga."
+  API_DE_OUTRO_BANCO=""
 }
 
 # ── O BANCO RELIGA ASSIM QUE O BANCO TERMINA ─────────────────────────────────
@@ -979,6 +1459,15 @@ pausar_o_que_fala_com_o_banco() {
 # chamada que reclamasse faria TODA atualizacao bem-sucedida terminar com um
 # alarme falso.
 religar_o_supabase() {
+  if acesso_pendente; then return 0; fi
+  if api_parada; then
+    local da_api sem_ela
+    da_api="$(tail -n +4 "$(arquivo_da_api_parada)")"
+    sem_ela="$(printf '%s\n' "${PARADOS:-}" | grep -vxF -- "$da_api" || true)"
+    [ "$sem_ela" = "${PARADOS:-}" ] || API_DE_OUTRO_BANCO="$(printf '%s' "$da_api" | tr '\n' ' ')"
+    PARADOS="$sem_ela"
+  fi
+  avisar_api_de_outro_banco
   if [ -n "${PARADOS:-}" ]; then
     # ── A VOLTA DEIXA DE SER MUDA ────────────────────────────────────────────
     #
@@ -1018,6 +1507,10 @@ religar_o_supabase() {
       c_ylw "$(t "   Para subir à mão:  docker start {1}" "$ainda_fora")"
     fi
     PARADOS=""
+    # Aqui, e não numa linha do update.sh, pelo motivo do #1653: a atualização
+    # que traz isto é executada pelo update.sh anterior, que relê este arquivo e
+    # chama esta função logo depois do baseline.
+    sincronizar_limite_de_tentativas_do_gotrue
   fi
 }
 
@@ -1036,6 +1529,14 @@ restaurar_servicos() {
   # desarmado) — e também é no-op em qualquer outro script do kit, que não
   # arma nada.
   restaurar_versao_anterior
+  if acesso_pendente; then
+    c_red "   O sistema segue DESLIGADO de propósito, inclusive a API do banco: as regras de acesso do banco ainda não foram conferidas."
+    c_ylw "   Resolva o que está acima e repita o update.sh com --force: ele confere e liga tudo sozinho."
+    # Desligado de propósito não é queda: o agente do host não pode "voltar" por isso.
+    vigia_encerrar
+    diagnostico_de_atualizacao "$rc_da_execucao"
+    return 0
+  fi
   # ⛔ O CRM NÃO VOLTA AO AR COM REGRA DE ISOLAMENTO FALTANDO.
   #
   # Um CRM fora do ar é um problema visível que alguém resolve em minutos. Um
@@ -1061,6 +1562,7 @@ restaurar_servicos() {
   # agent.sh também sourceiam este arquivo e não têm o que derrubar.
   declare -F manutencao_desce >/dev/null 2>&1 && manutencao_desce
   dc up -d app worker scheduler >/dev/null 2>&1 || true
+  devolver_trabalhadores "$rc_da_execucao"
   # Por ÚLTIMO: assim o diagnóstico mostra o estado DEPOIS da volta, que é o
   # que interessa a quem for ler o arquivo depois (#1955, critério 5).
   diagnostico_de_atualizacao "$rc_da_execucao"
@@ -1174,6 +1676,14 @@ if timeout -k 1 5 true >/dev/null 2>&1; then
 else
   COM_PRAZO_MATA=
 fi
+# O grupo próprio do com_prazo depende de `setsid -w` (util-linux); sem ele (ou
+# com o `setsid` do busybox, que não tem `-w`) todo comando falharia na hora —
+# então cai no caminho de antes, `timeout` em primeiro plano.
+if command -v setsid >/dev/null 2>&1 && setsid -w true >/dev/null 2>&1; then
+  COM_PRAZO_GRUPO=1
+else
+  COM_PRAZO_GRUPO=
+fi
 
 com_prazo() {  # com_prazo <segundos> <comando...>
   local prazo="$1"; shift
@@ -1200,15 +1710,34 @@ com_prazo() {  # com_prazo <segundos> <comando...>
   # porque `--foreground` deixa de matar o grupo do filho. Como o stdin já
   # está fechado, o motivo de existir dele (deixar o comando ler o tty) não
   # se aplica, e é o grupo morto que libera a substituição de comando.
-  if command -v timeout >/dev/null 2>&1; then
-    if [ -n "$COM_PRAZO_MATA" ]; then
-      timeout -k 5 "$prazo" "$@" </dev/null
-    else
-      timeout "$prazo" "$@" </dev/null
-    fi
-  else
+  #
+  # Só que matar o grupo é coisa do GNU `timeout`. O do Ubuntu 26.04 é o
+  # uutils coreutils (0.10.0), que mata SÓ o filho direto — e `docker compose`
+  # é o CLI `docker` com o plugin como processo FILHO: morto o `docker`, o
+  # plugin segue com o pipe aberto. Medido com um `docker` que ignora o TERM e
+  # deixa um neto no stdout, `$(timeout -k 1 1 docker ps)`: 8 s no uutils
+  # contra 2 s no GNU 8.32. Por isso o grupo é NOSSO: `setsid` abre um grupo
+  # novo cujo id é o `$!` (o filho de `&` não lidera grupo, então o `setsid`
+  # não bifurca; o `-w` só importa se bifurcar, num shell com job control, e
+  # aí garante que o `wait` espera o comando), e, terminado o `timeout`, o que
+  # sobrou do grupo morre — com qualquer `timeout`, com ou sem `-k`, e sem
+  # deixar órfão. O código de saída segue o do `timeout` (124/137, ou o do
+  # próprio comando).
+  if ! command -v timeout >/dev/null 2>&1; then
     "$@" </dev/null
+    return
   fi
+  local pid rc=0 k=()
+  [ -n "$COM_PRAZO_MATA" ] && k=(-k 5)
+  if [ -z "$COM_PRAZO_GRUPO" ]; then
+    timeout "${k[@]}" "$prazo" "$@" </dev/null
+    return
+  fi
+  setsid -w timeout "${k[@]}" "$prazo" "$@" </dev/null &
+  pid=$!
+  wait "$pid" || rc=$?
+  kill -KILL -- "-$pid" 2>/dev/null || true
+  return "$rc"
 }
 
 # As QUATRO imagens da release estão prontas no registro?
@@ -1313,6 +1842,21 @@ pacote_do_buildx() {  # → nome do pacote (ou os dois nomes, com a origem)
   printf 'docker-buildx (Ubuntu/Debian) ou docker-buildx-plugin (repositório oficial do Docker)'
 }
 
+# O plugin buildx está instalado? → rc=0 quando sim; quando falta, imprime o
+# motivo (com o pacote DESTA VPS) e devolve 1.
+#
+# É a decisão ÚNICA dos dois pré-voos. Sem ela, `docker buildx imagetools
+# inspect` falha do mesmo jeito que um registro fora do ar, e a recusa sai como
+# "registro inacessível" — o dono vai caçar rede/DNS de uma VPS cuja rede está
+# boa (#2648, #2754). O pré-voo geral já fazia esta pergunta; o do ARM64 roda
+# ANTES dele em ARM64 e ia direto à sonda de manifesto (#5821).
+motivo_sem_buildx() {  # <versão alvo> → vazio = plugin instalado; texto = motivo
+  local versao="${1:-}"
+  com_prazo 20 docker buildx version >/dev/null 2>&1 && return 0
+  printf '%s' "o plugin buildx do Docker não está instalado nesta VPS, e é com ele que confiro se a versão $versao está publicada. Instale o pacote $(pacote_do_buildx)."
+  return 1
+}
+
 # O preflight: dá para atualizar sem derrubar o que está no ar?
 # → 0 = pode seguir; 1 = NÃO pode, com o motivo na stdout.
 #
@@ -1321,7 +1865,7 @@ pacote_do_buildx() {  # → nome do pacote (ou os dois nomes, com a origem)
 # qualquer `docker stop` — o `refuse` devolve RC 3, que o agent.sh lê como
 # "esta atualização nunca começou" e não tenta desfazer nada.
 preflight_atualizacao() {  # preflight_atualizacao <versão alvo>
-  local versao="${1:-}" veredito pacote_buildx
+  local versao="${1:-}" veredito motivo
   versao="${versao#v}"
   if ! com_prazo 30 docker info >/dev/null 2>&1; then
     printf '%s' "o Docker não respondeu em 30s (daemon parado ou travado — veja 'systemctl status docker' e 'journalctl -u docker -n 100')."
@@ -1427,10 +1971,10 @@ preflight_atualizacao() {  # preflight_atualizacao <versão alvo>
   build_local_pedido && return 0
   # Sem o plugin buildx a sonda abaixo falha nas quatro imagens, e o motivo
   # sairia como "registro fora (DNS/rede)" — diagnóstico errado, e o dono iria
-  # mexer na rede de uma VPS cuja rede está boa.
-  if ! com_prazo 20 docker buildx version >/dev/null 2>&1; then
-    pacote_buildx="$(pacote_do_buildx)"
-    printf '%s' "o plugin buildx do Docker não está instalado nesta VPS, e é com ele que confiro se a versão $versao está publicada. Instale o pacote $pacote_buildx."
+  # mexer na rede de uma VPS cuja rede está boa. A pergunta e a mensagem moram
+  # em `motivo_sem_buildx`, que o pré-voo do ARM64 também usa (#5821).
+  if ! motivo="$(motivo_sem_buildx "$versao")"; then
+    printf '%s' "$motivo"
     return 1
   fi
   veredito="$(veredito_das_imagens_da_release "$versao")"
@@ -1440,7 +1984,7 @@ preflight_atualizacao() {  # preflight_atualizacao <versão alvo>
       printf '%s' "a versão $versao está INCOMPLETA no registro: uma ou mais das quatro imagens (app, worker, scheduler, voz) ainda não existe — o run de publicação não terminou."
       return 1 ;;
     *)
-      printf '%s' "não consegui falar com o registro de imagens (DNS/rede) para a versão $versao."
+      printf '%s' "o registro de imagens não respondeu para a versão $versao (DNS/rede, ou a tag ainda sem nenhuma imagem publicada — de fora os dois se parecem, e o kit não adivinha pelo texto do erro). Tente novamente em alguns minutos."
       return 1 ;;
   esac
 }
@@ -1463,6 +2007,156 @@ build_local_permitido() {  # build_local_permitido <versão alvo>
     0|nao|não|no) return 1 ;;  # quem opera proibiu de propósito
   esac
   [ "$(veredito_das_imagens_da_release "${1:-}")" != "indisponivel" ]
+}
+
+# ── O `up -d` falhou com a imagem do app JÁ no disco: construir não conserta ─
+#
+# MEDIDO numa VPS x86_64 atualizando da 1.122.0 para a 1.136.0 (05/12/2026): as
+# imagens publicadas desceram inteiras, mas o Caddy recriado não conseguiu a
+# porta 443 (`failed to bind host port 0.0.0.0:443/tcp: address already in
+# use` — um `tailscale serve` a ocupava na interface da tailnet). O `up -d`
+# saiu com erro, o update.sh leu isso como "as imagens não servem para esta
+# VPS", anunciou um problema de ARQUITETURA e passou 15 minutos construindo as
+# três imagens na VPS. O app quebrou no `pnpm build`, o worker e o scheduler
+# ficaram rodando imagens feitas ali, e o CRM seguiu fora do ar porque a porta
+# continuava ocupada — nenhuma construção libera porta.
+#
+# A construção local só existe para quando a imagem do app NÃO chegou ao disco
+# (arquitetura sem manifest, tag ainda publicando, pacote privado: #1060/#1143).
+# Com ela presente, a causa da falha é outra — porta ocupada, dependência que
+# não ficou saudável, volume — e o caminho é parar e dizer qual. O gatilho
+# continua sendo o código de saída do `up -d`; o que se acrescenta é perguntar
+# ao DISCO, nunca ao texto do erro, se faltou imagem.
+#
+# → 0 = a imagem do app desta versão está no disco (não construa).
+imagem_do_app_no_disco() {
+  [ -n "${APP_IMAGE:-}" ] || return 1
+  docker image inspect "$APP_IMAGE" >/dev/null 2>&1
+}
+
+# Explica a falha de subida que NÃO é de imagem. A porta é a única causa que o
+# texto do Docker identifica com segurança (as duas formas que ele usa), e é a
+# que mais engana: o contêiner fica `Created`, o `docker ps` não mostra nada
+# rodando, e quem segura a porta é um processo de FORA do Docker. Por isso a
+# saída diz qual processo a ocupa (`ss -ltnp`), em vez de mandar procurar.
+explicar_falha_da_subida() {  # explicar_falha_da_subida <arquivo com a saída do up -d>
+  local saida="${1:-}" porta=""
+  if [ -f "$saida" ] && grep -qE 'address already in use|port is already allocated' "$saida"; then
+    porta="$(grep -oE '(:|0\.0\.0\.0:|\]:)[0-9]{2,5}(/tcp| failed| )' "$saida" | grep -oE '[0-9]{2,5}' | head -1 || true)"
+  fi
+  c_red "$(t "✖ A atualização não terminou: as imagens desta versão chegaram, mas um serviço não subiu.")"
+  c_ylw "$(t "  Não é problema de imagem nem de arquitetura — construir aqui não resolveria.")"
+  if [ -n "$porta" ]; then
+    c_ylw "$(t "  A porta {1} já está ocupada por outro programa deste servidor:" "$porta")"
+    ss -ltnp 2>/dev/null | awk -v p=":$porta" '$4 ~ p"$"' | grep -v docker-proxy | sed 's/^/    /' || true
+    c_ylw "$(t "  Libere a porta {1} (ou mude o outro programa para outra porta) e rode a atualização de novo." "$porta")"
+  else
+    c_ylw "$(t "  O motivo está logo acima, na saída do Docker.")"
+  fi
+  c_ylw "$(t "  A versão anterior volta sozinha no fim desta saída.")"
+}
+
+# ── As imagens da versão nova descem COM O CRM NO AR (#5580) ────────────────
+#
+# MEDIDO em duas VPS atualizando para a v1.132.0: ~3 min de CRM fora do ar, e o
+# tempo era quase todo do download. O `update.sh` parava app, worker e scheduler
+# para mexer no banco e só DEPOIS baixava as imagens — nada no download precisa
+# deles parados. Baixar antes da pausa deixa a parada do tamanho do banco mais o
+# `up -d`, que sobe imagens já no disco.
+#
+# O download roda num SUBSHELL, com as imagens da versão alvo só no ambiente
+# dele, e NÃO grava o `.env`. É isso que preserva a volta: o snapshot dos pins
+# (`armar_rollback_de_versao`) tem de ler o `.env` da versão anterior, e o
+# gatilho de saída (`restaurar_servicos`) sobe com o ambiente do processo — um
+# `export` aqui fora faria a "volta" de uma falha no banco subir a versão nova.
+# Quem grava os pins continua sendo `gravar_imagens`, no mesmo lugar de antes.
+#
+# As quatro imagens nossas vão com `always`, e não com o `missing` que o `.env`
+# vai receber: isto é `pull`, não `up`. O `always` aqui só pergunta ao registro
+# (o Docker reaproveita as camadas que já tem), e é o que faz chegar uma imagem
+# republicada sob a mesma tag — o caso "o código já está na versão, mas o app
+# roda uma imagem antiga". Também impede que um `*_PULL_POLICY=never` herdado
+# do `.env` faça o `pull` pular o app (#5116). O WAHA segue a mesma troca que
+# `gravar_imagens` fará (ARM64, pin antigo do kit): se as duas divergirem, o
+# custo é só o `up -d` baixar a peça que faltou, com o CRM já parado.
+#
+# Imagem LOCAL de serviço de terceiros (ex.: `WAHA_IMAGE=waha-local:…`, feita
+# na própria VPS, sem registro) não derruba mais o pull: o serviço `waha` tem
+# `pull_policy: missing` no compose, e o Compose pula a imagem que já está no
+# disco (medido no Compose v5.5.1: "Skipped Image is already present locally",
+# rc 0). `--ignore-pull-failures` NÃO serve — sai 0 mesmo quando a imagem do
+# APP falha, e esconderia justamente o caso que a decisão abaixo precisa ver.
+#
+# Mas `missing` para TODA imagem do WAHA congelaria quem segue uma tag MÓVEL
+# (`devlikeapro/waha` sem tag, que o install.sh gravou entre 02/07 e 13/08/2026,
+# `:latest`, `waha-plus`): antes, o `dc pull` do passo 5 baixava de novo; com
+# `missing`, a imagem presente é pulada para sempre. Por isso o pull decide a
+# política pela mutabilidade da tag (packaging.md, invariante 5) — só aqui, no
+# subshell: o `up -d` segue com o `missing` do compose e não amarra a subida do
+# CRM ao Docker Hub. Um `WAHA_PULL_POLICY` escrito no `.env` pelo operador vence.
+#
+# → 0 = todas baixadas; 1 = a do app veio, falta outra peça (worker, scheduler
+# e voz têm `build:` e o Compose os constrói no `up -d`); 2 = a do app NÃO veio
+# — quem chamou consulta o portão `build_local_permitido` ANTES de parar o CRM.
+# Tag fixa (número de versão ou digest) → `missing`; tag móvel (sem tag,
+# `latest`, `noweb`…) → `always`. Imagem feita na própria VPS (está no disco e
+# nunca veio de registro: sem RepoDigests) → `missing`, senão o pull a procura
+# num registro onde ela não existe (#5580).
+politica_de_pull_do_waha() {  # politica_de_pull_do_waha <imagem> → missing|always
+  local img="${1:-}" tag
+  case "$img" in *@sha256:*) printf missing; return 0 ;; esac
+  tag="${img##*/}"
+  case "$tag" in *:*) tag="${tag##*:}" ;; *) tag="" ;; esac
+  case "$tag" in *[0-9].[0-9]*) printf missing; return 0 ;; esac
+  if [ "$(docker image inspect --format '{{len .RepoDigests}}' "$img" 2>/dev/null)" = 0 ]; then
+    printf missing; return 0
+  fi
+  printf always
+}
+
+baixar_imagens_da_versao() {  # baixar_imagens_da_versao <envfile> <versão alvo>
+  local envfile="${1:-.env}" versao="${2:-}"
+  versao="${versao#v}"
+  (
+    export APP_IMAGE="${IMG_APP}:${versao}" APP_PULL_POLICY=always
+    export WORKER_IMAGE="${IMG_WORKER}:${versao}" WORKER_PULL_POLICY=always
+    export SCHEDULER_IMAGE="${IMG_SCHEDULER}:${versao}" SCHEDULER_PULL_POLICY=always
+    export VOICE_AGENT_IMAGE="${IMG_VOICE_AGENT}:${versao}" VOICE_AGENT_PULL_POLICY=always
+    waha_atual="$(sed -n 's/^WAHA_IMAGE=//p' "$envfile" 2>/dev/null | tail -1 | tr -d "\"'")"
+    if waha_amd64_conhecido_em_arm "$(uname -m 2>/dev/null || true)" "$waha_atual" \
+       || waha_pin_antigo_do_kit "$waha_atual"; then
+      WAHA_IMAGE="$(imagem_waha_padrao_para_host)"; export WAHA_IMAGE
+    fi
+    reavaliar_waha_padrao_no_ambiente "$envfile"
+    if [ -z "${WAHA_PULL_POLICY:-}" ]; then
+      WAHA_PULL_POLICY="$(politica_de_pull_do_waha "${WAHA_IMAGE:-$(imagem_waha_padrao_para_host)}")"
+      export WAHA_PULL_POLICY
+    fi
+    dc pull && exit 0
+    # ── A RETENTATIVA (#5196) ───────────────────────────────────────────────
+    # MEDIDO: o preflight confirmou as imagens no GHCR e o pull caiu no meio com
+    # `read: connection reset by peer` — queda TRANSITÓRIA da CDN. Uma segunda
+    # tentativa custa só as camadas que faltam. UMA vez, não um laço: contra
+    # registro fora do ar, laço vira atualização que nunca termina.
+    c_ylw "$(t "⚠ O download das imagens da versão {1} falhou na primeira tentativa." "$versao")"
+    c_ylw "$(t "  Queda passageira de rede é comum: vou tentar UMA vez mais (o CRM segue no ar).")"
+    if dc pull; then
+      c_grn "$(t "✓ O download passou na segunda tentativa — nada será construído aqui por causa dele.")"
+      exit 0
+    fi
+    # Os dois diagnósticos contam coisas distintas: "o app veio e falta outra
+    # peça" × "o app não veio", que aponta para a versão ainda publicando (ou o
+    # pacote privado) — e só o segundo pede a decisão do portão.
+    if dc pull app >/dev/null 2>&1; then
+      c_ylw "$(t "⚠ Não consegui baixar todas as imagens da versão {1} (nem na segunda tentativa)." "$versao")"
+      c_ylw "$(t "  A do app veio; o que faltar é construído aqui (mais lento, mesmo resultado).")"
+      c_ylw "$(t "  A construção leva a versão e a revisão junto (#5196): não é imagem anônima.")"
+      exit 1
+    fi
+    c_ylw "$(t "⚠ Não consegui baixar a imagem do APP na versão {1} (nem na segunda tentativa)." "$versao")"
+    c_ylw "$(t "  Causas comuns: a versão ainda está publicando, ou o pacote está privado no GHCR.")"
+    exit 2
+  )
 }
 
 # Por que o portão recusou? Ecoa UM motivo, pronto para a mensagem da recusa.
@@ -1574,12 +2268,30 @@ conferir_config_do_proxy() {
 # e é justamente esse o caso em que a imagem nova recusa o arquivo do operador.
 # A lista vem do `config --services`, que só lista serviço de profile ativo
 # (nomear à mão ligaria profile desligado).
+#
+# Falha com a imagem do app JÁ no disco não é de imagem: aqui mesmo a função
+# explica a causa e ENCERRA a atualização (`exit 1`; a volta para a versão
+# anterior é do `trap` do update.sh), em vez de devolver 1 ao portão do build.
+# Mora AQUI, e não numa linha do update.sh, pelo motivo do #1653: na
+# atualização que traz o conserto quem executa é o update.sh ANTIGO, que relê
+# este arquivo e chama `if ! subir_o_parque` (toda versão desde a v1.85.0).
+# Quem pediu a construção DE PROPÓSITO (DESKCOMM_BUILD_LOCAL=1) continua tendo
+# o que pediu; a guarda vale para a decisão que o script toma sozinho.
 subir_o_parque() {
-  [ -n "${PROXY_RECUSA:-}" ] || { dc up -d; return; }
-  local servicos
-  servicos="$(dc config --services | grep -vx caddy)" || return 1
-  # shellcheck disable=SC2086  # um nome de serviço por palavra
-  dc up -d $servicos
+  local servicos="" saida rc=0
+  if [ -n "${PROXY_RECUSA:-}" ]; then
+    servicos="$(dc config --services | grep -vx caddy)" || return 1
+  fi
+  saida="$(mktemp)"
+  # shellcheck disable=SC2086  # um nome de serviço por palavra (vazio = todos)
+  dc up -d $servicos 2>&1 | tee "$saida" || rc="${PIPESTATUS[0]}"
+  if [ "$rc" -ne 0 ] && ! build_local_pedido && imagem_do_app_no_disco; then
+    explicar_falha_da_subida "$saida"
+    rm -f "$saida"
+    exit 1
+  fi
+  rm -f "$saida"
+  return "$rc"
 }
 
 # Recria o Caddy, que lê o Caddyfile por bind mount de arquivo e por isso não
@@ -1602,8 +2314,9 @@ recriar_o_proxy() {
 
 # ── O rollback dos pins de versão (#1955, critério 4) ───────────────────────
 #
-# `gravar_imagens` troca os OITO pins de versão do `.env` ANTES de baixar
-# qualquer coisa, e o `update.sh` exporta as quatro imagens por cima. Daí em
+# `gravar_imagens` troca os DEZ pins de versão do `.env` com o CRM já parado
+# (as imagens desceram antes, sem tocar o `.env` — #5580), e o `update.sh`
+# exporta as quatro imagens por cima. Daí em
 # diante, TODO `docker compose up -d` usa o endereço da versão NOVA — inclusive
 # o da volta, o do gatilho de saída e o do `up -d` manual que o dono roda
 # depois. Se a nova imagem não existe (registro fora, publicação incompleta),
@@ -1613,7 +2326,7 @@ recriar_o_proxy() {
 # arquivo E reexporta as variáveis, porque o compose prefere o ambiente ao
 # `.env` — restaurar só o arquivo seria rollback no papel, com o ambiente ainda
 # apontando para a versão que falhou.
-CHAVES_DE_VERSAO="APP_IMAGE APP_PULL_POLICY WORKER_IMAGE WORKER_PULL_POLICY SCHEDULER_IMAGE SCHEDULER_PULL_POLICY VOICE_AGENT_IMAGE VOICE_AGENT_PULL_POLICY"
+CHAVES_DE_VERSAO="APP_IMAGE APP_PULL_POLICY WORKER_IMAGE WORKER_PULL_POLICY SCHEDULER_IMAGE SCHEDULER_PULL_POLICY VOICE_AGENT_IMAGE VOICE_AGENT_PULL_POLICY TRABALHADORES_IMAGE TRABALHADORES_PULL_POLICY"
 SNAPSHOT_DE_VERSAO=".deskcomm-env-antes-do-update"
 
 armar_rollback_de_versao() {  # armar_rollback_de_versao <envfile>
@@ -1720,9 +2433,9 @@ VIGIA_JANELA_SEGUNDOS=$((2 * 60 * 60))
 #     release, não um solavanco do Docker.
 VIGIA_FALHAS_SEGUIDAS=2
 
-# A marca que autoriza a volta automática. Chamada pelo `update.sh` no único
-# ponto em que a atualização já se comprometeu (preflight passou) — antes
-# disso nada foi tocado e não há o que desfazer.
+# A marca que autoriza a volta automática. Chamada pelo `update.sh` depois do
+# backup e do checkout da versão nova — logo antes de mexer no que está no ar.
+# Uma atualização que para antes disso não trocou nada no ar: não há o que desfazer.
 #
 # Só arma com nome de VERSÃO PUBLICADA: instalação fora de release não tem tag
 # para onde voltar, e `update.sh --to <sha>` tentaria puxar uma imagem com o
@@ -2085,7 +2798,7 @@ step()  { printf '\n'; paint 1 "▶ $*"; UPDATE_ETAPA="$*"; }
 resposta_sim() {
   local r
   r="$(printf '%s' "${1:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
-  case "$r" in s|sim|si|sí|sÍ|y|yes) return 0;; *) return 1;; esac
+  case "$r" in s|sim|si|sí|sÍ|y|yes|т|Т|так|Так|ТАК) return 0;; *) return 1;; esac
 }
 
 # Saúde do app pela rota que ele responde de verdade, não pela porta. A porta
@@ -2383,7 +3096,10 @@ enter_project() {
   load_env .env
   if [ -z "${WAHA_IMAGE:-}" ]; then
     WAHA_IMAGE="$(imagem_waha_padrao_para_host)"
-    export WAHA_IMAGE
+    # A marca de que este valor é o padrão DESTE kit, e não uma escolha: é por
+    # ela que `reavaliar_waha_padrao_no_ambiente` o troca depois do checkout.
+    WAHA_IMAGE_PADRAO_DO_KIT="$WAHA_IMAGE"
+    export WAHA_IMAGE WAHA_IMAGE_PADRAO_DO_KIT
   fi
   PROJECT_DIR="$(pwd)"
 }
@@ -2602,6 +3318,40 @@ reaplicar_baseline() {
   done
 }
 
+# ── As regras de acesso do banco conferem com o que o baseline declara? ──────
+#
+# Usada pelo restore.sh e pelo update.sh depois de `reaplicar_baseline`, pela
+# mesma conta. A régua é a de tests/invariants/hardening-definer-varredura.test.ts.
+# Fica de fora só a função que pertence a uma extensão E a outro dono: quem a
+# declara é a extensão, e esta conta não tem como alterá-la.
+#
+#   0 → conferem
+#   1 → não conferem, ou a conferência não rodou; as linhas ficam em BASELINE_INESPERADO
+# O stderr vai para a tela, fora da lista: aviso do servidor não é acusação.
+conferir_regras_de_acesso() {
+  local abertas vez=1
+  BASELINE_INESPERADO=""
+  until abertas="$(pg_container postgres:17-alpine psql "$(url_do_schema)" -tA -c "/*conf-acesso*/
+      select p.oid::regprocedure
+        from pg_proc p join pg_roles r on r.rolname = 'anon'
+       where p.pronamespace = 'public'::regnamespace and p.prosecdef
+         and has_function_privilege(r.oid, p.oid, 'execute')
+         and (pg_has_role(p.proowner, 'usage') or not exists (
+               select 1 from pg_depend d
+                where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e'))
+       order by 1" </dev/null)"; do
+    if [ "$vez" -ge "${BASELINE_TENTATIVAS:-3}" ]; then
+      BASELINE_INESPERADO="a conferência das regras de acesso do banco não rodou (veja o motivo acima)"
+      return 1
+    fi
+    sleep "$((${BASELINE_ESPERA_S:-10} * vez))"
+    vez=$((vez + 1))
+  done
+  [ -n "$abertas" ] || return 0
+  BASELINE_INESPERADO="$(printf '%s\n' "$abertas" | sed 's/^/acesso diferente do que o baseline declara: /')"
+  return 1
+}
+
 # ---------------------------------------------------------------------------
 # O que a rodada do banco conta de si mesma.
 #
@@ -2645,6 +3395,88 @@ ler_rodada_do_banco() {
     "$([ "$disputa" = "1" ] && printf true || printf false)" "$retentativas" "$passada"
 }
 
+# ── Módulo opcional SUSPENSO: o motivo, e o dono da tabela (#5537) ───────────
+#
+# O baseline termina com `fn_conferir_modulos_instalados()` (migration 0340), que
+# levanta ERROR quando algum módulo ficou `suspenso`: é o que impede a suspensão
+# SILENCIOSA — numa versão anterior a ela, o módulo `financeiro` ficou suspenso e
+# a atualização terminou como "concluída", sem ninguém ver.
+#
+# A mensagem dela, porém, NÃO carrega o motivo, e isso é de propósito: se o texto
+# original entrasse ali, um `already exists` casaria com `BASELINE_ERROS_BENIGNOS`
+# e a linha seria ENGOLIDA pelo filtro do kit — exatamente o silêncio que a
+# conferência existe para impedir. O motivo fica em
+# `modulos_instalados.motivo_suspensao`.
+#
+# O preço é que o operador recebia "modulo suspenso na atualizacao: financeiro —
+# o motivo esta em modulos_instalados.motivo_suspensao" e, logo abaixo, "guarde a
+# mensagem e peça ajuda" — sem causa. Medido no relato do #5537: o motivo era
+# `must be owner of table contact_identities`, e o que decide o que fazer é QUEM
+# é o dono dessa tabela em relação à conta que roda o schema.
+#
+# Por isso a leitura vai por FORA do arquivo, num SELECT separado: a mensagem do
+# baseline continua sem o motivo (é o que a mantém fora da lista de benignos) e o
+# motivo chega à tela do mesmo jeito. Nada aqui altera dono de objeto — só lê
+# catálogo. `alter table … owner to` em tabela de cliente é DDL irreversível e não
+# é decisão do kit; quem alinha a posse é `fn_normalizar_posse_do_public()`, no
+# próprio schema.
+#
+# A tabela citada no motivo é extraída por `substring()` e o dono vem de `pg_class`
+# no MESMO SELECT: sem ida e volta, e sem montar SQL com texto vindo do banco.
+MODULOS_SUSPENSOS_SQL="with suspensos as (
+  select m.modulo,
+         replace(replace(coalesce(m.motivo_suspensao, ''), '|', '/'), E'\n', ' ') as motivo,
+         substring(m.motivo_suspensao from 'must be owner of (?:table|relation) \"?([^\"[:space:]]+)') as tabela
+    from public.modulos_instalados m
+   where m.estado = 'suspenso'
+)
+select s.modulo || '|' || s.motivo || '|' || coalesce(s.tabela, '') || '|' ||
+       coalesce((select pg_get_userbyid(k.relowner)
+                   from pg_class k
+                  where k.relnamespace = 'public'::regnamespace
+                    and k.relname = s.tabela
+                  limit 1), '') || '|' || current_user
+  from suspensos s
+ order by s.modulo"
+
+#   relatar_modulos_suspensos [versão]  →  0: nenhum suspenso (ou não deu para ler)
+#                                          1: há suspenso, e a causa está na tela
+relatar_modulos_suspensos() {
+  local versao="${1:-}" linhas rc=0 modulo motivo tabela dono papel achou=0 posse=0
+  # Leitura que não deu para fazer (banco fora do ar, instalação anterior à 0340,
+  # sem privilégio) NÃO vira aviso e NÃO derruba o passo: o erro que interessa já
+  # está na tela, vindo do baseline, e um diagnóstico que falha não pode inventar
+  # causa nem sujar a saída de quem está no meio de uma atualização.
+  linhas="$(psql_run -tA -F'|' -c "$MODULOS_SUSPENSOS_SQL" 2>/dev/null)" || rc=$?
+  [ "$rc" -eq 0 ] || return 0
+  while IFS='|' read -r modulo motivo tabela dono papel; do
+    [ -n "$modulo" ] || continue
+    achou=1
+    c_ylw "⚠ módulo opcional SUSPENSO: $modulo — ${motivo:-a provisionadora falhou sem mensagem registrada}"
+    [ -z "$dono" ] || c_ylw "    a tabela $tabela é de $dono; a conexão que aplica o schema é $papel"
+    # O motivo é o sqlerrm de QUALQUER exceção da provisionadora (`when others`). O
+    # conselho de posse só vale quando ela falhou por posse E outra conta é a dona —
+    # com o mesmo papel dos dois lados, trocar a ADMIN_URL não muda nada.
+    case "$motivo" in
+      *"must be owner"*) [ -z "$dono" ] || [ "$dono" = "$papel" ] || posse=1 ;;
+    esac
+  done <<<"$linhas"
+  [ "$achou" -eq 1 ] || return 0
+  if [ "$posse" -eq 0 ]; then
+    c_ylw "  O CRM segue no ar; o que está desligado é o módulo. O motivo acima veio da provisionadora: guarde a mensagem e peça ajuda."
+    return 1
+  fi
+  c_ylw "  O CRM segue no ar; o que está desligado é o módulo. Isto é dono de OBJETO, não erro de código:"
+  c_ylw "  a provisionadora faz drop/create policy, e policy pertence ao dono da tabela."
+  c_ylw "  Num Supabase próprio, declare SUPABASE_DB_ADMIN_URL no .env com a conta dona do banco e repita:"
+  if [ -n "$versao" ]; then
+    c_ylw "    bash hostgator-setup-kit/update.sh --to $versao --force"
+  else
+    c_ylw "    bash hostgator-setup-kit/update.sh --force"
+  fi
+  return 1
+}
+
 # ── As três imagens que NÓS publicamos ───────────────────────────────────────
 # O namespace é constante e literal de propósito: ele está gravado no .env de
 # toda instalação viva, e derivá-lo de variável faria o kit antigo (que já está
@@ -2664,6 +3496,10 @@ IMG_SCHEDULER="${IMG_NS}/deskcomm-scheduler"
 # Telefonia por SIP (#677): só roda com `telefonia` em COMPOSE_PROFILES, mas é
 # imagem NOSSA e segue a mesma versão das outras três (gravar_imagens).
 IMG_VOICE_AGENT="${IMG_NS}/deskcomm-voice-agent"
+# Trabalhadores de IA: OPCIONAL. Segue a versão das outras, mas fica fora de
+# `trio_publicado` e do pré-voo — a falta dela não pode segurar a atualização de
+# quem não a usa.
+IMG_TRABALHADORES="${IMG_NS}/deskcomm-trabalhadores"
 
 # A última versão publicada (ex.: "1.2.1"), ou vazio se não deu para saber.
 #
@@ -2765,12 +3601,20 @@ preflight_instalacao() { # <X.Y.Z> <linux/platform> <WAHA_IMAGE efetiva>
 # para não rejeitar falsamente a instalação.
 # WAHA customizada/Plus nunca é substituída nem na sonda nem no update.
 preflight_plataforma_atualizacao() { # <vX.Y.Z> <linux/platform>; usa WAHA_IMAGE carregada
-  local tag="${1:-}" plataforma="${2:-}" versao waha
+  local tag="${1:-}" plataforma="${2:-}" versao waha motivo
   if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     printf 'Atualização exige tag numérica publicada (vX.Y.Z): %s\n' "$tag" >&2
     return 1
   fi
   versao="${tag#v}"
+  # Antes de perguntar ao registro: a sonda de manifesto precisa do plugin
+  # buildx, e sem ele TODA imagem falha. Culpar o registro aqui manda o dono
+  # caçar rede/DNS de uma VPS cuja rede está boa (é o defeito da #5821, no
+  # caminho que roda ANTES do preflight geral — que já fazia esta pergunta).
+  if ! motivo="$(motivo_sem_buildx "$versao")"; then
+    printf '%s\n' "$motivo" >&2
+    return 1
+  fi
   waha="${WAHA_IMAGE:-$(imagem_waha_padrao_para_host)}"
   if [ "$plataforma" = linux/arm64 ] && waha_amd64_conhecido_em_arm arm64 "$waha"; then
     waha="$(imagem_waha_padrao_para_arquitetura arm64)"
@@ -2907,7 +3751,7 @@ completar_pin_ausente() {  # completar_pin_ausente [envfile]
 reexportar_pull_policies() {  # reexportar_pull_policies <envfile>
   local envfile="$1" chave valor
   [ -f "$envfile" ] || return 0
-  for chave in APP_PULL_POLICY WORKER_PULL_POLICY SCHEDULER_PULL_POLICY VOICE_AGENT_PULL_POLICY; do
+  for chave in APP_PULL_POLICY WORKER_PULL_POLICY SCHEDULER_PULL_POLICY VOICE_AGENT_PULL_POLICY TRABALHADORES_PULL_POLICY; do
     valor="$(sed -n "s/^${chave}=//p" "$envfile" 2>/dev/null | tail -1 | tr -d "\"'")"
     [ -n "$valor" ] || continue
     printf -v "$chave" '%s' "$valor"
@@ -2945,6 +3789,11 @@ gravar_imagens() {
   # não no `stable` móvel do default do compose.
   set_env_var "$envfile" VOICE_AGENT_IMAGE       "${IMG_VOICE_AGENT}:${versao}"
   set_env_var "$envfile" VOICE_AGENT_PULL_POLICY "$politica"
+  # Exportada aqui porque o ambiente vence o `.env`, e o update.sh só exporta as quatro de cima.
+  TRABALHADORES_IMAGE="${IMG_TRABALHADORES}:${versao}"
+  export TRABALHADORES_IMAGE
+  set_env_var "$envfile" TRABALHADORES_IMAGE       "$TRABALHADORES_IMAGE"
+  set_env_var "$envfile" TRABALHADORES_PULL_POLICY "$politica"
   # Os `*_PULL_POLICY` também, e AQUI dentro pela mesma razão do WAHA (abaixo):
   # o `.env` acabou de mudar, mas o ambiente do processo ainda tem o valor do
   # `load_env` — e é o ambiente que o Compose lê. Sem esta releitura, um
@@ -2968,11 +3817,14 @@ gravar_imagens() {
     WAHA_IMAGE="$(imagem_waha_padrao_para_host)"
     export WAHA_IMAGE
     set_env_var "$envfile" WAHA_IMAGE "$WAHA_IMAGE"
-    c_ylw "$(t "  (WAHA atualizado para {1}: o WhatsApp deixou de aceitar a versão anterior)" "$WAHA_IMAGE")"
+    c_ylw "$(t "  (WAHA atualizado para {1}: a versão anterior tem defeito conhecido no WhatsApp)" "$WAHA_IMAGE")"
   fi
+  # Sem `WAHA_IMAGE` no `.env`, o padrão exportado pelo kit da origem dá lugar
+  # ao desta versão, no ambiente do `up -d` (#5975).
+  reavaliar_waha_padrao_no_ambiente "$envfile"
   # O par dos avisos com o app fechado mora aqui pelo MESMO motivo do WAHA
   # acima: é a função que o update.sh antigo chama depois de reler o kit, então
-  # o par chega já na primeira atualização. E chega antes do pull e do `up -d`.
+  # o par chega já na primeira atualização. E chega antes do `up -d`.
   completar_par_vapid "$envfile"
   # A conversão do consentimento de telemetria (#4936) mora aqui pelo mesmo
   # motivo: a chamada no corpo do update.sh só existe a partir da versão que a
@@ -3507,6 +4359,8 @@ trocar_segredo_do_cron_vazado() {
   local dir="${PROJECT_DIR:-$PWD}"
   local marca="${dir}/${MARCA_SEGREDO_DO_CRON_NOME}" envfile="${dir}/.env"
   [ -e "$marca" ] && return 0
+  # A troca reinicia o app; com o sistema desligado de propósito, fica para depois.
+  if acesso_pendente; then return 0; fi
 
   local chave=""
   if [ -n "${INTERNAL_CRON_SECRET:-}" ]; then chave=INTERNAL_CRON_SECRET
@@ -3612,6 +4466,7 @@ _date_da_janela() { TZ="${SYSTEM_UPDATE_WINDOW_TZ:-$SYSTEM_UPDATE_WINDOW_TZ_PADR
 _item_cron() {
   local item="${1-}" min="$2" max="$3" passo="" n
   case "$item" in
+    */) return 1 ;;
     */*) passo="${item#*/}"; item="${item%%/*}" ;;
   esac
   case "$item" in
@@ -3645,7 +4500,8 @@ _item_cron() {
 _campo_cron_valido() {
   local campo="${1-}" min="$2" max="$3" item
   local -a itens=()
-  [ -n "$campo" ] || return 1
+  # Bash read drops the empty item after a trailing comma.
+  case "$campo" in ''|*,) return 1 ;; esac
   IFS=',' read -r -a itens <<<"$campo" || return 1
   [ "${#itens[@]}" -ge 1 ] || return 1
   for item in "${itens[@]}"; do
@@ -3752,6 +4608,20 @@ janela_aberta() {  # janela_aberta [valor]
   hora="${agora%%:*}"; minuto="${agora##*:}"
   if janela_contem "$normalizada" "$minuto" "$hora"; then return 0; fi
   return 1
+}
+
+# Puro: motivo agregado para o pedido NÃO executar agora (#5562). A janela
+# fechada tem precedência; dentro dela, vale o motivo que o app mediu (uso
+# recente, atendimento em andamento, dados indisponíveis). Vazio = pode rodar.
+motivo_de_espera_atualizacao() {  # motivo_de_espera_atualizacao <janela_rc> <motivo_do_app>
+  local janela_rc="${1-}" motivo="${2-}"
+  case "$motivo" in '' | null | nenhum) motivo='' ;; esac
+  if [ "$janela_rc" = 1 ]; then
+    printf 'fora_da_janela\n'
+    return 0
+  fi
+  if [ -n "$motivo" ]; then printf '%s\n' "$motivo"; fi
+  return 0
 }
 
 # Puro: quantos minutos faltam, a partir de <hora>:<minuto>, para a próxima
@@ -3969,7 +4839,7 @@ tamanho_do_ultimo_backup_kb() {  # tamanho_do_ultimo_backup_kb <dir> → KB
 
 tamanho_das_imagens_em_uso_kb() {  # soma o tamanho das imagens desta instalação
   local img bytes soma=0
-  for img in "${APP_IMAGE:-}" "${WORKER_IMAGE:-}" "${SCHEDULER_IMAGE:-}" "${VOICE_AGENT_IMAGE:-}"; do
+  for img in "${APP_IMAGE:-}" "${WORKER_IMAGE:-}" "${SCHEDULER_IMAGE:-}" "${VOICE_AGENT_IMAGE:-}" "${TRABALHADORES_IMAGE:-}"; do
     [ -n "$img" ] || continue
     bytes="$(docker image inspect --format '{{.Size}}' "$img" 2>/dev/null | head -n 1)"
     case "$bytes" in ''|*[!0-9]*) continue ;; esac
@@ -4106,7 +4976,7 @@ podar_versoes_antigas_das_nossas_imagens() {
   # recusar é o certo — não se usa --force aqui de jeito nenhum). A lista evita
   # a tentativa e o aviso inútil no meio da saída da atualização.
   usadas="$(docker ps -a --format '{{.Image}}' 2>/dev/null || true)"
-  for refs in "${IMG_APP:-}" "${IMG_WORKER:-}" "${IMG_SCHEDULER:-}" "${IMG_VOICE_AGENT:-}"; do
+  for refs in "${IMG_APP:-}" "${IMG_WORKER:-}" "${IMG_SCHEDULER:-}" "${IMG_VOICE_AGENT:-}" "${IMG_TRABALHADORES:-}"; do
     [ -n "$refs" ] || continue
     docker image ls --format '{{.Repository}}:{{.Tag}}' "$refs" 2>/dev/null | while IFS= read -r img; do
       [ -n "$img" ] || continue

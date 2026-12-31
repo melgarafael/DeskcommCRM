@@ -17,6 +17,7 @@ const deps = vi.hoisted(() => ({
   warn: vi.fn(),
   validateConfig: vi.fn(),
   assertCanalLivre: vi.fn(),
+  enfileirar: vi.fn(),
 }));
 
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
@@ -33,7 +34,13 @@ vi.mock("@/lib/mcp/auth", async () => {
   const actual = await vi.importActual<typeof import("@/lib/mcp/auth")>("@/lib/mcp/auth");
   return { ...actual, validateBearerToken: deps.validateBearerToken };
 });
-vi.mock("@/lib/prospecting/store", () => ({
+vi.mock("@/lib/prospecting/store", async () => ({
+  // A conferência da prévia é a REAL: o teste do Retomar (#4359) pergunta se ela
+  // recusa ANTES de enfileirar, e um dublê dela não responderia isso.
+  exigirAprovacaoAntesDoPrimeiroContato: (
+    await vi.importActual<typeof import("@/lib/prospecting/store")>("@/lib/prospecting/store")
+  ).exigirAprovacaoAntesDoPrimeiroContato,
+  enfileirarCandidatos: deps.enfileirar,
   activateCampaign: deps.activate,
   arquivarCampanha: deps.arquivar,
   desarquivarCampanha: deps.desarquivar,
@@ -847,5 +854,81 @@ describe("POST /api/v1/prospecting arquivar/desarquivar por sessão", () => {
     deps.arquivar.mockRejectedValue(new ProspectingError("Campanha não encontrada.", 404));
     const res = await POST(pedido("arquivar"));
     expect(res.status).toBe(404);
+  });
+});
+
+describe("POST /api/v1/prospecting resume enfileira as empresas adicionadas (#4359, item 2)", () => {
+  const ORG = "99999999-9999-4999-8999-999999999999";
+  const NOVA = { id: "c-nova", data: {}, phone: "+5511900001001", selected: true, automatic_sends: 0 };
+
+  function retomada(novas: unknown[]) {
+    const chamadas: string[] = [];
+    const query = vi.fn(async (sql: string) => {
+      chamadas.push(sql);
+      if (sql.includes("from prospecting_campaigns") && sql.includes("status='paused'"))
+        return { rows: [{ id: ID, status: "paused", config: { instruction: "x" } }], rowCount: 1 };
+      if (sql.includes("from prospecting_candidates") && sql.includes("status='new'"))
+        return { rows: novas, rowCount: novas.length };
+      return { rows: [], rowCount: 1 };
+    });
+    vi.mocked(withProspectingLock).mockImplementation(
+      (async (_p: unknown, _o: unknown, fn: (d: unknown) => Promise<unknown>) =>
+        fn({ query })) as never,
+    );
+    return chamadas;
+  }
+
+  async function retomar() {
+    return POST(
+      new NextRequest("http://localhost/api/v1/prospecting", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "resume", id: ID }),
+      }),
+    );
+  }
+
+  beforeEach(() => {
+    vi.mocked(requireRole).mockResolvedValue({
+      ok: true,
+      user: { id: "u-1", idioma: "pt" },
+      org: { orgId: ORG },
+    } as never);
+    deps.validateConfig.mockResolvedValue({ agent_id: ID, channel_session_id: ID });
+    deps.assertCanalLivre.mockResolvedValue(undefined);
+    deps.enfileirar.mockResolvedValue(undefined);
+  });
+
+  it("as empresas `new` da campanha pausada vão para a fila antes de ela voltar a rodar", async () => {
+    const chamadas = retomada([NOVA]);
+    const res = await retomar();
+    expect(res.status).toBe(200);
+    expect(deps.enfileirar).toHaveBeenCalledTimes(1);
+    expect(deps.enfileirar.mock.calls[0]![2]).toBe(ORG);
+    expect(deps.enfileirar.mock.calls[0]![5]).toEqual([NOVA]);
+    expect(chamadas.some((sql) => sql.includes("set status='running'"))).toBe(true);
+  });
+
+  it("com aprovação da prévia ligada, empresa nova sem prévia dá 409 e nada vai para a fila", async () => {
+    deps.validateConfig.mockResolvedValue({
+      agent_id: ID,
+      channel_session_id: ID,
+      exigir_aprovacao_da_previa: true,
+    });
+    const chamadas = retomada([NOVA]);
+    const res = await retomar();
+    expect(res.status).toBe(409);
+    expect(deps.enfileirar).not.toHaveBeenCalled();
+    expect(chamadas.some((sql) => sql.includes("set status='running'"))).toBe(false);
+  });
+
+  it("número ocupado dá 409 ANTES de enfileirar: o `on_start` não deixa contato nem negócio para trás", async () => {
+    deps.assertCanalLivre.mockRejectedValue(
+      new ProspectingError("Outra campanha já está usando este número.", 409),
+    );
+    retomada([NOVA]);
+    const res = await retomar();
+    expect(res.status).toBe(409);
+    expect(deps.enfileirar).not.toHaveBeenCalled();
   });
 });

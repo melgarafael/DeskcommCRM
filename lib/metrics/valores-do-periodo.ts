@@ -206,7 +206,8 @@ export function separarValoresDoPeriodo(entrada: {
     },
     recorrente_mensal: {
       centavos: moedaMista ? null : (unico?.recorrente_mensal_centavos ?? 0),
-      negocios: unico?.negocios_com_recorrencia ?? 0,
+      // Contagem soma entre moedas (a do balde `unico` só veria a primeira).
+      negocios: negociosComRecorrencia,
     },
     negocios_com_recorrencia: negociosComRecorrencia,
     por_moeda: porMoeda,

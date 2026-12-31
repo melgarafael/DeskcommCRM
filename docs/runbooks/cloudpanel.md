@@ -218,7 +218,7 @@ server {
   #
   # Os dois proxies que o kit já suporta bloqueiam esta rota: o Caddy com
   # `respond @waha_global 403` (Caddyfile) e o Traefik com o router
-  # `deskcomm-waha-block` (docker-compose.traefik.yml). Aqui é o mesmo bloqueio.
+  # `<projeto>-waha-block` (docker-compose.traefik.yml). Aqui é o mesmo bloqueio.
   # Quem roda o WAHA em OUTRO servidor usa a rota por tenant,
   # /api/v1/webhooks/waha/<token>, que leva um token imprevisível na URL e
   # continua pública — ela NÃO é afetada por este bloco, que é de rota exata.

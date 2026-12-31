@@ -38,16 +38,32 @@ const resumo = () => ({
   vindos_de_planilha: 0,
   parados_no_assistido: parados.n,
 });
-vi.mock("@/lib/followup/gatilho-etapa", () => ({
-  EVENTO_DE_ETAPA: "lead.stage_changed",
-  aplicaGatilhoDeEtapa: async () => resumo(),
-  createSupabaseGatilhoEtapaDb: () => ({}),
-}));
-vi.mock("@/lib/followup/gatilho-lead", () => ({
-  EVENTO_DE_LEAD_CRIADO: "lead.created",
-  aplicaGatilhoDeLead: async () => resumo(),
-  createSupabaseGatilhoLeadDb: () => ({}),
-}));
+vi.mock("@/lib/followup/gatilho-etapa", async () => {
+  // As constantes vêm do módulo REAL: o handler lê `EVENTOS_DO_GATILHO_DE_ETAPA`
+  // no topo, e um mock que não a declare (ou que copie o literal) mente sobre o
+  // contrato assim que o export muda. Só o I/O é substituído.
+  const real = await vi.importActual<typeof import("@/lib/followup/gatilho-etapa")>(
+    "@/lib/followup/gatilho-etapa",
+  );
+  return {
+    EVENTO_DE_ETAPA: real.EVENTO_DE_ETAPA,
+    EVENTO_DE_NASCIMENTO: real.EVENTO_DE_NASCIMENTO,
+    EVENTOS_DO_GATILHO_DE_ETAPA: real.EVENTOS_DO_GATILHO_DE_ETAPA,
+    aplicaGatilhoDeEtapa: async () => resumo(),
+    createSupabaseGatilhoEtapaDb: () => ({}),
+  };
+});
+vi.mock("@/lib/followup/gatilho-lead", async () => {
+  // Mesmo motivo do mock acima: a constante é o valor REAL do módulo.
+  const real = await vi.importActual<typeof import("@/lib/followup/gatilho-lead")>(
+    "@/lib/followup/gatilho-lead",
+  );
+  return {
+    EVENTO_DE_LEAD_CRIADO: real.EVENTO_DE_LEAD_CRIADO,
+    aplicaGatilhoDeLead: async () => resumo(),
+    createSupabaseGatilhoLeadDb: () => ({}),
+  };
+});
 
 import { followupGatilhoEtapaHandler } from "@/lib/followup/gatilho-etapa.handler";
 import { followupGatilhoLeadHandler } from "@/lib/followup/gatilho-lead.handler";

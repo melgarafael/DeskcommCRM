@@ -47,7 +47,7 @@ describe("cobranca_planos — a forma do plano", () => {
       expect(e, restricao).toContain("23514");
       expect(e, restricao).toContain(restricao);
     }
-    for (const moeda of ["USD", "EUR"]) {
+    for (const moeda of ["USD", "EUR", "AOA"]) {
       expect(erroDe(`insert into public.cobranca_planos (nome, preco_cents, intervalo, moeda) values ('${moeda}', 900, 'mes', '${moeda}');`), moeda).toBe("");
     }
   });

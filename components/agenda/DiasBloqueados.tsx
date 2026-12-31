@@ -55,6 +55,7 @@ type Modo = "fechar" | "fechar-horas" | "abrir";
 
 type Excecao = {
   id: string;
+  user_id: string;
   exception_date: string;
   is_unavailable: boolean;
   start_minute: number;
@@ -107,7 +108,15 @@ function emMinutos(hhmm: string): number {
   return Number(h) * 60 + Number(m);
 }
 
-export function DiasBloqueados({ podeEditar }: { podeEditar: boolean }) {
+export function DiasBloqueados({
+  podeEditar,
+  usuarioAtualId,
+  pessoas,
+}: {
+  podeEditar: boolean;
+  usuarioAtualId: string;
+  pessoas: Array<{ id: string; nome: string }>;
+}) {
   const t = useT();
   const qc = useQueryClient();
   const [data, setData] = useState("");
@@ -132,10 +141,11 @@ export function DiasBloqueados({ podeEditar }: { podeEditar: boolean }) {
   });
 
   const lista = query.data ?? [];
+  const names = new Map(pessoas.map((person) => [person.id, person.nome]));
 
   const invalidar = () => {
-    // A agenda também muda: um dia fechado tira horários da consulta.
-    void qc.invalidateQueries({ queryKey: ["agenda"] });
+    // A saved exception also changes the available slots in the calendar.
+    return qc.invalidateQueries({ queryKey: ["agenda"] });
   };
 
   const criar = useMutation({
@@ -153,9 +163,11 @@ export function DiasBloqueados({ podeEditar }: { podeEditar: boolean }) {
       // ter duas faixas abertas (manhã num lugar, tarde noutro). Sem esta
       // conferência, repetir duas vezes o mesmo trimestre dobraria cada linha
       // em silêncio, e o dono só descobriria pela lista crescendo.
+      // GET lists the team's exceptions. POST without user_id writes to the
+      // signed-in person's calendar, even when a colleague has the same slot.
       const jaTem = new Set(
         lista
-          .filter((e) => e.is_unavailable === !abrindo)
+          .filter((e) => e.user_id === usuarioAtualId && e.is_unavailable === !abrindo)
           .map((e) => `${e.exception_date}|${e.start_minute}|${e.end_minute}`),
       );
       const novos = alvos.filter(
@@ -180,9 +192,11 @@ export function DiasBloqueados({ podeEditar }: { podeEditar: boolean }) {
       setMotivo("");
       setRepetirAte("");
       setResultado(r);
-      invalidar();
     },
     onError: showApiError,
+    // A failed batch may have saved earlier dates. Refresh that prefix before
+    // enabling retry so it skips those dates instead of stopping at a conflict.
+    onSettled: invalidar,
   });
 
   const remover = useMutation({
@@ -333,6 +347,7 @@ export function DiasBloqueados({ podeEditar }: { podeEditar: boolean }) {
           {lista.map((e) => (
             <li key={e.id} className="flex items-center justify-between gap-2 text-sm">
               <span>
+                <strong>{e.user_id === usuarioAtualId ? t("Você") : names.get(e.user_id) ?? t("Sem nome")}</strong>{" "}
                 {new Date(`${e.exception_date}T12:00:00`).toLocaleDateString()} · {faixa(e, t)}
                 {/* Com o fechamento parcial, "14:00–15:00" sozinho não diz se a
                     faixa foi aberta ou fechada; o dia inteiro fechado já se lê. */}

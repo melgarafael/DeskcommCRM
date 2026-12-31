@@ -133,3 +133,39 @@ describe("aviso de escalação: qual janela a cadeia avalia", () => {
     });
   });
 });
+
+// #636, recorte 3: o rastro do envio do turno só enxerga o aviso por este gancho.
+describe("aviso de escalação: o gancho `aoPassarPelaCadeia`", () => {
+  it("recebe a cadeia que saiu, uma vez, sem mudar o desfecho", async () => {
+    const vistas: unknown[] = [];
+    const desfecho = await avisarLeadDaEscalacao(
+      pool,
+      ids,
+      opts({ aoPassarPelaCadeia: (chain) => vistas.push(chain) }),
+    );
+    expect(vistas).toEqual([{ status: "sent", outcome: { kind: "sent" }, trace: [] }]);
+    expect(desfecho).toEqual({ avisado: true });
+  });
+
+  it("recebe também a cadeia que vetou — o veto do aviso é elo como os outros", async () => {
+    runBeforeSend.mockImplementation(
+      async () =>
+        ({ status: "vetoed", gate: "stop", code: "contato_bloqueado", message: "m", trace: [] }) as never,
+    );
+    const vistas: unknown[] = [];
+    const desfecho = await avisarLeadDaEscalacao(
+      pool,
+      ids,
+      opts({ aoPassarPelaCadeia: (chain) => vistas.push(chain) }),
+    );
+    expect(vistas).toHaveLength(1);
+    expect(vistas[0]).toMatchObject({ status: "vetoed", code: "contato_bloqueado" });
+    expect(desfecho.avisado).toBe(false);
+  });
+
+  it("`avisarLeadLendoOContato` repassa o gancho", async () => {
+    const vistas: unknown[] = [];
+    await avisarLeadLendoOContato(pool, ids, opts({ aoPassarPelaCadeia: (chain) => vistas.push(chain) }));
+    expect(vistas).toHaveLength(1);
+  });
+});

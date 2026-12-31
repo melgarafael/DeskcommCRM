@@ -106,6 +106,7 @@ const h = vi.hoisted(() => {
     upload: vi.fn(),
     remove: vi.fn(),
     assinar: vi.fn(),
+    info: vi.fn(),
     audit: vi.fn(),
     rpc: vi.fn(),
     org: "11111111-1111-4111-8111-111111111111",
@@ -126,7 +127,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: h.consulta,
     rpc: h.rpc,
-    storage: { from: () => ({ upload: h.upload, remove: h.remove, createSignedUrl: h.assinar }) },
+    storage: { from: () => ({ upload: h.upload, remove: h.remove, createSignedUrl: h.assinar, info: h.info }) },
   }),
 }));
 
@@ -208,6 +209,11 @@ beforeEach(() => {
   h.upload.mockReset().mockResolvedValue({ error: null });
   h.remove.mockReset().mockResolvedValue({ error: null });
   h.assinar.mockReset().mockResolvedValue({ data: { signedUrl: "https://storage.local/assinado" }, error: null });
+  // O objeto guardado tem o tipo gravado na linha do anexo.
+  h.info.mockReset().mockImplementation(async (caminho: string) => ({
+    data: { contentType: h.db.crm_lead_attachments?.find((l) => l.storage_path === caminho)?.mime_type },
+    error: null,
+  }));
   h.audit.mockReset().mockResolvedValue(undefined);
   h.rpc.mockReset().mockResolvedValue({ data: { already_anonymized: false, counts: {}, media_paths: [] }, error: null });
 });
@@ -237,7 +243,16 @@ describe("GET da mídia do anexo", () => {
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe("https://storage.local/assinado");
     expect(res.headers.get("cache-control")).toBe("private, no-store");
-    expect(h.assinar).toHaveBeenCalledWith(CAMINHO, 60);
+    expect(h.assinar).toHaveBeenCalledWith(CAMINHO, 60, undefined);
+  });
+
+  it("tipo fora da lista de exibição em linha: o link sai como download", async () => {
+    h.db.crm_lead_attachments = [{ ...anexo(ANEXO, ORG, LEAD, CAMINHO), mime_type: "image/svg+xml" }];
+    const res = await GET_MIDIA(new NextRequest("http://localhost/x"), {
+      params: Promise.resolve({ id: LEAD, attachmentId: ANEXO }),
+    });
+    expect(res.status).toBe(302);
+    expect(h.assinar).toHaveBeenCalledWith(CAMINHO, 60, { download: true });
   });
 });
 

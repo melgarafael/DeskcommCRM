@@ -69,6 +69,7 @@ function tipo(over: Partial<TipoDeAtendimento> = {}): TipoDeAtendimento {
     descricao: null,
     categoria: "procedimento",
     duracaoMin: 45,
+    intervaloMin: null,
     localKind: "in_person",
     localDetalhes: "Sala 2",
     precisaConfirmacao: false,
@@ -83,6 +84,8 @@ function tipo(over: Partial<TipoDeAtendimento> = {}): TipoDeAtendimento {
     levarDadosDoNegocio: false,
     lembreteAntecedenciaMin: 1440,
     lembreteDegrausExtras: [],
+    // #5291: quem atende o tipo — vazio = nenhum recorte (organização legada).
+    professionals: [],
     lembreteDegrausSemLink: [],
     lembreteMensagem: null,
     lembreteMensagens: {},

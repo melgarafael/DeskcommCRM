@@ -15,6 +15,10 @@ export interface AttendantAvailability {
   is_available: boolean;
   /** null = atendente ainda sem linha de availability (nunca configurado). */
   capacity: number | null;
+  /** true = sem limite de conversas abertas (A29): `capacity` não vale para esta pessoa. */
+  capacity_unlimited?: boolean;
+  /** true = recebe conversa online a qualquer hora (A29, parte 2): a jornada serve só à Agenda. */
+  online_any_time?: boolean;
   schedule: AvailabilitySchedule;
   updated_at: string | null;
   /** Conversas abertas atribuídas (G5-04): a mesma carga que o router usa. */
@@ -65,6 +69,8 @@ export function useAttendants(ligado = true) {
 export interface AvailabilityUpdate {
   is_available?: boolean;
   capacity?: number;
+  capacity_unlimited?: boolean;
+  online_any_time?: boolean;
   schedule?: AvailabilitySchedule;
 }
 

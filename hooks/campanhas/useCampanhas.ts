@@ -12,6 +12,7 @@ import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { apiClient } from "@/lib/api/client";
 import type { ContagemDaCampanha, TaxasDaCampanha } from "@/lib/campanhas/metricas";
 import type { FonteDaCampanha } from "@/lib/campanhas/modelo";
+import type { JanelaDoNumero } from "@/lib/campanhas/previsao-de-envio";
 import type { StatusDaCampanha } from "@/lib/campanhas/tipos";
 
 export interface CampanhaDaLista {
@@ -29,8 +30,8 @@ export interface CampanhaDaLista {
   cancelled_at: string | null;
   created_at: string;
   created_by: string | null;
-  /** Migration 0710: `template` = modelo aprovado pelo número oficial. */
-  message_mode?: "text" | "template";
+  /** Migration 0710: `template` = modelo aprovado pelo número oficial; 9334: `email`. */
+  message_mode?: "text" | "template" | "email";
   provider_template_name?: string | null;
 }
 
@@ -57,6 +58,8 @@ export interface CampanhaDetalhada extends CampanhaDaLista {
   provider_template_language?: string | null;
   provider_template_variables?: Record<string, FonteDaCampanha>;
   intervalo_segundos: number | null;
+  /** A27: com o mínimo, a espera de cada envio varia até este máximo. */
+  intervalo_max_segundos?: number | null;
   janela_inicio_hora: number | null;
   janela_fim_hora: number | null;
   teto_diario: number | null;
@@ -67,6 +70,12 @@ export interface CampanhaDetalhada extends CampanhaDaLista {
   provider_broadcast_id?: string | null;
   /** Migration 0765: texto sai em balões, um por parágrafo. */
   split_messages?: boolean;
+  /** #5310: mídia anexada em campanhas por QR (imagem, vídeo ou PDF). */
+  midia_storage_path?: string | null;
+  midia_media_mime?: string | null;
+  midia_media_size_bytes?: number | null;
+  /** #6888: URL assinada para prévia da mídia salva (null se ausente ou indisponível). */
+  midia_url?: string | null;
   /**
    * O modo de teste do número, ANTES de iniciar (#5386, saída 2): quantos
    * destinatários ainda na fila a trava vai recusar. `null` = nada a avisar
@@ -74,6 +83,11 @@ export interface CampanhaDetalhada extends CampanhaDaLista {
    * campanha está `ready`, que é onde "Iniciar envio" e "Enviar teste" existem.
    */
   modo_de_teste?: { vao_falhar: number } | null;
+  /**
+   * O horário de proteção de cada número da campanha, o principal primeiro
+   * (#6145). `null` = não foi possível ler, ou a campanha não está `ready`.
+   */
+  janelas_dos_numeros?: JanelaDoNumero[] | null;
 }
 
 export interface Destinatario {

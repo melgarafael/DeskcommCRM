@@ -1,0 +1,19 @@
+/* O mapa da busca da Prospecção (`_mapa-da-busca.tsx`). As cores vêm do tema. */
+.mapa-da-busca {
+  background: var(--muted);
+}
+
+.mapa-da-busca__centro {
+  display: block;
+  width: 22px;
+  height: 22px;
+  margin: 6px;
+  border-radius: 9999px;
+  background: var(--primary);
+  border: 3px solid var(--background);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.45);
+}
+
+.mapa-da-busca .leaflet-control-attribution {
+  font-size: 10px;
+}

@@ -9,12 +9,10 @@
  * e trocaria o quadro do dono por um texto que ele nunca viu.
  */
 import { redirect } from "next/navigation";
-import { generateText } from "ai";
 
+import { rascunhoDeQuadro } from "@/lib/assistente-gerencial/configurar-funil";
 import { audit } from "@/lib/audit";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { buildModel, chaveDePlataforma } from "@/lib/ai/runtime/agent";
-import { loadCredential } from "@/lib/ai/credentials";
 import { slugDeNome } from "@/lib/leads/stage-editing";
 import {
   etapasParaGravar,
@@ -22,151 +20,17 @@ import {
   validarProposta,
   type PropostaDeFunil,
 } from "@/lib/onboarding/proposta-de-funil";
-import { escolherPacotePorTexto, sugerirFunil, type Sugestao } from "@/lib/onboarding/sugerir-funil";
-import { requireOnboardingCtx, patchOnboardingState, loadOnboardingState, OnboardingError } from "./_shared";
-
-/** O funil que o gatilho semeou — o que a pessoa tem antes deste passo. */
-export interface QuadroAtual {
-  pipelineId: string;
-  nome: string;
-  colunas: string[];
-}
+import { carregarQuadroAtual } from "@/lib/onboarding/quadro-do-passo";
+import { requireOnboardingCtx, loadOnboardingState, patchOnboardingState, recusaEmTexto, OnboardingError } from "./_shared";
 
 /**
- * A versão publicada do funcionário criado no passo anterior.
- *
- * A sugestão sai DAQUI e não de uma configuração própria: é a chave que a pessoa
- * acabou de confirmar, e uma sugestão que funcionasse com outro modelo esconderia
- * justamente o defeito que ela precisa descobrir agora.
+ * ⚠️ O lado da LEITURA deste passo NÃO mora aqui. Todo export de módulo
+ * `"use server"` é endpoint, e `dadosDoPasso` recebe o `orgId` do chamador e usa
+ * service-role — função assim não mora aqui. Ela vive em
+ * `lib/onboarding/quadro-do-passo.ts`, chamada pelo SERVIDOR no render com a
+ * organização da sessão. Aqui fica só o que ESCREVE.
  */
-async function cerebroDoFuncionario(
-  admin: ReturnType<typeof createAdminClient>,
-  orgId: string,
-): Promise<{ provider: string; model: string; apiKey: string } | { erro: string }> {
-  const { data: agente } = await admin
-    .from("ai_agents")
-    .select("published_version_id")
-    .eq("organization_id", orgId)
-    .eq("is_default", true)
-    .maybeSingle();
-
-  const versionId = agente?.published_version_id as string | null | undefined;
-  if (!versionId) {
-    // Quem pulou o passo de treinar, ou ficou com o agente em rascunho por não
-    // ter número, chega aqui sem cérebro. Não é erro: é o quadro pronto.
-    return { erro: "seu funcionário ainda não está no ar" };
-  }
-
-  const { data: versao } = await admin
-    .from("ai_agent_versions")
-    .select("provider, model, credential_id")
-    .eq("id", versionId)
-    .eq("organization_id", orgId)
-    .maybeSingle();
-  if (!versao) return { erro: "não achei a configuração do seu funcionário" };
-
-  const provider = String(versao.provider ?? "");
-  const model = String(versao.model ?? "");
-  if (!provider || !model) return { erro: "seu funcionário está sem modelo definido" };
-
-  // Mesma ordem do turno de produção e do ensaio: a credencial cadastrada vence,
-  // e na falta dela vale a chave que veio na instalação.
-  const credentialId = versao.credential_id as string | null;
-  if (credentialId) {
-    try {
-      const cred = await loadCredential(credentialId, orgId);
-      return { provider, model, apiKey: cred.apiKey };
-    } catch {
-      return { erro: "não consegui usar a chave cadastrada" };
-    }
-  }
-
-  const daInstalacao = chaveDePlataforma(provider);
-  if (!daInstalacao) return { erro: `esta instalação não tem chave de ${provider}` };
-  return { provider, model, apiKey: daInstalacao };
-}
-
-async function carregarQuadroAtual(
-  admin: ReturnType<typeof createAdminClient>,
-  orgId: string,
-): Promise<QuadroAtual | null> {
-  const { data: funil } = await admin
-    .from("crm_pipelines")
-    .select("id, name")
-    .eq("organization_id", orgId)
-    .eq("is_default", true)
-    .eq("is_archived", false)
-    .maybeSingle();
-  if (!funil) return null;
-
-  const { data: etapas } = await admin
-    .from("crm_stages")
-    .select("name, position")
-    .eq("organization_id", orgId)
-    .eq("pipeline_id", funil.id)
-    .eq("is_archived", false)
-    .order("position");
-
-  return {
-    pipelineId: funil.id as string,
-    nome: String(funil.name ?? ""),
-    colunas: (etapas ?? []).map((e) => String(e.name ?? "")),
-  };
-}
-
-export interface DadosDoPasso {
-  atual: QuadroAtual | null;
-  sugestao: Sugestao;
-}
-
-/**
- * O que a tela precisa para se desenhar: o quadro que existe hoje e a proposta.
- *
- * Roda no SERVIDOR, no render da página — não num clique. A pessoa chega no
- * passo com a proposta pronta na tela; pedir que ela clique em "gerar sugestão"
- * primeiro seria cobrar um passo a mais para chegar ao mesmo lugar.
- */
-export async function dadosDoPasso(orgId: string, negocio: string): Promise<DadosDoPasso> {
-  const admin = createAdminClient();
-  const atual = await carregarQuadroAtual(admin, orgId);
-
-  let oQueFaz = "";
-  try {
-    const { state } = await loadOnboardingState(orgId);
-    oQueFaz = state.welcome?.o_que_faz ?? "";
-  } catch {
-    oQueFaz = "";
-  }
-
-  const ctx = { nome: negocio, oQueFaz };
-  const cerebro = await cerebroDoFuncionario(admin, orgId);
-
-  if ("erro" in cerebro) {
-    return {
-      atual,
-      sugestao: {
-        origem: "pacote",
-        pacote: escolherPacotePorTexto(`${negocio} ${oQueFaz}`),
-        porque: cerebro.erro,
-      },
-    };
-  }
-
-  const sugestao = await sugerirFunil(ctx, async ({ system, prompt }) => {
-    const r = await generateText({
-      model: buildModel(cerebro.provider, cerebro.apiKey, cerebro.model),
-      system,
-      prompt,
-      // Teto baixo de propósito: são sete linhas de JSON. Um modelo que resolva
-      // discursar bate no teto em vez de queimar o crédito de quem acabou de
-      // colar a chave.
-      maxOutputTokens: 900,
-    });
-    return r.text;
-  });
-
-  return { atual, sugestao };
-}
+export type { DadosDoPasso, QuadroAtual } from "@/lib/onboarding/quadro-do-passo";
 
 export type ResultadoDoQuadro =
   | { ok: true }
@@ -189,11 +53,20 @@ export type ResultadoDoQuadro =
  * diferente a cada clique.
  */
 export async function aplicarQuadro(formData: FormData): Promise<ResultadoDoQuadro> {
+  const quadroDaAba = formData.get("quadro_da_aba");
   let ctx;
   try {
     ctx = await requireOnboardingCtx();
+    const orgDaAba = formData.get("organizacao_da_aba");
+    const usuarioDaAba = formData.get("usuario_da_aba");
+    if (quadroDaAba !== null || orgDaAba !== null || usuarioDaAba !== null) {
+      if (orgDaAba !== ctx.orgId || usuarioDaAba !== ctx.userId || typeof quadroDaAba !== "string")
+        return { ok: false, erro: "A organização mudou. Reabra a tela." };
+      if ((await loadOnboardingState(ctx.orgId)).onboardedAt)
+        return { ok: false, erro: "O primeiro acesso já foi concluído. Abra o funil no CRM." };
+    }
   } catch (err) {
-    if (err instanceof OnboardingError) return { ok: false, erro: "Sua sessão expirou. Entre de novo." };
+    if (err instanceof OnboardingError) return { ok: false, erro: recusaEmTexto(err, "Sua sessão expirou. Entre de novo.") };
     throw err;
   }
 
@@ -209,12 +82,21 @@ export async function aplicarQuadro(formData: FormData): Promise<ResultadoDoQuad
   const proposta: PropostaDeFunil = normalizarProposta(
     (bruta ?? {}) as { nome?: unknown; etapas?: unknown },
   );
+  if (quadroDaAba !== null) {
+    const enviado = rascunhoDeQuadro.safeParse(bruta);
+    if (!enviado.success || proposta.etapas.length !== enviado.data.etapas.length)
+      return { ok: false, erro: "Dê a cada coluna um nome diferente." };
+  }
   const veredito = validarProposta(proposta);
   if (!veredito.ok) return { ok: false, erro: veredito.erros.join(" ") };
 
   const admin = createAdminClient();
   const atual = await carregarQuadroAtual(admin, ctx.orgId);
   if (!atual) return { ok: false, erro: "Não encontrei o quadro desta empresa." };
+
+  // O alvo vem da sessão. A cópia da aba serve apenas para recusar um quadro que mudou.
+  if (quadroDaAba !== null && quadroDaAba !== JSON.stringify(atual))
+    return { ok: false, erro: "O quadro mudou. Reabra o passo antes de confirmar." };
 
   // O slug do funil não pode colidir com o de outro funil da organização
   // (`uniq_crm_pipelines_org_slug`). O do próprio funil sai da lista: renomear

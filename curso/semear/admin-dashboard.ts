@@ -89,9 +89,18 @@ export async function semear(c: Contexto) {
   // ---------- gasto de IA perto do teto ----------
   semErro(
     await c.db.from("ai_budgets").upsert([
-      { organization_id: ORG.fisio, monthly_limit_cents: 10_000, current_month_consumed_cents: 9_200, enforcement_mode: "avisar" },
-      { organization_id: ORG.nutri, monthly_limit_cents: 20_000, current_month_consumed_cents: 17_400, enforcement_mode: "bloquear" },
+      { organization_id: ORG.fisio, monthly_limit_cents: 10_000, enforcement_mode: "avisar" },
+      { organization_id: ORG.nutri, monthly_limit_cents: 20_000, enforcement_mode: "bloquear" },
     ], { onConflict: "organization_id" }),
     "orçamentos de IA",
+  );
+  // Both the dashboard and tenant health read this month's calls.
+  const call = { purpose: "agent_turn", provider: "anthropic", model: "claude-sonnet-4-6" };
+  semErro(
+    await c.db.from("llm_calls").insert([
+      { ...call, organization_id: ORG.fisio, input_tokens: 1_850_000, output_tokens: 240_000, cost_cents: 9_200 },
+      { ...call, organization_id: ORG.nutri, input_tokens: 3_300_000, output_tokens: 500_000, cost_cents: 17_400 },
+    ]),
+    "gasto mensal de IA",
   );
 }

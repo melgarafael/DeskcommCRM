@@ -35,6 +35,9 @@ export const ACOES_QUE_FALAM_COM_O_CLIENTE: readonly string[] = [
   "send_ai_message",
   "start_message_flow",
   "call_webhook",
+  // #5932 — a resposta privada no Instagram também fala com o cliente (e não
+  // tem como saber, no motor, se a IA está no assistido).
+  "reply_private_comment",
 ];
 
 /** O código gravado no recibo da ação parada (`ActionResultDetail.error`). */
@@ -110,6 +113,7 @@ const NOME_DA_ACAO: Record<string, string> = {
   start_message_flow: "sequência",
   // O mesmo rótulo do editor de automações, já traduzido no dicionário.
   call_webhook: "Avisar outro sistema (webhook)",
+  reply_private_comment: "Responder no privado a quem comentou",
   ai_decide: "decisão da IA",
 };
 

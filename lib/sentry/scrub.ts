@@ -111,100 +111,223 @@ function padroesDoPerfil(): readonly PadraoDePiiDoPais[] {
  */
 const PERFIL_VEM_ANTES = new Set(["iban"]);
 
-/** Aplica os padrões do perfil, na fase escolhida, com marcador do próprio perfil. */
-function aplicarPadroesDoPerfil(texto: string, fase: "antes" | "depois"): string {
-  let saida = texto;
-  for (const padrao of padroesDoPerfil()) {
-    if ((fase === "antes") !== PERFIL_VEM_ANTES.has(padrao.tipo)) continue;
-    saida = saida.replace(new RegExp(padrao.fonte, "g"), padrao.marcador);
+/**
+ * `poupar` existe para UM chamador, a conferência de campo personalizado
+ * (`lib/mcp/conferencia-de-campos.ts`), que não é telemetria: ela pergunta ao
+ * Jev se o valor CRU que a IA quer gravar ("CEP é 01310-100?") foi dito nas
+ * mensagens que saem daqui. Com `[CEP]` no lugar dele, a conferência recusaria
+ * o CEP que o cliente acabou de digitar (#2418).
+ *
+ * Por isso a mensagem passa INTEIRA por todos os padrões, como a telemetria, e
+ * só DEPOIS volta ao original a ocorrência mascarada cujo trecho original é
+ * IGUAL, por inteiro, a um valor poupado — que já vai ao Jev pela pergunta de
+ * qualquer jeito. Um valor que é pedaço de outro dado (o `1985` de
+ * `maria.1985@gmail.com`, o `415` de `+1 (415) 555-2671`, o `5678` de um IBAN)
+ * nunca volta: a máscara cobriu o dado inteiro, e o trecho dela não é igual ao
+ * valor. Cortar a mensagem em volta do valor antes de mascarar, que era o
+ * desenho anterior, partia o dado em pedaços que nenhum padrão reconhecia mais.
+ */
+export interface OpcoesDoScrub {
+  poupar?: readonly string[];
+}
+
+export function scrubMessage(input: string, { poupar = [] }: OpcoesDoScrub = {}): string {
+  const valores = new Set(poupar.map((v) => v.trim()).filter((v) => v !== ""));
+  if (valores.size === 0) return mascarar(input, EM_TEXTO);
+  const rastreado = mascarar(rastrear(input), emRastreado());
+  let saida = "";
+  for (let i = 0; i < rastreado.texto.length; ) {
+    const marca = rastreado.marca[i];
+    let j = i + 1;
+    if (marca === 0) {
+      saida += rastreado.texto[i];
+    } else {
+      while (j < rastreado.texto.length && rastreado.marca[j] === marca) j += 1;
+      const original = input.slice(rastreado.de[i], rastreado.ate[i]);
+      saida += valores.has(original) ? original : rastreado.texto.slice(i, j);
+    }
+    i = j;
   }
   return saida;
 }
 
 /**
- * O telefone brasileiro. O segundo é o mesmo padrão como era antes do #2418
- * (separador depois do `55` só espaço), usado só com `perfisDePais: false`.
+ * As duas operações de que a cadeia de máscaras precisa. Ela é escrita UMA vez
+ * (`mascarar`) e roda sobre texto puro (telemetria) ou sobre texto rastreado
+ * (conferência), para os dois caminhos não divergirem.
+ */
+interface Escrita<T> {
+  trocar(texto: T, padrao: RegExp, marcador: string): T;
+  /** Aplica `f` só fora dos UUID, que passam intactos. */
+  foraDoUuid(texto: T, f: (trecho: T) => T): T;
+}
+
+const EM_TEXTO: Escrita<string> = {
+  trocar: (texto, padrao, marcador) => texto.replace(padrao, marcador),
+  foraDoUuid: (texto, f) =>
+    texto
+      .split(UUID)
+      .map((trecho, i) => (i % 2 === 1 ? trecho : f(trecho)))
+      .join(""),
+};
+
+/**
+ * Texto com, para cada caractere, o trecho da entrada de onde ele veio
+ * (`de`..`ate`) e a máscara a que pertence (`marca`; 0 = caractere original).
+ * Todos os caracteres de uma máscara carregam o trecho inteiro que ela cobriu.
+ */
+type Rastreado = { texto: string; de: number[]; ate: number[]; marca: number[] };
+
+function rastrear(texto: string): Rastreado {
+  // Por unidade de código, como `slice` e `index` contam — não por caractere.
+  const de = Array.from({ length: texto.length }, (_, i) => i);
+  return { texto, de, ate: de.map((i) => i + 1), marca: de.map(() => 0) };
+}
+
+function fatia(r: Rastreado, ini: number, fim: number): Rastreado {
+  return {
+    texto: r.texto.slice(ini, fim),
+    de: r.de.slice(ini, fim),
+    ate: r.ate.slice(ini, fim),
+    marca: r.marca.slice(ini, fim),
+  };
+}
+
+function juntar(partes: Rastreado[]): Rastreado {
+  return {
+    texto: partes.map((p) => p.texto).join(""),
+    de: partes.flatMap((p) => p.de),
+    ate: partes.flatMap((p) => p.ate),
+    marca: partes.flatMap((p) => p.marca),
+  };
+}
+
+function emRastreado(): Escrita<Rastreado> {
+  let ultimaMarca = 0;
+  return {
+    trocar(r, padrao, marcador) {
+      const partes: Rastreado[] = [];
+      let pos = 0;
+      for (const m of r.texto.matchAll(padrao)) {
+        const ini = m.index;
+        const fim = ini + m[0].length;
+        // Mesma expansão do `String.replace`; os marcadores usam só `$1`.
+        const troca = marcador.replace(/\$(\d)/g, (_, n: string) => m[Number(n)] ?? "");
+        // O que a troca devolve igual ao começo do trecho (o `$1` do telefone
+        // brasileiro) é caractere original, e segue rastreado como tal.
+        let k = 0;
+        while (k < troca.length && k < m[0].length && troca[k] === m[0][k]) k += 1;
+        partes.push(fatia(r, pos, ini + k));
+        const coberto = fatia(r, ini + k, fim);
+        // As posições crescem ao longo do texto: o primeiro `de` e o último `ate`
+        // são o trecho inteiro. `Math.min(...)` estouraria a pilha num trecho
+        // mascarado gigante.
+        const de = coberto.de[0] ?? 0;
+        const ate = coberto.ate.at(-1) ?? 0;
+        ultimaMarca += 1;
+        const resto = troca.slice(k);
+        partes.push({
+          texto: resto,
+          de: Array<number>(resto.length).fill(de),
+          ate: Array<number>(resto.length).fill(ate),
+          marca: Array<number>(resto.length).fill(ultimaMarca),
+        });
+        pos = fim;
+      }
+      partes.push(fatia(r, pos, r.texto.length));
+      return juntar(partes);
+    },
+    foraDoUuid(r, f) {
+      const partes: Rastreado[] = [];
+      let pos = 0;
+      for (const m of r.texto.matchAll(new RegExp(UUID.source, "gi"))) {
+        partes.push(f(fatia(r, pos, m.index)), fatia(r, m.index, m.index + m[0].length));
+        pos = m.index + m[0].length;
+      }
+      partes.push(f(fatia(r, pos, r.texto.length)));
+      return juntar(partes);
+    },
+  };
+}
+
+/** Aplica os padrões do perfil, na fase escolhida, com marcador do próprio perfil. */
+function aplicarPadroesDoPerfil<T>(texto: T, fase: "antes" | "depois", op: Escrita<T>): T {
+  let saida = texto;
+  for (const padrao of padroesDoPerfil()) {
+    if ((fase === "antes") !== PERFIL_VEM_ANTES.has(padrao.tipo)) continue;
+    saida = op.trocar(saida, new RegExp(padrao.fonte, "g"), padrao.marcador);
+  }
+  return saida;
+}
+
+/**
+ * O telefone brasileiro. O separador depois do `55` é `[\s.-]`, não só espaço
+ * (#2418).
  */
 const TELEFONE_BR =
   /(^|[^\w-])(?:\+?55[\s.-]?)?(?:\(?\d{2}\)?[-.\s]?)?(?:9[-.\s]?\d{4}|\d{4,5})[-.\s]?\d{4}(?![\w-])/g;
-const TELEFONE_BR_ANTES_DO_2418 =
-  /(^|[^\w-])(?:\+?55\s?)?(?:\(?\d{2}\)?[-.\s]?)?(?:9[-.\s]?\d{4}|\d{4,5})[-.\s]?\d{4}(?![\w-])/g;
 
-/**
- * `perfisDePais: false` devolve a saída de ANTES do #2418: sem os padrões dos
- * perfis e com o `+55` aceitando só espaço depois dele. Existe para UM chamador,
- * a conferência de campo personalizado (`lib/mcp/conferencia-de-campos.ts`), que
- * não é telemetria — ela pergunta ao Jev se o valor CRU que a IA quer gravar
- * ("CEP é 01310-100?") foi dito nas mensagens que saem daqui. Lá, máscara a mais
- * não protege nada (o valor vai ao Jev pela pergunta de qualquer jeito) e faz a
- * conferência recusar o CEP ou o telefone que o cliente acabou de digitar.
- * Telemetria (Sentry e os demais textos do Jev) usa o padrão, com todos os perfis.
- */
-export interface OpcoesDoScrub {
-  perfisDePais?: boolean;
+function mascarar<T>(input: T, op: Escrita<T>): T {
+  let t = input;
+  // Chave do Jev (`apikey_<hex>_<hex>`) solta no texto. PRIMEIRO, porque os
+  // padrões de CPF e telefone abaixo comeriam pedaços numéricos dela e
+  // deixariam o resto passar.
+  t = op.trocar(t, /apikey_[A-Za-z0-9_]{16,}/g, "[CHAVE]");
+  // Chaves dos provedores de cobrança (spec da cobrança do revendedor §6):
+  // Stripe secreta, restrita e publicável (sk_/rk_/pk_, de live e de test), o
+  // segredo do webhook (whsec_) e a chave do Asaas ($aact_, base64 que pode
+  // ter `+`, `/`, `=` e `:` no meio — cortar no primeiro deles vazaria o
+  // resto). Também ANTES de CPF e telefone, pelo mesmo motivo da chave acima.
+  t = op.trocar(t, /\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{8,}/g, "[CHAVE]");
+  t = op.trocar(t, /\bwhsec_[\w+/=]{8,}/g, "[CHAVE]");
+  t = op.trocar(t, /\$aact_[\w+/=:-]{8,}/g, "[CHAVE]");
+  // E-mail antes dos números, para o telefone não comer dígito de dentro do
+  // endereço e deixar o resto dele passar.
+  // A leitura começa no início da sequência (o lookbehind), para o custo crescer
+  // junto com o texto; endereços colados ("ana@x.com+bia@y.com") viram um
+  // marcador só. A mesma forma do e-mail em `lib/ai/anonymize`.
+  t = op.trocar(t, /(?<![\w.+-])[\w.+-]+@[\w-]+\.[\w.-]+(?:[\w.+-]+@[\w-]+\.[\w.-]+)*/g, "[EMAIL]");
+  return op.foraDoUuid(t, (trecho) => apagarCpfETelefone(trecho, op));
 }
 
-export function scrubMessage(input: string, { perfisDePais = true }: OpcoesDoScrub = {}): string {
-  return input
-    // Chave do Jev (`apikey_<hex>_<hex>`) solta no texto. PRIMEIRO, porque os
-    // padrões de CPF e telefone abaixo comeriam pedaços numéricos dela e
-    // deixariam o resto passar.
-    .replace(/apikey_[A-Za-z0-9_]{16,}/g, "[CHAVE]")
-    // Chaves dos provedores de cobrança (spec da cobrança do revendedor §6):
-    // Stripe secreta, restrita e publicável (sk_/rk_/pk_, de live e de test), o
-    // segredo do webhook (whsec_) e a chave do Asaas ($aact_, base64 que pode
-    // ter `+`, `/`, `=` e `:` no meio — cortar no primeiro deles vazaria o
-    // resto). Também ANTES de CPF e telefone, pelo mesmo motivo da chave acima.
-    .replace(/\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{8,}/g, "[CHAVE]")
-    .replace(/\bwhsec_[\w+/=]{8,}/g, "[CHAVE]")
-    .replace(/\$aact_[\w+/=:-]{8,}/g, "[CHAVE]")
-    // E-mail antes dos números, para o telefone não comer dígito de dentro do
-    // endereço e deixar o resto dele passar.
-    .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, "[EMAIL]")
-    .split(UUID)
-    .map((trecho, i) => (i % 2 === 1 ? trecho : apagarCpfETelefone(trecho, perfisDePais)))
-    .join("");
-}
-
-function apagarCpfETelefone(trecho: string, perfisDePais: boolean): string {
+function apagarCpfETelefone<T>(trecho: T, op: Escrita<T>): T {
   // O IBAN (e o que mais o `PERFIL_VEM_ANTES` declarar) primeiro: a cadeia de
   // telefone comeria os blocos de 4 dígitos dele por dentro.
-  const comIban = perfisDePais ? aplicarPadroesDoPerfil(trecho, "antes") : trecho;
-  const aposCadeia = comIban
-    // Números em formato internacional (+DDI), ANTES de tudo: sem esta
-    // passada o `+351912345678` caía no padrão de CPF e saía como
-    // `+[CPF]8` (issue #2345). Cobre `+351912345678` e `+351 912 345 678`;
-    // os +55 ficam com o padrão brasileiro logo abaixo — o `(?!55)` cumpre
-    // isso e mantém o número brasileiro saindo exatamente como antes. O último
-    // bloco é `\d{3,}`, não `\d{3,4}`, para não sobrar dígito no fim de número
-    // estrangeiro (`+49 30 12345678` saía `[PHONE]8`). Sem as duas peças,
-    // `+55 11 987654321` saía `[PHONE]21`.
-      .replace(/\+(?!55)\d{1,3}[\s.-]?\(?\d{2,3}\)?[\s.-]?\d{3}[\s.-]?\d{3,}/g, "[PHONE]")
-      // Telefone como se escreve no Brasil: +55 opcional, DDD opcional (com ou
-      // sem parênteses), 8 ou 9 dígitos (o 9 da frente pode vir solto), e hífen,
-      // ponto, espaço ou nada entre os blocos — `11-98765-4321` e `11.98765.4321`
-      // saíam inteiros enquanto a tela prometia apagar o telefone. Com 8 dígitos
-      // o padrão é curto, e a borda (`[^\w-]` antes, `(?![\w-])` depois) o tira de
-      // dentro de hash: sem ela, 1.390 de 5.000 SHA-1 saíam alterados. Os dois
-      // padrões de baixo seguem pegando o número colado em outro texto.
-      // O separador depois do `55` é `[\s.-]`, não `\s`: sem isso `+55-11-98765-4321`
-      // saía inteiro e `+55.11.98765.4321` saía `+55.[PHONE]` (#2418).
-      .replace(perfisDePais ? TELEFONE_BR : TELEFONE_BR_ANTES_DO_2418, "$1[PHONE]")
-      // CPF com qualquer separador entre os blocos (ponto, espaço, hífen ou nada):
-      // `123 456 789 09` e `123.456.789.09` também são CPF de quem digita rápido.
-      .replace(/\d{3}[.\s-]?\d{3}[.\s-]?\d{3}[.\s-]?\d{2}/g, "[CPF]")
-      // 9 dígitos em três blocos (`123 456 789`) — o NIF português e o telemóvel
-      // nacional. Vem DEPOIS do CPF para não partir um CPF separado
-      // (`123.456.789-09`) em `[PHONE]-09`.
-      .replace(/\b\d{3}[.\s-]\d{3}[.\s-]\d{3}\b/g, "[PHONE]")
-      .replace(/\+?\d{2}\s?\d{4,5}-?\d{4}/g, "[PHONE]");
+  let t = aplicarPadroesDoPerfil(trecho, "antes", op);
+  // Números em formato internacional (+DDI), ANTES de tudo: sem esta
+  // passada o `+351912345678` caía no padrão de CPF e saía como
+  // `+[CPF]8` (issue #2345). Cobre `+351912345678` e `+351 912 345 678`;
+  // os +55 ficam com o padrão brasileiro logo abaixo — o `(?!55)` cumpre
+  // isso e mantém o número brasileiro saindo exatamente como antes. O último
+  // bloco é `\d{3,}`, não `\d{3,4}`, para não sobrar dígito no fim de número
+  // estrangeiro (`+49 30 12345678` saía `[PHONE]8`). Sem as duas peças,
+  // `+55 11 987654321` saía `[PHONE]21`.
+  t = op.trocar(t, /\+(?!55)\d{1,3}[\s.-]?\(?\d{2,3}\)?[\s.-]?\d{3}[\s.-]?\d{3,}/g, "[PHONE]");
+  // Telefone como se escreve no Brasil: +55 opcional, DDD opcional (com ou
+  // sem parênteses), 8 ou 9 dígitos (o 9 da frente pode vir solto), e hífen,
+  // ponto, espaço ou nada entre os blocos — `11-98765-4321` e `11.98765.4321`
+  // saíam inteiros enquanto a tela prometia apagar o telefone. Com 8 dígitos
+  // o padrão é curto, e a borda (`[^\w-]` antes, `(?![\w-])` depois) o tira de
+  // dentro de hash: sem ela, 1.390 de 5.000 SHA-1 saíam alterados. Os dois
+  // padrões de baixo seguem pegando o número colado em outro texto.
+  // O separador depois do `55` é `[\s.-]`, não `\s`: sem isso `+55-11-98765-4321`
+  // saía inteiro e `+55.11.98765.4321` saía `+55.[PHONE]` (#2418).
+  t = op.trocar(t, TELEFONE_BR, "$1[PHONE]");
+  // CPF com qualquer separador entre os blocos (ponto, espaço, hífen ou nada):
+  // `123 456 789 09` e `123.456.789.09` também são CPF de quem digita rápido.
+  t = op.trocar(t, /\d{3}[.\s-]?\d{3}[.\s-]?\d{3}[.\s-]?\d{2}/g, "[CPF]");
+  // 9 dígitos em três blocos (`123 456 789`) — o NIF português e o telemóvel
+  // nacional. Vem DEPOIS do CPF para não partir um CPF separado
+  // (`123.456.789-09`) em `[PHONE]-09`.
+  t = op.trocar(t, /\b\d{3}[.\s-]\d{3}[.\s-]\d{3}\b/g, "[PHONE]");
+  t = op.trocar(t, /\+?\d{2}\s?\d{4,5}-?\d{4}/g, "[PHONE]");
 
   // Depois da cadeia, os padrões do perfil completam o que ela não cobre: NIF
   // com prefixo `PT`, código postal PT, IBAN de quem digitou sem espaço. Vir
   // DEPOIS é o que preserva o resultado de antes — o NIF sem prefixo e o
   // `+351 912 345 678` já saíram `[PHONE]` acima, e o perfil não acha mais
   // dígito nenhum para trocar.
-  return perfisDePais ? aplicarPadroesDoPerfil(aposCadeia, "depois") : aposCadeia;
+  return aplicarPadroesDoPerfil(t, "depois", op);
 }
 
 /**
@@ -260,8 +383,10 @@ export function scrubUrl(input: string): string {
   // O `^` da alternância não é adorno: o Sentry preenche `request.query_string`
   // com a query CRUA, sem o `?` na frente (`sig=abc`, não `?sig=abc`). Sem ele a
   // assinatura sobrevivia nesse campo — medido, não suposto.
+  // O nome do parâmetro pode conter `?`, então só o primeiro `?` da sequência
+  // abre um: é o que o lookbehind diz, e o custo cresce junto com a URL.
   const withoutQueryValues = withoutToken.replace(
-    /(^|[?&])([^=&#\s]+)=[^&#\s]*/g,
+    /(^|&|(?<!\?[^?=&#\s]*)\?)([^=&#\s]+)=[^&#\s]*/g,
     "$1$2=[REDACTED]",
   );
   return scrubMessage(withoutQueryValues);

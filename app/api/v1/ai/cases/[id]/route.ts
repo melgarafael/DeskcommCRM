@@ -12,10 +12,11 @@
  */
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
+import { z } from "zod";
 
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { ok, fail } from "@/lib/api/wrappers";
-import { conversasVisiveisDosCasos, lerChamado, type ConversasVisiveis } from "@/lib/escalacao/chamados";
+import { conversasVisiveisDosCasos, lerChamado } from "@/lib/escalacao/chamados";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -43,6 +44,9 @@ export async function GET(req: NextRequest, { params }: RouteParams): Promise<Re
   const t = (texto: string) => traduzir(texto, authz.idioma ?? IDIOMA_PADRAO);
   const org = { orgId: authz.organizationId };
   const { id } = await params;
+  if (!z.string().uuid().safeParse(id).success) {
+    return fail("not_found", t("Caso não encontrado."), 404, { requestId });
+  }
 
   let chamado;
   try {
@@ -50,12 +54,9 @@ export async function GET(req: NextRequest, { params }: RouteParams): Promise<Re
     // organização inteira. Quem devolve o 404 é `lerChamado`, com o conjunto
     // vazio: assim o gate tem um dono só, o mesmo `in (conversation_id)` que a
     // lista usa, em vez de uma segunda decisão escrita aqui.
-    // Token: admin é org-wide por desenho; a existência do caso na organização
-    // continua sendo conferida por `lerChamado` (filtra organization_id e id).
-    const visiveisPara: ConversasVisiveis =
-      authz.via === "token"
-        ? "todas"
-        : await conversasVisiveisDosCasos(authz.supabase, org.orgId, { caseId: id });
+    // Token: admin é org-wide por desenho, menos o contato pessoal de alguém; a
+    // existência do caso na organização é conferida por `lerChamado`.
+    const visiveisPara = await conversasVisiveisDosCasos(authz.supabase, org.orgId, authz.actor, { caseId: id });
     chamado = await lerChamado(createAdminClient(), org.orgId, id, {
       visiveisPara,
       contatoSeparado: authz.via === "token",

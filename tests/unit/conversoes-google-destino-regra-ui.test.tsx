@@ -3,14 +3,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RegrasDeConversaoGoogle } from "@/app/app/settings/conversoes/_regrasGoogle";
 import { HistoricoDeEnvios } from "@/app/app/settings/conversoes/_historico";
 import type { RegraDeConversaoGoogle } from "@/lib/conversoes/regras-google";
+import { regraDeConversaoGoogle } from "@/tests/helpers/regra-de-conversao";
 import { lerFiltros, type LinhaDoHistorico } from "@/lib/conversoes/historico";
 
-const mock = vi.hoisted(() => ({ salvar: vi.fn(), criar: vi.fn() }));
+const mock = vi.hoisted(() => ({ salvar: vi.fn(), criar: vi.fn(), listar: vi.fn() }));
 vi.mock("@/app/actions/settings/salvarRegrasDeConversaoGoogle", () => ({
   salvarRegrasDeConversaoGoogle: mock.salvar,
 }));
 vi.mock("@/app/actions/settings/acoesDeConversaoGoogle", () => ({
   criarAcaoDeConversaoGoogle: mock.criar,
+  listarAcoesDeConversaoGoogle: mock.listar,
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), message: vi.fn() } }));
@@ -21,20 +23,15 @@ const ETAPA = { id: "et1", nome: "Qualificado", funil: "Vendas", primeira: false
 const PADRAO = "1111111111";
 const CONTA = "2222222222";
 const MCC = "9999999999";
-const regra = (id: string, customerId: string | null, enabled = true): RegraDeConversaoGoogle => ({
-  id,
-  stageId: ETAPA.id,
-  eventName: `Etapa:${ETAPA.id}`,
-  label: `Lead ${id}`,
-  googleActionId: id === "global" ? "11" : "22",
-  googleCustomerId: customerId,
-  googleLoginCustomerId: null,
-  category: "QUALIFIED_LEAD",
-  includedInConversions: true,
-  channel: "todos",
-  enabled,
-  configuredAt: "2026-11-25T12:00:00Z",
-});
+const regra = (id: string, customerId: string | null, enabled = true): RegraDeConversaoGoogle =>
+  regraDeConversaoGoogle({
+    id,
+    stageId: ETAPA.id,
+    label: `Lead ${id}`,
+    googleActionId: id === "global" ? "11" : "22",
+    googleCustomerId: customerId,
+    enabled,
+  });
 function abrir(regras: RegraDeConversaoGoogle[] = []) {
   render(
     <RegrasDeConversaoGoogle
@@ -60,6 +57,47 @@ beforeEach(() => {
 });
 
 describe("destino por regra do Google na tela", () => {
+  it("confere a ação da conta escolhida e pode conferir de novo após a correção (#7253)", async () => {
+    abrir([regra("barra", CONTA)]);
+    mock.listar.mockResolvedValueOnce({
+      ok: true,
+      dados: [
+        { id: "11", contagem: "MANY_PER_CLICK" },
+        { id: "22", contagem: "ONE_PER_CLICK" },
+      ],
+    });
+    const botao = screen.getByRole("button", { name: "Verificar contagem" });
+    fireEvent.click(botao);
+    expect(await screen.findByText(/gbraid ou wbraid/)).toHaveTextContent("Todas");
+    expect(mock.listar).toHaveBeenCalledWith({
+      google_customer_id: CONTA,
+      google_login_customer_id: null,
+    });
+    mock.listar.mockResolvedValueOnce({
+      ok: true,
+      dados: [{ id: "22", contagem: "MANY_PER_CLICK" }],
+    });
+    fireEvent.click(botao);
+    await screen.findByText(/Contagem no Google Ads.*Todas/);
+    expect(screen.queryByText(/gbraid ou wbraid/)).toBeNull();
+    expect(mock.salvar).not.toHaveBeenCalled();
+    expect(mock.criar).not.toHaveBeenCalled();
+  });
+
+  it("descarta a resposta antiga se o ID mudar durante a consulta", async () => {
+    abrir([regra("global", null)]);
+    let concluir!: (valor: unknown) => void;
+    mock.listar.mockImplementationOnce(() => new Promise((resolve) => (concluir = resolve)));
+    fireEvent.click(screen.getByRole("button", { name: "Verificar contagem" }));
+    const campo = linha().getByLabelText("Ação de conversão (ID)");
+    fireEvent.change(campo, { target: { value: "33" } });
+    await act(async () => concluir({ ok: true, dados: [{ id: "11", contagem: "ONE_PER_CLICK" }] }));
+    expect(screen.queryByText(/gbraid ou wbraid/)).toBeNull();
+    mock.listar.mockResolvedValueOnce({ ok: true, dados: [{ id: "33" }] });
+    fireEvent.click(screen.getByRole("button", { name: "Verificar contagem" }));
+    await screen.findByText(/Confira a contagem no Google Ads/);
+  });
+
   it("preserva duas contas na mesma etapa, incluindo a regra padrão", async () => {
     abrir([regra("global", null), regra("barra", CONTA)]);
     expect(screen.getByTestId("destino-et1")).toHaveTextContent(
@@ -214,8 +252,8 @@ describe("destino por regra do Google na tela", () => {
   });
 });
 
-it("o histórico mostra a conta do recibo e traço quando o legado não tem snapshot", () => {
-  const historico: LinhaDoHistorico = {
+function reciboGoogle(): LinhaDoHistorico {
+  return {
     id: "h1",
     leadId: "lead",
     tituloDoLead: "Consulta",
@@ -233,6 +271,32 @@ it("o histórico mostra a conta do recibo e traço quando o legado não tem snap
     ocorridoEm: null,
     tentadoEm: "2026-11-25T12:00:00Z",
   };
+}
+
+it.each([
+  [
+    "Google concluiu o processamento com rejeição: PROCESSING_ERROR_REASON_ONE_PER_CLICK_CONVERSION_ACTION_NOT_PERMITTED_WITH_BRAID. Consulte os diagnósticos da conta.",
+    true,
+  ],
+  ["Google rejeitou a conversão: ONE_PER_CLICK_CONVERSION_ACTION_NOT_PERMITTED_WITH_BRAID.", true],
+  ["Google rejeitou a conversão: UNPARSEABLE_GBRAID.", false],
+  ["Google rejeitou a conversão: INVALID_GCLID.", false],
+] as const)("orienta só a recusa pela contagem no recibo %s", (detalhe, orientar) => {
+  render(
+    <HistoricoDeEnvios
+      linhas={[{ ...reciboGoogle(), status: "error", motivo: "recusado_pela_plataforma", detalhe }]}
+      total={1}
+      filtros={lerFiltros({})}
+      regras={[]}
+      idioma="pt-BR"
+    />,
+  );
+  expect(screen.getByText(detalhe)).toBeInTheDocument();
+  expect(Boolean(screen.queryByText(/Todas.*Verificar ou tentar novamente/))).toBe(orientar);
+});
+
+it("o histórico mostra a conta do recibo e traço quando o legado não tem snapshot", () => {
+  const historico = reciboGoogle();
   render(
     <HistoricoDeEnvios
       linhas={[historico, { ...historico, id: "h2", googleCustomerId: null }]}

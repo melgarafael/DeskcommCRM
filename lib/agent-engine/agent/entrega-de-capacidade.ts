@@ -50,7 +50,10 @@ import { PREFIXO_TOOL_ID_MCP_EXTERNO, lerToolIdRemoto } from '@/lib/mcp/servidor
  * mesma ação de decidir que o Operador passou a cobri-la.
  */
 export const EQUIVALENTE_NO_OPERADOR: Readonly<Record<string, readonly string[]>> = {
-  update_lead_state: ['crm_move_lead_stage', 'crm_update_lead'],
+  // A capacidade de avanço é executada pela nativa também no Operador.
+  // crm_update_lead cuida de descrição/valor/campos do card; sozinho não
+  // atualiza qualification/next_action e não pode tirar a nativa do Conversador.
+  update_lead_state: ['crm_move_lead_stage'],
   schedule_followup: ['crm_schedule_followup'],
 };
 
@@ -148,7 +151,7 @@ export function capacidadesEntreguesAoOperador(input: {
  * mesma decisão (levantar o que perguntar), e o Operador não tem a conversa
  * para perguntar nada.
  */
-export const FORA_DO_OPERADOR: readonly string[] = ['crm_draft_proposal', 'crm_preparar_proposta'];
+export const FORA_DO_OPERADOR: readonly string[] = ['crm_draft_proposal', 'crm_preparar_proposta', 'crm_solicitar_pagamento'];
 
 /**
  * Retorno agendado: o catálogo os marca `atencao` ("agendar não fala com ninguém

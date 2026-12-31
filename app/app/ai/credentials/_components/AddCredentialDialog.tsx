@@ -33,11 +33,13 @@ import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { credentialsListQueryKey, type CredentialRow, type ServiceProvider } from "@/hooks/ai/useCredentials";
 import {
   IDS_COM_CHAVE,
+  PROVEDORES,
   PROVEDORES_COM_CHAVE,
   PROVEDOR_POR_ASSINATURA,
   type ProvedorComChave,
 } from "@/lib/ai/pontos/provedores";
 import { IDS_DE_SERVICO, PROVEDORES_DE_SERVICO } from "@/lib/ai/pontos/provedores-de-servico";
+import { assinaturaDoConsumidor } from "@/lib/ai/pontos/assinatura-do-consumidor";
 import { descreverErroDeValidacao } from "@/lib/ai/credenciais/erro-de-validacao";
 import { useT } from "@/hooks/i18n/useT";
 
@@ -83,9 +85,16 @@ interface Props {
   providerInicial?: ProvedorComChave;
   /** Chamado depois de gravar, para quem abriu o diálogo fora de Credenciais reler o que mostra. */
   aoSalvar?: () => void;
+  abaDoFunil?: { organizacao_da_aba: string; usuario_da_aba: string };
 }
 
-export function AddCredentialDialog({ open, onOpenChange, providerInicial = "anthropic", aoSalvar }: Props) {
+export function AddCredentialDialog({
+  open,
+  onOpenChange,
+  providerInicial = "anthropic",
+  aoSalvar,
+  abaDoFunil,
+}: Props) {
   const t = useT();
   const router = useRouter();
   const qc = useQueryClient();
@@ -100,12 +109,28 @@ export function AddCredentialDialog({ open, onOpenChange, providerInicial = "ant
   );
   const [submitting, setSubmitting] = useState(false);
   const [errors, setErrors] = useState<Partial<Record<keyof FormValues, string>>>({});
+  const opcoes = abaDoFunil
+    ? PROVEDORES.filter((p) => p.id !== "custom" && p.id !== PROVEDOR_POR_ASSINATURA)
+    : PROVEDORES_COM_CHAVE;
   const provedor =
     PROVEDORES_COM_CHAVE.find((p) => p.id === provider) ??
     PROVEDORES_DE_SERVICO.find((p) => p.id === provider) ??
     PROVEDORES_COM_CHAVE[0];
   /** A conta do ChatGPT se conecta pelo login, não por chave colada (#2952). */
   const ehAssinatura = provider === PROVEDOR_POR_ASSINATURA;
+  /**
+   * O QUE A ASSINATURA DAQUELE FABRICANTE NÃO FAZ.
+   *
+   * O diálogo é onde a confusão custa dinheiro: quem assina o Google AI Pro ou o
+   * Claude Pro chega aqui para "conectar a conta". Os dois casos em que o login
+   * NÃO vale ganham a frase do motivo embaixo do campo da chave — e o caso do
+   * ChatGPT não entra aqui, porque a frase dele já é a de baixo (`ehAssinatura`)
+   * ou o login mora noutra tela. Provedor sem plano de consumidor não mostra
+   * nada: aviso em tudo vira ruído.
+   */
+  const assinatura = assinaturaDoConsumidor(provider);
+  const avisoDeAssinatura =
+    assinatura !== null && assinatura.situacao !== "conecta_pelo_login" ? assinatura : null;
 
   const reset = () => {
     setProvider(providerInicial);
@@ -191,6 +216,7 @@ export function AddCredentialDialog({ open, onOpenChange, providerInicial = "ant
       const { base_url, ...semEndereco } = parsed.data;
       const res = await apiClient.post<CreateResponse>("/api/v1/ai/credentials", {
         ...semEndereco,
+        ...abaDoFunil,
         label: parsed.data.label || provedor.rotulo,
         // Só quando é do provedor personalizado: os nativos continuam mandando
         // exatamente o corpo de antes.
@@ -201,6 +227,7 @@ export function AddCredentialDialog({ open, onOpenChange, providerInicial = "ant
       reset();
       onOpenChange(false);
       aoSalvar?.();
+      if (abaDoFunil) return; // O funil relê a validação sem recarregar o quadro.
 
       // Poll uma vez após ~3s para refletir validated_at no card.
       setTimeout(async () => {
@@ -260,21 +287,25 @@ export function AddCredentialDialog({ open, onOpenChange, providerInicial = "ant
               </SelectTrigger>
               <SelectContent>
                 <SelectGroup>
-                  {PROVEDORES_COM_CHAVE.map((p) => (
+                  {opcoes.map((p) => (
                     <SelectItem key={p.id} value={p.id}>
                       {p.rotulo}
                     </SelectItem>
                   ))}
                 </SelectGroup>
-                <SelectSeparator />
-                <SelectGroup>
-                  <SelectLabel>{t("Serviços de voz")}</SelectLabel>
-                  {PROVEDORES_DE_SERVICO.map((p) => (
-                    <SelectItem key={p.id} value={p.id}>
-                      {p.rotulo}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
+                {!abaDoFunil && (
+                  <>
+                    <SelectSeparator />
+                    <SelectGroup>
+                      <SelectLabel>{t("Serviços de voz")}</SelectLabel>
+                      {PROVEDORES_DE_SERVICO.map((p) => (
+                        <SelectItem key={p.id} value={p.id}>
+                          {p.rotulo}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </>
+                )}
               </SelectContent>
             </Select>
             <p className="text-xs text-muted-foreground">{t(provedor.quandoUsar)}</p>
@@ -358,6 +389,11 @@ export function AddCredentialDialog({ open, onOpenChange, providerInicial = "ant
             />
             {ehAssinatura && (
               <p className="text-xs text-muted-foreground">{t(MENSAGEM_DA_ASSINATURA)}</p>
+            )}
+            {!ehAssinatura && avisoDeAssinatura && (
+              <p className="text-xs text-muted-foreground" data-testid="aviso-assinatura">
+                {t(avisoDeAssinatura.texto)}
+              </p>
             )}
             {errors.api_key && (
               <p className="text-xs text-destructive">{errors.api_key}</p>

@@ -8,7 +8,7 @@ import { Separator } from "@/components/ui/separator";
 import { useUser } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
 import { useTasks } from "@/hooks/tasks/useTasks";
-import { resumoDasTarefas, type NovaTarefa, type Tarefa } from "@/lib/tarefas/tipos";
+import { resumoDasTarefas, type Tarefa } from "@/lib/tarefas/tipos";
 import { Plus } from "@/lib/ui/icons";
 
 interface Props {
@@ -90,11 +90,6 @@ function SecaoDeTarefasDaDemanda({ demandaId, contactId, leadId, podeEditar }: P
     setFormAberto(true);
   }
 
-  async function salvar(entrada: NovaTarefa) {
-    if (emEdicao) await editarTarefa(emEdicao.id, entrada);
-    else await criarTarefa(entrada);
-  }
-
   return (
     <section data-testid="inbox-tarefas-da-demanda">
       <div className="mb-2 flex items-center justify-between gap-2">
@@ -154,7 +149,8 @@ function SecaoDeTarefasDaDemanda({ demandaId, contactId, leadId, podeEditar }: P
         aberto={formAberto}
         aoMudarAbertura={setFormAberto}
         tarefa={emEdicao}
-        aoSalvar={salvar}
+        aoSalvar={criarTarefa}
+        aoEditar={editarTarefa}
         demandaId={demandaId}
         leadId={leadId ?? null}
         contactId={contactId}

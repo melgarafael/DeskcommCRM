@@ -94,6 +94,7 @@ export function InterfaceRefresh({
     onChange: () => {
       void check();
     },
+    queryKeys: [],
   });
   useEffect(() => {
     const refresh = () => {

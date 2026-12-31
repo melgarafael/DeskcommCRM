@@ -23,11 +23,11 @@ import {
 } from "@/lib/agent-engine/agent/materiais-da-empresa";
 import { copiarMaterialNoStorage } from "@/lib/materiais/copiar-no-storage";
 import { MODOS_DE_ENVIO, MODO_DE_ENVIO_INSTITUCIONAL } from "@/lib/messaging/modo-de-envio";
-import { sendMessageSchema } from "@/lib/schemas/messaging";
+import { mediaMimeSchema, sendMessageSchema } from "@/lib/schemas/messaging";
 import { depsDoRitmo, registrarEnvioPorToken, segurarEnvioPorToken } from "@/lib/messaging/ritmo-do-envio-por-token";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { McpAuthError } from "../auth";
-import { enviarComChave } from "../idempotencia-da-ferramenta";
+import { avisoDeEnvioIncerto, enviarComChave } from "../idempotencia-da-ferramenta";
 import type { McpToolDefinition } from "../types";
 
 const ENDPOINT_TAG = "mcp:crm_send_whatsapp_message";
@@ -41,7 +41,7 @@ const inputShape = {
   // arquivo (organização E esta conversa) é conferida pelo `sendMessageHandler`, a mesma régua do Inbox.
   media_storage_path: z.string().optional().describe("storage_path de POST /api/v1/conversations/{id}/media; dispensa media_url"),
   media_filename: z.string().optional(),
-  media_mime: z.string().optional(),
+  media_mime: mediaMimeSchema.optional(),
   type: z
     .enum(["text", "image", "audio", "document", "sticker", "video", "location", "contact"])
     .optional()
@@ -111,7 +111,7 @@ export const crmSendWhatsappMessage: McpToolDefinition<typeof inputShape> = {
       ctx,
       endpoint: ENDPOINT_TAG,
       argumentos: input,
-      executar: async () => {
+      executar: async (identidade) => {
         // Freio anti-ban do número: o MCP é sempre token, e o teto de chamadas
         // (`lib/mcp/rate-limit.ts`) não sabe de warm-up nem de teto diário do
         // número. Dentro do efeito: replay, conflito e "em curso" não o gastam.
@@ -128,6 +128,7 @@ export const crmSendWhatsappMessage: McpToolDefinition<typeof inputShape> = {
             organization_id: ctx.organizationId,
             actor: ctx.actor,
             requestId: ctx.requestId,
+            ...identidade,
             ...(ehInstitucional ? { dispatchMode: MODO_DE_ENVIO_INSTITUCIONAL } : {}),
           },
           parsed,
@@ -139,6 +140,7 @@ export const crmSendWhatsappMessage: McpToolDefinition<typeof inputShape> = {
           status: message.status,
           external_id: message.external_id,
           sent_at: message.sent_at,
+          ...avisoDeEnvioIncerto(message),
         };
       },
     });
@@ -197,7 +199,7 @@ export const crmSendMaterial: McpToolDefinition<typeof materialInputShape> = {
       ctx,
       endpoint: ENDPOINT_TAG_MATERIAL,
       argumentos: input,
-      executar: async () => {
+      executar: async (identidade) => {
         // `agentId: null` — esta chamada é da ORGANIZAÇÃO (token), não de um
         // agente em turno: a lista `crm_materiais_do_agente` não se aplica a ela.
         const preparado = await prepararMaterialDaEmpresa(
@@ -236,6 +238,7 @@ export const crmSendMaterial: McpToolDefinition<typeof materialInputShape> = {
             organization_id: ctx.organizationId,
             actor: ctx.actor,
             requestId: ctx.requestId,
+            ...identidade,
           },
           {
             conversation_id: input.conversation_id,
@@ -255,6 +258,7 @@ export const crmSendMaterial: McpToolDefinition<typeof materialInputShape> = {
           status: message.status,
           external_id: message.external_id,
           sent_at: message.sent_at,
+          ...avisoDeEnvioIncerto(message),
           material_id: preparado.material.id,
           material_nome: preparado.material.nome,
         };

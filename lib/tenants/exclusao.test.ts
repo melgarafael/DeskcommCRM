@@ -82,6 +82,8 @@ interface Cenario {
   /** Linhas de `api_audit_log` da org (a lápide e o registro final), para a retomada. */
   auditoria?: Array<{ action: string; metadata: Record<string, unknown> }>;
   semVinculo?: string[];
+  /** Fotos de perfil em `profile-avatars`, por pasta `perfil/<user>`. */
+  fotosDoPerfil?: Record<string, string[]>;
 }
 
 function adminFalso(c: Cenario) {
@@ -166,8 +168,13 @@ function adminFalso(c: Cenario) {
     }),
     storage: {
       from: (bucket: string) => ({
+        list: vi.fn(async (pasta: string) => {
+          passos.push(`list:${bucket}:${pasta}`);
+          return { data: (c.fotosDoPerfil?.[pasta] ?? []).map((name) => ({ name })), error: null };
+        }),
         remove: vi.fn(async (nomes: string[]) => {
           passos.push(`storage:${bucket}:${nomes.length}`);
+          if (bucket === "profile-avatars") passos.push(...nomes.map((n) => `foto.remove:${n}`));
           return { error: null };
         }),
       }),
@@ -291,6 +298,37 @@ describe("a ordem", () => {
     const r = await excluirOrganizacao(admin as never, entrada);
     expect(r.usuarios.removidos).toEqual(["u1"]);
     expect(r.usuarios.mantidos.map((m) => m.id)).toEqual(["u2"]);
+  });
+});
+
+describe("a foto do perfil (#6002) sai com o login", () => {
+  it("login apagado leva `profile-avatars/perfil/<id>/`; login MANTIDO pelo GoTrue fica com a foto", async () => {
+    const admin = adminFalso({
+      status: "suspended",
+      removiveis: ["u1", "u2"],
+      deleteUserFalhaPara: ["u2"],
+      fotosDoPerfil: { "perfil/u1": ["arq-1"], "perfil/u2": ["arq-2"] },
+    });
+    await excluirOrganizacao(admin as never, entrada);
+
+    // A foto é da PESSOA, não está sob `<org>/`: sem este passo ela sobrevive.
+    expect(passos).toContain("foto.remove:perfil/u1/arq-1");
+    expect(passos.indexOf("foto.remove:perfil/u1/arq-1")).toBeGreaterThan(passos.indexOf("auth.delete:u1"));
+    // O u2 continua existindo (outra organização ainda o referencia).
+    expect(passos).not.toContain("list:profile-avatars:perfil/u2");
+    expect(passos.some((p) => p.startsWith("foto.remove:perfil/u2"))).toBe(false);
+  });
+
+  it("na retomada (login já saiu, 404) a foto também sai", async () => {
+    const admin = adminFalso({
+      auditoria: [{ action: "organization.deleted", metadata: { slug: "acme", membros: ["u1"], inventario_externo: { canais: [] } } }],
+      semVinculo: ["u1"],
+      fotosDoPerfil: { "perfil/u1": ["arq-1"] },
+    });
+    admin.auth.admin.deleteUser.mockResolvedValueOnce({ error: { message: "not found", status: 404 } } as never);
+    const r = await excluirOrganizacao(admin as never, entrada);
+    expect(r.usuarios.removidos).toEqual(["u1"]);
+    expect(passos).toContain("foto.remove:perfil/u1/arq-1");
   });
 });
 

@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 
 import { detectHumanHandoffRequest } from "@/lib/agent-engine/agent/human-handoff";
+import { costCents } from "@/lib/agent-engine/edge/llm/pricing";
 import { lerConfigDoJev } from "@/lib/ai/decisao/config";
 import { TAREFA_DO_PEDIDO_PARA_PARAR } from "@/lib/ai/decisao/tarefas";
 import { POLITICAS_DE_AVISO } from "@/lib/ai/inbox-destino";
@@ -200,12 +201,15 @@ function adminFalso(recusar: Record<string, { code: string; message: string }> =
   return { admin: admin as unknown as Parameters<typeof observarPedidos>[0], inseridas, operacoes, avisos };
 }
 
-function respostaComNoul(noul: Record<string, number>): Response {
+function respostaComNoul(
+  noul: Record<string, number>,
+  over: { modelo?: string; entrada?: number; saida?: number } = {},
+): Response {
   return new Response(
     JSON.stringify({
-      model: "jev-1.13.0",
+      model: over.modelo ?? "jev-1.13.0",
       answers: Object.fromEntries(Object.entries(noul).map(([id, v]) => [id, { type: "noul", noul: v }])),
-      usage: { input_tokens: 420, output_tokens: 2 },
+      usage: { input_tokens: over.entrada ?? 420, output_tokens: over.saida ?? 2 },
     }),
     { status: 200, headers: { "content-type": "application/json" } },
   );
@@ -289,6 +293,34 @@ describe("observarPedidos", () => {
       }),
     ]);
     expect(typeof inseridas.llm_calls![0]!.cost_cents).toBe("number");
+  });
+
+  /**
+   * #5239 (letra b): o decisor pode ser outro modelo (`./modelo`), e se ele for
+   * o Haiku 5.5 a chamada acima de 100 mil tokens de entrada custa 5× — o mesmo
+   * degrau que o runtime nativo já aplicava. Antes, a linha de `llm_calls` saía
+   * 5× abaixo da fatura justamente nesta rota.
+   */
+  it("o custo gravado aplica o degrau do Haiku 5.5 — no limite, o valor de antes; acima, 5×", async () => {
+    for (const [tokens, fator] of [
+      [100_000, 1],
+      [100_001, 5],
+    ] as const) {
+      const { admin, inseridas } = adminFalso();
+      const fetchImpl = vi
+        .fn()
+        .mockResolvedValue(
+          respostaComNoul({ humano: 0.95 }, { modelo: "claude-haiku-5-5", entrada: tokens, saida: 1_000 }),
+        );
+      await observarPedidos(admin, entrada(), deps(fetchImpl));
+      const base = costCents("claude-haiku-5-5", {
+        inputTokens: tokens,
+        outputTokens: 1_000,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+      })!;
+      expect(inseridas.llm_calls![0]!.cost_cents as number).toBeCloseTo(base * fator, 10);
+    }
   });
 
   it("a regra pegou uma: só a outra vai na chamada, e só ela é gravada", async () => {

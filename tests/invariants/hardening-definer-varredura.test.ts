@@ -120,6 +120,18 @@ const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
       "fn_role_at_least(p_org, 'manager'), mesmo papel da RLS de honorarios_parcelas.",
   },
   {
+    fn: "fn_apagar_contato_com_historico(uuid,uuid)",
+    razao:
+      "DELETE app/api/v1/contacts/[id]/route.ts → deleteContactHandler " +
+      "(app/api/v1/contacts/_handler.ts) usa createClient da sessão. Definer porque " +
+      "mensagem e conversa são apagadas só pelo servidor (9792) e o histórico sai com a " +
+      "ficha numa transação só. Para uma pessoa, a função exige " +
+      "`fn_role_at_least(p_organization_id, 'agent')` ou plataforma full, " +
+      "`fn_support_write_allowed`, `fn_session_mfa_proven`, a ficha visível para ela e só " +
+      "as conversas de `fn_can_view_conversation`; todo comando é fechado por " +
+      "organization_id. tests/invariants/mensagem-na-propria-conversa.test.ts prova cada recusa.",
+  },
+  {
     fn: "fn_finalizar_comanda(uuid,uuid,uuid,integer)",
     razao:
       "POST app/api/v1/financeiro/comandas/[id]/finalizar/route.ts e " +
@@ -239,6 +251,17 @@ const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
       "as recusas.",
   },
   {
+    fn: "fn_agenda_grava_recibo(uuid,jsonb,jsonb)",
+    razao:
+      "app/api/v1/agenda/agendamentos/_handler.ts passa o client da sessão a fn_agenda_com_recibo " +
+      "(invoker: a escrita da agenda segue sob a RLS de quem chama), e é ela que chama esta. É " +
+      "definer porque o recibo da chave é do servidor, e a sessão pode não ter privilégio na " +
+      "tabela dele. auth.uid() exige papel agent em p_org (fn_role_at_least); só os dois endpoints " +
+      "da agenda, e só a linha que ainda é reserva com o expires_at exato de quem reservou. " +
+      "tests/invariants/agenda-efeito-com-recibo.test.ts prova a sessão de quem atende, a " +
+      "organização alheia, o endpoint alheio e o bilhete de outra tentativa.",
+  },
+  {
     fn: "fn_agenda_settings(uuid,jsonb)",
     razao:
       "PATCH app/api/v1/agenda/configuracao/route.ts chama com createClient " +
@@ -255,6 +278,22 @@ const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
       "tests/invariants/agenda-presenca-acl.test.ts prova manager da própria " +
       "org com fator provado e a negação de agent, viewer, sessão aal1, anon " +
       "e da org vizinha, com a configuração intacta depois das recusas.",
+  },
+  {
+    fn: "fn_definir_regra_dos_colegas_na_agenda(uuid,text,uuid[])",
+    razao:
+      "app/actions/settings/definirAgendaDosColegas.ts chama por rpc com o " +
+      "createClient da SESSÃO (é o auth.uid() que faz sentido aqui), e o corpo " +
+      "reconfere auth.uid(), manager via fn_role_at_least, suporte de escrita e MFA " +
+      "comprovado antes de gravar; no modo setores ainda valida que cada setor é da " +
+      "organização do pedido. Grava só a chave de topo " +
+      "settings.colegas_podem_mexer_na_agenda. A variante booleana " +
+      "(fn_definir_colegas_podem_mexer_na_agenda) delega nela e tem a mesma guarda. " +
+      "tests/invariants/agenda-presenca-acl.test.ts prova manager da própria org com " +
+      "fator provado e a negação de agent, viewer, sessão aal1, anon e da org vizinha " +
+      "(pela variante booleana), e o caso '⭐ por SETOR' prova a função de três modos: " +
+      "setor da org vizinha e atendente recusados sem escrever, e leitura e escrita de " +
+      "compromisso e tarefa liberadas dentro do setor e negadas fora dele.",
   },
   {
     fn: "fn_definir_google_meet_acesso_aberto(uuid,boolean)",
@@ -541,6 +580,9 @@ describe("varredura: SECURITY DEFINER de public não fica exposta", () => {
     const escrita = [
       "public.fn_upsert_wa_contact(uuid, text, text, text, text, text)",
       "public.fn_upsert_wa_conversation(uuid, uuid, uuid)",
+      "public.fn_conexao_nova_herda_configuracao(uuid, uuid)",
+      "public.fn_conexao_nova_copia_a_sessao(uuid, uuid, uuid)",
+      "public.fn_conversa_da_conexao_que_voltou(uuid, uuid, uuid)",
       "public.fn_mark_conversation_message(uuid, text, text, timestamptz)",
       "public.fn_publish_ai_agent_version(uuid, uuid, uuid)",
       "public.activate_kb_version(uuid, uuid)",

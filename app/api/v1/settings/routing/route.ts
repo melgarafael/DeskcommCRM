@@ -36,7 +36,8 @@ import { ApiError } from "@/lib/api/types";
 import { audit } from "@/lib/audit";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { atendimentoConfigPatchSchema, routingConfigSchema, validateRequest } from "@/lib/schemas";
-import { mesclarSettingsDeAtendimento } from "@/lib/schemas/routing";
+import { esconderContatosDeOutrosVendedoresLigado } from "@/lib/schemas/settings";
+import { destinoDoHandoffDaOrg, mesclarSettingsDeAtendimento } from "@/lib/schemas/routing";
 import { DEFAULT_VISIBILITY_MODE, type VisibilityMode } from "@/lib/auth/types";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -67,7 +68,18 @@ export async function GET(req: NextRequest): Promise<Response> {
   // a chave não existe (`coalesce(..., 'own_and_unassigned')`). Divergir aqui
   // faria a tela mostrar um estado que o banco não pratica.
   const visibility_mode = (settings.visibility_mode as VisibilityMode | undefined) ?? DEFAULT_VISIBILITY_MODE;
-  return ok({ ...routing, visibility_mode }, { requestId });
+  // #3804 item 3 — o destino do handoff da IA, lido pela MESMA árvore que o
+  // handoff varre. `null` = desligado (comportamento de hoje) e é isso que a
+  // tela precisa mostrar para não mentir sobre o que o produto faz.
+  const destino_do_handoff = destinoDoHandoffDaOrg(settings);
+  // #4381 — a opção de recortar Contatos no modo "Só os seus", lida pela MESMA
+  // régua que a RLS aplica: a tela não pode mostrar desligado o que o banco lê
+  // como ligado (e vice-versa).
+  const esconder_contatos_de_outros_vendedores = esconderContatosDeOutrosVendedoresLigado(settings);
+  return ok(
+    { ...routing, visibility_mode, destino_do_handoff, esconder_contatos_de_outros_vendedores },
+    { requestId },
+  );
 }
 
 export async function PATCH(req: NextRequest): Promise<Response> {
@@ -126,7 +138,10 @@ export async function PATCH(req: NextRequest): Promise<Response> {
   const { visibility_mode } = input;
   // A mescla (não-destrutiva em dois níveis) mora em `lib/schemas/routing.ts`,
   // onde o teste a lê pela mesma função.
-  const { settings: nextSettings, routing } = mesclarSettingsDeAtendimento(currentSettings, input);
+  const { settings: nextSettings, routing, destino_do_handoff } = mesclarSettingsDeAtendimento(currentSettings, input);
+  const contatosSoOsSeus = esconderContatosDeOutrosVendedoresLigado({
+    crm: nextSettings.crm,
+  });
 
   const { error: updErr } = await supabase
     .from("organizations")
@@ -142,7 +157,16 @@ export async function PATCH(req: NextRequest): Promise<Response> {
     resourceType: "organization",
     resourceId: activeOrg.orgId,
     requestId,
-    metadata: { routing, ...(visibility_mode !== undefined ? { visibility_mode } : {}) },
+    metadata: {
+      routing,
+      ...(visibility_mode !== undefined ? { visibility_mode } : {}),
+      // A opção muda o que o Atendente enxerga na base de contatos — é decisão
+      // de visibilidade e a auditoria tem que mostrá-la (#4381).
+      esconder_contatos_de_outros_vendedores: contatosSoOsSeus,
+      // O destino do handoff muda para QUEM a IA entrega a conversa — é a
+      // decisão mais visível desta rota, e a auditoria tem que mostrá-la.
+      ...(destino_do_handoff !== null ? { destino_do_handoff } : {}),
+    },
   });
 
   return ok(
@@ -151,6 +175,8 @@ export async function PATCH(req: NextRequest): Promise<Response> {
       visibility_mode:
         visibility_mode ??
         ((currentSettings.visibility_mode as VisibilityMode | undefined) ?? DEFAULT_VISIBILITY_MODE),
+      destino_do_handoff,
+      esconder_contatos_de_outros_vendedores: contatosSoOsSeus,
     },
     { requestId },
   );

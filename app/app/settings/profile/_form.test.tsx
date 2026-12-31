@@ -18,6 +18,10 @@ import { ProfileForm } from "./_form";
 vi.mock("@/app/actions/settings/updateProfile", () => ({
   updateProfile: vi.fn(async () => ({ ok: true })),
 }));
+// A tela chama `router.refresh()` depois de trocar a foto (o menu do topo lê o
+// usuário do layout do servidor). Fora do App Router o hook real lança — o dublê
+// é o mesmo de 214 testes do repo, e não muda nenhuma asserção daqui.
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 function renderForm(locale: "pt-BR" | "es", initialLocale: "pt-BR" | "es") {
   return render(

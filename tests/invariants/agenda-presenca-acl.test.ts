@@ -179,6 +179,211 @@ describe("agenda: superfícies humanas e recibo privado têm autorização compo
     }
   });
 
+  it("⭐ por SETOR (#5304): quem está no setor marcado lê e mexe na agenda e nas tarefas do colega; quem está fora, não; setor de outra org não grava", async () => {
+    const a = tenants[0]!, b = tenants[1]!;
+    const factor = randomUUID(), semSetor = randomUUID();
+    const setorA = randomUUID(), setorB = randomUUID();
+    const contato = randomUUID(), compromisso = randomUUID(), tarefa = randomUUID();
+    const regraQuery = "select fn_definir_regra_dos_colegas_na_agenda($1,$2,$3::uuid[]) result";
+    const liberado = async (user: string) =>
+      (await asRole("authenticated", user, "select fn_colegas_podem_mexer_na_agenda($1) v", [a.org])).rows[0].v;
+    const vista = async (user: string) => ({
+      compromisso: (await asRole("authenticated", user, "select count(*)::int n from calendar_appointments where id=$1", [compromisso])).rows[0].n,
+      tarefa: (await asRole("authenticated", user, "select count(*)::int n from crm_tasks where id=$1", [tarefa])).rows[0].n,
+      remarcou: (await asRole("authenticated", user, "update calendar_appointments set title='remarcado' where id=$1", [compromisso])).rowCount,
+    });
+    await pool.query("insert into auth.mfa_factors(id,user_id,status,factor_type) values($1,$2,'verified','totp')", [factor, a.manager]);
+    await pool.query("insert into auth.users(id,email) values($1,$2)", [semSetor, `${semSetor}@invariant.test`]);
+    await pool.query("insert into user_organizations(user_id,organization_id,role,accepted_at) values($1,$2,'agent',now())", [semSetor, a.org]);
+    await pool.query("insert into attendant_sectors(id,organization_id,name) values($1,$2,'Central'),($3,$4,'Vizinha')", [setorA, a.org, setorB, b.org]);
+    await pool.query("insert into attendant_sector_members(organization_id,sector_id,user_id) values($1,$2,$3)", [a.org, setorA, a.agent]);
+    // O compromisso e a tarefa são do GERENTE: nenhum dos dois atendentes é dono.
+    await pool.query("insert into contacts(id,organization_id,display_name) values($1,$2,'ACL setor')", [contato, a.org]);
+    await pool.query(
+      "insert into calendar_appointments(id,organization_id,contact_id,title,starts_at,ends_at,owner_user_id,status) values($1,$2,$3,'ACL setor',now()+interval '1 day',now()+interval '1 day 30 minutes',$4,'confirmed')",
+      [compromisso, a.org, contato, a.manager],
+    );
+    await pool.query(
+      "insert into crm_tasks(id,organization_id,title,status,assigned_to,created_by) values($1,$2,'ACL setor','pending',$3,$3)",
+      [tarefa, a.org, a.manager],
+    );
+    try {
+      // Setor da org VIZINHA não entra, e a recusa não escreve.
+      const antes = (await pool.query("select settings from organizations where id=$1", [a.org])).rows[0].settings;
+      await expect(
+        asRole("authenticated", a.manager, regraQuery, [a.org, "setores", [setorB]], "aal2"),
+      ).rejects.toMatchObject({ code: "22023" });
+      // Atendente não grava a regra.
+      await expect(
+        asRole("authenticated", a.agent, regraQuery, [a.org, "setores", [setorA]], "aal2"),
+      ).rejects.toMatchObject({ code: "42501" });
+      expect((await pool.query("select settings from organizations where id=$1", [a.org])).rows[0].settings).toEqual(antes);
+
+      expect(
+        (await asRole("authenticated", a.manager, regraQuery, [a.org, "setores", [setorA]], "aal2")).rows[0].result,
+      ).toMatchObject({ modo: "setores", setores: [setorA], mudou: true });
+
+      // A régua única responde POR CHAMADOR.
+      expect(await liberado(a.agent)).toBe(true);
+      expect(await liberado(semSetor)).toBe(false);
+      // E é ela que a RLS aplica, na leitura e na escrita, na agenda e nas tarefas.
+      expect(await vista(a.agent)).toEqual({ compromisso: 1, tarefa: 1, remarcou: 1 });
+      expect(await vista(semSetor)).toEqual({ compromisso: 0, tarefa: 0, remarcou: 0 });
+
+      // A regra que a tela e a rota leem traz o setor de quem pede.
+      expect(
+        (await asRole("authenticated", a.agent, "select fn_regra_dos_colegas_na_agenda($1) r", [a.org])).rows[0].r,
+      ).toEqual({ modo: "setores", setores: [setorA], setor: setorA, setores_do_ator: [setorA] });
+      // Quem é de outra org não lê a regra (nem o setor de ninguém).
+      await expect(
+        asRole("authenticated", b.agent, "select fn_regra_dos_colegas_na_agenda($1) r", [a.org]),
+      ).rejects.toMatchObject({ code: "42501" });
+    } finally {
+      await pool.query(
+        "update organizations set settings = coalesce(settings,'{}'::jsonb) || jsonb_build_object('colegas_podem_mexer_na_agenda', true) where id=$1",
+        [a.org],
+      );
+      await pool.query("delete from crm_tasks where id=$1", [tarefa]);
+      await pool.query("delete from calendar_appointments where id=$1", [compromisso]);
+      await pool.query("delete from attendant_sectors where id = any($1::uuid[])", [[setorA, setorB]]);
+      await pool.query("delete from user_organizations where user_id=$1", [semSetor]);
+      await pool.query("delete from auth.mfa_factors where id=$1", [factor]);
+    }
+  });
+
+  it("⭐ por SETOR, pessoa em mais de um (#6434): basta um setor liberado, em qualquer ordem de vínculo; setor de outra org não conta", async () => {
+    const a = tenants[0]!, b = tenants[1]!;
+    const pessoa = randomUUID(), compromisso = randomUUID(), tarefa = randomUUID(), contato = randomUUID();
+    // Ids em ordem conhecida: sem `order by`, o banco pode devolver primeiro o
+    // vínculo mais antigo (tabela) ou o de menor id (índice da chave). As quatro
+    // combinações abaixo cobrem os dois casos.
+    const [menor, maior] = [randomUUID(), randomUUID()].sort() as [string, string];
+    const vizinho = randomUUID();
+    const definir = (valor: unknown) =>
+      pool.query(
+        "update organizations set settings = coalesce(settings,'{}'::jsonb) || jsonb_build_object('colegas_podem_mexer_na_agenda', $2::jsonb) where id=$1",
+        [a.org, JSON.stringify(valor)],
+      );
+    const vincular = async (setores: string[]) => {
+      await pool.query("delete from attendant_sector_members where organization_id=$1 and user_id=$2", [a.org, pessoa]);
+      for (const setor of setores) {
+        await pool.query("insert into attendant_sector_members(organization_id,sector_id,user_id) values($1,$2,$3)", [a.org, setor, pessoa]);
+      }
+    };
+    const regra = async () =>
+      (await asRole("authenticated", pessoa, "select fn_regra_dos_colegas_na_agenda($1) r", [a.org])).rows[0].r;
+    // A função e as policies de leitura das duas tabelas, juntas: têm de concordar.
+    const alcanca = async () => ({
+      liberado: (await asRole("authenticated", pessoa, "select fn_colegas_podem_mexer_na_agenda($1) v", [a.org])).rows[0].v,
+      compromisso: (await asRole("authenticated", pessoa, "select count(*)::int n from calendar_appointments where id=$1", [compromisso])).rows[0].n,
+      tarefa: (await asRole("authenticated", pessoa, "select count(*)::int n from crm_tasks where id=$1", [tarefa])).rows[0].n,
+    });
+    const DENTRO = { liberado: true, compromisso: 1, tarefa: 1 };
+    const FORA = { liberado: false, compromisso: 0, tarefa: 0 };
+
+    await pool.query("insert into auth.users(id,email) values($1,$2)", [pessoa, `${pessoa}@invariant.test`]);
+    await pool.query(
+      "insert into user_organizations(user_id,organization_id,role,accepted_at) values($1,$2,'agent',now()),($1,$3,'agent',now())",
+      [pessoa, a.org, b.org],
+    );
+    await pool.query(
+      "insert into attendant_sectors(id,organization_id,name) values($1,$3,'Setor menor'),($2,$3,'Setor maior'),($4,$5,'Setor vizinho')",
+      [menor, maior, a.org, vizinho, b.org],
+    );
+    // A pessoa está também num setor da org B durante o teste inteiro.
+    await pool.query("insert into attendant_sector_members(organization_id,sector_id,user_id) values($1,$2,$3)", [b.org, vizinho, pessoa]);
+    await pool.query("insert into contacts(id,organization_id,display_name) values($1,$2,'ACL dois setores')", [contato, a.org]);
+    await pool.query(
+      "insert into calendar_appointments(id,organization_id,contact_id,title,starts_at,ends_at,owner_user_id,status) values($1,$2,$3,'ACL dois setores',now()+interval '2 days',now()+interval '2 days 30 minutes',$4,'confirmed')",
+      [compromisso, a.org, contato, a.manager],
+    );
+    await pool.query(
+      "insert into crm_tasks(id,organization_id,title,status,assigned_to,created_by) values($1,$2,'ACL dois setores','pending',$3,$3)",
+      [tarefa, a.org, a.manager],
+    );
+    try {
+      for (const liberado of [menor, maior]) {
+        const outro = liberado === menor ? maior : menor;
+        await definir({ modo: "setores", setores: [liberado] });
+        for (const ordem of [[menor, maior], [maior, menor]]) {
+          await vincular(ordem);
+          const caso = `liberado=${liberado === menor ? "menor" : "maior"}, primeiro vínculo=${ordem[0] === menor ? "menor" : "maior"}`;
+          expect(await alcanca(), caso).toEqual(DENTRO);
+          expect(await regra(), caso).toEqual({
+            modo: "setores", setores: [liberado], setor: menor, setores_do_ator: [menor, maior],
+          });
+        }
+        // Um setor só continua como sempre: o liberado passa, o outro não.
+        await vincular([liberado]);
+        expect(await alcanca()).toEqual(DENTRO);
+        await vincular([outro]);
+        expect(await alcanca()).toEqual(FORA);
+      }
+
+      // Sem setor nesta organização: fora, e a lista vem vazia.
+      await vincular([]);
+      expect(await alcanca()).toEqual(FORA);
+      expect(await regra()).toEqual({ modo: "setores", setores: [maior], setor: null, setores_do_ator: [] });
+
+      // O setor da org B não vale na A nem se o id dele estiver gravado na regra.
+      await definir({ modo: "setores", setores: [vizinho] });
+      expect(await alcanca()).toEqual(FORA);
+      await vincular([menor, maior]);
+      expect(await alcanca()).toEqual(FORA);
+
+      // Nas outras duas posições o setor continua sem importar.
+      await definir(false);
+      expect(await alcanca()).toEqual(FORA);
+      await vincular([]);
+      await definir(true);
+      expect(await alcanca()).toEqual(DENTRO);
+    } finally {
+      await definir(true);
+      await pool.query("delete from crm_tasks where id=$1", [tarefa]);
+      await pool.query("delete from calendar_appointments where id=$1", [compromisso]);
+      await pool.query("delete from attendant_sectors where id = any($1::uuid[])", [[menor, maior, vizinho]]);
+      await pool.query("delete from user_organizations where user_id=$1", [pessoa]);
+    }
+  });
+
+  it("as duas funções da agenda dos colegas mantêm definer, search_path e grants (#6434)", async () => {
+    const { rows } = await pool.query(
+      `select p.proname, pg_get_function_identity_arguments(p.oid) args, pg_get_function_result(p.oid) retorno,
+              p.prosecdef definer, p.provolatile volatil, p.proconfig config,
+              has_function_privilege('anon', p.oid, 'execute') anon,
+              has_function_privilege('authenticated', p.oid, 'execute') authenticated,
+              has_function_privilege('service_role', p.oid, 'execute') service_role
+         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'public' and p.proname in ('fn_colegas_podem_mexer_na_agenda','fn_regra_dos_colegas_na_agenda')
+        order by p.proname`,
+    );
+    const igual = {
+      args: "p_org uuid", definer: true, volatil: "s", config: ["search_path=public"],
+      anon: false, authenticated: true, service_role: true,
+    };
+    expect(rows).toEqual([
+      { proname: "fn_colegas_podem_mexer_na_agenda", retorno: "boolean", ...igual },
+      { proname: "fn_regra_dos_colegas_na_agenda", retorno: "jsonb", ...igual },
+    ]);
+  });
+
+  it("a régua booleana responde false, sem lançar, para quem é de OUTRA org; a regra continua recusando com 42501 (migration 9654)", async () => {
+    const a = tenants[0]!, b = tenants[1]!;
+    // O helper mora dentro das policies de SELECT: lançar ali derrubaria a
+    // leitura inteira se o AND do predicado fosse reordenado.
+    expect(
+      (await asRole("authenticated", a.agent, "select fn_colegas_podem_mexer_na_agenda($1) v", [b.org])).rows[0].v,
+    ).toBe(false);
+    // Controle positivo: na própria org (opção no padrão, ligada) responde true.
+    expect(
+      (await asRole("authenticated", a.agent, "select fn_colegas_podem_mexer_na_agenda($1) v", [a.org])).rows[0].v,
+    ).toBe(true);
+    // A recusa barulhenta segue onde protege o setor de quem pede.
+    await expect(
+      asRole("authenticated", a.agent, "select fn_regra_dos_colegas_na_agenda($1) r", [b.org]),
+    ).rejects.toMatchObject({ code: "42501" });
+  });
+
   it("RPC de presença exige JWT com papel e org próprios, nos dois sentidos A/B, e preserva autoria humana", async () => {
     for (const tenant of tenants) {
       const other = tenants.find((t) => t.org !== tenant.org)!;

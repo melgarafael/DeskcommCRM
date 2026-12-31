@@ -6,8 +6,10 @@ import { useT } from "@/hooks/i18n/useT";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Field, FieldRow } from "@/components/ui/field";
+import { NativeSelect } from "@/components/ui/native-select";
 import { salvarChaveDaIa } from "@/app/actions/onboarding/chaveDaIa";
+import { opcoesDeProvedor } from "@/lib/ai/opcoes-de-provedor";
 import { PROVEDOR_POR_ASSINATURA, PROVEDORES } from "@/lib/ai/pontos/provedores";
 import { explicacaoParaQuemInstala } from "@/lib/instalacao/explicacao-da-falha";
 
@@ -102,7 +104,7 @@ export function InteligenciaDele({ inicial }: { inicial: EstadoDaChave }) {
 
   if (!temChave) {
     return (
-      <section className="space-y-3 rounded-lg border border-amber-500/40 bg-amber-500/5 p-5">
+      <section className="space-y-4 rounded-lg border border-amber-500/40 bg-amber-500/5 p-6">
         <div>
           <h3 className="text-sm font-medium">{t("Ele ainda não tem cérebro")}</h3>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -112,25 +114,25 @@ export function InteligenciaDele({ inicial }: { inicial: EstadoDaChave }) {
           </p>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-[minmax(0,180px)_1fr]">
-          <div className="space-y-1.5">
-            <Label htmlFor="provedor_da_ia">{t("Qual você contratou")}</Label>
-            <select
+        <FieldRow className="sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)]">
+          <Field label={t("Qual você contratou")}>
+            <NativeSelect
               id="provedor_da_ia"
               value={provedor}
               onChange={(e) => setProvedor(e.target.value)}
-              className="h-9 w-full rounded-md border bg-background px-3 text-sm"
             >
-              {/* A assinatura do ChatGPT nunca: ela não se cola, conecta-se pelo login em Credenciais. */}
-              {PROVEDORES.filter((p) => p.id !== PROVEDOR_POR_ASSINATURA || p.id === provedor).map((p) => (
+              {/* A assinatura do ChatGPT nunca: ela não se cola, conecta-se pelo login em Credenciais. O valor JÁ GRAVADO, porém, não pode sumir da caixa — a mesma régua do painel de Provedores (#5910). */}
+              {opcoesDeProvedor(
+                PROVEDORES.filter((p) => p.id !== PROVEDOR_POR_ASSINATURA),
+                provedor,
+              ).map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.rotulo}
                 </option>
               ))}
-            </select>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="api_key_da_ia">{t("A chave")}</Label>
+            </NativeSelect>
+          </Field>
+          <Field label={t("A chave")}>
             <Input
               id="api_key_da_ia"
               type="password"
@@ -139,8 +141,8 @@ export function InteligenciaDele({ inicial }: { inicial: EstadoDaChave }) {
               placeholder={t("Cole aqui a chave que a empresa de IA te deu")}
               autoComplete="off"
             />
-          </div>
-        </div>
+          </Field>
+        </FieldRow>
 
         {/*
           A escolha vale para a EMPRESA, não só para este atendente — e quem lê
@@ -153,10 +155,9 @@ export function InteligenciaDele({ inicial }: { inicial: EstadoDaChave }) {
           )}
         </p>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <Button
             type="button"
-            size="sm"
             disabled={salvando || apiKey.trim().length < 8}
             onClick={async () => {
               setSalvando(true);
@@ -207,7 +208,7 @@ export function InteligenciaDele({ inicial }: { inicial: EstadoDaChave }) {
   }
 
   return (
-    <section className="space-y-1 rounded-lg border bg-background p-5">
+    <section className="space-y-1 rounded-lg border bg-surface p-6">
       <h3 className="text-sm font-medium">
         {t("O cérebro dele:")} {chave.rotulo}
         {chave.final ? (

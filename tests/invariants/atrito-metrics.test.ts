@@ -81,6 +81,7 @@ beforeAll(() => {
     delete from public.job_queue          where id in ('${JOB_1}', '${JOB_2}');
     delete from public.messages           where conversation_id in ('${CONV}', '${CONV_VIZ}', '${CONV_RESPONDIDA}');
     delete from public.crm_lead_activities where lead_id = '${LEAD_GANHO}';
+    delete from public.passagens_de_atendimento where conversation_id = '${CONV}';
     delete from public.crm_leads          where id = '${LEAD_GANHO}';
     delete from public.conversations      where id in ('${CONV}', '${CONV_VIZ}', '${CONV_RESPONDIDA}');
     delete from public.contacts           where id in ('${CONTATO_CASO}', '${CONTATO_BLOQ}', '${CONTATO_VIZ}', '${CONTATO_RESP}');
@@ -197,7 +198,12 @@ beforeAll(() => {
       (id, organization_id, pipeline_id, stage_id, title, status, closed_at)
     values ('${LEAD_GANHO}', '${GOV_ORG}', '${GOV_PIPELINE}', '${GOV_STAGE}', 'Ganho', 'won', '2026-03-18T10:00:00Z');
 
-    -- UM pedido de humano na timeline (inserir duas vezes faria a contagem virar 2).
+    -- UMA passagem para pessoa: a conta sai do registro (migration 9799), e a atividade
+    -- na linha do tempo do mesmo episódio não pode fazer a contagem virar 2.
+    insert into public.passagens_de_atendimento
+      (organization_id, contact_id, conversation_id, motor, origem, motivo_codigo, body, criado_em)
+    values ('${GOV_ORG}', '${CONTATO_CASO}', '${CONV}', 'engine', 'pedido_explicito',
+            'requested_human', 'resumo', '2026-03-15T10:00:00Z');
     insert into public.crm_lead_activities
       (organization_id, lead_id, source_module, type, performed_at)
     values ('${GOV_ORG}', '${LEAD_GANHO}', 'agent', 'handoff_triggered', '2026-03-15T10:00:00Z');

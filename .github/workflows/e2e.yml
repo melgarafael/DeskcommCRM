@@ -782,6 +782,61 @@ jobs:
     # antes da mudança; liberar o nativo primeiro recupera folga também nela.
     # NÃO MEDIDO aqui: a nova vizinhança e o tempo real após as duas mudanças.
     # Quem os prova é o próximo e2e completo, sem rerodar o head antigo.
+    #
+    # ── 2026-12-03: a parte 7 não cabia mais, e três partes tinham folga ────
+    #
+    # O sintoma: a 7 cortada pelo relógio SEM caso vermelho em PRs que não a
+    # tocam — #5607 e #4987 (job 144398377201: preparo 691s + suíte 989s) e
+    # #5592 duas vezes (preparo 615s + suíte 1065s). Não é cauda: é o meio.
+    #
+    # ESCOPO DA MEDIÇÃO: os 40 runs mais recentes do e2e com as OITO partes em
+    # `success` (320 jobs), de 2026-12-02T13:03Z a 2026-12-03T19:05Z, relógio
+    # do JOB (`completed_at − started_at`). Preparo e suíte por spec: logs das
+    # partes 2/3/7/8 dos 12 mais recentes desses runs — preparo pela linha
+    # `##[notice]preparo de Ns`, spec pela soma dos intervalos entre linhas
+    # consecutivas do reporter `list` (inclui hooks e a espera do TOTP).
+    #
+    #   parte │ job média │ job máx │ > 1440s │ preparo med/máx │ suíte med/máx
+    #     1   │   1233s   │  1404s  │  0/40   │        —        │       —
+    #     2   │   1051s   │  1441s  │  1/40   │    442 / 810s   │  612 / 676s
+    #     3   │    871s   │  1145s  │  0/40   │    424 / 678s   │  448 / 502s
+    #     4   │    466s   │   576s  │  0/40   │        —        │       —
+    #     5   │   1344s   │  1590s  │  5/40   │        —        │       —
+    #     6   │   1373s   │  1526s  │ 14/40   │        —        │       —
+    #     7   │   1555s   │  1672s  │ 40/40   │    403 / 509s   │ 1141 / 1154s
+    #     8   │    928s   │  1055s  │  0/40   │    408 / 478s   │  512 / 577s
+    #
+    # A 7 passava do orçamento em TODAS as 40 e tinha 1141s de suíte estável:
+    # qualquer preparo acima de ~540s a empurrava para o corte de 1680s — e o
+    # preparo já chegou a 810s (parte 2). Os três maiores da 7, depois de
+    # `navegacao` (314s; já reprovou numa troca de vizinhança, bloco de
+    # 2026-09-18, e hoje passa na 7 — fica), saem para as duas partes mais
+    # leves (medianas por spec, 12 runs):
+    #
+    #   `prova-painel-provedores` (271s)  PARTE_7 → PARTE_3 (onde já rodou no #3275)
+    #   `agente-novo-e-uso`       (131s)  PARTE_7 → PARTE_8
+    #   `capacidades-do-agente`   (118s)  PARTE_7 → PARTE_8
+    #
+    # Nenhuma das três cita WAHA, Graph ou webhook (`grep -nE 'webhooks/waha|
+    # GRAPH|META_'` vazio nas três), condição da parte 8; os seeds de passo de
+    # que dependem (`seed-e2e-followup-agent`, catálogo da OpenRouter) rodam em
+    # toda parte `!= 4`. Mandar as duas de agente para a 8, e não uma para a 2,
+    # foi pelo pior caso: a 2 tem o maior preparo medido (810s).
+    #
+    # PREVISÃO (é previsão: job medido ± mediana das specs movidas):
+    #
+    #   parte │ job média antes → depois │ job máx antes → depois
+    #     3   │        871s → 1142s      │      1145s → 1416s
+    #     7   │       1555s → 1035s      │      1672s → 1152s
+    #     8   │        928s → 1177s      │      1055s → 1304s
+    #
+    # A mais cheia passa a ser a 6 (1373s de média), que esta mudança não toca.
+    # A 7 perde também os ~15s de aquecimento do `next start` que caíam no
+    # primeiro caso de `agente-novo-e-uso` — eles vão para a próxima primeira
+    # spec da 7 e entram na 8 com as duas de agente; a previsão os ignora.
+    #
+    # NÃO MEDIDO: se as três passam na vizinhança nova (estado de banco
+    # compartilhado sem reset). Quem responde é o e2e do PR desta mudança.
     env:
       # Provider controlado; preview/assistência executam core, ferramentas e gates reais.
       INTERNAL_AGENT_RUN_STUB: "true"
@@ -969,6 +1024,7 @@ jobs:
         agenda-google-volta-nao-desloga.spec.ts
         menu-por-empresa-e-a-porta-de-volta.spec.ts
         icone-da-aba.spec.ts
+        extensoes-turno-laudos.spec.ts
       # `moeda-da-organizacao` entrou na PARTE_2 em 2026-09-04, ao lado de
       # `navegacao` — mesmo domínio (Configurações) e a mesma ausência de
       # dependência: sem WAHA, Resend, Nuvemshop ou Redis. Toca a organização
@@ -1217,6 +1273,8 @@ jobs:
         catalogo-busca-no-catalogo-inteiro.spec.ts
         relatorio-por-etiqueta.spec.ts
         minhas-tarefas-no-celular.spec.ts
+        prova-painel-provedores.spec.ts
+        capacidades-do-agente.spec.ts
 
       # ─── PARTE 4 — a spec de VPS fresca, e quem pode entrar ao lado dela ───
       #
@@ -1355,6 +1413,7 @@ jobs:
       # WAHA nem de vizinha. PREVISÃO, não medida: ~1 min de caso.
       SPECS_PARTE_5: >-
         agencias-organizacoes.spec.ts
+        chat-flutuante-no-funil.spec.ts
         extensoes-da-instalacao.spec.ts
         admin-credencial-google.spec.ts
         atalhos-externos-no-menu.spec.ts
@@ -1455,7 +1514,7 @@ jobs:
       # service role, sobe o dublê em 127.0.0.1:3995 (nenhuma outra spec desta
       # parte o sobe) e devolve as chaves da instalação no `finally`.
       # PREVISÃO, não medida: ~1,5 min de caso.
-      # `prova-painel-provedores` SAIU daqui em 2026-10-22 (o #3275 a levou para a PARTE_3 e, no mesmo dia, ela foi para a PARTE_7 comum). Medido
+      # `prova-painel-provedores` SAIU daqui em 2026-10-22 (o #3275 a levou para a PARTE_3 e, no mesmo dia, ela foi para a PARTE_7 comum; em 2026-12-03 voltou para a PARTE_3 — bloco desta data no cabeçalho do job). Medido
       # no run 39712337810 (main, dc921fa33, verde): a suíte da parte 6 levou
       # 20,2 min e o job 26,7 min de 30 — o #3133 e o #3191 foram cortados nela
       # ("a parte cresceu", 1266s e 1286s de suíte, zero vermelho). A parte 3
@@ -1533,24 +1592,52 @@ jobs:
       # conversa `projeto` pelo service role, gera o relatório pela tela e
       # apaga tudo no fim. Não fala com WAHA nem com o Graph. PREVISÃO, não
       # medida no CI: ~60 s de caso (quatro logins).
+      #
+      # `hotelaria-reserva-chega-na-conversa` entrou em 2026-12-11 (T9 do módulo
+      # Hotelaria, PR #5644). Na 7 porque é a parte comum com menos specs e com
+      # folga no relógio (14m54s na rodada de 1a6262ac43). Como a de honorários,
+      # INSTALA um módulo (da instalação, não se desfaz); a hotelaria só aparece
+      # para a empresa que liga, e o `afterAll` desliga. Semeia a própria
+      # conversa pelo service role e a apaga no fim. Não posta no webhook do
+      # WAHA nem usa o Graph. PREVISÃO, não medida no CI: ~1,5 min de caso.
+      #
+      # `publicar-mostra-o-que-mudou` entrou em 2026-12-23: a caixa de publicar
+      # do agente mostra o que muda, e o rascunho regravado com ela aberta não
+      # é publicado. Na 7, ao lado de `fotos-skills-e-peso-da-memoria-pela-tela`,
+      # de quem usa as mesmas fixtures (seed de credenciais + elegibilidade) e o
+      # mesmo agente criado e arquivado pela API. Não fala com WAHA nem com
+      # provedor de IA. PREVISÃO, não medida no CI: ~1,5 min (dois casos, quatro
+      # publicações).
+      #
+      # `trabalhadores-analise` e `trabalhadores-lote-de-negocios` entraram em
+      # 2026-12-29 (Trabalhadores de IA 2.0). Cada uma cria a própria empresa
+      # pelo service role e a apaga no fim; INSTALAM o módulo (da instalação,
+      # não se desfaz), que só aparece para a empresa que liga. O executor é de
+      # teste e fala por HTTP com o `next start`, com o TRABALHADORES_SECRET do
+      # `.env.e2e`; não usam WAHA, Graph nem provedor de IA. MEDIDO em
+      # 2026-12-30 numa bancada de 3 processadores, não no CI: 1,6 min (três
+      # logins) e 15 s (um login).
       SPECS_PARTE_7: >-
+        guia-de-primeiros-passos.spec.ts
         celular-toque-nos-controles.spec.ts
-        agente-novo-e-uso.spec.ts
         fotos-skills-e-peso-da-memoria-pela-tela.spec.ts
-        capacidades-do-agente.spec.ts
         equipe-no-celular.spec.ts
         guardrails-cabem-na-tela.spec.ts
         extensoes-versao.spec.ts
         ia-no-celular.spec.ts
         inbox-mensagem-por-modelo.spec.ts
         navegacao.spec.ts
-        prova-painel-provedores.spec.ts
         comercial-no-celular.spec.ts
         propostas-de-campos-do-card.spec.ts
         aviso-pelo-numero-oficial.spec.ts
         molde-de-ia-empresas-novas.spec.ts
         blueprint-de-funis.spec.ts
         operacao-do-dia.spec.ts
+        hotelaria-reserva-chega-na-conversa.spec.ts
+        publicar-mostra-o-que-mudou.spec.ts
+        trabalhadores-analise.spec.ts
+        trabalhadores-lote-de-negocios.spec.ts
+        agente-novo-e-uso.spec.ts
       # Ambiente isolado: esta spec exige HMAC WAHA e Graph sintético no
       # processo next start. As demais partes preservam a configuração WAHA.
       #
@@ -1586,7 +1673,48 @@ jobs:
       # Na parte 8 e não na 7: a 7 já levava 25m51s na main de 2026-11-28
       # (orçamento 24 min) e 27m40s com esta spec; a 8 levava 15m31s. Não
       # posta no webhook do WAHA nem usa o Graph.
+      #
+      # `agente-novo-e-uso` e `capacidades-do-agente` vieram da 7 em 2026-12-03
+      # e SAÍRAM em 2026-12-31, também pelo relógio: a 8 passava do orçamento
+      # em 7 dos 8 runs verdes mais recentes da main (job 1369–1674 s, corte em
+      # 1680 s) e cortou #7549 e #7561 sem caso vermelho. As duas são as mais
+      # longas da 8 (medianas de 133 s e 115 s em 5 runs) e foram para as duas
+      # comuns mais leves: `agente-novo-e-uso` → PARTE_7 (job 960–1255 s),
+      # `capacidades-do-agente` → PARTE_3 (1068–1316 s), a cauda da 2, onde ela
+      # já morou. PREVISÃO (job medido − ou + a mediana da spec), máx/mediana:
+      # 8 → 1426/1233 s, 7 → 1388/1213 s, 3 → 1431/1242 s. Para remedir uma
+      # parte: `gh run view <run> --job <job> --log` e somar, por arquivo, os
+      # intervalos entre linhas `✓` consecutivas.
+      #
+      # `codigo-pix-sem-assinatura` entrou em 2026-12-17 (#6441): cria a própria
+      # organização, liga a assinatura dos atendentes pela tela e manda três
+      # mensagens pela caixa do Inbox, lendo o que chega num receptor HTTP no
+      # endereço do WAHA. No fim, apaga a organização e o usuário que criou.
+      # Não posta no webhook do WAHA nem usa o Graph. PREVISÃO, não medida no
+      # CI: ~30 s de caso (um login). Na 8 porque ela já roda specs com esse
+      # arranjo (`encerramento-atendimento`, `respostas-rapidas-conteudos`) e
+      # tem folga medida: nas três rodadas verdes mais recentes, todas de PR, em
+      # 2026-12-17 (runs 49973759270, 49975482356 e 49975327243), preparo de
+      # 311, 337 e 400 s e total do job de 1071, 1104 e 1195 s, contra o
+      # orçamento de 1440 s.
+      #
+      # `pedido-de-estrela` entrou na 8 em 2026-12-21, logo depois de
+      # `system-update`: usa o mesmo arranjo (o `e2e-dono` com TOTP, o seed
+      # `seed-e2e-system-update` e um heartbeat assinado com INTERNAL_SECRET) e
+      # um login só. PREVISÃO, não medida no CI: ~30 s.
+      #
+      # `trabalhadores-correcao` e `trabalhadores-montar-operacao` entraram em
+      # 2026-12-29: o mesmo arranjo das duas `trabalhadores-*` da PARTE_7 (ver
+      # lá). Separadas para dividir o tempo entre as duas partes. Não postam no
+      # webhook do WAHA nem usam o Graph. A de correção sobe um segundo
+      # `next start` do mesmo build e um fornecedor de IA local, de respostas
+      # fixas (`fixtures/ia-falsa.ts`), e encerra os dois no fim.
+      # `trabalhadores-dia-a-dia` entrou em 2026-12-30, com o mesmo arranjo.
+      # MEDIDO em 2026-12-30 numa bancada de 3 processadores, não no CI:
+      # correção ~45 s (três logins), montar a operação 22 s (dois logins) e
+      # dia a dia 45 s (nove logins).
       SPECS_PARTE_8: >-
+        paineis-de-origem-e-vendas.spec.ts
         numero-sem-whatsapp.spec.ts
         sidebar-scroll-lock.spec.ts
         meta-lead-submitted-causal.spec.ts
@@ -1599,10 +1727,20 @@ jobs:
         moeda-da-organizacao.spec.ts
         webhooks.spec.ts
         system-update.spec.ts
+        pedido-de-estrela.spec.ts
         respostas-rapidas-conteudos.spec.ts
         b2b-vinculos-pela-tela.spec.ts
         mcp-oauth-chatgpt.spec.ts
+        mcp-oauth-alcance-no-assistente.spec.ts
         editar-horario-cabe-na-caixa.spec.ts
+        codigo-pix-sem-assinatura.spec.ts
+        pagamentos-na-conversa.spec.ts
+        recados-desligado-no-servidor.spec.ts
+        chat-no-site-continuidade.spec.ts
+        modulo-recebe-cores.spec.ts
+        trabalhadores-correcao.spec.ts
+        trabalhadores-dia-a-dia.spec.ts
+        trabalhadores-montar-operacao.spec.ts
 
       # ─── FORA_DO_CI — as que ficaram fora, e o motivo de cada uma ───
       #
@@ -1637,12 +1775,32 @@ jobs:
       # em `cobranca-revendedor`, contra o dublê que assina os avisos de
       # verdade. Só esta prova que a Stripe real ainda responde o contrato da
       # versão fixada. Sem a chave, ela pula; o cabeçalho tem a receita.
+      #
+      # `recados-canal-ativo` entrou aqui em 2026-12-22: o servidor do app tem de
+      # NASCER com uma chave pública de teste (RECADOS_CHAVE_PUBLICA) e apontado
+      # para um receptor local (RECADOS_ORIGEM), e isso é ambiente do
+      # `next start`, não da spec. A suíte roda com o canal desligado
+      # (`RECADOS_GERAL=desligado`, em `scripts/gerar-env-e2e.sh`), porque ligado
+      # ele poria a faixa de estreia em toda tela do dono e mudaria o que as
+      # outras specs medem. O que o CI prova é a `recados-desligado-no-servidor`
+      # (PARTE_8): com essa linha no `.env`, nada aparece e nada é pedido. Sem as
+      # variáveis dela, a ativa pula; o cabeçalho tem a receita. Ela roda na
+      # bancada antes de todo PR que mexa no canal.
+      #
+      # `modelos-do-plano` entrou aqui em 2026-12-29: o catálogo que o dono marca só
+      # tem modelo de provedor com chave no servidor (ANTHROPIC_API_KEY, que pode
+      # ser falsa), e isso é ambiente do `next start`, não da spec. Ligá-la no
+      # `.env.e2e` de todas as partes tiraria das outras specs o estado "sem chave
+      # de IA", que é o de uma instalação nova. O que o CI prova são a regra e as
+      # portas, no `verify`. Sem a variável, ela pula; o cabeçalho tem a receita.
       FORA_DO_CI: >-
         cadastro-sem-confirmacao-de-email.spec.ts
         aviso-de-caso-chega-no-whatsapp.spec.ts
         jev-chave-real.spec.ts
         modelos-do-parceiro-editar-apagar.spec.ts
         cobranca-stripe-teste.spec.ts
+        recados-canal-ativo.spec.ts
+        modelos-do-plano.spec.ts
     steps:
       # ── O RELÓGIO DESTA PARTE: ONDE O TETO DE 30 MIN COMEÇA A CONTAR ──────
       #
@@ -1796,7 +1954,7 @@ jobs:
           # isso em 01/09/2026 (o digest do `latest` virou 2026.8.2 enquanto o
           # pin seguia em 2026.7.2). Medido no run 35095923107: com `:latest` o
           # contêiner NÃO sobe. Bumpar é junto com o compose.
-          WAHA_IMAGE: devlikeapro/waha:latest-2026.10.1
+          WAHA_IMAGE: devlikeapro/waha:latest-2026.11.1
           REDIS_IMAGE: redis:7-alpine
           # O MESMO digest do compose: `:latest` é tag móvel. Medido em
           # 2026-09-16 com `docker buildx imagetools inspect`: o `:latest` de
@@ -1843,6 +2001,32 @@ jobs:
         run: |
           set -euo pipefail
           docker network create vps-fresca
+
+          # ESPELHO PRIMEIRO, DOCKER HUB DE RESERVA. As três imagens vinham do
+          # Docker Hub sem login (PR de fork não recebe segredo). Em 16/12/2026
+          # o Docker Hub recusou o pull anônimo (`authentication required`) e
+          # esta parte morreu em 11 s, no `redis:7-alpine` (run 49898823057, job
+          # 153779834998). `mirror.gcr.io` é o cache público do Google para o
+          # Docker Hub: mesma tag, mesmo digest (conferido em 17/12/2026 para as
+          # três). A função devolve o endereço do espelho quando ele entrega e o
+          # nome original quando não — aí o `docker run` puxa do Docker Hub,
+          # como sempre puxou. O pin continua sendo o do `env:` acima.
+          pelo_espelho() {
+            local imagem="$1" espelho
+            case "$imagem" in
+              */*) espelho="mirror.gcr.io/$imagem" ;;
+              *) espelho="mirror.gcr.io/library/$imagem" ;;
+            esac
+            if docker pull -q "$espelho" >/dev/null 2>&1; then
+              echo "$espelho"
+            else
+              echo "::warning title=espelho indisponível::mirror.gcr.io não entregou $imagem; o pull cai no Docker Hub" >&2
+              echo "$imagem"
+            fi
+          }
+          REDIS_IMAGE="$(pelo_espelho "$REDIS_IMAGE")"
+          SRH_IMAGE="$(pelo_espelho "$SRH_IMAGE")"
+          WAHA_IMAGE="$(pelo_espelho "$WAHA_IMAGE")"
 
           docker run -d --name redis --network vps-fresca --network-alias redis \
             -p 6379:6379 "$REDIS_IMAGE"

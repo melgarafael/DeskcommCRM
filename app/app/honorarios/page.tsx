@@ -1,8 +1,10 @@
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { moduloDaEmpresaLigado } from "@/lib/organizacao/capacidades";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 import { Honorarios } from "./_client";
 
@@ -20,6 +22,11 @@ export default async function Page() {
   const user = await requireAuth();
   const org = await resolveActiveOrg(user);
   if (!org) redirect("/app");
+  // #5178 — o nível da EMPRESA, abaixo do teto da instalação. Até aqui esta tela
+  // era a única das três sem portão nenhum: abria mesmo sem o módulo instalado e
+  // estourava no primeiro fetch. Desligado na empresa = 404, como o módulo que a
+  // instalação não tem.
+  if (!(await moduloDaEmpresaLigado(createAdminClient(), org.orgId, "honorarios"))) notFound();
 
   const t = (texto: string) => traduzir(texto, user.idioma);
 

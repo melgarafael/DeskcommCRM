@@ -27,14 +27,18 @@ import { ensureHandlersRegistered } from "@/lib/event-log/register-handlers";
 import { pinoReintentoHandler } from "@/lib/channels/zernio/pino-reintento.handler";
 import { reenvioDesaceleradoHandler } from "@/lib/messaging/reenvio-desacelerado.handler";
 import { automationRulesHandler } from "@/lib/automation/engine.handler";
+import { agenteDaEtapaHandler } from "@/lib/leads/agente-da-etapa.handler";
+import { clienteQueVoltaHandler } from "@/lib/leads/cliente-que-volta.handler";
 import { campanhaRespostaHandler } from "@/lib/campanhas/resposta.handler";
 import { cobrancaSinalHandler } from "@/lib/cobranca/sinal.handler";
+import { pagamentoAvisaEquipeHandler, pagamentoSinalHandler } from "@/lib/pagamentos/eventos.handler";
 import { conversaoDeVendaHandler } from "@/lib/conversoes/envio.handler";
 import { conversaoDeQualificacaoHandler } from "@/lib/conversoes/qualificacao.handler";
 import { conversaoDeEtapaMetaHandler } from "@/lib/conversoes/etapa-meta.handler";
 import { conversaoDeNascimentoMetaHandler } from "@/lib/conversoes/nascimento-meta.handler";
 import { conversaoDeCliqueMetaHandler } from "@/lib/conversoes/clique-meta.handler";
 import { avisoDeAgendamentoNoWhatsAppHandler } from "@/lib/agenda/aviso-de-agendamento.handler";
+import { avisoDaOuvidoriaPorEmailHandler } from "@/lib/ouvidoria/aviso-por-email.handler";
 import { avisoDeCasoAoSuporteHandler } from "@/lib/escalacao/aviso-ao-suporte.handler";
 import { avisoDeHandoffHandler } from "@/lib/escalacao/aviso-de-handoff.handler";
 import { casoNaCentralHandler } from "@/lib/escalacao/caso-na-central.handler";
@@ -42,6 +46,7 @@ import { retomadaAoDevolverHandler } from "@/lib/escalacao/retomada-ao-devolver.
 import { followupGatilhoCasoHandler } from "@/lib/followup/gatilho-caso.handler";
 import { followupGatilhoEtapaHandler } from "@/lib/followup/gatilho-etapa.handler";
 import { followupGatilhoLeadHandler } from "@/lib/followup/gatilho-lead.handler";
+import { followupGatilhoPagamentoHandler } from "@/lib/followup/gatilho-pagamento.handler";
 import { followupGatilhoPresencaHandler } from "@/lib/followup/gatilho-presenca.handler";
 import { followupGatilhoRetornoHandler } from "@/lib/followup/gatilho-retorno.handler";
 import { followupReactivityHandler } from "@/lib/followup/reactivity.handler";
@@ -59,7 +64,9 @@ import { lgpdRedactHandler } from "@/workers/lgpd-redact-worker.handler";
 import { mediaDeriveHandler } from "@/workers/media-derive-worker.handler";
 import { mediaPersistHandler } from "@/workers/media-persist-worker.handler";
 import { ragIndexerHandler } from "@/workers/rag-indexer.handler";
+import { lojaIntegradaOrderHandler } from "@/workers/loja-integrada-order.handler";
 import { nuvemshopOrderHandler } from "@/workers/nuvemshop-order.handler";
+import { yampiOrderHandler } from "@/workers/yampi-order.handler";
 
 const RODA: EventHandler[] = [
   followupReactivityHandler,
@@ -71,6 +78,10 @@ const RODA: EventHandler[] = [
   lgpdExportHandler,
   lgpdRedactHandler,
   cobrancaSinalHandler,
+  // ADR-0009 — o cliente JÁ pagou: ler o gateway e avisar a equipe não fala com ninguém
+  // de fora, e pular deixaria dinheiro recebido sem registro.
+  pagamentoSinalHandler,
+  pagamentoAvisaEquipeHandler,
   // #2591 — tarefa interna para o dono da carteira: escrita no próprio banco,
   // sem rede, roda com a organização parada (mesma régua do aviso de etapa).
   avisoAoDonoDaCarteira,
@@ -78,6 +89,10 @@ const RODA: EventHandler[] = [
   // e o lado SEGURO de uma organização parada (toque armado voltaria em rajada
   // na reativação, fora de contexto).
   followupSaidaDaEtapaHandler,
+  // #5315 — pedido da Loja Integrada: escrita interna de uma linha em
+  // `orders`, sem rede. Organização parada continua recebendo pedido, e a
+  // linha precisa existir quando ela voltar.
+  lojaIntegradaOrderHandler,
   // #5435 — pedido da loja: ENTRADA do webhook sendo materializada no banco,
   // como o `mediaPersistHandler`. Revisado quando o handler passou a buscar o
   // pedido na API da loja: a rede aqui é LEITURA do estado do pedido na loja da
@@ -86,6 +101,9 @@ const RODA: EventHandler[] = [
   // nunca voltaria — a Nuvemshop não reenvia o webhook e a reativação não
   // reprocessa (spec §1.3).
   nuvemshopOrderHandler,
+  // Conector nativo da Yampi: entrada do webhook materializada em `orders`,
+  // mesma regra da Nuvemshop (sem saída para o cliente).
+  yampiOrderHandler,
 ];
 
 const PULA: EventHandler[] = [
@@ -99,12 +117,15 @@ const PULA: EventHandler[] = [
   followupGatilhoEtapaHandler,
   followupGatilhoLeadHandler,
   followupGatilhoCasoHandler,
+  // O que fechou com a empresa parada, o motor relê antes de cada passo.
+  followupGatilhoPagamentoHandler,
   followupGatilhoPresencaHandler,
   webPushInboundHandler,
   avisoDeCasoAoSuporteHandler,
   avisoDeHandoffHandler,
   avisoDePropostaNoWhatsAppHandler,
   avisoDeAgendamentoNoWhatsAppHandler,
+  avisoDaOuvidoriaPorEmailHandler,
   conversaoDeVendaHandler,
   conversaoDeQualificacaoHandler,
   conversaoDeEtapaMetaHandler,
@@ -115,6 +136,10 @@ const PULA: EventHandler[] = [
   reenvioDesaceleradoHandler,
   // Retomar ao devolver: o desfecho é um turno que fala com o cliente.
   retomadaAoDevolverHandler,
+  // Passar a conversa para o agente da etapa muda quem fala com o cliente.
+  agenteDaEtapaHandler,
+  // Devolver a conversa à IA na retomada põe a IA para falar com o cliente.
+  clienteQueVoltaHandler,
 ];
 
 const PREFIXO_DE_TESTE = "teste-org-parada";

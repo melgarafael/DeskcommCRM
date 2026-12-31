@@ -198,6 +198,10 @@ function refsNormalizadas(doc: string): string[] {
     ...new Set(
       refs.map((ref) => {
         const limpa = ref.replace(/^\.\//, "");
+        // Relativo com `../` (o link que o GitHub segue a partir de `docs/x/`) →
+        // resolve contra a pasta do documento. Sem isto, `../../evidence/a.png`
+        // era procurado literalmente e reprovava a citação certa (#6111).
+        if (limpa.startsWith("../")) return path.posix.normalize(path.posix.join(dir, limpa));
         // `docs/handoffs/` conta como raiz: são handoffs ARQUIVADOS que nasceram
         // na raiz do repo e citam evidência sem prefixo, como todo doc de raiz.
         // Arquivar o documento não move as imagens — elas seguem em `evidence/`.

@@ -33,6 +33,7 @@ export function useTenantAgent(id: string) {
     broadcast: { event: "*" },
     onChange: invalidate,
     enabled: !!id,
+    queryKeys: [queryKey],
   });
 
   return query;

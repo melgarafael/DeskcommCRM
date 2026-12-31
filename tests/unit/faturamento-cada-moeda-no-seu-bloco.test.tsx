@@ -98,7 +98,7 @@ const MISTURADO = {
   por_cliente: [{ contact_id: CLIENTE, comandas: 3, total_cents: 35000 }],
 };
 
-function responder(relatorio: object) {
+function responder(relatorio: object, directory = [{ id: CLIENTE, display_name: "Cliente Um", name: null }]) {
   vi.mocked(apiClient.get).mockImplementation(async (url: string) => {
     if (url.startsWith("/api/v1/reports/financeiro")) {
       return { data: { de: "2026-01-01", ate: "2026-01-31", ...relatorio } };
@@ -109,7 +109,10 @@ function responder(relatorio: object) {
     // Os rankings de negócios ganhos (#4280) moram nesta tela; aqui, sem venda.
     if (url.startsWith("/api/v1/reports/comercial")) return { data: { sem_dados: true } };
     if (url.startsWith("/api/v1/contacts")) {
-      return { data: [{ id: CLIENTE, display_name: "Cliente Um", name: null }] };
+      const params = new URL(url, "http://localhost").searchParams;
+      const ids = params.getAll("id");
+      const contacts = ids.length ? directory.filter((c) => ids.includes(c.id)) : directory;
+      return { data: contacts.slice(0, Number(params.get("limit") ?? 50)) };
     }
     return { data: [] };
   });
@@ -159,6 +162,7 @@ describe("faturamento com UMA moeda — a tela de antes", () => {
 
     expect(cartao(document.body, "Entrou")).toBe("R$ 0,00");
     expect(cartao(document.body, "Ticket médio")).toBe("R$ 0,00");
+    expect(vi.mocked(apiClient.get).mock.calls.some(([url]) => url.startsWith("/api/v1/contacts?"))).toBe(false);
   });
 
   it("só em euro, os valores saem em euro — e nenhum em real", async () => {
@@ -222,4 +226,35 @@ describe("faturamento com DUAS moedas — um bloco para cada, nada somado", () =
     await screen.findByTestId("bloco-BRL");
     expect(ordem()).toEqual(["bloco-BRL", "bloco-EUR"]);
   });
+});
+
+it("shows ranked customers beyond the first contact page in each currency", async () => {
+  const euroId = "eeeeeeee-0000-4000-8000-000000000001";
+  const directory = [
+    ...Array.from({ length: 100 }, (_, i) => ({
+      id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
+      display_name: "Recent",
+      name: null,
+    })),
+    { id: CLIENTE, display_name: "Cliente antigo", name: null },
+    { id: euroId, display_name: "Cliente em euros", name: null },
+  ];
+  responder({
+    ...MISTURADO,
+    por_moeda: {
+      BRL: REAL,
+      EUR: { ...EURO, por_cliente: [{ contact_id: euroId, comandas: 1, total_cents: 20000 }] },
+    },
+  }, directory);
+  montar();
+
+  const real = await screen.findByTestId("bloco-BRL");
+  const euro = screen.getByTestId("bloco-EUR");
+  expect(await within(real).findByText("Cliente antigo")).toBeVisible();
+  expect(await within(euro).findByText("Cliente em euros")).toBeVisible();
+  const lookups = vi.mocked(apiClient.get).mock.calls.map(([url]) => url)
+    .filter((url) => url.startsWith("/api/v1/contacts?"));
+  expect(lookups).toHaveLength(1);
+  expect(new URL(lookups[0]!, "http://localhost").searchParams.getAll("id").sort())
+    .toEqual([CLIENTE, euroId].sort());
 });

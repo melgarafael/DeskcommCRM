@@ -159,8 +159,10 @@ class Consulta {
   private async executar(): Promise<Resposta<unknown>> {
     try {
       if (this.modo === "select") {
+        // Campo calculado (função da linha): o SQL só o resolve qualificado pela tabela.
+        const colunas = this.colunas.replace(/\bcontato_(?:dono_)?pessoal\b/g, (c) => `${this.tabela}.${c}`);
         const r = await pool.query(
-          `select ${this.colunas} from public.${this.tabela}${this.where()}${this.ordenacao}${this.teto}`,
+          `select ${colunas} from public.${this.tabela}${this.where()}${this.ordenacao}${this.teto}`,
           this.params,
         );
         return { data: r.rows, error: null };
@@ -205,7 +207,7 @@ class Consulta {
   }
 }
 
-/** As quatro RPCs que este caminho usa — nada além delas deve ser chamado. */
+/** As cinco RPCs que este caminho usa — nada além delas deve ser chamado. */
 async function rpcDoSgbd(
   nome: string,
   params: Record<string, unknown>,
@@ -255,6 +257,21 @@ async function rpcDoSgbd(
           params.p_organization_id,
         ],
       );
+    case "fn_conversation_patch": {
+      // A marca da retomada, gravada por chave antes de soltar a trava (#6117).
+      const r = await rodar(
+        "select public.fn_conversation_patch($1::uuid, $2::uuid, $3::jsonb, $4::jsonb, $5::jsonb, $6::jsonb) as linha",
+        [
+          params.p_organization_id,
+          params.p_conversation_id,
+          JSON.stringify(params.p_metadata_set ?? {}),
+          JSON.stringify(params.p_metadata_remove ?? []),
+          JSON.stringify(params.p_columns ?? {}),
+          params.p_expect == null ? null : JSON.stringify(params.p_expect),
+        ],
+      );
+      return r.error ? r : { data: (r.data?.[0] as { linha?: unknown } | undefined)?.linha ?? null, error: null };
+    }
     default:
       return { data: null, error: { message: `dublê: rpc não dublada ${nome}` } };
   }

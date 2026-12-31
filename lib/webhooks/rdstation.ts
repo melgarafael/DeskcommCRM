@@ -44,6 +44,7 @@ import {
   ehChaveDeAnuncio,
   mapInboundPayload,
   normalizePhoneBR,
+  valorDaChaveDeAnuncio,
 } from "@/lib/webhooks/inbound";
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -344,18 +345,19 @@ function semChavesDeAnuncio(metadata: Record<string, string>): Record<string, st
  * `last_conversion`, que sobrepõe os anteriores por ser a conversão mais
  * recente. Mesma lista de chaves do caminho genérico (`CHAVES_DE_ANUNCIO`), e
  * mesmo destino: `source_metadata`, de onde a rota estampa a atribuição do
- * contato. Só as SETE chaves conhecidas entram — o resto do envelope continua
- * saindo como sempre saiu.
+ * contato. Só as chaves de anúncio conhecidas entram — o resto do envelope
+ * continua saindo como sempre saiu.
  */
 function chavesDeAnuncio(
   ...origens: Array<Record<string, unknown>>
 ): Record<string, string> {
   const metadata: Record<string, string> = {};
   for (const origem of origens) {
-    for (const [chave, bruto] of Object.entries(origem)) {
+    for (const [chave, brutoDoCampo] of Object.entries(origem)) {
       if (!ehChaveDeAnuncio(chave)) continue;
-      const valor =
-        str(bruto) ?? (typeof bruto === "number" ? String(bruto) : null);
+      const bruto =
+        str(brutoDoCampo) ?? (typeof brutoDoCampo === "number" ? String(brutoDoCampo) : null);
+      const valor = bruto === null ? null : valorDaChaveDeAnuncio(chave, bruto);
       if (valor !== null) metadata[chave.trim().toLowerCase()] = valor;
     }
   }

@@ -19,6 +19,9 @@
  *
  * 3. **"SEM DATA" TAMBÉM É BALDE, NÃO EXCEÇÃO.** Sem `expected_close_date` não
  *    há mês para onde projetar; o valor continua visível, só sem cronograma.
+ *    Já o negócio aberto com data que PASSOU continua no mês dele: `vencidos` é
+ *    um recorte do que os meses já somam, para quem lê ver quanto da previsão
+ *    depende de data que não se cumpriu. Não é balde novo e não se soma a nada.
  *
  * 4. **DUAS PARCELAS, NUNCA UM TOTAL.** Quem vende setup + mensalidade guarda o
  *    setup em `value_cents` e a mensalidade em `recurring_value_cents` (fatia 1
@@ -43,7 +46,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ApiError } from "@/lib/api/types";
+import { apenasComerciais } from "@/lib/leads/elegibilidade-comercial";
 import { PERIODICIDADE_PADRAO } from "@/lib/leads/valor-recorrente";
+import { dataIsoNoFuso, fusoDaOrganizacao } from "@/lib/propostas/data-no-fuso";
 import { lerPaginado } from "@/lib/supabase/pagina";
 
 export type FonteDeProbabilidade = "etapa" | "ia_quando_houver";
@@ -77,6 +82,8 @@ export interface LeadDaPrevisao {
   recurring_months?: number | null;
   /** De `crm_lead_scores`, quando a fonte é `ia_quando_houver`. 0–100. */
   ai_probability?: number | null;
+  /** #4191: quando a equipe marcou o negócio como NÃO comercial. `null` ou ausente é comercial. */
+  nao_comercial_em?: string | null;
 }
 
 /**
@@ -137,6 +144,12 @@ export interface Previsao {
   meses: FaixaDeMes[];
   /** Por moeda. NUNCA um total único: moeda diferente não soma. */
   totais: Balde[];
+  /**
+   * ⚠️ JÁ INCLUÍDOS em `meses` e `totais`: somar de novo conta em dobro. Por moeda,
+   * os negócios dos meses cuja data prevista é ANTERIOR a hoje (a de hoje não venceu).
+   * Quem está em `sem_probabilidade` não entra aqui, porque também não está nos meses.
+   */
+  vencidos: Balde[];
   /** Negócios abertos sem data prevista — valor visível, cronograma ausente. */
   sem_data: Balde[];
   /**
@@ -274,18 +287,25 @@ const DATA_VALIDA = /^\d{4}-\d{2}-\d{2}$/;
 export function previsao(
   leadsAbertos: readonly LeadDaPrevisao[],
   etapas: readonly EtapaDaPrevisao[],
-  opcoes: { fonte: FonteDeProbabilidade },
+  opcoes: {
+    fonte: FonteDeProbabilidade;
+    /** O dia de hoje no fuso da ORGANIZAÇÃO, `"YYYY-MM-DD"`. */
+    hoje: string;
+  },
 ): Previsao {
   const fonte = opcoes.fonte === "ia_quando_houver" ? "ia_quando_houver" : "etapa";
   const porId = new Map(etapas.map((e) => [e.id, e]));
 
   const meses = new Map<string, FaixaDeMes>();
   const totais = new Map<string, Balde>();
+  const vencidos = new Map<string, Balde>();
   const semData = new Map<string, Balde>();
   const semProbabilidade = new Map<string, Balde>();
   const recorrenciaNaoMensal = new Map<string, RecorrenciaForaDoMes>();
 
-  for (const lead of leadsAbertos) {
+  // #4191: marcar como não comercial não muda `status`, então o negócio chega aqui
+  // aberto. O corte vem antes de todos os baldes, com a mesma regra do funil.
+  for (const lead of apenasComerciais(leadsAbertos)) {
     if (lead.status !== "open") continue;
 
     const moeda = moedaDe(lead);
@@ -348,6 +368,9 @@ export function previsao(
     const faixa = meses.get(chave) ?? { ...baldeVazio(moeda), mes };
     somar(faixa, unico, recorrenteMensal);
     meses.set(chave, faixa);
+
+    // Datas ISO comparam como texto. `<`: o que vence hoje ainda pode fechar hoje.
+    if (data < opcoes.hoje) somar(acumular(vencidos, moeda), unico, recorrenteMensal);
   }
 
   // Baldes de moedas diferentes nunca se misturam: a ordem é a da moeda, e a
@@ -360,6 +383,7 @@ export function previsao(
       (a, b) => ordenar(a, b) || a.mes.localeCompare(b.mes),
     ),
     totais: [...totais.values()].sort(ordenar),
+    vencidos: [...vencidos.values()].sort(ordenar),
     sem_data: [...semData.values()].sort(ordenar),
     sem_probabilidade: [...semProbabilidade.values()].sort(ordenar),
     recorrencia_nao_mensal: [...recorrenciaNaoMensal.values()].sort(ordenar),
@@ -433,7 +457,8 @@ export async function carregarPrevisao(
   // fim pelo `count` exato e devolve `truncado` quando não consegue — mesmo
   // padrão do quadro do funil (#4321). A ordem é estável (`id` desempata) para
   // uma linha não trocar de página entre uma leitura e a seguinte.
-  const [etapasRes, leadsLidos, scoresLidos] = await Promise.all([
+  const [fuso, etapasRes, leadsLidos, scoresLidos] = await Promise.all([
+    fusoDaOrganizacao(supabase, organizationId),
     supabase
       .from("crm_stages")
       .select("id, name, is_won, is_lost, win_probability")
@@ -446,7 +471,7 @@ export async function carregarPrevisao(
         .from("crm_leads")
         .select<string, LeadDaPrevisao>(
           "id, stage_id, status, value_cents, currency, expected_close_date, " +
-            "recurring_value_cents, recurring_period, recurring_months",
+            "recurring_value_cents, recurring_period, recurring_months, nao_comercial_em",
           contar ? { count: "exact" } : undefined,
         )
         .eq("organization_id", organizationId)
@@ -498,7 +523,7 @@ export async function carregarPrevisao(
 
   return {
     pipeline_id: funil.id,
-    ...previsao(leads, etapas, { fonte }),
+    ...previsao(leads, etapas, { fonte, hoje: dataIsoNoFuso(new Date(), fuso) }),
     ...(truncado ? { truncado: true as const } : {}),
   };
 }

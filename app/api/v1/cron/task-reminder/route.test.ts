@@ -240,9 +240,9 @@ describe("a porta do WhatsApp é decidida ANTES de qualquer consulta", () => {
   it("sem opt-in a rodada nem busca canal da organização", () => {
     // A guarda da issue: quem não escolheu WhatsApp não gera consulta de canal,
     // não gera consulta de contato, não abre conversa. O `if (pref.whatsapp)`
-    // é a porta, e ele vem antes de `sessaoProntaParaEnvio`.
+    // é a porta, e ele vem antes de `escolherSessaoParaEnvio`.
     const optIn = fonte.indexOf("if (pref.whatsapp)");
-    const canal = fonte.indexOf("sessaoProntaParaEnvio(");
+    const canal = fonte.indexOf("escolherSessaoParaEnvio(");
     expect(optIn).toBeGreaterThan(-1);
     expect(canal).toBeGreaterThan(-1);
     expect(optIn).toBeLessThan(canal);
@@ -363,9 +363,33 @@ describe("o lembrete por telefone pede o canal que alcança o aparelho (#3358)",
     // WORKING mais ANTIGA da organização — e numa organização que conectou o
     // Instagram antes do WhatsApp essa é a social, que não alcança telefone
     // nenhum: o lembrete ia para o Instagram e era recusado pela janela de 24h.
-    expect(fonte).toContain(
-      "sessaoProntaParaEnvio(admin, tarefa.organization_id, { preferirTelefone: true })",
-    );
+    const chamada = fonte.slice(fonte.indexOf("escolherSessaoParaEnvio("));
+    expect(chamada.slice(0, 200)).toContain("preferirTelefone: true");
+  });
+
+  it("o aviso é TEXTO LIVRE: a porta recebe a preferência pelo canal que fala a qualquer hora", () => {
+    // Dois números de WhatsApp: o de janela regulatória aceita a chamada e a
+    // plataforma recusa a ENTREGA com 131047 quando o cliente não escreveu nas
+    // últimas 24h — e a conversa deste lembrete quase sempre nasce agora.
+    const chamada = fonte.slice(fonte.indexOf("escolherSessaoParaEnvio("));
+    expect(chamada.slice(0, 200)).toContain("preferirTextoLivre: true");
+  });
+
+  it("a decisão sabe se o canal escolhido ALCANÇA o telefone e se ele pode falar agora", () => {
+    // Sem estes dois campos a decisão dizia "envia" para um canal que não disca
+    // número, e a falha aparecia longe da causa ("O canal recusou o envio").
+    expect(fonte).toContain("canalAlcancaTelefone: escolha.atendeuOPedido");
+    expect(fonte).toContain("canalAceitaTextoLivre: aceitaTextoLivreAgora");
+  });
+
+  it("a janela é a do contato NAQUELE canal, pela régua única do produto", () => {
+    // `canalAceitaTextoLivreAgora` (`lib/channels/janela.ts`) é a mesma função
+    // da tela do Inbox e do `agenda-reminder`: uma só decide o que é "janela
+    // fechada". E a leitura é recortada à conversa do contato na sessão.
+    expect(fonte).toContain("canalAceitaTextoLivreAgora(input.provider, ultima, input.agora)");
+    const leitura = fonte.slice(fonte.indexOf('.from("conversations")'));
+    expect(leitura.slice(0, 300)).toContain('.eq("contact_id", input.contactId)');
+    expect(leitura.slice(0, 300)).toContain('.eq("channel_session_id", input.channelSessionId)');
   });
 
   it("a sessão escolhida é a MESMA que vai para `ensureConversation`", () => {

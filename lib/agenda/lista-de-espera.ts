@@ -43,6 +43,7 @@
  */
 import { z } from "zod";
 
+import { minutoDoFimDaJanela } from "@/lib/routing/eligibility";
 import { scheduleWindowSchema, type ScheduleWindow } from "@/lib/schemas/routing";
 import { rotuloLocal } from "@/lib/tempo/agora";
 
@@ -128,7 +129,7 @@ export const janelasDaEsperaSchema = z.array(scheduleWindowSchema).max(50);
 
 const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
-/** "HH:MM" em minutos desde a meia-noite. `null` = texto que não é hora. */
+/** O INÍCIO "HH:MM" em minutos desde a meia-noite. `null` = texto que não é hora. */
 export function minutosDaParede(hora: string): number | null {
   const m = HHMM.exec(hora.trim());
   if (!m) return null;
@@ -149,9 +150,15 @@ function paredeLocal(instante: Date, fuso: string): { dow: number; minutos: numb
  * podia. É a diferença entre "cabe o começo" e "cabe o atendimento", e a versão
  * anterior desta função comparava só o início.
  *
- * Janela com texto inválido não casa (`minutosDaParede` devolve `null`), e a
- * leitura da inscrição recusa a linha antes de chegar aqui: a falha é fechada,
- * do lado que não promete horário.
+ * O FIM é lido pela regra do roteamento e da agenda, `minutoDoFimDaJanela`:
+ * `24:00` e `23:59` valem 1440, a meia-noite seguinte. Com uma conta própria
+ * aqui, a janela até `24:00` nunca casava (a inscrição entrava e nunca recebia
+ * oferta) e a até `23:59` recusava o atendimento que termina à meia-noite, que
+ * a agenda oferece (#6584).
+ *
+ * Janela que o schema de escrita recusaria não casa, e a leitura da inscrição
+ * recusa a linha antes de chegar aqui: a falha é fechada, do lado que não
+ * promete horário.
  */
 export function cabeNaJanela(
   janelas: readonly ScheduleWindow[],
@@ -165,11 +172,9 @@ export function cabeNaJanela(
   // Nada cruza a meia-noite neste módulo: quem termina depois dela não casa.
   if (fim > 24 * 60) return false;
   return janelas.some((janela) => {
-    if (janela.dow !== dow) return false;
+    if (janela.dow !== dow || !scheduleWindowSchema.safeParse(janela).success) return false;
     const de = minutosDaParede(janela.start);
-    const ate = minutosDaParede(janela.end);
-    if (de === null || ate === null) return false;
-    return minutos >= de && fim <= ate;
+    return de !== null && minutos >= de && fim <= minutoDoFimDaJanela(janela.end);
   });
 }
 

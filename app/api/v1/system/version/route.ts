@@ -18,6 +18,7 @@ import {
   newerOfficialRelease,
   supportsForcedUpdate,
 } from "@/lib/system/runtime-identity";
+import { agendamentoDaTela, lerAgendamentoAtivo } from "@/lib/system/agendamento";
 import { extractChangelogRange } from "@/lib/system/changelog";
 import { retratoDoHostVelho } from "@/lib/system/retrato";
 import {
@@ -201,6 +202,19 @@ export async function GET(_req: NextRequest): Promise<Response> {
   // honesta — não há o que avisar.
   const smtpConfigurado = !(await semSmtpNaInstalacao());
 
+  // O agendamento pendente (ou em curso) da atualização — só o dono o vê, com a
+  // versão travada e o motivo de um adiamento. Recurso opcional: uma leitura que
+  // falha (clone sem a migration, banco instável) vira "sem agendamento" e NÃO
+  // derruba a tela inteira da atualização.
+  let schedule: ReturnType<typeof agendamentoDaTela> = null;
+  try {
+    schedule = agendamentoDaTela(await lerAgendamentoAtivo(db, now), latest, now);
+  } catch (err) {
+    logger.warn("[system/version] leitura do agendamento falhou", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+
   return ok({
     current_version: running,
     identity,
@@ -219,6 +233,7 @@ export async function GET(_req: NextRequest): Promise<Response> {
       now,
     ),
     smtp_configured: smtpConfigurado,
+    schedule,
     latest_version: latest,
     update_available:
       // `!acabouDeInstalar` é o degrau histórico: na janela logo após um

@@ -1,9 +1,15 @@
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { createTenantSchema } from "@/lib/schemas/tenant-creation";
 import { issueInvite } from "@/lib/auth/issue-invite";
+import { registrarConviteDaCriacao } from "@/lib/team/convite-do-dono";
 import { type NextRequest } from "next/server";
 import { z } from "zod";
-import { falhaDaEscritaDePlatformAdmin, requirePlatformAdmin, requirePlatformAdminEscrita, type PlatformAdminContext } from "@/lib/auth/requirePlatformAdmin";
+import {
+  falhaDaEscritaDePlatformAdmin,
+  requirePlatformAdmin,
+  requirePlatformAdminEscrita,
+  type PlatformAdminContext,
+} from "@/lib/auth/requirePlatformAdmin";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
@@ -38,13 +44,26 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  const { q, status, cursor, limit } = parsed.data;
+  const { q, status, cursor, limit, page: pagina, order_by, order_dir } = parsed.data;
+  if ((pagina !== undefined && cursor) || (pagina === undefined && (order_by || order_dir)))
+    return fail("validation_error", "Invalid query params", 400, { requestId });
   const admin = createAdminClient();
-  const { page, has_more, nextCursor, error } = await listarTenants(admin, {
+  const {
+    page,
+    has_more,
+    nextCursor,
+    error,
+    total,
+    pagina: paginaRespondida,
+    total_de_paginas,
+  } = await listarTenants(admin, {
     q,
     status,
     cursor,
     limit,
+    page: pagina,
+    order_by,
+    order_dir,
   });
 
   if (error) {
@@ -68,7 +87,17 @@ export async function GET(req: NextRequest) {
 
   return ok(page, {
     requestId,
-    meta: { has_more, cursor: nextCursor },
+    meta:
+      paginaRespondida === undefined
+        ? { has_more, cursor: nextCursor }
+        : {
+            has_more,
+            cursor: null,
+            page: paginaRespondida,
+            page_size: limit,
+            total,
+            total_pages: total_de_paginas,
+          },
   });
 }
 
@@ -116,11 +145,14 @@ export async function POST(req: NextRequest) {
   const cobrancaLigada = await moduloLigado(admin, "cobranca");
   if (parsed.data.plano_id !== undefined) {
     const plano = cobrancaLigada ? await lerPlano(admin, parsed.data.plano_id) : null;
-    if (plano === "erro") return fail("internal_error", "Não foi possível ler o plano", 500, { requestId });
+    if (plano === "erro")
+      return fail("internal_error", "Não foi possível ler o plano", 500, { requestId });
     if (!plano || plano.arquivado_em !== null) {
       return fail(
         "plano_invalido",
-        cobrancaLigada ? "Plano não encontrado ou arquivado." : "A cobrança está desligada nesta instalação.",
+        cobrancaLigada
+          ? "Plano não encontrado ou arquivado."
+          : "A cobrança está desligada nesta instalação.",
         422,
         { requestId },
       );
@@ -149,15 +181,22 @@ export async function POST(req: NextRequest) {
       const desligou = (error.message ?? "").includes("cobranca_desligada");
       return fail(
         "plano_invalido",
-        desligou ? "A cobrança está desligada nesta instalação." : "Plano não encontrado ou arquivado.",
+        desligou
+          ? "A cobrança está desligada nesta instalação."
+          : "Plano não encontrado ou arquivado.",
         422,
         { requestId },
       );
     }
     if (error.code === "22023" && (error.message ?? "").includes("agencias_desligado")) {
-      return fail("validation_error", "A gestão de agências está desligada nesta instalação.", 422, {
-        requestId,
-      });
+      return fail(
+        "validation_error",
+        "A gestão de agências está desligada nesta instalação.",
+        422,
+        {
+          requestId,
+        },
+      );
     }
     if (error.code === "23505" || error.code === "22023") {
       return fail("conflict", "Slug já existe ou a chave foi usada com outros dados", 409, {
@@ -185,6 +224,8 @@ export async function POST(req: NextRequest) {
       },
     });
   }
+  const inviterName =
+    adminCtx.user.user_metadata?.full_name ?? adminCtx.user.email ?? "Administrador";
   const ownerInvitation =
     request.owner_email === adminCtx.user.email?.trim().toLowerCase()
       ? null
@@ -195,13 +236,26 @@ export async function POST(req: NextRequest) {
           organizationId: org.id,
           orgName: org.display_name,
           inviterId: adminCtx.user.id,
-          inviterName:
-            adminCtx.user.user_metadata?.full_name ?? adminCtx.user.email ?? "Administrador",
+          inviterName,
           requestId,
           inviteId: org.invite_id,
           issuedAt: org.issued_at,
           dispatch: org.created,
         });
+  // #7208: a linha guarda o e-mail e as áreas escolhidas para o reenvio, e deixa o link revogável.
+  if (ownerInvitation) {
+    await registrarConviteDaCriacao(admin, {
+      inviteId: org.invite_id,
+      organizationId: org.id,
+      email: request.owner_email,
+      interfaceSettings: request.owner_interface_settings,
+      inviterId: adminCtx.user.id,
+      inviterName,
+      emailDispatched: ownerInvitation.email_dispatched,
+      issuedAt: org.issued_at,
+      expiresAt: ownerInvitation.expires_at,
+    });
+  }
   return ok(
     {
       id: org.id,

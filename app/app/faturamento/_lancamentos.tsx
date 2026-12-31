@@ -11,9 +11,10 @@
  * à comanda — mostrar o botão e deixar a recusa para o servidor ensinaria a
  * pessoa a tentar o que nunca vai funcionar.
  */
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { Paginacao } from "@/components/ui/paginacao";
 import { useT } from "@/hooks/i18n/useT";
 import { diaDeHojeLocal } from "@/lib/ai/pacing-knobs";
 import { formatCents, parseReaisToCents } from "@/lib/money";
@@ -47,8 +48,28 @@ export function ListaDeLancamentos({
   onCriar,
   onPagar,
   onRemover,
+  pagina,
+  tamanho,
+  total,
+  carregando,
+  erro,
+  tentarNovamente,
+  ordem,
+  onPagina,
+  onTamanho,
+  onOrdenar,
 }: {
   lancamentos: Lancamento[];
+  pagina?: number;
+  tamanho?: number;
+  total?: number;
+  carregando?: boolean;
+  erro?: boolean;
+  tentarNovamente?: () => void;
+  ordem?: "asc" | "desc";
+  onPagina?: (pagina: number) => void;
+  onTamanho?: (tamanho: number) => void;
+  onOrdenar?: () => void;
   contas: Conta[];
   /**
    * A moeda em que o valor é digitado (#3367): a da organização, que é a régua
@@ -58,7 +79,7 @@ export function ListaDeLancamentos({
    */
   moeda: string;
   podeLancar: boolean;
-  onCriar: (corpo: Record<string, unknown>) => void;
+  onCriar: (corpo: Record<string, unknown>) => Promise<unknown>;
   onPagar: (id: string) => void;
   onRemover: (id: string) => void;
 }) {
@@ -69,13 +90,15 @@ export function ListaDeLancamentos({
   const [contaId, setContaId] = useState("");
   const [data, setData] = useState(hoje);
   const [jaPago, setJaPago] = useState(true);
+  const [criando, setCriando] = useState(false);
+  const envioEmCurso = useRef(false);
 
   // Digitado na moeda da organização, viram centavos aqui (#3367): em dólar
   // `1,300` é mil e trezentos, e em real continua um e trinta. `parseReaisToCents`
   // devolve null no que não é dinheiro, e o botão fica desabilitado — em vez de
   // mandar NaN para uma rota que escreve no extrato.
   const cents = parseReaisToCents(valor, moeda);
-  const pode = podeLancar && descricao.trim().length > 0 && cents !== null && contaId !== "";
+  const pode = podeLancar && !criando && descricao.trim().length > 0 && cents !== null && contaId !== "";
 
   return (
     <section className="rounded-md border border-border p-3">
@@ -84,19 +107,30 @@ export function ListaDeLancamentos({
       {podeLancar ? (
         <form
           className="mb-3 flex flex-wrap items-end gap-2 border-b border-border pb-3"
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
-            if (!pode) return;
-            onCriar({
-              account_id: contaId,
-              direction: direcao,
-              amount_cents: cents,
-              description: descricao.trim(),
-              entry_date: data,
-              status: jaPago ? "paid" : "pending",
-            });
-            setDescricao("");
-            setValor("");
+            if (!pode || envioEmCurso.current) return;
+            // Keep the entered transaction visible until the server confirms it.
+            // Guard repeated submissions even before the pending render commits.
+            envioEmCurso.current = true;
+            setCriando(true);
+            try {
+              await onCriar({
+                account_id: contaId,
+                direction: direcao,
+                amount_cents: cents,
+                description: descricao.trim(),
+                entry_date: data,
+                status: jaPago ? "paid" : "pending",
+              });
+              setDescricao("");
+              setValor("");
+            } catch {
+              // The mutation already reports the error; the draft can be retried.
+            } finally {
+              envioEmCurso.current = false;
+              setCriando(false);
+            }
           }}
         >
           <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -104,6 +138,7 @@ export function ListaDeLancamentos({
             <select
               value={direcao}
               data-testid="lancamento-direcao"
+              disabled={criando}
               onChange={(e) => setDirecao(e.target.value as "in" | "out")}
               className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text max-md:min-h-11"
             >
@@ -117,6 +152,7 @@ export function ListaDeLancamentos({
             <select
               value={contaId}
               data-testid="lancamento-conta"
+              disabled={criando}
               onChange={(e) => setContaId(e.target.value)}
               className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text max-md:min-h-11"
             >
@@ -134,6 +170,7 @@ export function ListaDeLancamentos({
             <input
               value={descricao}
               data-testid="lancamento-descricao"
+              disabled={criando}
               onChange={(e) => setDescricao(e.target.value)}
               className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text max-md:min-h-11"
             />
@@ -146,6 +183,7 @@ export function ListaDeLancamentos({
               inputMode="decimal"
               placeholder="0,00"
               data-testid="lancamento-valor"
+              disabled={criando}
               onChange={(e) => setValor(e.target.value)}
               className="w-28 rounded-md border border-border bg-surface-elevated p-2 text-sm text-text max-md:min-h-11"
             />
@@ -157,6 +195,7 @@ export function ListaDeLancamentos({
               type="date"
               value={data}
               data-testid="lancamento-data"
+              disabled={criando}
               onChange={(e) => setData(e.target.value)}
               className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text max-md:min-h-11"
             />
@@ -167,6 +206,7 @@ export function ListaDeLancamentos({
               type="checkbox"
               checked={jaPago}
               data-testid="lancamento-ja-pago"
+              disabled={criando}
               onChange={(e) => setJaPago(e.target.checked)}
               className="size-4 rounded-sm border-border accent-accent"
             />
@@ -174,15 +214,41 @@ export function ListaDeLancamentos({
           </label>
 
           <Button type="submit" disabled={!pode} data-testid="incluir-lancamento">
-            {t("Lançar")}
+            {criando ? t("Salvando…") : t("Lançar")}
           </Button>
         </form>
       ) : null}
 
-      {lancamentos.length === 0 ? (
+      {erro ? (
+        <div role="alert">
+          <p>{t("Erro ao carregar lançamentos.")}</p>
+          <Button variant="outline" onClick={tentarNovamente}>
+            {t("Tentar novamente")}
+          </Button>
+          {pagina !== undefined && pagina > 1 && onPagina && (
+            <Button variant="outline" onClick={() => onPagina(pagina - 1)}>
+              {t("Página anterior")}
+            </Button>
+          )}
+        </div>
+      ) : carregando ? (
+        <p className="text-sm text-text-muted">{t("Carregando…")}</p>
+      ) : lancamentos.length === 0 ? (
         <p className="text-sm text-text-muted">{t("Nenhum lançamento no período.")}</p>
       ) : (
         <table className="w-full text-sm max-md:block">
+          {onOrdenar && (
+            <thead>
+              <tr>
+                <th scope="col" aria-sort={ordem === "asc" ? "ascending" : "descending"}>
+                  <button type="button" onClick={onOrdenar}>
+                    {t("Data")} {ordem === "asc" ? "↑" : "↓"}
+                  </button>
+                </th>
+                <th colSpan={4} />
+              </tr>
+            </thead>
+          )}
           <tbody className="max-md:block">
             {lancamentos.map((l) => (
               <tr
@@ -232,6 +298,21 @@ export function ListaDeLancamentos({
           </tbody>
         </table>
       )}
+      {!erro &&
+        !carregando &&
+        pagina !== undefined &&
+        tamanho !== undefined &&
+        total !== undefined &&
+        onPagina && (
+          <Paginacao
+            pagina={pagina}
+            tamanho={tamanho}
+            total={total}
+            totalDePaginas={Math.max(1, Math.ceil(total / tamanho))}
+            onPagina={onPagina}
+            onTamanho={onTamanho}
+          />
+        )}
     </section>
   );
 }

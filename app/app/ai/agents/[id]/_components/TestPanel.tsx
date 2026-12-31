@@ -1,4 +1,6 @@
 "use client";
+import { ContatoDoTeste } from "./ContatoDoTeste";
+import type { ContatoAutorizadoDoTeste } from "@/lib/ai/agents/contato-do-teste";
 /**
  * TestPanel — dry-run de uma version (S-13.12).
  *
@@ -222,6 +224,7 @@ export function TestPanel({ agent, draft, published, readOnly, channelSessions }
   const [message, setMessage] = React.useState("");
   const [contactName, setContactName] = React.useState("");
   const [contactPhone, setContactPhone] = React.useState("");
+  const [contatoReal, setContatoReal] = React.useState<ContatoAutorizadoDoTeste | null>(null);
   // Etiquetas SIMULADAS da conversa (spec 27): texto separado por vírgula; o servidor normaliza.
   const [contactTags, setContactTags] = React.useState("");
   const [pending, setPending] = React.useState(false);
@@ -252,7 +255,7 @@ export function TestPanel({ agent, draft, published, readOnly, channelSessions }
   const avisoDoNumero = decidirAvisoDoModoDeTeste({
     acesso: acessoDoCanal,
     numerosDeTeste: listaAutorizada.acesso?.test_phone_numbers ?? null,
-    numeroEmTeste: contactPhone,
+    numeroEmTeste: contatoReal?.phone_number ?? contactPhone,
   });
 
   if (!target) {
@@ -283,7 +286,9 @@ export function TestPanel({ agent, draft, published, readOnly, channelSessions }
       // nem volta ao preço. O recorte respeita o teto que a rota impõe.
       const history = historicoDaConversa(turnos);
       if (history.length > 0) body.history = history;
-      if (contactName.trim() || contactPhone.trim()) {
+      if (contatoReal) {
+        body.contact_id = contatoReal.id;
+      } else if (contactName.trim() || contactPhone.trim()) {
         body.sample_contact = {
           ...(contactName.trim() ? { name: contactName.trim() } : {}),
           ...(contactPhone.trim() ? { phone: contactPhone.trim() } : {}),
@@ -366,6 +371,14 @@ export function TestPanel({ agent, draft, published, readOnly, channelSessions }
           />
         </div>
 
+        <ContatoDoTeste
+          value={contatoReal}
+          disabled={pending || readOnly}
+          onChange={(c) => {
+            setContatoReal(c);
+            setTurnos([]);
+          }}
+        />
         <div className="grid grid-cols-2 gap-2">
           <div className="space-y-2">
             <Label htmlFor="test-name">{t("Nome (opcional)")}</Label>
@@ -374,7 +387,7 @@ export function TestPanel({ agent, draft, published, readOnly, channelSessions }
               value={contactName}
               onChange={(e) => setContactName(e.target.value)}
               placeholder="Maria"
-              disabled={pending || readOnly}
+              disabled={pending || readOnly || !!contatoReal}
             />
           </div>
           <div className="space-y-2">
@@ -384,7 +397,7 @@ export function TestPanel({ agent, draft, published, readOnly, channelSessions }
               value={contactPhone}
               onChange={(e) => setContactPhone(e.target.value)}
               placeholder={telefoneExemplo}
-              disabled={pending || readOnly}
+              disabled={pending || readOnly || !!contatoReal}
             />
           </div>
         </div>

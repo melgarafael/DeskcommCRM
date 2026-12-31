@@ -30,7 +30,10 @@ vi.mock("@/lib/atendimento/fronteira-server", () => ({
   currentExecutionJob: vi.fn(() => null),
   currentExecutionAgentOperation: vi.fn(() => null),
 }));
-vi.mock("@/lib/instalacao/modulos", () => ({ moduloLigado: vi.fn(async () => deps.amigoLigado) }));
+vi.mock("@/lib/instalacao/modulos", () => ({
+  moduloLigado: vi.fn(async () => deps.amigoLigado),
+  modulosLigados: vi.fn(async () => (deps.amigoLigado ? ["amigo"] : [])),
+}));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => deps.admin.current ?? {}) }));
 vi.mock("@/lib/amigo/service", () => ({ executeAmigo: deps.executeAmigo }));
 vi.mock("@/lib/agenda/consulta", async (importOriginal) => {
@@ -67,7 +70,7 @@ vi.mock("@/lib/api/idempotency", async (importOriginal) => {
         if (anterior.hash !== hash) return { tipo: "conflito" };
         return { tipo: "replay", resposta: anterior.resposta, status: anterior.status };
       }
-      const { resposta, status } = await e.executar();
+      const { resposta, status } = await e.executar(undefined as never);
       recibos.set(id, { hash, resposta, status });
       return { tipo: "executou", resposta, status };
     }),

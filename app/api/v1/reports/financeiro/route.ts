@@ -23,15 +23,15 @@ import { z } from "zod";
 
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { ok, fail } from "@/lib/api/wrappers";
-import { periodoPassaDoTeto } from "@/lib/relatorios/janela";
+import { semLinhasPessoais } from "@/lib/inbox/contato-e-pessoal";
+import { periodoPadrao, periodoPassaDoTeto } from "@/lib/relatorios/janela";
+import { fusoUtilizavel } from "@/lib/tempo/fusos";
 
 export const dynamic = "force-dynamic";
 
-/** Quantos dias um período pode cobrir. */
-
 const periodoSchema = z.object({
-  de: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inicial inválida."),
-  ate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data final inválida."),
+  de: z.iso.date({ message: "Data inicial inválida." }).optional(),
+  ate: z.iso.date({ message: "Data final inválida." }).optional(),
 });
 
 export async function GET(req: NextRequest): Promise<Response> {
@@ -48,37 +48,67 @@ export async function GET(req: NextRequest): Promise<Response> {
   if (teto) return teto;
 
   const url = new URL(req.url);
-  const hoje = new Date().toISOString().slice(0, 10);
-  const primeiroDoMes = `${hoje.slice(0, 7)}-01`;
-
   const lido = periodoSchema.safeParse({
-    de: url.searchParams.get("de") ?? primeiroDoMes,
-    ate: url.searchParams.get("ate") ?? hoje,
+    de: url.searchParams.get("de") ?? undefined,
+    ate: url.searchParams.get("ate") ?? undefined,
   });
   if (!lido.success) {
     return fail("validation_failed", lido.error.issues[0]?.message ?? "período inválido", 422, {
       requestId,
     });
   }
-  if (lido.data.de > lido.data.ate) {
+  const supabase = authz.supabase;
+  let { de, ate } = lido.data;
+  if (!de || !ate) {
+    // Match the local calendar and fallback used by fn_relatorio_financeiro.
+    const { data: org, error } = await supabase
+      .from("organizations")
+      .select("timezone")
+      .eq("id", authz.organizationId)
+      .maybeSingle();
+    if (error) return fail("internal_error", error.message, 500, { requestId });
+    const defaults = periodoPadrao(new Date(), fusoUtilizavel(org?.timezone));
+    de ??= defaults.de;
+    ate ??= defaults.ate;
+  }
+  if (de > ate) {
     // Invertido devolveria zero em tudo, e zero lê como "não faturamos nada" —
     // a resposta errada mais convincente que este relatório pode dar.
     return fail("validation_failed", "A data inicial é depois da final.", 422, { requestId });
   }
 
   // O teto e a conta são compartilhados com `/reports/comercial` (`lib/relatorios/janela.ts`).
-  if (periodoPassaDoTeto(lido.data.de, lido.data.ate)) {
+  if (periodoPassaDoTeto(de, ate)) {
     return fail("validation_failed", "O período não pode passar de 400 dias.", 422, { requestId });
   }
 
-  const supabase = authz.supabase;
   const { data, error } = await supabase.rpc("fn_relatorio_financeiro", {
     p_org: authz.organizationId,
-    p_de: lido.data.de,
-    p_ate: lido.data.ate,
+    p_de: de,
+    p_ate: ate,
   });
 
   if (error) return fail("internal_error", error.message, 500, { requestId });
 
-  return ok(data, { requestId });
+  return ok(authz.via === "token" ? await semClientesPessoais(authz.organizationId, data) : data, { requestId });
+}
+
+interface BlocoDoRelatorio {
+  por_cliente?: Array<{ contact_id: string }>;
+}
+
+/**
+ * O relatório que o token lê: contato pessoal não aparece em `por_cliente`, no topo nem em cada moeda.
+ * Os totais são os da empresa.
+ */
+async function semClientesPessoais(organizationId: string, dados: unknown): Promise<unknown> {
+  const relatorio = dados as (BlocoDoRelatorio & { por_moeda?: Record<string, BlocoDoRelatorio> }) | null;
+  if (!relatorio) return relatorio;
+  const recortar = async <T extends BlocoDoRelatorio>(bloco: T): Promise<T> => ({
+    ...bloco,
+    por_cliente: await semLinhasPessoais(organizationId, bloco.por_cliente ?? [], { contact_id: "contacts" }),
+  });
+  const porMoeda: Record<string, BlocoDoRelatorio> = {};
+  for (const [moeda, bloco] of Object.entries(relatorio.por_moeda ?? {})) porMoeda[moeda] = await recortar(bloco);
+  return { ...(await recortar(relatorio)), por_moeda: porMoeda };
 }

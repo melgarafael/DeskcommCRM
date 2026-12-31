@@ -92,6 +92,12 @@ describe("o diálogo pede legenda só onde ela chega (#3151)", () => {
     },
   );
 
+  it("mostra a prévia de uma imagem conhecida mesmo sem tipo informado pelo navegador", () => {
+    montar([arquivo("print.png", "")]);
+
+    expect(screen.getByRole("img", { name: "print.png" })).toBeTruthy();
+  });
+
   it("CONTROLE: fila MISTA (imagem + áudio) mantém o campo e a legenda inicial", () => {
     const { onSend, enviar } = montar([IMAGEM, AUDIO], "Olha a tabela");
 

@@ -144,4 +144,40 @@ describe("tela — cadastrar a sala, escolher ao marcar, ver no compromisso", ()
     const labels = screen.getAllByLabelText(/Pessoas ao mesmo tempo/);
     expect(labels.length).toBeGreaterThan(0);
   });
+
+  it("a tela deixa reordenar e envia a ordem escolhida como preferência", async () => {
+    const base = serviceData(true);
+    AC.get.mockResolvedValue({
+      data: {
+        ...base,
+        service: {
+          ...base.service,
+          professionals: ["22222222-2222-4222-8222-222222222222", "11111111-1111-4111-8111-111111111111"],
+          schedule: [{ weekday: 1, on_date: null, timing_kind: "fixed", start_minute: 600, end_minute: null, duration_minutes: null, capacity_rule: "inherit", capacity_limit: null }],
+        },
+      },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ConfiguracaoDoServico typeId="33333333-3333-4333-8333-333333333333" name="Serviço" pessoas={[{ id: "11111111-1111-4111-8111-111111111111", nome: "Ana" }, { id: "22222222-2222-4222-8222-222222222222", nome: "Bia" }]} onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+
+    // A ordem salva é a da clínica: Bia (p-2) primeiro, Ana (p-1) depois.
+    const lista = await screen.findByLabelText("Ordem de preferência");
+    expect(lista.querySelector("li")).toHaveTextContent("Bia");
+
+    fireEvent.click(screen.getByLabelText("Mover para cima: Ana"));
+    expect(lista.querySelector("li")).toHaveTextContent("Ana");
+
+    AC.post.mockResolvedValue({ data: { future_reservations: 0 } });
+    fireEvent.submit(screen.getByText("Salvar programação").closest("form")!);
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+
+    expect(AC.post).toHaveBeenCalledWith("/api/v1/agenda/servicos", expect.objectContaining({
+      action: "configure",
+      config: expect.objectContaining({ professionals: ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"] }),
+    }));
+  });
 });

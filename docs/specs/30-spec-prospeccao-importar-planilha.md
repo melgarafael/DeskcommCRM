@@ -212,7 +212,7 @@ Arquivo novo `app/api/v1/prospecting/importar/route.ts` (multipart não cabe na 
   `{ previa: true, entram, recusadas, total_recusadas, total_linhas, resumo, colunas_ignoradas }`,
   não cria campanha, não audita e não escreve nada.
 - Sucesso `ok()` com `{ campaign_id, inseridos, ja_na_base, recusadas: [{linha, telefone, codigo, motivo, detalhe?}] (até 100), total_recusadas, total_linhas, resumo, colunas_ignoradas, repetida }`.
-- `resumo` = contagem por motivo (`sem_nome`, `sem_telefone`, `telefone_invalido`, `repetido_na_planilha`, `contato_do_crm`, `suprimido_lgpd`), com os zerados presentes — a tela não esconde coluna.
+- `resumo` = contagem por motivo (`sem_nome`, `sem_telefone`, `telefone_invalido`, `repetido_na_planilha`, `contato_do_crm`, `ja_em_campanha`, `suprimido_lgpd`), com os zerados presentes — a tela não esconde coluna. `ja_em_campanha` não sai da prévia: é a linha que o `unique` de telefone por organização barrou na escrita (já é candidata desta ou de outra campanha).
 - `audit({ action: "prospecting.changed", metadata: { operation: "importar_planilha", arquivo_bytes, linhas, inseridos, ja_na_base, recusadas, motivos, classes_puras } })` — **sem** nome de arquivo nem dado de linha (nome de arquivo pode conter nome de pessoa); `motivos` é contagem por motivo, o suficiente para provar que a supressão rodou.
 - Emite `prospecting.changed` como as outras ações (a tela já reage a ele).
 

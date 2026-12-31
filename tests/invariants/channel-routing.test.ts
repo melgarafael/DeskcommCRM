@@ -25,7 +25,7 @@ beforeEach(async () => {
   await query("update user_organizations set revoked_at=null,role='agent' where organization_id=$1 and user_id=any($2)", [org, [ana, bruno]]);
   await query("delete from channel_routing_policies where organization_id=$1", [org]);
   await query("update conversations set assigned_to_user_id=null,assignee_kind=null,status='open' where organization_id=$1", [org]);
-  await query("insert into attendant_availability(organization_id,user_id,is_available,capacity,schedule) values($1,$2,true,1,'{}') on conflict(organization_id,user_id) do update set is_available=true,capacity=1,schedule='{}'", [org, ana]);
+  await query("insert into attendant_availability(organization_id,user_id,is_available,capacity,schedule) values($1,$2,true,1,'{}') on conflict(organization_id,user_id) do update set is_available=true,capacity=1,capacity_unlimited=false,online_any_time=false,schedule='{}'", [org, ana]);
 });
 
 describe("roteamento instalado e transacional", () => {
@@ -74,6 +74,27 @@ describe("roteamento instalado e transacional", () => {
   });
   it("duas conversas concorrentes disputam uma única vaga global", async () => {
     expect((await Promise.all([claim(conv), claim(second)])).sort()).toEqual(["assigned", "capacity_changed"]);
+  });
+  it("sem limite (capacity_unlimited): a segunda conversa também é atribuída, com a carga acima da capacidade (A29)", async () => {
+    await query("update attendant_availability set capacity_unlimited=true where organization_id=$1 and user_id=$2", [org, ana]);
+    expect(await claim(conv)).toBe("assigned");
+    // capacity = 1 e a carga já é 1: sem a coluna, esta seria `capacity_changed`
+    // (o teste "disputam uma única vaga", logo acima, é o controle).
+    expect(await claim(second)).toBe("assigned");
+    const r = await query("select count(*)::int as n from conversations where organization_id=$1 and assigned_to_user_id=$2 and id=any($3)", [org, ana, [conv, second]]);
+    expect(r.rows[0].n).toBe(2);
+  });
+  it("ligar \"Sem limite\" acorda o rodízio, como mudar a capacidade (A29)", async () => {
+    const pedidos = async () => (await query("select count(*)::int as n from event_log where organization_id=$1 and event_type='conversation.routing_requested' and payload->>'conversation_id'=$2", [org, conv])).rows[0].n;
+    await query("delete from event_log where organization_id=$1 and event_type='conversation.routing_requested'", [org]);
+    await query("update attendant_availability set capacity_unlimited=true where organization_id=$1 and user_id=$2", [org, ana]);
+    expect(await pedidos()).toBeGreaterThan(0);
+  });
+  it("ligar \"A qualquer hora\" acorda o rodízio, como mudar a jornada (A29)", async () => {
+    const pedidos = async () => (await query("select count(*)::int as n from event_log where organization_id=$1 and event_type='conversation.routing_requested' and payload->>'conversation_id'=$2", [org, conv])).rows[0].n;
+    await query("delete from event_log where organization_id=$1 and event_type='conversation.routing_requested'", [org]);
+    await query("update attendant_availability set online_any_time=true where organization_id=$1 and user_id=$2", [org, ana]);
+    expect(await pedidos()).toBeGreaterThan(0);
   });
   it("alteração de jornada entre seleção e claim invalida o snapshot", async () => {
     await query("update attendant_availability set schedule='{\"timezone\":\"UTC\"}' where organization_id=$1 and user_id=$2", [org, ana]);
@@ -314,17 +335,60 @@ describe("fronteiras de política e reserva", () => {
 
 
 describe("worker real contra PostgreSQL — ponte SQL, sem HTTP PostgREST", () => {
-  it("timestamp do trigger permite persistir requeue/attempts/aviso; payload inválido fica terminal", async () => {
+  it("no teto o pedido TERMINA e o tick seguinte não reagenda a conversa (#3916)", async () => {
     await policy([]);
     await query("update organizations set settings=jsonb_set(settings,'{routing}','{\"mode\":\"round_robin\",\"max_retries\":1,\"backoff_seconds\":1}') where id=$1",[org]);
     await query("delete from event_log where organization_id=$1 and event_type='conversation.routing_requested'",[org]);
+    await query("delete from agent_inbox_items where organization_id=$1 and kind='routing_unassigned'",[org]);
     await query("select fn_request_channel_routing($1,$2)",[org,conv]);
     await query("update event_log set attempts=1,next_attempt_at=null where organization_id=$1 and entity_id=$2 and event_type='conversation.routing_requested'",[org,conv]);
     const adapter=routingPgSupabase(pool);vi.mocked(createAdminClient).mockReturnValue(adapter.client as never);
     const now=new Date(); const result=await runRoutingWorker({now});
+    // O evento CHEGOU no teto: antes daqui ele saía `pending` com
+    // `next_attempt_at = now + 900 s` e voltava a cada rodada, para sempre.
+    expect(result.outcomes.exhausted_no_eligible, JSON.stringify(result)).toBe(1);
+    expect(result.outcomes.requeued_no_eligible).toBe(0);
+    expect(adapter.errors).toEqual([]);
+    const evento=(await query("select status,attempts,next_attempt_at,metadata,updated_at from event_log where organization_id=$1 and entity_id=$2 and event_type='conversation.routing_requested'",[org,conv])).rows[0];
+    expect(evento.status).toBe("done");
+    expect(evento.attempts).toBe(1);
+    expect(evento.metadata.outcome).toBe("exhausted_no_eligible");
+    expect(evento.metadata.exhausted).toMatchObject({ reason: "no_eligible_exhausted", attempts: 1 });
+
+    // O aviso sai UMA vez, na transição — não a cada rodada.
+    const avisos=async()=>(await query("select count(*)::int n from agent_inbox_items where organization_id=$1 and kind='routing_unassigned' and ref_id=$2",[org,conv])).rows[0].n;
+    expect(await avisos()).toBe(1);
+    // E o corpo não promete mais a retentativa que deixou de existir (9653).
+    const corpo=(await query("select body from agent_inbox_items where organization_id=$1 and kind='routing_unassigned' and ref_id=$2",[org,conv])).rows[0].body as string;
+    expect(corpo).toContain("A conversa fica na fila esperando alguém.");
+    expect(corpo).not.toContain("continuará tentando");
+
+    // PROVA DA PARADA: o tick seguinte não encontra nada a fazer e não escreve
+    // na linha. `updated_at` é o mesmo ⇒ nenhum UPDATE, e não há requeue.
+    const proximo=await runRoutingWorker({now:new Date(now.getTime()+60_000)});
+    expect(proximo.batch_size).toBe(0);
+    expect(proximo.outcomes.exhausted_no_eligible).toBe(0);
+    expect(proximo.outcomes.requeued_no_eligible).toBe(0);
+    const depois=(await query("select status,attempts,next_attempt_at,updated_at from event_log where organization_id=$1 and entity_id=$2 and event_type='conversation.routing_requested'",[org,conv])).rows[0];
+    expect(depois.status).toBe("done");
+    expect(depois.attempts).toBe(1);
+    expect(depois.updated_at).toEqual(evento.updated_at);
+    expect(await avisos()).toBe(1);
+  });
+
+  it("abaixo do teto o pedido é reagendado com o backoff da config; payload inválido fica terminal", async () => {
+    await policy([]);
+    await query("update organizations set settings=jsonb_set(settings,'{routing}','{\"mode\":\"round_robin\",\"max_retries\":2,\"backoff_seconds\":5}') where id=$1",[org]);
+    await query("delete from event_log where organization_id=$1 and event_type='conversation.routing_requested'",[org]);
+    await query("select fn_request_channel_routing($1,$2)",[org,conv]);
+    await query("update event_log set attempts=0,next_attempt_at=null where organization_id=$1 and entity_id=$2 and event_type='conversation.routing_requested'",[org,conv]);
+    const adapter=routingPgSupabase(pool);vi.mocked(createAdminClient).mockReturnValue(adapter.client as never);
+    const now=new Date(); const result=await runRoutingWorker({now});
     expect(result.outcomes.requeued_no_eligible).toBe(1);expect(adapter.errors).toEqual([]);
     const pending=(await query("select status,attempts,next_attempt_at from event_log where organization_id=$1 and entity_id=$2 and event_type='conversation.routing_requested'",[org,conv])).rows[0];
-    expect(pending.status).toBe("pending");expect(pending.attempts).toBe(1);expect(new Date(pending.next_attempt_at).getTime()).toBe(now.getTime()+900000);
+    expect(pending.status).toBe("pending");expect(pending.attempts).toBe(1);
+    // O backoff é o DA CONFIG (5 s) — o piso de 900 s era o passo do laço.
+    expect(new Date(pending.next_attempt_at).getTime()).toBe(now.getTime()+5000);
     await query("update event_log set payload=jsonb_build_object('conversation_id','not-a-uuid','organization_id',$1::text),next_attempt_at=null where organization_id=$1 and entity_id=$2 and event_type='conversation.routing_requested'",[org,conv]);
     expect((await runRoutingWorker()).outcomes.skipped_invalid_payload).toBe(1);
     expect((await query("select status from event_log where organization_id=$1 and entity_id=$2 and event_type='conversation.routing_requested'",[org,conv])).rows[0].status).toBe("done");

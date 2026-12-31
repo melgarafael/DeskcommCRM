@@ -13,7 +13,8 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 
 import { audit } from "@/lib/audit";
-import { loadAuthUser, resolveActiveOrg } from "@/lib/auth/server";
+import { loadAuthUser, mfaEmDivida, resolveActiveOrg } from "@/lib/auth/server";
+import { supportWriteError } from "@/lib/impersonate/support";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Role } from "@/lib/auth/types";
@@ -35,10 +36,18 @@ type AdminGuard =
 async function ensureAdmin(): Promise<AdminGuard> {
   const authUser = await loadAuthUser();
   if (!authUser) return { kind: "fail", result: { ok: false, error: "unauthenticated" } };
+  if (supportWriteError(authUser.support)) {
+    return { kind: "fail", result: { ok: false, error: "forbidden_role" } };
+  }
   const activeOrg = await resolveActiveOrg(authUser);
   if (!activeOrg) return { kind: "fail", result: { ok: false, error: "forbidden_tenant" } };
   if (ROLE_RANK[activeOrg.role] < ROLE_RANK.admin) {
     return { kind: "fail", result: { ok: false, error: "forbidden_role" } };
+  }
+  // Administração de agente é escrita de dono: o segundo fator cadastrado vale
+  // aqui como vale na chave da IA e nas settings.
+  if (await mfaEmDivida()) {
+    return { kind: "fail", result: { ok: false, error: "mfa_required" } };
   }
   return { kind: "ok", authUser, activeOrg };
 }
@@ -96,7 +105,7 @@ export async function unpauseAgentAction(id: string): Promise<ActionResult> {
   const admin = createAdminClient();
   const { data: existing } = await admin
     .from("ai_agents")
-    .select("id, kind, archived_at, is_active, published_version_id")
+    .select("id, channel, archived_at, is_active, published_version_id")
     .eq("id", id)
     .eq("organization_id", activeOrg.orgId)
     .maybeSingle();
@@ -104,12 +113,16 @@ export async function unpauseAgentAction(id: string): Promise<ActionResult> {
   if (!existing) return { ok: false, error: "not_found" };
   if (existing.archived_at) return { ok: false, error: "state_conflict" };
 
-  if (!existing.published_version_id)
+  // Resuming calls only clears a pause. It must never activate a disabled registration.
+  if (existing.channel === "voice") {
+    if (!existing.is_active) return { ok: false, error: "state_conflict" };
+  } else if (!existing.published_version_id) {
     return {
       ok: false,
       error: "publish_required",
       message: "Conclua a configuração e publique uma versão.",
     };
+  }
   const { error } = await admin
     .from("ai_agents")
     .update({ paused_at: null, updated_at: new Date().toISOString() })

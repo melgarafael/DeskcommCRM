@@ -36,6 +36,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { Actor } from "@/lib/api/handlers/types";
 import { audit } from "@/lib/audit";
+import { preencherCarteiraVaziaAoAssumir } from "@/lib/carteira/preenche-ao-assumir";
 import { registrarTrocaDeComando } from "@/lib/inbox/atividade-de-comando";
 import { conversaFicaComQuemAtendeu } from "@/lib/schemas/routing";
 
@@ -111,6 +112,14 @@ export async function assumirConversaAposEnvio(
       p_organization_id: p.organizationId,
     });
     if (emitErr) console.error("[inbox.assumir] emit_event failed", emitErr.message);
+    // Quem responde e assume a conversa de um cliente sem carteira passa a ser o
+    // dono dele — a mesma regra do botão Assumir.
+    await preencherCarteiraVaziaAoAssumir({
+      organizationId: p.organizationId,
+      contactId: (claimed[0] as { contact_id: string | null }).contact_id,
+      atorId: p.actor.id,
+      requestId: p.requestId,
+    });
   } catch (claimError) {
     console.error("[inbox.assumir] claim after reply failed", claimError);
   }

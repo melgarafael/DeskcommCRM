@@ -91,6 +91,17 @@ it("com conexão: mostra o código para colar com a chave e a origem desta pági
   );
 });
 
+it("ao lado de Copiar link há Abrir link, que abre o link direto em outra aba", async () => {
+  h.get.mockResolvedValue({ data: comConexao });
+  mount();
+  await screen.findByLabelText("Link direto");
+  expect(screen.getByRole("button", { name: "Copiar link" })).toBeTruthy();
+  const abrir = screen.getByRole("link", { name: "Abrir link" }) as HTMLAnchorElement;
+  expect(abrir.getAttribute("href")).toBe(`${window.location.origin}/chat/${CHAVE}`);
+  expect(abrir.getAttribute("target")).toBe("_blank");
+  expect(abrir.getAttribute("rel")).toBe("noopener noreferrer");
+});
+
 it("copiar sem permissão do navegador avisa em vez de falhar em silêncio", async () => {
   h.get.mockResolvedValue({ data: comConexao });
   Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
@@ -163,6 +174,29 @@ it("salvar teto_anonimo manda o número para o servidor; fora de 1 a 200 não en
   fireEvent.click(screen.getByRole("button", { name: "Salvar teto" }));
   expect(screen.getByText(/Use um número inteiro de 1 a 200./)).toBeTruthy();
   expect(h.patch).not.toHaveBeenCalledWith(ROTA, { config: { teto_anonimo: 201 } });
+});
+
+it("sem os tetos ligados na instalação, o campo do teto diário não aparece", async () => {
+  h.get.mockResolvedValue({ data: { ...comConexao, limites_diarios: false } });
+  mount();
+  await screen.findByLabelText("Cor");
+  expect(screen.queryByLabelText("Quantas mensagens por dia")).toBeNull();
+});
+
+it("salvar teto_diario manda o número; acima de 10000 não envia", async () => {
+  h.get.mockResolvedValue({ data: { ...comConexao, limites_diarios: true } });
+  h.patch.mockResolvedValue({ data: { id: "conexao-1" } });
+  mount();
+  const teto = (await screen.findByLabelText("Quantas mensagens por dia")) as HTMLInputElement;
+
+  fireEvent.change(teto, { target: { value: "10001" } });
+  fireEvent.click(screen.getByRole("button", { name: "Salvar teto diário" }));
+  expect(screen.getByText("Use um número inteiro de 1 a 10000.")).toBeTruthy();
+  expect(h.patch).not.toHaveBeenCalled();
+
+  fireEvent.change(teto, { target: { value: "150" } });
+  fireEvent.click(screen.getByRole("button", { name: "Salvar teto diário" }));
+  await waitFor(() => expect(h.patch).toHaveBeenCalledWith(ROTA, { config: { teto_diario: 150 } }));
 });
 
 it("salvar domínios manda só a lista; cor fora do formato #rrggbb não sai", async () => {

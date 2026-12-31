@@ -15,10 +15,15 @@ import ts from "typescript";
  * O que ele cobra (e o que ele NÃO cobra):
  *
  *   - motivo LITERAL (string) → cobrado: precisa de frase no mapa;
+ *   - construtor que leva um parâmetro para `detail.reason` ou para `error`
+ *     (`pulou(reason)`, `registrarBloqueioPorLimite(..., motivo)`) → o literal
+ *     passado na chamada também é cobrado (#6579, #6593);
  *   - motivo DINÂMICO (`guarda.reason`, `acesso.motivo`, …) → precisa de uma
  *     declaração de origem (`DeclaracaoDeOrigem`) dizendo de onde ele vem, com
  *     `porque` escrito; quando a origem é um arquivo, o produtor é varrido e os
- *     literais de lá entram na cobrança;
+ *     literais de lá entram na cobrança. Definição não basta: a função que
+ *     monta o resultado precisa ter chamador — objeto literal dentro de função
+ *     nunca chamada não é emissão (#6593);
  *   - texto de gente no canal `error` (`err.message`, `result.message`,
  *     `String(err)`) → NÃO é cobrado por nome: por contrato é a mensagem crua do
  *     erro, não um código. É a fronteira declarada desta guarda — o que ela
@@ -34,6 +39,12 @@ export type Dinamica = {
   arquivo: string;
   linha: number;
   canal: "reason" | "error";
+  /**
+   * `false` quando a função que monta o resultado não é exportada e não aparece
+   * como valor em lugar nenhum do arquivo: o objeto literal existe, mas nada o
+   * emite (#6593).
+   */
+  temChamador: boolean;
 };
 
 export type Varredura = {
@@ -122,6 +133,7 @@ function analisarResultado(
   arquivo: string,
   sf: ts.SourceFile,
   saida: Varredura,
+  temChamador: () => boolean,
 ): void {
   const props = propriedades(obj);
   const detalhe = props.get("detail");
@@ -149,6 +161,7 @@ function analisarResultado(
         arquivo,
         linha: linhaDe(motivo),
         canal: "reason",
+        temChamador: temChamador(),
       });
     }
   }
@@ -161,10 +174,231 @@ function analisarResultado(
     } else {
       const expressao = erro.getText(sf);
       if (ts.isTemplateExpression(erro) || SUFIXO_DE_CODIGO.test(expressao)) {
-        saida.dinamicas.push({ expressao, arquivo, linha: linhaDe(erro), canal: "error" });
+        saida.dinamicas.push({
+          expressao,
+          arquivo,
+          linha: linhaDe(erro),
+          canal: "error",
+          temChamador: temChamador(),
+        });
       }
     }
   }
+}
+
+/**
+ * Construtores do arquivo: função que devolve resultado de ação levando um
+ * código de um parâmetro para o resultado. Dois canais contam, porque os dois
+ * chegam à tela sem passar por um literal no objeto:
+ *
+ *   - `detail.reason` (`pulou(reason)`, `resumoVazio(motivo)`, #6579);
+ *   - `error` (`registrarBloqueioPorLimite(..., motivo)` em engine.ts, #6593).
+ *
+ * Devolve nome → posição do parâmetro. Sem isto o literal passado na CHAMADA
+ * (`pulou("contato_sem_conversa")`, `registrarBloqueioPorLimite(..., "uma_vez_por_contato")`)
+ * não aparece em objeto nenhum e escapa.
+ */
+function construtoresDoArquivo(sf: ts.SourceFile): Map<string, number> {
+  const construtores = new Map<string, number>();
+  const registrar = (
+    nome: string,
+    funcao: ts.FunctionDeclaration | ts.ArrowFunction | ts.FunctionExpression,
+  ): void => {
+    if (!funcao.body) return;
+    const parametros = funcao.parameters.map((p) => (ts.isIdentifier(p.name) ? p.name.text : null));
+    const posicaoDoParametro = (valor: ts.Expression | undefined): number => {
+      if (!valor || !ts.isIdentifier(valor)) return -1;
+      return parametros.indexOf(valor.text);
+    };
+    const marcar = (valor: ts.Expression | undefined): void => {
+      const posicao = posicaoDoParametro(valor);
+      if (posicao >= 0) construtores.set(nome, posicao);
+    };
+    const procurar = (no: ts.Node): void => {
+      if (ts.isObjectLiteralExpression(no)) {
+        const props = propriedades(no);
+        const detalhe = props.get("detail");
+        const detalheObj = detalhe && ts.isObjectLiteralExpression(detalhe) ? detalhe : null;
+        // Quem monta `explicacao` já escreveu a frase (mesma isenção de `analisarResultado`).
+        const isento =
+          detalheObj !== null &&
+          detalheObj.properties.some(
+            (m) => !ts.isSpreadAssignment(m) && ts.isIdentifier(m.name) && m.name.text === "explicacao",
+          );
+        if (props.has("status") && !isento) {
+          if (detalheObj) {
+            for (const membro of detalheObj.properties) {
+              let origem: string | null = null;
+              if (ts.isShorthandPropertyAssignment(membro) && membro.name.text === "reason") origem = "reason";
+              if (
+                ts.isPropertyAssignment(membro) &&
+                ts.isIdentifier(membro.name) &&
+                membro.name.text === "reason" &&
+                ts.isIdentifier(membro.initializer)
+              ) {
+                origem = membro.initializer.text;
+              }
+              const posicao = origem === null ? -1 : parametros.indexOf(origem);
+              if (posicao >= 0) construtores.set(nome, posicao);
+            }
+          }
+          // O canal `error` de um construtor: `{ status, error: motivo }` com o
+          // código vindo do parâmetro. `registrarBloqueioPorLimite` monta assim
+          // o resultado de cada ação bloqueada pela reserva de contato (#6593).
+          for (const membro of no.properties) {
+            if (ts.isShorthandPropertyAssignment(membro) && membro.name.text === "error") {
+              marcar(membro.name);
+            } else if (
+              ts.isPropertyAssignment(membro) &&
+              ts.isIdentifier(membro.name) &&
+              membro.name.text === "error"
+            ) {
+              marcar(membro.initializer);
+            }
+          }
+        }
+      }
+      ts.forEachChild(no, procurar);
+    };
+    procurar(funcao.body);
+  };
+  const visitar = (no: ts.Node): void => {
+    if (ts.isFunctionDeclaration(no) && no.name) registrar(no.name.text, no);
+    if (
+      ts.isVariableDeclaration(no) &&
+      ts.isIdentifier(no.name) &&
+      no.initializer &&
+      (ts.isArrowFunction(no.initializer) || ts.isFunctionExpression(no.initializer))
+    ) {
+      registrar(no.name.text, no.initializer);
+    }
+    ts.forEachChild(no, visitar);
+  };
+  visitar(sf);
+  return construtores;
+}
+
+/**
+ * Função NOMEADA mais próxima que envolve o nó; `null` quando o nó mora no
+ * código de módulo. Callbacks sem nome (`.map((a) => ({ … }))`) não são uma
+ * função em si — sobe para quem chamou o callback.
+ */
+function funcaoQueEnvolve(no: ts.Node): { nome: string; no: ts.Node } | null {
+  let atual: ts.Node | undefined = no.parent;
+  while (atual) {
+    if (ts.isFunctionDeclaration(atual) && atual.name) return { nome: atual.name.text, no: atual };
+    if (ts.isMethodDeclaration(atual) && atual.name && ts.isIdentifier(atual.name)) {
+      return { nome: atual.name.text, no: atual };
+    }
+    if (
+      ts.isVariableDeclaration(atual) &&
+      ts.isIdentifier(atual.name) &&
+      atual.initializer &&
+      (ts.isArrowFunction(atual.initializer) || ts.isFunctionExpression(atual.initializer))
+    ) {
+      return { nome: atual.name.text, no: atual.initializer };
+    }
+    atual = atual.parent;
+  }
+  return null;
+}
+
+/** O identificador é usado como VALOR (chamada, referência, shorthand), não como nome? */
+function ehReferenciaDeValor(no: ts.Identifier): boolean {
+  const pai = no.parent;
+  if (!pai) return false;
+  if (
+    ts.isImportSpecifier(pai) ||
+    ts.isExportSpecifier(pai) ||
+    ts.isImportClause(pai) ||
+    ts.isNamespaceImport(pai)
+  ) {
+    return false;
+  }
+  if (ts.isPropertyAccessExpression(pai) && pai.name === no) return false;
+  if (ts.isQualifiedName(pai) && pai.right === no) return false;
+  if (ts.isPropertyAssignment(pai) && pai.name === no) return false;
+  if (ts.isBindingElement(pai) && pai.name === no) return false;
+  if (ts.isParameter(pai) && pai.name === no) return false;
+  if (ts.isVariableDeclaration(pai) && pai.name === no) return false;
+  if (ts.isFunctionDeclaration(pai) && pai.name === no) return false;
+  if (ts.isFunctionExpression(pai) && pai.name === no) return false;
+  if (ts.isClassDeclaration(pai) && pai.name === no) return false;
+  if (ts.isClassExpression(pai) && pai.name === no) return false;
+  if (ts.isInterfaceDeclaration(pai) && pai.name === no) return false;
+  if (ts.isTypeAliasDeclaration(pai) && pai.name === no) return false;
+  if (ts.isEnumDeclaration(pai) && pai.name === no) return false;
+  if (ts.isMethodDeclaration(pai) && pai.name === no) return false;
+  if (ts.isMethodSignature(pai) && pai.name === no) return false;
+  if (ts.isPropertySignature(pai) && pai.name === no) return false;
+  if (ts.isPropertyDeclaration(pai) && pai.name === no) return false;
+  if (ts.isGetAccessorDeclaration(pai) || ts.isSetAccessorDeclaration(pai)) {
+    if (pai.name === no) return false;
+  }
+  return true;
+}
+
+/**
+ * A função que monta o resultado é chamada/referenciada como valor em algum
+ * outro ponto do arquivo? Função declarada e nunca chamada não emite motivo
+ * nenhum — o objeto literal existe, mas ninguém chega nele (#6593).
+ *
+ * Função EXPORTADA conta como chamada: a varredura lê um arquivo por vez, e o
+ * chamador de uma exportada costuma morar em outro (o registro que importa o
+ * executor). Sem isto, o motivo dinâmico dela deixaria de ser cobrado.
+ *
+ * O corpo da própria função não conta: uma função que só se chama continua
+ * órfã. Também não contam nome de declaração, import/export nem nome de
+ * propriedade — só o uso do identificador como valor (`recusa(...)`,
+ * `registerAction({ execute })`, `execute: executeNotifyTeam`).
+ */
+function temChamadorNoArquivo(sf: ts.SourceFile, funcao: { nome: string; no: ts.Node }): boolean {
+  if (ehExportada(sf, funcao)) return true;
+  let achou = false;
+  const visitar = (no: ts.Node): void => {
+    if (achou || no === funcao.no) return;
+    if (ts.isIdentifier(no) && no.text === funcao.nome && ehReferenciaDeValor(no)) {
+      achou = true;
+      return;
+    }
+    ts.forEachChild(no, visitar);
+  };
+  visitar(sf);
+  return achou;
+}
+
+/**
+ * A função sai do arquivo por `export` (na declaração, em `export const x = …`,
+ * em `export { x }` ou em `export default x`)?
+ */
+// ponytail: exportada conta como chamada; se precisar de precisão, procurar o import do nome no repo.
+function ehExportada(sf: ts.SourceFile, funcao: { nome: string; no: ts.Node }): boolean {
+  const temExport = (no: ts.Node): boolean =>
+    ts.canHaveModifiers(no) &&
+    (ts.getModifiers(no) ?? []).some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
+  if (ts.isFunctionDeclaration(funcao.no) && temExport(funcao.no)) return true;
+  const declaracao = funcao.no.parent;
+  if (
+    declaracao &&
+    ts.isVariableDeclaration(declaracao) &&
+    ts.isVariableStatement(declaracao.parent.parent) &&
+    temExport(declaracao.parent.parent)
+  ) {
+    return true;
+  }
+  return sf.statements.some(
+    (instrucao) =>
+      (ts.isExportDeclaration(instrucao) &&
+        !instrucao.moduleSpecifier &&
+        instrucao.exportClause !== undefined &&
+        ts.isNamedExports(instrucao.exportClause) &&
+        instrucao.exportClause.elements.some(
+          (elemento) => (elemento.propertyName ?? elemento.name).text === funcao.nome,
+        )) ||
+      (ts.isExportAssignment(instrucao) &&
+        ts.isIdentifier(instrucao.expression) &&
+        instrucao.expression.text === funcao.nome),
+  );
 }
 
 function varrerArquivo(caminho: string, raizDoProjeto: string, saida: Varredura): void {
@@ -172,8 +406,32 @@ function varrerArquivo(caminho: string, raizDoProjeto: string, saida: Varredura)
   const tipo = caminho.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
   const sf = ts.createSourceFile(caminho, conteudo, ts.ScriptTarget.Latest, true, tipo);
   const arquivo = path.relative(raizDoProjeto, caminho).split(path.sep).join("/");
+  const construtores = construtoresDoArquivo(sf);
+  // A pergunta "a função que monta este resultado tem chamador?" é a mesma
+  // para todos os resultados dentro da mesma função: responde uma vez por nó.
+  const chamadores = new Map<ts.Node, boolean>();
+  const temChamador = (no: ts.Node): boolean => {
+    const funcao = funcaoQueEnvolve(no);
+    if (funcao === null) return true; // código de módulo roda ao importar
+    const guardado = chamadores.get(funcao.no);
+    if (guardado !== undefined) return guardado;
+    const achado = temChamadorNoArquivo(sf, funcao);
+    chamadores.set(funcao.no, achado);
+    return achado;
+  };
   const visitar = (no: ts.Node): void => {
-    if (ts.isObjectLiteralExpression(no)) analisarResultado(no, arquivo, sf, saida);
+    if (ts.isObjectLiteralExpression(no)) {
+      analisarResultado(no, arquivo, sf, saida, () => temChamador(no));
+    }
+    if (ts.isCallExpression(no) && ts.isIdentifier(no.expression)) {
+      const posicao = construtores.get(no.expression.text);
+      const argumento = posicao === undefined ? undefined : no.arguments[posicao];
+      const texto = argumento ? textoLiteral(argumento) : null;
+      if (argumento && texto !== null && CODIGO.test(texto)) {
+        const linha = sf.getLineAndCharacterOfPosition(argumento.getStart(sf)).line + 1;
+        saida.literais.push({ motivo: texto, arquivo, linha });
+      }
+    }
     ts.forEachChild(no, visitar);
   };
   visitar(sf);
@@ -233,7 +491,11 @@ export function cobrarFrases(
   const temFrase = (motivo: string): boolean =>
     mapa instanceof Map ? mapa.has(motivo) : Object.prototype.hasOwnProperty.call(mapa, motivo);
   const faltando = varredura.literais.filter((ocorrencia) => !temFrase(ocorrencia.motivo));
-  const dinamicasSemDeclaracao = varredura.dinamicas.filter(
+  // Origem só conta como emitida quando a função que monta o resultado tem
+  // chamador: um objeto literal dentro de função nunca chamada não chega a
+  // virar `detail.reason`/`error` de run nenhum (#6593).
+  const emitidas = varredura.dinamicas.filter((dinamica) => dinamica.temChamador);
+  const dinamicasSemDeclaracao = emitidas.filter(
     (dinamica) =>
       !origens.some(
         (origem) => origem.arquivo === dinamica.arquivo && origem.expressao === dinamica.expressao,
@@ -242,12 +504,15 @@ export function cobrarFrases(
 
   const declaracoesQuebradas: string[] = [];
   for (const origem of origens) {
-    const usada = varredura.dinamicas.some(
+    const ocorrencias = varredura.dinamicas.filter(
       (dinamica) => dinamica.arquivo === origem.arquivo && dinamica.expressao === origem.expressao,
     );
+    const usada = ocorrencias.some((dinamica) => dinamica.temChamador);
     if (!usada) {
       declaracoesQuebradas.push(
-        `${origem.arquivo}: declaração de \`${origem.expressao}\`, que o código não emite mais`,
+        ocorrencias.length > 0
+          ? `${origem.arquivo}: declaração de \`${origem.expressao}\`, cuja função que monta o resultado não tem chamador`
+          : `${origem.arquivo}: declaração de \`${origem.expressao}\`, que o código não emite mais`,
       );
     }
     if (origem.porque.trim().length < MINIMO_DE_PORQUE) {

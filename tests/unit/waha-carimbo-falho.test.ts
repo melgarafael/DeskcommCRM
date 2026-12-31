@@ -30,12 +30,16 @@ function adminQueFalhaEm(rpcQueFalha: string): {
       select: () => ({ maybeSingle: async () => ({ data: { id: "msg-1" }, error: null }) }),
     }),
     update: () => ({ eq: async () => ({ error: null }) }),
-    select: () => ({
-      eq: () => ({
+    select: () => {
+      // Encadeável de verdade: o ingest lê por `external_id` antes de qualquer
+      // escrita (#5219) e a leitura passa por quatro `.eq()` seguidos.
+      const encadeavel = {
+        eq: () => encadeavel,
         maybeSingle: async () => ({ data: null, error: null }),
         order: () => ({ limit: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }),
-      }),
-    }),
+      };
+      return encadeavel;
+    },
   };
   const admin = {
     from: () => retornoDeTabela,

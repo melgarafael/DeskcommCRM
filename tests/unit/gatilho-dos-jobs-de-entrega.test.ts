@@ -142,6 +142,36 @@ const GATILHO_ESPERADO: Record<string, { condicao: string | null; efeito: string
       "imagens de fundo que ninguém executou — o defeito da #648, de volta e em silêncio.",
   },
 
+  // A imagem OPCIONAL dos trabalhadores de IA. Os quatro ficam fora do
+  // `promover-stable` de propósito: a falha dela não segura a versão de quem não a
+  // usa. O `imagens-ok` cobra a construção, só em pull request. Vigiado em compose-dos-trabalhadores.test.ts.
+  "publish-image.yml::imagem-dos-trabalhadores": {
+    condicao: "needs.a-tag-veio-da-main.outputs.imagem == 'sim'",
+    efeito:
+      "Este job constrói a imagem opcional e roda os testes do porteiro dentro dela. No PR, o " +
+      "`imagens-ok` cobra o resultado; fora dele, sem isto a imagem não é publicada.",
+  },
+  "publish-image.yml::publicar-trabalhadores": {
+    condicao: "github.event_name != 'pull_request'",
+    efeito:
+      "Este job publica a imagem opcional. Desligá-lo faz `trabalhadores.sh ligar` não achar o que " +
+      "baixar; o resto do CRM não muda.",
+  },
+  "publish-image.yml::stable-dos-trabalhadores": {
+    condicao:
+      "github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')",
+    efeito:
+      "Mesmas três condições do `promover-stable`, pelos mesmos motivos. Sem ele, quem usa o default " +
+      "do compose fica na imagem opcional da versão anterior.",
+  },
+  "publish-image.yml::trabalhadores-baixam-sem-login": {
+    condicao:
+      "github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')",
+    efeito:
+      "Este job confere, sem login, se a imagem opcional da versão pode ser baixada. Nada depende dele: " +
+      "desligado, o pacote pode ficar privado com a publicação verde e nenhum servidor liga o módulo.",
+  },
+
   "publish-image.yml::imagens-ok": {
     condicao: "always()",
     efeito:
@@ -261,15 +291,19 @@ const GATILHO_ESPERADO: Record<string, { condicao: string | null; efeito: string
 
   // --- e o que legitimamente tem interruptor -----------------------------------
   "acolhida.yml::acolher": {
-    condicao:
-      "github.repository_owner == 'melgarafael' && " +
-      "github.event.pull_request.head.repo.full_name != github.repository",
+    condicao: "github.repository_owner == 'melgarafael'",
     efeito:
       "Este job posta a acolhida automática em PR de fork — a resposta em minutos que existe " +
-      "porque três contribuidores fecharam o próprio PR achando que tinham errado. As duas " +
-      "condições são deliberadas e cada uma barra um caminho: sem a de fork, PR interno recebe " +
-      "boas-vindas de robô; sem a de dono, o fork de cada self-hoster herda um bot que fala pela " +
-      "gente no repositório dele, prometendo um prazo que ninguém lá concordou em cumprir.",
+      "porque três contribuidores fecharam o próprio PR achando que tinham errado. A condição " +
+      "é deliberada: sem a de dono, o fork de cada self-hoster herda um bot (agora num cron, " +
+      "que roda sozinho) que fala pela gente no repositório dele, prometendo um prazo que " +
+      "ninguém lá concordou em cumprir. O filtro de fork mora no `select` da listagem.",
+  },
+  "agradecimento.yml::agradecer": {
+    condicao: "github.repository_owner == 'melgarafael'",
+    efeito:
+      "Este job agradece o primeiro merge e a primeira issue resolvida de cada pessoa. A condição é a mesma da acolhida: " +
+      "sem ela, o fork de cada self-hoster herda um bot que comenta pela gente nos PRs e issues dele.",
   },
   "relogio.yml::tick": {
     condicao: "vars.RELOGIO_LIGADO == '1' || github.event_name == 'workflow_dispatch'",

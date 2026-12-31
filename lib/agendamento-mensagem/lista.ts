@@ -25,7 +25,7 @@ export const LIMITE_MAXIMO = 50;
  * para "11:00" não dizem de quem são. O embed segue a FK `contact_id`.
  */
 export const COLUNAS_DA_LISTA =
-  "id, conversation_id, contact_id, title, body, scheduled_at, status, se_desconectado, motivo, created_at, mensagem:messages(status), contato:contacts(name, phone_number)";
+  "id, conversation_id, contact_id, title, body, media_storage_path, media_filename, media_mime, media_size_bytes, scheduled_at, status, se_desconectado, motivo, created_at, mensagem:messages(status), contato:contacts(name, phone_number)";
 
 export interface AgendamentoDaLista {
   id: string;
@@ -33,6 +33,11 @@ export interface AgendamentoDaLista {
   contact_id: string;
   title: string | null;
   body: string;
+  /** Anexo (#5980): o caminho basta para a lista marcar a linha com o clipe. */
+  media_storage_path?: string | null;
+  media_filename?: string | null;
+  media_mime?: string | null;
+  media_size_bytes?: number | null;
   scheduled_at: string;
   status: "agendada" | "encaminhada" | "falhou" | "cancelada";
   se_desconectado: "esperar" | "cancelar";

@@ -7,6 +7,7 @@ import { MOTIVOS_DE_PERDA_DO_COLD_CALL } from "@/lib/cold-call/regras";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import { encerraDemanda } from "@/lib/leads/encerramento";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 import { POST } from "./route";
@@ -31,7 +32,7 @@ vi.mock("@/lib/leads/activity-emitter", () => ({ emitLeadActivity: vi.fn(async (
 const ORG = "22222222-2222-4222-8222-222222222222";
 const LEAD = "33333333-3333-4333-8333-333333333333";
 
-function banco(contato: Record<string, boolean>) {
+function banco(contato: Record<string, boolean> | null) {
   const linhas: Record<string, unknown> = {
     crm_leads: {
       id: LEAD,
@@ -40,7 +41,7 @@ function banco(contato: Record<string, boolean>) {
       contact_id: "contato",
       crm_pipelines: { settings: { cold_call: { ativo: true, roteiro: "" }, lost_reasons: [...MOTIVOS_DE_PERDA_DO_COLD_CALL] } },
     },
-    contacts: { is_blocked: false, is_personal: false, is_anonymized: false, ...contato },
+    contacts: contato && { is_blocked: false, is_personal: false, is_anonymized: false, ...contato },
     crm_stages: { id: "etapa-nao-atendeu" },
   };
   return {
@@ -55,12 +56,12 @@ function banco(contato: Record<string, boolean>) {
   };
 }
 
-async function registrar(resultado: string, contato: Record<string, boolean> = {}) {
+async function registrar(resultado: string, contato: Record<string, boolean> | null = {}, extra: Record<string, unknown> = {}) {
   vi.mocked(createClient).mockResolvedValue(banco(contato) as never);
   const resposta = await POST(
     new NextRequest("http://localhost/api/v1/cold-call/resultado", {
       method: "POST",
-      body: JSON.stringify({ lead_id: LEAD, resultado }),
+      body: JSON.stringify({ lead_id: LEAD, resultado, ...extra }),
       headers: { "content-type": "application/json" },
     }),
   );
@@ -89,6 +90,14 @@ describe("quem não recebe ligação não ganha resultado de ligação", () => {
     });
   }
 
+  it("ficha que a sessão não lê: a marca vem do servidor, e o pessoal é recusado", async () => {
+    vi.mocked(createAdminClient).mockReturnValue(banco({ is_personal: true }) as never);
+    const r = await registrar("nao_atendeu", null);
+    vi.mocked(createAdminClient).mockReturnValue({} as never);
+    expect(r.status).toBe(403);
+    expect(moveLeadHandler).not.toHaveBeenCalled();
+  });
+
   it("tirar da fila passa, mesmo bloqueado", async () => {
     const r = await registrar("removido", { is_blocked: true });
     expect(r.status).toBe(200);
@@ -99,6 +108,29 @@ describe("quem não recebe ligação não ganha resultado de ligação", () => {
     const r = await registrar("nao_atendeu");
     expect(r.status).toBe(200);
     expect(moveLeadHandler).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("o roteiro seguido vai para a timeline", () => {
+  it("com `roteiro_id`, o payload guarda o roteiro que o vendedor escolheu", async () => {
+    const r = await registrar("nao_atendeu", {}, { roteiro_id: "retomada" });
+    expect(r.status).toBe(200);
+    expect(emitLeadActivity).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ payload: { resultado: "nao_atendeu", roteiro_id: "retomada" } }),
+    );
+  });
+
+  it("sem `roteiro_id`, o payload continua exatamente como antes", async () => {
+    await registrar("nao_atendeu");
+    expect(emitLeadActivity).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ payload: { resultado: "nao_atendeu" } }));
+  });
+
+  it("`roteiro_id` malformado é recusado com 422, e nada é gravado", async () => {
+    const r = await registrar("nao_atendeu", {}, { roteiro_id: "Roteiro Antigo" });
+    expect(r.status).toBe(422);
+    expect(moveLeadHandler).not.toHaveBeenCalled();
+    expect(emitLeadActivity).not.toHaveBeenCalled();
   });
 });
 

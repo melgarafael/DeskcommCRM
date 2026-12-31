@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { NOTIFY_KINDS } from "./kinds";
-import { corpoDoAvisoDeMensagem, montarPayloadDeInbound, truncar } from "./push_payload";
+import { corpoDoAvisoDeMensagem, marcaDaOrganizacaoNoPush, montarPayloadDeInbound, truncar } from "./push_payload";
 
 describe("push_payload", () => {
   it("trunca corpo longo", () => {
@@ -10,21 +10,54 @@ describe("push_payload", () => {
     expect(truncar("oi").length).toBe(2);
   });
 
-  it("monta título com marca e href da conversa", () => {
+  /**
+   * #5886 — o defeito era o `void input.brand`: quem atende duas organizações no
+   * mesmo aparelho recebia dois pushs idênticos e não sabia de qual empresa era
+   * o chamado. O título passa a dizer a empresa QUANDO ela tem marca própria.
+   */
+  it("com a marca da organização o título diz de qual empresa veio", () => {
     const p = montarPayloadDeInbound({
       brand: "Clínica",
       conversationId: "c1",
       preview: "olá",
     });
-    expect(p.title).toBe("Nova mensagem");
+    expect(p.title).toBe("Clínica · Nova mensagem");
     expect(p.href).toBe("/app/inbox?id=c1");
     expect(p.tag).toBe(`${NOTIFY_KINDS.message_inbound.tagPrefix}:c1`);
     expect(p.body).toBe("olá");
   });
 
+  it("sem marca da organização o título é o de sempre — nada de empresa inventada", () => {
+    const p = montarPayloadDeInbound({
+      brand: null,
+      conversationId: "c1",
+      preview: "olá",
+    });
+    expect(p.title).toBe("Nova mensagem");
+    expect(p.title).not.toContain("·");
+  });
+
+  it("a empresa vem antes do contato, e o título longo ainda passa pelo truncar", () => {
+    const p = montarPayloadDeInbound({
+      brand: "  Clínica  ",
+      conversationId: "c1",
+      preview: "olá",
+      contactName: "Maria",
+    });
+    expect(p.title).toBe("Clínica · Maria");
+    const longo = montarPayloadDeInbound({
+      brand: "Clínica",
+      conversationId: "c1",
+      preview: "olá",
+      contactName: "a".repeat(200),
+    });
+    expect(longo.title.endsWith("…")).toBe(true);
+    expect(longo.title.length).toBeLessThanOrEqual(140);
+  });
+
   it("usa o nome do contato no título quando informado", () => {
     const p = montarPayloadDeInbound({
-      brand: "Clínica",
+      brand: null,
       conversationId: "c1",
       preview: "olá",
       contactName: "Maria",
@@ -48,6 +81,35 @@ describe("push_payload", () => {
   it("repassa o corpo sem prévia declarado pelo produtor", () => {
     const p = montarPayloadDeInbound({ brand: "x", conversationId: "c1", preview: "olá", corpoSemPrevia: "Nova mensagem" });
     expect(p.corpoSemPrevia).toBe("Nova mensagem");
+  });
+});
+
+/**
+ * A marca que o push pode dizer é a DA ORGANIZAÇÃO, e nada mais. `marcaDaSaida`
+ * nunca devolve vazio: sem marca configurada ela cai para a instalação, o
+ * `.env` ou o nome do produto — e esse nome não distingue duas empresas, que é
+ * o único trabalho do prefixo (#5886). Por isso a camada que venceu o nome
+ * (`origens.nome`) é a informação que autoriza ou veta o prefixo.
+ */
+describe("marcaDaOrganizacaoNoPush", () => {
+  it("marca da organização entra", () => {
+    expect(marcaDaOrganizacaoNoPush({ nome: "Clínica A", origens: { nome: "organizacao" } })).toBe("Clínica A");
+  });
+
+  it.each(["instalacao", "env", "padrao"] as const)(
+    "marca que veio da camada %s não entra — as duas organizações diriam o mesmo",
+    (origem) => {
+      expect(marcaDaOrganizacaoNoPush({ nome: "Marca da instalação", origens: { nome: origem } })).toBeNull();
+    },
+  );
+
+  it("organização com nome em branco é organização sem marca", () => {
+    expect(marcaDaOrganizacaoNoPush({ nome: "   ", origens: { nome: "organizacao" } })).toBeNull();
+  });
+
+  it("marca ausente (leitura que não deu) não vira prefixo", () => {
+    expect(marcaDaOrganizacaoNoPush(null)).toBeNull();
+    expect(marcaDaOrganizacaoNoPush(undefined)).toBeNull();
   });
 });
 

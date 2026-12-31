@@ -50,7 +50,8 @@ const SEM_FILTRO: Record<string, string> = {
   "agenda-google-push": "sincronia com o Google Agenda: deliberadamente não gatilhada (spec §4)",
   "agenda-google-refresh": "renova token do Google Agenda: deliberadamente não gatilhado (spec §4)",
   "agenda-google-sync": "sincronia com o Google Agenda: deliberadamente não gatilhada (spec §4)",
-  "agenda-microsoft-sync": "só lê a ocupação do Outlook, como a sincronia do Google (spec §4)",
+  "agenda-microsoft-sync":
+    "a ida, que manda convite, é filtrada antes do limite pela view calendar_outlook_push_queue (fn_org_operante; provado em tests/invariants/agenda-microsoft-publicacao.test.ts); a leitura da ocupação não é gatilhada, como a do Google (spec §4)",
   "agent-dispatcher": "no-op permanente desde a convergência; não há o que filtrar",
   "canal-mudo-watcher": "só abre aviso na Central da própria org; sem custo nem saída",
   "case-stale-watcher": "só reabre aviso de caso na Central; sem custo nem saída",
@@ -68,6 +69,8 @@ const SEM_FILTRO: Record<string, string> = {
   "lgpd-sla-watcher": "LGPD nunca é bloqueada (spec §1.3)",
   "media-retention": "retenção de mídia: apagar é obrigação, não custo",
   "mcp-oauth-revogacao": "revoga acesso de terceiro do contato (encerramento/LGPD): obrigação, nunca bloqueada",
+  "pagamentos-conferir":
+    "confere no gateway o dinheiro que o cliente JÁ pagou ou pode pagar: parar deixaria pagamento sem registro; não custa e não cria cobrança",
   "proposal-acceptance-rate": "só calcula a taxa e abre aviso interno; sem custo nem saída",
   "proposal-expiry": "só vence proposta e abre aviso interno; sem custo nem saída",
   "proposal-promised-not-created": "só abre aviso interno de promessa vencida; sem custo nem saída",

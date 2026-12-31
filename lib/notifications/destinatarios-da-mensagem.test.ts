@@ -301,6 +301,24 @@ describe("carregarDestinatariosDaMensagem — fila, plantão e IA", () => {
     });
   });
 
+  it("(ii-b2) rodízio, fora da jornada mas com `online_any_time` → a pessoa continua de plantão (A29 parte 2)", async () => {
+    const { db } = stub({
+      conversations: { data: SEM_DONO },
+      crm_leads: { data: [] },
+      ai_agents: { data: [] },
+      organizations: { data: { settings: { routing: { mode: "round_robin" } } } },
+      channel_routing_policies: { data: null },
+      attendant_availability: {
+        data: [{ user_id: "u-ana", schedule: JORNADA_COMERCIAL, online_any_time: true }],
+      },
+      user_organizations: { data: MEMBROS },
+    });
+    expect(await carregarDestinatariosDaMensagem(db, "org-1", "conv-1", null, DOMINGO_MADRUGADA)).toEqual({
+      tipo: "restrito",
+      userIds: ["u-ana"],
+    });
+  });
+
   it("(ii-c) a regra do NÚMERO vence a da organização, nos dois sentidos", async () => {
     const comCanal = (orgMode: string, canal: string) =>
       stub({
@@ -496,6 +514,17 @@ describe("carregarDestinatariosDaMensagem — fila, plantão e IA", () => {
 
     it("(cenario B) controle — mensagem COM a palavra → ninguém (a IA atende)", async () => {
       const { db } = stub({ ...COM_FILTRO, messages: ultimaInbound("quero um orçamento") });
+      expect(await carregarDestinatariosDaMensagem(db, "org-1", "conv-1")).toEqual({ tipo: "ninguem" });
+    });
+
+    it("filtro que não termina no prazo: o turno segue sem ele, então ninguém é avisado", async () => {
+      const { db } = stub({
+        ...COM_FILTRO,
+        ai_agent_versions: {
+          data: [{ ...VERSAO_NO_NUMERO, trigger_config: { filters: { keyword_regex: "^(a+)+$" } } }],
+        },
+        messages: ultimaInbound(`${"a".repeat(28)}!`),
+      });
       expect(await carregarDestinatariosDaMensagem(db, "org-1", "conv-1")).toEqual({ tipo: "ninguem" });
     });
 

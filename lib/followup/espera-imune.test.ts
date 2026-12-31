@@ -136,6 +136,28 @@ describe("processNode — wait imune projeta `dormente`", () => {
 
     expect(r).toEqual({ kind: "advance", next_node_id: "a1", next_eval_at: NOW });
   });
+
+  it("inbound que chega antes do 1º tick da espera imune NÃO a pula (#5896)", () => {
+    // Resposta entre o advance para o `wait` e o tick que grava `dormente`: a
+    // inscrição ainda está `active`, então a reatividade acorda com `inbound_woke`
+    // (`wokeEarly`) antes da espera existir. A imunidade tem de valer aqui também:
+    // a espera começa normalmente, dormente, em vez de avançar no meio da conversa.
+    const r = processNode({
+      node: noWait(true),
+      edges: [arestaSempre],
+      enrollment: enrollment(),
+      lead: lead(),
+      clock,
+      waitElapsed: false,
+      wokeEarly: true,
+    } as never);
+
+    expect(r).toEqual({
+      kind: "wait",
+      next_eval_at: new Date(NOW.getTime() + VINTE_E_OITO_DIAS),
+      wake_status: "dormente",
+    });
+  });
 });
 
 describe("validatePublish — immune_wait_too_short", () => {

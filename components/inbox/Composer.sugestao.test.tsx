@@ -78,6 +78,10 @@ vi.mock("@/hooks/inbox/useMessageTemplates", () => ({
 vi.mock("@/hooks/inbox/useAssignableMembers", () => ({
   useAssignableMembers: () => ({ data: [] }),
 }));
+// O `@` da resposta em grupo (#5879) lê os participantes; estes casos não são de grupo.
+vi.mock("@/hooks/inbox/useMembrosDoGrupo", () => ({
+  useMembrosDoGrupo: () => ({ data: undefined, isLoading: false }),
+}));
 vi.mock("@/lib/inbox/clipboard-image", () => ({ imagemDoClipboard: () => null }));
 vi.mock("@/lib/notifications/mentions", () => ({
   embutirMencoes: (body: string) => body,

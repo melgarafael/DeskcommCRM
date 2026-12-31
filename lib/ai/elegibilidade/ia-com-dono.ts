@@ -59,25 +59,27 @@ export function lerModoIaComDono(metadata: unknown): boolean {
 }
 
 /**
- * O metadata NOVO, com o modo ligado ou desligado. Preserva todo o resto do
- * jsonb: `handoff_tecnico`, `devolucao_ao_rodizio` e o que mais mora ali não
- * podem ser apagados por um interruptor.
+ * As chaves do `metadata` que o botão escreve — e SÓ elas.
  *
- * Desligar REMOVE a chave em vez de gravá-la como `false`: o estado de quem
- * nunca ligou o modo volta a ser byte a byte o de hoje, e um `false` explícito
- * faria a linha parecer "configurada para não" quando ninguém configurou nada.
+ * Ligar grava `true`; desligar REMOVE a chave em vez de gravá-la como `false`:
+ * o estado de quem nunca ligou o modo volta a ser byte a byte o de hoje, e um
+ * `false` explícito faria a linha parecer "configurada para não" quando ninguém
+ * configurou nada.
+ *
+ * O MERGE não mora aqui (#6122): quem aplica é `fn_conversation_patch`, que
+ * grava só as chaves nomeadas e deixa as dos outros módulos como estão no banco
+ * — este objeto não carrega o resto do jsonb, então não há cópia velha para
+ * trazer de volta. A função pura só diz QUAIS chaves; a preservação do resto é
+ * provada contra o Postgres em
+ * `tests/invariants/conversa-metadata-escrita-por-chave.test.ts`.
  */
-export function metadataComModoIaComDono(
-  metadata: unknown,
-  ligado: boolean,
-): Record<string, unknown> {
-  const base =
-    metadata && typeof metadata === "object" && !Array.isArray(metadata)
-      ? { ...(metadata as Record<string, unknown>) }
-      : {};
-  if (ligado) return { ...base, [CHAVE_DA_IA_COM_DONO]: true };
-  delete base[CHAVE_DA_IA_COM_DONO];
-  return base;
+export function chavesDoModoIaComDono(ligado: boolean): {
+  gravar: Record<string, unknown>;
+  remover: string[];
+} {
+  return ligado
+    ? { gravar: { [CHAVE_DA_IA_COM_DONO]: true }, remover: [] }
+    : { gravar: {}, remover: [CHAVE_DA_IA_COM_DONO] };
 }
 
 /**

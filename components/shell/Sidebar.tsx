@@ -11,6 +11,7 @@ import { ConnectionHealthDot } from "@/components/connections/ConnectionHealthDo
 import { ContadorDeCasos } from "@/components/shell/ContadorDeCasos";
 import { ContadorDaFila } from "@/components/shell/ContadorDaFila";
 import { ContadorDeTarefas } from "@/components/shell/ContadorDeTarefas";
+import { ContadorDeTrabalhadores } from "@/components/shell/ContadorDeTrabalhadores";
 import { VersionFooter } from "@/components/shell/VersionFooter";
 import { LogotipoDoProduto, SimboloDoProduto } from "@/components/branding/MarcaDoProduto";
 import { marcaEhADoProduto } from "@/lib/branding";
@@ -18,6 +19,7 @@ import { useMarcaDaInstalacao } from "@/lib/branding/contexto";
 import { useAtalhosDoMenu } from "@/lib/branding/atalhos-contexto";
 import { hostDoAtalho } from "@/lib/branding/atalhos-do-menu";
 import { GRUPO_NO_RODAPE, sidebarGroups } from "@/lib/navigation/registry";
+import { destinoAberto } from "@/lib/navigation/destino-aberto";
 import {
   CLASSE_DO_ITEM_ATIVO,
   classeDoGrupo,
@@ -155,6 +157,18 @@ export function SidebarContent({
   // Só quando NINGUÉM — nem a instalação, nem a organização — pôs marca própria:
   // é a condição de `lib/branding.ts`, avaliada sobre o que a barra vai mostrar.
   const marcaDoProduto = marcaEhADoProduto({ name: nome, logoUrl: logo ?? null });
+  /**
+   * O símbolo do trilho recolhido (64px), onde o logotipo inteiro não cabe.
+   *
+   * É o ícone da aba que a INSTALAÇÃO subiu (`platform_branding.favicon_path`,
+   * migration 0443) — o mesmo arquivo que o `<head>` já usa, entregue por prop
+   * do servidor junto do resto da marca. Por isso só vale quando a barra está
+   * mostrando a marca da instalação: uma organização com nome ou logo próprios
+   * (cliente de revendedor) veria o símbolo do revendedor ao lado do nome dela,
+   * e recolher o menu trocaria a marca — nesse caso, a inicial, como antes.
+   */
+  const marcaDaOrganizacao = Boolean(activeOrg?.marca?.nome || activeOrg?.marca?.logoUrl);
+  const simbolo = marcaDaOrganizacao ? null : brand.simboloUrl || null;
 
   return (
     <>
@@ -243,7 +257,18 @@ export function SidebarContent({
             {nome}
           </span>
         )}
-        {collapsed && !marcaDoProduto && (
+        {collapsed && !marcaDoProduto && simbolo ? (
+          // `alt=""` + `aria-hidden`: o nome já está no `<span className="sr-only">`
+          // acima; repetir no `alt` faria o leitor de tela dizer a marca duas vezes.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={simbolo}
+            alt=""
+            aria-hidden
+            data-simbolo-da-marca=""
+            className="h-8 w-8 max-w-none shrink-0 object-contain"
+          />
+        ) : collapsed && !marcaDoProduto ? (
           <span aria-hidden className="text-lg font-bold text-primary">
             {/* Spread e não `[0]`: nome começando com emoji ou acento composto
                 quebraria no meio do code point. Mesma regra de `resolveBranding`
@@ -251,7 +276,7 @@ export function SidebarContent({
                 recolher o menu troca a marca. */}
             {[...nome][0]?.toUpperCase() ?? brand.initial}
           </span>
-        )}
+        ) : null}
         {/* Issue #2722 — o controle de recolher mora no ALTO, como no
             mercado: na linha da logo, à direita, quando a barra está aberta. */}
         {showCollapseControl && !collapsed && (
@@ -380,8 +405,45 @@ export function SidebarContent({
                   className="space-y-1"
                 >
                   {items.map((item) => {
-                    const isActive = pathname === item.href || pathname.startsWith(item.href + "/");
+                    const isActive = destinoAberto(pathname, item.href);
                     const Icon = item.icon;
+                    const classe = cn(
+                      // A classe do DESTINO é contrato estável para o CSS da
+                      // tela Marca (#4463): `nav-item-inbox`, `nav-item-kanban`…
+                      classeDoItem(item.href),
+                      // O item da tela aberta é o único com fundo na cor de
+                      // destaque; a classe estável é o que deixa o dono
+                      // pintá-lo — ou tirá-lo da regra do grupo — sem
+                      // atributo e sem `:not()` (#4463).
+                      isActive && CLASSE_DO_ITEM_ATIVO,
+                      "relative flex items-center gap-3 rounded-md px-3 py-1 text-sm transition-colors",
+                      isActive
+                        ? "bg-accent text-accent-foreground"
+                        : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+                      collapsed && "justify-center px-2",
+                    );
+                    if (item.externo) {
+                      // O nome de uma ferramenta externa é DADO da empresa, não texto
+                      // da interface: não passa por `t()`.
+                      const rotulo = item.label;
+                      return (
+                        <li key={`${item.href}-${item.label}`}>
+                          <a
+                            href={item.href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            data-ferramenta-externa-link=""
+                            title={collapsed ? rotulo : hostDoAtalho(item.href)}
+                            aria-label={`${rotulo} ${t("(abre em nova aba)")}`}
+                            onClick={onNavigate}
+                            className={classe}
+                          >
+                            <Icon size={18} weight="regular" aria-hidden />
+                            {!collapsed && <span className="truncate">{rotulo}</span>}
+                          </a>
+                        </li>
+                      );
+                    }
                     return (
                       <li key={item.href}>
                         <Link
@@ -390,21 +452,7 @@ export function SidebarContent({
                           title={collapsed ? t(item.label) : undefined}
                           aria-current={isActive ? "page" : undefined}
                           onClick={onNavigate}
-                          className={cn(
-                            // A classe do DESTINO é contrato estável para o CSS da
-                            // tela Marca (#4463): `nav-item-inbox`, `nav-item-kanban`…
-                            classeDoItem(item.href),
-                            // O item da tela aberta é o único com fundo na cor de
-                            // destaque; a classe estável é o que deixa o dono
-                            // pintá-lo — ou tirá-lo da regra do grupo — sem
-                            // atributo e sem `:not()` (#4463).
-                            isActive && CLASSE_DO_ITEM_ATIVO,
-                            "relative flex items-center gap-3 rounded-md px-3 py-1 text-sm transition-colors",
-                            isActive
-                              ? "bg-accent text-accent-foreground"
-                              : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
-                            collapsed && "justify-center px-2",
-                          )}
+                          className={classe}
                         >
                           <Icon size={18} weight={isActive ? "fill" : "regular"} aria-hidden />
                           {!collapsed && <span className="truncate">{t(item.label)}</span>}
@@ -415,6 +463,9 @@ export function SidebarContent({
                           )}
                           {item.contador === "casos" && <ContadorDeCasos compacto={collapsed} />}
                           {item.contador === "fila" && <ContadorDaFila compacto={collapsed} />}
+                          {item.contador === "trabalhadores" && (
+                            <ContadorDeTrabalhadores compacto={collapsed} />
+                          )}
                           {item.contador === "tarefas" && (
                             <ContadorDeTarefas compacto={collapsed} />
                           )}

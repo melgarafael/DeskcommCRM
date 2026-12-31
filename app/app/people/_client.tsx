@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { MagnifyingGlass, Plus, UserCircle } from "@/lib/ui/icons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
+import { Paginacao } from "@/components/ui/paginacao";
 import {
   Table,
   TableBody,
@@ -23,6 +24,8 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { useT } from "@/hooks/i18n/useT";
+import { usePaisDaOrgAtiva } from "@/hooks/auth/AuthProvider";
+import { perfilDoPais } from "@/lib/legal/perfil-do-pais";
 import { CamposDoVinculo, VINCULO_VAZIO, type Vinculo } from "@/components/crm-b2b/CamposDoVinculo";
 
 interface EmpresaEscolhida {
@@ -43,6 +46,7 @@ function CampoEmpresa({
   onChange: (v: EmpresaEscolhida | null) => void;
 }) {
   const t = useT();
+  const registro = perfilDoPais(usePaisDaOrgAtiva()).empresa.registro;
   const [busca, setBusca] = useState("");
   const [opcoes, setOpcoes] = useState<EmpresaEscolhida[]>([]);
 
@@ -90,7 +94,9 @@ function CampoEmpresa({
       <Input
         value={busca}
         onChange={(e) => setBusca(e.target.value)}
-        placeholder={t("Buscar empresa por nome ou CNPJ")}
+        placeholder={
+          registro ? t("Buscar empresa por nome ou ЄДРПОУ") : t("Buscar empresa por nome ou CNPJ")
+        }
         autoComplete="new-password"
       />
       {opcoes.length > 0 ? (
@@ -128,6 +134,13 @@ export function PeopleListClient() {
   const t = useT();
   const [rows, setRows] = useState<PersonRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [pagina, setPagina] = useState(1);
+  const [tamanho, setTamanho] = useState(20);
+  const [total, setTotal] = useState(0);
+  const [ordem, setOrdem] = useState<"updated_at" | "full_name">("updated_at");
+  const [direcao, setDirecao] = useState<"asc" | "desc">("desc");
+  const [erroLista, setErroLista] = useState(false);
+  const sequencia = useRef(0);
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
@@ -139,21 +152,58 @@ export function PeopleListClient() {
   const [erroAoCriar, setErroAoCriar] = useState<string | null>(null);
 
   useEffect(() => {
-    const timer = setTimeout(() => setSearch(searchInput), 250);
+    if (searchInput === search) return;
+    const timer = setTimeout(() => {
+      setPagina(1);
+      setSearch(searchInput);
+    }, 250);
     return () => clearTimeout(timer);
-  }, [searchInput]);
+  }, [searchInput, search]);
 
   const load = useCallback(async () => {
+    const id = ++sequencia.current;
+    await Promise.resolve();
+    if (id !== sequencia.current) return;
     setLoading(true);
-    const qs = search ? `?search=${encodeURIComponent(search)}` : "";
-    const res = await fetch(`/api/v1/people${qs}`);
-    const json = await res.json();
-    setRows(Array.isArray(json.data) ? json.data : []);
-    setLoading(false);
-  }, [search]);
+    setErroLista(false);
+    const qs = new URLSearchParams({
+      page: String(pagina),
+      limit: String(tamanho),
+      order_by: ordem,
+      order_dir: direcao,
+    });
+    if (search) qs.set("search", search);
+    try {
+      const res = await fetch(`/api/v1/people?${qs.toString()}`);
+      if (!res.ok) throw new Error("Falha na lista");
+      const json = await res.json();
+      if (id !== sequencia.current) return;
+      const n = Number(json.meta?.total ?? 0);
+      const ultima = Math.max(1, Math.ceil(n / tamanho));
+      if (pagina > ultima) {
+        setPagina(ultima);
+        return;
+      }
+      setTotal(n);
+      setRows(Array.isArray(json.data) ? json.data : []);
+    } catch {
+      if (id === sequencia.current) setErroLista(true);
+    } finally {
+      if (id === sequencia.current) setLoading(false);
+    }
+  }, [search, pagina, tamanho, ordem, direcao]);
+
+  function ordenar(coluna: "updated_at" | "full_name") {
+    setDirecao(ordem === coluna && direcao === "asc" ? "desc" : "asc");
+    setOrdem(coluna);
+    setPagina(1);
+  }
 
   useEffect(() => {
-    void load();
+    void Promise.resolve().then(load);
+    return () => {
+      sequencia.current += 1;
+    };
   }, [load]);
 
   async function create() {
@@ -204,7 +254,7 @@ export function PeopleListClient() {
       </div>
 
       <div className="relative max-w-sm">
-        <MagnifyingGlass className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
+        <MagnifyingGlass className="absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
         <Input
           className="pl-8"
           value={searchInput}
@@ -218,15 +268,40 @@ export function PeopleListClient() {
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>{t("Nome")}</TableHead>
+              <TableHead
+                aria-sort={
+                  ordem === "full_name" ? (direcao === "asc" ? "ascending" : "descending") : "none"
+                }
+              >
+                <button type="button" onClick={() => ordenar("full_name")}>
+                  {t("Nome")} {ordem === "full_name" ? (direcao === "asc" ? "↑" : "↓") : "↕"}
+                </button>
+              </TableHead>
               <TableHead>{t("E-mail")}</TableHead>
-              <TableHead>{t("Atualizado")}</TableHead>
+              <TableHead
+                aria-sort={
+                  ordem === "updated_at" ? (direcao === "asc" ? "ascending" : "descending") : "none"
+                }
+              >
+                <button type="button" onClick={() => ordenar("updated_at")}>
+                  {t("Atualizado")} {ordem === "updated_at" ? (direcao === "asc" ? "↑" : "↓") : "↕"}
+                </button>
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {loading ? (
               <TableRow>
                 <TableCell colSpan={3}>{t("Carregando…")}</TableCell>
+              </TableRow>
+            ) : erroLista ? (
+              <TableRow>
+                <TableCell colSpan={3}>
+                  <span role="alert">{t("Não foi possível carregar as pessoas.")}</span>{" "}
+                  <Button variant="outline" size="sm" onClick={() => void load()}>
+                    {t("Tentar novamente")}
+                  </Button>
+                </TableCell>
               </TableRow>
             ) : rows.length === 0 ? (
               <TableRow>
@@ -255,6 +330,20 @@ export function PeopleListClient() {
           </TableBody>
         </Table>
       </Card>
+      {!erroLista && (total > 0 || loading) && (
+        <Paginacao
+          pagina={pagina}
+          totalDePaginas={Math.max(1, Math.ceil(total / tamanho))}
+          total={total}
+          tamanho={tamanho}
+          onPagina={setPagina}
+          onTamanho={(n) => {
+            setTamanho(n);
+            setPagina(1);
+          }}
+          carregando={loading}
+        />
+      )}
 
       <Dialog
         open={createOpen}
@@ -273,12 +362,20 @@ export function PeopleListClient() {
           </DialogHeader>
           <div className="grid gap-3">
             <div className="grid gap-1.5">
-              <Label>{t("Nome completo")}</Label>
-              <Input value={fullName} onChange={(e) => setFullName(e.target.value)} />
+              <Label htmlFor="nova-pessoa-nome">{t("Nome completo")}</Label>
+              <Input
+                id="nova-pessoa-nome"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+              />
             </div>
             <div className="grid gap-1.5">
-              <Label>{t("E-mail")}</Label>
-              <Input value={email} onChange={(e) => setEmail(e.target.value)} />
+              <Label htmlFor="nova-pessoa-email">{t("E-mail")}</Label>
+              <Input
+                id="nova-pessoa-email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
             </div>
             <div className="grid gap-1.5">
               <Label>{t("Empresa (opcional)")}</Label>

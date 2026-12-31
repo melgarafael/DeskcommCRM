@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { costCents } from "@/lib/agent-engine/edge/llm/pricing";
 import {
   degrauUmCobre,
   extrairNumeros,
@@ -131,6 +132,10 @@ interface RespostasDoJev {
   respostas: Record<string, number>;
   chamadas: Array<{ state: unknown; questions: string[] }>;
   falha?: Response;
+  /** O decisor desta chamada — o custo sai do modelo que respondeu. */
+  modelo?: string;
+  entrada?: number;
+  saida?: number;
 }
 
 function jev(r: RespostasDoJev): typeof fetch {
@@ -143,7 +148,11 @@ function jev(r: RespostasDoJev): typeof fetch {
       answers[id] = { type: "noul", noul: r.respostas[id] ?? 0.99 };
     }
     return new Response(
-      JSON.stringify({ model: "jev-1.13.0", answers, usage: { input_tokens: 12, output_tokens: 0 } }),
+      JSON.stringify({
+        model: r.modelo ?? "jev-1.13.0",
+        answers,
+        usage: { input_tokens: r.entrada ?? 12, output_tokens: r.saida ?? 0 },
+      }),
       { status: 200 },
     );
   }) as typeof fetch;
@@ -161,6 +170,7 @@ const CAMPOS_DA_IMOBILIARIA = [
   { key: "bairro", label: "Bairro", type: "text" },
   { key: "orcamento_max", label: "Orçamento máximo", type: "currency" },
   { key: "tipo_imovel", label: "Tipo de imóvel", type: "text" },
+  { key: "cep", label: "CEP", type: "text" },
 ];
 
 async function turno(
@@ -425,9 +435,9 @@ describe("as mensagens do turno — o Conversador antes da resposta, o Operador 
     body,
     created_at: `2026-09-01T10:${String(minuto).padStart(2, "0")}:00.000Z`,
   });
-  const pendentes = async (mensagens: FalsoBanco["mensagens"]) => {
+  const pendentes = async (mensagens: FalsoBanco["mensagens"], valores: unknown[] = []) => {
     const f: FalsoBanco = { inseridas: {}, lidas: [], settings: DECIDINDO, conversa: CONVERSA, mensagens, pipelineSettings: null };
-    return (await mensagensPendentesDoTurno(ctxDoAgente(bancoFalso(f)))).mensagens;
+    return (await mensagensPendentesDoTurno(ctxDoAgente(bancoFalso(f)), valores)).mensagens;
   };
   const historico = [
     msg("inbound", "oi, quero alugar", 0),
@@ -446,17 +456,35 @@ describe("as mensagens do turno — o Conversador antes da resposta, o Operador 
   });
 
   // A pergunta ao Jev leva o valor CRU ("CEP é 01310-100?"). Se a mensagem
-  // chegasse com `[CEP]` — a máscara de telemetria do #2418 —, a conferência
-  // recusaria o CEP que o cliente acabou de digitar. CPF segue mascarado.
-  it("CEP e telefone com hífen chegam como o cliente digitou; CPF segue mascarado", async () => {
+  // chegasse com `[CEP]` no lugar dele, a conferência recusaria o CEP que o
+  // cliente acabou de digitar. Por isso só o trecho IGUAL ao valor em
+  // conferência fica; o resto passa por todos os perfis de país (#2418).
+  it("o valor em conferência chega como o cliente digitou; o resto, mascarado", async () => {
     expect(
-      await pendentes([
-        msg("outbound", "qual o seu cep?", 0),
-        msg("inbound", "meu cep é 01310-100", 1),
-        msg("inbound", "zap +55-11-98765-4321", 2),
-        msg("inbound", "cpf 123.456.789-09", 3),
-      ]),
-    ).toEqual(["meu cep é 01310-100", "zap +55-11-98765-4321", "cpf [CPF]"]);
+      await pendentes(
+        [
+          msg("outbound", "qual o seu cep?", 0),
+          msg("inbound", "meu cep é 01310-100", 1),
+          msg("inbound", "zap +55-11-98765-4321", 2),
+          msg("inbound", "cpf 123.456.789-09", 3),
+          msg("inbound", "nif PT123456789, iban PT50 0002 0123 1234 5678 9015 4", 4),
+          msg("inbound", "o de Lisboa é 1000-001", 5),
+        ],
+        ["01310-100", 3],
+      ),
+    ).toEqual([
+      "meu cep é 01310-100",
+      "zap [PHONE]",
+      "cpf [CPF]",
+      "nif [NIF], iban [IBAN]",
+      "o de Lisboa é [CODIGO_POSTAL]",
+    ]);
+  });
+
+  it("sem valor em conferência, nada é poupado: todos os perfis de país", async () => {
+    expect(await pendentes([msg("inbound", "meu cep é 01310-100 e o nif PT123456789", 0)])).toEqual([
+      "meu cep é [CEP] e o nif [NIF]",
+    ]);
   });
 
   it("conversa longa (mais que as 1000 linhas do PostgREST): lê as mais recentes, nunca as do começo", async () => {
@@ -465,6 +493,20 @@ describe("as mensagens do turno — o Conversador antes da resposta, o Operador 
       ...historico.map((m, i) => ({ ...m, created_at: `2026-09-02T10:0${i}:00.000Z` })),
     ];
     expect(await pendentes(longa)).toEqual(["procuro algo pequeno", "pra mim e meu cachorro"]);
+  });
+});
+
+describe("perfis de país na conferência (#2418) — o CEP conferido passa, o resto não", () => {
+  const frase = "meu cep é 01310-100, nif PT123456789, iban PT50 0002 0123 1234 5678 9015 4, cp 1000-001";
+
+  it("o Jev lê o CEP cru e NIF, IBAN e código postal PT mascarados; o CEP é gravado", async () => {
+    const r: RespostasDoJev = { respostas: { dito_cep: 0.95, contrario_cep: 0.05 }, chamadas: [] };
+    const { resultado } = await turno([frase], { cep: "01310-100" }, r);
+    expect(r.chamadas).toHaveLength(1);
+    expect(r.chamadas[0]?.state).toBe("meu cep é 01310-100, nif [NIF], iban [IBAN], cp [CODIGO_POSTAL]");
+    expect(resultado.estado).toBe("decidindo");
+    expect(resultado.recusados).toEqual([]);
+    expect(resultado.custom_fields).toEqual({ cep: "01310-100" });
   });
 });
 
@@ -490,5 +532,38 @@ describe("custo — a chamada que deu certo aparece em Uso de IA", () => {
     const r: RespostasDoJev = { respostas: {}, chamadas: [] };
     const { f } = await turno(["até uns 2 mil por mês"], { orcamento_max: 2000 }, r);
     expect(f.inseridas.llm_calls).toBeUndefined();
+  });
+});
+
+/**
+ * #5239 (letra b): a conferência de campo precifica UMA requisição (sem laço de
+ * ferramentas) e o decisor pode ser o Haiku 5.5 — acima de 100 mil tokens de
+ * entrada a chamada inteira custa 5×. Antes, a linha de `llm_calls` saía 5×
+ * abaixo da fatura.
+ */
+describe("o custo da conferência carrega o degrau do Haiku 5.5 (#5239)", () => {
+  it("no limite, o valor de antes; um token acima, 5×", async () => {
+    for (const [tokens, fator] of [
+      [100_000, 1],
+      [100_001, 5],
+    ] as const) {
+      const r: RespostasDoJev = {
+        respostas: { dito_quartos: 0.2, contrario_quartos: 0.1 },
+        chamadas: [],
+        modelo: "claude-haiku-5-5",
+        entrada: tokens,
+        saida: 1_000,
+      };
+      const { f, resultado } = await turno(["procuro algo pequeno"], { quartos: 1 }, r);
+      expect(resultado.estado).toBe("decidindo");
+      const linha = (f.inseridas.llm_calls ?? [])[0] as { cost_cents: number };
+      const base = costCents("claude-haiku-5-5", {
+        inputTokens: tokens,
+        outputTokens: 1_000,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+      })!;
+      expect(linha.cost_cents).toBeCloseTo(base * fator, 10);
+    }
   });
 });

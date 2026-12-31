@@ -27,14 +27,40 @@ const OUTRA_ORG = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const AGENT = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const VERSION = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 const RUN = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+const CONTATO = "99999999-9999-4999-8999-999999999999";
 
 /** Dublê fechado: qualquer escrita fora de ai_agent_runs lança erro. */
-function bancoDaRota(orgDaVersao: string) {
+function bancoDaRota(orgDaVersao: string, orgDoContato = ORG) {
   const inserts: Array<Record<string, unknown>> = [];
   const updates: Array<{ dados: Record<string, unknown>; filtros: Record<string, unknown> }> = [];
   const leituras: Array<Record<string, unknown>> = [];
   const admin = {
     from(table: string) {
+      if (table === "contacts") {
+        const filtros: Record<string, unknown> = {};
+        const q = {
+          select: () => q,
+          eq: (k: string, v: unknown) => {
+            filtros[k] = v;
+            return q;
+          },
+          maybeSingle: async () => ({
+            data:
+              filtros.organization_id === orgDoContato && filtros.id === CONTATO
+                ? {
+                    id: CONTATO,
+                    name: "Contato do banco",
+                    phone_number: "5511999990000",
+                    is_blocked: false,
+                    is_anonymized: false,
+                    kind: "person",
+                  }
+                : null,
+            error: null,
+          }),
+        };
+        return q;
+      }
       if (table === "ai_agent_versions") {
         const filtros: Record<string, unknown> = {};
         const consulta = {
@@ -71,10 +97,10 @@ function bancoDaRota(orgDaVersao: string) {
   return { admin, inserts, updates, leituras };
 }
 
-function requisicao() {
+function requisicao(extra = {}) {
   return new NextRequest("http://localhost/api/v1/ai/agents/test", {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ sample_message: "Mensagem de teste" }),
+    body: JSON.stringify({ sample_message: "Mensagem de teste", ...extra }),
   });
 }
 const ctx = { params: Promise.resolve({ id: AGENT, vid: VERSION }) };
@@ -99,6 +125,46 @@ describe("POST de teste do agente: isolamento e efeitos explícitos", () => {
     });
   });
 
+  it("recusa contato de outra organização antes de criar run ou chamar modelo", async () => {
+    const db = bancoDaRota(ORG, OUTRA_ORG);
+    mocks.admin.mockReturnValue(db.admin);
+    expect((await POST(requisicao({ contact_id: CONTATO }), ctx)).status).toBe(404);
+    expect(db.inserts).toHaveLength(0);
+    expect(mocks.preview).not.toHaveBeenCalled();
+  });
+  it("usa contato do banco somente na prévia e registra o run como dry-run", async () => {
+    const db = bancoDaRota(ORG);
+    mocks.admin.mockReturnValue(db.admin);
+    expect((await POST(requisicao({ contact_id: CONTATO }), ctx)).status).toBe(200);
+    expect(db.inserts[0]).toMatchObject({
+      contact_id: CONTATO,
+      is_dry_run: true,
+      conversation_id: null,
+    });
+    expect(mocks.preview).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({
+        authorizedContact: { id: CONTATO, name: "Contato do banco", phone_number: "5511999990000" },
+      }),
+    );
+    expect(mocks.audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "ai_agent.tested",
+        metadata: expect.objectContaining({ dry_run: true, contact_id: CONTATO }),
+      }),
+    );
+  });
+  it.each([
+    ["contato inexistente", { contact_id: "12345678-1234-4234-8234-123456789012" }, 404],
+    ["contato e amostra juntos", { contact_id: CONTATO, sample_contact: { name: "Maria" } }, 422],
+  ])("recusa %s sem criar run nem chamar o modelo", async (_caso, extra, status) => {
+    const db = bancoDaRota(ORG);
+    mocks.admin.mockReturnValue(db.admin);
+    expect((await POST(requisicao(extra), ctx)).status).toBe(status);
+    expect(db.inserts).toHaveLength(0);
+    expect(mocks.preview).not.toHaveBeenCalled();
+  });
   it("recusa versão de outra organização antes de criar run ou chamar modelo", async () => {
     const db = bancoDaRota(OUTRA_ORG);
     mocks.admin.mockReturnValue(db.admin);

@@ -8,16 +8,21 @@ describe("idiomaDelNavegador", () => {
     expect(idiomaDelNavegador(["es-419"])).toBe("es");
   });
 
+  it("francês de qualquer região vira fr", () => {
+    expect(idiomaDelNavegador(["fr-CA", "en"])).toBe("fr");
+    expect(idiomaDelNavegador(["de", "fr-FR"])).toBe("fr");
+  });
+
   it("mantém português do Brasil", () => {
     expect(idiomaDelNavegador(["pt-BR", "pt", "en"])).toBe("pt-BR");
   });
 
   it("usa o primeiro idioma servido na ordem do navegador", () => {
-    expect(idiomaDelNavegador(["en-US", "es-AR"])).toBe("es");
+    expect(idiomaDelNavegador(["en-US", "es-AR"])).toBe("en");
   });
 
   it("cai no padrão sem idioma servido ou com lista vazia", () => {
-    expect(idiomaDelNavegador(["fr-FR", "de"])).toBe(IDIOMA_PADRAO);
+    expect(idiomaDelNavegador(["de-DE", "it"])).toBe(IDIOMA_PADRAO);
     expect(idiomaDelNavegador([])).toBe(IDIOMA_PADRAO);
   });
 });

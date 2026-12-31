@@ -137,6 +137,17 @@ Se você quer rodar o app o mais rápido possível com o mínimo viável:
 
 > **Bateu no teto?** O que cada cota faz quando estoura (o que aparece na tela e no log), como medir no painel e as saídas em ordem de custo — limpar, subir de plano, autohospedar — estão no runbook [`runbooks/custo-e-cota-do-supabase.md`](runbooks/custo-e-cota-do-supabase.md), seção 0.
 
+> **Vai instalar em produção na sua própria VPS?** Os passos abaixo criam o projeto no Supabase
+> Cloud. O outro caminho é o Supabase self-hosted na **mesma VPS** do CRM, com o
+> `hostgator-setup-kit/install-single-server.sh`: o instalador gera as chaves locais, sobe o
+> Supabase, aplica o `supabase/baseline.sql` e grava no `.env` do CRM `SINGLE_SERVER=1`,
+> `NEXT_PUBLIC_SUPABASE_URL=https://<domínio>` e a `SUPABASE_DB_URL` do container `supabase-db` —
+> não há projeto no dashboard nem Session pooler para copiar. Pede 4 GB de RAM no mínimo (8
+> recomendados) e uns 40 GB de disco, e é só para instalação nova: o guia está em
+> [`../.agents/skills/deskcomm-instalar/references/supabase-local.md`](../.agents/skills/deskcomm-instalar/references/supabase-local.md),
+> e quem já roda no Supabase Cloud migra com
+> [`runbooks/migrar-para-supabase-local.md`](runbooks/migrar-para-supabase-local.md).
+
 ### Passo a passo
 
 1. Acesse <https://supabase.com> → **Start your project** → faça login com GitHub.
@@ -233,7 +244,7 @@ No menu lateral → **Storage** → **New bucket**:
 
 ## 3. WAHA — WhatsApp
 
-**O que é:** Servidor que se conecta ao WhatsApp e expõe API HTTP. O instalador fixa a imagem NOWEB por arquitetura: `devlikeapro/waha:latest-2026.10.1` em x86 e `devlikeapro/waha:noweb-arm-2026.10.1` em ARM64, e o compose liga `WAHA_NOWEB_WA_VERSION=auto-web` para o WAHA usar a versão atual do WhatsApp Web (quem precisar fixar uma versão põe `WAHA_NOWEB_WA_VERSION=2.3000.x` no `.env`). A prova local no 2026.7.2 criou duas sessões CORE simultâneas até `SCAN_QR_CODE`; não houve pairing nem envio real. Versão/engine e pós-condição da operação determinam a compatibilidade; o tier sozinho não bloqueia um segundo número.
+**O que é:** Servidor que se conecta ao WhatsApp e expõe API HTTP. O instalador fixa a imagem NOWEB por arquitetura: `devlikeapro/waha:latest-2026.11.1` em x86 e `devlikeapro/waha:noweb-arm-2026.11.1` em ARM64, e o compose liga `WAHA_NOWEB_WA_VERSION=auto-web` para o WAHA usar a versão atual do WhatsApp Web (quem precisar fixar uma versão põe `WAHA_NOWEB_WA_VERSION=2.3000.x` no `.env`). A prova local no 2026.7.2 criou duas sessões CORE simultâneas até `SCAN_QR_CODE`; não houve pairing nem envio real. Versão/engine e pós-condição da operação determinam a compatibilidade; o tier sozinho não bloqueia um segundo número.
 
 ### Passo 1 — gerar a API key (plaintext + hash)
 
@@ -344,9 +355,24 @@ ANTHROPIC_API_KEY=sk-ant-api03-...
 
 ## 5. OpenAI ou OpenRouter — embeddings do RAG
 
+**Só tem a chave da Anthropic?** Ela cobre a conversa e o acervo em **Leitura direta**, sem nenhuma chave desta seção. O que fica de fora é a **Busca por assunto** (o modo padrão) e ouvir os áudios do cliente.
+
+- **Leitura direta:** o agente lê as perguntas e respostas, o texto colado e o arquivo guardado com a mesma chave da conversa, sem preparar o material. Para ligar: **IA → Agentes**, abra o agente, marque o material e, em **Como ele consulta esse material**, escolha **Leitura direta**. Conversas anteriores e catálogo da loja só existem no índice, então continuam precisando da chave de embedding.
+- **Busca por assunto:** precisa de uma chave de embedding, como descrito abaixo.
+
 O acervo usa `openai/text-embedding-3-small` com 1536 dimensões para indexar e buscar. A chave pode vir da OpenAI ou da OpenRouter; não troque o modelo só de um lado, porque o agente deixaria de encontrar o material.
 
-Cadastre a chave em **IA → Credenciais** ou no próprio acervo, escolhendo o provedor. Também é possível definir `OPENAI_API_KEY` ou `OPENROUTER_API_KEY` na instalação. A OpenAI vem primeiro: a chave OpenRouter só é usada quando não há chave OpenAI (da organização ou da instalação) nem gateway de IA configurado. Assim, quem já indexava com a OpenAI continua com ela depois de cadastrar a OpenRouter para a conversa. Entre as duas OpenRouter, a da organização vence a da instalação. A chave OpenAI continua sendo necessária para transcrever áudio, mesmo que o acervo use OpenRouter.
+Cadastre a chave em **IA → Credenciais** ou no próprio acervo, escolhendo o provedor. Também é possível definir `OPENAI_API_KEY` ou `OPENROUTER_API_KEY` na instalação. A OpenAI vem primeiro: a chave OpenRouter só é usada quando não há chave OpenAI (da organização ou da instalação) nem gateway de IA configurado. Assim, quem já indexava com a OpenAI continua com ela depois de cadastrar a OpenRouter para a conversa. Entre as duas OpenRouter, a da organização vence a da instalação.
+
+**Áudio do cliente.** A chave da OpenAI é o caminho mais comum, mas não o único. O sistema usa o primeiro destes que estiver disponível:
+
+1. O serviço escolhido em **IA → Provedores**, no ponto **Ouvir o áudio do cliente**: ElevenLabs (Scribe) ou um serviço compatível com OpenAI, com a chave da organização.
+2. O serviço de transcrição da instalação (`TRANSCRIPTION_API_KEY` e `TRANSCRIPTION_BASE_URL` no `.env`).
+3. A chave da OpenAI, da organização ou da instalação.
+4. A OpenRouter, quando ela é o provedor da conversa.
+5. O próprio modelo da conversa, quando ele aceita áudio (por exemplo, o Gemini).
+
+Os modelos da Anthropic não ouvem áudio: com a conversa ligada direto na Anthropic, é preciso um dos três primeiros. O cartão **Ouvir o áudio do cliente** mostra qual caminho está valendo.
 
 ---
 

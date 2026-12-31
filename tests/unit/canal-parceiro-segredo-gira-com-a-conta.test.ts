@@ -33,7 +33,9 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
 vi.mock("@/lib/webhooks/secrets", () => ({
   encryptWebhookSecret: vi.fn(async (_db: unknown, v: string) => `cifrado:${v}`),
 }));
-vi.mock("@/lib/webhooks/url-publica", () => ({ basePublicaDaInstalacao: () => "https://crm.test" }));
+vi.mock("@/lib/webhooks/url-publica", () => ({
+  basePublicaDaInstalacao: () => "https://crm.test",
+}));
 vi.mock("@/lib/channels/conexao-um-clique", () => ({ umCliqueDisponivel: async () => false }));
 vi.mock("@/lib/channels/connect", () => ({
   PARTNER_CHANNEL_LABEL: "Parceiro",
@@ -45,6 +47,11 @@ vi.mock("@/lib/channels/connect", () => ({
     qualityRating: null,
   })),
   findPartnerSession: vi.fn(async () => h.existente),
+  // A rota acha a conexão pelo NÚMERO: com dois números na mesma organização,
+  // "a sessão da organização" seria ambígua.
+  findPartnerSessionByAccount: vi.fn(async (_db: unknown, _org: string, conta: string) =>
+    h.existente && h.existente.accountId === conta ? h.existente : null,
+  ),
   savePartnerSession: vi.fn(async () => ({ error: null, id: "sessao-1" })),
   segredoAtualDoWebhook: h.segredoAtual,
   // provedor sem permissão de webhook: a resposta devolve o segredo para colar

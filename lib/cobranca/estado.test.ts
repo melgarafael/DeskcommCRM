@@ -31,6 +31,9 @@ function atual(p: Partial<AssinaturaAtual> = {}): AssinaturaAtual {
 describe("traduzirSituacao — a tabela de §3.2, em ordem", () => {
   it.each([
     ["cancelada sem cancelar no fim", situacao({ cancelada: true, jaPagou: true }), AMANHA, "cancelada"],
+    ["⭐ cancelou no teste grátis sem ter pago, dentro do teste: trial", situacao({ cancelada: true }), AMANHA, "trial"],
+    ["cancelou no teste grátis com o teste vencido: cancelada", situacao({ cancelada: true }), ONTEM, "cancelada"],
+    ["cancelou no teste grátis sem data de teste: cancelada", situacao({ cancelada: true }), null, "cancelada"],
     ["cancelada com cancelaNoFim cai nas linhas seguintes (já pagou → cancelada)", situacao({ cancelada: true, cancelaNoFim: true, jaPagou: true }), AMANHA, "cancelada"],
     ["existe e em atraso", situacao({ existe: true, emAtraso: true, assinaturasVivas: 1 }), ONTEM, "em_atraso"],
     ["existe e em dia", situacao({ existe: true, assinaturasVivas: 1 }), ONTEM, "ativa"],

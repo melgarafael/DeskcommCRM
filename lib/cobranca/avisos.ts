@@ -9,12 +9,19 @@ import type { AvisoDaRegua } from "@/lib/cobranca/vocabulario";
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
 
-export type AssuntoDoAviso = AvisoDaRegua | "liberada";
+export type AssuntoDoAviso = AvisoDaRegua | "liberada" | "primeiro_pagamento";
 
 export interface TextoDoAviso {
   readonly titulo: string;
   readonly corpo: string;
   readonly severidade: "info" | "warn" | "critical";
+  /**
+   * Botão próprio do e-mail, com o caminho relativo à raiz do app (#5800). Sem
+   * ele o e-mail usa o botão de cobrança (link de pagamento, ou "Abrir plano e
+   * cobrança"). O aviso gravado na Central ignora este campo: lá o item leva
+   * para a tela do próprio aviso.
+   */
+  readonly caminhoDoBotao?: { rotulo: string; caminho: string };
 }
 
 const FUSO_PADRAO = "America/Sao_Paulo";
@@ -89,6 +96,16 @@ export function textoDoAviso(
         titulo: t("Sua conta foi liberada"),
         corpo: t("Recebemos o pagamento e tudo voltou a funcionar. As conversas que chegaram durante a suspensão estão na Central, para revisão."),
         severidade: "info",
+      };
+    case "primeiro_pagamento":
+      // #5800: quem paga a ENTRADA nunca teve o CRM funcionando. "Voltou a
+      // funcionar" e "as conversas da suspensão" descrevem uma perda que este
+      // cliente não teve — o primeiro e-mail do produto não pode assustar.
+      return {
+        titulo: t("Pagamento confirmado: seu CRM está liberado"),
+        corpo: t("Recebemos o seu pagamento. Entre no CRM para conectar o WhatsApp e configurar o seu assistente."),
+        severidade: "info",
+        caminhoDoBotao: { rotulo: t("Entrar no CRM"), caminho: "/app" },
       };
   }
 }

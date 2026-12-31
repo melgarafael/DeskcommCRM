@@ -30,6 +30,8 @@ import { DEFAULT_CHANNEL_PROVIDER, CHANNEL_PROVIDER_WACALLS } from "@/lib/channe
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { createClient } from "@supabase/supabase-js";
+import { candidatosDoServico } from "@/lib/agenda/servicos/regras";
 
 import { fail } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
@@ -194,6 +196,83 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
+describe("appointment type slot interval", () => {
+  const novoTipo = { name: "Consultation", category: "consulta", duration_minutes: 60, location_kind: "in_person" };
+
+  it.each([5, 1440, null])("persists a creation interval of %s", async (intervalo) => {
+    authOk();
+    const db = makeAdmin([]);
+    const { POST } = await import("./route");
+
+    const res = await POST(req("POST", { ...novoTipo, slot_interval_minutes: intervalo }));
+
+    expect(res.status).toBe(201);
+    expect(db.escritas[0]?.campos).toHaveProperty("slot_interval_minutes", intervalo);
+  });
+
+  it("keeps an omitted interval, then updates and clears it in the availability calculation", async () => {
+    authOk();
+    const tipo = linha({ id: TIPO_DA_ORG, organization_id: ORG, duration_minutes: 60, slot_interval_minutes: 720 });
+    const db = makeAdmin([tipo]);
+    const { PATCH } = await import("./route");
+    const horarios = () => candidatosDoServico({
+      booking_mode: "individual",
+      service_capacity: null,
+      service_timezone: "UTC",
+      duration_minutes: Number(tipo.duration_minutes),
+      slot_interval_minutes: tipo.slot_interval_minutes as number | null,
+    }, [{ on_date: "2026-12-28", timing_kind: "window", start_minute: 540, end_minute: 780, capacity_rule: "inherit" }],
+    new Date("2026-12-28T09:00:00Z"), new Date("2026-12-28T13:00:00Z")).map((slot) => slot.starts_at.slice(11, 16));
+
+    expect((await PATCH(req("PATCH", { id: tipo.id, duration_minutes: 60 }))).status).toBe(200);
+    expect(db.escritas[0]?.campos).not.toHaveProperty("slot_interval_minutes");
+    expect(horarios()).toEqual(["09:00"]);
+    expect((await PATCH(req("PATCH", { id: tipo.id, slot_interval_minutes: 30 }))).status).toBe(200);
+    expect(horarios()).toEqual(["09:00", "09:30", "10:00", "10:30", "11:00", "11:30", "12:00"]);
+    expect((await PATCH(req("PATCH", { id: tipo.id, slot_interval_minutes: null }))).status).toBe(200);
+    expect(horarios()).toEqual(["09:00", "10:00", "11:00", "12:00"]);
+  });
+
+  it.each([4, 1441, 7.5, "30"])("rejects an invalid interval of %s without writing", async (intervalo) => {
+    authOk();
+    const db = makeAdmin([linha({ id: TIPO_DA_ORG, organization_id: ORG })]);
+    const { POST, PATCH } = await import("./route");
+
+    expect((await POST(req("POST", { ...novoTipo, slot_interval_minutes: intervalo }))).status).toBe(422);
+    expect((await PATCH(req("PATCH", { id: TIPO_DA_ORG, duration_minutes: 60, slot_interval_minutes: intervalo }))).status).toBe(422);
+    expect(db.escritas).toEqual([]);
+  });
+
+  it("reads saved and cleared intervals through the actual type projection", async () => {
+    authOk();
+    const real = await vi.importActual<{ listaTiposDeAtendimento: typeof listaTiposDeAtendimento }>("@/lib/agenda/consulta");
+    vi.mocked(listaTiposDeAtendimento).mockImplementationOnce(real.listaTiposDeAtendimento);
+    const linhas = [
+      linha({ id: TIPO_DA_ORG, organization_id: ORG, ...novoTipo, slot_interval_minutes: 720 }),
+      linha({ id: TIPO_DA_OUTRA, organization_id: ORG, ...novoTipo, slot_interval_minutes: null }),
+    ];
+    const admin = createClient("https://agenda.example.invalid", "test-key", {
+      auth: { autoRefreshToken: false, persistSession: false },
+      global: { fetch: async (input) => {
+        const url = new URL(String(input));
+        if (!url.pathname.endsWith("/calendar_event_types")) return Response.json([]);
+        const colunas = new Set(url.searchParams.get("select")?.split(","));
+        return Response.json(linhas.map((l) => Object.fromEntries(Object.entries(l).filter(([k]) => colunas.has(k)))));
+      } },
+    });
+    vi.mocked(createAdminClient).mockReturnValue(admin as ReturnType<typeof createAdminClient>);
+    const { GET } = await import("./route");
+
+    const res = await GET(new NextRequest("http://localhost/api/v1/agenda/tipos"));
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ data: [
+      { id: TIPO_DA_ORG, slot_interval_minutes: 720 },
+      { id: TIPO_DA_OUTRA, slot_interval_minutes: null },
+    ] });
+  });
+});
+
 describe("POST /api/v1/agenda/tipos — o lembrete no nascimento do tipo", () => {
   it("liga o lembrete pedido, e o valor CHEGA ao banco", async () => {
     authOk();
@@ -299,6 +378,32 @@ describe("PATCH /api/v1/agenda/tipos — ligar e desligar depois", () => {
     expect(limpou.status).toBe(200);
     expect(linhas[0]?.reminder_body).toBeNull();
     expect(db.escritas.at(-1)?.campos).toMatchObject({ reminder_body: null });
+  });
+
+  it("grava a mensagem do Meet por tipo, e string em branco volta ao padrão", async () => {
+    // #5062: o texto da entrega do link sai do tipo. Antes deste campo, a rota
+    // descartava a chave em silêncio e a tela dizia "Tipo alterado." sem ter
+    // gravado nada — o mesmo defeito que o `is_active` já teve aqui.
+    authOk();
+    const linhas = [linha({ id: TIPO_DA_ORG, organization_id: ORG })];
+    const db = makeAdmin(linhas);
+    const { PATCH } = await import("./route");
+
+    const gravou = await PATCH(
+      req("PATCH", {
+        id: TIPO_DA_ORG,
+        meeting_delivery_body: "  Seu diagnóstico é {{data}} às {{hora}}.  ",
+        meeting_rescheduled_body: "Mudou para {{data}} às {{hora}}.",
+      }),
+    );
+    expect(gravou.status).toBe(200);
+    expect(linhas[0]?.meeting_delivery_body).toBe("Seu diagnóstico é {{data}} às {{hora}}.");
+    expect(linhas[0]?.meeting_rescheduled_body).toBe("Mudou para {{data}} às {{hora}}.");
+
+    const limpou = await PATCH(req("PATCH", { id: TIPO_DA_ORG, meeting_delivery_body: "   " }));
+    expect(limpou.status).toBe(200);
+    expect(linhas[0]?.meeting_delivery_body).toBeNull();
+    expect(db.escritas.at(-1)?.campos).toMatchObject({ meeting_delivery_body: null });
   });
 
   it("recusa texto maior que 1000 caracteres sem escrever", async () => {
@@ -499,6 +604,7 @@ describe("GET /api/v1/agenda/tipos", () => {
           descricao: null,
           categoria: "consulta",
           duracaoMin: 30,
+          intervaloMin: null,
           localKind: "in_person",
           localDetalhes: null,
           precisaConfirmacao: false,
@@ -516,6 +622,7 @@ describe("GET /api/v1/agenda/tipos", () => {
           lembreteMensagem: "Oi {{nome}}, te espero {{dia}} às {{hora}}.",
           lembreteMensagens: {},
           precoPadraoCents: null,
+          professionals: [],
         },
       ],
     });
@@ -540,6 +647,59 @@ describe("GET /api/v1/agenda/tipos", () => {
     expect(corpo.data[0]?.reminder_body).toBe("Oi {{nome}}, te espero {{dia}} às {{hora}}.");
     expect(corpo.data[0]?.reminder_bodies).toEqual({});
     expect(corpo.data[0]?.reminder_sem_link_offsets_minutes).toEqual([180]);
+  });
+
+  /**
+   * QUEM ATENDE O TIPO (#5291). A visão Quadro da agenda desenha uma linha por
+   * pessoa e, sem esta lista no wire, só sabia desenhar os membros da
+   * ORGANIZAÇÃO inteira — vendedor, gerente e administrador nas linhas de quem
+   * atende serviço. A lista mora em `calendar_service_professionals`; o que se
+   * prende aqui é que ela ATRAVESSA a projeção da rota, porque campo que o
+   * coletor lê e a borda esquece é a mesma tela sem como decidir.
+   */
+  it("publica os profissionais habilitados do tipo", async () => {
+    const OUTRO_USUARIO = "88888888-8888-4888-8888-888888888888";
+    authOk();
+    makeAdmin([]);
+    vi.mocked(listaTiposDeAtendimento).mockResolvedValue({
+      ok: true,
+      tipos: [
+        {
+          id: TIPO_DA_ORG,
+          nome: "Consulta",
+          slug: "consulta",
+          descricao: null,
+          categoria: "consulta",
+          duracaoMin: 30,
+          intervaloMin: null,
+          localKind: "in_person",
+          localDetalhes: null,
+          precisaConfirmacao: false,
+          ativo: true,
+          donoPadraoId: USER,
+          bufferAntesMin: 0,
+          bufferDepoisMin: 0,
+          antecedenciaMinimaMin: 120,
+          janelaDeAgendamentoDias: 60,
+          lembreteLigado: false,
+          levarDadosDoNegocio: false,
+          lembreteAntecedenciaMin: 1440,
+          lembreteDegrausExtras: [],
+          lembreteDegrausSemLink: [],
+          lembreteMensagem: null,
+          lembreteMensagens: {},
+          precoPadraoCents: null,
+          professionals: [USER, OUTRO_USUARIO],
+        },
+      ],
+    });
+
+    const { GET } = await import("./route");
+    const res = await GET(new NextRequest("http://localhost/api/v1/agenda/tipos"));
+
+    expect(res.status).toBe(200);
+    const corpo = (await res.json()) as { data: Array<{ professionals?: string[] }> };
+    expect(corpo.data[0]?.professionals).toEqual([USER, OUTRO_USUARIO]);
   });
 });
 

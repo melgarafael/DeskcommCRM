@@ -30,12 +30,23 @@
  * caminho antigo seria recusada. Por isso o id e o caminho são NOVOS — o
  * arquivo é copiado, não apontado.
  *
- * ── Falhar baixo ────────────────────────────────────────────────────────────
+ * ── Preparar, e só então gravar (#4544, fatia 3) ────────────────────────────
  *
- * Nenhum erro daqui derruba a troca de funil: o card já nasceu, e um anexo que
- * não copiou é um problema visível (o card de origem continua lá, com o
- * arquivo) — perder o negócio inteiro por causa dele, não. Cada falha é contada
- * no retorno e registrada no log, nunca engolida em silêncio.
+ * O objeto do Storage não participa de transação de banco, então a preparação
+ * (ler a origem, copiar o arquivo para o caminho do destino) é SEPARADA da
+ * gravação. É isso que deixa o card nascer com os anexos numa transação só:
+ * quem cria o card copia primeiro e, se qualquer arquivo falhar, NÃO escreve
+ * nada — em vez de criar o card e deixá-lo sem o voucher, que é o defeito da
+ * issue com outra roupa. `copiarAnexosDoClone` continua sendo a composição das
+ * duas etapas, para o caminho de REPOSIÇÃO (o card já existe).
+ *
+ * ── Falhar baixo, mas não em silêncio ───────────────────────────────────────
+ *
+ * Na reposição, nenhum erro derruba a troca de funil: o card já nasceu, e um
+ * anexo que não copiou é um problema visível (o card de origem continua lá, com
+ * o arquivo). Cada falha é contada no retorno e registrada no log, nunca
+ * engolida em silêncio. Na CRIAÇÃO, a falha é do chamador: ele aborta antes do
+ * INSERT e a automação registra a causa na aba Atividade.
  */
 import { randomUUID } from "node:crypto";
 
@@ -58,10 +69,12 @@ interface AnexoDaOrigem {
   created_by: string | null;
 }
 
-/** A linha que nasce no destino — o INSERT, com o vínculo que a torna repetível. */
-interface AnexoDoDestino {
-  organization_id: string;
-  lead_id: string;
+/**
+ * A linha que nasce no destino, sem o `lead_id`/`organization_id`: quem grava
+ * (`fn_criar_lead_com_anexos` numa transação, ou o INSERT da reposição) é que
+ * os preenche. O caminho já é o do card novo.
+ */
+export interface LinhaDeAnexoDoClone {
   field_key: string;
   file_name: string;
   file_size: number;
@@ -83,6 +96,21 @@ export interface ResultadoDaCopiaDeAnexos {
   falhas: number;
   /** Anexos que JÁ estavam no card novo — a repetição não os duplica. */
   jaEstavam: number;
+}
+
+/** O que a preparação devolve: as linhas prontas e o que ficou para trás. */
+export interface PreparoDosAnexosDoClone {
+  /** Linhas dos arquivos que JÁ estão no bucket, no caminho do card novo. */
+  linhas: LinhaDeAnexoDoClone[];
+  /** Mesma contagem de `ResultadoDaCopiaDeAnexos`, para o recibo de quem chama. */
+  copiados: number;
+  falhas: number;
+  jaEstavam: number;
+  /**
+   * A leitura da origem falhou. Não é "não há anexo": quem cria o card precisa
+   * abortar, porque seguir daqui criaria o card sem os documentos.
+   */
+  erroDeLeitura: string | null;
 }
 
 export interface ArgsDaCopiaDeAnexos {
@@ -121,31 +149,25 @@ function extensaoDoCaminho(caminho: string): string {
 }
 
 /**
- * Copia os anexos do negócio de ORIGEM para o card que acabou de nascer no
- * funil de destino.
+ * Copia os OBJETOS dos anexos da origem para o caminho do card que vai nascer e
+ * devolve as linhas prontas para gravar — sem gravar nada.
  *
- * O `db` é quem lê e INSERE a linha — o mesmo cliente que criou o card (sessão
- * na rota, `service_role` na automação), para a escrita respeitar a RLS de quem
- * pediu a troca. A cópia do arquivo é sempre pelo cliente de serviço.
+ * O `destinoLeadId` é o id que o card NOVO vai ter: quem chama o gera antes do
+ * INSERT justamente para que o caminho já aponte para o card certo. A cópia é
+ * feita pelo cliente de serviço (o bucket não tem policy para `authenticated`),
+ * uma por arquivo.
  *
- * ── IDEMPOTENTE, e por isso REPETÍVEL (#4544, fatia 2) ─────────────────────
- *
- * A linha nova carrega `clonado_do_attachment_id`. Um par (card novo, anexo de
- * origem) que já está lá não copia objeto nem grava linha: a segunda execução
- * devolve `jaEstavam`, nunca uma segunda cópia. É isso que permite à automação
- * REPETIR a cópia no card que já existe — sem essa garantia, uma falha de
- * Storage na primeira execução deixava o voucher fora do card para sempre: a
- * guarda de continuação responde `ja_existia` e nunca voltava a tentar.
- *
- * O índice único parcial `crm_lead_attachments_clonado_unico` (migration 9387)
- * fecha a corrida entre duas execuções simultâneas: a que perder não deixa
- * linha duplicada, e a contagem a trata como "já estava".
+ * Idempotente: um par (card novo, anexo de origem) que já tem linha no destino
+ * não copia objeto nem entra na lista. É isso que permite à automação REPETIR a
+ * reposição no card que já existe — sem essa garantia, uma falha de Storage na
+ * primeira execução deixava o voucher fora do card para sempre: a guarda de
+ * continuação responde `ja_existia` e nunca voltava a tentar.
  */
-export async function copiarAnexosDoClone(
+export async function prepararAnexosDoClone(
   db: SupabaseClient,
   args: ArgsDaCopiaDeAnexos,
   copiarObjeto?: CopiarObjetoDoStorage,
-): Promise<ResultadoDaCopiaDeAnexos> {
+): Promise<PreparoDosAnexosDoClone> {
   const { data, error } = await db
     .from("crm_lead_attachments")
     .select("id, field_key, file_name, file_size, mime_type, storage_path, created_by")
@@ -158,11 +180,13 @@ export async function copiarAnexosDoClone(
       origemLeadId: args.origemLeadId,
       erro: error.message,
     });
-    return { copiados: 0, falhas: 0, jaEstavam: 0 };
+    return { linhas: [], copiados: 0, falhas: 0, jaEstavam: 0, erroDeLeitura: error.message };
   }
 
   const anexos = (data ?? []) as AnexoDaOrigem[];
-  if (anexos.length === 0) return { copiados: 0, falhas: 0, jaEstavam: 0 };
+  if (anexos.length === 0) {
+    return { linhas: [], copiados: 0, falhas: 0, jaEstavam: 0, erroDeLeitura: null };
+  }
 
   // O que o card novo JÁ tem de cópia. A falha desta leitura é RECUSA, não
   // "não achei": seguir sem ela copiaria de novo o que já está lá, e o índice
@@ -180,7 +204,7 @@ export async function copiarAnexosDoClone(
       destinoLeadId: args.destinoLeadId,
       erro: destinoErr.message,
     });
-    return { copiados: 0, falhas: 0, jaEstavam: 0 };
+    return { linhas: [], copiados: 0, falhas: 0, jaEstavam: 0, erroDeLeitura: destinoErr.message };
   }
 
   const jaCopiados = new Set(
@@ -190,7 +214,7 @@ export async function copiarAnexosDoClone(
   );
 
   const copiar = copiarObjeto ?? copiarPeloAdmin();
-  let copiados = 0;
+  const linhas: LinhaDeAnexoDoClone[] = [];
   let falhas = 0;
   let jaEstavam = 0;
 
@@ -221,12 +245,7 @@ export async function copiarAnexosDoClone(
       continue;
     }
 
-    // Uma LINHA por vez, e não um INSERT em lote: na repetição, as que já
-    // entraram são aproveitadas e o `23505` de uma corrida não derruba a
-    // gravação das outras.
-    const linha: AnexoDoDestino = {
-      organization_id: args.organizationId,
-      lead_id: args.destinoLeadId,
+    linhas.push({
       field_key: anexo.field_key,
       file_name: anexo.file_name,
       file_size: Number(anexo.file_size) || 0,
@@ -236,13 +255,60 @@ export async function copiarAnexosDoClone(
       // inventa autoria.
       created_by: anexo.created_by,
       clonado_do_attachment_id: anexo.id,
-    };
+    });
+    jaCopiados.add(anexo.id);
+  }
 
-    const { error: insertErr } = await db.from("crm_lead_attachments").insert(linha);
+  return { linhas, copiados: linhas.length, falhas, jaEstavam, erroDeLeitura: null };
+}
+
+/**
+ * Copia os anexos do negócio de ORIGEM para o card de destino que JÁ EXISTE.
+ *
+ * É o caminho da REPOSIÇÃO (`reporAnexosNaCopiaExistente`): o card nasceu numa
+ * execução anterior, e o que faltou é recolocado agora. A criação do card tem o
+ * seu próprio passo, com as duas etapas na mesma transação
+ * (`criarCloneNoFunil` → `fn_criar_lead_com_anexos`).
+ *
+ * O `db` é quem lê e INSERE a linha — o mesmo cliente de quem pediu a troca.
+ * A cópia do arquivo é sempre pelo cliente de serviço.
+ *
+ * ── IDEMPOTENTE, e por isso REPETÍVEL (#4544) ───────────────────────────────
+ *
+ * A linha nova carrega `clonado_do_attachment_id`. Um par (card novo, anexo de
+ * origem) que já está lá não copia objeto nem grava linha: a segunda execução
+ * devolve `jaEstavam`, nunca uma segunda cópia.
+ *
+ * O índice único parcial `crm_lead_attachments_clonado_unico` (migration 9387)
+ * fecha a corrida entre duas execuções simultâneas: a que perder não deixa
+ * linha duplicada, e a contagem a trata como "já estava".
+ */
+export async function copiarAnexosDoClone(
+  db: SupabaseClient,
+  args: ArgsDaCopiaDeAnexos,
+  copiarObjeto?: CopiarObjetoDoStorage,
+): Promise<ResultadoDaCopiaDeAnexos> {
+  const preparo = await prepararAnexosDoClone(db, args, copiarObjeto);
+  if (preparo.erroDeLeitura) {
+    return { copiados: 0, falhas: 0, jaEstavam: 0 };
+  }
+
+  let copiados = 0;
+  let falhas = preparo.falhas;
+  let jaEstavam = preparo.jaEstavam;
+
+  for (const linha of preparo.linhas) {
+    // Uma LINHA por vez, e não um INSERT em lote: na repetição, as que já
+    // entraram são aproveitadas e o `23505` de uma corrida não derruba a
+    // gravação das outras.
+    const { error: insertErr } = await db.from("crm_lead_attachments").insert({
+      organization_id: args.organizationId,
+      lead_id: args.destinoLeadId,
+      ...linha,
+    });
 
     if (!insertErr) {
       copiados += 1;
-      jaCopiados.add(anexo.id);
       continue;
     }
 
@@ -260,7 +326,7 @@ export async function copiarAnexosDoClone(
     logger.warn("[anexos-do-clone] linha do anexo não gravada no card novo", {
       origemLeadId: args.origemLeadId,
       destinoLeadId: args.destinoLeadId,
-      attachmentId: anexo.id,
+      attachmentId: linha.clonado_do_attachment_id,
       erro: insertErr.message,
     });
   }

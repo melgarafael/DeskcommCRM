@@ -22,7 +22,7 @@ export interface Resposta {
   count?: number | null;
 }
 
-const ENCADEIAM = ["select", "insert", "update", "delete", "upsert", "eq", "neq", "is", "in", "or", "not", "gte", "lte", "order", "limit", "range"] as const;
+const ENCADEIAM = ["select", "insert", "update", "delete", "upsert", "eq", "neq", "is", "in", "or", "not", "gte", "lte", "lt", "order", "limit", "range"] as const;
 const ESCRITAS = new Set(["insert", "update", "delete", "upsert"]);
 const FILTROS = new Set(["eq", "neq", "is", "in", "or", "not"]);
 
@@ -89,4 +89,16 @@ export function valorDoFiltro(cadeia: Cadeia, metodo: string, coluna: string): u
 /** Os filtros da cadeia, na ordem, como `[metodo, ...args]`. */
 export function filtros(cadeia: Cadeia): unknown[][] {
   return cadeia.passos.filter((p) => FILTROS.has(p.metodo)).map((p) => [p.metodo, ...p.args]);
+}
+
+/**
+ * O que `fn_reativar_organizacao(org, 'cobranca', ator)` responde para a empresa
+ * do teste: quem decide é a função, sob lock (`lib/cobranca/dono.ts`), então o
+ * dublê recusa como ela — não suspensa e suspensão de outro tipo não mudam nada.
+ * Só a suspensa por cobrança recebe `resposta` (o caso que o teste controla).
+ */
+export function comoAReativacao(org: Record<string, unknown> | null, resposta: Resposta): Resposta {
+  if (org === null || org.status !== "suspended") return { data: { changed: false, motivo: "nao_suspensa" } };
+  if (org.suspended_kind !== "cobranca") return { data: { changed: false, motivo: "suspensao_administrativa" } };
+  return resposta;
 }

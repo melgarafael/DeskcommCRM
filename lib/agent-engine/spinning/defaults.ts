@@ -33,3 +33,22 @@ export const SPINNING_DEFAULTS: SpinningKnobs = {
   // cobre 'cobrança'/'cobranca' antes do 'ç'. É ponto de partida: o operador ajusta.
   allowlistPatterns: ['https?://\\S*(pay|pag|checkout|pix|boleto|cobranc)'],
 };
+
+/**
+ * Intervalo em que a TELA (`Conexões › Proteção de envio`) pode mover os três
+ * knobs que decidem o gate. Não são os números do motor — são o quanto o
+ * operador pode se afastar deles sem transformar uma proteção anti-ban num
+ * botão de desligar.
+ *
+ * `repetitionThreshold` para em 10: da 3ª à 10ª cópia ainda é repetição de
+ * template, e acima disso o gate deixa de segurar exatamente o caso que o
+ * trouxe (#4943). `similarityThreshold` para em 1 (só idêntica exata) e não
+ * desce de 0,5 (a partir daí quase todo texto curto do mesmo assunto colide e
+ * o gate veta conversa legítima). Quem precisa DESLIGAR a proteção não tem
+ * caminho nesta ficha — é decisão de produto, não ajuste de tela.
+ */
+export const SPINNING_KNOB_BOUNDS = {
+  windowSize: { min: 3, max: 200 },
+  similarityThreshold: { min: 0.5, max: 1 },
+  repetitionThreshold: { min: 2, max: 10 },
+} as const;

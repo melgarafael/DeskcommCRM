@@ -12,6 +12,10 @@ import { useT } from "@/hooks/i18n/useT";
 import { irAoDesafioDeMfa } from "@/lib/auth/ir-ao-desafio-de-mfa";
 import type { Role } from "@/lib/auth/types";
 import { lerInterface, MAX_CAMPOS_DE_COMPRA, type InterfaceSettings } from "@/lib/navigation/interface";
+import {
+  MAX_FERRAMENTAS_EXTERNAS,
+  type FerramentaExterna,
+} from "@/lib/navigation/ferramentas-externas";
 import type { CustomFieldDef } from "@/lib/schemas/settings";
 
 interface Props {
@@ -34,6 +38,41 @@ export function InterfaceDaEmpresaForm({ initial, role, camposDeCompra = [] }: P
   const [isPending, startTransition] = useTransition();
 
   const escolhidosDeCompra = value.compras_campos ?? [];
+  const ferramentas = value.ferramentas_externas ?? [];
+
+  function alterarFerramenta(indice: number, mudanca: Partial<FerramentaExterna>) {
+    setValue((current) => ({
+      ...current,
+      ferramentas_externas: (current.ferramentas_externas ?? []).map((f, i) =>
+        i === indice ? { ...f, ...mudanca } : f,
+      ),
+    }));
+  }
+
+  function adicionarFerramenta() {
+    setValue((current) => {
+      const atuais = current.ferramentas_externas ?? [];
+      if (atuais.length >= MAX_FERRAMENTAS_EXTERNAS) return current;
+      return {
+        ...current,
+        ferramentas_externas: [
+          ...atuais,
+          { nome: "", url: "", modo: "link", papelMinimo: "viewer" },
+        ],
+      };
+    });
+  }
+
+  function removerFerramenta(indice: number) {
+    setValue((current) => {
+      const proximas = (current.ferramentas_externas ?? []).filter((_, i) => i !== indice);
+      if (proximas.length === 0) {
+        const { ferramentas_externas: _sem, ...resto } = current;
+        return resto;
+      }
+      return { ...current, ferramentas_externas: proximas };
+    });
+  }
 
   function alternarCampoDeCompra(chave: string, marcado: boolean) {
     setValue((current) => {
@@ -78,13 +117,15 @@ export function InterfaceDaEmpresaForm({ initial, role, camposDeCompra = [] }: P
         onChange={(next) =>
           setValue((current) => {
             // O editor de menu reconstrói `{preset, destinos}`: sem devolver o
-            // `compras_campos` e a `inicio` (#4864) por cima, trocar uma área
-            // apagaria as duas escolhas — que vivem no MESMO jsonb.
-            const { compras_campos, inicio } = current;
+            // `compras_campos`, a `inicio` (#4864) e as `ferramentas_externas`
+            // (#6197) por cima, trocar uma área apagaria as escolhas — que vivem
+            // no MESMO jsonb.
+            const { compras_campos, inicio, ferramentas_externas } = current;
             return {
               ...next,
               ...(compras_campos ? { compras_campos } : {}),
               ...(inicio ? { inicio } : {}),
+              ...(ferramentas_externas ? { ferramentas_externas } : {}),
             };
           })
         }
@@ -109,6 +150,107 @@ export function InterfaceDaEmpresaForm({ initial, role, camposDeCompra = [] }: P
         visiveis={value}
         disabled={isPending}
       />
+      {/*
+        FERRAMENTAS EXTERNAS (#6197): itens de menu que abrem outro sistema.
+        O link sai em nova aba; o iframe abre em `/app/ferramenta/<slug>` na
+        mesma moldura/sandbox dos módulos conectados, sem ponte nem token.
+        `papelMinimo` esconde o item de quem não alcança.
+      */}
+      <fieldset disabled={isPending} className="space-y-3 rounded-md border p-4">
+        <legend className="px-1 text-sm font-medium">{t("Ferramentas externas")}</legend>
+        <p className="text-xs text-muted-foreground">
+          {t(
+            "Adicione até {max} ferramentas de outros sistemas como itens do menu. O link abre em nova aba; o iframe abre dentro do CRM com o mesmo isolamento dos módulos conectados.",
+          ).replace("{max}", String(MAX_FERRAMENTAS_EXTERNAS))}
+        </p>
+        <p className="text-xs text-muted-foreground">
+          {t(
+            "O papel escolhe quem vê o item no menu; o endereço não é segredo — não cadastre link com senha ou token.",
+          )}
+        </p>
+        {ferramentas.length === 0 && (
+          <p className="text-xs text-muted-foreground">{t("Nenhuma ferramenta externa.")}</p>
+        )}
+        {ferramentas.map((ferramenta, indice) => (
+          <div
+            key={indice}
+            data-testid={`ferramenta-externa-${indice}`}
+            className="space-y-2 rounded-md border p-3"
+          >
+            <div className="grid gap-2 sm:grid-cols-2">
+              <label className="block space-y-1 text-xs">
+                <span className="text-muted-foreground">{t("Nome no menu")}</span>
+                <input
+                  type="text"
+                  value={ferramenta.nome}
+                  onChange={(e) => alterarFerramenta(indice, { nome: e.target.value })}
+                  className="w-full rounded-md border bg-background px-2 py-1 text-sm"
+                />
+              </label>
+              <label className="block space-y-1 text-xs">
+                <span className="text-muted-foreground">{t("Endereço (https://)")}</span>
+                <input
+                  type="url"
+                  value={ferramenta.url}
+                  onChange={(e) => alterarFerramenta(indice, { url: e.target.value })}
+                  placeholder="https://"
+                  className="w-full rounded-md border bg-background px-2 py-1 text-sm"
+                />
+              </label>
+              <label className="block space-y-1 text-xs">
+                <span className="text-muted-foreground">{t("Abre em")}</span>
+                <select
+                  value={ferramenta.modo}
+                  onChange={(e) =>
+                    alterarFerramenta(indice, {
+                      modo: e.target.value === "iframe" ? "iframe" : "link",
+                    })
+                  }
+                  className="w-full rounded-md border bg-background px-2 py-1 text-sm"
+                >
+                  <option value="link">{t("Nova aba (link)")}</option>
+                  <option value="iframe">{t("Dentro do CRM (iframe)")}</option>
+                </select>
+              </label>
+              <label className="block space-y-1 text-xs">
+                <span className="text-muted-foreground">{t("Quem vê")}</span>
+                <select
+                  value={ferramenta.papelMinimo}
+                  onChange={(e) =>
+                    alterarFerramenta(indice, {
+                      papelMinimo: e.target.value as FerramentaExterna["papelMinimo"],
+                    })
+                  }
+                  className="w-full rounded-md border bg-background px-2 py-1 text-sm"
+                >
+                  <option value="viewer">{t("Todos os membros")}</option>
+                  <option value="agent">{t("Atendentes ou acima")}</option>
+                  <option value="manager">{t("Gerentes ou acima")}</option>
+                  <option value="admin">{t("Só administradores")}</option>
+                </select>
+              </label>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isPending}
+              onClick={() => removerFerramenta(indice)}
+            >
+              {t("Remover")}
+            </Button>
+          </div>
+        ))}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={isPending || ferramentas.length >= MAX_FERRAMENTAS_EXTERNAS}
+          onClick={adicionarFerramenta}
+        >
+          {t("Adicionar ferramenta")}
+        </Button>
+      </fieldset>
       {/*
         ÚLTIMAS COMPRAS (issue #3179): quais campos personalizados do NEGÓCIO a
         linha da compra mostra (destino, hospedagem, tipo de serviço). Sem escolha,

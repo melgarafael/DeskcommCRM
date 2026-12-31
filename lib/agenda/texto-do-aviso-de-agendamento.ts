@@ -32,14 +32,15 @@ import type { EventoDoAvisoDeAgendamento } from "./vocabulario-do-aviso-de-agend
 /**
  * De onde veio o agendamento. É `created_by_kind` para quem nasce e o autor da
  * mudança para quem é remarcado ou cancelado; `google` é a mudança que chegou
- * pela sincronização do Google Agenda.
+ * pela sincronização do Google Agenda, `outlook` a que chegou pela do Outlook.
  */
-export type OrigemDoAgendamento = "ai" | "user" | "google" | "contact" | "system";
+export type OrigemDoAgendamento = "ai" | "user" | "google" | "outlook" | "contact" | "system";
 
 const ROTULO_DA_ORIGEM: Record<OrigemDoAgendamento, string> = {
   ai: "IA",
   user: "Equipe",
   google: "Google Agenda",
+  outlook: "Outlook",
   contact: "Cliente",
   system: "Sistema",
 };

@@ -25,6 +25,13 @@ const arquivado = vi.hoisted(() => ({ valor: true }));
 const carregando = vi.hoisted(() => ({ valor: false }));
 const parametros = vi.hoisted(() => ({ valor: "" }));
 
+// #5469: a página do funil abre o `CoresDosCanaisProvider`, que lê a lista de
+// números por react-query. Este teste não monta QueryClient nem mede a cor do
+// número: o provider vira passagem, e o rótulo do canal some do card.
+vi.mock("@/hooks/channels/useCoresDosCanais", () => ({
+  CoresDosCanaisProvider: ({ children }: { children?: unknown }) => children,
+  useCoresDosCanais: () => null,
+}));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
   usePathname: () => "/app/pipelines/p-1",
@@ -108,7 +115,9 @@ describe("a página de um funil arquivado (#1298, item 1)", () => {
     expect(aviso.textContent).toMatch(/leitura/i);
     expect(screen.getByTestId("funil-arquivado-ir-para-funis")).toHaveAttribute(
       "href",
-      "/app/kanban",
+      // ?lista=1: com um funil vivo, /app/kanban desvia para o quadro dele (#5769),
+      // e a gaveta de arquivados mora na lista.
+      "/app/kanban?lista=1",
     );
   });
 

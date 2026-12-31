@@ -53,7 +53,12 @@ function fakeAdmin(tabelas: Record<string, Linha[]>) {
       {
         get(_target, prop) {
           if (prop === "then") {
-            return (resolve: (value: unknown) => unknown) => resolve({ data: linhas(tabela, eq), error: null });
+            // #6458: o total EXATO acompanha a resposta (`count: 'exact'`) — org
+            // inteira numa página encerra a leitura de conversas na 1ª chamada.
+            return (resolve: (value: unknown) => unknown) => {
+              const lidas = linhas(tabela, eq);
+              resolve({ data: lidas, error: null, count: lidas.length });
+            };
           }
           if (prop === "single" || prop === "maybeSingle") {
             return async () => ({ data: linhas(tabela, eq)[0] ?? null, error: null });
@@ -93,16 +98,19 @@ function conversa(opts: {
   tags?: string[];
   bloqueado?: boolean;
   silenciadoAte?: string | null;
+  respondidoEm?: string | null;
 }) {
   return {
     id: opts.conversationId,
+    // Carimbado porque a leitura por keyset (#6458) ordena por (`created_at`, `id`).
+    created_at: opts.inbound,
     service_revision: 1,
     current_demanda_id: null,
     demandas: null,
     status: "open",
     assignee_kind: null,
     bot_silenced_until: opts.silenciadoAte ?? null,
-    last_outbound_at: null,
+    last_outbound_at: opts.respondidoEm ?? null,
     contact_id: opts.contactId,
     last_inbound_at: opts.inbound,
     channel_session_id: "canal-1",
@@ -287,6 +295,28 @@ describe("#4311 (resíduo) — a varredura não repete o mesmo trabalho por pont
     // `bot_silenced_until` no futuro = alguém está com a conversa; o relógio do
     // silêncio do lead não pode atropelar isso. O cache por tick não muda isto.
     expect(efeitos.map((e) => e.contact_id)).toEqual(["c-livre"]);
+  });
+
+  it("exige_resposta_da_equipe: resposta da equipe mais nova que o limiar ainda não abre o fluxo", async () => {
+    // Caso real (07/12/2026, numa instalação): cliente calada há dias, a equipe enfim
+    // responde, e o fluxo entrava no minuto seguinte falando por cima.
+    const ponteiroExige = {
+      ...ponteiro("p1"),
+      trigger_config: { kind: "silence", params: { threshold_minutes: 120, exige_resposta_da_equipe: true } },
+    };
+    const { efeitos, summary } = await tick({
+      followup_flow_pointers: [ponteiroExige],
+      followup_flow_versions: [{ graph: GRAFO }],
+      conversations: [
+        conversa({ contactId: "c-respondida-agora", conversationId: "conv-1", inbound: "2026-09-01T10:00:00.000Z", respondidoEm: "2026-11-03T11:59:00.000Z" }),
+        conversa({ contactId: "c-respondida-antes", conversationId: "conv-2", inbound: "2026-09-01T10:00:00.000Z", respondidoEm: "2026-11-03T09:00:00.000Z" }),
+        conversa({ contactId: "c-sem-resposta", conversationId: "conv-3", inbound: "2026-09-01T10:00:00.000Z" }),
+      ],
+      organizations: [{ id: ORG, status: "active", settings: {} }],
+    });
+
+    expect(efeitos.map((e) => e.contact_id)).toEqual(["c-respondida-antes"]);
+    expect(summary.skipped_sem_resposta_da_equipe).toBe(2);
   });
 
   it("as versões são lidas uma vez por tick quando os ponteiros compartilham a versão", async () => {

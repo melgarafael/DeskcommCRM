@@ -51,16 +51,23 @@ type Linha = Record<string, unknown>;
 
 interface Fake {
   client: Record<string, unknown>;
+  /** O EFEITO da escrita por chave (#6122), como o banco o aplicaria. */
   updates: Array<{ table: string; patch: Linha }>;
   rpcs: Array<{ fn: string; args: Linha }>;
   tabelasTocadas: string[];
 }
 
-/** Cliente Supabase mínimo: cadeia `from().select/update().eq().select().maybeSingle()`. */
-function clienteFake(
-  tabelas: Record<string, Linha[]>,
-  opcoes: { erroNoUpdate?: string; updateSemLinha?: boolean } = {},
-): Fake {
+/**
+ * Cliente Supabase mínimo.
+ *
+ * A escrita do setor não é mais um PATCH do objeto inteiro: ela chama
+ * `fn_conversation_patch` (#6122). O dublê NÃO tem `update` de propósito — se
+ * alguém voltar a montar `metadata` a partir da leitura, o teste quebra em vez
+ * de passar medindo o payload errado — e aplica o patch como o banco aplica:
+ * mergeia SÓ as chaves nomeadas, remove SÓ as nomeadas e leva as colunas junto.
+ * `updates` guarda esse efeito, que é o que as asserções leem.
+ */
+function clienteFake(tabelas: Record<string, Linha[]>): Fake {
   const updates: Fake["updates"] = [];
   const rpcs: Fake["rpcs"] = [];
   const tabelasTocadas: string[] = [];
@@ -72,12 +79,10 @@ function clienteFake(
       throw new Error("a ação de setor não pode tocar event_log");
     }
     const filtros: Array<[string, unknown]> = [];
-    let patch: Linha | null = null;
     const api = {
       select: () => api,
-      update: (p: Linha) => {
-        patch = p;
-        return api;
+      update: () => {
+        throw new Error("a régua do setor não escreve o objeto inteiro: use fn_conversation_patch");
       },
       eq: (coluna: string, valor: unknown) => {
         filtros.push([coluna, valor]);
@@ -91,11 +96,7 @@ function clienteFake(
           filtros.every(([coluna, valor]) => linha[coluna] === valor),
         );
         if (!linhas.length) return { data: null, error: null };
-        if (!patch) return { data: linhas[0], error: null };
-        updates.push({ table, patch });
-        if (opcoes.erroNoUpdate) return { data: null, error: { message: opcoes.erroNoUpdate } };
-        if (opcoes.updateSemLinha) return { data: null, error: null };
-        return { data: { ...linhas[0], ...patch }, error: null };
+        return { data: linhas[0], error: null };
       },
     };
     return api;
@@ -108,7 +109,23 @@ function clienteFake(
     },
     rpc: async (fn: string, args: Linha) => {
       rpcs.push({ fn, args });
-      return { data: null, error: null };
+      if (fn !== "fn_conversation_patch") return { data: null, error: null };
+      const exigir = (args.p_expect as Linha | null) ?? {};
+      const linha = (tabelas.conversations ?? []).find(
+        (l) =>
+          l.id === args.p_conversation_id &&
+          l.organization_id === args.p_organization_id &&
+          Object.entries(exigir).every(([coluna, valor]) => (l[coluna] ?? null) === (valor ?? null)),
+      );
+      if (!linha) return { data: null, error: null };
+      const metadata: Linha = {
+        ...((linha.metadata as Linha | null) ?? {}),
+        ...((args.p_metadata_set as Linha | null) ?? {}),
+      };
+      for (const chave of (args.p_metadata_remove as string[] | null) ?? []) delete metadata[chave];
+      const patch = { ...((args.p_columns as Linha | null) ?? {}), metadata };
+      updates.push({ table: "conversations", patch });
+      return { data: { ...linha, ...patch }, error: null };
     },
   };
 
@@ -169,7 +186,7 @@ describe("a régua do setor: o que ela grava e o que ela recusa", () => {
     });
     // Conversa sem dono e aberta: o vínculo novo pede distribuição, pela MESMA
     // RPC do trigger de atribuição.
-    expect(fake.rpcs).toEqual([
+    expect(fake.rpcs.filter((r) => r.fn === "fn_request_channel_routing")).toEqual([
       { fn: "fn_request_channel_routing", args: { p_org: ORG, p_conversation: CONVERSA } },
     ]);
     expect(audit).toHaveBeenCalledWith(
@@ -202,7 +219,8 @@ describe("a régua do setor: o que ela grava e o que ela recusa", () => {
       ator: { tipo: "automacao", id: "rule-1" },
     });
     expect(r).toMatchObject({ ok: true, redistribuiu: false });
-    expect(fake.rpcs).toEqual([]);
+    // Nenhuma redistribuição: só a escrita do setor (nada de fila).
+    expect(fake.rpcs.filter((r) => r.fn === "fn_request_channel_routing")).toEqual([]);
   });
 
   it("setor INEXISTENTE é recusado e nada é gravado (nem nulo)", async () => {

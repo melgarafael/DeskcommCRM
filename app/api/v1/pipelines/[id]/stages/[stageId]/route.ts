@@ -94,6 +94,12 @@ const bodySchema = z
      * réguas para a mesma frase.
      */
     description: z.string().nullable().optional(),
+    /**
+     * O agente de IA que passa a atender a conversa de quem entra nesta etapa
+     * (A15, `crm_stages.agent_id`). `null` tira o agente. Que o id seja de um
+     * agente ativo desta organização quem confere é `atualizarEtapa`.
+     */
+    agent_id: z.string().uuid().nullable().optional(),
   })
   .strict()
   .refine((b) => Object.keys(b).length > 0, { message: "Nada para alterar." });

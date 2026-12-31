@@ -123,6 +123,10 @@ export const LEITORES_DA_DESCRICAO: Record<string, string> = {
   "lib/agent-engine/agent/followup-turn.ts": "agente que vê imagens",
   "lib/agent-engine/agent/conversa-do-caso/leitura.ts": "agente que vê imagens | caso aberto sem agente no ar",
   "lib/agent-engine/agent/inbound-turn.ts": "agente que vê imagens",
+  // A evidência do Operador usa texto derivado só de áudio pronto. Para imagem,
+  // projectOperatorEvidenceMessage usa apenas a legenda real ou unavailable:
+  // não lê a descrição da visão, portanto não pede novo componente do predicado.
+  "lib/agent-engine/agent/operator-evidence.ts": "Operador: só áudio; imagem usa legenda",
   "lib/agent-engine/agent/palavra-chave-do-gatilho.ts": "agente que vê imagens",
   "lib/agent-engine/agent/resolve-turn-agent.ts": "agente que vê imagens",
   "lib/agent-engine/edge/crm/get-lead-context.ts": "agente que vê imagens | inscrição sem agente",
@@ -151,6 +155,13 @@ export const LEITORES_DA_DESCRICAO: Record<string, string> = {
   // contrário, é o caminho que a tira do payload —, então não pede componente
   // novo no predicado.
   "lib/messaging/texto-retido.ts": "só mascara",
+  // Trabalhadores de IA: a execução que lê as conversas (e confere as provas da
+  // entrega) nasce com um token próprio em `api_tokens`, vivo enquanto ela roda.
+  // Foto ainda sem descrição vai como anexo não lido e entra na contagem da
+  // análise. A consulta mostra à equipe só a mensagem que serve de prova.
+  "lib/trabalhadores/analise/leitura.ts": "token vivo (o da execução)",
+  "lib/trabalhadores/analise/entrega.ts": "token vivo (o da execução)",
+  "lib/trabalhadores/analise/consulta.ts": "token vivo (o da execução que gerou a análise)",
 };
 
 /**

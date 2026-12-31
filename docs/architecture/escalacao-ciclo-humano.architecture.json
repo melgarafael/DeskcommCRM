@@ -697,6 +697,30 @@
       "type": "service",
       "label": "followup-turn.ts mode 'retomada'",
       "sublabel": "confere de novo antes de falar (cliente escreveu, IA falou, follow-up nasceu → no-op sem modelo) e abre com as falas da equipe na íntegra"
+    },
+    {
+      "id": "telaAparelhoIgnorado",
+      "lane": "humano",
+      "col": 4,
+      "type": "frontend",
+      "label": "Conexões › Mensagens do celular a ignorar",
+      "sublabel": "por número: textos (contém) que o celular manda sozinho e NÃO contam como pessoa"
+    },
+    {
+      "id": "rotaAparelhoIgnorado",
+      "lane": "borda",
+      "col": 4,
+      "type": "route",
+      "label": "/api/v1/channel-sessions/[id]/mensagens-do-aparelho-ignoradas",
+      "sublabel": "GET/PATCH (admin) e as ferramentas MCP crm_get/set_ignored_device_messages — mesmo schema, mesma RPC"
+    },
+    {
+      "id": "listaAparelhoIgnorado",
+      "lane": "regra",
+      "col": 5,
+      "type": "service",
+      "label": "lib/channels/mensagens-do-aparelho-ignoradas.ts",
+      "sublabel": "lista por canal em channel_sessions.metadata; casa o corpo da fala do aparelho (caixa e espaços normalizados)"
     }
   ],
   "edges": [
@@ -1655,6 +1679,30 @@
       "from": "opcaoRetomar",
       "to": "cabecalho",
       "label": "muda o que o botão Devolver ao automático faz: com ela ligada, o agente continua na hora"
+    },
+    {
+      "id": "ap1",
+      "from": "telaAparelhoIgnorado",
+      "to": "rotaAparelhoIgnorado",
+      "label": "o admin cadastra os textos do aviso do outro sistema ligado ao mesmo celular"
+    },
+    {
+      "id": "ap2",
+      "from": "rotaAparelhoIgnorado",
+      "to": "listaAparelhoIgnorado",
+      "label": "valida (texto vazio ou repetido é recusado) e grava pela RPC fn_configurar_mensagens_do_aparelho_ignoradas — atômica, só a chave da lista; auditoria só com contagens"
+    },
+    {
+      "id": "ap3",
+      "from": "ingestSaida",
+      "to": "listaAparelhoIgnorado",
+      "label": "fala do aparelho que NÃO é eco: o texto casa com a lista? (o eco é decidido ANTES do insert — a linha `automation` gravada se leria como eco de si mesma)"
+    },
+    {
+      "id": "ap4",
+      "from": "listaAparelhoIgnorado",
+      "to": "atendimentoManual",
+      "label": "casou = pausarIaPorAtendimentoManual NÃO é chamada: grava sent_via='automation' (nenhum leitor de fala humana a conta), não carimba a conversa como respondida (awaiting_since, last_outbound_at) e audita pausa_pulada=mensagem_do_aparelho_ignorada"
     }
   ],
   "cards": [

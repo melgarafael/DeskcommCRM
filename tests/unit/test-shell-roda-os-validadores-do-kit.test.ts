@@ -15,6 +15,58 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 describe("test:shell", () => {
+  it.each([
+    ["v1.90.0", "origin"],
+    ["", "https://github.com/example/upstream.git"],
+  ])("prepares both kit tags before workers start with local release %s", (local, remote) => {
+    const ci = readFileSync(".github/workflows/ci.yml", "utf8");
+    const kitStep = ci.indexOf("- name: Kit self-host (bash)");
+    expect(kitStep).toBeGreaterThan(0);
+    expect(ci.slice(0, kitStep)).toMatch(
+      /if: matrix\.parte == 11\s+env:\s+GH_TOKEN: \$\{\{ github\.token \}\}\s+run: bash scripts\/conferir-isolamento-do-kit\.sh --prepare-releases >> "\$GITHUB_ENV"/,
+    );
+
+    // Simulate a shallow checkout with neither tag and no network access.
+    const output = execFileSync(
+      "bash",
+      [
+        "-c",
+        `
+          exec 3>&1
+          gh() {
+            case "$*" in
+              "repo view"*) echo example/upstream ;;
+              "release view -R example/upstream "*) echo v1.91.0 ;;
+              "release view"*) echo "$LOCAL_RELEASE" ;;
+              *) return 1 ;;
+            esac
+          }
+          git() {
+            shift 2 # -C <root>
+            case "$1 $2" in
+              "rev-parse -q") return 1 ;;
+              "rev-parse --is-shallow-repository") echo true ;;
+              "fetch -q") echo "$*" >&3 ;;
+              "show "*) echo "update.sh" ;;
+              *) return 1 ;;
+            esac
+          }
+          source "$0" --prepare-releases
+        `,
+        "scripts/conferir-isolamento-do-kit.sh",
+      ],
+      {
+        encoding: "utf8",
+        env: { NODE_ENV: "test", PATH: process.env.PATH, GH_TOKEN: "fixture", LOCAL_RELEASE: local },
+      },
+    );
+    const release = local || "v1.91.0";
+    for (const tag of [release, "v1.63.0"]) {
+      expect(output).toContain(`${remote} +refs/tags/${tag}:refs/tags/${tag}`);
+    }
+    expect(output).toContain(`CONFERENCIA_KIT_RELEASE=${release}\n`);
+  });
+
   it("roda os validadores do instalador", () => {
     const pkg = JSON.parse(readFileSync(join(process.cwd(), "package.json"), "utf8")) as {
       scripts: Record<string, string>;
@@ -41,7 +93,7 @@ describe("test:shell", () => {
   // (scripts/test-shell-parte.sh). Os erros verdes que isto pega: o passo preso
   // a uma parte só (metade do kit sem rodar), o arquivo pesado renomeado, e um
   // corte que pula ou repete elo. Os pedaços são listados pelo PRÓPRIO script.
-  // A 7 e a 8 até 16/11/2026, a 8 e a 9 até 01/12/2026; a numeração anda a cada
+  // A 7 e a 8 até 16/11/2026, a 8 e a 9 até 01/12/2026, a 9 e a 10 até 28/12/2026; a numeração anda a cada
   // parte de unit que entra (o `--shard` exige que as partes de unit sejam 1..N).
   it("os dois pedaços que o CI roda somam o test:shell inteiro, sem repetir", () => {
     const pkg = JSON.parse(readFileSync(join(process.cwd(), "package.json"), "utf8")) as {
@@ -57,9 +109,9 @@ describe("test:shell", () => {
     );
     expect(passo, "o passo `Kit self-host (bash)` do ci.yml não foi encontrado — esta guarda cegou").not.toBeNull();
     const [, condicao, pesado, run] = passo!;
-    expect(condicao, "o kit tem de rodar nas partes 9 e 10").toBe("matrix.parte == 9 || matrix.parte == 10");
+    expect(condicao, "o kit tem de rodar nas partes 11 e 12").toBe("matrix.parte == 11 || matrix.parte == 12");
     expect(run).toBe(
-      `bash scripts/test-shell-parte.sh \${{ matrix.parte == 10 && 'so' || 'menos' }} "$KIT_PESADO"`,
+      `bash scripts/test-shell-parte.sh \${{ matrix.parte == 12 && 'so' || 'menos' }} "$KIT_PESADO"`,
     );
 
     const pedaco = (modo: string) =>

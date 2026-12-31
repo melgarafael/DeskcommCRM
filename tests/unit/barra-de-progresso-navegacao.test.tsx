@@ -93,4 +93,35 @@ describe("BarraDeProgressoNavegacao", () => {
       "a barra acendeu para a rota em que o usuário já está",
     ).toBeNull();
   });
+
+  // Nestes casos o endereço da tela não muda, então nada apagaria a barra depois.
+  it.each([
+    ["arquivo servido pela API", { href: "/api/v1/products/import", download: "modelo.csv" }],
+    ["arquivo gerado na própria tela", { href: `blob:${window.location.origin}/3f2a`, download: "" }],
+    ["card do funil que abre a janela da conversa", { href: "/app/inbox?id=1", "data-abre": "chat-flutuante" }],
+  ])("não ativa quando o clique não troca de tela: %s", (_caso, atributos) => {
+    const { container } = render(
+      <div>
+        <BarraDeProgressoNavegacao />
+        <a {...atributos}>Abrir</a>
+      </div>,
+    );
+
+    fireEvent.click(screen.getByText("Abrir"));
+
+    expect(container.querySelector("[aria-hidden='true']")).toBeNull();
+  });
+
+  it("continua ativando no card do funil que leva ao Inbox", () => {
+    const { container } = render(
+      <div>
+        <BarraDeProgressoNavegacao />
+        <a href="/app/inbox?id=1" data-abre="inbox">Abrir</a>
+      </div>,
+    );
+
+    fireEvent.click(screen.getByText("Abrir"));
+
+    expect(container.querySelector("[aria-hidden='true']")).not.toBeNull();
+  });
 });

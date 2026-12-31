@@ -59,7 +59,7 @@ import {
   formatarFatosDoCrm,
   type FatosDoCrm,
 } from "@/lib/leads/fatos-do-crm-no-prompt";
-import { costCents } from "@/lib/agent-engine/edge/llm/pricing";
+import { costCentsComDegrau } from "@/lib/agent-engine/edge/llm/pricing";
 import { logger } from "@/lib/logger";
 import { scrubMessage } from "@/lib/sentry/scrub";
 
@@ -338,7 +338,7 @@ export async function registrarRoteadorDoJev(pool: pg.Pool, r: RegistroDoRoteado
     r.jev.tokensDeSaida,
     // Fracionário: a centavo por chamada, o Jev custaria ~600x o preço real.
     // Versão sem preço na tabela sai `null`, nunca o preço de outra.
-    costCents(r.jev.modelo, {
+    costCentsComDegrau(r.jev.modelo, {
       inputTokens: r.jev.tokensDeEntrada,
       outputTokens: r.jev.tokensDeSaida,
       cacheReadTokens: 0,

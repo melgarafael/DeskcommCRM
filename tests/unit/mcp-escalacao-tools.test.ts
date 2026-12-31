@@ -38,6 +38,7 @@ vi.mock("@/lib/agent-engine/db/request-pool", () => ({
 
 const ORG = "22222222-2222-4222-8222-222222222222";
 const CONV = "44444444-4444-4444-8444-444444444444";
+const CONV_PESSOAL = "55555555-5555-4555-8555-555555555555";
 const CHAMADO = "33333333-3333-4333-8333-333333333333";
 const ANA = "11111111-1111-4111-8111-111111111111";
 const BRUNO = "99999999-9999-4999-8999-999999999999";
@@ -56,19 +57,36 @@ type Resolver = (q: Consulta) => { data?: unknown; count?: number; error?: unkno
 
 function fazerSupabase(resolve: Resolver) {
   const from = (tabela: string) => {
+    let intervalo: [number, number] | null = null;
+    /** `in(coluna, [])` não casa linha nenhuma, como no Postgres. */
+    let nenhuma = false;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const chain: any = {
       select: () => chain,
       eq: () => chain,
       is: () => chain,
-      in: () => chain,
+      in: (_coluna: string, valores: unknown[]) => {
+        nenhuma ||= valores.length === 0;
+        return chain;
+      },
       order: () => chain,
+      range: (de: number, ate: number) => {
+        intervalo = [de, ate];
+        return chain;
+      },
       limit: () => chain,
       update: () => chain,
       insert: () => Promise.resolve({ data: null, error: null }),
-      maybeSingle: () => Promise.resolve(resolve({ tabela, terminal: "maybeSingle" })),
-      then: (res: (v: unknown) => unknown) =>
-        Promise.resolve(resolve({ tabela, terminal: "then" })).then(res),
+      maybeSingle: () =>
+        Promise.resolve(nenhuma ? { data: null, error: null } : resolve({ tabela, terminal: "maybeSingle" })),
+      then: (res: (v: unknown) => unknown) => {
+        const resultado = resolve({ tabela, terminal: "then" });
+        const data =
+          intervalo && Array.isArray(resultado.data)
+            ? resultado.data.slice(intervalo[0], intervalo[1] + 1)
+            : resultado.data;
+        return Promise.resolve({ ...resultado, data }).then(res);
+      },
     };
     return chain;
   };
@@ -86,6 +104,9 @@ function fazerSupabase(resolve: Resolver) {
           error: null,
         });
       }
+      // `patchDaConversa` (#6122): o banco devolve a LINHA escrita (objeto);
+      // uma lista seria lida como "a linha mudou desde a leitura".
+      if (funcao === "fn_conversation_patch") return Promise.resolve({ data: { id: CONV }, error: null });
       return Promise.resolve({ data: [{ id: CONV }], error: null });
     },
     // O lookup de NOME (issue #1539) fala com o endpoint admin do GoTrue. O
@@ -151,7 +172,9 @@ describe("as seis capacidades chegam de fato ao agregador", () => {
     const nomesDeCatalogo = new Set(TOOL_CATALOG.map((t) => t.name));
 
     for (const tool of AS_SEIS) {
-      expect(nomesDeHandler.has(tool.name), `${tool.name} fora do agregador de handlers`).toBe(true);
+      expect(nomesDeHandler.has(tool.name), `${tool.name} fora do agregador de handlers`).toBe(
+        true,
+      );
       expect(nomesDeCatalogo.has(tool.name), `${tool.name} fora do catálogo`).toBe(true);
     }
   });
@@ -194,8 +217,22 @@ describe("crm_list_available_attendants", () => {
     if (q.tabela === "attendant_availability") {
       return {
         data: [
-          { user_id: ANA, is_available: true, capacity: 5, schedule: {}, last_heartbeat_at: null, updated_at: null },
-          { user_id: BRUNO, is_available: true, capacity: 5, schedule: {}, last_heartbeat_at: null, updated_at: null },
+          {
+            user_id: ANA,
+            is_available: true,
+            capacity: 5,
+            schedule: {},
+            last_heartbeat_at: null,
+            updated_at: null,
+          },
+          {
+            user_id: BRUNO,
+            is_available: true,
+            capacity: 5,
+            schedule: {},
+            last_heartbeat_at: null,
+            updated_at: null,
+          },
         ],
       };
     }
@@ -261,7 +298,9 @@ describe("crm_list_available_attendants", () => {
     // Escalar para uma fila que ninguém vai puxar é pior que não escalar — o
     // cliente já foi avisado de que uma pessoa assumiria.
     const semNinguem: Resolver = (q) =>
-      q.tabela === "user_organizations" ? { data: [{ user_id: ANA, role: "agent" }] } : { data: [] };
+      q.tabela === "user_organizations"
+        ? { data: [{ user_id: ANA, role: "agent" }] }
+        : { data: [] };
     const res = (await crmListAvailableAttendants.handler(
       { only_available: true },
       fazerCtx(semNinguem),
@@ -276,8 +315,8 @@ describe("crm_list_available_attendants", () => {
 // ---------------------------------------------------------------------------
 
 /**
- * O mesmo dublê, registrando os `in` aplicados — é por eles que se vê se a
- * leitura do agente foi recortada por conversa (ela não pode ser).
+ * O mesmo dublê, registrando os `in` aplicados — é por eles que se vê o conjunto
+ * de conversas que recorta a leitura.
  */
 function supabaseQueRegistraIn(resolve: Resolver) {
   const ins: Array<[string, unknown]> = [];
@@ -292,6 +331,7 @@ function supabaseQueRegistraIn(resolve: Resolver) {
         return chain;
       },
       order: () => chain,
+      range: () => chain,
       limit: () => chain,
       maybeSingle: () => Promise.resolve(resolve({ tabela, terminal: "maybeSingle" })),
       then: (res: (v: unknown) => unknown) =>
@@ -325,7 +365,9 @@ describe("crm_list_human_cases", () => {
   it("achata o contato e devolve o total de abertos", async () => {
     const res = (await crmListHumanCases.handler(
       { state: "abertos", limit: 20 },
-      fazerCtx((q) => (q.tabela === "agent_cases" ? { data: [CHAMADO_ABERTO], count: 3 } : { data: [] })),
+      fazerCtx((q) =>
+        q.tabela === "agent_cases" ? { data: [CHAMADO_ABERTO], count: 3 } : { data: [{ id: CONV }] },
+      ),
     )) as { cases: Array<{ contact_name: string | null; status: string }>; open_count: number };
 
     expect(res.cases).toHaveLength(1);
@@ -334,27 +376,31 @@ describe("crm_list_human_cases", () => {
     expect(res.open_count).toBe(3);
   });
 
-  it("o agente NÃO perde alcance: a leitura não é recortada por conversa", async () => {
-    // A tela passou a recortar a fila pelas conversas que a RLS mostra àquele
-    // atendente. Aqui não pode: `ctx.supabase` é admin por contrato, o agente
-    // abriu esses casos e acompanha a fila inteira. Se alguém trocar o `"todas"`
-    // de `lib/mcp/tools/escalacao.ts` por um conjunto, o `in("conversation_id")`
-    // aparece e este caso fica vermelho.
-    const { ins, supabase } = supabaseQueRegistraIn((q) =>
-      q.tabela === "agent_cases" ? { data: [CHAMADO_ABERTO], count: 3 } : { data: [] },
-    );
+  it("a fila é a da organização, e a de contato pessoal só vai a quem o marcou", async () => {
+    const deCliente = { id: CONV, contato_pessoal: false, contato_dono_pessoal: null };
+    const pessoal = { id: CONV_PESSOAL, contato_pessoal: true, contato_dono_pessoal: ANA };
+    const recorteDe = async (actor: McpContext["actor"]) => {
+      const { ins, supabase } = supabaseQueRegistraIn((q) =>
+        q.tabela === "agent_cases"
+          ? { data: [CHAMADO_ABERTO, { ...CHAMADO_ABERTO, conversation_id: CONV_PESSOAL }], count: 2 }
+          : { data: [deCliente, pessoal] },
+      );
+      await crmListHumanCases.handler({ state: "abertos", limit: 20 }, { ...comSupabase(supabase), actor });
+      return ins.filter(([coluna]) => coluna === "conversation_id").map(([, valores]) => valores);
+    };
 
-    await crmListHumanCases.handler({ state: "abertos", limit: 20 }, comSupabase(supabase));
-
-    // Calibração: a sonda VÊ `in` (o filtro de status sempre passa por ela), de
-    // modo que a ausência do outro é medição e não cegueira.
-    expect(ins.map(([coluna]) => coluna)).toContain("status");
-    expect(ins.map(([coluna]) => coluna)).not.toContain("conversation_id");
+    const doToken = await recorteDe({ type: "api_token", id: "tok", role: "admin" });
+    expect(doToken.length).toBeGreaterThan(0);
+    for (const conjunto of doToken) expect(conjunto).toEqual([CONV]);
+    for (const conjunto of await recorteDe({ type: "user", id: ANA, role: "agent" })) {
+      expect(conjunto).toEqual([CONV, CONV_PESSOAL]);
+    }
   });
 });
 
 describe("crm_get_human_case", () => {
   const comTimeline: Resolver = (q) => {
+    if (q.tabela === "conversations") return { data: [{ id: CONV }] };
     if (q.tabela === "agent_cases") {
       return q.terminal === "maybeSingle" ? { data: CHAMADO_ABERTO } : { data: [CHAMADO_ABERTO] };
     }
@@ -389,9 +435,25 @@ describe("crm_get_human_case", () => {
     expect(res.human_continuity.summary).toContain("Aprovei 15% de desconto.");
   });
 
+  it("caso de contato pessoal: só quem o marcou o abre; para os demais, não existe", async () => {
+    const pessoal: Resolver = (q) =>
+      q.tabela === "conversations"
+        ? { data: [{ id: CONV, contato_pessoal: true, contato_dono_pessoal: ANA }] }
+        : comTimeline(q);
+    const abre = (actor: McpContext["actor"]) =>
+      crmGetHumanCase.handler({ case_id: CHAMADO }, { ...fazerCtx(pessoal), actor });
+
+    await expect(abre({ type: "api_token", id: "tok", role: "admin" })).rejects.toThrow("case_not_found");
+    await expect(abre({ type: "user", id: BRUNO, role: "admin" })).rejects.toThrow("case_not_found");
+    await expect(abre({ type: "user", id: ANA, role: "agent" })).resolves.toMatchObject({ id: CHAMADO });
+  });
+
   it("chamado de outra organização não é encontrado", async () => {
     await expect(
-      crmGetHumanCase.handler({ case_id: CHAMADO }, fazerCtx(() => ({ data: null }))),
+      crmGetHumanCase.handler(
+        { case_id: CHAMADO },
+        fazerCtx(() => ({ data: null })),
+      ),
     ).rejects.toThrow(/case_not_found/);
   });
 });
@@ -520,7 +582,10 @@ describe("crm_resume_ai_attendance", () => {
 
   it("conversa de outra organização não é encontrada", async () => {
     await expect(
-      crmResumeAiAttendance.handler({ conversation_id: CONV }, ctxDePessoa(() => ({ data: null }))),
+      crmResumeAiAttendance.handler(
+        { conversation_id: CONV },
+        ctxDePessoa(() => ({ data: null })),
+      ),
     ).rejects.toThrow(/conversation_not_found/);
   });
 
@@ -528,7 +593,10 @@ describe("crm_resume_ai_attendance", () => {
     // O ctx padrão daqui é `ai_agent` (o mesmo que o runtime monta). A recusa é
     // explícita e ensina o caminho certo, em vez de devolver um erro de papel.
     await expect(
-      crmResumeAiAttendance.handler({ conversation_id: CONV }, fazerCtx(() => ({ data: null }))),
+      crmResumeAiAttendance.handler(
+        { conversation_id: CONV },
+        fazerCtx(() => ({ data: null })),
+      ),
     ).rejects.toThrow(/resume_requires_person/);
   });
 

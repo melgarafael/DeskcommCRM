@@ -62,20 +62,37 @@ describe("o vocabulário do canal é derivado, não copiado", () => {
     }
   });
 
-  // `telegram` é o ÚNICO id que existe nos dois mundos: no catálogo social é a
-  // rede do PARCEIRO (inbox: false); em CANAIS_DE_CONVERSA é o bot nativo do
-  // @BotFather — outro provider, outra ingestão, outro adapter (ver o
-  // comentário de `canais-de-conversa.ts`). A colisão é de NOME no vocabulário
-  // do banco, não uma rede sem inbox virando canal de conversa.
+  // `telegram` é o ÚNICO id que existe nos dois mundos com nomes iguais por
+  // motivo diferente: no catálogo social é a rede do PARCEIRO (inbox: false);
+  // em CANAIS_DE_CONVERSA é o bot nativo do @BotFather — outro provider, outra
+  // ingestão, outro adapter (ver o comentário de `canais-de-conversa.ts`). A
+  // colisão é de NOME no vocabulário do banco, não uma rede sem inbox virando
+  // canal de conversa.
   const HOMONIMO_DO_BOT_NATIVO = new Set(["telegram"]);
 
-  it("nenhuma rede SEM inbox entrou na lista", () => {
-    for (const rede of SOCIAL_NETWORKS.filter((r) => !r.inbox && !HOMONIMO_DO_BOT_NATIVO.has(r.id))) {
+  // `youtube` também é `inbox: false`, mas entra pelo outro motivo declarado no
+  // catálogo: comentário lido de vídeo vira conversa na Inbox (#5756). O teste
+  // abaixo cobra que essa entrada seja prova de comentário, não inbox.
+  const CANAL_DE_COMENTARIO = new Set(["youtube"]);
+
+  it("nenhuma rede SEM inbox e SEM comentário entrou na lista", () => {
+    for (const rede of SOCIAL_NETWORKS.filter(
+      (r) => !r.inbox && !HOMONIMO_DO_BOT_NATIVO.has(r.id) && !CANAL_DE_COMENTARIO.has(r.id),
+    )) {
       expect(
         (CANAIS_DE_CONVERSA as readonly string[]).includes(rede.id),
         `${rede.id} não tem inbox e mesmo assim é canal de conversa`,
       ).toBe(false);
     }
+  });
+
+  it("youtube é canal de conversa pelo comentário, e continua sem inbox", () => {
+    const youtube = SOCIAL_NETWORKS.find((rede) => rede.id === "youtube");
+    expect(youtube?.inbox, "youtube não pode passar a prometer mensagem direta").toBe(false);
+    expect(
+      CANAIS_DE_CONVERSA.includes("youtube"),
+      "comentário lido do YouTube precisa caber em conversations.channel",
+    ).toBe(true);
   });
 
   it("`whatsapp` está lá — é o membro que não vem do catálogo social", () => {

@@ -251,6 +251,7 @@ export function useBoard(
       : undefined,
     onChange,
     enabled: ativo,
+    queryKeys: [queryKey],
   });
 
   // Timers pendentes morrem com o componente — senão um setState chega depois

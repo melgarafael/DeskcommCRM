@@ -63,8 +63,10 @@
 # com release própria continua respondendo pela sua.
 set -euo pipefail
 
-CONTAINER="${1:?uso: $0 <container> <banco>}"
-BANCO="${2:?uso: $0 <container> <banco>}"
+if [ "${1:-}" != --prepare-releases ]; then
+  CONTAINER="${1:?uso: $0 <container> <banco>}"
+  BANCO="${2:?uso: $0 <container> <banco>}"
+fi
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 KIT="$ROOT/hostgator-setup-kit"
 
@@ -106,14 +108,23 @@ update_sh_da() {  # update_sh_da <tag> — caminho de uma cópia do update.sh da
   printf '%s' "$TMP/$1"
 }
 
+# Resolve both tags while the parent remote is known. The workers still run
+# every database check, without racing to fetch the same tags or needing gh.
+if [ "$1" = --prepare-releases ]; then
+  update_sh_da "$release" >/dev/null
+  update_sh_da "$ANTES_DO_FILTRO" >/dev/null
+  printf 'CONFERENCIA_KIT_RELEASE=%s\n' "$release"
+  exit 0
+fi
+
 # conferir <rótulo> <update.sh> — 0 se nenhuma regra falta, 1 se falta.
 conferir() {
   local rotulo="$1" script="$2" trecho
   trecho="$(sed -n '/E AS REGRAS DE ISOLAMENTO SÃO CONFERIDAS/,/^  faltando="\$(/p' "$script")"
-  # O recorte TEM de ter achado o começo e o fim. Sem esta guarda, um marcador
-  # renomeado devolveria trecho vazio e a conferência "passaria" sem ter rodado.
-  if ! printf '%s\n' "$trecho" | grep -q '^ *esperadas="\$(awk' \
-     || ! printf '%s\n' "$trecho" | grep -q '^  faltando="\$('; then
+  # Require both markers before running the excerpt. Feed the text directly to
+  # grep so an early match cannot SIGPIPE the producer under pipefail.
+  if ! grep -q '^ *esperadas="\$(awk' <<< "$trecho" \
+     || ! grep -q '^  faltando="\$(' <<< "$trecho"; then
     echo "  ✗ $rotulo: não achei a conferência entre os marcadores em $script" >&2
     return 1
   fi

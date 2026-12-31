@@ -3,6 +3,7 @@ import type { AgentOperationContext } from "@/lib/ai/agents/operation";
 import type { ApprovedReplyContext } from "@/lib/ai/replies/delivery";
 import type { MeetingDeliveryContext, MeetingBookingContext } from "@/lib/agenda/meet-delivery";
 import type { ProactiveContext } from "@/lib/agenda/efeito";
+import type { ReservaDaChave } from "@/lib/api/idempotency";
 import type { ServiceOrigin } from "@/lib/atendimento/origem";
 import type { ServiceBoundary } from "@/lib/atendimento/fronteira";
 /**
@@ -123,6 +124,13 @@ export interface HandlerCtx {
    * exemplo). Sem o campo, o handler cai na heurística de sempre.
    */
   via?: "session" | "token";
+  /** A `idempotencyKey` já reservada por `marcarComChave`: o handler não a reserva de novo e grava o recibo com o efeito. */
+  reserva?: ReservaDaChave;
+  /**
+   * Protocolo DeskLabs: a chave é da OPERAÇÃO. A recusa sem efeito fica gravada e a encerra
+   * (`recusaDaAgenda`), e a escrita não vale se outra ação já usou a chave.
+   */
+  recusaEncerraAChave?: boolean;
   /** Módulo `amigo`: a escrita vem do turno do agente (contexto do servidor, nunca do corpo). */
   amigoAgentExecution?: boolean;
   amigoAgentToolIds?: readonly string[];
@@ -134,6 +142,25 @@ export interface HandlerCtx {
   approvedReply?: ApprovedReplyContext;
   meetingBooking?: MeetingBookingContext;
   internalMessageId?: string;
+  /** A cobrança que esta mensagem entrega (ADR-0009). Só `lib/pagamentos/entregar.ts` preenche. */
+  cobrancaId?: string;
+  /**
+   * O envio é de UMA ocorrência de mensagem agendada e o id interno é a chave
+   * dela (#6450): no replay do 23505, a linha já existente é a resposta, seja
+   * qual for o status. Sem isto, uma linha ainda `queued` no provedor faz a
+   * rodada seguinte chamar o provedor de novo — o cliente recebe duas vezes.
+   * Ligam o cron de mensagens agendadas e o aviso de quem vai atender (#7065). O reenvio manual NÃO pode ligar:
+   * ele grava `queued` e depende de o replay mandar.
+   */
+  envioAgendadoIdempotente?: boolean;
+  /**
+   * Quem chama JÁ travou a linha `queued` antes de chamar o handler com o id
+   * dela (#6722): o reenvio manual (`messages/[id]/retry`) e o desacelerado
+   * (`reenvio-desacelerado.handler.ts`) tiram o motivo pela própria trava. Sem
+   * isto, o replay trava a linha de novo (`travarLinhaQueEspera`) e, sem motivo
+   * para tirar, não manda.
+   */
+  linhaJaTravada?: boolean;
   proactiveContext?: ProactiveContext;
   /** Trusted origin captured by the runtime, never request-body metadata. */
   serviceBoundary?: ServiceBoundary | null;

@@ -27,6 +27,10 @@ describe("isPublicPath", () => {
     expect(isPublicPath("/api/v1/system/update")).toBe(false);
   });
 
+  it("não libera a rota da versão do código (aviso de versão nova exige sessão)", () => {
+    expect(isPublicPath("/api/v1/system/versao-em-execucao")).toBe(false);
+  });
+
   it("não libera a rota de estado da versão (exige sessão)", () => {
     expect(isPublicPath("/api/v1/system/version")).toBe(false);
   });
@@ -192,5 +196,16 @@ describe("isPublicPath", () => {
     expect(isPublicPath("/api/v1/extensions/events/")).toBe(false);
     expect(isPublicPath("/api/v1/extensions/event")).toBe(false);
     expect(isPublicPath("/api/v1/extensions/eventsx")).toBe(false);
+  });
+
+  it("libera o webhook da hotelaria só com token na forma gerada, e a coleção de reservas", () => {
+    const token = "a".repeat(32);
+    expect(isPublicPath(`/api/v1/hotelaria/entrada/${token}`)).toBe(true);
+    expect(isPublicPath(`/api/v1/hotelaria/entrada/${token}/x`)).toBe(false);
+    expect(isPublicPath("/api/v1/hotelaria/entrada/curto")).toBe(false);
+    expect(isPublicPath("/api/v1/hotelaria/entrada/")).toBe(false);
+    expect(isPublicPath("/api/v1/hotelaria/reservas")).toBe(true);
+    expect(isPublicPath("/api/v1/hotelaria/reservas/11111111-1111-4111-8111-111111111111")).toBe(false);
+    expect(isPublicPath("/api/v1/hotelaria/propriedades")).toBe(false);
   });
 });

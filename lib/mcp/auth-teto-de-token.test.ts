@@ -75,6 +75,8 @@ function linhaDeToken(extra: { revoked_at?: string | null; expires_at?: string |
     expires_at: null,
     created_by: "33333333-3333-4333-8333-333333333333",
     organizations: { status: "active" },
+    // `bancoFalso` devolve a mesma linha a toda leitura: esta é a do vínculo.
+    role: "admin",
     ...extra,
   };
 }

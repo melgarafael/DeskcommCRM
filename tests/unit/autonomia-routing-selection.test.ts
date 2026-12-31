@@ -76,6 +76,8 @@ function setup(a: PublishedAgentConfig, b: PublishedAgentConfig, sticky: boolean
   mocks.bySession.mockResolvedValue(a);
   mocks.conversationAgent.mockResolvedValue(a);
   const query = vi.fn(async (sql: string, values: unknown[]) => {
+    // #5593: o turno pulado pelo handoff grava a pendência da pausa na conversa.
+    if (values.includes('inbound_pendente_na_pausa')) return { rows: [], rowCount: 1 };
     // Contexto curto do classificador (id do signal + limite): não pesa na seleção testada aqui.
     if (sql.includes('id<>$3')) {
       expect(values.slice(0, 2)).toEqual([ids.org, ids.conversation]);

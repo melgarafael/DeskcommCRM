@@ -342,6 +342,7 @@ describe("registrarWebhookDaSessao — o desfecho gravado na sessão", () => {
 
     const desfecho = await registrarWebhookDaSessao({
       admin: registro.client as never,
+      organizationId: ORG,
       channelSessionId: SESSAO,
       phoneNumberId: NUMERO,
       wabaId: WABA,
@@ -368,6 +369,7 @@ describe("registrarWebhookDaSessao — o desfecho gravado na sessão", () => {
 
     const desfecho = await registrarWebhookDaSessao({
       admin: registro.client as never,
+      organizationId: ORG,
       channelSessionId: SESSAO,
       phoneNumberId: NUMERO,
       wabaId: WABA,
@@ -388,6 +390,7 @@ describe("registrarWebhookDaSessao — o desfecho gravado na sessão", () => {
 
     const desfecho = await registrarWebhookDaSessao({
       admin: registro.client as never,
+      organizationId: ORG,
       channelSessionId: SESSAO,
       phoneNumberId: NUMERO,
       wabaId: WABA,
@@ -406,6 +409,7 @@ describe("registrarWebhookDaSessao — o desfecho gravado na sessão", () => {
 
     const desfecho = await registrarWebhookDaSessao({
       admin: registro.client as never,
+      organizationId: ORG,
       channelSessionId: SESSAO,
       phoneNumberId: NUMERO,
       wabaId: WABA,

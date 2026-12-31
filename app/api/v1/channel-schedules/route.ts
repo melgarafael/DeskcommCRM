@@ -37,6 +37,7 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
 import { requireRole } from "@/lib/auth/require-role";
 import { extractBearer } from "@/lib/mcp/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { fusoValido } from "@/lib/tempo/fusos";
 
 export const dynamic = "force-dynamic";
 
@@ -235,11 +236,15 @@ async function listarJanelas(requestId: string, chamador: Chamador): Promise<Res
   ]);
   if (agenda.error) return fail("internal_error", "Não foi possível carregar as janelas.", 500, { requestId });
 
+  // A tela converte a hora local com este fuso: um fuso presumido desloca a pausa em horas (#2676).
+  const fuso = org.data?.timezone;
+  if (org.error || typeof fuso !== "string" || !fusoValido(fuso)) {
+    return fail("internal_error", "Não foi possível carregar o fuso da organização.", 500, { requestId });
+  }
+
   return ok(
     {
-      // O fuso vem do BANCO, não do navegador: a tela monta o instante com ele
-      // (lib/agenda/fuso) e o servidor guarda instante absoluto.
-      fuso: (org.data as { timezone: string } | null)?.timezone ?? "America/Sao_Paulo",
+      fuso,
       agendas: (agenda.data ?? []) as AgendaLinha[],
     },
     { requestId },

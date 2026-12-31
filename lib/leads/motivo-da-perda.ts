@@ -25,18 +25,19 @@ import { CANONICAL_LOST_REASONS, rotuloDoMotivoDePerda } from "@/lib/schemas/lea
  * que a CHECK existe para impedir — e um erro entre as duas deixa o motivo
  * gravado na linha de um negócio que NÃO foi perdido.
  *
- * ⚠️ O motivo que o negócio JÁ tem vale — para quem ARRASTA. Reordenar um card
- * dentro da coluna de perda não é uma perda nova: a CHECK é satisfeita pelo motivo
- * que já está na linha, e exigir um segundo motivo transformaria uma operação
- * legítima que hoje funciona numa recusa nova. Quem manda um motivo novo continua
- * podendo corrigir. (Trocar "Perdido" por "Desistiu" NÃO é caso real, embora este
- * parágrafo já o tenha dito: `uniq_crm_stages_pipeline_lost` admite UMA etapa de
- * perda não arquivada por funil.)
+ * ⚠️ O motivo gravado só vale para o negócio que JÁ ESTÁ perdido. Reordenar um
+ * card dentro da coluna de perda não é uma perda nova: a CHECK é satisfeita pelo
+ * motivo que já está na linha, e exigir um segundo motivo recusaria uma operação
+ * legítima. Já o negócio REABERTO guarda o `lost_reason` da perda anterior
+ * (`fn_crm_lead_close_on_stage` não o limpa), e a CHECK também aceita esse valor:
+ * sem olhar o `status`, a perda nova sairia com a causa da antiga. Quem manda um
+ * motivo novo continua podendo corrigir. (Trocar "Perdido" por "Desistiu" NÃO é
+ * caso real, embora este parágrafo já o tenha dito: `uniq_crm_stages_pipeline_lost`
+ * admite UMA etapa de perda não arquivada por funil.)
  *
- * ⚠️ O AGENTE não usa essa licença: `resolveDestinoDoAgente`
- * (lib/leads/agent-stage-sync.ts) chama esta decisão SEM `motivoAtual`. O único
- * negócio com motivo gravado que ele alcança é o reaberto, e ali o motivo é o da
- * perda anterior — o porquê completo está no tipo `perda_sem_motivo` de lá.
+ * O AGENTE (`resolveDestinoDoAgente`, lib/leads/agent-stage-sync.ts) chama esta
+ * decisão sem `motivoAtual`: ele só trabalha negócio aberto, e em negócio aberto o
+ * motivo gravado nunca vale.
  *
  * ⚠️ O QUE NÃO ESTÁ AQUI: o ganho (`is_won`). Nenhuma CHECK e nenhum trigger
  * exigem campo nenhum para fechar como ganho — inventar uma exigência só para o
@@ -68,6 +69,31 @@ import { CANONICAL_LOST_REASONS, rotuloDoMotivoDePerda } from "@/lib/schemas/lea
  * um ajuste de consistência: hoje a troca funciona sem perguntar.
  */
 export const MOTIVO_DA_TRANSFERENCIA = "moved_to_another_pipeline";
+
+/**
+ * O card de SAÍDA de uma troca de funil: está perdido e tem um dos dois sinais
+ * que a troca deixa. Nenhum dos dois cobre todos os caminhos sozinho:
+ *
+ * - o motivo próprio é o que a automação e o roteador de intenção gravam
+ *   (`transfereParaOFunil`), e eles NÃO gravam o vínculo;
+ * - o vínculo `source_metadata.movido_para` é o que a rota grava
+ *   (`fn_levar_negocio_para_funil`), com o motivo que o chamador informar.
+ *
+ * O vínculo sozinho não basta: ele também fica na origem de uma NOVA TENTATIVA em
+ * outro funil (funil em modo `novo_negocio`, origem já encerrada), e essa origem
+ * é perda ou ganho de verdade; no card que nasceu de outro já levado, que herda o
+ * vínculo dele; e no card levado, REABERTO e perdido de verdade. Quem lê a cópia e
+ * a atividade de ida (`lib/metrics/funil-da-organizacao.ts`) separa os casos e diz
+ * em `destino_e_troca` se o fecho ATUAL do card foi a ida para outro funil.
+ */
+export function saiuPorTrocaDeFunil(card: {
+  status: string;
+  lost_reason?: string | null;
+  destino_e_troca?: boolean;
+}): boolean {
+  if (card.status !== "lost") return false;
+  return card.lost_reason?.trim() === MOTIVO_DA_TRANSFERENCIA || card.destino_e_troca === true;
+}
 
 /** O motivo com que a troca de funil encerra a ORIGEM. */
 export const MOTIVO_PADRAO_DA_TROCA = MOTIVO_DA_TRANSFERENCIA;
@@ -160,15 +186,19 @@ export function etapaDePerda(etapa: EtapaDeDestino | null | undefined): boolean 
  * A decisão única: exige o motivo quando a escrita fecharia o negócio como perda
  * sem motivo, e devolve o `patch` que grava o motivo junto com a etapa.
  *
- * `motivoAtual` é o `lost_reason` que o negócio JÁ tem (a rota lê a linha antes de
- * escrever; `null`/vazio = nunca teve motivo). `idioma` só muda o texto da recusa.
+ * `motivoAtual` e `statusAtual` são o `lost_reason` e o `status` da linha lida antes
+ * de escrever. O motivo gravado só conta quando o negócio está `lost`; fora disso
+ * ele é o da perda anterior e é ignorado — por isso o tipo exige o `status`.
+ * `idioma` só muda o texto da recusa.
  */
 export function decideMotivoDaPerda(input: {
   etapaDeDestino: EtapaDeDestino | null | undefined;
   /** O motivo que ESTA operação mandou — o que o usuário digitou agora. */
   motivo?: string | null;
-  /** O motivo que o negócio já tem gravado (card que já está na etapa de perda). */
+  /** O motivo que o negócio já tem gravado. */
   motivoAtual?: string | null;
+  /** O status do negócio ANTES desta escrita. Obrigatório: sem ele o motivo gravado não diz nada. */
+  statusAtual: string | null;
   idioma?: Idioma | null;
 }): VereditoDoMotivoDaPerda {
   if (!etapaDePerda(input.etapaDeDestino)) return { ok: true, patch: {} };
@@ -176,7 +206,7 @@ export function decideMotivoDaPerda(input: {
   const motivo = (input.motivo ?? "").trim();
   if (motivo.length > 0) return { ok: true, patch: { lost_reason: motivo } };
 
-  const atual = (input.motivoAtual ?? "").trim();
+  const atual = input.statusAtual === "lost" ? (input.motivoAtual ?? "").trim() : "";
   if (atual.length > 0) return { ok: true, patch: {} };
 
   return {

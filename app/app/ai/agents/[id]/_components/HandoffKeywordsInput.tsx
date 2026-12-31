@@ -34,6 +34,11 @@ export function HandoffKeywordsInput({ value, onChange, disabled }: Props) {
   return (
     <div className="space-y-2">
       <Label htmlFor="handoff_kw">{t("Palavras que chamam uma pessoa na hora")}</Label>
+      <p data-testid="aviso-palavras-de-passagem" className="text-xs text-muted-foreground">
+        {t(
+          "Estas palavras casam por trecho (atendente também casa atendentes, e qualquer palavra casa dentro de outra). Se quem responde é o robô de outra empresa e ele se identifica (um menu que pede para escolher uma opção, uma mensagem que se diz automática ou uma resposta no primeiro minuto depois da nossa primeira mensagem), o agente lê a mensagem em vez de passar a conversa. Um robô que não se identifica ainda pode disparar a passagem: evite palavras comuns em menus e saudações automáticas, como desconto, responsável ou dono.",
+        )}
+      </p>
       <div className="flex flex-wrap gap-1 rounded-md border border-border/60 p-2">
         {value.map((kw) => (
           <button

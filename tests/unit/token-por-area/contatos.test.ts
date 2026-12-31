@@ -30,6 +30,7 @@ import { createClient } from "@/lib/supabase/server";
 import {
   arquivosForaDaOrganizacao,
   cadeiasDeEscrita,
+  cadeiasDepoisDaGuarda,
   cadeiasForaDaOrganizacao,
   criarClienteAdminFalso,
   rpcsForaDaOrganizacao,
@@ -116,6 +117,8 @@ const CONTATOS: Linha[] = [
     cpf_hash: null,
     birthdate: null,
     is_blocked: false,
+    is_personal: false,
+    personal_owner_user_id: null,
     blocked_reason: null,
     is_anonymized: false,
     anonymized_at: null,
@@ -140,6 +143,8 @@ const CONTATOS: Linha[] = [
     cpf_hash: null,
     birthdate: null,
     is_blocked: false,
+    is_personal: false,
+    personal_owner_user_id: null,
     blocked_reason: null,
     is_anonymized: false,
     anonymized_at: null,
@@ -226,6 +231,8 @@ type Caso = {
   escoposDoToken?: Array<"mcp:read" | "mcp:write">;
   /** O balde do limite de taxa, quando a rota o chama de outro jeito que `recurso`. */
   recursoDoTeto?: string;
+  /** Só uma pessoa faz: o token de A recebe 403 e nada muda; a sessão recebe `status`. */
+  soPessoa?: boolean;
   /** Token de B recebe lista vazia (200), nunca dado de A. */
   listaVaziaParaB?: boolean;
   /** Token de B recebe 200 com cada item recusado (`feitos` = 0). */
@@ -378,7 +385,6 @@ const COMPRAS_GET: Caso = {
   audita: false,
   // Sessão sem portão de papel: a rota confere só o usuário (a RLS filtra).
   sessao: "usuario",
-  listaVaziaParaB: true,
 };
 
 const CRM_SUMMARY_GET: Caso = {
@@ -445,7 +451,7 @@ const PESSOAL_MARCAR: Caso = {
   },
 };
 
-// Desmarcar só audita quando havia marca: a fixture começa com o contato pessoal.
+// Desmarcar só audita quando havia marca: a fixture começa com o contato pessoal, sem dono.
 const PESSOAL_DESMARCAR: Caso = {
   rota: "contacts/[id]/personal",
   metodo: "DELETE",
@@ -463,6 +469,7 @@ const PESSOAL_DESMARCAR: Caso = {
   recurso: "contacts",
   status: 200,
   audita: true,
+  soPessoa: true,
   rpc: {
     fn_conversation_assign: () => ({ data: [], error: null }),
     fn_service_status: () => ({ data: null, error: null }),
@@ -482,7 +489,6 @@ const PROPOSTA_GET: Caso = {
   recurso: "contacts.proposals",
   status: 200,
   audita: false,
-  listaVaziaParaB: true,
 };
 
 const PROPOSTA_DECIDIR: Caso = {
@@ -502,6 +508,7 @@ const PROPOSTA_DECIDIR: Caso = {
         valor_proposto: "Novo Nome",
         valor_anterior: "Nome Antigo",
         status: "pending",
+        expires_at: "2099-01-01T00:00:00.000Z",
       },
     ],
     crm_leads: NEGOCIOS,
@@ -877,10 +884,14 @@ describe("contatos e contact-tags aceitam token", () => {
     const n = nome(c);
     const tabelas = Object.keys(c.linhas);
 
-    it(`${n}: token de A alcança o recurso de A`, async () => {
+    it(`${n}: token de A ${c.soPessoa ? "é recusado: só uma pessoa faz" : "alcança o recurso de A"}`, async () => {
       const { res, texto, falso } = await comoToken(c);
 
-      expect(res.status, texto).toBe(c.status);
+      expect(res.status, texto).toBe(c.soPessoa ? 403 : c.status);
+      if (c.soPessoa) {
+        expect(texto).toContain("só pode ser desmarcado por uma pessoa");
+        expect(cadeiasDeEscrita(falso.cadeias)).toEqual([]);
+      }
       expect(
         cadeiasForaDaOrganizacao(falso.cadeias, ORG_A, { tabelasSemOrganizacao: SEM_ORGANIZACAO }),
       ).toEqual([]);
@@ -891,7 +902,7 @@ describe("contatos e contact-tags aceitam token", () => {
 
       expect(requireRole).not.toHaveBeenCalled();
       expect(createClient).not.toHaveBeenCalled();
-      if (c.audita) {
+      if (c.audita && !c.soPessoa) {
         expect(audit).toHaveBeenCalledWith(
           expect.objectContaining({ organizationId: ORG_A, actorUserId: null, actorApiTokenId: TOKEN_A }),
         );
@@ -974,7 +985,7 @@ describe("contatos e contact-tags aceitam token", () => {
       expect(res.status, texto).toBe(429);
       expect(res.headers.get("Retry-After")).toBeTruthy();
       // Leitura da flag de módulo (SEM_ORGANIZACAO) acontece antes da autenticação; não é dado.
-      expect(falso.cadeias.filter((ch) => !SEM_ORGANIZACAO.includes(ch.tabela))).toEqual([]);
+      expect(cadeiasDepoisDaGuarda(falso.cadeias.filter((ch) => !SEM_ORGANIZACAO.includes(ch.tabela)))).toEqual([]);
       expect(falso.rpcs).toEqual([]);
       expect(vi.mocked(checkRateLimit).mock.calls[0]?.[0]).toBe(`${c.recursoDoTeto ?? c.recurso}:tok:${TOKEN_A}`);
     });
@@ -1067,6 +1078,7 @@ describe("o ramo do token em contatos e contact-tags", () => {
             valor_proposto: "Novo Nome",
             valor_anterior: "Nome Antigo",
             status: "pending",
+            expires_at: "2099-01-01T00:00:00.000Z",
           },
         ],
         crm_leads: NEGOCIOS,

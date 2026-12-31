@@ -106,6 +106,38 @@ describe("signUp — a tela precisa saber se a sessão já veio aberta", () => {
     expect(res).toEqual({ ok: true, sessao_ativa: false });
   });
 
+  it("o código do link de indicação vai normalizado para o metadata do cadastro", async () => {
+    signUpDoProvedor.mockResolvedValue({
+      data: { user: { id: "u-indicado" }, session: null },
+      error: null,
+    });
+
+    const { signUp } = await import("./signUp");
+    // O código chega pela URL com espaço e caixa misturada, sem o prefixo.
+    const res = await signUp(entrada(), undefined, undefined, " ind0b7c1f2e11 ");
+
+    expect(res).toEqual({ ok: true, sessao_ativa: false });
+    const opcoes = signUpDoProvedor.mock.calls.at(-1)?.[0]?.options as
+      | { data?: Record<string, unknown> }
+      | undefined;
+    expect(opcoes?.data?.indicacao_codigo).toBe("IND0B7C1F2E11");
+  });
+
+  it("o código de indicação inválido não é repassado ao metadata", async () => {
+    signUpDoProvedor.mockResolvedValue({
+      data: { user: { id: "u-sem-indicacao" }, session: null },
+      error: null,
+    });
+
+    const { signUp } = await import("./signUp");
+    await signUp(entrada(), undefined, undefined, "isto-nao-e-codigo");
+
+    const opcoes = signUpDoProvedor.mock.calls.at(-1)?.[0]?.options as
+      | { data?: Record<string, unknown> }
+      | undefined;
+    expect(opcoes?.data).not.toHaveProperty("indicacao_codigo");
+  });
+
   it("CONTROLE — o provedor recusar continua sendo erro, não sessão", async () => {
     signUpDoProvedor.mockResolvedValue({
       data: { user: null, session: null },

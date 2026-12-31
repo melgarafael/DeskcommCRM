@@ -13,7 +13,15 @@ import type pg from 'pg';
 import type { PacingKnobs } from '../../pacing/defaults';
 import { janelaDeEnvioAberta, proximaAberturaDaJanela } from '../../pacing/engine';
 import { loadChannelKnobs } from '../../pacing/store';
-import { CANAL_DO_JOB_SQL as CANAL_DO_JOB, type Queryable } from '../../queue/queue';
+import {
+  CANAL_DO_JOB_SQL as CANAL_DO_JOB,
+  MARCADOR_DE_RETENCAO,
+  MARCADOR_DO_CANAL_RETIDO,
+  RUN_AFTER_DO_RETIDO,
+  jobNaoRetidoSql,
+  jobRetidoSql,
+  type Queryable,
+} from '../../queue/queue';
 
 /** Status do WAHA em que a sessão consegue enviar (uppercase — contrato do CRM). */
 export const SESSION_HEALTHY_STATUS = 'WORKING';
@@ -61,7 +69,7 @@ const PROACTIVE_SEND_JOB_KIND = 'followup_turn';
  * nunca sairia. Job retido antes desta regra só tem `channel_session_id` — que é
  * justamente o que o reteve.
  */
-const CANAL_DO_JOB_RETIDO = `coalesce(j.payload->>'held_channel_session_id', j.payload->>'channel_session_id')`;
+const CANAL_DO_JOB_RETIDO = `coalesce(j.payload->>'${MARCADOR_DO_CANAL_RETIDO}', j.payload->>'channel_session_id')`;
 
 /**
  * Intervalo entre dois retornos automáticos que voltam de uma retenção, no mesmo
@@ -172,9 +180,9 @@ async function espacarLiberados(db: Queryable, liberados: JobLiberado[]): Promis
 export async function enforceHolds(harness: pg.Pool): Promise<{ held: number; released: number }> {
   const hold = await harness.query(
     `update job_queue j
-     set payload = jsonb_set(j.payload, '{held_run_after}', to_jsonb(j.run_after))
-                   || jsonb_build_object('held_channel_session_id', s.id::text),
-         run_after = 'infinity'
+     set payload = jsonb_set(j.payload, '{${MARCADOR_DE_RETENCAO}}', to_jsonb(j.run_after))
+                   || jsonb_build_object('${MARCADOR_DO_CANAL_RETIDO}', s.id::text),
+         run_after = ${RUN_AFTER_DO_RETIDO}
      from channel_sessions s
      left join channel_session_health h
        on h.organization_id = s.organization_id and h.channel_session_id = s.id
@@ -189,7 +197,7 @@ export async function enforceHolds(harness: pg.Pool): Promise<{ held: number; re
        and j.status = 'pending'
        and j.kind = any($2::text[])
        and ${CANAL_DO_JOB} = s.id::text
-       and not (j.payload ? 'held_run_after')`,
+       and ${jobNaoRetidoSql('j')}`,
     [SESSION_HEALTHY_STATUS, [...SEND_JOB_KINDS], PROACTIVE_SEND_JOB_KIND],
   );
   // Liberar e espaçar na MESMA transação: entre os dois passos o job ficaria
@@ -204,8 +212,8 @@ export async function enforceHolds(harness: pg.Pool): Promise<{ held: number; re
     await client.query('begin');
     const release = await client.query<JobLiberado>(
       `update job_queue j
-       set run_after = (j.payload->>'held_run_after')::timestamptz,
-           payload = j.payload - 'held_run_after' - 'held_channel_session_id'
+       set run_after = (j.payload->>'${MARCADOR_DE_RETENCAO}')::timestamptz,
+           payload = j.payload - '${MARCADOR_DE_RETENCAO}' - '${MARCADOR_DO_CANAL_RETIDO}'
        from channel_sessions s
        left join channel_session_health h
          on h.organization_id = s.organization_id and h.channel_session_id = s.id
@@ -216,7 +224,7 @@ export async function enforceHolds(harness: pg.Pool): Promise<{ held: number; re
          )
          and j.organization_id = s.organization_id
          and j.status = 'pending'
-         and j.payload ? 'held_run_after'
+         and ${jobRetidoSql('j')}
          and ${CANAL_DO_JOB_RETIDO} = s.id::text
        returning j.id, j.organization_id, j.kind, s.id::text as canal, j.run_after, now() as agora`,
       [SESSION_HEALTHY_STATUS, PROACTIVE_SEND_JOB_KIND],
@@ -257,7 +265,7 @@ export async function sessionHealthMetrics(db: Queryable): Promise<SessionHealth
             (select count(*)::int from job_queue j
               where j.organization_id = s.organization_id
                 and j.status = 'pending'
-                and j.payload ? 'held_run_after'
+                and ${jobRetidoSql('j')}
                 and ${CANAL_DO_JOB_RETIDO} = s.id::text) as held_jobs
      from channel_sessions s
      order by s.updated_at desc

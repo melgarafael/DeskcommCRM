@@ -14,11 +14,12 @@
 // que NÃO passa pela RLS.
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { assertDestinoResolvidoSeguro } from "@/lib/automation/outbound-ip";
-import { assertSafeOutboundUrl } from "@/lib/automation/outbound-url";
+import { farejarTipo, TAMANHO_MAXIMO_DA_FOTO } from "@/lib/catalogo/fotos";
 import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
+import { baixarMidiaExterna } from "@/lib/messaging/media/nota-de-voz-por-url";
 import {
   montarDocumentoDaProposta,
+  type DocumentoDaProposta,
   type PropostaParaDocumento,
 } from "./documento/documento-da-proposta";
 import { renderDocumentoPdf } from "./documento/pdf-do-documento";
@@ -49,8 +50,10 @@ export interface OpcoesDoPdfDaProposta {
   permitirPendencias?: boolean;
 }
 
-/** `ok: false` traz o motivo JÁ TRADUZIDO: quem chama só o escreve no 422. */
-export type PdfDaProposta = { ok: true; buffer: Buffer } | { ok: false; motivo: string };
+/** The preview and send handlers can use the translated reason directly. */
+export type PdfDaProposta =
+  | { ok: true; buffer: Buffer; documento: DocumentoDaProposta }
+  | { ok: false; code: "internal_error" | "validation_failed"; motivo: string };
 
 interface ItemDaPropostaParaPdf {
   descricao: string;
@@ -58,6 +61,26 @@ interface ItemDaPropostaParaPdf {
   preco_unitario_cents: number | null;
   desconto_cents: number;
   product_id: string | null;
+}
+
+/** As fotos de uma proposta, somadas: o que passar disto sai como item sem foto. */
+const PRAZO_DAS_FOTOS_MS = 30_000;
+const TETO_DAS_FOTOS_BYTES = 40 * 1024 * 1024;
+const FOTOS_POR_VEZ = 4;
+
+/**
+ * A foto do produto como `data:` URI, ou `null`. `baixarMidiaExterna` confere o
+ * destino em cada salto, conecta no endereço conferido e para no teto e no
+ * prazo. Falha é item sem foto: nunca barra o envio da proposta.
+ */
+async function fotoDoItem(url: string): Promise<string | null> {
+  try {
+    const bytes = await baixarMidiaExterna(url, TAMANHO_MAXIMO_DA_FOTO);
+    const tipo = farejarTipo(bytes);
+    return tipo ? `data:${tipo};base64,${bytes.toString("base64")}` : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -78,13 +101,16 @@ export async function montarPdfDaProposta(
 ): Promise<PdfDaProposta> {
   const t = opcoes.t;
 
-  const { data: itens } = await admin
+  const { data: itens, error: itemsError } = await admin
     .from("crm_proposal_items")
     .select("*")
     .eq("organization_id", orgId)
     .eq("proposal_id", proposta.id)
     .order("position");
-  const listaDeItens = (itens ?? []) as unknown as ItemDaPropostaParaPdf[];
+  if (itemsError || !itens) {
+    return { ok: false, code: "internal_error", motivo: t("Não foi possível carregar os itens da proposta.") };
+  }
+  const listaDeItens = itens as unknown as ItemDaPropostaParaPdf[];
 
   const { data: contatoParaDoc } = proposta.template_slug && proposta.contact_id
     ? await admin
@@ -100,11 +126,12 @@ export async function montarPdfDaProposta(
   // consegue ver na tela, e a mesma recusa serve ao envio e à prévia (C1 da
   // spec de 27/09).
   if (!documento) {
-    return { ok: false, motivo: t("Escolha e confirme o modelo da proposta antes de enviar.") };
+    return { ok: false, code: "validation_failed", motivo: t("Escolha e confirme o modelo da proposta antes de enviar.") };
   }
   if (!opcoes.permitirPendencias && documento.camposFaltando.length > 0) {
     return {
       ok: false,
+      code: "validation_failed",
       motivo: t("Faltam {n} campo(s) do documento antes de enviar: {lista}. Abra a proposta e preencha.")
         .replace("{n}", String(documento.camposFaltando.length))
         .replace("{lista}", documento.camposFaltando.map((c) => t(c.rotulo)).join(", ")),
@@ -122,32 +149,26 @@ export async function montarPdfDaProposta(
       .select("id, imagem_url")
       .eq("organization_id", orgId)
       .in("id", idsDeProduto);
-    // Achado Importante da revisão C4: `imagem_url` é gravável por qualquer
-    // manager+ da organização (rota de produto) e o schema só exige "é uma
-    // URL", sem restringir protocolo/destino — `file://`, IP privado/
-    // link-local e host inalcançável chegavam direto ao `<Image src>` do
-    // react-pdf, que busca no SERVIDOR (leitura de arquivo local do
-    // contêiner, SSRF para a rede interna, ou trava o envio até o timeout).
-    // Mesmo guard textual que `call-webhook.ts` já usa para egress outbound;
-    // falha = trata como "sem imagem" (null), nunca lança nem barra o envio.
-    for (const p of (produtos ?? []) as Array<{ id: string; imagem_url: string | null }>) {
-      if (p.imagem_url === null) {
-        imagensPorProduto.set(p.id, null);
-        continue;
-      }
-      try {
-        assertSafeOutboundUrl(p.imagem_url);
-        // O guard acima é TEXTUAL: ele lê o nome, não o IP. Um host público que resolve para
-        // 10.x, para a rede do compose ou para o metadata da nuvem (169.254.169.254) passaria
-        // por ele — e quem busca a imagem é o SERVIDOR, no react-pdf. `call-webhook.ts` já paga
-        // essa resolução (`assertDestinoResolvidoSeguro`); aqui ela faltava, então a imagem de
-        // catálogo era o caminho mais curto de "manager da organização" para a rede interna.
-        await assertDestinoResolvidoSeguro(new URL(p.imagem_url).hostname);
-        imagensPorProduto.set(p.id, p.imagem_url);
-      } catch {
-        // Inalcançável ou interno = item sem imagem. Nunca barra o envio da proposta.
-        imagensPorProduto.set(p.id, null);
-      }
+    // Quem baixa a foto é este módulo, e o renderizador recebe os BYTES: a URL
+    // vem do cadastro do produto e não vai ao `<Image src>`.
+    const comFoto = ((produtos ?? []) as Array<{ id: string; imagem_url: string | null }>).filter(
+      (p) => p.imagem_url,
+    );
+    const limite = Date.now() + PRAZO_DAS_FOTOS_MS;
+    let recebido = 0;
+    for (
+      let i = 0;
+      i < comFoto.length && Date.now() < limite && recebido < TETO_DAS_FOTOS_BYTES;
+      i += FOTOS_POR_VEZ
+    ) {
+      await Promise.all(
+        comFoto.slice(i, i + FOTOS_POR_VEZ).map(async (p) => {
+          const foto = await fotoDoItem(p.imagem_url!);
+          if (!foto) return;
+          recebido += foto.length;
+          imagensPorProduto.set(p.id, foto);
+        }),
+      );
     }
   }
 
@@ -162,9 +183,8 @@ export async function montarPdfDaProposta(
   const itensDoPdf = listaDeItens.map((it) => ({
     descricao: it.descricao,
     quantidade: it.quantidade,
-    // `?? 0` só fecha o tipo: no `@react-pdf` a conta é a mesma com `null`
-    // (a trava de `pricing_status` já recusou o item sem preço antes daqui).
-    precoUnitarioCents: it.preco_unitario_cents ?? 0,
+    // null segue null: a prévia monta com item sem preço, e o PDF escreve "[a definir]".
+    precoUnitarioCents: it.preco_unitario_cents,
     descontoCents: it.desconto_cents,
     imagemUrl: it.product_id ? (imagensPorProduto.get(it.product_id) ?? null) : null,
   }));
@@ -177,12 +197,13 @@ export async function montarPdfDaProposta(
     destinatario: { nome: rotuloDoContato(contato, t) },
     secoes: documento.secoes,
     itens: itensDoPdf,
+    mostrarItens: documento.modelo.mostrarItens ?? true,
     totalCents: proposta.total_cents,
     moeda: proposta.moeda,
     validUntil: proposta.valid_until,
-    condicoes: proposta.condicoes,
+    condicoes: documento.modelo.mostrarCondicoes === false ? null : proposta.condicoes,
     marca: { app_name: marca.appName, accent_hex: marca.accentHex, logoUrl: marca.logoUrl },
     ...(opcoes.previa ? { previa: true } : {}),
   });
-  return { ok: true, buffer };
+  return { ok: true, buffer, documento };
 }

@@ -27,6 +27,7 @@ import {
   lerTextoDoAvisoForaDoHorario,
 } from './aviso-fora-do-horario';
 import { lerFiltroDePalavraChave } from './palavra-chave-do-gatilho';
+import { lerReacaoAbreTurno } from './reacao-abre-turno';
 import { lerModoDeConhecimento } from './modo-de-conhecimento';
 import {
   avaliarPublico,
@@ -59,6 +60,11 @@ export interface PublishedAgentConfig {
   reserveProvider?: string | null;
   reserveModel?: string | null;
   maxSteps: number;
+  /**
+   * Custo máximo por atendimento, em centavos de dólar. Opcional porque nasce
+   * depois das fixtures que montam este tipo à mão; ausente = sem limite.
+   */
+  costBudgetCents?: number;
   historyMessageWindow: number;
   historyTokenWindow: number;
   handoffKeywords: string[];
@@ -121,6 +127,13 @@ export interface PublishedAgentConfig {
    * embedding). Ausente/torto = `busca`; ver `lerModoDeConhecimento`.
    */
   knowledgeMode?: 'busca' | 'leitura_direta';
+  /**
+   * O `ai_agents.config` CRU (#4358). O turno lê dele a chave
+   * `consultar_base_sempre` (`lerConsultaObrigatoria`), do mesmo jeito que
+   * `knowledgeMode` sai de `knowledge_mode`. Opcional porque nasce depois das
+   * fixtures que montam este tipo à mão; ausente = desligado, o lado seguro.
+   */
+  config?: Record<string, unknown> | null;
   /**
    * LEGADO: a KB ativa do agente (`ai_agents.active_kb_version_id`).
    *
@@ -213,8 +226,8 @@ export interface PublishedAgentConfig {
    * não existe — Fase 7).
    */
   vozEnabled: boolean;
-  /** `'nunca' | 'espelhar' | 'sempre' | 'quando_pede'` — decidido em `voz-do-turno.ts`. */
-  vozQuando: 'nunca' | 'espelhar' | 'sempre' | 'quando_pede';
+  /** `'nunca' | 'espelhar' | 'sempre' | 'quando_pede' | 'agente_decide'` — decidido em `voz-do-turno.ts`. */
+  vozQuando: 'nunca' | 'espelhar' | 'sempre' | 'quando_pede' | 'agente_decide';
   /**
    * O PÚBLICO que a versão declara no `trigger_config` (#3722, fatia 2).
    * `null`/ausente = atende todo mundo.
@@ -227,6 +240,10 @@ export interface PublishedAgentConfig {
    * coluna nova, nenhuma migration.
    */
   publico?: PublicoDoAgente | null;
+  /** Áudio do cliente passa a conversa para a equipe sem mensagem — `pausa-por-audio.ts`. */
+  pausarEmAudio?: boolean;
+  /** Reação do cliente à última mensagem do agente abre um turno (#6519). */
+  reacaoAbreTurno?: boolean;
   /**
    * A voz PRÓPRIA deste agente (`ai_agents.config.voz_voice_id`, #4228), em
    * `voice_id` do ElevenLabs. `null` = herda a voz da organização — mesma
@@ -234,6 +251,7 @@ export interface PublishedAgentConfig {
    * que montam este tipo à mão; quem consome lê com `?? null`.
    */
   vozVoiceId?: string | null;
+  vozMaxPorConversa?: number | null;
 }
 
 interface Row {
@@ -250,6 +268,7 @@ interface Row {
   reserve_provider: string | null;
   reserve_model: string | null;
   max_steps: number;
+  cost_budget_cents: number;
   history_message_window: number;
   history_token_window: number;
   handoff_keywords: string[] | null;
@@ -278,6 +297,7 @@ interface Row {
   agent_created_by: string | null;
   voz_enabled: boolean | null;
   voz_quando: string | null;
+  voz_max_por_conversa: number | null;
 }
 
 const SELECT_AGENT_CONFIG_COLUMNS = `a.operation_mode,a.paused_at,a.operation_revision::text,a.id as agent_id,
@@ -290,6 +310,7 @@ const SELECT_AGENT_CONFIG_COLUMNS = `a.operation_mode,a.paused_at,a.operation_re
             v.reserve_provider,
             v.reserve_model,
             v.max_steps,
+            v.cost_budget_cents,
             v.history_message_window,
             v.history_token_window,
             v.handoff_keywords,
@@ -315,6 +336,7 @@ const SELECT_AGENT_CONFIG_COLUMNS = `a.operation_mode,a.paused_at,a.operation_re
             v.skill_names,
             v.voz_enabled,
             v.voz_quando,
+            v.voz_max_por_conversa,
             v.trigger_config,
             v.created_by as version_created_by,
             a.created_by as agent_created_by`;
@@ -370,6 +392,7 @@ function mapAgentConfigRow(r: Row): PublishedAgentConfig {
     reserveProvider: r.reserve_provider ?? null,
     reserveModel: r.reserve_model ?? null,
     maxSteps: r.max_steps,
+    costBudgetCents: r.cost_budget_cents,
     historyMessageWindow: r.history_message_window,
     historyTokenWindow: r.history_token_window,
     handoffKeywords: palavrasDePassagem(r.handoff_keywords),
@@ -394,6 +417,10 @@ function mapAgentConfigRow(r: Row): PublishedAgentConfig {
     // `?? 'busca'` (dentro de `lerModoDeConhecimento`): o modo novo (#4133) não
     // se liga por acidente — config ausente/torta mantém o caminho de sempre.
     knowledgeMode: lerModoDeConhecimento(r.config),
+    // #4358: o turno lê `consultar_base_sempre` daqui. Copiar o jsonb cru
+    // (nunca a referência da linha) mantém a leitura no mesmo lugar das outras
+    // guardas e deixa a decisão em `consulta-obrigatoria.ts`.
+    config: r.config ? { ...r.config } : null,
     skillNames: r.skill_names ?? null,
     activeKbVersionId: r.active_kb_version_id,
     ragTopK,
@@ -433,20 +460,25 @@ function mapAgentConfigRow(r: Row): PublishedAgentConfig {
     // o resto do mapeamento — nunca deveria faltar (coluna NOT NULL), e um
     // valor fora do vocabulário (CHECK do banco impede, mas TS não confia
     // cegamente num texto livre) cai no mesmo default seguro. `quando_pede`
-    // (#4345) entra na lista: sem ele aqui, a versão que pede a leitura do
-    // turno voltaria a espelhar só o canal, em silêncio.
+    // (#4345) e `agente_decide` (#4228) entram na lista: sem eles aqui, a
+    // versão que pede a leitura do turno voltaria a espelhar só o canal, e a
+    // que escolhe por envio voltaria a falar sem pedir — em silêncio.
     vozQuando:
       r.voz_quando === 'nunca' ||
       r.voz_quando === 'sempre' ||
-      r.voz_quando === 'quando_pede'
+      r.voz_quando === 'quando_pede' ||
+      r.voz_quando === 'agente_decide'
         ? r.voz_quando
         : 'espelhar',
     // Mesma leitura defensiva de `janelaDeAtendimento`: lista torta ⇒ `null`
     // (atende todo mundo), nunca uma mordaça acidental.
     publico: lerPublicoDoGatilho(r.trigger_config),
+    pausarEmAudio: (r.trigger_config as { pausar_em_audio?: unknown } | null)?.pausar_em_audio === true,
+    reacaoAbreTurno: lerReacaoAbreTurno(r.trigger_config),
     // Leitura defensiva: jsonb livre. Texto vazio/espaço, número ou objeto ⇒
     // `null` (herda a voz da organização), nunca um id torto indo à ElevenLabs.
     vozVoiceId: lerVozDoAgente(cfg.voz_voice_id),
+    vozMaxPorConversa: r.voz_max_por_conversa ?? null,
   };
 }
 
@@ -581,7 +613,21 @@ export async function escolherAgenteDoNumero(
        -- published_version_id preenchido + não arquivado. Pausar NÃO despublica
        -- (grava só paused_at): o pausado vem aqui, e o turno sai no pausedAt.
        and v.status = 'published'
-       and v.channel_session_id = $2
+       -- O número PRINCIPAL da versão, mais os que ela declarou em
+       -- ai_agent_version_channels (0665). O vínculo adicional nasce da
+       -- herança da conexão nova (#4013): a versão publicada que atende o
+       -- telefone passa a atender também a conexão por onde ele voltou, sem
+       -- tirar nada da conexão antiga.
+       and (
+         v.channel_session_id = $2
+         or exists (
+           select 1
+             from ai_agent_version_channels vc
+            where vc.organization_id = a.organization_id
+              and vc.agent_version_id = v.id
+              and vc.channel_session_id = $2
+         )
+       )
      -- Quem está NO AR vem antes de qualquer pausado: sem isto um pausado de
      -- prioridade maior calava o número inteiro, com outro agente publicado nele
      -- (produção, 2026-10-05). O pausado segue vindo quando é o único: null

@@ -44,6 +44,7 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { requireSupportWrite } from "@/lib/impersonate/support";
+import { mensagemForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { podeVerTextoRetido } from "@/lib/messaging/texto-retido";
 import { createClient } from "@/lib/supabase/server";
@@ -86,12 +87,20 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
   const t = (texto: string) => traduzir(texto, user.idioma ?? "pt-BR");
 
   const supabase = await createClient();
+  const foraDoAlcance = await mensagemForaDoAlcance(
+    supabase,
+    { organizationId: org.orgId, actor: { type: "user", id: user.id } },
+    messageId,
+    { requestId, t },
+  );
+  // Fora do alcance segue como a mensagem que não existe: o clique também é auditado.
+  if (foraDoAlcance && foraDoAlcance.status !== 404) return foraDoAlcance;
 
   // A linha SEM o corpo: id, conversa e estado bastam para decidir e para
   // auditar. Filtrar por `organization_id` aqui é a porta do isolamento — o
   // client de sessão já tem RLS, mas esta rota também é chamada por quem lê com
   // service role em outros caminhos, e a cerca não pode depender do chamador.
-  const { data: linha, error: erroDaLinha } = await supabase
+  const { data: lida, error: erroDaLinha } = await supabase
     .from("messages")
     .select("id, conversation_id, direction, revoked_at")
     .eq("id", messageId)
@@ -101,7 +110,8 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
     return fail("internal_error", t("Não foi possível verificar a mensagem."), 500, { requestId });
   }
 
-  const conversaId = (linha as LinhaDaMensagem | null)?.conversation_id ?? null;
+  const linha = foraDoAlcance ? null : (lida as LinhaDaMensagem | null);
+  const conversaId = linha?.conversation_id ?? null;
 
   const auditar = async (resultado: ResultadoDoClique) => {
     await audit({

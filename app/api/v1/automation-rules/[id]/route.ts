@@ -20,10 +20,13 @@ import {
   lerEtapasDasAcoes,
   mensagemDaEtapaDePerdaSemMotivo,
 } from "@/lib/automation/motivo-da-perda-na-acao";
+import { configDaEstadia, GATILHO_DA_ESTADIA, MENSAGEM_DA_CONFIG_DA_ESTADIA } from "@/lib/hotelaria/gatilhos";
 import { autoriaDaMudanca } from "@/lib/operacao/autoria";
 import type { Conditions } from "@/lib/automation/conditions";
 import { updateAutomationRuleSchema } from "@/lib/schemas";
 import {
+  MENSAGEM_DA_RESPOSTA_PRIVADA_FORA_DO_COMENTARIO,
+  acoesForaDoGatilhoDaRespostaPrivada,
   acoesQueFechamLaco,
   condicoesQueSoExistemNoNegocioAlterado,
   MENSAGEM_DO_CAMPO_ALTERADO_FORA_DO_GATILHO,
@@ -38,6 +41,8 @@ import { traduzir } from "@/lib/i18n/dicionario";
 export const dynamic = "force-dynamic";
 
 interface RouteCtx {
+  // Somente chamadas internas após revisão. O roteador não lê isto do body.
+  revisao?: { empresa: string; usuario: string; versao: string; ativa: boolean };
   params: Promise<{ id: string }>;
 }
 
@@ -62,7 +67,7 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
   if (!parsed.success) {
     return fail("invalid_request", t("Dados inválidos."), 400, {
       requestId,
-      details: parsed.error.flatten(),
+      details: parsed.error.flatten((issue) => t(issue.message)),
     });
   }
 
@@ -104,6 +109,24 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
     return fail("invalid_request", t(MENSAGEM_DO_LACO_DE_LEAD), 400, { requestId });
   }
 
+  // #5932 — o PATCH parcial pode trocar SÓ o gatilho (deixando a ação) ou SÓ
+  // as ações (deixando o gatilho). O schema só vê o par quando os dois vêm
+  // juntos; aqui a régua é a do par MESCLADO, a mesma da criação. Sem isto, a
+  // regra antiga salva e passa a falhar em toda execução com
+  // `evento_sem_comentario`.
+  if (
+    (parsed.data.trigger_event !== undefined || parsed.data.actions !== undefined) &&
+    acoesForaDoGatilhoDaRespostaPrivada(
+      parsed.data.trigger_event ?? gravada.trigger_event,
+      parsed.data.actions ?? gravada.actions ?? [],
+    ).length
+  ) {
+    return fail("invalid_request", t(MENSAGEM_DA_RESPOSTA_PRIVADA_FORA_DO_COMENTARIO), 400, {
+      requestId,
+      details: { campo: "actions" },
+    });
+  }
+
   // ── A ETAPA DE PERDA EXIGE MOTIVO — RECUSADA NO CADASTRO (#4297) ───────────
   //
   // Mesma régua do POST, e só quando o PATCH TRAZ ações: regra antiga que
@@ -143,6 +166,18 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
     ).length
   ) {
     return fail("invalid_request", t(MENSAGEM_DO_CAMPO_ALTERADO_FORA_DO_GATILHO), 400, { requestId });
+  }
+
+  // A data da estadia (Hotelaria) no PATCH parcial: o schema só confere a
+  // configuração quando o gatilho vem no corpo. Só `trigger_config` (ou religar
+  // uma regra torta) seria gravado e o cron a pularia calado (`config_invalida`).
+  // Confere o par MESCLADO com a regra gravada, pelo mesmo leitor do cron.
+  if (
+    (parsed.data.trigger_config !== undefined || parsed.data.is_active === true) &&
+    (parsed.data.trigger_event ?? gravada.trigger_event) === GATILHO_DA_ESTADIA &&
+    !configDaEstadia(parsed.data.trigger_config ?? (existing as { trigger_config: unknown }).trigger_config)
+  ) {
+    return fail("invalid_request", t(MENSAGEM_DA_CONFIG_DA_ESTADIA), 422, { requestId });
   }
 
   // Gatilho por data num campo do contato (#2791) nunca dispara: a regra que
@@ -188,12 +223,17 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
     patch.actions = safeActions;
   }
 
-  const { data: updated, error: updErr } = await supabase
-    .from("automation_rules")
-    .update(patch)
-    .eq("id", id)
-    .select("*")
-    .single();
+  const revisao = ctx.revisao;
+  if (revisao && (activeOrg.orgId !== revisao.empresa || user.id !== revisao.usuario))
+    return fail("conflict", t("A organização mudou. Reabra a tela."), 409, { requestId });
+  let escrita = supabase.from("automation_rules").update(patch).eq("id", id);
+  if (revisao) {
+    escrita = escrita.eq("organization_id", activeOrg.orgId)
+      .eq("updated_at", revisao.versao).eq("is_active", revisao.ativa);
+  }
+  const { data: updated, error: updErr } = await escrita.select("*").single();
+  if (revisao && updErr?.code === "PGRST116")
+    return fail("conflict", t("A regra mudou. Peça uma nova revisão."), 409, { requestId });
   if (updErr) return fail("internal_error", updErr.message, 500, { requestId });
 
   const { actions: _actionsWithSecrets, ...auditableRule } = parsed.data;

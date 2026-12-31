@@ -195,4 +195,16 @@ describe("CommandPalette", () => {
     await user.click(screen.getByRole("option", { name: /Kelly/ }));
     expect(push).toHaveBeenCalledWith("/app/ai/agents/a1");
   });
+
+  it("«prospeccao site» acha o funil mesmo com o parêntese no meio (#4593)", async () => {
+    fontes.funis = [{ id: "p1", name: "Prospecção (Site)" }];
+    const user = userEvent.setup();
+    abrir();
+    const campo = screen.getByRole("combobox");
+    // Cada palavra casa sozinha em algum texto: o termo inteiro como trecho
+    // colado não atravessa o parêntese de «Prospecção (Site)».
+    await user.type(campo, "prospeccao site");
+    await user.click(screen.getByRole("option", { name: /Prospecção \(Site\)/ }));
+    expect(push).toHaveBeenCalledWith("/app/pipelines/p1");
+  });
 });

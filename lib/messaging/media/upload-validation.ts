@@ -1,5 +1,6 @@
-/** Validação do upload outbound (Onda 2). Allowlist por categoria + cap 50MB. */
-import { MAX_MEDIA_BYTES } from "@/lib/messaging/media/types";
+/** Validação do upload outbound (Onda 2). Allowlist por categoria + cap MAX_MEDIA_BYTES. */
+import { TIPO_GENERICO, tipoCanonico } from "@/lib/messaging/media/tipo-canonico";
+import { recusaDeAnexoGrande } from "@/lib/messaging/media/types";
 
 export type MessageKind = "image" | "video" | "audio" | "document";
 
@@ -82,7 +83,7 @@ export const DOCUMENT_MIMES = new Set([
 
 /**
  * Extensão → mime dos compactados. Chave minúscula, sem o ponto. Fonte única:
- * o upload (`mimeDoUpload`) e o passo automático (`midia-com-legenda.ts`) leem daqui.
+ * o upload (`mimeParaUpload`) e o passo automático (`midia-com-legenda.ts`) leem daqui.
  */
 export const MIME_COMPACTADO_POR_EXTENSAO: Record<string, string> = {
   zip: "application/zip",
@@ -93,17 +94,38 @@ export const MIME_COMPACTADO_POR_EXTENSAO: Record<string, string> = {
 };
 
 /**
- * O mime que o upload deve validar. Navegadores no Windows mandam `file.type`
- * vazio para `.rar`/`.7z`/`.tar`/`.gz`; sem o tipo, o arquivo viraria
- * `application/octet-stream` e seria recusado com 415. Só para essas extensões
- * conhecidas o nome do arquivo supre o tipo — qualquer outro arquivo sem tipo
- * segue como `octet-stream` e segue recusado. Um tipo declarado vence o nome.
+ * Alguns navegadores entregam um `File` de imagem com `type` vazio ou genérico,
+ * apesar de o nome preservar uma extensão conhecida. Não é seguro aceitar uma
+ * extensão qualquer: só recuperamos os formatos de imagem que o envio já
+ * conhece, e mantemos o MIME declarado quando ele é específico.
  */
-export function mimeDoUpload(fileType: string, fileName: string): string {
-  if (fileType) return fileType;
-  const ponto = fileName.lastIndexOf(".");
-  const ext = ponto < 0 ? "" : fileName.slice(ponto + 1).toLowerCase();
-  return MIME_COMPACTADO_POR_EXTENSAO[ext] ?? "application/octet-stream";
+const MIME_DE_IMAGEM_PELA_EXTENSAO: Record<string, string> = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  gif: "image/gif",
+};
+
+/**
+ * Extensões que o nome do arquivo pode suprir quando o tipo chega genérico.
+ * Compactados entram aqui porque o navegador do Windows costuma mandar `.rar`,
+ * `.7z`, `.tar` e `.gz` sem tipo — e o multipart serializa isso como
+ * `application/octet-stream`, não como texto vazio.
+ */
+const MIME_PELA_EXTENSAO: Record<string, string> = {
+  ...MIME_DE_IMAGEM_PELA_EXTENSAO,
+  ...MIME_COMPACTADO_POR_EXTENSAO,
+};
+
+export function mimeParaUpload(mimeDeclarado: string, nomeDoArquivo: string): string {
+  // MIME específico volta na forma canônica, com o codec: a nota de voz do
+  // Firefox depende do `codecs=opus` (ver voice-transcode.ts).
+  const tipo = tipoCanonico(mimeDeclarado);
+  if (tipo !== TIPO_GENERICO) return tipo;
+
+  const extensao = nomeDoArquivo.trim().split(".").at(-1)?.toLowerCase() ?? "";
+  return MIME_PELA_EXTENSAO[extensao] ?? TIPO_GENERICO;
 }
 
 /**
@@ -119,7 +141,7 @@ export function mimeDoUpload(fileType: string, fileName: string): string {
  * o fallback que sempre dá para baixar o arquivo.
  */
 export function kindFromMime(mime: string): MessageKind | null {
-  const base = (mime || "").split(";")[0]!.trim().toLowerCase();
+  const base = tipoCanonico(mime).split(";")[0]!;
   if (base.startsWith("image/")) return "image";
   if (base.startsWith("video/")) return "video";
   if (base.startsWith("audio/")) return "audio";
@@ -134,9 +156,8 @@ export function validateOutboundMedia(mime: string, sizeBytes: number): Ok | Fai
   if (!sizeBytes || sizeBytes <= 0) {
     return { ok: false, code: "validation_failed", message: "Arquivo vazio." };
   }
-  if (sizeBytes > MAX_MEDIA_BYTES) {
-    return { ok: false, code: "payload_too_large", message: "Arquivo acima de 50MB." };
-  }
+  const recusa = recusaDeAnexoGrande(sizeBytes);
+  if (recusa) return { ok: false, code: "payload_too_large", message: recusa };
   const kind = kindFromMime(mime);
   if (kind) return { ok: true, kind };
   return { ok: false, code: "unsupported_media_type", message: "Tipo de arquivo não suportado." };

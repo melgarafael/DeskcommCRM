@@ -298,10 +298,23 @@ describe("cerca prometer — follow-up agendado como destino (opção a)", () =>
     const fonte = fs.readFileSync(path.join(process.cwd(), "lib/agent-engine/agent/inbound-turn.ts"), "utf8");
     const bloco = fonte.slice(fonte.indexOf("rawTools.schedule_followup = tool("));
     const falha = bloco.indexOf("if (!res.ok)");
-    const marca = bloco.indexOf("followupAgendadoNesteTurno = true");
+    const marca = bloco.indexOf("estadoDoTurno.followupAgendadoNesteTurno = true");
     expect(falha).toBeGreaterThan(-1);
     expect(marca).toBeGreaterThan(falha);
-    expect(fonte).toMatch(/agendadoNesteTurno:\s*followupAgendadoNesteTurno/);
+    expect(fonte).toMatch(/agendadoNesteTurno:\s*estadoDoTurno\.followupAgendadoNesteTurno/);
+  });
+
+  // ADR-0009: a cobrança que ficou com uma pessoa dá dono a "a equipe confirma e envia".
+  // Sem isto a trava cala a frase que a própria ferramenta de cobrança manda dizer.
+  it.each([true, false])("cobrança com a equipe: a promessa sai, a de passar a conversa não (casos ligados: %s)", (casesEnabled) => {
+    const avaliar = (frase: string, extra: Partial<GateContext>) =>
+      casePromiseGate.evaluate(ctx(frase, { casesEnabled, handoffFeitoNesteTurno: false, ...extra })).pass;
+    const frase = "Uma pessoa da equipe vai confirmar a cobrança e enviar o link nesta conversa.";
+    expect(avaliar(frase, SEM_AGENDAR)).toBe(false);
+    expect(avaliar(frase, AGENDADO)).toBe(true);
+    expect(avaliar("Vou chamar a equipe para ajudar.", AGENDADO)).toBe(false);
+    const fonte = fs.readFileSync(path.join(process.cwd(), "lib/agent-engine/agent/inbound-turn.ts"), "utf8");
+    expect(fonte).toMatch(/situacao === 'a_equipe_confirma'\) \{\s*estadoDoTurno\.followupAgendadoNesteTurno = true;/);
   });
 });
 

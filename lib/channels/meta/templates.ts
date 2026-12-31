@@ -34,6 +34,7 @@ import { operacoesDeModelos, type CredencialDosModelos } from "../templates-grap
 import type { ChannelTenantScope } from "../types";
 import { resolveMetaCreds } from "./credentials";
 import { graphBaseUrl } from "./graph-base";
+import { trocarLinkPorHandle } from "./midia-do-modelo";
 import { metaWabaDoNumero } from "./session";
 
 type Escopo = ChannelTenantScope & { sessionRef: string };
@@ -68,4 +69,8 @@ export const metaCloudTemplateOps = operacoesDeModelos({
   base: () => graphBaseUrl(),
   credencial,
   rotulo: "meta_template",
+  // A Graph direta quer o handle do Resumable Upload em `header_handle`, não o
+  // link do nosso storage que a tela manda (#6177). O parceiro aceita o link.
+  prepararComponentes: (escopo, c, components) =>
+    trocarLinkPorHandle({ organizationId: escopo.organizationId, base: graphBaseUrl(), credencial: c, components }),
 });

@@ -41,6 +41,40 @@ Critérios de pontuação:
 Retorne SOMENTE o JSON, sem texto adicional.`;
 
 /**
+ * Monta o prompt de ENTRADA do classificador de clima.
+ *
+ * Antes desta função o worker mandava só `message.body`: o modelo lia a
+ * mensagem sozinho, sem o turno anterior. Uma resposta curta a uma pergunta do
+ * próprio agente — "Nao" depois de "Você já é nosso cliente?" — chega seca, sem
+ * contexto nenhum, e o modelo a lê como frieza com o atendimento: nota baixa,
+ * `score < threshold`, a conversa passa para a equipe no meio do roteiro
+ * (issue #5561).
+ *
+ * O contexto é OPCIONAL de propósito: sem ele o prompt é o corpo, byte a byte
+ * (garantia de regressão — quem chama sem turno anterior não muda de
+ * comportamento). Com ele, o bloco abaixo diz QUAL foi a última fala da equipe
+ * e que responder o que foi perguntado é neutro. A régua de notas não é tocada
+ * aqui: as faixas continuam vindo inteiras de `SENTIMENT_SYSTEM_PROMPT`
+ * (#2209).
+ */
+export function montarPromptDoClima(
+  body: string,
+  contexto?: { perguntaDoAgente?: string | null } | null,
+): string {
+  const falaDaEquipe = contexto?.perguntaDoAgente?.trim() ?? "";
+  if (!falaDaEquipe) return body;
+  return `${body}
+
+--- Contexto da conversa (não é a mensagem medida) ---
+Última fala da equipe de atendimento, imediatamente antes desta mensagem:
+"""
+${falaDaEquipe}
+"""
+
+A mensagem acima é uma RESPOSTA a essa fala. Quando ela é curta — "sim", "não", "não sei", um nome, uma data, um número — ela é NEUTRA: responder o que foi perguntado não é hostilidade com o atendimento nem irritação com quem respondeu, mesmo que a resposta seja seca ou negativa. Só vá para as faixas baixas se a mensagem, por si, atacar quem responde (ameaça, xingamento, pedido agressivo).`;
+}
+
+/**
  * Abaixo desta nota o cliente conta como irritado e a conversa passa para um
  * humano (`ai.sentiment_alert`, em `workers/ai-sentiment-worker.ts`), quando o
  * agente não define `sentiment_threshold` próprio. Mora aqui, junto da escala

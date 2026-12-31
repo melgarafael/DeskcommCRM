@@ -47,7 +47,8 @@ export function PropostasDoNegocio({ leadId, podeCriar = false }: Props): React.
                   {p.numero ? `${String(p.numero).padStart(4, "0")}/${p.ano}` : t("Rascunho")}
                   {p.versao > 1 ? ` — v${p.versao}` : ""} · {t(ROTULO_DE_STATUS[p.status] ?? p.status)}
                 </span>
-                <span>{formatCents(p.total_cents, p.moeda)}</span>
+                {/* Sem itens ou com preço a definir, `total_cents` não é preço: R$ 0,00 se leria como grátis. */}
+                {p.pricing_status !== "missing" && <span>{formatCents(p.total_cents, p.moeda)}</span>}
               </Link>
             </li>
           ))}

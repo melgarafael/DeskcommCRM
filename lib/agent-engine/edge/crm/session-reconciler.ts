@@ -15,8 +15,10 @@
  *      e religar sozinho piora; SCAN_QR_CODE também não — tem gente no celular.
  *   3. REDRIVE: mensagens `sent_via in ('ai','automation','system')` presas em `queued` cuja sessão está
  *      WORKING são reenviadas pelo WAHA (com espaçamento anti-rajada) e marcadas
- *      `sent`. Só linhas ainda `queued` entram, então nada é reenviado duas vezes
- *      pelo mesmo caminho — e, desde 14/09/2026, o eco da mensagem reenviada não
+ *      `sent`. Só entra a linha que ESPERA (`queued_reason` carimbado, sem
+ *      `external_id`), e o vigia a trava tirando o motivo antes de enviar: o
+ *      envio em voo, o que saiu sem ser marcado e o que outro vigia levou não
+ *      são reenviados (#6722) — e, desde 14/09/2026, o eco da mensagem reenviada não
  *      fica duplicado na conversa nem prende a mensagem em `queued` (ver
  *      `markRedriveSent` e `removeRedriveEcho`). Antes esta linha dizia "nunca
  *      duplicadas", e o eco provava o contrário.
@@ -27,8 +29,11 @@
  */
 import type pg from 'pg';
 
+import { envioFicouIncerto } from '@/lib/channels/falha-de-envio';
+import { recusaDoEnvio } from '@/lib/waha/client';
+import { idDoEnvioNoWhatsapp } from '@/lib/waha/id-do-envio';
 import { canonicalWahaExternalId, chatIdFromWaMessageId, parseWahaMessageId, wahaEchoExternalIds } from '@/lib/waha/message-id';
-import { chatIndividualDaMensagem, chatSegueNaFicha } from '@/lib/waha/ultima-recebida';
+import { chatIndividualDaMensagem, chatSegueNaFicha, telefoneDoDestino } from '@/lib/waha/ultima-recebida';
 import { lerNumerosDeTeste, numeroPodeTestar, preGoLiveAtivo } from '@/lib/ai/elegibilidade/pre-go-live';
 import { canalDesativado } from '@/lib/channels/desativado';
 import {
@@ -58,6 +63,8 @@ export interface WatchdogConfig {
   redriveBatchSize: number;
   /** espaçamento entre redrives (base + jitter) */
   redriveSpacingMs: number;
+  /** prazo do `sendText` do redrive; padrão 15 s. Injetável para o teste do timeout (#6722) */
+  redriveTimeoutMs?: number;
 }
 
 interface WahaSession {
@@ -369,6 +376,8 @@ interface QueuedRow {
   phone_number: string | null;
   is_group: boolean;
   group_chat_id: string | null;
+  /** O motivo da espera, devolvido à linha se o reenvio não sair (#6722). */
+  queued_reason: string;
 }
 
 /**
@@ -444,10 +453,8 @@ async function ultimaRecebidaDaFicha(
  *
  * O id é gravado na FORMA CANÔNICA, a mesma que o eco grava
  * (`canonicalWahaExternalId`: a cauda em conversa individual, desde o #1855; o
- * id intacto em grupo): só assim o `unique (organization_id, external_id)`
- * enxerga a colisão e devolve `23505`. No NOWEB a resposta de envio já é a cauda e nada
- * muda; no WEBJS ela vem como `_serialized` e, gravada aqui, nunca colidia com
- * o eco — a segunda linha nascia sem que este tratamento chegasse a rodar.
+ * id composto em grupo). O chamador calcula essa forma uma vez para os dois
+ * carimbos. Só com o mesmo id o banco enxerga a colisão e devolve `23505`.
  *
  * Devolve `true` quando o id NÃO pôde ser gravado porque o eco dela já o ocupa.
  * Antes, essa recusa caía no `catch` do laço como "erro transiente — mantida
@@ -463,7 +470,6 @@ async function markRedriveSent(
   m: QueuedRow,
   externalId: string | null,
 ): Promise<boolean> {
-  const canonico = externalId === null ? null : canonicalWahaExternalId(externalId);
   try {
     await pool.query(
       `update messages
@@ -471,7 +477,7 @@ async function markRedriveSent(
            external_id = coalesce($2, external_id),
            metadata = metadata || '{"redrive":"watchdog"}'::jsonb
        where id = $1 and organization_id = $3 and status = 'queued'`,
-      [m.id, canonico, m.organization_id],
+      [m.id, externalId, m.organization_id],
     );
     return false;
   } catch (err) {
@@ -535,8 +541,7 @@ async function removeRedriveEcho(
  * A FORMA É A CANÔNICA (`canonicalWahaExternalId`) pela mesma razão do carimbo
  * do envio: é a string que o eco grava, e só gravando a MESMA string é que o
  * `unique (organization_id, external_id)` recusa uma segunda linha quando outro
- * eco entra aqui. No NOWEB o id do envio já era a cauda — nada muda; no WEBJS o
- * `_serialized` gravado aqui nunca colidia com o eco.
+ * eco entra aqui. O chamador passa o mesmo id da primeira tentativa.
  *
  * BLINDADO pelo mesmo motivo de `removeRedriveEcho`. Se o eco não saiu (a remoção
  * falhou), o unique recusa de novo e a mensagem fica `sent` sem id: sem ack e com
@@ -552,10 +557,33 @@ async function stampExternalIdAfterEcho(
     await pool.query(
       `update messages set external_id = $2
        where id = $1 and organization_id = $3 and external_id is null`,
-      [m.id, canonicalWahaExternalId(externalId), m.organization_id],
+      [m.id, externalId, m.organization_id],
     );
   } catch (err) {
     log.warn('watchdog: mensagem reenviada ficou sem id — o eco ainda o ocupa', {
+      message_id: m.id,
+      error: (err instanceof Error ? err.message : String(err)).slice(0, 120),
+    });
+  }
+}
+
+/**
+ * Desfaz a trava de `redriveQueued` quando o envio NÃO saiu: repõe o motivo e a
+ * linha volta a esperar o próximo tique. Só enquanto ela ainda é `queued`.
+ *
+ * BLINDADO: se a escrita falhar, a linha fica `queued` sem motivo — o vigia não
+ * a pega mais e o `recover-stuck-messages` a mostra na Central. Não sair é o
+ * desfecho que a doutrina aceita; sair duas vezes, não (#6722).
+ */
+async function devolverAFila(pool: pg.Pool, m: QueuedRow, log: Logger): Promise<void> {
+  try {
+    await pool.query(
+      `update messages set metadata = metadata || jsonb_build_object('queued_reason', $3::text)
+       where id = $1 and organization_id = $2 and status = 'queued'`,
+      [m.id, m.organization_id, m.queued_reason],
+    );
+  } catch (err) {
+    log.warn('watchdog: a mensagem não saiu e não voltou à fila — fica para a Central', {
       message_id: m.id,
       error: (err instanceof Error ? err.message : String(err)).slice(0, 120),
     });
@@ -579,7 +607,8 @@ export async function redriveQueued(
 ): Promise<number> {
   const { rows } = await pool.query<QueuedRow>(
     `select m.id, m.organization_id, m.conversation_id, m.contact_id, m.body, s.waha_session_name,
-            c.wa_identity, c.wa_lid, c.phone_number, v.is_group, v.group_chat_id
+            c.wa_identity, c.wa_lid, c.phone_number, v.is_group, v.group_chat_id,
+            m.metadata->>'queued_reason' as queued_reason
      from messages m
      join channel_sessions s on s.id = m.channel_session_id and s.organization_id = m.organization_id
      join conversations v on v.id = m.conversation_id and v.organization_id = m.organization_id
@@ -600,6 +629,18 @@ export async function redriveQueued(
        -- conta as que ficaram sem resgate é o bloco logo abaixo — silêncio aqui
        -- é o que fez este defeito durar.
        and s.waha_session_name is not null
+       -- ─── Só a linha que ESPERA, nunca a que está saindo (#6722) ─────────
+       --
+       -- O envio normal grava 'queued', chama o provedor e só depois marca
+       -- 'sent'. Sem motivo carimbado, a linha é um PRIMEIRO envio em voo — ou
+       -- que saiu e não foi marcado —, e reenviá-la é mandar duas vezes. Quem a
+       -- deixa parada de propósito sem chamar o provedor carimba queued_reason.
+       -- Com external_id o provedor já a aceitou.
+       -- O replay do handler (send-ledger → messages/_handler) trava pelo
+       -- mesmo UPDATE (travarLinhaQueEspera): vigia e replay não levam a
+       -- mesma linha.
+       and m.metadata->>'queued_reason' is not null
+       and m.external_id is null
        and m.created_at < now() - make_interval(secs => $1 / 1000.0)
      order by m.created_at
      limit $2`,
@@ -633,7 +674,8 @@ export async function redriveQueued(
     // o recibo; só o próximo item é recusado, e a mensagem recusada continua
     // `queued` para o tique do processo que subir depois.
     if (signal?.aborted) break;
-    const chatId = chatIdOf(m, await ultimaRecebidaDaFicha(pool, m, log));
+    const ultimoRecebido = await ultimaRecebidaDaFicha(pool, m, log);
+    const chatId = chatIdOf(m, ultimoRecebido);
     if (chatId === null || m.body === null) {
       log.warn('watchdog: queued sem destino/corpo — pulada', { message_id: m.id });
       continue;
@@ -645,6 +687,12 @@ export async function redriveQueued(
     // exatamente isso que o `pnpm typecheck` pegou na primeira versão deste
     // conserto (TS2304: Cannot find name 'jaSaiu').
     let jaSaiu = false;
+    // Só quem TRAVOU devolve: repor o motivo numa linha que outro vigia levou
+    // seria armá-la para um terceiro envio.
+    let travou = false;
+    // A partir do `fetch` o pedido pode ter chegado ao WAHA: só volta à fila
+    // com prova de que não chegou (#6722).
+    let chamouProvedor = false;
     try {
       // A lista pode mudar enquanto a mensagem espera ou entre itens do lote.
       // Este redrive fala direto com o WAHA, portanto também precisa da guarda
@@ -656,13 +704,24 @@ export async function redriveQueued(
         conversation_status?: string | null;
         message_metadata?: unknown;
       }>(
-        `select s.metadata, c.phone_number, public.fn_org_operante(m.organization_id) as operante,
+        // A TRAVA (#6722): tirar o motivo É o claim, atômico no UPDATE — o mesmo
+        // de `reenvio-desacelerado.handler.ts`. Só um vigia leva a linha; o
+        // outro lê zero linhas e segue. Não passa por `sending`: o
+        // `recover-stuck-messages` falha `sending` pela idade de `created_at`, e
+        // a linha que esperou o canal já nasce velha — ele a marcaria `failed`
+        // com o envio no ar. Se o envio não sair, `devolverAFila` repõe o motivo.
+        `with travada as (
+           update messages m set metadata = m.metadata - 'queued_reason'
+           where m.id = $1 and m.organization_id = $2 and m.status = 'queued'
+             and m.external_id is null and m.metadata->>'queued_reason' is not null
+           returning m.id, m.organization_id, m.channel_session_id, m.contact_id, m.conversation_id, m.metadata
+         )
+         select s.metadata, c.phone_number, public.fn_org_operante(m.organization_id) as operante,
                 v.status as conversation_status, m.metadata as message_metadata
-         from messages m
+         from travada m
          join channel_sessions s on s.id = m.channel_session_id and s.organization_id = m.organization_id
          join contacts c on c.id = m.contact_id and c.organization_id = m.organization_id
-         join conversations v on v.id = m.conversation_id and v.organization_id = m.organization_id
-         where m.id = $1 and m.organization_id = $2 and m.status = 'queued'`,
+         join conversations v on v.id = m.conversation_id and v.organization_id = m.organization_id`,
         [m.id, m.organization_id],
       );
       // ABORT DURANTE a espera de elegibilidade (#2823): a releitura terminou e
@@ -670,7 +729,11 @@ export async function redriveQueued(
       // mesma "para entre itens", no ponto em que o item ainda é barato de
       // recusar. Sem esta linha o `fetch` de baixo rodava com o processo já de
       // saída, e o lote continuaria até o fim.
-      if (signal?.aborted) break;
+      travou = acesso.length > 0;
+      if (signal?.aborted) {
+        if (travou) await devolverAFila(pool, m, log);
+        break;
+      }
       const atual = acesso[0];
       if (!atual) continue;
       if (
@@ -712,7 +775,11 @@ export async function redriveQueued(
         log.info('watchdog: reenvio bloqueado — canal pausado', { message_id: m.id });
         continue;
       }
-      if (preGoLiveAtivo(atual.metadata) && !numeroPodeTestar(atual.phone_number ?? '', lerNumerosDeTeste(atual.metadata))) {
+      // A lista vale para o destino do reenvio (`chatId`), não só para o principal.
+      const telefoneConferido = ultimoRecebido
+        ? telefoneDoDestino(ultimoRecebido, { phoneNumber: atual.phone_number, waLid: m.wa_lid })
+        : atual.phone_number;
+      if (preGoLiveAtivo(atual.metadata) && !numeroPodeTestar(telefoneConferido ?? '', lerNumerosDeTeste(atual.metadata))) {
         await pool.query(
           `update messages set status = 'failed', error_code = 'pre_go_live',
              error_message = 'Envio automático bloqueado pelo modo de teste do canal.'
@@ -722,17 +789,24 @@ export async function redriveQueued(
         log.info('watchdog: reenvio bloqueado pelo modo de teste', { message_id: m.id });
         continue;
       }
+      chamouProvedor = true;
       const res = await fetch(`${cfg.wahaBaseUrl}/api/sendText`, {
         method: 'POST',
         headers: { 'X-Api-Key': cfg.wahaApiKey, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ session: m.waha_session_name, chatId, text: m.body }),
-        signal: AbortSignal.timeout(15_000),
+        body: JSON.stringify({ session: m.waha_session_name, chatId, text: m.body, id: idDoEnvioNoWhatsapp(m.id) }),
+        signal: AbortSignal.timeout(cfg.redriveTimeoutMs ?? 15_000),
       });
       if (!res.ok) {
-        log.warn('watchdog: redrive falhou no WAHA — mantida queued para o próximo tick', {
-          message_id: m.id,
-          status_code: res.status,
-        });
+        // Pode ter saído? A mesma régua do envio normal: ambíguo não volta à
+        // fila (#6722).
+        const ambiguo = envioFicouIncerto(await recusaDoEnvio(res));
+        log.warn(
+          ambiguo
+            ? 'watchdog: redrive sem resposta do WAHA — pode ter saído, fica para a Central'
+            : 'watchdog: redrive falhou no WAHA — mantida queued para o próximo tick',
+          { message_id: m.id, status_code: res.status },
+        );
+        if (!ambiguo) await devolverAFila(pool, m, log);
         continue;
       }
       jaSaiu = true;
@@ -741,15 +815,16 @@ export async function redriveQueued(
       // Daqui em diante a mensagem JÁ SAIU para o cliente. Devolvê-la a `queued`
       // é o pior desfecho possível: o `catch` de baixo a trata como falha
       // transiente e o próximo tick a manda de novo — a cada tick, sem limite.
-      const idTakenByEcho = await markRedriveSent(pool, m, externalId);
-      if (externalId !== null) {
+      const canonico = externalId === null ? null : canonicalWahaExternalId(externalId, chatId);
+      const idTakenByEcho = await markRedriveSent(pool, m, canonico);
+      if (externalId !== null && canonico !== null) {
         // O eco desta mensagem pode ter chegado pelo webhook ANTES de a linha
         // acima gravar o id: não casou com nada e virou uma segunda linha com a
         // mesma frase. Mesma limpeza que o envio normal faz
         // (`removerEcoDoProprioEnvio` em `app/api/v1/messages/_handler.ts`), com
         // a mesma lista de ids.
         await removeRedriveEcho(pool, m, externalId, chatId, log);
-        if (idTakenByEcho) await stampExternalIdAfterEcho(pool, m, externalId, log);
+        if (idTakenByEcho) await stampExternalIdAfterEcho(pool, m, canonico, log);
       }
       sent += 1;
       log.info('watchdog: mensagem presa reenviada', { message_id: m.id, has_external_id: externalId !== null });
@@ -768,11 +843,20 @@ export async function redriveQueued(
           message_id: m.id,
           error: erro,
         });
+      } else if (chamouProvedor && envioFicouIncerto(err)) {
+        // Timeout ou reset depois de conectar: o WAHA pode ter recebido. Sem
+        // motivo a linha não volta ao vigia; o `recover-stuck-messages` a leva à
+        // Central (#6722).
+        log.warn('watchdog: redrive sem resposta do WAHA — pode ter saído, fica para a Central', {
+          message_id: m.id,
+          error: erro,
+        });
       } else {
         log.warn('watchdog: redrive com erro transiente — mantida queued', {
           message_id: m.id,
           error: erro,
         });
+        if (travou) await devolverAFila(pool, m, log);
       }
     }
     // Espaçamento anti-rajada entre reenvios. ABORTÁVEL (#2823): dormir o

@@ -5,8 +5,11 @@ import { redirect } from "next/navigation";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { ROLE_RANK } from "@/lib/auth/types";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { organizacaoEnviaEmail } from "@/lib/email/envio-da-organizacao";
 import { clientePelaAgendaLigado, colegasPodemMexerNaAgendaLigado, meetAbertoLigado } from "@/lib/schemas/settings";
+import { regraDaOrganizacao } from "@/lib/agenda/colegas-na-agenda";
 import { listSelectableChannels } from "@/lib/channels/selectable";
 import { rotuloDoEstadoDoCanal } from "@/lib/channels/estado";
 import { rotulosDosResponsaveisDaAgenda } from "@/lib/agenda/rotulos-dos-responsaveis";
@@ -80,6 +83,7 @@ export default async function TiposDeAgendamentoPage() {
     { data: pessoas },
     { data: org },
     { data: canais, error: erroCanais },
+    { data: setores },
     { data: modelos, error: erroModelos },
   ] = await Promise.all([
     supabase
@@ -106,6 +110,14 @@ export default async function TiposDeAgendamentoPage() {
     // Os modelos aprovados que o lembrete consegue mandar fora da janela de 24 h.
     // Falha de leitura é dita como falha (e o seletor fica travado, preservando a
     // escolha guardada), nunca como "nenhum modelo".
+    // Os setores de Equipe → Atendimento (#5304): a terceira posição da agenda
+    // dos colegas escolhe entre eles. Leitura pela sessão; a policy é de membro.
+    supabase
+      .from("attendant_sectors")
+      .select("id, name")
+      .eq("organization_id", activeOrg.orgId)
+      .order("name")
+      .then(({ data }) => ({ data: data ?? [] })),
     modelosQueOLembreteEnvia(supabase, activeOrg.orgId)
       .then((data) => ({ data, error: null }))
       .catch((error: unknown) => ({
@@ -136,6 +148,7 @@ export default async function TiposDeAgendamentoPage() {
           nome: `${t(c.display_name)}${c.phone_number && c.display_name !== c.phone_number ? ` · ${c.phone_number}` : ""}${c.status === "WORKING" ? "" : ` · ${rotuloDoEstadoDoCanal(c.status, t)}`}`,
         }))}
         erroModelos={erroModelos ? erroModelos.message : null}
+        emailDisponivel={await organizacaoEnviaEmail(createAdminClient(), activeOrg.orgId)}
         // O rótulo leva o número dono: o modelo só sai por ele. Modelo de número
         // que não está mais entre os canais da organização não é oferecido.
         modelos={modelos.flatMap((m) => {
@@ -161,6 +174,10 @@ export default async function TiposDeAgendamentoPage() {
         // régua de "ligado" é a ausência da chave — quem já instalou está no
         // padrão sem ter nada gravado. Mesma leitura do banco.
         colegasPodemMexerNaAgendaLigado={colegasPodemMexerNaAgendaLigado(org?.settings)}
+        // A regra inteira (#5304): o booleano ao lado é só o piso das duas
+        // posições antigas; o modo e os setores vêm daqui.
+        regraDosColegas={regraDaOrganizacao(org?.settings)}
+        setoresDaOrg={(setores ?? []).map((s) => ({ id: String(s.id), nome: String(s.name) }))}
         // `manager` aqui, e não o `admin` de clientes: esta é regra da AGENDA, a
         // mesma tela dos prazos, e não reescreve dado nenhum. A RPC cobra de novo.
         podeMudarAgendaDosColegas={ROLE_RANK[activeOrg.role] >= ROLE_RANK.manager}

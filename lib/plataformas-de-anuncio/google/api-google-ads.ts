@@ -14,6 +14,7 @@ import { logger } from "@/lib/logger";
 import { decryptWebhookSecret } from "@/lib/webhooks/secrets";
 import type { DestinoGoogle } from "../credenciais";
 
+import { normalizarIdLegado } from "./alcance-da-autorizacao";
 import { configuracaoDoGoogleAds } from "./config";
 import { renovarToken } from "./token";
 import { VERSAO_DA_API_DO_GOOGLE_ADS } from "./versao-da-api";
@@ -41,7 +42,7 @@ export interface ConexaoGoogleParaApi {
   loginCustomerId: string | null;
 }
 
-export const normalizarIdLegado = (v: string) => v.replace(/\D/g, "");
+export { normalizarIdLegado };
 
 /** Lê a autorização e a conta da organização. Nunca devolve o token para o browser. */
 export async function lerConexaoGoogleParaApi(
@@ -281,6 +282,7 @@ export interface AcaoDeConversao {
   tipo: string;
   status: string;
   primaria: boolean;
+  contagem?: string;
 }
 
 const linhaDeAcao = z.object({
@@ -292,6 +294,7 @@ const linhaDeAcao = z.object({
       type: z.string().default(""),
       status: z.string().default(""),
       primaryForGoal: z.boolean().optional(),
+      countingType: z.string().nullish(),
     })
     .passthrough(),
 });
@@ -302,7 +305,7 @@ export async function listarAcoesDeConversao(
 ): Promise<RespostaDaApiGoogle<AcaoDeConversao[]>> {
   const resposta = await chamar(conexao, "googleAds:search", {
     query:
-      "SELECT conversion_action.id, conversion_action.name, conversion_action.category, conversion_action.type, conversion_action.status, conversion_action.primary_for_goal FROM conversion_action WHERE conversion_action.type = 'UPLOAD_CLICKS' AND conversion_action.status != 'REMOVED' ORDER BY conversion_action.name",
+      "SELECT conversion_action.id, conversion_action.name, conversion_action.category, conversion_action.type, conversion_action.status, conversion_action.primary_for_goal, conversion_action.counting_type FROM conversion_action WHERE conversion_action.type = 'UPLOAD_CLICKS' AND conversion_action.status != 'REMOVED' ORDER BY conversion_action.name",
   });
   if (!resposta.ok) return resposta;
   const resultados = z
@@ -320,6 +323,7 @@ export async function listarAcoesDeConversao(
         tipo: a.type,
         status: a.status,
         primaria: a.primaryForGoal ?? false,
+        contagem: a.countingType ?? undefined,
       },
     ];
   });
@@ -453,6 +457,74 @@ export async function lerCampanhas(
     conversoes: numero(metrics.conversions),
   }));
   return { ok: true, dados: campanhas };
+}
+
+// ── Resolução de IDs para nomes ─────────────────────────────────────────────
+
+export interface NomesGoogleAds {
+  campanhas: Record<string, string>;
+  grupos: Record<string, string>;
+  /** Uma das duas consultas falhou: use o que veio, mas não guarde como resposta do dia. */
+  parcial?: true;
+}
+
+const linhaNomeCampanha = z.object({
+  campaign: z.object({
+    id: z.union([z.string(), z.number()]).transform(String),
+    name: z.string().default(""),
+  }),
+});
+
+const linhaNomeGrupo = z.object({
+  adGroup: z.object({
+    id: z.union([z.string(), z.number()]).transform(String),
+    name: z.string().default(""),
+  }),
+});
+
+/** Consulta os nomes de campanhas e grupos de anúncios para cruzar com IDs de ValueTrack no CRM. */
+export async function lerNomesDeEntidadesGoogle(
+  conexao: ConexaoGoogleParaApi,
+): Promise<RespostaDaApiGoogle<NomesGoogleAds>> {
+  const [resCampanhas, resGrupos] = await Promise.all([
+    chamar(
+      conexao,
+      "googleAds:search",
+      { query: "SELECT campaign.id, campaign.name FROM campaign LIMIT 2000" },
+      "relatorio",
+    ),
+    chamar(
+      conexao,
+      "googleAds:search",
+      { query: "SELECT ad_group.id, ad_group.name FROM ad_group LIMIT 5000" },
+      "relatorio",
+    ),
+  ]);
+
+  if (!resCampanhas.ok && !resGrupos.ok) return resCampanhas;
+
+  const campanhas: Record<string, string> = {};
+  if (resCampanhas.ok) {
+    const lido = z.object({ results: z.array(z.unknown()).optional() }).safeParse(resCampanhas.dados);
+    for (const item of lido.success ? (lido.data.results ?? []) : []) {
+      const linha = linhaNomeCampanha.safeParse(item);
+      const nome = linha.success ? linha.data.campaign.name.trim() : "";
+      if (linha.success && nome) campanhas[linha.data.campaign.id] = nome;
+    }
+  }
+
+  const grupos: Record<string, string> = {};
+  if (resGrupos.ok) {
+    const lido = z.object({ results: z.array(z.unknown()).optional() }).safeParse(resGrupos.dados);
+    for (const item of lido.success ? (lido.data.results ?? []) : []) {
+      const linha = linhaNomeGrupo.safeParse(item);
+      const nome = linha.success ? linha.data.adGroup.name.trim() : "";
+      if (linha.success && nome) grupos[linha.data.adGroup.id] = nome;
+    }
+  }
+
+  const parcial = !resCampanhas.ok || !resGrupos.ok;
+  return { ok: true, dados: parcial ? { campanhas, grupos, parcial } : { campanhas, grupos } };
 }
 
 // ── Recursos de mensagem (WhatsApp) ─────────────────────────────────────────

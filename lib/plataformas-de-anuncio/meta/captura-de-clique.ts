@@ -16,6 +16,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { desfazerOrigemDeduzida } from "@/lib/leads/origem-por-horario";
 import { logger } from "@/lib/logger";
+import { normalizarCookiesDoPixel, type CookiesDoPixelMeta } from "./fbc";
 
 export interface ClickRefDaPaginaCasado {
   /** Só chaves de `CHAVES_DE_UTM`, como a rota as normalizou antes de gravar. */
@@ -26,6 +27,11 @@ export interface ClickRefDaPaginaCasado {
    * a mensagem pode chegar minutos depois, e a venda, dias.
    */
   criadoEm: string | null;
+  /**
+   * Só a projeção fechada de `query_raw` (`fbc` e `fbp` válidos do Pixel,
+   * #5391); dados arbitrários gravados em `query_raw` nunca atravessam.
+   */
+  cookiesDoPixel?: CookiesDoPixelMeta;
 }
 
 /**
@@ -79,7 +85,7 @@ export async function casarClickRef(
     .eq("organization_id", organizationId)
     .eq("token", token)
     .is("matched_at", null)
-    .select("utm, created_at")
+    .select("utm, created_at, query_raw")
     .maybeSingle();
 
   if (error) {
@@ -92,11 +98,20 @@ export async function casarClickRef(
   }
   if (!data) return null;
 
-  const linha = data as { utm: Record<string, string> | null; created_at?: string | null };
+  const linha = data as {
+    utm: Record<string, string> | null;
+    created_at?: string | null;
+    query_raw?: unknown;
+  };
   const utm = linha.utm;
   // A coluna é `not null` com `check (utm <> '{}')`, então isto é defesa de
   // borda, não caso esperado: linha sem UTM não teria o que estampar.
   if (!utm || Object.keys(utm).length === 0) return null;
   if (deduzidoPara) await desfazerOrigemDeduzida(admin, organizationId, deduzidoPara);
-  return { utm, criadoEm: linha.created_at ?? null };
+  const cookiesDoPixel = normalizarCookiesDoPixel(linha.query_raw);
+  return {
+    utm,
+    criadoEm: linha.created_at ?? null,
+    ...(Object.keys(cookiesDoPixel).length > 0 ? { cookiesDoPixel } : {}),
+  };
 }

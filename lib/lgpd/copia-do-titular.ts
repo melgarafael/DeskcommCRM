@@ -60,6 +60,11 @@ export const SECOES_DA_EQUIPE = {
   case_chat_messages: "a conversa interna da equipe com a IA sobre o caso",
   appointment_notices:
     "aviso da Central PARA a equipe sobre o compromisso (registrar desfecho, revisar recuperação): tarefa interna, não dado dele",
+  trabalhadores_achados:
+    "o que o trabalhador de IA escreveu para a gestão no relatório: texto da IA para a equipe (doc 110, 1A), que pode falar de várias pessoas",
+  trabalhadores_correcoes: "o que a gestão respondeu ao achado: conversa interna da equipe sobre o relatório",
+  trabalhadores_registros:
+    "os ids das tarefas de IA ligadas a ele e do que elas escreveram: registro interno da equipe, que pode falar de várias pessoas",
 } as const satisfies Partial<Record<keyof ExportPayload, string>>;
 
 /**
@@ -90,16 +95,24 @@ export const O_QUE_FICA = {
   conversations: "as conversas dele: canal, estado e datas",
   messages_count_total: "quantas mensagens ele trocou",
   messages_recent: "as 100 mensagens mais recentes dele",
-  leads: "as oportunidades abertas para ele: título, estado e valor",
+  leads: "as oportunidades abertas para ele: título, campos personalizados, estado e valor",
   honorarios_contratos: "o contrato de honorários dele (sem a divisão interna do escritório)",
   honorarios_parcelas: "as parcelas que ele paga",
   cadencias_inscricoes: "as sequências de e-mail nas quais foi inscrito, autorização de abertura e descadastro",
   cadencias_eventos: "os envios, aberturas e paradas registrados sobre ele, sem metadados internos do provedor",
   amigo_vinculos: "o vínculo dele com o cadastro de paciente no sistema da clínica (Amigo), sem o cadastro em si",
+  feegow_cadastros: "a referência do cadastro no Feegow",
+  feegow_recibos: "os registros de agendamento e respectivos protocolos no Feegow",
+  hotelaria_reservas: "as reservas dele nos hotéis da empresa (datas, quarto, valores e observações)",
+  hotelaria_amostras: "a entrega do sistema do hotel guardada para configurar a integração, quando ele aparece nela",
+  trabalhadores_leituras:
+    "quando um trabalhador de IA da empresa leu uma conversa dele, e se a leu inteira (o que ele escreveu para a equipe não vai: `SECOES_DA_EQUIPE`)",
   lead_field_proposals:
     "os campos que a IA leu num documento do negocio dele e propos para o card (o documento e os valores ficam no anexo)",
   orders: "os pedidos dele na loja",
   activities: "o que foi registrado sobre ele e quando",
+  channel_comments:
+    "os comentários que ele escreveu nos posts do canal: o texto, o handle e quando comentou — o que a anonimização da 9679 apaga (seção só do data.json, como `activities`)",
   checkpoints: "o resumo que a máquina fez da conversa com ele (LGPD art. 20)",
   mcp_pedidos_de_acesso: "os links de autorização gerados para ele acessar sistemas externos, e quando foram usados",
   mcp_acessos: "os sistemas externos que ele autorizou o agente a acessar, com os escopos e as datas (nunca o token)",
@@ -110,6 +123,7 @@ export const O_QUE_FICA = {
   proposals: "as propostas comerciais enviadas a ele",
   tasks: "o que se combinou fazer para ele",
   scheduled_messages: "as mensagens agendadas para ele: o texto, o horário e se saíram",
+  pagamentos: "as cobranças feitas a ele na conversa: valor, vencimento, situação, o link e o código que recebeu",
   vendas_registradas: "as vendas registradas nos negócios dele: valor, dia, etiquetas e a observação",
   webhook_captures:
     "o que ele enviou num formulário, com o IP e o navegador de onde enviou: dado dele, origem do contato (art. 19, II)",
@@ -120,6 +134,8 @@ export const O_QUE_FICA = {
     "o dado público do negócio dele que originou a abordagem (origem dos dados, art. 19, II)",
   meta_ctwa_click_dispatches:
     "os cliques dele em anúncios que abriram uma conversa, quando foram recebidos e o resultado do envio à plataforma",
+  meta_ads_click_refs:
+    "os cliques dele em links de anúncios que a própria mensagem dele confirmou (o palpite por horário não vai: pode ser de outra pessoa): quando, a campanha de origem e o que o navegador dele deixou no clique — o IP, o navegador e os cookies `fbc` e `fbp` (a anonimização e o prazo de 90 dias os apagam)",
   cases:
     "que o atendimento dele parou e foi para a equipe: quando, por qual caminho e como terminou (o texto que a IA digitou ao abrir sai: `CAMPOS_DA_EQUIPE`)",
   case_events:
@@ -139,7 +155,7 @@ export const O_QUE_FICA = {
   ai_agent_runs:
     "o que a IA fez na conversa com ele e quando: o nome de cada ação, sem o que ela digitou (#1965, revisto no doc 110, 1A)",
   lead_state: "o próximo passo e a qualificação dele, por máquina (LGPD art. 20)",
-  b2b: "a pessoa para quem a ficha dele aponta, os vínculos com empresas e as linhas de planilha sobre ele",
+  b2b: "a pessoa para quem a ficha dele aponta, os vínculos com empresas, o cadastro da empresa que é ele mesmo (MEI, empresário individual) e as linhas de planilha sobre ele",
   reply_drafts: "as respostas sugeridas a ele e a revisão (o PDF já entrega)",
 } as const;
 
@@ -165,6 +181,10 @@ export const CAMPOS_DA_EQUIPE: Readonly<Record<string, Readonly<Record<string, s
   },
   meeting_deliveries: { run_after: "quando a fila interna vai tentar de novo" },
   activities: { source_module: "telemetria: qual módulo do sistema registrou a atividade" },
+  leads: {
+    description:
+      "texto livre do negócio, escrito pela equipe ou pela IA (`crm_create_lead`/`crm_update_lead` por token, `lib/mcp/tools/leads.ts`) sem registro de quem: autoria desconhecida, sai em todo país, como a passagem `mcp_externo` (doc 110, 1A; #6578)",
+  },
   appointments: {
     google_base_projection: "estado da sincronização com o Google Agenda",
     google_conflict: "estado da sincronização com o Google Agenda",

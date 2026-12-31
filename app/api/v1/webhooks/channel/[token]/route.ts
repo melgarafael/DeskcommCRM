@@ -37,11 +37,13 @@
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 
-import { fail, ok } from "@/lib/api/wrappers";
+import { lerCorpoComTeto, TETO_DO_AVISO_DE_CANAL } from "@/lib/api/corpo-com-teto";
+import { comIdDaRequisicao, fail, ok } from "@/lib/api/wrappers";
 import { ARCHIVED_AT, queryTolerantToMissingArchived } from "@/lib/channels/archived";
-import { acceptsInboundWebhook } from "@/lib/channels/inbound";
+import { acceptsInboundWebhook, respostaDeRecebimentoDoCanal } from "@/lib/channels/inbound";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { decryptWebhookSecret } from "@/lib/webhooks/secrets";
+import { basePublicaDaInstalacao } from "@/lib/webhooks/url-publica";
 
 import { processarEntradaDoCanal } from "../../_entrada-do-canal";
 
@@ -61,7 +63,9 @@ export async function POST(
     return fail("not_found", "unknown webhook token", 404, { requestId });
   }
 
-  const rawBody = await req.text();
+  const lido = await lerCorpoComTeto(req, TETO_DO_AVISO_DE_CANAL, { requestId });
+  if (!lido.ok) return lido.response;
+  const rawBody = await lido.corpo.text();
   const admin = createAdminClient();
 
   const { data } = await queryTolerantToMissingArchived(
@@ -94,6 +98,17 @@ export async function POST(
   // Canal arquivado não ingere: o usuário mandou excluí-lo, e aceitar evento em
   // voo ressuscitaria a conversa no inbox com o operador sem poder responder.
   if (sessao.archived_at) {
+    // O canal que lê a resposta como instrução (o SMS, #4415) recebe o corpo
+    // que espera também aqui: a soltura do número ao desconectar é melhor
+    // esforço, e se ela falhou o fornecedor segue chamando esta URL. Com JSON
+    // ele registraria um aviso a cada mensagem, justamente no número desligado.
+    const propria = respostaDeRecebimentoDoCanal(sessao.provider);
+    if (propria) {
+      return comIdDaRequisicao(
+        new Response(propria.corpo, { status: 200, headers: { "Content-Type": propria.contentType } }),
+        requestId,
+      );
+    }
     return ok({ status: "ignored", reason: "canal_arquivado" }, { requestId });
   }
 
@@ -110,5 +125,9 @@ export async function POST(
     headers: req.headers,
     secret,
     requestId,
+    // A URL que o canal chamou, montada pela base PÚBLICA (atrás de proxy a do
+    // request é a interna). É a mesma que a conexão registra no fornecedor de
+    // SMS, que assina por ela (#4415); os outros canais ignoram.
+    urlPublica: `${basePublicaDaInstalacao(req)}/api/v1/webhooks/channel/${token}`,
   });
 }

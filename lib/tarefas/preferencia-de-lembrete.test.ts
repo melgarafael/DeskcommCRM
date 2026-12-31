@@ -200,7 +200,13 @@ describe("lerPreferenciaDeLembrete — o metadata é dado alheio", () => {
 });
 
 describe("decidirWhatsappDoLembrete — o canal opcional", () => {
-  const comCanal = { temCanal: true, temTelefone: true, temContato: true };
+  const comCanal = {
+    temCanal: true,
+    canalAlcancaTelefone: true,
+    canalAceitaTextoLivre: true,
+    temTelefone: true,
+    temContato: true,
+  };
 
   it("quem não escolheu WhatsApp não recebe, mesmo com canal e número prontos", () => {
     const r = decidirWhatsappDoLembrete({ ...comCanal, pref: pref({ whatsapp: false }) });
@@ -232,5 +238,58 @@ describe("decidirWhatsappDoLembrete — o canal opcional", () => {
     const r = decidirWhatsappDoLembrete({ ...comCanal, pref: pref({ whatsapp: true, whatsapp_numero: "5511999990000" }) });
     expect(r.enviar).toBe(true);
     expect(r.motivo).toBeNull();
+  });
+
+  it("o canal escolhido NÃO alcança telefone (só há social): pula com `canal_social`", () => {
+    // #3358: o destino é um TELEFONE e o Instagram/Facebook não disca número. A
+    // porta devolveu o canal social porque não havia outro — e o cron precisa
+    // dizer isso, em vez de gravar a mensagem numa conversa que não é a do
+    // destinatário e falhar com "O canal recusou o envio".
+    const r = decidirWhatsappDoLembrete({
+      ...comCanal,
+      canalAlcancaTelefone: false,
+      pref: pref({ whatsapp: true, whatsapp_numero: "5511999990000" }),
+    });
+    expect(r.enviar).toBe(false);
+    expect(r.motivo).toBe("canal_social");
+  });
+
+  it("canal com janela regulatória e contato sem mensagem nas 24h: pula com `fora_da_janela`", () => {
+    // Texto livre em canal de API oficial fora da janela é recusado na entrega
+    // com 131047. Pular ANTES de abrir a conversa registra o motivo e não deixa
+    // conversa vazia no inbox.
+    const r = decidirWhatsappDoLembrete({
+      ...comCanal,
+      canalAceitaTextoLivre: false,
+      pref: pref({ whatsapp: true, whatsapp_numero: "5511999990000" }),
+    });
+    expect(r.enviar).toBe(false);
+    expect(r.motivo).toBe("fora_da_janela");
+  });
+
+  it("o número que a PESSOA não deixou vem antes do canal da organização (a ação é dela)", () => {
+    // Com dois motivos ao mesmo tempo, o primeiro da fila é o que o dono do dado
+    // resolve: sem número não há lembrete a mandar, qualquer que seja o canal.
+    const r = decidirWhatsappDoLembrete({
+      ...comCanal,
+      canalAlcancaTelefone: false,
+      canalAceitaTextoLivre: false,
+      temTelefone: false,
+      pref: pref({ whatsapp: true }),
+    });
+    expect(r.motivo).toBe("sem_telefone");
+  });
+
+  it("número sem ficha na empresa: o motivo é `sem_contato`, e não a janela do canal", () => {
+    // A ficha ausente é dado que o operador resolve (criar/importar o contato);
+    // a janela fechada é consequência da conexão. Trocar um pelo outro mandaria
+    // o operador mexer no canal quando o que falta é o contato.
+    const r = decidirWhatsappDoLembrete({
+      ...comCanal,
+      temContato: false,
+      canalAceitaTextoLivre: false,
+      pref: pref({ whatsapp: true, whatsapp_numero: "5511999990000" }),
+    });
+    expect(r.motivo).toBe("sem_contato");
   });
 });

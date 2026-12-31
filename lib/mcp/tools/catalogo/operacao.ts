@@ -28,7 +28,7 @@
  * Errar para baixo aqui dá ao agente poder que o humano não sabe que concedeu,
  * porque `critico` é exatamente o que `entraPorPacote()` recusa ligar sozinho.
  *
- * ⚠️ AS SEIS ESCRITAS DESTE ARQUIVO SÃO `apenasHumano`, E ISSO É PARIDADE, NÃO
+ * ⚠️ AS ESCRITAS DESTE ARQUIVO SÃO `apenasHumano`, E ISSO É PARIDADE, NÃO
  * TIMIDEZ. A régua do épico para o papel de uma capacidade é o que a ROTA HTTP
  * equivalente exige (ver `tests/unit/capacidade-alcancavel-pelo-agente.test.ts`).
  * As três rotas que estas tools espelham — `pipelines/[id]/stages`,
@@ -60,7 +60,7 @@ export const TOOLS_OPERACAO = declararTools([
     category: "read",
     rotulo: "Ver as etapas de um funil",
     explicacao:
-      "Mostra as colunas de um funil na ordem em que aparecem no quadro, com a chance de fechamento e a janela de esfriando de cada uma, para o agente saber onde pode colocar cada negócio e quanto tempo sem movimento ainda é normal.",
+      "Mostra as colunas de um funil na ordem em que aparecem no quadro, com a chance de fechamento e a janela de esfriando de cada uma, para o agente saber onde pode colocar cada negócio e quanto tempo sem movimento ainda é normal. Também diz quais fluxos de follow-up cada etapa arma ao receber um negócio, e avisa quando essa leitura falhou.",
     oQueToca: "Funil de vendas",
     risco: "seguro",
     pacotes: ["organizar", "vender"],
@@ -95,6 +95,18 @@ export const TOOLS_OPERACAO = declararTools([
       "Tira uma coluna do quadro e leva os negócios que estavam nela para outra coluna que você escolher. O histórico continua guardado.",
     oQueToca: "Funil de vendas",
     risco: "critico",
+    pacotes: ["organizar"],
+    apenasHumano: true,
+  },
+  {
+    // `apenasHumano` pela mesma paridade: a tela de Funis pede administrador.
+    name: "crm_update_pipeline_lost_reasons",
+    category: "write",
+    rotulo: "Mudar os motivos de perda de um funil",
+    explicacao:
+      "Acrescenta ou tira opções da lista que aparece quando alguém marca um negócio como perdido. Os negócios já perdidos continuam com o motivo que tinham.",
+    oQueToca: "Funil de vendas",
+    risco: "atencao",
     pacotes: ["organizar"],
     apenasHumano: true,
   },
@@ -163,6 +175,28 @@ export const TOOLS_OPERACAO = declararTools([
     oQueToca: "Conexão do WhatsApp",
     risco: "seguro",
     pacotes: ["organizar"],
+  },
+  {
+    name: "crm_get_ignored_device_messages",
+    category: "read",
+    rotulo: "Ver as mensagens do celular que a IA ignora",
+    explicacao:
+      "Mostra, por número de WhatsApp, os textos que o celular conectado manda sozinho (como o aviso de outro sistema) e que a IA não trata como uma pessoa assumindo a conversa.",
+    oQueToca: "Conexão do WhatsApp",
+    risco: "seguro",
+    pacotes: ["organizar"],
+    apenasHumano: true,
+  },
+  {
+    name: "crm_set_ignored_device_messages",
+    category: "write",
+    rotulo: "Definir as mensagens do celular que a IA ignora",
+    explicacao:
+      "Escolhe quais textos enviados pelo celular conectado não calam a IA, como o aviso automático de outro sistema ligado ao mesmo número. Quem digitar esse trecho à mão também é ignorado.",
+    oQueToca: "Conexão do WhatsApp",
+    risco: "atencao",
+    pacotes: ["organizar"],
+    apenasHumano: true,
   },
   {
     name: "crm_create_webhook_source",

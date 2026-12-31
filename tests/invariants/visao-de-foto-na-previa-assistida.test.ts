@@ -104,7 +104,7 @@ async function previa(imageVisionEnabled: boolean) {
     `insert into messages(organization_id,contact_id,conversation_id,channel_session_id,direction,type,status,body,sent_at,
                           media_url,media_mime,media_storage_path,media_derived_text,media_derived_status)
      values($1,$2,$3,$4,'inbound','image','received',null,'2026-09-07T14:00:00Z',
-            'http://waha/files/x.jpg','image/jpeg',$5,$6,'ready')`,
+            'http://waha/api/files/default/x.jpg','image/jpeg',$5,$6,'ready')`,
     [f.org, f.contact, f.conversation, f.channel, `${f.org}/${f.conversation}/x.jpg`, DESCRICAO],
   );
   const config = await loadAgentVersionConfig(pool, f.org, f.agent, f.version);

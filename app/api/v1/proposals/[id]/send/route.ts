@@ -19,10 +19,11 @@ import { agendaRetornoNoCrm } from "@/lib/followup/retorno-crm";
 import { buscarPadroesDaOrganizacao } from "@/lib/propostas/padroes-da-organizacao";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { sePropostasDesligadas } from "@/lib/propostas/porta";
 import { resolverAvisoDeRevisaoSeProntaOuEncerrada } from "@/lib/propostas/aviso-de-revisao";
-import { gravarValorDaPropostaNoNegocio } from "@/lib/propostas/valor-do-negocio";
+import { gravarValorDaPropostaNoNegocio, negocioEmOutraMoeda } from "@/lib/propostas/valor-do-negocio";
 
 export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ id: string }> };
@@ -39,6 +40,7 @@ function motivoDaRecusa(codigo: string): string {
   if (codigo === "negocio_nao_encontrado") return "o negócio não foi encontrado";
   if (codigo === "negocio_sem_contato") return "o negócio está sem contato vinculado";
   if (codigo === "cliente_nao_encontrado") return "o contato não foi encontrado";
+  if (codigo === "contato_bloqueado") return "o contato bloqueou o atendimento";
   return codigo;
 }
 
@@ -54,8 +56,10 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const { id } = await ctx.params;
   const admin = createAdminClient();
+  const sessao = await createClient();
 
-  const { data: proposta } = await admin
+  // Lida com o cliente de quem pede: a proposta segue a visibilidade do negócio e da conversa.
+  const { data: proposta } = await sessao
     .from("crm_proposals")
     .select("*")
     .eq("organization_id", authz.org.orgId)
@@ -78,22 +82,7 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
     .eq("organization_id", authz.org.orgId)
     .eq("proposal_id", id)
     .order("position");
-  if (!itens || itens.length === 0) {
-    return fail("validation_failed", t("A proposta não tem itens."), 422, { requestId });
-  }
-
-  // §5.2 — enviar com qualquer item sem preço é recusado, com a lista.
-  if (proposta.pricing_status === "missing") {
-    const semPreco = itens
-      .filter((it) => (it as { preco_unitario_cents: number | null }).preco_unitario_cents === null)
-      .map((it) => (it as { descricao: string }).descricao);
-    return fail(
-      "validation_failed",
-      t(`Item sem preço definido: ${semPreco.join(", ")}. Defina o preço antes de enviar.`),
-      422,
-      { requestId },
-    );
-  }
+  if (!itens) return fail("internal_error", t("Não foi possível carregar os itens da proposta."), 500, { requestId });
 
   // C1 da spec de 27/09 — sem modelo CONFIRMADO não há documento. Antes a
   // proposta seguia e caía no PDF legado (`renderPropostaPdf`), que não tem as
@@ -124,6 +113,14 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
         .maybeSingle()
     : { data: null };
   const documento = await montarDocumentoDaProposta(admin, authz.org.orgId, proposta as never, contatoParaDoc ?? null);
+  if (!documento) return fail("validation_failed", t("Escolha e confirme o modelo da proposta antes de enviar."), 422, { requestId });
+  if (itens.length === 0 && documento.modelo.mostrarItens !== false) {
+    return fail("validation_failed", t("A proposta não tem itens."), 422, { requestId });
+  }
+  if (itens.length > 0 && proposta.pricing_status === "missing") {
+    const semPreco = itens.filter((it) => it.preco_unitario_cents === null).map((it) => it.descricao);
+    return fail("validation_failed", t(`Item sem preço definido: ${semPreco.join(", ")}. Defina o preço antes de enviar.`), 422, { requestId });
+  }
   if (documento && documento.camposFaltando.length > 0) {
     return fail(
       "validation_failed",
@@ -174,7 +171,7 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
   const { data: lead } = proposta.lead_id
     ? await admin
         .from("crm_leads")
-        .select("id, contact_id, value_cents")
+        .select("id, contact_id, value_cents, currency, valor_pelas_vendas")
         .eq("organization_id", authz.org.orgId)
         .eq("id", proposta.lead_id)
         .maybeSingle()
@@ -218,10 +215,8 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
   // muda depois, mesmo que o modelo evolua). Best-effort: falha ao montar isto
   // nunca pode impedir o envio (mesmo padrão do follow-up, abaixo neste
   // arquivo).
-  const templateSnapshot: unknown = documento ? documento.modelo : null;
-  const renderedSnapshot: unknown = documento
-    ? { secoes: documento.secoes, variaveisFaltando: documento.pendencias }
-    : null;
+  let templateSnapshot: unknown = null;
+  let renderedSnapshot: unknown = null;
 
   // ─── PDF, upload e envio: qualquer EXCEÇÃO aqui (não só um desfecho de
   // mensagem) também é "falha em qualquer passo" (D3, ponto 3) — sem este
@@ -244,6 +239,11 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
       t,
     });
     if (!montagem.ok) throw new Error(montagem.motivo);
+    templateSnapshot = montagem.documento.modelo;
+    renderedSnapshot = {
+      secoes: montagem.documento.secoes,
+      variaveisFaltando: montagem.documento.pendencias,
+    };
     const pdfBuffer = montagem.buffer;
     const salvo = await salvarPdfDaProposta(admin, {
       orgId: authz.org.orgId, propostaId: propostaAlvo.id, buffer: pdfBuffer,
@@ -366,14 +366,21 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
   const valorAntes = lead?.value_cents ?? null;
   if (proposta.lead_id) {
     // Com venda registrada o valor é a soma das vendas, e o envio não o troca (#5254).
-    const valorMudou = await gravarValorDaPropostaNoNegocio(admin, {
+    // Em outra moeda também não: o número sairia com o rótulo da moeda do negócio.
+    const moedaDoNegocio = lead?.currency;
+    const emOutraMoeda = negocioEmOutraMoeda(moedaDoNegocio, propostaAlvo.moeda);
+    const valorMudou = itens.length > 0 && !emOutraMoeda && await gravarValorDaPropostaNoNegocio(admin, {
       organizationId: authz.org.orgId, leadId: proposta.lead_id, totalCents: totalDoLead,
     });
+    // Só quando a moeda é a única razão: com venda, o valor já não mudaria.
+    const avisoDaMoeda = itens.length > 0 && emOutraMoeda && !lead?.valor_pelas_vendas
+      ? `. O valor do negócio não mudou: ele está em ${moedaDoNegocio} e a proposta em ${propostaAlvo.moeda}`
+      : "";
     await emitLeadActivity(admin, {
       organizationId: authz.org.orgId, leadId: proposta.lead_id, contactId: proposta.contact_id,
       type: "proposal_sent", sourceModule: "proposals", sourceId: propostaAlvo.id,
       actor: { type: "user", id: authz.user.id },
-      reason: `Proposta ${numeroEAno.numero}/${numeroEAno.ano} enviada ao cliente`,
+      reason: `Proposta ${numeroEAno.numero}/${numeroEAno.ano} enviada ao cliente${avisoDaMoeda}`,
     });
     if (valorMudou) {
       await emitLeadActivity(admin, {

@@ -16,7 +16,12 @@ import {
   MAXIMO_DE_ETIQUETAS_NO_FILTRO,
   MODOS_DE_ETIQUETA,
 } from "@/lib/inbox/marcador-da-conversa";
-import { isValidCpf, PAIS_PADRAO, type PerfilDoPais } from "@/lib/legal/perfil-do-pais";
+import {
+  camposDoFormularioDeContato,
+  isValidCpf,
+  PAIS_PADRAO,
+  type PerfilDoPais,
+} from "@/lib/legal/perfil-do-pais";
 
 export const PHONE_REGEX = /^\+\d{8,15}$/;
 
@@ -61,6 +66,8 @@ const customFieldsSchema = z
 export { isValidCpf };
 
 export const contactCreateSchema = z.object({
+  // Só o cadastro: false deixa a abertura para o seletor de canal (#6969).
+  abrir_conversa: z.boolean().optional(),
   name: z.string().min(1).max(200).optional(),
   display_name: z.string().min(1).max(200).optional(),
   email: z.string().email().optional(),
@@ -108,7 +115,7 @@ export const telefoneWhatsappSchema = z.enum(WHATSAPP_DO_TELEFONE);
 export type TelefoneTipo = z.infer<typeof telefoneTipoSchema>;
 export type TelefoneWhatsapp = z.infer<typeof telefoneWhatsappSchema>;
 
-export const contactPatchSchema = contactCreateSchema.partial().extend({
+export const contactPatchSchema = contactCreateSchema.omit({ abrir_conversa: true }).partial().extend({
   source: z.string().min(1).optional(),
   // Tipo e WhatsApp do telefone PRINCIPAL. Ausente = a coluna fica como está.
   phone_type: telefoneTipoSchema.optional(),
@@ -162,12 +169,21 @@ export type TelefoneExtraPatch = z.infer<typeof telefoneExtraPatchSchema>;
  * moeda em `lib/catalogo/moeda-da-org.ts`).
  */
 export function contactCreateSchemaDoPais(perfil: PerfilDoPais) {
+  const { usaUf } = camposDoFormularioDeContato(perfil);
   return contactCreateSchema.extend({
     cpf: z
       .string()
       .refine(perfil.documento.valida, perfil.documento.mensagemInvalido)
       .optional(),
     phone_number: telefoneDoPais(perfil),
+    // O `state` só é UF de duas letras onde o formulário usa UF. Nos demais
+    // perfis o campo é texto livre (província, distrito, região) ou nem
+    // aparece — duas letras deixariam de fora "Luanda" e "Benguela".
+    state: z
+      .string()
+      .max(usaUf ? 2 : 120, usaUf ? "UF com 2 letras (ex.: SP)" : undefined)
+      .optional()
+      .nullable(),
   });
 }
 
@@ -286,12 +302,18 @@ export function mensagemDoTelefone(perfil: PerfilDoPais, idioma: Idioma = "pt-BR
  * tem extra. A string vazia continua recusada, como sempre.
  */
 export function contactPatchSchemaDoPais(perfil: PerfilDoPais) {
+  const { usaUf } = camposDoFormularioDeContato(perfil);
   return contactPatchSchema.extend({
     cpf: z
       .string()
       .refine(perfil.documento.valida, perfil.documento.mensagemInvalido)
       .optional(),
     phone_number: telefoneDoPais(perfil).or(z.null()),
+    state: z
+      .string()
+      .max(usaUf ? 2 : 120, usaUf ? "UF com 2 letras (ex.: SP)" : undefined)
+      .optional()
+      .nullable(),
   });
 }
 
@@ -304,6 +326,7 @@ export const CONTACT_ORDER_BY = [
 ] as const;
 
 export const contactListQuerySchema = z.object({
+  ids: z.array(z.string().uuid()).max(100).optional(),
   search: z.string().optional(),
   // O filtro normaliza pelo MESMO caminho da escrita: `?tag=VIP` acha o que a
   // ficha gravou como "vip" (issue #1224).
@@ -338,6 +361,12 @@ export const contactListQuerySchema = z.object({
    */
   modo: z.enum(MODOS_DE_ETIQUETA).optional(),
   source: z.string().optional(),
+  /**
+   * O responsável pelo contato (`contacts.carteira_user_id`): o id de um membro
+   * ou `ninguem`, para quem está sem. Ausente = todos. "Meus" não é um terceiro
+   * valor: a tela manda o id de quem está logado.
+   */
+  responsavel: z.union([z.literal("ninguem"), z.string().uuid()]).optional(),
   /**
    * Só pessoais / esconder pessoais (spec 21, etapa 13).
    *

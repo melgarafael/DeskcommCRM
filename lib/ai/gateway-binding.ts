@@ -29,15 +29,16 @@ import type { LanguageModel } from "ai";
 import {
   AIMLAPI_ENDPOINT,
   DEEPSEEK_ENDPOINT,
+  fetchDoEnderecoDoProvedor,
   fetchDoProvedor,
   REQUESTY_ENDPOINT,
 } from "@/lib/agent-engine/edge/llm/providers";
-import { fetchParaDestinoDaOrganizacao } from "@/lib/automation/destinos-internos-autorizados";
 import { decryptKey, byteaToBuffer } from "@/lib/crypto/aes_gcm";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 import { escolherModeloNoCatalogo } from "./agents/escolher-modelo";
+import { modeloForaDoPlanoForaDoGate } from "./modelos-do-plano/regra";
 import { DEFAULT_CLASSIFIER_MODEL, OPENROUTER_BASE_URL, resolveLanguageModel, type ModelId } from "./gateway";
 import { logarResolucaoDeModelo, provedorNaturalDoModelo, validarParProvedorModelo } from "./par-provedor-modelo";
 
@@ -629,6 +630,24 @@ async function padraoDaOrganizacao(
     const model = id === null ? null : instanciar(llm.provider, daOrg.apiKey, id, null);
     if (model !== null) return { model, modelId, origem: "credencial_da_organizacao" };
   }
+  // A chave da instalação paga só o que o plano da empresa inclui (o mesmo prazo e aviso do turno).
+  // Depois do prazo, `null`: quem chama já trata como "sem modelo".
+  const idNoProvedor = idParaOProvider(llm.provider, modelId);
+  if (
+    idNoProvedor !== null &&
+    (await modeloForaDoPlanoForaDoGate(
+      createAdminClient(),
+      { orgId: organizationId, purpose, provider: llm.provider, model: idNoProvedor, origem: "padrao_da_organizacao" },
+      logger,
+    ))
+  ) {
+    logger.warn("[gateway-binding] padrão da organização fora do plano com a chave da instalação — sem modelo", {
+      organization_id: organizationId,
+      purpose,
+      provider: llm.provider,
+    });
+    return null;
+  }
   const model = await padraoDaInstalacao(llm.provider, modelId as ModelId, {
     purpose,
     organizationId,
@@ -869,14 +888,27 @@ function instanciar(
     case "google":
       return createGoogleGenerativeAI({ apiKey })(modelId);
     case "openrouter":
-      return createOpenAI({ apiKey, baseURL: baseUrl ?? OPENROUTER_BASE_URL }).chat(modelId); // ver providers.ts
+      // Endereço da organização passa pela régua de destino, como em providers.ts.
+      return createOpenAI({
+        apiKey,
+        baseURL: baseUrl ?? OPENROUTER_BASE_URL,
+        fetch: fetchDoEnderecoDoProvedor(baseUrl, OPENROUTER_BASE_URL),
+      }).chat(modelId); // ver providers.ts
     // A DeepSeek fala a API da OpenAI. Sem este caso, uma organização em
     // DeepSeek cairia no `default` (null) e a pilha antiga seguiria para o
     // padrão com aviso — a tela ofereceria um provedor que estes workers ignoram.
     case "deepseek":
-      return createOpenAI({ apiKey, baseURL: baseUrl ?? DEEPSEEK_ENDPOINT })(modelId);
+      return createOpenAI({
+        apiKey,
+        baseURL: baseUrl ?? DEEPSEEK_ENDPOINT,
+        fetch: fetchDoEnderecoDoProvedor(baseUrl, DEEPSEEK_ENDPOINT),
+      })(modelId);
     case "requesty":
-      return createOpenAI({ apiKey, baseURL: baseUrl ?? REQUESTY_ENDPOINT }).chat(modelId); // ver providers.ts
+      return createOpenAI({
+        apiKey,
+        baseURL: baseUrl ?? REQUESTY_ENDPOINT,
+        fetch: fetchDoEnderecoDoProvedor(baseUrl, REQUESTY_ENDPOINT),
+      }).chat(modelId); // ver providers.ts
     // AI/ML API: endpoint fixo (sem `baseUrl`), e a chave só sai para
     // `api.aimlapi.com`, inclusive em redirect. Ver providers.ts.
     case "aimlapi":
@@ -894,7 +926,7 @@ function instanciar(
         ? createOpenAI({
             apiKey,
             baseURL: baseUrl,
-            fetch: fetchParaDestinoDaOrganizacao(),
+            fetch: fetchDoEnderecoDoProvedor(baseUrl, baseUrl),
             headers: { Accept: "application/json" }, // ver o provedor `custom` de providers.ts
           }).chat(modelId)
         : null;

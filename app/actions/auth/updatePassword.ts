@@ -9,14 +9,17 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { invalidarUsuario } from "@/lib/auth/cache-curto";
 import { logger } from "@/lib/logger";
 import { resetPasswordSchema, type ResetPasswordInput } from "@/lib/auth/schemas";
+import { validarSenhaComContexto } from "@/lib/auth/senha-contextual";
+import { parseAcceptLanguage } from "@/lib/i18n/idiomas";
 import { audit } from "@/lib/audit";
 import {
   bloqueioProgressivoDeConta,
+  devolverTentativaDeMfa,
   liberarBloqueioProgressivo,
-  mfaBloqueadoPorFalhas,
-  registrarFalhaDeMfa,
+  reservarTentativaDeMfa,
 } from "@/lib/auth/rate-limit";
 import { loadAuthUser } from "@/lib/auth/server";
+import { zerarTentativasNoServico } from "@/lib/auth/tentativas-no-servico";
 import { permanentAccessError } from "@/lib/impersonate/support";
 
 export type UpdatePasswordResult = {
@@ -67,24 +70,43 @@ export async function updatePassword(
   const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
   if (aal?.currentLevel === "aal1" && aal?.nextLevel === "aal2") {
     if (!parsed.data.mfa_code) return { ok: false, error: "mfa_required" };
-    // Mesmo balde por usuário do verifyMfa: o código conferido aqui é o mesmo.
-    if (await mfaBloqueadoPorFalhas(user.id)) return { ok: false, error: "mfa_locked" };
     const { data: factors } = await supabase.auth.mfa.listFactors();
     const totp = factors?.totp?.[0];
     if (!totp) return { ok: false, error: "update_failed" };
+    // Mesmo balde por usuário do verifyMfa: o código conferido aqui é o mesmo.
+    if ((await reservarTentativaDeMfa(user.id)) === null) return { ok: false, error: "mfa_locked" };
     const { data: challenge, error: chErr } = await supabase.auth.mfa.challenge({
       factorId: totp.id,
     });
-    if (chErr || !challenge) return { ok: false, error: "mfa_invalid" };
+    if (chErr || !challenge) {
+      await devolverTentativaDeMfa(user.id);
+      return { ok: false, error: "mfa_invalid" };
+    }
     const { error: verifyErr } = await supabase.auth.mfa.verify({
       factorId: totp.id,
       challengeId: challenge.id,
       code: parsed.data.mfa_code,
     });
     if (verifyErr) {
-      await registrarFalhaDeMfa(user.id);
-      return { ok: false, error: "mfa_invalid" };
+      return { ok: false, error: verifyErr.status === 429 ? "mfa_locked" : "mfa_invalid" };
     }
+    await devolverTentativaDeMfa(user.id);
+  }
+
+  let authUser: Awaited<ReturnType<typeof loadAuthUser>> = null;
+  try {
+    authUser = await loadAuthUser();
+  } catch {
+    // Fallback seguro: sem leitura de perfil, vale a marca da instalação e o e-mail da sessão.
+  }
+  const erroDeContexto = await validarSenhaComContexto({
+    senha: parsed.data.password,
+    email: user.email ?? authUser?.email ?? null,
+    organizationId: authUser?.organizations?.[0]?.organization_id ?? null,
+    idioma: authUser?.idioma ?? parseAcceptLanguage(hdrs.get("accept-language")),
+  });
+  if (erroDeContexto) {
+    return { ok: false, error: "validation_error", details: { password: [erroDeContexto] } };
   }
 
   const { error } = await supabase.auth.updateUser({ password: parsed.data.password });
@@ -117,6 +139,7 @@ export async function updatePassword(
   // (sessão de recuperação) → é aqui que a senha nova é gravada. Sem esta
   // limpeza, o castigo de 30 minutos seguraria a conta DEPOIS de o dono já ter
   // provado que controla o e-mail e trocado a senha.
+  await zerarTentativasNoServico(user.id, "senha");
   const emailDaConta = user.email ?? null;
   if (emailDaConta) {
     const antes = await bloqueioProgressivoDeConta(emailDaConta);

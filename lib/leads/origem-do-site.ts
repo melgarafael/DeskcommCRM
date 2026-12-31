@@ -39,7 +39,13 @@
  *   5. marcador ilegível é ignorado em silêncio, e a ingestão segue. A mensagem
  *      do cliente JÁ está gravada quando este código roda.
  */
-import { fbcDoCliqueDaPagina, fbclidInteiro } from "@/lib/plataformas-de-anuncio/meta/fbc";
+import {
+  fbcCompativelComFbclid,
+  fbcDoCliqueDaPagina,
+  fbclidInteiro,
+  normalizarCookiesDoPixel,
+  type CookiesDoPixelMeta,
+} from "@/lib/plataformas-de-anuncio/meta/fbc";
 import type { createAdminClient } from "@/lib/supabase/admin";
 
 type Admin = ReturnType<typeof createAdminClient>;
@@ -121,6 +127,12 @@ export interface OrigemDaPagina {
    * na leitura da mensagem (`capturadaEm`). É o instante que entra no `fbc`.
    */
   cliqueEm?: string | null;
+  /**
+   * Cookies `_fbc`/`_fbp` gravados pelo Pixel da Meta na página e capturados no
+   * clique (`meta_ads_click_refs.query_raw`, #5391). Ficam fora de `utm` para
+   * não entrarem como rótulo de campanha nem no `[dk1:]`.
+   */
+  cookiesDoPixel?: CookiesDoPixelMeta;
 }
 
 const RE_DO_CODIGO = new RegExp(
@@ -221,15 +233,22 @@ export function extrairOrigemDaPagina(texto: string | null | undefined): OrigemD
  * horário de um clique sem dono (`lib/leads/origem-por-horario.ts`). Ela vira
  * `origem_inferida_por` no metadata, para a ficha dizer que é dedução.
  *
- * ─── O `fbc` ────────────────────────────────────────────────────────────────
+ * ─── O `fbc` e o `fbp` ──────────────────────────────────────────────────────
  *
- * Quando as UTMs trazem o `fbclid`, o `fbc` é montado AQUI, com o instante em
- * que o servidor viu o clique (`cliqueEm`, ou a leitura do código quando não
- * há clique gravado), e gravado ao lado dele. É o que a leitura de conversões
- * (`lerAtribuicao`) entrega à Meta como identidade de quem veio pela página;
- * montar só na hora do envio usaria a data da venda, dias depois do clique.
- * Origem deduzida pelo horário NÃO ganha `fbc`: o `fbclid` ali é de um clique
- * que pode ser de outra pessoa, e identidade não se manda por palpite.
+ * Quando o clique trouxe o cookie `_fbc` do Pixel (`cookiesDoPixel.fbc`), ele
+ * vence o `fbc` remontado pelo `fbclid` apenas quando o clique NÃO tem `fbclid`
+ * ou quando a cauda do cookie (tudo depois do terceiro ponto) é igual ao
+ * `fbclid` inteiro do clique — ou igual a `<fbclid>.<sufixo>` da biblioteca de
+ * parâmetros da Meta (2 a 8 caracteres de `[A-Za-z0-9_-]`) (#5391). Se o
+ * navegador ainda carregava um `_fbc` de um clique antigo e a pessoa chegou
+ * com um `fbclid` novo antes de o Pixel atualizar o cookie, vale o `fbc`
+ * remontado do `fbclid` atual. Sem cookie compatível, o `fbc` continua sendo
+ * montado AQUI a partir do `fbclid` e do instante em que o servidor viu o
+ * clique (`cliqueEm`, ou a leitura do código quando não há clique gravado). O
+ * `_fbp` válido do cookie é do navegador (não do clique) e é gravado como
+ * `fbp`, preservando o sufixo opcional sem alteração. Origem deduzida pelo
+ * horário NUNCA ganha `fbc` nem `fbp`: o clique ali pode ser de outra pessoa,
+ * e identidade não se manda por palpite.
  */
 export async function estamparOrigemDaPagina(
   admin: Admin,
@@ -238,9 +257,20 @@ export async function estamparOrigemDaPagina(
   origem: OrigemDaPagina,
   inferencia?: { inferidaPor: "horario"; sourceAnterior: string | null },
 ): Promise<boolean> {
+  const cookies = inferencia ? {} : normalizarCookiesDoPixel(origem.cookiesDoPixel);
+  const fbclidAtual = fbclidInteiro(origem.utm.fbclid);
+  const cookieFbcCompativel =
+    cookies.fbc && (!fbclidAtual || fbcCompativelComFbclid(cookies.fbc, fbclidAtual))
+      ? cookies.fbc
+      : null;
   const fbc = inferencia
     ? null
-    : fbcDoCliqueDaPagina(origem.utm.fbclid, origem.cliqueEm ?? origem.capturadaEm);
+    : (cookieFbcCompativel ??
+      fbcDoCliqueDaPagina(origem.utm.fbclid, origem.cliqueEm ?? origem.capturadaEm));
+  const fbp = inferencia ? null : (cookies.fbp ?? null);
+  const utm = Object.fromEntries(
+    Object.entries(origem.utm).filter(([chave]) => chave !== "fbc" && chave !== "fbp"),
+  );
   const { error } = await admin.rpc("fn_estampar_atribuicao_de_anuncio", {
     p_org: organizationId,
     p_contact: contactId,
@@ -258,8 +288,9 @@ export async function estamparOrigemDaPagina(
             origem_inferida_source_anterior: inferencia.sourceAnterior,
           }
         : {}),
+      ...utm,
       ...(fbc ? { fbc } : {}),
-      ...origem.utm,
+      ...(fbp ? { fbp } : {}),
     },
   });
   return !error;

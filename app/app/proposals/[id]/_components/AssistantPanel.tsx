@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/types";
 import type { ApiSuccess } from "@/lib/api/wrappers";
 import type { Mudanca } from "@/lib/propostas/assistente";
 
@@ -109,8 +110,11 @@ export function AssistantPanel({
       setPreview(null);
       setInstrucao("");
     } catch (e) {
-      const errorMsg = t("A proposta mudou desde que você gerou as sugestões — gere de novo.");
-      setErro(errorMsg);
+      setErro(
+        e instanceof ApiError && e.code === "proposal_context_stale"
+          ? t("A proposta mudou desde que você gerou as sugestões — gere de novo.")
+          : t("Não foi possível salvar."),
+      );
       showApiError(e);
     } finally {
       setAplicando(false);

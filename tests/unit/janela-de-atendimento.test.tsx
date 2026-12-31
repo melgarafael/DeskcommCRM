@@ -161,10 +161,12 @@ describe("os elos que somem sem barulho", () => {
 
   it("e o bloqueio VENCE sozinho com a aba aberta", () => {
     // Sem relógio, quem deixa o inbox aberto a tarde inteira seguiria com o
-    // composer liberado numa conversa que já venceu.
+    // composer liberado numa conversa que já venceu. Desde o #6512 o relógio é
+    // `useAgoraDaTela` (hidrata no instante do servidor e anda a cada 30 s); o
+    // andar está provado por comportamento em hooks/system/useAgoraDaTela.test.tsx,
+    // e aqui se prende só que o layout ainda o usa para a janela.
     const fonte = readFileSync("components/inbox/InboxLayout.tsx", "utf8");
-    expect(fonte).toMatch(/setAgoraJanela/);
-    expect(fonte).toMatch(/setInterval/);
+    expect(fonte).toMatch(/const agoraJanela = useAgoraDaTela\(agoraInicial\)/);
   });
 
   it("a nota interna NÃO é barrada pela janela", () => {

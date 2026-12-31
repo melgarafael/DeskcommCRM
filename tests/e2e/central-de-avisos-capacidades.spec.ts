@@ -26,6 +26,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { abrirGruposDaCentral } from "./helpers/central-de-avisos";
 import { expect, test, type Page } from "./helpers/test";
 
 const CREDS_PATH = path.join(process.cwd(), ".e2e-creds.json");
@@ -61,6 +62,10 @@ test.describe("Central de avisos — o atendimento que saiu sem as ferramentas",
     await expect(page.getByRole("heading", { name: "Central de avisos" })).toBeVisible({
       timeout: 30_000,
     });
+    // #5351: o aviso aponta para uma conversa, e a conversa tem negócio — ele
+    // entra no grupo desse negócio, fechado ao carregar. O rótulo do kind só
+    // aparece na linha do próprio aviso, então os grupos são abertos antes.
+    await abrirGruposDaCentral(page);
 
     // (1) O RÓTULO. Diz o que aconteceu com o CLIENTE, não o que quebrou por
     // dentro — `kindLabel` cai em "Aviso do assistente" para kind desconhecido,
@@ -102,6 +107,9 @@ test.describe("Central de avisos — o atendimento que saiu sem as ferramentas",
     // permanente é a forma mais rápida de a Central deixar de ser lida.
     await login(page, creds.users.agent!.email, creds.password);
     await page.goto("/app/ai/inbox");
+    // Mesmo motivo do teste acima (#5351) — e é o que torna honesto o
+    // `toHaveCount(0)` do fim: com o grupo fechado ele passaria sem resolver nada.
+    await abrirGruposDaCentral(page);
 
     const aviso = page.getByText("Um atendimento saiu sem as ferramentas que você ligou").first();
     await expect(aviso).toBeVisible({ timeout: 30_000 });

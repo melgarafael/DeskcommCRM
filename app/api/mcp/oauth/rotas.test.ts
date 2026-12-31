@@ -436,7 +436,7 @@ describe("POST /api/mcp/oauth/revoke", () => {
 
 describe("POST /api/v1/mcp/oauth/consentir", () => {
   const ORG = "22222222-2222-4222-8222-222222222222";
-  const corpo = (extra: Record<string, string> = {}) => ({
+  const corpo = (extra: Record<string, unknown> = {}) => ({
     response_type: "code",
     client_id: CLIENT_ID,
     redirect_uri: REDIRECT,
@@ -450,7 +450,7 @@ describe("POST /api/v1/mcp/oauth/consentir", () => {
     ...extra,
   });
   const admin = { ok: true, user: { id: "u-1", idioma: "pt-BR", support: null }, org: { orgId: ORG, role: "admin" } };
-  const post = async (b: Record<string, string>) => {
+  const post = async (b: Record<string, unknown>) => {
     const { POST } = await import("@/app/api/v1/mcp/oauth/consentir/route");
     return POST(new NextRequest("http://localhost:3000/api/v1/mcp/oauth/consentir", { method: "POST", body: JSON.stringify(b) }));
   };
@@ -466,10 +466,43 @@ describe("POST /api/v1/mcp/oauth/consentir", () => {
     const linha = h.inserts.find((i) => i.tabela === "mcp_oauth_codigos")!.payload;
     expect(linha.codigo_hash).toMatch(/^\\x[0-9a-f]{64}$/);
     expect(JSON.stringify(linha)).not.toContain(codigo);
+    // #5313, doc 442 (opção B) — "Ler e alterar" SEM a caixa à parte continua
+    // como sempre foi: os dois escopos gerais, nenhum fino.
     expect(linha.escopos).toEqual(["mcp:read", "mcp:write"]);
     expect(linha.organization_id).toBe(ORG);
     expect(linha.user_id).toBe("u-1");
     expect(h.auditadas[0]).toMatchObject({ action: "mcp_oauth.autorizado", actorUserId: "u-1", organizationId: ORG });
+  });
+
+  it("com a caixa à parte marcada (#5313): leva os quatro escopos, e a auditoria mostra os quatro", async () => {
+    h.authz = admin;
+    h.inserts.length = 0;
+    h.auditadas.length = 0;
+    const resp = await post(corpo({ escrita_direta: true }));
+    expect(resp.status).toBe(200);
+    const linha = h.inserts.find((i) => i.tabela === "mcp_oauth_codigos")!.payload;
+    const quatro = ["mcp:read", "mcp:write", "contacts:write", "conversations:write"];
+    expect(linha.escopos).toEqual(quatro);
+    expect((h.auditadas[0] as { metadata: { escopos: string[] } }).metadata.escopos).toEqual(quatro);
+  });
+
+  it("caixa marcada com 'Somente ler' é recusada (400) e não emite código", async () => {
+    h.authz = admin;
+    h.inserts.length = 0;
+    const resp = await post(corpo({ acesso: "leitura", escrita_direta: true }));
+    expect(resp.status).toBe(400);
+    expect(h.inserts.find((i) => i.tabela === "mcp_oauth_codigos")).toBeUndefined();
+  });
+
+  it("somente ler NÃO eleva: a conexão sai com mcp:read e nada mais", async () => {
+    h.authz = admin;
+    h.inserts.length = 0;
+    h.auditadas.length = 0;
+    const resp = await post(corpo({ acesso: "leitura" }));
+    expect(resp.status).toBe(200);
+    const linha = h.inserts.find((i) => i.tabela === "mcp_oauth_codigos")!.payload;
+    expect(linha.escopos).toEqual(["mcp:read"]);
+    expect((h.auditadas[0] as { metadata: { escopos: string[] } }).metadata.escopos).toEqual(["mcp:read"]);
   });
 
   it("negar: volta com access_denied e não emite código", async () => {

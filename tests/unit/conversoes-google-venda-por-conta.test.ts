@@ -359,6 +359,13 @@ describe("venda Google por conta", () => {
     expect(mocks.enviar.mock.calls[0]![0].google.customerId).toBe(A);
   });
 
+  it("chaves de origem vazias no negócio (ex.: utm_source: '') preservam o legado", async () => {
+    lead.source_metadata = { gclid: "gclid-1", utm_source: "", ad_platform: "" };
+    destinations = [];
+    expect((await conversaoDeVendaHandler.handle(row)).status).toBe("ok");
+    expect(mocks.enviar.mock.calls[0]![0].google.customerId).toBe(A);
+  });
+
   it.each(["destino", "relatorio"])(
     "legado sem snapshot não herda o contato ao configurar outra conta: %s",
     async (source) => {

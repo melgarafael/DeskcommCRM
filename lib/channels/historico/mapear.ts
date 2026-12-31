@@ -96,8 +96,26 @@ export function mapearMensagemDoAcervo(
  * mudar de sufixo entre o acervo e o webhook (`@s.whatsapp.net` x `@c.us`).
  * Saída: o bare primeiro (forma que o ao vivo grava) e o completo. Entrada: o
  * completo, as variantes de sufixo de telefone e o bare. Sem duplicatas.
+ *
+ * `lidsDoContato` (opcional) são os lids do contato — o `contacts.wa_lid` do
+ * principal e o `contact_phones.wa_lid` de cada extra —, SEM o sufixo `@lid`. Quando o webhook recebe o chat como `@lid`, o ao vivo grava
+ * `false_<lid>@lid_<mensagem>` para a MESMA mensagem que o acervo entrega como
+ * `false_<telefone>@c.us_<mensagem>` (#5574): sem essa variante a importação
+ * consulta outro id, não reconhece a linha que já existe e duplica. Sem lid
+ * conhecido, a lista é EXATAMENTE a de antes — nunca inventar `@lid`.
  */
-export function candidatosDeExternalId(p: WahaPayload): string[] {
+export interface OpcoesDosCandidatos {
+  lidsDoContato?: readonly string[];
+}
+
+/** O `wa_lid` guardado sem o sufixo de chat; aceita a forma completa por engano do chamador. */
+function lidSemSufixo(lid: string | null | undefined): string | null {
+  const limpo = lid?.trim();
+  if (!limpo) return null;
+  return limpo.endsWith("@lid") ? limpo.slice(0, -"@lid".length) : limpo;
+}
+
+export function candidatosDeExternalId(p: WahaPayload, opcoes: OpcoesDosCandidatos = {}): string[] {
   const id = p.id;
   if (!id) return [];
   const bare = externalIdDeSaida(p) as string;
@@ -109,6 +127,15 @@ export function candidatosDeExternalId(p: WahaPayload): string[] {
     if (id.includes("@s.whatsapp.net_")) lista.push(id.replace("@s.whatsapp.net_", "@c.us_"));
     else if (id.includes("@c.us_")) lista.push(id.replace("@c.us_", "@s.whatsapp.net_"));
     lista.push(bare);
+    // Só o id individual tem exatamente 3 segmentos (`{fromMe}_{chat}_{mensagem}`):
+    // no grupo o 4º segmento é o participante, e cortar ali daria um `@lid` falso.
+    const segmentos = id.split("_");
+    if (segmentos.length === 3) {
+      for (const bruto of opcoes.lidsDoContato ?? []) {
+        const lid = lidSemSufixo(bruto);
+        if (lid) lista.push(`false_${lid}@lid_${segmentos[2]}`);
+      }
+    }
   }
   return [...new Set(lista)];
 }

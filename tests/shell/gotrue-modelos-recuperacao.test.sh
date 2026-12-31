@@ -279,6 +279,52 @@ check "assunto: o que o operador escreveu não é sobrescrito" \
   grep -qxF 'GOTRUE_MAILER_SUBJECTS_RECOVERY=Sua senha nova na Loja' "$SB_A/.env"
 check "assunto: e o que faltava é completado" grep -qxF "$ASSUNTO_CONFIRMACAO" "$SB_A/.env"
 
+# (11) O IDIOMA do assunto (#4302). O corpo do molde o app serve no idioma do
+#      `.env` (`APP_LOCALE`); o assunto mora em `GOTRUE_MAILER_SUBJECTS_*` e
+#      tem de acompanhar — corpo em espanhol com assunto em português é o
+#      meio-e-mail que a issue descreve. A frase de cada idioma é LITERAL no
+#      `case` de `assunto_do_email_de_acesso`: molde com variável cairia no
+#      português quando a chave faltasse.
+IDIOMA_ES="$WORK/idioma-es"
+mkdir -p "$IDIOMA_ES/app" "$IDIOMA_ES/supabase"
+printf 'APP_LOCALE=es\n' > "$IDIOMA_ES/app/.env"
+printf 'DISABLE_SIGNUP=false\n' > "$IDIOMA_ES/supabase/.env"
+bash -c 'KIT_DIR="$1"; . "$KIT_DIR/_common.sh"; gravar_modelos_do_gotrue "$2" "http://app:3000" "$3"' \
+  _ "$KIT" "$IDIOMA_ES/supabase/.env" "$IDIOMA_ES/app/.env" > /dev/null 2>&1
+check "idioma: instalação em espanhol grava o assunto da confirmação em espanhol" \
+  grep -qxF "GOTRUE_MAILER_SUBJECTS_CONFIRMATION=Confirma tu correo" "$IDIOMA_ES/supabase/.env"
+check "idioma: instalação em espanhol grava o assunto da recuperação em espanhol" \
+  grep -qxF "GOTRUE_MAILER_SUBJECTS_RECOVERY=Restablecer tu contraseña" "$IDIOMA_ES/supabase/.env"
+# Quem já instalou: um .env do Supabase NOVO com só a semente em português.
+# Acrescentar a semente ao .env acima não prova nada — ele já tem a linha em
+# espanhol, e `valor_do_env` lê a primeira ocorrência da chave.
+SEMENTE_PT="$WORK/idioma-es-semente"
+mkdir -p "$SEMENTE_PT"
+printf 'DISABLE_SIGNUP=false\nGOTRUE_MAILER_SUBJECTS_CONFIRMATION=Confirme seu e-mail\n' > "$SEMENTE_PT/.env"
+bash -c 'KIT_DIR="$1"; . "$KIT_DIR/_common.sh"; gravar_modelos_do_gotrue "$2" "http://app:3000" "$3"' \
+  _ "$KIT" "$SEMENTE_PT/.env" "$IDIOMA_ES/app/.env" > /dev/null 2>&1
+check "idioma: a semente em português de quem já instalou é corrigida" \
+  grep -qxF "GOTRUE_MAILER_SUBJECTS_CONFIRMATION=Confirma tu correo" "$SEMENTE_PT/.env"
+check "idioma: e a linha em português não fica para trás" \
+  bash -c '! grep -qxF "GOTRUE_MAILER_SUBJECTS_CONFIRMATION=Confirme seu e-mail" "$1"' _ "$SEMENTE_PT/.env"
+# (12) O mesmo para o inglês (#6284): a reescrita da semente vale para todo
+#      idioma que não é pt-BR, não só para o espanhol. Antes do #6352 a
+#      condição era `= "es"`, e uma instalação em inglês ficava com o assunto
+#      em português que o kit gravou — este é o caso que vigia essa volta.
+IDIOMA_EN="$WORK/idioma-en"
+mkdir -p "$IDIOMA_EN/app" "$IDIOMA_EN/supabase"
+printf 'APP_LOCALE=en\n' > "$IDIOMA_EN/app/.env"
+printf 'DISABLE_SIGNUP=false\nGOTRUE_MAILER_SUBJECTS_CONFIRMATION=Confirme seu e-mail\nGOTRUE_MAILER_SUBJECTS_RECOVERY=Redefinir sua senha\n' \
+  > "$IDIOMA_EN/supabase/.env"
+bash -c 'KIT_DIR="$1"; . "$KIT_DIR/_common.sh"; gravar_modelos_do_gotrue "$2" "http://app:3000" "$3"' \
+  _ "$KIT" "$IDIOMA_EN/supabase/.env" "$IDIOMA_EN/app/.env" > /dev/null 2>&1
+check "idioma: em inglês, a semente em português da confirmação é reescrita" \
+  grep -qxF "GOTRUE_MAILER_SUBJECTS_CONFIRMATION=Confirm your email" "$IDIOMA_EN/supabase/.env"
+check "idioma: em inglês, a semente em português da recuperação é reescrita" \
+  grep -qxF "GOTRUE_MAILER_SUBJECTS_RECOVERY=Reset your password" "$IDIOMA_EN/supabase/.env"
+check "idioma: em inglês, nenhuma linha de assunto em português fica para trás" \
+  bash -c '! grep -qE "^GOTRUE_MAILER_SUBJECTS_[A-Z]+=(Confirme seu e-mail|Redefinir sua senha)$" "$1"' _ "$IDIOMA_EN/supabase/.env"
+
 if [[ "$FAILS" -ne 0 ]]; then
   printf '\n%d teste(s) falharam.\n' "$FAILS"
   printf -- '--- saída do instalador (últimas 20 linhas) ---\n'

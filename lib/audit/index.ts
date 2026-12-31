@@ -14,6 +14,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { env } from "@/lib/env";
 import type { AuditAction } from "./actions";
+import { metadataDaAtribuicaoDoModulo } from "./atribuicao-do-modulo";
 
 export function isServiceRoleConfigured(): boolean {
   const key = env.SUPABASE_SERVICE_ROLE_KEY.trim();
@@ -126,7 +127,13 @@ export async function audit(entry: AuditEntry): Promise<void> {
       organization_id: entry.organizationId ?? null,
       resource_type: entry.resourceType ?? null,
       resource_id: entry.resourceId ?? null,
-      metadata: { ...entry.metadata, ...supportMetadata },
+      metadata: {
+        // Atribuição do módulo conectado (#5306): quem não montou a metadata à mão recebe aqui o
+        // token, o módulo e a pessoa do JWT de contexto; quem montou mantém o que escreveu.
+        ...metadataDaAtribuicaoDoModulo(entry.requestId, entry.actorApiTokenId, entry.actorUserId),
+        ...entry.metadata,
+        ...supportMetadata,
+      },
       request_id: entry.requestId ?? null,
       actor_ip: entry.ip ?? null,
       actor_user_agent: entry.userAgent ?? null,

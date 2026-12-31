@@ -1,7 +1,8 @@
 "use client";
 
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { Paginacao } from "@/components/ui/paginacao";
 import { toast } from "sonner";
 
 import {
@@ -10,6 +11,7 @@ import {
   useRevokeApiToken,
   type CreatedApiToken,
 } from "@/hooks/team/useApiTokens";
+import { ESCOPO_TAREFAS_DE_TRABALHADOR } from "@/lib/api/escopos-do-token";
 import { copyToClipboard } from "@/lib/clipboard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -44,6 +46,18 @@ import { useT } from "@/hooks/i18n/useT";
 const SCOPES: { id: string; label: string }[] = [
   { id: "mcp:read", label: "Agentes de IA podem LER o CRM (MCP)" },
   { id: "mcp:write", label: "Agentes de IA podem AGIR no CRM (MCP)" },
+  // O MENOR papel que escreve na agenda: `crm_book_appointment` e as irmãs cobram
+  // `ai_operator`, e a tela só oferecia gerente ou administrador. Uma integração
+  // que só marca horário, como a de telefonia, não precisa de nenhum dos dois.
+  // O rótulo diz o poder inteiro que um token de fora alcança com `mcp:write`. As
+  // escritas do Amigo e do Feegow também cobram `ai_operator`, mas pedem o contato
+  // do turno do agente (`amigo_scope_denied`, `feegow_revisao`): por token, nunca.
+  // O comparecimento pede ainda a caixa `agenda:attendance`.
+  {
+    id: "role:ai_operator",
+    label:
+      "Tratar o token como operador: junto de AGIR no CRM, marca, remarca, confirma e cancela compromissos na agenda, agenda e cancela retornos e põe o cliente num fluxo de retorno; com a caixa de comparecimento, registra também se o cliente compareceu (sem o poder de gerente)",
+  },
   // Sem isto o token nasce como 'agent' e as ferramentas de nível gerente
   // (criar lead, atribuir conversa) respondem "Role 'agent' insufficient".
   // O papel viaja junto dos escopos (ver lib/mcp/auth.ts) e também não
@@ -57,7 +71,7 @@ const SCOPES: { id: string; label: string }[] = [
   {
     id: "role:admin",
     label:
-      "Tratar o token como administrador: as permissões marcadas agem com poder de administrador (junto de AGIR no CRM, cria agentes de IA e rascunhos e configura, busca e pausa a prospecção)",
+      "Tratar o token como administrador: as permissões marcadas agem com poder de administrador (junto de AGIR no CRM, configura, busca e pausa a prospecção)",
   },
   // #2052 / PR #2194: configurar o agente é escopo PRÓPRIO, nunca `mcp:*`. Um
   // token já emitido não ganha este poder na atualização: só quem cria um token
@@ -65,7 +79,7 @@ const SCOPES: { id: string; label: string }[] = [
   {
     id: "config:read",
     label:
-      "Ler a configuração do agente de IA e dos roteadores de IA (exige papel de administrador)",
+      "Ler a configuração da organização: agentes e roteadores de IA, funis, etiquetas, respostas rápidas, equipe atribuível, janelas de manutenção dos canais e modelos (exige papel de administrador)",
   },
   {
     id: "config:write",
@@ -99,17 +113,23 @@ const SCOPES: { id: string; label: string }[] = [
   // escopo existiria na rota e ninguém conseguiria concedê-lo — o mesmo defeito
   // que o #1613 e o #2052 fecharam nos escopos vizinhos.
   // O rótulo nomeia as DUAS caixas que a rota também cobra (`mcp:write` e o
-  // papel de gerente, em `despachar` de app/api/v1/agenda/agendamentos/route.ts):
+  // papel de operador, `tokenRole: "ai_operator"` em app/api/v1/agenda/agendamentos/route.ts):
   // na prova pela tela do #4523, quem marcou só esta recebeu 403 sem saber por quê.
   {
     id: "agenda:attendance",
     label:
-      "Marcar comparecimento na agenda (Realizado / Não compareceu) depois do horário, sem abrir a tela (exige também AGIR no CRM e tratar o token como gerente)",
+      "Marcar comparecimento na agenda (Realizado / Não compareceu) depois do horário, sem abrir a tela (exige também AGIR no CRM e tratar o token como operador ou gerente)",
+  },
+  {
+    id: ESCOPO_TAREFAS_DE_TRABALHADOR,
+    label:
+      "Trabalhadores de IA: criar tarefas para a equipe e acompanhar o resultado (exige também tratar o token como gerente; aprovar mudanças e conectar contas continua só na tela)",
   },
   { id: "audit:read", label: "Ler o log de auditoria" },
 ];
 
-export function ApiTokensClient() {
+/** `comTrabalhadores`: o módulo está instalado e a empresa o ligou. Sem isso, a permissão dele não teria uso. */
+export function ApiTokensClient({ comTrabalhadores = false }: { comTrabalhadores?: boolean }) {
   const tagDoIdioma = useTagDeIdioma();
   const t = useT();
   const { data, isLoading } = useApiTokens();
@@ -122,7 +142,19 @@ export function ApiTokensClient() {
   const [expiresInDays, setExpiresInDays] = useState<string>("");
   const [created, setCreated] = useState<CreatedApiToken | null>(null);
 
-  const tokens = data?.data ?? [];
+  const [pagina, setPagina] = useState(1);
+  const [tamanho, setTamanho] = useState(20);
+  const [ordemNome, setOrdemNome] = useState<"original" | "asc" | "desc">("original");
+  const tokens = useMemo(() => {
+    const lista = data?.data ?? [];
+    if (ordemNome === "original") return lista;
+    return [...lista].sort((a, b) => {
+      const comparacao = a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+      return ordemNome === "asc" ? comparacao : -comparacao;
+    });
+  }, [data, ordemNome]);
+  const paginaAtual = Math.min(pagina, Math.max(1, Math.ceil(tokens.length / tamanho)));
+  const tokensVisiveis = tokens.slice((paginaAtual - 1) * tamanho, paginaAtual * tamanho);
 
   const onCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -167,7 +199,25 @@ export function ApiTokensClient() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>{t("Nome")}</TableHead>
+                <TableHead
+                  aria-sort={
+                    ordemNome === "original"
+                      ? "none"
+                      : ordemNome === "asc"
+                        ? "ascending"
+                        : "descending"
+                  }
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOrdemNome(ordemNome === "asc" ? "desc" : "asc");
+                      setPagina(1);
+                    }}
+                  >
+                    {t("Nome")} {ordemNome === "asc" ? "↑" : ordemNome === "desc" ? "↓" : "↕"}
+                  </button>
+                </TableHead>
                 <TableHead>{t("Prefixo")}</TableHead>
                 <TableHead>{t("Escopos")}</TableHead>
                 <TableHead>{t("Status")}</TableHead>
@@ -176,7 +226,7 @@ export function ApiTokensClient() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {tokens.map((tok) => (
+              {tokensVisiveis.map((tok) => (
                 <TableRow key={tok.id}>
                   <TableCell className="font-medium">
                     {tok.module_slug ? (
@@ -238,6 +288,20 @@ export function ApiTokensClient() {
               ))}
             </TableBody>
           </Table>
+          {tokens.length > 20 && (
+            <Paginacao
+              pagina={paginaAtual}
+              totalDePaginas={Math.max(1, Math.ceil(tokens.length / tamanho))}
+              total={tokens.length}
+              tamanho={tamanho}
+              onPagina={setPagina}
+              onTamanho={(n) => {
+                setTamanho(n);
+                setPagina(1);
+              }}
+              className="p-3"
+            />
+          )}
         </div>
       )}
 
@@ -263,7 +327,7 @@ export function ApiTokensClient() {
             <div className="space-y-2">
               <Label>{t("Escopos")}</Label>
               <div className="flex flex-wrap gap-2">
-                {SCOPES.map((s) => (
+                {SCOPES.filter((s) => comTrabalhadores || s.id !== ESCOPO_TAREFAS_DE_TRABALHADOR).map((s) => (
                   <button
                     type="button"
                     key={s.id}

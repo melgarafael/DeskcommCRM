@@ -5,6 +5,7 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: mock.admin }));
 vi.mock("@/lib/logger", () => ({ logger: { warn: vi.fn() } }));
 import { copiaDoTitular } from "@/lib/lgpd/copia-do-titular";
 import { collectExportData } from "@/lib/lgpd/export-collector";
+import { clienteEmMemoria } from "@/tests/helpers/coletor-em-memoria";
 
 type Row = Record<string, unknown>;
 const ORG = "tenant-a",
@@ -19,63 +20,6 @@ const request = {
 };
 let rows: Record<string, Row[]>;
 const reads: { table: string; columns: string; range: [number, number] }[] = [];
-
-class ReadQuery {
-  columns = "";
-  filters: [string, unknown][] = [];
-  inFilters: [string, unknown[]][] = [];
-  page: [number, number] = [0, 1000];
-  constructor(readonly table: string) {}
-  select(columns: string) {
-    this.columns = columns;
-    return this;
-  }
-  eq(key: string, value: unknown) {
-    this.filters.push([key, value]);
-    return this;
-  }
-  in(key: string, values: unknown[]) {
-    this.inFilters.push([key, values]);
-    return this;
-  }
-  order() {
-    return this;
-  }
-  limit(limit: number) {
-    this.page = [0, limit - 1];
-    return this;
-  }
-  range(from: number, to: number) {
-    this.page = [from, to];
-    return this;
-  }
-  or() {
-    return this;
-  }
-  async maybeSingle() {
-    const result = await this.execute();
-    return { ...result, data: result.data?.[0] ?? null };
-  }
-  then(resolve: (result: unknown) => unknown, reject?: (error: unknown) => unknown) {
-    return this.execute().then(resolve, reject);
-  }
-  async execute() {
-    reads.push({ table: this.table, columns: this.columns, range: this.page });
-    const data = (rows[this.table] ?? [])
-      .filter((row) => this.filters.every(([key, value]) => row[key] === value))
-      .filter((row) => this.inFilters.every(([key, values]) => values.includes(row[key])))
-      .slice(this.page[0], this.page[1] + 1)
-      .map((row) =>
-        Object.fromEntries(
-          this.columns
-            .split(",")
-            .map((column) => column.trim())
-            .map((column) => [column, row[column]]),
-        ),
-      );
-    return { data, error: null };
-  }
-}
 
 function nota(
   id: string,
@@ -199,7 +143,12 @@ beforeEach(() => {
       estado("estado-other-tenant", OTHER_ORG, CONTACT, TEXTO_OUTRO_TENANT, { nivel: "medio" }),
     ],
   };
-  mock.admin.mockReturnValue({ from: (table: string) => new ReadQuery(table) });
+  mock.admin.mockReturnValue(
+    clienteEmMemoria({
+      linhas: () => rows,
+      aoLer: (c) => reads.push({ table: c.tabela, columns: c.colunas, range: c.faixa }),
+    }),
+  );
 });
 
 describe("LGPD: export do titular traz a memória da IA e o estado da lead", () => {

@@ -19,8 +19,9 @@ import { beforeEach, expect, it, vi } from "vitest";
  * 1. Com o id AUSENTE, a assinatura é achada pela URL do canal e apagada ANTES
  *    do patch de arquivamento — e o canal sai pelo mesmo caminho das demais
  *    (STOPPED + `archived_at` + aviso de saúde fechado).
- * 2. Com o id PRESENTE nada muda: o caminho normal nem consulta a lista de
- *    assinaturas.
+ * 2. Com o id PRESENTE, apaga pelo id E pela URL (#6283): a troca de
+ *    assinatura cria antes de apagar, e um DELETE que falhou deixa a velha no
+ *    caminho sem id gravado.
  * 3. A assinatura de OUTRO token não é tocada — casa-se pelo token desta linha.
  * 4. Provedor fora do ar segura a desconexão, sem arquivar pela metade: dá para
  *    tentar de novo (a mesma doutrina de "chamadas de provedor antes do DB").
@@ -167,16 +168,19 @@ it("a assinatura órfã é apagada pela URL do canal ANTES do arquivamento", asy
   });
 });
 
-it("quem já tem `social_webhook_id` não muda: o caminho normal nem lista assinaturas", async () => {
-  provedor([{ _id: "wh-1", url: `https://instalacao.example.com/api/v1/webhooks/channel/${token}` }]);
+it("quem já tem `social_webhook_id`: apaga pelo id e também a que sobrou no caminho", async () => {
+  provedor([
+    { _id: "wh-1", url: `https://instalacao.example.com/api/v1/webhooks/channel/${token}` },
+    { _id: "wh-velho", url: `https://instalacao.example.com/api/v1/webhooks/channel/${token}` },
+  ]);
   const { db, updates } = fakeDb([
     { ...canalOrfao, status: "WORKING", metadata: { social_webhook_id: "wh-1" } },
   ]);
 
   await disconnectSocialAccount(db, org, account, false);
 
-  expect(deletes()).toEqual(["webhooks/settings?webhookId=wh-1"]);
-  expect(listagensDeAssinatura()).toEqual([]);
+  expect(deletes()).toEqual(["webhooks/settings?webhookId=wh-1", "webhooks/settings?webhookId=wh-velho"]);
+  expect(listagensDeAssinatura()).toHaveLength(1);
   expect(updates).toHaveLength(1);
   expect(updates[0]?.patch).toMatchObject({ status: "STOPPED" });
 });

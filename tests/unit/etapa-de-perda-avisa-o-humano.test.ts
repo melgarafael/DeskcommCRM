@@ -234,9 +234,9 @@ describe("abrir o aviso na Central", () => {
   });
 
   it("o turno do agente abre o aviso por ESTA função, e não com um insert escrito à mão", () => {
-    // O corpo do `update_lead_state` é inalcançável sem o runtime inteiro (LLM,
-    // fila, pool). O que se prende aqui é a fiação: a chamada existe no ramo de
-    // espelho recusado, e o insert manual — o que perdia o `dedupe` — não voltou.
+    // A fiação sai do turno pelo executor compartilhado. Sua execução é medida
+    // em lead-state-operation.test.ts; aqui se prende o caminho até a função
+    // de aviso e se impede que o insert manual, que perdia o dedupe, volte.
     const fonte = readFileSync(
       join(process.cwd(), "lib/agent-engine/agent/inbound-turn.ts"),
       "utf8",
@@ -246,7 +246,18 @@ describe("abrir o aviso na Central", () => {
     expect(i).toBeGreaterThan(-1);
     expect(j).toBeGreaterThan(i);
     const ramo = fonte.slice(i, j);
-    expect(ramo).toMatch(/if \(!mirror\.ok\) \{[\s\S]*await abreAvisoDoEspelhoRecusado\(pool, tenantId, \{/);
+    expect(fonte).toMatch(/import \{ applyLeadStateUpdateAndMirror \} from ['"]\.\/lead-state-operation['"]/);
+    expect(ramo).toMatch(/await applyLeadStateUpdateAndMirror\(\s*pool,\s*deps\.crmCfg,/);
     expect(ramo).not.toMatch(/insertInboxItem\(/);
+
+    const operacao = readFileSync(
+      join(process.cwd(), "lib/agent-engine/agent/lead-state-operation.ts"),
+      "utf8",
+    );
+    expect(operacao).toMatch(/if \(!update\.ok \|\| update\.transition === null\) return update;/);
+    expect(operacao).toMatch(/const mirror = await mirrorLeadStageToCrm\(db, crmCfg, \{/);
+    expect(operacao).toMatch(/if \(!mirror\.ok\) \{[\s\S]*await abreAvisoDoEspelhoRecusado\(db, ids\.tenantId, \{[\s\S]*\n  \}\n  return update;/);
+    expect(operacao.match(/await abreAvisoDoEspelhoRecusado\(/g)).toHaveLength(1);
+    expect(operacao).not.toMatch(/insertInboxItem\(/);
   });
 });

@@ -480,7 +480,7 @@ function ler(bruto: string, contexto: ContextoDeVariaveis, opcoes: OpcoesDaResol
   }
 }
 
-/** `lead.*`, `contato.*` e `contact.*` — cada raiz no dialeto da fonte. */
+/** `lead.*`, `contato.*`, `contact.*` e `reserva.*` — cada raiz no dialeto da fonte. */
 function lerCaminho(
   nome: string,
   contexto: ContextoDeVariaveis,
@@ -503,6 +503,12 @@ function lerCaminho(
   }
   if (raiz === "contato") {
     return { valor: lerMapa(contexto.camposDoContato, nome), conhecida };
+  }
+  if (raiz === "reserva") {
+    // Hotelaria (T5): `context.reserva` é a linha que `buildContext` montou
+    // (`lib/hotelaria/contexto-do-motor.ts`), só na automação. Sem reserva no
+    // contexto, sai vazio como todo caminho ausente da automação.
+    return { valor: textoDeValor(resolveField(contexto, nome)), conhecida };
   }
   // contact.*
   const valor = resolveField(contexto, nome);

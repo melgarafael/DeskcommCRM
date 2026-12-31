@@ -64,7 +64,12 @@ export async function DELETE(req: NextRequest): Promise<Response> {
     .eq("organization_id", org.orgId)
     .in("id", ids);
   if (desligada.error) return fail("internal_error", t("Não foi possível desconectar."), 500, { requestId });
-  for (const tabela of ["calendar_external_events", "calendar_connection_calendars"] as const) {
+  // O vínculo sai junto; os eventos já criados continuam no Outlook da pessoa.
+  for (const tabela of [
+    "calendar_appointment_outlook",
+    "calendar_external_events",
+    "calendar_connection_calendars",
+  ] as const) {
     const apagado = await admin.from(tabela).delete().eq("organization_id", org.orgId).in("connection_id", ids);
     if (apagado.error) return fail("internal_error", t("Não foi possível desconectar."), 500, { requestId });
   }

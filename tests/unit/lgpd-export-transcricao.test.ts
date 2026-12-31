@@ -26,6 +26,7 @@ const mock = vi.hoisted(() => ({ admin: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: mock.admin }));
 vi.mock("@/lib/logger", () => ({ logger: { warn: vi.fn() } }));
 import { collectExportData } from "@/lib/lgpd/export-collector";
+import { clienteEmMemoria } from "@/tests/helpers/coletor-em-memoria";
 
 type Row = Record<string, unknown>;
 const ORG = "tenant-a";
@@ -37,62 +38,6 @@ const request = {
   externalCustomerId: null,
 };
 let rows: Record<string, Row[]>;
-
-class ReadQuery {
-  columns = "";
-  filters: [string, unknown][] = [];
-  ins: [string, unknown[]][] = [];
-  page: [number, number] = [0, 100000];
-  constructor(readonly table: string) {}
-  select(columns: string) {
-    this.columns = columns;
-    return this;
-  }
-  eq(key: string, value: unknown) {
-    this.filters.push([key, value]);
-    return this;
-  }
-  in(key: string, values: unknown[]) {
-    this.ins.push([key, values]);
-    return this;
-  }
-  order() {
-    return this;
-  }
-  limit(limit: number) {
-    this.page = [0, limit - 1];
-    return this;
-  }
-  range(from: number, to: number) {
-    this.page = [from, to];
-    return this;
-  }
-  or() {
-    return this;
-  }
-  async maybeSingle() {
-    const result = await this.execute();
-    return { ...result, data: result.data?.[0] ?? null };
-  }
-  then(resolve: (result: unknown) => unknown, reject?: (error: unknown) => unknown) {
-    return this.execute().then(resolve, reject);
-  }
-  async execute() {
-    const data = (rows[this.table] ?? [])
-      .filter((row) => this.filters.every(([key, value]) => row[key] === value))
-      .filter((row) => this.ins.every(([key, values]) => values.includes(row[key])))
-      .slice(this.page[0], this.page[1] + 1)
-      .map((row) =>
-        Object.fromEntries(
-          this.columns
-            .split(",")
-            .map((column) => column.trim())
-            .map((column) => [column, row[column]]),
-        ),
-      );
-    return { data, error: null };
-  }
-}
 
 beforeEach(() => {
   rows = {
@@ -124,7 +69,7 @@ beforeEach(() => {
       },
     ],
   };
-  mock.admin.mockReturnValue({ from: (table: string) => new ReadQuery(table) });
+  mock.admin.mockReturnValue(clienteEmMemoria({ linhas: () => rows }));
 });
 
 describe("LGPD: export do titular traz a transcrição da mídia (#1990)", () => {
@@ -192,7 +137,7 @@ describe("LGPD: export do titular traz a transcrição da mídia (#1990)", () =>
       body: null,
       media_url: "https://storage/grupo.mp3",
       media_derived_text: "transcrição do áudio no grupo",
-      "metadata->group_sender->>lid": "lid-titular",
+      metadata: { group_sender: { lid: "lid-titular" } },
       sent_at: "2026-09-15T12:00:00Z",
       created_at: "2026-09-15T12:00:00Z",
     });

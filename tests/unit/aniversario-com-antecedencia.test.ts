@@ -124,9 +124,11 @@ class MundoFalso {
   }
 }
 
-class ConsultaFalsa implements PromiseLike<{ data: Linha[] | null; error: null }> {
+class ConsultaFalsa implements PromiseLike<{ data: Linha[] | null; error: null; count: number }> {
   private filtros: Array<(l: Linha) => boolean> = [];
   private teto: number | null = null;
+  private ordem: string | null = null;
+  private faixa: [number, number] | null = null;
 
   constructor(
     private readonly mundo: MundoFalso,
@@ -164,14 +166,33 @@ class ConsultaFalsa implements PromiseLike<{ data: Linha[] | null; error: null }
     return this;
   }
 
+  // A rota lê regras e contatos por páginas (`lerPaginado`): ordem estável e
+  // faixa `range(inicio, fim)` inclusiva, como o PostgREST.
+  order(caminho: string): this {
+    this.ordem = caminho;
+    return this;
+  }
+
+  range(inicio: number, fim: number): this {
+    this.faixa = [inicio, fim];
+    return this;
+  }
+
   then<TResult>(
-    onfulfilled?: ((v: { data: Linha[] | null; error: null }) => TResult | PromiseLike<TResult>) | null,
+    onfulfilled?:
+      | ((v: { data: Linha[] | null; error: null; count: number }) => TResult | PromiseLike<TResult>)
+      | null,
   ): PromiseLike<TResult> {
     const casam = this.mundo
       .linhas(this.tabela)
       .filter((l) => this.filtros.every((f) => f(l)));
-    const data = this.teto === null ? casam : casam.slice(0, this.teto);
-    return Promise.resolve({ data, error: null }).then(
+    if (this.ordem !== null) {
+      const coluna = this.ordem;
+      casam.sort((a, b) => String(valorNoCaminho(a, coluna)).localeCompare(String(valorNoCaminho(b, coluna))));
+    }
+    const recorte = this.faixa === null ? casam : casam.slice(this.faixa[0], this.faixa[1] + 1);
+    const data = this.teto === null ? recorte : recorte.slice(0, this.teto);
+    return Promise.resolve({ data, error: null, count: casam.length }).then(
       onfulfilled ?? ((v) => v as unknown as TResult),
     );
   }

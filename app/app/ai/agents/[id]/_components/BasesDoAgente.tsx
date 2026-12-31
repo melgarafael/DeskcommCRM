@@ -20,7 +20,8 @@
  *     escrito.
  *  3. **Mostra o material que ainda não foi preparado.** Marcar um material que
  *     não virou trecho nenhum é uma promessa que não se cumpre — ele aparece na
- *     lista e o agente não acha nada nele.
+ *     lista e o agente não acha nada nele. Na Leitura direta isso só vale para o
+ *     que ela não abre sozinha: FAQ com pares e arquivo guardado ela lê (#7022).
  *  4. **Devolve à tela o material ARQUIVADO que ficou marcado (issue #774).**
  *     O vínculo material-agente não pode travar o ARQUIVAMENTO: quem arquiva está
  *     certo, e é a tela do agente que precisa se adaptar. Antes, o acervo chegava
@@ -44,6 +45,7 @@ import {
   lerModoDeConhecimento,
   type ModoDeConhecimento,
 } from "@/lib/agent-engine/agent/modo-de-conhecimento";
+import { lerConsultaObrigatoria } from "@/lib/agent-engine/agent/regra-da-consulta-obrigatoria";
 
 export interface MaterialDoAcervo {
   id: string;
@@ -59,6 +61,11 @@ export interface MaterialDoAcervo {
    * o contrário esconderia material de quem não manda a coluna.
    */
   is_active?: boolean;
+  /**
+   * A Leitura direta abre este material sem preparo (`leitura-sem-preparo.ts`).
+   * AUSENTE quer dizer "não sei", e aí o aviso de falta de preparo continua.
+   */
+  lido_sem_preparo?: boolean;
 }
 
 interface Props {
@@ -72,6 +79,11 @@ interface Props {
    * vocabulário próprio. Ausente/fora do vocabulário = `busca`.
    */
   modoInicial?: unknown;
+  /**
+   * `ai_agents.config.consultar_base_sempre` como está no banco (#4358). A
+   * MESMA leitura do motor (`lerConsultaObrigatoria`): só o literal `true` liga.
+   */
+  consultaObrigatoriaInicial?: unknown;
   /**
    * Id do agente. O modo mora em `config` do AGENTE, não da versão, então ele
    * grava por PATCH imediato (como o limiar de sentimento e o servidor externo)
@@ -88,6 +100,7 @@ export function BasesDoAgente({
   onChange,
   disabled = false,
   modoInicial,
+  consultaObrigatoriaInicial,
   agentId,
 }: Props) {
   const t = useT();
@@ -96,6 +109,10 @@ export function BasesDoAgente({
     lerModoDeConhecimento({ knowledge_mode: modoInicial }),
   );
   const [salvandoModo, setSalvandoModo] = React.useState(false);
+  const [consultaObrigatoria, setConsultaObrigatoria] = React.useState<boolean>(() =>
+    lerConsultaObrigatoria({ consultar_base_sempre: consultaObrigatoriaInicial }),
+  );
+  const [salvandoConsulta, setSalvandoConsulta] = React.useState(false);
 
   /**
    * Troca o modo e grava no config do agente. Otimista de propósito: a
@@ -122,6 +139,30 @@ export function BasesDoAgente({
     }
   }
 
+  /**
+   * Liga/desliga a consulta obrigatória (#4358, saída 3) e grava no config do
+   * agente pelo MESMO PATCH das outras guardas. Otimista como a troca de modo:
+   * a caixa responde na hora; se o PATCH falhar, volta ao valor gravado — a tela
+   * nunca fica dizendo uma garantia que o banco não tem.
+   */
+  async function alternarConsultaObrigatoria(ligar: boolean): Promise<void> {
+    if (ligar === consultaObrigatoria || !agentId) return;
+    const anterior = consultaObrigatoria;
+    setConsultaObrigatoria(ligar);
+    setSalvandoConsulta(true);
+    try {
+      await apiClient.patch(`/api/v1/ai/agents/${agentId}`, {
+        config: { consultar_base_sempre: ligar },
+      });
+      toast.success(t("Consulta obrigatória salva — vale a partir da próxima mensagem."));
+    } catch (err) {
+      setConsultaObrigatoria(anterior);
+      showApiError(err);
+    } finally {
+      setSalvandoConsulta(false);
+    }
+  }
+
   function alternar(id: string, marcado: boolean): void {
     const proximo = new Set(marcados);
     if (marcado) proximo.add(id);
@@ -139,7 +180,12 @@ export function BasesDoAgente({
   // pedir que o dono consertasse uma decisão dele mesmo.
   const ativos = materiais.filter((m) => m.is_active !== false);
   const arquivadosMarcados = visiveis.filter((m) => m.is_active === false);
-  const semPreparo = ativos.filter((m) => marcados.has(m.id) && (m.chunks_count ?? 0) === 0);
+  const semPreparo = ativos.filter(
+    (m) =>
+      marcados.has(m.id) &&
+      (m.chunks_count ?? 0) === 0 &&
+      !(modo === "leitura_direta" && m.lido_sem_preparo === true),
+  );
   const acervoTodoDeFora = ativos.length > 0 && value.length === 0;
 
   function desmarcarArquivados(): void {
@@ -153,7 +199,7 @@ export function BasesDoAgente({
         <h3 className="text-sm font-medium">{t("O que ele consulta antes de responder")}</h3>
         <p className="text-xs text-muted-foreground">
           {t(
-            "Marque o material do seu negócio que este assistente pode ler. Quem decide, a cada mensagem, é o modelo: ele pode responder sem consultar nada. Para cobrar a consulta, escreva nas instruções dele que ele consulte o material antes de responder.",
+            "Marque o material do seu negócio que este assistente pode ler. Quem decide, a cada mensagem, é o modelo: no modo de busca, ele pode responder sem consultar nada — a não ser que você ligue, abaixo, a consulta à base antes de responder.",
           )}
         </p>
       </div>
@@ -192,6 +238,34 @@ export function BasesDoAgente({
                   "O agente recebe a ferramenta de busca e escolhe, a cada mensagem, se usa. Ele pode responder sem consultar — as instruções do agente são o lugar de cobrar a consulta.",
                 )}
           </p>
+          {/* #4358, saída 3: a chave que OBRIGA a consulta. Só no modo `busca`:
+              no `leitura_direta` o índice já entra em todo turno e a busca nem é
+              montada — prometer "forçar a busca" ali seria mentira. */}
+          <div className="space-y-1 border-t border-border pt-3">
+            <div className="flex items-start gap-2">
+              <input
+                id="consultar_base_sempre"
+                data-testid="consulta-obrigatoria"
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 shrink-0 rounded-md border-border accent-primary"
+                checked={consultaObrigatoria}
+                onChange={(e) => void alternarConsultaObrigatoria(e.target.checked)}
+                disabled={disabled || salvandoConsulta || modo === "leitura_direta"}
+              />
+              <Label htmlFor="consultar_base_sempre" className="text-sm font-normal">
+                {t("Consultar a base sempre antes de responder")}
+              </Label>
+            </div>
+            <p data-testid="consulta-obrigatoria-explicacao" className="text-xs text-muted-foreground">
+              {modo === "leitura_direta"
+                ? t(
+                    "No modo leitura direta a lista dos materiais já entra em toda mensagem — não há busca a forçar.",
+                  )
+                : t(
+                    "Ligado, ele consulta a base com a mensagem do cliente antes de escrever, em todo turno, e responde com os trechos encontrados. Se a consulta não achar nada, ele avisa que vai confirmar o que não estiver escrito. Custa uma busca por mensagem.",
+                  )}
+            </p>
+          </div>
         </div>
       ) : null}
 

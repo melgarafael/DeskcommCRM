@@ -366,6 +366,22 @@ describe("recibo Google → contato → nascimento nativo", () => {
         cliqueDeOrigem: "clique-atual",
         identificadoresGoogle: { gclid: "clique-atual" },
         telefone: null,
+        // Retrato do contato (#5391): o Google parcial acabou de limpar
+        // `fbc`/`fbp` no contato, e o fixture não tem dado pessoal.
+        dadosDoContato: {
+          telefone: null,
+          email: null,
+          nome: null,
+          nascimento: null,
+          cep: null,
+          cidade: null,
+          estado: null,
+          idContato: "a",
+          ip: null,
+          userAgent: null,
+          fbc: null,
+          fbp: null,
+        },
       },
     });
     await garantirLeadDaConversa(admin, {

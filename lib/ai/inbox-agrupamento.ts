@@ -14,9 +14,13 @@
  * tratar um item por vez — agrupar NÃO é descartar, e resolver um item do grupo
  * não resolve os outros.
  *
- * A chave é o negócio: `ref_kind = 'lead'` + `ref_id`. Aviso sem negócio
- * (`ref_id` nulo, ou `ref_kind` de outra entidade — conversa, caso, conexão)
- * fica SOLTO: juntá-lo por aproximação esconderia avisos de donos diferentes.
+ * A chave é o NEGÓCIO (`crm_leads.id`), e ele vem de `negocio_id` — a rota
+ * traduz tarefa → `crm_tasks.lead_id` e conversa → contato → negócio em
+ * `lib/ai/inbox-negocio.ts`, porque essa tradução precisa do banco. O aviso de
+ * etapa, que já nasce com `ref_kind = 'lead'`, continua valendo pela própria
+ * referência (`ref_id`) quando o campo não vier — é o caso dos itens antigos e
+ * dos testes. Aviso sem negócio (`ref_id` nulo, caso, conexão, cobrança) fica
+ * SOLTO: juntá-lo por aproximação esconderia avisos de donos diferentes.
  */
 
 export interface AvisoDaCentral {
@@ -27,10 +31,12 @@ export interface AvisoDaCentral {
   created_at: string;
   ref_kind: string | null;
   ref_id: string | null;
+  /** Negócio do aviso, resolvido no servidor (tarefa e conversa incluídas). */
+  negocio_id?: string | null;
 }
 
 export interface GrupoDeAvisos<T extends AvisoDaCentral = AvisoDaCentral> {
-  /** Negócio que reúne as origens — `ref_id` dos avisos `ref_kind = 'lead'`. */
+  /** Negócio que reúne as origens (`crm_leads.id`, resolvido em `inbox-negocio`). */
   lead_id: string;
   /** Quantas origens o grupo guarda; é o número que a tela mostra. */
   total: number;
@@ -59,7 +65,18 @@ function maisGrave<T extends AvisoDaCentral>(a: T, b: T): T {
 }
 
 /**
- * Junta, na ordem em que a fila já vinha, os avisos do mesmo negócio.
+ * O negócio do aviso: o resolvido no servidor (tarefa, conversa e contato
+ * incluídos) ou, para o aviso que já nasce no negócio, a própria referência.
+ */
+function negocioDoAviso(aviso: AvisoDaCentral): string | null {
+  if (aviso.negocio_id) return aviso.negocio_id;
+  return aviso.ref_kind === "lead" && aviso.ref_id ? aviso.ref_id : null;
+}
+
+/**
+ * Junta, na ordem em que a fila já vinha, os avisos do mesmo negócio — avisos
+ * E tarefas, porque a tarefa do negócio chega aqui como aviso de `ref_kind =
+ * 'task'`, com `negocio_id` já resolvido.
  *
  * A ordem de entrada é a da Central (mais graves primeiro). O grupo aparece na
  * posição da sua PRIMEIRA origem, com a gravidade da mais grave do grupo — um
@@ -68,31 +85,33 @@ function maisGrave<T extends AvisoDaCentral>(a: T, b: T): T {
 export function agruparAvisosPorNegocio<T extends AvisoDaCentral>(avisos: T[]): ItemDaCentral<T>[] {
   const porNegocio = new Map<string, T[]>();
   for (const aviso of avisos) {
-    if (aviso.ref_kind !== "lead" || !aviso.ref_id) continue;
-    const origens = porNegocio.get(aviso.ref_id);
+    const negocio = negocioDoAviso(aviso);
+    if (!negocio) continue;
+    const origens = porNegocio.get(negocio);
     if (origens) origens.push(aviso);
-    else porNegocio.set(aviso.ref_id, [aviso]);
+    else porNegocio.set(negocio, [aviso]);
   }
 
   const emitidos = new Set<string>();
   const itens: ItemDaCentral<T>[] = [];
   for (const aviso of avisos) {
-    if (aviso.ref_kind !== "lead" || !aviso.ref_id) {
+    const negocio = negocioDoAviso(aviso);
+    if (!negocio) {
       itens.push(aviso);
       continue;
     }
-    if (emitidos.has(aviso.ref_id)) continue;
-    const origens = porNegocio.get(aviso.ref_id) ?? [aviso];
+    if (emitidos.has(negocio)) continue;
+    const origens = porNegocio.get(negocio) ?? [aviso];
     if (origens.length === 1) {
       // Um aviso só não é grupo: um grupo de um item é ruído, não informação.
       itens.push(aviso);
       continue;
     }
-    emitidos.add(aviso.ref_id);
+    emitidos.add(negocio);
     const representante = origens.reduce((a, b) => maisGrave(a, b));
     itens.push({
       ...representante,
-      grupo: { lead_id: aviso.ref_id, total: origens.length, origens },
+      grupo: { lead_id: negocio, total: origens.length, origens },
     });
   }
   return itens;

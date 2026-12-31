@@ -19,12 +19,13 @@
  */
 import { describe, expect, it, vi } from "vitest";
 
+import { DEFAULT_APP_NAME } from "@/lib/branding";
 import {
   CLIENTE_DINAMICO_SIWC,
   ENDPOINT_DE_TOKEN,
   ESCOPO_SIWC,
   ErroDeToken,
-  NOME_DO_CLIENTE_SIWC,
+  NOME_DE_RESERVA_SIWC,
   REDIRECT_URI_SIWC,
   codeChallengeS256,
   criarSessaoPkce,
@@ -299,24 +300,73 @@ describe("a revogação da assinatura", () => {
 });
 
 /**
- * O NOME NA TELA DA OPENAI É O DO APP, NÃO O DA MARCA DA INSTALAÇÃO.
+ * O NOME NA TELA DA OPENAI É O DA MARCA DA INSTALAÇÃO (#5343).
  *
- * A documentação da OpenAI para apps auto-hospedados manda pôr em
- * `agent_name_hint` "o nome real do seu app, usado de forma consistente entre
- * instalações", e só no primeiro registro; na reautorização com o client_id
- * emitido, omitir. Quem quiser outro nome o edita na própria tela de
- * consentimento da OpenAI, antes de aprovar ("display metadata, not
- * identity"). Fonte: https://developers.openai.com/siwc/token-sharing-open-source/sign-in
+ * `agent_name_hint` é metadata de exibição — a própria documentação da OpenAI o
+ * chama de "display metadata, not identity", e a tela de consentimento deixa a
+ * pessoa editar o campo "Nome". A versão anterior deste teste tratava o valor
+ * como identificador do app e congelava o nome do produto ORIGINAL: numa
+ * instalação renomeada em `/admin/marca`, o cliente final do revendedor abria o
+ * consentimento e lia a marca de outra empresa. Medido no post 38825049 da
+ * comunidade (v1.126).
+ *
+ * O que a fonte da OpenAI continua exigindo é o MOMENTO: hint no primeiro
+ * registro, omitido na reautorização com o `client_id` emitido. Isso continua
+ * guardado aqui. Fonte:
+ * https://developers.openai.com/siwc/token-sharing-open-source/sign-in
  */
 describe("agent_name_hint", () => {
-  it("vai no primeiro registro, com o nome fixo do app", () => {
+  it("vai no primeiro registro com o nome da MARCA, não com o nome fixo do produto", () => {
+    const url = new URL(
+      montarUrlDeAutorizacao({
+        codeChallenge: "c",
+        estado: "e",
+        nonce: "n",
+        extAgentHostId: "h",
+        nomeDoAgente: "Vendas Turbo",
+      }),
+    );
+    expect(url.searchParams.get("agent_name_hint")).toBe("Vendas Turbo");
+  });
+
+  it("a reserva é o padrão do produto, lido da fonte única — nada de cópia local do nome", () => {
+    expect(NOME_DE_RESERVA_SIWC).toBe(DEFAULT_APP_NAME);
     const url = new URL(montarUrlDeAutorizacao({ codeChallenge: "c", estado: "e", nonce: "n", extAgentHostId: "h" }));
-    expect(url.searchParams.get("agent_name_hint")).toBe(NOME_DO_CLIENTE_SIWC);
+    expect(url.searchParams.get("agent_name_hint")).toBe(DEFAULT_APP_NAME);
+  });
+
+  it("nome em branco não vira sugestão em branco: vale a reserva", () => {
+    const url = new URL(
+      montarUrlDeAutorizacao({
+        codeChallenge: "c",
+        estado: "e",
+        nonce: "n",
+        extAgentHostId: "h",
+        nomeDoAgente: "   ",
+      }),
+    );
+    expect(url.searchParams.get("agent_name_hint")).toBe(DEFAULT_APP_NAME);
+  });
+
+  it("o nome atravessa `criarSessaoPkce` — é por ali que a tela monta o link", () => {
+    const sessao = criarSessaoPkce("state-marca", {
+      nonce: "n",
+      extAgentHostId: "urn:uuid:h",
+      nomeDoAgente: "Vendas Turbo",
+    });
+    expect(new URL(sessao.url).searchParams.get("agent_name_hint")).toBe("Vendas Turbo");
   });
 
   it("não vai na reautorização com o client_id emitido", () => {
     const url = new URL(
-      montarUrlDeAutorizacao({ codeChallenge: "c", estado: "e", nonce: "n", extAgentHostId: "h", clientId: "emitido" }),
+      montarUrlDeAutorizacao({
+        codeChallenge: "c",
+        estado: "e",
+        nonce: "n",
+        extAgentHostId: "h",
+        clientId: "emitido",
+        nomeDoAgente: "Vendas Turbo",
+      }),
     );
     expect(url.searchParams.get("client_id")).toBe("emitido");
     expect(url.searchParams.has("agent_name_hint")).toBe(false);

@@ -148,29 +148,36 @@ export function camposDeDataDosFunis(
   }));
 }
 
+async function lerPlanos() {
+  return (
+    await apiClient.get<{ data: { planos: PlanoDeTarefas[] } }>("/api/v1/settings/task-plans")
+  ).data;
+}
+
 export function PlanosDeTarefa() {
   const t = useT();
   const qc = useQueryClient();
   const [rascunho, setRascunho] = useState<PlanoDeTarefas | null>(null);
+  const [criando, setCriando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
-  const q = useQuery({
-    queryKey: CHAVE_DA_CONSULTA,
-    queryFn: async () =>
-      (await apiClient.get<{ data: { planos: PlanoDeTarefas[] } }>(
-        "/api/v1/settings/task-plans",
-      )).data,
-  });
+  const q = useQuery({ queryKey: CHAVE_DA_CONSULTA, queryFn: lerPlanos });
 
   const salvar = useMutation({
-    mutationFn: async (planos: PlanoDeTarefas[]) =>
-      (
+    mutationFn: async (mudar: (atuais: PlanoDeTarefas[]) => PlanoDeTarefas[]) => {
+      const atual = await lerPlanos();
+      qc.setQueryData(CHAVE_DA_CONSULTA, atual);
+      return (
         await apiClient.patch<{ data: { planos: PlanoDeTarefas[] } }>(
           "/api/v1/settings/task-plans",
-          { planos },
+          { planos: mudar(atual.planos) },
         )
-      ).data,
-    onSuccess: () => {
+      ).data;
+    },
+    onSuccess: (saved) => {
+      // Each PATCH replaces the whole list. Start the next edit from the
+      // confirmed response, even if the background refresh stalls or fails.
+      qc.setQueryData(CHAVE_DA_CONSULTA, saved);
       // Fechar aqui e não em `guardar`: a mutação é assíncrona, e ler
       // `isError` logo após `mutate()` mediria o estado do turno ANTERIOR.
       setErro(null);
@@ -190,7 +197,7 @@ export function PlanosDeTarefa() {
   const planos = q.data?.planos ?? [];
 
   function guardar() {
-    if (!rascunho || !listaLida) return;
+    if (!rascunho || !listaLida || salvar.isPending) return;
     const nome = rascunho.nome.trim();
     if (!nome) {
       setErro(t("Dê um nome ao plano."));
@@ -242,13 +249,20 @@ export function PlanosDeTarefa() {
         };
       }),
     };
-    const outraVez = planos.some((p) => p.id === pronto.id);
-    salvar.mutate(outraVez ? planos.map((p) => (p.id === pronto.id ? pronto : p)) : [...planos, pronto]);
+    salvar.mutate((atuais) => {
+      if (atuais.some((p) => p.id === pronto.id)) {
+        return atuais.map((p) => (p.id === pronto.id ? pronto : p));
+      }
+      if (!criando) {
+        throw new Error(t("Este plano foi excluído enquanto você editava. Nada foi salvo."));
+      }
+      return [...atuais, pronto];
+    });
   }
 
   function excluir(plano: PlanoDeTarefas) {
-    if (!listaLida) return;
-    salvar.mutate(planos.filter((p) => p.id !== plano.id));
+    if (!listaLida || salvar.isPending) return;
+    salvar.mutate((atuais) => atuais.filter((p) => p.id !== plano.id));
   }
 
   return (
@@ -274,9 +288,10 @@ export function PlanosDeTarefa() {
         </div>
         <Button
           type="button"
-          disabled={!listaLida}
+          disabled={!listaLida || salvar.isPending}
           onClick={() => {
             setErro(null);
+            setCriando(true);
             setRascunho(novoPlano());
           }}
         >
@@ -337,8 +352,10 @@ export function PlanosDeTarefa() {
               <Button
                 type="button"
                 variant="ghost"
+                disabled={salvar.isPending}
                 onClick={() => {
                   setErro(null);
+                  setCriando(false);
                   setRascunho({
                     ...plano,
                     descricao: plano.descricao,
@@ -348,7 +365,12 @@ export function PlanosDeTarefa() {
               >
                 {t("Editar")}
               </Button>
-              <Button type="button" variant="ghost" onClick={() => excluir(plano)}>
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={salvar.isPending}
+                onClick={() => excluir(plano)}
+              >
                 {t("Excluir")}
               </Button>
             </div>

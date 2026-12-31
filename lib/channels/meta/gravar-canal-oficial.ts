@@ -182,6 +182,7 @@ export async function gravarCanalOficial(input: {
     idDaSessao && webhookPathToken
       ? await registrarWebhookDaSessao({
           admin,
+          organizationId: orgId,
           channelSessionId: idDaSessao,
           phoneNumberId,
           wabaId,

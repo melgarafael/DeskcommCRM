@@ -41,6 +41,26 @@ export function chatSegueNaFicha(
 }
 
 /**
+ * O telefone (E.164) para onde a resposta sai quando ela vai pelo chat da última
+ * recebida, ou null quando não dá para provar de quem é o endereço. É o que o modo
+ * de teste do canal compara com a lista de números: avaliar o principal da ficha
+ * deixaria a resposta automática sair para um telefone extra fora da lista.
+ *
+ * `@lid` só vale quando é o `wa_lid` da ficha, que é o do telefone principal. O nono
+ * dígito não é tratado aqui: quem compara com a lista usa `phoneLookupVariants`.
+ */
+export function telefoneDoDestino(
+  chat: string,
+  ficha: { phoneNumber: string | null | undefined; waLid: string | null | undefined },
+): string | null {
+  if (!chatIndividualDaMensagem(chat)) return null;
+  if (chat.endsWith("@lid")) {
+    return ficha.waLid && chat === `${ficha.waLid}@lid` ? (ficha.phoneNumber ?? null) : null;
+  }
+  return `+${chat.slice(0, chat.indexOf("@"))}`;
+}
+
+/**
  * O chat da última mensagem recebida na conversa — só quando a ficha tem telefone
  * extra. Ficha sem extra devolve null SEM olhar as mensagens: quem não tem telefone
  * extra continua exatamente como antes.

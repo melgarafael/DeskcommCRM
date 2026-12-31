@@ -1,5 +1,6 @@
 "use client";
 
+import { Field, FieldRow } from "@/components/ui/field";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import * as React from "react";
 import { toast } from "sonner";
@@ -175,15 +176,15 @@ export function AgentEditor({ agentId, initialData, readOnly = false }: Props) {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-semibold tracking-tight">{agent.name}</h2>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="min-w-0">
+          <h2 className="break-words text-xl font-semibold tracking-tight">{agent.name}</h2>
           <p className="text-xs text-muted-foreground">
             {agent.is_default ? `${t("Agent default")} · ` : ""}
             {t("Criado em")} {new Date(agent.created_at).toLocaleDateString(tagDoIdioma)}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={handleReset} disabled={!dirty || disabled}>
             {t("Descartar")}
           </Button>
@@ -199,7 +200,7 @@ export function AgentEditor({ agentId, initialData, readOnly = false }: Props) {
           <TabsTrigger value="model">{t("Modelo")}</TabsTrigger>
           <TabsTrigger value="rag">RAG</TabsTrigger>
           {agent.channel === "voice" && <TabsTrigger value="voz">{t("Voz")}</TabsTrigger>}
-          <TabsTrigger value="guardrails">Guardrails</TabsTrigger>
+          <TabsTrigger value="guardrails">{t("Guardrails")}</TabsTrigger>
         </TabsList>
 
         <TabsContent value="general">
@@ -236,7 +237,7 @@ export function AgentEditor({ agentId, initialData, readOnly = false }: Props) {
               <Label htmlFor="is_active">{t("Agent ativo")}</Label>
             </div>
             <div className="rounded-md bg-muted/40 p-3 text-xs text-muted-foreground">
-              <strong>{t("Default:")}</strong> {agent.is_default ? t("Sim") : t("Não")} ({t("read-only — gerenciado pelo backend")}).
+              <strong>{t("Default:")}</strong> {agent.is_default ? t("Sim") : t("Não")} ({t("definido pelo sistema")}).
             </div>
           </Card>
         </TabsContent>
@@ -277,9 +278,8 @@ export function AgentEditor({ agentId, initialData, readOnly = false }: Props) {
               disabled={disabled}
             />
 
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-              <div className="space-y-1">
-                <Label>{t("Temperatura (0–2)")}</Label>
+            <FieldRow cols={3} desde="md">
+              <Field label={t("Temperatura (0–2)")}>
                 <Input
                   type="number"
                   step="0.05"
@@ -289,9 +289,8 @@ export function AgentEditor({ agentId, initialData, readOnly = false }: Props) {
                   onChange={(e) => patchConfig({ temperature: Number(e.target.value) })}
                   disabled={disabled}
                 />
-              </div>
-              <div className="space-y-1">
-                <Label>{t("Máximo de tokens (64–4096)")}</Label>
+              </Field>
+              <Field label={t("Máximo de tokens (64–4096)")}>
                 <Input
                   type="number"
                   step="1"
@@ -301,9 +300,8 @@ export function AgentEditor({ agentId, initialData, readOnly = false }: Props) {
                   onChange={(e) => patchConfig({ max_tokens: Number(e.target.value) })}
                   disabled={disabled}
                 />
-              </div>
-              <div className="space-y-1">
-                <Label>{t("Janela de contexto (msgs, 1–50)")}</Label>
+              </Field>
+              <Field label={t("Janela de contexto (msgs, 1–50)")}>
                 <Input
                   type="number"
                   step="1"
@@ -315,8 +313,8 @@ export function AgentEditor({ agentId, initialData, readOnly = false }: Props) {
                   }
                   disabled={disabled}
                 />
-              </div>
-            </div>
+              </Field>
+            </FieldRow>
           </Card>
         </TabsContent>
 
@@ -332,8 +330,9 @@ export function AgentEditor({ agentId, initialData, readOnly = false }: Props) {
                 ausente — ver tests/unit/controle-confidence-threshold-nao-miente.test.ts. */}
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <div className="space-y-1">
-                <Label>{t("Trechos buscados (1–20)")}</Label>
+                <Label htmlFor="rag-top-k">{t("Trechos buscados (1–20)")}</Label>
                 <Input
+                  id="rag-top-k"
                   type="number"
                   step="1"
                   min={1}
@@ -344,8 +343,9 @@ export function AgentEditor({ agentId, initialData, readOnly = false }: Props) {
                 />
               </div>
               <div className="space-y-1">
-                <Label>{t("Limiar de semelhança (0–1)")}</Label>
+                <Label htmlFor="rag-similarity-threshold">{t("Limiar de semelhança (0–1)")}</Label>
                 <Input
+                  id="rag-similarity-threshold"
                   type="number"
                   step="0.01"
                   min={0}
@@ -409,8 +409,9 @@ export function AgentEditor({ agentId, initialData, readOnly = false }: Props) {
                   </Select>
                 </div>
                 <div className="space-y-1">
-                  <Label>{t("Velocidade da fala (0,25–1,5)")}</Label>
+                  <Label htmlFor="voice-speed">{t("Velocidade da fala (0,25–1,5)")}</Label>
                   <Input
+                    id="voice-speed"
                     type="number"
                     step="0.05"
                     min={0.25}

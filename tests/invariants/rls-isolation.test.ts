@@ -144,6 +144,18 @@ beforeAll(() => {
             values (v_org, v_conv, v_sess, v_contact, 'text', 'inbound', 'rls invariant probe');
         end if;
 
+        -- migration 9678 (#4075) — o comentário do Instagram guardado como fato.
+        -- O texto é o que o cliente escreveu PUBLICAMENTE num post; vazar a linha
+        -- entrega ao vizinho quem comentou o quê, e com que palavra — que é
+        -- exatamente o que o gatilho da automação usa para agir.
+        if not exists (select 1 from public.channel_comments where organization_id = v_org) then
+          insert into public.channel_comments
+            (organization_id, channel_session_id, provider, platform, external_id,
+             post_id, author_id, author_username, text, contact_id, comment_created_at)
+          values (v_org, v_sess, 'zernio', 'instagram', 'rls-inv-' || v_org::text,
+                  'rls-inv-post', 'rls-inv-author', 'rls_inv', 'comentário de prova', v_contact, now());
+        end if;
+
         -- migration 0419 — o rascunho sugerido por integração (#1611): o TEXTO
         -- que outro sistema escreveu para esta pessoa, guardado ANTES de alguém
         -- clicar em enviar. Vazar a linha entregaria ao vizinho a mensagem que a
@@ -306,16 +318,6 @@ beforeAll(() => {
         if not exists (select 1 from public.org_guardrail_layers where organization_id = v_org) then
           insert into public.org_guardrail_layers (organization_id, layer, enabled)
             values (v_org, 'jailbreak', true);
-        end if;
-
-        if not exists (select 1 from public.org_memory_versions where organization_id = v_org) then
-          insert into public.org_memory_versions (organization_id, version_number, content)
-            values (v_org, 1, 'RLS invariant memory doc');
-        end if;
-
-        if not exists (select 1 from public.org_memory_entries where organization_id = v_org) then
-          insert into public.org_memory_entries (organization_id, title, body, source)
-            values (v_org, 'RLS invariant entry', 'RLS invariant body', 'manual');
         end if;
 
         if not exists (select 1 from public.skill_activations where organization_id = v_org) then
@@ -697,6 +699,17 @@ beforeAll(() => {
                   encode(sha256(convert_to('rls-invariant-' || v_org::text, 'UTF8')), 'hex'), 15000, 'pendente');
         end if;
 
+        -- migration 9779 (#4093/#4241, Entrega 1 de pagamentos na conversa) -- a
+        -- conta de recebimento da organização. A leitura é org-scoped sem gate de
+        -- papel (a tela de conexão mostra a própria conta para quem atende), e a
+        -- escrita é só do servidor. Vazar a linha entrega ao vizinho o provedor, o
+        -- modo, os quatro últimos da chave e a identidade da conta lida no gateway.
+        if not exists (select 1 from public.organization_payment_gateways where organization_id = v_org) then
+          insert into public.organization_payment_gateways
+            (organization_id, provider, mode, api_key_encrypted, api_key_iv, api_key_tag, api_key_last4)
+          values (v_org, 'asaas', 'teste', decode('01', 'hex'), decode('02', 'hex'), decode('03', 'hex'), '4242');
+        end if;
+
         -- 9419 (#3764, fatia 1) — a identidade de rede social do contato.
         -- Vazar a linha entrega ao vizinho o perfil de uma pessoa que não é
         -- cliente dele. O identificador é distinto por organização porque o
@@ -759,6 +772,8 @@ beforeAll(() => {
  * cabeçalho do caso de `contact_field_proposals` abaixo.
  */
 export const TABLES = [
+  // migration 9678 (#4075) — comentário público do Instagram como fato do CRM.
+  "channel_comments",
   // migration 9336 (#3118, primeira parte) — a mensagem agendada na conversa. A
   // leitura exige a conversa visível pela sessão; a semente usa v_conv, sem dono,
   // que o agent semeado enxerga (visibility_mode padrão).
@@ -770,8 +785,6 @@ export const TABLES = [
   "messages",
   "contacts",
   "crm_leads",
-  "org_memory_versions",
-  "org_memory_entries",
   "skill_activations",
   "ai_routers",
   "ai_router_decisions",
@@ -906,7 +919,8 @@ export const TABLES = [
   // migrations 0374/0375 — a campanha guarda o que foi DITO à pessoa
   // (`rendered_body`) e o endereço para onde foi. Entram aqui no MESMO commit
   // da migration, como a nota acima exige.
-  "campaign_recipients",
+  // `campaign_recipients` é lida de `manager` para cima e o usuário semeado aqui é `agent`: a
+  // prova dela vive em `leitura-de-campanha-e-registro-de-envio.test.ts`.
   "campaign_suppressions",
   "campaigns",
   "campaign_templates",
@@ -986,6 +1000,12 @@ export const TABLES = [
   // leitura é org-scoped E exige o par conversa/organização. A escrita é só do
   // servidor; quem mede isso é `pagamento-recebimentos-escrita-so-do-servidor.test.ts`.
   "pagamento_recebimentos",
+  // migration 9779 (#4093/#4241, Entrega 1 de pagamentos na conversa) — a conta
+  // de recebimento da organização. A leitura é org-scoped sem gate de papel (o
+  // `agent` semeado é controle positivo legítimo); a escrita é só do servidor, e
+  // o SELECT de `authenticated` é por COLUNA, sem as colunas cifradas. Quem mede
+  // o contrato completo é `conta-de-recebimento-entrega1.test.ts`.
+  "organization_payment_gateways",
   // migration 9386 (#4612, fatia 1) — a tabela de valores de negociação e os
   // procedimentos dela. Vazar a linha entrega ao vizinho o preço de partida E o
   // LIMITE até onde a outra empresa aceita ir — o número que ela negocia para

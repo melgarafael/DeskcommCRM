@@ -96,6 +96,12 @@ correspondentes localizados no repo):
   customer 360, contatos, tags, Nuvemshop.
 - **IA nativa** — agentes com RAG por tenant (pgvector), sentiment, handoff IA→humano,
   budget por org, MCP server interno.
+- **MCP para aplicativos de fora (registrado em 25/12/2026)** — o mesmo `/api/mcp` atende o
+  assistente de IA de quem usa o CRM, com o token `dsk_` criado em Configurações → API Tokens ou,
+  desde novembro de 2026 (#4720, migration 9390), por OAuth 2.1 (`app/api/mcp/oauth/`). Medido:
+  token criado pela tela chamando ferramentas de leitura e de escrita numa VPS (sessão de
+  29–30/07/2026 em `docs/testing/user-journey-map.md`). **Não medido:** um aplicativo comercial
+  conectado seguindo o guia (#6829). Guia: `.agents/skills/deskcomm-operacao/references/conectar-uma-ia.md`.
 - **Servidores MCP por agente (migration 9095)** — módulo opcional `mcp_por_agente`, desligado
   de fábrica (doc 252; liga em `/admin/sistema`). Até 5 por agente, modos `nenhuma`,
   `chave_estatica` e `oauth_por_contato` (cada cliente autoriza a própria conta pelo link que o
@@ -110,11 +116,30 @@ correspondentes localizados no repo):
   desligado, `todos` é recusado (`acervo_desligado`) sem chegar ao canal (prova do #3463).
   **Incompleto:** a lista com o histórico DESLIGADO não foi medida no canal real (a sessão de teste
   já o tinha ligado), e ninguém viu o Status num aparelho: a API do canal não lista o próprio Status.
+- **Trabalhadores de IA** — módulo opcional `trabalhadores`, desligado de fábrica: instala-se em
+  `/admin/modulos`, liga-se no servidor com `hostgator-setup-kit/trabalhadores.sh` e por empresa em
+  Configurações › Configurar trabalhadores. **Incompleto:** só servidor x86_64, e uma tarefa por vez por instalação.
+  Guia: `docs/runbooks/trabalhadores.md`.
 - **LGPD** — export e redact via workers, anonimização em cascata, consentimento auditado.
 - **Self-host** — `hostgator-setup-kit`, `baseline.sql` auto-curativo, runbook de produção.
 - **Webhooks & automação** — captação + regras QUANDO/SE/ENTÃO + gatilhos externos.
 - **Operação visível** — transparência do motivo de retenção anti-ban, central de avisos,
   knobs de proteção de envio, propostas do flywheel com gate humano.
+- **Canal de recados (dezembro de 2026) — construído e LIGADO.** A instalação busca um
+  arquivo assinado e mostra avisos e oportunidades de parceiros só a quem administra
+  (`lib/recados/`, rotas em `app/api/v1/system/recados/`, telas em `components/recados/` e
+  `/app/settings/recados`). Desenho: `docs/design/canal-de-recados/arquitetura-tecnica.md`;
+  mapa: `docs/architecture/canal-de-recados.architecture.json`. As chaves do mantenedor vêm
+  dentro do produto (`grep -n -A3 "CHAVES_EMBUTIDAS:" lib/recados/chaves.ts`), e o arquivo
+  mora no endereço de `grep -n "ORIGEM_DOS_RECADOS =" lib/recados/busca.ts`. Quem não quer
+  o canal desliga em Configurações › Recados ou com `RECADOS_GERAL=desligado` no `.env`.
+  **O que ainda não existe:** endereço de parceiro na lista fechada de oportunidades, então
+  oportunidade só sai sem botão (`grep -n "DESTINOS_DE_OPORTUNIDADE:" lib/recados/destinos.ts`);
+  e o vídeo da apresentação (`grep -n "URL_DO_VIDEO_DA_APRESENTACAO" components/recados/regras.ts`).
+  **Como é provado:** no CI, só o desligamento pelo `.env`
+  (`tests/e2e/recados-desligado-no-servidor.spec.ts`), porque a suíte roda com o canal
+  desligado; o canal ligado é provado na bancada por `tests/e2e/recados-canal-ativo.spec.ts`
+  (casos e resultados na J79 de `docs/testing/user-journey-map.md`).
 
 ### Épico de Governança de Atendimento (G1–G6) — COMPLETO
 
@@ -142,7 +167,7 @@ o contrato de governança para agentes de IA externos.
 
 ### Próximo no roadmap (não iniciado — CONFIRMADO no README)
 
-MCP público · flywheel de auto-aprimoramento · templates por nicho (clínica,
+Flywheel de auto-aprimoramento · templates por nicho (clínica,
 imobiliária, infoproduto, serviços) · VTEX e Shopify via adapter · identity probabilística.
 
 ### Dois achados de produto registrados e não endereçados

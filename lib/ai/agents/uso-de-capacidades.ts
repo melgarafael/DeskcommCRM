@@ -200,6 +200,20 @@ export function montarUsoDeCapacidades(input: MontarUsoInput): CapacidadeComUso[
   });
 }
 
+/**
+ * A CHAVE ÚNICA do termo: título do aviso, contagem, dedup E o painel comparam
+ * SEMPRE por aqui (#484). Mora neste módulo, que é puro, para o painel e o
+ * aviso (`aviso-de-busca-vazia.ts`) lerem a MESMA régua. Minúsculas porque "Pizza" e "pizza" são a mesma pergunta do cliente;
+ * espaços colapsados porque "pizza  grande" e "pizza grande" também.
+ *
+ * Não dobra acento de propósito: a régua do repo para busca sem acento é a
+ * coluna do banco (`contacts.busca_sem_acento`), e trazer meia-régua para cá
+ * faria duas verdades sobre o mesmo termo.
+ */
+export function normalizarTermoDaBusca(termo: string): string {
+  return termo.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
 /** Uma linha como `fn_agent_tool_usage_por_termo` devolve. */
 export interface LinhaDeTermo {
   tool_name: string;
@@ -235,7 +249,28 @@ export interface TermoSemResultado {
 export function termosSemResultado(
   linhas: ReadonlyArray<LinhaDeTermo>,
 ): TermoSemResultado[] {
-  return linhas
+  // O banco agrupa pelo termo CRU (`metadata->>'termo'`), e o aviso da Central
+  // agrupa pelo termo normalizado: «Pizza», «pizza» e «PIZZA» abrem UM aviso, e
+  // o painel tem de mostrar UMA linha "3 de 3", não três "1 de 1". A soma vem
+  // antes do filtro: uma variação que achou entra no total da que falhou.
+  const porTermo = new Map<string, LinhaDeTermo>();
+  for (const l of linhas) {
+    const termo = normalizarTermoDaBusca(l.termo);
+    const chave = `${l.tool_name}\u0000${termo}`;
+    const atual = porTermo.get(chave);
+    porTermo.set(
+      chave,
+      atual === undefined
+        ? { ...l, termo }
+        : {
+            ...atual,
+            total: atual.total + l.total,
+            falhas: atual.falhas + l.falhas,
+            ultima_vez: maisRecente(atual.ultima_vez, l.ultima_vez),
+          },
+    );
+  }
+  return [...porTermo.values()]
     .filter((l) => l.falhas > 0)
     .map((l) => ({
       tool_name: l.tool_name,
@@ -251,6 +286,13 @@ export function termosSemResultado(
         b.taxa_de_falha - a.taxa_de_falha ||
         a.termo.localeCompare(b.termo, "pt-BR"),
     );
+}
+
+/** O instante mais recente entre dois ISO-8601 (nulo perde para qualquer data). */
+function maisRecente(a: string | null, b: string | null): string | null {
+  if (a === null) return b;
+  if (b === null) return a;
+  return Date.parse(b) > Date.parse(a) ? b : a;
 }
 
 /** O resumo de uma linha só, para o topo do painel. */

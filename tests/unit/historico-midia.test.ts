@@ -192,7 +192,7 @@ beforeEach(() => {
 describe("mídia do histórico", () => {
   it("imagem com URL: grava media_url, pede a persistência como o ingest e conta", async () => {
     canal.mensagens = [imagem("I1", agora - 86_400)];
-    canal.midia[idCanal("I1")] = { url: "http://canal/files/i1.jpg", erro: false };
+    canal.midia[idCanal("I1")] = { url: "http://canal/api/files/nome-no-canal/i1.jpg", erro: false };
     const db = bancoDeMentira();
     novaImportacao(db);
     const r = await rodarUmaRodada(db.admin as never, IMP, SEM_TETO);
@@ -200,7 +200,7 @@ describe("mídia do histórico", () => {
     expect(r.status).toBe("concluida");
     expect(canal.baixadas).toEqual([["nome-no-canal", TEL, idCanal("I1")]]);
     const msg = db.messages[0]!;
-    expect(msg.media_url).toBe("http://canal/files/i1.jpg");
+    expect(msg.media_url).toBe("http://canal/api/files/nome-no-canal/i1.jpg");
     // as outras chaves da metadata ficam
     expect(msg.metadata).toMatchObject({ historico_importado: "true" });
     expect(emits(db)).toHaveLength(1);
@@ -218,7 +218,7 @@ describe("mídia do histórico", () => {
   it("Foco 5: media.error vira indisponivel, a rodada segue e não tenta de novo", async () => {
     canal.mensagens = [audio("A1", agora - 86_400), imagem("I2", agora - 80_000)];
     canal.midia[idCanal("A1")] = { url: null, erro: true };
-    canal.midia[idCanal("I2")] = { url: "http://canal/files/i2.jpg", erro: false };
+    canal.midia[idCanal("I2")] = { url: "http://canal/api/files/nome-no-canal/i2.jpg", erro: false };
     const db = bancoDeMentira();
     novaImportacao(db);
     const r = await rodarUmaRodada(db.admin as never, IMP, SEM_TETO);
@@ -269,18 +269,18 @@ describe("mídia do histórico", () => {
     expect(db.importacoes.get(IMP)!.cursor).toMatchObject({ indiceConversa: 0, offsetMensagens: 0 });
     // a mensagem ficou `pendente`: a próxima rodada tenta de novo
     expect((db.messages[0]!.metadata as Linha).media_status).toBe("pendente");
-    canal.midia[idCanal("I3")] = { url: "http://canal/files/i3.jpg", erro: false };
+    canal.midia[idCanal("I3")] = { url: "http://canal/api/files/nome-no-canal/i3.jpg", erro: false };
     db.importacoes.set(IMP, { ...db.importacoes.get(IMP)!, status: "rodando" });
     const r2 = await rodarUmaRodada(db.admin as never, IMP, SEM_TETO);
     expect(r2.status).toBe("concluida");
     expect(db.messages).toHaveLength(1);
-    expect(db.messages[0]!.media_url).toBe("http://canal/files/i3.jpg");
+    expect(db.messages[0]!.media_url).toBe("http://canal/api/files/nome-no-canal/i3.jpg");
   });
 
   it("download que lança sempre: rodadas 1 e 2 em erro (tentativas 1 e 2), a 3 desiste e segue", async () => {
     canal.mensagens = [imagem("Q1", agora - 90_000), imagem("Q2", agora - 80_000)];
     canal.midia[idCanal("Q1")] = "lanca";
-    canal.midia[idCanal("Q2")] = { url: "http://canal/files/q2.jpg", erro: false };
+    canal.midia[idCanal("Q2")] = { url: "http://canal/api/files/nome-no-canal/q2.jpg", erro: false };
     const db = bancoDeMentira();
     novaImportacao(db);
     const q1 = () => db.messages.find((m) => m.external_id === idCanal("Q1"))!;
@@ -300,7 +300,7 @@ describe("mídia do histórico", () => {
     expect((q1().metadata as Linha).media_status).toBe("indisponivel");
     expect(q1().media_url).toBeNull();
     // a mídia seguinte foi alcançada
-    expect(db.messages.find((m) => m.external_id === idCanal("Q2"))!.media_url).toBe("http://canal/files/q2.jpg");
+    expect(db.messages.find((m) => m.external_id === idCanal("Q2"))!.media_url).toBe("http://canal/api/files/nome-no-canal/q2.jpg");
     expect(db.importacoes.get(IMP)).toMatchObject({ midias_indisponiveis: 1, midias_baixadas: 1 });
   });
 
@@ -310,7 +310,7 @@ describe("mídia do histórico", () => {
     const db = bancoDeMentira();
     novaImportacao(db);
     expect((await rodarUmaRodada(db.admin as never, IMP, SEM_TETO)).status).toBe("erro");
-    canal.midia[idCanal("R1")] = { url: "http://canal/files/r1.jpg", erro: false };
+    canal.midia[idCanal("R1")] = { url: "http://canal/api/files/nome-no-canal/r1.jpg", erro: false };
     db.importacoes.set(IMP, { ...db.importacoes.get(IMP)!, status: "rodando" });
     expect((await rodarUmaRodada(db.admin as never, IMP, SEM_TETO)).status).toBe("concluida");
     expect(db.messages[0]!.metadata).toMatchObject({ media_status: "solicitada", historico_importado: "true" });
@@ -321,7 +321,7 @@ describe("mídia do histórico", () => {
 
   it("teto de chamadas no meio das mídias: cursor não passa da página; a refeita resolve só as pendentes", async () => {
     canal.mensagens = [imagem("P1", agora - 90_000), imagem("P2", agora - 80_000), imagem("P3", agora - 70_000)];
-    for (const n of ["P1", "P2", "P3"]) canal.midia[idCanal(n)] = { url: `http://canal/files/${n}.jpg`, erro: false };
+    for (const n of ["P1", "P2", "P3"]) canal.midia[idCanal(n)] = { url: `http://canal/api/files/nome-no-canal/${n}.jpg`, erro: false };
     const db = bancoDeMentira();
     novaImportacao(db);
     // 1 (conversas) + 2 (conferência: a página e o fim) + 1 (mensagens) + 1 mídia = 5 chamadas
@@ -357,7 +357,7 @@ describe("mídia do histórico", () => {
       hasMedia: false,
     });
     canal.mensagens = [texto("T1", agora - 95_000), imagem("P1", agora - 90_000), imagem("P2", agora - 80_000)];
-    for (const n of ["P1", "P2"]) canal.midia[idCanal(n)] = { url: `http://canal/files/${n}.jpg`, erro: false };
+    for (const n of ["P1", "P2"]) canal.midia[idCanal(n)] = { url: `http://canal/api/files/nome-no-canal/${n}.jpg`, erro: false };
     const db = bancoDeMentira();
     novaImportacao(db);
     // o ao vivo já tinha gravado T1 antes da importação
@@ -375,7 +375,7 @@ describe("mídia do histórico", () => {
   it("prazo da rodada: não começa download sem tempo para ele; para com o cursor firme e segue na próxima", async () => {
     const nomes = ["D1", "D2", "D3", "D4", "D5"];
     canal.mensagens = nomes.map((n, i) => imagem(n, agora - 90_000 + i));
-    for (const n of nomes) canal.midia[idCanal(n)] = { url: `http://canal/files/${n}.jpg`, erro: false };
+    for (const n of nomes) canal.midia[idCanal(n)] = { url: `http://canal/api/files/nome-no-canal/${n}.jpg`, erro: false };
     // relógio de mentira: cada download leva 10 s
     let relogio = 0;
     canal.aoBaixar = () => {
@@ -459,7 +459,7 @@ describe("mídia do histórico", () => {
   it("tempo esgotado em UM download conta tentativa e segue para a próxima mídia, sem levar a importação a erro", async () => {
     canal.mensagens = [imagem("T1", agora - 90_000), imagem("T2", agora - 80_000)];
     canal.midia[idCanal("T1")] = "tempo";
-    canal.midia[idCanal("T2")] = { url: "http://canal/files/t2.jpg", erro: false };
+    canal.midia[idCanal("T2")] = { url: "http://canal/api/files/nome-no-canal/t2.jpg", erro: false };
     const db = bancoDeMentira();
     novaImportacao(db);
     const r1 = await rodarUmaRodada(db.admin as never, IMP, SEM_TETO);
@@ -468,7 +468,7 @@ describe("mídia do histórico", () => {
     const t1 = () => db.messages.find((m) => m.external_id === idCanal("T1"))!;
     expect(t1().metadata).toMatchObject({ media_status: "pendente", tentativas_midia: 1 });
     // a próxima mídia foi alcançada na mesma rodada
-    expect(db.messages.find((m) => m.external_id === idCanal("T2"))!.media_url).toBe("http://canal/files/t2.jpg");
+    expect(db.messages.find((m) => m.external_id === idCanal("T2"))!.media_url).toBe("http://canal/api/files/nome-no-canal/t2.jpg");
 
     let ultima = r1;
     for (let i = 0; i < 6 && ultima.status === "rodando"; i++) {
@@ -492,7 +492,7 @@ describe("mídia do histórico", () => {
 
   it("só emite persist_requested: nenhum outro evento, nem derivação", async () => {
     canal.mensagens = [imagem("I4", agora - 86_400)];
-    canal.midia[idCanal("I4")] = { url: "http://canal/files/i4.jpg", erro: false };
+    canal.midia[idCanal("I4")] = { url: "http://canal/api/files/nome-no-canal/i4.jpg", erro: false };
     const db = bancoDeMentira();
     novaImportacao(db);
     await rodarUmaRodada(db.admin as never, IMP, SEM_TETO);

@@ -25,6 +25,7 @@ import {
   GATILHO_DE_DATA_DO_FUNIL,
   configDoGatilhoDeData,
 } from "@/lib/automation/gatilho-de-data-do-funil";
+import { GATILHO_DA_ESTADIA, estadiaDaTela, estadiaNaTela, type EstadiaNaTela } from "@/lib/hotelaria/gatilhos";
 import {
   GATILHO_ETAPA_PARADA,
   GATILHO_SILENCIO,
@@ -129,6 +130,8 @@ export type TelaDoGatilho = {
   repetirAposHoras: string;
   data: { pipeline_id: string; campo: string; dias: string };
   tempo: { dias: string; direcao: DirecaoDoSilencio; proteger_pela_agenda: boolean };
+  /** Hotelaria (T5): âncora (chegada/saída) e N dias do gatilho da estadia. */
+  estadia: EstadiaNaTela;
 };
 
 export type AcaoDaRegra = { type: string; config: Record<string, unknown> };
@@ -274,6 +277,7 @@ export function telaDoGatilho(config: unknown): TelaDoGatilho {
       direcao: silencio ? silencio.direcao : "da_equipe",
       proteger_pela_agenda: tempo ? tempo.proteger_pela_agenda : false,
     },
+    estadia: estadiaNaTela(config),
   };
 }
 
@@ -300,6 +304,9 @@ export function triggerConfigDaTela(
       ...base,
       configDaTela: { pipeline_id: tela.data.pipeline_id, campo: tela.data.campo, dias: dias(tela.data.dias) },
     });
+  }
+  if (evento === GATILHO_DA_ESTADIA) {
+    return configAoSalvarDaTela({ ...base, configDaTela: estadiaDaTela(tela.estadia) });
   }
   if (evento === GATILHO_SILENCIO || evento === GATILHO_ETAPA_PARADA) {
     return configAoSalvarDaTela({
@@ -653,6 +660,20 @@ export function inserirDepois(desenho: Desenho, ancoraId: string | null, nova: C
   ligacoes.push({ id: primeira, source: ancora.id, target: nova.id });
   if (antiga) ligacoes.push({ id: proximoId([...ids, primeira], "ligacao"), source: nova.id, target: antiga.target });
   return { caixas, ligacoes };
+}
+
+/**
+ * Se esta caixa pode sair do desenho — a mesma régua do «Excluir caixa» da
+ * barra e do rodapé do painel.
+ *
+ * O gatilho nunca sai (é o começo da automação) e a caixa de condições que
+ * guarda um grupo do topo (`{any:[…]}`) também não (#2727): sem ela o salvar
+ * mandaria `[]`, que vale "todas", e a regra passaria a disparar para todo
+ * mundo.
+ */
+export function caixaPodeSairDoDesenho(dados: DadosDaCaixa): boolean {
+  if (dados.kind === "gatilho") return false;
+  return !(dados.kind === "condicoes" && Boolean(dados.grupoPreservado));
 }
 
 /**

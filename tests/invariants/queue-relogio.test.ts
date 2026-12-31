@@ -1,7 +1,11 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
 
-import { claimJobs, faltaParaOProximoJob } from "@/lib/agent-engine/queue/queue";
+import {
+  claimJobs,
+  faltaParaOProximoJob,
+  SQL_FALTA_PARA_O_PROXIMO_JOB,
+} from "@/lib/agent-engine/queue/queue";
 
 /**
  * O relógio da fila (issue #258) contra Postgres de verdade.
@@ -149,20 +153,54 @@ describe("faltaParaOProximoJob", () => {
     );
     await pool.query("analyze job_queue");
     const { rows } = await pool.query<{ "QUERY PLAN": string }>(
-      `explain (analyze, buffers)
-       select case
-                when min(run_after) is null then null
-                else least(
-                       greatest(extract(epoch from (min(run_after) - now())) * 1000, 0),
-                       86400000
-                     )::int
-              end as falta_ms
-         from job_queue
-        where status = 'pending'`,
+      // O SQL que o worker RODA, e não uma cópia à mão: a cópia antiga seguia
+      // verde enquanto a consulta de verdade mudava de forma (#6200).
+      `explain (analyze, buffers) ${SQL_FALTA_PARA_O_PROXIMO_JOB}`,
     );
     const plano = rows.map((r) => r["QUERY PLAN"]).join("\n");
     expect(plano).toContain("idx_job_queue_claim");
     expect(plano).not.toContain("Seq Scan");
+  });
+
+  it("com a fila pendente cheia, o relógio lê UM registro do índice — não as pendentes", async () => {
+    // O caso acima roda com a fila pendente VAZIA, e aí qualquer predicado cabe
+    // no índice. O que apodrece é o agregado: `min()` sobre uma EXPRESSÃO (a 1ª
+    // versão do #6200 agregava um `case` do job retido) perde o atalho "primeiro
+    // do índice" e passa a ler todas as pendentes — medido com 50 mil, Seq Scan
+    // de 800 buffers em toda rodada ociosa. Aqui a régua é o número de linhas que
+    // cada nó do plano devolveu: o atalho devolve 1.
+    await pool.query(
+      `insert into job_queue (organization_id, contact_id, kind, payload, status, run_after)
+       select $1, null, 'watchdog', '{}'::jsonb, 'done', now()
+         from generate_series(1, 5000)`,
+      [ORG],
+    );
+    await pool.query(
+      `insert into job_queue (organization_id, contact_id, kind, payload, status, run_after)
+       select $1, null, 'watchdog', '{}'::jsonb, 'pending', now() + interval '1 hour' + g * interval '1 second'
+         from generate_series(1, 20000) g`,
+      [ORG],
+    );
+    // Um retido íntegro e um danificado pela corrida da #6128 (horário finito).
+    await pool.query(
+      `insert into job_queue (organization_id, contact_id, kind, payload, status, run_after)
+       values ($1, null, 'watchdog', jsonb_build_object('held_run_after', now()), 'pending', 'infinity'),
+              ($1, null, 'watchdog', jsonb_build_object('held_run_after', now()), 'pending', now() - interval '1 minute')`,
+      [ORG],
+    );
+    await pool.query("analyze job_queue");
+    const { rows } = await pool.query<{ "QUERY PLAN": string }>(
+      `explain (analyze, buffers) ${SQL_FALTA_PARA_O_PROXIMO_JOB}`,
+    );
+    const plano = rows.map((r) => r["QUERY PLAN"]).join("\n");
+    expect(plano).toContain("idx_job_queue_claim");
+    expect(plano).not.toContain("Seq Scan");
+    const linhasPorNo = [...plano.matchAll(/actual time=[\d.]+\.\.[\d.]+ rows=(\d+)/g)].map((m) => Number(m[1]));
+    expect(linhasPorNo.length).toBeGreaterThan(0);
+    expect(Math.max(...linhasPorNo), plano).toBeLessThanOrEqual(1);
+    // E o retido danificado não aparece como vencido.
+    const falta = await faltaParaOProximoJob(pool);
+    expect(falta).toBeGreaterThan(3_500_000);
   });
 
   it("o relógio nunca esconde um job do claim — os estados de fronteira", async () => {

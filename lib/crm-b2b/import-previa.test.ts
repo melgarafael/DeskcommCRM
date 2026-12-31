@@ -252,6 +252,28 @@ describe("totaisDaPrevia", () => {
       repetidas: 1,
       sem_telefone: 1,
       invalidas: 1,
+      invalidas_por_causa: { cnpj: 0, telefone: 1, vazia: 0 },
     });
+  });
+
+  it("diz de onde vêm as inválidas: CNPJ, telefone ou linha em branco", () => {
+    const r = classificarLinhas(
+      [
+        linha(2, { cnpj: "1,23E+13", phone: CEL }),
+        linha(3, { cnpj: "123", person_name: "Dois" }),
+        linha(4, { person_name: "Fone ruim", phone: "123" }),
+        linha(5, {}),
+        linha(6, {}),
+        linha(7, {}),
+        linha(8, { person_name: "Boa", phone: CEL }),
+      ],
+      base(),
+    );
+    const t = totaisDaPrevia(r);
+    expect(t.invalidas).toBe(6);
+    expect(t.invalidas_por_causa).toEqual({ cnpj: 2, telefone: 1, vazia: 3 });
+    // A soma das causas é o total de inválidas: nenhuma linha fica sem explicação.
+    const { cnpj, telefone, vazia } = t.invalidas_por_causa;
+    expect(cnpj + telefone + vazia).toBe(t.invalidas);
   });
 });

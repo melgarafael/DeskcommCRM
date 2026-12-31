@@ -25,11 +25,13 @@ import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
 import {
   ChatCircle,
+  ChatText,
   InstagramLogo,
   MessengerLogo,
   TelegramLogo,
   TiktokLogo,
   WhatsappLogo,
+  YoutubeLogo,
 } from "@/lib/ui/icons";
 
 /** As redes que o produto sabe desenhar. Rede nova entra aqui E em `channelBrand`. */
@@ -39,7 +41,9 @@ export type CanalConhecido =
   | "messenger"
   | "telegram"
   | "tiktok"
-  | "webchat";
+  | "youtube"
+  | "webchat"
+  | "sms";
 
 export interface MarcaDeCanal {
   /** `unknown` é o fallback: sem ícone, cor neutra, rótulo genérico. */
@@ -98,6 +102,15 @@ const MARCAS: Record<CanalConhecido, MarcaDeCanal> = {
     cor: "var(--color-canal-tiktok)",
     Icone: TiktokLogo,
   },
+  // YouTube (issue #5756): a conversa nasce de comentário público — o logo
+  // aparece na Inbox, no cabeçalho e na lista. Fora da paleta de Configurações
+  // enquanto o canal não gerar aviso de mensagem direta.
+  youtube: {
+    id: "youtube",
+    rotulo: "YouTube",
+    cor: "var(--color-canal-youtube)",
+    Icone: YoutubeLogo,
+  },
   // Chat no site (Spec 36): não é rede social, então não tem logo de marca. O
   // balão de conversa do mesmo pacote de ícones é o que a conversa do site é.
   webchat: {
@@ -105,6 +118,14 @@ const MARCAS: Record<CanalConhecido, MarcaDeCanal> = {
     rotulo: "Chat no site",
     cor: "var(--color-canal-webchat)",
     Icone: ChatCircle,
+  },
+  // SMS (#4415): não é marca de ninguém — o ícone é o balão de texto genérico,
+  // e o rótulo é igual em todo idioma.
+  sms: {
+    id: "sms",
+    rotulo: "SMS",
+    cor: "var(--color-canal-sms)",
+    Icone: ChatText,
   },
 };
 

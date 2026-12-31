@@ -2,6 +2,7 @@ import { observeServiceOrigin } from "@/lib/atendimento/origem";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logger } from "@/lib/logger";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { lerPosicaoDeEntrada } from "@/lib/leads/posicao-de-entrada";
 import { emitLeadActivity, stageChangeReason } from "@/lib/leads/activity-emitter";
 import { registraFalhaDeAtividade } from "@/lib/leads/activity-write-failure";
@@ -190,7 +191,12 @@ export async function moverLeadParaEtapaDeAgendamento(
     .eq("id", leadRow.stage_id)
     .maybeSingle();
 
-  const serviceOrigin = await observeServiceOrigin(admin, input.organizationId, leadRow.contact_id);
+  // Origem e evento saem pelo client de SERVIÇO (issue #6211): pela sessão da
+  // Agenda, `fn_service_observe_command` é negada a `authenticated` (migration
+  // 0223) e `emit_event` recusa `service_origin` de quem tem `auth.uid()`
+  // (migration 9637). As leituras e o UPDATE seguem pelo client recebido.
+  const servico = createAdminClient();
+  const serviceOrigin = await observeServiceOrigin(servico, input.organizationId, leadRow.contact_id);
   const posicao = await lerPosicaoDeEntrada(admin, input.organizationId, etapaRow.id);
   const { data: atualizadas, error: erroUpdate } = await admin
     .from("crm_leads")
@@ -236,7 +242,7 @@ export async function moverLeadParaEtapaDeAgendamento(
   // Mesmo evento que `agent-stage-sync.ts` e `handoff-stage-move.ts` emitem ao
   // mover o card — para que regras de automação e follow-up que escutam
   // `lead.stage_changed` reajam igual, seja qual for a mão que moveu o card.
-  const { error: erroEvento } = await admin.rpc("emit_event" as never, {
+  const { error: erroEvento } = await servico.rpc("emit_event" as never, {
     p_event_type: "lead.stage_changed",
     p_entity_kind: "crm_lead",
     p_entity_id: leadRow.id,

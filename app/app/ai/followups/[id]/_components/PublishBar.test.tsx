@@ -59,12 +59,12 @@ const FLUXO: FollowupFlowDetailRow = {
 
 const GRAFO: FlowGraph = { nodes: [], edges: [] };
 
-function montar(selection: "node" | "edge" | null) {
+function montar(selection: "node" | "edge" | null, flow = FLUXO) {
   const onDeleteSelection = vi.fn();
   render(
     <PublishBar
       flowId="fluxo-1"
-      flow={FLUXO}
+      flow={flow}
       graph={GRAFO}
       dirty={false}
       selection={selection}
@@ -138,4 +138,13 @@ describe("PublishBar — excluir a seleção pede confirmação", () => {
     expect(screen.queryByTestId("delete-selection")).toBeNull();
     expect(screen.getByTestId("delete-followup-flow")).toBeInTheDocument();
   });
+});
+
+
+it.each([
+  ["followup", "/app/ai/followups"],
+  ["atendimento", "/app/ai/atendimento"],
+] as const)("voltar do editor de %s leva à sua própria lista", (surface, destino) => {
+  montar(null, { ...FLUXO, surface });
+  expect(screen.getByRole("link", { name: /Voltar de/ })).toHaveAttribute("href", destino);
 });

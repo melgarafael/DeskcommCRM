@@ -53,8 +53,10 @@
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
 
+import { redigirTextoDoProvedor } from "@/lib/agent-engine/edge/llm/run-model-call";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { ok, fail } from "@/lib/api/wrappers";
+import { semLinhasPessoais } from "@/lib/inbox/contato-e-pessoal";
 import { logger } from "@/lib/logger";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -107,6 +109,15 @@ interface LlmCallRow {
   preview_run_id: string | null;
 }
 
+/**
+ * A chamada principal do teste (botão Testar): é a única que mostra a pergunta,
+ * a resposta e as ações do run. As outras chamadas do mesmo teste (#4664) são
+ * dry-run, mas não são donas desse texto.
+ */
+function levaOTextoDoTeste(c: LlmCallRow): boolean {
+  return c.purpose === "agent_preview" && c.contact_id === null;
+}
+
 /** O que o run de PRÉVIA guarda (#4426) e a linha de teste passa a mostrar. */
 export interface ConteudoDoTeste {
   input_text: string | null;
@@ -152,7 +163,7 @@ async function textosDoTeste(
   const ids = Array.from(
     new Set(
       chamadas
-        .filter((c) => c.purpose === "agent_preview" && c.contact_id === null)
+        .filter(levaOTextoDoTeste)
         .map((c) => c.preview_run_id)
         .filter((id): id is string => typeof id === "string" && id !== ""),
     ),
@@ -190,8 +201,13 @@ async function textosDoTeste(
  */
 export function paraLinhaDeExecucao(
   c: LlmCallRow,
-  texto: ConteudoDoTeste | null = null,
+  textoDoRun: ConteudoDoTeste | null = null,
 ): Record<string, unknown> {
+  // O texto e as ações são do run inteiro, e o checkpoint e os classificadores
+  // do mesmo teste carregam o mesmo `preview_run_id` (#4664). Só a chamada
+  // principal os exibe; repetir nas outras atribuiria a elas ações que não
+  // propuseram.
+  const texto = levaOTextoDoTeste(c) ? textoDoRun : null;
   return {
     id: c.id,
     organization_id: c.organization_id,
@@ -207,7 +223,7 @@ export function paraLinhaDeExecucao(
     status: STATUS_DO_BANCO_PARA_A_TELA[c.status ?? ""] ?? (c.status ?? "completed"),
     abort_reason: null,
     error_code: c.error_code,
-    error_message: c.error_message,
+    error_message: c.error_message && redigirTextoDoProvedor(c.error_message),
     tokens_in: c.input_tokens,
     tokens_out: c.output_tokens,
     cost_cents: c.cost_cents,
@@ -223,9 +239,12 @@ export function paraLinhaDeExecucao(
     // (`reply-drafts.ts`, `kind: "assisted"`) grava o mesmo purpose sobre conversa
     // real com contato real. O que separa o ensaio é o contato: o sandbox roda com
     // `contactId: null` (`TurnPreview.contactId` — "null means a scenario"), e é
-    // isso que chega a `llm_calls.contact_id`. Versão e run do teste não estão em
-    // `llm_calls`.
-    is_dry_run: c.purpose === "agent_preview" && c.contact_id === null,
+    // isso que chega a `llm_calls.contact_id`. Desde a #4664, o checkpoint e os
+    // classificadores do teste também gravam o agente e o `preview_run_id` — sem
+    // o segundo termo, apareceriam na aba como atendimento real. O assistido tem
+    // contato e continua real; o turno real tem `preview_run_id` nulo.
+    is_dry_run:
+      c.contact_id === null && (c.purpose === "agent_preview" || c.preview_run_id !== null),
     // #4426: o conteúdo do teste, quando a linha é de teste. `null` em toda
     // execução real — e não `""`, que a tela desenharia como caixa vazia.
     input_text: texto?.input_text ?? null,
@@ -332,7 +351,10 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
       ? encodeCursor({ started_at: last.started_at as string, id: last.id as string })
       : null;
 
-  return ok(slice, {
+  // O cursor é o da página lida; por token, a execução de contato pessoal não sai.
+  const visiveis =
+    authz.via === "token" ? await semLinhasPessoais(organizationId, slice, { contact_id: "contacts" }) : slice;
+  return ok(visiveis, {
     requestId,
     meta: { cursor: nextCursor, has_more: hasMore },
   });

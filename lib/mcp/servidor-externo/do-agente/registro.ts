@@ -19,7 +19,7 @@
  * apenas para o chamador de servidor que pediu, e `paraATela` remove tudo que
  * não seja `last4`.
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { createAdminClient } from "@/lib/supabase/admin";
 import { z } from "zod";
 
 import { assertSafeOutboundUrl } from "@/lib/automation/outbound-url";
@@ -139,7 +139,7 @@ export function semSegredo(s: ServidorDoAgenteComSegredo): ServidorDoAgente {
  * segue com o catálogo compilado) com o motivo no log.
  */
 export async function lerServidoresDoAgente(
-  supabase: SupabaseClient,
+  supabase: ReturnType<typeof createAdminClient>,
   organizationId: string,
   agentId: string,
   opcoes?: { somenteAtivos?: boolean },
@@ -167,7 +167,7 @@ export async function lerServidoresDoAgente(
 
 /** Um servidor pelo id, sempre dentro da organização dada. */
 export async function lerServidor(
-  supabase: SupabaseClient,
+  supabase: ReturnType<typeof createAdminClient>,
   organizationId: string,
   servidorId: string,
 ): Promise<ServidorDoAgenteComSegredo | null> {

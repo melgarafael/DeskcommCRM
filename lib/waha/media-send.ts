@@ -8,10 +8,16 @@ export interface OutboundMedia {
   mime: string;
   filename?: string | null;
   caption?: string | null;
+  /**
+   * Vídeo como NOTA DE VÍDEO (o "vídeo bolinha"): `asNote` do `sendVideo`, que
+   * o NOWEB grava como `ptv`. Sem legenda — o WhatsApp não mostra legenda na
+   * bolinha. Ausente = vídeo comum, byte a byte como antes.
+   */
+  comoNotaDeVideo?: boolean | null;
 }
 
 export interface WahaSendPlan {
-  endpoint: "sendImage" | "sendVideo" | "sendVoice" | "sendFile";
+  endpoint: "sendImage" | "sendVideo" | "sendVoice" | "sendFile" | "sendSticker";
   payload: Record<string, unknown>;
 }
 
@@ -22,7 +28,13 @@ export function wahaSendPlanFor(kind: string, media: OutboundMedia): WahaSendPla
   switch (kind) {
     case "image":
       return { endpoint: "sendImage", payload: { file, ...(media.caption ? { caption: media.caption } : {}) } };
+    case "sticker":
+      // Figurinha: `POST /api/sendSticker`. Sem legenda — o WhatsApp não tem.
+      return { endpoint: "sendSticker", payload: { file } };
     case "video":
+      if (media.comoNotaDeVideo) {
+        return { endpoint: "sendVideo", payload: { file, convert: true, asNote: true } };
+      }
       return {
         endpoint: "sendVideo",
         payload: { file, convert: true, ...(media.caption ? { caption: media.caption } : {}) },

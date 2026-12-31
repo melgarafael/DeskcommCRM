@@ -52,3 +52,22 @@ describe("letras além do português", () => {
     expect(filtrarDestinos(DESTINOS, "Øyvind").map((d) => d.id)).toEqual(["6"]);
   });
 });
+
+describe("phone lookup for named forwarding destinations", () => {
+  const clientes = [
+    { id: "1", rotulo: "Maria Silva", telefone: "+551187654321" },
+    { id: "2", rotulo: "Maria Silva", telefone: "+5511987658765" },
+    { id: "3", rotulo: "Maria Silva" },
+  ];
+
+  it.each(["4321", "(11) 98765-4321", "+55 (11) 8765-4321"])(
+    "matches the stored or displayed number for %s",
+    (query) => {
+      expect(filtrarDestinos(clientes, query)).toEqual([clientes[0]]);
+    },
+  );
+
+  it.each(["customer 4321", "321", "---"])("keeps %s out of phone matches", (query) => {
+    expect(filtrarDestinos(clientes, query)).toEqual([]);
+  });
+});

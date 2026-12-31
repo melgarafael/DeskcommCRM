@@ -154,6 +154,18 @@ beforeAll(() => {
  * arquivo tem de EXISTIR: exceção que aponta para teste que sumiu não prova nada.
  */
 const PROVA_DE_MODULO: Record<string, { readonly arquivo: string; readonly razao: string }> = {
+  feegow_conexoes: {
+    arquivo: "tests/invariants/feegow-provisionadora.test.ts",
+    razao: "A sessão não tem privilégios na tabela que guarda a configuração cifrada.",
+  },
+  feegow_recibos: {
+    arquivo: "tests/invariants/feegow-provisionadora.test.ts",
+    razao: "A sessão não tem acesso direto aos recibos; o acesso é mediado pela aplicação.",
+  },
+  feegow_cadastros: {
+    arquivo: "tests/invariants/feegow-provisionadora.test.ts",
+    razao: "A sessão não tem acesso direto ao vínculo entre o contato e o paciente externo.",
+  },
   amigo_connections: {
     arquivo: "tests/invariants/amigo-modulo.test.ts",
     razao:
@@ -178,6 +190,21 @@ const PROVA_DE_MODULO: Record<string, { readonly arquivo: string; readonly razao
     arquivo: "tests/invariants/amigo-modulo.test.ts",
     razao:
       "Recibo semeado em A e em B: a gestão de A lê exatamente o de A (contagem 1) e zero quando filtra pela organização B.",
+  },
+  hotelaria_propriedades: {
+    arquivo: "tests/invariants/hotelaria-modulo.test.ts",
+    razao:
+      "Propriedade semeada em A e em B: a sessão de A lê exatamente a de A (contagem 1) e zero filtrando por B; segredo, credencial e amostra dão permission denied e a sessão não escreve.",
+  },
+  hotelaria_reservas: {
+    arquivo: "tests/invariants/hotelaria-modulo.test.ts",
+    razao:
+      "Reserva semeada em A: a sessão de A lê 1, não escreve, e a FK composta recusa reserva com propriedade ou contato da organização B (23503).",
+  },
+  hotelaria_recebimentos: {
+    arquivo: "tests/invariants/hotelaria-modulo.test.ts",
+    razao:
+      "Recibo semeado em A e em B: a sessão de A lê exatamente o de A (contagem 1) e zero quando filtra pela organização B; inserir pela sessão é recusado.",
   },
   email_cadences: {
     arquivo: "tests/invariants/cadencias-consentimento-isolamento.test.ts",
@@ -290,6 +317,153 @@ const PROVA_DE_MODULO: Record<string, { readonly arquivo: string; readonly razao
       "organização e zero do vizinho nos dois sentidos; agent e viewer da MESMA organização " +
       "leem zero; authenticated e anon sem insert/update/delete (escrita só pelo service_role); " +
       "protocolo único POR organização e forma fechada cobrada por CHECK.",
+  },
+  canvas_ai_histories: {
+    arquivo: "tests/invariants/assistente-historico-dos-editores.test.ts",
+    razao:
+      "Sem SELECT para authenticated: nenhuma sessão lê o histórico dos editores, nem o da " +
+      "própria organização; a função que anexa recusa anon e authenticated e só o service_role " +
+      "a executa.",
+  },
+  trabalhadores_equipe: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: viewer, agent, manager e admin da própria empresa e anon recebem permission denied nos quatro comandos; quem lê a equipe de IA é o servidor.",
+  },
+  trabalhadores_rotinas: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: nenhum papel da sessão lê ou grava o pedido recorrente (permission denied nos quatro comandos), e apagar a rotina conserva a tarefa que ela gerou.",
+  },
+  trabalhadores_tarefas: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: o pedido e o período não são lidos nem gravados pela sessão, e a tarefa de uma empresa não aponta para trabalhador da outra (23503).",
+  },
+  trabalhadores_execucoes: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: a situação e o motivo da falha de cada tentativa são só do servidor; os quatro comandos da sessão, em todo papel, dão permission denied.",
+  },
+  trabalhadores_leituras: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: a sessão não vê quais conversas foram lidas, e a leitura com conversa de outra empresa é recusada na criação e na troca, mesmo pelo servidor.",
+  },
+  trabalhadores_relatorios: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: os totais do período são negados a todos os papéis e a anon, e a política restritiva esconde a linha até de quem ganhasse o privilégio.",
+  },
+  trabalhadores_achados: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: título e explicação falam de clientes, e nenhum papel da sessão os lê, nem o admin da própria empresa; permission denied nos quatro comandos.",
+  },
+  trabalhadores_provas: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: a sessão não lê nem grava, a prova com conversa de outra empresa é recusada, e apagar a conversa deixa a prova contando, sem o vínculo.",
+  },
+  trabalhadores_correcoes: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: o texto da correção é negado a todos os papéis da sessão e a anon; service_role lê e grava as linhas das duas empresas no mesmo arquivo.",
+  },
+  trabalhadores_equipe_revisoes: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: o histórico da configuração, com instruções da empresa, é negado a todos os papéis da sessão nos quatro comandos.",
+  },
+  trabalhadores_contas: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: quem ligou qual conta, e em que situação ela está, é negado à sessão nos quatro comandos; a tela lê pelo servidor.",
+  },
+  trabalhadores_disparos: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: a sessão não lê nem grava, e o disparo não aponta para rotina de outra empresa (chave composta, 23503).",
+  },
+  trabalhadores_vinculos: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: o alvo de outra empresa é recusado na criação e na troca, e a sessão recebe permission denied nos quatro comandos.",
+  },
+  trabalhadores_dependencias: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: a tarefa não depende de tarefa de outra empresa (chave composta, 23503), e a sessão não lê nem grava.",
+  },
+  trabalhadores_comentarios: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: a conversa entre a pessoa e o trabalhador é negada à sessão, e não entra em tarefa de outra empresa (23503).",
+  },
+  trabalhadores_eventos: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: o registro do que o trabalhador fez é negado à sessão nos quatro comandos e recusa texto livre por regra do banco.",
+  },
+  trabalhadores_selecao: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: a lista de conversas a ler é negada à sessão, e conversa de outra empresa é recusada mesmo pelo servidor.",
+  },
+  trabalhadores_marcos: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: até onde cada conversa foi lida é negado à sessão, e conversa de outra empresa é recusada mesmo pelo servidor.",
+  },
+  trabalhadores_entregas: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: o texto entregue pode falar de clientes: permission denied nos quatro comandos para todos os papéis e anon.",
+  },
+  trabalhadores_propostas: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: o conteúdo proposto é negado à sessão nos quatro comandos; a tela recebe pelo servidor, já conferido.",
+  },
+  trabalhadores_itens: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: o antes e o depois de cada item são negados à sessão, e o alvo de outra empresa é recusado (23503).",
+  },
+  trabalhadores_decisoes: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: negada à sessão, e nem o servidor altera ou apaga: só lê e acrescenta (permission denied em update e delete).",
+  },
+  trabalhadores_ensaios: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: o ensaio é negado à sessão nos quatro comandos, e o agente de outra empresa é recusado (23503).",
+  },
+  trabalhadores_ensaio_casos: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: a pergunta fictícia do caso é negada à sessão, e a conversa de origem de outra empresa é recusada (23503).",
+  },
+  trabalhadores_avaliacoes: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: o resultado medido é negado à sessão nos quatro comandos, em todos os papéis e em anon.",
+  },
+  trabalhadores_avaliacao_alvos: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: quem está no grupo medido é negado à sessão, e contato de outra empresa não entra (chave composta, 23503).",
+  },
+  trabalhadores_negocios_anteriores: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: de quem o negócio era é negado à sessão nos quatro comandos, em todos os papéis e em anon.",
+  },
+  trabalhadores_metricas: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: o número citado pela análise é negado à sessão, e não entra em tarefa de outra empresa (23503).",
   },
 };
 
@@ -695,7 +869,14 @@ describe("D8 — as varreduras de RLS, security definer e cascata de LGPD com os
       const comOrg = comOrganizationId(TABELAS_DE_MODULO);
       expect(comOrg.length).toBeGreaterThanOrEqual(2);
       for (const tabela of comOrg) {
-        const podeLer = booleano(sql(`select has_table_privilege('authenticated', 'public.${tabela}', 'select');`));
+        // `has_any_column_privilege`, não `has_table_privilege`: a tabela que a sessão lê por
+        // grant de COLUNA (para esconder um segredo, como `hotelaria_propriedades`) é legível,
+        // e a prova dela é a contagem pela RLS. `has_table_privilege` dava falso para ela e a
+        // mandava ao ramo "fechada", onde o `count(*)` passava e a régua reprovava o certo.
+        // Grant de tabela também conta aqui: para as outras tabelas nada muda.
+        const podeLer = booleano(
+          sql(`select has_any_column_privilege('authenticated', 'public.${tabela}', 'select');`),
+        );
         if (podeLer) {
           const esperado = Number(
             sql(`select count(*) from public.${tabela} where organization_id = '${GOV_ORG}';`),

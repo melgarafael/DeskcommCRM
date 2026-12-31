@@ -161,6 +161,16 @@ describe("aviso positivo nunca faz o status voltar (fatia 1)", () => {
     expect(filas[0]).toMatchObject({ status: "sent", ack: 1 });
   });
 
+  it("⭐ enviada com ack 0 + aviso 1: grava o ack do servidor SEM mudar o status", async () => {
+    // O envio normal grava `sent`/`ack 0` (#5405). Antes, o aviso 1 só cobria
+    // `sending`, então esta linha ficava `ack 0` para sempre e o número era
+    // acusado de mudo mesmo tendo chegado ao servidor do WhatsApp.
+    const filas = [linha({ status: "sent", ack: 0 })];
+    const { admin } = banco(filas);
+    await chegarAviso(admin, 1);
+    expect(filas[0]).toMatchObject({ status: "sent", ack: 1, delivered_at: null, read_at: null });
+  });
+
   it("aviso 0 (pendente) não mexe em nada", async () => {
     const filas = [linha({ status: "sent", ack: 1 })];
     const { admin } = banco(filas);

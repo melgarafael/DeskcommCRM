@@ -21,11 +21,12 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
+import { pessoaisEntre } from "@/lib/inbox/contato-e-pessoal";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { requireSupportWrite } from "@/lib/impersonate/support";
-import { moduloLigado } from "@/lib/instalacao/modulos";
+import { moduloDaEmpresaLigado } from "@/lib/organizacao/capacidades";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -54,9 +55,6 @@ export async function GET(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
   // #1907 — `loyalty_ledger` é tabela do módulo `financeiro`: sem ele instalado a
   // rota não existe (404), mesmo molde das rotas de comandas.
-  if (!(await moduloLigado(createAdminClient(), "financeiro"))) {
-    return fail("not_found", "Not found", 404, { requestId });
-  }
   // Leitura do saldo e do extrato: sessão OU token `mcp:read`.
   const authz = await resolveAuthDual(req, {
     requestId,
@@ -65,12 +63,22 @@ export async function GET(req: NextRequest): Promise<Response> {
     scope: "mcp:read",
   });
   if (!authz.ok) return authz.response;
+  // #5178 — módulo da EMPRESA por cima do teto da instalação: empresa ligada
+  // na instalação e desligada aqui dá 404, a MESMA resposta do módulo ausente.
+  if (!(await moduloDaEmpresaLigado(createAdminClient(), authz.organizationId, "comandas"))) {
+    return fail("not_found", "Not found", 404, { requestId });
+  }
   const teto = await tetoDeEscritaDoToken(authz, "financeiro_fidelidade_saldo", requestId);
   if (teto) return teto;
 
   const contactId = new URL(req.url).searchParams.get("contact_id");
   if (!contactId) {
     return fail("validation_failed", "Informe o contato.", 422, { requestId });
+  }
+
+  // Para o token, contato pessoal responde como o que não tem movimento, que é também a do inexistente.
+  if (authz.via === "token" && (await pessoaisEntre(authz.organizationId, "contacts", [contactId])).size > 0) {
+    return ok({ contact_id: contactId, saldo: 0, extrato: [] }, { requestId });
   }
 
   const supabase = authz.supabase;
@@ -103,14 +111,17 @@ export async function POST(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
   // #1907 — `loyalty_ledger` é tabela do módulo `financeiro`: sem ele instalado a
   // rota não existe (404), mesmo molde das rotas de comandas.
-  if (!(await moduloLigado(createAdminClient(), "financeiro"))) {
-    return fail("not_found", "Not found", 404, { requestId });
-  }
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
 
   const authz = await requireRole("agent", { requestId, resource: "financeiro" });
   if (!authz.ok) return authz.response;
+  // #5178 — módulo da EMPRESA por cima do teto da instalação: empresa ligada
+  // na instalação e desligada aqui dá 404, a MESMA resposta do módulo ausente.
+  // `requireRole` devolve `org`, não `organizationId` — o id sai de `authz.org.orgId`.
+  if (!(await moduloDaEmpresaLigado(createAdminClient(), authz.org.orgId, "comandas"))) {
+    return fail("not_found", "Not found", 404, { requestId });
+  }
 
   const lido = movimentoSchema.safeParse(await req.json().catch(() => ({})));
   if (!lido.success) {

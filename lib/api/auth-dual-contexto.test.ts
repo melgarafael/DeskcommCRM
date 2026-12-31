@@ -8,6 +8,9 @@
  *  - pessoa removida da organização, JWT de outra organização/instalação, vencido, de outra chave,
  *    ou sem chave configurada ⇒ 403 `module_context_invalid`;
  *  - escrita de módulo com acompanhamento de suporte restrito ⇒ 403;
+ *  - ESCRITA consentida com o token REAL (só `mcp:read`, `role:viewer`) passa: o escopo da porta é
+ *    atendido pela decisão de área e modo (Spec 33). Fora do consentido, ou em poder separado, a
+ *    recusa nomeia o motivo e a tentativa vai para o audit, com a pessoa do JWT (`person_id`);
  *  - sem token de módulo, o cabeçalho `X-Module-Context` não muda nada.
  */
 import { generateKeyPairSync, randomUUID } from "node:crypto";
@@ -22,6 +25,7 @@ import { resolveAuthDual } from "./auth-dual";
 
 const h = vi.hoisted(() => ({ pem: "" }));
 
+vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => {}) }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn(async () => ({})) }));
 vi.mock("@/lib/impersonate/support", () => ({ supportCallbackWriteAllowed: vi.fn(async () => true) }));
@@ -61,6 +65,7 @@ vi.mock("@/lib/mcp/auth", async () => {
   return { ...actual, validateBearerToken: vi.fn() };
 });
 const { validateBearerToken } = await import("@/lib/mcp/auth");
+const { audit } = await import("@/lib/audit");
 
 function novaChavePem(): string {
   const { privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
@@ -95,17 +100,23 @@ function req(metodo: string, caminho: string, contexto?: string) {
   });
 }
 
+/**
+ * O token como ele NASCE (`fn_module_issue_token`): só `mcp:read`, `role:viewer` e o ator. O
+ * `mcp:write` do fixture antigo era um escopo que o token real nunca tem (#5306).
+ */
 function moduloAutenticado(papelDoToken: "viewer" | "manager" = "viewer") {
   vi.mocked(validateBearerToken).mockResolvedValue({
     organizationId: ORG,
     role: papelDoToken,
     actor: { type: "module", id: TOKEN, slug: "acme/comanda" },
     apiTokenId: TOKEN,
-    scopes: ["mcp:read", "mcp:write", `role:${papelDoToken}`, "actor:module:acme/comanda"],
+    scopes: ["mcp:read", `role:${papelDoToken}`, "actor:module:acme/comanda"],
   });
 }
 
-function pacote(papelDaPessoa: string | null) {
+const AREAS = ["area.contatos.leitura", "area.contatos.escrita"];
+
+function pacote(papelDaPessoa: string | null, areas: string[] = AREAS) {
   banco.linhas = {
     api_tokens: { extension_installation_id: INST, module_slug: "acme/comanda", revoked_at: null },
     extension_installations: {
@@ -114,13 +125,10 @@ function pacote(papelDaPessoa: string | null) {
       disabled_at: null,
       removed_at: null,
       extension_artifacts: {
-        manifest: { profile: "connected", host_api: { min: 2, max: 2 }, permissions: ["area.contatos.leitura", "area.contatos.escrita"] },
+        manifest: { profile: "connected", host_api: { min: 2, max: 2 }, permissions: areas },
       },
     },
-    organization_extensions: {
-      enabled: true,
-      consented_areas: ["area.contatos.leitura", "area.contatos.escrita"],
-    },
+    organization_extensions: { enabled: true, consented_areas: areas },
     user_organizations: papelDaPessoa ? { role: papelDaPessoa } : null,
   };
 }
@@ -302,6 +310,59 @@ describe("acompanhamento de suporte", () => {
     pacote("agent");
     const r = await resolveAuthDual(req("POST", "/api/v1/contacts", await jwt()), ESCRITA);
     expect(r.ok).toBe(true);
+  });
+});
+
+describe("escrita com o token REAL do módulo (Spec 33)", () => {
+  const ESCRITA = { requestId: "r", resource: "contacts", scope: "mcp:write", role: "agent" } as const;
+
+  it("escrita em área consentida com JWT de pessoa agent passa (o token só tem `mcp:read`)", async () => {
+    moduloAutenticado();
+    pacote("agent");
+    const r = await resolveAuthDual(req("POST", "/api/v1/contacts", await jwt()), ESCRITA);
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.pessoaDoModulo).toBe(PESSOA);
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("sem JWT a mesma escrita recusa: sem pessoa o papel efetivo é `viewer`", async () => {
+    moduloAutenticado();
+    pacote("agent");
+    const r = await resolveAuthDual(req("POST", "/api/v1/contacts"), ESCRITA);
+    await recusa(r, "forbidden_role");
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "authz.denied",
+        actorApiTokenId: TOKEN,
+        resourceType: "contacts",
+        metadata: expect.objectContaining({ motivo: "forbidden_role", module: "acme/comanda" }),
+      }),
+    );
+  });
+
+  it("poder separado `conversations:write` recusa com motivo e ATRIBUI a pessoa no audit", async () => {
+    moduloAutenticado();
+    pacote("manager", [...AREAS, "area.conversas.escrita"]);
+    const r = await resolveAuthDual(req("POST", `/api/v1/conversations/${PESSOA}/close`, await jwt()), {
+      requestId: "r",
+      resource: "conversations",
+      role: "agent",
+      scope: "conversations:write",
+    });
+    await recusa(r, "forbidden_role");
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "authz.denied",
+        actorApiTokenId: TOKEN,
+        resourceType: "conversations",
+        metadata: expect.objectContaining({
+          motivo: "forbidden_role",
+          escopo: "conversations:write",
+          module: "acme/comanda",
+          person_id: PESSOA,
+        }),
+      }),
+    );
   });
 });
 

@@ -17,6 +17,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { NextRequest } from "next/server";
 
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
+import { lerCorpoComTeto } from "@/lib/api/corpo-com-teto";
 import { fail, ok } from "@/lib/api/wrappers";
 import { segredoDoWebhook } from "@/lib/cobranca/configuracao";
 import { ipDoCliente } from "@/lib/http/ip-do-cliente";
@@ -52,13 +53,9 @@ export async function POST(req: NextRequest, { params }: Rota) {
   // que quem chamou quisesse.
   const assinatura = provedor === "stripe" ? req.headers.get("stripe-signature") : null;
 
-  if (Number(req.headers.get("content-length") ?? "0") > LIMITE_DO_CORPO) {
-    return fail("payload_too_large", "Aviso grande demais.", 413, { requestId });
-  }
-  const corpo = await req.text();
-  if (Buffer.byteLength(corpo, "utf8") > LIMITE_DO_CORPO) {
-    return fail("payload_too_large", "Aviso grande demais.", 413, { requestId });
-  }
+  const lido = await lerCorpoComTeto(req, LIMITE_DO_CORPO, { requestId, acimaDoTeto: "Aviso grande demais." });
+  if (!lido.ok) return lido.response;
+  const corpo = await lido.corpo.text();
 
   // `req.nextUrl` vai junto porque o aviso do Efi se autentica na URL (não assina o
   // corpo): é dela que saem o token e a empresa dona. Stripe e Asaas a ignoram.

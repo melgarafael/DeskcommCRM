@@ -23,7 +23,7 @@
  * inalterado — é o requisito explícito de preservar o comportamento atual.
  */
 import type { MappedLead } from "@/lib/webhooks/inbound";
-import { ehChaveDeAnuncio, normalizePhoneBR } from "@/lib/webhooks/inbound";
+import { ehChaveDeAnuncio, normalizePhoneBR, valorDaChaveDeAnuncio } from "@/lib/webhooks/inbound";
 
 interface RespondiRawAnswer {
   answer: unknown;
@@ -240,8 +240,10 @@ export function mapRespondiPayload(payload: RespondiPayload): RespondiMapped {
     if (matchedTitles.has(title)) continue;
     if (typeof value !== "string" || !value.trim()) continue;
     const chave = title.toLowerCase();
-    if (chave.startsWith("utm_") || ehChaveDeAnuncio(chave)) {
-      source_metadata[chave] = value.trim();
+    if (chave.startsWith("utm_")) source_metadata[chave] = value.trim();
+    else if (ehChaveDeAnuncio(chave)) {
+      const valorDeAnuncio = valorDaChaveDeAnuncio(chave, value.trim());
+      if (valorDeAnuncio !== null) source_metadata[chave] = valorDeAnuncio;
     } else {
       custom_fields[`respondi_q_${slugifyQuestion(title)}`] = value.trim();
     }
@@ -292,13 +294,16 @@ export function respondiLeadTitle(mapped: RespondiMapped): string {
  * Para a RECUSA existe `buildContactConsentDenial`, e a diferença entre as
  * duas não é estética — ver o cabeçalho dela.
  */
-export function buildContactConsentGrant(formId: string | null): {
+export function buildContactConsentGrant(
+  formId: string | null,
+  source = "webhook:respondi",
+): {
   marketing: { granted_at: string; source: string; version: string | null };
   transactional: { granted_at: null; source: null; version: null };
   profiling: { granted_at: null; source: null; version: null };
 } {
   return {
-    marketing: { granted_at: new Date().toISOString(), source: "webhook:respondi", version: formId },
+    marketing: { granted_at: new Date().toISOString(), source, version: formId },
     transactional: { granted_at: null, source: null, version: null },
     profiling: { granted_at: null, source: null, version: null },
   };
@@ -331,7 +336,10 @@ export function buildContactConsentGrant(formId: string | null): {
  * antigo (o `deriveLgpdFromContact` do agent-engine, o relatório de
  * conformidade) continua lendo "não concedido", que também é verdade.
  */
-export function buildContactConsentDenial(formId: string | null): {
+export function buildContactConsentDenial(
+  formId: string | null,
+  source = "webhook:respondi",
+): {
   marketing: { granted_at: null; declined_at: string; source: string; version: string | null };
   transactional: { granted_at: null; source: null; version: null };
   profiling: { granted_at: null; source: null; version: null };
@@ -340,7 +348,7 @@ export function buildContactConsentDenial(formId: string | null): {
     marketing: {
       granted_at: null,
       declined_at: new Date().toISOString(),
-      source: "webhook:respondi",
+      source,
       version: formId,
     },
     transactional: { granted_at: null, source: null, version: null },

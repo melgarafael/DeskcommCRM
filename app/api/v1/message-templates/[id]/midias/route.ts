@@ -54,6 +54,7 @@ import {
   BUCKET_DAS_MIDIAS,
   MAXIMO_DE_MIDIAS,
   TAMANHO_MAXIMO_DO_AUDIO,
+  TAMANHO_MAXIMO_DO_VIDEO,
   type MidiaDeTemplate,
   extensaoDaMidia,
   ehMidiaDeAudio,
@@ -144,10 +145,10 @@ export async function POST(req: NextRequest, { params }: RouteParams): Promise<R
   if (owner === null && papel !== null && !roleAtLeast(papel, "manager")) {
     return fail("forbidden", t("Só manager+ altera template compartilhado."), 403, { requestId });
   }
-  // O teto daqui é o MAIOR dos dois (áudio, 16 MB) mais a folga do multipart:
-  // o tipo ainda não foi farejado, e o teto por tipo é conferido abaixo, sobre
-  // os bytes.
-  const corpo = await lerCorpoComTeto(req, TAMANHO_MAXIMO_DO_AUDIO + 1_048_576, {
+  // O teto daqui é o MAIOR dos três (áudio e vídeo, 16 MB) mais a folga do
+  // multipart: o tipo ainda não foi farejado, e o teto por tipo é conferido
+  // abaixo, sobre os bytes.
+  const corpo = await lerCorpoComTeto(req, Math.max(TAMANHO_MAXIMO_DO_AUDIO, TAMANHO_MAXIMO_DO_VIDEO) + 1_048_576, {
     requestId,
     idioma,
     acimaDoTeto: t("A mídia passou do tamanho máximo aceito."),
@@ -194,7 +195,7 @@ export async function POST(req: NextRequest, { params }: RouteParams): Promise<R
   if (!tipo) {
     return fail(
       "unsupported_media_type",
-      t("A mídia precisa ser JPG, PNG ou áudio (OGG, MP3, AAC, AMR ou WAV)."),
+      t("A mídia precisa ser JPG, PNG, MP4 ou áudio (OGG, MP3, AAC, AMR ou WAV)."),
       415,
       {
         requestId,
@@ -205,14 +206,17 @@ export async function POST(req: NextRequest, { params }: RouteParams): Promise<R
   if (anterior && !tipo.startsWith("audio/")) {
     return fail("validation_failed", t("O arquivo precisa ser de áudio."), 422, { requestId });
   }
-  // O teto é do TIPO já farejado: 5 MB para imagem, 16 MB para áudio — o teto de
-  // imagem não serve para áudio, e é aqui que a diferença morde.
+  // O teto é do TIPO já farejado: 5 MB para imagem, 16 MB para áudio e para
+  // vídeo — o teto de imagem não serve para os outros, e é aqui que a diferença
+  // morde.
   if (file.size > tetoDaMidia(tipo)) {
     return fail(
       "payload_too_large",
       tipo.startsWith("audio/")
         ? t("O áudio precisa ter até 16 MB.")
-        : t("A imagem precisa ter até 5 MB."),
+        : tipo.startsWith("video/")
+          ? t("O vídeo precisa ter até 16 MB.")
+          : t("A imagem precisa ter até 5 MB."),
       413,
       { requestId },
     );

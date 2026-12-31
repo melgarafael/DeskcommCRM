@@ -188,7 +188,7 @@ export function ContactTagsEditor(props: Props) {
         {tags.length > 0 ? (
           tags.map((tag) => (
             <Fragment key={tag}>
-              <ChipDeEtiqueta tag={tag} className="h-5 gap-1 px-1.5 text-[10px]">
+              <ChipDeEtiqueta tag={tag} className="h-5 gap-1 px-1.5 text-xs">
                 <button
                   type="button"
                   onClick={() => remove(tag)}
@@ -268,7 +268,7 @@ export function ContactTagsEditor(props: Props) {
                   : add(tag)
               }
               disabled={pendente || tags.length >= 20}
-              className="inline-flex items-center gap-1 rounded-full border border-dashed border-border px-2 py-0.5 text-[10px] text-muted-foreground hover:border-solid hover:text-foreground disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-full border border-dashed border-border px-2 py-0.5 text-xs text-muted-foreground hover:border-solid hover:text-foreground disabled:opacity-50"
             >
               <PontoDaEtiqueta tag={tag} />
               + {tag}
@@ -283,7 +283,7 @@ export function ContactTagsEditor(props: Props) {
               type="button"
               onClick={() => add(draft)}
               disabled={pendente || tags.length >= 20}
-              className="inline-flex items-center gap-1 rounded-full border border-dashed border-border px-2 py-0.5 text-[10px] text-muted-foreground hover:border-solid hover:text-foreground disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-full border border-dashed border-border px-2 py-0.5 text-xs text-muted-foreground hover:border-solid hover:text-foreground disabled:opacity-50"
             >
               {t("Criar")} «{nova}»
             </button>

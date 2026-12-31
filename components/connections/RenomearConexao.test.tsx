@@ -99,4 +99,89 @@ describe("RenomearConexao", () => {
       expect(screen.queryByRole("button", { name: "Cancelar" })).not.toBeInTheDocument(),
     );
   });
+
+  // ─── #5469: a cor escolhida do número ──────────────────────────────────────
+  it("escolher a cor do número envia `label_color` junto do nome", async () => {
+    const onSaved = vi.fn();
+    render(<RenomearConexao channelId="c1" currentName="Atendimento" onSaved={onSaved} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Renomear" }));
+    // O nome do tom é o rótulo acessível — quem não distingue cor escolhe assim.
+    fireEvent.click(screen.getByRole("radio", { name: "Vermelho" }));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    const chamada = fetchMock.mock.calls.at(-1);
+    expect(JSON.parse(String((chamada?.[1] as RequestInit).body))).toEqual({
+      display_name: "Atendimento",
+      label_color: "#cf3716",
+    });
+  });
+
+  it("sem mexer na cor, o corpo não ganha `label_color`", async () => {
+    const onSaved = vi.fn();
+    render(
+      <RenomearConexao
+        channelId="c1"
+        currentName="Atendimento"
+        currentColor="#0091ff"
+        onSaved={onSaved}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Renomear" }));
+    expect(screen.getByRole("radio", { name: "Azul" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    const chamada = fetchMock.mock.calls.at(-1);
+    expect(JSON.parse(String((chamada?.[1] as RequestInit).body))).toEqual({
+      display_name: "Atendimento",
+    });
+  });
+
+  it("cancelar depois de escolher outra cor volta ao tom atual", () => {
+    render(
+      <RenomearConexao
+        channelId="c1"
+        currentName="Atendimento"
+        currentColor="#0091ff"
+        onSaved={() => {}}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Renomear" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Vermelho" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Renomear" }));
+    expect(screen.getByRole("radio", { name: "Azul" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("radio", { name: "Vermelho" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+  });
+
+  it("o botão `Sem cor` limpa a escolha", async () => {
+    const onSaved = vi.fn();
+    render(
+      <RenomearConexao
+        channelId="c1"
+        currentName="Atendimento"
+        currentColor="#0091ff"
+        onSaved={onSaved}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Renomear" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Sem cor" }));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    const chamada = fetchMock.mock.calls.at(-1);
+    expect(JSON.parse(String((chamada?.[1] as RequestInit).body))).toEqual({
+      display_name: "Atendimento",
+      label_color: null,
+    });
+  });
 });

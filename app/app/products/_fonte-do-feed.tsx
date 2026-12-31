@@ -8,6 +8,7 @@ import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
+import { FORMATOS_DO_FEED, type FormatoDoFeed } from "@/lib/catalogo/feed";
 import type { FonteDoFeedNaTela } from "@/lib/catalogo/fonte-do-feed";
 
 interface PlanoConferido {
@@ -34,19 +35,32 @@ export function FonteDoFeed({ fonte, podeEditar }: { fonte: FonteDoFeedNaTela | 
   const t = useT();
   const router = useRouter();
   const [url, setUrl] = React.useState(fonte?.url ?? "");
-  const [formato, setFormato] = React.useState<"json" | "csv">(fonte?.formato ?? "json");
+  const [formato, setFormato] = React.useState<FormatoDoFeed>(fonte?.formato ?? "json");
   const [conferido, setConferido] = React.useState<PlanoConferido | null>(null);
   const [ocupado, setOcupado] = React.useState(false);
 
   async function enviar(dryRun: boolean) {
     setOcupado(true);
     try {
-      const corpo = await apiClient.post<{ data: { resumo: Omit<PlanoConferido, "recusa">; recusa?: string | null } }>(
+      const corpo = await apiClient.post<{
+        data: {
+          em_andamento?: boolean;
+          resumo: Omit<PlanoConferido, "recusa">;
+          recusa?: string | null;
+        };
+      }>(
         "/api/v1/products/feed",
         { url: url.trim(), formato, dry_run: dryRun },
+        { timeoutMs: dryRun ? 60_000 : 120_000 },
       );
       if (dryRun) {
         setConferido({ ...corpo.data.resumo, recusa: corpo.data.recusa ?? null });
+      } else if (corpo.data.em_andamento) {
+        setConferido(null);
+        toast.success(
+          t("Sincronização iniciada em segundo plano. Os produtos aparecerão aos poucos."),
+        );
+        router.refresh();
       } else {
         setConferido(null);
         toast.success(t("Catálogo sincronizado com o feed."));
@@ -115,7 +129,8 @@ export function FonteDoFeed({ fonte, podeEditar }: { fonte: FonteDoFeedNaTela | 
           <select
             value={formato}
             onChange={(e) => {
-              setFormato(e.target.value === "csv" ? "csv" : "json");
+              const valor = e.target.value as FormatoDoFeed;
+              setFormato(FORMATOS_DO_FEED.includes(valor) ? valor : "json");
               setConferido(null);
             }}
             aria-label={t("Formato do feed")}
@@ -124,6 +139,7 @@ export function FonteDoFeed({ fonte, podeEditar }: { fonte: FonteDoFeedNaTela | 
           >
             <option value="json">JSON</option>
             <option value="csv">CSV</option>
+            <option value="xml">XML</option>
           </select>
           <Button
             variant="outline"

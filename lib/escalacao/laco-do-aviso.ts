@@ -40,7 +40,7 @@ export interface CasoParaOLaco {
   abertoEm: string;
   /** `entregas_de_aviso_de_caso.enviado_em`; `null` = o aviso não saiu. */
   avisoSaiuEm: string | null;
-  /** O primeiro `agent_case_events` com `actor_kind = 'user'`; `null` = ninguém agiu ainda. */
+  /** O primeiro `agent_case_events` com `actor_kind = 'human'`; `null` = ninguém agiu ainda. */
   primeiraAcaoHumanaEm: string | null;
 }
 

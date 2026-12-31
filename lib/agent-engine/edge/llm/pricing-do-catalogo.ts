@@ -53,6 +53,8 @@
 
 import type pg from "pg";
 
+import { idSemVariante } from "@/lib/ai/modelo-id";
+
 import type { Logger } from "../../obs/logger";
 import type { TokenUsage } from "./pricing";
 
@@ -114,18 +116,29 @@ export function _esquecerPrecosDoCatalogoParaTestes(): void {
  * continuarem vencendo (issue #1931).
  */
 export function candidatosDeId(model: string): string[] {
-  const semPrefixo = model.includes("/") ? model.slice(model.indexOf("/") + 1) : model;
   const semData = (id: string) => id.replace(/-\d{8}$/, "").replace(/-\d{4}-\d{2}-\d{2}$/, "");
   const comHifen = (id: string) => id.replace(/\./g, "-");
-  return [
-    ...new Set([
-      model,
-      semData(model),
+  const formas = (id: string): string[] => {
+    const semPrefixo = id.includes("/") ? id.slice(id.indexOf("/") + 1) : id;
+    return [
+      id,
+      semData(id),
       semPrefixo,
       semData(semPrefixo),
       comHifen(semPrefixo),
       semData(comHifen(semPrefixo)),
-      comHifen(model),
+      comHifen(id),
+    ];
+  };
+  // O roteador anexa a VARIANTE (`openai/gpt-oss-120b:beta`): a linha do banco é
+  // do modelo, e sem recortar o sufixo nenhuma das formas acima a encontra. As
+  // formas da variante entram no FIM — o id exato continua vencendo. `:free` fica
+  // de fora (`idSemVariante`): a linha gratuita não herda o preço da paga.
+  const semVariante = idSemVariante(model);
+  return [
+    ...new Set([
+      ...formas(model),
+      ...(semVariante === null ? [] : formas(semVariante)),
     ]),
   ].filter((id) => id !== "");
 }

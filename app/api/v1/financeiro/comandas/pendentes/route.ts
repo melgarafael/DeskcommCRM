@@ -21,7 +21,8 @@ import type { NextRequest } from "next/server";
 
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { ok, fail } from "@/lib/api/wrappers";
-import { moduloLigado } from "@/lib/instalacao/modulos";
+import { semLinhasPessoais } from "@/lib/inbox/contato-e-pessoal";
+import { moduloDaEmpresaLigado } from "@/lib/organizacao/capacidades";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -38,7 +39,6 @@ export async function GET(req: NextRequest): Promise<Response> {
   // linha ativa as cinco tabelas não existem e a rota não existe. 404,
   // mesmo molde da cobrança desligada (falha fechada, dois lados).
   const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "financeiro"))) return fail("not_found", "Not found", 404, { requestId });
   // Leitura: sessão OU token `mcp:read`. O papel mínimo é o da sessão.
   const authz = await resolveAuthDual(req, {
     requestId,
@@ -47,6 +47,11 @@ export async function GET(req: NextRequest): Promise<Response> {
     scope: "mcp:read",
   });
   if (!authz.ok) return authz.response;
+  // #5178 — módulo da EMPRESA por cima do teto da instalação: empresa ligada
+  // na instalação e desligada aqui dá 404, a MESMA resposta do módulo ausente.
+  if (!(await moduloDaEmpresaLigado(admin, authz.organizationId, "comandas"))) {
+    return fail("not_found", "Not found", 404, { requestId });
+  }
   const teto = await tetoDeEscritaDoToken(authz, "financeiro_comandas_pendentes", requestId);
   if (teto) return teto;
   const org = authz.organizationId;
@@ -67,34 +72,30 @@ export async function GET(req: NextRequest): Promise<Response> {
   // outra empresa — e o botão ao lado dele fatura de verdade.
   // Sem embed de `calendar_event_types`: o nome e o preço do tipo vêm da consulta
   // própria abaixo, com a organização (o embed traria a linha de outra organização).
-  const { data: agendamentos, error } = await supabase
+  const { data, error } = await supabase
     .from("calendar_appointments")
-    .select("id, title, starts_at, contact_id, event_type_id, status")
+    .select("id, title, starts_at, contact_id, event_type_id, status, sales()")
     .eq("organization_id", org)
+    // O bloqueio de serviço publicado também é linha confirmada com preço de serviço (#6087).
+    .eq("service_block", false)
     .in("status", ["confirmed", "completed"])
     .gte("starts_at", de)
     .lt("starts_at", agora.toISOString())
+    // Only non-canceled sales from this organization count. Exclude their
+    // appointments before the limit so a full page of past sales cannot hide the queue.
+    .eq("sales.organization_id", org)
+    .neq("sales.status", "cancelled")
+    .is("sales", null)
     .order("starts_at", { ascending: true })
     .limit(TETO);
 
   if (error) return fail("internal_error", error.message, 500, { requestId });
-  if (!agendamentos?.length) return ok([], { requestId });
-
-  // Quais já têm comanda. Uma consulta só, e não uma por agendamento: a segunda
-  // forma funciona em desenvolvimento e derruba a tela com trinta atendimentos.
-  const ids = agendamentos.map((a) => a.id);
-  // #4845 — "JÁ FATURADO" É DESTA EMPRESA. A checagem anterior olhava as comandas
-  // de todas as empresas: um atendimento da A que já tinha comanda na A escondia
-  // o atendimento homônimo da B (e o contrário), então a lista mentia para os dois
-  // lados na mesma consulta.
-  const { data: comandas } = await supabase
-    .from("sales")
-    .select("appointment_id")
-    .eq("organization_id", org)
-    .in("appointment_id", ids)
-    .neq("status", "cancelled");
-
-  const jaFaturados = new Set((comandas ?? []).map((c) => c.appointment_id as string));
+  // Token não lê atendimento de contato pessoal.
+  const agendamentos =
+    authz.via === "token"
+      ? await semLinhasPessoais(org, data ?? [], { contact_id: "contacts" })
+      : (data ?? []);
+  if (!agendamentos.length) return ok([], { requestId });
 
   // Nome e preço padrão dos tipos destes agendamentos, numa consulta só e da organização.
   const { data: tipos } = await supabase
@@ -107,23 +108,19 @@ export async function GET(req: NextRequest): Promise<Response> {
     );
   const tipoPorId = new Map((tipos ?? []).map((t) => [t.id as string, t] as const));
 
-  const pendentes = agendamentos
-    .filter((a) => !jaFaturados.has(a.id))
-    .map((a) => {
-      const tipo = a.event_type_id ? tipoPorId.get(a.event_type_id) : undefined;
-      return {
-        appointment_id: a.id,
-        title: a.title,
-        starts_at: a.starts_at,
-        contact_id: a.contact_id,
-        event_type_id: a.event_type_id,
-        service_name: tipo?.name ?? null,
-        // Null quando o tipo não tem preço padrão. A tela mostra isso como
-        // "sem preço" e o lote recusa a linha, em vez de faturar um valor
-        // inventado.
-        suggested_price_cents: tipo?.default_price_cents ?? null,
-      };
-    });
+  const pendentes = agendamentos.map((a) => {
+    const tipo = a.event_type_id ? tipoPorId.get(a.event_type_id) : undefined;
+    return {
+      appointment_id: a.id,
+      title: a.title,
+      starts_at: a.starts_at,
+      contact_id: a.contact_id,
+      event_type_id: a.event_type_id,
+      service_name: tipo?.name ?? null,
+      // Keep unpriced services visible so the operator can review them without billing them.
+      suggested_price_cents: tipo?.default_price_cents ?? null,
+    };
+  });
 
   return ok(pendentes, { requestId });
 }

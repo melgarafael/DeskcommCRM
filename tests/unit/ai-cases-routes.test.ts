@@ -55,10 +55,9 @@ const CONTACT_ID = "55555555-5555-4555-8555-555555555555";
 const CONV_ALHEIA = "66666666-6666-4666-8666-666666666666";
 
 /**
- * O cliente de SESSÃO, imitando o que a RLS faz: `agent_cases` é org-wide (a
- * policy `tenant_isolation_agent_cases_select` não olha a conversa), e
- * `conversations` devolve SÓ o que este usuário enxerga
- * (`fn_can_view_conversation`).
+ * O cliente de SESSÃO, imitando o que a RLS faz: `conversations` devolve SÓ o
+ * que este usuário enxerga. `casos` à parte mede que a rota pergunta à conversa mesmo
+ * quando a leitura do caso a devolveria.
  */
 function sessaoComVisibilidade(opts: { casos?: string[]; visiveis: string[] }) {
   const linhasPorTabela = (tabela: string) =>
@@ -76,6 +75,7 @@ function sessaoComVisibilidade(opts: { casos?: string[]; visiveis: string[] }) {
       faixa = [inicio, fim];
       return c;
     };
+    c.maybeSingle = async () => ({ data: linhas[0] ?? null, error: null });
     c.then = (aceita: (v: unknown) => unknown) =>
       Promise.resolve({
         data: faixa ? linhas.slice(faixa[0], faixa[1] + 1) : linhas,
@@ -419,6 +419,50 @@ describe("GET /api/v1/ai/cases/:id", () => {
     expect(corpo).not.toContain("Maria");
     expect(corpo).not.toContain("+5511");
   });
+
+  it("id que não é UUID → 404 not_found sem consultar o banco (#6159)", async () => {
+    session("agent");
+    // Simula o Postgres recusando 22P02 se o id cru chegar à consulta.
+    const sessionFrom = vi.fn(() => {
+      throw new Error('invalid input syntax for type uuid: "lixo"');
+    });
+    vi.mocked(createClient).mockResolvedValue({ from: sessionFrom } as unknown as Awaited<
+      ReturnType<typeof createClient>
+    >);
+    vi.mocked(createAdminClient).mockImplementation(() => {
+      throw new Error('invalid input syntax for type uuid: "lixo"');
+    });
+
+    try {
+      const { GET } = await import("@/app/api/v1/ai/cases/[id]/route");
+      const res = await GET(new NextRequest("http://localhost/api/v1/ai/cases/lixo"), {
+        params: Promise.resolve({ id: "lixo" }),
+      });
+
+      expect(res.status).toBe(404);
+      const body = (await res.json()) as { error: { code: string; message: string } };
+      expect(body.error.code).toBe("not_found");
+      expect(body.error.message).toBe("Caso não encontrado.");
+      expect(sessionFrom).not.toHaveBeenCalled();
+      expect(vi.mocked(createAdminClient)).not.toHaveBeenCalled();
+    } finally {
+      vi.mocked(createClient).mockReset();
+      vi.mocked(createAdminClient).mockReset();
+    }
+  });
+
+  it("viewer com id malformado continua barrado (403 forbidden_role) antes da validação do id", async () => {
+    session("viewer");
+
+    const { GET } = await import("@/app/api/v1/ai/cases/[id]/route");
+    const res = await GET(new NextRequest("http://localhost/api/v1/ai/cases/lixo"), {
+      params: Promise.resolve({ id: "lixo" }),
+    });
+
+    expect(res.status).toBe(403);
+    const body = (await res.json()) as { error: { code: string } };
+    expect(body.error.code).toBe("forbidden_role");
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -426,6 +470,21 @@ describe("GET /api/v1/ai/cases/:id", () => {
 // ---------------------------------------------------------------------------
 
 describe("POST /api/v1/ai/cases/:id/reply", () => {
+  beforeEach(() => {
+    sessaoComVisibilidade({ visiveis: [CONV_ID] });
+  });
+
+  it("caso cuja conversa a pessoa não enxerga → 404, sem abrir o pool", async () => {
+    session("agent");
+    sessaoComVisibilidade({ casos: [CONV_ALHEIA], visiveis: [] });
+    const { POST } = await import("@/app/api/v1/ai/cases/[id]/reply/route");
+    const res = await POST(replyReq({ action: "resolved", body: "ok" }), {
+      params: Promise.resolve({ id: CASE_ID }),
+    });
+    expect(res.status).toBe(404);
+    expect(vi.mocked(getRequestPool)).not.toHaveBeenCalled();
+  });
+
   /**
    * O pool devolve a linha do caso na leitura e um client de transação em
    * `connect()`. O client registra os `begin`/`commit`/`rollback` para os testes

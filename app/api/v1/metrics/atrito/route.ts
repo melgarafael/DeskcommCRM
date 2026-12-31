@@ -41,9 +41,12 @@ import {
   type AtritoRaw,
 } from "@/lib/metrics/atrito";
 import { audit } from "@/lib/audit";
+import { DEFAULT_VISIBILITY_MODE, type VisibilityMode } from "@/lib/auth/types";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { tagDeIdioma } from "@/lib/i18n/datas";
+import { fusoUtilizavel } from "@/lib/tempo/fusos";
 
 export const dynamic = "force-dynamic";
 
@@ -79,6 +82,7 @@ const VAZIO: Omit<AtritoRaw, "escopo"> = {
     // ausência, e a primeira a divergir.
     repeticao_pos_passagem: 0,
     passagens_medidas: 0,
+    passagens_registro_desde: null,
   },
   empresa: {
     intervencoes_por_demanda: null,
@@ -111,7 +115,8 @@ export async function GET(req: NextRequest): Promise<Response> {
   // Está em PUBLIC_PATHS: o teto do token é a única contagem das chamadas dele.
   const teto = await tetoDeEscritaDoToken(authz, "metrics", requestId);
   if (teto) return teto;
-  const t = (texto: string) => traduzir(texto, authz.idioma ?? IDIOMA_PADRAO);
+  const idioma = authz.idioma ?? IDIOMA_PADRAO;
+  const t = (texto: string) => traduzir(texto, idioma);
 
   const url = new URL(req.url);
   const parsed = querySchema.safeParse({
@@ -146,12 +151,21 @@ export async function GET(req: NextRequest): Promise<Response> {
   // que faria a régua cair no default em SILÊNCIO, com cara de configuração.
   // A RPC abaixo roda no cliente do portão: o de SESSÃO herda a RLS.
   const admin = createAdminClient();
-  const { data: orgRow } = await admin
+  const { data: orgRow, error: readErr } = await admin
     .from("organizations")
-    .select("settings")
+    .select("settings, timezone")
     .eq("id", authz.organizationId)
     .maybeSingle();
+  if (readErr) return fail("internal_error", t("Erro ao carregar o índice de atrito."), 500, { requestId });
   const abandonoHoras = lerAbandonoHoras(orgRow?.settings);
+  const fuso = fusoUtilizavel(orgRow?.timezone);
+  // A mesma régua de `fn_conversation_scope`: só o atendente, e só fora do modo "all",
+  // recebe da RLS uma parte das passagens. Token enxerga a organização inteira.
+  const modo = (orgRow?.settings as { visibility_mode?: VisibilityMode } | null)?.visibility_mode;
+  const visaoRestrita =
+    authz.via === "session" &&
+    authz.papelDaSessao === "agent" &&
+    (modo ?? DEFAULT_VISIBILITY_MODE) !== "all";
 
   const { data, error } = await supabase.rpc("fn_atrito_metrics", {
     p_org: authz.organizationId,
@@ -183,7 +197,12 @@ export async function GET(req: NextRequest): Promise<Response> {
       window: { from: from.toISOString(), to: to.toISOString() },
       escopo: raw.escopo,
       regua: { abandono_horas: abandonoHoras, default: ABANDONO_HORAS_DEFAULT },
-      pares: montarPares(raw, t),
+      pares: montarPares(
+        raw,
+        t,
+        (iso) => new Date(iso).toLocaleDateString(tagDeIdioma(idioma), { timeZone: fuso }),
+        visaoRestrita,
+      ),
       // Os componentes crus viajam junto: a doutrina §3.4 regra 2 proíbe
       // agregado sem detalhamento, e é daqui que o drill-down sai.
       componentes: { cliente: raw.cliente, empresa: raw.empresa },

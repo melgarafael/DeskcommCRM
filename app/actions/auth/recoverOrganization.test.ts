@@ -234,7 +234,14 @@ describe("o laço está cortado nos três pontos que o formavam", () => {
     const { readFileSync } = await import("node:fs");
     const { join } = await import("node:path");
     const fonte = readFileSync(join(process.cwd(), "app/app/inbox/page.tsx"), "utf8");
-    expect(fonte).toContain('href="/get-started"');
+    // O aviso virou componente compartilhado com os hubs (#6449): a Inbox o
+    // renderiza, e é nele que mora a porta.
+    expect(fonte).toContain("<AvisoSemOrganizacao");
+    const aviso = readFileSync(
+      join(process.cwd(), "components/shell/AvisoSemOrganizacao.tsx"),
+      "utf8",
+    );
+    expect(aviso).toContain('href="/get-started"');
   });
 });
 

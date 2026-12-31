@@ -18,6 +18,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { z } from "zod";
 
 import { audit } from "@/lib/audit";
+import { resolverContatoDoTeste } from "@/lib/ai/agents/contato-do-teste";
 import { perguntaDoTeste, respostaDoTeste } from "@/lib/ai/agents/texto-do-teste";
 import { avaliarRespostaDeTeste } from "@/lib/ai/agents/avaliar-resposta-de-teste";
 import { ehFalhaDoBanco } from "@/lib/ai/agents/falha-do-banco";
@@ -25,10 +26,19 @@ import type { testRunSchema } from "@/lib/ai/agents/validation";
 import { testAgentVersion } from "@/lib/agent-engine/agent/sandbox";
 import { somarCustoDoRunDePrevia } from "@/lib/ai/agents/custo-do-run-de-previa";
 import { codigo } from "@/lib/agent-engine/agent/recibo-do-traco";
+import { versaoForaDoPlano } from "@/lib/ai/modelos-do-plano/regra";
+import { FRASE_DO_MODELO_FORA_DO_PLANO, MODELO_FORA_DO_PLANO } from "@/lib/ai/modelos-do-plano/vocabulario";
 import { requestTurnDeps } from "@/lib/agent-engine/agent/request-deps";
+import { createDefaultRegistry, type ProviderRegistry } from "@/lib/agent-engine/edge/llm/providers";
+import { redigirMensagemDoProvedor } from "@/lib/agent-engine/edge/llm/run-model-call";
 import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
+import { contatoEhPessoal } from "@/lib/inbox/contato-e-pessoal";
 import { logger } from "@/lib/logger";
 import { LlmConteudoBloqueadoError } from "@/lib/agent-engine/edge/llm/conteudo-bloqueado";
+import {
+  FRASE_DO_LIMITE_POR_ATENDIMENTO,
+  LlmTetoDoAtendimentoError,
+} from "@/lib/agent-engine/edge/llm/erro-do-provedor";
 
 /**
  * A frase que a tela diz quando a falha é do PROVEDOR (chave recusada, modelo
@@ -138,6 +148,13 @@ export async function testarVersaoDoAgente(
     versionId: string;
     pedido: PedidoDeTeste;
     ator: { userId: string | null; apiTokenId: string | null; requestId: string };
+    /** Quem paga por um teto próprio põe o limite em volta de cada chamada ao fornecedor. */
+    envolver?: (base: ProviderRegistry) => ProviderRegistry;
+    /**
+     * A conversa vem de um cliente e já está guardada onde a exclusão dele a alcança: a linha do teste, que não diz
+     * de quem é, fica só com situação, tempo e custo.
+     */
+    semTexto?: boolean;
   },
 ): Promise<ResultadoDoTeste> {
   const organizationId = args.orgId;
@@ -156,7 +173,7 @@ export async function testarVersaoDoAgente(
   const { data: version } = await admin
     .from("ai_agent_versions")
     .select(
-      "id, channel_session_id",
+      "id, channel_session_id, provider, model, credential_id, operator_enabled, operator_model",
     )
     .eq("id", vid)
     .eq("organization_id", organizationId)
@@ -164,6 +181,22 @@ export async function testarVersaoDoAgente(
     .maybeSingle();
 
   if (!version) return { ok: false, codigo: "not_found", mensagem: "Version não encontrada.", traduzivel: true, status: 404 };
+
+  // Testar gasta a mesma chave que atender: sem isto o rascunho no modelo caro roda à vontade.
+  if (await versaoForaDoPlano(admin, organizationId, id, version)) {
+    return { ok: false, codigo: MODELO_FORA_DO_PLANO, mensagem: FRASE_DO_MODELO_FORA_DO_PLANO, traduzivel: true, status: 422 };
+  }
+
+  const contatoDoTeste = pedido.contact_id
+    ? await resolverContatoDoTeste(admin, organizationId, pedido.contact_id)
+    : null;
+  // Só pessoa testa com contato pessoal: para token e agente ele responde como indisponível.
+  const alheioAoAtor =
+    args.ator.userId === null &&
+    !!contatoDoTeste &&
+    (await contatoEhPessoal(admin, organizationId, contatoDoTeste.id));
+  if (pedido.contact_id && (!contatoDoTeste || alheioAoAtor))
+    return { ok: false, codigo: "not_found", mensagem: "Contato não disponível para este teste.", traduzivel: true, status: 404 };
 
   const startedAt = new Date();
 
@@ -174,7 +207,7 @@ export async function testarVersaoDoAgente(
       agent_id: id,
       agent_version_id: vid,
       conversation_id: null,
-      contact_id: null,
+      contact_id: contatoDoTeste?.id ?? null,
       channel_session_id: version.channel_session_id,
       inbound_message_id: null,
       outbound_message_id: null,
@@ -186,7 +219,7 @@ export async function testarVersaoDoAgente(
       // A resposta vem no fechamento, logo abaixo — e se o turno falhar, esta
       // metade fica: a pergunta que quebrou o teste é justamente a que se quer
       // reler.
-      input_text: perguntaDoTeste(pedido.sample_message),
+      input_text: args.semTexto ? null : perguntaDoTeste(pedido.sample_message),
       started_at: startedAt.toISOString(),
     })
     .select("id")
@@ -199,7 +232,11 @@ export async function testarVersaoDoAgente(
   let resultPayload: Record<string, unknown>;
 
   try {
-    const result = await testAgentVersion(getRequestPool(), requestTurnDeps(), {
+    const deps = requestTurnDeps();
+    if (args.envolver) {
+      deps.registry = args.envolver(deps.registry ?? createDefaultRegistry({ deepseekThinking: deps.llmCfg.deepseekThinking }));
+    }
+    const result = await testAgentVersion(getRequestPool(), deps, {
       organizationId: organizationId,
       agentId: id,
       versionId: vid,
@@ -207,6 +244,7 @@ export async function testarVersaoDoAgente(
       sampleMessage: pedido.sample_message,
       history: pedido.history,
       sampleContact: pedido.sample_contact,
+      authorizedContact: contatoDoTeste ?? undefined,
       sampleTags: pedido.sample_tags,
       channelId: version.channel_session_id,
     });
@@ -219,13 +257,18 @@ export async function testarVersaoDoAgente(
       // #4129 — o material da empresa entra na MESMA régua: dry-run com arquivo
       // não preparado é teste reprovado, nunca "aprovado com pendência".
       result.materiais.some((m) => m.falha !== undefined);
+    const completedAt = new Date();
+    const latency = completedAt.getTime() - startedAt.getTime();
+    // Reuse the run-scoped totals (#4664) for both the test panel and the saved run.
+    const usage = await camposDoCustoDoTeste(getRequestPool(), organizationId, runRow.id, requestId);
     resultPayload = {
       run_id: runRow.id,
       status: result.candidates.length && !midiaPendente ? "ok" : "blocked",
-      latency_ms: Date.now() - startedAt.getTime(),
+      latency_ms: latency,
       final_text: finalText,
       tool_calls: result.proposals,
       ...result,
+      ...usage,
       // #4424 — o `erro` de cada ferramenta é texto livre do coletor; a tela
       // recebe o mesmo vocabulário fechado do leitor do traço (`codigo()`).
       ferramentas: (result.ferramentas ?? []).map((f) => ({ ...f, erro: codigo(f.erro) })),
@@ -241,27 +284,18 @@ export async function testarVersaoDoAgente(
     // Medido numa VPS v1.20.0: 16 execuções, 16 linhas em `running`.
     await atualizarRun(admin, organizationId, runRow.id, requestId, {
       status: "completed",
-      completed_at: new Date().toISOString(),
-      latency_ms: Date.now() - startedAt.getTime(),
-      // #4664: o custo REAL do teste, somado das chamadas que apontam para ESTE
-      // run (`llm_calls.preview_run_id`). Antes estas três colunas ficavam no
-      // padrão 0 e a linha dizia que o teste não gastou nada; o dinheiro estava
-      // a uma tabela de distância, sem nada ligando as duas pontas.
-      ...(await camposDoCustoDoTeste(
-        getRequestPool(),
-        organizationId,
-        runRow.id,
-        requestId,
-      )),
+      completed_at: completedAt.toISOString(),
+      latency_ms: latency,
+      ...usage,
       // #4426: a RESPOSTA final, o MESMO texto que o painel mostrou ao vivo.
       // Antes ela só existia no corpo da resposta HTTP: quem abrisse a linha
       // depois via tokens, custo e "Sem trace disponível." — o histórico
       // guardava o preço do teste e não o que ele respondeu.
-      output_text: respostaDoTeste(finalText),
+      output_text: args.semTexto ? null : respostaDoTeste(finalText),
       // `steps_count` segue em zero de propósito: o turno de prévia não devolve
       // a contagem de passos à rota, e gravar `candidates.length` no lugar seria
       // um número errado com cara de certo.
-      tool_calls: JSON.parse(JSON.stringify(result.proposals)),
+      tool_calls: args.semTexto ? [] : JSON.parse(JSON.stringify(result.proposals)),
     });
   } catch (err) {
     // ⚠️ Este `catch` era vazio, e engolir o erro aqui é o que tornava o
@@ -303,15 +337,18 @@ export async function testarVersaoDoAgente(
       // depois; antes era sempre `preview_failed`, o que fazia um timeout de
       // banco parecer problema de configuração de agente também na tabela.
       error_code: falhaDoBanco ? "preview_banco_indisponivel" : "preview_failed",
-      // Guardado na linha para quem for diagnosticar depois. A tela NUNCA lê
+      // Guardado na linha, com a redação do motor, para quem for diagnosticar depois. A tela NUNCA lê
       // este texto: ela recebe a frase da causa (a de banco ou a genérica),
       // porque `message` de driver pode carregar host, usuário e SQL.
-      error_message: mensagem.slice(0, 2000),
+      error_message: args.semTexto ? null : redigirMensagemDoProvedor(mensagem),
     });
     if (err instanceof LlmConteudoBloqueadoError) {
       // Recusa nossa, com texto próprio e sem detalhe interno — não é caso de
       // banco nem de credencial, e a frase já é a explicação.
       return { ok: false, codigo: "preview_failed", mensagem: err.message, traduzivel: false, status: 422 };
+    }
+    if (err instanceof LlmTetoDoAtendimentoError) {
+      return { ok: false, codigo: "preview_failed", mensagem: FRASE_DO_LIMITE_POR_ATENDIMENTO, traduzivel: true, status: 422 };
     }
     if (falhaDoBanco) {
       // 502, não 422: não há nada para a pessoa corrigir na configuração do
@@ -334,7 +371,7 @@ export async function testarVersaoDoAgente(
     resourceType: "ai_agent_version",
     resourceId: vid,
     requestId,
-    metadata: { run_id: runRow.id, dry_run: true },
+    metadata: { run_id: runRow.id, dry_run: true, contact_id: contatoDoTeste?.id ?? null },
   });
 
   return { ok: true, data: resultPayload };

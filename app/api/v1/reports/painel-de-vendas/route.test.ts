@@ -37,7 +37,24 @@ function makeDb(entrada: Linha[] | Record<string, Linha[]>, erro: string | null 
     let linhas = [...(tabelas[tabela] ?? [])];
     let faixa: [number, number] | null = null;
     const b: Record<string, unknown> = {
-      select: () => b,
+      select(columns: string) {
+        if (tabela === "crm_leads" && columns.includes("vendas_registradas(")) {
+          linhas = linhas.map((lead) => ({
+            ...lead,
+            vendas_registradas: (tabelas.vendas_registradas ?? []).filter((v) => v.lead_id === lead.id),
+          }));
+        }
+        if (tabela === "crm_leads") {
+          // Só as colunas pedidas, como o PostgREST: coluna esquecida no `select` falta aqui.
+          const pedidas = columns.split(",").map((c) => c.trim().replace(/\(.*$/, ""));
+          linhas = linhas.map((l) => Object.fromEntries(Object.entries(l).filter(([c]) => pedidas.includes(c))));
+        }
+        return b;
+      },
+      limit(n: number, opts: { referencedTable: string }) {
+        ops.push(`limit:${opts.referencedTable}=${n}`);
+        return b;
+      },
       eq(c: string, v: unknown) {
         ops.push(`eq:${c}=${String(v)}`);
         return b;
@@ -49,10 +66,12 @@ function makeDb(entrada: Linha[] | Record<string, Linha[]>, erro: string | null 
       },
       gte(c: string, v: unknown) {
         ops.push(`gte:${c}=${String(v)}`);
+        if (c === "data") linhas = linhas.filter((l) => String(l.data) >= String(v));
         return b;
       },
       lte(c: string, v: unknown) {
         ops.push(`lte:${c}=${String(v)}`);
+        if (c === "data") linhas = linhas.filter((l) => String(l.data) <= String(v));
         return b;
       },
       lt(c: string, v: unknown) {
@@ -67,7 +86,7 @@ function makeDb(entrada: Linha[] | Record<string, Linha[]>, erro: string | null 
       then(ok: (v: unknown) => unknown, falha?: (e: unknown) => unknown) {
         const resposta = erro
           ? { data: null, error: { message: erro }, count: null }
-          : { data: faixa ? linhas.slice(faixa[0], faixa[1] + 1) : linhas, error: null, count: linhas.length };
+          : { data: (faixa ? linhas.slice(faixa[0], faixa[1] + 1) : linhas).slice(0, 1000), error: null, count: linhas.length };
         return Promise.resolve(resposta).then(ok, falha);
       },
     };
@@ -124,6 +143,21 @@ describe("GET /api/v1/reports/painel-de-vendas", () => {
     });
     expect(corpo.data.conversao).toBeCloseTo(2 / 3);
     expect((corpo.data.serie as unknown[]).length).toBe(19);
+  });
+
+  it("negócio levado para outro funil não entra nos perdidos do cartão", async () => {
+    authOk();
+    makeDb([
+      { status: "won", closed_at: "2026-11-03T15:00:00.000Z", value_cents: 30_000, currency: "BRL" },
+      { status: "lost", lost_reason: "preco", closed_at: "2026-11-05T15:00:00.000Z", value_cents: 9_000, currency: "BRL" },
+      { status: "lost", lost_reason: "moved_to_another_pipeline", closed_at: "2026-11-06T15:00:00.000Z", value_cents: 9_000, currency: "BRL" },
+      { status: "lost", lost_reason: "moved_to_another_pipeline", closed_at: "2026-11-07T15:00:00.000Z", value_cents: 9_000, currency: "BRL" },
+    ]);
+
+    const corpo = (await (await GET(pedir())).json()) as { data: Record<string, unknown> };
+
+    // 1 ganho e 1 perda: 50%. Contando as duas trocas, o cartão dizia 25%.
+    expect(corpo.data).toMatchObject({ negocios_ganhos: 1, perdidos: 1, conversao: 0.5 });
   });
 
   it("sem parâmetro, o período é o mês corrente da organização", async () => {
@@ -205,6 +239,36 @@ describe("GET /api/v1/reports/painel-de-vendas — o recorte", () => {
 });
 
 describe("GET /api/v1/reports/painel-de-vendas — vendas registradas", () => {
+  it("does not count a recorded sale again when older sales fill a PostgREST page", async () => {
+    authOk();
+    const won = { status: "won", closed_at: "2026-11-05T15:00:00Z", currency: "BRL" };
+    const { ops } = makeDb({
+      crm_leads: [
+        { ...won, id: "past", value_cents: 100_000 },
+        { ...won, id: "current", value_cents: 7_500 },
+        { ...won, id: "unrecorded", value_cents: 5_000 },
+      ],
+      vendas_registradas: [
+        ...Array.from({ length: 1000 }, (_, i) => ({
+          id: String(i), lead_id: "past", data: "2026-10-01", valor_cents: 100, currency: "BRL",
+        })),
+        { id: "sale", lead_id: "current", data: "2026-11-05", valor_cents: 7_500, currency: "BRL" },
+      ],
+    });
+
+    const res = await GET(pedir());
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toMatchObject({
+      vendas: 2,
+      vendido_centavos: 12_500,
+      origens: { registradas: 1, ganhos_sem_registro: 1 },
+      negocios_ganhos: 3,
+      truncado: false,
+    });
+    expect(ops).toContain(`eq:vendas_registradas.organization_id=${ORG}`);
+    expect(ops).toContain("limit:vendas_registradas=1");
+  });
+
   it("soma as vendas registradas do período, não conta em dobro o ganho que tem venda, e devolve os nomes", async () => {
     authOk();
     const LEAD = "aaaaaaaa-0000-4000-8000-000000000001";

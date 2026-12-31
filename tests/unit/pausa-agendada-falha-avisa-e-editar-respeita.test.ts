@@ -386,7 +386,7 @@ describe("editar a janela: o relógio respeita o horário NOVO (critério 2 da #
     const resumoNovo = await aplicarAgendas(dbNovo as never, novo);
     expect(resumoNovo.pausadas).toBe(1);
     expect(dbNovo.rpc).toHaveBeenCalledWith(
-      "fn_definir_pausa_de_canal",
+      "fn_definir_pausa_de_canal_condicional",
       expect.objectContaining({ p_canal: CANAL, p_desativado: true, p_origem: "schedule" }),
     );
   });

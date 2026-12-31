@@ -1,3 +1,4 @@
+import type { LayoutDeExtensao } from "./layout";
 import type { ExtensionConfiguration } from "./manifest";
 import type { PaletaDeTema } from "./tema";
 
@@ -43,12 +44,15 @@ export type EdicaoDoCartao = {
   show_description: boolean;
   /** Ausente = a tela não editou a paleta. `escolha: null` = "Nenhuma". */
   theme?: { escolha: PaletaDeTema | null };
+  /** Ausente = a tela não editou a disposição. `escolha: null` = padrão do produto. */
+  layout?: { escolha: LayoutDeExtensao | null };
 };
 
 export function configuracaoAoSalvar(
   configuracaoGravada: ExtensionConfiguration,
   edicao: EdicaoDoCartao,
   paletaOferecida: PaletaDeTema | null,
+  layoutOferecido: LayoutDeExtensao | null = null,
 ): ExtensionConfiguration {
   // O spread é a regra: tudo o que a tela não edita sobrevive ao salvamento.
   const configuracao: ExtensionConfiguration = {
@@ -56,11 +60,20 @@ export function configuracaoAoSalvar(
     density: edicao.density,
     show_description: edicao.show_description,
   };
-  if (paletaOferecida === null || edicao.theme === undefined) return configuracao;
-  if (edicao.theme.escolha === null) {
-    delete configuracao.theme;
+  const comTema = (() => {
+    if (paletaOferecida === null || edicao.theme === undefined) return configuracao;
+    if (edicao.theme.escolha === null) {
+      delete configuracao.theme;
+      return configuracao;
+    }
+    configuracao.theme = edicao.theme.escolha;
     return configuracao;
+  })();
+  if (layoutOferecido === null || edicao.layout === undefined) return comTema;
+  if (edicao.layout.escolha === null) {
+    delete comTema.layout;
+    return comTema;
   }
-  configuracao.theme = edicao.theme.escolha;
-  return configuracao;
+  comTema.layout = edicao.layout.escolha;
+  return comTema;
 }

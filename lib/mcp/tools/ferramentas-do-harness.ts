@@ -82,8 +82,9 @@ export function motivoDoHarness(id: string): string | null {
  * contexto (`turnoProjeta`). A frase é chave de i18n: mudou aqui, mude as 4 traduções.
  *
  * NÃO é a mesma relação de `EQUIVALENTE_NO_OPERADOR` (entrega-de-capacidade.ts):
- * lá, `update_lead_state` × `crm_update_lead` é troca de dono, não duplicata (a do
- * catálogo faz muito mais), e `search_knowledge` não tem equivalente no Operador.
+ * lá, `crm_move_lead_stage` delega `update_lead_state` à mão nativa do Operador.
+ * `crm_update_lead` edita outros campos e não substitui o estado canônico;
+ * `search_knowledge` não tem equivalente no Operador.
  * A coerência entre as duas é vigiada por
  * tests/unit/duplicata-nativa-some-do-turno-mcp.test.ts.
  */

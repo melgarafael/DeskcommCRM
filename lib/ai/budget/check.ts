@@ -34,8 +34,7 @@ import {
   type ChaveDeOrcamento,
   type ModoDeOrcamento,
 } from "@/lib/agent-engine/edge/llm/orcamento";
-import { PONTO_TRANSCRICAO_DE_AUDIO } from "@/lib/ai/pontos/registro";
-import { ORIGENS_DA_TRANSCRICAO_POR_SERVICO } from "@/lib/messaging/media/transcription";
+import { FILTRO_DE_CHAMADA_SEM_PRECO } from "@/lib/ai/budget/sem-preco";
 import { env } from "@/lib/env";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -98,8 +97,27 @@ export interface BudgetStatus {
    */
   blocked_now: boolean;
   current_period_start: string;
+  /**
+   * O mês de custo que este gasto mede — e em que fuso ele vira (#5021).
+   *
+   * Vem de `fn_mes_de_custo`, no banco: a tela NÃO recalcula "dia 1º em UTC"
+   * (era o que fazia `inicioDoMesUtc`, e no Brasil o mês vira às 21h do último
+   * dia). O rótulo do card sai de `dia`; o filtro de "chamada sem preço" sai de
+   * `inicio`; `fuso` é o IANA em que a conta é feita.
+   */
+  periodo: PeriodoDeCusto;
   last_alarm_sent_at: string | null;
   updated_at: string;
+}
+
+/** O mês de cobrança, como o banco o define (`fn_mes_de_custo`). */
+export interface PeriodoDeCusto {
+  /** Primeiro instante do mês, no fuso da organização (ISO 8601). */
+  inicio: string;
+  /** O dia 1º do mês, no calendário da organização (`YYYY-MM-DD`). */
+  dia: string;
+  /** Fuso IANA em que a conta é feita — o da organização, ou o padrão do produto. */
+  fuso: string;
 }
 
 const COLUMNS =
@@ -121,13 +139,42 @@ function pctOf(consumed: number, limit: number): number {
 type AdminClient = ReturnType<typeof createAdminClient>;
 
 /**
- * O primeiro instante do mês corrente, em UTC — a MESMA janela de
- * `fn_gasto_de_ia_do_mes` (`date_trunc('month', now())`). Só divergem se o banco
- * não estiver em UTC, e só nas primeiras horas da virada do mês.
+ * O mês de custo da organização, perguntado ao BANCO (`fn_mes_de_custo`).
+ *
+ * A regra do corte é uma só, e ela é do banco: no Brasil o mês vira às 21h do
+ * último dia no fuso da organização, e um app que recalculasse "dia 1º em UTC"
+ * abriria, por três horas, a janela em que o filtro da tela e a régua do teto
+ * discordam. `null` = a função não respondeu (ver `periodoDeCustoDegradado`).
  */
-function inicioDoMesUtc(): string {
+async function periodoDeCusto(
+  admin: AdminClient,
+  orgId: string,
+): Promise<{ periodo: PeriodoDeCusto | null; causa: string | null }> {
+  const { data, error } = await admin.rpc("fn_mes_de_custo", { p_org: orgId });
+  if (error) return { periodo: null, causa: error.message };
+  // Função que devolve TABLE chega como lista; um objeto solto também é aceito,
+  // porque o formato de retorno do PostgREST muda entre versões sem avisar.
+  const linha = (Array.isArray(data) ? data[0] : data) as Partial<PeriodoDeCusto> | null | undefined;
+  if (!linha || typeof linha.inicio !== "string" || typeof linha.dia !== "string" || typeof linha.fuso !== "string") {
+    return { periodo: null, causa: `retorno inesperado: ${JSON.stringify(data)}` };
+  }
+  return { periodo: { inicio: linha.inicio, dia: linha.dia, fuso: linha.fuso }, causa: null };
+}
+
+/**
+ * A janela de ONTEM: dia 1º em UTC, o que `fn_gasto_de_ia_do_mes` fazia antes do
+ * #5021.
+ *
+ * Só existe para o clone cujo `update.sh` engoliu o apêndice e não tem
+ * `fn_mes_de_custo` — a MESMA degradação declarada da régua, que nesse caso
+ * também cai na coluna materializada. `fuso: "UTC"` não é enfeite: diz na tela
+ * (e no rótulo do card) em que calendário aquele número foi cortado.
+ */
+function periodoDeCustoDegradado(): PeriodoDeCusto {
   const hoje = new Date();
-  return new Date(Date.UTC(hoje.getUTCFullYear(), hoje.getUTCMonth(), 1)).toISOString();
+  const primeiro = new Date(Date.UTC(hoje.getUTCFullYear(), hoje.getUTCMonth(), 1));
+  const dia = primeiro.toISOString().slice(0, 10);
+  return { inicio: primeiro.toISOString(), dia, fuso: "UTC" };
 }
 
 /**
@@ -157,7 +204,7 @@ export async function getBudgetStatus(orgId: string): Promise<BudgetStatus> {
   const instalacao = await carregarComportamentoDaInstalacao();
   const enforcementEnv = instalacao.orcamento_de_ia;
 
-  const [linhaRes, gasto, bloqueioRes, semPrecoRes] = await Promise.all([
+  const [linhaRes, gasto, bloqueioRes, periodoRes] = await Promise.all([
     admin.from("ai_budgets").select(COLUMNS).eq("organization_id", orgId).maybeSingle(),
     gastoDoMes(admin, orgId),
     admin
@@ -170,30 +217,40 @@ export async function getBudgetStatus(orgId: string): Promise<BudgetStatus> {
       // PLANO (ref_kind='plano') não é deste card nem se destrava por ele.
       .or("ref_kind.is.null,ref_kind.eq.ai_budget")
       .eq("status", "open"),
-    // O furo de medição, medido onde ele aparece: chamada do mês sem custo
-    // conhecido. `idx_llm_calls_org_time (organization_id, created_at)` serve o
-    // filtro; `head: true` não traz linha nenhuma.
-    //
-    // Duas linhas têm `cost_cents` nulo sem que o modelo seja desconhecido, e o
-    // aviso diria a quem lê que é: a de FALHA (o provedor recusou, zero token
-    // cobrado) e a de transcrição pelo SERVIÇO (degraus 1 a 3 da escada), quando
-    // o serviço não informou custo — toda instalação de WhatsApp que
-    // recebe um áudio acenderia o aviso. O degrau 4 da mesma escada é o modelo
-    // de conversa, cobrado por token: sem preço na tabela, ele É o furo, e
-    // excluir o `purpose` inteiro o apagava. Por isso o corte é pela origem
-    // gravada na linha; transcrição sem origem conta (na dúvida, avisa).
-    admin
-      .from("llm_calls")
-      .select("id", { count: "exact", head: true })
-      .eq("organization_id", orgId)
-      .is("cost_cents", null)
-      .eq("status", "ok")
-      .or(
-        `purpose.neq.${PONTO_TRANSCRICAO_DE_AUDIO},origem_da_escolha.is.null,` +
-          `origem_da_escolha.not.in.(${ORIGENS_DA_TRANSCRICAO_POR_SERVICO.join(",")})`,
-      )
-      .gte("created_at", inicioDoMesUtc()),
+    periodoDeCusto(admin, orgId),
   ]);
+
+  const periodo = periodoRes.periodo ?? periodoDeCustoDegradado();
+  if (periodoRes.causa !== null) {
+    logger.warn("ai-budget: o mês de custo veio do relógio local (UTC), não do banco", {
+      organization_id: orgId,
+      causa: periodoRes.causa,
+    });
+  }
+
+  // O furo de medição, medido onde ele aparece: chamada do mês sem custo
+  // conhecido. `idx_llm_calls_org_time (organization_id, created_at)` serve o
+  // filtro; `head: true` não traz linha nenhuma. O começo do mês é o da
+  // ORGANIZAÇÃO, vindo de `fn_mes_de_custo` (#5021) — e não o dia 1º em UTC do
+  // relógio do servidor.
+  //
+  // Duas linhas têm `cost_cents` nulo sem que o modelo seja desconhecido, e o
+  // aviso diria a quem lê que é: a de FALHA (o provedor recusou, zero token
+  // cobrado) e a de transcrição pelo SERVIÇO (degraus 1 a 3 da escada), quando
+  // o serviço não informou custo — toda instalação de WhatsApp que
+  // recebe um áudio acenderia o aviso. O degrau 4 da mesma escada é o modelo
+  // de conversa, cobrado por token: sem preço na tabela, ele É o furo, e
+  // excluir o `purpose` inteiro o apagava. Por isso o corte é pela origem
+  // gravada na linha, e a régua mora em `lib/ai/budget/sem-preco.ts` — a MESMA
+  // que a tela de Uso usa para contar.
+  const semPrecoRes = await admin
+    .from("llm_calls")
+    .select("id", { count: "exact", head: true })
+    .eq("organization_id", orgId)
+    .is("cost_cents", null)
+    .eq("status", "ok")
+    .or(FILTRO_DE_CHAMADA_SEM_PRECO)
+    .gte("created_at", periodo.inicio);
 
   const data = linhaRes.data;
   const blockedNow = (bloqueioRes.count ?? 0) > 0;
@@ -231,7 +288,6 @@ export async function getBudgetStatus(orgId: string): Promise<BudgetStatus> {
   }
 
   if (!data) {
-    const periodStart = inicioDoMesUtc().slice(0, 10);
     // Sem linha não há coluna materializada para onde cair: a régua ou responde,
     // ou o gasto conhecido é zero — que é a verdade, já que o gatilho de
     // `llm_calls` cria a linha na primeira chamada paga.
@@ -247,7 +303,8 @@ export async function getBudgetStatus(orgId: string): Promise<BudgetStatus> {
       enforcement_env: enforcementEnv,
       blocked_now: blockedNow,
       gasto_incompleto: gastoIncompleto,
-      current_period_start: periodStart,
+      current_period_start: periodo.dia,
+      periodo,
       last_alarm_sent_at: null,
       updated_at: new Date().toISOString(),
     };
@@ -267,7 +324,8 @@ export async function getBudgetStatus(orgId: string): Promise<BudgetStatus> {
     enforcement_env: enforcementEnv,
     blocked_now: blockedNow,
     gasto_incompleto: gastoIncompleto,
-    current_period_start: String(data.current_period_start),
+    current_period_start: periodo.dia,
+    periodo,
     last_alarm_sent_at: (data.last_alarm_sent_at as string | null) ?? null,
     updated_at: String(data.updated_at),
   };

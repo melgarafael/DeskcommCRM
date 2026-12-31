@@ -26,18 +26,15 @@
  *
  * ─── O limiar, e por que DOIS TERÇOS ───────────────────────────────────────
  *
- * Medido nesta árvore (16 rotas, 4.573 frases distintas na união das telas
- * principais): inglês 71,6%, turco 79,7%, chinês 50,0%. Dois terços separam os
- * dois catálogos completos do que está pela metade, e deixam ~5 pontos de folga
+ * Medido nesta árvore (16 rotas, 5.046 frases distintas na união das telas
+ * principais): inglês 67,4%, turco 74,4%, chinês 47,0%. Dois terços separam
+ * os catálogos que já podem aparecer do que está pela metade, e deixam folga
  * para o inglês absorver frase nova sem virar vermelho a cada PR — que é o
- * ponto do nível. Com 4.573 frases no denominador, um PR que acrescenta trinta
- * frases em português move a cobertura 0,65 ponto: o idioma pode crescer com o
- * produto em vez de congelar o produto.
+ * ponto do nível. O denominador e a porcentagem são re-medidos pelo gate; não
+ * copie estes números para decidir uma promoção futura.
  *
- * O que NÃO entra na conta: o `lib/i18n/catalogos.ts` (a carga do catálogo na
- * tela) e a tradução em si. Esta fatia entrega a RÉGUA; promover o inglês é a
- * fatia seguinte, e ela é que decide entre carga assíncrona e JSON fora do
- * programa do TypeScript.
+ * O que NÃO entra na conta: a tradução em si. A carga do catálogo acontece em
+ * `lib/i18n/catalogos.ts`, somente para idioma visível.
  *
  * ─── Por que este módulo não é importado por nada da tela ──────────────────
  *
@@ -47,7 +44,7 @@
  */
 import { NAV_DESTINATIONS } from "@/lib/navigation/registry";
 
-import type { NivelDeIdioma } from "./registro";
+import { REGISTRO_DE_IDIOMAS, type NivelDeIdioma } from "./registro";
 
 export interface TelaPrincipal {
   /** A rota, como está no registro de navegação (`/app/inbox`). */
@@ -122,6 +119,57 @@ export function avaliarCoberturaDasTelasPrincipais(
     atende: traduzidas >= piso,
     faltam: Math.max(0, piso - traduzidas),
   };
+}
+
+/**
+ * A COBERTURA QUE A RÉGUA MEDE para um idioma.
+ *
+ * ─── Variante NÃO é medida pelo próprio catálogo ───────────────────────────
+ *
+ * O catálogo de uma variante traz só as DIFERENÇAS (`varianteDe`, em
+ * `./registro`), e o que ele não tem cai na base. Medir o arquivo da variante
+ * daria alguns por cento e recusaria um idioma que está inteiro legível: a régua
+ * estaria medindo o tamanho do dicionário de diferenças, não o que a pessoa lê.
+ * Então a variante é medida pela base — que é o texto que ela de fato mostra.
+ *
+ * ─── E por isso a base precisa ser `completo` ─────────────────────────────
+ *
+ * "O que falta cai na base" só é promessa se a base cumpre a dela. Variante de um
+ * idioma pela metade herdaria uma cobertura que a base não tem, e o texto que
+ * faltasse sairia na língua errada — pior que a chave crua, porque parece
+ * tradução. Aqui isso LANÇA: é registro errado, não veredito de cobertura, e o
+ * gate precisa dizer o nome do problema em vez de exibir uma porcentagem frouxa.
+ */
+interface EntradaDaRegua {
+  readonly codigo: string;
+  readonly nivel: NivelDeIdioma;
+  readonly varianteDe?: string;
+}
+
+export function coberturaDoIdioma(
+  codigo: string,
+  medir: (codigo: string) => CoberturaDeTelasPrincipais,
+  registro: readonly EntradaDaRegua[] = REGISTRO_DE_IDIOMAS,
+): CoberturaDeTelasPrincipais {
+  // `registro` é parâmetro para o teste exercitar as DUAS caras desta conta com
+  // idiomas fictícios — a recusa de uma variante de base incompleta não existe
+  // no registro de hoje, e um caminho que só roda no dia do erro é um caminho
+  // não testado.
+  const proprio = registro.find((idioma) => idioma.codigo === codigo);
+  const codigoDaBase = proprio?.varianteDe;
+  if (codigoDaBase === undefined) return medir(codigo);
+
+  const base = registro.find((idioma) => idioma.codigo === codigoDaBase);
+  if (!base) {
+    throw new Error(`"${codigo}" é variante de "${codigoDaBase}", que não está no registro`);
+  }
+  if (base.nivel !== "completo") {
+    throw new Error(
+      `"${codigo}" é variante de "${base.codigo}", que é ${base.nivel}: a variante herda a ` +
+        "promessa da base, e a base não a cumpre",
+    );
+  }
+  return coberturaDoIdioma(base.codigo, medir, registro);
 }
 
 /**

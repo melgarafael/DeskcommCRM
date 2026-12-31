@@ -49,6 +49,8 @@ import { cn } from "@/lib/utils";
  */
 export function ContadorDeTarefas({ compacto }: { compacto: boolean }) {
   const t = useT();
+  // #5996 — nada de `<span>` de contagem no render da hidratação: `useTasks` só
+  // entrega dado depois de montar (`useConsultaDepoisDeMontar`).
   const { tarefas } = useTasks({ aberto: true, assigned_to: "me" }, { refetchInterval: 60_000 });
   const { abertas, atrasadas } = resumoDasTarefas(tarefas);
   if (abertas === 0) return null;

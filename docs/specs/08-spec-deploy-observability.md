@@ -312,8 +312,8 @@ services:
       WHATSAPP_HOOK_URL: ${NGROK_URL}/api/webhooks/waha
       WHATSAPP_HOOK_EVENTS: "message.any,session.status,message.ack,call.received"
       # Storage local em dev
-      WAHA_FILES_FOLDER: /app/.media
-      WAHA_FILES_LIFETIME: "0"                  # nunca deleta em dev
+      WHATSAPP_FILES_FOLDER: /app/.media
+      WHATSAPP_FILES_LIFETIME: "0"                  # nunca deleta em dev
     volumes:
       - waha_sessions:/app/.sessions
       - waha_media:/app/.media
@@ -621,8 +621,8 @@ services:
       WHATSAPP_HOOK_EVENTS: "message.any,session.status,message.ack,call.received,group.v2.join,group.v2.leave"
       WHATSAPP_HOOK_HMAC_ALGORITHM: SHA512
       WHATSAPP_HOOK_HMAC_KEY: ${WAHA_WEBHOOK_HMAC_KEY}
-      WAHA_FILES_FOLDER: /app/.media
-      WAHA_FILES_LIFETIME: "604800"       # 7 dias; após isso WAHA limpa
+      WHATSAPP_FILES_FOLDER: /app/.media
+      WHATSAPP_FILES_LIFETIME: "604800"       # 7 dias; após isso WAHA limpa
       WAHA_MEDIA_STORAGE: "S3"
       WAHA_S3_REGION: ${SUPABASE_S3_REGION}
       WAHA_S3_BUCKET: whatsapp-media

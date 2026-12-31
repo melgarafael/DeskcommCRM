@@ -238,23 +238,81 @@ function toPartnerSession(row: Record<string, unknown> | null): PartnerSession |
   };
 }
 
-export async function findPartnerSession(
+/**
+ * TODAS as conexões deste canal na organização, da mais antiga para a mais nova.
+ *
+ * ─── Por que uma LISTA, e não "a conexão" ───────────────────────────────────
+ *
+ * A primeira versão perguntava "a conexão da organização" com
+ * `.eq(organization_id).eq(provider).maybeSingle()`. Isso só é verdade enquanto
+ * a organização tem UM número: com dois, o PostgREST responde `PGRST116`
+ * (várias linhas) e o `error` era descartado — `data` saía `null` e a
+ * organização passava a aparecer como **não conectada** com os dois números
+ * vivos no banco. Quem lesse a conexão para gravar (a tela, a volta do
+ * provedor, os modelos) agia como se não houvesse nada.
+ *
+ * A leitura, então, é plural por desenho. Quem precisa de "a principal" usa
+ * `findPartnerSession`; quem precisa do número usa
+ * `findPartnerSessionByAccount`.
+ */
+export async function listPartnerSessions(
   admin: SupabaseClient,
   organizationId: string,
-): Promise<PartnerSession | null> {
+): Promise<PartnerSession[]> {
   const buscar = (colunas: string) =>
     admin
       .from("channel_sessions")
       .select(colunas)
       .eq("organization_id", organizationId)
       .eq("provider", PARTNER_CHANNEL_PROVIDER)
-      .maybeSingle();
+      .order("created_at", { ascending: true });
 
   const { data } = await queryTolerantToMissingArchived(
     () => buscar(`${COLUNAS}, ${ARCHIVED_AT}`),
     () => buscar(COLUNAS),
   );
-  return toPartnerSession(data as Record<string, unknown> | null);
+  return ((data ?? []) as unknown as Record<string, unknown>[])
+    .map(toPartnerSession)
+    .filter((s): s is PartnerSession => s !== null);
+}
+
+/**
+ * A conexão PRINCIPAL da organização — a mais antiga ATIVA; sem nenhuma ativa,
+ * a mais antiga arquivada (o caminho de ressuscitar na reconexão).
+ *
+ * Deixou de ser `.maybeSingle()`: com dois números ela devolvia `null` e a
+ * organização "sumia". O contrato de retorno não mudou; quem chama continua
+ * recebendo uma sessão ou `null`.
+ */
+export async function findPartnerSession(
+  admin: SupabaseClient,
+  organizationId: string,
+): Promise<PartnerSession | null> {
+  const sessoes = await listPartnerSessions(admin, organizationId);
+  return sessoes.find((s) => !s.archivedAt) ?? sessoes[0] ?? null;
+}
+
+/**
+ * A conexão DESTE número. É a busca que a volta do provedor e a reconexão
+ * usam: com dois números na mesma organização, a conta é o que distingue uma
+ * conexão da outra — nunca a organização.
+ *
+ * Prefere a linha ativa: uma arquivada com a mesma conta só volta a valer se
+ * não houver nenhuma viva (é o caminho de ressuscitar).
+ */
+export async function findPartnerSessionByAccount(
+  admin: SupabaseClient,
+  organizationId: string,
+  accountId: string,
+): Promise<PartnerSession | null> {
+  const alvo = accountId.trim();
+  if (!alvo) return null;
+  const sessoes = await listPartnerSessions(admin, organizationId);
+  return (
+    sessoes.find((s) => s.accountId === alvo && !s.archivedAt) ??
+    sessoes.find((s) => s.accountId === alvo) ??
+    null
+  );
 }
 
 /**

@@ -49,6 +49,21 @@ describe("ipEhEspecial — faixas que um webhook nunca deve alcançar", () => {
     ["IPv6 link-local", "fe80::1"],
     ["IPv4-mapped escondendo loopback", "::ffff:127.0.0.1"],
     ["NAT64 (alcança IPv4 privado)", "64:ff9b::a00:1"],
+    ["IPv4-mapped em hexadecimal (link-local)", "::ffff:a9fe:a9fe"],
+    ["IPv4-mapped em hexadecimal (loopback)", "::ffff:7f00:1"],
+    ["loopback IPv6 por extenso", "0:0:0:0:0:0:0:1"],
+    ["IPv4-compatible com loopback", "::127.0.0.1"],
+    ["NAT64 com zero à esquerda", "0064:ff9b::a00:1"],
+    ["SIIT ::ffff:0:0:0/96 com privada", "::ffff:0:a00:1"],
+    ["IPv4-mapped por extenso", "0:0:0:0:0:ffff:7f00:1"],
+    ["NAT64 de uso local 64:ff9b:1::/48", "64:ff9b:1::808:808"],
+    ["link-local no fim do fe80::/10", "febf::1"],
+    ["documentação 2001:db8::/32", "2001:db8::1"],
+    ["documentação 3fff::/20", "3fff:fff::1"],
+    ["IPv6 com zona", "fe80::1%eth0"],
+    ["6to4 com loopback", "2002:7f00:1::1"],
+    ["6to4 com link-local", "2002:a9fe:a9fe::1"],
+    ["Teredo 2001::/32", "2001:0:4136:e378:8000:63bf:3fff:fdd2"],
     ["lixo", "não-é-ip"],
   ])("recusa %s", (_rotulo, ip) => {
     expect(ipEhEspecial(ip)).toBe(true);
@@ -61,6 +76,11 @@ describe("ipEhEspecial — faixas que um webhook nunca deve alcançar", () => {
     ["logo ACIMA da 172.16/12", "172.32.0.1"],
     ["logo abaixo da 100.64/10", "100.63.255.255"],
     ["IPv6 público", "2606:4700:4700::1111"],
+    ["IPv4 público 3", "1.1.1.1"],
+    ["IPv4-mapped com IPv4 público", "::ffff:8.8.8.8"],
+    ["NAT64 com IPv4 público", "64:ff9b::808:808"],
+    ["logo acima da 3fff::/20", "3fff:1000::1"],
+    ["IPv6 público fora do 2001::/32", "2001:4860:4860::8888"],
   ])("aceita %s", (_rotulo, ip) => {
     // Controle positivo: sem estes, uma função que devolvesse `true` sempre
     // passaria na metade de cima desta suíte.
@@ -74,7 +94,7 @@ describe("assertDestinoResolvidoSeguro — resolve antes de julgar", () => {
   });
 
   it("literal público passa", async () => {
-    await expect(assertDestinoResolvidoSeguro("8.8.8.8")).resolves.toBeUndefined();
+    await expect(assertDestinoResolvidoSeguro("8.8.8.8")).resolves.toEqual([{ address: "8.8.8.8", family: 4 }]);
   });
 
   it("hostname que resolve para IP privado é recusado (o rebinding)", async () => {
@@ -97,7 +117,10 @@ describe("assertDestinoResolvidoSeguro — resolve antes de julgar", () => {
 
   it("CONTROLE POSITIVO: hostname que resolve só para público passa", async () => {
     dns.resposta = [{ address: "93.184.216.34", family: 4 }];
-    await expect(assertDestinoResolvidoSeguro("legitimo.example")).resolves.toBeUndefined();
+    // Devolve o que conferiu: é nesses endereços que a chamada conecta.
+    await expect(assertDestinoResolvidoSeguro("legitimo.example")).resolves.toEqual([
+      { address: "93.184.216.34", family: 4 },
+    ]);
   });
 
   it("DNS que falha recusa (falhar fechado custa uma entrega; aberto custa a rede interna)", async () => {

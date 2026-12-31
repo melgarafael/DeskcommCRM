@@ -159,6 +159,22 @@
     return null;
   }
 
+  // Widget vivo: o que `remover()` desmonta. null quando não há nada montado.
+  var instancia = null;
+
+  /**
+   * Desmonta o widget montado: tira o iframe e a bolha do DOM, remove os listeners de
+   * `window` e de `document` que esta montagem instalou, cancela o auto-abrir e zera
+   * `window.__webchatMontado`, para `montar()` poder rodar de novo.
+   * Idempotente: chamar duas vezes, ou antes de montar, não lança e não deixa referência.
+   */
+  function remover() {
+    var viva = instancia;
+    if (!viva) return;
+    instancia = null;
+    viva.desmontar();
+  }
+
   function montar() {
     if (typeof window === "undefined" || typeof document === "undefined") return;
     if (window.__webchatMontado) return;
@@ -186,10 +202,25 @@
     var visitanteInteragiu = false; // o visitante interagiu com a página (pointerdown/keydown)
     var contextoDoBip = null; // um AudioContext só por janela: o navegador limita quantos podem existir
     var somAtual = false; // valor de `som` do último `ajustes` válido
+    var autoAbrirId = null; // timer do auto-abrir agendado, para poder cancelar na remoção
+
+    // Listeners de `window` e `document` desta montagem, para removê-los em `remover()`.
+    var ouvintes = [];
+    function ouvir(alvo, tipo, funcao) {
+      alvo.addEventListener(tipo, funcao);
+      ouvintes.push({ alvo: alvo, tipo: tipo, funcao: funcao });
+    }
+    function desouvir() {
+      for (var i = 0; i < ouvintes.length; i++) {
+        ouvintes[i].alvo.removeEventListener(ouvintes[i].tipo, ouvintes[i].funcao);
+      }
+      ouvintes.length = 0;
+    }
 
     // Iframe: a janela do chat. Começa escondido e só ganha tamanho ao abrir.
     var iframe = document.createElement("iframe");
     iframe.title = "Chat de atendimento";
+    iframe.setAttribute("data-webchat", "iframe");
     iframe.setAttribute("src", origem + "/chat/" + chave);
     iframe.setAttribute("allow", "");
     iframe.setAttribute("loading", "lazy");
@@ -211,6 +242,7 @@
     // Bolha: o botão fixo no canto. Mantém o contorno de foco do navegador.
     var bolha = document.createElement("button");
     bolha.type = "button";
+    bolha.setAttribute("data-webchat", "bolha");
     bolha.setAttribute("aria-label", "Abrir chat");
     bolha.setAttribute("aria-expanded", "false");
     bolha.textContent = "Chat";
@@ -366,21 +398,21 @@
     });
 
     // Esc no documento do site fecha o painel quando ele está aberto (não no embutido, que é sempre visível).
-    document.addEventListener("keydown", function (evento) {
+    ouvir(document, "keydown", function (evento) {
       if (evento.key === "Escape" && aberto && formato !== "embutido") abrirOuFechar(false);
     });
 
     // O visitante interagiu com a página: necessário para o som tocar.
-    document.addEventListener("pointerdown", function () {
+    ouvir(document, "pointerdown", function () {
       visitanteInteragiu = true;
     });
-    document.addEventListener("keydown", function () {
+    ouvir(document, "keydown", function () {
       visitanteInteragiu = true;
     });
 
     iframe.addEventListener("load", enviarContexto);
 
-    window.addEventListener("message", function (evento) {
+    ouvir(window, "message", function (evento) {
       if (!aceitarMensagem(evento, origem, iframe)) return;
       var dado = evento.data;
       if (!dado || typeof dado !== "object") return;
@@ -406,7 +438,8 @@
         somAtual = a.som;
         ajustesAgendado = true;
         if (a.autoAbrirSegundos > 0 && (formato === "bolha" || formato === "painel")) {
-          setTimeout(function () {
+          autoAbrirId = setTimeout(function () {
+            autoAbrirId = null;
             if (!aberto && !visitanteMexeu) {
               aberto = true;
               naoLidas = 0;
@@ -426,7 +459,27 @@
       }
     });
 
-    window.addEventListener("resize", aplicarTamanho);
+    ouvir(window, "resize", aplicarTamanho);
+
+    // Desmontagem: some com o que está na tela, com os listeners desta montagem e com o
+    // auto-abrir agendado. Não mexe em nada que a página tenha posto no DOM.
+    function desmontar() {
+      desouvir();
+      if (autoAbrirId !== null) {
+        clearTimeout(autoAbrirId);
+        autoAbrirId = null;
+      }
+      if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+      if (bolha.parentNode) bolha.parentNode.removeChild(bolha);
+      aberto = false;
+      naoLidas = 0;
+      window.__webchatMontado = false;
+    }
+
+    instancia = { desmontar: desmontar };
+    // API pública: o site de página única desmonta ao navegar para onde o chat não aparece.
+    if (typeof window.__webchat !== "object" || window.__webchat === null) window.__webchat = {};
+    window.__webchat.remover = remover;
 
     // Embutido: o iframe vive dentro do elemento alvo marcado no próprio script.
     // Sem alvo achado, seletor inválido ou elemento ausente: não cria nada e não lança.

@@ -18,6 +18,7 @@ vi.mock("@/lib/env", () => ({ env: {} }));
 const admin = vi.fn();
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => admin() }));
 
+import { logger } from "@/lib/logger";
 import { runRoutingWorker } from "@/lib/routing/worker";
 
 interface Chamada {
@@ -45,20 +46,34 @@ function dublarAdmin(opcoes: {
   corpos?: Record<string, { payload: Record<string, unknown>; metadata: Record<string, unknown> }>;
   /** `true` = outro worker reclamou a linha primeiro. */
   claimPerdido?: boolean;
+  /** A 1ª escrita do fechamento não acerta linha (um pedido tocou a linha no meio, #6020). */
+  fechamentoSemLinha?: boolean;
+  /** A N-ésima escrita do fechamento (1 ou 2) devolve erro do banco. */
+  erroNaEscritaDoFechamento?: number;
 }) {
   const chamadas: Chamada[] = [];
+  let escritasDoFechamento = 0;
 
   function responder(registro: Chamada) {
     if (registro.op === "update") {
       const ehClaim = registro.dados?.status === "processing";
-      if (!ehClaim) return { data: null, error: null };
-      if (opcoes.claimPerdido) return { data: null, error: null };
       const id = registro.filtros.find(([c]) => c === "id")?.[1] as string;
+      // O fechamento pede `select("id")` para saber se acertou a linha (#6020).
+      // Aqui ninguém tocou nela: o supabase-js devolve a linha atingida.
+      if (!ehClaim) {
+        escritasDoFechamento += 1;
+        if (opcoes.erroNaEscritaDoFechamento === escritasDoFechamento)
+          return { data: null, error: { message: "falha do banco" } };
+        if (opcoes.fechamentoSemLinha && escritasDoFechamento === 1) return { data: [], error: null };
+        return { data: registro.colunas ? [{ id }] : null, error: null };
+      }
+      if (opcoes.claimPerdido) return { data: null, error: null };
       const corpo = opcoes.corpos?.[id] ?? { payload: {}, metadata: {} };
       return {
         data: {
           id,
           updated_at: new Date().toISOString(),
+          next_attempt_at: new Date().toISOString(),
           payload: corpo.payload,
           metadata: corpo.metadata,
         },
@@ -268,5 +283,55 @@ describe("varredura do roteamento — o corpo só do claim (#3878)", () => {
 
     expect(resumo.batch_size).toBe(0);
     expect(claims(duble.chamadas)).toHaveLength(0);
+  });
+
+  describe("#6020 — o fechamento quando um pedido tocou a linha no meio", () => {
+    const escritasDoFechamento = (chamadas: Chamada[]) =>
+      chamadas.filter((c) => c.tabela === "event_log" && c.op === "update" && c.dados?.status !== "processing");
+
+    it("sem linha na 1ª escrita: a 2ª devolve à fila, vencida, com o metadata do desfecho e sem mexer em attempts", async () => {
+      const duble = dublarAdmin({ lote: [NA_FILA], corpos: { e1: CORPO }, fechamentoSemLinha: true });
+      admin.mockReturnValue(duble.admin);
+      await runRoutingWorker();
+      const escritas = escritasDoFechamento(duble.chamadas);
+      expect(escritas).toHaveLength(2);
+      expect(escritas[0]?.dados?.status).toBe("done");
+      expect(escritas[0]?.filtros).toEqual(expect.arrayContaining([["status", "processing"], ["next_attempt_at", expect.any(String)], ["updated_at", expect.any(String)]]));
+      const devolucao = escritas[1];
+      expect(devolucao?.dados?.status).toBe("pending");
+      expect(devolucao?.dados?.next_attempt_at).toEqual(expect.any(String));
+      expect(devolucao?.dados?.metadata).toMatchObject({ outcome: "skipped_manual" });
+      expect(devolucao?.dados).not.toHaveProperty("attempts");
+      expect(devolucao?.dados).not.toHaveProperty("consumed_by");
+      // Cercada só pelo carimbo do claim: o updated_at já mudou.
+      expect(devolucao?.filtros.map(([c]) => c)).toEqual(expect.arrayContaining(["status", "next_attempt_at"]));
+      expect(devolucao?.filtros.map(([c]) => c)).not.toContain("updated_at");
+    });
+
+    it("erro do banco na 1ª escrita: registra e não tenta devolver", async () => {
+      const aviso = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+      const duble = dublarAdmin({ lote: [NA_FILA], corpos: { e1: CORPO }, erroNaEscritaDoFechamento: 1 });
+      admin.mockReturnValue(duble.admin);
+      await runRoutingWorker();
+      expect(escritasDoFechamento(duble.chamadas)).toHaveLength(1);
+      expect(aviso).toHaveBeenCalledWith("[routing-worker] markDone failed", { event_id: "e1", error: "falha do banco" });
+      aviso.mockRestore();
+    });
+
+    it("erro do banco na devolução: para ali", async () => {
+      const duble = dublarAdmin({
+        lote: [NA_FILA],
+        corpos: { e1: CORPO },
+        fechamentoSemLinha: true,
+        erroNaEscritaDoFechamento: 2,
+      });
+      const aviso = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+      admin.mockReturnValue(duble.admin);
+      await runRoutingWorker();
+      expect(escritasDoFechamento(duble.chamadas)).toHaveLength(2);
+      expect(aviso).toHaveBeenCalledWith("[routing-worker] markDone failed", { event_id: "e1", error: "falha do banco" });
+      expect(aviso.mock.calls.some(([m]) => String(m).includes("fechamento sem efeito"))).toBe(false);
+      aviso.mockRestore();
+    });
   });
 });

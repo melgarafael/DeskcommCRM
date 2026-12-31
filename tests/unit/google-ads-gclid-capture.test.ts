@@ -229,6 +229,22 @@ describe("identificador preservado do WhatsApp ao envio", () => {
         cliqueDeOrigem: "clique-braid",
         telefone: null,
         identificadoresGoogle: { [tipo]: "clique-braid" },
+        // Retrato do contato (#5391): o fixture não traz dado pessoal nem
+        // `fbc`/`fbp` estampados — o retrato sai todo nulo menos o id.
+        dadosDoContato: {
+          telefone: null,
+          email: null,
+          nome: null,
+          nascimento: null,
+          cep: null,
+          cidade: null,
+          estado: null,
+          idContato: CONTATO,
+          ip: null,
+          userAgent: null,
+          fbc: null,
+          fbp: null,
+        },
       },
     });
   });

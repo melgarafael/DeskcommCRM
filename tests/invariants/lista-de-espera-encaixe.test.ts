@@ -252,6 +252,47 @@ describe("tipo com serviço passa pelo escritor canônico", () => {
     return em("17:00");
   };
 
+  it.each([false, true])("rejects an offer if a merge moved the entry while it waited (service_enabled=%s)", async (enabled) => {
+    const { org, dono, tipo } = await organizacao();
+    const eventType = enabled ? await servico(org, dono, false) : tipo;
+    const original = await contato(org);
+    const survivor = await contato(org);
+    const entry = await inscrever(org, original, eventType);
+    const offer = () => ofertar(org, entry, inicio(), em("17:30"), dono);
+    const merge = await pool.connect();
+    try {
+      await merge.query("begin");
+      await merge.query("select fn_mesclar_contatos($1,$2,$3::uuid[])", [org, survivor, [original]]);
+      // Commit only once the offer has read the original contact and is waiting for its lock.
+      const [result] = await Promise.all([
+        offer(),
+        (async () => {
+          await expect.poll(async () => {
+            const { rows } = await merge.query(
+              "select 1 from pg_locks where locktype='advisory' and not granted and pg_backend_pid()=any(pg_blocking_pids(pid))",
+            );
+            return rows.length;
+          }, { timeout: 5000 }).toBe(1);
+          await merge.query("commit");
+        })(),
+      ]);
+      expect(result).toEqual({ ok: false, motivo: "inscricao_mudou" });
+    } finally {
+      await merge.query("rollback");
+      merge.release();
+    }
+    expect(await q("select id from calendar_appointments where organization_id=$1", [org])).toEqual([]);
+    expect(await q("select contact_id, status from calendar_waitlist where id=$1", [entry])).toEqual([
+      { contact_id: survivor, status: "waiting" },
+    ]);
+
+    const retry = await offer();
+    expect(retry.ok).toBe(true);
+    expect(await q("select contact_id from calendar_appointments where id=$1", [retry.compromisso_id])).toEqual([
+      { contact_id: survivor },
+    ]);
+  });
+
   it("sem aprovação da equipe: a vaga nasce `pending` e o gatilho não recusa", async () => {
     const c = await organizacao();
     const tipo = await servico(c.org, c.dono, false);

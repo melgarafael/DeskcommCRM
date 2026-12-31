@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
   insertRow: vi.fn(),
   /** Cada `update()` da rota — é por ele que o run vencido é fechado. */
   updateRow: vi.fn(),
+  /** O `update()` do agendamento pendente (D5) — separado para não contar como run. */
+  updateAgendamento: vi.fn(),
   escrita: vi.fn(async () => ({
     user: { id: "owner" },
     platformAdmin: { user_id: "owner", scope: "full", mfa_required: false },
@@ -40,7 +42,7 @@ vi.mock("@/lib/auth/requirePlatformAdmin", async (importOriginal) => ({
   requirePlatformAdminEscrita: mocks.escrita,
 }));
 vi.mock("@/lib/audit", () => ({ audit: mocks.audit }));
-vi.mock("@/lib/logger", () => ({ logger: { error: vi.fn(), info: vi.fn() } }));
+vi.mock("@/lib/logger", () => ({ logger: { error: vi.fn(), info: vi.fn(), warn: vi.fn() } }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from(table: string) {
@@ -54,7 +56,8 @@ vi.mock("@/lib/supabase/admin", () => ({
           return query;
         },
         update: (row: unknown) => {
-          mocks.updateRow(row);
+          if (table === "system_update_schedules") mocks.updateAgendamento(row);
+          else mocks.updateRow(row);
           return query;
         },
         maybeSingle: async () => {
@@ -560,5 +563,62 @@ describe("janela de manutenção da atualização (#4334)", () => {
     expect(mocks.updateRow).toHaveBeenCalledTimes(1);
     const fechado = mocks.updateRow.mock.calls[0]?.[0] as { status?: string };
     expect(fechado.status).toBe("failed");
+  });
+});
+
+// ── D5: "Atualizar agora" dispensa o agendamento pendente ─────────────────────
+
+describe("agendamento pendente (D5)", () => {
+  it("sem agendamento pendente, não audita dispensa nenhuma", async () => {
+    const res = await POST(
+      new NextRequest("http://localhost/api/v1/system/update", { method: "POST" }),
+    );
+    expect(res.status).toBe(200);
+    expect(mocks.updateAgendamento).toHaveBeenCalledTimes(1);
+    expect(mocks.audit).toHaveBeenCalledTimes(1);
+    expect(mocks.audit.mock.calls[0]?.[0]).toMatchObject({ action: "system.update_requested" });
+  });
+
+  it("com agendamento pendente, dispensa por update_now e audita a dispensa", async () => {
+    mocks.respostas.system_update_schedules = [
+      {
+        data: { id: "ag-1", scheduled_at: "2026-12-20T03:00:00.000Z", to_version: "1.1.0" },
+        error: null,
+      },
+    ];
+    const res = await POST(
+      new NextRequest("http://localhost/api/v1/system/update", { method: "POST" }),
+    );
+    expect(res.status).toBe(200);
+    expect(mocks.updateAgendamento).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "dismissed", reason: "update_now" }),
+    );
+    const acoes = mocks.audit.mock.calls.map((c) => (c[0] as { action: string }).action);
+    expect(acoes).toEqual(["system.update_requested", "system.update_schedule_dismissed"]);
+    expect(mocks.audit.mock.calls[1]?.[0]).toMatchObject({
+      resourceType: "system_update_schedule",
+      resourceId: "ag-1",
+      metadata: { reason: "update_now", to_version: "1.1.0" },
+    });
+  });
+
+  it("falha ao dispensar o agendamento não derruba o pedido (best-effort)", async () => {
+    mocks.respostas.system_update_schedules = [
+      { data: null, error: { code: "42P01", message: "relation does not exist" } },
+    ];
+    const res = await POST(
+      new NextRequest("http://localhost/api/v1/system/update", { method: "POST" }),
+    );
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.run_id).toBe("run-novo");
+  });
+
+  it("não dispensa nada quando o pedido é recusado (409): o agendamento sobrevive", async () => {
+    mocks.insertError = { code: "23505", message: "duplicate key" };
+    const res = await POST(
+      new NextRequest("http://localhost/api/v1/system/update", { method: "POST" }),
+    );
+    expect(res.status).toBe(409);
+    expect(mocks.updateAgendamento).not.toHaveBeenCalled();
   });
 });

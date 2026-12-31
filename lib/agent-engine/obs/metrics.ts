@@ -275,31 +275,39 @@ export async function evaluateCacheHitAlert(
   if (runs < knobs.cacheHitAlertMinRuns || avgRatio === null || avgRatio >= knobs.cacheHitAlertThreshold) {
     return { runs, avgRatio, alerted: false };
   }
-  const res = await db.query(
-    `insert into agent_inbox_items (organization_id, kind, severity, title, body, ref_kind)
-     select $1, 'other', 'warn',
-            'Cache hit de prompt abaixo do alvo — custo por run acima do esperado',
-            $2,
-            $3
-     where not exists (
-       select 1 from agent_inbox_items
-       where organization_id = $1 and ref_kind = $3 and status = 'open'
-     )`,
-    [
-      tenantId,
-      `Razão de cache nas chamadas cacheáveis (entrada ≥ ${CACHEABLE_INPUT_TOKENS_MIN} tokens) ` +
-        `dos últimos ${runs} runs da janela = ${(avgRatio * 100).toFixed(1)}% ` +
-        `(alvo ≥ ${(knobs.cacheHitAlertThreshold * 100).toFixed(0)}%). ` +
-        `Recorte por finalidade: ${descreveRecorte(agregaPor(recorte, 'purpose'))}. ` +
-        `Recorte por provedor: ${descreveRecorte(agregaPor(recorte, 'provider'))}. ` +
-        'Chamadas com entrada abaixo desse mínimo ficam fora da conta — nenhum provedor guarda ' +
-        'prefixo desse tamanho em cache, então elas não dizem nada sobre o prefixo do prompt. ' +
-        'O recorte acima mostra onde a razão cai; meça a causa antes de concluir ' +
-        '(prefixo do prompt ou conteúdo volátil antes do último breakpoint — ver CLAUDE.md regra 15).',
-      CACHE_ALERT_REF_KIND,
-    ],
-  );
-  return { runs, avgRatio, alerted: (res.rowCount ?? 0) > 0 };
+  let inseriu = 0;
+  try {
+    const res = await db.query(
+      `insert into agent_inbox_items (organization_id, kind, severity, title, body, ref_kind)
+       select $1, 'other', 'warn',
+              'Cache hit de prompt abaixo do alvo — custo por run acima do esperado',
+              $2,
+              $3
+       where not exists (
+         select 1 from agent_inbox_items
+         where organization_id = $1 and ref_kind = $3 and status = 'open'
+       )`,
+      [
+        tenantId,
+        `Razão de cache nas chamadas cacheáveis (entrada ≥ ${CACHEABLE_INPUT_TOKENS_MIN} tokens) ` +
+          `dos últimos ${runs} runs da janela = ${(avgRatio * 100).toFixed(1)}% ` +
+          `(alvo ≥ ${(knobs.cacheHitAlertThreshold * 100).toFixed(0)}%). ` +
+          `Recorte por finalidade: ${descreveRecorte(agregaPor(recorte, 'purpose'))}. ` +
+          `Recorte por provedor: ${descreveRecorte(agregaPor(recorte, 'provider'))}. ` +
+          'Chamadas com entrada abaixo desse mínimo ficam fora da conta — nenhum provedor guarda ' +
+          'prefixo desse tamanho em cache, então elas não dizem nada sobre o prefixo do prompt. ' +
+          'O recorte acima mostra onde a razão cai; meça a causa antes de concluir ' +
+          '(prefixo do prompt ou conteúdo volátil antes do último breakpoint — ver CLAUDE.md regra 15).',
+        CACHE_ALERT_REF_KIND,
+      ],
+    );
+    inseriu = res.rowCount ?? 0;
+  } catch (err) {
+    // Índice único parcial (migration 9733): outro job da mesma organização abriu
+    // o aviso na mesma janela. Isso é o desfecho esperado, não uma falha.
+    if ((err as { code?: string }).code !== '23505') throw err;
+  }
+  return { runs, avgRatio, alerted: inseriu > 0 };
 }
 
 export interface MetricsSnapshot {

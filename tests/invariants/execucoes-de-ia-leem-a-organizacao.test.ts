@@ -66,7 +66,7 @@ function asUser(userId: string, query: string): string {
 function consultaDaTelaDeExecucoes(org: string): string {
   return `
     select id, purpose, provider, model, status, error_code, error_message, http_status,
-           origem_da_escolha, input_tokens, output_tokens, cost_cents, latency_ms, created_at
+           origem_da_escolha, motivo_da_queda, input_tokens, output_tokens, cost_cents, latency_ms, created_at
       from public.llm_calls
      where organization_id = '${org}'
      order by created_at desc

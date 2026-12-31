@@ -50,7 +50,13 @@ import { requireRole } from "@/lib/auth/require-role";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { logger } from "@/lib/logger";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { exigirVozLigada } from "@/lib/voice/guarda";
+import {
+  ACEITE_DO_RISCO_NO_QR_DA_VOZ,
+  aceiteDoRiscoRegistrado,
+  lerConfiguracaoDoAceiteDoRiscoNoQr,
+} from "@/lib/instalacao/aceite-do-risco-no-qr-servidor";
 import {
   getWacallsClient,
   wacallsFriendlyError,
@@ -113,6 +119,49 @@ export async function POST(request: Request): Promise<Response> {
     }
   } catch {
     return fail("invalid_request", "Corpo da solicitação inválido.", 400, { requestId });
+  }
+
+  // Aceite do risco (#6386): o pareamento de voz também vincula um segundo
+  // aparelho ao MESMO número e corre o mesmo risco de sinalização — por isso
+  // entra na exigência do #6286, e não fica de fora. A trava mora aqui, antes
+  // de qualquer chamada ao WaCalls: quem chamar a rota direto (ou sem a caixa
+  // da tela) recebe 409 enquanto não existir, para esta pessoa, organização e
+  // versão do texto, um `voice.qr_risk_accepted` no log de auditoria.
+  // Configuração que não pôde ser lida fecha (503): "não sei se exige" nunca
+  // vira "não exige". Com a opção desligada (padrão), nada muda.
+  const admin = createAdminClient();
+  const configuracaoDoAceite = await lerConfiguracaoDoAceiteDoRiscoNoQr(admin);
+  if (!configuracaoDoAceite.lida) {
+    return fail(
+      "unavailable",
+      "Não foi possível conferir se esta instalação exige o aceite do risco. Tente novamente em instantes.",
+      503,
+      { requestId, headers: { "cache-control": "no-store, max-age=0" } },
+    );
+  }
+  if (configuracaoDoAceite.exigir) {
+    const aceitou = await aceiteDoRiscoRegistrado(admin, {
+      organizationId: activeOrg.orgId,
+      actorUserId: user.id,
+      action: ACEITE_DO_RISCO_NO_QR_DA_VOZ.action,
+      resourceType: ACEITE_DO_RISCO_NO_QR_DA_VOZ.resourceType,
+      resourceId: activeOrg.orgId,
+      textoHash: configuracaoDoAceite.textoHash,
+    });
+    if (!aceitou) {
+      return fail(
+        "qr_risk_acceptance_required",
+        "É preciso aceitar o aviso de risco antes de parear a chamada de voz.",
+        409,
+        {
+          requestId,
+          headers: {
+            "x-channel-state": "qr_risk_acceptance_required",
+            "cache-control": "no-store, max-age=0",
+          },
+        },
+      );
+    }
   }
 
   const wacalls = getWacallsClient();
@@ -233,7 +282,9 @@ export async function POST(request: Request): Promise<Response> {
     if (channelSessionId) {
       const { error: updErr } = await supabase
         .from("channel_sessions")
-        .update({ wacalls_session_id: wacallsSessionId, status: "STARTING" })
+        // `status_reason` volta a nulo: o motivo de uma tentativa ANTERIOR não
+        // pode ficar na tela ao lado de um pareamento que está começando.
+        .update({ wacalls_session_id: wacallsSessionId, status: "STARTING", status_reason: null })
         .eq("id", channelSessionId)
         .eq("organization_id", activeOrg.orgId);
       if (updErr) throw new Error(`channel_sessions update: ${updErr.message}`);

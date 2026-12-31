@@ -38,7 +38,10 @@ const REDES_COM_TESTADOR_SOCIAL_DECLARADAS: readonly string[] = ["facebook", "in
  * entram pelo intermediário social. `whatsapp` tem a lista de telefones, e o
  * `telegram` (bot nativo) grava outra forma de identidade — a do robô, não a
  * de uma conta de 24 dígitos hexadecimais. O `webchat` (Spec 36) grava a
- * identidade do visitante do site, e fica de fora pelo mesmo motivo.
+ * identidade do visitante do site, e fica de fora pelo mesmo motivo. O `sms`
+ * (#4415) também: o contato de SMS tem telefone, e quem o testa é a lista de
+ * telefones, como no WhatsApp (`fn_automatico_da_conversa` compara o telefone
+ * em qualquer canal).
  */
 export const REDES_COM_TESTADOR_SOCIAL: readonly string[] = CANAIS_DE_CONVERSA.filter(
   (canal) => REDES_COM_TESTADOR_SOCIAL_DECLARADAS.includes(canal),

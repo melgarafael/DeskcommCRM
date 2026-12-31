@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 
-import { Button } from "@/components/ui/button";
+import { PaginacaoPorCursor } from "@/components/ui/paginacao-por-cursor";
 import { useAssignableMembers } from "@/hooks/inbox/useAssignableMembers";
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
@@ -15,6 +15,7 @@ import {
   paramsDosFiltrosDaLista,
 } from "@/lib/kanban/filtros-da-lista";
 import { camposDoFunil, camposPorEscopo } from "@/lib/leads/campos-do-funil";
+import { diaMesAno } from "@/lib/i18n/datas";
 import { formatValorDoNegocio } from "@/lib/money";
 import { rotuloDaRecorrencia } from "@/lib/leads/valor-recorrente";
 import type { Lead } from "@/lib/types/leads";
@@ -92,6 +93,7 @@ export function ListaDoFunil({ pipelineId, pipeline: funil, stages, filtros = SE
   const fora = filtrosForaDaLista(filtros);
 
   const [pagina, setPagina] = useState(1);
+  const [tamanho, setTamanho] = useState(50);
   // FILTRO NOVO É PÁGINA 1. Na página 4 de "todos", trocar para "Responsável:
   // Ana" pediria a página 4 DELA — que pode nem existir, e a tela diria
   // "nenhum negócio" para quem tem negócio. Ajuste no render, o mesmo padrão
@@ -102,7 +104,7 @@ export function ListaDoFunil({ pipelineId, pipeline: funil, stages, filtros = SE
     setPagina(1);
   }
   const [dossieId, setDossieId] = useState<string | null>(null);
-  const { data, isLoading, error } = useLeadsPaginados(pipelineId, pagina, daLista);
+  const { data, isLoading, error } = useLeadsPaginados(pipelineId, pagina, daLista, tamanho);
 
   /** O nome do filtro como a BARRA o chama — quem leu "Tag" lá reconhece aqui. */
   const nomeDoFiltro = (f: FiltroForaDaLista): string =>
@@ -162,10 +164,9 @@ export function ListaDoFunil({ pipelineId, pipeline: funil, stages, filtros = SE
           data-testid="lista-filtros-fora"
           className="rounded-md border border-warning-fg/30 bg-warning-bg px-3 py-2 text-sm text-warning-fg"
         >
-          {t("Na Lista, estes filtros ainda não valem: {filtros}. No Quadro eles funcionam.").replace(
-            "{filtros}",
-            fora.map(nomeDoFiltro).join(", "),
-          )}
+          {t(
+            "Na Lista, estes filtros ainda não valem: {filtros}. No Quadro eles funcionam.",
+          ).replace("{filtros}", fora.map(nomeDoFiltro).join(", "))}
         </div>
       )}
       {error ? (
@@ -192,6 +193,14 @@ export function ListaDoFunil({ pipelineId, pipeline: funil, stages, filtros = SE
                 </th>
                 <th scope="col" className="p-3 font-medium">
                   {t("Etapa")}
+                </th>
+                {/* #5825 — entre Etapa e Valor: o assunto e o prazo de cada
+                    negócio, para o gestor ler a fila sem abrir card por card. */}
+                <th scope="col" className="p-3 font-medium">
+                  {t("Descrição")}
+                </th>
+                <th scope="col" className="p-3 font-medium">
+                  {t("Fechamento previsto")}
                 </th>
                 <th scope="col" className="p-3 text-right font-medium">
                   {t("Valor")}
@@ -221,6 +230,28 @@ export function ListaDoFunil({ pipelineId, pipeline: funil, stages, filtros = SE
                     </button>
                   </td>
                   <td className="p-3 text-muted-foreground">{nomeDaEtapa(l.stage_id)}</td>
+                  {/* #5825 — descrição cortada em duas linhas, texto inteiro no
+                      `title`. Negócio sem descrição deixa a célula vazia: nada
+                      de placeholder, a linha é a de hoje. */}
+                  <td className="p-3 text-muted-foreground" data-testid="lista-descricao">
+                    {l.description?.trim() ? (
+                      <span
+                        className="line-clamp-2 max-w-[32rem] break-words"
+                        title={l.description}
+                      >
+                        {l.description}
+                      </span>
+                    ) : null}
+                  </td>
+                  {/* A MESMA régua da data de última atividade: dd/mm/aaaa no
+                      idioma de quem lê. `date` puro → `diaMesAno` (sem deslize
+                      de fuso), e data ausente/ilegível não vira "Invalid Date". */}
+                  <td
+                    className="p-3 whitespace-nowrap text-muted-foreground tabular-nums"
+                    data-testid="lista-fechamento"
+                  >
+                    {diaMesAno(l.expected_close_date, tag) ?? null}
+                  </td>
                   <td className="p-3 text-right tabular-nums">
                     {valorUnico(l) ?? (recorrente(l) ? "" : "—")}
                     {recorrente(l) && (
@@ -242,33 +273,19 @@ export function ListaDoFunil({ pipelineId, pipeline: funil, stages, filtros = SE
         </div>
       )}
 
-      {!error && (pagina > 1 || (data?.hasMore ?? false)) && (
-        <div className="flex items-center justify-between text-sm">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={pagina <= 1 || isLoading}
-            onClick={() => setPagina((p) => Math.max(1, p - 1))}
-          >
-            {t("Anterior")}
-          </Button>
-          {/* A página ATUAL, e só ela: o "de {total}" prometia um total exato,
-              que a rota parou de contar (a contagem varria o funil inteiro —
-              ver o cabeçalho da rota). Chave de dicionário com placeholder,
-              literal, nunca template: chave montada em runtime não existe em
-              dicionário nenhum e sairia em português para quem lê espanhol. */}
-          <span className="text-xs text-muted-foreground">
-            {t("página {atual}").replace("{atual}", String(pagina))}
-          </span>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={!(data?.hasMore ?? false) || isLoading}
-            onClick={() => setPagina((p) => p + 1)}
-          >
-            {t("Próxima")}
-          </Button>
-        </div>
+      {!error && (
+        <PaginacaoPorCursor
+          pagina={pagina}
+          temProxima={data?.hasMore ?? false}
+          carregando={isLoading}
+          onPagina={setPagina}
+          onProxima={() => setPagina((p) => p + 1)}
+          tamanho={tamanho}
+          onTamanho={(n) => {
+            setTamanho(n);
+            setPagina(1);
+          }}
+        />
       )}
 
       {leadDoDossie && (

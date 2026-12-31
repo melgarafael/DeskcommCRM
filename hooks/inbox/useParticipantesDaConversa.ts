@@ -65,6 +65,7 @@ export function useParticipantesDaConversa(conversationId: string, enabled = tru
     } : undefined,
     onChange,
     enabled: enabled && podeConsultar && !!conversationId,
+    queryKeys: [chaveDosParticipantes(conversationId), ["conversations"], ["conversation-counts"]],
   });
   return useQuery({
     queryKey: chaveDosParticipantes(conversationId),

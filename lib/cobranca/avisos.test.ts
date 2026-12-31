@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { diaEMes, textoDoAviso } from "./avisos";
@@ -33,6 +36,7 @@ describe("textoDoAviso", () => {
     ["suspensa", "atraso", "critical", "Conta suspensa por falta de pagamento"],
     ["suspensa", "teste", "critical", "Conta suspensa: o teste grátis terminou"],
     ["liberada", "atraso", "info", "Sua conta foi liberada"],
+    ["primeiro_pagamento", "atraso", "info", "Pagamento confirmado: seu CRM está liberado"],
   ] as const)("%s (%s) → %s: %s", (assunto, origem, severidade, titulo) => {
     const texto = textoDoAviso(assunto, { ...base, origem });
     expect(texto.titulo).toBe(titulo);
@@ -63,5 +67,36 @@ describe("textoDoAviso", () => {
 
   it("fala espanhol", () => {
     expect(textoDoAviso("venceu", { ...base, origem: "atraso", idioma: "es" }).titulo).toBe("No identificamos el pago del 05/10");
+  });
+
+  it("⭐ #5800: o primeiro pagamento tem texto próprio e botão para o app", () => {
+    const texto = textoDoAviso("primeiro_pagamento", { ...base, origem: "atraso" });
+    expect(texto).toEqual({
+      titulo: "Pagamento confirmado: seu CRM está liberado",
+      corpo: "Recebemos o seu pagamento. Entre no CRM para conectar o WhatsApp e configurar o seu assistente.",
+      severidade: "info",
+      caminhoDoBotao: { rotulo: "Entrar no CRM", caminho: "/app" },
+    });
+    // A reativação por atraso NÃO ganha botão próprio: ela continua levando a
+    // Plano e cobrança, que é onde a fatura está.
+    expect(textoDoAviso("liberada", { ...base, origem: "atraso" })).not.toHaveProperty("caminhoDoBotao");
+  });
+
+  it("#5800: as três frases novas existem nos idiomas que a frase de reativação já tem (es, en, e o catálogo tr)", () => {
+    const pt = textoDoAviso("primeiro_pagamento", { ...base, origem: "atraso" });
+    for (const idioma of ["es", "en"] as const) {
+      const traduzido = textoDoAviso("primeiro_pagamento", { ...base, origem: "atraso", idioma });
+      expect(traduzido.titulo, `${idioma}: título sem tradução`).not.toBe(pt.titulo);
+      expect(traduzido.corpo, `${idioma}: corpo sem tradução`).not.toBe(pt.corpo);
+      expect(traduzido.caminhoDoBotao?.rotulo, `${idioma}: botão sem tradução`).not.toBe(pt.caminhoDoBotao?.rotulo);
+      // O caminho não se traduz: o botão aponta para o app em qualquer idioma.
+      expect(traduzido.caminhoDoBotao?.caminho).toBe("/app");
+    }
+    // `tr` está em construção: `traduzir` ainda não o serve, mas o catálogo leva
+    // a mesma frase do "liberada" para o dia em que o idioma entrar no ar.
+    const tr = JSON.parse(readFileSync(join(__dirname, "..", "i18n", "traducoes", "tr.json"), "utf8")) as Record<string, string>;
+    expect(tr[pt.titulo]).toBe("Ödeme onaylandı: CRM'iniz kullanıma hazır");
+    expect(tr[pt.corpo]).toBe("Ödemenizi aldık. WhatsApp'ı bağlamak ve asistanınızı yapılandırmak için CRM'e girin.");
+    expect(tr[pt.caminhoDoBotao!.rotulo]).toBe("CRM'e girin");
   });
 });

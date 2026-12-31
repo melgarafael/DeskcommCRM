@@ -9,6 +9,7 @@ import {
   farejarTipo,
   TAMANHO_MAXIMO_DA_FOTO,
 } from "@/lib/catalogo/fotos";
+import { buscarUmSalto } from "@/lib/messaging/media/nota-de-voz-por-url";
 import { assertUrlDeMidiaSegura } from "@/lib/messaging/media/url-de-midia-externa";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -39,7 +40,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
  * 169.254.169.254 entregaria credencial de instância). Redirecionamento é
  * seguido à mão, uma casa por vez, com a guarda rodando de novo em cada
  * `Location` — `redirect: "follow"` deixaria o salto para o endereço interno
- * acontecer depois da conferência.
+ * acontecer depois da conferência. A conexão usa os endereços já conferidos
+ * (`buscarUmSalto`, o mesmo salto do áudio por URL).
  */
 
 /** O prazo de UMA foto. Catálogo com 5 fotos lentas não pode prender a rota. */
@@ -56,6 +58,11 @@ interface Pedido {
   urls: readonly string[];
   /** O `traduzir` da rota: as frases são chaves inteiras do dicionário. */
   t: (texto: string) => string;
+  /**
+   * O `<uuid>` do caminho a partir da URL — só o feed passa (`nomeDaFotoDoFeed`,
+   * #5604). Sem ele o nome é aleatório, como no upload da tela.
+   */
+  nomear?: (url: string) => string;
 }
 
 function frase(modelo: string, valores: Record<string, string>): string {
@@ -102,6 +109,7 @@ async function baixar(
   t: Pedido["t"],
 ): Promise<{ bytes: Uint8Array; tipo: TipoDeLogo } | { motivo: string }> {
   let alvo = url;
+  const prazo = AbortSignal.timeout(PRAZO_MS);
   for (let salto = 0; salto <= MAXIMO_DE_SALTOS; salto += 1) {
     try {
       await assertUrlDeMidiaSegura(alvo);
@@ -115,16 +123,14 @@ async function baixar(
 
     let resposta: Response;
     try {
-      resposta = await fetch(alvo, {
-        redirect: "manual",
-        signal: AbortSignal.timeout(PRAZO_MS),
-      });
+      resposta = await buscarUmSalto(alvo, prazo);
     } catch {
       return { motivo: frase(t("não consegui baixar a foto: {url}"), { url: alvo }) };
     }
 
     const desvio = resposta.headers.get("location");
     if (resposta.status >= 300 && resposta.status < 400 && desvio) {
+      await resposta.body?.cancel().catch(() => undefined);
       try {
         alvo = new URL(desvio, alvo).toString();
       } catch {
@@ -133,6 +139,7 @@ async function baixar(
       continue;
     }
     if (!resposta.ok) {
+      await resposta.body?.cancel().catch(() => undefined);
       return {
         motivo: frase(t("não consegui baixar a foto (HTTP {status}): {url}"), {
           status: String(resposta.status),
@@ -180,7 +187,7 @@ async function baixar(
  * recusa inteira (como faz com preço ilegível).
  */
 export async function guardarFotosPorUrl(pedido: Pedido): Promise<ResultadoDasFotos> {
-  const { orgId, produtoId, urls, t } = pedido;
+  const { orgId, produtoId, urls, t, nomear } = pedido;
   const caminhos: string[] = [];
 
   const limpar = async (): Promise<void> => {
@@ -195,10 +202,13 @@ export async function guardarFotosPorUrl(pedido: Pedido): Promise<ResultadoDasFo
       return { ok: false, motivo: baixada.motivo };
     }
     const { tipo } = baixada;
-    const caminho = `${orgId}/${produtoId}/${randomUUID()}.${extensaoDe(tipo)}`;
+    const caminho = `${orgId}/${produtoId}/${nomear ? nomear(url) : randomUUID()}.${extensaoDe(tipo)}`;
+    // Nome derivado da URL pode já existir no bucket (a foto saiu do feed e
+    // voltou; o arquivo antigo não é apagado): é a mesma origem, e sobrescrever
+    // é o que deixa a rodada guardar a foto de novo.
     const { error } = await createAdminClient()
       .storage.from(BUCKET_DAS_FOTOS)
-      .upload(caminho, baixada.bytes, { contentType: tipo, upsert: false });
+      .upload(caminho, baixada.bytes, { contentType: tipo, upsert: nomear !== undefined });
     if (error) {
       await limpar();
       return { ok: false, motivo: frase(t("não consegui guardar a foto: {url}"), { url }) };

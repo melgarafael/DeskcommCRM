@@ -4,7 +4,7 @@ import Link from "next/link";
 
 import { useAuth } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
-import { blocosVisiveis } from "@/lib/ajuda/hub";
+import { blocosVisiveis, rotuloDaVersao } from "@/lib/ajuda/hub";
 import { destinosDaInterface } from "@/lib/navigation/interface";
 import { BlocoDoPapel } from "./_papel";
 
@@ -29,9 +29,7 @@ export function AjudaConteudo() {
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">{t("Ajuda")}</h1>
         <p className="text-sm text-muted-foreground">
-          {t(
-            "O caminho para cada tarefa, e onde ir quando algo não sai como esperado.",
-          )}
+          {t("O caminho para cada tarefa, e onde ir quando algo não sai como esperado.")}
         </p>
       </header>
 
@@ -41,7 +39,7 @@ export function AjudaConteudo() {
       <div className="grid gap-6 md:grid-cols-2">
         {blocos.map((bloco) => (
           <section key={bloco.titulo} className="flex flex-col gap-2">
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+            <h2 className="text-sm font-semibold tracking-wide text-muted-foreground uppercase">
               {t(bloco.titulo)}
             </h2>
             <ul className="flex flex-col divide-y rounded-lg border">
@@ -54,6 +52,15 @@ export function AjudaConteudo() {
                   >
                     <span className="text-sm font-medium">{t(item.texto)}</span>
                     <span className="text-xs text-muted-foreground">{t(item.detalhe)}</span>
+                    {/* Só o rótulo, sem comparar com a instalação (#3863, doc
+                        517): o artigo vem na mesma imagem que o exibe, então o
+                        aviso de atraso aqui só apareceria falso. Ele é da F3. */}
+                    <span className="text-[11px] text-muted-foreground">
+                      {t("Vale a partir da versão {versao}").replace(
+                        "{versao}",
+                        rotuloDaVersao(item.desde),
+                      )}
+                    </span>
                   </Link>
                 </li>
               ))}

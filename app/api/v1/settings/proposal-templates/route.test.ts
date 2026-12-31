@@ -39,6 +39,7 @@ interface MundoOpts {
   maiorVersao?: number | null;
   /** settings devolvidos à leitura de organizations (merge de modelos_ocultos) */
   settings?: unknown;
+  settingsReadError?: boolean;
 }
 
 function montarMundo(opts: MundoOpts = {}) {
@@ -66,6 +67,7 @@ function montarMundo(opts: MundoOpts = {}) {
   cadeia.limit = () => cadeia;
   cadeia.maybeSingle = async () => {
     if (tabela === "organizations") {
+      if (opts.settingsReadError) return { data: null, error: { message: "timeout" } };
       return { data: opts.settings === undefined ? null : { settings: opts.settings }, error: null };
     }
     if (cadeia.ordenou) {
@@ -179,6 +181,23 @@ describe("POST /api/v1/settings/proposal-templates", () => {
     const res = await POST(post({ acao: "ocultar", slug: "empresa_locacao" }) as never);
     expect(res.status).toBe(422);
     expect(mundo.atualizado()).toBeUndefined();
+  });
+
+  it.each(["ocultar", "mostrar"])("%s does not overwrite settings after a read failure", async (acao) => {
+    const mundo = montarMundo({ settingsReadError: true });
+    const res = await POST(post({ acao, slug: "ecommerce" }) as never);
+    expect(mundo.atualizado()).toBeUndefined();
+    expect(mocks.audit).not.toHaveBeenCalled();
+    expect(res.status).toBe(500);
+    expect((await corpo(res)).error?.code).toBe("internal_error");
+  });
+
+  it("does not report success when the organization row is missing", async () => {
+    const mundo = montarMundo();
+    const res = await POST(post({ acao: "ocultar", slug: "ecommerce" }) as never);
+    expect(res.status).toBe(500);
+    expect(mundo.atualizado()).toBeUndefined();
+    expect(mocks.audit).not.toHaveBeenCalled();
   });
 
   it("ocultar faz merge: não apaga enabled nem outras chaves de settings", async () => {

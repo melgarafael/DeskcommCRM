@@ -78,4 +78,51 @@ describe("PATCH /api/v1/external-db/connections/:id", () => {
     expect(selecionadas.join(",")).toContain("source_mode");
     expect(selecionadas.join(",")).toContain("db_type");
   });
+
+  function adminComMotor(dbType: string) {
+    const atualizacoes: Array<Record<string, unknown>> = [];
+    deps.admin.mockReturnValue({
+      from: () => ({
+        select: () => ({
+          eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { db_type: dbType }, error: null }) }) }),
+        }),
+        update: (patch: Record<string, unknown>) => {
+          atualizacoes.push(patch);
+          return {
+            eq: () => ({
+              eq: () => ({ select: () => ({ maybeSingle: async () => ({ data: { id: ID, ...patch }, error: null }) }) }),
+            }),
+          };
+        },
+      }),
+    });
+    return atualizacoes;
+  }
+
+  function editar(body: Record<string, unknown>) {
+    return PATCH(
+      new NextRequest(`http://localhost/api/v1/external-db/connections/${ID}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+      { params: Promise.resolve({ id: ID }) },
+    );
+  }
+
+  it("conexão Oracle gravada: service name fora do vocabulário é 422 e nada é gravado", async () => {
+    const atualizacoes = adminComMotor("oracle");
+    const res = await editar({ database_name: "ORCL?x" });
+    expect(res.status).toBe(422);
+    const corpo = await res.json();
+    expect(corpo.error.details.fieldErrors.database_name[0]).toContain("service name");
+    expect(atualizacoes).toHaveLength(0);
+  });
+
+  it("conexão PostgreSQL gravada: o mesmo nome passa (a regra é do motor gravado)", async () => {
+    const atualizacoes = adminComMotor("postgres");
+    const res = await editar({ database_name: "ORCL?x" });
+    expect(res.status).toBe(200);
+    expect(atualizacoes).toHaveLength(1);
+  });
 });

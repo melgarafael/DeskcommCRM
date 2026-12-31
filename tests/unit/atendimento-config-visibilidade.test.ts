@@ -99,11 +99,76 @@ describe("config de atendimento — routing + visibilidade na mesma porta", () =
     const {
       handoff_return_after_minutes: _padrao,
       conversation_stays_with_attendant: _fica,
+      claim_fills_empty_carteira: _carteira,
+      distribuir_contato_fornecedor: _fornecedor,
       manual_reply_silence_minutes: _silencio,
       unanswered_return_minutes: _devolveAoRodizio,
       ...semPrazo
     } = routingConfigSchema.parse(antigo);
     expect(atendimentoConfigPatchSchema.parse(antigo)).toEqual(semPrazo);
+  });
+
+  /**
+   * O FORNECEDOR NO RODÍZIO (#3937, o RESTO da issue) — o padrão que ninguém
+   * escolheu não pode virar "ligado".
+   *
+   * A recusa do contato `fornecedor` era incondicional no worker. Com o
+   * interruptor, o risco é o de sempre que se acrescenta uma chave: a AUSÊNCIA
+   * ser lida como verdadeiro — e toda empresa que nunca abriu a tela começar a
+   * distribuir fornecedor sem pedir, devolvendo ao time a carga que a #3942
+   * tirou.
+   *
+   * ─── SABOTAGEM ────────────────────────────────────────────────────────────
+   *   - trocar o `.default(false)` por `.default(true)`: o primeiro caso acusa.
+   *   - trocar por `z.boolean().optional()` (sem default): o `.parse` devolve
+   *     `undefined`, os dois primeiros casos acusam (`toBe(false)`), e o
+   *     `toEqual` do corpo antigo ainda passaria — por isso o caso é explícito
+   *     em vez de confiar só na guarda de compatibilidade.
+   */
+  it("chave AUSENTE de settings.routing é DESLIGADO — nunca `undefined` virando ligado", () => {
+    const vazio = routingConfigSchema.parse({});
+    expect(vazio.distribuir_contato_fornecedor, "o padrão é não distribuir").toBe(false);
+
+    const corpoAntigo = routingConfigSchema.parse({ mode: "round_robin", max_retries: 3, backoff_seconds: 30 });
+    expect(corpoAntigo.distribuir_contato_fornecedor).toBe(false);
+
+    // `routing` ausente por inteiro (organização que nunca abriu a tela) e
+    // `routing` corrompido: a tela lê pelo `.catch(...)` com o MESMO default —
+    // a leitura que serve para consertar não pode inventar "ligado".
+    const semRouting = routingConfigSchema.parse({});
+    expect(semRouting.distribuir_contato_fornecedor).toBe(false);
+    const corrompido = routingConfigSchema.catch(routingConfigSchema.parse({})).parse({ mode: "inexistente" });
+    expect(corrompido.distribuir_contato_fornecedor).toBe(false);
+  });
+
+  it("corpo SEM distribuir_contato_fornecedor preserva o que a organização já tinha", () => {
+    // Omissão não pode nem LIGAR para quem nunca ligou (o padrão é desligado)
+    // nem DESLIGAR quem ligou de propósito.
+    const base = { mode: "round_robin", max_retries: 5, backoff_seconds: 60 };
+    const semChave = proximoSettings({ routing: { mode: "manual" } }, base);
+    expect(
+      (semChave.routing as { distribuir_contato_fornecedor: unknown }).distribuir_contato_fornecedor,
+      "cliente antigo da API não pode começar a distribuir fornecedor por omissão",
+    ).toBe(false);
+
+    const ligada = proximoSettings({ routing: { mode: "manual", distribuir_contato_fornecedor: true } }, base);
+    expect(
+      (ligada.routing as { distribuir_contato_fornecedor: unknown }).distribuir_contato_fornecedor,
+      "cliente antigo da API não pode desligar o interruptor que a organização ligou",
+    ).toBe(true);
+
+    const desligada = proximoSettings(
+      { routing: { mode: "manual", distribuir_contato_fornecedor: true } },
+      { ...base, distribuir_contato_fornecedor: false },
+    );
+    expect((desligada.routing as { distribuir_contato_fornecedor: unknown }).distribuir_contato_fornecedor).toBe(false);
+  });
+
+  it("distribuir_contato_fornecedor recusa texto — só booleano liga ou desliga", () => {
+    const base = { mode: "manual", max_retries: 5, backoff_seconds: 60 };
+    for (const invalido of ["true", 1, null]) {
+      expect(() => atendimentoConfigPatchSchema.parse({ ...base, distribuir_contato_fornecedor: invalido })).toThrow();
+    }
   });
 
   it("corpo SEM unanswered_return_minutes preserva a devolução ao rodízio que já valia", () => {

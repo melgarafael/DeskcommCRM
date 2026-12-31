@@ -12,6 +12,7 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: mock.admin }));
 vi.mock("@/lib/logger", () => ({ logger: { warn: vi.fn() } }));
 import { collectExportData } from "@/lib/lgpd/export-collector";
 import { logger } from "@/lib/logger";
+import { clienteEmMemoria } from "@/tests/helpers/coletor-em-memoria";
 
 type Row = Record<string, unknown>;
 const ORG = "tenant-a";
@@ -30,69 +31,15 @@ let moduloDesinstalado: boolean;
 /** Erro de leitura que NÃO é "tabela inexistente" numa das tabelas do módulo. */
 let falhaDeLeitura: string | null;
 
-class ReadQuery {
-  columns = "";
-  filters: [string, unknown][] = [];
-  ins: [string, unknown[]][] = [];
-  page: [number, number] = [0, 100000];
-  constructor(readonly table: string) {}
-  select(columns: string) {
-    this.columns = columns;
-    return this;
+/** O erro que a leitura da tabela devolve neste caso. */
+function erroDaTabela(tabela: string) {
+  if (falhaDeLeitura === tabela) {
+    return { code: "57014", message: "canceling statement due to statement timeout" };
   }
-  eq(key: string, value: unknown) {
-    this.filters.push([key, value]);
-    return this;
+  if (moduloDesinstalado && (tabela === "honorarios_contratos" || tabela === "honorarios_parcelas")) {
+    return { code: "42P01", message: "relation does not exist" };
   }
-  in(key: string, values: unknown[]) {
-    this.ins.push([key, values]);
-    return this;
-  }
-  order() {
-    return this;
-  }
-  limit(limit: number) {
-    this.page = [0, limit - 1];
-    return this;
-  }
-  range(from: number, to: number) {
-    this.page = [from, to];
-    return this;
-  }
-  or() {
-    return this;
-  }
-  async maybeSingle() {
-    const result = await this.execute();
-    return { ...result, data: result.data?.[0] ?? null };
-  }
-  then(resolve: (result: unknown) => unknown, reject?: (error: unknown) => unknown) {
-    return this.execute().then(resolve, reject);
-  }
-  async execute() {
-    if (falhaDeLeitura === this.table) {
-      return { data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } };
-    }
-    if (
-      moduloDesinstalado &&
-      (this.table === "honorarios_contratos" || this.table === "honorarios_parcelas")
-    ) {
-      return { data: null, error: { code: "42P01", message: "relation does not exist" } };
-    }
-    const data = (rows[this.table] ?? [])
-      .filter((row) => this.filters.every(([key, value]) => row[key] === value))
-      .filter((row) => this.ins.every(([key, values]) => values.includes(row[key])))
-      .slice(this.page[0], this.page[1] + 1)
-      .map((row) =>
-        Object.fromEntries(
-          this.columns
-            .split(",")
-            .map((column) => column.trim())
-            .map((column) => [column, row[column]]),
-        ),
-      );
-    return { data, error: null };
-  }
+  return null;
 }
 
 beforeEach(() => {
@@ -149,7 +96,7 @@ beforeEach(() => {
       },
     ],
   };
-  mock.admin.mockReturnValue({ from: (table: string) => new ReadQuery(table) });
+  mock.admin.mockReturnValue(clienteEmMemoria({ linhas: () => rows, erro: erroDaTabela }));
 });
 
 describe("LGPD: honorários no pedido de acesso (ADR-0002 D8)", () => {

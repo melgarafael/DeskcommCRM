@@ -19,6 +19,18 @@ import {
 } from "@/lib/variaveis/catalogo";
 
 /**
+ * As capacidades da organização (`hotelaria`, …) que o seletor respeita.
+ *
+ * Contexto PRÓPRIO, e não `useCapacidadesLigadas` do `AuthProvider`: o seletor
+ * mora em formulários que muitos testes renderizam com o `AuthProvider`
+ * mockado, e um símbolo novo dele quebraria todos. Quem sabe as capacidades (a
+ * gaveta de regra e o canvas, que já as leem para o seletor de gatilho) envolve
+ * o formulário com este provider. Padrão vazio = o lado seguro: a variável de
+ * módulo fica escondida.
+ */
+export const CapacidadesDoSeletor = React.createContext<readonly string[]>([]);
+
+/**
  * Um item que a tela conhece e o catálogo não enumera: campo criado pela
  * organização no funil (vocabulário aberto — a chave nasce em runtime).
  */
@@ -48,32 +60,48 @@ export function SeletorDeVariavel({
   onInserir,
   extras = [],
   rotulo,
+  filtrar,
 }: {
   fonte: Resolvedor;
   onInserir: (token: string) => void;
   extras?: readonly AtalhoDeVariavel[];
   /** Texto do botão; o padrão é "Inserir variável". */
   rotulo?: string;
+  /**
+   * Recorte da lista para uma ação que NÃO tem todos os dados da fonte.
+   *
+   * A resposta privada ao comentário (#5932) só tem o CONTATO e o evento: o
+   * negócio não é hidratado. Em vez de oferecer `{{lead.*}}` e deixá-lo vazio
+   * no envio, a ação passa esta régua. Ausente = a lista inteira da fonte, o
+   * comportamento de todas as telas de sempre.
+   */
+  filtrar?: (chave: string) => boolean;
 }) {
   const t = useT();
   const [aberto, setAberto] = React.useState(false);
   const [busca, setBusca] = React.useState("");
   const idDoSeletor = React.useId();
+  // Variável de módulo opcional (a `{{reserva.*}}` da hotelaria) só aparece com
+  // a capacidade ligada; sem quem informe, a lista vem vazia e ela fica escondida.
+  const capacidades = React.useContext(CapacidadesDoSeletor);
 
   const grupos = React.useMemo(() => {
     // O curinga (`lead.*`) NÃO é item de inserir: `{{lead.*}}` não casa com a
     // marcação e iria literal para o cliente. Ele aparece como dica de como
     // escrever o caminho; o caminho concreto que a tela quer oferecer (o
     // `{{lead.title}}` da automação) vem em `extras`.
-    const doCatalogo = entradasDe(fonte).map((v) => {
-      const raiz = raizDoCuringa(v.nome);
-      return {
-        chave: v.nome,
-        rotulo: t(v.descricao),
-        grupo: v.grupo,
-        dica: raiz === null ? null : t(DICA_DO_CURINGA[raiz]),
-      };
-    });
+    const doCatalogo = entradasDe(fonte)
+      .filter((v) => !v.capacidade || capacidades.includes(v.capacidade))
+      .filter((v) => !filtrar || filtrar(v.nome))
+      .map((v) => {
+        const raiz = raizDoCuringa(v.nome);
+        return {
+          chave: v.nome,
+          rotulo: t(v.descricao),
+          grupo: v.grupo,
+          dica: raiz === null ? null : t(DICA_DO_CURINGA[raiz]),
+        };
+      });
     // O extra sem grupo é campo do negócio (o padrão declarado em
     // `AtalhoDeVariavel`): sem ele, nenhum grupo o casava e os campos do funil
     // sumiam da lista. Extra com a MESMA chave de uma variável do catálogo fica
@@ -82,6 +110,7 @@ export function SeletorDeVariavel({
     // variável.
     const chavesDoCatalogo = new Set(doCatalogo.map((v) => v.chave));
     const dosExtras = extras
+      .filter((item) => !filtrar || filtrar(item.chave))
       .filter((item) => !chavesDoCatalogo.has(item.chave.toLowerCase()))
       .map((item) => ({
         ...item,
@@ -107,7 +136,7 @@ export function SeletorDeVariavel({
       grupo,
       itens: filtrados.filter((item) => item.grupo === grupo),
     })).filter((g) => g.itens.length > 0);
-  }, [fonte, extras, busca, t]);
+  }, [fonte, extras, busca, t, capacidades, filtrar]);
 
   const inserir = (chave: string) => {
     onInserir(`{{${chave}}}`);

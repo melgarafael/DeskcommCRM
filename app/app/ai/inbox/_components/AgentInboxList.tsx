@@ -31,6 +31,9 @@ const SEVERITY_VARIANT: Record<AgentInboxSeverity, "info" | "warning" | "error">
   critical: "error",
 };
 
+/** O teto de `alcance` da rota. */
+const ALCANCE_MAXIMO = 8;
+
 /**
  * `podeDisparar`: quem pode disparar o que a automação segurou no modo assistido
  * (doc 301 = B) — `manager`, a régua da rota `runs/[runId]/disparar`.
@@ -38,7 +41,8 @@ const SEVERITY_VARIANT: Record<AgentInboxSeverity, "info" | "warning" | "error">
 export function AgentInboxList({ canResolve, podeDisparar = false }: { canResolve: boolean; podeDisparar?: boolean }) {
   const t = useT();
   const [tab, setTab] = useState<"open" | "resolved">("open");
-  const { data: cachedData, error, isLoading, isError, refetch, isFetching, podeConsultar } = useAgentInbox(tab);
+  const [alcance, setAlcance] = useState(1);
+  const { data: cachedData, error, isLoading, isError, refetch, isFetching, podeConsultar } = useAgentInbox(tab, alcance);
   const acessoNegado = error instanceof ApiError && (error.status === 401 || error.status === 403);
   const data = acessoNegado ? undefined : cachedData;
   const update = useUpdateInboxItem();
@@ -85,10 +89,10 @@ export function AgentInboxList({ canResolve, podeDisparar = false }: { canResolv
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Tabs value={tab} onValueChange={(v) => setTab(v as "open" | "resolved")}>
+        <Tabs value={tab} onValueChange={(v) => { setTab(v as "open" | "resolved"); setAlcance(1); }}>
           <TabsList>
             <TabsTrigger value="open">
-              {t("Abertos")}{data ? ` (${data.open_count})` : ""}
+              {t("Abertos")}{data ? ` (${data.open_count}${data.open_count_parcial ? "+" : ""})` : ""}
             </TabsTrigger>
             <TabsTrigger value="resolved">{t("Resolvidos")}</TabsTrigger>
           </TabsList>
@@ -113,7 +117,15 @@ export function AgentInboxList({ canResolve, podeDisparar = false }: { canResolv
         </div>
       ) : null}
       {update.isError ? <p role="alert" className="text-sm text-destructive">{t("Não foi possível atualizar este aviso. Tente novamente.")}</p> : null}
-      {disparar.isError ? <p role="alert" className="text-sm text-destructive">{t("Não foi possível disparar. O aviso continua aberto se nada saiu; leia o motivo na atividade das automações.")}</p> : null}
+      {disparar.isError ? (
+        <p role="alert" className="text-sm text-destructive">
+          {/* Recusa (409) traz a frase do servidor, que diz POR QUE nada saiu;
+              o genérico fica para o que não veio no envelope da casa. */}
+          {disparar.error instanceof ApiError && disparar.error.status === 409 && !disparar.error.semEnvelope
+            ? disparar.error.message
+            : t("Não foi possível disparar. O aviso continua aberto se nada saiu; leia o motivo na atividade das automações.")}
+        </p>
+      ) : null}
       {/* O lote pode falhar depois de resolver PARTE dos avisos: a mensagem manda
           conferir a lista em vez de afirmar que nada mudou. Sem isto o clique em
           "Marcar todos resolvidos" não deixaria rastro nenhum quando errasse. */}
@@ -128,10 +140,14 @@ export function AgentInboxList({ canResolve, podeDisparar = false }: { canResolv
         <div className="flex flex-1 flex-col items-center justify-center gap-2 py-16 text-center">
           <Bell size={28} className="text-muted-foreground" aria-hidden />
           <p className="text-sm font-medium">
-            {tab === "open" ? t("Nenhum aviso em aberto") : t("Nenhum aviso resolvido")}
+            {data?.mais_antigos
+              ? t("Nenhum aviso para você entre os mais recentes")
+              : tab === "open" ? t("Nenhum aviso em aberto") : t("Nenhum aviso resolvido")}
           </p>
           <p className="text-xs text-muted-foreground">
-            {tab === "open"
+            {data?.mais_antigos
+              ? t("Pode haver avisos mais antigos.")
+              : tab === "open"
               ? t("Quando o assistente precisar de você, o aviso aparece aqui.")
               : t("Avisos que você marcar como resolvidos ficam aqui.")}
           </p>
@@ -173,6 +189,12 @@ export function AgentInboxList({ canResolve, podeDisparar = false }: { canResolv
         </ul>
         </>
       )}
+
+      {data?.mais_antigos && alcance < ALCANCE_MAXIMO ? (
+        <Button variant="outline" size="sm" className="self-center" disabled={isFetching} onClick={() => setAlcance(alcance * 2)}>
+          {t("Buscar avisos mais antigos")}
+        </Button>
+      ) : null}
     </div>
   );
 }
@@ -198,6 +220,11 @@ function InboxRow({
     addSuffix: true,
     locale: localeDaData,
   });
+  // O aviso agrupado (#5238) cita N negócios. Um só já está NOMEADO no título e
+  // no botão "Abrir negócio"; a partir de dois, a lista é o que responde "quais
+  // esfriaram" — cada nome é o próprio link para o negócio, com a etapa ao lado.
+  const negociosCitados =
+    item.destination.estado === "disponivel" ? item.destination.negocios ?? [] : [];
   return (
     <li className="flex flex-wrap items-start gap-3 px-4 py-3" data-testid="inbox-item">
       <Badge variant={SEVERITY_VARIANT[item.severity]} className="mt-0.5 shrink-0">
@@ -219,6 +246,23 @@ function InboxRow({
           {kindLabel(item.kind, t)} · {when}
         </p>
         {item.body ? <p className="mt-1 text-xs text-muted-foreground">{item.body}</p> : null}
+        {negociosCitados.length > 1 ? (
+          <ul className="mt-2 space-y-0.5" data-testid="aviso-negocios">
+            {negociosCitados.map((negocio) => (
+              <li key={negocio.id} className="text-xs text-muted-foreground">
+                {/* Nome e etapa são DADO (o que a empresa cadastrou), não texto
+                    nosso: saem como vieram, nunca por t(). */}
+                <Link
+                  href={negocio.href}
+                  className="font-medium text-foreground underline-offset-2 hover:underline"
+                >
+                  {negocio.nome}
+                </Link>
+                {negocio.etapa ? <span> · {negocio.etapa}</span> : null}
+              </li>
+            ))}
+          </ul>
+        ) : null}
         {item.destination.orientacao ? <p className="mt-2 text-xs text-muted-foreground">{t(item.destination.orientacao)}</p> : null}
         {item.destination.estado === "disponivel" ? (
           <Button asChild size="sm" variant="link" className="mt-1 h-auto whitespace-normal px-0 text-left max-md:min-h-11">
@@ -259,7 +303,9 @@ function InboxRow({
  *
  * A linha do grupo é a MAIS GRAVE das origens, e o detalhe de cada uma continua
  * a um clique: abrir o grupo devolve cada aviso inteiro, com o seu botão de
- * resolver. Agrupar não é descartar — resolver uma origem não toca nas outras.
+ * resolver. A tarefa do negócio entra no mesmo grupo (a rota resolve
+ * `crm_tasks.lead_id` em `negocio_id`), por isso a contagem fala em ITENS e não
+ * em avisos. Agrupar não é descartar — resolver uma origem não toca nas outras.
  */
 function InboxGrupo({
   item,
@@ -290,11 +336,11 @@ function InboxGrupo({
         <div className="min-w-0 flex-1 basis-48 break-words">
           <p className="text-sm font-medium">{item.title}</p>
           <p className="text-xs text-muted-foreground">
-            {grupo.total} {t("avisos deste negócio")} · {when}
+            {grupo.total} {t("itens deste negócio")} · {when}
           </p>
         </div>
         <Button size="sm" variant="outline" aria-expanded={aberto} onClick={() => setAberto((v) => !v)}>
-          {aberto ? t("Ocultar os avisos") : t("Ver os avisos")}
+          {aberto ? t("Ocultar os itens") : t("Ver os itens")}
         </Button>
       </div>
       {aberto ? (

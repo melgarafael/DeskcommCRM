@@ -47,6 +47,12 @@ export interface AssinaturaNaRegua {
   readonly relidaEm: Date | null;
   /** Plano com entrada paga (D-16): nunca houve teste grátis, mesmo com `trial_ate` gravado na criação. */
   readonly entradaPendente: boolean;
+  /**
+   * Início do último período PAGO (#5430). Sem provedor, é o que distingue a
+   * dívida de quem pagou à mão (atraso, tolerância de D-5) da de quem nunca
+   * pagou nada (teste, sem tolerância).
+   */
+  readonly periodoPagoDesde: Date | null;
 }
 
 export interface OrgNaRegua {
@@ -111,6 +117,15 @@ export function decidirRegua(
     gravar = vencida;
   }
 
+  // Sem provedor não há releitura que vire o estado: o fim do período pago é o
+  // vencimento (pagamento manual confirmado pelo dono, #5430). Passou dele, a
+  // dívida começa ali — senão o acesso pago à mão seria eterno.
+  if (estado === "ativa" && !a.temProvedor && a.proximoVencimento !== null && a.proximoVencimento.getTime() <= t) {
+    estado = "em_atraso";
+    vencida = a.proximoVencimento;
+    gravar = vencida;
+  }
+
   const suspensaPorCobranca = suspensao === "cobranca";
   if ((estado === "ativa" || estado === "trial") && suspensaPorCobranca) return decisao({ tipo: "reativar" });
 
@@ -138,6 +153,7 @@ export function decidirRegua(
     // (D-16) grava `trial_ate` = criação sem ter havido teste.
     const dividaDoTeste =
       !a.entradaPendente &&
+      a.periodoPagoDesde === null &&
       (!a.temProvedor ||
         (a.assinaturasVivas === 0 && a.trialAte !== null && vencida !== null && vencida.getTime() === a.trialAte.getTime()));
     const origem: OrigemDaDivida = estado === "cancelada" ? "cancelamento" : dividaDoTeste ? "teste" : "atraso";

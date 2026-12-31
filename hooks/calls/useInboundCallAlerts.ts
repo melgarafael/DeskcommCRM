@@ -103,5 +103,8 @@ export function useInboundCallAlerts(): void {
       : undefined,
     onChange,
     enabled: !!orgId && podeVer,
+    // Avisa ligação entrante justamente com a aba escondida: o push do servidor
+    // não cobre chamada. Este canal continua de pé quando a aba oculta (#6138).
+    pausarOculta: false,
   });
 }

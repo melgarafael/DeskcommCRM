@@ -77,8 +77,8 @@ export function RecoverOrganizationForm({
   }
 
   return (
-    <form method="post" className="space-y-4" onSubmit={submit} noValidate>
-      <div className="space-y-1.5">
+    <form method="post" className="space-y-5" onSubmit={submit} noValidate>
+      <div className="space-y-2">
         <Label htmlFor="recovery-org-name">{t("Nome da empresa")}</Label>
         <Input
           id="recovery-org-name"
@@ -91,7 +91,7 @@ export function RecoverOrganizationForm({
         />
       </div>
       {planos.length > 0 && (
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           <Label htmlFor="recovery-plano">{t("Plano")}</Label>
           <select
             id="recovery-plano"

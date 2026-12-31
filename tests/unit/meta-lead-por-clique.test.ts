@@ -3,6 +3,7 @@ import { conversaoDeCliqueMetaHandler } from "@/lib/conversoes/clique-meta.handl
 import type { EventRow } from "@/lib/event-log/dispatcher";
 import { lerCredencial } from "@/lib/plataformas-de-anuncio/credenciais";
 import { transporteDe } from "@/lib/plataformas-de-anuncio/registry";
+import { transporteDeTeste } from "../helpers/transporte-de-conversao";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
@@ -117,7 +118,7 @@ describe("LeadSubmitted por clique inbound", () => {
   it("claim recusado por envio legado nao chama transporte nem credencial", async () => {
     const { rpc } = database([click(1, { status: "legacy_sent" })]);
     const enviar = vi.fn();
-    vi.mocked(transporteDe).mockReturnValue({ plataforma: "meta_ads", enviar });
+    vi.mocked(transporteDe).mockReturnValue(transporteDeTeste({ enviar }));
     expect((await conversaoDeCliqueMetaHandler.handle(event(1))).detail).toBe(
       "lead_submitted_legado_enviado",
     );
@@ -133,7 +134,7 @@ describe("LeadSubmitted por clique inbound", () => {
     const clicks = [click(1), click(2), click(3)];
     database(clicks);
     const enviar = vi.fn().mockResolvedValue({ tipo: "ok" });
-    vi.mocked(transporteDe).mockReturnValue({ plataforma: "meta_ads", enviar });
+    vi.mocked(transporteDe).mockReturnValue(transporteDeTeste({ enviar }));
     for (const n of [1, 2, 3])
       expect((await conversaoDeCliqueMetaHandler.handle(event(n))).status).toBe("ok");
     expect(enviar).toHaveBeenCalledTimes(3);
@@ -151,7 +152,7 @@ describe("LeadSubmitted por clique inbound", () => {
   it("mensagem organica e reentrega do clique nao enviam outra conversao", async () => {
     database([click(1)]);
     const enviar = vi.fn().mockResolvedValue({ tipo: "ok" });
-    vi.mocked(transporteDe).mockReturnValue({ plataforma: "meta_ads", enviar });
+    vi.mocked(transporteDe).mockReturnValue(transporteDeTeste({ enviar }));
     expect((await conversaoDeCliqueMetaHandler.handle(event(1))).status).toBe("ok");
     expect((await conversaoDeCliqueMetaHandler.handle(event(1))).detail).toBe("ja_enviada");
     expect((await conversaoDeCliqueMetaHandler.handle(event(2))).detail).toBe("sem_clique_novo");
@@ -161,7 +162,7 @@ describe("LeadSubmitted por clique inbound", () => {
   it("evento forjado sem identidade da mensagem ou do clique nao inicia envio", async () => {
     database([click(1)]);
     const enviar = vi.fn().mockResolvedValue({ tipo: "ok" });
-    vi.mocked(transporteDe).mockReturnValue({ plataforma: "meta_ads", enviar });
+    vi.mocked(transporteDe).mockReturnValue(transporteDeTeste({ enviar }));
     expect(
       (
         await conversaoDeCliqueMetaHandler.handle({
@@ -191,7 +192,7 @@ describe("LeadSubmitted por clique inbound", () => {
       .fn()
       .mockResolvedValueOnce({ tipo: "transitorio", detalhe: "503 sintético" })
       .mockResolvedValueOnce({ tipo: "ok" });
-    vi.mocked(transporteDe).mockReturnValue({ plataforma: "meta_ads", enviar });
+    vi.mocked(transporteDe).mockReturnValue(transporteDeTeste({ enviar }));
     expect((await conversaoDeCliqueMetaHandler.handle(event(1))).status).toBe("retry");
     expect(
       (
@@ -214,7 +215,7 @@ describe("LeadSubmitted por clique inbound", () => {
       [ACTIVATION, "2026-10-16T11:00:00Z"],
     );
     const enviar = vi.fn().mockResolvedValue({ tipo: "ok" });
-    vi.mocked(transporteDe).mockReturnValue({ plataforma: "meta_ads", enviar });
+    vi.mocked(transporteDe).mockReturnValue(transporteDeTeste({ enviar }));
     expect((await conversaoDeCliqueMetaHandler.handle(event(1))).detail).toBe(
       "lead_submitted_desativado_no_clique",
     );
@@ -227,7 +228,7 @@ describe("LeadSubmitted por clique inbound", () => {
   it("desativacao durante processamento bloqueia o POST", async () => {
     const { rpc } = database([click(1)], [ACTIVATION, null]);
     const enviar = vi.fn().mockResolvedValue({ tipo: "ok" });
-    vi.mocked(transporteDe).mockReturnValue({ plataforma: "meta_ads", enviar });
+    vi.mocked(transporteDe).mockReturnValue(transporteDeTeste({ enviar }));
     expect((await conversaoDeCliqueMetaHandler.handle(event(1))).detail).toBe(
       "lead_submitted_desativado",
     );

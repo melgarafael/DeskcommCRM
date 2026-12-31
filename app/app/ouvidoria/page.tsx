@@ -5,7 +5,7 @@ import { listarManifestacoesDaOuvidoria } from "@/app/actions/ouvidoria/listar-m
 import { traduzir } from "@/lib/i18n/dicionario";
 import { acessoDaOuvidoria } from "@/lib/ouvidoria/acesso";
 import { statusPedido } from "@/lib/ouvidoria/tela";
-import { ouvidoriaLigada } from "@/lib/schemas/settings";
+import { ouvidoriaDeclarada } from "@/lib/schemas/settings";
 import { createClient } from "@/lib/supabase/server";
 
 import { EntradaDaOuvidoria } from "./_entrada";
@@ -63,6 +63,8 @@ export default async function OuvidoriaPage({
     supabase.from("organizations").select("settings").eq("id", acesso.org.orgId).maybeSingle(),
   ]);
 
+  const { ativa, email_do_aviso } = ouvidoriaDeclarada(organizacao?.settings);
+
   return (
     <main className="flex h-full flex-col gap-6 md:p-6">
       <header>
@@ -71,7 +73,7 @@ export default async function OuvidoriaPage({
           {t("Manifestações recebidas pela empresa. Só quem a organização autoriza lê o relato.")}
         </p>
         <div className="mt-3">
-          <EntradaDaOuvidoria ligada={ouvidoriaLigada(organizacao?.settings)} />
+          <EntradaDaOuvidoria ligada={ativa} emailDoAviso={email_do_aviso} />
         </div>
       </header>
 

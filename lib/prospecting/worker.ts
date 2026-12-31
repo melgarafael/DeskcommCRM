@@ -91,8 +91,8 @@ const TETO_DE_BOLHAS_DA_ABORDAGEM = 3;
  * now())`) e zerado quando ela o vê em `WORKING`. Conta, portanto, desde o
  * PRIMEIRO adiamento desta espera (até um tick depois do último `WORKING` que o
  * tick observou). O relógio do PRÓPRIO canal
- * (`channel_sessions.last_status_change_at`) NÃO serve: a ingestão o regrava a
- * cada evento de status, então um canal que alterna `STARTING`↔`STOPPED`
+ * (`channel_sessions.last_status_change_at`) NÃO serve: ele reinicia a cada
+ * TRANSIÇÃO de status (#5522), então um canal que alterna `STARTING`↔`STOPPED`
  * reiniciaria a contagem a cada volta.
  *
  * 30 minutos, e o número sai da cadência MEDIDA da campanha, não do gosto:
@@ -177,7 +177,9 @@ export async function sendNextCandidate(
   const { knobs, numberActivatedAt } = await loadChannelKnobs(db, c.organization_id, canal);
   const now = new Date();
   // O PORTÃO DA PROSPECÇÃO: dias próprios (`prospeccao_dias`, 0642) + horas de
-  // disparo — e NÃO o domingo compartilhado. Fora dele, o envio fica agendado
+  // disparo — e NÃO o domingo compartilhado. As horas são as DO DIA (#5716:
+  // `horario_por_dia` no número, ex. sábado 8h-14h) e caem em `window_*` quando
+  // o dia não tem entrada própria. Fora dele, o envio fica agendado
   // para a próxima abertura, sem tentativa e sem queimar quota: a fila espera,
   // não morre. Resposta, massa e retomada seguem o portão genérico delas.
   const nextWindow = janelaDeProspeccaoAberta(now, knobs)

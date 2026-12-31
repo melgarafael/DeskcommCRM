@@ -63,6 +63,13 @@ async function lerNosDoisLados(acao: AutomationRuleRunRow["actions_result"][numb
 }
 
 describe("o recibo protegido conserva uma causa útil para a tela e a operação do MCP", () => {
+  it("explains a rejected SMTP recipient in the activity receipt", async () => {
+    const { texto } = await lerNosDoisLados(
+      resultadoParaRecibo({ type: "send_email", status: "failed", error: "destinatario_recusado" }),
+    );
+    expect(texto).toContain("Confira o endereço do destinatário");
+  });
+
   it("a exceção mantém classe e código técnico nos dois leitores, sem a frase pessoal", async () => {
     const erro = Object.assign(new TypeError(PESSOAL), { code: "ECONNRESET" });
     const { texto, operacao } = await lerNosDoisLados(

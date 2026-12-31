@@ -376,13 +376,16 @@ gasto as (
 ),
 -- Lido ANTES dos inserts: todas as CTEs enxergam o MESMO snapshot, então
 -- \`avisado_antes\` reflete o estado anterior a qualquer insert deste statement.
--- É \`created_at >= date_trunc('month', now())\` e NÃO \`status = 'open'\`: fechar o
--- aviso à mão não pode virar um bypass permanente do bloqueio.
+-- É \`created_at >= <início do mês de custo>\` e NÃO \`status = 'open'\`: fechar o
+-- aviso à mão não pode virar um bypass permanente do bloqueio. O início do mês
+-- vem de \`fn_mes_de_custo\` (#5021): no fuso da ORGANIZAÇÃO, não em UTC — com
+-- \`date_trunc('month', now())\` um aviso das 21h do último dia do mês ficava
+-- invisível até a meia-noite e a condição 6 voltava a valer na mesma noite.
 avisado_antes as (
   select exists (
     select 1 from agent_inbox_items
      where organization_id = $1 and kind = 'budget_warning'
-       and created_at >= date_trunc('month', now())
+       and created_at >= (select f.inicio from public.fn_mes_de_custo($1) f)
   ) as ja
 ),
 -- LAÇO DE RETORNO: o gasto caiu abaixo do limiar — virou o mês, ou o admin

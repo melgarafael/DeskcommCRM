@@ -48,5 +48,15 @@ export interface ActionExecutor {
    *  adiado para essa hora ANTES de qualquer ação executar (all-or-nothing —
    *  evita reexecução parcial no retry). Usada pelo throttle do WhatsApp. */
   postponeUntil?(ctx: ActionCtx, config: Record<string, unknown>): Promise<string | null>;
+  /**
+   * POR QUE esta ação adiou o evento — a frase que a aba Atividade mostra.
+   *
+   * Até a #6168 todo adiamento era o da janela de envio, e o motor escrevia o
+   * motivo dele (`fora_da_janela_de_envio`) em qualquer espera. A ação que
+   * espera por outro motivo declarava a espera errada na cara de quem montou a
+   * regra. Quem não declara nada continua caindo no motivo da janela, que é o
+   * caso de sempre (`send_whatsapp_message`, `request_satisfaction`, ...).
+   */
+  espera?: { reason: string; explicacao: string };
   execute(ctx: ActionCtx, config: Record<string, unknown>): Promise<ActionResultDetail>;
 }

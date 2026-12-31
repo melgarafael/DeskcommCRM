@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import { apiClient } from "@/lib/api/client";
+import { HEADER_VERSAO_RASCUNHO } from "@/lib/visual/versao-do-rascunho";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { useT } from "@/hooks/i18n/useT";
 import type { FlowGraph } from "@/lib/followup/graph-schema";
@@ -56,14 +57,14 @@ export function useFollowupFlow(id: string, opts?: { initialData?: FollowupFlowD
 }
 
 /** PATCH draft_graph — "Salvar". Errors handled by the caller (dirty-state UI), no toast noise. */
-export function useSaveFollowupFlowDraft(id: string) {
+export function useSaveFollowupFlowDraft(id: string, versao?: string) {
   const t = useT();
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (draft_graph: FlowGraph) => {
       const res = await apiClient.patch<SingleResponse>(`/api/v1/ai/followup-flows/${id}`, {
         draft_graph,
-      });
+      }, versao ? { headers: { [HEADER_VERSAO_RASCUNHO]: versao } } : undefined);
       return res.data;
     },
     onSuccess: (updated) => {
@@ -85,8 +86,9 @@ export function usePublishFollowupFlow(id: string) {
   const t = useT();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async () => {
-      const res = await apiClient.post<SingleResponse>(`/api/v1/ai/followup-flows/${id}/publish`, {});
+    mutationFn: async (versao: string | void) => {
+      const res = await apiClient.post<SingleResponse>(`/api/v1/ai/followup-flows/${id}/publish`, {},
+        versao ? { headers: { [HEADER_VERSAO_RASCUNHO]: versao } } : undefined);
       return res.data;
     },
     onSuccess: (data) => {

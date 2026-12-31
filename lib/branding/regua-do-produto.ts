@@ -147,7 +147,7 @@ export const REGUA_DO_PRODUTO: Regua = {
       },
       {
         nome: "warning",
-        hex: "#b07a2b",
+        hex: "#966102",
       },
       {
         nome: "error",

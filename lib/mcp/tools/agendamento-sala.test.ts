@@ -12,10 +12,15 @@ const deps = vi.hoisted(() => ({
   lugaresDoServico: vi.fn(),
 }));
 
-vi.mock("@/app/api/v1/agenda/agendamentos/_handler", () => ({
+vi.mock("@/app/api/v1/agenda/agendamentos/_handler", async (original) => ({
   marcarAgendamentoHandler: deps.marcar,
   alterarAgendamentoHandler: vi.fn(),
   cancelarAgendamentoHandler: vi.fn(),
+  marcarComChave: (await original<typeof Handler>()).marcarComChave,
+}));
+const tabela = vi.hoisted(() => ({ linhas: [] as Record<string, unknown>[] }));
+vi.mock("@/lib/supabase/admin", async () => ({
+  createAdminClient: (await import("../../../tests/helpers/chaves-em-memoria")).chavesEmMemoria(tabela.linhas),
 }));
 vi.mock("@/lib/agenda/servicos/consulta", () => ({
   lerServico: deps.lerServico,
@@ -31,6 +36,8 @@ vi.mock("@/lib/agenda/consulta", async (importOriginal) => {
   };
 });
 
+import type * as Handler from "@/app/api/v1/agenda/agendamentos/_handler";
+import { hashDaColuna, hashDoCorpo } from "@/lib/api/idempotency";
 import { crmBookAppointment } from "./agendamento";
 import type { DadosDoServico } from "@/lib/agenda/servicos/consulta";
 
@@ -85,7 +92,7 @@ const servicoComLugar: DadosDoServico = {
   event_type_id: "tipo-1", name: "Consulta", slug: "consulta", is_active: true, service_enabled: true,
   booking_mode: "individual", service_capacity: null, service_timezone: "America/Sao_Paulo",
   duration_minutes: 60, slot_interval_minutes: 60, service_revision: 1, requires_confirmation: false,
-  destination_calendar_id: null, service_publication_mode: "none",
+  destination_calendar_id: null, service_publication_mode: "none", google_event_uses_slot: false,
   schedule: [], professionals: [], resources: [], calendar_sources: [],
 };
 
@@ -183,5 +190,40 @@ describe("crm_book_appointment — sala escolhida em cada consulta", () => {
     expect(r.marcado).toBe(true);
     expect(deps.lerServico).not.toHaveBeenCalled();
     expect(deps.marcar).toHaveBeenCalledTimes(1);
+  });
+
+  describe("repetição com a mesma chave, com a primeira sala já ocupada pela primeira tentativa", () => {
+    const CHAVE = "5b0c8f7e-1a2b-4c3d-8e9f-0a1b2c3d4e5f";
+    const comChave = { ...(CTX as object), idempotencyKey: CHAVE } as never;
+    const marcar = async () => (await crmBookAppointment.handler(ENTRADA_BASE, comChave)) as Record<string, unknown>;
+
+    beforeEach(() => {
+      tabela.linhas.length = 0;
+      deps.marcar.mockImplementation(async (_db, _ctx, corpo: { space_id: string }) => compromisso({ service_space_id: corpo.space_id }));
+    });
+
+    it("devolve a marcação da sala A, sem escolher a B e sem conflito", async () => {
+      deps.primeiroLugarLivre.mockResolvedValueOnce({ livre: { id: SALA_A, name: "Sala A" }, motivo: null });
+      expect(await marcar()).toMatchObject({ marcado: true, lugar: "Sala A" });
+      expect(await marcar()).toMatchObject({ marcado: true, lugar: "Sala A" });
+      expect(deps.marcar).toHaveBeenCalledTimes(1);
+      expect(deps.primeiroLugarLivre).toHaveBeenCalledTimes(1);
+    });
+
+    it("recibo da versão anterior, com a sala escolhida no hash: também é repetição", async () => {
+      const { event_type_slug: _slug, ...resto } = ENTRADA_BASE;
+      tabela.linhas.push({
+        id: "linha-1",
+        organization_id: ORG,
+        key: CHAVE,
+        endpoint: "/api/v1/agenda/agendamentos",
+        request_hash: hashDaColuna(hashDoCorpo({ ...resto, event_type_id: "tipo-1", space_id: SALA_A })),
+        status_code: 201,
+        response_body: compromisso({ service_space_id: SALA_A }),
+        expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+      });
+      expect(await marcar()).toMatchObject({ marcado: true, lugar: "Sala A" });
+      expect(deps.marcar).not.toHaveBeenCalled();
+    });
   });
 });

@@ -1,10 +1,70 @@
 import { createHmac } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   parseMetaWebhook,
   verificationChallenge,
   verifyMetaSignature,
 } from "@/lib/channels/meta/webhook";
+
+import { createAdminClient } from "@/lib/supabase/admin";
+import { metaSessaoDoStatus, metaSessaoUnicaDoStatus } from "@/lib/channels/meta/session";
+
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
+
+it("resolve o status de B na conta do token A sem misturar empresas", async () => {
+  const registros = [
+    { id: "sessao-A", organization_id: "org-A", provider: "meta_cloud", meta_waba_id: "waba-A", meta_phone_number_id: "num-A" },
+    { id: "sessao-vizinha", organization_id: "org-vizinha", provider: "meta_cloud", meta_waba_id: "waba-A", meta_phone_number_id: "num-B" },
+    { id: "sessao-B", organization_id: "org-A", provider: "meta_cloud", meta_waba_id: "waba-A", meta_phone_number_id: "num-B" },
+  ];
+  const filtros = new Map<string, string>();
+  const query = {
+    select: () => query,
+    eq: (coluna: string, valor: string) => { filtros.set(coluna, valor); return query; },
+    is: () => query,
+    maybeSingle: async () => ({
+      data: registros.find((linha) => [...filtros].every(([coluna, valor]) => Reflect.get(linha, coluna) === valor)) ?? null,
+      error: null,
+    }),
+  };
+  vi.mocked(createAdminClient).mockReturnValue({ from: () => query } as never);
+  await expect(metaSessaoDoStatus("org-A", "num-B", "waba-A")).resolves.toBe("sessao-B");
+  await expect(metaSessaoDoStatus("org-A", "num-B", "waba-errada")).resolves.toBeNull();
+});
+
+it("num status sem número, só usa a mensagem se for única nas sessões ativas da conta", async () => {
+  const filtrarSessoes = vi.fn();
+  const filtrarMensagens = vi.fn();
+  const filtrarSessaoArquivada = vi.fn();
+  const restringirIds = vi.fn();
+  let mensagens = [{ channel_session_id: "sessao-B" }];
+  const sessoes = {
+    select: () => sessoes,
+    eq: (campo: string, valor: string) => { filtrarSessoes(campo, valor); return sessoes; },
+    is: async (campo: string, valor: null) => {
+      filtrarSessaoArquivada(campo, valor);
+      return { data: [{ id: "sessao-A" }, { id: "sessao-B" }], error: null };
+    },
+  };
+  const consulta = {
+    select: () => consulta,
+    eq: (campo: string, valor: string) => { filtrarMensagens(campo, valor); return consulta; },
+    in: (campo: string, ids: string[]) => { restringirIds(campo, ids); return consulta; },
+    limit: async (quantidade: number) => ({ data: mensagens.slice(0, quantidade), error: null }),
+  };
+  vi.mocked(createAdminClient).mockReturnValue({ from: (t: string) => t === "messages" ? consulta : sessoes } as never);
+
+  await expect(metaSessaoUnicaDoStatus("org-A", "waba-A", "wamid.fixture")).resolves.toBe("sessao-B");
+  expect(filtrarSessoes).toHaveBeenCalledWith("organization_id", "org-A");
+  expect(filtrarSessoes).toHaveBeenCalledWith("meta_waba_id", "waba-A");
+  expect(filtrarSessaoArquivada).toHaveBeenCalledWith("archived_at", null);
+  expect(filtrarMensagens).toHaveBeenCalledWith("organization_id", "org-A");
+  expect(filtrarMensagens).toHaveBeenCalledWith("direction", "outbound");
+  expect(restringirIds).toHaveBeenCalledWith("channel_session_id", ["sessao-A", "sessao-B"]);
+
+  mensagens = [...mensagens, { channel_session_id: "sessao-A" }];
+  await expect(metaSessaoUnicaDoStatus("org-A", "waba-A", "wamid.fixture")).resolves.toBeNull();
+});
 
 const SECRET = "app-secret-de-teste";
 const sign = (body: string) =>
@@ -166,6 +226,7 @@ describe("parseMetaWebhook", () => {
             {
               field: "messages",
               value: {
+                metadata: { phone_number_id: "num-B" },
                 statuses: [
                   { id: "wamid.A", status: "delivered", recipient_id: "5531999" },
                   {
@@ -184,6 +245,7 @@ describe("parseMetaWebhook", () => {
     expect(eventos).toHaveLength(2);
     expect(eventos[1]).toMatchObject({
       kind: "message_status",
+      phoneNumberId: "num-B",
       externalId: "wamid.B",
       status: "failed",
       errorCode: 131047,

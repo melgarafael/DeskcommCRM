@@ -68,7 +68,7 @@ const ORIGEM_DOS_EFEITOS = "entrada_vencida";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
-interface LinhaAceita {
+export interface LinhaAceita {
   id: string;
   organization_id: string;
   channel_session_id: string | null;
@@ -134,8 +134,11 @@ async function desistir(
   }
 }
 
-/** Um aviso aberto por organização enquanto durar — Central inundada ninguém lê. */
-async function avisarMensagemPerdida(
+/**
+ * Um aviso aberto por organização enquanto durar — Central inundada ninguém lê.
+ * Também é o aviso da retomada do canal oficial (`./meta/retomar-entregas.ts`).
+ */
+export async function avisarMensagemPerdida(
   admin: Admin,
   linha: LinhaAceita,
   tentativas: number,
@@ -357,6 +360,7 @@ export async function reprocessarEntradasAceitas(
       .from("webhook_events_log")
       .update({ attempts: tentativas })
       .eq("id", linha.id)
+      .eq("organization_id", linha.organization_id)
       .eq("status", "received")
       .eq("attempts", linha.attempts)
       .select("id");

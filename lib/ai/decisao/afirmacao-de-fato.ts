@@ -24,7 +24,7 @@
  *  - Em `observando` a única consequência é a observação: rótulo e ponteiro,
  *    nunca texto — a mesma economia de `jev_observacoes` (0421).
  */
-import { costCents } from "@/lib/agent-engine/edge/llm/pricing";
+import { costCentsComDegrau } from "@/lib/agent-engine/edge/llm/pricing";
 import {
   decidirAfirmacoes,
   frasesParaConferir,
@@ -386,7 +386,7 @@ async function gravarCusto(
     model: `typesafe/${r.modelo}`,
     input_tokens: r.uso.tokensDeEntrada,
     output_tokens: r.uso.tokensDeSaida,
-    cost_cents: costCents(r.modelo, {
+    cost_cents: costCentsComDegrau(r.modelo, {
       inputTokens: r.uso.tokensDeEntrada,
       outputTokens: r.uso.tokensDeSaida,
       cacheReadTokens: 0,

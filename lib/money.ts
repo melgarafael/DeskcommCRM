@@ -272,7 +272,7 @@ function formatadorSemCentavosDa(moeda: string): Intl.NumberFormat {
  * pontas nunca divergirem: BRL 2, PYG e JPY 0, KWD 3. Moeda que o `Intl`
  * recusa fica em 2.
  */
-function casasDaMoeda(moeda: string): number {
+export function casasDaMoeda(moeda: string): number {
   try {
     return formatadorDa(moeda).resolvedOptions().maximumFractionDigits ?? 2;
   } catch {
@@ -301,7 +301,7 @@ function casasDaMoeda(moeda: string): number {
  */
 const separadoresPorMoeda = new Map<string, { decimal: string; grupo: string }>();
 
-function separadoresDaMoeda(moeda: string): { decimal: string; grupo: string } {
+export function separadoresDaMoeda(moeda: string): { decimal: string; grupo: string } {
   const cacheado = separadoresPorMoeda.get(moeda);
   if (cacheado) return cacheado;
 
@@ -480,7 +480,7 @@ export function formatSomaPorMoeda(
  * ABERTO que a doutrina de modelagem descreve. O conjunto vive só aqui, no
  * TypeScript.
  *
- * As cinco têm subunidade de 2 casas, então nenhuma esbarra na ressalva de
+ * Todas têm subunidade de 2 casas, então nenhuma esbarra na ressalva de
  * unidades menores de `formatCents`. Acrescentar JPY ou CLP funciona — o
  * formatador já os cobre —, mas exige olhar `precoParaCentavos`, que ainda
  * multiplica por 100 na leitura do que a pessoa digita.
@@ -496,8 +496,33 @@ export function formatSomaPorMoeda(
  * zona euro. É o caso que a maximização não resolve (ver
  * `LOCALE_DA_MOEDA_SEM_PAIS`): sem a exceção, `formatCents(24990, "EUR")`
  * sairia `€249.90`, e a varredura de degradação deixaria passar.
+ *
+ * `PEN` (sol, Peru) entrou por pedido de quem opera lá (#6667). A
+ * maximização resolve sem exceção: `und-PE` vira `es-PE`, e
+ * `formatCents(123450, "PEN")` → `"S/ 1,234.50"`, com 2 casas — a régua de
+ * centavos vale.
+ *
+ * `UAH` (hryvnia, Ucrânia): `und-UA` vira `uk-UA`, `formatCents(123450, "UAH")`
+ * → `"1 234,50 ₴"`, com 2 casas.
+ *
+ * ⚠️ Servir uma moeda põe o preço dela na fala do agente de IA, e a trava de
+ * promessa (`guardrails/promise/engine.ts`) só veta o preço que sabe ler.
+ * `tests/unit/trava-de-preco-em-sol.test.ts` reprova moeda servida que a trava
+ * não lê, com uma lista exata de exceções que hoje está VAZIA. Fora o real e o
+ * euro, cada uma é lida só na organização daquela moeda, porque `S/`, `sol`,
+ * `$`, `Q`, `L` e `Kz` colidem com texto comum (endereço, template `${x}`, senha,
+ * URL, o `R$` do real) e `$` sozinho é dólar numa org e peso na outra.
+ *
+ * As da América hispânica (ARS, BOB, CRC, DOP, GTQ, HNL, NIO, UYU) entraram para
+ * quem se cadastra de lá: sem a moeda do país, a empresa nascia em reais. Ficam
+ * de FORA as que se escrevem sem centavos (`CLP`, `COP`, `PYG`): `formatCents` as
+ * escreve certo, mas `precoParaCentavos` e `parseReaisToCents` multiplicam por 100
+ * o que a pessoa digita, e o preço sairia cem vezes maior na tela e na fala do
+ * agente. Servi-las exige levar as casas da moeda a cada leitor antes.
  */
-export const MOEDAS_SERVIDAS = ["AOA", "BRL", "EUR", "MXN", "USD"] as const;
+export const MOEDAS_SERVIDAS = [
+  "AOA", "ARS", "BOB", "BRL", "CRC", "DOP", "EUR", "GTQ", "HNL", "MXN", "NIO", "PEN", "UAH", "USD", "UYU",
+] as const;
 export type MoedaServida = (typeof MOEDAS_SERVIDAS)[number];
 
 /** O que o `default` da coluna grava quando ninguém escolheu. */

@@ -78,6 +78,8 @@ export const MODELOS_DA_OPERACAO: readonly ModeloDePorta[] = [
   "/api/v1/conversations/[id]/sector",
   "/api/v1/conversations/[id]/snooze",
   "/api/v1/conversations/[id]/usable-for-rag",
+  // O sinal de ritmo de conversas novas da conexão (#5893): só leitura, `mcp:read`.
+  "/api/v1/conversations/[id]/ritmo-de-conversas-novas",
   // COMANDOS DE CONVERSA (#4517): pausar/retomar a IA e encerrar/reabrir. A rota
   // cobra `conversations:write` (`lib/auth/escopo-das-escritas.ts`), sem trocar o
   // responsável — o que a integração fazia por transferência.
@@ -212,4 +214,10 @@ export const MODELOS_DA_OPERACAO: readonly ModeloDePorta[] = [
   },
   "/api/v1/honorarios/contratos",
   "/api/v1/honorarios/contratos/[id]/parcelas",
+  // TRABALHADORES DE IA (módulo opcional): criar tarefa, ver a tarefa e acompanhar os eventos. Quem
+  // autentica é a própria rota, por `resolveAuthDual`, com o escopo `trabalhadores:missoes` e papel de
+  // gerente. Comentar, agir, decidir e contas seguem só de sessão e não têm porta.
+  "/api/v1/trabalhadores/tarefas",
+  "/api/v1/trabalhadores/tarefas/[id]",
+  "/api/v1/trabalhadores/tarefas/[id]/eventos",
 ];

@@ -12,13 +12,14 @@ import { motivoDoErro } from "./psql-transporte";
  * Duas classes de defeito se encontram em `organizations.settings`, e nenhuma
  * das duas tinha teste antes desta fase:
  *
- * **1. O UPDATE que casa 0 linhas e devolve sucesso.** A única policy de escrita
- * de `organizations` é `orgs_write_platform_admin` (FOR ALL, `USING
- * fn_is_platform_admin()`). Pelo client de sessão, o UPDATE de um admin de
- * TENANT casa zero linhas — e o PostgREST responde `204 No Content`, porque
- * "nenhuma linha casou o filtro" não é erro. `error` chega `null` no supabase-js,
- * a tela diz "salvo" e nada foi gravado (issue #144). A classe vive em TRÊS
- * comentários longos do repo (`updateTenant.ts:31-49`, `updateBranding.ts:92-99`,
+ * **1. O UPDATE que casa 0 linhas e devolve sucesso.** A escrita de
+ * `organizations` era uma única `orgs_write_platform_admin` (`for all`, `USING
+ * fn_is_platform_admin()`); desde a 9614 (#5422) são `orgs_write_platform_admin`
+ * (UPDATE), `orgs_insert` e `orgs_delete`. Pelo client de sessão, o UPDATE de um
+ * admin de TENANT casa zero linhas — e o PostgREST responde `204 No Content`,
+ * porque "nenhuma linha casou o filtro" não é erro. `error` chega `null` no
+ * supabase-js, a tela diz "salvo" e nada foi gravado (issue #144). A classe vive
+ * em TRÊS comentários longos do repo (`updateTenant.ts:31-49`, `updateBranding.ts:92-99`,
  * a migration 0157) e em nenhum teste: são 50 usos de `writeCountAs` na suíte, e
  * `grep 'update public.organizations' tests/` era vazio.
  *

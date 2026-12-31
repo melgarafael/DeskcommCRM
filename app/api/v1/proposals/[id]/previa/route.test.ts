@@ -14,7 +14,8 @@ const mocks: Record<string, any> = vi.hoisted(() => ({
 
 vi.mock("@/lib/propostas/porta", () => ({ sePropostasDesligadas: vi.fn(async () => null) }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: mocks.requireRole }));
-vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+// A sessão lê a mesma proposta: a visibilidade dela é da policy, medida no invariante.
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => mocks.createAdminClient() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: mocks.createAdminClient }));
 vi.mock("@/lib/propostas/documento/pdf-do-documento", () => ({ renderDocumentoPdf: mocks.renderDocumentoPdf }));
 vi.mock("@/lib/propostas/marca-da-organizacao-para-pdf", () => ({ marcaDaOrganizacaoParaPdf: mocks.marcaDaOrganizacaoParaPdf }));
@@ -38,6 +39,7 @@ interface MundoOpts {
   ano?: number | null;
   /** Briefing que alimenta `{{project.name}}`: `{}` deixa o campo faltando. */
   briefingJson?: unknown;
+  itemReadFails?: boolean;
 }
 
 function montarMundo(opts: MundoOpts = {}) {
@@ -76,6 +78,15 @@ function montarMundo(opts: MundoOpts = {}) {
   const escritasEmPropostas: unknown[] = [];
   const admin = {
     from: vi.fn((tabela: string) => {
+      if (tabela === "organizations") {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({ data: { timezone: "America/Sao_Paulo" }, error: null }),
+            }),
+          }),
+        };
+      }
       if (tabela === "crm_proposals") {
         return {
           select: () => {
@@ -112,7 +123,7 @@ function montarMundo(opts: MundoOpts = {}) {
           select: () => ({
             eq: () => ({
               eq: () => ({
-                order: async () => ({
+                order: async () => opts.itemReadFails ? { data: null, error: { message: "read failed" } } : ({
                   data: [
                     {
                       id: "item-1",
@@ -189,6 +200,14 @@ describe("GET /api/v1/proposals/[id]/previa", () => {
     expect(res.headers.get("Cache-Control")).toBe("no-store");
     expect(mundo.escritasEmPropostas).toEqual([]);
     expect(mocks.audit).not.toHaveBeenCalled();
+  });
+
+  it("returns a server error instead of a PDF with missing items when their read fails", async () => {
+    const world = montarMundo({ itemReadFails: true });
+    const response = await world.GET();
+    expect(response.status).toBe(500);
+    expect((await response.json()).error.code).toBe("internal_error");
+    expect(mocks.renderDocumentoPdf).not.toHaveBeenCalled();
   });
 
   it("rascunho: o PDF sai marcado como prévia, sem número nenhum", async () => {

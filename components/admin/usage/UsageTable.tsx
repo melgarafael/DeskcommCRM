@@ -1,6 +1,9 @@
 "use client";
+import { useState } from "react";
+
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Paginacao } from "@/components/ui/paginacao";
 import {
   Table,
   TableBody,
@@ -13,6 +16,7 @@ import { ChartBar } from "@/lib/ui/icons";
 import type { UsageTenantRow } from "@/app/api/v1/admin/usage/route";
 import type { UsageRange } from "@/hooks/useAdminUsage";
 import { formatCentsUSD } from "@/lib/money";
+import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
 
 // ---------------------------------------------------------------------------
@@ -22,8 +26,8 @@ import { useT } from "@/hooks/i18n/useT";
 // DÓLAR: o número é `llm_calls.cost_cents`, e `pricing.ts` cota o provedor em USD.
 const fmtUSD = formatCentsUSD;
 
-function fmtNum(n: number): string {
-  return n.toLocaleString("pt-BR");
+function fmtNum(n: number, tag: string): string {
+  return n.toLocaleString(tag);
 }
 
 // ---------------------------------------------------------------------------
@@ -78,6 +82,15 @@ interface UsageTableProps {
 
 export function UsageTable({ tenants, range }: UsageTableProps) {
   const t = useT();
+  const tag = useTagDeIdioma();
+  // A rota já devolve o uso de TODOS os tenants do período (o CSV exporta a
+  // lista inteira): a página é um recorte na tela, e o total é o da lista.
+  const [pagina, setPagina] = useState(1);
+  const [tamanho, setTamanho] = useState(20);
+  const totalDePaginas = Math.max(1, Math.ceil(tenants.length / tamanho));
+  // Trocar o período pode encolher a lista: a página atual deixa de existir.
+  const paginaValida = Math.min(pagina, totalDePaginas);
+  const daPagina = tenants.slice((paginaValida - 1) * tamanho, paginaValida * tamanho);
   if (tenants.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center gap-3 rounded-md border py-16 text-center text-muted-foreground">
@@ -118,7 +131,7 @@ export function UsageTable({ tenants, range }: UsageTableProps) {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {tenants.map((row) => (
+            {daPagina.map((row) => (
               <TableRow key={row.organization_id}>
                 <TableCell>
                   <div className="flex flex-col gap-0.5">
@@ -134,16 +147,16 @@ export function UsageTable({ tenants, range }: UsageTableProps) {
                   )}
                 </TableCell>
                 <TableCell className="text-right text-sm tabular-nums">
-                  {fmtNum(row.messages_count)}
+                  {fmtNum(row.messages_count, tag)}
                 </TableCell>
                 <TableCell className="text-right text-sm tabular-nums">
-                  {fmtNum(row.conversations_count)}
+                  {fmtNum(row.conversations_count, tag)}
                 </TableCell>
                 <TableCell className="text-right text-sm tabular-nums">
-                  {fmtNum(row.ai_invocations_count)}
+                  {fmtNum(row.ai_invocations_count, tag)}
                 </TableCell>
                 <TableCell className="text-right text-sm tabular-nums">
-                  {fmtNum(row.ai_tokens_total)}
+                  {fmtNum(row.ai_tokens_total, tag)}
                 </TableCell>
                 <TableCell className="text-right text-sm font-medium tabular-nums">
                   {fmtUSD(row.ai_cost_cents)}
@@ -152,12 +165,28 @@ export function UsageTable({ tenants, range }: UsageTableProps) {
                       {row.ai_unpriced_count} {t("chamadas sem preço")}
                     </span>
                   )}
+                  {!!row.ai_reserva_da_assinatura_count && (
+                    <span className="block text-xs font-normal text-muted-foreground">
+                      {row.ai_reserva_da_assinatura_count} {t("chamadas na reserva da assinatura")}
+                    </span>
+                  )}
                 </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
       </div>
+      <Paginacao
+        pagina={paginaValida}
+        totalDePaginas={totalDePaginas}
+        total={tenants.length}
+        tamanho={tamanho}
+        onPagina={setPagina}
+        onTamanho={(n) => {
+          setTamanho(n);
+          setPagina(1);
+        }}
+      />
     </div>
   );
 }

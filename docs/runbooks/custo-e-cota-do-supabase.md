@@ -114,14 +114,14 @@ tabela do §0: medir em **Settings → Usage**, limpar o que dá (§0.4), ou sub
 |---|---|---|---|
 | 1 | **Limpar** o que o repo já poda | banco (§4.1/§4.2) e mídia de `whatsapp-media` (abaixo) | espaço não volta ao disco na hora (§4.3); não toca os outros buckets |
 | 2 | **Subir de plano** | as cotas do provedor, sem mexer na instalação | não é deste repo: preço e cotas mudam no provedor (§6) |
-| 3 | **Autohospedar** o Supabase | a cota deixa de existir; o custo vira a VPS | só está documentado para instalação **nova** — migração com dados não tem passo a passo |
+| 3 | **Autohospedar** o Supabase | a cota deixa de existir; o custo vira a VPS | instalação nova é um comando; migração com dados é à mão, pelo [runbook de migração](migrar-para-supabase-local.md) |
 
 **1. Limpar — custo zero, e o que exatamente sai.** O cron `data-retention` roda às 04h40
-(`docker/scheduler/entrypoint.sh:184`) e poda as tabelas que crescem sozinhas; o que ele apaga e as
+(`docker/scheduler/entrypoint.sh:196`) e poda as tabelas que crescem sozinhas; o que ele apaga e as
 alavancas (`JOB_QUEUE_RETENTION_DAYS`, `AUDIT_LOG_RETENTION_DAYS`, as de telemetria de IA) estão em
 §4.1 e §4.2. Para o storage há dois crons, e eles trabalham em par:
 
-- `media-retention`, às 05h20 (`docker/scheduler/entrypoint.sh:188`), enfileira o arquivo de mensagem
+- `media-retention`, às 05h20 (`docker/scheduler/entrypoint.sh:200`), enfileira o arquivo de mensagem
   mais velho que `organizations.media_retention_days` — padrão **365** dias, piso **30**
   (`supabase/migrations/20260926200200_0432_poda_de_midia.sql:35`) — e o órfão de conversa apagada;
   a rodada enfileira até 10 mil arquivos (`app/api/v1/cron/media-retention/route.ts:39-41`);
@@ -144,20 +144,21 @@ do provedor, não deste repo: confira na página de preços dele antes de contar
 Storage e Realtime) — `docs/SETUP.md:11-25`. Na VPS, o kit tem o modo single-server, descrito em
 `.claude/skills/deskcomm-instalar/references/supabase-local.md`.
 
-Para quem **já tem dados no Supabase da nuvem**, o próprio arquivo manda parar: não rodar o
-`install-single-server.sh` por cima (ele grava um dono novo e roda o `install.sh`; o banco local
-nasceria vazio), e “a migração (subir o Supabase local isolado, restaurar o backup, copiar os
-arquivos anexados, trocar as chaves do `.env` e religar o CRM com o overlay) tem passos que o
-`restore.sh` não cobre hoje — **peça ajuda antes**”
-(`.claude/skills/deskcomm-instalar/references/supabase-local.md:116-122`).
+Para quem **já tem dados no Supabase da nuvem**, não rode o `install-single-server.sh` por cima
+(ele grava um dono novo e roda o `install.sh`; com o schema aplicado, o `restore.sh` recusa o
+backup). O passo a passo da migração com dados está em
+[`docs/runbooks/migrar-para-supabase-local.md`](migrar-para-supabase-local.md): subir o Supabase
+local sem o `install.sh`, trocar as chaves do `.env`, restaurar o backup, religar o CRM com o
+overlay, subir os anexos que estão no Storage da nuvem e voltar atrás se algo der errado.
 
-O `restore.sh` restaura os anexos quando o backup traz o `storage-*.tgz`
-(`hostgator-setup-kit/restore.sh:282-291`), e esse tar sai do `backup.sh` de uma instalação
-single-server. Anexo que está no Storage do projeto na nuvem não entra nele. **Não existe migração
-automática neste repositório**, e este runbook não promete uma.
+Ele é manual. O `backup.sh` de uma instalação na nuvem não leva os anexos (o `storage-*.tgz` só sai
+de uma instalação single-server, `hostgator-setup-kit/backup.sh:132-148`), então o runbook os baixa
+com o Supabase CLI e os sobe pela API do Storage local. **Não existe migração automática neste
+repositório**: são passos à mão, com uma janela em que o CRM fica parado, e todo mundo precisa
+entrar de novo depois (as senhas continuam).
 
 **Qual das duas escolher, quando a 1 não bastou.** Dados que importam e pressa → plano pago: é o
-caminho que não pára o sistema e não depende de trabalho não documentado. Instalação nova, ou dados
+caminho que não pára o sistema e não depende de uma migração à mão. Instalação nova, ou dados
 que podem recomeçar, com quem aceite cuidar de backup e atualização por conta própria → single-server,
 que troca a cota por trabalho de operação.
 
@@ -199,6 +200,47 @@ docker exec $(docker compose -f docker-compose.prod.yml ps -q worker) cat /proc/
 No painel do Supabase o número oficial está em **Settings → Usage**. É ele que
 vale para cobrança; `/proc/net/dev` mede o contêiner e serve para atribuir a
 origem.
+
+**Quem chama a API do Supabase, por rota e por origem.** Os comandos acima olham o
+Postgres e o worker; nenhum mostra quem chama o PostgREST, o Auth e o Realtime, que é
+o que enche o log (§5.3). Isso se lê no painel do Supabase, não no `psql`: abra o
+[Explorer](https://supabase.com/dashboard/project/_/explorer), escolha **Run SQL**,
+troque a fonte da consulta para **Logs**, escolha o intervalo de tempo e rode:
+
+```sql
+select
+  log_attributes['request.path'] as rota,
+  case
+    when log_attributes['request.headers.x_client_info'] ilike 'deskcomm-crm/%'
+      then 'servidor: chave de serviço'
+    when log_attributes['request.headers.x_client_info'] ilike '%createServerClient%'
+      then 'servidor: sessão de usuário'
+    when log_attributes['request.headers.x_client_info'] ilike '%createBrowserClient%'
+      or log_attributes['request.headers.user_agent'] ilike 'Mozilla%'
+      then 'navegador'
+    else 'outra'
+  end as origem,
+  count() as chamadas
+from logs
+where source = 'edge_logs'
+group by rota, origem
+order by chamadas desc
+limit 50;
+```
+
+| origem | quem costuma ser |
+|---|---|
+| `servidor: chave de serviço` | crons HTTP, webhooks, rotas do app e o worker (o motor do agente de IA incluído) que usam a `service_role` pelo `createAdminClient` |
+| `servidor: sessão de usuário` | o app atendendo alguém logado. **Tela aberta aparece aqui**, porque ela chama o app e é o app que chama o Supabase |
+| `navegador` | o que a aba chama direto no Supabase, como o Realtime |
+| `outra` | cliente que não se identifica com nenhum dos nomes acima. Inclui as ferramentas de CRM do agente de IA, cujo cliente (`lib/agent-engine/edge/crm/mcp-client.ts`) não leva nome próprio, e os scripts de `scripts/` |
+
+A consulta conta chamadas, não bytes: use para achar a origem, e o painel de uso para o
+tamanho. **Ela ainda não foi rodada contra um projeto real**: os campos foram conferidos
+na documentação ([campos do `edge_logs`](https://supabase.com/docs/guides/observability/log-field-reference),
+[consulta de logs com SQL](https://supabase.com/docs/guides/observability/advanced-log-filtering),
+lidas em 23/12/2026). Zero linhas não prova que não houve chamada: confira a fonte e o
+intervalo.
 
 ## 2. Os três intervalos que governam o custo do worker
 
@@ -314,6 +356,10 @@ e os demais). **`true` em qualquer um significa que o teto por invocação foi a
 seguinte** — normal na primeira poda de uma instalação antiga, e nada a fazer
 além de esperar (ou disparar o `curl` acima algumas vezes).
 
+Os tokens temporários que o agente cria a cada execução saem um dia depois de vencer.
+Ficam os que a auditoria ou outro registro ainda cita (`tokens_temporarios_mantidos`),
+para não perder quem fez o quê; eles saem depois que a auditoria vence.
+
 ### 4.2. As alavancas, e o que cada uma custa
 
 Todas são opcionais e vivem no `.env`; os defaults funcionam sem editar nada.
@@ -344,8 +390,11 @@ mesmo cron e com o piso também dentro do banco:
 
 O traço do turno tem um [leitor técnico pela API](../specs/leitor-tecnico-do-traco-do-turno.md), restrito a gerentes da organização. Ele explicita o limite consultável e projeta recibos sem mensagens livres de erro. É uma entrega parcial: a tela permanece na issue #3201; uma lista vazia não prova que houve expurgo.
 
-`event_log` não tem poda, de propósito: é o livro-razão que impede os gatilhos
-de tempo de reenviarem WhatsApp.
+`event_log` não tem poda de LINHA, de propósito: é o livro-razão que impede os
+gatilhos de tempo de reenviarem WhatsApp. O conteúdo do evento já processado,
+sim: aos 14 dias, sem variável de ambiente, as chaves de conteúdo saem do
+`payload` e ficam as que os gatilhos conferem. Para ver a lista em vigor:
+`grep -n 'v_chaves text' supabase/baseline.sql | tail -1`.
 
 O piso do audit não é sugestão de estilo: ele mora **dentro** de
 `fn_expurgar_auditoria_vencida`, então nem quem tem a chave de serviço apaga
@@ -449,11 +498,8 @@ Duas medições do projeto, em instalações diferentes:
   entre ~100 e ~164 MB por dia, numa instalação do kit com pouco volume de
   atendimento.
 
-O que produz essas chamadas, na ordem em que costuma aparecer:
+O que produz essas chamadas:
 
-- **A fila ociosa.** Com `QUEUE_IDLE_MAX_INTERVAL_MS` desligado — o default da
-  §2 —, a instalação parada consulta o banco a cada piso: 3.880 consultas em 2h19
-  (~28/min), medido na **#3688**. Com `60000`, cai para ~1/min.
 - **Cron duplicado.** O `event-log-drain` era chamado pelo contêiner `scheduler`
   (de minuto em minuto) **e** pelo crontab do host que o kit provisiona; na
   **#2235**, ~62% das chamadas `service_role` ao PostgREST eram da `event_log`.
@@ -477,18 +523,34 @@ O que produz essas chamadas, na ordem em que costuma aparecer:
   **#2235**, ~264 req/min com abas abertas contra ~85–91/min com todas fechadas.
   Aba esquecida é chamada que continua com ninguém usando o sistema.
 
+**A fila ociosa não está nessa lista.** A consulta dela vai direto ao Postgres pelo pool
+`pg` (`faltaParaOProximoJob`, em `lib/agent-engine/queue/queue.ts`), sem passar pelo
+PostgREST. Ligar o recuo da §2 alivia o banco e o Shared Pooler; no log ingerido e no
+egress do PostgREST o efeito esperado é pequeno. É o que mediu **uma** instalação no
+plano grátis, com um dia completo depois de ligar `60000`
+([#3878](https://github.com/melgarafael/DeskcommCRM/issues/3878#issuecomment-7995067412)):
+
+| por dia | antes | depois |
+|---|---|---|
+| consulta da fila | ~40,2 mil | ~1,4 mil (−96%) |
+| egress do Shared Pooler | 19,5 a 20,1 MB | 18,4 MB |
+| egress do PostgREST | 124 a 139 MB | 147 MB |
+| log ingerido | ~170 a 190 MB | ~190 MB |
+
 ### 5.4. O que fazer — e o que não resolve
 
-Meça antes (§1) e ataque a origem que a medição apontar:
+Meça antes, com a consulta por rota e origem da §1, e ataque a origem que ela apontar:
 
-- Ligue o recuo da fila: `QUEUE_IDLE_MAX_INTERVAL_MS=60000` no `.env` e
-  `up -d worker` (§2).
 - Confira o `event-log-drain` no contêiner e no crontab do host (§5.3).
 - Feche as abas do painel que ficam abertas o dia inteiro — o intervalo de refetch
   é do produto, não do `.env`.
 - Espere **um ou dois dias** e olhe a tendência no painel de uso e no Logs
   Explorer antes de concluir: o volume varia de dia para dia, e uma leitura
   isolada engana (é o mesmo conselho da doc oficial).
+
+**O que ajuda pouco nesta cota:** o recuo da fila (`QUEUE_IDLE_MAX_INTERVAL_MS=60000`
+no `.env` e `up -d worker`, §2). Vale ligar pelo banco e pelo Shared Pooler, mas não
+espere que ele sozinho tire a instalação do estouro de log (§5.3).
 
 **O que não resolve:** ajustar a retenção ou rodar `VACUUM` (§4) não muda uma
 linha de log ingerido — é outra cota, e nenhuma tabela encolhe por causa dela.
@@ -507,6 +569,13 @@ triggers; a introspecção do schema cache do PostgREST leva ~722 ms com o banco
 de 8 s do papel `authenticator`. Naquela instalação, a Nano entrou em swap, esgotou o *Disk IO Budget*, e essa
 consulta passou do teto: o cache se perdeu e o PostgREST ficou em laço. **Não está medido** se a Nano falha assim
 em toda instalação: o plano grátis continua sendo o caminho documentado de instalação.
+
+**Um segundo caso, relatado (dezembro de 2026, PR #7389).** Numa instalação de pequeno negócio no Nano, a memória
+chegou a 78%, as consultas davam tempo esgotado e a tela de login não respondia; o painel do Supabase mostrava o
+projeto como "Unhealthy". O *Restart project* devolveu o serviço, mas a memória voltou a 76% em poucas horas. A
+troca para o Micro era o passo seguinte e ainda não foi testada nesse caso. O relato não traz os sinais que fecharam
+o diagnóstico de 29/10 (`522`/`PGRST002`, swap, *Disk IO Budget* esgotado): são sintomas parecidos, não um segundo
+caso medido do mesmo mecanismo.
 
 **Se acontecer com você:** *Restart project* devolve o serviço. Se voltar a cair parado, subir o compute para
 **Micro (1 GB)** é o próximo passo a testar: dá o dobro de memória à introspecção. **Não está medido que resolva:**
@@ -528,7 +597,7 @@ no Micro, ≈ **US$ 35/mês**. Preço e crédito mudam; confira os valores e o q
 
 ## 7. Se ainda não fechar
 
-Abra uma issue com: a saída dos três comandos da seção 1, a janela de tempo que
+Abra uma issue com: a saída dos comandos e da consulta da seção 1, a janela de tempo que
 elas cobrem, e o painel **Usage** do Supabase no mesmo período. Medição sem a
 janela declarada não compara — foi a única lacuna que a issue #258 deixou em
 aberto.

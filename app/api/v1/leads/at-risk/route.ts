@@ -26,7 +26,7 @@ import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { ok, fail } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
 import type { Role } from "@/lib/auth/types";
-import { carregaRadarDeRisco, RADAR_MIN_HOURS_PADRAO } from "@/lib/leads/radar-de-risco";
+import { carregaRadarDeRisco } from "@/lib/leads/radar-de-risco";
 import { extractBearer } from "@/lib/mcp/auth";
 import { createClient } from "@/lib/supabase/server";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -35,8 +35,9 @@ import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 export const dynamic = "force-dynamic";
 
 const querySchema = z.object({
-  limit: z.coerce.number().int().min(1).max(200).default(50),
-  min_hours: z.coerce.number().int().min(0).max(2000).default(RADAR_MIN_HOURS_PADRAO),
+  limit: z.coerce.number().int().min(1).max(200).optional(),
+  min_hours: z.coerce.number().int().min(0).max(2000).optional(),
+  pipeline_id: z.uuid().optional(),
 });
 
 export type { AtRiskLead } from "@/lib/leads/radar-de-risco";
@@ -92,7 +93,7 @@ async function responder(
       details: parsed.error.flatten(),
     });
   }
-  const { limit, min_hours } = parsed.data;
+  const { limit, min_hours, pipeline_id } = parsed.data;
 
   try {
     const radar = await carregaRadarDeRisco(await abrirDb(), {
@@ -100,8 +101,10 @@ async function responder(
       ...(humanRole ? { humanRole } : {}),
       limit,
       minHours: min_hours,
+      pipelineId: pipeline_id,
     });
-    return ok(radar, { requestId });
+    // The Kanban only needs badge IDs. The unscoped radar keeps its full report.
+    return ok(pipeline_id ? radar.items.map(({ id }) => id) : radar, { requestId });
   } catch {
     return fail("internal_error", t("Falha ao carregar o radar."), 500, { requestId });
   }

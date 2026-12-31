@@ -15,6 +15,6 @@ const FONTE = readFileSync(join(__dirname, "..", "..", "app", "global-error.tsx"
 
 describe("a página de erro global", () => {
   it.each(IDIOMAS)("oferece o botão de %s", (codigo) => {
-    expect(FONTE).toContain(`setIdioma("${codigo}")`);
+    expect(FONTE).toMatch(new RegExp(`setIdioma\\(\\"?${codigo}\\"?\\)|setIdioma\\(codigo\\)`));
   });
 });

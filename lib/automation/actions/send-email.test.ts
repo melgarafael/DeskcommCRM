@@ -438,6 +438,14 @@ describe("a falha do transporte não vira sucesso", () => {
     expect(r.detail).toMatchObject({ destinatario: "contato", error: "Domain not verified" });
   });
 
+  it("reports the rejected recipient in the automation result", async () => {
+    enviar.mockResolvedValue({ ok: false, error: "recipient_rejected", via: "smtp" });
+    expect(await acao()!.execute(ctx(), CONFIG)).toMatchObject({
+      status: "failed",
+      error: "destinatario_recusado",
+    });
+  });
+
   it("instalação sem e-mail configurado vira failed, nunca sucesso", async () => {
     enviar.mockResolvedValue({ ok: false, error: "not_configured" });
 

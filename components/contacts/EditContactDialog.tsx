@@ -33,7 +33,6 @@ import { camposQueMudaram, mensagemDaRecusa, recusasDePadrao } from "@/lib/leads
 import {
   contactPatchSchemaDoPais,
   CONTACT_TIPOS,
-  type ContactPatch,
   type ContactType,
 } from "@/lib/schemas/contacts";
 import { useUpdateContact } from "@/hooks/contacts/useUpdateContact";
@@ -169,6 +168,7 @@ export function EditContactDialog({
   // Documento inválido impede salvar, como no cadastro (#3496): o aviso no campo
   // e o botão desabilitado são o mesmo erro dito duas vezes.
   const cpfError = form.formState.errors.cpf;
+  const phoneEdited = form.formState.dirtyFields.phone_number;
   const tags = useWatch({ control: form.control, name: "tags" }) ?? [];
   // Sem nome no cadastro, a ficha chama a pessoa pelo nome da agenda ou do
   // perfil do WhatsApp e o campo abre vazio: parecia formulário que não carregou.
@@ -303,7 +303,11 @@ export function EditContactDialog({
     const payload: Record<string, unknown> = {};
     if (values.name?.trim()) payload.name = values.name.trim();
     if (values.email?.trim()) payload.email = values.email.trim();
-    if (values.phone_number?.trim()) payload.phone_number = values.phone_number.trim();
+    // Only clearing a saved number requests removal. Resetting the form for
+    // another contact also resets its dirty fields.
+    const phone = values.phone_number?.trim();
+    if (phone) payload.phone_number = phone;
+    else if (phone === "" && phoneEdited && contact.phone_number) payload.phone_number = null;
     // Igual aos campos de cima: só manda quando há data. O `type="date"` devolve
     // `AAAA-MM-DD` (a forma que `contactPatchSchema` e a coluna `birthdate` já
     // exigem), então o diálogo não normaliza nada — o que se digita é o que se
@@ -337,7 +341,7 @@ export function EditContactDialog({
       return;
     }
     try {
-      await update.mutateAsync(parsed.data as ContactPatch);
+      await update.mutateAsync(parsed.data);
       toast.success(t("Contato atualizado"));
       mudarAbertura(false);
     } catch {
@@ -436,6 +440,7 @@ export function EditContactDialog({
             valores={endereco}
             onCampo={(campo, valor) => form.setValue(campo, valor, { shouldDirty: true })}
             consultarCep={perfil.codigo === PAIS_PADRAO}
+            perfil={perfil}
             disabled={update.isPending}
           />
           {/*

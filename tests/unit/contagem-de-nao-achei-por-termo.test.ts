@@ -80,10 +80,18 @@ describe("hoje a contagem agrega só por ferramenta; depois distingue o termo (#
     }
   });
 
-  it("o mesmo caminho de acesso da 0103: request_id = ai_agent_runs.id", () => {
-    const corpo = corpoDaFuncao(BASELINE, "fn_agent_tool_usage_por_termo")!;
-    expect(corpo).toMatch(/a\.request_id\s*=\s*r\.id::text/i);
-    expect(corpo).toMatch(/action\s*=\s*'mcp\.tool_called'/i);
+  it("as duas acham o agente por actor_id, e o run é opcional (atendimento real não tem run)", () => {
+    // Quem prova a conta é `tests/invariants/uso-de-capacidades-do-agente.test.ts`.
+    for (const fonte of [BASELINE, CADEIA]) {
+      for (const nome of ["fn_agent_tool_usage", "fn_agent_tool_usage_por_termo"]) {
+        const corpo = corpoDaFuncao(fonte, nome)!;
+        expect(corpo).toMatch(/metadata->>'actor_id'\s*=\s*p_agent_id::text/i);
+        expect(corpo).toMatch(/left\s+join\s+public\.ai_agent_runs/i);
+        expect(corpo).toMatch(/a\.request_id\s*=\s*r\.id::text/i);
+        expect(corpo).toMatch(/a\.organization_id\s*=\s*p_organization_id/i);
+        expect(corpo).toMatch(/action\s*=\s*'mcp\.tool_called'/i);
+      }
+    }
   });
 });
 
@@ -114,6 +122,36 @@ describe("termosSemResultado: a lista do que não acharam", () => {
   it("carrega a taxa de falha, que separa 'termo difícil' de 'termo que não existe'", () => {
     const [so] = termosSemResultado([linha({ total: 4, falhas: 3 })]);
     expect(so?.taxa_de_falha).toBeCloseTo(0.75);
+  });
+
+  it("«Pizza», «pizza» e «PIZZA» são UMA linha: o painel lê a mesma chave do aviso", () => {
+    // O banco agrupa pelo termo cru; o aviso da Central, pelo normalizado. Sem
+    // juntar aqui, o aviso dizia «pizza» e o painel mostrava três "1 de 1".
+    const lista = termosSemResultado([
+      linha({ termo: "Pizza", total: 1, falhas: 1, ultima_vez: "2026-12-01T10:00:00.000Z" }),
+      linha({ termo: "pizza", total: 1, falhas: 1, ultima_vez: "2026-12-03T10:00:00.000Z" }),
+      linha({ termo: " PIZZA ", total: 1, falhas: 1, ultima_vez: "2026-12-02T10:00:00.000Z" }),
+      // A mesma palavra em OUTRA capacidade é outra decisão: não soma.
+      linha({ tool_name: "crm_search_catalog", termo: "pizza", total: 1, falhas: 1 }),
+    ]);
+    expect(lista).toHaveLength(2);
+    const produtos = lista.find((t) => t.tool_name === "crm_search_products");
+    expect(produtos).toMatchObject({
+      termo: "pizza",
+      total: 3,
+      falhas: 3,
+      ultima_vez: "2026-12-03T10:00:00.000Z",
+    });
+  });
+
+  it("a variação que ACHOU entra no total da que falhou — a taxa é do termo, não da grafia", () => {
+    const [so, ...resto] = termosSemResultado([
+      linha({ termo: "Fone", total: 2, falhas: 2 }),
+      linha({ termo: "fone", total: 2, falhas: 0 }),
+    ]);
+    expect(resto).toEqual([]);
+    expect(so).toMatchObject({ termo: "fone", total: 4, falhas: 2 });
+    expect(so?.taxa_de_falha).toBeCloseTo(0.5);
   });
 
   it("lista vazia quando ninguém falhou", () => {

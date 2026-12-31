@@ -124,6 +124,16 @@ export const PUBLIC_PATHS: RegExp[] = [
   // `GET` da listagem, não `/api/v1/contacts/[id]` nem `/import`, que ainda
   // não têm suporte a Bearer.
   /^\/api\/v1\/contacts$/,
+  // HOTELARIA (módulo opcional). O webhook da propriedade é chamado pelo PMS do
+  // hotel, que não tem sessão: a organização sai do `path_token` e a entrega é
+  // autenticada por assinatura ou segredo DENTRO da rota
+  // (`app/api/v1/hotelaria/entrada/[token]/route.ts`). O token tem a forma que a
+  // tela gera — nenhum sub-path nasce público de carona.
+  /^\/api\/v1\/hotelaria\/entrada\/[A-Za-z0-9_-]{32,128}$/,
+  // A API de reservas: sessão OU Bearer `dsk_…`, resolvido por
+  // `lib/api/auth-dual.ts` dentro da rota, com a organização vindo da
+  // autenticação e nunca do corpo. Âncora `$`: só a coleção.
+  /^\/api\/v1\/hotelaria\/reservas$/,
   // FOTO DO CONTATO SERVER-TO-SERVER (issue #3420). Mesma dualidade da
   // listagem logo acima: sessão de navegador OU Bearer `dsk_…` com escopo
   // `contacts:read`, resolvido por `lib/api/auth-dual.ts` DENTRO da rota
@@ -248,6 +258,11 @@ export const PUBLIC_PATHS: RegExp[] = [
   // este caminho exato: `/api/v1/extensions/` tem irmãos de sessão (`[id]/segredo`, `install`, etc.) que
   // não podem nascer públicos de carona.
   /^\/api\/v1\/extensions\/token$/,
+  // EXECUTOR DOS TRABALHADORES DE IA (módulo opcional): o contêiner não tem cookie. A identidade é o
+  // `TRABALHADORES_SECRET`, conferido DENTRO de cada rota (`lib/trabalhadores/executor-porta.ts`) em
+  // tempo constante. Só os sete caminhos do protocolo.
+  /^\/api\/v1\/trabalhadores\/executor\/(estado|reivindicar|sinal|encerrar)$/,
+  /^\/api\/v1\/trabalhadores\/executor\/modelo\/(anthropic\/v1\/messages(\/count_tokens)?|openai\/v1\/responses)$/,
   // LEITURA DOS EVENTOS DO MÓDULO `connected` (spec 33, F5). Mesma identidade da busca de token: assinatura
   // HMAC `X-Module-*`, conferida DENTRO da rota (`app/api/v1/extensions/events/route.ts`), mais a
   // autorização do par organização × instalação pelo banco. Só este caminho exato, pelo mesmo motivo.

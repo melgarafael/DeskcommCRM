@@ -34,6 +34,13 @@ globalThis.ResizeObserver = class {
  */
 
 const push = vi.fn();
+// #5469: a página do funil abre o `CoresDosCanaisProvider`, que lê a lista de
+// números por react-query. Este teste não monta QueryClient nem mede a cor do
+// número: o provider vira passagem, e o rótulo do canal some do card.
+vi.mock("@/hooks/channels/useCoresDosCanais", () => ({
+  CoresDosCanaisProvider: ({ children }: { children?: unknown }) => children,
+  useCoresDosCanais: () => null,
+}));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push }),
   usePathname: () => "/app/pipelines/p-1",
@@ -256,7 +263,7 @@ describe("a terceira aba do funil (Lista)", () => {
     expect(screen.getByTestId("lista-do-funil")).toBeTruthy();
     // A página 1 é o que a lista pede ao montar; sem `?page=` a lista não é
     // paginada — é o quadro com outra cara.
-    expect(useLeadsPaginados).toHaveBeenLastCalledWith("p-1", 1, {});
+    expect(useLeadsPaginados).toHaveBeenLastCalledWith("p-1", 1, {}, 50);
     expect(screen.getByText("Negócio A")).toBeTruthy();
     expect(screen.getByText("Negócio B")).toBeTruthy();
   });
@@ -265,9 +272,17 @@ describe("a terceira aba do funil (Lista)", () => {
     montar();
 
     await userEvent.click(screen.getByTestId("visao-lista"));
-    await userEvent.click(screen.getByRole("button", { name: "Próxima" }));
+    await userEvent.click(screen.getByRole("button", { name: "Próxima página" }));
 
-    expect(useLeadsPaginados).toHaveBeenLastCalledWith("p-1", 2, {});
+    expect(useLeadsPaginados).toHaveBeenLastCalledWith("p-1", 2, {}, 50);
+  });
+
+  it("permite mudar quantos negócios são pedidos por página", async () => {
+    montar();
+    await userEvent.click(screen.getByTestId("visao-lista"));
+    await userEvent.click(screen.getByRole("combobox", { name: "Itens por página" }));
+    await userEvent.click(await screen.findByRole("option", { name: "20" }));
+    expect(useLeadsPaginados).toHaveBeenLastCalledWith("p-1", 1, {}, 20);
   });
 
   it("⭐ a tela diz a página ATUAL, e não promete um total exato", async () => {
@@ -292,7 +307,7 @@ describe("a terceira aba do funil (Lista)", () => {
 
     await userEvent.click(screen.getByTestId("visao-lista"));
 
-    expect(screen.queryByRole("button", { name: "Próxima" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Próxima página" })).toBeNull();
   });
 
   it("voltar para o Quadro desmonta a lista (a visão é um olhar, não uma pilha)", async () => {
@@ -303,5 +318,80 @@ describe("a terceira aba do funil (Lista)", () => {
 
     await userEvent.click(screen.getByTestId("visao-quadro"));
     expect(screen.queryByTestId("lista-do-funil")).toBeNull();
+  });
+});
+
+/**
+ * A SAÍDA DO QUADRO QUANDO HÁ UM FUNIL SÓ (#5769).
+ *
+ * Com um único funil vivo, `/app/kanban` abre ESTE quadro — e é na lista que se
+ * cria o segundo funil, se importa planilha e se tira funil da gaveta. O link
+ * "Todos os funis" leva para `?lista=1`, o endereço que a página respeita em
+ * vez de desviar; ele existe para agent+, o mesmo critério do `podeImportar`
+ * (importar planilha só existe na lista, e a instalação fresca tem um funil só).
+ */
+describe("porta de volta para a lista (#5769)", () => {
+  it("com um funil só, quem gerencia vê o link para a lista", () => {
+    render(
+      <PipelinePageClient
+        pipelineId="p-1"
+        initialName="Vendas"
+        role="admin"
+        funis={[{ id: "p-1", name: "Vendas" }]}
+        funilInicial={FUNIL_LEVE}
+        etapasIniciais={ETAPAS}
+      />,
+    );
+
+    const link = screen.getByTestId("ir-para-todos-os-funis");
+    expect(link.textContent).toBe("Todos os funis");
+    expect(link.getAttribute("href")).toBe("/app/kanban?lista=1");
+  });
+
+  it("com um funil só, quem atende também vê o link (é na lista que se importa planilha)", () => {
+    render(
+      <PipelinePageClient
+        pipelineId="p-1"
+        initialName="Vendas"
+        role="agent"
+        funis={[{ id: "p-1", name: "Vendas" }]}
+        funilInicial={FUNIL_LEVE}
+        etapasIniciais={ETAPAS}
+      />,
+    );
+
+    expect(screen.getByTestId("ir-para-todos-os-funis").getAttribute("href")).toBe(
+      "/app/kanban?lista=1",
+    );
+  });
+
+  it("com um funil só e papel de leitura, o link não aparece", () => {
+    render(
+      <PipelinePageClient
+        pipelineId="p-1"
+        initialName="Vendas"
+        role="viewer"
+        funis={[{ id: "p-1", name: "Vendas" }]}
+        funilInicial={FUNIL_LEVE}
+        etapasIniciais={ETAPAS}
+      />,
+    );
+
+    expect(screen.queryByTestId("ir-para-todos-os-funis")).toBeNull();
+  });
+
+  it("com vários funis, o seletor já é a saída e o link não aparece", () => {
+    render(
+      <PipelinePageClient
+        pipelineId="p-1"
+        initialName="Vendas"
+        role="admin"
+        funis={FUNIS}
+        funilInicial={FUNIL_LEVE}
+        etapasIniciais={ETAPAS}
+      />,
+    );
+
+    expect(screen.queryByTestId("ir-para-todos-os-funis")).toBeNull();
   });
 });

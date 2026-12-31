@@ -20,9 +20,12 @@
  *  - turno 2: mensagem do cliente que o classificador entende como OUTRO
  *    assunto, com confiança alta — quem atende é o agente PASSADO, e não o que
  *    o classificador apontou;
- *  - turno 3, depois de o agente passado atender (o turno reescreve
- *    `active_agent_set_at`, que consome a marca): o classificador volta a
- *    mandar. O roteador não vira inerte.
+ *  - turno 3, depois de o agente passado atender: a marca NÃO é consumida por
+ *    ter havido turno (era o defeito da issue: a passagem valia um turno só).
+ *    Quem atende continua sendo o agente passado, e a passagem só cai quando
+ *    alguém a desfaz de propósito — outra passagem explícita, o humano
+ *    assumindo ou o agente passado deixando de responder. Os dois primeiros
+ *    casos estão aqui; o último, no teste do agente PAUSADO logo abaixo.
  *
  * As bordas que a issue nomeia, cada uma com o seu caso: conversa ARQUIVADA
  * (nada no turno lê `status` — a passagem sobrevive), agente de destino
@@ -36,15 +39,14 @@
  * (leitura do sticky, UPDATE da passagem e leitura do turno), com relógio
  * próprio: `now()` é determinístico e a cada escrita avança um segundo. É o que
  * permite afirmar a IGUALDADE dos dois carimbos (passagem pendente) e a
- * divergência deles depois do turno (passagem consumida) sem depender do relógio
- * de parede.
+ * divergência deles só quando o AGENTE muda.
  *
- * O passo que CONSOME a marca é o UPDATE de aderência de `inbound-turn.ts`, que
- * não roda aqui (o harness resolve o turno, não o turno inteiro). Ele entra como
- * `persistirStickyDoTurno` — com o MESMO SQL de produção — e o arquivo confere
- * por leitura da fonte que aquele SQL continua lá: se alguém parar de reescrever
- * `active_agent_set_at` no turno, a passagem nunca seria consumida e o roteador
- * ficaria inerte; a cerca de fonte acusa.
+ * O passo que grava a aderência da conversa é `gravarAgenteDoTurno` — a MESMA
+ * função de `aderencia-da-conversa.ts` que `inbound-turn.ts` chama. Nada de
+ * cópia do SQL: o teste mede a produção. A regra que ele carrega (não reescrever
+ * `active_agent_set_at` quando o agente é o mesmo) é a que faz a passagem
+ * sobreviver ao classificador; a cerca de fonte no fim do arquivo acusa quem
+ * voltar a consumi-la a cada turno.
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -56,6 +58,7 @@ import { loadPublishedAgentConfigById, type PublishedAgentConfig } from './agent
 import { agenteDaCampanhaDaConversa } from './agente-da-campanha';
 import { loadActiveRouter, type LoadedRouter } from './router-config';
 import { transferirAgenteDaConversa } from './transferir-agente';
+import { SQL_DA_ADERENCIA_DO_TURNO, gravarAgenteDoTurno } from './aderencia-da-conversa';
 
 vi.mock('./router-config', () => ({ loadActiveRouter: vi.fn() }));
 // O módulo ganhou um segundo degrau (#4024): o dublê de módulo precisa expor os
@@ -196,11 +199,20 @@ function bancoFingido(opcoes: { status?: string } = {}) {
           }],
         };
       }
-      // A aderência da conversa ao agente, gravada pelo turno (`inbound-turn.ts`).
-      if (/update conversations\s+set active_ai_agent_id = \$3, active_intent = \$4, active_agent_set_at = now\(\)/i.test(sql)) {
-        conversa.active_ai_agent_id = params[2] as string;
+      // A aderência da conversa ao agente, gravada pelo turno — o SQL de
+      // PRODUÇÃO (`aderencia-da-conversa.ts`), comparado já sem espaços para a
+      // formatação não ser o que reprova.
+      if (sql.replace(/\s+/g, ' ').trim() === SQL_DA_ADERENCIA_DO_TURNO.replace(/\s+/g, ' ').trim()) {
+        const agente = params[2] as string;
+        const mudou = conversa.active_ai_agent_id !== agente;
+        conversa.active_ai_agent_id = agente;
         conversa.active_intent = params[3] as string;
-        conversa.active_agent_set_at = agora();
+        // O SQL só preserva o carimbo quando pede a comparação; `now()` cru
+        // reescreve sempre (é o defeito da issue).
+        const preserva = /active_agent_set_at = case when active_ai_agent_id is distinct from \$3/i.test(
+          sql.replace(/\s+/g, ' '),
+        );
+        if (mudou || !preserva) conversa.active_agent_set_at = agora();
         return { rows: [] };
       }
       // O contexto curto do classificador.
@@ -215,17 +227,17 @@ function bancoFingido(opcoes: { status?: string } = {}) {
 
   /**
    * O passo que o TURNO REAL faz logo depois de resolver (`inbound-turn.ts`):
-   * grava o agente e a intenção escolhidos e reescreve `active_agent_set_at`.
-   * É o que consome a marca da passagem — o mesmo SQL de produção, conferido
-   * pela cerca de fonte abaixo.
+   * grava o agente e a intenção escolhidos pela MESMA função de produção
+   * (`gravarAgenteDoTurno`). Ela preserva `active_agent_set_at` quando o agente
+   * não muda; só a troca de agente consome a marca da passagem.
    */
   const persistirStickyDoTurno = async (agentId: string, intentName: string | null) => {
-    await pool.query(
-      `update conversations
-           set active_ai_agent_id = $3, active_intent = $4, active_agent_set_at = now()
-           where organization_id = $1 and id = $2`,
-      [ORG, CONVERSA, agentId, intentName],
-    );
+    await gravarAgenteDoTurno(pool, {
+      organizationId: ORG,
+      conversationId: CONVERSA,
+      agentId,
+      intentName,
+    });
   };
 
   return { pool, conversa, decisoes, consultas, persistirStickyDoTurno };
@@ -308,7 +320,7 @@ describe('#4318 — a passagem explícita sobrevive ao turno seguinte', () => {
     );
   });
 
-  it('turno 3 (o agente passado já atendeu): o classificador volta a mandar — o roteador não vira inerte', async () => {
+  it('turno 3 (o agente passado já atendeu): a passagem CONTINUA — só outra passagem explícita troca o dono da conversa', async () => {
     const banco = bancoFingido();
     await transferirAgenteDaConversa(banco.pool, {
       organizationId: ORG, conversationId: CONVERSA, agenteDestinoId: AGENTE_AUTOMACAO,
@@ -320,12 +332,23 @@ describe('#4318 — a passagem explícita sobrevive ao turno seguinte', () => {
     expect(turno2.config?.agentId).toBe(AGENTE_AUTOMACAO);
     // O turno 2 atende de verdade: a aderência é regravada (o SQL de produção).
     await banco.persistirStickyDoTurno(turno2.config!.agentId, turno2.intentName);
-    expect(passagemExplicitaPendente(banco.conversa.active_agent_set_at, banco.conversa.active_agent_transfer_at)).toBe(false);
+    // Ter havido turno NÃO consome a marca — era o defeito da issue (valia um
+    // turno só); consumir aqui devolveria a conversa ao classificador na
+    // primeira mensagem de outro assunto.
+    expect(passagemExplicitaPendente(banco.conversa.active_agent_set_at, banco.conversa.active_agent_transfer_at)).toBe(true);
 
-    // ── turno 3: a marca foi consumida, vale a regra 2 de sempre ──
+    // ── turno 3: o classificador insiste, e continua não mandando ──
     const turno3 = await resolveConversationTurn(banco.pool, {} as never, entradaDoTurno, depsDoTurno(classifyIntent));
-    expect(turno3.outcome).toBe('reclassified');
-    expect(turno3.config?.agentId).toBe(AGENTE_VENDAS);
+    expect(turno3.outcome).toBe('sticky');
+    expect(turno3.config?.agentId).toBe(AGENTE_AUTOMACAO);
+
+    // ── e quem troca é uma NOVA passagem explícita, não o classificador ──
+    await transferirAgenteDaConversa(banco.pool, {
+      organizationId: ORG, conversationId: CONVERSA, agenteDestinoId: AGENTE_VENDAS,
+      motivo: 'pedido_do_operador', solicitadoPor: USUARIO,
+    });
+    expect(banco.conversa.active_ai_agent_id).toBe(AGENTE_VENDAS);
+    expect(passagemExplicitaPendente(banco.conversa.active_agent_set_at, banco.conversa.active_agent_transfer_at)).toBe(true);
   });
 
   it('controle: SEM passagem explícita, o turno seguinte reclassifica como sempre (a régua do classificador continua viva)', async () => {
@@ -439,11 +462,21 @@ describe('#4318 — a passagem explícita sobrevive ao turno seguinte', () => {
     expect(passagemExplicitaPendente(null, null)).toBe(false);
   });
 
-  it('a cerca de fonte: o turno continua reescrevendo `active_agent_set_at` (é o que consome a marca)', () => {
+  it('a cerca de fonte: o SQL do turno preserva `active_agent_set_at` quando o agente é o mesmo', () => {
+    // A marca da passagem explícita é a IGUALDADE dos dois carimbos; se o turno
+    // voltar a reescrever `active_agent_set_at = now()` em toda passagem, a
+    // passagem vale um turno só e a issue #4318 volta — esta cerca acusa antes.
+    const sql = SQL_DA_ADERENCIA_DO_TURNO.replace(/\s+/g, ' ');
+    expect(sql).toContain(
+      'active_agent_set_at = case when active_ai_agent_id is distinct from $3 then now() else active_agent_set_at end',
+    );
+    // E o caminho de produção continua sendo o dono da escrita: `inbound-turn.ts`
+    // chama a função, sem uma cópia local do UPDATE (que divergiria em silêncio).
     const fonte = readFileSync(
       path.join(process.cwd(), 'lib/agent-engine/agent/inbound-turn.ts'),
       'utf8',
     );
-    expect(fonte).toContain('set active_ai_agent_id = $3, active_intent = $4, active_agent_set_at = now()');
+    expect(fonte).toContain('gravarAgenteDoTurno(pool, {');
+    expect(fonte).not.toContain('set active_ai_agent_id = $3');
   });
 });

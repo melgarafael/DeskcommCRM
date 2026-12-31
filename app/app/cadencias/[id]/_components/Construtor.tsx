@@ -111,7 +111,7 @@ export function Construtor({ id }: { id: string }) {
         />
         <span className="text-xs text-text-muted">
           {t("A cadência está")}{" "}
-          <strong className={cn(ativa ? "text-success" : "text-text")}>
+          <strong className={cn(ativa ? "text-success-fg" : "text-text")}>
             {ativa ? t("ATIVA") : cadencia.status === "pausada" ? t("PAUSADA") : t("DESATIVADA")}
           </strong>
         </span>

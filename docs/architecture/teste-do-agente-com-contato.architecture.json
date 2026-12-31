@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Teste do agente com contato cadastrado",
+    "subtitle": "Contato resolvido no servidor, leitura real, nenhum envio nem escrita",
+    "output": "teste-do-agente-com-contato.html",
+    "quality_profile": "standard"
+  },
+  "lanes": [
+    { "id": "ui", "label": "Administrador" },
+    { "id": "core", "label": "Servidor" },
+    { "id": "data", "label": "Banco" }
+  ],
+  "mainPath": ["painel", "rota", "contato", "previa", "resultado"],
+  "nodes": [
+    { "id": "painel", "lane": "ui", "col": 1, "type": "service", "label": "TestPanel + ContatoDoTeste: busca e escolha do contato" },
+    { "id": "busca", "lane": "core", "col": 2, "type": "service", "label": "GET /api/v1/contacts (só pessoa, sem bloqueado)" },
+    { "id": "rota", "lane": "core", "col": 2, "type": "service", "label": "POST do teste: admin + testRunSchema (contact_id XOR amostra)" },
+    { "id": "contato", "lane": "data", "col": 3, "type": "service", "label": "resolverContatoDoTeste: id + organização da sessão; bloqueado/anonimizado/grupo = 404" },
+    { "id": "previa", "lane": "core", "col": 4, "type": "service", "label": "testAgentVersion → runAgentPreview com contactId: leituras do catálogo liberadas" },
+    { "id": "run", "lane": "data", "col": 5, "type": "service", "label": "ai_agent_runs (is_dry_run, contact_id) + api_audit_log (ai_agent.tested)" },
+    { "id": "resultado", "lane": "ui", "col": 6, "type": "service", "label": "Resposta candidata ou impedimento no painel" }
+  ],
+  "edges": [
+    { "id": "e1", "from": "painel", "to": "busca", "label": "Termo com 3+ caracteres" },
+    { "id": "e2", "from": "busca", "to": "painel", "label": "Até 10 contatos da organização" },
+    { "id": "e3", "from": "painel", "to": "rota", "label": "Mensagem + contact_id" },
+    { "id": "e4", "from": "rota", "to": "contato", "label": "Relê pelo id e organização confiável" },
+    { "id": "e5", "from": "contato", "to": "previa", "label": "Só contato autorizado; nenhuma escrita no cadastro" },
+    { "id": "e6", "from": "previa", "to": "run", "label": "Run de teste e auditoria com o contato" },
+    { "id": "e7", "from": "previa", "to": "resultado", "label": "Nenhum envio; escrita vira proposta" },
+    { "id": "e8", "from": "resultado", "to": "painel", "label": "Admin ajusta o prompt e repete com o mesmo contato" }
+  ],
+  "cards": [
+    {
+      "title": "Laço de retorno",
+      "body": "Contato que não serve volta 404 antes do run e do modelo; o painel mostra o erro e o admin escolhe outro. O run de teste guarda o contact_id, e a auditoria também."
+    }
+  ]
+}

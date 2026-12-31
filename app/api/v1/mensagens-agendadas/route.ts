@@ -31,11 +31,13 @@ import {
   regraDoCorpo,
 } from "@/lib/agendamento-mensagem/schema";
 import { listarAgendamentosVisiveis, paginaDaConsulta, temMaisPagina } from "@/lib/agendamento-mensagem/lista";
+import { conversaForaDoAlcance, linhasAoAlcance } from "@/lib/inbox/conversa-ao-alcance";
+import { isMediaPathOwnedBy } from "@/lib/messaging/media/upload-validation";
 
 export const dynamic = "force-dynamic";
 
 const COLUNAS =
-  "id, conversation_id, title, body, scheduled_at, status, se_desconectado, motivo, created_at, recorrencia, intervalo_dias, inicio_local, termino_local, tz, mensagem:messages(status)";
+  "id, conversation_id, title, body, media_storage_path, media_filename, media_mime, media_size_bytes, scheduled_at, status, se_desconectado, motivo, created_at, recorrencia, intervalo_dias, inicio_local, termino_local, tz, mensagem:messages(status)";
 
 export async function GET(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
@@ -55,7 +57,9 @@ export async function GET(req: NextRequest): Promise<Response> {
       deslocamento,
     });
     if (erro) return fail("internal_error", "Erro ao listar agendamentos.", 500, { requestId });
-    return ok(linhas, {
+    const aoAlcance = await linhasAoAlcance(sessao, { organizationId: auth.org.orgId, actor: { type: "user", id: auth.user.id } }, linhas);
+    if (!aoAlcance) return fail("internal_error", "Erro ao listar agendamentos.", 500, { requestId });
+    return ok(aoAlcance, {
       requestId,
       meta: {
         total,
@@ -69,6 +73,8 @@ export async function GET(req: NextRequest): Promise<Response> {
   if (!z.uuid().safeParse(conversationId).success) {
     return fail("validation_failed", "conversation_id inválido.", 422, { requestId });
   }
+  const foraDoAlcance = await conversaForaDoAlcance(sessao, { organizationId: auth.org.orgId, actor: { type: "user", id: auth.user.id } }, conversationId, { requestId });
+  if (foraDoAlcance) return foraDoAlcance;
   const { data, error } = await sessao
     .from("mensagens_agendadas")
     .select(COLUNAS)
@@ -107,6 +113,8 @@ export async function POST(req: NextRequest): Promise<Response> {
   // A sessão enxerga a conversa? A RLS de `conversations` decide; contato e
   // número saem daqui, nunca do corpo.
   const sessao = await createClient();
+  const foraDoAlcance = await conversaForaDoAlcance(sessao, { organizationId: auth.org.orgId, actor: { type: "user", id: auth.user.id } }, v.conversation_id, { requestId });
+  if (foraDoAlcance) return foraDoAlcance;
   const { data: conversa, error: convErr } = await sessao
     .from("conversations")
     .select("id, contact_id, channel_session_id")
@@ -118,6 +126,17 @@ export async function POST(req: NextRequest): Promise<Response> {
     return fail("not_found", "Conversa não encontrada.", 404, { requestId });
   }
 
+  // O anexo só pode ser um arquivo DESTA conversa: é a mesma régua que o envio
+  // aplica (`isMediaPathOwnedBy`), conferida aqui para o agendamento não nascer
+  // com um caminho que o envio vai recusar no horário — quando ninguém está
+  // olhando a tela.
+  if (v.media_storage_path && !isMediaPathOwnedBy(v.media_storage_path, orgId, conversa.id)) {
+    return fail("validation_failed", "O anexo não é desta conversa.", 422, {
+      requestId,
+      details: { motivo: "invalid_media_path" },
+    });
+  }
+
   const { data: criado, error } = await createAdminClient()
     .from("mensagens_agendadas")
     .insert({
@@ -127,6 +146,10 @@ export async function POST(req: NextRequest): Promise<Response> {
       channel_session_id: conversa.channel_session_id,
       title: v.title ?? null,
       body: v.body,
+      media_storage_path: v.media_storage_path ?? null,
+      media_filename: v.media_filename ?? null,
+      media_mime: v.media_mime ?? null,
+      media_size_bytes: v.media_size_bytes ?? null,
       scheduled_at: scheduledAt,
       recorrencia: v.recorrencia,
       intervalo_dias: v.recorrencia === "a_cada_n_dias" ? (v.intervalo_dias ?? null) : null,

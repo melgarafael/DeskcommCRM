@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { apiClient } from "@/lib/api/client";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { useT } from "@/hooks/i18n/useT";
+import { RECUSA_DO_ATENDIMENTO_AUTOMATIZADO } from "@/lib/lgpd/recusa-registrada";
 import type { Conversation } from "@/lib/types/messaging";
 
 interface CloseArgs {
@@ -71,6 +72,22 @@ export function useCloseConversation() {
         toast.info(
           t(
             "Conversa encerrada. A IA não voltou neste contato: ele está marcado como sempre atendimento humano, e a marca continua mandando. Para a IA atender, remova a marca na ficha do contato.",
+          ),
+        );
+        return;
+      }
+      if (devolucao.motivo === RECUSA_DO_ATENDIMENTO_AUTOMATIZADO) {
+        toast.info(
+          t(
+            "Conversa encerrada. A IA não voltou neste contato: ele recusou o atendimento por IA, e a próxima mensagem dele espera a equipe.",
+          ),
+        );
+        return;
+      }
+      if (devolucao.motivo === "conversa_sem_mensagem_direta") {
+        toast.info(
+          t(
+            "Conversa encerrada. A IA não voltou: comentário público do YouTube não recebe mensagem direta, e a conversa continua com a equipe.",
           ),
         );
         return;

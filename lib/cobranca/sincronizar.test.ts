@@ -50,6 +50,8 @@ interface Mundo {
   aoPerder: (() => void) | null;
   avisoGanho: boolean;
   suspensaoAceita: boolean;
+  /** `changed` que `fn_reativar_organizacao` devolve; false = outra rodada reativou antes. */
+  reativacaoAceita: boolean;
 }
 let m: Mundo;
 let banco: BancoFalso;
@@ -77,6 +79,11 @@ function responder(c: Cadeia): Resposta {
 function rpc(nome: string): Resposta {
   if (nome === "fn_cobranca_registrar_aviso") return { data: m.avisoGanho };
   if (nome === "fn_cobranca_suspender_se_devendo") return { data: { changed: m.suspensaoAceita } };
+  if (nome === "fn_reativar_organizacao") {
+    // Como a função SQL: reativar tira a empresa da suspensão por cobrança.
+    if (m.reativacaoAceita) m.org = { ...m.org, status: "active", suspended_kind: null };
+    return { data: { changed: m.reativacaoAceita } };
+  }
   return { data: { changed: true } };
 }
 
@@ -101,6 +108,7 @@ beforeEach(() => {
     aoPerder: null,
     avisoGanho: true,
     suspensaoAceita: true,
+    reativacaoAceita: true,
   };
   banco = bancoFalso(responder, rpc);
   ler.mockResolvedValue(situacao());
@@ -441,12 +449,92 @@ describe("sincronizar — entrada paga (plano sem dias de teste)", () => {
     expect(m.linha).toMatchObject({ pagamento_inicial_pendente: false, estado: "ativa" });
   });
 
+  it("⭐ #5800: o PRIMEIRO pagamento recebe o aviso de boas-vindas, não o de reativação", async () => {
+    // O provedor confirma o pagamento e informa o início do período pago: é o
+    // que distingue "a entrada chegou" de "ainda esperando pagar".
+    ler.mockResolvedValue(situacao({ periodoPagoDesde: new Date("2026-10-10T11:30:00Z") }));
+    await rodar();
+    expect(enviarAviso).toHaveBeenCalledOnce();
+    const texto = enviarAviso.mock.calls[0]?.[2] as {
+      titulo: string; corpo: string; caminhoDoBotao?: { rotulo: string; caminho: string };
+    };
+    expect(texto.titulo).toBe("Pagamento confirmado: seu CRM está liberado");
+    expect(texto.corpo).toBe("Recebemos o seu pagamento. Entre no CRM para conectar o WhatsApp e configurar o seu assistente.");
+    // Nada de "voltou a funcionar" nem de conversas que chegaram na suspensão:
+    // este cliente nunca viu o produto funcionar.
+    expect(texto.corpo).not.toContain("suspensão");
+    expect(texto.titulo).not.toBe("Sua conta foi liberada");
+    // O botão leva ao app, e não à tela de cobrança.
+    expect(texto.caminhoDoBotao).toEqual({ rotulo: "Entrar no CRM", caminho: "/app" });
+  });
+
+  it("#5800: o aviso não sai duas vezes, e a entrada é reconhecida depois dele", async () => {
+    ler.mockResolvedValue(situacao({ periodoPagoDesde: new Date("2026-10-10T11:30:00Z") }));
+    await rodar();
+    const depoisDoPrimeiro = { ...m.linha };
+    await rodar();
+    expect(enviarAviso).toHaveBeenCalledOnce();
+    expect(depoisDoPrimeiro).toMatchObject({ pagamento_inicial_pendente: false, estado: "ativa" });
+    expect(m.linha).toMatchObject({ pagamento_inicial_pendente: false });
+  });
+
+  it("#5800: rodada concorrente reativou primeiro — nenhum e-mail duplicado e a entrada é reconhecida", async () => {
+    // A rodada do cron leu a linha com a entrada AINDA pendente e o período já
+    // pago, então escolheu o mesmo texto de boas-vindas; esta passada já
+    // encontra a empresa ativa. Nada a enviar, mas a marca não pode ficar.
+    ler.mockResolvedValue(situacao({ periodoPagoDesde: new Date("2026-10-10T11:30:00Z") }));
+    m.org = { ...m.org, status: "active", suspended_kind: null };
+    await rodar();
+    expect(enviarAviso).not.toHaveBeenCalled();
+    expect(m.linha).toMatchObject({ pagamento_inicial_pendente: false });
+  });
+
+  it("#5800: a reativação perdeu a corrida (a empresa ainda parecia suspensa) — nenhum e-mail e a entrada é reconhecida", async () => {
+    // Esta passada leu a empresa suspensa e decidiu reativar, mas outra rodada
+    // reativou entre a leitura e a chamada: `fn_reativar_organizacao` devolve
+    // changed=false. Quem mandou o aviso foi a outra.
+    ler.mockResolvedValue(situacao({ periodoPagoDesde: new Date("2026-10-10T11:30:00Z") }));
+    m.reativacaoAceita = false;
+    await rodar();
+    expect(rpcs("fn_reativar_organizacao")).toHaveLength(1);
+    expect(enviarAviso).not.toHaveBeenCalled();
+    expect(m.linha).toMatchObject({ pagamento_inicial_pendente: false });
+  });
+
   it("sem provedor (ninguém pagou nada): a régua não reativa", async () => {
     m.linha = { ...m.linha, provedor: null, provedor_cliente_id: null, provedor_assinatura_id: null, relida_em: null };
     const r = await rodar();
     expect(r).toMatchObject({ tipo: "sem_provedor" });
     expect(r).not.toMatchObject({ acao: "reativar" });
     expect(rpcs("fn_reativar_organizacao")).toEqual([]);
+  });
+});
+
+describe("#5800 — atraso quitado continua recebendo o texto de reativação", () => {
+  it("quem estava suspenso por atraso e paga lê 'Sua conta foi liberada'", async () => {
+    m.linha = {
+      ...LINHA, estado: "em_atraso", vencida_desde: ha(24 * 10), pagamento_inicial_pendente: false,
+      periodo_pago_desde: ha(24 * 40), ultimo_aviso: "suspensa", ultimo_aviso_em: ha(24 * 3),
+    };
+    m.org = { ...m.org, status: "suspended", suspended_kind: "cobranca" };
+    ler.mockResolvedValue(situacao({ periodoPagoDesde: new Date("2026-10-10T11:30:00Z") }));
+    expect(await rodar()).toMatchObject({ tipo: "aplicada", estado: "ativa", acao: "reativar" });
+    const texto = enviarAviso.mock.calls[0]?.[2] as { titulo: string; corpo: string; caminhoDoBotao?: unknown };
+    expect(texto.titulo).toBe("Sua conta foi liberada");
+    expect(texto.corpo).toBe("Recebemos o pagamento e tudo voltou a funcionar. As conversas que chegaram durante a suspensão estão na Central, para revisão.");
+    // O botão do e-mail continua o de cobrança: este aviso não pede caminho próprio.
+    expect(texto.caminhoDoBotao).toBeUndefined();
+  });
+
+  it("pagamento atrasado que NÃO é o primeiro (entrada já reconhecida há meses) mantém o texto de reativação", async () => {
+    m.linha = {
+      ...LINHA, estado: "em_atraso", vencida_desde: ha(24 * 4), pagamento_inicial_pendente: false,
+      periodo_pago_desde: ha(24 * 400), ultimo_aviso: "suspensa", ultimo_aviso_em: ha(24 * 5),
+    };
+    m.org = { ...m.org, status: "suspended", suspended_kind: "cobranca" };
+    ler.mockResolvedValue(situacao({ periodoPagoDesde: new Date("2026-10-10T11:30:00Z") }));
+    expect(await rodar()).toMatchObject({ acao: "reativar" });
+    expect((enviarAviso.mock.calls[0]?.[2] as { titulo: string }).titulo).toBe("Sua conta foi liberada");
   });
 });
 

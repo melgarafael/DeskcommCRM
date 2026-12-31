@@ -1,5 +1,8 @@
 import "server-only";
 
+import type { LookupAddress } from "node:dns";
+
+import { fetchNoEnderecoConferido } from "@/lib/automation/outbound-fetch";
 import { assertDestinoResolvidoSeguro } from "@/lib/automation/outbound-ip";
 import { assertSafeOutboundUrl } from "@/lib/automation/outbound-url";
 
@@ -17,8 +20,8 @@ import { assertSafeOutboundUrl } from "@/lib/automation/outbound-url";
  * `assertDestinoResolvidoSeguro` (o IP RESOLVIDO, porque um hostname público
  * pode apontar para dentro). Não é `assertUrlDeMidiaSegura`: aquela abre uma
  * exceção para a URL assinada do próprio Storage, que existe para o gateway de
- * mídia e não tem por que valer para um feed que alguém cadastra. A janela
- * residual de DNS-rebinding é a declarada em `lib/automation/outbound-ip.ts`.
+ * mídia e não tem por que valer para um feed que alguém cadastra. A conexão usa
+ * os endereços que a guarda julgou (`fetchNoEnderecoConferido`).
  *
  * Redirecionamento é seguido À MÃO, uma casa por vez, com a guarda rodando de
  * novo em cada `Location` — `redirect: "follow"` deixaria o salto para o
@@ -78,9 +81,10 @@ export async function buscarFeedDaUrl(url: string): Promise<LeituraDoFeedRemoto>
   let destino = url;
   const prazo = AbortSignal.timeout(PRAZO_MS);
   for (let salto = 0; salto <= MAXIMO_DE_SALTOS; salto += 1) {
+    let enderecos: LookupAddress[];
     try {
       assertSafeOutboundUrl(destino);
-      await assertDestinoResolvidoSeguro(new URL(destino).hostname);
+      enderecos = await assertDestinoResolvidoSeguro(new URL(destino).hostname);
     } catch {
       return {
         ok: false,
@@ -90,11 +94,16 @@ export async function buscarFeedDaUrl(url: string): Promise<LeituraDoFeedRemoto>
 
     let resposta: Response;
     try {
-      resposta = await fetch(destino, {
-        redirect: "manual",
-        signal: prazo,
-        headers: { accept: "application/json, text/csv;q=0.9, */*;q=0.5" },
-      });
+      resposta = await fetchNoEnderecoConferido(
+        destino,
+        {
+          signal: prazo,
+          headers: {
+            accept: "application/json, application/xml, text/xml, application/rss+xml, application/atom+xml, text/csv;q=0.9, */*;q=0.5",
+          },
+        },
+        enderecos,
+      );
     } catch (erro) {
       const detalhe = erro instanceof Error ? erro.message : String(erro);
       return { ok: false, motivo: `não foi possível buscar o feed (${detalhe.slice(0, 200)})` };
@@ -104,12 +113,14 @@ export async function buscarFeedDaUrl(url: string): Promise<LeituraDoFeedRemoto>
     // de qualquer requisição ao endereço novo.
     if (resposta.status >= 300 && resposta.status < 400) {
       const local = resposta.headers.get("location");
+      await resposta.body?.cancel().catch(() => undefined);
       if (!local) return { ok: false, motivo: `a origem respondeu ${resposta.status} sem destino` };
       destino = new URL(local, destino).toString();
       continue;
     }
 
     if (!resposta.ok) {
+      await resposta.body?.cancel().catch(() => undefined);
       return { ok: false, motivo: `a origem respondeu ${resposta.status}` };
     }
 
@@ -127,10 +138,10 @@ export async function buscarFeedDaUrl(url: string): Promise<LeituraDoFeedRemoto>
         motivo: `o feed passa de ${Math.round(TETO_DO_FEED_BYTES / 1024 / 1024)} MB`,
       };
     }
-    // Página de erro em HTML responderia 200 e um JSON inválido depois: recusar
+    // Página de erro em HTML responderia 200 e um JSON/XML inválido depois: recusar
     // aqui dá a mensagem certa em vez de "feed vazio" — e "feed vazio" DESATIVA
-    // o catálogo inteiro.
-    if (/^\s*</.test(texto)) {
+    // o catálogo inteiro. XML válido (`<?xml`, `<rss`, `<feed`) passa normalmente.
+    if (/^\s*(?:<!doctype\s+html\b|<html\b|<head\b|<body\b)/i.test(texto)) {
       return { ok: false, motivo: "a origem respondeu uma página HTML, não um feed" };
     }
     if (texto.trim() === "") return { ok: false, motivo: "a origem respondeu um feed vazio" };

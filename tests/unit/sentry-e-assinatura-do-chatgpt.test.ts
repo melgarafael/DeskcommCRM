@@ -104,7 +104,9 @@ vi.mock("ai", async (importOriginal) => ({
       }),
       response: Promise.resolve({ id: "r1" }),
       steps: Promise.resolve([]),
-      responseMessages: Promise.resolve([{ role: "assistant", content: [{ type: "text", text: "ok" }] }]),
+      responseMessages: Promise.resolve([
+        { role: "assistant", content: [{ type: "text", text: "ok" }] },
+      ]),
       toolCalls: Promise.resolve([{ toolName: "buscar", input: { q: "oi" } }]),
       finishReason: Promise.resolve("stop"),
     };
@@ -113,13 +115,12 @@ vi.mock("ai", async (importOriginal) => ({
 
 import { generateText, streamText, tool, type ToolSet } from "ai";
 
-import {
-  INTEGRACAO_DO_SDK_DO_AI,
-  integracoesDoServidor,
-  resolveSentryDsn,
-} from "@/lib/sentry/dsn";
+import { INTEGRACAO_DO_SDK_DO_AI, integracoesDoServidor, resolveSentryDsn } from "@/lib/sentry/dsn";
 import { opcoesDePrivacidade } from "@/lib/sentry/privacidade";
-import { runModelCall } from "@/lib/agent-engine/edge/llm/run-model-call";
+import {
+  LlmAssinaturaSemReservaError,
+  runModelCall,
+} from "@/lib/agent-engine/edge/llm/run-model-call";
 
 // Ligação da sonda içada com o canal de verdade (ver o comentário dela).
 sonda.canal = canalDeTelemetria;
@@ -266,13 +267,21 @@ describe("(a) sem DSN nenhum Sentry é inicializado, e nenhum init traz o DSN da
       const texto = fonte(arquivo);
       const guarda = texto.indexOf("if (sentryDsn)");
       const init = texto.indexOf("Sentry.init(");
-      expect(guarda, `${arquivo}: sem \`if (sentryDsn)\` o init roda com dsn undefined`).toBeGreaterThan(-1);
+      expect(
+        guarda,
+        `${arquivo}: sem \`if (sentryDsn)\` o init roda com dsn undefined`,
+      ).toBeGreaterThan(-1);
       expect(init, `${arquivo}: \`Sentry.init(\` não encontrado`).toBeGreaterThan(guarda);
       // O init tem de estar DENTRO do `if`: entre a guarda e o init só pode
       // haver a abertura do bloco.
       const trecho = texto.slice(guarda, init);
-      expect(trecho.includes("{"), `${arquivo}: o init ficou FORA do \`if (sentryDsn)\``).toBe(true);
-      expect(trecho.split("}").length - 1, `${arquivo}: o bloco do \`if\` fecha antes do init`).toBe(0);
+      expect(trecho.includes("{"), `${arquivo}: o init ficou FORA do \`if (sentryDsn)\``).toBe(
+        true,
+      );
+      expect(
+        trecho.split("}").length - 1,
+        `${arquivo}: o bloco do \`if\` fecha antes do init`,
+      ).toBe(0);
     }
   });
 
@@ -280,7 +289,9 @@ describe("(a) sem DSN nenhum Sentry é inicializado, e nenhum init traz o DSN da
     for (const arquivo of ARQUIVOS_COM_INIT) {
       const texto = fonte(arquivo);
       expect(texto).toContain("dsn: sentryDsn");
-      expect(texto, `${arquivo}: init com o DSN da comunidade literal`).not.toContain("dsn: DEFAULT_SENTRY_DSN");
+      expect(texto, `${arquivo}: init com o DSN da comunidade literal`).not.toContain(
+        "dsn: DEFAULT_SENTRY_DSN",
+      );
     }
   });
 });
@@ -357,8 +368,14 @@ describe("(b) com SENTRY_DSN configurado, a assinatura responde sem a instrument
   it("controle negativo: com a instrumentação aplicada, o MESMO caminho falha", async () => {
     integrarComoOSentry();
     // Sem reserva: exatamente o relato da issue — a assinatura não tem para onde
-    // cair, e o cliente fica sem resposta em ~1 s.
-    await expect(chamar("openai-assinatura", ferramenta(), { comReserva: false })).rejects.toThrow(
+    // cair. Desde o #3371 a falha sobe TIPADA (a escolta do turno é quem devolve a
+    // conversa a uma pessoa), então o controle negativo olha o canal, não a
+    // mensagem do erro de fora: a falha ORIGINAL é o stream travado.
+    const erro = await chamar("openai-assinatura", ferramenta(), { comReserva: false }).catch(
+      (e: unknown) => e,
+    );
+    expect(erro).toBeInstanceOf(LlmAssinaturaSemReservaError);
+    expect(String((erro as LlmAssinaturaSemReservaError).falhaOriginal)).toContain(
       "The ReadableStream is locked",
     );
   });
@@ -407,8 +424,14 @@ describe("(d) chamada curta e outros provedores ficam como estavam", () => {
       vi.mocked(streamText).mockClear();
       vi.mocked(generateText).mockClear();
       const { resultado } = await chamar(provider, ferramenta());
-      expect(vi.mocked(generateText), `${provider} deixou de usar generateText`).toHaveBeenCalledTimes(1);
-      expect(vi.mocked(streamText), `${provider} passou pelo ramo de streaming`).not.toHaveBeenCalled();
+      expect(
+        vi.mocked(generateText),
+        `${provider} deixou de usar generateText`,
+      ).toHaveBeenCalledTimes(1);
+      expect(
+        vi.mocked(streamText),
+        `${provider} passou pelo ramo de streaming`,
+      ).not.toHaveBeenCalled();
       expect(resultado.result.text).toBe("resposta ao cliente");
     }
   });

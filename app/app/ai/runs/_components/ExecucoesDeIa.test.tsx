@@ -28,6 +28,9 @@ const LINHA_DO_JEV = {
   error_code: null,
   error_message: null,
   http_status: null,
+  origem_da_escolha: null,
+  motivoDaQueda: null,
+  motivoDaQuedaRotulo: null,
   consequencia: null,
   oQueFazer: null,
   porQueEsteModelo: null,
@@ -60,6 +63,43 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("ExecucoesDeIa — o filtro do Jev", () => {
+  it("linha na reserva da assinatura mostra o selo e o motivo da queda (#6304)", async () => {
+    busca = "";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            data: {
+              execucoes: [
+                {
+                  ...LINHA_DO_JEV,
+                  provider: "openai",
+                  provedorRotulo: "OpenAI",
+                  model: "gpt-5",
+                  origem_da_escolha: "reserva_da_assinatura",
+                  porQueEsteModelo:
+                    "A assinatura do ChatGPT não respondeu (limite de uso, login ou servidor); a chave de reserva da organização respondeu esta chamada.",
+                  motivoDaQueda: "limite_de_uso",
+                  motivoDaQuedaRotulo: "A assinatura atingiu o limite de uso",
+                },
+              ],
+              resumo: { total: 1, erros: 0, porCodigo: [] },
+            },
+          }),
+          { status: 200 },
+        ),
+      ),
+    );
+    render(<ExecucoesDeIa />);
+    const card = await screen.findByTestId("execucao-r1");
+    expect(screen.getByTestId("badge-reserva-da-assinatura")).toHaveTextContent(
+      "reserva da assinatura",
+    );
+    expect(card).toHaveTextContent("A assinatura atingiu o limite de uso");
+    expect(card).toHaveTextContent("respondeu esta chamada");
+  });
+
   it("o ?provider= da URL chega à rota, e a linha nomeia o Jev", async () => {
     busca = "provider=typesafe";
     render(<ExecucoesDeIa />);

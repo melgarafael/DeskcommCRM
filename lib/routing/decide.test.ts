@@ -82,7 +82,24 @@ describe("decideRouting — os 5 cenários do acceptance", () => {
     }
   });
 
-  it("sem elegível após max_retries mantém retry lento e contador limitado", () => {
+  it("a ÚLTIMA tentativa ainda é tentativa: no teto-1 reagenda e o contador chega ao teto", () => {
+    const action = decideRouting({
+      mode: "round_robin",
+      alreadyAssigned: false,
+      eligibles: [],
+      config, // max_retries=5
+      attempts: 4,
+      now: NOW,
+    });
+    expect(action.kind).toBe("requeue");
+    if (action.kind === "requeue") {
+      expect(action.attempts).toBe(5);
+      // O backoff é o da config — o degrau de 900 s do ramo lento morreu com ele.
+      expect(new Date(action.nextAttemptAt).getTime()).toBe(NOW.getTime() + 60_000);
+    }
+  });
+
+  it("sem elegível no teto ⇒ exhausted, sem próxima tentativa (#3916)", () => {
     const action = decideRouting({
       mode: "round_robin",
       alreadyAssigned: false,
@@ -91,11 +108,11 @@ describe("decideRouting — os 5 cenários do acceptance", () => {
       attempts: 5,
       now: NOW,
     });
-    expect(action.kind).toBe("requeue");
-    if (action.kind === "requeue") {
-      expect(action.attempts).toBe(5);
-      expect(new Date(action.nextAttemptAt).getTime()).toBe(NOW.getTime() + 900_000);
-    }
+    // A asserção é o OPOSTO da que existia aqui: `requeue` no teto é o defeito
+    // (o evento voltava para a fila para sempre). Não afrouxar com
+    // `toContain(["requeue","exhausted"])`: isso passaria nos dois mundos.
+    expect(action).toEqual({ kind: "exhausted", reason: "no_eligible_exhausted", attempts: 5 });
+    expect(action).not.toHaveProperty("nextAttemptAt");
   });
 
   it("modo manual ⇒ skip, worker não atribui (acceptance 5)", () => {

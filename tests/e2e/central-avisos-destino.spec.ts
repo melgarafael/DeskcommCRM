@@ -4,6 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 import { esperarARevelacaoNasCargas, test, expect, type Page, type TestInfo } from "./helpers/test";
 import { credenciaisSupabaseDeTeste } from "../../scripts/lib/env-de-teste";
 import { trocarIdiomaPelaTela } from "./helpers/idioma";
+import { abrirGruposDaCentral } from "./helpers/central-de-avisos";
 const credentials = credenciaisSupabaseDeTeste();
 const db = createClient(credentials.url, credentials.serviceRole, { auth: { persistSession: false } });
 const password = `Local-${randomUUID()}!`;
@@ -25,8 +26,11 @@ async function login(page: Page, role: string) {
   await page.waitForURL(/\/app(?:\/|$)/, { timeout: 60_000 });
 }
 const row = (page: Page, title: string) => page.getByTestId("inbox-item").filter({ hasText: title });
+// #5351: "Conversa própria", "Negócio própria" e "Contato para conferir" são do
+// mesmo negócio e viram um grupo, fechado a cada carga — toda carga abre os grupos.
 async function central(page: Page) {
   await page.goto("/app/ai/inbox");
+  await abrirGruposDaCentral(page);
   await expect(row(page, "Conversa própria")).toBeVisible();
 }
 async function evidence(page: Page, info: TestInfo, name: string) {
@@ -106,33 +110,33 @@ test("agent abre contexto, volta ainda aberto, resolve e reabre; RLS e menu ocul
   await expect(page.getByText("Mensagem de contexto da Central", { exact: true }).first()).toBeVisible();
   await page.reload();
   await expect(page.getByText("Mensagem de contexto da Central", { exact: true }).first()).toBeVisible();
-  await page.goBack();
+  await page.goBack(); await abrirGruposDaCentral(page);
   await expect(row(page, "Conversa própria")).toBeVisible(); expect(patches).toHaveLength(0);
   await row(page, "Conversa própria").getByRole("button", { name: "Marcar resolvido" }).click();
   await expect(row(page, "Conversa própria")).toHaveCount(0);
-  await page.getByRole("tab", { name: "Resolvidos", exact: true }).click();
+  await page.getByRole("tab", { name: "Resolvidos", exact: true }).click(); await abrirGruposDaCentral(page);
   await expect(row(page, "Conversa própria").getByRole("link")).toBeVisible();
   await row(page, "Conversa própria").getByRole("button", { name: "Reabrir" }).click();
   await expect(row(page, "Conversa própria")).toHaveCount(0);
-  await page.getByRole("tab", { name: /^Abertos/ }).click();
+  await page.getByRole("tab", { name: /^Abertos/ }).click(); await abrirGruposDaCentral(page);
   await expect(row(page, "Conversa própria")).toBeVisible(); expect(patches).toHaveLength(2);
   await row(page, "Contato para conferir").getByRole("link", { name: "Ver contato" }).click();
   await expect(page).toHaveURL(new RegExp(`/app/contacts/${contacts[0]}`));
   await expect(page.getByText("Cliente Avisos 0", { exact: true }).first()).toBeVisible();
-  await page.goBack(); await expect(row(page, "Contato para conferir")).toBeVisible();
+  await page.goBack(); await abrirGruposDaCentral(page); await expect(row(page, "Contato para conferir")).toBeVisible();
   await row(page, "Negócio própria").getByRole("link", { name: "Abrir negócio" }).click();
   await expect(page).toHaveURL(new RegExp(`/app/pipelines/[^?]+\\?lead=${leads[0]}`));
   await expect(page.getByRole("dialog").getByText("Negócio Avisos 0", { exact: true }).first()).toBeVisible();
-  await page.goBack(); await expect(row(page, "Negócio própria")).toBeVisible();
+  await page.goBack(); await abrirGruposDaCentral(page); await expect(row(page, "Negócio própria")).toBeVisible();
   // Mudança de política vem do banco, sem implementar cópia no catálogo.
   const changed = await db.from("organizations").update({ settings: { visibility_mode: "own" } }).eq("id", orgs[0]); if (changed.error) throw changed.error;
-  await page.reload();
+  await page.reload(); await abrirGruposDaCentral(page);
   for (const prefix of ["Conversa", "Negócio"]) {
     await expect(row(page, `${prefix} própria`).getByRole("link")).toBeVisible();
     for (const suffix of ["sem responsável", "outro atendente", "outra organização"]) await expect(row(page, `${prefix} ${suffix}`).getByRole("link")).toHaveCount(0);
   }
   // Pela tela: o idioma viaja no cache curto da autorização (#3696), e quem invalida é o `trocarIdioma`.
-  await trocarIdiomaPelaTela(page, "es");
+  await trocarIdiomaPelaTela(page, "es"); await abrirGruposDaCentral(page);
   await expect(row(page, "Conversa própria").getByRole("link", { name: "Abrir conversación" })).toBeVisible();
   await expect(row(page, "Referência removida")).toContainText("Este contexto no está disponible para ti");
   await page.setViewportSize({ width: 390, height: 844 });

@@ -110,7 +110,7 @@ import { POST, GET } from "@/app/api/v1/webhooks/meta/[token]/route";
 const assinado = (corpo: unknown) => {
   const cru = typeof corpo === "string" ? corpo : JSON.stringify(corpo);
   return {
-    text: async () => cru,
+    body: new Response(cru).body,
     headers: new Headers({
       "x-hub-signature-256": `sha256=${createHmac("sha256", APP_SECRET).update(cru, "utf8").digest("hex")}`,
     }),
@@ -250,7 +250,7 @@ describe("(b) a mesma entrega repetida não cria segundo evento nem segundo avis
 describe("(c) assinatura inválida continua recusada e NÃO vira evento", () => {
   it("corpo torto sem HMAC: 401, arquivo vazio, nenhum aviso", async () => {
     const res = await POST(
-      { text: async () => JSON.stringify(FORA_DO_CONTRATO), headers: new Headers() } as never,
+      { body: new Response(JSON.stringify(FORA_DO_CONTRATO)).body, headers: new Headers() } as never,
       ctx,
     );
 
@@ -266,7 +266,7 @@ describe("(c) assinatura inválida continua recusada e NÃO vira evento", () => 
     const errada = `sha256=${createHmac("sha256", "segredo-errado").update(corpo, "utf8").digest("hex")}`;
 
     const res = await POST(
-      { text: async () => corpo, headers: new Headers({ "x-hub-signature-256": errada }) } as never,
+      { body: new Response(corpo).body, headers: new Headers({ "x-hub-signature-256": errada }) } as never,
       ctx,
     );
 
@@ -287,7 +287,9 @@ describe("(d) sucesso continua sucesso", () => {
 
     expect(res.status).toBe(200);
     expect(ingeridos).toHaveLength(1);
-    expect(arquivados.size).toBe(0);
+    // Nenhuma linha de ERRO. A entrega com mensagem nasce arquivada `received`
+    // antes de processar (#6301): é a rede da retomada, não uma recusa.
+    expect([...arquivados.values()].map((l) => l.status)).toEqual(["received"]);
     expect(avisos).toHaveLength(0);
   });
 });

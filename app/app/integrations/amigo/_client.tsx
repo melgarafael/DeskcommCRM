@@ -14,6 +14,7 @@ import { ContactPicker, type ContactChoice } from "./_contacts";
 import { amigoRequest, AmigoUiError, pinAmigoConnection } from "./_api";
 import { useLoad } from "./_hooks";
 import { Notice, Panel } from "./_ui";
+import { IntegrationHeader } from "../_ui";
 import type { AmigoSafeConfig, Tab } from "./_types";
 
 export function AmigoClient({
@@ -46,26 +47,18 @@ export function AmigoClient({
   return (
     <div className="w-full min-w-0 space-y-6 p-4 sm:p-6">
       <AmigoMutationBoundary key={config.connection_id}>
-        <header className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight">{t("Amigo")}</h1>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {t("Pacientes, recursos da clínica e consultas na mesma operação.")}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="rounded-md border px-3 py-1 text-sm">
-              {config.active
-                ? t("Agenda principal: Amigo")
-                : config.configured
-                  ? t("Conexão configurada")
-                  : t("Aguardando configuração")}
-            </span>
-            <Button asChild variant="outline">
-              <Link href="/app/agenda">{t("Abrir agenda")}</Link>
-            </Button>
-          </div>
-        </header>
+        <IntegrationHeader
+          title={t("Amigo")}
+          description={t("Pacientes, recursos da clínica e consultas na mesma operação.")}
+          agendaLabel={t("Abrir agenda")}
+          status={
+            config.active
+              ? t("Agenda principal: Amigo")
+              : config.configured
+                ? t("Conexão configurada")
+                : t("Aguardando configuração")
+          }
+        />
         {config.configured && (
           <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted-foreground">
             <span>

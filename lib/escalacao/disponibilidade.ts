@@ -40,6 +40,8 @@ interface LinhaDeDisponibilidade {
   user_id: string;
   role: string;
   capacity: number | null;
+  capacity_unlimited: boolean | null;
+  online_any_time: boolean | null;
   schedule: unknown;
   carga: string;
 }
@@ -58,6 +60,8 @@ export async function quemPodeAssumirAgora(
     `select uo.user_id,
             uo.role,
             aa.capacity,
+            aa.capacity_unlimited,
+            aa.online_any_time,
             aa.schedule,
             (select count(*)
                from conversations c
@@ -89,6 +93,8 @@ export async function quemPodeAssumirAgora(
       {
         isAvailable: true,
         capacity: r.capacity,
+        capacityUnlimited: r.capacity_unlimited === true,
+        onlineAnyTime: r.online_any_time === true,
         currentLoad: Number(r.carga),
         schedule: availabilityScheduleSchema.parse(r.schedule ?? {}),
       },

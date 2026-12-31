@@ -1,4 +1,8 @@
+import { lerCobranca } from "@/lib/pagamentos/cobranca";
+import { EVENTO_DA_SITUACAO } from "@/lib/pagamentos/vocabulario";
 import type { VariaveisDoModelo } from "@/lib/channels/meta/variaveis-do-fluxo";
+import { pagamentoDoContato } from "@/lib/pagamentos/variaveis";
+import type { EnviarComo } from "@/lib/messaging/media/enviar-como";
 import { normalizarNota, type FaixaDaNota } from "@/lib/leads/score-writer";
 import type { JobClaim } from "@/lib/agent-engine/queue/claim";
 import { assertAgendaEffectSupabase } from "@/lib/agenda/efeito";
@@ -27,9 +31,12 @@ import {
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { idsDoContatoEGemeos } from "@/lib/channels/contato-por-telefone";
+import { SESSION_HEALTHY_STATUS } from "@/lib/agent-engine/edge/crm/session-watchdog";
+import { MARCADOR_DE_RETENCAO, MARCADOR_DO_CANAL_RETIDO } from "@/lib/agent-engine/queue/queue";
 import { portaDaAplicacao } from "@/lib/db";
 import { logger } from "@/lib/logger";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { instanteDoBanco } from "@/lib/tempo/agora";
 import { idiomaDoAviso, preencher } from "@/lib/i18n/idioma-do-aviso";
 import { IDIOMA_PADRAO, normalizarIdioma, type Idioma } from "@/lib/i18n/idiomas";
 
@@ -43,6 +50,7 @@ import {
   latestRepeatIndex,
   occupancyEventCount,
   pisoDoInboundDaEspera,
+  esperaDoEnvioNaFila,
   rechecksOciososDaAcao,
   turnoDaAcaoDescartado,
   actionTurnCompleted,
@@ -50,6 +58,7 @@ import {
   repeatTakenFromEvents,
   repeatTotalFromEvents,
   resolveWaitPhase,
+  inboundEContinuacaoDaClassificacao,
   selectEdge,
   ultimoDesfechoDe,
   type EnrollmentEventRef,
@@ -58,6 +67,7 @@ import {
   type EnrollmentStatus,
   type LeadFacts,
   type NodeResult,
+  type TurnoDeEnvioPendente,
 } from "./node-handlers";
 import { coletarEsperasAdaptativas, type EsperaAdaptativa, type TimingPlan } from "./timing-plan";
 import {
@@ -140,6 +150,21 @@ export interface FollowupJobRequest {
      */
     fixed_media_url?: string;
     /**
+     * #5277 (item 1) — o arquivo subido PELA TELA do passo, como caminho do
+     * bucket privado (`{org}/followups/<uuid>.<ext>`). Vai no job como
+     * REFERÊNCIA, nunca como URL assinada: a espera de um follow-up é de dias, e
+     * a assinatura morreria antes do disparo. Quem assina é o envio
+     * (`resolverMidiaDoPasso`). Ausente nos jobs já enfileirados e no passo só
+     * com `media_url` — os dois seguem como antes.
+     */
+    fixed_media_storage_path?: string;
+    /**
+     * COMO o anexo do passo aparece no WhatsApp (figurinha ou nota de vídeo). Vai
+     * só quando o passo tem anexo E a escolha; quem aplica é o envio
+     * (`aplicarEnviarComo`), que conhece o tipo do arquivo resolvido.
+     */
+    fixed_enviar_como?: EnviarComo;
+    /**
      * action (mode 'template') — id em `message_templates` (texto pronto) OU em
      * `meta_templates` (modelo aprovado do canal, o único que sai com a janela de 24 h
      * fechada). O turno resolve qual dos dois é e envia sem modelo de IA.
@@ -168,6 +193,14 @@ export interface AdminClient {
    * nada a segura. Só fluxo de silêncio — ver `retorno-segura-o-fluxo.ts`.
    */
   retornoQueSeguraOFluxo?(enrollment: EnrollmentRow): Promise<string | null>;
+  /** O evento que encerrou a cobrança desta inscrição, ou `null` enquanto ela está em aberto. */
+  cobrancaEncerrada?(enrollment: EnrollmentRow): Promise<string | null>;
+  /**
+   * O turno de envio desta inscrição, neste nó, que ainda está `pending` na fila;
+   * `null` quando não há (#7201). Opcional como os demais: sem ele o motor conta
+   * toda rechecagem como ociosa, que é o comportamento de antes.
+   */
+  turnoDeEnvioPendente?(enrollment: EnrollmentRow): Promise<TurnoDeEnvioPendente | null>;
   claimDueEnrollments(limit: number, leaseSeconds: number): Promise<EnrollmentRow[]>;
   loadFlowGraph(orgId: string, versionId: string): Promise<FlowGraph | null>;
   /**
@@ -511,6 +544,13 @@ function turnPayloadExtras(
         ? { fixed_variacoes: ordem.map((redacao) => interpolarVolta(redacao, events, contexto)) }
         : {}),
       ...(node.config.media_url ? { fixed_media_url: node.config.media_url } : {}),
+      // #5277 — o arquivo subido na tela vai como CAMINHO: quem assina é o envio.
+      ...(node.config.media_storage_path
+        ? { fixed_media_storage_path: node.config.media_storage_path }
+        : {}),
+      ...(node.config.enviar_como && (node.config.media_url || node.config.media_storage_path)
+        ? { fixed_enviar_como: node.config.enviar_como }
+        : {}),
     };
   }
   if (node.type === "action" && node.config.mode === "template") {
@@ -1038,6 +1078,29 @@ async function processEnrollment(
   inboundBodyOverride?: string,
 ): Promise<void> {
   const { db, clock } = deps;
+  // A cobrança manda antes de tudo: o evento do pagamento pode ter se perdido
+  // (empresa suspensa) ou ainda estar na fila, e ninguém é cobrado do que já pagou.
+  const encerrou = enrollment.recebimento_id ? await db.cobrancaEncerrada?.(enrollment) : null;
+  if (encerrou) {
+    const agora = clock().toISOString();
+    await db.updateEnrollment(enrollment.id, enrollment.organization_id, {
+      status: "cancelled",
+      outcome: encerrou === "pagamento.pago" ? "converted" : null,
+      cancel_reason: encerrou.replace(".", "_"),
+      next_eval_at: null,
+      claimed_until: null,
+      completed_at: agora,
+    });
+    await db.insertEnrollmentEvent({
+      organization_id: enrollment.organization_id,
+      enrollment_id: enrollment.id,
+      node_id: enrollment.current_node_id,
+      event_type: "cancelled_by_payment",
+      payload: { recebimento_id: enrollment.recebimento_id, motivo: encerrou },
+      idempotency_key: `cobranca-encerrada:${enrollment.id}`,
+    });
+    return;
+  }
   // O despertar do `dormente` não é um efeito (nada é enviado aqui): a guarda
   // de agenda (`fn_appointment_enrollment_current`, que só aceita
   // `active`/`waiting_reply`) vetaria TODA inscrição dormente na hora do
@@ -1082,11 +1145,13 @@ async function processEnrollment(
     // retorno: o atendimento que o originou ACABOU. Quem espera dias volta e
     // encontra a inscrição cancelada com um motivo que parece rotina.
     //
-    // Reancorar aqui não é opção: `beginServiceAtOrigin` é explícito em
-    // "nunca usado por job/tick/retry", e fronteira nula é recusada de
-    // propósito (`assertCurrentServiceBoundary`, e o teste que a vigia). Enquanto
-    // a decisão de arquitetura não vem, o dever é tornar a perda VISÍVEL — um
-    // acompanhamento que some sem aviso é a ilha que a doutrina proíbe.
+    // Reancorar aqui não é opção: `beginServiceAtOrigin` abre atendimento no
+    // momento da INSCRIÇÃO (à mão ou pelo gatilho de evento — doc 478), nunca
+    // para renovar a fronteira de uma inscrição que já existe; e fronteira nula
+    // é recusada de propósito (`assertCurrentServiceBoundary`, e o teste que a
+    // vigia). Reancorar no tick seria outra decisão; até lá, o dever é tornar a
+    // perda VISÍVEL — um acompanhamento que some sem aviso é a ilha que a
+    // doutrina proíbe.
     // O MOTIVO NOMEIA A CAUSA (as duas guardas lançam o MESMO erro). Para o
     // `dormente` o ramo abaixo só alcança a FRONTEIRA — a guarda de agenda é
     // pulada para ele, acima — mas a frase sai da mesma tabela, para que
@@ -1230,6 +1295,7 @@ async function processEnrollment(
 
   let waitElapsed: boolean | undefined;
   let wokeEarly: boolean | undefined;
+  let continuacaoDaClassificacao: boolean | undefined;
   let actionEnqueued: boolean | undefined;
   let actionRecheckCount: number | undefined;
   let actionCompleted: boolean | undefined;
@@ -1282,6 +1348,15 @@ async function processEnrollment(
       const wakeKey = `${node.id}:${enrollment.steps_taken}:wake`;
       wokeEarly = events.some((e) => e.node_id === node.id && e.idempotency_key === wakeKey);
     }
+    // #5752 × #5759 — na PRIMEIRA passada do `wait` o wake pode ser a mensagem
+    // que a classificação ainda estava aplicando (não corta) ou a resposta ao
+    // envio que veio antes da espera (corta). Quem separa é o evento do passo
+    // anterior, que já está na trilha. Vale para qualquer wake do `wait` (o
+    // tick do cron e o de `aplicarTextoNosFollowups`), inclusive o derivado do
+    // texto inline logo abaixo.
+    if (node.type === "wait") {
+      continuacaoDaClassificacao = inboundEContinuacaoDaClassificacao(events, enrollment.steps_taken);
+    }
     if (node.type === "action") {
       // Turno descartado pela suspensão: a estadia RETOMA com um turno novo.
       actionEnqueued = waitElapsed && !turnoDaAcaoDescartado(events, node.id);
@@ -1290,6 +1365,34 @@ async function processEnrollment(
       // `rechecksOciososDaAcao` / `EVENTO_ACAO_ADIADA` em node-handlers.ts.
       actionRecheckCount = rechecksOciososDaAcao(events, node.id);
       actionCompleted = actionTurnCompleted(events, node.id);
+
+      // #7201 — O ENVIO ESPERA NA FILA, E O WORKER ESTÁ VIVO. Retido porque o canal
+      // não envia, ou liberado com a vez marcada para depois: as duas esperas
+      // contavam como turno que nunca fecha e matavam a inscrição.
+      //
+      // Não é um passo: `steps_taken` não sobe (uma queda de dias esgotaria o
+      // `max_steps`) e a chave não é a do passo, então o turno na fila continua
+      // sendo o atual para `fn_followup_job_current`. Uma linha por espera no
+      // histórico, e não uma por hora: a chave repetida é ignorada.
+      if (actionEnqueued && !actionCompleted) {
+        const voltaEm = esperaDoEnvioNaFila((await db.turnoDeEnvioPendente?.(enrollment)) ?? null, clock());
+        if (voltaEm) {
+          await db.insertEnrollmentEvent({
+            organization_id: enrollment.organization_id,
+            enrollment_id: enrollment.id,
+            node_id: node.id,
+            event_type: "action_recheck",
+            payload: { next_eval_at: voltaEm.toISOString(), envio_em_espera: true },
+            idempotency_key: `${node.id}:${enrollment.steps_taken}:em_espera`,
+          });
+          await db.updateEnrollment(enrollment.id, enrollment.organization_id, {
+            next_eval_at: voltaEm.toISOString(),
+            claimed_until: null,
+          });
+          summary.scheduled++;
+          return;
+        }
+      }
     }
   }
   const textoInbound = inboundBodyOverride?.trim() ?? "";
@@ -1336,6 +1439,7 @@ async function processEnrollment(
     clock,
     waitElapsed,
     wokeEarly,
+    continuacaoDaClassificacao,
     lastInboundBody,
     actionEnqueued,
     actionRecheckCount,
@@ -1492,6 +1596,10 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
         boundary: enrollment.service_boundary ?? null,
       });
     },
+    async cobrancaEncerrada(enrollment) {
+      const c = await lerCobranca(admin, enrollment.organization_id, enrollment.recebimento_id!);
+      return (c && EVENTO_DA_SITUACAO[c.status]) ?? null;
+    },
     async retornoQueSeguraOFluxo(enrollment) {
       const quando = await quandoDoRetornoVivo(admin, enrollment.organization_id, enrollment.contact_id);
       if (quando === null) return null;
@@ -1515,6 +1623,50 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
       // continua dentro de `assertAgendaEffectSupabase`.
       const escolha = await escolhaDoFluxo(admin, enrollment.organization_id, enrollment.id);
       await assertAgendaEffectSupabase(admin,{organizationId:enrollment.organization_id,contactId:enrollment.contact_id,enrollmentId:enrollment.id,nodeId:enrollment.current_node_id,escolhaNoEnvio:escolha});
+    },
+    async turnoDeEnvioPendente(enrollment) {
+      const { data: job, error } = await admin
+        .from("job_queue")
+        .select("run_after, created_at, payload")
+        .eq("organization_id", enrollment.organization_id)
+        .eq("contact_id", enrollment.contact_id)
+        .eq("kind", "followup_turn")
+        .eq("status", "pending")
+        .eq("payload->>followup_enrollment_id", enrollment.id)
+        .eq("payload->>node_id", enrollment.current_node_id)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (error) throw new Error(error.message);
+      if (!job) return null;
+      const payload = (job.payload ?? {}) as Record<string, unknown>;
+      // `in`, e não o valor: é a leitura de `jobRetidoSql` (`payload ? marca`).
+      if (!(MARCADOR_DE_RETENCAO in payload)) {
+        // Os dois saem em ISO UTC, que se compara como texto; ilegível vira `null`.
+        const sai = instanteDoBanco(job.run_after);
+        const nasceu = instanteDoBanco(job.created_at);
+        const marcado = sai !== null && nasceu !== null && sai > nasceu;
+        return { retido: false, canal_segura: false, run_after: marcado ? sai : null };
+      }
+      const canal = payload[MARCADOR_DO_CANAL_RETIDO];
+      if (typeof canal !== "string") return { retido: true, canal_segura: false, run_after: null };
+      const [sessao, saude] = await Promise.all([
+        admin.from("channel_sessions").select("status, archived_at")
+          .eq("organization_id", enrollment.organization_id).eq("id", canal).maybeSingle(),
+        admin.from("channel_session_health").select("health_hold_active")
+          .eq("organization_id", enrollment.organization_id).eq("channel_session_id", canal).maybeSingle(),
+      ]);
+      if (sessao.error) throw new Error(sessao.error.message);
+      if (saude.error) throw new Error(saude.error.message);
+      return {
+        retido: true,
+        // Canal apagado ou arquivado não volta: esperar por ele seria para sempre.
+        canal_segura:
+          sessao.data !== null &&
+          sessao.data.archived_at === null &&
+          (sessao.data.status !== SESSION_HEALTHY_STATUS || saude.data?.health_hold_active === true),
+        run_after: null,
+      };
     },
     async claimDueEnrollments(limit, leaseSeconds) {
       const { data, error } = await admin.rpc("fn_claim_due_followup_enrollments", {
@@ -1626,6 +1778,8 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
       const contexto: Record<string, unknown> = {};
       if (contact) contexto.contact = contact;
       if (lead) contexto.lead = lead;
+      const pagamento = await pagamentoDoContato(admin, orgId, contactId);
+      if (pagamento) contexto.pagamento = pagamento;
       return contexto;
     },
     async loadLastInboundBody(orgId, contactId, conversationId, naoAntesDe) {

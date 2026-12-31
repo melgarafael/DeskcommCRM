@@ -32,11 +32,14 @@ import { umCliqueDisponivel } from "@/lib/channels/conexao-um-clique";
 import {
   PARTNER_CHANNEL_LABEL,
   findPartnerSession,
+  findPartnerSessionByAccount,
+  listPartnerSessions,
   partnerEndpoint,
   registrarWebhookDoNumero,
   savePartnerSession,
   segredoAtualDoWebhook,
   validatePartnerCredentials,
+  type PartnerSession,
 } from "@/lib/channels/connect";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { encryptWebhookSecret } from "@/lib/webhooks/secrets";
@@ -73,14 +76,35 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   if (!authz.ok) return authz.response;
   const orgId = authz.org.orgId;
 
-  const sessao = await findPartnerSession(createAdminClient(), orgId);
+  const sessoes = await listPartnerSessions(createAdminClient(), orgId);
+  const ativas = sessoes.filter((s) => !s.archivedAt);
+  const sessao = ativas[0] ?? sessoes[0] ?? null;
   const conectado = !!sessao && !sessao.archivedAt;
   const umClique = await umCliqueDisponivel();
+
+  /**
+   * UM item por número. A primeira conexão continua nos campos de sempre, para
+   * quem já lê esta rota não mudar; a lista é o que a tela usa para mostrar um
+   * cartão por número (dois números na mesma organização é o caso normal).
+   */
+  const paraLista = (s: PartnerSession) => ({
+    channel_session_id: s.id,
+    account_id: s.accountId,
+    phone_number: s.phoneNumber,
+    display_name: s.displayName,
+    status: s.status,
+    status_reason: s.statusReason,
+    has_api_key: s.hasApiKey,
+    pela_instalacao: s.pelaInstalacao,
+    webhook_url: s.webhookPathToken ? urlDoWebhook(req, s.webhookPathToken) : null,
+    webhook_automatico: s.webhookId !== null,
+  });
 
   return ok(
     {
       label: PARTNER_CHANNEL_LABEL,
       connected: conectado,
+      connections: ativas.map(paraLista),
       channel_session_id: conectado ? sessao.id : null,
       account_id: conectado ? sessao.accountId : null,
       phone_number: conectado ? sessao.phoneNumber : null,
@@ -129,7 +153,16 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   if (!v.ok) return fail("invalid_request", v.reason, 422, { requestId });
 
   const admin = createAdminClient();
-  const existente = await findPartnerSession(admin, orgId);
+  // A conexão é a DESTE número, não "a da organização": com dois números, a
+  // busca por organização é ambígua — e era ela que fazia o segundo número
+  // sobrescrever o primeiro (a linha existente era atualizada com a conta nova).
+  // A exceção é a linha antiga que ainda não tem conta do provedor gravada: ela
+  // É a "conexão da organização" de antes, e adotá-la evita uma segunda linha
+  // com o mesmo número na primeira gravação.
+  const contaDoCorpo = parsed.data.account_id.trim();
+  const porConta = await findPartnerSessionByAccount(admin, orgId, contaDoCorpo);
+  const principal = porConta ? null : await findPartnerSession(admin, orgId);
+  const existente = porConta ?? (principal && !principal.accountId ? principal : null);
   // A conexão por um clique fala pela conta da INSTALAÇÃO, e o número está na
   // fatura dela: gravar uma chave própria por cima deixaria esse número e o
   // webhook dele órfãos lá. Excluir a conexão primeiro desfaz os dois.

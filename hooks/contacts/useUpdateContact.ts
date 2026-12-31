@@ -1,9 +1,12 @@
 "use client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import type { z } from "zod";
 import { apiClient } from "@/lib/api/client";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import type { Contact } from "@/lib/types/contacts";
-import type { ContactPatch } from "@/lib/schemas/contacts";
+import type { contactPatchSchemaDoPais } from "@/lib/schemas/contacts";
+
+type ContactPatch = z.output<ReturnType<typeof contactPatchSchemaDoPais>>;
 
 export function useUpdateContact(id: string) {
   const qc = useQueryClient();

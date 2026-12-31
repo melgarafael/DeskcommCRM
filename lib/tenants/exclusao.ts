@@ -41,7 +41,9 @@
  *      inventário vem em páginas (o PostgREST corta em 1000 linhas sem avisar).
  *   5. Os logins que pertenciam só a esta organização, pelo GoTrue (limpa
  *      sessões, fatores e identidades). Quem o banco ainda referencia fica, e
- *      isso é registrado — não é erro.
+ *      isso é registrado — não é erro. Com o login sai a foto do perfil
+ *      (`profile-avatars/perfil/<id>/`, #6002): ela é da PESSOA, não da
+ *      organização, então o prefixo `<org>/` do passo 4 não a alcança.
  *   6. O registro final (`organization.deletion_completed`).
  *
  * INTERROMPIDA DEPOIS DO COMMIT. Os passos 3 a 6 moram na memória da
@@ -77,10 +79,14 @@ import {
 } from "@/lib/channels/desligar-da-organizacao";
 import { sincronizar } from "@/lib/cobranca/sincronizar";
 import { logger } from "@/lib/logger";
-import { NuvemshopApiClient } from "@/lib/nuvemshop/api-client";
+import {
+  desligarNuvemshop,
+  inventariarNuvemshop,
+  type LojaInventariada,
+} from "@/lib/nuvemshop/webhooks-da-loja";
+import { BUCKET_DO_AVATAR_DO_PERFIL, PREFIXO_DO_AVATAR } from "@/lib/profile/avatar";
 import { desligarSessaoDeVozNoTransporte } from "@/lib/voice/desparear";
 import { getWacallsClient } from "@/lib/wacalls/client";
-import { decryptWebhookSecret } from "@/lib/webhooks/secrets";
 
 export type DesfechoExterno = "ok" | "falhou" | "nao_se_aplica";
 
@@ -188,68 +194,6 @@ async function desligarVoz(orgId: string, sessaoDeVoz: string | null): Promise<D
   }
 }
 
-interface LojaInventariada {
-  storeId: string;
-  /** Decifrado antes da transação; `null` quando a credencial não abriu. */
-  accessToken: string | null;
-  webhookIds: number[];
-}
-
-/** Passo 1 — a conexão da loja, lida antes da transação (só leitura). */
-async function inventariarNuvemshop(
-  admin: SupabaseClient,
-  orgId: string,
-): Promise<LojaInventariada | null> {
-  const { data } = await admin
-    .from("tenant_integrations")
-    .select("oauth_access_token_encrypted, store_metadata, webhook_subscriptions")
-    .eq("organization_id", orgId)
-    .eq("provider", "nuvemshop")
-    .maybeSingle();
-  const linha = data as {
-    oauth_access_token_encrypted: string | null;
-    store_metadata: { store_id?: string | number } | null;
-    webhook_subscriptions: Record<string, { id: number | null }> | null;
-  } | null;
-  if (!linha?.oauth_access_token_encrypted || !linha.store_metadata?.store_id) return null;
-  let accessToken: string | null = null;
-  try {
-    accessToken = await decryptWebhookSecret(admin, linha.oauth_access_token_encrypted);
-  } catch (err) {
-    logger.warn("[exclusao] credencial da Nuvemshop ilegível", {
-      organization_id: orgId,
-      erro: mensagemDe(err),
-    });
-  }
-  const webhookIds = Object.values(linha.webhook_subscriptions ?? {})
-    .map((a) => a?.id)
-    .filter((id): id is number => typeof id === "number");
-  return { storeId: String(linha.store_metadata.store_id), accessToken, webhookIds };
-}
-
-/** Passo 3 — os webhooks que a conexão registrou na loja apontam para cá. */
-async function desligarNuvemshop(
-  orgId: string,
-  loja: LojaInventariada | null,
-): Promise<DesfechoExterno> {
-  if (!loja) return "nao_se_aplica";
-  if (!loja.accessToken) return "falhou";
-  const client = new NuvemshopApiClient({ storeId: loja.storeId, accessToken: loja.accessToken });
-  let falhou = false;
-  for (const id of loja.webhookIds) {
-    try {
-      await client.deleteWebhook(id);
-    } catch (err) {
-      falhou = true;
-      logger.warn("[exclusao] falha ao remover um webhook da Nuvemshop", {
-        organization_id: orgId,
-        erro: mensagemDe(err),
-      });
-    }
-  }
-  return falhou ? "falhou" : "ok";
-}
-
 /**
  * Passo 4 — arquivos pelo prefixo `<org>/`, pela API do Storage. O inventário
  * vem em páginas por cursor (bucket, nome) até uma página curta; cada página é
@@ -297,6 +241,25 @@ async function limparArquivos(
   return { encontrados, removidos, falhas };
 }
 
+/**
+ * A foto do perfil de quem perdeu o login. Best-effort como o passo 4: uma
+ * falha fica no log e não desfaz a exclusão. Só depois do `deleteUser` — quem
+ * o GoTrue manteve continua usando a foto.
+ */
+async function apagarFotoDoPerfil(admin: SupabaseClient, userId: string): Promise<void> {
+  const pasta = `${PREFIXO_DO_AVATAR}${userId}`;
+  const bucket = admin.storage.from(BUCKET_DO_AVATAR_DO_PERFIL);
+  const { data, error } = await bucket.list(pasta);
+  const nomes = (data ?? []).map((o) => `${pasta}/${o.name}`);
+  const { error: remErr } = nomes.length ? await bucket.remove(nomes) : { error: null };
+  if (error || remErr) {
+    logger.warn("[exclusao] foto do perfil não removida", {
+      user_id: userId,
+      erro: (error ?? remErr)?.message,
+    });
+  }
+}
+
 /** Passo 5 — só quem o banco apontou como sem nenhum outro vínculo. */
 async function removerLogins(
   admin: SupabaseClient,
@@ -309,13 +272,17 @@ async function removerLogins(
     // Na retomada, o login pode já ter saído na tentativa interrompida.
     if (error && (error as { status?: number }).status === 404) {
       removidos.push(id);
+      await apagarFotoDoPerfil(admin, id);
       continue;
     }
     // O banco ainda referencia a pessoa (ex.: autora de um registro que não é
     // da organização excluída): o GoTrue recusa pela FK e o login fica. É o
     // desfecho correto — apagar forçado levaria dado alheio junto.
     if (error) mantidos.push({ id, motivo: error.message });
-    else removidos.push(id);
+    else {
+      removidos.push(id);
+      await apagarFotoDoPerfil(admin, id);
+    }
   }
   return { removidos, mantidos };
 }

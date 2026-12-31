@@ -76,7 +76,10 @@ function banco(linhas: Linha[]): SupabaseClient {
           filtros.push((linha) => linha[coluna] === valor);
           return consulta;
         },
-        in: () => consulta,
+        in(coluna: string, valores: string[]) {
+          filtros.push((linha) => valores.includes(String(linha[coluna])));
+          return consulta;
+        },
         gt(coluna: string, valor: string) {
           filtros.push((linha) => linha[coluna] !== null && String(linha[coluna]) > valor);
           return consulta;
@@ -209,4 +212,12 @@ describe("o cursor de contatos atravessa os valores preenchidos e os nulos", () 
       });
     },
   );
+});
+
+it("applies the requested contact IDs before limiting the page", async () => {
+  const rows = Array.from({ length: 102 }, (_, i) => contato(i));
+  const wanted = [String(rows[0]!.id), String(rows[1]!.id)];
+  const result = await listContactsHandler(banco(rows), ctx, { ids: wanted, limit: 2 });
+  expect(result.contacts.map((c) => c.id)).toEqual([...wanted].reverse());
+  expect(result.has_more).toBe(false);
 });

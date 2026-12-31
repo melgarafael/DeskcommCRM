@@ -46,6 +46,7 @@ import { signCadenciaLink } from "./token";
 import type { Cadencia, Passo } from "./tipos";
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
+import { assuntoDeResposta } from "@/lib/email/assunto-do-fio";
 import { sendEmail } from "@/lib/email/roteador";
 import { env } from "@/lib/env";
 import { cadenciasLigadas } from "@/lib/cadencias/modulo";
@@ -97,6 +98,31 @@ export interface ResultadoDoTick {
   falhas: number;
 }
 
+/**
+ * A rodada que já mexeu em inscrições (e pode ter enviado e-mail) e terminou em
+ * erro. O resumo viaja com o erro para a rota auditar o que saiu antes do 500 —
+ * sem isso a rodada que fez trabalho sumia da trilha (CLAUDE.md, audit log).
+ */
+export class RodadaComErro extends Error {
+  readonly resultado: ResultadoDoTick;
+  readonly dbCode: string | null;
+
+  constructor(mensagem: string, resultado: ResultadoDoTick, dbCode: string | null) {
+    super(mensagem);
+    this.name = "RodadaComErro";
+    this.resultado = resultado;
+    this.dbCode = dbCode;
+  }
+}
+
+/** O SQLSTATE do PostgREST que a gravação levou como `cause`, quando há. */
+function dbCodeDa(erro: unknown): string | null {
+  const causa = erro instanceof Error ? erro.cause : undefined;
+  return typeof causa === "object" && causa !== null && "code" in causa && typeof causa.code === "string"
+    ? causa.code
+    : null;
+}
+
 async function carregarCadencia(admin: Admin, cadenceId: string, orgId: string) {
   const { data } = await admin
     .from("email_cadences")
@@ -107,12 +133,23 @@ async function carregarCadencia(admin: Admin, cadenceId: string, orgId: string) 
   return data as { id: string; status: string; passos: Passo[]; configuracao: Cadencia["configuracao"] } | null;
 }
 
-/** `Re: <assunto>` — anda pra trás na árvore só até achar um assunto não vazio. Não é threading de verdade (sem In-Reply-To); é o prefixo visível. */
+/**
+ * `Re: <assunto>` — anda pra trás na árvore só até achar um assunto não vazio.
+ *
+ * O prefixo NÃO é empilhado: o passo "mesma conversa" costuma nascer com `Re:`
+ * no assunto (quem escreve copia da mensagem anterior), e `Re: Re:` em cada
+ * passo era o comportamento antigo. Quem decide isso é `assuntoDeResposta`.
+ *
+ * Continua NÃO sendo threading de verdade — não há `In-Reply-To` nem
+ * `References` aqui, só o prefixo visível, porque hoje não existe canal de
+ * e-mail de entrada (#1121) para onde a resposta voltar. Quando existir, o fio
+ * passa a ser reconhecido pelos cabeçalhos e este assunto vira só o título.
+ */
 export function assuntoDaResposta(passos: Passo[], ultimoPassoId: string | null): string {
   if (!ultimoPassoId) return "Re:";
   const alvo = passoParaExecutar(passos, ultimoPassoId);
-  const assunto = alvo && alvo.tipo === "email" ? alvo.assunto.trim() : "";
-  return assunto ? `Re: ${assunto}` : "Re:";
+  const assunto = alvo && alvo.tipo === "email" ? alvo.assunto : "";
+  return assuntoDeResposta(assunto);
 }
 
 function corpoEmHtml(texto: string): string {
@@ -269,12 +306,13 @@ async function processarInscricao(admin: Admin, inscricao: InscricaoRow, agora: 
   }
 
   if (cadencia.configuracao.paradas.ganhoOuPerdido) {
-    const { data: lead } = await admin
+    const { data: lead, error: leadError } = await admin
       .from("crm_leads")
       .select("status")
       .eq("id", inscricao.lead_id)
       .eq("organization_id", inscricao.organization_id)
       .maybeSingle();
+    if (leadError) throw new Error("cadencia_processing_failed");
     if (lead && (lead as { status: string }).status !== "open") {
       await pararInscricao(admin, inscricao, "ganho_ou_perdido");
       return { desfecho: "parada" as const };
@@ -316,12 +354,13 @@ async function processarInscricao(admin: Admin, inscricao: InscricaoRow, agora: 
       return { desfecho: "adiada" as const };
     }
 
-    const { data: contatoRow } = await admin
+    const { data: contatoRow, error: contactError } = await admin
       .from("contacts")
       .select("email, name, display_name, is_anonymized, is_blocked, is_personal, consent")
       .eq("id", inscricao.contact_id)
       .eq("organization_id", inscricao.organization_id)
       .maybeSingle();
+    if (contactError) throw new Error("cadencia_processing_failed");
     const contato = contatoRow as
       | { email: string | null; name: string | null; display_name: string | null; is_anonymized: boolean; is_blocked: boolean; is_personal: boolean; consent: unknown }
       | null;
@@ -548,7 +587,7 @@ async function pararInscricao(
     })
     .eq("id", inscricao.id)
     .eq("organization_id", inscricao.organization_id).eq("status", "ativa").eq("processamento_id", inscricao.processamento_id ?? "00000000-0000-0000-0000-000000000000").select("id").maybeSingle();
-  if (erroGravacao) throw new Error("cadencia_progress_write_failed");
+  if (erroGravacao) throw new Error("cadencia_progress_write_failed", { cause: erroGravacao });
   if (!mudou) return;
   await admin.from("email_cadence_events").insert({
     organization_id: inscricao.organization_id,
@@ -581,7 +620,7 @@ async function registrarTentativaFalha(admin: Admin, inscricao: InscricaoRow, er
     })
     .eq("id", inscricao.id)
     .eq("organization_id", inscricao.organization_id).eq("status", "ativa").eq("processamento_id", inscricao.processamento_id ?? "00000000-0000-0000-0000-000000000000").select("id").maybeSingle();
-  if (erroGravacao) throw new Error("cadencia_progress_write_failed");
+  if (erroGravacao) throw new Error("cadencia_progress_write_failed", { cause: erroGravacao });
   if (!mudou) return;
   await admin.from("email_cadence_events").insert({
     organization_id: inscricao.organization_id,
@@ -611,6 +650,8 @@ export async function processarCadencias(admin: Admin, agora: Date, requestId: s
   const { data: candidatas, error: erroLeitura } = await admin.rpc("fn_cadencias_reivindicar", { p_agora: agora.toISOString() });
   if (erroLeitura || !Array.isArray(candidatas)) throw new Error("cadencia_queue_claim_failed");
   const resultado: ResultadoDoTick = vazio;
+  let falhaAoRegistrar = false;
+  let dbCode: string | null = null;
   for (const linha of candidatas as InscricaoRow[]) {
     if (!linha.processamento_id) throw new Error("cadencia_invalid_claim");
     // A linha é o estado ATUAL devolvido pelo claim atômico, nunca um snapshot
@@ -629,10 +670,24 @@ export async function processarCadencias(admin: Admin, agora: Date, requestId: s
         erro: "cadencia_processing_failed",
       });
       const codigo = erro instanceof Error && ["cadencia_variable_missing", "cadencia_task_create_failed", "cadencia_open_count_failed"].includes(erro.message) ? erro.message : "cadencia_processing_failed";
-      if (codigo === "cadencia_variable_missing") await pararInscricao(admin, linha, "falha", codigo);
-      else await registrarTentativaFalha(admin, linha, codigo, agora);
+      try {
+        if (codigo === "cadencia_variable_missing") await pararInscricao(admin, linha, "falha", codigo);
+        else await registrarTentativaFalha(admin, linha, codigo, agora);
+      } catch (erroRegistro) {
+        // The failed enrollment remains recoverable when its claim expires.
+        // Process the other claimed enrollments before reporting a failed tick.
+        falhaAoRegistrar = true;
+        const codigoDoBanco = dbCodeDa(erroRegistro);
+        dbCode ??= codigoDoBanco;
+        logger.error("[cadencia-worker] falha ao registrar a tentativa", {
+          enrollment_id: linha.id,
+          codigo: "cadencia_progress_write_failed",
+          db_code: codigoDoBanco,
+        });
+      }
       resultado.falhas++;
     }
   }
+  if (falhaAoRegistrar) throw new RodadaComErro("cadencia_progress_write_failed", resultado, dbCode);
   return resultado;
 }

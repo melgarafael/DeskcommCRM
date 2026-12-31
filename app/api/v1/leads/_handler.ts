@@ -4,7 +4,6 @@ import { observeServiceOrigin } from "@/lib/atendimento/origem";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { armarProximaRevisaoNoCard } from "@/lib/revisao-por-km/no-card";
 import { logger } from "@/lib/logger";
-import { idsDeContatosPessoais } from "@/app/api/v1/conversations/_handler";
 /**
  * Core handlers para /api/v1/leads.
  *
@@ -17,6 +16,7 @@ import { ApiError } from "@/lib/api/types";
 import type { Actor, HandlerCtx } from "@/lib/api/handlers/types";
 import { audit } from "@/lib/audit";
 import { metadataDoModulo } from "@/lib/audit/ator-modulo";
+import { contatoEhPessoal } from "@/lib/inbox/contato-e-pessoal";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { resolveOwnerPatch, type OwnerPatch, type OwnerPatchInput } from "@/lib/leads/owner-patch";
 import { emitLeadActivity, stageChangeReason } from "@/lib/leads/activity-emitter";
@@ -57,8 +57,19 @@ import {
 import { ORIGEM_DA_PLANILHA } from "@/lib/leads/planilha";
 import { registraFalhaDeAtividade } from "@/lib/leads/activity-write-failure";
 import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
+import { perfilDaOrganizacao } from "@/lib/legal/perfil-do-pais";
+import { faturacaoDoNegocioLigada } from "@/lib/faturacao-do-negocio/modulo";
+import {
+  mencionaFaturacao,
+  validarFaturacaoDoNegocio,
+  type FaturacaoDoNegocio,
+} from "@/lib/leads/faturacao";
 import { moveARecorrenciaNoFecho } from "@/lib/financeiro/recorrencia-do-fecho";
-import { decideMotivoDaPerda, recusaDeMotivoDaPerdaPeloBanco } from "@/lib/leads/motivo-da-perda";
+import {
+  decideMotivoDaPerda,
+  MOTIVO_DA_TRANSFERENCIA,
+  recusaDeMotivoDaPerdaPeloBanco,
+} from "@/lib/leads/motivo-da-perda";
 import { recusaDeCopiaAbertaPeloBanco } from "@/lib/leads/copia-aberta-no-funil";
 import { motivosDaCategoria } from "@/lib/leads/motivos-de-perda-do-funil";
 import type { CreateLeadInput, UpdateLeadInput } from "@/lib/schemas";
@@ -231,16 +242,11 @@ async function contatoEfetivoEhPessoal(
   contactId: string | null | undefined,
 ): Promise<boolean> {
   if (!contactId) return false;
-  const { data, error } = await supabase
-    .from("contacts")
-    .select("is_personal")
-    .eq("id", contactId)
-    .eq("organization_id", ctx.organization_id)
-    .maybeSingle();
-  if (error) {
-    throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);
+  try {
+    return await contatoEhPessoal(supabase, ctx.organization_id, contactId);
+  } catch (err) {
+    throw new ApiError(500, "internal_error", undefined, ctx.requestId, (err as Error).message);
   }
-  return (data as { is_personal?: boolean } | null)?.is_personal === true;
 }
 
 /** Recusa 403 padrão de escrita para pessoal (mesma mensagem do veto de envio). */
@@ -432,13 +438,11 @@ export async function listLeadsHandler(
   if (q.status) query = query.eq("status", q.status);
   if (q.owner_user_id) query = query.eq("owner_user_id", q.owner_user_id);
   if (q.contact_id) query = query.eq("contact_id", q.contact_id);
-  // Negócio de pessoal não é listado (spec 21, etapa 12 — leitura exclui):
-  // a MESMA primitiva de ids da lista do inbox (`conversations/_handler.ts`),
-  // antes do limite, para cursor e `has_more` descreverem o conjunto visível.
-  const pessoais = await idsDeContatosPessoais(supabase, ctx.organization_id);
-  if (pessoais.length > 0) {
-    query = query.not("contact_id", "in", `(${pessoais.join(",")})`);
-  }
+  // Negócio de pessoal não é listado (spec 21, etapa 12 — leitura exclui). O
+  // corte é o campo calculado `contato_pessoal` (migration 9765), antes do
+  // limite, para cursor/has_more descreverem o conjunto visível; o `coalesce`
+  // preserva o negócio sem contato vinculado (`contact_id IS NULL`, #6008/#6013).
+  query = query.eq("contato_pessoal", false);
   // #1537 — perda por motivo e por categoria. A categoria NÃO é coluna: ela
   // sai do `settings.lost_reasons` do funil, então o caminho é achar os rótulos
   // da categoria e filtrar por eles. Só os PERDIDOS têm motivo que valha; um
@@ -514,7 +518,7 @@ export interface CountLeadsQuery {
 
 export interface CountLeadsResult {
   total: number;
-  /** Só quando a consulta não filtra por status: o mesmo total, aberto por status. */
+  /** Só quando a consulta não filtra por status: a troca de funil não entra em lost. */
   by_status?: { open: number; won: number; lost: number };
   /** Só com `por_etapa`: uma linha por etapa do funil, na ordem do quadro. Só ids e números. */
   por_etapa?: Array<{ stage_id: string; total: number }>;
@@ -549,8 +553,6 @@ export async function countLeadsHandler(
     );
   }
 
-  const pessoais = await idsDeContatosPessoais(supabase, ctx.organization_id);
-
   const contar = async (
     status?: "open" | "won" | "lost",
     etapa: string | undefined = q.stage_id,
@@ -558,15 +560,18 @@ export async function countLeadsHandler(
     let query = supabase
       .from("crm_leads")
       .select("id", { count: "exact", head: true })
-      .eq("organization_id", ctx.organization_id);
+      .eq("organization_id", ctx.organization_id)
+      .eq("contato_pessoal", false);
     if (q.pipeline_id) query = query.eq("pipeline_id", q.pipeline_id);
     if (etapa) query = query.eq("stage_id", etapa);
     if (status) query = query.eq("status", status);
+    // Só by_status.lost mede perdas. O filtro explícito continua contando os
+    // registros da lista. Um neq sozinho descartaria também as perdas sem motivo.
+    if (status === "lost" && !q.status) {
+      query = query.or(`lost_reason.is.null,lost_reason.neq.${MOTIVO_DA_TRANSFERENCIA}`);
+    }
     if (q.owner_user_id) query = query.eq("owner_user_id", q.owner_user_id);
     if (q.contact_id) query = query.eq("contact_id", q.contact_id);
-    if (pessoais.length > 0) {
-      query = query.not("contact_id", "in", `(${pessoais.join(",")})`);
-    }
     const { count, error } = await query;
     if (error) {
       throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);
@@ -728,6 +733,14 @@ export async function createLeadHandler(
      * Não vem do corpo da requisição.
      */
     custom_fields_da_origem?: Record<string, unknown> | null;
+    /**
+     * Interno (clone e transferência entre funis): a faturação do negócio de
+     * ORIGEM (#6420). Vai para a linha sem passar pelo portão do módulo nem pela
+     * régua do país, porque já estava gravada: com o módulo desligado, a troca
+     * de funil continua funcionando e o dado guardado não se perde. Não vem do
+     * corpo da requisição.
+     */
+    faturacao_da_origem?: FaturacaoDoNegocio | null;
   },
   opcoes: {
     /**
@@ -908,6 +921,35 @@ export async function createLeadHandler(
 
   if (input.contact_id) await contatoDaOrgOrThrow(supabase, ctx, input.contact_id);
 
+  // ── A FATURAÇÃO DO NEGÓCIO (issue #6420, fatia 1) ─────────────────────────
+  //
+  // A régua é do PERFIL DO PAÍS da organização (PT valida o NIF/NIPC pelo
+  // `valida` do perfil, a mesma função do contato desde a #1033). A leitura do
+  // país só acontece quando o corpo menciona faturação — o caminho comum não
+  // paga uma consulta a mais. Recusa com 422 e a frase do país.
+  if (mencionaFaturacao(input)) {
+    if (!(await faturacaoDoNegocioLigada())) {
+      throw new ApiError(
+        422,
+        "module_disabled",
+        undefined,
+        ctx.requestId,
+        traduzir("O módulo de faturamento do negócio está desligado.", ctx.idioma ?? "pt-BR"),
+      );
+    }
+    const perfil = await perfilDaOrganizacao(supabase, ctx.organization_id);
+    const recusa = validarFaturacaoDoNegocio(perfil, input as FaturacaoDoNegocio);
+    if (recusa) {
+      throw new ApiError(
+        422,
+        "validation_failed",
+        { campo: recusa.campo },
+        ctx.requestId,
+        traduzir(recusa.mensagem, ctx.idioma ?? "pt-BR"),
+      );
+    }
+  }
+
   // ── ONDE UM CARD NOVO ENTRA NA COLUNA (issue #3461, item 1) ────────────────
   //
   // Era `MAX + 1000`: o card nascia ABAIXO de todos os outros, e a conversa
@@ -996,6 +1038,18 @@ export async function createLeadHandler(
     ...ownerPatch,
     assigned_at: ownerPatch.owner_kind === null ? null : new Date().toISOString(),
     expected_close_date: input.expected_close_date ?? null,
+    // A FATURAÇÃO (issue #6420, fatia 1): destino e dados fiscais da empresa.
+    // `billing_to` nulo = o próprio contato, o comportamento de sempre.
+    // No clone, o que não veio no corpo é o que a origem já tinha gravado.
+    billing_to: input.billing_to ?? input.faturacao_da_origem?.billing_to ?? null,
+    billing_company_name:
+      input.billing_company_name ?? input.faturacao_da_origem?.billing_company_name ?? null,
+    billing_tax_id: input.billing_tax_id ?? input.faturacao_da_origem?.billing_tax_id ?? null,
+    billing_address: input.billing_address ?? input.faturacao_da_origem?.billing_address ?? null,
+    billing_address_same_as_delivery:
+      input.billing_address_same_as_delivery ??
+      input.faturacao_da_origem?.billing_address_same_as_delivery ??
+      true,
     tags: input.tags ?? [],
     source: input.source,
     source_metadata: removerProvaMetaLeadSubmitted(input.source_metadata),
@@ -1228,6 +1282,51 @@ export async function updateLeadHandler(
   // zod, que a lista atual é conhecida.
   const etiquetas = etiquetasParaGravar(input, (existing as { tags?: string[] | null }).tags ?? []);
 
+  // ── A FATURAÇÃO DO NEGÓCIO (issue #6420, fatia 1) ─────────────────────────
+  //
+  // O PATCH valida o ESTADO RESULTANTE, não só o recorte enviado: mandar
+  // `billing_to: "company"` sozinho sobre um negócio cuja firma já está
+  // gravada é válido, e mandar só uma morada fiscal nova sobre uma empresa
+  // inválida continua recusado. O país sai da organização (`perfilDaOrganizacao`),
+  // nunca do corpo. O `existing` veio de `select("*")`, então as colunas novas
+  // estão lá.
+  if (mencionaFaturacao(input)) {
+    if (!(await faturacaoDoNegocioLigada())) {
+      throw new ApiError(
+        422,
+        "module_disabled",
+        undefined,
+        ctx.requestId,
+        traduzir("O módulo de faturamento do negócio está desligado.", ctx.idioma ?? "pt-BR"),
+      );
+    }
+    const perfil = await perfilDaOrganizacao(supabase, ctx.organization_id);
+    const atual = existing as FaturacaoDoNegocio;
+    const recusa = validarFaturacaoDoNegocio(perfil, {
+      billing_to: input.billing_to !== undefined ? input.billing_to : atual.billing_to,
+      billing_company_name:
+        input.billing_company_name !== undefined
+          ? input.billing_company_name
+          : atual.billing_company_name,
+      billing_tax_id: input.billing_tax_id !== undefined ? input.billing_tax_id : atual.billing_tax_id,
+      billing_address:
+        input.billing_address !== undefined ? input.billing_address : atual.billing_address,
+      billing_address_same_as_delivery:
+        input.billing_address_same_as_delivery !== undefined
+          ? input.billing_address_same_as_delivery
+          : (atual.billing_address_same_as_delivery ?? undefined),
+    });
+    if (recusa) {
+      throw new ApiError(
+        422,
+        "validation_failed",
+        { campo: recusa.campo },
+        ctx.requestId,
+        traduzir(recusa.mensagem, ctx.idioma ?? "pt-BR"),
+      );
+    }
+  }
+
   const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
   if (input.title !== undefined) patch.title = input.title;
   if (input.description !== undefined) patch.description = input.description;
@@ -1278,6 +1377,15 @@ export async function updateLeadHandler(
   }
   if (input.expected_close_date !== undefined) {
     patch.expected_close_date = input.expected_close_date;
+  }
+  // A FATURAÇÃO (issue #6420, fatia 1): cada campo só é tocado quando o corpo
+  // o menciona — um PATCH de título não pode zerar a faturação gravada.
+  if (input.billing_to !== undefined) patch.billing_to = input.billing_to;
+  if (input.billing_company_name !== undefined) patch.billing_company_name = input.billing_company_name;
+  if (input.billing_tax_id !== undefined) patch.billing_tax_id = input.billing_tax_id;
+  if (input.billing_address !== undefined) patch.billing_address = input.billing_address;
+  if (input.billing_address_same_as_delivery !== undefined) {
+    patch.billing_address_same_as_delivery = input.billing_address_same_as_delivery;
   }
   if (etiquetas !== undefined) patch.tags = etiquetas;
   // ⛔ `custom_fields` NÃO ENTRA NO `patch`, e a ausência é o conserto.
@@ -1631,6 +1739,12 @@ export interface MoveLeadAdminInput {
    * (issue #1536) — espelho do `lost_reason`, mesma disciplina de escrita.
    */
   won_reason?: string | null;
+  /**
+   * O que quem decidiu viu: se o negócio já não está assim, nada é escrito e a
+   * resposta é 409. Ausentes, vale só a corrida entre a leitura e a escrita.
+   */
+  expected_updated_at?: string;
+  expected_stage_id?: string;
 }
 
 export async function moveLeadHandler(
@@ -1656,6 +1770,15 @@ export async function moveLeadHandler(
       undefined,
       ctx.requestId,
       traduzir("Lead não encontrado.", ctx.idioma ?? "pt-BR"),
+    );
+  }
+  if (input.expected_stage_id !== undefined && input.expected_stage_id !== lead.stage_id) {
+    throw new ApiError(
+      409,
+      "lead_stage_changed_concurrent",
+      undefined,
+      ctx.requestId,
+      traduzir("Lead foi modificado concorrentemente.", ctx.idioma ?? "pt-BR"),
     );
   }
   // Mover negócio de pessoal é escrita para fora da operação (spec 21, etapa 12).
@@ -1810,6 +1933,7 @@ export async function moveLeadHandler(
     etapaDeDestino: stage,
     motivo: input.lost_reason,
     motivoAtual: (lead as { lost_reason?: string | null }).lost_reason ?? null,
+    statusAtual: (lead as { status?: string }).status ?? null,
     idioma: ctx.idioma,
   });
   if (!veredito.ok) {
@@ -1836,7 +1960,9 @@ export async function moveLeadHandler(
           : {}),
       })
       .eq("id", leadId)
-      .eq("updated_at", lead.updated_at)
+      .eq("organization_id", ctx.organization_id)
+      // Quem compara é o banco: a coluna guarda microssegundos, o texto do chamador pode vir em outro fuso.
+      .eq("updated_at", input.expected_updated_at ?? lead.updated_at)
       .select("*"),
     ctx.actor,
   ).maybeSingle();

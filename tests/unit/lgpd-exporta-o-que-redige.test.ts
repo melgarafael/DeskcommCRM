@@ -30,7 +30,8 @@ import { describe, expect, it } from "vitest";
  *
  *   limpeza → toda função do baseline cujo nome case /redact|redigir|anonimiz|apagar/,
  *             pelos alvos de `update <tabela> set` E de `delete from <tabela>` no corpo dela
- *   export  → os `.from("<tabela>")` de `lib/lgpd/export-collector.ts`
+ *   export  → os `.from("<tabela>")` de `lib/lgpd/export-collector.ts`, e o que lê a função do
+ *             banco que ele chama por `.rpc("<função>")`
  *
  * O `delete from` entrou DEPOIS: a varredura nasceu só de `update ... set`, em
  * função com `redact|redigir` no nome — e a anonimização que APAGA se chama
@@ -81,7 +82,12 @@ function tabelasDeLimpeza(): string[] {
 }
 
 function tabelasExportadas(): string[] {
-  return [...COLETOR.matchAll(/\.from\("([a-z_]+)"\)/g)]
+  const daFuncao = [...COLETOR.matchAll(/\.rpc\("([a-z_]+)"/g)].flatMap(([, nome]) => {
+    const inicio = BASELINE.lastIndexOf(`create or replace function public.${nome}(`);
+    if (inicio === -1) return [];
+    return [...BASELINE.slice(inicio, BASELINE.indexOf("$;", inicio)).matchAll(/\bfrom public\.([a-z_]+)\b(?!\()/g)];
+  });
+  return [...COLETOR.matchAll(/\.from\("([a-z_]+)"\)/g), ...daFuncao]
     .map((m) => m[1])
     .filter((t): t is string => t !== undefined)
     .sort();

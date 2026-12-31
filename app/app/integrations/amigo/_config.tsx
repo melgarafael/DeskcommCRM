@@ -99,8 +99,8 @@ export function AmigoConfig({
       setPlace(String(result.default_place_id ?? ""));
       setMessage(
         result.active
-          ? "Configuração salva. Amigo é a agenda principal."
-          : "Configuração salva. Confira unidade e fuso e ative a agenda em uma ação separada.",
+          ? t("Configuração salva. Amigo é a agenda principal.")
+          : t("Configuração salva. Confira unidade e fuso e ative a agenda em uma ação separada."),
       );
     } catch (e) {
       setError(errorText(e));

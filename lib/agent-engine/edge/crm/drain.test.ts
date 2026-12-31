@@ -5,6 +5,7 @@ import { TIPOS_DERIVAVEIS } from '@/lib/messaging/media/derivable';
 import { ANCORA_ISO_8601, LOTE_DE_REABERTURA } from '@/lib/messaging/media/leitura-adiada';
 
 import { drainTick } from './drain';
+import { CHAVE_PENDENCIA_NA_PAUSA } from '@/lib/escalacao/pendencia-na-pausa';
 
 // O acordar é observado por dublê: o que este arquivo prova é QUE o drain do
 // turno acorda o laço do event_log no ponto certo, não a mecânica do sinal (ela
@@ -568,7 +569,7 @@ it('carona na rajada estende o run_after do job — e o teto do knob chega na co
     if (sql.includes('select id, payload, created_at, run_after from job_queue')) {
       return { rows: [{ id: 'job-rajada', payload: {}, created_at: created, run_after: runAfter }] };
     }
-    if (sql.includes('update job_queue set run_after')) return { rows: [] };
+    if (sql.includes('update job_queue set run_after')) return { rows: [], rowCount: 1 };
     return { rows: [] };
   });
 
@@ -582,10 +583,11 @@ it('carona na rajada estende o run_after do job — e o teto do knob chega na co
     s.includes('select id, payload, created_at, run_after from job_queue'),
   );
   expect(consulta, 'a consulta de carona deveria ter rodado').toBeGreaterThanOrEqual(0);
-  expect(params[consulta], 'o teto vai como parâmetro do SELECT').toEqual([
+  expect(params[consulta], 'a carona é do contato NESTA conversa (#5926)').toEqual([
     event.organization_id,
     event.payload.contact_id,
     45_000,
+    event.payload.conversation_id,
   ]);
 
   const estender = calls.findIndex((s) => s.includes('update job_queue set run_after'));
@@ -662,6 +664,7 @@ function poolElegibilidade(
     aiAuthorizedAt?: string | null;
     forceHuman?: boolean;
     assigneeKind?: string | null;
+    botSilencedUntil?: string | null;
     orgStatus?: string | null;
     provider?: string;
     tetoDoAnonimo?: number;
@@ -694,7 +697,7 @@ function poolElegibilidade(
             provider: opts.provider ?? null,
             force_human: opts.forceHuman ?? false,
             assignee_kind: opts.assigneeKind ?? 'ai',
-            bot_silenced_until: null,
+            bot_silenced_until: opts.botSilencedUntil ?? null,
             ai_authorized_at: opts.aiAuthorizedAt ?? null,
             phone_number: opts.phoneNumber ?? null,
             org_status: opts.orgStatus === undefined ? 'active' : opts.orgStatus,
@@ -707,6 +710,79 @@ function poolElegibilidade(
   });
   return { query } as unknown as pg.Pool;
 }
+
+/**
+ * #5593 (triagem do #5639): sem agente assistido no canal, a mensagem que chega
+ * durante a pausa é descartada AQUI, antes de existir `inbound_turn`. O marcador
+ * da pendência tem que nascer neste pulo, no mesmo formato do turno
+ * (`crm_event_id` = id do evento), senão a devolução não a responde.
+ */
+function gravacoesDoMarcador(pool: pg.Pool): unknown[][] {
+  const query = (pool as unknown as { query: { mock: { calls: unknown[][] } } }).query;
+  return query.mock.calls.filter(
+    ([sql]) => typeof sql === 'string' && sql.includes('update conversations') && sql.includes('jsonb_build_object'),
+  );
+}
+
+const MOTIVOS_DA_PAUSA = [
+  ['force_human', { forceHuman: true }],
+  ['conversa_silenciada', { botSilencedUntil: 'infinity' }],
+  ['conversa_de_humano', { assigneeKind: 'user' }],
+] as const;
+
+for (const [motivo, opts] of MOTIVOS_DA_PAUSA) {
+  it(`pausa (${motivo}) no drain: sem job, e a mensagem fica marcada como pendente`, async () => {
+    const calls: string[] = [];
+    const pool = poolElegibilidade(calls, opts);
+    await drainTick(pool, knobs, log);
+    expect(calls.some((s) => s.includes('job_queue'))).toBe(false);
+    const gravacoes = gravacoesDoMarcador(pool);
+    expect(gravacoes).toHaveLength(1);
+    expect(gravacoes[0]![1]).toEqual([
+      event.organization_id,
+      event.payload.conversation_id,
+      CHAVE_PENDENCIA_NA_PAUSA,
+      event.payload.inbound_message_id,
+      event.id,
+    ]);
+    // O marcador gravado ANTES do evento virar done: falha nele re-tenta o evento.
+    const iMarcador = calls.findIndex((s) => s.includes('update conversations'));
+    const iDone = calls.findIndex((s) => s.includes("status = 'done'"));
+    expect(iMarcador).toBeGreaterThan(-1);
+    expect(iMarcador).toBeLessThan(iDone);
+  });
+}
+
+it('bloqueio que não é pausa (allowlist) e conversa elegível: nenhum marcador', async () => {
+  const bloqueado = poolElegibilidade([], { aiGate: 'allowlist', aiAuthorizedAt: null });
+  await drainTick(bloqueado, knobs, log);
+  expect(gravacoesDoMarcador(bloqueado)).toHaveLength(0);
+
+  const calls: string[] = [];
+  const livre = poolElegibilidade(calls);
+  await drainTick(livre, knobs, log);
+  expect(calls.some((s) => s.includes('job_queue'))).toBe(true);
+  expect(gravacoesDoMarcador(livre)).toHaveLength(0);
+});
+
+it('falha ao gravar o marcador da pausa: o evento NÃO vira done (re-tenta)', async () => {
+  const calls: string[] = [];
+  const pool = poolElegibilidade(calls, { forceHuman: true });
+  type Consulta = (sql: string, params?: unknown[]) => unknown;
+  const query = (pool as unknown as { query: import('vitest').Mock<Consulta> }).query;
+  const original = query.getMockImplementation() as Consulta;
+  query.mockImplementation((sql: string, params?: unknown[]) => {
+    if (sql.includes('update conversations') && sql.includes('jsonb_build_object')) {
+      calls.push(sql);
+      throw new Error('banco caiu');
+    }
+    return original(sql, params);
+  });
+  await drainTick(pool, knobs, log);
+  expect(calls.some((s) => s.includes("status = 'done'"))).toBe(false);
+  expect(calls.some((s) => s.includes('job_queue'))).toBe(false);
+  expect(calls.some((s) => s.includes('last_error'))).toBe(true);
+});
 
 it('evento superado por inbound mais recente: turno pulado, sem job, sem gasto', async () => {
   const calls: string[] = [];
@@ -897,6 +973,132 @@ it('#2797, controle: um TEXTO mais novo depois da reação continua superando o 
   expect(jobs, 'o filtro da reação desligou o anti-backlog').toHaveLength(0);
   expect(calls.some((s) => s.includes("status = 'done'"))).toBe(true);
 });
+
+/**
+ * #6519 — reação do cliente à última mensagem do agente abre um turno.
+ *
+ * A opção é do agente (`trigger_config.reacao_abre_turno`, desligada por
+ * padrão). No dreno: evento de reação com a opção ligada enfileira `inbound_turn`
+ * com o id da reação; sem a opção, o evento é consumido sem job. Reação
+ * superada por outra inbound mais nova também não ganha job.
+ */
+const EVENTO_REACAO_ID = '55555555-5555-4555-8555-555555555555';
+
+function eventoDeReacao() {
+  return {
+    ...event,
+    payload: { ...event.payload, inbound_message_id: EVENTO_REACAO_ID, reacao: true },
+    created_at: new Date().toISOString(),
+  };
+}
+
+function poolDaReacao(
+  ligada: boolean,
+  calls: string[],
+  jobs: unknown[][],
+  ultimaInbound?: { id: string },
+) {
+  const base = poolFalso(
+    { type: 'text', media_derived_status: null },
+    calls,
+    { tem_agente: true, tem_roteador: false },
+    { rows: [] },
+    [],
+    versaoDoDono({ trigger_config: { reacao_abre_turno: ligada } }),
+    true,
+  );
+  return {
+    query: vi.fn(async (sql: string, params: unknown[] = []) => {
+      if (sql.includes('returning e.id')) return { rows: [eventoDeReacao()] };
+      if (sql.includes('select id from messages') && sql.includes("direction = 'inbound'")) {
+        calls.push(sql);
+        return { rows: ultimaInbound ? [ultimaInbound] : [] };
+      }
+      if (sql.includes('insert into job_queue')) {
+        calls.push(sql);
+        jobs.push(params);
+        return { rows: [{ id: 'job-da-reacao' }] };
+      }
+      return (base as unknown as pg.Pool).query(sql as never, params as never);
+    }),
+  } as unknown as pg.Pool;
+}
+
+it('#6519: reação com a opção ligada enfileira o inbound_turn do id da reação', async () => {
+  const calls: string[] = [];
+  const jobs: unknown[][] = [];
+  await drainTick(poolDaReacao(true, calls, jobs), knobs, log);
+
+  expect(jobs, 'a reação com a opção ligada não enfileirou turno').toHaveLength(1);
+  expect(jobs[0]?.[2]).toBe('inbound_turn');
+  expect((jobs[0]?.[4] as { inbound_message_id?: string }).inbound_message_id).toBe(EVENTO_REACAO_ID);
+});
+
+it('#6519, controle: reação com a opção desligada é consumida sem job (comportamento de hoje)', async () => {
+  const calls: string[] = [];
+  const jobs: unknown[][] = [];
+  await drainTick(poolDaReacao(false, calls, jobs), knobs, log);
+
+  expect(jobs, 'a reação abriu turno com a opção desligada').toHaveLength(0);
+  expect(calls.some((s) => s.includes("status = 'done'"))).toBe(true);
+});
+
+it('#6519: reação superada por outra inbound mais nova não abre turno', async () => {
+  const calls: string[] = [];
+  const jobs: unknown[][] = [];
+  await drainTick(
+    poolDaReacao(true, calls, jobs, { id: 'texto-mais-novo-depois-da-reacao' }),
+    knobs,
+    log,
+  );
+
+  expect(jobs, 'a reação abriu turno depois de uma inbound mais nova').toHaveLength(0);
+  expect(calls.some((s) => s.includes("status = 'done'"))).toBe(true);
+});
+
+/**
+ * #6519 — a reação pulada pela pausa NÃO vira pendência. O marcador da pausa
+ * existe para a devolução responder a mensagem que ficou sem resposta; gravado
+ * com o id de uma reação, a devolução abriria um turno com um 👍 que a equipe
+ * já viu, depois de a pessoa ter atendido.
+ */
+for (const [motivo, opts] of MOTIVOS_DA_PAUSA) {
+  it(`#6519: reação durante a pausa (${motivo}) não deixa turno pendente`, async () => {
+    const calls: string[] = [];
+    const base = poolElegibilidade(calls, { ...opts, ultimaInboundId: EVENTO_REACAO_ID });
+    const consultar = (base as unknown as { query: (sql: string, params?: unknown[]) => unknown }).query;
+    const pool = {
+      query: vi.fn(async (sql: string, params?: unknown[]) => {
+        if (sql.includes('returning e.id')) {
+          calls.push(sql);
+          return { rows: [eventoDeReacao()] };
+        }
+        if (sql.includes('select active_ai_agent_id')) {
+          return { rows: [{ active_ai_agent_id: 'ag1', contact_id: null }] };
+        }
+        if (sql.includes('a.published_version_id') && sql.includes('a.id = $2')) {
+          return { rows: [versaoDoDono({ trigger_config: { reacao_abre_turno: true } })] };
+        }
+        return consultar(sql, params);
+      }),
+    } as unknown as pg.Pool;
+
+    await drainTick(pool, knobs, log);
+
+    // Controle: a reação passou do anti-backlog e da opção do agente e chegou ao
+    // portão — sem isto o teste ficaria verde por ter parado antes.
+    expect(
+      calls.some((s) => s.includes('channel_metadata')),
+      'a reação nem chegou ao portão de elegibilidade',
+    ).toBe(true);
+    expect(calls.some((s) => s.includes('job_queue'))).toBe(false);
+    expect(
+      gravacoesDoMarcador(pool),
+      'a reação da pausa virou pendência — a devolução abriria turno com ela',
+    ).toHaveLength(0);
+    expect(calls.some((s) => s.includes("status = 'done'"))).toBe(true);
+  });
+}
 
 /**
  * #2729 — a segunda camada da regra nº 12: o skip do grupo continua sendo a

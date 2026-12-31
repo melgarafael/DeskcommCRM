@@ -36,5 +36,10 @@ export function useAlertsRealtime() {
   // ANÔNIMO — canal que recebe "ok", loga "subscribed" e nunca entrega evento.
   // A correção (24b9ec2) mora em `useRealtimeChannel`, que chama `setAuth` antes
   // do `subscribe`; quem abre canal direto ficou de fora dela.
-  useRealtimeChannel({ name: "alerts-platform", broadcast: { event: "*" }, onChange });
+  useRealtimeChannel({
+    name: "alerts-platform",
+    broadcast: { event: "*" },
+    onChange,
+    queryKeys: [["admin", "dashboard", "kpis"]],
+  });
 }

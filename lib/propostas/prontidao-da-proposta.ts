@@ -23,14 +23,14 @@ function temEscopo(briefingJson: unknown): boolean {
  * o booleano, já resolvido por quem chama, de "todo item tem preço"). É a
  * peça que faltava depois da Onda M0 (ver comentário em `prontidao.ts`).
  */
-export function montarEntradaDeProntidao(proposta: PropostaParaProntidao, temItensComPreco: boolean): Prontidao {
+export function montarEntradaDeProntidao(proposta: PropostaParaProntidao, temItensComPreco: boolean, itensOpcionais = false): Prontidao {
   return calcularProntidao({
     temContato: proposta.contact_id !== null,
     temEscopo: temEscopo(proposta.briefing_json),
     temPrazo: proposta.prazo_dias_uteis !== null && proposta.prazo_dias_uteis > 0,
-    temPrecoDefinido: proposta.pricing_status !== "missing",
+    temPrecoDefinido: itensOpcionais || proposta.pricing_status !== "missing",
     temPagamento: proposta.pagamento !== null && proposta.pagamento.trim().length > 0,
     temValidade: proposta.valid_until !== null,
-    temConteudoCompleto: temItensComPreco,
+    temConteudoCompleto: itensOpcionais || temItensComPreco,
   });
 }

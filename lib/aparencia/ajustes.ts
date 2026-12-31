@@ -22,7 +22,7 @@ import { templatePorId } from "./catalogo";
 import { ehChaveDeFonte, type ChaveDeFonte } from "./fontes";
 
 export const RAIOS = ["compacto", "medio", "arredondado"] as const;
-export const DENSIDADES = ["confortavel", "compacta"] as const;
+export const DENSIDADES = ["espacosa", "confortavel", "compacta"] as const;
 export const EFEITOS = ["completo", "sutil", "desligado"] as const;
 
 export type Raio = (typeof RAIOS)[number];

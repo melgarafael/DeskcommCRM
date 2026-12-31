@@ -174,6 +174,13 @@ describe("o estado nunca lança e nunca inventa 'desligado'", () => {
     // Ausente = ligada; só o `false` explícito desliga (régua do banco).
     expect(estadoDoRecurso(acha("colegas_mexem_na_agenda"), ligadas)).toBe("desligado");
     expect(estadoDoRecurso(acha("colegas_mexem_na_agenda"), vazio)).toBe("ligado");
+    // Por setor (#5304) vale para uns e não para outros: o selo não pode dizer "Ligado".
+    expect(
+      estadoDoRecurso(acha("colegas_mexem_na_agenda"), {
+        ...vazio,
+        settings: { colegas_podem_mexer_na_agenda: { modo: "setores", setores: ["s1"] } },
+      }),
+    ).toBe("varia");
     expect(estadoDoRecurso(acha("capacidade_do_produto"), vazio)).toBe("desligado");
     expect(
       estadoDoRecurso(acha("capacidade_do_produto"), { ...vazio, settings: { catalogo: { capacidade: true } } }),

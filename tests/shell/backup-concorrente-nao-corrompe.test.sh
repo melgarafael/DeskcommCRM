@@ -75,6 +75,7 @@ case " \$* " in
     fi
     exit 0 ;;
   *" tar czf - "*)
+    [ "\${PROVA_SEM_SESSAO:-0}" = 1 ] && exit 1
     exec "$REAL_TAR" czf - -C "$PROVA_WAHA" . ;;
 esac
 exit 0
@@ -182,6 +183,39 @@ check "o dump de quem esperou existe e é válido" \
   "$REAL_GZIP" -t "$P4/backups/db-20261107-030301.sql.gz"
 check "o dump de B4 existe e é válido" \
   "$REAL_GZIP" -t "$P4/backups/db-20261107-030300.sql.gz"
+
+# Even after the previous process released the lock, the wall clock can repeat
+# a timestamp (a fast retry or a clock adjustment). The database dump must not
+# overwrite an earlier one or acquire that attempt's WhatsApp snapshot.
+echo 'sequential backups with the same timestamp:'
+P5="$(projeto mesmo-segundo)"
+TS5=20261107-030400
+backup "$P5" "$WORK/primeiro.log" PROVA_EXECUCAO=A PROVA_TIMESTAMP="$TS5"; rc=$?
+check 'first backup succeeds' test "$rc" -eq 0
+cp "$P5/backups/db-$TS5.sql.gz" "$WORK/db-original.gz"
+cp "$P5/backups/waha-$TS5.tgz" "$WORK/waha-original.tgz"
+backup "$P5" "$WORK/repetido.log" PROVA_EXECUCAO=C PROVA_TIMESTAMP="$TS5" PROVA_SEM_SESSAO=1; rc=$?
+check 'second backup still saves the database' test "$rc" -eq 0
+check 'original database dump is preserved' cmp -s "$P5/backups/db-$TS5.sql.gz" "$WORK/db-original.gz"
+check 'original session snapshot is preserved' cmp -s "$P5/backups/waha-$TS5.tgz" "$WORK/waha-original.tgz"
+check 'the new database has its own timestamp suffix' "$REAL_GZIP" -t "$P5/backups/db-$TS5-1.sql.gz"
+check 'the new database has the new payload' bash -c 'gzip -dc "$1" | grep -qx -- "-- dump curto"' _ "$P5/backups/db-$TS5-1.sql.gz"
+check 'the failed session snapshot does not appear to belong to the new dump' test ! -e "$P5/backups/waha-$TS5-1.tgz"
+check 'no temporary files remain' test -z "$(parciais "$P5")"
+
+# Retention by type can leave an orphaned companion snapshot. Reserve the name
+# even if its original database dump is gone.
+echo 'timestamp already used by an orphaned snapshot:'
+P6="$(projeto orfao)"
+mkdir -p "$P6/backups"
+cp "$WORK/waha-original.tgz" "$P6/backups/waha-$TS5.tgz"
+cp "$WORK/waha-original.tgz" "$P6/backups/storage-$TS5-1.tgz"
+backup "$P6" "$WORK/orfao.log" PROVA_EXECUCAO=C PROVA_TIMESTAMP="$TS5" PROVA_SEM_SESSAO=1; rc=$?
+check 'backup with orphaned snapshot succeeds' test "$rc" -eq 0
+check 'orphaned session snapshot is preserved' cmp -s "$P6/backups/waha-$TS5.tgz" "$WORK/waha-original.tgz"
+check 'no new database is paired with the orphaned snapshot' test ! -e "$P6/backups/db-$TS5.sql.gz"
+check 'no new database is paired with the orphaned Storage snapshot' test ! -e "$P6/backups/db-$TS5-1.sql.gz"
+check 'new database skips both occupied timestamp names' "$REAL_GZIP" -t "$P6/backups/db-$TS5-2.sql.gz"
 
 [ "$FAILS" -eq 0 ] || { echo "✖ $FAILS falha(s)" >&2; exit 1; }
 echo 'ok: dois backups simultâneos na mesma pasta não se corrompem; a trava é liberada em erro e não atrapalha backups em sequência'

@@ -1,7 +1,12 @@
+import { randomBytes } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { connectWahaChannel, renomearSessaoParaOTeto } from "./connect-waha";
+import { proxyParaGravar } from "./proxy-de-saida";
 vi.mock("@/lib/audit", () => ({ audit: vi.fn() }));
+const mocks = vi.hoisted(() => ({ env: { AI_CRED_AES_KEY: "" } }));
+vi.mock("@/lib/env", () => ({ env: mocks.env }));
+mocks.env.AI_CRED_AES_KEY = randomBytes(32).toString("base64");
 const org = "20000000-0000-4000-8000-000000000001";
 const key = "20000000-0000-4000-8000-000000000002";
 const channel = { id: key, organization_id: org, waha_session_name: "owned", status: "STARTING", archived_at: null };
@@ -11,9 +16,15 @@ const channel = { id: key, organization_id: org, waha_session_name: "owned", sta
  * `STARTING` antes do `returning`, então o status que chega ao código de
  * conexão NUNCA é o status real do canal. `phone_number`, sim.
  */
-function fixture(linha: Partial<typeof channel> & { phone_number?: string | null; metadata?: Record<string, unknown> } = {}) {
+function fixture(linha: Partial<typeof channel> & {
+  phone_number?: string | null; metadata?: Record<string, unknown>;
+  warmup_started_at?: string | null | undefined; is_warmup_complete?: boolean | undefined;
+} = {}) {
   const finishes: Record<string, unknown>[] = [];
-  const noBanco = { ...channel, phone_number: null as string | null, ...linha };
+  const noBanco = {
+    ...channel, phone_number: null as string | null,
+    warmup_started_at: null as string | null | undefined, is_warmup_complete: false as boolean | undefined, ...linha,
+  };
   const reservado = { ...noBanco, status: "STARTING" };
   const nomeInicial = reservado.waha_session_name;
   /** Nomes gravados por UPDATE, na ordem. Vazio = ninguém renomeou. */
@@ -43,7 +54,7 @@ function fixture(linha: Partial<typeof channel> & { phone_number?: string | null
       return builder;
     }),
   } as unknown as SupabaseClient;
-  const transport = { getVerifiedSession: vi.fn(async () => null),
+  const transport = { getVerifiedSession: vi.fn(async (): Promise<{ name: string; status: string } | null> => null), logoutSession: vi.fn(async () => {}),
     createSession: vi.fn(async (nome: string) => ({ created: true, session: { name: nome, status: "STOPPED" } })),
     startExistingSession: vi.fn(async (nome: string) => ({ name: nome, status: "SCAN_QR_CODE" })),
     deleteSession: vi.fn(async () => {}), stopSession: vi.fn(async () => {}) };
@@ -77,6 +88,31 @@ describe("conexão recuperável", () => {
     expect(f.transport.startExistingSession).toHaveBeenNthCalledWith(2, "owned");
     expect(f.transport.deleteSession).not.toHaveBeenCalled();
   });
+  it("o proxy do número chega ao corpo da criação, e sem proxy o corpo é o de sempre (#4916)", async () => {
+    const comProxy = fixture({ metadata: { proxy: proxyParaGravar({ scheme: "socks5", servidor: "1.1.1.1:1080", usuario: "u", senha: "s" }) } });
+    const resultado = await connectWahaChannel(comProxy.db, comProxy.db, comProxy.transport, comProxy.input);
+    expect(comProxy.transport.createSession).toHaveBeenCalledWith("owned", {
+      proxy: { scheme: "socks5", servidor: "1.1.1.1:1080", usuario: "u", senha: "s" },
+    });
+    // A senha é write-only: a resposta da criação não carrega o proxy.
+    expect(JSON.stringify(resultado)).not.toContain("senha");
+    expect(resultado.channel.metadata).not.toHaveProperty("proxy");
+    const semProxy = fixture();
+    await connectWahaChannel(semProxy.db, semProxy.db, semProxy.transport, semProxy.input);
+    // Sem proxy e sem acervo, a chamada continua SEM segundo argumento: a
+    // instalação que não usa o recurso não muda de comportamento.
+    expect(semProxy.transport.createSession).toHaveBeenCalledWith("owned");
+    // Proxy do CRM removido: `null` vai ao transporte para a sessão existente perdê-lo.
+    const removido = fixture({ metadata: { proxy_removido: true } });
+    await connectWahaChannel(removido.db, removido.db, removido.transport, removido.input);
+    expect(removido.transport.createSession).toHaveBeenCalledWith("owned", { proxy: null });
+  });
+  it("proxy gravado na rede interna é recusado na hora de usar: falha sem parar nem criar a sessão (#4916)", async () => {
+    const interno = fixture({ metadata: { proxy: proxyParaGravar({ scheme: "http", servidor: "10.0.0.1:3128", usuario: null, senha: null }) } });
+    await expect(connectWahaChannel(interno.db, interno.db, interno.transport, { ...interno.input, restart: true })).rejects.toThrow();
+    expect(interno.transport.stopSession).not.toHaveBeenCalled();
+    expect(interno.transport.createSession).not.toHaveBeenCalled();
+  });
   it("sessão já existente não é propriedade de compensação da chamada", async () => {
     const f = fixture(); f.transport.createSession.mockResolvedValue({ created: false, session: { name: "owned", status: "STOPPED" } });
     f.transport.startExistingSession.mockRejectedValue(new Error("bad_start"));
@@ -90,6 +126,51 @@ describe("conexão recuperável", () => {
       : { data: null, error: { message: "connection_lease_lost", code: "55P03" } })) as unknown as typeof f.db.rpc);
     await expect(connectWahaChannel(f.db, f.db, f.transport, f.input)).rejects.toThrow();
     expect(f.transport.deleteSession).not.toHaveBeenCalled();
+  });
+  /** Os passos que o transporte recebeu, na ordem. */
+  const passos = (f: ReturnType<typeof fixture>) =>
+    (["stopSession", "createSession", "logoutSession", "startExistingSession"] as const)
+      .flatMap((nome) => f.transport[nome].mock.invocationCallOrder.map((ordem) => ({ nome, ordem })))
+      .sort((a, b) => a.ordem - b.ordem).map((p) => p.nome);
+  const jaExiste = (f: ReturnType<typeof fixture>, status: string) =>
+    f.transport.createSession.mockImplementation(async (nome: string) => ({ created: false, session: { name: nome, status } }));
+
+  it.each([{ status: "FAILED", restart: false }, { status: "STOPPED", restart: true }])(
+    "⭐ vinculação que morreu pela metade ($status, restart $restart) é descartada antes de subir de novo", async ({ status, restart }) => {
+      const f = fixture(); jaExiste(f, status);
+      const { channel: conectado } = await connectWahaChannel(f.db, f.db, f.transport, { ...f.input, restart });
+      expect(conectado.status).toBe("SCAN_QR_CODE");
+      expect(passos(f)).toEqual(restart
+        ? ["stopSession", "createSession", "logoutSession", "startExistingSession"]
+        : ["createSession", "stopSession", "logoutSession", "startExistingSession"]);
+    });
+  it("⭐ número que já pareou não perde a credencial, nem no recomeço", async () => {
+    const f = fixture({ phone_number: "+5511999990000" }); jaExiste(f, "STOPPED");
+    await connectWahaChannel(f.db, f.db, f.transport, { ...f.input, restart: true });
+    expect(f.transport.logoutSession).not.toHaveBeenCalled();
+  });
+  // `phone_number` só é gravado pela leitura de Conexões: quem conectou pelo assistente
+  // trabalha com ele nulo. O aquecimento é o que diz que o número já funcionou.
+  it.each([
+    ["aquecimento começado", { warmup_started_at: "2026-12-28T12:00:00Z" }],
+    ["aquecimento completo", { is_warmup_complete: true }],
+    ["linha sem os campos do aquecimento", { warmup_started_at: undefined, is_warmup_complete: undefined }],
+  ])("⭐ telefone ainda não gravado, %s: a credencial fica", async (_caso, linha) => {
+    const f = fixture(linha); jaExiste(f, "STOPPED");
+    await connectWahaChannel(f.db, f.db, f.transport, f.input);
+    expect(passos(f)).toEqual(["createSession", "startExistingSession"]);
+  });
+  it("⭐ voltar à tela com o código valendo não mexe na sessão que o espera", async () => {
+    const f = fixture(); jaExiste(f, "SCAN_QR_CODE");
+    await connectWahaChannel(f.db, f.db, f.transport, f.input);
+    expect(passos(f)).toEqual(["createSession", "startExistingSession"]);
+  });
+  it("pedir outro código logo depois de conectar não derruba o número", async () => {
+    const f = fixture(); jaExiste(f, "WORKING");
+    f.transport.getVerifiedSession.mockResolvedValue({ name: "owned", status: "WORKING" });
+    f.transport.startExistingSession.mockImplementation(async (nome: string) => ({ name: nome, status: "WORKING" }));
+    expect((await connectWahaChannel(f.db, f.db, f.transport, { ...f.input, restart: true })).channel.status).toBe("WORKING");
+    expect(passos(f)).toEqual(["createSession", "startExistingSession"]);
   });
   it("replay confirmado não toca no transporte", async () => {
     const f = fixture();

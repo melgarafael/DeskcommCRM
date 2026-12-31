@@ -21,6 +21,7 @@ import {
   type FatosDaRetomada,
   type RetomadaAoDevolverDb,
 } from "./retomada-ao-devolver";
+import { IDADE_MAXIMA_DA_PENDENCIA_MS, lerPendenciaNaPausa, type PendenciaNaPausa } from "./pendencia-na-pausa";
 
 const ORG = "org-1";
 const CONVERSA = "conversa-1";
@@ -46,6 +47,8 @@ function fatos(p: Partial<FatosDaRetomada> = {}): FatosDaRetomada {
     acompanhamentoVivo: false,
     humanoNoComando: false,
     contatoForaDaIA: false,
+    pendenciaNaPausa: null,
+    agora: new Date("2026-12-02T14:00:00Z"),
     ...p,
   };
 }
@@ -106,7 +109,8 @@ describe("lerRetomarAoDevolver: jsonb de versão antiga lê como desligado", () 
 
 function dbFalso(p: {
   opcao?: boolean | null;
-  ultima?: { direction: string; sent_via: string | null } | null;
+  ultima?: { direction: string; sent_via: string | null; criadaEm?: Date | null } | null;
+  pendencia?: PendenciaNaPausa | null;
   vivo?: boolean;
   fronteira?: typeof fronteira | null;
   jaEnfileirado?: boolean;
@@ -118,6 +122,7 @@ function dbFalso(p: {
       channelSessionId: SESSAO,
       activeAgentId: null,
       humanoNoComando: false,
+      pendenciaNaPausa: p.pendencia ?? null,
     })),
     contatoForaDaIA: vi.fn(async () => false),
     opcaoDoAgente: vi.fn(async () => (p.opcao === undefined ? true : p.opcao)),
@@ -140,6 +145,7 @@ describe("agendarRetomadaAoDevolver", () => {
       organizationId: ORG,
       contactId: CONTATO,
       sourceEventId: EVENTO,
+      kind: "followup_turn",
       payload: expect.objectContaining({
         mode: "retomada",
         conversation_id: CONVERSA,
@@ -231,5 +237,154 @@ describe("opcaoDoAgenteDaConversa: vale a opção de QUEM atenderia, nunca a do 
   it("quem atende no modo assistido não retoma sozinho; sem agente, ninguém", () => {
     expect(opcaoDoAgenteDaConversa([agente("s", { liga: true, assistido: true })], semGrude)).toBeNull();
     expect(opcaoDoAgenteDaConversa([agente("x", { liga: true, sessao: "outro-numero" }), agente("y", { liga: true, sessao: "outro-numero" })], semGrude)).toBeNull();
+  });
+});
+
+// ─── #5593: a mensagem que chegou DURANTE a pausa ───────────────────────────
+//
+// O turno dela foi pulado (lead em handoff) e o marcador ficou na conversa. Na
+// devolução, "cliente por último" deixa de ser um caso só: se o marcador é
+// posterior à mensagem, ela é pendência e o turno dela volta para a fila.
+
+const AGORA = new Date("2026-12-02T14:00:00Z");
+const MSG_PENDENTE = "11111111-1111-4111-8111-111111111111";
+const EVENTO_DA_MSG = "22222222-2222-4222-8222-222222222222";
+
+function clienteEm(iso: string) {
+  return { direction: "inbound", sent_via: null, criadaEm: new Date(iso) };
+}
+function marcadorEm(iso: string): PendenciaNaPausa {
+  return { inboundMessageId: MSG_PENDENTE, crmEventId: EVENTO_DA_MSG, em: new Date(iso) };
+}
+
+describe("decidirRetomadaAoDevolver com pendência da pausa (#5593)", () => {
+  const ultima = clienteEm("2026-12-02T13:54:00Z");
+
+  it("cliente por último e turno PULADO pela pausa: retoma respondendo à pendência", () => {
+    const pendencia = marcadorEm("2026-12-02T13:54:05Z");
+    expect(decidirRetomadaAoDevolver(fatos({ ultima, pendenciaNaPausa: pendencia, agora: AGORA }))).toEqual({
+      retomar: true,
+      pendencia,
+    });
+  });
+
+  it("sem marcador (o turno rodou: é a mensagem que causou a passagem): continua pulando", () => {
+    expect(decidirRetomadaAoDevolver(fatos({ ultima, pendenciaNaPausa: null, agora: AGORA }))).toEqual({
+      retomar: false,
+      motivo: "ultima_fala_nao_e_da_equipe",
+    });
+  });
+
+  it("marcador de uma pausa ANTERIOR à mensagem de agora não vale", () => {
+    const velho = marcadorEm("2026-12-01T09:00:00Z");
+    expect(decidirRetomadaAoDevolver(fatos({ ultima, pendenciaNaPausa: velho, agora: AGORA }))).toEqual({
+      retomar: false,
+      motivo: "ultima_fala_nao_e_da_equipe",
+    });
+  });
+
+  it("pendência mais velha que a janela de 24 h: pula com motivo próprio", () => {
+    const antiga = clienteEm(new Date(AGORA.getTime() - IDADE_MAXIMA_DA_PENDENCIA_MS - 60_000).toISOString());
+    const pendencia = { ...marcadorEm("2026-12-01T00:00:00Z"), em: new Date(antiga.criadaEm.getTime() + 5_000) };
+    expect(decidirRetomadaAoDevolver(fatos({ ultima: antiga, pendenciaNaPausa: pendencia, agora: AGORA }))).toEqual({
+      retomar: false,
+      motivo: "pendencia_antiga",
+    });
+  });
+
+  it("IA por último com marcador: o marcador não vale (alguém já falou depois)", () => {
+    expect(
+      decidirRetomadaAoDevolver(
+        fatos({
+          ultima: { direction: "outbound", sent_via: "ai" },
+          pendenciaNaPausa: marcadorEm("2026-12-02T13:54:05Z"),
+          agora: AGORA,
+        }),
+      ),
+    ).toEqual({ retomar: false, motivo: "ultima_fala_nao_e_da_equipe" });
+  });
+
+  it.each([
+    ["opção desligada", { opcaoLigada: false }, "opcao_desligada"],
+    ["follow-up vivo (uma voz só)", { acompanhamentoVivo: true }, "acompanhamento_vivo"],
+    ["alguém assumiu de novo", { humanoNoComando: true }, "humano_no_comando"],
+    ["contato sempre humano/bloqueado", { contatoForaDaIA: true }, "contato_fora_da_ia"],
+  ] as const)("os portões de sempre continuam valendo — %s", (_nome, p, motivo) => {
+    const f = fatos({ ultima, pendenciaNaPausa: marcadorEm("2026-12-02T13:54:05Z"), agora: AGORA, ...p });
+    expect(decidirRetomadaAoDevolver(f)).toEqual({ retomar: false, motivo });
+  });
+});
+
+describe("agendarRetomadaAoDevolver com pendência da pausa (#5593)", () => {
+  it("enfileira o inbound_turn DA MENSAGEM PENDENTE, ligado ao evento da devolução", async () => {
+    vi.useFakeTimers({ now: AGORA, toFake: ["Date"] });
+    try {
+      const { db, enfileiraTurno } = dbFalso({
+        ultima: clienteEm("2026-12-02T13:54:00Z"),
+        pendencia: marcadorEm("2026-12-02T13:54:05Z"),
+      });
+      expect(await agendarRetomadaAoDevolver(db, entrada)).toEqual({ kind: "enfileirado" });
+      expect(enfileiraTurno).toHaveBeenCalledTimes(1);
+      expect(enfileiraTurno).toHaveBeenCalledWith({
+        organizationId: ORG,
+        contactId: CONTATO,
+        sourceEventId: EVENTO,
+        kind: "inbound_turn",
+        payload: {
+          conversation_id: CONVERSA,
+          contact_id: CONTATO,
+          channel_session_id: SESSAO,
+          inbound_message_id: MSG_PENDENTE,
+          crm_event_id: EVENTO_DA_MSG,
+          origem: "pendencia_na_pausa",
+        },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("controle: a mesma devolução SEM marcador não enfileira nada", async () => {
+    const { db, enfileiraTurno } = dbFalso({ ultima: clienteEm("2026-12-02T13:54:00Z"), pendencia: null });
+    expect(await agendarRetomadaAoDevolver(db, entrada)).toEqual({
+      kind: "pulado",
+      motivo: "ultima_fala_nao_e_da_equipe",
+    });
+    expect(enfileiraTurno).not.toHaveBeenCalled();
+  });
+
+  it("a retomada da fala da equipe continua sendo followup_turn", async () => {
+    const { db, enfileiraTurno } = dbFalso();
+    await agendarRetomadaAoDevolver(db, entrada);
+    expect(enfileiraTurno).toHaveBeenCalledWith(expect.objectContaining({ kind: "followup_turn" }));
+  });
+});
+
+describe("lerPendenciaNaPausa: jsonb sem forma confiável lê como nenhuma", () => {
+  it("lê o marcador gravado pelo turno pulado", () => {
+    expect(
+      lerPendenciaNaPausa({
+        outra: 1,
+        inbound_pendente_na_pausa: {
+          inbound_message_id: MSG_PENDENTE,
+          crm_event_id: EVENTO_DA_MSG,
+          at: "2026-12-02T13:54:05.123+00:00",
+        },
+      }),
+    ).toEqual(marcadorEm("2026-12-02T13:54:05.123Z"));
+  });
+
+  it("aceita a hora como Date (driver `pg`) e como texto (PostgREST)", () => {
+    const comDate = { inbound_pendente_na_pausa: { inbound_message_id: MSG_PENDENTE, crm_event_id: EVENTO_DA_MSG, at: new Date("2026-12-02T13:54:05Z") } };
+    expect(lerPendenciaNaPausa(comDate)).toEqual(marcadorEm("2026-12-02T13:54:05Z"));
+  });
+
+  it.each([
+    ["sem metadata", null],
+    ["sem chave", {}],
+    ["id que não é uuid", { inbound_pendente_na_pausa: { inbound_message_id: "x", crm_event_id: EVENTO_DA_MSG, at: "2026-12-02T13:54:05Z" } }],
+    ["hora ilegível", { inbound_pendente_na_pausa: { inbound_message_id: MSG_PENDENTE, crm_event_id: EVENTO_DA_MSG, at: "ontem" } }],
+  ])("%s", (_nome, metadata) => {
+    expect(lerPendenciaNaPausa(metadata)).toBeNull();
   });
 });

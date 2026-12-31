@@ -1,9 +1,13 @@
+import { conexaoDoFunil } from "@/lib/assistente-gerencial/conexao-do-funil";
+import { assistenteHabilitado } from "@/lib/assistente-gerencial/habilitado";
+import { QuadroClient } from "./_client";
 import { redirect } from "next/navigation";
 
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
-import { dadosDoPasso } from "@/app/actions/onboarding/montarQuadro";
-import { QuadroClient } from "./_client";
+import { dadosDoPasso } from "@/lib/onboarding/quadro-do-passo";
+import { QuadroComAssistente } from "@/components/assistente-gerencial/AssistenteDoFunilInicial";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { roleAtLeast } from "@/lib/auth/types";
 
 export const dynamic = "force-dynamic";
 
@@ -27,10 +31,15 @@ export default async function FunilPage() {
 
   const { atual, sugestao } = await dadosDoPasso(activeOrg.orgId, activeOrg.name);
 
+  const comAssistente =
+    !user.support &&
+    roleAtLeast(activeOrg.role, "admin") &&
+    (await assistenteHabilitado(activeOrg.orgId));
+
   return (
     <div className="space-y-6">
-      <header>
-        <h2 className="text-2xl font-semibold tracking-tight">
+      <header className="space-y-1">
+        <h2 className="text-2xl font-bold tracking-tight">
           {traduzir("Onde ele organiza seus clientes", idioma)}
         </h2>
         <p className="text-sm text-muted-foreground">
@@ -40,7 +49,18 @@ export default async function FunilPage() {
           )}
         </p>
       </header>
-      <QuadroClient atual={atual} sugestao={sugestao} />
+      {comAssistente ? (
+        <QuadroComAssistente
+          key={JSON.stringify([activeOrg.orgId, user.id])}
+          conexao={await conexaoDoFunil(activeOrg.orgId)}
+          usuarioDaAba={user.id}
+          atual={atual}
+          sugestao={sugestao}
+          organizacaoDaAba={activeOrg.orgId}
+        />
+      ) : (
+        <QuadroClient atual={atual} sugestao={sugestao} />
+      )}
     </div>
   );
 }

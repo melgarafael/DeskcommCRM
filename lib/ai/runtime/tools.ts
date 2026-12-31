@@ -19,6 +19,7 @@ import { auditMcpToolCall } from "@/lib/mcp/audit";
 import { McpAuthError, ensureRole, ensureScope } from "@/lib/mcp/auth";
 import type { McpAuthResult } from "@/lib/mcp/auth";
 import { recusaDaChamada, rotuloDaRecusa } from "@/lib/mcp/desfecho-da-chamada";
+import { mensagemDaExcecao } from "@/lib/mcp/falha-interna";
 import { logger } from "@/lib/logger";
 import { allTools, getToolByName } from "@/lib/mcp/tools";
 import {
@@ -35,14 +36,16 @@ import { recusaDaEscritaNaoLiberada } from "@/lib/mcp/servidor-externo/escrita-l
 import { catalogEntry, deCapacidadeDesligada, deModuloDesligado } from "@/lib/mcp/tools/catalog";
 import type { CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
 import type { ModuloOpcional } from "@/lib/instalacao/modulos";
-import { higienizarUuidsDeAterro } from "@/lib/mcp/uuid-de-aterro";
+import { FILTRO_SEM_REGISTRO, higienizarUuidsDeAterro, recusaDeFiltroDeAterro } from "@/lib/mcp/uuid-de-aterro";
+import { higienizarEmailsDeAterro } from "@/lib/mcp/email-de-aterro";
 import { recusaDeCapacidadeParaOModelo } from "@/lib/mcp/recusa-para-o-modelo";
 import { tamanhoDoResultado } from "@/lib/mcp/resultado-bytes";
+import { abreAvisoDeBuscaVazia, buscaVaziaAVisar } from "@/lib/ai/agents/aviso-de-busca-vazia";
 import type { McpContext, McpToolDefinition } from "@/lib/mcp/types";
 import { resolveActiveLeadForContact, type LeadCandidate } from "@/lib/leads/active-lead";
 import { completarDestinoDoNegocio } from "@/lib/external-db/receitas/destino-pela-referencia";
 import { podeChamarFerramenta, recusaParaOModelo } from "@/lib/leads/escopo-de-funil";
-import { escritaCabeNoTurno } from "./escopo-das-escritas";
+import { escritaAlcancaAConversa, escritaCabeNoTurno } from "./escopo-das-escritas";
 import type { DesfechoDaEscrita, EfeitoDasEscrituras } from "./efeito-das-escritas";
 import { ESCRITAS_DE_AGENDAMENTO } from "./recibos-de-agendamento";
 import {
@@ -52,6 +55,12 @@ import {
   PRAZO_ESCRITA_NEGOCIO_MS,
 } from "./escritas-do-negocio";
 import { guardServiceEffect } from "@/lib/atendimento/fronteira-server";
+import {
+  FERRAMENTA_DA_FICHA,
+  conjuntoComAFichaDaIA,
+  descricaoDaFicha,
+} from "@/lib/agent-engine/agent/ficha-que-a-ia-preenche";
+import type { CustomFieldDef } from "@/lib/schemas/settings";
 
 export interface RuntimeHandoffSignal {
   triggered: boolean;
@@ -85,6 +94,14 @@ export interface PickToolsInput {
    * vale como nenhuma, pela mesma razão de `modulosLigados`.
    */
   capacidadesLigadas?: readonly CapacidadeDaOrganizacao[];
+  /**
+   * Os campos do funil que o dono marcou "A IA preenche este campo" (#5317).
+   *
+   * Já carregados pelo chamador (`carregarCamposDaFichaDoTurno`) porque este
+   * montador é SÍNCRONO e descobrir funil é ida ao banco. Ausente/vazio = opção
+   * desligada, e aí nada muda: nem o conjunto, nem a descrição.
+   */
+  camposQueAIAPreenche?: readonly CustomFieldDef[];
   /** Mutable signal — runtime checks after each step. */
   handoffSignal: RuntimeHandoffSignal;
   /**
@@ -287,7 +304,13 @@ function wrapMcpTool(
   const escritaRemota = def.remotoExterno !== undefined && def.category !== "read";
 
   return tool({
-    description: def.description,
+    // #5317: com campo marcado, a descrição da ferramenta da ficha DECLARA o
+    // campo alvo (chave, tipo, opções, orientação). Sem campo marcado, a
+    // descrição é a de hoje, byte a byte.
+    description:
+      def.name === FERRAMENTA_DA_FICHA
+        ? def.description + descricaoDaFicha(input.camposQueAIAPreenche ?? [])
+        : def.description,
     inputSchema,
     execute: async (args: unknown) => {
       const startedAt = Date.now();
@@ -309,7 +332,15 @@ function wrapMcpTool(
         def.inputSchema as Record<string, z.ZodTypeAny>,
         (args ?? {}) as Record<string, unknown>,
       );
-      const argsRecord = higiene.limpos;
+      // O irmão do uuid (#6253): um `@example.com` num campo opcional é o "não
+      // sei" do modelo, e a recusa `convidado_fora_da_equipe` que ele compra
+      // antes de reservar fecha o turno sem marcar nada. Ver
+      // `lib/mcp/email-de-aterro.ts`.
+      const higieneEmail = higienizarEmailsDeAterro(
+        def.inputSchema as Record<string, z.ZodTypeAny>,
+        higiene.limpos,
+      );
+      const argsRecord = higieneEmail.limpos;
       if ("lead_id" in argsRecord) {
         const traduzido = await leadIdDoContatoDoTurno(
           input.supabase,
@@ -349,6 +380,12 @@ function wrapMcpTool(
         logger.info("uuid de aterro descartado do payload da tool", {
           tool: def.name,
           campos: higiene.descartados.join(","),
+        });
+      }
+      if (higieneEmail.descartados.length > 0) {
+        logger.info("e-mail de aterro descartado do payload da tool", {
+          tool: def.name,
+          campos: higieneEmail.descartados.join(","),
         });
       }
       // O registro de uma criação de negócio que seguiu sem item conferido
@@ -444,25 +481,33 @@ function wrapMcpTool(
         //
         // `write` E `handoff`: a passagem também age sobre uma conversa. A regra
         // e o mapa campo → dono moram em `escopo-das-escritas.ts`; o `lead_id`
-        // segue com a guarda logo abaixo. Sem contato do turno, nada muda.
+        // segue com a guarda logo abaixo. Sem contato do turno, o alcance é o da
+        // organização (`escritaAlcancaAConversa`).
         //
         // A escrita de servidor MCP EXTERNO fica FORA desta conferência (#4445):
         // ela não grava registro do CRM — acontece no sistema do terceiro, com a
         // identidade e a chave daquele sistema. Quem a governa é a liberação
         // explícita logo acima (e, no caso delegado, o token do próprio contato).
         if (
-          input.contatoDoTurno &&
           def.category !== "read" &&
           def.escritaDelegadaAoContato !== true &&
           def.remotoExterno === undefined
         ) {
-          const escopo = await escritaCabeNoTurno(
-            input.supabase,
-            input.ctx.organizationId,
-            input.contatoDoTurno,
-            def.name,
-            argsRecord,
-          );
+          const escopo = input.contatoDoTurno
+            ? await escritaCabeNoTurno(
+                input.supabase,
+                input.ctx.organizationId,
+                input.contatoDoTurno,
+                def.name,
+                argsRecord,
+              )
+            : await escritaAlcancaAConversa(
+                input.supabase,
+                input.ctx.organizationId,
+                input.ctx.actor,
+                def.name,
+                argsRecord,
+              );
           if (!escopo.permitido) {
             void auditMcpToolCall({
               ctx: input.ctx,
@@ -528,6 +573,23 @@ function wrapMcpTool(
             });
             argsRecord.lead_id = alvo.leadId;
           }
+        }
+
+        // Com contato do turno a lista já é só dele, e o id de aterro cai nele.
+        const recusaDoFiltro = input.contatoDoTurno
+          ? null
+          : recusaDeFiltroDeAterro(def.camposDeFiltro, higiene.descartados);
+        if (recusaDoFiltro !== null) {
+          void auditMcpToolCall({
+            ctx: input.ctx,
+            toolName: def.name,
+            args: argsAudit,
+            durationMs: Date.now() - startedAt,
+            success: false,
+            errorMessage: FILTRO_SEM_REGISTRO,
+          });
+          anotarEfeito("falhou");
+          return { permitido: false, motivo: FILTRO_SEM_REGISTRO, mensagem: recusaDoFiltro };
         }
 
         // ── ESCOPO DE FUNIL (spec 17 passo 3) ────────────────────────────────
@@ -724,6 +786,27 @@ function wrapMcpTool(
             ? {}
             : { motivo: motivoDoNegocioAMao }),
         });
+        // O TERCEIRO caminho do #484: o vazio declarado também AVISA na Central.
+        //
+        // O audit (caminhos 1 e 2) guarda a falha e o termo, e nem quem opera o
+        // agente nem o dono da loja leem audit log — o painel só é aberto por
+        // quem já desconfia. Sem este aviso, "procurou e não achou" continuava
+        // indistinguível de "não houve uso" fora do painel. Quem decide é
+        // `buscaVaziaAVisar`: só o vazio DECLARADO (motivo) e COM termo, para
+        // não transformar resposta vazia legítima em alarme. A gravação é
+        // acessória e NUNCA lança — o turno do cliente segue.
+        const vazioAVisar = buscaVaziaAVisar({ motivoDoVazio, termo: termoBuscado });
+        if (vazioAVisar !== null) {
+          void abreAvisoDeBuscaVazia(input.supabase, {
+            organizationId: input.ctx.organizationId,
+            requestId: input.ctx.requestId,
+            agentId: input.ctx.actor.type === "ai_agent" ? input.ctx.actor.agent_id : null,
+            toolName: def.name,
+            capacidade: catalogEntry(def.name)?.rotulo ?? null,
+            termo: vazioAVisar.termo,
+          });
+        }
+
         // O MESMO critério do audit: vazio declarado não é efeito (#484).
         anotarEfeito(motivoDoVazio === null ? "produziu_efeito" : "falhou");
         if (geracaoDaAgenda !== undefined && motivoDoVazio === null) {
@@ -731,7 +814,8 @@ function wrapMcpTool(
         }
         return result;
       } catch (err) {
-        const message = err instanceof Error ? err.message : "unknown_error";
+        // A mesma função do servidor MCP para a mensagem da exceção.
+        const message = err instanceof Error ? mensagemDaExcecao(input.ctx, def, err) : "unknown_error";
         void auditMcpToolCall({
           ctx: input.ctx,
           toolName: def.name,
@@ -813,7 +897,9 @@ export function pickToolsFromMcp(input: PickToolsInput): Record<string, Tool> {
   const result: Record<string, Tool> = {};
   const executarEscrita = criarFilaDeEscritasDoNegocio();
 
-  for (const id of input.toolIds) {
+  // #5317: a opção não acrescenta ferramenta (#5456, item 3); o conjunto é o
+  // mesmo, com ou sem campo marcado (ver `conjuntoComAFichaDaIA`).
+  for (const id of conjuntoComAFichaDaIA(input.toolIds, input.camposQueAIAPreenche ?? [])) {
     const def = getToolByName(id);
     if (!def) continue;
     if (def.name === HANDOFF_TOOL_NAME && !input.handoffToolEnabled) continue;
@@ -830,6 +916,9 @@ export function pickToolsFromMcp(input: PickToolsInput): Record<string, Tool> {
     // A marca era declaração sem efeito no runtime: eu a criei no catálogo e
     // não a apliquei aqui. Não montar é o que faz a declaração valer.
     if (catalogEntry(def.name)?.apenasHumano) continue;
+
+    // Só no turno que responde ao cliente: é ele que sabe entregar.
+    if (catalogEntry(def.name)?.apenasNoTurno && !input.ctx.entregarCobranca) continue;
 
     // Módulo opcional desligado nesta instalação (doc 37): a capacidade não
     // existe aqui, então nem chega ao modelo — mesmo que a versão publicada do

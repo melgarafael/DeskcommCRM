@@ -27,10 +27,28 @@ export const TEXTOS_MCP_OAUTH = {
   "Consultar contatos, conversas, negócios e relatórios.": {
     es: "Consultar contactos, conversaciones, negocios e informes.",
   },
+  "Ler as instruções dos assistentes de IA, os aprendizados anotados e o registro do que o assistente fez em cada conversa.":
+    {
+      es: "Leer las instrucciones de los asistentes de IA, los aprendizajes anotados y el registro de lo que el asistente hizo en cada conversación.",
+    },
   "Ler e alterar": { es: "Leer y modificar" },
   "Também criar e alterar contatos, negócios, agenda, tarefas e automações, como um administrador.": {
     es: "También crear y modificar contactos, negocios, agenda, tareas y automatizaciones, como un administrador.",
   },
+  "Nos assistentes de IA, preparar e testar rascunhos, que podem mudar as instruções, as ferramentas e o modelo. Publicar, voltar a uma versão anterior e anotar aprendizado continuam sendo feitos por você, na tela do CRM.":
+    {
+      es: "En los asistentes de IA, preparar y probar borradores, que pueden cambiar las instrucciones, las herramientas y el modelo. Publicar, volver a una versión anterior y anotar aprendizajes los sigues haciendo tú, en la pantalla del CRM.",
+    },
+  "Também gravar a ficha direto e comandar o atendimento": {
+    es: "También guardar la ficha directamente y controlar la atención",
+  },
+  'Gravar a ficha direto só vale junto de "Ler e alterar".': {
+    es: 'Guardar la ficha directamente solo vale junto con "Leer y modificar".',
+  },
+  "Grava a ficha do cliente na hora, sem proposta para confirmar, e deixa pausar, retomar, encerrar e reabrir o atendimento das conversas.":
+    {
+      es: "Guarda la ficha del cliente al instante, sin propuesta que confirmar, y permite pausar, retomar, cerrar y reabrir la atención de las conversaciones.",
+    },
   "E enviar mensagens de WhatsApp e materiais diretamente aos seus clientes, em nome da empresa.": {
     es: "Y enviar mensajes de WhatsApp y materiales directamente a tus clientes, en nombre de la empresa.",
   },
@@ -38,7 +56,6 @@ export const TEXTOS_MCP_OAUTH = {
     es: "Puedes desactivar esta conexión cuando quieras en la pantalla API Tokens del CRM.",
   },
   "Autorizando…": { es: "Autorizando…" },
-  Permitir: { es: "Permitir" },
   Cancelar: { es: "Cancelar" },
   "Durante um acompanhamento de suporte não é possível conectar aplicativos.": {
     es: "Durante un acompañamiento de soporte no es posible conectar aplicaciones.",

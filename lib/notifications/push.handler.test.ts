@@ -34,8 +34,13 @@ const carregarDestinatariosMock = vi.fn(
 vi.mock("./destinatarios-da-mensagem", () => ({
   carregarDestinatariosDaMensagem: (...args: unknown[]) => carregarDestinatariosMock(...args),
 }));
+// A marca da organização (#5886): o handler pergunta a `marcaDaSaida` e o que
+// entra no título depende da CAMADA que venceu o nome. O padrão aqui é a
+// instalação — as duas organizações diriam o mesmo, então nada de prefixo — e
+// cada teste que precisa de marca própria troca a origem.
+const marcaState = { nome: "Marca", origem: "instalacao" };
 vi.mock("@/lib/branding/saida", () => ({
-  marcaDaSaida: async () => ({ nome: "Marca" }),
+  marcaDaSaida: async () => ({ nome: marcaState.nome, origens: { nome: marcaState.origem, cor: marcaState.origem } }),
 }));
 vi.mock("./web_push", () => ({
   // Referências indiretas de propósito: o factory do `vi.mock` é hoisted
@@ -99,6 +104,8 @@ function grupoRow(payload: Record<string, unknown> = {}) {
 describe("webPushInboundHandler", () => {
   beforeEach(() => {
     state.vapidPronto = false;
+    marcaState.nome = "Marca";
+    marcaState.origem = "instalacao";
     enviarPushDaOrgMock.mockClear();
     enviarPushAoUsuarioMock.mockClear();
     enviarPushAQuemVeAConversaMock.mockClear();
@@ -160,6 +167,93 @@ describe("webPushInboundHandler", () => {
       expect(result).toMatchObject({ status: "skipped", detail: "sem_conversa" });
       expect(enviarPushDaOrgMock).not.toHaveBeenCalled();
       expect(enviarPushAQuemVeAConversaMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("a foto do contato no push é da organização dele", () => {
+    it.each([
+      ["org1/avatars/ct.jpg", "https://storage.test/org1/avatars/ct.jpg"],
+      ["org2/avatars/ct.jpg", null],
+      ["org1/../org2/avatars/ct.jpg", null],
+    ])("caminho %s", async (caminho, icone) => {
+      state.vapidPronto = true;
+      const assinar = vi.fn(async (c: string) => ({ data: { signedUrl: `https://storage.test/${c}` }, error: null }));
+      createAdminClientMock.mockReturnValue({ from: fromMock, storage: { from: () => ({ createSignedUrl: assinar }) } });
+      fromMock.mockImplementation(() => {
+        const q = {
+          select: () => q,
+          eq: () => q,
+          maybeSingle: async () => ({ data: { display_name: "Maria", avatar_storage_path: caminho }, error: null }),
+        };
+        return q;
+      });
+      await webPushInboundHandler.handle({
+        id: "e-foto", organization_id: "org1", event_type: "message.received", entity_kind: "message", entity_id: "m-foto",
+        payload: { conversation_id: "conv-foto", contact_id: "ct", body_preview: "oi", type: "text" },
+        metadata: {}, consumed_by: [], attempts: 0,
+      });
+      createAdminClientMock.mockReturnValue({ from: fromMock });
+      expect(assinar).toHaveBeenCalledTimes(icone ? 1 : 0);
+      expect(enviarPushAQuemVeAConversaMock.mock.calls[0]![2].icon ?? null).toBe(icone);
+    });
+  });
+
+  describe("a empresa do chamado no título (#5886)", () => {
+    beforeEach(() => {
+      state.vapidPronto = true;
+      // O contato da conversa: é o que o handler lê para montar o "quem".
+      fromMock.mockImplementation(() => {
+        const q = {
+          select: () => q,
+          eq: () => q,
+          maybeSingle: async () => ({ data: { display_name: "Maria" }, error: null }),
+        };
+        return q;
+      });
+    });
+
+    function inboundRow(payload: Record<string, unknown> = {}) {
+      return {
+        id: "e-marca",
+        organization_id: "org1",
+        event_type: "message.received",
+        entity_kind: "message",
+        entity_id: "m-marca",
+        payload: { conversation_id: "conv-marca", contact_id: "ct-marca", body_preview: "oi", type: "text", ...payload },
+        metadata: {},
+        consumed_by: [],
+        attempts: 0,
+      };
+    }
+
+    /**
+     * O QUE O DEFEITO DEIXAVA PASSAR: o handler lia a marca e a descartava
+     * (`void input.brand`), então os dois pushs de quem atende duas empresas
+     * eram o mesmo texto. Agora o título diz de qual organização veio.
+     */
+    it("marca DA ORGANIZAÇÃO entra no título, antes do contato", async () => {
+      marcaState.nome = "Clínica A";
+      marcaState.origem = "organizacao";
+      await webPushInboundHandler.handle(inboundRow());
+      const payload = enviarPushAQuemVeAConversaMock.mock.calls[0]![2];
+      expect(payload.title).toBe("Clínica A · Maria");
+    });
+
+    it("sem nome do contato, o título ainda diz a empresa", async () => {
+      marcaState.nome = "Clínica A";
+      marcaState.origem = "organizacao";
+      fromMock.mockImplementation(semLinha);
+      await webPushInboundHandler.handle(inboundRow({ contact_id: undefined }));
+      expect(enviarPushAQuemVeAConversaMock.mock.calls[0]![2].title).toBe("Clínica A · Nova mensagem");
+    });
+
+    it("marca que veio da instalação não vira prefixo — nenhuma organização a reivindica", async () => {
+      marcaState.nome = "Marca da instalação";
+      marcaState.origem = "instalacao";
+      await webPushInboundHandler.handle(inboundRow());
+      const payload = enviarPushAQuemVeAConversaMock.mock.calls[0]![2];
+      expect(payload.title).toBe("Maria");
+      expect(payload.title).not.toContain("·");
     });
   });
 

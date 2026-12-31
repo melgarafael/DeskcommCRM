@@ -187,11 +187,12 @@ describe("qualificacaoEmCurso — as quatro condições", () => {
     expect(qualificacaoEmCurso({ ...fatos, comHumano: true })).toBe(false);
   });
 
-  it("silenciadoAgora: passado não cala, futuro cala, lixo não cala", () => {
+  it("silenciadoAgora: passado não cala, futuro cala, infinidade cala, lixo não cala", () => {
     expect(silenciadoAgora(null, NOW)).toBe(false);
     expect(silenciadoAgora("2026-11-07T11:59:59Z", NOW)).toBe(false);
     expect(silenciadoAgora("2026-11-07T12:00:01Z", NOW)).toBe(true);
-    expect(silenciadoAgora("infinity", NOW)).toBe(false);
+    // Pausa manual grava 'infinity' no timestamptz; o Date.parse vira NaN.
+    expect(silenciadoAgora("infinity", NOW)).toBe(true);
     expect(silenciadoAgora("não-é-data", NOW)).toBe(false);
   });
 });

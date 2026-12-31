@@ -60,6 +60,7 @@ interface Linha {
   body: string | null;
   edited_at: string | null;
   revoked_at: string | null;
+  sent_via?: string | null;
 }
 
 function linha(
@@ -321,6 +322,43 @@ describe("a edição da mensagem ENVIADA continua funcionando", () => {
     );
     expect(rows[0]!.body).toBe("valor certo");
     expect(rows[0]!.edited_at).not.toBeNull();
+  });
+});
+
+describe("o eco da edição ASSINADA não põe o nome no histórico", () => {
+  const GRUPO = "120363000000000001@g.us";
+
+  it("mensagem do CRM editada em grupo: o eco `*Nome*\\ntexto` grava só `texto`", async () => {
+    // O envio grava o corpo sem a assinatura; a rota de edição a reaplica no
+    // canal; o eco devolve o texto COM ela. O histórico tem que seguir sem.
+    const rows = [{ ...linha("m-crm", "3EB0DOCRM", "valor errado", "outbound"), sent_via: "user" }];
+    await dispatchWahaEvent(
+      makeAdmin(rows),
+      SESSION,
+      enviadaEditada(GRUPO, "3EB0DOCRM", "*Nadine Souza*\nvalor certo"),
+      "req-ass-1",
+    );
+    expect(rows[0]!.body).toBe("valor certo");
+    expect(rows[0]!.edited_at).not.toBeNull();
+    // Sabotagem: sem a segunda escrita (só humano/IA) o corpo fica
+    // "*Nadine Souza*\nvalor certo" e este caso fica vermelho.
+  });
+
+  it("o que alguém digitou no CELULAR começando com negrito fica como veio", async () => {
+    const rows = [{ ...linha("m-cel", "3EB0CELULAR", "antes", "outbound"), sent_via: "external_device" }];
+    await dispatchWahaEvent(
+      makeAdmin(rows),
+      SESSION,
+      enviadaEditada(GRUPO, "3EB0CELULAR", "*Atenção*\nprazo amanhã"),
+      "req-ass-2",
+    );
+    expect(rows[0]!.body).toBe("*Atenção*\nprazo amanhã");
+  });
+
+  it("a RECEBIDA que começa com negrito também fica como veio", async () => {
+    const rows = [linha("m-rec", `false_${CHAT_A}_3EB0RECEB`, "antes")];
+    await dispatchWahaEvent(makeAdmin(rows), SESSION, recebidaEditada(CHAT_A, "3EB0RECEB", "*Oi*\ntudo bem"), "req-ass-3");
+    expect(rows[0]!.body).toBe("*Oi*\ntudo bem");
   });
 });
 

@@ -105,6 +105,8 @@ async function run(candidate: unknown = job): Promise<void> {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.query.mockImplementation(async (sql: string, values: unknown[]) => {
+    // #5593: o turno pulado pelo handoff grava a pendência da pausa na conversa.
+    if (values.includes("inbound_pendente_na_pausa")) return { rows: [], rowCount: 1 };
     expect(sql).toBe("select enabled from org_guardrail_layers where organization_id = $1 and layer = $2");
     expect(values).toEqual([IDS.organization, CAMADA_RESTRICAO_COMERCIAL]);
     return { rows: [{ enabled: false }] };

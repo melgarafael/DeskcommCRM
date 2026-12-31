@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
 import { z } from "zod";
 
+import type { Json } from "@/lib/database.types";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
@@ -43,23 +44,25 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   const supabase = authz.supabase;
   // Consolidado numa unica query (o texto original consultava crm_proposals
   // duas vezes) — ja traz lead_id/contact_id que so seriam usados depois.
-  const { data: proposta } = await supabase
+  const { data: proposta, error: proposalError } = await supabase
     .from("crm_proposals")
     .select("lead_id, contact_id, titulo, condicoes, valid_until, briefing_json, status, revision, moeda")
     .eq("organization_id", authz.organizationId)
     .eq("id", id)
     .maybeSingle();
+  if (proposalError) return fail("internal_error", t("Falha ao carregar a proposta."), 500, { requestId });
   if (!proposta) return fail("not_found", t("Proposta não encontrada."), 404, { requestId });
   if (proposta.status !== "rascunho" || proposta.revision !== parsed.data.revision) {
     return fail("proposal_context_stale", t("A proposta mudou. Gere as sugestões de novo."), 409, { requestId });
   }
 
-  const { data: itens } = await supabase
+  const { data: itens, error: itemsError } = await supabase
     .from("crm_proposal_items")
     .select("id, product_id, descricao, quantidade, preco_unitario_cents, desconto_cents, position")
     .eq("organization_id", authz.organizationId)
     .eq("proposal_id", id)
     .order("position");
+  if (itemsError) return fail("internal_error", t("Falha ao carregar os itens."), 500, { requestId });
 
   const briefing =
     proposta.briefing_json && typeof proposta.briefing_json === "object" && !Array.isArray(proposta.briefing_json)
@@ -90,41 +93,39 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
     return fail("validation_failed", t(resolvido.motivo), 422, { requestId });
   }
 
-  const { data: atualizada, error } = await supabase
-    .from("crm_proposals")
-    .update({
-      titulo: estadoDepois.titulo,
-      condicoes: estadoDepois.condicoes,
-      valid_until: estadoDepois.valid_until,
-      briefing_json: estadoDepois.briefing,
-      total_cents: resolvido.totalCents,
-      pricing_status: resolvido.pricingStatus,
-      revision: parsed.data.revision + 1,
-    })
-    .eq("organization_id", authz.organizationId)
-    .eq("id", id)
-    .eq("revision", parsed.data.revision)
-    .select("id, revision")
-    .maybeSingle();
-  if (error || !atualizada) {
+  const campos: { [key: string]: Json | undefined } = {
+    titulo: estadoDepois.titulo,
+    condicoes: estadoDepois.condicoes,
+    valid_until: estadoDepois.valid_until,
+    briefing_json: estadoDepois.briefing as Json,
+  };
+
+  // Cabeçalho (revision/total/campos), remoção dos itens antigos e inserção dos
+  // substitutos na MESMA transação do banco (#6259): uma falha no INSERT ou no
+  // DELETE desfaz tudo, deixando a proposta exatamente como antes e permitindo
+  // repetir a aplicação com a mesma revision.
+  const { data: novaRevision, error } = await supabase.rpc("fn_proposta_substitui_itens", {
+    p_org: authz.organizationId,
+    p_proposal: id,
+    p_revision: parsed.data.revision,
+    p_campos: campos,
+    p_total_cents: resolvido.totalCents,
+    p_pricing_status: resolvido.pricingStatus,
+    p_itens: resolvido.itens.map((it) => ({
+      product_id: it.product_id,
+      descricao: it.descricao,
+      quantidade: it.quantidade,
+      preco_unitario_cents: it.preco_unitario_cents,
+      desconto_cents: it.desconto_cents,
+      position: it.position,
+    })),
+  });
+  if (error) return fail("internal_error", t("Falha ao editar a proposta."), 500, { requestId });
+  if (novaRevision === null || novaRevision === undefined) {
     return fail("proposal_context_stale", t("A proposta mudou. Gere as sugestões de novo."), 409, { requestId });
   }
 
-  await supabase.from("crm_proposal_items").delete().eq("organization_id", authz.organizationId).eq("proposal_id", id);
-  if (resolvido.itens.length > 0) {
-    await supabase.from("crm_proposal_items").insert(
-      resolvido.itens.map((it) => ({
-        organization_id: authz.organizationId,
-        proposal_id: id,
-        product_id: it.product_id,
-        descricao: it.descricao,
-        quantidade: it.quantidade,
-        preco_unitario_cents: it.preco_unitario_cents,
-        desconto_cents: it.desconto_cents,
-        position: it.position,
-      })),
-    );
-  }
+  const revision = Number(novaRevision);
 
   // D10: proposta órfã (negócio apagado, `lead_id` nulo) segue editável pelo
   // assistente — só não há negócio para registrar atividade nele.
@@ -152,5 +153,5 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
     metadata: { quantidade_de_mudancas: parsed.data.mudancas.length },
   });
 
-  return ok({ id, revision: atualizada.revision, total_cents: resolvido.totalCents }, { requestId });
+  return ok({ id, revision, total_cents: resolvido.totalCents }, { requestId });
 }

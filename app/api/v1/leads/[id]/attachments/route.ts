@@ -15,12 +15,12 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { logger } from "@/lib/logger";
 import { isLeadAttachmentPathOwnedBy } from "@/lib/messaging/media/upload-validation";
+import { MAX_MEDIA_BYTES, recusaDeAnexoGrande } from "@/lib/messaging/media/types";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 
 export const dynamic = "force-dynamic";
 
 const BUCKET = "internal-media";
-const MAX_BYTES = 50 * 1024 * 1024; // 50 MB
 
 const ALLOWED_MIMES = new Set([
   "application/pdf",
@@ -155,7 +155,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const orgId = organizationId;
 
   // 1 MB de folga para o envelope multipart; o file.size abaixo é o check do anexo.
-  const corpo = await lerCorpoComTeto(req, MAX_BYTES + 1_048_576, {
+  const corpo = await lerCorpoComTeto(req, MAX_MEDIA_BYTES + 1_048_576, {
     requestId,
     idioma: authz.idioma,
     acimaDoTeto: t("O arquivo excede o limite de 50 MB."),
@@ -182,7 +182,9 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     return fail("validation_failed", t("Arquivo não informado."), 422, { requestId });
   }
 
-  if (file.size > MAX_BYTES) {
+  // A MESMA régua da tela (`recusaDeAnexoGrande`): se a tela for burlada — API,
+  // token, curl — a recusa acontece aqui, com a mesma frase e o mesmo teto.
+  if (recusaDeAnexoGrande(file.size) !== null) {
     return fail("payload_too_large", t("O arquivo excede o limite de 50 MB."), 413, { requestId });
   }
 

@@ -21,6 +21,8 @@
  */
 import { randomUUID } from "node:crypto";
 
+import { AppointmentSales } from "../../helpers/appointment-sales";
+
 export type OperacaoDaCadeia = "select" | "insert" | "update" | "upsert" | "delete";
 
 export type CadeiaRegistrada = {
@@ -110,7 +112,20 @@ function comparar(a: unknown, b: unknown): number | null {
   return sa < sb ? -1 : sa > sb ? 1 : 0;
 }
 
+/**
+ * Valor de uma coluna para casamento de filtro, com as colunas CALCULADAS da
+ * migration 9765 (issue #6473) emulado como o banco: `contato_pessoal` é
+ * `coalesce(..., false)` — uma linha de fixture que não declara a chave é
+ * tratada como não-pessoal, e só `true` explícito cai no filtro `= false`.
+ * `contato_dono_pessoal` continua sendo o valor cru (NULL quando ausente).
+ */
+function valorDaColunaFake(linha: Record<string, unknown>, coluna: string): unknown {
+  if (coluna === "contato_pessoal") return linha.contato_pessoal === true;
+  return linha[coluna];
+}
+
 class Cadeia {
+  private readonly sales = new AppointmentSales();
   private readonly condicoes: Condicao[] = [];
   private operacao: OperacaoDaCadeia | null = null;
   private payload: unknown = undefined;
@@ -167,18 +182,33 @@ class Cadeia {
   }
 
   eq(coluna: string, valor: unknown): this {
+    if (this.tabela === "calendar_appointments" && coluna.startsWith("sales.")) {
+      this.sales.addFilter(coluna, (value) => igual(value, valor));
+      return this.filtrar(coluna, valor, null);
+    }
     if (coluna === "organization_id" || (this.tabela === "organizations" && coluna === "id")) {
       this.filtraOrganizacao = true;
     }
-    return this.filtrar(coluna, valor, (l) => igual(l[coluna], valor));
+    return this.filtrar(coluna, valor, (l) => igual(valorDaColunaFake(l, coluna), valor));
   }
   neq(coluna: string, valor: unknown): this {
-    return this.filtrar(coluna, valor, (l) => !igual(l[coluna], valor));
+    if (this.tabela === "calendar_appointments" && coluna.startsWith("sales.")) {
+      this.sales.addFilter(coluna, (value) => !igual(value, valor));
+      return this.filtrar(coluna, valor, null);
+    }
+    // Como no Postgres: `nulo <> valor` não é verdadeiro, e a linha some.
+    return this.filtrar(coluna, valor, (l) => {
+      const atual = valorDaColunaFake(l, coluna);
+      return atual !== null && atual !== undefined && !igual(atual, valor);
+    });
   }
   in(coluna: string, valores: readonly unknown[]): this {
     return this.filtrar(coluna, valores, (l) => valores.some((v) => igual(l[coluna], v)));
   }
   is(coluna: string, valor: unknown): this {
+    if (this.tabela === "calendar_appointments" && coluna === "sales" && valor === null) {
+      return this.filtrar(coluna, valor, (row) => this.sales.hasNone(row, this.ctx.linhas.sales ?? []));
+    }
     return this.filtrar(coluna, valor, (l) =>
       valor === null ? l[coluna] === null || l[coluna] === undefined : l[coluna] === valor,
     );
@@ -224,7 +254,14 @@ class Cadeia {
     return this.filtrar(coluna, `${operador}.${String(valor)}`, null);
   }
   not(coluna: string, operador: string, valor: unknown): this {
-    return this.filtrar(coluna, { not: [operador, valor] }, null);
+    // `not.in` é aplicado: quem o usa corta linha, e sem ele a linha cortada apareceria. Como no banco,
+    // coluna nula não passa.
+    const lista = operador === "in" && typeof valor === "string" ? valor.replace(/^\(|\)$/g, "").split(",") : null;
+    return this.filtrar(
+      coluna,
+      { not: [operador, valor] },
+      lista && ((l) => l[coluna] != null && !lista.includes(String(l[coluna]))),
+    );
   }
   or(expressao: string, _opcoes?: unknown): this {
     return this.filtrar("or", expressao, null);
@@ -335,6 +372,7 @@ class Cadeia {
 
 class ChamadaRpc {
   private resultado: Promise<Resultado> | null = null;
+  private intervalo: [number, number] | null = null;
   constructor(
     private readonly ctx: Contexto,
     private readonly nome: string,
@@ -351,6 +389,11 @@ class ChamadaRpc {
     return this;
   }
   limit(): this {
+    return this;
+  }
+  /** Aplicado ao `data` declarado em lista: sem o corte, quem lê em páginas receberia a mesma linha várias vezes. */
+  range(de: number, ate: number): this {
+    this.intervalo = [de, ate];
     return this;
   }
   returns(): this {
@@ -378,11 +421,13 @@ class ChamadaRpc {
   ): Promise<A | B> {
     this.resultado ??= Promise.resolve().then(() => {
       const valor = this.ctx.rpc[this.nome];
+      const corte = this.intervalo;
+      const pagina = (data: unknown) => (corte && Array.isArray(data) ? data.slice(corte[0], corte[1] + 1) : data);
       if (typeof valor === "function") {
         const r = (valor as (args: Record<string, unknown>) => { data?: unknown; error?: unknown })(this.args);
-        return { data: r?.data ?? null, error: r?.error ?? null, count: null, status: r?.error ? 400 : 200 };
+        return { data: pagina(r?.data ?? null), error: r?.error ?? null, count: null, status: r?.error ? 400 : 200 };
       }
-      return { data: valor ?? null, error: null, count: null, status: 200 };
+      return { data: pagina(valor ?? null), error: null, count: null, status: 200 };
     });
     return this.resultado.then(aoCumprir, aoFalhar);
   }
@@ -476,6 +521,21 @@ export function criarClienteAdminFalso(opts: OpcoesDoFalso): {
     "cliente",
   );
   return { cliente, cadeias: ctx.cadeias, rpcs: ctx.rpcs, uploads: ctx.uploads, linhas };
+}
+
+/**
+ * As cadeias que a ROTA fez, sem a leitura da guarda por endereço (`lib/api/recurso-pessoal.ts`), que
+ * roda na autenticação, antes do teto. Só sai a PRIMEIRA cadeia, e só se for exatamente a da guarda:
+ * leitura por organização, id e marca. Qualquer outra continua aparecendo.
+ */
+export function cadeiasDepoisDaGuarda(cadeias: CadeiaRegistrada[]): CadeiaRegistrada[] {
+  const primeira = cadeias[0];
+  const colunas = primeira?.filtros.map(([coluna]) => coluna).join() ?? "";
+  const daGuarda =
+    primeira?.operacao === "select" &&
+    /^organization_id,id,(is_personal|contato_pessoal)$/.test(colunas) &&
+    primeira.filtros[2]?.[1] === false;
+  return daGuarda ? cadeias.slice(1) : cadeias;
 }
 
 /**

@@ -31,7 +31,7 @@ import { logger } from "@/lib/logger";
 import { createClient } from "@/lib/supabase/server";
 
 /**
- * Códigos, e não frases: a tela traduz (pt-BR/es) — a mesma régua das outras
+ * Códigos, e não frases: a tela traduz (pt-BR/es/en) — a mesma régua das outras
  * actions de configuração.
  */
 export type ErroDaEscolhaDaCamada = "sessao" | "somente_leitura" | "validacao" | "falha";

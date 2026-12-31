@@ -37,12 +37,19 @@ import ts from "typescript";
 import {
   comHandoffSeOrcamentoAcabar,
   HANDOFF_REASON_ORCAMENTO,
+  RESUMO_DO_HANDOFF_POR_MODELO_FORA_DO_PLANO,
   RESUMO_DO_HANDOFF_POR_ORCAMENTO,
+  TITULO_DO_HANDOFF_POR_MODELO_FORA_DO_PLANO,
   TITULO_DO_HANDOFF_POR_ORCAMENTO,
 } from "@/lib/agent-engine/agent/inbound-turn";
 import type { DesfechoDoAviso } from "@/lib/agent-engine/agent/aviso-de-escalacao";
 import { corpoDoBloqueio } from "@/lib/agent-engine/edge/llm/orcamento";
-import { LlmBudgetExceededError } from "@/lib/agent-engine/edge/llm/run-model-call";
+import { LlmTetoDoAtendimentoError } from "@/lib/agent-engine/edge/llm/erro-do-provedor";
+import {
+  RESUMO_DO_HANDOFF_POR_CUSTO,
+  TITULO_DO_HANDOFF_POR_CUSTO,
+} from "@/lib/agent-engine/agent/limite-por-atendimento";
+import { LlmBudgetExceededError, LlmModeloForaDoPlanoError } from "@/lib/agent-engine/edge/llm/run-model-call";
 import { montarBriefingDaPassagem } from "@/lib/escalacao/briefing-da-passagem";
 
 const RAIZ = process.cwd();
@@ -126,7 +133,10 @@ describe("a escolta do orçamento", () => {
     const { pool, chamadas } = poolFalso();
     const log = logFalso();
 
-    const devolvido = await comHandoffSeOrcamentoAcabar(contexto(pool, log), async () => "turno ok");
+    const devolvido = await comHandoffSeOrcamentoAcabar(
+      contexto(pool, log),
+      async () => "turno ok",
+    );
 
     expect(devolvido).toBe("turno ok");
     expect(chamadas, "handoff disparado num turno que deu certo").toEqual([]);
@@ -189,13 +199,51 @@ describe("a escolta do orçamento", () => {
     expect(passagem?.params).toContain("orcamento_de_ia");
   });
 
+  it("custo máximo por atendimento: a mesma passagem, com o título e o resumo DESTE limite", async () => {
+    const { pool, chamadas } = poolFalso();
+    const avisar = avisoEspiao();
+    const erro = new LlmTetoDoAtendimentoError(61.2, 50);
+
+    await expect(
+      comHandoffSeOrcamentoAcabar(contexto(pool, logFalso(), avisar), async () => {
+        throw erro;
+      }),
+    ).rejects.toBe(erro);
+
+    expect(avisar).toHaveBeenCalledTimes(1);
+    expect(chamadas.some((c) => c.sql.includes("set force_human = true"))).toBe(true);
+    const inbox = chamadas.find((c) => c.sql.includes("agent_inbox_items"));
+    expect(inbox?.params).toContain(TITULO_DO_HANDOFF_POR_CUSTO);
+    // Mandar mexer no orçamento do mês não resolveria: o resumo aponta o limite do agente.
+    const passagem = chamadas.find((c) => c.sql.includes("insert into passagens_de_atendimento"));
+    expect(JSON.stringify(passagem?.params)).toContain(JSON.stringify(RESUMO_DO_HANDOFF_POR_CUSTO).slice(1, -1));
+  });
+
+  it("⭐ modelo fora do plano: o mesmo humano, com título e resumo próprios (não fala em teto)", async () => {
+    const { pool, chamadas } = poolFalso();
+    const erro = new LlmModeloForaDoPlanoError();
+    await expect(
+      comHandoffSeOrcamentoAcabar(contexto(pool, logFalso()), async () => {
+        throw erro;
+      }),
+    ).rejects.toBe(erro);
+    expect(chamadas.some((c) => c.sql.includes("set force_human = true"))).toBe(true);
+    const inbox = chamadas.find((c) => c.sql.includes("agent_inbox_items"));
+    expect(inbox?.params).toContain(TITULO_DO_HANDOFF_POR_MODELO_FORA_DO_PLANO);
+    expect(inbox?.params).not.toContain(TITULO_DO_HANDOFF_POR_ORCAMENTO);
+    expect(JSON.stringify(chamadas.map((c) => c.params))).toContain(RESUMO_DO_HANDOFF_POR_MODELO_FORA_DO_PLANO.slice(0, 60));
+    expect(RESUMO_DO_HANDOFF_POR_MODELO_FORA_DO_PLANO).not.toMatch(/teto|orçamento/i);
+  });
+
   it("o resumo do handoff é texto fixo + checkpoint — nunca um resumo gerado", async () => {
     const { pool, chamadas } = poolFalso();
     const chamada = vi.fn(async () => {
       throw new LlmBudgetExceededError();
     });
 
-    await expect(comHandoffSeOrcamentoAcabar(contexto(pool, logFalso()), chamada)).rejects.toThrow();
+    await expect(
+      comHandoffSeOrcamentoAcabar(contexto(pool, logFalso()), chamada),
+    ).rejects.toThrow();
 
     // A callback é a ÚNICA porta para o modelo nesta função, e ela rodou uma vez
     // (a que falhou). Gerar o resumo por LLM seria gastar exatamente o que acabou
@@ -209,7 +257,11 @@ describe("a escolta do orçamento", () => {
     // que é lida sob `fn_can_view_conversation`. A propriedade medida é a mesma
     // ("o humano assume com o contexto acumulado"); o que mudou foi onde olhar.
     const passagem = chamadas.find((c) => c.sql.includes("insert into passagens_de_atendimento"));
-    const corpo = String(passagem?.params?.find((p) => typeof p === "string" && p.includes(RESUMO_DO_HANDOFF_POR_ORCAMENTO)) ?? "");
+    const corpo = String(
+      passagem?.params?.find(
+        (p) => typeof p === "string" && p.includes(RESUMO_DO_HANDOFF_POR_ORCAMENTO),
+      ) ?? "",
+    );
     expect(corpo).toContain(RESUMO_DO_HANDOFF_POR_ORCAMENTO);
     expect(corpo, "o humano assume sem o contexto acumulado da conversa").toContain(
       RESUMO_DO_CHECKPOINT,
@@ -246,7 +298,10 @@ describe("a escolta do orçamento", () => {
     expect(avisar, "escolta que silencia sem avisar é o defeito original").toHaveBeenCalledTimes(1);
 
     const iForceHuman = chamadas.findIndex((c) => c.sql.includes("set force_human = true"));
-    expect(iForceHuman, "sem force_human não há passagem para medir a ordem contra").toBeGreaterThanOrEqual(0);
+    expect(
+      iForceHuman,
+      "sem force_human não há passagem para medir a ordem contra",
+    ).toBeGreaterThanOrEqual(0);
     expect(
       avisadoNaChamada,
       "o aviso saiu DEPOIS de force_human — a trava que ele acabou de armar veta o envio",
@@ -258,13 +313,11 @@ describe("a escolta do orçamento", () => {
     // jeito, mas quem for assumir precisa saber que o cliente está esperando sem
     // ter sido avisado — é o que muda a primeira frase que o atendente digita.
     const { pool, chamadas } = poolFalso();
-    const avisar = vi.fn(
-      async (): Promise<DesfechoDoAviso> => ({
-        avisado: false,
-        porque: "messaging_window_closed",
-        motivoCodigo: "fora_da_janela",
-      }),
-    );
+    const avisar = vi.fn(async (): Promise<DesfechoDoAviso> => ({
+      avisado: false,
+      porque: "messaging_window_closed",
+      motivoCodigo: "fora_da_janela",
+    }));
 
     await expect(
       comHandoffSeOrcamentoAcabar(contexto(pool, logFalso(), avisar), async () => {
@@ -342,14 +395,34 @@ function chamadasDoNucleo(texto: string) {
   const ast = ts.createSourceFile("inbound.ts", texto, ts.ScriptTarget.Latest, true);
   const chamadas: Array<{ tipo: "operacional" | "preview" | "sem_escolta"; texto: string }> = [];
   const visit = (node: ts.Node) => {
-    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "executarTurnoDoAgente") {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === "executarTurnoDoAgente"
+    ) {
       const ancestors: ts.Node[] = [];
       for (let p = node.parent; p; p = p.parent) ancestors.push(p);
       const owner = ancestors.find(ts.isFunctionDeclaration)?.name?.text;
-      const escoltado = ancestors.some(p => ts.isCallExpression(p) && ts.isIdentifier(p.expression) && p.expression.text === "comHandoffSeOrcamentoAcabar");
-      const preview = owner === "runAgentPreview" && node.arguments.length === 6 &&
-        node.arguments[1]?.kind === ts.SyntaxKind.NullKeyword && node.arguments[5]?.getText(ast) === "preview";
-      chamadas.push({ tipo: owner === "runAgentTurn" && escoltado ? "operacional" : preview ? "preview" : "sem_escolta", texto: node.getText(ast) });
+      const escoltado = ancestors.some(
+        (p) =>
+          ts.isCallExpression(p) &&
+          ts.isIdentifier(p.expression) &&
+          p.expression.text === "comHandoffSeOrcamentoAcabar",
+      );
+      const preview =
+        owner === "runAgentPreview" &&
+        node.arguments.length === 6 &&
+        node.arguments[1]?.kind === ts.SyntaxKind.NullKeyword &&
+        node.arguments[5]?.getText(ast) === "preview";
+      chamadas.push({
+        tipo:
+          owner === "runAgentTurn" && escoltado
+            ? "operacional"
+            : preview
+              ? "preview"
+              : "sem_escolta",
+        texto: node.getText(ast),
+      });
     }
     ts.forEachChild(node, visit);
   };
@@ -359,25 +432,40 @@ function chamadasDoNucleo(texto: string) {
 
 describe("o call site — AST separa prévia sem job do turno operacional escoltado", () => {
   const fonteInbound = readFileSync(INBOUND, "utf8");
-  const ESCOLTADO = "() => executarTurnoDoAgente(deps, job, pool, ctx, input),";
+  // A chamada operacional mora dentro das DUAS escoltas (orçamento por fora,
+  // assinatura por dentro — #3371). O controle negativo retira a de orçamento e
+  // mantém o número de chamadas, então o detector tem de acusar pela posição na
+  // árvore, não pela contagem.
+  const ESCOLTADO = "comHandoffSeOrcamentoAcabar(escoltaDoTurno, () =>";
 
   it("há uma única entrada operacional escoltada e uma prévia explicitamente sem job", () => {
     const calls = chamadasDoNucleo(fonteInbound);
-    expect(calls.map(c => c.tipo).sort()).toEqual(["operacional", "preview"]);
+    expect(calls.map((c) => c.tipo).sort()).toEqual(["operacional", "preview"]);
     const ast = ts.createSourceFile("inbound.ts", fonteInbound, ts.ScriptTarget.Latest, true);
-    const declarations = ast.statements.filter(ts.isFunctionDeclaration).filter(n => n.name?.text === "executarTurnoDoAgente");
+    const declarations = ast.statements
+      .filter(ts.isFunctionDeclaration)
+      .filter((n) => n.name?.text === "executarTurnoDoAgente");
     expect(declarations).toHaveLength(1);
-    expect(declarations[0]!.modifiers?.some(m => m.kind === ts.SyntaxKind.ExportKeyword) ?? false).toBe(false);
+    expect(
+      declarations[0]!.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) ?? false,
+    ).toBe(false);
   });
 
   function auxiliaresForaDoNucleo(texto: string) {
     const ast = ts.createSourceFile("inbound.ts", texto, ts.ScriptTarget.Latest, true);
     const encontrados: Array<{ nome: string; owner: string | undefined }> = [];
     const visit = (node: ts.Node) => {
-      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && ["classifyStage", "maybeCompact"].includes(node.expression.text)) {
+      if (
+        ts.isCallExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        ["classifyStage", "maybeCompact"].includes(node.expression.text)
+      ) {
         let parent: ts.Node | undefined = node.parent;
         while (parent && !ts.isFunctionDeclaration(parent)) parent = parent.parent;
-        encontrados.push({ nome: node.expression.text, owner: parent && ts.isFunctionDeclaration(parent) ? parent.name?.text : undefined });
+        encontrados.push({
+          nome: node.expression.text,
+          owner: parent && ts.isFunctionDeclaration(parent) ? parent.name?.text : undefined,
+        });
       }
       ts.forEachChild(node, visit);
     };
@@ -386,28 +474,37 @@ describe("o call site — AST separa prévia sem job do turno operacional escolt
   }
   it("todos os auxiliares de classificação e compaction ficam dentro do núcleo", () => {
     const calls = auxiliaresForaDoNucleo(fonteInbound);
-    expect(new Set(calls.map(c => c.nome))).toEqual(new Set(["classifyStage", "maybeCompact"]));
-    expect(calls.filter(c => c.owner !== "executarTurnoDoAgente")).toEqual([]);
+    expect(new Set(calls.map((c) => c.nome))).toEqual(new Set(["classifyStage", "maybeCompact"]));
+    expect(calls.filter((c) => c.owner !== "executarTurnoDoAgente")).toEqual([]);
   });
 
   it("controle negativo: retirar a escolta é acusado mesmo mantendo o número de chamadas", () => {
-    const sabotado = fonteInbound.replace(ESCOLTADO, "() => Promise.resolve(),\n  );\n  await executarTurnoDoAgente(deps, job, pool, ctx, input);\n  void (");
+    const sabotado = fonteInbound.replace(ESCOLTADO, "((fn: () => Promise<unknown>) => fn)(");
     expect(sabotado).not.toBe(fonteInbound);
     expect(chamadasDoNucleo(sabotado)).toHaveLength(2);
-    expect(chamadasDoNucleo(sabotado).filter(c => c.tipo === "sem_escolta")).toHaveLength(1);
+    expect(chamadasDoNucleo(sabotado).filter((c) => c.tipo === "sem_escolta")).toHaveLength(1);
   });
   it("controle negativo: um novo atalho é acusado sem remover a escolta legítima", () => {
     const sabotado = `${fonteInbound}\nasync function atalho() { await executarTurnoDoAgente(a, b, c, d, e); }`;
-    expect(chamadasDoNucleo(sabotado).map(c => c.tipo).sort()).toEqual(["operacional", "preview", "sem_escolta"]);
+    expect(
+      chamadasDoNucleo(sabotado)
+        .map((c) => c.tipo)
+        .sort(),
+    ).toEqual(["operacional", "preview", "sem_escolta"]);
   });
   it("controle negativo: prévia não pode transportar um job operacional", () => {
-    const sabotado = fonteInbound.replace(/(await executarTurnoDoAgente\(\s*deps,\s*)null,/, "$1job,");
+    const sabotado = fonteInbound.replace(
+      /(await executarTurnoDoAgente\(\s*deps,\s*)null,/,
+      "$1job,",
+    );
     expect(sabotado).not.toBe(fonteInbound);
-    expect(chamadasDoNucleo(sabotado).filter(c => c.tipo === "sem_escolta")).toHaveLength(1);
+    expect(chamadasDoNucleo(sabotado).filter((c) => c.tipo === "sem_escolta")).toHaveLength(1);
   });
   it("controle negativo: um auxiliar fora do núcleo é acusado", () => {
     const sabotado = `${fonteInbound}\nasync function atalho() { await classifyStage(x); }`;
-    expect(auxiliaresForaDoNucleo(sabotado).filter(c => c.owner !== "executarTurnoDoAgente")).toEqual([{ nome: "classifyStage", owner: "atalho" }]);
+    expect(
+      auxiliaresForaDoNucleo(sabotado).filter((c) => c.owner !== "executarTurnoDoAgente"),
+    ).toEqual([{ nome: "classifyStage", owner: "atalho" }]);
   });
 
   it("o erro de orçamento se declara terminal — é o que a fila lê", () => {
@@ -423,13 +520,17 @@ describe("a fila trata veto de negócio como veto, não como incidente", () => {
   const fonteWorker = readFileSync(WORKER, "utf8").replace(/\s+/gu, " ");
   const fonteDisposicao = readFileSync(DISPOSICAO, "utf8").replace(/\s+/gu, " ");
   const DELEGACAO = "await disporJobAposFalha(pool, job, workerId, err, terminal, log);";
+  // O carimbo do claim já conferido (`claim.acquired_at`): sem ele, a disposição não
+  // grava nada e o reaper decide (tests/invariants/escrita-final-sem-carimbo.test.ts).
   const ROTEAMENTO =
-    'else if (terminal) { const reason = error instanceof Error ? error.message : String(error); ' +
-    'await cancelJob(pool, job.id, workerId, (reason.split("\\n", 1)[0] ?? "").slice(0, 300), claimOfJob(job)?.acquired_at); } ' +
-    "else { await failJob(pool, job.id, workerId, error, claimOfJob(job)?.acquired_at); }";
+    "if (terminal) { const reason = error instanceof Error ? error.message : String(error); " +
+    'await cancelJob(pool, job.id, workerId, (reason.split("\\n", 1)[0] ?? "").slice(0, 300), claim.acquired_at); } ' +
+    "else { await failJob(pool, job.id, workerId, error, claim.acquired_at); }";
 
   it("erro terminal vai para cancelJob; o resto continua em failJob", () => {
-    expect(fonteWorker.length, "guarda de vacuidade: arquivo do worker vazio").toBeGreaterThan(1000);
+    expect(fonteWorker.length, "guarda de vacuidade: arquivo do worker vazio").toBeGreaterThan(
+      1000,
+    );
     expect(fonteWorker).toContain('import { disporJobAposFalha } from "./dispor-job-apos-falha";');
     expect(fonteWorker).toContain(DELEGACAO);
     expect(
@@ -515,7 +616,9 @@ describe("o código morto de orçamento não volta", () => {
   });
 
   it("controle negativo: a varredura enxerga um leitor quando ele existe", () => {
-    const comLeitor = semComentarios('const x = row.is_throttled;\n// is_disabled num comentário\n');
+    const comLeitor = semComentarios(
+      "const x = row.is_throttled;\n// is_disabled num comentário\n",
+    );
     expect(comLeitor.includes("is_throttled")).toBe(true);
     expect(comLeitor.includes("is_disabled")).toBe(false);
   });
@@ -550,7 +653,9 @@ describe("os textos do orçamento nomeiam botões que existem", () => {
    * pegar a primeira ocorrência passou a capturar o tooltip em vez do rótulo.
    */
   function rotuloDoBotaoDeVolta(): string {
-    const bloco = fonteCabecalho.slice(fonteCabecalho.indexOf('data-testid="devolver-ao-automatico"'));
+    const bloco = fonteCabecalho.slice(
+      fonteCabecalho.indexOf('data-testid="devolver-ao-automatico"'),
+    );
     const fechamento = bloco.indexOf("</Button>");
     const corpoDoBotao = fechamento === -1 ? bloco : bloco.slice(0, fechamento);
     const ocorrencias = [...corpoDoBotao.matchAll(/t\("([^"]+)"\)/g)];
@@ -588,7 +693,9 @@ describe("os textos do orçamento nomeiam botões que existem", () => {
       't("Voltar para a IA")',
     );
     expect(renomeado).not.toBe(fonteCabecalho);
-    const blocoRenomeado = renomeado.slice(renomeado.indexOf('data-testid="devolver-ao-automatico"'));
+    const blocoRenomeado = renomeado.slice(
+      renomeado.indexOf('data-testid="devolver-ao-automatico"'),
+    );
     const fechamentoRenomeado = blocoRenomeado.indexOf("</Button>");
     const corpoRenomeado =
       fechamentoRenomeado === -1 ? blocoRenomeado : blocoRenomeado.slice(0, fechamentoRenomeado);

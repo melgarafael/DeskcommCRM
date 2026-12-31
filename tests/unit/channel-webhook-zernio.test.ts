@@ -101,9 +101,9 @@ describe("parse — o que ACEITA", () => {
 
   it("descarta anexo sem url em vez de guardar entrada quebrada", () => {
     const r = parseZernioInbound(
-      payload({}, { attachments: [{ type: "image", url: "https://x/1" }, { type: "image" }, null] }),
+      payload({}, { attachments: [{ type: "image", url: "https://zernio.com/api/v1/whatsapp/media/abc123" }, { type: "image" }, null] }),
     );
-    expect(r?.attachments).toEqual([{ type: "image", url: "https://x/1" }]);
+    expect(r?.attachments).toEqual([{ type: "image", url: "https://zernio.com/api/v1/whatsapp/media/abc123" }]);
   });
 });
 
@@ -316,5 +316,46 @@ describe("mídia", () => {
   it("a url do anexo é endpoint AUTENTICADO — sem Bearer devolve 401", () => {
     const init = zernioMediaFetchInit("sk_x") as { headers: Record<string, string> };
     expect(init.headers.Authorization).toBe("Bearer sk_x");
+  });
+});
+
+describe("a mensagem citada no «Responder» (#5257)", () => {
+  // Forma do evento real: `metadata` no nível do EVENTO, com o id da plataforma
+  // repetido e um `messageId` que é o id interno do provedor.
+  const citando = (metadata: unknown) => parseZernioInbound(payload({ metadata }));
+
+  it("lê o id da plataforma da mensagem citada", () => {
+    const r = citando({
+      quotedMessageId: "wamid.AVISO",
+      quotedMessage: { messageId: "66aa00000000000000000001", platformMessageId: "wamid.AVISO" },
+    });
+    expect(r?.quotedExternalId).toBe("wamid.AVISO");
+  });
+
+  it("sem `quotedMessageId`, vale o `platformMessageId` da citada", () => {
+    const r = citando({
+      quotedMessage: { messageId: "66aa00000000000000000001", platformMessageId: "wamid.AVISO" },
+    });
+    expect(r?.quotedExternalId).toBe("wamid.AVISO");
+  });
+
+  it("mensagem sem citação devolve null", () => {
+    expect(parseZernioInbound(payload())?.quotedExternalId).toBeNull();
+  });
+
+  it("forma torta devolve null sem lançar, e a mensagem segue entrando", () => {
+    for (const metadata of [
+      null,
+      "texto",
+      [],
+      { quotedMessageId: "" },
+      { quotedMessageId: 123 },
+      { quotedMessage: "wamid.AVISO" },
+      { quotedMessage: { messageId: "66aa00000000000000000001" } },
+    ]) {
+      const r = citando(metadata);
+      expect(r?.externalId, JSON.stringify(metadata)).toBe("wamid.ABC");
+      expect(r?.quotedExternalId, JSON.stringify(metadata)).toBeNull();
+    }
   });
 });

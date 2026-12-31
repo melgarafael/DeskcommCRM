@@ -150,6 +150,15 @@ export async function processLgpdExport(event: EventRow): Promise<HandlerResult>
     };
   }
 
+  // Recusado por uma pessoa (#6680): o dado não sai, venha o evento que vier.
+  if (req.status === "refused") {
+    return {
+      consumer_key: "lgpd-export-worker.v1",
+      status: "skipped",
+      detail: "refused",
+    };
+  }
+
   if (req.request_type !== "data_request") {
     return {
       consumer_key: "lgpd-export-worker.v1",
@@ -212,7 +221,10 @@ export async function processLgpdExport(event: EventRow): Promise<HandlerResult>
     })
     .eq("organization_id", orgId)
     .eq("id", requestId)
+    // `refused` também: uma recusa (#6680) entre a leitura acima e este claim
+    // não pode ser reaberta — o dado sairia para quem a empresa recusou.
     .neq("status", "completed")
+    .neq("status", "refused")
     .or(`export_claimed_at.is.null,export_claimed_at.lt.${limiteDaReivindicacao}`)
     .select("id");
 

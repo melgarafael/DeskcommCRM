@@ -34,6 +34,7 @@ const ORGANIZACAO: Pick<Tables<"organizations">, "id" | "display_name" | "legal_
 };
 
 vi.mock("@/lib/auth/server", () => ({
+  mfaEmDivida: vi.fn(async () => false),
   loadAuthUser: async () => ({ id: "u1", support: null }),
   resolveActiveOrg: async () => ({ orgId: ORG, role: "admin" }),
 }));

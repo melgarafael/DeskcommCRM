@@ -45,6 +45,7 @@ export function useConversationNotes(conversationId: string | null) {
       : undefined,
     onChange,
     enabled: !!conversationId && podeConsultar,
+    queryKeys: [queryKey],
   });
 
   return query.data ?? [];

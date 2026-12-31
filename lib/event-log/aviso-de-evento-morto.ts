@@ -155,6 +155,24 @@ export const MENSAGEM_DO_NUMERO_OFICIAL_SEM_ATENDIMENTO = {
     "depois de conferir, marque-o como resolvido para voltar a ser avisado.",
 } as const;
 
+/**
+ * A mensagem do NÚMERO OFICIAL cuja entrega caiu NO MEIO dos efeitos, dentro da
+ * janela de retomada (#6301): a sexta família. O reprocessamento não sabe até
+ * onde a entrega foi, então não repete nada que possa dobrar (negócio, nota,
+ * despacho) e garante só o que aguenta repetir. O texto da quinta seria falso
+ * aqui: o prazo NÃO passou, e um negócio PODE ter nascido antes da queda. Título
+ * próprio pela mesma razão das outras: o dreno de handlers o exclui do dedupe.
+ */
+export const MENSAGEM_DO_NUMERO_OFICIAL_INTERROMPIDA = {
+  titulo: "Uma mensagem do número oficial foi interrompida no meio",
+  consequencia:
+    "Um cliente escreveu para o número oficial e a mensagem está no Inbox, mas o processamento dela foi interrompido no meio e não dá para saber até onde chegou. " +
+    "Para não repetir nada em dobro, só o pedido de sair (se houver) e a janela de 24 horas foram garantidos. A IA pode não ter respondido: confira a conversa e responda se for preciso.",
+  rearme:
+    "Enquanto este aviso estiver aberto, outras mensagens na mesma situação não abrem aviso novo: " +
+    "depois de conferir, marque-o como resolvido para voltar a ser avisado.",
+} as const;
+
 /** O aviso da quarta ou da quinta família: o que aconteceu e o que fazer primeiro, o técnico no fim. */
 export function avisoDaMensagemDoNumeroOficial(
   evento: { eventType: string; tentativas: number; motivo: string },

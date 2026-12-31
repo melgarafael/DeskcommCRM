@@ -23,6 +23,7 @@
  * organization_id check). The admin client bypasses RLS.
  */
 
+import { podeApagarAvatarManual } from "@/lib/contacts/avatar-manual";
 import { logger } from "@/lib/logger";
 import { isLeadAttachmentPathOwnedBy, isMediaPathInOrganization } from "@/lib/messaging/media/upload-validation";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -136,8 +137,14 @@ export async function cascadeRedactContact(args: CascadeArgs): Promise<CascadeRe
     // anonimizado, auditoria afirmando que a redação ocorreu, e o rosto ainda no
     // bucket sem ninguém capaz de achá-lo. Melhor abortar a cascata e
     // reprocessar do que anonimizar pela metade.
-    // Só o caminho exato que o cron grava. O ponteiro sai de qualquer forma.
-    if (avatarPath === `${args.organizationId}/avatars/${args.contactId}.jpg`) {
+    // Só o caminho exato que o cron grava, ou o da foto que a EQUIPE enviou
+    // (`{org}/avatars/manual/{uuid}.{png|jpg}`, migration 9663) — pela MESMA
+    // cerca que a rota usa para apagar a foto anterior. O ponteiro sai de
+    // qualquer forma.
+    if (
+      avatarPath === `${args.organizationId}/avatars/${args.contactId}.jpg` ||
+      podeApagarAvatarManual(avatarPath, args.organizationId)
+    ) {
       await enfileirarMidiaNaFila(admin, {
         organizationId: args.organizationId,
         requestId: args.requestId,

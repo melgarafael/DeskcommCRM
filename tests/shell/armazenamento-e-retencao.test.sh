@@ -139,7 +139,10 @@ check "nenhum docker pull foi chamado" nao_tem "$DOCKER_LOG" "pull"
 # guarda depois do pull não evita o disco cheio, que é o defeito da issue.
 linha_espaco="$(grep -n 'checar_espaco_para_atualizacao' "$KIT_DIR/update.sh" | head -n 1 | cut -d: -f1)"
 linha_backup="$(grep -n 'bash "\$KIT_DIR/backup.sh"' "$KIT_DIR/update.sh" | head -n 1 | cut -d: -f1)"
-linha_pull="$(grep -n '^if ! dc pull; then' "$KIT_DIR/update.sh" | head -n 1 | cut -d: -f1)"
+# Desde a #5580 o download mora em `baixar_imagens_da_versao`, chamada no passo
+# 3.5 (antes da pausa do banco).
+linha_pull="$(grep -n '^baixar_imagens_da_versao \.env' "$KIT_DIR/update.sh" | head -n 1 | cut -d: -f1)"
+check "o download foi encontrado no update.sh (a régua não é vácua)" [ -n "$linha_pull" ]
 check "a checagem de espaço vem antes do backup" [ "${linha_espaco:-0}" -lt "${linha_backup:-0}" ]
 check "a checagem de espaço vem antes do pull" [ "${linha_espaco:-0}" -lt "${linha_pull:-0}" ]
 

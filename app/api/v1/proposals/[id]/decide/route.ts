@@ -11,6 +11,7 @@ import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import { cancelaRetornoNoCrm } from "@/lib/followup/retorno-crm";
 import { logger } from "@/lib/logger";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { dataIsoNoFuso, fusoDaOrganizacao } from "@/lib/propostas/data-no-fuso";
 import { sePropostasDesligadas } from "@/lib/propostas/porta";
 
 export const dynamic = "force-dynamic";
@@ -38,7 +39,13 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   if (!parsed.success) return fail("validation_failed", t("Campos inválidos."), 422, { requestId });
 
   const supabase = authz.supabase;
-  const { data: proposta, error } = await supabase
+  // A validade vale no aceite, e não só quando a varredura diária passa: mesmo dia,
+  // no mesmo fuso, que `proposal-expiry` usa. Registrar a RECUSA não depende dela.
+  const hoje =
+    parsed.data.decisao === "aceita"
+      ? dataIsoNoFuso(new Date(), await fusoDaOrganizacao(supabase, authz.organizationId))
+      : null;
+  const decisao = supabase
     .from("crm_proposals")
     .update({
       status: parsed.data.decisao,
@@ -48,11 +55,31 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
     })
     .eq("organization_id", authz.organizationId)
     .eq("id", id)
-    .eq("status", "enviada")
+    .eq("status", "enviada");
+  const { data: proposta, error } = await (hoje
+    ? decisao.or(`valid_until.is.null,valid_until.gte.${hoje}`)
+    : decisao
+  )
     .select("id, lead_id, contact_id, retorno_id")
     .maybeSingle();
   if (error) return fail("internal_error", t("Falha ao registrar a decisão."), 500, { requestId });
   if (!proposta) {
+    if (hoje) {
+      const { data: atual } = await supabase
+        .from("crm_proposals")
+        .select("status")
+        .eq("organization_id", authz.organizationId)
+        .eq("id", id)
+        .maybeSingle();
+      if (atual?.status === "enviada" || atual?.status === "vencida") {
+        return fail(
+          "proposal_expired",
+          t("Esta proposta venceu pelo prazo de validade. Envie uma nova proposta para registrar o aceite."),
+          409,
+          { requestId },
+        );
+      }
+    }
     return fail("proposal_context_stale", t("Só é possível decidir sobre uma proposta enviada."), 409, { requestId });
   }
 

@@ -27,6 +27,7 @@ import {
   type PontoDeEmbedding,
 } from "@/lib/ai/embeddings/chave";
 import { gatewayHeaders, type ModelId } from "@/lib/ai/gateway";
+import { fetchDoEnderecoDoProvedor } from "@/lib/agent-engine/edge/llm/providers";
 import { logger } from "@/lib/logger";
 // O par (provedor, modelo): a mesma régua dos demais caminhos (issue #2377).
 import { ParProvedorModeloInvalidoError, validarParProvedorModelo } from "@/lib/ai/par-provedor-modelo";
@@ -122,6 +123,11 @@ async function prepararEmbedding(opts: EmbedOptions) {
       : createOpenAI({
         apiKey: chave.apiKey ?? "",
         ...(chave.baseUrl ? { baseURL: chave.baseUrl } : {}),
+        // Endereço próprio do ponto, escolhido pela organização: mesma régua de
+        // destino dos provedores de conversa (`fetchDoEnderecoDoProvedor`).
+        ...(chave.enderecoDaOrganizacao && chave.baseUrl
+          ? { fetch: fetchDoEnderecoDoProvedor(chave.baseUrl, chave.baseUrl) }
+          : {}),
       }).textEmbeddingModel(
         chave.provedor === "openrouter" ? modelId : modelId.replace(/^openai\//, ""),
       );

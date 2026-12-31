@@ -81,6 +81,10 @@ const JOB_DO_TURNO = {
   attempts: 1,
   claimed_by: "w",
   claimed_at: AGORA,
+  // O dono que o claim grava (#5999): sem `locked_by` e `claim_acquired_at`, o
+  // reagendamento do turno é recusado, como na produção.
+  locked_by: "w",
+  claim_acquired_at: "2026-10-20 14:59:40.123456+00",
   created_at: new Date(AGORA.getTime() - 60_000),
 };
 

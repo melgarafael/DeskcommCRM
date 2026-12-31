@@ -4,6 +4,13 @@ import { useT } from "@/hooks/i18n/useT";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import {
+  Sheet,
+  SheetContent,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
+import { Funnel } from "@/lib/ui/icons";
+import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
@@ -51,12 +58,34 @@ const STATUS_OPTIONS: Array<{ value: NonNullable<LeadFilters["status"]>; label: 
   { value: "lost", label: "Perdidos" },
 ];
 
+/**
+ * QUANTOS FILTROS ESTÃO LIGADOS — o número do botão «Filtros» no celular
+ * (#6466), a mesma régua do Inbox (#5465).
+ *
+ * A busca ENTRA aqui: abaixo de `md` ela também mora dentro da gaveta, então
+ * esconder o termo digitado sem contá-lo faria a lista parecer vazia por
+ * defeito. "Todos"/"all" explícitos não são filtro escolhido.
+ */
+export function contarFiltrosAtivos(filters: LeadFilters): number {
+  return [
+    !!filters.search?.trim(),
+    !!filters.owner && filters.owner !== "any",
+    !!filters.status && filters.status !== "all",
+    !!filters.overdueOnly,
+    !!filters.lostReason,
+    !!filters.lostCategory,
+    marcadoresDoFiltro(filters.tag).length > 0,
+  ].filter(Boolean).length;
+}
+
 export function FilterBar({ filters, onChange, leads, settings }: FilterBarProps) {
   const t = useT();
   const user = useUser();
   const { data: members } = useAssignableMembers(true);
   const { data: agents } = useAssignableAgents(true);
   const [searchInput, setSearchInput] = useState(filters.search ?? "");
+  const [gavetaDeFiltrosAberta, setGavetaDeFiltrosAberta] = useState(false);
+  const filtrosAtivos = contarFiltrosAtivos(filters);
 
   // Debounce search 250ms
   useEffect(() => {
@@ -208,8 +237,11 @@ export function FilterBar({ filters, onChange, leads, settings }: FilterBarProps
       ? t("Sem categoria")
       : (filters.lostCategory ?? t("Todas"));
 
-  return (
-    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-surface p-2">
+  // OS MESMOS CONTROLES nas duas larguras (#6466): no computador ficam na
+  // barra aberta de sempre; no celular, dentro da gaveta. Um só state, um só
+  // `onChange` — a gaveta só muda ONDE os filtros aparecem.
+  const conteudoDosFiltros = (
+    <div className="flex flex-wrap items-center gap-2">
       <Input
         type="search"
         placeholder={t("Buscar por título…")}
@@ -220,7 +252,11 @@ export function FilterBar({ filters, onChange, leads, settings }: FilterBarProps
 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="sm">
+          <Button
+            variant="outline"
+            size="sm"
+            ativo={!!filters.owner && filters.owner !== "any"}
+          >
             {t("Responsável")}: {ownerLabel}
           </Button>
         </DropdownMenuTrigger>
@@ -265,7 +301,11 @@ export function FilterBar({ filters, onChange, leads, settings }: FilterBarProps
 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="sm">
+          <Button
+            variant="outline"
+            size="sm"
+            ativo={!!filters.status && filters.status !== "all"}
+          >
             {t("Status")}: {statusLabel}
           </Button>
         </DropdownMenuTrigger>
@@ -285,7 +325,7 @@ export function FilterBar({ filters, onChange, leads, settings }: FilterBarProps
         <>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm">
+              <Button variant="outline" size="sm" ativo={!!filters.lostReason}>
                 {t("Motivo")}: {motivoLabel}
               </Button>
             </DropdownMenuTrigger>
@@ -308,7 +348,7 @@ export function FilterBar({ filters, onChange, leads, settings }: FilterBarProps
           {categoriasPerdidas.length > 0 ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="sm">
+                <Button variant="outline" size="sm" ativo={!!filters.lostCategory}>
                   {t("Categoria")}: {categoriaLabel}
                 </Button>
               </DropdownMenuTrigger>
@@ -335,7 +375,12 @@ export function FilterBar({ filters, onChange, leads, settings }: FilterBarProps
 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="sm" disabled={tagOptions.length === 0}>
+          <Button
+            variant="outline"
+            size="sm"
+            ativo={marcadoresEscolhidos.length > 0}
+            disabled={tagOptions.length === 0}
+          >
             {marcadoresEscolhidos[0] ? (
               <PontoDaEtiqueta tag={marcadoresEscolhidos[0]} className="mr-2" />
             ) : null}
@@ -417,5 +462,50 @@ export function FilterBar({ filters, onChange, leads, settings }: FilterBarProps
         </Button>
       )}
     </div>
+  );
+
+  return (
+    <>
+      {/* Computador: a barra aberta de sempre, intocada. */}
+      <div
+        data-testid="barra-de-filtros"
+        className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-surface p-2 max-md:hidden"
+      >
+        {conteudoDosFiltros}
+      </div>
+
+      {/* Celular: um botão «Filtros» com a contagem, abrindo a gaveta. */}
+      <Sheet open={gavetaDeFiltrosAberta} onOpenChange={setGavetaDeFiltrosAberta}>
+        <div className="flex items-center gap-2 rounded-lg border border-border bg-surface p-2 md:hidden">
+          <SheetTrigger asChild>
+            <button
+              type="button"
+              data-testid="abrir-filtros"
+              className="flex h-9 items-center gap-2 rounded-full border border-border bg-surface px-3 text-sm font-medium text-text md:hidden"
+            >
+              <Funnel size={16} aria-hidden />
+              {t("Filtros")}
+              {filtrosAtivos > 0 && (
+                <span
+                  data-testid="filtros-ativos"
+                  className="flex h-4 min-w-4 items-center justify-center rounded-full bg-accent-foreground/20 px-1 text-[10px] font-semibold tabular-nums"
+                >
+                  {filtrosAtivos}
+                </span>
+              )}
+            </button>
+          </SheetTrigger>
+        </div>
+        <SheetContent
+          side="bottom"
+          data-testid="gaveta-de-filtros"
+          aria-describedby={undefined}
+          className="max-h-[85dvh] space-y-2 overflow-y-auto rounded-t-2xl px-4 pt-4 pb-[calc(env(safe-area-inset-bottom)+1rem)] md:hidden"
+        >
+          <SheetTitle className="flex h-11 items-center text-sm">{t("Filtros")}</SheetTitle>
+          {conteudoDosFiltros}
+        </SheetContent>
+      </Sheet>
+    </>
   );
 }

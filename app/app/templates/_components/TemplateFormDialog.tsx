@@ -35,7 +35,9 @@ import {
   MAXIMO_DE_MIDIAS,
   TAMANHO_MAXIMO_DA_MIDIA,
   TAMANHO_MAXIMO_DO_AUDIO,
+  TAMANHO_MAXIMO_DO_VIDEO,
   ehMidiaDeAudio,
+  ehMidiaDeVideo,
   midiaDeAudioDe,
   type MidiaDeTemplate,
 } from "@/lib/templates/midias";
@@ -164,7 +166,13 @@ export function TemplateFormDialog({ open, onOpenChange, canShare, template, gru
     onSuccess: () => qc.invalidateQueries({ queryKey: TEMPLATES_KEY }),
   });
   const upload = useUploadTemplateMedia();
-  const pending = create.isPending || update.isPending || upload.isPending;
+  const [pending, setPending] = React.useState(false);
+  const salvandoRef = React.useRef(false);
+
+  function mudarAbertura(aberto: boolean) {
+    if (!aberto && salvandoRef.current) return;
+    onOpenChange(aberto);
+  }
 
   /** A LISTA da linha, na ordem gravada — a posição é a URL da prévia. */
   const listaDa = midiasGravadas;
@@ -207,6 +215,14 @@ export function TemplateFormDialog({ open, onOpenChange, canShare, template, gru
    */
   const total = mantidas.length + novas.length + audiosFinais;
   const estourou = total > MAXIMO_DE_MIDIAS;
+  /**
+   * #5277 — quantos VÍDEOS a resposta leva. A tela conta `File` (ainda sem
+   * linha) e entrada gravada pelo CAMINHO, e a régua distingue vídeo de imagem
+   * para o tipo não sair errado.
+   */
+  const videosMantidos = mantidas.filter(ehMidiaDeVideo).length;
+  const videosNovos = novas.filter((file) => file.type === "video/mp4").length;
+  const videosFinais = videosMantidos + videosNovos;
 
   /**
    * O preview da mídia JÁ gravada sai da própria rota de leitura. O índice é a
@@ -224,12 +240,19 @@ export function TemplateFormDialog({ open, onOpenChange, canShare, template, gru
     const aceitas: File[] = [];
     for (const file of Array.from(lista)) {
       // A MESMA régua da rota (que confere pela ASSINATURA dos bytes): aqui é
-      // só o aviso honesto antes do upload, não a autorização.
-      if (!/^image\/(jpeg|png)$/.test(file.type)) {
-        toast.error(t("A imagem precisa ser JPG ou PNG."));
+      // só o aviso honesto antes do upload, não a autorização. O vídeo é MP4
+      // (#5277) e tem teto próprio — o de imagem não serve para ele.
+      const ehVideo = file.type === "video/mp4";
+      const ehImagem = /^image\/(jpeg|png)$/.test(file.type);
+      if (!ehVideo && !ehImagem) {
+        toast.error(t("A mídia precisa ser uma imagem JPG/PNG ou um vídeo MP4."));
         continue;
       }
-      if (file.size > TAMANHO_MAXIMO_DA_MIDIA) {
+      if (ehVideo && file.size > TAMANHO_MAXIMO_DO_VIDEO) {
+        toast.error(t("O vídeo precisa ter até 16 MB."));
+        continue;
+      }
+      if (ehImagem && file.size > TAMANHO_MAXIMO_DA_MIDIA) {
         toast.error(t("A imagem precisa ter até 5 MB."));
         continue;
       }
@@ -266,6 +289,7 @@ export function TemplateFormDialog({ open, onOpenChange, canShare, template, gru
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (salvandoRef.current || estourou) return;
     /**
      * A RÉGUA, ANTES DE QUALQUER ESCRITA (#3009). As três seções são opcionais,
      * então o formulário pode chegar aqui sem conteúdo nenhum — e salvar isso
@@ -275,7 +299,8 @@ export function TemplateFormDialog({ open, onOpenChange, canShare, template, gru
      */
     const leitura = lerRespostaRapida({
       texto: body,
-      imagens: mantidas.length + novas.length,
+      imagens: mantidas.length + novas.length - videosFinais,
+      videos: videosFinais,
       audios: audiosFinais,
     });
     if (!leitura.ok) {
@@ -283,6 +308,8 @@ export function TemplateFormDialog({ open, onOpenChange, canShare, template, gru
       return;
     }
 
+    salvandoRef.current = true;
+    setPending(true);
     try {
       if (isEdit) {
         let persistidas = midiasGravadas;
@@ -372,246 +399,272 @@ export function TemplateFormDialog({ open, onOpenChange, canShare, template, gru
           onOpenChange(false);
         }
         toast.success(t("Resposta rápida criada."));
+        return;
       }
       onOpenChange(false);
     } catch {
       /* erro já mostrado pelo showApiError */
+    } finally {
+      salvandoRef.current = false;
+      setPending(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+    <Dialog open={open} onOpenChange={mudarAbertura}>
+      <DialogContent disableCloseButton={pending}>
         <DialogHeader>
           <DialogTitle>{isEdit ? t("Editar resposta rápida") : t("Nova resposta rápida")}</DialogTitle>
           <DialogDescription>
-            {t("Respostas rápidas: o texto cai no campo editável do Inbox; a imagem e o áudio entram na fila de anexos, com prévia, e você revisa antes de enviar.")}
+            {t("Respostas rápidas: o texto cai no campo editável do Inbox; a imagem, o vídeo e o áudio entram na fila de anexos, com prévia, e você revisa antes de enviar.")}
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={onSubmit} className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="tpl-title">{t("Título")}</Label>
-            <Input
-              id="tpl-title"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder={t("Saudação inicial")}
-              minLength={1}
-              maxLength={80}
-              required
-            />
-          </div>
-          {/*
-            TEXTO (#3009) — deixou de ser obrigatório. Era ele que impedia a
-            resposta de SÓ IMAGEM, um dos formatos que a issue pede.
-          */}
-          {/*
-            O CAMPO COM VARIÁVEIS (#3687) — o MESMO componente da automação,
-            do follow-up e da campanha. A lista de variáveis e a prévia saem do
-            catálogo; antes esta tela não oferecia nada e o operador tinha de
-            adivinhar o token.
-          */}
-          <CampoComVariaveis
-            id="tpl-body"
-            rotulo={t("Mensagem")}
-            fonte="inbox"
-            valor={body}
-            onChange={setBody}
-            placeholder={t("Oi {{primeiro_nome}}, tudo bem?")}
-            linhas={5}
-            maxLength={4096}
-            ajuda={t("Texto, imagem e áudio são opcionais: preencha o que a resposta leva.")}
-          />
-          <p className="text-xs text-muted-foreground">
-            {t('Para não depender do dado, ponha um texto de reserva: {{primeiro_nome|"aluno"}}.')}
-          </p>
-          {/*
-            AS IMAGENS (#2526) — o operador carrega as dele, sem depender do
-            catálogo de produtos. Prévia e remoção existem porque a aprovação é
-            dele: o que entra na conversa tem de ser o que ele viu aqui.
-          */}
-          <div className="space-y-2">
-            <Label htmlFor="tpl-midias">{t("Imagens (opcional)")}</Label>
-            <p className="text-xs text-muted-foreground">
-              {t("JPG ou PNG, até 5 MB por imagem. A imagem vai junto com o texto.")}
-            </p>
-            {(mantidas.length > 0 || novas.length > 0) && (
-              <ul className="flex flex-wrap gap-2">
-                {mantidas.map((midia) => (
-                  <li key={midia.storage_path} className="relative">
-                    <img
-                      src={urlDaGravada(midia)}
-                      alt={t("Imagem da resposta rápida")}
-                      className="size-16 rounded-md border border-border object-cover"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setRemovidas((atual) => [...atual, midia.storage_path])}
-                      aria-label={t("Remover imagem")}
-                      className="absolute -right-1.5 -top-1.5 rounded-full border border-border bg-background p-0.5 text-muted-foreground hover:text-foreground"
-                    >
-                      <X className="size-3" aria-hidden />
-                    </button>
-                  </li>
-                ))}
-                {novas.map((file, i) => (
-                  <li key={`${file.name}-${i}`} className="relative">
-                    <img
-                      src={urlsNovas[i]}
-                      alt={t("Prévia da imagem")}
-                      className="size-16 rounded-md border border-border object-cover"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setNovas((atual) => atual.filter((_, j) => j !== i))}
-                      aria-label={t("Remover imagem")}
-                      className="absolute -right-1.5 -top-1.5 rounded-full border border-border bg-background p-0.5 text-muted-foreground hover:text-foreground"
-                    >
-                      <X className="size-3" aria-hidden />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <div className="flex items-center gap-2">
-              <Input
-                id="tpl-midias"
-                type="file"
-                accept="image/jpeg,image/png"
-                multiple
-                className="sr-only"
-                onChange={(e) => {
-                  escolherArquivos(e.target.files);
-                  // Sem isto, escolher o MESMO arquivo duas vezes seguidas não
-                  // disparava `change` — e a segunda escolha some em silêncio.
-                  e.target.value = "";
-                }}
-              />
-              <Label
-                htmlFor="tpl-midias"
-                className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-input px-3 py-1.5 text-sm hover:bg-muted"
-              >
-                {t("Adicionar imagem")}
-              </Label>
-              {estourou && (
-                <p className="text-xs text-destructive">
-                  {t("Cada resposta rápida tem no máximo 5 mídias.")}
-                </p>
-              )}
-            </div>
-          </div>
-          {/*
-            O ÁUDIO (#2833) deixou de ser um MODO e virou uma seção ao lado das
-            outras (#3009): era o modo que impedia texto+áudio, imagem+áudio e
-            texto+imagem+áudio, e é o mesmo arquivo de antes — uma entrada de
-            `midias`, gravada pela MESMA rota das imagens.
-          */}
-          <div className="space-y-2">
-            <Label htmlFor="tpl-audio">{t("Arquivo de áudio")}</Label>
-            <Input
-              id="tpl-audio"
-              type="file"
-              accept=".ogg,.opus,.mp3,.aac,.amr,.wav"
-              onChange={(e) => escolherAudio(e.target.files)}
-            />
-            {/* A prévia do áudio ATUAL sai da mesma rota das imagens (por
-                posição): é o arquivo que o recurso já tem em `midias`. */}
-            {audioAtual && !arquivo && !removerAudio && (
-              <audio
-                controls
-                preload="none"
-                src={urlDaGravada(audioAtual)}
-                className="h-9 w-full"
-                aria-label={t("Áudio da resposta rápida")}
-              />
-            )}
-            {audioAtual && !arquivo && (
-              <Button type="button" variant="ghost" size="sm" disabled={pending}
-                onClick={() => setRemoverAudio((atual) => !atual)}>
-                {removerAudio ? t("Desfazer remoção do áudio") : t("Remover áudio")}
-              </Button>
-            )}
-            <p className="text-xs text-muted-foreground">
-              {removerAudio && !arquivo
-                ? t("O áudio será removido ao salvar.")
-                : audioAtual && !arquivo
-                  ? t("Áudio carregado nesta edição. Escolha outro arquivo para substituir.")
-                  : t("O áudio fica na biblioteca e entra no Inbox na fila de anexos, como o `/`.")}
-            </p>
-          </div>
-          {/* O GRUPO (#3245) — campo só existe quando a organização tem grupo.
-              Sem grupo cadastrado, o formulário é o de sempre: o "opcional"
-              vale também para o desenho, não só para o dado. */}
-          {grupos.length > 0 && (
+        <form onSubmit={onSubmit} aria-busy={pending}>
+          <fieldset disabled={pending} className="min-w-0 space-y-4 border-0 p-0">
             <div className="space-y-2">
-              <Label htmlFor="tpl-grupo">{t("Grupo (opcional)")}</Label>
-              <Select value={grupoId} onValueChange={setGrupoId}>
-                <SelectTrigger id="tpl-grupo">
-                  <SelectValue placeholder={t("Sem grupo")} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={SEM_GRUPO}>{t("Sem grupo")}</SelectItem>
-                  {grupos.map((grupo) => (
-                    <SelectItem key={grupo.id} value={grupo.id}>
-                      {grupo.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Label htmlFor="tpl-title">{t("Título")}</Label>
+              <Input
+                id="tpl-title"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder={t("Saudação inicial")}
+                minLength={1}
+                maxLength={80}
+                required
+              />
+            </div>
+            {/*
+              TEXTO (#3009) — deixou de ser obrigatório. Era ele que impedia a
+              resposta de SÓ IMAGEM, um dos formatos que a issue pede.
+            */}
+            {/*
+              O CAMPO COM VARIÁVEIS (#3687) — o MESMO componente da automação,
+              do follow-up e da campanha. A lista de variáveis e a prévia saem do
+              catálogo; antes esta tela não oferecia nada e o operador tinha de
+              adivinhar o token.
+            */}
+            <CampoComVariaveis
+              id="tpl-body"
+              rotulo={t("Mensagem")}
+              fonte="inbox"
+              valor={body}
+              onChange={setBody}
+              placeholder={t("Oi {{primeiro_nome}}, tudo bem?")}
+              linhas={5}
+              maxLength={4096}
+              ajuda={t("Texto, imagem, vídeo e áudio são opcionais: preencha o que a resposta leva.")}
+            />
+            <p className="text-xs text-muted-foreground">
+              {t('Para não depender do dado, ponha um texto de reserva: {{primeiro_nome|"aluno"}}.')}
+            </p>
+            {/*
+              AS IMAGENS (#2526) — o operador carrega as dele, sem depender do
+              catálogo de produtos. Prévia e remoção existem porque a aprovação é
+              dele: o que entra na conversa tem de ser o que ele viu aqui.
+            */}
+            <div className="space-y-2">
+              <Label htmlFor="tpl-midias">{t("Imagens e vídeos (opcional)")}</Label>
               <p className="text-xs text-muted-foreground">
-                {t("Organize as respostas por etapa da venda. Sem grupo, ela continua na lista de sempre.")}
+                {t("JPG/PNG até 5 MB por imagem ou um vídeo MP4 de até 16 MB. A mídia vai junto com o texto.")}
+              </p>
+              {(mantidas.length > 0 || novas.length > 0) && (
+                <ul className="flex flex-wrap gap-2">
+                  {mantidas.map((midia) => (
+                    <li key={midia.storage_path} className="relative">
+                      {ehMidiaDeVideo(midia) ? (
+                        <video
+                          src={urlDaGravada(midia)}
+                          controls
+                          preload="metadata"
+                          className="size-16 rounded-md border border-border object-cover"
+                          aria-label={t("Vídeo da resposta rápida")}
+                        />
+                      ) : (
+                        <img
+                          src={urlDaGravada(midia)}
+                          alt={t("Imagem da resposta rápida")}
+                          className="size-16 rounded-md border border-border object-cover"
+                        />
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setRemovidas((atual) => [...atual, midia.storage_path])}
+                        aria-label={t("Remover imagem")}
+                        className="absolute -right-1.5 -top-1.5 rounded-full border border-border bg-background p-0.5 text-muted-foreground hover:text-foreground"
+                      >
+                        <X className="size-3" aria-hidden />
+                      </button>
+                    </li>
+                  ))}
+                  {novas.map((file, i) => (
+                    <li key={`${file.name}-${i}`} className="relative">
+                      {file.type === "video/mp4" ? (
+                        <video
+                          src={urlsNovas[i]}
+                          controls
+                          preload="metadata"
+                          className="size-16 rounded-md border border-border object-cover"
+                          aria-label={t("Prévia do vídeo")}
+                        />
+                      ) : (
+                        <img
+                          src={urlsNovas[i]}
+                          alt={t("Prévia da imagem")}
+                          className="size-16 rounded-md border border-border object-cover"
+                        />
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setNovas((atual) => atual.filter((_, j) => j !== i))}
+                        aria-label={t("Remover imagem")}
+                        className="absolute -right-1.5 -top-1.5 rounded-full border border-border bg-background p-0.5 text-muted-foreground hover:text-foreground"
+                      >
+                        <X className="size-3" aria-hidden />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="flex items-center gap-2">
+                <Input
+                  id="tpl-midias"
+                  type="file"
+                  accept="image/jpeg,image/png,video/mp4"
+                  multiple
+                  className="sr-only"
+                  onChange={(e) => {
+                    escolherArquivos(e.target.files);
+                    // Sem isto, escolher o MESMO arquivo duas vezes seguidas não
+                    // disparava `change` — e a segunda escolha some em silêncio.
+                    e.target.value = "";
+                  }}
+                />
+                <Label
+                  htmlFor="tpl-midias"
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-input px-3 py-1.5 text-sm hover:bg-muted"
+                >
+                  {t("Adicionar imagem ou vídeo")}
+                </Label>
+                {estourou && (
+                  <p className="text-xs text-destructive">
+                    {t("Cada resposta rápida tem no máximo 5 mídias.")}
+                  </p>
+                )}
+              </div>
+            </div>
+            {/*
+              O ÁUDIO (#2833) deixou de ser um MODO e virou uma seção ao lado das
+              outras (#3009): era o modo que impedia texto+áudio, imagem+áudio e
+              texto+imagem+áudio, e é o mesmo arquivo de antes — uma entrada de
+              `midias`, gravada pela MESMA rota das imagens.
+            */}
+            <div className="space-y-2">
+              <Label htmlFor="tpl-audio">{t("Arquivo de áudio")}</Label>
+              <Input
+                id="tpl-audio"
+                type="file"
+                accept=".ogg,.opus,.mp3,.aac,.amr,.wav"
+                onChange={(e) => escolherAudio(e.target.files)}
+              />
+              {/* A prévia do áudio ATUAL sai da mesma rota das imagens (por
+                  posição): é o arquivo que o recurso já tem em `midias`. */}
+              {audioAtual && !arquivo && !removerAudio && (
+                <audio
+                  controls
+                  preload="none"
+                  src={urlDaGravada(audioAtual)}
+                  className="h-9 w-full"
+                  aria-label={t("Áudio da resposta rápida")}
+                />
+              )}
+              {audioAtual && !arquivo && (
+                <Button type="button" variant="ghost" size="sm" disabled={pending}
+                  onClick={() => setRemoverAudio((atual) => !atual)}>
+                  {removerAudio ? t("Desfazer remoção do áudio") : t("Remover áudio")}
+                </Button>
+              )}
+              <p className="text-xs text-muted-foreground">
+                {removerAudio && !arquivo
+                  ? t("O áudio será removido ao salvar.")
+                  : audioAtual && !arquivo
+                    ? t("Áudio carregado nesta edição. Escolha outro arquivo para substituir.")
+                    : t("O áudio fica na biblioteca e entra no Inbox na fila de anexos, como o `/`.")}
               </p>
             </div>
-          )}
-          <div className="space-y-2">
-            <Label htmlFor="tpl-shortcut">{t("Atalho (opcional)")}</Label>
-            <Input
-              id="tpl-shortcut"
-              value={shortcut}
-              onChange={(e) => setShortcut(e.target.value)}
-              placeholder={t("oi")}
-              maxLength={40}
-            />
-          </div>
-          {canShare && (
-            <div className="flex items-center gap-2">
-              <Switch
-                id="tpl-shared"
-                checked={shared}
-                onCheckedChange={setShared}
-                disabled={isEdit}
+            {/* O GRUPO (#3245) — campo só existe quando a organização tem grupo.
+                Sem grupo cadastrado, o formulário é o de sempre: o "opcional"
+                vale também para o desenho, não só para o dado. */}
+            {grupos.length > 0 && (
+              <div className="space-y-2">
+                <Label htmlFor="tpl-grupo">{t("Grupo (opcional)")}</Label>
+                <Select value={grupoId} onValueChange={setGrupoId}>
+                  <SelectTrigger id="tpl-grupo">
+                    <SelectValue placeholder={t("Sem grupo")} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={SEM_GRUPO}>{t("Sem grupo")}</SelectItem>
+                    {grupos.map((grupo) => (
+                      <SelectItem key={grupo.id} value={grupo.id}>
+                        {grupo.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  {t("Organize as respostas por etapa da venda. Sem grupo, ela continua na lista de sempre.")}
+                </p>
+              </div>
+            )}
+            <div className="space-y-2">
+              <Label htmlFor="tpl-shortcut">{t("Atalho (opcional)")}</Label>
+              <Input
+                id="tpl-shortcut"
+                value={shortcut}
+                onChange={(e) => setShortcut(e.target.value)}
+                placeholder={t("oi")}
+                maxLength={40}
               />
-              <Label htmlFor="tpl-shared">{t("Compartilhar com a equipe")}</Label>
             </div>
-          )}
-          {/*
-            "MOSTRAR NA BARRA DO INBOX" (#3282) — o liga/desliga por resposta
-            rápida. Nasce LIGADO (default da coluna e da tela): quem já usava o
-            produto continua vendo tudo na barra. Desmarcado, o botão sai da
-            barra e a resposta CONTINUA no atalho `/` — a dica abaixo diz isso,
-            porque a confusão natural é achar que apagar da barra apaga a resposta.
-          */}
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <Switch
-                id="tpl-na-barra"
-                checked={mostrarNaBarra}
-                onCheckedChange={setMostrarNaBarra}
-              />
-              <Label htmlFor="tpl-na-barra">{t("Mostrar na barra do Inbox")}</Label>
+            {canShare && (
+              <div className="flex items-center gap-2">
+                <Switch
+                  id="tpl-shared"
+                  checked={shared}
+                  onCheckedChange={setShared}
+                  disabled={isEdit}
+                />
+                <Label htmlFor="tpl-shared">{t("Compartilhar com a equipe")}</Label>
+              </div>
+            )}
+            {/*
+              "MOSTRAR NA BARRA DO INBOX" (#3282) — o liga/desliga por resposta
+              rápida. Nasce LIGADO (default da coluna e da tela): quem já usava o
+              produto continua vendo tudo na barra. Desmarcado, o botão sai da
+              barra e a resposta CONTINUA no atalho `/` — a dica abaixo diz isso,
+              porque a confusão natural é achar que apagar da barra apaga a resposta.
+            */}
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Switch
+                  id="tpl-na-barra"
+                  checked={mostrarNaBarra}
+                  onCheckedChange={setMostrarNaBarra}
+                />
+                <Label htmlFor="tpl-na-barra">{t("Mostrar na barra do Inbox")}</Label>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {t("Desmarcado, a resposta sai da barra do Inbox e continua no atalho /.")}
+              </p>
             </div>
-            <p className="text-xs text-muted-foreground">
-              {t("Desmarcado, a resposta sai da barra do Inbox e continua no atalho /.")}
-            </p>
-          </div>
-          <DialogFooter>
-            <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
-              {t("Cancelar")}
-            </Button>
-            <Button type="submit" disabled={pending || estourou}>
-              {isEdit ? t("Salvar") : t("Criar resposta rápida")}
-            </Button>
-          </DialogFooter>
+            <DialogFooter>
+              <Button type="button" variant="ghost" onClick={() => mudarAbertura(false)}>
+                {t("Cancelar")}
+              </Button>
+              <Button type="submit" disabled={pending || estourou}>
+                {isEdit ? t("Salvar") : t("Criar resposta rápida")}
+              </Button>
+            </DialogFooter>
+          </fieldset>
         </form>
       </DialogContent>
     </Dialog>

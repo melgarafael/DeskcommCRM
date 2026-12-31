@@ -13,7 +13,10 @@ function supabaseComConversas(data: unknown[], org: { status: string } = { statu
     {
       get(_target, prop) {
         if (prop === "then") {
-          return (resolve: (value: unknown) => unknown) => resolve({ data, error: null });
+          // #6458: o total EXATO acompanha a resposta (`count: 'exact'`) — org
+          // inteira numa página encerra a leitura de conversas na 1ª chamada.
+          return (resolve: (value: unknown) => unknown) =>
+            resolve({ data, error: null, count: (data as unknown[]).length });
         }
         return () => chain;
       },
@@ -46,6 +49,8 @@ function conversa(contactId: string, phoneNumber: string) {
   const conversationId = `conversation-${contactId}`;
   return {
     id: conversationId,
+    // Carimbado porque a leitura por keyset (#6458) ordena por (`created_at`, `id`).
+    created_at: "2026-09-01T10:00:00.000Z",
     service_revision: 1,
     current_demanda_id: null,
     demandas: null,

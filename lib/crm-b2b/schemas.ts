@@ -6,6 +6,12 @@ export const companyCreateSchema = z.object({
   legal_name: z.string().trim().min(1).max(500).optional().nullable(),
   trade_name: z.string().trim().min(1).max(500).optional().nullable(),
   cnpj: z.string().trim().max(32).optional().nullable(),
+  /**
+   * Só vale onde o país tem tipo de empresa (Ucrânia), e quem confere é o handler,
+   * que sabe o país. Nos outros o valor é ignorado: a leitura devolve aqui o texto
+   * da BrasilAPI, e uma integração pode mandar o objeto inteiro de volta.
+   */
+  legal_nature: z.unknown().optional(),
   email: z.string().trim().email().optional().nullable().or(z.literal("")),
   phone: z.string().trim().max(40).optional().nullable(),
   street: z.string().max(300).optional().nullable(),
@@ -67,3 +73,6 @@ export const importColumnMappingSchema = z.object({
 export type CompanyCreate = z.infer<typeof companyCreateSchema>;
 export type PersonCreate = z.infer<typeof personCreateSchema>;
 export type ImportColumnMapping = z.infer<typeof importColumnMappingSchema>;
+
+/** `dono_user_id` da importação (A23 parte 2): o id do membro que recebe os contatos criados pelo lote. */
+export const donoDaImportacaoSchema = z.string().trim().uuid();

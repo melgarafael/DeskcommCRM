@@ -77,6 +77,24 @@ describe("atualizarInterfaceDaEmpresa (cartão Menu)", () => {
   });
 });
 
+describe("auditoria das ferramentas externas (#6197)", () => {
+  it("o audit guarda nome e domínio, não o endereço inteiro; o banco guarda o endereço", async () => {
+    const updates = adminCom({ preset: "completa" });
+    const url = "https://painel.exemplo.test/relatorio/42?aba=custos";
+    const ferramenta = { nome: "Painel", url, modo: "iframe", papelMinimo: "manager" } as const;
+    expect(
+      await atualizarInterfaceDaEmpresa({ preset: "completa", ferramentas_externas: [ferramenta] }),
+    ).toEqual({ ok: true });
+
+    expect(updates).toEqual([{ interface_settings: { preset: "completa", ferramentas_externas: [ferramenta] } }]);
+    const metadata = mocks.audit.mock.calls[0]?.[0]?.metadata;
+    expect(metadata.interface_settings.ferramentas_externas).toEqual([
+      { nome: "Painel", host: "painel.exemplo.test", modo: "iframe", papelMinimo: "manager" },
+    ]);
+    expect(JSON.stringify(metadata)).not.toContain("/relatorio/42");
+  });
+});
+
 describe("atualizarBloqueioAteAssumir (cartão Inbox)", () => {
   it("ligar a trava preserva os destinos gravados depois da montagem", async () => {
     const updates = adminCom({ preset: "completa", destinos: ["/app/inbox"] });

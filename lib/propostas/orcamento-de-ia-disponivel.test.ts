@@ -11,9 +11,12 @@ interface MundoOpts {
   gastoErro?: boolean;
   /** Já houve budget_warning neste mês. */
   avisadoNesteMes?: boolean;
+  /** `inicio` que `fn_mes_de_custo` devolve. `"erro"` = a função falha; ausente = devolve nada. */
+  inicioDoMes?: string | "erro";
 }
 
 function montarDb(opts: MundoOpts = {}) {
+  const pisoDoAviso: string[] = [];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const db: any = {
     from: vi.fn((tabela: string) => {
@@ -35,8 +38,8 @@ function montarDb(opts: MundoOpts = {}) {
           select: () => ({
             eq: () => ({
               eq: () => ({
-                gte: () => ({
-                  limit: async () => ({ data: opts.avisadoNesteMes ? [{ id: "aviso-1" }] : [], error: null }),
+                gte: (_coluna: string, piso: string) => ({
+                  limit: async () => (pisoDoAviso.push(piso), { data: opts.avisadoNesteMes ? [{ id: "aviso-1" }] : [], error: null }),
                 }),
               }),
             }),
@@ -46,11 +49,17 @@ function montarDb(opts: MundoOpts = {}) {
       throw new Error(`tabela não mockada: ${tabela}`);
     }),
     rpc: vi.fn(async (fn: string, _args: unknown) => {
+      if (fn === "fn_mes_de_custo") {
+        if (opts.inicioDoMes === "erro") return { data: null, error: { message: "function does not exist" } };
+        if (opts.inicioDoMes === undefined) return { data: [], error: null };
+        return { data: [{ inicio: opts.inicioDoMes, dia: "2026-12-01", fuso: "America/Sao_Paulo" }], error: null };
+      }
       expect(fn).toBe("fn_gasto_de_ia_do_mes");
       if (opts.gastoErro) throw new Error("permission denied");
       return { data: opts.gasto ?? 0, error: null };
     }),
   };
+  db.pisoDoAviso = pisoDoAviso;
   return db;
 }
 
@@ -110,5 +119,39 @@ describe("orcamentoDeIaDisponivel", () => {
     const db = montarDb({ orcamento: ORCAMENTO_HARD, gasto: 15000, avisadoNesteMes: true });
     const r = await orcamentoDeIaDisponivel(db, "org-1");
     expect(r.disponivel).toBe(false);
+  });
+
+  it("o aviso do mês é procurado a partir do início do mês de custo do BANCO (fuso da organização), não do relógio do processo", async () => {
+    // 2027-01-01T01:00Z já é janeiro em UTC, mas ainda 31/12 às 22h em São Paulo:
+    // o mês de custo da organização continua sendo dezembro (começou às 03:00Z do dia 1º).
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-01-01T01:00:00Z"));
+    try {
+      const db = montarDb({
+        orcamento: ORCAMENTO_HARD,
+        gasto: 15000,
+        avisadoNesteMes: true,
+        inicioDoMes: "2026-12-01T03:00:00+00:00",
+      });
+      const r = await orcamentoDeIaDisponivel(db, "org-1");
+      expect(db.pisoDoAviso).toEqual(["2026-12-01T03:00:00+00:00"]);
+      expect(r.disponivel).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("sem resposta de fn_mes_de_custo, cai no dia 1º em UTC (nunca no relógio local do processo)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-31T23:30:00Z"));
+    try {
+      for (const inicioDoMes of ["erro", undefined] as const) {
+        const db = montarDb({ orcamento: ORCAMENTO_HARD, gasto: 15000, avisadoNesteMes: true, inicioDoMes });
+        await orcamentoDeIaDisponivel(db, "org-1");
+        expect(db.pisoDoAviso).toEqual(["2026-12-01T00:00:00.000Z"]);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

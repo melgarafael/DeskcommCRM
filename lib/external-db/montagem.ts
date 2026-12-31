@@ -32,12 +32,17 @@ export class LeituraInvalidaError extends Error {
 export interface SintaxeSql {
   /** Quota um identificador (tabela, coluna, schema) sem deixá-lo fechar a aspa por conta própria. */
   quotar(nome: string): string;
-  /** Registra o valor em `values` e devolve o marcador do motor (`$n` ou `?`). */
+  /** Registra o valor em `values` e devolve o marcador do motor (`$n`, `?` ou `:n`). */
   marcador(values: unknown[], valor: unknown): string;
   /** Escapa `%`, `_` e o próprio caractere de escape para um `like`. */
   escaparLike(valor: string): string;
   /** `like` que ignora caixa e espaços; `marcadorDoPadrao` já é o marcador do valor. */
   comparaTexto(colunaQuotada: string, marcadorDoPadrao: string): string;
+  /**
+   * Paginação do motor; ausente = `limit N offset M` (PostgreSQL/MySQL). O Oracle
+   * usa `offset N rows fetch next M rows only` (12c+), sem mudar os outros motores.
+   */
+  paginar?(limite: number, offset: number): string;
 }
 
 export const SINTAXE_POSTGRES: SintaxeSql = {
@@ -175,9 +180,10 @@ export function montarConsultaCom(
   const projecao = colunas.length > 0 ? colunas.map((c) => sintaxe.quotar(c)).join(", ") : "*";
   const onde = clausulas.length > 0 ? ` where ${clausulas.join(" and ")}` : "";
 
+  const paginacao = sintaxe.paginar ? sintaxe.paginar(limite, offset) : `limit ${limite} offset ${offset}`;
   const text =
     `select ${projecao} from ${sintaxe.quotar(pedido.schema)}.${sintaxe.quotar(pedido.tabela)}` +
-    `${onde}${ordem} limit ${limite} offset ${offset}`;
+    `${onde}${ordem} ${paginacao}`;
 
   return { text, values, limite, offset };
 }

@@ -16,6 +16,27 @@ export interface WarmupStep {
   cap: number | null;
 }
 
+/**
+ * Horário de UM dia da semana, na convenção do pedido: `inicio` inclusive,
+ * `fim` exclusivo, ambos em hora local do tenant (0..24).
+ */
+export interface HorarioDoDia {
+  inicio: number;
+  fim: number;
+}
+
+/**
+ * Horário próprio por dia da semana (#5716): `{ 6: { inicio: 8, fim: 14 } }`
+ * para o sábado. Dia AUSENTE = o par de sempre (`windowStartHour/windowEndHour`
+ * no disparo, `janela.inicio/fim` na campanha) — é o que mantém o formato antigo
+ * valendo igual, sem migração de dados.
+ *
+ * Só a janela de DISPARO lê isto (prospecção, massa, retomada e lembrete). A
+ * janela de RESPOSTA (#0495) continua com um par único: são decisões separadas,
+ * e mudar a resposta sem pedido mudaria comportamento que já existe.
+ */
+export type HorarioPorDia = Partial<Record<number, HorarioDoDia>>;
+
 export interface PacingKnobs {
   /** Intervalo mínimo entre envios do MESMO número (ms). */
   throttleMs: number;
@@ -87,6 +108,13 @@ export interface PacingKnobs {
    * continuam as de disparo (`window*`).
    */
   prospeccaoDias: number[];
+  /**
+   * Horário PRÓPRIO por dia da semana (#5716). Ausente/null = o par de sempre em
+   * todos os dias — o formato antigo, sem migração. Dia sem entrada também cai
+   * no par de sempre. Vale para o disparo (prospecção, massa, retomada e
+   * lembrete); a janela de RESPOSTA segue com o par único dela.
+   */
+  horarioPorDia?: HorarioPorDia | null;
   /** IANA timezone do tenant — a janela é avaliada NELA. */
   timezone: string;
   /**
@@ -130,6 +158,56 @@ export interface PacingKnobs {
 }
 
 /**
+ * O RITMO DE CONVERSAS NOVAS — o único freio que fala com quem digita (#5893).
+ *
+ * ═══ Por que este número existe, e por que ele NÃO freia ═══
+ *
+ * Os outros limites deste arquivo medem DISPARO: O número que estoura o teto de
+ * warm-up é o que manda 200 mensagens em laço. O risco medido na #5893 é outro:
+ * uma equipe de 13 pessoas no mesmo número abriu **81 conversas novas num dia e
+ * 29 numa hora**, quase todas iniciadas pela equipe, e o WhatsApp restringiu o
+ * número sem ninguém ser avisado. Velocidade de digitação não é o problema —
+ * VOLUME DE CONTATOS NOVOS é.
+ *
+ * Por isso este número ALERTA e nunca bloqueia: quem digita é uma pessoa
+ * atendendo alguém, e um 429 aqui seria o sistema recusando o trabalho para
+ * proteger um número que ninguém mandou proteger. O envio segue; o aviso é o
+ * produto.
+ *
+ * ═══ Os dois degraus ═══
+ *
+ * A régua é a do aquecimento, não uma nova: número em aquecimento tem teto
+ * baixo, número formado pode falar mais. "Aquecido" é `numeroJaAquecido`
+ * (`lib/ai/pacing-knobs`), a MESMA conta que decide o teto diário do motor —
+ * declarar "pular o aquecimento" na ficha move os dois de uma vez.
+ *
+ * Os valores são os do pedido (#5893): 5/h e 20/dia em aquecimento, 15/h e
+ * 60/dia formado. Ficam AQUI, e não em `channel_knobs` só, porque são o default
+ * de quem nunca abriu a ficha — a coluna da conexão (`conversas_novas_por_hora`,
+ * `conversas_novas_por_dia`) só sobrepõe.
+ *
+ * `limiarDeAtencao` é a fração em que a faixa aparece: 80% do limite, como
+ * pedido — avisar no limite exato avisaria depois de já ter passado.
+ */
+export interface LimitesDeConversasNovas {
+  /** Conversas novas permitidas na última hora (janela MÓVEL de 60 min). */
+  porHora: number;
+  /** Conversas novas permitidas nas últimas 24h (janela MÓVEL de 24h). */
+  porDia: number;
+}
+
+export const CONVERSAS_NOVAS: {
+  emAquecimento: LimitesDeConversasNovas;
+  aquecido: LimitesDeConversasNovas;
+  /** Fração do limite a partir da qual a faixa de atenção aparece (0 < x <= 1). */
+  limiarDeAtencao: number;
+} = {
+  emAquecimento: { porHora: 5, porDia: 20 },
+  aquecido: { porHora: 15, porDia: 60 },
+  limiarDeAtencao: 0.8,
+};
+
+/**
  * Limites de SANIDADE da edição de knobs no Console (FU-14) — validação de entrada do
  * operador, não defaults de comportamento. Moram aqui porque a doutrina proíbe número de
  * pacing fora deste módulo (scripts/lint-pacing.ts); o Console os importa em vez de
@@ -171,6 +249,12 @@ export const PACING_DEFAULTS: PacingKnobs = {
   // é ligado). Quem tinha `allow_sunday = false` recebe seg–sáb no backfill da
   // 0642, não aqui — default de fallback nunca reescreve escolha de ninguém.
   prospeccaoDias: [0, 1, 2, 3, 4, 5, 6],
+  // Sem entrada por dia = o par `window*` vale para todos os dias, que é o
+  // formato de antes da #5716. Presente aqui para que o caminho do banco (que
+  // devolve `null` quando a coluna está vazia) e o de fallback devolvam a MESMA
+  // forma de knob — as invariantes comparam o objeto inteiro.
+  horarioPorDia: null,
+
   timezone: 'America/Sao_Paulo',
   // Desligado: o teto do dia mede todo disparo (abordagem + follow-up de quem já
   // foi abordado), como sempre mediu. Ligar é decisão do dono do canal, um por um.

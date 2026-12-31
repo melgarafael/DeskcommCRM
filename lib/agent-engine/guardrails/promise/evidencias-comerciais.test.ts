@@ -93,6 +93,18 @@ describe("evidências comerciais do turno", () => {
     expect(JSON.stringify(e.ler())).not.toContain("SENTINELA");
   });
 
+  it("memória sem texto não vira evidência: o turno continua no caminho sem evidências", () => {
+    const e = criarEvidenciasComerciaisDoTurno([]);
+    e.registrarMemoriaDaOrganizacao({ content: null, entries: [] });
+    e.registrarMemoriaDaOrganizacao({
+      content: "   ",
+      entries: [{ id: "vazio", title: "Sem corpo", body: "  ", valid_until: null, source: "manual" }],
+    });
+    expect(e.ler()).toEqual([]);
+    // E sem evidência nada entra no material da organização por esta porta.
+    expect(e.materialDaOrganizacao()).toBe("[]");
+  });
+
   it("não compartilha evidências entre turnos ou organizações", () => {
     const a = criarEvidenciasComerciaisDoTurno(["fonte-a"]);
     const b = criarEvidenciasComerciaisDoTurno(["fonte-b"]);
@@ -175,6 +187,67 @@ describe("evidências comerciais do turno", () => {
     expect(e.ler().length).toBeLessThanOrEqual(20);
     expect(JSON.stringify(e.ler()).length).toBeLessThanOrEqual(16_000);
     expect(e.ler().every((item) => item.conteudo.includes("Não inclui matrícula."))).toBe(true);
+  });
+});
+
+describe("documento lido como evidência da promessa (#5516)", () => {
+  // A forma de `DocumentoLido` (`lib/agent-engine/agent/ler-documento.ts`) NÃO é
+  // a de `results[]`: sem um registrador próprio, o material aberto no
+  // `leitura_direta` nunca virava lastro e o turno terminava em `blocked`.
+  const documento = {
+    ok: true as const,
+    source_id: "fonte-a",
+    nome: "Tabela de preços 2026",
+    origem: "documento" as const,
+    conteudo: "Matrícula R$ 100,00. Mensalidade R$ 264,00 no plano anual.",
+    total: 1,
+    truncado: false,
+    motivo: null,
+  };
+
+  it("material habilitado entra como conhecimento, com o id na referência e o nome no título", () => {
+    const e = criarEvidenciasComerciaisDoTurno(["fonte-a"]);
+    expect(e.registrarDocumento(documento, "fonte-a")).toBe(true);
+    expect(e.ler()).toEqual([
+      {
+        origem: "conhecimento",
+        referencia: "fonte-a",
+        titulo: "Tabela de preços 2026",
+        conteudo: documento.conteudo,
+      },
+    ]);
+    // É material da organização: sustenta a concessão, não só o relato.
+    expect(e.materialDaOrganizacao()).toContain("R$ 264,00");
+  });
+
+  it("material fora da lista do agente não entra", () => {
+    const e = criarEvidenciasComerciaisDoTurno(["fonte-a"]);
+    expect(
+      e.registrarDocumento({ ...documento, source_id: "fonte-b", nome: "Outro agente" }, "fonte-b"),
+    ).toBe(false);
+    expect(e.ler()).toEqual([]);
+  });
+
+  it("desfecho de erro (documento_nao_encontrado/documento_vazio) não entra", () => {
+    const e = criarEvidenciasComerciaisDoTurno(["fonte-a"]);
+    e.registrarDocumento(
+      {
+        ok: false,
+        error: { code: "documento_nao_encontrado", message: "não há material com esse id" },
+      },
+      "fonte-a",
+    );
+    e.registrarDocumento(
+      { ok: false, error: { code: "documento_vazio", message: "este material não tem texto" } },
+      "fonte-a",
+    );
+    expect(e.ler()).toEqual([]);
+  });
+
+  it("conteúdo vazio não entra", () => {
+    const e = criarEvidenciasComerciaisDoTurno(["fonte-a"]);
+    expect(e.registrarDocumento({ ...documento, conteudo: "   " }, "fonte-a")).toBe(false);
+    expect(e.ler()).toEqual([]);
   });
 });
 

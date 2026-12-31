@@ -12,19 +12,21 @@ const ITEM = {
   ref_kind: "automation_rule_run", ref_id: RUN, status: "open", created_at: new Date().toISOString(),
   destination: { estado: "disponivel", rotulo: "Ver na atividade das automações", href: "/app/webhooks?aba=atividade" },
 };
-const h = vi.hoisted(() => ({ itens: [] as unknown[], disparar: vi.fn() }));
+const h = vi.hoisted(() => ({ itens: [] as unknown[], disparar: vi.fn(), erroDoDisparo: null as unknown }));
 vi.mock("@/hooks/ai/useAgentInbox", () => ({
   useAgentInbox: () => ({ data: { items: h.itens, open_count: h.itens.length }, error: null, isLoading: false, isError: false, refetch: vi.fn(), isFetching: false, podeConsultar: true }),
   useUpdateInboxItem: () => ({ mutate: vi.fn(), isPending: false, isError: false }),
   useResolveAllInboxItems: () => ({ mutate: vi.fn(), isPending: false, isError: false }),
-  useDispararAcoesParadas: () => ({ mutate: h.disparar, isPending: false, isError: false }),
+  useDispararAcoesParadas: () => ({ mutate: h.disparar, isPending: false, isError: h.erroDoDisparo !== null, error: h.erroDoDisparo }),
 }));
 
 import { AgentInboxList } from "@/app/app/ai/inbox/_components/AgentInboxList";
+import { ApiError } from "@/lib/api/types";
 
 afterEach(() => {
   cleanup();
   h.disparar.mockClear();
+  h.erroDoDisparo = null;
 });
 
 describe("Central — disparar o que a automação segurou no assistido", () => {
@@ -45,6 +47,13 @@ describe("Central — disparar o que a automação segurou no assistido", () => 
     h.itens = [{ ...ITEM, status: "resolved" }];
     render(<AgentInboxList canResolve podeDisparar />);
     expect(screen.queryByRole("button", { name: "Disparar agora" })).toBeNull();
+  });
+
+  it("a recusa do servidor (409) aparece com a frase dele, não com a genérica", () => {
+    h.itens = [ITEM];
+    h.erroDoDisparo = new ApiError(409, "event_content_expired", undefined, "req-1", "Frase que o servidor escreveu.");
+    render(<AgentInboxList canResolve podeDisparar />);
+    expect(screen.getByRole("alert").textContent).toContain("Frase que o servidor escreveu.");
   });
 
   it("outro aviso 'other' não ganha o botão", () => {

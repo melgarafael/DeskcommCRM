@@ -10,12 +10,14 @@
  * Automações. `[id]` é tela de detalhe, alcançada pela lista, como a do
  * follow-up — por isso não entra no menu.
  */
+import { assistenteHabilitado } from "@/lib/assistente-gerencial/habilitado";
 import { notFound, redirect } from "next/navigation";
 
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 
 import { DesignerDeAutomacao } from "./_components/DesignerDeAutomacao";
+import { CanvasPageFrame } from "@/components/visual/CanvasPageFrame";
 
 export const dynamic = "force-dynamic";
 
@@ -30,9 +32,13 @@ export default async function DesignerDeAutomacaoPage({ params }: { params: Prom
   if (!canManage) redirect("/app/inbox");
   if (id !== "nova" && !UUID.test(id)) notFound();
 
+  const sessaoIA = await assistenteHabilitado(activeOrg.orgId)
+    ? { organizacao: activeOrg.orgId, usuario: user.id }
+    : undefined;
+
   return (
-    <div className="flex h-full flex-col">
-      <DesignerDeAutomacao id={id} />
-    </div>
+    <CanvasPageFrame>
+      <DesignerDeAutomacao sessaoIA={sessaoIA} id={id} />
+    </CanvasPageFrame>
   );
 }

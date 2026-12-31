@@ -37,7 +37,15 @@ export function DefeitoDoNumero({
     >
       {defeito.tipo === "nao_recebe"
         ? t("A Meta informa que este número não recebe mensagens. Reconecte o número.")
-        : t("A Meta restringiu o envio deste número (código {codigo}).").replace("{codigo}", defeito.codigo)}
+        : defeito.codigo === "463"
+          ? t(
+              "O WhatsApp restringiu este número para contatos novos (código 463). A sessão segue conectada. Não reconecte: a restrição se desfaz sozinha.",
+            )
+          : defeito.codigo === "475"
+            ? t(
+                "A cota de contatos novos deste número acabou (código 475). A sessão segue conectada. Não reconecte: a cota volta no próximo ciclo.",
+              )
+            : t("A Meta restringiu o envio deste número (código {codigo}).").replace("{codigo}", defeito.codigo)}
     </p>
   );
 }

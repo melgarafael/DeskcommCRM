@@ -62,6 +62,7 @@ export function CanvasDoFluxo({ passos, ...props }: Props & { passos: Passo[] })
           size="icon"
           variant="secondary"
           aria-label={t("Aproximar")}
+          title={t("Aproximar")}
           onClick={() => setZoomIdx((i) => Math.min(i + 1, ZOOMS.length - 1))}
           disabled={zoomIdx === ZOOMS.length - 1}
         >
@@ -71,6 +72,7 @@ export function CanvasDoFluxo({ passos, ...props }: Props & { passos: Passo[] })
           size="icon"
           variant="secondary"
           aria-label={t("Afastar")}
+          title={t("Afastar")}
           onClick={() => setZoomIdx((i) => Math.max(i - 1, 0))}
           disabled={zoomIdx === 0}
         >
@@ -80,6 +82,7 @@ export function CanvasDoFluxo({ passos, ...props }: Props & { passos: Passo[] })
           size="icon"
           variant="ghost"
           aria-label={t("Tamanho original")}
+          title={t("Tamanho original")}
           onClick={() => setZoomIdx(3)}
         >
           <ArrowsOutSimple size={16} aria-hidden />
@@ -139,7 +142,7 @@ function RamoAberto({ ramo, ...props }: Props & { ramo: Extract<Passo, { tipo: "
   const t = useT();
   const lados = [
     { lado: "sim" as const, rotulo: t("Sim"), passos: ramo.sim, cor: "bg-success text-white" },
-    { lado: "nao" as const, rotulo: t("Não"), passos: ramo.nao, cor: "bg-error text-white" },
+    { lado: "nao" as const, rotulo: t("Não"), passos: ramo.nao, cor: "bg-error text-destructive-foreground" },
   ];
   return (
     <div className="flex flex-col items-center">
@@ -196,7 +199,7 @@ function Conector({
               data-testid={`inserir-${ponto.lista}-${ponto.indice}`}
               className="group flex h-11 w-11 items-center justify-center rounded-full focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent-500 sm:h-6 sm:w-6"
             >
-              <span className="flex h-6 w-6 items-center justify-center rounded-full border border-border-strong bg-surface text-text-muted shadow-xs transition group-hover:scale-110 group-hover:border-accent group-hover:text-accent">
+              <span className="flex h-6 w-6 items-center justify-center rounded-full border border-border-control bg-surface text-text-muted shadow-xs transition group-hover:scale-110 group-hover:border-accent group-hover:text-accent">
                 <Plus size={12} weight="bold" aria-hidden />
               </span>
             </button>

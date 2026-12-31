@@ -35,6 +35,7 @@ import type pg from "pg";
 import { z } from "zod";
 
 import { instantFromWall, wallClock } from "@/lib/agent-engine/pacing/relogio-de-parede";
+import { fusoUtilizavel } from "@/lib/tempo/fusos";
 import { assertCanalLivre, canalDaCampanha } from "./canal-da-campanha";
 import { ProspectingError } from "./provider";
 
@@ -68,6 +69,25 @@ export const janelaDaCampanhaSchema = z
       .transform((dias) => [...new Set(dias)].sort((a, b) => a - b)),
     inicio: z.number().int().min(0).max(23),
     fim: z.number().int().min(1).max(24),
+    /**
+     * Horário PRÓPRIO por dia (#5716): `{"6":{"inicio":8,"fim":14}}`. Dia
+     * ausente = `inicio`/`fim` — o formato antigo vale igual, sem migração de
+     * `config`. `.strict()` no objeto de horas impede campo de enfeite.
+     */
+    horario_por_dia: z
+      .partialRecord(
+        z.enum(["0", "1", "2", "3", "4", "5", "6"]),
+        z
+          .object({
+            inicio: z.number().int().min(0).max(23),
+            fim: z.number().int().min(1).max(24),
+          })
+          .strict()
+          .refine((h) => h.inicio < h.fim, {
+            message: "O horário do dia precisa começar antes de terminar (ex.: 8h às 14h).",
+          }),
+      )
+      .optional(),
   })
   .strict()
   .superRefine((janela, ctx) => {
@@ -92,6 +112,35 @@ export function janelaDa(config: unknown): JanelaDaCampanha | null {
   return lida.success ? lida.data : null;
 }
 
+/**
+ * O par de horas que vale para o dia `dia` (0..6): o horário próprio, se houver,
+ * senão `inicio`/`fim` — que é o formato antigo e continua valendo igual.
+ *
+ * Semana NÃO entra aqui: quem lê `dias` é o chamador. É esta separação que deixa
+ * a regra de sobreposição (#4830, saída 2) e a do disparo usarem a MESMA conta
+ * de horas.
+ */
+function horasDaJanelaNoDia(
+  janela: JanelaDaCampanha,
+  dia: number,
+): { inicio: number; fim: number } {
+  // O schema tipa as chaves como "0".."6"; a leitura é pelo mapa textual (JSON
+  // não tem chave numérica).
+  const mapa = janela.horario_por_dia as Record<string, { inicio: number; fim: number }> | undefined;
+  return mapa?.[String(dia)] ?? { inicio: janela.inicio, fim: janela.fim };
+}
+
+/** O par de horas de um dia da SEMANA (`wallClock().weekday`, ex. "Mon"). */
+function horasDoDiaDaCampanha(
+  janela: JanelaDaCampanha,
+  weekday: string,
+): { inicio: number; fim: number } {
+  const dia = DIA_POR_NOME[weekday];
+  return dia === undefined
+    ? { inicio: janela.inicio, fim: janela.fim }
+    : horasDaJanelaNoDia(janela, dia);
+}
+
 /** A campanha pode disparar AGORA pela janela dela? Sem janela = sempre. */
 export function janelaDaCampanhaAberta(
   now: Date,
@@ -100,7 +149,8 @@ export function janelaDaCampanhaAberta(
 ): boolean {
   const w = wallClock(now, timezone);
   if (!janela.dias.includes(DIA_POR_NOME[w.weekday] ?? -1)) return false;
-  return w.h >= janela.inicio && w.h < janela.fim;
+  const horas = horasDoDiaDaCampanha(janela, w.weekday);
+  return w.h >= horas.inicio && w.h < horas.fim;
 }
 
 /** Próxima abertura da janela ESTRITAMENTE depois de `now`, no fuso dado. */
@@ -112,15 +162,171 @@ export function proximaAberturaDaJanelaDaCampanha(
   const w = wallClock(now, timezone);
   // 8 dias cobrem qualquer combinação de dias (o pior caso é hoje + 7).
   for (let add = 0; add <= 7; add += 1) {
-    const candidate = instantFromWall(w.y, w.mo, w.d + add, janela.inicio, timezone);
-    if (candidate.getTime() <= now.getTime()) continue;
-    const dia = wallClock(candidate, timezone).weekday;
+    // O dia é descoberto ao MEIO-DIA de parede: a hora de início do dia
+    // candidato (#5716) só é conhecida depois de saber que dia é, e a
+    // meia-noite local não existe em fuso que pula a hora zero (DST).
+    const meioDia = instantFromWall(w.y, w.mo, w.d + add, 12, timezone);
+    const dia = wallClock(meioDia, timezone).weekday;
     if (!janela.dias.includes(DIA_POR_NOME[dia] ?? -1)) continue;
+    const horas = horasDoDiaDaCampanha(janela, dia);
+    const candidate = instantFromWall(w.y, w.mo, w.d + add, horas.inicio, timezone);
+    if (candidate.getTime() <= now.getTime()) continue;
     return candidate;
   }
   // Inalcançável com `dias` não vazio (o schema garante); devolve a próxima
   // madrugada em vez de laço infinito.
   return instantFromWall(w.y, w.mo, w.d + 1, janela.inicio, timezone);
+}
+
+/**
+ * DUAS CAMPANHAS NO MESMO NÚMERO — A REGRA (#4830, saída 2).
+ *
+ * Até aqui a recusa era absoluta: `assertCanalLivre` devolvia
+ * `prospecting_channel_busy` para QUALQUER segunda campanha no mesmo número
+ * (#3896/#3102). A saída 2 da issue pede o que o motivo real da trava permite:
+ * várias campanhas no mesmo número, com janelas que NÃO se cruzam, validadas no
+ * início, dividindo o mesmo teto diário do número.
+ *
+ * A RÉGUA, em três estados:
+ * - `livre`: nenhuma campanha ocupa o número;
+ * - `aguarda_a_janela`: todas as que ocupam têm janela, e nenhuma delas cruza a
+ *   janela de quem chega. A campanha entra PAUSADA pela janela (`pausada_pela_janela`,
+ *   #4847) e o tick a acorda na abertura dela — quem espera é ela, e o número
+ *   muda de mão na virada, sem ninguém clicar;
+ * - `ocupado`: o conflito de sempre. Sem janela de um dos lados (janela vazia =
+ *   "roda sempre", então cruza com qualquer outra) ou com janelas que se cruzam
+ *   no mesmo dia e hora, a segunda campanha é recusada com
+ *   `prospecting_channel_busy`, e é o nome de quem ocupa que vai na resposta —
+ *   não muda nada para quem já tropeçava nela.
+ *
+ * POR QUE ISSO NÃO FURA O AQUECIMENTO: janelas que não se cruzam garantem que,
+ * em qualquer instante, no máximo UMA está aberta (é a mesma propriedade que o
+ * schema já impõe — uma janela não atravessa a meia-noite). O índice único
+ * parcial `prospecting_one_running_canal` continua valendo, e deve: só uma
+ * `running` por número. O teto, o intervalo e o aquecimento são do NÚMERO desde
+ * a 9221 (`count(*)`/`channel_session_id` no worker), então a soma das duas cai
+ * no mesmo teto sem conta nova.
+ *
+ * função PURA e sem banco de propósito: é a régua que a tela vai consultar e a
+ * que o teste mede sem dublê.
+ */
+export type CampanhaNoNumero = {
+  id: string;
+  name: string;
+  /** `null` = sem janela = roda sempre (portanto cruza com qualquer outra). */
+  janela: JanelaDaCampanha | null;
+};
+
+export type DecisaoDoNumero =
+  | { estado: "livre"; ocupante: null }
+  | { estado: "aguarda_a_janela"; ocupante: { id: string; name: string } }
+  | { estado: "ocupado"; ocupante: { id: string; name: string } };
+
+/**
+ * As duas janelas têm algum dia com horas em comum? `null` (sem janela) roda
+ * sempre, então cruza com tudo — inclusive com outra sem janela.
+ *
+ * Fronteira encostada (uma termina 12h, a outra começa 12h) NÃO é cruzamento:
+ * `fim` é exclusivo, igual à conta de `janelaDaCampanhaAberta`.
+ */
+export function janelasSeCruzam(
+  a: JanelaDaCampanha | null,
+  b: JanelaDaCampanha | null,
+): boolean {
+  if (!a || !b) return true;
+  for (const dia of a.dias) {
+    if (!b.dias.includes(dia)) continue;
+    const horasA = horasDaJanelaNoDia(a, dia);
+    const horasB = horasDaJanelaNoDia(b, dia);
+    if (Math.max(horasA.inicio, horasB.inicio) < Math.min(horasA.fim, horasB.fim)) return true;
+  }
+  return false;
+}
+
+/**
+ * O veredito para uma campanha que quer entrar num número que já tem outras.
+ * `ocupantes` são as que disputam o número AGORA (running e esperando a janela).
+ */
+export function decidirCampanhasNoMesmoNumero(
+  janelaDaEntrante: JanelaDaCampanha | null,
+  ocupantes: readonly CampanhaNoNumero[],
+): DecisaoDoNumero {
+  const primeiro = ocupantes[0];
+  if (!primeiro) return { estado: "livre", ocupante: null };
+  const conflito = ocupantes.find((o) => janelasSeCruzam(janelaDaEntrante, o.janela));
+  if (conflito) return { estado: "ocupado", ocupante: { id: conflito.id, name: conflito.name } };
+  return { estado: "aguarda_a_janela", ocupante: { id: primeiro.id, name: primeiro.name } };
+}
+
+/**
+ * A régua acima, aplicada sobre o banco: quem mais disputa este número nesta
+ * organização HOJE.
+ *
+ * - `status='running'` é o ocupante do índice único;
+ * - `pausada_pela_janela` entra junto porque é a campanha que o tick vai acordar
+ *   sozinho — comparar só com a que está rodando deixaria duas janelas iguais
+ *   entrarem, e a segunda acordaria para bater no índice e esperar sem motivo;
+ * - arquivada fica de fora: saiu da lista para não ser vista, e o tick não a
+ *   retoma (`retomarCampanhasNaJanela` filtra `arquivada_em`).
+ */
+export async function decidirEntradaNoCanal(
+  db: pg.PoolClient,
+  org: string,
+  campaignId: string,
+  channelSessionId: string | null,
+  janelaDaEntrante: JanelaDaCampanha | null,
+): Promise<DecisaoDoNumero> {
+  // Sem número não há o que comparar — mesmo motivo de `assertCanalLivre`.
+  if (!channelSessionId) return { estado: "livre", ocupante: null };
+  const { rows } = await db.query<{ id: string; name: string; status: string; config: unknown }>(
+    "select id,name,status,config from prospecting_campaigns where organization_id=$1 and channel_session_id=$2 and id<>$3 and coalesce(config->>'arquivada_em','')='' and (status='running' or (status='paused' and pausada_pela_janela)) order by created_at,id",
+    [org, channelSessionId, campaignId],
+  );
+  const decisao = decidirCampanhasNoMesmoNumero(
+    janelaDaEntrante,
+    rows.map((linha) => ({ id: linha.id, name: linha.name, janela: janelaDa(linha.config) })),
+  );
+  // NINGUÉM ENVIANDO E A JANELA DELA ABERTA: a vez já é dela. As que estão no
+  // número só esperam a própria janela, e janelas que não se cruzam garantem que
+  // nenhuma delas abre agora. Entrar pausada aqui gravaria no cartão "o número
+  // está com outra campanha em andamento" sem ninguém em andamento — e o tick
+  // seguinte a retomaria de qualquer jeito. Entra pelo caminho livre: quando a
+  // janela fechar, `pausarCampanhasForaDaJanela` a pausa, como faz com qualquer
+  // campanha sozinha no número.
+  if (
+    decisao.estado === "aguarda_a_janela" &&
+    janelaDaEntrante &&
+    !rows.some((linha) => linha.status === "running") &&
+    janelaDaCampanhaAberta(new Date(), janelaDaEntrante, await fusoDaOrganizacao(db, org))
+  )
+    return { estado: "livre", ocupante: null };
+  return decisao;
+}
+
+async function fusoDaOrganizacao(db: pg.PoolClient, org: string): Promise<string> {
+  return fusoUtilizavel(
+    (await db.query<{ timezone: string | null }>("select timezone from organizations where id=$1", [org]))
+      .rows[0]?.timezone ?? null,
+  );
+}
+
+/**
+ * O motivo gravado quando a campanha entra no número PAUSADA, porque a janela
+ * dela ainda não abriu (ou abriu agora e o número só se libera na virada).
+ *
+ * Dois textos, os dois já existentes desde a saída 1: dizer "o horário abriu"
+ * para quem está fora do horário seria mentira no cartão — e o cartão é o único
+ * lugar onde a espera aparece.
+ */
+export async function motivoDaEntradaNaEspera(
+  db: pg.PoolClient,
+  org: string,
+  janela: JanelaDaCampanha | null,
+): Promise<string> {
+  if (!janela) return MOTIVO_DA_ESPERA_PELO_NUMERO;
+  return janelaDaCampanhaAberta(new Date(), janela, await fusoDaOrganizacao(db, org))
+    ? MOTIVO_DA_ESPERA_PELO_NUMERO
+    : MOTIVO_DA_PAUSA_PELA_JANELA;
 }
 
 /**

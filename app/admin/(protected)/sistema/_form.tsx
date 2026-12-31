@@ -425,12 +425,20 @@ export const MODULOS_NA_TELA: ReadonlyArray<{
     foraDoMenu: "Não cria porta no menu do CRM: a régua é declarada por funil, em pipelines.settings.revisao_por_km, e ainda não há tela para declará-la.",
   },
   {
+    modulo: "faturacao_do_negocio",
+    id: "modulo-faturacao-do-negocio",
+    rotulo: "Faturamento do negócio",
+    descricao:
+      "Ligado, o negócio ganha a opção Faturar a: o próprio contato ou uma empresa, com razão social, número fiscal e endereço fiscal separado do de entrega. Desligado, a seção some da tela e a API recusa campos de faturamento; os dados já gravados ficam guardados.",
+    foraDoMenu: "Não cria porta no menu do CRM: a seção aparece no diálogo do negócio e no dossiê, e a API aceita os campos de faturamento.",
+  },
+  {
     modulo: "menu_de_atendimento",
     id: "modulo-menu-de-atendimento",
     rotulo: "Menu de atendimento sem IA",
     descricao:
-      "Ligado, a primeira mensagem de uma conversa sem dono recebe um menu com opções numeradas, escrito pela empresa, e o cliente escolhe por número: a conversa vai para a fila, para uma pessoa, ou recebe um arquivo que já existe. Enquanto o menu espera a escolha, nenhuma resposta é gerada por IA — não há token gasto. Desligado, a entrada continua sendo da IA ou de quem atende, como hoje. A empresa ainda precisa ligar o menu em settings.menu_de_atendimento.ativa.",
-    foraDoMenu: "Não cria porta no menu do CRM: nesta fatia o menu é escrito em settings.menu_de_atendimento e a tela de edição ainda não existe.",
+      "Ligado, a primeira mensagem de uma conversa sem dono recebe um menu com opções numeradas, escrito pela empresa, e o cliente escolhe por número: a conversa vai para a fila, para uma pessoa ou para um agente de IA, ou recebe um arquivo que já existe. Enquanto o menu espera a escolha, nenhuma resposta é gerada por IA — não há token gasto. Desligado, a entrada continua sendo da IA ou de quem atende, como hoje. A empresa ainda precisa ligar o menu em settings.menu_de_atendimento.ativa.",
+    foraDoMenu: "Não cria porta no menu do CRM: o menu de atendimento é escrito em settings.menu_de_atendimento e ainda não tem tela de edição.",
   },
   {
     modulo: "agencias",
@@ -449,6 +457,29 @@ export const MODULOS_NA_TELA: ReadonlyArray<{
       "Ligado, a tela de Produtos de cada empresa ganha a seção Catálogo por feed, onde se cadastra o endereço do feed que o sistema de estoque da revenda publica. A cada 2 horas o servidor busca esse endereço, cria o produto novo, atualiza preço e estoque do que mudou e desativa o que saiu do feed, sem apagar nada. Desligado, a seção some, nenhum feed é buscado e nada no catálogo muda; os endereços já cadastrados ficam guardados.",
     foraDoMenu: "Não cria porta no menu do CRM: ele libera uma seção na tela de Produtos, em",
     painelEm: "/app/products",
+  },
+  {
+    modulo: "loja_integrada",
+    id: "modulo-loja-integrada",
+    rotulo: "Loja Integrada",
+    descricao:
+      "Ligado, a tela de conexão entra no hub do CRM e no ⌘K, e a rota de webhook aceita os avisos de pedido da Loja Integrada; pedido criado, pago, enviado ou cancelado vira e atualiza a linha em Pedidos. Desligado, a tela e a porta somem e o webhook responde 404 sem receber nada; a conexão já salva fica guardada para quando o módulo voltar.",
+  },
+  {
+    modulo: "canal_sms",
+    id: "modulo-canal-sms",
+    rotulo: "Canal de SMS",
+    descricao:
+      "Ligado, cada empresa ganha em Conexões uma aba para conectar um número de SMS, com a conta e a chave do fornecedor. As mensagens que chegam ao número caem no Inbox, e a resposta sai pelo mesmo número, também pela IA, pelos follow-ups e pelas automações; campanhas não passam por ele. Desligado, a aba some e ninguém conecta um número novo; um número já conectado segue atendendo até a empresa desconectá-lo.",
+    foraDoMenu: "Não cria porta no menu do CRM: ele libera uma aba em",
+    painelEm: "/app/connections",
+  },
+  {
+    modulo: "yampi",
+    id: "modulo-yampi",
+    rotulo: "Conector nativo Yampi",
+    descricao:
+      "Ligado, libera a tela de integração da Yampi, o receptor de webhooks e os gatilhos de pedidos, PIX pendente, pagamento recusado, rastreio e carrinho abandonado nas automações. Desligado, quem não usa Yampi não vê a tela nem os gatilhos, e o receptor recusa webhooks com 404.",
   },
 ];
 

@@ -12,6 +12,7 @@
  * gravado. Quem abre o aviso vê o negócio com a permissão que tem.
  */
 import { traduzir } from "@/lib/i18n/dicionario";
+import { fraseNoIdioma } from "@/lib/i18n/em-todo-idioma";
 import { IDIOMAS, type Idioma } from "@/lib/i18n/idiomas";
 
 /** A chave do dicionário do começo do título. */
@@ -47,5 +48,5 @@ export function ehAvisoDeEtapa(aviso: {
 }): boolean {
   if (aviso.kind !== "other" || aviso.ref_kind !== "lead") return false;
   const titulo = aviso.title ?? "";
-  return IDIOMAS.some((idioma) => titulo.startsWith(`${traduzir(INICIO_DO_TITULO, idioma)} «`));
+  return IDIOMAS.some((idioma) => titulo.startsWith(`${fraseNoIdioma(INICIO_DO_TITULO, idioma)} «`));
 }

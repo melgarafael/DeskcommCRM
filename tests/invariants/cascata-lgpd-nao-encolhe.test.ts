@@ -149,8 +149,16 @@ const TIPOS_RESERVADOS = [
   "conversation.autonomous_turn_revoked", //0594 — revogação nativa, sessão não pode forjar
   "conversation.closed", //          9212 — encerramento é do gatilho; forjado, mandaria mensagem pós-atendimento
   "lead.date_field_due", //          0743
+  "lead.score_band_changed", //      9744 — dispara automação que manda mensagem; o escritor da nota emite sem sessão
   "lead.stage_stale", //             9206 — mesma reserva do 0743: só o servidor emite
   "message.received", //             herdado
+  "pagamento.a_conferir", //         9837 — nasce da leitura no gateway; forjado, seria dinheiro que não chegou
+  "pagamento.cancelado", //          9837
+  "pagamento.estornado", //          9841
+  "pagamento.expirado", //           9841
+  "pagamento.link_enviado", //       9841 — abre follow-up, que manda mensagem ao cliente
+  "pagamento.pago", //               9837
+  "satisfaction.rated", //           9637 — a nota é gravada pelo servidor; o tipo dispara automação que manda mensagem
 ] as const;
 
 /** Uma coluna de texto do psql (`-tA`) virada lista, sem linha vazia. */

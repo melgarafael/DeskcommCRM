@@ -150,6 +150,7 @@ export function useMessagesRealtime(
       : undefined,
     onChange,
     enabled: !!conversationId,
+    queryKeys: [queryKey],
   });
 
   /**

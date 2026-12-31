@@ -90,8 +90,22 @@ vi.mock("@/lib/channels/pos-entrada", () => ({
   },
 }));
 
+/**
+ * A marca dos efeitos (#6301) não é o que este teste mede: o dublê responde como
+ * a instalação sem a migration 9731, e a ingestão roda os efeitos como antes.
+ */
+function semTabelaDaMarca(): unknown {
+  const erro = { data: null, error: { code: "42P01", message: 'relation "efeitos_da_entrada" does not exist' } };
+  const c: Record<string, unknown> = {};
+  for (const m of ["insert", "update", "select", "eq", "is", "lt", "delete"]) c[m] = () => c;
+  c.maybeSingle = async () => erro;
+  c.then = (ok: (v: unknown) => unknown) => Promise.resolve(erro).then(ok);
+  return c;
+}
+
 function adminFalso(): SupabaseClient {
   const from = (table: string) => {
+    if (table === "efeitos_da_entrada") return semTabelaDaMarca();
     if (table === "channel_sessions") {
       const chain: Record<string, unknown> = {
         select: () => chain,

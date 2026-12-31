@@ -22,18 +22,16 @@ import { camadasEfetivas } from "@/lib/agent-engine/guardrails/camadas-da-org";
 import { DEFAULT_CLASSIFIER_MODEL } from "@/lib/ai/gateway";
 import { resolverModeloDoPonto } from "@/lib/ai/gateway-binding";
 import { lerAmbiente } from "@/lib/instalacao/ambiente";
+import { sessaoDeLogin } from "@/lib/ai/credenciais/sessao-de-login";
 import { logger } from "@/lib/logger";
-import { criarSessaoPkce, gerarNonceSiwc, CLIENTE_DINAMICO_SIWC } from "@/lib/ai/pontos/pkce-da-assinatura";
-import { lerLoginCodex } from "@/lib/ai/credenciais/login-codex";
-import { lerOuCriarHostIdSiwc } from "@/lib/ai/credenciais/host-siwc";
-import { emitirEstado } from "@/lib/agenda/google/estado";
-import { env } from "@/lib/env";
 import { PROVEDOR_POR_ASSINATURA, PROVEDORES } from "@/lib/ai/pontos/provedores";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { tagDeIdioma } from "@/lib/i18n/datas";
+import { AssinaturaNaoOuveAudio } from "./_components/AssinaturaNaoOuveAudio";
 import { CredentialsList } from "./_components/CredentialsList";
 import { PainelDeLoginCodex } from "./_components/PainelDeLoginCodex";
+import { QuadroDeAssinaturaDoConsumidor } from "./_components/QuadroDeAssinaturaDoConsumidor";
 
 export const dynamic = "force-dynamic";
 
@@ -75,48 +73,9 @@ export default async function CredentialsPage() {
     : null;
   const credentials = todas.filter((c) => c.provider !== PROVEDOR_POR_ASSINATURA);
   const canWrite = ROLE_RANK[activeOrg.role] >= ROLE_RANK.admin;
-  // O par PKCE DESTA renderização: o link mostrado e o verifier do campo de
-  // colagem nascem juntos — e só JUNTOS valem: o `code` que o navegador deixa
-  // não troca sem o verifier. Nenhum dos dois circula sozinho (o `code` só
-  // existe no navegador de quem conecta, e a troca acontece no servidor), mas
-  // isso não faz do verifier um valor público: é segredo de uso ÚNICO, que
-  // existe para esta conexão e morre com ela. Não é chave da OpenAI — quem
-  // tiver os dois, porém, troca o `code` por tokens.
-  //
-  // O `state` é ASSINADO com a empresa e a pessoa (o mesmo `emitirEstado` da
-  // agenda do Google): a action só troca o código cujo retorno traz este
-  // `state`. Sem segredo utilizável o painel não aparece — um login que
-  // ninguém consegue conferir não deve ser oferecido.
-  let sessaoPkce: ReturnType<typeof criarSessaoPkce> | null = null;
-  let siwcAutorizado = false;
-  if (moduloLoginCodex) {
-    try {
-      const admin = createAdminClient();
-      const [hostId, tokens] = await Promise.all([
-        lerOuCriarHostIdSiwc(admin),
-        lerLoginCodex({ admin, orgId: activeOrg.orgId }),
-      ]);
-      siwcAutorizado = tokens !== null;
-      if (!hostId) throw new Error("host_siwc_nao_persistido");
-      const clientId = tokens?.client_id;
-      const nonce = gerarNonceSiwc();
-      sessaoPkce = criarSessaoPkce(
-        emitirEstado(
-          {
-            organizationId: activeOrg.orgId,
-            userId: user.id,
-            authSessionId: clientId ?? CLIENTE_DINAMICO_SIWC,
-          },
-          { segredo: env.INTERNAL_SECRET, agora: new Date(), nonce },
-        ),
-        { nonce, ...(clientId ? { clientId } : {}), extAgentHostId: hostId },
-      );
-    } catch (err) {
-      logger.warn("[ai/credentials] login SIWC indisponível (state/host do servidor)", {
-        error: err instanceof Error ? err.message : String(err),
-      });
-    }
-  }
+  const { sessaoPkce, siwcAutorizado } = moduloLoginCodex
+    ? await sessaoDeLogin(activeOrg.orgId, user.id)
+    : { sessaoPkce: null, siwcAutorizado: false };
 
   // Mesma regra do DELETE — e a mesma da FK `ON DELETE RESTRICT`: TODA versão
   // que aponta para a credencial trava a exclusão, não só a publicada. O número
@@ -235,6 +194,12 @@ export default async function CredentialsPage() {
           )}
         </p>
       </header>
+      {/* A ASSINATURA QUE NÃO É CHAVE. O operador compra o Google AI
+          Pro ou o Claude Pro esperando conectá-los como conecta o ChatGPT, e o
+          prejuízo só aparece depois. O quadro fica ACIMA do painel de login de
+          propósito: é a primeira coisa a responder "então eu não tenho o que
+          já pago?" — antes de a pessoa procurar um botão que não existe. */}
+      <QuadroDeAssinaturaDoConsumidor idioma={idioma} />
       {/* O AVISO DE QUEM NÃO VÊ O PAINEL (#4438). O #1672 decidiu que,
           desligado, o login por assinatura não aparece — e a tela ficava muda:
           quem procurava a assinatura do ChatGPT concluía que o produto não tem
@@ -253,6 +218,7 @@ export default async function CredentialsPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
+            <AssinaturaNaoOuveAudio />
             <p>
               {traduzir(
                 "Este recurso vem desligado de fábrica: quem administra a instalação liga em Administração › Recursos opcionais (/admin/sistema).",

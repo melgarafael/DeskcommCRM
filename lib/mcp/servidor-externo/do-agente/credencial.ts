@@ -16,7 +16,7 @@
  *    "sem token", que monta `solicitar_acesso_*`.
  * 5. Token não sai daqui para log, auditoria, erro nem `event_log`.
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { createAdminClient } from "@/lib/supabase/admin";
 
 import { logger } from "@/lib/logger";
 
@@ -32,7 +32,7 @@ import {
   renovar,
   revogar,
 } from "./oauth";
-import { urlDeInicioMcp, urlDoCallbackMcp } from "./enderecos";
+import { STATE_VALIDO, urlDeInicioMcp, urlDoCallbackMcp } from "./enderecos";
 import { PRAZO_DO_LINK_MINUTOS_PADRAO, validadeDoLinkMs } from "./prazo-do-link";
 import type { ServidorDoAgenteComSegredo } from "./registro";
 
@@ -71,7 +71,7 @@ export function escoposDoPedido(cadastro: readonly string[], pedidos?: readonly 
  * vêm do turno (quem chama é o runtime, nunca o modelo).
  */
 export async function criarPedidoDeAutorizacao(
-  supabase: SupabaseClient,
+  supabase: ReturnType<typeof createAdminClient>,
   entrada: {
     servidor: ServidorDoAgenteComSegredo;
     contactId: string;
@@ -131,10 +131,8 @@ function lerPedido(linha: Record<string, unknown>): PedidoLido | null {
 const COLUNAS_DO_PEDIDO =
   "id, organization_id, servidor_id, contact_id, conversation_id, code_verifier_encrypted, code_verifier_iv, code_verifier_tag, escopos";
 
-const STATE_VALIDO = /^[A-Za-z0-9_-]{43}$/;
-
 /** O pedido ainda utilizável (não usado, não expirado), sem consumi-lo. */
-export async function pedidoValido(supabase: SupabaseClient, state: string): Promise<PedidoLido | null> {
+export async function pedidoValido(supabase: ReturnType<typeof createAdminClient>, state: string): Promise<PedidoLido | null> {
   if (!STATE_VALIDO.test(state)) return null;
   const { data, error } = await supabase
     .from("mcp_oauth_pedidos")
@@ -151,7 +149,7 @@ export async function pedidoValido(supabase: SupabaseClient, state: string): Pro
  * CONSOME o pedido — marca `usado_em` num UPDATE condicional e devolve a linha
  * só para quem ganhou. Reuso, expirado ou inexistente: `null`.
  */
-export async function consumirPedido(supabase: SupabaseClient, state: string): Promise<PedidoLido | null> {
+export async function consumirPedido(supabase: ReturnType<typeof createAdminClient>, state: string): Promise<PedidoLido | null> {
   if (!STATE_VALIDO.test(state)) return null;
   const agora = new Date().toISOString();
   const { data, error } = await supabase
@@ -224,7 +222,7 @@ function colunasDosTokens(tokens: TokensDoContato) {
  * revogação vencida ou com cifra que não abre = sem credencial.
  */
 export async function credencialDoContato(
-  supabase: SupabaseClient,
+  supabase: ReturnType<typeof createAdminClient>,
   organizationId: string,
   servidorId: string,
   contactId: string,
@@ -260,7 +258,7 @@ export async function credencialDoContato(
  * `revogarApos`: a revogação já agendada no nascimento (conversa encerrada).
  */
 export async function gravarCredencial(
-  supabase: SupabaseClient,
+  supabase: ReturnType<typeof createAdminClient>,
   servidor: ServidorDoAgenteComSegredo,
   contactId: string,
   tokens: TokensDoContato,
@@ -298,7 +296,7 @@ export async function gravarCredencial(
 
 /** Apaga a credencial (sem revogar no terceiro) — `invalid_grant`, LGPD. */
 export async function apagarCredencial(
-  supabase: SupabaseClient,
+  supabase: ReturnType<typeof createAdminClient>,
   organizationId: string,
   credencialId: string,
 ): Promise<void> {
@@ -322,7 +320,7 @@ const ESPERA_DA_RENOVACAO_ALHEIA_MS = 400;
  * intactos (a próxima tentativa decide).
  */
 export async function renovarCredencial(
-  supabase: SupabaseClient,
+  supabase: ReturnType<typeof createAdminClient>,
   servidor: ServidorDoAgenteComSegredo,
   contactId: string,
   credencial: CredencialDoContato,
@@ -398,7 +396,7 @@ export function expiraLogo(c: CredencialDoContato, agora: number = Date.now()): 
  * se está para expirar. `null` = sem acesso (monta `solicitar_acesso_*`).
  */
 export async function credencialProntaParaOTurno(
-  supabase: SupabaseClient,
+  supabase: ReturnType<typeof createAdminClient>,
   servidor: ServidorDoAgenteComSegredo,
   contactId: string,
   opcoes?: OpcoesDeRede,
@@ -409,7 +407,7 @@ export async function credencialProntaParaOTurno(
   return renovarCredencial(supabase, servidor, contactId, lida, opcoes);
 }
 
-export async function marcarUso(supabase: SupabaseClient, organizationId: string, credencialId: string): Promise<void> {
+export async function marcarUso(supabase: ReturnType<typeof createAdminClient>, organizationId: string, credencialId: string): Promise<void> {
   await supabase
     .from("contato_mcp_credenciais")
     .update({ ultimo_uso_em: new Date().toISOString() })
@@ -448,7 +446,7 @@ export async function revogarNoTerceiro(
  * token novo por cima da linha revogada.
  */
 export async function revogarCredencialPorId(
-  supabase: SupabaseClient,
+  supabase: ReturnType<typeof createAdminClient>,
   servidor: ServidorDoAgenteComSegredo,
   credencialId: string,
   opcoes?: OpcoesDeRede & { apagar?: boolean },
@@ -503,7 +501,7 @@ export interface AcessoDoContato {
 }
 
 export async function listarAcessosDoContato(
-  supabase: SupabaseClient,
+  supabase: ReturnType<typeof createAdminClient>,
   organizationId: string,
   contactId: string,
 ): Promise<AcessoDoContato[]> {

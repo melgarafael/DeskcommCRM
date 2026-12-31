@@ -1,5 +1,5 @@
 "use client";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api/client";
 
 // ---------------------------------------------------------------------------
@@ -35,30 +35,44 @@ export interface AdminIncidentsFilters {
 
 interface ListResponse {
   data: AdminIncidentRow[];
-  meta?: { cursor?: string | null; has_more?: boolean };
+  meta?: {
+    cursor?: string | null;
+    has_more?: boolean;
+    page: number;
+    page_size: number;
+    total: number;
+    total_pages: number;
+  };
 }
 
 // ---------------------------------------------------------------------------
 // Hook
 // ---------------------------------------------------------------------------
 
-export function useAdminIncidents(filters: AdminIncidentsFilters = {}) {
-  return useInfiniteQuery({
-    queryKey: ["admin", "incidents", filters] as const,
-    initialPageParam: undefined as string | undefined,
-    queryFn: async ({ pageParam }) => {
+export type IncidentOrder = "created_at" | "type" | "severity";
+export function useAdminIncidents(
+  filters: AdminIncidentsFilters = {},
+  pagina = 1,
+  tamanho = 20,
+  ordem?: IncidentOrder,
+  direcao: "asc" | "desc" = "asc",
+) {
+  return useQuery({
+    queryKey: ["admin", "incidents", filters, pagina, tamanho, ordem, direcao] as const,
+    queryFn: async () => {
       const qs = new URLSearchParams();
       qs.set("status", filters.status ?? "open");
       if (filters.severity) qs.set("severity", filters.severity);
       if (filters.tenant_id) qs.set("tenant_id", filters.tenant_id);
-      if (pageParam) qs.set("cursor", pageParam);
-      qs.set("limit", "30");
-      return apiClient.get<ListResponse>(
-        `/api/v1/admin/incidents?${qs.toString()}`,
-      );
+      qs.set("page", String(pagina));
+      qs.set("limit", String(tamanho));
+      if (ordem) {
+        qs.set("order_by", ordem);
+        qs.set("order_dir", direcao);
+      }
+      return apiClient.get<ListResponse>(`/api/v1/admin/incidents?${qs.toString()}`);
     },
-    getNextPageParam: (last) =>
-      last.meta?.has_more && last.meta.cursor ? last.meta.cursor : undefined,
+    placeholderData: keepPreviousData,
     staleTime: 30_000,
   });
 }

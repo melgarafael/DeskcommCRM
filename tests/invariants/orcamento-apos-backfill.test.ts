@@ -84,10 +84,12 @@ function semear(): void {
       values ('${AGENTE}', '${ORG}', 'agente do invariante', 'prompt do invariante');
 
     -- 6 do MÊS CORRENTE (600) + 4 de TRÊS MESES ATRÁS (400, que não entram na
-    -- conta do mês e eram somadas mesmo assim).
+    -- conta do mês e eram somadas mesmo assim). O mês corrente é o mês de custo
+    -- da organização (fn_mes_de_custo, #5021): uma hora depois do dia 1º em
+    -- UTC ainda é o mês ANTERIOR em São Paulo.
     insert into public.ai_invocations
       (organization_id, agent_id, invocation_kind, model, prompt_tokens, completion_tokens, latency_ms, cost_cents, created_at)
-    select '${ORG}'::uuid, '${AGENTE}'::uuid, 'bot_respond', 'claude-legado', 10, 10, 100, 100, date_trunc('month', now()) + interval '1 hour'
+    select '${ORG}'::uuid, '${AGENTE}'::uuid, 'bot_respond', 'claude-legado', 10, 10, 100, 100, (select f.inicio from public.fn_mes_de_custo('${ORG}'::uuid) f) + interval '1 hour'
       from generate_series(1, 6)
     union all
     select '${ORG}'::uuid, '${AGENTE}'::uuid, 'bot_respond', 'claude-legado', 10, 10, 100, 100, date_trunc('month', now()) - interval '3 months'
@@ -96,7 +98,7 @@ function semear(): void {
     -- 6 do agent-engine, mês corrente (600).
     insert into public.llm_calls
       (organization_id, purpose, provider, model, input_tokens, output_tokens, cost_cents, latency_ms, created_at)
-    select '${ORG}'::uuid, 'agent_turn', 'anthropic', 'claude-novo', 10, 10, 100, 100, date_trunc('month', now()) + interval '1 hour'
+    select '${ORG}'::uuid, 'agent_turn', 'anthropic', 'claude-novo', 10, 10, 100, 100, (select f.inicio from public.fn_mes_de_custo('${ORG}'::uuid) f) + interval '1 hour'
       from generate_series(1, 6);
 
     -- O contador começa do zero, como numa instalação que acabou de recomputar.

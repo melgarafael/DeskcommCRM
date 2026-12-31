@@ -132,7 +132,15 @@ function sbDeTeste(
     },
     async rpc(nome: string) {
       chamadas.push(`rpc:${nome}`);
-      if (nome === "fn_colegas_podem_mexer_na_agenda") return { data: opcaoLigada, error: null };
+      // A opção virou a REGRA de três modos no #5304: o dublê traduz o booleano
+      // do cenário para a forma que o handler lê hoje. `false` = ninguém; `true`
+      // e ausente = todos (o padrão).
+      if (nome === "fn_regra_dos_colegas_na_agenda") {
+        return {
+          data: { modo: opcaoLigada === false ? "ninguem" : "todos", setores: [], setor: null },
+          error: null,
+        };
+      }
       return { data: null, error: null };
     },
   };

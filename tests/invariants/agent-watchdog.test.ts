@@ -208,13 +208,23 @@ describe("4A-2 — watchdog reconcilia o espelho e reenvia queued", () => {
        where id = $1 and organization_id = $2`,
       [SESSION, ORG],
     );
-    await pool.query("update messages set status = 'queued', external_id = null where id = $1", [QUEUED_MSG]);
+    // A linha volta a ESPERAR: o vigia só leva a que tem o motivo carimbado (#6722).
+    await pool.query(
+      `update messages set status = 'queued', external_id = null,
+         metadata = metadata || '{"queued_reason":"channel_session_not_working"}' where id = $1`,
+      [QUEUED_MSG],
+    );
     sendTextCalls.length = 0;
     expect(await redriveQueued(pool, watchdogCfg(), log)).toBe(1);
     expect(sendTextCalls).toHaveLength(1);
 
     // A mensagem já existia quando o operador retirou o número da lista.
-    await pool.query("update messages set status = 'queued', external_id = null where id = $1", [QUEUED_MSG]);
+    // A linha volta a ESPERAR: o vigia só leva a que tem o motivo carimbado (#6722).
+    await pool.query(
+      `update messages set status = 'queued', external_id = null,
+         metadata = metadata || '{"queued_reason":"channel_session_not_working"}' where id = $1`,
+      [QUEUED_MSG],
+    );
     await pool.query(
       `update channel_sessions set metadata = jsonb_set(metadata, '{ai_test_phone_numbers}', '[]')
        where id = $1 and organization_id = $2`,
@@ -404,5 +414,31 @@ describe("o reenvio não deixa o eco da própria mensagem duplicado", () => {
     // cliente de novo a cada tick, sem limite.
     expect(await redriveQueued(pool, watchdogCfg(), log)).toBe(0);
     expect(sendTextCalls, "o cliente recebeu a mesma mensagem de novo").toHaveLength(antes + 1);
+  });
+  it.each(["antes", "depois"])("NOWEB em grupo: eco %s do reenvio fica numa linha (#6413)", async (quando) => {
+    const grupo = "120363000000000000@g.us";
+    const frase = "recibo de grupo " + quando;
+    const id = quando === "antes" ? "3EB0A12345678901234567" : "3EB0B12345678901234567";
+    const composto = `true_${grupo}_${id}`;
+    const presa = crypto.randomUUID();
+    const eco = () => inserirDoCelular(crypto.randomUUID(), CONV, CONTACT, composto, frase);
+    await pool.query("update conversations set is_group = true, group_chat_id = $2 where id = $1", [CONV, grupo]);
+    try {
+      await inserirPresa(presa, frase);
+      if (quando === "antes") await eco();
+      proximasRespostasDoSendText.push({ id: { id } });
+      const antes = sendTextCalls.length;
+      expect(await redriveQueued(pool, watchdogCfg(), log)).toBe(1);
+      expect(sendTextCalls.at(-1)?.chatId).toBe(grupo);
+      // Mesmo 23505 que a ingestão de grupo interpreta como mensagem duplicada.
+      if (quando === "depois") await expect(eco()).rejects.toMatchObject({ code: "23505" });
+      expect(await linhasCom(CONV, frase)).toEqual([
+        { id: presa, sent_via: "ai", status: "sent", external_id: composto },
+      ]);
+      expect(await redriveQueued(pool, watchdogCfg(), log)).toBe(0);
+      expect(sendTextCalls).toHaveLength(antes + 1);
+    } finally {
+      await pool.query("update conversations set is_group = false, group_chat_id = null where id = $1", [CONV]);
+    }
   });
 });

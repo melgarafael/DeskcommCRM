@@ -1,6 +1,7 @@
-import { requireSupportWrite } from "@/lib/impersonate/support";
+import { permanentAccessError, requireSupportWrite } from "@/lib/impersonate/support";
 /**
- * GET  /api/v1/settings/api-tokens — list tokens for the active org (no plaintext).
+ * GET  /api/v1/settings/api-tokens — list tokens for the active org (no plaintext),
+ *      sem os temporários que o agente cria a cada execução (#7415).
  * POST /api/v1/settings/api-tokens — create token. Plaintext returned UMA VEZ.
  *
  * Token format: `dsk_<8-hex-prefix>_<32-byte-random-base64url>`.
@@ -12,8 +13,11 @@ import type { NextRequest } from "next/server";
 import { ok, fail } from "@/lib/api/wrappers";
 import { ApiError } from "@/lib/api/types";
 import { audit } from "@/lib/audit";
+import { PADRAO_DO_TOKEN_TEMPORARIO } from "@/lib/ai/runtime/prefixo-do-token-temporario";
 import { requireRole } from "@/lib/auth/require-role";
+import { ESCOPO_DE_TRABALHADOR, ESCOPO_SO_MCP, PREFIXO_DE_EXECUCAO, PREFIXO_DE_INTEGRACAO } from "@/lib/mcp/auth";
 import { createApiTokenSchema, validateRequest } from "@/lib/schemas";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { traduzir } from "@/lib/i18n/dicionario";
 
@@ -29,13 +33,25 @@ export async function GET(_req: NextRequest): Promise<Response> {
   const { org: activeOrg } = authz;
 
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("api_tokens")
-    .select(SELECT_COLS)
-    .eq("organization_id", activeOrg.orgId)
-    .order("created_at", { ascending: false });
-  if (error) return fail("internal_error", error.message, 500, { requestId });
-  return ok(data ?? [], { requestId });
+  const tokens: Array<Record<string, unknown>> = [];
+  const tamanhoDaFatia = 1000;
+  for (let inicio = 0; ;) {
+    const { data, error } = await supabase
+      .from("api_tokens")
+      .select(SELECT_COLS)
+      .eq("organization_id", activeOrg.orgId)
+      .not("prefix", "like", PADRAO_DO_TOKEN_TEMPORARIO)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: true })
+      .range(inicio, inicio + tamanhoDaFatia - 1);
+    if (error) return fail("internal_error", error.message, 500, { requestId });
+    const fatia = data ?? [];
+    // O de uma execução de trabalhador dura minutos e se revoga sozinho: não é integração de ninguém.
+    tokens.push(...fatia.filter((t) => !(t.scopes as string[] | null)?.some((s) => s.startsWith(PREFIXO_DE_EXECUCAO))));
+    if (fatia.length === 0) break;
+    inicio += fatia.length;
+  }
+  return ok(tokens, { requestId });
 }
 
 export async function POST(req: NextRequest): Promise<Response> {
@@ -47,6 +63,9 @@ export async function POST(req: NextRequest): Promise<Response> {
   if (!authz.ok) return authz.response;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const { user: authUser, org: activeOrg } = authz;
+  // O token sobrevive ao acompanhamento: quem cria é administrador direto da empresa.
+  const acessoPermanente = permanentAccessError(authUser.support);
+  if (acessoPermanente) return fail("forbidden", acessoPermanente, 403, { requestId });
 
   let input;
   try {
@@ -72,6 +91,36 @@ export async function POST(req: NextRequest): Promise<Response> {
     );
   }
 
+  // `integration:…` é a marca da chave de integração, emitida só no provisionamento (`lib/tenants/api-key.ts`).
+  if (input.scopes.some((s) => s.startsWith(PREFIXO_DE_INTEGRACAO))) {
+    return fail(
+      "validation_failed",
+      t("O escopo integration é reservado às chaves de integração."),
+      422,
+      { requestId },
+    );
+  }
+
+  // `aud:mcp` é a marca da conexão por autorização: só o banco a emite, na troca do código do OAuth do MCP.
+  if (input.scopes.includes(ESCOPO_SO_MCP)) {
+    return fail(
+      "validation_failed",
+      t("O escopo aud:mcp é reservado às conexões por autorização."),
+      422,
+      { requestId },
+    );
+  }
+
+  // `trabalhador…` é o acesso de uma execução, emitido e revogado pelo servidor (`lib/trabalhadores/token.ts`).
+  if (input.scopes.some((s) => ESCOPO_DE_TRABALHADOR.test(s))) {
+    return fail(
+      "validation_failed",
+      t("O escopo trabalhador é reservado às tarefas dos trabalhadores de IA."),
+      422,
+      { requestId },
+    );
+  }
+
   const prefix = `dsk_${randomBytes(4).toString("hex")}`;
   const secret = randomBytes(32).toString("base64url");
   const plaintext = `${prefix}_${secret}`;
@@ -81,8 +130,9 @@ export async function POST(req: NextRequest): Promise<Response> {
     ? new Date(Date.now() + input.expires_in_days * 24 * 60 * 60 * 1000).toISOString()
     : null;
 
-  const supabase = await createClient();
-  const { data: created, error: insErr } = await supabase
+  // `api_tokens` é escrita só pelo servidor (migration 9794). Organização e autoria vêm da
+  // sessão conferida acima, nunca do corpo.
+  const { data: created, error: insErr } = await createAdminClient()
     .from("api_tokens")
     .insert({
       organization_id: activeOrg.orgId,

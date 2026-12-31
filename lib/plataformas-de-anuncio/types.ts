@@ -1,3 +1,5 @@
+import type { DadosDoContato } from "@/lib/conversoes/identificadores-do-envio";
+
 import type { IdentificadoresGoogle } from "./google/identificadores";
 
 /**
@@ -102,6 +104,19 @@ export interface ConversaoOffline {
   identificadoresGoogle?: IdentificadoresGoogle;
   /** E.164 sem `+`, ainda EM CLARO: o hash é responsabilidade do transporte. */
   telefone: string | null;
+  /**
+   * Os identificadores que a REGRA DA ETAPA escolheu (#5391), no vocabulário
+   * de `lib/conversoes/identificadores-do-envio.ts`. Ausente = padrão de hoje,
+   * não lista vazia: é o que permite este transporte entrar antes da fatia da
+   * configuração sem mudar um único byte do que já sai.
+   */
+  identificadores?: readonly string[];
+  /**
+   * Os dados do contato que os identificadores escolhidos podem usar. Vem em
+   * claro do CRM; quem decide o FORMATO (hash, normalização, em claro) é o
+   * transporte de cada plataforma.
+   */
+  dadosDoContato?: DadosDoContato;
   valorCentavos: number | null;
   moeda: string;
   /**
@@ -183,6 +198,24 @@ export interface TransporteDeConversao {
   plataforma: PlataformaDeAnuncio;
   consultar?(credencial: CredencialDeConversao, protocolo: string): Promise<ResultadoDeEnvio>;
   enviar(credencial: CredencialDeConversao, conversao: ConversaoOffline): Promise<ResultadoDeEnvio>;
+  /**
+   * QUAIS campos de identificador este evento leva DE FATO no payload (#5391),
+   * com o nome que o vocabulário usa (`ph`, `fbc`, `em`…).
+   *
+   * Existe para a conferência do MÍNIMO da etapa não ter lista própria: quem
+   * responde é o MESMO código que monta o payload, então um dado que o
+   * transporte deixe de mandar (ou passe a mandar) muda a resposta no mesmo
+   * commit. Uma lista paralela no chamador continuaria dizendo "presente" para
+   * um campo que a normalização do transporte descartou — e o evento sairia
+   * sem o identificador que a etapa exige, com `sent` no livro-razão.
+   *
+   * Devolve os campos do payload, não só os do vocabulário: filtrar pelo
+   * vocabulário é do chamador, que é quem conhece a plataforma da regra.
+   */
+  identificadoresNoEvento(
+    credencial: CredencialDeConversao,
+    conversao: ConversaoOffline,
+  ): string[];
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -26,7 +26,12 @@ umask 077
 mkdir -p "$DIR"
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 OUT="$DIR/deskcomm-$STAMP.dump"
-pg_dump "$URL" --format=custom --schema=public --no-owner --no-privileges --file="$OUT"
+# Publish only after pg_dump succeeds. It can create its output before connecting.
+PARTIAL=$(mktemp "$DIR/.deskcomm-$STAMP.XXXXXXXX")
+trap 'rm -f -- "$PARTIAL"' EXIT
+pg_dump "$URL" --format=custom --schema=public --no-owner --no-privileges --file="$PARTIAL"
+mv -- "$PARTIAL" "$OUT"
+trap - EXIT
 echo "backup ok: $OUT ($(du -h "$OUT" | cut -f1))"
 
 # retenção: apaga dumps mais velhos que RETENTION_DAYS

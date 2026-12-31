@@ -12,6 +12,7 @@ import { useCrmAlerts } from "@/hooks/notifications/useCrmAlerts";
 import { useNotifyOpenFromServiceWorker } from "@/lib/notifications/notify_open";
 import { ensureNotifyServiceWorker } from "@/lib/notifications/service_worker";
 import { estiloDaReserva, useOcupacaoDoRodape } from "@/lib/ui/rodape-ocupado";
+import type { FaixaDaGuia } from "@/lib/onboarding/guia-de-inicio";
 import { CLASSE_DA_SECAO, classeDaSecao } from "@/lib/navigation/classes-estaveis";
 
 interface AppShellProps {
@@ -25,10 +26,20 @@ interface AppShellProps {
    * 403 a cada minuto em nome de ninguém.
    */
   podeAtender: boolean;
+  /** O dono da instalação vê recados (`recadosNoCabecalho`, no servidor). */
+  recados?: boolean;
+  /** O que falta para a empresa nova atender; `null` = nada a dizer. */
+  guiaDeInicio?: FaixaDaGuia;
   children: ReactNode;
 }
 
-export function AppShell({ sidebarCollapsed, podeAtender, children }: AppShellProps) {
+export function AppShell({
+  sidebarCollapsed,
+  podeAtender,
+  recados = false,
+  guiaDeInicio = null,
+  children,
+}: AppShellProps) {
   useInboundMessageAlerts();
   useInboundCallAlerts();
   useCrmAlerts();
@@ -102,7 +113,7 @@ export function AppShell({ sidebarCollapsed, podeAtender, children }: AppShellPr
         data-casca="conteudo"
         className="flex min-h-[calc(100dvh-var(--faixas-de-cima,0px))] min-w-0 flex-1 flex-col"
       >
-        <TopBar />
+        <TopBar recados={recados} guiaDeInicio={guiaDeInicio} />
         {/*
           O RODAPÉ DESCONTA O QUE AS PEÇAS FIXAS OCUPAM (issue #1305).
 

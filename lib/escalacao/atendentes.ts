@@ -20,7 +20,7 @@ import { isAttendantEligible, OPEN_LOAD_STATUSES } from "@/lib/routing/eligibili
 import { availabilityScheduleSchema } from "@/lib/schemas/routing";
 
 const COLUNAS_DISPONIBILIDADE =
-  "user_id, is_available, capacity, schedule, updated_at, last_heartbeat_at";
+  "user_id, is_available, capacity, capacity_unlimited, online_any_time, schedule, updated_at, last_heartbeat_at";
 
 export interface AtendenteDoRoster {
   userId: string;
@@ -28,6 +28,10 @@ export interface AtendenteDoRoster {
   disponivel: boolean;
   /** null quando a pessoa nunca configurou disponibilidade. */
   capacidade: number | null;
+  /** true = sem limite de conversas abertas (A29): `capacidade` não vale para esta pessoa. */
+  capacidadeSemLimite: boolean;
+  /** true = recebe conversa online a qualquer hora (A29, parte 2): a jornada serve só à Agenda. */
+  onlineAQualquerHora: boolean;
   agenda: unknown;
   atualizadoEm: string | null;
   /** Conversas abertas atribuídas — mesma contagem que o worker de roteamento usa. */
@@ -60,52 +64,87 @@ export async function carregarRosterDeAtendimento(
   organizationId: string,
   agora: Date,
 ): Promise<AtendenteDoRoster[]> {
-  const { data: members, error: mErr } = await admin
-    .from("user_organizations")
-    .select("user_id, role")
-    .eq("organization_id", organizationId)
-    .is("revoked_at", null);
-  if (mErr) throw new Error(mErr.message);
-
-  // Atendentes = agent+ (viewer não é insumo de roteamento).
-  const atendentes = ((members ?? []) as Array<{ user_id: string; role: Role }>).filter(
-    (m) => ROLE_RANK[m.role] >= ROLE_RANK.agent,
+  // O teto do PostgREST também alcança o roster do roteador. Paginar só a tela
+  // faria o operador acreditar que a lista é completa enquanto a IA ignora
+  // atendentes além de mil ou subconta a carga das conversas abertas.
+  const tamanhoDaFatia = 1000;
+  async function lerFatias<T>(
+    consulta: (
+      inicio: number,
+      fim: number,
+    ) => PromiseLike<{
+      data: unknown[] | null;
+      error: { message: string } | null;
+    }>,
+  ): Promise<T[]> {
+    const todas: T[] = [];
+    for (let inicio = 0; ;) {
+      const { data, error } = await consulta(inicio, inicio + tamanhoDaFatia - 1);
+      if (error) throw new Error(error.message);
+      const fatia = (data ?? []) as T[];
+      todas.push(...fatia);
+      if (fatia.length === 0) return todas;
+      inicio += fatia.length;
+    }
+  }
+  const members = await lerFatias<{ user_id: string; role: Role }>((inicio, fim) =>
+    admin
+      .from("user_organizations")
+      .select("user_id, role")
+      .eq("organization_id", organizationId)
+      .is("revoked_at", null)
+      .order("user_id", { ascending: true })
+      .range(inicio, fim),
   );
+
+  const atendentes = members.filter((m) => ROLE_RANK[m.role] >= ROLE_RANK.agent);
   const userIds = atendentes.map((m) => m.user_id);
   if (userIds.length === 0) return [];
 
-  const { data: availData, error: aErr } = await admin
-    .from("attendant_availability")
-    .select(COLUNAS_DISPONIBILIDADE)
-    .eq("organization_id", organizationId)
-    .in("user_id", userIds);
-  if (aErr) throw new Error(aErr.message);
   type LinhaDisponibilidade = {
     user_id: string;
     is_available: boolean;
     capacity: number;
+    capacity_unlimited: boolean | null;
+    online_any_time: boolean | null;
     schedule: unknown;
     updated_at: string | null;
     last_heartbeat_at: string | null;
   };
-  const porUsuario = new Map(
-    ((availData ?? []) as LinhaDisponibilidade[]).map((a) => [a.user_id, a] as const),
-  );
-
-  const { data: openConvs, error: loadErr } = await admin
-    .from("conversations")
-    .select("assigned_to_user_id")
-    .eq("organization_id", organizationId)
-    .in("assigned_to_user_id", userIds)
-    .in("status", OPEN_LOAD_STATUSES as unknown as string[]);
-  if (loadErr) throw new Error(loadErr.message);
+  const porUsuario = new Map<string, LinhaDisponibilidade>();
   const cargaPorUsuario = new Map<string, number>();
-  for (const c of (openConvs ?? []) as Array<{ assigned_to_user_id: string | null }>) {
-    if (c.assigned_to_user_id) {
-      cargaPorUsuario.set(
-        c.assigned_to_user_id,
-        (cargaPorUsuario.get(c.assigned_to_user_id) ?? 0) + 1,
-      );
+  // Limita a lista IN para não exceder a URL do PostgREST. Cada conjunto é
+  // disjunto e cada fonte percorre todas as suas próprias fatias.
+  for (let inicio = 0; inicio < userIds.length; inicio += 100) {
+    const ids = userIds.slice(inicio, inicio + 100);
+    const [disponibilidades, conversas] = await Promise.all([
+      lerFatias<LinhaDisponibilidade>((de, ate) =>
+        admin
+          .from("attendant_availability")
+          .select(COLUNAS_DISPONIBILIDADE)
+          .eq("organization_id", organizationId)
+          .in("user_id", ids)
+          .order("user_id", { ascending: true })
+          .range(de, ate),
+      ),
+      lerFatias<{ assigned_to_user_id: string | null }>((de, ate) =>
+        admin
+          .from("conversations")
+          .select("id, assigned_to_user_id")
+          .eq("organization_id", organizationId)
+          .in("assigned_to_user_id", ids)
+          .in("status", OPEN_LOAD_STATUSES as unknown as string[])
+          .order("id", { ascending: true })
+          .range(de, ate),
+      ),
+    ]);
+    for (const a of disponibilidades) porUsuario.set(a.user_id, a);
+    for (const c of conversas) {
+      if (c.assigned_to_user_id)
+        cargaPorUsuario.set(
+          c.assigned_to_user_id,
+          (cargaPorUsuario.get(c.assigned_to_user_id) ?? 0) + 1,
+        );
     }
   }
 
@@ -116,6 +155,8 @@ export async function carregarRosterDeAtendimento(
       papel: m.role,
       disponivel: a?.is_available ?? false,
       capacidade: a?.capacity ?? null,
+      capacidadeSemLimite: a?.capacity_unlimited === true,
+      onlineAQualquerHora: a?.online_any_time === true,
       agenda: a?.schedule ?? { timezone: "America/Sao_Paulo", windows: [] },
       atualizadoEm: a?.updated_at ?? null,
       cargaAtual: cargaPorUsuario.get(m.user_id) ?? 0,
@@ -143,6 +184,8 @@ export function podeAssumirAgora(atendente: AtendenteDoRoster, now: Date): boole
     {
       isAvailable: atendente.disponivel,
       capacity: atendente.capacidade,
+      capacityUnlimited: atendente.capacidadeSemLimite,
+      onlineAnyTime: atendente.onlineAQualquerHora,
       currentLoad: atendente.cargaAtual,
       schedule: availabilityScheduleSchema.parse(atendente.agenda ?? {}),
     },

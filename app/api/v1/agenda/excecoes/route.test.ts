@@ -10,7 +10,7 @@
  * 2. **`user_id` ausente é a própria pessoa**, nunca nulo nem do body sem rede.
  * 3. **23505 e 42501 são recusas com significado**, não 500.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 const deps = vi.hoisted(() => ({
@@ -227,6 +227,52 @@ describe("GET /api/v1/agenda/excecoes — os instantes para a grade", () => {
     const r = await GET(new NextRequest("http://localhost/x"));
 
     expect(((await r.json()) as { data: unknown[] }).data).toEqual([]);
-    expect(from.mock.calls.map((c) => c[0])).toEqual(["calendar_availability_exceptions"]);
+    expect(from.mock.calls.map((c) => c[0])).not.toContain("attendant_availability");
+  });
+});
+
+describe("GET /api/v1/agenda/excecoes — o 'hoje' do padrão é o dia da organização", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Registra o piso de data que a rota pôs na consulta das exceções. */
+  function clientQueGuardaOPiso(fusoDaOrganizacao: string) {
+    const gte: Array<[string, string]> = [];
+    const from = (tabela: string) => {
+      const q = consulta(
+        tabela === "organizations" ? { data: { timezone: fusoDaOrganizacao } } : { data: [] },
+      );
+      const original = q.gte;
+      q.gte = (coluna: string, valor: string) => {
+        gte.push([coluna, valor]);
+        return (original as () => unknown)();
+      };
+      return q;
+    };
+    return { gte, client: { from } };
+  }
+
+  it("às 22h30 em Brasília (já é amanhã em UTC), o bloqueio de HOJE ainda entra na lista", async () => {
+    // 2026-12-15T01:30Z = 14/12 às 22:30 em São Paulo.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-15T01:30:00Z"));
+    const { gte, client } = clientQueGuardaOPiso("America/Sao_Paulo");
+    deps.criarClientDeSessao.mockResolvedValue(client);
+
+    const { GET } = await import("./route");
+    await GET(new NextRequest("http://localhost/x"));
+
+    expect(gte).toEqual([["exception_date", "2026-12-14"]]);
+  });
+
+  it("com `de` na consulta, o fuso não entra: vale a data pedida", async () => {
+    const { gte, client } = clientQueGuardaOPiso("America/Sao_Paulo");
+    deps.criarClientDeSessao.mockResolvedValue(client);
+
+    const { GET } = await import("./route");
+    await GET(new NextRequest("http://localhost/x?de=2026-11-01"));
+
+    expect(gte).toEqual([["exception_date", "2026-11-01"]]);
   });
 });

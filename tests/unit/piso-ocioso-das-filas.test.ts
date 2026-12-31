@@ -51,6 +51,7 @@ function cadeia(tabela: string): Record<string, unknown> {
     "gte",
     "order",
     "limit",
+    "range",
     "update",
     "delete",
   ]) {

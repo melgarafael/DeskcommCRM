@@ -34,7 +34,12 @@ import {
   janelaDeEnvioAberta,
   proximaAberturaDaJanela,
 } from "@/lib/agent-engine/pacing/engine";
-import { fusoDaJanela, parseDiasDaProspeccao, parseWarmupCaps } from "@/lib/agent-engine/pacing/store";
+import {
+  fusoDaJanela,
+  parseDiasDaProspeccao,
+  parseHorarioPorDia,
+  parseWarmupCaps,
+} from "@/lib/agent-engine/pacing/store";
 import { logger } from "@/lib/logger";
 
 interface LinhaDeKnobs {
@@ -45,25 +50,43 @@ interface LinhaDeKnobs {
   allow_sunday: boolean | null;
   /** Dias da prospecção (0642). Automação não é prospecção: lido por fidelidade, nunca usado. */
   prospeccao_dias: unknown;
+  /**
+   * Horário próprio por dia (#5716). A automação/lembrete é DISPARO: a janela
+   * por dia vale aqui como vale para a prospecção.
+   */
+  horario_por_dia: unknown;
   timezone: string | null;
   warmup_daily_caps: unknown;
+}
+
+/** Os knobs em vigor. Falha de leitura cai nos padrões: ver `lerKnobsDoCanal`. */
+export async function knobsDoCanal(
+  admin: SupabaseClient,
+  organizationId: string,
+  channelSessionId: string,
+): Promise<PacingKnobs> {
+  return (await lerKnobsDoCanal(admin, organizationId, channelSessionId)).knobs;
 }
 
 /**
  * Os knobs em vigor para este número. Sem linha em `channel_knobs` — o caso de
  * quem nunca abriu a tela — devolve os defaults do pacing (7h–22h) no fuso da
  * ORGANIZAÇÃO: a mesma escada de `fusoDaJanela` que o motor usa.
+ *
+ * `confirmado: false` = o horário ou o fuso saiu do padrão porque a LEITURA
+ * falhou, e não porque ninguém configurou. Quem envia segue com os padrões; quem
+ * vai AFIRMAR o horário numa tela (#6145) precisa saber a diferença.
  */
-export async function knobsDoCanal(
+export async function lerKnobsDoCanal(
   admin: SupabaseClient,
   organizationId: string,
   channelSessionId: string,
-): Promise<PacingKnobs> {
-  const [{ data, error }, { data: org }] = await Promise.all([
+): Promise<{ knobs: PacingKnobs; confirmado: boolean }> {
+  const [{ data, error }, { data: org, error: erroDaOrg }] = await Promise.all([
     admin
       .from("channel_knobs")
       .select(
-        "throttle_ms, jitter_max_ms, window_start_hour, window_end_hour, allow_sunday, prospeccao_dias, timezone, warmup_daily_caps",
+        "throttle_ms, jitter_max_ms, window_start_hour, window_end_hour, allow_sunday, prospeccao_dias, horario_por_dia, timezone, warmup_daily_caps",
       )
       .eq("organization_id", organizationId)
       .eq("channel_session_id", channelSessionId)
@@ -82,13 +105,15 @@ export async function knobsDoCanal(
       channelSessionId,
       causa: error.message,
     });
-    return { ...PACING_DEFAULTS, timezone: fusoDaJanela(null, fusoDaOrg) };
+    return { knobs: { ...PACING_DEFAULTS, timezone: fusoDaJanela(null, fusoDaOrg) }, confirmado: false };
   }
   const linha = data as LinhaDeKnobs | null;
-  if (!linha) return { ...PACING_DEFAULTS, timezone: fusoDaJanela(null, fusoDaOrg) };
+  // O fuso da organização só decide quando o número não tem um próprio.
+  const confirmado = !erroDaOrg || Boolean(linha?.timezone);
+  if (!linha) return { knobs: { ...PACING_DEFAULTS, timezone: fusoDaJanela(null, fusoDaOrg) }, confirmado };
 
   const caps = linha.warmup_daily_caps === null ? null : parseWarmupCaps(linha.warmup_daily_caps);
-  return {
+  const knobs: PacingKnobs = {
     throttleMs: linha.throttle_ms ?? PACING_DEFAULTS.throttleMs,
     jitterMaxMs: linha.jitter_max_ms ?? PACING_DEFAULTS.jitterMaxMs,
     // Automação é disparo em massa — o atraso humano (0499) não se aplica, mas
@@ -107,6 +132,8 @@ export async function knobsDoCanal(
     // Automação é disparo em massa, nunca prospecção: os dias são lidos por
     // fidelidade do objeto, mas nenhum caminho daqui passa `prospeccao: true`.
     prospeccaoDias: parseDiasDaProspeccao(linha.prospeccao_dias) ?? PACING_DEFAULTS.prospeccaoDias,
+    // Horário próprio por dia (#5716). Ausente/inválido = par único, como antes.
+    horarioPorDia: parseHorarioPorDia(linha.horario_por_dia),
     timezone: fusoDaJanela(linha.timezone, fusoDaOrg),
     warmupDailyCaps: caps ?? PACING_DEFAULTS.warmupDailyCaps,
     // A opção "teto só na abordagem" (#3851) fica DESLIGADA nesta régua de
@@ -121,6 +148,7 @@ export async function knobsDoCanal(
     // do follow-up — que é o ramo do `abordagem: false` — nunca é alcançado.
     followupDailyCap: PACING_DEFAULTS.followupDailyCap,
   };
+  return { knobs, confirmado };
 }
 
 /**

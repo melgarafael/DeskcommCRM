@@ -25,6 +25,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type * as ModuloDeAuth from "@/hooks/auth/AuthProvider";
 import "@testing-library/jest-dom/vitest";
 
 const ORG = "33333333-3333-4333-8333-333333333333";
@@ -36,6 +37,10 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn() }),
   usePathname: () => `/app/ai/agents/${AGENTE}`,
   useSearchParams: () => new URLSearchParams(),
+}));
+vi.mock("@/hooks/auth/AuthProvider", async (original) => ({
+  ...(await original<typeof ModuloDeAuth>()),
+  useAuth: () => ({ user: { is_platform_admin: false }, activeOrg: { role: "admin" } }),
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), message: vi.fn() } }));
 vi.mock("@/app/app/ai/agents/[id]/_actions", () => ({
@@ -389,5 +394,38 @@ describe("temConfiguracaoAvancada — o que conta como ajuste fora do simples", 
 
   it("chave própria sem chave na instalação é a única saída, não ajuste", () => {
     expect(temConfiguracaoAvancada(versaoSimples({ credential_id: "cred-1" }) as never, {})).toBe(false);
+  });
+});
+
+describe("janela de histórico no gatilho da compaction (#6845)", () => {
+  const AVISO = /o resumo automático da conversa pode rodar a cada resposta/;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.removeItem(PREFERENCIA);
+  });
+
+  it("abaixo do gatilho não avisa", () => {
+    editar(versaoSimples({ history_message_window: 39 }), { gatilhoDaCompaction: 40 });
+    expect(screen.getByLabelText("Mensagens anteriores que ele lê")).toHaveValue(39);
+    expect(screen.queryByText(AVISO)).not.toBeInTheDocument();
+  });
+
+  it("no gatilho avisa, com o número que o motor usa", () => {
+    editar(versaoSimples({ history_message_window: 40 }), { gatilhoDaCompaction: 40 });
+    expect(screen.getByText(AVISO)).toHaveTextContent("A partir de 40 mensagens");
+  });
+
+  it("o aviso aparece quando a pessoa sobe o número no campo", () => {
+    window.localStorage.setItem(PREFERENCIA, "true");
+    editar(versaoSimples(), { gatilhoDaCompaction: 30 });
+    expect(screen.queryByText(AVISO)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Mensagens anteriores que ele lê"), { target: { value: "30" } });
+    expect(screen.getByText(AVISO)).toHaveTextContent("A partir de 30 mensagens");
+  });
+
+  it("sem o gatilho vindo do servidor, não avisa", () => {
+    editar(versaoSimples({ history_message_window: 200 }));
+    expect(screen.queryByText(AVISO)).not.toBeInTheDocument();
   });
 });

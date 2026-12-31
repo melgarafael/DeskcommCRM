@@ -28,6 +28,12 @@ import { decidirElegibilidade, type EstadoDeElegibilidade } from "@/lib/ai/elegi
  */
 
 const INBOUND = readFileSync(join(process.cwd(), "lib/agent-engine/agent/inbound-turn.ts"), "utf8");
+// #636, recorte 5: a lista de teste do turno real, fora do arquivo do turno.
+const ENTRADA = readFileSync(join(process.cwd(), "lib/agent-engine/agent/portoes/entrada.ts"), "utf8");
+const ENTRADA_DA_LISTA = ENTRADA.slice(
+  ENTRADA.indexOf("export async function foraDaListaDeTeste("),
+  ENTRADA.indexOf("export async function adiarForaDaJanelaAntiBan("),
+);
 
 function posicoes(texto: string, agulha: string): number[] {
   return [...texto.matchAll(new RegExp(agulha.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"))].map(
@@ -81,7 +87,12 @@ describe("a régua de elegibilidade continua mandando no cliente que veio da cam
 
 describe("o degrau da campanha de entrada não fura a ordem do turno", () => {
   it("o portão de elegibilidade roda ANTES de resolver quem atende — em todos os caminhos", () => {
-    const portoes = posicoes(INBOUND, "decidirElegibilidadeDaConversa(");
+    // #636, recorte 5: o portão do turno real mora em `portoes/entrada.ts`, e o turno o chama.
+    const portoes = [
+      ...posicoes(INBOUND, "decidirElegibilidadeDaConversa("),
+      ...posicoes(INBOUND, "await foraDaListaDeTeste("),
+    ];
+    expect(ENTRADA_DA_LISTA).toContain("decidirElegibilidadeDaConversa(");
     const resolucoes = posicoes(INBOUND, "resolveConversationTurn(");
 
     expect(portoes.length, "nenhum portão de elegibilidade em inbound-turn.ts").toBeGreaterThan(0);
@@ -98,7 +109,9 @@ describe("o degrau da campanha de entrada não fura a ordem do turno", () => {
   it("o turno devolve antes de resolver o agente quando a régua nega", () => {
     // O `!elegib.permite` + `return` é o que faz o degrau da campanha nem ser
     // consultado: sem ele, o portão existiria e não barraria nada.
-    const negacao = INBOUND.indexOf("!elegib.permite");
+    // #636, recorte 5: a negação mora no portão, e o turno devolve quando ele diz 'sai'.
+    expect(ENTRADA_DA_LISTA).toMatch(/!elegib\.permite\) \{[\s\S]*?return 'sai';/);
+    const negacao = INBOUND.indexOf("if (lista === 'sai') return;");
     const resolucao = INBOUND.indexOf("resolveConversationTurn(");
     expect(negacao).toBeGreaterThan(-1);
     expect(negacao).toBeLessThan(resolucao);

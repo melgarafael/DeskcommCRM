@@ -147,6 +147,18 @@ describe("TeamMembersClient — seletor de papel (G2-02)", () => {
   });
 });
 
+describe("TeamMembersClient — revogar acesso", () => {
+  it("o diálogo diz o que acontece com os contatos pessoais de quem sai", async () => {
+    const user = userEvent.setup();
+    renderClient();
+    await user.click(await screen.findByRole("button", { name: "Ações" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Revogar acesso" }));
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      "Os contatos pessoais dessa pessoa ficam sem dono: gerente e administrador poderão desmarcá-los, e as conversas voltam a aparecer para a equipe.",
+    );
+  });
+});
+
 /**
  * No celular a tabela vira cartão só por classes `max-md:` (ADR-0006, F4). O
  * jsdom não aplica media query: o que se mede aqui é o contrato das classes, e
@@ -164,5 +176,26 @@ describe("TeamMembersClient — cartão no celular", () => {
     const comRotulo = container.querySelectorAll('td[data-rotulo="Última atividade"]');
     expect(comRotulo).toHaveLength(2);
     expect(comRotulo[0]).toHaveClass("max-md:before:content-[attr(data-rotulo)]");
+  });
+});
+
+describe("TeamMembersClient — paginação", () => {
+  it("mostra páginas e ordena os membros antes de paginar", async () => {
+    const base = members()[0]!;
+    const muitos = Array.from({ length: 25 }, (_, i) => ({
+      ...base,
+      user_id: `membro-${i}`,
+      full_name: `Pessoa ${String(24 - i).padStart(2, "0")}`,
+      email: null,
+    }));
+    vi.mocked(apiClient.get).mockResolvedValue({ data: muitos });
+    const user = userEvent.setup();
+    renderClient({ canManage: false });
+    expect(await screen.findByText("Pessoa 24")).toBeInTheDocument();
+    expect(screen.queryByText("Pessoa 00")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Membro ↕" }));
+    expect(screen.getByText("Pessoa 00")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Próxima página" }));
+    expect(screen.getByText("Pessoa 24")).toBeInTheDocument();
   });
 });

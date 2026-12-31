@@ -47,6 +47,14 @@ vi.mock("@/lib/supabase/admin", () => ({
   },
 }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(), isServiceRoleConfigured: () => false }));
+const entregarAoDonoDoHandoff = vi.fn(async (..._a: unknown[]) => ({
+  entregue: false,
+  motivo: "sem_configuracao",
+  descartes: [],
+}));
+vi.mock("@/lib/escalacao/destino-do-handoff", () => ({
+  entregarAoDonoDoHandoff: (...a: unknown[]) => entregarAoDonoDoHandoff(...a),
+}));
 
 import { triggerHandoff } from "@/lib/ai/handoff/orchestrator";
 
@@ -80,6 +88,24 @@ describe("triggerHandoff · gate de elegibilidade", () => {
     expect(avisarLeadDoCrm).not.toHaveBeenCalled();
   });
 
+  it("o silêncio herdado que o menu conduz chega à checagem, e só quando o menu o passa", async () => {
+    decidir.mockResolvedValue({ permite: true, motivo: "autorizado", bloqueioPorAllowlist: false });
+    await triggerHandoff({
+      conversationId: CONV,
+      organizationId: ORG,
+      reason: "requested_human",
+      origem: "runtime_nativo",
+      silencioHerdadoDoMenu: "infinity",
+    });
+    expect(decidir.mock.calls[0]?.[1]).toMatchObject({ silencioIgnorado: "infinity" });
+    // O passo que regrava o silêncio continua rodando: a linha sai `infinity`.
+    expect(updates.some((u) => u.bot_silenced_until === "infinity")).toBe(true);
+
+    decidir.mockClear();
+    await triggerHandoff({ conversationId: CONV, organizationId: ORG, reason: "requested_human", origem: "legado_pedido" });
+    expect(decidir.mock.calls[0]?.[1]).not.toHaveProperty("silencioIgnorado");
+  });
+
   it("conversa elegível (permite) → segue: avisa o lead", async () => {
     decidir.mockResolvedValue({ permite: true, motivo: "autorizado", bloqueioPorAllowlist: false });
     const r = await triggerHandoff({ conversationId: CONV, organizationId: ORG, reason: "requested_human", origem: "legado_pedido" });
@@ -99,5 +125,35 @@ describe("triggerHandoff · gate de elegibilidade", () => {
     });
     expect(avisarLeadDoCrm).toHaveBeenCalledOnce();
     expect(r.triggered).toBe(true);
+  });
+});
+
+/**
+ * #3804, item 3 de 04/11 — `pularEntregaAoDono` é o que deixa o `target_user_id`
+ * da ferramenta MCP vencer o dono configurado. Ignorar a flag aqui é o defeito
+ * original de volta: o dono recebe e o alvo pedido é descartado em silêncio.
+ */
+describe("triggerHandoff · entrega ao dono configurado", () => {
+  beforeEach(() => {
+    decidir.mockResolvedValue({ permite: true, motivo: "autorizado", bloqueioPorAllowlist: false });
+  });
+
+  it("sem a flag, a entrega ao dono é consultada", async () => {
+    const r = await triggerHandoff({ conversationId: CONV, organizationId: ORG, reason: "requested_human", origem: "mcp_externo" });
+    expect(r.triggered).toBe(true);
+    expect(entregarAoDonoDoHandoff).toHaveBeenCalledOnce();
+  });
+
+  it("com `pularEntregaAoDono`, a entrega NÃO roda e o desfecho volta nulo", async () => {
+    const r = await triggerHandoff({
+      conversationId: CONV,
+      organizationId: ORG,
+      reason: "requested_human",
+      origem: "mcp_externo",
+      pularEntregaAoDono: true,
+    });
+    expect(r.triggered).toBe(true);
+    expect(entregarAoDonoDoHandoff).not.toHaveBeenCalled();
+    expect(r.entrega).toBeNull();
   });
 });

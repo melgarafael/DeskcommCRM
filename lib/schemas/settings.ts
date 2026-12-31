@@ -26,6 +26,7 @@ import {
   MAX_CATEGORIAS_DE_PERDA,
 } from "@/lib/schemas/leads";
 import { MOEDAS_SERVIDAS } from "@/lib/money";
+import { lerIdPublicoDoAvatar, ROTA_DO_AVATAR } from "@/lib/profile/avatar";
 
 import { conversationTagSchema } from "./messaging";
 import { mostrarQuandoSchema } from "./mostrar-quando";
@@ -33,8 +34,6 @@ import { mostrarQuandoSchema } from "./mostrar-quando";
 /**
  * Os idiomas que a interface REALMENTE serve.
  *
- * `en-US` saiu: esteve na lista desde sempre e nunca teve uma linha de
- * tradução — escolhê-lo não mudava nada. Espanhol entrou quando passou a mudar.
  * A fonte é `lib/i18n/idiomas`, para a validação e o dicionário não divergirem:
  * um idioma aceito aqui e desconhecido lá cairia no padrão em silêncio.
  */
@@ -81,12 +80,28 @@ export const profileSchema = z.object({
   locale: z.enum([...LOCALES, SEM_PREFERENCIA_DE_IDIOMA]),
   timezone: z.string().min(1).max(64),
   avatar_url: z
-    .string()
-    .url()
-    .max(2048)
+    .union([
+      // O link colado à mão continua valendo — é a porta antiga, e quem já tem
+      // URL não perde nada.
+      z.string().url().max(2048),
+      // E o arquivo ENVIADO pelo Perfil grava a URL SAME-ORIGIN da própria
+      // instalação (`/api/v1/profile/avatar/<usuário>.<arquivo>`), que não é uma
+      // URL absoluta. Sem este ramo, o «Salvar» do formulário — que reenvia o
+      // `avatar_url` já gravado — recusaria com `validation_failed` a foto que a
+      // própria tela acabou de subir.
+      z
+        .string()
+        .max(2048)
+        .refine(
+          (valor) =>
+            valor.startsWith(ROTA_DO_AVATAR) &&
+            lerIdPublicoDoAvatar(valor.slice(ROTA_DO_AVATAR.length)) !== null,
+          { message: "avatar_url_invalido" },
+        ),
+    ])
+    .or(z.literal("").transform(() => null))
     .nullable()
-    .optional()
-    .or(z.literal("").transform(() => null)),
+    .optional(),
 });
 export type ProfileInput = z.infer<typeof profileSchema>;
 
@@ -362,8 +377,49 @@ export const customFieldSchema = z.object({
    * é a régua única dos dois caminhos.
    */
   ia_pode_ler: z.boolean().optional(),
+  /**
+   * "A IA PREENCHE ESTE CAMPO" (issue #5317) — a marca que autoriza o assistente
+   * a GRAVAR neste campo do negócio a partir da conversa.
+   *
+   * Sem `.default(false)`, pela mesma razão de `ia_pode_ler`: a tela regrava
+   * `fields` inteiro e gravar a chave em toda definição existente mudaria a
+   * forma do funil no primeiro salvamento. Quem lê só o `true` EXPLÍCITO —
+   * `campoPreenchivelPelaIa` em `lib/leads/campos-do-funil.ts`.
+   *
+   * A marca é mais forte que `ia_pode_ler` e o liga junto (o modelo precisa ver
+   * o que já existe para não sobrescrever): `campoLiberadoParaIa` aceita as
+   * duas. Desligar `ia_pode_ler` continua desligando as duas — a leitura é
+   * pré-requisito da escrita.
+   */
+  ia_preenche: z.boolean().optional(),
+  /**
+   * "QUANDO E COMO PREENCHER" (issue #5317) — a orientação do dono do funil para
+   * o campo marcado com `ia_preenche`. Vai ao modelo junto da chave; sem ela o
+   * modelo deduz a regra do rótulo, que é o que a issue mediu falhando.
+   */
+  ia_preenche_quando: z.string().max(500).optional(),
 });
 export type CustomFieldDef = z.infer<typeof customFieldSchema>;
+
+/**
+ * Aplica a caixa "A IA pode ler este campo" (#4669 / #5317).
+ *
+ * Desmarcar apaga também `ia_preenche` e `ia_preenche_quando`: a leitura é
+ * pré-requisito da escrita, e deixar a marca de preenchimento para trás faria
+ * `campoLiberadoParaIa` continuar liberando o valor ao modelo com a tela
+ * dizendo "Desligado, o valor fica só no card" (#5456, item 2).
+ */
+export function aplicarIaPodeLer(
+  campo: CustomFieldDef,
+  ligado: boolean,
+): CustomFieldDef {
+  if (ligado) return { ...campo, ia_pode_ler: true };
+  const semLeitura = { ...campo };
+  delete semLeitura.ia_pode_ler;
+  delete semLeitura.ia_preenche;
+  delete semLeitura.ia_preenche_quando;
+  return semLeitura;
+}
 
 /**
  * A COTA DE CAMPOS DO NEGÓCIO por funil (issues #3111 e #4780).
@@ -600,6 +656,15 @@ export const pipelineConfigPatchSchema = z.object({
    */
   reabrir_perdido_dias: z.number().int().min(0).max(DIAS_MAXIMO_PARA_REABRIR).optional(),
   /**
+   * O CLIENTE QUE VOLTA (A16): quando um negócio nasce por RETOMADA neste funil
+   * (`source = 'retomada'`), a conversa do contato, calada desde uma passagem
+   * para humano, volta ao automático e o agente da etapa assume. Desligado (a
+   * chave ausente, que é todo funil de hoje) nada muda. Bloco e não booleano solto
+   * para a tela e a leitura (`devolverConversaNaRetomada`) terem onde somar
+   * outras decisões da retomada sem mexer no formato.
+   */
+  retomada: z.object({ devolver_conversa: z.boolean() }).strict().optional(),
+  /**
    * OS ATALHOS DO CARD (issue #3487) — os botões que abrem outro sistema com o
    * dado do cliente: `tel:` para o softphone do PABX, `https://…?cliente={{erp_id}}`
    * para o app de pedidos.
@@ -770,6 +835,8 @@ export const contaResendDaOrganizacaoSchema = z.object({
 });
 export type ContaResendDaOrganizacaoInput = z.infer<typeof contaResendDaOrganizacaoSchema>;
 
+export const MIN_AGENDA_PENDING_EXPIRY_MINUTES = 15;
+
 /** Prazos por organização. Leitura legada degrada; escrita usa schema estrito. */
 export const agendaSettingsWriteSchema = z.strictObject({
   confirmation_delay_minutes: z.number().int().min(1).max(10080),
@@ -786,7 +853,7 @@ export const agendaSettingsWriteSchema = z.strictObject({
    * pedido. O mínimo é 15 minutos: abaixo disso a expiração corre com quem está
    * decidindo naquele instante.
    */
-  pending_expires_after_minutes: z.number().int().min(15).max(10080).default(1440),
+  pending_expires_after_minutes: z.number().int().min(MIN_AGENDA_PENDING_EXPIRY_MINUTES).max(10080).default(1440),
 }).refine(v => v.unknown_protection_minutes >= v.confirmation_delay_minutes, {message:"O prazo de proteção deve ser maior que o prazo de confirmação."});
 export const agendaSettingsSchema = agendaSettingsWriteSchema.catch({confirmation_delay_minutes:10,unknown_protection_minutes:1440,pending_expires_after_minutes:1440});
 
@@ -924,6 +991,27 @@ export const crmSettingsSchema = z
      */
     duplicados_por_nome: z.boolean().catch(false),
     /**
+     * `esconder_contatos_de_outros_vendedores` (#4381): no modo "Só os seus",
+     * a lista de Contatos também passa a esconder as fichas que já são de outro
+     * vendedor.
+     *
+     * ⚠️ NASCE DESLIGADA em toda organização — e a régua é a das vizinhas: só
+     * o booleano `true` liga. Ausente, `false`, a string `"true"` ou lixo é
+     * DESLIGADO; quem atualiza o produto não vê a lista de contatos mudar sem
+     * alguém marcar a caixa.
+     *
+     * A opção só age quando as DUAS condições valem: `visibility_mode = 'own'`
+     * E a chave é `true`. Nos outros modos ela é inerte. A decisão de quem é o
+     * "contato do vendedor" mora na RLS (`fn_contact_scope()`, migration
+     * 9696): criador da ficha, responsável por algum negócio do contato ou
+     * responsável por alguma conversa dele. Contato sem dono continua visível.
+     *
+     * Lida pela tela/rota de Distribuição de atendimento
+     * (`esconderContatosDeOutrosVendedoresLigado`) e pelo banco na policy de
+     * leitura de `contacts`; as duas pontas usam a mesma régua.
+     */
+    esconder_contatos_de_outros_vendedores: z.boolean().catch(false),
+    /**
      * `tag_de_contato_novo` (doc 436, opção B; ideia do #5441): a etiqueta que
      * a ficha recebe ao NASCER de uma conversa ou importação. Quem a aplica é o
      * banco, no ramo de INSERT de `fn_upsert_wa_contact` (migration 9611), que
@@ -933,6 +1021,21 @@ export const crmSettingsSchema = z
      * comportamento de antes. Ficha que já existe nunca é tocada.
      */
     tag_de_contato_novo: z.string().optional().catch(undefined),
+    /**
+     * `atendente_remove_pessoa_sem_contato` (doc 544, opção B; #6399): quando o
+     * ATENDENTE exclui o último contato de uma pessoa, a pessoa sai junto, como
+     * já acontece com gerente e administrador.
+     *
+     * ⚠️ NASCE DESLIGADA, e a régua é a das vizinhas: só o booleano `true` liga.
+     * Desligada vale a regra do doc 353 ("apagar segue com o Gerente"): o
+     * atendente exclui o contato e a pessoa fica. Existe para a equipe sem
+     * gerente (todos com papel de atendente), em que a pessoa sem contato não
+     * teria quem a removesse. Ligada, dá ao atendente, na prática, o poder de
+     * excluir pessoas (o texto da opção na tela diz isso; doc 544, B2). Lida por
+     * `lib/crm-b2b/pessoa-vazia.ts`, que é o único lugar que decide quem leva a
+     * pessoa junto.
+     */
+    atendente_remove_pessoa_sem_contato: z.boolean().catch(false),
   })
   .catch({
     cliente_pela_agenda: false,
@@ -945,7 +1048,9 @@ export const crmSettingsSchema = z
     cliente_pela_venda: false,
     pos_venda_dias: 0,
     duplicados_por_nome: false,
+    esconder_contatos_de_outros_vendedores: false,
     tag_de_contato_novo: undefined,
+    atendente_remove_pessoa_sem_contato: false,
   });
 
 /**
@@ -1136,6 +1241,43 @@ export function duplicadosPorNomeLigado(settings: unknown): boolean {
 }
 
 /**
+ * O ATENDENTE pode levar junto a pessoa cujo último contato ele excluiu? **Desligada
+ * por padrão**, e nunca lança (doc 544, opção B; #6399).
+ *
+ * Só o booleano `true` liga; ausente, `false`, a string `"true"` ou lixo é
+ * desligado. Gerente e administrador levam a pessoa junto com ou sem a opção.
+ */
+export function atendenteRemovePessoaSemContatoLigado(settings: unknown): boolean {
+  const crm =
+    settings && typeof settings === "object" && !Array.isArray(settings)
+      ? (settings as Record<string, unknown>).crm
+      : undefined;
+  return crmSettingsSchema.parse(crm ?? {}).atendente_remove_pessoa_sem_contato === true;
+}
+
+/**
+ * A OPÇÃO "ESCONDER TAMBÉM OS CONTATOS DE OUTROS VENDEDORES" está ligada nesta
+ * organização? **Desligada por padrão**, e nunca lança (#4381).
+ *
+ * A régua é a mesma das outras chaves de `settings.crm`: só o booleano `true`
+ * liga. Ausente — toda organização que já existia antes desta opção —, `false`,
+ * a string `"true"` ou lixo é DESLIGADO, e a leitura de `contacts` continua
+ * sendo a da organização inteira.
+ *
+ * A opção só AGE quando o `visibility_mode` é `'own'`; quem decide isso é a
+ * policy (`fn_contact_scope()`, migration 9696), que lê a MESMA chave no
+ * banco. Esta função serve à tela e à rota, para as duas mostrarem o estado que
+ * a RLS pratica.
+ */
+export function esconderContatosDeOutrosVendedoresLigado(settings: unknown): boolean {
+  const crm =
+    settings && typeof settings === "object" && !Array.isArray(settings)
+      ? (settings as Record<string, unknown>).crm
+      : undefined;
+  return crmSettingsSchema.parse(crm ?? {}).esconder_contatos_de_outros_vendedores === true;
+}
+
+/**
  * A OPÇÃO "ATENDENTES PODEM MEXER NA AGENDA DOS COLEGAS" (migration 0343,
  * issue #978) — a agenda como opção POR ORGANIZAÇÃO, LIGADA POR PADRÃO.
  *
@@ -1264,6 +1406,22 @@ export function limiteDoPesoDaMemoria(settings: unknown): number {
 }
 
 /**
+ * `organizations.settings.memoria_da_ia.aprovar_anotacoes_do_agente` — a anotação
+ * do agente na memória da empresa espera uma pessoa aprovar antes de valer?
+ *
+ * LIGADA por padrão: só o booleano `false` desliga; ausente ou torto é ligada.
+ * Lida por `crm_save_org_memory` (via `anotacaoEsperaAprovacao`) e pela tela
+ * Memória da IA; gravada só por `definirAprovacaoDasAnotacoes`.
+ */
+export function aprovarAnotacoesDoAgente(settings: unknown): boolean {
+  const bloco = (settings as { memoria_da_ia?: unknown } | null | undefined)?.memoria_da_ia;
+  return (
+    (bloco as { aprovar_anotacoes_do_agente?: unknown } | null | undefined)
+      ?.aprovar_anotacoes_do_agente !== false
+  );
+}
+
+/**
  * O MÓDULO DE OUVIDORIA (#3611, fatia 1) — `settings.ouvidoria`.
  *
  * A empresa LIGA o módulo para si: recebe manifestações (reclamação, denúncia,
@@ -1275,8 +1433,8 @@ export function limiteDoPesoDaMemoria(settings: unknown): number {
  *
  * ─── Por que jsonb e não coluna ──────────────────────────────────────────────
  * É preferência da organização, sem invariante que o banco prove sozinho: o
- * resto do estado do módulo (perfis autorizados, destinatários do aviso) chega
- * nas fatias seguintes e cada um é uma decisão de empresa, não uma coluna da
+ * resto do estado do módulo (o e-mail do aviso; os perfis autorizados, numa
+ * fatia seguinte) é decisão de empresa, não uma coluna da
  * manifestação. A manifestação em si é TABELA (`ouvidoria_manifestacoes`,
  * migration 9040) — protocolo, unicidade e privacidade não cabem em jsonb.
  *
@@ -1296,12 +1454,19 @@ export function limiteDoPesoDaMemoria(settings: unknown): number {
  */
 export const OUVIDORIA_CHAVE = "ouvidoria";
 
+export const emailDoAvisoSchema = z
+  .string()
+  .trim()
+  .max(254)
+  .pipe(z.union([z.literal("").transform(() => null), z.email()]));
+
 export const ouvidoriaSchema = z
   .object({
     /** A porta de ENTRADA do módulo. Ausente/`false`/lixo = desligado. */
     ativa: z.boolean().catch(false),
+    email_do_aviso: emailDoAvisoSchema.nullable().catch(null),
   })
-  .catch({ ativa: false });
+  .catch({ ativa: false, email_do_aviso: null });
 
 export type OuvidoriaDaOrganizacao = z.infer<typeof ouvidoriaSchema>;
 
@@ -1317,6 +1482,75 @@ export function ouvidoriaDeclarada(settings: unknown): OuvidoriaDaOrganizacao {
 /** Atalho booleano para quem só precisa saber se o módulo aceita registro. */
 export function ouvidoriaLigada(settings: unknown): boolean {
   return ouvidoriaDeclarada(settings).ativa === true;
+}
+
+/**
+ * O MÓDULO HOTELARIA POR EMPRESA (migration 9636) — `settings.hotelaria.ativa`.
+ *
+ * A instalação instala o módulo (ADR-0002, `modulos_instalados`); a EMPRESA
+ * ainda decide usá-lo. Numa instalação de agência, o cliente que não é hotel
+ * não vê menu, gatilho, ferramenta da IA, bloco da conversa nem rota da
+ * hotelaria. As duas decisões se somam em `capacidadesLigadas`
+ * (`lib/organizacao/capacidades.ts`) e em `hotelariaLigada`
+ * (`lib/hotelaria/modulo.ts`), nunca em cada consumidor.
+ *
+ * Mesma régua de `ouvidoria`: só o `true` EXPLÍCITO liga; ausente, `false`,
+ * `"true"` ou lixo é desligado, e a leitura nunca lança (o jsonb pode ter sido
+ * escrito por fora, sem passar pelo zod de escrita).
+ */
+export const HOTELARIA_CHAVE = "hotelaria";
+
+export const hotelariaSchema = z
+  .object({
+    /** Ausente/`false`/lixo = desligado. */
+    ativa: z.boolean().catch(false),
+  })
+  .catch({ ativa: false });
+
+export type HotelariaDaOrganizacao = z.infer<typeof hotelariaSchema>;
+
+/** O bloco lido de `organizations.settings`. Nunca lança. */
+export function hotelariaDeclarada(settings: unknown): HotelariaDaOrganizacao {
+  const raiz =
+    settings && typeof settings === "object" && !Array.isArray(settings)
+      ? (settings as Record<string, unknown>)
+      : undefined;
+  return hotelariaSchema.parse(raiz?.[HOTELARIA_CHAVE] ?? {});
+}
+
+/** A chave da EMPRESA, sozinha. O módulo da instalação é somado por quem chama. */
+export function hotelariaAtivaNaEmpresa(settings: unknown): boolean {
+  return hotelariaDeclarada(settings).ativa === true;
+}
+
+/**
+ * O MÓDULO TRABALHADORES POR EMPRESA — `settings.trabalhadores`. Só o `true` EXPLÍCITO liga, como na
+ * hotelaria. Quem grava é `gravarConfiguracao` (`lib/trabalhadores/modulo-configuracao.ts`).
+ */
+export const TRABALHADORES_CHAVE = "trabalhadores";
+
+// Os números de `LIMITES` (`lib/trabalhadores/contratos.ts`), que o núcleo não importa: um teste compara.
+export const trabalhadoresSchema = z.object({
+  ativa: z.boolean().catch(false),
+  /** Tetos da empresa, somando todos os trabalhadores. */
+  execucoes_por_dia: z.number().int().min(1).max(24).catch(24),
+  custo_por_mes_centavos: z.number().int().min(100).max(100_000).catch(1000),
+  espera_longa_minutos: z.number().int().min(5).max(1440).catch(60),
+  /** Id do canal → minutos. Canal fora daqui usa `espera_longa_minutos`. */
+  espera_longa_por_canal: z.record(z.string(), z.number().int().min(5).max(1440)).catch({}),
+  espera_so_no_horario: z.boolean().catch(false),
+});
+
+export type TrabalhadoresDaOrganizacao = z.infer<typeof trabalhadoresSchema>;
+
+/** O bloco lido de `organizations.settings`. Nunca lança. */
+export function trabalhadoresDeclarados(settings: unknown): TrabalhadoresDaOrganizacao {
+  const raiz = z.record(z.string(), z.unknown()).catch({}).parse(settings);
+  return trabalhadoresSchema.parse(z.record(z.string(), z.unknown()).catch({}).parse(raiz[TRABALHADORES_CHAVE]));
+}
+
+export function trabalhadoresAtivosNaEmpresa(settings: unknown): boolean {
+  return trabalhadoresDeclarados(settings).ativa;
 }
 
 /**

@@ -7,7 +7,7 @@ import { ListaDeTarefas } from "@/app/app/tasks/_components/ListaDeTarefas";
 import { useUser } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
 import { useTasks } from "@/hooks/tasks/useTasks";
-import { resumoDasTarefas, type NovaTarefa, type Tarefa } from "@/lib/tarefas/tipos";
+import { resumoDasTarefas, type Tarefa } from "@/lib/tarefas/tipos";
 import { Plus } from "@/lib/ui/icons";
 
 interface Props {
@@ -56,11 +56,6 @@ export function TarefasDoNegocio({ leadId, contactId, podeEditar, aberto }: Prop
     setEmEdicao(tarefa);
     setAberturas((n) => n + 1);
     setFormAberto(true);
-  }
-
-  async function salvar(entrada: NovaTarefa) {
-    if (emEdicao) await editarTarefa(emEdicao.id, entrada);
-    else await criarTarefa(entrada);
   }
 
   return (
@@ -126,7 +121,8 @@ export function TarefasDoNegocio({ leadId, contactId, podeEditar, aberto }: Prop
         aberto={formAberto}
         aoMudarAbertura={setFormAberto}
         tarefa={emEdicao}
-        aoSalvar={salvar}
+        aoSalvar={criarTarefa}
+        aoEditar={editarTarefa}
         leadId={leadId}
         contactId={contactId}
         responsavelPadrao={usuario.id}

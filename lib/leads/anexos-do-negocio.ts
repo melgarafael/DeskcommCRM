@@ -45,19 +45,32 @@
  * resposta traz `conteudo: null`, `legivel_como_texto: false`, o motivo em
  * português e `caminho_da_midia` (a rota autenticada que a pessoa abre) — quem
  * lê o resultado sabe que precisa de gente, em vez de receber string vazia.
+ *
+ * ─── O link curto (#4544, o que faltava) ────────────────────────────────────
+ *
+ * `caminho_da_midia` resolve para quem tem sessão no produto — o agente do MCP
+ * não abre e não repassa: ele mandava "peça a uma pessoa", e para o voucher que
+ * o cliente pediu isso é um beco. A leitura assina, então, uma URL de
+ * `url_assinada` com validade de MINUTOS (`VALIDADE_DA_URL_ASSINADA_DO_ANEXO_S`,
+ * 300 s): dá para terminar o turno e alguém clicar, e não existe link eterno
+ * guardado em log, mensagem ou transcrição. A assinatura NÃO abre régua nova —
+ * acontece DEPOIS das mesmas cercas da leitura (organização, negócio do turno,
+ * posse do caminho), com o cliente admin, exatamente como a rota de mídia faz.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { resolverExtensao, extrairTextoDoArquivo } from "@/lib/ai/rag/ingest/documento";
 import { caminhoDaMidiaDoAnexo } from "@/lib/kanban/anexos-no-card";
 import { isLeadAttachmentPathOwnedBy } from "@/lib/messaging/media/upload-validation";
+import { MAX_MEDIA_BYTES, MAX_MEDIA_MB } from "@/lib/messaging/media/types";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { logger } from "@/lib/logger";
 
 /** O bucket onde o anexo de campo do negócio mora (o mesmo do upload). */
 export const BUCKET_DO_ANEXO_DO_NEGOCIO = "internal-media";
 
-/** O teto de BYTES do arquivo — o mesmo que a rota de anexos impõe no upload. */
-export const TETO_DE_BYTES_DO_ANEXO = 50 * 1024 * 1024;
+/** O teto de BYTES do arquivo — o MESMO da rota de anexos, sem cópia do número. */
+export const TETO_DE_BYTES_DO_ANEXO = MAX_MEDIA_BYTES;
 
 /**
  * O teto de caracteres entregues por leitura — a MESMA régua de
@@ -66,6 +79,17 @@ export const TETO_DE_BYTES_DO_ANEXO = 50 * 1024 * 1024;
  * que passa disso volta parcial e dizendo por quê.
  */
 export const TETO_DE_CARACTERES_DO_ANEXO = 24_000;
+
+/**
+ * A validade da URL ASSINADA que a leitura devolve — cinco minutos, e não os
+ * 60 s da rota de mídia: aquela é um 302 consumido na hora, esta atravessa o
+ * resto do turno do agente e o clique de quem recebe o link. Curta o bastante
+ * para não virar link permanente guardado em log, mensagem ou transcrição.
+ *
+ * O TTL é o MESMO nos testes e na descrição da ferramenta (que o modelo lê):
+ * um número escrito à mão em dois lugares divergiria no primeiro ajuste.
+ */
+export const VALIDADE_DA_URL_ASSINADA_DO_ANEXO_S = 5 * 60;
 
 /** A linha de `crm_lead_attachments` como a listagem e a leitura precisam dela. */
 interface LinhaDoAnexo {
@@ -104,6 +128,14 @@ export interface AnexoLido extends AnexoDoNegocio {
   motivo: string | null;
   /** `true` só quando `conteudo` traz texto extraído de verdade. */
   legivel_como_texto: boolean;
+  /**
+   * URL ASSINADA do arquivo, de vida curta (`VALIDADE_DA_URL_ASSINADA_DO_ANEXO_S`)
+   * — é o que o agente consegue repassar para uma pessoa abrir. `null` quando o
+   * Storage não assinou: o anexo continua legível pelo texto, sem link.
+   */
+  url_assinada: string | null;
+  /** Quando a URL acima expira (ISO). `null` junto com `url_assinada: null`. */
+  url_expira_em: string | null;
 }
 
 export type CodigoDeRecusaDeAnexo =
@@ -260,6 +292,53 @@ export async function listarAnexosDoNegocio(
 export interface DependenciasDaLeituraDeAnexo {
   /** Injeção para teste: a extração real fala com o Storage. */
   extrair?: typeof extrairTextoDoArquivo;
+  /** Injeção para teste: assinatura da URL curta (o padrão fala com o Storage). */
+  assinar?: (caminho: string, validadeEmSegundos: number) => Promise<string | null>;
+  /** Injeção para teste: o instante do cálculo de `url_expira_em`. */
+  agora?: () => number;
+}
+
+/**
+ * A assinatura REAL do link — cliente admin, como a rota de mídia faz. O
+ * caminho já passou pela posse (`isLeadAttachmentPathOwnedBy`) antes daqui:
+ * esta função não decide nada sobre autorização, só assina o que foi autorizado.
+ */
+async function assinarNoStorage(caminho: string, validadeEmSegundos: number): Promise<string | null> {
+  const { data, error } = await createAdminClient()
+    .storage.from(BUCKET_DO_ANEXO_DO_NEGOCIO)
+    .createSignedUrl(caminho, validadeEmSegundos);
+
+  if (error || !data?.signedUrl) {
+    // Sem link NÃO é recusa da leitura: o texto (quando há) continua valendo.
+    logger.warn("[anexos-do-negocio] Storage não assinou a URL do anexo", {
+      erro: error?.message ?? "sem signedUrl",
+    });
+    return null;
+  }
+  return data.signedUrl;
+}
+
+/** O par `url_assinada` / `url_expira_em` — os dois sempre andam juntos. */
+async function linkCurtoDoAnexo(
+  caminho: string,
+  deps: DependenciasDaLeituraDeAnexo,
+): Promise<{ url_assinada: string | null; url_expira_em: string | null }> {
+  const assinar = deps.assinar ?? assinarNoStorage;
+  const agora = deps.agora ?? Date.now;
+
+  try {
+    const url = await assinar(caminho, VALIDADE_DA_URL_ASSINADA_DO_ANEXO_S);
+    if (!url) return { url_assinada: null, url_expira_em: null };
+    return {
+      url_assinada: url,
+      url_expira_em: new Date(agora() + VALIDADE_DA_URL_ASSINADA_DO_ANEXO_S * 1000).toISOString(),
+    };
+  } catch (err) {
+    logger.warn("[anexos-do-negocio] falha ao assinar a URL do anexo", {
+      erro: err instanceof Error ? err.message : "erro desconhecido",
+    });
+    return { url_assinada: null, url_expira_em: null };
+  }
 }
 
 /**
@@ -319,10 +398,16 @@ export async function lerAnexoDoNegocio(
         codigo: "anexo_grande_demais",
         mensagem:
           `este anexo tem ${anexo.tamanho_bytes} bytes e o limite de leitura é ` +
-          `${TETO_DE_BYTES_DO_ANEXO} (50 MB) — peça para anexarem uma versão menor.`,
+          `${TETO_DE_BYTES_DO_ANEXO} (${MAX_MEDIA_MB} MB) — peça para anexarem uma versão menor.`,
       },
     };
   }
+
+  // O link curto sai DEPOIS das três cercas — assinar não é uma quarta régua de
+  // autorização, é o mesmo arquivo já autorizado virando algo que o agente
+  // consegue entregar. Sem assinatura, o anexo continua vindo pelo texto, com
+  // `url_assinada: null`: o link é conveniência, nunca condição da leitura.
+  const link = await linkCurtoDoAnexo(linha.storage_path, deps);
 
   // Imagem/binário: a MESMA régua de extensões do acervo decide o que é texto.
   if (resolverExtensao(anexo.nome, anexo.tipo) === null) {
@@ -330,13 +415,18 @@ export async function lerAnexoDoNegocio(
       ok: true,
       anexo: {
         ...anexo,
+        ...link,
         conteudo: null,
         truncado: false,
         legivel_como_texto: false,
         motivo:
           "este anexo é imagem ou binário — não transcrevo imagem aqui. " +
-          "O arquivo está no negócio: peça a uma pessoa para abrir pelo caminho_da_midia " +
-          "e digite apenas o que ela confirmar; não invente o conteúdo.",
+          (link.url_assinada
+            ? `O arquivo está no negócio: url_assinada é o link do próprio documento e expira em ` +
+              `${VALIDADE_DA_URL_ASSINADA_DO_ANEXO_S / 60} minutos — mande esse link a uma pessoa e ` +
+              "use só o que ela confirmar; não invente o conteúdo."
+            : "Peça a uma pessoa para abrir pelo caminho_da_midia e digite apenas o que ela confirmar; " +
+              "não invente o conteúdo."),
       },
     };
   }
@@ -355,7 +445,7 @@ export async function lerAnexoDoNegocio(
         : "não consegui abrir este arquivo — o conteúdo dele não foi lido.";
     return {
       ok: true,
-      anexo: { ...anexo, conteudo: null, truncado: false, legivel_como_texto: false, motivo },
+      anexo: { ...anexo, ...link, conteudo: null, truncado: false, legivel_como_texto: false, motivo },
     };
   }
 
@@ -365,6 +455,7 @@ export async function lerAnexoDoNegocio(
       ok: true,
       anexo: {
         ...anexo,
+        ...link,
         conteudo: null,
         truncado: false,
         legivel_como_texto: false,
@@ -380,6 +471,7 @@ export async function lerAnexoDoNegocio(
       ok: true,
       anexo: {
         ...anexo,
+        ...link,
         conteudo: limpo.slice(0, TETO_DE_CARACTERES_DO_ANEXO),
         truncado: true,
         legivel_como_texto: true,
@@ -392,6 +484,6 @@ export async function lerAnexoDoNegocio(
 
   return {
     ok: true,
-    anexo: { ...anexo, conteudo: limpo, truncado: false, legivel_como_texto: true, motivo: null },
+    anexo: { ...anexo, ...link, conteudo: limpo, truncado: false, legivel_como_texto: true, motivo: null },
   };
 }

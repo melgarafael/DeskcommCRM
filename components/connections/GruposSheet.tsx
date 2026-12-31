@@ -47,6 +47,28 @@ interface Grupo {
   iaResponde?: boolean;
 }
 
+/**
+ * #5849 — o que vem em `meta`: a chave por NÚMERO e a causa do vazio (#5365).
+ * `ligar_grupos_novos` ausente (servidor que ainda não atualizou) é o mesmo
+ * que desligada — falha fechada, como a chave da IA.
+ */
+interface MetaDaLista {
+  ligar_grupos_novos?: boolean;
+  causa?: CausaDoVazio;
+}
+
+/**
+ * #5365 — por que a lista pode vir vazia sem que o número esteja fora de grupo
+ * nenhum. Vem do SERVIDOR (`meta.causa`), que leu o filtro da sessão no canal;
+ * a tela não deduz causa nem inventa lista. Ausente = causa não medida.
+ */
+interface CausaDoVazio {
+  codigo: "ignore_groups_ligado";
+  mensagem: string;
+  passos: string[];
+  doc: string;
+}
+
 const AVISO_DE_VOLUME =
   "A partir de agora, o WhatsApp deste número passa a enviar mensagens de todos os grupos para o sistema. Só os grupos ligados aparecem no chat; os outros são descartados.";
 
@@ -100,6 +122,7 @@ export function GruposSheet({
 }) {
   const t = useT();
   const [grupos, setGrupos] = useState<Grupo[] | null>(null);
+  const [causa, setCausa] = useState<CausaDoVazio | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [pendente, setPendente] = useState<Grupo | null>(null);
   const [salvando, setSalvando] = useState<string | null>(null);
@@ -114,11 +137,20 @@ export function GruposSheet({
     total: number;
     acao: "ligar" | "desligar";
   } | null>(null);
+  // #5365 — a ação "Liberar a leitura de grupos" e a confirmação de volume dela.
+  const [confirmarLiberar, setConfirmarLiberar] = useState(false);
+  const [liberando, setLiberando] = useState(false);
+  // #5849 — a chave por NÚMERO "Ligar grupos novos automaticamente".
+  const [ligarNovos, setLigarNovos] = useState(false);
+  const [salvandoLigarNovos, setSalvandoLigarNovos] = useState(false);
+  const [confirmarLigarNovos, setConfirmarLigarNovos] = useState(false);
 
   const carregar = useCallback(async () => {
     setErro(null);
     const res = await fetch(`/api/v1/channel-sessions/${channelId}/groups`);
-    const j = (await res.json().catch(() => null)) as { data?: Grupo[] } | null;
+    const j = (await res.json().catch(() => null)) as
+      | { data?: Grupo[]; meta?: MetaDaLista }
+      | null;
     if (!res.ok || !j?.data) {
       setErro(
         res.status === 502
@@ -128,7 +160,10 @@ export function GruposSheet({
       return;
     }
     setGrupos(j.data);
+    setCausa(j.meta?.causa ?? null);
+    setLigarNovos(j.meta?.ligar_grupos_novos === true);
   }, [channelId, t]);
+
 
   useEffect(() => {
     void carregar();
@@ -164,6 +199,53 @@ export function GruposSheet({
   }
 
   /**
+   * #5365 — "Liberar a leitura de grupos": a ação da própria aba.
+   *
+   * Antes o passo a passo mandava editar o filtro no painel do canal e
+   * reiniciar a sessão POR FORA — e pelo CRM isso desfazia o conserto, porque a
+   * (re)conexão ressincroniza o filtro a partir dos grupos ligados. Aqui o
+   * servidor abre o filtro, registra a decisão no CRM e a (re)conexão passa a
+   * respeitá-la; a tela só recarrega a lista depois.
+   *
+   * A mensagem de falha é ARMADA e aplicada DEPOIS do `carregar()` do `finally`
+   * (que limpa `erro` no início), como em `desligarTodos`.
+   */
+  async function liberarLeitura() {
+    setConfirmarLiberar(false);
+    setLiberando(true);
+    setErro(null);
+    let mensagemDeFalha: string | null = null;
+    try {
+      const res = await fetch(`/api/v1/channel-sessions/${channelId}/groups`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ liberar_leitura: true }),
+      });
+      if (!res.ok) {
+        mensagemDeFalha =
+          res.status === 502
+            ? t("O WhatsApp não confirmou a mudança. Nada foi alterado; tente de novo.")
+            : t("Não foi possível liberar a leitura de grupos.");
+      } else {
+        const j = (await res.json().catch(() => null)) as
+          | { data?: { registrada_no_crm?: boolean } }
+          | null;
+        // Liberou agora, mas não ficou gravado no CRM: a próxima conexão pode
+        // fechar o filtro de novo, e quem precisa saber disso é o operador.
+        if (j?.data?.registrada_no_crm === false) {
+          mensagemDeFalha = t(
+            "A leitura foi liberada agora, mas não consegui registrar isso no CRM: a próxima conexão pode voltar a bloquear os grupos.",
+          );
+        }
+      }
+    } finally {
+      setLiberando(false);
+      await carregar();
+      if (mensagemDeFalha) setErro(mensagemDeFalha);
+    }
+  }
+
+  /**
    * #2729 — a segunda chave, a da IA. Mesmo PUT da rota de grupos, mas o body
    * traz `ia_responde` e NUNCA `enabled`: esta chave é preferência local, não
    * mexe no filtro do WhatsApp (nenhuma confirmação de volume, nenhuma ida ao
@@ -189,6 +271,60 @@ export function GruposSheet({
       return;
     }
     setGrupos((atual) => atual?.map((x) => (x.chatId === g.chatId ? { ...x, iaResponde } : x)) ?? null);
+  }
+
+  /**
+   * #5849 — a chave por NÚMERO. Mesma rota da tela, corpo próprio (sem
+   * `group_chat_id`): é decisão da CONEXÃO, e o servidor abre o filtro do
+   * WhatsApp quando ela liga. Por isso o aviso de volume aparece ao ligar
+   * quando nenhum grupo está ligado ainda — o efeito no número é o mesmo de
+   * ligar o primeiro grupo.
+   *
+   * O estado local só muda depois de o servidor confirmar; a falha de
+   * GRAVAÇÃO no CRM (`registrado: false`) também não vira "ligado" na tela:
+   * a chave não está valendo, e dizer que está seria mentira.
+   */
+  async function gravarLigarNovos(valor: boolean) {
+    setConfirmarLigarNovos(false);
+    setSalvandoLigarNovos(true);
+    setErro(null);
+    try {
+      const res = await fetch(`/api/v1/channel-sessions/${channelId}/groups`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ligar_grupos_novos: valor }),
+      });
+      if (!res.ok) {
+        setErro(
+          res.status === 502
+            ? t("O WhatsApp não confirmou a mudança. Nada foi alterado; tente de novo.")
+            : t("Não foi possível salvar."),
+        );
+        return;
+      }
+      const j = (await res.json().catch(() => null)) as { data?: { registrado?: boolean } } | null;
+      if (j?.data?.registrado === false) {
+        setErro(
+          t(
+            "A chave não ficou gravada no CRM: os grupos novos voltam a entrar desligados na próxima leitura. Tente de novo.",
+          ),
+        );
+        return;
+      }
+      setLigarNovos(valor);
+    } finally {
+      setSalvandoLigarNovos(false);
+    }
+  }
+
+  function alternarLigarNovos(valor: boolean) {
+    if (valor && ligados === 0) {
+      // Com zero grupos ligados, ligar a chave abre o filtro do número: o
+      // mesmo aviso de volume de ligar o primeiro grupo.
+      setConfirmarLigarNovos(true);
+      return;
+    }
+    void gravarLigarNovos(valor);
   }
 
   /**
@@ -273,6 +409,38 @@ export function GruposSheet({
         </SheetHeader>
 
         <div className="flex flex-col gap-2 pb-2 pt-3">
+          {/* #5849 — a chave por NÚMERO, acima das chaves de cada grupo: ela
+              decide o que acontece com grupo que ainda nem está na lista. */}
+          <div className="rounded-md border p-3">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-sm">{t("Ligar grupos novos automaticamente")}</span>
+              <Switch
+                aria-label={t("Ligar grupos novos automaticamente")}
+                checked={ligarNovos}
+                disabled={salvandoLigarNovos || progresso !== null}
+                onCheckedChange={(v) => alternarLigarNovos(v)}
+              />
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {t(
+                "Ligada, todo grupo novo deste número entra já ligado no chat e o que o WhatsApp já guardou da conversa é trazido junto. A IA continua calada até você ligar a chave dela em cada grupo. Desligada, todo grupo novo nasce fora do chat, como hoje.",
+              )}
+            </p>
+            {confirmarLigarNovos && (
+              <div role="alertdialog" className="mt-2 rounded-md border p-3 text-sm">
+                <p>{t(AVISO_DE_VOLUME)}</p>
+                <div className="mt-2 flex gap-2">
+                  <Button size="sm" onClick={() => void gravarLigarNovos(true)}>
+                    {t("Ligar mesmo assim")}
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => setConfirmarLigarNovos(false)}>
+                    {t("Cancelar")}
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Button variant="outline" size="sm" onClick={() => void carregar()}>
               {t("Atualizar lista")}
@@ -434,8 +602,75 @@ export function GruposSheet({
               </li>
             ))}
           </ul>
-          {grupos !== null && filtrados.length === 0 && (
+          {grupos !== null && filtrados.length === 0 && causa === null && (
             <p className="text-sm text-muted-foreground">{t("Nenhum grupo encontrado")}</p>
+          )}
+          {/* #5365 — o vazio com causa declarada diz QUAL é a causa e o
+              conserto; "Nenhum grupo encontrado" sozinho lia como "o número
+              não está em grupo nenhum", que é justamente o que não se mediu. */}
+          {grupos !== null && grupos.length === 0 && causa !== null && (
+            <div
+              role="status"
+              className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm"
+            >
+              <p>{t(causa.mensagem)}</p>
+              <ol className="mt-2 list-decimal space-y-1 pl-5 text-xs text-muted-foreground">
+                {causa.passos.map((passo) => (
+                  // O passo vem do SERVIDOR: é dado, não chave de dicionário —
+                  // passar por `t()` trocaria o texto que o canal/CRM descreveu.
+                  <li key={passo}>{passo}</li>
+                ))}
+              </ol>
+              {causa.doc !== "" &&
+                (URL.canParse(causa.doc) ? (
+                  <a
+                    className="mt-2 inline-block text-xs underline"
+                    href={causa.doc}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {t("Como consertar (passo a passo)")}
+                  </a>
+                ) : (
+                  // Caminho do repositório: link relativo apontaria para a rota
+                  // da própria tela, então o caminho aparece como texto.
+                  <p className="mt-2 text-xs underline">
+                    {t("Como consertar (passo a passo)")}: <code>{causa.doc}</code>
+                  </p>
+                ))}
+              {/* #5365 — o conserto agora é da própria aba: abre o filtro desta
+                  conexão e REGISTRA a decisão no CRM, para a (re)conexão não a
+                  desfazer. O aviso de volume é o mesmo de ligar o primeiro
+                  grupo, porque o efeito no número é o mesmo. */}
+              <div className="mt-3 border-t pt-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={liberando}
+                  onClick={() => setConfirmarLiberar(true)}
+                >
+                  {t("Liberar a leitura de grupos")}
+                </Button>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {t(
+                    "A liberação fica registrada nesta conexão: reconectar o número não fecha o filtro de novo. Desligar o último grupo ligado desfaz a liberação.",
+                  )}
+                </p>
+              </div>
+            </div>
+          )}
+          {confirmarLiberar && (
+            <div role="alertdialog" className="rounded-md border p-3 text-sm">
+              <p>{t(AVISO_DE_VOLUME)}</p>
+              <div className="mt-2 flex gap-2">
+                <Button size="sm" disabled={liberando} onClick={() => void liberarLeitura()}>
+                  {t("Liberar mesmo assim")}
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => setConfirmarLiberar(false)}>
+                  {t("Cancelar")}
+                </Button>
+              </div>
+            </div>
           )}
         </div>
       </SheetContent>

@@ -28,6 +28,8 @@ export function RecoveryForm({ next }: RecoveryFormProps) {
       if (!res) return; // server-side redirect on success
       if (res.error === "service_unavailable") {
         setError(t("Serviço de recuperação indisponível. Contate o administrador."));
+      } else if (res.error === "rate_limited") {
+        setError(t("Muitas tentativas. Aguarde alguns minutos."));
       } else {
         setError(t("Código inválido ou já utilizado."));
       }
@@ -35,8 +37,8 @@ export function RecoveryForm({ next }: RecoveryFormProps) {
   };
 
   return (
-    <form method="post" onSubmit={onSubmit} className="space-y-4" noValidate>
-      <div className="space-y-1.5">
+    <form method="post" onSubmit={onSubmit} className="space-y-5" noValidate>
+      <div className="space-y-2">
         <Label htmlFor="email">{t("Email")}</Label>
         <Input
           id="email"
@@ -48,7 +50,7 @@ export function RecoveryForm({ next }: RecoveryFormProps) {
           onChange={(e) => setEmail(e.target.value)}
         />
       </div>
-      <div className="space-y-1.5">
+      <div className="space-y-2">
         <Label htmlFor="recovery-code">{t("Código de recuperação")}</Label>
         <Input
           id="recovery-code"

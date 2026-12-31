@@ -147,11 +147,15 @@ export interface EntradaDoSeam {
    * publicado preenche, ver `aux-model-args.ts`).
    */
   modeloDoCallSite: string | undefined;
+  /** O call site leu `modeloDoCallSite` de um knob de ambiente (ver `RunModelCallInput.modeloDoAmbiente`). */
+  modeloDoAmbiente?: true;
   /** Preenchido apenas quando a origem é a versão publicada do agente. */
   overrideDoAgente: AgentePublicado | null;
   padraoDaOrganizacao: { provider: string; defaultModel: string | null };
   /** `organizations.settings.llm.enabled_models` — vazio = todos. */
   modelosHabilitados?: readonly string[];
+  /** Quando a credencial depende deste vínculo, decide sobre a mesma leitura. */
+  bindingLido?: LinhaDeBinding | null;
 }
 
 /**
@@ -164,7 +168,9 @@ export async function decidirParaOSeam(
   entrada: EntradaDoSeam,
   deps: { log?: { warn: (msg: string, meta?: Record<string, unknown>) => void } } = {},
 ): Promise<DecisaoDeBinding> {
-  const binding = await bindingOuNulo(db, entrada.organizationId, entrada.purpose, deps.log);
+  const binding = entrada.bindingLido === undefined
+    ? await bindingOuNulo(db, entrada.organizationId, entrada.purpose, deps.log)
+    : entrada.bindingLido;
 
   // Só os classificadores consultam o catálogo; os demais pontos não pagam a leitura.
   let catalogo: ModeloDoCatalogoEconomico[] | null = null;
@@ -182,7 +188,7 @@ export async function decidirParaOSeam(
     }
   }
 
-  return decidirBinding({
+  const decisao = decidirBinding({
     pontoId: entrada.purpose,
     binding,
     agentePublicado: entrada.overrideDoAgente,
@@ -214,4 +220,10 @@ export async function decidirParaOSeam(
         }
       : {}),
   });
+  // O modelo do call site só é "variável de ambiente" quando o call site DIZ que leu o knob. Sem a
+  // marca, é escolha de quem chamou (o roteador grava o modelo da empresa sem provedor), e a régua
+  // do plano cobra. A escolha do modelo não muda: só o rótulo, que decide a isenção.
+  return decisao.origem === 'variavel_de_ambiente' && entrada.modeloDoAmbiente !== true
+    ? { ...decisao, origem: 'herdado_de_quem_chamou' }
+    : decisao;
 }

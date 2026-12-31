@@ -19,6 +19,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { InputAction } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -437,11 +438,24 @@ export function RouterEditorClient({
             )}
           </p>
           {canManage && numerosLivres.length > 0 ? (
-            <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-end">
-              <div className="w-full space-y-1 sm:max-w-xs">
-                <Label htmlFor="router-novo-numero">{t("Número novo")}</Label>
+            <InputAction
+              id="router-novo-numero"
+              className="mt-2 sm:max-w-xl"
+              label={t("Número novo")}
+              action={
+                <Button
+                  type="button"
+                  onClick={handleMoverParaNumero}
+                  disabled={!novoNumero || movendoNumero || updateRouter.isPending}
+                  data-testid="mover-roteador-de-numero"
+                >
+                  <ArrowRight /> {t("Mover roteador para este número")}
+                </Button>
+              }
+            >
+              {({ id }) => (
                 <Select value={novoNumero || undefined} onValueChange={setNovoNumero}>
-                  <SelectTrigger id="router-novo-numero">
+                  <SelectTrigger id={id}>
                     <SelectValue placeholder={t("Selecione um número")} />
                   </SelectTrigger>
                   <SelectContent>
@@ -452,16 +466,8 @@ export function RouterEditorClient({
                     ))}
                   </SelectContent>
                 </Select>
-              </div>
-              <Button
-                type="button"
-                onClick={handleMoverParaNumero}
-                disabled={!novoNumero || movendoNumero || updateRouter.isPending}
-                data-testid="mover-roteador-de-numero"
-              >
-                <ArrowRight /> {t("Mover roteador para este número")}
-              </Button>
-            </div>
+              )}
+            </InputAction>
           ) : null}
           {canManage && numerosLivres.length === 0 ? (
             <p className="text-xs text-muted-foreground">
@@ -939,12 +945,17 @@ function IntentRow({
   onRemove: () => void;
 }) {
   const t = useT();
+  const idDoNome = React.useId();
+  const idDaDescricao = React.useId();
+  const idDoAgente = React.useId();
+  const idDoFluxo = React.useId();
   return (
     <div className="space-y-2">
       <div className="flex items-center gap-2">
         <div className="flex-1 space-y-1">
-          <Label>{t("Nome da intenção")}</Label>
+          <Label htmlFor={idDoNome}>{t("Nome da intenção")}</Label>
           <Input
+            id={idDoNome}
             value={member.intent_name}
             onChange={(e) => onChange({ intent_name: e.target.value })}
             placeholder={t("Ex.: quer comprar")}
@@ -954,13 +965,13 @@ function IntentRow({
           />
         </div>
         <div className="flex-1 space-y-1">
-          <Label>{t("Agente que atende")}</Label>
+          <Label htmlFor={idDoAgente}>{t("Agente que atende")}</Label>
           <Select
             value={member.agent_id || undefined}
             onValueChange={(v) => onChange({ agent_id: v })}
             disabled={disabled}
           >
-            <SelectTrigger>
+            <SelectTrigger id={idDoAgente}>
               <SelectValue placeholder={t("Selecione o agente")} />
             </SelectTrigger>
             <SelectContent>
@@ -985,8 +996,9 @@ function IntentRow({
         )}
       </div>
       <div className="space-y-1">
-        <Label>{t("Quando escolher esta intenção")}</Label>
+        <Label htmlFor={idDaDescricao}>{t("Quando escolher esta intenção")}</Label>
         <Textarea
+          id={idDaDescricao}
           value={member.intent_description}
           onChange={(e) => onChange({ intent_description: e.target.value })}
           placeholder={t(
@@ -999,13 +1011,13 @@ function IntentRow({
       </div>
       {flows !== null && (
         <div className="space-y-1" data-testid="seletor-de-roteiro">
-          <Label>{t("Fluxo de atendimento (opcional)")}</Label>
+          <Label htmlFor={idDoFluxo}>{t("Fluxo de atendimento (opcional)")}</Label>
           <Select
             value={member.flow_pointer_id ?? NONE}
             onValueChange={(v) => onChange({ flow_pointer_id: v === NONE ? null : v })}
             disabled={disabled}
           >
-            <SelectTrigger>
+            <SelectTrigger id={idDoFluxo}>
               <SelectValue placeholder={t("Nenhum — só roteia o agente")} />
             </SelectTrigger>
             <SelectContent>

@@ -117,10 +117,13 @@ export function caminhoDoArquivoDaAbordagem(
   organizationId: string,
   id: string,
   mime: string,
+  pasta = "prospecting",
 ): string | null {
   const extensao = EXTENSAO_DE[mime];
   if (!extensao) return null;
-  return `${organizationId}/prospecting/${id}.${extensao}`;
+  // A pasta é escolhida pela ROTA (#5310 usa `campaigns`), nunca pelo cliente:
+  // é ela que a checagem de posse confere no despacho.
+  return `${organizationId}/${pasta}/${id}.${extensao}`;
 }
 
 export type DescritorDoArquivo =
@@ -139,12 +142,14 @@ export function descreverArquivoDaAbordagem(args: {
   organizationId: string;
   id: string;
   bytes: Uint8Array;
+  /** Pasta no bucket. Ausente = `prospecting`, o caminho da abordagem fria. */
+  pasta?: string;
 }): DescritorDoArquivo {
-  const { organizationId, id, bytes } = args;
+  const { organizationId, id, bytes, pasta = "prospecting" } = args;
   const mime = farejarArquivoDaAbordagem(bytes);
   if (!mime)
     return { ok: false, codigo: "unsupported_media_type", motivo: MOTIVO_DO_TIPO_DO_ARQUIVO };
-  const caminho = caminhoDoArquivoDaAbordagem(organizationId, id, mime);
+  const caminho = caminhoDoArquivoDaAbordagem(organizationId, id, mime, pasta);
   if (!caminho)
     return { ok: false, codigo: "unsupported_media_type", motivo: MOTIVO_DO_TIPO_DO_ARQUIVO };
   const midia: MidiaDaAbordagem = {

@@ -78,4 +78,136 @@ describe("PATCH …/channel-sessions/[id]/name", () => {
     expect(response.status).toBe(422);
     expect(createAdminClient).not.toHaveBeenCalled();
   });
+
+  // ─── #5469: a cor escolhida do número ──────────────────────────────────────
+  function pedido(body: unknown) {
+    return new NextRequest(`http://localhost/api/v1/channel-sessions/${CANAL}/name`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    });
+  }
+
+  /** Builder mínimo cuja leitura devolve o estado atual do canal. */
+  function bancoCom(estado: { display_name: string | null; label_color: string | null }) {
+    const updates: unknown[] = [];
+    // O banco de mentira APLICA o update: o `select` do retorno tem de devolver
+    // o estado DEPOIS da escrita, como o Postgres. Devolver o estado anterior
+    // faria a auditoria mentir e o teste passaria com o metadado errado.
+    const atual: { display_name: string | null; label_color: string | null } = { ...estado };
+    let mode: "read" | "update" = "read";
+    const builder: Record<string, unknown> = {
+      select: () => builder,
+      update: (value: { display_name?: string | null; label_color?: string | null }) => {
+        mode = "update";
+        updates.push(value);
+        if (value.display_name !== undefined) atual.display_name = value.display_name;
+        if (value.label_color !== undefined) atual.label_color = value.label_color;
+        return builder;
+      },
+      eq: () => builder,
+      is: () => builder,
+      maybeSingle: async () =>
+        mode === "read" ? { data: estado, error: null } : { data: { id: CANAL, ...atual }, error: null },
+    };
+    vi.mocked(createAdminClient).mockReturnValue({ from: () => builder } as never);
+    return updates;
+  }
+
+  it("grava a cor da paleta e audita como `channel.recolored`", async () => {
+    const updates = bancoCom({ display_name: "WA | 6592", label_color: null });
+
+    const response = await PATCH(pedido({ label_color: "#cf3716" }), {
+      params: Promise.resolve({ id: CANAL }),
+    });
+
+    expect(response.status).toBe(200);
+    // Só a cor muda: o nome não é reescrito.
+    expect(updates).toEqual([{ label_color: "#cf3716" }]);
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "channel.recolored",
+        resourceId: CANAL,
+        metadata: expect.objectContaining({
+          previous_label_color: null,
+          label_color: "#cf3716",
+        }),
+      }),
+    );
+  });
+
+  it("`label_color: null` devolve o número à cor derivada", async () => {
+    const updates = bancoCom({ display_name: "WA | 6592", label_color: "#cf3716" });
+
+    const response = await PATCH(pedido({ label_color: null }), {
+      params: Promise.resolve({ id: CANAL }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(updates).toEqual([{ label_color: null }]);
+  });
+
+  it("recusa cor fora da paleta antes de tocar no banco", async () => {
+    const response = await PATCH(pedido({ label_color: "#ff00ff" }), {
+      params: Promise.resolve({ id: CANAL }),
+    });
+
+    expect(response.status).toBe(422);
+    // A régua é a paleta medida: hex válido mas fora dela recriaria, por
+    // instalação, o contraste que a #2373 consertou.
+    expect(createAdminClient).not.toHaveBeenCalled();
+  });
+
+  it("recusa corpo sem nome e sem cor", async () => {
+    const response = await PATCH(pedido({}), { params: Promise.resolve({ id: CANAL }) });
+    expect(response.status).toBe(422);
+    expect(createAdminClient).not.toHaveBeenCalled();
+  });
+
+  it("banco sem a coluna: renomear continua, escolher cor é recusado com o motivo", async () => {
+    // Código subiu antes da migration 9665: o `select` com a coluna volta 42703.
+    const builder: Record<string, unknown> = {
+      select: (colunas: string) => {
+        if (colunas.includes("label_color"))
+          return {
+            eq: () => ({
+              eq: () => ({
+                is: () => ({
+                  maybeSingle: async () => ({
+                    data: null,
+                    error: {
+                      code: "42703",
+                      message: "column channel_sessions_1.label_color does not exist",
+                    },
+                  }),
+                }),
+              }),
+            }),
+          };
+        const semCor: Record<string, unknown> = {
+          eq: () => semCor,
+          is: () => semCor,
+          maybeSingle: async () => ({ data: { display_name: "Antigo" }, error: null }),
+        };
+        return semCor;
+      },
+      update: () => ({
+        eq: () => ({
+          eq: () => ({
+            is: () => ({
+              select: () => ({ maybeSingle: async () => ({ data: null, error: null }) }),
+            }),
+          }),
+        }),
+      }),
+    };
+    vi.mocked(createAdminClient).mockReturnValue({ from: () => builder } as never);
+
+    const comCor = await PATCH(pedido({ label_color: "#cf3716" }), {
+      params: Promise.resolve({ id: CANAL }),
+    });
+    expect(comCor.status).toBe(503);
+    const corpo = (await comCor.json()) as { error: { code: string; message: string } };
+    expect(corpo.error.code).toBe("schema_outdated");
+    expect(corpo.error.message).toContain("migrations");
+  });
 });

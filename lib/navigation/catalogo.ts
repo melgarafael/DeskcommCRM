@@ -63,11 +63,19 @@ export interface NavMetadata {
    * Contador de pendências ao lado do rótulo. `casos`: casos em que a IA espera
    * uma pessoa (`awaiting_human`) — quem desenha é `ContadorDeCasos`. `fila`:
    * conversas que esperam uma pessoa (a aba Fila do Inbox) — `ContadorDaFila`.
+   * `trabalhadores`: tarefas da equipe de IA que esperam uma decisão —
+   * `ContadorDeTrabalhadores`.
    * `tarefas`: tarefas em aberto do PRÓPRIO usuário (`pending` + `in_progress`,
    * responsável = ele) — `ContadorDeTarefas`.
    * Zero não desenha nada: número que nunca some ensina a ignorar o número.
    */
-  contador?: "casos" | "fila" | "tarefas";
+  contador?: "casos" | "fila" | "tarefas" | "trabalhadores";
+  /**
+   * A porta que cede o lugar no menu LATERAL quando esta aparece. O menu está no
+   * limite medido de altura, então entra uma e sai outra. A que sai continua no
+   * hub e no ⌘K, e continua no menu de quem não enxerga esta.
+   */
+  substitui?: string;
   /**
    * A porta de um MÓDULO OPCIONAL da instalação (`lib/instalacao/modulos.ts`).
    * Com o módulo desligado ela some do menu, do hub e do ⌘K — para todo papel.
@@ -190,7 +198,8 @@ export const NAV_CATALOG = [
     icon: "Inbox",
     group: "atendimento",
     sidebar: true,
-    // Quantas conversas a IA passou para a equipe e esperam uma pessoa (aba Fila).
+    // Vermelho: quantas esperam uma pessoa (aba Fila). Sem ninguém esperando,
+    // amarelo: as não lidas de quem está logado.
     contador: "fila",
   },
   {
@@ -448,7 +457,11 @@ export const NAV_CATALOG = [
     icon: "Storefront",
     group: "crm",
     section: "Preparar a venda",
+    // Dois níveis (#5178): `modulo` é o teto da INSTALAÇÃO e `capacidade` é a
+    // resposta da EMPRESA, que já carrega o teto dentro dela. Os dois ficam
+    // porque um módulo de tabela desinstalado não tem settings que o desliguem.
     modulo: "catalogo_servicos",
+    capacidade: "servicos",
   },
   {
     href: "/app/imports",
@@ -457,7 +470,10 @@ export const NAV_CATALOG = [
     icon: "FileText",
     group: "crm",
     section: "Preparar a venda",
-    minRole: "manager",
+    // agent, não manager: desde o #4902 o atendente importa para a própria
+    // carteira (o POST tem piso agent). Com manager aqui, a capacidade só
+    // existia para quem digitasse a URL.
+    minRole: "agent",
     // Módulo opcional da instalação, desligado por padrão (doc 68, #1621).
     modulo: "crm_b2b",
   },
@@ -562,7 +578,12 @@ export const NAV_CATALOG = [
     // Módulo de tabela (ADR-0002, #1907): as cinco tabelas da comanda nascem na
     // instalação do `financeiro` em `/admin/modulos`; sem ele a porta some, como
     // `/app/honorarios`. O caixa (Configurações › Financeiro) é núcleo e fica.
+    //
+    // E, instalado, a EMPRESA ainda decide (#5178): `settings.financeiro.ativa`
+    // desliga as comandas desta empresa sem desinstalar nada. `capacidade`
+    // responde os dois níveis de uma vez — ver `lib/organizacao/capacidades.ts`.
     modulo: "financeiro",
+    capacidade: "comandas",
   },
   {
     // O catálogo financeiro: contas, formas de pagamento e plano de contas.
@@ -583,6 +604,20 @@ export const NAV_CATALOG = [
     // dinheiro vai, e esconder a tela não esconde o dado — só torna a
     // conferência impossível.
     minRole: "viewer",
+  },
+  {
+    // A conta em que a EMPRESA recebe dos clientes dela (ADR-0009). Sem
+    // `capacidade`: é aqui que a conta se conecta, e a capacidade nasce disso.
+    // Vem antes de `/app/pagamentos` porque Recursos opcionais abre a primeira
+    // porta do módulo, e o primeiro passo é conectar.
+    href: "/app/settings/pagamentos",
+    label: "Receber pagamentos",
+    description: "A conta em que sua empresa recebe dos clientes pela conversa.",
+    icon: "CurrencyDollar",
+    group: "organizacao",
+    section: "Sua empresa",
+    minRole: "admin",
+    modulo: "link_de_pagamento",
   },
   {
     // Estava enterrado em Configurações e ninguém sabia que existia — o achado
@@ -738,6 +773,21 @@ export const NAV_CATALOG = [
     contador: "casos",
   },
   {
+    href: "/app/trabalhadores",
+    label: "Trabalhadores",
+    description: "A equipe de IA que lê as conversas, mostra o que encontrou e prepara melhorias para você aprovar.",
+    icon: "UsersThree",
+    group: "ia",
+    section: "Acompanhar o agente",
+    minRole: "manager",
+    sidebar: true,
+    // Nunca Casos, que é a fila de gente esperando. O fluxo de retorno se monta poucas vezes.
+    substitui: "/app/ai/followups",
+    contador: "trabalhadores",
+    modulo: "trabalhadores",
+    capacidade: "trabalhadores",
+  },
+  {
     href: "/app/ai/inbox",
     label: "Alertas",
     description: "O que a IA encontrou e precisa de uma decisão sua.",
@@ -838,6 +888,16 @@ export const NAV_CATALOG = [
   {
     // Módulo opcional (ADR-0002, #4227): a porta só existe depois que o dono da
     // instalação instala `amigo` em `/admin/modulos`. Mesmo filtro de cadências.
+    href: "/app/integrations/feegow",
+    label: "Feegow",
+    description: "Configure a agenda da clínica e confira as consultas solicitadas.",
+    icon: "CalendarBlank",
+    group: "crm",
+    section: "O dia a dia da venda",
+    minRole: "manager",
+    modulo: "feegow",
+  },
+  {
     href: "/app/integrations/amigo",
     label: "Amigo",
     description: "Ligue a agenda ao sistema de clínicas Amigo: pacientes, convênios e consultas.",
@@ -872,6 +932,34 @@ export const NAV_CATALOG = [
     //
     // ⚠️ O grupo "canais" não tem hub, então o ⌘K passa a ser a ÚNICA porta
     // navegável. Para voltar a mostrá-la, basta devolver `sidebar: true`.
+  },
+  {
+    // #5315: a porta da integração com a Loja Integrada. Porta de módulo mora
+    // em HUB (`tests/unit/porta-do-modulo-ligado.test.tsx`): o grupo "canais"
+    // não tem hub, então ela entra no hub do CRM, onde os pedidos aparecem.
+    // Desligada (o padrão), some do hub e do ⌘K; ligada, aparece nos dois.
+    href: "/app/integrations/loja-integrada",
+    label: "Loja Integrada",
+    description:
+      "Conecte a Loja Integrada para os pedidos da loja virarem pedidos no CRM.",
+    icon: "Storefront",
+    group: "crm",
+    section: "O dia a dia da venda",
+    // A tela não filtra por papel, mas a Server Action de salvar exige admin —
+    // mostrar a um viewer seria oferecer um botão morto.
+    minRole: "admin",
+    // SEM `sidebar`: quem usa abre pelo hub ou pelo ⌘K; não ocupa linha do menu.
+    modulo: "loja_integrada",
+  },
+  {
+    href: "/app/integrations/yampi",
+    label: "Yampi",
+    description: "Conector nativo de checkout Yampi (pedidos, PIX pendente, rastreio e carrinho abandonado).",
+    icon: "Storefront",
+    group: "organizacao",
+    section: "Sua empresa",
+    minRole: "admin",
+    modulo: "yampi",
   },
   {
     href: "/app/webhooks",
@@ -919,6 +1007,18 @@ export const NAV_CATALOG = [
     minRole: "viewer",
   },
   {
+    // As cobranças feitas na conversa. Só `modulo`: quem desconectou a conta
+    // continua vendo o que já cobrou. Fora do menu lateral, como Faturamento.
+    href: "/app/pagamentos",
+    label: "Pagamentos de clientes",
+    description: "As cobranças enviadas aos clientes: o que foi pago, o que está aberto e o que precisa de conferência.",
+    icon: "CurrencyDollar",
+    group: "analise",
+    section: "Dinheiro",
+    minRole: "viewer",
+    modulo: "link_de_pagamento",
+  },
+  {
     // Módulo opcional (ADR-0002), fonte `modulos_instalados` — a porta só existe
     // depois que o administrador da instalação instala `honorarios` em
     // `/admin/modulos`. Mesmo mecanismo genérico de `banco_externo` acima, só
@@ -945,6 +1045,68 @@ export const NAV_CATALOG = [
     modulo: "cadencias",
   },
   {
+    // Módulo opcional de TABELA (ADR-0002) + chave da empresa: a porta só existe
+    // com `hotelaria` instalado E ligado nesta empresa (capacidade `hotelaria`).
+    // O painel do dia (T7): quem atende vê quem chega, quem está e quem sai.
+    href: "/app/hotelaria",
+    label: "Hotelaria",
+    description: "O painel do dia: quem chega, quem está hospedado e quem sai em cada hotel.",
+    icon: "Buildings",
+    group: "crm",
+    section: "O dia a dia da venda",
+    minRole: "agent",
+    modulo: "hotelaria",
+    capacidade: "hotelaria",
+  },
+  {
+    // A configuração dos hotéis (T6): gerente, com a mesma porta do painel.
+    href: "/app/hotelaria/hoteis",
+    label: "Hotéis",
+    description: "Os hotéis da rede, a conexão com o sistema de cada um e o tradutor de reservas.",
+    icon: "Buildings",
+    group: "crm",
+    section: "O dia a dia da venda",
+    minRole: "manager",
+    modulo: "hotelaria",
+    capacidade: "hotelaria",
+  },
+  {
+    // SEM `capacidade`: é por aqui que a empresa liga a hotelaria (molde das
+    // duas entradas de cadências).
+    href: "/app/settings/hotelaria",
+    label: "Configurar hotelaria",
+    description: "Ativar a hotelaria nesta empresa.",
+    icon: "Buildings",
+    group: "organizacao",
+    section: "Sua empresa",
+    minRole: "admin",
+    modulo: "hotelaria",
+  },
+  {
+    // SEM `capacidade`: é por aqui que a empresa liga (molde da hotelaria).
+    href: "/app/settings/trabalhadores",
+    label: "Configurar trabalhadores",
+    description: "Ligar a equipe de IA nesta empresa, conectar uma conta e definir limites.",
+    icon: "UsersThree",
+    group: "organizacao",
+    section: "Sua empresa",
+    minRole: "admin",
+    modulo: "trabalhadores",
+  },
+  {
+    // A MESA DE INTERRUPTORES DA EMPRESA (#5178). Sem `modulo` e sem
+    // `capacidade` de propósito: a tela que desliga um módulo não pode
+    // desaparecer quando ele está desligado — seria o cadeado dentro do cofre.
+    // Mostra só o que a INSTALAÇÃO tem; o que ela não tem nem aparece.
+    href: "/app/settings/modulos",
+    label: "Módulos desta empresa",
+    description: "Ligar ou desligar Honorários, Comandas e Serviços para esta empresa.",
+    icon: "ToggleLeft",
+    group: "organizacao",
+    section: "Sua empresa",
+    minRole: "admin",
+  },
+  {
     href: "/app/honorarios",
     label: "Honorários",
     description: "O modelo de cobrança de cada caso e o calendário de parcelas.",
@@ -952,23 +1114,44 @@ export const NAV_CATALOG = [
     group: "analise",
     section: "Dinheiro",
     minRole: "viewer",
+    // Teto da instalação + interruptor da empresa (#5178): desligado aqui, a
+    // porta some para esta empresa e as rotas respondem 404.
     modulo: "honorarios",
+    capacidade: "honorarios",
   },
   {
     // ── O PAINEL DE VENDAS ─────────────────────────────────────
     //
     // "Quanto vendi" numa tela só: cartões de Vendas, Valor vendido, Ticket
-    // médio e Conversão, o gráfico do período e a lista das vendas por funil e
+    // médio e Taxa de fechamento, o gráfico do período e a lista das vendas por funil e
     // tag. Fonte: os negócios GANHOS (`lib/relatorios/painel-de-vendas.ts`).
     // SÓ NO HUB ("Ver tudo em Análise") e no ⌘K: o menu lateral está no teto
     // medido de 15 itens (`tests/unit/interface-por-empresa.test.ts`).
     href: "/app/vendas",
     label: "Vendas",
-    description: "Quanto você vendeu, o ticket médio e a conversão, com o gráfico do período.",
+    description: "Quanto você vendeu, o ticket médio e a taxa de fechamento, com o gráfico do período.",
     icon: "CurrencyDollar",
     group: "analise",
     section: "Os números do período",
     minRole: "viewer",
+  },
+  {
+    href: "/app/analise/conversas",
+    label: "Conversas e vendas",
+    description: "Origem das conversas, funil de compra e negócios ganhos.",
+    icon: "ChartBar",
+    group: "analise",
+    section: "Os números do período",
+    minRole: "manager",
+  },
+  {
+    href: "/app/analise/leads",
+    label: "Leads por origem",
+    description: "Veja quem chegou e a origem registrada de cada contato.",
+    icon: "ChartBar",
+    group: "analise",
+    section: "Os números do período",
+    minRole: "manager",
   },
   {
     href: "/app/metrics",
@@ -1129,8 +1312,9 @@ export const NAV_CATALOG = [
   },
   {
     href: "/app/settings/aplicativo",
-    label: "App no celular",
-    description: "Instale o sistema na tela de início do celular e receba os avisos.",
+    label: "Instalar o aplicativo",
+    description:
+      "Instale o sistema como aplicativo, no celular ou no computador, e receba os avisos.",
     icon: "DeviceMobile",
     group: "organizacao",
     section: "Sua conta",
@@ -1185,7 +1369,8 @@ export const NAV_CATALOG = [
     // configuração tem superfície" (docs/doctrine/restricao-de-canal.md).
     href: "/app/settings/automacoes",
     label: "Automações",
-    description: "O freio único do passo em que a IA escolhe entre as opções de uma regra, para a empresa inteira.",
+    description:
+      "As chaves da empresa que decidem quando a IA consulta o modelo: a decisão em regras e a nota das conversas da equipe.",
     icon: "FlowArrow",
     group: "organizacao",
     section: "Sua empresa",
@@ -1242,6 +1427,17 @@ export const NAV_CATALOG = [
     // `manager`: o gerente decide metade das chaves da lista. Atendente e
     // leitor não ajustam nenhuma, e a tela redireciona os dois para /403.
     minRole: "manager",
+  },
+  {
+    // Sem `sidebar`: some do dia a dia quando termina. Quem traz a pessoa para cá
+    // enquanto falta algo é a faixa do topo (`FaixaDaGuiaDeInicio`).
+    href: "/app/primeiros-passos",
+    label: "Primeiros passos",
+    description: "O que falta para o seu agente atender: número, materiais, agente e acesso da IA.",
+    icon: "ListChecks",
+    group: "organizacao",
+    section: "Sua empresa",
+    minRole: "admin",
   },
   {
     href: "/app/settings/tenant",
@@ -1303,6 +1499,19 @@ export const NAV_CATALOG = [
     // SEM `sidebar`: fica só no hub. Trocar a marca é tarefa de uma vez, e
     // agrupar o menu já o fez crescer — duas telas a mais estouraram a dobra em
     // 900px, medido pelo e2e `navegacao.spec.ts`.
+  },
+  {
+    // O arquivo que a IA ENVIA na conversa (#5326) — catálogo, tabela de
+    // preços, depoimento em vídeo. `manager`, o mesmo papel que a rota
+    // `POST /api/v1/materiais` cobra. SEM `sidebar`, como a Marca: chega-se
+    // pelo hub de Configurações.
+    href: "/app/settings/materiais",
+    label: "Materiais da empresa",
+    description: "O catálogo, a tabela de preços ou o depoimento em vídeo que a IA envia na conversa.",
+    icon: "FileText",
+    group: "organizacao",
+    section: "Sua empresa",
+    minRole: "manager",
   },
   {
     href: "/app/settings/aparencia",

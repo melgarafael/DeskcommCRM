@@ -61,7 +61,7 @@ export function ImpersonateBanner({
           : "/api/v1/admin/impersonate/end",
         { method: "POST" },
       );
-      if (!res.ok) throw new Error("Não foi possível encerrar o acompanhamento. Tente novamente.");
+      if (!res.ok) throw new Error(t("Não foi possível encerrar o acompanhamento. Tente novamente."));
       notifySupportTransition();
       window.location.assign(impersonating?.agencyId ? "/app/settings/organizacoes" : "/app/inbox");
     } catch (error) {

@@ -1,6 +1,7 @@
 // app/app/proposals/[id]/_components/AssistantPanel.test.tsx
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { ApiError } from "@/lib/api/types";
 
 import { AssistantPanel } from "./AssistantPanel";
 
@@ -44,6 +45,27 @@ describe("AssistantPanel — prévia de mudanças (M4)", () => {
     get.mockReset();
     post.mockReset();
     get.mockResolvedValue({ data: { disponivel: true, motivo: null } });
+  });
+
+  it.each([
+    { status: 500, code: "internal_error", message: "Não foi possível salvar." },
+    { status: 409, code: "proposal_context_stale", message: "A proposta mudou desde que você gerou as sugestões — gere de novo." },
+  ])("shows the correct message for $code and keeps the preview", async ({ status, code, message }) => {
+    post.mockResolvedValueOnce({
+      data: {
+        disponivel: true,
+        mudancas: [{ tipo: "editar_proposta", campo: "titulo", de: "Original", para: "Updated" }],
+      },
+    }).mockRejectedValueOnce(new ApiError(status, code, undefined, "req-1"));
+    const onApplied = vi.fn();
+    render(<AssistantPanel propostaId="prop-1" revision={1} onAplicado={onApplied} />);
+    fireEvent.change(screen.getByPlaceholderText(/baixa 10%/i), { target: { value: "Change the title" } });
+    fireEvent.click(screen.getByRole("button", { name: "Gerar" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Aplicar" }));
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Aplicar" })).toBeEnabled();
+    expect(onApplied).not.toHaveBeenCalled();
   });
 
   it("mostra editar_briefing na prévia, com 'de' null virando '(sem valor)'", async () => {

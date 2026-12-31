@@ -30,6 +30,31 @@ describe("wahaSendPlanFor", () => {
   });
 });
 
+describe("wahaSendPlanFor — figurinha e nota de vídeo", () => {
+  const media = { url: "https://signed.example/x?token=t", mime: "image/webp", caption: "não vai" };
+
+  it("sticker → sendSticker, sem legenda", () => {
+    const plano = wahaSendPlanFor("sticker", media);
+    expect(plano.endpoint).toBe("sendSticker");
+    expect(plano.payload.caption).toBeUndefined();
+    expect((plano.payload.file as { url: string }).url).toBe(media.url);
+  });
+
+  it("vídeo como nota → sendVideo com asNote e convert, sem legenda", () => {
+    const plano = wahaSendPlanFor("video", { ...media, mime: "video/mp4", comoNotaDeVideo: true });
+    expect(plano.endpoint).toBe("sendVideo");
+    expect(plano.payload.asNote).toBe(true);
+    expect(plano.payload.convert).toBe(true);
+    expect(plano.payload.caption).toBeUndefined();
+  });
+
+  it("vídeo comum segue como antes: legenda e sem asNote", () => {
+    const plano = wahaSendPlanFor("video", { ...media, mime: "video/mp4" });
+    expect(plano.payload.asNote).toBeUndefined();
+    expect(plano.payload.caption).toBe("não vai");
+  });
+});
+
 describe("isMediaPathOwnedBy", () => {
   const orgId = "org-1";
   const conversationId = "conv-1";

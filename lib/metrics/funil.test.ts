@@ -265,6 +265,32 @@ describe("ganho × perda por origem (#1750)", () => {
     ]);
   });
 
+  it("o cartão de saída de uma troca de funil não conta como perdido; a perda comum e a sem motivo contam", () => {
+    const perdido = (id: string, extra: Partial<LeadDaJanela>) =>
+      lead({ id, status: "lost", source: "site", closed_at: "2026-09-12T00:00:00.000Z", ...extra });
+    const linhas = calcularOrigem(
+      [
+        perdido("saida", { saiu_por_troca: true }),
+        perdido("preco", {}),
+        perdido("sem-motivo", { saiu_por_troca: false }),
+      ],
+      JANELA,
+    );
+    expect(linhas.map((l) => ({ status: l.status, quantidade: l.quantidade }))).toEqual([
+      { status: "lost", quantidade: 2 },
+    ]);
+    // Só o cartão de saída na janela: a origem fica sem linha, não com uma perda inventada.
+    expect(calcularOrigem([perdido("saida", { saiu_por_troca: true })], JANELA)).toEqual([]);
+  });
+
+  it("só o cartão de saída de uma troca na janela: sem passagem é 'sem dado'; com passagem, não", () => {
+    const saida = lead({ id: "o1", status: "lost", closed_at: "2026-09-12T00:00:00.000Z", saiu_por_troca: true });
+    const montar = (atividades: AtividadeDeEtapa[]) =>
+      montarRelatorioDeFunil({ janela: JANELA, etapas: ETAPAS, funis: FUNIS, leads: [saida], atividades });
+    expect(montar([]).vazio?.motivo).toMatch(/sem dado/);
+    expect(montar([passagem("o1", "A", "B", "2026-09-11T10:00:00.000Z")]).vazio).toBeNull();
+  });
+
   it("origem vazia vira rótulo honesto, não linha some", () => {
     const linhas = calcularOrigem(
       [lead({ id: "g1", status: "won", source: "   ", closed_at: "2026-09-12T00:00:00.000Z" })],
@@ -294,6 +320,22 @@ describe("reconstrução das passagens (#1750)", () => {
     expect(b?.passaram).toBe(1);
     // Amostra = soma dos denominadores: A, B e C cada uma com 1 entrada.
     expect(conversao.amostra).toBe(3);
+  });
+
+  it("reabertura sem o fecho gravado: a etapa atual não vira a de nascimento", () => {
+    const conversao = calcularConversao(
+      [
+        { lead_id: "l1", de: null, para: "B", quando: "2026-09-12T10:00:00.000Z" },
+        passagem("l1", "B", "C", "2026-09-20T10:00:00.000Z"),
+      ],
+      [lead({ id: "l1", stage_id: "C" })],
+      ETAPAS,
+      JANELA,
+    );
+    const b = conversao.etapas.find((l) => l.etapa.id === "B");
+    const c = conversao.etapas.find((l) => l.etapa.id === "C");
+    expect(b).toMatchObject({ entraram: 1, passaram: 1, desvios: 0 });
+    expect(c).toMatchObject({ entraram: 1, desvios: 0 });
   });
 
   it("ordem das atividades no banco não muda a sequência", () => {

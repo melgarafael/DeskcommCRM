@@ -73,6 +73,8 @@
  */
 // O vocabulário mora em `./provedores.ts` (é dele que a união de provedores
 // com chave deriva); reexportado aqui para quem já importava de onde a política nasceu.
+import { FRASES_DE_SEM_SALDO } from "@/lib/agent-engine/queue/frases-de-sem-saldo";
+
 import { PROVEDOR_POR_ASSINATURA } from "./provedores";
 
 export { PROVEDOR_POR_ASSINATURA };
@@ -125,6 +127,24 @@ export type MotivoDaQueda =
   /** Não houve resposta (rede, DNS, timeout): a assinatura não chegou a julgar a credencial. */
   | "rede";
 
+/**
+ * A frase de gente de cada motivo da queda (#6304). A chave é o código que
+ * `llm_calls.motivo_da_queda` guarda; a tela de Execuções traduz esta frase.
+ */
+export const FRASE_DO_MOTIVO_DA_QUEDA = {
+  limite_de_uso: "A assinatura atingiu o limite de uso",
+  token_expirado: "O login da assinatura expirou",
+  sem_autorizacao: "A assinatura recusou a autorização",
+  falha_do_provedor: "A assinatura respondeu com erro de servidor",
+  erro_de_pedido: "A assinatura recusou o pedido",
+  rede: "A assinatura não respondeu (falha de rede)",
+} satisfies Record<MotivoDaQueda, string>;
+
+export function fraseDoMotivoDaQueda(motivo: string | null | undefined): string | null {
+  if (!motivo) return null;
+  return FRASE_DO_MOTIVO_DA_QUEDA[motivo as MotivoDaQueda] ?? null;
+}
+
 /** Sinais de expiração no que o provedor devolveu. Comparados em caixa baixa. */
 const SINAIS_DE_EXPIRACAO: readonly RegExp[] = [
   /expir/, // expired / expiration / expirado / expirou
@@ -133,17 +153,32 @@ const SINAIS_DE_EXPIRACAO: readonly RegExp[] = [
 ];
 
 /**
- * Sinais de janela de uso estourada NO CORPO da recusa. Existe porque o ChatGPT
- * por assinatura devolve a cota esgotada como HTTP 400 (#3371: "The ChatGPT
- * user has reached their Subscription Sharing usage limit") — o mesmo status de
- * um payload malformado —, e só a frase distingue os dois. A frase completa
- * casa por "usage limit"; não se casa "subscription sharing" sozinho, que
- * apareceria igual num 400 de configuração da conta. Comparados em caixa baixa.
+ * Sinais de janela de uso estourada no corpo da recusa (#3371).
+ *
+ * Existe porque o ChatGPT por assinatura devolve a cota esgotada como HTTP 400
+ * ("The ChatGPT user has reached their Subscription Sharing usage limit. Ask the
+ * user to try again after their usage limit resets or use an API key instead.")
+ * — o mesmo status de um payload malformado —, e só a frase distingue os dois.
+ *
+ * O casamento é ANCORADO na frase do produto, não em "usage limit" solto: um
+ * `usage limit` qualquer aparece em provedor OpenRouter-compatível, em aviso de
+ * workspace e em texto de configuração, e tratar esses 400 como cota estouraria
+ * duas coisas de uma vez — gastaria a reserva com o MESMO corpo recusado e
+ * esconderia o defeito do pedido de quem opera. As duas frases abaixo são as da
+ * mensagem inteira, inclusive a cauda que sobra quando o corpo vem cortado.
+ * Comparadas em caixa baixa, com `\s+` no lugar do espaço: o corpo pode chegar
+ * com quebra de linha no meio.
  */
-const SINAIS_DE_LIMITE_DE_USO: readonly RegExp[] = [
-  /usage[\s_-]*limits?/, // usage limit / usage_limit / Usage Limits
-  /limite[s]? de uso/,
+const SINAIS_DE_LIMITE_DE_USO_DA_ASSINATURA: readonly RegExp[] = [
+  /chatgpt user has reached their subscription sharing\s+usage limit/,
+  /ask the user to try again after their usage limit\s+resets/,
 ];
+
+/** O corpo diz que a ASSINATURA estourou a janela de uso? (ancorado, caixa baixa.) */
+function corpoDizLimiteDaAssinatura(detalhe: string | null | undefined): boolean {
+  const texto = (detalhe ?? "").toLowerCase();
+  return SINAIS_DE_LIMITE_DE_USO_DA_ASSINATURA.some((sinal) => sinal.test(texto));
+}
 
 /**
  * Traduz o desfecho de uma chamada da assinatura em motivo de queda.
@@ -177,10 +212,10 @@ export function classificarFalhaDaAssinatura(
   }
   if (status >= 500) return "falha_do_provedor";
   if (status >= 400) {
-    // O 4xx que não é de credencial: o corpo decide entre "cota estourada"
-    // (#3371) e "o pedido está errado". Sem o corpo, vale o defeito nosso.
-    const texto = (detalhe ?? "").toLowerCase();
-    return SINAIS_DE_LIMITE_DE_USO.some((sinal) => sinal.test(texto))
+    // O 4xx que não é de credencial: só o 400 do ChatGPT por assinatura tem
+    // significado próprio no corpo (#3371). Nos demais o status já é o defeito
+    // nosso, e um 422/404 não vira cota por causa de uma palavra.
+    return status === 400 && corpoDizLimiteDaAssinatura(detalhe)
       ? "limite_de_uso"
       : "erro_de_pedido";
   }
@@ -281,6 +316,12 @@ export function decidirQuedaDoProvedor(entrada: {
  * quem opera que o defeito é nosso. Credencial recusada (401/403) também não
  * cai: é configuração de chave, não indisponibilidade do provedor.
  *
+ * A exceção é `sem_saldo` (#5873): a conta vazia NÃO é defeito do pedido, e a
+ * Anthropic a sinaliza com **400** — o mesmo status de um corpo malformado. Por
+ * isso o 400 é o único status em que a decisão sai do MOTIVO no corpo (as
+ * `FRASES_DE_SEM_SALDO` da fila) e não do número; um 400 sem essas frases segue
+ * sem cair, byte a byte como antes.
+ *
  * E é UMA tentativa: `jaCaiuParaAReserva` fecha a porta da segunda. Não há laço
  * neste arquivo, e a função recusa a segunda tentativa mesmo que um chamador
  * futuro tente fazê-la.
@@ -292,8 +333,14 @@ export interface ReservaDeModeloConfigurada {
   model: string;
 }
 
-/** Por que a chamada principal caiu — só os três que não são culpa do pedido. */
-export type MotivoDaQuedaDoModelo = "cota" | "falha_do_provedor" | "tempo_esgotado";
+/**
+ * Por que a chamada principal caiu — só os motivos que não são culpa do pedido.
+ *
+ * `sem_saldo` (#5873) é o único que o STATUS não identifica: a Anthropic devolve
+ * 400 para conta vazia, o mesmo 400 de um corpo malformado. Quem o reconhece é a
+ * frase do corpo, não o número.
+ */
+export type MotivoDaQuedaDoModelo = "cota" | "falha_do_provedor" | "tempo_esgotado" | "sem_saldo";
 
 /** A reserva configurada existe e vai atender a chamada — uma vez. */
 export interface QuedaParaAReservaDoModelo {
@@ -322,22 +369,61 @@ export function estourouOTempo(detalhe?: string | null): boolean {
 }
 
 /**
+ * A mensagem do erro diz que a CONTA ESTÁ SEM SALDO? (#5873)
+ *
+ * Lê as mesmas `FRASES_DE_SEM_SALDO` que a fila (`espera-de-saldo.ts`) e a faixa
+ * de saldo do topo do app (`saude-do-saldo.ts`) usam — uma lista só, senão a
+ * reserva, a espera e a faixa divergem na primeira grafia nova (foi o que
+ * aconteceu com o "exceeded your current quota" na triagem do #5312).
+ */
+export function temSinalDeSemSaldo(detalhe?: string | null): boolean {
+  const texto = detalhe ?? "";
+  return FRASES_DE_SEM_SALDO.some((frase) => frase.padrao.test(texto));
+}
+
+/**
  * Traduz o desfecho da chamada principal em motivo de queda para a reserva
  * CONFIGURADA. Devolve `null` para tudo que não está na régua — e é essa
  * estreiteza que impede o corpo recusado de viajar para outra credencial.
+ *
+ * ## Por que o STATUS sozinho não basta (#5873)
+ *
+ * A Anthropic responde **400** tanto para conta sem saldo (`invalid_request_error`
+ * com "Your credit balance is too low…") quanto para um corpo que nós montamos
+ * errado. Um 400 de corpo inválido reenviado para a reserva é retry em cima de
+ * um pedido que VAI ser recusado de novo — a troca de credencial não conserta o
+ * payload, e o operador ainda perde a explicação do defeito. Já a conta vazia é
+ * o caso para o qual o degrau existe: o pedido está certo, a credencial é que
+ * não paga. Como o status é o MESMO, quem decide é o MOTIVO no corpo.
+ *
+ * A leitura do corpo vale só onde o status não tem significado próprio: `400` e
+ * o erro SEM status (o SDK embrulhado perde o número, mas não a frase). `429`
+ * (cota), `5xx` (servidor), `401/403` (credencial), `402` (crédito da assinatura,
+ * decisão separada) e `422` (payload) continuam decididos pelo status, byte a
+ * byte como antes.
  */
 export function classificarFalhaDaReservaDoModelo(entrada: {
   status: number | null;
   detalhe?: string | null;
+  /**
+   * O corpo já foi reconhecido como falta de saldo por quem tem o OBJETO do erro
+   * (`provedorSemSaldo`, que percorre a `cause`). Existe porque `detalhe` é só a
+   * mensagem do topo: com o erro embrulhado, a frase pode morar um nível abaixo.
+   */
+  semSaldo?: boolean;
 }): MotivoDaQuedaDoModelo | null {
   const { status } = entrada;
+  const corpoDizSemSaldo = entrada.semSaldo === true || temSinalDeSemSaldo(entrada.detalhe);
+  // ANTES do status, e só nos dois casos ambíguos: o 400 da Anthropic e o erro
+  // que perdeu o número no caminho. Para 429/5xx/401/402/403/422 nada muda.
+  if (corpoDizSemSaldo && (status === null || status === 400)) return "sem_saldo";
   // Sem resposta: só o TEMPO ESGOTADO justifica a reserva. Conexão recusada ou
   // DNS não dizem nada sobre o outro provedor — cair por qualquer coisa fora da
   // régua seria inventar degrau.
   if (status === null) return estourouOTempo(entrada.detalhe) ? "tempo_esgotado" : null;
   if (status === 429) return "cota";
   if (status >= 500) return "falha_do_provedor";
-  // 400/401/402/403/404/422: o pedido ou a credencial. Não cai.
+  // 400 sem a frase de saldo, 401/402/403/404/422: o pedido ou a credencial. Não cai.
   return null;
 }
 
@@ -350,6 +436,8 @@ export function decidirQuedaDoModeloDeReserva(entrada: {
   reserva: ReservaDeModeloConfigurada | null | undefined;
   status: number | null;
   detalhe?: string | null;
+  /** Ver `classificarFalhaDaReservaDoModelo`: a frase de saldo lida na CAUSA. */
+  semSaldo?: boolean;
   jaCaiuParaAReserva: boolean;
 }): QuedaParaAReservaDoModelo | null {
   const reserva = entrada.reserva;
@@ -361,6 +449,7 @@ export function decidirQuedaDoModeloDeReserva(entrada: {
   const motivo = classificarFalhaDaReservaDoModelo({
     status: entrada.status,
     detalhe: entrada.detalhe,
+    semSaldo: entrada.semSaldo,
   });
   if (motivo === null) return null;
   return {

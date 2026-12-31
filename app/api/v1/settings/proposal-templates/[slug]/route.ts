@@ -24,6 +24,8 @@ const patchSchema = z.object({
   descricao: z.string().max(300).nullable(),
   sections: z.array(secaoSchema).max(40),
   section_order: z.array(z.string().max(60)).max(40),
+  mostrar_itens: z.boolean().optional(),
+  mostrar_condicoes: z.boolean().optional(),
 });
 
 interface LinhaDoModelo {
@@ -34,12 +36,14 @@ interface LinhaDoModelo {
   version: number;
   sections: Array<{ id: string; title: string; body: string; required: boolean; conditional: boolean }>;
   section_order: string[];
+  mostrar_itens: boolean;
+  mostrar_condicoes: boolean;
 }
 
 async function copiaAtiva(admin: ReturnType<typeof createAdminClient>, orgId: string, slug: string) {
   const { data } = await admin
     .from("proposal_templates")
-    .select("id, slug, nome, descricao, version, sections, section_order")
+    .select("id, slug, nome, descricao, version, sections, section_order, mostrar_itens, mostrar_condicoes")
     .eq("organization_id", orgId)
     .eq("slug", slug)
     .eq("is_active", true)
@@ -70,6 +74,8 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
         version: copia.version,
         sections: copia.sections,
         sectionOrder: copia.section_order,
+        mostrarItens: copia.mostrar_itens ?? true,
+        mostrarCondicoes: copia.mostrar_condicoes ?? true,
       },
       { requestId },
     );
@@ -120,6 +126,8 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
       descricao: parsed.data.descricao,
       sections: secoesParaGravar(parsed.data.sections),
       section_order: parsed.data.section_order,
+      mostrar_itens: parsed.data.mostrar_itens ?? copia.mostrar_itens ?? true,
+      mostrar_condicoes: parsed.data.mostrar_condicoes ?? copia.mostrar_condicoes ?? true,
       version,
       updated_at: new Date().toISOString(),
     })

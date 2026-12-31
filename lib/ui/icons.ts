@@ -21,6 +21,7 @@ export {
   Robot,
   Sparkle,
   ShieldCheck,
+  ShieldWarning,
   Gear,
   House,
   // admin platform
@@ -80,6 +81,8 @@ export {
   SkipForward,
   Copy,
   DownloadSimple,
+  // contato que sai do CRM para a agenda do celular (#5011)
+  AddressBook,
   Archive,
   // origem de uma captação de formulário (página, IP, link para o lead)
   Globe,
@@ -110,7 +113,9 @@ export {
   InstagramLogo,
   MessengerLogo,
   TelegramLogo,
+  ChatText,
   TiktokLogo,
+  YoutubeLogo,
   Phone,
   PhoneIncoming,
   PhoneOutgoing,
@@ -127,6 +132,7 @@ export {
   LockOpen,
   Receipt,
   Tag,
+  ToggleLeft,
   Question,
   Keyboard,
   // followup flow builder (Task 6.2)
@@ -153,6 +159,9 @@ export {
   ArrowCircleUp,
   // navegação agrupada (registro em lib/navigation/registry.ts)
   Funnel,
+  // painel de filtros e ordem da fila do Inbox
+  SlidersHorizontal,
+  ArrowsDownUp,
   BookOpen,
   Key,
   UserCircle,

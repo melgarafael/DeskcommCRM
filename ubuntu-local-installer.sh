@@ -118,7 +118,9 @@ if [ -z "$SENTRY_ESCOLHIDO" ]; then
     step "Telemetria de erros (opcional)"
     paint 36 "Podemos receber os relatórios de ERRO desta instalação (stack trace) para corrigir bugs que afetam todo mundo."
     paint 36 "CPF, telefone e e-mail são substituídos, cabeçalhos sensíveis removidos e tokens de webhook redigidos da URL."
-    paint 36 "NÃO enviamos rastreamento de performance nem replay de sessão. Seus dados de clientes, conversas e banco NUNCA saem daqui."
+    paint 36 "Não há rastreamento de desempenho nem gravação contínua da sessão."
+    paint 36 "O relatório pode incluir uma gravação dos instantes antes do erro,"
+    paint 36 "com texto e mídia mascarados."
     _tel=""
     read -r -p "  Enviar relatórios de erro anonimizados? (s/N) " _tel || _tel=""
     case "$(printf '%s' "$_tel" | tr '[:upper:]' '[:lower:]')" in

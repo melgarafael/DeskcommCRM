@@ -29,9 +29,10 @@
  *     lei nenhuma. Não há fallback para a lei brasileira: afirmar a LGPD para
  *     um titular em Angola é exatamente a citação errada;
  *   • `paisesOferecidos()` — a lista que o seletor de Configurações mostra —
- *     só inclui país com citação revisada. O registro pode conhecer mais
- *     países do que a lista oferece; é o que permite preparar o trabalho sem
- *     publicar o que ninguém revisou.
+ *     só inclui país com citação revisada, exceto o perfil genérico "Outro
+ *     país", que não cita lei nenhuma e por isso não precisa de revisão. O
+ *     registro pode conhecer mais países do que a lista oferece; é o que
+ *     permite preparar o trabalho sem publicar o que ninguém revisou.
  *
  * ─── Portugal: revisão feita por IA, por delegação do dono (doc 88) ───────
  *
@@ -67,6 +68,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { isValidEdrpou, isValidRnokpp, normalizaNumeroUa } from "@/lib/legal/documentos-ua";
 import { HOLIDAYS_BR_ISO } from "@/lib/lgpd/holidays-br";
 import { HOLIDAYS_PT_ISO } from "@/lib/lgpd/holidays-pt";
 
@@ -112,6 +114,12 @@ export interface DocumentoDoTitular {
    * sempre, para não mexer no que quem já usa conhece.
    */
   mensagemInvalido: string;
+  /**
+   * O aviso do 409 de documento repetido, pronto, como `mensagemInvalido`.
+   * Ausente = "Já existe um contato com este documento." (o perfil genérico
+   * não tem CPF, e o aviso não pode dizer que tem).
+   */
+  mensagemRepetido?: string;
   /** `true` quando o validador confere dígito verificador, e não só a forma. */
   confereDigito: boolean;
   /**
@@ -147,6 +155,66 @@ export interface EmpresaDoPais {
   rotuloNomeLegal: string;
   /** O rótulo da tela do número da empresa: "CNPJ", "NIPC". */
   rotuloNumero: string;
+  /**
+   * Presente quando o número da empresa do CLIENTE (tela Empresas) não é CNPJ:
+   * o cadastro passa a pedir o tipo de empresa, confere o documento do tipo e
+   * não consulta a BrasilAPI. Ausente = o caminho de sempre.
+   */
+  registro?: RegistroDeEmpresaDoPais;
+}
+
+export const TIPOS_DE_EMPRESA = ["legal_entity", "individual", "sole_proprietor"] as const;
+export type TipoDeEmpresa = (typeof TIPOS_DE_EMPRESA)[number];
+
+/**
+ * O tipo gravado em `companies.legal_nature`. A coluna é texto livre (no Brasil,
+ * a natureza jurídica que a BrasilAPI devolve): o que não é um dos tipos é `null`.
+ */
+export function tipoDeEmpresa(valor: unknown): TipoDeEmpresa | null {
+  return TIPOS_DE_EMPRESA.find((tipo) => tipo === valor) ?? null;
+}
+
+/** O nome de cada tipo na tela (chave de tradução). */
+export const ROTULO_DO_TIPO_DE_EMPRESA: Record<TipoDeEmpresa, string> = {
+  legal_entity: "Pessoa jurídica",
+  individual: "Pessoa física",
+  sole_proprietor: "Empresário individual (ФОП)",
+};
+
+/** O rótulo do tipo gravado, ou o travessão quando não há tipo. */
+export function rotuloDoTipoGravado(valor: unknown): string {
+  const tipo = tipoDeEmpresa(valor);
+  return tipo ? ROTULO_DO_TIPO_DE_EMPRESA[tipo] : "—";
+}
+
+export interface RegistroDeEmpresaDoPais {
+  /** `tipo` nulo (importação, API antiga): vale qualquer documento do país. */
+  valida(valor: string, tipo: TipoDeEmpresa | null): boolean;
+  normaliza(valor: string): string;
+  mensagemInvalido(tipo: TipoDeEmpresa | null): string;
+  /** Exemplo do campo, conforme o tipo escolhido. */
+  exemplo(tipo: TipoDeEmpresa): string;
+  rotuloCodigoPostal: string;
+}
+
+/**
+ * Os campos FIXOS do formulário de contato que variam de país para país.
+ *
+ * O Brasil tem CEP e UF; Portugal usa CEP e UF no formulário atual; um país
+ * genérico (ou outro país sem esses campos) esconde os dois. A omissão de
+ * `formulario` no perfil cai no padrão histórico: Brasil e Portugal mostram
+ * CEP e UF; os demais perfis, não.
+ */
+export interface FormularioDoPais {
+  /** Mostra o campo de CEP e liga a consulta de CEP? */
+  usaCep?: boolean;
+  /** Mostra o campo de UF? */
+  usaUf?: boolean;
+}
+
+export interface CamposDoFormularioDoPais {
+  usaCep: boolean;
+  usaUf: boolean;
 }
 
 export interface LeiCitada {
@@ -228,6 +296,12 @@ export interface PerfilDoPais {
   codigo: CodigoDePais;
   /** Nome do país como o operador o lê. */
   nome: string;
+  /**
+   * Perfil genérico ("Outro país"), sem lei revisada: é oferecido no seletor
+   * mesmo sem `lei.revisada` porque não cita lei nenhuma nem confere dígito.
+   * Países reais sem citação revisada continuam fora da lista.
+   */
+  generico?: true;
   documento: DocumentoDoTitular;
   /**
    * Os rótulos da tela da ORGANIZAÇÃO — nome legal e número da empresa.
@@ -236,6 +310,11 @@ export interface PerfilDoPais {
    * Configurações troca os dois: o rótulo não é do componente.
    */
   empresa: EmpresaDoPais;
+  /**
+   * Os campos fixos do formulário de contato (CEP/UF) que este país usa.
+   * Omitido = Brasil e Portugal mostram CEP e UF; os demais escondem.
+   */
+  formulario?: FormularioDoPais;
   /**
    * Um telefone DESTE país em E.164, para o exemplo dos formulários.
    *
@@ -334,6 +413,7 @@ const DOCUMENTO_BR: DocumentoDoTitular = {
   exemplo: "000.000.000-00",
   regra: "dígito verificador (mod-11 da Receita Federal)",
   mensagemInvalido: "CPF inválido",
+  mensagemRepetido: "Já existe um contato com este CPF.",
   confereDigito: true,
   apelidosDoCabecalho: ["cpf"],
   valida: isValidCpf,
@@ -396,6 +476,7 @@ const DOCUMENTO_PT: DocumentoDoTitular = {
   exemplo: "123 456 789",
   regra: "dígito de controlo (mod-11 da Autoridade Tributária)",
   mensagemInvalido: "NIF inválido",
+  mensagemRepetido: "Já existe um contato com este NIF.",
   confereDigito: true,
   apelidosDoCabecalho: ["nif", "contribuinte"],
   valida: isValidNif,
@@ -483,11 +564,179 @@ const PERFIL_PT: PerfilDoPais = {
   ],
 };
 
+const DOCUMENTO_UA: DocumentoDoTitular = {
+  rotulo: "РНОКПП",
+  exemplo: "1234567890",
+  regra: "dígito de controle do РНОКПП",
+  mensagemInvalido: "РНОКПП inválido",
+  mensagemRepetido: "Já existe um contato com este РНОКПП.",
+  confereDigito: true,
+  // Na forma que `normalizaHeader` entrega: o NFD tira o breve de «й» e o trema de «ї».
+  apelidosDoCabecalho: ["рнокпп", "іпн", "інн"],
+  valida: isValidRnokpp,
+  normaliza: normalizaNumeroUa,
+};
+
+const REGISTRO_UA: RegistroDeEmpresaDoPais = {
+  valida(valor, tipo) {
+    if (tipo === "legal_entity") return isValidEdrpou(valor);
+    if (tipo === null) return isValidEdrpou(valor) || isValidRnokpp(valor);
+    return isValidRnokpp(valor);
+  },
+  normaliza: normalizaNumeroUa,
+  mensagemInvalido(tipo) {
+    if (tipo === "legal_entity") return "ЄДРПОУ inválido: confira os 8 dígitos.";
+    if (tipo === null) return "Número inválido: informe o ЄДРПОУ (8 dígitos) ou o РНОКПП (10 dígitos).";
+    return "РНОКПП inválido: confira os 10 dígitos.";
+  },
+  exemplo: (tipo) => (tipo === "legal_entity" ? "00000000" : "0000000000"),
+  rotuloCodigoPostal: "Código postal",
+};
+
+/**
+ * UCRÂNIA.
+ *
+ * ─── A citação ─────────────────────────────────────────────────────────────
+ *
+ * Lei da Ucrânia «Про захист персональних даних» № 2297-VI de 01.06.2010,
+ * art. 8, parte 2, item 3 (direito de acesso). Levantada por IA em 2026-12-23
+ * (material do Уповноважений з прав людини) e conferida em 2026-12-24, por quem
+ * contribuiu com este perfil, com o texto oficial em zakon.rada.gov.ua. Não é
+ * parecer jurídico: `revisadaPorIa` segue ligada para manter o aviso na tela.
+ *
+ * Reconferida em 2026-12-30 pela triagem do PR #7095, por IA, na régua de
+ * Portugal (doc 88), com fontes independentes do contribuidor:
+ *   • art. 8, ч. 2, п. 3 é «на доступ до своїх персональних даних»; o п. 4 dá
+ *     a resposta «не пізніш як за тридцять календарних днів з дня надходження
+ *     запиту» (kodeksy.com.ua, art. 8);
+ *   • art. 16, ч. 5: o pedido é estudado em até 10 dias úteis e atendido em até
+ *     30 dias corridos (kodeksy.com.ua, art. 16; página de 18/04/2025 do
+ *     ombudsman.gov.ua sobre o direito de acesso);
+ *   • art. 22, ч. 1: o controle é do «Уповноважений» (o Уповноважений
+ *     Верховної Ради України з прав людини, art. 2) e dos tribunais;
+ *   • a lei segue em vigor: o projeto nº 8153, que a substituiria, passou só em
+ *     primeira leitura (yur-gazeta.com, 09/10/2026).
+ * O prazo do produto (7 e 15 dias úteis, calendário sem feriados) foi simulado
+ * de 2026 a 2030: no máximo 11 e 23 dias corridos, dentro dos 10 dias úteis e
+ * dos 30 corridos da lei. Calendário sem feriados só encurta o prazo. O site
+ * zakon.rada.gov.ua recusou acesso automatizado nesta conferência.
+ */
+const PERFIL_UA: PerfilDoPais = {
+  codigo: "UA",
+  nome: "Ucrânia",
+  documento: DOCUMENTO_UA,
+  empresa: {
+    rotuloNomeLegal: "Razão social",
+    rotuloNumero: "Код ЄДРПОУ",
+    registro: REGISTRO_UA,
+  },
+  formulario: { usaCep: false, usaUf: false },
+  telefoneExemplo: "+380671234567",
+  idioma: "uk",
+  fusoDoSugerido: "Europe/Kyiv",
+  lei: {
+    nome: "Закон про захист персональних даних",
+    numero: "Lei da Ucrânia nº 2297-VI, de 01.06.2010",
+    artigo: "art. 8, parte 2, item 3",
+    revisada: true,
+    revisadaPorIa: true,
+    rotuloNoDocumento: "Direito exercido",
+  },
+  papel: {
+    // Os termos da própria lei: quem decide o tratamento e o responsável pela proteção.
+    controlador: "Володілець персональних даних",
+    encarregado: "Відповідальна особа із захисту персональних даних",
+  },
+  autoridadeDeSupervisao: {
+    nome: "Уповноважений Верховної Ради України з прав людини",
+    site: "https://www.ombudsman.gov.ua",
+  },
+  // Lista vazia de propósito: sob lei marcial os feriados não são dias de folga.
+  // Revisar quando a lei marcial terminar.
+  calendario: { feriados: [], rotulo: "dias úteis, sem feriados (lei marcial)" },
+  padroesDePii: [
+    {
+      // ANTES do РНОКПП: o telefone nacional também tem 10 dígitos. Com o 38 na frente, o
+      // código da operadora pode vir separado do 0 e entre parênteses ("+380 (67) 123-45-67").
+      tipo: "telefoneUA",
+      marcador: "[TELEFONE]",
+      fonte:
+        "(?:(?:\\+|\\b)38[\\s.-]?\\(?0[\\s.-]?\\(?\\d{2}|\\(0\\d{2}|\\b0\\d{2})\\)?[\\s.-]?\\d{3}[\\s.-]?\\d{2}[\\s.-]?\\d{2}\\b",
+      naoCobre:
+        "telefone sem o 0 inicial; um РНОКПП começado em 0 é redigido como telefone",
+    },
+    {
+      tipo: "iban",
+      marcador: "[IBAN]",
+      fonte: "\\bUA\\d{2}(?:\\s?\\d){25}\\b",
+      naoCobre: "IBAN de outro país",
+    },
+    {
+      tipo: "rnokpp",
+      marcador: "[РНОКПП]",
+      fonte: "\\b\\d{10}\\b",
+      naoCobre:
+        "passaporte e cartão de identidade; redige também qualquer outro número de 10 dígitos",
+    },
+  ],
+};
+
+/**
+ * O PERFIL GENÉRICO — para quem atende um país que ainda não tem perfil
+ * próprio (issue #5285, saída 2).
+ *
+ * Não cita lei (não há citação revisada), aceita o documento como TEXTO LIVRE
+ * sem prometer dígito verificador e telefone só em E.164. No endereço, CEP e
+ * UF não existem: o formulário mostra só os campos que cabem em qualquer país.
+ * O Brasil e Portugal não mudam — cada um continua com o seu perfil.
+ */
+export const PAIS_GENERICO: CodigoDePais = "XX";
+
+const DOCUMENTO_GENERICO: DocumentoDoTitular = {
+  rotulo: "Documento",
+  exemplo: "Número do documento",
+  regra: "texto livre, sem validação de dígito",
+  mensagemInvalido: "Documento inválido",
+  confereDigito: false,
+  apelidosDoCabecalho: ["documento", "identidade", "bilhete", "nif"],
+  valida: (valor) => valor.trim().length > 0,
+  normaliza: (valor) => valor.trim(),
+};
+
+const PERFIL_GENERICO: PerfilDoPais = {
+  codigo: PAIS_GENERICO,
+  nome: "Outro país",
+  generico: true,
+  documento: DOCUMENTO_GENERICO,
+  empresa: {
+    rotuloNomeLegal: "Nome legal",
+    rotuloNumero: "Número da empresa",
+  },
+  formulario: {
+    usaCep: false,
+    usaUf: false,
+  },
+  telefoneExemplo: "+244923456789",
+  idioma: "pt-BR",
+  fusoDoSugerido: "UTC",
+  lei: null,
+  papel: {
+    controlador: "Controlador",
+    encarregado: "Encarregado (DPO)",
+  },
+  calendario: {
+    feriados: [],
+    rotulo: "feriados nacionais do país",
+  },
+  padroesDePii: [],
+};
+
 /**
  * O registro de países conhecidos.
  *
  * ⚠️ Conhecer ≠ oferecer. A lista que o operador escolhe é
- * `paisesOferecidos()`, e ela exige `lei.revisada`. Entram aqui, à medida do
+ * `paisesOferecidos()`, e ela exige `lei.revisada` — com a única exceção do
+ * perfil genérico, que não cita lei nenhuma. Entram aqui, à medida do
  * trabalho de cada país: documento (forma, e checksum só quando é público),
  * lei com citação revisada, calendário de feriados e padrões de PII. País
  * incompleto mora aqui com o que já tem — nunca meio perfil publicado.
@@ -498,6 +747,8 @@ const PERFIL_PT: PerfilDoPais = {
 export const PERFIS_DO_PAIS: Record<CodigoDePais, PerfilDoPais> = {
   BR: PERFIL_BR,
   PT: PERFIL_PT,
+  UA: PERFIL_UA,
+  [PAIS_GENERICO]: PERFIL_GENERICO,
 };
 
 /** O perfil de um código; vazio ou desconhecido degrada para o Brasil. */
@@ -510,8 +761,23 @@ export function perfilDoPais(codigo: CodigoDePais | null | undefined): PerfilDoP
 /** O que o seletor de Configurações › Empresa oferece. */
 export function paisesOferecidos(): PerfilDoPais[] {
   return Object.values(PERFIS_DO_PAIS)
-    .filter((p) => p.lei?.revisada === true)
+    .filter((p) => p.lei?.revisada === true || p.generico === true)
     .sort((a, b) => a.nome.localeCompare(b.nome));
+}
+
+/**
+ * Os campos fixos do formulário de contato deste país.
+ *
+ * Brasil e Portugal mantêm CEP e UF (o caminho de sempre); qualquer outro
+ * perfil esconde os dois, a menos que declare `formulario` dizendo o contrário.
+ * O formulário e o schema leem daqui — nenhum componente decide sozinho.
+ */
+export function camposDoFormularioDeContato(perfil: PerfilDoPais): CamposDoFormularioDoPais {
+  const padrao = perfil.codigo === "BR" || perfil.codigo === "PT";
+  return {
+    usaCep: perfil.formulario?.usaCep ?? padrao,
+    usaUf: perfil.formulario?.usaUf ?? padrao,
+  };
 }
 
 /** A citação pronta para o documento, ou `null` quando não há lei revisada. */
@@ -565,4 +831,24 @@ export async function perfilDaOrganizacao(
   }
 
   return perfil;
+}
+
+/**
+ * Como `perfilDaOrganizacao`, mas sem padrão: `null` quando o país não pôde ser
+ * lido, ou não tem perfil. É para quem decide o que pode SAIR da instalação:
+ * ali, procurar só o documento brasileiro no texto de uma empresa de outro país
+ * seria responder "está limpo" sem ter olhado. Coluna vazia continua Brasil.
+ */
+export async function perfilLidoDaOrganizacao(
+  supabase: SupabaseClient,
+  orgId: string,
+): Promise<PerfilDoPais | null> {
+  const { data, error } = await supabase
+    .from("organizations")
+    .select("country")
+    .eq("id", orgId)
+    .maybeSingle();
+  if (error || !data) return null;
+  const chave = ((data as { country: string | null }).country ?? "").trim().toUpperCase();
+  return PERFIS_DO_PAIS[chave || PAIS_PADRAO] ?? null;
 }

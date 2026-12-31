@@ -126,17 +126,48 @@ describe("a caixa agenda:attendance avisa o que mais a rota exige", () => {
     return screen.getByRole("button", { name: /^agenda:attendance — / });
   }
 
-  it("o rótulo nomeia AGIR no CRM e o papel de gerente", () => {
+  it("o rótulo nomeia AGIR no CRM e o papel de operador ou gerente", () => {
     const rotulo = caixa("pt-BR").getAttribute("aria-label") ?? "";
     expect(rotulo).toContain("Marcar comparecimento na agenda");
     expect(rotulo).toContain("AGIR no CRM");
-    expect(rotulo).toContain("gerente");
+    expect(rotulo).toContain("operador ou gerente");
   });
 
   it("em espanhol, o rótulo inteiro sai traduzido", () => {
     const rotulo = caixa("es").getAttribute("aria-label") ?? "";
     expect(rotulo).toContain("Marcar asistencia en la agenda");
     expect(rotulo).toContain("ACTUAR en el CRM");
-    expect(rotulo).toContain("gerente");
+    expect(rotulo).toContain("operador o gerente");
+  });
+});
+
+describe("a tela oferece o menor papel que marca na agenda", () => {
+  // O rótulo diz o poder inteiro do papel com AGIR no CRM: toda ferramenta que cobra
+  // `ai_operator` e que um token de fora alcança, em cada idioma. Amigo e Feegow ficam
+  // de fora: pedem o contato do turno do agente, e por token a resposta é recusa.
+  it.each([
+    [
+      "pt-BR",
+      "Tratar o token como operador: junto de AGIR no CRM, marca, remarca, confirma e cancela compromissos na agenda, agenda e cancela retornos e põe o cliente num fluxo de retorno; com a caixa de comparecimento, registra também se o cliente compareceu (sem o poder de gerente)",
+    ],
+    [
+      "es",
+      "Tratar el token como operador: junto con ACTUAR en el CRM, agenda, reprograma, confirma y cancela citas en la agenda, programa y cancela seguimientos e inscribe al cliente en un flujo de seguimiento; con la casilla de asistencia, también registra si el cliente asistió (sin el poder de gerente)",
+    ],
+    [
+      "en",
+      "Treat the token as an operator: together with ACT in the CRM, it books, reschedules, confirms and cancels appointments in the calendar, schedules and cancels follow-ups and enrolls the customer in a follow-up flow; with the attendance box, it also records whether the customer showed up (without manager power)",
+    ],
+    [
+      "fr",
+      "Traiter le jeton comme un opérateur : avec AGIR dans le CRM, il prend, déplace, confirme et annule des rendez-vous dans l'agenda, programme et annule des relances et inscrit le client dans un parcours de relance ; avec la case de présence, il indique aussi si le client est venu (sans le pouvoir de manager)",
+    ],
+  ])("role:ai_operator aparece com rótulo em %s", (locale, rotulo) => {
+    render(
+      <IdiomaProvider locale={locale}>
+        <ApiTokensClient />
+      </IdiomaProvider>,
+    );
+    expect(screen.getByRole("button", { name: `role:ai_operator — ${rotulo}` })).toBeTruthy();
   });
 });

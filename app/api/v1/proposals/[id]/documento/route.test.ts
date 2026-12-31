@@ -14,7 +14,8 @@ const mocks: Record<string, any> = vi.hoisted(() => ({
 
 vi.mock("@/lib/propostas/porta", () => ({ sePropostasDesligadas: vi.fn(async () => null) }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: mocks.requireRole }));
-vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+// A sessão lê a mesma proposta: a visibilidade dela é da policy, medida no invariante.
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => mocks.createAdminClient() }));
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: mocks.requireSupportWrite }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: mocks.createAdminClient }));
 vi.mock("@/lib/audit", () => ({ audit: mocks.audit }));
@@ -72,6 +73,15 @@ function montarMundo(opts: MundoOpts = {}) {
   let briefingCapturado: Record<string, unknown> | undefined;
   const admin = {
     from: vi.fn((tabela: string) => {
+      if (tabela === "organizations") {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({ data: { timezone: "America/Sao_Paulo" }, error: null }),
+            }),
+          }),
+        };
+      }
       if (tabela === "crm_proposals") {
         return {
           select: () => ({

@@ -5,8 +5,9 @@ import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { lerPainelGoogle } from "@/lib/plataformas-de-anuncio/google/ler-painel";
-import type { LinhaPainelGoogle } from "@/lib/plataformas-de-anuncio/google/painel";
+import { resolverNomesPainelGoogle } from "@/lib/plataformas-de-anuncio/google/resolver-nomes";
 import { dataIsoNoFuso, somarDiasNoFuso } from "@/lib/propostas/data-no-fuso";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { fusoUtilizavel } from "@/lib/tempo/fusos";
 import { carregarMidiaGoogle, listarContasMidiaGoogle, removerContaMidiaGoogle } from "./actions";
@@ -44,19 +45,25 @@ export default async function GoogleAdsPage({ searchParams }: {
   const inicio = primeiroInstanteDoDia(somarDiasNoFuso(agora, -89, fuso), fuso);
   const fim = primeiroInstanteDoDia(somarDiasNoFuso(agora, 1, fuso), fuso);
   if (!inicio || !fim) throw new Error("Não foi possível determinar o período no fuso da organização.");
-  let linhas: LinhaPainelGoogle[] | undefined;
-  try {
-    linhas = await lerPainelGoogle(await createClient(), org.orgId, inicio.toISOString(), fim.toISOString(), fuso, org.currency);
-  } catch {
-    // Uma leitura parcial não pode se transformar em zero negócios ou custo por ganho.
-    linhas = undefined;
+  const [linhasBrutas, lista] = await Promise.all([
+    lerPainelGoogle(await createClient(), org.orgId, inicio.toISOString(), fim.toISOString(), fuso, org.currency)
+      // Uma leitura parcial não pode se transformar em zero negócios ou custo por ganho.
+      .catch(() => undefined),
+    listarContasMidiaGoogle().catch(() => ({
+      ok: false as const, detalhe: "Não foi possível carregar as contas de relatório.",
+    })),
+  ]);
+  let linhas = linhasBrutas;
+  if (linhas?.length && lista.ok && lista.contas.length) {
+    try {
+      linhas = await resolverNomesPainelGoogle(createAdminClient(), org.orgId, linhas, lista.contas, hoje);
+    } catch {
+      // Falha ao resolver nomes nunca impede a exibição dos negócios do CRM.
+    }
   }
   const atribuicao = linhas ? { linhas, fuso } : undefined;
   const crm = linhas ? <PainelGoogleAds linhas={linhas} hoje={hoje} />
     : <p role="alert">{t("Não foi possível carregar os negócios do CRM. Atualize a página para tentar novamente.")}</p>;
-  const lista = await listarContasMidiaGoogle().catch(() => ({
-    ok: false as const, detalhe: "Não foi possível carregar as contas de relatório.",
-  }));
   const params = await searchParams;
   const midiaAberta = params.aba === "midia";
   const contaDoRetorno = midiaAberta && lista.ok ? lista.contas.find((c) => c.customerId === params.conta) : undefined;

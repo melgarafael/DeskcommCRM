@@ -48,7 +48,7 @@ export function FormularioDaMicrosoft({
           <li>{t("No portal do Microsoft Entra, abra Registros de aplicativo e crie um registro.")}</li>
           <li>{t("Em tipos de conta, aceite contas de qualquer diretório e contas pessoais, ou só o seu diretório.")}</li>
           <li>{t("Em Autenticação, adicione a plataforma Web com o endereço de retorno abaixo.")}</li>
-          <li>{t("Em Permissões de API, adicione as permissões delegadas User.Read, Calendars.Read e offline_access.")}</li>
+          <li>{t("Em Permissões de API, adicione as permissões delegadas User.Read, Calendars.ReadWrite e offline_access.")}</li>
           <li>{t("Em Certificados e segredos, crie um segredo do cliente e copie o Valor.")}</li>
         </ol>
 

@@ -54,7 +54,7 @@ async function responderStatus(
 ): Promise<Response> {
   const { data } = await db
     .from("channel_sessions")
-    .select("id, status, wacalls_jid, wacalls_paired_at")
+    .select("id, status, status_reason, wacalls_jid, wacalls_paired_at")
     .eq("organization_id", organizationId)
     .eq("provider", "wacalls")
     .is("archived_at", null)
@@ -63,6 +63,7 @@ async function responderStatus(
   const row = data as {
     id: string;
     status: string;
+    status_reason: string | null;
     wacalls_jid: string | null;
     wacalls_paired_at: string | null;
   } | null;
@@ -74,6 +75,10 @@ async function responderStatus(
       status: row?.status ?? null,
       paired: !!row?.wacalls_paired_at,
       jid: row?.wacalls_jid ?? null,
+      // O MOTIVO do último desfecho — gravado pela ponte do worker
+      // (`lib/wacalls/events-bridge.ts`) quando o pareamento não sobe. Sem ele
+      // a tela só sabe "não pareado", que é o mesmo que não saber nada (#4937).
+      motivo: row?.status_reason ?? null,
     },
     { requestId },
   );

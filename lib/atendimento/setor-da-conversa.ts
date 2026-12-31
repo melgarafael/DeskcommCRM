@@ -49,6 +49,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { audit } from "@/lib/audit";
+import { patchDaConversa } from "@/lib/conversations/patch-da-conversa";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
 
@@ -306,25 +307,25 @@ export async function definirSetorDaConversa(entrada: EntradaDoSetor): Promise<R
 
   // A marca anda junto com a coluna: os dois na MESMA escrita, senão a próxima
   // chamada leria um setor novo com a marca velha e a precedência erraria.
-  const metadata =
-    conversa.metadata && typeof conversa.metadata === "object"
-      ? (conversa.metadata as Record<string, unknown>)
-      : {};
-  const { data: atualizada, error: erroUpdate } = await db
-    .from("conversations")
-    .update({ sector_id: sectorId, metadata: { ...metadata, [CHAVE_DA_ORIGEM_DO_SETOR]: origem } })
-    .eq("id", conversationId)
-    .eq("organization_id", organizationId)
-    .select("id, sector_id, assigned_to_user_id, status")
-    .maybeSingle();
-  if (erroUpdate) {
-    return { ok: false, motivo: "falha_ao_gravar", mensagem: erroUpdate.message };
+  //
+  // Só a NOSSA chave é gravada (#6122). Antes, o `metadata` ia inteiro a partir
+  // da cópia lida: quem ligasse "IA com o dono" entre a leitura e esta escrita
+  // tinha a chave apagada — a troca de setor virava o desligamento silencioso do
+  // modo, depois de a rota ter confirmado que ele estava ligado.
+  const patch = await patchDaConversa(db, {
+    organizationId,
+    conversationId,
+    gravar: { [CHAVE_DA_ORIGEM_DO_SETOR]: origem },
+    colunas: { sector_id: sectorId },
+  });
+  if (!patch.ok) {
+    return patch.motivo === "falha"
+      ? { ok: false, motivo: "falha_ao_gravar", mensagem: patch.mensagem }
+      : // Sumiu entre a leitura e a escrita (ou a RLS de UPDATE não deixou): não é
+        // sucesso, e não é 404 de leitura — é a escrita que não alcançou a linha.
+        { ok: false, motivo: "falha_ao_gravar", mensagem: "Nenhuma linha foi atualizada." };
   }
-  if (!atualizada) {
-    // Sumiu entre a leitura e a escrita (ou a RLS de UPDATE não deixou): não é
-    // sucesso, e não é 404 de leitura — é a escrita que não alcançou a linha.
-    return { ok: false, motivo: "falha_ao_gravar", mensagem: "Nenhuma linha foi atualizada." };
-  }
+  const atualizada = patch.conversa;
 
   // Sem dono e em aberto: o vínculo novo pede distribuição. A RPC é a MESMA que
   // o trigger de atribuição usa (`fn_request_channel_routing`) — não inventamos
@@ -412,21 +413,21 @@ export async function limparSetorDaIaNaDevolucao(entrada: {
   if (origem !== "ia" && origem !== "automacao") return { limpou: false, motivo: "setor_de_pessoa" };
 
   const de = conversa.sector_id;
-  const metadata =
-    conversa.metadata && typeof conversa.metadata === "object"
-      ? { ...(conversa.metadata as Record<string, unknown>) }
-      : {};
-  delete metadata[CHAVE_DA_ORIGEM_DO_SETOR];
-  const { data: atualizada, error: erroUpdate } = await db
-    .from("conversations")
-    .update({ sector_id: null, metadata })
-    .eq("id", conversationId)
-    .eq("organization_id", organizationId)
-    .eq("sector_id", de)
-    .select("id")
-    .maybeSingle();
-  if (erroUpdate) return { limpou: false, motivo: "falha", mensagem: erroUpdate.message };
-  if (!atualizada) return { limpou: false, motivo: "corrida" };
+  // Só a NOSSA chave sai (#6122), e a coluna vai na mesma instrução. A condição
+  // `exigir` é o antigo `.eq("sector_id", de)` — agora dentro da mesma escrita,
+  // onde ninguém pode enfiar outro setor entre a conferência e o UPDATE.
+  const patch = await patchDaConversa(db, {
+    organizationId,
+    conversationId,
+    remover: [CHAVE_DA_ORIGEM_DO_SETOR],
+    colunas: { sector_id: null },
+    exigir: { sector_id: de },
+  });
+  if (!patch.ok) {
+    return patch.motivo === "falha"
+      ? { limpou: false, motivo: "falha", mensagem: patch.mensagem }
+      : { limpou: false, motivo: "corrida" };
+  }
 
   await audit({
     action: "conversation.sector_changed",

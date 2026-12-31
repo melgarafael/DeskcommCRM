@@ -32,7 +32,9 @@ import {
 } from "@/lib/leads/compras-do-contato";
 
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
-vi.mock("@/hooks/i18n/useLocaleDeData", () => ({ useLocaleDeData: () => undefined }));
+vi.mock("@/hooks/i18n/useLocaleDeData", () => ({
+  useLocaleDeData: () => undefined,
+}));
 
 /* ------- a regra pura ------- */
 
@@ -280,6 +282,7 @@ vi.mock("@/hooks/contacts/useContact", () => ({
 // testes próprios (tarefa-da-demanda-no-inbox, tarefas-da-demanda-no-painel).
 vi.mock("@/components/inbox/TarefasDaDemanda", () => ({ TarefasDaDemanda: () => null }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useModulosLigados: () => [],
   useAuth: () => ({
     user: { is_platform_admin: false, support: null },
     activeOrg: { orgId: "org-1", role: "agent", cliente_pela_agenda: false },

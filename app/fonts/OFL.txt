@@ -1,10 +1,13 @@
 Copyright © 2017 IBM Corp. with Reserved Font Name "Plex"
+Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
+Copyright 2019 The Sora Project Authors (https://github.com/sora-xor/sora-font)
 Copyright 2014 The Source Serif 4 Project Authors (https://github.com/adobe-fonts/source-serif)
 Copyright 2018 The Fraunces Project Authors (https://github.com/undercasetype/Fraunces)
 Copyright 2018 The Manrope Project Authors (https://github.com/googlefonts/manrope)
 Copyright 2020 Braille Institute of America, Inc.
 Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
 Copyright 2020 The Plus Jakarta Sans Project Authors (https://github.com/tokotype/PlusJakartaSans)
+Copyright 2020 The Poppins Project Authors (https://github.com/itfoundry/Poppins)
 Copyright 2022 The Bricolage Grotesque Project Authors (https://github.com/ateliertriay/bricolage)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.

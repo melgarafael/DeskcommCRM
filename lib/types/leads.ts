@@ -121,6 +121,12 @@ export interface Lead {
     preview: string | null;
     last_message_at: string | null;
     unread: number;
+    /**
+     * O número por onde a conversa entrou (#5469) — a fonte da cor do rótulo no
+     * card do funil. Opcional porque resposta antiga em cache não o traz: sem
+     * ele o card simplesmente não mostra o rótulo, como antes.
+     */
+    channel_session_id?: string | null;
   } | null;
   score?: {
     probability: number;
@@ -147,6 +153,17 @@ export interface Lead {
   source_metadata: Record<string, unknown>;
   external_id: string | null;
   custom_fields: Record<string, unknown>;
+  /**
+   * A FATURAÇÃO DO NEGÓCIO (issue #6420, fatia 1): a quem a venda é faturada —
+   * `contact` (o próprio contato, o padrão) ou `company` — e os dados fiscais
+   * da empresa, separados da morada de entrega. Opcionais no tipo porque
+   * leituras antigas do quadro nem sempre trazem as colunas.
+   */
+  billing_to?: "contact" | "company" | null;
+  billing_company_name?: string | null;
+  billing_tax_id?: string | null;
+  billing_address?: string | null;
+  billing_address_same_as_delivery?: boolean;
   tags: string[];
   /**
    * Derivado (não é coluna): os marcadores do CONTATO deste negócio.
@@ -180,10 +197,22 @@ export interface Lead {
   /**
    * Derivado (não é coluna), SÓ para token de módulo sem a área `contatos`: o nome do contato, lido para o
    * filtro de texto livre (`lib/modulo/redigir-contato.ts`) e anulado em seguida. Sessão e módulo com
-   * `contatos` nunca recebem estes campos.
+   * `contatos` nunca recebem estes campos (o nome que a sessão vê é `contact_label`, abaixo).
    */
   contact_name?: string;
   contact_display_name?: string;
+  /**
+   * Derivado (não é coluna): o nome do CONTATO como o card o mostra (`nomeDoContato`: `name`, depois
+   * `display_name`; nunca o nome da agenda do celular, nunca identificador técnico). Ausente quando não há
+   * contato, o contato foi anonimizado ou não tem nome apresentável. Vale para toda instalação; token de
+   * módulo sem `contatos` recebe `null` (`lib/modulo/redigir-contato.ts`).
+   */
+  contact_label?: string;
+  /**
+   * Derivado (não é coluna): o nome da EMPRESA do contato (`trade_name || legal_name`), só com o módulo
+   * Empresas e pessoas (`crm_b2b`) ligado. Ausente nos demais casos.
+   */
+  contact_company_name?: string;
   /**
    * Derivado (não é coluna): os marcadores das CONVERSAS do contato deste
    * negócio — a terceira caixa, "Tags da conversa" no painel do Inbox, onde a

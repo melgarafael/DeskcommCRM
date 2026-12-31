@@ -102,8 +102,10 @@ function bancoDeMentira() {
   const contatos = new Map<string, string>();
   const rpcs: Array<{ fn: string; args: Record<string, unknown> }> = [];
   const tabelasTocadas: string[] = [];
-  /** As fichas (`contacts`) que a consulta do escopo `so_crm` enxerga. */
+  /** As fichas (`contacts`) que a consulta do escopo `so_crm` e a leitura do lid enxergam. */
   const fichas: Linha[] = [];
+  /** Os telefones EXTRAS (`contact_phones`), onde mora o lid do segundo número. */
+  const extras: Linha[] = [];
   let falhaNasFichas: string | null = null;
   /** Telefones (canônicos) e lids marcados como apagados a pedido; `falhaNaMarca` simula erro na pergunta. */
   const apagados = new Set<string>();
@@ -212,6 +214,18 @@ function bancoDeMentira() {
           },
         };
       }
+      if (tabela === "contact_phones") {
+        // Leitura do lid dos telefones extras do contato, UMA por página (#5574).
+        const filtros: Array<(l: Linha) => boolean> = [];
+        const q = {
+          select: () => q,
+          eq: (c: string, v: unknown) => (filtros.push((l) => l[c] === v), q),
+          not: (c: string) => (filtros.push((l) => l[c] != null), q),
+          then: (ok: (v: unknown) => unknown) =>
+            Promise.resolve(ok({ data: extras.filter((l) => filtros.every((f) => f(l))), error: null })),
+        };
+        return q;
+      }
       if (tabela === "messages") {
         return {
           select: () => {
@@ -266,6 +280,7 @@ function bancoDeMentira() {
     tabelasTocadas,
     apagados,
     fichas,
+    extras,
     falharNasFichas(msg: string) {
       falhaNasFichas = msg;
     },
@@ -485,6 +500,17 @@ describe("rodarUmaRodada", () => {
     expect(db.importacoes.get(IMP)).toMatchObject({ mensagens_existentes: 1, mensagens_gravadas: 3 });
   });
 
+  it("#5574: o ao vivo gravou a entrada pelo lid de um telefone EXTRA; o acervo pelo telefone: existente", async () => {
+    const db = bancoDeMentira();
+    novaImportacao(db);
+    // ct-1 é o contato do chat TEL (o 1º que a rodada cria).
+    db.extras.push({ organization_id: ORG, contact_id: "ct-1", wa_lid: "333333333333333" });
+    db.messages.push({ organization_id: ORG, external_id: "false_333333333333333@lid_A1" });
+    const r = await rodarUmaRodada(db.admin as never, IMP, SEM_TETO);
+    expect(r).toEqual({ status: "concluida", gravadas: 3, existentes: 1 });
+    expect(db.messages.some((m) => m.external_id === `false_${TEL}_A1`)).toBe(false);
+  });
+
   it("Foco 2: corrida com o webhook (23505 no insert) vira existente e a rodada segue", async () => {
     const db = bancoDeMentira();
     novaImportacao(db);
@@ -568,7 +594,9 @@ describe("rodarUmaRodada", () => {
       "fn_upsert_wa_contact",
       "fn_upsert_wa_conversation_importada",
     ]);
-    expect(new Set(db.tabelasTocadas)).toEqual(new Set(["importacoes_de_historico", "channel_sessions", "messages"]));
+    expect(new Set(db.tabelasTocadas)).toEqual(
+      new Set(["importacoes_de_historico", "channel_sessions", "contacts", "contact_phones", "messages"]),
+    );
   });
 
   it("LGPD (doc 186, B): quem foi apagado a pedido não volta — nem contato, nem conversa, nem mensagem", async () => {
@@ -810,6 +838,18 @@ describe("rodarUmaRodada: escopo, janela e origem da queda (Spec 32)", () => {
     // TEL: o reação e a mensagem sem id; LID (sem ficha): as 2 da 1ª página.
     expect(db.importacoes.get(IMP)).toMatchObject({ mensagens_ignoradas: 4, mensagens_gravadas: 2 });
     // Sabotagem: chamar fn_upsert_wa_contact no so_crm faz este caso ficar vermelho.
+  });
+
+  it("#5574: ficha principal com lid; o ao vivo gravou a entrada como @lid e o acervo traz @c.us: existente, sem duplicar", async () => {
+    const db = bancoDeMentira();
+    db.fichas.push({ ...FICHA_TEL, wa_lid: "222222222222222" });
+    db.messages.push({ organization_id: ORG, external_id: "false_222222222222222@lid_A1" });
+    novaImportacao(db, { escopo: "so_crm" });
+    const r = await rodarUmaRodada(db.admin as never, IMP, SEM_TETO);
+
+    expect(r).toEqual({ status: "concluida", gravadas: 1, existentes: 1 });
+    expect(db.messages.map((m) => m.external_id).sort()).toEqual(["A2", "false_222222222222222@lid_A1"]);
+    // Sabotagem: ler o lid só de `contact_phones` (o principal não tem linha lá) duplica A1.
   });
 
   it("so_crm: casa pelo @lid da ficha, e pelo telefone que a mensagem traz (remoteJidAlt)", async () => {

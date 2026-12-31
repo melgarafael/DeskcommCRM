@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { ehSenhaComum } from "./senhas-comuns";
+
 export const loginSchema = z.object({
   email: z.string().email("Email inválido"),
   password: z.string().min(8, "Senha deve ter pelo menos 8 caracteres"),
@@ -53,6 +55,84 @@ export const LIMITE_DA_SENHA_EM_BYTES = 72;
 export const SENHA_LONGA_DEMAIS =
   "A senha deve ter no máximo 72 caracteres (acentos e emojis contam mais de um)";
 
+/**
+ * O MÍNIMO DE QUEM ESCOLHE A SENHA (#4743, item 3).
+ *
+ * Vale no cadastro, no aceite de convite e na redefinição/troca. NÃO vale no
+ * login: `loginSchema` continua com 8, senão quem já tem conta com uma senha
+ * de 8 caracteres ficaria trancado fora no dia da entrega. A regra nova age
+ * na PRÓXIMA escolha de senha.
+ */
+export const MINIMO_DA_SENHA = 12;
+
+export const MENSAGEM_DA_SENHA_CURTA = "Senha deve ter pelo menos 12 caracteres";
+
+/**
+ * A frase única para a senha que passa no tamanho e na composição, mas é uma
+ * escolha previsível: está na lista local (`senhas-comuns.ts`), é o mesmo
+ * caractere repetido, ou é uma sequência de teclado/alfabeto.
+ */
+export const MENSAGEM_DA_SENHA_COMUM = "Essa senha é comum demais; escolha outra";
+
+/** Janela mínima de sequência que já é previsível ("12345678", "abcdefgh"). */
+const JANELA_DA_SEQUENCIA = 8;
+
+/**
+ * As sequências que aparecem de fato quando alguém "só empurra o dedo":
+ * linhas de teclado (na ordem e ao contrário), alfabeto e dígitos. A
+ * comparação é por QUALQUER janela de 8, então "qwertyuiop12" e
+ * "123456789012" não escapam por terem dois caracteres a mais no fim.
+ */
+const SEQUENCIAS_OBVIAS = [
+  "0123456789",
+  "9876543210",
+  "abcdefghijklmnopqrstuvwxyz",
+  "zyxwvutsrqponmlkjihgfedcba",
+  "qwertyuiop",
+  "poiuytrewq",
+  "asdfghjkl",
+  "lkjhgfdsa",
+  "zxcvbnm",
+  "mnbvcxz",
+  "qazwsxedc",
+  "1qaz2wsx",
+  "1q2w3e4r",
+] as const;
+
+function temUmUnicoCaractereRepetido(valor: string): boolean {
+  const caracteres = Array.from(valor.trim());
+  return caracteres.length > 0 && caracteres.every((caractere) => caractere === caracteres[0]);
+}
+
+function temSequenciaObvia(valor: string): boolean {
+  const normalizada = valor.toLowerCase().replace(/\s+/g, "");
+  return SEQUENCIAS_OBVIAS.some((sequencia) => {
+    for (let inicio = 0; inicio + JANELA_DA_SEQUENCIA <= sequencia.length; inicio++) {
+      if (normalizada.includes(sequencia.slice(inicio, inicio + JANELA_DA_SEQUENCIA))) {
+        return true;
+      }
+    }
+    return false;
+  });
+}
+
+/**
+ * O refinamento da ESCOLHA de senha, depois do tamanho: recusa a senha comum,
+ * a repetida e a sequência óbvia. Se a senha ainda não chega ao mínimo, sai
+ * sem acrescentar nada — a mensagem de tamanho sozinha já explica o problema,
+ * e duas frases para o mesmo campo só confundem.
+ *
+ * Lista local e comparação determinística: nenhuma rede no formulário nem no
+ * teste. A consulta de senhas vazadas (HIBP) é outra fatia.
+ */
+function recusaSenhaFraca(valor: string, ctx: z.RefinementCtx): void {
+  if (valor.length < MINIMO_DA_SENHA) return;
+  if (ehSenhaComum(valor) || temUmUnicoCaractereRepetido(valor) || temSequenciaObvia(valor)) {
+    ctx.addIssue({ code: "custom", message: MENSAGEM_DA_SENHA_COMUM });
+  }
+}
+
+
 function bytesDaSenha(valor: string): number {
   return new TextEncoder().encode(valor).byteLength;
 }
@@ -70,14 +150,15 @@ function recusaAcimaDoTeto(valor: string, ctx: z.RefinementCtx): void {
 }
 
 /**
- * A senha do cadastro: mínimo de 8 (a regra que já existia) mais o teto que o
- * bcrypt impõe. Sem o teto, uma senha de 80 caracteres passava no formulário e
+ * A senha do cadastro: mínimo de `MINIMO_DA_SENHA` (12, #4743), a recusa da
+ * senha comum (`recusaSenhaFraca`) e o teto que o bcrypt impõe. Sem o teto, uma senha de 80 caracteres passava no formulário e
  * a tela dizia "Não foi possível criar a conta. Tente novamente." — sem dizer
  * que o problema era o tamanho (issue #4313; o GoTrue recusa com 400).
  */
 const senhaDoCadastroSchema = z
   .string()
-  .min(8, "Senha deve ter pelo menos 8 caracteres")
+  .min(MINIMO_DA_SENHA, MENSAGEM_DA_SENHA_CURTA)
+  .superRefine(recusaSenhaFraca)
   .superRefine(recusaAcimaDoTeto);
 
 export const signupSchema = z
@@ -143,10 +224,11 @@ export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
  */
 export const senhaForteSchema = z
   .string()
-  .min(8, "Senha deve ter pelo menos 8 caracteres")
+  .min(MINIMO_DA_SENHA, MENSAGEM_DA_SENHA_CURTA)
   .regex(/[A-Za-zÀ-ÿ]/, "Senha deve ter pelo menos uma letra")
   .regex(/[0-9]/, "Senha deve ter pelo menos um número")
   .regex(/[^A-Za-zÀ-ÿ0-9\s]/, "Senha deve ter pelo menos um símbolo")
+  .superRefine(recusaSenhaFraca)
   .superRefine(recusaAcimaDoTeto);
 
 export const resetPasswordSchema = z

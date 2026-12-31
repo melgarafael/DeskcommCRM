@@ -91,6 +91,7 @@ export function PainelDosTiposDeLink({ tiposIniciais }: { tiposIniciais: TipoDeL
               <input
                 type="checkbox"
                 checked={marcados.has(tipo.id)}
+                disabled={salvando}
                 onChange={() => alternar(tipo.id)}
                 className="h-4 w-4 rounded-md border-border"
               />

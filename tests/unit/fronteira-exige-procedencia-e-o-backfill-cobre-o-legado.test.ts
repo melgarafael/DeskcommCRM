@@ -51,10 +51,13 @@ import { createSupabaseAdminClient } from "@/lib/followup/engine";
  * Refs #4729.
  */
 function supabaseComConversas(data: unknown[]) {
-  const responder = (tabela: string) => ({
-    data: tabela === "organizations" ? { status: "active", settings: {} } : data,
-    error: null,
-  });
+  const responder = (tabela: string) => {
+    if (tabela === "organizations") return { data: { status: "active", settings: {} }, error: null };
+    // A leitura pagina por keyset com `count: "exact"`; a página declara o
+    // próprio tamanho — sem o total, a página seguinte repetia as MESMAS
+    // conversas e a varredura falhava alto (`conversations_page_did_not_advance`).
+    return { data, error: null, count: data.length };
+  };
   const chain = (tabela: string): Record<string, unknown> =>
     new Proxy(
       {},

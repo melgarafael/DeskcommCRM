@@ -70,6 +70,10 @@ vi.mock("@/components/inbox/composer/DraftReplyButton", () => ({
 vi.mock("@/hooks/inbox/useAssignableMembers", () => ({
   useAssignableMembers: () => ({ data: [] }),
 }));
+// O `@` da resposta em grupo (#5879) lê os participantes; estes casos não são de grupo.
+vi.mock("@/hooks/inbox/useMembrosDoGrupo", () => ({
+  useMembrosDoGrupo: () => ({ data: undefined, isLoading: false }),
+}));
 vi.mock("@/hooks/inbox/useMessageTemplates", () => ({
   useMessageTemplates: () => ({ data: [], isLoading: false }),
   // Sem grupo (#3245): a barra e o slash-menu são os de antes dos grupos, que é

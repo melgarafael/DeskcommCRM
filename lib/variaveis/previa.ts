@@ -27,10 +27,25 @@ export const CONTEXTO_DE_EXEMPLO: ContextoDeVariaveis = {
   camposDoContato: { link_previa: "https://loja.exemplo/previa/ana" },
 };
 
-/** A frase como ela sairia para o contato de exemplo, nesta fonte. */
-export function previaDoTexto(texto: string, fonte: Resolvedor): string {
-  return resolverVariaveis(texto, CONTEXTO_DE_EXEMPLO, {
+/**
+ * A frase como ela sairia para o contato de exemplo, nesta fonte.
+ *
+ * `contexto` permite a uma ação que NÃO tem todos os dados da fonte mostrar a
+ * mesma frase que o envio produziria — a resposta privada ao comentário só
+ * hidrata o contato (#5932), e uma prévia com negócio de exemplo prometeria um
+ * `{{lead.*}}` que o envio não preenche.
+ *
+ * `quandoVazio: "literal"` é o padrão do editor (mostra a marcação que não
+ * resolveu); quem quer ver o texto EXATO que sai passa `"vazio"`, que é a
+ * política de `renderTemplate` na automação.
+ */
+export function previaDoTexto(
+  texto: string,
+  fonte: Resolvedor,
+  opcoes: { contexto?: ContextoDeVariaveis; quandoVazio?: "literal" | "vazio" } = {},
+): string {
+  return resolverVariaveis(texto, opcoes.contexto ?? CONTEXTO_DE_EXEMPLO, {
     fonte,
-    quandoVazio: "literal",
+    quandoVazio: opcoes.quandoVazio ?? "literal",
   }).texto;
 }

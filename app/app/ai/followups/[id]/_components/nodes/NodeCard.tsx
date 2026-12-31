@@ -2,11 +2,13 @@
 
 import { Handle, Position } from "@xyflow/react";
 
+import { HANDLE_DE_ENTRADA } from "@/lib/followup/graph-mappers";
 import type { FlowBranch } from "@/lib/followup/graph-schema";
 import { rotuloDoRamo } from "@/lib/followup/rotulo-do-ramo";
 import type { NomesDeValor } from "@/lib/followup/vocabulario";
 import { Warning } from "@/lib/ui/icons";
 import { cn } from "@/lib/utils";
+import { iconeNoChip, selecaoNoCanvas } from "@/lib/visual/painel-canvas";
 import { useT } from "@/hooks/i18n/useT";
 import { useEtapasDoFluxo } from "../EtapasDoFluxo";
 import type { NodeVisual } from "./nodeVisuals";
@@ -82,17 +84,17 @@ export function NodeCard({
       className={cn(
         "w-56 rounded-md border border-l-4 border-border bg-surface shadow-sm transition-shadow",
         visual.borderClassName,
-        selected && "ring-2 ring-accent-500 ring-offset-1 ring-offset-bg",
+        selected && selecaoNoCanvas,
         hasError && "border-error ring-2 ring-error ring-offset-1 ring-offset-bg",
       )}
       data-testid={`node-card-${id}`}
       title={hasError ? errors!.join("; ") : undefined}
     >
-      {showTarget && <Handle type="target" position={Position.Top} />}
+      {showTarget && <Handle type="target" id={HANDLE_DE_ENTRADA} position={Position.Top} />}
       <div className="flex items-center gap-2 px-3 py-2">
         <span
           className={cn(
-            "flex h-6 w-6 shrink-0 items-center justify-center rounded-full",
+            iconeNoChip,
             visual.chipClassName,
           )}
         >

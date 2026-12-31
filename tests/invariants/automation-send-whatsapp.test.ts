@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import pg from "pg";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 
@@ -8,8 +9,10 @@ import { getAction } from "@/lib/automation/actions";
 import { ensureConversation } from "@/lib/automation/start-conversation";
 import type { ActionCtx } from "@/lib/automation/types";
 import type { EventRow } from "@/lib/event-log/dispatcher";
+import { recalculaScoreDoLead } from "@/lib/leads/score-writer";
 import "@/lib/automation/actions/register-all";
-import { GOV_ORG, seedGov, sql, lastLine } from "./gov-helpers";
+import { GOV_ORG, GOV_PIPELINE, GOV_STAGE, GOV_VIEWER, seedGov, sql, lastLine } from "./gov-helpers";
+import { motivoDoErro } from "./psql-transporte";
 
 /**
  * Task 11 (spec webhooks/automação 2026-07-17) — ação send_whatsapp_message +
@@ -1080,5 +1083,308 @@ describe("send_whatsapp_message — gatilho de etapa parada (#4018)", () => {
     expect(encontradas.length).toBe(1);
     expect(encontradas[0]!.direction).toBe("outbound");
     expect(encontradas[0]!.contact_id).toBe(CONTACT_4018);
+  });
+});
+
+/**
+ * A ação de WhatsApp disparada pelo gatilho "quando o cliente responder a nota
+ * de 1 a 5" (`satisfaction.rated`, entidade `contact`). O produto emite o fato
+ * pelo servidor (`lib/atendimento/satisfacao.ts`), com a chave de serviço e
+ * sem `service_origin` — origem é campo do servidor. O par `(tipo, entidade)`
+ * não estava na tabela que as duas pontas leem (`fn_service_event_contact`):
+ * sem ele o `emit_event` não carimba a origem, `fn_service_event_origin` recusa
+ * com `PT409` e a ação termina `failed` com `service_boundary_stale`.
+ *
+ * O caso 14 exercita a AÇÃO inteira (carimbo + `serviceForAutomation` +
+ * `sendMessageHandler`). Sem a migration 9642, ele termina `failed`. Os dois
+ * CONTROLES provam que o `else` não foi afrouxado: a entidade errada e um tipo
+ * vizinho desconhecido seguem recusados.
+ */
+describe("send_whatsapp_message — gatilho de nota recebida (satisfaction.rated)", () => {
+  /** Contato PRÓPRIO: sem compromisso ativo, para a proteção da agenda não mascarar a medida. */
+  const CONTACT_NOTA = "44444444-dddd-4000-8000-000000000001";
+  const PEDIDO_NOTA = "44444444-dddd-4000-8000-000000000002";
+
+  function semearContatoDaNota(): void {
+    sql(`
+      insert into public.contacts (id, organization_id, display_name, name, phone_number, is_blocked)
+        values ('${CONTACT_NOTA}', '${GOV_ORG}', 'Contato da nota recebida', 'Ana', '+5511944440142', false)
+        on conflict (id) do nothing;
+    `);
+  }
+
+  function par(
+    tipo: string,
+    kind: string,
+    id: string,
+  ): { suportado: boolean; contact_id: string | null } {
+    return rows(
+      `select suportado, contact_id from public.fn_service_event_contact(
+         '${GOV_ORG}'::uuid, ${sqlString(tipo)}, ${sqlString(kind)}, ${sqlString(id)}::uuid)`,
+    )[0] as { suportado: boolean; contact_id: string | null };
+  }
+
+  it("14. satisfaction.rated sem origem: emit_event carimba e a ação envia (não morre em service_boundary_stale)", async () => {
+    // 13:00Z = 10:00 em São Paulo: dentro da janela do canal.
+    vi.setSystemTime(new Date("2026-07-17T13:00:00Z"));
+    semearContatoDaNota();
+    const conversa = await ensureConversation(admin, GOV_ORG, CONTACT_NOTA, SESSION_ID);
+
+    // Como o produto emite: servidor, entidade contato, sem `service_origin`.
+    const eventoId = emitirSemOrigem("satisfaction.rated", "contact", CONTACT_NOTA, {
+      nota: 5,
+      conversa_id: conversa,
+      pedido_id: PEDIDO_NOTA,
+    });
+
+    const executor = getAction("send_whatsapp_message")!;
+    const result = await executor.execute(
+      baseCtx({
+        event: { id: eventoId } as unknown as EventRow,
+        context: {
+          contact: {
+            id: CONTACT_NOTA,
+            is_blocked: false,
+            phone_number: "+5511944440142",
+            name: "Ana",
+          },
+        },
+      }),
+      { channel_session_id: SESSION_ID, template: "Obrigado pela nota, {{contact.name}}!" },
+    );
+
+    // O desfecho do defeito era `failed` com `service_boundary_stale`.
+    expect(result.status, JSON.stringify(result)).not.toBe("failed");
+    expect(result.detail?.reason).toBe("waha_not_configured");
+
+    // O carimbo GRAVADO (valor, não existência).
+    const carimbo = rows(
+      `select payload->'service_origin'->>'kind' as kind,
+              payload->'service_origin'->'observed'->>'contact_id' as contact_id,
+              payload->'service_origin'->'observed'->>'default_session_id' as session_id
+         from public.event_log where id = '${eventoId}'`,
+    )[0] as { kind: string; contact_id: string; session_id: string };
+    expect(carimbo?.kind, "o emit_event não carimbou o par novo").toBe("command");
+    expect(carimbo?.contact_id).toBe(CONTACT_NOTA);
+    expect(carimbo?.session_id).toBe(SESSION_ID);
+    // O carimbo aponta a conversa que a ação vai usar.
+    expect(
+      rows(
+        `select 1 from public.event_log e
+          where e.id = '${eventoId}'
+            and e.payload->'service_origin'->'observed'->'destinations' @> jsonb_build_array(
+              jsonb_build_object('channel_session_id', '${SESSION_ID}',
+                'observed', jsonb_build_object('conversation_id', '${conversa}')))`,
+      ).length,
+      "o carimbo não aponta a conversa do contato",
+    ).toBe(1);
+
+    const mensagemId = String(result.detail?.message_id);
+    expect(mensagemId).toBeTruthy();
+    const encontradas = rows(
+      `select body, direction, contact_id from public.messages where id = '${mensagemId}'`,
+    );
+    expect(encontradas.length).toBe(1);
+    expect(encontradas[0]!.body).toBe("Obrigado pela nota, Ana!");
+    expect(encontradas[0]!.direction).toBe("outbound");
+    expect(encontradas[0]!.contact_id).toBe(CONTACT_NOTA);
+
+    // O par novo resolve o PRÓPRIO contato.
+    expect(par("satisfaction.rated", "contact", CONTACT_NOTA)).toMatchObject({
+      suportado: true,
+      contact_id: CONTACT_NOTA,
+    });
+    // CONTROLES: o `else` não foi afrouxado.
+    // (a) o mesmo tipo com a entidade errada segue recusado;
+    expect(par("satisfaction.rated", "crm_lead", CONTACT_NOTA).suportado).toBe(false);
+    // (b) um tipo vizinho desconhecido, com a entidade certa, segue recusado.
+    expect(par("satisfaction.answered", "contact", CONTACT_NOTA).suportado).toBe(false);
+  });
+});
+
+/**
+ * #5354 — a ação de WhatsApp disparada pelo gatilho "a faixa da nota de chance
+ * de compra mudou" (`lead.score_band_changed`, entidade `crm_lead`). O evento é
+ * emitido pelo próprio escritor da nota (`lib/leads/score-writer.ts`) com
+ * `entity_kind='crm_lead'` e SEM `service_origin` — pela razão certa: origem é
+ * campo do SERVIDOR. O par `(lead.score_band_changed, crm_lead)` não estava na
+ * tabela que as duas pontas leem (`fn_service_event_contact`), e o escritor
+ * usava `insert into event_log` direto (que pula o carimbo mesmo com o par).
+ *
+ * O caso 15 exercita o caminho INTEIRO: `recalculaScoreDoLead` grava uma faixa
+ * nova, `emit_event` carimba a origem pelo par novo, `serviceForAutomation`
+ * resolve e `sendMessageHandler` envia. Sem a migration 9744 ou voltando ao
+ * insert direto, o run termina `failed`/`service_boundary_stale`.
+ */
+describe("send_whatsapp_message — gatilho da faixa da nota (#5354)", () => {
+  const CONTACT_BANDA = "44444444-eeee-4000-8000-000000000001";
+  const LEAD_BANDA = "44444444-eeee-4000-8000-000000000002";
+  const PORTA = process.env.TEST_DB_PORT ?? "54329";
+  let pool: pg.Pool;
+
+  function par(
+    tipo: string,
+    kind: string,
+    id: string,
+  ): { suportado: boolean; contact_id: string | null } {
+    return rows(
+      `select suportado, contact_id from public.fn_service_event_contact(
+         '${GOV_ORG}'::uuid, ${sqlString(tipo)}, ${sqlString(kind)}, ${sqlString(id)}::uuid)`,
+    )[0] as { suportado: boolean; contact_id: string | null };
+  }
+
+  beforeAll(async () => {
+    seedGov();
+    sql(`
+      insert into public.contacts (id, organization_id, display_name, name, phone_number, is_blocked)
+        values ('${CONTACT_BANDA}', '${GOV_ORG}', 'Contato da faixa da nota', 'Ana', '+5511999990199', false)
+        on conflict (id) do nothing;
+      insert into public.crm_leads (id, organization_id, pipeline_id, stage_id, contact_id, title, status)
+        values ('${LEAD_BANDA}', '${GOV_ORG}', '${GOV_PIPELINE}', '${GOV_STAGE}', '${CONTACT_BANDA}', 'Negócio da faixa', 'open')
+        on conflict (id) do nothing;
+      insert into public.lead_state (organization_id, contact_id, qualification) values
+        ('${GOV_ORG}', '${CONTACT_BANDA}', '{"budget":"10k","authority":"dono","need":"sim","timeline":"mes"}'::jsonb)
+        on conflict (organization_id, contact_id) do update set qualification = excluded.qualification;
+      insert into public.lead_checkpoints (organization_id, contact_id, commitments, objections)
+        select '${GOV_ORG}', '${CONTACT_BANDA}', '["ligar terca","mandar proposta"]'::jsonb, '[]'::jsonb
+         where not exists (select 1 from public.lead_checkpoints
+                            where organization_id = '${GOV_ORG}' and contact_id = '${CONTACT_BANDA}');
+    `);
+    pool = new pg.Pool({
+      connectionString: `postgresql://postgres:postgres@127.0.0.1:${PORTA}/postgres`,
+      max: 2,
+    });
+    // Controle positivo do instrumento: o pool tem de estar no MESMO banco que
+    // o helper psql, senão tudo passaria medindo outro banco.
+    const { rows: confere } = await pool.query<{ n: string }>(
+      `select count(*)::text as n from public.crm_leads where id = $1`,
+      [LEAD_BANDA],
+    );
+    if (confere[0]?.n !== "1") {
+      throw new Error(`o pool não está no mesmo banco que o helper psql (porta ${PORTA})`);
+    }
+  });
+
+  afterAll(async () => {
+    await pool.end();
+  });
+
+  it("15. lead.score_band_changed emitido pelo escritor: emit_event carimba e a ação envia (não morre em service_boundary_stale)", async () => {
+    vi.setSystemTime(new Date("2026-07-17T13:00:00Z"));
+    const conversa = await ensureConversation(admin, GOV_ORG, CONTACT_BANDA, SESSION_ID);
+
+    // Primeira nota: nasce com uma faixa. O valor importa só para forçar a
+    // mudança na chamada seguinte.
+    const primeira = await recalculaScoreDoLead(pool, GOV_ORG, LEAD_BANDA);
+    expect(primeira.gravou, `o escritor recusou: ${primeira.motivo ?? "sem motivo"}`).toBe(true);
+    const faixaAtual = rows(
+      `select ai_probability_band as banda from public.crm_lead_scores where lead_id = '${LEAD_BANDA}'`,
+    )[0]!.banda as string;
+    expect(["frio", "morno", "quente"]).toContain(faixaAtual);
+
+    // Força a faixa gravada para outra: o próximo recálculo É uma mudança. A
+    // nota acompanha a faixa forçada porque `crm_lead_scores_band_coherence`
+    // exige que as duas digam a mesma coisa.
+    const faixaAnterior = faixaAtual === "quente" ? "frio" : "quente";
+    const notaForcada = faixaAnterior === "frio" ? 20 : 90;
+    sql(
+      `update public.crm_lead_scores
+          set ai_probability = ${notaForcada}, ai_probability_band = '${faixaAnterior}'
+        where lead_id = '${LEAD_BANDA}';`,
+    );
+    const antes = rows(
+      `select id from public.event_log
+        where organization_id = '${GOV_ORG}' and event_type = 'lead.score_band_changed'
+          and entity_id = '${LEAD_BANDA}'`,
+    );
+
+    const segunda = await recalculaScoreDoLead(pool, GOV_ORG, LEAD_BANDA);
+    expect(segunda.gravou).toBe(true);
+
+    const depois = rows(
+      `select id, payload from public.event_log
+        where organization_id = '${GOV_ORG}' and event_type = 'lead.score_band_changed'
+          and entity_id = '${LEAD_BANDA}'`,
+    );
+    const novos = depois.filter((e) => !antes.some((a) => a.id === e.id));
+    expect(novos, "o escritor não emitiu o evento da mudança de faixa").toHaveLength(1);
+    const eventoId = String(novos[0]!.id);
+    const payload = novos[0]!.payload as Record<string, unknown>;
+    expect(payload.band_anterior).toBe(faixaAnterior);
+    expect(payload.band_nova).toBe(faixaAtual);
+
+    // O par novo entrou na tabela única — é dele que o carimbo e a resolução vivem.
+    expect(
+      par("lead.score_band_changed", "crm_lead", LEAD_BANDA),
+      "o par novo não foi reconhecido",
+    ).toEqual({
+      suportado: true,
+      contact_id: CONTACT_BANDA,
+    });
+
+    const executor = getAction("send_whatsapp_message")!;
+    const result = await executor.execute(
+      baseCtx({
+        event: { id: eventoId } as unknown as EventRow,
+        context: {
+          contact: {
+            id: CONTACT_BANDA,
+            is_blocked: false,
+            phone_number: "+5511999990199",
+            name: "Ana",
+          },
+        },
+      }),
+      { channel_session_id: SESSION_ID, template: "A nota esquentou, {{contact.name}}!" },
+    );
+
+    // O desfecho do defeito era `failed` com `service_boundary_stale`.
+    expect(result.status, JSON.stringify(result)).not.toBe("failed");
+    expect(result.detail?.reason).toBe("waha_not_configured");
+
+    const carimbo = rows(
+      `select payload->'service_origin'->>'kind' as kind,
+              payload->'service_origin'->'observed'->>'contact_id' as contact_id
+         from public.event_log where id = '${eventoId}'`,
+    )[0] as { kind: string; contact_id: string } | undefined;
+    expect(carimbo?.kind, "o emit_event não carimbou o par novo").toBe("command");
+    expect(carimbo?.contact_id).toBe(CONTACT_BANDA);
+
+    // A outra ponta — a resolução — aceita o evento em vez de recusar com PT409.
+    const fronteira = JSON.parse(
+      lastLine(
+        sql(
+          `select public.fn_service_event_origin('${GOV_ORG}'::uuid,'${eventoId}'::uuid,'${CONTACT_BANDA}'::uuid,null);`,
+        ),
+      ),
+    ) as { conversation_id?: string };
+    expect(fronteira.conversation_id).toBe(conversa);
+
+    const mensagemId = String(result.detail?.message_id);
+    expect(mensagemId).toBeTruthy();
+    const encontradas = rows(
+      `select body, direction, contact_id from public.messages where id = '${mensagemId}'`,
+    );
+    expect(encontradas).toHaveLength(1);
+    expect(encontradas[0]!.body).toBe("A nota esquentou, Ana!");
+    expect(encontradas[0]!.direction).toBe("outbound");
+    expect(encontradas[0]!.contact_id).toBe(CONTACT_BANDA);
+  });
+
+  it("15b. CONTROLE: lead.score_band_changed é reservado ao servidor — viewer não emite", () => {
+    let erro: string | null = null;
+    try {
+      sql(`
+        begin;
+        set local role authenticated;
+        select set_config('request.jwt.claims', '{"sub":"${GOV_VIEWER}"}', true) is not null;
+        select public.emit_event('lead.score_band_changed', 'crm_lead', '${LEAD_BANDA}'::uuid,
+          '{}'::jsonb, '{}'::jsonb, '${GOV_ORG}'::uuid);
+        rollback;`);
+    } catch (err) {
+      erro = motivoDoErro(err);
+    }
+    expect(erro, "um viewer emitiu lead.score_band_changed SEM erro").not.toBeNull();
+    expect(erro).toContain("reserved_message_received");
   });
 });

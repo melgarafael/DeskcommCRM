@@ -7,6 +7,8 @@
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
+import { DEFAULT_APP_NAME } from "@/lib/branding";
+
 export const CLIENTE_DINAMICO_SIWC = "dynamic_agent_client";
 export const RECURSO_SIWC = "https://api.openai.com/v1";
 export const ENDPOINT_DE_AUTORIZACAO = "https://auth.openai.com/api/accounts/authorize";
@@ -14,7 +16,21 @@ export const ENDPOINT_DE_TOKEN = "https://auth.openai.com/api/accounts/oauth/tok
 export const ENDPOINT_DE_JWKS = "https://auth.openai.com/.well-known/jwks.json";
 export const REDIRECT_URI_SIWC = "http://127.0.0.1:1455/auth/callback";
 export const ESCOPO_SIWC = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
-export const NOME_DO_CLIENTE_SIWC = "DeskcommCRM";
+/**
+ * O que a tela de consentimento da OpenAI sugere quando NINGUÉM passou o nome
+ * da marca — o padrão do produto, LIDO de `lib/branding.ts` (#5343).
+ *
+ * Não é identificador de protocolo: `agent_name_hint` é o texto que a OpenAI
+ * põe no campo "Nome" e que a pessoa pode editar antes de aprovar ("display
+ * metadata, not identity" — developers.openai.com/siwc). Enquanto este valor
+ * era o literal do produto, o cliente final de quem revende via a marca de
+ * outra empresa na própria tela de consentimento.
+ *
+ * A reserva continua existindo para o caminho sem marca configurada, mas a
+ * fonte do nome é UMA: se o produto trocar de nome, troca aqui junto sem
+ * ninguém redigitar.
+ */
+export const NOME_DE_RESERVA_SIWC = DEFAULT_APP_NAME;
 export const CHAVE_DO_HOST_SIWC = "OPENAI_SIWC_EXT_AGENT_HOST_ID";
 
 /** O envelope inteiro continua armazenado cifrado em ai_provider_credentials. */
@@ -67,7 +83,18 @@ export function codeChallengeS256(codeVerifier: string): string {
 
 export function criarSessaoPkce(
   estado: string,
-  opcoes: { nonce: string; clientId?: string; extAgentHostId: string },
+  opcoes: {
+    nonce: string;
+    clientId?: string;
+    extAgentHostId: string;
+    /**
+     * O nome que a tela de consentimento da OpenAI vai SUGERIR no campo "Nome"
+     * (#5343) — a marca resolvida de quem conecta, não o nome do produto. Quem
+     * chama é a tela, que tem a marca em mãos (`marcaDaSaida`); sem ele, vale
+     * `NOME_DE_RESERVA_SIWC`.
+     */
+    nomeDoAgente?: string;
+  },
 ): SessaoPkce {
   const codeVerifier = gerarCodeVerifier();
   return {
@@ -79,9 +106,21 @@ export function criarSessaoPkce(
       estado,
       nonce: opcoes.nonce,
       ...(opcoes.clientId ? { clientId: opcoes.clientId } : {}),
+      ...(opcoes.nomeDoAgente ? { nomeDoAgente: opcoes.nomeDoAgente } : {}),
       extAgentHostId: opcoes.extAgentHostId,
     }),
   };
+}
+
+/**
+ * O nome que vai no campo "Nome" do consentimento da OpenAI: o da marca de quem
+ * conecta, ou a reserva do produto quando não há marca (#5343).
+ *
+ * `trim` porque nome em branco não é sugestão — viraria um campo vazio e um
+ * `agent_name_hint=` sem valor no fio, que é pior do que a reserva honesta.
+ */
+function nomeSugerido(nomeDaMarca: string | undefined): string {
+  return (nomeDaMarca ?? "").trim() || NOME_DE_RESERVA_SIWC;
 }
 
 export function montarUrlDeAutorizacao(entrada: {
@@ -91,6 +130,8 @@ export function montarUrlDeAutorizacao(entrada: {
   clientId?: string;
   extAgentHostId: string;
   redirectUri?: string;
+  /** Marca de quem conecta — ver `criarSessaoPkce`. Branco cai na reserva. */
+  nomeDoAgente?: string;
 }): string {
   const clientId = entrada.clientId ?? CLIENTE_DINAMICO_SIWC;
   const parametros = new URLSearchParams({
@@ -105,7 +146,7 @@ export function montarUrlDeAutorizacao(entrada: {
     code_challenge_method: "S256",
     state: entrada.estado,
   });
-  if (!entrada.clientId) parametros.set("agent_name_hint", NOME_DO_CLIENTE_SIWC);
+  if (!entrada.clientId) parametros.set("agent_name_hint", nomeSugerido(entrada.nomeDoAgente));
   return `${ENDPOINT_DE_AUTORIZACAO}?${parametros.toString()}`;
 }
 

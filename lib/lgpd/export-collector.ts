@@ -6,6 +6,7 @@
  * (admin client bypasses RLS). PII is NEVER logged — only ids and counts.
  */
 
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { agenteAtende } from "@/lib/ai/agents/no-ar";
 import {
@@ -22,8 +23,12 @@ import {
 import { logger } from "@/lib/logger";
 import { textoLegivelDeMencao } from "@/lib/notifications/mentions";
 import { camposLegiveis, perguntasDosGrafos, type CampoLegivel } from "@/lib/lgpd/campos-personalizados";
+import { empresaEhDoTitular } from "@/lib/lgpd/empresa-do-titular";
 import { maskPhone } from "@/lib/lgpd/mask";
 import { phoneLookupVariants } from "@/lib/channels/phone-variants";
+import { trechoDaAmostraDoTitular } from "@/lib/hotelaria/amostra-do-titular";
+import { mapeamentoSchema } from "@/lib/hotelaria/mapeamento";
+import { buscaEmLotes } from "@/lib/supabase/em-lotes";
 import type { Json } from "@/lib/database.types";
 
 // ---------------------------------------------------------------------------
@@ -68,6 +73,15 @@ export interface ContactSnapshot {
   last_activity_at: string | null;
   /** Primeiro atendimento marcado. Sobrevive à anonimização: é registro de operação. */
   first_service_at: string | null;
+  /**
+   * Se a ficha fica só com a equipe, e se havia autorização para o atendimento
+   * por IA (quando e por quê: `retomada_manual`, `campanha:<id>`…). São fatos do titular,
+   * e a anonimização os reescreve (migration 9847): ela deixa `force_human`
+   * verdadeiro e a autorização nula, então quem pede acesso antes recebe o que havia.
+   */
+  force_human: boolean;
+  ai_authorized_at: string | null;
+  ai_authorized_reason: string | null;
   /**
    * Os telefones EXTRAS da ficha (Spec 31, B1), com o `lid` do WhatsApp de cada
    * número. Ausente quando a ficha não tem extra: o `data.json` dela sai como saía
@@ -154,10 +168,46 @@ export interface LeadRow {
   pipeline_id: string;
   stage_id: string;
   title: string | null;
+  /**
+   * Os campos personalizados do negócio (#6578): a anonimização os apaga
+   * (`fn_lgpd_cascade_redact_contact`, passo 5) e é ali que o operador guarda
+   * NIF e morada de faturação, então saem na cópia dele (só no `data.json`). A
+   * descrição NÃO é buscada: é texto livre que a equipe ou a IA (por token)
+   * escreve, sem registro de quem, e sairia da cópia em todo país (doc 110, 1A;
+   * `CAMPOS_DA_EQUIPE` segue de guarda). `lost_reason` não entra: é a avaliação
+   * da equipe sobre a venda, e a cascata não a trata como dado dele.
+   */
+  custom_fields: Record<string, unknown>;
   status: string;
   value_cents: number | null;
   currency: string | null;
   created_at: string;
+}
+
+/** Reserva do módulo `hotelaria` (migration 9636), como sai na cópia do titular. */
+export interface HotelariaReservaRow {
+  propriedade_id: string;
+  external_id: string;
+  status: string;
+  chegada: string;
+  saida: string;
+  quarto: string | null;
+  tipo_de_quarto: string | null;
+  adultos: number | null;
+  criancas: number | null;
+  valor_total_cents: number | null;
+  valor_em_aberto_cents: number | null;
+  currency: string;
+  canal: string | null;
+  observacoes: string | null;
+}
+
+/** Amostra capturada de uma propriedade `hotelaria` que menciona o titular. */
+export interface HotelariaAmostraRow {
+  propriedade_id: string;
+  nome: string;
+  amostra_em: string | null;
+  amostra: unknown;
 }
 
 export interface OrderRow {
@@ -176,6 +226,28 @@ export interface ActivityRow {
   type: string;
   source_module: string | null;
   performed_at: string;
+}
+
+/**
+ * O comentário que o titular escreveu num post do canal (`channel_comments`,
+ * migrations 9678/9679). A 9679 o põe no redator da virada — `author_id` vira
+ * `'removido'`, `author_username`/`author_name` viram nulo e `text` vira
+ * `'[comentário anonimizado]'`; a linha fica (é a trava de reentrega do
+ * provedor). O export entrega o que a redação apaga, e só para o `contact_id`
+ * da ficha: mesmo predicado da 9679 (`organization_id` + `contact_id`).
+ */
+export interface ChannelCommentRow {
+  id: string;
+  provider: string;
+  platform: string;
+  external_id: string;
+  post_id: string;
+  author_id: string;
+  author_username: string | null;
+  author_name: string | null;
+  text: string | null;
+  comment_created_at: string | null;
+  created_at: string;
 }
 
 /**
@@ -409,6 +481,25 @@ export interface VendaRegistradaRow {
   data: string;
   tags: string[];
   observacao: string | null;
+  created_at: string;
+}
+
+/**
+ * Cobrança feita ao titular na conversa (migration 9837). A anonimização apaga
+ * descrição, link e código; valor, situação e datas ficam.
+ */
+export interface PagamentoRow {
+  id: string;
+  valor_cents: number;
+  valor_pago_cents: number | null;
+  moeda: string;
+  status: string;
+  descricao: string | null;
+  vence_em: string | null;
+  link_url: string | null;
+  pix_copia_e_cola: string | null;
+  enviado_em: string | null;
+  pago_em: string | null;
   created_at: string;
 }
 
@@ -667,6 +758,42 @@ export interface MetaCtwaClickRow {
 }
 
 /**
+ * O clique do titular no link de um anúncio da Meta, com o que o navegador dele
+ * deixou nele (migration 9681): o IP, o navegador e os cookies `fbc` e `fbp` do
+ * clique. O prazo de 90 dias, a anonimização e a exclusão os tiram do banco, então,
+ * enquanto existem, são dado dele — e o acesso os entrega.
+ *
+ * Só entra o clique CASADO (`matched_at` não nulo): o `[ref:]` da mensagem dele
+ * provou que o clique é dele. A reserva da inferência por horário é palpite e pode
+ * ser o clique de outra pessoa; entregá-la daria a ele o IP e o navegador de um
+ * terceiro.
+ *
+ * Ficam de fora, de propósito: o token do clique, o link e os ids internos, e o
+ * resto do `query_raw` (a query da URL como chegou): dele só saem `fbclid`, `fbc`
+ * e `fbp`.
+ */
+export interface MetaAdsClickRow {
+  created_at: string;
+  matched_at: string | null;
+  utm: Json;
+  fbclid: string | null;
+  fbc: string | null;
+  fbp: string | null;
+  client_ip_address: string | null;
+  client_user_agent: string | null;
+}
+
+/** A linha de `meta_ads_click_refs` como o banco a devolve, só com o que o acesso lê. */
+interface MetaAdsClickDbRow {
+  created_at: string;
+  matched_at: string | null;
+  utm: Json;
+  query_raw: Json | null;
+  client_ip_address: string | null;
+  client_user_agent: string | null;
+}
+
+/**
  * Uma campanha que falou com este titular (migration 0374).
  *
  * O texto vai junto porque é o que foi DITO a ele; o telefone não, porque ele já
@@ -819,9 +946,54 @@ export interface ExportPayload {
   cadencias_eventos?: { id: string; enrollment_id: string; tipo: string; created_at: string }[];
   /** Módulo `amigo` (#4227): o vínculo do titular com o cadastro de paciente no sistema da clínica. */
   amigo_vinculos?: { connection_id: string; patient_id: number; lead_id: string | null }[];
+  feegow_cadastros?: { paciente_id: number | null }[];
+  feegow_recibos?: {
+    dia: string;
+    horario: string;
+    fuso: string | null;
+    estado: string;
+    protocolo: number | null;
+    criado_em: string;
+  }[];
+  /** Módulo `hotelaria` (migration 9636): as reservas do titular nos hotéis da empresa. */
+  hotelaria_reservas?: HotelariaReservaRow[];
+  /** Módulo `hotelaria`: a amostra do PMS em captura, só quando o titular aparece nela. */
+  hotelaria_amostras?: HotelariaAmostraRow[];
+  /** Módulo `trabalhadores` (migration 9842): quando um trabalhador de IA leu uma conversa do titular. */
+  trabalhadores_leituras?: { conversation_id: string; lida_em: string; inteira: boolean }[];
+  /** Módulo `trabalhadores`: texto PARA a equipe. Coletado, e fora do arquivo do titular (`SECOES_DA_EQUIPE`). */
+  trabalhadores_achados?: {
+    id: string;
+    categoria: string;
+    titulo: string;
+    explicacao: string;
+    redigido_em: string | null;
+    created_at: string;
+  }[];
+  trabalhadores_correcoes?: {
+    id: string;
+    achado_id: string;
+    confere: boolean;
+    texto: string | null;
+    redigida_em: string | null;
+    created_at: string;
+  }[];
+  /**
+   * Módulo `trabalhadores` (migration 9853): os registros internos das tarefas ligadas ao titular, os mesmos que a
+   * anonimização dele redige. Só o ponteiro: o texto é da equipe e pode falar de outras pessoas.
+   */
+  trabalhadores_registros?: { tabela: string; id: string; created_at: string }[];
   lead_field_proposals: LeadFieldProposalRow[];
   orders: OrderRow[];
   activities: ActivityRow[];
+  /**
+   * Os comentários do titular nos posts do canal (9678). A 9679 os põe no
+   * redator da virada, e esta é a outra metade: ausente quando vazio — quem
+   * nunca comentou não ganha uma chave a mais no `data.json` dourado —, e
+   * presente sempre que houver linha, porque é o texto que a anonimização
+   * apaga.
+   */
+  channel_comments?: ChannelCommentRow[];
   checkpoints: CheckpointRow[];
   /** Opcionais: payload gerado antes da 9095 não os tem. */
   mcp_pedidos_de_acesso?: AcessoMcpRow[];
@@ -845,6 +1017,8 @@ export interface ExportPayload {
   scheduled_messages?: ScheduledMessageRow[];
   /** Presente só quando há linha, como `scheduled_messages`. */
   vendas_registradas?: VendaRegistradaRow[];
+  /** Presente só quando há linha, como `scheduled_messages`. */
+  pagamentos?: PagamentoRow[];
   webhook_captures: CaptureRow[];
   audit_log_extract: AuditRow[];
   meeting_deliveries: MeetingDeliveryRow[];
@@ -866,6 +1040,14 @@ export interface ExportPayload {
    * não tem cliques; tokens de claim e detalhes internos não são coletados.
    */
   meta_ctwa_click_dispatches?: MetaCtwaClickRow[];
+  /**
+   * O clique no link de um anúncio da Meta guarda o IP, o navegador e os cookies
+   * do clique (migration 9681). O prazo de 90 dias, a anonimização e a exclusão os
+   * tiram, e o que se tira a pedido do titular se entrega a pedido dele. Ausente
+   * quando vazio, como os cliques acima, para preservar a cópia de quem não tem
+   * clique; o token do clique e os ids internos não são coletados.
+   */
+  meta_ads_click_refs?: MetaAdsClickRow[];
   /**
    * Casos, linha do tempo do caso e demandas (migration 0280).
    *
@@ -1051,6 +1233,7 @@ export interface ExportPayload {
       is_decision_maker: boolean;
       notes: string | null;
     }>;
+    empresas?: EmpresaDoTitularRow[];
     linhas_importadas: Array<{
       id: string;
       batch_id: string;
@@ -1072,6 +1255,36 @@ export interface ExportPayload {
     feedback: unknown;
     created_at: string;
   }>;
+}
+
+export interface EmpresaDoTitularRow {
+  id: string;
+  legal_name: string | null;
+  trade_name: string | null;
+  cnpj: string | null;
+  normalized_cnpj: string | null;
+  registration_status: string | null;
+  legal_nature: string | null;
+  company_size: string | null;
+  share_capital: number | null;
+  opened_at: string | null;
+  main_cnae_code: string | null;
+  main_cnae_description: string | null;
+  secondary_cnaes: unknown;
+  street: string | null;
+  number: string | null;
+  complement: string | null;
+  district: string | null;
+  city: string | null;
+  state: string | null;
+  zip_code: string | null;
+  email: string | null;
+  phone: string | null;
+  website: string | null;
+  maps_url: string | null;
+  brasilapi_raw: unknown;
+  created_at: string;
+  updated_at: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -1213,6 +1426,32 @@ export function toolCallsParaOTitular(toolCalls: unknown): unknown[] {
   });
 }
 
+const ehObjetoSolto = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Um texto não vazio, ou `null`: o que o clique guardou, sem inventar o que não guardou. */
+const textoOuNulo = (v: unknown): string | null => (typeof v === "string" && v !== "" ? v : null);
+
+/**
+ * O clique como o titular o recebe. Do `query_raw` saem só `fbclid`, `fbc` e `fbp`.
+ * `query_raw` que não é objeto (a 9681 também o trata assim ao limpar) entrega os
+ * dois cookies como `null`, e o `fbclid` cai para a UTM, onde ele também mora.
+ */
+function cliqueDeAnuncioDoTitular(r: MetaAdsClickDbRow): MetaAdsClickRow {
+  const bruto = ehObjetoSolto(r.query_raw) ? r.query_raw : {};
+  const utm = ehObjetoSolto(r.utm) ? r.utm : {};
+  return {
+    created_at: r.created_at,
+    matched_at: r.matched_at,
+    utm: r.utm,
+    fbclid: textoOuNulo(bruto.fbclid) ?? textoOuNulo(utm.fbclid),
+    fbc: textoOuNulo(bruto.fbc),
+    fbp: textoOuNulo(bruto.fbp),
+    client_ip_address: r.client_ip_address,
+    client_user_agent: r.client_user_agent,
+  };
+}
+
 export async function collectExportData(args: CollectArgs): Promise<ExportPayload> {
   const admin = createAdminClient();
   const { organizationId, requestId, externalCustomerId } = args;
@@ -1278,7 +1517,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     const { data, error } = await admin
       .from("contacts")
       .select(
-        "id, name, display_name, address_book_name, zip_code, street, number, complement, district, city, state, email, phone_number, wa_lid, cpf_encrypted, birthdate, is_blocked, is_anonymized, consent, tags, source, source_metadata, custom_fields, created_at, last_activity_at, first_service_at",
+        "id, name, display_name, address_book_name, zip_code, street, number, complement, district, city, state, email, phone_number, wa_lid, cpf_encrypted, birthdate, is_blocked, is_anonymized, consent, tags, source, source_metadata, custom_fields, created_at, last_activity_at, first_service_at, force_human, ai_authorized_at, ai_authorized_reason",
       )
       .eq("organization_id", organizationId)
       .eq("id", contactId)
@@ -1353,6 +1592,9 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
         created_at: data.created_at,
         last_activity_at: data.last_activity_at ?? null,
         first_service_at: data.first_service_at ?? null,
+        force_human: Boolean(data.force_human),
+        ai_authorized_at: data.ai_authorized_at ?? null,
+        ai_authorized_reason: data.ai_authorized_reason ?? null,
         custom_fields: customFields,
         campos_legiveis: legiveis.campos,
         cpf_informado_na_conversa: legiveis.cpfInformado,
@@ -1568,7 +1810,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
   if (contactId) {
     const { data, error } = await admin
       .from("crm_leads")
-      .select("id, pipeline_id, stage_id, title, status, value_cents, currency, created_at")
+      .select("id, pipeline_id, stage_id, title, custom_fields, status, value_cents, currency, created_at")
       .eq("organization_id", organizationId)
       .eq("contact_id", contactId)
       .order("created_at", { ascending: false })
@@ -1724,6 +1966,82 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     }
   }
 
+  // As tabelas opcionais existem após a instalação, inclusive se o módulo for suspenso.
+  let feegow: Pick<ExportPayload, "feegow_cadastros" | "feegow_recibos"> = {};
+  if (contactId) {
+    const { data: modulo, error: erroModulo } = await admin
+      .from("modulos_instalados")
+      .select("modulo")
+      .eq("modulo", "feegow")
+      .maybeSingle();
+    if (erroModulo) throw new Error("feegow_export_module_read_failed");
+    if (modulo) {
+      // O catálogo gerado não inclui tabelas provisionadas sob demanda.
+      const banco = admin as unknown as SupabaseClient;
+      const [cadastros, recibos] = await Promise.all([
+        banco
+          .from("feegow_cadastros")
+          .select("paciente_id")
+          .eq("organization_id", organizationId)
+          .eq("contact_id", contactId)
+          .limit(500),
+        banco
+          .from("feegow_recibos")
+          .select("dia, horario, fuso, estado, protocolo, criado_em")
+          .eq("organization_id", organizationId)
+          .eq("contact_id", contactId)
+          .order("criado_em", { ascending: false })
+          .limit(500),
+      ]);
+      if (cadastros.error || recibos.error) throw new Error("feegow_export_load_failed");
+      conferirTeto("feegow_cadastros", cadastros.data, 500);
+      conferirTeto("feegow_recibos", recibos.data, 500);
+      feegow = { feegow_cadastros: cadastros.data, feegow_recibos: recibos.data };
+    }
+  }
+
+  // Módulo `hotelaria` (migration 9636), pelo mesmo caminho de amigo: o REGISTRO
+  // diz se o módulo existe; ausente, a chave nem aparece e a tabela nem é
+  // consultada. Suspenso também exporta. O hóspede não é copiado na reserva (a
+  // fonte é `contacts`), então a seção é a estadia: datas, quarto, valores e as
+  // observações que o hotel mandou.
+  let hotelariaInstalada = false;
+  let hotelaria_reservas: NonNullable<ExportPayload["hotelaria_reservas"]> = [];
+  let hotelaria_amostras: NonNullable<ExportPayload["hotelaria_amostras"]> = [];
+  if (contactId) {
+    const { data: moduloHotelaria, error: erroModuloHotelaria } = await admin.from("modulos_instalados").select("modulo").eq("modulo", "hotelaria").maybeSingle();
+    if (erroModuloHotelaria) throw new Error("hotelaria_export_module_read_failed");
+    if (moduloHotelaria) {
+      hotelariaInstalada = true;
+      const { data: reservas, error: erroReservas } = await admin.from("hotelaria_reservas")
+        .select("propriedade_id, external_id, status, chegada, saida, quarto, tipo_de_quarto, adultos, criancas, valor_total_cents, valor_em_aberto_cents, currency, canal, observacoes")
+        .eq("organization_id", organizationId).eq("contact_id", contactId).order("chegada", { ascending: false }).limit(500);
+      if (erroReservas) throw new Error("hotelaria_export_load_failed");
+      if (reservas) { conferirTeto("hotelaria_reservas", reservas, 500); hotelaria_reservas = reservas; }
+
+      // A amostra em captura é da organização e é apagada quando o titular pede
+      // anonimização (`fn_hotelaria_redigir_titular`). Entra na cópia só a que
+      // o menciona, e dela só o trecho dele: a entrega pode trazer reservas de
+      // outros hóspedes (o `lista` do tradutor diz onde elas estão).
+      const { data: amostras, error: erroAmostras } = await admin.from("hotelaria_propriedades")
+        .select("id, nome, amostra_em, amostra, mapeamento")
+        .eq("organization_id", organizationId).not("amostra", "is", null).limit(100);
+      if (erroAmostras) throw new Error("hotelaria_export_load_failed");
+      const titular = {
+        emails: contact?.email ? [contact.email] : [],
+        telefones: [
+          ...(contact?.phone_number ? [contact.phone_number] : []),
+          ...telefonesExtras.map((t) => t.phone_number),
+        ],
+      };
+      hotelaria_amostras = (amostras ?? []).flatMap((p) => {
+        const mapa = mapeamentoSchema.safeParse(p.mapeamento);
+        const trecho = trechoDaAmostraDoTitular(p.amostra, titular, mapa.success ? mapa.data.lista : undefined);
+        return trecho === null ? [] : [{ propriedade_id: p.id, nome: p.nome, amostra_em: p.amostra_em, amostra: trecho }];
+      });
+    }
+  }
+
   // Orders (contact_id when available, otherwise external_customer_id).
   let orders: OrderRow[] = [];
   {
@@ -1738,7 +2056,14 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     if (contactId) {
       q = q.eq("contact_id", contactId);
     } else if (externalCustomerId) {
-      q = q.eq("customer_external_id", externalCustomerId);
+      // O id externo do pedido de LGPD é o do cliente na NUVEMSHOP (só os
+      // webhooks dela abrem pedido com ele; o contato acima é resolvido pela
+      // mesma chave). Outros conectores gravam o id do cliente DELES na mesma
+      // coluna, e números iguais em plataformas diferentes são pessoas
+      // diferentes: sem o provedor no filtro, a cópia traria pedido de outro
+      // cliente. Filtrar aqui, e não prefixar o valor, deixa as linhas já
+      // gravadas como estão.
+      q = q.eq("external_provider", "nuvemshop").eq("customer_external_id", externalCustomerId);
     }
     const { data, error } = await q;
     if (error) {
@@ -1778,6 +2103,39 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     } else if (data) {
       conferirTeto("activities", data, 500);
       activities = data;
+    }
+  }
+
+  // Comentários nos posts — contact_id direto em channel_comments (9678/9679).
+  //
+  // ⚠️ ESTA É A OUTRA METADE DA 9679, e faltava: a migration põe
+  // `channel_comments` no redator da virada (`fn_reply_redact` — o comentário
+  // fica sem handle e sem texto quando o titular é anonimizado), mas ninguém
+  // acrescentou a tabela ao EXPORT. O titular exercia o Art. 18 II e recebia um
+  // relatório que não mencionava nenhum comentário que ele escreveu. O filtro é
+  // o MESMO predicado do `update` da 9679 (`organization_id` + `contact_id`),
+  // para que a leitura alcance exatamente as linhas que a redação alcança.
+  // `tests/unit/lgpd-exporta-o-que-redige.test.ts:146` é a cerca: vermelho
+  // antes deste bloco, com `channel_comments` como tabela faltando.
+  let channel_comments: ChannelCommentRow[] = [];
+  if (contactId) {
+    const { data, error } = await admin
+      .from("channel_comments")
+      .select(
+        "id, provider, platform, external_id, post_id, author_id, author_username, author_name, text, comment_created_at, created_at",
+      )
+      .eq("organization_id", organizationId)
+      .eq("contact_id", contactId)
+      .order("comment_created_at", { ascending: false, nullsFirst: false })
+      .limit(500);
+    if (error) {
+      logger.warn("[lgpd-export-worker] channel_comments load failed", {
+        request_id: requestId,
+        error: error.message,
+      });
+    } else if (data) {
+      conferirTeto("channel_comments", data, 500);
+      channel_comments = data;
     }
   }
 
@@ -1970,7 +2328,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
   if (contactId) {
     const { data: vinculo, error: eVinculo } = await admin
       .from("contacts")
-      .select("person_id")
+      .select("person_id, company_id, cpf_hash")
       .eq("organization_id", organizationId)
       .eq("id", contactId)
       .maybeSingle();
@@ -1997,6 +2355,21 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
       conferirTeto("b2b.vinculos", v, 500);
       vinculos = v ?? [];
     }
+    const idsDeEmpresa = [
+      ...new Set([...vinculos.map((v) => v.company_id), vinculo?.company_id].filter((id) => id != null)),
+    ];
+    const { data: ligadas, error: eE } = await buscaEmLotes<EmpresaDoTitularRow>(idsDeEmpresa, (lote) =>
+      admin
+        .from("companies")
+        .select(
+          "id, legal_name, trade_name, cnpj, normalized_cnpj, registration_status, legal_nature, company_size, share_capital, opened_at, main_cnae_code, main_cnae_description, secondary_cnaes, street, number, complement, district, city, state, zip_code, email, phone, website, maps_url, brasilapi_raw, created_at, updated_at",
+        )
+        .eq("organization_id", organizationId)
+        .in("id", lote),
+    );
+    if (eE) throw eE;
+    const titular = { cpf_hash: vinculo?.cpf_hash ?? null };
+    const empresas = ligadas.filter((empresa) => empresaEhDoTitular(empresa, titular));
     const { data: linhas, error: eL } = await admin
       .from("import_rows")
       .select("id, batch_id, row_number, status, raw_data, normalized_data, error, created_at")
@@ -2006,8 +2379,13 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
       .limit(500);
     if (eL) throw eL;
     conferirTeto("b2b.linhas_importadas", linhas, 500);
-    if (pessoa || vinculos.length > 0 || (linhas ?? []).length > 0) {
-      b2b = { pessoa, vinculos, linhas_importadas: linhas ?? [] };
+    if (pessoa || vinculos.length > 0 || empresas.length > 0 || (linhas ?? []).length > 0) {
+      b2b = {
+        pessoa,
+        vinculos,
+        ...(empresas.length > 0 ? { empresas } : {}),
+        linhas_importadas: linhas ?? [],
+      };
     }
   }
 
@@ -2077,6 +2455,29 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     } else if (data) {
       conferirTeto("vendas_registradas", data, 500);
       vendas_registradas = data;
+    }
+  }
+
+  // Cobranças feitas ao titular — contact_id direto em pagamento_recebimentos (9837).
+  let pagamentos: PagamentoRow[] = [];
+  if (contactId) {
+    const { data, error } = await admin
+      .from("pagamento_recebimentos")
+      .select(
+        "id, valor_cents, valor_pago_cents, moeda, status, descricao, vence_em, link_url, pix_copia_e_cola, enviado_em, pago_em, created_at",
+      )
+      .eq("organization_id", organizationId)
+      .eq("contact_id", contactId)
+      .order("created_at", { ascending: false })
+      .limit(500);
+    if (error) {
+      logger.warn("[lgpd-export-worker] pagamentos load failed", {
+        request_id: requestId,
+        error: error.message,
+      });
+    } else if (data) {
+      conferirTeto("pagamentos", data, 500);
+      pagamentos = data;
     }
   }
 
@@ -2299,6 +2700,40 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     }
   }
 
+  // O clique no link do anúncio guarda IP, navegador e os cookies do clique
+  // (migration 9681). O prazo e a anonimização os tiram, então o acesso os entrega,
+  // inclusive além da primeira página. A leitura é pelo contato E pela organização
+  // (a chave de serviço não filtra sozinha), e `created_at` seguido de `id` ordena:
+  // dois cliques no mesmo instante não podem trocar de página entre uma leitura e
+  // outra. A conversão de tipo é deliberada: o tipo gerado do banco só ganha as
+  // colunas da 9681 quando for regenerado, e a leitura tem de compilar antes e depois.
+  //
+  // SÓ os cliques CASADOS (`matched_at` não nulo). A reserva da inferência por horário
+  // é palpite: se A clica e B abre uma conversa na janela, o clique de A pode ficar
+  // reservado para B (`lib/leads/origem-por-horario.ts`), e a cópia de B levaria o IP,
+  // o navegador e os cookies de A. O filtro vai NA CONSULTA, em toda página: filtrar
+  // depois de ler encolheria a página, e o laço, que só para quando a página vem
+  // curta, pararia cedo e deixaria cliques do titular de fora.
+  const meta_ads_click_refs: MetaAdsClickRow[] = [];
+  if (contactId) {
+    for (let offset = 0; ; offset += 500) {
+      const { data, error } = await admin
+        .from("meta_ads_click_refs")
+        .select("created_at, matched_at, utm, query_raw, client_ip_address, client_user_agent")
+        .eq("organization_id", organizationId)
+        .eq("contact_id", contactId)
+        .not("matched_at", "is", null)
+        .order("created_at")
+        .order("id")
+        .range(offset, offset + 499);
+      // Uma falha não pode virar um relatório que diz que não guardamos dados.
+      if (error) throw error;
+      const pagina = (data ?? []) as unknown as MetaAdsClickDbRow[];
+      meta_ads_click_refs.push(...pagina.map(cliqueDeAnuncioDoTitular));
+      if (pagina.length < 500) break;
+    }
+  }
+
   // Audit log extract (best-effort: rows where metadata.contact_id matches).
   let audit_log_extract: AuditRow[] = [];
   if (contactId) {
@@ -2448,10 +2883,15 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
   const avisos_de_caso: AvisoDeCasoEntregaRow[] = [];
   const conversation_drafts: NonNullable<ExportPayload["conversation_drafts"]> = [];
   const conversation_notes: NonNullable<ExportPayload["conversation_notes"]> = [];
+  let trabalhadores: Pick<
+    ExportPayload,
+    "trabalhadores_leituras" | "trabalhadores_achados" | "trabalhadores_correcoes" | "trabalhadores_registros"
+  > = {};
   if (contactId) {
     const pageSize = 500;
     const refBatchSize = 100; // Mantém o filtro IN abaixo dos limites de URL dos proxies.
     const conversationIds: string[] = [];
+    let conversasIncompletas = false;
     for (let offset = 0; ; offset += pageSize) {
       const { data, error } = await admin
         .from("conversations")
@@ -2465,6 +2905,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
           request_id: requestId,
           error: error.message,
         });
+        conversasIncompletas = true;
         break;
       }
       for (const conversa of data ?? []) conversationIds.push(conversa.id);
@@ -2626,6 +3067,59 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
         if (!data || data.length < pageSize) break;
       }
     }
+    // Módulo `trabalhadores` (migration 9842), pelo mesmo caminho de hotelaria: o
+    // REGISTRO diz se o módulo existe; ausente, nada muda. Suspenso também exporta.
+    // Achado e leitura chegam ao titular pela conversa, com os ids já paginados acima.
+    const { data: moduloTrabalhadores, error: erroModuloTrabalhadores } = await admin
+      .from("modulos_instalados")
+      .select("modulo")
+      .eq("modulo", "trabalhadores")
+      .maybeSingle();
+    if (erroModuloTrabalhadores) throw new Error("trabalhadores_export_module_read_failed");
+    if (moduloTrabalhadores) {
+      // ADR-0002 D8: seção de módulo ilegível nunca sai como completa.
+      if (conversasIncompletas) throw new Error("trabalhadores_export_load_failed");
+      // O catálogo gerado não inclui tabelas provisionadas sob demanda.
+      const banco = admin as unknown as SupabaseClient;
+      const lerPorIds = async <T>(
+        ids: string[],
+        pagina: (lote: string[], de: number, ate: number) => PromiseLike<{ data: T[] | null; error: unknown }>,
+      ): Promise<T[]> => {
+        const linhas: T[] = [];
+        for (let batch = 0; batch < ids.length; batch += refBatchSize) {
+          for (let offset = 0; ; offset += pageSize) {
+            const { data, error } = await pagina(ids.slice(batch, batch + refBatchSize), offset, offset + pageSize - 1);
+            if (error) throw new Error("trabalhadores_export_load_failed");
+            linhas.push(...(data ?? []));
+            if (!data || data.length < pageSize) break;
+          }
+        }
+        return linhas;
+      };
+      const provas = await lerPorIds<{ achado_id: string }>(conversationIds, (lote, de, ate) =>
+        banco.from("trabalhadores_provas").select("achado_id")
+          .eq("organization_id", organizationId).in("conversation_id", lote).order("id").range(de, ate));
+      const achadoIds = [...new Set(provas.map((p) => p.achado_id))];
+      trabalhadores = {
+        trabalhadores_leituras: await lerPorIds(conversationIds, (lote, de, ate) =>
+          banco.from("trabalhadores_leituras").select("conversation_id, lida_em, inteira")
+            .eq("organization_id", organizationId).in("conversation_id", lote).order("id").range(de, ate)),
+        trabalhadores_achados: await lerPorIds(achadoIds, (lote, de, ate) =>
+          banco.from("trabalhadores_achados").select("id, categoria, titulo, explicacao, redigido_em, created_at")
+            .eq("organization_id", organizationId).in("id", lote).order("id").range(de, ate)),
+        trabalhadores_correcoes: await lerPorIds(achadoIds, (lote, de, ate) =>
+          banco.from("trabalhadores_correcoes").select("id, achado_id, confere, texto, redigida_em, created_at")
+            .eq("organization_id", organizationId).in("achado_id", lote).order("id").range(de, ate)),
+      };
+
+      // Quem está ligado ao titular é regra do banco, a mesma que a redação usa.
+      const { data: registros, error: erroRegistros } = await banco.rpc("fn_trabalhadores_registros_da_pessoa", {
+        p_org: organizationId,
+        p_contato: contactId,
+      });
+      if (erroRegistros || !Array.isArray(registros)) throw new Error("trabalhadores_export_load_failed");
+      trabalhadores.trabalhadores_registros = registros as NonNullable<ExportPayload["trabalhadores_registros"]>;
+    }
     // O registro de entrega do aviso ao suporte (migration 0292). O escopo sai
     // dos CASOS já coletados, e não de uma segunda derivação pela conversa: um
     // `case_id` que não esteja em `cases` seria de outro titular.
@@ -2773,8 +3267,12 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     // (inclusive suspenso), entrega suas seções, mesmo sem linhas do titular.
     ...(cadenciasInstaladas ? { cadencias_inscricoes, cadencias_eventos } : {}),
     ...(amigoInstalado ? { amigo_vinculos } : {}),
+    ...feegow,
+    ...(hotelariaInstalada ? { hotelaria_reservas, hotelaria_amostras } : {}),
+    ...trabalhadores,
     orders,
     activities,
+    ...(channel_comments.length > 0 ? { channel_comments } : {}),
     checkpoints,
     mcp_pedidos_de_acesso: mcpPedidos,
     mcp_acessos: mcpAcessos,
@@ -2785,6 +3283,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     tasks,
     ...(scheduled_messages.length > 0 ? { scheduled_messages } : {}),
     ...(vendas_registradas.length > 0 ? { vendas_registradas } : {}),
+    ...(pagamentos.length > 0 ? { pagamentos } : {}),
     webhook_captures,
     audit_log_extract,
     reply_drafts,
@@ -2793,6 +3292,7 @@ export async function collectExportData(args: CollectArgs): Promise<ExportPayloa
     voice_calls,
     prospecting_candidates,
     ...(meta_ctwa_click_dispatches.length > 0 ? { meta_ctwa_click_dispatches } : {}),
+    ...(meta_ads_click_refs.length > 0 ? { meta_ads_click_refs } : {}),
     cases,
     case_events,
     demandas,

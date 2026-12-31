@@ -45,6 +45,15 @@ Se a resposta for "o cliente", a peça está errada e vira imagem publicada.
 | O que **nunca** fazemos | publicar da máquina de um dev | republicar, embalar ou copiar |
 | Se quebrar | é bug nosso, com forward-fix | é incidente de fornecedor, com pin de escape |
 
+**Uma imagem nossa é opcional:** `deskcomm-trabalhadores`, em `docker-compose.trabalhadores.yml`.
+O `update.sh` e o `install.sh` só a consideram quando `TRABALHADORES_PROGRAMAS` está preenchido no
+`.env`, e quem preenche é `trabalhadores.sh ligar`. Ela segue os invariantes com três diferenças
+deliberadas: fica fora da matriz e da promoção de `stable` das outras quatro (tem trabalhos próprios
+no mesmo `publish-image.yml`), porque a falha dela não pode segurar a versão de quem não a usa; o
+`imagens-ok` a exige só em PR, para reprovar a mudança que a quebrou; sai só em `linux/amd64`, e o kit recusa outra arquitetura antes de baixar; e não
+leva dentro os programas de IA de terceiros, que são baixados da origem oficial na máquina do
+cliente, com versão e soma presas em `docker/trabalhadores/VERSOES`.
+
 **Ressalva medida:** `redis:7-alpine` e `caddy:2-alpine` flutuam dentro do major — as duas
 se moveram no Docker Hub em 2026. São dependências de infraestrutura sem estado de negócio, e
 o custo de bumpá-las a cada release não se paga hoje; o item 4 do checklist manda revisitá-las.
@@ -214,7 +223,11 @@ Tag imutável → `missing`. Tag móvel → `always`.
   Com tag móvel, `always` é o que faz o canal significar alguma coisa. Com tag imutável, ele
   não protege de nada — só amarra a disponibilidade do CRM de um cliente pago à
   disponibilidade do GHCR, em todo `up -d`. O `update.sh` não depende disso: ele puxa
-  explicitamente com `dc pull` antes de subir.
+  explicitamente com `dc pull`, com as tags novas só no ambiente e **antes de parar o CRM**
+  (#5580) — confira com `grep -n 'baixar_imagens_da_versao\|pausar_o_que_fala_com_o_banco$'
+  hostgator-setup-kit/update.sh`. Vale também para o `waha`: o compose declara `missing`, e o
+  `pull` do `update.sh` aplica a mesma regra pela tag (`politica_de_pull_do_waha` — fixa
+  `missing`, móvel `always`, feita na própria VPS `missing`), sem pedir edição do `.env`.
 - **Verificação:** `tests/shell/update-guard.test.sh` prova que instalação pinada grava
   `APP_PULL_POLICY=missing`.
 
@@ -437,6 +450,12 @@ do banco. É o passo que mais trava na estreia de uma imagem nova.
          echo "$i: $(ghcr_status $i X.Y.Z)"; done      → 200 nas quatro
        Para cada uma, `docker buildx imagetools inspect` deve listar as duas plataformas.
        403 em alguma? Torne o pacote público ANTES de seguir
+       A QUINTA, opcional, existe e é pública, só em AMD64 (não cobre ARM64 dela):
+         echo "deskcomm-trabalhadores: $(ghcr_status deskcomm-trabalhadores X.Y.Z)"  → 200
+       403? O trabalho `trabalhadores-baixam-sem-login` da tag também reprovou. É ato de
+       uma pessoa, uma vez só: `docs/runbooks/ativar-packaging.md`, passo 6. As outras
+       quatro já valem; não segure a versão por ela, mas ninguém liga os trabalhadores
+       de IA até lá
 [ ] 8. A imagem reporta a versão certa:
        docker run --rm ghcr.io/melgarafael/deskcommcrm:X.Y.Z \
          node -e 'console.log(process.env.APP_VERSION)'   → X.Y.Z
@@ -448,6 +467,8 @@ do banco. É o passo que mais trava na estreia de uma imagem nova.
             echo -n "$i:$t "; docker buildx imagetools inspect \
               ghcr.io/melgarafael/$i:$t --format '{{.Manifest.Digest}}'; done; done
         → o par de cada imagem tem que bater
+        Confira do mesmo jeito a `deskcomm-trabalhadores`, que anda no trabalho dela
+        (`stable-dos-trabalhadores`), depois das quatro
         Não bateu? Alguma coisa republicou depois do push da tag. NÃO siga:
         um canal apontando para build diferente da versão é o invariante 3
         quebrado dentro de casa.
@@ -494,6 +515,7 @@ parque instalado** percorre, e é o único que a suíte de CI não exercita.
 | CI (mecânico) | `imagens-ok` em `publish-image.yml` | imagem quebrada **reprova o merge** — é required check da `main`. Meça antes de confiar: `gh api repos/melgarafael/DeskcommCRM/branches/main/protection --jq '.required_status_checks.contexts'` |
 | CI (mecânico) | `tests/unit/packaging-artefato-do-cliente.test.ts` | serviço `build:`-only, pin upstream solto, `pull_policy` trocado e versão que mente reprovam |
 | CI (mecânico) | `tests/shell/update-guard.test.sh` | atualização que não pina as quatro imagens reprova |
+| CI (mecânico) | `trabalhadores-baixam-sem-login` em `publish-image.yml` | em tag, imagem dos trabalhadores de IA que um servidor não baixa sem login reprova o trabalho dela, sem segurar as outras |
 | CI (mecânico) | `hostgator-setup-kit/test-validators.sh` | instalação que nasce em tag móvel reprova |
 | Gate de sessão | item 15 do Definition of Done (`CLAUDE.md`) | nenhuma task de imagem/compose/kit fecha sem responder |
 | Revisão | bloco de packaging em `CONTRIBUTING.md` | contribuidor externo sabe a régua antes do PR |

@@ -13,6 +13,7 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isServiceRoleConfigured } from "@/lib/audit";
+import { nomesDosAtendentesCom } from "@/lib/users/nome-do-atendente";
 
 export const dynamic = "force-dynamic";
 
@@ -39,12 +40,18 @@ export async function GET(req: NextRequest): Promise<Response> {
   // A RLS de user_organizations só mostra o próprio membership a um agent —
   // admin client filtrado manualmente pela org resolvida acima (doutrina:
   // service role + filtro explícito de organization_id de fonte confiável).
-  const client = isServiceRoleConfigured() ? createAdminClient() : authz.supabase;
+  // Sem service role, o client da sessão lê o próprio vínculo e os nomes vêm
+  // nulos (degradação declarada, como antes).
+  const admin = isServiceRoleConfigured() ? createAdminClient() : null;
+  const client = admin ?? authz.supabase;
   const { data: rows, error } = await client
     .from("user_organizations")
     .select("user_id, role")
     .eq("organization_id", orgId)
     .is("revoked_at", null)
+    // Convite ainda não aceito não é membro ativo: não recebe conversa, tarefa nem carteira.
+    // Mesma régua da função `fn_definir_carteira_do_cliente` e de `/team/[user_id]/interface`.
+    .not("accepted_at", "is", null)
     .neq("role", "viewer")
     .order("created_at", { ascending: true });
 
@@ -52,20 +59,18 @@ export async function GET(req: NextRequest): Promise<Response> {
 
   const memberships = (rows ?? []) as Array<{ user_id: string; role: string }>;
 
-  if (!isServiceRoleConfigured() || memberships.length === 0) {
+  if (!admin || memberships.length === 0) {
     const degraded: AssignableMember[] = memberships.map((m) => ({ ...m, full_name: null }));
     return ok(degraded, { requestId });
   }
 
-  const admin = createAdminClient();
-  const members: AssignableMember[] = await Promise.all(
-    memberships.map(async (m) => {
-      const { data: userRes } = await admin.auth.admin.getUserById(m.user_id);
-      return {
-        ...m,
-        full_name: (userRes?.user?.user_metadata?.full_name as string | undefined) ?? null,
-      };
-    }),
-  );
+  // #4326 (item 3): o nome sai de UMA consulta a `fn_nomes_dos_membros`, não de
+  // um `auth.admin.getUserById` por pessoa — o seletor de responsável do funil e
+  // do Inbox custava N idas ao GoTrue para montar N strings que o banco já tem.
+  const nomes = await nomesDosAtendentesCom(admin, orgId, memberships.map((m) => m.user_id));
+  const members: AssignableMember[] = memberships.map((m) => ({
+    ...m,
+    full_name: nomes.get(m.user_id) ?? null,
+  }));
   return ok(members, { requestId });
 }

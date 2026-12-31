@@ -21,6 +21,7 @@ import {
   resultadoSchema,
 } from "@/lib/cold-call/regras";
 import { seColdCallDesligado } from "@/lib/cold-call/modulo";
+import { contatoEhPessoal } from "@/lib/inbox/contato-e-pessoal";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { emitLeadActivity } from "@/lib/leads/activity-emitter";
 import { encerraDemanda } from "@/lib/leads/encerramento";
@@ -74,7 +75,7 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   const lido = resultadoSchema.safeParse(await req.json().catch(() => null));
   if (!lido.success) return fail("unprocessable_entity", t("Escolha o resultado da ligação."), 422, { requestId });
-  const { lead_id: leadId, resultado, nota } = lido.data;
+  const { lead_id: leadId, resultado, nota, roteiro_id: roteiroId } = lido.data;
   const regra = RESULTADOS[resultado];
 
   const supabase = await createClient();
@@ -103,7 +104,9 @@ export async function POST(req: NextRequest): Promise<Response> {
       .eq("organization_id", orgId)
       .maybeSingle();
     if (erroContato) return fail("internal_error", erroContato.message, 500, { requestId });
-    const motivo = motivoParaNaoLigar(contato);
+    const motivo = motivoParaNaoLigar(
+      contato ?? { is_personal: await contatoEhPessoal(supabase, orgId, lead.contact_id) },
+    );
     if (motivo === "bloqueado") return fail("forbidden", t("Contato bloqueou o atendimento."), 403, { requestId });
     if (motivo === "pessoal") return fail("forbidden", t("Contato marcado como pessoal."), 403, { requestId });
     if (motivo === "anonimizado") {
@@ -146,7 +149,9 @@ export async function POST(req: NextRequest): Promise<Response> {
     sourceModule: "cold_call",
     actor,
     reason: nota ? `${regra.rotulo}: ${nota}` : regra.rotulo,
-    payload: { resultado },
+    // `roteiro_id` é o que foi seguido NESTA ligação; não se confere contra a lista atual porque o
+    // gestor pode ter trocado os roteiros no meio da sessão, e o histórico tem de contar o que houve.
+    payload: roteiroId ? { resultado, roteiro_id: roteiroId } : { resultado },
   });
 
   void audit({
@@ -158,5 +163,5 @@ export async function POST(req: NextRequest): Promise<Response> {
     requestId,
     metadata: { resultado, historico_gravado: gravada.ok, motivos_acrescentados_ao_funil: motivosAcrescentados },
   });
-  return ok({ resultado, historico_gravado: gravada.ok }, { requestId });
+  return ok({ resultado, roteiro_id: roteiroId ?? null, historico_gravado: gravada.ok }, { requestId });
 }

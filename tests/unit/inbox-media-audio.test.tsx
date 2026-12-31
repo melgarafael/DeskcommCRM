@@ -221,6 +221,59 @@ describe("áudio que o aparelho não toca", () => {
     expect(criar).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["response", "body"] as const)(
+    "does not retain a converted blob or start playback after unmount during the %s",
+    async (pending) => {
+      aparelhoToca("");
+      let deliverResponse!: (response: Response) => void;
+      let deliverBody!: (body: Blob) => void;
+      const body = new Blob(["mp4"], { type: "audio/mp4" });
+      const response = {
+        ok: true,
+        status: 200,
+        blob: vi.fn(() => pending === "body"
+          ? new Promise<Blob>((resolve) => { deliverBody = resolve; })
+          : Promise.resolve(body)),
+      } as unknown as Response;
+      // Deliberately allow a late completion even when cancellation is requested.
+      const fetchMock = vi.fn<typeof fetch>(() => new Promise<Response>((resolve) => { deliverResponse = resolve; }));
+      vi.stubGlobal("fetch", fetchMock);
+      const { container, unmount } = render(<AudioPlayer messageId="m3" isOutbound={false} mime="audio/ogg" />);
+      const audio = container.querySelector("audio") as HTMLAudioElement;
+      playMock().mockClear();
+
+      fireEvent.click(screen.getByRole("button", { name: /reproduzir/i }));
+      expect(playMock()).toHaveBeenCalledTimes(1);
+      if (pending === "body") {
+        await act(async () => { deliverResponse(response); });
+        expect(response.blob).toHaveBeenCalledTimes(1);
+      }
+      unmount();
+      await act(async () => {
+        if (pending === "response") deliverResponse(response);
+        else deliverBody(body);
+      });
+
+      expect.soft(criar).not.toHaveBeenCalled();
+      expect.soft(audio.getAttribute("src")).toBeNull();
+      expect(playMock()).toHaveBeenCalledTimes(1);
+      expect(fetchMock.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    },
+  );
+
+  it.each([429, 503])("does not show a late %s conversion warning after unmount", async (status) => {
+    aparelhoToca("");
+    let deliver!: (response: Response) => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => { deliver = resolve; })));
+    const { unmount } = render(<AudioPlayer messageId="m3" isOutbound={false} mime="audio/ogg" />);
+    fireEvent.click(screen.getByRole("button", { name: /reproduzir/i }));
+    unmount();
+    await act(async () => { deliver(new Response("{}", { status })); });
+
+    expect(aviso).not.toHaveBeenCalled();
+    expect(criar).not.toHaveBeenCalled();
+  });
+
   it("muitas conversões (429): avisa e deixa tentar de novo, sem 'indisponível'", async () => {
     aparelhoToca("");
     const fetchMock = vi

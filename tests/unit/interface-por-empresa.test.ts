@@ -230,7 +230,7 @@ describe("medição da folga (pergunta de aceite da issue #1341)", () => {
 
 describe("as quatro portas pessoais sobrevivem à interface simplificada (issue #3295)", () => {
   /**
-   * Perfil, Segurança, Notificações e App no celular são preferências de CADA
+   * Perfil, Segurança, Notificações e Instalar o aplicativo são preferências de CADA
    * UM — moram no `raw_user_meta_data` da própria pessoa, e o administrador não
    * configura por ela. Escondidas pela interface simplificada, a pessoa que mais
    * precisa delas (a vendedora com tarefas a prazo, que é `agent`) não tinha

@@ -21,7 +21,7 @@ function desfechosDoOutlook(t: (texto: string) => string): Record<string, string
     retorno_nao_verificavel: t("A conexão demorou demais e expirou. Conecte de novo."),
     troca_de_codigo_falhou: t("A Microsoft não confirmou a conexão. Tente de novo."),
     conta_indisponivel: t("Não consegui ler os dados da conta Microsoft. Tente de novo."),
-    permissao_incompleta: t("Faltou a permissão de leitura da agenda. Conecte de novo e aceite o pedido."),
+    permissao_incompleta: t("Faltou a permissão da agenda. Conecte de novo e aceite o pedido."),
     nao_consegui_guardar: t("A conexão funcionou, mas não consegui salvar. Tente de novo."),
   };
 }

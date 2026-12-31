@@ -82,8 +82,15 @@ export function chaveDosLeadsPaginados(
   pipelineId: string | null,
   pagina: number,
   filtros: FiltrosDaLista = {},
+  porPagina: number = LEADS_POR_PAGINA,
 ) {
-  return [...chaveDoQuadro(pipelineId), "lista", pagina, paramsDosFiltrosDaLista(filtros)] as const;
+  return [
+    ...chaveDoQuadro(pipelineId),
+    "lista",
+    pagina,
+    paramsDosFiltrosDaLista(filtros),
+    porPagina,
+  ] as const;
 }
 
 export function useLeadsPaginados(
@@ -94,7 +101,7 @@ export function useLeadsPaginados(
 ) {
   const doFiltro = paramsDosFiltrosDaLista(filtros);
   return useQuery({
-    queryKey: chaveDosLeadsPaginados(pipelineId, pagina, filtros),
+    queryKey: chaveDosLeadsPaginados(pipelineId, pagina, filtros, porPagina),
     enabled: !!pipelineId,
     queryFn: async (): Promise<PaginaDeLeads> => {
       const res = await apiClient.get<RespostaDaRota>(

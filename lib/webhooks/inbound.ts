@@ -10,14 +10,23 @@ import type {
   PlataformaDeAnuncio,
 } from "@/lib/leads/atribuicao-de-anuncio";
 import { fbcAPartirDoFbclid } from "@/lib/plataformas-de-anuncio/meta/fbc";
+import { lerIdentificadoresGoogle } from "@/lib/plataformas-de-anuncio/google/identificadores";
+import { normalizarMetadadosGoogle } from "@/lib/plataformas-de-anuncio/google/metadados-da-campanha";
 
 export interface FieldMap {
   name?: string[];
   phone?: string[];
   email?: string[];
+  /**
+   * O(s) campo(s) do formulário que trazem a resposta de consentimento (#6607).
+   * Diferente de nome/telefone/e-mail, não há default: um envio genérico não
+   * pergunta autorização a ninguém, e adivinhar por nome de campo seria
+   * inventar uma pergunta que o formulário talvez não faça.
+   */
+  consent?: string[];
 }
 
-const DEFAULT_FIELD_MAP: Required<FieldMap> = {
+const DEFAULT_FIELD_MAP: Required<Omit<FieldMap, "consent">> = {
   name: ["name", "nome", "full_name", "fullname"],
   phone: ["phone", "telefone", "whatsapp", "celular", "phone_number", "tel"],
   email: ["email", "e-mail", "mail"],
@@ -66,8 +75,8 @@ export const CHAVES_DE_PLATAFORMA = new Set([
  * Lista NOMEADA e FECHADA, como `CHAVES_DE_PLATAFORMA`: um formulário próprio
  * pode ter um campo legítimo chamado `campaign` ou `origem`, e não é trabalho
  * deste módulo adivinhar. Só o que é conhecidamente identificador de anúncio cai
- * aqui. Os identificadores só-iOS (`gbraid`/`wbraid`) ficam de fora enquanto um
- * formulário real não os mandar.
+ * aqui. Os identificadores só-iOS (`gbraid`/`wbraid`, issue #6417) entram
+ * também: é o que o Google manda no clique de iOS, sem `gclid`.
  *
  * ─── Uma lista só, três mapeadores (issue #3149) ───────────────────────────
  *
@@ -82,10 +91,52 @@ export const CHAVES_DE_ANUNCIO: ReadonlySet<string> = new Set([
   "fbc",
   "fbp",
   "gclid",
+  "gbraid",
+  "wbraid",
   "ad_id",
   "adset_id",
   "campaign_id",
+  // IDs do Google Ads (issue #6334): inequívocos, ao contrário do `campaign_id`
+  // genérico — que a Meta também usa. São os mesmos que o sufixo da campanha
+  // manda para o Desempenho no Google.
+  "google_campaign_id",
+  "google_adgroup_id",
+  "google_ad_id",
+  "google_customer_id",
 ]);
+
+const CHAVES_DE_ANUNCIO_GOOGLE: ReadonlySet<string> = new Set([
+  "google_campaign_id",
+  "google_adgroup_id",
+  "google_ad_id",
+  "google_customer_id",
+]);
+
+const CHAVES_DE_CLIQUE_GOOGLE: ReadonlySet<string> = new Set(["gclid", "gbraid", "wbraid"]);
+
+/**
+ * Valor que deve seguir para `source_metadata` quando a chave é de anúncio.
+ *
+ * Para os IDs do Google a validação é a MESMA do painel e do clique-pro-WhatsApp
+ * (`normalizarMetadadosGoogle`): ID fora do formato numérico ou conta fora do
+ * formato de dez dígitos não entra como metadado, e o envio continua sem
+ * derrubar a captação. Os identificadores de CLIQUE (`gclid`/`gbraid`/`wbraid`)
+ * passam por `lerIdentificadoresGoogle`: macro não resolvida (`{gbraid}`) é
+ * recusada e o valor vai como veio (o `gbraid` diferencia maiúsculas de
+ * minúsculas). Chave que não é de anúncio devolve `null`.
+ */
+export function valorDaChaveDeAnuncio(chave: string, valor: string): string | null {
+  const k = chave.trim().toLowerCase();
+  if (!CHAVES_DE_ANUNCIO.has(k)) return null;
+  if (CHAVES_DE_CLIQUE_GOOGLE.has(k)) {
+    if (k === "gclid") return lerIdentificadoresGoogle({ gclid: valor })?.gclid ?? null;
+    if (k === "gbraid") return lerIdentificadoresGoogle({ gbraid: valor })?.gbraid ?? null;
+    return lerIdentificadoresGoogle({ wbraid: valor })?.wbraid ?? null;
+  }
+  if (!CHAVES_DE_ANUNCIO_GOOGLE.has(k)) return valor;
+  const lido = normalizarMetadadosGoogle({ [k]: valor });
+  return lido[k as keyof typeof lido] ?? null;
+}
 
 export interface MappedLead {
   name: string | null;
@@ -120,11 +171,53 @@ function firstMatch(payload: Record<string, unknown>, aliases: string[]): { key:
   return null;
 }
 
+/**
+ * Respostas de consentimento reconhecidas (#6607).
+ *
+ * Só o que a pessoa respondeu por escrito conta; silêncio, campo ausente ou
+ * texto não reconhecido continuam "nada afirmado". `1` e `on` são o que um
+ * checkbox HTML manda quando não há valor próprio — o mesmo sinal que
+ * `yes`/`true`/`sim`; `0` e `off` são o mesmo sinal para o "não".
+ */
+const RESPOSTA_AFIRMATIVA = /^(1|on|yes|true|sim|aceito|autorizo|concordo)\b/i;
+const RESPOSTA_NEGATIVA = /^(0|off|no|false|n[aã]o|recuso|discordo)\b/i;
+
+export type RespostaDeConsentimento = "concedido" | "recusado";
+
+/**
+ * O que o formulário deste envio responde sobre consentimento? (#6607)
+ *
+ * Lê os campos indicados em `field_map.consent` (lista de nomes de campo, na
+ * mesma convenção de `name`/`phone`/`email`) e devolve a primeira resposta
+ * reconhecida. Sem `field_map.consent`, com o campo ausente ou com um texto
+ * que não é nem "sim" nem "não", devolve `null`: este envio não afirma nada.
+ *
+ * Puro, sem I/O: quem decide o que gravar em `contacts.consent` é a rota.
+ */
+export function respostaDeConsentimentoNoEnvio(
+  payload: Record<string, unknown>,
+  fieldMap: FieldMap = {},
+): RespostaDeConsentimento | null {
+  const lowered = new Map(Object.keys(payload).map((k) => [k.toLowerCase(), k]));
+  for (const alias of fieldMap.consent ?? []) {
+    const key = lowered.get(alias.toLowerCase());
+    if (key === undefined) continue;
+    const valor = payload[key];
+    if (valor === true) return "concedido";
+    if (valor === false) return "recusado";
+    if (typeof valor !== "string") continue;
+    const texto = valor.trim();
+    if (RESPOSTA_AFIRMATIVA.test(texto)) return "concedido";
+    if (RESPOSTA_NEGATIVA.test(texto)) return "recusado";
+  }
+  return null;
+}
+
 export function mapInboundPayload(
   payload: Record<string, unknown>,
   fieldMap: FieldMap = {},
 ): MappedLead {
-  const map: Required<FieldMap> = {
+  const map: Required<Omit<FieldMap, "consent">> = {
     name: [...(fieldMap.name ?? []), ...DEFAULT_FIELD_MAP.name],
     phone: [...(fieldMap.phone ?? []), ...DEFAULT_FIELD_MAP.phone],
     email: [...(fieldMap.email ?? []), ...DEFAULT_FIELD_MAP.email],
@@ -147,8 +240,11 @@ export function mapInboundPayload(
     // a pessoa CHEGOU, não o que ela respondeu: vão para `source_metadata`, onde
     // viram a atribuição do contato, e não aparecem no card como campo
     // preenchido. `CHAVES_DE_ANUNCIO` é a lista da issue #2317.
-    if (chave.startsWith("utm_") || CHAVES_DE_ANUNCIO.has(chave)) source_metadata[chave] = str;
-    else custom_fields[key] = str;
+    if (chave.startsWith("utm_")) source_metadata[chave] = str;
+    else if (CHAVES_DE_ANUNCIO.has(chave)) {
+      const valorDeAnuncio = valorDaChaveDeAnuncio(chave, str);
+      if (valorDeAnuncio !== null) source_metadata[chave] = valorDeAnuncio;
+    } else custom_fields[key] = str;
   }
 
   return {
@@ -183,14 +279,18 @@ function chaveDeAnuncio(valor: unknown): string | null {
  * de um mapeador, é justamente o que não se faz aqui: divergiria da regra de
  * `fbclid`/`fbc`/`gclid` na primeira mudança.
  *
- * O payload traz o CLIQUE (`fbclid`/`fbc` da Meta, `gclid` do Google) e, quando
+ * O payload traz o CLIQUE (`fbclid`/`fbc` da Meta, `gclid`/`gbraid`/`wbraid` do
+ * Google) e, quando
  * o formulário é montado para isso, os ids da peça (`ad_id`, `adset_id`,
  * `campaign_id`). Devolve o formato AGNÓSTICO que `estamparAtribuicaoDoContato`
  * grava — a guarda de primeiro toque fica no banco, e NÃO há uma segunda cópia
  * dela aqui.
  *
- * A plataforma é decidida pelo clique presente: `fbclid`/`fbc` → Meta, `gclid` →
- * Google. Um payload com os dois é ambíguo — uma landing page que recebe as duas
+ * A plataforma é decidida pelo clique presente: `fbclid`/`fbc` → Meta,
+ * `gclid`/`gbraid`/`wbraid` → Google. Os três identificadores do Google são
+ * validados juntos por `lerIdentificadoresGoogle` (issue #6417): o clique de
+ * iOS (`gbraid`/`wbraid`) NÃO vira `gclid`, e macro não resolvida é recusada.
+ * Um payload com Meta e Google é ambíguo — uma landing page que recebe as duas
  * redes — e a precedência é a do título da issue: Meta antes de Google.
  * Declarada, e não deixada à ordem das chaves no objeto.
  *
@@ -209,18 +309,56 @@ export function extrairAtribuicaoDoInbound(
     const k = key.trim().toLowerCase();
     if (!CHAVES_DE_ANUNCIO.has(k)) continue;
     const v = chaveDeAnuncio(value);
-    if (v !== null) chaves[k] = v;
+    if (v === null) continue;
+    const validado = valorDaChaveDeAnuncio(k, v);
+    if (validado !== null) chaves[k] = validado;
   }
 
   const fbclid = chaves.fbclid ?? null;
   const fbc = chaves.fbc ?? null;
-  const gclid = chaves.gclid ?? null;
+  // O conjunto de clique do Google vai inteiro para o Data Manager e o
+  // `identificadorParaUpload` escolhe o do caminho antigo (gclid > gbraid >
+  // wbraid). Sem `click_identifiers` no bruto, a leitura do envio cairia em
+  // `{ gclid: ad_source_id }` e converteria um clique só-iOS em gclid.
+  const idsGoogle = lerIdentificadoresGoogle(
+    Object.fromEntries(
+      (["gclid", "gbraid", "wbraid"] as const)
+        .map((chave) => [chave, chaves[chave]] as const)
+        .filter(([, valor]) => valor !== undefined),
+    ),
+  );
   const plataforma: PlataformaDeAnuncio | null =
-    fbclid || fbc ? "meta_ads" : gclid ? "google_ads" : null;
+    fbclid || fbc ? "meta_ads" : idsGoogle ? "google_ads" : null;
   if (!plataforma) return null;
 
-  const sourceId = plataforma === "meta_ads" ? (fbclid ?? fbc) : gclid;
+  const sourceId =
+    plataforma === "meta_ads"
+      ? (fbclid ?? fbc)
+      : (idsGoogle?.gclid ?? idsGoogle?.gbraid ?? idsGoogle?.wbraid ?? null);
   if (!sourceId) return null;
+
+  // Os mesmos metadados que o clique-pro-WhatsApp carrega (`metadadosDaCampanha`),
+  // montados SÓ com as chaves canônicas: o alias genérico `campaign_id` é
+  // ambíguo entre Meta e Google e não pode virar conta/campanha Google aqui.
+  const metadataCanonico: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(origens)) {
+    const k = key.trim().toLowerCase();
+    if (k.startsWith("utm_")) metadataCanonico[k] = value;
+  }
+  for (const chave of CHAVES_DE_ANUNCIO_GOOGLE) {
+    const valor = chaves[chave];
+    if (valor !== undefined) metadataCanonico[chave] = valor;
+  }
+  const metadadosDaCampanha =
+    plataforma === "google_ads" ? normalizarMetadadosGoogle(metadataCanonico) : undefined;
+  const bruto: Record<string, unknown> = { ...chaves };
+  // `click_identifiers` só é necessário quando há identificador só-iOS: sem o
+  // conjunto explícito a leitura do envio cairia em `{ gclid: ad_source_id }` e
+  // converteria `gbraid`/`wbraid` em `gclid`. Para só `gclid` o fallback antigo
+  // já é o próprio clique, e o bruto mantém a forma que os testes vizinhos cobram.
+  if (plataforma === "google_ads" && idsGoogle && (idsGoogle.gbraid || idsGoogle.wbraid)) {
+    bruto.click_identifiers = idsGoogle;
+  }
 
   return {
     plataforma,
@@ -229,6 +367,9 @@ export function extrairAtribuicaoDoInbound(
     titulo: null,
     corpo: null,
     sourceUrl: null,
+    ...(metadadosDaCampanha && Object.keys(metadadosDaCampanha).length > 0
+      ? { metadadosDaCampanha }
+      : {}),
     // ─── O clique de FORMULÁRIO não é `ctwa_clid` (#2317) ────────────────────
     //
     // Na Meta, a identidade de quem chegou por PÁGINA é o par `fbc`/`fbp` (o
@@ -250,7 +391,7 @@ export function extrairAtribuicaoDoInbound(
           },
         }
       : {}),
-    bruto: chaves,
+    bruto,
   };
 }
 

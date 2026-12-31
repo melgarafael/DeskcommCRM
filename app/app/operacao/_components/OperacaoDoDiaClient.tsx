@@ -24,7 +24,7 @@ export function OperacaoDoDiaClient({
   const t = useT();
   const [dia, setDia] = useState(inicial.dia);
   const [gerando, setGerando] = useState(false);
-  const [aviso, setAviso] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
+  const [aviso, setAviso] = useState<{ tipo: "ok"; dia: string } | { tipo: "erro" } | null>(null);
 
   const consulta = useQuery({
     queryKey: ["operacao-do-dia", dia],
@@ -39,10 +39,13 @@ export function OperacaoDoDiaClient({
     setGerando(true);
     setAviso(null);
     try {
-      await apiClient.post<{ data: { id: string | null; dia: string } }>("/api/v1/operacao/relatorios", { dia });
-      setAviso({ tipo: "ok", texto: t("Relatório do dia salvo.") });
+      const { data } = await apiClient.post<{ data: { id: string | null; dia: string } }>(
+        "/api/v1/operacao/relatorios",
+        { dia },
+      );
+      setAviso({ tipo: "ok", dia: data.dia });
     } catch {
-      setAviso({ tipo: "erro", texto: t("Não deu para gerar o relatório agora.") });
+      setAviso({ tipo: "erro" });
     } finally {
       setGerando(false);
     }
@@ -93,10 +96,10 @@ export function OperacaoDoDiaClient({
       </div>
       {aviso && (
         <p className={`text-sm ${aviso.tipo === "erro" ? "text-red-500" : "text-text-muted"}`} role="status">
-          {aviso.texto}{" "}
+          {aviso.tipo === "ok" ? t("Relatório do dia salvo.") : t("Não deu para gerar o relatório agora.")}{" "}
           {aviso.tipo === "ok" && (
-            <Link href={`/app/operacao/relatorios/${dia}`} className="underline">
-              {t("Abrir relatório")}
+            <Link href={`/app/operacao/relatorios/${aviso.dia}`} className="underline">
+              {t("Abrir relatório")} ({aviso.dia})
             </Link>
           )}
         </p>

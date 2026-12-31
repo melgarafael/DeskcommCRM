@@ -180,8 +180,10 @@ export function instanteDe(paredePedida: HoraDeParede, fuso: string): Date {
     parede.segundo,
   );
 
-  // 1ª passada: o offset lido no palpite (o alvo interpretado como se fosse UTC).
-  const primeiro = alvo - offsetEmMinutos(new Date(alvo), fuso) * 60_000;
+  // Start with the offset from before either occurrence of a repeated wall time.
+  // Treating the wall time itself as UTC can already be past the fall-back in Lisbon.
+  const umDiaAntes = new Date(alvo - 86_400_000);
+  const primeiro = alvo - offsetEmMinutos(umDiaAntes, fuso) * 60_000;
   if (ehAHoraPedida(new Date(primeiro), fuso, parede)) return new Date(primeiro);
 
   // 2ª passada: o offset lido no instante que a 1ª encontrou. Corrige o caso em

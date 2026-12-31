@@ -34,6 +34,25 @@ describe("native social identity", () => {
       ),
     ).toBeNull();
   });
+  it("preserva a origem do envio (sentVia) que o provedor manda na saida", () => {
+    const result = parseSocialMessage(
+      {
+        ...event,
+        event: "message.sent",
+        conversation: { participantId: "customer" },
+        message: {
+          ...event.message,
+          direction: "outgoing",
+          sender: { id: "business" },
+          sentVia: "api",
+        },
+      },
+      "account-a",
+      "instagram",
+    );
+    expect(result?.sentVia).toBe("api");
+  });
+
   it("resolves outbound identity from the participant, not the business sender", () => {
     const result = parseSocialMessage(
       {

@@ -12,6 +12,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ImportDetailClient } from "@/app/app/imports/[id]/_client";
 import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 
+vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useAuth: () => ({ user: { id: "u1" }, activeOrg: { id: "o1", role: "agent" } }),
+}));
+
 const LOTE = "33333333-3333-4333-8333-333333333333";
 
 beforeEach(() => {
@@ -50,7 +54,10 @@ async function titulos(locale: "pt-BR" | "es") {
     </IdiomaProvider>,
   );
   await screen.findByText("clientes.csv");
-  return screen.getAllByRole("columnheader").map((th) => th.textContent);
+  // As colunas ordenáveis trazem a seta da ordem (↑ ↓ ↕); o que se mede aqui é o título.
+  return screen
+    .getAllByRole("columnheader")
+    .map((th) => (th.textContent ?? "").replace(/[↑↓↕]/g, "").trim());
 }
 
 describe("detalhe da importação", () => {

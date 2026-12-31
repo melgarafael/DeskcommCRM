@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import * as clock from "@/lib/agenda/fuso";
 import {
   motivoRegraInvalida,
   primeiraOcorrencia,
@@ -18,6 +19,23 @@ const iso = (d: Date | null) => d?.toISOString() ?? null;
 describe("primeiraOcorrencia", () => {
   it("converte a hora de parede do fuso para UTC", () => {
     expect(iso(primeiraOcorrencia(regra({})))).toBe("2026-11-06T13:00:00.000Z");
+  });
+});
+
+describe("scheduled messages across daylight saving transitions", () => {
+  it("keeps the daily message on the intended day when Santiago skips midnight", () => {
+    const daily = regra({ recorrencia: "diaria", inicio: "2026-09-05T00:30", tz: "America/Santiago" });
+    const next = proximaOcorrenciaDepois(daily, primeiraOcorrencia(daily));
+    // September 6 starts at 01:00. Shift 00:30 to 01:30, then resume at 00:30.
+    expect(iso(next)).toBe("2026-09-06T04:30:00.000Z");
+    expect(iso(proximaOcorrenciaDepois(daily, next!))).toBe("2026-09-07T03:30:00.000Z");
+  });
+
+  it("uses only the first 01:30 when Lisbon turns its clocks back", () => {
+    const daily = regra({ recorrencia: "diaria", inicio: "2026-10-25T01:30", tz: "Europe/Lisbon" });
+    const first = new Date("2026-10-25T00:30:00Z");
+    expect(primeiraOcorrencia(daily)).toEqual(first);
+    expect(iso(proximaOcorrenciaDepois(daily, first))).toBe("2026-10-26T01:30:00.000Z");
   });
 });
 
@@ -87,4 +105,24 @@ describe("motivoRegraInvalida", () => {
   it("recusa data mal formada", () => {
     expect(motivoRegraInvalida(regra({ inicio: "06/11/2026 09:00" }))).toBe("data_local_invalida");
   });
+});
+
+it("finds the next daily send without converting every past day to an instant", () => {
+  const daily = regra({ recorrencia: "diaria", inicio: "2023-12-22T09:00" });
+  const convert = vi.spyOn(clock, "instanteDe");
+  try {
+    const next = proximaOcorrenciaDepois(daily, new Date("2026-12-22T13:00:00Z"));
+    expect(iso(next)).toBe("2026-12-23T13:00:00.000Z");
+    // Count actual wall time conversions rather than timing a particular machine.
+    expect(convert.mock.calls.length).toBeLessThanOrEqual(32);
+  } finally {
+    convert.mockRestore();
+  }
+});
+
+it("includes the final allowed occurrence and stops before index 20,000", () => {
+  const daily = regra({ recorrencia: "diaria", inicio: "2026-01-01T09:00" });
+  const last = new Date(Date.UTC(2026, 0, 20_000, 13));
+  expect(proximaOcorrenciaDepois(daily, new Date(last.getTime() - 1))).toEqual(last);
+  expect(proximaOcorrenciaDepois(daily, last)).toBeNull();
 });

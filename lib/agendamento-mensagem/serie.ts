@@ -11,13 +11,30 @@
  *
  * Função pura: o cron só grava o que ela devolve.
  */
+import { offsetEmMinutos } from "@/lib/agenda/fuso";
 import { proximaOcorrenciaDepois, type RegraDeRecorrencia } from "@/lib/agendamento-mensagem/recorrencia";
 
-export type DesfechoDaOcorrencia = { status: "encaminhada" | "falhou" | "cancelada"; motivo: string | null };
+export type DesfechoDaOcorrencia = {
+  status: "encaminhada" | "falhou" | "cancelada";
+  motivo: string | null;
+  scheduled_at?: string;
+};
 
 /** Próximo `scheduled_at` ISO da série, ou `null` quando ela termina neste desfecho. */
 export function proximoDaSerie(regra: RegraDeRecorrencia, agora: Date, desfecho: DesfechoDaOcorrencia): string | null {
   if (desfecho.status === "cancelada" && desfecho.motivo === "sem_acesso") return null;
   const proxima = proximaOcorrenciaDepois(regra, agora);
-  return proxima ? proxima.toISOString() : null;
+  if (!proxima) return null;
+
+  if (desfecho.scheduled_at) {
+    // A skipped local time used to be stored one clock jump too early. If the
+    // corrected instant is that same occurrence, advance past it. Compare the
+    // stored schedule, since a delayed worker may be processing an earlier day.
+    const scheduled = new Date(desfecho.scheduled_at);
+    const jump = offsetEmMinutos(proxima, regra.tz) - offsetEmMinutos(scheduled, regra.tz);
+    if (jump > 0 && proxima.getTime() - scheduled.getTime() === jump * 60_000) {
+      return proximaOcorrenciaDepois(regra, proxima)?.toISOString() ?? null;
+    }
+  }
+  return proxima.toISOString();
 }

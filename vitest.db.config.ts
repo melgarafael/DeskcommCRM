@@ -18,6 +18,9 @@ export default defineConfig({
     // E o ponteiro platform do playbook (playbook-seed deleta/recria;
     // agent-no-credential depende dele). Rodar os arquivos em paralelo cria
     // interferência cross-file (flakiness real observada nos dois casos).
+    // Em série por padrão. `TEST_DB_WORKERS=N` (scripts/test-db.sh) liga o
+    // paralelo pela linha de comando com N containers, um por worker — o estado
+    // global acima continua sendo de um arquivo por vez, só que por container.
     fileParallelism: false,
     // Banco NOVO por arquivo, copiado do molde que scripts/test-db.sh preparou.
     // É o que tira a ordem de execução de dentro do veredito (issue #207): sem

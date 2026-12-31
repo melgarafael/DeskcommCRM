@@ -13,6 +13,12 @@ cd /var/www/crm
 docker compose -f docker-compose.prod.yml -f docker-compose.traefik.yml --env-file .env up -d app
 ```
 
+> **Com os trabalhadores de IA ligados, são TRÊS.** Se `TRABALHADORES_PROGRAMAS` está
+> preenchido no `.env`, todo `up -d` deste documento leva também
+> `-f docker-compose.trabalhadores.yml`, depois dos outros. Sem ele o `app` é recriado fora da
+> rede dos trabalhadores, e eles param de falar com o CRM sem aviso. A lista exata desta
+> instalação sai de `cd /var/www/crm && bash -c 'source hostgator-setup-kit/_common.sh; enter_project; dc_files'`.
+
 ### Os DOIS `-f` são obrigatórios. Sempre.
 
 Esta é a pegadinha que já derrubou o site inteiro em produção (2026-08-05).
@@ -21,7 +27,8 @@ A VPS (Hostinger) vem com um **Traefik próprio** ocupando as portas 80/443.
 `docker-compose.traefik.yml` é o ÚNICO lugar que:
 
 - coloca no contêiner `app` as labels de roteamento
-  (`traefik.http.routers.deskcomm.rule=Host(...)`);
+  (`traefik.http.routers.<projeto>.rule=Host(...)`, com o nome do projeto do
+  compose, ou `TRAEFIK_ROTA` se estiver no `.env`);
 - associa o contêiner à rede que o Traefik enxerga (`TRAEFIK_DOCKER_NETWORK`);
 - desliga o `caddy` do compose base por profile (senão dois processos brigam
   pela mesma porta).

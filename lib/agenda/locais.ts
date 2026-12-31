@@ -30,6 +30,7 @@ export const LOCAIS_DE_ATENDIMENTO: ReadonlyArray<{ valor: string; rotulo: strin
   { valor: "whatsapp", rotulo: "WhatsApp" },
   { valor: "video_link", rotulo: "Link de vídeo" },
   { valor: "google_meet", rotulo: "Google Meet" },
+  { valor: "microsoft_teams", rotulo: "Microsoft Teams" },
 ];
 
 /**

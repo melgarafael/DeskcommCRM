@@ -67,11 +67,38 @@ export interface LinhaDeVendas {
   user_id: string;
   won: number;
   lost: number;
+  /**
+   * #4918: dos `won` acima, quantos tiveram turno concluído do AGENTE de IA no
+   * contato antes do fechamento. É SUBSET de `won` — a parte com agente e a parte
+   * só humana somam o mesmo total, e `won` continua sendo o número de sempre.
+   * `0` quando não há turno registrado: ausência de dado nunca vira atribuição.
+   */
+  won_with_agent: number;
   conversations_handled: number;
   /** `null` = não medida (nenhuma conversa com par válido na janela), nunca 0. */
   avg_first_response_seconds: number | null;
   /** `null` = não medida — 0 diria "respondeu na hora zero". */
   median_first_response_seconds: number | null;
+}
+
+/**
+ * #4918: o ganho do AGENTE de IA — o negócio do qual ele é dono (`owner_kind =
+ * 'ai'`). Antes ficava fora de qualquer conta; agora tem linha própria.
+ */
+export interface LinhaDeAgente {
+  agent_id: string;
+  won: number;
+  lost: number;
+}
+
+/**
+ * #4918: fechado sem dono NENHUM (nem humano, nem agente). O balde é declarado
+ * para que a soma das partes feche com o total de ganhos da organização — e para
+ * que o que antes desaparecia em silêncio apareça como número.
+ */
+export interface BaldeSemDono {
+  won: number;
+  lost: number;
 }
 
 /** O relatório inteiro, como a tela o recebe. */
@@ -82,6 +109,10 @@ export interface RelatorioDeVendas {
   excluded_conversations: number;
   funnel: EtapaDoFunil[];
   attendants: LinhaDeVendas[];
+  /** #4918 — ganhos/perdidos por agente de IA (dono do negócio no fechamento). */
+  ai_agents: LinhaDeAgente[];
+  /** #4918 — fechados sem dono nenhum. */
+  no_owner: BaldeSemDono;
 }
 
 /**
@@ -110,6 +141,9 @@ interface PayloadDaRpc {
   attendants?: LinhaDeVendas[] | null;
   excluded_tag?: string | null;
   excluded_conversations?: number | null;
+  /** #4918 — ausentes num banco anterior à migration 9671. */
+  ai_agents?: LinhaDeAgente[] | null;
+  no_owner?: BaldeSemDono | null;
 }
 
 export interface ParametrosDaLeitura {
@@ -157,9 +191,20 @@ export async function lerRelatorioDeVendas(
       funnel: bruto.funnel ?? [],
       attendants: (bruto.attendants ?? []).map((linha) => ({
         ...linha,
+        // #4918: banco anterior à 9671 não tem o campo — 0 é "nenhum ganho com
+        // agente medido", nunca uma atribuição inventada.
+        won_with_agent: linha.won_with_agent ?? 0,
         avg_first_response_seconds: linha.avg_first_response_seconds ?? null,
         median_first_response_seconds: linha.median_first_response_seconds ?? null,
       })),
+      // #4918: lista ausente vira lista vazia e balde ausente vira zero — o
+      // relatório continua legível num banco que ainda não recebeu a migration.
+      ai_agents: (bruto.ai_agents ?? []).map((agente) => ({
+        agent_id: agente.agent_id,
+        won: agente.won ?? 0,
+        lost: agente.lost ?? 0,
+      })),
+      no_owner: { won: bruto.no_owner?.won ?? 0, lost: bruto.no_owner?.lost ?? 0 },
     },
   };
 }

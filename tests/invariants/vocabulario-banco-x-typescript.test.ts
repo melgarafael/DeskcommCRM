@@ -49,6 +49,12 @@ const PARES: Array<{
   simbolo: string;
 }> = [
   {
+    tabela: "llm_calls",
+    coluna: "motivo_da_voz",
+    arquivo: "lib/ai/voz/motivo.ts",
+    simbolo: "MOTIVOS_DA_VOZ",
+  },
+  {
     tabela: "ad_platform_connections",
     coluna: "google_api",
     arquivo: "lib/plataformas-de-anuncio/types.ts",
@@ -170,6 +176,13 @@ const PARES: Array<{
     // lib/system/update-run.ts → RunStep
     arquivo: "lib/system/update-run.ts",
     simbolo: "RunStep",
+  },
+  {
+    tabela: "system_update_schedules",
+    coluna: "status",
+    // lib/system/agendamento-contrato.ts → StatusDoAgendamento
+    arquivo: "lib/system/agendamento-contrato.ts",
+    simbolo: "StatusDoAgendamento",
   },
   {
     tabela: "channel_sessions",
@@ -506,6 +519,31 @@ const PARES: Array<{
     coluna: "status",
     arquivo: "lib/pagamentos/vocabulario.ts",
     simbolo: "SITUACOES_DO_RECEBIMENTO",
+  },
+  // Migration 9837 (ADR-0009): a cobrança do cliente final na conversa.
+  {
+    tabela: "pagamento_recebimentos",
+    coluna: "origem",
+    arquivo: "lib/pagamentos/vocabulario.ts",
+    simbolo: "ORIGENS_DO_RECEBIMENTO",
+  },
+  {
+    tabela: "pagamento_recebimentos",
+    coluna: "ao_pagar",
+    arquivo: "lib/pagamentos/vocabulario.ts",
+    simbolo: "AO_PAGAR",
+  },
+  {
+    tabela: "pagamento_recebimentos",
+    coluna: "prova",
+    arquivo: "lib/pagamentos/vocabulario.ts",
+    simbolo: "PROVAS_DO_RECEBIMENTO",
+  },
+  {
+    tabela: "pagamento_recebimentos",
+    coluna: "conferir_motivo",
+    arquivo: "lib/pagamentos/vocabulario.ts",
+    simbolo: "MOTIVOS_DE_CONFERENCIA",
   },
   {
     tabela: "cobranca_assinaturas",

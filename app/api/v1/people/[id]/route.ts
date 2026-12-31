@@ -6,7 +6,11 @@ import { extractBearer } from "@/lib/mcp/auth";
 
 import { requireRole } from "@/lib/auth/require-role";
 import { requireSupportWrite } from "@/lib/impersonate/support";
-import { getPersonHandler, patchPersonHandler } from "@/lib/crm-b2b/people-handler";
+import {
+  deletePersonHandler,
+  getPersonHandler,
+  patchPersonHandler,
+} from "@/lib/crm-b2b/people-handler";
 import {
   ctxFromAuthz,
   handleRouteError,
@@ -116,6 +120,35 @@ export async function PATCH(req: NextRequest, { params }: Ctx): Promise<Response
       authz.user.id,
       id,
       body,
+    );
+    return ok(data, { requestId });
+  } catch (e) {
+    return handleRouteError(e, requestId);
+  }
+}
+
+/**
+ * DELETE /api/v1/people/:id — exclui a pessoa (A33). Piso `manager`, o mesmo da
+ * policy `people_delete`, que já existia sem rota nem botão. Só sessão: a
+ * exclusão de pessoa não está entre as operações do token de integração.
+ */
+export async function DELETE(req: NextRequest, { params }: Ctx): Promise<Response> {
+  const requestId = requestIdOf(req);
+  const desligado = await seModuloB2bDesligado(requestId);
+  if (desligado) return desligado;
+  const supportDenied = await requireSupportWrite();
+  if (supportDenied) return supportDenied;
+  const authz = await requireRole("manager", { requestId, resource: "people" });
+  if (!authz.ok) return authz.response;
+  const { id } = await params;
+
+  try {
+    const supabase = await createClient();
+    const data = await deletePersonHandler(
+      supabase,
+      ctxFromAuthz(authz, requestId),
+      authz.user.id,
+      id,
     );
     return ok(data, { requestId });
   } catch (e) {

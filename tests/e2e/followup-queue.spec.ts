@@ -170,6 +170,15 @@ test.describe("followup queue — fila unificada (Task 7.1)", () => {
     await expect(row.locator("td").nth(3)).toContainText(/\d{2}\/\d{2}\/\d{4}/);
     await page.screenshot({ path: path.join(ARTIFACTS_DIR, "followup-7.1-01-queue-populated.png"), fullPage: true });
 
+    // A fila abre em "Em andamento", paginada, e o cabeçalho ordena a fila inteira.
+    await expect(page.getByLabel("Filtrar por status")).toContainText("Em andamento");
+    await expect(page.getByTestId("paginacao-resumo")).toContainText(/Mostrando \d+–\d+ de \d+/);
+    await page.getByTestId("ordenar-status").click();
+    await expect(page.getByRole("columnheader", { name: /Status/ })).toHaveAttribute("aria-sort", "ascending");
+    await page.getByTestId("ordenar-status").click();
+    await expect(page.getByRole("columnheader", { name: /Status/ })).toHaveAttribute("aria-sort", "descending");
+    await page.getByTestId("ordenar-next_fire_at").click();
+
     // --- 2. filtro por status e por fluxo estreitam a lista ---
     await selectFilterOption(page, "Filtrar por status", "Ativo");
     await expect(row).toBeVisible();

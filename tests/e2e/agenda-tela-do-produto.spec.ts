@@ -49,7 +49,15 @@ test.describe("a Agenda como o dono do produto a usa", () => {
     await item.click();
 
     await expect(page).toHaveURL(/\/app\/agenda/, { timeout: ESPERA });
-    await expect(page.getByTestId("tela-agenda")).toBeVisible();
+    // Escopado no `<main>` porque o CLIQUE escapa da espera da revelação, que só
+    // embrulha goto/reload/goBack/goForward (`helpers/test.ts`). Medido no run
+    // 50608182233 da `main` (antes de 2026-12-20, quando /app ainda respondia
+    // 200): o `goto("/app")` volta, a página se redireciona
+    // para `/app/inbox` por carga de documento, o clique cai nela antes da
+    // hidratação e vira navegação NATIVA para `/app/agenda` — com streaming e a
+    // cópia do servidor ainda em `<div hidden id="S:1">`, fora do `<main>`.
+    // Sem escopo, o `getByTestId` acha as duas e reprova por strict mode.
+    await expect(page.getByRole("main").getByTestId("tela-agenda")).toBeVisible();
     // `exact` NÃO é adorno aqui, e a linha do link acima já sabia disso. Sem ele
     // o nome casa por substring e o estado VAZIO da agenda ("Sua agenda está
     // livre esta semana") vira um segundo heading — dois elementos, strict mode,

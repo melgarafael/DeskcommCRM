@@ -9,6 +9,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { createAdminClient } from "@/lib/supabase/admin";
+import {
+  apagarPessoaSeFicouVazia,
+  pessoaSairiaJunto,
+} from "@/lib/crm-b2b/pessoa-vazia";
 import { revogarAcessosDoContato } from "@/lib/mcp/servidor-externo/do-agente/revogacao";
 import { logger } from "@/lib/logger";
 import { observeServiceOrigin } from "@/lib/atendimento/origem";
@@ -19,6 +23,11 @@ import { metadataDoModulo } from "@/lib/audit/ator-modulo";
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
 import { roleAtLeast } from "@/lib/auth/types";
+import {
+  efeitoDaRecusaDoAtendimentoAutomatizado,
+  preservarRecusaDoAtendimentoAutomatizado,
+  recusouAtendimentoAutomatizado,
+} from "@/lib/lgpd/recusa-registrada";
 import { ehRecusaSemInteresse } from "@/lib/lgpd/sem-interesse";
 import { canonicalPhoneBR, phoneLookupVariants } from "@/lib/channels/phone-variants";
 import { encontrarContatoPorTelefone } from "@/lib/channels/contato-por-telefone";
@@ -30,6 +39,7 @@ import {
   nomeDoIndiceUnico,
 } from "@/lib/contacts/conflito-unico";
 import { camposCpfParaGravar, hashCpf } from "@/lib/contacts/cpf";
+import { perfilDaOrganizacao } from "@/lib/legal/perfil-do-pais";
 import type { Contact } from "@/lib/types/contacts";
 import {
   abrirConversaDoContatoNovo,
@@ -65,7 +75,7 @@ import { testaComPrazo } from "@/lib/leads/padrao-do-campo-no-servidor";
 type SB = SupabaseClient;
 
 const SELECT_COLS =
-  "id, organization_id, name, display_name, address_book_name, zip_code, street, number, complement, district, city, state, email, email_normalized, phone_number, cpf_encrypted, birthdate, is_blocked, blocked_reason, is_personal, contact_type, ai_opt_out, is_anonymized, anonymized_at, is_merged_into, merged_at, consent, tags, source, source_metadata, custom_fields, created_at, updated_at, last_activity_at, first_service_at";
+  "id, organization_id, name, display_name, address_book_name, zip_code, street, number, complement, district, city, state, email, email_normalized, phone_number, cpf_encrypted, birthdate, is_blocked, blocked_reason, is_personal, contact_type, ai_opt_out, is_anonymized, anonymized_at, is_merged_into, merged_at, consent, tags, source, source_metadata, custom_fields, created_at, updated_at, last_activity_at, first_service_at, avatar_source, avatar_updated_at";
 
 /**
  * A linha como o banco devolve. `cpf_encrypted` é interno a este módulo e só diz
@@ -286,6 +296,18 @@ export async function listContactsHandler(
       // cliente mandou ou o número do identificador de chamadas.
       `email.ilike.*${s}*`,
       `phone_number.ilike.*${s}*`,
+      // ─── O ENDEREÇO TAMBÉM ACHA A PESSOA (#3494) ─────────────────────────
+      //
+      // A ficha guarda rua, bairro, cidade e CEP desde a #3494, e quem atende
+      // recebe o endereço antes do telefone ("o cliente da Rua XV"). Sem esta
+      // linha, o dado estava gravado e invisível para a única porta que a tela
+      // usa para procurar.
+      //
+      // A coluna é GERADA e sem acento pela mesma régua do nome (migration
+      // 9649): `ilike` na `street` crua repetiria o defeito da #3924 — "sao
+      // paulo" não acharia "São Paulo". Número, complemento e UF ficam fora da
+      // coluna (ruído textual); o CEP entra abaixo, pelos dígitos.
+      `endereco_sem_acento.like.*${s}*`,
     ];
     if (digits.length >= 8) {
       // 10/11 dígitos sem DDI: no Brasil é DDD+local. Sem o 55, `3284793302`
@@ -328,6 +350,18 @@ export async function listContactsHandler(
       const idsPorCpf = await idsDeContatosPorCpf(ctx, digits);
       if (idsPorCpf.length > 0) orParts.push(`id.in.(${idsPorCpf.join(",")})`);
     }
+    if (digits.length === 8) {
+      // ─── CEP DIGITADO: 8 dígitos também são endereço (#3494) ─────────────
+      //
+      // `contacts.zip_code` é TEXTO LIVRE — o produto atende fora do Brasil e a
+      // 9041 não impôs formato. Na prática o operador grava as duas formas:
+      // `80000-000` (o que o ViaCEP/BrasilAPI devolve) e `80000000` (o que sai
+      // do teclado numérico). Uma variante só acharia metade da base, então as
+      // duas vão no OR.
+      orParts.push(`zip_code.ilike.*${digits}*`);
+      const comMascara = `${digits.slice(0, 5)}-${digits.slice(5)}`;
+      if (comMascara !== digits) orParts.push(`zip_code.ilike.*${comMascara}*`);
+    }
     query = query.or(orParts.join(","));
   }
   // ⚠️ E/OU (#1274). E e OU viraram DOIS textos, e o que os separa e o
@@ -347,10 +381,13 @@ export async function listContactsHandler(
     query = query.contains("tags", q.tag);
   }
   if (q.source) query = query.eq("source", q.source);
+  if (q.responsavel === "ninguem") query = query.is("carteira_user_id", null);
+  else if (q.responsavel) query = query.eq("carteira_user_id", q.responsavel);
   // `yes` responde "quem pediu para não ser incomodado"; `no`, quem não pediu
   // opt-out. Só o opt-out: exclusão de campanha e anonimizados não entram aqui.
   if (q.blocked) query = query.eq("is_blocked", q.blocked === "yes");
   if (soContato) query = query.eq("id", soContato);
+  if (q.ids?.length) query = query.in("id", q.ids);
   // Pessoal fora da lista por padrão; `?pessoais=true` lista SÓ pessoais
   // (spec 21, etapa 13 — a tela do filtro e o desmarcar). Sem esta linha a
   // lista de Contatos furava pelo outro lado o esconderijo que o inbox
@@ -570,7 +607,8 @@ export async function getContactHandler(
  * trocado, o 23505 continua no 500: não se inventa 409 sobre um conflito que
  * não se sabe qual é.
  *
- * O `contact_id` devolvido vem SEMPRE da releitura, nunca do corpo.
+ * O `contact_id` devolvido vem SEMPRE da releitura, nunca do corpo — e só vai quando a
+ * sessão de quem pede lê a ficha. Fora da vista dela, o 409 sai com a mesma frase, sem o id.
  */
 async function erroDeConflitoUnico(
   supabase: SB,
@@ -581,6 +619,14 @@ async function erroDeConflitoUnico(
 ): Promise<ApiError | null> {
   if (erro.code !== "23505") return null;
   const idioma = ctx.idioma ?? "pt-BR";
+  const conflito = (idNaVista: string | undefined, mensagem: string) =>
+    new ApiError(
+      409,
+      "contact_exists",
+      idNaVista ? { contact_id: idNaVista } : undefined,
+      ctx.requestId,
+      mensagem,
+    );
 
   // 1) CPF e e-mail — só quando o erro NOMEIA o índice (#3084). Vem ANTES do
   //    telefone: o PATCH da tela reenvia o telefone do PRÓPRIO contato, e a
@@ -591,12 +637,18 @@ async function erroDeConflitoUnico(
     if (hash) {
       const existente = await encontrarContatoPorCpfHash(createAdminClient(), ctx.organization_id, hash);
       if (existente) {
-        return new ApiError(
-          409,
-          "contact_exists",
-          { contact_id: existente.id },
-          ctx.requestId,
-          traduzir("Já existe um contato com este CPF.", idioma),
+        // O aviso nomeia o documento do país da organização (#5285): "Outro país" não tem CPF.
+        const { documento } = await perfilDaOrganizacao(supabase, ctx.organization_id);
+        // O hash só o servidor lê; se a ficha está na vista, quem responde é a sessão, pelo id.
+        const { data: naVista } = await supabase
+          .from("contacts")
+          .select("id")
+          .eq("organization_id", ctx.organization_id)
+          .eq("id", existente.id)
+          .maybeSingle();
+        return conflito(
+          naVista ? existente.id : undefined,
+          traduzir(documento.mensagemRepetido ?? "Já existe um contato com este documento.", idioma),
         );
       }
     }
@@ -604,15 +656,9 @@ async function erroDeConflitoUnico(
   if (indice === INDICE_EMAIL) {
     const email = typeof campos.email === "string" ? campos.email : null;
     if (email) {
-      const existente = await encontrarContatoPorEmail(supabase, ctx.organization_id, email);
-      if (existente) {
-        return new ApiError(
-          409,
-          "contact_exists",
-          { contact_id: existente.id },
-          ctx.requestId,
-          traduzir("Já existe um contato com este e-mail.", idioma),
-        );
+      const naVista = await encontrarContatoPorEmail(supabase, ctx.organization_id, email);
+      if (naVista ?? (await encontrarContatoPorEmail(createAdminClient(), ctx.organization_id, email))) {
+        return conflito(naVista?.id, traduzir("Já existe um contato com este e-mail.", idioma));
       }
     }
   }
@@ -624,15 +670,13 @@ async function erroDeConflitoUnico(
   if (indice === INDICE_CPF || indice === INDICE_EMAIL) return null;
   const telefone = typeof campos.phone_number === "string" ? campos.phone_number : null;
   if (telefone) {
-    const existente = await encontrarContatoPorTelefone(supabase, ctx.organization_id, telefone);
+    // A ficha que guarda o número pode estar fora da vista de quem cadastra (pessoal de outra
+    // pessoa): o servidor a encontra, e a resposta continua sendo o 409.
+    const naVista = await encontrarContatoPorTelefone(supabase, ctx.organization_id, telefone);
+    const existente =
+      naVista ?? (await encontrarContatoPorTelefone(createAdminClient(), ctx.organization_id, telefone));
     if (existente && existente.id !== excluirId) {
-      return new ApiError(
-        409,
-        "contact_exists",
-        { contact_id: existente.id },
-        ctx.requestId,
-        traduzir("Já existe um contato com este telefone.", idioma),
-      );
+      return conflito(naVista?.id, traduzir("Já existe um contato com este telefone.", idioma));
     }
   }
 
@@ -722,7 +766,8 @@ export async function createContactHandler(
     // #2522: os DOIS campos ou NENHUM — o CHECK `contacts_cpf_consistency`
     // recusa a linha inteira se só o hash for gravado. Sem cifra disponível
     // (RPC ausente ou chave não semeada) o contato nasce SEM CPF.
-    Object.assign(insertRow, await camposCpfParaGravar(supabase, input.cpf));
+    const { documento } = await perfilDaOrganizacao(supabase, ctx.organization_id);
+    Object.assign(insertRow, await camposCpfParaGravar(supabase, input.cpf, documento));
   }
 
   const { data: created, error: insErr } = linkedLeadId
@@ -776,8 +821,12 @@ export async function createContactHandler(
   // `service_role`, e com o cliente do cookie a RPC voltava 42501 — o contato
   // gravava e a conversa nunca abria. A organização já veio de fonte confiável
   // (sessão ou token) em `ctx`, e a escolha da sessão e a RPC filtram por ela.
+  // “Salvar e iniciar conversa” delega a abertura a open-with-contact.
+  // O cadastro pelo negócio e a prospecção mantêm suas próprias regras.
+  const porta = opcoes.porta ?? "manual";
+  const escolherDepois = porta === "manual" && !linkedLeadId && input.abrir_conversa === false;
   const conversa = await abrirConversaDoContatoNovo(createAdminClient(), {
-    porta: opcoes.porta ?? "manual",
+    porta: escolherDepois ? "manual_com_escolha" : porta,
     organizationId: ctx.organization_id,
     contactId: contact.id,
     phoneNumber: contact.phone_number,
@@ -1016,14 +1065,37 @@ export async function patchContactHandler(
         ),
       );
     }
-    patch.consent = { ...anterior, ...input.consent };
+    // A recusa do atendimento automatizado permanece (`lib/lgpd/recusa-registrada.ts`). O pedido que
+    // marca concessão nessa finalidade para quem a recusou é respondido com o motivo, como a recusa
+    // "sem interesse" logo acima, e nada do pedido é gravado. Reenviar a recusa passa.
+    if (
+      "automated_service" in input.consent &&
+      recusouAtendimentoAutomatizado(anterior) &&
+      !recusouAtendimentoAutomatizado(input.consent)
+    ) {
+      throw new ApiError(
+        409,
+        "state_conflict",
+        { campo: "consent.automated_service" },
+        ctx.requestId,
+        traduzir(
+          "Este contato recusou o atendimento por IA. A edição do contato não altera essa recusa.",
+          ctx.idioma ?? "pt-BR",
+        ),
+      );
+    }
+    patch.consent = preservarRecusaDoAtendimentoAutomatizado(anterior, { ...anterior, ...input.consent });
+    // A recusa marcada pela edição do contato tem o efeito da recusa pelo formulário: liga a trava
+    // de atendimento humano e retira a autorização de IA. Sem recusa no que vai ser gravado, nada entra.
+    Object.assign(patch, efeitoDaRecusaDoAtendimentoAutomatizado(patch.consent));
   }
   if (input.cpf !== undefined) {
     // Mesma regra do create (#2522): os DOIS campos ou NENHUM. Quando a cifra
     // falha aqui, o par ANTIGO permanece intacto (hash e texto continuam do
     // mesmo CPF) — apagar só um dos dois seria a corrupção silenciosa que o
     // CHECK existe para impedir.
-    Object.assign(patch, await camposCpfParaGravar(supabase, input.cpf));
+    const { documento } = await perfilDaOrganizacao(supabase, ctx.organization_id);
+    Object.assign(patch, await camposCpfParaGravar(supabase, input.cpf, documento));
   }
 
   if (Object.keys(patch).length === 0) {
@@ -1285,10 +1357,14 @@ const VINCULOS_RESTRICT_NAO_APAGADOS: ReadonlyArray<{
  * por organização, um id alheio responderia "sem vínculos" e a tela diria que é
  * seguro excluir algo que quem chamou nem enxerga.
  */
-async function contatoExistente(supabase: SB, ctx: HandlerCtx, contactId: string): Promise<void> {
+async function contatoExistente(
+  supabase: SB,
+  ctx: HandlerCtx,
+  contactId: string,
+): Promise<{ person_id: string | null }> {
   const { data: existing, error: selErr } = await supabase
     .from("contacts")
-    .select("id, organization_id")
+    .select("id, organization_id, person_id")
     .eq("id", contactId)
     .eq("organization_id", ctx.organization_id)
     .maybeSingle();
@@ -1305,6 +1381,7 @@ async function contatoExistente(supabase: SB, ctx: HandlerCtx, contactId: string
       traduzir("Contato não encontrado.", ctx.idioma ?? "pt-BR"),
     );
   }
+  return { person_id: (existing as { person_id?: string | null }).person_id ?? null };
 }
 
 /**
@@ -1359,9 +1436,15 @@ export async function vinculosDoContatoHandler(
   supabase: SB,
   ctx: HandlerCtx,
   contactId: string,
-): Promise<{ vinculos: string[]; por_tabela: Record<string, number> }> {
-  await contatoExistente(supabase, ctx, contactId);
-  return contarVinculosRestrict(supabase, ctx, contactId);
+): Promise<{ vinculos: string[]; por_tabela: Record<string, number>; pessoa_sai_junto: boolean }> {
+  const { person_id } = await contatoExistente(supabase, ctx, contactId);
+  const contagem = await contarVinculosRestrict(supabase, ctx, contactId);
+  // Aviso do diálogo (A33): este é o último contato da pessoa, e ela sai junto.
+  // Só é `true` para quem leva a pessoa junto (gerente, administrador, e o
+  // atendente com a opção da empresa ligada); com os demais a pessoa fica.
+  // É só informação: o que barra a exclusão continua sendo `vinculos`.
+  const pessoa_sai_junto = await pessoaSairiaJunto(supabase, ctx.organization_id, person_id, contactId);
+  return { ...contagem, pessoa_sai_junto };
 }
 
 export async function deleteContactHandler(
@@ -1369,7 +1452,7 @@ export async function deleteContactHandler(
   ctx: HandlerCtx,
   contactId: string,
 ): Promise<{ id: string }> {
-  await contatoExistente(supabase, ctx, contactId);
+  const { person_id: pessoaDoContato } = await contatoExistente(supabase, ctx, contactId);
 
   const a = actorAuditPayload(ctx.actor);
 
@@ -1411,9 +1494,10 @@ export async function deleteContactHandler(
   //
   // Agora a rota chama `fn_apagar_contato_com_historico` (migration 0488), que
   // apaga as três na ordem certa do RESTRICT dentro de uma transação só: ou sai
-  // tudo, ou não sai nada. É `security invoker` — a RLS de quem chama continua
-  // valendo, e o filtro de `organization_id` é do banco (argumento + where), não
-  // do chamador. Nenhum service role entra aqui.
+  // tudo, ou não sai nada. É `security definer` (9792) e confere de quem
+  // chama o que a exclusão pede: papel, suporte com escrita, segundo fator e as
+  // conversas que a pessoa vê. O filtro de `organization_id` é do banco (argumento +
+  // where). Nenhum service role entra aqui.
   //
   // A exceção, antes da transação: os acessos OAuth do contato a servidores
   // MCP externos (9095). A cascata apaga o token, e sem ele não há revogação no
@@ -1489,6 +1573,21 @@ export async function deleteContactHandler(
     requestId: ctx.requestId,
     metadata: a.metadataActor,
   });
+
+  // A pessoa que perdeu o ÚLTIMO contato sai junto (A33) quando quem excluiu
+  // leva a pessoa junto: gerente e administrador (regra de `people_delete`), ou
+  // o atendente quando a empresa ligou a opção (doc 544). Depois da exclusão
+  // confirmada e do evento. Quem decide é `pessoa-vazia.ts`, a partir da sessão.
+  if (pessoaDoContato) {
+    await apagarPessoaSeFicouVazia(supabase, {
+      organizationId: ctx.organization_id,
+      personId: pessoaDoContato,
+      contactId,
+      actorUserId: a.actorUserId,
+      metadataActor: a.metadataActor,
+      requestId: ctx.requestId,
+    });
+  }
 
   return { id: contactId };
 }

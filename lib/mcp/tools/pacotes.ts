@@ -28,7 +28,8 @@ export type ToolBundle =
   | "reter"
   | "escalar"
   | "organizar"
-  | "evoluir";
+  | "evoluir"
+  | "agenda_feegow";
 
 export interface PacoteMeta {
   id: ToolBundle;
@@ -37,6 +38,8 @@ export interface PacoteMeta {
   explicacao: string;
   /** Ordem de exibicao — do mais comum ao mais avancado. */
   ordem: number;
+  /** Pacote opcional cuja oferta depende das ferramentas recebidas do servidor. */
+  ocultarQuandoVazio?: boolean;
 }
 
 export const PACOTES: ReadonlyArray<PacoteMeta> = [
@@ -81,6 +84,13 @@ export const PACOTES: ReadonlyArray<PacoteMeta> = [
     explicacao:
       "O agente consulta o que a empresa já sabe, aprende com os atendimentos e sugere melhorias para você aprovar.",
     ordem: 6,
+  },
+  {
+    id: "agenda_feegow",
+    rotulo: "Consultas no Feegow",
+    explicacao: "O agente consulta horários e informações no Feegow. Autorize a marcação de consultas separadamente.",
+    ordem: 7,
+    ocultarQuandoVazio: true,
   },
 ] as const;
 

@@ -21,7 +21,8 @@ import { mkdirSync } from "node:fs";
 
 import { esperarARevelacaoNasCargas, test, expect, type BrowserContext, type Page } from "./helpers/test";
 import {
-  assinaturaDe, criarPessoa, db, drenarAte, entrar, fotografarChaves, inserir, restaurarChaves, type FotoDasChaves,
+  assinaturaDe, contarAuditoria, criarPessoa, db, drenarAte, entrar, estadoDaOrg, fotografarChaves, inserir, restaurarChaves, senha,
+  type FotoDasChaves,
 } from "./helpers/cobranca";
 import { portaDoDubleDaCobranca, subirProvedorDeCobranca, type ProvedorDeCobrancaFalso } from "./fixtures/provedor-de-cobranca";
 import { gerarCpf } from "./fixtures/provedor-de-cobranca-asaas";
@@ -254,5 +255,132 @@ test("[P0] o dono gera o link de pagamento pelo card do tenant (Asaas) e a empre
       test.info().annotations.push({ type: "cleanup", description: `limpeza incompleta: orgs ${orgs.join(",")} — ${motivos}` });
       if (!falhaDoCenario) throw errosDaLimpeza[0];
     }
+  }
+});
+
+/**
+ * O percurso da empresa sem teste grátis (#7208), inteiro e pela tela: o admin
+ * da plataforma cria a empresa com o e-mail do dono errado, corrige e reenvia o
+ * convite pela página dela, e o dono aceita e chega à contratação. A empresa
+ * nasce suspensa e continua suspensa até o fim. Não precisa do dublê: a tela de
+ * contratação abre sem provedor conectado, e o pagamento é das outras specs.
+ */
+test("[P0] empresa sem teste grátis: o convite do dono é reenviado em /admin e leva à contratação", async ({ page, browser }) => {
+  test.setTimeout(180_000);
+  page.setDefaultTimeout(20_000);
+  mkdirSync(EVIDENCIA, { recursive: true });
+  const rotulo = `convite-${sufixo}`;
+  const planoSemTeste = `Sem Teste E2E ${sufixo}`;
+  const empresa = `Loja Sem Teste ${sufixo}`;
+  const pessoas: string[] = [];
+  const orgs: string[] = [];
+  let ctxDono: BrowserContext | null = null;
+  let falhaDoCenario: unknown;
+  const foto: FotoDasChaves = await fotografarChaves();
+
+  try {
+    const ligar = await db.from("platform_config").upsert(
+      { chave: "MODULO_COBRANCA", valor: "ligado", eh_segredo: false, semeado_do_env: false },
+      { onConflict: "chave" },
+    );
+    if (ligar.error) throw ligar.error;
+    const plataforma = await criarPessoa("plataforma", rotulo);
+    pessoas.push(plataforma.id);
+    const dono = await criarPessoa("dono", rotulo);
+    pessoas.push(dono.id);
+    const casa = await inserir("organizations", { slug: `cob-casa-${sufixo}`, display_name: `Casa ${sufixo}`, legal_name: "Casa", onboarded_at: new Date().toISOString() });
+    orgs.push(casa);
+    const vinculo = await db.from("user_organizations").insert({ organization_id: casa, user_id: plataforma.id, role: "admin", accepted_at: new Date().toISOString() });
+    if (vinculo.error) throw vinculo.error;
+    const pa = await db.from("platform_admins").insert({ user_id: plataforma.id, granted_by: plataforma.id, scope: "full", mfa_required: false, reason: "E2E convite do dono" });
+    if (pa.error) throw pa.error;
+    await inserir("cobranca_planos", { nome: planoSemTeste, preco_cents: 4990, intervalo: "mes", trial_dias: 0, updated_by: plataforma.id });
+
+    // ── 1. Criar pela tela, com o e-mail do dono errado ─────────────────────
+    await entrar(page, plataforma.email);
+    await page.goto("/admin/tenants/new");
+    await page.getByLabel("Nome de exibição").fill(empresa);
+    await page.getByRole("combobox", { name: "Plano de cobrança" }).click();
+    await page.getByRole("option", { name: planoSemTeste }).click();
+    await page.getByLabel("E-mail do responsável").fill(`errado-${dono.email}`);
+    const [criacao] = await Promise.all([
+      page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/api/v1/admin/tenants")),
+      page.getByRole("button", { name: "Criar organização", exact: true }).click(),
+    ]);
+    expect(criacao.status(), await criacao.text()).toBe(201);
+    const org = ((await criacao.json()) as { data: { id: string } }).data.id;
+    orgs.push(org);
+    await expect(page.getByText(/use Reenviar convite/)).toBeVisible();
+    const suspensa = { status: "suspended", suspended_kind: "cobranca" };
+    expect(await estadoDaOrg(org)).toEqual(suspensa);
+
+    // ── 2. Corrigir o e-mail e reenviar pela página da empresa ──────────────
+    await page.getByRole("link", { name: "Ver organização" }).click();
+    await page.waitForURL(`**/admin/tenants/${org}`);
+    const campo = page.getByLabel("E-mail do responsável");
+    await expect(campo).toHaveValue(`errado-${dono.email}`);
+    await campo.fill(dono.email);
+    await page.getByRole("button", { name: "Reenviar convite" }).click();
+    const link = await page.getByLabel("Link do convite").inputValue();
+    // O e2e não tem envio de e-mail: a tela entrega o link.
+    await expect(page.getByText(/Copie o link e compartilhe/)).toBeVisible();
+    await page.screenshot({ path: `${EVIDENCIA}/convite-do-dono-reenviado.png`, fullPage: true });
+    expect(await estadoDaOrg(org), "reenviar não reativa").toEqual(suspensa);
+    const convites = await db.from("team_invites").select("email, role, revoked_at").eq("organization_id", org).order("created_at");
+    if (convites.error) throw convites.error;
+    expect(convites.data).toEqual([
+      { email: `errado-${dono.email}`, role: "admin", revoked_at: expect.any(String) },
+      { email: dono.email, role: "admin", revoked_at: null },
+    ]);
+    expect(await contarAuditoria("tenant.owner_invite_resent", org)).toBe(1);
+
+    // ── 3. O dono entra pelo link, aceita e chega à contratação ─────────────
+    ctxDono = await browser.newContext();
+    ctxDono.on("page", esperarARevelacaoNasCargas);
+    const pD = await ctxDono.newPage();
+    pD.setDefaultTimeout(20_000);
+    await pD.goto(new URL(link).pathname);
+    await pD.getByRole("link", { name: /Já tenho conta/ }).click();
+    await pD.waitForURL(/\/login/);
+    await pD.getByLabel(/e-?mail/i).fill(dono.email);
+    await pD.getByLabel(/senha/i).fill(senha);
+    await pD.getByRole("button", { name: "Entrar", exact: true }).click();
+    await pD.waitForURL(/\/team\/accept-invite\//, { timeout: 60_000 });
+    await pD.getByRole("button", { name: "Aceitar convite", exact: true }).click();
+    await pD.waitForURL("**/cobranca/contratar", { timeout: 60_000 });
+    await expect(pD.getByRole("heading", { name: "Continue sua contratação" })).toBeVisible();
+    await expect(pD.getByText(empresa, { exact: true })).toBeVisible();
+    await expect(pD.getByRole("heading", { name: planoSemTeste })).toBeVisible();
+    await pD.screenshot({ path: `${EVIDENCIA}/dono-chega-a-contratacao.png`, fullPage: true });
+    expect(await estadoDaOrg(org), "o aceite não libera o CRM").toEqual(suspensa);
+
+    // ── 4. O dono assumiu: o cartão some e o servidor recusa ────────────────
+    await page.reload();
+    await expect(page.getByRole("heading", { name: empresa })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Convite do dono" })).toHaveCount(0);
+    const tarde = await page.request.post(`/api/v1/admin/tenants/${org}/owner-invite`, { data: { email: `outro-${dono.email}` } });
+    expect(tarde.status(), await tarde.text()).toBe(409);
+  } catch (erro) {
+    falhaDoCenario = erro;
+    throw erro;
+  } finally {
+    // Cada passo no seu try: uma falha não pode deixar as chaves da instalação ligadas para a próxima spec.
+    const errosDaLimpeza: unknown[] = [];
+    const limpar = async (passo: () => PromiseLike<{ error: unknown } | void>) => {
+      try {
+        const r = await passo();
+        if (r?.error) throw r.error;
+      } catch (e) {
+        errosDaLimpeza.push(e);
+      }
+    };
+    await limpar(() => restaurarChaves(foto));
+    await limpar(async () => ctxDono?.close());
+    await limpar(() => db.from("cobranca_assinaturas").delete().in("organization_id", orgs));
+    await limpar(() => db.from("organizations").delete().in("id", orgs));
+    await limpar(() => db.from("cobranca_planos").delete().eq("nome", planoSemTeste));
+    await limpar(() => db.from("platform_admins").delete().in("user_id", pessoas));
+    for (const id of pessoas) await limpar(() => db.auth.admin.deleteUser(id));
+    if (errosDaLimpeza.length && !falhaDoCenario) throw errosDaLimpeza[0];
   }
 });

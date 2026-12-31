@@ -104,8 +104,8 @@ describe("TEXTO SOLTO passa pela correção do turno mudo também na prévia (#3
   });
 
   it("silêncio SEM texto é decisão já tomada — não gasta uma chamada de modelo", () => {
-    // O `CORRECAO_DO_TURNO_MUDO` autoriza o modelo a encerrar sem chamar nada
-    // (#2938): pedir de novo sem texto solto pagaria para ouvir a mesma coisa.
+    // O gate inicial do rascunho continua estreito. Quando a correção roda,
+    // porém, silêncio deliberado exige finish_without_reply.
     for (const vazio of ["", "   \n  "])
       expect(
         previaPedeCorrecaoDoTurnoMudo({
@@ -203,7 +203,7 @@ describe("o motor e a tela usam ESTAS decisões", () => {
     // Presença de texto, não comportamento: o closure do turno não roda sozinho.
     const motor = ler("lib/agent-engine/agent/inbound-turn.ts");
     expect(motor).toMatch(/saidaTruncada: saidaTruncada \|\| correcaoTruncou/);
-    expect(motor).toMatch(/tetoNaCorrecao = tetoDePassosAtingido\(\{/);
+    expect(motor).toMatch(/tetoNaCorrecao = !silencioDeclarado && tetoDePassosAtingido\(\{/);
     expect(motor).toMatch(/\}\) \|\| tetoNaCorrecao/);
   });
 
@@ -213,5 +213,22 @@ describe("o motor e a tela usam ESTAS decisões", () => {
       /temOfertaAoAtendente\(body, result\.proposals, result\.impediments\[0\]\?\.code\)/,
     );
     expect(drafts).toMatch(/when \$4::boolean then 'pending' else 'failed'/);
+  });
+});
+
+
+describe("a correção sem decisão não se apresenta como silêncio deliberado", () => {
+  it("ausência de envio e de decisão explícita tem código de falha", () => {
+    const desfecho = semCandidato({ correcaoSemDesfecho: true });
+    expect(desfecho?.code).toBe("correction_no_decision");
+    expect(desfecho?.message).toContain("sem declarar uma decisão válida");
+    expect(temOfertaAoAtendente("", [{ tool: "save_lead_note", arguments: {} }], desfecho?.code)).toBe(false);
+  });
+
+  it("decisão válida, candidato e impedimento anterior preservam seus desfechos", () => {
+    expect(semCandidato({ correcaoSemDesfecho: false })?.code).toBe("no_candidate");
+    expect(semCandidato({ candidatos: 1, correcaoSemDesfecho: true })).toBeNull();
+    expect(semCandidato({ impedimentos: 1, correcaoSemDesfecho: true })).toBeNull();
+    expect(semCandidato({ saidaTruncada: true, correcaoSemDesfecho: true })?.code).toBe("output_truncated");
   });
 });

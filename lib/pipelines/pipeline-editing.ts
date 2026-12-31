@@ -332,6 +332,114 @@ export function regrasQueApontamPara(regras: RegraDeAutomacao[], pipelineId: str
 }
 
 /**
+ * A ORDEM DOS CAMPOS DO FUNIL (#4043) — a regra que permite reordenar sem tocar
+ * em atributo nenhum.
+ *
+ * ⚠️ A FORMA ESCOLHIDA É A LISTA DE CHAVES, NÃO A LISTA DE CAMPOS. Aceitar
+ * `settings.fields` inteiro por aqui abriria a segunda porta de escrita do
+ * `settings` — a que recria campo, apaga opção e reescreve `mostrar_quando` sem
+ * passar pelo `pipelineConfigPatchSchema`. Com as CHAVES na ordem, a única coisa
+ * que se pede é uma PERMUTAÇÃO: o handler pega os objetos que já estão gravados,
+ * na ordem pedida, e devolve. Nenhum campo nasce, nenhum morre, nenhum atributo
+ * é reescrito — e o `custom_fields` dos negócios continua válido porque é lido
+ * POR CHAVE.
+ *
+ * ⚠️ PERMUTAÇÃO EXATA OU NADA. Chave inventada, campo deixado de fora e chave
+ * repetida são recusados com o nome na frase, e não "consertados" em silêncio:
+ * uma lista truncada gravaria o funil sem o campo que faltou, e o card deixaria
+ * de desenhar um dado que continua no banco. Quem chama traduz a recusa em 400.
+ *
+ * O `settings` vem cru do jsonb (`unknown`), porque é jsonb livre: campo sem
+ * chave e chave repetida são estados que existem em funil velho, e a resposta é
+ * recusar com o motivo — nunca deixar o item sumir da lista no caminho.
+ */
+export type OrdemDosCampos = { ok: true; fields: unknown[] } | { ok: false; erro: string };
+
+export function reordenarCamposDoFunil(
+  settings: Record<string, unknown> | null | undefined,
+  ordem: readonly string[],
+): OrdemDosCampos {
+  const bruto: unknown[] | null =
+    settings && Array.isArray(settings.fields) ? (settings.fields as unknown[]) : null;
+  if (!bruto || bruto.length === 0) {
+    return { ok: false, erro: "Este funil não tem campos personalizados para reordenar." };
+  }
+
+  const atuais: string[] = [];
+  for (let i = 0; i < bruto.length; i++) {
+    const item = bruto[i];
+    const chave =
+      item && typeof item === "object" && !Array.isArray(item)
+        ? (item as { key?: unknown }).key
+        : undefined;
+    if (typeof chave !== "string" || chave.length === 0) {
+      return {
+        ok: false,
+        erro:
+          `O campo na posição ${i + 1} deste funil está sem chave. Abra o editor de campos e dê ` +
+          `uma chave a ele antes de reordenar.`,
+      };
+    }
+    atuais.push(chave);
+  }
+
+  // Chave repetida NO FUNIL: a ordem não tem resposta única, então nenhuma lista
+  // de chaves descreve o que fazer com as duas cópias.
+  const repetidas = [...new Set(atuais.filter((chave, i) => atuais.indexOf(chave) !== i))];
+  if (repetidas.length > 0) {
+    return {
+      ok: false,
+      erro:
+        `Este funil tem mais de um campo com a chave ${lista(repetidas)}. Cada campo precisa de ` +
+        `uma chave própria antes de reordenar.`,
+    };
+  }
+
+  const vistas = new Set<string>();
+  for (const chave of ordem) {
+    if (vistas.has(chave)) {
+      return {
+        ok: false,
+        erro:
+          `A chave «${chave}» aparece mais de uma vez na ordem enviada. Cada campo ocupa uma ` +
+          `posição só.`,
+      };
+    }
+    vistas.add(chave);
+  }
+
+  const existentes = new Set(atuais);
+  const inventadas = ordem.filter((chave) => !existentes.has(chave));
+  if (inventadas.length > 0) {
+    return {
+      ok: false,
+      erro:
+        `A ordem cita campo que este funil não tem: ${lista(inventadas)}. Recarregue a página e ` +
+        `tente de novo.`,
+    };
+  }
+
+  const faltando = atuais.filter((chave) => !vistas.has(chave));
+  if (faltando.length > 0) {
+    return {
+      ok: false,
+      erro:
+        `A ordem deixou de fora ${lista(faltando)}. Ela precisa listar todos os campos deste ` +
+        `funil, e só eles — reordenar não pode apagar campo.`,
+    };
+  }
+
+  // Percorre a ORDEM PEDIDA e busca o objeto já gravado: é o mesmo objeto, não
+  // uma cópia normalizada, e é por isso que opção, `mostrar_quando`,
+  // `obrigatorio_em`, `allow_new` e `multiple` viajam intactos.
+  const fields: unknown[] = [];
+  for (const chave of ordem) {
+    fields.push(bruto[atuais.indexOf(chave)]);
+  }
+  return { ok: true, fields };
+}
+
+/**
  * As etapas com que um funil novo nasce.
  *
  * ⚠️ FUNIL SEM ETAPA É QUADRO MORTO — a doutrina do sistema vivo em uma linha: o

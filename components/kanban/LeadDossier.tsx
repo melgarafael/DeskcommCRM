@@ -13,6 +13,9 @@ import { useContatosRelacionados } from "@/hooks/leads/useContatosRelacionados";
 import type { Lead } from "@/lib/types/leads";
 import { ArrowLeft, ArrowsOutSimple } from "@/lib/ui/icons";
 import { ContatoDoNegocio } from "./ContatoDoNegocio";
+import { OutrosNegociosDoContato } from "./OutrosNegociosDoContato";
+import { AnotacoesDoCliente } from "@/components/inbox/AnotacoesDoCliente";
+import { podeEditarDiagnostico } from "@/lib/contacts/diagnostico-do-contato";
 import { NiveisDaOrigem } from "@/components/contacts/NiveisDaOrigem";
 import { origemDoContato } from "@/lib/leads/origem-do-contato";
 import { AtalhosDoNegocio } from "./AtalhosDoCard";
@@ -30,6 +33,7 @@ import { EtapaNoDossie } from "./EtapaNoDossie";
 import { BarraDeEtapas } from "./BarraDeEtapas";
 import { diasNaEtapa, type EtapaDaBarra } from "@/lib/kanban/barra-de-etapas";
 import { SecaoDoDossie, useSecoesRecolhidas } from "./SecaoDoDossie";
+import { CobrancasDoCliente } from "@/components/pagamentos/CobrancasDoCliente";
 import { VendasDoNegocio } from "@/components/vendas/VendasDoNegocio";
 import { resolveLeadOwner } from "@/lib/kanban/owner";
 import type { AtalhoDoCard } from "@/lib/leads/atalhos-do-card";
@@ -235,6 +239,15 @@ export function LeadDossier({
   // que a rota de decisão exige (`requireRole("agent")`). Abaixo disso a fila
   // ainda aparece — ler o que a IA leu é informação —, mas sem os botões.
   const podeConfirmarDoDocumento = podeEditarTarefas;
+  /**
+   * AS ANOTAÇÕES DO CLIENTE (#5713): quem edita o bloco do topo.
+   *
+   * A régua é a MESMA da aba Diagnóstico da ficha — `podeEditarDiagnostico`, a
+   * função que a ficha usa: `agent`+ e o acompanhamento administrativo só
+   * grava em `full`. O contato anonimizado o próprio bloco confere, porque é
+   * ele quem lê a ficha; aqui só existe o `contact_id`.
+   */
+  const podeEditarAnotacao = podeEditarDiagnostico({}, user, activeOrg?.role ?? null);
   // Classificar como não comercial é decisão sobre o negócio: a rota exige
   // `requireRole("agent")` + `requireSupportWrite`, a MESMA régua de editar
   // tarefas (suporte temporário lê, não escreve).
@@ -329,6 +342,30 @@ export function LeadDossier({
       </button>
     </div>
   );
+
+  /**
+   * AS ANOTAÇÕES DO CLIENTE (#5713) — no TOPO, e não numa seção no meio.
+   *
+   * O componente é o MESMO do Inbox (`AnotacoesDoCliente`): mesma fonte
+   * (`custom_fields.diag_observacoes`), mesma gravação que relê a ficha antes
+   * do `PATCH` e toca só essa chave, mesmas regras de permissão. Um segundo
+   * editor aqui divergiria na primeira mudança de regra.
+   *
+   * A POSIÇÃO é o pedido: quem abre o card quer ler a anotação antes de
+   * decidir qual conversa retomar, sem rolar. Por isso o bloco fica logo abaixo
+   * do cabeçalho (onde mora a barra de etapas) e acima das seções recolhíveis.
+   * Negócio sem contato vinculado não monta nada — não há ficha para ler.
+   */
+  const anotacoesDoCliente = lead.contact_id ? (
+    <div data-testid="dossie-anotacoes" className="rounded-md border border-border p-3">
+      <AnotacoesDoCliente
+        key={lead.contact_id}
+        contactId={lead.contact_id}
+        usuarioId={user.id}
+        podeEditar={podeEditarAnotacao}
+      />
+    </div>
+  ) : null;
 
   /* O score NÃO aparece na timeline: recálculo é telemetria e não emite
      atividade (silêncio para telemetria, pulso para mudança de estado).
@@ -511,8 +548,8 @@ export function LeadDossier({
         titulo={lead.title}
         moeda={(lead.currency ?? activeOrg?.currency ?? MOEDA_PADRAO).toUpperCase()}
         somenteLeitura={!podeEditarTarefas}
-        semRegistrar
       />
+      <CobrancasDoCliente leadId={lead.id} />
     </SecaoDoDossie>
   );
 
@@ -576,6 +613,7 @@ export function LeadDossier({
           {carimboDoScore}
         </header>
 
+        {anotacoesDoCliente}
         {atalhosDoNegocio}
         {classificacaoComercial}
         {conversa}
@@ -584,6 +622,12 @@ export function LeadDossier({
           {/* O que se lê e se preenche. */}
           <div className="flex min-w-0 flex-col gap-4">
             {contato}
+            <OutrosNegociosDoContato
+              contactId={lead.contact_id}
+              leadAtualId={lead.id}
+              ativo={emFoco}
+              moedaPadrao={activeOrg?.currency ?? MOEDA_PADRAO}
+            />
             {numeros}
             {dadosDoNegocio}
             {vendas}
@@ -639,10 +683,17 @@ export function LeadDossier({
 
         {cabecalhoVivo}
         {carimboDoScore}
+        {anotacoesDoCliente}
         {atalhosDoNegocio}
         {classificacaoComercial}
         {conversa}
         {contato}
+        <OutrosNegociosDoContato
+          contactId={lead.contact_id}
+          leadAtualId={lead.id}
+          ativo={emFoco}
+          moedaPadrao={activeOrg?.currency ?? MOEDA_PADRAO}
+        />
         {numeros}
         {dadosDoNegocio}
         {vendas}

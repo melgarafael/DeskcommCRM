@@ -31,7 +31,11 @@ vi.mock("@/lib/event-log/dispatcher", () => ({
   dispatchEvent: (row: unknown) => dispatch(row),
 }));
 
-import { DETALHE_TECNICO, IA_QUE_NAO_RESPONDEU } from "@/lib/event-log/aviso-de-evento-morto";
+import {
+  DETALHE_TECNICO,
+  IA_QUE_NAO_RESPONDEU,
+  MENSAGEM_DO_NUMERO_OFICIAL_INTERROMPIDA,
+} from "@/lib/event-log/aviso-de-evento-morto";
 import { drainEventLog } from "@/lib/event-log/drain";
 
 interface Chamada {
@@ -448,6 +452,27 @@ describe("drainEventLog — evento morto abre aviso na Central", () => {
     expect(String(aviso!.payload?.title)).not.toContain(MORIBUNDO.event_type);
     expect(String(aviso!.payload?.body)).toContain(MORIBUNDO.event_type);
     expect(String(aviso!.payload?.body)).toContain("abre o seu próprio");
+  });
+
+  it("o aviso aberto da mensagem do número oficial interrompida NÃO cala o de outro processamento (#6301)", async () => {
+    // Mesmo molde do caso da IA: a Central tem aberto só o aviso da entrega da
+    // Meta que caiu no meio. Sem excluir esse título, a morte da mídia some.
+    dispatch.mockResolvedValue([{ consumer_key: "media-derive.v1", status: "error", detail: "timeout" }]);
+    const soOAvisoDaInterrompidaAberto = (feitas: Chamada[]) => {
+      const consulta = [...feitas]
+        .reverse()
+        .find((c) => c.tabela === "agent_inbox_items" && c.op === "select");
+      const exclui = consulta?.filtros.some(
+        ([op, coluna, valor]) =>
+          op === "neq" && coluna === "title" && valor === MENSAGEM_DO_NUMERO_OFICIAL_INTERROMPIDA.titulo,
+      );
+      return exclui ? null : { id: "aviso-da-interrompida" };
+    };
+    const { admin, chamadas } = dublarAdmin([MORIBUNDO], soOAvisoDaInterrompidaAberto);
+
+    await drainEventLog(admin as never);
+
+    expect(avisos(chamadas), "o aviso da mensagem interrompida engoliu a morte de outro processamento").toHaveLength(1);
   });
 
   it("mil eventos mortos na mesma rodada abrem UM aviso, não mil", async () => {

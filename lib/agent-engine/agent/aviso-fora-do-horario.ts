@@ -72,6 +72,8 @@
  * produção ficam em import DINÂMICO: o topo deste arquivo tem de carregar num
  * teste unitário sem ambiente, sem `@/lib/env` e sem a cadeia de guardrails.
  */
+import type { createAdminClient } from '@/lib/supabase/admin';
+
 import type { Queryable } from '../queue/queue';
 import { decidePacing } from '../pacing/engine';
 import {
@@ -426,13 +428,15 @@ type LogDoAviso = { warn(mensagem: string, meta?: unknown): void };
 /**
  * As portas reais sobre o `pg.Pool` da sessão e o client do app.
  *
- * `supabase` é `unknown` na assinatura e convertido no ponto de uso: este
- * módulo não importa o handler no topo (ele valida ambiente ao carregar, e o
- * teste unitário deste arquivo morreria antes da primeira asserção).
+ * `supabase` é o cliente ADMIN por contrato: o único ponto de produção que o
+ * passa é `inbound-turn`, com o client de service role de `CrmEdgeConfig`. O
+ * `import type` some na compilação, então este módulo continua carregando num
+ * teste unitário sem `@/lib/env` — o handler que valida ambiente só entra pelo
+ * import dinâmico no ponto de uso.
  */
 export function portasDeProducao(
   db: Queryable,
-  supabase: unknown,
+  supabase: ReturnType<typeof createAdminClient>,
   log?: LogDoAviso,
 ): PortasDoAviso {
   return {

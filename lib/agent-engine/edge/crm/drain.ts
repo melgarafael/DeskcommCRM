@@ -7,8 +7,10 @@
  *   - organization_id vem da LINHA do evento (fonte confiável), nunca do payload;
  *   - at-least-once + dedup: claim CAS (pending→processing) + unique
  *     (organization_id, source_event_id) em job_queue com captura de 23505;
- *   - coalescência de rajada: mensagens do MESMO contato dentro da janela de
- *     debounce viram UM job (o turno lê o histórico completo e responde a todas);
+ *   - coalescência de rajada: mensagens do MESMO contato na MESMA CONVERSA
+ *     dentro da janela de debounce viram UM job (o turno lê o histórico completo
+ *     daquela conversa e responde a todas). Números diferentes do mesmo contato
+ *     são conversas diferentes e ganham um turno cada (#5926);
  *   - grupos @g.us: skip (regra dura nº 12), exceto quando a chave POR GRUPO
  *     `ia_responde` liberou a IA (#2729) — evento marcado done sem job;
  *   - eventos 'processing' órfãos (crash do worker) voltam a 'pending' por timeout.
@@ -39,6 +41,19 @@ import {
 import { midiaDerivavelPendente } from './midia-derivavel';
 import { haQuemAtendaASessao } from '@/lib/ai/agents/quem-atende-a-sessao';
 import { decidirElegibilidadeDaConversa } from '@/lib/ai/elegibilidade/consulta-pg';
+import type { MotivoDeElegibilidade } from '@/lib/ai/elegibilidade/gate';
+import { marcarPendenciaNaPausa } from '@/lib/escalacao/pendencia-na-pausa';
+
+/**
+ * Os vetos da elegibilidade que são a PAUSA (a conversa com a equipe) e deixam a
+ * mensagem pendente para a devolução (#5593). Os outros (allowlist, opt-out,
+ * contato interno, organização ou canal fora) não têm devolução que a responda.
+ */
+const MOTIVOS_DA_PAUSA: ReadonlySet<MotivoDeElegibilidade> = new Set([
+  'force_human',
+  'conversa_silenciada',
+  'conversa_de_humano',
+]);
 import { deveCederTurnoAoRetorno } from '@/lib/followup/ceder-turno-ao-retorno';
 import { grupoLiberaIa } from '@/lib/grupos/ia-no-grupo';
 import { ehOperante } from '@/lib/organizacao/operante';
@@ -51,6 +66,8 @@ const dispatchPayloadSchema = z
     contact_id: z.string().uuid(),
     channel_session_id: z.string().uuid(),
     inbound_message_id: z.string().uuid(),
+    // #6519: a mensagem que abriu o turno é uma reação à última do agente.
+    reacao: z.boolean().optional(),
   })
   .passthrough();
 
@@ -393,25 +410,59 @@ async function processEvent(
   // confia nisso) com desempate por `created_at` (ordem de INGESTÃO, uma
   // mensagem por webhook) dá recência determinística.
   //
-  // #2797: a REAÇÃO (👍) é linha inbound, mas não emite
+  // #2797: a REAÇÃO (👍) é linha inbound mas, por desenho, não emite
   // `ai_agent.dispatch_requested` (`lib/channels/reacao.ts`) — não tem turno
   // próprio. Contada aqui, ela tornava "superado" o texto que ela segue, e
   // ninguém respondia. Mesmo filtro de `loadLastInboundBody` (follow-up).
-  const { rows: ultimaInbound } = await pool.query<{ id: string }>(
-    `select id from messages
-     where organization_id = $1 and conversation_id = $2 and direction = 'inbound'
-       and type <> 'reaction'
-     order by coalesce(sent_at, created_at) desc, created_at desc, id desc
-     limit 1`,
-    [event.organization_id, p.conversation_id],
-  );
-  if (ultimaInbound[0] !== undefined && ultimaInbound[0].id !== p.inbound_message_id) {
-    log.info('drain: evento superado por inbound mais recente — turno pulado (sem gasto)', {
-      event_id: event.id,
-      inbound_message_id: p.inbound_message_id,
-      ultima_inbound_id: ultimaInbound[0].id,
-    });
-    return 'processado';
+  // #6519: a exceção é a reação que o agente optou por abrir turno
+  // (`p.reacao`), que passa pelo ramo próprio abaixo — lá ela é a inbound
+  // mais nova do evento, e só outra inbound posterior a supera.
+  let agentConfigDaReacao: PublishedAgentConfig | null | undefined;
+  if (p.reacao === true) {
+    // #6519 — a reação só abre turno com a opção do agente ligada. O ingest
+    // já só emite o evento nesse caso; esta é a defesa em profundidade para
+    // evento antigo/reconstruído. A reação mais nova é a DESTE evento (se
+    // outra inbound qualquer veio depois, ela é que tem turno próprio).
+    const { rows: ultimaReacao } = await pool.query<{ id: string }>(
+      `select id from messages
+       where organization_id = $1 and conversation_id = $2 and direction = 'inbound'
+       order by coalesce(sent_at, created_at) desc, created_at desc, id desc
+       limit 1`,
+      [event.organization_id, p.conversation_id],
+    );
+    if (ultimaReacao[0] !== undefined && ultimaReacao[0].id !== p.inbound_message_id) {
+      log.info('drain: reação superada por inbound mais recente — turno pulado (sem gasto)', {
+        event_id: event.id,
+        inbound_message_id: p.inbound_message_id,
+        ultima_inbound_id: ultimaReacao[0].id,
+      });
+      return 'processado';
+    }
+    agentConfigDaReacao = await agenteDoEvento(pool, event, p, log);
+    if (agentConfigDaReacao?.reacaoAbreTurno !== true) {
+      log.info('drain: reação sem a opção do agente — turno pulado (sem gasto)', {
+        event_id: event.id,
+        inbound_message_id: p.inbound_message_id,
+      });
+      return 'processado';
+    }
+  } else {
+    const { rows: ultimaInbound } = await pool.query<{ id: string }>(
+      `select id from messages
+       where organization_id = $1 and conversation_id = $2 and direction = 'inbound'
+         and type <> 'reaction'
+       order by coalesce(sent_at, created_at) desc, created_at desc, id desc
+       limit 1`,
+      [event.organization_id, p.conversation_id],
+    );
+    if (ultimaInbound[0] !== undefined && ultimaInbound[0].id !== p.inbound_message_id) {
+      log.info('drain: evento superado por inbound mais recente — turno pulado (sem gasto)', {
+        event_id: event.id,
+        inbound_message_id: p.inbound_message_id,
+        ultima_inbound_id: ultimaInbound[0].id,
+      });
+      return 'processado';
+    }
   }
 
   // UMA VOZ: se o gatilho "cliente voltou" enrollaria neste inbound, o LLM
@@ -456,6 +507,7 @@ async function processEvent(
     where a.organization_id=$1 and a.archived_at is null and a.operation_mode='assisted' and v.status='published'
     and(v.channel_session_id=$2 or exists(select 1 from ai_routers r where r.organization_id=a.organization_id and r.channel_session_id=$2 and r.is_active and(r.fallback_agent_id=a.id or exists(select 1 from ai_router_members m where m.organization_id=r.organization_id and m.router_id=r.id and m.agent_id=a.id))))) as available`,[event.organization_id,p.channel_session_id]);
   const canAssist=assistance[0]?.available===true;
+  let puladoPor: MotivoDeElegibilidade | null = null;
   try {
     const elegib = await decidirElegibilidadeDaConversa(pool, {
       organizationId: event.organization_id,
@@ -478,7 +530,7 @@ async function processEvent(
         conversation_id: p.conversation_id,
         motivo: elegib.motivo,
       });
-      return 'processado';
+      puladoPor = elegib.motivo;
     }
   } catch (err) {
     // Falha da consulta de elegibilidade NÃO derruba o drain e NÃO bloqueia o
@@ -489,9 +541,30 @@ async function processEvent(
       error: (err instanceof Error ? err.message : String(err)).slice(0, 160),
     });
   }
+  if (puladoPor !== null) {
+    // #5593: a conversa está com a equipe (pausa). Sem agente assistido, este é
+    // o ÚNICO lugar em que a mensagem é descartada: o `inbound_turn`, que
+    // gravaria o marcador, nem chega a existir. Mesmo formato do turno
+    // (`crm_event_id` = o id deste evento). Fora do `try` acima: a falha da
+    // gravação propaga e o evento re-tenta, em vez de cair no "elegibilidade
+    // falhou, segue para o turno".
+    if (MOTIVOS_DA_PAUSA.has(puladoPor) && p.reacao !== true) {
+      await marcarPendenciaNaPausa(pool, {
+        organization_id: event.organization_id,
+        kind: 'inbound_turn',
+        payload: {
+          conversation_id: p.conversation_id,
+          inbound_message_id: p.inbound_message_id,
+          crm_event_id: event.id,
+        },
+      });
+    }
+    return 'processado';
+  }
 
   // O agente da conversa: a janela de rajada (lá embaixo) e a foto (aqui).
-  const agentConfig = await agenteDoEvento(pool, event, p, log);
+  // Na reação ele já foi lido antes do gate de elegibilidade — não consulta de novo.
+  const agentConfig = agentConfigDaReacao !== undefined ? agentConfigDaReacao : await agenteDoEvento(pool, event, p, log);
   // Ele vê as fotos (9108)? Só decide sozinho quando a resposta é SIM: quem
   // responde o turno é escolhido depois, por `resolveTurnAgent` (roteador,
   // campanha), e pode ser outro agente, que vê.
@@ -594,8 +667,10 @@ async function processEvent(
     });
   }
 
-  // Coalescência: já existe job PENDING futuro deste contato → esta mensagem
-  // entra de carona (o turno lê o histórico completo). Evento vira done.
+  // Coalescência: já existe job PENDING futuro deste contato NESTA conversa →
+  // esta mensagem entra de carona (o turno lê o histórico completo da conversa).
+  // Evento vira done. A conversa faz parte da chave: o job de outro número do
+  // mesmo contato não recebe esta mensagem (#5926).
   //
   // A janela e a exclusão do job em HOLD (`held_run_after` no payload — a lição
   // do #830) moram em ./debounce.ts, com teste próprio.
@@ -608,7 +683,11 @@ async function processEvent(
   };
   const rajada = await decidirRajada(
     pool,
-    { organizationId: event.organization_id, contactId: p.contact_id },
+    {
+      organizationId: event.organization_id,
+      contactId: p.contact_id,
+      conversationId: p.conversation_id,
+    },
     ajustes.debounceMs,
     Date.now(),
     // Só é chamada quando o candidato à carona está adiado pela janela (#3383),

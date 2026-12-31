@@ -34,7 +34,7 @@ import {
   MENSAGEM_PROVEDOR_DESLIGADO,
   provedorDesligadoNaInstalacao,
 } from "@/lib/ai/pontos/provedores-oferecidos";
-import { requireOnboardingCtx, OnboardingError } from "./_shared";
+import { requireOnboardingCtx, recusaEmTexto, OnboardingError } from "./_shared";
 
 export type ResultadoDaChave =
   | {
@@ -63,7 +63,7 @@ export async function salvarChaveDaIa(formData: FormData): Promise<ResultadoDaCh
   try {
     ctx = await requireOnboardingCtx();
   } catch (err) {
-    if (err instanceof OnboardingError) return { ok: false, erro: "Sua sessão expirou. Entre de novo." };
+    if (err instanceof OnboardingError) return { ok: false, erro: recusaEmTexto(err, "Sua sessão expirou. Entre de novo.") };
     throw err;
   }
 

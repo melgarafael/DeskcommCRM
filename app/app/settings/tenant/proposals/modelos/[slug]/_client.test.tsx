@@ -39,6 +39,30 @@ describe("EditorDeModelo", () => {
     post.mockResolvedValue({ data: { slug: "empresa_portal" } });
   });
 
+  it("permite dispensar itens no modelo e grava a escolha", async () => {
+    render(<EditorDeModelo slug="ecommerce" />);
+    const opcao = await screen.findByRole("checkbox", { name: "Mostrar tabela de itens e total na proposta" });
+    expect(opcao).toBeChecked();
+    fireEvent.click(opcao);
+    fireEvent.click(screen.getByRole("button", { name: "Salvar modelo" }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(
+      "/api/v1/settings/proposal-templates/ecommerce",
+      expect.objectContaining({ mostrar_itens: false }),
+    ));
+  });
+
+  it("permite usar condições escritas no modelo sem repetir as condições da proposta", async () => {
+    render(<EditorDeModelo slug="ecommerce" />);
+    const opcao = await screen.findByRole("checkbox", { name: "Mostrar condições da proposta no PDF" });
+    expect(opcao).toBeChecked();
+    fireEvent.click(opcao);
+    fireEvent.click(screen.getByRole("button", { name: "Salvar modelo" }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith(
+      "/api/v1/settings/proposal-templates/ecommerce",
+      expect.objectContaining({ mostrar_condicoes: false }),
+    ));
+  });
+
   it("modelo da plataforma abre só leitura (sem botão Salvar modelo)", async () => {
     get.mockResolvedValue({
       data: { ...MODELO_EMPRESA, origem: "plataforma", nome: "E-commerce" },
@@ -127,6 +151,35 @@ describe("EditorDeModelo", () => {
       "Este modelo quase não pede nada ao cliente: a IA não saberá o que perguntar.",
     );
     expect(screen.queryByText("Este modelo vai pedir ao cliente:")).toBeNull();
+  });
+
+  it("todas as caixas de marcar têm alvo de 44px abaixo de md (as novas e as já existentes)", async () => {
+    // Medido a 375px na prova do #6277: cada caixa ficava com 20px de altura
+    // (a linha de `text-sm`), no mesmo padrão das caixas "Obrigatória". O
+    // conserto vale para todas juntas, não só para as duas novas.
+    render(<EditorDeModelo slug="ecommerce" />);
+    await screen.findByDisplayValue("Resumo");
+    const novas = [
+      screen.getByRole("checkbox", { name: "Mostrar tabela de itens e total na proposta" }),
+      screen.getByRole("checkbox", { name: "Mostrar condições da proposta no PDF" }),
+    ];
+    const obrigatorias = screen.getAllByRole("checkbox", { name: "Obrigatória" });
+    const condicionais = screen.getAllByRole("checkbox", { name: "Só aparece se tiver dado" });
+    expect(obrigatorias).toHaveLength(2);
+    expect(condicionais).toHaveLength(2);
+    for (const caixa of [...novas, ...obrigatorias, ...condicionais]) {
+      // O ELEMENTO CLICÁVEL é o `<label>`: nas caixas antigas ele próprio tem a
+      // altura; nas migradas para `CheckboxField` o `::after` do rótulo cobre o
+      // contêiner de 44px (`after:inset-0` + `min-h-11` no contêiner).
+      const rotulo = caixa.closest("label") ?? (caixa as HTMLInputElement).labels?.[0];
+      expect(rotulo).toBeTruthy();
+      if (rotulo!.className.includes("after:")) {
+        expect(rotulo).toHaveClass("max-md:after:absolute", "max-md:after:inset-0");
+        expect(rotulo!.parentElement).toHaveClass("relative", "max-md:min-h-11");
+      } else {
+        expect(rotulo).toHaveClass("max-md:min-h-11");
+      }
+    }
   });
 
   it("{{scope.pages_list}} entra no quadro de perguntas com o rótulo legível", async () => {

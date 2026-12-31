@@ -28,6 +28,15 @@ export interface Contact {
   organization_id: string;
   name: string | null;
   display_name: string | null;
+  /**
+   * Origem da foto de perfil (migration 9663): 'whatsapp' = baixada pelo cron
+   * de refresh (padrão de todo contato), 'manual' = enviada pela equipe.
+   * A ficha mostra o selo "Enviada pela equipe" só neste segundo caso: a foto
+   * do WhatsApp é a que o cliente escolheu, a manual é decisão da operação.
+   */
+  avatar_source?: "whatsapp" | "manual" | null;
+  /** Versão da foto: muda a cada envio, refresh, remoção e anonimização. A ficha versiona a URL por ela. */
+  avatar_updated_at?: string | null;
   /** Nome salvo na agenda do celular. SÓ A EQUIPE vê (`rotuloParaAEquipe`); nunca vai em mensagem. */
   address_book_name?: string | null;
   // Endereço da pessoa física (issue 3494), espelhando `companies`.

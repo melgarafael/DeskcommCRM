@@ -3,7 +3,7 @@
   "diagram_type": "architecture",
   "meta": {
     "title": "Agenda Outlook: leitura da ocupação",
-    "subtitle": "Cada pessoa conecta a própria conta; o CRM só lê",
+    "subtitle": "Cada pessoa conecta a própria conta; o CRM lê a ocupação e publica os próprios compromissos",
     "output": "agenda-outlook.html",
     "quality_profile": "standard"
   },
@@ -118,6 +118,27 @@
       "col": 2,
       "type": "service",
       "label": "Microsoft identity v2 e Graph (somente leitura)"
+    },
+    {
+      "id": "fila",
+      "lane": "banco",
+      "col": 4,
+      "type": "service",
+      "label": "calendar_outlook_push_queue e calendar_appointment_outlook: fila, vínculo e conflito"
+    },
+    {
+      "id": "publicacao",
+      "lane": "execucao",
+      "col": 3,
+      "type": "service",
+      "label": "publicarNoOutlook: lê os dois lados, decide e executa"
+    },
+    {
+      "id": "nucleo",
+      "lane": "banco",
+      "col": 5,
+      "type": "service",
+      "label": "fn_microsoft_appointment_apply → fn_appointment_change_core e aviso do agendamento"
     }
   ],
   "edges": [
@@ -228,6 +249,66 @@
       "from": "oauth",
       "to": "auditoria",
       "label": "conexão concluída ou falha"
+    },
+    {
+      "id": "e19",
+      "from": "cron",
+      "to": "publicacao",
+      "label": "ida, antes da leitura"
+    },
+    {
+      "id": "e20",
+      "from": "fila",
+      "to": "publicacao",
+      "label": "o que está pendente"
+    },
+    {
+      "id": "e21",
+      "from": "publicacao",
+      "to": "microsoft",
+      "label": "cria, altera, exclui e relê"
+    },
+    {
+      "id": "e22",
+      "from": "publicacao",
+      "to": "fila",
+      "label": "base, conflito e recuo"
+    },
+    {
+      "id": "e23",
+      "from": "publicacao",
+      "to": "nucleo",
+      "label": "mudança feita no Outlook"
+    },
+    {
+      "id": "e24",
+      "from": "nucleo",
+      "to": "grade",
+      "label": "compromisso atualizado"
+    },
+    {
+      "id": "e25",
+      "from": "fila",
+      "to": "pessoa",
+      "label": "pede a escolha no conflito"
+    },
+    {
+      "id": "e26",
+      "from": "pessoa",
+      "to": "rotas",
+      "label": "agenda de destino e escolha"
+    },
+    {
+      "id": "e27",
+      "from": "rotas",
+      "to": "fila",
+      "label": "registra a escolha"
+    },
+    {
+      "id": "e28",
+      "from": "fila",
+      "to": "espelho",
+      "label": "evento nosso fica fora"
     }
   ]
 }

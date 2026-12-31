@@ -11,10 +11,25 @@ import userEvent from "@testing-library/user-event";
  */
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn() }));
+const geocoder = vi.hoisted(() => ({ geocodificar: vi.fn(), nomeDoPonto: vi.fn() }));
 vi.mock("@/lib/api/client", () => ({ apiClient: api }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (text: string) => text }));
+vi.mock("./_mapa-da-busca", () => ({
+  ...geocoder,
+  MapaDaBusca: ({ aoEscolherPonto }: { aoEscolherPonto: (point: PontoDoMapa) => void }) => (
+    <>
+      <button type="button" onClick={() => aoEscolherPonto({ lat: -23.5, lon: -46.6 })}>
+        Marcar São Paulo
+      </button>
+      <button type="button" onClick={() => aoEscolherPonto({ lat: -25.4, lon: -49.3 })}>
+        Marcar Curitiba
+      </button>
+    </>
+  ),
+}));
 
 import { ProspectingClient } from "./_client";
+import type { PontoDoMapa } from "./_mapa-da-busca";
 import { ApiError } from "@/lib/api/types";
 
 const COMPLETA = "11111111-1111-4111-8111-111111111111";
@@ -182,6 +197,96 @@ beforeEach(() => {
   api.patch.mockResolvedValue({ data: {} });
 });
 afterEach(cleanup);
+
+describe("Prospecting map selection", () => {
+  async function openMap() {
+    api.get.mockResolvedValue({ data: { ...fixture(), aceita_area: true } });
+    openPage();
+    const toggle = await screen.findByRole("checkbox", {
+      name: "Buscar num raio em volta de um ponto do mapa",
+    });
+    fireEvent.click(toggle);
+    const location = screen.getByRole("textbox", { name: "Cidade ou região" });
+    fireEvent.change(location, { target: { value: "São Paulo" } });
+    return { location, toggle };
+  }
+
+  it("submits the most recently selected pin when the city lookup finishes later", async () => {
+    const cityLookup = Promise.withResolvers<PontoDoMapa>();
+    geocoder.geocodificar.mockReturnValueOnce(cityLookup.promise);
+    geocoder.nomeDoPonto.mockResolvedValueOnce("Curitiba");
+    const { location } = await openMap();
+    fireEvent.change(screen.getByRole("textbox", { name: "Público ou segmento" }), {
+      target: { value: "Clínicas" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Achar a cidade no mapa" }));
+    fireEvent.click(screen.getByRole("button", { name: "Marcar Curitiba" }));
+    await waitFor(() => expect(location).toHaveValue("Curitiba"));
+    await act(async () => cityLookup.resolve({ lat: -23.5, lon: -46.6 }));
+    fireEvent.click(screen.getByRole("button", { name: "Buscar empresas" }));
+
+    await waitFor(() =>
+      expect(api.post).toHaveBeenCalledWith(
+        "/api/v1/prospecting",
+        expect.objectContaining({
+          action: "search",
+          search: expect.objectContaining({
+            location: "Curitiba",
+            area: { lat: -25.4, lon: -49.3, raio_km: 5 },
+          }),
+        }),
+      ),
+    );
+  });
+
+  it("keeps the campaign location for the latest pin when two names arrive out of order", async () => {
+    const firstName = Promise.withResolvers<string>();
+    geocoder.nomeDoPonto.mockReturnValueOnce(firstName.promise).mockResolvedValueOnce("Curitiba");
+    const { location } = await openMap();
+
+    fireEvent.click(screen.getByRole("button", { name: "Marcar São Paulo" }));
+    fireEvent.click(screen.getByRole("button", { name: "Marcar Curitiba" }));
+    await waitFor(() => expect(location).toHaveValue("Curitiba"));
+    await act(async () => firstName.resolve("São Paulo"));
+
+    expect(location).toHaveValue("Curitiba");
+  });
+
+  it("preserves a manually edited location when the pin name arrives later", async () => {
+    const pinName = Promise.withResolvers<string>();
+    geocoder.nomeDoPonto.mockReturnValueOnce(pinName.promise);
+    const { location } = await openMap();
+
+    fireEvent.click(screen.getByRole("button", { name: "Marcar Curitiba" }));
+    fireEvent.change(location, { target: { value: "Curitiba Centro" } });
+    await act(async () => pinName.resolve("Curitiba"));
+
+    expect(location).toHaveValue("Curitiba Centro");
+  });
+
+  it("ignores a failed lookup after the map is disabled and allows a new lookup immediately", async () => {
+    const oldLookup = Promise.withResolvers<null>();
+    const currentLookup = Promise.withResolvers<PontoDoMapa>();
+    geocoder.geocodificar
+      .mockReturnValueOnce(oldLookup.promise)
+      .mockReturnValueOnce(currentLookup.promise);
+    const { toggle } = await openMap();
+
+    fireEvent.click(screen.getByRole("button", { name: "Achar a cidade no mapa" }));
+    fireEvent.click(toggle);
+    fireEvent.click(toggle);
+    const retry = screen.getByRole("button", { name: /Achar a cidade no mapa|Aguarde…/ });
+    expect(retry).toBeEnabled();
+    fireEvent.click(retry);
+    await act(async () => oldLookup.resolve(null));
+    expect(screen.queryByText(/Não achei esse local/)).not.toBeInTheDocument();
+    expect(retry).toHaveTextContent("Aguarde…");
+    expect(retry).toBeDisabled();
+    await act(async () => currentLookup.resolve({ lat: -25.4, lon: -49.3 }));
+    expect(retry).toBeEnabled();
+  });
+});
 
 describe("A4: contador da verificação e o sem-site derivado", () => {
   it("conta só quem precisa de rede e não deixa o sem-site em 'A verificar'", async () => {
@@ -757,6 +862,47 @@ describe("o aviso do agente (issue #4118)", () => {
     const alerta = await screen.findByRole("alert");
     expect(alerta).toHaveTextContent(/versão publicada/);
     expect(within(alerta).queryByTestId("abrir-o-agente")).toBeNull();
+  });
+});
+
+/**
+ * O AVISO DO INÍCIO NÃO PROMETE O QUE NÃO VAI ACONTECER (#4830, saída 2).
+ *
+ * Com o número dividido, a campanha pode iniciar PAUSADA esperando a janela
+ * dela. O servidor devolve o motivo do cartão; o aviso é esse motivo, e não
+ * "a primeira abordagem será preparada após um minuto".
+ */
+describe("o aviso do início com o número dividido (#4830)", () => {
+  const PROMESSA = "Campanha iniciada. A primeira abordagem será preparada após um minuto.";
+  const MOTIVO = "Fora do horário da campanha. Ela volta sozinha na próxima abertura.";
+
+  it("campanha que entra esperando a janela: o aviso é o motivo, sem a promessa", async () => {
+    api.post.mockResolvedValueOnce({
+      data: { started: true, aguardando_janela: true, motivo: MOTIVO },
+    });
+    openPage();
+    fireEvent.click(await screen.findByRole("button", { name: /Iniciar abordagens com IA/ }));
+    expect(await screen.findByText(MOTIVO)).toBeVisible();
+    expect(screen.queryByText(PROMESSA)).toBeNull();
+  });
+
+  it("número ocupado quando a janela abre: o aviso é esse motivo", async () => {
+    const OCUPADO =
+      "O horário da campanha abriu, mas o número está com outra campanha em andamento. Ela retoma sozinha quando o número ficar livre.";
+    api.post.mockResolvedValueOnce({
+      data: { started: true, aguardando_janela: true, motivo: OCUPADO },
+    });
+    openPage();
+    fireEvent.click(await screen.findByRole("button", { name: /Iniciar abordagens com IA/ }));
+    expect(await screen.findByText(OCUPADO)).toBeVisible();
+    expect(screen.queryByText(PROMESSA)).toBeNull();
+  });
+
+  it("controle: sem espera, o aviso de sempre", async () => {
+    api.post.mockResolvedValueOnce({ data: { started: true } });
+    openPage();
+    fireEvent.click(await screen.findByRole("button", { name: /Iniciar abordagens com IA/ }));
+    expect(await screen.findByText(PROMESSA)).toBeVisible();
   });
 });
 
@@ -1348,5 +1494,23 @@ describe("R4: 'Suas campanhas' agrupa por nicho (#4956/PR9)", () => {
 
     expect(within(todos[0]!).getByText("Preparar campanha · 5 empresas")).toBeVisible();
     expect(within(todos[0]!).getByText("Preparar campanha · 12 empresas")).toBeVisible();
+  });
+});
+
+describe("A lista de empresas da campanha, paginada", () => {
+  it("mostra 20 por página, com o total da campanha no rodapé", async () => {
+    const muitas = Array.from({ length: 25 }, (_, i) =>
+      candidato(`m${i + 1}`, COMPLETA, empresa(`Empresa número ${i + 1}`, null, null)),
+    );
+    api.get.mockImplementation(async () => ({ data: estado(muitas) }));
+    openPage();
+
+    expect(await screen.findByText("Empresa número 1")).toBeInTheDocument();
+    expect(screen.queryByText("Empresa número 21")).toBeNull();
+    expect(screen.getByTestId("paginacao-resumo")).toHaveTextContent("Mostrando 1–20 de 25");
+
+    fireEvent.click(screen.getByRole("button", { name: "Próxima página" }));
+    expect(screen.getByText("Empresa número 25")).toBeInTheDocument();
+    expect(screen.queryByText("Empresa número 1")).toBeNull();
   });
 });

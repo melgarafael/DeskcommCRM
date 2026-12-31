@@ -108,7 +108,7 @@ export function PassagemCard({ cartao, contatoId, onAssumir, assumindo }: Props)
             <Robot size={14} weight="fill" aria-hidden />
             {t(cartao.titulo)}
           </h3>
-          <span className="shrink-0 text-[11px] text-muted-foreground">{hora}</span>
+          <span className="shrink-0 text-xs text-muted-foreground">{hora}</span>
         </div>
 
         <Corpo cartao={cartao} tituloId={tituloId} />
@@ -127,6 +127,7 @@ export function PassagemCard({ cartao, contatoId, onAssumir, assumindo }: Props)
 /** As seções. Separado do invólucro porque o estado recolhido reusa exatamente isto. */
 function Corpo({ cartao, tituloId }: { cartao: CartaoDaPassagem; tituloId: string }) {
   const t = useT();
+  const envios = cartao.enviosDoTurno;
 
   if (cartao.anonimizada) {
     return (
@@ -159,6 +160,60 @@ function Corpo({ cartao, tituloId }: { cartao: CartaoDaPassagem; tituloId: strin
               </li>
             ))}
           </ol>
+        </Secao>
+      )}
+
+      {/* #6093 — o que a cadeia barrou ANTES do cliente. Seção separada da
+          lista de tentativas de propósito: "tentei" e "o cliente recebeu" são
+          fatos diferentes, e juntá-los foi o que fez quem assumiu acreditar que
+          o preço já tinha sido dito. A frase vem do veto, entre aspas, como
+          citação — nunca como conclusão da IA. */}
+      {envios !== null && envios.vetos.length > 0 && (
+        <Secao rotulo={t("Barrado antes do envio")}>
+          <p className="text-xs text-muted-foreground" data-testid="passagem-veto-aviso">
+            {t("O cliente NÃO recebeu esta mensagem.")}
+          </p>
+          {/* #6093 — quando o turno teve veto e nenhuma mensagem chegou, o
+              `o_que_tentei` inteiro é tentativa barrada: paráfrase da frase
+              vetada e trecho da mesma mensagem (o preço) vêm para cá, e não
+              para "A IA já tentou". Lista sem o desfecho declarado, que não
+              aconteceu. */}
+          {cartao.tentativasBarradas.length > 0 && (
+            <>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {t("Tentativas que não chegaram ao cliente:")}
+              </p>
+              <ol
+                className="mt-0.5 list-decimal space-y-0.5 pl-4"
+                data-testid="passagem-tentativas-barradas"
+              >
+                {cartao.tentativasBarradas.map((tentativa, i) => (
+                  <li key={`${tituloId}-b${i}`} className="whitespace-pre-wrap break-words">
+                    {tentativa.o_que}
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
+          <ul className="mt-1 space-y-0.5 pl-4" data-testid="passagem-vetos">
+            {envios.vetos.map((veto, i) => (
+              <li key={`${tituloId}-v${i}`} className="break-words">
+                {veto.frase !== null ? (
+                  <span className="italic">“{veto.frase}”</span>
+                ) : (
+                  <span className="italic">{t("Sem a frase registrada no rastro.")}</span>
+                )}
+                {veto.codigo !== null && (
+                  <code className="ml-1 rounded-[4px] bg-muted px-1 py-0.5 text-xs">
+                    {veto.codigo}
+                  </code>
+                )}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {t("Mensagens que chegaram ao cliente neste turno:")} {envios.chegaram}
+          </p>
         </Secao>
       )}
 
@@ -221,7 +276,7 @@ function Corpo({ cartao, tituloId }: { cartao: CartaoDaPassagem; tituloId: strin
 function Secao({ rotulo, children }: { rotulo: string; children: React.ReactNode }) {
   return (
     <div className="mt-2">
-      <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
         {rotulo}
       </p>
       <div className="mt-0.5">{children}</div>
@@ -249,7 +304,7 @@ function Rodape({
 
   if (cartao.estado === "reconhecida") {
     return (
-      <p className="mt-2 text-[11px] text-muted-foreground">
+      <p className="mt-2 text-xs text-muted-foreground">
         {cartao.assumidaPor === null
           ? t("Alguém da equipe já assumiu este atendimento.")
           : `${t("Assumida por")} ${cartao.assumidaPor}`}
@@ -259,7 +314,7 @@ function Rodape({
 
   if (cartao.estado === "devolvida") {
     return (
-      <p className="mt-2 text-[11px] text-muted-foreground">
+      <p className="mt-2 text-xs text-muted-foreground">
         {t("Atendimento devolvido ao automático — ninguém assumiu.")}
       </p>
     );
@@ -287,7 +342,7 @@ function Rodape({
               </Link>
             </Button>
           ) : (
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               {t("Confirme na ficha do contato se ele pediu para não receber mais mensagens.")}
             </p>
           )}
@@ -298,7 +353,7 @@ function Rodape({
       // aqui seria dois botões para um ato; ficar mudo deixaria o cartão mais
       // caro da entrega sem nada a dizer para metade dos leitores.
       return (
-        <p className="mt-2 text-[11px] text-muted-foreground">
+        <p className="mt-2 text-xs text-muted-foreground">
           {cartao.acao.donoNome === null
             ? t("Outra pessoa está atendendo. Se precisar assumir, use Transferir no topo da conversa.")
             : `${cartao.acao.donoNome} ${t("está atendendo. Se precisar assumir, use Transferir no topo da conversa.")}`}

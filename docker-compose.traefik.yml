@@ -54,8 +54,13 @@ services:
     networks:
       - internal
       - proxy
+    # Rótulos em LISTA, e não em mapa, porque o Docker Compose só troca
+    # variáveis no VALOR — e na lista o rótulo inteiro é valor. O nome das rotas
+    # sai do nome do projeto (TRAEFIK_ROTA no .env vence, se existir): duas
+    # instalações na mesma VPS tinham rotas com o MESMO nome fixo e as duas
+    # caíam com 404 (medido com duas instalações atrás do Traefik da Hostinger).
     labels:
-      traefik.enable: "true"
+      - "traefik.enable=true"
       # Este label diz ao Traefik em qual rede pegar o IP do contêiner. Com o
       # Traefik numa bridge própria, é a rede do PROXY — apontando para a
       # `internal` ele mira um IP que não alcança e a requisição pendura até dar
@@ -68,17 +73,17 @@ services:
       # continua sendo a rede `proxy` — só que lá ela é a bridge que o install.sh
       # cria para este projeto, porque um proxy em modo host não tem rede própria
       # (e alcança qualquer bridge pela stack do host).
-      traefik.docker.network: "${TRAEFIK_NETWORK:-traefik}"
+      - "traefik.docker.network=${TRAEFIK_NETWORK:-traefik}"
 
       # Rota principal — equivale ao `reverse_proxy app:3000` do Caddyfile.
-      traefik.http.routers.deskcomm.rule: "Host(`${DOMAIN}`)"
-      traefik.http.routers.deskcomm.entrypoints: "${TRAEFIK_ENTRYPOINT:-websecure}"
-      traefik.http.routers.deskcomm.tls.certresolver: "${TRAEFIK_CERTRESOLVER:-letsencrypt}"
-      traefik.http.routers.deskcomm.middlewares: "deskcomm-compress"
-      traefik.http.services.deskcomm.loadbalancer.server.port: "3000"
+      - "traefik.http.routers.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}.rule=Host(`${DOMAIN}`)"
+      - "traefik.http.routers.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}"
+      - "traefik.http.routers.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
+      - "traefik.http.routers.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}.middlewares=${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-compress"
+      - "traefik.http.services.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}.loadbalancer.server.port=3000"
 
       # `encode gzip` do Caddyfile.
-      traefik.http.middlewares.deskcomm-compress.compress: "true"
+      - "traefik.http.middlewares.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-compress.compress=true"
 
       # `respond @waha_global 403` do Caddyfile. O webhook GLOBAL do WAHA não
       # pode ser alcançável da internet: quem soubesse o endereço injetaria
@@ -92,22 +97,22 @@ services:
       # real tem. Toda requisição àquele caminho cai fora da lista e recebe 403,
       # que é exatamente o comportamento desejado. A prioridade alta é o que faz
       # esta rota vencer a principal, que casaria o mesmo Host.
-      traefik.http.routers.deskcomm-waha-block.rule: "Host(`${DOMAIN}`) && Path(`/api/v1/webhooks/waha`)"
-      traefik.http.routers.deskcomm-waha-block.entrypoints: "${TRAEFIK_ENTRYPOINT:-websecure}"
-      traefik.http.routers.deskcomm-waha-block.tls.certresolver: "${TRAEFIK_CERTRESOLVER:-letsencrypt}"
-      traefik.http.routers.deskcomm-waha-block.priority: "1000"
-      traefik.http.routers.deskcomm-waha-block.service: "deskcomm"
-      traefik.http.routers.deskcomm-waha-block.middlewares: "deskcomm-deny"
-      traefik.http.middlewares.deskcomm-deny.ipallowlist.sourcerange: "192.0.2.1/32"
+      - "traefik.http.routers.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-waha-block.rule=Host(`${DOMAIN}`) && Path(`/api/v1/webhooks/waha`)"
+      - "traefik.http.routers.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-waha-block.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}"
+      - "traefik.http.routers.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-waha-block.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
+      - "traefik.http.routers.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-waha-block.priority=1000"
+      - "traefik.http.routers.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-waha-block.service=${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}"
+      - "traefik.http.routers.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-waha-block.middlewares=${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-deny"
+      - "traefik.http.middlewares.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-deny.ipallowlist.sourcerange=192.0.2.1/32"
 
       # HTTP -> HTTPS. O Caddy fazia isto automaticamente; no Traefik precisa ser
       # dito. Sem este router, quem digitar http:// não recebe resposta nenhuma.
-      traefik.http.routers.deskcomm-http.rule: "Host(`${DOMAIN}`)"
-      traefik.http.routers.deskcomm-http.entrypoints: "${TRAEFIK_ENTRYPOINT_HTTP:-web}"
-      traefik.http.routers.deskcomm-http.middlewares: "deskcomm-https"
-      traefik.http.routers.deskcomm-http.service: "deskcomm"
-      traefik.http.middlewares.deskcomm-https.redirectscheme.scheme: "https"
-      traefik.http.middlewares.deskcomm-https.redirectscheme.permanent: "true"
+      - "traefik.http.routers.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-http.rule=Host(`${DOMAIN}`)"
+      - "traefik.http.routers.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-http.entrypoints=${TRAEFIK_ENTRYPOINT_HTTP:-web}"
+      - "traefik.http.routers.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-http.middlewares=${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-https"
+      - "traefik.http.routers.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-http.service=${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}"
+      - "traefik.http.middlewares.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-https.redirectscheme.scheme=https"
+      - "traefik.http.middlewares.${TRAEFIK_ROTA:-${COMPOSE_PROJECT_NAME:-deskcomm}}-https.redirectscheme.permanent=true"
 
   # O Caddy não é removido do compose (isso exigiria editar o arquivo base e
   # quebraria quem usa o padrão) — ele só é posto num profile que nunca é

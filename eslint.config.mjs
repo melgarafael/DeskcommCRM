@@ -18,7 +18,7 @@ export default defineConfig([
   // Cópias compiladas da demonstração e binários baixados pelo Playwright
   // vivem no scratch local. Os scripts escritos à mão em .superpowers seguem
   // sob lint; somente estes dois tipos de artefato gerado ficam de fora.
-  globalIgnores([".next/", "node_modules/", "dist/", "supabase/", "next-env.d.ts", ".claude/worktrees/", ".superpowers/**/bundles/", ".superpowers/**/playwright-browsers/"]),
+  globalIgnores([".next/", "node_modules/", "dist/", "supabase/", "next-env.d.ts", ".claude/worktrees/", ".superpowers/**/bundles/", ".superpowers/**/playwright-browsers/", "public/vendor/"]),
   nextPlugin.configs["core-web-vitals"],
   reactHooks.configs.flat.recommended,
   ...tseslint.configs.recommended,

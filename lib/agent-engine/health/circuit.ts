@@ -312,6 +312,26 @@ async function evaluateSession(
   let erroNaTransacao: Error | undefined;
   try {
     await client.query('begin');
+    // #6373 — o LOCK e a LEITURA têm de ser comandos separados. Num comando só
+    // (`for update` + subconsulta `exists`), o tick B que esperou a trava de A
+    // relê a LINHA na versão nova (EvalPlanQual), mas a subconsulta fica na foto
+    // do começo do comando: B vê o hold que A escreveu e NÃO vê o item que A
+    // inseriu — e cai no ramo errado: solta o go-live (`health_released_at`
+    // volta a nulo nunca mais — efeito permanente) ou desliga o hold de
+    // degradação que A acabou de ligar, com o aviso ainda aberto. Com o lock num
+    // comando e a leitura no seguinte, a leitura de B abre DEPOIS do commit de
+    // A e enxerga o item (READ COMMITTED tira foto nova a cada comando).
+    const lock = await client.query(
+      `select 1 from channel_session_health
+        where organization_id = $1 and channel_session_id = $2
+        for update`,
+      [tenantId, channelSessionId],
+    );
+    if ((lock.rowCount ?? 0) === 0) {
+      // sessão sumiu entre o list e o lock — nada a fazer
+      await client.query('rollback');
+      return delta;
+    }
     const { rows } = await client.query<HealthRow>(
       `select
          h.health_hold_active,
@@ -324,13 +344,12 @@ async function evaluateSession(
              and i.status = 'open'
          ) as has_open_item
        from channel_session_health h
-       where h.organization_id = $1 and h.channel_session_id = $2
-       for update`,
+       where h.organization_id = $1 and h.channel_session_id = $2`,
       [tenantId, channelSessionId, k.cooldownMs, HEALTH_HOLD_REF_KIND],
     );
     const row = rows[0];
     if (row === undefined) {
-      // sessão sumiu entre o list e o lock — nada a fazer
+      // sessão sumiu entre o lock e a leitura — nada a fazer
       await client.query('rollback');
       return delta;
     }

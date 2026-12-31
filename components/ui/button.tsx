@@ -15,6 +15,25 @@ import { cn } from "@/lib/utils";
  *   - link: text-only com underline
  *   - default: alias de primary (compat shadcn)
  */
+/**
+ * O botão LIGADO (interruptor com `aria-pressed`, ou filtro com valor escolhido).
+ *
+ * Só `outline` tem estado ligado (`secondary` já é a variante que quem usa troca para marcar o ligado): o fundo e a borda tomam a cor de marca
+ * (a mesma receita do "Apenas atrasados" da barra de filtros do funil) e o TEXTO fica na
+ * cor normal. Texto na cor da marca sobre o fundo suave não tem teste de contraste e, numa
+ * marca clara, perderia a leitura; texto normal sobre um véu de 10% da marca mantém o
+ * contraste do texto de sempre, no claro e no escuro. Sem negrito e sem borda mais grossa
+ * de propósito: mudar a largura do botão empurraria o vizinho.
+ *
+ *   - `aria-pressed="true"`: interruptor (Compacta, Pintar a coluna, Pessoais).
+ *   - `data-ativo="true"` (prop `ativo`): gatilho de menu com valor escolhido. Um botão
+ *     que abre menu não leva `aria-pressed` (o leitor de tela anunciaria "ligado" para
+ *     um menu), então o filtro declara o estado pelo `ativo`.
+ */
+const LIGADO =
+  "aria-pressed:border-accent aria-pressed:bg-accent/10 aria-pressed:text-text aria-pressed:hover:text-text " +
+  "data-[ativo=true]:border-accent data-[ativo=true]:bg-accent/10 data-[ativo=true]:text-text data-[ativo=true]:hover:text-text";
+
 const buttonVariants = cva(
   [
     "inline-flex items-center justify-center gap-2 whitespace-nowrap",
@@ -46,9 +65,10 @@ const buttonVariants = cva(
         secondary:
           "bg-surface-elevated text-text border border-border hover:border-accent hover:text-accent",
         outline:
-          "bg-transparent text-text border border-border hover:border-accent hover:text-accent",
+          "bg-transparent text-text border border-border hover:border-accent hover:text-accent " +
+          LIGADO,
         ghost: "bg-transparent text-text hover:bg-accent-soft hover:text-accent",
-        destructive: "bg-error text-white hover:brightness-95 shadow-xs",
+        destructive: "bg-error text-destructive-foreground hover:brightness-95 shadow-xs",
         link: "bg-transparent text-accent underline underline-offset-4 decoration-1 hover:decoration-2 h-auto p-0",
       },
       // Alturas de toque: abaixo de `lg` (mesmo corte que o resto da casca
@@ -75,13 +95,20 @@ const buttonVariants = cva(
 export interface ButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof buttonVariants> {
   asChild?: boolean;
+  /** Gatilho de menu com um valor escolhido (filtro ativo): ver `LIGADO`. */
+  ativo?: boolean;
 }
 
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, asChild = false, ...props }, ref) => {
+  ({ className, variant, size, asChild = false, ativo, ...props }, ref) => {
     const Comp = asChild ? Slot : "button";
     return (
-      <Comp className={cn(buttonVariants({ variant, size, className }))} ref={ref} {...props} />
+      <Comp
+        className={cn(buttonVariants({ variant, size, className }))}
+        data-ativo={ativo ? "true" : undefined}
+        ref={ref}
+        {...props}
+      />
     );
   },
 );

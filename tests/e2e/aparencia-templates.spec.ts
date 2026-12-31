@@ -8,7 +8,7 @@
  *   3. Aplicar grava para a empresa e vale em outra tela, nos dois modos;
  *   4. os ajustes (arredondamento, efeitos) passam por cima do template e
  *      sobrevivem à troca de template;
- *   5. os dez templates, claro e escuro, numa tela de módulo — a evidência.
+ *   5. todos os templates, claro e escuro, numa tela de módulo — a evidência.
  *
  * Medido por `getComputedStyle`, nunca a olho. Cada caso devolve a empresa à
  * aparência de fábrica no fim (pela tela), para não pintar as outras specs.
@@ -153,7 +153,7 @@ test.describe("Configurações › Aparência", () => {
     expect(await estiloDe(page, '[data-casca="raiz"]', "background-image")).toBe("none");
   });
 
-  test("os dez templates, claro e escuro, numa tela de módulo (evidência)", async ({ page }) => {
+  test("todos os templates, claro e escuro, numa tela de módulo (evidência)", async ({ page }) => {
     test.setTimeout(240_000);
     fs.mkdirSync(EVIDENCIA, { recursive: true });
     // A própria tela: galeria com as miniaturas reais e a personalização.

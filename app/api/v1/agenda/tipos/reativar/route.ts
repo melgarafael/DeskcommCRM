@@ -88,6 +88,10 @@ export async function POST(req: NextRequest): Promise<Response> {
     organizationId: autorizado.organizationId,
     resourceType: "calendar_event_types",
     resourceId: lido.data.id,
+    // A escrita de módulo chega sem `metadataDoModulo` na rota: quem a atribui é o escritor de
+    // audit, colhendo a atribuição registrada em `resolveAuthDual` por este mesmo `requestId`
+    // (#5306). Sem ele aqui, esta rota gravava a escrita do módulo sem módulo e sem pessoa.
+    requestId,
     metadata: {},
   });
   return ok(data, { requestId });

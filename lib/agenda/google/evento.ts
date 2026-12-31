@@ -72,7 +72,7 @@ const VERSAO_DA_PROPRIEDADE = "1";
 export type StatusDoAgendamento = "pending" | "confirmed" | "cancelled" | "completed" | "no_show";
 
 /** `calendar_appointments.location_kind` (`01-ARQUITETURA.md` §4). */
-export type TipoDeLocal = "in_person" | "phone" | "whatsapp" | "video_link" | "google_meet";
+export type TipoDeLocal = "in_person" | "phone" | "whatsapp" | "video_link" | "google_meet" | "microsoft_teams";
 
 /**
  * Quem participa do compromisso, já resolvido pelo chamador.
@@ -353,6 +353,9 @@ function localDoEvento(a: AgendamentoParaGoogle): string | undefined {
     case "whatsapp":
       return detalhes ? `WhatsApp — ${detalhes}` : "WhatsApp";
     case "video_link":
+      return a.meeting_url?.trim() || detalhes || undefined;
+    case "microsoft_teams":
+      // O link nasce no Outlook; quem publica no Google mostra o que já existe.
       return a.meeting_url?.trim() || detalhes || undefined;
     case "google_meet":
       // Só o espaço ABERTO troca o local pelo link (#2063). O Meet do

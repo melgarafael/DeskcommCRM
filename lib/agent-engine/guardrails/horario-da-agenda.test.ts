@@ -177,3 +177,62 @@ describe('leitura do resultado das tools', () => {
     if (!v.pass) expect(v.code).toBe('horario_sem_fonte');
   });
 });
+
+// ——— duração não é horário (issue #5875) ———
+// 08/12/2026, 09h em São Paulo. 09/12 cai no dia seguinte e é o dia da issue.
+const AGORA_5875 = new Date('2026-12-08T12:00:00Z');
+
+describe('duração não é horário', () => {
+  it.each([
+    ['Consulta de 1h30 na quarta (09/12) às 9h30.', ['09/12 9h30']],
+    ['Quarta (09/12) às 9h30. Chegue com 1h de antecedência.', ['09/12 9h30']],
+    ['Quarta (09/12) às 9h30. Faça jejum de 8h antes.', ['09/12 9h30']],
+  ])('%s', (t, esperado) => {
+    expect(horariosCitados(t, AGORA_5875, FUSO).map((x) => x.rotulo)).toEqual(esperado);
+  });
+});
+
+describe('horários de verdade continuam', () => {
+  it.each([
+    ['Quarta (09/12) às 9h30, às 14:00 e às 9h.', ['09/12 9h30', '09/12 14h', '09/12 9h']],
+    ['Quarta (09/12) de 9h a 10h.', ['09/12 9h', '09/12 10h']],
+    ['Em 09/12, o horário de 9h está livre.', ['09/12 9h']],
+    ['Cerca de 9h, em 09/12.', ['09/12 9h']],
+    ['Por volta de 9h, em 09/12.', ['09/12 9h']],
+    ['Antes de 9h, em 09/12, tenho 9h30.', ['09/12 9h', '09/12 9h30']],
+    ['Quarta (09/12): tenho vaga de 9h30.', ['09/12 9h30']],
+    // A linha seguinte "Duração: 1h" não apaga o 9h30 da linha de cima (o "1h" solto continua sendo lido, como antes).
+    ['Quarta (09/12) às 9h30\nDuração: 1h', ['09/12 9h30', '09/12 1h']],
+    ['Quarta (09/12) às 9h30\nEspera de 10 min', ['09/12 9h30']],
+    ['Opção de 10h30 na quarta (09/12).', ['09/12 10h30']],
+    // Hora do dia que a pista de duração não pode esconder (falso negativo vira agendamento errado).
+    ['Venha na quarta (09/12) às 7h de jejum.', ['09/12 7h']],
+    ['Tenho vaga de 2h30 da tarde na quarta (09/12).', ['09/12 2h30']],
+    ['Tenho uma vaga de 3h30 na quarta (09/12).', ['09/12 3h30']],
+    ['Horários de 1h30 na quarta (09/12).', ['09/12 1h30']],
+    ['Quarta (09/12) de 2h30 - 4h.', ['09/12 2h30', '09/12 4h']],
+    ['Quarta (09/12) atendemos até as 4h30.', ['09/12 4h30']],
+  ])('%s', (t, esperado) => {
+    expect(horariosCitados(t, AGORA_5875, FUSO).map((x) => x.rotulo)).toEqual(esperado);
+  });
+});
+
+describe('avaliarHorarios não veta duração', () => {
+  const T = 'Consulta de 1h30 na quarta (09/12) às 9h30.';
+
+  it('fonte com 9h30 passa', () => {
+    expect(
+      avaliarHorarios(T, AGORA_5875, base({ livres: ['2026-12-09T12:30:00Z'] })).pass,
+    ).toBe(true);
+  });
+
+  it('fonte vazia veta só 9h30, não 1h30', () => {
+    const v = avaliarHorarios(T, AGORA_5875, base());
+    expect(v.pass).toBe(false);
+    if (!v.pass) {
+      expect(v.code).toBe('horario_sem_fonte');
+      expect(v.reason).toContain('09/12 9h30');
+      expect(v.reason).not.toContain('1h30');
+    }
+  });
+});

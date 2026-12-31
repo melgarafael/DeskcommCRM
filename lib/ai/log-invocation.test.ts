@@ -307,3 +307,25 @@ describe("o provedor efetivo do binding vence o palpite por barra (#3098)", () =
     });
   });
 });
+
+describe("a mensagem do provedor em `llm_calls`", () => {
+  it("é gravada com a redação do motor, e o motivo continua legível", async () => {
+    const { logInvocation } = await import("@/lib/ai/log-invocation");
+    const antes = gravadas.llm_calls.length;
+    logInvocation({
+      organization_id: "11111111-1111-4111-8111-111111111111",
+      agent_id: null,
+      conversation_id: null,
+      message_id: null,
+      invocation_kind: "sentiment_classify",
+      model: "m",
+      prompt_tokens: 0,
+      completion_tokens: 0,
+      cost_cents: 0,
+      latency_ms: 1,
+      error_payload: { message: `Incorrect API key provided: sk-${"a1".repeat(12)}` },
+    });
+    await vi.waitFor(() => expect(gravadas.llm_calls.length).toBe(antes + 1));
+    expect(gravadas.llm_calls.at(-1)!.error_message).toBe('{"message":"Incorrect API key provided: [CHAVE]"}');
+  });
+});

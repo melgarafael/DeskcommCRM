@@ -35,12 +35,14 @@ interface Banco {
   conversations: Array<Record<string, unknown>>;
   ai_agents: Array<Record<string, unknown>>;
   ai_routers: Array<Record<string, unknown>>;
+  /** A vez da fila (#5905): o cursor por organização. Vazio = começa do começo. */
+  watchdog_cursors: Array<Record<string, unknown>>;
 }
 let banco: Banco;
 
 /** Um filtro que o código de produção pediu ao PostgREST, como ele o pediu. */
 interface Filtro {
-  metodo: "not" | "is" | "in" | "eq";
+  metodo: "not" | "is" | "in" | "eq" | "gt";
   args: unknown[];
 }
 let filtrosPorTabela: Record<string, Filtro[]>;
@@ -100,6 +102,9 @@ function passa(f: Filtro, linha: Record<string, unknown>): boolean {
       return navegarJsonb(coluna, linha) === a;
     case "in":
       return (a as unknown[]).includes(navegarJsonb(coluna, linha));
+    case "gt":
+      // A fila anda por `id`: uuid em formato canônico ordena igual em string.
+      return String(navegarJsonb(coluna, linha)) > String(a);
   }
 }
 
@@ -154,8 +159,16 @@ vi.mock("@/lib/supabase/admin", () => ({
         in: registrar("in"),
         is: registrar("is"),
         eq: registrar("eq"),
+        gt: registrar("gt"),
         or: () => chain,
+        // A fila da devolução (#5905): este dublê mostra TODAS as linhas da
+        // organização — a ordem e o corte são o assunto do
+        // `handoff-devolucao-fila-avanca.test.ts`, que tem dublê com
+        // `order`/`limit` de verdade. Aqui a prova é a regra de devolução.
+        order: () => chain,
+        like: () => chain,
         limit: () => resolver(),
+        upsert: () => resolver(),
         then: (res: (v: unknown) => unknown) => resolver().then(res),
       };
       return chain;
@@ -165,6 +178,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 
 import { GET } from "@/app/api/v1/cron/handoff-devolucao/route";
 import { lerPrazoDeDevolucaoMinutos } from "@/lib/escalacao/devolucao-automatica";
+import { RECUSA_DO_ATENDIMENTO_AUTOMATIZADO } from "@/lib/lgpd/recusa-registrada";
 
 function chamar(segredo = SEGREDO): Promise<Response> {
   return GET(
@@ -209,6 +223,7 @@ beforeEach(() => {
       },
     ],
     ai_routers: [],
+    watchdog_cursors: [],
   };
 });
 
@@ -397,6 +412,15 @@ describe("GET /api/v1/cron/handoff-devolucao", () => {
   // #2379: o contato "sempre atendimento humano" recusa a devolução a cada tick,
   // de propósito. Contá-lo como falha faria o cron reclamar para sempre de um
   // estado que a operação pediu.
+  it("titular que recusou o atendimento por IA é recusa esperada: não é falha, não loga erro, não audita", async () => {
+    devolver.mockResolvedValue({ ok: false, erro: RECUSA_DO_ATENDIMENTO_AUTOMATIZADO });
+    const corpo = (await (await chamar()).json()) as { data: Record<string, number> };
+    expect(devolver).toHaveBeenCalledTimes(1);
+    expect(corpo.data).toMatchObject({ devolvidas: 0, falhas: 0 });
+    expect(auditar).not.toHaveBeenCalled();
+    expect(erroDeLog).not.toHaveBeenCalled();
+  });
+
   it("contato 'sempre atendimento humano' é recusa esperada: não é falha, não loga erro, não audita", async () => {
     devolver.mockResolvedValue({ ok: false, erro: "contato_sempre_humano" });
     const corpo = (await (await chamar()).json()) as { data: Record<string, number> };

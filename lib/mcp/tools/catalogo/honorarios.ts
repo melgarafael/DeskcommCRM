@@ -4,6 +4,9 @@
  * `modulo: "honorarios"`: com o módulo desligado (não instalado em `/admin/modulos`), estas
  * duas entradas somem da tela de capacidades, do agente publicado e do cliente MCP externo —
  * ninguém liga o que não existe. Ver `deModuloDesligado` em `./index.ts`.
+ *
+ * `capacidade: "honorarios"` (#5178): instalado, a EMPRESA ainda pode ter desligado, e aí as
+ * duas somem para ela também — a instalação é o teto, não o piso.
  */
 import { declararTools } from "./tipos";
 
@@ -23,6 +26,9 @@ export const TOOLS_HONORARIOS = declararTools([
     // — é onde a pergunta "quanto eu devo?" de um cliente já atendido pertence.
     pacotes: ["atender"],
     modulo: "honorarios",
+    // #5178 — o segundo nível: a instalação tem o módulo, e a EMPRESA pode tê-lo
+    // desligado. `capacidade` responde os dois (ver `lib/organizacao/capacidades.ts`).
+    capacidade: "honorarios",
   },
   {
     name: "crm_list_honorarios_parcelas",
@@ -34,5 +40,8 @@ export const TOOLS_HONORARIOS = declararTools([
     risco: "seguro",
     pacotes: ["atender"],
     modulo: "honorarios",
+    // #5178 — o segundo nível: a instalação tem o módulo, e a EMPRESA pode tê-lo
+    // desligado. `capacidade` responde os dois (ver `lib/organizacao/capacidades.ts`).
+    capacidade: "honorarios",
   },
 ]);

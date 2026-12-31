@@ -75,6 +75,15 @@ describe("situação de uma linha", () => {
     expect(inicioDoPeriodo("7d", agora)).toBe("2026-09-20T12:00:00.000Z");
     expect(inicioDoPeriodo("tudo", agora)).toBeNull();
   });
+  it("«hoje» começa na meia-noite do fuso da organização, não na do relógio do processo", () => {
+    // 2026-09-27T23:30Z = 27/09 às 20:30 em São Paulo; a meia-noite local é 03:00Z.
+    const agora = new Date("2026-09-27T23:30:00Z");
+    expect(inicioDoPeriodo("hoje", agora, "America/Sao_Paulo")).toBe("2026-09-27T03:00:00.000Z");
+    // 2026-09-28T01:00Z já é o dia 28 em UTC, mas ainda 27/09 às 22:00 em São Paulo.
+    const noite = new Date("2026-09-28T01:00:00Z");
+    expect(inicioDoPeriodo("hoje", noite, "America/Sao_Paulo")).toBe("2026-09-27T03:00:00.000Z");
+    expect(inicioDoPeriodo("hoje", noite, "Asia/Tokyo")).toBe("2026-09-27T15:00:00.000Z");
+  });
   it("rótulo do evento usa o nome da regra", () => {
     const regras = [{ eventName: `Etapa:${ETAPA}`, label: "Orçamento enviado" }];
     expect(rotuloDoEvento("Purchase", regras)).toBe("Compra");
@@ -127,6 +136,24 @@ describe("leitura do histórico", () => {
       expect.objectContaining({ metodo: "ilike", args: ["crm_leads.title", "%Maria%"] }),
     );
     expect(chamadas).toContainEqual(expect.objectContaining({ metodo: "range", args: [50, 99] }));
+  });
+  it("o filtro «hoje» corta pela meia-noite do fuso da organização", async () => {
+    const { admin, chamadas } = adminGravador({
+      organizations: { data: { timezone: "America/Sao_Paulo" } },
+    });
+    await lerHistorico(
+      admin as never,
+      "org",
+      lerFiltros({ periodo: "hoje" }),
+      new Date("2026-09-28T01:00:00Z"),
+    );
+    expect(chamadas).toContainEqual(
+      expect.objectContaining({
+        tabela: "ad_conversion_dispatches",
+        metodo: "gte",
+        args: ["attempted_at", "2026-09-27T03:00:00.000Z"],
+      }),
+    );
   });
   it("falha de leitura lança (a tela mostra o aviso, não uma lista vazia mentirosa)", async () => {
     const { admin } = adminGravador({

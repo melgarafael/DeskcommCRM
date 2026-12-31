@@ -116,10 +116,47 @@
     }
   }
   refresh();
-  function destination() {
+  function readCookies() {
+    var raw = "";
+    try {
+      raw = document.cookie || "";
+    } catch {
+      return {};
+    }
+    if (!raw) return {};
+    var out = {};
+    var parts = raw.split(";");
+    for (var i = 0; i < parts.length; i++) {
+      var item = parts[i];
+      var sep = item.indexOf("=");
+      if (sep === -1) continue;
+      var name = item.slice(0, sep).trim();
+      var value = item.slice(sep + 1).trim();
+      if (
+        name === "_fbc" &&
+        !out.fbc &&
+        /^fb\.[0-9]\.[0-9]{10,13}\.[A-Za-z0-9._~-]{1,512}(?:\.[A-Za-z0-9_-]{2,8})?$/.test(value)
+      )
+        out.fbc = value;
+      else if (
+        name === "_fbp" &&
+        !out.fbp &&
+        /^fb\.[0-9]\.[0-9]{10,13}\.[0-9]{1,30}(?:\.[A-Za-z0-9_-]{2,8})?$/.test(value)
+      )
+        out.fbp = value;
+      if (out.fbc && out.fbp) break;
+    }
+    return out;
+  }
+  function destination(matchedPhone) {
     var isGoogle = Boolean(origin.gclid || origin.gbraid || origin.wbraid);
     var target = linkId ? namedPhone : isGoogle ? google : meta;
-    if (!target || (!linkId && !Object.keys(origin).length)) return null;
+    if (
+      !target ||
+      (matchedPhone && matchedPhone !== target) ||
+      (!linkId && !Object.keys(origin).length)
+    )
+      return null;
     var url = new URL(
       linkId
         ? "/api/v1/rastreio/" + linkId
@@ -129,6 +166,13 @@
     Object.keys(origin).forEach(function (name) {
       url.searchParams.set(name, origin[name]);
     });
+    // Cookies do Pixel lidos na hora de montar o destino (o Pixel pode gravar depois do script).
+    // Só com storage ativo e fora do Google; entre cookies repetidos, vale o primeiro válido.
+    if (storage && !isGoogle) {
+      var cookies = readCookies();
+      if (cookies.fbc) url.searchParams.set("fbc", cookies.fbc);
+      if (cookies.fbp) url.searchParams.set("fbp", cookies.fbp);
+    }
     return { phone: target, url: url.href };
   }
   var links = new WeakMap();
@@ -138,7 +182,6 @@
     var href = link.getAttribute("href");
     var original = previous && href === previous.rewritten ? previous.original : href;
     if (!original) return;
-    var target = destination();
     var url;
     try {
       url = new URL(original, location.href);
@@ -160,10 +203,9 @@
       number = phone(url.searchParams.get("phone"));
     else if (url.protocol === "whatsapp:" && url.hostname === "send")
       number = phone(url.searchParams.get("phone"));
-    var rewritten =
-      !link.hasAttribute("data-rastreio-ignorar") && target && number === target.phone
-        ? target.url
-        : original;
+    var target =
+      !link.hasAttribute("data-rastreio-ignorar") && number ? destination(number) : null;
+    var rewritten = target && number === target.phone ? target.url : original;
     links.set(link, { original: original, rewritten: rewritten });
     if (href !== rewritten) link.setAttribute("href", rewritten);
   }

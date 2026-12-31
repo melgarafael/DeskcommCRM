@@ -87,7 +87,9 @@ export function renderAgora(agora: Date, fuso: string): string {
     "É daqui que sai toda data: o que a pessoa disser em palavras (\"amanhã\", \"quinta\", " +
       "\"semana que vem\") você resolve a partir desta data, nunca de memória. " +
       "Ferramenta que pede um instante recebe o formato de `instante_absoluto`; " +
-      "com a pessoa você fala como gente (\"quinta às 14h\").",
+      "com a pessoa você fala como gente (\"quinta às 14h\"). " +
+      "Data dita só com dia e mês é a PRÓXIMA vez que ela chega: se esse dia já passou neste " +
+      `ano, é de ${p.ano + 1}.`,
   ].join("\n");
 }
 

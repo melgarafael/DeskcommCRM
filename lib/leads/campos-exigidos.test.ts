@@ -359,6 +359,51 @@ describe("recusaDeMotivoDoGanho — a lista do funil", () => {
     expect(recusa).toMatchObject({ codigo: "won_reason_invalid" });
     expect(recusa?.mensagem).toContain("não está na lista");
   });
+
+  it("a recusa lista os motivos aceitos, na ordem cadastrada", () => {
+    const recusa = recusaDeMotivoDoGanho({
+      motivo: "Mentira comercial",
+      settingsDoFunil: { won_reasons: ["Renovação", "Expansão de contrato", "Indicação"] },
+      idioma: "pt-BR",
+    });
+    expect(recusa?.mensagem).toBe(
+      "Este motivo de ganho não está na lista do funil. Use um destes: Renovação, Expansão de contrato, Indicação.",
+    );
+  });
+
+  it("com mais de 10 motivos, lista os 10 primeiros e fecha com …", () => {
+    const recusa = recusaDeMotivoDoGanho({
+      motivo: "Fora da lista",
+      settingsDoFunil: { won_reasons: Array.from({ length: 12 }, (_, i) => `Motivo ${i + 1}`) },
+      idioma: "pt-BR",
+    });
+    expect(recusa?.mensagem).toContain("Use um destes: Motivo 1, Motivo 2");
+    expect(recusa?.mensagem).toContain("Motivo 10…");
+    expect(recusa?.mensagem).not.toContain("Motivo 11");
+  });
+
+  it("lista sem nenhum motivo que a entrada possa casar volta à frase antiga, sem 'Use um destes:' vazio", () => {
+    const recusa = recusaDeMotivoDoGanho({
+      motivo: "Fora da lista",
+      settingsDoFunil: { won_reasons: [" Renovação ", "   "] },
+      idioma: "pt-BR",
+    });
+    expect(recusa?.mensagem).toBe(
+      "Este motivo de ganho não está na lista do funil. Escolha um dos motivos cadastrados.",
+    );
+    expect(recusa?.mensagem).not.toContain("Use um destes");
+  });
+
+  it("em espanhol a recusa também lista os aceitos", () => {
+    const recusa = recusaDeMotivoDoGanho({
+      motivo: "Fora da lista",
+      settingsDoFunil: { won_reasons: ["Renovação"] },
+      idioma: "es",
+    });
+    expect(recusa?.mensagem).toBe(
+      "Este motivo del negocio ganado no está en la lista del embudo. Usa uno de estos: Renovação.",
+    );
+  });
 });
 
 describe("settingsDoFunil — fail-open documentado", () => {

@@ -1,7 +1,8 @@
 import { notFound } from "next/navigation";
 
 import { CabecalhoDaSubTela } from "@/components/settings/CabecalhoDaSubTela";
-import { exigirProvaDeMfa, loadAuthUser, mfaEmDividaEstrita } from "@/lib/auth/server";
+import { exigirProvaDeMfa, loadAuthUser, mfaEmDividaEstrita, resolveActiveOrg } from "@/lib/auth/server";
+import { enderecoDaEstrelaPara } from "@/lib/branding/saida";
 import { UpdatePanel } from "./_components/UpdatePanel";
 
 export const metadata = { title: "Atualização do sistema" };
@@ -19,12 +20,14 @@ export default async function Page() {
   // nesta sessão (`requirePlatformAdminEscrita`); quem entrou pelo dispositivo
   // confiável vai a ele antes, como em Extensões e no Servidor MCP externo.
   if (!user.support) await exigirProvaDeMfa(mfaEmDividaEstrita);
+  const activeOrg = await resolveActiveOrg(user);
+  const enderecoDaEstrela = await enderecoDaEstrelaPara(true, activeOrg?.orgId ?? null);
   return (
     <>
       <div className="mx-auto w-full max-w-2xl px-6 pt-6">
         <CabecalhoDaSubTela idioma={user.idioma} />
       </div>
-      <UpdatePanel />
+      <UpdatePanel enderecoDaEstrela={enderecoDaEstrela} />
     </>
   );
 }

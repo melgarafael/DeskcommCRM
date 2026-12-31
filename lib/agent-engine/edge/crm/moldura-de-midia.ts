@@ -62,6 +62,20 @@ export function frameMediaBody(type: string, caption: string | null, derived: st
 }
 
 /**
+ * O derivado de uma mídia que NÓS enviamos (equipe pela Inbox ou pelo celular,
+ * nota de voz da IA). `frameMediaBody` diz "Mídia do cliente: ele enviou…", e
+ * na linha de saída isso punha na boca do cliente a fala do atendente (#5585).
+ * Não começa por `INICIO_DA_MOLDURA_DE_MIDIA`: não é fala do cliente, e nada que
+ * reconhece a moldura do cliente deve reconhecê-la.
+ */
+export function frameMidiaEnviada(type: string, caption: string | null, derived: string): string {
+  const parts = [`[Mídia enviada por nós: ${MEDIA_NOUN[type] ?? 'uma mídia'}, já processada.]`];
+  if (caption && caption.trim() !== '') parts.push(`Legenda: ${caption.trim()}`);
+  parts.push(`${PREFIXO_DO_CONTEUDO}${derived}`);
+  return parts.join('\n');
+}
+
+/**
  * A foto no turno do agente que NÃO vê imagens (9108). Começa pela mesma moldura
  * de mídia, para nunca passar por texto que o cliente digitou
  * (`textoDoClienteNaUltimaMensagem`), e diz as duas coisas que evitam a

@@ -251,7 +251,9 @@ describe("9612 — a leitura das tabelas de campanha não paga a regra de escrit
         `explain (costs off, verbose) select count(*) from public.${tabela} where organization_id = '${ORG_A}';`,
       ).join("\n");
       expect(plano, `${tabela}: plano sem RLS (controle positivo)`).toContain("fn_user_org_ids");
-      expect(plano, `${tabela}: a leitura ainda paga o helper`).not.toContain("fn_role_at_least");
+      // Por LINHA, não por organização: a leitura de `campaign_recipients` confere o papel uma vez
+      // por organização da pessoa (9834), e isso não cresce com a tabela.
+      expect(plano, `${tabela}: a leitura ainda paga o helper`).not.toMatch(/fn_role_at_least\((\w+\.)?organization_id/);
       expect(plano, `${tabela}: a leitura ainda paga o _full`).not.toContain("fn_is_platform_admin_full");
     }
   });

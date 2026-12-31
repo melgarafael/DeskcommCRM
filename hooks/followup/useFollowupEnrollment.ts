@@ -63,6 +63,7 @@ export function useFollowupEnrollment(id: string) {
       filter: `enrollment_id=eq.${id}`,
     },
     onChange: () => { void qc.invalidateQueries({ queryKey, exact: true }); },
+    queryKeys: [queryKey],
   });
   useRefetchDeSeguranca<FollowupEnrollmentDossie>({
     queryKey,

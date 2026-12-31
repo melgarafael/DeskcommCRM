@@ -209,8 +209,12 @@ describe("item 2 — o alarme é por IDIOMA do destinatário, não por país", (
 
     expect(html).toContain('<html lang="pt-PT">');
     expect(html).not.toContain('lang="pt-BR"');
-    // Português: o "Acesse:" é a frase certa, não um vazamento.
-    expect(text).toContain("Acesse:");
+    // Português europeu: desde a #6017 o `pt-PT` tem catálogo próprio, e o
+    // rótulo sai "Aceda:" — "Acesse" é a forma brasileira, que era justamente a
+    // queixa da equipa em Portugal. O texto continua saindo em português (não é
+    // um vazamento do espanhol nem da chave crua).
+    expect(text).toContain("Aceda:");
+    expect(text).not.toContain("Acesse:");
   });
 
   it("país que não fala português recebe o lang E o texto na língua dele", async () => {

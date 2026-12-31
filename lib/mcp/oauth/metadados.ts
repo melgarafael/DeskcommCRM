@@ -6,15 +6,22 @@
  * recurso (RFC 9728), dali ao servidor de autorização (RFC 8414), registra-se
  * (RFC 7591) e abre a tela de consentimento.
  */
-import { ESCOPOS_MCP, type EnderecosOAuth } from "./config";
+import { ESCOPOS_CONHECIDOS, ESCOPOS_MCP, type EnderecosOAuth } from "./config";
 
 export const METODOS_DE_AUTENTICACAO = ["none", "client_secret_post", "client_secret_basic"] as const;
 
+/**
+ * `scopes_supported` anuncia os QUATRO escopos (#5313): os dois gerais e os dois
+ * finos de escrita, que só são concedidos quando a pessoa marca, além de "Ler e
+ * alterar", a caixa à parte de gravar a ficha direto e comandar o atendimento.
+ * Anunciar não concede — quem concede é o consentimento, e o cliente que pede
+ * um escopo fino sem a marcação recebe menos, nunca mais.
+ */
 export function metadadosDoRecurso(e: EnderecosOAuth) {
   return {
     resource: e.recurso,
     authorization_servers: [e.issuer],
-    scopes_supported: [...ESCOPOS_MCP],
+    scopes_supported: [...ESCOPOS_CONHECIDOS],
     bearer_methods_supported: ["header"],
   };
 }
@@ -26,7 +33,7 @@ export function metadadosDoServidor(e: EnderecosOAuth) {
     token_endpoint: e.token,
     registration_endpoint: e.registro,
     revocation_endpoint: e.revogacao,
-    scopes_supported: [...ESCOPOS_MCP],
+    scopes_supported: [...ESCOPOS_CONHECIDOS],
     response_types_supported: ["code"],
     response_modes_supported: ["query"],
     grant_types_supported: ["authorization_code", "refresh_token"],

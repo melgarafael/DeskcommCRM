@@ -6,6 +6,7 @@ import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { collectExportData } from "@/lib/lgpd/export-collector";
 import { logger } from "@/lib/logger";
+import { clienteSqlDoColetor } from "@/tests/helpers/coletor-em-sql";
 
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/logger", () => ({ logger: { warn: vi.fn() } }));
@@ -14,114 +15,8 @@ const pool = new pg.Pool({
 });
 afterAll(() => pool.end());
 
-// Ponte de leitura somente para este coletor. Projeções, filtros, paginação e
-// contagem viram SQL real: devolver SELECT * aqui esconderia vazamento de payload.
+/** O que o coletor pediu ao banco (`tests/helpers/coletor-em-sql.ts` responde em SQL real). */
 const queries: Array<{ table: string; columns: string }> = [];
-const ident = (s: string) => {
-  if (!/^[a-z_][a-z0-9_]*$/.test(s)) throw Error(`identificador inválido: ${s}`);
-  return `"${s}"`;
-};
-const field = (s: string): string => {
-  const json = /^([a-z_]+)->>([a-z_]+)$/.exec(s);
-  return json ? `${ident(json[1]!)}->>'${json[2]}'` : ident(s);
-};
-class ReadQuery {
-  columns = "";
-  filters: string[] = [];
-  values: unknown[] = [];
-  ordering: string[] = [];
-  size?: number;
-  offset = 0;
-  one = false;
-  head = false;
-  constructor(readonly table: string) {}
-  parameter(value: unknown) {
-    this.values.push(value);
-    return `$${this.values.length}`;
-  }
-  select(columns: string, options?: { head?: boolean }) {
-    this.columns = columns;
-    this.head = !!options?.head;
-    return this;
-  }
-  eq(key: string, value: unknown) {
-    this.filters.push(`${field(key)}=${this.parameter(value)}`);
-    return this;
-  }
-  in(key: string, values: unknown[]) {
-    this.filters.push(`${field(key)}=any(${this.parameter(values)})`);
-    return this;
-  }
-  or(expression: string) {
-    this.filters.push(
-      `(${expression
-        .split(",")
-        .map((term) => {
-          const [key, op, value] = term.split(".");
-          if (op !== "eq" || !key || !value) throw Error("filtro não suportado");
-          return `${field(key)}=${this.parameter(value)}`;
-        })
-        .join(" or ")})`,
-    );
-    return this;
-  }
-  order(key: string, options?: { ascending?: boolean; nullsFirst?: boolean }) {
-    this.ordering.push(
-      `${field(key)} ${options?.ascending === false ? "desc" : "asc"} ${options?.nullsFirst === false ? "nulls last" : ""}`,
-    );
-    return this;
-  }
-  limit(size: number) {
-    this.size = size;
-    return this;
-  }
-  range(from: number, to: number) {
-    this.offset = from;
-    this.size = to - from + 1;
-    return this;
-  }
-  maybeSingle() {
-    this.one = true;
-    return this.execute();
-  }
-  then(yes: (value: unknown) => unknown, no?: (error: unknown) => unknown) {
-    return this.execute().then(yes, no);
-  }
-  async execute() {
-    queries.push({ table: this.table, columns: this.columns });
-    const projection = this.columns
-      .split(",")
-      .map((part) => {
-        const [alias, source] = part.trim().split(":");
-        return source ? `${field(source)} as ${ident(alias!)}` : field(alias!);
-      })
-      .join(",");
-    const where = this.filters.length ? ` where ${this.filters.join(" and ")}` : "";
-    if (this.head) {
-      const result = await pool.query(
-        `select count(*)::int n from ${ident(this.table)}${where}`,
-        this.values,
-      );
-      return { data: null, error: null, count: result.rows[0].n };
-    }
-    const order = this.ordering.length ? ` order by ${this.ordering.join(",")}` : "";
-    const sql = `select ${projection} from ${ident(this.table)}${where}${order}${this.size === undefined ? "" : ` limit ${this.size}`} offset ${this.offset}`;
-    let result;
-    try {
-      result = await pool.query(
-        `with result as (${sql}) select to_jsonb(result) r from result`,
-        this.values,
-      );
-    } catch (erro) {
-      // Tabela de módulo não instalado: o PostgREST devolve o erro, não lança.
-      const { code, message } = erro as { code?: string; message: string };
-      if (code === "42P01") return { data: null, error: { code, message } };
-      throw erro;
-    }
-    const data = result.rows.map((row) => row.r);
-    return { data: this.one ? (data[0] ?? null) : data, error: null };
-  }
-}
 
 const org = randomUUID(),
   otherOrg = randomUUID();
@@ -149,9 +44,11 @@ beforeAll(async () => {
   // `relation "sales" does not exist` e este arquivo inteiro cai por um módulo que não é o
   // assunto dele (o assunto é agenda/Meet no relatório do titular).
   await pool.query("select public.fn_financeiro_provisionar();");
-  vi.mocked(createAdminClient).mockReturnValue({
-    from: (table: string) => new ReadQuery(table),
-  } as never);
+  vi.mocked(createAdminClient).mockReturnValue(
+    clienteSqlDoColetor(pool, {
+      aoLer: (c) => queries.push({ table: c.tabela, columns: c.colunas }),
+    }) as never,
+  );
   for (const id of [org, otherOrg])
     await pool.query(
       "insert into organizations(id,slug,legal_name,display_name) values($1::uuid,$1::text,'Export','Export')",

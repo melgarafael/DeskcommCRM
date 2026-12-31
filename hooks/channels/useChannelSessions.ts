@@ -1,6 +1,7 @@
 "use client";
 import { useQuery } from "@tanstack/react-query";
 
+import { useConsultaDepoisDeMontar } from "@/hooks/ui/useDepoisDeMontar";
 import { apiClient } from "@/lib/api/client";
 
 export interface ChannelSession {
@@ -15,6 +16,12 @@ export interface ChannelSession {
   waha_session_name: string | null;
   display_name: string | null;
   phone_number: string | null;
+  /**
+   * Cor ESCOLHIDA para este número (`#rrggbb` da paleta das etiquetas), gravada
+   * na tela de Conexões (#5469). `null`/ausente = o número continua com a cor
+   * derivada do id, que é o comportamento de antes da coluna existir.
+   */
+  label_color?: string | null;
   status: string;
   status_reason: string | null;
   last_health_check_at: string | null;
@@ -23,6 +30,13 @@ export interface ChannelSession {
   is_warmup_complete: boolean | null;
   /** `metadata.disabled === true` = canal pausado pelo operador (quarentena). Ausente em respostas antigas em cache. */
   metadata?: Record<string, unknown> | null;
+  /**
+   * Só no canal social: a assinatura do webhook foi criada antes de o CRM
+   * passar a pedir `comment.received`, então o provedor não entrega comentário
+   * nenhum até a conexão ser ressincronizada (#6317). A rota deriva da
+   * metadata no servidor; a lista não expõe a metadata crua.
+   */
+  webhook_social_desatualizado?: boolean;
   created_at: string;
 }
 
@@ -52,7 +66,9 @@ export function channelLabel(
  * de novo um número que já está no ar.
  */
 export function useChannelSessions(opts?: { refetchInterval?: number; enabled?: boolean }) {
-  const query = useQuery({
+  const habilitada = opts?.enabled ?? true;
+  // A casca busca esta lista antes de a página hidratar (ver `useConsultaDepoisDeMontar`).
+  const query = useConsultaDepoisDeMontar(useQuery({
     queryKey: ["channel-sessions"],
     queryFn: async () => {
       return apiClient.get<{
@@ -62,8 +78,8 @@ export function useChannelSessions(opts?: { refetchInterval?: number; enabled?: 
     },
     staleTime: 15_000,
     refetchInterval: opts?.refetchInterval,
-    enabled: opts?.enabled ?? true,
-  });
+    enabled: habilitada,
+  }), habilitada);
 
   return {
     data: query.data?.data,

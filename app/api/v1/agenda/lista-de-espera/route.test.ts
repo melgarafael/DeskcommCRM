@@ -81,4 +81,12 @@ describe("a inscrição", () => {
     const janelas = [{ dia: 2, de: "09:00", ate: "12:00" }];
     expect((await POST(pedido({ ...INSCRICAO, consentimento: true, janelas }))).status).toBe(422);
   });
+
+  it("24:00 só vale como FIM da janela: como início, é recusado na escrita (#6584)", async () => {
+    const janelas = [{ dow: 2, start: "24:00", end: "24:00" }];
+    const resposta = await POST(pedido({ ...INSCRICAO, consentimento: true, janelas }));
+    expect(resposta.status).toBe(422);
+    expect((await resposta.json()).error.details).toHaveProperty("janelas");
+    expect(mock.inscreverNaEspera).not.toHaveBeenCalled();
+  });
 });

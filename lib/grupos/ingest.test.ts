@@ -2,7 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 
 import { logger } from "@/lib/logger";
 
-import { criarIngestDeGrupoDb, gravarMensagemDeGrupo, type EntradaDeGrupo, type IngestDeGrupoDb } from "./ingest";
+import {
+  criarIngestDeGrupoDb,
+  garantirConversaDoGrupo,
+  gravarMensagemDeGrupo,
+  type EntradaDeGrupo,
+  type IngestDeGrupoDb,
+} from "./ingest";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const SESS = "22222222-2222-4222-8222-222222222222";
@@ -15,9 +21,12 @@ function db(
   grupo: Awaited<ReturnType<IngestDeGrupoDb["grupoLigado"]>>,
   dup = false,
   messageId = "m1",
+  /** #5849 — o que `ligarGrupoNovo` devolve (a chave do número). */
+  novo: Awaited<ReturnType<NonNullable<IngestDeGrupoDb["ligarGrupoNovo"]>>> = null,
 ) {
   return {
     grupoLigado: vi.fn<IngestDeGrupoDb["grupoLigado"]>(async () => grupo),
+    ligarGrupoNovo: vi.fn<NonNullable<IngestDeGrupoDb["ligarGrupoNovo"]>>(async () => novo),
     criarContatoDoGrupo: vi.fn<IngestDeGrupoDb["criarContatoDoGrupo"]>(async () => "contato-g"),
     criarConversaDoGrupo: vi.fn<IngestDeGrupoDb["criarConversaDoGrupo"]>(async () => "conversa-g"),
     vincular: vi.fn<IngestDeGrupoDb["vincular"]>(async () => {}),
@@ -44,6 +53,8 @@ const ligado = (extra: Partial<NonNullable<Awaited<ReturnType<IngestDeGrupoDb["g
   iaResponde: false,
   ...extra,
 });
+/** #5849 — o grupo que a chave do número abriu NESTA entrega. */
+const aberto = (extra: Parameters<typeof ligado>[0] = {}) => ({ ...ligado(extra), criadaAgora: true });
 
 describe("gravarMensagemDeGrupo", () => {
   it("grupo desligado: descarta sem gravar nada", async () => {
@@ -124,6 +135,21 @@ describe("gravarMensagemDeGrupo", () => {
     });
   });
 
+  it("documento: o nome original do arquivo vai para metadata.media_filename", async () => {
+    const d = db(ligado());
+    await gravarMensagemDeGrupo(
+      d,
+      entrada({ body: null, type: "document", mediaUrl: "https://x/y.pdf", mediaMime: "application/pdf", nomeDoArquivo: "Contrato.pdf" }),
+    );
+    expect((d.inserirMensagem.mock.calls[0]![0]!.metadata as Record<string, unknown>).media_filename).toBe("Contrato.pdf");
+  });
+
+  it("nome vazio ou ausente não grava a chave", async () => {
+    const d = db(ligado());
+    await gravarMensagemDeGrupo(d, entrada({ body: null, type: "image", mediaUrl: "https://x/y.jpg", nomeDoArquivo: null }));
+    expect(d.inserirMensagem.mock.calls[0]![0]!.metadata).not.toHaveProperty("media_filename");
+  });
+
   it("mensagem sem texto e sem mídia é ignorada", async () => {
     const d = db(ligado());
     await expect(gravarMensagemDeGrupo(d, entrada({ body: null }))).resolves.toBe("vazia");
@@ -165,6 +191,8 @@ describe("gravarMensagemDeGrupo", () => {
         mencoes: [{ name: null, phone: null, lid: "75235009282237" }],
       }),
     );
+    // #6944 — a conversa do grupo vai junto: é nela que se procura o nome já visto.
+    expect(d.rotulosDasMencoes).toHaveBeenCalledWith(ORG, [{ name: null, phone: null, lid: "75235009282237" }], "v");
     expect(d.marcarConversa).toHaveBeenCalledWith(
       ORG,
       "v",
@@ -318,15 +346,36 @@ function adminDeMentira(cfg: {
   /** Substitui o `rpc` fake — para provar que um `emit_event` recusado não derruba nada. */
   rpc?: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
 }) {
-  const comandos: Array<{ tabela: string; op: string; linha?: unknown; filtros: Array<[string, unknown]> }> = [];
+  const comandos: Array<{
+    tabela: string;
+    op: string;
+    linha?: unknown;
+    filtros: Array<[string, unknown]>;
+    limite?: number;
+  }> = [];
   const rpcs: Array<{ fn: string; args: Record<string, unknown> }> = [];
   const from = (tabela: string) => {
-    const cmd = { tabela, op: "select", linha: undefined as unknown, filtros: [] as Array<[string, unknown]> };
+    const cmd = {
+      tabela,
+      op: "select",
+      linha: undefined as unknown,
+      filtros: [] as Array<[string, unknown]>,
+      limite: undefined as number | undefined,
+    };
     comandos.push(cmd);
-    const fim = async () =>
-      cmd.op === "insert"
-        ? (cfg.insercao?.[tabela] ?? { data: { id: `${tabela}-novo` }, error: null })
-        : (cfg.leitura?.[tabela] ?? { data: null, error: null });
+    const fim = async () => {
+      if (cmd.op === "insert") return cfg.insercao?.[tabela] ?? { data: { id: `${tabela}-novo` }, error: null };
+      const r = cfg.leitura?.[tabela] ?? { data: null, error: null };
+      if (tabela !== "messages" || !Array.isArray(r.data)) return r;
+      // Em `messages` o dublê casa o LID e respeita o `limit`, como o PostgREST:
+      // um dublê que ignora o limite deixava passar a cota única de linhas, que
+      // tirava o nome de quem foi marcado junto com alguém que escreve muito.
+      const lid = cmd.filtros.find(([c]) => c === "metadata->group_sender->>lid")?.[1];
+      const linhas = (r.data as Array<{ group_sender?: { lid?: unknown } }>).filter((l) =>
+        lid === undefined ? true : Array.isArray(lid) ? lid.includes(l.group_sender?.lid) : l.group_sender?.lid === lid,
+      );
+      return { ...r, data: cmd.limite === undefined ? linhas : linhas.slice(0, cmd.limite) };
+    };
     const q = {
       select: () => q,
       insert: (linha: unknown) => { cmd.op = "insert"; cmd.linha = linha; return q; },
@@ -334,7 +383,9 @@ function adminDeMentira(cfg: {
       eq: (c: string, v: unknown) => { cmd.filtros.push([c, v]); return q; },
       in: (c: string, v: unknown) => { cmd.filtros.push([c, v]); return q; },
       is: (c: string, v: unknown) => { cmd.filtros.push([c, v]); return q; },
-      limit: () => q,
+      gte: (c: string, v: unknown) => { cmd.filtros.push([`gte:${c}`, v]); return q; },
+      order: (c: string, o: unknown) => { cmd.filtros.push([`order:${c}`, o]); return q; },
+      limit: (n: number) => { cmd.limite = n; return q; },
       single: fim,
       maybeSingle: fim,
       then: (ok: (v: unknown) => unknown) => fim().then(ok),
@@ -407,6 +458,179 @@ describe("criarIngestDeGrupoDb — rótulo das menções (#3566)", () => {
       criarIngestDeGrupoDb(admin as never).rotulosDasMencoes(ORG, [{ lid: null, phone: null, name: null }]),
     ).resolves.toEqual([{ lid: null, phone: null, name: null }]);
     expect(comandos).toEqual([]);
+  });
+});
+
+/**
+ * #6944 — quem não é contato do CRM, mas já escreveu NESTE grupo, é rotulado pelo
+ * nome de perfil gravado no `group_sender` das mensagens dele.
+ */
+describe("criarIngestDeGrupoDb — nome já visto no grupo (#6944)", () => {
+  it("contato vence; quem sobrou recebe o nome mais recente do grupo; '.' não serve de nome", async () => {
+    const { admin, comandos } = adminDeMentira({
+      leitura: {
+        contacts: {
+          data: [{ name: null, display_name: "Maria Exemplo", phone_number: null, wa_lid: "75235009282237" }],
+          error: null,
+        },
+        messages: {
+          data: [
+            // Mais recente primeiro (`order sent_at desc`): o nome atual vence o antigo.
+            { group_sender: { lid: "10000000000001", name: "Alan Novo", phone: "+5548999990001" } },
+            { group_sender: { lid: "10000000000001", name: "Alan Antigo", phone: "+5548999990001" } },
+            // Perfil só com pontuação: a menção fica com a palavra do dicionário.
+            { group_sender: { lid: "20000000000002", name: ".", phone: "+5548999990002" } },
+            // Fora do contrato: ignorado sem derrubar os outros.
+            { group_sender: { lid: "x", name: "Torto", phone: null } },
+          ],
+          error: null,
+        },
+      },
+    });
+    const r = await criarIngestDeGrupoDb(admin as never).rotulosDasMencoes(
+      ORG,
+      [
+        { lid: "75235009282237", phone: null, name: null },
+        { lid: "10000000000001", phone: null, name: null },
+        { lid: "20000000000002", phone: null, name: null },
+        { lid: "30000000000003", phone: null, name: null },
+      ],
+      "conversa-g",
+    );
+    expect(r).toEqual([
+      { lid: "75235009282237", phone: null, name: "Maria Exemplo" },
+      // O telefone visto serve só para procurar o contato: não fica na menção.
+      { lid: "10000000000001", phone: null, name: "Alan Novo" },
+      { lid: "20000000000002", phone: null, name: null },
+      { lid: "30000000000003", phone: null, name: null },
+    ]);
+    const leituras = comandos.filter((c) => c.tabela === "messages");
+    // Uma leitura por quem SAIU sem nome dos contatos, e de uma linha só.
+    expect(leituras.map((c) => c.filtros.find(([k]) => k === "metadata->group_sender->>lid")?.[1])).toEqual([
+      "10000000000001",
+      "20000000000002",
+      "30000000000003",
+    ]);
+    const noventaDias = 90 * 24 * 60 * 60 * 1000;
+    for (const c of leituras) {
+      expect(c.limite).toBe(1);
+      expect(c.filtros).toEqual(
+        expect.arrayContaining([
+          ["organization_id", ORG],
+          ["conversation_id", "conversa-g"],
+          ["direction", "inbound"],
+          // `sent_at` é o que o índice da conversa cobre: `(conversation_id, sent_at DESC)`.
+          ["order:sent_at", { ascending: false }],
+        ]),
+      );
+      const desde = c.filtros.find(([k]) => k === "gte:sent_at")?.[1];
+      expect(Math.abs(Date.now() - noventaDias - Date.parse(String(desde)))).toBeLessThan(60_000);
+    }
+  });
+
+  it("contato do CRM salvo só com o telefone vence o nome de perfil, pelo telefone de quem escreveu", async () => {
+    const { admin } = adminDeMentira({
+      leitura: {
+        contacts: {
+          data: [{ name: "João do CRM", display_name: null, phone_number: "+5548999990001", wa_lid: null }],
+          error: null,
+        },
+        messages: {
+          data: [{ group_sender: { lid: "10000000000001", name: "Jão perfil", phone: "+5548999990001" } }],
+          error: null,
+        },
+      },
+    });
+    const r = await criarIngestDeGrupoDb(admin as never).rotulosDasMencoes(
+      ORG,
+      [{ lid: "10000000000001", phone: null, name: null }],
+      "conversa-g",
+    );
+    expect(r).toEqual([{ lid: "10000000000001", phone: null, name: "João do CRM" }]);
+  });
+
+  it("perfil \".\" na mensagem mais recente: o telefone dela ainda acha o contato do CRM", async () => {
+    const { admin } = adminDeMentira({
+      leitura: {
+        contacts: {
+          data: [{ name: "João do CRM", display_name: null, phone_number: "+5548999990001", wa_lid: null }],
+          error: null,
+        },
+        messages: {
+          data: [{ group_sender: { lid: "10000000000001", name: ".", phone: "+5548999990001" } }],
+          error: null,
+        },
+      },
+    });
+    const r = await criarIngestDeGrupoDb(admin as never).rotulosDasMencoes(
+      ORG,
+      [{ lid: "10000000000001", phone: null, name: null }],
+      "conversa-g",
+    );
+    expect(r).toEqual([{ lid: "10000000000001", phone: null, name: "João do CRM" }]);
+  });
+
+  it("a mais recente de CADA mencionado: quem escreve muito não tira o nome do outro", async () => {
+    const falante = Array.from({ length: 250 }, () => ({
+      group_sender: { lid: "10000000000001", name: "Ana Falante", phone: null },
+    }));
+    const { admin } = adminDeMentira({
+      leitura: {
+        messages: {
+          // As 250 da Ana são mais recentes que a única do Bruno.
+          data: [...falante, { group_sender: { lid: "20000000000002", name: "Bruno Quieto", phone: null } }],
+          error: null,
+        },
+      },
+    });
+    const r = await criarIngestDeGrupoDb(admin as never).rotulosDasMencoes(
+      ORG,
+      [
+        { lid: "10000000000001", phone: null, name: null },
+        { lid: "20000000000002", phone: null, name: null },
+      ],
+      "conversa-g",
+    );
+    expect(r).toEqual([
+      { lid: "10000000000001", phone: null, name: "Ana Falante" },
+      { lid: "20000000000002", phone: null, name: "Bruno Quieto" },
+    ]);
+  });
+
+  it("sem conversa, ou com todos já rotulados, não lê mensagem nenhuma", async () => {
+    const semConversa = adminDeMentira({});
+    await criarIngestDeGrupoDb(semConversa.admin as never).rotulosDasMencoes(ORG, [
+      { lid: "10000000000001", phone: null, name: null },
+    ]);
+    expect(semConversa.comandos.some((c) => c.tabela === "messages")).toBe(false);
+
+    const todos = adminDeMentira({
+      leitura: {
+        contacts: {
+          data: [{ name: "Ana", display_name: null, phone_number: null, wa_lid: "10000000000001" }],
+          error: null,
+        },
+      },
+    });
+    await criarIngestDeGrupoDb(todos.admin as never).rotulosDasMencoes(
+      ORG,
+      [{ lid: "10000000000001", phone: null, name: null }],
+      "conversa-g",
+    );
+    expect(todos.comandos.some((c) => c.tabela === "messages")).toBe(false);
+  });
+
+  it("leitura das mensagens que falha não derruba nada: a menção volta como estava", async () => {
+    const { admin } = adminDeMentira({
+      leitura: { messages: { data: null, error: { message: "sem rede" } } },
+    });
+    await expect(
+      criarIngestDeGrupoDb(admin as never).rotulosDasMencoes(
+        ORG,
+        [{ lid: "10000000000001", phone: null, name: null }],
+        "conversa-g",
+      ),
+    ).resolves.toEqual([{ lid: "10000000000001", phone: null, name: null }]);
   });
 });
 
@@ -628,5 +852,231 @@ describe("criarIngestDeGrupoDb — dois webhooks do mesmo grupo novo terminam nu
     ).resolves.toBeUndefined();
     expect(aviso).toHaveBeenCalled();
     aviso.mockRestore();
+  });
+});
+
+// ── #5849 — "Ligar grupos novos automaticamente" (chave por NÚMERO) ─────────
+
+describe("gravarMensagemDeGrupo — a chave do número (#5849)", () => {
+  it("PADRÃO DESLIGADO: sem linha ligada e sem a chave, a mensagem é descartada como sempre foi", async () => {
+    const d = db(null, false, "m1", null);
+    await expect(gravarMensagemDeGrupo(d, entrada())).resolves.toBe("grupo_desligado");
+    expect(d.ligarGrupoNovo).toHaveBeenCalledWith(ORG, SESS, "1@g.us");
+    expect(d.inserirMensagem).not.toHaveBeenCalled();
+    expect(d.criarContatoDoGrupo).not.toHaveBeenCalled();
+  });
+
+  it("LIGADA: o grupo novo entra já ligado, a mensagem entra e a IA continua calada", async () => {
+    const d = db(null, false, "m1", aberto({ id: "g-novo", subject: null, contactId: null, conversationId: null }));
+    await expect(gravarMensagemDeGrupo(d, entrada())).resolves.toBe("gravada");
+    expect(d.criarContatoDoGrupo).toHaveBeenCalledWith(ORG, "1@g.us", null);
+    expect(d.criarConversaDoGrupo).toHaveBeenCalled();
+    expect(d.vincular).toHaveBeenCalledWith(ORG, "g-novo", "contato-g", "conversa-g");
+    expect(d.inserirMensagem).toHaveBeenCalledTimes(1);
+    // A chave do número NÃO liga a IA do grupo: são duas decisões (#2729).
+    expect(d.pedirDespachoDeIa).not.toHaveBeenCalled();
+  });
+
+  it("LIGADA: o gancho do acervo é chamado UMA vez, com o grupo que a chave abriu", async () => {
+    const d = db(null, false, "m1", aberto({ id: "g-novo", contactId: "c", conversationId: "v" }));
+    const aoAbrirGrupoNovo = vi.fn(async () => {});
+    await gravarMensagemDeGrupo(d, entrada(), { aoAbrirGrupoNovo });
+    expect(aoAbrirGrupoNovo).toHaveBeenCalledTimes(1);
+    expect(aoAbrirGrupoNovo).toHaveBeenCalledWith("g-novo");
+  });
+
+  it("LIGADA: na rajada, a entrega que caiu no 23505 grava a mensagem mas NÃO repete o acervo", async () => {
+    const d = db(null, false, "m1", { ...aberto({ id: "g-novo", contactId: "c", conversationId: "v" }), criadaAgora: false });
+    const aoAbrirGrupoNovo = vi.fn(async () => {});
+    await expect(gravarMensagemDeGrupo(d, entrada(), { aoAbrirGrupoNovo })).resolves.toBe("gravada");
+    expect(aoAbrirGrupoNovo).not.toHaveBeenCalled();
+  });
+
+  it("LIGADA: grupo que o operador já tinha DESLIGADO não é religado pela chave", async () => {
+    // `ligarGrupoNovo` devolve null quando a linha desligada já existe: a
+    // decisão do operador vence, e a mensagem é descartada.
+    const d = db(null, false, "m1", null);
+    await expect(gravarMensagemDeGrupo(d, entrada())).resolves.toBe("grupo_desligado");
+    expect(d.inserirMensagem).not.toHaveBeenCalled();
+  });
+
+  it("grupo JÁ ligado não passa pela chave nem pelo acervo, e mensagem repetida não duplica", async () => {
+    const d = db(ligado(), true);
+    const aoAbrirGrupoNovo = vi.fn(async () => {});
+    await expect(gravarMensagemDeGrupo(d, entrada(), { aoAbrirGrupoNovo })).resolves.toBe("duplicada");
+    expect(d.ligarGrupoNovo).not.toHaveBeenCalled();
+    expect(aoAbrirGrupoNovo).not.toHaveBeenCalled();
+    expect(d.inserirMensagem).toHaveBeenCalledTimes(1);
+  });
+
+  it("gancho do acervo que falha NÃO derruba a mensagem que já entrou", async () => {
+    const d = db(null, false, "m1", aberto({ id: "g-novo", contactId: "c", conversationId: "v" }));
+    await expect(
+      gravarMensagemDeGrupo(d, entrada(), {
+        aoAbrirGrupoNovo: async () => {
+          throw new Error("canal_messages_500");
+        },
+      }),
+    ).resolves.toBe("gravada");
+  });
+
+  it("mensagem do ACERVO: leva a chave do histórico, não reabre, não carimba e não pede turno", async () => {
+    const d = db(ligado({ iaResponde: true }));
+    await gravarMensagemDeGrupo(d, entrada({ historicoImportado: true }));
+    const row = d.inserirMensagem.mock.calls[0]![0] as { metadata: Record<string, unknown> };
+    // A chave que a 0760 lê no banco (texto 'true', não booleano).
+    expect(row.metadata.historico_importado).toBe("true");
+    expect(d.reabrirSeFechada).not.toHaveBeenCalled();
+    expect(d.marcarConversa).not.toHaveBeenCalled();
+    expect(d.pedirDespachoDeIa).not.toHaveBeenCalled();
+  });
+
+  it("CONTROLE: a mensagem ao vivo continua carimbando, reabrindo e pedindo turno quando a IA está liberada", async () => {
+    const d = db(ligado({ iaResponde: true }));
+    await gravarMensagemDeGrupo(d, entrada());
+    const row = d.inserirMensagem.mock.calls[0]![0] as { metadata: Record<string, unknown> };
+    expect(row.metadata.historico_importado).toBeUndefined();
+    expect(d.reabrirSeFechada).toHaveBeenCalled();
+    expect(d.marcarConversa).toHaveBeenCalled();
+    expect(d.pedirDespachoDeIa).toHaveBeenCalled();
+  });
+});
+
+describe("criarIngestDeGrupoDb — ligarGrupoNovo (#5849)", () => {
+  it("chave DESLIGADA (metadata sem a chave): não escreve nada", async () => {
+    const { admin, comandos } = adminDeMentira({ leitura: { channel_sessions: { data: { metadata: {} }, error: null } } });
+    const audit = vi.fn(async () => {});
+    await expect(criarIngestDeGrupoDb(admin as never, { audit }).ligarGrupoNovo!(ORG, SESS, "1@g.us")).resolves.toBeNull();
+    expect(comandos.filter((c) => c.op === "insert")).toHaveLength(0);
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("metadata ausente é o mesmo que desligada", async () => {
+    const { admin } = adminDeMentira({ leitura: { channel_sessions: { data: { metadata: null }, error: null } } });
+    await expect(criarIngestDeGrupoDb(admin as never).ligarGrupoNovo!(ORG, SESS, "1@g.us")).resolves.toBeNull();
+  });
+
+  it("chave LIGADA: cria a linha com enabled=true e enabled_by_user_id nulo (ação do sistema)", async () => {
+    const { admin, comandos } = adminDeMentira({
+      leitura: {
+        channel_sessions: { data: { metadata: { ligar_grupos_novos: true } }, error: null },
+        channel_session_groups: {
+          data: { id: "g-novo", subject: null, contact_id: null, conversation_id: null, ia_responde: false },
+          error: null,
+        },
+      },
+    });
+    const audit = vi.fn(async () => {});
+    const r = await criarIngestDeGrupoDb(admin as never, { audit }).ligarGrupoNovo!(ORG, SESS, "1@g.us");
+    expect(r).toEqual({ id: "g-novo", subject: null, contactId: null, conversationId: null, iaResponde: false, criadaAgora: true });
+    const insercao = comandos.find((c) => c.tabela === "channel_session_groups" && c.op === "insert")!;
+    expect(insercao.linha).toMatchObject({
+      organization_id: ORG,
+      channel_session_id: SESS,
+      group_chat_id: "1@g.us",
+      enabled: true,
+      enabled_by_user_id: null,
+    });
+    // Não liga a IA junto (#2729): a coluna nem é tocada na criação.
+    expect((insercao.linha as Record<string, unknown>).ia_responde).toBeUndefined();
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "channel.group_enabled",
+        actorUserId: null,
+        organizationId: ORG,
+        resourceId: "g-novo",
+        metadata: expect.objectContaining({ origem: "ligar_grupos_novos", group_chat_id: "1@g.us" }),
+      }),
+    );
+  });
+
+  it("linha DESLIGADA que já existia (23505) não é religada: relê só o que está LIGADO e devolve null", async () => {
+    const { admin, comandos } = adminDeMentira({
+      leitura: {
+        channel_sessions: { data: { metadata: { ligar_grupos_novos: true } }, error: null },
+        // A releitura filtra `enabled = true` e não acha a linha desligada.
+        channel_session_groups: { data: null, error: null },
+      },
+      insercao: { channel_session_groups: DUP },
+    });
+    const audit = vi.fn(async () => {});
+    await expect(criarIngestDeGrupoDb(admin as never, { audit }).ligarGrupoNovo!(ORG, SESS, "1@g.us")).resolves.toBeNull();
+    const releitura = comandos.find((c) => c.tabela === "channel_session_groups" && c.op === "select")!;
+    expect(releitura.filtros).toEqual(
+      expect.arrayContaining([
+        ["organization_id", ORG],
+        ["channel_session_id", SESS],
+        ["group_chat_id", "1@g.us"],
+        ["enabled", true],
+      ]),
+    );
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("erro de banco ao ler a chave não sobe: devolve null e a mensagem é descartada", async () => {
+    const { admin } = adminDeMentira({
+      leitura: { channel_sessions: { data: null, error: { code: "42501", message: "sem permissão" } } },
+    });
+    await expect(criarIngestDeGrupoDb(admin as never).ligarGrupoNovo!(ORG, SESS, "1@g.us")).resolves.toBeNull();
+  });
+});
+
+/**
+ * #2103 — a conversa do grupo LIGADO nasce no "ligar", não na primeira
+ * mensagem. A régua é a mesma dos testes acima (contato + conversa do grupo +
+ * vínculo na linha); o que muda é QUANDO ela roda.
+ */
+describe("garantirConversaDoGrupo (#2103)", () => {
+  it("grupo ligado sem contato/conversa: cria os dois e vincula na linha", async () => {
+    const d = db(ligado({ subject: "Cliente A", contactId: null, conversationId: null }));
+    await expect(
+      garantirConversaDoGrupo(d, {
+        organizationId: ORG,
+        channelSessionId: SESS,
+        groupChatId: "1@g.us",
+        quando: "2026-12-13T12:00:00.000Z",
+      }),
+    ).resolves.toEqual({ contactId: "contato-g", conversationId: "conversa-g" });
+    expect(d.criarContatoDoGrupo).toHaveBeenCalledWith(ORG, "1@g.us", "Cliente A");
+    // O episódio começa no gesto de ligar — não no `now()` de quem chama.
+    expect(d.criarConversaDoGrupo).toHaveBeenCalledWith(ORG, SESS, "contato-g", "1@g.us", "2026-12-13T12:00:00.000Z");
+    expect(d.vincular).toHaveBeenCalledWith(ORG, "g1", "contato-g", "conversa-g");
+  });
+
+  it("ligar o MESMO grupo de novo (linha já vinculada) não cria segunda linha", async () => {
+    const d = db(ligado());
+    const e = { organizationId: ORG, channelSessionId: SESS, groupChatId: "1@g.us", quando: "2026-12-13T12:00:00.000Z" };
+    await expect(garantirConversaDoGrupo(d, e)).resolves.toEqual({ contactId: "c", conversationId: "v" });
+    await expect(garantirConversaDoGrupo(d, e)).resolves.toEqual({ contactId: "c", conversationId: "v" });
+    expect(d.criarContatoDoGrupo).not.toHaveBeenCalled();
+    expect(d.criarConversaDoGrupo).not.toHaveBeenCalled();
+    expect(d.vincular).not.toHaveBeenCalled();
+  });
+
+  it("grupo DESLIGADO: não cria nada (só os escolhidos entram na inbox)", async () => {
+    const d = db(null);
+    await expect(
+      garantirConversaDoGrupo(d, {
+        organizationId: ORG,
+        channelSessionId: SESS,
+        groupChatId: "1@g.us",
+        quando: "2026-12-13T12:00:00.000Z",
+      }),
+    ).resolves.toBeNull();
+    expect(d.criarContatoDoGrupo).not.toHaveBeenCalled();
+    expect(d.criarConversaDoGrupo).not.toHaveBeenCalled();
+  });
+
+  it("a leitura é da organização e do número de quem chamou (isolamento)", async () => {
+    const d = db(ligado({ contactId: null, conversationId: null }));
+    await garantirConversaDoGrupo(d, {
+      organizationId: ORG,
+      channelSessionId: SESS,
+      groupChatId: "1@g.us",
+      quando: "2026-12-13T12:00:00.000Z",
+    });
+    expect(d.grupoLigado).toHaveBeenCalledWith(ORG, SESS, "1@g.us");
+    expect(d.criarConversaDoGrupo.mock.calls[0]![0]).toBe(ORG);
+    expect(d.criarConversaDoGrupo.mock.calls[0]![1]).toBe(SESS);
   });
 });

@@ -114,9 +114,9 @@ function actorAudit(actor: Actor): { actorUserId: string | null; metadataActor: 
  * gravar fora dele é devolver 422 na edição de um rascunho que a IA acabou de
  * criar.
  */
-const NUMERO_DE_DIAS = /(?:^|[^\d\-–—~àá])\s*(\d+)\s*dias?\b/i;
+const NUMERO_DE_DIAS = /(?:^|[^\d\-–—~àá])(\d+)\s*dias?\b/i;
 
-function prazoEmDiasUteisDoBriefing(briefing: unknown): number | null {
+export function prazoEmDiasUteisDoBriefing(briefing: unknown): number | null {
   if (typeof briefing !== "object" || briefing === null) return null;
   const nucleo = (briefing as { nucleo?: unknown }).nucleo;
   if (typeof nucleo !== "object" || nucleo === null) return null;

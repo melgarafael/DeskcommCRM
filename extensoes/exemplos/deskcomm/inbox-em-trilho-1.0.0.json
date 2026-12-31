@@ -1,0 +1,84 @@
+{
+  "format_version": 1,
+  "profile": "declarative",
+  "publisher": "deskcomm",
+  "name": "inbox-em-trilho",
+  "version": "1.0.0",
+  "license": "MIT",
+  "host_api": {
+    "min": 2,
+    "max": 2
+  },
+  "permissions": [
+    "navigation.inbox",
+    "layout.apply"
+  ],
+  "dependencies": [],
+  "data": {
+    "mode": "none"
+  },
+  "display": {
+    "title": {
+      "pt-BR": "Inbox em trilho",
+      "es": "Bandeja en riel"
+    },
+    "summary": {
+      "pt-BR": "A Inbox abre com a ficha do contato recolhida numa faixa estreita, e a conversa fica com o espaço. Bom para tela pequena e para quem atende muitas conversas seguidas.",
+      "es": "La bandeja abre con la ficha del contacto recogida en una franja estrecha, y la conversación ocupa el espacio."
+    },
+    "category": "service",
+    "icon": "ListChecks"
+  },
+  "configuration": {
+    "density": "comfortable",
+    "show_description": true
+  },
+  "contributions": {
+    "crm_cards": [
+      {
+        "id": "conversa-em-primeiro-plano",
+        "title": {
+          "pt-BR": "A conversa em primeiro plano",
+          "es": "La conversación en primer plano"
+        },
+        "description": {
+          "pt-BR": "Com a disposição ligada, a ficha do contato começa recolhida e a conversa ganha a largura da tela.",
+          "es": "Con la disposición activada, la ficha del contacto empieza recogida y la conversación gana el ancho de la pantalla."
+        },
+        "icon": "ListChecks",
+        "blocks": [
+          {
+            "heading": {
+              "pt-BR": "Como ligar",
+              "es": "Cómo activarla"
+            },
+            "body": {
+              "pt-BR": "Em Extensões, no cartão desta extensão, escolha \"Inbox em trilho\" em Disposição da extensão e salve. Vale para a empresa inteira. Escolher \"Nenhuma\" ou desativar a extensão devolve a Inbox de sempre.",
+              "es": "En Extensiones, en la tarjeta de esta extensión, elija \"Inbox em trilho\" en Disposición y guarde."
+            }
+          },
+          {
+            "heading": {
+              "pt-BR": "Cada pessoa continua mandando na própria tela",
+              "es": "Cada persona sigue decidiendo su propia pantalla"
+            },
+            "body": {
+              "pt-BR": "A disposição é só o ponto de partida. Quem abrir a ficha pelo botão da faixa a encontra aberta da próxima vez, e quem recolher a encontra recolhida. As cores não mudam.",
+              "es": "La disposición es solo el punto de partida. Quien abra la ficha con el botón la encuentra abierta la próxima vez."
+            }
+          }
+        ],
+        "action": {
+          "label": {
+            "pt-BR": "Abrir a Inbox",
+            "es": "Abrir la bandeja"
+          },
+          "capability": "inbox.open"
+        }
+      }
+    ],
+    "layout": {
+      "id": "inbox-em-trilho"
+    }
+  }
+}

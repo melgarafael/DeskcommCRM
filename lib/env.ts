@@ -139,6 +139,21 @@ const schema = z.object({
   // recusa a exceção se a URL do app não for loopback. Vazio mantém HTTPS público.
   EXTENSIONS_LOCAL_CATALOG_ORIGIN: z.string().optional().default(""),
 
+  // Eco de IP do "Testar proxy" (#4916). Vazio = api.ipify.org (só IP). Lido
+  // por `urlDoEco()` direto do process.env, no clique; declarado aqui para
+  // constar do contrato de env.
+  PROXY_ECHO_URL: z.string().optional().default(""),
+  // Verificação humana do chat no site (Cloudflare Turnstile). Só liga com as DUAS preenchidas.
+  TURNSTILE_SITE_KEY: z.string().optional().default(""),
+  TURNSTILE_SECRET_KEY: z.string().optional().default(""),
+  // Tetos diários (e o de 60/min por IP) do chat no site. Só "true" liga; em branco = desligado,
+  // sem derrubar o boot como um `z.enum` faria com a linha vazia do `.env.example`.
+  WEBCHAT_LIMITES_DIARIOS: z
+    .string()
+    .optional()
+    .default("")
+    .transform((v) => v.trim().toLowerCase() === "true"),
+
   /**
    * Retenção do arquivo do corpo cru dos webhooks (`webhook_events_log`).
    *
@@ -305,6 +320,14 @@ const schema = z.object({
   // cada chamada — nunca por `env.`, para a troca na tela valer na hora.
   ZERNIO_PLATFORM_API_KEY: z.string().optional().default(""),
 
+  // ─── Comentários do YouTube (#5756) — OPCIONAL ───
+  //
+  // Chave da YouTube Data API v3, só para LER comentários públicos de um vídeo
+  // do canal conectado. Vazia = o botão "Ler comentários do vídeo" explica que
+  // falta esta chave; nada mais muda. Quem lê é `chaveDaApiDoYoutube()` em
+  // `lib/channels/social/youtube/comentarios.ts`, a cada leitura.
+  YOUTUBE_API_KEY: z.string().optional().default(""),
+
   // Upstash Redis
   UPSTASH_REDIS_REST_URL: required("UPSTASH_REDIS_REST_URL"),
   UPSTASH_REDIS_REST_TOKEN: required("UPSTASH_REDIS_REST_TOKEN"),
@@ -373,6 +396,9 @@ const schema = z.object({
   // só a aceita em loopback E com o próprio app em loopback: numa VPS ela é
   // ignorada, com log. Vazio = as URLs oficiais do provedor.
   COBRANCA_API_BASE_URL_TESTE: z.string().optional().default(""),
+  // O mesmo, para a conta de recebimento da EMPRESA (lib/pagamentos/instalacao.ts):
+  // outra variável porque são duas credenciais e dois dublês.
+  PAGAMENTOS_API_BASE_URL_TESTE: z.string().optional().default(""),
   // Destinos internos que o DONO DA INSTALAÇÃO autoriza (decisão 22-d, #1004):
   // IPv4 e faixas CIDR IPv4 que a saída pode alcançar mesmo sendo rede interna,
   // e só para destinos que a própria INSTALAÇÃO configura (nunca o endereço que
@@ -589,6 +615,22 @@ const schema = z.object({
   PACING_LEDGER_RETENTION_DAYS: z.string().optional().default(""),
   OUTBOUND_COPIES_RETENTION_DAYS: z.string().optional().default(""),
   LEAD_CHECKPOINT_RETENTION_DAYS: z.string().optional().default(""),
+  /**
+   * Recibos de entrega da hotelaria (`hotelaria_recebimentos`, módulo opcional,
+   * decisão L8 do plano 2026-12-03-hotelaria). `z.string()` pela MESMA razão das
+   * irmãs — quem interpreta é `lib/retencao/politica.ts`. Padrão 90, piso 7.
+   */
+  HOTELARIA_RECEBIMENTOS_RETENCAO_DIAS: z.string().optional().default(""),
+  /**
+   * Tarefas e relatórios do Trabalhadores (módulo opcional, migration 9842).
+   * `z.string()` pela MESMA razão das irmãs. Padrão 365, piso 90.
+   */
+  TRABALHADORES_RETENCAO_DIAS: z.string().optional().default(""),
+  /**
+   * O segredo entre o app e o programa que executa as tarefas (kit `trabalhadores.sh`, que o gera).
+   * Vazio ou com menos de 32 caracteres: as rotas do executor não existem, e o app sobe normalmente.
+   */
+  TRABALHADORES_SECRET: z.string().optional().default(""),
 
   // LGPD export (S-08.04)
   LGPD_SIGNING_KEY: z.string().optional().default(""),
@@ -701,6 +743,21 @@ const schema = z.object({
   SIGNUP_MODE: z.string().optional().default(""),
 
   /**
+   * O que o servidor MCP (`/api/mcp`) faz com argumento que a ferramenta não
+   * declara: `reject` (padrão — recusa e diz qual é) ou `ignore` (descarta em
+   * silêncio, como era antes). Vazio = `reject`. É a válvula de quem opera uma
+   * integração cujo cliente manda chave por conta própria e que parou depois de
+   * atualizar; as que o n8n manda já são descartadas sem isto, em
+   * `lib/mcp/server.ts`. Valor inválido em argumento que existe segue recusado
+   * nos dois modos.
+   *
+   * `z.string()` e não `z.enum`, pelo motivo escrito em `SIGNUP_MODE`: valor
+   * irreconhecível não pode derrubar o app na primeira requisição. Ele vale
+   * como `reject`.
+   */
+  MCP_UNKNOWN_ARGUMENTS: z.string().optional().default(""),
+
+  /**
    * Par VAPID do Web Push. Opcionais: sem elas a bandeja só funciona com a aba
    * viva (Notification API + SW local). O kit gera o par sozinho no install e na
    * atualização; fora dele, `npx web-push generate-vapid-keys`. Nunca troque um par
@@ -717,6 +774,23 @@ const schema = z.object({
    * pessoa, com teto `manager`. Instalação fresca não precisa dela. Nunca vai a log.
    */
   MODULE_JWT_PRIVATE_KEY: z.string().optional().default(""),
+
+  /**
+   * Canal de recados (`lib/recados/`). Vazio ou `ligado` deixam a decisão com a
+   * tela — um `ligado` aqui nunca religa o que alguém desligou por lá. Qualquer
+   * outro valor desliga e trava (`lib/recados/preferencias.ts`): a chave de
+   * privacidade falha para o lado de desligar, não para o de buscar.
+   */
+  RECADOS_GERAL: z.string().optional().default(""),
+  RECADOS_AVISOS: z.string().optional().default(""),
+  RECADOS_OPORTUNIDADES: z.string().optional().default(""),
+  /**
+   * Origem e chave pública (SPKI DER em base64, Ed25519) de outro canal — o e2e
+   * e um fork com canal próprio. A chave daqui SUBSTITUI as embutidas, não soma:
+   * uma origem trocada sem a chave dela não mostra nada. Vazio = o canal oficial.
+   */
+  RECADOS_ORIGEM: z.string().optional().default(""),
+  RECADOS_CHAVE_PUBLICA: z.string().optional().default(""),
 });
 
 let parsed = schema.safeParse(process.env);

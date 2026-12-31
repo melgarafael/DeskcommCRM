@@ -170,9 +170,11 @@ describe("ondeOModuloAparece: a tela pode dizer o que ligar vai mudar", () => {
       "canal_webchat",
       "campanha_por_email",
       "revisao_por_km",
+      "faturacao_do_negocio",
       "menu_de_atendimento",
       "agencias",
       "catalogo_por_feed",
+      "canal_sms",
     ]);
   });
 });
@@ -210,14 +212,14 @@ describe("o grupo é o que está NA TELA, não o rótulo do modelo de dados", ()
     expect(onde[0]!.label).toBe("Dados externos");
   });
 
-  it("toda porta de módulo é de hub hoje — se alguma subir ao menu, este caso avisa", () => {
+  it("toda porta de módulo é de hub, menos Trabalhadores, que troca de lugar com Casos", () => {
     // Controle de vivacidade com dente: se um dia uma porta de módulo ganhar `sidebar: true`, ela
     // deixa de precisar do passo do hub e este caso fica vermelho, forçando a revisão do texto.
     const comHub = MODULOS_OPCIONAIS.flatMap((m) => ondeOModuloAparece(m)).filter((p) => p.hub);
     const semHub = MODULOS_OPCIONAIS.flatMap((m) => ondeOModuloAparece(m)).filter((p) => !p.hub);
     // As de `organizacao` (rodapé) não têm `hub`; todas as outras têm.
     expect(comHub.length).toBeGreaterThan(0);
-    expect(semHub.every((p) => p.grupo === "Configurações")).toBe(true);
+    expect(semHub.filter((p) => p.grupo !== "Configurações").map((p) => p.href)).toEqual(["/app/trabalhadores"]);
   });
 
   it("⭐ grupo do rodapé: diz 'Configurações', que é o que o menu escreve", () => {

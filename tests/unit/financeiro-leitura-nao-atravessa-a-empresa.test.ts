@@ -21,6 +21,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { bancoDeDuasEmpresas } from "@/tests/helpers/postgrest-de-duas-empresas";
 import type { Linha } from "@/tests/helpers/postgrest-de-duas-empresas";
 
+
+// #5178 — a rota pergunta pela EMPRESA (instalação E empresa) antes de tocar na
+// tabela do módulo. O gate tem teste próprio, com banco de verdade:
+// `tests/unit/modulos-por-empresa-5178.test.ts`. Aqui ele responde "pode", para o
+// caso sob teste continuar sendo o que o nome do arquivo diz.
+vi.mock("@/lib/organizacao/capacidades", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/organizacao/capacidades")>()),
+  moduloDaEmpresaLigado: vi.fn(async () => true),
+}));
+
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({}) }));
@@ -80,6 +90,7 @@ describe("GET /api/v1/financeiro/comandas/pendentes — o atendimento sem comand
     mundo.semear("calendar_appointments", [
       {
         id: "agendamento-da-a",
+        service_block: false,
         organization_id: A,
         title: "Corte — A",
         starts_at: haUmaHora(),
@@ -89,6 +100,7 @@ describe("GET /api/v1/financeiro/comandas/pendentes — o atendimento sem comand
       },
       {
         id: "agendamento-da-b",
+        service_block: false,
         organization_id: B,
         title: "Corte — B",
         starts_at: haUmaHora(),
@@ -115,6 +127,27 @@ describe("GET /api/v1/financeiro/comandas/pendentes — o atendimento sem comand
     expect(JSON.stringify(pendentes)).not.toContain("Corte — B");
   });
 
+  it("lists the appointment but excludes a published block for the same priced service", async () => {
+    const service = { id: "service", organization_id: A, name: "Haircut", default_price_cents: 5000 };
+    const slot = {
+      organization_id: A,
+      event_type_id: service.id,
+      title: service.name,
+      status: "confirmed",
+      starts_at: haUmaHora(),
+      contact_id: null,
+    };
+    mundo.semear("calendar_event_types", [service]);
+    mundo.semear("calendar_appointments", [
+      { ...slot, id: "block", service_block: true },
+      { ...slot, id: "appointment", service_block: false },
+    ]);
+
+    expect(await listar()).toEqual([
+      expect.objectContaining({ appointment_id: "appointment", suggested_price_cents: 5000 }),
+    ]);
+  });
+
   it("a empresa B continua vendo o atendimento dela — o recorte não quebrou ninguém", async () => {
     semearAgendamentos();
     comoEmpresa(B);
@@ -122,6 +155,33 @@ describe("GET /api/v1/financeiro/comandas/pendentes — o atendimento sem comand
     const pendentes = await listar();
 
     expect(pendentes.map((p) => p.appointment_id)).toEqual(["agendamento-da-b"]);
+  });
+
+  it("returns the first 100 unbilled appointments even after 100 earlier sales", async () => {
+    const start = Date.now() - 86_400_000;
+    const appointments = Array.from({ length: 201 }, (_, i) => ({
+      id: `visit-${i}`,
+      organization_id: A,
+      title: `Visit ${i}`,
+      starts_at: new Date(start + i * 60_000).toISOString(),
+      status: "completed",
+      service_block: false,
+      contact_id: CONTATO,
+      event_type_id: null,
+    }));
+    mundo.semear("calendar_appointments", appointments);
+    mundo.semear("sales", [
+      ...appointments.slice(0, 100).map(({ id }, i) => ({
+        appointment_id: id,
+        organization_id: A,
+        status: i % 2 === 0 ? "open" : "finalized",
+      })),
+      { appointment_id: "visit-100", organization_id: A, status: "cancelled" },
+    ]);
+
+    expect((await listar()).map((row) => row.appointment_id)).toEqual(
+      appointments.slice(100, 200).map((row) => row.id),
+    );
   });
 
   it("a checagem de 'já faturado' é desta empresa: comanda da B não esconde o atendimento da A", async () => {
@@ -184,6 +244,29 @@ describe("GET /api/v1/financeiro/comandas — a lista de comandas", () => {
     const comandas = await listar();
 
     expect(comandas.map((c) => c.id)).toEqual(["comanda-b-1"]);
+  });
+
+  it("no modo página (a tela), conta e corta só as comandas da empresa ativa, mais recentes primeiro", async () => {
+    const { GET } = await import("@/app/api/v1/financeiro/comandas/route");
+    const pagina = async (n: number) => {
+      const res = await GET(
+        pedidoGet(`http://localhost/api/v1/financeiro/comandas?page=${n}&per_page=1`),
+      );
+      expect(res.status).toBe(200);
+      return (await res.json()) as {
+        data: Array<{ id: string; total_cents: number }>;
+        meta: { total: number; page: number; per_page: number; total_pages: number };
+      };
+    };
+
+    const primeira = await pagina(1);
+    expect(primeira.meta).toEqual({ total: 2, page: 1, per_page: 1, total_pages: 2 });
+    expect(primeira.data.map((c) => c.id)).toEqual(["comanda-a-2"]);
+
+    const segunda = await pagina(2);
+    expect(segunda.data.map((c) => c.id)).toEqual(["comanda-a-1"]);
+    // O total da comanda aberta continua vindo dos itens, também na página.
+    expect(segunda.data[0]!.total_cents).toBe(5000);
   });
 });
 
@@ -256,6 +339,25 @@ describe("GET /api/v1/honorarios/contratos — o filtro `lead_id` não substitui
     semear();
 
     expect((await listar(`?lead_id=${LEAD_DA_A}`)).map((c) => c.id)).toEqual(["contrato-a"]);
+  });
+
+  it("no modo página (a tela), o total conta só os contratos da empresa ativa", async () => {
+    semear();
+    mundo.semear("honorarios_contratos", [
+      { id: "contrato-a2", organization_id: A, lead_id: LEAD_DA_A, modelo: "fixo", valor_fixo_cents: 200000, created_at: "2026-12-02T00:00:00Z" },
+    ]);
+    const { GET } = await import("@/app/api/v1/honorarios/contratos/route");
+    const res = await GET(
+      pedidoGet("http://localhost/api/v1/honorarios/contratos?page=2&per_page=1"),
+    );
+    expect(res.status).toBe(200);
+    const corpo = (await res.json()) as {
+      data: Array<{ id: string }>;
+      meta: { total: number; page: number; per_page: number; total_pages: number };
+    };
+    expect(corpo.meta).toEqual({ total: 2, page: 2, per_page: 1, total_pages: 2 });
+    expect(corpo.data).toHaveLength(1);
+    expect(JSON.stringify(corpo)).not.toContain("contrato-b");
   });
 
   it("B continua vendo o contrato dela", async () => {

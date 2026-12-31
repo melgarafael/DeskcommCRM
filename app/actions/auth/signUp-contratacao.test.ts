@@ -12,7 +12,7 @@ vi.mock("@/lib/audit", () => ({ audit: h.audit, hashEmail: () => "hash-de-teste"
 import { signUp } from "./signUp";
 import { verificarIntencaoDeContratacao } from "@/lib/cobranca/intencao-assinada";
 const U = "22222222-2222-4222-8222-222222222222";
-const entrada = () => ({ org_name: "Empresa fictícia", email: "teste@example.test", password: "SenhaTeste2026!", password_confirm: "SenhaTeste2026!", cobranca_plan_id: h.plano, continuar_pagamento: true });
+const entrada = () => ({ org_name: "Empresa fictícia", email: "teste@example.test", password: "V7k#pQ2$mZ9x", password_confirm: "V7k#pQ2$mZ9x", cobranca_plan_id: h.plano, continuar_pagamento: true });
 beforeEach(() => {
   vi.clearAllMocks(); vi.stubEnv("INTERNAL_SECRET", "segredo-controlado-so-para-qa"); h.trial = 0; h.offered = true;
   h.signup.mockResolvedValue({ data: { user: { id: U, identities: [{ id: "nova" }] }, session: null }, error: null });

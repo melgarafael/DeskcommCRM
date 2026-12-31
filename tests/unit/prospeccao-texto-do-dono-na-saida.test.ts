@@ -535,8 +535,8 @@ describe("(5) a palavra não pode ir escondida por formatação", () => {
     // pt-BR é a CHAVE do dicionário; o espanhol é coluna dele.
     expect(traduzir(chave, "pt-BR")).toBe(chave);
     expect(traduzir(chave, "es")).not.toBe(chave);
-    // O inglês deste produto mora no catálogo (`em_construcao`, ainda não
-    // carregado em runtime) — a frase tem de existir lá para o dia da promoção.
+    // O inglês deste produto mora no catálogo; a frase existe também antes
+    // da promoção para manter a saída compatível com instalações antigas.
     const en = JSON.parse(
       fs.readFileSync(path.join(RAIZ, "lib/i18n/traducoes/en.json"), "utf8"),
     ) as Record<string, string>;

@@ -3,12 +3,12 @@
 Destino: núcleo. O catálogo serve o atendimento comum, sem ativação de extensão.
 
 O cron existente `/api/v1/cron/sync-model-catalog` continua conciliando a
-OpenRouter e passa a descobrir modelos da OpenAI e Anthropic. A cadência está
+OpenRouter e descobre modelos da OpenAI, da Anthropic e do Google. A cadência está
 em `docker/scheduler/entrypoint.sh` (`rg -n sync-model-catalog`); o instalador já
 chama essa mesma rota no primeiro deploy. Não há variável, chave ou schema novo.
 
 A fonte nativa é a API pública [Models.dev](https://github.com/anomalyco/models.dev#api),
-nos registros dos provedores `openai` e `anthropic`, com os IDs que seus SDKs
+nos registros dos provedores `openai`, `anthropic` e `google`, com os IDs que seus SDKs
 recebem. Não se convertem aliases da OpenRouter/Vercel em IDs de fabricante.
 A descoberta depende de a fonte publicar o lançamento; não verifica acesso da
 conta, nem substitui atualização de SDK para mudanças de protocolo.

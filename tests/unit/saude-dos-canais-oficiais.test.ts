@@ -182,7 +182,7 @@ describe("canal intermediado", () => {
   });
 
   it("pergunta pela CONTA, no caminho de saúde — não varre a lista", async () => {
-    // A varredura de `GET /v1/accounts` respondia "a conta existe", que é outra
+    // A varredura da lista de contas respondia "a conta existe", que é outra
     // pergunta. Se alguém voltar a ela, os casos acima passam a ser encenação.
     // Restaura a credencial explicitamente: `mockClear` zera CHAMADAS, não a
     // implementação, e o caso anterior deixou `null` — sem isto o teste passaria
@@ -196,8 +196,11 @@ describe("canal intermediado", () => {
     const espia = respondeCom(ELO_VIVO);
     globalThis.fetch = espia;
     await saude();
-    const url = String((espia as unknown as { mock: { calls: unknown[][] } }).mock.calls[0]![0]);
-    expect(url).toContain("/v1/accounts/conta-1/health");
+    const [url, init] = (espia as unknown as { mock: { calls: [unknown, RequestInit | undefined][] } }).mock.calls[0]!;
+    // Na v2 a leitura `GET /accounts/{id}/health` devolve a saúde GUARDADA, sem
+    // `platformConnection`; a sonda AO VIVO do elo com a Meta é o POST abaixo.
+    expect(String(url)).toBe("https://z.example/v2/accounts/conta-1/health-checks");
+    expect(init?.method).toBe("POST");
   });
 });
 
@@ -287,6 +290,15 @@ describe("a varredura não fecha o que o provedor abriu", () => {
   }
 
   const DE_PE = { reachable: true, status: "WORKING", detail: null };
+  /**
+   * A MESMA conexão de pé, dez minutos depois (#5895).
+   *
+   * É o que separa "voltou" de "voltou e ficou": o episódio só fecha quando a
+   * conexão completa a janela, e quem mede a janela é a varredura (a idade vem
+   * do `last_status_change_at`). Sem o carimbo, não há como provar a janela — e
+   * a varredura não fecha no primeiro piscar.
+   */
+  const DE_PE_HA_DEZ_MINUTOS = { ...DE_PE, segundosNoStatus: 601 };
   const SESSAO = { id: "s-1", organization_id: "org-1", status: "WORKING" };
 
   it("número suspenso pelo provedor NÃO é dado como resolvido pela varredura", async () => {
@@ -310,11 +322,24 @@ describe("a varredura não fecha o que o provedor abriu", () => {
   });
 
   it("e a varredura segue fechando o que ela mesma abriu", async () => {
-    // O canal por QR depende disto: lá a varredura É a autoridade.
+    // O canal por QR depende disto: lá a varredura É a autoridade — e fecha
+    // quando a conexão COMPLETA os dez minutos em `WORKING` (#5895). A volta de
+    // dez minutos atrás é o que a idade carrega.
+    const { sincronizarSaudeDaConexao } = await import("@/lib/channels/health");
+    const db = bancoCom("STOPPED");
+    const r = await sincronizarSaudeDaConexao(db, SESSAO, DE_PE_HA_DEZ_MINUTOS, "Vendas", "varredura");
+    expect(r).toBe("resolvido");
+  });
+
+  it("e NÃO fecha no primeiro piscar: sem a janela completa, o item segue aberto", async () => {
+    // A outra metade do #5895: as idas e voltas de poucos minutos são UM
+    // episódio. Fechar no primeiro `WORKING` era o que abria um aviso novo a
+    // cada queda (18 em 52 minutos, numa instalação real).
     const { sincronizarSaudeDaConexao } = await import("@/lib/channels/health");
     const db = bancoCom("STOPPED");
     const r = await sincronizarSaudeDaConexao(db, SESSAO, DE_PE, "Vendas", "varredura");
-    expect(r).toBe("resolvido");
+    expect(r).toBe("episodio_aberto");
+    expect(resolveu, "fechou antes de completar a janela de dez minutos").toBe(false);
   });
 
   it("o episódio do provedor fica MARCADO — é o que permite distinguir depois", async () => {

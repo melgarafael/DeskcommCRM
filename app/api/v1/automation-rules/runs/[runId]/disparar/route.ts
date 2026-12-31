@@ -37,6 +37,7 @@ import type { ActionCtx, ActionResultDetail } from "@/lib/automation/types";
 import type { ServiceBoundary } from "@/lib/atendimento/fronteira";
 import type { EventRow } from "@/lib/event-log/dispatcher";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { conteudoDoEventoEsvaziado } from "@/lib/retencao/politica";
 
 export const dynamic = "force-dynamic";
 
@@ -149,6 +150,10 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
       await reabrir();
       return fail("event_gone", t("O evento original deste run foi removido."), 409, { requestId });
     }
+    if (conteudoDoEventoEsvaziado(eventRow)) {
+      await reabrir();
+      return fail("event_content_expired", t("O conteúdo do evento original deste run já saiu pela retenção de 14 dias. Refazer agora mandaria o evento incompleto."), 409, { requestId });
+    }
     const evento = eventRow as unknown as EventRow;
     const context = await buildContext(admin, evento);
     const serviceBoundaries = new Map<string, Promise<ServiceBoundary>>();
@@ -210,6 +215,9 @@ export async function POST(_req: NextRequest, ctx: RouteCtx): Promise<Response> 
         contact_id: run.contact_id ?? null,
         status: statusDoRun(results),
         actions_result: resultadosParaRecibo(results),
+        // #5278: a execução nasce vista agora — a lista ordena por
+        // `last_seen_at`, e esta linha sem batimento cairia para o fim.
+        last_seen_at: new Date().toISOString(),
       })
       .select("*")
       .single();

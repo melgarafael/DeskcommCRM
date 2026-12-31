@@ -96,6 +96,7 @@ function bancoDeMentira(preexistentes: Array<Partial<LinhaMessage>> = []): Duplo
   const messages: LinhaMessage[] = preexistentes.map((m, i) => ({
     id: `pre-${i + 1}`,
     organization_id: "org-1",
+    channel_session_id: "sessao-1",
     conversation_id: "conversa-1",
     contact_id: "contato-1",
     external_id: null,
@@ -196,11 +197,16 @@ function bancoDeMentira(preexistentes: Array<Partial<LinhaMessage>> = []): Duplo
             const externo = linha.external_id as string | null;
             const colide =
               externo !== null &&
-              messages.some((m) => m.organization_id === linha.organization_id && m.external_id === externo);
+              messages.some(
+                (m) =>
+                  m.organization_id === linha.organization_id &&
+                  m.channel_session_id === linha.channel_session_id &&
+                  m.external_id === externo,
+              );
             if (colide) {
               return {
                 data: null,
-                error: { code: "23505", message: 'duplicate key value violates "messages_org_external_id_unique"' },
+                error: { code: "23505", message: 'duplicate key value violates "messages_org_session_external_id_unique"' },
               };
             }
             const nova = { id: `msg-${messages.length + 1}`, ...linha } as LinhaMessage;
@@ -353,6 +359,58 @@ describe("a reação do cliente vira linha LIGADA à mensagem alvo (#2797)", () 
 
     const linha = porExternalId(messages, `false_${CHAT}_3EB0REACAO03`);
     expect(linha?.reply_to_message_id).toBe("bolha-composta");
+  });
+
+  it("em GRUPO, o alvo é achado pelo id da mensagem (2º segmento), não pelo participante", async () => {
+    reset();
+    // Envio pelo CRM num grupo: o alvo fica gravado só com a cauda (`3EB0…`).
+    // O id da reação traz `<fromMe>_<grupo>_<msg>_<participante>`: o último
+    // segmento é o JID de quem reagiu, e não pode ser usado como id da mensagem.
+    const GRUPO = "120363000111222333@g.us";
+    const PARTICIPANTE = "184000111222333@lid";
+    const { admin, messages } = bancoDeMentira([{ ...BOLHA_DA_IA, external_id: ALVO_BARE }]);
+
+    await dispatchWahaEvent(
+      admin as never,
+      SESSION as never,
+      reacao({
+        id: `false_${GRUPO}_3EB0REACAO05_${PARTICIPANTE}`,
+        from: GRUPO,
+        participant: PARTICIPANTE,
+        reaction: { text: "❤️", messageId: `true_${GRUPO}_${ALVO_BARE}_${PARTICIPANTE}` },
+      }),
+      "req-1",
+    );
+
+    const linha = porExternalId(messages, `false_${GRUPO}_3EB0REACAO05_${PARTICIPANTE}`);
+    expect(linha, "a reação do grupo não virou linha nenhuma").toBeDefined();
+    expect(linha!.reply_to_message_id, "o alvo do grupo não foi achado pela mensagem").toBe("msg-ia");
+  });
+
+  it("alvo sem id de mensagem (só o JID do participante) NÃO casa por sufixo com outra mensagem dele", async () => {
+    reset();
+    // O alvo traz só o participante (3 segmentos): sem guarda, o sufixo
+    // `_<JID>` casaria qualquer mensagem desse participante na sessão.
+    const GRUPO = "120363000111222333@g.us";
+    const PARTICIPANTE = "184000111222333@lid";
+    const { admin, messages } = bancoDeMentira([
+      { id: "msg-do-participante", external_id: `false_${GRUPO}_3EB0OUTRA0000000001_${PARTICIPANTE}`, direction: "inbound" },
+    ]);
+
+    await dispatchWahaEvent(
+      admin as never,
+      SESSION as never,
+      reacao({
+        id: `false_${GRUPO}_3EB0REACAO06_${PARTICIPANTE}`,
+        from: GRUPO,
+        participant: PARTICIPANTE,
+        reaction: { text: "❤️", messageId: `true_${GRUPO}_${PARTICIPANTE}` },
+      }),
+      "req-1",
+    );
+
+    const linha = porExternalId(messages, `false_${GRUPO}_3EB0REACAO06_${PARTICIPANTE}`);
+    expect(linha?.reply_to_message_id ?? null, "a reação foi presa à mensagem errada do participante").toBeNull();
   });
 
   it("a reentrega da MESMA reação é dedup pela chave externa (uma linha só)", async () => {

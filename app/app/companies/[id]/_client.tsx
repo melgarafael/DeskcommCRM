@@ -21,6 +21,13 @@ import { AdicionarPessoaComContato } from "@/components/crm-b2b/AdicionarPessoaC
 import { EditarVinculo, type VinculoEmEdicao } from "@/components/crm-b2b/EditarVinculo";
 import { useAuth } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
+import { CampoTipoDeEmpresa } from "@/components/crm-b2b/CampoTipoDeEmpresa";
+import {
+  perfilDoPais,
+  rotuloDoTipoGravado,
+  tipoDeEmpresa,
+  type TipoDeEmpresa,
+} from "@/lib/legal/perfil-do-pais";
 import { ROLE_RANK } from "@/lib/auth/types";
 
 interface Props {
@@ -79,10 +86,15 @@ export function CompanyDetailClient({ id }: Props) {
   const t = useT();
   const router = useRouter();
   const { user, activeOrg } = useAuth();
+  // Presente só onde o número da empresa não é CNPJ (Ucrânia).
+  const empresaDoPais = perfilDoPais(activeOrg?.country).empresa;
+  const registro = empresaDoPais.registro;
+  const [tipo, setTipo] = useState<TipoDeEmpresa | null>(null);
   const [data, setData] = useState<{
     company: Record<string, unknown>;
     people: Array<Record<string, unknown>>;
     contacts: Array<Record<string, unknown>>;
+    direct_contacts?: Array<Record<string, unknown>>;
   } | null>(null);
   const [enriching, setEnriching] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -118,6 +130,7 @@ export function CompanyDetailClient({ id }: Props) {
   function abrirEdicao() {
     if (!data) return;
     setForm(formularioDaEmpresa(data.company));
+    setTipo(tipoDeEmpresa(data.company.legal_nature));
     setEditError(null);
     setEditOpen(true);
   }
@@ -129,6 +142,8 @@ export function CompanyDetailClient({ id }: Props) {
     // handler grava como coluna nula.
     const body: Record<string, unknown> = {};
     for (const campo of CAMPOS) body[campo] = form[campo] === "" ? null : form[campo];
+    // Sem tipo escolhido, o servidor aceita qualquer documento do país.
+    if (registro && tipo) body.legal_nature = tipo;
     const res = await fetch(`/api/v1/companies/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -169,6 +184,12 @@ export function CompanyDetailClient({ id }: Props) {
   const podeExcluir =
     Boolean(user.is_platform_admin && !user.support) ||
     Boolean(activeOrg && ROLE_RANK[activeOrg.role] >= ROLE_RANK.manager);
+
+  // Desfazer o vínculo é o DELETE company-people/:id, piso `agent` desde a
+  // migration 9740. Excluir a EMPRESA segue `manager` (podeExcluir).
+  const podeDesligarPessoa =
+    Boolean(user.is_platform_admin && !user.support) ||
+    Boolean(activeOrg && ROLE_RANK[activeOrg.role] >= ROLE_RANK.agent);
 
   // Corrigir cargo/decisor é o PATCH company-people/:id, piso `agent`.
   const podeEditarVinculo =
@@ -241,9 +262,11 @@ export function CompanyDetailClient({ id }: Props) {
           <p className="font-mono text-sm text-muted-foreground">{(c.cnpj as string) || "—"}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" onClick={() => void enrich()} disabled={enriching}>
-            {enriching ? t("Enriquecendo…") : t("Enriquecer CNPJ")}
-          </Button>
+          {registro ? null : (
+            <Button variant="outline" onClick={() => void enrich()} disabled={enriching}>
+              {enriching ? t("Enriquecendo…") : t("Enriquecer CNPJ")}
+            </Button>
+          )}
           {podeEditar ? (
             <Button variant="outline" onClick={abrirEdicao}>
               {t("Editar empresa")}
@@ -269,25 +292,38 @@ export function CompanyDetailClient({ id }: Props) {
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
             <dt className="text-muted-foreground">{t("Razão social")}</dt>
             <dd>{(c.legal_name as string) || "—"}</dd>
-            <dt className="text-muted-foreground">{t("Situação")}</dt>
-            <dd>{(c.registration_status as string) || "—"}</dd>
-            <dt className="text-muted-foreground">{t("Porte")}</dt>
-            <dd>{(c.company_size as string) || "—"}</dd>
-            <dt className="text-muted-foreground">CNAE</dt>
-            <dd>
-              {[c.main_cnae_code, c.main_cnae_description].filter(Boolean).join(" — ") || "—"}
-            </dd>
+            {registro ? (
+              <>
+                <dt className="text-muted-foreground">{t("Tipo de empresa")}</dt>
+                <dd>{t(rotuloDoTipoGravado(c.legal_nature))}</dd>
+              </>
+            ) : (
+              <>
+                <dt className="text-muted-foreground">{t("Situação")}</dt>
+                <dd>{(c.registration_status as string) || "—"}</dd>
+                <dt className="text-muted-foreground">{t("Porte")}</dt>
+                <dd>{(c.company_size as string) || "—"}</dd>
+                <dt className="text-muted-foreground">CNAE</dt>
+                <dd>
+                  {[c.main_cnae_code, c.main_cnae_description].filter(Boolean).join(" — ") || "—"}
+                </dd>
+              </>
+            )}
             <dt className="text-muted-foreground">{t("Endereço")}</dt>
             <dd>
               {[c.street, c.number, c.district, c.city, c.state, c.zip_code]
                 .filter(Boolean)
                 .join(", ") || "—"}
             </dd>
-            <dt className="text-muted-foreground">{t("Enriquecimento")}</dt>
-            <dd>
-              {(c.enrichment_status as string) || "—"}
-              {c.enrichment_error ? ` — ${c.enrichment_error}` : ""}
-            </dd>
+            {registro ? null : (
+              <>
+                <dt className="text-muted-foreground">{t("Enriquecimento")}</dt>
+                <dd>
+                  {(c.enrichment_status as string) || "—"}
+                  {c.enrichment_error ? ` — ${c.enrichment_error}` : ""}
+                </dd>
+              </>
+            )}
           </dl>
         </Card>
 
@@ -353,7 +389,7 @@ export function CompanyDetailClient({ id }: Props) {
                           {t("Editar")}
                         </Button>
                       ) : null}
-                      {podeExcluir ? (
+                      {podeDesligarPessoa ? (
                         <Button
                           size="sm"
                           variant="ghost"
@@ -374,7 +410,7 @@ export function CompanyDetailClient({ id }: Props) {
             e não dava para saber de quem era cada número (issue #3198). */}
         <Card className="space-y-2 p-4 md:col-span-2">
           <h2 className="font-medium">{t("Telefones e e-mails")}</h2>
-          {data.people.length === 0 ? (
+          {data.people.length === 0 && !data.direct_contacts?.length ? (
             <p className="text-sm text-muted-foreground">
               {t("Nenhum telefone ligado às pessoas desta empresa.")}
             </p>
@@ -444,6 +480,32 @@ export function CompanyDetailClient({ id }: Props) {
                   </li>
                 );
               })}
+              {data.direct_contacts?.map((ct) => {
+                const nome =
+                  (ct.display_name as string) ||
+                  (ct.name as string) ||
+                  (ct.phone_number as string) ||
+                  (ct.email as string) ||
+                  "—";
+                return (
+                  <li
+                    key={ct.id as string}
+                    className="space-y-1 rounded-md border px-3 py-2"
+                    aria-label={`${t("Telefones e e-mails")}: ${nome}`}
+                  >
+                    <div className="flex flex-wrap items-baseline gap-2">
+                      <Link href={`/app/contacts/${ct.id}`} className="font-medium hover:underline">
+                        {nome}
+                      </Link>
+                      <span className="text-xs text-muted-foreground">
+                        {t("Ligado direto à empresa")}
+                      </span>
+                    </div>
+                    {ct.phone_number ? <p className="font-mono">{ct.phone_number as string}</p> : null}
+                    {ct.email ? <p className="text-muted-foreground">{ct.email as string}</p> : null}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </Card>
@@ -495,6 +557,7 @@ export function CompanyDetailClient({ id }: Props) {
             <DialogTitle>{t("Editar empresa")}</DialogTitle>
           </DialogHeader>
           <div className="grid max-h-[60vh] gap-3 overflow-y-auto py-2 pr-1">
+            {registro ? <CampoTipoDeEmpresa valor={tipo} onChange={setTipo} /> : null}
             <div className="grid gap-1.5">
               <Label>{t("Razão social")}</Label>
               <Input
@@ -512,10 +575,12 @@ export function CompanyDetailClient({ id }: Props) {
               />
             </div>
             <div className="grid gap-1.5">
-              <Label>CNPJ</Label>
+              <Label>{registro ? empresaDoPais.rotuloNumero : "CNPJ"}</Label>
               <Input
                 value={form.cnpj}
-                placeholder="00.000.000/0000-00"
+                placeholder={
+                  registro ? (tipo ? registro.exemplo(tipo) : undefined) : "00.000.000/0000-00"
+                }
                 maxLength={32}
                 onChange={(e) => setForm({ ...form, cnpj: e.target.value })}
               />
@@ -584,16 +649,18 @@ export function CompanyDetailClient({ id }: Props) {
                   onChange={(e) => setForm({ ...form, city: e.target.value })}
                 />
               </div>
+              {registro ? null : (
+                <div className="grid gap-1.5">
+                  <Label>UF</Label>
+                  <Input
+                    value={form.state}
+                    maxLength={2}
+                    onChange={(e) => setForm({ ...form, state: e.target.value })}
+                  />
+                </div>
+              )}
               <div className="grid gap-1.5">
-                <Label>UF</Label>
-                <Input
-                  value={form.state}
-                  maxLength={2}
-                  onChange={(e) => setForm({ ...form, state: e.target.value })}
-                />
-              </div>
-              <div className="grid gap-1.5">
-                <Label>CEP</Label>
+                <Label>{registro ? t(registro.rotuloCodigoPostal) : "CEP"}</Label>
                 <Input
                   value={form.zip_code}
                   maxLength={16}

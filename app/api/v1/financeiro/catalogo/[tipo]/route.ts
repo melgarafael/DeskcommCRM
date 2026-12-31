@@ -36,7 +36,7 @@ import {
 } from "@/lib/financeiro/catalogo";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { traduzir } from "@/lib/i18n/dicionario";
-import { moduloLigado } from "@/lib/instalacao/modulos";
+import { moduloDaEmpresaLigado } from "@/lib/organizacao/capacidades";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -45,7 +45,7 @@ export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ tipo: string }> };
 
 /** Resolve a entidade do path, ou devolve a resposta de recusa. */
-async function entidade(ctx: Ctx, requestId: string) {
+async function entidade(ctx: Ctx, requestId: string, organizacaoId: string) {
   const { tipo } = await ctx.params;
   if (!ehEntidadeDoCatalogo(tipo)) {
     return {
@@ -56,7 +56,10 @@ async function entidade(ctx: Ctx, requestId: string) {
   // #1907: `commission_rules` é tabela do módulo `financeiro` (a comanda). Sem ele
   // instalado ela não existe, e este catálogo também não — 404, como as rotas de
   // comandas. As outras entidades são do caixa, que é núcleo.
-  if (tipo === "regras_de_comissao" && !(await moduloLigado(createAdminClient(), "financeiro"))) {
+  if (
+    tipo === "regras_de_comissao" &&
+    !(await moduloDaEmpresaLigado(createAdminClient(), organizacaoId, "comandas"))
+  ) {
     return {
       ok: false as const,
       response: fail("not_found", "Catálogo desconhecido.", 404, { requestId }),
@@ -67,8 +70,6 @@ async function entidade(ctx: Ctx, requestId: string) {
 
 export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
   const requestId = randomUUID();
-  const e = await entidade(ctx, requestId);
-  if (!e.ok) return e.response;
 
   // Leitura do catálogo: sessão OU token `mcp:read`. O papel mínimo é o da sessão.
   const authz = await resolveAuthDual(req, {
@@ -78,6 +79,9 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
     scope: "mcp:read",
   });
   if (!authz.ok) return authz.response;
+  // #5178 — o módulo agora responde pela EMPRESA, abaixo do teto da instalação.
+  const e = await entidade(ctx, requestId, authz.organizationId);
+  if (!e.ok) return e.response;
   const teto = await tetoDeEscritaDoToken(authz, "financeiro_catalogo", requestId);
   if (teto) return teto;
 
@@ -103,11 +107,12 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
   if (supportDenied) return supportDenied;
 
   const requestId = randomUUID();
-  const e = await entidade(ctx, requestId);
-  if (!e.ok) return e.response;
 
   const authz = await requireRole("manager", { requestId, resource: "financeiro" });
   if (!authz.ok) return authz.response;
+  // #5178 — o módulo agora responde pela EMPRESA, abaixo do teto da instalação.
+  const e = await entidade(ctx, requestId, authz.org.orgId);
+  if (!e.ok) return e.response;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
 
   const lido = SCHEMA_POR_ENTIDADE[e.tipo].safeParse(await req.json().catch(() => ({})));
@@ -181,11 +186,12 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   if (supportDenied) return supportDenied;
 
   const requestId = randomUUID();
-  const e = await entidade(ctx, requestId);
-  if (!e.ok) return e.response;
 
   const authz = await requireRole("manager", { requestId, resource: "financeiro" });
   if (!authz.ok) return authz.response;
+  // #5178 — o módulo agora responde pela EMPRESA, abaixo do teto da instalação.
+  const e = await entidade(ctx, requestId, authz.org.orgId);
+  if (!e.ok) return e.response;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
 
   const corpo = await req.json().catch(() => ({}));
@@ -251,11 +257,12 @@ export async function DELETE(req: NextRequest, ctx: Ctx): Promise<Response> {
   if (supportDenied) return supportDenied;
 
   const requestId = randomUUID();
-  const e = await entidade(ctx, requestId);
-  if (!e.ok) return e.response;
 
   const authz = await requireRole("manager", { requestId, resource: "financeiro" });
   if (!authz.ok) return authz.response;
+  // #5178 — o módulo agora responde pela EMPRESA, abaixo do teto da instalação.
+  const e = await entidade(ctx, requestId, authz.org.orgId);
+  if (!e.ok) return e.response;
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
 
   const lido = z

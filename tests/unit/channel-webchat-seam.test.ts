@@ -36,9 +36,15 @@ describe("capability do chat no site", () => {
       podeReagir: false,
       transmissao: false,
       phonebook: false,
+      whatsappLabels: false,
       statusUpdates: false,
       reportaConversao: false,
       marcaLidasPorMensagem: false,
+      // O chat no site não tem aviso de entrega por mensagem: o `ack` fica nulo,
+      // e por isso o sinal de envio sem ack não roda nele.
+      confirmaAckPorMensagem: false,
+      figurinha: false,
+      notaDeVideo: false,
     });
   });
 

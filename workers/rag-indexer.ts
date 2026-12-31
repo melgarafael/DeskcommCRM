@@ -36,8 +36,11 @@
 
 import { embedTexts, SemChaveDeEmbeddingError } from "@/lib/ai/embed";
 import {
+  AVISO_SERVICO_COMPATIVEL_SEM_CHAVE,
+  BindingDeEmbeddingIlegivelError,
   FamiliaDaBaseIlegivelError,
   modeloDeEmbedding,
+  pontoEscolheuServicoCompativel,
   resolverChaveDeEmbedding,
   type ChaveDeEmbedding,
 } from "@/lib/ai/embeddings/chave";
@@ -108,12 +111,13 @@ async function carregarFonte(
   sourceId: string,
 ): Promise<FonteRow | null> {
   const admin = createAdminClient();
-  const { data } = await admin
+  const { data, error } = await admin
     .from("ai_knowledge_sources")
     .select(COLUNAS_DA_FONTE)
     .eq("id", sourceId)
     .eq("organization_id", organizationId)
     .maybeSingle();
+  if (error) throw new Error(`knowledge_source_read_failed: ${error.code}`);
   return (data as FonteRow | null) ?? null;
 }
 
@@ -342,7 +346,10 @@ async function listarCatalogoDaLoja(organizationId: string): Promise<NuvemshopPr
         })`,
       );
     }
-    if (!Array.isArray(lote) || lote.length === 0) return todos;
+    if (!Array.isArray(lote)) {
+      throw new Error(`catálogo incompleto: página ${pagina} não contém uma lista de produtos`);
+    }
+    if (lote.length === 0) return todos;
     todos.push(...lote);
     if (lote.length < 200) return todos;
   }
@@ -601,7 +608,7 @@ async function fonteDoEvento(row: EventRow): Promise<{
   //
   // `product_id` segue no payload de propósito: o log do turno diz qual edição
   // disparou a carga.
-  return { fonte, ...(fonte ? {} : { motivo: "fonte_de_catalogo_indisponivel" }) };
+  return { fonte };
 }
 
 /**
@@ -611,16 +618,17 @@ async function fonteDoEvento(row: EventRow): Promise<{
  * coluna NOT NULL — todo trecho de catálogo era recusado pelo banco, e o
  * `console.warn` de cada recusa era a única evidência.
  */
-async function garantirFonteDeCatalogo(organizationId: string): Promise<FonteRow | null> {
+async function garantirFonteDeCatalogo(organizationId: string): Promise<FonteRow> {
   const admin = createAdminClient();
 
-  const { data: existente } = await admin
+  const { data: existente, error: readError } = await admin
     .from("ai_knowledge_sources")
     .select(COLUNAS_DA_FONTE)
     .eq("organization_id", organizationId)
     .eq("source_type", "catalogo")
     .eq("is_active", true)
     .maybeSingle();
+  if (readError) throw new Error(`catalog_source_read_failed: ${readError.code}`);
   if (existente) return existente as FonteRow;
 
   const { data: criada, error } = await admin
@@ -638,10 +646,7 @@ async function garantirFonteDeCatalogo(organizationId: string): Promise<FonteRow
     .select(COLUNAS_DA_FONTE)
     .single();
 
-  if (error) {
-    console.warn("[rag-indexer] não consegui criar a fonte de catálogo:", error.message);
-    return null;
-  }
+  if (error || !criada) throw new Error(`catalog_source_create_failed: ${error?.code ?? "missing_row"}`);
   return criada as FonteRow;
 }
 
@@ -678,18 +683,28 @@ export async function processRagIndexer(row: EventRow): Promise<HandlerResult> {
     // A chave é resolvida UMA vez por indexação — não uma vez por trecho.
     const chave = await resolverChaveDeEmbedding(row.organization_id, "embedding_indexar");
     if (!chave) {
+      // O serviço compatível escolhido sem chave utilizável espera com o motivo
+      // dele: "cadastre uma chave OpenAI" mandaria a pessoa para o provedor que
+      // ela escolheu não usar.
+      const servicoCompativel = await pontoEscolheuServicoCompativel(
+        row.organization_id,
+        "embedding_indexar",
+      );
       await marcarFonte(row.organization_id, fonte.id, {
         last_index_status: "sem_credencial",
-        last_index_error:
-          "Falta uma chave de embedding para indexar. Cadastre uma chave OpenAI ou OpenRouter " +
-          "em IA › Credenciais e este material entra sozinho.",
+        last_index_error: servicoCompativel
+          ? AVISO_SERVICO_COMPATIVEL_SEM_CHAVE
+          : "Falta uma chave de embedding para indexar. Cadastre uma chave OpenAI ou OpenRouter " +
+            "em IA › Credenciais e este material entra sozinho.",
       });
       await avisarNaCentral(
         row.organization_id,
         fonte,
         `"${fonte.name}" ainda não entrou na base de conhecimento`,
-        "Falta uma chave de embedding para preparar o material. Cadastre uma em IA › Credenciais " +
-          "e a indexação recomeça sozinha — nada do que você enviou foi perdido.",
+        servicoCompativel
+          ? `${AVISO_SERVICO_COMPATIVEL_SEM_CHAVE} Nada do que você enviou foi perdido.`
+          : "Falta uma chave de embedding para preparar o material. Cadastre uma em IA › Credenciais " +
+            "e a indexação recomeça sozinha — nada do que você enviou foi perdido.",
       );
       // `retry` e não `skipped`: o drain conta `skipped` como sucesso e marca o
       // evento consumido para sempre. Quem cadastrasse a chave amanhã não teria
@@ -756,6 +771,11 @@ export async function processRagIndexer(row: EventRow): Promise<HandlerResult> {
     // OUTRA família. Nada é indexado; o evento volta quando o banco responder.
     if (err instanceof FamiliaDaBaseIlegivelError) {
       return { consumer_key: consumerKey, status: "retry", detail: "familia_da_base_ilegivel" };
+    }
+    // Sem saber o que o painel escolheu, a escada poderia mandar o material a
+    // um provedor que ninguém escolheu. Nada é indexado; o evento volta depois.
+    if (err instanceof BindingDeEmbeddingIlegivelError) {
+      return { consumer_key: consumerKey, status: "retry", detail: "binding_de_embedding_ilegivel" };
     }
     const detalhe = err instanceof Error ? err.message : String(err);
     console.error("[rag-indexer] erro não tratado:", detalhe);

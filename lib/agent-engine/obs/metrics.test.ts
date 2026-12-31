@@ -343,6 +343,28 @@ describe('evaluateCacheHitAlert: decidido só pelas chamadas cacheáveis (#4362)
     expect(body).not.toContain('Prefixo do prompt possivelmente');
   });
 
+  it('a corrida com outro job da mesma organização: o insert recusado por 23505 é "já havia aviso", não erro', async () => {
+    // O índice único parcial recusa a segunda cópia aberta com 23505. O escritor
+    // não pode lançar por isso: o job que avaliou por último só não abre nada.
+    const pool = {
+      query: async (sql: string) => {
+        if (sql.includes('from metrics')) return { rows: [{ runs: 5 }] };
+        if (sql.includes('from llm_calls')) {
+          return {
+            rows: [{ purpose: 'agent_turn', provider: 'anthropic', calls: 10, input_tokens: 50_000, cache_read_tokens: 10_000 }],
+          };
+        }
+        const erro = Object.assign(new Error('duplicate key value violates unique constraint'), { code: '23505' });
+        throw erro;
+      },
+    } as unknown as pg.Pool;
+
+    const res = await evaluateCacheHitAlert(pool, 'org-1', KNOBS);
+
+    expect(res.alerted).toBe(false);
+    expect(res.avgRatio).toBeCloseTo(0.2, 6);
+  });
+
   it('o classificador de 800 tokens não volta ao denominador: sem o filtro na consulta, o aviso dispararia', async () => {
     // O caso do relato B da issue: 10 turnos grandes a 50% de cache (metade da
     // entrada lida do cache) e 318 classificadores curtos que NUNCA cacheiam.

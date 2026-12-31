@@ -6,13 +6,16 @@ const deps = vi.hoisted(() => ({
   execute: vi.fn(),
   audit: vi.fn(),
   admin: { current: null as unknown },
-  ligado: vi.fn(async () => true),
+  ligados: vi.fn(async () => ["amigo"]),
 }));
 vi.mock("./service", () => ({ executeAmigo: deps.execute }));
 // A autoridade e o vínculo da consulta são lidos pelo client de serviço, com a
 // organização do contexto; o mock devolve o mesmo banco de mentira da sonda.
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => deps.admin.current }));
-vi.mock("@/lib/instalacao/modulos", () => ({ moduloLigado: deps.ligado }));
+vi.mock("@/lib/instalacao/modulos", () => ({
+  modulosLigados: deps.ligados,
+  moduloLigado: async (_db: unknown, modulo: string) => (await deps.ligados()).includes(modulo),
+}));
 vi.mock("@/lib/audit", () => ({ audit: deps.audit }));
 
 import { agendaAuthority, createAmigoAppointment, changeAmigoAppointment } from "./agenda";
@@ -58,6 +61,7 @@ const external = {
 function database(
   options: {
     active?: boolean;
+    feegowAtivo?: boolean;
     missing?: boolean;
     error?: string;
     membershipRole?: string | null;
@@ -78,6 +82,8 @@ function database(
   );
   const from = (table: string) => {
     const result = () => {
+      if (table === "feegow_conexoes")
+        return { data: options.feegowAtivo ? { id: "feegow" } : null, error: null };
       if (table === "amigo_connections")
         return {
           data: options.active === false || options.missing ? null : connection,
@@ -110,7 +116,7 @@ function database(
       return { data: null, error: null };
     };
     const q: Record<string, unknown> = {};
-    for (const method of ["select", "eq", "in", "order", "limit", "gt", "gte", "lt", "or", "is", "not", "insert", "update"])
+    for (const method of ["select", "eq", "contains", "in", "order", "limit", "gt", "gte", "lt", "or", "is", "not", "insert", "update"])
       q[method] = (...args: unknown[]) => {
         calls.push({ table, method, args });
         return q;
@@ -130,7 +136,7 @@ function database(
 
 beforeEach(() => {
   vi.clearAllMocks();
-  deps.ligado.mockResolvedValue(true);
+  deps.ligados.mockResolvedValue(["amigo"]);
   deps.execute.mockResolvedValue({
     state: "confirmed",
     local_appointment_id: "appointment",
@@ -139,9 +145,18 @@ beforeEach(() => {
 });
 
 describe("agenda authority boundary", () => {
+  it("encaminha novas consultas ao Feegow quando ele é a agenda principal", async () => {
+    deps.ligados.mockResolvedValue(["amigo", "feegow"]);
+    const { db, calls } = database({ feegowAtivo: true });
+    expect(await agendaAuthority(db, "org")).toEqual({ provider: "feegow", connectionId: "feegow" });
+    expect(calls).toContainEqual({ table: "feegow_conexoes", method: "eq", args: ["organization_id", "org"] });
+    expect(await agendaAuthority(db, "org", local)).toEqual({ provider: "local" });
+  });
+
   it("uses org mode for new work and original authority for historical changes", async () => {
     const { db, calls } = database();
     expect((await agendaAuthority(db, "org")).provider).toBe("amigo");
+    expect(deps.ligados).toHaveBeenCalledTimes(1);
     const before = calls.length;
     expect((await agendaAuthority(db, "org", local)).provider).toBe("local");
     expect(calls).toHaveLength(before);
@@ -152,7 +167,7 @@ describe("agenda authority boundary", () => {
     expect(calls).toContainEqual({ table: "amigo_connections", method: "eq", args: ["organization_id", "org"] });
   });
   it("com o módulo desligado na instalação a agenda é local e nenhuma tabela do Amigo é lida", async () => {
-    deps.ligado.mockResolvedValue(false);
+    deps.ligados.mockResolvedValue([]);
     const { db, calls } = database();
     expect((await agendaAuthority(db, "org")).provider).toBe("local");
     expect(calls.some((c) => c.table.startsWith("amigo_"))).toBe(false);

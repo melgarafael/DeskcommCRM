@@ -78,6 +78,7 @@ async function handle(req: NextRequest): Promise<Response> {
   // `organizations_com_erro` e nada ocupa o lugar dela.
   let gravacoesFalhas = 0;
   let propostas = 0;
+  let propostasFalhas = 0;
   let vencidas = 0;
   const comErro: string[] = [];
 
@@ -90,6 +91,7 @@ async function handle(req: NextRequest): Promise<Response> {
       falhas += r.falhasDeAtividade;
       gravacoesFalhas += r.falhasDeGravacao;
       propostas += r.propostas;
+      propostasFalhas += r.falhasDeProposta;
 
       // O VENCIMENTO RODA NO MESMO TICK, depois da travessia. Se morasse num
       // cron separado, a proposta poderia vencer em silêncio até o outro rodar
@@ -124,6 +126,7 @@ async function handle(req: NextRequest): Promise<Response> {
       esfriaram,
       reativaram,
       propostas_criadas: propostas,
+      propostas_falhas: propostasFalhas,
       propostas_vencidas: vencidas,
       atividades_falhas: falhas,
       gravacoes_falhas: gravacoesFalhas,

@@ -7,7 +7,8 @@
  * (`admin-client-exige-filtro-de-tenant`, que cobra o filtro no caminho que a
  * RLS NÃO vê). Os dois precisam da mesma coisa: resolver o identificador-raiz de
  * uma cadeia `x.from(...).eq(...)` e saber quais nomes, NAQUELE arquivo, vieram
- * de `createAdminClient()`.
+ * de `createAdminClient()` — ou de um parâmetro provado pelo TIPO, que é o
+ * caminho de `ctx.supabase` em `lib/mcp/server.ts`.
  *
  * Resolver o identificador é o ponto, e não um detalhe de estilo: procurar a
  * string "createAdminClient" no arquivo inteiro daria verde para um handler que
@@ -327,6 +328,24 @@ const EXTENSOES_DE_MODULO = [".ts", ".tsx", "/index.ts", "/index.tsx"] as const;
 const escoposLidos = new Map<string, EscopoDeTipos | null>();
 
 /**
+ * O caminho-BASE do módulo apontado por um `import`, ainda sem extensão:
+ * `@/x` a partir da raiz do repo (o alias do `tsconfig`), `./x` a partir de quem
+ * importa.
+ *
+ * `null` quando o especificador não é um arquivo do repo — pacote de
+ * `node_modules`, ou caminho relativo de uma fonte sintética sem lugar no disco.
+ *
+ * Extraído de `escopoDoModulo` para que o contrato do MCP use a MESMA resolução:
+ * comparar o TEXTO do especificador foi o erro que reconheceu zero dos 29
+ * arquivos reais (24 importam por `../types`, 5 por `@/lib/mcp/types`).
+ */
+function caminhoDoModulo(modulo: string, deOnde: string | null): string | null {
+  if (modulo.startsWith("@/")) return path.join(RAIZ_DO_REPO, modulo.slice(2));
+  if (modulo.startsWith(".") && deOnde !== null) return path.resolve(path.dirname(deOnde), modulo);
+  return null;
+}
+
+/**
  * O escopo do módulo apontado por um `import` — `@/x` a partir da raiz do repo
  * (o alias do `tsconfig`), `./x` a partir de quem importa.
  *
@@ -336,9 +355,7 @@ const escoposLidos = new Map<string, EscopoDeTipos | null>();
  * sem escopo o nome importado não resolve em nada, e a cerca ACUSA.
  */
 function escopoDoModulo(modulo: string, deOnde: string | null): EscopoDeTipos | null {
-  const semAlias = modulo.startsWith("@/") ? path.join(RAIZ_DO_REPO, modulo.slice(2)) : null;
-  const base =
-    semAlias ?? (modulo.startsWith(".") && deOnde !== null ? path.resolve(path.dirname(deOnde), modulo) : null);
+  const base = caminhoDoModulo(modulo, deOnde);
   if (base === null) return null;
 
   const emCache = escoposLidos.get(base);
@@ -766,13 +783,12 @@ function todasAsFuncoesProvam(
  * True quando a raiz da cadeia é cliente de SERVIÇO: nome declarado de
  * `createAdminClient()` naquele arquivo, ou a própria fábrica inline.
  *
- * O que fica de fora DESTA função, de propósito: cliente admin recebido por
- * PARÂMETRO (o caminho de `lib/mcp/server.ts`, que entrega o cliente de serviço
- * ao handler). Quem responde por ele é `caminhosDoClienteAdmin`, pela anotação
- * de tipo — e quem consome as duas respostas hoje é só a cerca de
- * `organizations`. Somar as duas aqui mudaria o conjunto de cadeias que
- * `admin-client-exige-filtro-de-tenant` mede, e esse é outro veredito: lá o
- * recorte do parâmetro está declarado no docstring do próprio teste.
+ * Esta é a metade de ORIGEM: cliente criado no próprio arquivo. O cliente
+ * recebido por PARÂMETRO (o caminho de `lib/mcp/server.ts`, que entrega o
+ * cliente de serviço ao handler) é a outra metade, e quem responde pelas duas
+ * juntas é `ehReceptorAdmin`. A cerca de `organizations` usa o predicado
+ * completo; a de tenant passou a usar também — sem isso, `ctx.supabase` ficava
+ * fora da varredura e o ponto cego seguia declarado, mas não medido.
  */
 export function ehClienteDeServico(raiz: ts.Expression, admins: ReadonlySet<string>): boolean {
   const nome = raizDaCadeia(raiz);
@@ -984,6 +1000,128 @@ function ehDeclaracaoAdmin(
   return false;
 }
 
+/** O módulo que DECLARA o contrato do handler de ferramenta MCP — `lib/mcp/types`. */
+const MODULO_DO_CONTRATO_MCP = path.join(RAIZ_DO_REPO, "lib", "mcp", "types");
+
+/**
+ * Mesmo módulo? Normaliza só o SEPARADOR. A CAIXA é regra do sistema de
+ * arquivos, não do produto: no Linux `lib/mcp/types` e `lib/mcp/TYPES` são
+ * arquivos diferentes, e fundi-los aceitaria um segundo módulo como contrato.
+ *
+ * Windows: o FS não distingue caixa e a letra do drive pode variar entre as duas
+ * origens do caminho — baixar a caixa ali é fiel ao disco. macOS: NÃO se presume
+ * a configuração do volume (APFS costuma ser case-insensitive, mas pode ser
+ * case-sensitive), então compara como o Linux — caixa diferente não é aceita.
+ */
+function mesmoModulo(a: string, b: string): boolean {
+  const normalizar = (p: string): string => path.normalize(p).replaceAll("\\", "/");
+  const esquerda = normalizar(a);
+  const direita = normalizar(b);
+  if (esquerda === direita) return true;
+  return process.platform === "win32" && esquerda.toLowerCase() === direita.toLowerCase();
+}
+
+/** O nome que uma declaração de TIPO dá ao escopo; `null` para o que não declara tipo. */
+function nomeDeTipoDeclarado(decl: ts.Statement): string | null {
+  if (
+    ts.isTypeAliasDeclaration(decl) ||
+    ts.isInterfaceDeclaration(decl) ||
+    ts.isEnumDeclaration(decl) ||
+    ts.isClassDeclaration(decl)
+  ) {
+    return decl.name?.text ?? null;
+  }
+  if (ts.isModuleDeclaration(decl) && ts.isIdentifier(decl.name)) return decl.name.text;
+  return null;
+}
+
+/**
+ * True quando o nome do tipo é SOMBREADO por uma declaração local entre o uso e
+ * a raiz do arquivo.
+ *
+ * `escopo.importados` é um mapa do ARQUIVO, não do escopo: `import type {
+ * McpToolDefinition }` no topo e `type McpToolDefinition` dentro de uma função
+ * são nomes DIFERENTES para o `tsc` e o MESMO nome para o mapa. Sem esta
+ * caminhada, uma anotação que aponta para a sombra seria aceita como o contrato.
+ *
+ * Cobre `type`/`interface`/`enum`/`class`/`namespace` no bloco ou no módulo, e
+ * type parameters de função, classe, interface e alias envolventes. Declaração
+ * DEPOIS do uso conta: no TS o nome de tipo vale no bloco inteiro.
+ */
+function tipoSombreadoLocal(nome: string, deOnde: ts.Node): boolean {
+  let atual: ts.Node | undefined = deOnde;
+  while (atual !== undefined) {
+    if (ts.isBlock(atual) || ts.isModuleBlock(atual) || ts.isSourceFile(atual)) {
+      for (const stmt of atual.statements) {
+        if (nomeDeTipoDeclarado(stmt) === nome) return true;
+      }
+    }
+    if (
+      ts.isFunctionDeclaration(atual) ||
+      ts.isFunctionExpression(atual) ||
+      ts.isArrowFunction(atual) ||
+      ts.isMethodDeclaration(atual) ||
+      ts.isConstructorDeclaration(atual) ||
+      ts.isClassDeclaration(atual) ||
+      ts.isClassExpression(atual) ||
+      ts.isInterfaceDeclaration(atual) ||
+      ts.isTypeAliasDeclaration(atual)
+    ) {
+      for (const parametro of atual.typeParameters ?? []) {
+        if (parametro.name.text === nome) return true;
+      }
+    }
+    atual = atual.parent;
+  }
+  return false;
+}
+
+/**
+ * True só para o `ctx` do handler de ferramenta MCP: o SEGUNDO parâmetro, SEM
+ * anotação, de `handler: async (input, ctx) => …` num objeto cuja variável é
+ * anotada com o `McpToolDefinition` REAL.
+ *
+ * A anotação sozinha não basta — `interface`/`type` local homônimo e import de
+ * outro módulo têm o mesmo nome. O tipo tem de vir de um binding cujo `import`
+ * resolve em `lib/mcp/types`, e é o CAMINHO do módulo que decide, não o texto
+ * do especificador. É o que impede a régua de aceitar "todo objeto com
+ * `handler`".
+ *
+ * E o binding precisa ser o que o `tsc` veria naquele ponto: se um homônimo
+ * local sombreia o import (`tipoSombreadoLocal`), a anotação é outro tipo e a
+ * resposta é `false`, mesmo com o import presente no topo do arquivo.
+ */
+function ehCtxDoHandlerDeFerramentaMcp(
+  base: ts.Identifier,
+  fonte: ts.SourceFile,
+  escopo: EscopoDeTipos,
+): boolean {
+  const decl = declaracaoDoIdentificador(base, fonte);
+  if (decl === null || !ts.isParameter(decl) || decl.type !== undefined) return false;
+
+  const fn = decl.parent;
+  if ((!ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn)) || fn.parameters[1] !== decl) return false;
+
+  const prop = fn.parent;
+  if (!ts.isPropertyAssignment(prop) || !ts.isIdentifier(prop.name) || prop.name.text !== "handler") return false;
+
+  const objeto = prop.parent;
+  if (objeto === undefined || !ts.isObjectLiteralExpression(objeto)) return false;
+  const varDecl = objeto.parent;
+  if (varDecl === undefined || !ts.isVariableDeclaration(varDecl) || varDecl.type === undefined) return false;
+
+  const tipo = varDecl.type;
+  if (!ts.isTypeReferenceNode(tipo) || !ts.isIdentifier(tipo.typeName)) return false;
+
+  const importado = escopo.importados.get(tipo.typeName.text);
+  if (importado === undefined || importado.exportado !== "McpToolDefinition") return false;
+
+  if (tipoSombreadoLocal(tipo.typeName.text, tipo.typeName)) return false;
+
+  const alvo = caminhoDoModulo(importado.modulo, escopo.arquivo);
+  return alvo !== null && mesmoModulo(alvo, MODULO_DO_CONTRATO_MCP);
+}
+
 /**
  * Determina se a expressão de receptor da mutação (`x.from("organizations")`)
  * resolve no cliente admin pelo escopo léxico ou tipagem.
@@ -1015,6 +1153,11 @@ export function ehReceptorAdmin(
   if (ts.isPropertyAccessExpression(atual)) {
     const base = atual.expression;
     const propNome = atual.name.text;
+    // O cliente do contrato MCP: `ctx.supabase`, com `ctx` tipado só pelo
+    // CONTEXTO de `McpToolDefinition.handler` — sem anotação no parâmetro.
+    if (propNome === "supabase" && ts.isIdentifier(base) && ehCtxDoHandlerDeFerramentaMcp(base, fonte, escopo)) {
+      return true;
+    }
     if (ts.isIdentifier(base)) {
       const decl = declaracaoDoIdentificador(base, fonte);
       if (decl && ts.isParameter(decl) && decl.type !== undefined) {

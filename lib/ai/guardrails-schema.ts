@@ -196,6 +196,22 @@ export const agentConfigSchema = z.object({
    */
   knowledge_mode: z.enum(["busca", "leitura_direta"]).default("busca"),
   /**
+   * OBRIGA a consulta à base antes de responder (#4358, saída 3):
+   *
+   *  - `false` (default) = comportamento de sempre: a ferramenta
+   *    `search_knowledge` está no turno e quem decide chamá-la é o modelo;
+   *  - `true` = o CÓDIGO consulta a base com a última mensagem do cliente antes
+   *    de a chamada de modelo sair, e os trechos entram no sufixo do turno
+   *    (`lib/agent-engine/agent/consulta-obrigatoria.ts`).
+   *
+   * O default é `false` de propósito: a chave custa uma busca (embedding) por
+   * turno, então não se liga por migration — se liga por agente, na tela.
+   * No modo `leitura_direta` ela não tem efeito: o índice já entra em todo turno.
+   * Espelhada em `consulta-obrigatoria.ts` (`lerConsultaObrigatoria`), a MESMA
+   * leitura que o turno e a tela fazem.
+   */
+  consultar_base_sempre: z.boolean().default(false),
+  /**
    * A frase que o CLIENTE lê quando a IA passa a conversa para uma pessoa
    * (#3725, tela desde o #3816). `null`/ausente = a frase padrão do produto,
    * curta e humana (`textoDoAviso`). Lida em runtime por
@@ -220,6 +236,7 @@ export const AGENT_CONFIG_DEFAULTS: AgentConfig = {
   mcp_externo_no_atendimento: false,
   agenda_na_ligacao: false,
   knowledge_mode: "busca",
+  consultar_base_sempre: false,
   sentiment_threshold: DEFAULT_SENTIMENT_THRESHOLD,
 };
 
@@ -250,6 +267,9 @@ export const agentConfigPatchSchema = agentConfigSchema
     // Mesma regra: sem `.default()`, um PATCH de outra chave regravaria o modo
     // de conhecimento de todo agente que nunca o configurou (#4133).
     knowledge_mode: cfg.knowledge_mode.removeDefault(),
+    // Mesma regra da linha acima (#4358): sem `.default()`, um PATCH de outra
+    // chave religaria a consulta obrigatória de quem nunca a escolheu.
+    consultar_base_sempre: cfg.consultar_base_sempre.removeDefault(),
     // Sem `.default()`, senão um PATCH de outra chave reescrevia o limiar de
     // todo agente que nunca o configurou — o mesmo defeito de #1631.
     sentiment_threshold: cfg.sentiment_threshold.removeDefault(),

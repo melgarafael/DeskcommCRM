@@ -19,6 +19,7 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { useT } from "@/hooks/i18n/useT";
+import { TETO_DO_LOTE } from "@/lib/financeiro/limite-do-lote";
 import { formatCents, formatSomaPorMoeda, somaPorMoeda } from "@/lib/money";
 
 export type Pendente = {
@@ -68,21 +69,26 @@ export function AtendimentosSemComanda({
   const [marcados, setMarcados] = useState<Set<string>>(new Set());
   const [formaId, setFormaId] = useState("");
 
+  const faturaveis = pendentes.filter((p) => p.suggested_price_cents !== null);
+  const marcadosComPreco = faturaveis.filter((p) => marcados.has(p.appointment_id));
+  const idsDoLote = marcadosComPreco.map((p) => p.appointment_id);
+  const loteCheio = idsDoLote.length >= TETO_DO_LOTE;
+
+  // Drop stale selections even if the queue empties. A returning appointment
+  // needs a fresh check before it can be billed again.
+  if (idsDoLote.length < marcados.size) setMarcados(new Set(idsDoLote));
+
   if (pendentes.length === 0) return null;
 
   const alternar = (id: string) => {
     setMarcados((atual) => {
       const novo = new Set(atual);
       if (novo.has(id)) novo.delete(id);
-      else novo.add(id);
+      else if (novo.size < TETO_DO_LOTE) novo.add(id);
       return novo;
     });
   };
 
-  const faturaveis = pendentes.filter((p) => p.suggested_price_cents !== null);
-  const marcadosComPreco = pendentes.filter(
-    (p) => marcados.has(p.appointment_id) && p.suggested_price_cents !== null,
-  );
   // SOMA POR MOEDA (#1531): R$ 5.000,00 mais 5.000,00 € não são 10.000 de
   // nada. Cada moeda no seu balde, lado a lado, sem conversão — com uma moeda
   // só o texto é exatamente o de antes.
@@ -104,12 +110,13 @@ export function AtendimentosSemComanda({
       <ul className="mb-3 space-y-1">
         {pendentes.map((p) => {
           const semPreco = p.suggested_price_cents === null;
+          const marcado = marcados.has(p.appointment_id);
           return (
             <li key={p.appointment_id} className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
-                checked={marcados.has(p.appointment_id)}
-                disabled={semPreco || !podeLancar}
+                checked={marcado}
+                disabled={semPreco || !podeLancar || (loteCheio && !marcado)}
                 onChange={() => alternar(p.appointment_id)}
                 data-testid={`pendente-${p.appointment_id}`}
                 className="size-4 rounded-sm border-border accent-accent disabled:opacity-40"
@@ -132,6 +139,16 @@ export function AtendimentosSemComanda({
         })}
       </ul>
 
+      {faturaveis.length > TETO_DO_LOTE && (
+        <p role="status" className="text-xs text-text-muted">
+          {loteCheio &&
+            t("Limite de {n} atendimentos por lote. Desmarque um para escolher outro.").replace(
+              "{n}",
+              String(TETO_DO_LOTE),
+            )}
+        </p>
+      )}
+
       {podeLancar && faturaveis.length > 0 ? (
         <div className="flex flex-wrap items-end gap-2 border-t border-border pt-3">
           <select
@@ -150,11 +167,11 @@ export function AtendimentosSemComanda({
           </select>
 
           <Button
-            disabled={marcados.size === 0 || !formaId || pendenteDeEnvio}
+            disabled={idsDoLote.length === 0 || !formaId || pendenteDeEnvio}
             data-testid="faturar-lote"
             onClick={() =>
               onFaturar({
-                appointment_ids: [...marcados],
+                appointment_ids: idsDoLote,
                 payment_method_id: formaId,
               })
             }

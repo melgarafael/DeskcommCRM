@@ -70,15 +70,20 @@ Aprovadas por Rafael em 2026-08-05. Cada uma com o que ela exclui.
 
 ### 2.1 O que "desligar o Operador" significa (decisão c)
 
-A declaração do Conversador **já é linguagem de negócio** — "prometi retorno na terça", "desistiu
-por preço". Virar `update_lead_state`, agendar o follow-up prometido e emitir a atividade na
-timeline é **tradução determinística do contrato, sem LLM**.
+A declaração do Conversador organiza intenções e promessas em linguagem de negócio. Ela não
+comprova, sozinha, os fatos que serão gravados. No caminho de estado, o executor canônico valida
+o contrato e a transição; a escolha factual da atualização continua exigindo a fonte do
+atendimento. Não há conversão automática de qualquer intenção declarada em escrita.
+
+A delegação de `update_lead_state` ao Operador ocorre pela capacidade `crm_move_lead_stage`.
+`crm_update_lead` edita o card e não a substitui. Sem a delegação de estado, a nativa permanece
+no Conversador conforme as capacidades publicadas.
 
 Portanto:
 
 | com Operador **ligado** | com Operador **desligado** |
 |---|---|
-| registro básico (estado, follow-up, timeline) | **idem** — por código, não por modelo |
+| capacidades de registro distribuídas entre os papéis; estado passa pelo executor canônico | nativas de registro permanecem no Conversador conforme a configuração publicada |
 | julgamento sobre as 51 capacidades do catálogo: abrir caso, distribuir atendente, marcar, criar etapa, mexer em automação | **ausente** |
 | custo: +1 chamada de modelo por turno | custo: zero adicional |
 
@@ -107,9 +112,20 @@ capacidade de mexer na operação."*
   ligado, inclusive quando o Conversador não declarou nada. Turno que morre antes do
   fechamento não gera Operador naquela tentativa; se o job morre de vez, o laço fecha
   pelo `job_dead` crítico na Central.
-- **Vê:** estado do lead, a declaração, o histórico, as 51 capacidades do catálogo.
+- **Vê:** a declaração do job de origem e as capacidades selecionadas. Quando recebe a atualização
+  canônica, vê também `stage`, `qualification`, `next_action`, próximos estágios válidos, mensagens
+  limitadas pelo checkpoint e critérios das etapas do card ativo no pipeline autorizado.
 - **Tools:** as de escrita do catálogo MCP + as nativas de operação (`update_lead_state`,
-  `schedule_followup`, `save_lead_note`, `open_human_case`, `provide_case_update`).
+  `schedule_followup`, `save_lead_note`, `open_human_case`, `provide_case_update`). Para estado,
+  delegar `crm_move_lead_stage` monta a nativa `update_lead_state` e retira o atalho direto de
+  movimento do card; `crm_update_lead` permanece conforme a configuração publicada.
+- **Escrita de estado:** `applyLeadStateUpdateAndMirror` é compartilhado com o Conversador.
+  Qualificação e próxima ação podem ser corrigidas sem avanço. O espelho só roda após transição
+  real e válida; repetir o estágio não reposiciona o card. Falha do espelho mantém o estado
+  canônico e segue a política existente de avisos. A fronteira do atendimento e **Assumir** são
+  relidos imediatamente antes da escrita nativa, além da verificação de handoff na entrada do job.
+  No assistido, a marca acompanha o espelho no evento e na escrita do card, para os consumidores
+  e triggers existentes conservarem a restrição de saídas; automático/legado continuam sem marca.
 - `followup.callback_enabled=false` oculta somente a criação de retorno (`schedule_followup` /
   `crm_schedule_followup`) nos dois papéis. Consulta, cancelamento e inscrição em fluxo
   configurado mantêm as regras próprias; agendamento de compromisso não é callback.
@@ -166,7 +182,7 @@ vazar.
 
 ## 5. O contrato entre os papéis
 
-**JSON validado por Zod, nunca prosa.** Prosa contamina; esquema não.
+**JSON validado por Zod delimita o contrato.** Validar a estrutura não comprova o conteúdo factual dos campos.
 
 O contrato já existe pela metade: `lead_checkpoints` (compromissos, objeções, `next_action`, rolling
 summary) e `lead_state` (estágio). Esta spec o **promove a fronteira declarada** e acrescenta o
@@ -190,8 +206,51 @@ DeclaracaoDoTurno {
 nada" e "o Conversador esqueceu" é a diferença entre um sistema vivo e um silêncio — e um campo
 opcional com default (`false`) é o padrão deste repo para wire que passa a distinguir estado novo.
 
-**Toda promessa declarada é uma obrigação.** O Operador a quita ou registra por que não conseguiu.
-Promessa sem quitação e sem registro é o defeito que esta spec existe para matar.
+**Toda promessa declarada é uma obrigação.** O Operador precisa encaminhá-la a um responsável ou
+registrar por que não conseguiu. Uma promessa com dono ainda não é uma promessa cumprida.
+
+### 5.1 Fonte e atualização canônica do Operador
+
+A declaração orienta a operação; a nativa de estado exige de uma a oito referências
+`{ message_id, quote }` às mensagens fornecidas. O checkpoint é o do `origin_job_id`, na mesma
+organização, contato, conversa e fronteira atual de serviço/demanda; não se troca pela última
+memória genérica do contato. Mensagens posteriores ao checkpoint ficam fora. O inbound exige a
+mesma revisão/demanda; o outbound conserva o limite herdado de início do atendimento, sem exigir
+a revisão/demanda em cada mensagem de saída. A fonte do Operador aceita somente saídas com
+status de envio registrado (`sent`, `delivered` ou `read`).
+
+Áudio usa transcrição real; imagem sem legenda não fornece texto citável, e uma descrição gerada
+por IA não vira fala do cliente ou recibo. A conferência valida a procedência textual, não prova
+que a conclusão comercial decorre da citação. Qualificação exige referência inbound; avanço
+exige um `agent_stage_hint` nas etapas autorizadas e a transição válida do executor. Sem fonte
+ou referência utilizável, a nativa retorna `invalid_evidence` sem persistir a proposta.
+
+Quando existe um cartão em funil autorizado, uma saída de texto completa pode receber uma
+conferência comercial adicional. O valor em reais e o checkout rotulado na descrição devem
+coincidir com um único produto ativo da organização que já tivesse aquele cadastro no envio.
+O briefing e o retorno da ferramenta apresentam o identificador da mensagem e o trecho de preço
+para avaliar o critério da etapa. O conteúdo e a autoria continuam determinando o sentido
+comercial. A conferência não altera o cartão nem comprova pagamento.
+
+Uma preferência de produto pode ser registrada em `qualification.need`. Um orçamento incorreto
+pode ser limpo pelo Operador com `qualification.budget: null`, convertido para a string vazia
+no executor canônico. A omissão preserva o valor. Para definir `next_action`, o Operador cita
+o trecho da conversa que contém a ação e usa esse trecho como valor. A normalização da citação
+aceita diferenças de caixa, Unicode e espaço. O valor `null` retira uma pendência resolvida. Sem transição não há espelho nem linha em `lead_state_transitions`.
+
+Cada chamada aceita no máximo um avanço. Após sucesso, `valid_next_stages` retorna os próximos
+estágios do estado gravado, filtrados pelo mapeamento autorizado. O argumento de etapa
+mostra o nome e o critério de cada opção mapeada. O retorno também informa os valores
+efetivos de qualificação e próxima ação. Uma nova chamada exige que as
+mensagens já sustentem o próximo critério; a lista não autoriza avançar automaticamente.
+
+A nova nativa registra apenas resultado/código de execução para apurar ação e responsabilidade.
+Recusa sem outra ação registrada produz `pulado/estado_recusado`; Assumir tardio produz
+`pulado/handoff_humano`, sem atribuir dono à promessa. Recusas não contam como sucesso. Essa
+apuração não altera o caminho MCP legado nem cria auditoria persistida dos argumentos citados.
+
+O contrato detalhado e seus limites de validação estão em
+[`estado-canonico-do-operador.md`](../testing/estado-canonico-do-operador.md).
 
 ---
 
@@ -246,15 +305,18 @@ De nada adianta uma tela de configuração impecável se o botão que a valida n
 
 | invariante | como esta arquitetura cumpre |
 |---|---|
-| **1 · nada é ilha** | Conversador → declaração → Operador → CRM → timeline → humano → contexto do próximo turno |
-| **2 · continuidade nos dois sentidos** | a declaração é o input estruturado que o humano lê no handoff **e** o que o Operador consome. Um artefato, dois leitores |
-| **3 · log visível** | toda decisão do Operador emite `crm_lead_activities` — aparece na timeline, não só no banco |
-| **4 · nada morre sem próximo passo** | o Operador roda sempre; `nada_a_declarar: true` é decisão registrada, não esquecimento |
+| **1 · nada é ilha** | Checkpoint e mensagens do turno → Operador → executor canônico → memória/espelho → contexto seguinte; avisos pertinentes chegam à Central |
+| **2 · continuidade nos dois sentidos** | A declaração serve ao handoff e ao Operador; mensagens e estado atual limitam a interpretação. A posse humana é relida antes da escrita nativa |
+| **3 · log visível** | `agent.operator_turn` alimenta as métricas do painel; ferramentas de CRM emitem suas atividades e promessa sem responsável produz `promise_unowned`. Correção isolada de qualificação não tem timeline dedicada neste recorte |
+| **4 · nada morre sem próximo passo** | O job de operação depende do fechamento e do papel ligado; `nada_a_declarar: true` é decisão registrada. Promessa sem responsável segue para a Central; uma recusa de ferramenta não garante sozinha o próximo passo |
 | **5 · informação com propósito** | o veto devolve ao modelo o que escrever no lugar, não só a negativa |
-| **6 · configuração tem superfície** | Operador que não consegue agir (papel, dado faltando) → item de inbox, nunca `return` mudo |
+| **6 · configuração tem superfície** | Painel do Operador configura papel/modelo/capacidades; etapas e mapeamento são configurados no funil. Capacidade que não montou segue o aviso existente; evidência ou mapeamento recusado retorna motivo à ferramenta |
 
-**Métricas que passam a existir:** taxa de ação por turno, promessas declaradas vs quitadas, turnos
-em que o Operador quis agir e não pôde. Se ele parar de agir, alguém vê.
+**Consumidor real:** `PainelDoOperador.tsx` → `useOperatorMetrics.ts` →
+`/api/v1/ai/operator-metrics` → `event_log` (`agent.operator_turn`). O painel mostra ação por turno,
+ferramentas e promessas com responsável. Responsabilidade não comprova quitação, e uma métrica de
+ação não comprova a correção semântica do registro. A atualização nativa não ganhou auditoria
+dedicada de argumentos nem UI direta de `lead_state.qualification` nesta mudança.
 
 ---
 

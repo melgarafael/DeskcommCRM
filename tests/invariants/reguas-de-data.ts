@@ -63,6 +63,7 @@ import { diaDoValor } from "@/lib/followup/condicao-por-data";
 import { camposAlterados } from "@/lib/leads/campos-alterados";
 import { diaDoPrazo } from "@/lib/lgpd/sla";
 import { montarChecklistDoNegocio } from "@/lib/tarefas/checklist";
+import { agruparChecklistsPorCard } from "@/lib/tarefas/checklists-por-card";
 import { dataDaAbordagem } from "@/lib/prospecting/exportar";
 import { prazoDoCampoNoFuso } from "@/lib/tarefas/prazo-relativo";
 import { instanteDoBanco } from "@/lib/tempo/agora";
@@ -287,6 +288,57 @@ export function reguasDeData(pool: pg.Pool): ReguaDeData[] {
       },
     },
     {
+      nome: "agruparChecklistsPorCard",
+      onde: "lib/tarefas/checklists-por-card.ts:104",
+      // (#4717 item 3) A visão "checklists por card" ordena os cards pela hora
+      // da ÚLTIMA aplicação do plano — `crm_lead_activities.created_at`,
+      // `timestamptz`: `Date` no driver `pg`, string no PostgREST/jsonb. A
+      // normalização mora em `instante()` (privada, arquivo:linha do sítio que
+      // a catraca acusou); quem decide é esta régua. Recusar o `Date` não lança
+      // nada: toda aplicação cai em `0`, o empate é desempatado pelo id do
+      // negócio e a aba Tarefas passa a mostrar os cards em ordem alfabética —
+      // o atendimento tocado por último some do topo sem uma linha de erro.
+      entrada: "valor",
+      exercitar: (valorCru) => {
+        // Dois cards: o de `valorCru` (09:10 no caso) tem de vir ANTES do card
+        // fixo de 08:00. Um valor ilegível vira `0` e o card fixo assume o topo.
+        const cardComInstante = "ee390000-0000-4000-8000-000000000201";
+        const cardAnterior = "ee390000-0000-4000-8000-000000000202";
+        const cards = agruparChecklistsPorCard({
+          aplicacoes: [
+            {
+              lead_id: cardComInstante,
+              payload: { plano_id: "plano-1", plano_nome: "Plano", tarefa_ids: ["tarefa-a"] },
+              created_at: valorCru as string,
+            },
+            {
+              lead_id: cardAnterior,
+              payload: { plano_id: "plano-1", plano_nome: "Plano", tarefa_ids: ["tarefa-b"] },
+              created_at: "2026-11-04T08:00:00.000Z",
+            },
+          ],
+          tarefas: [
+            {
+              id: "tarefa-a",
+              lead_id: cardComInstante,
+              title: "Passo do plano",
+              status: "pending",
+              due_date: null,
+            },
+            {
+              id: "tarefa-b",
+              lead_id: cardAnterior,
+              title: "Passo do plano",
+              status: "pending",
+              due_date: null,
+            },
+          ],
+          marcas: [],
+        });
+        return cards.length === 2 && cards[0]?.lead_id === cardComInstante;
+      },
+    },
+    {
       nome: "dataDaAbordagem",
       onde: "lib/prospecting/exportar.ts:288",
       // `prospecting_candidates.attempted_at` (timestamptz) e o `created_at` da
@@ -411,6 +463,11 @@ export const FORA_DA_LISTA: readonly { arquivo: string; motivo: string }[] = [
     arquivo: "scripts/demandas-derivadas-de-arquivada.leitura.ts",
     motivo:
       "leitor de PLANILHA (CSV de importação), não de banco: o valor chega string e o `Date` é defensivo para quem chamar com uma célula já convertida",
+  },
+  {
+    arquivo: "lib/trabalhadores/ferramentas/saida.ts",
+    motivo:
+      "percorre a resposta de uma ferramenta trocando texto e devolve o `Date` intacto; não lê a hora nem decide nada por ela",
   },
 ];
 

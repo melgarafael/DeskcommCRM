@@ -95,6 +95,7 @@ function resultadoDe(corpo: unknown) {
 import { POST } from "./route";
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { SemChaveDeEmbeddingError } from "@/lib/ai/embed";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 beforeEach(() => {
@@ -238,12 +239,16 @@ describe("telemetria da busca humana (F2 da #1869)", () => {
 
   it("grava author_kind=human com a ORG e o USUARIO da sessao", async () => {
     const db = supabaseFalso();
-    vi.mocked(createClient).mockResolvedValue(db as never);
+    const sessao = supabaseFalso();
+    vi.mocked(createClient).mockResolvedValue(sessao as never);
+    vi.mocked(createAdminClient).mockReturnValue(db as never);
     await resultadoDe({ pergunta: "qual o prazo de entrega" });
     await assentar();
 
     const inserts = db.__inserts as Array<Record<string, unknown>>;
     expect(inserts).toHaveLength(1);
+    // Quem grava é o servidor: a sessão só lê esta tabela.
+    expect(sessao.__inserts).toHaveLength(0);
     const linha = inserts[0]!;
     expect(linha.author_kind).toBe("human");
     // A organização vem da SESSÃO, jamais do corpo — mesma regra da própria
@@ -258,8 +263,10 @@ describe("telemetria da busca humana (F2 da #1869)", () => {
   it("grava mesmo quando a base NADA encontra (hits=0 é a métrica)", async () => {
     // É o caso que a 0086 existe para medir: "a base não tem isso" precisa
     // aparecer, senão o painel só vê as buscas que acertaram.
-    const db = supabaseFalso({ linhas: [] });
-    vi.mocked(createClient).mockResolvedValue(db as never);
+    const db = supabaseFalso();
+    const sessao = supabaseFalso({ linhas: [] });
+    vi.mocked(createClient).mockResolvedValue(sessao as never);
+    vi.mocked(createAdminClient).mockReturnValue(db as never);
     await resultadoDe({ pergunta: "quem e o dono da conta" });
     await assentar();
 
@@ -270,7 +277,9 @@ describe("telemetria da busca humana (F2 da #1869)", () => {
 
   it("a telemetria NUNCA derruba a busca (banco fora => resposta intacta)", async () => {
     const db = supabaseFalso({ insertFalha: true });
-    vi.mocked(createClient).mockResolvedValue(db as never);
+    const sessao = supabaseFalso();
+    vi.mocked(createClient).mockResolvedValue(sessao as never);
+    vi.mocked(createAdminClient).mockReturnValue(db as never);
     const res = await resultadoDe({ pergunta: "qual o horario de atendimento" });
     await assentar();
 
@@ -286,8 +295,10 @@ describe("telemetria da busca humana (F2 da #1869)", () => {
     // Decisão documentada na rota: o retorno antecipado de "acervo vazio"
     // acontece ANTES de qualquer RPC. Gravaria uma linha de CONFIGURAÇÃO como
     // se fosse uma pergunta, e o gráfico contaria como busca.
-    const db = supabaseFalso({ fontes: [] });
-    vi.mocked(createClient).mockResolvedValue(db as never);
+    const db = supabaseFalso();
+    const sessao = supabaseFalso({ fontes: [] });
+    vi.mocked(createClient).mockResolvedValue(sessao as never);
+    vi.mocked(createAdminClient).mockReturnValue(db as never);
     await resultadoDe({ pergunta: "qual o prazo" });
     await assentar();
 

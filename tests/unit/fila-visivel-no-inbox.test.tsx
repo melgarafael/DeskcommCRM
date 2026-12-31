@@ -112,7 +112,15 @@ describe("#3876 — a contagem por fila", () => {
 
   it("a rota devolve `por_fila` por setor, com o predicado da Fila", () => {
     const rota = fonte("app/api/v1/conversations/counts/route.ts");
-    expect(rota).toMatch(/por_fila: Object\.fromEntries\(contagensPorFila\)/);
+    // Desde #4325 (causa 1) o mapa sai da MESMA passada: a função recebe as
+    // filas da organização (`setores`) e devolve `por_fila`. O caminho antigo —
+    // uma contagem por setor — continua valendo quando há ETIQUETA escolhida.
+    // A equivalência dos dois é medida em Postgres, filtro a filtro, por
+    // `tests/invariants/contagens-em-uma-passada.test.ts` (inclusive a regra de
+    // o filtro da TELA não entrar no mapa, que lá é o `semSetor`).
+    expect(rota).toMatch(/porFila = leitura\.placar\.porFila/);
+    expect(rota).toMatch(/setores: idsDasFilas/);
+    expect(rota).toMatch(/porFila = Object\.fromEntries\(contagensPorFila\)/);
     expect(rota).toMatch(/countExact\(\[\.\.\.semOFiltroDaTela, \["sector_id", idDaFila\] as const\]\)/);
     expect(rota).toMatch(/comandosDaFila\(automaticoDaOrg\)/);
     // O filtro da TELA não pode entrar na contagem POR fila: `sector_id = A AND

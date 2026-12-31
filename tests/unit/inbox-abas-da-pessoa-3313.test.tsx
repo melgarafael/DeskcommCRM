@@ -31,6 +31,9 @@ const h = vi.hoisted(() => ({
   salvar: vi.fn(),
 }));
 
+vi.mock("@/hooks/inbox/useMinhasNaoLidas", () => ({
+  useMinhasNaoLidas: () => ({ data: 0 }),
+}));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
   useAuth: () => ({ activeOrg: h.activeOrg }),
 }));

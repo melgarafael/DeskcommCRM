@@ -17,7 +17,7 @@ const BASICO = { id: "plano-a", nome: "Básico", arquivado_em: null };
 const PRO = { id: "plano-b", nome: "Pro", arquivado_em: null };
 const PAGANDO = {
   plano_id: BASICO.id, plano_agendado_id: PRO.id, estado: "ativa" as const, trial_ate: null, prazo_extra_ate: null,
-  provedor: "stripe", proximo_vencimento: "2026-11-01T12:00:00Z",
+  provedor: "stripe", proximo_vencimento: "2026-11-01T12:00:00Z", pagamento_manual_em: null,
 };
 
 beforeEach(() => vi.clearAllMocks());

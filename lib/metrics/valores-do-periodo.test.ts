@@ -138,6 +138,83 @@ describe("separarValoresDoPeriodo", () => {
     expect(brl.recorrente_mensal_centavos).toBe(50000);
   });
 
+  // Moeda mista anula a SOMA, não a CONTAGEM: negócio se conta em qualquer moeda.
+  // Cada esperado abaixo foi contado à mão nas linhas da própria fixture.
+  it("moeda mista: a contagem da recorrência soma todas as moedas, não só a primeira", () => {
+    const valores = separarValoresDoPeriodo({
+      janela: JANELA,
+      negocios: [
+        // BRL vem primeiro na ordem e não tem recorrência nenhuma.
+        ganho({ currency: "BRL", value_cents: 300000 }),
+        ganho({ currency: "USD", value_cents: 100000, recurring_value_cents: 20000 }),
+        ganho({ currency: "USD", value_cents: 150000, recurring_value_cents: 30000 }),
+      ],
+    });
+    expect(valores.unico).toEqual({ centavos: null, negocios: 3 });
+    expect(valores.recorrente_mensal).toEqual({ centavos: null, negocios: 2 });
+    expect(valores.negocios_com_recorrencia).toBe(2);
+    expect(valores.por_moeda.map((b) => [b.moeda, b.negocios_com_recorrencia])).toEqual([
+      ["BRL", 0],
+      ["USD", 2],
+    ]);
+  });
+
+  it("moeda mista com três baldes: 1 em BRL + 2 em USD + 1 sem moeda são 4, de 6 ganhos", () => {
+    const valores = separarValoresDoPeriodo({
+      janela: JANELA,
+      negocios: [
+        ganho({ currency: null, recurring_value_cents: 5000 }),
+        ganho({ currency: "USD", recurring_value_cents: 20000 }),
+        ganho({ currency: "USD", recurring_value_cents: 30000 }),
+        ganho({ currency: "USD", value_cents: 100000 }),
+        ganho({ currency: "BRL", recurring_value_cents: 50000 }),
+        ganho({ currency: "BRL", value_cents: 300000 }),
+        // Fora da janela e perdido: não entram em contagem nenhuma.
+        ganho({
+          currency: "USD",
+          closed_at: "2026-10-01T00:00:00.000Z",
+          recurring_value_cents: 70000,
+        }),
+        ganho({ currency: "BRL", status: "lost", recurring_value_cents: 80000 }),
+      ],
+    });
+    expect(valores.unico).toEqual({ centavos: null, negocios: 6 });
+    expect(valores.recorrente_mensal).toEqual({ centavos: null, negocios: 4 });
+    expect(valores.por_moeda.map((b) => [b.moeda, b.negocios_com_recorrencia])).toEqual([
+      ["BRL", 1],
+      ["USD", 2],
+      [null, 1],
+    ]);
+  });
+
+  it("controle: moeda mista sem recorrência nenhuma conta zero", () => {
+    const valores = separarValoresDoPeriodo({
+      janela: JANELA,
+      negocios: [
+        ganho({ currency: "BRL", value_cents: 300000 }),
+        ganho({ currency: "USD", value_cents: 100000 }),
+      ],
+    });
+    expect(valores.unico).toEqual({ centavos: null, negocios: 2 });
+    expect(valores.recorrente_mensal).toEqual({ centavos: null, negocios: 0 });
+    expect(valores.negocios_com_recorrencia).toBe(0);
+  });
+
+  it("controle: numa moeda só, 2 de 3 ganhos têm recorrência e a soma continua no topo", () => {
+    const valores = separarValoresDoPeriodo({
+      janela: JANELA,
+      negocios: [
+        ganho({ value_cents: 300000, recurring_value_cents: 50000 }),
+        ganho({ value_cents: 100000, recurring_value_cents: 20000 }),
+        ganho({ value_cents: 250000 }),
+      ],
+    });
+    expect(valores.moeda).toBe("BRL");
+    expect(valores.unico).toEqual({ centavos: 650000, negocios: 3 });
+    expect(valores.recorrente_mensal).toEqual({ centavos: 70000, negocios: 2 });
+    expect(valores.negocios_com_recorrencia).toBe(2);
+  });
+
   it("a moeda da organização é a reserva quando o negócio não traz a própria", () => {
     const valores = separarValoresDoPeriodo({
       janela: JANELA,

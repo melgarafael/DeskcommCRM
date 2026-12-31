@@ -15,13 +15,17 @@ vi.mock("@/hooks/metrics/usePrevisaoFunil", () => ({
 vi.mock("@/hooks/team/useTeamMembers", () => ({
   useTeamMembers: () => ({ data: undefined }),
 }));
+vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useAuth: () => ({ activeOrg: { role: "manager" } }),
+  useCapacidadesLigadas: () => ["trabalhadores"],
+}));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (texto: string) => texto }));
 
 const PRIMEIRA_JANELA = { from: "2026-09-10T15:00:00.000Z", to: "2026-10-10T15:00:00.000Z" };
 const NOVA_JANELA = { from: "2026-09-10T16:00:00.000Z", to: "2026-10-10T16:00:00.000Z" };
 const ESCOLHIDA = { from: "2026-09-01T03:00:00.000Z", to: "2026-09-02T03:00:00.000Z" };
 
-const ROTAS_EXTRAS = ["atrito", "lost", "channels", "serie"];
+const ROTAS_EXTRAS = ["atrito", "lost", "channels", "contatos-novos", "serie"];
 
 function pedidos() {
   return vi.mocked(apiClient.get).mock.calls.map(([path]) => new URL(path, "http://localhost"));
@@ -47,6 +51,9 @@ function respostaVazia(janela?: JanelaIso) {
       regua: { abandono_horas: 72, default: 72 },
       total: 0,
       channels: [],
+      com_anuncio: 0,
+      sem_anuncio: 0,
+      anuncios: [],
       porMotivo: [],
       porCategoria: [],
       porEtapa: [],
@@ -102,6 +109,23 @@ it("envia um só período aos cinco painéis e renova a janela do servidor ao li
       .toHaveLength(2);
     for (const rota of ROTAS_EXTRAS) expect(recortePedido(rota, NOVA_JANELA), rota).toBe(true);
   });
+});
+
+it("o pedido à equipe de IA leva o período que a tela mostra", async () => {
+  vi.mocked(apiClient.get).mockImplementation(async () => respostaVazia(PRIMEIRA_JANELA) as never);
+  montarPainel();
+  const periodo = () => {
+    const href = screen.getByRole("link", { name: "Pedir à equipe de IA" }).getAttribute("href")!;
+    const { de, ate } = Object.fromEntries(new URL(href, "http://localhost").searchParams);
+    return { de, ate };
+  };
+  const { de, ate } = periodo();
+  expect((Date.parse(ate!) - Date.parse(de!)) / 86_400_000).toBe(29);
+
+  fireEvent.change(screen.getByLabelText("Data inicial"), { target: { value: "2026-09-01" } });
+  fireEvent.change(screen.getByLabelText("Data final"), { target: { value: "2026-09-03" } });
+  fireEvent.click(screen.getByRole("button", { name: "Aplicar" }));
+  await waitFor(() => expect(periodo()).toEqual({ de: "2026-09-01", ate: "2026-09-03" }));
 });
 
 it("mantém os painéis e consulta o padrão das outras rotas quando a leitura por atendente falha", async () => {

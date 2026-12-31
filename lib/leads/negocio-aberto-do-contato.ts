@@ -18,10 +18,11 @@
  * (mover entre funis é recusado, ver `transfere-para-o-funil`); quem trata esse
  * caso é `negocioAbertoEmOutroFunil`, na ação.
  *
- * O mais recente primeiro, para o desempate ser estável quando o contato tem
- * mais de um card aberto ali (estado que esta função existe justamente para não
- * multiplicar). Leitura que falha devolve `null` — quem chama decide o que
- * fazer com a ausência, e o caminho de hoje é criar.
+ * Use the most recent deal as a stable tie-breaker if the contact already
+ * has more than one open card in the same pipeline.
+ *
+ * A failed lookup still returns null by default. Callers that could create or
+ * transfer a deal on a miss can opt to propagate the error instead.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -58,8 +59,9 @@ export async function negocioAbertoDoContato(
   organizationId: string,
   contactId: string,
   pipelineId: string,
+  opcoes?: { propagarErro: boolean },
 ): Promise<NegocioAbertoNoFunil | null> {
-  const { data } = await admin
+  const { data, error } = await admin
     .from("crm_leads")
     .select("id, contact_id, title, custom_fields, stage_id, external_id, webhook_source_id")
     .eq("organization_id", organizationId)
@@ -69,5 +71,6 @@ export async function negocioAbertoDoContato(
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
+  if (error && opcoes?.propagarErro) throw error;
   return (data as NegocioAbertoNoFunil | null) ?? null;
 }

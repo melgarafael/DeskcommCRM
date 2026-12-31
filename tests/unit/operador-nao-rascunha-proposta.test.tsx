@@ -93,8 +93,17 @@ describe("o turno do Operador usa a mão filtrada", () => {
     join(process.cwd(), "lib/agent-engine/agent/operator-turn.ts"),
     "utf8",
   );
+  // Desde o #5922 a mão é montada em `buildOperatorStateTools`: o turno lê
+  // `mcpConfig`, que nasce de `maoDoOperador` e só tira `crm_move_lead_stage`.
+  const fonteDaMao = readFileSync(
+    join(process.cwd(), "lib/agent-engine/agent/operator-state-tools.ts"),
+    "utf8",
+  );
   it("monta as ferramentas com maoDoOperador, nunca com a lista crua", () => {
-    expect(fonte).toContain("const mao = maoDoOperador(agentConfig);");
+    expect(fonte).toContain("const mao = stateTools.mcpConfig;");
+    expect(fonteDaMao).toContain("const mao = maoDoOperador(input.agentConfig);");
+    expect(fonteDaMao).toContain("toolIds: mao.toolIds.filter(");
+    expect(fonteDaMao).not.toMatch(/agentConfig\.operatorToolIds/);
     // A decisão de chamar o modelo lê a mão FILTRADA: com só a proposta
     // marcada, o Operador não gasta uma chamada sem ferramenta nenhuma.
     expect(fonte).toContain("if (mao.toolIds.length > 0)");

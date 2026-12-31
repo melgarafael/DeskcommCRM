@@ -37,6 +37,7 @@
  * Cobertura vigiada por `vocabulario.test.ts`, que deriva a lista de valores do
  * próprio schema (Zod) e dos tipos de `node-handlers.ts` — nenhuma cópia à mão.
  */
+import type { EnviarComo } from "@/lib/messaging/media/enviar-como";
 import type { z } from "zod";
 import type { PrioridadeDaTarefa } from "@/lib/tarefas/tipos";
 
@@ -848,6 +849,14 @@ export const MODOS_DA_ACAO: Record<ModoDaAcao, string> = {
   template: "Modelo de mensagem pronto",
 };
 
+// ─── como o anexo do passo aparece no WhatsApp ────────────────────────────
+
+/** Rótulos de `enviar_como` (`lib/messaging/media/enviar-como.ts`). */
+export const ENVIAR_COMO: Record<EnviarComo, string> = {
+  figurinha: "Figurinha",
+  nota_de_video: "Vídeo bolinha (nota de vídeo)",
+};
+
 // ─── prioridade da tarefa (ação create_task, #1540) ────────────────────────
 
 /** Wire de prioridade da tarefa — rótulos do formulário e do card. */
@@ -986,6 +995,7 @@ export const GATILHOS: Record<TipoDeGatilho, string> = {
   // clínica, não quem escreveu o schema.
   case_opened: "Quando o agente pede ajuda de um humano",
   inbound_after_silence: "Cliente voltou",
+  payment_link_sent: "Cobrança enviada",
   conversation_end: "Fim da conversa",
 };
 

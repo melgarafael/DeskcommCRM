@@ -155,7 +155,7 @@ export function AcervoSearch({ podeAbrirFonte = false }: { podeAbrirFonte?: bool
                       (podeAbrirFonte && tr.knowledge_source_id ? (
                         <Link
                           href={`/app/ai/knowledge/sources/${tr.knowledge_source_id}`}
-                          className="truncate text-[10px] underline underline-offset-2 hover:text-accent"
+                          className="truncate text-xs underline underline-offset-2 hover:text-accent"
                           aria-label={`${t("Abrir o material de origem")}: ${tr.source_name}`}
                           data-testid="acervo-fonte-link"
                         >
@@ -164,7 +164,7 @@ export function AcervoSearch({ podeAbrirFonte = false }: { podeAbrirFonte?: bool
                       ) : (
                         <Badge
                           variant="outline"
-                          className="truncate text-[10px]"
+                          className="truncate text-xs"
                           data-testid="acervo-fonte"
                         >
                           {tr.source_name}
@@ -188,7 +188,7 @@ export function AcervoSearch({ podeAbrirFonte = false }: { podeAbrirFonte?: bool
             </p>
           )}
 
-          <p className="text-[10px] text-muted-foreground" data-testid="acervo-resumo">
+          <p className="text-xs text-muted-foreground" data-testid="acervo-resumo">
             {t("Materiais consultados")}: {resultado.acervo.fontes} ·{" "}
             {t("limiar")}: {percentual(resultado.acervo.limiar)}
           </p>

@@ -80,6 +80,14 @@ interface Programa {
   agendas?: Linha[];
   canais?: Linha[];
   orgsParadas?: string[];
+  /**
+   * Estado VIVO do canal (metadata de agora), por id. A leitura do cron devolve
+   * `canais` (a cópia do começo da rodada); a RPC consulta este mapa. É o que
+   * permite intercalar a pausa manual entre a leitura e a escrita.
+   */
+  estado?: Record<string, Linha>;
+  /** Roda ANTES de cada RPC; `indice` 1 = entre a escrita do 1º e a do 2º canal. */
+  intercalar?: (indice: number, args: Record<string, unknown>) => void;
 }
 
 const captura: { rpc: Array<Record<string, unknown>>; updates: Array<{ patch: Linha; filtros: Filtro[] }> } = {
@@ -91,7 +99,20 @@ function valorDo(filtros: Filtro[], metodo: string, coluna: string): unknown {
   return filtros.find((f) => f.metodo === metodo && f.args[0] === coluna)?.args[1];
 }
 
+/** Aplica a escrita da pausa ao metadata de AGORA (o que a RPC real faz). */
+function comPausa(metadata: Record<string, unknown>, args: Record<string, unknown>): Record<string, unknown> {
+  return {
+    ...metadata,
+    disabled: args.p_desativado,
+    disabled_by: args.p_desativado ? args.p_origem : null,
+    disabled_schedule_id: args.p_desativado ? args.p_agenda : null,
+  };
+}
+
 function fazerDb(p: Programa) {
+  const estado: Record<string, Linha> =
+    p.estado ?? Object.fromEntries((p.canais ?? []).map((c) => [String(c.id), { ...c }]));
+
   function construir(tabela: string) {
     const ctx: { filtros: Filtro[]; patch: Linha | null } = { filtros: [], patch: null };
     const b: Record<string, unknown> = {};
@@ -128,7 +149,7 @@ function fazerDb(p: Programa) {
         return { data: (p.agendas ?? []).filter((a) => a.organization_id === ORG), error: null };
       }
       if (tabela === "channel_sessions") {
-        let linhas = p.canais ?? [];
+        let linhas = (p.canais ?? []).map((l) => ({ ...l }));
         for (const f of ctx.filtros) {
           if (f.metodo === "eq") linhas = linhas.filter((l) => String(l[String(f.args[0])]) === String(f.args[1]));
         }
@@ -143,7 +164,27 @@ function fazerDb(p: Programa) {
   return {
     from: (tabela: string) => construir(tabela),
     rpc: (nome: string, args: Record<string, unknown>) => {
+      const indice = captura.rpc.length;
       captura.rpc.push({ nome, ...args });
+      // A pausa manual do operador entra AQUI: entre a leitura do começo da
+      // rodada e a escrita do canal (o intervalo real do defeito da #6121).
+      p.intercalar?.(indice, { nome, ...args });
+
+      const canal = estado[String(args.p_canal)];
+      if (!canal) return Promise.resolve({ data: 0, error: null });
+      const metadata = (canal.metadata ?? {}) as Record<string, unknown>;
+
+      if (nome === "fn_definir_pausa_de_canal_condicional") {
+        const desativadoAgora = metadata.disabled === true;
+        const mudou =
+          desativadoAgora !== args.p_disabled_esperado ||
+          (args.p_disabled_esperado === true &&
+            (metadata.disabled_by !== args.p_origem_esperada ||
+              metadata.disabled_schedule_id !== args.p_agenda_esperada));
+        if (mudou) return Promise.resolve({ data: -1, error: null });
+      }
+
+      canal.metadata = comPausa(metadata, args);
       return Promise.resolve({ data: 1, error: null });
     },
   };
@@ -234,12 +275,14 @@ describe("channel-pause-scheduler — o cron aplica a janela", () => {
     // continua com os mesmos três argumentos e origem `manual`): mesma escrita,
     // um só caminho de estado.
     expect(captura.rpc[0]).toMatchObject({
-      nome: "fn_definir_pausa_de_canal",
+      nome: "fn_definir_pausa_de_canal_condicional",
       p_org: ORG,
       p_canal: CANAL_A,
       p_desativado: true,
       p_origem: "schedule",
       p_agenda: AGENDA,
+      // A escrita confere que o canal ainda está ligado (o estado que a rodada leu).
+      p_disabled_esperado: false,
     });
     expect(agendas[0]).toMatchObject({ status: "running", paused_channel_ids: [CANAL_A] });
     expect(audit).toHaveBeenCalledWith(
@@ -273,6 +316,9 @@ describe("channel-pause-scheduler — o cron aplica a janela", () => {
       p_desativado: false,
       p_origem: "schedule",
       p_agenda: AGENDA,
+      p_disabled_esperado: true,
+      p_origem_esperada: "schedule",
+      p_agenda_esperada: AGENDA,
     });
     expect(agendas[0]).toMatchObject({ status: "done", paused_channel_ids: [] });
     expect(audit).toHaveBeenCalledWith(
@@ -352,7 +398,16 @@ describe("channel-pause-scheduler — o cron aplica a janela", () => {
 
     // Segue pausado, agora em nome de B — é o fim de B que retoma.
     expect(captura.rpc).toEqual([
-      expect.objectContaining({ p_canal: CANAL_A, p_desativado: true, p_origem: "schedule", p_agenda: AGENDA_2 }),
+      expect.objectContaining({
+        p_canal: CANAL_A,
+        p_desativado: true,
+        p_origem: "schedule",
+        p_agenda: AGENDA_2,
+        // A posse é da janela que ESTAVA terminando; a escrita confere isso.
+        p_disabled_esperado: true,
+        p_origem_esperada: "schedule",
+        p_agenda_esperada: AGENDA,
+      }),
     ]);
     expect(resumo).toMatchObject({ retomadas: 0, transferidas: 1, encerradas: 1 });
     expect(agendas[0]).toMatchObject({ status: "done" });
@@ -368,7 +423,9 @@ describe("channel-pause-scheduler — o cron aplica a janela", () => {
     });
     const fimB = await aplicarAgendas(dbFimB as never, new Date("2026-10-10T06:00:00Z"));
     expect(fimB.retomadas).toBe(1);
-    expect(captura.rpc).toEqual([expect.objectContaining({ p_canal: CANAL_A, p_desativado: false })]);
+    expect(captura.rpc).toEqual([
+      expect.objectContaining({ p_canal: CANAL_A, p_desativado: false, p_agenda_esperada: AGENDA_2 }),
+    ]);
   });
 
   it("janela de OUTRO canal aberta não segura a retomada deste", async () => {
@@ -384,7 +441,9 @@ describe("channel-pause-scheduler — o cron aplica a janela", () => {
     const resumo = await aplicarAgendas(db as never, new Date("2026-10-10T05:00:00Z"));
 
     expect(resumo).toMatchObject({ retomadas: 1, transferidas: 0 });
-    expect(captura.rpc).toEqual([expect.objectContaining({ p_canal: CANAL_A, p_desativado: false })]);
+    expect(captura.rpc).toEqual([
+      expect.objectContaining({ p_canal: CANAL_A, p_desativado: false, p_agenda_esperada: AGENDA }),
+    ]);
   });
 
   it("sem segredo nenhum o cron não roda (fail-closed)", async () => {
@@ -394,6 +453,155 @@ describe("channel-pause-scheduler — o cron aplica a janela", () => {
     const r = await GET(new NextRequest("http://localhost/x"));
     expect(r.status).toBe(403);
     expect(captura.rpc).toHaveLength(0);
+  });
+});
+
+describe("a escrita da agenda não toma posse da pausa manual (issue #6121)", () => {
+  const INICIO = new Date("2026-10-10T03:00:00Z");
+  const FIM = new Date("2026-10-10T05:00:00Z");
+
+  /** O estado VIVO do canal, que a RPC enxerga — separado da cópia da leitura. */
+  const estadoInicial = (canais: Linha[]): Record<string, Linha> =>
+    Object.fromEntries(canais.map((c) => [String(c.id), { ...c }]));
+
+  const manual = (): Record<string, unknown> => ({
+    disabled: true,
+    disabled_by: "manual",
+    disabled_schedule_id: null,
+  });
+
+  it("controle sem pausa manual: a janela pausa os dois e o fim religa os dois", async () => {
+    const agendas = [agenda()];
+    const canais = [canal(CANAL_A), canal(CANAL_B)];
+    const estado = estadoInicial(canais);
+
+    const db = fazerDb({ agendas, canais, estado });
+    const inicio = await aplicarAgendas(db as never, INICIO);
+
+    expect(inicio).toMatchObject({ pausadas: 2, semMudanca: 0, falhas: 0, iniciadas: 1 });
+    expect(captura.rpc).toHaveLength(2);
+    expect(
+      captura.rpc.every(
+        (r) => r.nome === "fn_definir_pausa_de_canal_condicional" && r.p_disabled_esperado === false,
+      ),
+    ).toBe(true);
+    for (const id of [CANAL_A, CANAL_B]) {
+      expect(estado[id]!.metadata).toMatchObject({
+        disabled: true,
+        disabled_by: "schedule",
+        disabled_schedule_id: AGENDA,
+      });
+    }
+
+    captura.rpc = [];
+    const dbFim = fazerDb({ agendas, canais: Object.values(estado), estado });
+    const fim = await aplicarAgendas(dbFim as never, FIM);
+
+    expect(fim).toMatchObject({ retomadas: 2, semMudanca: 0, falhas: 0, encerradas: 1 });
+    for (const id of [CANAL_A, CANAL_B]) {
+      expect(estado[id]!.metadata).toMatchObject({ disabled: false, disabled_by: null });
+    }
+    expect(
+      captura.rpc.every(
+        (r) => r.p_agenda_esperada === AGENDA && r.p_origem_esperada === "schedule",
+      ),
+    ).toBe(true);
+  });
+
+  it("controle com pausa ANTES da janela: a agenda não toma posse e o canal segue manual", async () => {
+    const agendas = [agenda()];
+    const canais = [canal(CANAL_A), canal(CANAL_B, manual())];
+    const estado = estadoInicial(canais);
+
+    const db = fazerDb({ agendas, canais, estado });
+    const inicio = await aplicarAgendas(db as never, INICIO);
+
+    expect(inicio).toMatchObject({ pausadas: 1, semMudanca: 0, falhas: 0 });
+    expect(captura.rpc.map((r) => r.p_canal)).toEqual([CANAL_A]);
+    expect(estado[CANAL_B]!.metadata).toMatchObject({ disabled: true, disabled_by: "manual" });
+
+    captura.rpc = [];
+    const dbFim = fazerDb({ agendas, canais: Object.values(estado), estado });
+    const fim = await aplicarAgendas(dbFim as never, FIM);
+
+    expect(fim).toMatchObject({ retomadas: 1, semMudanca: 0, falhas: 0, encerradas: 1 });
+    expect(captura.rpc.map((r) => r.p_canal)).toEqual([CANAL_A]);
+    expect(estado[CANAL_B]!.metadata).toMatchObject({ disabled: true, disabled_by: "manual" });
+  });
+
+  it("pausa manual DURANTE a rodada que abre: a escrita desiste (-1) e o canal fica manual", async () => {
+    const agendas = [agenda()];
+    const canais = [canal(CANAL_A), canal(CANAL_B)];
+    const estado = estadoInicial(canais);
+
+    const db = fazerDb({
+      agendas,
+      canais,
+      estado,
+      // Depois da RPC de A e antes da de B: o operador pausa o B à mão.
+      intercalar: (indice) => {
+        if (indice === 1) estado[CANAL_B]!.metadata = manual();
+      },
+    });
+    const resumo = await aplicarAgendas(db as never, INICIO);
+
+    // B não entra em `pausadas` nem em `falhas`: a corrida perdida é semMudanca.
+    expect(resumo).toMatchObject({ pausadas: 1, semMudanca: 1, falhas: 0, iniciadas: 1 });
+    expect(captura.rpc).toHaveLength(2);
+    expect(captura.rpc[1]).toMatchObject({
+      nome: "fn_definir_pausa_de_canal_condicional",
+      p_canal: CANAL_B,
+      p_disabled_esperado: false,
+    });
+    expect(estado[CANAL_B]!.metadata).toMatchObject({ disabled: true, disabled_by: "manual" });
+    expect(agendas[0]).toMatchObject({ status: "running", paused_channel_ids: [CANAL_A] });
+    // Só o canal que a agenda realmente pausou deixa aviso e trilha.
+    expect(sincronizarAvisoDePausa).toHaveBeenCalledTimes(1);
+    expect(audit).toHaveBeenCalledTimes(1);
+
+    // No fim da janela, o B pausado à mão continua pausado.
+    captura.rpc = [];
+    const dbFim = fazerDb({ agendas, canais: Object.values(estado), estado });
+    const fim = await aplicarAgendas(dbFim as never, FIM);
+    expect(fim).toMatchObject({ retomadas: 1, semMudanca: 0, falhas: 0, encerradas: 1 });
+    expect(estado[CANAL_B]!.metadata).toMatchObject({ disabled: true, disabled_by: "manual" });
+  });
+
+  it("pausa manual DURANTE a rodada que fecha: a escrita desiste (-1) e o canal NÃO é religado", async () => {
+    const pausadoPelaJanela = (): Record<string, unknown> => ({
+      disabled: true,
+      disabled_by: "schedule",
+      disabled_schedule_id: AGENDA,
+    });
+    const agendas = [agenda({ status: "running", paused_channel_ids: [CANAL_A, CANAL_B] })];
+    const canais = [canal(CANAL_A, pausadoPelaJanela()), canal(CANAL_B, pausadoPelaJanela())];
+    const estado = estadoInicial(canais);
+
+    const db = fazerDb({
+      agendas,
+      canais,
+      estado,
+      // Depois da retomada de A e antes da de B: o operador pausa o B à mão.
+      intercalar: (indice) => {
+        if (indice === 1) estado[CANAL_B]!.metadata = manual();
+      },
+    });
+    const resumo = await aplicarAgendas(db as never, FIM);
+
+    expect(resumo).toMatchObject({ retomadas: 1, semMudanca: 1, falhas: 0, encerradas: 1 });
+    expect(captura.rpc).toHaveLength(2);
+    expect(captura.rpc[1]).toMatchObject({
+      nome: "fn_definir_pausa_de_canal_condicional",
+      p_canal: CANAL_B,
+      p_desativado: false,
+      p_disabled_esperado: true,
+      p_origem_esperada: "schedule",
+      p_agenda_esperada: AGENDA,
+    });
+    expect(estado[CANAL_A]!.metadata).toMatchObject({ disabled: false });
+    expect(estado[CANAL_B]!.metadata).toMatchObject({ disabled: true, disabled_by: "manual" });
+    // Só a retomada de A vira trilha; o B não teve efeito nenhum.
+    expect(audit).toHaveBeenCalledTimes(1);
   });
 });
 

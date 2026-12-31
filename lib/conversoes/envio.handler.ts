@@ -65,8 +65,17 @@ import { ehEventoDeEtapa } from "./regras-google";
 import {
   EVENTOS_DE_ETAPA_NO_CANAL,
   ehEventoDeEtapaMeta,
+  eventoMetaParaOrigem,
   rotuloDoEventoDaMeta,
+  type EventoDaPagina,
 } from "./regras-meta";
+import {
+  MOTIVO_EXIGIDOS_AUSENTES,
+  identificadoresQueFaltam,
+  rotuloDoIdentificador,
+  valoresDosIdentificadores,
+  type PlataformaDeConversao,
+} from "./identificadores-da-conversao";
 import { lerRegistro, registraEnvio } from "./registro-de-envio";
 import { listarDestinosVendaGoogle, selecionarDestinoVendaGoogle } from "./destinos-venda-google";
 
@@ -91,8 +100,25 @@ export interface EventoDeEtapa {
   evento?: NomeDoEvento;
   googleActionId?: string;
   eventoMeta?: string;
+  /** Evento opcional desta etapa da Meta apenas para quem veio pela página (#5190). */
+  eventoMetaDaPagina?: EventoDaPagina | null;
   destinoGoogle?: DestinoGoogle;
   googleDestinationExplicit?: boolean;
+  /**
+   * Os identificadores que a regra da etapa ESCOLHEU (#5391), no vocabulário
+   * de `identificadores-do-envio.ts`. É a lista que diz o que o payload PODE
+   * carregar — a escolha, não a obrigação. Ausente = padrão de hoje.
+   */
+  identificadores?: readonly string[];
+  /**
+   * O MÍNIMO da etapa (#5391): o que o evento PRECISA carregar para sair.
+   * Vazio/ausente = sem mínimo, que é o comportamento de antes da coluna.
+   *
+   * NÃO é sinônimo de `identificadores`: a escolha diz o que a etapa manda; o
+   * mínimo diz o subconjunto dela que não pode faltar no evento. Um evento pode
+   * escolher `em` e não exigir nada — ou escolher vários e exigir só o `ph`.
+   */
+  identificadoresExigidos?: string[];
 }
 
 export async function processarConversao(
@@ -193,6 +219,7 @@ export async function processarConversao(
     cliqueDeOrigem,
     telefone,
     identidadeDoNavegador,
+    dadosDoContato,
     identificadoresGoogle,
     contaGoogleDoClique,
     googleDoContatoLegado,
@@ -204,6 +231,20 @@ export async function processarConversao(
     return ok("skipped", "qualificacao_sem_origem_google");
   if (qualificacao?.eventoMeta && plataforma !== "meta_ads")
     return ok("skipped", "etapa_sem_origem_meta");
+
+  // Nome efetivo do evento de etapa da Meta (#5190): calculado UMA vez depois
+  // de a origem ser conhecida. Com retrato gravado, vale o retrato; sem retrato,
+  // escolhe `eventoMetaDaPagina` apenas para quem veio pela página (`cliqueDeOrigem === ""`).
+  let eventoMetaEfetivo = qualificacao?.eventoMeta
+    ? (registro?.meta_event_name ??
+      eventoMetaParaOrigem(
+        {
+          metaEvent: qualificacao.eventoMeta,
+          metaEventDaPagina: qualificacao.eventoMetaDaPagina ?? null,
+        },
+        plataforma === "meta_ads" && cliqueDeOrigem === "",
+      ))
+    : undefined;
 
   /** O valor que a compra leva — `null` quando sai sem valor (0436). */
   let valorDaVenda: number | null =
@@ -253,7 +294,9 @@ export async function processarConversao(
               ? (registro?.event_occurred_at ?? qualificacao.ocorridoEm)
               : ocorridoEmVenda,
             googleActionId: acaoDoGoogle,
-            metaEventName: registro?.meta_event_name ?? qualificacao?.eventoMeta,
+            // Etapa da Meta: o evento efetivo (o retrato, ou o que a regra manda para esta
+            // origem). Venda e etapa do Google: o retrato, se houver — a coluna é anulável.
+            metaEventName: eventoMetaEfetivo ?? registro?.meta_event_name ?? undefined,
             ...(!registro?.remote_request_id && destinoGoogle
               ? {
                   googleCustomerId: destinoGoogle.customerId,
@@ -269,6 +312,12 @@ export async function processarConversao(
       protocolo,
       solicitadoEm,
     });
+
+  // ─── O MÍNIMO DA ETAPA (#5391) fica DEPOIS da montagem da conversão: a
+  // conferência pergunta ao transporte o que ele vai de fato mandar, e para
+  // isso precisa do mesmo objeto (`ConversaoOffline`) e da credencial já
+  // resolvida que ele recebe no envio. Ver o bloco antes do `transporte.enviar`.
+
 
   if (vendaGoogle && !registro?.remote_request_id) {
     const destinos = await listarDestinosVendaGoogle(admin, row.organization_id);
@@ -398,7 +447,7 @@ export async function processarConversao(
     // retrato do transporte direto: o nome padrão da Meta, o instante da
     // entrada na etapa e nenhum valor. Sem isto, quem só tem o canal via toda
     // etapa virar `sem_conexao` — uma conexão direta que ali nunca vai existir.
-    const eventoNoCanal = eventoParaOCanal(qualificacao, registro?.meta_event_name);
+    const eventoNoCanal = eventoParaOCanal(qualificacao, eventoMetaEfetivo);
     if (
       credencial.motivo === "sem_conexao" &&
       plataforma === "meta_ads" &&
@@ -473,9 +522,7 @@ export async function processarConversao(
     await registra(
       "skipped",
       motivoDaPendencia,
-      foraDoVocabularioDoCanal
-        ? eventoForaDoCanal(registro?.meta_event_name ?? qualificacao?.eventoMeta ?? "")
-        : undefined,
+      foraDoVocabularioDoCanal ? eventoForaDoCanal(eventoMetaEfetivo ?? "") : undefined,
     );
     return ok("skipped", motivoDaPendencia);
   }
@@ -560,12 +607,20 @@ export async function processarConversao(
     if (qualificacao?.eventoMeta) {
       if (!salvo?.event_occurred_at || !salvo.meta_event_name)
         throw new Error("Snapshot do evento de etapa ausente.");
-      qualificacao = { ocorridoEm: salvo.event_occurred_at, eventoMeta: salvo.meta_event_name };
+      // A escolha e o mínimo da etapa (#5391) que o consumidor passou seguem:
+      // o retrato só repõe o evento e a hora.
+      qualificacao = {
+        ...qualificacao,
+        ocorridoEm: salvo.event_occurred_at,
+        eventoMeta: salvo.meta_event_name,
+      };
+      eventoMetaEfetivo = salvo.meta_event_name;
     } else {
       if (!salvo?.event_occurred_at || !salvo.google_action_id)
         throw new Error("Snapshot da qualificação ausente.");
       if (qualificacao)
         qualificacao = {
+          ...qualificacao,
           ocorridoEm: salvo.event_occurred_at,
           googleActionId: salvo.google_action_id,
         };
@@ -621,18 +676,70 @@ export async function processarConversao(
     ),
     cliqueDeOrigem,
     identidadeDoNavegador,
+    dadosDoContato,
     identificadoresGoogle,
+    identificadores: qualificacao?.identificadores,
     telefone,
     // A coluna tem `DEFAULT 'BRL'` e um CHECK de ISO-4217; o fallback só cobre a
     // linha que teve a moeda apagada à mão.
     moeda: moedaDaVenda ?? "BRL",
     valorCentavos: qualificacao ? null : valorDaVenda,
-    // O nome no fio do evento de etapa da Meta: o retrato, e só na falta dele a
-    // regra — mudar a regra depois não rebatiza uma conversão já registrada.
-    eventoNaPlataforma: qualificacao?.eventoMeta
-      ? (registro?.meta_event_name ?? qualificacao.eventoMeta)
-      : null,
+    // O nome no fio do evento de etapa da Meta: o retrato, e só na falta dele o
+    // evento efetivo da regra — mudar a regra depois não rebatiza uma conversão já registrada.
+    eventoNaPlataforma: qualificacao?.eventoMeta ? (eventoMetaEfetivo ?? null) : null,
   };
+
+  // Origem Google sem clique (#6272: o navegador apagou gclid/gbraid/wbraid):
+  // sem identificador de clique, o evento só tem a identidade que a montagem do
+  // payload puser nele. A pergunta vai ao MESMO `identificadoresNoEvento` que a
+  // trava de mínimo usa logo abaixo — o opt-in do telefone sozinho não basta,
+  // porque a etapa pode não ter escolhido o telefone (#5391). Vazio = o evento
+  // sairia sem identidade nenhuma para o Google casar: pula com motivo próprio,
+  // visível no Histórico. Um protocolo já aberto (retry) continua indo para a
+  // consulta, que é do transporte.
+  if (
+    plataforma === "google_ads" &&
+    !cliqueDeOrigem &&
+    !registro?.remote_request_id &&
+    transporte.identificadoresNoEvento(credencial.credencial, conversao).length === 0
+  ) {
+    await registra("skipped", "google_sem_clique_sem_telefone");
+    return ok("skipped", "google_sem_clique_sem_telefone");
+  }
+
+  // ─── O MÍNIMO DA ETAPA (#5391) ─────────────────────────────────────────────
+  //
+  // A regra da etapa pode dizer o que o evento PRECISA levar para sair. Sem
+  // esta trava, o evento saía como `sent` carregando só o telefone: a Meta
+  // recebia, não casava o contato e o livro-razão mostrava sucesso — o defeito
+  // que a issue aponta. `[]` (o padrão da coluna) não barra nada.
+  //
+  // Quais identificadores o evento leva NÃO é decidido aqui (CR da #5391): a
+  // resposta vem de `transporte.identificadoresNoEvento`, que lê a MESMA
+  // montagem do payload (`user_data` na Meta, `userIdentifiers` no Google).
+  // Enquanto esta lista morava aqui, ela repetia `ph`/`fbc`/`fbp` à mão e
+  // dizia "presente" para um dado que o transporte ainda não manda — um e-mail
+  // torto contaria como mínimo cumprido e o evento sairia sem ele. Com a
+  // fonte no transporte, o campo que ele passar a mandar (ou deixar de mandar)
+  // muda a conferência no mesmo commit; o que ele não manda continua
+  // respondendo "ausente", e a etapa que exige esse dado pula COM MOTIVO em
+  // vez de marcar enviado.
+  const exigidos = qualificacao?.identificadoresExigidos ?? [];
+  if (exigidos.length > 0) {
+    const vocabulario: PlataformaDeConversao = plataforma === "google_ads" ? "google" : "meta";
+    const conhecidos = valoresDosIdentificadores(vocabulario);
+    const disponiveis = transporte
+      .identificadoresNoEvento(credencial.credencial, conversao)
+      .filter((campo) => conhecidos.includes(campo));
+    const faltando = identificadoresQueFaltam(exigidos, disponiveis);
+    if (faltando.length > 0) {
+      const detalhe = `Falta no evento: ${faltando
+        .map((valor) => rotuloDoIdentificador(vocabulario, valor))
+        .join(", ")}.`;
+      await registra("skipped", MOTIVO_EXIGIDOS_AUSENTES, detalhe);
+      return ok("skipped", MOTIVO_EXIGIDOS_AUSENTES);
+    }
+  }
 
   // Protocolo já recebido: consultar é a única operação permitida até concluir.
   const resultado =
@@ -733,11 +840,11 @@ function eventoForaDoCanal(nome: string): string {
  */
 function eventoParaOCanal(
   qualificacao: EventoDeEtapa | undefined,
-  retrato: string | null | undefined,
+  eventoMetaEfetivo: string | undefined,
 ): ChannelConversionInput["event"] | null {
   if (!qualificacao) return "Purchase";
   if (!qualificacao.eventoMeta) return null;
-  const nome = retrato ?? qualificacao.eventoMeta;
+  const nome = eventoMetaEfetivo ?? qualificacao.eventoMeta;
   return EVENTOS_DE_ETAPA_NO_CANAL.find((e) => e === nome) ?? null;
 }
 

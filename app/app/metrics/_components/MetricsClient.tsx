@@ -3,16 +3,18 @@
 import { useT } from "@/hooks/i18n/useT";
 import { useState } from "react";
 
+import { PedirAEquipe } from "@/components/trabalhadores/PedirAEquipe";
 import { Button } from "@/components/ui/button";
 import { useAttendantMetrics, type AttendantMetric, type AttendantMetrics } from "@/hooks/metrics/useAttendantMetrics";
 import { EmptyState } from "@/components/empty/EmptyState";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatarDuracao } from "@/lib/metrics/canais";
-import type { DiasDoPeriodo, JanelaIso } from "@/lib/metrics/periodo-do-desempenho";
+import { MS_POR_DIA, datasDaJanela, type DiasDoPeriodo, type JanelaIso } from "@/lib/metrics/periodo-do-desempenho";
 import { urlDaExportacao } from "@/lib/relatorios/vendas-csv";
 import { DownloadSimple, WarningOctagon } from "@/lib/ui/icons";
 import { AtritoPanel } from "./AtritoPanel";
 import { CanaisPanel } from "./CanaisPanel";
+import { ContatosNovosPanel } from "./ContatosNovosPanel";
 import { MetaDoMesPanel, type EstadoDaMeta } from "./MetaDoMesPanel";
 import { PerdasPanel } from "./PerdasPanel";
 import { PeriodoDoDesempenho } from "./PeriodoDoDesempenho";
@@ -72,6 +74,11 @@ export function MetricsClient({ canCompare, currentUserId, fuso, funis }: Props)
   const selectedOwner = owner === ALL ? null : owner;
   const [periodo, setPeriodo] = useState<{ dias: DiasDoPeriodo; janela: JanelaIso } | null>(null);
   const [reinicio, setReinicio] = useState(0);
+  // O que a tela mostra sem datas escolhidas, em dias civis da empresa: vai no pedido à equipe de IA.
+  const [ultimos30Dias] = useState(() => {
+    const to = new Date();
+    return datasDaJanela({ from: new Date(to.getTime() - 29 * MS_POR_DIA), to }, fuso);
+  });
   const { data, isLoading, isError, isFetching, refetch } =
     useAttendantMetrics(selectedOwner, periodo?.janela ?? null, reinicio);
   const metrics = isError ? undefined : data?.data;
@@ -148,6 +155,7 @@ export function MetricsClient({ canCompare, currentUserId, fuso, funis }: Props)
             <DownloadSimple size={16} weight="bold" aria-hidden />
             <span>{t("Exportar vendas")}</span>
           </Button>
+          <PedirAEquipe de="metricas" periodo={periodo?.dias ?? ultimos30Dias} />
         </div>
       ) : null}
 
@@ -196,11 +204,16 @@ export function MetricsClient({ canCompare, currentUserId, fuso, funis }: Props)
       ) : (
         <EmptyState
           icon={WarningOctagon}
-          headline="Não consegui carregar o desempenho"
+          headline={t("Não consegui carregar o desempenho")}
           subcopy="Tente novamente ou escolha um período menor."
           primary={{ label: t("Tentar de novo"), onClick: () => void refetch() }}
         />
       )}
+
+      {/* Contatos novos (#5627): a ENTRADA do período, por anúncio de primeiro
+          toque. Fica ao lado do "Por canal" porque é a mesma janela e a mesma
+          pergunta de operação — quantos chegaram e por onde. */}
+      <ContatosNovosPanel janela={janela} />
 
       {/* Relatório "Por canal" (issue #2390): o mesmo corte de período e de
           atendente da página, agora pelo NÚMERO — a unidade de trabalho da
@@ -224,6 +237,13 @@ function ResultadosPorAtendente({
 }) {
   const t = useT();
   const funnelTotal = metrics.funnel.reduce((acc, etapa) => acc + etapa.count, 0);
+  // #4918: os dois campos novos podem faltar num servidor ainda sem a migration
+  // 9671 — o painel degrada para "nada a mostrar", nunca quebra a tela inteira.
+  // Sem `canCompare` (papel agent) a rota não recebe `owner`, e a função do
+  // banco só zera `no_owner`/`ai_agents` quando recebe — os dois blocos chegam
+  // com números da ORGANIZAÇÃO. «Sua performance» é só a linha do atendente.
+  const semDono = (canCompare ? metrics.no_owner : null) ?? { won: 0, lost: 0 };
+  const agentes = (canCompare ? metrics.ai_agents : null) ?? [];
   const maxCount = Math.max(1, ...metrics.funnel.map((etapa) => etapa.count));
 
   return (
@@ -262,7 +282,7 @@ function ResultadosPorAtendente({
           </CardTitle>
         </CardHeader>
         <CardContent>
-          {metrics.attendants.length === 0 ? (
+          {metrics.attendants.length === 0 && semDono.won + semDono.lost === 0 ? (
             <p className="text-sm text-muted-foreground">
               {t("Sem atividade no período (ganhos/perdidos, conversas ou respostas).")}
             </p>
@@ -272,6 +292,9 @@ function ResultadosPorAtendente({
                 <TableRow>
                   <TableHead>{t("Atendente")}</TableHead>
                   <TableHead className="text-right">{t("Ganhos")}</TableHead>
+                  {/* #4918: a parte do agente de IA DENTRO dos ganhos da linha —
+                      subset de «Ganhos», nunca um pote separado. */}
+                  <TableHead className="text-right">{t("Com agente de IA")}</TableHead>
                   <TableHead className="text-right">{t("Perdidos")}</TableHead>
                   <TableHead className="text-right">{t("Conversas")}</TableHead>
                   <TableHead className="text-right">{t("1ª resposta (média / mediana)")}</TableHead>
@@ -292,6 +315,9 @@ function ResultadosPorAtendente({
                     <TableCell data-rotulo={t("Ganhos")} className={CELULA_DE_NUMERO}>
                       {a.won}
                     </TableCell>
+                    <TableCell data-rotulo={t("Com agente de IA")} className={CELULA_DE_NUMERO}>
+                      {a.won_with_agent}
+                    </TableCell>
                     <TableCell data-rotulo={t("Perdidos")} className={CELULA_DE_NUMERO}>
                       {a.lost}
                     </TableCell>
@@ -307,11 +333,89 @@ function ResultadosPorAtendente({
                     </TableCell>
                   </TableRow>
                 ))}
+                {/* #4918: fechado sem dono nenhum. A linha existe para o número
+                    não sumir: antes ele era descartado sem aparecer em lugar
+                    nenhum, e a soma das partes não fechava com o total. */}
+                {semDono.won + semDono.lost > 0 ? (
+                  <TableRow
+                    data-testid="linha-sem-atendente"
+                    className="text-muted-foreground max-md:grid max-md:grid-cols-2 max-md:gap-x-3 max-md:py-2"
+                  >
+                    <TableCell className="font-medium max-md:col-span-2 max-md:p-0">
+                      {t("Sem atendente")}
+                    </TableCell>
+                    <TableCell data-rotulo={t("Ganhos")} className={CELULA_DE_NUMERO}>
+                      {semDono.won}
+                    </TableCell>
+                    <TableCell data-rotulo={t("Com agente de IA")} className={CELULA_DE_NUMERO}>
+                      {"—"}
+                    </TableCell>
+                    <TableCell data-rotulo={t("Perdidos")} className={CELULA_DE_NUMERO}>
+                      {semDono.lost}
+                    </TableCell>
+                    <TableCell data-rotulo={t("Conversas")} className={CELULA_DE_NUMERO}>
+                      {"—"}
+                    </TableCell>
+                    <TableCell
+                      data-rotulo={t("1ª resposta (média / mediana)")}
+                      className={`${CELULA_DE_NUMERO} max-md:col-span-2`}
+                    >
+                      {"—"}
+                    </TableCell>
+                  </TableRow>
+                ) : null}
               </TableBody>
             </Table>
           )}
         </CardContent>
       </Card>
+
+      {/* #4918 — o quadro irmão que a issue pediu: o ganho de quem fechou o
+          negócio sendo AGENTE (`owner_kind = 'ai'`). Antes essa linha não existia
+          em conta nenhuma; agora tem nome e número, sem rateio em atendente. */}
+      {agentes.length > 0 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">{t("Performance por agente de IA")}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <Table className="max-md:block">
+              <TableHeader className="max-md:hidden">
+                <TableRow>
+                  <TableHead>{t("Agente de IA")}</TableHead>
+                  <TableHead className="text-right">{t("Ganhos")}</TableHead>
+                  <TableHead className="text-right">{t("Perdidos")}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody className="max-md:block">
+                {agentes.map((agente) => (
+                  <TableRow
+                    key={agente.agent_id}
+                    data-testid="linha-do-agente"
+                    className="max-md:grid max-md:grid-cols-2 max-md:gap-x-3 max-md:py-2"
+                  >
+                    <TableCell className="font-medium max-md:col-span-2 max-md:p-0">
+                      {agente.name ?? t("Agente de IA")}
+                    </TableCell>
+                    <TableCell data-rotulo={t("Ganhos")} className={CELULA_DE_NUMERO}>
+                      {agente.won}
+                    </TableCell>
+                    <TableCell data-rotulo={t("Perdidos")} className={CELULA_DE_NUMERO}>
+                      {agente.lost}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            <p className="mt-2 text-xs text-muted-foreground">
+              {t(
+                "Negócios em que o agente de IA é o dono no fechamento. Ganhos em que ele trabalhou a conversa de um atendente aparecem em «Com agente de IA», na tabela acima.",
+              )}
+            </p>
+          </CardContent>
+        </Card>
+      ) : null}
     </>
   );
 }
+

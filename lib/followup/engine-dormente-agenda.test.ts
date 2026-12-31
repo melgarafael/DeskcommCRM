@@ -148,6 +148,25 @@ describe("dormente no disparo — a guarda de agenda não cancela", () => {
   });
 });
 
+describe("a cobrança encerrada para o fluxo antes de qualquer mensagem", () => {
+  it.each([
+    ["pagamento.pago", "converted"],
+    ["pagamento.cancelado", null],
+  ])("%s: cancela a dormente sem avançar, mesmo com o evento perdido", async (evento, outcome) => {
+    const { db, patches } = montarDb({ fronteiraVencida: false });
+    (db as unknown as Record<string, unknown>).cobrancaEncerrada = async () => evento;
+    await avancarEnrollmentAtivo({ db, clock: () => NOW, enqueueJob: async () => {} }, { ...inscricaoDormente(), recebimento_id: "cob-1" });
+    expect(patches).toEqual([expect.objectContaining({ status: "cancelled", outcome, cancel_reason: evento.replace(".", "_") })]);
+  });
+
+  it("em aberto, segue o fluxo", async () => {
+    const { db, patches } = montarDb({ fronteiraVencida: false });
+    (db as unknown as Record<string, unknown>).cobrancaEncerrada = async () => null;
+    await avancarEnrollmentAtivo({ db, clock: () => NOW, enqueueJob: async () => {} }, { ...inscricaoDormente(), recebimento_id: "cob-1" });
+    expect(patches.some((p) => p.status === "cancelled")).toBe(false);
+  });
+});
+
 describe("o motivo do cancelamento nomeia a guarda que recusou", () => {
   it("fronteira vencida: o motivo fala do atendimento, e o aviso da espera longa sai", async () => {
     const { db, patches, avisos } = montarDb({ fronteiraVencida: true });

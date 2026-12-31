@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
+import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -63,6 +64,8 @@ interface EstadoDoBanco {
    * está nele", e é a diferença que a rota precisa enxergar.
    */
   catalogo: string[];
+  /** A leitura de `organizations.settings` falha (timeout, conexão) antes do merge. */
+  leituraFalha?: boolean;
 }
 
 function stubDoBanco(estado: EstadoDoBanco) {
@@ -81,6 +84,9 @@ function stubDoBanco(estado: EstadoDoBanco) {
             return this;
           },
           maybeSingle() {
+            if (estado.leituraFalha && !estado.atualizacao) {
+              return Promise.resolve({ data: null, error: { message: "timeout" } });
+            }
             return Promise.resolve({
               data: estado.atualizacao
                 ? { settings: estado.atualizacao.settings }
@@ -180,6 +186,20 @@ describe("PATCH /api/v1/ai/providers — padrão da organização", () => {
     // O que NÃO podia ser tocado:
     expect(settings.branding).toEqual(SETTINGS_EXISTENTES.branding);
     expect(settings.security).toEqual(SETTINGS_EXISTENTES.security);
+  });
+
+  it("não regrava settings quando a leitura falha (origem do padrão: #6707)", async () => {
+    estado.leituraFalha = true;
+    const { PATCH } = await import("./route");
+    const res = await PATCH(requisicao({ provider: "openai", default_model: "gpt-5.4-mini" }));
+
+    // Sem o conserto, `settings` vira `{}` e o update grava só `{ llm }`,
+    // apagando `branding` e `security` da organização.
+    expect(estado.atualizacao).toBeNull();
+    expect(vi.mocked(audit)).not.toHaveBeenCalled();
+    expect(res.status).toBe(500);
+    const corpo = (await res.json()) as { error?: { code?: string } };
+    expect(corpo.error?.code).toBe("internal_error");
   });
 
   it("escreve pelo CLIENTE ADMIN, não pelo de sessão", async () => {

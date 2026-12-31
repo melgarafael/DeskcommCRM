@@ -29,7 +29,8 @@ import { provarTranscricaoOpenRouter } from "./helpers/openrouter-stt-real";
  *   A-7  com o teclado aberto (modelo Android: a janela encolhe) o composer e o
  *        último balão continuam visíveis e a fileira de ações sai;
  *   A-8  a ficha do contato, aberta pelo "Ficha", tem os botões e o campo de
- *        etiqueta com 44px (antes `h-7`, 28px, por cima do primitivo).
+ *        etiqueta com 44px (antes `h-7`, 28px, por cima do primitivo);
+ *   A-9 os três horários de "Lembrar" cabem por inteiro na tela de 360px.
  *
  * E o composer de toque (PR B da F2):
  *
@@ -329,6 +330,20 @@ test.describe("atender pelo celular", () => {
     }
     expect(pequenos, "alvo da ficha abaixo de 44px no celular").toEqual([]);
     await page.screenshot({ path: path.join(EVIDENCE, "a8-ficha-alvos-de-toque.png") });
+  });
+
+  test("A-9 os horários de Lembrar cabem na tela estreita (#7299)", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 820 });
+    await entrar(page);
+    await page.goto(`/app/inbox?filter=all&id=${conversa}`);
+    await esperarConversa(page);
+
+    await page.getByTestId("menu-de-acoes").tap();
+    await page.getByTestId("acao-lembrar").tap();
+    // Mesmo cortado, o item passa em toBeVisible(). Meça a caixa inteira.
+    for (const name of ["Em 1 hora", "Em 3 horas", "Em 24 horas"]) {
+      await expect(page.getByRole("menuitem", { name, exact: true })).toBeInViewport({ ratio: 1 });
+    }
   });
 
   test("A-3 voltar pela tela não reabre a conversa no voltar do navegador", async ({ page }) => {
@@ -769,8 +784,8 @@ test.describe("documentos recebidos: rótulo e arquivo salvo (#2613)", () => {
     };
     const xlsx = Buffer.from(zipSync(Object.fromEntries(Object.entries(partes).map(([k, v]) => [k, strToU8(v)]))));
     const arquivos = [
-      { nome: "Relatório sintético.xlsx", ext: "xlsx", mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", bytes: xlsx },
-      { nome: "Orçamento sintético.pdf", ext: "pdf", mime: "application/pdf", bytes: fs.readFileSync(path.join(process.cwd(), "tests/fixtures/sample-text.pdf")) },
+      { nome: "Relatório sintético.xlsx", ext: "xlsx", mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", bytes: xlsx, abreNaAba: false },
+      { nome: "Orçamento sintético.pdf", ext: "pdf", mime: "application/pdf", bytes: fs.readFileSync(path.join(process.cwd(), "tests/fixtures/sample-text.pdf")), abreNaAba: true },
     ];
     const mensagens: string[] = [];
     const caminhos: string[] = [];
@@ -821,10 +836,13 @@ test.describe("documentos recebidos: rótulo e arquivo salvo (#2613)", () => {
         await expect(page.getByText(arquivo.nome, { exact: true })).toHaveAttribute("title", arquivo.nome);
         const baixar = page.getByRole("link", { name: new RegExp(`^Baixar ${arquivo.nome.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`) });
         await expect(baixar).toHaveAttribute("href", `/api/v1/messages/${mensagens[i]}/media?baixar=1`);
-        // Controle do preview pela rota real: não pede o Content-Disposition de download.
+        // Controle do preview pela rota real. Só o tipo que a tela mostra em
+        // linha (o PDF) abre na aba sem `download`; desde o #6560 o tipo fora
+        // da lista de exibição (o XLSX) sai como download já no preview — é a
+        // regra de lib/messaging/media/midia-no-navegador.ts, não regressão.
         const preview = await page.request.get(`/api/v1/messages/${mensagens[i]}/media`, { maxRedirects: 0 });
         expect(preview.status()).toBe(302);
-        expect(new URL(preview.headers()["location"]!).searchParams.has("download")).toBe(false);
+        expect(new URL(preview.headers()["location"]!).searchParams.has("download")).toBe(!arquivo.abreNaAba);
         const contexto = page.context();
         const medirAlvo = () => baixar.evaluate((link) => {
           const r = link.getBoundingClientRect();

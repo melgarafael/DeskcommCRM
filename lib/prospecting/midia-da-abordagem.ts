@@ -40,7 +40,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Queryable } from "@/lib/agent-engine/queue/queue";
 
 import { BUCKET_DAS_MIDIAS, TAMANHO_MAXIMO_DA_MIDIA } from "@/lib/templates/midias";
-import { MAX_MEDIA_BYTES } from "@/lib/messaging/media/types";
+import { MAX_MEDIA_BYTES, MAX_VIDEO_BYTES } from "@/lib/messaging/media/types";
 
 /** O bucket onde o arquivo já existe: o das mídias do atendimento. */
 export const BUCKET_DA_MIDIA_DA_CAMPANHA = BUCKET_DAS_MIDIAS;
@@ -51,7 +51,7 @@ export const BUCKET_DA_MIDIA_DA_CAMPANHA = BUCKET_DAS_MIDIAS;
  * É o número do TERCEIRO (quem recebe), não um gosto nosso: acima dele o envio
  * falha no provider, depois de a mídia já ter sido assinada.
  */
-export const TAMANHO_MAXIMO_DO_VIDEO = 16 * 1024 * 1024;
+export const TAMANHO_MAXIMO_DO_VIDEO = MAX_VIDEO_BYTES;
 
 /**
  * O teto de legenda de uma mídia no WhatsApp. A PRIMEIRA bolha vira legenda

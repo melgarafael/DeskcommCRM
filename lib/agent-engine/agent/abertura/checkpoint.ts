@@ -148,9 +148,17 @@ export function instrucaoDeFechamentoNoIdioma<T extends object>(
   );
 }
 
+/**
+ * Grava a linha do checkpoint.
+ *
+ * `job_id` é `null` quando a linha nasce fora da fila — a varredura da conversa
+ * da equipe (#5348) grava pelo mesmo caminho, sem job, e a coluna é nula no
+ * banco. O que continua identificando a linha é `created_at` e o
+ * `conversation_id` da fronteira.
+ */
 export async function insertCheckpoint(
   db: Queryable,
-  input: { tenantId: string; leadId: string; jobId: string; content: CheckpointContent },
+  input: { tenantId: string; leadId: string; jobId: string | null; content: CheckpointContent },
 ): Promise<void> {
   await guardServiceEffect();
   const boundary = currentExecutionBoundary();
@@ -176,6 +184,31 @@ export async function insertCheckpoint(
       boundary?.demanda_revision ?? null,
     ],
   );
+}
+
+/** Checkpoint mais recente do lead — a memória que atravessa sessões. */
+export async function latestCheckpoint(
+  db: Queryable,
+  tenantId: string,
+  leadId: string,
+): Promise<LeadCheckpointRow | null> {
+  const boundary = currentExecutionBoundary();
+  const { rows } = await db.query<LeadCheckpointRow>(
+    `select * from lead_checkpoints where organization_id=$1 and contact_id=$2
+      ${boundary ? 'and conversation_id=$3 and service_revision=$4 and demanda_id is not distinct from $5::uuid and demanda_revision is not distinct from $6::bigint' : ''}
+      order by seq desc limit 1`,
+    boundary
+      ? [
+          tenantId,
+          leadId,
+          boundary.conversation_id,
+          boundary.service_revision,
+          boundary.demanda_id,
+          boundary.demanda_revision,
+        ]
+      : [tenantId, leadId],
+  );
+  return rows[0] ?? null;
 }
 
 /**
@@ -304,8 +337,12 @@ export async function fecharOTurno<R extends { text: string; callId?: string | n
     opcoes.log?.warn('fechamento do turno recusado — pedindo uma correção antes de re-tentar o turno', {
       problemas: err.problemas,
     });
+    // Resposta vazia não vai como turno `assistant`: a Anthropic recusa bloco de texto
+    // vazio com 400, e o 400 não é recusa — pularia a correção e a reserva (#5781). A
+    // correção fica logo depois da instrução de fechamento (dois `user` seguidos, que o
+    // SDK junta numa mensagem só).
     const segunda = await opcoes.pedir([
-      { role: 'assistant', content: primeira.text },
+      ...(primeira.text.trim() ? [{ role: 'assistant' as const, content: primeira.text }] : []),
       { role: 'user', content: correcaoDoFechamento(err.paraOModelo) },
     ]);
     try {

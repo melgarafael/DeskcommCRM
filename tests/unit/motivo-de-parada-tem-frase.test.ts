@@ -2,6 +2,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { MOTIVO_DA_RESPOSTA_PRIVADA } from "@/lib/automation/reply-private-comment-motivos";
 import { erroTecnicoConhecido } from "@/lib/automation/resultado-para-recibo";
 
 import {
@@ -37,10 +38,15 @@ import {
  *   - `detail.reason` literal (o canal principal) → precisa de frase no mapa;
  *   - `error` literal com cara de código (`user_not_in_org`) → idem: é o que o
  *     ramo de falha da tela imprime quando não há detalhe;
+ *   - literal passado na chamada de um construtor que leva o parâmetro para
+ *     `detail.reason` ou para `error` (`pulou("…")`,
+ *     `registrarBloqueioPorLimite(..., "uma_vez_por_contato")`) → idem;
  *   - motivo DINÂMICO (`guarda.reason`, `acesso.motivo`, …) → precisa de uma
  *     `ORIGENS` abaixo dizendo de onde ele vem, com `porque` escrito. Quem não
  *     está declarado reprova, e declaração que o código não usa mais também —
- *     a lista só encolhe.
+ *     a lista só encolhe. A origem só conta como emitida quando a função que
+ *     monta o resultado tem chamador real: definição sem chamador não emite
+ *     (#6593).
  *
  * O que ela NÃO cobra, e é de propósito:
  *
@@ -78,6 +84,13 @@ const COMO_CONSERTAR =
  * devolver entram na cobrança como se estivessem aqui.
  */
 const ORIGENS: DeclaracaoDeOrigem[] = [
+  {
+    arquivo: "lib/automation/actions/request-satisfaction.ts",
+    expressao: "guarda.reason",
+    porque:
+      "a ação de pedir nota usa a MESMA guarda das ações que falam com o cliente: o código do bloqueio chega pelo `reason` do resultado, e o produtor é o mesmo arquivo",
+    produtor: { arquivo: "lib/automation/guarda-do-contato.ts" },
+  },
   {
     arquivo: "lib/automation/actions/send-ai-message.ts",
     expressao: "guarda.reason",
@@ -212,6 +225,20 @@ const ORIGENS: DeclaracaoDeOrigem[] = [
       "o veredito do destinatário (sem contato, bloqueado, opt-out, sem e-mail, responsável sem e-mail) chega à tela pelo `reason` do resultado; os códigos possíveis são escritos nos retornos de `resolverDestinatario`, no próprio produtor",
     produtor: { arquivo: "lib/automation/actions/send-email.ts" },
   },
+  {
+    arquivo: "lib/automation/actions/reply-private-comment.ts",
+    expressao: "guarda.reason",
+    porque:
+      "a resposta privada usa a guarda de contato SEM telefone: contato inexistente, bloqueado ou com recusa registrada chega à tela pelo `reason` do resultado; os códigos são os do produtor declarado ao lado",
+    produtor: { arquivo: "lib/automation/guarda-do-contato.ts" },
+  },
+  {
+    arquivo: "lib/automation/actions/reply-private-comment.ts",
+    expressao: "resultado.motivo",
+    porque:
+      "o desfecho do provedor (sessão, credencial, subcódigos 2534023/2534024/2534014/2534025/2534066, 429 not_sent, 502 unknown) chega à tela pelo `reason`/`error` do resultado; os literais possíveis são os retornos de `recusa` e `lerSessaoDaResposta`, no produtor declarado ao lado",
+    produtor: { arquivo: "lib/channels/social/resposta-privada.ts" },
+  },
 ];
 
 describe("o mapa de frases e o código que emite os motivos não podem divergir", () => {
@@ -224,6 +251,13 @@ describe("o mapa de frases e o código que emite os motivos não podem divergir"
   const cobranca = cobrarFrases(varredura, mapa, ORIGENS, RAIZ);
 
   const motivosDoMapa = [...mapa.keys()];
+
+  it("cada recusa da resposta privada tem frase e sobrevive ao recibo", () => {
+    for (const motivo of Object.values(MOTIVO_DA_RESPOSTA_PRIVADA)) {
+      expect(mapa.has(motivo), motivo).toBe(true);
+      expect(erroTecnicoConhecido(motivo), motivo).toBe(true);
+    }
+  });
 
   it("a varredura enxerga de verdade — o verde abaixo não é vacuidade", () => {
     expect(varredura.arquivosVarridos, "nenhum arquivo varrido: o caminho das ações mudou?").toBeGreaterThan(
@@ -321,7 +355,9 @@ describe("dente da catraca: a fixture prova os dois lados", () => {
     });
     const faltando = cobrarFrases(varredura, mapa, [], RAIZ).faltando;
     expect(faltando.map((o) => o.motivo).sort()).toEqual([
+      "motivo_inventado_sem_frase",
       "motivo_novo_sem_frase",
+      "motivo_pelo_error_sem_frase",
       "outro_motivo_sem_frase",
     ]);
     for (const ocorrencia of faltando) {
@@ -334,5 +370,60 @@ describe("dente da catraca: a fixture prova os dois lados", () => {
     expect(COMO_CONSERTAR).toContain(TELA);
     expect(COMO_CONSERTAR).toContain("lib/i18n/dicionario.ts");
     expect(COMO_CONSERTAR).toContain("pnpm test:unit");
+  });
+
+  it("origem declarada sem chamador não conta como emitida (#6593)", () => {
+    const varredura = varrerMotivosDeParada({
+      raizDoProjeto: RAIZ,
+      raizes: [`${RAIZ_DAS_FIXTURES}/sem-chamador`],
+    });
+    expect(
+      varredura.dinamicas.map((dinamica) => dinamica.expressao),
+      "a fixture sem chamador não produziu motivo dinâmico: a regra deixou de casar com o desenho",
+    ).toEqual(["recusa.reason"]);
+    expect(
+      varredura.dinamicas.map((dinamica) => dinamica.temChamador),
+      "a função que monta o resultado não tem chamador, e a varredura contou como emitida",
+    ).toEqual([false]);
+
+    const declaracao: DeclaracaoDeOrigem = {
+      arquivo: `${RAIZ_DAS_FIXTURES}/sem-chamador/acao.ts`,
+      expressao: "recusa.reason",
+      porque:
+        "a fixture declara a origem como se o código a emitisse, mas a função que monta o resultado não tem chamador",
+    };
+    const cobranca = cobrarFrases(varredura, mapa, [declaracao], RAIZ);
+    expect(
+      cobranca.declaracoesQuebradas.some((quebra) => quebra.includes("não tem chamador")),
+      `declaração de origem cuja função não tem chamador passou verde: ${JSON.stringify(cobranca.declaracoesQuebradas)}`,
+    ).toBe(true);
+
+    // Definição sem chamador não é emissão: não pode virar exigência de declaração.
+    expect(cobrarFrases(varredura, mapa, [], RAIZ).dinamicasSemDeclaracao).toEqual([]);
+  });
+
+  it("função exportada chamada só de outro arquivo continua cobrada (#6593)", () => {
+    const varredura = varrerMotivosDeParada({
+      raizDoProjeto: RAIZ,
+      raizes: [`${RAIZ_DAS_FIXTURES}/externa`],
+    });
+    expect(
+      varredura.dinamicas.map((dinamica) => [dinamica.expressao, dinamica.temChamador]),
+      "a função exportada da fixture externa saiu como sem chamador: o chamador dela mora em outro arquivo",
+    ).toEqual([["recusa.reason", true]]);
+
+    expect(
+      cobrarFrases(varredura, mapa, [], RAIZ).dinamicasSemDeclaracao.map((dinamica) => dinamica.expressao),
+      "o motivo dinâmico de uma função exportada passou sem declaração em ORIGENS",
+    ).toEqual(["recusa.reason"]);
+
+    const declaracao: DeclaracaoDeOrigem = {
+      arquivo: `${RAIZ_DAS_FIXTURES}/externa/acao.ts`,
+      expressao: "recusa.reason",
+      porque: "a fixture declara a origem do executor exportado que o registro de outro arquivo chama",
+    };
+    const declarada = cobrarFrases(varredura, mapa, [declaracao], RAIZ);
+    expect(declarada.dinamicasSemDeclaracao).toEqual([]);
+    expect(declarada.declaracoesQuebradas).toEqual([]);
   });
 });

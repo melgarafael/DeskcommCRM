@@ -49,7 +49,13 @@ const LEAD_ID = "33333333-3333-4333-8333-333333333333";
 
 const OUTRA_ORG = "99999999-9999-4999-8999-999999999999";
 const FAKE_SESSION_CLIENT = { session: true } as never;
-const FAKE_ADMIN_CLIENT = { admin: true } as never;
+/** A guarda por endereço (`lib/api/recurso-pessoal.ts`) lê a linha antes da rota: ela existe e não é pessoal. */
+const LINHA_COMUM = {
+  select: () => LINHA_COMUM,
+  eq: () => LINHA_COMUM,
+  maybeSingle: async () => ({ data: { id: "linha" }, error: null }),
+};
+const FAKE_ADMIN_CLIENT = { admin: true, from: () => LINHA_COMUM } as never;
 
 const params = { params: Promise.resolve({ id: LEAD_ID }) };
 

@@ -6,7 +6,8 @@ import { useT } from "@/hooks/i18n/useT";
 
 import { copyToClipboard } from "@/lib/clipboard";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
+import { OnboardingActions } from "../_components/OnboardingActions";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
@@ -69,9 +70,9 @@ export function InviteTeamForm() {
   };
 
   return (
-    <div className="space-y-4 rounded-lg border bg-background p-6">
-      <div className="space-y-2">
-        <Label htmlFor="emails">{t("E-mail de quem vai trabalhar com ele")}</Label>
+    <div className="space-y-6">
+    <div className="space-y-5 rounded-lg border bg-surface p-6">
+      <Field label={t("E-mail de quem vai trabalhar com ele")}>
         <Textarea
           id="emails"
           value={emailsRaw}
@@ -79,28 +80,29 @@ export function InviteTeamForm() {
           rows={6}
           placeholder={"alice@empresa.com\nbob@empresa.com"}
         />
-      </div>
+      </Field>
 
-      <div className="space-y-2">
-        <Label htmlFor="role">{t("O que essas pessoas podem fazer")}</Label>
-        <Select value={role} onValueChange={(v) => setRole(v as Role)}>
-          <SelectTrigger id="role">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {/*
-              Os valores do banco (viewer, agent, manager, admin) apareciam
-              crus no seletor. O produto já traduz esses papéis em
-              `ROTULO_DO_PAPEL` — a tela do wizard era a única que não usava.
-            */}
-            {ROLES.map((r) => (
-              <SelectItem key={r} value={r}>
-                {t(ROTULO_DO_PAPEL[r])}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
+      <Field id="role" label={t("O que essas pessoas podem fazer")}>
+        {(controle) => (
+          <Select value={role} onValueChange={(v) => setRole(v as Role)}>
+            <SelectTrigger {...controle}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {/*
+                Os valores do banco (viewer, agent, manager, admin) apareciam
+                crus no seletor. O produto já traduz esses papéis em
+                `ROTULO_DO_PAPEL` — a tela do wizard era a única que não usava.
+              */}
+              {ROLES.map((r) => (
+                <SelectItem key={r} value={r}>
+                  {t(ROTULO_DO_PAPEL[r])}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+      </Field>
 
       {undelivered.length > 0 && (
         <div className="space-y-3 rounded-md border border-amber-300/60 bg-amber-50 p-4 dark:border-amber-500/30 dark:bg-amber-950/20">
@@ -140,14 +142,19 @@ export function InviteTeamForm() {
         </div>
       )}
 
-      <div className="flex flex-wrap justify-between gap-2 pt-2">
-        <Button type="button" variant="ghost" disabled={pending} onClick={() => submit(true)}>
+    </div>
+
+      <OnboardingActions
+        secondary={
+          <Button type="button" variant="ghost" disabled={pending} onClick={() => submit(true)}>
           {t("Pular por enquanto")}
         </Button>
+        }
+      >
         <Button type="button" disabled={pending} onClick={() => submit(false)}>
           {pending ? t("Enviando...") : t("Enviar convites")}
         </Button>
-      </div>
+      </OnboardingActions>
     </div>
   );
 }

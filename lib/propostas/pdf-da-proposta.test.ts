@@ -106,6 +106,16 @@ beforeEach(() => {
 });
 
 describe("montarPdfDaProposta", () => {
+  it("respeita a escolha do modelo de não repetir as condições da proposta", async () => {
+    mocks.montarDocumentoDaProposta.mockResolvedValue({
+      modelo: { slug: "site", mostrarCondicoes: false },
+      secoes: [], pendencias: [], camposFaltando: [],
+    });
+    await montarPdfDaProposta(montarAdmin() as never, ORG_ID, propostaBase("site"), {
+      numero: 1, ano: 2026, t: (texto: string) => texto,
+    });
+    expect(mocks.renderDocumentoPdf).toHaveBeenCalledWith(expect.objectContaining({ condicoes: null }));
+  });
   it("sem permitirPendencias, campo faltando recusa com o motivo", async () => {
     estado.camposFaltando = [
       { caminho: "project.name", rotulo: "Nome do projeto", onde: "briefing", secoes: ["resumo"] },
@@ -154,5 +164,67 @@ describe("montarPdfDaProposta", () => {
     expect(comOpcao.ok).toBe(false);
     if (!comOpcao.ok) expect(comOpcao.motivo).toContain("modelo da proposta");
     expect(mocks.renderDocumentoPdf).not.toHaveBeenCalled();
+  });
+});
+
+describe("montarPdfDaProposta — o custo do catálogo não chega ao cliente", () => {
+  const PRODUTO = "77777777-7777-4777-8777-777777777777";
+  // Custo com cara única, para que nenhuma coincidência de número o esconda.
+  const CUSTO = 6113;
+
+  function adminComProduto(colunasPedidas: string[]) {
+    const base = montarAdmin();
+    return {
+      from: vi.fn((tabela: string) => {
+        if (tabela === "crm_proposal_items") {
+          return {
+            select: () => ({
+              eq: () => ({
+                eq: () => ({
+                  order: async () => ({
+                    data: [
+                      { descricao: "Licença", quantidade: 2, preco_unitario_cents: 10000, desconto_cents: 0, product_id: PRODUTO },
+                    ],
+                    error: null,
+                  }),
+                }),
+              }),
+            }),
+          };
+        }
+        if (tabela === "catalog_products") {
+          return {
+            select: (colunas: string) => {
+              colunasPedidas.push(colunas);
+              const pedidas = colunas.split(",").map((c) => c.trim());
+              const linha: Record<string, unknown> = { id: PRODUTO, imagem_url: null, custo_cents: CUSTO, preco_cents: 10000 };
+              // O banco devolve só o que foi pedido: se a coluna de custo entrar
+              // no SELECT, ela chega ao montador — e este teste tem de ver.
+              const devolvida = Object.fromEntries(pedidas.map((c) => [c, linha[c]]));
+              return { eq: () => ({ in: async () => ({ data: [devolvida], error: null }) }) };
+            },
+          };
+        }
+        return base.from(tabela);
+      }),
+    };
+  }
+
+  it("nem o SELECT do catálogo nem o que vai ao renderizador carregam custo ou margem", async () => {
+    const colunas: string[] = [];
+    const resultado = await montarPdfDaProposta(adminComProduto(colunas) as never, ORG_ID, propostaBase("site"), {
+      numero: 1,
+      ano: 2026,
+      t: (texto: string) => texto,
+    });
+    expect(resultado.ok).toBe(true);
+    expect(colunas.join(" ")).not.toMatch(/custo/i);
+    expect(mocks.renderDocumentoPdf).toHaveBeenCalledTimes(1);
+    const enviado = JSON.stringify(mocks.renderDocumentoPdf.mock.calls[0]);
+    expect(enviado).not.toContain(String(CUSTO));
+    expect(enviado).not.toMatch(/custo|margem|margin|cost/i);
+    // O controle positivo: o item de catálogo chegou, com o preço de venda.
+    expect(enviado).toContain("Licença");
+    expect(enviado).toContain("10000");
   });
 });

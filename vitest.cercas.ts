@@ -64,13 +64,27 @@ export function ehCerca(
     );
 }
 
+// `#nome` é o `imports` do package.json. O vitest roda em Node, então vale a
+// condição `default`, nunca a `browser`.
+function importInterno(raiz: string, especificador: string): string | null {
+  const { imports } = JSON.parse(readFileSync(join(raiz, "package.json"), "utf-8")) as {
+    imports?: Record<string, string | { default?: string }>;
+  };
+  const alvo = imports?.[especificador];
+  return (typeof alvo === "string" ? alvo : alvo?.default) ?? null;
+}
+
 function resolver(raiz: string, arquivo: string, especificador: string): string | null {
   let base: string;
-  if (especificador.startsWith("@/")) base = join(raiz, especificador.slice(2));
+  if (especificador.startsWith("#")) {
+    const alvo = importInterno(raiz, especificador);
+    if (!alvo) return null;
+    base = join(raiz, alvo);
+  } else if (especificador.startsWith("@/")) base = join(raiz, especificador.slice(2));
   else if (especificador.startsWith(".")) base = join(dirname(arquivo), especificador);
   else return null;
   const candidato = EXTENSOES.map((ext) => base + ext).find(
-    (c) => /\.tsx?$/.test(c) && existsSync(c) && statSync(c).isFile(),
+    (c) => /\.(tsx?|json)$/.test(c) && existsSync(c) && statSync(c).isFile(),
   );
   return candidato ?? null;
 }
@@ -82,6 +96,14 @@ function classificador(raiz: string): (arquivo: string) => boolean {
   const classificar = (arquivo: string): boolean => {
     const conhecido = memo.get(arquivo);
     if (conhecido !== undefined) return conhecido;
+    // JSON é dado: não importa nada nem roda no browser. Varrê-lo atrás de
+    // `window`/`navigator` acusaria a frase traduzida ("time window"), e o
+    // catálogo de idioma (`lib/i18n/traducoes/en.json`) tiraria o gate de i18n
+    // da seleção.
+    if (arquivo.endsWith(".json")) {
+      memo.set(arquivo, true);
+      return true;
+    }
     memo.set(arquivo, false);
     const fonte = readFileSync(arquivo, "utf-8");
     const resultado =

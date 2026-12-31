@@ -152,6 +152,33 @@ describe("cascadeRedactContact — foto de perfil", () => {
     expect(updates.find((u) => u.tabela === "contacts")?.patch).toMatchObject({ avatar_storage_path: null });
   });
 
+  it("foto enviada pela equipe (migration 9663) também entra na fila", async () => {
+    // A foto manual não mora no caminho do cron: é `{org}/avatars/manual/{uuid}.png`.
+    // Sem esta entrada, o ponteiro sairia abaixo e o rosto ficaria no bucket
+    // até a varredura de órfãos — a cascata afirmaria uma redação que não fez.
+    const MANUAL = `${ORG}/avatars/manual/55555555-5555-4555-8555-555555555555.png`;
+    contatoRow = { avatar_storage_path: MANUAL };
+
+    await cascadeRedactContact({ organizationId: ORG, contactId: CONTATO, requestId: PEDIDO });
+
+    expect(inserts).toHaveLength(1);
+    expect(inserts[0]).toMatchObject({
+      tabela: "storage_redaction_queue",
+      payload: { organization_id: ORG, bucket: "whatsapp-media", object_path: MANUAL },
+    });
+  });
+
+  it("foto 'manual' de OUTRA organização não entra na fila desta", async () => {
+    contatoRow = {
+      avatar_storage_path: "99999999-9999-4999-8999-999999999999/avatars/manual/55555555-5555-4555-8555-555555555555.png",
+    };
+
+    await cascadeRedactContact({ organizationId: ORG, contactId: CONTATO, requestId: PEDIDO });
+
+    expect(inserts).toEqual([]);
+    expect(updates.find((u) => u.tabela === "contacts")?.patch).toMatchObject({ avatar_storage_path: null });
+  });
+
   it("enfileira ANTES de chamar a RPC — depois dela o caminho poderia já não existir", async () => {
     // A ordem é a propriedade em disputa: desde a 9243 a RPC também limpa
     // `avatar_storage_path`, e a fila cheia antes dela é a falha fechada que

@@ -4,6 +4,7 @@ import { carregarFluxoParaEdicao } from "@/lib/followup/editar";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { createClient } from "@/lib/supabase/server";
+import { CanvasPageFrame } from "@/components/visual/CanvasPageFrame";
 import { FlowBuilder } from "../../followups/[id]/_components/FlowBuilder";
 
 export const dynamic = "force-dynamic";
@@ -34,8 +35,8 @@ export default async function AtendimentoFlowBuilderPage({
   if (!flow || flow.surface !== "atendimento") notFound();
 
   return (
-    <div className="flex h-full flex-col">
+    <CanvasPageFrame>
       <FlowBuilder flowId={id} initialData={flow} />
-    </div>
+    </CanvasPageFrame>
   );
 }

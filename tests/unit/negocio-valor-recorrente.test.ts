@@ -37,7 +37,10 @@ vi.mock("@/components/inbox/AnotacoesDoCliente", () => ({ AnotacoesDoCliente: ()
 // A seção de vendas tem consulta própria (TanStack Query); aqui ela não é o assunto.
 vi.mock("@/components/vendas/VendasDoNegocio", () => ({ VendasDoNegocio: () => null }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
-vi.mock("@/hooks/i18n/useLocaleDeData", () => ({ useLocaleDeData: () => undefined }));
+vi.mock("@/hooks/i18n/useLocaleDeData", () => ({
+  useLocaleDeData: () => undefined,
+  useTagDeIdioma: () => "pt-BR",
+}));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() } }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 vi.mock("@/lib/leads/activity-emitter", () => ({
@@ -525,6 +528,7 @@ describe("o painel lateral do atendimento", () => {
   // testes próprios (tarefa-da-demanda-no-inbox, tarefas-da-demanda-no-painel).
   vi.mock("@/components/inbox/TarefasDaDemanda", () => ({ TarefasDaDemanda: () => null }));
   vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useModulosLigados: () => [],
     useAuth: () => ({
       user: { is_platform_admin: false, support: null },
       activeOrg: { orgId: "org-1", role: "agent", cliente_pela_agenda: false },

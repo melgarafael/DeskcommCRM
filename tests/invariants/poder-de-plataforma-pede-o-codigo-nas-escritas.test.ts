@@ -70,6 +70,39 @@ const criarContato = (usuario: string, aal: Aal, org: string) =>
      select 'R:ok';`,
   );
 
+/**
+ * INSERT em `financial_accounts` (`tenant_isolation_financial_accounts_insert`):
+ * a única porta para quem não é membro é o ramo `fn_is_platform_admin_full()`.
+ * `organizations` não serve para esta sonda: o gatilho
+ * `fn_organizacao_estado_so_pelo_servidor` recusa a linha antes da RLS.
+ */
+const abrirConta = (usuario: string, aal: Aal, id: string, org: string) =>
+  como(
+    usuario,
+    aal,
+    `insert into public.financial_accounts (id, organization_id, name)
+       values ('${id}', '${org}', 'Sonda 5570');
+     select 'R:ok';`,
+  );
+
+/** DELETE em `contacts` (`tenant_isolation_contacts_delete`): quantas linhas saíram. */
+const apagarContato = (usuario: string, aal: Aal, id: string) =>
+  como(
+    usuario,
+    aal,
+    `with d as (delete from public.contacts where id = '${id}' returning 1)
+     select 'R:' || count(*) from d;`,
+  );
+
+/** DELETE em `organizations` (`orgs_delete`): quantas linhas saíram. */
+const apagarOrganizacao = (usuario: string, aal: Aal, id: string) =>
+  como(
+    usuario,
+    aal,
+    `with d as (delete from public.organizations where id = '${id}' returning 1)
+     select 'R:' || count(*) from d;`,
+  );
+
 function confiar(on: boolean) {
   sql(`
     delete from public.mfa_trusted_devices where user_id = '${PLAT}';
@@ -171,6 +204,69 @@ describe("0757 — o que não muda", () => {
       expect(() => filiar(MEMBRO, aal, OUTRA)).toThrow(RLS);
       expect(renomear(MEMBRO, aal, OUTRA)).toBe("0");
       expect(() => criarContato(MEMBRO, aal, OUTRA)).toThrow(RLS);
+    }
+  });
+});
+
+/* ======================================================================== *
+ * #5570 (item 4) — INSERT e DELETE também pedem o código NESTA sessão.
+ *
+ * A 0757 mediu o ramo de plataforma pelo UPDATE (`_write`) e por INSERTs que já
+ * existiam (`user_orgs_insert`, `contacts`). As fatias da #5422 separaram cada
+ * `for all` em `_write`/`_insert`/`_delete` com a MESMA expressão, então o
+ * INSERT e o DELETE das 22 tabelas com ramo de plataforma passaram a existir
+ * sem nenhum caso que os exercitasse pelo nome — as duas cercas conferiam só o
+ * UPDATE. Aqui o INSERT (`orgs_insert`) e o DELETE (`orgs_delete` de
+ * `organizations` e `tenant_isolation_contacts_delete` de `contacts`) são
+ * medidos nas duas direções, com fator cadastrado.
+ *
+ * Previsão escrita antes de rodar (sabotagem): sem o ramo `_full` no INSERT e
+ * no DELETE, o `aal2` deixa de escrever e o caso "com o código" fica vermelho;
+ * com o ramo, o `aal1` escreve e é o caso "sem o código" que reprova.
+ * ======================================================================== */
+
+const ORG_SONDA_5570 = "dddddddd-5570-4000-8000-000000000001";
+const ORG_SONDA_MEMBRO_5570 = "dddddddd-5570-4000-8000-000000000002";
+const CONTATO_OUTRA_5570 = "dddddddd-5570-4000-8000-000000000003";
+
+describe("#5422 + 0757 — o INSERT e o DELETE do ramo de plataforma pedem o código", () => {
+  beforeAll(() => {
+    sql(`
+      insert into public.organizations (id, slug, legal_name, display_name) values
+        ('${ORG_SONDA_5570}', 'sonda-5570-a', 'Sonda 5570 A', 'Sonda 5570 A'),
+        ('${ORG_SONDA_MEMBRO_5570}', 'sonda-5570-b', 'Sonda 5570 B', 'Sonda 5570 B')
+      on conflict (id) do nothing;
+      insert into public.contacts (id, organization_id, display_name)
+        values ('${CONTATO_OUTRA_5570}', '${OUTRA}', 'Contato sonda 5570')
+      on conflict (id) do nothing;
+    `);
+  });
+
+  it("INSERT em financial_accounts: com fator e sem o código, a RLS recusa", () => {
+    confiar(false);
+    expect(() => abrirConta(PLAT, "aal1", "dddddddd-5570-4000-8000-0000000000a1", OUTRA)).toThrow(RLS);
+  });
+
+  it("INSERT em financial_accounts: com o código provado, o ramo de plataforma insere", () => {
+    expect(abrirConta(PLAT, "aal2", "dddddddd-5570-4000-8000-0000000000a2", OUTRA)).toBe("ok");
+  });
+
+  it("DELETE em contacts: sem o código 0 linhas; com o código a sonda some", () => {
+    confiar(false);
+    expect(apagarContato(PLAT, "aal1", CONTATO_OUTRA_5570)).toBe("0");
+    expect(apagarContato(PLAT, "aal2", CONTATO_OUTRA_5570)).toBe("1");
+  });
+
+  it("DELETE em organizations: sem o código 0 linhas; com o código a sonda some", () => {
+    expect(apagarOrganizacao(PLAT, "aal1", ORG_SONDA_5570)).toBe("0");
+    expect(apagarOrganizacao(PLAT, "aal2", ORG_SONDA_5570)).toBe("1");
+  });
+
+  it("CONTROLE: membro comum não abre conta nem apaga contato de outra organização", () => {
+    for (const aal of ["aal1", "aal2"] as const) {
+      expect(() => abrirConta(MEMBRO, aal, "dddddddd-5570-4000-8000-0000000000b1", OUTRA)).toThrow(RLS);
+      expect(apagarContato(MEMBRO, aal, CONTATO_OUTRA_5570)).toBe("0");
+      expect(apagarOrganizacao(MEMBRO, aal, ORG_SONDA_MEMBRO_5570)).toBe("0");
     }
   });
 });

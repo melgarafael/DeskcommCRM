@@ -90,11 +90,12 @@ export async function criarClickRef(
     // 23505 = unique_violation. Qualquer outro código não se resolve tentando
     // de novo com outro token — é falha de rede/schema, não de sorte.
     if (error.code !== "23505") {
+      // Sem `detalhe: error.message`: o Postgres inclui o valor do `inet` na
+      // mensagem de erro de sintaxe, o que vazaria o IP do cliente no log (#5391).
       logger.error("[plataformas-de-anuncio.captura-de-clique] insert falhou", {
         tabela,
         organizationId,
         codigo: error.code,
-        detalhe: error.message,
       });
       return null;
     }

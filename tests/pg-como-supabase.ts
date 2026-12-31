@@ -18,7 +18,7 @@
  *    organizações é medido pelos invariantes que usam papel restrito — não aqui.
  * 2. **Rede.** Timeout, retry e erro de transporte não existem neste caminho.
  * 3. **A superfície inteira do PostgREST.** Só o que está implementado abaixo:
- *    `select/insert` com `eq`, `order`, `limit`, `maybeSingle`, `single` e
+ *    `select/insert` com `eq`, `or`, `order`, `limit`, `maybeSingle`, `single` e
  *    embed to-one (`alias:coluna_fk(colunas)`, e o reverso 1:1 `tabela(colunas)`,
  *    traduzidos para subquery). Um
  *    método não implementado **estoura** em vez de ser ignorado em silêncio —
@@ -83,11 +83,65 @@ function listaDoPostgrest(bruto: unknown): string[] {
   return fatiarNoTopo(dentro).map((v) => v.trim().replace(/^"(.*)"$/, "$1"));
 }
 
+/**
+ * Coluna do PostgREST: nome simples ou caminho JSON (`metadata->a->>b`).
+ *
+ * Nasceu pelo #5925, que lê e trava a pausa por `metadata->ia_retomada->>em`.
+ * O PostgREST aceita o caminho; aqui ele virava UM identificador entre aspas,
+ * e o Postgres respondia `column ... does not exist`. Chave só de dígitos é
+ * índice de array, como no PostgREST (`->>0`).
+ */
+function colunaSql(coluna: string): string {
+  const [base, ...resto] = coluna.trim().split(/(->>?)/);
+  let sql = `"${base}"`;
+  for (let i = 0; i < resto.length; i += 2) {
+    const chave = resto[i + 1] ?? "";
+    if (!/^[A-Za-z0-9_]+$/.test(chave)) return naoImplementado(`caminho JSON '${coluna}'`);
+    sql += `${resto[i]}${/^\d+$/.test(chave) ? chave : `'${chave}'`}`;
+  }
+  return sql;
+}
+
+/**
+ * Colunas calculadas do PostgREST — funções `f(tabela)` (migrations 9765, 9798 e 9804) que
+ * não existem como coluna física. O PostgREST as expõe como coluna e aceita
+ * `.eq("contato_pessoal", false)`; aqui é preciso emitir a chamada da função
+ * sobre a linha, senão o Postgres responde "column ... does not exist".
+ * Chave = tabela; valor = nomes das funções (iguais ao nome da coluna).
+ */
+const COLUNAS_CALCULADAS: Readonly<Record<string, ReadonlySet<string>>> = {
+  conversations: new Set(["contato_pessoal", "contato_dono_pessoal"]),
+  crm_leads: new Set(["contato_pessoal"]),
+  voice_calls: new Set(["contato_pessoal"]),
+  crm_proposals: new Set(["contato_pessoal"]),
+  crm_tasks: new Set(["contato_pessoal"]),
+  demandas: new Set(["contato_pessoal"]),
+  followup_enrollments: new Set(["contato_pessoal"]),
+  cron_jobs: new Set(["contato_pessoal"]),
+  crm_lead_activities: new Set(["contato_pessoal"]),
+  people: new Set(["contato_pessoal"]),
+};
+
+function nomeBaseDaColuna(coluna: string): string {
+  return coluna.trim().split(/(->>?)/)[0]!;
+}
+
+/**
+ * Item de projeção — `coluna`, `alias:coluna` ou `alias:metadata->a->>b`.
+ * Sem alias, o caminho JSON se chama pela última chave, como no PostgREST.
+ */
+function itemDeProjecaoSql(pedaco: string): string {
+  const m = /^\s*(?:([A-Za-z0-9_]+)\s*:)?\s*(.+?)\s*$/.exec(pedaco)!;
+  const caminho = m[2]!;
+  const nome = m[1] ?? caminho.split(/->>?/).pop()!;
+  return nome === caminho ? colunaSql(caminho) : `${colunaSql(caminho)} as "${nome}"`;
+}
+
 /** Aspas em cada coluna: `slug`, `position` e afins são palavras vivas no SQL. */
 function colunasSql(colunas: string): string {
   if (colunas.trim() === "*") return "*";
   return fatiarNoTopo(colunas)
-    .map((c) => `"${c.trim()}"`)
+    .map(itemDeProjecaoSql)
     .join(", ");
 }
 
@@ -137,11 +191,16 @@ interface Embed {
   /** `null` = embed REVERSO: a FK mora na tabela embutida e aponta para a externa. */
   colunaFk: string | null;
   colunas: string;
+  /** `alias:tabela!restricao(colunas)`: a FK dita pelo nome, com alias livre. */
+  porNome?: { tabela: string; restricao: string };
 }
 
 function lerEmbed(pedaco: string): Embed | null {
-  const m = /^\s*([A-Za-z0-9_]+)\s*:\s*([A-Za-z0-9_]+)\s*\(([^]*)\)\s*$/.exec(pedaco);
+  // `!inner` só tira a linha sem correspondente: quem filtra pela embutida (`alias.coluna`) já a perde no `where`.
+  const m = /^\s*([A-Za-z0-9_]+)\s*:\s*([A-Za-z0-9_]+)(?:!inner)?\s*\(([^]*)\)\s*$/.exec(pedaco);
   if (m) return { alias: m[1]!, colunaFk: m[2]!, colunas: m[3]! };
+  const n = /^\s*([A-Za-z0-9_]+)\s*:\s*([A-Za-z0-9_]+)!([A-Za-z0-9_]+)\s*\(([^]*)\)\s*$/.exec(pedaco);
+  if (n) return { alias: n[1]!, colunaFk: null, colunas: n[4]!, porNome: { tabela: n[2]!, restricao: n[3]! } };
   // `crm_lead_scores(ai_probability)` lido a partir de `crm_leads`: a tabela
   // embutida é a dona da FK. O PostgREST acha a coluna pelo catálogo; aqui
   // também (`fksReversas`), e o embed só é to-one quando essa coluna é única.
@@ -153,6 +212,11 @@ function embedSql(e: Embed, aliasExterno: string, fkReversa: ReadonlyMap<string,
   const cols = fatiarNoTopo(e.colunas)
     .map((c) => `"${c.trim()}"`)
     .join(", ");
+  if (e.porNome) {
+    const { tabela, restricao } = e.porNome;
+    const local = fkReversa.get(restricao) ?? naoImplementado(`embed por FK que não existe ou não aponta para id: ${restricao}`);
+    return `(select to_jsonb(emb) from (select ${cols} from public."${tabela}" where "id" = ${aliasExterno}."${local}") emb) as "${e.alias}"`;
+  }
   const onde =
     e.colunaFk === null
       ? `"${fkReversa.get(e.alias) ?? naoImplementado(`embed reverso sem FK única: ${e.alias}`)}" = ${aliasExterno}."id"`
@@ -170,6 +234,22 @@ async function fksReversas(pool: pg.Pool, tabela: string, colunas: string): Prom
   for (const pedaco of fatiarNoTopo(colunas)) {
     const e = lerEmbed(pedaco);
     if (!e || e.colunaFk !== null) continue;
+    if (e.porNome) {
+      // Da FK composta, a coluna que aponta para `id`: as outras são a organização.
+      const { rows } = await pool.query<{ coluna: string }>(
+        `select l.attname as coluna
+           from pg_constraint c
+           cross join lateral unnest(c.conkey, c.confkey) as par(daqui, dela)
+           join pg_attribute l on l.attrelid = c.conrelid and l.attnum = par.daqui
+           join pg_attribute r on r.attrelid = c.confrelid and r.attnum = par.dela
+          where c.contype = 'f' and c.conname = $1 and r.attname = 'id'
+            and c.conrelid = ('public.' || quote_ident($2))::regclass
+            and c.confrelid = ('public.' || quote_ident($3))::regclass`,
+        [e.porNome.restricao, tabela, e.porNome.tabela],
+      );
+      if (rows.length === 1) mapa.set(e.porNome.restricao, rows[0]!.coluna);
+      continue;
+    }
     const { rows } = await pool.query<{ coluna: string }>(
       `select a.attname as coluna
          from pg_constraint c
@@ -187,22 +267,25 @@ async function fksReversas(pool: pg.Pool, tabela: string, colunas: string): Prom
 }
 
 /**
- * Projeção do `select`, já com os embeds traduzidos. Devolve também se houve
- * embed: quando há, o FROM precisa de alias para a subquery poder apontar para
+ * Projeção do `select`, já com os embeds e as colunas calculadas traduzidos. Devolve
+ * também se houve um dos dois: quando há, o FROM precisa de alias para a subquery poder apontar para
  * a coluna de FK da linha externa.
  */
 function projecaoSql(
   colunas: string,
   aliasExterno: string,
   fkReversa: ReadonlyMap<string, string>,
+  calculadas: ReadonlySet<string> = new Set(),
 ): { sql: string; temEmbed: boolean } {
   if (colunas.trim() === "*") return { sql: "*", temEmbed: false };
   let temEmbed = false;
   const sql = fatiarNoTopo(colunas)
     .map((pedaco) => {
       const embed = lerEmbed(pedaco);
-      if (!embed) return `"${pedaco.trim()}"`;
+      const calculada = pedaco.trim();
+      if (!embed && !calculadas.has(calculada)) return itemDeProjecaoSql(pedaco);
       temEmbed = true;
+      if (!embed) return `public.${calculada}(${aliasExterno}) as "${calculada}"`;
       return embedSql(embed, aliasExterno, fkReversa);
     })
     .join(", ");
@@ -216,12 +299,25 @@ function ouTemporal(expressao: string): { coluna: string; operador: string; valo
   return { coluna: m[1]!, operador: m[2] === "lt" ? "<" : "<=", valor: m[3]! };
 }
 
+/**
+ * Limites que o PostgREST impõe e o Postgres direto não: `maxLinhas` é o teto
+ * de linhas por resposta (`db-max-rows`, 1000 no Supabase), que corta EM
+ * SILÊNCIO; `maxItensNoIn` aproxima o limite de tamanho da URL, que um `.in()`
+ * longo estoura. Sem eles, código que esquece de paginar passa no teste.
+ * Opcionais: quem não pede mede como antes.
+ */
+export interface LimitesDoPostgrest {
+  maxLinhas?: number;
+  maxItensNoIn?: number;
+}
+
 class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
   /** [operador, coluna, valor] — o operador entra porque `.lt`/`.gt` existem. */
   private filtros: Array<[string, string, unknown]> = [];
   private ordem: { coluna: string; asc: boolean } | null = null;
   private teto: number | null = null;
-  private ou: ReturnType<typeof ouTemporal> | null = null;
+  /** Uma cláusula por `.or()` — o PostgREST conjunta chamadas seguidas com AND. */
+  private ous: Array<ReturnType<typeof ouTemporal>> = [];
   private fkReversa: ReadonlyMap<string, string> = new Map();
 
   constructor(
@@ -229,6 +325,7 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
     private readonly tabela: string,
     private readonly colunas: string,
     private readonly opcoes?: { count?: "exact"; head?: boolean },
+    private readonly limites: LimitesDoPostgrest = {},
   ) {}
 
   eq(coluna: string, valor: unknown): this {
@@ -236,7 +333,7 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
     return this;
   }
 
-  or(expressao: string): this { this.ou = ouTemporal(expressao); return this; }
+  or(expressao: string): this { this.ous.push(ouTemporal(expressao)); return this; }
 
   /**
    * `is` — a coluna contra `null`/`true`/`false`.
@@ -262,6 +359,15 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
     }
     if (operador === "eq") {
       this.filtros.push(["<>", coluna, valor]);
+      return this;
+    }
+    // `.not(col, "cs", {...})` — negação de `@>` em JSONB, como o PostgREST
+    // faz para "não contém este par". Nasceu com a recusa de LGPD (#6741):
+    // o where do update precisa rejeitar `{"aprovacao_manual": true}` sem
+    // descartar o payload que não tem a chave (que o `<>` descartaria por
+    // causa do nulo).
+    if (operador === "cs") {
+      this.filtros.push(["not @>", coluna, typeof valor === "string" ? valor : JSON.stringify(valor)]);
       return this;
     }
     // `.not(col, "is", null)` — nasceu pela cascata de LGPD (0497), que só
@@ -339,40 +445,66 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
     return this;
   }
 
-  /** Presentes para ESTOURAR: o código que os usar precisa de implementação real. */
-  neq(): never {
-    return naoImplementado("neq");
+  /**
+   * `neq` na LEITURA — nasceu pelo #6717: `organizacoesQueTiveramALoja` exclui
+   * a organização que tem a loja hoje. Como no PostgREST, `<>` descarta a linha
+   * com a coluna nula.
+   */
+  neq(coluna: string, valor: unknown): this {
+    this.filtros.push(["<>", coluna, valor]);
+    return this;
   }
 
   private montar(contagem = false): { texto: string; valores: unknown[] } {
     const valores: unknown[] = [];
+    const projecao = projecaoSql(this.colunas, "linha", this.fkReversa, COLUNAS_CALCULADAS[this.tabela]);
+    // Coluna calculada é função f(linha): precisa do alias da linha.
+    const temCalculada = this.filtros.some(
+      ([, c]) => COLUNAS_CALCULADAS[this.tabela]?.has(nomeBaseDaColuna(c)) ?? false,
+    );
+    const aliasLinha = projecao.temEmbed || temCalculada;
+    const referenciaLinha = aliasLinha ? "linha" : `public."${this.tabela}"`;
+    const colunaRef = (c: string): string => {
+      const base = nomeBaseDaColuna(c);
+      if (COLUNAS_CALCULADAS[this.tabela]?.has(base)) return `public.${base}(${referenciaLinha})`;
+      // `organizations.status`: filtro na embutida por `alias:coluna_fk!inner(...)`.
+      const [alias, coluna] = c.split(".");
+      const embed = coluna ? fatiarNoTopo(this.colunas).map(lerEmbed).find((e) => e?.colunaFk && e.alias === alias) : null;
+      if (embed) return `(select "${coluna}" from public."${alias}" where "id" = linha."${embed.colunaFk}")`;
+      return colunaSql(c);
+    };
     const onde = this.filtros.map(([op, c, v]) => {
       // `is` não gasta placeholder: a palavra entra inline.
-      if (op === "is") return `"${c}" is ${literalDeIs(v)}`;
-      if (op === "is not") return `"${c}" is not ${literalDeIs(v)}`;
+      if (op === "is") return `${colunaRef(c)} is ${literalDeIs(v)}`;
+      if (op === "is not") return `${colunaRef(c)} is not ${literalDeIs(v)}`;
       valores.push(v);
       // `= any` recebe o array inteiro num placeholder só; os demais operadores
       // são infixos comuns.
-      if (op === "= any") return `"${c}" = any($${valores.length})`;
-      if (op === "not = any") return `not ("${c}" = any($${valores.length}))`;
-      return `"${c}" ${op} $${valores.length}`;
+      if (op === "not @>") return `not (${colunaRef(c)} @> $${valores.length}::jsonb)`;
+      if (op === "= any") return `${colunaRef(c)} = any($${valores.length})`;
+      if (op === "not = any") return `not (${colunaRef(c)} = any($${valores.length}))`;
+      return `${colunaRef(c)} ${op} $${valores.length}`;
     });
-    if (this.ou) {
-      valores.push(this.ou.valor);
-      onde.push(`("${this.ou.coluna}" is null or "${this.ou.coluna}" ${this.ou.operador} $${valores.length})`);
+    for (const ou of this.ous) {
+      valores.push(ou.valor);
+      onde.push(`("${ou.coluna}" is null or "${ou.coluna}" ${ou.operador} $${valores.length})`);
     }
-    const projecao = projecaoSql(this.colunas, "linha", this.fkReversa);
     let texto = `select ${contagem ? "count(*)::int as quantidade" : projecao.sql} from public."${this.tabela}"`;
-    // O alias só entra quando há embed: a subquery precisa apontar para a
-    // coluna de FK DA LINHA EXTERNA, e sem alias a referência seria ambígua.
-    if (projecao.temEmbed) texto += " linha";
+    // O alias entra com embed (subquery aponta para a FK da linha externa) ou
+    // quando um filtro usa coluna calculada f(linha).
+    if (aliasLinha) texto += " linha";
     if (onde.length > 0) texto += ` where ${onde.join(" and ")}`;
     if (this.ordem && !contagem) texto += ` order by "${this.ordem.coluna}" ${this.ordem.asc ? "asc" : "desc"}`;
-    if (this.teto !== null && !contagem) texto += ` limit ${this.teto}`;
+    const teto = Math.min(this.teto ?? Infinity, this.limites.maxLinhas ?? Infinity);
+    if (Number.isFinite(teto) && !contagem) texto += ` limit ${teto}`;
     return { texto, valores };
   }
 
   private async linhas(): Promise<{ rows: T[]; error: ErroPg | null }> {
+    const maxIn = this.limites.maxItensNoIn;
+    if (maxIn !== undefined && this.filtros.some(([op, , v]) => op.endsWith("= any") && (v as unknown[]).length > maxIn)) {
+      return { rows: [], error: { message: "URI Too Long", code: "414" } };
+    }
     this.fkReversa = await fksReversas(this.pool, this.tabela, this.colunas);
     const { texto, valores } = this.montar();
     try {
@@ -452,13 +584,28 @@ async function valoresDeEscrita(pool: pg.Pool, tabela: string, linha: Record<str
   });
 }
 
+/**
+ * `upsert(linha, { onConflict })` como o PostgREST faz com `merge-duplicates`:
+ * na colisão, atualiza SÓ as colunas que vieram na linha; as demais ficam.
+ * Nasceu pelo worker de pedidos da Nuvemshop. Sem `onConflict` o PostgREST usa
+ * a chave primária; isso, e `ignoreDuplicates`, ainda não estão aqui.
+ */
+function noConflito(conflito: readonly string[], chaves: readonly string[]): string {
+  const valida = (c: string) => (/^[a-z_][a-z0-9_]*$/.test(c) ? `"${c}"` : naoImplementado(`onConflict '${c}'`));
+  const alvo = conflito.map(valida).join(", ");
+  const resto = chaves.filter((k) => !conflito.includes(k)).map((k) => `${valida(k)} = excluded.${valida(k)}`);
+  return resto.length > 0 ? ` on conflict (${alvo}) do update set ${resto.join(", ")}` : ` on conflict (${alvo}) do nothing`;
+}
+
 class InsercaoPg<T> implements PromiseLike<RespostaFalsa<null>> {
   private colunasDeVolta: string | null = null;
 
+  /** `conflito` só no upsert: as colunas do `onConflict`. */
   constructor(
     private readonly pool: pg.Pool,
     private readonly tabela: string,
     private readonly linha: Record<string, unknown>,
+    private readonly conflito: readonly string[] | null = null,
   ) {}
 
   select(colunas = "*"): this {
@@ -472,6 +619,7 @@ class InsercaoPg<T> implements PromiseLike<RespostaFalsa<null>> {
     const marcas = chaves.map((_, i) => `$${i + 1}`).join(", ");
     const texto =
       `insert into public."${this.tabela}" (${chaves.map((k) => `"${k}"`).join(", ")}) values (${marcas})` +
+      (this.conflito ? noConflito(this.conflito, chaves) : "") +
       (this.colunasDeVolta ? ` returning ${colunasSql(this.colunasDeVolta)}` : "");
     return { texto, valores };
   }
@@ -519,12 +667,19 @@ class AtualizacaoPg<T> implements PromiseLike<RespostaFalsa<unknown>> {
   /** [operador, coluna, valor] — mesmo contrato do `ConsultaPg`. */
   private filtros: Array<[string, string, unknown]> = [];
   private colunasDeVolta: string | null = null;
-  private ou: ReturnType<typeof ouTemporal> | null = null;
+  /** Uma cláusula por `.or()` — o PostgREST conjunta chamadas seguidas com AND. */
+  private ous: Array<ReturnType<typeof ouTemporal>> = [];
 
   constructor(
     private readonly pool: pg.Pool,
     private readonly tabela: string,
     private readonly patch: Record<string, unknown>,
+    /**
+     * `update(patch, { count: "exact" })` — a reivindicação condicional
+     * (compare-and-set) lê `count` para saber se venceu. Ignorar a opção
+     * devolvia `count` ausente, e todo CAS sob o adaptador "perdia".
+     */
+    private readonly opcoes?: { count?: "exact" },
   ) {}
 
   eq(coluna: string, valor: unknown): this {
@@ -533,7 +688,14 @@ class AtualizacaoPg<T> implements PromiseLike<RespostaFalsa<unknown>> {
   }
 
   lte(coluna: string, valor: unknown): this { this.filtros.push(["<=", coluna, valor]); return this; }
-  or(expressao: string): this { this.ou = ouTemporal(expressao); return this; }
+  /** `.neq()` na ESCRITA — o claim do export worker (`status <> completed/refused`, #6680). */
+  neq(coluna: string, valor: unknown): this { this.filtros.push(["<>", coluna, valor]); return this; }
+  or(expressao: string): this { this.ous.push(ouTemporal(expressao)); return this; }
+  /** `.in(coluna, lista)` na ESCRITA — a guarda de estado da rota do art. 12.º (só pedido aberto). */
+  in(coluna: string, valores: unknown): this {
+    this.filtros.push(["= any", coluna, listaDoPostgrest(valores)]);
+    return this;
+  }
 
   /**
    * `.is()` na ESCRITA — o caminho que motivou a peça.
@@ -558,6 +720,12 @@ class AtualizacaoPg<T> implements PromiseLike<RespostaFalsa<unknown>> {
       this.filtros.push(["<>", coluna, valor]);
       return this;
     }
+    // `.not(col, "cs", {...})` — "não contém este par" em JSONB; ver a irmã na
+    // leitura acima e a recusa de LGPD (#6741).
+    if (operador === "cs") {
+      this.filtros.push(["not @>", coluna, typeof valor === "string" ? valor : JSON.stringify(valor)]);
+      return this;
+    }
     // `.not(col, "is", null)` — nasceu pela cascata de LGPD (0497), que só
     // apaga a transcrição de mensagem que AINDA a tem. Um `is not` que não
     // filtrasse faria a varredura parecer idempotente sem ser.
@@ -578,15 +746,17 @@ class AtualizacaoPg<T> implements PromiseLike<RespostaFalsa<unknown>> {
     const sets = Object.keys(this.patch).map((k, i) => `"${k}" = $${i + 1}`);
     const onde = this.filtros.map(([op, c, v]) => {
       // `is` não gasta placeholder: a palavra entra inline.
-      if (op === "is") return `"${c}" is ${literalDeIs(v)}`;
-      if (op === "is not") return `"${c}" is not ${literalDeIs(v)}`;
+      if (op === "is") return `${colunaSql(c)} is ${literalDeIs(v)}`;
+      if (op === "is not") return `${colunaSql(c)} is not ${literalDeIs(v)}`;
       valores.push(v);
-      if (op === "not = any") return `not ("${c}" = any($${valores.length}))`;
-      return `"${c}" ${op} $${valores.length}`;
+      if (op === "not @>") return `not (${colunaSql(c)} @> $${valores.length}::jsonb)`;
+      if (op === "not = any") return `not (${colunaSql(c)} = any($${valores.length}))`;
+      if (op === "= any") return `${colunaSql(c)} = any($${valores.length})`;
+      return `${colunaSql(c)} ${op} $${valores.length}`;
     });
-    if (this.ou) {
-      valores.push(this.ou.valor);
-      onde.push(`("${this.ou.coluna}" is null or "${this.ou.coluna}" ${this.ou.operador} $${valores.length})`);
+    for (const ou of this.ous) {
+      valores.push(ou.valor);
+      onde.push(`("${ou.coluna}" is null or "${ou.coluna}" ${ou.operador} $${valores.length})`);
     }
     let texto = `update public."${this.tabela}" set ${sets.join(", ")}`;
     if (onde.length > 0) texto += ` where ${onde.join(" and ")}`;
@@ -633,11 +803,16 @@ class AtualizacaoPg<T> implements PromiseLike<RespostaFalsa<unknown>> {
     aoRejeitar?: ((r: unknown) => R2 | PromiseLike<R2>) | null,
   ): PromiseLike<R1 | R2> {
     const pediuRetorno = this.colunasDeVolta !== null;
+    const pediuContagem = this.opcoes?.count === "exact";
     return this.montar()
       .then(({ texto, valores }) => this.pool.query(texto, valores))
       .then(
         (r) =>
-          ({ data: pediuRetorno ? r.rows : null, error: null }) as RespostaFalsa<unknown>,
+          ({
+            data: pediuRetorno ? r.rows : null,
+            error: null,
+            ...(pediuContagem ? { count: r.rowCount ?? 0 } : {}),
+          }) as RespostaFalsa<unknown>,
       )
       .catch((e: unknown) => ({ data: null, error: erroDe(e) }) as RespostaFalsa<unknown>)
       .then(aoResolver, aoRejeitar);
@@ -655,9 +830,25 @@ async function chamarRpc(
   args: Record<string, unknown>,
 ): Promise<RespostaFalsa<unknown>> {
   const chaves = Object.keys(args);
+  // Lista vai como array do Postgres (`text[]`, `uuid[]`), MENOS onde a função
+  // pede `jsonb`: lá o PostgREST manda JSON, e `[]` como array do Postgres vira
+  // `'{}'::jsonb` — um objeto. `fn_conversation_patch` recusa isso (#6122).
+  const jsonb = new Set<string>();
+  if (chaves.some((k) => Array.isArray(args[k]))) {
+    const { rows } = await pool.query<{ nome: string }>(
+      `select a.nome
+         from pg_catalog.pg_proc p,
+              unnest(p.proargnames, coalesce(p.proallargtypes, p.proargtypes::oid[])) as a(nome, tipo)
+        where p.pronamespace = 'public'::regnamespace and p.proname = $1
+          and a.tipo in ('jsonb'::regtype, 'json'::regtype)`,
+      [nome],
+    );
+    for (const r of rows) jsonb.add(r.nome);
+  }
   const valores = chaves.map((k) => {
     const v = args[k];
-    return v !== null && typeof v === "object" && !Array.isArray(v) ? JSON.stringify(v) : v;
+    if (Array.isArray(v)) return jsonb.has(k) ? JSON.stringify(v) : v;
+    return v !== null && typeof v === "object" ? JSON.stringify(v) : v;
   });
   const nomeados = chaves.map((k, i) => `${k} => $${i + 1}`).join(", ");
   try {
@@ -673,15 +864,20 @@ async function chamarRpc(
  * tipo real tem dezenas de membros que este objeto não tem, e listá-los como
  * `undefined` só esconderia a mesma verdade com mais texto.
  */
-export function pgComoSupabase(pool: pg.Pool): SupabaseClient {
+export function pgComoSupabase(pool: pg.Pool, limites: LimitesDoPostgrest = {}): SupabaseClient {
   return {
     from(tabela: string) {
       return {
-        select: (colunas = "*", opcoes?: { count?: "exact"; head?: boolean }) => new ConsultaPg(pool, tabela, colunas, opcoes),
+        select: (colunas = "*", opcoes?: { count?: "exact"; head?: boolean }) =>
+          new ConsultaPg(pool, tabela, colunas, opcoes, limites),
         insert: (linha: Record<string, unknown>) => new InsercaoPg(pool, tabela, linha),
-        update: (patch: Record<string, unknown>) => new AtualizacaoPg(pool, tabela, patch),
+        update: (patch: Record<string, unknown>, opcoes?: { count?: "exact" }) =>
+          new AtualizacaoPg(pool, tabela, patch, opcoes),
         delete: () => naoImplementado("delete"),
-        upsert: () => naoImplementado("upsert"),
+        upsert: (linha: Record<string, unknown>, opcoes?: { onConflict?: string; ignoreDuplicates?: boolean }) =>
+          !opcoes?.onConflict || opcoes.ignoreDuplicates
+            ? naoImplementado(`upsert(${JSON.stringify(opcoes ?? {})})`)
+            : new InsercaoPg(pool, tabela, linha, opcoes.onConflict.split(",").map((c) => c.trim())),
       };
     },
     rpc: (nome: string, args: Record<string, unknown> = {}) => chamarRpc(pool, nome, args),
