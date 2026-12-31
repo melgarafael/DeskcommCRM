@@ -60,6 +60,7 @@ const PUBLICADA: AgentVersionRow = {
   followup: { enabled: false, flow_pointer_ids: [] },
   voz_enabled: false,
   voz_quando: "espelhar",
+  voz_max_por_conversa: null,
   status: "published",
   published_at: "2026-12-01T12:00:00.000Z",
   superseded_at: null,
@@ -265,6 +266,10 @@ const CADA_CAMPO: Record<string, { muda: Partial<AgentVersionRow>; aparece: stri
   voz_quando: {
     muda: { voz_quando: "sempre" },
     aparece: "Quando falar: Só quando o cliente mandar áudio → Sempre",
+  },
+  voz_max_por_conversa: {
+    muda: { voz_max_por_conversa: 3 },
+    aparece: "Máximo de notas de voz por conversa em 24 horas: — → 3",
   },
 };
 

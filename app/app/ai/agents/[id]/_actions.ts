@@ -395,6 +395,7 @@ export async function createMcpAgentAction(
     followup: v.followup,
     voz_enabled: v.voz_enabled,
     voz_quando: v.voz_quando,
+    voz_max_por_conversa: v.voz_max_por_conversa ?? null,
     // O corpo ACEITAVA estes cinco e o INSERT os descartava: criar o assistente
     // pela tela com papel Operador, escopo de funil ou material marcado produzia
     // uma versão com tudo no default do banco — desligado e vazio.
