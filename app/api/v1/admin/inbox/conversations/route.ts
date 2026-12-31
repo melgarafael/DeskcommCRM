@@ -4,6 +4,7 @@ import { falhaDaEscritaDePlatformAdmin, requirePlatformAdmin } from "@/lib/auth/
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
+import { termoSeguroParaOr } from "@/lib/inbox/termo-de-busca";
 import { randomUUID } from "node:crypto";
 
 // ---------------------------------------------------------------------------
@@ -11,7 +12,7 @@ import { randomUUID } from "node:crypto";
 // ---------------------------------------------------------------------------
 
 const querySchema = z.object({
-  q: z.string().optional(),
+  q: z.string().trim().max(120).optional(),
   status: z.enum(["pending", "open", "resolved"]).optional(),
   tenant_id: z.string().uuid().optional(),
   cursor: z.string().optional(),
@@ -22,10 +23,15 @@ const querySchema = z.object({
 // Cursor helpers (base64, opaque)
 // ---------------------------------------------------------------------------
 
-interface CursorPayload {
-  last_inbound_at: string | null;
-  id: string;
-}
+/**
+ * O cursor volta do navegador e entra num `or=` do PostgREST: sem conferir a forma,
+ * um cursor montado à mão escreveria filtro. Fora da forma, é 400.
+ */
+const cursorSchema = z.object({
+  last_inbound_at: z.string().regex(/^[0-9T:.+Z -]+$/).nullable(),
+  id: z.string().uuid(),
+});
+type CursorPayload = z.infer<typeof cursorSchema>;
 
 function encodeCursor(payload: CursorPayload): string {
   return Buffer.from(JSON.stringify(payload)).toString("base64url");
@@ -33,11 +39,17 @@ function encodeCursor(payload: CursorPayload): string {
 
 function decodeCursor(cursor: string): CursorPayload | null {
   try {
-    return JSON.parse(Buffer.from(cursor, "base64url").toString("utf-8")) as CursorPayload;
+    const lido = cursorSchema.safeParse(
+      JSON.parse(Buffer.from(cursor, "base64url").toString("utf-8")),
+    );
+    return lido.success ? lido.data : null;
   } catch {
     return null;
   }
 }
+
+/** Teto de contatos que a busca leva para a consulta de conversas (cabe na URL do PostgREST). */
+const MAX_CONTATOS_DA_BUSCA = 100;
 
 // ---------------------------------------------------------------------------
 // GET /api/v1/admin/inbox/conversations
@@ -69,6 +81,30 @@ export async function GET(req: NextRequest) {
 
   // Decode cursor for keyset pagination
   const cursorPayload = cursor ? decodeCursor(cursor) : null;
+  if (cursor && !cursorPayload) {
+    return fail("validation_error", "Invalid cursor", 400, { requestId });
+  }
+
+  // Quem procura uma conversa digita o nome ou o telefone da pessoa. O PostgREST
+  // não faz `or` entre a conversa e o contato embutido, então os contatos vêm antes.
+  const termo = q ? termoSeguroParaOr(q) : "";
+  let contatos: string[] = [];
+  if (termo) {
+    let buscaDeContatos = admin
+      .from("contacts")
+      .select("id")
+      .or(`name.ilike.*${termo}*,phone_number.ilike.*${termo}*`)
+      .limit(MAX_CONTATOS_DA_BUSCA);
+    if (tenant_id) buscaDeContatos = buscaDeContatos.eq("organization_id", tenant_id);
+    const { data: achados, error: erroDosContatos } = await buscaDeContatos;
+    if (erroDosContatos) {
+      return fail("internal_error", "Query failed", 500, {
+        requestId,
+        details: erroDosContatos.message,
+      });
+    }
+    contatos = (achados ?? []).map((c) => c.id);
+  }
 
   // Build query — cross-tenant intentional, service-role bypasses RLS
   let query = admin
@@ -101,20 +137,23 @@ export async function GET(req: NextRequest) {
     query = query.eq("organization_id", tenant_id);
   }
 
-  if (q) {
-    // search by last_message_preview or contact phone (best-effort, no FTS needed)
-    query = query.ilike("last_message_preview", `%${q}%`);
+  if (termo) {
+    const naMensagem = `last_message_preview.ilike.*${termo}*`;
+    query = query.or(
+      contatos.length > 0 ? `${naMensagem},contact_id.in.(${contatos.join(",")})` : naMensagem,
+    );
   }
 
   if (cursorPayload) {
-    // Keyset: rows where (last_inbound_at, id) < cursor
+    // Keyset na ordem da lista: por `last_inbound_at` decrescente, com as
+    // conversas sem entrada (null) no FIM. Sem o `is.null`, quem pagina nunca
+    // chegaria a elas; e dentro delas o corte é pelo id, senão a página se repete.
     if (cursorPayload.last_inbound_at) {
       query = query.or(
-        `last_inbound_at.lt.${cursorPayload.last_inbound_at},and(last_inbound_at.eq.${cursorPayload.last_inbound_at},id.lt.${cursorPayload.id})`,
+        `last_inbound_at.lt.${cursorPayload.last_inbound_at},and(last_inbound_at.eq.${cursorPayload.last_inbound_at},id.lt.${cursorPayload.id}),last_inbound_at.is.null`,
       );
     } else {
-      // null last_inbound_at rows come last — always include if cursor has null
-      query = query.is("last_inbound_at", null);
+      query = query.is("last_inbound_at", null).lt("id", cursorPayload.id);
     }
   }
 
