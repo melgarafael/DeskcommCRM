@@ -206,7 +206,9 @@ const RE_PRICE_DA_ORG = {
 // para a de baixo.
 const NUMERO_UAH = `\\d{1,3}(?:[\\u0020\\u00a0\\u202f]\\d{3})+(?:[.,]\\d{1,2}(?!\\d))?|${NUMERO}`;
 const MULT_UAH = '(?:\\s?(тис(?:яч[аі]?|\\.)?|[кk](?!\\p{L})))?';
-const SINAL_UAH = '(?:грн|гривень|гривні|гривня|гривнею|гривнях|₴|[Uu][Aa][Hh])(?![\\p{L}\\p{N}])';
+// Pela raiz: "гривня" flexiona ("1 гривню", "5 гривнями"); o genitivo plural "гривень" tem
+// a vogal no meio e não começa por "гривн".
+const SINAL_UAH = '(?:грн|гривень|гривн\\p{L}*|₴|[Uu][Aa][Hh])(?![\\p{L}\\p{N}])';
 const RE_PRICE_UAH: readonly RegExp[] = [
   new RegExp(`(?<![\\p{L}\\p{N}.,])(${NUMERO_UAH})${MULT_UAH}\\s*${SINAL_UAH}`, 'giu'),
   new RegExp(
@@ -240,8 +242,13 @@ const RE_CENTAVOS = /(?<![\p{L}\p{N}.,])(\d+)[   ]?(?:¢|[Cc]ents?|[Cc]entavo
 // "100% satisfação" não é desconto).
 const RE_DISCOUNT_PREFIX = /desconto\s+(?:de\s+)?(\d{1,3})\s*(?:%|por\s*cento)/gi;
 const RE_DISCOUNT_SUFFIX = /(\d{1,3})\s*(?:%|por\s*cento)\s*(?:de\s+)?(?:desconto|off)/gi;
-// ucraniano: "знижку 30%" / "30% знижки".
-const RE_DISCOUNT_UK_PREFIX = /знижк\p{L}*\s+(?:(?:у|в|на)\s+)?(\d{1,3})\s*(?:%|відсотк\p{L}*)/giu;
+// ucraniano: "знижку 30%" / "30% знижки". Entre a palavra e o número vale o espaço (quebra de
+// linha inclusive, "знижку на\n90%") ou um trecho curto ("знижка до 50%", "знижка: 50%",
+// "знижка становить 50%"), sem dígito e sem fim de frase ou vírgula: "Знижки немає, 100%
+// передоплата" não é desconto. A flexão tem teto (`\p{L}{0,6}` cobre "знижками"): sem ele, o
+// custo em texto longo deixa de ser linear.
+const RE_DISCOUNT_UK_PREFIX =
+  /знижк\p{L}{0,6}(?:\s+(?:(?:у|в|на)\s+)?|[^\d.,;!?\n]{1,20})(\d{1,3})\s*(?:%|відсотк\p{L}*)/giu;
 const RE_DISCOUNT_UK_SUFFIX = /(\d{1,3})\s*(?:%|відсотк\p{L}*)\s+знижк/giu;
 // Parcelamento REAL: exige contexto de PAGAMENTO adjacente ao "Nx"/"N vezes" — mesmo
 // rigor do desconto (que exige "desconto"/"off"). Sem o contexto, "10x mais rápido" /
@@ -307,7 +314,7 @@ const temNumeralEspecial = (texto: string): boolean =>
   [...texto].some(ehNumeralEspecial);
 const POTENCIA_DE_UNIDADE = /(?<!\p{L})(?:m|cm|mm|km)[²³](?![\p{L}\p{N}])/gu;
 const MARCADOR_DE_PROMESSA = new RegExp(
-  '[$€¢%₴]|S/|(?<!\\p{L})(?:грн|гривень|гривні|uah|знижк\\p{L}*)|(?<!\\p{L})(?:x|vezes|parcel\\p{L}*|desconto|off|reais|real|euros?|d[óo]lar(?:es)?|dollars?|pesos?|soles?|kwanzas?|cents?|centavos?|kz|usd|mxn|aoa|pen|eur|brl|mn)(?!\\p{L})',
+  '[$€¢%₴]|S/|(?<!\\p{L})(?:грн|гривень|гривн\\p{L}*|uah|знижк\\p{L}*)|(?<!\\p{L})(?:x|vezes|parcel\\p{L}*|desconto|off|reais|real|euros?|d[óo]lar(?:es)?|dollars?|pesos?|soles?|kwanzas?|cents?|centavos?|kz|usd|mxn|aoa|pen|eur|brl|mn)(?!\\p{L})',
   'iu',
 );
 
