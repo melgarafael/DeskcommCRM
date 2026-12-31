@@ -49,7 +49,7 @@ export const RESSALVA = {
   sem_comparacao: "Não há período anterior para comparar.",
   sem_teste: "Com este número não dá para dizer se a diferença é só acaso. Compare o antes e o depois.",
   pode_ser_acaso: "Com tão poucos casos, isto pode ser só acaso.",
-  nao_deu_para_medir: "Não foi possível calcular este número depois da mudança.",
+  nao_deu_para_medir: "Não foi possível calcular este número.",
 } as const;
 export type Ressalva = keyof typeof RESSALVA;
 

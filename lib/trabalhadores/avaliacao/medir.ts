@@ -206,6 +206,8 @@ async function retratoDoGrupo(
   );
   if (erro || truncado) throw new Error(`grupo da avaliação: ${erro ?? "leitura cortada"}`);
   // Quem teve a mudança desfeita sai da conta. Com o negócio apagado não dá para saber, e a pessoa fica.
+  // Hoje nenhuma operação de grupo pode ser desfeita. Se uma passar a poder, `descadastros_no_grupo` não deve
+  // usar este filtro: desfazer não apaga a mensagem que levou a pessoa a pedir para sair.
   const alvos = v.proposta_id ? linhas.filter((a) => !a.lead_id || aplicados.has(a.lead_id)) : linhas;
   const { fizeram, total, ressalvas } = await medirGrupo(
     admin, orgId, indicador, alvos, Date.parse(v.medir_em) - Date.parse(v.janela_inicio),
