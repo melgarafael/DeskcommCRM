@@ -174,6 +174,7 @@ export default async function AtendimentoSettingsPage() {
         ligada={duplicadosPorNome}
         idioma={idioma}
         podeMudar={podeAdministrarEmpresa(user, activeOrg)}
+        pais={activeOrg.country}
       />
       {empresasEPessoasLigado && (
         <AtendenteRemovePessoaSemContato
