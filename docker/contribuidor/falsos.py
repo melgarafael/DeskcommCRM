@@ -63,6 +63,7 @@ class Mundo:
 
         self.servidor = ThreadingHTTPServer(("127.0.0.1", 0), T)
         contexto = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        contexto.minimum_version = ssl.TLSVersion.TLSv1_2
         contexto.load_cert_chain(pasta / "c", pasta / "k")
         self.servidor.socket = contexto.wrap_socket(self.servidor.socket, server_side=True)
         threading.Thread(target=self.servidor.serve_forever, daemon=True).start()

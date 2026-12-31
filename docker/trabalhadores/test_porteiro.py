@@ -120,6 +120,7 @@ subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-da
                check=True, capture_output=True)
 falso = ThreadingHTTPServer(("127.0.0.1", 0), FalsoCodex)
 ctx_srv = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+ctx_srv.minimum_version = ssl.TLSVersion.TLSv1_2
 ctx_srv.load_cert_chain(tmp / "c.pem", tmp / "k.pem")
 falso.socket = ctx_srv.wrap_socket(falso.socket, server_side=True)
 threading.Thread(target=falso.serve_forever, daemon=True).start()
@@ -592,7 +593,7 @@ with contextlib.redirect_stderr(erros):
                             if d:
                                 voltas += 1
                             if voltas == 2 and troca:
-                                assert b"api.anthropic.com" in d
+                                assert d.count(b"api.anthropic.com") == 1
                                 d = d.replace(b"api.anthropic.com", troca)
                             s.sendall(d)
                             r = s.recv(4096)
@@ -620,7 +621,7 @@ with contextlib.redirect_stderr(erros):
     def c1_segundo_hello_com_nome_trocado_e_barrado():
         for em_registros in (False, True):
             chegou, _ = aperto(b"evill.chatgpt.com", em_registros)
-            assert b"api.anthropic.com" in chegou and b"chatgpt" not in chegou, em_registros
+            assert chegou.count(b"api.anthropic.com") == 1 and b"chatgpt" not in chegou, em_registros
 
     @caso
     def c1_nada_do_cliente_segue_antes_da_resposta_do_servidor():
