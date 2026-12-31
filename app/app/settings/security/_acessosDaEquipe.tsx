@@ -56,7 +56,7 @@ export function AcessosDaEquipe({ usuarioAtual }: { usuarioAtual: string }) {
       {acessos.isLoading ? (
         <Skeleton className="h-24 w-full" />
       ) : recusa ? (
-        <p className="text-xs text-muted-foreground">{t(recusa)}</p>
+        <p className="text-xs text-muted-foreground">{recusa}</p>
       ) : acessos.isError ? (
         <p role="alert" className="text-xs text-destructive">
           {t("Não foi possível carregar os acessos agora.")}
