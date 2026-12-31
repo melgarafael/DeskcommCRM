@@ -613,9 +613,9 @@ export const TEXTOS_PAGAMENTOS = {
     es: "Un cobro no se creó",
     en: "A charge was not created",
   },
-  "O meio de pagamento não respondeu, e a cobrança não existe lá. Nada foi enviado ao cliente: crie de novo.": {
-    es: "El medio de pago no respondió, y el cobro no existe allí. No se envió nada al cliente: créalo de nuevo.",
-    en: "The payment provider didn't respond, and the charge doesn't exist there. Nothing was sent to the customer: create it again.",
+  "O meio de pagamento não respondeu, e a cobrança não existe lá. Nada foi enviado ao cliente. Antes de criar de novo, veja na conversa se já saiu outra.": {
+    es: "El medio de pago no respondió, y el cobro no existe allí. No se envió nada al cliente. Antes de crearlo de nuevo, mira en la conversación si ya salió otro.",
+    en: "The payment provider didn't respond, and the charge doesn't exist there. Nothing was sent to the customer. Before creating it again, check the conversation for another charge.",
   },
   "Uma cobrança ficou pronta e não foi enviada": {
     es: "Un cobro quedó listo y no se envió",

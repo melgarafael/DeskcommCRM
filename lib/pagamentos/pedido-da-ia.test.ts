@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { tabelasEmMemoria } from "@/tests/helpers/tabelas-em-memoria";
 
+import { emOrdemDeEscrita } from "@/lib/agent-engine/agent/fila-de-envio";
 import { ErroDoProvedor } from "@/lib/erro-do-provedor";
 import { ehCodigoPix } from "@/lib/messaging/codigo-pix";
 
@@ -359,6 +360,44 @@ describe("pela chave Pix da empresa", () => {
     expect(linhas().map((l) => l.status)).toEqual(["cancelada", "pendente"]);
     expect(la.size).toBe(0);
     expect(h.avisos[0]).toMatchObject({ titulo: "O meio de pagamento recusou uma cobrança da IA", valores: { codigo: "conta_nao_aprovada" } });
+  });
+
+  it("recusa sem código ainda avisa a equipe", async () => {
+    comChave();
+    recusar(new ErroDoProvedor(400, "", false));
+    await pedir(itens());
+    expect(h.avisos[0]).toMatchObject({ titulo: "O meio de pagamento recusou uma cobrança da IA", valores: { codigo: "recusado" } });
+  });
+
+  // A segunda chamada entra depois de a recusa soltar a chave do pedido e antes de a cobrança pela chave Pix ser gravada.
+  it.each([
+    ["com a fila do turno sai uma", true, 1],
+    ["sem ela sairiam duas (controle)", false, 2],
+  ])("duas chamadas da mesma mensagem: %s", async (_, comFila, abertas) => {
+    comChave();
+    recusar(new ErroDoProvedor(429, "rate_limit", true));
+    const cobrar = { crm_solicitar_pagamento: { execute: () => pedir(itens()) } };
+    const { execute } = (comFila ? (emOrdemDeEscrita(cobrar as never) as unknown as typeof cobrar) : cobrar).crm_solicitar_pagamento;
+    let segunda: Promise<unknown> | null = null;
+    const from = banco.cliente.from;
+    banco.cliente.from = (nome) => {
+      const q = from(nome);
+      const insert = q.insert;
+      q.insert = (v) => {
+        if (segunda || !String((v as Record<string, unknown>).chave_de_idempotencia).endsWith(":chave")) return insert(v);
+        const s = (segunda = execute());
+        const espera = async () => {
+          await Promise.race([s, new Promise((r) => setTimeout(r, 50))]);
+          return insert(v).select().single();
+        };
+        return { select: () => ({ single: espera }) } as never;
+      };
+      return q;
+    };
+    await execute();
+    await segunda;
+    expect(segunda).not.toBeNull();
+    expect(linhas().filter((c) => c.status !== "cancelada")).toHaveLength(abertas);
   });
 
   it("chave cadastrada depois da recusa vale na mesma mensagem do cliente", async () => {
