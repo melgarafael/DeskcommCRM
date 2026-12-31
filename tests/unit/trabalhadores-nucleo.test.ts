@@ -93,6 +93,25 @@ describe("o que o trabalhador lê", () => {
     const comAFrase = FERRAMENTAS_DO_TRABALHADOR.filter((f) => f.description.includes(SEM_DADO_DE_CLIENTE)).map((f) => f.name);
     expect(comAFrase).toEqual(["trabalho_prever", "trabalho_propor"]);
   });
+  it("quem só observa não recebe ordem de propor; os outros níveis, sim", () => {
+    for (const funcao of ["treinador", "operador"] as const) {
+      expect(instrucoesDoTrabalho({ ...trabalho, funcoes: [funcao] })).not.toMatch(/trabalho_propor|trabalho_ensaiar/);
+      expect(instrucoesDoTrabalho({ ...trabalho, funcoes: [funcao], autonomia: 2 })).toContain("trabalho_propor");
+    }
+  });
+  it("só o Coordenador pode encerrar sem concluir", () => {
+    expect(instrucoesDoTrabalho({ ...trabalho, funcoes: ["coordenador"], autonomia: 2 })).toContain("delegou nesta execução, encerre sem concluir. Se não, termine sempre");
+    expect(instrucoesDoTrabalho(trabalho)).toContain("- Termine sempre com");
+    expect(instrucoesDoTrabalho(trabalho)).not.toContain("sem concluir");
+  });
+  it("modelo que fala em conversas ou dúvidas sabe ler conversa", () => {
+    const falam = listarModelos((t) => t).filter((m) => /conversas|dúvidas/i.test([m.descricao, ...m.tarefas_sugeridas.map((x) => x.pedido)].join(" ")));
+    expect(falam.map((m) => m.id)).toEqual(expect.arrayContaining(["analista", "treinador"]));
+    for (const m of falam) expect(ferramentasDasFuncoes(m.funcoes), m.id).toContain("trabalho_ler_conversa");
+  });
+  it("o dia de hoje é o da empresa, não o do servidor", () => {
+    expect(pedidoDoTrabalho(trabalho, "America/Sao_Paulo", new Date("2026-01-13T01:00:00Z"))).toContain("Hoje é 2026-01-12 (fuso America/Sao_Paulo).");
+  });
   it("o período sai em dias da empresa, com o último dia incluído", () => {
     expect(pedidoDoTrabalho(trabalho, "America/Sao_Paulo")).toContain("de 2026-01-05 a 2026-01-11");
   });

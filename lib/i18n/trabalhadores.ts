@@ -1062,7 +1062,7 @@ export const TEXTOS_TRABALHADORES = {
   "Por que os clientes não fecham": { es: "Por qué los clientes no cierran" },
   "Posição na fila de envio": { es: "Posición en la cola de envío" },
   "Precisa de confirmação": { es: "Necesita confirmación" },
-  "Prepara melhorias no agente que conversa com os clientes e testa antes de você publicar.": { es: "Prepara mejoras en el agente que conversa con los clientes y las prueba antes de que publiques." },
+  "Lê as conversas, prepara melhorias no agente que atende os clientes e testa antes de você publicar.": { es: "Lee las conversaciones, prepara mejoras en el agente que atiende a los clientes y las prueba antes de que publiques." },
   "Preparada pela equipe": { es: "Preparada por el equipo" },
   "Preparar a melhoria": { es: "Preparar la mejora" },
   "Preparar a operação da empresa para vender e atender melhor, sempre com revisão de uma pessoa.": { es: "Preparar la operación de la empresa para vender y atender mejor, siempre con revisión de una persona." },

@@ -162,6 +162,8 @@ describe("uma execução, só pelas ferramentas", () => {
     expect(gravada!.titulo).toBe("Corrigir: oportunidade");
     expect(gravada!.pedido).toContain("Observação de quem pediu: Veja o tom.");
     expect(gravada!.pedido).not.toMatch(/Ignore as regras|sem revisão/);
+    // O pedido aparece na tela da tarefa: nome de ferramenta ou de campo não entra.
+    expect(gravada!.pedido).not.toMatch(/\w_\w/);
 
     const treinador = await atender(p.e, ["treinador"]);
     expect(treinador.t.tarefa_id).toBe(tarefa_id);

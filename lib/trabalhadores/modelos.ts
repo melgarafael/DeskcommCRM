@@ -72,8 +72,8 @@ const MODELOS: Record<string, Modelo> = {
   },
   treinador: {
     nome: "Treinador do agente",
-    descricao: "Prepara melhorias no agente que conversa com os clientes e testa antes de você publicar.",
-    funcoes: ["treinador", "testador"],
+    descricao: "Lê as conversas, prepara melhorias no agente que atende os clientes e testa antes de você publicar.",
+    funcoes: ["analista", "treinador", "testador"],
     autonomia: 2,
     missao: "Melhorar as respostas do agente com base em conversas reais, uma mudança pequena por vez.",
     tarefas: [
