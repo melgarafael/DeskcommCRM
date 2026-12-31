@@ -392,3 +392,23 @@ describe("ContactsTable — papel na edição pela linha (issue #7424)", () => {
     },
   );
 });
+
+describe("ContactsTable — iniciar conversa na linha segue o papel (issue #7532)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    papelAtivo = "agent";
+  });
+  afterEach(() => cleanup());
+
+  it("o visualizador não vê o botão de iniciar conversa no Inbox", () => {
+    papelAtivo = "viewer";
+    renderTabela();
+    expect(screen.getByText("Web Speed")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Iniciar conversa com Web Speed/ })).toBeNull();
+  });
+
+  it("o atendente vê o botão de iniciar conversa no Inbox", () => {
+    renderTabela();
+    expect(screen.getByRole("button", { name: /Iniciar conversa com Web Speed/ })).toBeInTheDocument();
+  });
+});

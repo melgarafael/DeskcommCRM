@@ -15,11 +15,12 @@ import type { Contact } from "@/lib/types/contacts";
 
 let podeEditar = true;
 let clientePelaAgenda = false;
+let papelAtivo: "viewer" | "agent" = "viewer";
 let duasPaginas = false;
 let ultimoResponsavel: string | undefined;
 
 vi.mock("@/hooks/auth/AuthProvider", () => ({
-  useActiveOrg: () => ({ orgId: "org-1", role: "viewer", cliente_pela_agenda: clientePelaAgenda }),
+  useActiveOrg: () => ({ orgId: "org-1", role: papelAtivo, cliente_pela_agenda: clientePelaAgenda }),
   usePermission: () => podeEditar,
   useUser: () => ({ id: "eu-1" }),
 }));
@@ -219,4 +220,25 @@ it("filtra por responsável: eu, um colega, sem responsável e de volta a todos"
   await abrir();
   // Eu entro só como "Meus", não repetido pelo nome.
   expect(screen.queryByRole("menuitemradio", { name: /Eu Mesmo/ })).toBeNull();
+});
+
+describe("botões de escrita seguem o papel (issue #7532)", () => {
+  it("viewer não vê Importar CSV, Sincronizar agenda, Importar etiquetas nem Novo contato", () => {
+    papelAtivo = "viewer";
+    renderLista();
+    expect(screen.getByText("Joana Prado")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Importar CSV" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Sincronizar agenda" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Importar etiquetas do WhatsApp" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Novo contato" })).toBeNull();
+  });
+
+  it("agent vê os botões de escrita", () => {
+    papelAtivo = "agent";
+    renderLista();
+    expect(screen.getByRole("button", { name: "Importar CSV" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sincronizar agenda" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Importar etiquetas do WhatsApp" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Novo contato" })).toBeInTheDocument();
+  });
 });
