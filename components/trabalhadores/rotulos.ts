@@ -648,6 +648,24 @@ export const METRICA: Record<ChaveDeMetrica, string> = {
   descadastros_no_grupo: "Pediram para sair no grupo",
 };
 
+/** O número com o total que o explica. Passagem é "em": a mesma conversa conta mais de uma vez, e o número pode passar do total. */
+export const COM_TOTAL: Record<ChaveDeMetrica, string> = {
+  atendimentos: "{valor}",
+  negocios_criados: "{valor}",
+  ganhos_no_periodo: "{valor}",
+  perdidos_no_periodo: "{valor}",
+  clientes_aguardando: "{valor}",
+  passados_para_pessoa: "{n} em {total} atendimentos",
+  faltas_na_agenda: "{n} de {total} horários",
+  negocios_sem_proximo_passo: "{n} de {total} negócios abertos",
+  conversao_dos_criados: "{valor} ({n} de {total} negócios criados)",
+  taxa_de_fechamento: "{valor} ({n} de {total} negócios fechados)",
+  espera_por_resposta_p90: "{valor} (em {total} mensagens respondidas)",
+  responderam_no_grupo: "{valor} ({n} de {total} pessoas)",
+  agendaram_no_grupo: "{valor} ({n} de {total} pessoas)",
+  descadastros_no_grupo: "{valor} ({n} de {total} pessoas)",
+};
+
 /** Na fila, o motivo é outra pergunta: quando ela começa e o que a pessoa pode fazer. */
 export const ESPERA: Record<string, string> = {
   limite_do_dia: "O limite de execuções de hoje foi atingido. Ela começa amanhã, ou antes se você aumentar o limite.",

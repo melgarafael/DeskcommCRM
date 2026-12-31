@@ -68,6 +68,8 @@ export async function agirNoAchado({ admin, orgId, autor, requestId }: Quem, ach
       return mudar({ situacao: "monitorando", motivo_ignorado: null });
     case "ignorar":
       return mudar({ situacao: "ignorado", motivo_ignorado: pedido.texto ?? null });
+    case "resolver":
+      return mudar({ situacao: "resolvido", motivo_ignorado: null });
     case "preparar_correcao":
     case "criar_tarefa": {
       if (pedido.responsavel_id) {

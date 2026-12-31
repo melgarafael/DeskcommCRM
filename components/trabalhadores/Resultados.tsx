@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useAvaliacoes, useEnsaios } from "@/hooks/trabalhadores/consultas";
 import type { AvaliacaoDoResultado } from "@/lib/trabalhadores/respostas";
+import { SEM_CONCLUSAO } from "@/lib/trabalhadores/metricas/definicoes";
 import { ClipboardText } from "@/lib/ui/icons";
 
 import { dataHora, periodo, valorDaMetrica } from "./formatos";
@@ -134,6 +135,9 @@ function Avaliacao({ avaliacao: a }: { avaliacao: AvaliacaoDoResultado }) {
         </dl>
       ) : null}
       {a.grau ? <p>{t(GRAU[a.grau])}</p> : null}
+      {a.ressalvas.filter((r) => SEM_CONCLUSAO.has(r)).map(t).map((r) => (
+        <p key={r}>{r}</p>
+      ))}
       {a.recomendacao ? (
         <p>
           <span className="text-text-muted">{t("Recomendação")}: </span>
@@ -146,7 +150,7 @@ function Avaliacao({ avaliacao: a }: { avaliacao: AvaliacaoDoResultado }) {
         <Detalhes titulo={t("Como foi medido")}>
           <ul className="space-y-1 text-text-muted">
             {a.resultado ? <li>{t(a.resultado.definicao)}</li> : null}
-            {a.ressalvas.map(t).map((r) => (
+            {a.ressalvas.filter((r) => !SEM_CONCLUSAO.has(r)).map(t).map((r) => (
               <li key={r}>{r}</li>
             ))}
           </ul>

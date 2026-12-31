@@ -703,7 +703,7 @@ describe("o que o pedido cita, direto ou por dentro", () => {
     expect(await passa("agente.reverter", { agent_id: a.agente, versao_id: dele.versaoAntiga })).toBe(true);
   });
 
-  it("medir uma mudança já proposta ignora quem saiu do cadastro, e recusa a de outro funil", async () => {
+  it("medir uma mudança já aplicada ignora quem saiu do cadastro, e recusa a de outro funil", async () => {
     const { e, a, b } = await duas();
     const outra = await pessoa(e.org);
     await semGatilhos("update public.crm_leads set pipeline_id = $2 where id = $1", [outra.negocio, a.funil]);
@@ -712,7 +712,7 @@ describe("o que o pedido cita, direto ou por dentro", () => {
       const p = await atender(e, TODAS);
       const avaliar = async (...negocio_ids: string[]) => p.usar("trabalho_avaliar", {
         proposta_id: await gravar("trabalhadores_propostas", {
-          organization_id: e.org, tarefa_id: tarefa, operacao: "negocios.tarefa", titulo: "Ligar", impressao: "x", situacao: "em_revisao",
+          organization_id: e.org, tarefa_id: tarefa, operacao: "negocios.tarefa", titulo: "Ligar", impressao: "x", situacao: "aplicada",
           conteudo: JSON.stringify({ negocio_ids, titulo: "Ligar" }),
         }), indicador: "atendimentos", dias: 3,
       });

@@ -16,7 +16,7 @@ import { DETECTORES } from "@/lib/trabalhadores/detectores";
 import { calcularMetrica } from "@/lib/trabalhadores/metricas/calcular";
 import { RESSALVA } from "@/lib/trabalhadores/metricas/definicoes";
 import { medir } from "@/lib/trabalhadores/metricas/medir";
-import { analisar, db, encher, falar, gravar, type Pessoa, publicarVersao, responder } from "@/tests/support/analise-apoio";
+import { analisar, db, encher, falar, gravar, type Pessoa, publicarVersao, responder, semGatilhos } from "@/tests/support/analise-apoio";
 
 import { abrirEmpresa, criar, type Empresa, instalar, linhas, membro, pessoa, pool, valor } from "./trabalhadores-apoio";
 
@@ -222,7 +222,7 @@ describe("métricas iguais às das telas", () => {
     }
     await passar(e, a, "2026-03-18T14:00:00Z");
     await tornarPessoal(oculta);
-    expect(await medirNoDia(e, "passados_para_pessoa")).toMatchObject({ valor: 3, numerador: 3, denominador: 2 });
+    expect(await medirNoDia(e, "passados_para_pessoa")).toMatchObject({ valor: 3, numerador: 3, denominador: 2, conversas: 2 });
     const antigo = { de: "2026-03-01T03:00:00.000Z", ate: "2026-03-02T03:00:00.000Z" };
     await gravar("crm_lead_activities", {
       organization_id: e.org, lead_id: a.negocio, source_module: "ia", type: "handoff_triggered", performed_at: "2026-03-01T12:00:00Z",
@@ -287,12 +287,17 @@ describe("avaliação depois da mudança", () => {
   const avisosDe = (e: Empresa) => valor("select count(*)::int from public.agent_inbox_items where organization_id = $1", [e.org]);
 
   /** Dez conversas em cada período, com estas passagens, e uma mudança de agente por achado, já aplicada e medida. */
-  async function mudancaDeAgente(e: Empresa, antes: number, depois: number, achadosDe: { categoria: string; situacao: string; reversivel?: boolean }[]) {
+  async function mudancaDeAgente(e: Empresa, antes: number, depois: number, achadosDe: { categoria: string; situacao: string; reversivel?: boolean }[], { vezesDepois = 1, antesDoRegistro = false } = {}) {
     for (const [i, p] of (await Promise.all(Array.from({ length: 10 }, () => pessoa(e.org)))).entries()) {
       await falar(e, p, "2026-03-08T12:00:00Z");
       await falar(e, p, "2026-03-12T12:00:00Z");
       if (i < antes) await passar(e, p, "2026-03-08T13:00:00Z");
-      if (i < depois) await passar(e, p, "2026-03-12T13:00:00Z");
+      for (let vez = 0; i < depois && vez < vezesDepois; vez += 1) await passar(e, p, "2026-03-12T13:00:00Z");
+      if (i === 0 && antesDoRegistro) {
+        await gravar("crm_lead_activities", {
+          organization_id: e.org, lead_id: p.negocio, source_module: "ia", type: "handoff_triggered", performed_at: "2026-03-05T12:00:00Z",
+        });
+      }
     }
     const tarefa = await criar(e);
     const relatorio = await gravar("trabalhadores_relatorios", {
@@ -421,7 +426,70 @@ describe("avaliação depois da mudança", () => {
     expect(await avisosDe(e)).toBe(0);
   });
 
-  it("achado só se resolve quando o número que fala dele melhorou, nunca por outro nem por ficar igual", async () => {
+  it("passagens repetidas de poucas conversas não chamam ninguém, e o número oficial continua inteiro", async () => {
+    const e = await abrirEmpresa();
+    const { tarefa, situacoes } = await mudancaDeAgente(e, 2, 3, [{ categoria: "transferencia_evitavel", situacao: "em_correcao" }], { vezesDepois: 5 });
+    expect(await medidas(tarefa)).toMatchObject([{ numerador: 15, denominador: 10, grau: "insuficiente", recomendacao: "esperar" }]);
+    expect(await linhas("select referencia->'conversas' as antes, resultado->'conversas' as depois from public.trabalhadores_avaliacoes where tarefa_id = $1", [tarefa]))
+      .toEqual([{ antes: 2, depois: 3 }]);
+    expect([situacoes, await avisosDe(e)]).toEqual([["em_correcao"], 0]);
+  });
+
+  it("registro que começou no meio do período anterior: mostra o número e não conclui", async () => {
+    const e = await abrirEmpresa();
+    const { tarefa, situacoes } = await mudancaDeAgente(e, 1, 10, [{ categoria: "transferencia_evitavel", situacao: "em_correcao" }], { antesDoRegistro: true });
+    const [m] = await medidas(tarefa);
+    expect(m).toMatchObject({ situacao: "medida", numerador: 10, grau: "observado", recomendacao: null });
+    expect(m!.ressalvas).toContain(RESSALVA.registro_comecou_depois);
+    expect([situacoes, await avisosDe(e)]).toEqual([["em_correcao"], 0]);
+  });
+
+  it("o que é do momento, e a contagem fora de semanas inteiras, só mostram o número", async () => {
+    const e = await abrirEmpresa();
+    const gente = await Promise.all(Array.from({ length: 12 }, () => pessoa(e.org)));
+    for (const p of gente) await falar(e, p, "2026-03-08T12:00:00Z");
+    const pedir = async (indicador: ChaveDeMetrica, dias: number) => {
+      const ctx = await analisar(e, APLICADA, {});
+      await avaliar(ctx, { indicador, dias });
+      return ctx.tarefaId;
+    };
+    const tarefas = [await pedir("atendimentos", 3), await pedir("atendimentos", 7), await pedir("negocios_sem_proximo_passo", 7)];
+    await falar(e, gente[0]!, "2026-03-12T12:00:00Z");
+    for (const p of gente) await gravar("crm_tasks", { organization_id: e.org, title: "Ligar", lead_id: p.negocio });
+    await andarAvaliacoes(db, [], "r", { agora: new Date("2026-03-17T12:00:00Z") });
+    const feitas = (await Promise.all(tarefas.map(medidas))).flat();
+    expect(feitas.map((m) => [m.indicador, m.numerador, m.grau, m.recomendacao, m.ressalvas.includes(RESSALVA.sem_teste)])).toEqual([
+      ["atendimentos", 1, "observado", null, true],
+      ["atendimentos", 1, "comparado", "ajustar", false],
+      ["negocios_sem_proximo_passo", 0, "observado", null, true],
+    ]);
+  });
+
+  it("mudança que não entrou não se mede, e o pedido adiantado não ocupa o lugar da medição da aprovada", async () => {
+    const e = await abrirEmpresa();
+    const ctx = await analisar(e, APLICADA, {});
+    const pedido = { indicador: "passados_para_pessoa" as const, dias: 7 };
+    const proposta = await aplicada(e, ctx.tarefaId, [], APLICADA, { operacao: "agente.alterar", situacao: "em_revisao" });
+    const medicoes = () => linhas("select situacao from public.trabalhadores_avaliacoes where proposta_id = $1", [proposta]);
+    const mudarPara = (situacao: string) => semGatilhos("update public.trabalhadores_propostas set situacao = $2 where id = $1", [proposta, situacao]);
+    for (const situacao of ["em_revisao", "rejeitada", "aprovada", "aplicando"]) {
+      await mudarPara(situacao);
+      await expect(avaliar(ctx, { proposta_id: proposta, ...pedido })).rejects.toMatchObject({ codigo: "proposta_nao_aplicada" });
+    }
+    expect(await medicoes()).toEqual([]);
+    await mudarPara("aplicada");
+    await gravar("trabalhadores_itens", {
+      organization_id: e.org, proposta_id: proposta, ordem: 1, alvo_tipo: "agente", acao: "alterar", situacao: "aplicado", aplicado_em: APLICADA,
+    });
+    expect(await agendarAvaliacoes(db, e.org, proposta)).toBe(1);
+    expect(await medicoes()).toEqual([{ situacao: "agendada" }]);
+    // Medição que já estava marcada quando a mudança deixou de valer.
+    await mudarPara("rejeitada");
+    expect(await andarAvaliacoes(db, [], "r", { agora: new Date("2026-03-18T12:00:00Z") })).toBe(0);
+    expect(await medicoes()).toEqual([{ situacao: "cancelada" }]);
+  });
+
+  it("achado nunca se resolve sozinho, nem quando as passagens melhoram", async () => {
     const achados = [
       { categoria: "transferencia_evitavel", situacao: "em_correcao" }, { categoria: "pergunta_sem_resposta", situacao: "em_correcao" },
     ];
@@ -431,19 +499,24 @@ describe("avaliação depois da mudança", () => {
     for (const { tarefa } of [melhorou, ficouIgual]) {
       expect((await medidas(tarefa)).map((m) => [m.grau, m.recomendacao])).toEqual([["comparado", "manter"], ["comparado", "manter"]]);
     }
-    expect(melhorou.situacoes).toEqual(["resolvido", "em_correcao"]);
+    expect(melhorou.situacoes).toEqual(["em_correcao", "em_correcao"]);
     expect(ficouIgual.situacoes).toEqual(["em_correcao", "em_correcao"]);
     expect([await avisosDe(melhor), await avisosDe(igual)]).toEqual([0, 0]);
   });
 
-  it("um descadastro num grupo pequeno aparece na tela, e não chama ninguém", async () => {
+  it("um descadastro e nenhuma resposta num grupo pequeno: esperar, e ninguém é chamado", async () => {
     const e = await abrirEmpresa();
     const gente = await Promise.all(Array.from({ length: 12 }, () => pessoa(e.org)));
     const tarefa = await acompanhando(e);
     await agendarAvaliacoes(db, e.org, await aplicada(e, tarefa, gente, APLICADA));
     await descadastrar(gente.slice(0, 1));
     await andarAvaliacoes(db, [], "r", { agora: new Date("2026-03-18T12:00:00Z") });
-    expect((await medidas(tarefa)).find((m) => m.indicador === "descadastros_no_grupo")).toMatchObject({ situacao: "medida", numerador: 1, recomendacao: "ajustar" });
+    const feitas = await medidas(tarefa);
+    expect(feitas.map((m) => [m.indicador, m.numerador, m.grau, m.recomendacao])).toEqual([
+      ["agendaram_no_grupo", 0, "insuficiente", "esperar"], ["descadastros_no_grupo", 1, "insuficiente", "esperar"],
+      ["responderam_no_grupo", 0, "insuficiente", "esperar"],
+    ]);
+    for (const m of feitas) expect(m.ressalvas).toContain(RESSALVA.pode_ser_acaso);
     expect(await avisosDe(e)).toBe(0);
   });
 

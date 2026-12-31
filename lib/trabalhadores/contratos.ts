@@ -170,6 +170,8 @@ export interface RetratoDeMetrica {
   valor: number | null;
   numerador: number | null;
   denominador: number | null;
+  /** Só em passagens: de quantas conversas diferentes elas vieram. Não é coluna do retrato; vai no JSON da avaliação. */
+  conversas?: number | null;
   unidade: "contagem" | "proporcao" | "segundos";
   definicao: string;
   de: string;

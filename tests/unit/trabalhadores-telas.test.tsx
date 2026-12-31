@@ -848,6 +848,15 @@ describe("Análise", () => {
     await waitFor(() => expect(s.enviadas("post", "/achados")[0]!.corpo).toEqual({ acao: "ignorar", texto: "Já foi corrigido" }));
   });
 
+  it.each(["novo", "em_correcao"])("achado %s: a pessoa marca como resolvido", async (situacao) => {
+    const a = analise();
+    s.responder(`get ${caminho}`, { data: { ...a, achados: [{ ...a.achados[0]!, situacao }] } });
+    s.responder("post /achados", { data: { id: uuid(4), situacao: "resolvido", tarefa_id: null } });
+    montar(<Analise id={uuid(3)} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Marcar como resolvido" }));
+    await waitFor(() => expect(s.enviadas("post", "/achados")[0]!.corpo).toEqual({ acao: "resolver" }));
+  });
+
   it("dizer que não confere exige a correção", async () => {
     s.responder(`get ${caminho}`, { data: analise() });
     s.responder("post /achados", { data: { id: uuid(4), situacao: "novo", tarefa_id: null } });
@@ -1068,15 +1077,18 @@ describe("Ensaio e resultados", () => {
       },
       grau: "observado",
       recomendacao: null,
-      ressalvas: [],
+      ressalvas: ["Não há período anterior para comparar.", "Parte do grupo saiu do cadastro antes da medição."],
     };
     const frase = "Só com este número, o sistema não recomenda. A decisão é sua.";
     s.responder("get /ensaios", { data: [] });
     s.responder("get /avaliacoes", { data: [medida] });
     montar(<Resultados />);
     await screen.findByText(frase);
-    expect(screen.getByText("25%")).toBeTruthy();
+    expect(screen.getByText("25% (7 de 28 pessoas)")).toBeTruthy();
     expect(screen.queryByText(/^Recomendação/)).toBeNull();
+    // O porquê fica à vista; o resto, em "Como foi medido".
+    expect(screen.getByText("Não há período anterior para comparar.").closest("details")).toBeNull();
+    expect(screen.getByText("Parte do grupo saiu do cadastro antes da medição.").closest("details")).not.toBeNull();
     cleanup();
 
     s.responder("get /avaliacoes", { data: [{ ...medida, recomendacao: "ajustar" }, { ...medida, id: uuid(72), situacao: "agendada", resultado: null, grau: null }] });

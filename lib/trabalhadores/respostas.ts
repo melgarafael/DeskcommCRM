@@ -833,7 +833,7 @@ export interface ConversaDaAnalise {
   anexos_nao_lidos: number;
   motivo_fora: string | null;
 }
-export const ACOES_DO_ACHADO = ["confere", "preparar_correcao", "criar_tarefa", "monitorar", "ignorar"] as const;
+export const ACOES_DO_ACHADO = ["confere", "preparar_correcao", "criar_tarefa", "monitorar", "ignorar", "resolver"] as const;
 export type AcaoDoAchado = (typeof ACOES_DO_ACHADO)[number];
 export const acaoDoAchadoSchema = z
   .strictObject({
