@@ -331,6 +331,9 @@ com token, vale apenas o que está na coluna **Métodos** da rota.
 | `/api/v1/tasks` | `GET`, `POST` | `mcp:read`, `mcp:write` | `viewer`, `agent` |
 | `/api/v1/tasks/[id]` | `DELETE`, `PATCH` | `mcp:write` | `agent`, `manager` |
 | `/api/v1/team/assignable` | `GET` | `config:read` | `admin` |
+| `/api/v1/trabalhadores/tarefas` | `POST` | `trabalhadores:missoes` | `manager` |
+| `/api/v1/trabalhadores/tarefas/[id]` | `GET` | `trabalhadores:missoes` | `manager` |
+| `/api/v1/trabalhadores/tarefas/[id]/eventos` | `GET` | `trabalhadores:missoes` | `manager` |
 | `/api/v1/voice/calls/history` | `GET` | `mcp:read` | `agent` |
 | `/api/v1/voice/opt-in` | `GET` | `mcp:read` | `manager` |
 | `/api/v1/voice/sessions/status` | `GET` | `mcp:read` | `viewer` |
