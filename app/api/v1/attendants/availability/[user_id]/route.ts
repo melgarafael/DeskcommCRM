@@ -22,17 +22,14 @@ import type { NextRequest } from "next/server";
 
 import { ok, fail } from "@/lib/api/wrappers";
 import { ApiError } from "@/lib/api/types";
-import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { roleAtLeast } from "@/lib/auth/types";
+import { gravarDisponibilidade } from "@/lib/routing/gravar-disponibilidade";
 import { availabilityPatchSchema, validateRequest } from "@/lib/schemas";
 import { createClient } from "@/lib/supabase/server";
 import { traduzir } from "@/lib/i18n/dicionario";
 
 export const dynamic = "force-dynamic";
-
-const SELECT_COLS =
-  "user_id, is_available, capacity, capacity_unlimited, online_any_time, schedule, updated_at";
 
 export async function PATCH(
   req: NextRequest,
@@ -75,65 +72,14 @@ export async function PATCH(
 
   const supabase = await createClient();
 
-  // Manager alterando outro: alvo tem que ser membro da org (evita linha órfã;
-  // a RLS permite manager inserir qualquer user_id da própria org).
-  if (!isSelf) {
-    const { data: member, error: memberErr } = await supabase
-      .from("user_organizations")
-      .select("user_id")
-      .eq("organization_id", activeOrg.orgId)
-      .eq("user_id", targetUserId)
-      .is("revoked_at", null)
-      .maybeSingle();
-    if (memberErr) return fail("internal_error", memberErr.message, 500, { requestId });
-    if (!member) return fail("not_found", t("Atendente não encontrado na organização."), 404, { requestId });
-  }
-
-  const now = new Date().toISOString();
-  const patch: Record<string, unknown> = {
-    organization_id: activeOrg.orgId,
-    user_id: targetUserId,
-    updated_at: now,
-  };
-  if (input.is_available !== undefined) patch.is_available = input.is_available;
-  if (input.capacity !== undefined) patch.capacity = input.capacity;
-  if (input.capacity_unlimited !== undefined) patch.capacity_unlimited = input.capacity_unlimited;
-  if (input.online_any_time !== undefined) patch.online_any_time = input.online_any_time;
-  if (input.schedule !== undefined) patch.schedule = input.schedule;
-  // ⚠️ AQUI ESCREVIA-SE `last_heartbeat_at = now`, e a coluna ficou.
-  //
-  // Ela se chama "último sinal de vida" e registrava, na verdade, o CLIQUE na
-  // chave — nunca houve emissor de presença nenhum no produto. Enquanto o cron
-  // de auto-offline existia, esse carimbo era o que o derrubava 15 min depois;
-  // com o cron fora, virou escrita que ninguém lê.
-  //
-  // Parou de ser escrita, e a coluna NÃO foi removida: se alguém construir um
-  // emissor de presença de verdade, ela é o lugar — e limpa, sem carimbos de
-  // clique se fingindo de batida. Remover pediria migration e fecharia essa
-  // porta enquanto a decisão está aberta (ver o PR do plantão).
-
-  const { data: row, error } = await supabase
-    .from("attendant_availability")
-    .upsert(patch, { onConflict: "organization_id,user_id" })
-    .select(SELECT_COLS)
-    .single();
-
-  if (error) return fail("internal_error", error.message, 500, { requestId });
-
-  void audit({
-    action: "attendant.availability_changed",
-    actorUserId: authUser.id,
-    organizationId: activeOrg.orgId,
-    resourceType: "attendant_availability",
-    resourceId: targetUserId,
-    requestId,
-    metadata: {
-      target_user_id: targetUserId,
-      changed_by_self: isSelf,
-      fields_changed: Object.keys(input),
-      is_available: input.is_available ?? null,
-    },
-  });
-
-  return ok(row, { requestId });
+  const r = await gravarDisponibilidade(
+    supabase,
+    { organizationId: activeOrg.orgId, actorUserId: authUser.id, requestId },
+    targetUserId,
+    input,
+  );
+  if (r.ok) return ok(r.row, { requestId });
+  return r.motivo === "fora_da_equipe"
+    ? fail("not_found", t("Atendente não encontrado na organização."), 404, { requestId })
+    : fail("internal_error", r.detalhe, 500, { requestId });
 }

@@ -27,12 +27,12 @@ const PESADOS: Record<string, string[]> = {
   "ci.yml": ["verify-parte", "invariants-majors"],
   "e2e.yml": ["e2e-parte"],
   "perf.yml": ["build-and-size"],
-  "publish-image.yml": ["build-and-push", "juntar-manifestos", "imagem-do-app-sobe", "imagens-de-fundo-sobem"],
+  "publish-image.yml": ["build-and-push", "juntar-manifestos", "imagem-do-app-sobe", "imagens-de-fundo-sobem", "imagem-dos-trabalhadores", "publicar-trabalhadores"],
 };
 const SEM_GRUPO: Record<string, string[]> = {
   "ci.yml": ["verify", "invariants", "invariants-alcance"],
   "e2e.yml": ["e2e", "e2e-alcance"],
-  "publish-image.yml": ["imagens-ok", "promover-stable", "a-tag-veio-da-main"],
+  "publish-image.yml": ["imagens-ok", "promover-stable", "a-tag-veio-da-main", "stable-dos-trabalhadores", "trabalhadores-baixam-sem-login"],
 };
 
 // Todos os jobs declarados de um workflow — o bloco `jobs:`, recortado pela

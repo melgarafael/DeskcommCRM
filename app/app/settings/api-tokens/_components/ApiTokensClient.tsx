@@ -11,6 +11,7 @@ import {
   useRevokeApiToken,
   type CreatedApiToken,
 } from "@/hooks/team/useApiTokens";
+import { ESCOPO_TAREFAS_DE_TRABALHADOR } from "@/lib/api/escopos-do-token";
 import { copyToClipboard } from "@/lib/clipboard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -78,7 +79,7 @@ const SCOPES: { id: string; label: string }[] = [
   {
     id: "config:read",
     label:
-      "Ler a configuração do agente de IA e dos roteadores de IA (exige papel de administrador)",
+      "Ler a configuração da organização: agentes e roteadores de IA, funis, etiquetas, respostas rápidas, equipe atribuível, janelas de manutenção dos canais e modelos (exige papel de administrador)",
   },
   {
     id: "config:write",
@@ -119,10 +120,16 @@ const SCOPES: { id: string; label: string }[] = [
     label:
       "Marcar comparecimento na agenda (Realizado / Não compareceu) depois do horário, sem abrir a tela (exige também AGIR no CRM e tratar o token como operador ou gerente)",
   },
+  {
+    id: ESCOPO_TAREFAS_DE_TRABALHADOR,
+    label:
+      "Trabalhadores de IA: criar tarefas para a equipe e acompanhar o resultado (exige também tratar o token como gerente; aprovar mudanças e conectar contas continua só na tela)",
+  },
   { id: "audit:read", label: "Ler o log de auditoria" },
 ];
 
-export function ApiTokensClient() {
+/** `comTrabalhadores`: o módulo está instalado e a empresa o ligou. Sem isso, a permissão dele não teria uso. */
+export function ApiTokensClient({ comTrabalhadores = false }: { comTrabalhadores?: boolean }) {
   const tagDoIdioma = useTagDeIdioma();
   const t = useT();
   const { data, isLoading } = useApiTokens();
@@ -320,7 +327,7 @@ export function ApiTokensClient() {
             <div className="space-y-2">
               <Label>{t("Escopos")}</Label>
               <div className="flex flex-wrap gap-2">
-                {SCOPES.map((s) => (
+                {SCOPES.filter((s) => comTrabalhadores || s.id !== ESCOPO_TAREFAS_DE_TRABALHADOR).map((s) => (
                   <button
                     type="button"
                     key={s.id}

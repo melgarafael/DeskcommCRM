@@ -1,0 +1,262 @@
+# Contribuidor (peça opcional): prepara uma melhoria para o próprio sistema, num espaço sem ligação com o CRM.
+#
+# É OUTRO projeto do Docker, e não mais um pedaço do CRM: nenhuma rede, volume, variável, segredo ou pasta do CRM
+# aparece aqui. Quem o usa é o comando `contribuidor.sh`, sempre com `--env-file /dev/null` e o ambiente limpo.
+# Não some este arquivo aos do CRM, e nunca ponha aqui algo que venha do .env.
+#
+# Nada fica de pé entre um pedido e outro. Cada pedido passa por estes contêineres, nesta ordem:
+#   pastas    cria os volumes com o dono certo
+#   instalar  traz o programa de IA da origem oficial
+#   preparar  baixa o código público e as dependências; não vê o pedido nem a chave
+#   porta     tem a chave; é a única saída: o modelo de IA e a leitura do repositório público
+#   programa  roda o programa de IA, com terminal; só enxerga a porta
+#   conferir  depois que o programa morreu, compara as pastas e escreve o resultado; sem rede
+#   testar    roda os testes numa cópia limpa; sem rede
+#
+# Os blocos são escritos por extenso de propósito, como em docker-compose.trabalhadores.yml.
+name: deskcomm-contribuidor
+
+services:
+  pastas:
+    image: ${CONTRIBUIDOR_IMAGE:?use o comando contribuidor.sh}
+    pull_policy: ${CONTRIBUIDOR_PULL_POLICY:-missing}
+    build:
+      context: .
+      dockerfile: docker/trabalhadores/Dockerfile
+    command: ["true"]
+    user: "1002:1002"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 64m
+    memswap_limit: 64m
+    pids_limit: 16
+    network_mode: none
+    volumes:
+      - programas:/programas
+      - base:/base
+      - trabalho:/trabalho
+      - prova:/prova
+      - saida:/saida
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "2"
+    restart: "no"
+
+  instalar:
+    image: ${CONTRIBUIDOR_IMAGE:?use o comando contribuidor.sh}
+    pull_policy: ${CONTRIBUIDOR_PULL_POLICY:-missing}
+    build:
+      context: .
+      dockerfile: docker/trabalhadores/Dockerfile
+    entrypoint: ["python3", "/opt/contribuidor/instalar.py"]
+    user: "1002:1002"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    memswap_limit: 512m
+    pids_limit: 64
+    networks:
+      - saida
+    volumes:
+      - programas:/programas
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "2"
+    restart: "no"
+
+  preparar:
+    image: node:22.24.0-trixie@sha256:797b650165d4bcb42a5b09cf1322cd75269a46d9aa4c7dcfae4442f30b0380ea
+    pull_policy: missing
+    entrypoint: ["python3", "/programas/codigo/contribuidor/preparar.py"]
+    user: "1002:1002"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 2g
+    memswap_limit: 2g
+    pids_limit: 512
+    oom_score_adj: 1000
+    tmpfs:
+      - /tmp:uid=1002,gid=1002,mode=700,size=256m
+    environment:
+      HOME: /tmp
+      PYTHONDONTWRITEBYTECODE: "1"
+    networks:
+      - saida
+    volumes:
+      - programas:/programas:ro
+      - base:/base
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "2"
+    restart: "no"
+
+  porta:
+    image: ${CONTRIBUIDOR_IMAGE:?use o comando contribuidor.sh}
+    pull_policy: ${CONTRIBUIDOR_PULL_POLICY:-missing}
+    build:
+      context: .
+      dockerfile: docker/trabalhadores/Dockerfile
+    command: ["python3", "/opt/contribuidor/porta.py"]
+    user: "1001:1001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    memswap_limit: 256m
+    pids_limit: 128
+    tmpfs:
+      - /tmp:uid=1001,gid=1001,mode=700,size=16m
+    environment:
+      PROGRAMA: ${PROGRAMA:-claude_code}
+      TETO: ${TETO:-1}
+      COMMIT: ${COMMIT:-}
+    networks:
+      - interna
+      - saida
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "2"
+    restart: "no"
+
+  programa:
+    image: node:22.24.0-trixie@sha256:797b650165d4bcb42a5b09cf1322cd75269a46d9aa4c7dcfae4442f30b0380ea
+    pull_policy: missing
+    entrypoint: ["python3", "/programas/codigo/contribuidor/trabalhar.py"]
+    user: "1000:1000"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 2g
+    memswap_limit: 2g
+    pids_limit: 512
+    oom_score_adj: 1000 # se a memória do servidor acabar, é ele que cai, não o CRM
+    ulimits:
+      fsize: 1073741824 # nenhum arquivo passa de 1 GB; a soma quem vigia é o contribuidor.sh
+    tmpfs:
+      - /tmp:uid=1000,gid=1000,mode=700,size=512m,exec
+    environment:
+      PROGRAMA: ${PROGRAMA:-claude_code}
+      TETO: ${TETO:-1}
+      HOME: /tmp/casa
+      PYTHONDONTWRITEBYTECODE: "1"
+    networks:
+      - interna
+    volumes:
+      - programas:/programas:ro
+      - base:/base:ro
+      - trabalho:/trabalho
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "2"
+    restart: "no"
+
+  conferir:
+    image: node:22.24.0-trixie@sha256:797b650165d4bcb42a5b09cf1322cd75269a46d9aa4c7dcfae4442f30b0380ea
+    pull_policy: missing
+    entrypoint: ["python3", "/programas/codigo/contribuidor/conferir.py"]
+    user: "1002:1002"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    memswap_limit: 512m
+    pids_limit: 64
+    tmpfs:
+      - /tmp:uid=1002,gid=1002,mode=700,size=128m
+    environment:
+      HOME: /tmp
+      PYTHONDONTWRITEBYTECODE: "1"
+    network_mode: none
+    volumes:
+      - programas:/programas:ro
+      - base:/base:ro
+      - trabalho:/trabalho:ro
+      - saida:/saida
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "2"
+    restart: "no"
+
+  testar:
+    image: node:22.24.0-trixie@sha256:797b650165d4bcb42a5b09cf1322cd75269a46d9aa4c7dcfae4442f30b0380ea
+    pull_policy: missing
+    entrypoint: ["/usr/bin/env"]
+    user: "1003:1003"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 2g
+    memswap_limit: 2g
+    pids_limit: 512
+    oom_score_adj: 1000
+    init: true # recolhe o que um teste deixar para trás, e o faz parar quando mandam
+    ulimits:
+      fsize: 1073741824
+    tmpfs:
+      - /tmp:uid=1003,gid=1003,mode=700,size=512m,exec
+    environment:
+      HOME: /tmp
+      CI: "1"
+      PATH: /prova/repo/node_modules/.bin:/usr/local/bin:/usr/bin:/bin
+      NODE_OPTIONS: --max-old-space-size=1500
+      PYTHONDONTWRITEBYTECODE: "1"
+    network_mode: none
+    # sem working_dir em /prova: o Docker criaria a pasta na imagem, e o dono dela tomaria o volume ainda vazio
+    volumes:
+      - programas:/programas:ro
+      - base:/base:ro
+      - prova:/prova
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "2"
+    restart: "no"
+
+networks:
+  # O programa e a porta, e mais ninguém. `isolated` tira também o endereço do próprio servidor (Docker 28 ou mais novo).
+  interna:
+    internal: true
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+  saida:
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.enable_icc: "false"
+
+volumes:
+  programas:
+  base:
+  trabalho:
+  prova:
+  saida:

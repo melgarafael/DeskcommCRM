@@ -305,7 +305,7 @@ export async function salvarRascunhoDaVersao(
 // Publicar
 // ---------------------------------------------------------------------------
 
-function registrarPublicacao(
+export function registrarPublicacao(
   admin: SupabaseClient,
   orgId: string,
   r: { agent_id: string; version_id: string; previous_version_id: string | null; published_at: string },
@@ -329,7 +329,7 @@ function registrarPublicacao(
     });
 }
 
-function ferramentasInvalidas(toolIds: string[] | null | undefined): string[] {
+export function ferramentasInvalidas(toolIds: string[] | null | undefined): string[] {
   const validos = new Set<string>(VALID_TOOL_IDS as readonly string[]);
   return (toolIds ?? []).filter((t) => !toolIdAceito(t, validos));
 }

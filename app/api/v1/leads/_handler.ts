@@ -1730,6 +1730,12 @@ export interface MoveLeadAdminInput {
    * (issue #1536) — espelho do `lost_reason`, mesma disciplina de escrita.
    */
   won_reason?: string | null;
+  /**
+   * O que quem decidiu viu: se o negócio já não está assim, nada é escrito e a
+   * resposta é 409. Ausentes, vale só a corrida entre a leitura e a escrita.
+   */
+  expected_updated_at?: string;
+  expected_stage_id?: string;
 }
 
 export async function moveLeadHandler(
@@ -1755,6 +1761,15 @@ export async function moveLeadHandler(
       undefined,
       ctx.requestId,
       traduzir("Lead não encontrado.", ctx.idioma ?? "pt-BR"),
+    );
+  }
+  if (input.expected_stage_id !== undefined && input.expected_stage_id !== lead.stage_id) {
+    throw new ApiError(
+      409,
+      "lead_stage_changed_concurrent",
+      undefined,
+      ctx.requestId,
+      traduzir("Lead foi modificado concorrentemente.", ctx.idioma ?? "pt-BR"),
     );
   }
   // Mover negócio de pessoal é escrita para fora da operação (spec 21, etapa 12).
@@ -1936,7 +1951,9 @@ export async function moveLeadHandler(
           : {}),
       })
       .eq("id", leadId)
-      .eq("updated_at", lead.updated_at)
+      .eq("organization_id", ctx.organization_id)
+      // Quem compara é o banco: a coluna guarda microssegundos, o texto do chamador pode vir em outro fuso.
+      .eq("updated_at", input.expected_updated_at ?? lead.updated_at)
       .select("*"),
     ctx.actor,
   ).maybeSingle();
