@@ -108,6 +108,78 @@ describe("validateOutboundMedia", () => {
     expect(html.ok).toBe(false);
     if (!html.ok) expect(html.code).toBe("unsupported_media_type");
   });
+
+  // Reforço da recusa: conteúdo ativo por extensão e por MIME, mesmo quando o
+  // navegador declara um tipo de imagem válido (o MIME sozinho deixaria passar
+  // um `.html` renomeado, e a extensão sozinha deixaria passar o SVG sem nome).
+  it("com a marca do Documento, recusa páginas, scripts e atalhos pela extensão, mesmo com MIME de imagem", () => {
+    const comoDocumento = { comoDocumento: true };
+    for (const nome of [
+      "pagina.html",
+      "pagina.htm",
+      "pagina.xhtml",
+      "desenho.svg",
+      "script.js",
+      "modulo.mjs",
+      "atalho.lnk",
+      "site.url",
+      "chave.reg",
+      "macro.wsf",
+      "payload.psm1",
+      "pacote.msu",
+      "app.apk",
+      "imagem.dmg",
+      "rota.php",
+      "atalho.scf",
+      "ajuda.chm",
+      "pagina.mht",
+      "pagina.mhtml",
+      "pagina.xht",
+      "desenho.svgz",
+      "pacote.appx",
+      "pacote.msix",
+    ]) {
+      const r = validateOutboundMedia("image/png", 1000, nome, comoDocumento);
+      expect(r.ok, nome).toBe(false);
+      if (!r.ok) expect(r.code, nome).toBe("unsupported_media_type");
+    }
+    // Maiúsculas, extensão dupla, ponto e espaço no fim não escapam da regra.
+    for (const nome of ["SETUP.EXE", "foto.png.EXE", "contrato.pdf.exe", "pagina.HTML", "pagina.svg ", "x.exe."]) {
+      const r = validateOutboundMedia("application/octet-stream", 1000, nome, comoDocumento);
+      expect(r.ok, nome).toBe(false);
+    }
+    // A extensão é conferida no nome já limpo, o mesmo que segue para o cliente.
+    for (const nome of [
+      "x.exe\u200E",
+      "x.exe\u202C",
+      "x.exe\u0000",
+      "x.ex\u200Ee",
+      "x.html\u2069",
+      "x.exe\u200B",
+      "x.exe\u061C",
+    ]) {
+      const r = validateOutboundMedia("application/octet-stream", 1000, nome, comoDocumento);
+      expect(r.ok, JSON.stringify(nome)).toBe(false);
+      if (!r.ok) expect(r.code, JSON.stringify(nome)).toBe("unsupported_media_type");
+    }
+    // Conteúdo ativo também é recusado pelo MIME, mesmo sem extensão no nome.
+    for (const mime of ["image/svg+xml", "application/x-httpd-php", "application/x-shockwave-flash"]) {
+      const r = validateOutboundMedia(mime, 1000, "arquivo", comoDocumento);
+      expect(r.ok, mime).toBe(false);
+    }
+    // Os arquivos comuns continuam entrando como documento.
+    for (const [mime, nome] of [
+      ["application/pdf", "contrato.pdf"],
+      ["application/vnd.oasis.opendocument.text", "carta.odt"],
+      ["application/octet-stream", "foto.heic"],
+      ["application/json", "dados.json"],
+    ] as const) {
+      expect(validateOutboundMedia(mime, 1000, nome, comoDocumento), nome).toEqual({
+        ok: true,
+        kind: "document",
+      });
+    }
+  });
   // O teto vem da CONSTANTE, não de um literal: `51 * 1024 * 1024` escrito à mão
   // deixa de medir a recusa no dia em que o número mudar (o caso passa a ser
   // ACEITO e o teste inverte o contrato em silêncio).

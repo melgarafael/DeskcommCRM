@@ -6,7 +6,7 @@
  * de controle e de formatação de direção de texto saem, as pontas são aparadas e
  * o tamanho tem teto. Guarda por VALOR: não-string, vazio ou só-invisível → null.
  */
-const INVISIVEIS = /[\u0000-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+const INVISIVEIS = /[\u0000-\u001F\u007F-\u009F\u061C\u200B\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
 
 /**
  * A mesma classe, exportada para o envio (#4524) — a limpeza é UMA. Uma segunda
