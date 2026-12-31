@@ -14,7 +14,7 @@
  * e mostra as opções para TODO tipo de lista fechada — não só para `select`.
  */
 import { beforeEach, describe, it, expect, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { customFieldSchema, MAX_CAMPOS_DO_NEGOCIO } from "@/lib/schemas/settings";
@@ -1862,4 +1862,32 @@ describe("categorias de perda do funil (#4437)", () => {
     // motivos usam já respondem, e gravar a lista aqui criaria dado à toa.
     expect(patchSalvo()).not.toHaveProperty("lost_reason_categories");
   });
+});
+
+it("clicar nos rótulos do vocabulário e dos motivos foca os campos do próprio funil (#7483)", async () => {
+  const loja: PipelineRow = {
+    id: "22222222-2222-4222-8222-222222222222",
+    name: "Loja",
+    slug: "loja",
+    vocabulary: { lead: "Cliente", deal: "Pedido", won: "Pago", lost: "Cancelado" },
+    settings: { lost_reasons: ["Preço"], won_reasons: ["Prazo"] },
+  };
+  render(<PipelinesClient pipelines={[FUNIL, loja]} podeEditarConfig />);
+  // Com dois editores abertos, IDs repetidos desviariam o foco para o primeiro funil.
+  abrirEditores();
+
+  const editor = within(screen.getByTestId(`editor-${loja.id}`));
+  for (const [rotulo, valor] of [
+    ["Contato", "Cliente"],
+    ["Negócio", "Pedido"],
+    ["Ganho", "Pago"],
+    ["Perdido", "Cancelado"],
+    ["Motivos de perda (separados por vírgula)", "Preço"],
+    ["Motivos de ganho (separados por vírgula)", "Prazo"],
+  ] as const) {
+    const campo = editor.getByLabelText(rotulo);
+    expect(campo).toHaveValue(valor);
+    await userEvent.click(editor.getByText(rotulo, { selector: "label" }));
+    expect(campo).toHaveFocus();
+  }
 });
