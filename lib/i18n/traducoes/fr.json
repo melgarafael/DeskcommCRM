@@ -18146,5 +18146,7 @@
   "Campanha duplicada.": "Campagne dupliquée.",
   "Abrir cópia": "Ouvrir la copie",
   "{hora}h": "{hora}h",
-  "Guardrails": "Garde-fous"
+  "Guardrails": "Garde-fous",
+  "Cole exatamente isto em “URIs de redirecionamento autorizados”, na tela de credenciais do Google Cloud.": "Collez exactement ceci dans « URI de redirection autorisés », sur l’écran des identifiants Google Cloud.",
+  "ID do cliente": "ID client"
 }

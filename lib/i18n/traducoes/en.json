@@ -16746,5 +16746,7 @@
   "Campanha duplicada.": "Campaign duplicated.",
   "Abrir cópia": "Open copy",
   "{hora}h": "{hora}:00",
-  "Guardrails": "Guardrails"
+  "Guardrails": "Guardrails",
+  "Cole exatamente isto em “URIs de redirecionamento autorizados”, na tela de credenciais do Google Cloud.": "Paste exactly this into “Authorized redirect URIs” on the Google Cloud credentials screen.",
+  "ID do cliente": "Client ID"
 }

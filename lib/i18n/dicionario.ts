@@ -14649,6 +14649,8 @@ export const DICIONARIO: Traducoes = {
   "Tags": { es: "Etiquetas" },
 
   // ─── Agenda interativa (PR #382, entrou pela main durante este PR) ───
+  "Cole exatamente isto em “URIs de redirecionamento autorizados”, na tela de credenciais do Google Cloud.": { es: "Pega exactamente esto en “URIs de redirección autorizados”, en la pantalla de credenciales de Google Cloud." },
+  "ID do cliente": { es: "ID de cliente" },
   "Horários livres de": { es: "Horarios libres de" },
   "{hora}h": { es: "{hora}h" },
   "Você ainda não publicou seus horários de atendimento.": { es: "Todavía no has publicado tus horarios de atención." },
