@@ -26,7 +26,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { fireEvent, render, screen, cleanup, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, cleanup, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import { NAV_GROUPS } from "@/lib/navigation/catalogo";
@@ -370,5 +370,34 @@ describe("motivos de perda em botões, todos visíveis de uma vez (#6432 fatia 1
         .getAttribute("aria-pressed"),
     ).toBe("false");
     expect(confirmar.disabled).toBe(false);
+  });
+
+  describe("no celular fica a lista de sempre", () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it("lista os 12 motivos como rádios, sem os botões altos, e grava o escolhido", async () => {
+      // 375 px: só a consulta de tela estreita responde que sim.
+      vi.stubGlobal("matchMedia", (consulta: string) => ({
+        matches: consulta === "(width < 40rem)",
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }));
+      abrir(comFunil({ lost_reasons: MOTIVOS_12 }));
+
+      const lista = screen.getByRole("radiogroup", { name: "Motivo" });
+      expect(within(lista).getAllByRole("radio")).toHaveLength(MOTIVOS_12.length + 1);
+      expect(botoesDosMotivos()).toHaveLength(0);
+      expect(confirmar().disabled).toBe(true);
+
+      fireEvent.click(within(lista).getByRole("radio", { name: "Fora do perfil de cliente" }));
+      fireEvent.click(confirmar());
+
+      await waitFor(() => expect(apiPost).toHaveBeenCalledTimes(1));
+      expect(apiPost.mock.calls[0]![1]).toMatchObject({
+        lost_reason: "Fora do perfil de cliente",
+      });
+    });
   });
 });

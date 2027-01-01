@@ -614,7 +614,9 @@ test.describe("Lote 12 — #911 no TOQUE (sem hover)", () => {
       expect(moves).toEqual([]);
       await captura(page, "mover-04-janela-do-motivo");
 
-      await page.locator("button[data-motivo]").first().click();
+      // Celular (390 px): a lista de rádios, não os botões de 44 px (#6432).
+      await expect(page.locator("button[data-motivo]")).toHaveCount(0);
+      await page.locator('input[name="lost-reason"]').first().check();
       const perda = page.waitForResponse(
         (r) => r.url().includes(`/leads/${ids.movido}/move`) && r.request().method() === "POST",
       );
