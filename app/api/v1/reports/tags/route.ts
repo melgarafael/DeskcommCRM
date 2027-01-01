@@ -254,6 +254,8 @@ export async function GET(req: NextRequest): Promise<Response> {
       .from("conversations")
       .select(COLUNAS, contar ? { count: "exact" } : undefined)
       .eq("organization_id", authz.organizationId)
+      // Untagged conversations contribute nothing and can fill every page before the first tag.
+      .neq("tags", "{}")
       .or(naJanela)
       .order("service_started_at", { ascending: false })
       .order("created_at", { ascending: false })
