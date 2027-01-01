@@ -10,6 +10,7 @@
  * `limiteMax` e teto de bytes da conexão (`max_response_bytes`, com
  * `truncado: true` quando corta).
  */
+import { cortarPelosTetos } from "../../corte";
 import { LeituraInvalidaError, SINTAXE_MYSQL, montarConsultaCom, serializarLinha } from "../../montagem";
 import type { ResultadoDeLeitura } from "../../leitura";
 import type { PedidoDeLeitura } from "../../types";
@@ -49,34 +50,6 @@ export async function executarReceitaMysql(
   const resultado = await consultarMysql<Record<string, unknown>>(pool, consulta.sql, consulta.valores);
 
   const colunas = resultado.fields.map((f) => f.name);
-  let linhas = resultado.rows.map((l) => serializarLinha(l, "0x"));
-
-  // Corte pelo teto de itens da receita (opcoes.limiteMax).
-  const limiteMax = Math.max(1, Math.floor(opcoes.limiteMax) || 1);
-  let truncado = false;
-  if (linhas.length > limiteMax) {
-    linhas = linhas.slice(0, limiteMax);
-    truncado = true;
-  }
-
-  // Teto de bytes da resposta: mesmo mecanismo da tool crm_query_external_data.
-  const linhasDevolvidas: Record<string, unknown>[] = [];
-  let bytes = 0;
-  for (const linha of linhas) {
-    const tamanho = JSON.stringify(linha).length;
-    if (linhasDevolvidas.length > 0 && bytes + tamanho > maxResponseBytes) {
-      truncado = true;
-      break;
-    }
-    linhasDevolvidas.push(linha);
-    bytes += tamanho;
-  }
-
-  return {
-    colunas,
-    linhas: linhasDevolvidas,
-    limite: limiteMax,
-    offset: 0,
-    truncado,
-  };
+  const linhas = resultado.rows.map((l) => serializarLinha(l, "0x"));
+  return { colunas, offset: 0, ...cortarPelosTetos(linhas, opcoes.limiteMax, maxResponseBytes) };
 }

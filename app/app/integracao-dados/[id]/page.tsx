@@ -22,6 +22,8 @@ import ReceitasProntas from "./_components/ReceitasProntas";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { urlDaLoja } from "@/lib/external-db/loja-woocommerce";
+import type { TipoBanco } from "@/lib/external-db/types";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -63,12 +65,14 @@ export default async function ConexaoExternaPage({
     enabled: boolean;
     source_mode: "all" | "list";
     sources_count: number;
-    db_type: "postgres" | "mysql" | "oracle";
+    db_type: TipoBanco;
     customer_key_column: string | null;
   };
 
   const canWrite =
     (user.is_platform_admin && !user.support) || ROLE_RANK[activeOrg.role] >= ROLE_RANK.admin;
+  // A loja pela chave da API não tem tabelas: nem para marcar, nem para explorar.
+  const ehLoja = conexao.db_type === "woocommerce_api";
   const abertoInicial = fontes === "1" || (conexao.source_mode === "list" && conexao.sources_count === 0);
 
   return (
@@ -76,7 +80,7 @@ export default async function ConexaoExternaPage({
       <header>
         <h1 className="text-2xl font-semibold tracking-tight">{conexao.label}</h1>
         <p className="text-sm text-muted-foreground">
-          {conexao.host}:{conexao.port}/{conexao.database_name} · {conexao.username} ·{" "}
+          {ehLoja ? urlDaLoja(conexao) : `${conexao.host}:${conexao.port}/${conexao.database_name}`} · {conexao.username} ·{" "}
           {traduzir("somente leitura", idioma)}
         </p>
       </header>
@@ -87,12 +91,14 @@ export default async function ConexaoExternaPage({
         </div>
       )}
 
-      <PainelDeFontes
-        connectionId={conexao.id}
-        canWrite={canWrite}
-        colunaDoCliente={conexao.customer_key_column}
-        abertoInicial={abertoInicial}
-      />
+      {!ehLoja && (
+        <PainelDeFontes
+          connectionId={conexao.id}
+          canWrite={canWrite}
+          colunaDoCliente={conexao.customer_key_column}
+          abertoInicial={abertoInicial}
+        />
+      )}
 
       <ReceitasProntas
         connectionId={conexao.id}
@@ -100,9 +106,11 @@ export default async function ConexaoExternaPage({
         canWrite={canWrite}
       />
 
-      <div className="flex min-h-[520px] flex-1 flex-col">
-        <ExploradorDeDados connectionId={conexao.id} soLiberadas={conexao.source_mode === "list"} />
-      </div>
+      {!ehLoja && (
+        <div className="flex min-h-[520px] flex-1 flex-col">
+          <ExploradorDeDados connectionId={conexao.id} soLiberadas={conexao.source_mode === "list"} />
+        </div>
+      )}
     </div>
   );
 }

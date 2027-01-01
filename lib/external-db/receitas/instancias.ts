@@ -9,9 +9,12 @@
  */
 import { z } from "zod";
 
+import { randomId } from "@/lib/random-id";
+
 import { destinoDoInteresseSchema } from "./destino-do-interesse";
 import { IDS_DAS_RECEITAS, receitaDe } from "./registro";
 import type { InstanciaDeReceita } from "./tipos";
+import { RECEITA_WOOCOMMERCE_PRODUTOS } from "./woocommerce";
 
 const MAX_INSTANCIAS = 20;
 
@@ -32,6 +35,18 @@ export const instanciaDeReceitaSchemaItem = z
     destino_do_interesse: destinoDoInteresseSchema.nullable().optional(),
   })
   .strict();
+
+/** A receita que nasce junto com a loja ligada pela chave da API. */
+export function receitaDeProdutosDaLoja(): InstanciaDeReceita {
+  return {
+    id: randomId(),
+    receita: RECEITA_WOOCOMMERCE_PRODUTOS.id,
+    rotulo: RECEITA_WOOCOMMERCE_PRODUTOS.rotulo,
+    descricao: "",
+    fixos: {},
+    ativa: true,
+  };
+}
 
 /**
  * Erro de "fixos" inválidos.

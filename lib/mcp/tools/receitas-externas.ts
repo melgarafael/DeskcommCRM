@@ -27,8 +27,10 @@ import { abrirAcesso } from "@/lib/external-db/acesso";
 import { lerReceitasDoBanco } from "@/lib/external-db/receitas/instancias";
 import { orientacaoDeInteresse } from "@/lib/external-db/receitas/destino-do-interesse";
 import { nomesDoDestinoValido } from "@/lib/external-db/receitas/destino-no-banco";
+import { executarReceitaPronta } from "@/lib/external-db/receitas/executar";
 import { limiteDaReceita } from "@/lib/external-db/receitas/limite";
 import { receitaDe } from "@/lib/external-db/receitas/registro";
+import type { MotorReceita } from "@/lib/external-db/receitas/tipos";
 import type { McpContext, McpToolDefinition } from "@/lib/mcp/types";
 
 const AVISO_DADOS_NAO_CONFIAVEIS =
@@ -250,7 +252,7 @@ export const crmConsultarReceita: McpToolDefinition<typeof consultaReceitaShape>
     if (!receita) {
       return { erro: "nao_encontrada", mensagem: "essa receita não existe." };
     }
-    if (!receita.motores.includes(conexoes.db_type as "mysql" | "postgres")) {
+    if (!receita.motores.includes(conexoes.db_type as MotorReceita)) {
       return {
         erro: "receita_incompativel_com_o_motor",
         mensagem: "esta receita não roda no motor desta conexão.",
@@ -281,12 +283,14 @@ export const crmConsultarReceita: McpToolDefinition<typeof consultaReceitaShape>
       termos: (buscaValidada as { termos?: unknown[] })?.termos,
     });
 
-    let sql = "";
-    let valores: unknown[] = [];
+    let resultado;
     try {
-      const montada = receita.montar(instancia.fixos, buscaValidada, limiteItens);
-      sql = montada.sql;
-      valores = montada.valores;
+      resultado = await executarReceitaPronta(acesso.dialeto, receita, {
+        fixos: instancia.fixos,
+        busca: buscaValidada,
+        limite: limiteItens,
+        limiteMax,
+      });
     } catch (err) {
       // A busca bate com o mapeamento da instância? Se não bater, é ERRO
       // LEGÍVEL — devolver a lista inteira como se o filtro tivesse sido
@@ -294,23 +298,6 @@ export const crmConsultarReceita: McpToolDefinition<typeof consultaReceitaShape>
       if (err instanceof Error && err.name === "ErroDeFiltroDesconhecido") {
         return { erro: "filtro_invalido", mensagem: err.message };
       }
-      return { erro: "falha_na_leitura", mensagem: "não foi possível consultar o banco de origem agora." };
-    }
-
-    let resultado;
-    try {
-      resultado = await acesso.dialeto.executarReceita(
-        {
-          sql,
-          valores,
-          // As tabelas e colunas saem dos FIXOS: a receita do WordPress só pede
-          // as tabelas de categoria quando o administrador mapeou alguma.
-          tabelas: receita.tabelas(instancia.fixos),
-          colunasPorTabela: receita.colunas(instancia.fixos),
-        },
-        { limiteMax },
-      );
-    } catch (err) {
       if (err instanceof Error && err.name === "FonteNaoLiberadaError") {
         return {
           erro: "fonte_nao_liberada",

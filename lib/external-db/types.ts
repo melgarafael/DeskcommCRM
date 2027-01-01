@@ -13,8 +13,8 @@ export type ModoTls = "disable" | "prefer" | "require" | "verify-ca" | "verify-f
 /** Modos das fontes liberadas, alinhados ao CHECK de `external_db_connections.source_mode`. */
 export type ModoDeFontes = "all" | "list";
 
-/** Motores aceitos, alinhados ao CHECK de `external_db_connections.db_type`. Mais motores que a API aceita hoje: ver `TIPOS_DE_BANCO_ACEITOS` em `schemas.ts`. */
-export type TipoBanco = "postgres" | "mysql" | "oracle";
+/** `woocommerce_api` não é banco: é a loja lida pela chave da API (`loja-woocommerce.ts`). Motores aceitos, alinhados ao CHECK de `external_db_connections.db_type`. Mais motores que a API aceita hoje: ver `TIPOS_DE_BANCO_ACEITOS` em `schemas.ts`. */
+export type TipoBanco = "postgres" | "mysql" | "oracle" | "woocommerce_api";
 
 /**
  * Conexão já decifrada, pronta para abrir o pool.

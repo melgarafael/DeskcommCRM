@@ -24,6 +24,9 @@ const PREFIXO_REGEX = /^[A-Za-z0-9_]{1,20}$/;
 /** Teto desta fatia: o C2 (custo em tokens de uma resposta de receita) não foi medido. */
 export const TETO_ITENS_WOOCOMMERCE = 5;
 
+/** O que a coluna `variacoes` diz quando a loja não respondeu por elas. */
+export const VARIACOES_NAO_LIDAS = "não foi possível ler as variações agora";
+
 /** Máximo de termos de busca em uma única chamada. */
 export const MAX_TERMOS_WOOCOMMERCE = 4;
 
@@ -70,7 +73,7 @@ type BuscaWoocommerce = z.output<typeof PARAMETROS_DA_BUSCA_WOOCOMMERCE>;
 export const RECEITA_WOOCOMMERCE_PRODUTOS: DefinicaoDeReceita = {
   id: "woocommerce-produtos",
   familia: "woocommerce",
-  motores: ["mysql"],
+  motores: ["mysql", "woocommerce_api"],
   rotulo: "Produtos da loja WooCommerce",
   resumo: "Os produtos publicados da loja: título, preço, SKU e estoque.",
   descricao:
@@ -81,6 +84,7 @@ export const RECEITA_WOOCOMMERCE_PRODUTOS: DefinicaoDeReceita = {
     '(ex.: "camisetas e sorvetes" vira termos: ["camiseta", "sorvete"]). ' +
     "Cada termo casa com as palavras dele (em qualquer forma aceita) em título, SKU ou resumo (post_excerpt). " +
     "O teto é o limite vezes o número de termos (até 20). Sem foto e sem funil nesta fatia (R4/R5 ficam para depois). " +
+    "Se a linha trouxer `variacoes`, o preço e o estoque que valem são os de cada variação. " +
     "Se um termo não trouxer nada, tente um sinônimo numa nova chamada.",
   parametrosFixos: PARAMETROS_FIXOS_WOOCOMMERCE,
   parametrosDaBusca: PARAMETROS_DA_BUSCA_WOOCOMMERCE,
