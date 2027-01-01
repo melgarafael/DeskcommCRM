@@ -964,8 +964,8 @@ describe("Ensaio e resultados", () => {
   it.each([
     ["pior", "mais_correta", "A de hoje é mais correta."],
     ["melhor", "mais_correta", "A nova é mais correta."],
-    ["pior", "inventou", "A nova afirmou algo que não foi ensinado."],
-    ["melhor", "inventou", "A de hoje afirmou algo que não foi ensinado."],
+    ["pior", "inventou", "A nova contradiz a conversa, o que se esperava ou um documento da empresa."],
+    ["melhor", "inventou", "A de hoje contradiz a conversa, o que se esperava ou um documento da empresa."],
     ["pior", "equivalente", "No conjunto, a de hoje serve melhor."],
     ["igual", "equivalente", "As duas servem igualmente."],
     ["igual", "mais_clara", "Nenhuma das duas foi melhor que a outra."],

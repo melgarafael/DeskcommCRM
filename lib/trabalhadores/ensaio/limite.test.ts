@@ -6,6 +6,7 @@ import { costCentsComDegrau } from "@/lib/agent-engine/edge/llm/pricing";
 import { createFakeRegistry } from "@/lib/agent-engine/edge/llm/providers";
 import { PROVEDOR_POR_ASSINATURA } from "@/lib/ai/pontos/provedores";
 
+import { TETOS_DO_ENSAIO } from "./ensaio";
 import { limitarGasto } from "./limite";
 
 const MODELO = "claude-haiku-4-5";
@@ -68,6 +69,13 @@ describe("limitarGasto", () => {
     const limite = limitarGasto(semPreco, 50_000);
     await expect(chamar(limite.envolver(registro), MODELO, 500, "a".repeat(200_000))).rejects.toThrow("limite_de_custo");
     expect([limites, limite.gasto(), limite.recusou()]).toEqual([[], 0, true]);
+  });
+
+  it("a comparação com conversa longa e documentos cabe na reserva, em modelo caro", async () => {
+    const { limites, registro } = fornecedor("nada");
+    const pedido = "ação ".repeat((12 * 500 + 2 * 500 + 2_000 + TETOS_DO_ENSAIO.letrasDosDocumentos) / 5);
+    await chamar(limitarGasto(semPreco, TETOS_DO_ENSAIO.reservaDaComparacao).envolver(registro), "claude-opus-5", 200, pedido);
+    expect(limites).toEqual([200]);
   });
 
   it("texto denso cabe no teto mesmo valendo um token por byte", async () => {
