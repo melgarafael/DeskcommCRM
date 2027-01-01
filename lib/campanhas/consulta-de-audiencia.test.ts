@@ -121,6 +121,7 @@ function bancoFalso(
   negocios: Negocio[],
   criados: Record<string, string> = {},
   maxRows = MAX_ROWS,
+  mergedInto: Record<string, string> = {},
 ) {
   const urls: string[] = [];
   const contatosBase = contatos.map((id, i) => ({ id, created_at: criados[id] ?? quando(i) }));
@@ -140,9 +141,10 @@ function bancoFalso(
           // é o TAMANHO da URL, a ordem/corte global e o keyset.
           const filtroIds = url.searchParams.getAll("id").find((v) => v.startsWith("in."));
           const permitidos = filtroIds ? new Set(filtroIds.slice(4, -1).split(",")) : null;
+          const skipMerged = url.searchParams.get("is_merged_into") === "is.null";
           const linhas = aplicarOrdem(
             aplicarOr(
-              contatosBase.filter((c) => !permitidos || permitidos.has(c.id)),
+              contatosBase.filter((c) => (!permitidos || permitidos.has(c.id)) && (!skipMerged || !mergedInto[c.id])),
               or,
             ),
             order,
@@ -222,6 +224,25 @@ async function candidatos(sb: ReturnType<typeof bancoFalso>["sb"]) {
 
 describe("explicit campaign audience", () => {
   const selected = uuid(3);
+
+  it("drops a manual selection merged after preview without adding the unselected survivor", async () => {
+    const absorbed = uuid(1);
+    const survivor = uuid(2);
+    const mergedInto: Record<string, string> = {};
+    const banco = bancoFalso([absorbed, survivor, selected], [], {}, MAX_ROWS, mergedInto);
+    const input = {
+      organizationId: ORG,
+      filtro: filtroDeAudienciaSchema.parse({ incluir_contatos: [absorbed, selected] }),
+      agora: new Date(Date.UTC(2026, 5, 1)),
+    };
+    const preview = await buscarCandidatos(banco.sb, input);
+    expect(preview.candidatos.map((c) => c.contactId)).toEqual([absorbed, selected]);
+
+    mergedInto[absorbed] = survivor;
+    const snapshot = await buscarCandidatos(banco.sb, input);
+    expect(snapshot.candidatos.map((c) => c.contactId)).toEqual([selected]);
+    cercaDeOrganizacao(banco);
+  });
 
   it.each([
     { name: "manual selection only", filter: {} },
