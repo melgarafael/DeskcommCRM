@@ -1095,12 +1095,12 @@ function PipelineEditor({
   // O texto CSV de importação de opções (#2521), por chave de campo — vive só
   // enquanto a pessoa cola; "Importar" o transforma em opções e o limpa.
   const [csvDeOpcoes, setCsvDeOpcoes] = useState<Record<string, string>>({});
-  const [fields, setFields] = useState<CustomFieldDef[]>(camposDoFunil(pipeline.settings));
   // Qual seletor "Mostrar só quando" está aberto (`campo-condição`). A lista de
   // campos de cada seletor é a lista inteira, e o Radix monta o conteúdo de um
   // seletor FECHADO também: com 100 campos eram ~10 mil itens montados para
   // abrir o editor. Só o aberto monta a lista.
   const [condicaoAberta, setCondicaoAberta] = useState<string | null>(null);
+  const [fields, setFields] = useState<CustomFieldDef[]>(camposDoFunil(pipeline.settings));
   /**
    * OS ATALHOS DO CARD (#3487) — os botões que abrem outro sistema com o dado
    * do cliente. O estado nasce do que está GRAVADO (não de uma lista vazia):
