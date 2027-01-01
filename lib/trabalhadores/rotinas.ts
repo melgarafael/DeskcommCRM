@@ -426,6 +426,7 @@ export async function simularRotina(admin: SupabaseClient, orgId: string, id: st
 /** As mesmas recusas de `fn_trabalhadores_rodar_rotina`, sem gravar o disparo. */
 async function impedimento(admin: SupabaseClient, orgId: string, r: LinhaDaRotina): Promise<string | null> {
   if (r.situacao !== "ativa") return "rotina_pausada";
+  if (r.motivo_pausa === "login_vencido") return "login_vencido";
   const autorVale = await chamar<boolean>(admin, "fn_trabalhadores_autor_vale", { p_org: orgId, p_autor: r.criada_por });
   if (!autorVale) return "autor_sem_acesso";
   const trabalhador = await ler<{ id: string } | null>(

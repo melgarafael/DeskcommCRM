@@ -123,6 +123,8 @@ export interface TarefaResumo extends PendenciasDaTarefa {
   filhas_encerradas: number;
   /** Só na fila, lido na hora. Nulo: nada falta, e ela começa quando chegar a vez. */
   falta: FaltaParaComecar | null;
+  /** Com `limite_da_conta`, quando a conta volta e a tarefa continua sozinha. Nulo: o fornecedor não disse. */
+  falta_ate: string | null;
   criada_em: string;
   atualizada_em: string;
   encerrada_em: string | null;

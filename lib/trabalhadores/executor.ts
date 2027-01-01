@@ -205,6 +205,27 @@ export async function receberSinal(admin: SupabaseClient, e: z.output<typeof sin
   return chamar(admin, "fn_trabalhadores_sinal", { p_execucao: e.execucao_id, p_posse: e.posse_id, p_uso: dela.uso });
 }
 
+/** A fila desiste em sete dias: uma volta mais longe que isto, ou no passado, vale como hora desconhecida. */
+const LIMITE_MAIS_LONGO_MS = 6 * 86_400_000;
+
+/** Antes de encerrar: é por esta hora que o banco decide se a tarefa espera. Só a posse atual, e só enquanto ela roda. */
+async function segurarConta(admin: SupabaseClient, orgId: string, e: { execucao_id: string; posse_id: string }, ate: string): Promise<void> {
+  const falta = Date.parse(ate) - Date.now();
+  if (falta <= 0 || falta > LIMITE_MAIS_LONGO_MS) return;
+  const rodando = await ler<{ conta_id: string | null } | null>(
+    admin
+      .from("trabalhadores_execucoes").select("conta_id")
+      .eq("organization_id", orgId).eq("id", e.execucao_id).eq("posse_id", e.posse_id).eq("modalidade", "conta").eq("situacao", "rodando")
+      .maybeSingle(),
+    "trabalhadores_execucoes",
+  );
+  if (!rodando?.conta_id) return;
+  await ler(
+    admin.from("trabalhadores_contas").update({ limite_ate: ate }).eq("organization_id", orgId).eq("id", rodando.conta_id),
+    "trabalhadores_contas",
+  );
+}
+
 /** Uma vez por execução: quando a resposta se perde na rede, o porteiro repete o encerramento. */
 async function guardarCausa(
   admin: SupabaseClient,
@@ -236,6 +257,7 @@ export async function receberFim(admin: SupabaseClient, e: z.output<typeof encer
       request_id: requestId, execucao_id: e.execucao_id, error: erro instanceof Error ? erro.message.slice(0, 300) : "desconhecido",
     }),
   );
+  if (e.motivo === "limite_do_plano" && e.limite_ate) await segurarConta(admin, dela.orgId, e, e.limite_ate);
   const situacao = await encerrar(admin, e, e.motivo, dela.uso);
   if (situacao === "falhou" && e.motivo === "erro_do_programa" && e.causa) {
     // A execução já terminou: sem a causa, a tela mostra o motivo genérico.

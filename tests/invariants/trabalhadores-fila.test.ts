@@ -653,7 +653,7 @@ describe("Trabalhadores: registro", () => {
           and not has_function_privilege('service_role', p.oid, 'execute') order by 1`);
     expect(internas.map((l) => l.nome.replace("fn_trabalhadores_", ""))).toEqual([
       "alvo_recusado", "arvore", "assentar", "cancelar", "casos", "comprometido", "conferir_responsaveis", "conferir_titular", "conferir_verba", "copias", "dependencia", "encerrar_tarefa", "enfileirar",
-      "entregou", "fechar", "fechar_proposta", "fichas", "filhas_abertas", "gasto_do_mes", "gravar_uso", "ligacoes", "limite_apagado", "papel", "pedido_novo", "pendencia", "pessoa_entrou", "por_negocio", "quem_decidiu", "raizes_acima", "recebem", "redigir_casos", "redigir_copias", "refazer_limpeza", "responsaveis", "rodar_rotina", "soltar_copias", "teto", "travar",
+      "entregou", "fechar", "fechar_proposta", "fichas", "filhas_abertas", "gasto_do_mes", "gravar_uso", "ligacoes", "limite_apagado", "login_vencido", "papel", "pedido_novo", "pendencia", "pessoa_entrou", "por_negocio", "quem_decidiu", "raizes_acima", "recebem", "redigir_casos", "redigir_copias", "refazer_limpeza", "responsaveis", "rodar_rotina", "soltar_copias", "teto", "travar",
     ]);
     const gatilhos = await valor(
       `select count(*)::int from pg_proc where proname like '%trabalhadores%' and prorettype = 'trigger'::regtype

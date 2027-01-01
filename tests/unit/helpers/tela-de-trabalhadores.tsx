@@ -69,6 +69,7 @@ export const tarefa = (campos: Partial<TarefaResumo> = {}): TarefaResumo => ({
   sem_confirmacao: 0,
   aplicando: false,
   falta: null,
+  falta_ate: null,
   criada_em: "2026-12-21T12:00:00Z",
   atualizada_em: "2026-12-21T12:00:00Z",
   encerrada_em: null,

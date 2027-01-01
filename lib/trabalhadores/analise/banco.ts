@@ -40,6 +40,7 @@ const RECUSAS_DO_BANCO: Readonly<Record<string, string>> = {
   conta_de_outra_pessoa: "Este trabalhador usa a conta de outra pessoa, e só quem conectou a conta pode fazer isso. Escolha outro trabalhador.",
   alvo_fora: "Um dos clientes citados não pode mais ser usado aqui.",
   prova_nao_lida: "Só dá para citar mensagem que esta tarefa leu.",
+  execucao_encerrada: "Esta execução já terminou. Encerre.",
   tarefa_redigida: APAGADO,
   achado_redigido: APAGADO,
 };

@@ -5223,5 +5223,6 @@ Para percorrer J88.1 a J88.4 à mão, `pnpm demo:trabalhadores` ([guia](../runbo
 | J88.14 | Entrar como gerente e como atendente | P1 | Cada papel vê só o que pode | spec `trabalhadores-dia-a-dia` |
 | J88.15 | Celular de 390 px, e criar e cancelar uma tarefa só pelo teclado | P1 | Nenhuma das nove telas rola para o lado (0 px de sobra, medido); o teclado alcança cada passo, da criação ao cancelamento | spec `trabalhadores-dia-a-dia` |
 | J88.16 | A demonstração inteira pela tela, e depois `--apagar` | P1 | As duas empresas aparecem, as experiências funcionam e nada fica no banco | percorrida pela tela em 2026-12-30 |
+| J88.17 | A conta chega ao limite com a tarefa rodando; outra conta vence com uma rotina ligada | P1 | A tarefa diz até quando espera e continua sozinha, sem caixa de falha; a rotina não cria tarefa e pede para reconectar; o mesmo em 390 px | spec `trabalhadores-dia-a-dia` |
 
 **Não provado pela tela:** as specs ainda não rodaram no CI com esta versão; nenhum caso usou um modelo de IA de verdade; e nenhuma mensagem do retorno saiu por um WhatsApp real.
