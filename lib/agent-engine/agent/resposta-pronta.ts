@@ -45,6 +45,8 @@ interface Resposta {
   /** Resolve no endereço validado, ou `null` quando a resposta sai só com o texto. */
   imagem: Promise<string | null>;
   jaEnviada: boolean;
+  /** Valores em reais dos outros textos da mesma consulta, como o detalhamento do total. */
+  valoresDoDetalhe: ReadonlySet<string>;
 }
 
 const objeto = (v: unknown): Campos | null =>
@@ -151,6 +153,13 @@ function valoresEmReais(texto: string): string[] {
   });
 }
 
+/** Os textos com valor em reais, em qualquer profundidade dos dados. */
+function textosComValor(v: unknown): string[] {
+  if (typeof v === 'string') return valoresEmReais(v).length > 0 ? [v] : [];
+  if (typeof v !== 'object' || v === null) return [];
+  return Object.values(v).flatMap(textosComValor);
+}
+
 const recusa = (code: string, message: string) => ({ ok: false as const, error: { code, message } });
 
 export interface OpcoesDaResposta {
@@ -209,8 +218,6 @@ export function criarRespostaProntaDoTurno(o: OpcoesDaResposta) {
         ? buscarImagemPendente(texto, consultar)
         : Promise.resolve(pronta);
     const jaEnviada = enviadasNoTurno.has(texto) || (await o.jaEnviadas(partesDaResposta(texto)).catch(() => false));
-    resposta = { texto, imagem, jaEnviada };
-    o.aoReceber(texto);
     // Sem o texto nem o endereço: o que o modelo não vê, ele não reescreve nem grava no rastro.
     // Vale também para outro campo que repita um dos dois.
     const resto = Object.fromEntries(
@@ -218,18 +225,25 @@ export function criarRespostaProntaDoTurno(o: OpcoesDaResposta) {
         ([campo, v]) => campo !== 'resposta_pronta' && v !== texto && (v !== recebida.imagem || v === ''),
       ),
     );
+    const detalhes = textosComValor(resto);
+    resposta = { texto, imagem, jaEnviada, valoresDoDetalhe: new Set(detalhes.flatMap(valoresEmReais)) };
+    for (const t of [texto, ...detalhes]) o.aoReceber(t);
     return {
       dados: {
         ...resto,
         resposta_guardada: true,
         com_imagem: pronta !== null || pendente,
         ja_enviada: jaEnviada,
-        como_enviar: jaEnviada
+        como_enviar: (jaEnviada
           ? 'O cliente JÁ recebeu esta mesma resposta nesta conversa e nada mudou. Não envie de novo nem repita os valores: ' +
             'siga a conversa. Só se ele pedir para receber outra vez, chame enviar_resposta_pronta com cliente_pediu_de_novo.'
           : 'A mensagem completa e a imagem estão guardadas. Para apresentar, chame enviar_resposta_pronta: ela sai igual ao ' +
             'que o sistema montou. Não escreva valores nem resuma a resposta em send_message; antes dela cabe uma frase ' +
-            'curta sem valores, e depois só uma pergunta de fechamento.',
+            'curta sem valores, e depois só uma pergunta de fechamento.') +
+          (detalhes.length > 0
+            ? ' Se o cliente pediu um detalhe dos valores que está nestes dados, com a resposta já recebida mande por ' +
+              'send_message o texto do detalhe como veio, sem calcular, dividir nem mudar valores.'
+            : ''),
       },
     };
   }
@@ -290,7 +304,8 @@ export function criarRespostaProntaDoTurno(o: OpcoesDaResposta) {
       },
 
     /**
-     * O `send_message` comum, num turno com resposta: valor em reais só sai pela resposta. Na segunda
+     * O `send_message` comum, num turno com resposta: valor em reais só sai pela resposta. Com ela já
+     * recebida, passam também os valores do detalhe que veio na mesma consulta. Na segunda
      * tentativa quem sai é a própria resposta, para o cliente não ficar sem resposta.
      */
     guardarFala:
@@ -301,9 +316,13 @@ export function criarRespostaProntaDoTurno(o: OpcoesDaResposta) {
         const corpo = objeto(args)?.body;
         const valores = typeof corpo === 'string' ? valoresEmReais(corpo) : [];
         if (valores.length === 0) return seguir();
-        if (resposta.jaEnviada && !enviadasNoTurno.has(resposta.texto)) {
+        if (resposta.jaEnviada) {
+          const { valoresDoDetalhe } = resposta;
           const daResposta = new Set(valoresEmReais(resposta.texto));
-          if (valores.every((v) => daResposta.has(v))) return seguir();
+          const conhecidos = valores.every((v) => daResposta.has(v) || valoresDoDetalhe.has(v));
+          // Logo depois da resposta, só o que ela ainda não disse: o resto seria repetição.
+          const acrescenta = valores.some((v) => !daResposta.has(v));
+          if (conhecidos && (acrescenta || !enviadasNoTurno.has(resposta.texto))) return seguir();
         }
         recusasDeValor += 1;
         if (!resposta.jaEnviada && recusasDeValor >= 2) {

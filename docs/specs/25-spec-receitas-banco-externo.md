@@ -694,6 +694,10 @@ O que a ferramenta devolve em `structuredContent`:
 - **Sem repetir.** Consulta igual no mesmo turno usa o resultado que já veio; texto já enviado na conversa nos últimos
   7 dias só sai de novo se o cliente pedir. Texto que sai dividido é reconhecido parte por parte.
 - **Valor em reais** em `send_message` é recusado no turno com resposta pronta. Na segunda tentativa sai a própria resposta.
+- **Detalhe dos valores.** A mesma consulta pode trazer, em outro campo de texto, o detalhamento do total (por exemplo,
+  quanto cabe a cada contrato). Com a resposta já recebida pelo cliente, `send_message` aceita os valores desses textos,
+  além dos da própria resposta. Valor que não veio na consulta continua recusado, inclusive o total dividido pelo modelo.
+  A conferência é por valor: ela não verifica a que item cada valor foi atribuído.
 - Aviso de IA (`disclosure`) e saída configurável continuam podendo acrescentar texto antes ou depois dela.
 - Modo assistido: o rascunho leva o texto fiel; a imagem não vai junto, como na R4.
 

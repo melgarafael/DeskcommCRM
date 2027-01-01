@@ -222,6 +222,46 @@ describe('o modelo não reescreve a resposta', () => {
     expect(await c.falar({ body: 'Consigo R$ 12.000,00.' })).toMatchObject({ ok: false });
   });
 
+  describe('detalhe que veio na mesma consulta', () => {
+    const DETALHE = '✅ Banco A — parcela R$ 300,00 libera R$ 6.000,84\n✅ Banco B — parcela R$ 120,50 libera R$ 3.624,00';
+    const comDetalhe = () => {
+      const base = pronta();
+      return [{ ...base, dados: { ...base.dados, detalhe: { itens: [DETALHE] } } }];
+    };
+
+    it('o modelo recebe o detalhe e a instrução, e os valores ganham lastro', async () => {
+      const c = cena({ respostas: comDetalhe(), jaEnviada: true });
+      const r = await c.montar({});
+      expect(r.dados.detalhe.itens).toEqual([DETALHE]);
+      expect(r.dados.como_enviar).toMatch(/detalhe/);
+      expect(c.capturadas).toEqual([TEXTO, DETALHE]);
+      const sem = cena({ jaEnviada: true });
+      expect((await sem.montar({})).dados.como_enviar).not.toMatch(/detalhe/);
+    });
+
+    it('com a resposta já recebida, o detalhe sai como veio; valor inventado ou dividido não', async () => {
+      const c = cena({ respostas: comDetalhe(), jaEnviada: true });
+      await c.montar({});
+      expect(await c.falar({ body: DETALHE })).toMatchObject({ ok: true });
+      expect(c.enviar.mock.calls[0]![0]).toEqual({ body: DETALHE });
+      expect(await c.falar({ body: `${DETALHE}\nOutro banco: R$ 4.812,42` })).toMatchObject({
+        ok: false,
+        error: { code: 'valor_fora_da_resposta' },
+      });
+    });
+
+    it('antes da resposta o detalhe não passa na frente; depois dela, no mesmo turno, passa', async () => {
+      const c = cena({ respostas: comDetalhe() });
+      await c.montar({});
+      expect(await c.falar({ body: DETALHE })).toMatchObject({ ok: false });
+      await c.mandar();
+      expect(await c.falar({ body: DETALHE })).toMatchObject({ ok: true });
+      // Repetir só o que a resposta acabou de dizer continua recusado.
+      expect(await c.falar({ body: 'São R$ 9.624,84.' })).toMatchObject({ ok: false });
+      expect(c.enviar).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it('sem resposta no turno, nada muda', async () => {
     const c = cena();
     expect(await c.falar({ body: 'A consulta custa R$ 50' })).toMatchObject({ ok: true });
