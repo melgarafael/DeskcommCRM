@@ -35,6 +35,8 @@ import { AgendaClient } from "@/app/app/agenda/_client";
 import type { Agendamento, Pessoa } from "@/components/agenda/tipos";
 
 const estado = vi.hoisted(() => ({
+  intervalo: null as { de: string; ate: string } | null,
+  inicio: "",
   pessoas: [] as Array<{ id: string; nome: string; trilha: number }>,
   /** Argumento de cada render de `useHorariosLivres` — `null` = painel fechado. */
   consultas: [] as Array<Record<string, unknown> | null>,
@@ -62,6 +64,8 @@ beforeAll(() => {
 beforeEach(() => {
   estado.consultas = [];
   estado.pessoas = [];
+  estado.inicio = "2026-09-16T16:00:00-03:00";
+  estado.marcar = null;
 });
 
 afterEach(cleanup);
@@ -99,7 +103,10 @@ vi.mock("@/hooks/i18n/useLocaleDeData", async () => {
 vi.mock("@/hooks/agenda/useAgendamentos", () => ({
   // `undefined` = o hook ainda não trouxe nada, e a tela cai na PRIMEIRA pintura
   // do servidor (`agendamentosIniciais`) — que é o caminho que este teste mede.
-  useAgendamentos: () => ({ data: undefined, isError: false, isLoading: false }),
+  useAgendamentos: (intervalo: { de: string; ate: string }) => {
+    estado.intervalo = intervalo;
+    return { data: undefined, isError: false, isLoading: false };
+  },
 }));
 
 vi.mock("@/hooks/agenda/usePessoasDaAgenda", () => ({
@@ -148,6 +155,7 @@ vi.mock("@/components/agenda/PainelDeMarcacao", () => ({
   PainelDeMarcacao: (props: {
     responsavel: Pessoa;
     onConfirmar?: (instante: string, duracao: number) => Promise<unknown>;
+    onVerNaAgenda: (instante: string) => void;
   }) => (
     <div data-testid="painel-stub">
       <span data-testid="painel-responsavel">{props.responsavel.nome}</span>
@@ -155,10 +163,13 @@ vi.mock("@/components/agenda/PainelDeMarcacao", () => ({
         type="button"
         data-testid="painel-confirmar"
         onClick={() => {
-          void props.onConfirmar?.("2026-09-16T16:00:00-03:00", 30);
+          void props.onConfirmar?.(estado.inicio, 30);
         }}
       >
         confirmar
+      </button>
+      <button type="button" onClick={() => props.onVerNaAgenda(estado.inicio)}>
+        Ver na agenda
       </button>
     </div>
   ),
@@ -230,6 +241,40 @@ function montar({
     </QueryClientProvider>,
   );
 }
+
+describe("Agenda across time zones", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("fetches the entire displayed week in the organization's time zone", () => {
+    vi.stubEnv("TZ", "UTC");
+    montar();
+    expect(estado.intervalo).toEqual({
+      de: "2026-09-13T03:00:00.000Z",
+      ate: "2026-09-20T03:00:00.000Z",
+    });
+  });
+
+  it.each(["Ver na agenda", "Escape"])("returns to the booked week with %s", async (action) => {
+    vi.stubEnv("TZ", "UTC");
+    // Sunday in the browser, Saturday at 10 PM on the organization's calendar.
+    estado.inicio = "2026-09-27T01:00:00.000Z";
+    expect(new Date(estado.inicio).getDay()).toBe(0);
+    montar();
+    await userEvent.click(screen.getByTestId("novo-agendamento"));
+    await userEvent.click(screen.getByTestId("painel-confirmar"));
+    if (action === "Escape") await userEvent.keyboard("{Escape}");
+    else await userEvent.click(screen.getByRole("button", { name: action }));
+
+    expect(screen.queryByTestId("coluna-dia-2026-09-26")).toBeTruthy();
+    expect(screen.queryByTestId("coluna-dia-2026-09-27")).toBeNull();
+    expect(estado.intervalo).toEqual({
+      de: "2026-09-20T03:00:00.000Z",
+      ate: "2026-09-27T03:00:00.000Z",
+    });
+  });
+});
 
 describe("Agenda por profissional — a lista filtrada", () => {
   it("nasce em 'todos': os compromissos dos dois profissionais aparecem", () => {
