@@ -52,6 +52,8 @@ afterAll(async () => {
 async function limpar() {
   await pool.query("update public.trabalhadores_ensaios set situacao = 'falhou' where situacao in ('na_fila', 'rodando')");
   await pool.query("update public.trabalhadores_execucoes set situacao = 'cancelada', terminada_em = now() where situacao in ('na_fila', 'rodando', 'parando')");
+  // A varredura é da instalação inteira: uma tarefa aberta de outro caso voltaria no meio deste.
+  await pool.query("update public.trabalhadores_tarefas set situacao = 'cancelada' where situacao not in ('concluida', 'falhou', 'cancelada')");
 }
 
 const motor = {
@@ -381,6 +383,14 @@ describe("não volta", () => {
     expect((await reivindicarSempre()).tarefa_id).toBe(tarefa);
   });
 
+  it("a pessoa pede um ajuste com a volta na fila, e depois rejeita a proposta: o pedido dela ainda roda", async () => {
+    const { tarefa, proposta: id } = await naFila();
+    await comentar(e, tarefa, "pedido_de_ajuste");
+    await decidir(admin, e.org, id, dono, "rejeitar");
+    expect(await execucoes(tarefa)).toEqual(["concluida", "na_fila"]);
+    expect((await reivindicarSempre()).tarefa_id).toBe(tarefa);
+  });
+
   it("decidir com a volta já rodando: ela termina, e não prepara outra proposta no lugar da decidida", async () => {
     const { tarefa, proposta: id } = await naFila();
     const volta = await reivindicarSempre();
@@ -623,15 +633,18 @@ describe("limites", () => {
     try {
       await db.query("begin");
       await db.query("set local enable_seqscan = off");
-      const planos: string[] = [];
+      type No = { "Index Name"?: string; "Index Cond"?: string; Plans?: No[] };
+      const nos = (n: No): No[] => [n, ...(n.Plans ?? []).flatMap(nos)];
+      const planos: No[] = [];
       const espia = { query: async (texto: string, valores: unknown[]) => {
-        planos.push(JSON.stringify((await db.query(`explain (format json) ${texto}`, valores)).rows));
+        planos.push((await db.query(`explain (format json) ${texto}`, valores)).rows[0]["QUERY PLAN"][0].Plan);
         return db.query(texto, valores);
       } };
       const { quemEspera } = await import("@/lib/trabalhadores/ensaio/volta");
       expect(await quemEspera(espia as never, e.org, ensaio_id)).toEqual([t.tarefa_id]);
-      expect(planos[0]).toMatch(/trabalhadores_eventos_organization_id_tarefa_id_seq_key/);
-      expect(planos[0]).not.toMatch(/Seq Scan/);
+      // Só o nome do índice não basta: pela empresa sozinha ele ainda lê os eventos de todas as tarefas dela.
+      const eventos = nos(planos[0]!).filter((n) => n["Index Name"] === "trabalhadores_eventos_organization_id_tarefa_id_seq_key");
+      expect(eventos.map((n) => /tarefa_id/.test(n["Index Cond"] ?? ""))).toEqual([true]);
     } finally {
       await db.query("rollback");
       db.release();
