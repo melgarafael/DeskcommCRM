@@ -41,7 +41,9 @@ interface ModeloDoCanal {
 }
 
 const textosDoBloco = (b: BlocoDaPrevia): string[] => [b.cabecalho ?? "", b.corpo];
-const botoesDoBloco = (b: BlocoDaPrevia): string[] => b.botoes.map((x) => `[${x.texto}]`);
+const botoesDoBloco = (b: BlocoDaPrevia): string[] => b.botoes.map((x) => [`[${x.texto}]`, x.url ?? x.telefone ?? ""].join(" ").trim());
+/** O exemplo só serve à aprovação do modelo: não chega ao cliente. */
+const semExemplos = (components: unknown): unknown => JSON.parse(JSON.stringify(components ?? null, (chave, v) => (chave === "example" ? undefined : v)));
 
 function doCanal(m: ModeloDoCanal): { texto: string; arquivos: SaidaDoModelo["arquivos"] } {
   const previa = renderTemplatePreview(m.components, {}, { name: m.name, language: m.language, parameterFormat: m.parameter_format });
@@ -70,7 +72,7 @@ function aprovadoNoNumero(m: ModeloDoCanal | null, origens: VariaveisDoModelo | 
       : slots.some((s) => !origens?.[slotKey(s.address, s.key)])
         ? "variavel_sem_origem"
         : null;
-  return { ...nada, ...doCanal(m), recusa, usa_cadastro: slots.length > 0, marca: [m.status, m.parameter_format] };
+  return { ...nada, ...doCanal(m), recusa, usa_cadastro: slots.length > 0, marca: [m.status, m.parameter_format, semExemplos(m.components)] };
 }
 
 /**

@@ -2132,6 +2132,31 @@ describe("o que o cliente vai receber, antes de aprovar", () => {
     expect(await aplicar(id)).toMatchObject({ aplicados: 1 });
   });
 
+  const comBotao = (botao: Record<string, unknown>) => [{ type: "BODY", text: "Veja." }, { type: "BUTTONS", buttons: [botao] }];
+  const emCartao = (botao: Record<string, unknown>) => [{ type: "BODY", text: "Ofertas" }, { type: "CAROUSEL", cards: [{ components: comBotao(botao) }] }];
+  const site = (url: string, exemplo = "a") => ({ type: "URL", text: "Abrir", url, example: [exemplo] });
+  it.each<[string, unknown, unknown, string | null]>([
+    ["endereço", comBotao(site("https://exemplo.com/a")), comBotao(site("https://exemplo.com/b")), "[Abrir] https://exemplo.com/a"],
+    ["telefone", comBotao({ type: "PHONE_NUMBER", text: "Ligar", phone_number: "+5511900000001" }), comBotao({ type: "PHONE_NUMBER", text: "Ligar", phone_number: "+5511900000002" }), "[Ligar] +5511900000001"],
+    ["endereço dentro de um cartão", emCartao(site("https://exemplo.com/a")), emCartao(site("https://exemplo.com/b")), "[Abrir] https://exemplo.com/a"],
+    ["formulário, que a tela não escreve", comBotao({ type: "FLOW", text: "Abrir", flow_id: "1" }), comBotao({ type: "FLOW", text: "Abrir", flow_id: "2" }), null],
+  ])("botão com outro destino (%s): a tela diz que o modelo mudou, e ninguém entra", async (_caso, antes, depois, escrito) => {
+    const { id } = await comAprovado(1, ([canal]) => definir(canal!, "conta-1", antes), {});
+    if (escrito) expect((await saidasDe(id))[0]![1]).toContain(escrito);
+    await pool.query("update public.meta_templates set components = $2 where organization_id = $1 and waba_id = 'conta-1'", [e.org, JSON.stringify(depois)]);
+    expect((await naTela(id)).estado_dos_modelos).toBe("mudaram");
+    await decidir(admin, e.org, id, gerente);
+    expect((await recusa(aplicar(id))).codigo).toBe("mudou_desde_a_previa");
+    expect(await inscritos()).toBe(0);
+  });
+
+  it("só o exemplo do botão mudou, também dentro de um cartão: continua o mesmo modelo", async () => {
+    const com = (exemplo: string) => [...comBotao(site("https://exemplo.com/a", exemplo)), ...emCartao(site("https://exemplo.com/a", exemplo)).slice(1)];
+    const { id } = await comAprovado(1, ([canal]) => definir(canal!, "conta-1", com("a")), {});
+    await pool.query("update public.meta_templates set components = $2 where organization_id = $1 and waba_id = 'conta-1'", [e.org, JSON.stringify(com("b"))]);
+    expect((await naTela(id)).estado_dos_modelos).toBe("iguais");
+  });
+
   /** Algo muda no meio do lote: entre a conferência de um item e a gravação dele. */
   const aoInscrever = (antes: (n: number) => Promise<unknown>) => {
     const original = negociosInscrever.aplicar;
