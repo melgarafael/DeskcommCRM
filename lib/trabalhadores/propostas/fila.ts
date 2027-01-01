@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type pg from "pg";
 
+import { loadDisclosureTemplate } from "@/lib/agent-engine/guardrails/disclosure/template";
 import { applyProposal, comTravaDaMelhoria } from "@/lib/ai/apply-proposal";
 import { resolverAvisoSemPendentes } from "@/lib/ai/aviso-de-anotacao-pendente";
 import { audit } from "@/lib/audit";
@@ -197,7 +198,9 @@ async function detalheDoTrabalhador(admin: SupabaseClient, pool: pg.Pool, orgId:
   if (!p) return null;
   const papel = operacaoDe(p.operacao)?.papelParaAprovar ?? "admin";
   const daEmpresa = (tabela: string, colunas: string) => admin.from(tabela).select(colunas).eq("organization_id", orgId);
-  const sequencia = p.operacao === "negocios.inscrever" && !p.redigido_em ? await lerSequenciaDaProposta({ admin, orgId }, p) : null;
+  const sequencia = p.operacao === "negocios.inscrever" && !p.redigido_em
+    ? { ...(await lerSequenciaDaProposta({ admin, orgId }, p)), apresentacao: (await loadDisclosureTemplate(pool, orgId))?.body ?? null }
+    : null;
   const [tarefa, execucao, decisoes, nova, nomes, ensaio, protegidas, provas] = await Promise.all([
     ler<{ titulo: string | null; trabalhador_id: string | null; redigido_em: string | null } | null>(
       daEmpresa("trabalhadores_tarefas", "titulo, trabalhador_id, redigido_em").eq("id", p.tarefa_id).maybeSingle(), "trabalhadores_tarefas",

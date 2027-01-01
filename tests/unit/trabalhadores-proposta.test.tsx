@@ -301,7 +301,7 @@ describe("colocar clientes em uma sequência", () => {
       nodes: [no("i", "trigger", {}), no("a", "action", { mode: "text", body: "Oi! Ainda faz sentido?" }), no("f", "end", { outcome: "exhausted" })],
       edges: [["i", "a"], ["a", "f"]].map(([source, target], n) => ({ id: `l${n}`, source: source!, target: target!, priority: 0, condition: { type: "always" } })),
     },
-    modelos: {}, modelos_mudaram: false, numeros: [numero],
+    modelos: {}, estado_dos_modelos: "iguais" as const, apresentacao: null, numeros: [numero],
   };
   const inscrever = proposta().itens.map((i) => ({ ...i, acao: "inscrever", depois: { canal_id: numero.id }, antes: { numero_telefone: null, numero_conectado: true } }));
 

@@ -1,12 +1,14 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { CampoDeProposta, NumeroDeSaida, SequenciaDaProposta } from "@/lib/trabalhadores/respostas";
+import type { CampoDeProposta, NumeroDeSaida, RecusaDoModelo, SaidaDoModelo, SequenciaDaProposta } from "@/lib/trabalhadores/respostas";
 
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({ useAuth: () => ({ activeOrg: { orgId: "o1", timezone: "America/Sao_Paulo", role: "admin" } }) }));
 
-import { MensagensDaSequencia } from "@/components/trabalhadores/MensagensDaSequencia";
+import { MensagensDaSequencia, escreve } from "@/components/trabalhadores/MensagensDaSequencia";
+import { NODE_TYPES, type FlowNode } from "@/lib/followup/graph-schema";
+import { processNode } from "@/lib/followup/node-handlers";
 
 import { uuid } from "./helpers/tela-de-trabalhadores";
 
@@ -33,7 +35,7 @@ const NUMERO: NumeroDeSaida = { id: uuid(70), nome: "Loja Centro", telefone: "+5
 const item = (canal: string | null = NUMERO.id, situacao: "pendente" | "pulado" = "pendente") => ({ situacao, depois: { canal_id: canal } });
 
 function abrir(desenho: CampoDeProposta, mais: Partial<SequenciaDaProposta> = {}, itens = [item()], decidindo = true) {
-  const sequencia = { fluxo_id: uuid(60), grafo: desenho, modelos: {}, modelos_mudaram: false, numeros: [NUMERO], ...mais };
+  const sequencia = { fluxo_id: uuid(60), grafo: desenho, modelos: {}, estado_dos_modelos: "iguais" as const, apresentacao: null, numeros: [NUMERO], ...mais };
   render(<MensagensDaSequencia sequencia={sequencia} itens={itens} decidindo={decidindo} />);
   return screen.getByRole("region", { name: "O que o cliente vai receber" });
 }
@@ -90,25 +92,67 @@ describe("cada tipo de passo diz a verdade", () => {
     expect(visto).toContain("Pergunte se ainda tem interesse.");
   });
 
-  it("modelo: o texto, o arquivo e o que preenche; sem liberação, sumido ou trocado, diz que não sai ou não mostra", () => {
-    const [id, plano] = [uuid(80), uuid(81)];
-    const modelo = grafo([["a", "action", { mode: "template", template_id: id, template_values: { "1": { kind: "contact_name" } } }], FIM]);
-    const aprovado = { tipo: "aprovado" as const, textos: ["Olá {{1}}, seu orçamento está pronto."], arquivos: ["imagem" as const], pode_sair: true };
-    const certo = abrir(modelo, { modelos: { [id]: aprovado } }).textContent!;
-    for (const x of ["Olá {{1}}, seu orçamento está pronto.", "Vai junto: Imagem", "Variável 1", "Nome do contato"]) expect(certo).toContain(x);
+  const MODELO = grafo([["a", "action", { mode: "template", template_id: uuid(80), template_values: { "1": { kind: "contact_name" } } }], texto("b", "Depois"), FIM]);
+  const DA_IA = grafo([["a", "action", { mode: "ai_message", prompt_hint: "Retome.", fallback_template_id: uuid(81) }], FIM]);
+  const saida = (mais: Partial<SaidaDoModelo> = {}): SaidaDoModelo => ({ canais: [NUMERO.id], texto: "Olá {{1}}, seu orçamento está pronto.", arquivos: [], recusa: null, usa_cadastro: true, ...mais });
+  const com = (...saidas: SaidaDoModelo[]) => ({ modelos: { a: { tipo: "aprovado" as const, saidas } } });
+
+  it("modelo: o texto, o que preenche, e que ele é lido na hora do envio e para sem o dado do cadastro", () => {
+    const visto = abrir(MODELO, com(saida())).textContent!;
+    for (const x of ["Olá {{1}}, seu orçamento está pronto.", "Variável 1", "Nome do contato", "sai o texto novo", "Se faltar um desses dados no cadastro"]) expect(visto).toContain(x);
+    expect(visto).not.toContain("a sequência para aqui: as seguintes");
+  });
+
+  it.each<[RecusaDoModelo, string]>([
+    ["nao_existe", "não existe mais"],
+    ["fora_do_numero", "QR code não envia modelo aprovado"],
+    ["nao_liberado", "não está liberado para envio neste número"],
+    ["pede_arquivo_ou_link", "pede uma imagem, um arquivo ou um link que a sequência não preenche"],
+    ["variavel_sem_origem", "Falta dizer de onde sai um dos dados"],
+    ["arquivo_recusado", "não pode ser enviado"],
+  ])("modelo que o motor recusa (%s): diz por quê, e que a sequência para ali", (recusa, frase) => {
+    const visto = abrir(MODELO, com(saida({ recusa, arquivos: ["imagem"] }))).textContent!;
+    expect(visto).toContain(frase);
+    expect(visto).toContain("Esta mensagem não sai, e a sequência para aqui: as seguintes também não saem.");
+    expect(visto).not.toContain("sai o texto novo");
+  });
+
+  it("texto diferente em cada número: cada um com o nome, e só os de quem está marcado", () => {
+    const outro: NumeroDeSaida = { ...NUMERO, id: uuid(71), nome: "Loja Norte", telefone: null };
+    const mais = { numeros: [NUMERO, outro], ...com(saida(), saida({ canais: [outro.id], texto: "Texto do Norte" })) };
+    const visto = abrir(MODELO, mais, [item(), item(outro.id)]).textContent!;
+    expect(visto).toMatch(/Pelo número Loja Centro · \+5511900000001.*seu orçamento.*Pelo número Loja Norte.*Texto do Norte/);
     cleanup();
-    expect(abrir(modelo, { modelos: { [id]: { ...aprovado, pode_sair: false } } }).textContent).toContain("não está liberado para envio");
+    expect(abrir(MODELO, mais, [item(), item(outro.id, "pulado")]).textContent).not.toContain("Texto do Norte");
+  });
+
+  it("plano B da IA: recusado, diz que a sequência para se ele for preciso; sem número que o use, não aparece", () => {
+    const visto = abrir(DA_IA, com(saida({ recusa: "variavel_sem_origem" }))).textContent!;
+    expect(visto).toContain("Se ele for preciso, nada sai e a sequência para aqui");
     cleanup();
-    expect(abrir(modelo).textContent).toContain("Este modelo não existe mais");
+    expect(abrir(DA_IA, com()).textContent).not.toContain("só aceitar modelo");
+  });
+
+  it("modelo que mudou e proposta sem o registro têm frases próprias; depois de decidida, ninguém manda aprovar", () => {
+    const mudou = abrir(MODELO, { estado_dos_modelos: "mudaram" }).textContent!;
+    expect(mudou).toContain("mudou depois que a proposta foi preparada");
+    expect(mudou).toContain("Se você aprovar, ela volta com o texto de agora");
     cleanup();
-    const trocado = abrir(modelo, { modelos_mudaram: true });
-    expect(trocado.textContent).toContain("mudou depois que a proposta foi preparada");
+    const antiga = abrir(MODELO, { estado_dos_modelos: "sem_registro" }).textContent!;
+    expect(antiga).toContain("é de antes de a tela guardar o texto dos modelos");
+    expect(antiga).not.toContain("mudou depois");
     cleanup();
-    // No plano B da IA só vale modelo aprovado: resposta pronta ali nunca sai.
-    const daIa = grafo([["a", "action", { mode: "ai_message", prompt_hint: "Retome.", fallback_template_id: plano }], FIM]);
-    expect(abrir(daIa, { modelos: { [plano]: { ...aprovado, tipo: "pronto" } } }).textContent).toContain("Este modelo não existe mais");
+    expect(abrir(MODELO, { estado_dos_modelos: "mudaram" }, [item()], false).textContent).not.toMatch(/Se você aprovar|proposta nova/);
+  });
+
+  const SALVA = (if_exists: string): Passo => [
+    "p", "match_reply", { branches: [{ id: "sim", label: "Sim", op: "contains", pattern: "sim" }], grace_timeout_ms: 3_600_000, save_to: { kind: "contact_name" }, if_exists },
+  ];
+  it("mensagem antes de uma pergunta que o cadastro já responde: pode não sair", () => {
+    const aviso = "Não sai para quem já tem no cadastro a informação que o passo seguinte pede.";
+    expect(de(texto("a", "Qual é o seu nome?"), SALVA("skip"))).toContain(aviso);
     cleanup();
-    expect(abrir(daIa, { modelos: { [plano]: aprovado } }).textContent).toContain("seu orçamento está pronto");
+    expect(de(texto("a", "Qual é o seu nome?"), SALVA("overwrite"))).not.toContain(aviso);
   });
 
   it("arquivo: nome e tipo; com áudio o texto não chega ao cliente", () => {
@@ -183,5 +227,74 @@ describe("por onde sai", () => {
     expect(abrir(simples, mudou).textContent).toContain("Este número mudou ou caiu depois que a proposta foi preparada.");
     cleanup();
     expect(abrir(simples, mudou, [item()], false).textContent).not.toContain("mudou ou caiu");
+  });
+});
+
+describe("sequência que volta", () => {
+  const SO: Config = { type: "always" };
+  const pelo = (branch_id: string): Config => ({ type: "branch", branch_id });
+  const REPETE: Passo = ["r", "repeat", { max_count: 3 }];
+
+  it("repetição contada: diz até quantas vezes, e qual passo volta", () => {
+    const visto = abrir(grafo([REPETE, texto("a", "Como foi a visita?"), FIM], [["inicio", "r"], ["r", "a", pelo("body")], ["a", "r"], ["r", "fim", pelo("done")]]));
+    expect(visto.textContent).toContain("1 mensagem, que pode sair mais de uma vez: a sequência tem volta.");
+    expect(visto.textContent).toContain("Pode sair até 3 vezes para o mesmo cliente.");
+    expect(passos(visto)[1]).toContain("Volta para passo 1: o que vem de lá até aqui pode se repetir");
+  });
+
+  it("a mensagem que já sai antes de a repetição começar conta uma vez a mais", () => {
+    const visto = abrir(grafo([texto("a", "Oi"), REPETE, FIM], [["inicio", "a"], ["a", "r"], ["r", "a", pelo("body")], ["r", "fim", pelo("done")]]));
+    expect(visto.textContent).toContain("Pode sair até 4 vezes");
+  });
+
+  it("volta com espera e sem contagem: não inventa um número", () => {
+    const visto = abrir(grafo([texto("a", "Oi"), espera("e", 1), texto("b", "Ainda aí?")], [["inicio", "a"], ["a", "e"], ["e", "b"], ["b", "e", SO]]));
+    expect(visto.textContent).toContain("2 mensagens diferentes, e alguma pode sair mais de uma vez");
+    const [a, , b] = passos(visto);
+    expect(a).not.toContain("Pode sair");
+    expect(b).toContain("sem um limite de vezes");
+    expect(b).toContain("Volta para passo 2");
+  });
+});
+
+it("a apresentação que a empresa põe no primeiro texto aparece quando existe", () => {
+  const simples = grafo([texto("a", "Oi"), FIM]);
+  expect(abrir(simples, { apresentacao: "Sou a assistente virtual da Loja." }).textContent).toContain("Sou a assistente virtual da Loja.");
+  cleanup();
+  expect(abrir(simples).textContent).not.toContain("esta apresentação");
+});
+
+/** O motor é quem diz quais passos enviam. Tipo novo sem exemplo aqui, ou que envia sem a tela saber, reprova. */
+describe("a tela e o motor concordam sobre quem escreve", () => {
+  const ramo = { branches: [{ id: "sim", label: "Sim", op: "contains", pattern: "sim" }], grace_timeout_ms: 3_600_000 };
+  const EXEMPLOS: Record<(typeof NODE_TYPES)[number], Config[]> = {
+    trigger: [{}],
+    wait: [{ mode: "fixed", duration_ms: DIA }, { mode: "smart", min_ms: DIA, max_ms: 2 * DIA }],
+    condition: [{ combinator: "and", checks: [{ field: "tag", op: "eq", value: "vip" }] }],
+    ai_classify: [{ classes: ["sim"], grace_timeout_ms: 3_600_000 }],
+    match_reply: [ramo, ...["skip", "overwrite", "confirm"].map((if_exists) => ({ ...ramo, save_to: { kind: "contact_name" }, if_exists }))],
+    repeat: [{ max_count: 2 }],
+    collect: [{ field: { kind: "contact", key: "name" }, prompt: "Seu nome?" }],
+    skill: [{ skill_name: "agenda" }],
+    action: [{ mode: "text", body: "Oi" }, { mode: "ai_message", prompt_hint: "Oi" }, { mode: "template", template_id: uuid(80) }],
+    internal_task: [{ title: "Ligar" }],
+    move_lead: [{ stage_id: uuid(90) }],
+    edit_lead_tag: [{ tag: "vip" }],
+    end: [{ outcome: "exhausted" }],
+  };
+  it.each(NODE_TYPES.map((tipo) => [tipo]))("%s", (tipo) => {
+    expect(EXEMPLOS[tipo], "tipo de passo novo: diga aqui um exemplo dele").toBeDefined();
+    for (const config of EXEMPLOS[tipo]) {
+      const no = { id: "x", type: tipo, label: "x", position: { x: 0, y: 0 }, config } as unknown as FlowNode;
+      const r = processNode({
+        node: no,
+        edges: [{ id: "l", source: "x", target: "fim", priority: 0, condition: { type: "always" } }],
+        enrollment: { id: "i", steps_taken: 0 },
+        lead: { contact_name: "Pessoa fictícia", tags: [], custom_fields: {} },
+        clock: () => new Date("2026-01-01T12:00:00Z"),
+        waitElapsed: false,
+      } as unknown as Parameters<typeof processNode>[0]);
+      expect(r.kind === "enqueue_turn" && r.purpose === "send_message", JSON.stringify(config)).toBe(escreve(no));
+    }
   });
 });

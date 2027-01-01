@@ -33,7 +33,7 @@ import type {
   TipoDeVinculo,
 } from "@/lib/trabalhadores/contratos";
 import type { MOTIVOS_DA_IA } from "@/lib/trabalhadores/ensaio/tipos";
-import type { FaltaParaComecar, MotivoForaDoEnsaio, OrigemDaProposta } from "@/lib/trabalhadores/respostas";
+import type { FaltaParaComecar, MotivoForaDoEnsaio, OrigemDaProposta, RecusaDoModelo } from "@/lib/trabalhadores/respostas";
 
 /**
  * O nome de cada código na tela. Só literais: a tela chama `t(TABELA[codigo])`, e a cerca do
@@ -335,6 +335,7 @@ export const MOTIVO: Record<string, string> = {
   channel_session_offline: "O número de atendimento do agente está desconectado.",
   model_not_found: "O modelo de IA do agente não está mais disponível.",
   flow_not_active: "O retorno está desligado.",
+  flow_version_changed: "O retorno ganhou outra versão depois da aprovação.",
   flow_not_enrollable: "Não dá para colocar clientes neste retorno.",
   contact_blocked: "O contato está bloqueado para atendimento.",
   service_channel_not_found: "Não há um número de WhatsApp para atender este cliente.",
@@ -644,6 +645,16 @@ export const METRICA: Record<ChaveDeMetrica, string> = {
   responderam_no_grupo: "Responderam no grupo",
   agendaram_no_grupo: "Agendaram no grupo",
   descadastros_no_grupo: "Pediram para sair no grupo",
+};
+
+/** Por que um modelo de mensagem não sai por um número. */
+export const RECUSA_DO_MODELO: Record<RecusaDoModelo, string> = {
+  nao_existe: "Este modelo não existe mais.",
+  fora_do_numero: "Este modelo não existe neste número, e por isso não sai por ele. Número ligado por QR code não envia modelo aprovado.",
+  nao_liberado: "Este modelo não está liberado para envio neste número.",
+  pede_arquivo_ou_link: "Este modelo pede uma imagem, um arquivo ou um link que a sequência não preenche.",
+  variavel_sem_origem: "Falta dizer de onde sai um dos dados deste modelo.",
+  arquivo_recusado: "Um arquivo deste modelo não pode ser enviado.",
 };
 
 /** Na fila, o motivo é outra pergunta: quando ela começa e o que a pessoa pode fazer. */

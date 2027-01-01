@@ -1,13 +1,18 @@
 import { hashDoCorpo } from "@/lib/api/idempotency";
 import { STATUS_SAUDAVEL } from "@/lib/channels/health";
+import { aJanelaRegulatoriaSeAplica } from "@/lib/channels/janela";
+import { linhaDoEspelho } from "@/lib/channels/linha-do-espelho";
 import { renderTemplatePreview, type BlocoDaPrevia } from "@/lib/channels/meta/render-template";
+import { slotKey } from "@/lib/channels/meta/build-components";
 import { isStatusSendable } from "@/lib/channels/meta/template-binding";
+import { deriveTemplateContract } from "@/lib/channels/meta/template-contract";
+import { variavelPreenchivelPeloFluxo, type VariaveisDoModelo } from "@/lib/channels/meta/variaveis-do-fluxo";
 import { flowGraphSchema } from "@/lib/followup/graph-schema";
 import { midiasDaRespostaRapida } from "@/lib/followup/midia-da-resposta-rapida";
 import { idsDeModeloCitados } from "@/lib/followup/modelos-citados";
 import { ehMidiaDeAudio, ehMidiaDeVideo } from "@/lib/templates/midias";
 
-import type { CampoDeProposta, ModeloDaSequencia, NumeroDeSaida, SequenciaDaProposta } from "../respostas";
+import type { CampoDeProposta, ModeloDoPasso, NumeroDeSaida, SaidaDoModelo, SequenciaDaProposta } from "../respostas";
 import { lerLinha } from "./crm-comum";
 import type { CtxOperacao } from "./tipos";
 
@@ -28,7 +33,6 @@ interface TextoPronto {
   midias: unknown;
 }
 interface ModeloDoCanal {
-  id: string;
   name: string;
   language: string;
   status: string;
@@ -39,7 +43,7 @@ interface ModeloDoCanal {
 const textosDoBloco = (b: BlocoDaPrevia): string[] => [b.cabecalho ?? "", b.corpo];
 const botoesDoBloco = (b: BlocoDaPrevia): string[] => b.botoes.map((x) => `[${x.texto}]`);
 
-function doCanal(m: ModeloDoCanal): { texto: string; arquivos: ModeloDaSequencia["arquivos"] } {
+function doCanal(m: ModeloDoCanal): { texto: string; arquivos: SaidaDoModelo["arquivos"] } {
   const previa = renderTemplatePreview(m.components, {}, { name: m.name, language: m.language, parameterFormat: m.parameter_format });
   const blocos = [previa, ...previa.cards];
   const partes = [...textosDoBloco(previa), previa.rodape ?? "", ...botoesDoBloco(previa), ...previa.cards.flatMap((c) => [...textosDoBloco(c), ...botoesDoBloco(c)])];
@@ -50,48 +54,89 @@ function doCanal(m: ModeloDoCanal): { texto: string; arquivos: ModeloDaSequencia
   };
 }
 
-/**
- * O texto de cada modelo que a sequência cita e a impressão de todos eles. A versão da sequência não muda depois de
- * publicada, mas o modelo mora fora dela e pode mudar a qualquer hora. `impressao` nula: ela não cita nenhum.
- */
-export async function lerModelosCitados(
-  ctx: Ctx, grafo: unknown,
-): Promise<{ modelos: Record<string, ModeloDaSequencia>; impressao: string | null }> {
-  const lido = flowGraphSchema.safeParse(grafo);
-  const ids = lido.success ? idsDeModeloCitados(lido.data.nodes).sort() : [];
-  if (ids.length === 0) return { modelos: {}, impressao: null };
-  const colunas = "id, name, language, status, parameter_format, components";
-  const [prontos, citados] = await Promise.all([
-    linhasDe<TextoPronto>(ctx, "message_templates", "id, body, midias", "id", ids),
-    linhasDe<ModeloDoCanal>(ctx, "meta_templates", colunas, "id", ids),
-  ]);
-  // Na hora do envio vale a definição do número da conversa, que pode ser outra linha com o mesmo nome e idioma.
-  const mesmoNome = (await linhasDe<ModeloDoCanal>(ctx, "meta_templates", colunas, "name", [...new Set(citados.map((m) => m.name))]))
-    .filter((m) => citados.some((c) => c.name === m.name && c.language === m.language));
-  const porId = <T extends { id: string }>(linhas: T[]) => [...linhas].sort((a, b) => (a.id < b.id ? -1 : 1));
+type ModeloDeUmPasso = Omit<SaidaDoModelo, "canais"> & { tipo: ModeloDoPasso["tipo"]; marca: unknown };
 
-  const modelos: Record<string, ModeloDaSequencia> = {};
-  for (const m of citados) {
-    const definicoes = porId(mesmoNome.filter((x) => x.name === m.name && x.language === m.language));
-    const lidas = definicoes.map(doCanal);
-    modelos[m.id] = {
-      tipo: "aprovado",
-      textos: [...new Set(lidas.map((x) => x.texto))],
-      arquivos: [...new Set(lidas.flatMap((x) => x.arquivos))],
-      pode_sair: definicoes.some((x) => isStatusSendable(x.status)),
-    };
+/** O que o motor faria com o modelo deste passo neste número: as mesmas recusas, na mesma ordem de `resolveModeloAprovado`. */
+function aprovadoNoNumero(m: ModeloDoCanal | null, origens: VariaveisDoModelo | undefined): ModeloDeUmPasso {
+  const nada = { tipo: "aprovado" as const, texto: "", arquivos: [], usa_cadastro: false, marca: null };
+  if (!m) return { ...nada, recusa: "fora_do_numero" };
+  const { slots } = deriveTemplateContract({
+    name: m.name, language: m.language, parameter_format: m.parameter_format, components: m.components as never,
+  });
+  const recusa = !isStatusSendable(m.status)
+    ? "nao_liberado"
+    : slots.some((s) => !variavelPreenchivelPeloFluxo(s))
+      ? "pede_arquivo_ou_link"
+      : slots.some((s) => !origens?.[slotKey(s.address, s.key)])
+        ? "variavel_sem_origem"
+        : null;
+  return { ...nada, ...doCanal(m), recusa, usa_cadastro: slots.length > 0, marca: [m.status, m.parameter_format] };
+}
+
+/**
+ * O modelo de cada passo, como sai por cada número do lote, e a impressão do que é mostrado, por número. O modelo mora
+ * fora da versão da sequência e pode mudar a qualquer hora. `impressoes` nula: a sequência não cita nenhum.
+ */
+export async function lerModelosDosPassos(
+  ctx: Ctx, grafo: unknown, canais: readonly string[],
+): Promise<{ modelos: Record<string, ModeloDoPasso>; impressoes: Record<string, string> | null }> {
+  const lido = flowGraphSchema.safeParse(grafo);
+  const ids = lido.success ? idsDeModeloCitados(lido.data.nodes) : [];
+  if (!lido.success || ids.length === 0) return { modelos: {}, impressoes: null };
+  const [prontos, citados, sessoes] = await Promise.all([
+    linhasDe<TextoPronto>(ctx, "message_templates", "id, body, midias", "id", ids),
+    linhasDe<{ id: string; name: string; language: string }>(ctx, "meta_templates", "id, name, language", "id", ids),
+    linhasDe<{ id: string; provider: string | null }>(ctx, "channel_sessions", "id, provider", "id", canais),
+  ]);
+  const definicoes = new Map<string, ModeloDoCanal | null>();
+  for (const canal of canais) {
+    for (const c of citados) {
+      const r = await linhaDoEspelho<ModeloDoCanal>(ctx.admin, "name, language, status, parameter_format, components", {
+        organizationId: ctx.orgId, name: c.name, language: c.language, channelSessionId: canal,
+      });
+      if (r.error) throw new Error(`meta_templates: ${r.error.message}`);
+      definicoes.set(`${canal}|${c.id}`, r.data);
+    }
   }
-  for (const m of prontos) {
-    const midias = midiasDaRespostaRapida(m.midias, ctx.orgId, m.id);
-    modelos[m.id] = {
-      tipo: "pronto",
-      textos: m.body.trim() ? [m.body] : [],
-      arquivos: midias.ok ? midias.midias.map((x) => (ehMidiaDeAudio(x) ? "audio" : ehMidiaDeVideo(x) ? "video" : "imagem")) : [],
-      pode_sair: midias.ok,
-    };
+  const noNumero = (id: string, canal: string, origens: VariaveisDoModelo | undefined, soAprovado: boolean): ModeloDeUmPasso => {
+    const pronto = soAprovado ? undefined : prontos.find((m) => m.id === id);
+    const midias = pronto && midiasDaRespostaRapida(pronto.midias, ctx.orgId, id);
+    if (pronto && midias && (!midias.ok || pronto.body || midias.midias.length > 0)) {
+      return {
+        tipo: "pronto",
+        texto: pronto.body,
+        arquivos: midias.ok ? midias.midias.map((x) => (ehMidiaDeAudio(x) ? "audio" : ehMidiaDeVideo(x) ? "video" : "imagem")) : [],
+        recusa: midias.ok ? null : "arquivo_recusado",
+        usa_cadastro: false,
+        // Trocar a imagem por outra não muda o que a tela escreve, mas muda o que o cliente recebe.
+        marca: pronto.midias,
+      };
+    }
+    if (citados.some((m) => m.id === id)) return aprovadoNoNumero(definicoes.get(`${canal}|${id}`) ?? null, origens);
+    return { tipo: "aprovado", texto: "", arquivos: [], recusa: "nao_existe", usa_cadastro: false, marca: null };
+  };
+
+  const modelos: Record<string, ModeloDoPasso> = {};
+  const mostrado: Record<string, unknown[]> = Object.fromEntries(canais.map((c) => [c, []]));
+  for (const n of lido.data.nodes) {
+    if (n.type !== "action" || n.config.mode === "text") continue;
+    const c = n.config;
+    const id = c.mode === "template" ? c.template_id : c.fallback_template_id;
+    if (!id) continue;
+    const saidas = new Map<string, SaidaDoModelo>();
+    let tipo: ModeloDoPasso["tipo"] = "aprovado";
+    for (const canal of canais) {
+      // O plano B da IA só entra onde há janela de 24 horas, e não tem de onde tirar variável.
+      if (c.mode === "ai_message" && !aJanelaRegulatoriaSeAplica(sessoes.find((x) => x.id === canal)?.provider ?? null)) continue;
+      const { marca, tipo: deste, ...saida } = noNumero(id, canal, c.mode === "template" ? c.template_values : undefined, c.mode === "ai_message");
+      tipo = deste;
+      mostrado[canal]!.push([n.id, deste, saida, marca]);
+      const igual = JSON.stringify(saida);
+      saidas.set(igual, { ...saida, canais: [...(saidas.get(igual)?.canais ?? []), canal] });
+    }
+    modelos[n.id] = { tipo, saidas: [...saidas.values()] };
   }
-  const conteudo = { ids, prontos: porId(prontos), aprovados: porId(mesmoNome) };
-  return { modelos, impressao: hashDoCorpo(JSON.parse(JSON.stringify(conteudo))) };
+  return { modelos, impressoes: Object.fromEntries(Object.entries(mostrado).map(([canal, x]) => [canal, hashDoCorpo(JSON.parse(JSON.stringify(x)))])) };
 }
 
 // ── Números ──────────────────────────────────────────────────────────────────
@@ -120,11 +165,15 @@ export const retratoDoNumero = (n: Numero | undefined) => (n ? { numero_telefone
 
 const soDigitos = (v: unknown) => (typeof v === "string" ? v.replace(/\D/g, "") : "");
 
-/** Outro telefone na mesma conexão, ou a conexão que caiu. A que já estava caída foi mostrada assim, e só muda se o telefone mudar. */
+/**
+ * Outro telefone na mesma conexão, ou a conexão que caiu. Telefone que ainda não se sabia e passou a aparecer não é troca.
+ * A conexão que já estava caída foi mostrada assim, e só muda se o telefone mudar.
+ */
 export function numeroMudou(antes: Record<string, unknown> | null, agora: Numero | undefined): boolean {
   // Proposta preparada antes de o retrato existir.
   if (typeof antes?.numero_conectado !== "boolean") return false;
-  return !agora || soDigitos(antes.numero_telefone) !== soDigitos(agora.telefone) || (antes.numero_conectado && !agora.conectado);
+  const telefone = soDigitos(antes.numero_telefone);
+  return !agora || (telefone !== "" && telefone !== soDigitos(agora.telefone)) || (antes.numero_conectado && !agora.conectado);
 }
 
 // ── Na tela ──────────────────────────────────────────────────────────────────
@@ -139,17 +188,18 @@ export const lerGrafo = async (ctx: Ctx, versao: unknown): Promise<unknown> =>
 export async function lerSequenciaDaProposta(
   ctx: Ctx,
   p: { conteudo: unknown; base: Record<string, unknown>; itens: ReadonlyArray<{ antes: Record<string, unknown> | null; depois: Record<string, unknown> }> },
-): Promise<SequenciaDaProposta> {
+): Promise<Omit<SequenciaDaProposta, "apresentacao">> {
   const canal = (i: (typeof p.itens)[number]) => (typeof i.depois.canal_id === "string" ? i.depois.canal_id : null);
   const canais = [...new Set(p.itens.flatMap((i) => canal(i) ?? []))];
   const [grafo, numeros] = await Promise.all([lerGrafo(ctx, p.base.versao_ativa), lerNumeros(ctx, canais)]);
-  const { modelos, impressao } = await lerModelosCitados(ctx, grafo);
-  const mudaram = impressao !== (p.base.modelos_de_mensagem ?? null);
+  const { modelos, impressoes } = await lerModelosDosPassos(ctx, grafo, canais);
+  const vistas = p.base.modelos_de_mensagem as Record<string, string> | undefined;
+  const estado = !impressoes ? "iguais" : !vistas ? "sem_registro" : canais.every((c) => vistas[c] === impressoes[c]) ? "iguais" : "mudaram";
   return {
     fluxo_id: (p.conteudo as { fluxo_id: string }).fluxo_id,
     grafo: grafo as CampoDeProposta,
-    modelos: mudaram ? {} : modelos,
-    modelos_mudaram: mudaram,
+    modelos: estado === "iguais" ? modelos : {},
+    estado_dos_modelos: estado,
     numeros: canais.map((id): NumeroDeSaida => {
       const n = numeros.get(id);
       return {

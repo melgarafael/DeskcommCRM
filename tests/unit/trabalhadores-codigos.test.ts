@@ -49,6 +49,8 @@ const INTERNOS = [
   "followup_flow_pointer", "followup_flow_pointers", "followup_flow_versions", "org_memory_entries", "contact_id", "recipient_address_hash",
   "add_tag", "remove_tag", "apply_task_plan", "archive_conversation", "assign_owner", "create_task", "define_sector", "set_lead_date_field", "move_lead",
   "archived_at", "sem_numero", "crm_pipelines", "pointer_id", "draft_graph", "trigger_config", "handoff_policy",
+  // Estado dos modelos da sequência: a tela tem uma frase inteira para ele, não um nome.
+  "sem_registro",
 ];
 /** Cada texto com cara de código, em qualquer posição: escolha por condição, lista, argumento ou retorno. Fora o que vai a um método ou só se compara. */
 function codigosDasOperacoes(): string[] {
@@ -78,7 +80,7 @@ describe("código do servidor vira frase", () => {
     for (const c of ["cria_cobranca_mensal", "encerra_cobranca_mensal", "sequencia_move_o_negocio", "regra_de_etapa_parada", "pediu_para_nao_receber"]) {
       expect(codigos).toContain(c);
     }
-    const nomes = [MOTIVO, CONSEQUENCIA, CAMPO, ALVO, EFEITO, ACAO_DO_ITEM, rotulos.VALOR_DO_CAMPO.kind!];
+    const nomes = [MOTIVO, rotulos.RECUSA_DO_MODELO, CONSEQUENCIA, CAMPO, ALVO, EFEITO, ACAO_DO_ITEM, rotulos.VALOR_DO_CAMPO.kind!];
     expect(codigos.filter((c) => !INTERNOS.includes(c) && !nomes.some((n) => Object.hasOwn(n, c)))).toEqual([]);
   });
 
@@ -100,7 +102,8 @@ describe("código do servidor vira frase", () => {
     );
     // De quem saiu da conta: vai só para o registro de auditoria.
     const soAuditoria = ["outra_entrada", "perdeu_o_acesso"];
-    expect(motivos.filter((c) => !soAuditoria.includes(c) && !Object.hasOwn(MOTIVO, c))).toEqual([]);
+    // A recusa de um modelo de mensagem tem tabela própria.
+    expect(motivos.filter((c) => !soAuditoria.includes(c) && !Object.hasOwn(MOTIVO, c) && !Object.hasOwn(rotulos.RECUSA_DO_MODELO, c))).toEqual([]);
   });
 
   it("todo motivo que o banco grava numa tarefa, execução, item, rotina ou acontecimento tem frase", () => {

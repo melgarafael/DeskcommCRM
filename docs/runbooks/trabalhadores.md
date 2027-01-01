@@ -134,7 +134,11 @@ Quando a equipe prepara uma mudança, ela aparece em **Aprovações** com o ante
 - **Pedir ajuste**, escrevendo o que mudar;
 - **Rejeitar**.
 
-Quando a mudança coloca clientes em uma sequência, o quadro **O que o cliente vai receber** mostra o texto de cada mensagem, a espera entre elas e o número por onde saem, com quantos clientes em cada um. Quando é a IA que escreve na hora, aparece a orientação que ela recebe. Se a sequência ou um modelo de mensagem mudar depois disso, a proposta é refeita para você ler de novo. Se o número mudar ou cair, quem sairia por ele fica de fora.
+Quando a mudança coloca clientes em uma sequência, o quadro **O que o cliente vai receber** mostra o texto de cada mensagem, a espera entre elas e o número por onde saem, com quantos clientes em cada um. Quando é a IA que escreve na hora, aparece a orientação que ela recebe. Se um modelo não puder sair pelo número, a tela diz que a sequência para ali.
+
+Se a sequência ou um modelo mudar antes de o primeiro cliente entrar, a proposta é refeita para você ler de novo. Se mudar com o lote já em andamento, quem ainda não entrou fica de fora. Se um número mudar ou cair, só quem sairia por ele fica de fora. Quem ficou de fora precisa de uma proposta nova.
+
+O texto do modelo é lido na hora do envio, que pode ser dias depois: se alguém editar o modelo depois da aprovação, sai o texto novo.
 
 A proposta espera 72 horas. Depois disso, peça uma nova. Algumas mudanças só um administrador pode aprovar.
 

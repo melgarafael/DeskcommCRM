@@ -20,7 +20,7 @@ import { LIMITES } from "../contratos";
 import { atorDe, efeitosDaSequencia, idDoItem, itemPrevisto, lerLinha, somarEfeitos } from "./crm-comum";
 import { atende, lerAgentesDaSequencia, numeroParaConversaNova } from "./negocios-agente";
 import { preverCobrancaMensal, preverEntradaNaEtapa, type EtapaDeDestino } from "./negocios-efeitos";
-import { lerGrafo, lerModelosCitados, lerNumeros, numeroMudou, retratoDoNumero } from "./negocios-mensagens";
+import { lerGrafo, lerModelosDosPassos, lerNumeros, numeroMudou, retratoDoNumero } from "./negocios-mensagens";
 import { foraDoLote, lerParaPrever, lerSituacoes, mudouDesdeAPrevia, retratoDe, type SituacaoDoNegocio } from "./negocios-situacao";
 import type { Conferencia, CtxOperacao, EfeitoPrevisto, Impedimento, ItemDaProposta, ItemPrevisto, Operacao } from "./tipos";
 
@@ -384,7 +384,6 @@ export const negociosInscrever: Operacao<NegociosInscrever> = {
 
     const desenho = await lerGrafo(ctx, fluxo?.active_version_id);
     const grafo = flowGraphSchema.safeParse(desenho);
-    const modelos = (await lerModelosCitados(ctx, desenho)).impressao;
     const org = await ctx.admin.from("organizations").select("timezone").eq("id", ctx.orgId).maybeSingle();
     if (org.error) throw new Error(`organizations: ${org.error.message}`);
     if (c.ritmo?.fuso && !fusoValido(c.ritmo.fuso)) impedimentos.push({ codigo: "fuso_invalido", onde: "ritmo.fuso" });
@@ -424,6 +423,7 @@ export const negociosInscrever: Operacao<NegociosInscrever> = {
       return item;
     });
     const canalDe = (i: ItemPrevisto) => i.depois.canal_id as string | null;
+    const modelos = (await lerModelosDosPassos(ctx, desenho, [...new Set(itens.flatMap((i) => canalDe(i) ?? []))])).impressoes;
     const numeros = await lerNumeros(ctx, itens.flatMap((i) => (i.situacao === "pendente" && canalDe(i)) || []));
     for (const i of itens) if (i.situacao === "pendente") i.antes = { ...i.antes, ...retratoDoNumero(numeros.get(canalDe(i) ?? "")) };
     return {
@@ -445,8 +445,9 @@ export const negociosInscrever: Operacao<NegociosInscrever> = {
       return { ok: false, situacao: "recusado", motivo: "mudou_desde_a_previa" };
     }
     // O modelo mora fora da versão: ele muda sem a sequência mudar.
-    const modelos = proposta.base.modelos_de_mensagem;
-    if (modelos && (await lerModelosCitados(ctx, await lerGrafo(ctx, fluxo.active_version_id))).impressao !== modelos) {
+    const { agente, canal_id } = item.depois as unknown as DepoisDeInscrever;
+    const modelos = proposta.base.modelos_de_mensagem as Record<string, string> | undefined;
+    if (modelos && canal_id && (await lerModelosDosPassos(ctx, await lerGrafo(ctx, fluxo.active_version_id), [canal_id])).impressoes?.[canal_id] !== modelos[canal_id]) {
       return { ok: false, situacao: "recusado", motivo: "mudou_desde_a_previa" };
     }
     const { motivo, s } = await relerParaAplicar(ctx, item);
@@ -455,7 +456,6 @@ export const negociosInscrever: Operacao<NegociosInscrever> = {
     const vivos = await lerContatosComInscricaoViva(ctx.admin, ctx.orgId, s.contato_id ? [s.contato_id] : []);
     const fora = foraDaSequencia(s, vivos, proposta.conteudo.canal_id);
     if (fora) return pulado(fora);
-    const { agente, canal_id } = item.depois as unknown as DepoisDeInscrever;
     if (canal_id && numeroMudou(item.antes, (await lerNumeros(ctx, [canal_id])).get(canal_id))) {
       return { ok: false, situacao: "recusado", motivo: "mudou_desde_a_previa" };
     }
@@ -473,12 +473,16 @@ export const negociosInscrever: Operacao<NegociosInscrever> = {
       contactId: depois.contato_id as string,
       channelSessionId: depois.canal_id ?? undefined,
       agentId: depois.agente,
+      versaoEsperada: proposta.base.versao_ativa as string,
       actorUserId: ctx.ator.userId,
       requestId: ctx.requestId,
       nextEvalAt: vagaDoLote(depois.ritmo, new Date(), depois.vaga as number).next_eval_at,
     });
-    // Conflito aqui é uma coisa só: alguém pôs o cliente em um retorno entre a conferência e agora.
-    if (!r.ok) throw new ApiError(r.status, r.code, r.code === "conflict" ? { motivo: "ja_em_sequencia" } : undefined, ctx.requestId, r.message);
+    // Entre a conferência e agora: alguém pôs o cliente em um retorno, ou publicou outra versão da sequência.
+    if (!r.ok) {
+      const motivo = r.code === "conflict" ? "ja_em_sequencia" : r.code === "flow_version_changed" ? "mudou_desde_a_previa" : null;
+      throw new ApiError(r.status, r.code, motivo ? { motivo } : undefined, ctx.requestId, r.message);
+    }
     return { alvo_tipo: "inscricao", alvo_id: r.enrollment.id as string };
   },
 

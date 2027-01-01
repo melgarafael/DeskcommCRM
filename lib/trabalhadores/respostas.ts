@@ -709,13 +709,21 @@ export interface ItemDaProposta {
     ensaio_id: string;
   } | null;
 }
-/** Um modelo que a sequência cita. `textos` tem mais de um quando números diferentes guardam textos diferentes. */
-export interface ModeloDaSequencia {
-  tipo: "pronto" | "aprovado";
-  textos: string[];
+/** Por que o motor recusaria o modelo. Recusado, o passo não sai e a sequência daquele cliente termina nele. */
+export type RecusaDoModelo = "nao_existe" | "fora_do_numero" | "nao_liberado" | "pede_arquivo_ou_link" | "variavel_sem_origem" | "arquivo_recusado";
+/** Como o modelo de um passo sai pelos números em `canais`. */
+export interface SaidaDoModelo {
+  canais: string[];
+  texto: string;
   arquivos: ("imagem" | "video" | "audio" | "arquivo")[];
-  /** Falso: hoje o envio seria recusado, e o cliente não recebe esta mensagem. */
-  pode_sair: boolean;
+  recusa: RecusaDoModelo | null;
+  /** Tem variável: sem o dado no cadastro do cliente, o passo também é recusado. */
+  usa_cadastro: boolean;
+}
+export interface ModeloDoPasso {
+  tipo: "pronto" | "aprovado";
+  /** Uma por texto diferente. Vazio: nenhum número do lote usa o modelo deste passo. */
+  saidas: SaidaDoModelo[];
 }
 export interface NumeroDeSaida {
   id: string;
@@ -730,9 +738,12 @@ export interface SequenciaDaProposta {
   fluxo_id: string;
   /** O desenho inteiro. Nulo ou ilegível: a tela diz que não dá para mostrar. */
   grafo: CampoDeProposta;
-  modelos: { [id: string]: ModeloDaSequencia };
-  /** Um modelo citado não é mais o de quando a proposta foi preparada: o texto dele não vem. */
-  modelos_mudaram: boolean;
+  /** Pelo id do passo. */
+  modelos: { [no_id: string]: ModeloDoPasso };
+  /** Só com `iguais` o texto dos modelos vem: nos outros, não dá para dizer que é o de quando a proposta foi preparada. */
+  estado_dos_modelos: "iguais" | "mudaram" | "sem_registro";
+  /** O que a empresa manda pôr na primeira mensagem que um cliente recebe dela. */
+  apresentacao: string | null;
   numeros: NumeroDeSaida[];
 }
 /** GET /propostas/[id] */
