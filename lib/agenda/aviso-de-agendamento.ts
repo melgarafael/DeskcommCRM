@@ -60,6 +60,7 @@ import {
   type PacingDoAviso,
   type TransporteDoAviso,
 } from "@/lib/escalacao/aviso-ao-suporte";
+import type { ModeloDoAviso } from "@/lib/escalacao/modelo-do-aviso";
 import type { ErroDaEntregaDeAviso } from "@/lib/escalacao/vocabulario-do-aviso";
 import type { EventRow } from "@/lib/event-log/dispatcher";
 import { logger } from "@/lib/logger";
@@ -120,6 +121,13 @@ export interface ConfigDoAvisoDeAgendamento {
    * mesmo motivo de `lembrar_antes`: ausente é desligado, o resumo sai todo dia.
    */
   resumo_so_com_agendamento?: boolean;
+  /**
+   * O modelo aprovado que leva o aviso quando a conexão só manda modelo fora
+   * das 24 h (migration 9812) — JÁ RESOLVIDO: o da própria configuração
+   * ou, com "usar o número do aviso de caso" e nenhum escolhido aqui, o do
+   * aviso de caso. Ausente/`null` = texto livre, e a conexão precisa aceitar.
+   */
+  modelo_id?: string | null;
 }
 
 /** Para onde vai cada entrega: o número e o grupo, cada um quando existe. */
@@ -172,7 +180,12 @@ export interface PatchDaEntregaDeAgendamento {
 export interface AvisoDeAgendamentoDb
   extends Pick<
     AvisoDb,
-    "carregaCanal" | "destinoEhDaPropriaOrganizacao" | "contatoAnonimizado" | "nomeDoContato" | "marcaDaOrganizacao"
+    | "carregaCanal"
+    | "destinoEhDaPropriaOrganizacao"
+    | "contatoAnonimizado"
+    | "nomeDoContato"
+    | "marcaDaOrganizacao"
+    | "carregaModeloDoAviso"
   > {
   carregaConfig(orgId: string): Promise<ConfigDoAvisoDeAgendamento | null>;
   fusoDaOrganizacao(orgId: string): Promise<string>;
@@ -358,7 +371,8 @@ export async function aplicaAvisoDeAgendamento(
   const fuso = await deps.db.fusoDaOrganizacao(orgId);
   const madrugada = ehMadrugada(partesNoFuso(agora, fuso).hora);
 
-  const ctx = { row, evento, orgId, appointmentId, agendamento, channelSessionId, fuso, madrugada, agora, canceladas };
+  const modeloId = cfg.modelo_id ?? null;
+  const ctx = { row, evento, orgId, appointmentId, agendamento, channelSessionId, fuso, madrugada, agora, canceladas, modeloId };
   return await porDestino(destinos, agora, (d) => avisaUmDestino(deps, { ...ctx, ...d }));
 }
 
@@ -376,6 +390,8 @@ async function avisaUmDestino(
     madrugada: boolean;
     agora: Date;
     canceladas: number;
+    /** O modelo do aviso, já resolvido (9812); só vale na conexão que não aceita texto livre. */
+    modeloId: string | null;
   },
 ): Promise<DesfechoDoAvisoDeAgendamento> {
   const { row, evento, orgId, appointmentId, agendamento, channelSessionId, fuso, madrugada, agora, alvo, destino, canceladas } =
@@ -445,7 +461,7 @@ async function avisaUmDestino(
     origem: origemDoAutor(row.payload.autor ?? agendamento.created_by_kind),
   });
 
-  return await entrega_(deps, { orgId, channelSessionId, destino, entrega, agora, body });
+  return await entrega_(deps, { orgId, channelSessionId, destino, entrega, agora, body, modeloId: ctx.modeloId });
 }
 
 /**
@@ -473,8 +489,9 @@ export async function aplicaResumoDoDia(
   if (parede.hora < HORA_DO_RESUMO || parede.hora >= HORA_LIMITE_DO_RESUMO) return skipped("fora_da_hora");
 
   const soComAgendamento = cfg.resumo_so_com_agendamento === true;
+  const modeloId = cfg.modelo_id ?? null;
   return await porDestino(destinos, agora, (d) =>
-    resumoParaUmDestino(deps, { ...d, orgId, channelSessionId, fuso, parede, agora, soComAgendamento }),
+    resumoParaUmDestino(deps, { ...d, orgId, channelSessionId, fuso, parede, agora, soComAgendamento, modeloId }),
   );
 }
 
@@ -489,9 +506,11 @@ async function resumoParaUmDestino(
     agora: Date;
     /** Dia vazio fica sem resumo (#4988). */
     soComAgendamento: boolean;
+    /** O modelo do aviso, já resolvido (9812); só vale na conexão que não aceita texto livre. */
+    modeloId: string | null;
   },
 ): Promise<DesfechoDoAvisoDeAgendamento> {
-  const { orgId, channelSessionId, fuso, parede, agora, alvo, destino, soComAgendamento } = ctx;
+  const { orgId, channelSessionId, fuso, parede, agora, alvo, destino, soComAgendamento, modeloId } = ctx;
   const dia = diaLocalISO(agora, fuso);
 
   // O dia local inteiro, de 00:00 a 00:00 do dia seguinte, em instantes —
@@ -572,6 +591,7 @@ async function resumoParaUmDestino(
     entrega,
     agora,
     body,
+    modeloId,
   });
   if (desfecho.status === "ok" && represadas.length > 0) {
     try {
@@ -626,6 +646,11 @@ export async function entrega_(
     entrega: EntregaDeAgendamento;
     agora: Date;
     body: string;
+    /**
+     * `ConfigDoAvisoDeAgendamento.modelo_id`, já resolvido (migration 9812).
+     * Só é lido quando a conexão não aceita texto livre fora das 24 h.
+     */
+    modeloId?: string | null;
   },
 ): Promise<DesfechoDoAvisoDeAgendamento> {
   const { orgId, channelSessionId, destino, entrega, agora, body } = ctx;
@@ -634,7 +659,25 @@ export async function entrega_(
   const canal: CanalDoAviso | null = await deps.db.carregaCanal(orgId, channelSessionId);
   if (!canal || canal.archived_at) return await condena(deps, orgId, entrega, "canal_arquivado", agora);
   if (canal.desativado) return await condena(deps, orgId, entrega, "canal_desativado", agora);
-  if (!canal.aceitaMensagemLivre) return await condena(deps, orgId, entrega, "canal_nao_aceita_aviso_livre", agora);
+  // A conexão que só manda modelo serve quando a configuração tem um modelo
+  // aprovado DELA, com uma variável — a regra do aviso de caso (9094), aqui
+  // pela 9812. A pergunta é feita no envio, e não só ao salvar: o status do
+  // modelo muda na plataforma sem passar pela tela.
+  let modelo: ModeloDoAviso | null = null;
+  if (!canal.aceitaMensagemLivre) {
+    if (ctx.modeloId && deps.db.carregaModeloDoAviso) {
+      const avaliacao = await deps.db.carregaModeloDoAviso(orgId, channelSessionId, ctx.modeloId);
+      // Leitura que falhou não é modelo que não serve: condenar aqui perderia
+      // o aviso por um engasgo do banco. Volta mais tarde, até o teto.
+      if (!avaliacao.ok && avaliacao.motivo === "indeterminado") {
+        if (tentativas >= TETO_DE_TENTATIVAS_DE_ENVIO) return await condena(deps, orgId, entrega, "indeterminado", agora);
+        await deps.db.atualizaEntrega(orgId, entrega.id, { tentativas, erro_codigo: "indeterminado" });
+        return retry(new Date(agora.getTime() + ADIAMENTO_DO_CANAL_MS), "modelo do aviso não conferido");
+      }
+      modelo = avaliacao.ok ? avaliacao.modelo : null;
+    }
+    if (!modelo) return await condena(deps, orgId, entrega, "canal_nao_aceita_aviso_livre", agora);
+  }
   if (canal.status !== "WORKING") {
     if (tentativas >= TETO_DE_TENTATIVAS_DO_CANAL) return await condena(deps, orgId, entrega, "canal_desconectado", agora);
     await deps.db.atualizaEntrega(orgId, entrega.id, { tentativas, erro_codigo: "canal_desconectado" });
@@ -670,7 +713,11 @@ export async function entrega_(
 
   let externalId: string | null = null;
   try {
-    externalId = (await deps.transporte.envia(orgId, canal, to, body)).externalId;
+    externalId = (
+      modelo
+        ? await deps.transporte.envia(orgId, canal, to, body, { modelo })
+        : await deps.transporte.envia(orgId, canal, to, body)
+    ).externalId;
   } catch (err) {
     if (tentativas >= TETO_DE_TENTATIVAS_DE_ENVIO) return await condena(deps, orgId, entrega, "falha_no_envio", agora);
     // A causa crua do transporte NÃO é guardada: ela pode ecoar o número ou o
@@ -763,7 +810,12 @@ export function createSupabaseAvisoDeAgendamentoDb(
   admin: SupabaseClient,
   doCaso: Pick<
     AvisoDb,
-    "carregaCanal" | "destinoEhDaPropriaOrganizacao" | "contatoAnonimizado" | "nomeDoContato" | "marcaDaOrganizacao"
+    | "carregaCanal"
+    | "destinoEhDaPropriaOrganizacao"
+    | "contatoAnonimizado"
+    | "nomeDoContato"
+    | "marcaDaOrganizacao"
+    | "carregaModeloDoAviso"
   >,
 ): AvisoDeAgendamentoDb {
   async function inserirEntrega(
@@ -791,7 +843,7 @@ export function createSupabaseAvisoDeAgendamentoDb(
     async carregaConfig(orgId) {
       const { data, error } = await admin
         .from("config_aviso_de_agendamento")
-        .select("organization_id, usa_numero_do_aviso_de_caso, channel_session_id, telefone_destino, grupo_destino, ligado, lembrar_antes, resumo_so_com_agendamento")
+        .select("organization_id, usa_numero_do_aviso_de_caso, channel_session_id, telefone_destino, grupo_destino, ligado, lembrar_antes, resumo_so_com_agendamento, modelo_id")
         .eq("organization_id", orgId)
         .maybeSingle();
       if (error) throw new Error(error.message);
@@ -804,6 +856,8 @@ export function createSupabaseAvisoDeAgendamentoDb(
         ligado: boolean;
         lembrar_antes: boolean | null;
         resumo_so_com_agendamento: boolean | null;
+        /** Migration 9812. Ausente num banco que ainda não a tem. */
+        modelo_id?: string | null;
       } | null;
       if (!linha) return null;
       if (!linha.usa_numero_do_aviso_de_caso) {
@@ -815,18 +869,25 @@ export function createSupabaseAvisoDeAgendamentoDb(
           ligado: linha.ligado,
           lembrar_antes: linha.lembrar_antes === true,
           resumo_so_com_agendamento: linha.resumo_so_com_agendamento === true,
+          modelo_id: linha.modelo_id ?? null,
         };
       }
       // "Usar o mesmo número do aviso de caso": a conexão e o número são LIDOS
       // de lá a cada envio, não copiados. Trocar o número do plantão troca
       // também para onde vão os avisos de agenda — que é o que a opção promete.
+      // O MODELO vem junto (9812): a conexão é a do aviso de caso, e o modelo
+      // escolhido lá já leva aviso por ela. Escolher um aqui vale mais.
       const caso = await admin
         .from("config_aviso_de_caso")
-        .select("channel_session_id, telefone_destino")
+        .select("channel_session_id, telefone_destino, modelo_id")
         .eq("organization_id", orgId)
         .maybeSingle();
       if (caso.error) throw new Error(caso.error.message);
-      const deCaso = caso.data as { channel_session_id: string | null; telefone_destino: string | null } | null;
+      const deCaso = caso.data as {
+        channel_session_id: string | null;
+        telefone_destino: string | null;
+        modelo_id?: string | null;
+      } | null;
       return {
         organization_id: orgId,
         channel_session_id: deCaso?.channel_session_id ?? null,
@@ -835,6 +896,7 @@ export function createSupabaseAvisoDeAgendamentoDb(
         ligado: linha.ligado,
         lembrar_antes: linha.lembrar_antes === true,
         resumo_so_com_agendamento: linha.resumo_so_com_agendamento === true,
+        modelo_id: linha.modelo_id ?? deCaso?.modelo_id ?? null,
       };
     },
 
