@@ -73,7 +73,7 @@ vi.mock("@/hooks/inbox/useAssignableAgents", () => ({ useAssignableAgents: () =>
 vi.mock("@/hooks/leads/usePropostaEnviadaDoLead", () => ({
   usePropostaEnviadaDoLead: () => ({ data: null }),
 }));
-vi.mock("@/hooks/leads/useAtRiskLeads", () => ({ useAtRiskLeads: () => ({ data: null }) }));
+vi.mock("@/hooks/leads/useAtRiskLeads", () => ({ useCoolingLeadIds: () => ({ data: undefined }) }));
 vi.mock("@/hooks/leads/useReactivations", () => ({ useReactivations: () => ({ data: [] }) }));
 vi.mock("@/lib/api/client", () => ({
   apiClient: { get: vi.fn(() => new Promise<never>(() => {})), post: vi.fn(), patch: vi.fn() },

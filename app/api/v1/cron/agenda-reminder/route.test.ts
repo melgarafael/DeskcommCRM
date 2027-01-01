@@ -407,7 +407,8 @@ describe("o cron NÃO pode filtrar por reminder_sent_at", () => {
     // Os comentários saem antes: o texto que EXPLICA o filtro é o mais parecido
     // com o filtro, e é ele que faria a asserção passar com o código removido.
     const fonte = readFileSync(join(__dirname, "route.ts"), "utf8").replace(/--[^\n]*|\/\/[^\n]*/g, "");
-    expect(fonte).not.toMatch(/\.is\(\s*["']reminder_sent_at["']/);
+    // The null predicate is only valid on the UPDATE's compare-and-set.
+    expect(fonte.slice(0, fonte.indexOf("const linhas ="))).not.toMatch(/\.is\(\s*["']reminder_sent_at["']/);
     expect(fonte).toMatch(/reminder_sent_offsets_minutes/);
   });
 
@@ -456,7 +457,8 @@ describe("a rota repassa o instante do último carimbo (#2243)", () => {
     // E o filtro de recebimento continua sendo a LISTA — `reminder_sent_at`
     // não volta a ser critério de quem recebe (a 0254 proíbe, prende o teste
     // "o cron NÃO pode filtrar por reminder_sent_at").
-    expect(fonte).not.toMatch(/\.is\(\s*["']reminder_sent_at["']/);
+    // The null predicate is only valid on the UPDATE's compare-and-set.
+    expect(fonte.slice(0, fonte.indexOf("const linhas ="))).not.toMatch(/\.is\(\s*["']reminder_sent_at["']/);
   });
 });
 
@@ -571,7 +573,7 @@ describe("a rota escolhe o canal ANTES do carimbo e registra o pulo (#2595)", ()
     // Estrutural, no molde das outras deste arquivo: mover o pular para DEPOIS
     // do carimbo devolveria o defeito da issue — o degrau consumido sem ter
     // saído, e a próxima rodada sem o que tentar.
-    const escolha = fonte.indexOf("const escolha = await resolverRemetenteDoLembrete");
+    const escolha = fonte.indexOf("await resolverRemetenteDoLembrete(");
     const carimbo = fonte.indexOf("reminder_sent_at: new Date()");
     expect(escolha).toBeGreaterThan(-1);
     expect(carimbo).toBeGreaterThan(-1);

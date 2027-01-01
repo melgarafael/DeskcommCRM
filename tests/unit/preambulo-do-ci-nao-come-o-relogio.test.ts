@@ -311,8 +311,8 @@ describe("o preâmbulo do CI não come o orçamento dos testes", () => {
     // VERDES: `--shard=N/3` com matrix [1, 2] deixa um terço da suíte sem rodar,
     // e `if: matrix.parte == 3` com matrix [1, 2] deixa o passo sem parte.
     // Desde 08/10/2026 há parte SEM unit (as últimas — 4 até 23/10/2026, 7 até 03/11/2026;
-    // 7 e 8 até 16/11/2026; 8 e 9 até 01/12/2026; hoje 9 e 10: cercas + as duas fatias do kit),
-    // excluídas por `if: matrix.parte != 9 && matrix.parte != 10` no passo de unit — então o N do shard é o número de
+    // 7 e 8 até 16/11/2026; 8 e 9 até 01/12/2026; 9 e 10 até 28/12/2026; 11 e 12 até 31/12/2026; hoje 11 a 13: as
+    // duas fatias do kit e as cercas), excluídas por `if: matrix.parte != 11 && …` no passo de unit — então o N do shard é o número de
     // partes que RODAM unit, não o tamanho da matrix. Os dois erros verdes novos:
     // tirar a exclusão (a parte 7 roda `--shard=7/6`, que o vitest recusa ou
     // duplica) e excluir uma parte do meio (um sexto da suíte sem rodar).

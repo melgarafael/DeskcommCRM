@@ -176,6 +176,29 @@ it("salvar teto_anonimo manda o número para o servidor; fora de 1 a 200 não en
   expect(h.patch).not.toHaveBeenCalledWith(ROTA, { config: { teto_anonimo: 201 } });
 });
 
+it("sem os tetos ligados na instalação, o campo do teto diário não aparece", async () => {
+  h.get.mockResolvedValue({ data: { ...comConexao, limites_diarios: false } });
+  mount();
+  await screen.findByLabelText("Cor");
+  expect(screen.queryByLabelText("Quantas mensagens por dia")).toBeNull();
+});
+
+it("salvar teto_diario manda o número; acima de 10000 não envia", async () => {
+  h.get.mockResolvedValue({ data: { ...comConexao, limites_diarios: true } });
+  h.patch.mockResolvedValue({ data: { id: "conexao-1" } });
+  mount();
+  const teto = (await screen.findByLabelText("Quantas mensagens por dia")) as HTMLInputElement;
+
+  fireEvent.change(teto, { target: { value: "10001" } });
+  fireEvent.click(screen.getByRole("button", { name: "Salvar teto diário" }));
+  expect(screen.getByText("Use um número inteiro de 1 a 10000.")).toBeTruthy();
+  expect(h.patch).not.toHaveBeenCalled();
+
+  fireEvent.change(teto, { target: { value: "150" } });
+  fireEvent.click(screen.getByRole("button", { name: "Salvar teto diário" }));
+  await waitFor(() => expect(h.patch).toHaveBeenCalledWith(ROTA, { config: { teto_diario: 150 } }));
+});
+
 it("salvar domínios manda só a lista; cor fora do formato #rrggbb não sai", async () => {
   h.get.mockResolvedValue({ data: comConexao });
   h.patch.mockResolvedValue({ data: { id: "conexao-1" } });

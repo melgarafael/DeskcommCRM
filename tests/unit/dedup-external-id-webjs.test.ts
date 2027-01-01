@@ -50,8 +50,13 @@ import type { HandlerCtx } from "@/lib/api/handlers/types";
 import type { SendMessageInput } from "@/lib/schemas";
 import { criarDubleDoHandler } from "@/tests/helpers/duble-do-handler";
 
+// O servidor escreve no MESMO banco do dublê: é ele que apaga o eco.
+let banco: { from: (tabela: string) => unknown };
 vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => ({ storage: { from: () => ({ createSignedUrl: vi.fn() }) } }),
+  createAdminClient: () => ({
+    storage: { from: () => ({ createSignedUrl: vi.fn() }) },
+    from: (tabela: string) => banco.from(tabela),
+  }),
 }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => {}) }));
 
@@ -90,6 +95,7 @@ function dubleCom(preexistentes: Row[] = []) {
     // que outra linha já tem passaria batido e o teste mentiria.
     indiceUnicoMensagem: true,
   });
+  banco = supabase as unknown as typeof banco;
   return { supabase, messages: mensagens };
 }
 
@@ -127,15 +133,15 @@ function wahaRespondendoWebjs() {
 }
 
 /**
- * Injeta o eco logo APÓS a primeira limpeza do eco (`removerEcoDoProprioEnvio`)
+ * Injeta o eco após o DELETE escolhido na limpeza (`removerEcoDoProprioEnvio`)
  * e antes do UPDATE que carimba o id — exatamente a ordem que a corrida
  * produz. Uma injeção só, para o segundo DELETE (o por sufixo) e a nova
  * limpeza do tratamento de `23505` não reinjetarem.
  */
-function ecoDepoisDaLimpeza(supabase: unknown, messages: Row[], eco: Row) {
+function ecoDepoisDaLimpeza(supabase: unknown, messages: Row[], eco: Row, aposDelete = 1) {
   const cliente = supabase as { from: (tabela: string) => unknown };
   const from = cliente.from.bind(cliente);
-  let injetado = false;
+  let limpezas = 0;
   cliente.from = (tabela: string) => {
     const q = from(tabela) as { delete?: () => { then: PromiseLike<unknown>["then"] } };
     if (tabela !== "messages" || !q.delete) return q;
@@ -146,8 +152,7 @@ function ecoDepoisDaLimpeza(supabase: unknown, messages: Row[], eco: Row) {
       cadeia.then = (ok, falha) =>
         then(
           (v) => {
-            if (!injetado) {
-              injetado = true;
+            if (++limpezas === aposDelete) {
               messages.push(eco);
             }
             return ok ? ok(v) : v;
@@ -158,6 +163,7 @@ function ecoDepoisDaLimpeza(supabase: unknown, messages: Row[], eco: Row) {
     };
     return q;
   };
+  return () => limpezas >= aposDelete;
 }
 
 afterEach(() => {
@@ -240,7 +246,7 @@ describe("WEBJS: o envio carima a mesma forma que o eco grava", () => {
  * grupo pode trazer o participante como 4º segmento: a "cauda" seria o JID do
  * participante, a mesma string para todo envio da sessão no grupo.
  */
-describe("WEBJS em GRUPO: o envio grava o id intacto, como o eco de grupo", () => {
+describe("WAHA em GRUPO: o envio grava o id intacto, como o eco de grupo", () => {
   const GRUPO = "120363000000000000@g.us";
   const ID_GRUPO_3 = `true_${GRUPO}_${BARE}`;
   const ID_GRUPO_4 = `true_${GRUPO}_${BARE}_5531999998888@c.us`;
@@ -250,6 +256,7 @@ describe("WEBJS em GRUPO: o envio grava o id intacto, como o eco de grupo", () =
       conversation: { ...conversationRow(), is_group: true, group_chat_id: GRUPO },
       indiceUnicoMensagem: true,
     });
+    banco = supabase as unknown as typeof banco;
     return { supabase, messages: mensagens };
   }
 
@@ -261,6 +268,23 @@ describe("WEBJS em GRUPO: o envio grava o id intacto, como o eco de grupo", () =
       vi.fn(async () => new Response(JSON.stringify({ id: { _serialized: serializado } }), { status: 200 })),
     );
   }
+
+  it("NOWEB: o id sem chat colide com o eco de grupo após a última limpeza (#6413)", async () => {
+    vi.stubEnv("WAHA_API_BASE_URL", "http://localhost:3030");
+    vi.stubEnv("WAHA_API_KEY", "hash123");
+    const envio = vi.fn(async () => Response.json({ id: { id: BARE } }));
+    vi.stubGlobal("fetch", envio);
+    const { supabase, messages } = dubleDeGrupo();
+    // O segundo DELETE apaga por sufixo. O eco chega depois dele, antes do UPDATE.
+    const entrou = ecoDepoisDaLimpeza(supabase, messages, ecoDoWebhook({ external_id: ID_GRUPO_3 }), 2);
+
+    await sendMessageHandler(supabase, ctx, input);
+
+    expect(entrou()).toBe(true);
+    expect(envio).toHaveBeenCalledTimes(1);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toMatchObject({ sent_via: "user", status: "sent", external_id: ID_GRUPO_3 });
+  });
 
   it.each([
     ["3 segmentos", ID_GRUPO_3],

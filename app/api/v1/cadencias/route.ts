@@ -22,6 +22,7 @@ import { configuracaoPadrao } from "@/lib/cadencias/exemplos";
 import { criarCadenciaSchema, listarCadenciasSchema } from "@/lib/cadencias/schemas";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { requireSupportWrite } from "@/lib/impersonate/support";
+import { fusoDaOrganizacao } from "@/lib/propostas/data-no-fuso";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -104,7 +105,11 @@ export async function POST(req: NextRequest): Promise<Response> {
       organization_id: org.orgId,
       name: entrada.name,
       status: "rascunho",
-      configuracao: { ...configuracaoPadrao(), tagDoSegmento: entrada.tagDoSegmento ?? "" },
+      configuracao: {
+        ...configuracaoPadrao(),
+        fuso: await fusoDaOrganizacao(supabase, org.orgId),
+        tagDoSegmento: entrada.tagDoSegmento ?? "",
+      },
       passos: [],
       created_by: user.id,
       updated_by: user.id,

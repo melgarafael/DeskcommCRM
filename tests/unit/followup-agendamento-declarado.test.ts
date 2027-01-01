@@ -88,12 +88,22 @@ const ESCRITORES: Record<string, { agenda: "agora" | "futuro" | "nenhum"; nota: 
       "menção é `next_eval_at: null` no cancelamento por caso fechado — desagendar não é agendar, " +
       "e `null` não tem relógio para escolher errado.",
   },
+  "gatilho-pagamento.ts": {
+    agenda: "nenhum",
+    nota:
+      "Mesmo caso de `gatilho-caso.ts`: o INSERT omite a coluna e a única escrita é o `null` do encerramento " +
+      "quando a cobrança é paga, cancelada ou vence.",
+  },
   "atendimento.ts": {
     agenda: "nenhum",
     nota:
       "O roteiro de atendimento (0394) nasce 'coletando' com `next_eval_at` NULO de propósito: " +
       "ele é conduzido pelo turno do agente e não tem relógio (o CHECK `relogio_coerente` o põe " +
       "no grupo sem relógio). Omitir a coluna daria o default now() — nulo é não agendar.",
+  },
+  "simular-no-tempo.ts": {
+    agenda: "nenhum",
+    nota: "Uma inscrição só na memória, para mostrar quando cada passo aconteceria: o motor escreve nela, e nada vai ao banco.",
   },
   "encerrar-pela-recusa.ts": {
     agenda: "nenhum",

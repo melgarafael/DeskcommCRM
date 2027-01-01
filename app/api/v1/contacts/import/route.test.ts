@@ -213,6 +213,22 @@ describe("contact lookup failures before import", () => {
 });
 
 describe("POST /api/v1/contacts/import — desfecho por linha", () => {
+  it("rejects an unclosed field before inserting any contacts", async () => {
+    const db = banco();
+    const form = new FormData();
+    const csv = 'nome,telefone,obs\nAna,11999990001,ok\nBia,11999990002,"texto\nLeo,11999990003,ok';
+    form.set("file", new File([csv], "contacts.csv", { type: "text/csv" }));
+    const response = await POST(await pedidoComTamanho("http://localhost/api/v1/contacts/import", {
+      method: "POST",
+      body: form,
+    }));
+
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ error: { code: "validation_failed" } });
+    expect(db.tentativas).toHaveLength(0);
+    expect(audit).not.toHaveBeenCalled();
+  });
+
   it.each([
     { caso: "telefone", linhas: [`Ana,${PHONE},`, `Ana,${PHONE},`, `Ana,${PHONE},`] },
     { caso: "e-mail sem telefone e sem distinguir maiúsculas", linhas: [
@@ -254,6 +270,22 @@ describe("POST /api/v1/contacts/import — desfecho por linha", () => {
     expect(db.tentativas).toHaveLength(1);
     expect(db.tentativas[0]).toMatchObject({ name: "Corrigida", email: "ana.silva@example.com" });
     expect(db.rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it("linha em branco no meio não desloca o número da linha com erro", async () => {
+    const db = banco();
+    const resumo = await importar([
+      `Ana,${PHONE},ana@example.com`,
+      "",
+      "Inválida,,ana..silva@example.com",
+    ]);
+
+    // Cabeçalho = 1, Ana = 2, em branco = 3: o erro está na linha 4 do arquivo.
+    expect(resumo).toEqual({
+      total_linhas: 2, imported: 1, skipped_duplicates: 0,
+      errors: [{ linha: 4, motivo: expect.any(String) }],
+    });
+    expect(db.tentativas).toHaveLength(1);
   });
 
   it("continua após erro de gravação sem reservar o telefone da linha que falhou", async () => {

@@ -12,8 +12,7 @@
  * Não é diálogo nem bloqueio: o envio continua sendo decisão do operador, e o
  * texto diz quantos vão falhar em vez de impedir.
  */
-import Link from "next/link";
-
+import { LinkPorPapel } from "@/components/auth/LinkPorPapel";
 import { useT } from "@/hooks/i18n/useT";
 
 export function AvisoDeModoDeTeste({
@@ -42,9 +41,13 @@ export function AvisoDeModoDeTeste({
       className="rounded-md border border-warning-fg p-3 text-sm text-warning-fg"
     >
       {frase}{" "}
-      <Link href="/app/connections" className="underline">
+      <LinkPorPapel
+        href="/app/connections"
+        className="underline"
+        semAcesso={t("Peça a quem administra para revisar a situação do número nas conexões.")}
+      >
         {t("Abrir Conexões")}
-      </Link>
+      </LinkPorPapel>
     </p>
   );
 }

@@ -11,12 +11,17 @@ import type { z } from "zod";
 import type { Actor } from "@/lib/api/handlers/types";
 import type { Role } from "@/lib/auth/types";
 import type { createAdminClient } from "@/lib/supabase/admin";
+import type { CtxDoTrabalhador } from "@/lib/trabalhadores/ferramentas/servicos";
+
+import type { ContextoDoProtocolo } from "./protocolo/contexto";
 
 export interface McpContext {
   /** Somente o runtime in-process fornece o job original, nunca o cliente MCP. */
   meetingBooking?: MeetingBookingContext;
   /** Chave `Idempotency-Key` da requisição MCP externa, quando enviada. */
   idempotencyKey?: string;
+  /** Contexto do Protocolo DeskLabs já validado (`_meta` da chamada externa). Ausente = cliente comum. */
+  protocolo?: ContextoDoProtocolo;
   /** Job estável do runtime in-process; nunca vem dos argumentos da tool. */
   sourceJobId?: string;
   /**
@@ -41,6 +46,14 @@ export interface McpContext {
   contatoDoTurno?: string;
   /** Conversa resolvida pelo runtime, para encaminhamentos acionados pelas ferramentas. */
   conversaDoTurno?: string;
+  /** A execução de trabalhador conferida no banco nesta chamada. Só `lib/mcp/server.ts` preenche. */
+  trabalho?: CtxDoTrabalhador;
+  /**
+   * Quem leva ao cliente as mensagens de uma cobrança, pela cadeia de travas do
+   * turno (ADR-0009). Só o turno que responde ao cliente o põe aqui: sem ele, as
+   * capacidades `apenasNoTurno` não são montadas. `false` = a primeira não saiu.
+   */
+  entregarCobranca?: (cobrancaId: string, mensagens: readonly string[]) => Promise<boolean>;
   /** Ferramentas da versão publicada do agente, postas pelo runtime (módulo `amigo`). */
   amigoAgentToolIds?: readonly string[];
   organizationId: string;
@@ -75,7 +88,34 @@ export interface McpToolDefinition<TInput extends z.ZodRawShape = z.ZodRawShape>
    * Scope obrigatório no `api_tokens.scopes` (ex: `mcp:read`, `mcp:write`).
    * Ausência → -32002 forbidden.
    */
-  requiresScope: "mcp:read" | "mcp:write";
+  requiresScope: "mcp:read" | "mcp:write" | "trabalhador:agir";
+  /**
+   * Os campos de id OPCIONAIS que são filtro: sem eles a ferramenta responde
+   * por todos os registros. Uuid de aterro neles é recusado com mensagem, em vez
+   * de descartado (`recusaDeFiltroDeAterro`). Campo com valor padrão não entra.
+   */
+  camposDeFiltro?: readonly (keyof TInput & string)[];
+  /**
+   * A permissão de configuração que o token de quem chama pelo servidor MCP
+   * precisa ter além de `requiresScope`: a mesma que a rota da API cobra para a
+   * mesma ação. Quem declara este campo pede também o papel de administrador.
+   * Cobrado só em `lib/mcp/server.ts`; o turno do assistente não lê este campo.
+   */
+  escopoDeConfiguracao?: "config:read" | "config:write";
+  /**
+   * Marca, entre as ferramentas de `config:write`, as ações que podem mudar o
+   * que o assistente diz aos clientes. A conexão por autorização não as
+   * executa: são feitas por uma pessoa na tela ou com token de configuração.
+   * Lido só em `lib/mcp/alcance-de-configuracao.ts`.
+   */
+  foraDaConexao?: true;
+  /**
+   * Teto PRÓPRIO de chamadas por minuto, por organização, cobrado além dos
+   * tetos gerais e depois do papel (`verificarTetoDaFerramenta`). Para a ferramenta que custa caro ao
+   * banco a cada chamada: no teto geral de 60 por minuto, uma chave em laço
+   * pesaria numa VPS pequena. Ausente = só os tetos gerais.
+   */
+  tetoPorMinuto?: number;
   /**
    * Atende token de empresa SUSPENSA (`McpAuthResult.orgSuspensa`). Só a
    * privacidade (LGPD nunca é bloqueada — decisão do dono, 30/09); a cerca

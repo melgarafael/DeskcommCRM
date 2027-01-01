@@ -26,7 +26,7 @@ import { sql } from "./gov-helpers";
 const ORG = "92430000-0000-4000-8000-00000000000a";
 const VIZINHA = "92430000-0000-4000-8000-00000000000b";
 const MEMBRO = "92430000-1111-4000-8000-000000000001";
-const LEITOR = "92430000-1111-4000-8000-000000000002";
+const ATENDENTE = "92430000-1111-4000-8000-000000000002";
 
 let seq = 0;
 function novoId(): string {
@@ -137,14 +137,14 @@ function blocoDeDados(arquivo: string): string {
 beforeAll(() => {
   sql(`
     insert into auth.users (id, email) values ('${MEMBRO}', 'fichas-fundidas@invariant.test'),
-      ('${LEITOR}', 'fichas-fundidas-leitor@invariant.test')
+      ('${ATENDENTE}', 'fichas-fundidas-atendente@invariant.test')
       on conflict (id) do nothing;
     insert into public.organizations (id, slug, legal_name, display_name) values
       ('${ORG}', 'fichas-fundidas-a', 'Fundidas A', 'Fundidas A'),
       ('${VIZINHA}', 'fichas-fundidas-b', 'Fundidas B', 'Fundidas B')
       on conflict (id) do nothing;
     insert into public.user_organizations (user_id, organization_id, role, accepted_at)
-      values ('${MEMBRO}', '${ORG}', 'admin', now()), ('${LEITOR}', '${ORG}', 'viewer', now()) on conflict do nothing;
+      values ('${MEMBRO}', '${ORG}', 'admin', now()), ('${ATENDENTE}', '${ORG}', 'agent', now()) on conflict do nothing;
     insert into public.crm_pipelines (id, organization_id, name, slug)
       values ('${FUNIL}', '${ORG}', 'Funil', 'fichas-fundidas') on conflict do nothing;
     insert into public.crm_stages (id, organization_id, pipeline_id, name, slug, position)
@@ -264,7 +264,7 @@ describe("a cascata alcança as fichas absorvidas", () => {
   it("fusão e anonimização são gravadas pelo servidor, não pela sessão", () => {
     const alvo = criar(ORG, "Ficha A Sessao", novoTelefone());
     const colega = criar(ORG, "Ficha B Sessao", novoTelefone());
-    const claims = JSON.stringify({ sub: LEITOR, aal: "aal2", role: "authenticated" });
+    const claims = JSON.stringify({ sub: ATENDENTE, aal: "aal2", role: "authenticated" });
     const comoMembro = (dml: string): string => {
       try {
         sql(`
@@ -483,7 +483,7 @@ describe("a cascata alcança as fichas absorvidas", () => {
 
   it("a sessão não cria ficha com fusão ou anonimização, e cria a comum", () => {
     const alvo = criar(ORG, "Alvo Criacao", novoTelefone());
-    const claims = JSON.stringify({ sub: LEITOR, aal: "aal2", role: "authenticated" });
+    const claims = JSON.stringify({ sub: ATENDENTE, aal: "aal2", role: "authenticated" });
     const inserir = (colunas: string, valores: string): string => {
       try {
         sql(`

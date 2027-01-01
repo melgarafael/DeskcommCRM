@@ -41,6 +41,7 @@ import { loadAuthUser } from "@/lib/auth/server";
 import { orgAtivaDaApi } from "@/lib/auth/require-role";
 import { createClient } from "@/lib/supabase/server";
 import { extractBearer } from "@/lib/mcp/auth";
+import { isMediaPathInOrganization } from "@/lib/messaging/media/upload-validation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { lerCorpoComTeto } from "@/lib/api/corpo-com-teto";
 import { ok } from "@/lib/api/wrappers";
@@ -150,7 +151,12 @@ export async function GET(
     .maybeSingle();
 
   const row = contato as { avatar_storage_path?: string | null; is_anonymized?: boolean } | null;
-  if (!row?.avatar_storage_path || row.is_anonymized) {
+  if (
+    !row?.avatar_storage_path ||
+    row.is_anonymized ||
+    // A leitura autoriza a linha; o arquivo é da mesma organização pelo caminho.
+    !isMediaPathInOrganization(row.avatar_storage_path, orgId)
+  ) {
     // 404 e não erro: "sem foto" é o estado normal da maioria dos contatos, e o
     // <AvatarFallback> das iniciais assume sozinho.
     return comIdDaRequisicao(new Response(null, { status: 404 }), requestId);

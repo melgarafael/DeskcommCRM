@@ -2,6 +2,7 @@ import { tituloDaAgenda } from "@/lib/agenda/apresentacao";
 import { redirect } from "next/navigation";
 import { agendaAuthority } from "@/lib/amigo/agenda";
 import { OrientacaoDaAgendaExterna } from "@/components/agenda/OrientacaoDaAgendaExterna";
+import { PedirAEquipe } from "@/components/trabalhadores/PedirAEquipe";
 import { headers } from "next/headers";
 
 import {
@@ -349,6 +350,7 @@ export default async function AgendaPage() {
         <OrientacaoDaAgendaExterna agenda={agendaExterna} podeAbrirFeegow={podeAbrirFeegow} noTopo />
       </p>
     )}
+    <PedirAEquipe de="agenda" className="px-6 pt-4" />
     <AgendaClient
       tituloDaAgenda={tituloDaAgenda(apresentacao?.settings)}
       // O fuso RESOLVIDO da organização: a régua da grade inteira. `page.tsx`

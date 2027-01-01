@@ -102,6 +102,7 @@ import { randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { ApiError } from "@/lib/api/types";
+import { lerCorpoComTeto } from "@/lib/api/corpo-com-teto";
 import { fail, ok, comIdDaRequisicao } from "@/lib/api/wrappers";
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { audit } from "@/lib/audit";
@@ -291,13 +292,9 @@ export async function POST(req: NextRequest, { params }: RouteCtx) {
   }
   const fonteDaUrl = fonteDaPorta(fonteDoToken as unknown as Record<string, unknown>);
 
-  if (Number(req.headers.get("content-length") ?? "0") > LIMITE_DO_CORPO) {
-    return fail("payload_too_large", "Aviso grande demais.", 413, { requestId });
-  }
-  const corpo = await req.text();
-  if (Buffer.byteLength(corpo, "utf8") > LIMITE_DO_CORPO) {
-    return fail("payload_too_large", "Aviso grande demais.", 413, { requestId });
-  }
+  const lido = await lerCorpoComTeto(req, LIMITE_DO_CORPO, { requestId, acimaDoTeto: "Aviso grande demais." });
+  if (!lido.ok) return lido.response;
+  const corpo = await lido.corpo.text();
 
   // ─── A PORTA: assinatura ──────────────────────────────────────────────────
   //

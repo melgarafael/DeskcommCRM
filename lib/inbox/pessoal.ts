@@ -21,11 +21,15 @@
  * de outro, e é por isso que a função não recebe `role` nem `verTodos`: sem
  * parâmetro, não há como ligar a exceção por papel sem escrever código novo.
  *
- * Contato sem dono (marcado antes da migration 9360, ou cujo dono foi removido)
- * não casa ninguém: fica invisível até alguém marcar de novo e adotar.
+ * Contato sem dono (marcado antes da migration 9360, ou cujo dono foi removido ou
+ * saiu da equipe) não casa ninguém: a conversa fica fechada até gerente ou
+ * administrador, que leem a ficha, a desmarcarem ou marcarem de novo e adotarem.
  *
  * Ator que não é pessoa (`api_token`/`ai_agent`/automação) nunca passa: o MCP e
  * a automação continuam sem ver pessoal (spec 21 §6.1, mantida).
+ *
+ * No banco, a mesma régua é `fn_contatos_pessoais_de_outras_pessoas()` e as policies
+ * `*_pessoal_so_de_quem_marcou` (migration 9795): mudou aqui, muda lá.
  */
 import type { Actor } from "@/lib/api/handlers/types";
 
@@ -50,4 +54,16 @@ export function podeVerPessoal(
   if (actor.type !== "user") return false;
   // Dono nulo (legado) não casa ninguém: `null === id` é falso por construção.
   return contato.personal_owner_user_id === actor.id;
+}
+
+/** As colunas de `conversations` (campos calculados, migration 9765) que `marcaPermite` lê: somadas ao select de quem já lê a conversa. */
+export const COLUNAS_DA_MARCA = "contato_pessoal, contato_dono_pessoal";
+
+/** A régua do contato pessoal sobre uma linha de `conversations` lida com `COLUNAS_DA_MARCA`. */
+export function marcaPermite(actor: Actor, linha: unknown): boolean {
+  const marca = linha as { contato_pessoal?: boolean | null; contato_dono_pessoal?: string | null };
+  return podeVerPessoal(actor, {
+    is_personal: marca.contato_pessoal,
+    personal_owner_user_id: marca.contato_dono_pessoal,
+  });
 }

@@ -229,6 +229,27 @@ O que continua sendo do **operador**, e o kit não faz por conta própria:
 > o banco já foi restaurado. Confira o destino antes de reiniciar; repetir o script não
 > restaura por cima do banco populado. Snapshots ausentes continuam opcionais.
 >
+> **O sistema fica desligado durante a restauração.** O app, o worker, o scheduler e a API do
+> banco param antes da carga. Depois dos dados, o `restore.sh` **reaplica o
+> `supabase/baseline.sql`**, que declara as regras de acesso do banco, confere essas regras,
+> religa o que estava no ar e só então mostra "✓ banco restaurado". Leva alguns minutos. Se a
+> conferência falhar, as sessões e os anexos voltam mesmo assim, o comando sai com erro, tudo
+> continua desligado e a tela mostra o `update.sh --force` que confere de novo e liga o sistema
+> sozinho. Não ligue nada à mão antes disso. Use a versão do kit do backup ou uma mais nova,
+> nunca uma mais antiga.
+>
+> **Enquanto a conferência não fecha**, os instaladores e a ida para uma versão que não a conhece
+> param antes de mudar qualquer coisa e mostram como concluir. A restauração e a atualização usam o
+> mesmo cadeado: se uma está em andamento, a outra sai sem fazer nada. Se você desistir e apontar o
+> `.env` para outro banco, o CRM volta e a API do banco que não terminou segue desligada, também nas
+> atualizações seguintes, até a conferência fechar nele.
+>
+> **Supabase na nuvem: desligue a Data API antes.** Ela não roda no seu servidor, e o script não
+> tem como desligá-la. No painel do Supabase do projeto que vai receber o backup, procure por
+> "Data API" nas configurações, desligue-a e só então confirme a restauração (que funciona com ela
+> desligada). Ligue de novo, com o schema `public` exposto, quando aparecer "✓ banco restaurado"
+> ou, se o script pedir o `update.sh --force`, "✓ banco atualizado".
+>
 > O caminho que funciona hoje é restaurar num **projeto Supabase novo, em que o instalador
 > ainda não rodou** (o instalador cria as tabelas, e aí o restore recusa), e depois apontar a
 > instalação para esse projeto — trocando no `.env` a conexão e as chaves do Supabase pelas do

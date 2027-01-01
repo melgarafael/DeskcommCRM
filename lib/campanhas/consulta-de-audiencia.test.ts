@@ -1,7 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
 
-import { FILTRO_VAZIO, type FiltroDeAudiencia } from "./audiencia";
+import { FILTRO_VAZIO, filtroDeAudienciaSchema, type FiltroDeAudiencia } from "./audiencia";
 import { buscarCandidatos } from "./consulta-de-audiencia";
 
 /**
@@ -219,6 +219,38 @@ async function candidatos(sb: ReturnType<typeof bancoFalso>["sb"]) {
     })
   ).candidatos;
 }
+
+describe("explicit campaign audience", () => {
+  const selected = uuid(3);
+
+  it.each([
+    { name: "manual selection only", filter: {} },
+    { name: "no deals in the selected pipeline", filter: { funis: [uuid(9)] } },
+  ])("keeps only the selected contact with $name", async ({ filter }) => {
+    const banco = bancoFalso([uuid(1), uuid(2), selected], []);
+    const { candidatos } = await buscarCandidatos(banco.sb, {
+      organizationId: ORG,
+      filtro: filtroDeAudienciaSchema.parse({ ...filter, incluir_contatos: [selected], limite: 1 }),
+      agora: new Date(Date.UTC(2026, 5, 1)),
+    });
+
+    expect(candidatos.map((c) => c.contactId)).toEqual([selected]);
+    expect(banco.urlsDeContatos()).toHaveLength(1);
+    cercaDeOrganizacao(banco);
+  });
+
+  it("keeps an empty pipeline empty without manual additions", async () => {
+    const banco = bancoFalso([uuid(1)], []);
+    const { candidatos } = await buscarCandidatos(banco.sb, {
+      organizationId: ORG,
+      filtro: filtroDeAudienciaSchema.parse({ funis: [uuid(9)] }),
+      agora: new Date(Date.UTC(2026, 5, 1)),
+    });
+
+    expect(candidatos).toEqual([]);
+    expect(banco.urlsDeContatos()).toHaveLength(0);
+  });
+});
 
 describe("negócios dos contatos para {{lead.x}}", () => {
   it("a sonda ENXERGA o estouro: os 500 ids numa URL só passam do muro — controle positivo", async () => {

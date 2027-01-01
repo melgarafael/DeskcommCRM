@@ -31,12 +31,14 @@ import { agenteDaEtapaHandler } from "@/lib/leads/agente-da-etapa.handler";
 import { clienteQueVoltaHandler } from "@/lib/leads/cliente-que-volta.handler";
 import { campanhaRespostaHandler } from "@/lib/campanhas/resposta.handler";
 import { cobrancaSinalHandler } from "@/lib/cobranca/sinal.handler";
+import { pagamentoAvisaEquipeHandler, pagamentoSinalHandler } from "@/lib/pagamentos/eventos.handler";
 import { conversaoDeVendaHandler } from "@/lib/conversoes/envio.handler";
 import { conversaoDeQualificacaoHandler } from "@/lib/conversoes/qualificacao.handler";
 import { conversaoDeEtapaMetaHandler } from "@/lib/conversoes/etapa-meta.handler";
 import { conversaoDeNascimentoMetaHandler } from "@/lib/conversoes/nascimento-meta.handler";
 import { conversaoDeCliqueMetaHandler } from "@/lib/conversoes/clique-meta.handler";
 import { avisoDeAgendamentoNoWhatsAppHandler } from "@/lib/agenda/aviso-de-agendamento.handler";
+import { avisoDaOuvidoriaPorEmailHandler } from "@/lib/ouvidoria/aviso-por-email.handler";
 import { avisoDeCasoAoSuporteHandler } from "@/lib/escalacao/aviso-ao-suporte.handler";
 import { avisoDeHandoffHandler } from "@/lib/escalacao/aviso-de-handoff.handler";
 import { casoNaCentralHandler } from "@/lib/escalacao/caso-na-central.handler";
@@ -44,6 +46,7 @@ import { retomadaAoDevolverHandler } from "@/lib/escalacao/retomada-ao-devolver.
 import { followupGatilhoCasoHandler } from "@/lib/followup/gatilho-caso.handler";
 import { followupGatilhoEtapaHandler } from "@/lib/followup/gatilho-etapa.handler";
 import { followupGatilhoLeadHandler } from "@/lib/followup/gatilho-lead.handler";
+import { followupGatilhoPagamentoHandler } from "@/lib/followup/gatilho-pagamento.handler";
 import { followupGatilhoPresencaHandler } from "@/lib/followup/gatilho-presenca.handler";
 import { followupGatilhoRetornoHandler } from "@/lib/followup/gatilho-retorno.handler";
 import { followupReactivityHandler } from "@/lib/followup/reactivity.handler";
@@ -75,6 +78,10 @@ const RODA: EventHandler[] = [
   lgpdExportHandler,
   lgpdRedactHandler,
   cobrancaSinalHandler,
+  // ADR-0009 — o cliente JÁ pagou: ler o gateway e avisar a equipe não fala com ninguém
+  // de fora, e pular deixaria dinheiro recebido sem registro.
+  pagamentoSinalHandler,
+  pagamentoAvisaEquipeHandler,
   // #2591 — tarefa interna para o dono da carteira: escrita no próprio banco,
   // sem rede, roda com a organização parada (mesma régua do aviso de etapa).
   avisoAoDonoDaCarteira,
@@ -110,12 +117,15 @@ const PULA: EventHandler[] = [
   followupGatilhoEtapaHandler,
   followupGatilhoLeadHandler,
   followupGatilhoCasoHandler,
+  // O que fechou com a empresa parada, o motor relê antes de cada passo.
+  followupGatilhoPagamentoHandler,
   followupGatilhoPresencaHandler,
   webPushInboundHandler,
   avisoDeCasoAoSuporteHandler,
   avisoDeHandoffHandler,
   avisoDePropostaNoWhatsAppHandler,
   avisoDeAgendamentoNoWhatsAppHandler,
+  avisoDaOuvidoriaPorEmailHandler,
   conversaoDeVendaHandler,
   conversaoDeQualificacaoHandler,
   conversaoDeEtapaMetaHandler,

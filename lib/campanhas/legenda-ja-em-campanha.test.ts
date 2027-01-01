@@ -1,4 +1,4 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
 
 import { campanhasQuePrendem, contatosJaEmCampanha } from "./consulta-de-audiencia";
@@ -45,11 +45,11 @@ function adminFalso(tabelas: { campaigns: Linha[]; campaign_recipients: Linha[] 
         return fila;
       },
       order: () => fila,
-      then: (resolver: (v: { data: Linha[]; error: null }) => unknown) =>
-        Promise.resolve({
-          data: tabelas[nome].filter((l) => filtros.every((f) => f(l))),
-          error: null,
-        }).then(resolver),
+      limit: () => fila,
+      then: (resolver: (v: { data: Linha[]; count: number; error: null }) => unknown) => {
+        const data = tabelas[nome].filter((l) => filtros.every((f) => f(l)));
+        return Promise.resolve({ data, count: data.length, error: null }).then(resolver);
+      },
     };
     return fila;
   };
@@ -72,6 +72,44 @@ function cenario() {
     ],
   };
 }
+
+describe("active campaign recipients across pages", () => {
+  const created = "2026-11-20T10:00:00Z";
+  const recipients = Array.from({ length: 1001 }, (_, i) => ({
+    id: String(i).padStart(6, "0"),
+    contact_id: `contact-${i}`,
+    campaign_id: "c-antiga",
+    created_at: created,
+  }));
+
+  function pagedClient(failNextPage = false) {
+    return createClient("http://127.0.0.1:54321", "x".repeat(200), {
+      global: {
+        fetch: async (input) => {
+          const url = new URL(String(input));
+          if (url.pathname.endsWith("/campaigns")) return Response.json(cenario().campaigns.slice(0, 1));
+          const after = url.searchParams.get("or")?.match(/id\.gt\.(\d+)/)?.[1];
+          if (after && failNextPage) return Response.json({ message: "page failed" }, { status: 400 });
+          const matches = after ? recipients.filter((row) => row.id > after) : recipients;
+          const page = matches.slice(0, 1000);
+          return Response.json(page, {
+            headers: { "content-range": `0-${page.length - 1}/${matches.length}` },
+          });
+        },
+      },
+    });
+  }
+
+  it("keeps the recipient after row 1000 when all timestamps match", async () => {
+    const held = await contatosJaEmCampanha(pagedClient(), ORG);
+    expect(held.size).toBe(1001);
+    expect(held.has("contact-1000")).toBe(true);
+  });
+
+  it("fails the read if the next page is unavailable", async () => {
+    await expect(contatosJaEmCampanha(pagedClient(true), ORG)).rejects.toThrow("page failed");
+  });
+});
 
 describe("campanhasQuePrendem", () => {
   it("nomeia a campanha PAUSADA que prende o contato, com o estado dela", async () => {

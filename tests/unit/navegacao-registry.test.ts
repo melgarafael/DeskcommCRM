@@ -165,7 +165,7 @@ describe("sidebarGroups", () => {
     // sidebar estourou a dobra em 900px (e2e `navegacao.spec.ts`). Elas seguem
     // o padrão das outras nove telas do grupo — alcançáveis pelo hub "Ver tudo
     // em IA", que é o desenho existente para tela de configuração.
-    const ia = sidebarGroups(true, null).find((g) => g.group.id === "ia");
+    const ia = sidebarGroups(true, null, undefined, [], []).find((g) => g.group.id === "ia");
     // Casos entrou no lugar de Roteadores, um por um: roteador se configura
     // poucas vezes; caso pede resposta no mesmo dia.
     expect(ia?.items.map((i) => i.href)).toEqual([
@@ -173,6 +173,36 @@ describe("sidebarGroups", () => {
       "/app/ai/followups",
       "/app/ai/cases",
     ]);
+  });
+
+  describe("Trabalhadores entra no lugar de Follow-ups, e Casos fica", () => {
+    const daIa = (role: "agent" | "manager", ligada: boolean) =>
+      sidebarGroups(false, role, undefined, ["trabalhadores"], ligada ? ["trabalhadores"] : [])
+        .find((g) => g.group.id === "ia")
+        ?.items.map((i) => i.href);
+
+    it("só para quem enxerga Trabalhadores, na empresa que ligou", () => {
+      expect(daIa("manager", true)).toEqual(["/app/ai/agents", "/app/ai/cases", "/app/trabalhadores"]);
+      expect(daIa("manager", false)).toEqual(["/app/ai/agents", "/app/ai/followups", "/app/ai/cases"]);
+      expect(daIa("agent", true)).toEqual(daIa("agent", false));
+      expect(daIa("agent", true)).toContain("/app/ai/cases");
+      expect(daIa("agent", true)).not.toContain("/app/trabalhadores");
+    });
+
+    it("Follow-ups continua no hub e no ⌘K", () => {
+      const noHub = hubSections("ia", false, "manager", undefined, ["trabalhadores"], ["trabalhadores"]);
+      expect(noHub.flatMap((s) => s.items).map((i) => i.href)).toContain("/app/ai/followups");
+      const naBusca = searchable(false, "manager", undefined, ["trabalhadores"], ["trabalhadores"]);
+      expect(naBusca.map((i) => i.href)).toContain("/app/ai/followups");
+    });
+
+    it("não acrescenta item ao menu", () => {
+      const total = (ligada: boolean) =>
+        sidebarGroups(false, "admin", undefined, ["trabalhadores"], ligada ? ["trabalhadores"] : []).flatMap(
+          (g) => g.items,
+        ).length;
+      expect(total(true)).toBe(total(false));
+    });
   });
 });
 

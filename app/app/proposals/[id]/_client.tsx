@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import {
@@ -19,6 +19,7 @@ import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
 import type { ApiSuccess } from "@/lib/api/wrappers";
+import { FRASES_DE_FALHA } from "@/lib/channels/frases-de-falha";
 import { formatCents, separadoresDaMoeda } from "@/lib/money";
 import { calcularMargem, formatarPontosBase } from "@/lib/propostas/margem";
 import type { ProposalStatus } from "@/lib/propostas/tipos";
@@ -79,10 +80,8 @@ interface Produto {
 /**
  * O que a pessoa EDITA — a impressão digital do rascunho na tela.
  *
- * `sujo` não é um estado: é esta assinatura contra a última coisa gravada, e é
- * por isso que ele responde a pergunta certa sem lista de `setState` espalhada
- * por cada campo. O `preco_catalogo_atual_cents` fica de fora de propósito: é
- * informação do CATÁLOGO que viaja junto no GET, e a tela não a edita.
+ * Compare this signature with the last saved version to detect unsaved edits.
+ * The catalog price is read-only metadata and is excluded from the signature.
  */
 function assinaturaDoRascunho(p: Proposta): string {
   return JSON.stringify({
@@ -179,11 +178,8 @@ export function ProposalEditorClient({
   const [versaoDoDocumento, setVersaoDoDocumento] = useState(0);
   const [gerandoPrevia, setGerandoPrevia] = useState(false);
   const abortController = useRef<AbortController | null>(null);
-  /**
-   * O que estava GRAVADO na última gravação. `null` = ainda não carregou, e aí
-   * não há "alteração não salva" para falar: o que está na tela veio do servidor.
-   */
-  const ultimaGravacao = useRef<string | null>(null);
+  const [ultimaGravacao, setUltimaGravacao] = useState<string | null>(null);
+  const avisoDaPreviaId = useId();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -193,7 +189,7 @@ export function ProposalEditorClient({
       .get<ApiSuccess<Proposta>>(`/api/v1/proposals/${id}`, { signal: controller.signal })
       .then((res) => {
         if (controller.signal.aborted) return;
-        ultimaGravacao.current = assinaturaDoRascunho(res.data);
+        setUltimaGravacao(assinaturaDoRascunho(res.data));
         setProposta(res.data);
       })
       .catch((error: unknown) => {
@@ -231,6 +227,8 @@ export function ProposalEditorClient({
 
   if (!proposta) return <div className="p-6">{t("Carregando…")}</div>;
 
+  const editavel = podeEditar && proposta.status === "rascunho";
+  const temAlteracoes = ultimaGravacao !== null && ultimaGravacao !== assinaturaDoRascunho(proposta);
   const temPrecoADefinir = proposta.itens.some((it) => it.preco_unitario_cents === null);
   const total = proposta.itens.reduce((acc, it) => {
     if (it.preco_unitario_cents === null) return acc;
@@ -362,7 +360,7 @@ export function ProposalEditorClient({
       );
       // Track the submitted snapshot. An edit during the request creates a
       // new item array, which must stay dirty for the next save or send.
-      ultimaGravacao.current = assinaturaDoRascunho({ ...proposta, itens });
+      setUltimaGravacao(assinaturaDoRascunho({ ...proposta, itens }));
       setProposta((p) =>
         p && {
           ...p,
@@ -424,11 +422,7 @@ export function ProposalEditorClient({
    */
   async function enviar() {
     if (!proposta) return;
-    // A mesma pergunta do render, respondida NO CLIQUE: o que está na tela é
-    // diferente do que está gravado? Ler o `ref` aqui (evento) é permitido —
-    // era a leitura durante o render que o `react-hooks` reprovava.
-    const sujo = ultimaGravacao.current !== null && ultimaGravacao.current !== assinaturaDoRascunho(proposta);
-    if (sujo) {
+    if (temAlteracoes) {
       const salvou = await salvar();
       if (!salvou) return;
     }
@@ -440,7 +434,7 @@ export function ProposalEditorClient({
         {},
       );
       const res = await apiClient.get<ApiSuccess<Proposta>>(`/api/v1/proposals/${id}`);
-      ultimaGravacao.current = assinaturaDoRascunho(res.data);
+      setUltimaGravacao(assinaturaDoRascunho(res.data));
       setProposta(res.data);
     } catch (e) {
       setErro(t("Não foi possível enviar. Confira se você tem papel de gestor."));
@@ -482,14 +476,12 @@ export function ProposalEditorClient({
     try {
       await apiClient.post(`/api/v1/proposals/${id}/decide`, { decisao, motivo });
       const res = await apiClient.get<ApiSuccess<Proposta>>(`/api/v1/proposals/${id}`);
-      ultimaGravacao.current = assinaturaDoRascunho(res.data);
+      setUltimaGravacao(assinaturaDoRascunho(res.data));
       setProposta(res.data);
     } catch (e) {
       showApiError(e);
     }
   }
-
-  const editavel = podeEditar && proposta.status === "rascunho";
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-4 p-6">
@@ -704,11 +696,9 @@ export function ProposalEditorClient({
           revision={proposta.revision}
           onAplicado={(r) => {
             setProposta((p) => p && { ...p, revision: r.revision, total_cents: r.total_cents });
-            // recarrega a proposta inteira para refletir os itens que o assistente mudou
+            // Reload the saved proposal after the assistant applies its changes.
             apiClient.get<ApiSuccess<Proposta>>(`/api/v1/proposals/${id}`).then((res) => {
-              // O assistente grava no servidor: o que voltou É o que está
-              // gravado, e `sujo` precisa saber disso.
-              ultimaGravacao.current = assinaturaDoRascunho(res.data);
+              setUltimaGravacao(assinaturaDoRascunho(res.data));
               setProposta(res.data);
             });
           }}
@@ -808,7 +798,12 @@ export function ProposalEditorClient({
         </section>
       )}
 
-      {proposta.status === "rascunho" && proposta.ultima_falha_envio && (
+      {proposta.status === "rascunho" && proposta.ultima_falha_envio === FRASES_DE_FALHA.envio_incerto && (
+        <div className="rounded-lg border border-warning/40 bg-warning-bg p-3 text-sm text-warning-fg">
+          {t(FRASES_DE_FALHA.envio_incerto!)}
+        </div>
+      )}
+      {proposta.status === "rascunho" && proposta.ultima_falha_envio && proposta.ultima_falha_envio !== FRASES_DE_FALHA.envio_incerto && (
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
           {t("O último envio falhou")}: {proposta.ultima_falha_envio}
         </div>
@@ -850,10 +845,18 @@ export function ProposalEditorClient({
           </AlertDialog>
         </div>
       )}
-      {/* C2 — a prévia é leitura: serve em qualquer status, e o arquivo sai da
-          MESMA função que monta o do envio. */}
-      <div className="flex justify-end">
-        <Button onClick={verPrevia} disabled={gerandoPrevia} variant="outline">
+      <div className="flex flex-col items-end gap-2">
+        {temAlteracoes && (
+          <p id={avisoDaPreviaId} className="text-sm text-muted-foreground">
+            {t("Salve as alterações para atualizar a prévia.")}
+          </p>
+        )}
+        <Button
+          onClick={verPrevia}
+          disabled={gerandoPrevia || salvando || temAlteracoes}
+          aria-describedby={temAlteracoes ? avisoDaPreviaId : undefined}
+          variant="outline"
+        >
           {t("Ver como o cliente recebe")}
         </Button>
       </div>

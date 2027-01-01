@@ -7,6 +7,7 @@ import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
+import { CobrarDialog } from "@/components/pagamentos/CobrarDialog";
 import { useT } from "@/hooks/i18n/useT";
 import { chaveDosRascunhos, useRascunhoAssistido } from "@/hooks/inbox/useRascunhoAssistido";
 import { motivoDoVeto } from "@/lib/agent-engine/agent/sugestao-de-resposta";
@@ -28,6 +29,7 @@ export function ReplyReviewPanel({
   const [edits, setEdits] = useState<Record<string, string>>({}),
     [feedback, setFeedback] = useState(""),
     [busy, setBusy] = useState(false),
+    [cobrando, setCobrando] = useState(false),
     // Só o ERRO mora aqui: a confirmação virou toast (ver `decide`), porque o
     // bloco inteiro sai da tela quando a sugestão é decidida.
     [notice, setNotice] = useState<{ draftId: string; message: string } | null>(null);
@@ -148,11 +150,23 @@ export function ReplyReviewPanel({
               <p>{t("Abra a ação correspondente no CRM ou na agenda para confirmar.")}</p>
               <ul>
                 {draft.proposals.map((p, i) => (
-                  <li key={i}>{p.tool}</li>
+                  <li key={i}>
+                    {p.tool === "crm_solicitar_pagamento" ? (
+                      <span className="inline-flex flex-wrap items-center gap-2">
+                        {t("Cobrar o cliente nesta conversa")}
+                        <Button type="button" size="sm" variant="outline" disabled={disabled || busy} onClick={() => setCobrando(true)}>
+                          {t("Cobrar")}
+                        </Button>
+                      </span>
+                    ) : (
+                      p.tool
+                    )}
+                  </li>
                 ))}
               </ul>
             </details>
           )}
+          {cobrando && <CobrarDialog conversationId={conversationId} onClose={() => setCobrando(false)} />}
           {draft.status === "pending" && (
             <>
               <Input

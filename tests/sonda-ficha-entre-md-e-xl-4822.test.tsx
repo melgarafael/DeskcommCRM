@@ -178,6 +178,7 @@ vi.mock("@/components/inbox/NumeroForaDoAr", () => ({ NumeroForaDoAr: () => null
 vi.mock("@/components/inbox/PainelIniciarConversa", () => ({ BotaoIniciarConversa: () => null }));
 vi.mock("@/components/inbox/TarefasDaDemanda", () => ({ TarefasDaDemanda: () => null }));
 vi.mock("@/components/contacts/RoteirosDoContato", () => ({ RoteirosDoContato: () => null }));
+vi.mock("@/components/pagamentos/CobrancasDoCliente", () => ({ CobrancasDoCliente: () => null }));
 
 // O CABEÇALHO É REAL — é ele que desenha a porta nova. Seus dublês são de
 // fronteira (rede, sessão, configuração da instalação), nenhum do componente.

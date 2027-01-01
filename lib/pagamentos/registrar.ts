@@ -64,6 +64,8 @@ export interface EntradaDoRegistro {
   provedor: ProvedorDeRecebimento;
   valorCents: number;
   moeda?: string;
+  /** Quem registrou (a pessoa da sessão). */
+  criadoPorUserId?: string;
 }
 
 export type ResultadoDoRegistro =
@@ -116,6 +118,8 @@ export async function registrarRecebimento(
     .insert({
       organization_id: entrada.organizationId,
       conversation_id: conversa.id,
+      contact_id: conversa.contact_id,
+      criado_por_user_id: entrada.criadoPorUserId ?? null,
       lead_id: leadId,
       provedor: entrada.provedor,
       aviso_token_hash: hash,
@@ -136,7 +140,7 @@ export async function registrarRecebimento(
   return { ok: true, recebimento: inserido as unknown as Recebimento, token };
 }
 
-async function negocioAbertoUnico(
+export async function negocioAbertoUnico(
   admin: SupabaseClient,
   organizationId: string,
   contactId: string | null,

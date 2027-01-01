@@ -23,7 +23,7 @@ const PRECO_NA_ENTRADA: readonly RegExp[] = [
   /\b\d+(?:[.,]\d+)?\s*%\s*off\b/u,
   // ponytail: vírgula com 2 casas é preço ("299,90"); com ponto é data/hora, e não conta.
   /\b\d+,\d{2}\b/u,
-  /\b(?:fica|sai|apenas|somente|a partir de)\s*(?:por|em)?\s*\d/u,
+  /\b(?:fica|sai|apenas|somente|a partir de)\s*(?:(?:por|em)\s*)?\d/u,
 ];
 
 export function contemAssuntoComercialRestrito(texto: string): boolean {

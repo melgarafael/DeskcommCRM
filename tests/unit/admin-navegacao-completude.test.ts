@@ -23,7 +23,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { ADMIN_DESTINATIONS } from "@/lib/admin/navegacao";
+import { ABAS_DO_ADMIN, ADMIN_DESTINATIONS } from "@/lib/admin/navegacao";
 
 const RAIZ = join(process.cwd(), "app", "admin", "(protected)");
 
@@ -31,8 +31,21 @@ function telasDoPrimeiroNivel(): string[] {
   return readdirSync(RAIZ, { withFileTypes: true })
     .filter((d) => d.isDirectory() && !d.name.startsWith("[") && !d.name.startsWith("("))
     .filter((d) => existsSync(join(RAIZ, d.name, "page.tsx")))
+    // Endereço antigo que só redireciona não é tela (ex.: `usage`, hoje aba do Dashboard).
+    .filter((d) => !/^\s*redirect\(/m.test(readFileSync(join(RAIZ, d.name, "page.tsx"), "utf8")))
     .map((d) => `/admin/${d.name}`)
     .sort();
+}
+
+/** `id: "x", rotulo` nos arquivos de uma tela que usa `AbasNaUrl`, na ordem em que aparecem.
+ *  Os interruptores de `/admin/sistema` têm a mesma forma e levam o prefixo `modulo-`. */
+function abasDaTela(nome: string): string[] {
+  const pasta = join(RAIZ, nome);
+  const fontes = readdirSync(pasta)
+    .filter((f) => f.endsWith(".tsx") && !f.includes(".test."))
+    .map((f) => readFileSync(join(pasta, f), "utf8"));
+  if (!fontes.some((f) => f.includes("<AbasNaUrl"))) return [];
+  return fontes.flatMap((f) => [...f.matchAll(/\bid: "(?!modulo-)([a-z-]+)",\s*rotulo:/g)].map((m) => m[1]!));
 }
 
 const HREFS = ADMIN_DESTINATIONS.map((d) => d.href);
@@ -49,6 +62,19 @@ describe("menu do administrador da instalação", () => {
       semPorta,
       "tela do administrador sem porta no menu: acrescente-a a ADMIN_DESTINATIONS em lib/admin/navegacao.ts",
     ).toEqual([]);
+  });
+
+  it("toda aba de tela está na busca (a primeira é a própria tela)", () => {
+    const comAbas = readdirSync(RAIZ, { withFileTypes: true })
+      .filter((d) => d.isDirectory())
+      .map((d) => ({ tela: d.name, abas: abasDaTela(d.name) }))
+      .filter((t) => t.abas.length > 0);
+    expect(comAbas.map((t) => t.tela), "controle: o instrumento enxerga as abas").toContain("sistema");
+    const naBusca = new Set(ABAS_DO_ADMIN.map((d) => d.href));
+    const fora = comAbas.flatMap((t) =>
+      t.abas.slice(1).map((a) => `/admin/${t.tela}?aba=${a}`).filter((h) => !naBusca.has(h)),
+    );
+    expect(fora, "acrescente a aba a ABAS_DO_ADMIN em lib/admin/navegacao.ts").toEqual([]);
   });
 
   it("a busca do painel bebe da MESMA lista do menu (não monta a dela)", () => {

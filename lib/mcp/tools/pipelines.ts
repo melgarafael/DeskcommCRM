@@ -7,6 +7,7 @@ import { listPipelinesHandler } from "@/app/api/v1/pipelines/_handler";
 import { camposDoFunil, escopoDoCampo } from "@/lib/leads/campos-do-funil";
 import { carregarPrevisao } from "@/lib/leads/previsao";
 import type { McpToolDefinition } from "../types";
+import { motivosParaOModelo } from "./motivos-de-perda";
 
 const listInputShape = {
   include_archived: z.boolean().optional().default(false),
@@ -50,7 +51,8 @@ export const crmListPipelines: McpToolDefinition<typeof listInputShape> = {
   description:
     "Lista pipelines do CRM com seus stages (vocabulary inclusa para renomear lead/deal/won/lost por tenant) " +
     "e, por funil, os CAMPOS em `campos`: key, label, type, escopo (negocio/contato) e options[].value. " +
-    "Em `custom_fields` use SEMPRE a key daqui — chave inventada não vira campo do funil.",
+    "Em `custom_fields` use SEMPRE a key daqui — chave inventada não vira campo do funil. " +
+    "`motivos_de_perda` são os cadastrados no funil (vazio: valem só os padrão).",
   inputSchema: listInputShape,
   category: "read",
   requiresRole: "agent",
@@ -77,6 +79,7 @@ export const crmListPipelines: McpToolDefinition<typeof listInputShape> = {
         position: p.position,
         vocabulary: p.vocabulary,
         campos: camposParaOModelo(p.settings),
+        motivos_de_perda: motivosParaOModelo(p.settings),
       })),
     };
   },

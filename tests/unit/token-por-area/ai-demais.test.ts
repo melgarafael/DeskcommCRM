@@ -410,6 +410,10 @@ describe("o que o banco falso não mede: cada filtro afirmado com a organizaçã
     const textoB = await (await chamar(evolucao, TOKEN_B)).text();
     expect(textoB).toContain("Funil B");
     expect(textoB).not.toContain("Funil A");
+    // As passagens saem da conta única, com a organização do token; os avisos não são lidos.
+    const passagens = falso.rpcs.filter((r) => r.nome === "fn_passagens_para_pessoa");
+    expect(passagens.map((r) => r.args.p_org)).toEqual([ORG_A, ORG_B]);
+    expect(falso.cadeias.some((c) => c.tabela === "agent_inbox_items")).toBe(false);
   });
 
   it("operator-metrics: agente de A pedido com token de B é 404, sem leitura de turno", async () => {

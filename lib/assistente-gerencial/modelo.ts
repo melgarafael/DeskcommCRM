@@ -13,6 +13,7 @@ export async function responderComIaDaEmpresa(params: {
   system: string;
   messages: ModelMessage[];
   tools?: Parameters<typeof runModelCall>[2]["tools"];
+  pararQuando?: Parameters<typeof runModelCall>[2]["pararQuando"];
   maxOutputTokens?: number;
 }) {
   if (!(await assistenteHabilitado(params.organizationId))) {
@@ -24,6 +25,7 @@ export async function responderComIaDaEmpresa(params: {
     system: params.system,
     messages: params.messages,
     ...(params.tools ? { tools: params.tools } : {}),
+    ...(params.pararQuando ? { pararQuando: params.pararQuando } : {}),
     maxOutputTokens: params.maxOutputTokens ?? 700,
     ...(params.tools ? { maxSteps: params.conversa === "conversa" ? 3 : 2 } : {}),
   });

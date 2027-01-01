@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render as renderizar, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { PipelinePageClient } from "./_client";
@@ -86,6 +88,9 @@ vi.mock("@/hooks/kanban/useLeadsPaginados", () => ({
   useLeadsPaginados: (...args: unknown[]) => useLeadsPaginados(...args),
 }));
 vi.mock("@/components/kanban/BulkActionBar", () => ({ BulkActionBar: () => null }));
+
+const render = (ui: ReactElement) =>
+  renderizar(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>);
 
 const FUNIS = [
   { id: "p-1", name: "Vendas" },

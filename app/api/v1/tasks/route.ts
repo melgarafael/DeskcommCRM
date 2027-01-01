@@ -52,10 +52,13 @@ import type { Actor } from "@/lib/api/handlers/types";
 import { chaveDaRequisicao } from "@/lib/api/idempotency";
 import { ApiError } from "@/lib/api/types";
 import { fail, ok } from "@/lib/api/wrappers";
+import { roleAtLeast } from "@/lib/auth/types";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { regraDeRecorrenciaSchema } from "@/lib/tarefas/recorrencia";
-import { PRIORIDADES_DA_TAREFA, SITUACOES_DA_TAREFA } from "@/lib/tarefas/tipos";
+import { PRIORIDADES_DA_TAREFA, SITUACOES_DA_TAREFA, TIPOS_DA_TAREFA } from "@/lib/tarefas/tipos";
+import { anexarMissao } from "@/lib/trabalhadores/missao-da-tarefa";
 
 import { LIMITE_MAXIMO_DA_LISTA, criarTarefaHandler, listarTarefasHandler } from "./_handler";
 
@@ -67,6 +70,7 @@ const criacaoSchema = z.object({
   due_date: z.string().datetime({ offset: true }).nullable().optional(),
   priority: z.enum(PRIORIDADES_DA_TAREFA).default("medium"),
   status: z.enum(SITUACOES_DA_TAREFA).default("pending"),
+  task_type: z.enum(TIPOS_DA_TAREFA).nullable().optional(),
   lead_id: z.string().uuid().nullable().optional(),
   contact_id: z.string().uuid().nullable().optional(),
   // O vínculo com o ASSUNTO do atendimento (#2818): é o que faz a tarefa
@@ -86,8 +90,10 @@ const criacaoSchema = z.object({
 });
 
 const listaSchema = z.object({
+  id: z.uuid().optional(),
   status: z.enum(SITUACOES_DA_TAREFA).optional(),
   priority: z.enum(PRIORIDADES_DA_TAREFA).optional(),
+  task_type: z.enum(TIPOS_DA_TAREFA).optional(),
   lead_id: z.string().uuid().optional(),
   contact_id: z.string().uuid().optional(),
   /** As tarefas de UMA demanda — a seção "Tarefas desta demanda" do inbox. */
@@ -126,6 +132,8 @@ const listaSchema = z.object({
    * tool chama — o selo não pode depender de por onde a pessoa entrou.
    */
   com_setor: z.enum(["true", "false"]).optional(),
+  /** "true" = anexa `missao_id` às tarefas criadas por uma missão, só para a sessão que pode abrir a missão. */
+  com_missao: z.enum(["true", "false"]).optional(),
   /**
    * Teto de linhas desta busca (#4028). Existe porque a visão em QUADRO desenha
    * todas as colunas de uma vez e pediria a base inteira: ela manda um número
@@ -173,7 +181,7 @@ export async function GET(req: NextRequest): Promise<Response> {
       details: parsed.error.flatten().fieldErrors as Record<string, unknown>,
     });
   }
-  const filtros = parsed.data;
+  const { com_missao, ...filtros } = parsed.data;
 
   if (filtros.assigned_to === "me" && authz.actor.type !== "user") {
     return fail(
@@ -220,6 +228,10 @@ export async function GET(req: NextRequest): Promise<Response> {
           : {}),
       },
     );
+    // As missões são de gerente para cima; o token de integração não recebe o vínculo.
+    if (com_missao === "true" && authz.via === "session" && authz.papelDaSessao && roleAtLeast(authz.papelDaSessao, "manager")) {
+      return ok({ tasks: await anexarMissao(createAdminClient(), authz.organizationId, resultado.tasks) }, { requestId });
+    }
     return ok(resultado, { requestId });
   } catch (err) {
     const resposta = traduzErro(err, t, requestId);
@@ -241,6 +253,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     role: "agent",
     scope: "mcp:write",
     tokenRole: "agent",
+    leituraSemPessoal: true,
   });
   if (!authz.ok) return authz.response;
   const t = (texto: string) => traduzir(texto, authz.idioma ?? IDIOMA_PADRAO);

@@ -13,7 +13,7 @@ import type { DestinoDeVendaGoogle } from "@/lib/conversoes/destinos-venda-googl
 import { CATEGORIAS_DE_CONVERSAO } from "@/lib/conversoes/regras-google";
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
-import { CriarAcaoNoGoogle } from "./_criarAcaoGoogle";
+import { ConferirContagemGoogle, CriarAcaoNoGoogle } from "./_criarAcaoGoogle";
 import type { ContaSugeridaGoogle } from "./_regrasGoogle";
 
 interface Rascunho {
@@ -221,6 +221,13 @@ export function DestinosVendaGoogle({
                     }
                   />
                 </div>
+                <ConferirContagemGoogle
+                  idioma={idioma}
+                  habilitado={podeCriarAcao && !repetida}
+                  acaoId={r.googleActionId}
+                  conta={r.googleCustomerId}
+                  gerente={r.googleLoginCustomerId}
+                />
               </div>
               <div className="flex items-center gap-3">
                 <Switch

@@ -12,6 +12,8 @@ const U = "11111111-1111-4111-8111-111111111111", P = "22222222-2222-4222-8222-2
 const NATIVA = "33333333-3333-4333-8333-333333333333";
 let recibo: ReturnType<typeof criarIntencaoDeContratacao>;
 let vinculo: string | null;
+/** O que a leitura do vínculo retirado devolve. */
+let retirado: { data: { organization_id: string } | null; error?: { message: string } };
 let colisao: boolean;
 /** O que já ocupa o UUID reservado quando o INSERT devolve 23505. */
 let reservada: { created_by: string } | null;
@@ -25,7 +27,7 @@ const insercoes = () => h.banco.cadeias.filter(c => c.tabela === "organizations"
 
 beforeEach(() => {
   vi.clearAllMocks(); vi.stubEnv("INTERNAL_SECRET", "segredo-controlado-so-para-qa");
-  recibo = criarIntencaoDeContratacao(U, P); vinculo = null; colisao = false;
+  recibo = criarIntencaoDeContratacao(U, P); vinculo = null; retirado = { data: null }; colisao = false;
   reservada = null; vinculosDaReservada = []; colisoes = Infinity; auditoriaFalha = false;
   h.banco = bancoFalso(c => {
     if (c.tabela === "api_audit_log") {
@@ -33,6 +35,7 @@ beforeEach(() => {
     }
     if (c.tabela === "user_organizations" && operacao(c) === "select") {
       if (valorDoFiltro(c, "eq", "organization_id")) return { data: vinculosDaReservada };
+      if (c.passos.some((p) => p.metodo === "not")) return retirado;
       return { data: vinculo ? { organization_id: vinculo } : null };
     }
     if (c.tabela === "organizations" && operacao(c) === "select") {
@@ -80,6 +83,24 @@ describe("primeira empresa da intenção assinada", () => {
     expect(await ensureTenantForUser(user())).toEqual({ provisioned: false, organizationId: NATIVA });
     expect(insercoes()).toEqual([]);
     expect(h.banco.cadeias.some(c => c.tabela === "api_audit_log")).toBe(false);
+  });
+  it("quem só tem vínculo retirado não ganha empresa", async () => {
+    retirado = { data: { organization_id: NATIVA } };
+    await expect(ensureTenantForUser(user())).rejects.toThrow("acesso_revogado");
+    expect(insercoes()).toEqual([]);
+  });
+  it("leitura do vínculo retirado que falha para antes de criar empresa", async () => {
+    retirado = { data: null, error: { message: "timeout" } };
+    await expect(ensureTenantForUser(user())).rejects.toThrow("leitura do vínculo retirado");
+    expect(insercoes()).toEqual([]);
+  });
+  it("quem está ativo numa empresa e saiu de outra segue na dele", async () => {
+    vinculo = NATIVA; retirado = { data: { organization_id: P } };
+    expect(await ensureTenantForUser(user())).toEqual({ provisioned: false, organizationId: NATIVA });
+  });
+  it("a aprovação de quem administra a instalação cria a empresa", async () => {
+    retirado = { data: { organization_id: P } };
+    expect(await ensureTenantForUser(user(), { aprovadoPelaInstalacao: true })).toMatchObject({ provisioned: true });
   });
   const membros = () => h.banco.cadeias.filter(c => c.tabela === "user_organizations" && operacao(c) === "insert")
     .map(c => argumentos(c, "insert")?.[0] as Record<string, unknown>);

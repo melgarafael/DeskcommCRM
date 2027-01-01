@@ -483,11 +483,9 @@ const CONCESSOES_ACEITAS = new Map<string, string>([
   ],
   [
     "idempotency_keys :: anon",
-    "O snapshot concede ALL e o hardening revoga TRUNCATE (que a RLS não alcança). Estreitar a concessão " +
-      "mudaria o ACL FINAL " +
-      "(REFERENCES/TRIGGER nas duas majors, MAINTAIN no pg17), e o invariante " +
-      "organizacoes-recibo-confiavel prova o contrato final com TRUNCATE negado. A revogação passou a " +
-      "acompanhar a concessão (issue #2251): a forma fica, com esta justificativa, e a janela some.",
+    "O snapshot concede ALL e a 9833 revoga ALL de anon e authenticated: o recibo da API é do servidor. A " +
+      "revogação mora colada na concessão (issue #2251), e o invariante organizacoes-recibo-confiavel prova o " +
+      "ACL final. O grant fica porque é do snapshot.",
   ],
 ]);
 

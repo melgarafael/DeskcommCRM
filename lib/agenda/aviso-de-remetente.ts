@@ -20,6 +20,38 @@ const explicacoes: Record<MotivoSemRemetente, string> = {
     "Não foi possível consultar o canal da reserva. A próxima rodada tentará novamente.",
 };
 
+/**
+ * O provedor recusou o e-mail do lembrete. O degrau já foi carimbado e não volta (envio em dobro
+ * é pior que não-envio), então a equipe precisa saber para avisar o cliente de outro jeito.
+ */
+export async function avisarFalhaDoLembretePorEmail(
+  admin: SupabaseClient,
+  org: string,
+  compromissoId: string,
+): Promise<void> {
+  const idioma = await idiomaDoAviso(admin, org);
+  const { error } = await admin.from("agent_inbox_items").insert({
+    title: traduzir("O lembrete por e-mail não foi enviado", idioma),
+    body: traduzir(
+      "O serviço de e-mail recusou o envio, e este lembrete não será tentado de novo. Avise o cliente por outro meio e confira o e-mail da ficha e a configuração de envio.",
+      idioma,
+    ),
+    organization_id: org,
+    kind: "other",
+    severity: "warn",
+    ref_kind: REF_REMETENTE_LEMBRETE,
+    ref_id: compromissoId,
+    status: "open",
+  });
+  if (error && error.code !== "23505") {
+    logger.error("[agenda-reminder] falha ao avisar do e-mail recusado", {
+      organizationId: org,
+      appointmentId: compromissoId,
+      error: error.message,
+    });
+  }
+}
+
 /** Um item por reserva, inclusive com dois crons concorrentes (índice parcial). */
 export async function atualizarAvisoDeRemetente(
   admin: SupabaseClient,

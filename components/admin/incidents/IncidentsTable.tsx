@@ -1,5 +1,6 @@
 "use client";
 
+import { EmptyState } from "@/components/empty/EmptyState";
 import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
 
 import type { Locale } from "date-fns";
@@ -152,12 +153,12 @@ export function IncidentsTable({
   );
   if (data.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center gap-3 rounded-md border py-16 text-center text-muted-foreground">
-        <Warning size={36} weight="duotone" className="opacity-40" aria-hidden />
-        <p className="text-sm font-medium">{t("Nenhum incidente encontrado")}</p>
-        <p className="max-w-xs text-xs opacity-70">
-          {t("Ajuste os filtros para ver outros incidentes.")}
-        </p>
+      <div className="rounded-md border">
+        <EmptyState
+          icon={Warning}
+          headline="Nenhum incidente encontrado"
+          subcopy="Ajuste os filtros para ver outros incidentes."
+        />
       </div>
     );
   }

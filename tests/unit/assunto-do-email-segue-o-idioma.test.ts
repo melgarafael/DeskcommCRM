@@ -288,6 +288,17 @@ describe("install-single-server.sh: o idioma da instalação não é fixo", () =
     );
   });
 
+  it("a opção 5 (Українська) grava uk no .env e o assunto em ucraniano no GoTrue", () => {
+    const raiz = arvoreDoSingleServer();
+    const r = rodarInstalador(raiz, { entrada: "5\n" });
+    expect(r.codigo, r.saida.slice(-800)).toBe(0);
+    expect(r.saida).toContain("5) Українська");
+    expect(valor(path.join(raiz, ".env"), "APP_LOCALE")).toBe("uk");
+    expect(valor(path.join(raiz, ".runtime", "supabase", ".env"), "GOTRUE_MAILER_SUBJECTS_RECOVERY")).toBe(
+      "Скинути пароль",
+    );
+  });
+
   it("re-execução preserva o APP_LOCALE já gravado no .env, sem perguntar de novo", () => {
     const raiz = arvoreDoSingleServer();
     writeFileSync(path.join(raiz, ".env"), "APP_LOCALE=es\n");

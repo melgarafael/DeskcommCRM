@@ -14,7 +14,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 vi.mock("@/app/api/v1/messages/_handler", () => ({ sendMessageHandler: vi.fn() }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => ({})) }));
+vi.mock("@/lib/supabase/admin", async () => {
+  const { bancoDoServidor } = await import("@/tests/helpers/banco-falso-do-status");
+  return { createAdminClient: () => bancoDoServidor() };
+});
 vi.mock("@/lib/messaging/ritmo-do-envio-por-token", () => ({
   depsDoRitmo: vi.fn(async () => ({})),
   segurarEnvioPorToken: vi.fn(async () => null),
@@ -112,6 +115,12 @@ describe("crm_send_whatsapp_message — arquivo já enviado ao CRM, sem link pú
       conversation_id: CONVERSATION_ID, type: "document", media_storage_path: PATH, media_filename: "contrato.pdf",
     });
     expect(entrada).toMatchObject({ media_storage_path: PATH, media_filename: "contrato.pdf" });
+  });
+
+  it("media_mime segue a forma tipo/subtipo na entrada da ferramenta", () => {
+    const { media_mime } = crmSendWhatsappMessage.inputSchema;
+    for (const mime of ["application/pdf", "audio/ogg; codecs=opus", ""]) expect(media_mime.safeParse(mime).success, mime).toBe(true);
+    for (const mime of ["audio/ogg,image/png", "pdf"]) expect(media_mime.safeParse(mime).success, mime).toBe(false);
   });
 
   it("o nome do arquivo não vai para a auditoria (pode ter nome de paciente)", () => {

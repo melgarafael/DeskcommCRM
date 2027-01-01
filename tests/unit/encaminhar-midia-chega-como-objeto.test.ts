@@ -24,7 +24,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
 import type * as GuardaDeIp from "@/lib/automation/outbound-ip";
 import { encaminharMensagem } from "@/lib/inbox/encaminhar-mensagem";
-import { colunasDoSelect, criarDubleDoHandler } from "@/tests/helpers/duble-do-handler";
+import { colunasDoSelect, criarDubleDoHandler, ultimoDubleDoHandler } from "@/tests/helpers/duble-do-handler";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const ORIGEM_ID = "22222222-2222-4222-8222-222222222222";
@@ -59,6 +59,7 @@ const { copias, copy, signedUrl } = vi.hoisted(() => {
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     storage: { from: () => ({ copy, createSignedUrl: signedUrl }) },
+    from: (tabela: string) => ultimoDubleDoHandler().from(tabela),
   }),
 }));
 

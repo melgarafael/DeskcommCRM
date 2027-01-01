@@ -117,7 +117,26 @@ const cortado = (t: string, comDeclaracao = false) => ({
 });
 const FECHAMENTO = JSON.stringify({ commitments: [], objections: [], next_action: null, rolling_summary: "t" });
 
-type Resposta = ReturnType<typeof texto> | ReturnType<typeof enviar> | ReturnType<typeof cortado>;
+/** Texto solto precedido de raciocínio assinado, como a Anthropic devolve com raciocínio ligado. */
+const ASSINATURA_DO_RACIOCINIO = "assinatura-do-turno-6925";
+const TEXTO_DO_RACIOCINIO = "raciocinio-do-turno-6925";
+const textoComRaciocinio = (t: string) => ({
+  ...texto(t),
+  content: [
+    {
+      type: "reasoning" as const,
+      text: TEXTO_DO_RACIOCINIO,
+      providerMetadata: { anthropic: { signature: ASSINATURA_DO_RACIOCINIO } },
+    },
+    { type: "text" as const, text: t },
+  ],
+});
+
+type Resposta =
+  | ReturnType<typeof texto>
+  | ReturnType<typeof enviar>
+  | ReturnType<typeof cortado>
+  | ReturnType<typeof textoComRaciocinio>;
 
 /** Roteiro por chamada; guarda o prompt de cada uma para conferir a correção. */
 function modelo(roteiro: Resposta[], aoGerar?: (chamada: number) => Promise<void>) {
@@ -398,6 +417,25 @@ describe("o turno de resposta que terminou sem mensagem ao cliente", () => {
     expect(escolhas[0]).toEqual({ type: "auto" });
     expect(escolhas[1]).toEqual({ type: "auto" });
     expect(escolhas[2]).toEqual({ type: "auto" });
+  });
+
+  it("#6925: a correção sai SEM o raciocínio assinado do turno (outra lista de tools invalida a assinatura)", async () => {
+    // A correção acrescenta finish_without_reply às ferramentas. A Anthropic assina o
+    // raciocínio contra system + tools + prefixo: reenviado com outra lista, devolve 400
+    // e o job repete o turno até o teto. Vigia a fiação de `semRaciocinio` em inbound-turn.ts.
+    const { fake, prompts } = modelo([
+      textoComRaciocinio("¿Me pasás tu apellido completo?"),
+      enviar("¿Me pasás tu apellido completo? 😊"),
+      texto("listo"),
+    ]);
+    await turno(fake);
+
+    expect(enviados).toEqual(["¿Me pasás tu apellido completo? 😊"]);
+    expect(prompts[1], "a 2ª chamada não levou o pedido de correção").toContain(MARCA_DA_CORRECAO);
+    // O texto solto do turno continua na fita: só o raciocínio sai.
+    expect(prompts[1]).toContain("¿Me pasás tu apellido completo?");
+    expect(prompts[1], "a correção reenviou a assinatura do raciocínio").not.toContain(ASSINATURA_DO_RACIOCINIO);
+    expect(prompts[1], "a correção reenviou o texto do raciocínio").not.toContain(TEXTO_DO_RACIOCINIO);
   });
 
   it("controle: o turno que já enviou não recebe correção nem chamada a mais", async () => {

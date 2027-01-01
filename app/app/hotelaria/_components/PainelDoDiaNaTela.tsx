@@ -83,9 +83,11 @@ export function PainelDoDiaNaTela({ painel, podeConfigurar }: { painel: PainelDo
                 <span className="shrink-0 tabular-nums text-text-muted">
                   {s.media === null
                     ? t("sem respostas")
-                    : t("{media} de 5 · {n} respostas")
-                        .replace("{media}", s.media.toFixed(1).replace(".", ","))
-                        .replace("{n}", String(s.respostas))}
+                    : s.respostas === 1
+                      ? t("{media} de 5 · 1 resposta").replace("{media}", s.media.toFixed(1).replace(".", ","))
+                      : t("{media} de 5 · {n} respostas")
+                          .replace("{media}", s.media.toFixed(1).replace(".", ","))
+                          .replace("{n}", String(s.respostas))}
                 </span>
               </li>
             ))}
@@ -110,7 +112,9 @@ export function PainelDoDiaNaTela({ painel, podeConfigurar }: { painel: PainelDo
                     <span className="text-success-fg">{t("Recebendo")}</span>
                   ) : c.estado === "com_falha" ? (
                     <span className="text-warning-fg">
-                      {t("Com falha há {n} tentativas").replace("{n}", String(c.falhas_seguidas))}
+                      {c.falhas_seguidas === 1
+                        ? t("Com falha há 1 tentativa")
+                        : t("Com falha há {n} tentativas").replace("{n}", String(c.falhas_seguidas))}
                     </span>
                   ) : (
                     <span className="text-text-muted">{t("Nunca recebeu")}</span>

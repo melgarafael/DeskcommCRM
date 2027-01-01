@@ -49,6 +49,8 @@ import { audit } from "@/lib/audit";
 import { ok, fail } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { casoForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
+import { createClient } from "@/lib/supabase/server";
 import { idiomaDaOrganizacao } from "@/lib/prospecting/idioma";
 
 export const dynamic = "force-dynamic";
@@ -105,6 +107,15 @@ export async function POST(req: NextRequest, { params }: RouteParams): Promise<R
     });
   }
   const { action, body } = parsed.data;
+
+  // O pool não passa pela RLS: quem decide se a pessoa alcança o caso é a sessão dela.
+  const foraDoAlcance = await casoForaDoAlcance(
+    await createClient(),
+    { organizationId: org.orgId, actor: { type: "user", id: user.id } },
+    caseId,
+    { requestId, t },
+  );
+  if (foraDoAlcance) return foraDoAlcance;
 
   let pool;
   try {

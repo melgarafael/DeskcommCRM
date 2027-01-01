@@ -336,6 +336,17 @@ describe("POST .../versions/:vid/test — core compartilhado", () => {
     }));
   });
 
+  it("a linha do run guarda o motivo do provedor com a redação do motor", async () => {
+    espiarLog();
+    vi.mocked(testAgentVersion).mockRejectedValueOnce(new Error(`Incorrect API key provided: sk-${"a1".repeat(12)}`));
+
+    await chamarTeste();
+
+    expect(atualizacoes).toContainEqual(
+      expect.objectContaining({ status: "failed", error_message: "Incorrect API key provided: [CHAVE]" }),
+    );
+  });
+
   it("statement timeout (SQLSTATE 57014) cai no mesmo desfecho de banco", async () => {
     vi.mocked(testAgentVersion).mockRejectedValueOnce(
       Object.assign(new Error("canceling statement due to statement timeout"), { code: "57014" }),
@@ -478,7 +489,8 @@ describe("POST .../versions/:vid/test — core compartilhado", () => {
 
     expect(selectsDeVersao).toHaveLength(1);
     const colunas = (selectsDeVersao[0] ?? "").split(",").map((c) => c.trim()).sort();
-    expect(colunas).toEqual(["channel_session_id", "id"]);
+    // Modelo, chave e operador são lidos só para recusar o modelo que o plano não paga.
+    expect(colunas).toEqual(["channel_session_id", "credential_id", "id", "model", "operator_enabled", "operator_model", "provider"]);
     expect(vi.mocked(testAgentVersion)).toHaveBeenCalledWith(
       expect.anything(),
       expect.anything(),

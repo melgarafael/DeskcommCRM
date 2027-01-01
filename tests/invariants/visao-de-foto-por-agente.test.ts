@@ -136,7 +136,7 @@ async function fotoDescrita(session: string, conv: string, legenda: string | nul
                            status, body, sent_via, sent_at, created_at, media_url, media_mime, media_storage_path,
                            media_derived_text, media_derived_status)
      values ($1,$2,$3,$4,$5,'image','inbound','delivered',$6,'external_device',now(),now(),
-             'http://waha/files/x.jpg','image/jpeg',$7,$8,'ready')`,
+             'http://waha/api/files/default/x.jpg','image/jpeg',$7,$8,'ready')`,
     [id, ORG, conv, session, CONTACT, legenda, `${ORG}/${conv}/${id}.jpg`, DESCRICAO],
   );
   return id;

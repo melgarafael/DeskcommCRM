@@ -248,6 +248,48 @@ describe("listarGruposComCausa (#5365)", () => {
   });
 });
 
+describe("group intake after an unavailable count", () => {
+  const baseChave = { organizationId: ORG, channelSessionId: SESS, actorUserId: "u1", requestId: "r1" };
+  const falhas = [
+    { titulo: "a database error", ler: async () => ({ count: null, error: { message: "database unavailable" } }) },
+    { titulo: "a missing count", ler: async () => ({ count: null, error: null }) },
+    { titulo: "a rejected query", ler: async () => { throw new Error("database unavailable"); } },
+  ];
+
+  function comContagemReal(ler: () => Promise<unknown>) {
+    const d = deps({ ligados: [G1, G2] });
+    const builder = {
+      select: () => builder,
+      eq: (coluna: string) => coluna === "enabled" ? ler() : builder,
+    };
+    const admin = { from: () => builder } as unknown as Parameters<typeof criarDepsDeGrupos>[0];
+    d.db.contarLigados = criarDepsDeGrupos(admin).db.contarLigados;
+    return d;
+  }
+
+  it.each(falhas)("keeps the other enabled group receiving after $titulo", async ({ ler }) => {
+    const d = comContagemReal(ler);
+    await expect(alternarGrupo(d, { ...base, groupChatId: G1, ligar: false })).resolves.toEqual({ enabled: false });
+    expect(d.db.gravarLinha).toHaveBeenCalledWith(ORG, SESS, expect.objectContaining({ group_chat_id: G1, enabled: false }));
+    expect(d.setGroupIntake).not.toHaveBeenCalled();
+    expect(d.db.limparLeituraLiberada).not.toHaveBeenCalled();
+    expect(d.audit).toHaveBeenCalledWith(expect.objectContaining({
+      action: "channel.group_disabled",
+      metadata: expect.objectContaining({ filtro_trocado: false, filtro_desligado: null }),
+    }));
+  });
+
+  it.each(falhas)("keeps intake open when disabling automatic intake after $titulo", async ({ ler }) => {
+    const d = comContagemReal(ler);
+    await expect(definirLigarGruposNovos(d, { ...baseChave, ligado: false })).resolves.toEqual({
+      ligar_grupos_novos: false,
+      registrado: true,
+    });
+    expect(d.db.registrarLigarGruposNovos).toHaveBeenCalledWith(ORG, SESS, false);
+    expect(d.setGroupIntake).not.toHaveBeenCalled();
+  });
+});
+
 describe("alternarGrupo", () => {
   it("ligar o PRIMEIRO grupo liga o recebimento no WhatsApp, grava e audita", async () => {
     const d = deps();

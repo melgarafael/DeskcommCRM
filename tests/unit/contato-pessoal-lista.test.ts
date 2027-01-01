@@ -144,9 +144,8 @@ describe("link direto e histórico recusam (defesa em profundidade)", () => {
     };
     return { from: () => ({ select: () => q }) } as never;
   }
-  // O histórico lê em DUAS consultas planas (sem embed, sem `maybeSingle` —
-  // o dublê do invariante de paginação traduz a cadeia em SQL literal):
-  // conversa → `contact_id`, contato → `is_personal`.
+  // O histórico lê a marca na linha da conversa, em consulta plana (sem embed, sem
+  // `maybeSingle` — o dublê do invariante de paginação traduz a cadeia em SQL literal).
   function bancoHistorico(pessoal: boolean) {
     const q: EloLeitura & {
       then(ok: (v: { data: unknown[]; error: null }) => unknown): unknown;
@@ -158,7 +157,7 @@ describe("link direto e histórico recusam (defesa em profundidade)", () => {
       },
       then(ok) {
         return Promise.resolve(
-          ok({ data: [{ contact_id: "ct-1", is_personal: pessoal }], error: null }),
+          ok({ data: [{ contato_pessoal: pessoal, contato_dono_pessoal: null }], error: null }),
         );
       },
     };
@@ -206,11 +205,8 @@ describe("link direto e histórico recusam (defesa em profundidade)", () => {
     expect((err as ApiError).status).toBe(404);
   });
 
-  it("o corte do histórico está no fonte (duas consultas planas, antes de tudo)", () => {
-    expect(HISTORICO).toMatch(/\.select\("contact_id"\)/);
-    // #4434: o histórico precisa do DONO para deixar o dono ler — sem ele o
-    // corte teria de continuar sendo "pessoal some para todos", e a thread do
-    // dono abriria vazia.
-    expect(HISTORICO).toMatch(/\.select\("is_personal, personal_owner_user_id"\)/);
+  it("o corte do histórico está no fonte (a marca sai na linha da conversa, antes de tudo)", () => {
+    // Com o DONO junto: sem ele a thread de quem marcou abriria vazia.
+    expect(HISTORICO).toMatch(/\.from\("conversations"\)\s*\.select\(COLUNAS_DA_MARCA\)/);
   });
 });

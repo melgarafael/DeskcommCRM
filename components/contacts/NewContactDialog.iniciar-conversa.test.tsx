@@ -13,8 +13,8 @@
  *  1. o botão novo cria o contato, abre a conversa por
  *     `POST /conversations/open-with-contact` com o `contact_id` que a rota
  *     devolveu, pede o `claim` (`expected_assignee: null`) e leva ao Inbox;
- *  2. o botão antigo ("Criar contato") continua NÃO abrindo conversa nenhuma —
- *     a conversa não pode nascer de um clique que não a pediu;
+ *  2. o botão antigo ("Criar contato") mantém a abertura automática do servidor
+ *     e não pede outra conversa pela tela;
  *  3. a recusa do servidor (403 = papel insuficiente) aparece e NÃO navega: o
  *     atalho não abre porta que o Inbox fechava;
  *  4. contato salvo sem telefone não abre thread 1:1, e o motivo é dito — o
@@ -50,7 +50,8 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: pushMock, replace: vi.fn(), refresh: vi.fn() }),
 }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
-  useActiveOrg: () => ({ currency: "BRL", country: null }),
+  useUser: () => ({ id: "eu-1" }),
+  useActiveOrg: () => ({ currency: "BRL", country: null, role: "agent" }),
   useAuth: () => ({ user: { id: "usuario-eu" } }),
   usePermission: () => true,
 }));
@@ -269,6 +270,7 @@ describe("NewContactDialog · salvar e iniciar conversa (#3483)", () => {
       }
       await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/app/inbox?id=conv-1"));
       expect(criado).toHaveBeenCalledWith(CONTATO);
+      expect(corpoDo(fetchMock, "/api/v1/contacts")).toMatchObject({ abrir_conversa: false });
       expect(corpoDo(fetchMock, "/open-with-contact")).toMatchObject({
         contact_id: "ct-77",
         channel_session_id: `canal-${canais}`,
@@ -340,7 +342,7 @@ describe("NewContactDialog · salvar e iniciar conversa (#3483)", () => {
     expect(toastMock.success).toHaveBeenCalledWith("Contato criado");
   });
 
-  it("o botão de sempre ('Criar contato') continua sem abrir conversa nenhuma", async () => {
+  it("o botão de sempre ('Criar contato') preserva a abertura do servidor", async () => {
     const fetchMock = rotear();
     const user = userEvent.setup();
     envolver(<NewContactDialog open onOpenChange={vi.fn()} nomeInicial="Joana Prado" />);
@@ -349,9 +351,40 @@ describe("NewContactDialog · salvar e iniciar conversa (#3483)", () => {
     await user.click(screen.getByRole("button", { name: "Criar contato" }));
 
     await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Contato criado"));
-    // A conversa não nasce de um clique que não a pediu: quem só quer cadastrar
-    // não pode ganhar um atendimento aberto no Inbox.
+    // O cadastro simples preserva a decisão da porta manual no servidor.
+    expect(corpoDo(fetchMock, "/api/v1/contacts")).not.toHaveProperty("abrir_conversa");
     expect(caminhos(fetchMock)).toEqual(["/api/v1/contacts"]);
+    expect(pushMock).not.toHaveBeenCalled();
+  });
+
+  it("cancelar o seletor mantém só a ficha, sem abrir nem assumir conversa (#6969)", async () => {
+    const fetchMock = rotear({ canais: 2 });
+    const user = userEvent.setup();
+    envolver(<NewContactDialog open onOpenChange={vi.fn()} nomeInicial="Joana Prado" />);
+    await user.type(screen.getByLabelText(/Telefone/i), "+5511987654321");
+    await user.click(screen.getByRole("button", { name: "Salvar e iniciar conversa" }));
+    const seletor = await screen.findByRole("dialog", { name: "Escolha o canal para iniciar a conversa" });
+    await user.click(within(seletor).getByRole("button", { name: "Cancelar" }));
+
+    expect(corpoDo(fetchMock, "/api/v1/contacts")).toMatchObject({ abrir_conversa: false });
+    expect(caminhos(fetchMock)).toEqual(["/api/v1/contacts"]);
+    expect(pushMock).not.toHaveBeenCalled();
+  });
+
+  it("avisa se o número não tem WhatsApp ao abrir pelo canal escolhido (#6969)", async () => {
+    const mensagem = "Este número não tem WhatsApp.";
+    const fetchMock = rotear({
+      canais: 1,
+      abertura: () => resposta({ error: { code: "numero_sem_whatsapp", message: mensagem } }, 422),
+    });
+    const user = userEvent.setup();
+    envolver(<NewContactDialog open onOpenChange={vi.fn()} nomeInicial="Joana Prado" />);
+    await user.type(screen.getByLabelText(/Telefone/i), "+5511987654321");
+    await user.click(screen.getByRole("button", { name: "Salvar e iniciar conversa" }));
+
+    await waitFor(() => expect(toastMock.error).toHaveBeenCalledWith(mensagem));
+    expect(toastMock.success).toHaveBeenCalledWith("Contato criado");
+    expect(caminhos(fetchMock)).toEqual(["/api/v1/contacts", "/api/v1/conversations/open-with-contact"]);
     expect(pushMock).not.toHaveBeenCalled();
   });
 

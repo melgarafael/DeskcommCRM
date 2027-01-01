@@ -6,6 +6,20 @@
  * estavam. O português europeu vem do catálogo `traducoes/pt-PT.json`, que só leva as diferenças.
  */
 export const TEXTOS_JANELA_DO_CHAT = {
+  // A tela que configura a janela (Conexões › Chat no site).
+  "Fundo e CSS da janela": { es: "Fondo y CSS de la ventana" },
+  "Cor de fundo": { es: "Color de fondo" },
+  "Escolher cor de fundo": { es: "Elegir color de fondo" },
+  "A cor da letra se ajusta sozinha ao fundo, para o texto continuar legível. Em branco, o fundo volta a ser branco.": {
+    es: "El color de la letra se ajusta solo al fondo, para que el texto siga legible. Vacío, el fondo vuelve a ser blanco.",
+  },
+  "CSS personalizado da janela": { es: "CSS personalizado de la ventana" },
+  "Classes da janela: {classes}. Aceita só estas propriedades: {propriedades}. Tamanho de letra, espaçamento, posição, sombra, contorno, URL, @regras e !important ficam de fora. Se trocar uma cor aqui, confira a leitura pelo link direto. Em branco, remove.": {
+    es: "Clases de la ventana: {classes}. Acepta solo estas propiedades: {propriedades}. Tamaño de letra, espaciado, posición, sombra, contorno, URL, @reglas e !important quedan fuera. Si cambias un color aquí, revisa la lectura con el enlace directo. Vacío, lo quita.",
+  },
+  "Salvar fundo e CSS": { es: "Guardar fondo y CSS" },
+  "Olá! Como posso ajudar?": { es: "¡Hola! ¿Cómo puedo ayudar?" },
+  "Quero saber o preço": { es: "Quiero saber el precio" },
   "(obrigatório)": { es: "(obligatorio)", en: "(required)" },
   "A mensagem passou de {limite} caracteres. Encurte o texto para enviar.": {
     es: "El mensaje superó los {limite} caracteres. Acorta el texto para enviarlo.",
@@ -17,10 +31,19 @@ export const TEXTOS_JANELA_DO_CHAT = {
     en: "By sending the first message, you agree to the processing of your data by",
   },
   "Chat indisponível": { es: "Chat no disponible", en: "Chat unavailable" },
+  "Com DDD. De outro país? Comece com + e o código do país.": {
+    es: "Con código de área. ¿De otro país? Empieza con + y el código del país.",
+    en: "With area code. From another country? Start with + and the country code.",
+  },
+  "Confira o telefone: DDD e número, por exemplo (11) 99999-9999.": {
+    es: "Revisa el teléfono: código de área y número, por ejemplo (11) 99999-9999.",
+    en: "Check the phone number: area code and number, for example (11) 99999-9999.",
+  },
   "Confira os dados e tente de novo.": {
     es: "Revisa los datos e inténtalo de nuevo.",
     en: "Check your details and try again.",
   },
+  "digitando…": { es: "escribiendo…", en: "typing…" },
   "Digite sua mensagem": { es: "Escribe tu mensaje", en: "Type your message" },
   "Digite uma mensagem para enviar.": {
     es: "Escribe un mensaje para enviar.",
@@ -42,6 +65,25 @@ export const TEXTOS_JANELA_DO_CHAT = {
   "Informe seu e-mail.": { es: "Indica tu correo electrónico.", en: "Enter your email." },
   "Informe seu nome.": { es: "Indica tu nombre.", en: "Enter your name." },
   "Informe seu telefone.": { es: "Indica tu teléfono.", en: "Enter your phone number." },
+  "Teto de mensagens por dia": { es: "Límite de mensajes por día" },
+  "Soma todos os visitantes. Protege o seu crédito de IA contra robôs: depois desse número, o chat avisa e só volta a receber no dia seguinte.": {
+    es: "Suma a todos los visitantes. Protege tu crédito de IA contra robots: después de ese número, el chat avisa y vuelve a recibir mensajes al día siguiente.",
+  },
+  "Quantas mensagens por dia": { es: "Cuántos mensajes por día" },
+  "Use um número inteiro de 1 a 10000.": { es: "Usa un número entero de 1 a 10000." },
+  "Salvar teto diário": { es: "Guardar límite diario" },
+  "Este chat atingiu o limite de mensagens de hoje. Volte amanhã.": {
+    es: "Este chat alcanzó el límite de mensajes de hoy. Vuelve mañana.",
+    en: "This chat has reached today's message limit. Come back tomorrow.",
+  },
+  "Confirme que você não é um robô para enviar. A verificação é feita pela Cloudflare.": {
+    es: "Confirma que no eres un robot para enviar. La verificación la hace Cloudflare.",
+    en: "Confirm you are not a robot to send. The check is done by Cloudflare.",
+  },
+  "Não consegui confirmar a verificação. Tente de novo.": {
+    es: "No se pudo confirmar la verificación. Inténtalo de nuevo.",
+    en: "Could not confirm the check. Try again.",
+  },
   "Muitas mensagens em pouco tempo. Vou tentar de novo em instantes.": {
     es: "Demasiados mensajes en poco tiempo. Lo intentaré de nuevo en unos instantes.",
     en: "Too many messages in a short time. I will try again in a moment.",

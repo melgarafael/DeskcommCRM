@@ -140,6 +140,18 @@ else
   else
     c_grn "✓ último dump do banco: menos de 1h atrás ($tamanho_dump, $qtd_dumps guardados)"
   fi
+  # In single-server mode, a fresh database dump alone can still mean that
+  # backup.sh failed while archiving the local attachment files. Match the
+  # exact companion filename used by restore.sh; older archives don't count.
+  if [ "${SINGLE_SERVER:-0}" = "1" ]; then
+    nome_dump="${ultimo_dump##*/}"
+    nome_dump="${nome_dump#db-}"
+    snapshot_storage="storage-${nome_dump%.sql.gz}.tgz"
+    if [ ! -f "$pasta_backup/$snapshot_storage" ] || [ ! -s "$pasta_backup/$snapshot_storage" ]; then
+      c_ylw "⚠ $snapshot_storage ausente ou vazio — os anexos deste backup não estão disponíveis."
+      c_ylw "  Confira o Storage e rode: bash hostgator-setup-kit/backup.sh"
+    fi
+  fi
 fi
 
 step "E-mails de acesso (confirmar conta e redefinir senha)"

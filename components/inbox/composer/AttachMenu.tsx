@@ -5,7 +5,7 @@ import { useT } from "@/hooks/i18n/useT";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { CalendarDots, FileText, ImageSquare, Plus, Storefront, UserCircle } from "@/lib/ui/icons";
+import { CalendarDots, CurrencyDollar, FileText, ImageSquare, Plus, Storefront, UserCircle } from "@/lib/ui/icons";
 
 interface Props {
   disabled?: boolean;
@@ -28,10 +28,12 @@ interface Props {
    * dessa linha, então não teria como esconder-se pela mesma medida.
    */
   onAgendar?: () => void;
+  /** Cobrar o cliente desta conversa: só com a conta de recebimento conectada (ADR-0009). */
+  onCobrar?: () => void;
 }
 
 /** Menu "+" do composer (padrão WhatsApp): Fotos e vídeos / Documento / Contato. */
-export function AttachMenu({ disabled, onPick, onPickContact, onPickProduct, onAgendar }: Props) {
+export function AttachMenu({ disabled, onPick, onPickContact, onPickProduct, onAgendar, onCobrar }: Props) {
   const t = useT();
   const mediaRef = useRef<HTMLInputElement | null>(null);
   const docRef = useRef<HTMLInputElement | null>(null);
@@ -107,6 +109,16 @@ export function AttachMenu({ disabled, onPick, onPickContact, onPickProduct, onA
                 {t("Produto do catálogo")}
               </button>
             )}
+            {onCobrar && (
+              <button
+                type="button"
+                className="flex min-h-11 w-full items-center gap-2 rounded-md px-2 py-2 text-sm hover:bg-muted lg:min-h-0"
+                onClick={onCobrar}
+              >
+                <CurrencyDollar size={18} weight="duotone" className="text-primary" aria-hidden />
+                {t("Cobrar")}
+              </button>
+            )}
             {onAgendar && (
               <button
                 type="button"
@@ -140,7 +152,7 @@ export function AttachMenu({ disabled, onPick, onPickContact, onPickProduct, onA
         ref={docRef}
         type="file"
         multiple
-        accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.xml"
+        accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar,.7z,.tar,.gz,.xml"
         className="hidden"
         onChange={handle}
       />

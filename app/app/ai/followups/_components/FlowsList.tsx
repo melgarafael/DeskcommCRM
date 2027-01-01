@@ -3,7 +3,7 @@
 import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 
 import { useT } from "@/hooks/i18n/useT";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,7 @@ import { useFollowupFlows, type FollowupFlowPointerRow } from "@/hooks/followup/
 import type { FollowupFlowSurface } from "@/lib/followup/api-schemas";
 import { filtrarFluxos, type FiltroDeStatusDoFluxo } from "@/lib/followup/filtrar-fluxos";
 import { ROTULO_DO_GATILHO, tipoDoGatilhoNaLista } from "@/lib/followup/rotulo-do-gatilho";
+import { cn } from "@/lib/utils";
 import { DeleteFollowupFlowButton } from "./DeleteFollowupFlowButton";
 import { DuplicateFollowupFlowButton } from "./DuplicateFollowupFlowButton";
 import { ExportFollowupFlowButton } from "./ExportFollowupFlowButton";
@@ -51,6 +52,16 @@ const HANDOFF_EM_PALAVRA: Record<string, string> = {
   cancel: "Cancelar",
   allow: "Permitir",
 };
+
+function CorpoDoCartao({ href, children }: { href: string | null; children: ReactNode }) {
+  const className = "flex flex-1 flex-col gap-3";
+  if (href === null) return <div className={className}>{children}</div>;
+  return (
+    <Link href={href} className={className}>
+      {children}
+    </Link>
+  );
+}
 
 export function FlowsList({ initialData, canWrite, surface }: Props) {
   const tagDoIdioma = useTagDeIdioma();
@@ -205,8 +216,13 @@ export function FlowsList({ initialData, canWrite, surface }: Props) {
       <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
         {filtered.map((flow) => (
           <li key={flow.id}>
-            <Card className="flex h-full flex-col gap-3 p-4 transition-colors hover:border-accent-400">
-              <Link href={`${baseHref}/${flow.id}`} className="flex flex-1 flex-col gap-3">
+            <Card
+              className={cn(
+                "flex h-full flex-col gap-3 p-4",
+                canWrite && "transition-colors hover:border-accent-400",
+              )}
+            >
+              <CorpoDoCartao href={canWrite ? `${baseHref}/${flow.id}` : null}>
                 <div className="flex items-start justify-between gap-2">
                   <h3 className="min-w-0 flex-1 truncate font-medium" title={flow.name}>
                     {flow.name}
@@ -228,7 +244,7 @@ export function FlowsList({ initialData, canWrite, surface }: Props) {
                 <p className="mt-auto pt-2 text-xs text-text-muted">
                   {t("Atualizado em")} {formatUpdatedAt(flow.updated_at, tagDoIdioma)}
                 </p>
-              </Link>
+              </CorpoDoCartao>
               {canWrite && (
                 <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-2">
                   <RenameFollowupFlowButton flowId={flow.id} flowName={flow.name} />

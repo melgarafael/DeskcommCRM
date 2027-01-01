@@ -134,8 +134,7 @@ export const CATALOGO_DA_INSTALACAO: readonly ChaveDaInstalacao[] = [
   {
     chave: "RESEND_API_KEY",
     rotulo: "Chave do serviço de e-mail",
-    explicacao:
-      "Sem ela o sistema não consegue enviar e-mail nenhum — nem convite para a equipe, nem recuperação de senha.",
+    explicacao: "Autoriza o sistema a enviar e-mail por este serviço.",
     grupo: "email",
     natureza: "segredo",
     controle: "edita",
@@ -193,6 +192,16 @@ export const CATALOGO_DA_INSTALACAO: readonly ChaveDaInstalacao[] = [
       "Quantos dias depois do vencimento a empresa ainda usa o sistema antes de ser suspensa. De 5 a 30; o padrão é 7.",
     grupo: "integracao",
     natureza: "numero",
+    controle: "edita",
+    telaDona: "cobranca",
+  },
+  {
+    chave: "COBRANCA_MODELOS_DE_IA",
+    rotulo: "Modelos de IA incluídos nos planos",
+    explicacao:
+      "Os modelos que os clientes podem usar com a chave desta instalação. Vazio, qualquer um; com chave própria, o cliente usa o que quiser.",
+    grupo: "integracao",
+    natureza: "texto",
     controle: "edita",
     telaDona: "cobranca",
   },
@@ -270,7 +279,7 @@ export const CATALOGO_DA_INSTALACAO: readonly ChaveDaInstalacao[] = [
   {
     chave: "NEXT_PUBLIC_SUPABASE_URL",
     rotulo: "Endereço do banco de dados",
-    explicacao: "Onde ficam todos os seus dados.",
+    explicacao: "O endereço que o sistema usa para ler e gravar.",
     grupo: "banco",
     natureza: "texto",
     controle: "diagnostico",
@@ -304,8 +313,7 @@ export const CATALOGO_DA_INSTALACAO: readonly ChaveDaInstalacao[] = [
   {
     chave: "INTERNAL_SECRET",
     rotulo: "Senha das tarefas automáticas",
-    explicacao:
-      "Protege as rotinas que rodam sozinhas — cobrança de follow-up, limpeza, verificações.",
+    explicacao: "Protege as rotinas que rodam sozinhas, como cobrança de follow-up e limpeza.",
     grupo: "seguranca",
     natureza: "segredo",
     controle: "diagnostico",
@@ -318,8 +326,7 @@ export const CATALOGO_DA_INSTALACAO: readonly ChaveDaInstalacao[] = [
   {
     chave: "AI_CRED_AES_KEY",
     rotulo: "Chave que tranca as credenciais",
-    explicacao:
-      "É com ela que o sistema embaralha as senhas guardadas — inclusive as que você digita nesta tela.",
+    explicacao: "Cifra as senhas guardadas, inclusive as que você digita nesta tela.",
     grupo: "seguranca",
     natureza: "segredo",
     controle: "diagnostico",

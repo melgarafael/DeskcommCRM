@@ -21,6 +21,7 @@ import type { NextRequest } from "next/server";
 
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { ok, fail } from "@/lib/api/wrappers";
+import { semLinhasPessoais } from "@/lib/inbox/contato-e-pessoal";
 import { moduloDaEmpresaLigado } from "@/lib/organizacao/capacidades";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -71,7 +72,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   // outra empresa — e o botão ao lado dele fatura de verdade.
   // Sem embed de `calendar_event_types`: o nome e o preço do tipo vêm da consulta
   // própria abaixo, com a organização (o embed traria a linha de outra organização).
-  const { data: agendamentos, error } = await supabase
+  const { data, error } = await supabase
     .from("calendar_appointments")
     .select("id, title, starts_at, contact_id, event_type_id, status, sales()")
     .eq("organization_id", org)
@@ -89,7 +90,12 @@ export async function GET(req: NextRequest): Promise<Response> {
     .limit(TETO);
 
   if (error) return fail("internal_error", error.message, 500, { requestId });
-  if (!agendamentos?.length) return ok([], { requestId });
+  // Token não lê atendimento de contato pessoal.
+  const agendamentos =
+    authz.via === "token"
+      ? await semLinhasPessoais(org, data ?? [], { contact_id: "contacts" })
+      : (data ?? []);
+  if (!agendamentos.length) return ok([], { requestId });
 
   // Nome e preço padrão dos tipos destes agendamentos, numa consulta só e da organização.
   const { data: tipos } = await supabase

@@ -19,8 +19,17 @@ import { requireRole } from "@/lib/auth/require-role";
 
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+// Efeitos do fecho que não são a linha da timeline (auditoria e financeiro).
+vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
+vi.mock("@/lib/financeiro/recorrencia-do-negocio", () => ({
+  recorrenciaDoNegocio: vi.fn(async () => ({ estado: "criado" })),
+  desativaRecorrenciaDoNegocio: vi.fn(async () => ({ estado: "desativado" })),
+}));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn(() => ({})) }));
 
-import { ORG_ID, OUTRA_ORG, PIPE, authOk, etapa, funil, makeDb, negocio } from "@/tests/helpers/stages-db-double";
+import { registraEncerramentoDemanda } from "@/lib/leads/encerramento";
+import { reabrirPerdidoRecente } from "@/lib/leads/reabrir-perdido";
+import { ORG_ID, OUTRA_ORG, PIPE, USER_ID, authOk, etapa, funil, funilRow, makeDb, negocio } from "@/tests/helpers/stages-db-double";
 
 const ctx = { params: Promise.resolve({ id: PIPE }) };
 
@@ -121,6 +130,155 @@ describe("GET /api/v1/pipelines/[id]/stages/win-rates", () => {
     expect(proposta).toEqual({ etapa_id: "e2", total: 20, ganhos: 8, percentual: 40, sugestao: 40 });
     // Toda etapa do funil aparece, inclusive a que ninguém atravessou.
     expect(body.data.taxas).toHaveLength(4);
+  });
+
+  /**
+   * A linha do fecho sai do ESCRITOR de verdade (`registraEncerramentoDemanda`,
+   * por onde passam os botões, a IA, o pagamento e a troca de funil), e não de um
+   * payload digitado aqui: se ele mudar de tipo ou de chave, este caso cai.
+   */
+  async function fecha(
+    db: ReturnType<typeof makeDb>,
+    leadId: string,
+    desfecho: "won" | "lost",
+    payloadNaTimeline?: Record<string, unknown>,
+  ) {
+    const etapaFinal = desfecho === "won" ? "e3" : "e4";
+    const lead = negocio(leadId, "e2") as unknown as Record<string, unknown>;
+    await registraEncerramentoDemanda(
+      db.client as never,
+      { organization_id: ORG_ID, actor: { type: "user", id: USER_ID }, requestId: "r1" },
+      { leadId, desfecho, motivo: desfecho === "lost" ? "preco" : null, payloadNaTimeline },
+      { lead, jaEstava: false, etapa: { id: etapaFinal, name: etapaFinal }, patch: {} },
+      { ...lead, stage_id: etapaFinal, status: desfecho },
+    );
+    // O instante é do banco (default da coluna); o dublê não tem default.
+    const linha = db.tabelas.crm_lead_activities.at(-1)!;
+    expect(linha).toMatchObject({ lead_id: leadId, type: "demand_closed" });
+    linha.performed_at = instante(10);
+  }
+
+  it("ganho pelo botão conta: 10 perdidos em lote e 10 ganhos pelo botão → 50%, não 0%", async () => {
+    authOk();
+    const db = makeDb({ stages: funil() });
+    for (let i = 0; i < 10; i++) {
+      db.tabelas.crm_lead_activities.push(...trajetoria(`p${i}`, "e2", "e4"));
+      db.tabelas.crm_lead_activities.push(atividade(`g${i}`, "e1", "e2", 30));
+      await fecha(db, `g${i}`, "won");
+    }
+    // Três levados para outro funil: saíram daqui sem ganhar nem perder.
+    for (let i = 0; i < 3; i++) {
+      db.tabelas.crm_lead_activities.push(atividade(`t${i}`, "e1", "e2", 30));
+      await fecha(db, `t${i}`, "lost", { to_pipeline_id: "outro", to_lead_id: `c${i}` });
+    }
+    const { GET } = await import("./route");
+    const body = (await (await GET(reqGet(), ctx)).json()) as { data: { taxas: Array<{ etapa_id: string }> } };
+    expect(body.data.taxas.find((t) => t.etapa_id === "e2")).toEqual({
+      etapa_id: "e2",
+      total: 20,
+      ganhos: 10,
+      percentual: 50,
+      sugestao: 50,
+    });
+  });
+
+  it("perda pelo botão também conta: 4 ganhos por arrasto e 6 perdidos pelo botão → 40%", async () => {
+    authOk();
+    const db = makeDb({ stages: funil() });
+    for (let i = 0; i < 4; i++) db.tabelas.crm_lead_activities.push(...trajetoria(`g${i}`, "e2", "e3"));
+    for (let i = 0; i < 6; i++) await fecha(db, `p${i}`, "lost");
+    const { GET } = await import("./route");
+    const body = (await (await GET(reqGet(), ctx)).json()) as { data: { taxas: Array<{ etapa_id: string }> } };
+    expect(body.data.taxas.find((t) => t.etapa_id === "e2")).toMatchObject({ total: 10, ganhos: 4, percentual: 40 });
+  });
+
+  /**
+   * A linha da reabertura também sai do ESCRITOR (`reabrirPerdidoRecente`: o
+   * contato voltou a escrever e o funil está com a opção ligada).
+   */
+  async function reabre(db: ReturnType<typeof makeDb>, leadId: string, diasAtras: number) {
+    db.tabelas.crm_leads.push({
+      ...negocio(leadId, "e4"),
+      status: "lost",
+      contact_id: `c-${leadId}`,
+      lost_from_stage_id: "e2",
+      lost_reason: "preco",
+      closed_at: instante(10),
+    } as never);
+    const reaberto = await reabrirPerdidoRecente(db.client as never, {
+      organizationId: ORG_ID,
+      contactId: `c-${leadId}`,
+      conversationId: "conversa",
+      pipelineId: PIPE,
+      stageIdDeEntrada: "e1",
+    });
+    expect(reaberto).toMatchObject({ leadId, stageId: "e2" });
+    const linha = db.tabelas.crm_lead_activities.at(-1)!;
+    expect(linha).toMatchObject({ lead_id: leadId, type: "lead_reopened" });
+    linha.performed_at = instante(diasAtras);
+  }
+
+  const comReabertura = () =>
+    makeDb({
+      stages: funil(),
+      pipelines: [funilRow({ id: PIPE, name: "Vendas", settings: { reabrir_perdido_dias: 30 } } as never)],
+    });
+
+  it("perdido que voltou a conversar está aberto: 6 ganhos e 8 perdidos, 4 deles reabertos → 60%, não 43%", async () => {
+    authOk();
+    const db = comReabertura();
+    for (let i = 0; i < 6; i++) db.tabelas.crm_lead_activities.push(...trajetoria(`g${i}`, "e2", "e3"));
+    for (let i = 0; i < 8; i++) {
+      db.tabelas.crm_lead_activities.push(atividade(`p${i}`, "e1", "e2", 30));
+      await fecha(db, `p${i}`, "lost");
+      if (i < 4) await reabre(db, `p${i}`, 5);
+    }
+    const { GET } = await import("./route");
+    const body = (await (await GET(reqGet(), ctx)).json()) as { data: { taxas: Array<{ etapa_id: string }> } };
+    expect(body.data.taxas.find((t) => t.etapa_id === "e2")).toEqual({
+      etapa_id: "e2",
+      total: 10,
+      ganhos: 6,
+      percentual: 60,
+      sugestao: 60,
+    });
+  });
+
+  it("reaberto e perdido de novo é UMA perda; reaberto e ganho é um ganho", async () => {
+    authOk();
+    const db = comReabertura();
+    for (const [lead, desfecho] of [["p", "lost"], ["g", "won"]] as const) {
+      db.tabelas.crm_lead_activities.push(atividade(lead, "e1", "e2", 30));
+      await fecha(db, lead, "lost");
+      await reabre(db, lead, 5);
+      await fecha(db, lead, desfecho);
+      db.tabelas.crm_lead_activities.at(-1)!.performed_at = instante(2);
+    }
+    const { GET } = await import("./route");
+    const body = (await (await GET(reqGet(), ctx)).json()) as { data: { taxas: Array<{ etapa_id: string }> } };
+    expect(body.data.taxas.find((t) => t.etapa_id === "e2")).toMatchObject({ total: 2, ganhos: 1, percentual: 50 });
+  });
+
+  it("encerramento de atendimento (mesmo tipo, sem etapa) não gasta o teto de leitura", async () => {
+    authOk();
+    const db = makeDb({ stages: funil(), maxRows: 1000 });
+    db.tabelas.crm_lead_activities.push(...trajetoria("l1", "e2", "e3"));
+    const performed_at = instante(5);
+    for (let i = 0; i < 10_001; i++) {
+      db.tabelas.crm_lead_activities.push({
+        lead_id: "l1",
+        organization_id: ORG_ID,
+        type: "demand_closed",
+        performed_at,
+        payload: { demanda_id: `d${i}`, desfecho: "resolvida" },
+      });
+    }
+    const { GET } = await import("./route");
+    const body = (await (await GET(reqGet(), ctx)).json()) as {
+      data: { truncado: boolean; taxas: Array<{ etapa_id: string }> };
+    };
+    expect(body.data.truncado).toBe(false);
+    expect(body.data.taxas.find((t) => t.etapa_id === "e2")).toMatchObject({ total: 1, ganhos: 1 });
   });
 
   it("com 7 casos a contagem aparece e a sugestão some", async () => {

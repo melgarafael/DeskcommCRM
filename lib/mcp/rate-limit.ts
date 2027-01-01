@@ -22,6 +22,13 @@
  * NÚMERO, não a sessão. Um agente de terceiro em laço não derruba o servidor —
  * derruba o número da operação, e disso não há desfazer.
  *
+ * Por FERRAMENTA, quando ela declara (`McpToolDefinition.tetoPorMinuto`) — para
+ * a leitura que custa caro ao banco a cada chamada (o relatório do funil faz
+ * até 15 leituras de mil linhas e chama a `fn_atrito_metrics`, que lê as
+ * mensagens da janela). Conta por ORGANIZAÇÃO, pela mesma razão do
+ * teto agregado: por token, bastaria emitir outra chave. É cobrado à parte
+ * (`verificarTetoDaFerramenta`), DEPOIS de escopo e papel.
+ *
  * ⚠️ A Spec §7 diz "sliding window Upstash". `checkRateLimit` é janela FIXA
  * (INCR + EXPIRE), que admite um burst de até 2x no limiar de duas janelas.
  * Implementamos o que EXISTE e é testado, em vez de infra nova: para 60/min a
@@ -92,6 +99,83 @@ export async function verificarTetoMcp(
     JANELA_SEGUNDOS,
   );
   if (!porEscrita.allowed) throw recusa("escrita");
+}
+
+/** Os dois programas desistem de uma ferramenta em 60 s: sobram 15 para ela rodar. */
+export const ESPERA_MAXIMA_MS = 45_000;
+export const ESPERANDO_POR_EXECUCAO = 10;
+const CONFERE_A_CADA_MS = 3_000;
+/** ponytail: conta neste processo, como a fila de modelo. Com réplicas, o máximo vale para cada uma. */
+const esperando = new Map<string, number>();
+
+/**
+ * Os mesmos tetos, para o token de uma execução de trabalhador: em vez de recusar, segura a chamada até a
+ * janela virar. Nada fica preso enquanto espera (nem conexão de banco), e a chamada ainda não foi contada na
+ * execução. `aindaVale` lança quando a execução foi cancelada ou o prazo dela acabou.
+ */
+export async function esperarTetoMcp(
+  auth: McpAuthResult,
+  categoria: McpToolCategory,
+  execucaoId: string,
+  aindaVale: () => Promise<unknown>,
+): Promise<void> {
+  const desiste = Date.now() + ESPERA_MAXIMA_MS;
+  let naEspera = false;
+  try {
+    for (;;) {
+      try {
+        return await verificarTetoMcp(auth, categoria);
+      } catch (err) {
+        if (!(err instanceof McpAuthError) || err.mcpCode !== MCP_RATE_LIMITED) throw err;
+      }
+      if (!naEspera) {
+        const outras = esperando.get(execucaoId) ?? 0;
+        if (outras >= ESPERANDO_POR_EXECUCAO) {
+          throw semVez("Há chamadas demais esperando ao mesmo tempo. Aguarde as respostas e faça menos por vez.");
+        }
+        esperando.set(execucaoId, outras + 1);
+        naEspera = true;
+      }
+      const janela = JANELA_SEGUNDOS * 1000;
+      const virada = (Math.floor(Date.now() / janela) + 1) * janela;
+      while (Date.now() < virada) {
+        const resta = desiste - Date.now();
+        if (resta <= 0) throw semVez("O limite de chamadas por minuto ainda está cheio. Repita esta mesma chamada: ela espera a vez.");
+        const pausa = Math.min(CONFERE_A_CADA_MS, virada - Date.now(), resta);
+        await new Promise((r) => setTimeout(r, pausa));
+        await aindaVale();
+      }
+    }
+  } finally {
+    if (naEspera) {
+      const restam = (esperando.get(execucaoId) ?? 1) - 1;
+      if (restam > 0) esperando.set(execucaoId, restam);
+      else esperando.delete(execucaoId);
+    }
+  }
+}
+
+const semVez = (frase: string) => new McpAuthError(MCP_RATE_LIMITED, 429, `limite_por_minuto: ${frase}`);
+
+/**
+ * Cobra o teto PRÓPRIO de uma ferramenta (`McpToolDefinition.tetoPorMinuto`).
+ *
+ * Ao contrário dos tetos gerais, vem DEPOIS de `ensureScope`/`ensureRole`: ele
+ * protege o banco de uma leitura cara, e a chamada recusada por papel não lê
+ * nada. Antes, uma chave sem o papel gastaria a cota de quem tem, e calaria o
+ * relatório da empresa com chamadas que nunca rodariam.
+ */
+export async function verificarTetoDaFerramenta(
+  auth: McpAuthResult,
+  nome: string,
+  porMinuto: number,
+): Promise<void> {
+  const daFerramenta = await checkRateLimit(
+    `mcp:tool:${nome}:${auth.organizationId}`,
+    porMinuto,
+    JANELA_SEGUNDOS,
+  );
+  if (!daFerramenta.allowed) throw recusa(`${nome}: ${porMinuto} por minuto por organização`);
 }
 
 /**

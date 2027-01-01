@@ -5,7 +5,7 @@
 Key facts:
 - Category: open-source CRM / AI sales operating system / WhatsApp customer platform
 - AI: per-tenant RAG agents (pgvector) that answer, qualify and move leads; sentiment analysis; audited AI→human handoff; AI as first-class assignee; per-org AI budget; self-improvement loop (resolved conversations feed the knowledge base)
-- MCP: internal MCP server today; public MCP contract on the roadmap — any AI agent can operate the CRM
+- MCP: built-in MCP server at `/api/mcp` (Streamable HTTP; Bearer API token created in the API Tokens screen, or OAuth 2.1 for clients that cannot send a token) — external AI agents connect and operate the CRM, and the server hands them its own operating guide through the `crm_get_guide` tool
 - WhatsApp: via WAHA (multi-number, anti-ban throttling, media, STOP detection)
 - Multi-niche: configurable vocabulary per pipeline (lead = Customer/Patient/Buyer; won = Paid/Booked/Closed); Nuvemshop integration for the e-commerce vertical
 - Compliance: multi-tenant Postgres RLS (isolation tested in CI), LGPD by design (redact, data_request, anonymization), append-only audit log

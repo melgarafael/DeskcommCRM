@@ -45,7 +45,11 @@ const triggerConfigSchema = z
       .object({
         ignore_groups: z.boolean().default(true),
         ignore_self: z.boolean().default(true),
-        keyword_regex: z.string().nullable().optional().default(null),
+        // O teto só vale ao SALVAR: o turno lê a versão gravada sem passar por
+        // aqui. É folgado (o mesmo das instruções do agente) para a versão que
+        // já existe continuar editável; o custo da conferência quem limita é o
+        // prazo, em `palavra-chave-do-gatilho.ts`.
+        keyword_regex: z.string().max(20_000).nullable().optional().default(null),
         business_hours: z
           .object({
             timezone: z.string(),
@@ -303,6 +307,7 @@ const versionShapeSchema = z
     // o mesmo significado, e o default segue `espelhar`, então nenhuma versão
     // existente muda de comportamento.
     voz_quando: z.enum(["nunca", "espelhar", "sempre", "quando_pede", "agente_decide"]).default("espelhar"),
+    voz_max_por_conversa: z.number().int().min(1).max(100).nullable().optional(),
     operator_enabled: z.boolean().default(false),
     // `.nullable()` e não opcional: null é o valor que SIGNIFICA "herda o modelo
     // do Conversador". Omitir seria indistinguível de "ainda não decidi".
@@ -497,6 +502,7 @@ export type PublishErrorCode =
   | "channel_session_not_found"
   | "channel_session_offline"
   | "model_not_found"
+  | "model_requires_own_key"
   | "tool_id_invalid";
 
 export const PUBLISH_ERROR_CODES: ReadonlySet<string> = new Set<PublishErrorCode>([
@@ -513,5 +519,6 @@ export const PUBLISH_ERROR_CODES: ReadonlySet<string> = new Set<PublishErrorCode
   "channel_session_not_found",
   "channel_session_offline",
   "model_not_found",
+  "model_requires_own_key",
   "tool_id_invalid",
 ]);

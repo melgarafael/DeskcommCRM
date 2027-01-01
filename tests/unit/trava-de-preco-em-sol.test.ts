@@ -143,23 +143,26 @@ describe("o lastro comercial lê o sol com a moeda da organização", () => {
 });
 
 /**
- * Moedas servidas ANTES desta cerca que a trava ainda não lê: o `$` do dólar e
- * do peso mexicano e o `Kz` do kwanza. Lista EXATA: acrescentar uma moeda aqui
- * reprova (primeiro caso), e ensinar a trava a ler uma delas sem tirá-la daqui
- * também reprova (último caso). Ela só encolhe, editando os dois juntos.
+ * Moedas servidas que a trava ainda não lê. Era `["AOA","MXN","USD"]` quando a cerca
+ * nasceu; a leitura do `$`, do `US$`/`MX$` e do `Kz` (na org daquela moeda) a esvaziou.
+ * Lista EXATA: acrescentar uma moeda aqui reprova (primeiro caso), e ensinar a trava a ler
+ * uma moeda listada sem tirá-la daqui também reprova (último caso).
  */
-const SERVIDAS_SEM_TRAVA: readonly string[] = ["AOA", "MXN", "USD"];
+const SERVIDAS_SEM_TRAVA: readonly string[] = [];
 
 describe("toda moeda servida passa pela trava de preço", () => {
   it("a lista das que ainda não passam é exatamente a de hoje", () => {
-    expect([...SERVIDAS_SEM_TRAVA].sort()).toEqual(["AOA", "MXN", "USD"]);
+    expect([...SERVIDAS_SEM_TRAVA].sort()).toEqual([]);
   });
 
   it("o preço que formatCents escreve é detectado, na moeda certa, na org daquela moeda", () => {
     for (const moeda of MOEDAS_SERVIDAS) {
       if (SERVIDAS_SEM_TRAVA.includes(moeda)) continue;
-      const escrito = formatCents(100, moeda);
-      expect(precos(escrito, moeda), `${moeda}: ${escrito}`).toEqual([`${moeda}:100`]);
+      // Com milhar: o kwanza escreve `1 234,50 Kz`, e ler só `234,50` seria veto de preço legítimo.
+      for (const cents of [100, 123450]) {
+        const escrito = formatCents(cents, moeda);
+        expect(precos(escrito, moeda), `${moeda}: ${escrito}`).toEqual([`${moeda}:${cents}`]);
+      }
     }
   });
 

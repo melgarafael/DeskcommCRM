@@ -26,6 +26,7 @@ const CARREGADORES: Partial<Record<Idioma, () => Promise<{ default: Catalogo }>>
   en: () => import("./traducoes/en.json"),
   fr: () => import("./traducoes/fr.json"),
   "pt-PT": () => import("./traducoes/pt-PT.json"),
+  uk: () => import("./traducoes/uk.json"),
 };
 
 const carregados: Partial<Record<Idioma, Catalogo>> = { ...CATALOGOS_EMBUTIDOS };
@@ -66,5 +67,8 @@ export function carregarCatalogo(idioma: Idioma): Promise<void> {
 
 /** A frase no catálogo do idioma, ou `undefined` quando ele não a tem. */
 export function entradaDoCatalogo(idioma: Idioma, texto: string): string | undefined {
-  return carregados[idioma]?.[texto];
+  const catalogo = carregados[idioma];
+  if (!catalogo || !Object.hasOwn(catalogo, texto)) return undefined;
+  const frase = catalogo[texto];
+  return typeof frase === "string" ? frase : undefined;
 }

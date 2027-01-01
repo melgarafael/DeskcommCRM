@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
-import { ApiError } from "@/lib/api/types";
+import { ApiError, FalhaExplicada } from "@/lib/api/types";
 import { diaLocalISO, partesNoFuso } from "@/lib/agenda/fuso";
 import { z } from "zod";
 import { roleAtLeast } from "@/lib/auth/types";
@@ -101,7 +101,7 @@ export async function agendaAuthority(
     .maybeSingle();
   if (error?.code === "42P01" || error?.code === "PGRST205") return { provider: "local" };
   if (error)
-    throw new ApiError(
+    throw new FalhaExplicada(
       503,
       "agenda_provider_unavailable",
       undefined,
@@ -374,7 +374,15 @@ export async function changeAmigoAppointment(
     .eq("appointment_id", String(appointment.id))
     .eq("connection_id", authority.connectionId)
     .maybeSingle();
-  if (error || !link)
+  if (error)
+    throw new ApiError(
+      503,
+      "agenda_provider_unavailable",
+      undefined,
+      ctx.requestId,
+      "Não foi possível conferir a consulta Amigo.",
+    );
+  if (!link)
     refuse(
       ctx,
       "agenda_amigo_context_required",

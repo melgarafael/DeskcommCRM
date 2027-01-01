@@ -303,12 +303,35 @@ vi.mock("@/lib/agent-engine/guardrails/lgpd/legal-basis", () => ({
 }));
 
 import { createApprovedReplyHandler } from "@/lib/agent-engine/agent/approved-reply";
+import { runBeforeSend } from "@/lib/agent-engine/guardrails/before-send";
 
 const poolDaAprovada = {
   query: async () => ({
     rows: [{ source: null, consent: null, is_anonymized: false, daily_message_limit: null }],
   }),
 } as never;
+
+describe("resposta aprovada sem confirmação do canal", () => {
+  it.each([
+    [{ kind: "failed", permanente: true, incerto: true }, ["failed", "envio_incerto"]],
+    [{ kind: "failed" }, ["retry", "send_failed"]],
+  ])("%j encerra como %j", async (outcome, esperado) => {
+    vi.mocked(runBeforeSend).mockResolvedValueOnce({ status: "sent", outcome, trace: [] } as never);
+    const acertos: unknown[][] = [];
+    const pool = {
+      query: async (sql: string, valores: unknown[] = []) => {
+        if (sql.includes("fn_reply_settle")) acertos.push(valores.slice(4));
+        return { rows: [{ source: null, consent: null, is_anonymized: false, daily_message_limit: null }] };
+      },
+    } as never;
+    await createApprovedReplyHandler({
+      crmCfg: {} as never,
+      log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      sleep: async () => undefined,
+    })({ kind: "approved_reply", id: "job", organization_id: ORG, contact_id: "33333333-3333-4333-8333-333333333333", locked_by: "worker-1", claim_acquired_at: new Date("2026-09-20T05:59:00Z"), payload: {} } as never, pool);
+    expect(acertos).toEqual([esperado]);
+  });
+});
 
 describe("resposta aprovada: envia como RESPOSTA a mensagem recebida", () => {
   it("repassa `resposta: true` a runBeforeSend", async () => {

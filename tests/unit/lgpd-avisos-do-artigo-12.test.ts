@@ -164,6 +164,84 @@ describe("o e-mail de apagamento é honesto quanto ao prazo", () => {
   });
 });
 
+describe("o e-mail de recusa é honesto quanto ao prazo", () => {
+  it("fora do prazo: NÃO afirma cumprimento — diz quando o prazo terminou", () => {
+    // Recebido em 10/09; o prazo de um mês venceu em 10/10 e a recusa sai 10 dias depois.
+    const t = montarAvisoArt12(
+      aviso({
+        desfecho: "recusa",
+        motivo: "pedido duplicado",
+        agora: new Date("2026-10-20T12:00:00Z"),
+      }),
+    );
+
+    expect(t.html, "o e-mail afirmou um prazo que ele não cumpriu").not.toContain(
+      "segue o prazo de um mês",
+    );
+    expect(t.html).not.toContain("dentro do prazo de um mês");
+    expect(t.html).toContain("terminou em");
+    expect(t.html).toContain("10/10/2026");
+    expect(t.text).not.toContain("segue o prazo de um mês");
+    expect(t.text).not.toContain("dentro do prazo de um mês");
+    expect(t.text).toContain("terminou em");
+    expect(t.text).toContain("10/10/2026");
+    expect(t.subject).toBe("O seu pedido de dados pessoais não foi atendido #abcd1234");
+  });
+
+  it("dentro do prazo: afirma o cumprimento, com a data-limite", () => {
+    const t = montarAvisoArt12(
+      aviso({
+        desfecho: "recusa",
+        motivo: "pedido duplicado",
+        agora: new Date("2026-09-20T12:00:00Z"),
+      }),
+    );
+
+    expect(t.html).toContain("prazo de um mês");
+    expect(t.html).toContain("até 10/10/2026");
+    expect(t.text).toContain("dentro do prazo de um mês");
+    expect(t.text).toContain("até 10/10/2026");
+  });
+});
+
+describe("o e-mail de prorrogação é honesto quanto ao prazo", () => {
+  it("fora do prazo: NÃO afirma cumprimento — diz quando o prazo terminou", () => {
+    const t = montarAvisoArt12(
+      aviso({
+        desfecho: "prorrogacao",
+        motivo: "a terceira pessoa envolvida ainda não respondeu",
+        novaData: new Date("2026-11-20T12:00:00Z"),
+        agora: new Date("2026-10-20T12:00:00Z"),
+      }),
+    );
+
+    expect(t.html, "o e-mail afirmou um prazo que ele não cumpriu").not.toContain(
+      "dentro do prazo de um mês",
+    );
+    expect(t.html).toContain("terminou em");
+    expect(t.html).toContain("10/10/2026");
+    expect(t.text).not.toContain("dentro do prazo de um mês");
+    expect(t.text).toContain("terminou em");
+    expect(t.text).toContain("10/10/2026");
+  });
+
+  it("dentro do prazo: afirma o cumprimento, com a data-limite", () => {
+    const t = montarAvisoArt12(
+      aviso({
+        desfecho: "prorrogacao",
+        motivo: "a terceira pessoa envolvida ainda não respondeu",
+        novaData: new Date("2026-11-10T12:00:00Z"),
+        agora: new Date("2026-09-20T12:00:00Z"),
+      }),
+    );
+
+    expect(t.html).toContain("dentro do prazo de um mês");
+    expect(t.html).toContain("até 10/10/2026");
+    expect(t.text).toContain("dentro do prazo de um mês");
+    expect(t.text).toContain("até 10/10/2026");
+  });
+});
+
 describe("o texto é o de FORA do Brasil — o ramo brasileiro saiu inteiro", () => {
   const fonte = readFileSync(join(process.cwd(), "lib", "lgpd", "avisos-do-artigo-12.ts"), "utf8");
   /**

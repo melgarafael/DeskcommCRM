@@ -27,11 +27,13 @@ import type { Lead } from "@/lib/types/leads";
  */
 
 // A seção de vendas tem consulta própria (TanStack Query); aqui ela não é o assunto.
+vi.mock("@/components/pagamentos/CobrancasDoCliente", () => ({ CobrancasDoCliente: () => null }));
 vi.mock("@/components/vendas/VendasDoNegocio", () => ({ VendasDoNegocio: () => null }));
 vi.mock("@/components/kanban/ClassificacaoComercial", () => ({ ClassificacaoComercial: () => null }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (chave: string) => chave }));
 vi.mock("@/hooks/i18n/useLocaleDeData", () => ({ useTagDeIdioma: () => "pt-BR" }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useModulosLigados: () => [],
   useUser: () => ({ id: "u1", is_platform_admin: false, support: false }),
   // `agent`: pode confirmar o que o documento disse (a régua da rota).
   useActiveOrg: () => ({ role: "agent" }),
@@ -54,6 +56,9 @@ vi.mock("@/components/inbox/AnotacoesDoCliente", () => ({
 }));
 vi.mock("@/components/kanban/TarefasDoNegocio", () => ({ TarefasDoNegocio: () => null }));
 vi.mock("@/components/kanban/PropostasDoNegocio", () => ({ PropostasDoNegocio: () => null }));
+vi.mock("@/components/kanban/OutrosNegociosDoContato", () => ({
+  OutrosNegociosDoContato: () => null,
+}));
 vi.mock("@/components/kanban/ConversaNoDossie", () => ({ ConversaNoDossie: () => null }));
 // O dossiê lê as pessoas relacionadas para decidir se a seção dos números
 // existe (#3669), e o hook é react-query; este arquivo não monta
