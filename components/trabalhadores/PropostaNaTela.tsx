@@ -182,6 +182,12 @@ function Corpo({ atual }: { atual: PropostaDetalhe }) {
         />
       ) : null}
 
+      {p.teste_que_volta && decidindo ? (
+        <Aviso titulo={p.teste_que_volta.momento === "esperando" ? t("O trabalhador espera o teste desta proposta.") : t("O trabalhador está lendo o resultado do teste.")}>
+          {t("Você já pode decidir. Se ele preparar outra proposta no lugar desta, esta tela avisa.")}
+        </Aviso>
+      ) : null}
+
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <div className="min-w-0 space-y-6">
           <Secao titulo={t("O que muda")}>

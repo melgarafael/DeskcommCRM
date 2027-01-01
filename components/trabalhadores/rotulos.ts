@@ -224,6 +224,7 @@ export const MOTIVO: Record<string, string> = {
   sem_confirmacao: "O sistema não conseguiu saber como esta mudança terminou.",
   espera_outra_tarefa: "Ela só começa quando outra tarefa terminar.",
   filhas_terminaram: "As partes passadas a outros trabalhadores terminaram.",
+  teste_terminou: "O teste que o trabalhador pediu terminou.",
 
   rotina_pausada: "A rotina estava pausada.",
   trabalhador_indisponivel: "O trabalhador está pausado ou foi arquivado.",

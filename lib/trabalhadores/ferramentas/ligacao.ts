@@ -60,15 +60,16 @@ export const SERVICOS: ServicosDoTrabalhador = {
     if (ctx.papel !== "admin") {
       throw new RecusaDoServico("papel_insuficiente", "Só a tarefa pedida por um administrador testa um agente. Diga isso à pessoa.");
     }
-    const { admin, orgId, autor, requestId, tarefaId } = ctx;
+    const { admin, orgId, autor, requestId, tarefaId, execucaoId } = ctx;
     if ("proposta_id" in pedido) {
       const proposta = await lerProposta(admin, orgId, pedido.proposta_id);
       if (!proposta || !(await mesmaArvore(admin, orgId, tarefaId, proposta.tarefa_id))) throw new RecusaDeProposta("proposta_inexistente");
       await exigirNoRecorte(ctx, proposta.conteudo);
     } else await exigirNoRecorte(ctx, pedido);
     const daTarefa = "proposta_id" in pedido ? {} : { tarefaId };
-    const { id } = await criarEnsaio(admin, getRequestPool(), { orgId, autor, requestId, por: "trabalhador", ...daTarefa }, pedido);
-    return { ensaio_id: id, situacao: (await verEnsaio(admin, getRequestPool(), orgId, id, "trabalhador")).situacao };
+    const quem = { orgId, autor, requestId, por: "trabalhador" as const, espera: { tarefaId, execucaoId }, ...daTarefa };
+    const { id, volta } = await criarEnsaio(admin, getRequestPool(), quem, pedido);
+    return { ensaio_id: id, volta_com_o_resultado: volta === true, situacao: (await verEnsaio(admin, getRequestPool(), orgId, id, "trabalhador")).situacao };
   },
 
   async verEnsaio(ctx, { ensaio_id }) {

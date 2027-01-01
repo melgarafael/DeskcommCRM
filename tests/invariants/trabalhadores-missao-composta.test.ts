@@ -171,15 +171,23 @@ it("a analista acha, a treinadora propõe, o testador ensaia, o operador prepara
 
   // ── o testador compara enquanto a mudança espera a pessoa ──
   const testador = await pegar(teste, ["trabalho_ensaiar", "trabalho_ver_ensaio"], ["trabalho_propor", "trabalho_ver_configuracao", "crm_list_pipelines"]);
-  const { ensaio_id } = await testador.usar("trabalho_ensaiar", {
+  const { ensaio_id, volta_com_o_resultado } = await testador.usar("trabalho_ensaiar", {
     proposta_id: mudanca.proposta_id, casos: [{ pergunta: "Entregam no bairro ao lado?", esperado: "Dizer que sim.", nao_pode_piorar: false }],
   });
   expect(await testador.usar("trabalho_ver_ensaio", { ensaio_id })).toMatchObject({ id: ensaio_id, situacao: "na_fila" });
-  await testador.usar("trabalho_concluir", { titulo: "Teste pedido", resumo: "As perguntas de entrega estão na comparação." });
   await encerrar(testador.t);
   expect(await valor("select tarefa_id from public.trabalhadores_ensaios where id = $1", [ensaio_id])).toBe(correcao);
   expect(await valor("select published_version_id from public.ai_agents where id = $1", [agente])).toBe(versao);
+  // Ele para sem concluir e só termina depois de ler: até lá, o lote que depende dele também espera.
+  expect(volta_com_o_resultado).toBe(true);
+  expect(await situacaoDa(teste)).toBe("acompanhando");
   await pool.query("update public.trabalhadores_ensaios set situacao = 'concluido' where id = $1", [ensaio_id]);
+  await pool.query("select public.fn_trabalhadores_acordar($1, $2, 'teste_terminou')", [e.org, teste]);
+  const deVolta = await pegar(teste, ["trabalho_ensaiar", "trabalho_ver_ensaio"], ["trabalho_propor", "trabalho_ver_configuracao", "crm_list_pipelines"]);
+  expect(await deVolta.usar("trabalho_ver")).toMatchObject({ testes: [{ ensaio_id, situacao: "concluido" }] });
+  await deVolta.usar("trabalho_concluir", { titulo: "Teste lido", resumo: "A comparação terminou." });
+  await encerrar(deVolta.t);
+  expect(await situacaoDa(teste)).toBe("concluida");
 
   // ── a pessoa aprova; só então o lote é liberado ──
   const aprovar = async (id: string) => {

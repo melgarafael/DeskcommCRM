@@ -103021,7 +103021,7 @@ end;
 $$;
 revoke execute on function public.fn_recebimentos_do_contato_redigidos() from public, anon, authenticated;
 
--- ---- módulo opcional Trabalhadores (migrations 9842, 9853 e 9860) ----
+-- ---- módulo opcional Trabalhadores (migrations 9842, 9853, 9860 e 9861) ----
 create or replace function public.fn_trabalhadores_provisionar()
 returns void language plpgsql security definer set search_path = public, pg_temp as $f$
 declare
@@ -104770,14 +104770,51 @@ end;
 $f$;
 revoke execute on function public.fn_trabalhadores_filhas_abertas(uuid, uuid) from public, anon, authenticated, service_role;
 
--- A pessoa respondeu ou pediu ajuste depois que a última execução começou: isso ainda precisa ser lido.
+-- O teste que o trabalhador pediu nesta tarefa e que o traz de volta. 'aberto': ainda compara. 'por_ler': terminou depois que a
+-- última execução começou, e ninguém leu. Só conta o pedido que o aplicativo marcou com `volta`; o de uma pessoa não tem a marca.
+-- Proposta já decidida não espera mais teste. A execução que deixou uma análise pela metade falha, com teste pedido ou não.
+-- O aplicativo encerra em uma hora o teste parado. As 24 horas são para quando nem ele roda, ou o módulo está desligado: a
+-- tarefa, e a mãe que espera por ela, não ficam presas.
+create or replace function public.fn_trabalhadores_teste_pedido(p_org uuid, p_tarefa uuid)
+returns text language plpgsql stable security definer set search_path = public, pg_temp as $f$
+declare
+  v_comecou bigint;
+begin
+  select max(seq) into v_comecou from public.trabalhadores_eventos
+   where organization_id = p_org and tarefa_id = p_tarefa and tipo in ('execucao_iniciada', 'execucao_retomada');
+  return (
+    with pedidos as (
+      select n.situacao in ('na_fila', 'rodando') and v.created_at > now() - interval '24 hours' as aberto,
+             greatest(v.seq, (select max(f.seq) from public.trabalhadores_eventos f
+                               where f.organization_id = p_org and f.tarefa_id = p_tarefa and f.tipo = 'ensaio_concluido'
+                                 and f.dados ->> 'ensaio_id' = v.dados ->> 'ensaio_id')) as ultimo
+        from public.trabalhadores_eventos v
+        join public.trabalhadores_ensaios n on n.organization_id = v.organization_id and n.id::text = v.dados ->> 'ensaio_id'
+        left join public.trabalhadores_propostas p on p.organization_id = n.organization_id and p.id = n.proposta_id
+       where v.organization_id = p_org and v.tarefa_id = p_tarefa and v.tipo = 'ensaio_iniciado' and v.dados ->> 'volta' = 'true'
+         and (n.proposta_id is null or p.situacao = 'em_revisao')
+         and not exists (select 1 from public.trabalhadores_relatorios r where r.organization_id = p_org and r.execucao_id = v.execucao_id
+                            and not exists (select 1 from public.trabalhadores_entregas g
+                                             where g.organization_id = p_org and g.execucao_id = r.execucao_id))
+    )
+    select case when bool_or(aberto) then 'aberto' when bool_or(ultimo > v_comecou) then 'por_ler' end from pedidos);
+end;
+$f$;
+revoke execute on function public.fn_trabalhadores_teste_pedido(uuid, uuid) from public, anon, authenticated, service_role;
+
+-- O que ainda precisa ser lido: a resposta ou o pedido de ajuste que uma pessoa fez depois que a última execução começou, ou o
+-- teste que terminou desde então. Com pergunta em aberto ou parte delegada em andamento, o teste espera: a volta delas o lê.
 create or replace function public.fn_trabalhadores_pedido_novo(p_org uuid, p_tarefa uuid)
 returns boolean language plpgsql stable security definer set search_path = public, pg_temp as $f$
 begin
   return exists (select 1 from public.trabalhadores_comentarios
                   where organization_id = p_org and tarefa_id = p_tarefa and tipo in ('resposta', 'pedido_de_ajuste')
                     and created_at > (select max(iniciada_em) from public.trabalhadores_execucoes
-                                       where organization_id = p_org and tarefa_id = p_tarefa));
+                                       where organization_id = p_org and tarefa_id = p_tarefa))
+      -- Sem teste, a resposta é não, nunca nulo: quem chama pergunta `not`.
+      or (coalesce(public.fn_trabalhadores_teste_pedido(p_org, p_tarefa) = 'por_ler', false)
+          and public.fn_trabalhadores_pendencia(p_org, p_tarefa) is distinct from 'aguardando_resposta'
+          and not public.fn_trabalhadores_filhas_abertas(p_org, p_tarefa));
 end;
 $f$;
 revoke execute on function public.fn_trabalhadores_pedido_novo(uuid, uuid) from public, anon, authenticated, service_role;
@@ -104923,7 +104960,8 @@ begin
   if exists (select 1 from public.trabalhadores_avaliacoes where organization_id = p_org and tarefa_id = p_tarefa
               and situacao = 'agendada')
      or exists (select 1 from public.trabalhadores_propostas where organization_id = p_org and tarefa_id = p_tarefa
-                 and medicao_pendente_desde is not null) then return 'acompanhando'; end if;
+                 and medicao_pendente_desde is not null)
+     or public.fn_trabalhadores_teste_pedido(p_org, p_tarefa) = 'aberto' then return 'acompanhando'; end if;
   return null;
 end;
 $f$;
@@ -104971,7 +105009,8 @@ end;
 $f$;
 revoke execute on function public.fn_trabalhadores_encerrar_tarefa(uuid, uuid, text, text, uuid) from public, anon, authenticated, service_role;
 
--- `filhas_terminaram` só acorda a mãe que estava esperando por elas, e quando não resta nenhuma.
+-- `filhas_terminaram` só acorda a mãe que estava esperando por elas, e quando não resta nenhuma. `teste_terminou` só acorda quem
+-- pediu o teste e ainda não o leu, e nunca o que a varredura cancelaria em seguida: a proposta aberta iria junto.
 create or replace function public.fn_trabalhadores_acordar(p_org uuid, p_tarefa uuid, p_motivo text, p_autor uuid default null)
 returns uuid language plpgsql security definer set search_path = public, pg_temp as $f$
 declare
@@ -104986,6 +105025,13 @@ begin
     return null;
   end if;
   if p_motivo = 'filhas_terminaram' and (v_situacao <> 'bloqueada' or public.fn_trabalhadores_filhas_abertas(p_org, p_tarefa)) then
+    return null;
+  end if;
+  if p_motivo = 'teste_terminou' and (not public.fn_trabalhadores_pedido_novo(p_org, p_tarefa)
+       or public.fn_trabalhadores_limite_apagado(p_org, p_tarefa)
+       or exists (select 1 from public.trabalhadores_tarefas where organization_id = p_org and id = p_tarefa and redigido_em is not null)
+       or public.fn_trabalhadores_papel(p_org, (select id from public.trabalhadores_execucoes where organization_id = p_org
+            and tarefa_id = p_tarefa order by tentativa desc limit 1)) is null) then
     return null;
   end if;
   v_execucao := public.fn_trabalhadores_enfileirar(p_org, p_tarefa, p_autor);
@@ -105063,6 +105109,7 @@ declare
   v_situacao text;
   v_redigido_em timestamptz;
   v_pendencia text;
+  v_motivo text;
 begin
   select situacao, redigido_em into v_situacao, v_redigido_em from public.trabalhadores_tarefas
    where organization_id = p_org and id = p_tarefa for update;
@@ -105072,13 +105119,17 @@ begin
     return;
   end if;
   v_pendencia := public.fn_trabalhadores_pendencia(p_org, p_tarefa);
-  if v_pendencia is null and v_redigido_em is null and exists (
+  if v_pendencia is null and v_redigido_em is null then
+    -- As filhas, ou o teste, terminaram enquanto ela esperava outra coisa: falta ler o que trouxeram.
+    v_motivo := case when exists (
        select 1 from public.trabalhadores_tarefas where organization_id = p_org and tarefa_mae_id = p_tarefa
           and encerrada_em > (select max(terminada_em) from public.trabalhadores_execucoes
-                               where organization_id = p_org and tarefa_id = p_tarefa and iniciada_em is not null)) then
-    -- As filhas terminaram enquanto ela esperava uma pessoa: falta ler o que elas trouxeram.
+                               where organization_id = p_org and tarefa_id = p_tarefa and iniciada_em is not null)) then 'filhas_terminaram'
+      when public.fn_trabalhadores_teste_pedido(p_org, p_tarefa) = 'por_ler' then 'teste_terminou' end;
+  end if;
+  if v_motivo is not null then
     perform public.fn_trabalhadores_evento(p_org, p_tarefa, public.fn_trabalhadores_enfileirar(p_org, p_tarefa, p_autor),
-      'tarefa_liberada', 'servidor', null, jsonb_build_object('motivo', 'filhas_terminaram'));
+      'tarefa_liberada', 'servidor', null, jsonb_build_object('motivo', v_motivo));
   elsif v_pendencia is null then
     perform public.fn_trabalhadores_encerrar_tarefa(p_org, p_tarefa, 'concluida', null, p_autor);
   elsif v_pendencia <> v_situacao then
@@ -105219,7 +105270,12 @@ begin
       or exists (select 1 from public.trabalhadores_comentarios
                   where organization_id = p_org and execucao_id = p_execucao and tipo = 'pergunta')
       or exists (select 1 from public.trabalhadores_tarefas
-                  where organization_id = p_org and origem = 'trabalhador' and origem_id = p_execucao and tarefa_mae_id is not null);
+                  where organization_id = p_org and origem = 'trabalhador' and origem_id = p_execucao and tarefa_mae_id is not null)
+      -- Pediu um teste e parou: ela volta com o resultado. Com a análise pela metade, não.
+      or exists (select 1 from public.trabalhadores_execucoes e
+                   join public.trabalhadores_eventos v on v.organization_id = e.organization_id and v.tarefa_id = e.tarefa_id and v.execucao_id = e.id
+                  where e.organization_id = p_org and e.id = p_execucao and v.tipo = 'ensaio_iniciado' and v.dados ->> 'volta' = 'true'
+                    and not exists (select 1 from public.trabalhadores_relatorios where organization_id = p_org and execucao_id = p_execucao));
 end;
 $f$;
 revoke execute on function public.fn_trabalhadores_entregou(uuid, uuid) from public, anon, authenticated, service_role;

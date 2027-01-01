@@ -267,6 +267,22 @@ function OQueFaltaDeVoce({ tarefa: x }: { tarefa: TarefaDetalhe }) {
           {naConfiguracao && !administra ? <p>{t("Só um administrador muda isso. Peça a quem administra a empresa.")}</p> : null}
         </Aviso>
       ) : null}
+      {x.teste ? (
+        <Aviso
+          titulo={x.teste.momento === "esperando" ? t("Esperando o teste terminar.") : t("O teste terminou, e o trabalhador voltou.")}
+          acao={
+            <Button asChild variant="outline">
+              <Link href={`/app/trabalhadores/ensaios/${x.teste.ensaio_id}`}>{x.teste.momento === "esperando" ? t("Acompanhar o teste") : t("Ver o teste")}</Link>
+            </Button>
+          }
+        >
+          {x.teste.momento === "esperando"
+            ? t("O trabalhador pediu um teste e continua sozinho quando o resultado sair.")
+            : x.teste.situacao === "concluido"
+              ? t("Ele vai ler o resultado e dizer o que fazer com a mudança.")
+              : t("O teste parou antes de comparar as respostas. Ele não diz se a mudança é boa, e o trabalhador vai contar o que faltou.")}
+        </Aviso>
+      ) : null}
       {x.situacao === "pausada" && x.motivo ? (
         <Aviso tom="atencao" titulo={t("A tarefa foi pausada pelo sistema.")}>
           {`${motivo(x.motivo)} ${t("Toque em “Retomar” quando quiser continuar.")}`}

@@ -32,6 +32,7 @@ import {
   type TipoDeVinculo,
 } from "./contratos";
 import { oQueFaltaParaComecar } from "./contas";
+import { testeQueVolta } from "./ensaio/volta";
 import { chamar, ErroDeTrabalhador, ler } from "./modulo";
 import { fusoDaEmpresa } from "./modulo-configuracao";
 import { comEfeito, semConfirmacao } from "./propostas/comum";
@@ -592,7 +593,7 @@ export async function detalheDaTarefa(admin: SupabaseClient, orgId: string, id: 
     return ligadas.map((l) => ({ ...l, ...(pendencias.get(l.id) ?? SEM_PENDENCIA) }));
   };
 
-  const [fuso, linhasFilhas, antes, depois, vinculos, comentarios, entregas, propostas, execucoes, rotina] = await Promise.all([
+  const [fuso, linhasFilhas, antes, depois, vinculos, comentarios, entregas, propostas, execucoes, teste, rotina] = await Promise.all([
     fusoDaEmpresa(admin, orgId),
     ler<LinhaDeTarefa[]>(
       admin
@@ -619,6 +620,7 @@ export async function detalheDaTarefa(admin: SupabaseClient, orgId: string, id: 
       ).order("tentativa", { ascending: true }),
       "trabalhadores_execucoes",
     ),
+    testeQueVolta(orgId, { tarefaId: id }),
     t.rotina_id
       ? ler<{ id: string; titulo: string | null } | null>(
           admin.from("trabalhadores_rotinas").select("id, titulo").eq("organization_id", orgId).eq("id", t.rotina_id).maybeSingle(),
@@ -698,6 +700,7 @@ export async function detalheDaTarefa(admin: SupabaseClient, orgId: string, id: 
     propostas,
     execucoes: linhasDeExecucao,
     consumo,
+    teste,
     evento_seq: t.evento_seq,
     acoes_permitidas: quem.porToken ? [] : acoesPermitidas(t.situacao, t.motivo),
   };
