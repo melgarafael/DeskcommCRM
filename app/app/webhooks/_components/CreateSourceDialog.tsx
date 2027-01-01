@@ -107,9 +107,9 @@ export function CreateSourceDialog({ open, onOpenChange, onCreated }: Props) {
             />
           </div>
           <div className="space-y-2">
-            <Label>{t("Funil de entrada")}</Label>
+            <Label htmlFor="src-pipeline">{t("Funil de entrada")}</Label>
             <Select value={pipelineId} onValueChange={setPipelineId} disabled={pipelinesLoading}>
-              <SelectTrigger>
+              <SelectTrigger id="src-pipeline">
                 <SelectValue placeholder={t("Escolha o funil")} />
               </SelectTrigger>
               <SelectContent>
@@ -122,13 +122,13 @@ export function CreateSourceDialog({ open, onOpenChange, onCreated }: Props) {
             </Select>
           </div>
           <div className="space-y-2">
-            <Label>{t("Estágio de entrada")}</Label>
+            <Label htmlFor="src-stage">{t("Estágio de entrada")}</Label>
             <Select
               value={stageId}
               onValueChange={setStageId}
               disabled={!pipelineId || stagesLoading}
             >
-              <SelectTrigger>
+              <SelectTrigger id="src-stage">
                 <SelectValue
                   placeholder={pipelineId ? t("Escolha o estágio") : t("Escolha o funil primeiro")}
                 />
