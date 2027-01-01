@@ -22,6 +22,7 @@ import { publishSchema, PUBLISH_ERROR_CODES } from "@/lib/ai/agents/validation";
 import { toolIdAceito } from "@/lib/mcp/servidor-externo/ids";
 import { VALID_TOOL_IDS } from "@/lib/mcp/tools";
 import { publishAgentVersion } from "@/lib/ai/agents/publish";
+import { FRASE_DO_MODELO_FORA_DO_PLANO, MODELO_FORA_DO_PLANO } from "@/lib/ai/modelos-do-plano/vocabulario";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { logger } from "@/lib/logger";
 
@@ -128,7 +129,8 @@ export async function POST(req: NextRequest, ctx: Ctx): Promise<Response> {
       const status = result.code === "agent_not_found" || result.code === "version_not_found"
         ? 404
         : 422;
-      return fail(result.code, t("Validação de publish falhou."), status, { requestId });
+      const frase = result.code === MODELO_FORA_DO_PLANO ? t(FRASE_DO_MODELO_FORA_DO_PLANO) : t("Validação de publish falhou.");
+      return fail(result.code, frase, status, { requestId });
     }
     return fail("internal_error", "Erro ao publicar.", 500, { requestId });
   }

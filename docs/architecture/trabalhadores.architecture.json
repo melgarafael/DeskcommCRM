@@ -1,0 +1,879 @@
+{
+  "schema_version": 1,
+  "titulo": "Módulo opcional Trabalhadores de IA",
+  "descricao": "Dois desenhos no mesmo mapa: a base de dados (migration 9842), com os caminhos que tiram o texto quando a pessoa pede, o prazo de guarda e a cópia do titular; e o trabalho (migration 9853): a pessoa pede ou a rotina dispara, a fila entrega uma execução por vez, um programa num contêiner fechado trabalha pelas ferramentas, e o que ele quer mudar vira proposta para uma pessoa aprovar. Os contêineres só existem em quem os ligou (hostgator-setup-kit/trabalhadores.sh). Os contratos estão em lib/trabalhadores/contratos.ts.",
+  "lanes": [
+    {
+      "id": "tela",
+      "label": "Tela"
+    },
+    {
+      "id": "servidor",
+      "label": "Aplicação"
+    },
+    {
+      "id": "nucleo",
+      "label": "Banco do núcleo"
+    },
+    {
+      "id": "funcoes",
+      "label": "Funções e gatilhos"
+    },
+    {
+      "id": "tabelas",
+      "label": "Tabelas do módulo"
+    },
+    {
+      "id": "conteiner",
+      "label": "Contêineres opcionais"
+    }
+  ],
+  "mainPath": [
+    "telas",
+    "rotasDoModulo",
+    "tarefas",
+    "execucoes",
+    "portaDoExecutor",
+    "porteiro",
+    "programa",
+    "ferramentas",
+    "propostas"
+  ],
+  "nodes": [
+    {
+      "id": "modulosInstalados",
+      "lane": "nucleo",
+      "label": "modulos_instalados",
+      "sublabel": "diz se o módulo existe nesta instalação · lib/instalacao/modulos.ts",
+      "type": "database"
+    },
+    {
+      "id": "contatos",
+      "lane": "nucleo",
+      "label": "contacts",
+      "sublabel": "a pessoa: anonimizada, pessoal, fundida",
+      "type": "database"
+    },
+    {
+      "id": "conversas",
+      "lane": "nucleo",
+      "label": "conversations",
+      "sublabel": "é por ela que o relatório chega à pessoa",
+      "type": "database"
+    },
+    {
+      "id": "secoes",
+      "lane": "nucleo",
+      "label": "modulo_secoes_lgpd",
+      "sublabel": "o que cada módulo manda redigir na anonimização",
+      "type": "database"
+    },
+    {
+      "id": "auditoria",
+      "lane": "nucleo",
+      "label": "api_audit_log",
+      "sublabel": "lib/audit/index.ts · só contagens e prazos, nunca o texto",
+      "type": "database"
+    },
+    {
+      "id": "rotasContato",
+      "lane": "servidor",
+      "label": "Rotas do contato",
+      "sublabel": "app/api/v1/contacts: [id]/route.ts, [id]/personal/route.ts, merge/route.ts",
+      "type": "route"
+    },
+    {
+      "id": "rotaAnonimizar",
+      "lane": "servidor",
+      "label": "Rota de anonimizar",
+      "sublabel": "app/api/v1/lgpd/anonymize/route.ts",
+      "type": "route"
+    },
+    {
+      "id": "cron",
+      "lane": "servidor",
+      "label": "Cron data-retention",
+      "sublabel": "app/api/v1/cron/data-retention/route.ts · lotes de 100 tarefas",
+      "type": "route"
+    },
+    {
+      "id": "politica",
+      "lane": "servidor",
+      "label": "Política de retenção",
+      "sublabel": "lib/retencao/politica.ts · TRABALHADORES_RETENCAO_DIAS, padrão 365, piso 90",
+      "type": "lib"
+    },
+    {
+      "id": "worker",
+      "lane": "servidor",
+      "label": "Exportação LGPD",
+      "sublabel": "workers/lgpd-export-worker.ts",
+      "type": "service"
+    },
+    {
+      "id": "coletor",
+      "lane": "servidor",
+      "label": "Coletor da cópia do titular",
+      "sublabel": "lib/lgpd/export-collector.ts",
+      "type": "service"
+    },
+    {
+      "id": "copia",
+      "lane": "servidor",
+      "label": "Divisão da cópia",
+      "sublabel": "lib/lgpd/copia-do-titular.ts · leituras vão ao titular; achados e correções ficam com a equipe",
+      "type": "lib"
+    },
+    {
+      "id": "provisionar",
+      "lane": "funcoes",
+      "label": "fn_trabalhadores_provisionar",
+      "sublabel": "supabase/migrations/20261229170000_9842_trabalhadores_base.sql",
+      "type": "service"
+    },
+    {
+      "id": "declarar",
+      "lane": "funcoes",
+      "label": "fn_trabalhadores_declarar_secoes_lgpd",
+      "sublabel": "supabase/migrations/20261229170000_9842_trabalhadores_base.sql",
+      "type": "service"
+    },
+    {
+      "id": "conferir",
+      "lane": "funcoes",
+      "label": "fn_trabalhadores_conferir_conversa",
+      "sublabel": "supabase/migrations/20261229170000_9842_trabalhadores_base.sql · mesma empresa",
+      "type": "service"
+    },
+    {
+      "id": "gatilhoAnonimizar",
+      "lane": "funcoes",
+      "label": "trg_lgpd_secoes_de_modulo",
+      "sublabel": "supabase/baseline.sql · gatilho do núcleo, lê as seções declaradas",
+      "type": "service"
+    },
+    {
+      "id": "gatilhoPessoal",
+      "lane": "funcoes",
+      "label": "trg_a_trabalhadores_contato_pessoal",
+      "sublabel": "supabase/migrations/20261229170000_9842_trabalhadores_base.sql · marcar pessoal ou fundir",
+      "type": "service"
+    },
+    {
+      "id": "gatilhoProva",
+      "lane": "funcoes",
+      "label": "trg_trabalhadores_prova_sem_conversa",
+      "sublabel": "supabase/migrations/20261229170000_9842_trabalhadores_base.sql · contato ou conversa excluídos",
+      "type": "service"
+    },
+    {
+      "id": "redigir",
+      "lane": "funcoes",
+      "label": "fn_trabalhadores_redigir_achados",
+      "sublabel": "supabase/migrations/20261229170000_9842_trabalhadores_base.sql",
+      "type": "service"
+    },
+    {
+      "id": "expurgar",
+      "lane": "funcoes",
+      "label": "fn_expurgar_trabalhadores_vencidos",
+      "sublabel": "supabase/migrations/20261229170000_9842_trabalhadores_base.sql · tarefa em andamento espera",
+      "type": "service"
+    },
+    {
+      "id": "equipe",
+      "lane": "tabelas",
+      "label": "trabalhadores_equipe",
+      "sublabel": "os trabalhadores da empresa",
+      "type": "database"
+    },
+    {
+      "id": "rotinas",
+      "lane": "tabelas",
+      "label": "trabalhadores_rotinas",
+      "sublabel": "pedido que se repete",
+      "type": "database"
+    },
+    {
+      "id": "tarefas",
+      "lane": "tabelas",
+      "label": "trabalhadores_tarefas",
+      "sublabel": "um pedido, sobre um período",
+      "type": "database"
+    },
+    {
+      "id": "execucoes",
+      "lane": "tabelas",
+      "label": "trabalhadores_execucoes",
+      "sublabel": "cada tentativa; falha guarda código, não frase",
+      "type": "database"
+    },
+    {
+      "id": "leituras",
+      "lane": "tabelas",
+      "label": "trabalhadores_leituras",
+      "sublabel": "qual conversa foi lida, quando e se inteira",
+      "type": "database"
+    },
+    {
+      "id": "relatorios",
+      "lane": "tabelas",
+      "label": "trabalhadores_relatorios",
+      "sublabel": "período e contagens, sem texto",
+      "type": "database"
+    },
+    {
+      "id": "achados",
+      "lane": "tabelas",
+      "label": "trabalhadores_achados",
+      "sublabel": "título e explicação",
+      "type": "database"
+    },
+    {
+      "id": "provas",
+      "lane": "tabelas",
+      "label": "trabalhadores_provas",
+      "sublabel": "as conversas por trás do achado",
+      "type": "database"
+    },
+    {
+      "id": "correcoes",
+      "lane": "tabelas",
+      "label": "trabalhadores_correcoes",
+      "sublabel": "o que a gestão respondeu ao achado",
+      "type": "database"
+    },
+    {
+      "id": "telas",
+      "lane": "tela",
+      "label": "Telas do módulo",
+      "sublabel": "app/app/trabalhadores · início, tarefas, equipe, rotinas, aprovações, resultados",
+      "type": "screen"
+    },
+    {
+      "id": "rotasDoModulo",
+      "lane": "servidor",
+      "label": "Rotas do módulo",
+      "sublabel": "app/api/v1/trabalhadores · uma porta comum em _porta.ts: módulo ligado, papel, empresa da sessão",
+      "type": "route"
+    },
+    {
+      "id": "relogio",
+      "lane": "servidor",
+      "label": "Relógio",
+      "sublabel": "app/api/v1/cron/trabalhadores-relogio · lib/trabalhadores/relogio.ts · varre primeiro; cada passo é isolado",
+      "type": "route"
+    },
+    {
+      "id": "detectores",
+      "lane": "servidor",
+      "label": "Detectores",
+      "sublabel": "lib/trabalhadores/detectores · negócio parado, promessa vencida, espera longa",
+      "type": "lib"
+    },
+    {
+      "id": "portaDoExecutor",
+      "lane": "servidor",
+      "label": "Porta do executor",
+      "sublabel": "lib/trabalhadores/executor.ts · reivindicar, sinal, encerrar, estado · fechada por TRABALHADORES_SECRET",
+      "type": "route"
+    },
+    {
+      "id": "repasse",
+      "lane": "servidor",
+      "label": "Repasse ao fornecedor",
+      "sublabel": "lib/trabalhadores/executor-repasse.ts · só por chave: uma chamada paga por vez, dentro do que resta da verba",
+      "type": "service"
+    },
+    {
+      "id": "ferramentas",
+      "lane": "servidor",
+      "label": "Ferramentas do trabalhador",
+      "sublabel": "lib/trabalhadores/ferramentas · alcance conferido a cada chamada; nenhuma escreve no CRM",
+      "type": "service"
+    },
+    {
+      "id": "aplicador",
+      "lane": "servidor",
+      "label": "Aplicação das propostas",
+      "sublabel": "lib/trabalhadores/propostas/aplicar.ts · lib/trabalhadores/operacoes · confere de novo antes de escrever",
+      "type": "service"
+    },
+    {
+      "id": "avaliador",
+      "lane": "servidor",
+      "label": "Avaliação e ensaio",
+      "sublabel": "lib/trabalhadores/avaliacao · lib/trabalhadores/ensaio",
+      "type": "service"
+    },
+    {
+      "id": "fila",
+      "lane": "funcoes",
+      "label": "fn_trabalhadores_reivindicar, sinal, encerrar, varrer",
+      "sublabel": "supabase/migrations/20261231123000_9853_trabalhadores_v2.sql · uma execução por vez, posse e prazo",
+      "type": "service"
+    },
+    {
+      "id": "propostas",
+      "lane": "tabelas",
+      "label": "trabalhadores_propostas, itens, decisoes",
+      "sublabel": "o que o trabalhador quer mudar, e quem decidiu",
+      "type": "database"
+    },
+    {
+      "id": "avaliacoes",
+      "lane": "tabelas",
+      "label": "trabalhadores_avaliacoes, metricas, ensaios",
+      "sublabel": "o que mudou depois de aplicar",
+      "type": "database"
+    },
+    {
+      "id": "contas",
+      "lane": "tabelas",
+      "label": "trabalhadores_contas",
+      "sublabel": "de quem é o login e que empresa pode usá-lo",
+      "type": "database"
+    },
+    {
+      "id": "executores",
+      "lane": "tabelas",
+      "label": "trabalhadores_executores",
+      "sublabel": "o que está ligado neste servidor, e o último sinal",
+      "type": "database"
+    },
+    {
+      "id": "porteiro",
+      "lane": "conteiner",
+      "label": "Porteiro",
+      "sublabel": "docker/trabalhadores/porteiro.py · guarda o segredo; o único que fala com o CRM e com o fornecedor",
+      "type": "service"
+    },
+    {
+      "id": "programa",
+      "lane": "conteiner",
+      "label": "Programa de IA",
+      "sublabel": "docker/trabalhadores/iniciar.py · rede interna, sem saída própria",
+      "type": "service"
+    },
+    {
+      "id": "kit",
+      "lane": "conteiner",
+      "label": "trabalhadores.sh",
+      "sublabel": "hostgator-setup-kit/trabalhadores.sh · ligar, entrar, codigo, sair, desligar, situacao",
+      "type": "service"
+    },
+    {
+      "id": "contribuicao",
+      "lane": "tela",
+      "label": "Melhorar o próprio sistema",
+      "sublabel": "components/trabalhadores/Contribuicao.tsx · só administrador; sem trabalhador e sem execução: a pessoa leva o pedido e traz o resultado",
+      "type": "screen"
+    }
+  ],
+  "edges": [
+    {
+      "id": "e0",
+      "from": "modulosInstalados",
+      "to": "provisionar",
+      "label": "instalado: reaplicar a migration completa as tabelas"
+    },
+    {
+      "id": "e1",
+      "from": "provisionar",
+      "to": "equipe",
+      "label": "cria as tabelas do módulo, fechadas à sessão"
+    },
+    {
+      "id": "e2",
+      "from": "provisionar",
+      "to": "declarar",
+      "label": "chama ao terminar"
+    },
+    {
+      "id": "e3",
+      "from": "declarar",
+      "to": "secoes",
+      "label": "declara achados e correções"
+    },
+    {
+      "id": "e4",
+      "from": "secoes",
+      "to": "gatilhoAnonimizar",
+      "label": "tabelas e colunas a redigir"
+    },
+    {
+      "id": "e5",
+      "from": "equipe",
+      "to": "rotinas",
+      "label": "de quem é a rotina"
+    },
+    {
+      "id": "e6",
+      "from": "equipe",
+      "to": "tarefas",
+      "label": "quem faz"
+    },
+    {
+      "id": "e7",
+      "from": "rotinas",
+      "to": "tarefas",
+      "label": "origem da tarefa; apagada a rotina, a tarefa fica"
+    },
+    {
+      "id": "e8",
+      "from": "tarefas",
+      "to": "execucoes",
+      "label": "tentativas"
+    },
+    {
+      "id": "e9",
+      "from": "execucoes",
+      "to": "leituras",
+      "label": "conversas lidas nesta execução"
+    },
+    {
+      "id": "e10",
+      "from": "execucoes",
+      "to": "relatorios",
+      "label": "um relatório por execução"
+    },
+    {
+      "id": "e11",
+      "from": "relatorios",
+      "to": "achados",
+      "label": "achados em ordem"
+    },
+    {
+      "id": "e12",
+      "from": "achados",
+      "to": "provas",
+      "label": "conversas de prova"
+    },
+    {
+      "id": "e13",
+      "from": "achados",
+      "to": "correcoes",
+      "label": "confere ou não confere"
+    },
+    {
+      "id": "e14",
+      "from": "contatos",
+      "to": "conversas",
+      "label": "conversas da pessoa"
+    },
+    {
+      "id": "e15",
+      "from": "conversas",
+      "to": "conferir",
+      "label": "empresa da conversa"
+    },
+    {
+      "id": "e16",
+      "from": "conferir",
+      "to": "leituras",
+      "label": "recusa conversa de outra empresa"
+    },
+    {
+      "id": "e17",
+      "from": "conferir",
+      "to": "provas",
+      "label": "recusa conversa de outra empresa"
+    },
+    {
+      "id": "e18",
+      "from": "conversas",
+      "to": "provas",
+      "label": "apagada a conversa, a prova fica sem ela"
+    },
+    {
+      "id": "e19",
+      "from": "rotaAnonimizar",
+      "to": "contatos",
+      "label": "anonimiza a pessoa"
+    },
+    {
+      "id": "e20",
+      "from": "rotaAnonimizar",
+      "to": "auditoria",
+      "label": "lgpd.anonymize_executed"
+    },
+    {
+      "id": "e21",
+      "from": "contatos",
+      "to": "gatilhoAnonimizar",
+      "label": "is_anonymized"
+    },
+    {
+      "id": "e22",
+      "from": "gatilhoAnonimizar",
+      "to": "achados",
+      "label": "troca o texto por [redigido]"
+    },
+    {
+      "id": "e23",
+      "from": "gatilhoAnonimizar",
+      "to": "correcoes",
+      "label": "troca o texto por [redigido]"
+    },
+    {
+      "id": "e24",
+      "from": "rotasContato",
+      "to": "contatos",
+      "label": "marca como pessoal, funde"
+    },
+    {
+      "id": "e25",
+      "from": "rotasContato",
+      "to": "conversas",
+      "label": "exclui o contato com o histórico"
+    },
+    {
+      "id": "e26",
+      "from": "contatos",
+      "to": "gatilhoPessoal",
+      "label": "is_personal, is_merged_into"
+    },
+    {
+      "id": "e27",
+      "from": "gatilhoPessoal",
+      "to": "redigir",
+      "label": "achados da ficha pessoal e das absorvidas por ela"
+    },
+    {
+      "id": "e28",
+      "from": "provas",
+      "to": "gatilhoProva",
+      "label": "a prova perdeu a conversa"
+    },
+    {
+      "id": "e29",
+      "from": "gatilhoProva",
+      "to": "redigir",
+      "label": "o achado dessa prova"
+    },
+    {
+      "id": "e30",
+      "from": "redigir",
+      "to": "achados",
+      "label": "texto sai, contagem fica"
+    },
+    {
+      "id": "e31",
+      "from": "redigir",
+      "to": "correcoes",
+      "label": "texto sai, resposta fica"
+    },
+    {
+      "id": "e32",
+      "from": "politica",
+      "to": "cron",
+      "label": "prazo em vigor"
+    },
+    {
+      "id": "e33",
+      "from": "politica",
+      "to": "expurgar",
+      "label": "o piso de 90 dias, repetido no corpo da função"
+    },
+    {
+      "id": "e34",
+      "from": "cron",
+      "to": "expurgar",
+      "label": "uma chamada por lote, também com o módulo suspenso"
+    },
+    {
+      "id": "e35",
+      "from": "expurgar",
+      "to": "tarefas",
+      "label": "apaga a vencida com tudo que pende dela"
+    },
+    {
+      "id": "e36",
+      "from": "cron",
+      "to": "auditoria",
+      "label": "retention.sweep_run, quando apagou ou falhou"
+    },
+    {
+      "id": "e37",
+      "from": "worker",
+      "to": "coletor",
+      "label": "pede os dados do titular"
+    },
+    {
+      "id": "e38",
+      "from": "modulosInstalados",
+      "to": "coletor",
+      "label": "sem o módulo, a cópia não muda"
+    },
+    {
+      "id": "e39",
+      "from": "conversas",
+      "to": "coletor",
+      "label": "conversas do titular"
+    },
+    {
+      "id": "e40",
+      "from": "leituras",
+      "to": "coletor",
+      "label": "quando foi lida, e se inteira"
+    },
+    {
+      "id": "e41",
+      "from": "achados",
+      "to": "coletor",
+      "label": "achados ligados às conversas dele"
+    },
+    {
+      "id": "e42",
+      "from": "correcoes",
+      "to": "coletor",
+      "label": "respostas a esses achados"
+    },
+    {
+      "id": "e43",
+      "from": "coletor",
+      "to": "copia",
+      "label": "dados coletados"
+    },
+    {
+      "id": "e44",
+      "from": "copia",
+      "to": "worker",
+      "label": "o que entra no arquivo do titular"
+    },
+    {
+      "id": "e45",
+      "from": "telas",
+      "to": "rotasDoModulo",
+      "label": "a pessoa pede, responde, decide"
+    },
+    {
+      "id": "e46",
+      "from": "modulosInstalados",
+      "to": "rotasDoModulo",
+      "label": "sem o módulo ou com a empresa desligada: 404"
+    },
+    {
+      "id": "e47",
+      "from": "rotasDoModulo",
+      "to": "tarefas",
+      "label": "cria, comenta, pausa, retoma"
+    },
+    {
+      "id": "e48",
+      "from": "rotasDoModulo",
+      "to": "rotinas",
+      "label": "cria, simula, vira rotina a partir da tarefa"
+    },
+    {
+      "id": "e49",
+      "from": "rotasDoModulo",
+      "to": "propostas",
+      "label": "aprova, recusa, aplica, reverte"
+    },
+    {
+      "id": "e50",
+      "from": "rotasDoModulo",
+      "to": "contas",
+      "label": "liga o login com o código do servidor"
+    },
+    {
+      "id": "e51",
+      "from": "rotasDoModulo",
+      "to": "auditoria",
+      "label": "toda mudança, sem o texto"
+    },
+    {
+      "id": "e52",
+      "from": "relogio",
+      "to": "fila",
+      "label": "varre o que passou do prazo"
+    },
+    {
+      "id": "e53",
+      "from": "rotinas",
+      "to": "relogio",
+      "label": "as que estão na hora"
+    },
+    {
+      "id": "e54",
+      "from": "relogio",
+      "to": "detectores",
+      "label": "rotinas que esperam um acontecimento"
+    },
+    {
+      "id": "e55",
+      "from": "detectores",
+      "to": "rotinas",
+      "label": "dispara no máximo uma vez por alvo"
+    },
+    {
+      "id": "e56",
+      "from": "relogio",
+      "to": "aplicador",
+      "label": "aplicação pendente"
+    },
+    {
+      "id": "e57",
+      "from": "relogio",
+      "to": "avaliador",
+      "label": "mede o que venceu e avança os ensaios"
+    },
+    {
+      "id": "e58",
+      "from": "relogio",
+      "to": "auditoria",
+      "label": "quando houve efeito ou um passo falhou"
+    },
+    {
+      "id": "e59",
+      "from": "aplicador",
+      "to": "propostas",
+      "label": "grava o resultado de cada item"
+    },
+    {
+      "id": "e60",
+      "from": "aplicador",
+      "to": "avaliador",
+      "label": "agenda a medida do que foi aplicado"
+    },
+    {
+      "id": "e61",
+      "from": "avaliador",
+      "to": "avaliacoes",
+      "label": "antes, depois e grupo de comparação"
+    },
+    {
+      "id": "e62",
+      "from": "avaliacoes",
+      "to": "telas",
+      "label": "o resultado volta para quem aprovou, que decide se reverte"
+    },
+    {
+      "id": "e63",
+      "from": "tarefas",
+      "to": "fila",
+      "label": "a mais antiga que cabe nos limites; o atendimento passa na frente"
+    },
+    {
+      "id": "e64",
+      "from": "fila",
+      "to": "execucoes",
+      "label": "posse, prazo e motivo do fim"
+    },
+    {
+      "id": "e65",
+      "from": "portaDoExecutor",
+      "to": "fila",
+      "label": "pede trabalho, dá sinal, encerra"
+    },
+    {
+      "id": "e66",
+      "from": "contas",
+      "to": "portaDoExecutor",
+      "label": "login só trabalha para quem o ligou, e só enquanto a entrada no servidor for a mesma"
+    },
+    {
+      "id": "e67",
+      "from": "portaDoExecutor",
+      "to": "executores",
+      "label": "programa, versão, saúde, conta e a marca de cada entrada nela"
+    },
+    {
+      "id": "e68",
+      "from": "executores",
+      "to": "telas",
+      "label": "por que a tarefa está esperando"
+    },
+    {
+      "id": "e69",
+      "from": "porteiro",
+      "to": "portaDoExecutor",
+      "label": "assina com o segredo da instalação"
+    },
+    {
+      "id": "e70",
+      "from": "porteiro",
+      "to": "programa",
+      "label": "entrega o trabalho e confere cada pedido que sai"
+    },
+    {
+      "id": "e71",
+      "from": "programa",
+      "to": "ferramentas",
+      "label": "pelo porteiro, com o acesso desta execução"
+    },
+    {
+      "id": "e72",
+      "from": "porteiro",
+      "to": "repasse",
+      "label": "trabalho por chave: a chave fica no CRM"
+    },
+    {
+      "id": "e73",
+      "from": "execucoes",
+      "to": "repasse",
+      "label": "quanto resta da verba"
+    },
+    {
+      "id": "e74",
+      "from": "repasse",
+      "to": "execucoes",
+      "label": "consumo declarado, ou o máximo autorizado"
+    },
+    {
+      "id": "e75",
+      "from": "ferramentas",
+      "to": "leituras",
+      "label": "registra antes de devolver"
+    },
+    {
+      "id": "e76",
+      "from": "ferramentas",
+      "to": "propostas",
+      "label": "propõe; não escreve no CRM"
+    },
+    {
+      "id": "e77",
+      "from": "ferramentas",
+      "to": "relatorios",
+      "label": "entrega a análise"
+    },
+    {
+      "id": "e78",
+      "from": "kit",
+      "to": "porteiro",
+      "label": "sobe, para e mostra o código de ligar a conta"
+    },
+    {
+      "id": "e79",
+      "from": "kit",
+      "to": "programa",
+      "label": "login da pessoa, no terminal do servidor"
+    },
+    {
+      "id": "e80",
+      "from": "tarefas",
+      "to": "contribuicao",
+      "label": "tarefa de contribuir: fica com a pessoa, fora da fila"
+    },
+    {
+      "id": "e81",
+      "from": "contribuicao",
+      "to": "rotasDoModulo",
+      "label": "baixa o pedido e traz o resultado"
+    },
+    {
+      "id": "e82",
+      "from": "achados",
+      "to": "rotasDoModulo",
+      "label": "a tarefa que nasceu de um achado mostra o texto dele lido na hora"
+    },
+    {
+      "id": "e83",
+      "from": "contas",
+      "to": "rotasDoModulo",
+      "label": "quem conectou a conta: só essa pessoa pede, e a recusa diz o nome dela"
+    }
+  ]
+}

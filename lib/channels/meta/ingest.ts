@@ -43,6 +43,7 @@ import { extrairAtribuicaoMeta } from "../atribuicao-de-anuncio-oficial";
 import { aplicarEfeitosPosEntrada, aplicarOptOutPendente } from "../pos-entrada";
 import { encontrarContatoPorTelefone, encontrarContatoPorTelefoneComAnonimizacao } from "../contato-por-telefone";
 import { marcarConversaComMensagem } from "../marcar-conversa";
+import { buscarMensagemCitada } from "../mensagem-citada";
 import { gravarReacaoDeMensagem, type DesfechoDaReacao } from "../reacao";
 import { lerReacaoAbreTurno, reacaoQualificaContraAlvo } from "@/lib/agent-engine/agent/reacao-abre-turno";
 import { opcaoDoAgenteDaConversaCom, type AgenteComVersao } from "@/lib/escalacao/retomada-ao-devolver";
@@ -233,6 +234,36 @@ function previewOf(e: InboundMessageEvent): string {
   return previaDaMensagem(corpoDaPrevia(e), e.type);
 }
 
+async function resolverMensagemCitada(
+  admin: Admin,
+  organizationId: string,
+  conversationId: string,
+  channelSessionId: string,
+  quotedExternalId: string | null | undefined,
+): Promise<string | null> {
+  const externalId = quotedExternalId?.trim();
+  if (!externalId) return null;
+  const avisar = (detail: string) =>
+    logger.warn("[meta.ingest] não consegui ler a mensagem citada", {
+      organization_id: organizationId,
+      conversation_id: conversationId,
+      detail,
+    });
+  try {
+    const { id, erro } = await buscarMensagemCitada(admin, {
+      organizationId,
+      conversationId,
+      channelSessionId,
+      externalId,
+    });
+    if (erro !== null) avisar(erro);
+    return id;
+  } catch (err) {
+    avisar(err instanceof Error ? err.message : String(err));
+    return null;
+  }
+}
+
 export async function ingestMetaInbound(
   admin: Admin,
   e: InboundMessageEvent,
@@ -342,6 +373,13 @@ export async function ingestMetaInbound(
   }
 
   const nomeDoArquivo = nomeDeArquivoLimpo(e.media?.filename);
+  const citadaId = await resolverMensagemCitada(
+    admin,
+    orgId,
+    conversationId as string,
+    sessao.id,
+    e.quotedExternalId,
+  );
   const { data: inserida, error: erroInsert } = await admin
     .from("messages")
     .insert({
@@ -357,6 +395,7 @@ export async function ingestMetaInbound(
       type: e.type === "text" ? "text" : e.type,
       body: e.type === "contact" ? (e.sharedContact?.name ?? e.text) : e.text,
       external_id: e.externalId,
+      ...(citadaId ? { reply_to_message_id: citadaId } : {}),
       // O webhook oficial entrega o media_id, não um arquivo que o browser
       // consiga abrir. Mantemos um ponteiro opaco para o adapter resolver pela
       // Graph API; sem ele a bolha nem é renderizada e o worker pula a mídia.
@@ -707,6 +746,13 @@ export async function ingestMetaEcho(
   }
 
   const nomeDoArquivo = nomeDeArquivoLimpo(e.media?.filename);
+  const citadaId = await resolverMensagemCitada(
+    admin,
+    orgId,
+    conversationId as string,
+    sessao.id,
+    e.quotedExternalId,
+  );
   const { data: inserida, error: erroInsert } = await admin
     .from("messages")
     .insert({
@@ -720,6 +766,7 @@ export async function ingestMetaEcho(
       type: e.type === "text" ? "text" : e.type,
       body: e.type === "contact" ? (e.sharedContact?.name ?? e.text) : e.text,
       external_id: e.externalId,
+      ...(citadaId ? { reply_to_message_id: citadaId } : {}),
       media_url: e.media ? `meta-media:${e.media.id}` : null,
       media_mime: e.media?.mime ?? null,
       sent_at: e.sentAt.toISOString(),

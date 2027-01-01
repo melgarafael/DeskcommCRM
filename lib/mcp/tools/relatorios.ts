@@ -57,6 +57,7 @@ import {
   JANELA_PADRAO_DO_FUNIL_MS,
 } from "@/lib/metrics/funil-da-organizacao";
 import { janelaDoDesempenho, MAXIMO_DE_DIAS } from "@/lib/metrics/periodo-do-desempenho";
+import { DEFINICAO_DA_TAXA_DO_FUNIL } from "@/lib/metrics/taxa-do-funil";
 import { PAGINAS_MAXIMAS, TAMANHO_DA_PAGINA } from "@/lib/supabase/pagina";
 import { fusoUtilizavel } from "@/lib/tempo/fusos";
 import type { McpToolDefinition } from "../types";
@@ -123,14 +124,6 @@ const NOTA_DE_ENTRADA =
   "Entraram = movidos para a etapa dentro da janela, mais os criados na janela: estes contam na etapa de " +
   "onde saíram na primeira passagem da janela ou, se não mudaram de etapa nela, na etapa em que estão HOJE. " +
   "Saídas de quem já estava antes da janela saem em saidas_sem_entrada_na_janela.";
-
-/**
- * A definição da taxa do funil inteiro: UM número, com esta base, decidida por
- * quem responde pelo produto. Vai literal na descrição, na régua e no próprio
- * campo, para o modelo não precisar montar a dele.
- */
-export const DEFINICAO_DA_TAXA_DO_FUNIL =
-  "dos negócios criados no período, quantos estão ganhos hoje";
 
 /** Sem negócio criado não há denominador: `null`, nunca zero fingindo medição. */
 const taxaDe = (ganhos: number, criados: number) => (criados > 0 ? ganhos / criados : null);

@@ -60,6 +60,11 @@ export interface PublishedAgentConfig {
   reserveProvider?: string | null;
   reserveModel?: string | null;
   maxSteps: number;
+  /**
+   * Custo máximo por atendimento, em centavos de dólar. Opcional porque nasce
+   * depois das fixtures que montam este tipo à mão; ausente = sem limite.
+   */
+  costBudgetCents?: number;
   historyMessageWindow: number;
   historyTokenWindow: number;
   handoffKeywords: string[];
@@ -246,6 +251,7 @@ export interface PublishedAgentConfig {
    * que montam este tipo à mão; quem consome lê com `?? null`.
    */
   vozVoiceId?: string | null;
+  vozMaxPorConversa?: number | null;
 }
 
 interface Row {
@@ -262,6 +268,7 @@ interface Row {
   reserve_provider: string | null;
   reserve_model: string | null;
   max_steps: number;
+  cost_budget_cents: number;
   history_message_window: number;
   history_token_window: number;
   handoff_keywords: string[] | null;
@@ -290,6 +297,7 @@ interface Row {
   agent_created_by: string | null;
   voz_enabled: boolean | null;
   voz_quando: string | null;
+  voz_max_por_conversa: number | null;
 }
 
 const SELECT_AGENT_CONFIG_COLUMNS = `a.operation_mode,a.paused_at,a.operation_revision::text,a.id as agent_id,
@@ -302,6 +310,7 @@ const SELECT_AGENT_CONFIG_COLUMNS = `a.operation_mode,a.paused_at,a.operation_re
             v.reserve_provider,
             v.reserve_model,
             v.max_steps,
+            v.cost_budget_cents,
             v.history_message_window,
             v.history_token_window,
             v.handoff_keywords,
@@ -327,6 +336,7 @@ const SELECT_AGENT_CONFIG_COLUMNS = `a.operation_mode,a.paused_at,a.operation_re
             v.skill_names,
             v.voz_enabled,
             v.voz_quando,
+            v.voz_max_por_conversa,
             v.trigger_config,
             v.created_by as version_created_by,
             a.created_by as agent_created_by`;
@@ -382,6 +392,7 @@ function mapAgentConfigRow(r: Row): PublishedAgentConfig {
     reserveProvider: r.reserve_provider ?? null,
     reserveModel: r.reserve_model ?? null,
     maxSteps: r.max_steps,
+    costBudgetCents: r.cost_budget_cents,
     historyMessageWindow: r.history_message_window,
     historyTokenWindow: r.history_token_window,
     handoffKeywords: palavrasDePassagem(r.handoff_keywords),
@@ -467,6 +478,7 @@ function mapAgentConfigRow(r: Row): PublishedAgentConfig {
     // Leitura defensiva: jsonb livre. Texto vazio/espaço, número ou objeto ⇒
     // `null` (herda a voz da organização), nunca um id torto indo à ElevenLabs.
     vozVoiceId: lerVozDoAgente(cfg.voz_voice_id),
+    vozMaxPorConversa: r.voz_max_por_conversa ?? null,
   };
 }
 

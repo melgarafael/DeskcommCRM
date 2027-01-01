@@ -6,6 +6,7 @@ import type { DestinoDeVendaGoogle } from "@/lib/conversoes/destinos-venda-googl
 const mocks = vi.hoisted(() => ({
   salvar: vi.fn(),
   criar: vi.fn(),
+  listar: vi.fn(),
   sucesso: vi.fn(),
   erro: vi.fn(),
 }));
@@ -14,6 +15,7 @@ vi.mock("@/app/actions/settings/salvarDestinosVendaGoogle", () => ({
 }));
 vi.mock("@/app/actions/settings/acoesDeConversaoGoogle", () => ({
   criarAcaoDeConversaoGoogle: mocks.criar,
+  listarAcoesDeConversaoGoogle: mocks.listar,
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("sonner", () => ({ toast: { success: mocks.sucesso, error: mocks.erro } }));
@@ -57,6 +59,28 @@ beforeEach(() => {
 });
 
 describe("destinos de venda na tela", () => {
+  it("confere a venda no MCC escolhido e não mantém uma contagem antiga se a consulta falhar", async () => {
+    abrir([{ ...destino, googleLoginCustomerId: "9999999999" }]);
+    const conferir = linha("existente").getByRole("button", { name: "Verificar contagem" });
+    mocks.listar
+      .mockResolvedValueOnce({ ok: true, dados: [{ id: "42", contagem: "MANY_PER_CLICK" }] })
+      .mockRejectedValueOnce(new Error("offline"));
+    await act(async () => {
+      fireEvent.click(conferir);
+    });
+    expect(screen.getByText(/Contagem no Google Ads definida/)).toBeInTheDocument();
+    expect(mocks.listar).toHaveBeenCalledWith({
+      google_customer_id: destino.googleCustomerId,
+      google_login_customer_id: "9999999999",
+    });
+    await act(async () => {
+      fireEvent.click(conferir);
+    });
+    expect(screen.getByText(/Confira a contagem no Google Ads/)).toBeInTheDocument();
+    expect(screen.queryByText(/Contagem no Google Ads definida/)).toBeNull();
+    expect(mocks.salvar).not.toHaveBeenCalled();
+  });
+
   it("salva a nova conta sem reenviar ou sobrescrever a configuração da conta existente", async () => {
     abrir([destino]);
     const nova = preencherNova();
@@ -110,6 +134,10 @@ describe("destinos de venda na tela", () => {
     );
     await waitFor(() =>
       expect(nova.getByLabelText("Ação de conversão da venda (ID)")).toHaveValue("99"),
+    );
+    expect(mocks.sucesso).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ description: expect.stringContaining("gbraid ou wbraid") }),
     );
   });
 

@@ -2,13 +2,28 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { notFound } from "next/navigation";
 
 import { LinhaDoRecurso } from "@/components/recursos-opcionais/LinhaDoRecurso";
+import { AbasNaUrl } from "@/components/ui/abas-na-url";
+import { CabecalhoDaTela } from "@/components/ui/cabecalho-da-tela";
+import { GrupoDeAjustes } from "@/components/ui/linha-de-ajuste";
+import { modoDeCadastro, type ModoDeCadastro } from "@/lib/auth/politica-de-cadastro";
+import { estadoDosDestinosInternos } from "@/lib/automation/destinos-internos-autorizados";
 import { loadAuthUser } from "@/lib/auth/server";
 import { lerAssinaturaDasEntregas } from "@/lib/channels/assinatura-das-entregas";
 import { lerConfiguracaoDoAceiteDoRiscoNoQr } from "@/lib/instalacao/aceite-do-risco-no-qr-servidor";
 import { tagDeIdioma } from "@/lib/i18n/datas";
 import { carregarComportamentoDaInstalacao } from "@/lib/instalacao/comportamento-servidor";
-import { empresasParaMolde, lerMoldeDeIa, resumoDoMoldeNoBanco } from "@/lib/instalacao/molde-de-ia-servidor";
-import { MODULOS_AINDA_NAO_LIGAVEIS, MODULOS_OPCIONAIS_POR_FLAG, modulosLigados, type ModuloOpcional } from "@/lib/instalacao/modulos";
+import {
+  empresasParaMolde,
+  lerMoldeDeIa,
+  resumoDoMoldeNoBanco,
+} from "@/lib/instalacao/molde-de-ia-servidor";
+import { lerSituacaoDoTextoDeBase } from "@/lib/instalacao/texto-de-base-da-plataforma";
+import {
+  MODULOS_AINDA_NAO_LIGAVEIS,
+  MODULOS_OPCIONAIS_POR_FLAG,
+  modulosLigados,
+  type ModuloOpcional,
+} from "@/lib/instalacao/modulos";
 import { empresasDosModulos, lerModulosDaEmpresa } from "@/lib/instalacao/modulos-por-empresa";
 import type { TipoDeSuspensao } from "@/lib/organizacao/operante";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -18,13 +33,17 @@ import {
   ROTULO_DO_ESTADO,
   estadoDoRecurso,
   type EstadoDoRecurso,
+  type RecursoOpcional,
 } from "@/lib/recursos-opcionais/catalogo";
 import { detectarServidor } from "@/lib/recursos-opcionais/estado";
+import { videochamadaDaInstalacao } from "@/lib/video/servidor";
 
 import { FormularioDeComportamento, FormularioDeModulos } from "./_form";
 import { FormularioDoAceiteDoRiscoNoQr } from "./_aceite-do-risco";
+import { AvisoTextoDeBase } from "./_aviso-texto-de-base";
 import { FormularioDeModulosPorEmpresa } from "./_modulos-por-empresa";
 import { FormularioDoMoldeDeIa } from "./_molde-de-ia";
+import { LinhaDaVideochamada } from "./_videochamada";
 
 export const metadata = { title: "Recursos opcionais" };
 
@@ -33,7 +52,12 @@ const ROTULO_NO_SERVIDOR: Record<EstadoDoRecurso, string> = {
   ...ROTULO_DO_ESTADO,
   ligado: "Configurado",
   desligado: "Não configurado",
-  nao_verificado: "Não dá para ver daqui",
+};
+
+const ROTULO_DO_CADASTRO: Record<ModoDeCadastro, string> = {
+  aberto: "Aberto",
+  com_aprovacao: "Com aprovação",
+  so_convite: "Só por convite",
 };
 export const dynamic = "force-dynamic";
 
@@ -80,11 +104,20 @@ function instanteLegivel(iso: string | null, tag: string): string | null {
  * ── Por que ela virou "Recursos opcionais" (doc 80) ─────────────────────────
  *
  * Os módulos se ligavam aqui, e a porta se chamava "Comportamento": o
- * mantenedor procurou onde ligar recursos e não achou. Agora são três blocos —
- * Módulos, Comportamento e o que Depende do servidor (só leitura, detectado
- * pelos mesmos leitores das telas de cada recurso). Os dois primeiros continuam
- * gravando pelos formulários de sempre; a lista de recursos é
+ * mantenedor procurou onde ligar recursos e não achou. A lista de recursos é
  * `lib/recursos-opcionais/catalogo.ts`.
+ *
+ * ── As quatro abas ──────────────────────────────────────────────────────────
+ *
+ * Cada aba responde a uma pergunta, e é ela que decide onde entra coisa nova:
+ *
+ *   Módulos   — o que esta instalação oferece?
+ *   Regras    — como o atendimento se comporta em todas as empresas?
+ *   Empresas  — quem entra, com o que começa e o que cada uma tem de diferente?
+ *   Servidor  — o que depende de credencial, ambiente ou rede?
+ *
+ * Chave da instalação que mora em tela própria (`outrasChaves`) cai em Servidor,
+ * salvo as listadas em `DA_ABA_EMPRESAS`.
  */
 export default async function Page({
   searchParams,
@@ -98,13 +131,28 @@ export default async function Page({
   // O valor EFETIVO (linha acima, `.env` como piso): a tela mostra o que está
   // valendo de verdade, e não o que a linha diria se ela existisse.
   const admin = createAdminClient();
-  const [comportamento, aceiteDoRiscoNoQr, ligados, servidor, assinatura, molde] = await Promise.all([
+  const [
+    comportamento,
+    aceiteDoRiscoNoQr,
+    ligados,
+    servidor,
+    assinatura,
+    molde,
+    situacaoTextoDeBase,
+    videochamada,
+    cadastro,
+    destinos,
+  ] = await Promise.all([
     carregarComportamentoDaInstalacao(),
     lerConfiguracaoDoAceiteDoRiscoNoQr(admin),
     modulosLigados(admin),
     detectarServidor(),
     lerAssinaturaDasEntregas(admin),
     lerMoldeDeIa(admin),
+    lerSituacaoDoTextoDeBase(admin),
+    videochamadaDaInstalacao(),
+    modoDeCadastro(),
+    estadoDosDestinosInternos(),
   ]);
   // O molde de IA das empresas novas (migration 9096). Leitura que falhou vira
   // "nenhum" na tela, com a lista travada: o seletor não oferece escolha sobre
@@ -120,14 +168,19 @@ export default async function Page({
   // (`lerModulosDaEmpresa` responde `null` para empresa inexistente).
   const params = await searchParams;
   const pedida = typeof params.empresa === "string" ? params.empresa : null;
-  const empresaId = pedida && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(pedida) ? pedida : null;
+  const empresaId =
+    pedida && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(pedida)
+      ? pedida
+      : null;
   const [empresas, modulosDaEmpresa] = await Promise.all([
     empresasDosModulos(admin),
     empresaId ? lerModulosDaEmpresa(admin, empresaId, ligados) : Promise.resolve(null),
   ]);
 
   // Spec da cobrança §7(h): o aviso de quantas o desligar libera só existe com ela ligada.
-  const suspensasPorCobranca = ligados.includes("cobranca") ? await contarSuspensasPorCobranca(admin) : 0;
+  const suspensasPorCobranca = ligados.includes("cobranca")
+    ? await contarSuspensasPorCobranca(admin)
+    : 0;
   // Módulo que ainda não se liga nesta versão só aparece se já estiver ligado
   // (pelo banco): dá para desligar, e quem nunca ligou não vê interruptor que recusa.
   const escondidos = MODULOS_AINDA_NAO_LIGAVEIS.filter((m) => !ligados.includes(m));
@@ -149,111 +202,184 @@ export default async function Page({
   );
   const doServidor = RECURSOS_OPCIONAIS.filter((r) => r.nivel === "servidor");
 
-  return (
-    <div className="space-y-8">
-      <div className="space-y-1">
-        <h1 className="text-2xl font-semibold tracking-tight">{traduzir("Recursos opcionais", idioma)}</h1>
-        <p className="text-sm text-muted-foreground">
-          {traduzir(
-            "Tudo o que se liga e desliga nesta instalação, num lugar só. Vale para todas as empresas hospedadas aqui, e o que cada empresa usa pode ser ajustado abaixo.",
+  // A linha curta de cada módulo sai do catálogo, já traduzida: o formulário é
+  // de navegador e não carrega o catálogo inteiro.
+  const resumos = Object.fromEntries(
+    RECURSOS_OPCIONAIS.flatMap((r) =>
+      r.nivel === "instalacao" && r.modulo ? [[r.modulo, traduzir(r.oQueFaz, idioma)]] : [],
+    ),
+  );
+
+  /** O estado real de cada chave que mora em outra tela. Nunca "veja lá": quem lê decide aqui se precisa ir. */
+  const estadoEmOutraTela = (r: RecursoOpcional): { estado: EstadoDoRecurso; rotulo: string } => {
+    if (r.id === "cadastro") {
+      return {
+        estado: cadastro === "aberto" ? "ligado" : "varia",
+        rotulo: traduzir(ROTULO_DO_CADASTRO[cadastro], idioma),
+      };
+    }
+    if (r.id === "destinos_internos") {
+      const n = destinos.lista.length;
+      return n === 0
+        ? { estado: "desligado", rotulo: traduzir("Nenhum endereço liberado", idioma) }
+        : {
+            estado: "ligado",
+            rotulo:
+              n === 1
+                ? traduzir("1 endereço liberado", idioma)
+                : traduzir("{n} endereços liberados", idioma).replace("{n}", String(n)),
+          };
+    }
+    const estado = estadoDoRecurso(r, fontes);
+    return { estado, rotulo: traduzir(ROTULO_DO_ESTADO[estado], idioma) };
+  };
+
+  const linhaDeOutraTela = (r: RecursoOpcional) => {
+    const { estado, rotulo } = estadoEmOutraTela(r);
+    return (
+      <LinhaDoRecurso
+        key={r.id}
+        recurso={r}
+        estado={estado}
+        rotuloDoEstado={rotulo}
+        ajustar={r.href}
+        idioma={idioma}
+        mostrarQuemDecide={false}
+      />
+    );
+  };
+
+  const modulosEmAba = (
+    <>
+      <FormularioDeModulos
+        ligados={ligados}
+        escondidos={escondidos}
+        suspensasPorCobranca={suspensasPorCobranca}
+        resumos={resumos}
+      />
+      {modulosDeOutraTela.length > 0 && (
+        <GrupoDeAjustes
+          titulo={traduzir("Módulos com dados próprios", idioma)}
+          descricao={traduzir(
+            "Criam tabelas no banco ao instalar. A instalação é feita na tela Módulos.",
             idioma,
           )}
-        </p>
-      </div>
+        >
+          {modulosDeOutraTela.map(linhaDeOutraTela)}
+        </GrupoDeAjustes>
+      )}
+    </>
+  );
 
-      <section className="space-y-3" aria-labelledby="bloco-modulos">
-        <h2 id="bloco-modulos" className="text-lg font-semibold">
-          {traduzir("Módulos", idioma)}
-        </h2>
-        <FormularioDeModulos ligados={ligados} escondidos={escondidos} suspensasPorCobranca={suspensasPorCobranca} />
-        {modulosDeOutraTela.length > 0 && (
-          <ul className="space-y-3">
-            {modulosDeOutraTela.map((r) => {
-              const estado = estadoDoRecurso(r, fontes);
-              return (
-                <LinhaDoRecurso
-                  key={r.id}
-                  recurso={r}
-                  estado={estado}
-                  rotuloDoEstado={traduzir(ROTULO_DO_ESTADO[estado], idioma)}
-                  ajustar={r.href}
-                  idioma={idioma}
-                />
-              );
-            })}
-          </ul>
-        )}
-        {/* key por empresa: sem ela, trocar de empresa pelo seletor reaproveitava o
-            estado (e o `anterior` do rollback) da empresa de antes. */}
-        <FormularioDeModulosPorEmpresa
-          key={empresaId ?? "nenhuma"}
-          empresas={empresas}
-          empresaId={empresaId}
-          modulos={modulosDaEmpresa}
-        />
-      </section>
-
-      <section className="space-y-3" aria-labelledby="bloco-comportamento">
-        <h2 id="bloco-comportamento" className="text-lg font-semibold">
-          {traduzir("Comportamento", idioma)}
-        </h2>
-        <FormularioDeComportamento
-          inicial={comportamento}
-          assinatura={
-            assinatura && {
-              assinadas: assinatura.assinadas,
-              ultimaAssinada: instanteLegivel(assinatura.ultimaAssinadaEm, tagDeIdioma(idioma)),
-              ultimaSemAssinatura: instanteLegivel(assinatura.ultimaSemAssinaturaEm, tagDeIdioma(idioma)),
-            }
+  const regrasEmAba = (
+    <>
+      <AvisoTextoDeBase situacao={situacaoTextoDeBase} idioma={idioma} />
+      <FormularioDeComportamento
+        inicial={comportamento}
+        assinatura={
+          assinatura && {
+            assinadas: assinatura.assinadas,
+            ultimaAssinada: instanteLegivel(assinatura.ultimaAssinadaEm, tagDeIdioma(idioma)),
+            ultimaSemAssinatura: instanteLegivel(
+              assinatura.ultimaSemAssinaturaEm,
+              tagDeIdioma(idioma),
+            ),
           }
-        />
-        <FormularioDoAceiteDoRiscoNoQr inicial={aceiteDoRiscoNoQr} />
-        <FormularioDoMoldeDeIa inicial={moldeAtual} empresas={empresasDoMolde} resumoInicial={resumoDoMolde} />
-        <ul className="space-y-3">
-          {outrasChaves.map((r) => (
-            <LinhaDoRecurso
-              key={r.id}
-              recurso={r}
-              estado="nao_verificado"
-              rotuloDoEstado={traduzir("Veja na tela dele", idioma)}
-              ajustar={r.href}
-              idioma={idioma}
-            />
-          ))}
-        </ul>
-      </section>
+        }
+      />
+      <FormularioDoAceiteDoRiscoNoQr inicial={aceiteDoRiscoNoQr} />
+    </>
+  );
 
-      <section className="space-y-3" aria-labelledby="bloco-servidor">
-        <div className="space-y-1">
-          <h2 id="bloco-servidor" className="text-lg font-semibold">
-            {traduzir("Depende do servidor", idioma)}
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            {traduzir(
-              "Só leitura. Estes dependem de credencial ou do arquivo de ambiente do servidor. Nenhum valor de segredo aparece aqui.",
-              idioma,
-            )}
-          </p>
-        </div>
-        <ul className="space-y-3">
-          {doServidor.map((r) => {
-            const estado = estadoDoRecurso(r, fontes);
-            return (
-              <LinhaDoRecurso
-                key={r.id}
-                recurso={r}
-                estado={estado}
-                rotuloDoEstado={traduzir(ROTULO_NO_SERVIDOR[estado], idioma)}
-                ajustar={r.href}
-                idioma={idioma}
-              />
-            );
-          })}
-        </ul>
-      </section>
+  const empresasEmAba = (
+    <>
+      <GrupoDeAjustes titulo={traduzir("Entrada de empresas novas", idioma)}>
+        {outrasChaves.filter((r) => DA_ABA_EMPRESAS.includes(r.id)).map(linhaDeOutraTela)}
+      </GrupoDeAjustes>
+      <FormularioDoMoldeDeIa
+        inicial={moldeAtual}
+        empresas={empresasDoMolde}
+        resumoInicial={resumoDoMolde}
+      />
+      {/* key por empresa: sem ela, trocar de empresa pelo seletor reaproveitava o
+          estado (e o `anterior` do rollback) da empresa de antes. */}
+      <FormularioDeModulosPorEmpresa
+        key={empresaId ?? "nenhuma"}
+        empresas={empresas}
+        empresaId={empresaId}
+        modulos={modulosDaEmpresa}
+      />
+    </>
+  );
+
+  const noAmbiente = doServidor.filter((r) => !r.href);
+  const comTela = doServidor.filter((r) => r.href && r.id !== "videochamada_jitsi");
+  const linhaDoServidor = (r: RecursoOpcional) => {
+    const estado = estadoDoRecurso(r, fontes);
+    return (
+      <LinhaDoRecurso
+        key={r.id}
+        recurso={r}
+        estado={estado}
+        rotuloDoEstado={traduzir(ROTULO_NO_SERVIDOR[estado], idioma)}
+        ajustar={r.href}
+        idioma={idioma}
+        mostrarQuemDecide={false}
+      />
+    );
+  };
+
+  const servidorEmAba = (
+    <>
+      <GrupoDeAjustes
+        titulo={traduzir("Ajustados pela tela", idioma)}
+        descricao={traduzir("Valem assim que você salva, sem reiniciar nada.", idioma)}
+      >
+        <LinhaDaVideochamada
+          key={`${videochamada.ligada}:${videochamada.endereco}`}
+          ligada={videochamada.ligada}
+          endereco={videochamada.endereco}
+          semResposta={servidor.videochamada_jitsi === "sem_resposta"}
+        />
+        {comTela.map(linhaDoServidor)}
+        {outrasChaves.filter((r) => !DA_ABA_EMPRESAS.includes(r.id)).map(linhaDeOutraTela)}
+      </GrupoDeAjustes>
+      <GrupoDeAjustes
+        titulo={traduzir("Ligados por variável de ambiente", idioma)}
+        descricao={traduzir(
+          "Defina as variáveis no ambiente do app (arquivo .env, ou a stack no Portainer, Coolify ou Dokploy) e recrie o contêiner. Aqui aparece só se estão definidas, nunca o valor.",
+          idioma,
+        )}
+      >
+        {noAmbiente.map(linhaDoServidor)}
+      </GrupoDeAjustes>
+    </>
+  );
+
+  return (
+    <div className="space-y-6">
+      <CabecalhoDaTela
+        titulo={traduzir("Recursos opcionais", idioma)}
+        descricao={traduzir(
+          "O que esta instalação oferece às empresas e como ela se comporta.",
+          idioma,
+        )}
+      />
+      <AbasNaUrl
+        rotulo={traduzir("Recursos opcionais", idioma)}
+        abas={[
+          { id: "modulos", rotulo: traduzir("Módulos", idioma), painel: modulosEmAba },
+          { id: "regras", rotulo: traduzir("Regras", idioma), painel: regrasEmAba },
+          { id: "empresas", rotulo: traduzir("Empresas", idioma), painel: empresasEmAba },
+          { id: "servidor", rotulo: traduzir("Servidor", idioma), painel: servidorEmAba },
+        ]}
+      />
     </div>
   );
 }
+
+/** Chaves de outra tela que falam de empresas, e não do servidor. */
+const DA_ABA_EMPRESAS: readonly string[] = ["cadastro"];
 
 const SUSPENSA_POR_COBRANCA: TipoDeSuspensao = "cobranca";
 

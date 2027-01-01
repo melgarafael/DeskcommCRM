@@ -88,6 +88,18 @@ describe("applyProposal — guards e fluxo publish-por-ponteiro", () => {
     expect(r).toMatchObject({ ok: false, code: "proposal_already_applied" });
   });
 
+  it("descartada na fila dos trabalhadores → proposal_discarded, sem escrever", async () => {
+    const admin = stubAdmin({
+      flywheel_distiller_proposals: [
+        { id: PROPOSAL, type: "org_memory_entry", content: "x", applied_at: null, evidence: { descartada_em: "2026-07-20T00:00:00Z" } },
+      ],
+    });
+    const from = vi.spyOn(admin, "from");
+    const r = await applyProposal(admin, { orgId: ORG, agentId: AGENT, proposalId: PROPOSAL, userId: USER });
+    expect(r).toMatchObject({ ok: false, code: "proposal_discarded" });
+    expect(from).toHaveBeenCalledTimes(1);
+  });
+
   it("tipo não-playbook → proposal_type_unsupported", async () => {
     const admin = stubAdmin({
       flywheel_distiller_proposals: [

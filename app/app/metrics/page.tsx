@@ -5,7 +5,7 @@ import { traduzir } from "@/lib/i18n/dicionario";
 import { ROLE_RANK } from "@/lib/auth/types";
 import { fusoUtilizavel } from "@/lib/tempo/fusos";
 import { createClient } from "@/lib/supabase/server";
-import { dataNoFuso, fusoDoRelatorio, janelaDoRelatorio } from "@/lib/relatorios/janela";
+import { mesNoFuso } from "@/lib/relatorios/janela";
 import { lerMetasDoMes } from "@/lib/metrics/metas-do-mes";
 import { lerTelaTv } from "@/lib/tv/ler-tela-tv";
 import { podeLerTelaTv } from "@/lib/tv/resumo-tela-tv";
@@ -47,16 +47,10 @@ export default async function MetricsPage({
     if (!podeLerTelaTv(activeOrg.role)) redirect("/403");
 
     const agora = new Date();
-    const fuso = fusoDoRelatorio(activeOrg.timezone);
-    const dia = dataNoFuso(agora, fuso);
-    const mes = dia.slice(0, 7);
-    const periodo = `${mes}-01`;
-    const [anoTexto, mesTexto] = mes.split("-");
-    const ultimoDia = new Date(Date.UTC(Number(anoTexto), Number(mesTexto), 0)).getUTCDate();
     // Janela do MÊS INTEIRO no fuso da organização: é a mesma que o painel
     // «Meta do mês» usa no navegador (mês local), e é o que `projetarFimDaJanela`
     // precisa para projetar até o fim do mês.
-    const janela = janelaDoRelatorio(periodo, `${mes}-${String(ultimoDia).padStart(2, "0")}`, fuso);
+    const { periodo, ...janela } = mesNoFuso(agora, activeOrg.timezone);
     const db = await createClient();
 
     const [metas, tela] = await Promise.all([

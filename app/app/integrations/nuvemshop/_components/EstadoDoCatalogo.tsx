@@ -94,9 +94,11 @@ export function EstadoDoCatalogo({ podePreparar }: Props) {
                 "O catálogo ainda não foi preparado. Assim que a loja enviar produtos, ele aparece aqui.",
               )}
             </p>
-            <Link className="text-sm underline" href="/app/ai/knowledge/sources">
-              {t("Ver o acervo do agente")}
-            </Link>
+            {podePreparar ? (
+              <Link className="text-sm underline" href="/app/ai/knowledge/sources">
+                {t("Ver o acervo do agente")}
+              </Link>
+            ) : null}
           </div>
         ) : (
           <>
@@ -124,14 +126,15 @@ export function EstadoDoCatalogo({ podePreparar }: Props) {
               </div>
             ) : null}
 
-            <Link className="underline" href={`/app/ai/knowledge/sources/${fonte.id}`}>
-              {t("Abrir no Conhecimento")}
-            </Link>
-            {!podePreparar ? (
+            {podePreparar ? (
+              <Link className="underline" href={`/app/ai/knowledge/sources/${fonte.id}`}>
+                {t("Abrir no Conhecimento")}
+              </Link>
+            ) : (
               <p className="text-xs text-muted-foreground">
                 {t("Só administradores podem preparar o catálogo de novo.")}
               </p>
-            ) : null}
+            )}
           </>
         )}
       </CardContent>

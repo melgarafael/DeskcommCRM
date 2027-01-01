@@ -48,8 +48,8 @@ const DA_EMPRESA = [
   "number_health", "numero_mudo", "janela_de_envio_fechada", "agenda_reminder_sender", "catalog_feed_source",
   "hotelaria_propriedade",
 ];
-/** De manager ou acima: a reserva leva o nome do hóspede, e a anotação pendente é da gestão, que a aprova. */
-const DA_GESTAO = ["hotelaria_reserva", "org_memory_entry"];
+/** De manager ou acima: a reserva leva o nome do hóspede, a anotação pendente é da gestão, que a aprova, e o pagamento a conferir só ela resolve. */
+const DA_GESTAO = ["hotelaria_reserva", "org_memory_entry", "pagamento_recebimento"];
 const AVISO = {
   daConversa: id(91), doCaso: id(92), daProposta: id(93), daOrg: id(94),
   daPropostaDaAna: id(99), daAna: id(95), doBruno: id(96), conversaApagada: id(97), pessoalDaConversa: id(98),
@@ -220,7 +220,9 @@ describe("avisos da Central", () => {
     expect(quemVe("tipo_novo", id(109), ANA)).toEqual([1, 0, 0]);
   });
 
-  // `app/api/v1/ai/evolution` conta pelo servidor, com este recorte, o que a gestora vê.
+  // O recorte que `lerAvisosEmJanelas` aplica no servidor (`avisoVisivelPara`) é, para a gestora,
+  // o que a sessão dela vê. Aviso de contato pessoal de outra pessoa fica fora (9795) e não está
+  // neste cenário.
   it("a gestora alcança todo aviso da organização, menos o destinado a outra pessoa", () => {
     const daOrg = `select count(*) from public.agent_inbox_items where organization_id = '${ORG}'`;
     const pelaSessao = countAs(GESTORA, `${daOrg};`);

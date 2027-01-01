@@ -43,6 +43,13 @@ DeskcommCRM é um sistema operacional de vendas open source com agentes de IA na
 - Service role bypassa RLS — handlers que usam admin client **DEVEM** filtrar `organization_id` manualmente, resolvido de fonte confiável (cookie/JWT/webhook secret/path token), **NUNCA do body**
 - Toda query que cruza tabelas tenant-aware filtra `organization_id` explicitamente
 - Teste de isolamento (cria 2 tenants, verifica não-vazamento) é obrigatório no CI antes de merge
+- **Exceção — tabela só do servidor** (exemplos: as tabelas do módulo opcional `trabalhadores`, migrations 9842 e 9853; `canvas_ai_histories`, 9689; `feegow_recibos`, 9725). Vale quando **nenhuma tela lê nem grava a tabela pela sessão**: todo acesso passa por rota, worker ou função do servidor que confere o papel e usa `service_role`. No lugar da `tenant_isolation_<tabela>_all`, a tabela tem RLS ligada, `revoke all ... from public, anon, authenticated`, GRANT só a `service_role` e a policy `<tabela>_sem_acesso_de_sessao`, `as restrictive for all to authenticated using (false) with check (false)`. É mais fechado que a regra geral, não atalho: se uma tela precisar ler pela sessão, a tabela volta à `tenant_isolation_*`. **Continua obrigatório:** `organization_id` em toda tabela por empresa; filtro manual de `organization_id` de fonte confiável em toda query (o service role bypassa a RLS, e ela aqui não filtra nada); `revoke` das duas origens em toda função nova (item 9 da doutrina de migrations); e teste de isolamento com 2 organizações (`tests/invariants/trabalhadores-isolamento.test.ts`). Quais tabelas estão nesse modelo, sem confiar nesta lista — elas são de módulo, e só existem depois do `fn_<módulo>_provisionar()` (`trabalhadores`, `studio`, `feegow`). O filtro em `cmd = 'ALL'` não é enfeite: sem ele entram `messages` e `conversations`, que têm uma `restrictive for delete ... using (false)` (migration 9792) e são lidas pela sessão:
+
+  ```bash
+  psql "$SUPABASE_DB_URL" -c "select tablename from pg_policies
+    where schemaname='public' and permissive='RESTRICTIVE' and cmd='ALL'
+      and qual='false' and with_check='false' order by 1;"
+  ```
 
 ### Idempotência & event sourcing leve
 - Mensagens WhatsApp e eventos externos: `unique (organization_id, channel_session_id, external_id)` (por sessão de canal: dois números da mesma org no mesmo grupo recebem a mesma mensagem — doc de decisão 454, #5612) + captura `code === '23505'` no INSERT
@@ -107,7 +114,7 @@ DeskcommCRM é um sistema operacional de vendas open source com agentes de IA na
 - Anti-banimento: throttle 1 msg/1.2s + jitter ≤800ms; campanha 1 msg/5s; janela de disparo 7h-22h (knob por canal)
 - STOP detection: uma regra só, em `lib/opt-out/deteccao.ts`, usada pela ingestão e pelo runtime. O Jev nunca bloqueia
 - Mídia: Storage primeiro, URL ao WAHA. Multi-device: assinar `message.any`. Grupos: só os ligados em Conexões › Grupos
-- Cron `recover-stuck-messages`: `sending` >5min vira `failed` + aviso na Central; **não toca `queued`** e não reenvia (envio em dobro é pior que não-envio)
+- Cron `recover-stuck-messages`: `sending` >5min vira `failed` + aviso na Central; não reenvia (envio em dobro é pior que não-envio). `queued` com motivo gravado (`queued_reason`, `adiado_sem_envio`) tem dono e **não é tocada**; sem motivo há mais de 10min é envio que caiu no meio e ninguém repete: confirma com o canal ou vira `envio_incerto` + aviso
 - Detalhe, motivos e medições: [`docs/doctrine/waha.md`](docs/doctrine/waha.md)
 
 ### Marca própria (white-label)
@@ -200,6 +207,13 @@ DeskcommCRM é um sistema operacional de vendas open source com agentes de IA na
 ```bash
 docker compose -f docker-compose.prod.yml -f docker-compose.traefik.yml --env-file .env up -d app
 ```
+
+**Com os trabalhadores de IA ligados (`TRABALHADORES_PROGRAMAS` no `.env`), são TRÊS:**
+entra também `-f docker-compose.trabalhadores.yml`, depois dos outros, ou o `app` é recriado
+fora da rede dos trabalhadores e eles param de falar com o CRM sem aviso. Não decore a lista —
+a exata desta instalação sai de
+`cd /var/www/crm && bash -c 'source hostgator-setup-kit/_common.sh; enter_project; dc_files'`
+(ver `docs/runbooks/deploy.md` §1).
 
 Omitir `-f docker-compose.traefik.yml` recria o contêiner sem as labels de
 roteamento; o Traefik da hospedagem deixa de enxergá-lo e **o domínio inteiro

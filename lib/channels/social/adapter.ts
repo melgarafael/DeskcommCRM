@@ -9,7 +9,7 @@ import { zernioCredsForAccountId } from "../zernio/credentials";
 import { socialMessageId, SOCIAL_PROVIDER } from "./catalog";
 import { recusaDeFormatoDaRede } from "./formato-do-envio";
 import { socialRequest } from "./client";
-import { FalhaDeEnvioDoCanal } from "../falha-de-envio";
+import { CODIGO_DO_ENVIO_INCERTO, FalhaDeEnvioDoCanal } from "../falha-de-envio";
 import type { ChannelAdapter } from "../types";
 
 /**
@@ -150,6 +150,8 @@ export const socialAdapter: ChannelAdapter = {
       throw new FalhaDeEnvioDoCanal(
         "Envio sem confirmação do provedor. Confira a conversa antes de tentar novamente.",
         "permanente",
+        undefined,
+        CODIGO_DO_ENVIO_INCERTO,
       );
     return { externalId: socialMessageId(creds.accountId, parsed.data.data.messageId) };
   },

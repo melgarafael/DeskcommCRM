@@ -42,6 +42,7 @@
  * a política — quem tem o poder de silenciar alguém para sempre é a pessoa.
  */
 
+import { comecaComSaidaUk, ehPedidoDeOptOutUk, ehSinalAmbiguoUk } from "./ucraniano";
 /** minúsculas, sem acento — a forma sobre a qual todos os padrões daqui rodam. */
 export function normalizarTexto(texto: string): string {
   return texto
@@ -320,6 +321,28 @@ const SUJEITO_EXPLICITO_DE_TERCEIRA_PESSOA =
   `(?:${DETERMINANTES_DE_SUJEITO})\\b\\s*(?:(?!(?:${NAO_ABRIM_SUJEITO})\\b)[a-z]+\\s+){1,2}` +
   `)nao\\s+me\\s+)`;
 
+/** "no quiero que (ustedes)…", "não quero que (vocês)…" — sobre o texto já normalizado, sem acento. */
+const NAO_QUERO_QUE = "(?:no\\s+(?:quiero|deseo)|nao\\s+quero)\\s+que\\s+(?:(?:voces?|vcs?|ustedes)\\s+)?";
+const ESCREVER_PARA_MIM = "(?:escriba[sn]?|escrevam?)(?:\\s+(?:mas|mais))?";
+
+/** O que pode vir antes do pedido sem mudar o sentido dele: saudação, cortesia, recusa. */
+const ABERTURAS_NEUTRAS =
+  "oi|ola|hola|bo[am]\\s+(?:dia|tarde|noite)|buen(?:os|as)?\\s+(?:dias?|tardes|noches)|por\\s+favor|ja|ya|" +
+  "numero\\s+(?:errado|equivocado)|nao\\s+tenho\\s+interesse|no\\s+tengo\\s+interes|no\\s+me\\s+interesa|nao|no";
+
+/**
+ * "no quiero que escribas", "no me escriban", "não quero que me mandem mensagem",
+ * até o FIM da mensagem (só cortesia e pontuação depois). Sem âncora no começo:
+ * quem decide o começo é quem usa. Bloqueia quando ABRE a mensagem, depois de
+ * no máximo aberturas neutras (`FRASES_DE_OPT_OUT`); com qualquer outra coisa
+ * antes, escala (`FRASES_AMBIGUAS_DE_OPT_OUT`).
+ */
+const PEDIDO_PARA_NAO_ESCREVER =
+  `(?:${NAO_QUERO_QUE}(?:me\\s+)?${ESCREVER_PARA_MIM}|` +
+  `(?:${NAO_QUERO_QUE}|(?<!\\bpa?ra\\s+que\\s+(?:[a-z]+\\s+){0,3})(?:no|nao)\\s+)me\\s+` +
+  `(?:${ESCREVER_PARA_MIM}|(?:mand|envi)(?:e[sn]?|em)\\s+(?:mas\\s+|mais\\s+)?(?:mensajes?|mensagens|mensagem)))` +
+  "(?:[\\s,.!]+(?:por\\s+favor|gracias|obrigad[oa]))*[\\s,.!]*$";
+
 /**
  * Pedidos INEQUÍVOCOS de descadastro escritos por extenso. Todos exigem o objeto
  * de comunicação; nenhum casa a palavra solta.
@@ -505,6 +528,21 @@ const FRASES_DE_OPT_OUT: readonly RegExp[] = [
   // a extensão de `contacte|contacten|contactes` acima já cobre na forma
   // "no me contacten mas".
   /\bno\s+quiero\s+que\s+me\s+contact(?:e|en|es)\b/u,
+  // "no quiero que escribas", "no me escriban", "não quero que me mandem mensagem":
+  // o pedido mais direto que existe, e nenhum padrão o via (medido: a
+  // pessoa pediu com essas palavras e continuou na fila do follow-up). Vale só quando
+  // a frase ACABA ali. "No quiero que me escriba un robot" pede uma pessoa, e "no quiero
+  // que escriban a mis clientes" fala do produto: as duas seguem sem bloquear. `mandar`
+  // e `enviar` exigem a mensagem como objeto; sozinhos, podem ser o pedido ou a fatura.
+  // Exigem também o "me": "não quero que mande mensagem" costuma ser o robô, não a pessoa.
+  // E "para que (os clientes) não me escrevam" conta um problema, não pede parada.
+  // Bloqueia quando o pedido ABRE a mensagem, ou só tem antes dele o que não muda
+  // o sentido (`ABERTURAS_NEUTRAS`: saudação, "por favor", "número errado", "não
+  // tenho interesse"). Qualquer outra coisa antes costuma ser hora, lugar ou
+  // condição ("estou dirigindo, agora não me escreva", "en el trabajo no me
+  // escriban", "si no tienen stock no me escriban"): pedido de agora, não de
+  // nunca mais. Esses vão para o ambíguo, e uma pessoa decide.
+  new RegExp(`^[^a-z0-9]*(?:(?:${ABERTURAS_NEUTRAS})[\\s,.!]+)*${PEDIDO_PARA_NAO_ESCREVER}`, "u"),
   // Remoção de "contactos" ou "base de datos" — mesma família da regra de
   // `lista`, abaixo, mas objeto diferente: quem pede isto não está trocando
   // de assunto, está pedindo para ser esquecido.
@@ -616,6 +654,9 @@ const FRASES_AMBIGUAS_DE_OPT_OUT: readonly RegExp[] = [
   // e "quiero dar de baja la suscripcion" continuam em `FRASES_DE_OPT_OUT`.
   /\bcancelar\s+(?:la\s+|mi\s+)?suscripcion\b/u,
   /\bno\s+me\s+molest(?:e|en|es)\b/u,
+  // O mesmo pedido de `FRASES_DE_OPT_OUT`, com algo ANTES dele: "de noche no me
+  // escriban", "estou no trabalho, não me escreva". Pode ser só por agora.
+  new RegExp(`\\b${PEDIDO_PARA_NAO_ESCREVER}`, "u"),
 ];
 
 /** A mensagem inteira é a palavra-chave (ignorando pontuação e emoji de borda). */
@@ -737,14 +778,14 @@ function ehPedidoInequivoco(texto: string): boolean {
   const normalizado = normalizarTexto(texto.trim());
   if (normalizado === "") return false;
   if (ehPalavraIsolada(normalizado)) return true;
-  return FRASES_DE_OPT_OUT.some((re) => re.test(normalizado));
+  return FRASES_DE_OPT_OUT.some((re) => re.test(normalizado)) || ehPedidoDeOptOutUk(texto);
 }
 
 /** A régua do AMBÍGUO sobre um texto — o irmão conservador de cima. */
 function ehSinalAmbiguo(texto: string): boolean {
   const normalizado = normalizarTexto(texto.trim());
   if (normalizado === "") return false;
-  return FRASES_AMBIGUAS_DE_OPT_OUT.some((re) => re.test(normalizado));
+  return FRASES_AMBIGUAS_DE_OPT_OUT.some((re) => re.test(normalizado)) || ehSinalAmbiguoUk(texto);
 }
 
 /**
@@ -801,6 +842,7 @@ const PALAVRAS_DE_SAIDA_DO_RODAPE: ReadonlySet<string> = new Set(["parar", "pare
  */
 export function comecaComPalavraDeSaida(texto: string | null | undefined): boolean {
   if (!texto) return false;
+  if (comecaComSaidaUk(texto)) return true;
   const normalizado = normalizarTexto(texto.trim());
   const primeira = normalizado.match(/[a-z]+/u)?.[0];
   if (primeira === undefined) return false;

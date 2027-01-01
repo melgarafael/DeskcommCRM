@@ -1,5 +1,5 @@
 // components/kanban/classificacao-comercial-chama-a-rota.test.tsx
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -24,6 +24,7 @@ import { LeadDossier } from "./LeadDossier";
  * português — por isso a asserção do dicionário mora aqui, junto da tela.
  */
 
+vi.mock("@/components/pagamentos/CobrancasDoCliente", () => ({ CobrancasDoCliente: () => null }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (chave: string) => chave }));
 vi.mock("@/hooks/i18n/useLocaleDeData", () => ({ useTagDeIdioma: () => "pt-BR" }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
@@ -32,8 +33,9 @@ vi.mock("@/hooks/auth/AuthProvider", () => ({
   useActiveOrg: () => ({ role: "agent" }),
   usePermission: () => true,
 }));
+const invalidar = vi.hoisted(() => vi.fn(async (_filtro: unknown) => undefined));
 vi.mock("@tanstack/react-query", () => ({
-  useQueryClient: () => ({ invalidateQueries: vi.fn(async () => undefined) }),
+  useQueryClient: () => ({ invalidateQueries: invalidar }),
 }));
 vi.mock("@/hooks/leads/useLeadTimeline", () => ({
   useLeadTimeline: () => ({
@@ -62,6 +64,7 @@ vi.mock("./LeadFieldsForm", () => ({ LeadFieldsForm: () => <div data-peca="campo
 vi.mock("./RevisaoDoDocumento", () => ({ RevisaoDoDocumento: () => null }));
 vi.mock("./TarefasDoNegocio", () => ({ TarefasDoNegocio: () => <div data-peca="tarefas" /> }));
 vi.mock("./PropostasDoNegocio", () => ({ PropostasDoNegocio: () => null }));
+vi.mock("./OutrosNegociosDoContato", () => ({ OutrosNegociosDoContato: () => null }));
 vi.mock("./ConversaNoDossie", () => ({ ConversaNoDossie: () => null }));
 vi.mock("./ScoreSlot", () => ({ ScoreSlot: () => null }));
 vi.mock("./OwnerBadge", () => ({ OwnerBadge: () => null }));
@@ -115,6 +118,7 @@ function montar(over: Partial<Lead> = {}) {
 beforeEach(() => {
   vi.mocked(apiClient.post).mockReset();
   vi.mocked(apiClient.delete).mockReset();
+  invalidar.mockClear();
 });
 
 describe("#4191 item 1 — a ficha do negócio chama a rota", () => {
@@ -134,6 +138,8 @@ describe("#4191 item 1 — a ficha do negócio chama a rota", () => {
     await user.click(screen.getByRole("button", { name: "Confirmar classificação" }));
 
     expect(apiClient.post).toHaveBeenCalledWith(CAMINHO, { motivo: "golpe" });
+    // O servidor encerrou a proposta de retomar; o card relê a lista na hora.
+    await waitFor(() => expect(invalidar).toHaveBeenCalledWith({ queryKey: ["reactivations"] }));
   });
 
   it("devolve ao comercial pelo DELETE da mesma rota", async () => {

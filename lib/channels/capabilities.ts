@@ -601,6 +601,20 @@ export function canalConhecidoSemMensagem(provider: string | null | undefined): 
 const PROVIDERS_SEM_CAMPANHA = ["telegram", "twilio", "webchat"] as const satisfies readonly ProviderDeMensagem[];
 
 /**
+ * Canais em que a mensagem só é vista com a conversa ABERTA na tela.
+ *
+ * O chat no site aceita o texto a qualquer hora (`freeformOutsideWindow: true`), mas ele
+ * fica na página: quem fechou a janela não recebe notificação nenhuma. Serve para
+ * responder a quem está ali, e não para avisar alguém horas depois.
+ */
+const PROVIDERS_SEM_AVISO_FORA_DA_TELA = ["webchat"] as const satisfies readonly ProviderDeMensagem[];
+
+/** `false` quando a mensagem pode ficar esperando numa janela que o contato já fechou. */
+export function avisaForaDaTela(provider: string | null | undefined): boolean {
+  return !(PROVIDERS_SEM_AVISO_FORA_DA_TELA as readonly string[]).includes(provider ?? "");
+}
+
+/**
  * O canal de campanha por E-MAIL (#3441, fatia E2a).
  *
  * Não é `ProviderDeMensagem`: e-mail não é um `channel_sessions` — ninguém pareia
@@ -722,12 +736,13 @@ export function capabilitiesOf(provider: ChannelProvider): ChannelCapabilities {
  * A INGESTÃO desta conexão repassa a citação ("Responder" no WhatsApp) à
  * resposta do aviso de caso (#5257)? Não é capability do canal — a API oficial
  * também manda o contexto da resposta. Quem ainda não o lê é o NOSSO ingestor:
- * só `lib/waha/ingest.ts` passa `citacao` a `consumirRespostaDoSuporteNoWhatsApp`.
+ * só `lib/waha/ingest.ts` e `lib/channels/zernio/ingest.ts` passam `citacao` a
+ * `consumirRespostaDoSuporteNoWhatsApp`.
  * Ensinar a citar onde ela é ignorada deixaria a equipe sem resposta nenhuma.
  * Quando outro ingestor passar a citação, ele entra aqui.
  */
 export function ingestaoLeCitacaoDoAviso(provider: string | null | undefined): boolean {
-  return provider === "waha";
+  return provider === "waha" || provider === "zernio";
 }
 
 /**

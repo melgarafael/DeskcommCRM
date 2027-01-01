@@ -31,6 +31,7 @@
     { "id": "centralUi", "lane": "cliente", "col": 5, "type": "ui", "label": "Central de avisos", "sublabel": "org_reativada · budget_exceeded com ref_kind='plano' (abre Billing)", "espelho": "central-avisos.architecture.json#ui" },
     { "id": "fila", "lane": "cliente", "col": 6, "type": "ui", "label": "/app/inbox, aba Fila", "espelho": "suspensao-de-organizacao.architecture.json#fila" },
     { "id": "tetoPlano", "lane": "motor", "col": 4, "type": "service", "label": "lerTetoDoPlano · decidirTetoDoPlano (orcamento.ts)", "sublabel": "só com a chave de IA da instalação; erro de leitura segue sem teto" },
+    { "id": "modeloDoPlano", "lane": "motor", "col": 3, "type": "service", "label": "modeloDoPlanoNaExecucao (modelos-do-plano/regra.ts)", "sublabel": "só com a chave de IA da instalação: modelo fora do plano é recusado antes de sair byte; quem já atendia antes de 30/12/2026 segue com aviso até 01/02/2027" },
     { "id": "runModel", "lane": "motor", "col": 5, "type": "service", "label": "aplicarOrcamento (run-model-call)", "sublabel": "AI_BUDGET_ENFORCEMENT=off desliga também o teto do plano", "espelho": "teto-de-orcamento.architecture.json#runmodel" },
     { "id": "legado", "lane": "motor", "col": 5, "type": "service", "label": "ai-response-worker · vetoPorTetoDeGasto", "espelho": "teto-de-orcamento.architecture.json#legado" },
     { "id": "platformConfig", "lane": "db", "col": 2, "type": "table", "label": "platform_config.MODULO_COBRANCA" },
@@ -160,7 +161,12 @@
     { "id": "e91", "from": "billing", "to": "asaas", "label": "Assinar com CPF/CNPJ (vai ao Asaas, não ao banco); Pagar agora abre a fatura (invoiceUrl)" },
     { "id": "e92", "from": "hub", "to": "asaas", "label": "Pagar agora abre a fatura do Asaas" },
     { "id": "e93", "from": "telaConexao", "to": "asaas", "label": "webhook manual: passo a passo copiável, token mostrado uma vez" },
-    { "id": "e94", "from": "rotasDono", "to": "adaptador", "label": "garantirCliente, iniciarAssinatura, lerSituacao via lib/cobranca/checkout.ts (e-mail do admin da empresa, D-15)" }
+    { "id": "e94", "from": "rotasDono", "to": "adaptador", "label": "garantirCliente, iniciarAssinatura, lerSituacao via lib/cobranca/checkout.ts (e-mail do admin da empresa, D-15)" },
+    { "id": "e95", "from": "platformConfig", "to": "modeloDoPlano", "label": "COBRANCA_MODELOS_DE_IA (lista do dono)" },
+    { "id": "e96", "from": "assinaturas", "to": "modeloDoPlano", "label": "sem assinatura = isenta" },
+    { "id": "e97", "from": "orgs", "to": "modeloDoPlano", "label": "modelos_extras · molde de IA (nascimento)" },
+    { "id": "e98", "from": "modeloDoPlano", "to": "runModel", "label": "fora do plano → LlmModeloForaDoPlanoError (fila cancela, turno vai para humano)" },
+    { "id": "e99", "from": "modeloDoPlano", "to": "itens", "label": "aviso kind='other': com a data (avisar) ou recusa" }
   ],
   "cards": [
     {

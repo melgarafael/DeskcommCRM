@@ -17,7 +17,9 @@ export function EstadoDaConexaoDoHotel({ hotel }: { hotel: Pick<HotelDaLista, "e
   if (hotel.estado_da_conexao === "falhando") {
     return (
       <span className="text-warning-fg">
-        {t("Com falha há {n} tentativas").replace("{n}", String(hotel.falhas_seguidas))}
+        {hotel.falhas_seguidas === 1
+          ? t("Com falha há 1 tentativa")
+          : t("Com falha há {n} tentativas").replace("{n}", String(hotel.falhas_seguidas))}
       </span>
     );
   }

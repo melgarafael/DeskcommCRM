@@ -81,6 +81,11 @@ export interface ZernioInboundMessage {
   accountId: string | null;
   text: string | null;
   attachments: { type: string; url: string }[];
+  /**
+   * A mensagem só trazia anexo sem link: não há texto nem arquivo, mas ela
+   * existiu. Preenchido pelos leitores das redes sociais e do WhatsApp (#7364, #7381).
+   */
+  anexoSemLink?: { type: string };
   sentAt: string | null;
   identity: ZernioIdentity;
   /**
@@ -90,6 +95,12 @@ export interface ZernioInboundMessage {
    * diz*) — quem interpreta é `lib/leads/atribuicao-de-anuncio.ts`.
    */
   referral: unknown;
+  /**
+   * Id (na plataforma) da mensagem que esta RESPONDE citando — o mesmo espaço
+   * de `externalId`. É o que casa a resposta com o aviso de caso (#5257).
+   * Opcional porque a leitura das redes sociais não o preenche.
+   */
+  quotedExternalId?: string | null;
   /**
    * Coordenadas do pino, quando a mensagem é uma localização.
    *
@@ -240,11 +251,18 @@ export function parseZernioInbound(payload: unknown): ZernioInboundMessage | nul
   if (!conversationId || !externalId) return null;
 
   const anexosBrutos = Array.isArray(m.attachments) ? m.attachments : [];
-  const attachments = anexosBrutos
+  const anexos = anexosBrutos
     .map((a) => obj(a))
     .filter((a): a is Bruto => a !== null)
-    .map((a) => ({ type: str(a.type) ?? "file", url: str(a.url) ?? "" }))
-    .filter((a) => a.url.length > 0);
+    .map((a) => ({ type: str(a.type) ?? "file", url: str(a.url) ?? "" }));
+  const attachments = anexos.filter((a) => a.url.length > 0);
+  const text = str(m.text);
+  // #7381: sem texto nem link, ainda há um arquivo anunciado. O ingest já
+  // sabe gravar esse caso como mídia indisponível, sem inventar um corpo.
+  const anexoSemLink =
+    attachments.length === 0 && !text?.trim() && anexos[0]
+      ? { type: anexos[0].type }
+      : undefined;
 
   const saida = str(m.direction) === "outgoing";
 
@@ -257,8 +275,9 @@ export function parseZernioInbound(payload: unknown): ZernioInboundMessage | nul
     conversationId,
     externalId,
     accountId: str(obj(p.account)?.id) ?? str(obj(p.account)?.accountId) ?? str(p.accountId),
-    text: str(m.text),
+    text,
     attachments,
+    ...(anexoSemLink ? { anexoSemLink } : {}),
     sentAt: str(m.sentAt),
     // ─── De quem é o CONTATO, e por que depende da direção ─────────────────
     //
@@ -277,9 +296,21 @@ export function parseZernioInbound(payload: unknown): ZernioInboundMessage | nul
     // veio e nenhuma venda chegava à Meta. As outras duas ficam como fallback
     // (forma documentada da Cloud API).
     referral: obj(p.metadata)?.referral ?? m.referral ?? p.referral ?? null,
+    quotedExternalId: idCitado(obj(p.metadata)),
     ...pinoDoEvento(p, m, Boolean(deStatus)),
     ...(saida ? { sentVia: str(m.sentVia), broadcastId: str(m.broadcastId) } : {}),
   };
+}
+
+/**
+ * A mensagem citada no "Responder", também em `metadata` no nível do EVENTO.
+ * `quotedMessage.messageId` NÃO serve: é o id interno do provedor, e o que a
+ * gente grava em `external_id` é o da plataforma.
+ */
+function idCitado(metadata: Bruto | null): string | null {
+  return (
+    str(metadata?.quotedMessageId) ?? str(obj(metadata?.quotedMessage)?.platformMessageId)
+  );
 }
 
 /**

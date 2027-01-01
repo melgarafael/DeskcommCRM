@@ -233,26 +233,32 @@ test.describe("busca dentro da conversa", () => {
     await expect(contador).toHaveText(/Resultados nas mensagens carregadas:\s*2$/);
     await expect(page.locator('[data-search-match="true"]')).toHaveCount(2);
 
-    const medidas = await medirBolhas(page);
-    console.info(`busca-na-conversa · bolhas: ${JSON.stringify(medidas)}`);
-    const comTermo = medidas.filter((m) => m.texto.toLocaleLowerCase().includes(TERMO));
-    const semTermo = medidas.filter((m) => !m.texto.toLocaleLowerCase().includes(TERMO));
-    expect(comTermo, "as 2 mensagens com o termo").toHaveLength(2);
-    expect(semTermo, "as 2 mensagens sem o termo").toHaveLength(2);
-    for (const m of comTermo) {
-      expect(m.marcada, `marcada: "${m.texto}"`).toBe(true);
-      expect(m.anel, `anel pintado em "${m.texto}" — box-shadow: ${m.boxShadow}`).not.toBeNull();
-      expect(m.anel, `anel transparente em "${m.texto}"`).not.toMatch(/^rgba\(0, 0, 0, 0\)$/);
-      expect(m.anel, `anel da cor do fundo em "${m.texto}" — não se vê`).not.toBe(m.fundo);
-    }
-    for (const m of semTermo) {
-      expect(m.marcada, `não marcada: "${m.texto}"`).toBe(false);
-      expect(m.anel, `sem anel em "${m.texto}" — box-shadow: ${m.boxShadow}`).toBeNull();
-    }
-    // Uma enviada e uma recebida entre as marcadas: o anel nas duas cores de bolha.
-    expect(new Set(comTermo.map((m) => m.fundo)).size, "anel sobre os dois fundos de bolha").toBe(
-      2,
-    );
+    // A classe ring-2 chega ao DOM antes de o anel aparecer no estilo computado:
+    // uma leitura única ~16 ms depois do `fill` já viu box-shadow sem anel nas
+    // duas bolhas com o anel pintado no screenshot logo depois. Mede de novo até
+    // o anel COMPUTADO aparecer (nunca a presença da classe).
+    await expect(async () => {
+      const medidas = await medirBolhas(page);
+      console.info(`busca-na-conversa · bolhas: ${JSON.stringify(medidas)}`);
+      const comTermo = medidas.filter((m) => m.texto.toLocaleLowerCase().includes(TERMO));
+      const semTermo = medidas.filter((m) => !m.texto.toLocaleLowerCase().includes(TERMO));
+      expect(comTermo, "as 2 mensagens com o termo").toHaveLength(2);
+      expect(semTermo, "as 2 mensagens sem o termo").toHaveLength(2);
+      for (const m of comTermo) {
+        expect(m.marcada, `marcada: "${m.texto}"`).toBe(true);
+        expect(m.anel, `anel pintado em "${m.texto}" — box-shadow: ${m.boxShadow}`).not.toBeNull();
+        expect(m.anel, `anel transparente em "${m.texto}"`).not.toMatch(/^rgba\(0, 0, 0, 0\)$/);
+        expect(m.anel, `anel da cor do fundo em "${m.texto}" — não se vê`).not.toBe(m.fundo);
+      }
+      for (const m of semTermo) {
+        expect(m.marcada, `não marcada: "${m.texto}"`).toBe(false);
+        expect(m.anel, `sem anel em "${m.texto}" — box-shadow: ${m.boxShadow}`).toBeNull();
+      }
+      // Uma enviada e uma recebida entre as marcadas: o anel nas duas cores de bolha.
+      expect(new Set(comTermo.map((m) => m.fundo)).size, "anel sobre os dois fundos de bolha").toBe(
+        2,
+      );
+    }).toPass({ timeout: 5_000 });
 
     fs.mkdirSync(EVIDENCE, { recursive: true });
     await page.screenshot({ path: path.join(EVIDENCE, "1-duas-bolhas-marcadas.png") });

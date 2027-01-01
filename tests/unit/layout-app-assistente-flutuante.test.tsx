@@ -31,6 +31,7 @@ vi.mock("@/lib/channels/health", () => ({ listarConexoesCaidas: async () => [] }
 // Sem este dublê a leitura da rede social vai à rede de verdade e cada caso
 // espera ~7 s pelo `fetch failed`.
 vi.mock("@/lib/channels/social/em-uso", () => ({ redeSocialEmUso: async () => false }));
+vi.mock("@/lib/pagamentos/em-uso", () => ({ recebimentoConectado: async () => false }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => adminClient }));
 vi.mock("@/lib/auth/server", () => ({
   loadAuthUser: async () => ({

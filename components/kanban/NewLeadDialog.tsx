@@ -502,12 +502,12 @@ export function NewLeadDialog({
           </div>
 
           <div className="space-y-2">
-            <Label>{t("Etapa")}</Label>
+            <Label htmlFor="stage_id">{t("Etapa")}</Label>
             <Select
               value={stageId}
               onValueChange={(v) => form.setValue("stage_id", v)}
             >
-              <SelectTrigger>
+              <SelectTrigger id="stage_id">
                 <SelectValue placeholder={t("Selecione a etapa")} />
               </SelectTrigger>
               <SelectContent>
@@ -522,7 +522,7 @@ export function NewLeadDialog({
             </Select>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-2">
               {/* Negócio novo: o rótulo segue a moeda da organização, que é onde ele
                   vai nascer. `R$` em duro mentia para quem opera em euro. */}
@@ -556,7 +556,7 @@ export function NewLeadDialog({
               isso que ia para a descrição ou para uma etiqueta, onde nenhum
               relatório enxerga. Opcional: quem vende uma vez só não preenche
               nada e a tela fica como era. */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-2">
               <Label htmlFor="valorRecorrenteReais">
                 {t("Valor recorrente (mensal)")} ({simboloDaMoeda(moedaDoValor)})

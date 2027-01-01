@@ -54,6 +54,8 @@ exit 2
       expect(ambiente).toContain("COBRANCA_API_BASE_URL_TESTE=http://127.0.0.1:3995\n");
       expect(ambiente).toContain(`CPF_ENCRYPTION_KEY=${chave}\n`);
       expect(ambiente).toContain("SENTRY_DSN=off\n");
+      // Com menos de 32 letras as rotas do executor dos trabalhadores não existem.
+      expect(ambiente).toMatch(/^TRABALHADORES_SECRET=\S{32,}$/m);
     } finally {
       rmSync(destino, { recursive: true, force: true });
     }

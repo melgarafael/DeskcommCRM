@@ -281,3 +281,13 @@ describe("contato pessoal", () => {
     expect((await recusar("contact_personal", authzDeSessao(cliente))).status).toBe(403);
   });
 });
+
+it("orienta a escolher um número se o canal não alcança o telefone (#7064)", async () => {
+  const { cliente, rpcs } = clienteFake({ data: null, error: null });
+  mResolve.mockResolvedValue(authzDeSessao(cliente));
+  mAbrir.mockRejectedValueOnce(new Error("sem_canal_de_telefone"));
+  const res = await POST(requisicao());
+  expect(res.status).toBe(409);
+  expect((await res.json()).error.message).toContain("telefone");
+  expect(rpcs).toHaveLength(0);
+});

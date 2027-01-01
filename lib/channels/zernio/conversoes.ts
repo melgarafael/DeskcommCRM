@@ -1,7 +1,12 @@
 /**
  * Venda reportada à Meta PELO CANAL intermediado.
  *
- *   POST /v1/whatsapp/conversions
+ *   POST /v2/tracking/conversions   (na v1: POST /v1/whatsapp/conversions)
+ *
+ * Na v2 o corpo é `{ accountId, events: [ … ] }` — um evento por chamada aqui —,
+ * e a resposta é a mesma da v1. Até 100 eventos ela responde 200 com o
+ * resultado; envio de WhatsApp nunca passa disso, então o 202 com tarefa
+ * (`conversions_send`) não aparece neste caminho.
  *
  * O provedor liga um conjunto de dados da Meta ao número (tela "Conversions"
  * dele) e repassa o evento com o vínculo do clique que ELE guardou ao receber
@@ -22,6 +27,7 @@
  */
 import type { ChannelConversionInput, ChannelConversionResult } from "../types";
 
+import { chamarV2, detalheDoErro } from "./api-v2";
 import { resolveZernioCreds } from "./credentials";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -32,9 +38,11 @@ interface RespostaDeConversao {
   eventsReceived?: number;
   eventsFailed?: number;
   failures?: unknown[];
+  /** Recusados SÓ POR ORA (limite, fora do ar): o provedor reenvia sozinho — não reenviar. */
+  eventsQueued?: number;
+  /** Nada foi aceito porque a plataforma estava ocupada: o pedido inteiro pode ir de novo. */
+  retryable?: boolean;
   traceId?: string;
-  error?: string;
-  code?: string;
 }
 
 /** Texto curto e sem dado pessoal: vai para o livro-razão e para a tela. */
@@ -52,8 +60,8 @@ function motivoDaFalha(falhas: unknown[] | undefined): string {
   return "evento recusado pela plataforma";
 }
 
-function esperaDe(res: Response): number {
-  const s = Number(res.headers.get("retry-after"));
+function esperaDe(retryAfter: string | null): number {
+  const s = Number(retryAfter);
   return Number.isFinite(s) && s > 0 ? s * 1000 : ESPERA_PADRAO_MS;
 }
 
@@ -72,42 +80,45 @@ export async function zernioReportConversion(
   }
   if (!creds) return { outcome: "rejected", detail: "zernio_not_configured" };
 
-  const corpo: Record<string, unknown> = {
-    accountId: creds.accountId,
+  const evento: Record<string, unknown> = {
     eventName: input.event,
     eventId: input.eventId,
     eventTime: Math.floor(input.occurredAt.getTime() / 1000),
   };
   // Sem valor (evento de etapa), sem `value`/`currency` — zero seria mentira.
   if (input.valueCents !== null) {
-    corpo.value = input.valueCents / 100;
-    corpo.currency = input.currency;
+    evento.value = input.valueCents / 100;
+    evento.currency = input.currency;
   }
-  if (input.providerConversationId) corpo.conversationId = input.providerConversationId;
-  if (input.phone) corpo.phoneE164 = input.phone;
+  if (input.providerConversationId) evento.conversationId = input.providerConversationId;
+  if (input.phone) evento.phoneE164 = input.phone;
 
-  let res: Response;
+  let r;
   try {
-    res = await fetch(`${creds.baseUrl}/v1/whatsapp/conversions`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${creds.apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify(corpo),
+    r = await chamarV2<RespostaDeConversao>(creds, "POST", "/tracking/conversions", {
+      corpo: { accountId: creds.accountId, events: [evento] },
     });
   } catch (err) {
     return { outcome: "retry", detail: resumo(`rede: ${err instanceof Error ? err.message : String(err)}`) };
   }
 
-  const json = (await res.json().catch(() => null)) as RespostaDeConversao | null;
-
-  if (res.status === 429 || res.status >= 500) {
-    return { outcome: "retry", detail: `zernio_${res.status}`, retryInMs: esperaDe(res) };
+  if (r.status === 429 || r.status >= 500) {
+    return { outcome: "retry", detail: `zernio_${r.status}`, retryInMs: esperaDe(r.cabecalho("retry-after")) };
   }
-  if (!res.ok) {
-    const detalhe = json?.code ? `${json.code}: ${json.error ?? ""}` : (json?.error ?? res.statusText);
-    return { outcome: "rejected", detail: resumo(`zernio_${res.status} ${detalhe}`) };
+  if (!r.ok) {
+    return { outcome: "rejected", detail: resumo(`zernio_${r.status} ${detalheDoErro(r.erro, r.statusText)}`) };
   }
 
+  const json = r.json;
   const rastro = json?.traceId ? ` (trace ${json.traceId})` : "";
+  if (json?.retryable === true) {
+    return { outcome: "retry", detail: resumo(`plataforma ocupada${rastro}`), retryInMs: ESPERA_PADRAO_MS };
+  }
+  // Na fila DO PROVEDOR é entregue: ele reenvia, e reenviar daqui contaria dobrado
+  // se o `eventId` não deduplicasse — e não há por que testar isso.
+  if ((json?.eventsFailed ?? 0) === 0 && (json?.eventsQueued ?? 0) > 0) {
+    return { outcome: "ok", detail: `na fila do provedor${rastro}` };
+  }
   if ((json?.eventsFailed ?? 0) > 0 || (json?.eventsReceived ?? 0) < 1) {
     return { outcome: "rejected", detail: resumo(`${motivoDaFalha(json?.failures)}${rastro}`) };
   }

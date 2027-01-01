@@ -13,6 +13,7 @@ import { useContatosRelacionados } from "@/hooks/leads/useContatosRelacionados";
 import type { Lead } from "@/lib/types/leads";
 import { ArrowLeft, ArrowsOutSimple } from "@/lib/ui/icons";
 import { ContatoDoNegocio } from "./ContatoDoNegocio";
+import { OutrosNegociosDoContato } from "./OutrosNegociosDoContato";
 import { AnotacoesDoCliente } from "@/components/inbox/AnotacoesDoCliente";
 import { podeEditarDiagnostico } from "@/lib/contacts/diagnostico-do-contato";
 import { NiveisDaOrigem } from "@/components/contacts/NiveisDaOrigem";
@@ -32,6 +33,7 @@ import { EtapaNoDossie } from "./EtapaNoDossie";
 import { BarraDeEtapas } from "./BarraDeEtapas";
 import { diasNaEtapa, type EtapaDaBarra } from "@/lib/kanban/barra-de-etapas";
 import { SecaoDoDossie, useSecoesRecolhidas } from "./SecaoDoDossie";
+import { CobrancasDoCliente } from "@/components/pagamentos/CobrancasDoCliente";
 import { VendasDoNegocio } from "@/components/vendas/VendasDoNegocio";
 import { resolveLeadOwner } from "@/lib/kanban/owner";
 import type { AtalhoDoCard } from "@/lib/leads/atalhos-do-card";
@@ -547,6 +549,7 @@ export function LeadDossier({
         moeda={(lead.currency ?? activeOrg?.currency ?? MOEDA_PADRAO).toUpperCase()}
         somenteLeitura={!podeEditarTarefas}
       />
+      <CobrancasDoCliente leadId={lead.id} />
     </SecaoDoDossie>
   );
 
@@ -619,6 +622,12 @@ export function LeadDossier({
           {/* O que se lê e se preenche. */}
           <div className="flex min-w-0 flex-col gap-4">
             {contato}
+            <OutrosNegociosDoContato
+              contactId={lead.contact_id}
+              leadAtualId={lead.id}
+              ativo={emFoco}
+              moedaPadrao={activeOrg?.currency ?? MOEDA_PADRAO}
+            />
             {numeros}
             {dadosDoNegocio}
             {vendas}
@@ -679,6 +688,12 @@ export function LeadDossier({
         {classificacaoComercial}
         {conversa}
         {contato}
+        <OutrosNegociosDoContato
+          contactId={lead.contact_id}
+          leadAtualId={lead.id}
+          ativo={emFoco}
+          moedaPadrao={activeOrg?.currency ?? MOEDA_PADRAO}
+        />
         {numeros}
         {dadosDoNegocio}
         {vendas}

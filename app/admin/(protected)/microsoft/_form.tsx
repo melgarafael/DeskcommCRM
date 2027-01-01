@@ -6,11 +6,18 @@ import { toast } from "sonner";
 
 import { updateMicrosoftOAuth } from "@/app/actions/settings/updateMicrosoftOAuth";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { Aviso } from "@/components/ui/aviso";
+import { Badge } from "@/components/ui/badge";
+import { CabecalhoDaTela } from "@/components/ui/cabecalho-da-tela";
+import { CampoParaCopiar } from "@/components/ui/campo-para-copiar";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { GrupoDeAjustes } from "@/components/ui/linha-de-ajuste";
 import { useT } from "@/hooks/i18n/useT";
-import { MENSAGEM_DA_RECUSA_DE_ESCRITA, ehRecusaDeEscrita } from "@/lib/auth/recusa-de-escrita-de-admin";
+import {
+  MENSAGEM_DA_RECUSA_DE_ESCRITA,
+  ehRecusaDeEscrita,
+} from "@/lib/auth/recusa-de-escrita-de-admin";
 
 interface Props {
   readonly clientIdSalvo: string | null;
@@ -32,94 +39,135 @@ export function FormularioDaMicrosoft({
   const [clientSecret, setClientSecret] = useState("");
   const [diretorio, setDiretorio] = useState(diretorioSalvo ?? "");
   const [salvando, iniciar] = useTransition();
-  const podeSalvar = clientId.trim().length >= 36 && (temSegredoSalvo || clientSecret.trim().length >= 10);
+  const podeSalvar =
+    clientId.trim().length >= 36 && (temSegredoSalvo || clientSecret.trim().length >= 10);
 
   return (
-    <div className="mx-auto flex max-w-2xl flex-col gap-6 p-6">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">{t("Agenda do Outlook desta instalação")}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {t("Cadastre aqui o aplicativo registrado no Microsoft Entra ID. Depois, cada pessoa conecta a própria conta na Agenda, e o horário ocupado no Outlook deixa de ser oferecido no CRM.")}
-        </p>
-      </header>
+    <div className="space-y-6">
+      <CabecalhoDaTela
+        titulo={t("Agenda do Outlook desta instalação")}
+        descricao={t(
+          "Cadastre o aplicativo da Microsoft uma vez. Depois, cada pessoa conecta a própria agenda.",
+        )}
+        estado={
+          <Badge variant={temSegredoSalvo ? "success" : "neutral"}>
+            {temSegredoSalvo ? t("Configurado") : t("Não configurado")}
+          </Badge>
+        }
+      />
+      <Aviso tom="atencao">
+        {t(
+          "O segredo da Microsoft vence. Anote a data e troque antes, senão as agendas param de atualizar.",
+        )}
+      </Aviso>
 
-      <Card className="flex flex-col gap-4 p-4">
-        <ol className="list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
-          <li>{t("No portal do Microsoft Entra, abra Registros de aplicativo e crie um registro.")}</li>
-          <li>{t("Em tipos de conta, aceite contas de qualquer diretório e contas pessoais, ou só o seu diretório.")}</li>
-          <li>{t("Em Autenticação, adicione a plataforma Web com o endereço de retorno abaixo.")}</li>
-          <li>{t("Em Permissões de API, adicione as permissões delegadas User.Read, Calendars.ReadWrite e offline_access.")}</li>
+      <GrupoDeAjustes
+        titulo={t("Aplicativo da Microsoft")}
+        rodape={
+          <div className="flex justify-end">
+            <Button
+              data-testid="microsoft-salvar"
+              disabled={!podeSalvar || salvando}
+              onClick={() =>
+                iniciar(async () => {
+                  const r = await updateMicrosoftOAuth({
+                    client_id: clientId.trim(),
+                    tenant: diretorio.trim(),
+                    ...(clientSecret.trim() ? { client_secret: clientSecret.trim() } : {}),
+                  });
+                  if (!r.ok) {
+                    toast.error(
+                      t(
+                        ehRecusaDeEscrita(r.error)
+                          ? MENSAGEM_DA_RECUSA_DE_ESCRITA[r.error]
+                          : r.error,
+                      ),
+                    );
+                    return;
+                  }
+                  toast.success(t("Credenciais da Microsoft salvas."));
+                  setClientSecret("");
+                  router.refresh();
+                })
+              }
+            >
+              {salvando ? t("Salvando…") : t("Salvar")}
+            </Button>
+          </div>
+        }
+      >
+        <ol className="list-decimal space-y-1.5 py-4 pr-5 pl-10 text-sm text-text-muted">
+          <li>
+            {t("No portal do Microsoft Entra, abra Registros de aplicativo e crie um registro.")}
+          </li>
+          <li>
+            {t(
+              "Em tipos de conta, aceite contas de qualquer diretório e contas pessoais, ou só o seu diretório.",
+            )}
+          </li>
+          <li>
+            {t("Em Autenticação, adicione a plataforma Web com o endereço de retorno abaixo.")}
+          </li>
+          <li>
+            {t(
+              "Em Permissões de API, adicione as permissões delegadas User.Read, Calendars.ReadWrite e offline_access.",
+            )}
+          </li>
           <li>{t("Em Certificados e segredos, crie um segredo do cliente e copie o Valor.")}</li>
         </ol>
-
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="redirect">{t("Endereço de retorno")}</Label>
-          <Input id="redirect" readOnly value={enderecoDeRetorno} data-testid="microsoft-redirect" />
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="client-id">{t("ID do aplicativo (cliente)")}</Label>
-          <Input
-            id="client-id"
-            data-testid="microsoft-client-id"
-            value={clientId}
-            onChange={(e) => setClientId(e.target.value)}
-            placeholder="00000000-0000-0000-0000-000000000000"
+        <div className="space-y-4 px-5 py-4">
+          <CampoParaCopiar
+            id="redirect"
+            data-testid="microsoft-redirect"
+            label={t("Endereço de retorno")}
+            valor={enderecoDeRetorno}
           />
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="client-secret">{t("Valor do segredo do cliente")}</Label>
-          <Input
-            id="client-secret"
-            data-testid="microsoft-client-secret"
-            type="password"
-            value={clientSecret}
-            onChange={(e) => setClientSecret(e.target.value)}
-          />
-          <p className="text-xs text-muted-foreground">
-            {temSegredoSalvo
-              ? t("Já existe uma chave cadastrada. Deixe em branco para mantê-la, ou digite uma nova para substituir.")
-              : t("Ela é guardada cifrada e nunca volta a aparecer nesta tela.")}
-          </p>
-          <p className="text-xs text-warning">
-            {t("O segredo da Microsoft vence. Anote a data e troque antes, senão as agendas param de atualizar.")}
-          </p>
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="tenant">{t("ID do diretório (opcional)")}</Label>
-          <Input id="tenant" data-testid="microsoft-tenant" value={diretorio} onChange={(e) => setDiretorio(e.target.value)} />
-          <p className="text-xs text-muted-foreground">
-            {t("Deixe em branco para aceitar contas de qualquer empresa e contas pessoais. Preencha se o aplicativo é só do seu diretório.")}
-          </p>
-        </div>
-
-        <div className="flex justify-end">
-          <Button
-            data-testid="microsoft-salvar"
-            disabled={!podeSalvar || salvando}
-            onClick={() =>
-              iniciar(async () => {
-                const r = await updateMicrosoftOAuth({
-                  client_id: clientId.trim(),
-                  tenant: diretorio.trim(),
-                  ...(clientSecret.trim() ? { client_secret: clientSecret.trim() } : {}),
-                });
-                if (!r.ok) {
-                  toast.error(t(ehRecusaDeEscrita(r.error) ? MENSAGEM_DA_RECUSA_DE_ESCRITA[r.error] : r.error));
-                  return;
-                }
-                toast.success(t("Credenciais da Microsoft salvas."));
-                setClientSecret("");
-                router.refresh();
-              })
+          <Field label={t("ID do aplicativo (cliente)")}>
+            <Input
+              id="client-id"
+              data-testid="microsoft-client-id"
+              value={clientId}
+              onChange={(e) => setClientId(e.target.value)}
+              placeholder="00000000-0000-0000-0000-000000000000"
+              spellCheck={false}
+            />
+          </Field>
+          <Field
+            label={t("Valor do segredo do cliente")}
+            description={
+              temSegredoSalvo
+                ? t(
+                    "Já existe uma chave cadastrada. Deixe em branco para mantê-la, ou digite uma nova para substituir.",
+                  )
+                : t("O segredo é guardado cifrado e nunca volta a aparecer nesta tela.")
             }
           >
-            {salvando ? t("Salvando…") : t("Salvar")}
-          </Button>
+            <Input
+              id="client-secret"
+              data-testid="microsoft-client-secret"
+              type="password"
+              autoComplete="off"
+              value={clientSecret}
+              onChange={(e) => setClientSecret(e.target.value)}
+              placeholder={temSegredoSalvo ? t("••••••••  (já cadastrada)") : undefined}
+            />
+          </Field>
+          <Field
+            label={t("ID do diretório (opcional)")}
+            description={t(
+              "Em branco, aceita contas de qualquer empresa e contas pessoais. Preencha se o aplicativo é só do seu diretório.",
+            )}
+          >
+            <Input
+              id="tenant"
+              data-testid="microsoft-tenant"
+              value={diretorio}
+              onChange={(e) => setDiretorio(e.target.value)}
+              spellCheck={false}
+            />
+          </Field>
         </div>
-      </Card>
+      </GrupoDeAjustes>
     </div>
   );
 }

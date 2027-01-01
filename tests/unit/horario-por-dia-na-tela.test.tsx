@@ -206,4 +206,20 @@ describe("tela do agente: horário por dia da semana", () => {
 
     expect(screen.queryByTestId("bh_dia_1")).toBeNull();
   });
+
+  // #7315 — o nome do seletor de concorrência precisa apontar para o gatilho
+  // (`Select` renderiza um <button role="combobox">). Sem `htmlFor`/`id`,
+  // `getByLabelText` não acha e o leitor de tela não anuncia qual campo é.
+  it("'Quantos atendimentos ao mesmo tempo' liga o nome ao seletor (#7315)", () => {
+    render(<TriggerEditor value={COM_HORARIO} onChange={vi.fn()} />);
+
+    const seletor = screen.getByLabelText("Quantos atendimentos ao mesmo tempo");
+    expect(seletor).toHaveAttribute("role", "combobox");
+    expect(screen.getByText("Quantos atendimentos ao mesmo tempo")).toHaveAttribute(
+      "for",
+      seletor.id,
+    );
+    // O rótulo aponta para o gatilho, não para outro campo do cartão.
+    expect(seletor).not.toHaveAttribute("id", "bh_enabled");
+  });
 });

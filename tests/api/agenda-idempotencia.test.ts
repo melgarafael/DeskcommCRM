@@ -8,6 +8,10 @@ vi.mock("@/lib/instalacao/modulos", async (importOriginal) => ({
   modulosLigados: vi.fn(async () => []),
 }));
 
+/** O recibo de idempotência é gravado pelo cliente de serviço, sobre a mesma base do teste. */
+const servidor = vi.hoisted(() => ({ db: {} as unknown }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => servidor.db }));
+
 const consulta = vi.hoisted(() => ({
   horarios: vi.fn(async (db: unknown, _org: string, intervalo: { de: Date; ate: Date }) => ({
     ok: true,
@@ -26,7 +30,7 @@ vi.mock("@/lib/agenda/consulta", async (importOriginal) => ({
   coletaOQueOcupa: consulta.ocupacao,
 }));
 
-import { marcarAgendamentoHandler } from "@/app/api/v1/agenda/agendamentos/_handler";
+import { marcarAgendamentoHandler, marcarComChave } from "@/app/api/v1/agenda/agendamentos/_handler";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -96,26 +100,6 @@ function bancoDeTeste() {
           return Promise.resolve({ data: null, error: null });
         }
 
-        if (tabela === "calendar_appointments") {
-          inseridos.push(linha);
-          return {
-            select: () => ({
-              single: async () => ({
-                data: {
-                  id: `appointment-${++sequencia}`,
-                  starts_at: linha.starts_at,
-                  ends_at: linha.ends_at,
-                  status: linha.status,
-                  time_zone: linha.time_zone,
-                  revision: 1,
-                  meeting_state: "none",
-                  meeting_url: null,
-                },
-                error: null,
-              }),
-            }),
-          };
-        }
         return Promise.resolve({ data: null, error: null });
       }) as never;
       q.update = ((patch: Record<string, unknown>) => {
@@ -140,11 +124,31 @@ function bancoDeTeste() {
       }) as never;
       return q;
     },
-    async rpc() {
-      return { data: null, error: null };
+    // Com chave, o compromisso e o recibo entram juntos (`fn_agenda_com_recibo`, medida no banco
+    // real em tests/invariants/agenda-efeito-com-recibo.test.ts).
+    async rpc(nome: string, args: Record<string, Record<string, unknown>>) {
+      if (nome !== "fn_agenda_com_recibo") return { data: null, error: null };
+      const linha = args.p_args!;
+      const recibo = args.p_recibo!;
+      inseridos.push(linha);
+      const data = {
+        id: `appointment-${++sequencia}`,
+        starts_at: linha.starts_at,
+        ends_at: linha.ends_at,
+        status: linha.status,
+        time_zone: linha.time_zone,
+        revision: 1,
+        meeting_state: "none",
+        meeting_url: null,
+      };
+      const reserva = recibos.find((r) => r.key === recibo.key && r.expires_at === recibo.reserved_until);
+      if (!reserva) return { data: null, error: { message: "idempotency_reservation_lost", code: "PT409" } };
+      Object.assign(reserva, { status_code: recibo.status, response_body: data, expires_at: recibo.expires_at });
+      return { data, error: null };
     },
   };
 
+  servidor.db = db;
   return { db: db as unknown as SupabaseClient, inseridos, recibos };
 }
 
@@ -218,4 +222,33 @@ it("Idempotency-Key repetida com outro conteúdo devolve conflito sem gravar", a
 
   expect(banco.inseridos).toHaveLength(1);
   expect(banco.recibos).toHaveLength(1);
+});
+
+it("reserva em grupo: a repetição devolve o mesmo principal e a mesma ordem, seja qual for a do banco", async () => {
+  const banco = bancoDeTeste();
+  const linha = (n: number, participant_name: string) => ({
+    id: `00000000-0000-4000-8000-0000000000f${n}`,
+    starts_at: INICIO, ends_at: OUTRO_INICIO, time_zone: "America/Sao_Paulo", status: "confirmed", revision: 1,
+    owner_user_id: DONO, service_occurrence_id: TIPO, participant_name, service_booking_mode: "group",
+    service_capacity_rule: "limited", service_capacity_limit: 5, service_rule_revision: 1,
+    service_publication_mode: "none", service_requires_confirmation: false, meeting_state: "none", meeting_url: null,
+    google_event_id: null, google_synced_local_revision: 0, google_local_revision: 0, google_conflict: null,
+  });
+  const grupo = [linha(1, "Ana"), linha(2, "Bia"), linha(3, "Caio")];
+  const relido = Promise.resolve({ data: [grupo[2], grupo[0], grupo[1]], error: null });
+  const q = { select: () => q, eq: () => q, in: () => relido };
+  const db = { from: () => q } as unknown as SupabaseClient;
+  const marcar = () =>
+    marcarComChave(db, ctxComChave("00000000-0000-4000-8000-0000000000ee"), {
+      chave: "00000000-0000-4000-8000-0000000000ee",
+      pedido: { participants: ["Ana", "Bia", "Caio"] },
+      executar: async () => ({ ...grupo[0], appointments: grupo }),
+    });
+
+  const primeira = await marcar();
+  const repetida = await marcar();
+
+  expect(banco.recibos).toHaveLength(1);
+  expect(repetida).toMatchObject({ id: primeira.id, participant_name: "Ana", deduplicated: true });
+  expect((repetida.appointments as Array<{ id: string }>).map((a) => a.id)).toEqual(grupo.map((a) => a.id));
 });

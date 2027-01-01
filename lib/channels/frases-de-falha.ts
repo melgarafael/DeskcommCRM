@@ -46,6 +46,11 @@ export const FRASES_DE_FALHA: Record<string, string> = {
   audio_url_indisponivel:
     "Não conseguimos baixar o áudio deste link. Ele pode ter expirado ou estar fora do ar — o áudio não foi enviado.",
   audio_url_grande: "O áudio deste link passa do limite de uma nota de voz — o áudio não foi enviado.",
+  // O pedido chegou ao canal e a resposta se perdeu: pode ter saído ou não.
+  envio_incerto:
+    "Sem confirmação do canal: esta mensagem pode ter chegado ao cliente. Ela não será reenviada sozinha, para não chegar duas vezes. Confira a conversa no aparelho antes de enviar de novo.",
+  // A conferência de última hora recusou ANTES de chamar o canal: nada saiu.
+  atendimento_mudou: "Não enviada: o atendimento mudou antes de a mensagem sair.",
   // O watchdog desistiu de uma linha parada em `sending`: o canal pode ter
   // aceitado sem confirmar, então a frase não promete que não saiu.
   send_timeout: "O WhatsApp não confirmou o envio a tempo. Pode ser que a mensagem tenha chegado.",
@@ -66,6 +71,7 @@ export const FRASES_DE_FALHA: Record<string, string> = {
   channel_disabled: "Este número está desativado. Reative em Conexões para enviar.",
   // Recusas assíncronas da plataforma oficial, gravadas pelo código numérico.
   "131026": "Este número não tem WhatsApp.",
+  sem_canal_de_telefone: "Este canal não aceita iniciar conversas por telefone. Conecte um número ou aguarde uma mensagem do contato neste canal.",
   numero_sem_whatsapp: "Este número não tem WhatsApp.",
   "131047": "A janela de 24 horas fechou. Envie um modelo aprovado ou aguarde o cliente escrever.",
 };

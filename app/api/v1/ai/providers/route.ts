@@ -57,11 +57,13 @@ import { listarModelosDaAssinaturaOuVazio } from "@/lib/ai/catalogo/modelos-da-a
 import { validarBinding } from "@/lib/ai/pontos/validar-binding";
 import { lerAmbiente } from "@/lib/instalacao/ambiente";
 import {
-  PROVEDOR_DE_SERVICO_COMPATIVEL,
-  decidirTranscricao,
-} from "@/lib/messaging/media/escada-de-transcricao";
+  transcricaoDaOrganizacao,
+  type CredencialParaTranscrever,
+} from "@/lib/ai/pontos/transcricao-da-organizacao";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { modelosDoPlano } from "@/lib/ai/modelos-do-plano/regra";
+import { FRASE_DO_MODELO_FORA_DO_PLANO, idDoModelo, MODELO_FORA_DO_PLANO } from "@/lib/ai/modelos-do-plano/vocabulario";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { temPrecoNoMotor } from "@/lib/agent-engine/edge/llm/pricing";
 import { modeloAposentadoNoProvedor } from "@/lib/agent-engine/edge/llm/modelos-aposentados";
@@ -243,62 +245,13 @@ export async function GET(): Promise<Response> {
 
   // ─── QUEM OUVE O ÁUDIO: a MESMA escada do worker (#2189/#2190) ────────────
   //
-  // A tela não decide sozinha o que o worker decide lá longe: ela roda a
-  // escada com os MESMOS dados que já estão nesta requisição — credenciais
-  // ativas da organização e knobs do `.env` do processo — e entrega a decisão
-  // ao resolvedor. Um lugar decide; os dois lados leem o mesmo lugar; a régua
+  // `transcricaoDaOrganizacao` roda `decidirTranscricao` com os dados desta
+  // requisição; o editor do agente pergunta pela mesma função (#7022). A régua
   // `tests/unit/a-tela-e-o-motor-concordam-sobre-imagem.test.ts` compara.
-  //
-  // A aproximação é sobre EXISTIR chave, nunca sobre qual é: o anúncio só
-  // precisa saber em qual degrau o áudio cai. "Existe" aqui é o mesmo critério
-  // de `resolveOrgLlmConfig` — credencial ATIVA e VALIDADA da organização, ou
-  // a chave da instalação em `.env` (o Google não tem chave de instalação, e
-  // `lerAmbiente` devolve `false` para ele, como o runtime recusa).
-  const ambienteDaInstalacao = lerAmbiente();
-  const credenciais = (credsRes.data ?? []) as { provider: string; validated_at: string | null }[];
-  const chaveExiste = (provider: string): string | null =>
-    credenciais.some((c) => c.provider === provider && c.validated_at) ||
-    ambienteDaInstalacao.chavesDeProvedor[provider] === true
-      ? "chave-existente"
-      : null;
-  const transcricao = await decidirTranscricao({
-    conversa:
-      padraoDaOrganizacao.defaultModel !== null
-        ? {
-            provider: padraoDaOrganizacao.provider,
-            apiKey: chaveExiste(padraoDaOrganizacao.provider),
-            modelId: padraoDaOrganizacao.defaultModel,
-            // A base do provedor custom não é selecionada aqui; ela só muda
-            // PARA ONDE a chamada vai, e este lado pergunta QUAL degrau roda.
-            baseUrl: null,
-          }
-        : null,
-    chaveOpenai: async () => chaveExiste("openai"),
-    // Degrau 0: o mesmo critério do worker — binding ligado no Scribe E chave
-    // do ElevenLabs existente. Sem a chave, a tela anuncia o degrau seguinte,
-    // que é o que o worker de fato roda.
-    elevenlabsEscolhido: async () => {
-      const b = bindings.get("transcricao_de_audio");
-      return b?.is_enabled && b.provider === "elevenlabs" && chaveExiste("elevenlabs")
-        ? { apiKey: "chave-existente", modelId: b.model_id ?? "scribe_v1" }
-        : null;
-    },
-    // Degrau 0b (#4713): o serviço compatível com OpenAI que a organização
-    // escolheu. Aqui a tela só precisa saber QUAL degrau vale — a chave é um
-    // marcador, como no Scribe acima, e a escada recusa a escolha incompleta
-    // com a frase que o cartão mostra. Sem chave `custom` utilizável, o degrau
-    // não existe e o anúncio diz o degrau que o worker de fato roda.
-    servicoCompativelEscolhido: async () => {
-      const b = bindings.get("transcricao_de_audio");
-      if (!b?.is_enabled || b.provider !== PROVEDOR_DE_SERVICO_COMPATIVEL) return null;
-      if (!chaveExiste(PROVEDOR_DE_SERVICO_COMPATIVEL)) return null;
-      return {
-        apiKey: "chave-existente",
-        baseUrl: b.base_url,
-        modelId: b.model_id,
-        languages: b.languages ?? null,
-      };
-    },
+  const transcricao = await transcricaoDaOrganizacao({
+    padraoDaOrganizacao,
+    credenciais: (credsRes.data ?? []) as CredencialParaTranscrever[],
+    binding: bindings.get(PONTO_TRANSCRICAO_DE_AUDIO) ?? null,
   });
 
   const assistenteLigado = empresaHabilitouAssistente(orgRes.data?.settings)
@@ -575,6 +528,10 @@ export async function PUT(req: NextRequest): Promise<Response> {
       .select("id, provider")
       .eq("id", corpo.credential_id)
       .eq("organization_id", org.orgId)
+      // Só a chave que o motor de fato carrega: uma desativada ou nunca conferida não paga nada,
+      // e com ela o ponto pularia a régua do plano abaixo.
+      .eq("is_active", true)
+      .not("validated_at", "is", null)
       .maybeSingle();
     if (!cred) return fail("credencial_invalida", t("chave não encontrada nesta organização"), 422);
     if (cred.provider !== corpo.provider) {
@@ -615,6 +572,20 @@ export async function PUT(req: NextRequest): Promise<Response> {
       ),
       422,
     );
+  }
+
+  // Ponto de modelo FIXO (transcrição, embedding) usa o que o produto escolheu, e não um modelo de
+  // conversa: a lista do dono não o contém, e recusá-lo travaria o "Automático".
+  if (!ponto.fixo && !corpo.credential_id && !corpo.base_url) {
+    const liberados = await modelosDoPlano(createAdminClient(), org.orgId, corpo.provider);
+    if (liberados && !liberados.has(idDoModelo(corpo.provider, corpo.model_id))) {
+      // Regravar o que já valia (ligar, desligar) não é troca de modelo.
+      const { data: atual } = await db
+        .from("ai_purpose_bindings").select("provider, model_id").eq("organization_id", org.orgId).eq("purpose", corpo.purpose).maybeSingle();
+      if (atual?.provider !== corpo.provider || atual?.model_id !== corpo.model_id) {
+        return fail(MODELO_FORA_DO_PLANO, t(FRASE_DO_MODELO_FORA_DO_PLANO), 422);
+      }
+    }
   }
 
   const { data: gravado, error } = await db
@@ -764,6 +735,11 @@ export async function PATCH(req: NextRequest): Promise<Response> {
         `o catálogo de ${corpo.provider} ainda não foi sincronizado nesta instalação, então não deu para conferir "${corpo.default_model}" — se o identificador estiver errado, todo ponto que herda o padrão vai falhar.`,
       ),
     ];
+  }
+
+  const liberados = await modelosDoPlano(createAdminClient(), org.orgId, corpo.provider);
+  if (liberados && !liberados.has(idDoModelo(corpo.provider, corpo.default_model))) {
+    return fail(MODELO_FORA_DO_PLANO, t(FRASE_DO_MODELO_FORA_DO_PLANO), 422);
   }
 
   // ⚠️ CLIENTE ADMIN, E NÃO É ATALHO: a RLS de `organizations` só deixa

@@ -30,6 +30,7 @@ import { parseServiceBoundary } from '@/lib/atendimento/fronteira';
 import { sendWithLedger, pgSendLedger, type SendOutcome } from './send-ledger';
 import { registrarCustoDeVoz, resolverCaminhoDeVoz, VozLedgerTerminalError } from './send-voice';
 import type { FormatoDaVoz } from '@/lib/ai/voz/formato';
+import type { MotivoDaVoz } from '@/lib/ai/voz/motivo';
 import { logger } from '@/lib/logger';
 export type { SendOutcome, SendLedgerStatus } from './send-ledger';
 
@@ -96,6 +97,7 @@ export interface SendMessageInput {
    */
   voz?: {
     textoOriginal: string;
+    motivo: MotivoDaVoz;
     apiKey: string;
     voiceId: string;
     modelId?: string;
@@ -140,6 +142,11 @@ export interface SendMessageInput {
    * IA sem depender de cruzar o caminho do Storage.
    */
   materialId?: string;
+  /**
+   * A cobrança que ESTA mensagem entrega (ADR-0009): vira o ponteiro no `metadata`
+   * da linha, de onde a conversa desenha o cartão. Só o servidor a preenche.
+   */
+  cobrancaId?: string;
   /**
    * A mensagem desta conversa que ESTA resposta cita (#4880, ponto 2) — o id da
    * NOSSA linha (`messages.id`), nunca o do provider.
@@ -329,6 +336,7 @@ export async function sendTurnMessage(
           jobId: input.jobId,
           caracteres: r.caracteres,
           modelId: input.voz.modelId ?? 'eleven_multilingual_v2',
+          motivo: input.voz.motivo,
         });
       }
     } catch (err) {
@@ -339,6 +347,14 @@ export async function sendTurnMessage(
           return { kind: 'already_sent', idempotencyKey: err.key, crmMessageId: err.crmMessageId };
         if (err.kind === 'failed_permanent')
           return { kind: 'failed', idempotencyKey: err.key, crmMessageId: err.crmMessageId, permanente: true };
+        if (err.kind === 'failed_uncertain')
+          return {
+            kind: 'failed',
+            idempotencyKey: err.key,
+            crmMessageId: err.crmMessageId,
+            permanente: true,
+            incerto: true,
+          };
         return { kind: 'blocked', idempotencyKey: err.key };
       }
       // ⚠️ ACHADO NA REVISÃO, ANTES DA FASE 7: isto já foi `throw err` — e
@@ -377,6 +393,7 @@ export async function sendTurnMessage(
           // Nunca vem do corpo de uma requisição pública (ver o comentário de
           // `aiVoiceDerivedText` em `HandlerCtx`) — só este seam a preenche.
           ...(input.voz && vozResolvida ? { aiVoiceDerivedText: input.voz.textoOriginal } : {}),
+          ...(input.cobrancaId ? { cobrancaId: input.cobrancaId } : {}),
         },
         corpoDoEnvio(input, idempotencyKey, vozResolvida),
       );

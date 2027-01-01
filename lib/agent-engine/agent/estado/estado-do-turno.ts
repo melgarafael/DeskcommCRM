@@ -28,7 +28,8 @@ export interface EstadoDoTurno {
   confirmedStage: LeadStage | null;
   /**
    * Lido pelo `casePromiseGate` (#1873): true só depois de `schedule_followup` AGENDAR com
-   * sucesso neste turno. Libera apenas a promessa de retorno do próprio assistente.
+   * sucesso neste turno, ou de `crm_solicitar_pagamento` deixar a cobrança com a equipe
+   * (ADR-0009). Libera só a promessa de retorno, nunca a de passar a conversa.
    */
   followupAgendadoNesteTurno: boolean;
   /**

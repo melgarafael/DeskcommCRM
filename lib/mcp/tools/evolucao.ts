@@ -148,6 +148,7 @@ export const crmListImprovementProposals: McpToolDefinition<typeof propostasInpu
       .from("flywheel_distiller_proposals")
       .select("id, run_id, dataset, type, target, content, evidence, proposed_at")
       .eq("organization_id", ctx.organizationId)
+      .is("evidence->>descartada_em", null)
       .order("proposed_at", { ascending: false })
       .limit(input.limite);
 

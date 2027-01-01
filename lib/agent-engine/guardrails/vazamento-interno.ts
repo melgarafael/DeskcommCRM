@@ -51,6 +51,7 @@
  * sonda que NÃO podem barrar, os vazamentos medidos e os controles que DEVEM barrar, e o
  * resíduo de falso-positivo ACEITO — congelado, não escondido. Regressão reprova o CI.
  */
+import { CAMINHO_DO_INICIO_MCP, ehUrlDeInicioMcp } from '@/lib/mcp/servidor-externo/do-agente/enderecos';
 import { TOOL_CATALOG, catalogEntry } from '@/lib/mcp/tools/catalog';
 import { CHANNEL_CAPABILITIES } from '@/lib/channels/capabilities';
 
@@ -466,6 +467,16 @@ function achaSnakeCase(texto: string): Achado[] {
   return achados;
 }
 
+// #7082: o próprio link de autorização contém a palavra "mcp". Confira o endereço
+// inteiro ANTES de normalizar caixa e acentos. Só a cópia lida pelo detector muda.
+function semLinkDeAutorizacao(body: string): string {
+  if (!body.includes(CAMINHO_DO_INICIO_MCP)) return body;
+  return body.replace(/\S+/g, (token) => {
+    const url = token.replace(/^[("'<«\[]|[.,;:!)"'>»\]]+$/g, '');
+    return ehUrlDeInicioMcp(url) ? ' ' : token;
+  });
+}
+
 /**
  * True se a candidata leva vocabulário interno ao cliente. Determinístico, sem I/O.
  * Vazio/whitespace = false.
@@ -473,16 +484,16 @@ function achaSnakeCase(texto: string): Achado[] {
 export function detectarVazamentoInterno(
   body: string,
   /**
-   * `linkDoCliente`: a mensagem vai ao cliente, e o UUID que é segmento do caminho
-   * de um link público pode passar (`uuidEmLinkPublico`). Padrão `false`: a
-   * tradução de erro de ferramenta (`traduzirErroCru`) segue barrando qualquer UUID.
+   * `linkDoCliente`: admite o link de autorização da instalação e o UUID que é
+   * segmento do caminho de um link público. A tradução de erro de ferramenta
+   * (`traduzirErroCru`) continua sem essas exceções por padrão.
    */
   opcoes: { linkDoCliente?: boolean } = {},
 ): VazamentoInterno {
   if (body.trim() === '') return { achou: false, termos: [], categorias: [] };
   // Duas visões do MESMO texto: a regra (A) precisa da caixa (ver `RE_SNAKE_CASE`), todas
   // as outras precisam da uniformidade de minúsculas.
-  const comCaixa = semDiacriticos(body);
+  const comCaixa = semDiacriticos(opcoes.linkDoCliente ? semLinkDeAutorizacao(body) : body);
   const texto = comCaixa.toLowerCase();
 
   const achados: Achado[] = achaSnakeCase(comCaixa);
