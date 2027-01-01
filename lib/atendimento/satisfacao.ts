@@ -119,6 +119,10 @@ export function lerOpcaoDaSatisfacao(settings: unknown): OpcaoDaSatisfacao {
 export function lerNotaDaResposta(texto: string | null | undefined): number | null {
   if (typeof texto !== "string") return null;
   const limpo = texto
+    // Preserve every digit before stripping decorative emoji. Keycaps can
+    // omit the variation selector, and dropping 🔟 would turn 🔟5 into a 5.
+    .replace(/([0-9])\uFE0F?\u20E3/gu, "$1")
+    .replace(/\u{1F51F}/gu, "10")
     .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{2705}\u{274C}]/gu, " ")
     .replace(/^(?:nota|minha nota(?: e| é)?)\s*[:\-]?\s*/iu, "")
     .trim();
