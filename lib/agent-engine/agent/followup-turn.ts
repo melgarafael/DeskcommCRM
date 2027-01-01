@@ -198,6 +198,11 @@ export const followupTurnPayloadSchema = z
     template_values: variaveisDoModeloSchema.optional(),
     /** action mode `ai_message` — modelo aprovado que sai no lugar da IA com a janela de 24 h fechada. */
     fallback_template_id: z.string().uuid().optional(),
+    /**
+     * #6130 — quantas bolhas do passo já saíram pelos jobs anteriores. Gravado
+     * por `rescheduleReentry`; ausente = nenhuma.
+     */
+    bolhas_ja_entregues: z.number().int().min(0).optional(),
     volta_index: z.number().int().optional(),
     volta_total: z.number().int().optional(),
     classes: z.array(z.string()).optional(),
@@ -568,15 +573,7 @@ export function createFollowupTurnHandler(deps: FollowupTurnDeps) {
               'passo adiado por pessoa no comando sem completeFollowupTurn — o enrollment não saberia do adiamento',
             );
           }
-          // #6130 — O ADIAMENTO DO PORTÃO DO COMEÇO MANTÉM O MESMO JOB.
-          //
-          // Antes daqui saía uma reentrada (`rescheduleReentry` → cron `at`), e o
-          // cron enfileirava um job de ID NOVO na reconferência. Quando o passo
-          // já entregou bolhas, a identidade do ledger é `(job_id, seq)`: o job
-          // novo leria a bolha 1 como não enviada e a mandaria de novo ao
-          // cliente. `rescheduleJob` devolve ESTE job à fila para `pessoa.ate`,
-          // sem gastar tentativa — o mesmo contrato do adiamento no meio do
-          // passo (ver o ramo de `pausaDoPasso` em sendFixedOutbound).
+          await rescheduleReentry(pool, { tenantId, leadId, jobId: job.id, at: pessoa.ate, payload: job.payload });
           await complete(pool, {
             jobId: job.id,
             jobClaim: claimOfJob(job),
@@ -590,23 +587,7 @@ export function createFollowupTurnHandler(deps: FollowupTurnDeps) {
               janelaRegulatoria: await janelaRegulatoriaDoCanal(pool, tenantId, target.channelSessionId),
             },
           });
-          const reenfileirado = await rescheduleJob(pool, job.id, ctx.workerId, {
-            delayMs: Math.max(pessoa.ate.getTime() - agora.getTime(), 1_000),
-            reason: 'pessoa no comando — passo adiado para a reconferência',
-            acquiredAt: carimboExigido(claimOfJob(job)),
-          });
-          withFields(deps.log, {
-            job_id: job.id,
-            tenant_id: tenantId,
-            lead_id: leadId,
-            enrollment_id: payload.followup_enrollment_id,
-          }).info('passo adiado por pessoa no comando — o mesmo job volta na reconferência', {
-            next_run_at: pessoa.ate.toISOString(),
-            reenfileirado: reenfileirado !== null,
-          });
-          // O job já saiu de 'running' pelo `rescheduleJob`: o worker não deve
-          // concluí-lo nem re-tentá-lo (mesmo contrato do meio do passo).
-          throw new JobSettledError('pessoa no comando — passo adiado, sem retentativa');
+          return;
         }
       }
       const { rows: inscricaoRows } = await pool.query<{ current_node_id: string; status: string }>(
@@ -2177,7 +2158,15 @@ async function sendFixedOutbound(
             ...(efetivo.comoNotaDeVideo ? { comoNotaDeVideo: true as const } : {}),
           };
         });
-  const textoVaiAoCliente = bolhasDoPasso(body, midiasQueChegamAoCliente, textoAntesDoAudio).some(
+  // #6130 — o passo adiado depois de entregar bolhas volta num job de id novo,
+  // que o ledger `(job_id, seq)` não liga ao anterior: só as que faltam contam.
+  const jaEntregues = bolhasJaEntregues(job.payload);
+  const bolhasQueFaltam = bolhasDoPasso(body, midiasQueChegamAoCliente, textoAntesDoAudio).slice(jaEntregues);
+  if (bolhasQueFaltam.length === 0) {
+    runLog.info('envio fixo concluído — todas as bolhas saíram antes do adiamento', { bolhas_enviadas: jaEntregues });
+    return { kind: 'sent' };
+  }
+  const textoVaiAoCliente = bolhasQueFaltam.some(
     (bolha) => bolha.body.trim() !== '' && (bolha.media === undefined || midiaAceitaLegenda(bolha.media)),
   );
   let corpo = body;
@@ -2301,7 +2290,15 @@ async function sendFixedOutbound(
     body: corpo,
     // #5475 — quando o texto não sai (áudio, figurinha, nota de vídeo), a chave
     // é o arquivo; nos demais a cadeia usa o `body` final.
-    ...(textoVaiAoCliente ? {} : { chaveDeRepeticao: chaveDaCopia({ body: corpo, midia: midiasQueChegamAoCliente[0] }) }),
+    // #6130 — na retomada, o texto que já saiu não pode colidir com ele mesmo.
+    ...(textoVaiAoCliente
+      ? {}
+      : {
+          chaveDeRepeticao:
+            jaEntregues > 0
+              ? chaveDaCopia({ body: `[arquivo] ${bolhasQueFaltam[0]?.media?.url ?? ''}`, midia: bolhasQueFaltam[0]?.media })
+              : chaveDaCopia({ body: corpo, midia: midiasQueChegamAoCliente[0] }),
+        }),
     optedOutThisTurn,
     crmDailyLimit: null,
     now: clock(),
@@ -2328,7 +2325,8 @@ async function sendFixedOutbound(
           db: pool,
           organizationId: tenantId,
           // template (modelo) não conta nem leva: o corpo aprovado pelo canal não se altera.
-          conversationId: modelo === undefined ? conversationId : null,
+          // Retomada (#6130): a mensagem já foi contada quando a 1ª bolha saiu.
+          conversationId: jaEntregues > 0 ? null : modelo === undefined ? conversationId : null,
           via: "followup",
           // A mesma intenção do `channel.send` abaixo: o `queued` lança no `switch`
           // mais abaixo e o retry genérico da fila re-roda este job (gasta tentativa).
@@ -2354,8 +2352,9 @@ async function sendFixedOutbound(
           const dormir = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
           let ultimo: Awaited<ReturnType<typeof channel.send>> | undefined;
           for (let indice = 0; indice < bolhas.length; indice += 1) {
+            if (indice < jaEntregues) continue;
             const bolha = bolhas[indice]!;
-            if (indice > 0 && pausaEntreBolhas !== null) {
+            if (indice > jaEntregues && pausaEntreBolhas !== null) {
               await dormir(
                 pausaEntreBolhas.throttleMs + Math.floor(Math.random() * pausaEntreBolhas.jitterMaxMs),
               );
@@ -2605,6 +2604,10 @@ async function aberturaDaJanelaDeDisparo(
  * de origem: dois runs do MESMO job (retry pós-crash) criam UM só cron. staggerWindowMs
  * 0 de propósito — o jitter anti-ban já está embutido em `at` (nextAllowedAt do gate),
  * não é um número novo escondido.
+ *
+ * #6130 — O CRON CRIA UM JOB DE ID NOVO, e a identidade do ledger é `(job_id, seq)`:
+ * sem aviso, o job novo reenviaria as bolhas que este já entregou. Todo adiamento
+ * passa por aqui, então é aqui que o payload leva quantas já saíram.
  * ponytail: check-then-insert é seguro porque o followup_turn de um lead roda numa lane
  * serializada (F2-03) e o retry é sequencial; se um dia rodar concorrente por lead, vira
  * unique index parcial em (tenant_id, lead_id, payload->>'reschedule_of').
@@ -2621,11 +2624,48 @@ async function rescheduleReentry(
   if (rowCount !== null && rowCount > 0) {
     return; // já re-agendado para este job (idempotência)
   }
+  const entregues = await contarBolhasEntregues(pool, input);
   await scheduleCronJob(pool, input.tenantId, {
     leadId: input.leadId,
     spec: { kind: 'at', at: input.at },
     jobKind: 'followup_turn',
-    payload: { ...input.payload, reschedule_of: input.jobId },
+    payload: {
+      ...input.payload,
+      reschedule_of: input.jobId,
+      ...(entregues > 0 ? { bolhas_ja_entregues: entregues } : {}),
+    },
     staggerWindowMs: 0,
   });
+}
+
+/** `bolhas_ja_entregues` do payload; qualquer outra coisa vale zero. */
+function bolhasJaEntregues(payload: Record<string, unknown>): number {
+  const n = payload.bolhas_ja_entregues;
+  return typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : 0;
+}
+
+/**
+ * Quantas bolhas do passo já saíram: as dos jobs anteriores (payload) mais as
+ * deste, contadas em sequência no ledger.
+ *
+ * `queued` conta: a mensagem está retida no canal e sai sozinha quando ele volta,
+ * então o job novo a mandaria em dobro. A `messages` entra porque um crash entre o
+ * envio e o ledger deixa a linha em `requested` com a mensagem já entregue (a PK
+ * dela é a chave do ledger, como em `reconcileAcceptedSend`).
+ */
+export async function contarBolhasEntregues(
+  pool: pg.Pool,
+  input: { tenantId: string; jobId: string; payload: Record<string, unknown> },
+): Promise<number> {
+  const { rows } = await pool.query<{ seq: number }>(
+    `select l.seq from send_ledger l
+       left join messages m on m.organization_id = l.organization_id and m.id = l.id
+      where l.organization_id = $1 and l.job_id = $2
+        and (l.status in ('accepted', 'queued') or m.status in ('queued', 'sent', 'delivered', 'read'))
+      order by l.seq`,
+    [input.tenantId, input.jobId],
+  );
+  let entregues = bolhasJaEntregues(input.payload);
+  for (const { seq } of rows) if (Number(seq) === entregues + 1) entregues += 1;
+  return entregues;
 }
