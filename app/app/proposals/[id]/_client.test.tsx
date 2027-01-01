@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiClient } from "@/lib/api/client";
@@ -558,6 +559,30 @@ describe("ProposalEditorClient — Enviar envia o que está NA TELA", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/recarregue antes de editar/i);
     expect(post).not.toHaveBeenCalled();
+  });
+});
+
+describe("ProposalEditorClient — nomes ligados aos campos (#7598)", () => {
+  it.each([
+    ["Condições", "Pagamento em 15 dias"],
+    ["Válido até", "2027-02-15"],
+  ] as const)("clicar em «%s» leva ao campo certo", async (nome, valor) => {
+    responderProposta({
+      data: {
+        ...PROPOSTA_BASE,
+        status: "rascunho",
+        ultima_falha_envio: null,
+        condicoes: "Pagamento em 15 dias",
+        valid_until: "2027-02-15",
+      },
+    });
+    render(<ProposalEditorClient id="p1" podeEditar={true} />);
+
+    const campo = await screen.findByLabelText(nome);
+    expect(campo).toHaveValue(valor);
+
+    await userEvent.click(screen.getByText(nome, { selector: "label" }));
+    expect(campo).toHaveFocus();
   });
 });
 

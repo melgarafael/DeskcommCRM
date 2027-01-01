@@ -510,8 +510,9 @@ export function ProposalEditorClient({
       />
 
       <div className="space-y-2">
-        <label className="block text-sm font-medium">{t("Condições")}</label>
+        <label htmlFor="condicoes" className="block text-sm font-medium">{t("Condições")}</label>
         <textarea
+          id="condicoes"
           className="w-full rounded-md border p-2 text-sm disabled:bg-muted"
           value={proposta.condicoes ?? ""}
           disabled={!editavel}
@@ -522,8 +523,9 @@ export function ProposalEditorClient({
       </div>
 
       <div className="space-y-2">
-        <label className="block text-sm font-medium">{t("Válido até")}</label>
+        <label htmlFor="valido-ate" className="block text-sm font-medium">{t("Válido até")}</label>
         <input
+          id="valido-ate"
           type="date"
           className="w-full rounded-md border p-2 text-sm disabled:bg-muted"
           value={proposta.valid_until ?? ""}
