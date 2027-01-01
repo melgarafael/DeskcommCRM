@@ -110,7 +110,7 @@ beforeAll(() => {
   `);
 });
 
-describe("9994 — a porta de escrita do modelo", () => {
+describe("9812 — a porta de escrita do modelo", () => {
   it("CONTROLE POSITIVO: o admin grava o modelo da conexão do aviso de caso, e recebe o valor anterior", () => {
     expect(valor(`${comoMembro(ADMIN_A)}\n${definir(ORG_A, MODELO_A)}`)).toBe("<nulo>");
     expect(modeloGravado(ORG_A)).toBe(MODELO_A);

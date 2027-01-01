@@ -6,6 +6,7 @@
  * cancelar segura o aviso que não saiu, o anti-ban do número é respeitado, o
  * destino nunca é número da própria organização, e nenhum desfecho é `error`.
  */
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import type { CanalDoAviso, DecisaoDePacing } from "@/lib/escalacao/aviso-ao-suporte";
@@ -15,6 +16,7 @@ import type { EventRow } from "@/lib/event-log/dispatcher";
 import {
   aplicaAvisoDeAgendamento,
   aplicaResumoDoDia,
+  createSupabaseAvisoDeAgendamentoDb,
   ehMadrugada,
   type AgendamentoDoAviso,
   type AvisoDeAgendamentoDb,
@@ -721,5 +723,85 @@ describe("número que só manda modelo aprovado (migration 9812)", () => {
     const r = await aplicaAvisoDeAgendamento(deps(TARDE), evento("appointment.created", "ev1", TARDE));
     expect(r.status).toBe("ok");
     expect(mundo.modeloDoEnvio).toEqual([null]);
+  });
+});
+
+describe("carregaConfig — a queda para o modelo do aviso de caso (migration 9812)", () => {
+  const DE_CASO = "66666666-6666-4666-8666-666666666666";
+  const PROPRIO = "77777777-7777-4777-8777-777777777777";
+
+  /** Só o que `carregaConfig` lê: `from(tabela).select().eq("organization_id").maybeSingle()`. */
+  function adminCom(linhas: Record<string, Record<string, unknown>>): SupabaseClient {
+    const from = (tabela: string) => {
+      let org: unknown = null;
+      const q = {
+        select: () => q,
+        eq: (coluna: string, valor: unknown) => {
+          if (coluna === "organization_id") org = valor;
+          return q;
+        },
+        maybeSingle: async () => {
+          const linha = linhas[tabela];
+          return { data: linha && org === ORG ? linha : null, error: null };
+        },
+      };
+      return q;
+    };
+    return { from } as unknown as SupabaseClient;
+  }
+  const naoUsado = async (): Promise<never> => {
+    throw new Error("não usado por carregaConfig");
+  };
+  const doCaso = {
+    carregaCanal: naoUsado,
+    destinoEhDaPropriaOrganizacao: naoUsado,
+    contatoAnonimizado: naoUsado,
+    nomeDoContato: naoUsado,
+    marcaDaOrganizacao: naoUsado,
+    carregaModeloDoAviso: naoUsado,
+  };
+  const daAgenda = (modelo_id: string | null) => ({
+    organization_id: ORG,
+    usa_numero_do_aviso_de_caso: true,
+    channel_session_id: null,
+    telefone_destino: null,
+    grupo_destino: null,
+    ligado: true,
+    lembrar_antes: false,
+    resumo_so_com_agendamento: false,
+    modelo_id,
+  });
+  const doAvisoDeCaso = (modelo_id: string | null) => ({
+    channel_session_id: CANAL,
+    telefone_destino: "+5531999998888",
+    modelo_id,
+  });
+
+  it("sem modelo escolhido aqui, vale o modelo do aviso de caso", async () => {
+    const admin = adminCom({
+      config_aviso_de_agendamento: daAgenda(null),
+      config_aviso_de_caso: doAvisoDeCaso(DE_CASO),
+    });
+    const cfg = await createSupabaseAvisoDeAgendamentoDb(admin, doCaso).carregaConfig(ORG);
+    expect(cfg?.channel_session_id).toBe(CANAL);
+    expect(cfg?.modelo_id).toBe(DE_CASO);
+  });
+
+  it("o modelo escolhido aqui vale mais que o do aviso de caso", async () => {
+    const admin = adminCom({
+      config_aviso_de_agendamento: daAgenda(PROPRIO),
+      config_aviso_de_caso: doAvisoDeCaso(DE_CASO),
+    });
+    const cfg = await createSupabaseAvisoDeAgendamentoDb(admin, doCaso).carregaConfig(ORG);
+    expect(cfg?.modelo_id).toBe(PROPRIO);
+  });
+
+  it("sem modelo nem aqui nem no aviso de caso, fica sem modelo", async () => {
+    const admin = adminCom({
+      config_aviso_de_agendamento: daAgenda(null),
+      config_aviso_de_caso: doAvisoDeCaso(null),
+    });
+    const cfg = await createSupabaseAvisoDeAgendamentoDb(admin, doCaso).carregaConfig(ORG);
+    expect(cfg?.modelo_id).toBeNull();
   });
 });

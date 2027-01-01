@@ -402,3 +402,44 @@ describe("owner reminder retry database claim", () => {
     }
   });
 });
+
+describe("lembrete ao dono — número que só manda modelo aprovado (migration 9812)", () => {
+  const MODELO = "55555555-5555-4555-8555-555555555555";
+  const modelo = { id: MODELO, name: "lembrete_agenda", language: "pt_BR", chave: "1", corpo: "📅 {{1}}" };
+
+  it("o lembrete antes do horário sai DENTRO do modelo escolhido na configuração", async () => {
+    const agora = new Date(INICIO.getTime() - 55 * 60_000);
+    mundo.canal = { id: CANAL, status: "WORKING", archived_at: null, aceitaMensagemLivre: false };
+    mundo.config = { ...mundo.config!, modelo_id: MODELO };
+    const pedidos: (string | null)[] = [];
+    const doEnvio: (typeof modelo | null)[] = [];
+    const deps: Omit<AvisoDeAgendamentoDeps, "origemDoDreno"> = {
+      db: {
+        ...dbDoAviso(agora),
+        carregaModeloDoAviso: async (_o, _c, modeloId) => {
+          pedidos.push(modeloId);
+          return modeloId === MODELO ? { ok: true, modelo } : { ok: false, motivo: "inexistente" };
+        },
+      },
+      transporte: {
+        configurado: async () => true,
+        resolveDestino: async (_o, _c, tel) => `${tel.replace("+", "")}@c.us`,
+        envia: async (_o, _c, _to, body, opcoes) => {
+          mundo.enviadas.push(body);
+          doEnvio.push(opcoes?.modelo ?? null);
+          return { externalId: "x1" };
+        },
+      },
+      pacing: { decide: async () => mundo.pacing, registraEnvio: async () => undefined },
+      clock: () => agora,
+      audita: () => undefined,
+    };
+
+    const r = await aplicaLembretesAoDono(deps, dbDoLembrete(agora), ORG);
+    expect(r.enviados).toBe(1);
+    expect(pedidos).toEqual([MODELO]);
+    expect(doEnvio).toEqual([modelo]);
+    expect(mundo.enviadas[0]).toContain("em 1 hora");
+    expect(mundo.entregas[0]?.status).toBe("enviado");
+  });
+});
