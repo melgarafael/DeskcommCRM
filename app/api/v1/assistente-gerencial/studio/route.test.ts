@@ -107,9 +107,8 @@ describe("GET Studio visual", () => {
     };
     vi.mocked(createClient).mockResolvedValue({ from: vi.fn(() => consulta) } as never);
     expect((await GET(req("tipo=oportunidades&periodo=30"))).status).toBe(200);
-    expect(consulta.eq).toHaveBeenCalledWith("contacts.is_personal", false);
-    expect(consulta.select).toHaveBeenCalledWith(
-      expect.stringContaining("contacts:contact_id!inner()"),
-    );
+    expect(consulta.eq).toHaveBeenCalledWith("contato_pessoal", false);
+    // Sem embed `!inner`: ele descartaria o negócio sem contato (#6008).
+    expect(consulta.select).toHaveBeenCalledWith(expect.not.stringContaining("!inner"));
   });
 });

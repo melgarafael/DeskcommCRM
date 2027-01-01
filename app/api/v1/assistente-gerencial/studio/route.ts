@@ -57,8 +57,8 @@ export async function GET(req: NextRequest): Promise<Response> {
     const desde = new Date(Date.now() - periodo * 86400000).toISOString();
     const consulta = db
       .from("crm_leads")
-      .select("id,title,status,stage_id,owner_user_id,updated_at,contacts:contact_id!inner()")
-      .eq("contacts.is_personal", false)
+      .select("id,title,status,stage_id,owner_user_id,updated_at")
+      .eq("contato_pessoal", false)
       .eq("organization_id", authz.org.orgId)
       .gte("created_at", desde)
       .order("updated_at", { ascending: false })

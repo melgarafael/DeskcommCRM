@@ -20,9 +20,11 @@ export async function resumoDeOportunidades(
   const base = () =>
     db
       .from("crm_leads")
-      .select("id,contacts:contact_id!inner()", { count: "exact", head: true })
+      .select("id", { count: "exact", head: true })
       .eq("organization_id", organizationId)
-      .eq("contacts.is_personal", false)
+      // Campo calculado (migration 9765): o `coalesce` mantém o negócio sem
+      // contato, que um embed `!inner` descartaria (#6008).
+      .eq("contato_pessoal", false)
       .gte("created_at", from)
       .lt("created_at", now.toISOString());
   const [total, abertos, ganhos, perdidos] = await Promise.all([
