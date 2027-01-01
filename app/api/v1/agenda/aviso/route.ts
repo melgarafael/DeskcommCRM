@@ -74,6 +74,12 @@ const corpo = z
      * Ausente = não mexe na escolha salva, como `lembrar_antes`.
      */
     resumo_so_com_agendamento: z.boolean().optional(),
+    /**
+     * O modelo aprovado que leva o aviso pela conexão que só manda modelo
+     * (migration 9812). `null` = texto livre, ou o modelo do aviso de caso
+     * quando o número é o de lá. Ausente = não mexe na escolha salva.
+     */
+    modelo_id: z.string().uuid().nullable().optional(),
     /** `true` = "eu sei que este número é um cliente meu, e quero mesmo assim". */
     confirma_contato: z.boolean().optional(),
   })
@@ -119,6 +125,11 @@ const RECUSAS_DO_RPC = {
     code: "validation_failed",
     status: 422 as const,
     frase: "Esse grupo não é válido. Escolha um grupo da lista.",
+  },
+  aviso_de_agendamento_modelo_invalido: {
+    code: "aviso_modelo_invalido",
+    status: 422 as const,
+    frase: "Esse modelo não é da conexão escolhida. Escolha um dos modelos aprovados dela.",
   },
   aviso_de_agendamento_sem_config: {
     code: "validation_failed",
@@ -274,6 +285,22 @@ export async function PUT(req: NextRequest): Promise<Response> {
     antesSoComAgendamento = Boolean(resumo.data);
   }
 
+  let antesModelo: string | null = null;
+  if (dados.modelo_id !== undefined) {
+    const modelo = await db.rpc(
+      "fn_definir_modelo_do_aviso_de_agendamento" as never,
+      { p_org: authz.org.orgId, p_modelo: dados.modelo_id } as never,
+    );
+    if (modelo.error) {
+      const recusa = Object.entries(RECUSAS_DO_RPC).find(([nome]) =>
+        (modelo.error?.message ?? "").includes(nome),
+      )?.[1];
+      if (recusa) return fail(recusa.code, t(recusa.frase), recusa.status, { requestId });
+      return fail("internal_error", t("Não foi possível salvar o aviso."), 500, { requestId });
+    }
+    antesModelo = typeof modelo.data === "string" ? modelo.data : null;
+  }
+
   // O número entra MASCARADO: `api_audit_log` é append-only e a cascata de
   // LGPD não o alcança.
   void audit({
@@ -300,6 +327,7 @@ export async function PUT(req: NextRequest): Promise<Response> {
             depois_resumo_so_com_agendamento: dados.resumo_so_com_agendamento,
           }
         : {}),
+      ...(dados.modelo_id !== undefined ? { antes_modelo: antesModelo, depois_modelo: dados.modelo_id } : {}),
     },
   });
 
