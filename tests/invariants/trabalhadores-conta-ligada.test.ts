@@ -24,6 +24,7 @@ vi.mock("@/lib/auth/require-role", () => ({
 vi.mock("@/lib/audit", () => ({ audit: async (registro: Record<string, unknown>) => void sessao.registros.push(registro) }));
 
 import * as rContas from "@/app/api/v1/trabalhadores/contas/route";
+import * as rEncerrar from "@/app/api/v1/trabalhadores/executor/encerrar/route";
 import * as rEstado from "@/app/api/v1/trabalhadores/executor/estado/route";
 import * as rReivindicar from "@/app/api/v1/trabalhadores/executor/reivindicar/route";
 import { env } from "@/lib/env";
@@ -32,9 +33,12 @@ import { codigoDeLigar } from "@/lib/trabalhadores/contas-codigo";
 import type { Programa, TrabalhoDoExecutor } from "@/lib/trabalhadores/contratos";
 import { PASSOS, rodarRelogio } from "@/lib/trabalhadores/relogio";
 import type { ContasEExecutor } from "@/lib/trabalhadores/respostas";
+import { montarResumos, type LinhaDeTarefa } from "@/lib/trabalhadores/tarefas";
 
 import { bancoDoNucleo, pedido } from "../support/trabalhadores-nucleo";
-import { abrirEmpresa, criar, execucoes, instalar, membro, pool, sinal, tarefa, valor, type Empresa, type Trabalho } from "./trabalhadores-apoio";
+import {
+  abrirEmpresa, contratar, criar, entregar, execucoes, instalar, linhas, membro, mudar, pool, sinal, tarefa, valor, type Empresa, type Trabalho,
+} from "./trabalhadores-apoio";
 
 /** MÓDULO `trabalhadores`: a conta só trabalha para quem a ligou, e só na entrada que a pessoa confirmou. Só dados fictícios. */
 const SEGREDO = "segredo-ficticio-".repeat(3);
@@ -241,5 +245,200 @@ describe.each(["claude_code", "codex"] as const)("a conta do %s", (programa) => 
     await perderAcesso(ana);
     expect(await sinal(t)).toBe("pare");
     expect(await execucoes(id)).toEqual(["parando/autor_sem_acesso"]);
+  });
+});
+
+/** A conta ligada pelas rotas, e o que o executor diz ao encerrar. */
+async function comConta(programa: Programa = "claude_code") {
+  const e = await abrirEmpresa("America/Sao_Paulo", { programa, modalidade: "conta" });
+  const marca = await entrarNoServidor(programa);
+  const conta = ((await ligar(e, programa, marca)).dados as { id: string }).id;
+  return { e, marca, conta };
+}
+const fechar = async (t: { execucao_id: string; posse_id: string }, motivo: string | null, limite_ate?: string) => {
+  const r = await ler(await rEncerrar.POST(pedido("POST", "executor/encerrar", { execucao_id: t.execucao_id, posse_id: t.posse_id, motivo, limite_ate }, EXECUTOR)));
+  expect(r.status).toBe(200);
+  return (r.dados as { situacao: string }).situacao;
+};
+const daqui = (horas: number) => new Date(Date.now() + horas * 3_600_000).toISOString();
+/** A hora chegou. */
+const voltou = (conta: string) => pool.query("update public.trabalhadores_contas set limite_ate = now() - interval '1 second' where id = $1", [conta]);
+
+describe("a conta chegou ao limite", () => {
+  const limite = (conta: string) => valor<Date | null>("select limite_ate from public.trabalhadores_contas where id = $1", [conta]);
+
+  it("com a hora de volta, a tarefa espera, a tela diz até quando, e ela continua sozinha", async () => {
+    const { e, conta } = await comConta();
+    const id = await criar(e);
+    const volta = daqui(2);
+    const t = (await pegar("claude_code"))!;
+    await pool.query("update public.trabalhadores_execucoes set ponto = '{\"passo\": 3}' where id = $1", [t.execucao_id]);
+    expect(await fechar(t, "limite_do_plano", volta)).toBe("falhou");
+    expect([await tarefa(id), await execucoes(id)]).toEqual(["na_fila", ["falhou/limite_do_plano", "na_fila"]]);
+    // O servidor reiniciou e se diz conectado: a hora continua valendo.
+    expect(await pegar("claude_code")).toBeNull();
+    const linha = await linhas<LinhaDeTarefa>("select * from public.trabalhadores_tarefas where id = $1", [id]);
+    const [resumo] = await montarResumos(bancoDoNucleo(pool), e.org, linha);
+    expect(resumo!.falta).toBe("limite_da_conta");
+    expect(new Date(resumo!.falta_ate!).toISOString()).toBe(volta);
+
+    await voltou(conta);
+    expect((await montarResumos(bancoDoNucleo(pool), e.org, linha))[0]).toMatchObject({ falta: null, falta_ate: null });
+    const de_novo = (await pegar("claude_code"))!;
+    expect([de_novo.tentativa, de_novo.ponto]).toEqual([2, { passo: 3 }]);
+    await entregar({ ...de_novo, organization_id: e.org, tarefa_id: id } as unknown as Trabalho);
+    expect([await fechar(de_novo, null), await tarefa(id)]).toEqual(["concluida", "concluida"]);
+  });
+
+  it("sem hora, no passado ou longe demais, encerra como antes", async () => {
+    const { e, conta } = await comConta();
+    for (const hora of [undefined, daqui(-1), daqui(24 * 6 + 1), "9999-12-31T00:00:00Z"]) {
+      const id = await criar(e);
+      await fechar((await pegar("claude_code"))!, "limite_do_plano", hora);
+      expect([await tarefa(id), await limite(conta)]).toEqual(["falhou/limite_do_plano", null]);
+    }
+  });
+
+  it("três esperas, e a quarta recusa encerra; quando a pessoa manda tentar, valem outras três", async () => {
+    const { e, conta } = await comConta();
+    const id = await criar(e);
+    const recusar = async () => {
+      await voltou(conta);
+      await fechar((await pegar("claude_code"))!, "limite_do_plano", daqui(1));
+      return tarefa(id);
+    };
+    expect([await recusar(), await recusar(), await recusar(), await recusar()]).toEqual(["na_fila", "na_fila", "na_fila", "falhou/limite_do_plano"]);
+    await mudar(e, id, "retomar");
+    expect(await recusar()).toBe("na_fila");
+    expect(await execucoes(id)).toHaveLength(6);
+  });
+
+  it("uma recusa segura todas as tarefas da conta, mesmo com vários pedidos ao mesmo tempo; cancelar funciona na espera", async () => {
+    const { e, conta } = await comConta();
+    const [uma, outra] = [await criar(e), await criar(e, { trabalhador_id: await contratar(e.org, { programa: "claude_code", modalidade: "conta" }) })];
+    const t = (await pegar("claude_code"))!;
+    await fechar(t, "limite_do_plano", daqui(1));
+    expect(await Promise.all([1, 2, 3, 4].map(() => pegar("claude_code")))).toEqual([null, null, null, null]);
+    expect([await tarefa(uma), await tarefa(outra)]).toEqual(["na_fila", "na_fila"]);
+    await mudar(e, uma, "cancelar");
+    await voltou(conta);
+    const seguinte = (await Promise.all([pegar("claude_code"), pegar("claude_code")])).filter(Boolean);
+    expect(seguinte).toHaveLength(1);
+    expect([await tarefa(uma), await tarefa(outra)]).toEqual(["cancelada/cancelada_pela_pessoa", "em_execucao"]);
+  });
+
+  it("não segura outra conta nem a chave, só a posse atual marca a hora, e conectar de novo a apaga", async () => {
+    const { e, marca, conta } = await comConta();
+    await criar(e);
+    const t = (await pegar("claude_code"))!;
+    expect(await fechar({ ...t, posse_id: randomUUID() }, "limite_do_plano", daqui(1))).toBe("posse_perdida");
+    expect(await limite(conta)).toBeNull();
+    await fechar(t, "limite_do_plano", daqui(1));
+    // Repetir o encerramento não empurra a hora.
+    const antes = await limite(conta);
+    await fechar(t, "limite_do_plano", daqui(5));
+    expect(await limite(conta)).toEqual(antes);
+    const de_fora = await comConta("codex");
+    const livre = await criar(de_fora.e);
+    expect(await pegar("codex")).not.toBeNull();
+    expect(await tarefa(livre)).toBe("em_execucao");
+    expect((await ligar(e, "claude_code", marca)).status).toBe(201);
+    expect(await limite(conta)).toBeNull();
+  });
+});
+
+describe("rotina com o login vencido", () => {
+  const rotina = (e: Empresa, colunas: Record<string, unknown> = {}) => {
+    const linha: Record<string, unknown> = {
+      organization_id: e.org, trabalhador_id: e.trabalhador, titulo: "Rotina fictícia", pedido: "Leia o dia fictício", criada_por: e.autor,
+      periodicidade: "diaria", hora: "08:00", fuso: "America/Sao_Paulo", ...colunas,
+    };
+    const nomes = Object.keys(linha);
+    return valor<string>(`insert into public.trabalhadores_rotinas (${nomes.join(", ")}) values (${nomes.map((_, i) => `$${i + 1}`).join(", ")}) returning id`, Object.values(linha));
+  };
+  let minutos = 30;
+  const bater = async (...ids: string[]) => {
+    await pool.query("update public.trabalhadores_rotinas set proxima_em = now() - $2::interval where id = any($1)", [ids, `${(minutos -= 1)} minutes`]);
+    return valor<Record<string, number>>("select public.fn_trabalhadores_agendar('{}')");
+  };
+  const quantas = (id: string) => valor<number>("select count(*)::int from public.trabalhadores_tarefas where rotina_id = $1", [id]);
+  const estado = (id: string) => valor<string>("select concat_ws('/', situacao, motivo_pausa) from public.trabalhadores_rotinas where id = $1", [id]);
+  const avisos = (id: string) => linhas("select status, title from public.agent_inbox_items where ref_id = $1 order by created_at", [id]);
+  const TITULO = "Reconecte a conta: uma rotina dos trabalhadores está esperando";
+
+  it("não cria tarefa, avisa uma vez, e volta sozinha quando a pessoa reconecta", async () => {
+    const { e, marca } = await comConta();
+    const id = await rotina(e);
+    await bater(id);
+    await fechar((await pegar("claude_code"))!, "login_vencido");
+    expect([await situacao(e), await quantas(id)]).toEqual(["vencida", 1]);
+    for (let n = 0; n < 3; n += 1) await bater(id);
+    expect([await quantas(id), await estado(id), await avisos(id)]).toEqual([1, "ativa/login_vencido", [{ status: "open", title: TITULO }]]);
+    expect(await valor("select motivo from public.trabalhadores_disparos where rotina_id = $1 and situacao = 'pulou' limit 1", [id])).toBe("login_vencido");
+
+    // O servidor reinicia e o programa ainda se acha conectado, na mesma entrada: só a pessoa reabre.
+    await entrarNoServidor("claude_code", null, marca);
+    await bater(id);
+    expect([await situacao(e), await quantas(id), await estado(id)]).toEqual(["vencida", 1, "ativa/login_vencido"]);
+
+    const nova = await entrarNoServidor("claude_code");
+    expect((await ligar(e, "claude_code", nova)).status).toBe(201);
+    await valor("select public.fn_trabalhadores_agendar('{}')");
+    expect([await estado(id), await avisos(id)]).toEqual(["ativa", [{ status: "resolved", title: TITULO }]]);
+    await bater(id);
+    expect(await quantas(id)).toBe(2);
+  });
+
+  it("outro titular, outro programa e a chave seguem criando", async () => {
+    const { e } = await comConta();
+    const presa = await rotina(e);
+    await pool.query("update public.trabalhadores_contas set situacao = 'vencida', sessao = null where organization_id = $1", [e.org]);
+    const colega = await membro(e.org);
+    const livres = [
+      await rotina(e, { trabalhador_id: await contratar(e.org, { programa: "codex", modalidade: "conta" }) }),
+      await rotina(e, { trabalhador_id: await contratar(e.org, { programa: "claude_code", modalidade: "chave" }) }),
+      await rotina(e, { criada_por: colega, trabalhador_id: await contratar(e.org) }),
+      await rotina(await abrirEmpresa("America/Sao_Paulo", { programa: "claude_code", modalidade: "conta" })),
+    ];
+    await bater(presa, ...livres);
+    expect(await Promise.all([presa, ...livres].map(quantas))).toEqual([0, 1, 1, 1, 1]);
+    // O colega, com a conta dele no lugar da que venceu.
+    await pool.query("update public.trabalhadores_contas set situacao = 'desconectada' where organization_id = $1", [e.org]);
+    const nova = await entrarNoServidor("claude_code");
+    expect((await ligar({ org: e.org, autor: colega }, "claude_code", nova)).status).toBe(201);
+    const dele = await rotina(e, { criada_por: colega });
+    await bater(dele);
+    expect(await quantas(dele)).toBe(1);
+  });
+
+  it("servidor reiniciando não conta como login vencido, e a validade que passou conta", async () => {
+    const { e, conta } = await comConta();
+    const id = await rotina(e);
+    await pool.query("update public.trabalhadores_contas set situacao = 'vencida' where id = $1", [conta]);
+    await pool.query("update public.trabalhadores_executores set saudavel = false");
+    await bater(id);
+    expect([await quantas(id), await estado(id)]).toEqual([1, "ativa"]);
+    await pool.query("update public.trabalhadores_contas set situacao = 'conectada', valida_ate = now() - interval '1 minute' where id = $1", [conta]);
+    await bater(id);
+    expect(await estado(id)).toBe("ativa/login_vencido");
+  });
+
+  it("conectada de novo enquanto a execução antiga rodava: a recusa dela não derruba a ligação nova", async () => {
+    const { e, marca } = await comConta();
+    await criar(e);
+    const t = (await pegar("claude_code"))!;
+    expect((await ligar(e, "claude_code", marca)).status).toBe(201);
+    await fechar(t, "login_vencido");
+    expect(await situacao(e)).toBe("conectada");
+  });
+
+  it("com a tarefa esperando o limite, a rotina não empilha outra", async () => {
+    const { e } = await comConta();
+    const id = await rotina(e);
+    await bater(id);
+    await fechar((await pegar("claude_code"))!, "limite_do_plano", daqui(1));
+    await bater(id);
+    await bater(id);
+    expect([await quantas(id), await estado(id)]).toEqual([1, "ativa"]);
   });
 });

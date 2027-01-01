@@ -280,6 +280,8 @@ export const encerrarSchema = z.strictObject({
   posse_id: z.uuid(),
   motivo: z.enum(MOTIVOS_DO_EXECUTOR).nullable().default(null),
   uso: usoSchema.optional(),
+  /** Com `limite_do_plano`: quando o fornecedor disse que a conta volta. Ausente: ele não disse. */
+  limite_ate: z.iso.datetime({ offset: true }).optional(),
 });
 export const estadoDoExecutorSchema = z.strictObject({
   programa: z.enum(PROGRAMAS),

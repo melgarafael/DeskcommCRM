@@ -383,6 +383,7 @@ export const O_QUE_FAZER: Record<MotivoDeEncerramento, string> = {
 
 /** O passo seguinte de uma rotina que o sistema pausou. */
 export const RETOMAR_A_ROTINA: Record<string, string> = {
+  login_vencido: "Depois, reconecte a conta em Configurações › Configurar trabalhadores. A rotina volta sozinha.",
   autor_sem_acesso: "Para assumir a rotina, toque em “Editar”, salve e ligue de novo.",
   pedido_vazio: "Toque em “Editar”, escreva o que a equipe deve fazer e ligue de novo.",
   referencia_de_outra_empresa: "Toque em “Editar”, escolha de novo quem faz e ligue de novo.",

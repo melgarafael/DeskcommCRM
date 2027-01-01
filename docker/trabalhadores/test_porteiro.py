@@ -979,6 +979,21 @@ with contextlib.redirect_stderr(erros):
         assert len(p.crm_falso.fila) == 1
 
     @caso
+    def e7a_so_a_hora_de_volta_que_faz_sentido_vai_ao_crm():
+        agora = int(time.time())
+        for nome, motivo, ate, vai in (("volta", "limite_do_plano", agora + 7200, True), ("passado", "limite_do_plano", agora - 60, False),
+                                       ("absurda", "limite_do_plano", 9e18, False), ("sem", "limite_do_plano", None, False),
+                                       ("outro", "login_vencido", agora + 7200, False)):
+            p = subir("hora-" + nome, aberta=False, crm=crm_falso(trabalho()))
+            prog = Programa(p)
+            prog.pronto()
+            assert prog("proxima")[0] == 200
+            prog("fim", fim(motivo, limite_ate=ate))
+            corpo = encerrou(p)
+            assert ("limite_ate" in corpo) is vai, (nome, corpo)
+            assert not vai or datetime.fromisoformat(corpo["limite_ate"]).timestamp() == ate
+
+    @caso
     def e7_perdeu_o_acesso_pausa_e_nao_passa_para_a_chave():
         for motivo, situ in (("login_vencido", "vencida"), ("limite_do_plano", "limite_atingido")):
             p = subir("pausa-" + motivo, aberta=False, crm=crm_falso(trabalho(), trabalho()))

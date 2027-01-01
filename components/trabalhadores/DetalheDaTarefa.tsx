@@ -201,7 +201,7 @@ function Atribuir({ tarefa }: { tarefa: TarefaDetalhe }) {
 }
 
 function OQueFaltaDeVoce({ tarefa: x }: { tarefa: TarefaDetalhe }) {
-  const { t } = useFormato();
+  const { t, tag, fuso } = useFormato();
   const motivo = useMotivo();
   const titulo = useTitulo();
   // Com o texto apagado, o servidor não aceita mais resposta: a pergunta fica só na conversa.
@@ -247,7 +247,9 @@ function OQueFaltaDeVoce({ tarefa: x }: { tarefa: TarefaDetalhe }) {
             ) : null
           }
         >
-          {x.falta ? `${t(FALTA_PARA_COMECAR[x.falta])}.` : x.motivo === "conta_de_outra_pessoa" ? <EsperaPelaConta tarefa={x} /> : t(esperaConhecida(x.motivo))}
+          {x.falta_ate
+            ? t("O limite de uso da conta foi atingido. A tarefa espera até {data} e continua sozinha.").replace("{data}", dataHora(x.falta_ate, tag, fuso))
+            : x.falta ? `${t(FALTA_PARA_COMECAR[x.falta])}.` : x.motivo === "conta_de_outra_pessoa" ? <EsperaPelaConta tarefa={x} /> : t(esperaConhecida(x.motivo))}
           {naConfiguracao && !administra ? <p>{t("Só um administrador muda isso. Peça a quem administra a empresa.")}</p> : null}
         </Aviso>
       ) : null}

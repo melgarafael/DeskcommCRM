@@ -47,6 +47,14 @@ async function tarefaDoRelatorio(admin: SupabaseClient, orgId: string, relatorio
   return execucao.tarefa_id;
 }
 
+async function execucaoConcluida(admin: SupabaseClient, orgId: string, relatorio: RelatorioLido): Promise<boolean> {
+  const { situacao } = await ler<{ situacao: string }>(
+    "execução",
+    admin.from("trabalhadores_execucoes").select("situacao").eq("organization_id", orgId).eq("id", relatorio.execucao_id).single(),
+  );
+  return situacao === "concluida";
+}
+
 /** Só os contatos que podem aparecer aqui. Quem falta é pessoal, anonimizado ou não existe mais. */
 export async function nomesDasConversas(admin: SupabaseClient, orgId: string, conversas: string[]): Promise<Map<string, string>> {
   const linhas = await buscaEmLotes<{ id: string; contact_id: string }>([...new Set(conversas)], (lote) =>
@@ -85,6 +93,8 @@ export async function lerAnalise(
     lerAchados(admin, orgId, userId, id),
     fusoDaEmpresa(admin, orgId),
   ]);
+  // Sem entrega, só vale a da primeira versão do módulo, que não a gravava: o resto é gravação que parou no meio.
+  if (!entrega && !(await execucaoConcluida(admin, orgId, relatorio))) return null;
   const trabalhador = quem.trabalhador_id
     ? await ler<{ id: string; nome: string } | null>(
         "trabalhador",

@@ -103021,7 +103021,7 @@ end;
 $$;
 revoke execute on function public.fn_recebimentos_do_contato_redigidos() from public, anon, authenticated;
 
--- ---- módulo opcional Trabalhadores (migrations 9842 e 9853) ----
+-- ---- módulo opcional Trabalhadores (migrations 9842, 9853 e 9860) ----
 create or replace function public.fn_trabalhadores_provisionar()
 returns void language plpgsql security definer set search_path = public, pg_temp as $f$
 declare
@@ -103197,6 +103197,8 @@ begin
     on public.trabalhadores_contas (programa) where modalidade = 'conta' and situacao <> 'desconectada';
   -- De qual entrada na conta, no servidor, esta ligação nasceu. Entrou alguém de novo: a marca é outra, e a ligação espera o código.
   alter table public.trabalhadores_contas add column if not exists sessao text;
+  -- Até quando o fornecedor recusa esta conta por limite de uso. Nulo ou no passado: nada a segura.
+  alter table public.trabalhadores_contas add column if not exists limite_ate timestamptz;
 
   alter table public.trabalhadores_equipe
     drop constraint if exists trabalhadores_equipe_papel_check,
@@ -105123,8 +105125,15 @@ begin
   update public.trabalhadores_execucoes set situacao = p_situacao, motivo_falha = p_motivo, terminada_em = clock_timestamp(),
          reservado_microdolares = 0
    where organization_id = p_org and id = p_execucao and situacao in ('na_fila', 'rodando', 'parando')
-   returning tentativa, continua_de, api_token_id, custo_microdolares into v_execucao;
+   returning tentativa, continua_de, api_token_id, custo_microdolares, conta_id, iniciada_em into v_execucao;
   if not found then return; end if;
+  -- O fornecedor recusou este login: sem a marca da entrada, a ligação espera a pessoa conectar de novo, mesmo que o servidor
+  -- reinicie e volte a se dizer conectado. Quem já conectou de novo enquanto ela rodava fica como está.
+  if p_motivo = 'login_vencido' then
+    update public.trabalhadores_contas set situacao = 'vencida', sessao = null, situacao_em = clock_timestamp()
+     where organization_id = p_org and id = v_execucao.conta_id and modalidade = 'conta' and situacao <> 'desconectada'
+       and conectada_em <= v_execucao.iniciada_em;
+  end if;
   update public.api_tokens set revoked_at = now()
    where id = v_execucao.api_token_id and organization_id = p_org and revoked_at is null;
   update public.trabalhadores_tarefas set gasto_microdolares = gasto_microdolares + coalesce(v_execucao.custo_microdolares, 0)
@@ -105142,6 +105151,19 @@ begin
      and not exists (select 1 from public.trabalhadores_execucoes
                       where organization_id = p_org and id = v_execucao.continua_de and situacao = 'falhou'
                         and motivo_falha in ('fornecedor_fora', 'executor_caiu')) then
+    perform public.fn_trabalhadores_enfileirar(p_org, v_tarefa.id, null);
+    return;
+  end if;
+  -- A conta chegou ao limite e o fornecedor disse quando volta: a próxima tentativa espera na fila, e `reivindicar` segura a
+  -- conta até lá. Três esperas desde que uma pessoa mandou tentar; a quarta recusa encerra. Seis dias, porque a fila desiste em sete.
+  if p_situacao = 'falhou' and p_motivo = 'limite_do_plano'
+     and exists (select 1 from public.trabalhadores_contas
+                  where organization_id = p_org and id = v_execucao.conta_id and modalidade = 'conta'
+                    and limite_ate > now() and limite_ate <= now() + interval '6 days')
+     and (select count(*) from public.trabalhadores_execucoes
+           where organization_id = p_org and tarefa_id = v_tarefa.id and motivo_falha = 'limite_do_plano'
+             and terminada_em > coalesce((select max(created_at) from public.trabalhadores_eventos
+                                           where organization_id = p_org and tarefa_id = v_tarefa.id and tipo = 'tarefa_retomada'), '-infinity')) <= 3 then
     perform public.fn_trabalhadores_enfileirar(p_org, v_tarefa.id, null);
     return;
   end if;
@@ -105166,12 +105188,12 @@ end;
 $f$;
 revoke execute on function public.fn_trabalhadores_fechar(uuid, uuid, text, text) from public, anon, authenticated, service_role;
 
--- Quem diz que terminou bem é o que ficou gravado, não o executor.
+-- Quem diz que terminou bem é o que ficou gravado, não o executor. O relatório sozinho não conta: a entrega vem por último, e
+-- sem ela a gravação da análise parou no meio.
 create or replace function public.fn_trabalhadores_entregou(p_org uuid, p_execucao uuid)
 returns boolean language plpgsql stable security definer set search_path = public, pg_temp as $f$
 begin
   return exists (select 1 from public.trabalhadores_entregas where organization_id = p_org and execucao_id = p_execucao)
-      or exists (select 1 from public.trabalhadores_relatorios where organization_id = p_org and execucao_id = p_execucao)
       or exists (select 1 from public.trabalhadores_propostas where organization_id = p_org and execucao_id = p_execucao)
       or exists (select 1 from public.trabalhadores_comentarios
                   where organization_id = p_org and execucao_id = p_execucao and tipo = 'pergunta')
@@ -105784,6 +105806,7 @@ begin
         select k.id, k.titular from public.trabalhadores_contas k
          where k.organization_id = e.organization_id and k.programa = q.programa and k.modalidade = q.modalidade
            and k.situacao = 'conectada' and (k.valida_ate is null or k.valida_ate > now())
+           and (k.limite_ate is null or k.limite_ate <= now())
            -- O login é um por programa: o trabalhador segue o de agora, e quem o ligou é conferido acima.
            and (q.conta_id is null or k.id = q.conta_id or k.modalidade = 'conta')
            and case k.modalidade when 'conta' then public.fn_trabalhadores_autor_vale(k.organization_id, k.titular)
@@ -106363,20 +106386,20 @@ end;
 $f$;
 revoke execute on function public.fn_trabalhadores_rotina_revisao() from public, anon, authenticated, service_role;
 
--- Aviso na Central quando o servidor pausa a rotina ou quando ela falha duas vezes seguidas. Só na mudança de estado: a
--- rodada seguinte não repete, nem depois de alguém resolver o aviso. Fecha quando a rotina volta, é pausada por uma pessoa ou
+-- Aviso na Central quando o servidor pausa a rotina, quando ela, ainda ligada, espera a conta, ou quando falha duas vezes
+-- seguidas. Só na mudança de estado: a rodada seguinte não repete, nem depois de alguém resolver o aviso. Fecha quando a rotina volta, é pausada por uma pessoa ou
 -- excluída. O texto não leva o título nem o pedido, que podem citar um cliente. O aviso que falha não segura a mudança.
 create or replace function public.fn_trabalhadores_rotina_avisa()
 returns trigger language plpgsql security definer set search_path = public, pg_temp as $f$
 declare
-  v_antes text := case when old.situacao = 'pausada' then case when old.motivo_pausa is not null then 'pausada' end
-    when old.falhas_seguidas >= 2 then 'falhando' end;
+  v_antes text := case when old.situacao = 'pausada' then case when old.motivo_pausa <> 'login_vencido' then 'pausada' end
+    when old.motivo_pausa is not null then 'sem_login' when old.falhas_seguidas >= 2 then 'falhando' end;
   v_agora text;
   v_es boolean;
 begin
   if tg_op = 'UPDATE' then
-    v_agora := case when new.situacao = 'pausada' then case when new.motivo_pausa is not null then 'pausada' end
-      when new.falhas_seguidas >= 2 then 'falhando' end;
+    v_agora := case when new.situacao = 'pausada' then case when new.motivo_pausa <> 'login_vencido' then 'pausada' end
+      when new.motivo_pausa is not null then 'sem_login' when new.falhas_seguidas >= 2 then 'falhando' end;
   end if;
   if v_agora is not distinct from v_antes then return null; end if;
   update public.agent_inbox_items set status = 'resolved', resolved_at = now()
@@ -106390,6 +106413,10 @@ begin
           'Ela não roda mais até alguém ligar de novo. Abra a rotina para ver o motivo e o que fazer.'),
         ('pausada', true, 'Una rutina de los trabajadores se pausó sola',
           'No vuelve a ejecutarse hasta que alguien la active. Abre la rutina para ver el motivo y qué hacer.'),
+        ('sem_login', false, 'Reconecte a conta: uma rotina dos trabalhadores está esperando',
+          'A conexão da conta venceu, e a rotina não cria tarefas enquanto isso. Entre de novo no servidor e reconecte a conta em Configurações › Configurar trabalhadores. A rotina volta sozinha.'),
+        ('sem_login', true, 'Vuelve a conectar la cuenta: una rutina de los trabajadores está esperando',
+          'La conexión de la cuenta venció, y la rutina no crea tareas mientras tanto. Inicia sesión de nuevo en el servidor y vuelve a conectar la cuenta en Configuración › Configurar trabajadores. La rutina vuelve sola.'),
         ('falhando', false, 'Uma rotina dos trabalhadores falhou duas vezes seguidas',
           'Ela continua ligada. Abra o Histórico da rotina para ver as tarefas que falharam. Este aviso fecha sozinho quando ela der certo.'),
         ('falhando', true, 'Una rutina de los trabajadores falló dos veces seguidas',
@@ -106403,6 +106430,23 @@ exception when others then
 end;
 $f$;
 revoke execute on function public.fn_trabalhadores_rotina_avisa() from public, anon, authenticated, service_role;
+
+-- A conta que este trabalhador usaria para `p_titular` precisa ser conectada de novo. Com o programa fora do ar o servidor não
+-- sabe da conta: só vale o que o fornecedor já recusou (`fechar` tira a marca da entrada) ou a validade vencida.
+create or replace function public.fn_trabalhadores_login_vencido(p_org uuid, p_trabalhador uuid, p_titular uuid)
+returns boolean language plpgsql stable security definer set search_path = public, pg_temp as $f$
+begin
+  return exists (
+    select 1 from public.trabalhadores_equipe q
+      join public.trabalhadores_contas k on k.organization_id = q.organization_id and k.programa = q.programa
+       and k.modalidade = 'conta' and k.titular = p_titular and k.situacao <> 'desconectada'
+     where q.organization_id = p_org and q.id = p_trabalhador and q.modalidade = 'conta'
+       and (k.valida_ate <= now() or (k.situacao = 'vencida' and (k.sessao is null or exists (
+             select 1 from public.trabalhadores_executores x
+              where x.programa = k.programa and x.modalidade = 'conta' and x.saudavel)))));
+end;
+$f$;
+revoke execute on function public.fn_trabalhadores_login_vencido(uuid, uuid, uuid) from public, anon, authenticated, service_role;
 
 -- Um disparo por chave. O que pulou por motivo passageiro pode tentar de novo com a mesma chave.
 create or replace function public.fn_trabalhadores_rodar_rotina(
@@ -106451,6 +106495,8 @@ begin
        or (r.parametros ->> 'pipeline_id' is not null and not exists (
              select 1 from public.crm_pipelines where id = (r.parametros ->> 'pipeline_id')::uuid)) then
       v_motivo := 'limite_apagado';
+    elsif public.fn_trabalhadores_login_vencido(p_org, r.trabalhador_id, r.criada_por) then
+      v_motivo := 'login_vencido';
     elsif v_validos = 0 and jsonb_typeof(p_vinculos) = 'array' and p_vinculos <> '[]'::jsonb then
       v_motivo := 'alvo_fora';
     elsif v_anterior.id is null then
@@ -106484,6 +106530,9 @@ begin
 
   if v_motivo in ('autor_sem_acesso', 'pedido_vazio', 'referencia_de_outra_empresa', 'limite_apagado') then
     update public.trabalhadores_rotinas set situacao = 'pausada', motivo_pausa = v_motivo where organization_id = p_org and id = p_rotina;
+  elsif v_motivo = 'login_vencido' then
+    -- Continua ligada: só espera a conta, e `agendar` tira o motivo quando ela volta.
+    update public.trabalhadores_rotinas set motivo_pausa = v_motivo where organization_id = p_org and id = p_rotina and motivo_pausa is null;
   end if;
   if v_tarefa is not null then
     update public.trabalhadores_rotinas set ultima_tarefa_id = v_tarefa where organization_id = p_org and id = p_rotina;
@@ -106543,6 +106592,10 @@ begin
   update public.trabalhadores_rotinas x set fuso = f.valido
     from public.organizations o join fusos f on f.timezone is not distinct from o.timezone
    where o.id = x.organization_id and x.situacao = 'ativa' and x.gatilho = 'horario' and x.fuso is distinct from f.valido;
+  -- A conta foi reconectada, ou a rotina já não depende dela.
+  update public.trabalhadores_rotinas x set motivo_pausa = null
+   where x.motivo_pausa = 'login_vencido'
+     and (x.situacao <> 'ativa' or not public.fn_trabalhadores_login_vencido(x.organization_id, x.trabalhador_id, x.criada_por));
 
   for r in
     select x.organization_id, x.id, x.periodicidade, x.dia_semana, x.hora, x.fuso, x.proxima_em, x.parametros
@@ -106572,7 +106625,7 @@ begin
       v_chave := case when v_feito ->> 'situacao' = 'criou' then 'criadas'
         when v_feito ->> 'motivo' = 'horario_perdido' then 'perdidas'
         when v_feito ->> 'motivo' in ('anterior_em_andamento', 'disparo_repetido') then 'agrupadas'
-        when v_feito ->> 'motivo' in ('autor_sem_acesso', 'pedido_vazio', 'referencia_de_outra_empresa', 'limite_apagado') then 'pausadas'
+        when v_feito ->> 'motivo' in ('autor_sem_acesso', 'pedido_vazio', 'referencia_de_outra_empresa', 'limite_apagado', 'login_vencido') then 'pausadas'
         else 'falhas' end;
     exception when others then
       raise warning 'trabalhadores_agendar: sqlstate %', sqlstate;

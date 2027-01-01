@@ -661,16 +661,19 @@ class Porteiro:
         passe.cortar()
         passe.fim.wait(self.espera_do_fim)  # o programa morre quando o iniciar.py souber
         motivo = motivo if encerrado_por_nos else self.motivo_final(passe)
+        volta = {}
         if passe.modalidade == "conta" and motivo in ("login_vencido", "limite_do_plano"):
             agora = time.time()
-            ate = float("inf") if motivo == "login_vencido" else \
-                passe.limite_ate if passe.limite_ate and agora < passe.limite_ate < agora + 8 * 86400 else agora + 3600
+            conhecida = motivo == "limite_do_plano" and passe.limite_ate and agora < passe.limite_ate < agora + 8 * 86400
+            if conhecida:
+                volta = {"limite_ate": datetime.fromtimestamp(passe.limite_ate, timezone.utc).isoformat()}
+            ate = float("inf") if motivo == "login_vencido" else passe.limite_ate if conhecida else agora + 3600
             self.pausa = ("vencida" if motivo == "login_vencido" else "limite_atingido", ate, agora)
         desiste = passe.prazo + FOLGA_DO_FIM
         situacao = "sem resposta"
         while True:
             try:
-                situacao = str(self.chamar("encerrar", {**ids, "motivo": motivo, **self.uso_de(passe)}).get("situacao"))[:40]
+                situacao = str(self.chamar("encerrar", {**ids, "motivo": motivo, **volta, **self.uso_de(passe)}).get("situacao"))[:40]
                 break
             except CrmFora:
                 if time.monotonic() > desiste:
