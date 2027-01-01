@@ -41,7 +41,7 @@ function abrir(rule?: AutomationRuleRow) {
   const cliente = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={cliente}>
-      <RuleEditor open onOpenChange={vi.fn()} rule={rule} />
+      <RuleEditor open onOpenChange={vi.fn()} rule={rule ?? null} />
     </QueryClientProvider>,
   );
 }
