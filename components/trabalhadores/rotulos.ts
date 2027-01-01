@@ -638,7 +638,7 @@ export const SITUACAO_DA_AVALIACAO: Record<(typeof SITUACOES_DA_AVALIACAO)[numbe
 export const GRAU: Record<(typeof GRAUS_DE_EVIDENCIA)[number], string> = {
   observado: "Só observado: mostra o que aconteceu, não prova que foi por causa da mudança.",
   comparado: "Comparado com o período anterior do mesmo grupo. É um sinal, não uma prova.",
-  insuficiente: "Poucos casos para concluir qualquer coisa.",
+  insuficiente: "Ainda não dá para dizer se a mudança ajudou ou atrapalhou.",
 };
 export const RECOMENDACAO: Record<(typeof RECOMENDACOES)[number], string> = {
   manter: "Manter a mudança",
@@ -662,6 +662,24 @@ export const METRICA: Record<ChaveDeMetrica, string> = {
   responderam_no_grupo: "Responderam no grupo",
   agendaram_no_grupo: "Agendaram no grupo",
   descadastros_no_grupo: "Pediram para sair no grupo",
+};
+
+/** O número com o total que o explica. Passagem é "em": a mesma conversa conta mais de uma vez, e o número pode passar do total. */
+export const COM_TOTAL: Record<ChaveDeMetrica, string> = {
+  atendimentos: "{valor}",
+  negocios_criados: "{valor}",
+  ganhos_no_periodo: "{valor}",
+  perdidos_no_periodo: "{valor}",
+  clientes_aguardando: "{valor}",
+  passados_para_pessoa: "{n} em {total} atendimentos",
+  faltas_na_agenda: "{n} de {total} horários",
+  negocios_sem_proximo_passo: "{n} de {total} negócios abertos",
+  conversao_dos_criados: "{valor} ({n} de {total} negócios criados)",
+  taxa_de_fechamento: "{valor} ({n} de {total} negócios fechados)",
+  espera_por_resposta_p90: "{valor} (em {total} mensagens respondidas)",
+  responderam_no_grupo: "{valor} ({n} de {total} pessoas)",
+  agendaram_no_grupo: "{valor} ({n} de {total} pessoas)",
+  descadastros_no_grupo: "{valor} ({n} de {total} pessoas)",
 };
 
 /** Por que um modelo de mensagem não sai por um número. */

@@ -708,19 +708,24 @@ describe("o que o pedido cita, direto ou por dentro", () => {
     expect(await passa("agente.reverter", { agent_id: a.agente, versao_id: dele.versaoAntiga })).toBe(true);
   });
 
-  it("medir uma mudança já proposta ignora quem saiu do cadastro, e recusa a de outro funil", async () => {
+  it("medir uma mudança já aplicada ignora quem saiu do cadastro, e recusa a de outro funil", async () => {
     const { e, a, b } = await duas();
     const outra = await pessoa(e.org);
     await semGatilhos("update public.crm_leads set pipeline_id = $2 where id = $1", [outra.negocio, a.funil]);
     for (const limitada of [false, true]) {
       const tarefa = await criar(e, { tipo: "preparar", ...(limitada ? { pipeline_id: a.funil } : {}) });
       const p = await atender(e, TODAS);
-      const avaliar = async (...negocio_ids: string[]) => p.usar("trabalho_avaliar", {
-        proposta_id: await gravar("trabalhadores_propostas", {
-          organization_id: e.org, tarefa_id: tarefa, operacao: "negocios.tarefa", titulo: "Ligar", impressao: "x", situacao: "em_revisao",
+      const avaliar = async (...negocio_ids: string[]) => {
+        const proposta_id = await gravar("trabalhadores_propostas", {
+          organization_id: e.org, tarefa_id: tarefa, operacao: "negocios.tarefa", titulo: "Ligar", impressao: "x", situacao: "aplicada",
           conteudo: JSON.stringify({ negocio_ids, titulo: "Ligar" }),
-        }), indicador: "atendimentos", dias: 3,
-      });
+        });
+        await gravar("trabalhadores_itens", {
+          organization_id: e.org, proposta_id, ordem: 1, alvo_tipo: "negocio", alvo_id: a.negocio, acao: "tarefa", situacao: "aplicado",
+          aplicado_em: new Date().toISOString(),
+        });
+        return p.usar("trabalho_avaliar", { proposta_id, indicador: "atendimentos", dias: 3 });
+      };
       for (const saida of ["is_personal = true", "is_personal = false, is_anonymized = true, anonymized_at = now()"]) {
         await semGatilhos(`update public.contacts set ${saida} where id = $1`, [outra.contato]);
         expect(await avaliar(a.negocio, outra.negocio)).toHaveProperty("avaliacao_id");

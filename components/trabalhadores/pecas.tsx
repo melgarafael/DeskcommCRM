@@ -235,7 +235,13 @@ export function useMotivo(): (codigo: string | null) => string {
 
 export function useTitulo(): (titulo: string | null) => string {
   const t = useT();
-  return (titulo) => (titulo === null || apagado(titulo) ? t("Texto apagado por privacidade") : titulo);
+  return (titulo) => {
+    if (titulo === null || apagado(titulo)) return t("Texto apagado por privacidade");
+    // Os dois que o próprio sistema grava (`avaliacao/medir.ts`). Os demais são de quem escreveu.
+    if (titulo === "Resultado depois da mudança") return t("Resultado depois da mudança");
+    if (titulo === "Resultado da medição") return t("Resultado da medição");
+    return titulo;
+  };
 }
 
 /** Diz por que o texto sumiu: sem isto, quem abre acha que o sistema perdeu o trabalho dele. */
