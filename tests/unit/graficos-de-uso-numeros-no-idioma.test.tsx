@@ -35,17 +35,20 @@ const series: UsageSeries = {
 it.each([
   { locale: "en", numero: "1,234", tokens: "Tokens" },
   { locale: "pt-BR", numero: "1.234", tokens: "Tokens" },
-] as const)("formata os números dos gráficos de uso em $locale", async ({ locale, numero, tokens }) => {
-  await carregarCatalogo(locale);
-  render(
-    <IdiomaProvider locale={locale}>
-      <UsageCharts series={series} />
-    </IdiomaProvider>,
-  );
+] as const)(
+  "formata os números dos gráficos de uso em $locale",
+  async ({ locale, numero, tokens }) => {
+    await carregarCatalogo(locale);
+    render(
+      <IdiomaProvider locale={locale}>
+        <UsageCharts series={series} />
+      </IdiomaProvider>,
+    );
 
-  // Primeiro eixo: mensagens. O eixo de tokens usa as abreviações k/M, que não mudam.
-  expect(screen.getAllByTestId("eixo-y")[0]).toHaveTextContent(numero);
-  const dicas = screen.getAllByTestId("dica").map((el) => el.textContent);
-  expect(dicas).toContain(`${numero}|${locale === "en" ? "Messages" : "Mensagens"}`);
-  expect(dicas).toContain(`${numero}|${tokens}`);
-});
+    // Primeiro eixo: mensagens. O eixo de tokens usa as abreviações k/M, que não mudam.
+    expect(screen.getAllByTestId("eixo-y")[0]).toHaveTextContent(numero);
+    const dicas = screen.getAllByTestId("dica").map((el) => el.textContent);
+    expect(dicas).toContain(`${numero}|${locale === "en" ? "Messages" : "Mensagens"}`);
+    expect(dicas).toContain(`${numero}|${tokens}`);
+  },
+);
