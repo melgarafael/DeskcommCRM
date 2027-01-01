@@ -1,3 +1,4 @@
+import { contatoRecusouOFluxo } from "@/lib/opt-out/recusa-no-fluxo";
 import { fronteiraDoEnrollment } from "@/lib/followup/fronteira-do-enrollment";
 import { lerContatosComInscricaoViva } from "@/lib/followup/inscricao-viva";
 /**
@@ -163,7 +164,7 @@ export interface GatilhoEtapaDb {
      */
     next_eval_at?: string;
     agent_id: string | null;
-  }): Promise<{ inserted: boolean; id: string | null; reason?: "stale_origin" | "sem_canal" }>;
+  }): Promise<{ inserted: boolean; id: string | null; reason?: "stale_origin" | "sem_canal" | "recusou_ofertas" }>;
   /** A linha de proveniência na timeline do enrollment. */
   insereEventoDoEnrollment(evento: {
     organization_id: string;
@@ -183,6 +184,8 @@ export interface GatilhoEtapaSummary {
   enrolled: number;
   skipped_existing: number;
   skipped_stale_origin?: number;
+  /** Contatos que recusaram ofertas, num fluxo de Marketing (#6433). */
+  recusou_ofertas?: number;
   /**
    * O contato existe, o fluxo estava armado, mas a organização NÃO tem número
    * conectado para abrir o atendimento (#5501). Contado, nunca calado: é o
@@ -337,6 +340,7 @@ export async function aplicaGatilhoDeEtapa(
       if (reason === "stale_origin")
         summary.skipped_stale_origin = (summary.skipped_stale_origin ?? 0) + 1;
       else if (reason === "sem_canal") summary.sem_canal = (summary.sem_canal ?? 0) + 1;
+      else if (reason === "recusou_ofertas") summary.recusou_ofertas = (summary.recusou_ofertas ?? 0) + 1;
       else summary.skipped_existing++;
       continue;
     }
@@ -432,6 +436,9 @@ export function createSupabaseGatilhoEtapaDb(admin: SupabaseClient): GatilhoEtap
       // e nada inscrito. Pergunta antes; o 23505 abaixo segue cobrindo a corrida.
       const vivos = await lerContatosComInscricaoViva(admin, input.organization_id, [input.contact_id]);
       if (vivos.size > 0) return { inserted: false, id: null };
+      // #6433: quem recusou ofertas não entra em fluxo de Marketing. Antes de
+      // abrir o atendimento, para não reabrir a conversa à toa.
+      if (await contatoRecusouOFluxo(admin, input)) return { inserted: false, id: null, reason: "recusou_ofertas" };
       // #5501: a fronteira do evento quando ela serve; senão o atendimento é
       // ABERTO aqui — a mesma régua da inscrição manual (`enroll.ts`). Sem
       // número conectado não há por onde escrever: conta `sem_canal`, não cala.

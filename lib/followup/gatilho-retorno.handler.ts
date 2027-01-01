@@ -51,7 +51,7 @@ export const followupGatilhoRetornoHandler: EventHandler = {
         status: summary.matched && summary.enrolled > 0 ? "ok" : "skipped",
         detail:
           `armados=${summary.pointers_armados} enrolled=${summary.enrolled} ` +
-          `origem_obsoleta=${summary.skipped_stale_origin ?? 0} ja_vivo=${summary.skipped_existing} ` +
+          `origem_obsoleta=${summary.skipped_stale_origin ?? 0} ja_vivo=${summary.skipped_existing} recusou_ofertas=${summary.recusou_ofertas ?? 0} ` +
           `gate=${summary.pointers_barrados_pelo_gate} gap=${summary.skipped_gap} ` +
           `humano=${summary.skipped_humano} grupo=${summary.skipped_grupo} bloqueado=${summary.skipped_bloqueado}`,
       };

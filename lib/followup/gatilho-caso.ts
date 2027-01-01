@@ -1,3 +1,4 @@
+import { contatoRecusouOFluxo } from "@/lib/opt-out/recusa-no-fluxo";
 import { parseServiceBoundary, StaleServiceBoundaryError } from "@/lib/atendimento/fronteira";
 import { assertServiceBoundarySupabase } from "@/lib/atendimento/origem";
 /**
@@ -118,7 +119,7 @@ export interface GatilhoCasoDb {
     // `next_eval_at` OMITIDO de propósito: o `default now()` da 0147 decide. O
     // "agora" do processo é FUTURO para o `now()` do Postgres (17–34 ms medidos)
     // e o claim pularia o tick.
-  }): Promise<{ inserted: boolean; id: string | null; reason?: "stale_origin" }>;
+  }): Promise<{ inserted: boolean; id: string | null; reason?: "stale_origin" | "recusou_ofertas" }>;
   insereEventoDoEnrollment(evento: {
     organization_id: string;
     enrollment_id: string;
@@ -146,6 +147,8 @@ export interface GatilhoCasoSummary {
   enrolled: number;
   skipped_existing: number;
   skipped_stale_origin?: number;
+  /** Contatos que recusaram ofertas, num fluxo de Marketing (#6433). */
+  recusou_ofertas?: number;
   /** Conversa sem contato — não há a quem escrever. Contado, nunca calado. */
   sem_contato: number;
   cancelados: number;
@@ -294,6 +297,7 @@ export async function aplicaGatilhoDeCaso(
     });
     if (!inserted) {
       if (reason === "stale_origin") summary.skipped_stale_origin = (summary.skipped_stale_origin ?? 0) + 1;
+      else if (reason === "recusou_ofertas") summary.recusou_ofertas = (summary.recusou_ofertas ?? 0) + 1;
       else summary.skipped_existing++;
       continue;
     }
@@ -391,6 +395,9 @@ export function createSupabaseGatilhoCasoDb(admin: SupabaseClient): GatilhoCasoD
 
     async insereEnrollment(input) {
       const { source_case_id, ...values } = input;
+      // #6433: quem recusou ofertas não entra em fluxo de Marketing. Antes de
+      // abrir o atendimento, para não reabrir a conversa à toa.
+      if (await contatoRecusouOFluxo(admin, input)) return { inserted: false, id: null, reason: "recusou_ofertas" };
       const { data: source, error: sourceError } = await admin.from("agent_cases").select("context_snapshot")
         .eq("organization_id", input.organization_id).eq("id", source_case_id ?? "").maybeSingle();
       if (sourceError) throw sourceError;

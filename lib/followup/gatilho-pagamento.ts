@@ -12,6 +12,7 @@
  * O evento é pista: antes de abrir, a cobrança é relida. Fora de ordem ou atrasado,
  * um "enviada" de cobrança já paga não abre nada.
  */
+import { contatoRecusouOFluxo } from "@/lib/opt-out/recusa-no-fluxo";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { serviceForEvent } from "@/lib/atendimento/origem";
@@ -80,13 +81,18 @@ async function abrir(admin: SupabaseClient, row: EventRow, recebimentoId: string
   const fronteira = await serviceForEvent(admin, org, row.id, c.contact_id);
   if (!fronteira) return { efeito: 0, detalhe: "atendimento_encerrado" };
   const canal = await canalDaConversaSupabase(admin, org, fronteira.conversation_id);
-  const contagem = { inscritas: 0, ja_em_fluxo: 0, sem_agente: 0 };
+  const contagem = { inscritas: 0, ja_em_fluxo: 0, sem_agente: 0, recusou_ofertas: 0 };
   for (const fluxo of fluxos) {
     const no = await noInicial(admin, org, fluxo.active_version_id);
     if (!no) continue;
     const { agentId, barrado } = await decidirAgenteDoEnrollmentAutomatico(createSupabaseFollowupGateDb(admin), org, fluxo.id, no.pedeAgente, canal);
     if (barrado) {
       contagem.sem_agente++;
+      continue;
+    }
+    // #6433: quem recusou ofertas não entra em fluxo de Marketing.
+    if (await contatoRecusouOFluxo(admin, { organization_id: org, pointer_id: fluxo.id, contact_id: c.contact_id })) {
+      contagem.recusou_ofertas++;
       continue;
     }
     // Sem `next_eval_at`: o relógio do banco decide (migration 0147).

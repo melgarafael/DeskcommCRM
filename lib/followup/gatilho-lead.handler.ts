@@ -52,7 +52,7 @@ export const followupGatilhoLeadHandler: EventHandler = {
         status: summary.matched && summary.enrolled > 0 ? "ok" : "skipped",
         detail:
           `armados=${summary.pointers_armados} enrolled=${summary.enrolled} ` +
-          `origem_obsoleta=${summary.skipped_stale_origin ?? 0} ja_vivo=${summary.skipped_existing} gate=${summary.pointers_barrados_pelo_gate} ` +
+          `origem_obsoleta=${summary.skipped_stale_origin ?? 0} ja_vivo=${summary.skipped_existing} recusou_ofertas=${summary.recusou_ofertas ?? 0} gate=${summary.pointers_barrados_pelo_gate} ` +
           `parado_no_assistido=${summary.parados_no_assistido ?? 0} sem_contato=${summary.sem_contato} ` +
           `sem_canal=${summary.sem_canal ?? 0} planilha=${summary.vindos_de_planilha} ` +
           // #4587: o negócio barrado pelo filtro de funil/etiqueta não some calado.

@@ -21,6 +21,7 @@
  *   - primeiro inbound da vida não é retorno;
  *   - trigger Postgres nunca faz HTTP.
  */
+import { contatoRecusouOFluxo } from "@/lib/opt-out/recusa-no-fluxo";
 import { serviceForEvent } from "@/lib/atendimento/origem";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -91,7 +92,7 @@ export interface GatilhoRetornoDb {
      */
     next_eval_at?: string;
     agent_id: string | null;
-  }): Promise<{ inserted: boolean; id: string | null; reason?: "stale_origin" }>;
+  }): Promise<{ inserted: boolean; id: string | null; reason?: "stale_origin" | "recusou_ofertas" }>;
   insereEventoDoEnrollment(evento: {
     organization_id: string;
     enrollment_id: string;
@@ -109,6 +110,8 @@ export interface GatilhoRetornoSummary {
   enrolled: number;
   skipped_existing: number;
   skipped_stale_origin?: number;
+  /** Contatos que recusaram ofertas, num fluxo de Marketing (#6433). */
+  recusou_ofertas?: number;
   skipped_gap: number;
   skipped_humano: number;
   skipped_grupo: number;
@@ -239,6 +242,7 @@ export async function aplicaGatilhoDeRetorno(
     });
     if (!inserted) {
       if (reason === "stale_origin") summary.skipped_stale_origin = (summary.skipped_stale_origin ?? 0) + 1;
+      else if (reason === "recusou_ofertas") summary.recusou_ofertas = (summary.recusou_ofertas ?? 0) + 1;
       else summary.skipped_existing++;
       continue;
     }
@@ -379,6 +383,9 @@ export function createSupabaseGatilhoRetornoDb(admin: SupabaseClient): GatilhoRe
 
     async insereEnrollment(input) {
       const { service_origin: _origin, event_id, ...values } = input;
+      // #6433: quem recusou ofertas não entra em fluxo de Marketing. Antes de
+      // abrir o atendimento, para não reabrir a conversa à toa.
+      if (await contatoRecusouOFluxo(admin, input)) return { inserted: false, id: null, reason: "recusou_ofertas" };
       const boundary = event_id
         ? await serviceForEvent(admin, input.organization_id, event_id, input.contact_id)
         : null;

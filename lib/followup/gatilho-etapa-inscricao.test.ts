@@ -61,6 +61,15 @@ function adminFalso(respostas: {
       throw new Error(`rpc inesperada: ${nome}`);
     },
     from: (tabela: string) => {
+      // #6433: a recusa de ofertas é lida antes de inscrever; aqui ninguém recusou.
+      if (tabela === "contacts") {
+        const contato = {
+          select: () => contato,
+          eq: () => contato,
+          maybeSingle: async () => ({ data: { consent: {} }, error: null }),
+        };
+        return contato;
+      }
       if (tabela !== "followup_enrollments") throw new Error(`tabela inesperada: ${tabela}`);
       return {
         // A pergunta "já tem follow-up vivo?" — `.select().eq().in().in()`, aguardável.

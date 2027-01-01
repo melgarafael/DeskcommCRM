@@ -1,3 +1,4 @@
+import { contatoRecusouOFluxo } from "@/lib/opt-out/recusa-no-fluxo";
 import { protecaoAgendaSupabase } from "@/lib/agenda/protecao-followup";
 import { assertServiceBoundarySupabase } from "@/lib/atendimento/origem";
 import { StaleServiceBoundaryError, parseServiceBoundary, assertCurrentServiceBoundary, type ServiceBoundary } from "@/lib/atendimento/fronteira";
@@ -323,7 +324,7 @@ export interface SilenceSweepDb {
     current_node_id: string;
     next_eval_at: string;
     agent_id: string | null;
-  }): Promise<{ inserted: boolean }>;
+  }): Promise<{ inserted: boolean; recusou_ofertas?: true }>;
 }
 
 export interface SilenceSweepSummary {
@@ -360,6 +361,8 @@ export interface SilenceSweepSummary {
    * a primeira exceção abortava o laço e nenhum pointer depois dele era varrido.
    */
   pointers_failed: number;
+  /** Contatos que recusaram ofertas, num fluxo de Marketing (#6433). */
+  recusou_ofertas?: number;
 }
 
 export interface SilenceSweepDeps {
@@ -548,7 +551,7 @@ export async function runSilenceSweep(deps: SilenceSweepDeps): Promise<SilenceSw
           summary.skipped_sem_agente_no_canal++;
           continue;
         }
-        const { inserted } = await db.insertEnrollment({
+        const { inserted, recusou_ofertas } = await db.insertEnrollment({
           organization_id: pointer.organization_id,
           pointer_id: pointer.id,
           version_id: pointer.active_version_id,
@@ -558,6 +561,7 @@ export async function runSilenceSweep(deps: SilenceSweepDeps): Promise<SilenceSw
           agent_id: decisao.agentId,
         });
         if (inserted) summary.enrolled++;
+        else if (recusou_ofertas) summary.recusou_ofertas = (summary.recusou_ofertas ?? 0) + 1;
         else summary.skipped_existing++;
       }
     } catch (err) {
@@ -1036,6 +1040,8 @@ export function createSupabaseSilenceSweepDb(admin: SupabaseClient): SilenceSwee
       // 8.6: 1 follow-up vivo por lead). Vira skip silencioso, nunca erro.
       const boundary = origins.get(`${input.organization_id}:${input.contact_id}`);
       if (!boundary) return { inserted: false };
+      // #6433: quem recusou ofertas não entra em fluxo de Marketing.
+      if (await contatoRecusouOFluxo(admin, input)) return { inserted: false, recusou_ofertas: true };
       try { await assertServiceBoundarySupabase(admin, boundary); } catch (error) {
         if (error instanceof StaleServiceBoundaryError) return { inserted: false }; throw error;
       }

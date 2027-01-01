@@ -1,3 +1,4 @@
+import { contatoRecusouOFluxo } from "@/lib/opt-out/recusa-no-fluxo";
 import { fronteiraDoEnrollment } from "@/lib/followup/fronteira-do-enrollment";
 import { lerContatosComInscricaoViva } from "@/lib/followup/inscricao-viva";
 /**
@@ -84,7 +85,7 @@ export interface GatilhoLeadDb {
     current_node_id: string;
     next_eval_at?: string;
     agent_id: string | null;
-  }): Promise<{ inserted: boolean; id: string | null; reason?: "stale_origin" | "sem_canal" }>;
+  }): Promise<{ inserted: boolean; id: string | null; reason?: "stale_origin" | "sem_canal" | "recusou_ofertas" }>;
   insereEventoDoEnrollment(evento: {
     organization_id: string;
     enrollment_id: string;
@@ -102,6 +103,8 @@ export interface GatilhoLeadSummary {
   enrolled: number;
   skipped_existing: number;
   skipped_stale_origin?: number;
+  /** Contatos que recusaram ofertas, num fluxo de Marketing (#6433). */
+  recusou_ofertas?: number;
   /** Organização sem número conectado para abrir o atendimento (#5501). Contado, nunca calado. */
   sem_canal?: number;
   /** A IA criou o negócio no modo assistido: a sequência espera alguém inscrever (doc 301 = B). */
@@ -238,6 +241,7 @@ export async function aplicaGatilhoDeLead(
     if (!inserted) {
       if (reason === "stale_origin") summary.skipped_stale_origin = (summary.skipped_stale_origin ?? 0) + 1;
       else if (reason === "sem_canal") summary.sem_canal = (summary.sem_canal ?? 0) + 1;
+      else if (reason === "recusou_ofertas") summary.recusou_ofertas = (summary.recusou_ofertas ?? 0) + 1;
       else summary.skipped_existing++;
       continue;
     }
@@ -335,6 +339,9 @@ export function createSupabaseGatilhoLeadDb(admin: SupabaseClient): GatilhoLeadD
       // e nada inscrito. Pergunta antes; o 23505 abaixo segue cobrindo a corrida.
       const vivos = await lerContatosComInscricaoViva(admin, input.organization_id, [input.contact_id]);
       if (vivos.size > 0) return { inserted: false, id: null };
+      // #6433: quem recusou ofertas não entra em fluxo de Marketing. Antes de
+      // abrir o atendimento, para não reabrir a conversa à toa.
+      if (await contatoRecusouOFluxo(admin, input)) return { inserted: false, id: null, reason: "recusou_ofertas" };
       // #5501: a MESMA régua do irmão de etapa (e da inscrição manual): a
       // fronteira do evento quando ela serve, senão o atendimento é aberto aqui.
       const boundary = await fronteiraDoEnrollment(admin, {
