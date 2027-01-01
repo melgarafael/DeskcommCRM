@@ -86,6 +86,8 @@ function textoDoMotivo(motivo: string | undefined, t: (texto: string) => string)
       return t("Contato não encontrado.");
     case "contact_blocked":
       return t("Contato bloqueou o atendimento.");
+    case "contact_opted_out_of_marketing":
+      return t("O contato pediu para não receber ofertas, e este fluxo é de Marketing.");
     case "flow_not_active":
       return t("Fluxo de follow-up inativo.");
     case "flow_not_enrollable":

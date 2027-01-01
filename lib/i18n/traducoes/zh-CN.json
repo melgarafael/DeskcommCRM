@@ -2307,6 +2307,7 @@
   "Atribuir a um atendente": "分配给客服",
   "Avisar outro sistema (webhook)": "通知其他系统（webhook）",
   "Esse lead entrou sem contato vinculado, então não havia para quem escrever.": "该销售线索进入时未关联联系人，因此没有可发送的对象。",
+  "O contato pediu para não receber ofertas, e este fluxo é de Marketing.": "该联系人要求不接收优惠信息，而此流程属于营销流程。",
   "O contato pediu para não receber mensagens (opt-out).": "该联系人要求不接收消息（opt-out）。",
   "O contato não tem telefone cadastrado.": "该联系人未登记电话号码。",
   "Falta preencher alguma configuração desta ação — abra a automação e revise.": "此操作缺少某些配置——请打开自动化并检查。",

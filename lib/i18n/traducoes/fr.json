@@ -10599,6 +10599,7 @@
   "O contato não tem telefone cadastrado.": "Le contact n'a pas de téléphone enregistré.",
   "O contato não tem telefone para receber a mensagem.": "Le contact n'a pas de téléphone pour recevoir le message.",
   "O contato pediu para não falar com a IA.": "Le contact a demandé à ne pas parler à l'IA.",
+  "O contato pediu para não receber ofertas, e este fluxo é de Marketing.": "Le contact a demandé à ne plus recevoir d'offres, et ce flux est de type Marketing.",
   "O contato pediu para não receber mensagens (opt-out).": "Le contact a demandé à ne plus recevoir de messages (opt-out).",
   "O contato pediu para não receber mensagens (opt-out). Nada será enviado a ele.": "Le contact a demandé à ne plus recevoir de messages (opt-out). Rien ne lui sera envoyé.",
   "O contato pediu para não receber mensagens (opt-out): o envio pelo automático fica bloqueado. Nada a enviar.": "Le contact a demandé à ne pas recevoir de messages (opt-out) : l'envoi par le mode automatique est bloqué. Rien à envoyer.",

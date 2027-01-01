@@ -90,6 +90,8 @@ let refCasado: {
   created_at?: string;
   query_raw?: Record<string, unknown>;
 } | null = null;
+/** O contato já pediu para sair antes desta mensagem. */
+let jaBloqueado = false;
 let refGoogleCasado: { gclid: string; query_raw: Record<string, unknown> } | null = null;
 let filtrosDoRefGoogle: Record<string, unknown> = {};
 let caminhoWaha: "sem conversa" | "pessoal" | "módulo" | "reentrega" | "comercial" = "comercial";
@@ -212,7 +214,7 @@ const admin = {
               // mensagem respondida): o contato não tem recusa registrada.
               return {
                 data: {
-                  is_blocked: false,
+                  is_blocked: jaBloqueado,
                   consent: null,
                   is_personal: caminhoWaha === "pessoal",
                 },
@@ -317,6 +319,7 @@ beforeEach(() => {
   encerraDemanda.mockReset();
   encerraDemanda.mockResolvedValue({ lead: {}, jaEstava: false } as never);
   audit.mockClear();
+  jaBloqueado = false;
   casarOrigemPorHorario.mockClear();
   garantirLeadDaConversa.mockClear();
   garantirLeadDaConversa.mockResolvedValue({ criado: true, leadId: "lead-1" } as never);
@@ -502,6 +505,21 @@ describe("opt-out", () => {
       expect.objectContaining({ action: "lgpd.consent_changed" }),
     );
   });
+
+  it.each(["PARAR", "não me mande mais nada"])(
+    "quem já está bloqueado e repete «%s»: o pedido fica na auditoria e o que abriu depois é fechado",
+    async (texto) => {
+      jaBloqueado = true;
+      leadsAbertos = [{ id: "lead-novo" }];
+      demandasAbertas = [{ id: "dem-nova", revision: 2 }];
+      await rodar({ texto });
+      expect(audit).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "contact.blocked", organizationId: "org-1" }),
+      );
+      expect(encerraDemanda).toHaveBeenCalledTimes(1);
+      expect(rpcChamadas.some((c) => c.args.p_demanda === "dem-nova")).toBe(true);
+    },
+  );
 
   it("falha ao gravar o bloqueio NÃO impede o resto da ingestão", async () => {
     // A mensagem já está gravada. Derrubar aqui devolveria 500 ao provider, que

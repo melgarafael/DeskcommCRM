@@ -220,6 +220,10 @@ export async function executeStartMessageFlow(
     if (result.code === "contact_blocked") {
       return { type: TYPE, status: "skipped", detail: { reason: "contact_blocked" } };
     }
+    // #6433: recusa de ofertas é escolha do contato, não defeito da regra.
+    if (result.code === "contact_opted_out_of_marketing") {
+      return { type: TYPE, status: "skipped", detail: { reason: "contact_opted_out_of_marketing" } };
+    }
     return { type: TYPE, status: "failed", error: result.message, detail: { code: result.code } };
   }
 

@@ -972,7 +972,9 @@ async function aplicarOptOut(admin: Admin, entrada: PedidoDeSaida): Promise<bool
     return false;
   }
 
-  if (resultado.acao === "nenhum" || resultado.acao === "ja_bloqueado") return true;
+  // `ja_bloqueado` segue até o fim de propósito: a auditoria de cada pedido prova que
+  // ele chegou, e o negócio ou a demanda que abriu depois do bloqueio também fecha.
+  if (resultado.acao === "nenhum") return true;
 
   if (resultado.acao === "nao_quer_ofertas") {
     // A auditoria é a do escritor (`lgpd.consent_changed`, com a origem

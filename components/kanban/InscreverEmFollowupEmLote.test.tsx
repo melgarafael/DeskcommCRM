@@ -128,13 +128,19 @@ describe("InscreverEmFollowupEmLote (#5411)", () => {
         : {
             data: {
               aceitos: 2,
-              recusados: 2,
+              recusados: 3,
               previa: previaFalsa().data.previa,
               itens: [
                 { lead_id: "lead-a", contact_id: "contato-a", ok: true },
                 { lead_id: "lead-b", contact_id: "contato-b", ok: true },
                 { lead_id: "lead-sem-contato", contact_id: null, ok: false, motivo: "sem_contato" },
                 { lead_id: "lead-repetido", contact_id: "contato-a", ok: false, motivo: "conflict" },
+                {
+                  lead_id: "lead-sem-ofertas",
+                  contact_id: "contato-c",
+                  ok: false,
+                  motivo: "contact_opted_out_of_marketing",
+                },
               ],
             },
           },
@@ -157,10 +163,13 @@ describe("InscreverEmFollowupEmLote (#5411)", () => {
     await user.click(screen.getByTestId("followup-confirmar"));
 
     const resultado = await screen.findByTestId("followup-lote-resultado");
-    expect(resultado).toHaveTextContent("2 inscritos, 2 recusados.");
+    expect(resultado).toHaveTextContent("2 inscritos, 3 recusados.");
     const recusas = screen.getByTestId("followup-lote-recusas");
     expect(recusas).toHaveTextContent("Cliente sem ficha: Negócio sem contato vinculado.");
     expect(recusas).toHaveTextContent("lead-repetido: Contato já está em um follow-up ativo.");
+    expect(recusas).toHaveTextContent(
+      "lead-sem-ofertas: O contato pediu para não receber ofertas, e este fluxo é de Marketing.",
+    );
   });
 
   it("não deixa confirmar antes de ver a prévia", async () => {

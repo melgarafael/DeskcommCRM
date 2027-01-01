@@ -153,6 +153,23 @@ describe("start_message_flow — a superfície escolhe o caminho (#2647)", () =>
     },
   );
 
+  it("contato que recusou ofertas, em fluxo de Marketing: a regra pula com o motivo, não falha", async () => {
+    enroll.mockResolvedValue({
+      ok: false,
+      code: "contact_opted_out_of_marketing",
+      message: "O contato pediu para não receber ofertas; este fluxo é de Marketing.",
+      status: 422,
+    });
+
+    const result = await executeStartMessageFlow(baseCtx(), { flow_pointer_id: POINTER });
+
+    expect(result).toEqual({
+      type: "start_message_flow",
+      status: "skipped",
+      detail: { reason: "contact_opted_out_of_marketing" },
+    });
+  });
+
   it("com o módulo Fluxos de atendimento desligado, não arma roteiro que ninguém conduz", async () => {
     modulo.mockResolvedValue(false);
 

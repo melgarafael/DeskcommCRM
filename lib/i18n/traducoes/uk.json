@@ -10785,6 +10785,7 @@
   "O contato não tem telefone cadastrado.": "У контакту не вказано телефон.",
   "O contato não tem telefone para receber a mensagem.": "У контакту немає телефону, щоб отримати повідомлення.",
   "O contato pediu para não falar com a IA.": "Контакт просив не спілкуватися з ШІ.",
+  "O contato pediu para não receber ofertas, e este fluxo é de Marketing.": "Контакт попросив не надсилати пропозицій, а цей потік належить до маркетингу.",
   "O contato pediu para não receber mensagens (opt-out).": "Контакт попросив не надсилати повідомлень (відмова).",
   "O contato pediu para não receber mensagens (opt-out). Nada será enviado a ele.": "Контакт просив не надсилати йому повідомлення (opt-out). Нічого не буде надіслано.",
   "O contato pediu para não receber mensagens (opt-out): o envio pelo automático fica bloqueado. Nada a enviar.": "Контакт попросив не надсилати повідомлень (opt-out): автоматичне надсилання заблоковано. Нічого надсилати.",

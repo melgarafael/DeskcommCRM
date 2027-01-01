@@ -3755,6 +3755,7 @@
   "Atribuir a um atendente": "Assign to an agent",
   "Avisar outro sistema (webhook)": "Notify another system (webhook)",
   "Esse lead entrou sem contato vinculado, então não havia para quem escrever.": "This lead came in without a linked contact, so there was no one to message.",
+  "O contato pediu para não receber ofertas, e este fluxo é de Marketing.": "The contact asked not to receive offers, and this flow is for Marketing.",
   "O contato pediu para não receber mensagens (opt-out).": "The contact asked not to receive messages (opt-out).",
   "O contato não tem telefone cadastrado.": "The contact has no phone number on file.",
   "Falta preencher alguma configuração desta ação — abra a automação e revise.": "Some setting for this action is missing — open the automation and review it.",
