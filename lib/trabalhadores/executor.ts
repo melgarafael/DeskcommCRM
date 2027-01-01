@@ -211,6 +211,12 @@ async function guardarCausa(
   dela: { orgId: string; tarefaId: string },
   e: z.output<typeof encerrarSchema>,
 ): Promise<void> {
+  // Quem diz por que terminou é o que ficou gravado: o prazo pode ter vencido antes de o aviso chegar.
+  const { motivo_falha } = await ler<{ motivo_falha: string | null }>(
+    admin.from("trabalhadores_execucoes").select("motivo_falha").eq("organization_id", dela.orgId).eq("id", e.execucao_id).single(),
+    "trabalhadores_execucoes",
+  );
+  if (motivo_falha !== "erro_do_programa") return;
   const guardadas = await ler<unknown[]>(
     admin.from("trabalhadores_eventos").select("id").eq("organization_id", dela.orgId).eq("execucao_id", e.execucao_id).eq("tipo", "aviso").limit(1),
     "trabalhadores_eventos",

@@ -156,6 +156,10 @@ describe("uma execução", () => {
       expect(await falhar(aviso)).toEqual(["erro_do_programa", null, []]);
     }
     // A causa só explica o motivo genérico, e quem entregou não falhou.
+    expect(
+      await falhar({ causa: "fechou_sozinho", numero: 137 }, (t) =>
+        pool.query("update public.trabalhadores_execucoes set prazo_em = now() - interval '1 second' where id = $1", [t.execucao_id])),
+    ).toEqual(["prazo_esgotado", null, []]);
     expect(await falhar({ motivo: "login_vencido", causa: "erro_declarado" })).toEqual(["login_vencido", null, []]);
     expect((await falhar({ causa: "fechou_sozinho", numero: 1 }, (t, id) => entregar({ ...t, organization_id: e.org, tarefa_id: id } as never))).slice(1)).toEqual([null, []]);
   });
