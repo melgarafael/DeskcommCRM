@@ -38,6 +38,8 @@ export interface ItemVerificado {
   historico: MensagemDoCaso[];
   pergunta: string;
   esperado: string | null;
+  /** Trechos dos documentos do agente mais próximos das duas respostas. */
+  materiais: string[];
   atual: RespostaGuardada;
   candidata: RespostaGuardada;
 }

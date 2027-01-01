@@ -108,7 +108,7 @@
         {
           "id": "p2",
           "titulo": "Por que não há botão de mudar",
-          "texto": "O aviso azul explica que esta tela só mostra. Não existe botão para incluir, tirar ou mudar ninguém aqui, de propósito: quem dá ou tira essa chave é a pessoa técnica que cuida do banco de dados do servidor (o \"DBA\" do aviso), direto no banco, e o aviso pede que ela deixe uma nota explicando a mudança no registro de auditoria. Assim, ninguém ganha acesso a todas as empresas com um clique.",
+          "texto": "O aviso no alto explica que esta tela só mostra. Não existe botão para incluir, tirar ou mudar ninguém aqui, de propósito: quem dá ou tira essa chave é a pessoa técnica que cuida do servidor, fora do painel. Assim, ninguém ganha acesso a todas as empresas com um clique.",
           "antes": [],
           "destaques": [
             {

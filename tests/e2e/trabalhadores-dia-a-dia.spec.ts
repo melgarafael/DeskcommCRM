@@ -15,6 +15,7 @@ import {
   contratar,
   cumprir,
   darSinalDeVida,
+  doExecutor,
   entrar,
   fecharCenario,
   fotografar,
@@ -184,6 +185,22 @@ test("a tarefa aberta acompanha o trabalho, e se recupera quando a rede volta", 
   await fotografar(page, "5-rede-voltou");
 });
 
+test("a tarefa que falha diz a causa, o próximo passo e o código para o suporte", async ({ page }) => {
+  const tela = page.getByRole("main");
+  await pedirPelaTela(page, { pedido: "Resumir as conversas da semana" });
+  await darSinalDeVida();
+  let trabalho: Awaited<ReturnType<typeof reivindicar>> = null;
+  await expect.poll(async () => (trabalho = await reivindicar()) !== null, { timeout: 30_000 }).toBe(true);
+  const { execucao_id, posse_id } = trabalho!;
+  await doExecutor("encerrar", { execucao_id, posse_id, motivo: "erro_do_programa", causa: "fechou_sozinho", numero: 137 });
+  const aviso = tela.getByRole("alert").filter({ hasText: "A tarefa não foi concluída." });
+  await expect(aviso).toContainText("O programa de IA fechou sozinho antes de terminar.", { timeout: 30_000 });
+  await expect(aviso).toContainText("Toque em “Tentar de novo”.");
+  await expect(aviso).toContainText("Código para o suporte: fechou_sozinho-137");
+  await expect(tela.getByRole("button", { name: "Tentar de novo" })).toBeVisible();
+  await fotografar(page, "5-falha");
+});
+
 test("gerente e atendente veem só o que podem", async ({ browser }) => {
   const comPapel = async (papel: "manager" | "agent", nome: string) => {
     const sessao = await browser.newContext({ locale: "pt-BR" });
@@ -211,17 +228,19 @@ test("gerente e atendente veem só o que podem", async ({ browser }) => {
 test("no celular de 390 px nenhuma tela rola para o lado", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const [tarefa] = await tarefas({ titulo: "O que ficou sem resposta?" });
+  const [falha] = await tarefas({ situacao: "falhou" });
   const sobras: Record<string, number> = {};
-  for (const parte of ["", "/nova", "/tarefas", "/tarefas?ver=quadro", `/tarefas/${tarefa!.id}`, "/aprovacoes", "/equipe", "/rotinas", "/resultados"]) {
+  for (const parte of ["", "/nova", "/tarefas", "/tarefas?ver=quadro", `/tarefas/${tarefa!.id}`, `/tarefas/${falha!.id}`, "/aprovacoes", "/equipe", "/rotinas", "/resultados"]) {
     const rota = `/app/trabalhadores${parte}`;
     expect((await page.goto(rota))!.status(), rota).toBe(200);
     await expect(page.getByRole("main").getByRole("heading").first()).toBeVisible();
     await expect(page.getByRole("status", { name: "Carregando." })).toHaveCount(0);
+    if (parte.endsWith(falha!.id as string)) await expect(page.getByText("Código para o suporte: fechou_sozinho-137")).toBeVisible();
     sobras[rota] = await page.evaluate(() => {
       const partes = [document.documentElement, document.querySelector("main")!];
       return Math.max(...partes.map((p) => p.scrollWidth - p.clientWidth));
     });
-    await fotografar(page, `5-celular${parte.replace(tarefa!.id as string, "detalhe").replace(/\W+/g, "-")}`);
+    await fotografar(page, `5-celular${parte.replace(tarefa!.id as string, "detalhe").replace(falha!.id as string, "falha").replace(/\W+/g, "-")}`);
   }
   expect(Object.entries(sobras).filter(([, px]) => px > 0)).toEqual([]);
 });

@@ -7,6 +7,7 @@ const state = vi.hoisted(() => ({
   selected: "",
   filters: [] as unknown[][],
   rows: [] as Record<string, unknown>[],
+  contatos: [] as { id: string }[],
   error: null as { message: string } | null,
   client: vi.fn(),
   audit: vi.fn(async () => {}),
@@ -47,6 +48,10 @@ vi.mock("@/lib/supabase/admin", () => ({
         state.filters.push(["or", ...args]);
         return chain;
       },
+      lt: (...args: unknown[]) => {
+        state.filters.push(["lt", ...args]);
+        return chain;
+      },
       is: (...args: unknown[]) => {
         state.filters.push(["is", ...args]);
         return chain;
@@ -68,6 +73,23 @@ vi.mock("@/lib/supabase/admin", () => ({
     };
     return {
       from: (table: string) => {
+        if (table === "contacts") {
+          const contatos = {
+            select: () => contatos,
+            or: (...args: unknown[]) => {
+              state.filters.push(["contatos.or", ...args]);
+              return contatos;
+            },
+            limit: () => contatos,
+            eq: (...args: unknown[]) => {
+              state.filters.push(["contatos.eq", ...args]);
+              return contatos;
+            },
+            then: (resolve: (value: unknown) => unknown) =>
+              Promise.resolve(resolve({ data: state.contatos, error: null })),
+          };
+          return contatos;
+        }
         expect(table).toBe("conversations");
         return chain;
       },
@@ -89,6 +111,7 @@ beforeEach(() => {
   state.selected = "";
   state.filters = [];
   state.rows = [ROW];
+  state.contatos = [];
   state.error = null;
   state.client.mockClear();
   state.audit.mockClear();
@@ -117,7 +140,8 @@ describe("Inbox administrativo — relação explícita com organização", () =
       expect.arrayContaining([
         ["eq", "organization_id", TENANT],
         ["eq", "status", "open"],
-        ["ilike", "last_message_preview", "%fixture%"],
+        ["contatos.eq", "organization_id", TENANT],
+        ["or", "last_message_preview.ilike.*fixture*"],
         ["limit", 6],
       ]),
     );
@@ -144,7 +168,32 @@ describe("Inbox administrativo — relação explícita com organização", () =
     await GET(request(`?cursor=${cursor}`));
     expect(state.filters).toContainEqual([
       "or",
-      `last_inbound_at.lt.${ROW.last_inbound_at},and(last_inbound_at.eq.${ROW.last_inbound_at},id.lt.${ROW.id})`,
+      `last_inbound_at.lt.${ROW.last_inbound_at},and(last_inbound_at.eq.${ROW.last_inbound_at},id.lt.${ROW.id}),last_inbound_at.is.null`,
+    ]);
+  });
+  it("cursor sem entrada corta pelo id: sem isso a mesma página voltava para sempre", async () => {
+    const cursor = Buffer.from(JSON.stringify({ id: ROW.id, last_inbound_at: null })).toString("base64url");
+    await GET(request(`?cursor=${cursor}`));
+    expect(state.filters).toContainEqual(["is", "last_inbound_at", null]);
+    expect(state.filters).toContainEqual(["lt", "id", ROW.id]);
+  });
+  it("cursor montado à mão não vira filtro do PostgREST", async () => {
+    const cursor = Buffer.from(
+      JSON.stringify({ id: `${ROW.id}),status.eq.open`, last_inbound_at: ROW.last_inbound_at }),
+    ).toString("base64url");
+    expect((await GET(request(`?cursor=${cursor}`))).status).toBe(400);
+    expect(state.filters).toEqual([]);
+  });
+  it("a busca acha a conversa pelo nome ou telefone do contato", async () => {
+    state.contatos = [{ id: "55555555-5555-4555-8555-555555555555" }];
+    await GET(request("?q=maria"));
+    expect(state.filters).toContainEqual([
+      "contatos.or",
+      "name.ilike.*maria*,phone_number.ilike.*maria*",
+    ]);
+    expect(state.filters).toContainEqual([
+      "or",
+      "last_message_preview.ilike.*maria*,contact_id.in.(55555555-5555-4555-8555-555555555555)",
     ]);
   });
   it("falha real de banco continua sendo erro, sem declarar sucesso vazio", async () => {

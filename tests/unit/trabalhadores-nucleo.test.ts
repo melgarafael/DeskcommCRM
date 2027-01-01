@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { NextRequest } from "next/server";
@@ -14,7 +15,7 @@ import { ROLE_RANK } from "@/lib/auth/types";
 import { trabalhadoresDeclarados } from "@/lib/schemas/settings";
 import { RecusaDaAnalise } from "@/lib/trabalhadores/analise/banco";
 import { codigoDeLigar } from "@/lib/trabalhadores/contas-codigo";
-import { FUNCOES, LIMITES, MODOS_DE_LEITURA } from "@/lib/trabalhadores/contratos";
+import { CAUSAS_DA_FALHA, encerrarSchema, FUNCOES, LIMITES, MODOS_DE_LEITURA, MOTIVOS_DO_EXECUTOR } from "@/lib/trabalhadores/contratos";
 import { instrucoesDoTrabalho, pedidoDoTrabalho, type Trabalho } from "@/lib/trabalhadores/executor-instrucoes";
 import { caberNaVerba, custoEmMicrodolares, medidor, pegarAVez } from "@/lib/trabalhadores/executor-repasse";
 import { contagens, ENTRADA_FIXA, estimarEntrada, guardarContagem } from "@/lib/trabalhadores/executor-repasse-entrada";
@@ -93,6 +94,31 @@ describe("o que o trabalhador lê", () => {
     const comAFrase = FERRAMENTAS_DO_TRABALHADOR.filter((f) => f.description.includes(SEM_DADO_DE_CLIENTE)).map((f) => f.name);
     expect(comAFrase).toEqual(["trabalho_prever", "trabalho_propor"]);
   });
+  it("quem só observa não recebe ordem de propor; os outros níveis, sim", () => {
+    for (const funcao of ["treinador", "operador"] as const) {
+      expect(instrucoesDoTrabalho({ ...trabalho, funcoes: [funcao] })).not.toMatch(/trabalho_propor|trabalho_ensaiar/);
+      expect(instrucoesDoTrabalho({ ...trabalho, funcoes: [funcao], autonomia: 2 })).toContain("trabalho_propor");
+    }
+  });
+  it("só o Coordenador pode encerrar sem concluir", () => {
+    expect(instrucoesDoTrabalho({ ...trabalho, funcoes: ["coordenador"], autonomia: 2 })).toContain("delegou nesta execução, encerre sem concluir. Se não, termine sempre");
+    expect(instrucoesDoTrabalho(trabalho)).toContain("- Termine sempre com");
+    expect(instrucoesDoTrabalho(trabalho)).not.toContain("sem concluir");
+  });
+  it("tarefa pronta que fala em conversas ou dúvidas é de quem sabe ler conversa", () => {
+    const falam = listarModelos((t) => t).filter((m) => m.tarefas_sugeridas.some((x) => /conversas|dúvidas/i.test(x.pedido)));
+    expect(falam.map((m) => m.id)).toEqual(["analista"]);
+    for (const m of falam) expect(ferramentasDasFuncoes(m.funcoes), m.id).toContain("trabalho_ler_conversa");
+    // Quem prepara a mudança não lê as conversas que vão avaliá-la.
+    expect(listarModelos((t) => t).filter((m) => m.funcoes.includes("treinador") && m.funcoes.includes("analista"))).toEqual([]);
+  });
+  it("quem não tem como propor não recebe ordem de propor, em autonomia nenhuma", () => {
+    for (const funcao of ["coordenador", "analista", "testador"] as const)
+      for (const autonomia of [2, 3, 4] as const) expect(instrucoesDoTrabalho({ ...trabalho, funcoes: [funcao], autonomia })).not.toMatch(/proponha mudança|Você propõe/);
+  });
+  it("o dia de hoje é o da empresa, não o do servidor", () => {
+    expect(pedidoDoTrabalho(trabalho, "America/Sao_Paulo", new Date("2026-01-13T01:00:00Z"))).toContain("Hoje é 2026-01-12 (fuso America/Sao_Paulo).");
+  });
   it("o período sai em dias da empresa, com o último dia incluído", () => {
     expect(pedidoDoTrabalho(trabalho, "America/Sao_Paulo")).toContain("de 2026-01-05 a 2026-01-11");
   });
@@ -123,6 +149,23 @@ describe("regras do pedido de modelo", () => {
   it("a lista de recursos é a mesma do porteiro", () => {
     const bloco = /^BETAS = \{([^}]+)\}/m.exec(porteiro)![1]!;
     expect([...BETAS].sort()).toEqual([...bloco.matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort());
+  });
+  it("os motivos e as causas da falha são os mesmos do porteiro", () => {
+    for (const [nome, daqui] of [["MOTIVOS", MOTIVOS_DO_EXECUTOR], ["CAUSAS", CAUSAS_DA_FALHA]] as const) {
+      const bloco = new RegExp(`^${nome} = \\(([^)]+)\\)`, "m").exec(porteiro)![1]!;
+      expect([...bloco.matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort()).toEqual([...daqui].sort());
+    }
+  });
+  it("aviso do fim: causa fora da lista vira o genérico, sem recusar o aviso; executor antigo não manda nenhuma", () => {
+    const ids = { execucao_id: randomUUID(), posse_id: randomUUID(), motivo: "erro_do_programa" };
+    const ler = (mais: object) => {
+      const { causa, numero } = encerrarSchema.parse({ ...ids, ...mais });
+      return [causa, numero];
+    };
+    expect(ler({})).toEqual([null, null]);
+    expect(ler({ causa: "fechou_sozinho", numero: 137 })).toEqual(["fechou_sozinho", 137]);
+    for (const causa of ["a cliente Maria reclamou", "constructor", 5, {}]) expect(ler({ causa, numero: 1 })[0]).toBeNull();
+    for (const numero of ["texto", -1, 1.5, 1e9]) expect(ler({ causa: "erro_declarado", numero })).toEqual(["erro_declarado", null]);
   });
   it("chave repetida em qualquer nível é recusada; texto com aspas e dois-pontos não confunde", () => {
     expect(recusa(() => lerPedido('{"a":1,"a":2}'))).toBe(400);

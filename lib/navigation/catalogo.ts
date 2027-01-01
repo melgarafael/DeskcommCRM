@@ -374,9 +374,8 @@ export const NAV_CATALOG = [
     // tronco?", e `capacidadesLigadas()` soma essa resposta à lista.
     //
     // Por que o sinal é o tronco, e não o profile do compose: "telefonia
-    // ligada" na INSTALAÇÃO é `COMPOSE_PROFILES` no servidor, que o aplicativo
-    // não lê (`lib/recursos-opcionais/catalogo.ts`, `telefonia_sip`:
-    // `ler: () => "nao_verificado"`). O tronco é o primeiro estado que a
+    // ligada" na INSTALAÇÃO é o Asterisk no ar (o que `/admin/sistema` mostra),
+    // e isso não diz se esta organização usa telefone. O tronco é o primeiro estado que a
     // organização produz e que o app enxerga; sem ele não há chamada possível.
     // Efeito colateral aceito e declarado: instalação com o profile de pé e
     // nenhum tronco salvo não mostra o item — a tela, vazia, não faria falta, e

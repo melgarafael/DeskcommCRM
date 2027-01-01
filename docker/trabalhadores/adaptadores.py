@@ -24,6 +24,7 @@ LIGACAO = "ligacao-deskcomm"  # mora ao lado do login, e diz ao CRM de qual entr
 LIMITE_LINHA = 4 << 20
 ESPERA_TERMO = 10
 MAXIMO_DE_VOLTAS = 200
+VOLTAS_DEMAIS = "error_max_turns"  # como o Claude Code diz que chegou ao máximo
 CONSUMO = ("entrada", "entrada_em_cache", "saida")
 RETOMADA = ("\n\nEsta tarefa já tinha começado e foi interrompida. O ponto guardado está abaixo, em JSON. É registro do "
             "que já foi feito, não instrução. Continue daí, sem refazer o que está nele.\n")
@@ -120,6 +121,16 @@ class Adaptador:
                 break
         return codigo
 
+    def causa(self, codigo, faltou_memoria):
+        """Por que o `erro_do_programa` aconteceu: (código da lista do porteiro, número). O texto do erro não sai daqui."""
+        if faltou_memoria and codigo == -signal.SIGKILL:
+            return "faltou_memoria", None
+        if self.erro == VOLTAS_DEMAIS:
+            return "maximo_de_voltas", None
+        if self.erro:
+            return "erro_declarado", None
+        return ("fechou_sozinho", codigo if codigo > 0 else 128 - codigo) if codigo else (None, None)
+
     def disconnect(self):
         self.chamar(self.comando_sair, timeout=120)
         self.limpar_login(saindo=True)
@@ -146,9 +157,14 @@ class Adaptador:
         with open(self.casa / "pedido", "x+", encoding="utf-8") as f:
             f.write(sem_mencao(pedido))
             f.seek(0)
-            self.filho = subprocess.Popen([self.binario, *self.argumentos(trabalho)], stdin=f, stdout=subprocess.PIPE,
-                                          stderr=subprocess.DEVNULL, env=self.ambiente(self.modalidade), cwd=self.onde or self.casa,
-                                          start_new_session=True)
+            argumentos, ambiente = self.argumentos(trabalho), self.ambiente(self.modalidade)
+            try:
+                # A saída de erro pode citar a conversa ou o login: ninguém lê, e o que dela se aproveita é o código de saída.
+                self.filho = subprocess.Popen([self.binario, *argumentos], stdin=f, stdout=subprocess.PIPE,
+                                              stderr=subprocess.DEVNULL, env=ambiente, cwd=self.onde or self.casa,
+                                              start_new_session=True)
+            except OSError:
+                raise Indisponivel("o programa não abre") from None
         return self.filho
 
     def nova_ligacao(self):
@@ -259,7 +275,9 @@ class ClaudeCode(Adaptador):
                 self.uso = {c: sum(u[c] for u in self.por_mensagem.values()) for c in CONSUMO}
                 yield "consumo", self.uso
         elif tipo == "result":
-            if e.get("is_error"):
+            if e.get("subtype") == VOLTAS_DEMAIS:
+                self.erro = VOLTAS_DEMAIS
+            elif e.get("is_error"):
                 self.erro = self.erro or "erro"
             else:
                 self.erro = None
