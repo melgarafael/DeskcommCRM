@@ -2094,6 +2094,11 @@ export const AUDIT_ACTIONS = [
   // `/admin` (#7208). `metadata`: `invite_id`, `email`, `email_dispatched`,
   // `email_changed` e `revoked_invites`. A emissão segue em `member.invited`.
   "tenant.owner_invite_resent",
+  // Um sistema de voz de fora do CRM avisou que a ligação que ele FEZ para um
+  // contato não foi atendida, e o CRM publicou `voice_call.outbound_unanswered`.
+  // Topo: o token que avisou e o contato em `resource_id`; metadata: o `call_id`
+  // do sistema de voz. O aviso repetido do mesmo `call_id` não grava de novo.
+  "voice.outbound_unanswered_reported",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */

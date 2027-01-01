@@ -1095,6 +1095,11 @@ function PipelineEditor({
   // O texto CSV de importação de opções (#2521), por chave de campo — vive só
   // enquanto a pessoa cola; "Importar" o transforma em opções e o limpa.
   const [csvDeOpcoes, setCsvDeOpcoes] = useState<Record<string, string>>({});
+  // Qual seletor "Mostrar só quando" está aberto (`campo-condição`). A lista de
+  // campos de cada seletor é a lista inteira, e o Radix monta o conteúdo de um
+  // seletor FECHADO também: com 100 campos eram ~10 mil itens montados para
+  // abrir o editor. Só o aberto monta a lista.
+  const [condicaoAberta, setCondicaoAberta] = useState<string | null>(null);
   const [fields, setFields] = useState<CustomFieldDef[]>(camposDoFunil(pipeline.settings));
   /**
    * OS ATALHOS DO CARD (#3487) — os botões que abrem outro sistema com o dado
@@ -1226,7 +1231,9 @@ function PipelineEditor({
         diasDigitados < DIAS_MINIMO_DO_RECORTE ||
         diasDigitados > DIAS_MAXIMO_DO_RECORTE)
     ) {
-      toast.error(t("Escolha de 1 a 3650 dias para esconder os negócios encerrados do quadro."));
+      toast.error(
+        t("Escolha de 1 a 3650 dias para esconder os negócios encerrados do quadro e da Lista."),
+      );
       return;
     }
 
@@ -1689,12 +1696,12 @@ function PipelineEditor({
             checked={ocultarEncerrados}
             onChange={(e) => setOcultarEncerrados(e.target.checked)}
           />
-          {t("Esconder do quadro os negócios encerrados há mais de")}
+          {t("Esconder do quadro e da Lista os negócios encerrados há mais de")}
           <Input
             type="number"
             min={DIAS_MINIMO_DO_RECORTE}
             max={DIAS_MAXIMO_DO_RECORTE}
-            aria-label={t("Dias de encerrado para esconder do quadro")}
+            aria-label={t("Dias de encerrado para esconder do quadro e da Lista")}
             className="h-8 w-20 text-xs"
             disabled={!ocultarEncerrados}
             value={diasDosEncerrados}
@@ -1704,7 +1711,7 @@ function PipelineEditor({
         </label>
         <p className="text-xs text-muted-foreground">
           {t(
-            "Negócios abertos nunca são escondidos, e negócios encerrados sem data de encerramento ficam no quadro. Nada é apagado ou arquivado: desligar a opção traz todos de volta.",
+            "Negócios abertos nunca são escondidos, e negócios encerrados sem data de encerramento ficam no quadro e na Lista. Nada é apagado ou arquivado: desligar a opção traz todos de volta.",
           )}
         </p>
       </div>
@@ -2151,6 +2158,8 @@ function PipelineEditor({
                 <div key={ci} className="flex flex-wrap items-center gap-2 text-xs">
                   <Select
                     value={condicao.campo || SEM_CONDICAO}
+                    open={condicaoAberta === `${i}-${ci}`}
+                    onOpenChange={(aberto) => setCondicaoAberta(aberto ? `${i}-${ci}` : null)}
                     onValueChange={(campo) => {
                       const next = [...fields];
                       next[i] = {
@@ -2166,17 +2175,23 @@ function PipelineEditor({
                     <SelectTrigger
                       aria-label={`${t("Campo da condição")} ${f.label || i + 1} ${ci + 1}`}
                     >
-                      <SelectValue placeholder={t("Sempre mostrar")} />
+                      {/* O rótulo vem daqui, e não do item: fechado, o item não existe. */}
+                      <SelectValue placeholder={t("Sempre mostrar")}>
+                        {condicao.campo
+                          ? fields.find((o) => o.key === condicao.campo)?.label || condicao.campo
+                          : t("Sempre mostrar")}
+                      </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value={SEM_CONDICAO}>{t("Sempre mostrar")}</SelectItem>
-                      {fields
-                        .filter((outra, j) => j !== i && outra.key.trim().length > 0)
-                        .map((outra) => (
-                          <SelectItem key={outra.key} value={outra.key}>
-                            {outra.label || outra.key}
-                          </SelectItem>
-                        ))}
+                      {condicaoAberta === `${i}-${ci}` &&
+                        fields
+                          .filter((outra, j) => j !== i && outra.key.trim().length > 0)
+                          .map((outra) => (
+                            <SelectItem key={outra.key} value={outra.key}>
+                              {outra.label || outra.key}
+                            </SelectItem>
+                          ))}
                     </SelectContent>
                   </Select>
                   {condicao.campo && (

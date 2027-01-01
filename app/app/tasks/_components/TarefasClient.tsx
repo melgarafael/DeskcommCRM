@@ -21,8 +21,10 @@ import { useAssignableMembers } from "@/hooks/inbox/useAssignableMembers";
 import { useSectors, type Sector } from "@/hooks/team/useSectors";
 import type { EscopoDaTelaDeTarefas } from "@/lib/tarefas/escopo-do-atendente";
 import { responsavelDoFiltro, type FiltroDeResponsavel } from "@/lib/tarefas/filtro-de-responsavel";
+import { TIPOS_DA_TAREFA } from "@/lib/tarefas/tipos";
 import type { SituacaoDaTarefa, Tarefa } from "@/lib/tarefas/tipos";
 
+import { rotulosDoTipo } from "./rotulos-do-tipo";
 import { CalendarioDeTarefas } from "./CalendarioDeTarefas";
 import { FormularioDeTarefa } from "./FormularioDeTarefa";
 import { ChecklistsPorCard } from "./ChecklistsPorCard";
@@ -85,6 +87,8 @@ export function TarefasClient({
   const [, iniciarGravacao] = useTransition();
   // Setor de atendimento (Fiscal, Contábil, DP, TI, etc.). "todos" = sem filtro.
   const [setor, setSetor] = useState<string>("todos");
+  // "todos" = sem filtro por tipo de tarefa.
+  const [tipo, setTipo] = useState<string>("todos");
   // Setores é módulo opcional (doc 213): desligado, as rotas respondem 404 e o
   // pedido nem sai — sem setores, o seletor não aparece. O roster de setores por
   // atendente não é mais pedido aqui (#4883): o mapa "responsável → setor" saiu
@@ -140,6 +144,7 @@ export function TarefasClient({
       assigned_to: responsavelDoFiltro(responsavel),
       pipeline_id: funil === "todos" ? undefined : funil,
       sector_id: setor === "todos" ? undefined : setor,
+      task_type: tipo === "todos" ? undefined : tipo,
       // O selo vem do servidor: conversa → negócio → responsável. Só a tela de
       // Tarefas pede o campo derivado (as outras listas não têm setor a mostrar).
       com_setor: setoresLigados,
@@ -236,6 +241,20 @@ export function TarefasClient({
               </SelectContent>
             </Select>
           )}
+
+          <Select value={tipo} onValueChange={setTipo}>
+            <SelectTrigger aria-label={t("Tipo")} className="h-11 w-[168px] text-xs lg:h-9" data-testid="tarefas-filtro-tipo">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="todos">{t("Todos os tipos")}</SelectItem>
+              {TIPOS_DA_TAREFA.map((codigo) => (
+                <SelectItem key={codigo} value={codigo}>
+                  {rotulosDoTipo(t)[codigo]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
 
           {setores.length > 0 && (
             <Select
@@ -414,6 +433,7 @@ export function TarefasClient({
                   assigned_to: responsavelDoFiltro(responsavel),
                   pipeline_id: funil === "todos" ? undefined : funil,
                   sector_id: setor === "todos" ? undefined : setor,
+                  task_type: tipo === "todos" ? undefined : tipo,
                   com_setor: setoresLigados,
                   com_missao: verMissoes,
                 }}

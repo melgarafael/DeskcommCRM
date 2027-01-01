@@ -11,6 +11,7 @@ import { useAssignableMembers } from "@/hooks/inbox/useAssignableMembers";
 import type { Sector } from "@/hooks/team/useSectors";
 import { COR_DA_PRIORIDADE, ESTILO_DA_URGENCIA } from "./estilo-da-prioridade";
 import { LinkDaMissao } from "./LinkDaMissao";
+import { rotulosDoTipo } from "./rotulos-do-tipo";
 import { SeloDeSetor } from "./SeloDeSetor";
 import {
   agrupaPorPrazo,
@@ -139,6 +140,11 @@ function Linha({
           >
             {rotuloDaPrioridade[tarefa.priority]}
           </span>
+          {tarefa.task_type ? (
+            <span className="rounded-full border border-border px-2 py-0.5 text-muted-foreground">
+              {rotulosDoTipo(t)[tarefa.task_type]}
+            </span>
+          ) : null}
           {/* A ROTINA (#4595): a série e cada ocorrência que ela gerou levam o
               mesmo selo, e é por ele que se vê que são a mesma rotina sem abrir
               uma por uma. A próxima herda `recurrence_source_id`, e a série é a

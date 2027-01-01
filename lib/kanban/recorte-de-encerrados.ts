@@ -87,7 +87,7 @@ export function recortaEncerradosAntigos<
   manter: string | null = null,
 ): T[] {
   if (!ehDiasValidos(dias)) return [...leads];
-  const corte = agora.getTime() - dias * MILISSEGUNDOS_POR_DIA;
+  const corte = instanteDoCorte(dias, agora);
 
   return leads.filter((lead) => {
     if (lead.status === "open") return true;
@@ -98,6 +98,22 @@ export function recortaEncerradosAntigos<
     if (Number.isNaN(encerradoEm)) return true;
     return encerradoEm >= corte;
   });
+}
+
+export function filtroDeEncerradosAntigos(
+  dias: number | null | undefined,
+  agora: Date = new Date(),
+  manter: string | null = null,
+): string | null {
+  if (!ehDiasValidos(dias)) return null;
+  const corte = new Date(instanteDoCorte(dias, agora)).toISOString();
+  const ficam = ["status.eq.open", "closed_at.is.null", `closed_at.gte.${corte}`];
+  if (manter !== null) ficam.push(`id.eq.${manter}`);
+  return ficam.join(",");
+}
+
+function instanteDoCorte(dias: number, agora: Date): number {
+  return agora.getTime() - dias * MILISSEGUNDOS_POR_DIA;
 }
 
 function ehDiasValidos(dias: number | null | undefined): dias is number {

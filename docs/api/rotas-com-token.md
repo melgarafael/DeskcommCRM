@@ -53,7 +53,7 @@ com token, vale apenas o que está na coluna **Métodos** da rota.
 | Escopo | Rotas |
 | --- | ---: |
 | `mcp:read` | 106 |
-| `mcp:write` | 82 |
+| `mcp:write` | 83 |
 | `config:read` | 71 |
 | `config:write` | 69 |
 | `conversations:write` | 4 |
@@ -336,5 +336,6 @@ com token, vale apenas o que está na coluna **Métodos** da rota.
 | `/api/v1/trabalhadores/tarefas/[id]` | `GET` | `trabalhadores:missoes` | `manager` |
 | `/api/v1/trabalhadores/tarefas/[id]/eventos` | `GET` | `trabalhadores:missoes` | `manager` |
 | `/api/v1/voice/calls/history` | `GET` | `mcp:read` | `agent` |
+| `/api/v1/voice/ligacao-feita-nao-atendida` | `POST` | `mcp:write` | `agent` |
 | `/api/v1/voice/opt-in` | `GET` | `mcp:read` | `manager` |
 | `/api/v1/voice/sessions/status` | `GET` | `mcp:read` | `viewer` |

@@ -7,11 +7,11 @@ import type { LeadFilters } from "@/lib/kanban/filters";
 import type { Pipeline, Stage } from "@/lib/kanban/types";
 
 /**
- * A ABA LISTA LEVA A ESCOLHA DA BARRA PARA A CONSULTA (#3172, fatia 2).
+ * A ABA LISTA LEVA A ESCOLHA DA BARRA PARA A CONSULTA (#3172, fatia 2; #6412, item 3).
  *
  * O que se mede aqui é o lado da TELA: o que a Lista pede ao hook (e, por ele,
  * à rota) para cada escolha da barra, que filtro novo volta para a página 1, e
- * que o filtro que a Lista ainda não aplica é DITO na tela. O lado da rota está
+ * que todos os filtros vão para a consulta sem faixa de aviso. O lado da rota está
  * em `app/api/v1/pipelines/[id]/leads/filtros.test.ts`.
  */
 const { useLeadsPaginados } = vi.hoisted(() => ({ useLeadsPaginados: vi.fn() }));
@@ -73,13 +73,35 @@ describe("a Lista e a barra de filtros", () => {
     expect(useLeadsPaginados).toHaveBeenLastCalledWith("p-1", 1, { owner: ANA }, 50);
   });
 
-  it("filtro que a Lista ainda NÃO aplica é dito na tela, com o nome da barra", () => {
-    montar({ owner: ANA, search: "pizzaria", tag: ["vip"], overdueOnly: true });
+  it("busca, etiqueta, atrasados, motivo e categoria vão para o pedido sem faixa de aviso", () => {
+    montar({
+      owner: ANA,
+      status: "lost",
+      search: "TD-001",
+      tag: ["vip", "solar"],
+      tagMode: "ou",
+      overdueOnly: true,
+      lostReason: "Preço",
+      lostCategory: "Risco",
+    });
 
-    const aviso = screen.getByTestId("lista-filtros-fora");
-    expect(aviso.textContent).toContain("Busca, Tag, Apenas atrasados");
-    // O que ela aplica não entra no aviso — senão o aviso mentiria ao contrário.
-    expect(aviso.textContent).not.toContain("Responsável");
+    expect(useLeadsPaginados).toHaveBeenLastCalledWith(
+      "p-1",
+      1,
+      expect.objectContaining({
+        owner: ANA,
+        status: "lost",
+        search: "TD-001",
+        tag: ["vip", "solar"],
+        tagMode: "ou",
+        overdueOnly: true,
+        hoje: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+        lostReason: "Preço",
+        lostCategory: "Risco",
+      }),
+      50,
+    );
+    expect(screen.queryByTestId("lista-filtros-fora")).toBeNull();
   });
 
   it("só com o que a Lista aplica, nenhum aviso", () => {
@@ -97,5 +119,37 @@ describe("a Lista e a barra de filtros", () => {
     montar({ owner: ANA });
 
     expect(screen.getByText("Nenhum negócio com este filtro.")).toBeTruthy();
+  });
+
+  it("busca nova na página 2 volta para a página 1 e vazio com busca diz \"com este filtro\"", async () => {
+    const { rerender } = montar({});
+    await userEvent.click(screen.getByRole("button", { name: "Próxima página" }));
+    expect(useLeadsPaginados).toHaveBeenLastCalledWith("p-1", 2, {}, 50);
+
+    useLeadsPaginados.mockReturnValue({
+      data: { leads: [], page: 1, perPage: 50, hasMore: false },
+      isLoading: false,
+      error: null,
+    });
+    rerender(
+      <ListaDoFunil pipelineId="p-1" pipeline={FUNIL} stages={ETAPAS} filtros={{ search: "solar" }} />,
+    );
+
+    expect(useLeadsPaginados).toHaveBeenLastCalledWith("p-1", 1, { search: "solar" }, 50);
+    expect(screen.getByText("Nenhum negócio com este filtro.")).toBeTruthy();
+  });
+
+  it("o negócio do link (`?lead=`) vai para o pedido e não conta como filtro da barra", () => {
+    useLeadsPaginados.mockReturnValue({
+      data: { leads: [], page: 1, perPage: 50, hasMore: false },
+      isLoading: false,
+      error: null,
+    });
+    render(
+      <ListaDoFunil pipelineId="p-1" pipeline={FUNIL} stages={ETAPAS} filtros={{}} leadPedido={ANA} />,
+    );
+
+    expect(useLeadsPaginados).toHaveBeenLastCalledWith("p-1", 1, { lead: ANA }, 50);
+    expect(screen.getByText("Nenhum negócio nesta página.")).toBeTruthy();
   });
 });
