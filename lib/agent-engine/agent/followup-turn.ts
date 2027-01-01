@@ -2648,10 +2648,16 @@ function bolhasJaEntregues(payload: Record<string, unknown>): number {
  * Quantas bolhas do passo já saíram: as dos jobs anteriores (payload) mais as
  * deste, contadas em sequência no ledger.
  *
- * `queued` conta: a mensagem está retida no canal e sai sozinha quando ele volta,
- * então o job novo a mandaria em dobro. A `messages` entra porque um crash entre o
- * envio e o ledger deixa a linha em `requested` com a mensagem já entregue (a PK
- * dela é a chave do ledger, como em `reconcileAcceptedSend`).
+ * A `messages` decide porque um crash entre o envio e o ledger deixa a linha em
+ * `requested` com a mensagem já entregue (a PK dela é a chave do ledger, como em
+ * `reconcileAcceptedSend`).
+ *
+ * `queued` só conta quando o job novo repetiria o que já saiu ou ainda vai sair:
+ *  - com `external_id`, ou sem marca de espera: o provedor pode já a ter;
+ *  - texto em canal com `waha_session_name`: o vigia (`redriveQueued`) a manda;
+ *  - o canal pediu para desacelerar: `reenvio-desacelerado.handler.ts` a manda.
+ * As outras ninguém reenvia (canal oficial, mídia, adiada pela agenda): contá-las
+ * concluiria o passo sem o cliente receber.
  */
 export async function contarBolhasEntregues(
   pool: pg.Pool,
@@ -2660,8 +2666,19 @@ export async function contarBolhasEntregues(
   const { rows } = await pool.query<{ seq: number }>(
     `select l.seq from send_ledger l
        left join messages m on m.organization_id = l.organization_id and m.id = l.id
+       left join channel_sessions s on s.organization_id = m.organization_id and s.id = m.channel_session_id
       where l.organization_id = $1 and l.job_id = $2
-        and (l.status in ('accepted', 'queued') or m.status in ('queued', 'sent', 'delivered', 'read'))
+        and (
+          l.status = 'accepted'
+          or m.status in ('sent', 'delivered', 'read')
+          or (m.status = 'queued' and (
+            m.external_id is not null
+            or (m.metadata->>'queued_reason' is null and m.metadata->>'adiado_sem_envio' is null)
+            or (m.metadata->>'queued_reason' is not null and m.type = 'text' and m.body is not null
+                and s.waha_session_name is not null)
+            or (right(m.metadata->>'queued_reason', 10) = '_throttled' and m.sent_via in ('ai', 'user'))
+          ))
+        )
       order by l.seq`,
     [input.tenantId, input.jobId],
   );
