@@ -93,7 +93,9 @@ function EmptyState() {
         {t("Nenhum platform admin encontrado")}
       </p>
       <p className="mt-1 text-xs text-muted-foreground">
-        {t("Os administradores da plataforma são definidos pelo responsável técnico da instalação.")}
+        {t(
+          "Os administradores da plataforma são definidos pelo responsável técnico da instalação.",
+        )}
       </p>
     </div>
   );
@@ -242,7 +244,7 @@ export function PlatformAdminsTable({ data }: PlatformAdminsTableProps) {
 
                   {/* Scope */}
                   <TableCell>
-                    <Badge variant="outline" className="font-mono text-[10px]">
+                    <Badge variant="outline" className="font-mono">
                       {row.scope ?? "platform"}
                     </Badge>
                   </TableCell>
@@ -250,29 +252,18 @@ export function PlatformAdminsTable({ data }: PlatformAdminsTableProps) {
                   {/* MFA Required */}
                   <TableCell>
                     {row.mfa_required ? (
-                      <Badge variant="default" className="text-[10px]">
-                        {t("Sim")}
-                      </Badge>
+                      <Badge variant="default">{t("Sim")}</Badge>
                     ) : (
-                      <Badge variant="secondary" className="text-[10px]">
-                        {t("Não")}
-                      </Badge>
+                      <Badge variant="neutral">{t("Não")}</Badge>
                     )}
                   </TableCell>
 
                   {/* Status */}
                   <TableCell>
                     {isRevoked ? (
-                      <Badge variant="destructive" className="text-[10px]">
-                        {t("Revogado")}
-                      </Badge>
+                      <Badge variant="error">{t("Revogado")}</Badge>
                     ) : (
-                      <Badge
-                        variant="outline"
-                        className="border-green-500 text-[10px] text-green-700"
-                      >
-                        {t("Ativo")}
-                      </Badge>
+                      <Badge variant="success">{t("Ativo")}</Badge>
                     )}
                   </TableCell>
 

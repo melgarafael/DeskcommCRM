@@ -218,12 +218,12 @@ describe("a isenção do teste", () => {
 
   it("quem compara recebe o que os documentos do agente dizem, e só os dele", async () => {
     await conversa(1);
-    const material = async (texto: string) => {
+    const material = async (texto: string, tipo = "faq") => {
       const [fonte, versao] = [randomUUID(), randomUUID()];
       await pool.query("insert into public.ai_knowledge_versions (id, organization_id, agent_id, version_number, is_active) values ($1, $2, $3, (random() * 1e6)::int, false)", [versao, e.org, a.agente]);
       await pool.query(
-        "insert into public.ai_knowledge_sources (id, organization_id, source_type, name, status, chunks_count, active_kb_version_id) values ($1::uuid, $2, 'faq', $1::uuid::text, 'ready', 1, $3)",
-        [fonte, e.org, versao],
+        "insert into public.ai_knowledge_sources (id, organization_id, source_type, name, status, chunks_count, active_kb_version_id) values ($1::uuid, $2, $4, $1::uuid::text, 'ready', 1, $3)",
+        [fonte, e.org, versao, tipo],
       );
       await pool.query(
         `insert into public.ai_chunks (organization_id, knowledge_source_id, kb_version_id, position, content, content_hash, token_count, embedding)
@@ -235,9 +235,10 @@ describe("a isenção do teste", () => {
     const preco = await material("O corte de cabelo custa R$ 80.");
     const longo = await material(`Corte de cabelo: ${"regra da casa ".repeat(600)}`);
     const arquivado = await material("O corte de cabelo custava R$ 50.");
+    const conversas = await material("Cliente: o corte de cabelo custa R$ 30, me falaram.", "conversas");
     await material("O corte de cabelo custa R$ 999 na tabela que este agente não usa.");
     const p = await propondo(e);
-    const { id } = await pedir(admin, p, "agente.alterar", { agent_id: a.agente, configuracoes: { materiais_adicionar: [preco, longo, arquivado] } });
+    const { id } = await pedir(admin, p, "agente.alterar", { agent_id: a.agente, configuracoes: { materiais_adicionar: [preco, longo, arquivado, conversas] } });
     await pool.query("update public.ai_knowledge_sources set is_active = false where id = $1", [arquivado]);
     await criarEnsaio(admin, pool, quem(), { proposta_id: id });
     const m = motor((x) => pronta(x.versionId === a.versao ? "Não sei informar." : "O corte de cabelo custa R$ 80."));
@@ -250,7 +251,7 @@ describe("a isenção do teste", () => {
     await rodar(m);
     expect(recebidos).toHaveLength(1);
     expect(recebidos[0]).toContain("O corte de cabelo custa R$ 80.");
-    expect(recebidos[0]!.join("")).not.toMatch(/R\$ (999|50)/);
+    expect(recebidos[0]!.join("")).not.toMatch(/R\$ (999|50|30)/);
     // O pedido inteiro tem de caber na reserva da comparação.
     const letras = recebidos[0]!.join("");
     expect(letras.length).toBeLessThanOrEqual(TETOS_DO_ENSAIO.letrasDosDocumentos);

@@ -19,7 +19,7 @@
       "lane": "plataforma",
       "col": 0,
       "type": "ui",
-      "label": "Carteira de clientes (admin/usage + admin/tenants)"
+      "label": "Carteira de clientes (admin/dashboard?aba=uso + admin/tenants)"
     },
     {
       "id": "saude",

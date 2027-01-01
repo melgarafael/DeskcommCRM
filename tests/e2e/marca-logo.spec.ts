@@ -749,6 +749,9 @@ test.describe("o logo subido pela tela chega à tela", () => {
     expect(secret, "sem `dono_totp` no .e2e-creds.json — rode seed-e2e-credentials.ts").toBeTruthy();
     await loginComTotp(page, creds.users.dono!.email, secret!);
     await page.goto("/admin/marca");
+    // O CSS mora na aba "Tema e CSS" desde que a tela de marca ganhou abas.
+    await page.getByRole("tab", { name: "Tema e CSS", exact: true }).click();
+    await expect(page).toHaveURL(/\/admin\/marca\?aba=aparencia$/);
 
     const editor = page.locator("#custom_css");
     await expect(editor).toBeVisible();
@@ -778,7 +781,7 @@ test.describe("o logo subido pela tela chega à tela", () => {
         .toBe("rgb(1, 2, 3)");
     } finally {
       await visitante.close();
-      await page.goto("/admin/marca");
+      await page.goto("/admin/marca?aba=aparencia");
       await page.locator("#custom_css").fill("");
       await page.getByRole("button", { name: "Salvar CSS", exact: true }).click();
       await expect(page.getByText("CSS personalizado salvo.")).toBeVisible({ timeout: 15_000 });

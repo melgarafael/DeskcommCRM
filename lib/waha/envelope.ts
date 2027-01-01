@@ -166,6 +166,7 @@ export const wahaPayloadSchema = z.looseObject({
 export const wahaEnvelopeSchema = z.looseObject({
   event: texto,
   session: texto,
+  me: z.unknown().optional(),
   payload: wahaPayloadSchema.nullish(),
 });
 

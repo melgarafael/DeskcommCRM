@@ -204,7 +204,6 @@ async function criarTarefa({ admin, orgId, autor }: Quem, achado: AchadoAtual, p
           correcao
             ? "Prepare uma proposta que corrija o achado de origem desta tarefa. Não aplique nada: a proposta passa por revisão."
             : "Trate o achado de origem desta tarefa.",
-          "O achado e as provas dele estão em trabalho_ver, no campo achado_de_origem.",
           ...(pedido.texto ? [`Observação de quem pediu: ${pedido.texto}`] : []),
         ].join("\n\n"),
         tipo: correcao ? "preparar" : "investigar",

@@ -23,6 +23,16 @@ describe("extFromMime", () => {
     expect(extFromMime("text/xml")).toBe("xml");
     expect(extFromMime("audio/webm")).toBe("webm");
   });
+  it("mapeia os compactados (mimes oficiais e legados) para a extensão certa", () => {
+    expect(extFromMime("application/x-zip-compressed")).toBe("zip");
+    expect(extFromMime("application/vnd.rar")).toBe("rar");
+    expect(extFromMime("application/x-rar-compressed")).toBe("rar");
+    expect(extFromMime("application/x-rar")).toBe("rar");
+    expect(extFromMime("application/x-7z-compressed")).toBe("7z");
+    expect(extFromMime("application/x-tar")).toBe("tar");
+    expect(extFromMime("application/gzip")).toBe("gz");
+    expect(extFromMime("application/x-gzip")).toBe("gz");
+  });
   it("cai em bin para mime desconhecido", () => {
     expect(extFromMime("application/x-unknown")).toBe("bin");
     expect(extFromMime("")).toBe("bin");

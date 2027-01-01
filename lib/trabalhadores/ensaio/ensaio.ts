@@ -6,6 +6,7 @@ import type pg from "pg";
 import { carregarBinding } from "@/lib/agent-engine/edge/llm/binding-do-ponto";
 import { temPrecoNoMotor } from "@/lib/agent-engine/edge/llm/pricing";
 import { precoDaInstalacao } from "@/lib/agent-engine/edge/llm/pricing-do-catalogo";
+import { carregarFontesQueProvamOferta } from "@/lib/agent-engine/guardrails/promise/evidencias-comerciais";
 import { criarRecuperadorDeEvidencias } from "@/lib/agent-engine/guardrails/promise/recuperar-evidencias";
 import { impressaoDaVersao } from "@/lib/ai/agents/impressao-da-versao";
 import { congelarVersao } from "@/lib/ai/agents/publicar-conferido";
@@ -839,7 +840,8 @@ async function concluirSePronto(admin: SupabaseClient, pool: pg.Pool, e: LinhaDo
 
 /**
  * O que os documentos das duas versões dizem sobre o que cada uma respondeu, pela mesma busca que confere promessa no
- * atendimento. Curto de propósito: o pedido inteiro precisa caber na reserva da comparação.
+ * atendimento e só nos tipos que ela aceita: conversa antiga é o que o cliente escreveu. Curto de propósito: o pedido
+ * inteiro precisa caber na reserva da comparação.
  */
 async function materiaisDasRespostas(pool: pg.Pool, e: LinhaDoEnsaio, respostas: RespostaGuardada[]): Promise<string[]> {
   const { rows } = await pool.query<{ fontes: string[] }>(
@@ -847,9 +849,10 @@ async function materiaisDasRespostas(pool: pg.Pool, e: LinhaDoEnsaio, respostas:
        from public.ai_agent_versions v, unnest(v.knowledge_source_ids) f where v.organization_id = $1 and v.id = any($2::uuid[])`,
     [e.organization_id, [e.versao_atual_id, e.versao_candidata_id].filter(Boolean)],
   );
+  const fontes = await carregarFontesQueProvamOferta(pool, e.organization_id, rows[0]!.fontes);
   const achados: string[][] = [];
   const buscar = criarRecuperadorDeEvidencias(pool, {
-    tenantId: e.organization_id, fontes: rows[0]!.fontes, log: logger,
+    tenantId: e.organization_id, fontes, log: logger,
     registrar: (achado) => achados.push((achado as { results: { content: string }[] }).results.map((t) => t.content)),
   });
   for (const r of respostas) await buscar(r.texto ?? "");

@@ -43,6 +43,7 @@ import { toast } from "sonner";
 import { useT } from "@/hooks/i18n/useT";
 import { useActiveOrg } from "@/hooks/auth/AuthProvider";
 import { roleAtLeast } from "@/lib/auth/types";
+import { perfilDoPais } from "@/lib/legal/perfil-do-pais";
 import {
   Dialog,
   DialogContent,
@@ -75,11 +76,10 @@ interface Props {
   onOpenChange: (v: boolean) => void;
 }
 
-const ROTULO_DO_MOTIVO: Record<MotivoDeDuplicidade, string> = {
+const ROTULO_DO_MOTIVO: Record<Exclude<MotivoDeDuplicidade, "cpf">, string> = {
   telefone: "mesmo telefone",
   email: "mesmo e-mail",
   telefone_em_conflito: "telefone que o WhatsApp deixou em conflito",
-  cpf: "mesmo CPF",
   whatsapp: "mesma conta de WhatsApp",
   nome_parecido: "nome parecido",
 };
@@ -92,6 +92,8 @@ function GrupoDeDuplicados({
   onFundido: () => void;
 }) {
   const t = useT();
+  const activeOrg = useActiveOrg();
+  const rotuloDocumento = perfilDoPais(activeOrg?.country).documento.rotulo;
   const merge = useMergeContacts();
   const [principal, setPrincipal] = useState(grupo.principal_sugerido);
   const [confirmando, setConfirmando] = useState(false);
@@ -121,7 +123,14 @@ function GrupoDeDuplicados({
   return (
     <div className="rounded-lg border border-border bg-surface p-3">
       <p className="mb-2 text-xs text-muted-foreground">
-        {t("Agrupados por")}: {grupo.motivos.map((m) => t(ROTULO_DO_MOTIVO[m])).join(", ")}
+        {t("Agrupados por")}:{" "}
+        {grupo.motivos
+          .map((m) =>
+            m === "cpf"
+              ? t("mesmo {documento}").replace("{documento}", () => rotuloDocumento)
+              : t(ROTULO_DO_MOTIVO[m]),
+          )
+          .join(", ")}
       </p>
 
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">

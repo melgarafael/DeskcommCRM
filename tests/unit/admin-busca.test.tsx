@@ -15,14 +15,17 @@
  *   5. respeita módulo desligado (Cobrança não aparece sem a chave `cobranca`);
  *   6. Enter navega para o destino destacado.
  */
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render as renderizar, screen, waitFor } from "@testing-library/react";
+import type { ReactElement } from "react";
 import userEvent from "@testing-library/user-event";
 
 import { AdminCommandPalette } from "@/components/admin/AdminCommandPalette";
 import { BuscaDoAdmin } from "@/components/admin/BuscaDoAdmin";
 import { AdminShell } from "@/components/admin/AdminShell";
-import { destinosDoAdmin } from "@/lib/admin/navegacao";
+import { ABAS_DO_ADMIN, destinosDoAdmin } from "@/lib/admin/navegacao";
+import { RECURSOS_OPCIONAIS, enderecoDoRecursoNoAdmin } from "@/lib/recursos-opcionais/catalogo";
 import { ThemeProvider } from "@/lib/theme";
 
 const push = vi.fn();
@@ -40,12 +43,23 @@ window.matchMedia = vi.fn().mockImplementation((query: string) => ({
   removeEventListener: vi.fn(),
 })) as unknown as typeof window.matchMedia;
 
+/** A busca de empresas usa TanStack Query; na tela quem provê é `app/providers.tsx`. */
+function render(ui: ReactElement) {
+  const cliente = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return renderizar(<QueryClientProvider client={cliente}>{ui}</QueryClientProvider>);
+}
+
+const buscarEmpresas = vi.fn(async (_url: string) => Response.json({ data: [] as unknown[] }));
+beforeEach(() => vi.stubGlobal("fetch", buscarEmpresas));
+
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   push.mockClear();
+  buscarEmpresas.mockClear();
 });
 
-function abrir(modulosLigados: readonly ("cobranca")[] = []) {
+function abrir(modulosLigados: readonly "cobranca"[] = []) {
   return render(
     <AdminCommandPalette open onOpenChange={() => {}} modulosLigados={modulosLigados} />,
   );
@@ -66,21 +80,21 @@ describe("busca do painel do administrador", () => {
     const user = userEvent.setup();
     abrir();
     await user.type(screen.getByRole("combobox"), "smtp");
-    expect(screen.getByRole("option", { name: /E-mail/ })).toBeTruthy();
+    expect(screen.getAllByRole("option", { name: /E-mail/ }).length).toBeGreaterThan(0);
   });
 
   it("ignora acento, porque ninguém digita acento com pressa", async () => {
     const user = userEvent.setup();
     abrir();
     await user.type(screen.getByRole("combobox"), "modulos");
-    expect(screen.getByRole("option", { name: /Módulos/ })).toBeTruthy();
+    expect(screen.getAllByRole("option", { name: /Módulos/ }).length).toBeGreaterThan(0);
   });
 
   it("acha pelo nome que a pessoa conhece, não pelo rótulo interno", async () => {
     const user = userEvent.setup();
     abrir();
     await user.type(screen.getByRole("combobox"), "chave");
-    expect(screen.getByRole("option", { name: /Credenciais/ })).toBeTruthy();
+    expect(screen.getAllByRole("option", { name: /Credenciais/ }).length).toBeGreaterThan(0);
   });
 
   it("acha tenant pelo nome da tela", async () => {
@@ -112,6 +126,47 @@ describe("busca do painel do administrador", () => {
     expect(push).toHaveBeenCalledWith("/admin/configuracao");
   });
 
+  it("acha a ABA, não só a tela: o que virou aba continua a um atalho", async () => {
+    const user = userEvent.setup();
+    abrir();
+    await user.type(screen.getByRole("combobox"), "usage");
+    await user.keyboard("{Enter}");
+    expect(push).toHaveBeenCalledWith("/admin/dashboard?aba=uso");
+    expect(ABAS_DO_ADMIN.length).toBeGreaterThan(0);
+  });
+
+  it("acha o recurso opcional e abre na linha dele", async () => {
+    const user = userEvent.setup();
+    render(
+      <AdminCommandPalette
+        open
+        onOpenChange={() => {}}
+        modulosLigados={[]}
+        recursos={RECURSOS_OPCIONAIS.flatMap((r) => {
+          const href = enderecoDoRecursoNoAdmin(r);
+          return href ? [{ href, label: r.nome, description: r.oQueFaz }] : [];
+        })}
+      />,
+    );
+    await user.type(screen.getByRole("combobox"), "videochamada");
+    await user.keyboard("{Enter}");
+    expect(push.mock.calls[0]![0]).toMatch(/^\/admin\/sistema\?aba=servidor#/);
+  });
+
+  it("acha empresa pelo nome, a partir de duas letras", async () => {
+    const user = userEvent.setup();
+    buscarEmpresas.mockImplementation(async () =>
+      Response.json({ data: [{ id: "e1", display_name: "Padaria Azul", slug: "padaria-azul" }] }),
+    );
+    abrir();
+    await user.type(screen.getByRole("combobox"), "p");
+    expect(buscarEmpresas).not.toHaveBeenCalled();
+    await user.type(screen.getByRole("combobox"), "adaria");
+    await waitFor(() => expect(screen.getByRole("option", { name: /Padaria Azul/ })).toBeTruthy());
+    await user.click(screen.getByRole("option", { name: /Padaria Azul/ }));
+    expect(push).toHaveBeenCalledWith("/admin/tenants/e1");
+  });
+
   it("diz quando não achou, em vez de sumir sem explicação", async () => {
     const user = userEvent.setup();
     abrir();
@@ -122,9 +177,7 @@ describe("busca do painel do administrador", () => {
 
   it("o gatilho anuncia o nome acessível mesmo com o rótulo escondido no celular", () => {
     render(<BuscaDoAdmin />);
-    expect(
-      screen.getByRole("button", { name: /Buscar telas da instalação/i }),
-    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Buscar telas da instalação/i })).toBeTruthy();
   });
 });
 

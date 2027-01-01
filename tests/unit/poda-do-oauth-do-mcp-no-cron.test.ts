@@ -23,6 +23,10 @@ vi.mock("@/lib/lgpd/cascata", async (original) => ({
   ...(await original<typeof Cascata>()),
   varrerRedacoesIncompletas: async () => ({ examinados: 0, comResiduo: 0, completados: [], temResto: false, falhas: [] }),
 }));
+/** A poda dos tokens temporários (#7415) tem teste próprio; aqui ela não acha nada. */
+vi.mock("@/app/api/v1/cron/data-retention/tokens-temporarios", () => ({
+  podarTokensTemporarios: async () => ({ apagados: 0, mantidos: 0, temResto: false, erro: null }),
+}));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => {
     const vazio: Record<string, unknown> = {
