@@ -1,4 +1,4 @@
--- manifest: **Trabalhadores: análise interrompida no meio não conta como pronta, tarefa espera o limite da conta voltar e rotina espera a conta ser reconectada.** `fn_trabalhadores_entregou` deixa de aceitar o relatório sozinho: a entrega é a marca de completo. `trabalhadores_contas` ganha `limite_ate`; com a hora informada, `fn_trabalhadores_fechar` põe a próxima tentativa na fila (três esperas, até seis dias) e `fn_trabalhadores_reivindicar` segura a conta até lá. Login recusado deixa a ligação à espera de nova conexão, a rotina pula com `login_vencido`, avisa a Central e volta sozinha. Nenhuma tarefa já encerrada muda. Idempotente; no `baseline.sql` as definições foram trocadas no lugar.
+-- manifest: **Trabalhadores: análise interrompida no meio não conta como pronta, tarefa espera o limite da conta voltar e rotina espera a conta ser reconectada.** `fn_trabalhadores_entregou` deixa de aceitar o relatório sozinho: a entrega é a marca de completo. `trabalhadores_contas` ganha `limite_ate`; com a hora informada, `fn_trabalhadores_fechar` põe a próxima tentativa na fila (três esperas, até seis dias) e `fn_trabalhadores_reivindicar` segura a conta até lá. Login recusado deixa a ligação à espera de nova conexão, a rotina pula com `login_vencido`, avisa a Central e volta sozinha. Execução já encerrada não recebe mais entrega (`fn_trabalhadores_vem_a_tempo`). Nenhuma tarefa já encerrada muda. Idempotente; no `baseline.sql` as definições foram trocadas no lugar.
 
 create or replace function public.fn_trabalhadores_provisionar()
 returns void language plpgsql security definer set search_path = public, pg_temp as $f$
@@ -1044,6 +1044,11 @@ begin
   drop trigger if exists trg_trabalhadores_texto_redigido on public.trabalhadores_entregas;
   create trigger trg_trabalhadores_texto_redigido before insert or update of titulo, resumo, conteudo on public.trabalhadores_entregas
     for each row execute function public.fn_trabalhadores_texto_redigido('titulo', 'resumo', 'conteudo');
+  -- Pela ordem do nome, vem depois do gatilho acima, que já segura a tarefa: quem encerra a execução espera, e esta a vê como ficou.
+  -- A entrega da proposta fica de fora: o servidor a refaz depois, com a execução já encerrada.
+  drop trigger if exists trg_trabalhadores_vem_a_tempo on public.trabalhadores_entregas;
+  create trigger trg_trabalhadores_vem_a_tempo before insert on public.trabalhadores_entregas
+    for each row when (new.execucao_id is not null and new.tipo <> 'proposta') execute function public.fn_trabalhadores_vem_a_tempo();
   drop trigger if exists trg_trabalhadores_texto_redigido on public.trabalhadores_propostas;
   create trigger trg_trabalhadores_texto_redigido before insert or update of titulo, justificativa, conteudo on public.trabalhadores_propostas
     for each row execute function public.fn_trabalhadores_texto_redigido('titulo', 'justificativa', 'conteudo');
@@ -1237,6 +1242,19 @@ begin
 end;
 $f$;
 revoke execute on function public.fn_trabalhadores_fechar(uuid, uuid, text, text) from public, anon, authenticated, service_role;
+
+-- O que a pessoa cancelou, ou o que já falhou, não ganha entrega da chamada que ainda estava no caminho.
+create or replace function public.fn_trabalhadores_vem_a_tempo()
+returns trigger language plpgsql security definer set search_path = public, pg_temp as $f$
+begin
+  if exists (select 1 from public.trabalhadores_execucoes
+              where organization_id = new.organization_id and id = new.execucao_id and situacao in ('concluida', 'falhou', 'cancelada')) then
+    raise exception 'trabalhadores_execucao_encerrada';
+  end if;
+  return new;
+end;
+$f$;
+revoke execute on function public.fn_trabalhadores_vem_a_tempo() from public, anon, authenticated, service_role;
 
 -- Quem diz que terminou bem é o que ficou gravado, não o executor. O relatório sozinho não conta: a entrega vem por último, e
 -- sem ela a gravação da análise parou no meio.

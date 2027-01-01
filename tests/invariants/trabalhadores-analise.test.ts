@@ -11,7 +11,7 @@ import { analisar, CONJUNTOS, db, encher, executar, falar, gravar, naSelecao, pu
 import { supabaseSobrePg } from "@/tests/support/analise-pg";
 import { bancoDasOperacoes } from "@/tests/support/operacoes-pg";
 
-import { abrirEmpresa, contratar, encerrar, type Empresa, instalar, linhas, membro, mudar, pessoa, pool, tarefa, type Trabalho, valor } from "./trabalhadores-apoio";
+import { abrirEmpresa, contratar, encerrar, entregar, type Empresa, erro, instalar, linhas, membro, mudar, pessoa, pool, tarefa, type Trabalho, valor } from "./trabalhadores-apoio";
 
 vi.mock("@/lib/audit", async (original) => ({ ...(await original<object>()), audit: vi.fn() }));
 process.env.SUPABASE_DB_URL = `postgresql://postgres:postgres@127.0.0.1:${process.env.TEST_DB_PORT}/postgres`;
@@ -1113,6 +1113,42 @@ describe("receber a análise", () => {
       const { analise_id, achados } = await entregarAnalise(nova, enviada);
       expect([achados, await encerrar(outra), await tarefa(ctx.tarefaId)]).toEqual([2, "concluida", "concluida"]);
       expect((await lerAnalise(db, e.org, e.autor, analise_id))!.achados).toHaveLength(2);
+    });
+
+    /** A execução encerra com a análise no caminho: tudo já foi conferido e falta só a entrega. */
+    const encerraAntesDaEntrega = (acabar: () => Promise<unknown>): typeof db =>
+      new Proxy(db, {
+        get: (alvo, nome) =>
+          nome !== "from"
+            ? Reflect.get(alvo, nome)
+            : (t: string) => {
+                const q = alvo.from(t);
+                if (t !== "trabalhadores_entregas") return q;
+                const inserir = q.insert.bind(q) as (...a: unknown[]) => PromiseLike<unknown>;
+                return Object.assign(q, { insert: (...a: unknown[]) => acabar().then(() => inserir(...a)) });
+              },
+      });
+
+    it.each([
+      ["falhou", "falhou/erro_do_programa", async (_e: Empresa, t: Trabalho) => void (await encerrar(t, "erro_do_programa"))],
+      ["cancelada", "cancelada/cancelada_pela_pessoa", async (e: Empresa, t: Trabalho, id: string) => {
+        await mudar(e, id, "cancelar");
+        await encerrar(t);
+      }],
+    ])("a entrega que chega depois de a tarefa ficar %s é recusada, e nada aparece como pronto", async (_nome, fim, acabar) => {
+      const { e, ctx, pergunta, prova } = await lida();
+      const t = await rodando(ctx);
+      const admin = encerraAntesDaEntrega(() => acabar(e, t, ctx.tarefaId));
+      const resposta = await recusa(entregarAnalise({ ...ctx, admin }, analise([achado([prova(pergunta)])])));
+      const ficou = (tabela: string) => valor(`select count(*)::int from public.${tabela} where execucao_id = $1`, [ctx.execucaoId]);
+      const marcos = await valor("select count(*)::int from public.trabalhadores_marcos where organization_id = $1", [e.org]);
+      const relatorio = await valor<string | undefined>("select id from public.trabalhadores_relatorios where execucao_id = $1", [ctx.execucaoId]);
+      const pronta = relatorio !== undefined && (await lerAnalise(db, e.org, e.autor, relatorio)) !== null;
+      expect({ tarefa: await tarefa(ctx.tarefaId), entregas: await ficou("trabalhadores_entregas"), pronta, marcos }).toEqual({ tarefa: fim, entregas: 0, pronta: false, marcos: 0 });
+      expect(await ficou("trabalhadores_relatorios")).toBe(0);
+      expect(resposta).toBe("execucao_encerrada: Esta execução já terminou. Encerre.");
+      // A entrega em texto passa pela mesma porta.
+      expect(await erro(entregar({ ...t, organization_id: e.org, tarefa_id: ctx.tarefaId }))).toBe("trabalhadores_execucao_encerrada");
     });
   });
 

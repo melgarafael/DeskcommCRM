@@ -2,6 +2,7 @@
  * Jornada 5: o uso de todo dia. Rotina que roda e que é pulada, quadro de tarefas, a equipe, a tarefa ao
  * vivo com a rede caindo, o que cada papel vê, o celular de 390 px e um caminho inteiro só com o teclado.
  */
+import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
 import {
@@ -19,6 +20,7 @@ import {
   entrar,
   fecharCenario,
   fotografar,
+  gravar,
   lerLinhas,
   pedirPelaTela,
   reivindicar,
@@ -40,7 +42,10 @@ test.beforeAll(async () => {
   await contratar(c, "Analista da barbearia", ["analista"]);
   await darSinalDeVida();
 });
-test.afterAll(() => fecharCenario(c));
+test.afterAll(async () => {
+  await fecharCenario(c);
+  await banco.from("trabalhadores_executores").delete().eq("modalidade", "conta");
+});
 test.beforeEach(({ page }) => entrar(page, c));
 
 const tarefas = (filtro: Record<string, unknown> = {}) => lerLinhas("trabalhadores_tarefas", c.org, "id, titulo, situacao", filtro);
@@ -201,6 +206,96 @@ test("a tarefa que falha diz a causa, o próximo passo e o código para o suport
   await fotografar(page, "5-falha");
 });
 
+/** Quanto a tela rola para o lado, em pixels. */
+const sobraDe = (page: Page) =>
+  page.evaluate(() => Math.max(...[document.documentElement, document.querySelector("main")!].map((p) => p.scrollWidth - p.clientWidth)));
+
+test("a conta no limite faz a tarefa esperar e continuar sozinha; a conta vencida segura a rotina", async ({ page }) => {
+  const tela = page.getByRole("main");
+  /** Um trabalhador com a conta ligada à entrada que o servidor informa. Nenhuma conta de verdade: quem fala é o executor de teste. */
+  const comConta = async (programa: "claude_code" | "codex", nome: string) => {
+    const conta_sessao = randomUUID().replaceAll("-", "");
+    const sinal = () =>
+      doExecutor("estado", {
+        programa, modalidade: "conta", versao_do_programa: "teste", versao_do_executor: "teste", saudavel: true, conta: "conectada",
+        conta_valida_ate: null, conta_resumo: null, conta_sessao,
+      });
+    await sinal();
+    const agora = new Date().toISOString();
+    await gravar("trabalhadores_contas", {
+      organization_id: c.org, titular: c.usuario, programa, modalidade: "conta", situacao: "conectada", sessao: conta_sessao, conectada_em: agora, situacao_em: agora,
+    });
+    const { error } = await banco.from("trabalhadores_executores").update({ conta_dono: c.usuario }).eq("programa", programa).eq("modalidade", "conta");
+    if (error) throw error;
+    const [quem] = await gravar("trabalhadores_equipe", {
+      organization_id: c.org, nome, funcoes: ["analista"], programa, modalidade: "conta", autonomia: 1, limite_por_dia: 24,
+    });
+    const pegar = async () =>
+      (await doExecutor<{ trabalho: NonNullable<Awaited<ReturnType<typeof reivindicar>>> | null }>("reivindicar", { programa, modalidade: "conta" })).trabalho;
+    return { id: quem!.id as string, sinal, pegar };
+  };
+
+  const ana = await comConta("claude_code", "Ana da conta");
+  await page.goto("/app/trabalhadores/nova");
+  await tela.getByLabel("O que você quer que a equipe faça?").fill("Ler as conversas com a conta");
+  await tela.getByLabel("Quem faz").selectOption(ana.id);
+  await tela.getByRole("button", { name: "Criar tarefa" }).click();
+  await page.waitForURL(/\/tarefas\/[0-9a-f-]{36}$/);
+  const primeira = (await ana.pegar())!;
+  const volta = new Date(Date.now() + 3 * 3_600_000).toISOString();
+  await doExecutor("encerrar", { execucao_id: primeira.execucao_id, posse_id: primeira.posse_id, motivo: "limite_do_plano", limite_ate: volta });
+  const espera = tela.getByText("O limite de uso da conta foi atingido. A tarefa espera até", { exact: false });
+  await expect(espera).toBeVisible({ timeout: 30_000 });
+  await expect(espera).toContainText("e continua sozinha.");
+  await expect(tela.getByText("Na fila", { exact: true })).toBeVisible();
+  await expect(tela.getByText("A tarefa não foi concluída.")).toHaveCount(0);
+  await expect(tela.getByText("Código para o suporte", { exact: false })).toHaveCount(0);
+  await expect(tela.getByRole("button", { name: "Cancelar tarefa" })).toBeVisible();
+  expect(await ana.pegar()).toBeNull();
+  await fotografar(page, "5-limite-espera");
+  const celular = { width: 390, height: 844 };
+  const mesa = page.viewportSize()!;
+  await page.setViewportSize(celular);
+  await expect(espera).toBeVisible();
+  expect(await sobraDe(page)).toBeLessThanOrEqual(0);
+  await fotografar(page, "5-celular-limite-espera");
+  await page.setViewportSize(mesa);
+
+  // A hora chegou: ninguém toca em nada, e a mesma tarefa continua.
+  await banco.from("trabalhadores_contas").update({ limite_ate: new Date(Date.now() - 1000).toISOString() }).eq("organization_id", c.org).eq("programa", "claude_code");
+  await ana.sinal();
+  const segunda = (await ana.pegar())!;
+  await cumprir(segunda, async (e) => void (await analisar(e, "Leitura depois da espera", PERGUNTA)));
+  await expect(tela.getByText("Concluída", { exact: true })).toBeVisible({ timeout: 45_000 });
+  await fotografar(page, "5-limite-continuou");
+
+  const bia = await comConta("codex", "Bia da conta");
+  const [rotina] = await gravar("trabalhadores_rotinas", {
+    organization_id: c.org, trabalhador_id: bia.id, titulo: "Leitura da noite", pedido: "Leia o dia.", criada_por: c.usuario,
+    periodicidade: "diaria", hora: "21:15", fuso: "America/Sao_Paulo",
+  });
+  const chegarAHora = async (haMinutos: number) => {
+    await banco.from("trabalhadores_rotinas").update({ proxima_em: new Date(Date.now() - haMinutos * 60_000).toISOString() }).eq("id", rotina!.id);
+    await baterRelogio();
+  };
+  await chegarAHora(3);
+  const daRotina = (await bia.pegar())!;
+  await doExecutor("encerrar", { execucao_id: daRotina.execucao_id, posse_id: daRotina.posse_id, motivo: "login_vencido" });
+  await chegarAHora(2);
+  await chegarAHora(1);
+  expect(await tarefas({ titulo: "Leitura da noite" })).toHaveLength(1);
+  await page.goto("/app/trabalhadores/rotinas");
+  const aviso = tela.getByText("A rotina está esperando a conta.");
+  await expect(aviso).toBeVisible();
+  await expect(tela.getByText("reconecte a conta em Configurações › Configurar trabalhadores. A rotina volta sozinha.", { exact: false })).toBeVisible();
+  await expect(tela.getByRole("switch", { name: "Rotina Leitura da noite ligada" })).toBeChecked();
+  await fotografar(page, "5-rotina-conta-vencida");
+  await page.setViewportSize(celular);
+  await expect(aviso).toBeVisible();
+  expect(await sobraDe(page)).toBeLessThanOrEqual(0);
+  await fotografar(page, "5-celular-rotina-conta-vencida");
+});
+
 test("gerente e atendente veem só o que podem", async ({ browser }) => {
   const comPapel = async (papel: "manager" | "agent", nome: string) => {
     const sessao = await browser.newContext({ locale: "pt-BR" });
@@ -228,7 +323,7 @@ test("gerente e atendente veem só o que podem", async ({ browser }) => {
 test("no celular de 390 px nenhuma tela rola para o lado", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const [tarefa] = await tarefas({ titulo: "O que ficou sem resposta?" });
-  const [falha] = await tarefas({ situacao: "falhou" });
+  const [falha] = await tarefas({ titulo: "Resumir as conversas da semana" });
   const sobras: Record<string, number> = {};
   for (const parte of ["", "/nova", "/tarefas", "/tarefas?ver=quadro", `/tarefas/${tarefa!.id}`, `/tarefas/${falha!.id}`, "/aprovacoes", "/equipe", "/rotinas", "/resultados"]) {
     const rota = `/app/trabalhadores${parte}`;
@@ -236,10 +331,7 @@ test("no celular de 390 px nenhuma tela rola para o lado", async ({ page }) => {
     await expect(page.getByRole("main").getByRole("heading").first()).toBeVisible();
     await expect(page.getByRole("status", { name: "Carregando." })).toHaveCount(0);
     if (parte.endsWith(falha!.id as string)) await expect(page.getByText("Código para o suporte: fechou_sozinho-137")).toBeVisible();
-    sobras[rota] = await page.evaluate(() => {
-      const partes = [document.documentElement, document.querySelector("main")!];
-      return Math.max(...partes.map((p) => p.scrollWidth - p.clientWidth));
-    });
+    sobras[rota] = await sobraDe(page);
     await fotografar(page, `5-celular${parte.replace(tarefa!.id as string, "detalhe").replace(falha!.id as string, "falha").replace(/\W+/g, "-")}`);
   }
   expect(Object.entries(sobras).filter(([, px]) => px > 0)).toEqual([]);

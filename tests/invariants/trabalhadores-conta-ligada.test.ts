@@ -33,7 +33,7 @@ import { codigoDeLigar } from "@/lib/trabalhadores/contas-codigo";
 import type { Programa, TrabalhoDoExecutor } from "@/lib/trabalhadores/contratos";
 import { PASSOS, rodarRelogio } from "@/lib/trabalhadores/relogio";
 import type { ContasEExecutor } from "@/lib/trabalhadores/respostas";
-import { montarResumos, type LinhaDeTarefa } from "@/lib/trabalhadores/tarefas";
+import { detalheDaTarefa, montarResumos, type LinhaDeTarefa } from "@/lib/trabalhadores/tarefas";
 
 import { bancoDoNucleo, pedido } from "../support/trabalhadores-nucleo";
 import {
@@ -288,6 +288,22 @@ describe("a conta chegou ao limite", () => {
     expect([de_novo.tentativa, de_novo.ponto]).toEqual([2, { passo: 3 }]);
     await entregar({ ...de_novo, organization_id: e.org, tarefa_id: id } as unknown as Trabalho);
     expect([await fechar(de_novo, null), await tarefa(id)]).toEqual(["concluida", "concluida"]);
+  });
+
+  it("a tarefa que espera não mostra falha nem código para o suporte, mesmo depois de uma que falhou", async () => {
+    const { e } = await comConta();
+    const id = await criar(e);
+    const acabar = async (motivo: string, limite_ate?: string) => {
+      const { execucao_id, posse_id } = (await pegar("claude_code"))!;
+      const corpo = { execucao_id, posse_id, motivo, limite_ate, causa: "fechou_sozinho", numero: 137 };
+      expect((await ler(await rEncerrar.POST(pedido("POST", "executor/encerrar", corpo, EXECUTOR)))).status).toBe(200);
+      const d = await detalheDaTarefa(bancoDoNucleo(pool), e.org, id, { papelDeAdmin: true, porToken: false });
+      return [d.situacao, d.motivo, d.falta, d.execucoes.map((x) => x.causa?.codigo ?? null)];
+    };
+    // Controle: a causa aparece quando o motivo gravado é o genérico.
+    expect(await acabar("erro_do_programa")).toEqual(["falhou", "erro_do_programa", null, ["fechou_sozinho"]]);
+    await mudar(e, id, "retomar");
+    expect(await acabar("limite_do_plano", daqui(2))).toEqual(["na_fila", null, "limite_da_conta", ["fechou_sozinho", null, null]]);
   });
 
   it("sem hora, no passado ou longe demais, encerra como antes", async () => {

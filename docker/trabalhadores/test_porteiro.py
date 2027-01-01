@@ -944,6 +944,32 @@ with contextlib.redirect_stderr(erros):
         assert encerrar("crm-fora", sozinho, encerrar=fora)[0] == {**base, **sozinho} and len(vezes) == 3
 
     @caso
+    def e1b_crm_de_antes_recusa_a_hora_de_volta_ou_a_causa_e_a_vaga_volta():
+        ate = int(time.time()) + 7200
+        hora, causa = {"limite_ate": ate}, {"causa": "fechou_sozinho", "numero": 137}
+        # o programa pode mandar os dois: ao CRM vai só o que explica o motivo
+        casos = (("causa", "erro_do_programa", causa, {"causa", "numero"}), ("hora", "limite_do_plano", hora, {"limite_ate"}),
+                 ("dois-causa", "erro_do_programa", {**hora, **causa}, {"causa", "numero"}),
+                 ("dois-hora", "limite_do_plano", {**hora, **causa}, {"limite_ate"}))
+        for nome, motivo, aviso, campos in casos:
+            base = {"execucao_id": EXECUCAO, "posse_id": POSSE, "motivo": motivo}
+            for situ, vezes in ((422, 2), (503, 3)):  # recusou: repete uma vez sem eles; fora do ar: nada se perde
+                chegou = []
+                def responder(c):
+                    chegou.append(c)
+                    recusa = set(c) & {"causa", "limite_ate"} if situ == 422 else len(chegou) < 3
+                    return (situ, {}, {}) if recusa else {"situacao": "falhou"}
+                p = subir(f"{nome}-{situ}", aberta=False, crm=crm_falso(trabalho(), encerrar=responder))
+                prog = Programa(p)
+                prog.pronto()
+                prog("proxima")
+                assert prog("fim", {**fim(motivo), **aviso})[0] == 200
+                encerrou(p)
+                corpos = p.crm_falso.da("encerrar")
+                assert len(corpos) == vezes and set(corpos[0]) == set(base) | campos, (nome, situ, corpos)
+                assert corpos[-1] == (base if situ == 422 else corpos[0]), (nome, situ, corpos)
+
+    @caso
     def e2_sem_execucao_nada_passa():
         p = subir("ocioso", aberta=False)
         assert connect("api.anthropic.com:443", p) == 403
