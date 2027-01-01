@@ -108969,6 +108969,44 @@ revoke execute on function public.fn_health_ping() from public;
 revoke execute on function public.fn_health_ping() from authenticated;
 grant execute on function public.fn_health_ping() to anon;
 
+-- ---- o material da empresa aceita os compactados do Inbox (migration 9858, #7242) ----
+-- Espelho de supabase/migrations/20261231200000_9858_material_aceita_compactados.sql.
+-- O #7242 pôs em `DOCUMENT_MIMES` oito tipos de compactado (.rar, .7z, .tar, .gz
+-- e o `application/x-zip-compressed` do Windows). O bucket `crm-materiais`
+-- promete a MESMA lista: sem isto, o material `.rar` passa pelo código e morre no
+-- Storage. Lista da 9647 inteira mais os oito; idempotente, sem constraint.
+update storage.buckets
+   set allowed_mime_types = array[
+     'image/jpeg',
+     'image/png',
+     'image/webp',
+     'image/gif',
+     'application/pdf',
+     'application/msword',
+     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+     'application/vnd.ms-excel',
+     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+     'application/vnd.ms-powerpoint',
+     'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+     'text/plain',
+     'text/csv',
+     'application/zip',
+     'application/x-zip-compressed',
+     'application/vnd.rar',
+     'application/x-rar-compressed',
+     'application/x-rar',
+     'application/x-7z-compressed',
+     'application/x-tar',
+     'application/gzip',
+     'application/x-gzip',
+     'application/xml',
+     'text/xml',
+     'video/mp4',
+     'video/3gpp',
+     'video/quicktime'
+   ]
+ where id = 'crm-materiais';
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria

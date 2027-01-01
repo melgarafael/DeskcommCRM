@@ -9,6 +9,7 @@ import { dataNoFuso } from "@/lib/relatorios/janela";
 import { nomesDosAtendentesCom } from "@/lib/users/nome-do-atendente";
 
 import {
+  CAUSAS_DA_FALHA,
   LIMITES,
   TAREFA_ENCERRADA,
   type Autonomia,
@@ -535,6 +536,21 @@ interface LinhaDoDetalhe extends LinhaDeTarefa {
   assistente_conversa: unknown;
 }
 
+/** O que o executor disse de cada falha do programa (`receberFim`). */
+async function causasDasFalhas(admin: SupabaseClient, orgId: string, execucoes: string[]): Promise<Map<string, ExecucaoDaTarefa["causa"]>> {
+  if (execucoes.length === 0) return new Map();
+  const avisos = await ler<Array<{ execucao_id: string; dados: { motivo?: unknown; numero?: number } }>>(
+    admin.from("trabalhadores_eventos").select("execucao_id, dados").eq("organization_id", orgId).eq("tipo", "aviso").in("execucao_id", execucoes),
+    "trabalhadores_eventos",
+  );
+  return new Map(
+    avisos.map(({ execucao_id, dados }) => {
+      const codigo = CAUSAS_DA_FALHA.find((c) => c === dados.motivo);
+      return [execucao_id, codigo ? { codigo, numero: dados.numero ?? null } : null];
+    }),
+  );
+}
+
 /** Com quem se está falando: o token de integração não recebe nome de cliente. */
 export interface QuemVe {
   papelDeAdmin: boolean;
@@ -604,7 +620,7 @@ export async function detalheDaTarefa(admin: SupabaseClient, orgId: string, id: 
         )
       : null,
   ]);
-  const [[resumo], filhas, [mae], dependencias, dependentes, trabalhador, rotulos, achado, doRecorte] = await Promise.all([
+  const [[resumo], filhas, [mae], dependencias, dependentes, trabalhador, rotulos, achado, doRecorte, causas] = await Promise.all([
     montarResumos(admin, orgId, [t]),
     montarResumos(admin, orgId, linhasFilhas),
     nomeadas(t.tarefa_mae_id ? [t.tarefa_mae_id] : []),
@@ -620,6 +636,7 @@ export async function detalheDaTarefa(admin: SupabaseClient, orgId: string, id: 
     // O texto do achado vem da conversa com o cliente: não sai por token.
     t.origem === "achado" && t.origem_id && !quem.porToken ? achadoDeOrigem(admin, orgId, t.origem_id) : null,
     nomesDoRecorte(admin, orgId, [t]),
+    causasDasFalhas(admin, orgId, execucoes.filter((e) => e.motivo_falha === "erro_do_programa").map((e) => e.id)),
   ]);
   const linhasDeExecucao = execucoes.map(
     (e): ExecucaoDaTarefa => ({
@@ -627,6 +644,7 @@ export async function detalheDaTarefa(admin: SupabaseClient, orgId: string, id: 
       tentativa: e.tentativa,
       situacao: e.situacao,
       motivo: e.motivo_falha,
+      causa: causas.get(e.id) ?? null,
       programa: e.programa,
       modalidade: e.modalidade,
       modelo: e.modelo,

@@ -364,7 +364,7 @@ export class Execucao {
   }
 }
 
-async function doExecutor<T>(rota: string, corpo: Linha): Promise<T> {
+export async function doExecutor<T>(rota: string, corpo: Linha): Promise<T> {
   const segredo = env.TRABALHADORES_SECRET ?? process.env.TRABALHADORES_SECRET ?? "";
   if (segredo.length < 32) {
     throw new Error("Falta TRABALHADORES_SECRET (32 letras ou mais) no .env.e2e: sem ele as rotas do executor não existem.");

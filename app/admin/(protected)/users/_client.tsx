@@ -1,13 +1,9 @@
 "use client";
 import { useCallback, useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Aviso } from "@/components/ui/aviso";
+import { BarraDeFiltros, FiltroDeLista } from "@/components/ui/barra-de-filtros";
+import { CabecalhoDaTela } from "@/components/ui/cabecalho-da-tela";
 import { useAdminUsers, type AdminUsersFilters, type AdminUsersOrder } from "@/hooks/useAdminUsers";
 import { useAdminTenantsTodos } from "@/hooks/useAdminTenants";
 import { UsersTableAdmin, UsersTableAdminSkeleton } from "@/components/admin/users/UsersTableAdmin";
@@ -78,18 +74,16 @@ export function UsersClient() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">{t("Usuários")}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {isLoading || isPlaceholderData
+      <CabecalhoDaTela
+        titulo={t("Usuários")}
+        descricao={
+          isLoading || isPlaceholderData
             ? t("Carregando...")
-            : `${total} ${total !== 1 ? t("usuários") : t("usuário")}`}
-        </p>
-      </div>
+            : `${total} ${total !== 1 ? t("usuários") : t("usuário")}`
+        }
+      />
 
-      {/* Filters */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+      <BarraDeFiltros>
         <Input
           placeholder={t("Buscar por email ou nome...")}
           value={inputValue}
@@ -97,40 +91,32 @@ export function UsersClient() {
           className="sm:w-72"
           aria-label={t("Buscar usuários")}
         />
-
-        <Select value={filters.tenant_id ?? "all"} onValueChange={handleTenant}>
-          <SelectTrigger className="sm:w-52" aria-label={t("Filtrar por tenant")}>
-            <SelectValue placeholder="Tenant" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">{t("Todos os tenants")}</SelectItem>
-            {tenants.map((tenant) => (
-              <SelectItem key={tenant.id} value={tenant.id}>
-                {tenant.display_name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-
-        <Select value={filters.role ?? "all"} onValueChange={handleRole}>
-          <SelectTrigger className="sm:w-40" aria-label={t("Filtrar por role")}>
-            <SelectValue placeholder={t("Papel")} />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">{t("Todos os roles")}</SelectItem>
-            <SelectItem value="admin">{t("Admin")}</SelectItem>
-            <SelectItem value="manager">{t("Manager")}</SelectItem>
-            <SelectItem value="agent">{t("Agente")}</SelectItem>
-            <SelectItem value="viewer">{t("Viewer")}</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
+        <FiltroDeLista
+          rotulo={t("Filtrar por tenant")}
+          todos={t("Todos os tenants")}
+          valor={filters.tenant_id}
+          opcoes={tenants.map((tenant) => ({ valor: tenant.id, rotulo: tenant.display_name }))}
+          onTrocar={(v) => handleTenant(v ?? "all")}
+        />
+        <FiltroDeLista
+          rotulo={t("Filtrar por papel")}
+          todos={t("Todos os papéis")}
+          valor={filters.role}
+          opcoes={[
+            { valor: "admin", rotulo: t("Admin") },
+            { valor: "manager", rotulo: t("Manager") },
+            { valor: "agent", rotulo: t("Agente") },
+            { valor: "viewer", rotulo: t("Viewer") },
+          ]}
+          onTrocar={(v) => handleRole(v ?? "all")}
+        />
+      </BarraDeFiltros>
 
       {/* Table */}
       {isLoading || isPlaceholderData ? (
         <UsersTableAdminSkeleton />
       ) : isError ? (
-        <p role="alert">{t("Erro ao carregar usuários.")}</p>
+        <Aviso tom="erro">{t("Erro ao carregar usuários.")}</Aviso>
       ) : (
         <UsersTableAdmin
           data={rows}

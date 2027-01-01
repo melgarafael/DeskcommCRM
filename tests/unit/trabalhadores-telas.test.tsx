@@ -38,8 +38,8 @@ import { TarefasDoAssistente } from "@/components/trabalhadores/TarefasDoAssiste
 import { pedidoEmMaos } from "@/components/trabalhadores/pedidoEmMaos";
 import { EVENTO_DE_ROTINA } from "@/components/trabalhadores/rotulos";
 import { TEXTOS_TRABALHADORES } from "@/lib/i18n/trabalhadores";
-import { criarTarefaSchema, SITUACOES_DA_TAREFA, TAREFA_ENCERRADA } from "@/lib/trabalhadores/contratos";
-import { acaoDoAchadoSchema, pedirTarefaSchema, type CasoDoEnsaio, type EnsaioDetalhe, type InicioDosTrabalhadores, type MotivoForaDoEnsaio, type Pendencia, type Rotina, type Trabalhador } from "@/lib/trabalhadores/respostas";
+import { criarTarefaSchema, SITUACOES_DA_TAREFA, TAREFA_ENCERRADA, type MotivoDeEncerramento } from "@/lib/trabalhadores/contratos";
+import { acaoDoAchadoSchema, pedirTarefaSchema, type CasoDoEnsaio, type EnsaioDetalhe, type ExecucaoDaTarefa, type InicioDosTrabalhadores, type MotivoForaDoEnsaio, type Pendencia, type Rotina, type Trabalhador } from "@/lib/trabalhadores/respostas";
 
 import { analise, criarApi, detalhe, eventos, montar, proposta, tarefa, uuid } from "./helpers/tela-de-trabalhadores";
 
@@ -416,6 +416,34 @@ describe("tarefa em revisão: a lista, o quadro e o detalhe dizem com quem ela e
     montar(<Inicio />);
     await screen.findByText("Mudança sem confirmação");
     expect(screen.getByRole("link", { name: "Abrir e conferir" }).getAttribute("href")).toBe(`/app/trabalhadores/propostas/${uuid(2)}`);
+  });
+  it("a tarefa que falhou diz a causa, o próximo passo e o código para o suporte", async () => {
+    const falhou = async (motivo: MotivoDeEncerramento, causa: ExecucaoDaTarefa["causa"], situacao: "falhou" | "bloqueada" = "falhou", anterior?: ExecucaoDaTarefa["causa"]) => {
+      const execucao: ExecucaoDaTarefa = {
+        id: uuid(70), tentativa: 2, situacao: "falhou", motivo, causa, programa: "codex", modalidade: "conta", modelo: null,
+        consumo: detalhe().consumo, teto_de_chamadas: null, continua_de: null, ultimo_sinal_em: null, prazo_em: null,
+        criada_em: "2026-12-21T12:00:00Z", iniciada_em: null, encerrada_em: null,
+      };
+      s.responder(`get /tarefas/${uuid(1)}/eventos`, { data: eventos({ situacao }) });
+      const execucoes = anterior ? [{ ...execucao, id: uuid(69), tentativa: 1, causa: anterior }, execucao] : [execucao];
+      s.responder(`get /tarefas/${uuid(1)}`, { data: detalhe({ situacao, motivo, execucoes }) });
+      montar(<DetalheDaTarefa id={uuid(1)} />);
+      const codigo = await screen.findByText(/^Código para o suporte: /);
+      const texto = codigo.parentElement!.textContent;
+      cleanup();
+      return texto;
+    };
+    expect(await falhou("erro_do_programa", { codigo: "fechou_sozinho", numero: 137 })).toBe(
+      "O programa de IA fechou sozinho antes de terminar. Toque em “Tentar de novo”. Se acontecer outra vez, passe o código abaixo a quem cuida do servidor.Código para o suporte: fechou_sozinho-137",
+    );
+    expect(await falhou("erro_do_programa", { codigo: "faltou_memoria", numero: null })).toMatch(/^A memória não foi suficiente.*Crie outra tarefa.*: faltou_memoria$/);
+    // falhou com partes ainda abertas: a tarefa fica bloqueada, e a causa é a mesma
+    expect(await falhou("erro_do_programa", { codigo: "fechou_sozinho", numero: 137 }, "bloqueada")).toMatch(/^O programa de IA fechou sozinho.*: fechou_sozinho-137$/);
+    // a causa da tentativa anterior não explica a última
+    expect(await falhou("erro_do_programa", null, "falhou", { codigo: "faltou_memoria", numero: null })).toMatch(/^O programa de IA encontrou um erro\..*: erro_do_programa$/);
+    // executor antigo, e o que o próprio CRM conclui
+    expect(await falhou("erro_do_programa", null)).toMatch(/^O programa de IA encontrou um erro\..*: erro_do_programa$/);
+    expect(await falhou("sem_entrega", null)).toMatch(/^A execução terminou sem entregar nada\..*: sem_entrega$/);
   });
   it("nas tarefas ligadas, o selo é o mesmo", async () => {
     const ligada = { titulo: "Ligada", situacao: "em_revisao" as const, decisoes_pendentes: 0, sem_confirmacao: 0, aplicando: false };

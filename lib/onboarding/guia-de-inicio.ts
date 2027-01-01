@@ -53,7 +53,7 @@ export function montarGuia(f: FatosDaGuia): PassoDaGuia[] {
       titulo: "Ensine seu negócio ao agente",
       porQue: "Preços, horários e perguntas frequentes: ele só responde o que está escrito aqui.",
       botao: "Abrir materiais",
-      href: "/app/ai/knowledge",
+      href: "/app/ai/knowledge/sources",
       feito: f.conhecimento,
       opcional: false,
     },

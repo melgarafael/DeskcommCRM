@@ -54,7 +54,7 @@
           "destaques": [
             {
               "alvo": {
-                "css": "form > div:has(> #app_name)"
+                "css": "div:has(> #app_name)"
               },
               "rotulo": "Nome do sistema",
               "tipo": "caixa"
@@ -111,8 +111,7 @@
               "rotulo": "Quem decidiu cada coisa",
               "tipo": "caixa"
             }
-          ],
-          "dica": "A frase miúda no fim do quadro diz que o logo ainda é trocado no arquivo de instalação. Ela está desatualizada: hoje o logo é trocado nesta mesma tela, como você vê na lição \"Logo e ícone da aba\"."
+          ]
         }
       ]
     },

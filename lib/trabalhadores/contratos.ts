@@ -55,6 +55,11 @@ export const MOTIVOS_DO_EXECUTOR = [
   "fornecedor_fora", "executor_caiu", "sem_login", "login_vencido", "conta_trocada", "limite_do_plano", "sem_chave",
   "sem_saldo", "sem_permissao", "erro_do_programa",
 ] as const satisfies readonly MotivoDeEncerramento[];
+/** Por que foi `erro_do_programa`. Quem diz é o executor, e a lista é a mesma do porteiro (`CAUSAS`, em porteiro.py). */
+export const CAUSAS_DA_FALHA = [
+  "programa_nao_abriu", "faltou_memoria", "fechou_sozinho", "maximo_de_voltas", "recurso_bloqueado", "erro_declarado",
+] as const;
+export type CausaDaFalha = (typeof CAUSAS_DA_FALHA)[number];
 /** Passageiros: ganham uma segunda tentativa. */
 export const MOTIVOS_QUE_REPETEM: readonly MotivoDeEncerramento[] = ["fornecedor_fora", "executor_caiu"];
 
@@ -279,6 +284,9 @@ export const encerrarSchema = z.strictObject({
   execucao_id: z.uuid(),
   posse_id: z.uuid(),
   motivo: z.enum(MOTIVOS_DO_EXECUTOR).nullable().default(null),
+  // Fora da lista vira o motivo genérico: recusar o aviso inteiro prenderia a vaga da instalação.
+  causa: z.enum(CAUSAS_DA_FALHA).nullable().default(null).catch(null),
+  numero: z.number().int().min(0).max(999).nullable().default(null).catch(null),
   uso: usoSchema.optional(),
   /** Com `limite_do_plano`: quando o fornecedor disse que a conta volta. Ausente: ele não disse. */
   limite_ate: z.iso.datetime({ offset: true }).optional(),

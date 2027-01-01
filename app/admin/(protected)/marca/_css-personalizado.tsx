@@ -5,9 +5,10 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
 import { updateCustomBrandingCss } from "@/app/actions/settings/updateCustomBrandingCss";
+import { Aviso } from "@/components/ui/aviso";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
+import { GrupoDeAjustes } from "@/components/ui/linha-de-ajuste";
 import { Textarea } from "@/components/ui/textarea";
 import { useT } from "@/hooks/i18n/useT";
 
@@ -54,98 +55,88 @@ export function CssPersonalizado({
   }
 
   return (
-    <form onSubmit={salvar} className="max-w-3xl">
-      <Card className="space-y-4 p-6">
-        <div className="space-y-1">
-          <h2 className="text-base font-semibold">{t("CSS personalizado")}</h2>
-          <p className="text-sm text-text-muted">
-            {t(
-              "Ajustes visuais globais: afetam o login e todas as telas, em todas as organizações desta instalação.",
-            )}
-          </p>
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="custom_css">{t("CSS dos dois temas")}</Label>
-          <p className="text-xs text-text-muted">
-            {t(
-              "Estas regras valem nos dois temas. As do tema escuro vencem quando ele está ativo.",
-            )}
-          </p>
+    <form onSubmit={salvar}>
+      <GrupoDeAjustes
+        titulo={t("CSS personalizado")}
+        descricao={t(
+          "Ajustes visuais do login e de todas as telas, em todas as empresas desta instalação.",
+        )}
+        rodape={
+          <div className="flex justify-end">
+            <Button type="submit" disabled={isPending}>
+              {isPending ? t("Salvando…") : t("Salvar CSS")}
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-4 px-5 py-4">
           {erroAtual ? (
-            <p
-              role="alert"
-              className="rounded-md border border-error/30 bg-error/10 p-3 text-sm text-error-fg"
+            <Aviso
+              tom="erro"
+              titulo={t("O CSS salvo não foi aplicado porque contém uma regra inválida.")}
             >
-              {t("O CSS salvo não foi aplicado porque contém uma regra inválida.")} {erroAtual}
-            </p>
+              {erroAtual}
+            </Aviso>
           ) : null}
-          <Textarea
-            id="custom_css"
-            value={css}
-            onChange={(evento) => setCss(evento.target.value)}
-            rows={12}
-            maxLength={16_384}
-            spellCheck={false}
-            autoCapitalize="off"
-            autoComplete="off"
-            className="font-mono text-xs"
-            aria-describedby="custom-css-ajuda"
-          />
-          <p id="custom-css-ajuda" className="text-xs text-text-muted">
-            {t(
+          <Field
+            label={t("CSS dos dois temas")}
+            description={t(
               "Use seletores de classe e propriedades visuais (cores, bordas, sombras e tipografia). Sem seletores globais ou por ID, @rules, URLs, scripts, !important ou propriedades de layout e posicionamento. Até 16 KB. Deixe vazio e salve para remover.",
             )}
-          </p>
+          >
+            <Textarea
+              id="custom_css"
+              value={css}
+              onChange={(evento) => setCss(evento.target.value)}
+              rows={12}
+              maxLength={16_384}
+              spellCheck={false}
+              autoCapitalize="off"
+              autoComplete="off"
+              className="font-mono text-xs"
+            />
+          </Field>
         </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="custom_css_escuro">{t("CSS do tema escuro")}</Label>
-          <p className="text-xs text-text-muted">
-            {t("Estas regras valem só quando o tema escuro está ativo.")}
-          </p>
+        <div className="space-y-4 px-5 py-4">
           {erroAtualEscuro ? (
-            <p
-              role="alert"
-              className="rounded-md border border-error/30 bg-error/10 p-3 text-sm text-error-fg"
+            <Aviso
+              tom="erro"
+              titulo={t("O CSS salvo não foi aplicado porque contém uma regra inválida.")}
             >
-              {t("O CSS salvo não foi aplicado porque contém uma regra inválida.")}{" "}
               {erroAtualEscuro}
-            </p>
+            </Aviso>
           ) : null}
-          <Textarea
-            id="custom_css_escuro"
-            value={cssEscuro}
-            onChange={(evento) => setCssEscuro(evento.target.value)}
-            rows={8}
-            maxLength={16_384}
-            spellCheck={false}
-            autoCapitalize="off"
-            autoComplete="off"
-            className="font-mono text-xs"
-            aria-describedby="custom-css-escuro-ajuda"
-          />
-          <p id="custom-css-escuro-ajuda" className="text-xs text-text-muted">
-            {t("Mesmas regras de seletor e propriedades do campo acima.")}
-          </p>
+          <Field
+            label={t("CSS do tema escuro")}
+            description={t(
+              "Vale só com o tema escuro ativo, e vence o campo de cima. As regras são as mesmas.",
+            )}
+          >
+            <Textarea
+              id="custom_css_escuro"
+              value={cssEscuro}
+              onChange={(evento) => setCssEscuro(evento.target.value)}
+              rows={8}
+              maxLength={16_384}
+              spellCheck={false}
+              autoCapitalize="off"
+              autoComplete="off"
+              className="font-mono text-xs"
+            />
+          </Field>
+          <details className="text-sm">
+            <summary className="w-fit cursor-pointer rounded-sm py-1.5 text-accent hover:underline">
+              {t("Ver exemplo")}
+            </summary>
+            <pre className="mt-2 overflow-x-auto rounded-md bg-muted p-3 font-mono text-xs">
+              {EXEMPLO_CLARO}
+            </pre>
+            <pre className="mt-2 overflow-x-auto rounded-md bg-muted p-3 font-mono text-xs">
+              {EXEMPLO_ESCURO}
+            </pre>
+          </details>
         </div>
-
-        <details className="text-sm">
-          <summary className="cursor-pointer font-medium">{t("Ver exemplo")}</summary>
-          <pre className="mt-2 overflow-x-auto rounded-md bg-muted p-3 font-mono text-xs">
-            {EXEMPLO_CLARO}
-          </pre>
-          <pre className="mt-2 overflow-x-auto rounded-md bg-muted p-3 font-mono text-xs">
-            {EXEMPLO_ESCURO}
-          </pre>
-        </details>
-
-        <div className="flex justify-end">
-          <Button type="submit" disabled={isPending}>
-            {isPending ? t("Salvando…") : t("Salvar CSS")}
-          </Button>
-        </div>
-      </Card>
+      </GrupoDeAjustes>
     </form>
   );
 }
