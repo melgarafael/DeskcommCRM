@@ -35,6 +35,7 @@ import { cn } from "@/lib/utils";
 import { AbrirFeito } from "./feito";
 import { custo, dataHora } from "./formatos";
 import { Explicacao, Lote, ehLote } from "./LoteDaProposta";
+import { MensagensDaSequencia } from "./MensagensDaSequencia";
 import {
   Aviso,
   CascaDeDetalhe,
@@ -193,6 +194,9 @@ function Corpo({ atual }: { atual: PropostaDetalhe }) {
                   ? t("1 que você tinha deixado de fora continua de fora.")
                   : t("{n} que você tinha deixado de fora continuam de fora.").replace("{n}", jaFora.toLocaleString(tag))}
               </p>
+            ) : null}
+            {p.sequencia ? (
+              <MensagensDaSequencia sequencia={p.sequencia} itens={p.itens.filter((i) => !excluidos.has(i.id))} decidindo={decidindo} />
             ) : null}
             {!umSo && ehLote(p.itens) ? (
               <Lote

@@ -159,3 +159,67 @@ test("lote com exclusões, queda no meio e resultado depois", async ({ page }) =
   await expect(tela.getByText("50%")).toBeVisible();
   await fotografar(page, "4-resultado");
 });
+
+test("antes de aprovar o envio, a pessoa lê cada mensagem, a espera e o número de saída", async ({ page }) => {
+  const MENSAGENS = [1, 2, 3, 4].map((n) => `Mensagem fictícia ${n}: ainda quer seguir com o orçamento da oficina?`);
+  const { error } = await banco.from("channel_sessions").update({ display_name: "Oficina no WhatsApp", phone_number: "+5511900000001" }).eq("id", canal);
+  if (error) throw error;
+  const no = (id: string, type: string, config: Record<string, unknown>) => ({ id, type, label: id, position: { x: 0, y: 0 }, config });
+  const nodes = [
+    no("inicio", "trigger", {}),
+    ...MENSAGENS.flatMap((body, i) => [
+      ...(i > 0 ? [no(`espera-${i}`, "wait", { mode: "fixed", duration_ms: i * 86_400_000 })] : []),
+      no(`mensagem-${i}`, "action", { mode: "text", body }),
+    ]),
+    no("fim", "end", { outcome: "exhausted" }),
+  ];
+  const edges = nodes.slice(1).map((n, i) => ({ id: `l${i}`, source: nodes[i]!.id, target: n.id, priority: 0, condition: { type: "always" } }));
+  const [fluxo] = await gravar("followup_flow_pointers", {
+    organization_id: c.org, name: "Retomar orçamento", status: "draft", trigger_config: { kind: "manual" }, draft_graph: { nodes, edges },
+  });
+  const [versao] = await gravar("followup_flow_versions", { organization_id: c.org, pointer_id: fluxo!.id, graph: { nodes, edges } });
+  const ligar = await banco.from("followup_flow_pointers").update({ status: "active", active_version_id: versao!.id }).eq("id", fluxo!.id as string);
+  if (ligar.error) throw ligar.error;
+
+  await entrar(page, c);
+  const tela = page.getByRole("main");
+  const tarefa = await pedirPelaTela(page, { pedido: "Retome estes orçamentos por mensagem.", tipo: "Preparar mudanças" });
+  const alvos = leads.slice(20, 24).map((l) => l.id);
+  await trabalhar(async (e) => {
+    await e.usar("trabalho_propor", {
+      operacao: "negocios.inscrever",
+      titulo: "Retomar por mensagem",
+      justificativa: "Estão parados há dias.",
+      conteudo: { negocio_ids: alvos, fluxo_id: fluxo!.id },
+    });
+  });
+  const [proposta] = await lerLinhas("trabalhadores_propostas", c.org, "id", { tarefa_id: tarefa });
+  await abrirProposta(page, proposta!.id as string);
+
+  const quadro = tela.getByRole("region", { name: "O que o cliente vai receber" });
+  await expect(quadro.getByText("Oficina no WhatsApp · +5511900000001")).toBeVisible();
+  await expect(quadro.getByText("(4 clientes)")).toBeVisible();
+  await expect(quadro.getByText("4 mensagens no total.")).toBeVisible();
+  await expect(quadro.getByText(MENSAGENS[0]!)).toBeVisible();
+  await expect(quadro.getByText("Espera 1 dia")).toBeVisible();
+  await expect(quadro.getByText(MENSAGENS[1]!)).toBeVisible();
+  await expect(quadro.getByText(MENSAGENS[3]!)).toBeHidden();
+  await expect(tela.getByRole("button", { name: "Aprovar e aplicar" })).toBeVisible();
+  await fotografar(page, "4-mensagens");
+
+  const janela = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  // Nada passa da largura do celular, e a decisão está a um toque sem percorrer a lista.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await fotografar(page, "4-mensagens-celular");
+  await quadro.getByText("Ver o resto da sequência: mais 2 mensagens").click();
+  await expect(quadro.getByText(MENSAGENS[3]!)).toBeVisible();
+  await expect(quadro.getByText("Espera 3 dias")).toBeVisible();
+  await fotografar(page, "4-mensagens-celular-aberta");
+  await quadro.getByRole("link", { name: "Ir para a decisão" }).click();
+  await expect(tela.getByRole("button", { name: "Aprovar e aplicar" })).toBeInViewport();
+  await page.setViewportSize(janela);
+
+  await tela.getByRole("button", { name: "Aprovar e aplicar" }).click();
+  await expect.poll(async () => (await lerLinhas("followup_enrollments", c.org, "id", { pointer_id: fluxo!.id })).length, { timeout: 60_000 }).toBe(alvos.length);
+});

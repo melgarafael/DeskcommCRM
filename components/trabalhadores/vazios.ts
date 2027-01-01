@@ -69,6 +69,7 @@ export const VAZIO: Record<string, string | { nulo: string; lista: string }> = {
   contato_id: "Sem contato",
   agente: "Nenhum",
   canal_id: "Nenhum",
+  numero_telefone: "Não informado",
   motivo_da_perda: "Nenhum",
   motivo_do_ganho: "Nenhum",
   nota: "Nenhuma",
