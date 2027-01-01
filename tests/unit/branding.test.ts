@@ -1274,10 +1274,15 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     motivo:
       "placeholder do campo de base URL do serviço de transcrição compatível com OpenAI (`app/app/ai/providers/_components/PainelDeProvedores.tsx`, #4713): mostra o FORMATO do endereço que a organização vai digitar. O produto não faz requisição para este host — o endereço que vale é o do binding salvo por ela —, e ele não existe de verdade: é amostra de tela, no mesmo sentido do `mi-gateway.ejemplo.com` do campo vizinho.",
   },
+  "resend.com": {
+    categoria: "CONSOLE",
+    motivo:
+      "link do passo a passo de /admin/email: é o site onde quem administra a instalação cria a conta e a chave do serviço externo de envio. O código fala com `api.resend.com`; este endereço quem abre é a pessoa.",
+  },
   "meet.jit.si": {
     categoria: "AMOSTRA",
     motivo:
-      "a origem citada como EXEMPLO da URL da videochamada — na mensagem de erro do Zod de lib/env.ts (JITSI_SERVER_URL fora de http(s) desliga a feature), no comoLigar do catálogo de recursos opcionais e na tradução espanhola do mesmo texto. Não é destino de chamada: o produto nunca fala com `meet.jit.si`; quem chega lá é o operador e o contato, na aba que o link abre, pelo navegador deles — e o valor real é o do `.env` de cada instalação (em runtime, não queimado no build). Fica AMOSTRA porque chega à TELA, que é a razão de a régua exigir declaração em vez de silêncio.",
+      "o servidor público de videochamada, citado como exemplo: na mensagem do Zod de lib/env.ts (JITSI_SERVER_URL), no placeholder e na ajuda do campo de endereço em /admin/sistema e nas traduções dela. Não há valor padrão: o produto só fala com o endereço que a instalação configurou (lib/video/servidor.ts confere se ele abre sala), e o host literal nunca é destino de chamada.",
   },
   "000000000000-xxxxxxxx.apps.googleusercontent.com": {
     categoria: "AMOSTRA",
@@ -1649,10 +1654,9 @@ describe("catraca de host de terceiro no código que embarca", () => {
       "maps.google.com",
       "meet.google.com",
       // Decisão escrita, #2441: a origem do Jitsi aparece como EXEMPLO na
-      // mensagem do Zod de `JITSI_SERVER_URL`, no `comoLigar` do catálogo de
-      // recursos opcionais e na tradução do mesmo texto. O produto não fala
-      // com esse host (o valor real vem do `.env` em runtime); quem chega lá
-      // é quem abre o link. Crescimento escrito, como a regra pede.
+      // mensagem do Zod de `JITSI_SERVER_URL` e no campo de endereço de
+      // /admin/sistema. O valor real vem da tela ou do `.env` em runtime, sem
+      // padrão embutido. Crescimento escrito, como a regra pede.
       "meet.jit.si",
       "meusistema.com",
       "mi-gateway.ejemplo.com",
@@ -1666,6 +1670,9 @@ describe("catraca de host de terceiro no código que embarca", () => {
       "partners.tiendanube.com",
       "platform.deepseek.com",
       "platform.openai.com",
+      // Decisão escrita: /admin/email explica como criar a conta do serviço externo
+      // e leva a pessoa ao site dele. O código fala só com `api.resend.com`.
+      "resend.com",
       // Decisão escrita, que é o que esta lista cobra: `s.whatsapp.net` é o
       // sufixo do JID do WhatsApp, lido em `lib/waha/resolve-contact-whatsapp-id.ts`
       // desde antes desta régua. Não é destino de chamada (o código fala com o

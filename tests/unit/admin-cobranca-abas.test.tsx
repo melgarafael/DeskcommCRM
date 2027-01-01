@@ -63,6 +63,14 @@ describe("Conexão", () => {
     expect(screen.getByText(/…0042/)).toBeTruthy();
   });
 
+  it("o seletor de provedor ocupa a linha de baixo do rótulo, como o campo da chave", () => {
+    // O `Label` é `inline-block` (components/ui/label.tsx); um `<select>` sem
+    // largura divide a linha com ele e fica colado no texto "Provedor".
+    render(<ConexaoDaCobranca provedor={null} modo={null} last4={null} urlDoWebhook={VAZIA.urlDoWebhook} />);
+    const classes = screen.getByLabelText("Provedor").className.split(/\s+/);
+    expect(classes).toEqual(expect.arrayContaining(["block", "w-full"]));
+  });
+
   it("⭐ sem endereço https público: avisa ANTES do clique o que fazer, e o botão fica desligado", async () => {
     const u = userEvent.setup();
     render(<ConexaoDaCobranca provedor={null} modo={null} last4={null} urlDoWebhook={null} />);

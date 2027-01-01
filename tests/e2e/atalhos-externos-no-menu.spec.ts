@@ -95,7 +95,7 @@ test.afterAll(async ({ browser }) => {
 
 async function abrirAtalhosDoAdmin(page: Page): Promise<void> {
   creds = await loginComoDono(page, creds);
-  await page.goto("/admin/marca");
+  await page.goto("/admin/marca?aba=menu");
   await expect(secaoDosAtalhos(page)).toBeVisible();
 }
 
