@@ -43,10 +43,17 @@ export const RESSALVA = {
   so_do_recorte: "Conta só quem tem negócio no funil ou conversa no canal escolhido. Cliente com dados apagados fica de fora.",
   so_no_horario: "Só conta o tempo dentro do horário de atendimento.",
   sem_desfecho: "Horário passado sem resultado marcado não entra na conta.",
-  grupo_encolheu: "Parte do grupo saiu do cadastro antes da medição.",
+  grupo_encolheu: "Parte do grupo saiu do cadastro, ou teve a mudança desfeita, antes da medição.",
   sem_causa: "Mostra o que aconteceu depois da mudança. Não prova que foi ela que causou.",
   grupo_pequeno: "O grupo é pequeno demais para tirar conclusão.",
   sem_comparacao: "Não há período anterior para comparar.",
-  nao_deu_para_medir: "Não foi possível calcular este número depois da mudança.",
+  sem_teste: "Com este número não dá para dizer se a diferença é só acaso. Compare o antes e o depois.",
+  pode_ser_acaso: "Com tão poucos casos, isto pode ser só acaso.",
+  nao_deu_para_medir: "Não foi possível calcular este número.",
 } as const;
 export type Ressalva = keyof typeof RESSALVA;
+
+/** As que explicam por que não há conclusão: a tela as mostra sem precisar abrir nada. */
+export const SEM_CONCLUSAO: ReadonlySet<string> = new Set(
+  (["registro_comecou_depois", "sem_base", "grupo_pequeno", "sem_comparacao", "sem_teste", "pode_ser_acaso"] as const).map((r) => RESSALVA[r]),
+);

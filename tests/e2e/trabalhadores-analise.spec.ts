@@ -89,4 +89,18 @@ test("contínua: só a conversa que chegou depois", async ({ page }) => {
   expect(await pedirEAbrir(page, "continua", "entregam no sábado")).toBe(1);
   await expect(page.getByRole("main").getByText("1 de 1 conversas com novidade foram lidas inteiras.")).toBeVisible();
   await fotografar(page, "2-continua");
+  // Só uma pessoa encerra o achado, e a tela continua dizendo isso depois de recarregar, inclusive no celular.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const tela = page.getByRole("main");
+  await tela.getByRole("button", { name: "Monitorar" }).click();
+  await expect(tela.getByText("Monitorando", { exact: true })).toBeVisible();
+  await tela.getByRole("button", { name: "Marcar como resolvido" }).click();
+  await expect(tela.getByText("Resolvido", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(tela.getByText("Resolvido", { exact: true })).toBeVisible();
+  await expect(tela.getByRole("button", { name: "Marcar como resolvido" })).toHaveCount(0);
+  expect(await lerLinhas("trabalhadores_achados", c.org, "situacao", { situacao: "resolvido" })).toHaveLength(1);
+  const sobra = await page.evaluate(() => Math.max(...[document.documentElement, document.querySelector("main")!].map((p) => p.scrollWidth - p.clientWidth)));
+  expect(sobra).toBeLessThanOrEqual(0);
+  await fotografar(page, "2-celular-resolvido");
 });

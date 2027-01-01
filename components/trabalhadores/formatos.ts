@@ -2,7 +2,7 @@ import { instanteDaParede } from "@/lib/agenda/google/tempo";
 import { comOSistema, esperaVoce, type AcaoDaTarefa, type EventoDaTarefa, type PendenciasDaTarefa, type TarefaResumo } from "@/lib/trabalhadores/respostas";
 import { TAREFA_ENCERRADA, type RetratoDeMetrica, type SituacaoDaTarefa } from "@/lib/trabalhadores/contratos";
 
-import { FALTA_PARA_COMECAR, oQueFazer } from "./rotulos";
+import { COM_TOTAL, FALTA_PARA_COMECAR, oQueFazer } from "./rotulos";
 
 type T = (texto: string) => string;
 
@@ -33,7 +33,16 @@ export function duracao(segundos: number | null | undefined, t: T): string {
   return t("{h} h {m} min").replace("{h}", String(horas)).replace("{m}", String(minutos % 60));
 }
 
-export function valorDaMetrica(m: Pick<RetratoDeMetrica, "valor" | "unidade">, t: T, tag: string): string {
+export function valorDaMetrica(
+  m: Pick<RetratoDeMetrica, "metrica" | "valor" | "numerador" | "denominador" | "unidade">, t: T, tag: string,
+): string {
+  const valor = soOValor(m, t, tag);
+  if (m.valor === null || !m.denominador) return valor;
+  return t(COM_TOTAL[m.metrica])
+    .replace("{valor}", valor).replace("{n}", numero(m.numerador, t, tag)).replace("{total}", numero(m.denominador, t, tag));
+}
+
+function soOValor(m: Pick<RetratoDeMetrica, "valor" | "unidade">, t: T, tag: string): string {
   if (m.valor === null) return t("não medido");
   if (m.unidade === "segundos") return duracao(m.valor, t);
   if (m.unidade === "proporcao") {

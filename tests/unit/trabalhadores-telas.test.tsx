@@ -865,6 +865,26 @@ describe("Análise", () => {
     expect(s.enviadas("post", "/ensaios")[0]!.corpo).toEqual({ proposta_id: uuid(2), conversa_id: uuid(6) });
   });
 
+  it("achado em correção pode ser fechado pela pessoa, com o motivo", async () => {
+    const a = analise();
+    s.responder(`get ${caminho}`, { data: { ...a, achados: [{ ...a.achados[0]!, situacao: "em_correcao", tarefa_id: uuid(1) }] } });
+    s.responder("post /achados", { data: { id: uuid(4), situacao: "ignorado", tarefa_id: null } });
+    montar(<Analise id={uuid(3)} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Ignorar" }));
+    fireEvent.change(screen.getByLabelText("Por que ignorar?"), { target: { value: "Já foi corrigido" } });
+    fireEvent.click(botao("Enviar"));
+    await waitFor(() => expect(s.enviadas("post", "/achados")[0]!.corpo).toEqual({ acao: "ignorar", texto: "Já foi corrigido" }));
+  });
+
+  it.each(["novo", "em_correcao", "monitorando"])("achado %s: a pessoa marca como resolvido", async (situacao) => {
+    const a = analise();
+    s.responder(`get ${caminho}`, { data: { ...a, achados: [{ ...a.achados[0]!, situacao }] } });
+    s.responder("post /achados", { data: { id: uuid(4), situacao: "resolvido", tarefa_id: null } });
+    montar(<Analise id={uuid(3)} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Marcar como resolvido" }));
+    await waitFor(() => expect(s.enviadas("post", "/achados")[0]!.corpo).toEqual({ acao: "resolver" }));
+  });
+
   it("dizer que não confere exige a correção", async () => {
     s.responder(`get ${caminho}`, { data: analise() });
     s.responder("post /achados", { data: { id: uuid(4), situacao: "novo", tarefa_id: null } });
@@ -1048,7 +1068,7 @@ describe("Ensaio e resultados", () => {
           id: uuid(70),
           tarefa_id: uuid(1),
           tarefa_titulo: "Retorno de orçamento",
-          proposta_id: null,
+          proposta_id: uuid(2),
           indicador: "responderam_no_grupo",
           situacao: "sem_dado",
           grupo_total: 12,
@@ -1085,21 +1105,32 @@ describe("Ensaio e resultados", () => {
       },
       grau: "observado",
       recomendacao: null,
-      ressalvas: [],
+      ressalvas: ["Não há período anterior para comparar.", "Parte do grupo saiu do cadastro antes da medição."],
     };
-    const frase = "Sem comparação, o sistema não recomenda. A decisão é sua.";
+    const frase = "Só com este número, o sistema não recomenda. A decisão é sua.";
     s.responder("get /ensaios", { data: [] });
     s.responder("get /avaliacoes", { data: [medida] });
     montar(<Resultados />);
     await screen.findByText(frase);
-    expect(screen.getByText("25%")).toBeTruthy();
+    expect(screen.getByText("25% (7 de 28 pessoas)")).toBeTruthy();
     expect(screen.queryByText(/^Recomendação/)).toBeNull();
+    // O porquê fica à vista; o resto, em "Como foi medido".
+    expect(screen.getByText("Não há período anterior para comparar.").closest("details")).toBeNull();
+    expect(screen.getByText("Parte do grupo saiu do cadastro antes da medição.").closest("details")).not.toBeNull();
     cleanup();
 
     s.responder("get /avaliacoes", { data: [{ ...medida, recomendacao: "ajustar" }, { ...medida, id: uuid(72), situacao: "agendada", resultado: null, grau: null }] });
     montar(<Resultados />);
     await screen.findByText("Ajustar a mudança");
     expect(screen.queryByText(frase)).toBeNull();
+    cleanup();
+
+    // Medição pedida sem mudança: não fala em mudança nem em decisão.
+    s.responder("get /avaliacoes", { data: [{ ...medida, proposta_id: null }] });
+    montar(<Resultados />);
+    await screen.findByText("Esta medição não é de uma mudança. Ela só mostra o antes e o depois.");
+    expect(screen.queryByText(frase)).toBeNull();
+    expect(screen.queryByText(/^Só observado/)).toBeNull();
   });
 
   it("pergunta que não foi comparada diz por quê", async () => {

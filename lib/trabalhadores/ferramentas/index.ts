@@ -365,8 +365,8 @@ export const FERRAMENTAS_DO_TRABALHADOR: readonly FerramentaDoTrabalhador[] = [
   definir({
     name: "trabalho_avaliar",
     description:
-      "Marca uma medição para depois da mudança: qual indicador e em quantos dias. O grupo fica congelado agora, e o servidor " +
-      "mede sozinho na data.",
+      "Marca uma medição a mais de uma mudança já aplicada: qual indicador e em quantos dias. O grupo fica congelado agora, e o servidor " +
+      "mede sozinho na data. Se o indicador já estiver marcado para esta mudança, devolve a medição que existe.",
     funcoes: ["operador", "analista"],
     category: "write",
     inputSchema: { proposta_id: z.uuid().optional(), indicador: z.enum(METRICAS), dias: z.number().int().min(1).max(90) },
