@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -343,6 +343,11 @@ export function ActionForm({
   const [mediaPreviewUrl, setMediaPreviewUrl] = useState<string | null>(null);
   const [enviandoMidia, setEnviandoMidia] = useState(false);
   const [erroDaMidia, setErroDaMidia] = useState<string | null>(null);
+  const pendingUpload = useRef<AbortController | null>(null);
+  const attachToDraft = useRef<((path: string, name: string) => void) | null>(null);
+
+  // A new attachment, mode or step supersedes the pending file.
+  useLayoutEffect(() => () => pendingUpload.current?.abort(), [mode, mediaUrl, mediaStoragePath]);
 
   // A PRÉVIA do anexo: o bucket é privado, então a URL curta do arquivo já
   // gravado vem da rota (que confere a posse); para a URL colada, ela mesma
@@ -448,6 +453,8 @@ export function ActionForm({
       setErroDaMidia(tamanho.motivo);
       return;
     }
+    const controller = new AbortController();
+    pendingUpload.current = controller;
     setEnviandoMidia(true);
     try {
       const form = new FormData();
@@ -455,6 +462,7 @@ export function ActionForm({
       const resposta = await fetch("/api/v1/ai/followup-flows/midia", {
         method: "POST",
         body: form,
+        signal: controller.signal,
       });
       const json = (await resposta.json().catch(() => null)) as
         | {
@@ -462,6 +470,7 @@ export function ActionForm({
             error?: { message?: string };
           }
         | null;
+      if (controller.signal.aborted) return;
       const caminho = json?.data?.midia?.storage_path ?? "";
       if (!resposta.ok || caminho === "") {
         setErroDaMidia(json?.error?.message ?? t("Não foi possível enviar o arquivo."));
@@ -472,10 +481,11 @@ export function ActionForm({
       setMediaStoragePath(caminho);
       setMediaName(nome);
       setMediaPreviewUrl(json?.data?.url ?? null);
-      commit({ mode, ...fields, mediaUrl: "", mediaStoragePath: caminho, mediaName: nome });
+      attachToDraft.current?.(caminho, nome);
     } catch {
-      setErroDaMidia(t("Não foi possível enviar o arquivo."));
+      if (!controller.signal.aborted) setErroDaMidia(t("Não foi possível enviar o arquivo."));
     } finally {
+      pendingUpload.current = null;
       setEnviandoMidia(false);
     }
   }
@@ -503,6 +513,13 @@ export function ActionForm({
     templateId,
     templateValues,
   };
+
+  // Text edits keep the upload alive. Attach to the latest draft on completion.
+  useLayoutEffect(() => {
+    attachToDraft.current = (path, name) =>
+      commit({ mode, ...fields, mediaUrl: "", mediaStoragePath: path, mediaName: name });
+  });
+
   const variaveisDoEscolhido = variaveisDe(templateId);
   // O anexo que a tela mostra: o caminho subido vence a URL, como no envio.
   const anexoAtual = mediaStoragePath !== "" ? mediaStoragePath : mediaUrl;
