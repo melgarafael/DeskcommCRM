@@ -126,10 +126,7 @@ export const REGISTRO_DE_IDIOMAS = [
     rotuloCurto: "TR",
     tagBcp47: "tr",
     subtagsDoNavegador: ["tr"],
-    // O primeiro idioma com catálogo completo (`lib/i18n/traducoes/tr.json`).
-    // Entra em construção, como o chinês (doc de decisão 198). A carga por
-    // idioma e a régua de telas principais já existem; falta a promoção.
-    nivel: "em_construcao",
+    nivel: "telas_principais",
     mantenedor: "Agenterix (@nusretbayindir-stack)",
   },
   {

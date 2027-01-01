@@ -9775,6 +9775,7 @@ export const DICIONARIO: Traducoes = {
   "Nova York (EUA)": { es: "Nueva York (EE. UU.)" },
   "Los Angeles (EUA)": { es: "Los Ángeles (EE. UU.)" },
   "Roma": { es: "Roma" },
+  "Istambul (Turquia)": { es: "Estambul (Turquía)" },
   "Kyiv (Ucrânia)": { es: "Kyiv (Ucrania)" },
   "Beirute (Líbano)": { es: "Beirut (Líbano)" },
   "Pessoa jurídica": { es: "Persona jurídica" },

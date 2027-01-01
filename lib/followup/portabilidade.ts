@@ -642,6 +642,7 @@ const LOCALE_DO_ZOD: Record<Idioma, () => { localeError: z.core.$ZodErrorMap }> 
   es: z.locales.es,
   en: z.locales.en,
   fr: z.locales.fr,
+  tr: z.locales.tr,
   uk: z.locales.uk,
 };
 

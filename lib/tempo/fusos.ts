@@ -77,6 +77,7 @@ export const FUSOS_OFERECIDOS: { codigo: string; rotulo: string }[] = [
   // do dia e do relatório diário seria cortado na meia-noite de outro fuso — e o
   // Líbano tem horário de verão, que nenhum deslocamento fixo acompanha.
   { codigo: "Asia/Beirut", rotulo: "Beirute (Líbano)" },
+  { codigo: "Europe/Istanbul", rotulo: "Istambul (Turquia)" },
   { codigo: "Europe/Kyiv", rotulo: "Kyiv (Ucrânia)" },
   { codigo: "UTC", rotulo: "UTC" },
 ];
@@ -117,6 +118,7 @@ export const FUSOS_DO_ONBOARDING: { id: string; cidade: string }[] = [
   { id: "America/El_Salvador", cidade: "San Salvador" },
   { id: "America/Tegucigalpa", cidade: "Tegucigalpa" },
   { id: "America/Managua", cidade: "Manágua" },
+  { id: "Europe/Istanbul", cidade: "Istambul (Turquia)" },
   { id: "Europe/Lisbon", cidade: "Lisboa" },
   { id: "Europe/Madrid", cidade: "Madri" },
   { id: "Europe/Rome", cidade: "Roma" },

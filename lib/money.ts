@@ -220,6 +220,7 @@ const formatadores = new Map<string, Intl.NumberFormat>();
  * escolher o locale, é ele que decide, e esta tabela some.
  */
 const LOCALE_DA_MOEDA_SEM_PAIS: Readonly<Record<string, string>> = {
+  TRY: "tr-TR",
   EUR: "pt-PT",
   // PYG tem país, mas a maximização responde o idioma ERRADO para dinheiro:
   // `und-PY` vira `gn-Latn-PY` (guarani), que o ICU não tem, e o formatador
@@ -521,7 +522,7 @@ export function formatSomaPorMoeda(
  * agente. Servi-las exige levar as casas da moeda a cada leitor antes.
  */
 export const MOEDAS_SERVIDAS = [
-  "AOA", "ARS", "BOB", "BRL", "CRC", "DOP", "EUR", "GTQ", "HNL", "MXN", "NIO", "PEN", "UAH", "USD", "UYU",
+  "AOA", "ARS", "BOB", "BRL", "CRC", "DOP", "EUR", "GTQ", "HNL", "MXN", "NIO", "PEN", "TRY", "UAH", "USD", "UYU",
 ] as const;
 export type MoedaServida = (typeof MOEDAS_SERVIDAS)[number];
 
