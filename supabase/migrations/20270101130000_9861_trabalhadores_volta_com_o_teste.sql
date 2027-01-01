@@ -1,4 +1,4 @@
--- manifest: **Trabalhadores: a tarefa volta sozinha quando o teste que o trabalhador pediu termina.** Hoje o teste roda depois da execução e ninguém lê o resultado. `fn_trabalhadores_teste_pedido` (nova) lê a marca `volta` que o aplicativo grava em `ensaio_iniciado`; com teste aberto, `fn_trabalhadores_pendencia` segura a tarefa em `acompanhando` (e a mãe com ela), por 24 horas no máximo; `fn_trabalhadores_entregou` aceita a execução que parou para esperar o teste, menos a que deixou análise pela metade; `fn_trabalhadores_pedido_novo`, `fn_trabalhadores_acordar` e `fn_trabalhadores_assentar` abrem uma execução por teste terminado. Sem tabela, coluna nem linha mudada; evento sem a marca vale como antes. Parte das versões da 9860. O baseline traz as mesmas funções no bloco do módulo.
+-- manifest: **Trabalhadores: a tarefa volta sozinha quando o teste que o trabalhador pediu termina.** Hoje o teste roda depois da execução e ninguém lê o resultado. `fn_trabalhadores_teste_pedido` (nova) lê a marca `volta` que o aplicativo grava em `ensaio_iniciado`; com teste aberto, `fn_trabalhadores_pendencia` segura a tarefa em `acompanhando` (e a mãe com ela), por 24 horas no máximo; `fn_trabalhadores_entregou` aceita a execução que parou para esperar o teste, menos a que deixou análise pela metade; `fn_trabalhadores_pedido_novo`, `fn_trabalhadores_acordar` e `fn_trabalhadores_assentar` abrem uma execução por teste terminado. `fn_trabalhadores_rotina_proxima` deixa de tirar a espera pelo login quando alguém muda o horário ou o fuso da rotina, o que fechava e reabria o aviso. Sem tabela, coluna nem linha mudada; evento sem a marca vale como antes. Parte das versões da 9860. O baseline traz as mesmas funções no bloco do módulo.
 
 -- O teste que o trabalhador pediu nesta tarefa e que o traz de volta. 'aberto': ainda compara. 'por_ler': terminou depois que a
 -- última execução começou, e ninguém leu. Só conta o pedido que o aplicativo marcou com `volta`; o de uma pessoa não tem a marca.
@@ -167,3 +167,21 @@ begin
 end;
 $f$;
 revoke execute on function public.fn_trabalhadores_entregou(uuid, uuid) from public, anon, authenticated, service_role;
+
+create or replace function public.fn_trabalhadores_rotina_proxima()
+returns trigger language plpgsql security definer set search_path = public, pg_temp as $f$
+begin
+  -- Ligada e à espera da conta, ela segue esperando: mudar o horário ou o fuso não conecta a conta. Quem tira é `agendar`.
+  if new.situacao = 'ativa' and new.motivo_pausa is distinct from 'login_vencido' then new.motivo_pausa := null; end if;
+  if tg_op = 'UPDATE' then
+    if old.situacao = 'pausada' and new.situacao = 'ativa' then
+      new.falhas_seguidas := 0;
+      new.motivo_pausa := null;
+    end if;
+  end if;
+  new.proxima_em := case when new.situacao = 'ativa' and new.gatilho = 'horario'
+    then public.fn_trabalhadores_proxima_em(new.periodicidade, new.dia_semana, new.hora, new.fuso, now()) end;
+  return new;
+end;
+$f$;
+revoke execute on function public.fn_trabalhadores_rotina_proxima() from public, anon, authenticated, service_role;

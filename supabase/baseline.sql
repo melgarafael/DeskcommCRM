@@ -106440,9 +106440,13 @@ grant execute on function public.fn_trabalhadores_proxima_em(text, smallint, tim
 create or replace function public.fn_trabalhadores_rotina_proxima()
 returns trigger language plpgsql security definer set search_path = public, pg_temp as $f$
 begin
-  if new.situacao = 'ativa' then new.motivo_pausa := null; end if;
+  -- Ligada e à espera da conta, ela segue esperando: mudar o horário ou o fuso não conecta a conta. Quem tira é `agendar`.
+  if new.situacao = 'ativa' and new.motivo_pausa is distinct from 'login_vencido' then new.motivo_pausa := null; end if;
   if tg_op = 'UPDATE' then
-    if old.situacao = 'pausada' and new.situacao = 'ativa' then new.falhas_seguidas := 0; end if;
+    if old.situacao = 'pausada' and new.situacao = 'ativa' then
+      new.falhas_seguidas := 0;
+      new.motivo_pausa := null;
+    end if;
   end if;
   new.proxima_em := case when new.situacao = 'ativa' and new.gatilho = 'horario'
     then public.fn_trabalhadores_proxima_em(new.periodicidade, new.dia_semana, new.hora, new.fuso, now()) end;
