@@ -65,7 +65,11 @@ import {
   type FaturacaoDoNegocio,
 } from "@/lib/leads/faturacao";
 import { moveARecorrenciaNoFecho } from "@/lib/financeiro/recorrencia-do-fecho";
-import { decideMotivoDaPerda, recusaDeMotivoDaPerdaPeloBanco } from "@/lib/leads/motivo-da-perda";
+import {
+  decideMotivoDaPerda,
+  MOTIVO_DA_TRANSFERENCIA,
+  recusaDeMotivoDaPerdaPeloBanco,
+} from "@/lib/leads/motivo-da-perda";
 import { recusaDeCopiaAbertaPeloBanco } from "@/lib/leads/copia-aberta-no-funil";
 import { motivosDaCategoria } from "@/lib/leads/motivos-de-perda-do-funil";
 import type { CreateLeadInput, UpdateLeadInput } from "@/lib/schemas";
@@ -514,7 +518,7 @@ export interface CountLeadsQuery {
 
 export interface CountLeadsResult {
   total: number;
-  /** Só quando a consulta não filtra por status: o mesmo total, aberto por status. */
+  /** Só quando a consulta não filtra por status: a troca de funil não entra em lost. */
   by_status?: { open: number; won: number; lost: number };
   /** Só com `por_etapa`: uma linha por etapa do funil, na ordem do quadro. Só ids e números. */
   por_etapa?: Array<{ stage_id: string; total: number }>;
@@ -561,6 +565,11 @@ export async function countLeadsHandler(
     if (q.pipeline_id) query = query.eq("pipeline_id", q.pipeline_id);
     if (etapa) query = query.eq("stage_id", etapa);
     if (status) query = query.eq("status", status);
+    // Só by_status.lost mede perdas. O filtro explícito continua contando os
+    // registros da lista. Um neq sozinho descartaria também as perdas sem motivo.
+    if (status === "lost" && !q.status) {
+      query = query.or(`lost_reason.is.null,lost_reason.neq.${MOTIVO_DA_TRANSFERENCIA}`);
+    }
     if (q.owner_user_id) query = query.eq("owner_user_id", q.owner_user_id);
     if (q.contact_id) query = query.eq("contact_id", q.contact_id);
     const { count, error } = await query;
