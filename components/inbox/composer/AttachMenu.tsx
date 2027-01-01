@@ -152,7 +152,7 @@ export function AttachMenu({ disabled, onPick, onPickContact, onPickProduct, onA
         ref={docRef}
         type="file"
         multiple
-        accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.xml"
+        accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar,.7z,.tar,.gz,.xml"
         className="hidden"
         onChange={handle}
       />
