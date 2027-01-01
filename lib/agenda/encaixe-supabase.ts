@@ -36,6 +36,7 @@ import { espacarEnvio } from "@/lib/automation/throttle";
 import { ehContatoPessoal } from "@/lib/contacts/contato-pessoal";
 import { moduloLigado, moduloLigadoComMemo } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
+import { recusaDeMidiaForaDaJanela } from "@/lib/messaging/media/recusa-de-midia-fora-da-janela";
 import { ehOperante } from "@/lib/organizacao/operante";
 import type { ScheduleWindow } from "@/lib/schemas/routing";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -132,8 +133,12 @@ export async function configDaEspera(
   return config.success && config.data.ativa ? config.data : null;
 }
 
-/** O número pelo qual a pessoa seria avisada. `null` = não dá para avisar por aqui. */
-async function canalDoAviso(admin: SB, organizationId: string, contatoId: string): Promise<string | null> {
+/** O número e a conversa pelos quais a pessoa seria avisada. `null` = não dá para avisar por aqui. */
+async function canalDoAviso(
+  admin: SB,
+  organizationId: string,
+  contatoId: string,
+): Promise<{ sessao: string; conversa: string } | null> {
   const { data: contato, error } = await admin
     .from("contacts")
     .select("id, is_blocked, is_anonymized, is_personal, phone_number, consent")
@@ -147,7 +152,7 @@ async function canalDoAviso(admin: SB, organizationId: string, contatoId: string
 
   const { data: conversas, error: erroConversa } = await admin
     .from("conversations")
-    .select("channel_session_id")
+    .select("id, channel_session_id")
     .eq("organization_id", organizationId)
     .eq("contact_id", contatoId)
     .eq("is_group", false)
@@ -155,8 +160,8 @@ async function canalDoAviso(admin: SB, organizationId: string, contatoId: string
     .order("last_message_at", { ascending: false, nullsFirst: false })
     .limit(1);
   if (erroConversa) throw new Error(erroConversa.message);
-  const sessao = (conversas as Array<{ channel_session_id?: string | null }> | null)?.[0]?.channel_session_id;
-  return sessao ?? null;
+  const ultima = (conversas as Array<{ id: string; channel_session_id?: string | null }> | null)?.[0];
+  return ultima?.channel_session_id ? { sessao: ultima.channel_session_id, conversa: ultima.id } : null;
 }
 
 /** A porta de verdade. `agora` NÃO é lido aqui: quem chama decide o instante. */
@@ -255,8 +260,12 @@ export function portaSupabase(admin: SB): PortaDoEncaixe {
     },
 
     async podeAvisar(organizationId, contatoId) {
-      const sessao = await canalDoAviso(admin, organizationId, contatoId);
-      if (!sessao) return false;
+      const canal = await canalDoAviso(admin, organizationId, contatoId);
+      if (!canal) return false;
+      const { sessao, conversa: conversationId } = canal;
+      // #7583: no canal oficial, o convite a quem não escreveu nas últimas 24 h
+      // não chega, e a vaga ficaria presa até o prazo da oferta.
+      if (await recusaDeMidiaForaDaJanela(admin, { organizationId, conversationId, agora: new Date() })) return false;
       if (await adiarAteAJanelaAbrir(admin, organizationId, sessao)) return false;
       const ritmo = await (await criarPacingDoCanal(admin)).decide(organizationId, sessao, new Date());
       // Espaçamento é questão de segundos e `avisar` espera por ele; o teto do dia não.
@@ -286,7 +295,7 @@ export function portaSupabase(admin: SB): PortaDoEncaixe {
 
     async avisar(organizationId, contatoId, texto) {
       try {
-        const sessao = await canalDoAviso(admin, organizationId, contatoId);
+        const sessao = (await canalDoAviso(admin, organizationId, contatoId))?.sessao;
         if (!sessao) return false;
         await espacarEnvio(sessao);
         const boundary = await beginServiceAtOrigin(admin, organizationId, contatoId, sessao);

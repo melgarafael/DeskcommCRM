@@ -8890,6 +8890,12 @@ export const DICIONARIO: Traducoes = {
   "Não enviada: o atendimento mudou antes de a mensagem sair.": {
     es: "No enviado: la atención cambió antes de que saliera el mensaje.",
   },
+  "O cliente não escreveu nas últimas 24 horas. Fora desse prazo, o WhatsApp oficial só aceita modelo aprovado, e as redes sociais não aceitam mensagem da empresa. Nada foi enviado.": {
+    es: "El cliente no escribió en las últimas 24 horas. Fuera de ese plazo, WhatsApp oficial solo acepta plantillas aprobadas y las redes sociales no aceptan mensajes de la empresa. No se envió nada.",
+  },
+  "o cliente não escreveu nas últimas 24 horas; fora desse prazo, só um modelo aprovado pode sair": {
+    es: "el cliente no escribió en las últimas 24 horas; fuera de ese plazo, solo puede salir una plantilla aprobada",
+  },
   "o canal não confirmou o envio; confira na conversa se a mensagem chegou": {
     es: "el canal no confirmó el envío; revisa en la conversación si el mensaje llegó",
   },

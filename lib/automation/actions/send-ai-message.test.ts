@@ -40,15 +40,17 @@
  * três casos que continuam verdes nas duas sabotagens são os de anti-vacuidade
  * — sem eles, uma ação que nunca enviasse nada satisfaria o arquivo inteiro.
  */
-import { CHANNEL_PROVIDER_META, CHANNEL_PROVIDER_SOCIAL } from "@/lib/channels/capabilities";
+import { CHANNEL_PROVIDER_META, CHANNEL_PROVIDER_SOCIAL, CHANNEL_PROVIDER_TELEGRAM } from "@/lib/channels/capabilities";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type * as ModuloDoDesfecho from "@/lib/automation/desfecho-do-envio";
 import type { ActionCtx, ActionResultDetail } from "@/lib/automation/types";
 
 const gerarAbordagemDeFormulario = vi.fn();
 const ensureConversation = vi.fn();
 const sendMessageHandler = vi.fn();
 const espacarEnvio = vi.fn();
+const avisarEnvioQueFalhou = vi.hoisted(() => vi.fn(async () => undefined));
 
 // A chamada PAGA ao modelo. Ela ser observável é metade do teste: a guarda
 // promete parar antes do gasto, e "parou antes" só se mede vendo o gasto não
@@ -64,6 +66,10 @@ vi.mock("@/lib/automation/start-conversation", () => ({
 }));
 vi.mock("@/app/api/v1/messages/_handler", () => ({
   sendMessageHandler: (...args: unknown[]) => sendMessageHandler(...args),
+}));
+vi.mock("@/lib/automation/desfecho-do-envio", async (original) => ({
+  ...(await original<typeof ModuloDoDesfecho>()),
+  avisarEnvioQueFalhou,
 }));
 // O espaçamento anti-banimento dorme de verdade entre dois envios da mesma
 // sessão. Nada a provar aqui, e 1,2s por caso é o tipo de lentidão que faz
@@ -115,6 +121,8 @@ function bancoFalso(canal: {
   erro?: string;
   origemObsoleta?: boolean;
   provider?: string;
+  /** `conversations.last_inbound_at`. Padrão: o cliente escreveu há pouco. */
+  ultimoInbound?: string | null;
 }) {
   const idas: EscritaNoBanco[] = [];
   const from = (tabela: string) => {
@@ -129,7 +137,10 @@ function bancoFalso(canal: {
     };
     encadeavel.maybeSingle = async () => {
       idas.push({ tabela, operacao });
-      if (tabela === "conversations") return { data: { channel_session_id: CANAL }, error: null };
+      if (tabela === "conversations") {
+        const last_inbound_at = canal.ultimoInbound === undefined ? new Date().toISOString() : canal.ultimoInbound;
+        return { data: { channel_session_id: CANAL, last_inbound_at }, error: null };
+      }
       if (tabela === "organizations") return { data: { settings: {} }, error: null };
       if (tabela !== "channel_sessions") return { data: { id: "contato-1" }, error: null };
       if (canal.erro) return { data: null, error: { message: canal.erro } };
@@ -271,6 +282,38 @@ describe("send_ai_message — quem PODE receber continua recebendo", () => {
     const r = await executar(cliente, "+5521988887777");
 
     expect(r.status).toBe("success");
+    expect(sendMessageHandler).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("send_ai_message — canal oficial fora da janela de 24 h (#7583)", () => {
+  const aberto = { metadata: { ai_gate: "open", ai_test_phone_numbers: [] } };
+  const TELEFONE = "+5521988887777";
+
+  beforeEach(() => avisarEnvioQueFalhou.mockClear());
+
+  it.each([
+    ["há 30 h sem escrever", new Date(Date.now() - 30 * 3_600_000).toISOString()],
+    ["lead de formulário, que nunca escreveu", null],
+  ])("%s: falha com o motivo ANTES de pagar o modelo, e avisa a Central", async (_caso, ultimoInbound) => {
+    const { cliente, idas } = bancoFalso({ ...aberto, ultimoInbound });
+
+    const r = await executar(cliente, TELEFONE);
+
+    expect(r).toMatchObject({
+      status: "failed",
+      error: "janela_fechada",
+      detail: { reason: "janela_fechada", conversation_id: "conversa-1" },
+    });
+    expect(gerarAbordagemDeFormulario).not.toHaveBeenCalled();
+    expect(sendMessageHandler).not.toHaveBeenCalled();
+    expect(idas.filter((i) => i.tabela === "contacts" && i.operacao === "update")).toEqual([]);
+    expect(avisarEnvioQueFalhou).toHaveBeenCalledTimes(1);
+  });
+
+  it("canal sem janela: quem nunca escreveu recebe a mensagem da IA", async () => {
+    const { cliente } = bancoFalso({ ...aberto, provider: CHANNEL_PROVIDER_TELEGRAM, ultimoInbound: null });
+    expect((await executar(cliente, TELEFONE)).status).toBe("success");
     expect(sendMessageHandler).toHaveBeenCalledTimes(1);
   });
 });

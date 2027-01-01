@@ -16,9 +16,9 @@ import { checkDailyLimit, espacarEnvio } from "@/lib/automation/throttle";
 import { adiarAteAJanelaAbrir } from "@/lib/automation/janela-do-canal";
 import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
 import { reportarEnvio, type MensagemEnviada } from "@/lib/automation/desfecho-do-envio";
+import { recusarForaDaJanela } from "@/lib/automation/recusa-fora-da-janela";
 import { checarGuardasDeContatoNaSessao } from "@/lib/automation/guarda-do-contato";
 import { classificarMidiaComLegenda, type TipoDeMidiaComLegenda } from "@/lib/messaging/media/midia-com-legenda";
-import { recusaDeMidiaForaDaJanela } from "@/lib/messaging/media/recusa-de-midia-fora-da-janela";
 import { mensagemDeErro } from "@/lib/automation/actions/erro-legivel";
 
 async function postponeUntil(ctx: ActionCtx, config: Record<string, unknown>): Promise<string | null> {
@@ -112,19 +112,11 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
     await assertAgendaEffectSupabase(ctx.admin, contextoDeEnvio);
     const boundary = await serviceForAutomation(ctx, contact.id, sessionId);
     const conversationId = boundary.conversation_id;
-    // CANAL OFICIAL, janela fechada: a mídia NÃO sai — e o texto NÃO sai sozinho
-    // no lugar dela. A recusa é explícita, com motivo, para o operador saber por
-    // que a regra não entregou. Canal de QR e parceiros sem janela passam direto
-    // (o helper consulta a matriz de capabilities). Só o caminho COM mídia passa
-    // por esta régua: o envio de texto puro segue com o contrato de antes.
-    if (midia) {
-      const recusa = await recusaDeMidiaForaDaJanela(ctx.admin, {
-        organizationId: ctx.organizationId,
-        conversationId,
-        agora: new Date(),
-      });
-      if (recusa) return { type: "send_whatsapp_message", status: "failed", error: recusa };
-    }
+    // CANAL OFICIAL, janela de 24 h fechada: texto livre não sai, com mídia ou sem
+    // (#7583), e o texto também não sai sozinho no lugar da mídia. Canal de QR e
+    // parceiros sem janela passam direto.
+    const recusa = await recusarForaDaJanela(ctx, "send_whatsapp_message", conversationId);
+    if (recusa) return recusa;
     await espacarEnvio(sessionId);
     // #3687 — `{{saudacao}}` com o instante do envio, no fuso da organização;
     // o token só custa leitura quando aparece no texto.

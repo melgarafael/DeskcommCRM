@@ -94,7 +94,7 @@ function bancoFalso(opcoes: { provider: string }) {
         return { data: { provider: opcoes.provider }, error: null };
       }
       if (tabela === "conversations") {
-        return { data: { channel_session_id: SESSAO_SOCIAL }, error: null };
+        return { data: { channel_session_id: SESSAO_SOCIAL, last_inbound_at: new Date().toISOString() }, error: null };
       }
       if (tabela === "organizations") return { data: { settings: {} }, error: null };
       return { data: null, error: null };

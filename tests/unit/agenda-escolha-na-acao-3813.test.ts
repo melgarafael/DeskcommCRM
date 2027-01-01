@@ -58,6 +58,8 @@ vi.mock("@/lib/automation/janela-do-canal", () => ({
   adiarAteAJanelaAbrir: vi.fn(async () => null),
   knobsDoCanal: vi.fn(async () => null),
 }));
+// A janela de 24 h do canal oficial não é o assunto deste arquivo.
+vi.mock("@/lib/automation/recusa-fora-da-janela", () => ({ recusarForaDaJanela: vi.fn(async () => null) }));
 vi.mock("@/lib/agent-engine/db/request-pool", () => ({ getRequestPool: () => ({}) }));
 vi.mock("@/lib/agent-engine/agent/abordagem-de-formulario", () => ({
   gerarAbordagemDeFormulario: vi.fn(async () => ({ ok: true, texto: "Oi, vi seu formulário." })),

@@ -112,6 +112,9 @@ const MOTIVO_DA_PARADA: Record<string, string> = {
   missing_config: "Falta preencher alguma configuração desta ação — abra a automação e revise.",
   fora_da_janela_de_envio:
     "Está fora da janela de envio configurada para esse número. A mensagem sai sozinha quando ela reabrir.",
+  // #7583: a janela de 24 h do canal oficial (lib/automation/recusa-fora-da-janela.ts).
+  janela_fechada:
+    "O cliente não escreveu nas últimas 24 horas. Fora desse prazo, o WhatsApp oficial só aceita modelo aprovado, e as redes sociais não aceitam mensagem da empresa. Nada foi enviado.",
   aguardando_o_canal: "A mensagem está na fila e sai assim que o canal aceitar.",
   sem_agente_publicado:
     "O agente escolhido não tem versão publicada. Publique-o em Agentes de IA para a automação poder usá-lo.",
