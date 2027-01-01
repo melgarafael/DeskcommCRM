@@ -361,7 +361,7 @@ export const O_QUE_FAZER: Record<MotivoDeEncerramento | CausaDaFalha, string> = 
   fornecedor_fora: "Espere alguns minutos e toque em “Tentar de novo”.",
   executor_caiu: REPETIR,
   sem_login: "Conecte uma conta em Configurações › Configurar trabalhadores e toque em “Tentar de novo”.",
-  login_vencido: "Depois de entrar, toque em “Tentar de novo”.",
+  login_vencido: "Depois de entrar, reconecte a conta com o código em Configurações › Configurar trabalhadores. Só então toque em “Tentar de novo”.",
   conta_trocada: "Depois de conectar, toque em “Tentar de novo”.",
   limite_do_plano: "Espere o limite voltar e toque em “Tentar de novo”, ou passe a tarefa para outro trabalhador.",
   sem_chave: "Cadastre a chave e toque em “Tentar de novo”.",

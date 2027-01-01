@@ -248,7 +248,7 @@ function OQueFaltaDeVoce({ tarefa: x }: { tarefa: TarefaDetalhe }) {
       ) : null}
       {x.situacao === "na_fila" && (x.falta || x.motivo) && x.tipo !== "contribuir" ? (
         <Aviso
-          titulo={t("Ainda não começou.")}
+          titulo={x.falta_ate ? t("Esperando a conta.") : t("Ainda não começou.")}
           acao={
             x.falta === "trabalhador_pausado" ? (
               <Button asChild variant="outline">

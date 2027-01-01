@@ -62,12 +62,15 @@ export function contasDaEmpresa(admin: SupabaseClient, orgId: string): Promise<L
   );
 }
 
+/** `ate`: quando a conta de `titular` volta. Só serve à tarefa pedida por ele: a de outra pessoa não roda nela. */
+type Falta = { falta: FaltaParaComecar; ate: string | null; titular: string | null };
+
 /**
  * O que falta para cada trabalhador pegar uma tarefa da fila; quem não aparece no mapa está pronto. As condições
  * são as de `fn_trabalhadores_reivindicar`, que não diz nada de quem ela deixa de fora.
  */
-export async function oQueFaltaParaComecar(admin: SupabaseClient, orgId: string, trabalhadores: string[]): Promise<Map<string, { falta: FaltaParaComecar; ate: string | null }>> {
-  const faltas = new Map<string, { falta: FaltaParaComecar; ate: string | null }>();
+export async function oQueFaltaParaComecar(admin: SupabaseClient, orgId: string, trabalhadores: string[]): Promise<Map<string, Falta>> {
+  const faltas = new Map<string, Falta>();
   if (trabalhadores.length === 0) return faltas;
   const [equipe, contas, executores] = await Promise.all([
     ler<Array<{ id: string; situacao: string; arquivado_em: string | null; programa: Programa; modalidade: Modalidade; conta_id: string | null }>>(
@@ -103,7 +106,7 @@ export async function oQueFaltaParaComecar(admin: SupabaseClient, orgId: string,
             : limitada
               ? "limite_da_conta"
               : "sem_conta";
-    if (falta) faltas.set(q.id, { falta, ate: falta === "limite_da_conta" && limitada && noLimite(limitada) ? limitada.limite_ate : null });
+    if (falta) faltas.set(q.id, { falta, ate: falta === "limite_da_conta" && limitada && noLimite(limitada) ? limitada.limite_ate : null, titular: limitada?.titular ?? null });
   }
   return faltas;
 }

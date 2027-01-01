@@ -573,10 +573,13 @@ describe("Detalhe da tarefa", () => {
     s.responder(`get ${caminho}`, { data: detalhe({ situacao: "na_fila", falta: "limite_da_conta", falta_ate: "2027-01-04T18:30:00Z" }) });
     montar(<DetalheDaTarefa id={uuid(1)} />);
     expect(await screen.findByText(/A tarefa espera até 04\/01\/2027, \d\d:30 e continua sozinha/)).toBeTruthy();
+    expect(screen.getByText("Esperando a conta.")).toBeTruthy();
+    expect(screen.queryByText("Ainda não começou.")).toBeNull();
     cleanup();
     s.responder(`get ${caminho}`, { data: detalhe({ situacao: "na_fila", falta: "limite_da_conta" }) });
     montar(<DetalheDaTarefa id={uuid(1)} />);
     expect(await screen.findByText(/^Esperar o limite da conta voltar/)).toBeTruthy();
+    expect(screen.getByText("Ainda não começou.")).toBeTruthy();
   });
 
   it("quem não administra lê que precisa pedir, sem botão para a página que não abre", async () => {

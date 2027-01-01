@@ -295,8 +295,14 @@ export async function montarResumos(admin: SupabaseClient, orgId: string, linhas
     pendenciasDasTarefas(orgId, ids),
     oQueFaltaParaComecar(admin, orgId, unicos(linhas.filter(espera).map((l) => l.trabalhador_id))),
   ]);
+  const comHora = linhas.filter((l) => espera(l) && l.trabalhador_id && faltas.get(l.trabalhador_id)?.ate).map((l) => l.id);
+  const autores = comHora.length === 0 ? [] : await ler<Array<{ tarefa_id: string; autor: string | null }>>(
+    admin.from("trabalhadores_execucoes").select("tarefa_id, autor").eq("organization_id", orgId).eq("situacao", "na_fila").in("tarefa_id", comHora),
+    "trabalhadores_execucoes",
+  );
   return linhas.map((l) => {
     const dela = filhas.filter((f) => f.tarefa_mae_id === l.id);
+    const falta = espera(l) && l.trabalhador_id ? faltas.get(l.trabalhador_id) : undefined;
     return {
       id: l.id,
       titulo: l.titulo,
@@ -312,8 +318,8 @@ export async function montarResumos(admin: SupabaseClient, orgId: string, linhas
       filhas_total: dela.length,
       filhas_encerradas: dela.filter((f) => TAREFA_ENCERRADA.includes(f.situacao)).length,
       ...(pendencias.get(l.id) ?? SEM_PENDENCIA),
-      falta: !espera(l) ? null : l.trabalhador_id ? (faltas.get(l.trabalhador_id)?.falta ?? null) : "sem_trabalhador",
-      falta_ate: (espera(l) && l.trabalhador_id && faltas.get(l.trabalhador_id)?.ate) || null,
+      falta: !espera(l) ? null : l.trabalhador_id ? (falta?.falta ?? null) : "sem_trabalhador",
+      falta_ate: falta?.ate && autores.some((a) => a.tarefa_id === l.id && a.autor === falta.titular) ? falta.ate : null,
       criada_em: l.created_at,
       atualizada_em: l.atualizada_em,
       encerrada_em: l.encerrada_em,

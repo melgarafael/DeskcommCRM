@@ -105193,12 +105193,15 @@ end;
 $f$;
 revoke execute on function public.fn_trabalhadores_fechar(uuid, uuid, text, text) from public, anon, authenticated, service_role;
 
--- O que a pessoa cancelou, ou o que já falhou, não ganha entrega da chamada que ainda estava no caminho.
+-- O que a pessoa cancelou, ou o que já falhou, não ganha entrega da chamada que ainda estava no caminho. Cancelada, a tarefa
+-- recusa na hora, com a execução ainda parando; pausada ou sem verba, ela ainda guarda o que ficou pronto.
 create or replace function public.fn_trabalhadores_vem_a_tempo()
 returns trigger language plpgsql security definer set search_path = public, pg_temp as $f$
 begin
   if exists (select 1 from public.trabalhadores_execucoes
-              where organization_id = new.organization_id and id = new.execucao_id and situacao in ('concluida', 'falhou', 'cancelada')) then
+              where organization_id = new.organization_id and id = new.execucao_id and situacao in ('concluida', 'falhou', 'cancelada'))
+     or exists (select 1 from public.trabalhadores_tarefas
+                 where organization_id = new.organization_id and id = new.tarefa_id and situacao = 'cancelada') then
     raise exception 'trabalhadores_execucao_encerrada';
   end if;
   return new;
@@ -106451,7 +106454,8 @@ revoke execute on function public.fn_trabalhadores_rotina_avisa() from public, a
 
 -- A conta que este trabalhador usaria para `p_titular` precisa ser conectada de novo. Com o programa fora do ar o servidor não
 -- sabe da conta: só vale o que o fornecedor já recusou (`fechar` tira a marca da entrada) ou a validade vencida.
-create or replace function public.fn_trabalhadores_login_vencido(p_org uuid, p_trabalhador uuid, p_titular uuid)
+-- `p_esperando`: a rotina já espera por ela, e o programa cair ou voltar não muda isso; só a conta conectada de novo.
+create or replace function public.fn_trabalhadores_login_vencido(p_org uuid, p_trabalhador uuid, p_titular uuid, p_esperando boolean)
 returns boolean language plpgsql stable security definer set search_path = public, pg_temp as $f$
 begin
   return exists (
@@ -106459,12 +106463,12 @@ begin
       join public.trabalhadores_contas k on k.organization_id = q.organization_id and k.programa = q.programa
        and k.modalidade = 'conta' and k.titular = p_titular and k.situacao <> 'desconectada'
      where q.organization_id = p_org and q.id = p_trabalhador and q.modalidade = 'conta'
-       and (k.valida_ate <= now() or (k.situacao = 'vencida' and (k.sessao is null or exists (
+       and (k.valida_ate <= now() or (k.situacao = 'vencida' and (p_esperando or k.sessao is null or exists (
              select 1 from public.trabalhadores_executores x
               where x.programa = k.programa and x.modalidade = 'conta' and x.saudavel)))));
 end;
 $f$;
-revoke execute on function public.fn_trabalhadores_login_vencido(uuid, uuid, uuid) from public, anon, authenticated, service_role;
+revoke execute on function public.fn_trabalhadores_login_vencido(uuid, uuid, uuid, boolean) from public, anon, authenticated, service_role;
 
 -- Um disparo por chave. O que pulou por motivo passageiro pode tentar de novo com a mesma chave.
 create or replace function public.fn_trabalhadores_rodar_rotina(
@@ -106513,7 +106517,7 @@ begin
        or (r.parametros ->> 'pipeline_id' is not null and not exists (
              select 1 from public.crm_pipelines where id = (r.parametros ->> 'pipeline_id')::uuid)) then
       v_motivo := 'limite_apagado';
-    elsif public.fn_trabalhadores_login_vencido(p_org, r.trabalhador_id, r.criada_por) then
+    elsif public.fn_trabalhadores_login_vencido(p_org, r.trabalhador_id, r.criada_por, r.motivo_pausa is not null) then
       v_motivo := 'login_vencido';
     elsif v_validos = 0 and jsonb_typeof(p_vinculos) = 'array' and p_vinculos <> '[]'::jsonb then
       v_motivo := 'alvo_fora';
@@ -106613,7 +106617,7 @@ begin
   -- A conta foi reconectada, ou a rotina já não depende dela.
   update public.trabalhadores_rotinas x set motivo_pausa = null
    where x.motivo_pausa = 'login_vencido'
-     and (x.situacao <> 'ativa' or not public.fn_trabalhadores_login_vencido(x.organization_id, x.trabalhador_id, x.criada_por));
+     and (x.situacao <> 'ativa' or not public.fn_trabalhadores_login_vencido(x.organization_id, x.trabalhador_id, x.criada_por, true));
 
   for r in
     select x.organization_id, x.id, x.periodicidade, x.dia_semana, x.hora, x.fuso, x.proxima_em, x.parametros

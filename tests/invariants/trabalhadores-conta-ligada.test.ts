@@ -306,6 +306,26 @@ describe("a conta chegou ao limite", () => {
     expect(await acabar("limite_do_plano", daqui(2))).toEqual(["na_fila", null, "limite_da_conta", ["fechou_sozinho", null, null]]);
   });
 
+  it("a hora só aparece para quem ligou a conta: a tarefa do colega não roda nela quando o limite volta", async () => {
+    const { e, conta } = await comConta();
+    const dela = await criar(e);
+    await fechar((await pegar("claude_code"))!, "limite_do_plano", daqui(1));
+    const colega = await membro(e.org);
+    const dele = await criar({ ...e, autor: colega });
+    // Quem responde é o autor da execução: a tarefa dela, tentada de novo pelo colega, é dele.
+    const retomada = await criar(e);
+    await pool.query("update public.trabalhadores_execucoes set autor = $2 where tarefa_id = $1", [retomada, colega]);
+    const ids = [dela, dele, retomada];
+    const resumos = await montarResumos(bancoDoNucleo(pool), e.org, await linhas<LinhaDeTarefa>("select * from public.trabalhadores_tarefas where id = any($1)", [ids]));
+    expect(ids.map((id) => resumos.find((r) => r.id === id)!).map((r) => [r.falta, r.falta_ate !== null])).toEqual([
+      ["limite_da_conta", true], ["limite_da_conta", false], ["limite_da_conta", false],
+    ]);
+    await voltou(conta);
+    expect((await pegar("claude_code"))!.tarefa_id).toBe(dela);
+    await pegar("claude_code");
+    expect([await tarefa(dele), await tarefa(retomada)]).toEqual(["na_fila/conta_de_outra_pessoa", "na_fila/conta_de_outra_pessoa"]);
+  });
+
   it("sem hora, no passado ou longe demais, encerra como antes", async () => {
     const { e, conta } = await comConta();
     for (const hora of [undefined, daqui(-1), daqui(24 * 6 + 1), "9999-12-31T00:00:00Z"]) {
@@ -437,6 +457,26 @@ describe("rotina com o login vencido", () => {
     await pool.query("update public.trabalhadores_contas set situacao = 'conectada', valida_ate = now() - interval '1 minute' where id = $1", [conta]);
     await bater(id);
     expect(await estado(id)).toBe("ativa/login_vencido");
+  });
+
+  it("o programa caindo e voltando não fecha nem repete o aviso: só a conta conectada, ou a rotina que deixa de usá-la", async () => {
+    const { e, conta } = await comConta();
+    const [id, outra] = [await rotina(e), await rotina(e)];
+    await pool.query("update public.trabalhadores_contas set situacao = 'vencida' where id = $1", [conta]);
+    await bater(id, outra);
+    const aberto = [0, "ativa/login_vencido", [{ status: "open", title: TITULO }]];
+    for (const saudavel of [false, true, false]) {
+      await pool.query("update public.trabalhadores_executores set saudavel = $1", [saudavel]);
+      await bater(id, outra);
+      for (const r of [id, outra]) expect([await quantas(r), await estado(r), await avisos(r)]).toEqual(aberto);
+    }
+    const fechado = ["ativa", [{ status: "resolved", title: TITULO }]];
+    await pool.query("update public.trabalhadores_rotinas set trabalhador_id = $2 where id = $1", [outra, await contratar(e.org, { programa: "claude_code", modalidade: "chave" })]);
+    await valor("select public.fn_trabalhadores_agendar('{}')");
+    expect([await estado(outra), await avisos(outra), await estado(id)]).toEqual([...fechado, "ativa/login_vencido"]);
+    await pool.query("update public.trabalhadores_contas set situacao = 'conectada' where id = $1", [conta]);
+    await valor("select public.fn_trabalhadores_agendar('{}')");
+    expect([await estado(id), await avisos(id)]).toEqual(fechado);
   });
 
   it("conectada de novo enquanto a execução antiga rodava: a recusa dela não derruba a ligação nova", async () => {

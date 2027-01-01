@@ -1135,6 +1135,7 @@ describe("receber a análise", () => {
         await mudar(e, id, "cancelar");
         await encerrar(t);
       }],
+      ["cancelada, com a execução ainda parando", "cancelada/cancelada_pela_pessoa", (e: Empresa, _t: Trabalho, id: string) => mudar(e, id, "cancelar")],
     ])("a entrega que chega depois de a tarefa ficar %s é recusada, e nada aparece como pronto", async (_nome, fim, acabar) => {
       const { e, ctx, pergunta, prova } = await lida();
       const t = await rodando(ctx);
@@ -1149,6 +1150,18 @@ describe("receber a análise", () => {
       expect(resposta).toBe("execucao_encerrada: Esta execução já terminou. Encerre.");
       // A entrega em texto passa pela mesma porta.
       expect(await erro(entregar({ ...t, organization_id: e.org, tarefa_id: ctx.tarefaId }))).toBe("trabalhadores_execucao_encerrada");
+    });
+
+    it("pausada com a execução ainda parando, a entrega entra e o marco anda", async () => {
+      const { e, ctx, pergunta, prova } = await lida();
+      const t = await rodando(ctx);
+      const admin = encerraAntesDaEntrega(() => mudar(e, ctx.tarefaId, "pausar"));
+      await entregarAnalise({ ...ctx, admin }, analise([achado([prova(pergunta)])]));
+      expect(await valor("select situacao from public.trabalhadores_execucoes where id = $1", [ctx.execucaoId])).toBe("parando");
+      const quantos = (tabela: string) => valor<number>(`select count(*)::int from public.${tabela} where organization_id = $1`, [e.org]);
+      expect([await quantos("trabalhadores_entregas"), await quantos("trabalhadores_marcos")]).toEqual([1, 1]);
+      await encerrar(t);
+      expect(await tarefa(ctx.tarefaId)).toBe("pausada");
     });
   });
 

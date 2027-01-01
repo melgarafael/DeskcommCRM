@@ -175,7 +175,7 @@ bash hostgator-setup-kit/trabalhadores.sh situacao
 
 | O que aparece | O que fazer |
 |---|---|
-| A conta venceu ou precisa ser conectada de novo | Rode `bash hostgator-setup-kit/trabalhadores.sh entrar claude` (ou `codex`) e escreva o código novo em **Conectar uma conta**. Enquanto isso, as rotinas que usam a conta não criam tarefas. Elas voltam sozinhas depois que você reconecta |
+| A conta venceu ou precisa ser conectada de novo | Rode `bash hostgator-setup-kit/trabalhadores.sh entrar claude` (ou `codex`) e escreva o código novo em **Conectar uma conta**. Enquanto isso, as rotinas que usam a conta não criam tarefas. Elas voltam sozinhas depois que você reconecta, no próximo horário marcado: o horário que passou nesse tempo não é recuperado. Para ler o período perdido, abra **Trabalhadores › Nova tarefa**, escolha **Escolher datas** em **Período** e **Completa** em **Leitura**. A rotina com leitura **Contínua** não precisa disso: a próxima retoma de onde parou, até 30 dias para trás |
 | A conta chegou ao limite | Se a tarefa mostra até quando espera, não faça nada: ela continua sozinha, sem passar para a chave de API. Depois de três esperas seguidas, ela para. Se o programa não disser a hora (o Codex não diz) ou ela passar de 6 dias, a tarefa para na hora: toque em **Tentar de novo** quando o limite renovar. Para não esperar, passe o trabalhador para uma chave de API em **Trabalhadores › Equipe › Editar** |
 | O programa está parado ou não abriu | Rode `bash hostgator-setup-kit/trabalhadores.sh ligar claude` (ou `codex`) |
 | A tarefa diz que o limite do dia ou do mês foi atingido | Espere virar o dia ou o mês, ou aumente o limite |

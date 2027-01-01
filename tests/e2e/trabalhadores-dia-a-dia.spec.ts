@@ -247,6 +247,7 @@ test("a conta no limite faz a tarefa esperar e continuar sozinha; a conta vencid
   const espera = tela.getByText("O limite de uso da conta foi atingido. A tarefa espera até", { exact: false });
   await expect(espera).toBeVisible({ timeout: 30_000 });
   await expect(espera).toContainText("e continua sozinha.");
+  await expect(tela.getByText("Esperando a conta.", { exact: true })).toBeVisible();
   await expect(tela.getByText("Na fila", { exact: true })).toBeVisible();
   await expect(tela.getByText("A tarefa não foi concluída.")).toHaveCount(0);
   await expect(tela.getByText("Código para o suporte", { exact: false })).toHaveCount(0);
