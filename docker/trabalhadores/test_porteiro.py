@@ -932,7 +932,7 @@ with contextlib.redirect_stderr(erros):
             corpo, p = encerrar(f"ruim{i}", ruim)
             assert corpo == base and "SEGREDO" not in p.saida.getvalue(), ruim
         assert encerrar("numero", {"causa": "fechou_sozinho", "numero": "SEGREDO"})[0] == {**base, "causa": "fechou_sozinho", "numero": None}
-        # o erro que o programa declarou leva a resposta do fornecedor, e o que ela já explica não leva causa
+        # o erro que o programa declarou leva a última resposta ao pedido, e o que ela já explica não leva causa
         declarado = {"causa": "erro_declarado", "numero": None}
         assert encerrar("declarado", declarado, 400)[0] == {**base, "causa": "erro_declarado", "numero": 400}
         assert encerrar("explicado", declarado, 529)[0] == {**base, "motivo": "fornecedor_fora"}
@@ -970,8 +970,9 @@ with contextlib.redirect_stderr(erros):
         assert prog("sinal", {"uso": None}) == (200, {"ordem": "pare"})
         assert post("/mcp", chama, p).status == 403
         assert not p.crm_falso.da("encerrar")  # a vaga só volta depois de o programa morrer, ou da espera dele
-        prog("fim", fim("erro_do_programa"))  # reclama da rede que o corte derrubou
-        assert encerrou(p)["motivo"] is None
+        # reclama da rede que o corte derrubou: nem o motivo nem a causa valem
+        prog("fim", {**fim("erro_do_programa"), "causa": "erro_declarado", "numero": None})
+        assert encerrou(p) == {"execucao_id": EXECUCAO, "posse_id": POSSE, "motivo": None}
 
     @caso
     def e4_prazo_corta_sozinho():
@@ -983,7 +984,8 @@ with contextlib.redirect_stderr(erros):
         assert post("/mcp", chama, p).status == 200
         time.sleep(2.1)
         assert post("/mcp", chama, p).status == 403
-        assert encerrou(p)["motivo"] is None  # quem diz que foi o prazo é o CRM
+        prog("fim", {**fim("erro_do_programa"), "causa": "fechou_sozinho", "numero": 143})
+        assert encerrou(p) == {"execucao_id": EXECUCAO, "posse_id": POSSE, "motivo": None}  # quem diz que foi o prazo é o CRM
 
     @caso
     def e5_programa_que_cai_devolve_a_vaga():

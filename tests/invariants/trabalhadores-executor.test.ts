@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 const chamadas = vi.hoisted((): Array<[string, Record<string, unknown>]> => []);
 const acerto = vi.hoisted(() => ({ falha: false }));
+const aviso = vi.hoisted(() => ({ falha: false }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/admin", async () => {
   const { bancoDoNucleo } = await import("../support/trabalhadores-nucleo");
@@ -11,7 +12,10 @@ vi.mock("@/lib/supabase/admin", async () => {
   const banco = bancoDoNucleo(pool);
   const comRegistro = new Proxy(banco, {
     get: (alvo, nome) =>
-      nome === "rpc" ? (funcao: string, args: Record<string, unknown>) => (chamadas.push([funcao, args]), alvo.rpc(funcao, args)) : Reflect.get(alvo, nome),
+      nome === "rpc" ? (funcao: string, args: Record<string, unknown>) => {
+        chamadas.push([funcao, args]);
+        return aviso.falha && args.p_tipo === "aviso" ? Promise.resolve({ data: null, error: { message: "banco fora, fictício" } }) : alvo.rpc(funcao, args);
+      } : Reflect.get(alvo, nome),
   });
   return { createAdminClient: () => comRegistro };
 });
@@ -154,6 +158,32 @@ describe("uma execução", () => {
     // A causa só explica o motivo genérico, e quem entregou não falhou.
     expect(await falhar({ motivo: "login_vencido", causa: "erro_declarado" })).toEqual(["login_vencido", null, []]);
     expect((await falhar({ causa: "fechou_sozinho", numero: 1 }, (t, id) => entregar({ ...t, organization_id: e.org, tarefa_id: id } as never))).slice(1)).toEqual([null, []]);
+  });
+  it("encerramento repetido guarda a causa uma vez, e a que não pôde ser guardada não segura a resposta", async () => {
+    const id = await criar(e);
+    const fim = { ...posseDe((await pedirTrabalho())!), motivo: "erro_do_programa", causa: "fechou_sozinho", numero: 137 };
+    const avisos = () => valor("select count(*)::int from public.trabalhadores_eventos where tarefa_id = $1 and tipo = 'aviso'", [id]);
+    const encerrar = async () => {
+      const r = await chamar(rEncerrar, fim);
+      return [r.status, r.dados, await avisos()];
+    };
+    aviso.falha = true;
+    try {
+      expect(await encerrar()).toEqual([200, { situacao: "falhou" }, 0]);
+    } finally {
+      aviso.falha = false;
+    }
+    // A resposta se perdeu e o porteiro repete: a primeira repetição ainda guarda a causa, e as outras não a dobram.
+    expect(await encerrar()).toEqual([200, { situacao: "falhou" }, 1]);
+    expect(await encerrar()).toEqual([200, { situacao: "falhou" }, 1]);
+  });
+  it("a segunda tentativa sem causa não mostra a da primeira", async () => {
+    const id = await criar(e);
+    await chamar(rEncerrar, { ...posseDe((await pedirTrabalho())!), motivo: "erro_do_programa", causa: "faltou_memoria" });
+    await mudar(e, id, "retomar");
+    await chamar(rEncerrar, { ...posseDe((await pedirTrabalho())!), motivo: "erro_do_programa" });
+    const d = await detalheDaTarefa(bancoDoNucleo(pool), e.org, id, { papelDeAdmin: true, porToken: false });
+    expect(d.execucoes.map((x) => x.causa?.codigo ?? null)).toEqual(["faltou_memoria", null]);
   });
   it("recebe o trabalho completo, com acesso só dela, e termina", async () => {
     const id = await criar(e, { criterio: "Três motivos com prova" });

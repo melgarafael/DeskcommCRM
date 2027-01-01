@@ -125,6 +125,7 @@ def causa(programa, **t):
 assert causa("claude_code", linhas=[], codigo=7) == ("erro_do_programa", "fechou_sozinho", 7)
 assert causa("codex", linhas=[], morre=9) == ("erro_do_programa", "fechou_sozinho", 137)  # sem como saber que foi a memória
 assert causa("claude_code", linhas=[VOLTAS]) == ("erro_do_programa", "maximo_de_voltas", None)
+assert causa("claude_code", linhas=[{**VOLTAS, "is_error": True}], codigo=1) == ("erro_do_programa", "maximo_de_voltas", None)
 assert causa("claude_code", linhas=[{"type": "assistant", "error": "SEGREDO"}, {**FIM, "is_error": True}], codigo=1) == ("erro_do_programa", "erro_declarado", None)
 assert causa("codex", linhas=[CAIU], codigo=1) == ("erro_do_programa", "erro_declarado", None)
 assert causa("codex", linhas=[{"type": "item.started", "item": {"type": "web_search"}}], dorme=30) == ("erro_do_programa", "recurso_bloqueado", None)

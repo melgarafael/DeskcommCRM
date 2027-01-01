@@ -190,10 +190,10 @@ Quando uma tarefa falha por causa do programa, a tela dela diz a causa, o que fa
 |---|---|---|
 | `programa_nao_abriu` | O servidor não conseguiu abrir o programa | Rode `bash hostgator-setup-kit/trabalhadores.sh ligar claude` (ou `codex`) |
 | `faltou_memoria` | O programa foi fechado por falta de memória | Veja "Falta de memória", abaixo |
-| `fechou_sozinho-N` | O programa fechou sem dizer por quê. `N` é o código de saída dele. Com 137, ele foi fechado à força, e pode ter sido a memória | Tente de novo. Se repetir, rode o `ligar` e mande o código ao suporte |
+| `fechou_sozinho-N` | O programa fechou sem dizer por quê. `N` é o código de saída dele. Com 137, ele foi fechado à força, e pode ter sido a memória. Com 134, costuma ser o programa que esgotou o próprio limite de memória | Tente de novo. Se repetir, rode o `ligar` e mande o código ao suporte |
 | `maximo_de_voltas` | O Claude Code chegou ao máximo de 200 passos numa tarefa | Peça uma tarefa menor |
 | `recurso_bloqueado` | O programa tentou usar algo que não é liberado aqui, e foi parado | Tente de novo. Se repetir, mande o código ao suporte |
-| `erro_declarado` | O programa avisou que teve um erro que o CRM não reconhece. Se vier um número, como em `erro_declarado-400`, é a última resposta do fornecedor da IA | Tente de novo. Se repetir, mande o código ao suporte |
+| `erro_declarado` | O programa avisou que teve um erro que o CRM não reconhece. Se vier um número, como em `erro_declarado-400`, é a última resposta ao pedido feito à IA, que pode ter vindo do fornecedor ou do próprio CRM | Tente de novo. Se repetir, mande o código ao suporte |
 | `sem_entrega` | O programa terminou normalmente, mas não entregou nada | Tente de novo, com um pedido mais direto |
 | `erro_do_programa` | Houve um erro e não deu para saber a causa | Tente de novo. Se repetir, atualize o CRM |
 

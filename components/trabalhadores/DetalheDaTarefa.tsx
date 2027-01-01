@@ -217,6 +217,16 @@ function OQueFaltaDeVoce({ tarefa: x }: { tarefa: TarefaDetalhe }) {
   const falha = causa?.codigo ?? x.motivo;
   // Só quando a frase não basta para resolver. Nos outros motivos, ela já diz o que fazer.
   const comCodigo = x.motivo === "erro_do_programa" || x.motivo === "sem_entrega";
+  const oQueHouve = (
+    <>
+      <p>{`${motivo(falha)} ${t(oQueFazer(falha))}`}</p>
+      {comCodigo ? (
+        <p className="mt-2 text-xs [overflow-wrap:anywhere]">
+          {t("Código para o suporte: {codigo}").replace("{codigo}", [falha, causa?.numero].filter((p) => p != null).join("-"))}
+        </p>
+      ) : null}
+    </>
+  );
   return (
     <>
       {perguntas.map((p) => (
@@ -262,12 +272,7 @@ function OQueFaltaDeVoce({ tarefa: x }: { tarefa: TarefaDetalhe }) {
       ) : null}
       {x.situacao === "falhou" && !apagado(x.pedido) ? (
         <Aviso tom="erro" titulo={t("A tarefa não foi concluída.")}>
-          {`${motivo(falha)} ${t(oQueFazer(falha))}`}
-          {comCodigo ? (
-            <p className="mt-2 text-xs">
-              {t("Código para o suporte: {codigo}").replace("{codigo}", [falha, causa?.numero].filter((p) => p != null).join("-"))}
-            </p>
-          ) : null}
+          {oQueHouve}
         </Aviso>
       ) : null}
       {x.situacao === "cancelada" && x.motivo && !apagado(x.pedido) ? (
@@ -275,7 +280,7 @@ function OQueFaltaDeVoce({ tarefa: x }: { tarefa: TarefaDetalhe }) {
       ) : null}
       {x.situacao === "bloqueada" ? (
         <Aviso tom="atencao" titulo={t("Bloqueada: espera outra tarefa terminar.")}>
-          {x.motivo ? <p>{`${motivo(x.motivo)} ${t(oQueFazer(x.motivo))}`}</p> : null}
+          {x.motivo ? oQueHouve : null}
           <ul>
             {travadas.map((d) => (
               <li key={d.id}>

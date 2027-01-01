@@ -670,8 +670,9 @@ class Porteiro:
             self.pausa = ("vencida" if motivo == "login_vencido" else "limite_atingido", ate, agora)
         causa = {}
         if passe.causa and motivo == "erro_do_programa" and not encerrado_por_nos:
-            do_fornecedor = passe.causa == "erro_declarado" and (passe.situacao or 0) >= 400
-            causa = {"causa": passe.causa, "numero": passe.situacao if do_fornecedor else passe.numero}
+            # a última resposta ao pedido feito à IA, do fornecedor ou do CRM, que também recusa pedido
+            recusado = passe.causa == "erro_declarado" and (passe.situacao or 0) >= 400
+            causa = {"causa": passe.causa, "numero": passe.situacao if recusado else passe.numero}
         desiste = passe.prazo + FOLGA_DO_FIM
         situacao = "sem resposta"
         while True:
