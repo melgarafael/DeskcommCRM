@@ -587,6 +587,47 @@ describe("funil e agenda", () => {
     expect(await funilEtapas.conferir(e.ctx, tarde, tarde.itens[0]!)).toMatchObject({ motivo: "mudou_desde_a_previa" });
   });
 
+  it("a edição salva na tela enquanto o tipo de agendamento é gravado não é sobrescrita, nem ao aplicar nem ao desfazer", async () => {
+    const e = await criarEmpresa("op-agenda-duas");
+    const [criado] = await aplicarTudo(e.ctx, agendaTipo, await propor(e.ctx, agendaTipo, { criar: { name: "Retorno", category: "consulta", duration_minutes: 30, location_kind: "in_person" } }));
+    const id = criado?.recibo?.alvo_id as string;
+    const duracao = async () => (await um<{ duration_minutes: number }>("select duration_minutes from calendar_event_types where id = $1", [id])).duration_minutes;
+    // A pessoa salva depois de o trabalhador ler e antes de ele gravar: a gravação espera a trava dela.
+    const comEdicaoNoMeio = async (minutos: number, gravar: () => Promise<unknown>) => {
+      const pessoa = await pool.connect();
+      try {
+        await pessoa.query("begin");
+        const { pid } = (await pessoa.query("select pg_backend_pid() pid")).rows[0] as { pid: number };
+        await pessoa.query("update calendar_event_types set duration_minutes = $2 where id = $1", [id, minutos]);
+        const fim = gravar().then(() => null, (erro: unknown) => erro);
+        await vi.waitFor(async () => expect(await contar("pg_stat_activity where $1::int = any(pg_blocking_pids(pid))", [pid])).toBe(1), { timeout: 5000 });
+        await pessoa.query("commit");
+        return await fim;
+      } finally {
+        await pessoa.query("rollback");
+        pessoa.release();
+      }
+    };
+
+    const p = await propor(e.ctx, agendaTipo, { tipo_id: id, alterar: { duration_minutes: 45 } });
+    expect(await comEdicaoNoMeio(60, () => agendaTipo.aplicar(e.ctx, p, p.itens[0]!))).toMatchObject({ status: 409, details: { motivo: "mudou_desde_a_previa" } });
+    // Salva logo antes da gravação, sem disputar a trava: também fica.
+    await expect(agendaTipo.aplicar(e.ctx, p, p.itens[0]!)).rejects.toMatchObject({ details: { motivo: "mudou_desde_a_previa" } });
+    expect(await duracao()).toBe(60);
+
+    const outra = await propor(e.ctx, agendaTipo, { tipo_id: id, alterar: { duration_minutes: 45 } });
+    await aplicarTudo(e.ctx, agendaTipo, outra);
+    expect(await comEdicaoNoMeio(90, () => agendaTipo.reverter!(e.ctx, outra, outra.itens[0]!))).toMatchObject({ status: 409, details: { motivo: "mudou_desde_a_aplicacao" } });
+    expect(await duracao()).toBe(90);
+
+    // Sem ninguém no meio, aplica e desfaz.
+    const livre = await propor(e.ctx, agendaTipo, { tipo_id: id, alterar: { duration_minutes: 45 } });
+    await aplicarTudo(e.ctx, agendaTipo, livre);
+    expect(await duracao()).toBe(45);
+    await agendaTipo.reverter!(e.ctx, livre, livre.itens[0]!);
+    expect(await duracao()).toBe(90);
+  });
+
   it("tipo nasce desligado, lembrete ligado vira efeito, e a jornada volta ao que era", async () => {
     const e = await criarEmpresa("op-agenda");
     const base = { name: "Avaliação", category: "consulta", duration_minutes: 30, location_kind: "in_person" };

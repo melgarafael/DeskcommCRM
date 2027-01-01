@@ -314,7 +314,7 @@ export type AtorDoTipoDeAgendamento = {
 
 export type RecusaDoTipoDeAgendamento = {
   ok: false;
-  code: "validation_failed" | "not_found" | "conflict" | "internal_error";
+  code: "validation_failed" | "not_found" | "conflict" | "state_conflict" | "internal_error";
   status: 404 | 409 | 422 | 500;
   message: string;
 };
@@ -499,10 +499,12 @@ export async function criarTipoDeAgendamento(
   return { ok: true, data };
 }
 
+/** `lidoEm` é o `updated_at` de quem conferiu antes: com ele, só grava se ninguém salvou depois. */
 export async function alterarTipoDeAgendamento(
   admin: SupabaseClient,
   ator: AtorDoTipoDeAgendamento,
   entrada: Partial<z.infer<typeof alterarSchema>> & { id: string },
+  lidoEm?: string,
 ): Promise<{ ok: true; data: { id: string } } | RecusaDoTipoDeAgendamento> {
   const t = ator.t ?? ((texto: string) => texto);
   const { organizationId, actor, apiTokenId } = ator;
@@ -524,17 +526,19 @@ export async function alterarTipoDeAgendamento(
   const recusaDoModelo = await recusaDoModeloDoLembrete(admin, organizationId, entrada, t);
   if (recusaDoModelo) return recusaDoModelo;
 
-  const { data, error } = await admin
+  const escrita = admin
     .from("calendar_event_types")
     .update(campos)
     .eq("id", id)
-    .eq("organization_id", organizationId)
-    .select("id")
-    .maybeSingle();
+    .eq("organization_id", organizationId);
+  const { data, error } = await (lidoEm ? escrita.eq("updated_at", lidoEm) : escrita).select("id").maybeSingle();
 
   // Sem `t()`: é a mensagem crua do banco, como hoje.
   if (error) {
     return { ok: false, code: "internal_error", status: 500, message: error.message };
+  }
+  if (!data && lidoEm) {
+    return { ok: false, code: "state_conflict", status: 409, message: t("Alguém mudou isto depois. Ficou como está agora.") };
   }
   if (!data) {
     return {
