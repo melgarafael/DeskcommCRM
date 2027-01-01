@@ -138,7 +138,7 @@ export type Decisao = (typeof DECISOES)[number];
 
 /** O que uma mudança provoca além dela mesma. `desconhecido` impede a aplicação. */
 export const EFEITOS = [
-  "fala_com_cliente", "saida_futura", "dispara_automacao", "muda_atendimento_da_ia", "gasta_credito", "aviso_interno",
+  "fala_com_cliente", "saida_futura", "dispara_automacao", "muda_atendimento_da_ia", "so_no_rascunho", "gasta_credito", "aviso_interno",
   "sistema_externo", "desconhecido",
 ] as const;
 export type ClasseDeEfeito = (typeof EFEITOS)[number];
@@ -175,6 +175,8 @@ export interface RetratoDeMetrica {
   valor: number | null;
   numerador: number | null;
   denominador: number | null;
+  /** Só em passagens: de quantas conversas diferentes elas vieram. Não é coluna do retrato; vai no JSON da avaliação. */
+  conversas?: number | null;
   unidade: "contagem" | "proporcao" | "segundos";
   definicao: string;
   de: string;

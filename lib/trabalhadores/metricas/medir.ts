@@ -81,10 +81,11 @@ export async function periodoDaTarefa({ admin, orgId, tarefaId }: CtxDaExecucao,
 export async function guardarRetrato(
   admin: SupabaseClient, orgId: string, tarefaId: string, execucaoId: string | null, calculado: RetratoCalculado,
 ): Promise<RetratoDeMetrica> {
+  const { conversas: _, ...colunas } = calculado;
   const { id } = await ler<{ id: string }>(
     "retrato",
     admin
-      .from("trabalhadores_metricas").insert({ organization_id: orgId, tarefa_id: tarefaId, execucao_id: execucaoId, ...calculado })
+      .from("trabalhadores_metricas").insert({ organization_id: orgId, tarefa_id: tarefaId, execucao_id: execucaoId, ...colunas })
       .select("id").single(),
   );
   return { id, ...calculado };

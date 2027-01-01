@@ -567,6 +567,7 @@ export const ApiErrorCodes = {
   trabalhadores_funil_nao_encontrado: "trabalhadores_funil_nao_encontrado", // 422
   trabalhadores_periodo_grande_demais: "trabalhadores_periodo_grande_demais", // 422
   trabalhadores_sem_grupo: "trabalhadores_sem_grupo", // 422
+  trabalhadores_so_no_rascunho: "trabalhadores_so_no_rascunho", // 422
   // Contribuição com o sistema: `lib/trabalhadores/contribuidor/`.
   trabalhadores_outro_tipo: "trabalhadores_outro_tipo", // 409
   trabalhadores_texto_apagado: "trabalhadores_texto_apagado", // 409

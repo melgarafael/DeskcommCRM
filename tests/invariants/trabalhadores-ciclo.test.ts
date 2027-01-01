@@ -22,16 +22,16 @@ import { agendaJornada, agendaTipo, negociosTarefa, operacaoMontar } from "@/lib
 import { idDoItem } from "@/lib/trabalhadores/operacoes/crm-comum";
 import { funilEtapas } from "@/lib/trabalhadores/operacoes/funil";
 import { memoriaAnotar } from "@/lib/trabalhadores/operacoes/memoria";
-import { negociosMover } from "@/lib/trabalhadores/operacoes/negocios";
+import { negociosInscrever, negociosMover } from "@/lib/trabalhadores/operacoes/negocios";
 import { grafoDoRetorno, retornoFluxo } from "@/lib/trabalhadores/operacoes/retorno";
 import type { Operacao } from "@/lib/trabalhadores/operacoes/tipos";
 import { retornoNoTempo } from "@/lib/trabalhadores/operacoes/retorno-no-tempo";
 import { andarPropostas, aplicarProposta, POSSE, resolverIncertos, reverterProposta } from "@/lib/trabalhadores/propostas/aplicar";
-import { lerProposta, RecusaDeProposta } from "@/lib/trabalhadores/propostas/comum";
+import { impressaoAtual, lerProposta, RecusaDeProposta } from "@/lib/trabalhadores/propostas/comum";
 import { detalharLinha, listarFila } from "@/lib/trabalhadores/propostas/fila";
 
 import { bancoDasOperacoes } from "../support/operacoes-pg";
-import { agenteNoAr, decidir, pedir, pessoaDe, propondo, versaoDoAgente } from "../support/propostas-pg";
+import { agenteNoAr, agenteNuncaPublicado, decidir, pedir, pessoaDe, propondo, versaoDoAgente } from "../support/propostas-pg";
 import { abrirEmpresa, eventos, instalar, linhas, mudar, pessoa, pool, valor, varrer, type Empresa } from "./trabalhadores-apoio";
 
 /** O ciclo inteiro de uma proposta contra o Postgres real: do pedido do trabalhador até desfazer. Só dados fictícios. */
@@ -277,6 +277,142 @@ describe("a tarefa da equipe guarda a missão que a criou", () => {
   });
 });
 
+describe("agente que nunca foi publicado", () => {
+  const ORIGINAL = "Atenda com educação e tire dúvidas da loja.";
+  let a: Awaited<ReturnType<typeof agenteNuncaPublicado>>;
+  beforeEach(async () => {
+    a = await agenteNuncaPublicado(e.org, dono.userId);
+  });
+  /** Todas as versões do agente e o ponteiro: o que prova que nada foi ao ar. */
+  const estado = async () => ({
+    no_ar: await valor<string | null>("select published_version_id from public.ai_agents where id = $1", [a.agente]),
+    versoes: await linhas<Record<string, unknown>>("select id, status, system_prompt from public.ai_agent_versions where agent_id = $1 order by version_number", [a.agente]),
+  });
+  const soRascunho = (system_prompt: string) => ({ no_ar: null, versoes: [{ id: a.rascunho, status: "draft", system_prompt }] });
+  const editar = (coluna: string, novo: unknown) => pool.query(`update public.ai_agent_versions set ${coluna} = $2 where id = $1`, [a.rascunho, novo]);
+  const publicar = () => pool.query("select * from public.fn_publish_ai_agent_version($1, $2, $3, true, null)", [e.org, a.agente, a.rascunho]);
+  const aprovada = async (conteudo: unknown = trocarPrompt(a.agente)) => {
+    const { id } = await pedir(admin, await propondo(e), "agente.alterar", conteudo);
+    await decidir(admin, e.org, id, dono);
+    return id;
+  };
+
+  it("a mudança aprovada fica no rascunho, a prévia diz isso, nada é publicado nem medido, e desfazer devolve o rascunho", async () => {
+    const { id } = await pedir(admin, await propondo(e), "agente.alterar", trocarPrompt(a.agente));
+    const tela = await detalharLinha(admin, pool, e.org, id, dono);
+    expect(tela.efeitos).toEqual([expect.objectContaining({ classe: "so_no_rascunho", descricao: "agente_muda_so_no_rascunho" })]);
+    expect(tela.itens[0]).toMatchObject({ acao: "alterar", antes: { system_prompt: ORIGINAL }, depois: { system_prompt: expect.stringContaining("dois dias") } });
+    await decidir(admin, e.org, id, dono);
+    expect(await estado()).toEqual(soRascunho(ORIGINAL));
+
+    for (let vez = 0; vez < 2; vez += 1) {
+      expect(await aplicar(id)).toMatchObject({ situacao: "aplicada", aplicados: 1 });
+      expect(await estado()).toEqual(soRascunho(expect.stringContaining("dois dias") as never));
+    }
+    expect(await valor("select count(*)::int from public.trabalhadores_avaliacoes where proposta_id = $1", [id])).toBe(0);
+    const acoes = () => vi.mocked(audit).mock.calls.map(([x]) => x.action as string).filter((x) => x.startsWith("ai_agent."));
+    expect(acoes()).toEqual(["ai_agent.version_updated"]);
+    const recibo = () => valor("select recibo from public.trabalhadores_itens where proposta_id = $1", [id]);
+    expect(await recibo()).toMatchObject({ alvo_id: a.agente, detalhe: { rascunho_id: a.rascunho } });
+
+    expect(await reverterProposta(admin, pool, alvo(id), dono)).toMatchObject({ situacao: "revertida" });
+    expect(await estado()).toEqual(soRascunho(ORIGINAL));
+    expect(acoes()).toEqual(["ai_agent.version_updated", "ai_agent.version_updated"]);
+  });
+
+  it("parte do rascunho mais novo e troca só o que a pessoa viu", async () => {
+    const novo = randomUUID();
+    await versaoDoAgente({ org: e.org, agente: a.agente, id: novo, numero: 2, prompt: "Rascunho mais novo da loja fictícia.", modelo: a.modelo, canal: null, autor: dono.userId, status: "draft" });
+    await pool.query("update public.ai_agent_versions set max_steps = 7, multimodal_input = false where id = $1", [novo]);
+    const linha = () => valor<Record<string, unknown>>("select to_jsonb(v) from public.ai_agent_versions v where id = $1", [novo]);
+    const antes = await linha();
+    const id = await aprovada({ agent_id: a.agente, configuracoes: { ver_imagens: false, palavras_para_humano: ["gerente"] } });
+    await aplicar(id);
+    expect(await linha()).toEqual({ ...antes, image_vision_enabled: false, handoff_keywords: ["gerente"] });
+    expect((await estado()).versoes[0]).toMatchObject({ id: a.rascunho, system_prompt: ORIGINAL });
+    await reverterProposta(admin, pool, alvo(id), dono);
+    expect(await linha()).toEqual(antes);
+  });
+
+  it.each([
+    ["editou o mesmo texto", () => editar("system_prompt", "Texto que uma pessoa acabou de escrever.")],
+    ["editou outro campo", () => editar("max_steps", 9)],
+    ["abriu outro rascunho", () => versaoDoAgente({ org: e.org, agente: a.agente, id: randomUUID(), numero: 2, prompt: "Outro rascunho de uma pessoa.", modelo: a.modelo, canal: null, autor: dono.userId, status: "draft" })],
+  ])("alguém %s depois da aprovação: não passa por cima e refaz a proposta", async (_nome, mexer) => {
+    // Texto inteiro novo: a prévia refeita daria o mesmo resultado, e só a base denuncia a edição.
+    const id = await aprovada({ agent_id: a.agente, instrucoes: { novo_prompt: "Texto inteiro novo, escrito pelo trabalhador fictício." } });
+    await mexer();
+    const humano = await estado();
+    const r = await recusa(aplicar(id));
+    expect(r.codigo).toBe("mudou_desde_a_previa");
+    expect((r.detalhes!.diferencas as Array<{ codigo: string }>).map((d) => d.codigo)).toContain("rascunho");
+    expect(await estado()).toEqual(humano);
+    expect(await situacao(id)).toBe("substituida");
+  });
+
+  it("alguém publicou depois da aprovação: a refeita diz que agora muda o atendimento, e pede outra aprovação", async () => {
+    const id = await aprovada();
+    await publicar();
+    const r = await recusa(aplicar(id));
+    expect(r.codigo).toBe("mudou_desde_a_previa");
+    expect((await publicada(a.agente)).system_prompt).toBe(ORIGINAL);
+    const nova = await detalharLinha(admin, pool, e.org, r.detalhes!.nova_proposta_id as string, dono);
+    expect(nova).toMatchObject({ situacao: "em_revisao", efeitos: [{ classe: "muda_atendimento_da_ia", descricao: "agente_passa_a_responder_assim" }] });
+  });
+
+  it("a própria gravação recusa quem mexeu entre a conferência e ela, e nunca publica", async () => {
+    const id = await aprovada();
+    const p = (await lerProposta(admin, e.org, id))!;
+    const ctx = { admin, orgId: e.org, ator: { userId: dono.userId }, requestId: "r" };
+    const { agenteAlterar } = await import("@/lib/trabalhadores/operacoes/agente");
+    const gravar = () => agenteAlterar.aplicar(ctx, p as never, p.itens[0]!).then(() => "gravou", (erro: { details?: { motivo?: string } }) => erro.details?.motivo);
+    await editar("max_steps", 9);
+    expect(await gravar()).toBe("mudou_desde_a_previa");
+    await publicar();
+    expect(await gravar()).toBe("mudou_desde_a_previa");
+    expect((await publicada(a.agente)).system_prompt).toBe(ORIGINAL);
+    // O caminho que publica também não aceita esta proposta.
+    const { publicarConferido } = await import("@/lib/ai/agents/publicar-conferido");
+    const { versaoCandidata } = await import("@/lib/trabalhadores/operacoes/agente");
+    const pedido = { ...versaoCandidata(ctx, p, p.itens[0]!), requestId: "r", acao: "ai_agent.published" as const };
+    expect(await publicarConferido(pool, admin, pedido)).toEqual({ ok: false, codigo: "mudou_desde_a_previa" });
+  });
+
+  it.each([
+    ["editou", async () => void (await editar("max_steps", 9))],
+    ["publicou", async () => void (await publicar())],
+  ])("alguém %s o rascunho depois de aplicar: desfazer não apaga nem publica nada", async (_nome, mexer) => {
+    const id = await aprovada();
+    await aplicar(id);
+    await mexer();
+    const humano = await estado();
+    expect((await recusa(reverterProposta(admin, pool, alvo(id), dono))).codigo).toBe("mudou_desde_a_aplicacao");
+    expect(await estado()).toEqual(humano);
+  });
+
+  it("queda depois de gravar: acha o que entrou; com edição de alguém por cima, diz que não dá para saber", async () => {
+    const { agenteAlterar } = await import("@/lib/trabalhadores/operacoes/agente");
+    const ctx = { admin, orgId: e.org, ator: { userId: dono.userId }, requestId: "r" };
+    const p = (await lerProposta(admin, e.org, await aprovada()))!;
+    const item = p.itens[0]!;
+    expect([await agenteAlterar.localizar(ctx, p as never, item), await agenteAlterar.noAr!(ctx, p as never, item)]).toEqual([null, "nada"]);
+    await agenteAlterar.aplicar(ctx, p as never, item);
+    expect(await agenteAlterar.localizar(ctx, p as never, item)).toEqual({ alvo_tipo: "agente", alvo_id: a.agente, versao: 1, detalhe: { rascunho_id: a.rascunho } });
+    await editar("max_steps", 9);
+    expect([await agenteAlterar.localizar(ctx, p as never, item), await agenteAlterar.noAr!(ctx, p as never, item)]).toEqual([null, "nao_da_para_saber"]);
+  });
+
+  it("voltar a uma versão anterior continua pedindo versão publicada; sem rascunho nenhum, alterar também; o de outra empresa não aparece", async () => {
+    const impedimentos = async (operacao: string, conteudo: unknown, de = e) =>
+      ((await recusa(pedir(admin, await propondo(de), operacao, conteudo))).detalhes!.impedimentos as Array<{ codigo: string }>).map((i) => i.codigo);
+    expect(await impedimentos("agente.reverter", { agent_id: a.agente, versao_id: a.rascunho })).toEqual(["agente_sem_versao_publicada"]);
+    expect(await impedimentos("agente.alterar", trocarPrompt(a.agente), await abrirEmpresa())).toEqual(["agente_nao_encontrado"]);
+    await editar("status", "archived");
+    expect(await impedimentos("agente.alterar", trocarPrompt(a.agente))).toEqual(["agente_sem_rascunho"]);
+    expect(await impedimentos("agente.reverter", { agent_id: a.agente, versao_id: a.rascunho })).toEqual(["agente_sem_versao_publicada"]);
+  });
+});
+
 describe("agente novo", () => {
   it("nasce pausado, sem número e sem publicar; repetir não cria outro", async () => {
     const { id } = await pedir(admin, await propondo(e), "agente.criar", { nome: "Pós-venda", instrucoes: "Pergunte se o pedido chegou bem e anote a resposta." });
@@ -459,8 +595,12 @@ describe("aplicar", () => {
     // Aplicar de novo não tenta o item em dúvida.
     await aplicar(id);
     expect(await itens(id)).toEqual(["incerto/sem_confirmacao"]);
+    // Em dúvida não se mede; confirmado, a medição entra.
+    const medicoes = () => valor("select count(*)::int from public.trabalhadores_avaliacoes where proposta_id = $1", [id]);
+    expect(await medicoes()).toBe(0);
     await resolverIncertos(admin, pool, "r");
     expect(await itens(id)).toEqual(["aplicado"]);
+    expect(await medicoes()).toBe(1);
     expect(await anotacoes()).toBe(1);
     expect(await situacao(id)).toBe("aplicada");
   });
@@ -1961,5 +2101,368 @@ describe("fila única", () => {
     await decidir(admin, e.org, id, dono, "aprovar", { excluidos: [b.agente] });
     expect((await publicada(a.agente)).system_prompt).toContain("Confirme o nome");
     expect((await publicada(b.agente)).id).toBe(b.versao);
+  });
+});
+
+describe("o que o cliente vai receber, antes de aprovar", () => {
+  const no = (id: string, type: string, config: Record<string, unknown>) => ({ id, type, label: id, position: { x: 0, y: 0 }, config });
+  /** Um texto fixo, um dia de espera e um modelo pronto da equipe. */
+  async function inscricao(numeros: Array<{ nome: string; telefone: string | null }> = [{ nome: "Loja Centro", telefone: "+5511900000001" }], citar: Record<string, unknown> | null = null) {
+    const modelo = await valor<string>(
+      "insert into public.message_templates (organization_id, title, body) values ($1, 'Lembrete', 'Seu orçamento vale até sexta.') returning id", [e.org],
+    );
+    const passos = [no("i", "trigger", {}), no("a", "action", { mode: "text", body: "Oi! Ainda faz sentido?" }),
+      no("e", "wait", { mode: "fixed", duration_ms: 86_400_000 }), no("b", "action", citar ?? { mode: "template", template_id: modelo }), no("f", "end", { outcome: "exhausted" })];
+    const grafo = {
+      nodes: passos,
+      edges: passos.slice(1).map((p, n) => ({ id: `l${n}`, source: passos[n]!.id, target: p.id, priority: 0, condition: { type: "always" } })),
+    };
+    const quem = await propondo(e);
+    const nova = await pedir(admin, quem, "retorno.fluxo", { nome: "Retomar", grafo });
+    await decidir(admin, e.org, nova.id, gerente);
+    await aplicar(nova.id);
+    const fluxo = await valor<string>("select id from public.followup_flow_pointers where organization_id = $1", [e.org]);
+    const clientes: Array<Awaited<ReturnType<typeof pessoa>>> = [];
+    for (const n of numeros) {
+      const cliente = await pessoa(e.org);
+      await pool.query("update public.channel_sessions set status = 'WORKING', display_name = $2, phone_number = $3 where id = $1", [cliente.canal, n.nome, n.telefone]);
+      clientes.push(cliente);
+    }
+    const { id } = await pedir(admin, quem, "negocios.inscrever", { negocio_ids: clientes.map((c) => c.negocio), fluxo_id: fluxo });
+    return { id, fluxo, modelo, clientes };
+  }
+  const inscritos = () => valor<number>("select count(*)::int from public.followup_enrollments where organization_id = $1", [e.org]);
+  const naTela = async (id: string) => (await detalharLinha(admin, pool, e.org, id, gerente)).sequencia!;
+
+  it("a proposta traz o desenho da versão que vai rodar, o texto do modelo e cada número de saída", async () => {
+    const { id, fluxo, clientes } = await inscricao([{ nome: "Loja Centro", telefone: "+5511900000001" }, { nome: "Loja Norte", telefone: "+5511900000002" }]);
+    const s = await naTela(id);
+    expect(s).toMatchObject({ fluxo_id: fluxo, estado_dos_modelos: "iguais", apresentacao: null });
+    expect(JSON.stringify(s.grafo)).toContain("Oi! Ainda faz sentido?");
+    expect(s.modelos).toEqual({
+      b: { tipo: "pronto", saidas: [{ canais: clientes.map((c) => c.canal), texto: "Seu orçamento vale até sexta.", arquivos: [], recusa: null, usa_cadastro: false }] },
+    });
+    expect(s.numeros).toEqual([
+      { id: clientes[0]!.canal, nome: "Loja Centro", telefone: "+5511900000001", conectado: true, so_modelo_apos_24h: false, mudou: false },
+      { id: clientes[1]!.canal, nome: "Loja Norte", telefone: "+5511900000002", conectado: true, so_modelo_apos_24h: false, mudou: false },
+    ]);
+    // O texto não é copiado para a proposta: ele vem da versão, que não muda.
+    const gravado = await valor<string>(
+      "select concat(p.conteudo, p.base, p.efeitos, (select string_agg(concat(i.antes, i.depois), '') from public.trabalhadores_itens i where i.proposta_id = p.id)) from public.trabalhadores_propostas p where p.id = $1", [id],
+    );
+    expect(gravado).toContain(fluxo);
+    expect(gravado).not.toMatch(/Ainda faz sentido|vale até sexta/);
+    // Nada mudou: aprovar inscreve os dois.
+    await decidir(admin, e.org, id, gerente);
+    expect(await aplicar(id)).toMatchObject({ situacao: "aplicada", aplicados: 2 });
+  });
+
+  it("proposta com o texto apagado e proposta de outro tipo não trazem as mensagens", async () => {
+    const { id } = await inscricao();
+    await semTrava("update public.trabalhadores_propostas set redigido_em = now() where id = $1", [id]);
+    expect((await detalharLinha(admin, pool, e.org, id, gerente)).sequencia).toBeNull();
+    const outra = await pedir(admin, await propondo(e), "negocios.tarefa", await tarefaNos(1));
+    expect((await detalharLinha(admin, pool, e.org, outra.id, gerente)).sequencia).toBeNull();
+  });
+
+  it("sequência trocada depois: a tela segue com o texto da proposta, e aprovar não coloca ninguém", async () => {
+    const { id, fluxo } = await inscricao();
+    const troca = await pedir(admin, await propondo(e), "retorno.fluxo", { fluxo_id: fluxo, nome: "Retomar", escada: { mensagens: [{ texto: "Outro texto" }] } });
+    await decidir(admin, e.org, troca.id, gerente);
+    await aplicar(troca.id);
+    expect(JSON.stringify((await naTela(id)).grafo)).not.toContain("Outro texto");
+    await decidir(admin, e.org, id, gerente);
+    expect((await recusa(aplicar(id))).codigo).toBe("mudou_desde_a_previa");
+    expect(await inscritos()).toBe(0);
+  });
+
+  it.each([
+    ["trocado", "update public.message_templates set body = 'Última chance!' where id = $1"],
+    ["apagado", "delete from public.message_templates where id = $1"],
+  ])("modelo %s depois, com a mesma versão: o texto novo não passa por aprovado", async (_caso, sql) => {
+    const { id, modelo } = await inscricao();
+    await pool.query(sql, [modelo]);
+    expect(await naTela(id)).toMatchObject({ modelos: {}, estado_dos_modelos: "mudaram" });
+    await decidir(admin, e.org, id, gerente);
+    const r = await recusa(aplicar(id));
+    expect(r.codigo).toBe("mudou_desde_a_previa");
+    expect((r.detalhes!.diferencas as Array<{ codigo: string }>).map((d) => d.codigo)).toEqual(["modelos_de_mensagem"]);
+    expect(await inscritos()).toBe(0);
+  });
+
+  it.each([
+    ["ganhou outro telefone", "phone_number = '+5511900000099'"],
+    ["caiu", "status = 'SCAN_QR_CODE'"],
+    ["foi arquivado", "archived_at = now()"],
+  ])("número que %s depois: a tela avisa e só quem sairia por ele fica de fora", async (_caso, mudanca) => {
+    const { id, clientes } = await inscricao([{ nome: "Loja Centro", telefone: "+5511900000001" }, { nome: "Loja Norte", telefone: "+5511900000002" }]);
+    await pool.query(`update public.channel_sessions set ${mudanca} where id = $1`, [clientes[0]!.canal]);
+    expect((await naTela(id)).numeros.map((n) => n.mudou)).toEqual([true, false]);
+    await decidir(admin, e.org, id, gerente);
+    await aplicar(id);
+    expect(await itens(id)).toEqual(["recusado/mudou_desde_a_previa", "aplicado"]);
+    expect(await linhas("select contact_id from public.followup_enrollments where organization_id = $1", [e.org])).toEqual([{ contact_id: clientes[1]!.contato }]);
+  });
+
+  it("número que já estava desconectado na proposta foi mostrado assim, e não barra", async () => {
+    const cliente = await pessoa(e.org);
+    const { fluxo } = await inscricao();
+    const { id } = await pedir(admin, await propondo(e), "negocios.inscrever", { negocio_ids: [cliente.negocio], fluxo_id: fluxo });
+    expect((await naTela(id)).numeros).toEqual([{ id: cliente.canal, nome: null, telefone: null, conectado: false, so_modelo_apos_24h: false, mudou: false }]);
+    await decidir(admin, e.org, id, gerente);
+    expect(await aplicar(id)).toMatchObject({ aplicados: 1 });
+  });
+
+  const CORPO = [{ type: "BODY", text: "Olá {{1}}, tudo certo?", example: { body_text: [["Maria"]] } }];
+  /** A definição de um modelo aprovado: a de um número, ou a da conta oficial quando `canal` é nulo. */
+  const definir = (canal: string | null, conta: string, components: unknown, status = "APPROVED") =>
+    valor<string>(
+      `insert into public.meta_templates (organization_id, waba_id, name, language, status, components, contract_hash, channel_session_id)
+       values ($1, $2, 'retomada', 'pt_BR', $3, $4, 'x', $5) returning id`,
+      [e.org, conta, status, JSON.stringify(components), canal],
+    );
+  const citando = (template_id: string, mais: Record<string, unknown> = { template_values: { "1": { kind: "contact_name" } } }) => ({ mode: "template", template_id, ...mais });
+  /** Um lote que cita um modelo aprovado: `preparar` define o modelo em cada número antes de a proposta nascer. */
+  async function comAprovado(quantos: number, preparar: (canais: string[]) => Promise<unknown>, mais?: Record<string, unknown>) {
+    // O passo aponta uma linha de outra conta com o mesmo nome: quem vale é a do número.
+    const citada = await definir(null, "conta-0", [{ type: "BODY", text: "De outra conta." }]);
+    const base = await inscricao(Array.from({ length: quantos }, (_, n) => ({ nome: `Loja ${n + 1}`, telefone: null })), citando(citada, mais));
+    await preparar(base.clientes.map((c) => c.canal));
+    const nova = await pedir(admin, await propondo(e), "negocios.inscrever", { negocio_ids: base.clientes.map((c) => c.negocio), fluxo_id: base.fluxo });
+    return { ...base, id: nova.id };
+  }
+  const saidasDe = async (id: string) => (await naTela(id)).modelos.b!.saidas.map((x) => [x.canais.length, x.texto, x.recusa]);
+
+  it("mesmo modelo em dois números: cada um com o texto e a situação da definição DELE", async () => {
+    const { id, clientes } = await comAprovado(3, async ([um, dois]) => {
+      await definir(um!, "conta-1", CORPO);
+      await definir(dois!, "conta-2", [{ type: "BODY", text: "Oi {{1}}, aqui é do Norte." }], "PAUSED");
+    });
+    expect((await naTela(id)).modelos.b!.saidas).toEqual([
+      { canais: [clientes[0]!.canal], texto: "Olá {{1}}, tudo certo?", arquivos: [], recusa: null, usa_cadastro: true },
+      { canais: [clientes[1]!.canal], texto: "Oi {{1}}, aqui é do Norte.", arquivos: [], recusa: "nao_liberado", usa_cadastro: true },
+      // Número de QR: o modelo é de outros, e por ele não sai.
+      { canais: [clientes[2]!.canal], texto: "", arquivos: [], recusa: "fora_do_numero", usa_cadastro: false },
+    ]);
+  });
+
+  it("número oficial usa a definição da conta dele, e não a de outra", async () => {
+    const { id } = await comAprovado(1, async ([canal]) => {
+      await pool.query("update public.channel_sessions set provider = 'meta_cloud', meta_phone_number_id = 'numero-ficticio', meta_waba_id = 'conta-2' where id = $1", [canal]);
+      await definir(null, "conta-1", CORPO);
+      await definir(null, "conta-2", [{ type: "BODY", text: "Texto da conta certa." }]);
+    });
+    expect(await saidasDe(id)).toEqual([[1, "Texto da conta certa.", null]]);
+  });
+
+  it.each<[string, unknown, Record<string, unknown>, string]>([
+    ["cabeçalho de imagem", [{ type: "HEADER", format: "IMAGE" }, { type: "BODY", text: "Veja." }], {}, "pede_arquivo_ou_link"],
+    ["variável sem origem", CORPO, {}, "variavel_sem_origem"],
+  ])("%s: a tela diz que não sai, como o motor", async (_caso, components, mais, recusa) => {
+    const { id } = await comAprovado(1, ([canal]) => definir(canal!, "conta-1", components), mais);
+    expect((await saidasDe(id)).map((x) => x[2])).toEqual([recusa]);
+  });
+
+  it("exemplo do modelo e definição de número fora do lote não mudam o que foi lido", async () => {
+    const { id } = await comAprovado(1, ([canal]) => definir(canal!, "conta-1", CORPO));
+    await pool.query("update public.meta_templates set components = $2 where organization_id = $1 and waba_id = 'conta-1'", [e.org, JSON.stringify([{ type: "BODY", text: "Olá {{1}}, tudo certo?", example: { body_text: [["João"]] } }])]);
+    await definir((await pessoa(e.org)).canal, "conta-9", [{ type: "BODY", text: "De outro número." }]);
+    expect((await naTela(id)).estado_dos_modelos).toBe("iguais");
+    await decidir(admin, e.org, id, gerente);
+    expect(await aplicar(id)).toMatchObject({ aplicados: 1 });
+  });
+
+  const comBotao = (botao: Record<string, unknown>) => [{ type: "BODY", text: "Veja." }, { type: "BUTTONS", buttons: [botao] }];
+  const emCartao = (botao: Record<string, unknown>) => [{ type: "BODY", text: "Ofertas" }, { type: "CAROUSEL", cards: [{ components: comBotao(botao) }] }];
+  const site = (url: string, exemplo = "a") => ({ type: "URL", text: "Abrir", url, example: [exemplo] });
+  it.each<[string, unknown, unknown, string | null]>([
+    ["endereço", comBotao(site("https://exemplo.com/a")), comBotao(site("https://exemplo.com/b")), "[Abrir] https://exemplo.com/a"],
+    ["telefone", comBotao({ type: "PHONE_NUMBER", text: "Ligar", phone_number: "+5511900000001" }), comBotao({ type: "PHONE_NUMBER", text: "Ligar", phone_number: "+5511900000002" }), "[Ligar] +5511900000001"],
+    ["endereço dentro de um cartão", emCartao(site("https://exemplo.com/a")), emCartao(site("https://exemplo.com/b")), "[Abrir] https://exemplo.com/a"],
+    ["formulário, que a tela não escreve", comBotao({ type: "FLOW", text: "Abrir", flow_id: "1" }), comBotao({ type: "FLOW", text: "Abrir", flow_id: "2" }), null],
+  ])("botão com outro destino (%s): a tela diz que o modelo mudou, e ninguém entra", async (_caso, antes, depois, escrito) => {
+    const { id } = await comAprovado(1, ([canal]) => definir(canal!, "conta-1", antes), {});
+    if (escrito) expect((await saidasDe(id))[0]![1]).toContain(escrito);
+    await pool.query("update public.meta_templates set components = $2 where organization_id = $1 and waba_id = 'conta-1'", [e.org, JSON.stringify(depois)]);
+    expect((await naTela(id)).estado_dos_modelos).toBe("mudaram");
+    await decidir(admin, e.org, id, gerente);
+    expect((await recusa(aplicar(id))).codigo).toBe("mudou_desde_a_previa");
+    expect(await inscritos()).toBe(0);
+  });
+
+  it("só o exemplo do botão mudou, também dentro de um cartão: continua o mesmo modelo", async () => {
+    const com = (exemplo: string) => [...comBotao(site("https://exemplo.com/a", exemplo)), ...emCartao(site("https://exemplo.com/a", exemplo)).slice(1)];
+    const { id } = await comAprovado(1, ([canal]) => definir(canal!, "conta-1", com("a")), {});
+    await pool.query("update public.meta_templates set components = $2 where organization_id = $1 and waba_id = 'conta-1'", [e.org, JSON.stringify(com("b"))]);
+    expect((await naTela(id)).estado_dos_modelos).toBe("iguais");
+  });
+
+  /** Algo muda no meio do lote: entre a conferência de um item e a gravação dele. */
+  const aoInscrever = (antes: (n: number) => Promise<unknown>) => {
+    const original = negociosInscrever.aplicar;
+    let n = 0;
+    return vi.spyOn(negociosInscrever, "aplicar").mockImplementation(async (...args) => {
+      await antes(n++);
+      return original(...args);
+    });
+  };
+
+  it("modelo mudado com o lote em andamento: quem ainda não entrou fica de fora", async () => {
+    const { id, modelo } = await inscricao([{ nome: "Loja Centro", telefone: null }, { nome: "Loja Norte", telefone: null }]);
+    const espia = aoInscrever(() => pool.query("update public.message_templates set body = 'Última chance!' where id = $1", [modelo]));
+    await decidir(admin, e.org, id, gerente);
+    await aplicar(id);
+    espia.mockRestore();
+    expect(await itens(id)).toEqual(["aplicado", "recusado/mudou_desde_a_previa"]);
+    expect(await inscritos()).toBe(1);
+  });
+
+  it("outra versão publicada entre a conferência e a gravação: o cliente não entra no texto que ninguém leu", async () => {
+    const { id, fluxo } = await inscricao();
+    const espia = aoInscrever(() =>
+      pool.query(
+        `with nova as (insert into public.followup_flow_versions (organization_id, pointer_id, graph)
+           select organization_id, pointer_id, graph from public.followup_flow_versions where pointer_id = $1 limit 1 returning id)
+         update public.followup_flow_pointers set active_version_id = (select id from nova) where id = $1`,
+        [fluxo],
+      ));
+    await decidir(admin, e.org, id, gerente);
+    await aplicar(id);
+    espia.mockRestore();
+    expect(await itens(id)).toEqual(["recusado/mudou_desde_a_previa"]);
+    expect(await inscritos()).toBe(0);
+  });
+
+  it("telefone que faltava e apareceu depois não é troca de número", async () => {
+    const { id, clientes } = await inscricao([{ nome: "Loja Centro", telefone: null }]);
+    await pool.query("update public.channel_sessions set phone_number = '+5511900000001' where id = $1", [clientes[0]!.canal]);
+    expect((await naTela(id)).numeros[0]!.mudou).toBe(false);
+    await decidir(admin, e.org, id, gerente);
+    expect(await aplicar(id)).toMatchObject({ aplicados: 1 });
+  });
+
+  it("proposta de antes do registro dos modelos: a tela não diz que mudou, e aprovar refaz com o texto", async () => {
+    const { id } = await inscricao();
+    await semTrava("update public.trabalhadores_propostas set base = base - 'modelos_de_mensagem' where id = $1", [id]);
+    await semTrava("update public.trabalhadores_propostas set impressao = $2 where id = $1", [id, impressaoAtual((await lerProposta(admin, e.org, id))!)]);
+    expect(await naTela(id)).toMatchObject({ modelos: {}, estado_dos_modelos: "sem_registro" });
+    await decidir(admin, e.org, id, gerente);
+    const r = await recusa(aplicar(id));
+    expect(r.codigo).toBe("mudou_desde_a_previa");
+    expect((await naTela(r.detalhes!.nova_proposta_id as string)).estado_dos_modelos).toBe("iguais");
+  });
+
+  it("a tela sabe que o número é oficial, e não qual é o provedor", async () => {
+    const { id } = await comAprovado(1, ([canal]) =>
+      pool.query("update public.channel_sessions set provider = 'meta_cloud', meta_phone_number_id = 'numero-ficticio-2', meta_waba_id = 'conta-0' where id = $1", [canal]), {});
+    const { numeros } = await naTela(id);
+    expect(numeros).toMatchObject([{ so_modelo_apos_24h: true }]);
+    expect(JSON.stringify(numeros)).not.toContain("meta_cloud");
+  });
+
+  describe("cliente que troca de número", () => {
+    const DOIS = [{ nome: "Loja Centro", telefone: null }, { nome: "Loja Norte", telefone: null }];
+    const semConversa = (conversa: string) => pool.query("delete from public.conversations where id = $1", [conversa]);
+    const arquivar = (quando: string) => pool.query(`update public.channel_sessions set archived_at = ${quando} where organization_id = $1`, [e.org]);
+    const propor = async (fluxo: string, negocio_ids: string[]) => (await pedir(admin, await propondo(e), "negocios.inscrever", { negocio_ids, fluxo_id: fluxo })).id;
+
+    it("escreveu por um número que não estava na proposta: só ele fica de fora", async () => {
+      const { id, clientes: [um] } = await inscricao(DOIS);
+      const outro = await pessoa(e.org);
+      await pool.query("insert into public.conversations (organization_id, contact_id, channel_session_id, last_inbound_at) values ($1, $2, $3, now())", [e.org, um!.contato, outro.canal]);
+      await decidir(admin, e.org, id, gerente);
+      expect(await aplicar(id)).toMatchObject({ aplicados: 1 });
+      expect(await itens(id)).toEqual(["pulado/respondeu", "aplicado"]);
+    });
+
+    const saiPor = (contato: string) => valor<string>(
+      "select c.channel_session_id from public.followup_enrollments f join public.conversations c on c.id = f.conversation_id where f.contact_id = $1", [contato],
+    );
+    /** Um cliente sem conversa; depois da prévia, outro número vira o padrão da empresa. */
+    async function padraoMudou() {
+      const { fluxo, clientes: [um, dois] } = await inscricao(DOIS);
+      await semConversa(um!.conversa);
+      await pool.query("update public.channel_sessions set created_at = now() - interval '2 days' where id = $1", [um!.canal]);
+      const id = await propor(fluxo, [um!.negocio, dois!.negocio]);
+      expect((await naTela(id)).numeros.map((n) => n.id)).toEqual([um!.canal, dois!.canal]);
+      const novo = await pessoa(e.org);
+      await pool.query("update public.channel_sessions set status = 'WORKING', created_at = now() - interval '3 days' where id = $1", [novo.canal]);
+      return { id, um: um! };
+    }
+
+    it("sem conversa, e o número padrão da empresa mudou: recebe pelo número que a tela mostrou", async () => {
+      const { id, um } = await padraoMudou();
+      await decidir(admin, e.org, id, gerente);
+      expect(await aplicar(id)).toMatchObject({ aplicados: 2 });
+      expect(await itens(id)).toEqual(["aplicado", "aplicado"]);
+      expect(await saiPor(um.contato)).toBe(um.canal);
+    });
+
+    it.each([["caiu", "status = 'STOPPED'"], ["foi arquivado", "archived_at = now()"]])(
+      "sem conversa, e o número que a tela mostrou %s: fica de fora, mesmo com outro no ar", async (_caso, mudanca) => {
+        const { id, um } = await padraoMudou();
+        await pool.query(`update public.channel_sessions set ${mudanca} where id = $1`, [um.canal]);
+        await decidir(admin, e.org, id, gerente);
+        expect(await aplicar(id)).toMatchObject({ aplicados: 1 });
+        expect(await itens(id)).toEqual(["recusado/mudou_desde_a_previa", "aplicado"]);
+      },
+    );
+
+    it.each([
+      ["a última mensagem decide", "now() - interval '30 days'", "now() - interval '1 day'", "now() - interval '40 days'"],
+      ["sem mensagem, a conversa mais nova decide", "null", "null", "now()"],
+    ])("nunca escreveu e tem várias conversas, %s: sai pelo número atual, e não pelo arquivado", async (_caso, msgVelha, msgNova, criadaNova) => {
+      const { fluxo, clientes: [um] } = await inscricao();
+      await semConversa(um!.conversa);
+      const grupo = await pessoa(e.org);
+      // O arquivado tem o menor identificador: por ele, a ordem errada passaria na frente.
+      const [velho, atual] = [um!.canal, (await pessoa(e.org)).canal].sort();
+      const conversa = (canal: string, mensagem: string, criada: string, deGrupo = false) => pool.query(
+        `insert into public.conversations (organization_id, contact_id, channel_session_id, last_message_at, created_at, is_group) values ($1, $2, $3, ${mensagem}, ${criada}, $4)`,
+        [e.org, um!.contato, canal, deGrupo],
+      );
+      await conversa(velho!, msgVelha, "now() - interval '35 days'");
+      await conversa(atual!, msgNova, criadaNova);
+      await conversa(grupo.canal, "now()", "now()", true);
+      await pool.query("update public.channel_sessions set archived_at = now() where id = $1", [velho]);
+      const id = await propor(fluxo, [um!.negocio]);
+      expect((await naTela(id)).numeros.map((n) => n.id)).toEqual([atual]);
+      await decidir(admin, e.org, id, gerente);
+      expect(await aplicar(id)).toMatchObject({ aplicados: 1 });
+      expect(await saiPor(um!.contato)).toBe(atual);
+    });
+
+    it.each([
+      ["conectado depois", "null", "mudou_desde_a_previa"],
+      ["que continua faltando", "now()", "service_channel_not_found"],
+    ])("sem número na prévia, %s: ninguém entra por um número que não foi lido", async (_caso, depois, motivo) => {
+      const { fluxo, clientes: [um] } = await inscricao();
+      await semConversa(um!.conversa);
+      await arquivar("now()");
+      const id = await propor(fluxo, [um!.negocio]);
+      expect(await valor<string | null>("select depois ->> 'canal_id' from public.trabalhadores_itens where proposta_id = $1", [id])).toBeNull();
+      await arquivar(depois);
+      await decidir(admin, e.org, id, gerente);
+      await aplicar(id);
+      expect(await itens(id)).toEqual([`recusado/${motivo}`]);
+      expect(await inscritos()).toBe(0);
+    });
+
+    it("um trocou de número, e o modelo mudou no número que ficou: a proposta inteira é refeita", async () => {
+      const { id, modelo, clientes: [um] } = await inscricao(DOIS);
+      const outro = await pessoa(e.org);
+      await pool.query("insert into public.conversations (organization_id, contact_id, channel_session_id, last_inbound_at) values ($1, $2, $3, now())", [e.org, um!.contato, outro.canal]);
+      await pool.query("update public.message_templates set body = 'Última chance!' where id = $1", [modelo]);
+      await decidir(admin, e.org, id, gerente);
+      expect((await recusa(aplicar(id))).codigo).toBe("mudou_desde_a_previa");
+      expect(await inscritos()).toBe(0);
+    });
+  });
+
+  it("a apresentação da empresa vem quando está configurada", async () => {
+    const { id } = await inscricao();
+    const versao = await valor<string>("insert into public.disclosure_template_versions (organization_id, body) values ($1, 'Sou a assistente virtual.') returning id", [e.org]);
+    await pool.query("insert into public.disclosure_template_pointers (organization_id, version_id) values ($1, $2)", [e.org, versao]);
+    expect((await naTela(id)).apresentacao).toBe("Sou a assistente virtual.");
   });
 });

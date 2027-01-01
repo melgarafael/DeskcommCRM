@@ -1274,6 +1274,8 @@ describe("ver e agir", () => {
     expect((await ver(colega)).achados[0]).toMatchObject({ confere: null, correcao: null });
     await agirNoAchado(quem, id, { acao: "ignorar", texto: "Já sei." });
     expect((await ver()).achados[0]).toMatchObject({ situacao: "ignorado", motivo_ignorado: "Já sei." });
+    expect(await agirNoAchado(quem, id, { acao: "resolver" })).toEqual({ id, situacao: "resolvido", tarefa_id: null });
+    expect((await ver()).achados[0]).toMatchObject({ situacao: "resolvido", motivo_ignorado: null });
 
     const [um, dois] = await Promise.all([1, 2].map(() => agirNoAchado(quem, id, { acao: "preparar_correcao" })));
     expect(um!.tarefa_id).toBe(dois!.tarefa_id);

@@ -55,6 +55,8 @@ export type EnrollFollowupInput = {
    * FUTURO — é o ritmo por número que impede a rajada de primeiras mensagens.
    */
   nextEvalAt?: Date;
+  /** A versão que uma pessoa leu e aprovou: publicada outra, a inscrição é recusada. Ausente, vale a publicada agora. */
+  versaoEsperada?: string;
   /** A cobrança enviada que abriu o fluxo: paga ou encerrada, a inscrição para. */
   recebimentoId?: string;
 };
@@ -142,6 +144,10 @@ export async function enrollFollowupFlow(
       message: "Fluxo não está ativo (precisa estar publicado).",
       status: 422,
     };
+  }
+
+  if (input.versaoEsperada !== undefined && pointer.active_version_id !== input.versaoEsperada) {
+    return { ok: false, code: "flow_version_changed", message: "O fluxo ganhou outra versão depois da aprovação.", status: 409 };
   }
 
   const { data: contact, error: contactErr } = await supabase

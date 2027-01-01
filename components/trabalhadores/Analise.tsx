@@ -24,7 +24,7 @@ import type {
 import { cn } from "@/lib/utils";
 
 import { useContaDoTrabalhador } from "./contas";
-import { dataHora, numero, periodo, valorDaMetrica } from "./formatos";
+import { dataHora, periodo, valorDaMetrica } from "./formatos";
 import {
   Aviso,
   CarregarMais,
@@ -369,9 +369,14 @@ function Achado({ achado: a }: { achado: AchadoDaAnalise }) {
           </p>
         ) : null}
         {a.situacao === "novo" ? (
+          <Button size="sm" variant="outline" disabled={agir.isPending} onClick={() => fazer({ acao: "monitorar" })}>
+            {t("Monitorar")}
+          </Button>
+        ) : null}
+        {a.situacao !== "ignorado" && a.situacao !== "resolvido" ? (
           <>
-            <Button size="sm" variant="outline" disabled={agir.isPending} onClick={() => fazer({ acao: "monitorar" })}>
-              {t("Monitorar")}
+            <Button size="sm" variant="outline" disabled={agir.isPending} onClick={() => fazer({ acao: "resolver" })}>
+              {t("Marcar como resolvido")}
             </Button>
             <Button size="sm" variant="ghost" onClick={() => setEscrevendo("ignorar")}>
               {t("Ignorar")}
@@ -505,11 +510,6 @@ export function LinhaDaMetrica({ metrica: m }: { metrica: RetratoDeMetrica }) {
       <p className="text-xs text-text-muted">{t(m.definicao)}</p>
       <p className="text-xs text-text-muted">
         {periodo(m.de, m.ate, tag, fuso)}
-        {m.unidade === "proporcao" && m.denominador !== null
-          ? ` · ${t("{a} de {b}")
-              .replace("{a}", numero(m.numerador, t, tag))
-              .replace("{b}", numero(m.denominador, t, tag))}`
-          : null}
       </p>
       {m.ressalvas.map(t).map((r) => (
         <p key={r} className="text-xs text-warning-fg">

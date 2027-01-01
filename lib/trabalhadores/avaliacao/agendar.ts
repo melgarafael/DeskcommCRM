@@ -30,6 +30,7 @@ interface Proposta {
   operacao: ChaveDeOperacao;
   situacao: SituacaoDaProposta;
   conteudo: unknown;
+  base: { versao_publicada?: string | null } | null;
 }
 interface Alvo extends AlvoDaAvaliacao {
   lead_id: string;
@@ -38,16 +39,25 @@ interface Alvo extends AlvoDaAvaliacao {
 const lerProposta = (admin: SupabaseClient, orgId: string, id: string) =>
   ler<Proposta | null>(
     "proposta",
-    admin.from("trabalhadores_propostas").select("id, tarefa_id, operacao, situacao, conteudo").eq("organization_id", orgId).eq("id", id).maybeSingle(),
+    admin.from("trabalhadores_propostas").select("id, tarefa_id, operacao, situacao, conteudo, base").eq("organization_id", orgId).eq("id", id).maybeSingle(),
   );
+
+/** Em parte também é o estado de quem não aplicou nada: só os itens dizem se algo entrou. */
+export const foiAplicada = (s: SituacaoDaProposta): boolean => s === "aplicada" || s === "aplicada_em_parte";
+
+/** Só mudou o rascunho de um agente nunca publicado: no atendimento não há o que medir. */
+const soNoRascunho = (p: Proposta): boolean => p.base?.versao_publicada === null;
 
 /** Chamar quando a proposta termina de ser aplicada. Repetir não agenda de novo. Devolve quantas agendou. */
 export async function agendarAvaliacoes(admin: SupabaseClient, orgId: string, propostaId: string): Promise<number> {
   const proposta = await lerProposta(admin, orgId, propostaId);
-  if (!proposta || !["aplicada", "aplicada_em_parte"].includes(proposta.situacao)) return 0;
-  const aMedir = A_MEDIR[proposta.operacao] ?? [];
+  if (!proposta || !foiAplicada(proposta.situacao)) return 0;
+  const aMedir = soNoRascunho(proposta) ? [] : (A_MEDIR[proposta.operacao] ?? []);
   if (aMedir.length === 0 || (await lerTarefa(admin, orgId, proposta.tarefa_id)).situacao === "cancelada") return 0;
-  const semGrupo = (await grupoDe(admin, orgId, await itensAplicados(admin, orgId, propostaId))).length === 0;
+  // Nada entrou ainda. O item em dúvida que se confirma passa por aqui de novo.
+  const aplicados = await itensAplicados(admin, orgId, propostaId);
+  if (aplicados.length === 0) return 0;
+  const semGrupo = (await grupoDe(admin, orgId, aplicados)).length === 0;
   let agendadas = 0;
   for (const [indicador, dias] of aMedir) {
     if (semGrupo && ehDeGrupo(indicador)) continue;
@@ -62,21 +72,30 @@ export async function agendarAvaliacoes(admin: SupabaseClient, orgId: string, pr
   return agendadas;
 }
 
+const naoAplicada = () => new RecusaDaAnalise("proposta_nao_aplicada", "Esta mudança não está aplicada, e não há o que medir.");
+
 /** A ferramenta do trabalhador: marca uma medição a mais para a tarefa. */
 export async function avaliar(
   ctx: CtxDaExecucao,
   { proposta_id, indicador, dias }: { proposta_id?: string; indicador: ChaveDeMetrica; dias: number },
 ): Promise<{ avaliacao_id: string; medir_em: string; grupo_total: number }> {
   const { admin, orgId, tarefaId, execucaoId } = ctx;
+  let prazo = dias;
   if (proposta_id) {
     const proposta = await lerProposta(admin, orgId, proposta_id);
     if (!proposta || !(await mesmaArvore(admin, orgId, tarefaId, proposta.tarefa_id))) {
       throw new RecusaDaAnalise("proposta_inexistente", "Esta proposta não faz parte desta tarefa.");
     }
     await exigirNoRecorte(ctx, proposta.conteudo, { quemSaiu: "ignora" });
+    if (!foiAplicada(proposta.situacao)) throw naoAplicada();
+    if (soNoRascunho(proposta)) {
+      throw new RecusaDaAnalise("so_no_rascunho", "Esta mudança ficou no rascunho de um agente que não estava no ar. Ela não mudou o atendimento, e não há o que medir.");
+    }
+    // Só cabe uma medição por mudança e indicador: a que o sistema marca sozinho tem prazo certo, e o pedido não o troca.
+    prazo = A_MEDIR[proposta.operacao]?.find(([chave]) => chave === indicador)?.[1] ?? dias;
   }
   const { avaliacao } = await agendar(admin, orgId, {
-    tarefaId, execucaoId, propostaId: proposta_id ?? null, indicador, dias, agora: ctx.agora?.() ?? new Date(),
+    tarefaId, execucaoId, propostaId: proposta_id ?? null, indicador, dias: prazo, agora: ctx.agora?.() ?? new Date(),
   });
   return { avaliacao_id: avaliacao.id, medir_em: avaliacao.medir_em, grupo_total: avaliacao.grupo_total };
 }
@@ -119,6 +138,7 @@ async function agendar(admin: SupabaseClient, orgId: string, p: Pedido): Promise
   if (existente) return { nova: false, avaliacao: existente };
 
   const aplicados = p.propostaId ? await itensAplicados(admin, orgId, p.propostaId) : [];
+  if (p.propostaId && aplicados.length === 0) throw naoAplicada();
   const alvos = ehDeGrupo(p.indicador) ? await grupoDe(admin, orgId, aplicados) : [];
   if (ehDeGrupo(p.indicador) && alvos.length === 0) {
     throw new RecusaDaAnalise("sem_grupo", "Este número é de um grupo de clientes, e a mudança ainda não chegou a nenhum.");
@@ -176,7 +196,7 @@ interface ItemAplicado {
   aplicado_em: string;
 }
 
-async function itensAplicados(admin: SupabaseClient, orgId: string, propostaId: string): Promise<ItemAplicado[]> {
+export async function itensAplicados(admin: SupabaseClient, orgId: string, propostaId: string): Promise<ItemAplicado[]> {
   const { linhas, truncado, erro } = await lerPaginado<ItemAplicado>((inicio, fim, contar) =>
     admin
       .from("trabalhadores_itens").select("alvo_tipo, alvo_id, aplicado_em", contar ? { count: "exact" } : undefined)

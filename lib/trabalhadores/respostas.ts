@@ -714,6 +714,45 @@ export interface ItemDaProposta {
     ensaio_id: string;
   } | null;
 }
+/** Por que o motor recusaria o modelo. Recusado, o passo não sai e a sequência daquele cliente termina nele. */
+export type RecusaDoModelo = "nao_existe" | "fora_do_numero" | "nao_liberado" | "pede_arquivo_ou_link" | "variavel_sem_origem" | "arquivo_recusado";
+/** Como o modelo de um passo sai pelos números em `canais`. */
+export interface SaidaDoModelo {
+  canais: string[];
+  texto: string;
+  arquivos: ("imagem" | "video" | "audio" | "arquivo")[];
+  recusa: RecusaDoModelo | null;
+  /** Tem variável: sem o dado no cadastro do cliente, o passo também é recusado. */
+  usa_cadastro: boolean;
+}
+export interface ModeloDoPasso {
+  tipo: "pronto" | "aprovado";
+  /** Uma por texto diferente. Vazio: nenhum número do lote usa o modelo deste passo. */
+  saidas: SaidaDoModelo[];
+}
+export interface NumeroDeSaida {
+  id: string;
+  nome: string | null;
+  telefone: string | null;
+  conectado: boolean;
+  /** Número oficial: o que não é modelo aprovado só sai até 24 horas depois da última mensagem do cliente. */
+  so_modelo_apos_24h: boolean;
+  /** Trocou de telefone ou caiu depois que a proposta foi preparada. */
+  mudou: boolean;
+}
+/** O que o cliente vai receber de uma sequência, lido da versão gravada na proposta. */
+export interface SequenciaDaProposta {
+  fluxo_id: string;
+  /** O desenho inteiro. Nulo ou ilegível: a tela diz que não dá para mostrar. */
+  grafo: CampoDeProposta;
+  /** Pelo id do passo. */
+  modelos: { [no_id: string]: ModeloDoPasso };
+  /** Só com `iguais` o texto dos modelos vem: nos outros, não dá para dizer que é o de quando a proposta foi preparada. */
+  estado_dos_modelos: "iguais" | "mudaram" | "sem_registro";
+  /** O que a empresa manda pôr na primeira mensagem que um cliente recebe dela. */
+  apresentacao: string | null;
+  numeros: NumeroDeSaida[];
+}
 /** GET /propostas/[id] */
 export interface PropostaDetalhe extends PropostaResumo {
   tarefa_titulo: string | null;
@@ -725,6 +764,8 @@ export interface PropostaDetalhe extends PropostaResumo {
   itens: ItemDaProposta[];
   /** Nome de cada id que aparece em `antes` e `depois` (etapa, pessoa, funil, agente). */
   nomes?: { [id: string]: string };
+  /** Só quando a proposta coloca clientes em uma sequência e o texto dela não foi apagado. */
+  sequencia?: SequenciaDaProposta | null;
   custo_microdolares: number | null;
   ensaio_id: string | null;
   /** Como ficou o teste mais novo desta proposta. `por_pessoa` falso: um trabalhador pediu, e ele só informa. */
@@ -838,7 +879,7 @@ export interface ConversaDaAnalise {
   anexos_nao_lidos: number;
   motivo_fora: string | null;
 }
-export const ACOES_DO_ACHADO = ["confere", "preparar_correcao", "criar_tarefa", "monitorar", "ignorar"] as const;
+export const ACOES_DO_ACHADO = ["confere", "preparar_correcao", "criar_tarefa", "monitorar", "ignorar", "resolver"] as const;
 export type AcaoDoAchado = (typeof ACOES_DO_ACHADO)[number];
 export const acaoDoAchadoSchema = z
   .strictObject({
@@ -969,7 +1010,7 @@ export interface AvaliacaoDoResultado {
   referencia: RetratoDeMetrica | null;
   resultado: RetratoDeMetrica | null;
   grau: (typeof GRAUS_DE_EVIDENCIA)[number] | null;
-  /** `null` em medida: sem comparação, o sistema não recomenda. */
+  /** `null` em medida: sem comparação, ou sem como separar do acaso, o sistema não recomenda. */
   recomendacao: (typeof RECOMENDACOES)[number] | null;
   ressalvas: string[];
 }

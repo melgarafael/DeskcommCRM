@@ -21,6 +21,7 @@ import { lerTarefa } from "../analise/banco";
 import { LIMITES } from "../contratos";
 import { conversasAoAlcance, recorteDaTarefa } from "../ferramentas/alcance";
 import { versaoCandidata } from "../operacoes/agente";
+import { rascunhoVigente } from "../operacoes/rascunho";
 import { auditar, emTransacao, impressaoAtual, ler, lerProposta, RecusaDeProposta } from "../propostas/comum";
 import { exigirLigada, travarTarefa } from "../propostas/criar";
 import {
@@ -130,9 +131,14 @@ export async function criarEnsaio(
         where a.organization_id = $1 and a.id = $2 and a.archived_at is null for update of a`,
       [quem.orgId, alvo.agentId],
     );
-    const atual = agentes[0]?.published_version_id;
+    // Nunca publicado: quem responde pelo agente é o rascunho dele, copiado para não mudar durante o teste.
+    const rascunho = agentes[0] && !agentes[0].published_version_id ? await rascunhoVigente(db, quem.orgId, alvo.agentId, true) : null;
+    const atual = agentes[0]?.published_version_id ?? rascunho?.copia;
     if (!atual) throw new RecusaDeProposta("nao_encontrado");
     if (alvo.proposta && alvo.proposta.versao.publicadaEsperada !== atual) throw new RecusaDeProposta("mudou_desde_a_previa");
+    if (rascunho) {
+      await congelarVersao(db, { orgId: quem.orgId, agentId: alvo.agentId, versaoId: atual, copiarDe: rascunho.linha.id, mudancas: {}, autor: quem.autor });
+    }
 
     const candidata = alvo.proposta
       ? await congelarVersao(db, alvo.proposta.versao)
@@ -188,7 +194,7 @@ export async function criarEnsaio(
     const casos = [
       ...doAchado,
       ...escritos,
-      ...(soEsta ? [] : await casosDasConversas(db, quem.orgId, alvo.agentId, agentes[0]!.channel_session_id, limites, provam.map((c) => c.conversa!), doAchado.length)),
+      ...(soEsta ? [] : await casosDasConversas(db, quem.orgId, alvo.agentId, (rascunho?.linha ?? agentes[0]!).channel_session_id, limites, provam.map((c) => c.conversa!), doAchado.length)),
     ];
     if (casos.length === 0) throw new RecusaDeProposta("ensaio_sem_casos");
 
@@ -249,12 +255,16 @@ function semRepetir(casos: CasoNovo[]): CasoNovo[] {
 type Modelo = Pick<ModelosDaVersao, "provider" | "model">;
 const chaveDoModelo = (m: Modelo) => `${m.provider}|${m.model}`;
 
+/** A versão no ar do agente `a`; sem nenhuma, o rascunho dele. */
+const VERSAO_DE_AGORA = `coalesce(a.published_version_id, (select d.id from public.ai_agent_versions d
+                 where d.organization_id = a.organization_id and d.agent_id = a.id and d.status = 'draft' order by d.version_number desc limit 1))`;
+
 /** O teto só segura modelo que tem preço: as duas versões e quem compara, quando a empresa escolheu um. */
 async function lerPrecos(pool: pg.Pool, orgId: string, agentId: string, candidata: { copiarDe: string; mudancas: Record<string, unknown> }) {
   const { rows } = await pool.query<ModelosDaVersao & { copiada: boolean }>(
     `select v.provider, v.model, v.credential_id, v.operator_enabled, v.operator_model, v.id = $3 as copiada from public.ai_agent_versions v
       where v.organization_id = $1 and v.agent_id = $2
-        and (v.id = $3 or v.id = (select published_version_id from public.ai_agents where organization_id = $1 and id = $2))`,
+        and (v.id = $3 or v.id = (select ${VERSAO_DE_AGORA} from public.ai_agents a where a.organization_id = $1 and a.id = $2))`,
     [orgId, agentId, candidata.copiarDe],
   );
   const binding = await carregarBinding(pool, orgId, "flywheel_judge");
@@ -366,7 +376,7 @@ async function limitesDaTarefa(admin: SupabaseClient, pool: pg.Pool, orgId: stri
     `select c.id from public.conversations c
       where c.organization_id = $1 and c.is_group is not true and ($3::uuid is null or c.channel_session_id = $3)
         and (c.active_ai_agent_id = $2 or c.channel_session_id = (
-              select v.channel_session_id from public.ai_agents a join public.ai_agent_versions v on v.id = a.published_version_id
+              select v.channel_session_id from public.ai_agents a join public.ai_agent_versions v on v.id = ${VERSAO_DE_AGORA}
                where a.organization_id = $1 and a.id = $2 and v.organization_id = $1))
       order by coalesce(c.last_message_at, c.created_at) desc limit 1000`,
     [orgId, agentId, tarefa.canal_id],

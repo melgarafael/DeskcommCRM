@@ -34,7 +34,7 @@ import type {
   TipoDeVinculo,
 } from "@/lib/trabalhadores/contratos";
 import type { MOTIVOS_DA_IA } from "@/lib/trabalhadores/ensaio/tipos";
-import type { FaltaParaComecar, MotivoForaDoEnsaio, OrigemDaProposta } from "@/lib/trabalhadores/respostas";
+import type { FaltaParaComecar, MotivoForaDoEnsaio, OrigemDaProposta, RecusaDoModelo } from "@/lib/trabalhadores/respostas";
 
 /**
  * O nome de cada código na tela. Só literais: a tela chama `t(TABELA[codigo])`, e a cerca do
@@ -270,6 +270,7 @@ export const MOTIVO: Record<string, string> = {
   recusado_na_hora: "O sistema recusou a mudança na hora de aplicar.",
   depende_do_funil: "O funil do qual este item depende não foi criado.",
   agente_nao_encontrado: "O agente não existe mais.",
+  agente_sem_rascunho: "O agente não tem versão no ar nem rascunho para mudar. Abra o agente, salve um rascunho e peça de novo.",
   agente_sem_versao_publicada: "O agente ainda não tem uma versão no ar. A primeira publicação é feita por uma pessoa.",
   agente_recusado: "A configuração do agente não foi aceita.",
   nao_encontrado: "O item não existe mais.",
@@ -342,6 +343,7 @@ export const MOTIVO: Record<string, string> = {
   channel_session_offline: "O número de atendimento do agente está desconectado.",
   model_not_found: "O modelo de IA do agente não está mais disponível.",
   flow_not_active: "O retorno está desligado.",
+  flow_version_changed: "O retorno ganhou outra versão depois da aprovação.",
   flow_not_enrollable: "Não dá para colocar clientes neste retorno.",
   contact_blocked: "O contato está bloqueado para atendimento.",
   service_channel_not_found: "Não há um número de WhatsApp para atender este cliente.",
@@ -582,6 +584,7 @@ export const EFEITO: Record<ClasseDeEfeito, string> = {
   saida_futura: "Pode enviar mensagem depois",
   dispara_automacao: "Dispara automação",
   muda_atendimento_da_ia: "Muda o atendimento da IA",
+  so_no_rascunho: "Só muda o rascunho",
   gasta_credito: "Gasta crédito",
   aviso_interno: "Avisa a equipe",
   sistema_externo: "Mexe em outro sistema",
@@ -635,7 +638,7 @@ export const SITUACAO_DA_AVALIACAO: Record<(typeof SITUACOES_DA_AVALIACAO)[numbe
 export const GRAU: Record<(typeof GRAUS_DE_EVIDENCIA)[number], string> = {
   observado: "Só observado: mostra o que aconteceu, não prova que foi por causa da mudança.",
   comparado: "Comparado com o período anterior do mesmo grupo. É um sinal, não uma prova.",
-  insuficiente: "Poucos casos para concluir qualquer coisa.",
+  insuficiente: "Ainda não dá para dizer se a mudança ajudou ou atrapalhou.",
 };
 export const RECOMENDACAO: Record<(typeof RECOMENDACOES)[number], string> = {
   manter: "Manter a mudança",
@@ -661,6 +664,34 @@ export const METRICA: Record<ChaveDeMetrica, string> = {
   descadastros_no_grupo: "Pediram para sair no grupo",
 };
 
+/** O número com o total que o explica. Passagem é "em": a mesma conversa conta mais de uma vez, e o número pode passar do total. */
+export const COM_TOTAL: Record<ChaveDeMetrica, string> = {
+  atendimentos: "{valor}",
+  negocios_criados: "{valor}",
+  ganhos_no_periodo: "{valor}",
+  perdidos_no_periodo: "{valor}",
+  clientes_aguardando: "{valor}",
+  passados_para_pessoa: "{n} em {total} atendimentos",
+  faltas_na_agenda: "{n} de {total} horários",
+  negocios_sem_proximo_passo: "{n} de {total} negócios abertos",
+  conversao_dos_criados: "{valor} ({n} de {total} negócios criados)",
+  taxa_de_fechamento: "{valor} ({n} de {total} negócios fechados)",
+  espera_por_resposta_p90: "{valor} (em {total} mensagens respondidas)",
+  responderam_no_grupo: "{valor} ({n} de {total} pessoas)",
+  agendaram_no_grupo: "{valor} ({n} de {total} pessoas)",
+  descadastros_no_grupo: "{valor} ({n} de {total} pessoas)",
+};
+
+/** Por que um modelo de mensagem não sai por um número. */
+export const RECUSA_DO_MODELO: Record<RecusaDoModelo, string> = {
+  nao_existe: "Este modelo não existe mais.",
+  fora_do_numero: "Este modelo não existe neste número, e por isso não sai por ele. Número ligado por QR code não envia modelo aprovado.",
+  nao_liberado: "Este modelo não está liberado para envio neste número.",
+  pede_arquivo_ou_link: "Este modelo pede uma imagem, um arquivo ou um link que a sequência não preenche.",
+  variavel_sem_origem: "Falta dizer de onde sai um dos dados deste modelo.",
+  arquivo_recusado: "Um arquivo deste modelo não pode ser enviado.",
+};
+
 /** Na fila, o motivo é outra pergunta: quando ela começa e o que a pessoa pode fazer. */
 export const ESPERA: Record<string, string> = {
   limite_do_dia: "O limite de execuções de hoje foi atingido. Ela começa amanhã, ou antes se você aumentar o limite.",
@@ -682,6 +713,7 @@ export const FALTA_PARA_COMECAR: Record<FaltaParaComecar, string> = {
 /** O que cada código de consequência quer dizer. `{n}` é a quantidade, quando dá para contar. */
 export const CONSEQUENCIA: Record<string, string> = {
   agente_passa_a_responder_assim: "O agente passa a responder os clientes desta forma.",
+  agente_muda_so_no_rascunho: "A mudança fica no rascunho do agente. Nada muda no atendimento até uma pessoa publicar.",
   todos_os_agentes_passam_a_seguir: "Todos os agentes passam a seguir esta regra.",
   numero_que_pode_ser_telefone: "O texto traz um número que pode ser um telefone. Confira se ele não é de um cliente.",
   agente_da_etapa: "Quem entrar nesta etapa pode passar a ser atendido por outro agente.",
@@ -857,6 +889,7 @@ export const CAMPO: Record<string, string> = {
   depois: "Conteúdo",
   conteudo: "Conteúdo da proposta",
   versao_publicada: "Versão no ar",
+  rascunho: "Rascunho do agente",
   copiar_de: "Versão copiada",
   canal: "Número de WhatsApp",
   impressao_da_nova: "Conteúdo da versão nova",
@@ -918,6 +951,9 @@ export const CAMPO: Record<string, string> = {
   resposta_de_aceite: "Resposta quando o cliente aceita",
   negocio_ids: "Negócios",
   canal_id: "Número por onde sai",
+  numero_telefone: "Telefone de saída",
+  numero_conectado: "Número conectado",
+  modelos_de_mensagem: "Texto dos modelos de mensagem",
   event_type_ids: "Tipos de agendamento",
   cancel_on_reply: "Encerra quando o cliente responde",
   move_to_stage_on_reply: "Etapa para onde vai quem responde",

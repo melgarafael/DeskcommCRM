@@ -1,5 +1,6 @@
 import type pg from "pg";
 
+import { versaoDeReferencia } from "../operacoes/rascunho";
 import { RecusaDeProposta } from "../propostas/comum";
 import type { ItemDaProposta } from "../respostas";
 import type { MensagemDoCaso } from "./tipos";
@@ -80,15 +81,15 @@ export interface ProtegidasDaProposta {
 
 /**
  * As perguntas que não podem piorar no agente que a proposta muda, achadas pelo ALVO: mesmo agente e mesma versão no
- * ar. Vale o que ESTA proposta mostrou na pergunta; se ela ainda não foi testada, segura a que piorou ou ficou sem
+ * ar, ou mesmo rascunho se ele nunca foi publicado. Vale o que ESTA proposta mostrou na pergunta; se ela ainda não foi testada, segura a que piorou ou ficou sem
  * resposta em qualquer outra. Só solta um teste pedido por pessoa, ou a liberação de um administrador.
  */
 export async function protegidasDaProposta(db: Db, orgId: string, propostaId: string): Promise<ProtegidasDaProposta> {
   const { rows: alvos } = await db.query<{ agente: string; versao: string }>(
-    `select i.alvo_id as agente, p.base ->> 'versao_publicada' as versao
+    `select i.alvo_id as agente, coalesce(p.base ->> 'versao_publicada', p.base ->> 'rascunho') as versao
        from public.trabalhadores_propostas p
        join public.trabalhadores_itens i on i.organization_id = p.organization_id and i.proposta_id = p.id
-      where p.organization_id = $1 and p.id = $2 and p.operacao = any($3) and i.alvo_id is not null and p.base ->> 'versao_publicada' is not null
+      where p.organization_id = $1 and p.id = $2 and p.operacao = any($3) and i.alvo_id is not null and coalesce(p.base ->> 'versao_publicada', p.base ->> 'rascunho') is not null
         and p.situacao in ('em_revisao', 'ajuste_pedido', 'aprovada', 'aplicando') limit 1`,
     [orgId, propostaId, OPERACOES_COM_ENSAIO],
   );
@@ -166,14 +167,11 @@ export async function exigirQueNadaSegureAMelhoria(db: Db, orgId: string, agentI
 
 /** Os casos deste teste que ainda seguram mudanças no agente e que um administrador pode liberar. */
 export async function casosQueSeguram(db: Db, orgId: string, ensaioId: string): Promise<Set<string>> {
-  // Depois que outra versão vai ao ar, a comparação com a antiga não segura mais ninguém.
+  // Depois que outra versão vai ao ar, ou que o rascunho nunca publicado muda, a comparação com a antiga não segura mais ninguém.
   const { rows } = await db.query<{ agente: string; versao: string }>(
-    `select n.agent_id as agente, n.versao_atual_id as versao from public.trabalhadores_ensaios n
-       join public.ai_agents a on a.organization_id = n.organization_id and a.id = n.agent_id and a.published_version_id = n.versao_atual_id
-      where n.organization_id = $1 and n.id = $2 and a.archived_at is null`,
-    [orgId, ensaioId],
+    "select agent_id as agente, versao_atual_id as versao from public.trabalhadores_ensaios where organization_id = $1 and id = $2", [orgId, ensaioId],
   );
-  if (!rows[0]) return new Set();
+  if (!rows[0] || (await versaoDeReferencia(db, orgId, rows[0].agente)) !== rows[0].versao) return new Set();
   const todas = await comparacoes(db, orgId, rows[0].agente, rows[0].versao);
   return new Set(todas.filter((c) => c.ensaio_id === ensaioId && falta(c)).map((c) => c.id));
 }

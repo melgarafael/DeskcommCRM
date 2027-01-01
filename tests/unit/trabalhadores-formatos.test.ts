@@ -38,18 +38,31 @@ describe("data escolhida num campo", () => {
 });
 
 describe("número que ninguém mediu", () => {
+  const vazia = { metrica: "taxa_de_fechamento" as const, numerador: null, denominador: null };
   it("aparece como não medido, nunca como zero", () => {
     expect(numero(null, t, tag)).toBe("não medido");
     expect(custo(null, t, tag)).toBe("não medido");
     expect(duracao(null, t)).toBe("não medido");
     for (const unidade of ["contagem", "proporcao", "segundos"] as const) {
-      expect(valorDaMetrica({ valor: null, unidade }, t, tag)).toBe("não medido");
+      expect(valorDaMetrica({ ...vazia, valor: null, denominador: 10, unidade }, t, tag)).toBe("não medido");
     }
   });
   it("zero medido continua zero", () => {
     expect(numero(0, t, tag)).toBe("0");
-    expect(valorDaMetrica({ valor: 0, unidade: "proporcao" }, t, tag)).toBe("0%");
+    expect(valorDaMetrica({ ...vazia, valor: 0, unidade: "proporcao" }, t, tag)).toBe("0%");
     expect(semEspaco(custo(0, t, tag))).toBe("US$ 0,00");
+  });
+  it.each([
+    ["passados_para_pessoa", "contagem", 20, 20, 100, "20 em 100 atendimentos"],
+    ["faltas_na_agenda", "contagem", 5, 5, 20, "5 de 20 horários"],
+    ["negocios_sem_proximo_passo", "contagem", 0, 0, 1500, "0 de 1.500 negócios abertos"],
+    ["conversao_dos_criados", "proporcao", 0.25, 5, 20, "25% (5 de 20 negócios criados)"],
+    ["taxa_de_fechamento", "proporcao", 0.5, 4, 8, "50% (4 de 8 negócios fechados)"],
+    ["descadastros_no_grupo", "proporcao", 0.25, 7, 28, "25% (7 de 28 pessoas)"],
+    ["espera_por_resposta_p90", "segundos", 1800, null, 80, "30 min (em 80 mensagens respondidas)"],
+    ["negocios_criados", "contagem", 12, 12, null, "12"],
+  ] as const)("com o total que o explica: %s", (metrica, unidade, valor, numerador, denominador, frase) => {
+    expect(valorDaMetrica({ metrica, unidade, valor, numerador, denominador }, t, tag)).toBe(frase);
   });
   it("gasto menor que um centavo não vira zero", () => {
     expect(semEspaco(custo(4_200, t, tag))).toBe("US$ 0,0042");

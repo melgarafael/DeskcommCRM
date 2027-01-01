@@ -295,10 +295,18 @@ function efeitosNaoVistos(p: LinhaDaProposta, agora: Previsao, podeEscrever: (i:
 
 const igual = (a: unknown, b: unknown) => resumo(a) === resumo(b);
 
+/** Os modelos têm uma impressão por número. Quem trocou de número sai sozinho, no `conferir`: aqui contam só os números dos dois lados. */
+function modelosIguais(a: unknown, b: unknown): boolean {
+  if (!a || !b) return igual(a ?? null, b ?? null);
+  const [antes, agora] = [a, b] as Record<string, unknown>[];
+  return Object.keys(antes!).every((canal) => !Object.hasOwn(agora!, canal) || igual(antes![canal], agora![canal]));
+}
+
 function diferencasDaPrevia(p: LinhaDaProposta, agora: Previsao, efeitos: Diferenca[]): Diferenca[] {
   const lista: Diferenca[] = agora.impedimentos.map((i) => ({ onde: i.onde ?? "impedimento", codigo: i.codigo, antes: null, depois: i.detalhe ?? null }));
   for (const chave of new Set([...Object.keys(p.base), ...Object.keys(agora.base)])) {
-    if (!igual(p.base[chave] ?? null, agora.base[chave] ?? null)) {
+    const iguais = chave === "modelos_de_mensagem" ? modelosIguais : igual;
+    if (!iguais(p.base[chave] ?? null, agora.base[chave] ?? null)) {
       lista.push({ onde: "base", codigo: chave, antes: p.base[chave] ?? null, depois: agora.base[chave] ?? null });
     }
   }

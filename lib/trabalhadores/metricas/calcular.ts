@@ -32,6 +32,7 @@ interface Medida {
   valor: number | null;
   numerador: number | null;
   denominador: number | null;
+  conversas?: number | null;
   ressalvas: Ressalva[];
 }
 
@@ -66,6 +67,7 @@ export async function calcularMetrica(admin: SupabaseClient, orgId: string, pedi
   if (canalId && SEM_CANAL.has(metrica)) ressalvas.push("nao_separa_canal");
   return {
     metrica, valor: medida.valor, numerador: medida.numerador, denominador: medida.denominador,
+    ...(medida.conversas === undefined ? {} : { conversas: medida.conversas }),
     unidade: DEFINICAO[metrica].unidade, definicao: DEFINICAO[metrica].texto, de, ate, fuso, calculado_em: agora.toISOString(),
     ressalvas: ressalvas.map((r) => RESSALVA[r]),
   };
@@ -178,26 +180,32 @@ async function passagens(admin: SupabaseClient, orgId: string, de: string, ate: 
   if (desde !== null && desde >= Date.parse(ate)) return naoMedido("registro_nao_existia");
   const base = await atendimentos(admin, orgId, de, ate, recorte);
   const comecou: Ressalva[] = desde !== null && desde > Date.parse(de) ? ["registro_comecou_depois"] : [];
+  const { linhas, truncado, erro } = await lerPaginado<{ conversation_id: string }>(
+    (inicio, fim, contar) =>
+      admin
+        .from("passagens_de_atendimento").select("conversation_id", contar ? { count: "exact" } : undefined)
+        .eq("organization_id", orgId).gte("criado_em", de).lt("criado_em", ate).order("criado_em").order("id").range(inicio, fim),
+    PAGINAS,
+  );
+  if (erro) throw new Error(`passagens: ${erro}`);
+  const diferentes = (contadas: typeof linhas) => new Set(contadas.map((l) => l.conversation_id)).size;
   if (recorte.pipeline_id || recorte.canal_id) {
-    const { linhas, truncado, erro } = await lerPaginado<{ conversation_id: string }>(
-      (inicio, fim, contar) =>
-        admin
-          .from("passagens_de_atendimento").select("conversation_id", contar ? { count: "exact" } : undefined)
-          .eq("organization_id", orgId).gte("criado_em", de).lt("criado_em", ate).order("criado_em").order("id").range(inicio, fim),
-      PAGINAS,
-    );
-    if (erro) throw new Error(`passagens: ${erro}`);
     if (truncado) return naoMedido("leitura_cortada");
     const dentro = await noRecorte(admin, orgId, linhas.map((l) => l.conversation_id), recorte);
-    return contagem(linhas.filter((l) => dentro.has(l.conversation_id)).length, comecou, base.valor);
+    const contadas = linhas.filter((l) => dentro.has(l.conversation_id));
+    return { ...contagem(contadas.length, comecou, base.valor), conversas: diferentes(contadas) };
   }
-  const pessoais = await buscaEmLotes<{ id: string }>([...(await conversasPessoais(admin, orgId))], (lote) =>
+  const fora = await conversasPessoais(admin, orgId);
+  const pessoais = await buscaEmLotes<{ id: string }>([...fora], (lote) =>
     admin
       .from("passagens_de_atendimento").select("id")
       .eq("organization_id", orgId).in("conversation_id", lote).gte("criado_em", de).lt("criado_em", ate),
   );
   if (pessoais.error) throw new Error(`passagens pessoais: ${pessoais.error.message}`);
-  return contagem(oficial.total - pessoais.data.length, pessoais.data.length > 0 ? [...comecou, "sem_pessoais"] : comecou, base.valor);
+  return {
+    ...contagem(oficial.total - pessoais.data.length, pessoais.data.length > 0 ? [...comecou, "sem_pessoais"] : comecou, base.valor),
+    conversas: truncado ? null : diferentes(linhas.filter((l) => !fora.has(l.conversation_id))),
+  };
 }
 
 interface Esperando extends ConversaParaEspera {

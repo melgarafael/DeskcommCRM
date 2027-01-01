@@ -8,6 +8,7 @@ import {
   conditionCheckSchema,
   flowGraphSchema,
   type ConditionCheck,
+  type FlowNode,
 } from "@/lib/followup/graph-schema";
 import { FAIXAS_DA_NOTA, RAMOS_RESERVADOS, fraseDaCondicao } from "@/lib/followup/vocabulario";
 import { TOOL_CATALOG } from "@/lib/mcp/tools/catalogo";
@@ -438,6 +439,15 @@ export function Valor({
 const semCodigos = (valor: unknown): CampoDeProposta =>
   JSON.parse(JSON.stringify(valor, (chave, v) => (chave === "id" ? undefined : v))) as CampoDeProposta;
 
+/** A configuração de um passo como a tela a mostra. A condição sobre uma tarefa aponta o passo que a criou. */
+export function configNaTela(n: FlowNode, nodes: readonly FlowNode[], passo: (id: string) => string): { [campo: string]: CampoDeProposta } {
+  const criadora = (c: ConditionCheck) => (nodes.some((x) => x.id === c.key) ? passo(c.key!) : undefined);
+  const config = "checks" in n.config
+    ? { ...n.config, checks: n.config.checks.map((c) => (c.field === "task_status" ? { ...c, key: criadora(c) } : c)) }
+    : n.config;
+  return completarPasso(n.type, semCodigos(config) as { [campo: string]: CampoDeProposta });
+}
+
 /** Os passos do retorno na ordem em que foram escritos, cada um com tudo o que ele grava e para onde segue. */
 function Passos({ grafo }: { grafo: CampoDeProposta }) {
   const { t } = useFormato();
@@ -447,18 +457,12 @@ function Passos({ grafo }: { grafo: CampoDeProposta }) {
   // Só roteiro de atendimento repete pergunta, e a leitura do esquema põe o número sozinha: aqui ele não faz nada.
   const { max_tentativas_pergunta: _repete, ...ajustes } = settings ?? {};
   const passo = (id: string) => t("passo {n}").replace("{n}", String(nodes.findIndex((n) => n.id === id) + 1));
-  /** A condição sobre uma tarefa aponta o passo que a criou. */
-  const comPassos = (config: (typeof nodes)[number]["config"]) => {
-    if (!("checks" in config)) return config;
-    const criadora = (c: ConditionCheck) => (nodes.some((n) => n.id === c.key) ? passo(c.key!) : undefined);
-    return { ...config, checks: config.checks.map((c) => (c.field === "task_status" ? { ...c, key: criadora(c) } : c)) };
-  };
   return (
     <>
       <ol className="list-decimal space-y-3 pl-4">
         {nodes.map((n) => {
           const saidas = edges.filter((e) => e.source === n.id);
-          const config = completarPasso(n.type, semCodigos(comPassos(n.config)) as { [campo: string]: CampoDeProposta });
+          const config = configNaTela(n, nodes, passo);
           return (
             <li key={n.id}>
               <p className="text-xs text-text-muted [overflow-wrap:anywhere]">

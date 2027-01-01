@@ -27,7 +27,7 @@ const RECUSAS = {
   ensaio_conversa_indisponivel: [422, "Esta conversa não pode ser testada: os dados foram apagados, o contato virou pessoal, ela não faz parte desta tarefa ou não tem uma pergunta em texto."],
   ensaio_em_andamento: [409, "Já há um teste em andamento para este agente."],
   ensaio_piorou_caso_protegido: [409, "Uma pergunta que não pode piorar piorou em um teste deste agente. Peça um ajuste, teste esta proposta de novo ou libere a pergunta antes de aprovar."],
-  ensaio_sem_casos: [422, "Este agente ainda não tem conversas que sirvam de teste."],
+  ensaio_sem_casos: [422, "Este agente ainda não tem conversas que sirvam de teste. Na proposta, abra “Escrever perguntas para o teste” e adicione uma pergunta."],
   ensaios_demais: [429, "O limite de testes de hoje foi atingido. Tente de novo amanhã."],
   impedida: [422, "A mudança não pode ser feita como está."],
   item_inexistente: [422, "Um dos itens não existe mais nesta proposta."],
