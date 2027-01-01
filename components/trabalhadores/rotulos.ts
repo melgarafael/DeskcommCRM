@@ -81,7 +81,7 @@ export const SITUACAO_DA_TAREFA: Record<SituacaoDaTarefa, string> = {
   em_revisao: "Esperando sua decisão",
   bloqueada: "Bloqueada",
   pausada: "Pausada",
-  acompanhando: "Acompanhando resultado",
+  acompanhando: "Esperando resultado",
   concluida: "Concluída",
   falhou: "Falhou",
   cancelada: "Cancelada",

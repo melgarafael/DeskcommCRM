@@ -211,7 +211,7 @@ export async function criarEnsaio(
       [quem.orgId, id, JSON.stringify(casos), quem.por === "pessoa", soEsta !== undefined],
     );
     const dela = quem.espera && quem.espera.tarefaId === alvo.tarefaId ? quem.espera : null;
-    const volta = dela !== null && (await podeVoltar(db, quem.orgId, dela.tarefaId, null)).cabe;
+    const volta = dela !== null && (await podeVoltar(db, quem.orgId, dela, null)).cabe;
     if (alvo.tarefaId) {
       await db.query("select public.fn_trabalhadores_evento($1, $2, $4, 'ensaio_iniciado', 'servidor', null, $3)", [
         quem.orgId, alvo.tarefaId, JSON.stringify({ ensaio_id: id, casos: casos.length, ...(volta ? { volta } : {}), ...(fora.length > 0 ? { achado_fora: fora } : {}), ...(protegidasFora > 0 ? { protegidas_fora: protegidasFora } : {}) }), dela?.execucaoId ?? null,

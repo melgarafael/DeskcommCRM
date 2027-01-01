@@ -7,11 +7,12 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { avancarEnsaios, criarEnsaio, type MotorDoEnsaio } from "@/lib/trabalhadores/ensaio/ensaio";
 import { SERVICOS } from "@/lib/trabalhadores/ferramentas/ligacao";
 import type { CtxDoTrabalhador } from "@/lib/trabalhadores/ferramentas/servicos";
+import type { QuemPropoe } from "@/lib/trabalhadores/propostas/criar";
 
 import { bancoDasOperacoes } from "../support/operacoes-pg";
 import { agenteNoAr, decidir, pedir, pessoaDe, propondo, versaoDoAgente } from "../support/propostas-pg";
 import {
-  abrirEmpresa, contratar, criar, encerrar, entregar, execucoes, instalar, linhas, mudar, pool, reivindicarSempre, tarefa as estado, valor, varrer,
+  abrirEmpresa, comentar, contratar, criar, encerrar, entregar, execucoes, instalar, linhas, mudar, perguntar, pool, reivindicar, reivindicarSempre, sinal, tarefa as estado, valor, varrer,
   type Empresa, type Trabalho,
 } from "./trabalhadores-apoio";
 
@@ -91,6 +92,21 @@ async function soTeste() {
   const t = await reivindicarSempre();
   return { t, tarefa: t.tarefa_id, alvo: { agent_id: a.agente, versao_candidata_id: versao } };
 }
+/** A proposta foi testada, o teste terminou, e a volta espera a vez. */
+async function naFila() {
+  const p = await comProposta();
+  await pedirTeste(p.t, { proposta_id: p.proposta });
+  await encerrar(p.t);
+  await rodar();
+  expect(await execucoes(p.tarefa)).toEqual(["concluida", "na_fila"]);
+  return p;
+}
+const delegada = (mae: string) => criar(e, { tipo: "testar", tarefa_mae_id: mae });
+const medir = (tarefaId: string, propostaId: string) =>
+  valor<string>(
+    `insert into public.trabalhadores_avaliacoes (organization_id, tarefa_id, proposta_id, indicador, janela_inicio, medir_em)
+     values ($1, $2, $3, 'atendimentos', now(), now() + interval '30 days') returning id`, [e.org, tarefaId, propostaId]);
+const avaliacao = (id: string) => valor<string>("select situacao from public.trabalhadores_avaliacoes where id = $1", [id]);
 const ensaio = (id: string) => valor<string>("select situacao from public.trabalhadores_ensaios where id = $1", [id]);
 const proposta = (id: string) => valor<string>("select situacao from public.trabalhadores_propostas where id = $1", [id]);
 const liberada = (id: string) =>
@@ -155,6 +171,78 @@ describe("volta", () => {
     await rodar();
     expect(await ensaio(ensaio_id)).toBe("concluido");
     expect([await execucoes(filha), await execucoes(mae)]).toEqual([["concluida", "na_fila"], ["concluida"]]);
+  });
+
+  it("a proposta decidida com o testador esperando, ou já na fila: ele conclui, e a entrega diz por que não há conclusão", async () => {
+    for (const terminou of [false, true]) {
+      const { t, proposta: id, tarefa: mae } = await comProposta();
+      const filha = await valor<string>("select public.fn_trabalhadores_criar_tarefa($1, $2, $3)", [e.org, e.autor, JSON.stringify({
+        titulo: "Testar", pedido: "Teste fictício", tipo: "testar", trabalhador_id: e.trabalhador, tarefa_mae_id: mae, execucao_mae_id: t.execucao_id })]);
+      await encerrar(t);
+      const f = await reivindicarSempre();
+      await pedirTeste(f, { proposta_id: id });
+      await encerrar(f);
+      if (terminou) await rodar();
+      await decidir(admin, e.org, id, dono, "rejeitar");
+      expect([await estado(filha), (await execucoes(filha)).length]).toEqual(["concluida", terminou ? 2 : 1]);
+      expect(await linhas("select tipo, titulo, execucao_id from public.trabalhadores_entregas where tarefa_id = $1", [filha]))
+        .toEqual([{ tipo: "texto", titulo: "O trabalhador não chegou a ler o teste", execucao_id: null }]);
+      await rodar();
+      expect(await estado(filha)).toBe("concluida");
+    }
+  });
+
+  it("pedir de novo o mesmo teste, em outra execução, também volta, e conta uma vez só", async () => {
+    const { t, tarefa, proposta: id } = await comProposta();
+    const primeiro = await pedirTeste(t, { proposta_id: id });
+    await encerrar(t);
+    await pool.query("update public.trabalhadores_propostas set situacao = 'ajuste_pedido' where id = $1", [id]);
+    await comentar(e, tarefa, "pedido_de_ajuste");
+    const outra = await reivindicarSempre();
+    await pool.query("update public.trabalhadores_propostas set situacao = 'em_revisao' where id = $1", [id]);
+    const repetido = (await SERVICOS.ensaiar(ctx(outra), { proposta_id: id })) as Resposta;
+    expect(repetido).toMatchObject({ ensaio_id: primeiro.ensaio_id, volta_com_o_resultado: true });
+    expect(await encerrar(outra)).toBe("concluida");
+    const { podeVoltar } = await import("@/lib/trabalhadores/ensaio/volta");
+    const quem = { tarefaId: tarefa, execucaoId: outra.execucao_id };
+    await pool.query("select public.fn_trabalhadores_evento($1, $2, null, 'ensaio_iniciado', 'servidor', null, $3)", [e.org, tarefa, JSON.stringify({ ensaio_id: randomUUID(), volta: true })]);
+    // Três marcas, dois testes: ainda cabe um.
+    expect(await podeVoltar(pool as never, e.org, quem, null)).toEqual({ cabe: true, marcada: false });
+    await rodar();
+    expect((await execucoes(tarefa)).at(-1)).toBe("na_fila");
+  });
+
+  it("com pergunta aberta, o teste espera a resposta, e a volta dela o lê", async () => {
+    const { t, tarefa, alvo } = await soTeste();
+    await pedirTeste(t, alvo);
+    await perguntar(e, t);
+    await encerrar(t);
+    await rodar();
+    await varrer();
+    expect([await estado(tarefa), await execucoes(tarefa)]).toEqual(["aguardando_resposta", ["concluida"]]);
+    const pergunta = await valor("select id from public.trabalhadores_comentarios where tarefa_id = $1 and tipo = 'pergunta'", [tarefa]);
+    await pool.query("select public.fn_trabalhadores_comentar($1, $2, 'resposta', 'Resposta fictícia', $3, null, null, $4)", [e.org, tarefa, e.autor, pergunta]);
+    const volta = await reivindicarSempre();
+    await entregar(volta);
+    await encerrar(volta);
+    expect([await estado(tarefa), (await execucoes(tarefa)).length]).toEqual(["concluida", 2]);
+  });
+
+  it("mãe com proposta e parte delegada aberta: volta quando a parte termina, com a proposta ainda em revisão", async () => {
+    const { t, tarefa, proposta: id } = await comProposta();
+    const filha = await valor<string>("select public.fn_trabalhadores_criar_tarefa($1, $2, $3)", [e.org, e.autor, JSON.stringify({
+      titulo: "Parte", pedido: "Parte fictícia", tipo: "testar", trabalhador_id: e.trabalhador, tarefa_mae_id: tarefa, execucao_mae_id: t.execucao_id })]);
+    await pedirTeste(t, { proposta_id: id });
+    await encerrar(t);
+    await rodar();
+    await varrer();
+    expect([await estado(tarefa), await execucoes(tarefa)]).toEqual(["em_revisao", ["concluida"]]);
+    const f = await reivindicarSempre();
+    expect(f.tarefa_id).toBe(filha);
+    await entregar(f);
+    await encerrar(f);
+    await varrer();
+    expect([await execucoes(tarefa), await proposta(id)]).toEqual([["concluida", "na_fila"], "em_revisao"]);
   });
 
   it("o teste termina com a execução ainda rodando: ela abre outra ao encerrar, uma só", async () => {
@@ -277,16 +365,115 @@ describe("não volta", () => {
     expect([await ensaio(ensaio_id), await execucoes(tarefa)]).toEqual(["falhou", ["concluida"]]);
   });
 
-  it("decidir com a volta já na fila: a decisão vale, e ela não se perde quando a execução termina", async () => {
+  it("decidir com a volta já na fila: ela sai da fila sem rodar, e a tarefa segue a decisão", async () => {
+    for (const [decisao, fim] of [["rejeitar", "concluida"], ["aprovar", "em_revisao"]] as const) {
+      const { tarefa, proposta: id } = await naFila();
+      await decidir(admin, e.org, id, dono, decisao);
+      expect([decisao, await estado(tarefa), await execucoes(tarefa)]).toEqual([decisao, fim, ["concluida", "cancelada"]]);
+      expect(await reivindicar()).toBeNull();
+    }
+  });
+
+  it("pedir ajuste com a volta na fila: quem roda é o pedido da pessoa", async () => {
+    const { tarefa, proposta: id } = await naFila();
+    await decidir(admin, e.org, id, dono, "pedir_ajuste", { comentario: "Diga três dias." });
+    expect(await execucoes(tarefa)).toEqual(["concluida", "na_fila"]);
+    expect((await reivindicarSempre()).tarefa_id).toBe(tarefa);
+  });
+
+  it("decidir com a volta já rodando: ela termina, e não prepara outra proposta no lugar da decidida", async () => {
+    const { tarefa, proposta: id } = await naFila();
+    const volta = await reivindicarSempre();
+    const quem = { orgId: e.org, tarefaId: tarefa, execucaoId: volta.execucao_id, trabalhadorId: e.trabalhador, autor: e.autor, funcoes: ["treinador"], autonomia: 4, requestId: "r" } as QuemPropoe;
+    const outra = (texto: string) => pedir(admin, quem, "agente.alterar", { agent_id: a.agente, instrucoes: { anexar_ao_final: texto } });
+    // Controle: antes da decisão, ela ainda pode preparar.
+    await outra("Entrega em três dias.");
+    await decidir(admin, e.org, id, dono, "rejeitar");
+    await expect(outra("Entrega em quatro dias.")).rejects.toMatchObject({ codigo: "proposta_ja_decidida" });
+    expect(await valor("select count(*)::int from public.trabalhadores_propostas where tarefa_id = $1", [tarefa])).toBe(2);
+    // A pessoa pede outra coisa: aí ela pode.
+    await comentar(e, tarefa, "pedido_de_ajuste");
+    await outra("Entrega em cinco dias.");
+  });
+
+  it("a volta que espera 7 dias na fila sai sozinha: a proposta, a medição e a parte delegada ficam", async () => {
+    const { tarefa, proposta: id } = await naFila();
+    const filha = await delegada(tarefa);
+    const medicao = await medir(tarefa, id);
+    await pool.query("update public.trabalhadores_execucoes set created_at = now() - interval '8 days' where tarefa_id = $1 and situacao = 'na_fila'", [tarefa]);
+    await varrer();
+    expect(await execucoes(tarefa)).toEqual(["concluida", "cancelada/esperou_demais"]);
+    expect([await estado(tarefa), await proposta(id), await avaliacao(medicao), await estado(filha)]).toEqual(["em_revisao", "em_revisao", "agendada", "na_fila"]);
+  });
+
+  it("aprovada, com medição agendada: nada volta, e a medição fica", async () => {
+    const { tarefa, proposta: id } = await naFila();
+    await decidir(admin, e.org, id, dono, "aprovar");
+    await pool.query("update public.trabalhadores_propostas set situacao = 'aplicada' where id = $1", [id]);
+    const medicao = await medir(tarefa, id);
+    await varrer();
+    await pool.query("update public.trabalhadores_execucoes set created_at = now() - interval '8 days' where tarefa_id = $1", [tarefa]);
+    await varrer();
+    expect([await estado(tarefa), await avaliacao(medicao), await execucoes(tarefa)]).toEqual(["acompanhando", "agendada", ["concluida", "cancelada"]]);
+  });
+
+  const SEM_ACESSO = () => pool.query("update public.user_organizations set role = 'agent' where user_id = $1", [e.autor]);
+  it("quem pediu perde o acesso com a volta na fila: a proposta e a medição ficam, e nada roda de novo", async () => {
+    const { tarefa, proposta: id } = await naFila();
+    const medicao = await medir(tarefa, id);
+    await SEM_ACESSO();
+    for (let n = 0; n < 3; n += 1) await varrer();
+    expect([await estado(tarefa), await proposta(id), await avaliacao(medicao)]).toEqual(["em_revisao", "em_revisao", "agendada"]);
+    expect(await execucoes(tarefa)).toEqual(["concluida", "cancelada/autor_sem_acesso"]);
+  });
+
+  it.each([
+    ["quem pediu perde o acesso", "autor_sem_acesso", SEM_ACESSO],
+    ["a empresa desliga os trabalhadores", "empresa_desligada", () => pool.query("update public.organizations set settings = jsonb_set(settings, '{trabalhadores,ativa}', 'false') where id = $1", [e.org])],
+  ])("%s com a volta rodando: só a execução sai, e a proposta e a medição ficam", async (_nome, motivo, acontece) => {
+    const { tarefa, proposta: id } = await naFila();
+    const medicao = await medir(tarefa, id);
+    const volta = await reivindicarSempre();
+    await acontece();
+    expect(await sinal(volta)).toBe("pare");
+    await encerrar(volta);
+    for (let n = 0; n < 2; n += 1) await varrer();
+    expect([await estado(tarefa), await proposta(id), await avaliacao(medicao)]).toEqual(["em_revisao", "em_revisao", "agendada"]);
+    expect(await execucoes(tarefa)).toEqual(["concluida", `cancelada/${motivo}`]);
+  });
+
+  it("a conta desconectada com a volta rodando também só tira a execução", async () => {
+    const { tarefa, proposta: id } = await naFila();
+    const volta = await reivindicarSempre();
+    // O que `sinal` grava quando a conta foi desconectada. O caminho inteiro tem teste em conta-ligada.
+    await pool.query("update public.trabalhadores_execucoes set situacao = 'parando', motivo_falha = 'cancelada_pela_pessoa' where id = $1", [volta.execucao_id]);
+    await encerrar(volta);
+    expect([await estado(tarefa), await proposta(id)]).toEqual(["em_revisao", "em_revisao"]);
+  });
+
+  it("o canal apagado com a volta na fila não leva a proposta junto", async () => {
+    const { tarefa, proposta: id } = await naFila();
+    await pool.query("update public.trabalhadores_tarefas set limitada_a_canal = true, canal_id = null where id = $1", [tarefa]);
+    for (let n = 0; n < 2; n += 1) await varrer();
+    expect([await estado(tarefa), await proposta(id), await execucoes(tarefa)]).toEqual(["em_revisao", "em_revisao", ["concluida", "cancelada/limite_apagado"]]);
+  });
+
+  it("cancelada pela pessoa com a volta na fila: a tarefa e a proposta saem, como sempre", async () => {
+    const { tarefa, proposta: id } = await naFila();
+    await mudar(e, tarefa, "cancelar");
+    expect([await estado(tarefa), await proposta(id)]).toEqual(["cancelada/cancelada_pela_pessoa", "vencida"]);
+  });
+
+  it("a volta que repete por falha passageira, e a que abriu ao encerrar, continuam sendo só do teste", async () => {
     const { t, tarefa, proposta: id } = await comProposta();
     await pedirTeste(t, { proposta_id: id });
-    await encerrar(t);
     await rodar();
+    await encerrar(t);
+    expect(await liberada(tarefa)).toEqual(["teste_terminou"]);
+    await encerrar(await reivindicarSempre(), "fornecedor_fora");
+    expect(await execucoes(tarefa)).toEqual(["concluida", "falhou/fornecedor_fora", "na_fila"]);
     await decidir(admin, e.org, id, dono, "rejeitar");
-    const volta = await reivindicarSempre();
-    await entregar(volta);
-    await encerrar(volta);
-    expect([await proposta(id), await estado(tarefa), (await execucoes(tarefa)).length]).toEqual(["rejeitada", "concluida", 2]);
+    expect([await estado(tarefa), (await execucoes(tarefa)).at(-1)]).toEqual(["concluida", "cancelada"]);
   });
 
   it("teste pedido por uma pessoa, ou por um aplicativo que ainda não marca a volta", async () => {
@@ -393,6 +580,62 @@ describe("limites", () => {
     expect([await ensaio(ensaio_id), await estado(tarefa)]).toEqual(["concluido", "acompanhando"]);
     await varrer();
     expect(await execucoes(tarefa)).toEqual(["concluida", "na_fila"]);
+  });
+
+  it("acordar falha com a tarefa em revisão: a varredura traz, uma vez", async () => {
+    const { t, tarefa, proposta: id } = await comProposta();
+    await pedirTeste(t, { proposta_id: id });
+    await encerrar(t);
+    await pool.query("alter function public.fn_trabalhadores_acordar(uuid, uuid, text, uuid) rename to fn_trabalhadores_acordar_fora");
+    try {
+      await rodar();
+    } finally {
+      await pool.query("alter function public.fn_trabalhadores_acordar_fora(uuid, uuid, text, uuid) rename to fn_trabalhadores_acordar");
+    }
+    expect(await execucoes(tarefa)).toEqual(["concluida"]);
+    for (let n = 0; n < 2; n += 1) await varrer();
+    expect([await execucoes(tarefa), await proposta(id)]).toEqual([["concluida", "na_fila"], "em_revisao"]);
+    const volta = await reivindicarSempre();
+    await entregar(volta);
+    await encerrar(volta);
+    await varrer();
+    expect((await execucoes(tarefa)).length).toBe(2);
+  });
+
+  it("o teste que fecha depois das 24 horas não traz a tarefa pela segunda vez", async () => {
+    const { t, tarefa, proposta: id } = await comProposta();
+    await pedirTeste(t, { proposta_id: id });
+    await encerrar(t);
+    await pool.query("update public.trabalhadores_eventos set created_at = now() - interval '25 hours' where tarefa_id = $1 and tipo = 'ensaio_iniciado'", [tarefa]);
+    await varrer();
+    const volta = await reivindicarSempre();
+    await entregar(volta);
+    await encerrar(volta);
+    await rodar();
+    await varrer();
+    expect([await estado(tarefa), (await execucoes(tarefa)).length]).toEqual(["em_revisao", 2]);
+  });
+
+  it("a busca de quem espera o teste usa índice, e não lê os eventos da empresa inteira", async () => {
+    const { t, alvo } = await soTeste();
+    const { ensaio_id } = await pedirTeste(t, alvo);
+    const db = await pool.connect();
+    try {
+      await db.query("begin");
+      await db.query("set local enable_seqscan = off");
+      const planos: string[] = [];
+      const espia = { query: async (texto: string, valores: unknown[]) => {
+        planos.push(JSON.stringify((await db.query(`explain (format json) ${texto}`, valores)).rows));
+        return db.query(texto, valores);
+      } };
+      const { quemEspera } = await import("@/lib/trabalhadores/ensaio/volta");
+      expect(await quemEspera(espia as never, e.org, ensaio_id)).toEqual([t.tarefa_id]);
+      expect(planos[0]).toMatch(/trabalhadores_eventos_organization_id_tarefa_id_seq_key/);
+      expect(planos[0]).not.toMatch(/Seq Scan/);
+    } finally {
+      await db.query("rollback");
+      db.release();
+    }
   });
 
   it("a linha do tempo guarda só código, id e contagem", async () => {

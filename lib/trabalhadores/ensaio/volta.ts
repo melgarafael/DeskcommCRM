@@ -20,14 +20,15 @@ export interface TarefaQueEspera {
 
 type Db = Pick<pg.PoolClient, "query">;
 
-/** As voltas já pedidas nesta tarefa, e se este teste é uma delas. */
-export async function podeVoltar(db: Db, orgId: string, tarefaId: string, ensaioId: string | null): Promise<{ cabe: boolean; marcada: boolean }> {
-  const { rows } = await db.query<{ voltas: number; marcada: boolean }>(
-    `select count(*)::int as voltas, coalesce(bool_or(dados ->> 'ensaio_id' = $3), false) as marcada from public.trabalhadores_eventos
+/** Se este teste cabe nas voltas desta tarefa, e se esta execução já o pediu. Pedir de novo o mesmo teste não gasta outra volta. */
+export async function podeVoltar(db: Db, orgId: string, quem: TarefaQueEspera, ensaioId: string | null): Promise<{ cabe: boolean; marcada: boolean }> {
+  const { rows } = await db.query<{ outros: number; marcada: boolean }>(
+    `select count(distinct dados ->> 'ensaio_id') filter (where dados ->> 'ensaio_id' is distinct from $3)::int as outros,
+            coalesce(bool_or(dados ->> 'ensaio_id' = $3 and execucao_id = $4), false) as marcada from public.trabalhadores_eventos
       where organization_id = $1 and tarefa_id = $2 and tipo = 'ensaio_iniciado' and dados ->> 'volta' = 'true'`,
-    [orgId, tarefaId, ensaioId],
+    [orgId, quem.tarefaId, ensaioId, quem.execucaoId],
   );
-  return { cabe: rows[0]!.voltas < VOLTAS_POR_TAREFA, marcada: rows[0]!.marcada };
+  return { cabe: rows[0]!.outros < VOLTAS_POR_TAREFA, marcada: rows[0]!.marcada };
 }
 
 /**
@@ -38,7 +39,7 @@ export async function podeVoltar(db: Db, orgId: string, tarefaId: string, ensaio
 export async function esperarOTeste(pool: pg.Pool, orgId: string, quem: TarefaQueEspera, ensaioId: string): Promise<boolean> {
   return emTransacao(pool, async (db) => {
     await travar(db, orgId, [quem.tarefaId]);
-    const { cabe, marcada } = await podeVoltar(db, orgId, quem.tarefaId, ensaioId);
+    const { cabe, marcada } = await podeVoltar(db, orgId, quem, ensaioId);
     if (marcada || !cabe) return marcada;
     await db.query("select public.fn_trabalhadores_evento($1, $2, $3, 'ensaio_iniciado', 'servidor', null, $4)", [
       orgId, quem.tarefaId, quem.execucaoId, JSON.stringify({ ensaio_id: ensaioId, volta: true }),
@@ -53,11 +54,18 @@ export async function travar(db: Db, orgId: string, tarefas: string[]): Promise<
   for (const tarefa of tarefas) await db.query("select public.fn_trabalhadores_travar($1, $2)", [orgId, tarefa]);
 }
 
-/** As tarefas que esperam este teste. Com a fila na mão: quem chega depois encontra o teste fechado. */
+/**
+ * As tarefas que esperam este teste. Com a fila na mão: quem chega depois encontra o teste fechado. Só pede teste quem é da
+ * mesma árvore da tarefa dele, e é por ela que a busca usa índice: a fila é de toda a instalação.
+ */
 export async function quemEspera(db: Db, orgId: string, ensaioId: string): Promise<string[]> {
   const { rows } = await db.query<{ tarefa_id: string }>(
-    `select distinct tarefa_id from public.trabalhadores_eventos
-      where organization_id = $1 and tipo = 'ensaio_iniciado' and dados ->> 'volta' = 'true' and dados ->> 'ensaio_id' = $2 order by tarefa_id`,
+    `select distinct v.tarefa_id from public.trabalhadores_ensaios n
+       join public.trabalhadores_tarefas dona on dona.organization_id = n.organization_id and dona.id = n.tarefa_id
+       join public.trabalhadores_tarefas t on t.organization_id = dona.organization_id and t.raiz_id = dona.raiz_id
+       join public.trabalhadores_eventos v on v.organization_id = t.organization_id and v.tarefa_id = t.id
+      where n.organization_id = $1 and n.id = $2 and v.tipo = 'ensaio_iniciado' and v.dados ->> 'volta' = 'true'
+        and v.dados ->> 'ensaio_id' = n.id::text order by v.tarefa_id`,
     [orgId, ensaioId],
   );
   return rows.map((r) => r.tarefa_id);
@@ -93,7 +101,8 @@ export async function testeQueVolta(orgId: string, de: { tarefaId: string } | { 
          left join public.trabalhadores_propostas p on p.organization_id = n.organization_id and p.id = n.proposta_id
          left join lateral (select max(f.seq) as seq from public.trabalhadores_eventos f
                              where f.organization_id = v.organization_id and f.tarefa_id = v.tarefa_id and f.tipo = 'ensaio_concluido'
-                               and f.dados ->> 'ensaio_id' = v.dados ->> 'ensaio_id') fim on true
+                               and f.dados ->> 'ensaio_id' = v.dados ->> 'ensaio_id'
+                               and f.created_at <= v.created_at + interval '24 hours') fim on true
          left join lateral (select array_agg(c.seq order by c.seq desc) as seqs from (
                               select min(seq) as seq from public.trabalhadores_eventos
                                where organization_id = v.organization_id and tarefa_id = v.tarefa_id and tipo in ('execucao_iniciada', 'execucao_retomada')
@@ -104,4 +113,27 @@ export async function testeQueVolta(orgId: string, de: { tarefaId: string } | { 
     [orgId, id],
   );
   return achado ? { ensaio_id: achado.ensaio_id, situacao: achado.situacao, momento: achado.momento } : null;
+}
+
+/**
+ * Esta execução voltou só para ler um teste e, enquanto ela rodava, uma pessoa aprovou ou rejeitou a proposta testada. A decisão
+ * vale: o trabalhador conclui, e não prepara outra no lugar.
+ */
+export async function decididaEnquantoLia(db: Db, orgId: string, quem: TarefaQueEspera): Promise<boolean> {
+  const { rows } = await db.query<{ sim: boolean }>(
+    `select exists (
+       select 1 from public.trabalhadores_eventos v
+         join public.trabalhadores_ensaios n on n.organization_id = v.organization_id and n.id::text = v.dados ->> 'ensaio_id'
+         join public.trabalhadores_decisoes d on d.organization_id = n.organization_id and d.proposta_id = n.proposta_id
+         join public.trabalhadores_execucoes e on e.organization_id = v.organization_id and e.id = $3
+         join public.trabalhadores_eventos l on l.organization_id = v.organization_id and l.tarefa_id = v.tarefa_id and l.execucao_id = e.id
+          and l.tipo = 'tarefa_liberada' and l.dados ->> 'motivo' = 'teste_terminou'
+        where v.organization_id = $1 and v.tarefa_id = $2 and v.tipo = 'ensaio_iniciado' and v.dados ->> 'volta' = 'true'
+          and d.decisao in ('aprovar', 'rejeitar') and not d.por_mandato and d.created_at > e.iniciada_em
+          -- Depois da volta alguém pediu outra coisa: aí a proposta nova é o pedido.
+          and not exists (select 1 from public.trabalhadores_comentarios c where c.organization_id = v.organization_id
+                             and c.tarefa_id = v.tarefa_id and c.tipo in ('resposta', 'pedido_de_ajuste') and c.created_at > l.created_at)) as sim`,
+    [orgId, quem.tarefaId, quem.execucaoId],
+  );
+  return rows[0]!.sim;
 }

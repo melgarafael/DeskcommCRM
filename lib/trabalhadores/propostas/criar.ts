@@ -4,6 +4,7 @@ import type pg from "pg";
 import { logger } from "@/lib/logger";
 
 import { LIMITES, type Autonomia, type Funcao } from "../contratos";
+import { decididaEnquantoLia } from "../ensaio/volta";
 import { operacaoDe } from "../operacoes";
 import type { Operacao, Previsao } from "../operacoes/tipos";
 import { auditar, emTransacao, impressaoDaProposta, ler, RecusaDeProposta, temEfeitoDesconhecido } from "./comum";
@@ -137,6 +138,7 @@ export async function proporMudanca(
     const situacao = await travarTarefa(db, quem.orgId, quem.tarefaId);
     await exigirLigada(db, quem.orgId);
     if (["concluida", "falhou", "cancelada"].includes(situacao)) throw new RecusaDeProposta("tarefa_encerrada");
+    if (await decididaEnquantoLia(db, quem.orgId, quem)) throw new RecusaDeProposta("proposta_ja_decidida");
     const { rows: anteriores } = await db.query<{ id: string }>(
       `select id from public.trabalhadores_propostas
         where organization_id = $1 and tarefa_id = $2
