@@ -111,15 +111,14 @@ const nomesDosUsuarios: Map<string, string | null> = new Map([[ATENDENTE_ID, "An
 type Linha = Record<string, unknown>;
 
 /**
- * Um client Supabase falso com a cadeia que a rota usa
- * (`select → eq → order/limit/maybeSingle`). As tabelas vêm em ordem de
- * escrita real, não de leitura: a rota pede DESC e `linhasDoHistorico`
- * reordena — é esse desacoplamento que o teste mede.
+ * The fake applies the server row cap after filtering and sorting. The
+ * exact count covers the full result, independent of the requested range.
  */
 function clienteFalso(
   ajustar: (tabelas: Record<string, Linha[]>) => void = () => {},
   erroEm: string | null = null,
   aposLeitura?: (tabela: string, filtros: ReadonlyArray<[string, unknown]>) => void,
+  maxRows = 1_000,
 ): SupabaseClient {
   const tabelas: Record<string, Linha[]> = {
     organizations: [
@@ -199,6 +198,9 @@ function clienteFalso(
     const negados: Array<[string, unknown]> = [];
     const ordenar: Array<{ campo: string; asc: boolean }> = [];
     let limite: number | null = null;
+    let inicio = 0;
+    let count: number | null = null;
+    let contar = false;
 
     const selecionar = (): Linha[] => {
       let saida = (tabelas[tabela] ?? []).filter(
@@ -215,14 +217,18 @@ function clienteFalso(
           return 0;
         });
       }
-      const pagina = limite === null ? saida : saida.slice(0, limite);
+      if (contar) count = saida.length;
+      const pagina = saida.slice(inicio, inicio + Math.min(maxRows, limite ?? maxRows));
       const copia = pagina.map((linha) => ({ ...linha }));
       aposLeitura?.(tabela, filtros);
       return copia;
     };
 
     const cadeia = {
-      select: () => cadeia,
+      select: (_columns: string, options?: { count?: string }) => {
+        contar = options?.count === "exact";
+        return cadeia;
+      },
       eq: (coluna: string, valor: unknown) => {
         filtros.push([coluna, valor]);
         return cadeia;
@@ -244,6 +250,11 @@ function clienteFalso(
         limite = n;
         return cadeia;
       },
+      range: (de: number, ate: number) => {
+        inicio = de;
+        limite = ate - de + 1;
+        return cadeia;
+      },
       maybeSingle: async () =>
         tabela === erroEm
           ? { data: null, error: { message: "falha simulada" } }
@@ -253,7 +264,9 @@ function clienteFalso(
         aoFalhar: ((e: unknown) => unknown) | null | undefined,
       ) =>
         Promise.resolve(
-          tabela === erroEm ? { data: null, error: { message: "falha simulada" } } : { data: selecionar(), error: null },
+          tabela === erroEm
+            ? { data: null, error: { message: "falha simulada" } }
+            : { data: selecionar(), error: null, count },
         ).then(aoDar, aoFalhar),
     };
     return cadeia;
@@ -522,6 +535,42 @@ describe("conversas/exporta-pdf", () => {
     expect(res.status).toBe(500);
     expect(audit).not.toHaveBeenCalled();
   });
+  it.each([true, false])("includes every short page in the PDF (sent_at present: %s)", async (sent) => {
+    permitir();
+    vi.mocked(createClient).mockResolvedValue(clienteFalso(
+      (tables) => {
+        if (!sent) {
+          for (const row of tables.messages!) row.sent_at = null;
+        }
+      },
+      null,
+      undefined,
+      2,
+    ) as never);
+    const { GET } = await rota();
+
+    const res = await GET(requisicao(), ctx());
+    expect(res.status).toBe(200);
+    const text = await extractPdfText(Buffer.from(await res.arrayBuffer()));
+    expect(text).toContain("Primeira mensagem do cliente");
+    expect(text).toContain("Terceira mensagem do atendente");
+    expect(text).not.toContain("esta conversa ultrapassa o limite");
+    expect(vi.mocked(audit).mock.calls.at(-1)?.[0]).toMatchObject({ metadata: { mensagens: 3 } });
+  });
+
+  it("does not issue a partial PDF when the read budget runs out", async () => {
+    permitir();
+    vi.mocked(createClient).mockResolvedValue(clienteFalso((tables) => {
+      const row = tables.messages![0]!;
+      tables.messages = Array.from({ length: 20 }, (_, i) => ({ ...row, id: String(i) }));
+    }, null, undefined, 1) as never);
+
+    const { GET } = await rota();
+    const res = await GET(requisicao(), ctx());
+    expect(res.status).toBe(500);
+    expect(audit).not.toHaveBeenCalled();
+  });
+
   it("o aviso de corte aparece só quando a conversa PASSA do limite, e as mais antigas é que saem", async () => {
     const AVISO = "Atenção: esta conversa ultrapassa o limite de mensagens por arquivo";
     const conversaCom = (n: number) =>
@@ -539,7 +588,7 @@ describe("conversas/exporta-pdf", () => {
           created_at: new Date(Date.parse("2026-09-01T12:00:00.000Z") + i * 60_000).toISOString(),
           metadata: {},
         }));
-      });
+      }, null, undefined, 100);
     const { GET } = await rota();
     permitir();
 
