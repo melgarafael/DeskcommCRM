@@ -1,4 +1,4 @@
-import {MOTIVO_DO_ENVIO_INCERTO,sendWithLedger,supabaseSendLedger} from "@/lib/agent-engine/edge/crm/send-ledger";
+import {MOTIVO_DA_JANELA_DE_24H_FECHADA,MOTIVO_DO_ENVIO_INCERTO,sendWithLedger,supabaseSendLedger} from "@/lib/agent-engine/edge/crm/send-ledger";
 import { randomUUID } from "node:crypto";
 import { assertAgendaEffectSupabase } from "@/lib/agenda/efeito";
 import { AgendaDeferredError } from "@/lib/agenda/protecao-followup";
@@ -441,28 +441,27 @@ export async function enviarTextoFixoPendente(
         await settle(job.organization_id, job.id, jobClaim.acquired_at, true, MOTIVO_DO_PULO);
         continue;
       }
-      // #2734 — CANAL OFICIAL, JANELA FECHADA: a mídia não pode sair (mensagem
-      // livre fora da janela é o 131047), e o texto NÃO sai sozinho no lugar dela —
-      // o cliente receberia uma legenda de imagem nenhuma. Recusa explícita, com o
-      // motivo no job; canal de QR e parceiros sem janela passam direto. Só o
-      // caminho COM mídia passa por esta régua: o texto puro mantém o contrato de antes.
-      if (midia) {
-        const recusa = await recusaDeMidiaForaDaJanela(admin, {
-          organizationId: job.organization_id as string,
-          conversationId,
-          agora: new Date(),
+      // #2734 — CANAL OFICIAL, JANELA FECHADA: mensagem livre não sai (é o 131047). Com mídia, o texto
+      // também NÃO sai sozinho no lugar dela: o cliente receberia uma legenda de imagem nenhuma. Sem
+      // mídia, vale a mesma régua do caminho do worker, com o mesmo motivo; antes, a recusa chegava só
+      // pelo aviso de status, com o passo já "enviado" e a sequência andando. Canal de QR e parceiros
+      // sem janela passam direto.
+      const recusa = await recusaDeMidiaForaDaJanela(admin, {
+        organizationId: job.organization_id as string,
+        conversationId,
+        agora: new Date(),
+      });
+      if (recusa) {
+        const motivo = midia ? recusa : MOTIVO_DA_JANELA_DE_24H_FECHADA;
+        logger.warn("[followup] passo recusado fora da janela", {
+          organization_id: job.organization_id,
+          conversation_id: conversationId,
+          motivo,
         });
-        if (recusa) {
-          logger.warn("[followup] mídia do passo recusada fora da janela", {
-            organization_id: job.organization_id,
-            conversation_id: conversationId,
-            motivo: recusa,
-          });
-          // Volta para o enrollment como `skipped`, pelo mesmo motivo da recusa de tipo acima.
-          await completeTurnForEnrollment(ponte, job.organization_id, enrollmentId, nodeId, { kind: "skipped", reason: recusa }, undefined, job.id, jobClaim);
-          await settle(job.organization_id, job.id, jobClaim.acquired_at, true, recusa);
-          continue;
-        }
+        // Volta para o enrollment como `skipped`, pelo mesmo motivo da recusa de tipo acima.
+        await completeTurnForEnrollment(ponte, job.organization_id, enrollmentId, nodeId, { kind: "skipped", reason: motivo }, undefined, job.id, jobClaim);
+        await settle(job.organization_id, job.id, jobClaim.acquired_at, true, motivo);
+        continue;
       }
       const resultado=await sendWithLedger(supabaseSendLedger(admin),{tenantId:job.organization_id,leadId:contactId,jobId:job.id,seq:1,body},async(key,messageId)=>sendMessageHandler(
         admin,
