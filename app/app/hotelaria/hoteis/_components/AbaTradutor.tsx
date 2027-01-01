@@ -59,7 +59,7 @@ export function AbaTradutor({ hotel, aoMudar }: { hotel: HotelDetalhado; aoMudar
   const [campos, setCampos] = useState<Campos>(hotel.mapeamento.campos ?? {});
   const [status, setStatus] = useState<Record<string, StatusCanonico>>(hotel.mapeamento.status ?? {});
   const [lista, setLista] = useState<string | null>(hotel.mapeamento.lista ?? null);
-  const [previa, setPrevia] = useState<Previa | null>(null);
+  const [resultadoDaPrevia, setResultadoDaPrevia] = useState<{ chave: string; resultado: Previa } | null>(null);
   const [ocupado, setOcupado] = useState(false);
 
   const esperandoAmostra = hotel.capturando_amostra && !hotel.amostra_em;
@@ -96,7 +96,7 @@ export function AbaTradutor({ hotel, aoMudar }: { hotel: HotelDetalhado; aoMudar
     setOcupado(true);
     try {
       await apiClient.post(`${URL_DOS_HOTEIS}/${hotel.id}/amostra`, { capturando: ligar });
-      setPrevia(null);
+      setResultadoDaPrevia(null);
       await aoMudar();
     } catch (falha) {
       toast.error(mensagemDoErro(falha, t("Não foi possível mudar a captura.")));
@@ -106,12 +106,14 @@ export function AbaTradutor({ hotel, aoMudar }: { hotel: HotelDetalhado; aoMudar
   }
 
   const mapeamento = montarMapeamento(campos, status, lista, hotel.mapeamento.fixos);
+  const chaveDaPrevia = JSON.stringify([hotel.amostra_em, mapeamento]);
+  const previa = resultadoDaPrevia?.chave === chaveDaPrevia ? resultadoDaPrevia.resultado : null;
 
   async function preVisualizar() {
     setOcupado(true);
     try {
       const r = await apiClient.post<{ data: Previa }>(`${URL_DOS_HOTEIS}/${hotel.id}/previa`, { mapeamento });
-      setPrevia(r.data);
+      setResultadoDaPrevia({ chave: chaveDaPrevia, resultado: r.data });
     } catch (falha) {
       toast.error(mensagemDoErro(falha, t("Não foi possível pré-visualizar.")));
     } finally {
@@ -124,7 +126,7 @@ export function AbaTradutor({ hotel, aoMudar }: { hotel: HotelDetalhado; aoMudar
     try {
       await apiClient.patch(`${URL_DOS_HOTEIS}/${hotel.id}`, { mapeamento });
       toast.success(t("Tradutor salvo. A reserva de exemplo foi apagada."));
-      setPrevia(null);
+      setResultadoDaPrevia(null);
       await aoMudar();
     } catch (falha) {
       toast.error(mensagemDoErro(falha, t("Não foi possível salvar o tradutor.")));

@@ -75,6 +75,27 @@ describe("o catálogo de recursos opcionais não deixa recurso de fora", () => {
     expect(fora).toEqual([]);
   });
 
+  // A regra do que depende do servidor (docs/design-system/10-telas-de-configuracao.md):
+  // "Não dá para ver daqui" era a resposta de quem não tinha leitor.
+  it("todo recurso do servidor tem leitor de estado e o caminho para ligar", () => {
+    const estado = fs.readFileSync(path.join(process.cwd(), "lib/recursos-opcionais/estado.ts"), "utf8");
+    const doServidor = RECURSOS_OPCIONAIS.filter((r) => r.nivel === "servidor");
+    expect(doServidor.length).toBeGreaterThan(5);
+    expect(doServidor.filter((r) => !new RegExp(`\\b${r.id}\\b`).test(estado)).map((r) => r.id)).toEqual([]);
+    // O detector existir não basta: a linha precisa repetir o que ele respondeu.
+    const lido = (r: (typeof doServidor)[number], v: boolean | "sem_resposta" | null) =>
+      r.ler?.({ modulos: [], settings: {}, servidor: { [r.id]: v }, telefonia: null });
+    expect(
+      doServidor
+        .filter((r) => lido(r, true) !== "ligado" || lido(r, false) !== "desligado" || lido(r, null) !== "nao_lido")
+        .map((r) => r.id),
+    ).toEqual([]);
+    expect(lido(doServidor.find((r) => r.id === "telefonia_sip")!, "sem_resposta")).toBe("sem_resposta");
+    expect(
+      doServidor.filter((r) => !r.href && !r.variaveis?.length && !r.comoLigar?.includes(".env.example")).map((r) => r.id),
+    ).toEqual([]);
+  });
+
   it("o aviso com a aba fechada diz que depende de https e manda atualizar sem --force (ADR-0006)", () => {
     // O servidor detecta só o par VAPID; em http://IP o navegador não entrega push.
     const push = RECURSOS_OPCIONAIS.find((r) => r.id === "web_push");

@@ -85,18 +85,21 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   }
 
   // O UPDATE condicional É a trava: `status = 'pending'` no WHERE. Ler-e-depois-
-  // escrever deixaria a janela em que o watcher vence a proposta no meio.
+  // escrever deixaria a janela em que o watcher vence a proposta no meio. O prazo
+  // vai no mesmo WHERE: vencida não se decide nem antes de a varredura passar.
+  const agora = new Date().toISOString();
   const { data: decidida, error } = await supabase
     .from("crm_lead_reactivations")
     .update({
       status: decision === "accept" ? "accepted" : "dismissed",
-      decided_at: new Date().toISOString(),
+      decided_at: agora,
       decided_by_user_id: userId,
     })
     .eq("id", proposal_id)
     .eq("lead_id", leadId)
     .eq("organization_id", orgId)
     .eq("status", "pending")
+    .gt("expires_at", agora)
     .select("id, expires_at")
     .maybeSingle();
 
@@ -135,7 +138,8 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
         !proposta.expires_at ||
         new Date(proposta.decided_at).getTime() >= new Date(proposta.expires_at).getTime();
       let motivo = t("decidida");
-      if (proposta.status === "expired") {
+      // Ainda `pending` e o UPDATE não a alcançou: foi o prazo.
+      if (proposta.status === "expired" || proposta.status === "pending") {
         if (encerradaPeloPrazo) {
           motivo = t("encerrada pelo prazo");
         } else {

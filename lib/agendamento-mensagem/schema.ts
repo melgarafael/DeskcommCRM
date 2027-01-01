@@ -6,6 +6,7 @@ import {
   proximaOcorrenciaDepois,
   type RegraDeRecorrencia,
 } from "@/lib/agendamento-mensagem/recorrencia";
+import { fusoValido } from "@/lib/tempo/fusos";
 
 /**
  * Edição de uma mensagem agendada: o texto (ou só o anexo), a série (recorrência,
@@ -15,7 +16,9 @@ import {
  * The client sends wall time (`inicio_local`, `YYYY-MM-DDTHH:mm`) with its IANA
  * time zone (`tz`). The server calculates the resulting instant.
  */
-const dataLocal = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, "data_local_invalida");
+// The 16-character wall time carries no zone suffix. The separate tz field supplies it.
+const dataLocal = z.iso.datetime({ local: true, precision: -1, error: "data_local_invalida" })
+  .length(16, "data_local_invalida");
 
 /**
  * O ANEXO (#5980), no vocabulário de `messages`: o caminho do arquivo no bucket
@@ -46,7 +49,7 @@ const camposDoAgendamento = z
     intervalo_dias: z.number().int().min(1).max(365).optional().nullable(),
     inicio_local: dataLocal,
     termino_local: dataLocal.optional().nullable(),
-    tz: z.string().min(1).max(64),
+    tz: z.string().min(1).max(64).refine(fusoValido, "fuso_invalido"),
     se_desconectado: z.enum(["esperar", "cancelar"]).default("esperar"),
   })
   .strict();

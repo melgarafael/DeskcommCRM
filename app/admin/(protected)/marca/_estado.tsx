@@ -25,7 +25,8 @@
  */
 
 import type { Marca, TokensDoTema } from "@/lib/branding/contraste";
-import { Card } from "@/components/ui/card";
+import { Aviso as AvisoDaTela } from "@/components/ui/aviso";
+import { GrupoDeAjustes } from "@/components/ui/linha-de-ajuste";
 
 import { motivosDoFallback, type Aviso, type Tom } from "@/lib/branding/linguagem";
 import { useT } from "@/hooks/i18n/useT";
@@ -123,106 +124,91 @@ export function EstadoDaMarca({
 }: Props) {
   const t = useT();
   return (
-    <section className="space-y-4" aria-labelledby="estado-da-marca">
-      <div>
-        <h2 id="estado-da-marca" className="text-base font-semibold tracking-tight text-text">
-          {t("Como está agora")}
-        </h2>
-        <p className="text-sm text-text-muted">
-          {t("O que o sistema está usando, o que ele mediu e o que ele ajustou sozinho.")}
-        </p>
-      </div>
-
-      {/* A moldura usa `border-error` puro, e não `border-error-fg/30` como duas
-          telas vizinhas fazem: MEDIDO no CSS gerado do build, o modificador de
-          opacidade sobre uma cor vinda de `var()` não produz regra nenhuma no
-          Tailwind 3.4 — aquelas telas estão sem borda e ninguém percebeu. Um
-          alarme não é o lugar de repetir esse erro. */}
+    <>
       {fallbackEm ? (
-        <Card className="border-error bg-error-bg p-4">
-          <p className="text-sm font-semibold text-error-fg">
-            {t("A sua marca não está sendo aplicada.")}
-          </p>
-          <p className="mt-1 text-sm text-text">
+        <AvisoDaTela tom="erro" titulo={t("A sua marca não está sendo aplicada.")}>
+          <p>
             {t("Desde")} {fallbackEm} {t("o sistema voltou a usar as cores padrão dele.")}
           </p>
-          <ul className="mt-2 space-y-1">
+          <ul className="space-y-1">
             {motivosDoFallback(fallbackMotivo).map((aviso) => (
-              <li key={aviso.texto} className="text-sm text-text-muted">
-                {t(aviso.texto)}
-              </li>
+              <li key={aviso.texto}>{t(aviso.texto)}</li>
             ))}
           </ul>
-          <p className="mt-2 text-sm text-text-muted">
-            {t("Salvar uma cor válida aqui apaga este alerta.")}
-          </p>
-        </Card>
+          <p>{t("Salvar uma cor válida aqui apaga este alerta.")}</p>
+        </AvisoDaTela>
       ) : null}
 
-      <Card className="p-4">
-        <h3 className="text-sm font-medium text-text">{t("De onde vem cada coisa")}</h3>
-        <div className="mt-2">
-          <LinhaDeOrigem
-            campo={t("Nome do sistema")}
-            valor={origemEmPortugues(origens.nome, definidoNestaTela, t)}
-          />
-          <LinhaDeOrigem
-            campo={t("Logo")}
-            valor={origemEmPortugues(origens.logoUrl, definidoNestaTela, t)}
-          />
-          <LinhaDeOrigem
-            campo={t("Cor")}
-            valor={origemEmPortugues(origens.cor, definidoNestaTela, t)}
-          />
+      <GrupoDeAjustes
+        titulo={t("Como está agora")}
+        descricao={t("O que o sistema está usando, o que ele mediu e o que ele ajustou sozinho.")}
+      >
+        <div className="px-5 py-4">
+          <h3 className="text-sm font-medium text-text">{t("De onde vem cada coisa")}</h3>
+          <div className="mt-2">
+            <LinhaDeOrigem
+              campo={t("Nome do sistema")}
+              valor={origemEmPortugues(origens.nome, definidoNestaTela, t)}
+            />
+            <LinhaDeOrigem
+              campo={t("Logo")}
+              valor={origemEmPortugues(origens.logoUrl, definidoNestaTela, t)}
+            />
+            <LinhaDeOrigem
+              campo={t("Cor")}
+              valor={origemEmPortugues(origens.cor, definidoNestaTela, t)}
+            />
+          </div>
         </div>
-        <p className="mt-3 text-xs text-text-muted">
-          {t(
-            "O logo ainda é trocado no arquivo de instalação do servidor. Esta tela mostra de onde ele vem para que o valor não pareça ter sumido.",
-          )}
-        </p>
-      </Card>
 
-      {derivada ? (
-        <Card className="p-4">
-          <h3 className="text-sm font-medium text-text">{t("O texto em cima dos botões")}</h3>
-          <p className="mt-1 text-xs text-text-muted">
-            {t(
-              "Quanto maior o número, mais fácil de ler. AA é o mínimo recomendado internacionalmente para texto.",
-            )}
-          </p>
-          <ul className="mt-2 space-y-1 text-sm">
-            <LinhaDeContraste rotulo={t("No modo claro")} tokens={derivada.claro} />
-            <LinhaDeContraste rotulo={t("No modo escuro")} tokens={(derivadaEscura ?? derivada).escuro} />
-          </ul>
-
-          <h3 className="mt-5 text-sm font-medium text-text">{t("O que o sistema ajustou")}</h3>
-          {/* O caso "nada mudou" NÃO diz "sua cor é usada exatamente como você
-              escolheu": no modo escuro o produto usa um tom mais claro da
-              escala por desenho, e a frase absoluta seria desmentida pela
-              própria tira logo acima. */}
-          {avisos.length === 0 ? (
-            <p className="mt-1 text-sm text-text-muted">
-              {t("Nada foi ajustado — a escala acima mostra onde a sua cor entra.")}
-            </p>
-          ) : (
-            <ul className="mt-2 space-y-1.5">
-              {avisos.map((aviso) => (
-                <li key={aviso.texto} className={`text-sm ${CLASSE_DO_TOM[aviso.tom]}`}>
-                  {t(aviso.texto)}
-                </li>
-              ))}
-            </ul>
-          )}
-
-          {!seriaAplicada ? (
-            <p className="mt-3 text-sm text-error-fg">
+        {derivada ? (
+          <div className="px-5 py-4">
+            <h3 className="text-sm font-medium text-text">{t("O texto em cima dos botões")}</h3>
+            <p className="mt-1 text-xs text-text-muted">
               {t(
-                "Do jeito que está, esta cor não chegaria à tela: o sistema continuaria com as cores padrão dele.",
+                "Quanto maior o número, mais fácil de ler. AA é o mínimo recomendado internacionalmente para texto.",
               )}
             </p>
-          ) : null}
-        </Card>
-      ) : null}
-    </section>
+            <ul className="mt-2 space-y-1 text-sm">
+              <LinhaDeContraste rotulo={t("No modo claro")} tokens={derivada.claro} />
+              <LinhaDeContraste
+                rotulo={t("No modo escuro")}
+                tokens={(derivadaEscura ?? derivada).escuro}
+              />
+            </ul>
+          </div>
+        ) : null}
+
+        {derivada ? (
+          <div className="px-5 py-4">
+            <h3 className="text-sm font-medium text-text">{t("O que o sistema ajustou")}</h3>
+            {/* O caso "nada mudou" NÃO diz "sua cor é usada exatamente como você
+                escolheu": no modo escuro o produto usa um tom mais claro da
+                escala por desenho, e a tira de tons desmentiria a frase. */}
+            {avisos.length === 0 ? (
+              <p className="mt-1 text-sm text-text-muted">
+                {t("Nada foi ajustado. A escala acima mostra onde a sua cor entra.")}
+              </p>
+            ) : (
+              <ul className="mt-2 space-y-1.5">
+                {avisos.map((aviso) => (
+                  <li key={aviso.texto} className={`text-sm ${CLASSE_DO_TOM[aviso.tom]}`}>
+                    {t(aviso.texto)}
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {!seriaAplicada ? (
+              <p className="mt-3 text-sm text-error-fg">
+                {t(
+                  "Do jeito que está, esta cor não chegaria à tela: o sistema continuaria com as cores padrão dele.",
+                )}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+      </GrupoDeAjustes>
+    </>
   );
 }

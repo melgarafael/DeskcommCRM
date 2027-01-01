@@ -14,7 +14,7 @@
  * e mostra as opções para TODO tipo de lista fechada — não só para `select`.
  */
 import { beforeEach, describe, it, expect, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { customFieldSchema, MAX_CAMPOS_DO_NEGOCIO } from "@/lib/schemas/settings";
@@ -794,6 +794,21 @@ describe("editor: duas condições de mostrar no mesmo campo (#4041)", () => {
     expect(screen.getByLabelText("Campo da condição Localizador do voo 3")).toBeDefined();
   });
 
+  it("o seletor da condição fechado mostra o campo escolhido, e aberto lista os OUTROS campos", async () => {
+    // A lista de cada seletor só monta aberta (100 campos montavam ~10 mil itens):
+    // fechado, o rótulo tem de vir do próprio seletor, e aberto a lista tem de estar lá.
+    const user = userEvent.setup();
+    render(<PipelinesClient pipelines={[COM_OU]} etapas={{}} podeEditarConfig />);
+    abrirEditores();
+    const gatilho = screen.getByLabelText("Campo da condição Localizador do voo 1");
+    expect(gatilho).toHaveTextContent("Tipo de serviço");
+
+    await user.click(gatilho);
+    expect(await screen.findByRole("option", { name: "Tipo de serviço" })).toBeInTheDocument();
+    // controle: o próprio campo não é condição de si mesmo.
+    expect(screen.queryByRole("option", { name: "Localizador do voo" })).toBeNull();
+  });
+
   it("salvar grava a lista como veio, e não uma condição por campo", async () => {
     render(<PipelinesClient pipelines={[COM_OU]} etapas={{}} podeEditarConfig />);
     abrirEditores();
@@ -1381,9 +1396,11 @@ describe("o recorte de encerrados antigos do quadro (#2995)", () => {
   });
 
   const caixa = () =>
-    screen.getByRole("checkbox", { name: /Esconder do quadro os negócios encerrados/i });
+    screen.getByRole("checkbox", { name: /Esconder do quadro e da Lista os negócios encerrados/i });
   const campoDeDias = () =>
-    screen.getByLabelText(/Dias de encerrado para esconder do quadro/i) as HTMLInputElement;
+    screen.getByLabelText(
+      /Dias de encerrado para esconder do quadro e da Lista/i,
+    ) as HTMLInputElement;
   const salvar = () =>
     fireEvent.click(screen.getByRole("button", { name: /Salvar vocabulário e campos/i }));
 
@@ -1862,4 +1879,32 @@ describe("categorias de perda do funil (#4437)", () => {
     // motivos usam já respondem, e gravar a lista aqui criaria dado à toa.
     expect(patchSalvo()).not.toHaveProperty("lost_reason_categories");
   });
+});
+
+it("clicar nos rótulos do vocabulário e dos motivos foca os campos do próprio funil (#7483)", async () => {
+  const loja: PipelineRow = {
+    id: "22222222-2222-4222-8222-222222222222",
+    name: "Loja",
+    slug: "loja",
+    vocabulary: { lead: "Cliente", deal: "Pedido", won: "Pago", lost: "Cancelado" },
+    settings: { lost_reasons: ["Preço"], won_reasons: ["Prazo"] },
+  };
+  render(<PipelinesClient pipelines={[FUNIL, loja]} podeEditarConfig />);
+  // Com dois editores abertos, IDs repetidos desviariam o foco para o primeiro funil.
+  abrirEditores();
+
+  const editor = within(screen.getByTestId(`editor-${loja.id}`));
+  for (const [rotulo, valor] of [
+    ["Contato", "Cliente"],
+    ["Negócio", "Pedido"],
+    ["Ganho", "Pago"],
+    ["Perdido", "Cancelado"],
+    ["Motivos de perda (separados por vírgula)", "Preço"],
+    ["Motivos de ganho (separados por vírgula)", "Prazo"],
+  ] as const) {
+    const campo = editor.getByLabelText(rotulo);
+    expect(campo).toHaveValue(valor);
+    await userEvent.click(editor.getByText(rotulo, { selector: "label" }));
+    expect(campo).toHaveFocus();
+  }
 });

@@ -178,7 +178,7 @@ function lerSelecao(selecao: unknown): Coluna[] {
 
 /**
  * A consulta que o coletor encadeia. Executa só no `await` ou no `maybeSingle`.
- * Não há `single()` nem `rpc()`: o coletor não os usa, e chamá-los lança.
+ * Não há `single()`: o coletor não o usa, e chamá-lo lança.
  */
 export class ConsultaDoColetor implements PromiseLike<Resultado> {
   // Todos os campos nascem atribuídos: o `estrito` trata como método desconhecido
@@ -359,9 +359,13 @@ export class ConsultaDoColetor implements PromiseLike<Resultado> {
   }
 }
 
-/** O `createAdminClient()` falso: só `from()`. O resto (`rpc`, `storage`…) lança. */
-export function clienteDoColetor(executor: Executor) {
+/** Uma função do banco, chamada como `rpc(nome, argumentos)`. */
+export type Funcao = (nome: string, argumentos: Record<string, unknown>) => Promise<{ data: unknown; error: ErroDoBanco | null }>;
+
+/** O `createAdminClient()` falso: `from()` e, para quem a informa, `rpc()`. O resto (`storage`…) lança. */
+export function clienteDoColetor(executor: Executor, rpc?: Funcao) {
   return estrito({
+    ...(rpc && { rpc }),
     from: (tabela: string) => estrito(new ConsultaDoColetor(tabela, executor)),
   });
 }

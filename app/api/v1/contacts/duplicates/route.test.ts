@@ -259,6 +259,19 @@ describe("a varredura de duplicados responde ao que foi LIDO", () => {
     expect(grupos[0]!.contatos.map((c) => c.id).sort()).toEqual(["contato-0005", "contato-0400"]);
   });
 
+  it("grupo do WhatsApp não entra na lista, mesmo com o telefone de uma pessoa (#7271)", async () => {
+    const linhas = base(20).map((l) => ({ ...l, kind: "person" }));
+    linhas[4] = { ...contato(5, { phone_number: "+553198966398" }), kind: "person" };
+    linhas[9] = { ...contato(10, { phone_number: "+5531998966398" }), kind: "whatsapp_group" };
+    const { client } = fakeSupabase({ contacts: linhas });
+    vi.mocked(createClient).mockResolvedValue(client as never);
+
+    const json = await corpo(await chamar());
+
+    expect(json.data).toEqual([]);
+    expect(json.meta.contatos_varridos).toBe(19);
+  });
+
   it("borda: exatamente 2.000 contatos ainda é `varreu_tudo: true`", async () => {
     const { client } = fakeSupabase({ contacts: base(2000) });
     vi.mocked(createClient).mockResolvedValue(client as never);

@@ -194,6 +194,7 @@ describe("cliente admin falso — filtros", () => {
   const APLICADOS: Array<[nome: string, aplicar: (q: Consulta) => Consulta, esperados: string[]]> = [
     ["eq", (q) => q.eq("status", "novo"), ["c1"]],
     ["neq", (q) => q.neq("status", "novo"), ["c2", "c3"]],
+    ["neq sobre coluna nula (a linha nula não volta)", (q) => q.neq("nota", "x"), ["c3"]],
     ["in", (q) => q.in("id", ["c1", "c3"]), ["c1", "c3"]],
     ["is com nulo", (q) => q.is("nota", null), ["c1"]],
     ["match", (q) => q.match({ status: "aberto", n: 3 }), ["c3"]],

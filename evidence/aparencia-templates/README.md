@@ -30,3 +30,7 @@ Cada par é a tela de Contatos com o template aplicado pela tela; a spec confere
 | Vinho | [vinho-claro.jpg](vinho-claro.jpg) | [vinho-escuro.jpg](vinho-escuro.jpg) |
 
 **Não medido pela tela:** Safari e Firefox; as demais telas de cada módulo uma a uma (herdam os mesmos tokens); organização com tema de extensão e template ao mesmo tempo.
+
+## Menta (28/12/2026)
+
+Capturado pela mesma spec, na branch que acrescenta o template: [menta-claro.jpg](menta-claro.jpg) e [menta-escuro.jpg](menta-escuro.jpg).

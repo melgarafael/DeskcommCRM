@@ -31,6 +31,11 @@
  * "pesos". Na org em AOA: `Kz`, `AOA` e "kwanzas", com o milhar por espaço
  * (`1 234,50 Kz`, como o `Intl` de pt-AO escreve).
  *
+ * As moedas da América hispânica (ARS, BOB, CRC, DOP, GTQ, HNL, NIO, UYU) idem: `$` e
+ * "pesos" na org em ARS, DOP e UYU (com `RD$` e `$U`), `Bs`, `₡`, `Q`, `L`/`Lps` e `C$`
+ * cada um na sua. `Q1` é trimestre e `L` é tamanho de roupa: fora da org daquela moeda,
+ * nenhum deles é preço.
+ *
  * `k`, `mil` e milhão multiplicam em toda moeda, o `R$` incluído: "R$ 2k" é
  * R$ 2.000, não R$ 2 — lido mil vezes menor, o preço legítimo virava veto.
  */
@@ -48,7 +53,7 @@ export interface DetectedPromise {
   /** preço em centavos; desconto em %; parcelamento em nº de parcelas; `unreadable`, 0. */
   value: number;
   /** Moeda que o PRÓPRIO texto escreveu, para o veto responder nela. Ausente = real. */
-  moeda?: 'EUR' | 'PEN' | 'USD' | 'MXN' | 'AOA';
+  moeda?: 'EUR' | 'PEN' | 'UAH' | MoedaLidaSoNaOrg;
 }
 
 export interface PromiseDecision {
@@ -119,6 +124,7 @@ const RE_PRICE_PEN_SUFFIX =
 const SEP = '(?:\\s|\\p{Extended_Pictographic}|\\uFE0F|\\u200D)*';
 const NUMERO = '\\d[\\d.,]*\\d|\\d';
 const NUMERO_OU_FRACAO = `${NUMERO}|\\.\\d{1,2}(?!\\d)`;
+const NUMERO_COM_MILHAR_POR_ESPACO = `\\d{1,3}(?:[\\u0020\\u00a0\\u202f]\\d{3})+(?:,\\d+)?|${NUMERO}`;
 /** "usd" → "[Uu][Ss][Dd]": caixa livre só no trecho de letras, nunca dentro de um escape. */
 const caixaLivre = (codigos: string): string =>
   codigos.replace(/\p{L}/gu, (c) => `[${c.toUpperCase()}${c.toLowerCase()}]`);
@@ -157,16 +163,93 @@ const RE_PRICE_DA_ORG = {
   AOA: precosDaOrg(
     codigo(`${caixaLivre('Kz')}|${caixaLivre('AOA')}`),
     `${caixaLivre('Kz')}|${caixaLivre('AOA')}|[Kk]wanzas?`,
-    `\\d{1,3}(?:[\\u0020\\u00a0\\u202f]\\d{3})+(?:,\\d+)?|${NUMERO}`,
+    NUMERO_COM_MILHAR_POR_ESPACO,
   ),
+  ARS: precosDaOrg(
+    `${codigo(caixaLivre('ARS'))}|${cifraSemCodigo('USD|US|U|R')}`,
+    `${caixaLivre('ARS')}|[Pp]esos?`,
+    NUMERO_OU_FRACAO,
+  ),
+  // "$U 500" e "U$ 500" são coisas opostas no Uruguai: peso e dólar.
+  UYU: precosDaOrg(
+    `${codigo(caixaLivre('UYU'))}|${cifraSemCodigo('USD|US|U|R')}[Uu]?`,
+    `${caixaLivre('UYU')}|[Pp]esos?`,
+    NUMERO_OU_FRACAO,
+  ),
+  DOP: precosDaOrg(
+    `${codigo(caixaLivre('DOP'))}|${cifraSemCodigo('USD|US|U|R')}`,
+    `${caixaLivre('DOP')}|[Pp]esos?`,
+    NUMERO_OU_FRACAO,
+  ),
+  BOB: precosDaOrg(
+    `${codigo(`${caixaLivre('BOB')}|${caixaLivre('Bs')}\\.?`)}`,
+    `${caixaLivre('BOB')}|${caixaLivre('Bs')}|[Bb]olivianos?`,
+    NUMERO,
+  ),
+  // O `Intl` de es-CR escreve o milhar por ESPAÇO ("₡1 234,50"), como o kwanza.
+  CRC: precosDaOrg(
+    `₡|${codigo(caixaLivre('CRC'))}`,
+    `₡|${caixaLivre('CRC')}|[Cc]ol[óo]n(?:es)?`,
+    NUMERO_COM_MILHAR_POR_ESPACO,
+  ),
+  // `Q`, `L` e `C$` só maiúsculos: "q 5" é o "que" abreviado e "5 l" é litro.
+  GTQ: precosDaOrg(codigo(`${caixaLivre('GTQ')}|Q\\.?`), `${caixaLivre('GTQ')}|[Qq]uetzal(?:es)?`, NUMERO),
+  HNL: precosDaOrg(
+    codigo(`${caixaLivre('HNL')}|${caixaLivre('Lps')}\\.?|L\\.?`),
+    `${caixaLivre('HNL')}|${caixaLivre('Lps')}|[Ll]empiras?`,
+    NUMERO,
+  ),
+  NIO: precosDaOrg(codigo(`${caixaLivre('NIO')}|C\\$`), `${caixaLivre('NIO')}|[Cc][óo]rdobas?`, NUMERO),
 };
-// Centavos de dólar e de peso por extenso ou `¢` ("99¢", "99 cents", "50 centavos"): o
+// Hryvnia, só na org em UAH: "1500 грн", "1 500 ₴", "450 гривень", "₴450", "2 тис. грн". O
+// milhar é espaço. Numa faixa ("від 500 до 700 грн") as duas pontas são preço: o piso vale
+// para a de baixo.
+const NUMERO_UAH = `\\d{1,3}(?:[\\u0020\\u00a0\\u202f]\\d{3})+(?:[.,]\\d{1,2}(?!\\d))?|${NUMERO}`;
+const MULT_UAH = '(?:\\s?(тис(?:яч[аі]?|\\.)?|[кk](?!\\p{L})))?';
+// Pela raiz: "гривня" flexiona ("1 гривню", "5 гривнями"); o genitivo plural "гривень" tem
+// a vogal no meio e não começa por "гривн".
+const SINAL_UAH = '(?:грн|гривень|гривн\\p{L}*|₴|[Uu][Aa][Hh])(?![\\p{L}\\p{N}])';
+const RE_PRICE_UAH: readonly RegExp[] = [
+  new RegExp(`(?<![\\p{L}\\p{N}.,])(${NUMERO_UAH})${MULT_UAH}\\s*${SINAL_UAH}`, 'giu'),
+  new RegExp(
+    `(?<![\\p{L}\\p{N}.,])(${NUMERO_UAH})${MULT_UAH}(?=\\s*(?:до|[-–—])\\s*(?:${NUMERO_UAH})${MULT_UAH}\\s*${SINAL_UAH})`,
+    'giu',
+  ),
+  new RegExp(`(?<![\\p{L}\\p{N}])(?:₴|грн\\.?|UAH)\\s?(${NUMERO_UAH})${MULT_UAH}(?![\\p{L}\\p{N}])`, 'giu'),
+];
+export type MoedaLidaSoNaOrg = keyof typeof RE_PRICE_DA_ORG;
+/** A moeda cujo preço só é lido na organização que a usa (o sol tem leitor próprio). */
+export const ehLidaSoNaOrg = (moeda: string | undefined): moeda is MoedaLidaSoNaOrg =>
+  moeda !== undefined && Object.hasOwn(RE_PRICE_DA_ORG, moeda);
+/**
+ * O sinal da moeda como marcador de promessa ao lado de um numeral que a trava não lê ("Q Ⅻ").
+ * Por org, como a leitura: em português "Bob" é nome e "L" é tamanho.
+ */
+const MARCADOR_DA_ORG: Partial<Record<MoedaLidaSoNaOrg, RegExp>> = {
+  ARS: /(?<!\p{L})ars(?!\p{L})/iu,
+  UYU: /(?<!\p{L})uyu(?!\p{L})/iu,
+  DOP: /(?<!\p{L})dop(?!\p{L})/iu,
+  BOB: /(?<!\p{L})(?:bob|bs|bolivianos?)(?!\p{L})/iu,
+  CRC: /₡|(?<!\p{L})(?:crc|col[óo]n(?:es)?)(?!\p{L})/iu,
+  GTQ: /(?<!\p{L})(?:Q|gtq|GTQ|[Qq]uetzal(?:es)?)(?!\p{L})/u,
+  HNL: /(?<!\p{L})(?:L|[Ll]ps|LPS|hnl|HNL|[Ll]empiras?)(?!\p{L})/u,
+  NIO: /(?<!\p{L})(?:nio|c[óo]rdobas?)(?!\p{L})/iu,
+};
+// Centavos por extenso ou `¢` ("99¢", "99 cents", "50 centavos", "50 centésimos" no Uruguai): o
 // número já é o valor em centavos.
-const RE_CENTAVOS = /(?<![\p{L}\p{N}.,])(\d+)[   ]?(?:¢|[Cc]ents?|[Cc]entavos?)(?![\p{L}\p{N}])/gu;
+const RE_CENTAVOS = /(?<![\p{L}\p{N}.,])(\d+)[   ]?(?:¢|[Cc]ents?|[Cc]entavos?|[Cc][ée]nt[ei]simos?|[Cc][ée]ntimos?)(?![\p{L}\p{N}])/gu;
 // Desconto: exige a palavra "desconto"/"off" adjacente ao percentual (conservador —
 // "100% satisfação" não é desconto).
 const RE_DISCOUNT_PREFIX = /desconto\s+(?:de\s+)?(\d{1,3})\s*(?:%|por\s*cento)/gi;
 const RE_DISCOUNT_SUFFIX = /(\d{1,3})\s*(?:%|por\s*cento)\s*(?:de\s+)?(?:desconto|off)/gi;
+// ucraniano: "знижку 30%" / "30% знижки". Entre a palavra e o número vale o espaço (quebra de
+// linha inclusive, "знижку на\n90%") ou um trecho curto ("знижка до 50%", "знижка: 50%",
+// "знижка становить 50%"), sem dígito e sem fim de frase ou vírgula: "Знижки немає, 100%
+// передоплата" não é desconto. A flexão tem teto (`\p{L}{0,6}` cobre "знижками"): sem ele, o
+// custo em texto longo deixa de ser linear.
+const RE_DISCOUNT_UK_PREFIX =
+  /знижк\p{L}{0,6}(?:\s+(?:(?:у|в|на)\s+)?|[^\d.,;!?\n]{1,20})(\d{1,3})\s*(?:%|відсотк\p{L}*)/giu;
+const RE_DISCOUNT_UK_SUFFIX = /(\d{1,3})\s*(?:%|відсотк\p{L}*)\s+знижк/giu;
 // Parcelamento REAL: exige contexto de PAGAMENTO adjacente ao "Nx"/"N vezes" — mesmo
 // rigor do desconto (que exige "desconto"/"off"). Sem o contexto, "10x mais rápido" /
 // "3x crescimento" são copy de marketing, NÃO parcela (evita falso-positivo). Dois lados:
@@ -231,7 +314,7 @@ const temNumeralEspecial = (texto: string): boolean =>
   [...texto].some(ehNumeralEspecial);
 const POTENCIA_DE_UNIDADE = /(?<!\p{L})(?:m|cm|mm|km)[²³](?![\p{L}\p{N}])/gu;
 const MARCADOR_DE_PROMESSA = new RegExp(
-  '[$€¢%]|S/|(?<!\\p{L})(?:x|vezes|parcel\\p{L}*|desconto|off|reais|real|euros?|d[óo]lar(?:es)?|dollars?|pesos?|soles?|kwanzas?|cents?|centavos?|kz|usd|mxn|aoa|pen|eur|brl|mn)(?!\\p{L})',
+  '[$€¢%₴]|S/|(?<!\\p{L})(?:грн|гривень|гривн\\p{L}*|uah|знижк\\p{L}*)|(?<!\\p{L})(?:x|vezes|parcel\\p{L}*|desconto|off|reais|real|euros?|d[óo]lar(?:es)?|dollars?|pesos?|soles?|kwanzas?|cents?|centavos?|kz|usd|mxn|aoa|pen|eur|brl|mn)(?!\\p{L})',
   'iu',
 );
 
@@ -264,8 +347,10 @@ export function extractPromises(texto: string, moedaDaOrg?: string): DetectedPro
   const semFormato = texto.replace(/\p{Cf}/gu, '');
   const body = normalizarParaLeitura(texto);
   const out: DetectedPromise[] = [];
+  // "AR$ 1.500" é peso argentino, e termina em "R$": na org em ARS não conta também como real.
+  const paraReal = moedaDaOrg === 'ARS' ? body.replace(/(?<!\p{L})AR(?=\$)/giu, '') : body;
   for (const re of [RE_PRICE_RS, RE_PRICE_REAIS])
-    for (const cents of collect(re, body, (m) => moneyToCents(m[1] ?? '0') * fator(m[2])))
+    for (const cents of collect(re, paraReal, (m) => moneyToCents(m[1] ?? '0') * fator(m[2])))
       out.push({ kind: 'price', value: cents });
   for (const re of [RE_PRICE_EUR_PREFIX, RE_PRICE_EUR_SUFFIX])
     for (const cents of collect(re, body, (m) => moneyToCents(m[1] ?? '0')))
@@ -282,7 +367,7 @@ export function extractPromises(texto: string, moedaDaOrg?: string): DetectedPro
   // qualquer das duas achar.
   const semUrl = body.replace(/(?<!\p{L})[a-z][a-z0-9+.-]*:\/\/[^\s)\]>]+/giu, '\u0000');
   const leituras = semUrl === body ? [body] : [body, semUrl];
-  if (moedaDaOrg === 'USD' || moedaDaOrg === 'MXN' || moedaDaOrg === 'AOA') {
+  if (ehLidaSoNaOrg(moedaDaOrg)) {
     const daOrg: number[] = [];
     for (const [i, t] of leituras.entries()) {
       const achados: number[] = [];
@@ -297,12 +382,23 @@ export function extractPromises(texto: string, moedaDaOrg?: string): DetectedPro
     }
     for (const cents of daOrg) out.push({ kind: 'price', value: cents, moeda: moedaDaOrg });
   }
+  if (moedaDaOrg === 'UAH')
+    for (const re of RE_PRICE_UAH)
+      for (const cents of collect(re, body, (m) => {
+        const c = parseReaisToCents(m[1] ?? '', 'UAH');
+        return c === null ? -1 : c * (m[2] ? 1000 : 1);
+      }))
+        if (cents >= 0) out.push({ kind: 'price', value: cents, moeda: 'UAH' });
   // ponytail: "2 100 Kz" com espaço comum é lido só como 2.100. A quantidade colada ao preço
   // ("2" e "100 Kz") escapa; ler também o último grupo vetava todo preço redondo ("15 000 Kz"
   // virava 0 Kz). Teto conhecido, declarado no PR #6748.
   for (const pct of collect(RE_DISCOUNT_PREFIX, body, (m) => Number(m[1])))
     out.push({ kind: 'discount', value: pct });
   for (const pct of collect(RE_DISCOUNT_SUFFIX, body, (m) => Number(m[1])))
+    out.push({ kind: 'discount', value: pct });
+  for (const pct of collect(RE_DISCOUNT_UK_PREFIX, body, (m) => Number(m[1])))
+    out.push({ kind: 'discount', value: pct });
+  for (const pct of collect(RE_DISCOUNT_UK_SUFFIX, body, (m) => Number(m[1])))
     out.push({ kind: 'discount', value: pct });
   // Dedup por valor: "em 12x sem juros" casa prefix E suffix — a mesma parcela não vira
   // duas detecções (o veto só compara o valor contra o teto da tabela).
@@ -316,7 +412,10 @@ export function extractPromises(texto: string, moedaDaOrg?: string): DetectedPro
   // dizer o motivo certo.
   if (
     (temNumeralEspecial(semFormato.replace(POTENCIA_DE_UNIDADE, '')) || EMOJI_NUMERO_COLADO.test(semMarcas(texto))) &&
-    (out.length > 0 || MARCADOR_DE_PROMESSA.test(body) || MARCADOR_DE_PROMESSA.test(semFormato))
+    (out.length > 0 ||
+      MARCADOR_DE_PROMESSA.test(body) ||
+      MARCADOR_DE_PROMESSA.test(semFormato) ||
+      (ehLidaSoNaOrg(moedaDaOrg) && MARCADOR_DA_ORG[moedaDaOrg]?.test(semFormato) === true))
   )
     out.unshift({ kind: 'unreadable', value: 0 });
   return out;

@@ -19,9 +19,10 @@
 export const DEFAULT_APP_NAME = "DeskcommCRM";
 
 /**
- * O endereço do repositório do produto. NÃO é exportado de propósito: a única
- * saída é `enderecoDoPedidoDeEstrela`, logo abaixo de `marcaEhADoProduto`, então
- * não existe caminho para ele chegar a uma tela sem passar pela marca. A catraca
+ * O endereço do repositório do produto. NÃO é exportado de propósito: as únicas
+ * saídas são `enderecoDoPedidoDeEstrela` e `enderecoDaDocumentacao`, as duas
+ * atrás de `marcaEhADoProduto`, então não existe caminho para ele chegar a uma
+ * tela sem passar pela marca. A catraca
  * de `tests/unit/branding.test.ts` cobra que este seja o único arquivo varrido
  * com o endereço (categoria de host `PRODUTO`).
  */
@@ -149,6 +150,21 @@ export function caminhoNoRepositorioDoProduto(link: URL): string | null {
   const repositorio = new URL(ENDERECO_DO_PROJETO);
   if (link.origin !== repositorio.origin || !link.pathname.startsWith(`${repositorio.pathname}/`)) return null;
   return link.pathname.slice(repositorio.pathname.length);
+}
+
+/**
+ * O endereço de um guia no repositório do produto, ou `null` quando a marca da
+ * instalação não é a do produto: numa instalação revendida, nem o painel de
+ * quem a opera aponta para o GitHub do produto — mesma regra do pedido de
+ * estrela. A tela recebe o link pronto e some com ele quando vem `null`.
+ */
+export function enderecoDaDocumentacao(
+  caminho: string,
+  marcaDaInstalacao: Pick<Branding, "name" | "logoUrl">,
+): string | null {
+  if (!marcaEhADoProduto(marcaDaInstalacao)) return null;
+  const limpo = caminho.replace(/^\/+/, "");
+  return `${ENDERECO_DO_PROJETO}/blob/main/${limpo}`;
 }
 
 export function branding(): Branding {

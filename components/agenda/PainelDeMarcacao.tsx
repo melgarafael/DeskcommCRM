@@ -885,7 +885,7 @@ export function PainelDeMarcacao({
           {permiteEscolherDuracao ? null : (
             <div className="flex items-center gap-1.5">
               <Clock size={14} aria-hidden />
-              <dd className="tabular-nums">{duracaoMin} minutos</dd>
+              <dd className="tabular-nums">{duracaoMin} {t("minutos")}</dd>
             </div>
           )}
           {local ? (

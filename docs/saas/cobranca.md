@@ -182,6 +182,35 @@ Aba **Planos**:
 - Plano negociado com um só cliente: **Esconder das empresas**. Ele ganha o selo "Só você
   atribui", e a empresa não o vê nem o escolhe.
 
+### Modelos de IA nos planos
+
+A lista **Modelos de IA incluídos nos planos** (em **Cobrança › Planos**) é **única para todos os
+planos**. Ela controla quais modelos as empresas podem escolher usando a chave de IA da sua
+instalação:
+
+- **Nenhum modelo marcado:** não há limite — as empresas podem escolher qualquer modelo que a chave
+  da instalação alcance.
+- **Exemplo prático:** você marca só os modelos mais econômicos (por exemplo, `GPT-5.6 Luna` ou
+  equivalente barato) na lista dos planos. Todas as empresas com plano ativo usam esses modelos com
+  a sua chave, dentro do **Teto de uso de IA por mês (US$)** de cada plano.
+- **O que a empresa vê quando tenta outro modelo:** no seletor do agente, os modelos fora da lista
+  aparecem com o selo **"Pede chave própria"**, e tentar publicar um agente com modelo fora da lista
+  (sem chave própria) é recusado.
+- **Três saídas quando uma empresa precisa de outro modelo:**
+  1. Escolher um modelo da lista incluída nos planos.
+  2. A própria empresa cadastrar a chave dela (BYOK) daquele provedor — nesse caso, a lista do plano
+     não bloqueia e o teto não trava o que roda com a chave dela. O gasto, porém, soma no mês: numa
+     empresa que usa as duas chaves, o teto chega antes para o que roda com a sua.
+  3. Você liberar o modelo só para aquela empresa em **Empresas › [Empresa]**, no quadro
+     **Modelos de IA só para esta empresa**. A sua chave paga e o gasto entra no teto de uso de IA
+     do plano dela (com um modelo mais caro, o teto chega antes).
+- **O que fica fora da regra:** o modelo padrão de nascimento do produto, empresas sem plano
+  (isentas) e instalações com a cobrança desligada.
+- **Prazo de transição (01/02/2027):** agentes que já estavam atendendo com um modelo fora da lista
+  antes de **30/12/2026** seguem funcionando, com aviso na Central, até **01/02/2027**. A partir
+  dessa data, precisam usar um modelo incluído, ter liberação extra na empresa ou cadastrar chave
+  própria.
+
 ### Página de vendas e link de cadastro
 
 O caminho que já funciona: a página de vendas fica no domínio principal
@@ -367,6 +396,11 @@ endereço, e quem se cadastra por ele nasce ligado a quem indicou.
   Teste grátis, atraso e cancelamento aparecem na lista com zero — a pessoa vê a indicação
   dela sem o sistema prometer o que não entrou. O padrão é **20% do preço do plano**; o valor
   é calculado em centavos e somado **por moeda** (real, dólar e euro não se misturam).
+- **Plano anual.** O valor mostrado é sempre o **do mês**, então a comissão do ano é dividida
+  por 12: um plano de R$ 1.200,00 por ano, a 20%, rende R$ 20,00 por mês enquanto a assinatura
+  estiver paga, e não R$ 240,00 todo mês. Cada parcela é arredondada no centavo, e a soma das doze
+  pode diferir da comissão do ano em até 6 centavos por assinatura. Se a assinatura é cancelada
+  antes do fim do ano, as parcelas param quando ela deixa de estar ativa.
 - **O pagamento da comissão fica fora do sistema.** O DeskcommCRM calcula o **a receber** de
   cada indicador (`relatorioDoIndicador`) e o mostra na tela da empresa-cliente, com as
   empresas que ela indicou, se a assinatura de cada uma está paga e a comissão — sem o dono

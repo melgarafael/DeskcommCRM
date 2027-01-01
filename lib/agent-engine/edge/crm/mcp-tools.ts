@@ -129,6 +129,8 @@ export async function buildMcpTurnTools(
      * desliga e nada muda.
      */
     camposDaFicha?: readonly CustomFieldDef[];
+    /** Ver `McpContext.entregarCobranca`. Ausente = este turno não cobra. */
+    entregarCobranca?: McpContext['entregarCobranca'];
   },
 ): Promise<McpTurnTools | null> {
   const callbackFiltered = filtrarToolsComCallbackDesabilitado(
@@ -194,6 +196,7 @@ export async function buildMcpTurnTools(
       ...(agentConfig.operationMode === 'assisted' ? { operation_mode: 'assisted' as const } : {}),
     },
     apiTokenId: ephemeral.id,
+    ...(options?.entregarCobranca ? { entregarCobranca: options.entregarCobranca } : {}),
     requestId: ids.jobId,
     supabase: cfg.supabase,
   };

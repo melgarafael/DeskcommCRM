@@ -320,7 +320,7 @@ async function entregarAoProvedor(
     // esta releitura e o `enviar` não fecha: está declarada no cabeçalho.
     const relida = await revalidar(admin, campanha, agora, "sending");
     // Cancelar um rascunho no provedor não o trava (o `cancelar` dele responde
-    // 400), e subir uma lista longa leva tempo: quem cancelou ou pausou nesse
+    // "não dá neste estado"), e subir uma lista longa leva tempo: quem cancelou ou pausou nesse
     // meio tempo tem de vencer, porque depois do `enviar` a lista inteira saiu.
     const status = await statusDaCampanha(admin, campanha.id);
     if (status !== "running") {
@@ -342,11 +342,11 @@ async function entregarAoProvedor(
     }
     estado = (await ops.enviar(id)).estado;
   } catch (err) {
-    // 400 é "não dá neste estado" — a mesma leitura que o `cancelar` já faz. Com
-    // duas rodadas sobrepostas, as duas leem `draft` e as duas mandam: a segunda
-    // recebe 400 porque a primeira JÁ mandou. Pausar aqui congelaria a campanha
+    // "Não dá neste estado" — a mesma leitura que o `cancelar` já faz. Com duas
+    // rodadas sobrepostas, as duas leem `draft` e as duas mandam: a segunda é
+    // recusada porque a primeira JÁ mandou. Pausar aqui congelaria a campanha
     // com o provedor entregando; quem decide é o estado relido.
-    if (err instanceof ErroDaTransmissao && err.status === 400) {
+    if (err instanceof ErroDaTransmissao && err.ehEstadoQueNaoPermite) {
       const relido = await ops.ler(id).catch(() => null);
       if (relido && relido.estado !== "draft") {
         return await acompanhar(admin, campanha, ops, id, relido.estado, agora);

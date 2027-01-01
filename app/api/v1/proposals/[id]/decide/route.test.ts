@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { fail } from "@/lib/api/wrappers";
 
@@ -29,6 +29,7 @@ const CONTACT_ID = "88888888-8888-4888-8888-888888888888";
 
 interface MundoOpts {
   status?: string;
+  validUntil?: string | null;
   leadValueCentsAntes?: number;
   suporteReadOnly?: boolean;
   /** D10: proposta órfã — o negócio foi apagado (lead_id virou null). */
@@ -44,6 +45,7 @@ function montarMundoDeDecisao(opts: MundoOpts = {}) {
     lead_id: opts.leadIdNulo ? null : LEAD_ID,
     contact_id: CONTACT_ID,
     status: opts.status ?? "enviada",
+    valid_until: opts.validUntil ?? null,
     numero: 1,
     ano: 2026,
     total_cents: 500000,
@@ -67,10 +69,12 @@ function montarMundoDeDecisao(opts: MundoOpts = {}) {
             [...filtros].every(([campo, valor]) => linha[campo] === valor);
 
           if (!matchesAllFilters(proposta)) return { data: null, error: null };
+          if (Object.keys(atualizacao).length === 0) return { data: { ...proposta }, error: null };
           Object.assign(proposta, atualizacao);
           propostaAtualizada = { ...proposta };
           return { data: { ...proposta }, error: null };
         }
+        if (tabela === "organizations") return { data: { timezone: "America/Sao_Paulo" }, error: null };
         throw new Error(`Tabela inesperada: ${tabela}`);
       };
 
@@ -82,6 +86,12 @@ function montarMundoDeDecisao(opts: MundoOpts = {}) {
         },
         eq: (campo: string, valor: unknown) => {
           filtros.set(campo, valor);
+          return query;
+        },
+        or: (expressao: string) => {
+          const corte = /^valid_until\.is\.null,valid_until\.gte\.(\S+)$/.exec(expressao)?.[1];
+          if (!corte) throw new Error(`filtro inesperado: ${expressao}`);
+          if (proposta.valid_until !== null && proposta.valid_until < corte) filtros.set("id", null);
           return query;
         },
         maybeSingle: executar,
@@ -195,6 +205,29 @@ describe("POST /api/v1/proposals/[id]/decide", () => {
     const mundo = montarMundoDeDecisao({ status: "rascunho" });
     const res = await mundo.POST({ decisao: "aceita" });
     expect(res.status).toBe(409);
+  });
+
+  // 01:30 UTC de 24/12 ainda é 23/12 em São Paulo: o dia que vale é o da organização.
+  describe("validade", () => {
+    beforeEach(() => vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-24T01:30:00.000Z") }));
+    afterEach(() => vi.useRealTimers());
+
+    it("vencida e ainda não varrida: o aceite responde 409 e nada é gravado", async () => {
+      const mundo = montarMundoDeDecisao({ validUntil: "2026-12-22" });
+      const res = await mundo.POST({ decisao: "aceita" });
+      expect(res.status).toBe(409);
+      expect(mundo.propostaAtualizada).toBeNull();
+    });
+
+    it("no último dia de validade, no fuso da organização: aceita", async () => {
+      const mundo = montarMundoDeDecisao({ validUntil: "2026-12-23" });
+      expect((await mundo.POST({ decisao: "aceita" })).status).toBe(200);
+    });
+
+    it("vencida: a recusa do cliente continua registrável", async () => {
+      const mundo = montarMundoDeDecisao({ validUntil: "2026-12-22" });
+      expect((await mundo.POST({ decisao: "recusada" })).status).toBe(200);
+    });
   });
 
   it("respeita recusa de suporte antes de decidir", async () => {

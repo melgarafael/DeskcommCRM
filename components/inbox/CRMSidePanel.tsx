@@ -7,6 +7,7 @@ import { AcervoSearch } from "./AcervoSearch";
 import { LeadEnrichment } from "./LeadEnrichment";
 import { AnuncioDoContato, type AnuncioDeOrigem, type AnuncioMaisRecente } from "./AnuncioDoContato";
 import { UltimasComprasDoContato } from "@/components/contacts/UltimasCompras";
+import { CobrancasDoCliente } from "@/components/pagamentos/CobrancasDoCliente";
 import { HospedagemDoContato } from "./HospedagemDoContato";
 import type { ProspectEnrichment } from "@/lib/prospecting/schema";
 import type { PersonalizacaoProspeccao } from "@/lib/prospecting/personalizar";
@@ -525,6 +526,13 @@ function InboxLeadEditor({
    * mesma tela de antes. `sufixo` entra traduzido porque a frase é da tela, e a
    * regra de qual texto cabe em qual periodicidade é do módulo puro.
    */
+  /**
+   * O valor ÚNICO, na mesma régua da mensalidade: a moeda escolhe a escrita
+   * (lib/money.ts; doc 597). O `formatMoney` local escrevia sempre em pt-BR, e a
+   * linha saía `US$ 1.234,56 + $1,234.56/mês`.
+   */
+  const valorUnicoDoNegocio = (l: LeadRow) =>
+    l.value_cents == null ? "—" : formatValorDoNegocio(l.value_cents, l.currency ?? MOEDA_PADRAO);
   const recorrenteDoNegocio = (l: LeadRow) =>
     rotuloDaRecorrencia(l.recurring_value_cents, l.recurring_period, l.currency ?? "BRL", {
       sufixo: t("/mês"),
@@ -553,7 +561,7 @@ function InboxLeadEditor({
                     {ondeEstaOLead(l)}
                   </div>
                   <div className="text-muted-foreground">
-                    {status(l)} · {formatMoney(l.value_cents, l.currency)}
+                    {status(l)} · {valorUnicoDoNegocio(l)}
                     {/* A MENSALIDADE ao lado do valor único (fatia 1 da #3602):
                         os dois aparecem, e o negócio de valor único fica sem
                         este trecho — nada de "/mês" inventado. */}
@@ -577,7 +585,7 @@ function InboxLeadEditor({
               negócio, que antes não mostrava valor nenhum no painel (fatia 1
               da #3602: quem atende precisa ver o contrato sem abrir o quadro). */}
           <p data-testid="inbox-lead-unico-valor">
-            {formatMoney(ativo.value_cents, ativo.currency)}
+            {valorUnicoDoNegocio(ativo)}
             {recorrenteDoNegocio(ativo) && <> + {recorrenteDoNegocio(ativo)}</>}
           </p>
           <p className={CLASSES_DE_ONDE_ESTA} title={ondeEstaOLead(ativo)}>
@@ -1954,6 +1962,8 @@ export function CRMSidePanel({
     compras: contactId && !contact?.is_anonymized ? (
       <>
         <UltimasComprasDoContato contactId={contactId} />
+        {/* ponytail: as cobranças moram no bloco das compras; id próprio na lateral se alguém pedir para mover só uma. */}
+        <CobrancasDoCliente contactId={contactId} />
         <Separator />
       </>
     ) : null,

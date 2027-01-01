@@ -31,15 +31,19 @@ import {
   type PrioridadeDaTarefa,
   type SituacaoDaTarefa,
   type Tarefa,
+  TIPOS_DA_TAREFA,
+  type TipoDaTarefa,
 } from "@/lib/tarefas/tipos";
 import { rotuloDoMembro } from "@/lib/users/rotulo-do-atendente";
+
+import { rotulosDoTipo } from "./rotulos-do-tipo";
 
 type Props = {
   aberto: boolean;
   aoMudarAbertura: (aberto: boolean) => void;
   /** `YYYY-MM-DD` vindo do clique numa célula do calendário. */
   prazoSugerido?: string;
-  sugestao?: { title: string; description: string; hora: string | null };
+  sugestao?: { title: string; description: string; hora: string | null; vinculo?: string };
   aoSalvar: (entrada: NovaTarefa) => Promise<unknown>;
   leadId?: string | null;
   contactId?: string | null;
@@ -62,6 +66,7 @@ type Props = {
 
 /** O valor do "ninguém" no Select — o Radix não aceita item com valor vazio. */
 const NINGUEM = "__ninguem__";
+const SEM_TIPO = "__sem_tipo__";
 
 /**
  * O valor do "não repete" na régua da repetição (#4595).
@@ -151,6 +156,7 @@ export function FormularioDeTarefa({
   const [descricao, setDescricao] = useState(tarefa?.description ?? sugestao?.description ?? "");
   const [dia, setDia] = useState(tarefa?.due_date ? prazoInicial.dia : (prazoSugerido ?? ""));
   const [hora, setHora] = useState((!editando && sugestao?.hora) || prazoInicial.hora);
+  const [tipo, setTipo] = useState<TipoDaTarefa | typeof SEM_TIPO>(tarefa?.task_type ?? SEM_TIPO);
   const [prioridade, setPrioridade] = useState<PrioridadeDaTarefa>(tarefa?.priority ?? "medium");
   const [situacao, setSituacao] = useState<SituacaoDaTarefa>(tarefa?.status ?? "pending");
   const responsavelInicial = (editando ? tarefa?.assigned_to : responsavelPadrao) ?? NINGUEM;
@@ -234,6 +240,7 @@ export function FormularioDeTarefa({
           patch.description = descricao.trim() || null;
         }
         if (dia !== prazoInicial.dia || (dia && hora !== prazoInicial.hora)) patch.due_date = prazo;
+        if (tipo !== (tarefa.task_type ?? SEM_TIPO)) patch.task_type = tipo === SEM_TIPO ? null : tipo;
         if (prioridade !== tarefa.priority) patch.priority = prioridade;
         if (situacao !== tarefa.status) patch.status = situacao;
         if (recurrence !== undefined) patch.recurrence = recurrence;
@@ -246,6 +253,7 @@ export function FormularioDeTarefa({
           due_date: prazo,
           priority: prioridade,
           status: situacao,
+          ...(tipo !== SEM_TIPO ? { task_type: tipo } : {}),
           ...(recurrence !== undefined ? { recurrence } : {}),
           lead_id: leadId ?? null,
           contact_id: contactId ?? null,
@@ -267,9 +275,27 @@ export function FormularioDeTarefa({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{editando ? t("Editar tarefa") : t("Nova tarefa")}</DialogTitle>
+          {sugestao?.vinculo && <p className="text-sm break-words">{sugestao.vinculo}</p>}
         </DialogHeader>
 
         <form onSubmit={enviar} className="space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="tarefa-tipo">{t("Tipo")}</Label>
+            <Select value={tipo} onValueChange={(v) => setTipo(v as TipoDaTarefa | typeof SEM_TIPO)}>
+              <SelectTrigger id="tarefa-tipo">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={SEM_TIPO}>{t("Sem tipo")}</SelectItem>
+                {TIPOS_DA_TAREFA.map((codigo) => (
+                  <SelectItem key={codigo} value={codigo}>
+                    {rotulosDoTipo(t)[codigo]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
           <div className="space-y-1.5">
             <Label htmlFor="tarefa-titulo">{t("O que precisa ser feito")}</Label>
             <Input

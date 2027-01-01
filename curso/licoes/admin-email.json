@@ -37,7 +37,7 @@
             {
               "alvo": {
                 "role": "heading",
-                "nome": "Servidor de e-mail desta instalação",
+                "nome": "E-mail da instalação",
                 "exato": true
               },
               "rotulo": "Vale para a instalação inteira",
@@ -57,7 +57,7 @@
         {
           "id": "p2",
           "titulo": "A situação do envio",
-          "texto": "No fim do quadro, ao lado dos botões, uma frase diz por onde o e-mail está saindo agora. Aqui ela avisa que nenhum caminho está configurado. Nesse caso, quem convida alguém para a equipe recebe um link para copiar e mandar à pessoa, em vez de o convite chegar na caixa de entrada dela. Quando o servidor próprio estiver salvo com o endereço e o e-mail do remetente preenchidos, a frase muda para \"Em uso: o e-mail está saindo por este servidor.\". Se o e-mail sair pelo serviço externo, ela avisa isso.",
+          "texto": "Logo abaixo do título, a tela diz por onde o e-mail está saindo. Aqui o aviso conta que nenhum e-mail sai por enquanto. Nesse caso, quem convida alguém para a equipe recebe um link para copiar e mandar à pessoa. Depois de configurar, o aviso dá lugar a um selo: \"Em uso: servidor próprio\" ou \"Em uso: serviço externo\".",
           "antes": [],
           "destaques": [
             {
@@ -72,25 +72,28 @@
         {
           "id": "p3",
           "titulo": "Os dois caminhos",
-          "texto": "Há dois jeitos de mandar e-mail. O primeiro é o seu próprio servidor de e-mail, no quadro de cima. O segundo é um \"Serviço externo de envio\", no quadro de baixo: uma empresa que entrega o e-mail por você. Basta um dos dois. Se os dois estiverem configurados, o servidor próprio tem preferência, mesmo que os dados dele estejam errados: o sistema não volta sozinho ao serviço externo. Por isso, depois de salvar o servidor próprio, teste sempre.",
-          "antes": [
-            {
-              "acao": "rolar",
-              "alvo": {
-                "testid": "email-servico-externo"
-              }
-            }
-          ],
+          "texto": "Há dois jeitos de mandar e-mail, um em cada aba. \"Servidor próprio\" usa a caixa de e-mail da sua hospedagem. \"Serviço externo\" usa uma empresa que entrega o e-mail por você, com o passo a passo na própria tela. Basta um dos dois. Se os dois estiverem configurados, o servidor próprio tem preferência, mesmo que os dados dele estejam errados. Por isso, depois de salvar o servidor próprio, teste sempre.",
+          "antes": [],
           "destaques": [
             {
               "alvo": {
-                "testid": "email-servico-externo"
+                "role": "tab",
+                "nome": "Servidor próprio",
+                "exato": true
               },
-              "rotulo": "Serviço externo de envio",
+              "rotulo": "A caixa da sua hospedagem",
+              "tipo": "caixa"
+            },
+            {
+              "alvo": {
+                "role": "tab",
+                "nome": "Serviço externo",
+                "exato": true
+              },
+              "rotulo": "Uma empresa que entrega por você",
               "tipo": "caixa"
             }
-          ],
-          "dica": "A frase cinza abaixo de \"Chave do serviço de e-mail\" diz que sem ela nenhum e-mail sai. Isso só vale quando o quadro do seu servidor próprio está vazio. Com o servidor próprio salvo, a chave não é necessária."
+          ]
         }
       ]
     },
@@ -271,7 +274,7 @@
     {
       "id": "servico-externo",
       "titulo": "Usando um serviço externo de envio",
-      "objetivo": "Configurar o serviço externo de envio em vez do servidor próprio e saber voltar ao valor do arquivo de instalação.",
+      "objetivo": "Configurar o serviço externo de envio em vez do servidor próprio e saber apagar o que foi salvo.",
       "papel": "admin",
       "busca": [
         "serviço externo de e-mail",
@@ -284,14 +287,16 @@
       "passos": [
         {
           "id": "p1",
-          "titulo": "Os dois campos do serviço",
-          "texto": "O quadro \"Serviço externo de envio\" tem dois campos, e os dois precisam estar preenchidos para funcionar. Hoje o sistema funciona com o serviço Resend (resend.com): é dele a chave aceita aqui. \"Chave do serviço de e-mail\" é o código que a Resend te dá; ele fica escondido e, depois de salvo, só aparecem os quatro últimos caracteres. \"Endereço que aparece como remetente\" é o e-mail que seus clientes veem, e precisa ser de um domínio que você confirmou na Resend. O selo \"Não configurado\" ao lado de cada um diz que nada foi definido ainda. A frase cinza abaixo da chave só vale se você não tiver salvo o servidor próprio, no quadro de cima.",
+          "titulo": "O passo a passo do serviço",
+          "texto": "Abra a aba \"Serviço externo\". O sistema funciona com a Resend (resend.com), e a tela mostra o passo a passo: criar a conta, confirmar o seu domínio e gerar a chave. Depois preencha os dois campos. \"Chave do serviço de e-mail\" é o código que a Resend te dá; ele fica escondido e, depois de salvo, só aparecem os quatro últimos caracteres. \"Endereço que aparece como remetente\" é o e-mail que seus clientes veem, e precisa ser do domínio que você confirmou.",
           "rota": "/admin/email",
           "antes": [
             {
-              "acao": "rolar",
+              "acao": "click",
               "alvo": {
-                "testid": "email-servico-externo"
+                "role": "tab",
+                "nome": "Serviço externo",
+                "exato": true
               }
             }
           ],
@@ -326,14 +331,8 @@
         {
           "id": "p2",
           "titulo": "Salvando um campo",
-          "texto": "Cada campo tem o seu próprio botão \"Salvar\": escreva e clique no botão da mesma linha. Na hora aparece o aviso \"Pronto, já está valendo.\". O campo de digitar volta a ficar vazio e, logo acima dele, surge a linha \"Agora:\" com o valor gravado. O selo passa a dizer \"Definido aqui nesta tela\" e aparece o botão \"Voltar ao padrão\". O que você salva aqui vale no lugar do que estiver no arquivo de instalação do servidor.",
+          "texto": "Cada campo tem o seu próprio botão \"Salvar\": escreva e clique no botão da mesma linha. Na hora aparece o aviso \"Pronto, já está valendo.\". O endereço continua no campo, o selo \"Não configurado\" some e aparece ao lado o botão que tira o valor.",
           "antes": [
-            {
-              "acao": "rolar",
-              "alvo": {
-                "testid": "email-servico-externo"
-              }
-            },
             {
               "acao": "fill",
               "alvo": {
@@ -358,25 +357,18 @@
           "destaques": [
             {
               "alvo": {
-                "css": "div.space-y-2:has(> div > label[for='config-RESEND_FROM_EMAIL'])"
+                "rotulo": "Endereço que aparece como remetente",
+                "exato": true
               },
               "rotulo": "Remetente gravado",
               "tipo": "caixa"
             },
             {
               "alvo": {
-                "texto": "Definido aqui nesta tela",
-                "exato": true
-              },
-              "rotulo": "Vale o que foi salvo aqui",
-              "tipo": "caixa"
-            },
-            {
-              "alvo": {
                 "testid": "voltar-RESEND_FROM_EMAIL"
               },
-              "rotulo": "Voltar ao padrão",
-              "tipo": "seta"
+              "rotulo": "Tira o que foi salvo",
+              "tipo": "caixa"
             }
           ],
           "clicar": {
@@ -385,13 +377,19 @@
         },
         {
           "id": "p3",
-          "titulo": "Voltar ao padrão",
-          "texto": "\"Voltar ao padrão\" apaga o que foi gravado nesta tela, e o sistema volta a usar o valor do arquivo de instalação do servidor. Aparece o aviso \"Voltou para o valor do arquivo de instalação.\". Como nesta demonstração o arquivo não tem esse valor, a linha \"Agora:\" some e o selo volta a \"Não configurado\". O botão \"Voltar ao padrão\" some até você salvar de novo.",
+          "titulo": "Apagar o que foi salvo",
+          "texto": "O botão ao lado do \"Salvar\" tira o valor desta tela. Ele se chama \"Usar o do servidor\" quando o servidor tem outro valor, e \"Apagar\" quando não tem. O sistema explica o efeito e pede confirmação. Como nesta demonstração o servidor não tem esse valor, o campo fica vazio e o selo volta a \"Não configurado\".",
           "antes": [
             {
               "acao": "click",
               "alvo": {
                 "testid": "voltar-RESEND_FROM_EMAIL"
+              }
+            },
+            {
+              "acao": "click",
+              "alvo": {
+                "testid": "confirmar-voltar-RESEND_FROM_EMAIL"
               }
             },
             {
@@ -402,7 +400,8 @@
           "destaques": [
             {
               "alvo": {
-                "css": "div.space-y-2:has(> div > label[for='config-RESEND_FROM_EMAIL'])"
+                "rotulo": "Endereço que aparece como remetente",
+                "exato": true
               },
               "rotulo": "De volta a \"Não configurado\"",
               "tipo": "caixa"

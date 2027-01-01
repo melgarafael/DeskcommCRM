@@ -543,7 +543,7 @@ async function lerLaco(admin: SupabaseClient, orgId: string, agora: Date): Promi
       .from("agent_case_events")
       .select("case_id, created_at")
       .eq("organization_id", orgId)
-      .eq("actor_kind", "user")
+      .eq("actor_kind", "human")
       .in("case_id", ids)
       .order("created_at", { ascending: true }),
   ]);

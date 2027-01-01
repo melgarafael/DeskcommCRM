@@ -174,6 +174,7 @@ async function runFlush(
     previousSummary: string;
     model?: string;
     llmOverride?: LlmResolveOverride;
+    modeloDoAmbiente?: true;
     notesIndexMaxTokens: number;
   },
   deps: {
@@ -192,6 +193,7 @@ async function runFlush(
       purpose: 'flush',
       ...(args.llmOverride ? { llmOverride: args.llmOverride } : {}),
       ...(args.model !== undefined ? { model: args.model } : {}),
+      ...(args.modeloDoAmbiente ? { modeloDoAmbiente: true as const } : {}),
       messages: [
         {
           role: 'user',
@@ -251,7 +253,7 @@ export async function maybeCompact(
   args: {
     context: LeadContext;
     previousSummary: string;
-    knobs: CompactionKnobs & { llmOverride?: LlmResolveOverride };
+    knobs: CompactionKnobs & { llmOverride?: LlmResolveOverride; modeloDoAmbiente?: true };
     notesIndexMaxTokens: number;
   },
   deps: {
@@ -275,6 +277,7 @@ export async function maybeCompact(
       previousSummary: args.previousSummary,
       ...(args.knobs.model !== undefined ? { model: args.knobs.model } : {}),
       ...(args.knobs.llmOverride ? { llmOverride: args.knobs.llmOverride } : {}),
+      ...(args.knobs.modeloDoAmbiente ? { modeloDoAmbiente: true as const } : {}),
       notesIndexMaxTokens: args.notesIndexMaxTokens,
     },
     deps,
@@ -292,6 +295,7 @@ export async function maybeCompact(
       // Provider/credencial vêm JUNTO do modelo quando ele foi herdado do agente
       // publicado — ver `aux-model-args.ts`.
       ...(args.knobs.llmOverride !== undefined ? { llmOverride: args.knobs.llmOverride } : {}),
+      ...(args.knobs.modeloDoAmbiente ? { modeloDoAmbiente: true as const } : {}),
       messages: [
         {
           role: 'user',

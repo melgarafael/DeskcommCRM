@@ -3,6 +3,7 @@ import type { AgentOperationContext } from "@/lib/ai/agents/operation";
 import type { ApprovedReplyContext } from "@/lib/ai/replies/delivery";
 import type { MeetingDeliveryContext, MeetingBookingContext } from "@/lib/agenda/meet-delivery";
 import type { ProactiveContext } from "@/lib/agenda/efeito";
+import type { ReservaDaChave } from "@/lib/api/idempotency";
 import type { ServiceOrigin } from "@/lib/atendimento/origem";
 import type { ServiceBoundary } from "@/lib/atendimento/fronteira";
 /**
@@ -123,6 +124,13 @@ export interface HandlerCtx {
    * exemplo). Sem o campo, o handler cai na heurística de sempre.
    */
   via?: "session" | "token";
+  /** A `idempotencyKey` já reservada por `marcarComChave`: o handler não a reserva de novo e grava o recibo com o efeito. */
+  reserva?: ReservaDaChave;
+  /**
+   * Protocolo DeskLabs: a chave é da OPERAÇÃO. A recusa sem efeito fica gravada e a encerra
+   * (`recusaDaAgenda`), e a escrita não vale se outra ação já usou a chave.
+   */
+  recusaEncerraAChave?: boolean;
   /** Módulo `amigo`: a escrita vem do turno do agente (contexto do servidor, nunca do corpo). */
   amigoAgentExecution?: boolean;
   amigoAgentToolIds?: readonly string[];
@@ -134,6 +142,8 @@ export interface HandlerCtx {
   approvedReply?: ApprovedReplyContext;
   meetingBooking?: MeetingBookingContext;
   internalMessageId?: string;
+  /** A cobrança que esta mensagem entrega (ADR-0009). Só `lib/pagamentos/entregar.ts` preenche. */
+  cobrancaId?: string;
   /**
    * O envio é de UMA ocorrência de mensagem agendada e o id interno é a chave
    * dela (#6450): no replay do 23505, a linha já existente é a resposta, seja

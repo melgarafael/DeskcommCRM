@@ -116,27 +116,30 @@ correspondentes localizados no repo):
   desligado, `todos` é recusado (`acervo_desligado`) sem chegar ao canal (prova do #3463).
   **Incompleto:** a lista com o histórico DESLIGADO não foi medida no canal real (a sessão de teste
   já o tinha ligado), e ninguém viu o Status num aparelho: a API do canal não lista o próprio Status.
+- **Trabalhadores de IA** — módulo opcional `trabalhadores`, desligado de fábrica: instala-se em
+  `/admin/modulos`, liga-se no servidor com `hostgator-setup-kit/trabalhadores.sh` e por empresa em
+  Configurações › Configurar trabalhadores. **Incompleto:** só servidor x86_64, e uma tarefa por vez por instalação.
+  Guia: `docs/runbooks/trabalhadores.md`.
 - **LGPD** — export e redact via workers, anonimização em cascata, consentimento auditado.
 - **Self-host** — `hostgator-setup-kit`, `baseline.sql` auto-curativo, runbook de produção.
 - **Webhooks & automação** — captação + regras QUANDO/SE/ENTÃO + gatilhos externos.
 - **Operação visível** — transparência do motivo de retenção anti-ban, central de avisos,
   knobs de proteção de envio, propostas do flywheel com gate humano.
-- **Canal de recados (dezembro de 2026) — construído e DORMENTE.** A instalação busca um
+- **Canal de recados (dezembro de 2026) — construído e LIGADO.** A instalação busca um
   arquivo assinado e mostra avisos e oportunidades de parceiros só a quem administra
   (`lib/recados/`, rotas em `app/api/v1/system/recados/`, telas em `components/recados/` e
   `/app/settings/recados`). Desenho: `docs/design/canal-de-recados/arquitetura-tecnica.md`;
-  mapa: `docs/architecture/canal-de-recados.architecture.json`. Sem chave embutida,
-  `canalAtivo()` é falso: ninguém vê, as rotas dão 403 e nenhum pedido de rede sai.
-  **O que falta para acordar:** (1) a chave pública embutida, depois da cerimônia de chaves
-  do mantenedor — confira com `grep -n "CHAVES_EMBUTIDAS:" lib/recados/chaves.ts`; (2) o
-  repositório público de recados, com o arquivo que `ORIGEM_DOS_RECADOS` aponta
-  (`grep -n "ORIGEM_DOS_RECADOS =" lib/recados/busca.ts`); (3) o primeiro recado assinado — e,
-  se for uma oportunidade com botão, o endereço do parceiro na lista fechada, hoje vazia
-  (`grep -n "DESTINOS_DE_OPORTUNIDADE:" lib/recados/destinos.ts`). Quando a chave entrar, a
-  frase de estado do README, a linha do `hostgator-setup-kit/install.sh` e o T9 de
-  `docs/threat-model.md` mudam no mesmo PR. **Não provado:** a jornada pela tela (casos da
-  J79 em `docs/testing/user-journey-map.md`, todos pendentes) e o e2e com receptor que conta
-  acessos, que ainda não existe.
+  mapa: `docs/architecture/canal-de-recados.architecture.json`. As chaves do mantenedor vêm
+  dentro do produto (`grep -n -A3 "CHAVES_EMBUTIDAS:" lib/recados/chaves.ts`), e o arquivo
+  mora no endereço de `grep -n "ORIGEM_DOS_RECADOS =" lib/recados/busca.ts`. Quem não quer
+  o canal desliga em Configurações › Recados ou com `RECADOS_GERAL=desligado` no `.env`.
+  **O que ainda não existe:** endereço de parceiro na lista fechada de oportunidades, então
+  oportunidade só sai sem botão (`grep -n "DESTINOS_DE_OPORTUNIDADE:" lib/recados/destinos.ts`);
+  e o vídeo da apresentação (`grep -n "URL_DO_VIDEO_DA_APRESENTACAO" components/recados/regras.ts`).
+  **Como é provado:** no CI, só o desligamento pelo `.env`
+  (`tests/e2e/recados-desligado-no-servidor.spec.ts`), porque a suíte roda com o canal
+  desligado; o canal ligado é provado na bancada por `tests/e2e/recados-canal-ativo.spec.ts`
+  (casos e resultados na J79 de `docs/testing/user-journey-map.md`).
 
 ### Épico de Governança de Atendimento (G1–G6) — COMPLETO
 

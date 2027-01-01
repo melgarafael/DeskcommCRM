@@ -20,8 +20,9 @@ import {
   type Modo,
   type ProvedorDeCobranca,
 } from "@/lib/cobranca/vocabulario";
+import { ErroDoProvedor } from "@/lib/erro-do-provedor";
 
-export { PROVEDORES_DE_COBRANCA };
+export { ErroDoProvedor, PROVEDORES_DE_COBRANCA };
 export type { Modo, ProvedorDeCobranca };
 
 export interface PlanoParaProvedor {
@@ -76,20 +77,6 @@ export interface Situacao {
   readonly precoCents: number | null;
   /** Diagnóstico: vai para o audit `cobranca.estado_mudou`. */
   readonly statusBruto: string;
-}
-
-/** Só status HTTP e código do provedor. Nunca URL, header ou corpo (vão para log/Sentry). */
-export class ErroDoProvedor extends Error {
-  override readonly name = "ErroDoProvedor";
-
-  constructor(
-    readonly status: number | null,
-    readonly codigo: string,
-    readonly transitorio: boolean,
-    readonly credencialInvalida = false,
-  ) {
-    super(`provedor ${status ?? "sem_resposta"} ${codigo}`);
-  }
 }
 
 /**

@@ -63,11 +63,19 @@ export interface NavMetadata {
    * Contador de pendências ao lado do rótulo. `casos`: casos em que a IA espera
    * uma pessoa (`awaiting_human`) — quem desenha é `ContadorDeCasos`. `fila`:
    * conversas que esperam uma pessoa (a aba Fila do Inbox) — `ContadorDaFila`.
+   * `trabalhadores`: tarefas da equipe de IA que esperam uma decisão —
+   * `ContadorDeTrabalhadores`.
    * `tarefas`: tarefas em aberto do PRÓPRIO usuário (`pending` + `in_progress`,
    * responsável = ele) — `ContadorDeTarefas`.
    * Zero não desenha nada: número que nunca some ensina a ignorar o número.
    */
-  contador?: "casos" | "fila" | "tarefas";
+  contador?: "casos" | "fila" | "tarefas" | "trabalhadores";
+  /**
+   * A porta que cede o lugar no menu LATERAL quando esta aparece. O menu está no
+   * limite medido de altura, então entra uma e sai outra. A que sai continua no
+   * hub e no ⌘K, e continua no menu de quem não enxerga esta.
+   */
+  substitui?: string;
   /**
    * A porta de um MÓDULO OPCIONAL da instalação (`lib/instalacao/modulos.ts`).
    * Com o módulo desligado ela some do menu, do hub e do ⌘K — para todo papel.
@@ -160,6 +168,17 @@ export function sobeAoMenuLateral(
  * fechada e por isso não vira `minRole`.
  */
 export const NAV_CATALOG = [
+  {
+    href: "/app/assistente",
+    label: "Studio visual",
+    description: "Organizar ideias e revisar rascunhos com IA.",
+    icon: "Robot",
+    group: "analise",
+    section: "Consultar o negócio",
+    minRole: "manager",
+    modulo: "studio",
+    capacidade: "assistente_do_crm",
+  },
   { href: "/app/settings/organizacoes", label: "Organizações clientes", description: "Crie e administre os clientes da sua agência.", icon: "Buildings", group: "organizacao", section: "Empresa", minRole: "admin", agenciaOnly: true },
   {
     // SEM `sidebar: true`, e a razão não tem nada a ver com a qualidade desta
@@ -190,7 +209,8 @@ export const NAV_CATALOG = [
     icon: "Inbox",
     group: "atendimento",
     sidebar: true,
-    // Quantas conversas a IA passou para a equipe e esperam uma pessoa (aba Fila).
+    // Vermelho: quantas esperam uma pessoa (aba Fila). Sem ninguém esperando,
+    // amarelo: as não lidas de quem está logado.
     contador: "fila",
   },
   {
@@ -365,9 +385,8 @@ export const NAV_CATALOG = [
     // tronco?", e `capacidadesLigadas()` soma essa resposta à lista.
     //
     // Por que o sinal é o tronco, e não o profile do compose: "telefonia
-    // ligada" na INSTALAÇÃO é `COMPOSE_PROFILES` no servidor, que o aplicativo
-    // não lê (`lib/recursos-opcionais/catalogo.ts`, `telefonia_sip`:
-    // `ler: () => "nao_verificado"`). O tronco é o primeiro estado que a
+    // ligada" na INSTALAÇÃO é o Asterisk no ar (o que `/admin/sistema` mostra),
+    // e isso não diz se esta organização usa telefone. O tronco é o primeiro estado que a
     // organização produz e que o app enxerga; sem ele não há chamada possível.
     // Efeito colateral aceito e declarado: instalação com o profile de pé e
     // nenhum tronco salvo não mostra o item — a tela, vazia, não faria falta, e
@@ -597,6 +616,20 @@ export const NAV_CATALOG = [
     minRole: "viewer",
   },
   {
+    // A conta em que a EMPRESA recebe dos clientes dela (ADR-0009). Sem
+    // `capacidade`: é aqui que a conta se conecta, e a capacidade nasce disso.
+    // Vem antes de `/app/pagamentos` porque Recursos opcionais abre a primeira
+    // porta do módulo, e o primeiro passo é conectar.
+    href: "/app/settings/pagamentos",
+    label: "Receber pagamentos",
+    description: "A conta em que sua empresa recebe dos clientes pela conversa.",
+    icon: "CurrencyDollar",
+    group: "organizacao",
+    section: "Sua empresa",
+    minRole: "admin",
+    modulo: "link_de_pagamento",
+  },
+  {
     // Estava enterrado em Configurações e ninguém sabia que existia — o achado
     // que originou esta reorganização. A URL não muda; só o lugar na navegação.
     //
@@ -748,6 +781,21 @@ export const NAV_CATALOG = [
     // fosse procurar — medido numa loja que vende pelo WhatsApp.
     sidebar: true,
     contador: "casos",
+  },
+  {
+    href: "/app/trabalhadores",
+    label: "Trabalhadores",
+    description: "A equipe de IA que lê as conversas, mostra o que encontrou e prepara melhorias para você aprovar.",
+    icon: "UsersThree",
+    group: "ia",
+    section: "Acompanhar o agente",
+    minRole: "manager",
+    sidebar: true,
+    // Nunca Casos, que é a fila de gente esperando. O fluxo de retorno se monta poucas vezes.
+    substitui: "/app/ai/followups",
+    contador: "trabalhadores",
+    modulo: "trabalhadores",
+    capacidade: "trabalhadores",
   },
   {
     href: "/app/ai/inbox",
@@ -969,6 +1017,18 @@ export const NAV_CATALOG = [
     minRole: "viewer",
   },
   {
+    // As cobranças feitas na conversa. Só `modulo`: quem desconectou a conta
+    // continua vendo o que já cobrou. Fora do menu lateral, como Faturamento.
+    href: "/app/pagamentos",
+    label: "Pagamentos de clientes",
+    description: "As cobranças enviadas aos clientes: o que foi pago, o que está aberto e o que precisa de conferência.",
+    icon: "CurrencyDollar",
+    group: "analise",
+    section: "Dinheiro",
+    minRole: "viewer",
+    modulo: "link_de_pagamento",
+  },
+  {
     // Módulo opcional (ADR-0002), fonte `modulos_instalados` — a porta só existe
     // depois que o administrador da instalação instala `honorarios` em
     // `/admin/modulos`. Mesmo mecanismo genérico de `banco_externo` acima, só
@@ -1031,6 +1091,17 @@ export const NAV_CATALOG = [
     section: "Sua empresa",
     minRole: "admin",
     modulo: "hotelaria",
+  },
+  {
+    // SEM `capacidade`: é por aqui que a empresa liga (molde da hotelaria).
+    href: "/app/settings/trabalhadores",
+    label: "Configurar trabalhadores",
+    description: "Ligar a equipe de IA nesta empresa, conectar uma conta e definir limites.",
+    icon: "UsersThree",
+    group: "organizacao",
+    section: "Sua empresa",
+    minRole: "admin",
+    modulo: "trabalhadores",
   },
   {
     // A MESA DE INTERRUPTORES DA EMPRESA (#5178). Sem `modulo` e sem
@@ -1366,6 +1437,17 @@ export const NAV_CATALOG = [
     // `manager`: o gerente decide metade das chaves da lista. Atendente e
     // leitor não ajustam nenhuma, e a tela redireciona os dois para /403.
     minRole: "manager",
+  },
+  {
+    // Sem `sidebar`: some do dia a dia quando termina. Quem traz a pessoa para cá
+    // enquanto falta algo é a faixa do topo (`FaixaDaGuiaDeInicio`).
+    href: "/app/primeiros-passos",
+    label: "Primeiros passos",
+    description: "O que falta para o seu agente atender: número, materiais, agente e acesso da IA.",
+    icon: "ListChecks",
+    group: "organizacao",
+    section: "Sua empresa",
+    minRole: "admin",
   },
   {
     href: "/app/settings/tenant",

@@ -116,3 +116,23 @@ describe("o botão travado diz o que falta (ajuste do dono, issue #1)", () => {
     expect(oQueFaltaParaLigar({ usaNumeroDoCaso: false, conexaoOferecida: true, telefoneOk: true })).toBeNull();
   });
 });
+
+describe("o número oficial pede o modelo aprovado (migration 9812)", () => {
+  it("usando o número do aviso de caso, que é oficial, sem modelo falta o modelo", () => {
+    expect(
+      oQueFaltaParaLigar({ usaNumeroDoCaso: true, conexaoOferecida: false, telefoneOk: false, modeloOk: false }),
+    ).toBe("modelo");
+  });
+
+  it("conexão e número antes do modelo: falta primeiro o que vem antes na tela", () => {
+    expect(
+      oQueFaltaParaLigar({ usaNumeroDoCaso: false, conexaoOferecida: true, telefoneOk: false, modeloOk: false }),
+    ).toBe("numero");
+  });
+
+  it("com o modelo escolhido, nada falta", () => {
+    expect(
+      oQueFaltaParaLigar({ usaNumeroDoCaso: false, conexaoOferecida: true, telefoneOk: true, modeloOk: true }),
+    ).toBeNull();
+  });
+});

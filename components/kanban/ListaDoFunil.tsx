@@ -8,12 +8,7 @@ import { useT } from "@/hooks/i18n/useT";
 import { useLeadsPaginados } from "@/hooks/kanban/useLeadsPaginados";
 import { atalhosDoFunil } from "@/lib/leads/atalhos-do-card";
 import type { LeadFilters } from "@/lib/kanban/filters";
-import {
-  type FiltroForaDaLista,
-  filtrosDaLista,
-  filtrosForaDaLista,
-  paramsDosFiltrosDaLista,
-} from "@/lib/kanban/filtros-da-lista";
+import { filtrosDaLista, paramsDosFiltrosDaLista } from "@/lib/kanban/filtros-da-lista";
 import { camposDoFunil, camposPorEscopo } from "@/lib/leads/campos-do-funil";
 import { diaMesAno } from "@/lib/i18n/datas";
 import { formatValorDoNegocio } from "@/lib/money";
@@ -34,10 +29,11 @@ interface Props {
   stages: Stage[];
   /**
    * A escolha da barra de filtros (a mesma do quadro, lida da URL). A Lista
-   * aplica na CONSULTA o que sabe (`filtrosDaLista`) e AVISA o que ainda não
-   * sabe (`filtrosForaDaLista`) — #3172, fatia 2.
+   * aplica na CONSULTA os filtros da barra (`filtrosDaLista`) — #3172, fatia 2;
+   * #6412, item 3.
    */
   filtros?: LeadFilters;
+  leadPedido?: string | null;
 }
 
 /** Sem barra (ou barra limpa): o funil inteiro. Fora do componente para ser estável. */
@@ -72,14 +68,19 @@ const SEM_FILTRO: LeadFilters = {};
  *
  * ⚠️ A BARRA DE FILTROS CHEGA AQUI PELA CONSULTA, NUNCA EM MEMÓRIA. Filtrar
  * uma página já lida faria a lista mentir com convicção ("nenhum negócio com
- * esta etiqueta"). Responsável e Status vão para a rota (fatia 2, primeira
- * parte); busca, etiqueta, atrasados, motivo e categoria ainda não — e,
- * enquanto um deles estiver ativo, a faixa de aviso diz isso. Antes desta
+ * esta etiqueta"). Todos os filtros da barra (responsável, status, busca,
+ * etiqueta, atrasados, motivo e categoria) vão para a rota. Antes desta
  * parte a barra aparecia com a Lista aberta e não fazia nada: trocar de
  * responsável mostrava os mesmos negócios, e quem usava concluía que o filtro
  * estava quebrado.
  */
-export function ListaDoFunil({ pipelineId, pipeline: funil, stages, filtros = SEM_FILTRO }: Props) {
+export function ListaDoFunil({
+  pipelineId,
+  pipeline: funil,
+  stages,
+  filtros = SEM_FILTRO,
+  leadPedido = null,
+}: Props) {
   const t = useT();
   const tag = useTagDeIdioma();
   const { data: members } = useAssignableMembers(true);
@@ -90,7 +91,6 @@ export function ListaDoFunil({ pipelineId, pipeline: funil, stages, filtros = SE
 
   const daLista = useMemo(() => filtrosDaLista(filtros), [filtros]);
   const chaveDoFiltro = paramsDosFiltrosDaLista(daLista);
-  const fora = filtrosForaDaLista(filtros);
 
   const [pagina, setPagina] = useState(1);
   const [tamanho, setTamanho] = useState(50);
@@ -104,17 +104,12 @@ export function ListaDoFunil({ pipelineId, pipeline: funil, stages, filtros = SE
     setPagina(1);
   }
   const [dossieId, setDossieId] = useState<string | null>(null);
-  const { data, isLoading, error } = useLeadsPaginados(pipelineId, pagina, daLista, tamanho);
-
-  /** O nome do filtro como a BARRA o chama — quem leu "Tag" lá reconhece aqui. */
-  const nomeDoFiltro = (f: FiltroForaDaLista): string =>
-    ({
-      busca: t("Busca"),
-      etiqueta: t("Tag"),
-      atrasados: t("Apenas atrasados"),
-      motivo: t("Motivo"),
-      categoria: t("Categoria"),
-    })[f];
+  const { data, isLoading, error } = useLeadsPaginados(
+    pipelineId,
+    pagina,
+    leadPedido ? { ...daLista, lead: leadPedido } : daLista,
+    tamanho,
+  );
 
   const leads = data?.leads ?? [];
   const leadDoDossie = leads.find((l) => l.id === dossieId) ?? null;
@@ -158,17 +153,6 @@ export function ListaDoFunil({ pipelineId, pipeline: funil, stages, filtros = SE
 
   return (
     <div className="flex flex-1 flex-col gap-3" data-testid="lista-do-funil">
-      {fora.length > 0 && (
-        <div
-          role="status"
-          data-testid="lista-filtros-fora"
-          className="rounded-md border border-warning-fg/30 bg-warning-bg px-3 py-2 text-sm text-warning-fg"
-        >
-          {t(
-            "Na Lista, estes filtros ainda não valem: {filtros}. No Quadro eles funcionam.",
-          ).replace("{filtros}", fora.map(nomeDoFiltro).join(", "))}
-        </div>
-      )}
       {error ? (
         // Erro do banco NÃO vira "nenhum negócio": dizer que o funil está vazio
         // quando não se sabe ler é a resposta que o operador acredita.

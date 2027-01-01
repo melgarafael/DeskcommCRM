@@ -89,11 +89,14 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
 
   const supabase = guard.supabase;
 
+  // O prazo vale no clique, dentro do mesmo UPDATE. A linha vencida fica `pending`
+  // de propósito: quem a encerra e avisa a Central é a varredura.
+  const agora = new Date().toISOString();
   const { data: decidida, error } = await supabase
     .from("contact_field_proposals")
     .update({
       status: decision === "accept" ? "accepted" : "dismissed",
-      decided_at: new Date().toISOString(),
+      decided_at: agora,
       decided_by_user_id: userId,
       motivo_recusa: decision === "dismiss" ? (motivo ?? null) : null,
     })
@@ -101,6 +104,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     .eq("contact_id", contactId)
     .eq("organization_id", orgId)
     .eq("status", "pending")
+    .gt("expires_at", agora)
     .select("id, campo, valor_proposto, valor_anterior")
     .maybeSingle();
 
@@ -120,7 +124,8 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
       const st = (existe as { status: string }).status;
       return fail(
         "proposal_not_pending",
-        st === "expired" ? t("Esta sugestão venceu pelo prazo.") : t("Esta sugestão já foi decidida."),
+        // Ainda `pending` e o UPDATE não a alcançou: foi o prazo.
+        st === "expired" || st === "pending" ? t("Esta sugestão venceu pelo prazo.") : t("Esta sugestão já foi decidida."),
         409,
         { requestId },
       );

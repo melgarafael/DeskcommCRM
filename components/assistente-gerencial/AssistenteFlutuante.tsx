@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
 import { randomId } from "@/lib/random-id";
 import { apiClient } from "@/lib/api/client";
@@ -14,13 +15,25 @@ import { AssistenteMensagem } from "./AssistenteMensagem";
 import { useJanelaAssistenteCanvas } from "./useJanelaAssistenteCanvas";
 import { useVagaDoAssistente } from "./VagaDoAssistente";
 
+import { pedidoEmMaos } from "@/components/trabalhadores/pedidoEmMaos";
+import { TarefasDoAssistente } from "@/components/trabalhadores/TarefasDoAssistente";
+import { RevisaoDoPrazo } from "./RevisaoDoPrazo";
+import type { PropostaDePrazo } from "@/lib/assistente-gerencial/prazo-da-tarefa";
 import { RevisaoDaTarefa } from "./RevisaoDaTarefa";
 import { diaLocalDoPrazo } from "@/lib/tarefas/tipos";
 import type { RascunhoDeTarefa } from "@/lib/assistente-gerencial/rascunho-de-tarefa";
 
+import type { Referencia } from "@/lib/assistente-gerencial/investigar";
+
+import { RevisaoDoPlano, type Revisao } from "./RevisaoDoPlano";
+import type { Plano } from "@/lib/assistente-gerencial/plano";
+
 type Mensagem = {
-  proposta?: { tarefa: RascunhoDeTarefa; chave: string };
+  revisao?: Revisao;
+  referencias?: Referencia[];
+  proposta?: { chave: string } & ({ tarefa: RascunhoDeTarefa } | { prazo: PropostaDePrazo });
   recibo?: boolean;
+  vinculo?: string;
   role: "user" | "assistant";
   content: string;
   caminho: string;
@@ -29,6 +42,24 @@ type Mensagem = {
   sugestoes?: string[];
   tela?: string;
 };
+// Identificador enviado pela rota. O rótulo traduzível do link é "Tarefas".
+function acrescentar(anteriores: Mensagem[], nova: Mensagem, resposta: Mensagem) {
+  const mensagens =
+    resposta.revisao || resposta.proposta
+      ? anteriores.map((m) =>
+          m.revisao ? { ...m, revisao: { ...m.revisao, encerrado: true } } : m,
+        )
+      : anteriores;
+  return [...mensagens, nova, resposta].slice(-12);
+}
+const FONTE_TAREFAS = "minhas_tarefas";
+const rotulosDosMotivos = new Map([
+  ["no_phone", "Faltou telefone"],
+  ["no_contact", "Sem contato vinculado"],
+  ["missing_config", "Configuração incompleta"],
+  ["contact_blocked", "Contato bloqueado"],
+  ["consent_declined", "Consentimento recusado"],
+]);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
@@ -49,16 +80,30 @@ const ALTURA_DA_JANELA = `min(630px, calc(100dvh - ${BASE} - 5rem))`;
 export function AssistenteFlutuante({
   organizacao,
   usuario,
+  temEquipe = false,
 }: {
   organizacao: string;
   usuario: string;
+  /** Módulo de trabalhadores ligado e pessoa gerente: a resposta pode virar tarefa da equipe. */
+  temEquipe?: boolean;
 }) {
   const t = useT();
+  const tagIdioma = useTagDeIdioma();
   const pathname = usePathname();
   const parametros = useSearchParams();
   const idDaInbox = pathname === "/app/inbox" ? parametros?.get("id") : null;
   const conversaAtual = idDaInbox && uuid.test(idDaInbox) ? idDaInbox : null;
   const { aberta, alternar, painelRef, posicao, iniciarArraste } = useJanelaAssistenteCanvas();
+  /** Quem é esta conversa para as tarefas que saem dela. Outra conversa, outro id. */
+  const [idDaConversa, trocarConversa] = useState(randomId);
+  // O link de volta da tarefa: abre a janela com o que saiu daquela conversa, sem mexer na que está em curso.
+  const pedida = parametros?.get("assistente");
+  const voltando = temEquipe && pedida && uuid.test(pedida) ? pedida : null;
+  const [aberturaPedida, atenderAbertura] = useState<string | null>(null);
+  if (voltando !== aberturaPedida) {
+    atenderAbertura(voltando);
+    if (voltando && !aberta) alternar();
+  }
   const [ampliada, ampliar] = useState(false);
   const [texto, escrever] = useState("");
   const [historico, conversar] = useState<Mensagem[]>([]);
@@ -92,6 +137,10 @@ export function AssistenteFlutuante({
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [historico, aberta]);
+  // Quem veio pelo link quer as tarefas daquela conversa, que ficam no começo.
+  useEffect(() => {
+    if (voltando && log.current) log.current.scrollTop = 0;
+  }, [voltando]);
   function abrir(event: MouseEvent<HTMLElement>) {
     origem.current = event.currentTarget;
     alternar();
@@ -101,17 +150,38 @@ export function AssistenteFlutuante({
     ampliar(false);
     alternar();
   }
+  /** Leva a pergunta como a pessoa escreveu. A conversa aberta vai como ligação, para o texto sumir com ela. */
+  const ultimaPergunta = historico.findLast((m) => m.role === "user");
+  function passarParaEquipe() {
+    pedidoEmMaos.texto = ultimaPergunta?.content ?? "";
+    pedidoEmMaos.assistente = {
+      id: idDaConversa,
+      caminho: ultimaPergunta?.caminho ?? pathname ?? "/app",
+      ...(ultimaPergunta?.conversa ? { conversa_id: ultimaPergunta.conversa } : {}),
+    };
+    fechar();
+  }
   useEffect(() => {
     if (expiraEm === null) return;
     const timer = window.setTimeout(
       () => {
         conversar([]);
+        trocarConversa(randomId());
         expirar(null);
       },
       Math.max(0, expiraEm - Date.now()),
     );
     return () => window.clearTimeout(timer);
   }, [expiraEm]);
+  function concluirRevisao(m: Mensagem) {
+    return (content: string, recibo: boolean, vinculo?: string) => {
+      conversar((itens) =>
+        itens.map((item) =>
+          item === m ? { ...item, proposta: undefined, content, recibo, vinculo } : item,
+        ),
+      );
+    };
+  }
   async function enviar(event: FormEvent) {
     event.preventDefault();
     const pergunta = texto.trim();
@@ -142,18 +212,22 @@ export function AssistenteFlutuante({
     avisar("");
     aguardar(true);
     try {
-      const { data } = await apiClient.post<{
+      const consulta = apiClient.post<{
         data: {
           resposta: string;
+          referencias?: Referencia[];
           fontes: string[];
           tela: string;
           sugestoes?: string[];
+          prazo?: PropostaDePrazo;
           tarefa?: RascunhoDeTarefa;
+          plano?: Plano;
         };
       }>(
         "/api/v1/assistente-gerencial/conversa",
         {
           modo: "conversar",
+          fuso_local: Intl.DateTimeFormat().resolvedOptions().timeZone,
           dia_local: diaLocalDoPrazo(new Date().toISOString()),
           organizacao_da_aba: organizacao,
           usuario_da_aba: usuario,
@@ -163,20 +237,30 @@ export function AssistenteFlutuante({
         },
         { signal: controller.signal, timeoutMs: 120_000 },
       );
+      const { data, recebidoEm } = await consulta.then(({ data }) => ({
+        data,
+        recebidoEm: Date.now(),
+      }));
       if (controller.signal.aborted) return;
       const resposta: Mensagem = {
         ...nova,
         role: "assistant",
         content: data.resposta,
         fontes: data.fontes,
+        referencias: data.referencias,
         sugestoes: data.sugestoes,
         tela: data.tela,
-        proposta: data.tarefa ? { tarefa: data.tarefa, chave: randomId() } : undefined,
+        revisao: data.plano ? { plano: data.plano } : undefined,
+        proposta:
+          data.prazo
+            ? { prazo: data.prazo, chave: randomId() }
+            : data.tarefa
+              ? { tarefa: data.tarefa, chave: randomId() }
+              : undefined,
       };
-      const agora = Date.now();
-      const vigente = expiraEm !== null && expiraEm > agora;
-      conversar((anteriores) => [...(vigente ? anteriores : []), nova, resposta].slice(-12));
-      if (!vigente) expirar(agora + 86_400_000);
+      const vigente = expiraEm !== null && expiraEm > recebidoEm;
+      conversar((anteriores) => acrescentar(vigente ? anteriores : [], nova, resposta));
+      if (!vigente) expirar(recebidoEm + 86_400_000);
       escrever("");
     } catch (erro) {
       if (!controller.signal.aborted)
@@ -186,6 +270,7 @@ export function AssistenteFlutuante({
       if (!controller.signal.aborted) aguardar(false);
     }
   }
+  if (pathname?.startsWith("/app/assistente/")) return null;
   return (
     <>
       {aberta && (
@@ -202,13 +287,17 @@ export function AssistenteFlutuante({
               ? undefined
               : posicao
                 ? {
-                    left: `clamp(8px,${posicao.x}px,calc(100vw - min(390px,100vw - 2rem) - 8px))`,
+                    left: `clamp(8px,${posicao.x}px,calc(100% - min(390px,100% - 2rem) - 8px))`,
                     top: `clamp(8px,${posicao.y}px,calc(100dvh - ${ALTURA_DA_JANELA} - 8px))`,
                     height: ALTURA_DA_JANELA,
                   }
-                : { bottom: `calc(${BASE} + 3.5rem)`, right: "1.5rem", height: ALTURA_DA_JANELA }
+                : {
+                    bottom: `calc(${BASE} + 3.5rem)`,
+                    right: "clamp(1rem, 4vw, 1.5rem)",
+                    height: ALTURA_DA_JANELA,
+                  }
           }
-          className={`fixed z-50 flex min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xl ${ampliada ? "inset-3 sm:inset-8" : "w-[min(390px,calc(100vw-2rem))]"}`}
+          className={`fixed z-50 flex min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xl ${ampliada ? "inset-3 sm:inset-8" : "w-[min(390px,calc(100%-2rem))]"}`}
         >
           <div
             onPointerDown={ampliada ? undefined : iniciarArraste}
@@ -225,6 +314,7 @@ export function AssistenteFlutuante({
                 disabled={ocupado}
                 onClick={() => {
                   conversar([]);
+                  trocarConversa(randomId());
                   expirar(null);
                   escrever("");
                   avisar("");
@@ -255,6 +345,14 @@ export function AssistenteFlutuante({
               aria-live="polite"
               className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 py-3 sm:px-4"
             >
+              {voltando && voltando !== idDaConversa ? (
+                <>
+                  <p className="text-sm text-text-muted">
+                    {t("Esta é uma conversa antiga, e as mensagens dela não ficam guardadas. Aqui estão as tarefas que saíram dela.")}
+                  </p>
+                  <TarefasDoAssistente conversa={voltando} aoAbrir={fechar} />
+                </>
+              ) : null}
               {historico.map((m, i) => (
                 <AssistenteMensagem
                   key={i}
@@ -291,34 +389,130 @@ export function AssistenteFlutuante({
                           i === historico.length - 1 &&
                           m.proposta &&
                           m.caminho === pathname &&
-                          m.conversa === conversaAtual && (
+                          m.conversa === conversaAtual &&
+                          ("prazo" in m.proposta ? (
+                            <RevisaoDoPrazo
+                              key={m.proposta.chave}
+                              proposta={m.proposta.prazo}
+                              organizacao={organizacao}
+                              usuario={usuario}
+                              concluir={concluirRevisao(m)}
+                            />
+                          ) : (
                             <RevisaoDaTarefa
                               key={m.proposta.chave}
                               proposta={m.proposta.tarefa}
                               chave={m.proposta.chave}
                               organizacao={organizacao}
                               usuario={usuario}
-                              concluir={(recibo, gravada) => {
-                                conversar((itens) =>
-                                  itens.map((item) =>
-                                    item === m
-                                      ? {
-                                          ...item,
-                                          proposta: undefined,
-                                          content: recibo,
-                                          recibo: gravada,
-                                        }
-                                      : item,
-                                  ),
-                                );
-                              }}
+                              concluir={concluirRevisao(m)}
                             />
-                          )}
+                          ))}
+                        {m.proposta && "tarefa" in m.proposta && (
+                          <p className="mt-1 text-sm text-text-muted">
+                            {t(
+                              "O horário da tarefa é o prazo. Os avisos seguem as preferências do responsável.",
+                            )}
+                          </p>
+                        )}
+                        {m.revisao && (
+                          <RevisaoDoPlano
+                            key={m.revisao.plano.dados.id}
+                            revisao={m.revisao}
+                            ativa={!ocupado && m.caminho === pathname && m.conversa === conversaAtual}
+                            contexto={JSON.stringify([pathname, conversaAtual])}
+                            atualizar={(revisao) =>
+                              conversar((itens) =>
+                                itens.map((item) =>
+                                  item.revisao?.plano.assinatura === revisao.plano.assinatura ||
+                                  (item.revisao?.plano.dados.id === revisao.plano.dados.id &&
+                                    item.revisao.plano.dados.conferidos.length <
+                                      revisao.plano.dados.conferidos.length)
+                                    ? {
+                                        ...item,
+                                        revisao: {
+                                          ...revisao,
+                                          encerrado: item.revisao?.encerrado || revisao.encerrado,
+                                        },
+                                        content:
+                                          revisao.plano.dados.conferidos.length ===
+                                          revisao.plano.dados.passos.length
+                                            ? t("Plano conferido.")
+                                            : item.content,
+                                      }
+                                    : item,
+                                ),
+                              )
+                            }
+                          />
+                        )}
+                        {m.vinculo && <p className="text-sm break-words">{m.vinculo}</p>}
+                        {temEquipe && !ocupado && i === historico.length - 1 && !m.recibo && !m.proposta && !m.revisao && (
+                          <Button asChild variant="outline" size="sm" className="mt-2 min-h-11">
+                            <Link
+                              href={`/app/trabalhadores/nova?tipo=investigar${m.conversa ? `&vinculo=conversa&alvo=${m.conversa}` : ""}`}
+                              onClick={passarParaEquipe}
+                            >
+                              {t("Passar para a equipe de IA")}
+                            </Link>
+                          </Button>
+                        )}
                         {m.recibo && (
                           <Link className="underline" href="/app/tasks">
                             {t("Tarefas")}
                           </Link>
                         )}
+                        {m.revisao && Boolean(m.referencias?.length) && (
+                          <small>{t("Consulta antes da confirmação")}</small>
+                        )}
+                        {m.referencias?.map((fonte, indice) => (
+                          <div key={indice} className="mt-1 text-xs break-words">
+                            {!fonte.em && (
+                              <Link href={fonte.href} prefetch={false} className="underline">
+                                {fonte.estado ? fonte.nome : t(fonte.nome)}
+                              </Link>
+                            )}
+                            {fonte.estado && (
+                              <>
+                                {fonte.em ? fonte.nome : ""} · {t(fonte.estado)}
+                              </>
+                            )}
+                            {fonte.em && (
+                              <>
+                                {" "}
+                                ·{" "}
+                                <time dateTime={fonte.em}>
+                                  {new Date(fonte.em).toLocaleString(tagIdioma, {
+                                    timeZoneName: "short",
+                                  })}
+                                </time>
+                              </>
+                            )}
+                            {fonte.motivos?.map((motivo) => (
+                              <div key={motivo.ordem}>
+                                {t("Ação")} {motivo.ordem} ·{" "}
+                                {t(rotulosDosMotivos.get(motivo.codigo) ?? motivo.codigo)}
+                              </div>
+                            ))}
+                          </div>
+                        ))}
+                        {(m.caminho !== pathname || m.conversa !== conversaAtual) &&
+                          historico[i - 1]?.role === "user" &&
+                          !ocupado &&
+                          !texto && (
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              className="mt-2 h-auto min-h-11 max-w-full whitespace-normal"
+                              onClick={() => {
+                                escrever(historico[i - 1]?.content ?? "");
+                                campo.current?.focus();
+                              }}
+                            >
+                              {t("Usar pedido na tela atual")}
+                            </Button>
+                          )}
                         <small className="mt-1 block break-all text-text-muted">
                           {t(m.tela ?? "CRM")}
                           {m.conversa && (
@@ -329,6 +523,33 @@ export function AssistenteFlutuante({
                           {m.fontes?.includes("atendimento_na_inbox") && (
                             <> · {t("Registros da Inbox")}</>
                           )}
+                          {m.fontes?.includes("lembretes_de_tarefa") && (
+                            <>
+                              {" "}
+                              ·{" "}
+                              <Link href="/app/settings/notifications" className="underline">
+                                {t("Lembretes de tarefa")}
+                              </Link>
+                            </>
+                          )}
+                          {m.fontes?.includes(FONTE_TAREFAS) && (
+                            <>
+                              {" "}
+                              ·{" "}
+                              <Link href="/app/tasks?assigned_to=me" className="underline">
+                                {t("Tarefas")}
+                              </Link>
+                            </>
+                          )}
+                          {m.fontes?.includes("alertas") && (
+                            <>
+                              {" "}
+                              ·{" "}
+                              <Link href="/app/ai/inbox" className="underline">
+                                {t("Alertas")}
+                              </Link>
+                            </>
+                          )}
                           {m.fontes?.includes("manual_do_produto") && (
                             <> · {t("Manual do produto")}</>
                           )}
@@ -338,6 +559,7 @@ export function AssistenteFlutuante({
                   }
                 />
               ))}
+              {temEquipe ? <TarefasDoAssistente conversa={idDaConversa} aoAbrir={fechar} /> : null}
             </div>
             <div className="shrink-0 px-2 pt-2 pb-3">
               {ocupado && (
@@ -357,7 +579,7 @@ export function AssistenteFlutuante({
                 <textarea
                   ref={campo}
                   aria-label={t("Pedido para a IA")}
-                  placeholder={t("Pergunte sobre esta tela...")}
+                  placeholder={t("Descreva o que quer fazer ou o que deu errado...")}
                   value={texto}
                   maxLength={1500}
                   rows={2}

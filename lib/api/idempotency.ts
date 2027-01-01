@@ -65,13 +65,26 @@
  * reserva vencer, o novo dono pode executá-lo de novo. É por isso que a janela
  * da reserva (60s) e o TTL do recibo (24h) são números diferentes.
  *
+ * O `expires_at` da reserva é o BILHETE de quem a fez: soltar a chave e gravar o
+ * recibo só valem para a linha que ainda o tem. Tentativa vencida que termina
+ * tarde não escreve por cima da que assumiu.
+ *
+ * ── Efeito e recibo na mesma transação ──────────────────────────────────────
+ * Efeito que é uma escrita no NOSSO banco não precisa pagar esse preço: `executar`
+ * recebe a reserva, e a agenda a entrega a `fn_agenda_com_recibo`
+ * (`lib/agenda/efeito-com-recibo.ts`), que confere o bilhete, grava o efeito e o
+ * recibo num commit só. Quem perdeu a reserva não grava nada (`ReservaPerdida`), e
+ * a queda depois do commit já encontra o recibo. Quem usa passa `exigeReserva`:
+ * sem reserva gravada não há bilhete, e nada é executado.
+ *
  * ── Falha ao gravar ─────────────────────────────────────────────────────────
  * Se o efeito já aconteceu e a gravação do recibo falha, o desfecho devolvido
  * é `executou` — não erro. Devolver erro faria o cliente retentar e DUPLICAR o
  * efeito, que é exatamente o que a idempotência existe para evitar. A gravação
  * é, portanto, best-effort, e quem chama pode registrar o aviso. O mesmo vale
  * para a reserva: erro que não seja 23505 não impede o efeito — nesse ponto o
- * comportamento é o de antes desta mudança, sem piora.
+ * comportamento é o de antes desta mudança, sem piora. A exceção é quem passa
+ * `exigeReserva`, acima.
  *
  * O caso inverso — o EFEITO lança — libera a reserva e propaga o erro: não há
  * recibo de operação que falhou, e a retentativa com a mesma chave executa em
@@ -79,6 +92,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /** Chave do header, nas duas grafias que o HTTP aceita. */
@@ -169,6 +183,25 @@ export type DesfechoIdempotente<T> =
    */
   | { tipo: "em_curso" };
 
+/** A reserva de uma tentativa, entregue ao efeito que grava o próprio recibo. */
+export type ReservaDaChave = {
+  readonly endpoint: string;
+  readonly chave: string;
+  /** O bilhete: `expires_at` da linha enquanto ela é desta tentativa. */
+  expiraEm: string;
+  /** O recibo já foi gravado junto com o efeito. */
+  concluida: boolean;
+  /** O que a resposta leva além do que o efeito devolve, para o recibo guardar junto. */
+  anexo?: Record<string, unknown>;
+};
+
+/** Outra tentativa assumiu a chave: o banco recusou o efeito desta, e nada foi gravado. */
+export class ReservaPerdida extends Error {
+  constructor() {
+    super("idempotency_reservation_lost");
+  }
+}
+
 export type EntradaDaIdempotencia<T> = {
   /** Resolvida da sessão ou do token, nunca do corpo: é o filtro de toda consulta aqui. */
   organizationId: string;
@@ -177,13 +210,91 @@ export type EntradaDaIdempotencia<T> = {
   /** O corpo já validado, que define a identidade da operação. */
   corpo: unknown;
   /** O efeito. Só é chamado por quem conseguir reservar a chave. */
-  executar: () => Promise<{ resposta: T; status: number }>;
+  executar: (reserva: ReservaDaChave) => Promise<{ resposta: T; status: number }>;
   /** Relógio injetado — o repo testa janela de tempo assim, não com sleep. */
   agora?: () => Date;
+  /**
+   * Só para quem MUDOU o que entra no hash: o corpo que a versão anterior teria
+   * gravado para este mesmo pedido, reconstruído da resposta dela, ou `null` se
+   * não é o mesmo pedido. Sem isto, a repetição que atravessa uma atualização
+   * viraria conflito, e quem chamou marcaria de novo com outra chave.
+   */
+  corpoDaVersaoAnterior?: (resposta: T) => Promise<unknown>;
+  /** Sem reserva gravada, não executa: lança `reserva_da_chave_falhou`. */
+  exigeReserva?: boolean;
+  /**
+   * O que gravar quando o efeito foi RECUSADO sem acontecer, ou `null` se o erro
+   * não prova isso. Gravada, a recusa encerra a chave por 24h: a repetição volta
+   * como `replay` com status 4xx. Sem isto, falha libera a chave, como sempre.
+   * Vai junto de `exigeReserva`: efeito sem reserva tornaria a recusa falsa.
+   * Só vale para os endpoints de `GUARDAM_RECUSA`.
+   */
+  recusaQueEncerra?: (erro: unknown) => { resposta: unknown; status: number } | null;
 };
 
 /** As colunas que a linha precisa devolver; nenhuma consulta pede menos que isto. */
 const COLUNAS = "id, request_hash, status_code, response_body, expires_at";
+
+export const ENDPOINT_IDEMPOTENCIA_AGENDA = "/api/v1/agenda/agendamentos";
+/** Outro endpoint que o da criação: a mesma chave numa marcação e numa alteração não se confundem. */
+export const ENDPOINT_IDEMPOTENCIA_ALTERACAO = "/api/v1/agenda/agendamentos/:id";
+
+/**
+ * Os únicos que gravam a recusa já vencida (`recusaQueEncerra`). Nos outros, um 4xx/5xx
+ * é recibo comum, com as próprias 24h (hotelaria, publicação de Status).
+ */
+const GUARDAM_RECUSA: ReadonlySet<string> = new Set([ENDPOINT_IDEMPOTENCIA_AGENDA, ENDPOINT_IDEMPOTENCIA_ALTERACAO]);
+
+/**
+ * A linha ainda responde pela chave? Reserva e recibo, até `expires_at`. A RECUSA da
+ * agenda (`status_code` >= 400) é gravada já vencida e vale 24h a partir daí: a 1.179.0
+ * devolveria o corpo de uma linha viva como sucesso, e a vencida ela só retoma.
+ * Quem voltar para aquela versão tem o pedido executado de novo, e nunca um
+ * "marcado" que não aconteceu.
+ */
+const valeAinda = (endpoint: string, linha: LinhaDaChave, agora: number): boolean => {
+  const recusa = GUARDAM_RECUSA.has(endpoint) && (linha.status_code ?? 0) >= 400;
+  return agora < new Date(linha.expires_at).getTime() + (recusa ? TTL_MS : 0);
+};
+
+/**
+ * O que se sabe de uma chave, para quem precisa DIZER o que aconteceu (o recibo do
+ * Protocolo DeskLabs), e não decidir se executa. `null` = nada gravado, ou recibo
+ * vencido, que por contrato libera a chave. `sem_desfecho` = a reserva acabou sem
+ * recibo: o efeito lançou ou o processo morreu, e a linha não diz qual dos dois.
+ * Falha de leitura LANÇA: ausência por erro não pode passar por ausência.
+ */
+export type EstadoDaChave<T> =
+  | null
+  | { situacao: "em_curso"; em: Date }
+  | { situacao: "sem_desfecho" }
+  | { situacao: "concluida"; resposta: T; em: Date }
+  /** Recusada sem efeito, e a chave foi gasta com isso (`recusaQueEncerra`). */
+  | { situacao: "recusada"; resposta: unknown; em: Date };
+
+export async function estadoDaChave<T>(
+  entrada: Pick<EntradaDaIdempotencia<T>, "organizationId" | "endpoint" | "chave">,
+): Promise<EstadoDaChave<T>> {
+  const { data, error } = await createAdminClient()
+    .from("idempotency_keys")
+    .select(COLUNAS)
+    .eq("organization_id", entrada.organizationId)
+    .eq("key", entrada.chave)
+    .eq("endpoint", entrada.endpoint)
+    .maybeSingle();
+  if (error) throw new Error(`leitura_da_chave_falhou: ${error.message}`);
+  const linha = (data as LinhaDaChave | null) ?? null;
+  if (linha === null) return null;
+  const vence = new Date(linha.expires_at).getTime();
+  const viva = valeAinda(entrada.endpoint, linha, Date.now());
+  if (linha.status_code === null) {
+    return viva ? { situacao: "em_curso", em: new Date(vence - JANELA_DA_RESERVA_MS) } : { situacao: "sem_desfecho" };
+  }
+  if (!viva) return null;
+  return linha.status_code >= 400
+    ? { situacao: "recusada", resposta: linha.response_body, em: new Date(vence) }
+    : { situacao: "concluida", resposta: linha.response_body as T, em: new Date(vence - TTL_MS) };
+}
 
 export async function comIdempotencia<T>(
   entrada: EntradaDaIdempotencia<T>,
@@ -219,10 +330,24 @@ export async function comIdempotencia<T>(
    * `status_code` nulo → reserva em curso, que a segunda requisição não pode
    * atropelar.
    */
-  const classificar = (linha: LinhaDaChave): DesfechoIdempotente<T> => {
-    if (hashLido(linha.request_hash) !== hash) return { tipo: "conflito" };
+  const classificar = async (linha: LinhaDaChave): Promise<DesfechoIdempotente<T>> => {
+    const gravado = hashLido(linha.request_hash);
+    if (gravado !== hash) {
+      // A recusa não existia na versão anterior: hash diferente é outro pedido.
+      if (!entrada.corpoDaVersaoAnterior || (linha.status_code ?? 0) >= 400) return { tipo: "conflito" };
+      // Reserva viva de outro hash: ainda não há resposta para dizer se é o mesmo pedido.
+      if (linha.status_code === null) return { tipo: "em_curso" };
+      const antigo = await entrada.corpoDaVersaoAnterior(linha.response_body as T);
+      if (antigo === null || hashDoCorpo(antigo) !== gravado) return { tipo: "conflito" };
+    }
     if (linha.status_code === null) return { tipo: "em_curso" };
     return { tipo: "replay", resposta: linha.response_body as T, status: linha.status_code };
+  };
+
+  /** O que a linha diz agora, seja de quem for; `null` se ninguém responde por ela. */
+  const doDonoAtual = async (): Promise<DesfechoIdempotente<T> | null> => {
+    const linha = await lerLinha(false);
+    return linha && valeAinda(endpoint, linha, agora().getTime()) ? classificar(linha) : null;
   };
 
   const anterior = await lerLinha(true);
@@ -239,6 +364,9 @@ export async function comIdempotencia<T>(
     expires_at: expiraEm,
   });
 
+  // A reserva anterior acabou sem dizer o que houve: o efeito dela pode ter acontecido.
+  let anteriorIncerta = false;
+
   // 23505: alguém passou pela leitura e reservou a chave primeiro. É o índice
   // único fazendo o trabalho dele — esta requisição NÃO executa o efeito.
   if (erroDaReserva && (erroDaReserva as { code?: string }).code === "23505") {
@@ -247,7 +375,7 @@ export async function comIdempotencia<T>(
     // expirados no meio do caminho. Retentar resolve; 500, não.
     if (!linha) return { tipo: "em_curso" };
 
-    if (new Date(linha.expires_at).getTime() > agora().getTime()) return classificar(linha);
+    if (valeAinda(endpoint, linha, agora().getTime())) return classificar(linha);
 
     // Linha VENCIDA: recibo vencido não conta (o efeito roda de novo, como a
     // spec promete) e reserva vencida é de quem chegar depois. Nos dois casos a
@@ -268,43 +396,81 @@ export async function comIdempotencia<T>(
       .select("id")
       .maybeSingle();
     if (!tomouPosse) return { tipo: "em_curso" };
+    anteriorIncerta = linha.status_code === null;
+  } else if (erroDaReserva && entrada.exigeReserva) {
+    logger.error("[idempotencia] a reserva da chave falhou; nada foi executado", {
+      organization_id: organizationId,
+      endpoint,
+      error: erroDaReserva.message,
+    });
+    throw new Error("reserva_da_chave_falhou");
   }
+
+  const reserva: ReservaDaChave = { endpoint, chave, expiraEm, concluida: false };
+  /** Escreve na linha só enquanto ela é DESTA tentativa, e diz no log quando não escreveu. */
+  const gravarSeForMinha = async (patch: Record<string, unknown>, oQue: string): Promise<"minha" | "de_outra" | "falhou"> => {
+    const { data, error } = await db
+      .from("idempotency_keys")
+      .update(patch)
+      .eq("organization_id", organizationId)
+      .eq("key", chave)
+      .eq("endpoint", endpoint)
+      .eq("request_hash", hashDaColuna(hash))
+      .eq("expires_at", reserva.expiraEm)
+      .select("id");
+    const situacao = error ? "falhou" : Array.isArray(data) && data.length === 0 ? "de_outra" : "minha";
+    if (situacao !== "minha") {
+      logger.error(`[idempotencia] ${oQue}`, {
+        organization_id: organizationId,
+        endpoint,
+        error: error?.message ?? "a reserva já não é desta tentativa",
+      });
+    }
+    return situacao;
+  };
 
   let efeito: { resposta: T; status: number };
   try {
-    efeito = await executar();
+    efeito = await executar(reserva);
   } catch (erro) {
+    // Quem perdeu a chave responde o que o dono atual dela tem a dizer, e não a própria falha.
+    if (erro instanceof ReservaPerdida) return (await doDonoAtual()) ?? { tipo: "em_curso" };
+    // O efeito está gravado com o recibo, e o que falhou veio depois: a chave não
+    // é solta, e a repetição recebe o que foi feito.
+    if (reserva.concluida) throw erro;
+    // Depois de uma tentativa incerta, a recusa não encerra nada: o horário pode
+    // estar ocupado justamente por ela.
+    const recusa = anteriorIncerta ? null : (entrada.recusaQueEncerra?.(erro) ?? null);
     // O efeito falhou: a reserva é LIBERADA (vence agora) antes de propagar.
     // Viva, ela responderia "em curso" por 60s a uma retentativa de algo que
     // não está acontecendo — e o contrato de quem chama é que falha propaga
     // sem deixar rastro. Vencida, a próxima requisição com esta chave a
-    // retoma pelo caminho da linha vencida, acima.
-    await db
-      .from("idempotency_keys")
-      .update({ expires_at: agora().toISOString() })
-      .eq("organization_id", organizationId)
-      .eq("key", chave)
-      .eq("endpoint", endpoint)
-      .eq("request_hash", hashDaColuna(hash));
+    // retoma pelo caminho da linha vencida, acima. A recusa provada vai na mesma
+    // gravação, e nasce vencida pelo motivo que `valeAinda` conta.
+    const solta = await gravarSeForMinha(
+      {
+        ...(recusa === null ? {} : { status_code: recusa.status, response_body: recusa.resposta }),
+        expires_at: agora().toISOString(),
+      },
+      "a chave não foi solta depois da falha",
+    );
+    const doDono = solta === "de_outra" && entrada.exigeReserva ? await doDonoAtual() : null;
+    if (doDono) return doDono;
     throw erro;
   }
   const { resposta, status } = efeito;
 
   // Recibo terminal NA MESMA linha da reserva: é ele que a próxima requisição
-  // com esta chave vai ler (por 24h) em vez de reexecutar. O filtro por
-  // `request_hash` é o que impede uma requisição de gravar o recibo de outra
-  // operação — inclusive depois de uma retomada.
-  await db
-    .from("idempotency_keys")
-    .update({
+  // com esta chave vai ler (por 24h) em vez de reexecutar. O filtro pelo bilhete
+  // é o que impede uma tentativa vencida de gravar por cima da que assumiu.
+  await gravarSeForMinha(
+    {
       status_code: status,
       response_body: resposta as unknown as Record<string, unknown>,
       expires_at: new Date(agora().getTime() + TTL_MS).toISOString(),
-    })
-    .eq("organization_id", organizationId)
-    .eq("key", chave)
-    .eq("endpoint", endpoint)
-    .eq("request_hash", hashDaColuna(hash));
+    },
+    "o recibo não foi gravado; o efeito aconteceu",
+  );
 
   return { tipo: "executou", resposta, status };
 }
