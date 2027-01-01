@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
+import { lerModoDeConhecimento } from "@/lib/agent-engine/agent/modo-de-conhecimento";
 import { aplicarConfiguracoes, QUANDO_VOZ } from "@/lib/ai/agents/configuracao-do-rascunho";
 import { ferramentasInvalidas } from "@/lib/ai/agents/edicao";
 import { aplicarEdicaoNoPrompt, PROMPT_MAX, PROMPT_MIN } from "@/lib/ai/agents/editar-prompt";
@@ -16,7 +17,7 @@ import { ApiError } from "@/lib/api/types";
 
 import { conferirContato } from "./contato-no-texto";
 import { idDoItem, itemPrevisto, lerLinha, somarEfeitos } from "./crm-comum";
-import { operacaoMontar, operacaoMontarSchema, type OperacaoMontar } from "./montar";
+import { conferirMateriais, impedimentosDosMateriais, materiaisSchema, operacaoMontar, operacaoMontarSchema, type OperacaoMontar } from "./montar";
 import type {
   Conferencia, CtxOperacao, Impedimento, ItemDaProposta, Operacao, Previsao, PropostaGravada, Recibo,
 } from "./tipos";
@@ -30,6 +31,7 @@ interface AgenteLido {
   name: string;
   archived_at: string | null;
   published_version_id: string | null;
+  config: unknown;
 }
 
 /** O que precisa continuar igual entre a prévia e a publicação. Entra na impressão da proposta. */
@@ -43,7 +45,7 @@ interface BaseDoAgente {
 }
 
 const lerAgente = (ctx: CtxOperacao, id: string) =>
-  lerLinha<AgenteLido>(ctx, "ai_agents", id, "id, name, archived_at, published_version_id");
+  lerLinha<AgenteLido>(ctx, "ai_agents", id, "id, name, archived_at, published_version_id, config");
 
 async function lerVersao(ctx: CtxOperacao, agentId: string, id: string): Promise<VersaoLida | null> {
   const versao = await lerLinha<VersaoLida>(ctx, "ai_agent_versions", id, `${VERSION_COLUMNS}, multimodal_input, video_frames_enabled`);
@@ -94,12 +96,15 @@ async function preverVersao<C>(
   const escopo = await validarEscopoDaVersao(ctx.admin, ctx.orgId, {
     provider: nova.provider,
     pipeline_ids: nova.pipeline_ids ?? [],
-    knowledge_source_ids: nova.knowledge_source_ids ?? [],
     skill_names: nova.skill_names,
     credential_id: nova.credential_id,
     channel_session_id: nova.channel_session_id,
   });
   if (!escopo.ok) impedimentos.push({ codigo: codigoDoEscopo(escopo), onde: escopo.campo });
+  const materiais = nova.knowledge_source_ids ?? [];
+  // O que a versão antiga já usava não é novo: falta de preparo não impede de voltar a ela.
+  const novos = materiais.filter((id) => ![publicada, copiarDe].some((v) => v.knowledge_source_ids?.includes(id)));
+  impedimentos.push(...(await impedimentosDosMateriais(ctx, materiais, novos, "knowledge_source_ids", lerModoDeConhecimento(agente.config) === "leitura_direta")));
   if (await versaoForaDoPlano(ctx.admin, ctx.orgId, agente.id, nova)) {
     impedimentos.push({ codigo: MODELO_FORA_DO_PLANO, detalhe: FRASE_DO_MODELO_FORA_DO_PLANO });
   }
@@ -165,7 +170,7 @@ const PUBLICACAO = {
     if (agente.published_version_id !== (proposta.base as unknown as BaseDoAgente).versao_publicada) {
       return { ok: false, situacao: "recusado", motivo: "mudou_desde_a_previa" };
     }
-    return { ok: true };
+    return conferirMateriais(ctx, item.depois.knowledge_source_ids);
   },
 
   async aplicar(ctx: CtxOperacao, proposta: PropostaGravada<unknown>, item: ItemDaProposta): Promise<Recibo> {
@@ -235,7 +240,7 @@ export const agenteCriar: Operacao<AgenteNovo> = {
 // ── agente.alterar ───────────────────────────────────────────────────────────
 
 const ferramentas = z.array(z.string().min(1).max(120)).max(27).optional();
-/** Número, chave de IA, funis e materiais ficam de fora: quem escolhe é a pessoa, na tela do agente. */
+/** Número, chave de IA e funis ficam de fora: quem escolhe é a pessoa, na tela do agente. */
 export const agenteAlterarSchema = z
   .strictObject({
     agent_id: z.uuid(),
@@ -256,6 +261,8 @@ export const agenteAlterarSchema = z
         voz_quando: z.enum(QUANDO_VOZ).optional(),
         ferramentas_adicionar: ferramentas,
         ferramentas_remover: ferramentas,
+        materiais_adicionar: materiaisSchema.optional().describe("Ids de trabalho_ver_configuracao com alvo conhecimento."),
+        materiais_remover: materiaisSchema.optional(),
         palavras_para_humano: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
         pode_chamar_humano: z.boolean().optional(),
         assunto_juridico_para_humano: z.boolean().optional(),
@@ -288,9 +295,11 @@ export const agenteAlterar: Operacao<AgenteAlterar> = {
       nova = { ...nova, system_prompt: texto.texto };
     }
     if (c.configuracoes) {
-      const r = aplicarConfiguracoes(nova, c.configuracoes);
+      const { materiais_adicionar = [], materiais_remover = [], ...configuracoes } = c.configuracoes;
+      const r = aplicarConfiguracoes(nova, configuracoes);
       if (!r.ok) return impedida(c, { codigo: r.motivo, onde: "configuracoes", detalhe: r.mensagem });
-      nova = r.linha;
+      const ficam = (r.linha.knowledge_source_ids ?? []).filter((id) => !materiais_remover.includes(id));
+      nova = { ...r.linha, knowledge_source_ids: [...new Set([...ficam, ...materiais_adicionar])] };
     }
     return preverVersao(ctx, c, { agente, publicada, copiarDe: publicada, nova });
   },

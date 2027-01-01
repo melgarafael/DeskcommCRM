@@ -10,6 +10,7 @@ import { triggerConfigSchema } from "@/lib/followup/api-schemas";
 import { PUBLISH_ERROR_CODES } from "@/lib/followup/validate-publish";
 import { DICIONARIO } from "@/lib/i18n/dicionario";
 import {
+  CAUSAS_DA_FALHA,
   EVENTOS_DE_ROTINA,
   MOTIVOS_DE_ENCERRAMENTO,
   MOTIVOS_DE_ESPERA,
@@ -184,6 +185,7 @@ describe("código do servidor vira frase", () => {
   it("todo motivo de tarefa, espera, item e rotina tem texto próprio", () => {
     const codigos = [
       ...MOTIVOS_DE_ENCERRAMENTO,
+      ...CAUSAS_DA_FALHA,
       ...achar(mudancas, /motivo: "([a-z_]+)"/g),
       ...achar(mudancas, /pulado\("([a-z_]+)"/g),
       // Motivo escolhido por condição, sem a palavra `motivo` ao lado.

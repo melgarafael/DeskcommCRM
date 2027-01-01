@@ -144,6 +144,15 @@ export const ENTIDADE_ESPERADA_POR_GATILHO = {
   // ele que a ação de WhatsApp precisa no contexto do motor; o telefone e o
   // `call_id` viajam no payload.
   "voice_call.missed": "contact",
+  // A LIGAÇÃO FEITA QUE NINGUÉM ATENDEU. Nasce de um sistema de voz de FORA do
+  // CRM, que ligou para o contato e avisa por token de servidor
+  // (`POST /api/v1/voice/ligacao-feita-nao-atendida`, publicação em
+  // `lib/voip/evento-de-ligacao-feita-nao-atendida.ts`). É o par do
+  // `voice_call.missed`, com o sentido trocado: ali quem ligou foi o contato,
+  // aqui foi a empresa, e a mensagem certa muda ("você nos ligou" contra
+  // "tentamos te ligar"). A entidade é o CONTATO, pelo mesmo motivo do par; o
+  // id da ligação no sistema de voz viaja no payload.
+  "voice_call.outbound_unanswered": "contact",
   // A NOTA DE 1 A 5 QUE O CLIENTE RESPONDEU (núcleo, PR da hotelaria). Nasce em
   // `capturarRespostaDeSatisfacao` (`lib/atendimento/satisfacao.ts`), depois do
   // UPDATE com CAS que gravou a nota — só a mensagem que ganhou emite. A

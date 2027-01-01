@@ -15,6 +15,7 @@
  */
 import { createHash, randomBytes } from "node:crypto";
 
+import { PREFIXO_DO_TOKEN_TEMPORARIO } from "@/lib/ai/runtime/prefixo-do-token-temporario";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { EPHEMERAL_TOKEN_TTL_SEC } from "@/lib/ai/runtime/prazo-do-token-mcp";
 export { EPHEMERAL_TOKEN_TTL_SEC } from "@/lib/ai/runtime/prazo-do-token-mcp";
@@ -52,7 +53,9 @@ export interface EphemeralToken {
  * ## Por que é seguro mexer no prefixo
  *
  * A autenticação bate `token_hash` (`lib/mcp/auth.ts`), nunca o prefixo — ele é
- * identificação para humano ler no audit, não chave de busca.
+ * identificação para humano ler no audit, não chave de busca. O começo
+ * (`PREFIXO_DO_TOKEN_TEMPORARIO`) é fixo: é por ele que a lista de tokens e a
+ * poda reconhecem o temporário.
  *
  * ## Por que é exportado
  *
@@ -62,7 +65,7 @@ export interface EphemeralToken {
  * lista, que é o defeito que ele existe para pegar.
  */
 export function buildEphemeralPrefix(runId: string): string {
-  return `dsk_run_${runId.slice(0, 8)}_${randomBytes(4).toString("hex")}`;
+  return `${PREFIXO_DO_TOKEN_TEMPORARIO}${runId.slice(0, 8)}_${randomBytes(4).toString("hex")}`;
 }
 
 async function resolveCreatedBy(

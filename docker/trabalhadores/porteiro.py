@@ -38,6 +38,8 @@ MODELO_ROTAS = {"claude_code": ("/modelo/anthropic/v1/messages", "/modelo/anthro
                 "codex": ("/modelo/openai/v1/responses",)}
 MOTIVOS = ("fornecedor_fora", "executor_caiu", "sem_login", "login_vencido", "conta_trocada", "limite_do_plano",
            "sem_chave", "sem_saldo", "sem_permissao", "erro_do_programa")
+# Por que foi `erro_do_programa`. A lista é a mesma do CRM (lib/trabalhadores/contratos.ts), e fora dela nada passa.
+CAUSAS = ("programa_nao_abriu", "faltou_memoria", "fechou_sozinho", "maximo_de_voltas", "recurso_bloqueado", "erro_declarado")
 # O que a última resposta do fornecedor diz, quando ela passa por aqui.
 MOTIVO_DA_SITUACAO = {"conta": {401: "login_vencido", 403: "sem_permissao", 429: "limite_do_plano"},
                       "chave": {401: "sem_chave", 402: "sem_saldo", 403: "sem_permissao", 429: "fornecedor_fora"}}
@@ -433,7 +435,7 @@ class Passe:
         self.prazo = time.monotonic() + segundos
         self.trava, self.soquetes, self.cortado = threading.Lock(), set(), False
         self.fim = threading.Event()
-        self.motivo = self.uso = self.situacao = self.limite_ate = None
+        self.motivo = self.uso = self.situacao = self.limite_ate = self.causa = self.numero = None
 
     def vale(self):
         return not self.cortado and time.monotonic() < self.prazo
@@ -666,19 +668,27 @@ class Porteiro:
             ate = float("inf") if motivo == "login_vencido" else \
                 passe.limite_ate if passe.limite_ate and agora < passe.limite_ate < agora + 8 * 86400 else agora + 3600
             self.pausa = ("vencida" if motivo == "login_vencido" else "limite_atingido", ate, agora)
+        causa = {}
+        if passe.causa and motivo == "erro_do_programa" and not encerrado_por_nos:
+            # a última resposta ao pedido feito à IA, do fornecedor ou do CRM, que também recusa pedido
+            recusado = passe.causa == "erro_declarado" and (passe.situacao or 0) >= 400
+            causa = {"causa": passe.causa, "numero": passe.situacao if recusado else passe.numero}
         desiste = passe.prazo + FOLGA_DO_FIM
         situacao = "sem resposta"
         while True:
             try:
-                situacao = str(self.chamar("encerrar", {**ids, "motivo": motivo, **self.uso_de(passe)}).get("situacao"))[:40]
+                situacao = str(self.chamar("encerrar", {**ids, "motivo": motivo, **causa, **self.uso_de(passe)}).get("situacao"))[:40]
                 break
-            except CrmFora:
+            except CrmFora as e:
+                if causa and str(e) == "situação 422":  # um CRM de antes da causa recusa o aviso inteiro
+                    causa = {}
+                    continue
                 if time.monotonic() > desiste:
                     break
                 time.sleep(self.intervalo_de_busca)
         with self.trava:
             self.passe = None
-        self.registrar(evento="encerrada", situacao=0, execucao=ids["execucao_id"], motivo=motivo, resposta=situacao)
+        self.registrar(evento="encerrada", situacao=0, execucao=ids["execucao_id"], motivo=motivo, resposta=situacao, **causa)
         self.avisar.set()
 
     @staticmethod
@@ -954,7 +964,8 @@ class Interno(Tratador):
             dados = None
         campos = {"estado": {"saudavel", "conta", "conta_valida_ate", "conta_id", "conta_sessao"}, "sinal": {"uso"},
                   "fim": {"motivo", "uso", "limite_ate"}}[rota]
-        if not isinstance(dados, dict) or set(dados) != campos:
+        opcionais = {"causa", "numero"} if rota == "fim" else set()
+        if not isinstance(dados, dict) or set(dados) - opcionais != campos:
             raise Recusado(400, "aviso fora do formato")
         if rota == "estado":
             conta_id, sessao = dados["conta_id"], dados["conta_sessao"]
@@ -984,6 +995,9 @@ class Interno(Tratador):
         if passe and not passe.fim.is_set():
             passe.motivo = passe.motivo or dados["motivo"]
             passe.limite_ate = dados["limite_ate"] if type(dados["limite_ate"]) in (int, float) else None
+            causa, n = dados.get("causa"), dados.get("numero")
+            passe.causa = causa if causa in CAUSAS else None
+            passe.numero = n if type(n) is int and 0 <= n <= 999 else None
             passe.fim.set()
         self.responder(200, b"{}", Connection="keep-alive")
         self.continuar()

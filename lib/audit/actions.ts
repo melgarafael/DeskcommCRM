@@ -1907,6 +1907,7 @@ export const AUDIT_ACTIONS = [
   // código é o que faz a falta de UPDATE para `authenticated` na 9040 ser
   // aceitável: a única porta da escrita deixa rastro.
   "ouvidoria.status_updated",
+  "ouvidoria.aviso_por_email",
   // Doc 301 = B: alguém disparou pela Central o que a automação segurou porque
   // a IA mexeu no modo assistido. Metadata leva só ids e os tipos de ação.
   "automation.held_actions_dispatched",
@@ -2093,6 +2094,11 @@ export const AUDIT_ACTIONS = [
   // `/admin` (#7208). `metadata`: `invite_id`, `email`, `email_dispatched`,
   // `email_changed` e `revoked_invites`. A emissão segue em `member.invited`.
   "tenant.owner_invite_resent",
+  // Um sistema de voz de fora do CRM avisou que a ligação que ele FEZ para um
+  // contato não foi atendida, e o CRM publicou `voice_call.outbound_unanswered`.
+  // Topo: o token que avisou e o contato em `resource_id`; metadata: o `call_id`
+  // do sistema de voz. O aviso repetido do mesmo `call_id` não grava de novo.
+  "voice.outbound_unanswered_reported",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */

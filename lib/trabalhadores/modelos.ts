@@ -30,7 +30,7 @@ const montador = (nome: string, segmento: string, planta: SegmentoDePlanta, incl
     {
       titulo: "Preparar a operação inicial",
       pedido:
-        "Veja o que a empresa já tem de funil, agenda, retornos e agente. Adapte o ponto de partida ao que existir, sem repetir, e prepare uma proposta única para eu revisar.",
+        "Veja o que a empresa já tem de funil, agenda, retornos, agente e conhecimento. Adapte o ponto de partida ao que existir, sem repetir, e prepare uma proposta única para eu revisar.",
       tipo: "preparar",
     },
   ],
@@ -72,14 +72,14 @@ const MODELOS: Record<string, Modelo> = {
   },
   treinador: {
     nome: "Treinador do agente",
-    descricao: "Prepara melhorias no agente que conversa com os clientes e testa antes de você publicar.",
+    descricao: "Prepara melhorias no agente que atende os clientes e testa antes de você publicar. Não lê conversas: para partir delas, peça antes uma análise ao Analista.",
     funcoes: ["treinador", "testador"],
     autonomia: 2,
-    missao: "Melhorar as respostas do agente com base em conversas reais, uma mudança pequena por vez.",
+    missao: "Melhorar as respostas do agente, uma mudança pequena por vez, sempre comparada com a versão atual.",
     tarefas: [
       {
         titulo: "Melhorar as respostas do agente",
-        pedido: "Com base nas dúvidas mais comuns, prepare uma melhoria no agente e compare com a versão atual.",
+        pedido: "Revise as instruções, as ferramentas e os materiais do agente, prepare a melhoria que mais ajuda o cliente e compare com a versão atual.",
         tipo: "preparar",
       },
     ],
@@ -121,6 +121,7 @@ export function listarModelos(t: (texto: string) => string): ModeloDeTrabalhador
 const instrucoesDaPlanta = (segmento: SegmentoDePlanta) =>
   `Ponto de partida desta operação, no formato da operação operacao.montar.
 Primeiro veja o que a empresa já tem. Tire o que ela já resolveu e adapte os nomes ao jeito dela.
+Veja também o conhecimento cadastrado e ligue ao agente, em materiais, o que ajuda a responder clientes. O que está com chunks_count 0 ainda não foi preparado e não pode ser ligado: diga na justificativa o nome dele e que falta o preparo. Se não houver nada que sirva, diga na justificativa que ele começa sem material e o que vale cadastrar.
 Simule com trabalho_prever, corrija os impedimentos e só então proponha. Não crie nada fora da proposta.
 
 ${JSON.stringify(PLANTAS[segmento])}`;

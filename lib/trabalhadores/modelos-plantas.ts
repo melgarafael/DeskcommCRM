@@ -59,7 +59,7 @@ export const PLANTAS = {
     retornos: [
       retorno(
         "Pedido sem pagamento",
-        "Oi! Seu pedido ficou separado aqui. Ficou alguma dúvida para concluir?",
+        "Oi! Ficou alguma dúvida para concluir seu pedido?",
         "Passando para saber se ainda quer os itens que escolheu. Se preferir, ajudo a trocar por outro.",
       ),
     ],
@@ -90,7 +90,7 @@ Não dê diagnóstico, não indique remédio e não interprete exame. Em sinal d
       retorno(
         "Quis marcar e não marcou",
         "Oi! Ainda quer marcar sua consulta? Posso ver os próximos horários para você.",
-        "Olá! Os horários desta semana estão acabando. Quer que eu procure um para você?",
+        "Olá! Quer que eu procure um horário para você?",
       ),
     ],
   },
@@ -114,7 +114,7 @@ Não dê diagnóstico, não indique remédio e não interprete exame. Em sinal d
       retorno(
         "Orçamento sem resposta",
         "Oi! Conseguiu ver o orçamento que mandamos? Se quiser, explico qualquer item.",
-        "Olá! Podemos ajustar o orçamento ao que cabe para você. Quer conversar sobre isso?",
+        "Olá! Quer conversar sobre algum ponto do orçamento?",
       ),
     ],
   },
@@ -138,7 +138,7 @@ Nunca prometa resultado, renda ou prazo de aprendizado.`,
     retornos: [
       retorno(
         "Pagamento não concluído",
-        "Oi! Vi que sua matrícula ficou pela metade. Teve algum problema no pagamento?",
+        "Oi! Ficou alguma dúvida para concluir sua matrícula?",
         "Olá! Ainda quer entrar no curso? Posso tirar qualquer dúvida antes de você decidir.",
       ),
     ],
@@ -164,7 +164,7 @@ Nunca prometa resultado, renda ou prazo de aprendizado.`,
       retorno(
         "Visitou e não respondeu",
         "Oi! O que achou do imóvel que visitou? Posso procurar outros parecidos.",
-        "Olá! Entraram imóveis novos na região que você procura. Quer que eu mande alguns?",
+        "Olá! Ainda está procurando imóvel? Mudou alguma coisa no que você busca?",
       ),
     ],
   },

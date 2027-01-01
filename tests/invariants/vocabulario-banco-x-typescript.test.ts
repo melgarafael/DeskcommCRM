@@ -49,6 +49,12 @@ const PARES: Array<{
   simbolo: string;
 }> = [
   {
+    tabela: "llm_calls",
+    coluna: "motivo_da_voz",
+    arquivo: "lib/ai/voz/motivo.ts",
+    simbolo: "MOTIVOS_DA_VOZ",
+  },
+  {
     tabela: "ad_platform_connections",
     coluna: "google_api",
     arquivo: "lib/plataformas-de-anuncio/types.ts",

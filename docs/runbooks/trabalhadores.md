@@ -109,7 +109,11 @@ Uma tarefa também pode ter o próprio gasto máximo, em **Nova tarefa › Mais 
 
 Os testes de correção contam nos mesmos limites. Antes de cada chamada, o CRM separa o máximo que ela pode custar. Por isso, perto do limite, uma tarefa pode parar com um pouco de valor sobrando.
 
-A base de conhecimento é cadastrada por você, em **Agente de IA › Ver tudo em IA › Conhecimento**. O trabalhador não cadastra texto nem arquivo. Se quer um agente que responda com a sua tabela de preços, cadastre a tabela e, depois que o agente for criado, marque esse material na tela dele, em **O que ele consulta antes de responder**, antes de ligar o agente. O trabalhador não faz essa marcação.
+A base de conhecimento é cadastrada por você, em **Agente de IA › Ver tudo em IA › Conhecimento**. O trabalhador não cadastra texto nem arquivo. Se quer um agente que responda com a sua tabela de preços, cadastre a tabela, espere ela ficar pronta e peça ao trabalhador para usar esse material no agente. A proposta mostra o nome de cada material, e a ligação só vale depois que você aprovar.
+
+O trabalhador liga o material ao criar um agente ou em um agente que já está no ar. Se o agente foi criado e ainda não foi publicado, marque você na tela dele, em **O que ele consulta antes de responder**.
+
+Para preparar o material, o CRM precisa de uma chave da OpenAI, da OpenRouter ou do Google. Sem nenhuma delas, marque o material na tela do agente e, em **Como ele consulta esse material**, escolha **Leitura direta**.
 
 Só uma tarefa roda por vez no servidor. Se houver cliente esperando resposta do agente, a tarefa espera.
 
@@ -178,9 +182,26 @@ bash hostgator-setup-kit/trabalhadores.sh situacao
 | O CRM não está respondendo ao programa | Confira se o CRM abre no navegador e se **Trabalhadores de IA** está instalado, em **Modo administrador › Módulos**. Depois rode `bash hostgator-setup-kit/trabalhadores.sh ligar claude` (ou `codex`), que refaz a ligação entre os dois |
 | A tarefa não sai da fila e nada acima aparece | Confira se o programa ligado é o da sua chave: `ligar claude` para a Anthropic, `ligar codex` para a OpenAI |
 
+### O código para o suporte
+
+Quando uma tarefa falha por causa do programa, a tela dela diz a causa, o que fazer e um código para o suporte. Ele não traz nada da conversa nem da conta: pode ser copiado para quem ajuda você.
+
+| Código | O que aconteceu | O que fazer |
+|---|---|---|
+| `programa_nao_abriu` | O servidor não conseguiu abrir o programa | Rode `bash hostgator-setup-kit/trabalhadores.sh ligar claude` (ou `codex`) |
+| `faltou_memoria` | O programa foi fechado por falta de memória | Veja "Falta de memória", abaixo |
+| `fechou_sozinho-N` | O programa fechou sem dizer por quê. `N` é o código de saída dele. Com 137, ele foi fechado à força, e pode ter sido a memória. Com 134, costuma ser o programa que esgotou o próprio limite de memória | Tente de novo. Se repetir, rode o `ligar` e mande o código ao suporte |
+| `maximo_de_voltas` | O Claude Code chegou ao máximo de 200 passos numa tarefa | Peça uma tarefa menor |
+| `recurso_bloqueado` | O programa tentou usar algo que não é liberado aqui, e foi parado | Tente de novo. Se repetir, mande o código ao suporte |
+| `erro_declarado` | O programa avisou que teve um erro que o CRM não reconhece. Se vier um número, como em `erro_declarado-400`, é a última resposta ao pedido feito à IA, que pode ter vindo do fornecedor ou do próprio CRM | Tente de novo. Se repetir, mande o código ao suporte |
+| `sem_entrega` | O programa terminou normalmente, mas não entregou nada | Tente de novo, com um pedido mais direto |
+| `erro_do_programa` | Houve um erro e não deu para saber a causa | Tente de novo. Se repetir, atualize o CRM |
+
+Nas outras falhas, como conta vencida ou limite atingido, a própria frase da tela diz como resolver, e não há código.
+
 ### Falta de memória
 
-Cada programa usa até 2 GB enquanto trabalha. Se a memória do servidor acabar, quem é parado primeiro é o trabalhador, não o CRM. A tarefa mostra que o programa parou no meio e é tentada mais uma vez. Se isso se repetir, peça tarefas menores ou aumente a memória do servidor. Se faltar memória na hora de ligar, o comando avisa e não muda nada.
+Cada programa usa até 2 GB enquanto trabalha. Se ele passar disso, ou se a memória do servidor acabar, quem é parado primeiro é o trabalhador, não o CRM. A tarefa diz que a memória não foi suficiente, com o código `faltou_memoria`. Peça uma tarefa menor. Se isso se repetir com tarefas pequenas, aumente a memória do servidor. Se faltar memória na hora de ligar, o comando avisa e não muda nada.
 
 ### Subir o CRM à mão
 

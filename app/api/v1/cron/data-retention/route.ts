@@ -110,6 +110,8 @@ import {
 import { createAdminClient } from "@/lib/supabase/admin";
 import { lerPaginado } from "@/lib/supabase/pagina";
 
+import { podarTokensTemporarios } from "./tokens-temporarios";
+
 export const dynamic = "force-dynamic";
 
 /**
@@ -141,6 +143,11 @@ const TAMANHO_DO_LOTE_DOS_TRABALHADORES = 100;
 
 export interface ResultadoDaRetencao {
   historicos_canvas_apagados?: number;
+  /** Os tokens temporários do agente já vencidos que nenhum registro cita (#7415). */
+  tokens_temporarios_apagados?: number;
+  /** Vencidos que ficaram: a auditoria ou outro registro ainda aponta para eles. */
+  tokens_temporarios_mantidos?: number;
+  tokens_temporarios_tem_resto?: boolean;
   jobs_apagados: number;
   auditoria_apagada: number;
   lotes_fila: number;
@@ -1035,6 +1042,7 @@ export async function podarHistorico(
 export function houveEfeito(resultado: ResultadoDaRetencao): boolean {
   return (
     (resultado.historicos_canvas_apagados ?? 0) > 0 ||
+    (resultado.tokens_temporarios_apagados ?? 0) > 0 ||
     resultado.jobs_apagados > 0 ||
     resultado.auditoria_apagada > 0 ||
     // A terceira conta: sem ela, uma rodada que só podou o espelho apagaria
@@ -1395,6 +1403,14 @@ async function handle(req: NextRequest): Promise<Response> {
   } catch (err) {
     resultado.falhas.push(`canvas_ai_histories: ${err instanceof Error ? err.message : String(err)}`.slice(0, 300));
   }
+
+  // Os tokens temporários do agente (#7415). Depois do expurgo da auditoria, de
+  // propósito: o token que só a auditoria vencida citava sai na mesma rodada.
+  const tokens = await podarTokensTemporarios(admin);
+  resultado.tokens_temporarios_apagados = tokens.apagados;
+  resultado.tokens_temporarios_mantidos = tokens.mantidos;
+  resultado.tokens_temporarios_tem_resto = tokens.temResto;
+  if (tokens.erro) resultado.falhas.push(`api_tokens: ${tokens.erro}`.slice(0, 300));
 
   // ── A cascata de anonimização que ficou pela metade ──────────────────
   //

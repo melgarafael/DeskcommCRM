@@ -25,6 +25,7 @@ import { env } from "@/lib/env";
 import { logger } from "@/lib/logger";
 import { ThemeProvider } from "@/lib/theme";
 import { Providers } from "./providers";
+import { urlDeVideoParaONavegador } from "@/lib/video/servidor";
 import { PublicEnvScript } from "./public-env-script";
 import { EstiloDoTemaDaPlataforma } from "./tema-da-plataforma";
 import { VARIAVEIS_DAS_FONTES_DA_APARENCIA } from "./fontes-da-aparencia";
@@ -289,8 +290,14 @@ async function EstiloCssPersonalizado() {
  * cabeçalho de `app/public-env-script.tsx`.
  */
 async function MarcaNoNavegador() {
+  const videochamada = await urlDeVideoParaONavegador();
   const { marca } = await marcaResolvida();
-  return <PublicEnvScript marca={{ name: marca.name, logoUrl: marca.logoUrl }} />;
+  return (
+    <PublicEnvScript
+      marca={{ name: marca.name, logoUrl: marca.logoUrl }}
+      videochamada={videochamada}
+    />
+  );
 }
 
 /**

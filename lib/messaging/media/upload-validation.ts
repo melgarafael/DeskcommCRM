@@ -66,10 +66,32 @@ export const DOCUMENT_MIMES = new Set([
   "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   "text/plain",
   "text/csv",
+  // Compactados. O mesmo `.zip` chega como `application/zip` ou, no Windows,
+  // como `application/x-zip-compressed`; os demais têm mais de um mime legado.
   "application/zip",
+  "application/x-zip-compressed",
+  "application/vnd.rar",
+  "application/x-rar-compressed",
+  "application/x-rar",
+  "application/x-7z-compressed",
+  "application/x-tar",
+  "application/gzip",
+  "application/x-gzip",
   "application/xml",
   "text/xml",
 ]);
+
+/**
+ * Extensão → mime dos compactados. Chave minúscula, sem o ponto. Fonte única:
+ * o upload (`mimeParaUpload`) e o passo automático (`midia-com-legenda.ts`) leem daqui.
+ */
+export const MIME_COMPACTADO_POR_EXTENSAO: Record<string, string> = {
+  zip: "application/zip",
+  rar: "application/vnd.rar",
+  "7z": "application/x-7z-compressed",
+  tar: "application/x-tar",
+  gz: "application/gzip",
+};
 
 /**
  * Alguns navegadores entregam um `File` de imagem com `type` vazio ou genérico,
@@ -85,6 +107,17 @@ const MIME_DE_IMAGEM_PELA_EXTENSAO: Record<string, string> = {
   gif: "image/gif",
 };
 
+/**
+ * Extensões que o nome do arquivo pode suprir quando o tipo chega genérico.
+ * Compactados entram aqui porque o navegador do Windows costuma mandar `.rar`,
+ * `.7z`, `.tar` e `.gz` sem tipo — e o multipart serializa isso como
+ * `application/octet-stream`, não como texto vazio.
+ */
+const MIME_PELA_EXTENSAO: Record<string, string> = {
+  ...MIME_DE_IMAGEM_PELA_EXTENSAO,
+  ...MIME_COMPACTADO_POR_EXTENSAO,
+};
+
 export function mimeParaUpload(mimeDeclarado: string, nomeDoArquivo: string): string {
   // MIME específico volta na forma canônica, com o codec: a nota de voz do
   // Firefox depende do `codecs=opus` (ver voice-transcode.ts).
@@ -92,7 +125,7 @@ export function mimeParaUpload(mimeDeclarado: string, nomeDoArquivo: string): st
   if (tipo !== TIPO_GENERICO) return tipo;
 
   const extensao = nomeDoArquivo.trim().split(".").at(-1)?.toLowerCase() ?? "";
-  return MIME_DE_IMAGEM_PELA_EXTENSAO[extensao] ?? TIPO_GENERICO;
+  return MIME_PELA_EXTENSAO[extensao] ?? TIPO_GENERICO;
 }
 
 /**

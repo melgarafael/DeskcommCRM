@@ -67187,7 +67187,9 @@ $function$;
 -- `fn_proteger_modulo_provisionado()` na mesma transação. Quem não instala o
 -- módulo não carrega a tabela. A ativação por empresa mora em
 -- `organizations.settings.ouvidoria`.
--- Espelho do corpo da 9040. Entra ANTES da VARREDURA anon porque cria função.
+-- Espelho do corpo da 9040, com as colunas do aviso por e-mail da 9852; quem já instalou o
+-- módulo as recebe por `fn_reaplicar_modulos_instalados()`, mais abaixo neste arquivo.
+-- Entra ANTES da VARREDURA anon porque cria função.
 create or replace function public.fn_ouvidoria_provisionar()
 returns void
 language plpgsql
@@ -67210,6 +67212,11 @@ begin
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now()
   );
+
+  alter table public.ouvidoria_manifestacoes
+    add column if not exists aviso_status text
+      check (aviso_status in ('pendente', 'enviando', 'enviado', 'falhou', 'sem_servidor')),
+    add column if not exists aviso_em timestamptz;
 
   create unique index if not exists ouvidoria_manifestacoes_protocolo_org_idx
     on public.ouvidoria_manifestacoes (organization_id, protocolo);
@@ -67242,6 +67249,10 @@ begin
         'Contato do CRM que relatou, OPCIONAL. on delete set null: apagar ou anonimizar a pessoa NÃO apaga a manifestação nem o protocolo (decisão escrita no catálogo LGPD dos invariantes).';
       comment on column public.ouvidoria_manifestacoes.status is
         'recebida -> em_analise -> concluida. A transição é da tela de gestão (fatia seguinte); esta fatia só grava o estado inicial.';
+      comment on column public.ouvidoria_manifestacoes.aviso_status is
+        'Resultado do aviso por e-mail desta manifestação (9852). Nulo = não havia endereço configurado. enviando = reservada pelo worker antes do envio, e nunca reenviada.';
+      comment on column public.ouvidoria_manifestacoes.aviso_em is
+        'Quando o resultado do aviso por e-mail foi gravado (9852).';
     end if;
   end
   $c$;
@@ -104522,6 +104533,7 @@ declare
   v_execucao uuid;
   v_tarefa uuid;
   v_confere boolean := false;
+  v_acima uuid[];
   v_raizes uuid[];
   v_desde timestamptz[];
 begin
@@ -104596,6 +104608,8 @@ begin
   if public.fn_trabalhadores_alvo_recusado(new.organization_id, 'conversa', (v_nova ->> 'conversation_id')::uuid) is not null then
     raise exception 'trabalhadores_alvo_fora';
   end if;
+  -- Calculada antes, uma vez: dentro da consulta, o Postgres a refaz a cada linha examinada.
+  v_acima := public.fn_trabalhadores_raizes_acima(new.organization_id, v_tarefa);
   select array_agg(x.raiz_id), array_agg(x.em) into v_raizes, v_desde from (
     select t.raiz_id, min(least(l.lida_em, l.created_at)) as em from public.trabalhadores_tarefas t
       join public.trabalhadores_execucoes e on e.organization_id = t.organization_id and e.tarefa_id = t.id
@@ -104603,7 +104617,7 @@ begin
       join public.conversations c on c.organization_id = l.organization_id and c.id = l.conversation_id
       left join public.contacts k on k.organization_id = c.organization_id and k.id = c.contact_id
      where t.organization_id = new.organization_id and t.redigido_em is null
-       and t.raiz_id = any(public.fn_trabalhadores_raizes_acima(new.organization_id, v_tarefa))
+       and t.raiz_id = any(v_acima)
        and (c.is_group or k.is_personal or k.is_anonymized)
      group by t.raiz_id) x;
   if cardinality(v_raizes) > 0 and exists (
@@ -108802,6 +108816,186 @@ drop trigger if exists trg_conversa_calcula_trava_do_contato on public.conversat
 create trigger trg_conversa_calcula_trava_do_contato
   before insert or update of contact_id, contato_trava_humano on public.conversations
   for each row execute function public.fn_conversa_calcula_trava_do_contato();
+
+-- ---- teto e motivo da nota de voz (migration 9851) ----
+alter table public.ai_agent_versions
+  add column if not exists voz_max_por_conversa integer;
+
+alter table public.llm_calls
+  add column if not exists motivo_da_voz text;
+
+do $teto_e_motivo_da_voz$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'ai_agent_versions_voz_max_por_conversa_check') then
+    alter table public.ai_agent_versions add constraint ai_agent_versions_voz_max_por_conversa_check
+      check (voz_max_por_conversa is null or voz_max_por_conversa between 1 and 100);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'llm_calls_motivo_da_voz_check') then
+    alter table public.llm_calls add constraint llm_calls_motivo_da_voz_check
+      check (motivo_da_voz in ('espelho', 'sempre', 'pedido_do_cliente', 'escolha_do_agente'));
+  end if;
+end
+$teto_e_motivo_da_voz$;
+
+comment on column public.ai_agent_versions.voz_max_por_conversa is
+  'Quantas notas de voz o agente pode escolher mandar por conversa em 24 horas (voz_quando = agente_decide). Nulo = sem teto. Espelho, sempre e pedido do cliente não contam.';
+comment on column public.llm_calls.motivo_da_voz is
+  'Por que a nota de voz saiu (espelho, sempre, pedido_do_cliente, escolha_do_agente). Nulo em chamada que não é nota de voz enviada, na prévia da tela e nas linhas de antes desta coluna.';
+
+create or replace function fn_ai_agent_version_content_immutable() returns trigger
+language plpgsql set search_path = '' as $fn$
+begin
+  if old.status <> 'draft' and (
+       new.system_prompt          is distinct from old.system_prompt
+    or new.provider               is distinct from old.provider
+    or new.model                  is distinct from old.model
+    or new.credential_id          is distinct from old.credential_id
+    or new.tool_ids               is distinct from old.tool_ids
+    or new.trigger_config         is distinct from old.trigger_config
+    or new.channel_session_id     is distinct from old.channel_session_id
+    or new.max_steps              is distinct from old.max_steps
+    or new.token_budget           is distinct from old.token_budget
+    or new.cost_budget_cents      is distinct from old.cost_budget_cents
+    or new.history_message_window is distinct from old.history_message_window
+    or new.history_token_window   is distinct from old.history_token_window
+    or new.handoff_keywords       is distinct from old.handoff_keywords
+    or new.handoff_tool_enabled   is distinct from old.handoff_tool_enabled
+    or new.handoff_legal_enabled  is distinct from old.handoff_legal_enabled
+    or new.followup               is distinct from old.followup
+    or new.multimodal_input       is distinct from old.multimodal_input
+    or new.video_frames_enabled   is distinct from old.video_frames_enabled
+    or new.image_vision_enabled   is distinct from old.image_vision_enabled
+    or new.split_messages         is distinct from old.split_messages
+    or new.split_max_chars        is distinct from old.split_max_chars
+    or new.cases_enabled          is distinct from old.cases_enabled
+    or new.operator_enabled       is distinct from old.operator_enabled
+    or new.operator_model         is distinct from old.operator_model
+    or new.operator_tool_ids      is distinct from old.operator_tool_ids
+    or new.pipeline_ids           is distinct from old.pipeline_ids
+    or new.knowledge_source_ids   is distinct from old.knowledge_source_ids
+    or new.skill_names            is distinct from old.skill_names
+    or new.proposal_ai_draft_enabled is distinct from old.proposal_ai_draft_enabled
+    or new.inbound_debounce_ms    is distinct from old.inbound_debounce_ms
+    or new.reply_min_interval_ms  is distinct from old.reply_min_interval_ms
+    or new.voz_enabled            is distinct from old.voz_enabled
+    or new.voz_quando             is distinct from old.voz_quando
+    or new.voz_max_por_conversa   is distinct from old.voz_max_por_conversa
+    or new.reserve_provider       is distinct from old.reserve_provider
+    or new.reserve_model          is distinct from old.reserve_model
+    or new.version_number         is distinct from old.version_number
+    or new.agent_id               is distinct from old.agent_id
+    or new.organization_id        is distinct from old.organization_id
+  ) then
+    raise exception 'ai_agent_versions % é imutável (status=%): mudança de conteúdo = versão draft nova; rollback = revert (clona + publica)',
+      old.id, old.status;
+  end if;
+  return new;
+end;
+$fn$;
+
+notify pgrst, 'reload schema';
+
+-- ---- a sonda de saúde pergunta à fn_health_ping (migration 9810) ----
+-- Espelho da 9810 (o porquê — a sonda do /api/v1/health e o 42501 a cada consulta
+-- do anon — está no cabeçalho dela). Cria função: por isso fica ANTES da VARREDURA
+-- anon. SECURITY INVOKER, então a varredura nem a alcança; o par de revokes e o
+-- grant ao anon são os mesmos da migration, para o install e a cadeia chegarem ao
+-- mesmo schema.
+
+create or replace function public.fn_health_ping() returns boolean
+    language "sql" stable security invoker
+    set "search_path" to ''
+    as $$
+  select true;
+$$;
+
+-- Duas origens de EXECUTE a fechar (a 0108 documenta as duas): o grant a
+-- PUBLIC que o Postgres dá ao criar a função, e o grant DIRETO do ALTER
+-- DEFAULT PRIVILEGES do baseline. O que a sonda precisa é só do anon.
+revoke execute on function public.fn_health_ping() from public;
+revoke execute on function public.fn_health_ping() from authenticated;
+grant execute on function public.fn_health_ping() to anon;
+
+-- ---- o material da empresa aceita os compactados do Inbox (migration 9858, #7242) ----
+-- Espelho de supabase/migrations/20261231200000_9858_material_aceita_compactados.sql.
+-- O #7242 pôs em `DOCUMENT_MIMES` oito tipos de compactado (.rar, .7z, .tar, .gz
+-- e o `application/x-zip-compressed` do Windows). O bucket `crm-materiais`
+-- promete a MESMA lista: sem isto, o material `.rar` passa pelo código e morre no
+-- Storage. Lista da 9647 inteira mais os oito; idempotente, sem constraint.
+update storage.buckets
+   set allowed_mime_types = array[
+     'image/jpeg',
+     'image/png',
+     'image/webp',
+     'image/gif',
+     'application/pdf',
+     'application/msword',
+     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+     'application/vnd.ms-excel',
+     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+     'application/vnd.ms-powerpoint',
+     'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+     'text/plain',
+     'text/csv',
+     'application/zip',
+     'application/x-zip-compressed',
+     'application/vnd.rar',
+     'application/x-rar-compressed',
+     'application/x-rar',
+     'application/x-7z-compressed',
+     'application/x-tar',
+     'application/gzip',
+     'application/x-gzip',
+     'application/xml',
+     'text/xml',
+     'video/mp4',
+     'video/3gpp',
+     'video/quicktime'
+   ]
+ where id = 'crm-materiais';
+
+-- ---- A ligação feita que ninguém atendeu, uma vez por ligação (migration 9824) ----
+-- Espelho de supabase/migrations/20270101043500_9824_ligacao_feita_nao_atendida_uma_vez.sql.
+-- Um bloco DO só: a duplicata sai e o índice nasce juntos. Um clone que rodou a
+-- rota antes do índice pode ter o mesmo call_id duas vezes; sem apagar antes, o
+-- `create unique index` falharia e o update.sh (sem ON_ERROR_STOP) seguiria sem a
+-- guarda. Fica a linha mais antiga de cada ligação. Não cria função.
+do $ligacao_feita_nao_atendida$
+begin
+  delete from public.event_log e
+   using (
+     select id, row_number() over (
+              partition by organization_id, payload ->> 'call_id'
+              order by created_at, id) as n
+       from public.event_log
+      where event_type = 'voice_call.outbound_unanswered'
+        and payload ->> 'call_id' is not null
+   ) r
+   where e.id = r.id and r.n > 1;
+
+  create unique index if not exists event_log_ligacao_feita_nao_atendida_unica
+    on public.event_log (organization_id, (payload ->> 'call_id'))
+    where event_type = 'voice_call.outbound_unanswered';
+
+  comment on index public.event_log_ligacao_feita_nao_atendida_unica is
+    'Uma linha de voice_call.outbound_unanswered por ligação (payload.call_id) e organização: o aviso repetido pelo sistema de voz não dispara a automação duas vezes.';
+end
+$ligacao_feita_nao_atendida$;
+
+-- ---- tipo opcional na tarefa (migration 9822, ideia de @xofrd, #7218) ----
+-- A troca da CHECK vai num bloco só: o update.sh reaplica sem ON_ERROR_STOP e em
+-- autocommit, e um drop solto seguido de um add que falhe deixaria a coluna sem regra.
+alter table public.crm_tasks add column if not exists task_type text;
+
+do $tipo_da_tarefa$
+begin
+  alter table public.crm_tasks drop constraint if exists crm_tasks_task_type_check;
+  alter table public.crm_tasks add constraint crm_tasks_task_type_check
+    check (task_type in ('call', 'meeting', 'visit', 'email', 'whatsapp', 'proposal', 'other'));
+end
+$tipo_da_tarefa$;
+
+notify pgrst, 'reload schema';
 
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
@@ -117724,12 +117918,6 @@ comment on column public.calendar_event_types.reminder_email_enabled is
 
 notify pgrst, 'reload schema';
 
--- ── 9822: tipo opcional na tarefa ─────────────────────────────────────────────
-alter table public.crm_tasks add column if not exists task_type text;
-
-alter table public.crm_tasks drop constraint if exists crm_tasks_task_type_check;
-alter table public.crm_tasks add constraint crm_tasks_task_type_check
-  check (task_type in ('call', 'meeting', 'visit', 'email', 'whatsapp', 'proposal', 'other'));
 -- ---- o depois da cobrança na conversa (migration 9838, ADR-0009 Entrega 2) ----
 
 alter table public.pagamento_recebimentos

@@ -4,6 +4,9 @@ import { loadAuthUser } from "@/lib/auth/server";
 import { estadoDosDestinosInternos } from "@/lib/automation/destinos-internos-autorizados";
 import { traduzir } from "@/lib/i18n/dicionario";
 
+import { Badge } from "@/components/ui/badge";
+import { CabecalhoDaTela } from "@/components/ui/cabecalho-da-tela";
+
 import { FormularioDeDestinosInternos } from "./_form";
 
 export const metadata = { title: "Destinos internos" };
@@ -46,21 +49,26 @@ export default async function Page() {
 
   return (
     <div className="space-y-6">
-      <div className="space-y-1">
-        <h1 className="text-2xl font-semibold tracking-tight">
-          {traduzir("Destinos internos", usuario.idioma)}
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          {traduzir(
-            "Endereços da rede deste servidor que a instalação pode alcançar.",
-            usuario.idioma,
-          )}
-        </p>
-      </div>
-      <FormularioDeDestinosInternos
-        listaInicial={[...estado.lista]}
-        vemDoPiso={estado.vemDoPiso}
+      <CabecalhoDaTela
+        titulo={traduzir("Destinos internos", usuario.idioma)}
+        descricao={traduzir(
+          "Libere aqui um serviço que roda na rede deste servidor, como um modelo de IA local.",
+          usuario.idioma,
+        )}
+        estado={
+          <Badge variant={estado.lista.length > 0 ? "success" : "neutral"}>
+            {estado.lista.length === 0
+              ? traduzir("Nenhum endereço liberado", usuario.idioma)
+              : estado.lista.length === 1
+                ? traduzir("1 endereço liberado", usuario.idioma)
+                : traduzir("{n} endereços liberados", usuario.idioma).replace(
+                    "{n}",
+                    String(estado.lista.length),
+                  )}
+          </Badge>
+        }
       />
+      <FormularioDeDestinosInternos listaInicial={[...estado.lista]} vemDoPiso={estado.vemDoPiso} />
     </div>
   );
 }

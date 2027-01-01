@@ -111,9 +111,10 @@ vi.mock("@/components/inbox/InboxFilters", () => ({
 vi.mock("@/components/inbox/ChatThread", () => ({ ChatThread: () => null }));
 vi.mock("@/components/inbox/Composer", async () => {
   const { useState } = await vi.importActual<typeof ReactNS>("react");
-  function Composer() {
+  // Suspenso (verificando o acesso), o de verdade fica montado e escondido.
+  function Composer({ suspenso }: { suspenso?: boolean }) {
     const [texto, setTexto] = useState("");
-    return <textarea aria-label="Mensagem" value={texto} onChange={(e) => setTexto(e.target.value)} />;
+    return <textarea aria-label="Mensagem" hidden={suspenso} value={texto} onChange={(e) => setTexto(e.target.value)} />;
   }
   return { Composer };
 });
@@ -132,6 +133,8 @@ import { ApiError } from "@/lib/api/types";
 
 const TEXTO = "texto digitado";
 const VAZIO = "Selecione uma conversa";
+/** O campo que a pessoa vê: o suspenso fica escondido e não conta. */
+const campoVisivel = () => screen.queryByRole("textbox", { name: "Mensagem" });
 
 /** Abre A pela lista, digita e aplica o filtro que tira A da lista. */
 async function abrirDigitarEFiltrar(filtro: string) {
@@ -235,7 +238,56 @@ describe("a conversa aberta quando um filtro a tira da lista", () => {
     if (status === 404) semAcesso = true;
     await act(async () => leituras.get(CONV_A)!.falhar(new ApiError(status, code, undefined, "r-1")));
     await waitFor(() => expect(screen.queryByTestId("cabecalho")).not.toBeInTheDocument());
-    expect(screen.queryByLabelText("Mensagem")).not.toBeInTheDocument();
+    expect(campoVisivel()).not.toBeInTheDocument();
+    if (status === 404) {
+      expect(await screen.findByText("Conversa não encontrada ou fora do seu acesso.")).toBeInTheDocument();
+      expect(screen.queryByLabelText("Mensagem")).not.toBeInTheDocument();
+    }
+  });
+
+  it.each([
+    [401, "unauthenticated"],
+    [403, "forbidden"],
+    [404, "not_found"],
+  ])("recusa %s e depois falha passageira: a conversa não volta à tela", async (status, code) => {
+    const { qc } = await abrirDigitarEFiltrar("busca");
+    await act(async () => leituras.get(CONV_A)!.responder({ data: { ...linha(CONV_A), status: "closed" } }));
+    await waitFor(() => expect(screen.getByTestId("cabecalho")).toHaveAttribute("data-status", "closed"));
+
+    const reler = () => act(() => void qc.refetchQueries({ queryKey: ["conversation", CONV_A], exact: true }));
+    leituras.clear();
+    reler();
+    await waitFor(() => expect(leituras.has(CONV_A)).toBe(true));
+    const recusada = leituras.get(CONV_A)!;
+    leituras.clear();
+    await act(async () => recusada.falhar(new ApiError(status, code, undefined, "r-1")));
+    await waitFor(() => expect(screen.queryByTestId("cabecalho")).not.toBeInTheDocument());
+
+    // Depois do 404 a própria tela relê, para confirmar o acesso; nos outros
+    // dois a releitura vem de fora (volta à aba, reconexão, evento).
+    if (status !== 404) reler();
+    await waitFor(() => expect(leituras.has(CONV_A)).toBe(true));
+    await act(async () => leituras.get(CONV_A)!.falhar(new ApiError(503, "unavailable", undefined, "r-2")));
+    const aviso = status === 404 ? "Não foi possível recuperar a conversa agora." : VAZIO;
+    expect(await screen.findByText(aviso)).toBeInTheDocument();
+    expect(screen.queryByTestId("cabecalho")).not.toBeInTheDocument();
+    expect(campoVisivel()).not.toBeInTheDocument();
+  });
+
+  it("releitura com falha passageira, sem recusa antes: a conversa e o texto continuam", async () => {
+    const { campo, qc } = await abrirDigitarEFiltrar("busca");
+    await act(async () => leituras.get(CONV_A)!.responder({ data: { ...linha(CONV_A), status: "closed" } }));
+    await waitFor(() => expect(screen.getByTestId("cabecalho")).toHaveAttribute("data-status", "closed"));
+
+    leituras.clear();
+    const erro = new ApiError(503, "unavailable", undefined, "r-1");
+    act(() => void qc.refetchQueries({ queryKey: ["conversation", CONV_A], exact: true }));
+    await waitFor(() => expect(leituras.has(CONV_A)).toBe(true));
+    await act(async () => leituras.get(CONV_A)!.falhar(erro));
+    await waitFor(() => expect(qc.getQueryState(["conversation", CONV_A])?.error).toBe(erro));
+    expect(screen.getByTestId("cabecalho")).toHaveAttribute("data-status", "closed");
+    expect(screen.getByLabelText("Mensagem")).toBe(campo);
+    expect(campo).toHaveValue(TEXTO);
   });
 
   it("ir para outra conversa fora da lista não mostra a anterior no lugar dela", async () => {

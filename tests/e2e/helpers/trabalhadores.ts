@@ -218,6 +218,22 @@ export async function cadastrarChave(c: Cenario, ia?: FornecedorDeIa): Promise<s
   return linha!.id as string;
 }
 
+/** Um material já preparado, com um trecho. O vetor é inventado: serve para ler e ligar, não para medir a busca. */
+export async function cadastrarMaterial(c: Pick<Cenario, "org">, nome: string, pergunta: string, resposta: string): Promise<string> {
+  const [fonte] = await gravar("ai_knowledge_sources", { organization_id: c.org, source_type: "faq", name: nome, chunks_count: 1, last_index_status: "success" });
+  const id = fonte!.id as string;
+  await gravar("ai_faq_items", { organization_id: c.org, knowledge_source_id: id, question: pergunta, answer: resposta });
+  const [versao] = await gravar("ai_knowledge_versions", { organization_id: c.org, knowledge_source_id: id, version_number: 1, status: "ready", total_chunks: 1 });
+  const content = `${pergunta}\n${resposta}`;
+  await gravar("ai_chunks", {
+    organization_id: c.org, knowledge_source_id: id, kb_version_id: versao!.id, position: 0, content, content_hash: id, token_count: 12,
+    embedding: JSON.stringify(Array(1536).fill(0.1)),
+  });
+  const { error } = await banco.from("ai_knowledge_sources").update({ active_kb_version_id: versao!.id }).eq("id", id);
+  if (error) throw new Error(`ai_knowledge_sources: ${error.message}`);
+  return id;
+}
+
 async function modeloDoCatalogo(): Promise<string> {
   const { data, error: semModelo } = await banco
     .from("ai_models")
@@ -348,7 +364,7 @@ export class Execucao {
   }
 }
 
-async function doExecutor<T>(rota: string, corpo: Linha): Promise<T> {
+export async function doExecutor<T>(rota: string, corpo: Linha): Promise<T> {
   const segredo = env.TRABALHADORES_SECRET ?? process.env.TRABALHADORES_SECRET ?? "";
   if (segredo.length < 32) {
     throw new Error("Falta TRABALHADORES_SECRET (32 letras ou mais) no .env.e2e: sem ele as rotas do executor não existem.");

@@ -1161,6 +1161,7 @@ export type Database = {
           trigger_config: NonNullable<Json>;
           version_number: number;
           video_frames_enabled: boolean;
+          voz_max_por_conversa: number | null;
         };
         ComputedFields: never;
         Insert: {
@@ -1205,6 +1206,7 @@ export type Database = {
           trigger_config?: NonNullable<Json>;
           version_number: number;
           video_frames_enabled?: boolean;
+          voz_max_por_conversa?: number | null;
         };
         Update: {
           agent_id?: string;
@@ -1248,6 +1250,7 @@ export type Database = {
           trigger_config?: NonNullable<Json>;
           version_number?: number;
           video_frames_enabled?: boolean;
+          voz_max_por_conversa?: number | null;
         };
         Relationships: [
           {
@@ -11393,6 +11396,7 @@ export type Database = {
           legacy_invocation_id: string | null;
           model: string;
           motivo_da_queda: string | null;
+          motivo_da_voz: string | null;
           organization_id: string;
           origem_da_escolha: string | null;
           output_tokens: number;
@@ -11428,6 +11432,7 @@ export type Database = {
           legacy_invocation_id?: string | null;
           model: string;
           motivo_da_queda?: string | null;
+          motivo_da_voz?: string | null;
           organization_id: string;
           origem_da_escolha?: string | null;
           output_tokens?: number;
@@ -11462,6 +11467,7 @@ export type Database = {
           legacy_invocation_id?: string | null;
           model?: string;
           motivo_da_queda?: string | null;
+          motivo_da_voz?: string | null;
           organization_id?: string;
           origem_da_escolha?: string | null;
           output_tokens?: number;
@@ -12988,6 +12994,8 @@ export type Database = {
       };
       ouvidoria_manifestacoes: {
         Row: {
+          aviso_em: string | null;
+          aviso_status: string | null;
           canal: string;
           contact_id: string | null;
           created_at: string;
@@ -13000,6 +13008,8 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          aviso_em?: string | null;
+          aviso_status?: string | null;
           canal: string;
           contact_id?: string | null;
           created_at?: string;
@@ -13011,6 +13021,8 @@ export type Database = {
           updated_at?: string;
         };
         Update: {
+          aviso_em?: string | null;
+          aviso_status?: string | null;
           canal?: string;
           contact_id?: string | null;
           created_at?: string;

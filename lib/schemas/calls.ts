@@ -32,3 +32,28 @@ export const listCallsQuerySchema = z.object({
   page: z.coerce.number().int().min(1).max(100000).optional(),
   order_dir: z.enum(["asc", "desc"]).default("desc"),
 });
+
+/**
+ * O aviso de um sistema de voz de FORA do CRM: a ligação que ele FEZ para um
+ * contato terminou sem atendimento
+ * (`POST /api/v1/voice/ligacao-feita-nao-atendida`).
+ *
+ * - `phone_e164`: o número chamado. É por ele que a rota acha o contato; não
+ *   vai para o evento.
+ * - `call_id`: o id da ligação no sistema de voz, texto opaco. É a chave da
+ *   idempotência (o mesmo aviso repetido publica uma vez só).
+ * - `ended_at`: quando a ligação terminou, ISO-8601 com fuso.
+ *
+ * `.strict()`: campo desconhecido é recusado, para que um sistema de voz que
+ * mande mais do que isto (gravação, transcrição) ouça um "não" em vez de ver o
+ * dado aceito em silêncio.
+ */
+export const ligacaoFeitaNaoAtendidaSchema = z
+  .object({
+    phone_e164: z.string().regex(/^\+\d{8,15}$/, "Telefone deve estar em formato E.164 (+15551234567)"),
+    call_id: z.string().trim().min(1).max(200),
+    ended_at: z.string().datetime({ offset: true }),
+  })
+  .strict();
+
+export type LigacaoFeitaNaoAtendidaInput = z.infer<typeof ligacaoFeitaNaoAtendidaSchema>;

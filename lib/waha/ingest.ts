@@ -2244,20 +2244,31 @@ async function handleOutboundFromUserPhone(
  * (ACK 2/3) recupera `failed`, como na main: a falha pode ter sido um timeout
  * antes da confirmação. ACK 0/1 não prova entrega e não recupera a falha.
  */
-async function handleAck(admin: Admin, session: Session, p: WahaPayload): Promise<void> {
+async function handleAck(
+  admin: Admin,
+  session: Session,
+  p: WahaPayload,
+  deGrupo = false,
+  me: unknown = null,
+): Promise<void> {
   if (!p.id) return;
-  const ack = p.ack ?? 0;
+  const ehGrupo =
+    deGrupo ||
+    p.id.includes("@g.us") ||
+    p.from?.endsWith("@g.us") === true ||
+    p.to?.endsWith("@g.us") === true;
+  const candidates = candidatosDoAck(p, ehGrupo, me);
+  if (candidates.length === 0) return;
+
+  const ack = ackEfetivoDoRecibo(p, deGrupo);
   const now = new Date().toISOString();
 
-  // O ack do WAHA 2026.x vem como `{fromMe}_{chatId}_{bareId}`. O NOWEB grava
-  // `external_id` = bareId (id interno), o WEBJS grava o `_serialized` completo.
-  // Casar as duas formas cobre ambos os engines sem tocar no external_id de
-  // inbound (que é full e sustenta o dedup 23505).
-  const bare = bareWaMessageId(p.id);
-  const candidates = bare === p.id ? [p.id] : [p.id, bare];
-
   if (ack < 0) {
-    await marcarAckDeErro(admin, session, candidates, now);
+    // Em grupo, o -1 com participante (no campo ou no 4.º segmento do id) é o
+    // erro de UM destinatário e não derruba a mensagem. Sem participante
+    // (`true_<grupo>_<chave>`) é o erro do envio inteiro: falha, como na main.
+    if (ehGrupo && (textoNaoVazio(p.participant) !== null || p.id.split("_").length >= 4)) return;
+    await marcarAckDeErro(admin, session, candidates, now, ehGrupo);
     return;
   }
 
@@ -2272,12 +2283,12 @@ async function handleAck(admin: Admin, session: Session, p: WahaPayload): Promis
     status === "read" ? ["sending", "sent", "delivered", "failed"]
     : status === "delivered" ? ["sending", "sent", "failed"]
     : ["sending"];
-  const { error } = await admin
+  let qStatus = admin
     .from("messages")
     .update({ ack, status })
-    .eq("organization_id", session.organization_id)
-    .in("external_id", candidates)
-    .in("status", antes);
+    .eq("organization_id", session.organization_id);
+  if (ehGrupo) qStatus = qStatus.eq("channel_session_id", session.id);
+  const { error } = await qStatus.in("external_id", candidates).in("status", antes);
   if (error) {
     logger.warn("waha.ingest: aviso de entrega não gravado", { detail: error.message });
   }
@@ -2289,12 +2300,12 @@ async function handleAck(admin: Admin, session: Session, p: WahaPayload): Promis
   // status já é `sent`, e "chegou ao servidor" não é "o aparelho recebeu" —
   // quem move para `delivered`/`read` continua sendo o ACK 2/3.
   if (status === "sent") {
-    const { error: erroSoAck } = await admin
+    let qSoAck = admin
       .from("messages")
       .update({ ack })
-      .eq("organization_id", session.organization_id)
-      .in("external_id", candidates)
-      .eq("status", "sent");
+      .eq("organization_id", session.organization_id);
+    if (ehGrupo) qSoAck = qSoAck.eq("channel_session_id", session.id);
+    const { error: erroSoAck } = await qSoAck.in("external_id", candidates).eq("status", "sent");
     if (erroSoAck) {
       logger.warn("waha.ingest: ack de servidor não gravado", { detail: erroSoAck.message });
     }
@@ -2302,8 +2313,62 @@ async function handleAck(admin: Admin, session: Session, p: WahaPayload): Promis
 
   // Ordem das horas: entregue antes de lido. "Lido sem entregue antes" carimba
   // as duas com o mesmo `now`, como o Zernio. Cada coluna só recebe a primeira.
-  if (ack >= 2) await carimbarUmaVez(admin, session, candidates, "delivered_at", now);
-  if (ack >= 3) await carimbarUmaVez(admin, session, candidates, "read_at", now);
+  if (ack >= 2) await carimbarUmaVez(admin, session, candidates, "delivered_at", now, ehGrupo);
+  if (ack >= 3) await carimbarUmaVez(admin, session, candidates, "read_at", now, ehGrupo);
+}
+
+function candidatosDoAck(p: WahaPayload, ehGrupo: boolean, me: unknown): string[] {
+  if (!p.id) return [];
+  if (!ehGrupo) {
+    // O ack do WAHA 2026.x vem como `{fromMe}_{chatId}_{bareId}`. O NOWEB grava
+    // `external_id` = bareId (id interno), o WEBJS grava o `_serialized` completo.
+    // Casar as duas formas cobre ambos os engines sem tocar no external_id de
+    // inbound (que é full e sustenta o dedup 23505).
+    const bare = bareWaMessageId(p.id);
+    return bare === p.id ? [p.id] : [p.id, bare];
+  }
+  const partes = partesDoIdDeMensagem(p.id);
+  if (
+    partes.chat === "status@broadcast" ||
+    p.from === "status@broadcast" ||
+    p.to === "status@broadcast"
+  ) {
+    return [];
+  }
+  if (!partes.mensagem || partes.mensagem.includes("@")) return [];
+  const grupo =
+    partes.chat?.endsWith("@g.us")
+      ? partes.chat
+      : p.from?.endsWith("@g.us")
+        ? p.from
+        : p.to?.endsWith("@g.us")
+          ? p.to
+          : null;
+  if (!grupo) return [...new Set([p.id, partes.mensagem])];
+  const conta = objetoSimples(me);
+  const ecos = [conta?.lid, conta?.id]
+    .filter((jid) => textoNaoVazio(jid) !== null)
+    .map((jid) => `true_${grupo}_${partes.mensagem}_${jid}`);
+  return [...new Set([p.id, ...wahaEchoExternalIds(partes.mensagem, grupo), ...ecos])];
+}
+
+function ackEfetivoDoRecibo(p: WahaPayload, deGrupo: boolean): number {
+  const ack = p.ack ?? 0;
+  if (!deGrupo || ack < 0) return ack;
+  const dados = p._data as { receipt?: unknown } | null | undefined;
+  const recibo =
+    dados && typeof dados.receipt === "object" && dados.receipt !== null
+      ? (dados.receipt as {
+          receiptTimestamp?: unknown;
+          readTimestamp?: unknown;
+          playedTimestamp?: unknown;
+        })
+      : null;
+  if (!recibo) return ack;
+  if (recibo.playedTimestamp) return Math.max(ack, 4);
+  if (recibo.readTimestamp) return Math.max(ack, 3);
+  if (recibo.receiptTimestamp) return Math.max(ack, 2);
+  return ack;
 }
 
 async function carimbarUmaVez(
@@ -2312,13 +2377,16 @@ async function carimbarUmaVez(
   candidates: string[],
   coluna: "delivered_at" | "read_at",
   quando: string,
+  ehGrupo: boolean,
 ): Promise<void> {
   // Só carimbar depois de a linha avançar: se o UPDATE de status falhou, uma
   // linha ainda `failed` não ganha hora de entrega sem mudar seu estado.
-  const { error } = await admin
+  let q = admin
     .from("messages")
     .update({ [coluna]: quando })
-    .eq("organization_id", session.organization_id)
+    .eq("organization_id", session.organization_id);
+  if (ehGrupo) q = q.eq("channel_session_id", session.id);
+  const { error } = await q
     .in("external_id", candidates)
     .neq("status", "failed")
     .is(coluna, null);
@@ -2349,11 +2417,14 @@ async function marcarAckDeErro(
   session: Session,
   candidates: string[],
   now: string,
+  ehGrupo: boolean,
 ): Promise<void> {
-  const { data, error } = await admin
+  let q = admin
     .from("messages")
     .update({ ack: -1, ...FALHA_NO_ACK, updated_at: now })
-    .eq("organization_id", session.organization_id)
+    .eq("organization_id", session.organization_id);
+  if (ehGrupo) q = q.eq("channel_session_id", session.id);
+  const { data, error } = await q
     .in("external_id", candidates)
     .in("status", ["sending", "sent"])
     .select(COLUNAS_DA_FALHA_NO_ACK);
@@ -2960,8 +3031,8 @@ export async function dispatchWahaEvent(
       }
     });
     await vez;
-  } else if (eventType === "message.ack") {
-    await handleAck(admin, session, payload);
+  } else if (eventType === "message.ack" || eventType === "message.ack.group") {
+    await handleAck(admin, session, payload, eventType === "message.ack.group", envelope.me);
   } else if (eventType === "message.edited") {
     await handleMessageEdited(admin, session, payload);
   } else if (eventType === "message.revoked") {

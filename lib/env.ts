@@ -269,8 +269,8 @@ const schema = z.object({
   //
   // Mesmo desenho de WACALLS_API_BASE_URL: NUNCA `required()`. Vazio = a
   // instalação não oferece videochamada e o botão "Vídeo" não aparece no
-  // header da conversa (esconde, nunca erro). Quem lê é `servidorDeVideo()`
-  // em `lib/video/jitsi.ts`.
+  // header da conversa (esconde, nunca erro). É o PISO: a chave e o endereço
+  // salvos em /admin/sistema vencem (`lib/video/servidor.ts`).
   //
   // `https://meet.jit.si` (público; desde 24/08/2023 quem abre a sala entra
   // com conta Google/GitHub/Facebook, o convidado não) ou o servidor próprio em

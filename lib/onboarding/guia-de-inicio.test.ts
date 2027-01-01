@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+
 import { describe, expect, it, vi } from "vitest";
 
 const canais = vi.hoisted(() => ({ lista: [] as unknown[], falha: false }));
@@ -27,6 +29,11 @@ describe("montarGuia", () => {
 
   it("canal aberto mas caído não conta como liberado nem como conectado", () => {
     expect(feitos({ canais: [{ utilizavel: false, aberto: true }] })).toEqual([]);
+  });
+
+  it("todo passo abre uma tela que existe", () => {
+    const semTela = montarGuia(NADA).filter((p) => !existsSync(`app${p.href}/page.tsx`));
+    expect(semTela.map((p) => `${p.id}: ${p.href}`)).toEqual([]);
   });
 
   it("os opcionais não seguram o guia aberto", () => {
