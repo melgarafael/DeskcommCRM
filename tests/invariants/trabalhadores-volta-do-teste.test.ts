@@ -626,25 +626,31 @@ describe("limites", () => {
     expect([await estado(tarefa), (await execucoes(tarefa)).length]).toEqual(["em_revisao", 2]);
   });
 
-  it("a busca de quem espera o teste usa índice, e não lê os eventos da empresa inteira", async () => {
+  it("a busca de quem espera o teste lê só os eventos da árvore dela, e não os da empresa inteira", async () => {
     const { t, alvo } = await soTeste();
     const { ensaio_id } = await pedirTeste(t, alvo);
+    const outra = await criar(e);
     const db = await pool.connect();
     try {
       await db.query("begin");
-      await db.query("set local enable_seqscan = off");
-      type No = { "Index Name"?: string; "Index Cond"?: string; Plans?: No[] };
+      await db.query(
+        `insert into public.trabalhadores_eventos (organization_id, tarefa_id, seq, tipo, ator, dados)
+         select $1, $2, 1000 + n, 'ensaio_iniciado', 'servidor', '{"volta": true, "ensaio_id": "outro"}' from generate_series(1, 20000) n`, [e.org, outra]);
+      await db.query("analyze public.trabalhadores_eventos");
+      type No = { Alias?: string; "Actual Rows"?: number; "Actual Loops"?: number; "Rows Removed by Filter"?: number; Plans?: No[] };
       const nos = (n: No): No[] => [n, ...(n.Plans ?? []).flatMap(nos)];
-      const planos: No[] = [];
+      let lidos = 0;
       const espia = { query: async (texto: string, valores: unknown[]) => {
-        planos.push((await db.query(`explain (format json) ${texto}`, valores)).rows[0]["QUERY PLAN"][0].Plan);
+        const { rows } = await db.query(`explain (analyze, format json) ${texto}`, valores);
+        for (const n of nos(rows[0]["QUERY PLAN"][0].Plan).filter((x) => x.Alias === "v")) {
+          lidos += ((n["Actual Rows"] ?? 0) + (n["Rows Removed by Filter"] ?? 0)) * (n["Actual Loops"] ?? 1);
+        }
         return db.query(texto, valores);
       } };
       const { quemEspera } = await import("@/lib/trabalhadores/ensaio/volta");
       expect(await quemEspera(espia as never, e.org, ensaio_id)).toEqual([t.tarefa_id]);
-      // Só o nome do índice não basta: pela empresa sozinha ele ainda lê os eventos de todas as tarefas dela.
-      const eventos = nos(planos[0]!).filter((n) => n["Index Name"] === "trabalhadores_eventos_organization_id_tarefa_id_seq_key");
-      expect(eventos.map((n) => /tarefa_id/.test(n["Index Cond"] ?? ""))).toEqual([true]);
+      expect(lidos).toBeGreaterThan(0);
+      expect(lidos).toBeLessThan(100);
     } finally {
       await db.query("rollback");
       db.release();
