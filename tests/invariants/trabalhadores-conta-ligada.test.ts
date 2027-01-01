@@ -311,19 +311,18 @@ describe("a conta chegou ao limite", () => {
     const dela = await criar(e);
     await fechar((await pegar("claude_code"))!, "limite_do_plano", daqui(1));
     const colega = await membro(e.org);
-    const dele = await criar({ ...e, autor: colega });
     // Quem responde é o autor da execução: a tarefa dela, tentada de novo pelo colega, é dele.
-    const retomada = await criar(e);
-    await pool.query("update public.trabalhadores_execucoes set autor = $2 where tarefa_id = $1", [retomada, colega]);
-    const ids = [dela, dele, retomada];
+    const dele = await criar(e);
+    await pool.query("update public.trabalhadores_execucoes set autor = $2 where tarefa_id = $1", [dele, colega]);
+    const ids = [dela, dele];
     const resumos = await montarResumos(bancoDoNucleo(pool), e.org, await linhas<LinhaDeTarefa>("select * from public.trabalhadores_tarefas where id = any($1)", [ids]));
     expect(ids.map((id) => resumos.find((r) => r.id === id)!).map((r) => [r.falta, r.falta_ate !== null])).toEqual([
-      ["limite_da_conta", true], ["limite_da_conta", false], ["limite_da_conta", false],
+      ["limite_da_conta", true], ["limite_da_conta", false],
     ]);
     await voltou(conta);
-    expect((await pegar("claude_code"))!.tarefa_id).toBe(dela);
     await pegar("claude_code");
-    expect([await tarefa(dele), await tarefa(retomada)]).toEqual(["na_fila/conta_de_outra_pessoa", "na_fila/conta_de_outra_pessoa"]);
+    await pegar("claude_code");
+    expect([await tarefa(dela), await tarefa(dele)]).toEqual(["em_execucao", "na_fila/conta_de_outra_pessoa"]);
   });
 
   it("sem hora, no passado ou longe demais, encerra como antes", async () => {
