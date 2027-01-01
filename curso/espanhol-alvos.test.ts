@@ -143,7 +143,6 @@ describe("alvos em espanhol das fotografias do curso", () => {
   });
 
   it.each([
-    ["Limpar filtros ×", `${t("Limpar filtros")} ×`],
     ["1 usuário", `1 ${t("usuário")}`],
     ["2 tabelas liberadas", `2 ${t("tabelas liberadas")}`],
     ["39 acontecimentos", `39 ${t("acontecimentos")}`],

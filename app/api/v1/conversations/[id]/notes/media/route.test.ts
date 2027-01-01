@@ -159,9 +159,16 @@ describe("POST /api/v1/conversations/[id]/notes/media — token de integração"
     const res = await chamar(CONV_A, COMO_A, comParametro);
     expect((await jsonDe(res)).data?.media_mime).toBe("text/plain");
 
-    const foraDoFormato = new File([new Uint8Array([1])], "a.png", { type: "image/png,image/jpeg" });
+    // Tipo fora do formato vale o genérico; o nome só supre o que `mimeParaUpload`
+    // conhece (a mesma regra da mídia da conversa). Sem extensão conhecida, 415.
+    const foraDoFormato = new File([new Uint8Array([1])], "a.bin", { type: "image/png,image/jpeg" });
     expect((await chamar(CONV_A, COMO_A, foraDoFormato)).status).toBe(415);
     expect(falso.uploads).toHaveLength(1);
+
+    // Com extensão conhecida, o que se guarda é o tipo canônico do nome — nunca o texto fora do formato.
+    const foraDoFormatoComNome = new File([new Uint8Array([1])], "a.png", { type: "image/png,image/jpeg" });
+    expect((await jsonDe(await chamar(CONV_A, COMO_A, foraDoFormatoComNome))).data?.media_mime).toBe("image/png");
+    expect(falso.uploads).toHaveLength(2);
   });
 
   it("token de A alcança o recurso de A: lê a conversa de A com o filtro da organização e sobe o arquivo em internal-media sob a organização de A", async () => {

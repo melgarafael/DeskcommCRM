@@ -794,6 +794,21 @@ describe("editor: duas condições de mostrar no mesmo campo (#4041)", () => {
     expect(screen.getByLabelText("Campo da condição Localizador do voo 3")).toBeDefined();
   });
 
+  it("o seletor da condição fechado mostra o campo escolhido, e aberto lista os OUTROS campos", async () => {
+    // A lista de cada seletor só monta aberta (100 campos montavam ~10 mil itens):
+    // fechado, o rótulo tem de vir do próprio seletor, e aberto a lista tem de estar lá.
+    const user = userEvent.setup();
+    render(<PipelinesClient pipelines={[COM_OU]} etapas={{}} podeEditarConfig />);
+    abrirEditores();
+    const gatilho = screen.getByLabelText("Campo da condição Localizador do voo 1");
+    expect(gatilho).toHaveTextContent("Tipo de serviço");
+
+    await user.click(gatilho);
+    expect(await screen.findByRole("option", { name: "Tipo de serviço" })).toBeInTheDocument();
+    // controle: o próprio campo não é condição de si mesmo.
+    expect(screen.queryByRole("option", { name: "Localizador do voo" })).toBeNull();
+  });
+
   it("salvar grava a lista como veio, e não uma condição por campo", async () => {
     render(<PipelinesClient pipelines={[COM_OU]} etapas={{}} podeEditarConfig />);
     abrirEditores();

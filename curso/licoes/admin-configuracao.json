@@ -47,34 +47,34 @@
         },
         {
           "id": "p2",
-          "titulo": "Os quadros por assunto",
-          "texto": "A tela é dividida em quadros: \"E-mail\", \"Segurança e privacidade\", \"WhatsApp\", \"Banco de dados\", \"Fila de tarefas\" e \"Inteligência artificial\". Cada quadro tem uma frase que explica para que ele serve. O de e-mail vem primeiro, mas aqui dentro só ficou o e-mail de suporte. O que faz o sistema enviar convites e recuperação de senha fica na tela \"E-mail\", pelo link que aparece logo no topo do quadro.",
+          "titulo": "As três abas",
+          "texto": "A tela é dividida em três abas. \"Contatos\" tem o que as pessoas veem: o e-mail de suporte e o do encarregado de dados. \"WhatsApp\" tem as senhas do programa que conecta os números. \"Servidor\" tem o banco de dados, as chaves de segurança, a fila de tarefas e a inteligência artificial.",
           "antes": [],
           "destaques": [
             {
               "alvo": {
-                "role": "heading",
-                "nome": "E-mail",
+                "role": "tab",
+                "nome": "Contatos",
                 "exato": true
               },
-              "rotulo": "Um quadro por assunto",
-              "tipo": "seta"
+              "rotulo": "O que as pessoas veem",
+              "tipo": "caixa"
             },
             {
               "alvo": {
-                "role": "heading",
-                "nome": "Segurança e privacidade",
+                "role": "tab",
+                "nome": "Servidor",
                 "exato": true
               },
-              "rotulo": "Segurança e privacidade",
-              "tipo": "seta"
+              "rotulo": "O que mantém o sistema no ar",
+              "tipo": "caixa"
             }
           ]
         },
         {
           "id": "p3",
           "titulo": "Onde fica o envio de e-mail",
-          "texto": "A chave do serviço que envia os e-mails e o endereço remetente não ficam nesta tela. O link \"O serviço de envio de e-mail — próprio ou externo — fica em E-mail →\" leva para a tela \"E-mail\" do Admin, onde está tudo sobre como os e-mails saem. A faixa amarela \"Sem SMTP configurado\", no alto, é um aviso geral do Admin: o envio de e-mails ainda não está configurado. O item \"E-mail\" do menu leva ao ajuste.",
+          "texto": "A chave do serviço que envia os e-mails e o endereço remetente não ficam nesta tela. Na aba \"Contatos\", a linha \"Envio de e-mail\" tem o botão \"Configurar\", que leva para a tela \"E-mail\" do Admin. A faixa amarela \"Sem SMTP configurado\", no alto, avisa que o envio ainda não está configurado.",
           "antes": [],
           "destaques": [
             {
@@ -91,8 +91,8 @@
         },
         {
           "id": "p4",
-          "titulo": "De onde vem cada valor",
-          "texto": "Ao lado do nome de cada item, um selo diz de onde vem o valor. \"Não configurado\", em amarelo: ninguém definiu ainda. \"Vem do arquivo de instalação do servidor\", em cinza: o valor foi escrito quando o servidor foi instalado. \"Definido aqui nesta tela\", em verde: alguém salvou o valor por esta tela, e ele vale no lugar do arquivo.",
+          "titulo": "O que dizem os selos",
+          "texto": "O valor em uso aparece dentro do próprio campo. O selo ao lado do nome só surge quando há algo a saber. \"Não configurado\", em amarelo: ninguém definiu ainda. \"Definido no servidor\", em cinza: o valor vem do ambiente do servidor, e salvar aqui passa a valer no lugar dele.",
           "antes": [],
           "destaques": [
             {
@@ -102,16 +102,16 @@
                 "n": 0
               },
               "rotulo": "Ainda sem valor",
-              "tipo": "seta"
+              "tipo": "caixa"
             },
             {
               "alvo": {
-                "texto": "Vem do arquivo de instalação do servidor",
-                "exato": true,
-                "n": 0
+                "role": "tab",
+                "nome": "Servidor",
+                "exato": true
               },
-              "rotulo": "Veio da instalação",
-              "tipo": "seta"
+              "rotulo": "Aqui quase tudo vem do servidor",
+              "tipo": "caixa"
             }
           ]
         }
@@ -120,7 +120,7 @@
     {
       "id": "contatos-da-instalacao",
       "titulo": "Preenchendo os contatos da instalação",
-      "objetivo": "Cadastrar o e-mail de suporte e o e-mail do encarregado de dados, e saber voltar ao valor do arquivo de instalação.",
+      "objetivo": "Cadastrar o e-mail de suporte e o e-mail do encarregado de dados, e saber apagar o que foi salvo.",
       "papel": "admin",
       "busca": [
         "e-mail de suporte do sistema",
@@ -170,7 +170,7 @@
         {
           "id": "p2",
           "titulo": "Salvo e valendo",
-          "texto": "Cada item tem o seu próprio botão \"Salvar\". Ao clicar, um aviso rápido confirma \"Pronto, já está valendo.\". Em seguida, a linha \"Agora:\" mostra o endereço gravado e o selo passa a dizer \"Definido aqui nesta tela\". Daqui em diante, este valor vale no lugar do que estiver no arquivo de instalação.",
+          "texto": "Cada item tem o seu próprio botão \"Salvar\". Ao clicar, um aviso rápido confirma \"Pronto, já está valendo.\". O endereço continua escrito no campo, o selo \"Não configurado\" some e aparece ao lado o botão que tira o valor.",
           "antes": [
             {
               "acao": "click",
@@ -188,25 +188,25 @@
           "destaques": [
             {
               "alvo": {
-                "css": "div.space-y-2:has(> div > label[for='config-SUPPORT_EMAIL'])"
+                "rotulo": "E-mail de suporte",
+                "exato": true
               },
               "rotulo": "E-mail de suporte gravado",
               "tipo": "caixa"
             },
             {
               "alvo": {
-                "texto": "Definido aqui nesta tela",
-                "exato": true
+                "testid": "voltar-SUPPORT_EMAIL"
               },
-              "rotulo": "Vale o que foi salvo aqui",
-              "tipo": "seta"
+              "rotulo": "Tira o que foi salvo",
+              "tipo": "caixa"
             }
           ]
         },
         {
           "id": "p3",
           "titulo": "O encarregado de dados (DPO)",
-          "texto": "No quadro \"Segurança e privacidade\", \"E-mail do encarregado de dados (DPO)\" é o contato que a LGPD exige para pedidos de privacidade. Ele aparece nos documentos de privacidade e na entrega dos dados pedidos por um paciente, e recebe o aviso quando um pedido passa do prazo. Se a empresa preencheu o encarregado dela em Configurações, vale o dela. Este é o contato usado quando ela não preencheu. Escreva o e-mail e clique no \"Salvar\" ao lado dele.",
+          "texto": "No quadro \"Privacidade\", \"E-mail do encarregado de dados (DPO)\" é o contato que a LGPD exige para pedidos de privacidade. Ele aparece nos documentos de privacidade e na entrega dos dados pedidos por um paciente, e recebe o aviso quando um pedido passa do prazo. Se a empresa preencheu o encarregado dela em Configurações, vale o dela. Este é o contato usado quando ela não preencheu. Escreva o e-mail e clique no \"Salvar\" ao lado dele.",
           "antes": [
             {
               "acao": "fill",
@@ -240,8 +240,8 @@
         },
         {
           "id": "p4",
-          "titulo": "Voltar ao padrão",
-          "texto": "Depois que um item é salvo por aqui, aparece ao lado o botão \"Voltar ao padrão\". Ele serve para desfazer: apaga o que foi gravado nesta tela, e o sistema volta a usar o valor do arquivo de instalação do servidor.",
+          "titulo": "Tirar um valor salvo",
+          "texto": "Depois que um item é salvo, aparece ao lado um segundo botão. Ele se chama \"Usar o do servidor\" quando o servidor tem um valor para pôr no lugar, e \"Apagar\" quando não tem. Antes de fazer qualquer coisa, o sistema explica o que vai acontecer e pede confirmação.",
           "antes": [
             {
               "acao": "click",
@@ -254,15 +254,27 @@
               "alvo": {
                 "testid": "voltar-LGPD_DPO_EMAIL"
               }
+            },
+            {
+              "acao": "click",
+              "alvo": {
+                "testid": "voltar-SUPPORT_EMAIL"
+              }
+            },
+            {
+              "acao": "aguardar",
+              "alvo": {
+                "testid": "confirmar-voltar-SUPPORT_EMAIL"
+              }
             }
           ],
           "destaques": [
             {
               "alvo": {
-                "testid": "voltar-SUPPORT_EMAIL"
+                "testid": "confirmar-voltar-SUPPORT_EMAIL"
               },
-              "rotulo": "Volta ao valor do arquivo",
-              "tipo": "seta"
+              "rotulo": "Só apaga depois daqui",
+              "tipo": "caixa"
             }
           ],
           "clicar": {
@@ -271,9 +283,19 @@
         },
         {
           "id": "p5",
-          "titulo": "De volta ao valor do arquivo",
-          "texto": "Depois do clique, um aviso aparece por alguns segundos no canto de baixo da tela: \"Voltou para o valor do arquivo de instalação.\". Como nesta demonstração o arquivo não tem e-mail de suporte, a linha \"Agora:\" some e o selo volta a \"Não configurado\". O botão \"Voltar ao padrão\" também some até você salvar outra vez. Aqui desfizemos também o do encarregado de dados.",
+          "titulo": "O campo fica vazio",
+          "texto": "Ao confirmar, um aviso rápido diz \"Valor apagado.\". Como nesta demonstração o servidor não tem e-mail de suporte, o campo fica vazio e o selo volta a \"Não configurado\". Aqui tiramos também o do encarregado de dados.",
           "antes": [
+            {
+              "acao": "click",
+              "alvo": {
+                "testid": "confirmar-voltar-SUPPORT_EMAIL"
+              }
+            },
+            {
+              "acao": "esperar",
+              "ms": 1500
+            },
             {
               "acao": "click",
               "alvo": {
@@ -283,7 +305,7 @@
             {
               "acao": "click",
               "alvo": {
-                "testid": "voltar-SUPPORT_EMAIL"
+                "testid": "confirmar-voltar-LGPD_DPO_EMAIL"
               }
             },
             {
@@ -294,7 +316,8 @@
           "destaques": [
             {
               "alvo": {
-                "css": "div.space-y-2:has(> div > label[for='config-SUPPORT_EMAIL'])"
+                "rotulo": "E-mail de suporte",
+                "exato": true
               },
               "rotulo": "De volta a \"Não configurado\"",
               "tipo": "caixa"
@@ -320,20 +343,23 @@
         {
           "id": "p1",
           "titulo": "Guardado, mas sem campo",
-          "texto": "A maioria dos itens não tem campo para escrever. Eles servem para conferir: o selo diz se o valor existe, e a linha \"Guardado, terminando em\" mostra só os quatro últimos caracteres da senha, nunca ela inteira. Assim você confirma qual senha está em uso sem expô-la.",
+          "texto": "Abra a aba \"Servidor\". A maioria dos itens não tem campo para escrever: eles servem para conferir. O selo diz se o valor existe, e só os quatro últimos caracteres aparecem, nunca a senha inteira. Assim você confirma qual senha está em uso sem expô-la.",
           "rota": "/admin/configuracao",
           "antes": [
             {
-              "acao": "rolar",
+              "acao": "click",
               "alvo": {
-                "css": "div.space-y-2:has(> div > span:text-is('Chave que assina os documentos de privacidade'))"
+                "role": "tab",
+                "nome": "Servidor",
+                "exato": true
               }
             }
           ],
           "destaques": [
             {
               "alvo": {
-                "css": "div.space-y-2:has(> div > span:text-is('Chave que tranca as credenciais'))"
+                "texto": "Chave que tranca as credenciais",
+                "exato": true
               },
               "rotulo": "Item só para conferir",
               "tipo": "caixa"
@@ -351,21 +377,16 @@
                 "role": "button",
                 "nome": "por quê?",
                 "dentro": {
-                  "css": "div.space-y-2:has(> div > span:text-is('Chave que tranca as credenciais'))"
+                  "css": "div.px-5.py-4:has-text('Chave que tranca as credenciais')"
                 }
-              }
-            },
-            {
-              "acao": "rolar",
-              "alvo": {
-                "css": "div.space-y-2:has(> div > span:text-is('Chave que assina os documentos de privacidade'))"
               }
             }
           ],
           "destaques": [
             {
               "alvo": {
-                "css": "div.space-y-2:has(> div > span:text-is('Chave que tranca as credenciais')) p.rounded-md"
+                "texto": "Chave que tranca as credenciais",
+                "exato": true
               },
               "rotulo": "A explicação completa",
               "tipo": "caixa"
@@ -375,49 +396,50 @@
         {
           "id": "p3",
           "titulo": "As senhas do WhatsApp",
-          "texto": "No quadro \"WhatsApp\", as duas senhas têm um par no programa que conecta o WhatsApp. Trocar só de um lado deixaria os dois falando senhas diferentes, e o WhatsApp cairia. Por isso a troca é feita no arquivo de instalação do servidor, seguida de reinício dos dois programas: um pedido para quem cuida da sua hospedagem.",
+          "texto": "Na aba \"WhatsApp\", as duas senhas têm um par no programa que conecta o WhatsApp. Trocar só de um lado deixaria os dois falando senhas diferentes, e o WhatsApp cairia. Por isso a troca é feita no ambiente do servidor, seguida de reinício dos dois programas: um pedido para quem cuida da sua hospedagem.",
           "antes": [
             {
               "acao": "click",
               "alvo": {
-                "role": "button",
-                "nome": "por quê?",
-                "dentro": {
-                  "css": "div.space-y-2:has(> div > span:text-is('Senha de acesso ao WhatsApp'))"
-                }
-              }
-            },
-            {
-              "acao": "rolar",
-              "alvo": {
-                "css": "div.space-y-2:has(> div > span:text-is('Senha de conferência das mensagens recebidas'))"
+                "role": "tab",
+                "nome": "WhatsApp",
+                "exato": true
               }
             }
           ],
           "destaques": [
             {
               "alvo": {
-                "role": "heading",
+                "role": "tab",
                 "nome": "WhatsApp",
                 "exato": true
               },
-              "rotulo": "Quadro do WhatsApp",
-              "tipo": "seta"
+              "rotulo": "Aba do WhatsApp",
+              "tipo": "caixa"
             },
             {
               "alvo": {
-                "css": "div.space-y-2:has(> div > span:text-is('Senha de acesso ao WhatsApp')) p.rounded-md"
+                "texto": "Senha de acesso ao WhatsApp",
+                "exato": true
               },
               "rotulo": "Troca só no servidor",
-              "tipo": "seta"
+              "tipo": "caixa"
             }
           ]
         },
         {
           "id": "p4",
           "titulo": "Banco, fila e inteligência artificial",
-          "texto": "Os últimos quadros seguem a mesma ideia. O endereço e a senha do banco de dados aparecem com \"Necessária para o sistema ligar\": sem eles o sistema não abre nem esta tela. A senha da fila tem um par em outro programa. O \"Modo de distribuição das conversas da IA\" é lido por outro programa só quando ele liga. Todos se trocam no arquivo de instalação do servidor.",
+          "texto": "De volta à aba \"Servidor\", os outros quadros seguem a mesma ideia. O endereço e a senha do banco de dados aparecem com \"Necessária para o sistema ligar\": sem eles o sistema não abre nem esta tela. A senha da fila tem um par em outro programa. O \"Modo de distribuição das conversas da IA\" é lido por outro programa só quando ele liga. Todos se trocam no ambiente do servidor.",
           "antes": [
+            {
+              "acao": "click",
+              "alvo": {
+                "role": "tab",
+                "nome": "Servidor",
+                "exato": true
+              }
+            },
             {
               "acao": "rolar",
               "alvo": {

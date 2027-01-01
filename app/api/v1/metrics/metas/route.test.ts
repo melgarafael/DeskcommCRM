@@ -17,7 +17,7 @@
  * `organization_id`, então uma meta cadastrada na org do vizinho NÃO aparece —
  * é o mesmo eixo que o invariante de RLS mede em banco de verdade.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 import { requireRole } from "@/lib/auth/require-role";
@@ -147,6 +147,12 @@ function fakeSupabase(dados: Record<string, Linha[]>, erroEm?: string) {
           ...resposta,
           data: ((resposta.data as Linha[] | null) ?? []).slice(inicio, fim + 1),
         });
+      };
+      // O fuso da organização (sem `from`, o mês é o dela): `organizations`
+      // é lida por `id`, e `.eq` já filtra a linha.
+      builder.maybeSingle = () => {
+        const resposta = executar();
+        return Promise.resolve({ ...resposta, data: (resposta.data as Linha[] | null)?.[0] ?? null });
       };
       builder.then = (
         ok?: (v: Resposta) => unknown,
@@ -755,5 +761,98 @@ describe("GET /api/v1/metrics/metas", () => {
     const metaDeV2 = metas.find((m) => m.vendedor_id === V2)!;
     expect(a.projecao).toBe(metaDeV1.projecao);
     expect(b.projecao).toBe(metaDeV2.projecao);
+  });
+});
+
+/**
+ * Sem `from`, o mês é o da ORGANIZAÇÃO. Visto no e2e do #7561 às 00:14Z de
+ * 01/01/2027: em UTC a rota já estava em janeiro, a empresa em São Paulo ainda
+ * em dezembro, e a meta de dezembro sumia (`sem_meta`) das 21h à meia-noite.
+ */
+describe("GET /api/v1/metrics/metas sem `from`: o mês no fuso da organização", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function naOrganizacaoDeSaoPaulo(dados: Record<string, Linha[]>): Record<string, Linha[]> {
+    return { ...dados, organizations: [{ id: ORG_ID, timezone: "America/Sao_Paulo" }] };
+  }
+
+  it("21h14 de 31/12 em São Paulo: período de dezembro, janela desde 01/12 00h local", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-01-01T00:14:00.000Z"));
+    permitido();
+    const dados = naOrganizacaoDeSaoPaulo(setembro());
+    dados.crm_metas = [meta("m1", { alvo: 10, periodo: "2026-12-01" })];
+    dados.crm_leads = [
+      // 20h30 de 31/12 em São Paulo: dentro.
+      lead("g1", { closed_at: "2026-12-31T23:30:00.000Z" }),
+      // 20h30 de 30/11 em São Paulo: novembro, fora.
+      lead("g2", { closed_at: "2026-11-30T23:30:00.000Z" }),
+    ];
+    const { client } = fakeSupabase(dados);
+    vi.mocked(createClient).mockResolvedValue(client as never);
+
+    const { status, data } = await chamar("http://localhost/api/v1/metrics/metas");
+    expect(status).toBe(200);
+    expect(data.periodo).toBe("2026-12-01");
+    expect(data.motivo).toBeNull();
+    expect((data.window as { from: string }).from).toBe("2026-12-01T03:00:00.000Z");
+    const metas = data.metas as MetaNaResposta[];
+    expect(metas).toHaveLength(1);
+    expect(metas[0]!.realizado).toBe(1);
+  });
+
+  it("controle: 00h05 de 01/01 em São Paulo já é janeiro, e 22h de 31/12 fica fora", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-01-01T03:05:00.000Z"));
+    permitido();
+    const dados = naOrganizacaoDeSaoPaulo(setembro());
+    dados.crm_metas = [meta("m1", { alvo: 10, periodo: "2027-01-01" })];
+    dados.crm_leads = [
+      // 00h02 de 01/01 em São Paulo: dentro.
+      lead("g1", { closed_at: "2027-01-01T03:02:00.000Z" }),
+      // 22h de 31/12 em São Paulo: dezembro, fora (em UTC já contava como janeiro).
+      lead("g2", { closed_at: "2027-01-01T01:00:00.000Z" }),
+    ];
+    const { client } = fakeSupabase(dados);
+    vi.mocked(createClient).mockResolvedValue(client as never);
+
+    const { status, data } = await chamar("http://localhost/api/v1/metrics/metas");
+    expect(status).toBe(200);
+    expect(data.periodo).toBe("2027-01-01");
+    expect((data.window as { from: string }).from).toBe("2027-01-01T03:00:00.000Z");
+    const metas = data.metas as MetaNaResposta[];
+    expect(metas).toHaveLength(1);
+    expect(metas[0]!.realizado).toBe(1);
+  });
+
+  it("Tóquio (UTC+9): 00h30 de 01/01 lá, ainda 31/12 em UTC e em São Paulo, já é janeiro", async () => {
+    // Fuso diferente do padrão: se a rota ignorasse `organizations.timezone` e
+    // caísse em São Paulo (ou em UTC), o período seria dezembro.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-31T15:30:00.000Z"));
+    permitido();
+    const dados: Record<string, Linha[]> = {
+      ...setembro(),
+      organizations: [{ id: ORG_ID, timezone: "Asia/Tokyo" }],
+    };
+    dados.crm_metas = [meta("m1", { alvo: 10, periodo: "2027-01-01" })];
+    dados.crm_leads = [
+      // 00h10 de 01/01 em Tóquio: dentro.
+      lead("g1", { closed_at: "2026-12-31T15:10:00.000Z" }),
+      // 23h50 de 31/12 em Tóquio: dezembro, fora.
+      lead("g2", { closed_at: "2026-12-31T14:50:00.000Z" }),
+    ];
+    const { client } = fakeSupabase(dados);
+    vi.mocked(createClient).mockResolvedValue(client as never);
+
+    const { status, data } = await chamar("http://localhost/api/v1/metrics/metas");
+    expect(status).toBe(200);
+    expect(data.periodo).toBe("2027-01-01");
+    expect((data.window as { from: string }).from).toBe("2026-12-31T15:00:00.000Z");
+    const metas = data.metas as MetaNaResposta[];
+    expect(metas).toHaveLength(1);
+    expect(metas[0]!.realizado).toBe(1);
   });
 });
