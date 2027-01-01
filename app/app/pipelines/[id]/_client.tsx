@@ -1,8 +1,10 @@
 "use client";
 import { useCallback, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useT } from "@/hooks/i18n/useT";
+import { apiClient } from "@/lib/api/client";
 import { useBoard } from "@/hooks/kanban/useBoard";
 import { useDensidadeDoQuadro } from "@/hooks/kanban/useDensidadeDoQuadro";
 import { useCorDaEtapaNoQuadro } from "@/hooks/kanban/useCorDaEtapaNoQuadro";
@@ -307,6 +309,26 @@ export function PipelinePageClient({
    * URL não pode reabrir o que a tela acabou de fechar.
    */
   const visaoEfetiva: Visao = arquivado ? "quadro" : visao;
+  const semQuadroNaLista = visaoEfetiva === "lista" && !data;
+  const { data: tagsDoVocabulario } = useQuery({
+    queryKey: ["pipeline-lista-tags", pipelineId],
+    enabled: semQuadroNaLista,
+    staleTime: 5 * 60_000,
+    queryFn: async (): Promise<string[]> => {
+      const res = await apiClient.get<{ data?: string[] }>("/api/v1/contact-tags?busca=");
+      return Array.isArray(res?.data) ? res.data : [];
+    },
+  });
+  const tagsExtrasDaLista = useMemo(() => {
+    if (!semQuadroNaLista) return undefined;
+    const raw = funilInicial.settings?.canonical_tags;
+    const canonicas = Array.isArray(raw)
+      ? raw.filter((tag): tag is string => typeof tag === "string")
+      : [];
+    return [...canonicas, ...(tagsDoVocabulario ?? [])];
+  }, [semQuadroNaLista, funilInicial.settings, tagsDoVocabulario]);
+  const settingsDoFunil = data?.pipeline.settings ?? funilInicial.settings;
+  const buscaAtiva = Boolean(filters.search?.trim());
   const nomeAtual = data?.pipeline.name ?? initialName;
   // Um funil só = nada para trocar: o seletor seria ruído permanente.
   const podeTrocar = funis.length > 1;
@@ -665,7 +687,9 @@ export function PipelinePageClient({
         filters={filters}
         onChange={setFilters}
         leads={data?.leads ?? []}
-        settings={data?.pipeline.settings}
+        settings={settingsDoFunil}
+        tagsExtras={tagsExtrasDaLista}
+        semQuadro={semQuadroNaLista}
       />
       {visaoEfetiva === "lista" ? (
         /**
@@ -692,6 +716,7 @@ export function PipelinePageClient({
           pipeline={funilInicial}
           stages={etapasIniciais}
           filtros={filters}
+          leadPedido={searchParams.get("lead")}
         />
       ) : error ? (
         <div className="rounded-md border border-destructive/30 bg-destructive/10 p-4 text-sm">
@@ -725,6 +750,7 @@ export function PipelinePageClient({
           denso={cardsCompactos}
           corNaColuna={corNaColuna}
           somenteLeitura={arquivado}
+          buscaAtiva={buscaAtiva}
         />
       )}
       {!arquivado && (

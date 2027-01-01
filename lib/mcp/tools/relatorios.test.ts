@@ -45,10 +45,10 @@ import type * as Ferramentas from "@/lib/mcp/tools";
 import type { McpContext } from "@/lib/mcp/types";
 import { carregarFunilDaOrganizacao } from "@/lib/metrics/funil-da-organizacao";
 import { MAXIMO_DE_DIAS } from "@/lib/metrics/periodo-do-desempenho";
+import { DEFINICAO_DA_TAXA_DO_FUNIL } from "@/lib/metrics/taxa-do-funil";
 
 import {
   crmGetFunnelReport,
-  DEFINICAO_DA_TAXA_DO_FUNIL,
   TETO_DE_LINHAS_DA_ORIGEM,
   TETO_DE_ROTULO_DA_ORIGEM,
   TETO_DO_RELATORIO_POR_MINUTO,

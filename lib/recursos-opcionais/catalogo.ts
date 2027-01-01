@@ -47,11 +47,22 @@ export type NivelDoRecurso = "instalacao" | "organizacao" | "agente" | "servidor
 
 /**
  * `varia`: vale por número, etapa ou agente — não há um "ligado" da empresa.
- * `nao_verificado`: o estado mora na tela do recurso e esta lista não o lê.
+ * `nao_verificado`: o estado mora na tela do recurso e esta lista não o lê. Vale
+ * para a EMPRESA; recurso do servidor não pode usá-lo (ver `RecursoOpcional`).
+ * `sem_resposta`: configurado, mas o serviço de fora não respondeu agora.
  * `nao_lido`: a leitura falhou agora. Nunca vira "desligado" — "não sei"
  * disfarçado de "desligado" faz procurar um interruptor quando o problema é o banco.
  */
-export type EstadoDoRecurso = "ligado" | "desligado" | "varia" | "nao_verificado" | "nao_lido";
+export type EstadoDoRecurso =
+  | "ligado"
+  | "desligado"
+  | "varia"
+  | "nao_verificado"
+  | "nao_lido"
+  | "sem_resposta";
+
+/** O que um detector de servidor responde. `null` = a leitura falhou. */
+export type DeteccaoDoServidor = boolean | "sem_resposta" | null;
 
 export type QuemDecide = "dono_do_servidor" | "admin" | "manager";
 
@@ -61,7 +72,7 @@ export interface FontesDeEstado {
   /** `organizations.settings` da empresa ativa. */
   settings: Record<string, unknown> | null;
   /** Detecção dos recursos do servidor, por `id`. Ausente/`null` = não detectado. */
-  servidor: Readonly<Record<string, boolean | null>>;
+  servidor: Readonly<Record<string, DeteccaoDoServidor>>;
   /**
    * A telefonia está em uso NESTA organização (#1290) — o mesmo sinal que decide
    * o item Chamadas no menu (`lib/telefonia/em-uso.ts`): o tronco SIP salvo.
@@ -71,6 +82,18 @@ export interface FontesDeEstado {
   telefonia: boolean | null;
 }
 
+/**
+ * A REGRA DE TODO RECURSO DO SERVIDOR (`nivel: "servidor"`), cobrada em
+ * `tests/unit/recursos-opcionais-catalogo.test.ts`:
+ *
+ *   1. tem detector (`peloServidor` aqui + `detectar` em `estado.ts`). "Não dá
+ *      para ver daqui" não é estado: ou o app lê, ou o recurso não entra na lista;
+ *   2. diz como ligar por UM de dois caminhos: `href`, a tela que configura, ou
+ *      `variaveis`, os nomes que vão no ambiente do app. Sem nenhum dos dois, só
+ *      quem escreveu o código saberia ligar;
+ *   3. `comoLigar` completa o caminho, e não supõe por onde o sistema foi
+ *      instalado: kit, Portainer e Coolify leem a mesma linha.
+ */
 export interface RecursoOpcional {
   id: string;
   nome: string;
@@ -85,6 +108,8 @@ export interface RecursoOpcional {
   capacidade?: CapacidadeDaOrganizacao;
   /** Só `servidor`: o que fazer, em uma linha. */
   comoLigar?: string;
+  /** Só `servidor`: as variáveis de ambiente que o ligam. Nomes, nunca valores. */
+  variaveis?: readonly string[];
   ler?: (f: FontesDeEstado) => EstadoDoRecurso;
 }
 
@@ -103,6 +128,7 @@ function peloSettings(ligado: (s: Record<string, unknown>) => boolean) {
 function peloServidor(id: string) {
   return (f: FontesDeEstado): EstadoDoRecurso => {
     const v = f.servidor[id];
+    if (v === "sem_resposta") return v;
     return v === true ? "ligado" : v === false ? "desligado" : "nao_lido";
   };
 }
@@ -153,15 +179,14 @@ const TEXTO_DO_MODULO: Record<ModuloOpcional, { nome: string; oQueFaz: string }>
     nome: "Amigo (sistema de clínicas)",
     oQueFaz: "A agenda passa a usar o sistema de clínicas Amigo: pacientes, vagas e consultas vêm de lá, e a IA marca pelo Amigo.",
   },
-  studio: { nome: "Assistente do CRM", oQueFaz: "Oferece a conversa flutuante e a IA nos editores de follow-up e automação." },
+  studio: { nome: "Assistente do CRM", oQueFaz: "Oferece a conversa flutuante, o Studio visual e a IA nos editores de follow-up e automação." },
   hotelaria: {
     nome: "Hotelaria (hotéis, resorts e pousadas)",
     oQueFaz: "Reservas de qualquer sistema de hotel chegam por webhook ou API: o hóspede vira contato, a reserva entra no funil e a jornada anda pelas automações.",
   },
-  // Sem linha na tela enquanto não se instala (`moduloTemLinha`).
   trabalhadores: {
     nome: "Trabalhadores de IA",
-    oQueFaz: "Guarda as tarefas e os relatórios dos trabalhadores de IA sobre as conversas da empresa. Ainda não pode ser instalado.",
+    oQueFaz: "Uma equipe de IA que lê as conversas, mostra o que encontrou com provas e prepara melhorias para alguém aprovar.",
   },
   ouvidoria: {
     nome: "Ouvidoria",
@@ -169,7 +194,7 @@ const TEXTO_DO_MODULO: Record<ModuloOpcional, { nome: string; oQueFaz: string }>
   },
   cobranca: {
     nome: "Cobrança dos seus clientes",
-    oQueFaz: "Você cria planos e cobra as empresas desta instalação, com teste grátis e suspensão de quem não paga.",
+    oQueFaz: "Você cria planos e cobra as empresas desta instalação, com teste grátis e suspensão de quem não paga. Quem já existe fica isento até você escolher.",
   },
   login_codex: {
     nome: "Login do Codex por assinatura",
@@ -249,7 +274,7 @@ const TEXTO_DO_MODULO: Record<ModuloOpcional, { nome: string; oQueFaz: string }>
   },
   menu_de_atendimento: {
     nome: "Menu de atendimento sem IA",
-    oQueFaz: "A primeira mensagem recebe um menu com opções numeradas e o cliente escolhe por número — fila, pessoa ou arquivo — sem nenhuma resposta gerada por IA.",
+    oQueFaz: "A primeira mensagem recebe um menu com opções numeradas e o cliente escolhe por número — fila, pessoa, agente de IA ou arquivo —, e nenhuma resposta é gerada por IA antes da escolha.",
   },
   loja_integrada: {
     nome: "Loja Integrada",
@@ -403,7 +428,7 @@ const DO_SERVIDOR: RecursoOpcional[] = [
     padrao: "desligado",
     quemDecide: "dono_do_servidor",
     href: null,
-    comoLigar: "No arquivo de ambiente do servidor, ligue o canal do parceiro (bloco do parceiro no .env.example) e reinicie o app.",
+    comoLigar: "A variável e o passo a passo estão no bloco do parceiro, no arquivo .env.example.",
     ler: peloServidor("graph_parceiro"),
   },
   {
@@ -414,26 +439,21 @@ const DO_SERVIDOR: RecursoOpcional[] = [
     padrao: "desligado",
     quemDecide: "dono_do_servidor",
     href: null,
-    comoLigar: "No arquivo de ambiente, WACALLS_API_BASE_URL e WACALLS_API_TOKEN, e voz em COMPOSE_PROFILES.",
+    comoLigar: "Precisa do serviço de voz no ar, que sobe com voz em COMPOSE_PROFILES.",
+    variaveis: ["WACALLS_API_BASE_URL", "WACALLS_API_TOKEN"],
     ler: peloServidor("voz_whatsapp"),
   },
   {
-    // Entra aqui pelo review do #2441: a feature passa a ser visível ao dono
-    // do servidor do mesmo jeito que a voz — `JITSI_SERVER_URL` no `.env`,
-    // liga ou não, sem rebuild. A linha existe mesmo o teste não cobrando
-    // recurso que vive só em env: quem chega nesta tela é justamente para
-    // saber o que está ligado, e a videochamada não pode ser a uma que só
-    // aparece quando alguém lembra do `.env`.
+    // Liga, desliga e troca de endereço na própria linha de `/admin/sistema`
+    // (`lib/video/servidor.ts`); `JITSI_SERVER_URL` no `.env` é só o piso.
     id: "videochamada_jitsi",
     nome: "Videochamada (Jitsi Meet)",
     oQueFaz:
-      "Abrir sala de vídeo no header da conversa: o contato entra pelo link no chat, sem instalar nada.",
+      "O botão Vídeo da conversa abre uma sala, e o contato entra pelo link, sem instalar nada.",
     nivel: "servidor",
     padrao: "desligado",
     quemDecide: "dono_do_servidor",
-    href: null,
-    comoLigar:
-      "No arquivo de ambiente, JITSI_SERVER_URL apontando para a origem da sala (ex.: https://meet.jit.si). Vazio = o botão Vídeo não aparece.",
+    href: "/admin/sistema",
     ler: peloServidor("videochamada_jitsi"),
   },
   {
@@ -444,8 +464,10 @@ const DO_SERVIDOR: RecursoOpcional[] = [
     padrao: "desligado",
     quemDecide: "dono_do_servidor",
     href: null,
-    comoLigar: "No servidor, telefonia em COMPOSE_PROFILES e os arquivos do Asterisk. Este app não enxerga isso.",
-    ler: () => "nao_verificado",
+    comoLigar:
+      "Precisa do Asterisk no ar, que sobe com telefonia em COMPOSE_PROFILES. Depois, cada empresa cadastra a linha em Configurações › Trunk SIP.",
+    variaveis: ["ARI_URL", "ARI_USERNAME", "ARI_PASSWORD"],
+    ler: peloServidor("telefonia_sip"),
   },
   {
     id: "nuvemshop",
@@ -455,7 +477,8 @@ const DO_SERVIDOR: RecursoOpcional[] = [
     padrao: "desligado",
     quemDecide: "dono_do_servidor",
     href: null,
-    comoLigar: "No arquivo de ambiente, NUVEMSHOP_APP_ID, NUVEMSHOP_CLIENT_ID e NUVEMSHOP_CLIENT_SECRET.",
+    comoLigar: "Os valores vêm do aplicativo criado no painel de parceiros da Nuvemshop.",
+    variaveis: ["NUVEMSHOP_APP_ID", "NUVEMSHOP_CLIENT_ID", "NUVEMSHOP_CLIENT_SECRET"],
     ler: peloServidor("nuvemshop"),
   },
   {
@@ -466,7 +489,8 @@ const DO_SERVIDOR: RecursoOpcional[] = [
     padrao: "desligado",
     quemDecide: "dono_do_servidor",
     href: null,
-    comoLigar: "No arquivo de ambiente, as três variáveis GOOGLE_ADS_*.",
+    comoLigar: "Os valores vêm do Google Cloud e da conta de administrador do Google Ads.",
+    variaveis: ["GOOGLE_ADS_DEVELOPER_TOKEN", "GOOGLE_ADS_OAUTH_CLIENT_ID", "GOOGLE_ADS_OAUTH_CLIENT_SECRET"],
     ler: peloServidor("google_ads"),
   },
   {
@@ -477,7 +501,9 @@ const DO_SERVIDOR: RecursoOpcional[] = [
     padrao: "ligado",
     quemDecide: "dono_do_servidor",
     href: null,
-    comoLigar: "Nasce pronto pelo kit de instalação, mas só funciona em endereço com https (em http://IP nenhum navegador entrega o aviso com o sistema fechado). Se aparecer desligado, rode no servidor: bash hostgator-setup-kit/update.sh",
+    comoLigar:
+      "Só funciona em endereço com https. Gere o par de chaves uma vez com: npx web-push generate-vapid-keys. Quem instalou pelo kit não precisa gerar: rode bash hostgator-setup-kit/update.sh. Depois, cada pessoa ativa em Configurações › Notificações.",
+    variaveis: ["VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY"],
     ler: peloServidor("web_push"),
   },
   {
@@ -488,7 +514,8 @@ const DO_SERVIDOR: RecursoOpcional[] = [
     padrao: "desligado",
     quemDecide: "dono_do_servidor",
     href: null,
-    comoLigar: "No arquivo de ambiente, TRANSCRIPTION_BASE_URL.",
+    comoLigar: "Aponte para um serviço compatível com a API de áudio da OpenAI.",
+    variaveis: ["TRANSCRIPTION_BASE_URL", "TRANSCRIPTION_API_KEY", "TRANSCRIPTION_MODEL"],
     ler: peloServidor("transcricao"),
   },
 ];
@@ -497,7 +524,7 @@ const DA_EMPRESA: RecursoOpcional[] = [
   {
     id: "assistente_da_empresa",
     nome: "Assistente do CRM nesta empresa",
-    oQueFaz: "Habilita a IA nos editores de follow-up e automação.",
+    oQueFaz: "Habilita o Studio visual e a IA nos editores de follow-up e automação.",
     nivel: "organizacao",
     padrao: "desligado",
     quemDecide: "admin",
@@ -513,6 +540,7 @@ const DA_EMPRESA: RecursoOpcional[] = [
   // docs/superpowers/plans/2026-12-03-hotelaria.md, `/app/settings/hotelaria`):
   // link para tela que não existe é o defeito que o catálogo proíbe.
   { id: "hotelaria_da_empresa", nome: "Hotelaria da empresa", oQueFaz: "Esta empresa recebe reservas de hotéis, resorts ou pousadas. Desligada, nenhuma tela, gatilho ou ferramenta da IA de hotelaria aparece para ela.", nivel: "organizacao", padrao: "desligado", quemDecide: "admin", href: "/app/settings/hotelaria", modulo: "hotelaria", capacidade: "hotelaria", ler: (f) => f.settings === null || f.modulos === null ? "nao_lido" : capacidadesLigadas(f.settings, f.modulos).includes("hotelaria") ? "ligado" : "desligado" },
+  { id: "trabalhadores_da_empresa", nome: "Trabalhadores de IA da empresa", oQueFaz: "Esta empresa usa a equipe de IA. Desligada, nenhuma tela dela aparece e nenhuma conversa é lida.", nivel: "organizacao", padrao: "desligado", quemDecide: "admin", href: "/app/settings/trabalhadores", modulo: "trabalhadores", capacidade: "trabalhadores", ler: (f) => f.settings === null || f.modulos === null ? "nao_lido" : capacidadesLigadas(f.settings, f.modulos).includes("trabalhadores") ? "ligado" : "desligado" },
   { id: "cadencias_da_empresa", nome: "Cadências de e-mail da empresa", oQueFaz: "Sequências opcionais com inscrição manual e descadastro, usando o e-mail da instalação.", nivel: "organizacao", padrao: "desligado", quemDecide: "admin", href: "/app/settings/cadencias", modulo: "cadencias", capacidade: "cadencias", ler: (f) => f.settings === null || f.modulos === null ? "nao_lido" : capacidadesLigadas(f.settings, f.modulos).includes("cadencias") ? "ligado" : "desligado" },
   {
     // #5178 — o interruptor da EMPRESA nos três módulos de TABELA. Vem logo
@@ -1021,6 +1049,19 @@ export const RECURSOS_OPCIONAIS: readonly RecursoOpcional[] = [
 ];
 
 /**
+ * A linha do recurso dentro do painel, com aba e âncora (o `id` da linha é o do
+ * recurso). `null` = ele tem tela própria no menu, ou não é da instalação.
+ */
+export function enderecoDoRecursoNoAdmin(r: RecursoOpcional): string | null {
+  if (r.id.startsWith("modulo:")) return `${r.href}#${r.modulo}`;
+  if (r.nivel === "instalacao" && r.href === "/admin/sistema") return `/admin/sistema?aba=regras#${r.id}`;
+  if (r.nivel === "servidor" && (r.href === null || r.href === "/admin/sistema")) {
+    return `/admin/sistema?aba=servidor#${r.id}`;
+  }
+  return null;
+}
+
+/**
  * Os módulos que a EMPRESA vê em Configurações › Recursos opcionais: todos os da
  * instalação, menos os que são decisão só de quem administra o servidor
  * (`MODULOS_SO_DA_INSTALACAO`) e os que ninguém consegue ligar ainda
@@ -1059,6 +1100,7 @@ export const ROTULO_DO_ESTADO: Record<EstadoDoRecurso, string> = {
   varia: "Varia em cada item",
   nao_verificado: "Veja na tela dele",
   nao_lido: "Não consegui ler agora",
+  sem_resposta: "Configurado, sem resposta",
 };
 
 export const ROTULO_DE_QUEM_DECIDE: Record<QuemDecide, string> = {

@@ -1,27 +1,18 @@
 /**
- * "SALVAR E INICIAR CONVERSA" QUANDO O NÚMERO NÃO TEM WHATSAPP (#5293).
+ * "SALVAR E INICIAR CONVERSA" QUANDO O NÚMERO NÃO TEM WHATSAPP (#5293, #7344).
  *
- * ─── O defeito que estes casos prendem ──────────────────────────────────────
+ * São dois caminhos, e cada um recebe a recusa de um lugar:
  *
- * A porta `manual` de `lib/contacts/conversa-ao-criar.ts` já pergunta ao canal
- * se o telefone tem conta (#5335) e devolve o desfecho na resposta do
- * `POST /api/v1/contacts`: `{ aberta: false, motivo: "sem_whatsapp" }` quando
- * todas as grafias responderam "não existe". O diálogo ignorava esse campo e
- * mandava abrir de novo pelo `open-with-contact`, que fazia OUTRA consulta ao
- * check-exists para chegar à mesma conclusão.
+ *  - Cadastro avulso (tela de Contatos): o POST leva `abrir_conversa: false`, a
+ *    rota responde `porta_nao_abre` sem consultar o canal, e a recusa vem da
+ *    abertura pelo canal escolhido (`open-with-contact`, 422).
+ *  - Cadastro pelo negócio (`leadId`): não há adiamento. A rota do negócio abre
+ *    a conversa no próprio POST e já devolve `sem_whatsapp`; o diálogo avisa sem
+ *    perguntar ao canal de novo.
  *
- * Duas consequências medidas:
- *
- *  1. o aviso "Este número não tem WhatsApp." só aparecia depois da segunda
- *     consulta — e uma falha de transporte nessa segunda consulta vira `null`
- *     ("não deu para saber"), abre a conversa e a equipe volta a descobrir o
- *     número sem conta pelo tique único;
- *  2. o cadastro manual pagava dois GETs ao check-exists para o mesmo telefone.
- *
- * A regra é a mesma de sempre, e é de três estados: `false` = não existe,
- * avisa e não abre; `true` = existe, abre; `null` (falha de transporte) NÃO é
- * "não" — abre como antes, sem aviso. Aqui os três chegam como o desfecho que
- * a porta devolveu, e o diálogo não pergunta de novo.
+ * O dublê decide como o servidor: lê `abrir_conversa` do corpo. Um que
+ * devolvesse `sem_whatsapp` ao cadastro avulso vigiaria uma resposta que a rota
+ * não dá mais (#7297).
  */
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -105,9 +96,24 @@ function resposta(corpo: unknown, status = 200) {
 /** O desfecho da porta `manual` que o `POST /api/v1/contacts` devolve. */
 type Desfecho = CreateContactResult["conversa"];
 
-function rotear(opts: { conversa: Desfecho }) {
-  const corpo: ApiSuccess<CreateContactResult> = {
-    data: { contact: CONTATO, action: "created", conversa: opts.conversa },
+const NEGOCIO = "lead-1";
+const CADASTRO_PELO_NEGOCIO = `/api/v1/leads/${NEGOCIO}/contact`;
+
+/** `conversa` é o que o servidor decide quando ELE abre, sem adiamento. */
+function rotear(opts: { conversa?: Desfecho; abertura?: () => Response } = {}) {
+  const cadastrar = (init: RequestInit | undefined, peloNegocio: boolean) => {
+    const pedido = JSON.parse(String(init?.body ?? "{}")) as { abrir_conversa?: boolean };
+    const adiada = !peloNegocio && pedido.abrir_conversa === false;
+    const corpo: ApiSuccess<CreateContactResult> = {
+      data: {
+        contact: CONTATO,
+        action: "created",
+        conversa: adiada
+          ? { aberta: false, motivo: "porta_nao_abre" }
+          : (opts.conversa ?? { aberta: true, conversationId: "conv-1" }),
+      },
+    };
+    return resposta(corpo, 201);
   };
   const fetchMock = vi.fn(async (url: unknown, init?: RequestInit) => {
     const caminho = String(url);
@@ -125,12 +131,13 @@ function rotear(opts: { conversa: Desfecho }) {
           },
         ],
       });
+    if (caminho.endsWith(CADASTRO_PELO_NEGOCIO)) return cadastrar(init, true);
     if (caminho.includes("/api/v1/contacts")) {
       if (init?.method !== "POST") return resposta({ data: [], meta: { has_more: false } });
-      return resposta(corpo, 201);
+      return cadastrar(init, false);
     }
     if (caminho.includes("/open-with-contact"))
-      return resposta({ data: { conversation_id: "conv-1" } });
+      return opts.abertura ? opts.abertura() : resposta({ data: { conversation_id: "conv-1" } });
     if (caminho.endsWith("/claim")) return resposta({ data: {} });
     return resposta({ data: [] });
   });
@@ -145,14 +152,27 @@ function caminhos(fetchMock: ReturnType<typeof rotear>): string[] {
     .map(([url]) => String(url))
     .filter(
       (c) =>
-        c.includes("/api/v1/contacts") || c.includes("/open-with-contact") || c.endsWith("/claim"),
+        c.includes("/api/v1/contacts") ||
+        c.endsWith(CADASTRO_PELO_NEGOCIO) ||
+        c.includes("/open-with-contact") ||
+        c.endsWith("/claim"),
     )
     .map((c) => c.replace("http://localhost", ""));
 }
 
-async function salvarEIniciar() {
+/** O corpo do cadastro, como saiu da tela. */
+function corpoDoCadastro(fetchMock: ReturnType<typeof rotear>, caminho: string) {
+  const chamada = fetchMock.mock.calls.find(
+    ([url, init]) => init?.method === "POST" && String(url).endsWith(caminho),
+  );
+  return JSON.parse(String(chamada?.[1]?.body)) as Record<string, unknown>;
+}
+
+async function salvarEIniciar(leadId?: string) {
   const user = userEvent.setup();
-  envolver(<NewContactDialog open onOpenChange={vi.fn()} nomeInicial="Joana Prado" />);
+  envolver(
+    <NewContactDialog open onOpenChange={vi.fn()} nomeInicial="Joana Prado" leadId={leadId} />,
+  );
   await user.type(screen.getByLabelText(/Telefone/i), TELEFONE);
   await user.click(screen.getByRole("button", { name: "Salvar e iniciar conversa" }));
   const cadastro = screen.getByRole("dialog", { name: "Novo contato" });
@@ -169,23 +189,28 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe("NewContactDialog · número sem WhatsApp (#5293)", () => {
-  it("check-exists false: avisa na hora e NÃO pergunta ao canal de novo", async () => {
-    const fetchMock = rotear({ conversa: { aberta: false, motivo: "sem_whatsapp" } });
+describe("NewContactDialog · número sem WhatsApp, cadastro avulso", () => {
+  it("a abertura recusa com 422: avisa, mantém a ficha e não assume nem navega", async () => {
+    const fetchMock = rotear({
+      abertura: () =>
+        resposta({ error: { code: "numero_sem_whatsapp", message: FRASE_SEM_WHATSAPP } }, 422),
+    });
 
     await salvarEIniciar();
 
-    // O aviso é o da frase do produto, e não um erro genérico.
     await waitFor(() => expect(toastMock.error).toHaveBeenCalledWith(FRASE_SEM_WHATSAPP));
-    // A prova de que a decisão NÃO foi refeita: o único POST é o do cadastro.
-    expect(caminhos(fetchMock)).toEqual(["/api/v1/contacts"]);
+    expect(corpoDoCadastro(fetchMock, "/api/v1/contacts")).toMatchObject({ abrir_conversa: false });
+    expect(caminhos(fetchMock)).toEqual([
+      "/api/v1/contacts",
+      "/api/v1/conversations/open-with-contact",
+    ]);
     expect(pushMock).not.toHaveBeenCalled();
     // A ficha continua salva: perder a conversa não pode custar o cadastro.
     expect(toastMock.success).toHaveBeenCalledWith("Contato criado");
   });
 
-  it("check-exists true: abre como hoje, sem aviso", async () => {
-    const fetchMock = rotear({ conversa: { aberta: true, conversationId: "conv-1" } });
+  it("a abertura aceita: assume, vai para o Inbox e não avisa", async () => {
+    const fetchMock = rotear();
 
     await salvarEIniciar();
 
@@ -197,16 +222,29 @@ describe("NewContactDialog · número sem WhatsApp (#5293)", () => {
     ]);
     expect(toastMock.error).not.toHaveBeenCalledWith(FRASE_SEM_WHATSAPP);
   });
+});
 
-  it("check-exists null (falhou): não avisa e NÃO bloqueia — falha não é 'não'", async () => {
+describe("NewContactDialog · número sem WhatsApp, cadastro pelo negócio", () => {
+  it("não adia a abertura; com sem_whatsapp, avisa e NÃO pergunta ao canal de novo", async () => {
+    const fetchMock = rotear({ conversa: { aberta: false, motivo: "sem_whatsapp" } });
+
+    await salvarEIniciar(NEGOCIO);
+
+    await waitFor(() => expect(toastMock.error).toHaveBeenCalledWith(FRASE_SEM_WHATSAPP));
+    expect(corpoDoCadastro(fetchMock, CADASTRO_PELO_NEGOCIO)).not.toHaveProperty("abrir_conversa");
+    expect(caminhos(fetchMock)).toEqual([CADASTRO_PELO_NEGOCIO]);
+    expect(pushMock).not.toHaveBeenCalled();
+    expect(toastMock.success).toHaveBeenCalledWith("Contato criado");
+  });
+
+  it("consulta que falhou não é 'não': segue e abre a conversa, sem aviso", async () => {
     const fetchMock = rotear({ conversa: { aberta: false, motivo: "falhou" } });
 
-    await salvarEIniciar();
+    await salvarEIniciar(NEGOCIO);
 
-    // Transporte fora do ar não pode impedir o cadastro de abrir a conversa.
     await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/app/inbox?id=conv-1"));
     expect(caminhos(fetchMock)).toEqual([
-      "/api/v1/contacts",
+      CADASTRO_PELO_NEGOCIO,
       "/api/v1/conversations/open-with-contact",
       "/api/v1/conversations/conv-1/claim",
     ]);

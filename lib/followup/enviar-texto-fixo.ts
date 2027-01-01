@@ -1,4 +1,4 @@
-import {MOTIVO_DO_ENVIO_INCERTO,sendWithLedger,supabaseSendLedger} from "@/lib/agent-engine/edge/crm/send-ledger";
+import {MOTIVO_DA_JANELA_DE_24H_FECHADA,MOTIVO_DO_ENVIO_INCERTO,sendWithLedger,supabaseSendLedger} from "@/lib/agent-engine/edge/crm/send-ledger";
 import { randomUUID } from "node:crypto";
 import { assertAgendaEffectSupabase } from "@/lib/agenda/efeito";
 import { AgendaDeferredError } from "@/lib/agenda/protecao-followup";
@@ -19,7 +19,14 @@ import { aJanelaRegulatoriaSeAplica } from "@/lib/channels/janela";
 import { liberaEnvioComODonoViaSupabase } from "@/lib/followup/envio-com-o-dono";
 import { criarPacingDoCanal } from "@/lib/agent-engine/pacing/ledger-supabase";
 import { adiamentoPorRitmo } from "@/lib/followup/ritmo-do-texto-fixo";
-import { ACTION_RECHECK_MAX_MS, type EnrollmentRow } from "@/lib/followup/node-handlers";
+import { type EnrollmentRow } from "@/lib/followup/node-handlers";
+import {
+  decidirDesfechoDoVeto,
+  normalizarPoliticaDeHandoff,
+  VETOS_DE_PESSOA,
+  VETOS_PASSAGEIROS,
+  type DesfechoDoVetoDeEnvio,
+} from "@/lib/followup/desfecho-do-veto";
 import { completeTurnForEnrollment, type TurnBridgeAdminClient } from "@/lib/followup/turn-bridge";
 import { logger } from "@/lib/logger";
 import { aplicarEnviarComo, type TipoDaMidiaEnviada } from "@/lib/messaging/media/enviar-como";
@@ -27,27 +34,20 @@ import { resolverMidiaDoPasso } from "@/lib/followup/midia-do-passo";
 import { recusaDeMidiaForaDaJanela } from "@/lib/messaging/media/recusa-de-midia-fora-da-janela";
 import { OrgNaoOperanteError } from "@/lib/organizacao/operante";
 
-/** Vetos de "há uma pessoa nesta conversa": quem decide o que fazer é o fluxo. */
-const VETOS_DE_PESSOA: ReadonlySet<string> = new Set(["conversa_silenciada", "conversa_de_humano", "force_human"]);
-/** Vetos que passam sozinhos: o passo espera em vez de encerrar a inscrição. */
-const VETOS_PASSAGEIROS: ReadonlySet<string> = new Set(["canal_desativado", "org_nao_operante"]);
-
 /**
- * #7369 — o que o veto do gate faz com o passo. Fechar só o job deixava o nó em
- * recheck até o dead-man matar a inscrição com `action_turn_never_completed`.
- * Espelha o worker (`aplicarPessoaNoComandoAoTurno`): com uma pessoa na
- * conversa, `cancel` encerra e o resto adia até o silêncio vencer ou até o
- * próximo recheck.
+ * #7369 / #7434 — o que o veto do gate faz com o passo. Usa a mesma regra pura
+ * (`decidirDesfechoDoVeto`) que o caminho do worker (`followup-turn.ts`), para
+ * cron e worker chegarem ao mesmo estado da inscrição em todas as políticas.
  */
 async function desfechoDoVeto(
   admin: SupabaseClient,
   alvo: { organizationId: string; contactId: string; enrollmentId: string },
   motivo: string,
-): Promise<{ kind: "skipped"; reason: string } | { kind: "deferred"; until: Date; reason: string }> {
-  const agora = Date.now();
-  const teto = agora + ACTION_RECHECK_MAX_MS;
-  if (VETOS_PASSAGEIROS.has(motivo)) return { kind: "deferred", until: new Date(teto), reason: motivo };
-  if (!VETOS_DE_PESSOA.has(motivo)) return { kind: "skipped", reason: motivo };
+): Promise<DesfechoDoVetoDeEnvio> {
+  const agora = new Date();
+  if (VETOS_PASSAGEIROS.has(motivo) || !VETOS_DE_PESSOA.has(motivo)) {
+    return decidirDesfechoDoVeto({ motivo, politica: "pause", agora });
+  }
 
   const { data: inscricao, error } = await admin.from("followup_enrollments").select("pointer_id")
     .eq("organization_id", alvo.organizationId).eq("id", alvo.enrollmentId).maybeSingle();
@@ -55,17 +55,21 @@ async function desfechoDoVeto(
   const { data: fluxo, error: erroDoFluxo } = await admin.from("followup_flow_pointers").select("handoff_policy")
     .eq("organization_id", alvo.organizationId).eq("id", inscricao?.pointer_id).maybeSingle();
   if (erroDoFluxo) throw new Error(`followup_veto: ${erroDoFluxo.message}`);
-  if (fluxo?.handoff_policy === "cancel") return { kind: "skipped", reason: "pessoa_no_comando" };
+  const politica = normalizarPoliticaDeHandoff(fluxo?.handoff_policy);
+  if (politica === "cancel") {
+    return decidirDesfechoDoVeto({ motivo, politica, agora });
+  }
 
   const { data: conversas, error: erroDasConversas } = await admin.from("conversations").select("bot_silenced_until")
     .eq("organization_id", alvo.organizationId).eq("contact_id", alvo.contactId);
   if (erroDasConversas) throw new Error(`followup_veto: ${erroDasConversas.message}`);
   // `infinity` não parseia como data e fica de fora: sem fim, vale o teto.
+  const agoraMs = agora.getTime();
   const fins = ((conversas ?? []) as Array<{ bot_silenced_until: string | null }>)
     .map((c) => Date.parse(c.bot_silenced_until ?? ""))
-    .filter((fim) => fim > agora);
-  const ate = fins.length > 0 ? Math.min(Math.max(...fins), teto) : teto;
-  return { kind: "deferred", until: new Date(ate), reason: "pessoa_no_comando" };
+    .filter((fim) => fim > agoraMs);
+  const fimDoSilencioMs = fins.length > 0 ? Math.max(...fins) : null;
+  return decidirDesfechoDoVeto({ motivo, politica, agora, fimDoSilencioMs });
 }
 
 function ponteSupabase(admin: SupabaseClient): TurnBridgeAdminClient {
@@ -437,28 +441,27 @@ export async function enviarTextoFixoPendente(
         await settle(job.organization_id, job.id, jobClaim.acquired_at, true, MOTIVO_DO_PULO);
         continue;
       }
-      // #2734 — CANAL OFICIAL, JANELA FECHADA: a mídia não pode sair (mensagem
-      // livre fora da janela é o 131047), e o texto NÃO sai sozinho no lugar dela —
-      // o cliente receberia uma legenda de imagem nenhuma. Recusa explícita, com o
-      // motivo no job; canal de QR e parceiros sem janela passam direto. Só o
-      // caminho COM mídia passa por esta régua: o texto puro mantém o contrato de antes.
-      if (midia) {
-        const recusa = await recusaDeMidiaForaDaJanela(admin, {
-          organizationId: job.organization_id as string,
-          conversationId,
-          agora: new Date(),
+      // #2734 — CANAL OFICIAL, JANELA FECHADA: mensagem livre não sai (é o 131047). Com mídia, o texto
+      // também NÃO sai sozinho no lugar dela: o cliente receberia uma legenda de imagem nenhuma. Sem
+      // mídia, vale a mesma régua do caminho do worker, com o mesmo motivo; antes, a recusa chegava só
+      // pelo aviso de status, com o passo já "enviado" e a sequência andando. Canal de QR e parceiros
+      // sem janela passam direto.
+      const recusa = await recusaDeMidiaForaDaJanela(admin, {
+        organizationId: job.organization_id as string,
+        conversationId,
+        agora: new Date(),
+      });
+      if (recusa) {
+        const motivo = midia ? recusa : MOTIVO_DA_JANELA_DE_24H_FECHADA;
+        logger.warn("[followup] passo recusado fora da janela", {
+          organization_id: job.organization_id,
+          conversation_id: conversationId,
+          motivo,
         });
-        if (recusa) {
-          logger.warn("[followup] mídia do passo recusada fora da janela", {
-            organization_id: job.organization_id,
-            conversation_id: conversationId,
-            motivo: recusa,
-          });
-          // Volta para o enrollment como `skipped`, pelo mesmo motivo da recusa de tipo acima.
-          await completeTurnForEnrollment(ponte, job.organization_id, enrollmentId, nodeId, { kind: "skipped", reason: recusa }, undefined, job.id, jobClaim);
-          await settle(job.organization_id, job.id, jobClaim.acquired_at, true, recusa);
-          continue;
-        }
+        // Volta para o enrollment como `skipped`, pelo mesmo motivo da recusa de tipo acima.
+        await completeTurnForEnrollment(ponte, job.organization_id, enrollmentId, nodeId, { kind: "skipped", reason: motivo }, undefined, job.id, jobClaim);
+        await settle(job.organization_id, job.id, jobClaim.acquired_at, true, motivo);
+        continue;
       }
       const resultado=await sendWithLedger(supabaseSendLedger(admin),{tenantId:job.organization_id,leadId:contactId,jobId:job.id,seq:1,body},async(key,messageId)=>sendMessageHandler(
         admin,

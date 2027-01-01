@@ -43,6 +43,8 @@ afterEach(cleanup);
 describe("as situações, em frases", () => {
   it.each([
     [{ estado: "trial" as const, trial_ate: "2026-10-20T12:00:00Z", assinaturas_vivas: 1 }, /^Teste grátis até \d{2}\/\d{2}\/\d{4} · 1ª cobrança agendada$/],
+    // Cancelou no meio do teste: sem isto a tela seguia prometendo a "1ª cobrança agendada".
+    [{ estado: "trial" as const, trial_ate: "2026-10-20T12:00:00Z", assinaturas_vivas: 1, cancela_no_fim: true }, /^Cancelada, acesso até \d{2}\/\d{2}\/\d{4}$/],
     [{ estado: "em_atraso" as const, vencida_desde: "2026-10-05T12:00:00Z" }, /^Em atraso desde \d{2}\/\d{2}\/\d{4}$/],
     [{ cancela_no_fim: true }, /^Cancelada, acesso até \d{2}\/\d{2}\/\d{4}$/],
   ])("%j", (a, frase) => {

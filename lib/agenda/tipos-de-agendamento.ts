@@ -204,6 +204,11 @@ export const camposDoTipo = {
     .optional(),
 };
 
+// Somente a criação pode nascer como serviço em rascunho. O PATCH legado não
+// ganha uma porta de ativação: a programação é validada pelo núcleo de serviços.
+const criarSchema = z.object(camposDoTipo);
+export const criarComRascunhoSchema = criarSchema.extend({ service_draft: z.boolean().optional() });
+
 // `.partial()` em vez de repetir os doze campos como opcionais: repetir criaria
 // duas listas para manter em sincronia, e a segunda envelhece calada.
 export const alterarSchema = z.object(camposDoTipo).partial().extend({
@@ -309,8 +314,8 @@ export type AtorDoTipoDeAgendamento = {
 
 export type RecusaDoTipoDeAgendamento = {
   ok: false;
-  code: "validation_failed" | "not_found" | "internal_error";
-  status: 404 | 422 | 500;
+  code: "validation_failed" | "not_found" | "conflict" | "state_conflict" | "internal_error";
+  status: 404 | 409 | 422 | 500;
   message: string;
 };
 
@@ -424,10 +429,82 @@ export async function recusaDoModeloDoLembrete(
   return null;
 }
 
+/**
+ * O slug sai do NOME, e é estável depois de criado.
+ *
+ * A ferramenta MCP aceita `event_type_slug`, então o slug é endereço público: se
+ * ele mudasse ao renomear o tipo, todo playbook e toda automação que o citam
+ * parariam de achar — em silêncio, porque a busca por slug devolve "não existe"
+ * e não "mudou de nome". Por isso o PATCH nunca o toca.
+ */
+export function slugDe(nome: string): string {
+  return (
+    nome
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 60) || "tipo"
+  );
+}
+
+/** `id` é de quem precisa reconhecer o próprio tipo depois de uma queda. */
+export async function criarTipoDeAgendamento(
+  admin: SupabaseClient,
+  ator: AtorDoTipoDeAgendamento,
+  entrada: z.infer<typeof criarComRascunhoSchema> & { id?: string; is_active?: boolean },
+): Promise<{ ok: true; data: { id: string; slug: string } } | RecusaDoTipoDeAgendamento> {
+  const t = ator.t ?? ((texto: string) => texto);
+  const { organizationId, actor, apiTokenId } = ator;
+
+  const recusaDoCanal = await recusaDoCanalDoLembrete(admin, organizationId, entrada, t);
+  if (recusaDoCanal) return recusaDoCanal;
+  const recusaDoModelo = await recusaDoModeloDoLembrete(admin, organizationId, entrada, t);
+  if (recusaDoModelo) return recusaDoModelo;
+
+  const { service_draft, ...campos } = entrada;
+  const { data, error } = await admin
+    .from("calendar_event_types")
+    .insert({
+      ...campos,
+      ...(service_draft ? { service_enabled: true, is_active: false, default_owner_user_id: null } : {}),
+      organization_id: organizationId,
+      slug: slugDe(entrada.name),
+    })
+    .select("id, slug")
+    .single();
+
+  if (error) {
+    // 23505 é o slug repetido — recusa esperada, não erro de sistema.
+    if (error.code === "23505") {
+      return { ok: false, code: "conflict", status: 409, message: `Já existe um tipo com o nome "${entrada.name}".` };
+    }
+    return { ok: false, code: "internal_error", status: 500, message: error.message };
+  }
+
+  await audit({
+    actorUserId: actor.type === "user" ? actor.id : null,
+    actorApiTokenId: apiTokenId ?? null,
+    action: "agenda.tipo_criado",
+    organizationId,
+    resourceType: "calendar_event_types",
+    resourceId: data.id,
+    metadata: {
+      nome: entrada.name,
+      categoria: entrada.category,
+      duracao: entrada.duration_minutes,
+    },
+  });
+  return { ok: true, data };
+}
+
+/** `lidoEm` é o `updated_at` de quem conferiu antes: com ele, só grava se ninguém salvou depois. */
 export async function alterarTipoDeAgendamento(
   admin: SupabaseClient,
   ator: AtorDoTipoDeAgendamento,
-  entrada: z.infer<typeof alterarSchema>,
+  entrada: Partial<z.infer<typeof alterarSchema>> & { id: string },
+  lidoEm?: string,
 ): Promise<{ ok: true; data: { id: string } } | RecusaDoTipoDeAgendamento> {
   const t = ator.t ?? ((texto: string) => texto);
   const { organizationId, actor, apiTokenId } = ator;
@@ -449,17 +526,19 @@ export async function alterarTipoDeAgendamento(
   const recusaDoModelo = await recusaDoModeloDoLembrete(admin, organizationId, entrada, t);
   if (recusaDoModelo) return recusaDoModelo;
 
-  const { data, error } = await admin
+  const escrita = admin
     .from("calendar_event_types")
     .update(campos)
     .eq("id", id)
-    .eq("organization_id", organizationId)
-    .select("id")
-    .maybeSingle();
+    .eq("organization_id", organizationId);
+  const { data, error } = await (lidoEm ? escrita.eq("updated_at", lidoEm) : escrita).select("id").maybeSingle();
 
   // Sem `t()`: é a mensagem crua do banco, como hoje.
   if (error) {
     return { ok: false, code: "internal_error", status: 500, message: error.message };
+  }
+  if (!data && lidoEm) {
+    return { ok: false, code: "state_conflict", status: 409, message: t("Alguém mudou isto depois. Ficou como está agora.") };
   }
   if (!data) {
     return {

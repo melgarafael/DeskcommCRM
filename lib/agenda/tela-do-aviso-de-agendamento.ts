@@ -22,6 +22,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { listSelectableChannels } from "@/lib/channels/selectable";
 import { mascara } from "@/lib/escalacao/aviso-ao-suporte";
+import type { ModeloOferecido } from "@/lib/escalacao/estado-do-aviso";
+import { modelosDoAvisoDaConexao } from "@/lib/escalacao/modelo-do-aviso";
 import { logger } from "@/lib/logger";
 
 /** Quantas entregas a lista mostra — responde "está saindo?" sem paginar. */
@@ -34,6 +36,12 @@ export interface ConexaoDoAvisoDeAgendamento {
   status: string;
   /** Capacidade, nunca provedor (`lib/channels/selectable.ts`). */
   aceitaMensagemLivre: boolean;
+  /**
+   * Os modelos aprovados com UMA variável que levam o aviso por esta conexão
+   * (migration 9812) — só para a que não aceita texto livre fora das 24 h.
+   * Ausente na que aceita: lá o aviso sai como texto.
+   */
+  modelos?: ModeloOferecido[];
 }
 
 export interface ConfigDoAvisoDeAgendamentoNaTela {
@@ -48,6 +56,11 @@ export interface ConfigDoAvisoDeAgendamentoNaTela {
   lembrar_antes?: boolean;
   /** O resumo das 7h só sai em dia com agendamento (migration 9434). Opcional para dublês antigos: ausente = desligado. */
   resumo_so_com_agendamento?: boolean;
+  /**
+   * O modelo escolhido NESTA tela (migration 9812). `null` com o número do
+   * aviso de caso = vale o modelo de lá (`aviso_de_caso.modelo_id`).
+   */
+  modelo_id?: string | null;
   atualizado_em: string;
 }
 
@@ -55,6 +68,8 @@ export interface AvisoDeCasoNaTela {
   /** Os quatro últimos dígitos — este número não é editado aqui. */
   destino_mascarado: string;
   channel_session_id: string | null;
+  /** O modelo do aviso de caso (9094) — o que vale aqui quando nenhum é escolhido. */
+  modelo_id?: string | null;
 }
 
 export interface EntregaDeAgendamentoNaTela {
@@ -95,7 +110,7 @@ export async function lerEstadoDaTelaDoAvisoDeAgendamento(
 async function lerConfig(db: SupabaseClient, orgId: string): Promise<ConfigDoAvisoDeAgendamentoNaTela | null> {
   const { data, error } = await db
     .from("config_aviso_de_agendamento")
-    .select("usa_numero_do_aviso_de_caso, channel_session_id, telefone_destino, grupo_destino, ligado, lembrar_antes, resumo_so_com_agendamento, updated_at")
+    .select("usa_numero_do_aviso_de_caso, channel_session_id, telefone_destino, grupo_destino, ligado, lembrar_antes, resumo_so_com_agendamento, modelo_id, updated_at")
     .eq("organization_id", orgId)
     .maybeSingle();
   if (error) {
@@ -110,6 +125,7 @@ async function lerConfig(db: SupabaseClient, orgId: string): Promise<ConfigDoAvi
     ligado: boolean;
     lembrar_antes: boolean | null;
     resumo_so_com_agendamento: boolean | null;
+    modelo_id?: string | null;
     updated_at: string;
   } | null;
   if (!linha) return null;
@@ -121,6 +137,7 @@ async function lerConfig(db: SupabaseClient, orgId: string): Promise<ConfigDoAvi
     ligado: linha.ligado,
     lembrar_antes: linha.lembrar_antes === true,
     resumo_so_com_agendamento: linha.resumo_so_com_agendamento === true,
+    modelo_id: linha.modelo_id ?? null,
     atualizado_em: linha.updated_at,
   };
 }
@@ -128,26 +145,44 @@ async function lerConfig(db: SupabaseClient, orgId: string): Promise<ConfigDoAvi
 async function lerAvisoDeCaso(db: SupabaseClient, orgId: string): Promise<AvisoDeCasoNaTela | null> {
   const { data, error } = await db
     .from("config_aviso_de_caso")
-    .select("telefone_destino, channel_session_id")
+    .select("telefone_destino, channel_session_id, modelo_id")
     .eq("organization_id", orgId)
     .maybeSingle();
   if (error) {
     logger.warn("[aviso-de-agendamento] aviso de caso não lido", { organizationId: orgId, causa: error.message });
     return null;
   }
-  const linha = data as { telefone_destino: string | null; channel_session_id: string | null } | null;
+  const linha = data as {
+    telefone_destino: string | null;
+    channel_session_id: string | null;
+    modelo_id?: string | null;
+  } | null;
   if (!linha?.telefone_destino) return null;
-  return { destino_mascarado: mascara(linha.telefone_destino), channel_session_id: linha.channel_session_id };
+  return {
+    destino_mascarado: mascara(linha.telefone_destino),
+    channel_session_id: linha.channel_session_id,
+    modelo_id: linha.modelo_id ?? null,
+  };
 }
 
 async function lerConexoes(db: SupabaseClient, orgId: string): Promise<ConexaoDoAvisoDeAgendamento[]> {
   try {
     const canais = await listSelectableChannels(db, orgId);
+    // Os modelos só de quem não manda texto livre — a mesma leitura da tela
+    // do aviso de caso (`lib/escalacao/tela-do-aviso.ts`). Nunca lança.
+    const modelos = new Map(
+      await Promise.all(
+        canais
+          .filter((c) => !c.aceitaMensagemLivre)
+          .map(async (c) => [c.id, await modelosDoAvisoDaConexao(db, orgId, c.id)] as const),
+      ),
+    );
     return canais.map((c) => ({
       id: c.id,
       nome: c.display_name,
       status: c.status,
       aceitaMensagemLivre: c.aceitaMensagemLivre,
+      ...(c.aceitaMensagemLivre ? {} : { modelos: modelos.get(c.id) ?? [] }),
     }));
   } catch (err) {
     logger.warn("[aviso-de-agendamento] conexões não lidas", {

@@ -8,6 +8,379 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [1.186.0] — 2027-01-01
+
+### ⚠️ Requer atenção
+
+- **O aviso de agendamento ao dono sai também pelo número oficial, dentro de um modelo aprovado** Se os avisos de agendamento já estão ligados com "Usar o mesmo número do aviso de caso", e lá há um
+  número oficial com modelo escolhido, eles começam a sair logo após atualizar, cobrados, sem ninguém
+  escolher nada. Para não receber, desligue "Receber avisos de agendamento no WhatsApp" em
+  Configurações › Aviso de agendamento e salve.
+
+### Adicionado
+
+- **Limite de notas de voz que o agente escolhe mandar** No cartão "Responder falando", a opção "O agente decide quando falar" ganha o campo "Máximo de notas de voz por conversa em 24 horas". Com um número ali, o agente manda até essa quantidade de áudios escolhidos por ele em cada conversa; passado o máximo, responde em texto e volta a poder falar conforme as 24 horas passam. Quem manda áudio continua recebendo áudio, e isso não entra na conta. O campo nasce vazio, ou seja, sem máximo: quem só atualiza não vê diferença. Cada nota de voz também passa a guardar por que saiu (resposta a um áudio, modo "Sempre", pedido do cliente ou escolha do agente) no registro de custos de IA; essa informação ainda não aparece na tela.
+
+  Contribuição de @diegoeduardo-dev (#7524, a partir da #4228).
+
+- **Aba Lista aplica busca e todos os filtros do Quadro, e Quadro mostra onde estão os resultados da busca** A aba Lista do funil passa a aplicar busca (sem acento, incluindo campos de texto e opções do funil, contato, empresa e telefone por dígitos), etiquetas em modo E/OU, negócios atrasados, motivo e categoria da perda antes da paginação, com os mesmos resultados do Quadro. A Lista também deixa de mostrar o que o Quadro já escondia: negócios de contatos marcados como pessoais e, nos funis com a opção de esconder encerrados antigos ligada, os negócios encerrados há mais tempo que o prazo escolhido. No Quadro, quando a busca está ativa, uma faixa no topo informa o total encontrado e em quais etapas os resultados estão; clicar em uma etapa rola o quadro até a coluna correspondente sem esconder nenhuma etapa.
+
+  Contribuição de @diegoeduardo-dev (#7563, a partir da #6412).
+
+- **O aviso de agendamento ao dono sai também pelo número oficial, dentro de um modelo aprovado** Configurações › Aviso de agendamento aceita agora o número que só manda modelo aprovado fora das
+  24 horas (o número oficial do WhatsApp). Escolhida essa conexão — ou ligado "Usar o mesmo número do
+  aviso de caso" quando ele é oficial —, a tela pede o modelo aprovado com uma variável que leva o
+  aviso, mostra a prévia e oferece "O mesmo modelo do aviso de caso" quando houver. O aviso de horário
+  marcado, remarcado ou cancelado, o resumo das 7h, o lembrete antes do horário e o botão de teste
+  saem dentro do modelo, numa linha só no lugar da variável. Antes, nessa conexão o aviso era recusado
+  com "a conexão não aceita aviso livre". Cada aviso pelo número oficial é uma mensagem cobrada pela
+  plataforma.
+
+  Contribuição de @jmpo (#7193).
+
+- **Automações — gatilho "Quando uma ligação feita não for atendida"** As Automações ganharam o gatilho "Quando uma ligação feita não for atendida".
+  Ele dispara quando um sistema de voz de fora do CRM ligou para um contato e
+  ninguém atendeu, e avisa o CRM por token de servidor em
+  `POST /api/v1/voice/ligacao-feita-nao-atendida` (telefone E.164, id da ligação
+  no sistema de voz e hora do fim). Com ele dá para mandar um "tentamos te ligar"
+  por mensagem, criar tarefa ou mover o negócio. O CRM acha o contato pelo
+  telefone e não cria ficha nova; contato bloqueado ou pessoal não dispara nada, e
+  o mesmo aviso repetido dispara uma vez só. A atualização cria um índice no
+  `event_log` para garantir isso. A opção aparece em toda instalação, e o editor
+  avisa, logo abaixo dela, que só dispara com um sistema de voz conectado.
+
+  Contribuição de @edgariamaguti (#7245).
+
+- **A Ouvidoria avisa por e-mail quando chega uma manifestação** Na tela da Ouvidoria, o administrador informa um e-mail e passa a receber um aviso a cada manifestação registrada. O aviso traz só o protocolo e o link: o relato, o nome e o telefone de quem escreveu ficam no sistema, onde só o administrador lê. A tela da manifestação mostra se o aviso foi enviado, se falhou ou se o servidor não tem e-mail configurado. Se o e-mail falhar, a manifestação continua registrada e o cliente recebe o protocolo do mesmo jeito. Sem endereço informado, nada muda.
+
+  Contribuição de @diegoeduardo-dev (#7523, a partir da #3611).
+
+- **Studio visual para planejar em equipe com o Assistente do CRM** O Studio visual faz parte do módulo opcional Assistente do CRM: a entrada em Análise só aparece
+  com o módulo instalado e ligado na empresa. Com ele ligado, gestores podem abrir o
+  Studio visual em Análise, conectar ideias, consultar indicadores e salvar mapas
+  compartilhados. A IA sugere mudanças para revisão. Cada pessoa tem sua própria
+  conversa por 24 horas nos mapas salvos. Ligar blocos no mapa não ativa regras
+  nem envia mensagens.
+
+  Contribuição de @micaelecamily8-cyber (#7161).
+
+- **Enviar arquivos compactados (.zip, .rar, .7z, .tar e .gz) pelo Inbox** O anexo de documento do Inbox passa a aceitar arquivos compactados `.rar`, `.7z`,
+  `.tar` e `.gz`, além do `.zip` que já era aceito. No Windows, o navegador costuma
+  enviar esses arquivos sem informar o tipo, e o envio era recusado com "Tipo de
+  arquivo não suportado"; agora o tipo é reconhecido pela extensão do nome. O `.zip`
+  que o Windows manda como `application/x-zip-compressed` também era recusado e
+  passa a ser aceito. Vale no Inbox, nas notas internas e no material da empresa.
+  Qualquer outro arquivo sem tipo continua sendo recusado.
+
+  Contribuição de @Villa-Nova-Cont (#7242).
+
+- **A tarefa ganha um tipo, e a lista filtra por ele** Ao criar ou editar uma tarefa dá para escolher o tipo numa lista: ligação telefônica, reunião, visita, e-mail, WhatsApp, proposta ou outro. A tela de Tarefas mostra o tipo na lista e no quadro e filtra por ele. O campo é opcional e o título continua livre; as tarefas que já existem ficam sem tipo. API e MCP aceitam `task_type`.
+
+  Contribuição de @xofrd (#7218).
+
+- **Os Trabalhadores de IA ajustam e testam o agente antes da primeira publicação** O agente que nunca foi publicado agora também pode ser corrigido por um trabalhador. A mudança que você aprova fica no rascunho, e nada muda no atendimento até uma pessoa publicar. O teste compara o rascunho de agora com a versão nova. Desfazer devolve o rascunho a como ele estava. Se alguém editar ou publicar o rascunho no meio do caminho, a mudança não passa por cima dessa edição, e a proposta mostra que ela não entrou. Vale no módulo opcional Trabalhadores, que vem desligado de fábrica.
+
+- **Tarefa que falha diz a causa e um código para o suporte** Quando o programa de IA de um trabalhador falha, a tela da tarefa diz o que aconteceu e o que fazer: ele não abriu, a memória não foi suficiente, fechou sozinho, chegou ao máximo de passos, tentou usar um recurso não permitido ou avisou um erro que o sistema não reconhece. Junto vem um código curto para passar ao suporte, sem nenhum texto da conversa nem da conta. A lista dos códigos está no guia dos Trabalhadores. Vale no módulo opcional Trabalhadores, que vem desligado de fábrica.
+
+- **Trabalhadores ligam ao agente os materiais que você já cadastrou** Ao criar um agente, ou ao melhorar um que já está no ar, o trabalhador pode escolher quais materiais de Conhecimento ele consulta antes de responder. A proposta mostra o nome de cada um, e a ligação só vale depois que você aprovar. Cadastrar textos e arquivos continua sendo com você, e o material precisa estar pronto antes de ser ligado. Vale no módulo opcional Trabalhadores, que vem desligado de fábrica.
+
+- **Você marca como resolvido o problema apontado pelos Trabalhadores de IA** Quem fecha o problema apontado numa análise é você, com o botão novo "Marcar como resolvido". O sistema não marca mais sozinho. Se a medição mostrar que a mudança piorou o atendimento, o problema volta para a lista. Vale no módulo opcional Trabalhadores, que vem desligado de fábrica.
+
+- **Trabalhadores de IA mostram as mensagens antes de você aprovar o envio** Quando um trabalhador propõe colocar clientes em uma sequência de retorno, a proposta agora mostra o texto de cada mensagem, na ordem, o tempo de espera entre elas e o número de WhatsApp por onde elas saem, com quantos clientes em cada número. Se a IA escreve a mensagem na hora do envio, a tela diz isso e mostra a orientação que ela recebe. Se a sequência ou o texto de um modelo mudar antes de o primeiro cliente entrar, a proposta é refeita para você ler de novo. Se um número mudar de telefone ou cair, só quem sairia por ele fica de fora. Em número oficial, a tela avisa que texto que não é modelo aprovado só sai até 24 horas depois da última mensagem do cliente: passado esse prazo, a mensagem não chega e a sequência pode parar ali. Vale no módulo opcional Trabalhadores, que vem desligado de fábrica.
+
+### Alterado
+
+- **As telas do Admin ganharam abas, busca maior e o mesmo padrão** Recursos opcionais, Configuração, E-mail e Marca se dividem em abas, com os avisos antes do botão de salvar e a situação de cada coisa num selo ao lado do nome. A videochamada liga, desliga e troca de endereço pela tela, e a telefonia mostra a situação real em vez de "Não dá para ver daqui". O valor salvo aparece dentro do campo, e o botão que o apaga diz o que acontece antes. Uso e custo virou aba do Dashboard; o endereço antigo leva para lá. A busca do topo acha também abas, recursos e empresas. O Inbox do Admin busca por nome e telefone, filtra por empresa, funciona no celular e deixa de reler a lista inteira a cada mensagem.
+
+  Contribuição de @seax-trophy (#7560).
+
+### Corrigido
+
+- **Mensagens enviadas em grupos do WhatsApp passam a mostrar entregue e lida** Mensagens enviadas pelo CRM ou pelo agente de IA em grupos conectados por WAHA ficavam paradas em enviada (um tique) mesmo depois de os participantes receberem e lerem. Agora o status avança para entregue assim que o primeiro participante recebe e para lida assim que o primeiro lê, sem voltar para trás com recibos atrasados e sem marcar a mensagem inteira como falha se um único participante falhar.
+
+  A atualização passa a assinar o evento `message.ack.group` nos três arquivos de compose do WAHA; quem atualiza pelo `update.sh` tem o contêiner do WAHA recriado automaticamente, sem edição manual. Quem sobe só o `app` ou mantém o WAHA fora do compose precisa reaplicar o serviço `waha` (ou incluir `message.ack.group` em `WHATSAPP_HOOK_EVENTS`) para os recibos de grupo começarem a chegar.
+
+  Contribuição de @diegoeduardo-dev (#7564, a partir da #6413).
+
+- **O /health não deixa mais erro no log do Postgres a cada consulta** O `/api/v1/health` perguntava a uma tabela que passa por uma política de
+  segurança que o papel anônimo não pode executar — de propósito. O banco
+  responde que está de pé, mas o log do Postgres acumulava um erro de permissão
+  por consulta (com um monitor de 5 minutos, ~12 por hora), e o ruído pode
+  esconder erro real ou disparar alerta de quem vigia o log por código.
+
+  Agora a sonda pergunta a uma função mínima criada para ela
+  (`fn_health_ping()`), que o papel anônimo executa sem erro nenhum. O que a
+  sonda prova não muda: conexão, PostgREST e API key no ar. Instalação que
+  ainda não rodou a migration segue com a pergunta antiga, sem virar falso
+  "banco caído". Nada a fazer do seu lado.
+
+  Contribuição de @tadatrolai (#7143, que entrou pelo #7423, a partir da #7040), com a causa explicada por @ThompsonFerrari na issue.
+
+- **Anexos sem link do WhatsApp pelo Zernio aparecem na conversa** Uma mensagem que contém somente um anexo sem link deixa de aparecer como texto vazio oculto. A conversa mostra o aviso de mídia indisponível, sem tentar baixar um arquivo sem endereço.
+
+  Contribuição de @Ayoub-MO (#7566, a partir da #7381).
+
+- **A troca de funil deixa de contar como perda no retrato pelo MCP** Quando um negócio passava para outro funil, o assistente somava uma perda no funil de origem. Agora o retrato desconta essa troca das perdas e mantém o negócio no total e na contagem da etapa.
+
+  Contribuição de @Ayoub-MO (#7567, que entrou pelo #7572, a partir da #7388).
+
+- **A lista de API Tokens volta a abrir em empresas com muito uso do agente** O agente cria um token temporário a cada execução, e todos entravam na lista de Configurações › API Tokens. Com milhares deles, a lista não carregava e parecia vazia. Agora ela traz só os tokens da empresa, e os temporários vencidos passam a ser apagados uma vez por dia. Ficam guardados os que a auditoria ainda cita, para não perder o registro de quem fez o quê.
+
+  A partir do diagnóstico de @Todoroski22 na #7415.
+
+- **Gráficos de uso do painel da plataforma mostram os números no idioma da tela** Em `/admin/usage`, os gráficos de mensagens e de tokens deixam de fixar o formato brasileiro nos números: quem usa o painel em inglês passa a ver `1,234` em vez de `1.234`, e em português nada muda. O custo em dólar e as abreviações `k` e `M` do gráfico de tokens seguem iguais.
+
+  Primeira contribuição de @MikeFTV (#7577, a partir da #7485). Boas-vindas!
+
+- **Detalhe do follow-up exibe o motivo do encerramento em frase legível** No detalhe de um acompanhamento de follow-up, os códigos de motivo de encerramento (como `autorizacao_expirada`, `ai_opt_out`, `pessoa_no_comando`, `manual` e `max_steps`) passam a aparecer como frases legíveis no idioma da tela. Motivos já gravados em frase livre seguem inalterados.
+
+  Contribuição de @fabiohsouza (#7549, a partir da #7533).
+
+- **O formulário do agente de IA avisa na tela quando o rascunho não foi salvo** Quando "Salvar rascunho" ou "Criar agente" falhava no servidor, o formulário não
+  mostrava aviso nenhum: o texto continuava no campo e parecia salvo. Agora aparece
+  uma mensagem logo abaixo dos botões dizendo o que não foi salvo, e o botão fica
+  disponível para tentar de novo. Nada a fazer do seu lado.
+
+  Contribuição de @lwy785050-blip (#7536, a partir da #7531).
+
+- **Mensagens de contatos duplicados usam o nome do documento do país da organização** Os quatro avisos de duplicidade de contatos que diziam "CPF" fixo (diálogo de junção, recusa ao dispensar par forte e dois textos em Configurações › Atendimento) passam a usar o rótulo do documento do país da organização (ex.: CPF, NIF, РНОКПП). Também foi adicionada a tradução ucraniana para "Já existe um contato com este РНОКПП.".
+
+  Contribuição de @fabiohsouza (#7552, a partir da #7546).
+
+- **No painel do dia da Hotelaria, uma única resposta de satisfação aparece no singular** Na seção Satisfação (30 dias) do painel do dia da Hotelaria, o contador agora exibe "1 resposta" no singular e "{n} respostas" no plural nos cinco idiomas (com "out of 5" no inglês).
+
+  Contribuição de @fabiohsouza (#7554, a partir da #7553).
+
+- **Cadência nova nasce no fuso da empresa** A janela de envio de uma cadência nova vinha no fuso de São Paulo para toda
+  empresa. Agora vem no fuso configurado na empresa. As que já
+  existem não mudam, e o fuso passa a ser escolhido numa lista.
+
+  Contribuição de @alikkis (#7544).
+
+- **A resposta do cliente mantém a citação depois que o número troca de conexão** No WhatsApp oficial e no WhatsApp pelo Zernio, a mesma mensagem podia estar guardada duas vezes na conversa quando o número voltava por outra conexão. Se o cliente respondesse citando essa mensagem, a resposta entrava sem a citação. Agora a citação aparece, ligada à mensagem da conexão que recebeu a resposta.
+
+- **A conversa que saiu da tela do Inbox não reaparece por causa de uma falha passageira** Quando a conversa aberta deixava de estar disponível e a atualização seguinte falhava, por exemplo por instabilidade da rede, ela podia voltar para a tela com os dados anteriores. Agora ela só volta quando for carregada de novo. Se a atualização apenas falhar, a conversa aberta e o texto digitado continuam na tela, como antes.
+
+- **Follow-up em número oficial não marca mais como enviado um texto que o WhatsApp recusa** Em número oficial do WhatsApp, só um modelo aprovado pode sair quando o cliente está há mais de 24 horas sem escrever. Um passo de texto fixo podia tentar sair mesmo assim: o acompanhamento contava a mensagem como enviada e seguia, e o cliente não recebia nada. Agora o passo não tenta o envio: o acompanhamento daquele cliente termina ali, e o histórico diz o motivo e o que fazer, que é usar um modelo aprovado naquele passo. O mesmo prazo de 24 horas passa a valer sempre para texto fixo em Instagram, Messenger e TikTok, que não têm modelo aprovado. Números conectados por QR continuam como antes.
+
+- **O editor de um funil com muitos campos abre mais rápido** Em Configurações › Funis, abrir "Editar vocabulário e campos" num funil com muitos
+  campos demorava: cada seletor de "Mostrar só quando" montava a lista de todos os
+  outros campos, mesmo fechado. Com 100 campos, eram cerca de 10 mil itens montados
+  só para abrir a tela. Agora a lista só é montada quando o seletor é aberto, e o
+  campo escolhido continua aparecendo no seletor fechado. Nada a fazer do seu lado.
+
+- **O guia de primeiros passos abre a tela de Conhecimento** No guia que a empresa nova vê ao começar, o passo "Ensine seu negócio ao agente" levava a um endereço que não existe. Agora ele abre a tela de Conhecimento, onde se cadastram os materiais.
+
+- **Um texto vindo do usuário com nome de propriedade interna, como __proto__, não derruba mais a tela em outros idiomas** Em idioma diferente do português, um texto livre que o usuário escreveu (o motivo de encerrar um follow-up, o nome de uma etapa) com o nome de uma propriedade interna, como `__proto__`, `constructor` ou `toString`, fazia a tela cair em «Something went wrong». A tradução agora só aceita frase que o dicionário ou o catálogo têm de fato, e um texto assim aparece como foi escrito.
+
+- **A API de metas sem período passa a usar o mês no fuso da empresa** A API de metas sem período passa a usar o mês no fuso da empresa; antes, das 21h à meia-noite do último dia, respondia o mês seguinte. Para uma empresa em São Paulo, quem chamava `GET /api/v1/metrics/metas` sem `from` (uma integração, o MCP, o n8n) recebia nesse horário "a empresa ainda não definiu a meta deste mês", e em qualquer dia o realizado começava a contar às 21h do último dia do mês anterior. Agora o mês e o começo da contagem são os da empresa, iguais aos do modo TV. Quem manda `from` não vê diferença. Nada a fazer do seu lado.
+
+- **Trabalhadores de IA esperam o limite da conta e não dão análise incompleta como pronta** Quando a conta chega ao limite de uso e o programa informa a hora de volta, a tarefa espera e continua sozinha. A tela mostra até quando. Se a conexão da conta venceu, as rotinas param de criar tarefas, avisam para reconectar e voltam sozinhas depois. Uma análise interrompida enquanto era gravada não aparece mais como concluída: a tarefa pode ser repetida. O que chega depois de a tarefa falhar ou ser cancelada não entra mais nela como entrega. Vale no módulo opcional Trabalhadores, que vem desligado de fábrica.
+
+- **Trabalhadores de IA recebem instruções mais claras** As mensagens prontas dos modelos por segmento deixaram de afirmar o que ninguém conferiu, como horários acabando ou imóveis novos. O modelo "Treinador do agente" agora diz que não lê conversas: para melhorar o agente com base nelas, peça antes uma análise ao Analista. A tarefa aberta a partir de um achado não mostra mais nomes internos do sistema. Vale no módulo opcional Trabalhadores, que vem desligado de fábrica.
+
+- **Os Trabalhadores de IA não confundem mais acaso com resultado** Só entra na medição a mudança que foi aplicada. O sistema só diz que piorou, e só chama você na Central, quando há casos bastantes e a diferença é grande demais para ser acaso. Antes, uma falta em dez horários contra uma em dois já virava pedido para desfazer. Várias passagens da mesma conversa para uma pessoa não contam mais como vários sinais.
+
+  Quando não dá para saber, a tela de Resultados diz por quê. Ela recomenda esperar mais dados ou mostra o antes e o depois e deixa a decisão com você, como no tempo de resposta. O número aparece com o total que o explica, como "20 em 100 atendimentos". Vale no módulo opcional Trabalhadores, que vem desligado de fábrica.
+
+- **O teste dos Trabalhadores de IA confere as respostas pelos documentos da empresa** Quem compara a versão atual com a nova agora lê trechos dos documentos, das perguntas frequentes e do catálogo ligados ao agente. Antes, um preço certo, tirado do material, podia ser tratado como invenção. O que não aparece na conversa nem nos trechos deixa de pesar na comparação: confira você antes de aprovar. E, quando ninguém escolheu um período para a tarefa, o teste volta a usar conversas de até 60 dias, para avaliar a mudança também com o que o trabalhador não leu. Vale no módulo opcional Trabalhadores, que vem desligado de fábrica.
+
+- **Telas novas traduzidas para o ucraniano** Quem usa o CRM em ucraniano via em português o aviso de quem vai atender, a
+  exclusão de pessoa, o faturamento do negócio e outros textos recentes. Todos
+  estão traduzidos.
+
+  Contribuição de @alikkis (#7540).
+
+## [1.185.0] — 2026-12-31
+
+### Adicionado
+
+- **Card do negócio mostra outros negócios do mesmo contato** Ao abrir um negócio no funil, o dossiê passa a listar outros negócios do mesmo contato em funis não arquivados (com funil, etapa, status, valor e link direto), reaproveitando a leitura que já existe no painel do Inbox.
+
+  Contribuição de @fabiohsouza (#7521, a partir da #6412).
+
+- **Contrato das rotas que aceitam token de integração e rótulo completo de config:read** A documentação agora traz a lista completa das rotas `/api/v1` que aceitam token de integração (`docs/api/rotas-com-token.md`), com métodos, escopos, papel mínimo e alternativas via MCP, vigiada por teste-guarda. Na tela de Tokens de API, o rótulo de `config:read` passa a refletir que o escopo também cobre funis, etiquetas, respostas rápidas, equipe atribuível, janelas de manutenção dos canais e modelos.
+
+  Contribuição de @fabiohsouza (#7520, a partir da #6654).
+
+- **Aviso quando o texto de base gravado difere da versão instalada** A tela Recursos opcionais do painel da plataforma e o log de inicialização do worker agora avisam quando o texto de base da instalação ainda é o padrão anterior à v1.22.0 ou difere do arquivo desta versão, apontando o guia seguro para comparar ou trocar. O ponteiro continua não sendo alterado sozinho.
+
+  Contribuição de @fabiohsouza (#7518, a partir da #7034).
+
+- **Guia de cobrança explica como escolher os modelos de IA nos planos** O guia de cobrança agora traz a subseção "Modelos de IA nos planos" com exemplo prático, selo "Pede chave própria", as três saídas para a empresa, exceções e o prazo de 01/02/2027. O quadro "Modelos de IA incluídos nos planos" em Cobrança › Planos passa a apontar direto para essa seção.
+
+  Contribuição de @fabiohsouza (#7519, a partir da #7517).
+
+- **Empresas da Ucrânia com ЄДРПОУ e РНОКПП** Com o país Ucrânia em Configurações › Organização, o cadastro de empresas pede o tipo (pessoa jurídica, pessoa física ou ФОП) e confere o ЄДРПОУ ou o РНОКПП pelo dígito de controle, também na importação e no diagnóstico do contato. A consulta à BrasilAPI fica desligada para essas empresas. A empresa importada entra sem tipo, e dá para escolher um na edição. Nos outros países, o cadastro com CNPJ não muda.
+
+  Contribuição de @alikkis (#7095).
+
+- **Módulo opcional Trabalhadores: uma equipe de IA que analisa o atendimento e prepara melhorias** Trabalhadores é um módulo opcional. Ele traz uma equipe de IA que lê as conversas e os números da empresa, mostra o que encontrou com as conversas que provam e prepara as melhorias. Ela não conversa com clientes, e só muda o que você aprovar ou o que couber no limite que você autorizou antes.
+
+  Você pode pedir uma análise, ver o que está atrapalhando o atendimento, comparar o antes e o depois de cada mudança e aprovar tudo ou só uma parte. Antes de aprovar, a tela diz se dá para desfazer aquela mudança. Também dá para repetir um pedido por horário ou quando algo acontece, como um negócio que ficou parado.
+
+  O módulo vem desligado de fábrica e só cria as tabelas dele em quem o instalar. Quem administra o servidor instala em Módulos, e cada empresa liga em Configurações › Configurar trabalhadores, onde a tela mostra o que falta fazer. Os trechos de conversa que a equipe lê são enviados ao fornecedor de IA que você conectar. Quem não instalar não precisa fazer nada, e nada muda no atendimento.
+
+  Para usar, o servidor precisa ser x86_64, com 8 GB de memória, 3 GB livres no disco e Docker 28 ou mais novo, e alguém precisa rodar um comando no terminal dele. O uso da IA é pago por você, com a sua conta do programa ou com uma chave de API, e a tela tem limites de execuções e de gasto. O passo a passo está em `docs/runbooks/trabalhadores.md`.
+
+  O módulo também traz o Contribuidor, que prepara melhorias para o próprio sistema num espaço separado dos dados da empresa. Ele não envia nada: quem decide é você. O guia está em `docs/runbooks/contribuidor.md`.
+
+- **As travas do agente entendem mensagens em ucraniano** Pedido de saída, pedido de atendente, promessa de chamar a equipe ou de voltar a falar, agendamento afirmado sem marcar, registro afirmado sem gravar, sinal de urgência e desconto passam a ser reconhecidos também em ucraniano. A hryvnia (UAH) passa a ser uma moeda que se escolhe na organização, e a trava de preço lê "грн", "₴" e "гривень" quando ela está escolhida. Ficam de fora datas por extenso, o lastro de concessões comerciais e a trava opcional de afirmação clínica.
+
+  Contribuição de @alikkis (#7095).
+
+### Alterado
+
+- **Lista de funis identifica o slug como identificador técnico fixo** Em Configurações › Funis, o texto abaixo do nome de cada funil deixa de aparecer como `/slug` e passa a mostrar `Identificador técnico: slug`, com dica explicando que ele não muda ao renomear o funil.
+
+  Contribuição de @fabiohsouza (#7529, a partir da #6412).
+
+- **A tela da API Oficial da Meta explica o que é um Tech Provider, e há um guia do app próprio** O quadro "Conexão pelo Facebook (Embedded Signup)", em Admin › API Oficial (Meta), ganha o link "O que é um Tech Provider", para a documentação da Meta. O guia `docs/runbooks/app-proprio-da-meta.md` ensina o caminho inteiro para cada cliente conectar o número oficial no app da própria instalação, inclusive o prazo de 60 dias do token no modelo pronto da Meta, que o CRM não renova sozinho. Quem não preenche esses campos continua colando o token.
+
+  Contribuição de @tuandtb0801 (#7507, a partir da #7500).
+
+### Corrigido
+
+- **Em Funis, clicar no rótulo leva ao campo certo** Em Configurações › Funis, clicar no nome de um campo do vocabulário ou dos motivos
+  de perda e de ganho agora posiciona o cursor no campo correspondente do funil aberto.
+
+  Primeira contribuição de @Duskva (#7525, a partir da #7483). Boas-vindas!
+
+- **A atualização deixa de culpar só a rede quando a versão nova ainda não tem imagens publicadas** Nos minutos logo depois de uma versão sair, as imagens dela ainda estão sendo publicadas. Quem rodava o `update.sh` nesse intervalo recebia "não consegui falar com o registro de imagens (DNS/rede)", numa VPS com a rede boa. A partir da próxima atualização feita já nesta versão, a recusa nomeia as duas causas possíveis (rede, ou a versão ainda sem nenhuma imagem publicada) e pede para tentar de novo em alguns minutos, o mesmo diagnóstico que o `install.sh` já dava. A recusa continua vindo antes de qualquer mudança, e a versão atual segue no ar. Nada a fazer do seu lado.
+
+  Contribuição de @lwy785050-blip (#7530, a partir da #7493).
+
+- **Em Uso de IA, clicar no rótulo dos filtros Agente e Tipo de uso leva ao seletor** Nos filtros da tela de uso de IA (`/app/ai/usage`), os rótulos "Agente" e "Tipo de uso" agora estão ligados aos seus seletores (`htmlFor`/`id`), melhorando o clique e a leitura por leitores de tela.
+
+  Contribuição de @fabiohsouza (#7551, a partir da #7534).
+
+- **Painel do dia da Hotelaria traduzido para inglês** As 15 frases do painel do dia da Hotelaria que ainda apareciam em português com o sistema em inglês passam a ser exibidas em inglês.
+
+  Contribuição de @fabiohsouza (#7550, a partir da #7535).
+
+- **Na lista de Contatos, quem só visualiza deixa de ver botões que o servidor recusaria** Quem tem o papel de visualizador via na lista de Contatos os botões "Novo contato", "Importar CSV", "Sincronizar agenda" e "Importar etiquetas do WhatsApp", e o balão "Iniciar conversa" em cada linha. O servidor já recusava essas ações para esse papel, então o clique só devolvia um erro. Agora esses botões aparecem a partir de atendente; o visualizador continua vendo a lista, as fichas, "Duplicados" e o atalho para conversas que já existem. Nada a fazer do seu lado.
+
+  Contribuição de @lwy785050-blip (#7542, a partir da #7532).
+
+- **A cópia de dados do titular traz a empresa quando ela é a própria pessoa** Quando um cliente que é MEI ou empresário individual pede acesso aos próprios dados, o relatório em PDF e o arquivo de dados passam a trazer também o cadastro da empresa dele: razão social, CNPJ, endereço, telefone e e-mail. Antes saía só o vínculo dele com a empresa.
+
+  A empresa só entra quando tem o CPF do titular: o CPF que está na razão social tem de ser o da ficha do contato. O nome igual, sozinho, não basta. Funcionário ou outro contato do mesmo MEI continua recebendo só o próprio vínculo, e empresa que é pessoa jurídica não entra. Para o pedido sair completo, confira se a ficha tem o CPF da pessoa. A anonimização não mudou.
+
+  Contribuição de @diegoeduardo-dev (#7527, a partir da #7506).
+
+- **Lista de motivos em "Marcar como perdido" passa a ser anunciada como grupo de opções** Na janela "Marcar como perdido", a lista de motivos agora usa `role="radiogroup"`
+  associado ao rótulo "Motivo", alinhando a acessibilidade com a janela "Marcar
+  como ganho" para leitores de tela. Nada a fazer do seu lado.
+
+  Contribuição de @lwy785050-blip (#7510).
+
+- **As regras em ucraniano reconhecem mais formas de escrever telefone, preço e desconto** Numa organização da Ucrânia, a máscara de dados pessoais passa a reconhecer o telefone com o código da operadora separado do 0 ou entre parênteses ("+380 67 123 45 67", "+380 (67) 123-45-67", "+380-67-123-45-67"). A trava de preço lê a hryvnia em qualquer flexão ("1 гривню", "21 гривню"), e a trava de desconto aceita um trecho curto entre a palavra e o número ("знижка до 50%", "знижка: 50%", "знижка становить 50%"). Nada muda para quem não atende na Ucrânia.
+
+## [1.184.0] — 2026-12-31
+
+### Adicionado
+
+- **Uma opção do menu de atendimento pode entregar a conversa a um agente de IA** O menu de atendimento sem IA ganha a opção do tipo `agente`, com o `agent_id` de um agente. O cliente recebe a lista numerada sem gasto de IA e, ao escolher aquela opção, quem responde é o agente indicado, que continua com a conversa nas mensagens seguintes. Se o cliente voltou depois de um atendimento passado a uma pessoa e já fechado, a escolha libera a IA de novo; uma pausa feita por alguém da equipe continua valendo.
+
+  O agente precisa estar publicado e ser membro do roteador ativo do número, com a opção de manter o mesmo agente ligada. Quando ele não pode atender (pausado, sem publicação ou fora do roteador), o cliente segue para a fila de atendimento. A opção é escrita em `settings.menu_de_atendimento`, que ainda não tem tela de edição. Quem já usa o menu não percebe mudança.
+
+  Contribuição de @tdressano (#7509, a partir da #4594).
+
+### Corrigido
+
+- **Aviso de cobrança não criada pede para olhar a conversa antes de criar outra** Quando o meio de pagamento não respondia, o aviso à equipe mandava criar a cobrança de novo. Só que a IA podia já ter feito outra, e o cliente receberia duas. Agora o aviso pede para ver na conversa se já saiu outra antes de criar de novo.
+
+- **Rótulo da etapa associado ao seletor no novo negócio** Na janela Novo negócio, o rótulo “Etapa” agora permite acessar o seletor e identificá-lo pelo nome com tecnologias assistivas, inclusive sem uma etapa selecionada. A correção vale para o funil e o Inbox, sem alterar textos, aparência ou regras de seleção.
+
+  Contribuição de @rohecher (#7497).
+
+- **Cobrança da IA pela chave Pix não duplica nem dá aviso errado** Se a IA pedisse a mesma cobrança duas vezes seguidas enquanto o meio de pagamento estava instável, podiam sair duas cobranças para o cliente. Agora a segunda espera a primeira terminar. O aviso de que o meio de pagamento recusou a cobrança não aparece mais quando ele, na verdade, só não respondeu. E cancelar à noite, no último dia do prazo, uma cobrança feita pela chave Pix volta a contar para a trava que faz a IA parar de cobrar sozinha.
+
+- **A IA de voz para de falar quando a pessoa a interrompe** Na ligação, a IA continuava falando por vários segundos depois que a pessoa começava a falar por cima. Agora ela se cala na hora e responde ao que ouviu, sem achar que disse a frase inteira. Não é preciso fazer nada.
+
+  Contribuição de @seax-trophy (#7503).
+
+## [1.183.0] — 2026-12-30
+
+### Adicionado
+
+- **A IA também cobra pela chave Pix da empresa** O agente que tem permissão para cobrar agora usa a chave Pix cadastrada em Receber pagamentos quando a empresa não conectou uma conta, ou quando o meio de pagamento recusa a cobrança. O cliente recebe o código Pix já com o valor. O sistema não fica sabendo quando esse Pix cai: a equipe recebe um aviso, confere o extrato e marca a cobrança como paga, e a IA é orientada a não confirmar o pagamento ao cliente. Se o meio de pagamento não responder, a chave não é usada, para o cliente não ser cobrado duas vezes. Quem já cadastrou a chave e já permite que um agente cobre passa a ter isso sem mudar nada; para não usar, remova a chave ou tire a permissão do agente.
+
+  Quando o meio de pagamento recusa uma cobrança da IA, a equipe agora recebe um aviso com o motivo informado. E, depois que alguém resolve o problema, a IA consegue cobrar sem esperar outra mensagem do cliente.
+
+  A partir do pedido de @vinicasagranda na #4058.
+
+- **Integrações pelo conector MCP podem ver e mudar os motivos de perda de um funil** A lista de funis do conector passa a trazer os motivos de perda de cada um, e a
+  ferramenta nova `crm_update_pipeline_lost_reasons` acrescenta, remove ou troca a
+  categoria de um motivo. Antes a integração não tinha como saber quais motivos o
+  funil aceitava, e cadastrar um só era possível em Configurações › Funis.
+
+  Para mudar, o token precisa ser de administrador, como na tela. O agente de IA
+  que atende os clientes não alcança a ferramenta. Remover um motivo não altera os
+  negócios já perdidos com ele.
+
+  Contribuição de @thdokra (#7494).
+
+### Corrigido
+
+- **Follow-up bloqueado decide igual no cron e no worker** Antes, um envio de texto fixo barrado podia terminar em estados diferentes
+  conforme o caminho que pegava o job: com política `allow`, o worker cancelava a
+  inscrição enquanto o cron adiava; com política `pause` em opt-out de IA ou
+  contato interno, o worker adiava para sempre enquanto o cron encerrava. Agora
+  os dois caminhos usam a mesma decisão. Nada a fazer do seu lado.
+
+  Primeira contribuição de @lwy785050-blip (#7491, a partir da #7434). Boas-vindas!
+
+- **Duplicar uma campanha passa a confirmar a cópia com atalho para abri-la** Ao clicar em Duplicar na tela de detalhes da campanha, a interface agora exibe um aviso confirmando que a cópia foi criada, sem descartar alterações não salvas na campanha original, e com um botão Abrir cópia para ir direto ao rascunho recém-criado.
+
+  Contribuição de @fabiohsouza (#7480, a partir da #7272).
+
+- **A trava de atendimento humano da conversa segue sempre o contato** A trava de atendimento humano da conversa é sempre recalculada a partir do contato, e nenhuma edição a desliga por fora. Quem recusou o atendimento por IA ou pediu para sair continua na Fila humana, aguardando uma pessoa, até que a própria ficha do contato mude.
+
+## [1.182.0] — 2026-12-30
+
+### Adicionado
+
+- **O link de pagamento da assinatura pode ser enviado por e-mail à empresa** Em Admin › Cobrança e no painel da empresa, ao lado de **Copiar link de pagamento**, há o botão **Enviar link por e-mail**. Ele manda o link em aberto ao administrador da empresa, com a marca. O botão aparece quando a instalação tem envio de e-mail configurado, e cada empresa recebe no máximo cinco envios por hora.
+
+  Contribuição de @seax-trophy (#7436).
+
+- **Sistemas integrados sabem se o compromisso foi mesmo marcado** Quando um sistema integrado, como uma central de telefonia, marca um horário e a conexão cai antes da resposta, ele agora consegue perguntar ao CRM o que aconteceu. A resposta diz se foi marcado, se foi recusado ou se não dá para saber, em vez de deixar o outro lado supor que falhou e marcar de novo. Uma falha passageira do banco não conta como recusa: a repetição do mesmo pedido tenta de novo. A auditoria passa a mostrar qual sistema pediu, em qual atendimento e qual compromisso resultou.
+
+  Ao criar uma chave de API, há um papel novo, o de operador. Junto de AGIR no CRM, ele marca, remarca, confirma e cancela compromissos, agenda e cancela retornos, sem receber o poder de gerente. Com a caixa de comparecimento, também registra se o cliente compareceu, e a tela passa a oferecer o papel de operador para isso, não só o de gerente.
+
+  Quem voltar para a 1.180.0 ou a 1.179.0 não perde marcação nem marca em dobro: por 24 horas, a repetição de um pedido recusado é avaliada de novo naquela versão.
+
+  Para as integrações que já existem, muda uma coisa: na agenda, uma falha passageira do banco agora volta como erro interno (500), e não como pedido inválido (422); se for ao conferir uma consulta do Amigo, volta como agenda indisponível (503). Quem recebe esses erros pode tentar de novo com a mesma chave. Para quem desenvolve: `docs/integracao/protocolo-desklabs.md`.
+
+### Alterado
+
+- **A recusa do atendimento por IA continua valendo depois da anonimização** Quando o cliente recusa o atendimento por IA e depois pede a anonimização dos dados dele, a recusa deixa de se perder junto com a ficha. O sistema guarda só uma marca irreversível do número de telefone, sem o número, sem nome e sem ligação com o contato, e a ficha que nascer desse número volta já com a recusa, atendida pela equipe. A ficha anonimizada também fica sempre com a equipe e não volta a receber o número. Vale para quem volta pelo mesmo número de telefone; quem volta só por um identificador do WhatsApp, sem o número, ainda não é coberto. O relatório de acesso do titular passa a dizer se a ficha estava só com a equipe e se havia autorização para a IA, com a data e o motivo. A anonimização continua apagando tudo como antes, e a atualização não pede nenhuma configuração.
+
+### Corrigido
+
+- **Uma falha de conexão do hotel aparece no singular** Na Hotelaria, a lista de hotéis e o painel do dia diziam "Com falha há 1 tentativas" quando a conexão tinha falhado uma vez só. Agora, com uma falha, as duas telas dizem "Com falha há 1 tentativa", também em espanhol, inglês, francês e ucraniano; com duas ou mais, nada muda. E "Conexão universal" passou a aparecer traduzida no painel em inglês.
+
+  Primeira contribuição de @hdphuc201 (#7456, a partir da #7445). Boas-vindas!
+
+- **Mensagem sem confirmação do canal não é mais enviada em dobro** Quando o canal aceitava a mensagem e a resposta se perdia no caminho (demora, queda de conexão ou reinício do sistema), o CRM tratava o envio como falha e podia mandar a mesma mensagem outra vez.
+
+  Agora o CRM primeiro tenta confirmar com o canal se a mensagem saiu. Se não houver confirmação, ela aparece na conversa como "Sem confirmação" e não é reenviada sozinha: quem atende confere no aparelho e decide se envia de novo. No WhatsApp por QR code, quando a confirmação chega depois, textos e cartões de contato passam sozinhos para enviados. Se o WhatsApp devolver erro para a mensagem, ela aparece como falha, e não como enviada. Falha comprovada antes do envio, como canal fora do ar, continua sendo repetida como antes.
+
+  Propostas e cobranças também passam a avisar quando o envio ficou sem confirmação, em vez de dizer que falhou.
+
+  Para quem usa a API, o conector MCP ou os webhooks: se a sua integração lê o resultado de um envio, ela vai passar a ver também o campo `resultado_incerto: true` e os valores `envio_incerto` e `atendimento_mudou` em `error_code`. Se ela lê `status`, uma mensagem que ficava parada em `queued` sem motivo passa a `failed` depois de 10 minutos, com o evento `message.failed`. Outros valores podem aparecer no futuro. Repetir o pedido com a mesma chave de idempotência não gera um segundo envio.
+
+  Você não precisa fazer nada.
+
+- **No Inbox, filtrar por uma fila sem conversas não parece mais caixa vazia** Com uma fila escolhida nos filtros do Inbox e nenhuma conversa nela, a tela dizia «Sem conversas por aqui», como se não houvesse conversa nenhuma. Agora ela diz que nenhuma conversa combina com os filtros, mostra «Fila» entre os filtros ligados e oferece «Limpar filtros», como já fazia com os outros.
+
+  Contribuição de @tdressano (#7457).
+
+- **A lista de espera e a reserva pela conversa só oferecem atendimentos ativos** Em Agenda › Lista de espera, o campo Atendimento mostrava também os tipos desativados, e a inscrição com um deles era recusada. Em Reservar serviço, no menu da conversa, um serviço desativado também aparecia, e a consulta de horários falhava. Agora as duas telas mostram só o que está ativo. Se não houver nenhum, a lista de espera diz onde criar ou reativar.
+
+  Contribuição de @seax-trophy (#7487).
+
 ## [1.181.0] — 2026-12-30
 
 ### ⚠️ Requer atenção
@@ -27031,7 +27404,12 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.181.0...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.186.0...HEAD
+[1.186.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.185.0...v1.186.0
+[1.185.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.184.0...v1.185.0
+[1.184.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.183.0...v1.184.0
+[1.183.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.182.0...v1.183.0
+[1.182.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.181.0...v1.182.0
 [1.181.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.180.0...v1.181.0
 [1.180.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.179.0...v1.180.0
 [1.179.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.178.0...v1.179.0

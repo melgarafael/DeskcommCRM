@@ -1,5 +1,7 @@
 "use client";
 
+import { Scales } from "@phosphor-icons/react";
+import { EmptyState } from "@/components/empty/EmptyState";
 import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
 
 import type { Locale } from "date-fns";
@@ -62,17 +64,15 @@ const STATUS_LABELS: Record<AdminLgpdStatus, string> = {
   refused: "Recusado",
 };
 
-const STATUS_VARIANT: Record<
-  AdminLgpdStatus,
-  "default" | "secondary" | "destructive" | "outline"
-> = {
-  received: "secondary",
-  processing: "default",
-  completed: "outline",
-  failed: "destructive",
-  pending_review: "secondary",
-  refused: "outline",
-};
+const STATUS_VARIANT: Record<AdminLgpdStatus, "default" | "secondary" | "destructive" | "outline"> =
+  {
+    received: "secondary",
+    processing: "default",
+    completed: "outline",
+    failed: "destructive",
+    pending_review: "secondary",
+    refused: "outline",
+  };
 
 const RISK_VARIANT: Record<
   AdminLgpdRiskLevel,
@@ -102,11 +102,18 @@ export function LgpdRequestsTableSkeleton() {
       <Table>
         <TableHeader>
           <TableRow>
-            {["ID", t("Tipo"), "Tenant", t("Recebido em"), t("Vence em"), t("Risco"), t("Status"), ""].map(
-              (h) => (
-                <TableHead key={h}>{h}</TableHead>
-              ),
-            )}
+            {[
+              "ID",
+              t("Tipo"),
+              "Tenant",
+              t("Recebido em"),
+              t("Vence em"),
+              t("Risco"),
+              t("Status"),
+              "",
+            ].map((h) => (
+              <TableHead key={h}>{h}</TableHead>
+            ))}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -126,27 +133,13 @@ export function LgpdRequestsTableSkeleton() {
 }
 
 // ---------------------------------------------------------------------------
-// Empty state
-// ---------------------------------------------------------------------------
-
-function EmptyState() {
-  const t = useT();
-  return (
-    <div className="flex flex-col items-center justify-center rounded-lg border border-dashed py-16 text-center">
-      <p className="text-sm font-medium text-muted-foreground">
-        {t("Nenhuma solicitação encontrada")}
-      </p>
-      <p className="mt-1 text-xs text-muted-foreground">{t("Ajuste os filtros para ver solicitações.")}</p>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
 // Table
 // ---------------------------------------------------------------------------
 
 interface LgpdRequestsTableProps {
   data: AdminLgpdRequest[];
+  /** Há filtro ligado: a lista vazia sugere afrouxá-lo. */
+  filtrada?: boolean;
   hasNextPage?: boolean;
   isFetchingNextPage?: boolean;
   onLoadMore?: () => void;
@@ -154,13 +147,23 @@ interface LgpdRequestsTableProps {
 
 export function LgpdRequestsTable({
   data,
+  filtrada,
   hasNextPage,
   isFetchingNextPage,
   onLoadMore,
 }: LgpdRequestsTableProps) {
   const localeDaData = useLocaleDeData();
   const t = useT();
-  if (data.length === 0) return <EmptyState />;
+  if (data.length === 0)
+    return (
+      <div className="rounded-md border">
+        <EmptyState
+          icon={Scales}
+          headline="Nenhuma solicitação encontrada"
+          subcopy={filtrada ? "Ajuste os filtros para ver solicitações." : undefined}
+        />
+      </div>
+    );
 
   return (
     <div className="space-y-3">
@@ -196,7 +199,7 @@ export function LgpdRequestsTable({
                     <span className="text-xs text-muted-foreground">—</span>
                   )}
                 </TableCell>
-                <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
+                <TableCell className="text-xs whitespace-nowrap text-muted-foreground">
                   {relativeDate(row.received_at, localeDaData)}
                 </TableCell>
                 <TableCell className="text-xs whitespace-nowrap">
@@ -214,10 +217,7 @@ export function LgpdRequestsTable({
                   )}
                 </TableCell>
                 <TableCell>
-                  <Badge
-                    variant={STATUS_VARIANT[row.status]}
-                    className="text-[10px]"
-                  >
+                  <Badge variant={STATUS_VARIANT[row.status]} className="text-[10px]">
                     {t(STATUS_LABELS[row.status] ?? row.status)}
                   </Badge>
                 </TableCell>
@@ -234,12 +234,7 @@ export function LgpdRequestsTable({
 
       {hasNextPage && (
         <div className="flex justify-center">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={isFetchingNextPage}
-            onClick={onLoadMore}
-          >
+          <Button variant="outline" size="sm" disabled={isFetchingNextPage} onClick={onLoadMore}>
             {isFetchingNextPage ? t("Carregando...") : t("Carregar mais")}
           </Button>
         </div>

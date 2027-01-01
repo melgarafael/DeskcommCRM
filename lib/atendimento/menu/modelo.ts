@@ -34,7 +34,7 @@
  *     cliente ambígua para quem atende depois;
  *   • `pessoa` sem `user_id` válido e `arquivo` sem URL — a ação existiria e
  *     falharia no primeiro cliente que a escolhesse (o mesmo vale para `setor`
- *     sem `sector_id`);
+ *     sem `sector_id` e para `agente` sem `agent_id`);
  *   • arquivo que a régua de mídia não identifica (`classificarMidiaComLegenda`,
  *     a MESMA do passo de mídia do follow-up e da ação de automação): sem MIME
  *     e sem extensão conhecida, o envio teria de adivinhar o tipo — e mandar um
@@ -68,7 +68,8 @@ const rotuloSchema = z.string().trim().min(1).max(TAMANHO_DO_ROTULO);
  * A ação de uma opção. `fila` passa a conversa para o atendimento humano (a
  * fila, sem dono); `pessoa` já atribui a alguém; `arquivo` manda um arquivo que
  * já existe, por URL; `setor` grava a fila do setor na conversa e a passa para o
- * atendimento humano: todos do setor a veem e quem estiver livre assume.
+ * atendimento humano: todos do setor a veem e quem estiver livre assume;
+ * `agente` entrega a conversa a um agente de IA, que responde a própria escolha.
  */
 export const acaoDaOpcaoSchema = z.discriminatedUnion("tipo", [
   z.strictObject({ tipo: z.literal("fila"), rotulo: rotuloSchema }),
@@ -89,6 +90,15 @@ export const acaoDaOpcaoSchema = z.discriminatedUnion("tipo", [
     rotulo: rotuloSchema,
     /** `attendant_sectors.id`. A existência é conferida na hora da escolha. */
     sector_id: z.string().uuid(),
+  }),
+  z.strictObject({
+    tipo: z.literal("agente"),
+    rotulo: rotuloSchema,
+    /**
+     * `ai_agents.id`. Precisa ser membro do roteador ativo do número, com sticky:
+     * é a régua de `transferirAgenteDaConversa`, conferida na hora da escolha.
+     */
+    agent_id: z.string().uuid(),
   }),
 ]);
 

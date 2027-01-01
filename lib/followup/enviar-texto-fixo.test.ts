@@ -26,7 +26,7 @@ vi.mock("@/lib/followup/engine", () => ({ createSupabaseAdminClient: () => ({}) 
 vi.mock("@/lib/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 
 import { enviarTextoFixoPendente } from "./enviar-texto-fixo";
-import { MOTIVO_DO_ENVIO_INCERTO } from "@/lib/agent-engine/edge/crm/send-ledger";
+import { MOTIVO_DA_JANELA_DE_24H_FECHADA, MOTIVO_DO_ENVIO_INCERTO } from "@/lib/agent-engine/edge/crm/send-ledger";
 import { CODIGO_DO_ENVIO_INCERTO } from "@/lib/channels/falha-de-envio";
 import { StaleServiceBoundaryError } from "@/lib/atendimento/fronteira";
 import { OrgNaoOperanteError } from "@/lib/organizacao/operante";
@@ -587,8 +587,8 @@ describe("enviarTextoFixoPendente · ritmo do canal", () => {
  * nem o texto sozinho. A recusa VOLTA para o enrollment como `skipped`, como no
  * worker; fechar só o job deixava o nó em recheck até o dead-man.
  *
- * Sabotagem prevista: apagar o bloco `if (midia) { recusaDeMidiaForaDaJanela … }`
- * de `enviar-texto-fixo.ts` deixa vermelho o caso da janela fechada (o envio sai);
+ * Sabotagem prevista: apagar o bloco do `recusaDeMidiaForaDaJanela`
+ * de `enviar-texto-fixo.ts` deixa vermelhos os casos da janela fechada (o envio sai);
  * apagar o `completeTurnForEnrollment` das recusas deixa vermelhos os dois casos
  * de recusa.
  */
@@ -735,13 +735,31 @@ describe("enviarTextoFixoPendente · mídia com legenda (#2734)", () => {
     expect(sendMessageHandler.mock.calls[0]![2]).toMatchObject({ type: "image" });
   });
 
-  it("controle: sem mídia, a janela fechada não muda nada — o texto sai como sempre saiu", async () => {
+  it("sem mídia, canal oficial com a janela FECHADA: o texto não sai, com o motivo do caminho do worker", async () => {
     decidir.mockResolvedValue({ permite: true });
     CONFIG.provider = CANAL_COM_JANELA;
-    CONFIG.ultimoInbound = new Date(Date.now() - 30 * HORA).toISOString();
+    // 30 h sem escrever, e quem nunca escreveu.
+    for (const ultimo of [new Date(Date.now() - 30 * HORA).toISOString(), null]) {
+      vi.clearAllMocks();
+      CONFIG.ultimoInbound = ultimo;
 
-    expect(await enviarTextoFixoPendente(admin())).toBe(1);
-    expect(sendMessageHandler.mock.calls[0]![2]).toMatchObject({ type: "text", body: "Oi, tudo bem?" });
+      expect(await enviarTextoFixoPendente(admin())).toBe(0);
+      expect(sendMessageHandler).not.toHaveBeenCalled();
+      expect(settleCalls.at(-1)).toMatchObject({ p_done: true, p_error: MOTIVO_DA_JANELA_DE_24H_FECHADA });
+      expect(completeTurnForEnrollment.mock.calls.map((c) => c[4])).toEqual([{ kind: "skipped", reason: MOTIVO_DA_JANELA_DE_24H_FECHADA }]);
+    }
+  });
+
+  it("controle: sem mídia, o texto sai com a janela aberta, e por QR sai mesmo com ela fechada", async () => {
+    decidir.mockResolvedValue({ permite: true });
+    for (const [provider, horas] of [[CANAL_COM_JANELA, 2], [CANAL_POR_QR, 30]] as const) {
+      vi.clearAllMocks();
+      CONFIG.provider = provider;
+      CONFIG.ultimoInbound = new Date(Date.now() - horas * HORA).toISOString();
+
+      expect(await enviarTextoFixoPendente(admin())).toBe(1);
+      expect(sendMessageHandler.mock.calls[0]![2]).toMatchObject({ type: "text", body: "Oi, tudo bem?" });
+    }
   });
 });
 

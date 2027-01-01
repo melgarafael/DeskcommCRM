@@ -88,9 +88,24 @@ vi.mock("@/app/api/v1/messages/_handler", () => ({
 const { triggerHandoff } = vi.hoisted(() => ({ triggerHandoff: vi.fn() }));
 vi.mock("@/lib/ai/handoff/orchestrator", () => ({ triggerHandoff }));
 
+/** O gate da IA e a passagem entre agentes: cada um tem a sua suíte; aqui se mede COMO o menu os usa. */
+const { decidirElegibilidade, transferirAgenteDaConversa } = vi.hoisted(() => ({
+  decidirElegibilidade: vi.fn(),
+  transferirAgenteDaConversa: vi.fn(),
+}));
+vi.mock("@/lib/ai/elegibilidade/consulta-supabase", () => ({
+  decidirElegibilidadeDaConversaViaSupabase: decidirElegibilidade,
+}));
+vi.mock("@/lib/agent-engine/db/request-pool", () => ({ getRequestPool: () => ({}) }));
+vi.mock("@/lib/agent-engine/agent/transferir-agente", async (original) => ({
+  ...(await original<typeof import("@/lib/agent-engine/agent/transferir-agente")>()),
+  transferirAgenteDaConversa,
+}));
+
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { aplicarEfeitosPosEntrada, type EntradaDeMensagem } from "@/lib/channels/pos-entrada";
+import { TransferenciaDeAgenteRecusada } from "@/lib/agent-engine/agent/transferir-agente";
 import { logger } from "@/lib/logger";
 import { FUNCAO_DO_PATCH } from "@/lib/conversations/patch-da-conversa";
 import { MOTIVO_PAUSA_HUMANA, MOTIVO_PAUSA_INTEGRACAO } from "@/lib/conversations/motivos-de-pausa";
@@ -192,6 +207,11 @@ function db(
         (c) => c.organization_id === a.p_organization_id && c.id === a.p_conversation_id,
       );
       if (!linha) return { data: null, error: null };
+      // `is not distinct from`, como na função do banco: ausente e null são iguais.
+      const casou = Object.entries(a.p_expect ?? {}).every(
+        ([coluna, valor]) => (linha[coluna] ?? null) === (valor ?? null),
+      );
+      if (!casou) return { data: null, error: null };
       const metadata = { ...(linha.metadata as Record<string, unknown>), ...a.p_metadata_set };
       for (const chave of a.p_metadata_remove) delete metadata[chave];
       Object.assign(linha, a.p_columns, { metadata });
@@ -252,6 +272,8 @@ beforeEach(() => {
   moduloLigado.mockResolvedValue(true);
   moduloLigadoComMemo.mockResolvedValue(true);
   triggerHandoff.mockResolvedValue({ triggered: true, reason: "requested_human" });
+  decidirElegibilidade.mockResolvedValue({ permite: true, motivo: "gate_aberto" });
+  transferirAgenteDaConversa.mockResolvedValue({});
 });
 
 // ---------------------------------------------------------------------------
@@ -1205,5 +1227,141 @@ describe("os números fora do menu (`canais_sem_menu`)", () => {
     expect(semLista.ok && semLista.menu.canais_sem_menu).toEqual([]);
 
     expect(validarMenu({ ...MENU, canais_sem_menu: ["Financeiro"] }).ok).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 10. A OPÇÃO QUE ENTREGA A CONVERSA A UM AGENTE DE IA
+// ---------------------------------------------------------------------------
+
+const AGENTE = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+const MENU_COM_AGENTE = {
+  ...MENU,
+  opcoes: [
+    { tipo: "fila" as const, rotulo: "Financeiro" },
+    { tipo: "agente" as const, rotulo: "Vendas", agent_id: AGENTE },
+  ],
+};
+
+describe("a opção que entrega a conversa a um agente de IA", () => {
+  it("o modelo aceita `agente` com id e recusa sem", () => {
+    expect(validarMenu(MENU_COM_AGENTE).ok).toBe(true);
+    expect(validarMenu({ ...MENU, opcoes: [{ tipo: "agente", rotulo: "Vendas" }] }).ok).toBe(false);
+  });
+
+  it("⭐ a IA só é acordada na ESCOLHA, já com a conversa entregue ao agente", async () => {
+    const registro = db({ menu: MENU_COM_AGENTE });
+    await passar(registro, { messageId: "msg-1", texto: "oi" });
+    expect(despachouIA(registro)).toBe(false);
+
+    transferirAgenteDaConversa.mockImplementationOnce(async () => {
+      // A ordem é a garantia: despachar antes entregaria a escolha a outro agente.
+      expect(despachouIA(registro)).toBe(false);
+      return {};
+    });
+    await passar(registro, { messageId: "msg-2", texto: "2" });
+
+    expect(transferirAgenteDaConversa).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        organizationId: ORG_ID,
+        conversationId: CONVERSA,
+        agenteDestinoId: AGENTE,
+        motivo: "regra_de_automacao",
+        revalidarMesmoAgente: true,
+      }),
+    );
+    expect(despachosIA(registro)).toHaveLength(1);
+    expect(estadoGravado(registro)).toMatchObject({ estado: "concluido", desfecho: "agente:2" });
+    expect(triggerHandoff).not.toHaveBeenCalled();
+    // Quem responde é o agente: do menu só saiu a lista.
+    expect(enviados).toHaveLength(1);
+
+    // A conversa segue com a IA, sem passar pelo menu de novo.
+    await passar(registro, { messageId: "msg-3", texto: "quanto custa?" });
+    expect(despachosIA(registro)).toHaveLength(2);
+    expect(transferirAgenteDaConversa).toHaveBeenCalledTimes(1);
+  });
+
+  it("⭐ agente que não pode atender: a conversa vai para a fila e a IA não é acordada", async () => {
+    const falhas: Array<() => void> = [
+      () =>
+        transferirAgenteDaConversa.mockRejectedValueOnce(
+          new TransferenciaDeAgenteRecusada("agente_pausado", "pausado"),
+        ),
+      () => transferirAgenteDaConversa.mockRejectedValueOnce(new Error("banco fora")),
+      () => decidirElegibilidade.mockResolvedValueOnce({ permite: false, motivo: "sem_autorizacao" }),
+    ];
+    for (const falhar of falhas) {
+      triggerHandoff.mockClear();
+      const registro = db({ menu: MENU_COM_AGENTE, metadata: ESPERANDO });
+      falhar();
+      await passar(registro, { messageId: "msg-2", texto: "2" });
+
+      expect(triggerHandoff).toHaveBeenCalledTimes(1);
+      expect(despachouIA(registro)).toBe(false);
+      expect(enviados.at(-1)?.body).toContain("te passando para um atendente");
+      expect(estadoGravado(registro)).toMatchObject({
+        estado: "concluido",
+        desfecho: "agente_indisponivel",
+      });
+    }
+  });
+
+  it("⭐ na volta, a escolha tira o silêncio do atendimento anterior antes de acordar a IA", async () => {
+    const registro = db({
+      menu: { ...MENU_COM_AGENTE, voltar_apos_fechamento: true },
+      escrita: REABERTA,
+      metadata: ESTADO_DO_ANTERIOR,
+    });
+    await passar(registro, { messageId: "msg-20", texto: "oi, voltei" });
+    linhaDaConversa(registro).last_outbound_at = new Date().toISOString();
+    expect(linhaDaConversa(registro).bot_silenced_until).toBe("infinity");
+
+    await passar(registro, { messageId: "msg-21", texto: "2" });
+
+    expect(decidirElegibilidade).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ silencioIgnorado: "infinity" }),
+    );
+    expect(linhaDaConversa(registro).bot_silenced_until).toBeNull();
+    expect(despachosIA(registro)).toHaveLength(1);
+  });
+
+  it("⭐ PAUSA no meio da escolha: a pausa fica e a IA não é acordada", async () => {
+    // As duas entradas: com o silêncio herdado e sem silêncio nenhum.
+    for (const volta of [true, false]) {
+      const registro = db({
+        menu: { ...MENU_COM_AGENTE, voltar_apos_fechamento: volta },
+        ...(volta ? { escrita: REABERTA, metadata: ESTADO_DO_ANTERIOR } : {}),
+      });
+      await passar(registro, { messageId: "msg-20", texto: "oi" });
+      linhaDaConversa(registro).last_outbound_at = new Date().toISOString();
+      transferirAgenteDaConversa.mockImplementationOnce(async () => {
+        Object.assign(linhaDaConversa(registro), {
+          bot_silenced_until: "infinity",
+          last_handoff_reason: MOTIVO_PAUSA_HUMANA,
+        });
+        return {};
+      });
+
+      await passar(registro, { messageId: "msg-21", texto: "2" });
+
+      expect(linhaDaConversa(registro).bot_silenced_until).toBe("infinity");
+      expect(despachouIA(registro)).toBe(false);
+      expect(triggerHandoff).not.toHaveBeenCalled();
+    }
+  });
+
+  it("falha ao liberar a conversa: vai para a fila, sem acordar a IA", async () => {
+    const registro = db({
+      menu: MENU_COM_AGENTE,
+      metadata: ESPERANDO,
+      rpcResult: (nome) =>
+        nome === FUNCAO_DO_PATCH ? { data: null, error: { message: "banco fora" } } : null,
+    });
+    await passar(registro, { messageId: "msg-2", texto: "2" });
+    expect(triggerHandoff).toHaveBeenCalledTimes(1);
+    expect(despachouIA(registro)).toBe(false);
   });
 });

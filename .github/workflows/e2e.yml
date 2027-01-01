@@ -879,6 +879,7 @@ jobs:
         notificacoes-cada-tipo-no-push.spec.ts
         notificacoes-tela-bloqueada.spec.ts
         cobranca-asaas.spec.ts
+        cobranca-polar.spec.ts
         relogio-http-cron-externo.spec.ts
         j20-elegibilidade-respondi.spec.ts j20-elegibilidade-followup.spec.ts
         j20-elegibilidade-atendimento-manual.spec.ts
@@ -1274,6 +1275,7 @@ jobs:
         relatorio-por-etiqueta.spec.ts
         minhas-tarefas-no-celular.spec.ts
         prova-painel-provedores.spec.ts
+        capacidades-do-agente.spec.ts
 
       # ─── PARTE 4 — a spec de VPS fresca, e quem pode entrar ao lado dela ───
       #
@@ -1607,6 +1609,15 @@ jobs:
       # mesmo agente criado e arquivado pela API. Não fala com WAHA nem com
       # provedor de IA. PREVISÃO, não medida no CI: ~1,5 min (dois casos, quatro
       # publicações).
+      #
+      # `trabalhadores-analise` e `trabalhadores-lote-de-negocios` entraram em
+      # 2026-12-29 (Trabalhadores de IA 2.0). Cada uma cria a própria empresa
+      # pelo service role e a apaga no fim; INSTALAM o módulo (da instalação,
+      # não se desfaz), que só aparece para a empresa que liga. O executor é de
+      # teste e fala por HTTP com o `next start`, com o TRABALHADORES_SECRET do
+      # `.env.e2e`; não usam WAHA, Graph nem provedor de IA. MEDIDO em
+      # 2026-12-30 numa bancada de 3 processadores, não no CI: 1,6 min (três
+      # logins) e 15 s (um login).
       SPECS_PARTE_7: >-
         guia-de-primeiros-passos.spec.ts
         celular-toque-nos-controles.spec.ts
@@ -1620,11 +1631,15 @@ jobs:
         comercial-no-celular.spec.ts
         propostas-de-campos-do-card.spec.ts
         aviso-pelo-numero-oficial.spec.ts
+        aviso-de-agendamento-pelo-numero-oficial.spec.ts
         molde-de-ia-empresas-novas.spec.ts
         blueprint-de-funis.spec.ts
         operacao-do-dia.spec.ts
         hotelaria-reserva-chega-na-conversa.spec.ts
         publicar-mostra-o-que-mudou.spec.ts
+        trabalhadores-analise.spec.ts
+        trabalhadores-lote-de-negocios.spec.ts
+        agente-novo-e-uso.spec.ts
       # Ambiente isolado: esta spec exige HMAC WAHA e Graph sintético no
       # processo next start. As demais partes preservam a configuração WAHA.
       #
@@ -1661,10 +1676,17 @@ jobs:
       # (orçamento 24 min) e 27m40s com esta spec; a 8 levava 15m31s. Não
       # posta no webhook do WAHA nem usa o Graph.
       #
-      # `agente-novo-e-uso` e `capacidades-do-agente` vieram da 7 em 2026-12-03,
-      # pelo relógio: a medição e a previsão estão no bloco desta data, no
-      # cabeçalho do job. Nenhuma das duas posta no webhook do WAHA nem usa o
-      # Graph.
+      # `agente-novo-e-uso` e `capacidades-do-agente` vieram da 7 em 2026-12-03
+      # e SAÍRAM em 2026-12-31, também pelo relógio: a 8 passava do orçamento
+      # em 7 dos 8 runs verdes mais recentes da main (job 1369–1674 s, corte em
+      # 1680 s) e cortou #7549 e #7561 sem caso vermelho. As duas são as mais
+      # longas da 8 (medianas de 133 s e 115 s em 5 runs) e foram para as duas
+      # comuns mais leves: `agente-novo-e-uso` → PARTE_7 (job 960–1255 s),
+      # `capacidades-do-agente` → PARTE_3 (1068–1316 s), a cauda da 2, onde ela
+      # já morou. PREVISÃO (job medido − ou + a mediana da spec), máx/mediana:
+      # 8 → 1426/1233 s, 7 → 1388/1213 s, 3 → 1431/1242 s. Para remedir uma
+      # parte: `gh run view <run> --job <job> --log` e somar, por arquivo, os
+      # intervalos entre linhas `✓` consecutivas.
       #
       # `codigo-pix-sem-assinatura` entrou em 2026-12-17 (#6441): cria a própria
       # organização, liga a assinatura dos atendentes pela tela e manda três
@@ -1682,6 +1704,17 @@ jobs:
       # `system-update`: usa o mesmo arranjo (o `e2e-dono` com TOTP, o seed
       # `seed-e2e-system-update` e um heartbeat assinado com INTERNAL_SECRET) e
       # um login só. PREVISÃO, não medida no CI: ~30 s.
+      #
+      # `trabalhadores-correcao` e `trabalhadores-montar-operacao` entraram em
+      # 2026-12-29: o mesmo arranjo das duas `trabalhadores-*` da PARTE_7 (ver
+      # lá). Separadas para dividir o tempo entre as duas partes. Não postam no
+      # webhook do WAHA nem usam o Graph. A de correção sobe um segundo
+      # `next start` do mesmo build e um fornecedor de IA local, de respostas
+      # fixas (`fixtures/ia-falsa.ts`), e encerra os dois no fim.
+      # `trabalhadores-dia-a-dia` entrou em 2026-12-30, com o mesmo arranjo.
+      # MEDIDO em 2026-12-30 numa bancada de 3 processadores, não no CI:
+      # correção ~45 s (três logins), montar a operação 22 s (dois logins) e
+      # dia a dia 45 s (nove logins).
       SPECS_PARTE_8: >-
         paineis-de-origem-e-vendas.spec.ts
         numero-sem-whatsapp.spec.ts
@@ -1702,13 +1735,14 @@ jobs:
         mcp-oauth-chatgpt.spec.ts
         mcp-oauth-alcance-no-assistente.spec.ts
         editar-horario-cabe-na-caixa.spec.ts
-        agente-novo-e-uso.spec.ts
-        capacidades-do-agente.spec.ts
         codigo-pix-sem-assinatura.spec.ts
         pagamentos-na-conversa.spec.ts
         recados-desligado-no-servidor.spec.ts
         chat-no-site-continuidade.spec.ts
         modulo-recebe-cores.spec.ts
+        trabalhadores-correcao.spec.ts
+        trabalhadores-dia-a-dia.spec.ts
+        trabalhadores-montar-operacao.spec.ts
 
       # ─── FORA_DO_CI — as que ficaram fora, e o motivo de cada uma ───
       #

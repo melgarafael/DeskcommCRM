@@ -21,6 +21,7 @@ Esta pasta é a **fonte canônica** da linguagem visual do DeskcommCRM. Toda dec
 | 07 | [Motion Language](./07-motion-language.md) | 4 tipos canônicos, curvas, durations |
 | 08 | [Voz e Tom](./08-voice-and-tone.md) | PT-BR profissional calmo, microcopy |
 | 09 | [Anti-patterns](./09-anti-patterns.md) | O que não fazer, com alternativas |
+| 10 | [Telas de configuração](./10-telas-de-configuracao.md) | Cabeçalho, abas, grupos, avisos, selos e filtros: qual peça usar em cada caso |
 
 ## Mapa decisão → source of truth
 
@@ -33,6 +34,7 @@ Esta pasta é a **fonte canônica** da linguagem visual do DeskcommCRM. Toda dec
 | Qual ícone usar para feature X | `05-iconography-phosphor.md` | Ao adicionar novo ícone |
 | Variant/state de um componente shadcn | `06-components.md` | Antes de criar novo componente |
 | Duração e curva de animação | `07-motion-language.md` | Toda vez que adicionar `transition` ou `animation` |
+| Aviso, selo, aba, filtro, campo com botão | `10-telas-de-configuracao.md` | Antes de desenhar tela de ajuste ou de lista |
 | Copy de erro/sucesso/empty | `08-voice-and-tone.md` | Ao escrever microcopy |
 | "Posso usar X?" (Inter, gradient roxo, etc.) | `09-anti-patterns.md` | Quando em dúvida sobre uma escolha |
 

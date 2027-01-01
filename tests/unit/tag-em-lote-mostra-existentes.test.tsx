@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
@@ -172,14 +173,16 @@ describe("a página do funil ENTREGA as tags do quadro à barra", () => {
   it("as tags dos leads do quadro chegam ao menu de tag em lote", async () => {
     const { PipelinePageClient } = await import("@/app/app/pipelines/[id]/_client");
     render(
-      <PipelinePageClient
-        pipelineId="p-1"
-        initialName="Funil"
-        role="admin"
-        funis={[]}
-        funilInicial={FUNIL_LEVE}
-        etapasIniciais={ETAPAS}
-      />,
+      <QueryClientProvider client={new QueryClient()}>
+        <PipelinePageClient
+          pipelineId="p-1"
+          initialName="Funil"
+          role="admin"
+          funis={[]}
+          funilInicial={FUNIL_LEVE}
+          etapasIniciais={ETAPAS}
+        />
+      </QueryClientProvider>,
     );
 
     await userEvent.click(await screen.findByRole("button", { name: /tag/i }));

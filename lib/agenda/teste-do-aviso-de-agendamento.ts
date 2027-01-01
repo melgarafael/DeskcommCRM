@@ -50,6 +50,11 @@ export async function enviarTesteDoAvisoDeAgendamento(
     telefone: string;
     /** O `chatId` (`…@g.us`) do grupo salvo, ou `null`. */
     grupo: string | null;
+    /**
+     * O modelo do aviso, já resolvido (migration 9812): o teste prova o MESMO
+     * caminho do aviso de verdade, inclusive pela conexão que só manda modelo.
+     */
+    modeloId?: string | null;
     corpo: NonNullable<Parameters<typeof enviarAvisoDeTeste>[1]["corpo"]>;
   },
   esperar: (ms: number) => Promise<void> = esperarDeVerdade,

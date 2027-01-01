@@ -25,7 +25,7 @@ export type ModuloDestaEmpresa = {
  * sem a auditoria e o funil que `/api/v1/hotelaria/configuracao` grava.
  */
 export type ModuloComTelaPropria = {
-  modulo: "hotelaria";
+  modulo: "hotelaria" | "trabalhadores";
   ativa: boolean;
 };
 
@@ -146,14 +146,16 @@ export function Modulos({
               className="flex flex-wrap items-center justify-between gap-4 p-6"
             >
               <div className="space-y-1">
-                <p className="font-medium">{t("Hotelaria")}</p>
+                <p className="font-medium">{modulo === "hotelaria" ? t("Hotelaria") : t("Trabalhadores de IA")}</p>
                 <p className="text-sm text-text-muted">
                   {ativa ? t("Ligada nesta empresa.") : t("Desligada nesta empresa.")}{" "}
-                  {t("Liga e desliga na tela da hotelaria, onde também se cadastra o hotel.")}
+                  {modulo === "hotelaria"
+                    ? t("Liga e desliga na tela da hotelaria, onde também se cadastra o hotel.")
+                    : t("Liga e desliga na tela dela, onde também se conecta a conta.")}
                 </p>
               </div>
-              <Link href="/app/settings/hotelaria" className="text-sm font-medium text-primary underline">
-                {t("Abrir a configuração da hotelaria")}
+              <Link href={`/app/settings/${modulo}`} className="text-sm font-medium text-primary underline">
+                {modulo === "hotelaria" ? t("Abrir a configuração da hotelaria") : t("Abrir a configuração dos trabalhadores")}
               </Link>
             </div>
           ))}

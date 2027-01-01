@@ -113,6 +113,7 @@ describe("POST /api/v1/ai/voz/preview — orçamento de IA", () => {
       jobId: null,
       caracteres: 42,
       modelId: "eleven_multilingual_v2",
+      motivo: null,
     });
   });
 

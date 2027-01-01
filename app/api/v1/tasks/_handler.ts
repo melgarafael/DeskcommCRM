@@ -52,6 +52,7 @@ import {
   type PrioridadeDaTarefa,
   type SituacaoDaTarefa,
   type Tarefa,
+  type TipoDaTarefa,
 } from "@/lib/tarefas/tipos";
 
 type SB = SupabaseClient;
@@ -61,7 +62,7 @@ export const LIMITE_MAXIMO_DA_LISTA = 500;
 
 /** As colunas que a tela lê. Explícitas para o `select *` não vazar coluna nova. */
 const COLUNAS =
-  "id, organization_id, title, description, due_date, priority, status, lead_id, contact_id, demanda_id, assigned_to, created_by, recurrence, recurrence_source_id, created_at, updated_at, lead:crm_leads(id, title, contact_id)";
+  "id, organization_id, title, description, due_date, priority, status, task_type, lead_id, contact_id, demanda_id, assigned_to, created_by, recurrence, recurrence_source_id, created_at, updated_at, lead:crm_leads(id, title, contact_id)";
 
 /**
  * Com o filtro de funil o `lead` vira INNER JOIN: o PostgREST só filtra pela
@@ -78,6 +79,7 @@ export interface FiltrosDaLista {
   id?: string;
   status?: SituacaoDaTarefa;
   priority?: PrioridadeDaTarefa;
+  task_type?: TipoDaTarefa;
   lead_id?: string;
   contact_id?: string;
   demanda_id?: string;
@@ -112,11 +114,14 @@ export interface RegraDeSerieRecebida {
 }
 
 export interface CriacaoDaTarefa {
+  /** De quem precisa reconhecer a própria tarefa depois de uma queda. As bordas não o aceitam no corpo. */
+  id?: string;
   title: string;
   description?: string | null;
   due_date?: string | null;
   priority: PrioridadeDaTarefa;
   status: SituacaoDaTarefa;
+  task_type?: TipoDaTarefa | null;
   lead_id?: string | null;
   contact_id?: string | null;
   demanda_id?: string | null;
@@ -126,6 +131,8 @@ export interface CriacaoDaTarefa {
    * ocorrências; `null` (ou ausente) = tarefa avulsa, como sempre foi.
    */
   recurrence?: RegraDeSerieRecebida | null;
+  /** De onde nasceu (`lib/tarefas/vocabulario-de-origem.ts`). Como o `id`, as bordas não o aceitam no corpo. */
+  source_kind?: string;
 }
 
 export interface EdicaoDaTarefa {
@@ -135,6 +142,7 @@ export interface EdicaoDaTarefa {
   due_date?: string | null;
   priority?: PrioridadeDaTarefa;
   status?: SituacaoDaTarefa;
+  task_type?: TipoDaTarefa | null;
   lead_id?: string | null;
   contact_id?: string | null;
   demanda_id?: string | null;
@@ -207,6 +215,7 @@ export async function listarTarefasHandler(
   if (filtros.status) query = query.eq("status", filtros.status);
   if (filtros.id) query = query.eq("id", filtros.id);
   if (filtros.priority) query = query.eq("priority", filtros.priority);
+  if (filtros.task_type) query = query.eq("task_type", filtros.task_type);
   if (filtros.lead_id) query = query.eq("lead_id", filtros.lead_id);
   if (filtros.contact_id) query = query.eq("contact_id", filtros.contact_id);
   if (filtros.demanda_id) query = query.eq("demanda_id", filtros.demanda_id);

@@ -4,8 +4,8 @@ import { useState, useTransition } from "react";
 
 import { salvarAceiteDoRiscoNoQr } from "@/app/actions/settings/salvarAceiteDoRiscoNoQr";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/ui/field";
+import { GrupoDeAjustes, LinhaDeAjuste } from "@/components/ui/linha-de-ajuste";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useT } from "@/hooks/i18n/useT";
@@ -22,11 +22,7 @@ import type { AceiteDoRiscoNoQrNaTela } from "@/lib/instalacao/aceite-do-risco-n
  * são salvos juntos no clique de "Salvar", para que a exigência nunca aponte
  * para um texto que ainda não foi gravado.
  */
-export function FormularioDoAceiteDoRiscoNoQr({
-  inicial,
-}: {
-  inicial: AceiteDoRiscoNoQrNaTela;
-}) {
+export function FormularioDoAceiteDoRiscoNoQr({ inicial }: { inicial: AceiteDoRiscoNoQrNaTela }) {
   const t = useT();
   const [exigir, setExigir] = useState(inicial.exigir);
   const [texto, setTexto] = useState(inicial.texto);
@@ -63,27 +59,37 @@ export function FormularioDoAceiteDoRiscoNoQr({
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t("Aceite do risco antes de ligar um número por QR Code")}</CardTitle>
-        <CardDescription>
-          {t(
-            "Ligado, a tela de pareamento exige que a pessoa marque “Li e aceito” antes de mostrar o QR Code ou gerar o código. Desligado, o fluxo continua como hoje.",
-          )}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="flex items-start justify-between gap-4 rounded-lg border p-4">
-          <div className="space-y-1">
-            <Label htmlFor="exigir-aceite-do-risco-no-qr" className="text-base">
-              {t("Exigir aceite do risco no pareamento por QR Code")}
-            </Label>
-            <p className="text-sm text-muted-foreground">
-              {t(
-                "Desligado por padrão. A API oficial da Meta não passa por este aviso.",
-              )}
-            </p>
+    <GrupoDeAjustes
+      titulo={t("Conexão por QR Code")}
+      descricao={t(
+        "O aviso que a pessoa lê antes de conectar um número. A API oficial da Meta não passa por ele.",
+      )}
+      rodape={
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            {erro ? (
+              <p className="text-error-fg" role="alert">
+                {erro}
+              </p>
+            ) : salvo ? (
+              <p className="text-success-fg" role="status">
+                {t("Aceite do risco salvo.")}
+              </p>
+            ) : null}
           </div>
+          <Button type="button" onClick={salvar} disabled={pendente}>
+            {pendente ? t("Salvando…") : t("Salvar aceite do risco")}
+          </Button>
+        </div>
+      }
+    >
+      <LinhaDeAjuste
+        rotulo={t("Exigir aceite do risco no pareamento por QR Code")}
+        htmlFor="exigir-aceite-do-risco-no-qr"
+        descricao={t(
+          "A pessoa precisa marcar “Li e aceito” antes de ver o QR Code ou gerar o código.",
+        )}
+        controle={
           <Switch
             id="exigir-aceite-do-risco-no-qr"
             checked={exigir}
@@ -94,17 +100,15 @@ export function FormularioDoAceiteDoRiscoNoQr({
             disabled={pendente}
             aria-label={t("Exigir aceite do risco no pareamento por QR Code")}
           />
-        </div>
-
-        <div className="space-y-2 rounded-lg border p-4">
-          <Label htmlFor="texto-aceite-do-risco-no-qr" className="text-base">
-            {t("Texto do aviso de risco")}
-          </Label>
-          <p className="text-sm text-muted-foreground">
-            {t(
-              "Este é o texto mostrado na tela de pareamento. A versão aceita fica guardada na auditoria (SHA-256), então mudar o texto depois não altera o que alguém já aceitou.",
-            )}
-          </p>
+        }
+      />
+      <div className="px-5 py-4">
+        <Field
+          label={t("Texto do aviso de risco")}
+          description={t(
+            "Mudar o texto não altera o que alguém já aceitou: a versão aceita fica na auditoria.",
+          )}
+        >
           <Textarea
             id="texto-aceite-do-risco-no-qr"
             value={texto}
@@ -117,26 +121,8 @@ export function FormularioDoAceiteDoRiscoNoQr({
             disabled={pendente}
             required
           />
-        </div>
-
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            {erro && (
-              <p className="text-sm text-destructive" role="alert">
-                {erro}
-              </p>
-            )}
-            {salvo && !erro && (
-              <p className="text-sm text-success-fg" role="status">
-                {t("Aceite do risco salvo.")}
-              </p>
-            )}
-          </div>
-          <Button type="button" onClick={salvar} disabled={pendente}>
-            {pendente ? t("Salvando…") : t("Salvar aceite do risco")}
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
+        </Field>
+      </div>
+    </GrupoDeAjustes>
   );
 }

@@ -406,6 +406,18 @@ const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
       "ainda não tem configuração. Prova: tests/invariants/resumo-so-com-agendamento-escrita.test.ts.",
   },
   {
+    fn: "fn_definir_modelo_do_aviso_de_agendamento(uuid,uuid)",
+    razao:
+      "A porta de escrita de `config_aviso_de_agendamento.modelo_id` (migration 9812): o " +
+      "modelo aprovado que leva o aviso quando a conexão só manda modelo. PUT " +
+      "app/api/v1/agenda/aviso/route.ts chama com createClient da sessão, depois de " +
+      "fn_definir_aviso_de_agendamento. Mesmas guardas das irmãs: auth.uid(), " +
+      "fn_role_at_least(p_org,'admin'), fn_support_write_allowed(p_org) e fn_session_mfa_proven(); " +
+      "só aceita modelo DA organização e da conexão que leva o aviso, só atualiza a linha da " +
+      "organização pedida e recusa quem ainda não tem configuração. Prova: " +
+      "tests/invariants/aviso-de-agendamento-por-modelo-escrita.test.ts.",
+  },
+  {
     fn: "fn_definir_aviso_de_agendamento(uuid,boolean,uuid,text,boolean,boolean,text)",
     razao:
       "A ÚNICA porta de escrita de `config_aviso_de_agendamento` (migration 0707) — " +

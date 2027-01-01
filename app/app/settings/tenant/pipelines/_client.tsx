@@ -686,7 +686,12 @@ function CardDoFunil({
             />
           </Button>
         </h2>
-        <p className="text-xs text-muted-foreground">/{pipeline.slug}</p>
+        <p
+          className="text-xs text-muted-foreground"
+          title={t("O identificador técnico não muda ao renomear o funil.")}
+        >
+          {t("Identificador técnico:")} <span className="font-mono">{pipeline.slug}</span>
+        </p>
       </header>
       <div id={idDoCorpo} hidden={!aberto} data-testid={idDoCorpo}>
         <div className="flex flex-col gap-6">
@@ -1090,6 +1095,11 @@ function PipelineEditor({
   // O texto CSV de importação de opções (#2521), por chave de campo — vive só
   // enquanto a pessoa cola; "Importar" o transforma em opções e o limpa.
   const [csvDeOpcoes, setCsvDeOpcoes] = useState<Record<string, string>>({});
+  // Qual seletor "Mostrar só quando" está aberto (`campo-condição`). A lista de
+  // campos de cada seletor é a lista inteira, e o Radix monta o conteúdo de um
+  // seletor FECHADO também: com 100 campos eram ~10 mil itens montados para
+  // abrir o editor. Só o aberto monta a lista.
+  const [condicaoAberta, setCondicaoAberta] = useState<string | null>(null);
   const [fields, setFields] = useState<CustomFieldDef[]>(camposDoFunil(pipeline.settings));
   /**
    * OS ATALHOS DO CARD (#3487) — os botões que abrem outro sistema com o dado
@@ -1221,7 +1231,9 @@ function PipelineEditor({
         diasDigitados < DIAS_MINIMO_DO_RECORTE ||
         diasDigitados > DIAS_MAXIMO_DO_RECORTE)
     ) {
-      toast.error(t("Escolha de 1 a 3650 dias para esconder os negócios encerrados do quadro."));
+      toast.error(
+        t("Escolha de 1 a 3650 dias para esconder os negócios encerrados do quadro e da Lista."),
+      );
       return;
     }
 
@@ -1369,6 +1381,13 @@ function PipelineEditor({
     ? `${etapas.find((e) => e.id === etapaDeclarada)?.name ?? t("Etapa removida")} (${t("indisponível")})`
     : "";
 
+  const idContato = `funil-${pipeline.id}-contato`;
+  const idNegocio = `funil-${pipeline.id}-negocio`;
+  const idGanho = `funil-${pipeline.id}-ganho`;
+  const idPerdido = `funil-${pipeline.id}-perdido`;
+  const idMotivosDePerda = `funil-${pipeline.id}-motivos-de-perda`;
+  const idMotivosDeGanho = `funil-${pipeline.id}-motivos-de-ganho`;
+
   return (
     <div className="space-y-4" data-testid={`editor-${pipeline.id}`}>
       <h3 className="text-sm font-semibold">{t("Vocabulário e campos")}</h3>
@@ -1378,20 +1397,20 @@ function PipelineEditor({
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <div className="space-y-1">
-          <Label className="text-xs">{t("Contato")}</Label>
-          <Input value={lead} onChange={(e) => setLead(e.target.value)} />
+          <Label className="text-xs" htmlFor={idContato}>{t("Contato")}</Label>
+          <Input id={idContato} value={lead} onChange={(e) => setLead(e.target.value)} />
         </div>
         <div className="space-y-1">
-          <Label className="text-xs">{t("Negócio")}</Label>
-          <Input value={deal} onChange={(e) => setDeal(e.target.value)} />
+          <Label className="text-xs" htmlFor={idNegocio}>{t("Negócio")}</Label>
+          <Input id={idNegocio} value={deal} onChange={(e) => setDeal(e.target.value)} />
         </div>
         <div className="space-y-1">
-          <Label className="text-xs">{t("Ganho")}</Label>
-          <Input value={won} onChange={(e) => setWon(e.target.value)} />
+          <Label className="text-xs" htmlFor={idGanho}>{t("Ganho")}</Label>
+          <Input id={idGanho} value={won} onChange={(e) => setWon(e.target.value)} />
         </div>
         <div className="space-y-1">
-          <Label className="text-xs">{t("Perdido")}</Label>
-          <Input value={lost} onChange={(e) => setLost(e.target.value)} />
+          <Label className="text-xs" htmlFor={idPerdido}>{t("Perdido")}</Label>
+          <Input id={idPerdido} value={lost} onChange={(e) => setLost(e.target.value)} />
         </div>
       </div>
 
@@ -1415,8 +1434,11 @@ function PipelineEditor({
       />
 
       <div className="space-y-1">
-        <Label className="text-xs">{t("Motivos de perda (separados por vírgula)")}</Label>
+        <Label className="text-xs" htmlFor={idMotivosDePerda}>
+          {t("Motivos de perda (separados por vírgula)")}
+        </Label>
         <Input
+          id={idMotivosDePerda}
           aria-label={t("Motivos de perda")}
           value={reasonsText}
           onChange={(e) => aoEditarMotivosDePerda(e.target.value)}
@@ -1477,8 +1499,14 @@ function PipelineEditor({
       </div>
 
       <div className="space-y-1">
-        <Label className="text-xs">{t("Motivos de ganho (separados por vírgula)")}</Label>
-        <Input value={wonReasonsText} onChange={(e) => setWonReasonsText(e.target.value)} />
+        <Label className="text-xs" htmlFor={idMotivosDeGanho}>
+          {t("Motivos de ganho (separados por vírgula)")}
+        </Label>
+        <Input
+          id={idMotivosDeGanho}
+          value={wonReasonsText}
+          onChange={(e) => setWonReasonsText(e.target.value)}
+        />
         <p className="text-xs text-muted-foreground">
           {t(
             "Sem motivos cadastrados o motivo de ganho é texto livre. Com a lista, só o que está nela é aceito.",
@@ -1668,12 +1696,12 @@ function PipelineEditor({
             checked={ocultarEncerrados}
             onChange={(e) => setOcultarEncerrados(e.target.checked)}
           />
-          {t("Esconder do quadro os negócios encerrados há mais de")}
+          {t("Esconder do quadro e da Lista os negócios encerrados há mais de")}
           <Input
             type="number"
             min={DIAS_MINIMO_DO_RECORTE}
             max={DIAS_MAXIMO_DO_RECORTE}
-            aria-label={t("Dias de encerrado para esconder do quadro")}
+            aria-label={t("Dias de encerrado para esconder do quadro e da Lista")}
             className="h-8 w-20 text-xs"
             disabled={!ocultarEncerrados}
             value={diasDosEncerrados}
@@ -1683,7 +1711,7 @@ function PipelineEditor({
         </label>
         <p className="text-xs text-muted-foreground">
           {t(
-            "Negócios abertos nunca são escondidos, e negócios encerrados sem data de encerramento ficam no quadro. Nada é apagado ou arquivado: desligar a opção traz todos de volta.",
+            "Negócios abertos nunca são escondidos, e negócios encerrados sem data de encerramento ficam no quadro e na Lista. Nada é apagado ou arquivado: desligar a opção traz todos de volta.",
           )}
         </p>
       </div>
@@ -2130,6 +2158,8 @@ function PipelineEditor({
                 <div key={ci} className="flex flex-wrap items-center gap-2 text-xs">
                   <Select
                     value={condicao.campo || SEM_CONDICAO}
+                    open={condicaoAberta === `${i}-${ci}`}
+                    onOpenChange={(aberto) => setCondicaoAberta(aberto ? `${i}-${ci}` : null)}
                     onValueChange={(campo) => {
                       const next = [...fields];
                       next[i] = {
@@ -2145,17 +2175,23 @@ function PipelineEditor({
                     <SelectTrigger
                       aria-label={`${t("Campo da condição")} ${f.label || i + 1} ${ci + 1}`}
                     >
-                      <SelectValue placeholder={t("Sempre mostrar")} />
+                      {/* O rótulo vem daqui, e não do item: fechado, o item não existe. */}
+                      <SelectValue placeholder={t("Sempre mostrar")}>
+                        {condicao.campo
+                          ? fields.find((o) => o.key === condicao.campo)?.label || condicao.campo
+                          : t("Sempre mostrar")}
+                      </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value={SEM_CONDICAO}>{t("Sempre mostrar")}</SelectItem>
-                      {fields
-                        .filter((outra, j) => j !== i && outra.key.trim().length > 0)
-                        .map((outra) => (
-                          <SelectItem key={outra.key} value={outra.key}>
-                            {outra.label || outra.key}
-                          </SelectItem>
-                        ))}
+                      {condicaoAberta === `${i}-${ci}` &&
+                        fields
+                          .filter((outra, j) => j !== i && outra.key.trim().length > 0)
+                          .map((outra) => (
+                            <SelectItem key={outra.key} value={outra.key}>
+                              {outra.label || outra.key}
+                            </SelectItem>
+                          ))}
                     </SelectContent>
                   </Select>
                   {condicao.campo && (

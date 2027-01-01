@@ -20,7 +20,7 @@ function a(p: Partial<AssinaturaNaRegua> = {}): AssinaturaNaRegua {
   return {
     estado: "ativa", temProvedor: true, cancelaNoFim: false, assinaturasVivas: 1, trialAte: null,
     vencidaDesde: null, proximoVencimento: null, prazoExtraAte: null, ultimoAviso: null, ultimoAvisoEm: null,
-    relidaEm: ha(0.25), entradaPendente: false, periodoPagoDesde: null, ...p,
+    relidaEm: ha(0.25), entradaPendente: false, cobraNoCartao: false, periodoPagoDesde: null, ...p,
   };
 }
 const decidir = (x: AssinaturaNaRegua, org: OrgNaRegua = ATIVA, tolerancia = 7) => decidirRegua(x, org, AGORA, tolerancia);
@@ -41,6 +41,26 @@ describe("sem dívida", () => {
 
   it("teste grátis com a 1ª cobrança já agendada no provedor não recebe trial_acabando", () => {
     expect(decidir(a({ estado: "trial", trialAte: em(48), assinaturasVivas: 1 })).acao).toEqual({ tipo: "nada" });
+  });
+
+  describe("teste com o cartão já guardado (o Polar cobra sozinho e só avisa em inglês)", () => {
+    const comCartao = (p: Partial<AssinaturaNaRegua> = {}) =>
+      decidir(a({ estado: "trial", cobraNoCartao: true, assinaturasVivas: 1, trialAte: em(60), proximoVencimento: em(70), ...p })).acao;
+
+    it("⭐ a 3 dias da 1ª cobrança: avisa com a data do PROVEDOR, não a de trial_ate", () => {
+      expect(comCartao()).toEqual({ tipo: "avisar", aviso: "trial_acabando", debitoDesde: null, data: em(70), origem: "teste_com_cartao" });
+    });
+
+    it.each([
+      ["já cancelou: não será cobrado", { cancelaNoFim: true }],
+      ["o provedor não foi lido agora: pode ter cancelado lá", { cobraNoCartao: false }],
+      ["faltam mais de 3 dias", { proximoVencimento: em(73) }],
+      ["a cobrança já passou", { proximoVencimento: ha(1) }],
+      ["sem a data da cobrança", { proximoVencimento: null }],
+      ["já avisada", { ultimoAviso: "trial_acabando" as const, ultimoAvisoEm: ha(5) }],
+    ])("%s → nada", (_nome, p) => {
+      expect(comCartao(p)).toEqual({ tipo: "nada" });
+    });
   });
 
   it("cancelada com o período pago ainda em curso: nada", () => {

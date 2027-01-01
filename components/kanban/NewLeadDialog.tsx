@@ -502,12 +502,12 @@ export function NewLeadDialog({
           </div>
 
           <div className="space-y-2">
-            <Label>{t("Etapa")}</Label>
+            <Label htmlFor="stage_id">{t("Etapa")}</Label>
             <Select
               value={stageId}
               onValueChange={(v) => form.setValue("stage_id", v)}
             >
-              <SelectTrigger>
+              <SelectTrigger id="stage_id">
                 <SelectValue placeholder={t("Selecione a etapa")} />
               </SelectTrigger>
               <SelectContent>

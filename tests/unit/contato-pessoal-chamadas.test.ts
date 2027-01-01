@@ -76,6 +76,12 @@ function bancoFalso(opcoes: { chamadas: Linha[]; leads: Linha[] }) {
         atuais = atuais.filter((r) => r[col] === val);
         return q;
       },
+      or: (expr: string) => {
+        const motivo = expr.match(/^lost_reason\.is\.null,lost_reason\.neq\.(.+)$/)?.[1];
+        if (!motivo) throw new Error(`Filtro inesperado: ${expr}`);
+        atuais = atuais.filter((r) => r.lost_reason !== motivo);
+        return q;
+      },
       in: () => q,
       is: () => q,
       order: () => q,

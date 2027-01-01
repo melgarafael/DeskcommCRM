@@ -33,6 +33,16 @@ import type { ModuloOpcional } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
 import type { CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
 import { createAdminClient } from "@/lib/supabase/admin";
+import {
+  abrirChamada,
+  anotarChamada,
+  carregarExecucaoViva,
+  INSTRUCOES_DO_TRABALHADOR,
+  type ExecucaoViva,
+} from "@/lib/trabalhadores/execucao-viva";
+import { FERRAMENTAS_DO_TRABALHADOR } from "@/lib/trabalhadores/ferramentas";
+import { lerDoCrm } from "@/lib/trabalhadores/ferramentas/alcance";
+import { redigirSaida } from "@/lib/trabalhadores/ferramentas/saida";
 import { recusaDeConfiguracao } from "./alcance-de-configuracao";
 import { auditMcpToolCall } from "./audit";
 import { McpAuthError, ensureRole, ensureScope, type McpAuthResult } from "./auth";
@@ -49,10 +59,11 @@ import {
   rotaDaChave,
   type Estado,
 } from "./protocolo/recibo";
-import { verificarTetoDaFerramenta, verificarTetoMcp } from "./rate-limit";
+import { esperarTetoMcp, verificarTetoDaFerramenta, verificarTetoMcp } from "./rate-limit";
 import { tamanhoDoResultado } from "./resultado-bytes";
 import { allTools } from "./tools";
 import { catalogEntry, deCapacidadeDesligada, deModuloDesligado } from "./tools/catalog";
+import { LEITURAS_DO_CRM_PARA_TRABALHADOR } from "./tools/classe-das-ferramentas";
 import { FILTRO_SEM_REGISTRO, higienizarUuidsDeAterro, recusaDeFiltroDeAterro } from "./uuid-de-aterro";
 import { higienizarEmailsDeAterro } from "./email-de-aterro";
 import { INSTRUCOES, crmGetGuide, versaoEmExecucao } from "./guia";
@@ -263,30 +274,35 @@ export function createMcpServer(
   modulosLigados: readonly ModuloOpcional[] = [],
   capacidadesLigadas: readonly CapacidadeDaOrganizacao[] = [],
   idempotencyKey?: string,
+  execucao?: ExecucaoViva,
 ): McpServer {
+  // Token de execução sem a execução conferida nunca vira um token comum.
+  if (auth.execucaoId !== execucao?.execucaoId) throw new Error("execucao_nao_conferida");
   const server = new McpServer(
     { name: SERVER_NAME, version: versaoEmExecucao() },
-    { instructions: INSTRUCOES },
+    { instructions: execucao ? INSTRUCOES_DO_TRABALHADOR : INSTRUCOES },
   );
 
-  const supabase = createAdminClient();
+  // As leituras do CRM de uma execução de trabalhador nem enxergam o contato pessoal.
+  const supabase = createAdminClient(execucao ? { semPessoal: true } : undefined);
   const chamadas = new Map<string, (recebidos: unknown, meta?: Record<string, unknown>) => Promise<CallToolResult>>();
 
   // O manual vem primeiro na lista e só existe aqui, no servidor externo: fora
   // de `allTools`, o turno do assistente e a tela de capacidades não o veem
   // (ver `./guia/index.ts`). Dentro do laço ele herda teto, escopo e auditoria.
   // As duas do Protocolo DeskLabs ficam fora de `allTools` pela mesma razão.
-  const ferramentas: ReadonlyArray<McpToolDefinition> = [
-    crmGetGuide as unknown as McpToolDefinition,
-    desklabsGetManifest(SERVER_NAME, auth, () => ferramentas),
-    desklabsGetReceipt as unknown as McpToolDefinition,
-    ...allTools,
-  ].filter(
-    (t) =>
-      !deModuloDesligado(t.name, modulosLigados) &&
-      !deCapacidadeDesligada(t.name, capacidadesLigadas) &&
-      !catalogEntry(t.name)?.apenasNoTurno,
-  );
+  // A execução de trabalhador recebe só a lista gravada nela, cruzada com a lista positiva.
+  const oferta: McpToolDefinition[] = execucao
+    ? [...FERRAMENTAS_DO_TRABALHADOR, ...allTools.filter((t) => LEITURAS_DO_CRM_PARA_TRABALHADOR.has(t.name))].filter((t) =>
+        execucao.ferramentas.includes(t.name),
+      )
+    : [
+        crmGetGuide as unknown as McpToolDefinition,
+        desklabsGetManifest(SERVER_NAME, auth, () => ferramentas),
+        desklabsGetReceipt as unknown as McpToolDefinition,
+        ...allTools,
+      ];
+  const ferramentas: ReadonlyArray<McpToolDefinition> = oferta.filter((t) => !deModuloDesligado(t.name, modulosLigados) && !deCapacidadeDesligada(t.name, capacidadesLigadas) && !catalogEntry(t.name)?.apenasNoTurno);
 
   for (const tool of ferramentas) {
     // ESTRITO. O `z.object` que o SDK monta da forma crua DESCARTA a chave que
@@ -411,7 +427,14 @@ export function createMcpServer(
         // deve pagar o custo de mais nada. Dentro do `try` de propósito — o
         // `catch` abaixo é quem AUDITA, e recusa sem rastro em
         // `api_audit_log` faria "o agente parou" virar mistério.
-        await verificarTetoMcp(auth, tool.category);
+        // A execução de um trabalhador espera a vez, em vez de ser recusada: o
+        // programa dela não sabe esperar parado.
+        if (execucao) {
+          await esperarTetoMcp(auth, tool.category, execucao.execucaoId, () =>
+            carregarExecucaoViva(createAdminClient(), auth, execucao.execucaoId, requestId),
+          );
+        } else await verificarTetoMcp(auth, tool.category);
+        if (execucao) ctx.trabalho = await abrirChamada(createAdminClient(), auth, execucao.execucaoId, tool.name, requestId);
         // O manifesto responde a qualquer versão: é nele que o outro lado descobre a nossa.
         if (
           recusaDoContexto !== undefined &&
@@ -511,7 +534,13 @@ export function createMcpServer(
           }
           antes = { estado };
         }
-        const result = alcance?.permitido === false ? alcance : await tool.handler(args as never, ctx);
+        const doCrm = tool.requiresScope !== "trabalhador:agir";
+        const bruto = alcance?.permitido === false
+          ? alcance
+          : ctx.trabalho && doCrm
+            ? await lerDoCrm(ctx.trabalho, tool.name, args, (a) => tool.handler(a as never, ctx))
+            : await tool.handler(args as never, ctx);
+        const result = execucao ? redigirSaida(bruto, doCrm) : bruto;
         const durationMs = Date.now() - startedAt;
         // Mesma regra do ingresso do agente (`lib/ai/runtime/tools.ts`, #484):
         // o vazio que a tool declara não é sucesso. Sem isto, a mesma busca
@@ -548,6 +577,7 @@ export function createMcpServer(
               ? {}
               : { desfecho: "sem_resultado" as const, motivo: motivoDoVazio }),
         });
+        if (ctx.trabalho) await anotarChamada(ctx.trabalho, "ferramenta_chamada", tool.name, recusa === null, requestId);
 
         // A RECUSA VOLTA MARCADA. A régua acima só alimentava a auditoria: a
         // linha saía `success: false` e a resposta, sem `isError` — e o agente
@@ -600,6 +630,16 @@ export function createMcpServer(
             ...(typeof code === "string" ? { code } : {}),
           });
         }
+        // Mensagem de banco ou de serviço pode citar linha de cliente: para a execução só sai o nome do erro.
+        if (execucao && !(err instanceof McpAuthError) && !NOME_DE_ERRO.test(message)) {
+          logger.error("[mcp] a ferramenta da execução falhou", {
+            tool_name: tool.name,
+            organization_id: auth.organizationId,
+            request_id: requestId,
+            error: mensagemDoErro(err).slice(0, 500),
+          });
+          message = "falha_interna";
+        }
         const durationMs = Date.now() - startedAt;
 
         await auditMcpToolCall({
@@ -610,6 +650,7 @@ export function createMcpServer(
           success: false,
           errorMessage: message,
         });
+        if (ctx.trabalho) await anotarChamada(ctx.trabalho, "ferramenta_chamada", tool.name, false, requestId);
 
         const resposta: CallToolResult = { isError: true, content: [{ type: "text", text: message }] };
         if (antes !== undefined) return comRecibo(resposta);
@@ -652,11 +693,48 @@ export function createMcpServer(
   // ou `.remove()` feito no `McpServer` DEPOIS de `createMcpServer` aparece no
   // `tools/list` e não no `tools/call`. Ninguém faz isso (o único chamador
   // conecta e atende); quem fizer atualiza `chamadas` junto.
+  /** Nome fora da lista de uma execução: conta no teto e deixa rastro, ao contrário do token comum. */
+  const recusarForaDaLista = async (name: string, viva: ExecucaoViva): Promise<CallToolResult> => {
+    const startedAt = Date.now();
+    const toolName = NOME_DE_ARGUMENTO.test(name) ? name : "desconhecida";
+    let message = "ferramenta_nao_permitida: Esta ferramenta não faz parte do seu trabalho. Use só as da lista.";
+    let codigo = "ferramenta_nao_permitida";
+    try {
+      await verificarTetoMcp(auth, "read");
+    } catch (err) {
+      if (!(err instanceof McpAuthError)) throw err;
+      message = err.message;
+      codigo = "limite_por_minuto";
+    }
+    await auditMcpToolCall({
+      ctx: {
+        organizationId: auth.organizationId, role: auth.role, actor: auth.actor, apiTokenId: auth.apiTokenId,
+        tokenScopes: auth.scopes, requestId, supabase,
+      },
+      toolName,
+      args: {},
+      durationMs: Date.now() - startedAt,
+      success: false,
+      errorMessage: codigo,
+      desfecho: "recusa",
+      motivo: codigo,
+    });
+    await anotarChamada(
+      { admin: createAdminClient(), orgId: auth.organizationId, trabalhadorId: null, ...viva },
+      "ferramenta_recusada",
+      toolName,
+      false,
+      requestId,
+    );
+    return { isError: true, content: [{ type: "text", text: message }] };
+  };
+
   if (chamadas.size > 0) {
     server.server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const { name } = request.params;
       const chamar = chamadas.get(name);
       if (!chamar) {
+        if (execucao) return await recusarForaDaLista(name, execucao);
         // O mesmo texto que o SDK devolvia — com o nome só quando ele tem forma
         // de nome: é texto de quem chamou.
         const texto = NOME_DE_ARGUMENTO.test(name) ? `Tool ${name} not found` : "Tool not found";

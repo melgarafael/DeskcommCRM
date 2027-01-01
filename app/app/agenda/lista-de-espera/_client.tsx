@@ -35,7 +35,7 @@ type Inscricao = {
 };
 
 type Estado = { config: Config | null; fila: Inscricao[] };
-type Tipo = { id: string; name: string };
+type Tipo = { id: string; name: string; is_active: boolean };
 type Contato = { id: string; name: string | null; display_name: string | null; phone_number: string | null };
 
 const CHAVE = ["agenda", "lista-de-espera"];
@@ -111,6 +111,9 @@ function NovaInscricao() {
     queryKey: ["agenda", "tipos"],
     queryFn: async () => (await apiClient.get<{ data: Tipo[] }>("/api/v1/agenda/tipos")).data,
   });
+  // A rota devolve também os desativados (a tela de cadastro os reativa), e a inscrição os
+  // recusa. O filtro fica fora do queryFn: Comandas e Financeiro usam a mesma chave de cache.
+  const tiposAtivos = tipos?.filter((tipo) => tipo.is_active);
   const { data: contatos } = useQuery({
     queryKey: ["contatos", "lista-de-espera", busca],
     enabled: busca.trim().length >= 2,
@@ -158,17 +161,23 @@ function NovaInscricao() {
       </div>
       <div className="space-y-1">
         <Label htmlFor="espera_tipo">{t("Atendimento")}</Label>
-        <select
-          id="espera_tipo"
-          className="min-h-11 w-full rounded-md border border-border bg-background px-2 text-sm"
-          value={tipoId}
-          onChange={(e) => setTipoId(e.target.value)}
-        >
-          <option value="">{t("Escolha o atendimento")}</option>
-          {(tipos ?? []).map((tipo) => (
-            <option key={tipo.id} value={tipo.id}>{tipo.name}</option>
-          ))}
-        </select>
+        {tiposAtivos?.length === 0 ? (
+          <p id="espera_tipo" className="text-sm text-text-muted">
+            {t("Nenhum atendimento ativo. Crie ou reative um em Configurações › Tipos de agendamento.")}
+          </p>
+        ) : (
+          <select
+            id="espera_tipo"
+            className="min-h-11 w-full rounded-md border border-border bg-background px-2 text-sm"
+            value={tipoId}
+            onChange={(e) => setTipoId(e.target.value)}
+          >
+            <option value="">{t("Escolha o atendimento")}</option>
+            {(tiposAtivos ?? []).map((tipo) => (
+              <option key={tipo.id} value={tipo.id}>{tipo.name}</option>
+            ))}
+          </select>
+        )}
       </div>
       <div className="flex items-start gap-2">
         <input

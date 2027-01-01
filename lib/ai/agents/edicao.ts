@@ -269,6 +269,7 @@ export async function salvarRascunhoDaVersao(
         followup: v.followup,
         voz_enabled: v.voz_enabled,
         voz_quando: v.voz_quando,
+        voz_max_por_conversa: v.voz_max_por_conversa ?? null,
         reserve_provider: reserva.reserve_provider,
         reserve_model: reserva.reserve_model,
         status: "draft",
@@ -305,7 +306,7 @@ export async function salvarRascunhoDaVersao(
 // Publicar
 // ---------------------------------------------------------------------------
 
-function registrarPublicacao(
+export function registrarPublicacao(
   admin: SupabaseClient,
   orgId: string,
   r: { agent_id: string; version_id: string; previous_version_id: string | null; published_at: string },
@@ -329,7 +330,7 @@ function registrarPublicacao(
     });
 }
 
-function ferramentasInvalidas(toolIds: string[] | null | undefined): string[] {
+export function ferramentasInvalidas(toolIds: string[] | null | undefined): string[] {
   const validos = new Set<string>(VALID_TOOL_IDS as readonly string[]);
   return (toolIds ?? []).filter((t) => !toolIdAceito(t, validos));
 }

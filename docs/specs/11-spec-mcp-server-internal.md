@@ -289,6 +289,8 @@ outputSchema: z.object({
 
 Mesma régua de visibilidade da listagem: `organization_id` na primeira cláusula (client service-role), negócio de contato pessoal não conta e, em conversa de atendimento, conta apenas os negócios do contato do turno. Contagem feita no banco (`head: true`, `count: 'exact'`).
 
+Em `by_status.lost`, a troca de funil (`lost_reason = moved_to_another_pipeline`) não conta como perda. O `total`, as contagens por etapa e o filtro explícito `status: "lost"` continuam contando os registros como na listagem. Por isso a soma de `by_status` pode ficar abaixo do total.
+
 #### `crm_get_lead`
 **Maps to**: `GET /api/v1/leads/:id`
 
@@ -306,6 +308,8 @@ outputSchema: z.object({
       key, label, type, escopo,
       options: z.array(z.object({ value, label })).optional(),
     })),
+    // Os cadastrados no funil. Vazio: valem só os motivos padrão do produto.
+    motivos_de_perda: z.array(z.object({ label, categoria: z.string().optional() })),
   }))
 })
 ```
@@ -496,6 +500,35 @@ inputSchema: z.object({
 ```
 
 Audit log entry com `change.from_stage_id`, `change.to_stage_id`, `reason`.
+
+#### `crm_update_pipeline_lost_reasons`
+**No REST mirror**: faz o que a tela Configurações › Funis faz em `settings.lost_reasons`.
+
+```ts
+inputSchema: z.object({
+  pipeline_id: z.string().uuid(),
+  adicionar: z.array(z.object({ label: z.string(), categoria: z.string().optional() })).max(50).default([]),
+  remover: z.array(z.string()).max(50).default([])
+})
+outputSchema: z.object({
+  pipeline_id: z.string().uuid(),
+  motivos_de_perda: z.array(z.object({ label, categoria: z.string().optional() })),
+  nao_encontrados: z.array(z.string())  // pedidos em `remover` que o funil não tinha
+})
+```
+
+Recebe só a diferença; os motivos não citados ficam como estão. `adicionar` com um motivo que já
+existe troca a categoria dele. O rótulo não aceita vírgula, porque a tela a usa como separador.
+Remover um motivo não altera negócio já perdido.
+
+**Escopo e papel**: `write`, `requiresRole: "admin"`, `requiresScope: "mcp:write"`, `apenasHumano`: o
+papel é o da tela, e o turno do assistente não monta a ferramenta.
+
+**Recusas**: `not_found` (404) para funil inexistente ou de outra organização, `state_conflict` (409)
+quando o funil mudou entre a leitura e a gravação, `unprocessable_entity` (422) para pedido vazio,
+motivo nas duas listas ou mais de 50 motivos.
+
+**Auditoria**: `pipeline.config_updated`, com a contagem e sem os textos.
 
 ### 3.3 Tool especial (sem espelho REST)
 
