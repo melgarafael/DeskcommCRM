@@ -70,7 +70,7 @@ function dataLegivel(iso: string, idioma: Idioma): string {
   return format(data, "dd/MM/yyyy HH:mm", { locale: localeDeData(idioma) });
 }
 
-function enderecoDaLista(status: StatusDaOuvidoria | null, pagina: number): string {
+export function enderecoDaLista(status: StatusDaOuvidoria | null, pagina: number): string {
   const qs = new URLSearchParams();
   if (status) qs.set("status", status);
   if (pagina > 1) qs.set("pagina", String(pagina));
