@@ -35,12 +35,14 @@ import { ROLE_RANK } from "@/lib/auth/types";
 import { supportWriteError } from "@/lib/impersonate/support";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
-import { OUVIDORIA_CHAVE } from "@/lib/schemas/settings";
+import { emailDoAvisoSchema, OUVIDORIA_CHAVE } from "@/lib/schemas/settings";
 import { createAdminClient } from "@/lib/supabase/admin";
 
-const ativacaoSchema = z.strictObject({ ativa: z.boolean() });
+const configuracaoSchema = z
+  .strictObject({ ativa: z.boolean().optional(), email_do_aviso: emailDoAvisoSchema.optional() })
+  .refine((c) => c.ativa !== undefined || c.email_do_aviso !== undefined);
 
-export type OuvidoriaInput = z.infer<typeof ativacaoSchema>;
+export type OuvidoriaInput = z.input<typeof configuracaoSchema>;
 
 export type ResultadoDaOuvidoria =
   | { ok: true }
@@ -53,7 +55,7 @@ export async function definirOuvidoriaDaEmpresa(
   entrada: OuvidoriaInput,
 ): Promise<ResultadoDaOuvidoria> {
   // Server Action é endpoint público: o tipo do parâmetro não chega ao servidor.
-  const lido = ativacaoSchema.safeParse(entrada);
+  const lido = configuracaoSchema.safeParse(entrada);
   if (!lido.success) return { ok: false, error: "validation_failed" };
 
   const user = await loadAuthUser();
@@ -82,7 +84,7 @@ export async function definirOuvidoriaDaEmpresa(
   >;
   const novo = {
     ...settings,
-    [OUVIDORIA_CHAVE]: { ativa: lido.data.ativa },
+    [OUVIDORIA_CHAVE]: { ...(settings[OUVIDORIA_CHAVE] as object | undefined), ...lido.data },
   };
 
   const { error } = await admin
@@ -90,7 +92,7 @@ export async function definirOuvidoriaDaEmpresa(
     .update({ settings: novo })
     .eq("id", org.orgId);
   if (error) {
-    logger.error("[ouvidoria] a gravação da ativação falhou", {
+    logger.error("[ouvidoria] a gravação da configuração falhou", {
       organization_id: org.orgId,
       error: error.message.slice(0, 120),
     });
@@ -103,7 +105,12 @@ export async function definirOuvidoriaDaEmpresa(
     organizationId: org.orgId,
     resourceType: "organization",
     resourceId: org.orgId,
-    metadata: { ativa: lido.data.ativa },
+    metadata: {
+      ...(lido.data.ativa === undefined ? {} : { ativa: lido.data.ativa }),
+      ...(lido.data.email_do_aviso === undefined
+        ? {}
+        : { aviso_por_email: lido.data.email_do_aviso !== null }),
+    },
   });
 
   // `/app` lê a chave pelo `ActiveOrg` que o layout monta: sem invalidar, a tela

@@ -147,6 +147,13 @@ export interface EntradaDaTransferencia {
   solicitadoPor?: string | null;
   /** O job do turno, quando a ação nasceu dentro de um turno (correlação). */
   jobId?: string | null;
+  /**
+   * A conversa que JÁ está com o destino é revalidada e a passagem é regravada,
+   * em vez de recusada com `ja_esta_no_agente`. Para quem traz uma escolha nova
+   * do CLIENTE (o menu de atendimento): o agente pode ter sido só palpite do
+   * classificador, sem a marca que o protege, ou estar pausado desde então.
+   */
+  revalidarMesmoAgente?: boolean;
 }
 
 export interface ResultadoDaTransferencia {
@@ -255,7 +262,7 @@ export async function transferirAgenteDaConversa(
     );
   }
 
-  if (conversa.active_ai_agent_id === agenteDestinoId) {
+  if (conversa.active_ai_agent_id === agenteDestinoId && entrada.revalidarMesmoAgente !== true) {
     throw new TransferenciaDeAgenteRecusada(
       'ja_esta_no_agente',
       'A conversa já está com este agente.',

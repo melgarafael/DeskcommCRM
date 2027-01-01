@@ -49,6 +49,12 @@ const PARES: Array<{
   simbolo: string;
 }> = [
   {
+    tabela: "llm_calls",
+    coluna: "motivo_da_voz",
+    arquivo: "lib/ai/voz/motivo.ts",
+    simbolo: "MOTIVOS_DA_VOZ",
+  },
+  {
     tabela: "ad_platform_connections",
     coluna: "google_api",
     arquivo: "lib/plataformas-de-anuncio/types.ts",
@@ -301,6 +307,13 @@ const PARES: Array<{
     // lib/tarefas/tipos.ts → SITUACOES_DA_TAREFA.
     arquivo: "lib/tarefas/tipos.ts",
     simbolo: "SITUACOES_DA_TAREFA",
+  },
+  {
+    tabela: "crm_tasks",
+    coluna: "task_type",
+    // lib/tarefas/tipos.ts → TIPOS_DA_TAREFA.
+    arquivo: "lib/tarefas/tipos.ts",
+    simbolo: "TIPOS_DA_TAREFA",
   },
   // Módulo VoIP (0347/0348) — status fica de fora: é vocabulário de terceiro
   // (binário WaCalls, compartilhado), mapeado na API — não é 1:1 com TS aqui.

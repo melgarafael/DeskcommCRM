@@ -380,7 +380,7 @@ export function ContactsTable({
                       )}
                     </Link>
                   </Button>
-                ) : c.phone_number ? (
+                ) : podeEditar && c.phone_number ? (
                   <Button
                     variant="ghost"
                     size="icon"

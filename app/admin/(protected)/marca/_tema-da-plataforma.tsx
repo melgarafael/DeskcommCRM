@@ -6,8 +6,8 @@ import { toast } from "sonner";
 
 import { updatePlatformTheme } from "@/app/actions/settings/updatePlatformTheme";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
+import { GrupoDeAjustes } from "@/components/ui/linha-de-ajuste";
 import {
   Select,
   SelectContent,
@@ -65,25 +65,33 @@ export function TemaDaPlataforma({
   }
 
   return (
-    <form onSubmit={salvar} className="max-w-3xl">
-      <Card className="space-y-4 p-6">
-        <div className="space-y-1">
-          <h2 className="text-base font-semibold">{t("Tema da plataforma")}</h2>
-          <p className="text-sm text-text-muted">
-            {t(
-              "A paleta de superfícies, bordas e textos do login, do admin e das organizações que não escolheram tema. A cor de ação continua vindo da Marca.",
-            )}
-          </p>
-        </div>
-
+    <form onSubmit={salvar}>
+      <GrupoDeAjustes
+        titulo={t("Tema da plataforma")}
+        descricao={t(
+          "As cores de fundo, borda e texto do login, do Admin e das empresas que não escolheram tema. A cor dos botões continua sendo a da marca.",
+        )}
+        rodape={
+          temas.length === 0 ? null : (
+            <div className="flex justify-end">
+              <Button type="submit" disabled={isPending}>
+                {isPending ? t("Salvando…") : t("Salvar tema")}
+              </Button>
+            </div>
+          )
+        }
+      >
         {temas.length === 0 ? (
-          <p data-testid="tema-da-plataforma-sem-extensoes" className="text-sm text-text-muted">
+          <p
+            data-testid="tema-da-plataforma-sem-extensoes"
+            className="px-5 py-4 text-sm text-text-muted"
+          >
             {t(
               "Nenhuma extensão instalada oferece um tema. Instale uma extensão com tema para poder escolher.",
             )}
           </p>
         ) : (
-          <div className="space-y-2">
+          <div className="space-y-2 px-5 py-4">
             <Label htmlFor="tema-da-plataforma-escolha">{t("Tema")}</Label>
             <Select value={valor} onValueChange={setValor} disabled={isPending}>
               <SelectTrigger
@@ -109,13 +117,7 @@ export function TemaDaPlataforma({
             </p>
           </div>
         )}
-
-        <div className="flex justify-end">
-          <Button type="submit" disabled={isPending || temas.length === 0}>
-            {isPending ? t("Salvando…") : t("Salvar tema")}
-          </Button>
-        </div>
-      </Card>
+      </GrupoDeAjustes>
     </form>
   );
 }

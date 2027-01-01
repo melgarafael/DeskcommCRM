@@ -11,6 +11,7 @@ import { localeDeData } from "@/lib/i18n/datas";
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
 import { acessoDaOuvidoria } from "@/lib/ouvidoria/acesso";
+import type { SituacaoDoAviso } from "@/lib/ouvidoria/aviso";
 import type { CanalDaOuvidoria, StatusDaOuvidoria } from "@/lib/ouvidoria/registro";
 import { proximosStatus } from "@/lib/ouvidoria/transicao";
 
@@ -62,6 +63,14 @@ const STATUS_ROTULO: Record<StatusDaOuvidoria, string> = {
   recebida: "Recebida",
   em_analise: "Em análise",
   concluida: "Concluída",
+};
+
+const AVISO_ROTULO: Record<SituacaoDoAviso, string> = {
+  pendente: "Na fila de envio",
+  enviado: "Enviado",
+  falhou: "Não foi enviado",
+  sem_servidor: "Não foi enviado: este servidor não tem e-mail configurado",
+  sem_confirmacao: "Sem confirmação de envio",
 };
 
 function dataLegivel(iso: string, idioma: Idioma): string {
@@ -148,6 +157,18 @@ export default async function ManifestacaoDaOuvidoriaPage({
               quem escreveu é parte do relato. */}
           <p className="whitespace-pre-wrap text-sm leading-relaxed">{m.texto}</p>
         </div>
+
+        {m.avisoPorEmail && (
+          <div className="flex flex-col gap-1 border-t border-border pt-4 text-sm">
+            <h2 className="font-medium">{t("Aviso por e-mail")}</h2>
+            <p>{t(AVISO_ROTULO[m.avisoPorEmail.situacao])}</p>
+            {m.avisoPorEmail.em && (
+              <p className="text-xs text-muted-foreground">
+                {dataLegivel(m.avisoPorEmail.em, acesso.user.idioma)}
+              </p>
+            )}
+          </div>
+        )}
       </Card>
 
       <MudarStatus id={m.id} de={m.status} opcoes={opcoes} />

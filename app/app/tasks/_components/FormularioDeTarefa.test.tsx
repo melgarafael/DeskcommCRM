@@ -13,6 +13,7 @@ vi.mock("@/hooks/inbox/useAssignableMembers", () => ({
 
 beforeAll(() => {
   HTMLElement.prototype.scrollIntoView ??= () => {};
+  HTMLElement.prototype.hasPointerCapture ??= () => false;
 });
 
 function existingTask(rule: RegraDeRecorrencia | null): Tarefa {
@@ -193,4 +194,35 @@ it("skips the request when the task has no edits", async () => {
   const save = editTask(null);
   await submit();
   expect(save).not.toHaveBeenCalled();
+});
+
+it("sends no type when creating without choosing one", async () => {
+  const semTipo = await saveFromPanel(null);
+  expect(semTipo).not.toHaveProperty("task_type");
+});
+
+it("sends the chosen type when creating", async () => {
+  const save = vi.fn().mockResolvedValue(undefined);
+  render(<FormularioDeTarefa aberto aoSalvar={save} aoMudarAbertura={vi.fn()} />);
+  await userEvent.click(screen.getByLabelText("Tipo"));
+  await userEvent.click(screen.getByRole("option", { name: "Ligação telefônica" }));
+  fireEvent.change(screen.getByLabelText("O que precisa ser feito"), { target: { value: "Return call" } });
+  await submit();
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({ task_type: "call" }));
+});
+
+it("changes and clears the type of an existing task, only when touched", async () => {
+  const save = editTask(null, { task_type: "call" });
+  await userEvent.click(screen.getByLabelText("Tipo"));
+  await userEvent.click(screen.getByRole("option", { name: "Visita" }));
+  await submit();
+  expect(save).toHaveBeenCalledWith({ task_type: "visit" });
+});
+
+it("clears the type with 'Sem tipo'", async () => {
+  const save = editTask(null, { task_type: "call" });
+  await userEvent.click(screen.getByLabelText("Tipo"));
+  await userEvent.click(screen.getByRole("option", { name: "Sem tipo" }));
+  await submit();
+  expect(save).toHaveBeenCalledWith({ task_type: null });
 });

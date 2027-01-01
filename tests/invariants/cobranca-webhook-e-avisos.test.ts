@@ -83,6 +83,7 @@ describe("inv. 8 — um evento de cobrança, uma linha", () => {
     expect(def).toContain("(provider, external_id)");
     expect(def).toContain("'stripe'::text, 'asaas'::text");
     expect(def).toContain("'efi'::text");
+    expect(def).toContain("'polar'::text");
   });
 
   it("⭐ todo provedor do vocabulário da cobrança tem a idempotência do 23505", () => {
@@ -106,6 +107,21 @@ describe("inv. 8 — um evento de cobrança, uma linha", () => {
     expect(valor(`select pg_get_indexdef('public.uniq_webhook_events_log_cobranca'::regclass);`)).toContain("'efi'::text");
     sql(`${evento("efi", "evt_depois_do_update")};`);
     expect(erroDe(`${evento("efi", "evt_depois_do_update")};`)).toContain("23505");
+  });
+
+  it("⭐ quem ATUALIZA com o índice da 9418 (com 'efi', sem 'polar') recebe o Polar ao reaplicar o baseline (9835)", () => {
+    const baseline = readFileSync("supabase/baseline.sql", "utf8");
+    const ancora = baseline.indexOf("indexname = 'uniq_webhook_events_log_cobranca'");
+    const bloco = baseline.slice(baseline.lastIndexOf("do $$", ancora), baseline.indexOf("end $$;", ancora) + "end $$;".length);
+    sql(`drop index public.uniq_webhook_events_log_cobranca;
+      create unique index uniq_webhook_events_log_cobranca on public.webhook_events_log (provider, external_id)
+        where provider in ('stripe', 'asaas', 'efi');`);
+    sql(bloco);
+    const def = valor(`select pg_get_indexdef('public.uniq_webhook_events_log_cobranca'::regclass);`);
+    expect(def).toContain("'polar'::text");
+    expect(def).toContain("'efi'::text");
+    sql(`${evento("polar", "msg_depois_do_update")};`);
+    expect(erroDe(`${evento("polar", "msg_depois_do_update")};`)).toContain("23505");
   });
 });
 

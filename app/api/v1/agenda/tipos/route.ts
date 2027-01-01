@@ -22,9 +22,8 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  * tinha dois caminhos ruins, chamar esta API por HTTP ou copiar a regra. Ver a
  * issue #4688.
  *
- * O `POST` continua com a regra aqui: ele repete a conferência do canal e do
- * modelo, e agora usa os MESMOS ajudantes exportados do módulo — mas o fluxo de
- * criação fica fora deste pedido para o PR continuar pequeno.
+ * O `POST` é borda também: a criação está em `criarTipoDeAgendamento`, no mesmo
+ * módulo, porque a proposta aprovada cria pelo mesmo caminho.
  *
  * ─── Desativar, nunca apagar ─────────────────────────────────────────────
  *
@@ -54,50 +53,22 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
  */
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
-import { z } from "zod";
 
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
 import { fail, ok } from "@/lib/api/wrappers";
-import { audit } from "@/lib/audit";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { listaTiposDeAtendimento } from "@/lib/agenda/consulta";
 import {
   alterarSchema,
   alterarTipoDeAgendamento,
-  camposDoTipo,
+  criarComRascunhoSchema,
+  criarTipoDeAgendamento,
   desativarSchema,
   desativarTipoDeAgendamento,
-  recusaDoCanalDoLembrete,
-  recusaDoModeloDoLembrete,
 } from "@/lib/agenda/tipos-de-agendamento";
 import { traduzir } from "@/lib/i18n/dicionario";
 
 export const dynamic = "force-dynamic";
-
-const criarSchema = z.object(camposDoTipo);
-// Somente a criação pode nascer como serviço em rascunho. O PATCH legado não
-// ganha uma porta de ativação: a programação é validada pelo núcleo de serviços.
-const criarComRascunhoSchema = criarSchema.extend({ service_draft: z.boolean().optional() });
-
-/**
- * O slug sai do NOME, e é estável depois de criado.
- *
- * A ferramenta MCP aceita `event_type_slug`, então o slug é endereço público: se
- * ele mudasse ao renomear o tipo, todo playbook e toda automação que o citam
- * parariam de achar — em silêncio, porque a busca por slug devolve "não existe"
- * e não "mudou de nome". Por isso o PATCH nunca o toca.
- */
-function slugDe(nome: string): string {
-  return (
-    nome
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 60) || "tipo"
-  );
-}
 
 export async function GET(req: NextRequest): Promise<Response> {
   const requestId = req.headers.get("x-request-id") ?? randomUUID();
@@ -194,46 +165,13 @@ export async function POST(req: NextRequest): Promise<Response> {
     });
   }
 
-  const admin = createAdminClient();
-  const recusaDoCanal = await recusaDoCanalDoLembrete(admin, authz.organizationId, lido.data, t);
-  if (recusaDoCanal) {
-    return fail(recusaDoCanal.code, recusaDoCanal.message, recusaDoCanal.status, { requestId });
-  }
-  const recusaDoModelo = await recusaDoModeloDoLembrete(admin, authz.organizationId, lido.data, t);
-  if (recusaDoModelo) {
-    return fail(recusaDoModelo.code, recusaDoModelo.message, recusaDoModelo.status, { requestId });
-  }
-  const { service_draft, ...fields } = lido.data;
-  const { data, error } = await admin
-    .from("calendar_event_types")
-    .insert({ ...fields, ...(service_draft ? { service_enabled: true, is_active: false, default_owner_user_id: null } : {}), organization_id: authz.organizationId, slug: slugDe(lido.data.name) })
-    .select("id, slug")
-    .single();
-
-  if (error) {
-    // 23505 é o slug repetido — recusa esperada, não erro de sistema.
-    if (error.code === "23505") {
-      return fail("conflict", `Já existe um tipo com o nome "${lido.data.name}".`, 409, {
-        requestId,
-      });
-    }
-    return fail("internal_error", error.message, 500, { requestId });
-  }
-
-  await audit({
-    actorUserId: authz.actor.type === "user" ? authz.actor.id : null,
-    actorApiTokenId: authz.apiTokenId ?? null,
-    action: "agenda.tipo_criado",
-    organizationId: authz.organizationId,
-    resourceType: "calendar_event_types",
-    resourceId: data.id,
-    metadata: {
-      nome: lido.data.name,
-      categoria: lido.data.category,
-      duracao: lido.data.duration_minutes,
-    },
-  });
-  return ok(data, { requestId, status: 201 });
+  const r = await criarTipoDeAgendamento(
+    createAdminClient(),
+    { organizationId: authz.organizationId, actor: authz.actor, apiTokenId: authz.apiTokenId ?? null, t },
+    lido.data,
+  );
+  if (!r.ok) return fail(r.code, r.message, r.status, { requestId });
+  return ok(r.data, { requestId, status: 201 });
 }
 
 export async function PATCH(req: NextRequest): Promise<Response> {

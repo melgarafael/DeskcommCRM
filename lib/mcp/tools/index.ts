@@ -67,6 +67,7 @@ import {
 } from "./escalacao";
 import { crmRequestHumanHandoff } from "./handoff";
 import { crmAddLeadNote } from "./lead-note";
+import { crmUpdatePipelineLostReasons } from "./motivos-de-perda";
 import {
   crmSearchKnowledge,
   crmListKnowledgeSources,
@@ -263,6 +264,7 @@ export const allTools: ReadonlyArray<McpToolDefinition> = [
   crmCreateStage,
   crmUpdateStage,
   crmArchiveStage,
+  crmUpdatePipelineLostReasons,
   crmCreateWebhookSource,
   crmSetWebhookSourceActive,
   crmSetAutomationRuleActive,

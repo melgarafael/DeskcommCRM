@@ -43,6 +43,7 @@ import { comandaDoGanhoHandler } from "@/lib/financeiro/comanda-do-ganho.handler
 import { avisoDeCasoAoSuporteHandler } from "@/lib/escalacao/aviso-ao-suporte.handler";
 import { avisoDeHandoffHandler } from "@/lib/escalacao/aviso-de-handoff.handler";
 import { avisoDePropostaNoWhatsAppHandler } from "@/lib/propostas/aviso-no-whatsapp.handler";
+import { avisoDaOuvidoriaPorEmailHandler } from "@/lib/ouvidoria/aviso-por-email.handler";
 import { avisoDeAgendamentoNoWhatsAppHandler } from "@/lib/agenda/aviso-de-agendamento.handler";
 import { cobrancaSinalHandler } from "@/lib/cobranca/sinal.handler";
 import { pagamentoAvisaEquipeHandler, pagamentoSinalHandler } from "@/lib/pagamentos/eventos.handler";
@@ -145,6 +146,7 @@ export function ensureHandlersRegistered(): void {
   // Mesmo critério: o aviso de agendamento ao dono sai por rede de terceiro e
   // consome os mesmos `appointment.*` das automações, que escrevem no banco.
   registerHandler(avisoDeAgendamentoNoWhatsAppHandler);
+  registerHandler(avisoDaOuvidoriaPorEmailHandler);
   // A mensagem que o canal mandou desacelerar sai de novo, na mesma linha: rede
   // de terceiro, e consome um evento só dela.
   registerHandler(reenvioDesaceleradoHandler);

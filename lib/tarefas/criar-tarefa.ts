@@ -38,7 +38,7 @@ import { truncar } from "@/lib/notifications/push_payload";
 import { enviarPushAoUsuario } from "@/lib/notifications/web_push";
 import { registraAtividadeDaTarefa } from "@/lib/tarefas/atividade";
 import type { MotivoSemPrazo } from "@/lib/tarefas/prazo-relativo";
-import { HREF_MINHAS_TAREFAS, PRIORIDADES_DA_TAREFA, type PrioridadeDaTarefa } from "@/lib/tarefas/tipos";
+import { HREF_MINHAS_TAREFAS, PRIORIDADES_DA_TAREFA, type PrioridadeDaTarefa, type TipoDaTarefa } from "@/lib/tarefas/tipos";
 import type { TaskSourceKind } from "@/lib/tarefas/vocabulario-de-origem";
 
 /**
@@ -97,6 +97,7 @@ export interface PedidoDeTarefa {
   plano?: { id: string; passo: number; campo: string | null; dias: number };
   atribuirA: AtribuicaoDaTarefa;
   prioridade: PrioridadeDaTarefa;
+  tipo?: TipoDaTarefa | null;
   leadId?: string | null;
   contactId?: string | null;
   /** A demanda do atendimento a que a tarefa fica presa (#2818). */
@@ -337,9 +338,10 @@ async function inserirTarefa(
        (organization_id, title, description, due_date, priority, status,
         lead_id, contact_id, demanda_id, assigned_to, created_by,
         plan_id, plan_step, prazo_campo, prazo_dias, prazo_motivo,
-        recurrence_source_id, source_kind, followup_enrollment_id, followup_node_id)
+        recurrence_source_id, source_kind, followup_enrollment_id, followup_node_id,
+        task_type)
      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
-             $18, $19, $20)
+             $18, $19, $20, $21)
      on conflict (recurrence_source_id, due_date)
        where recurrence_source_id is not null and due_date is not null
      do nothing
@@ -365,6 +367,7 @@ async function inserirTarefa(
       pedido.sourceKind ?? null,
       pedido.followupEnrollmentId ?? null,
       pedido.followupNodeId ?? null,
+      pedido.tipo ?? null,
     ],
   );
   return criadas[0] ?? null;

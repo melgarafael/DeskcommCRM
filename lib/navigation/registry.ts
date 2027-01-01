@@ -211,14 +211,13 @@ export function sidebarGroups(
   const visible = new Set<string>(
     destinosDaInterface(settings, isPlatformAdmin, role, modulos, capacidades).map((d) => d.href),
   );
+  const noMenu = NAV_DESTINATIONS.filter(
+    (d) => sobeAoMenuLateral(d, !!settings?.destinos) && visible.has(d.href),
+  );
+  const cederam = new Set(noMenu.map((d) => d.substitui));
   const grupos = NAV_GROUPS.map((group) => ({
     group,
-    items: NAV_DESTINATIONS.filter(
-      (d) =>
-        d.group === group.id &&
-        sobeAoMenuLateral(d, !!settings?.destinos) &&
-        visible.has(d.href),
-    ),
+    items: noMenu.filter((d) => d.group === group.id && !cederam.has(d.href)),
   })).filter(
     (g) =>
       g.items.length > 0 ||

@@ -218,6 +218,7 @@ export const TEXTOS_HOTELARIA = {
   },
   "Satisfação (30 dias)": { es: "Satisfacción (30 días)" },
   "sem respostas": { es: "sin respuestas" },
+  "{media} de 5 · 1 resposta": { es: "{media} de 5 · 1 respuesta" },
   "{media} de 5 · {n} respostas": { es: "{media} de 5 · {n} respuestas" },
   "Nenhuma reserva.": { es: "Ninguna reserva." },
   "Reserva {codigo}": { es: "Reserva {codigo}" },

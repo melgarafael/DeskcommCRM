@@ -216,6 +216,10 @@ CRONS="
 # regra. Não instalado, a rota sai na primeira linha; sem regra ativa do
 # gatilho, não lê reserva nenhuma. Minuto 41, fora das outras varreduras.
 41 * * * *|120|api/v1/cron/hotelaria-data-da-estadia
+# OS TRABALHADORES DE IA (módulo opcional). A cada minuto: cria as rotinas no
+# horário escolhido pela pessoa e devolve à fila a execução cujo programa parou
+# de responder. Não instalado, a rota sai na primeira linha.
+* * * * *|25|api/v1/cron/trabalhadores-relogio
 "
 
 # CRONTAB_PATH é ponto de injeção do teste (tests/shell/scheduler-entrypoint.test.sh).

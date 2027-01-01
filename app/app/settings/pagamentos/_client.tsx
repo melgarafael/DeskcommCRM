@@ -32,7 +32,7 @@ import type { ContaNaTela, PassoManual } from "@/lib/pagamentos/conta";
 import { CheckCircle, WarningOctagon } from "@/lib/ui/icons";
 
 import { CobrancaPelaIa } from "./_cobranca-pela-ia";
-import { PixDaEmpresa } from "./_pix-da-empresa";
+import { PixDaEmpresa, usePixDaEmpresa } from "./_pix-da-empresa";
 
 interface Leitura {
   conta: ContaNaTela | null;
@@ -67,6 +67,7 @@ export function ReceberPagamentos() {
   const locale = useLocaleDeData();
   const router = useRouter();
   const consultas = useQueryClient();
+  const pix = usePixDaEmpresa();
   const [chave, setChave] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   const [troca, setTroca] = useState<{ nova: string; atual: string } | null>(null);
@@ -274,7 +275,7 @@ export function ReceberPagamentos() {
 
       {manual && <PassoManualDoAviso passo={manual} />}
 
-      {conta && <CobrancaPelaIa />}
+      {(conta || pix.data) && <CobrancaPelaIa />}
 
       <Card className="space-y-4 p-4">
         <div className="flex flex-wrap items-center gap-2">

@@ -4,8 +4,9 @@
  * Um só lugar monta o adaptador de produção: a chave lida a CADA uso pela
  * configuração (que só aceita o que a tela de Cobrança gravou) e a base de
  * teste, que só existe em bancada (loopback com o app em loopback). Stripe,
- * Asaas e Efi no mesmo contrato; o dublê de bancada atende os três nos caminhos
- * das APIs reais: /v1 (Stripe e Efi) e /v3 (Asaas).
+ * Asaas, Efi e Polar no mesmo contrato; o dublê de bancada atende os três
+ * primeiros nos caminhos das APIs reais, /v1 (Stripe e Efi) e /v3 (Asaas), e o
+ * Polar em /polar/v1.
  *
  * Provedor fora da união é ERRO na construção, não `undefined`: quem chama tem
  * um provedor validado (zod) ou uma coluna com CHECK, e um adaptador mudo
@@ -16,6 +17,7 @@ import { env } from "@/lib/env";
 
 import { criarAdaptadorAsaas, modoDaChaveAsaas } from "./asaas";
 import { criarAdaptadorEfi, modoDaChaveEfi } from "./efi";
+import { criarAdaptadorPolar, modoDaChavePolar } from "./polar";
 import { baseDeTesteDaCobranca } from "./base-de-teste";
 import type { AdaptadorDeCobranca, Modo, ProvedorDeCobranca } from "./contrato";
 import { criarAdaptadorStripe, marcaDaInstalacao, modoDaChaveStripe } from "./stripe";
@@ -48,6 +50,10 @@ export function adaptador(id: ProvedorDeCobranca, opcoes: OpcoesDoAdaptador = {}
         urlPublica: env.NEXT_PUBLIC_APP_URL ?? null,
         lerSegredo: () => segredoDoWebhook(id),
       });
+    case "polar":
+      // Como no Efi, o modo é o que a tela gravou (o token do Polar não o diz).
+      // No dublê o Polar mora em /polar/v1: o /v1 da raiz é da Stripe e do Efi.
+      return criarAdaptadorPolar({ ...comum, baseUrl: teste === null ? undefined : `${teste}/polar/v1` });
     default:
       throw new Error(`provedor de cobrança desconhecido: ${String(id)}`);
   }
@@ -58,5 +64,6 @@ export async function modoDoProvedor(id: ProvedorDeCobranca): Promise<Modo | nul
   const chave = await chaveDoProvedor(id);
   if (chave === null) return null;
   if (id === "stripe") return modoDaChaveStripe(chave);
+  if (id === "polar") return modoDaChavePolar(chave);
   return id === "efi" ? modoDaChaveEfi(chave) : modoDaChaveAsaas(chave);
 }

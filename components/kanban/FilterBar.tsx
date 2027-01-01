@@ -34,7 +34,13 @@ import {
   parseAgentOwnerFilter,
   type LeadFilters,
 } from "@/lib/kanban/filters";
-import { SEM_CATEGORIA, categoriaDoMotivo, categoriasDoFunil } from "@/lib/leads/motivos-de-perda-do-funil";
+import {
+  SEM_CATEGORIA,
+  categoriaDoMotivo,
+  categoriasDoFunil,
+  motivosDoFunil,
+  opcoesDeMotivoDePerda,
+} from "@/lib/leads/motivos-de-perda-do-funil";
 import { rotuloDoMotivoDePerda } from "@/lib/schemas/leads";
 import { cn } from "@/lib/utils";
 import { rotuloDoMembro } from "@/lib/users/rotulo-do-atendente";
@@ -49,6 +55,8 @@ interface FilterBarProps {
    * de categoria não teria o que oferecer.
    */
   settings?: Record<string, unknown>;
+  tagsExtras?: readonly string[];
+  semQuadro?: boolean;
 }
 
 const STATUS_OPTIONS: Array<{ value: NonNullable<LeadFilters["status"]>; label: string }> = [
@@ -78,7 +86,14 @@ export function contarFiltrosAtivos(filters: LeadFilters): number {
   ].filter(Boolean).length;
 }
 
-export function FilterBar({ filters, onChange, leads, settings }: FilterBarProps) {
+export function FilterBar({
+  filters,
+  onChange,
+  leads,
+  settings,
+  tagsExtras,
+  semQuadro = false,
+}: FilterBarProps) {
   const t = useT();
   const user = useUser();
   const { data: members } = useAssignableMembers(true);
@@ -106,11 +121,17 @@ export function FilterBar({ filters, onChange, leads, settings }: FilterBarProps
    * A varredura alcança o funil inteiro: a rota do quadro devolve todos os
    * cards de uma vez, sem paginar.
    */
+  const marcadoresEscolhidos = useMemo(
+    () => marcadoresDoFiltro(filters.tag),
+    [filters.tag],
+  );
   const tagOptions = useMemo(() => {
     const set = new Set<string>();
     for (const l of leads) for (const t of marcadoresDoCard(l)) set.add(t);
+    for (const extra of tagsExtras ?? []) if (extra.trim()) set.add(extra);
+    for (const escolhida of marcadoresEscolhidos) set.add(escolhida);
     return Array.from(set).sort();
-  }, [leads]);
+  }, [leads, tagsExtras, marcadoresEscolhidos]);
 
   const filteredAgentId = parseAgentOwnerFilter(filters.owner);
 
@@ -167,7 +188,6 @@ export function FilterBar({ filters, onChange, leads, settings }: FilterBarProps
   // primeira etiqueta e o resto viram contagem: o que importa na tela é que há
   // filtro com DUAS etiquetas, e não qual é a segunda — ela está no menu, com a
   // caixa marcada. Uma etiqueta só mostra o nome dela, como sempre.
-  const marcadoresEscolhidos = marcadoresDoFiltro(filters.tag);
   const tagLabel =
     marcadoresEscolhidos.length === 0
       ? t("Tag: todas")
@@ -198,8 +218,12 @@ export function FilterBar({ filters, onChange, leads, settings }: FilterBarProps
   const motivosPerdidos = useMemo(() => {
     const set = new Set<string>();
     for (const l of leads) if (l.status === "lost" && l.lost_reason) set.add(l.lost_reason);
+    if (semQuadro) {
+      for (const opcao of opcoesDeMotivoDePerda(motivosDoFunil(settings))) set.add(opcao.valor);
+      if (filters.lostReason) set.add(filters.lostReason);
+    }
     return Array.from(set).sort((a, b) => a.localeCompare(b, "pt-BR"));
-  }, [leads]);
+  }, [leads, semQuadro, settings, filters.lostReason]);
   const categoriasPerdidas = useMemo(() => {
     /**
      * AS CATEGORIAS DO FUNIL ENTRAM AQUI (#4437). A conta antiga era só o que

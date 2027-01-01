@@ -17,7 +17,8 @@ Aí o relógio precisa vir de fora, batendo `POST /api/v1/system/relogio/tick`.
 ### ⚠️ O relógio HTTP não substitui o `scheduler` — ele é um subconjunto
 
 O tick executa a lista `TAREFAS_DO_RELOGIO` de `lib/relogio/tarefas.ts`, que é o
-mínimo para follow-up, fila e dreno de eventos não pararem. O resto do crontab
+mínimo para follow-up, fila e dreno de eventos não pararem. A dos Trabalhadores só
+roda com esse módulo instalado. O resto do crontab
 (agenda, dispatcher do agente, retenção, watchers…) **não roda** neste caminho.
 Para ver hoje, na sua árvore, o que fica de fora:
 

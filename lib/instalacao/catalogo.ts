@@ -134,8 +134,7 @@ export const CATALOGO_DA_INSTALACAO: readonly ChaveDaInstalacao[] = [
   {
     chave: "RESEND_API_KEY",
     rotulo: "Chave do serviço de e-mail",
-    explicacao:
-      "Sem ela o sistema não consegue enviar e-mail nenhum — nem convite para a equipe, nem recuperação de senha.",
+    explicacao: "Autoriza o sistema a enviar e-mail por este serviço.",
     grupo: "email",
     natureza: "segredo",
     controle: "edita",
@@ -266,6 +265,26 @@ export const CATALOGO_DA_INSTALACAO: readonly ChaveDaInstalacao[] = [
     telaDona: "cobranca",
   },
   {
+    chave: "POLAR_ACCESS_TOKEN",
+    rotulo: "Token do Polar",
+    explicacao:
+      "O token de organização do Polar (começa com polar_oat_), precedido do ambiente: teste (sandbox) ou producao. Sandbox e produção são contas separadas no Polar, cada uma com o seu token.",
+    grupo: "integracao",
+    natureza: "segredo",
+    controle: "edita",
+    telaDona: "cobranca",
+  },
+  {
+    chave: "POLAR_WEBHOOK_SECRET",
+    rotulo: "Segredo dos avisos de pagamento do Polar",
+    explicacao:
+      "Confere que um aviso de pagamento veio mesmo do Polar. É criado quando você conecta o token: o sistema cadastra o aviso no Polar sozinho.",
+    grupo: "integracao",
+    natureza: "segredo",
+    controle: "edita",
+    telaDona: "cobranca",
+  },
+  {
     chave: "EFI_WEBHOOK_TOKEN",
     rotulo: "Token dos avisos de pagamento do Efi",
     explicacao:
@@ -280,7 +299,7 @@ export const CATALOGO_DA_INSTALACAO: readonly ChaveDaInstalacao[] = [
   {
     chave: "NEXT_PUBLIC_SUPABASE_URL",
     rotulo: "Endereço do banco de dados",
-    explicacao: "Onde ficam todos os seus dados.",
+    explicacao: "O endereço que o sistema usa para ler e gravar.",
     grupo: "banco",
     natureza: "texto",
     controle: "diagnostico",
@@ -314,8 +333,7 @@ export const CATALOGO_DA_INSTALACAO: readonly ChaveDaInstalacao[] = [
   {
     chave: "INTERNAL_SECRET",
     rotulo: "Senha das tarefas automáticas",
-    explicacao:
-      "Protege as rotinas que rodam sozinhas — cobrança de follow-up, limpeza, verificações.",
+    explicacao: "Protege as rotinas que rodam sozinhas, como cobrança de follow-up e limpeza.",
     grupo: "seguranca",
     natureza: "segredo",
     controle: "diagnostico",
@@ -328,8 +346,7 @@ export const CATALOGO_DA_INSTALACAO: readonly ChaveDaInstalacao[] = [
   {
     chave: "AI_CRED_AES_KEY",
     rotulo: "Chave que tranca as credenciais",
-    explicacao:
-      "É com ela que o sistema embaralha as senhas guardadas — inclusive as que você digita nesta tela.",
+    explicacao: "Cifra as senhas guardadas, inclusive as que você digita nesta tela.",
     grupo: "seguranca",
     natureza: "segredo",
     controle: "diagnostico",

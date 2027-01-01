@@ -15,11 +15,12 @@ import { requireSupportWrite } from "@/lib/impersonate/support";
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 
+import { ApiError } from "@/lib/api/types";
 import { ok, fail } from "@/lib/api/wrappers";
-import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { createClient } from "@/lib/supabase/server";
 import { rollbackFollowupFlowSchema } from "@/lib/followup/api-schemas";
+import { reverterFluxo } from "@/lib/followup/publicar-fluxo";
 import { traduzir } from "@/lib/i18n/dicionario";
 
 export const dynamic = "force-dynamic";
@@ -58,51 +59,15 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     });
   }
 
-  const supabase = await createClient();
-  const { data: pointer, error: fetchErr } = await supabase
-    .from("followup_flow_pointers")
-    .select("id")
-    .eq("id", id)
-    .eq("organization_id", activeOrg.orgId)
-    .maybeSingle();
-  if (fetchErr) return fail("internal_error", fetchErr.message, 500, { requestId });
-  if (!pointer) return fail("not_found", t("Fluxo não encontrado."), 404, { requestId });
-
-  const { data: version, error: versionErr } = await supabase
-    .from("followup_flow_versions")
-    .select("id")
-    .eq("id", parsed.data.version_id)
-    .eq("organization_id", activeOrg.orgId)
-    .eq("pointer_id", id)
-    .maybeSingle();
-  if (versionErr) return fail("internal_error", versionErr.message, 500, { requestId });
-  if (!version) return fail("not_found", t("Version não encontrada."), 404, { requestId });
-
-  const { data: updated, error: updErr } = await supabase
-    .from("followup_flow_pointers")
-    .update({
-      active_version_id: version.id,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", id)
-    .eq("organization_id", activeOrg.orgId)
-    .select("id, status, active_version_id, updated_at")
-    .single();
-  if (updErr || !updated) {
-    return fail("internal_error", updErr?.message ?? "followup_flow_rollback_failed", 500, {
-      requestId,
-    });
+  try {
+    const updated = await reverterFluxo(
+      await createClient(),
+      { orgId: activeOrg.orgId, userId: user.id, requestId, t },
+      { pointerId: id, versionId: parsed.data.version_id },
+    );
+    return ok(updated, { requestId });
+  } catch (err) {
+    if (!(err instanceof ApiError)) throw err;
+    return fail(err.code, err.message, err.status, { requestId });
   }
-
-  void audit({
-    action: "followup_flow.rolled_back",
-    actorUserId: user.id,
-    organizationId: activeOrg.orgId,
-    resourceType: "followup_flow_pointer",
-    resourceId: id,
-    requestId,
-    metadata: { version_id: version.id },
-  });
-
-  return ok(updated, { requestId });
 }

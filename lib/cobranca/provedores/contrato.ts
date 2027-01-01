@@ -129,6 +129,11 @@ export interface AdaptadorDeCobranca {
    */
   clienteExiste(clienteRef: string): Promise<boolean>;
   /**
+   * O país deste cliente soma o imposto POR CIMA do preço do plano? Só quem
+   * vende como comerciante registrado (Polar) sabe. Ausente = o preço é o que se cobra.
+   */
+  impostoPorFora?(clienteRef: string): Promise<boolean>;
+  /**
    * null = inválido. Corpo CRU. Tempo constante. Nunca lança.
    *
    * `url` é a URL do aviso COMO CHEGOU. Stripe e Asaas autenticam no cabeçalho e
@@ -145,6 +150,8 @@ export interface AdaptadorDeCobranca {
     trialAte: Date | null;
     urlDeVolta: string;
     chaveIdempotencia: string;
+    /** O idioma da EMPRESA (`organizations.locale`), para o checkout falar a língua dela. Quem não traduz ignora. */
+    idioma?: string | null;
   }): Promise<{ url: string; expiraEm: Date | null; assinaturaRef: string | null; sessaoId: string | null }>;
   iniciarAjusteProporcional(p: { clienteRef: string; orgId: string; plano: PlanoParaProvedor; valorCents: number; chaveIdempotencia: string; urlDeVolta: string }): Promise<{ pagamentoRef: string; url: string }>;
   lerPagamentoProporcional(pagamentoRef: string): Promise<"pendente" | "pago" | "encerrado">;

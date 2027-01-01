@@ -34,6 +34,7 @@ const COLUNAS: Array<[string, unknown]> = [
   ["proposal_ai_draft_enabled", false],
   ["inbound_debounce_ms", 5000],
   ["reply_min_interval_ms", 30000],
+  ["voz_max_por_conversa", 3],
 ];
 
 async function linha(id: string) {

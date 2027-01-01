@@ -83,7 +83,7 @@ export interface ZernioInboundMessage {
   attachments: { type: string; url: string }[];
   /**
    * A mensagem só trazia anexo sem link: não há texto nem arquivo, mas ela
-   * existiu. Só a leitura das redes sociais preenche (#7364).
+   * existiu. Preenchido pelos leitores das redes sociais e do WhatsApp (#7364, #7381).
    */
   anexoSemLink?: { type: string };
   sentAt: string | null;
@@ -251,11 +251,18 @@ export function parseZernioInbound(payload: unknown): ZernioInboundMessage | nul
   if (!conversationId || !externalId) return null;
 
   const anexosBrutos = Array.isArray(m.attachments) ? m.attachments : [];
-  const attachments = anexosBrutos
+  const anexos = anexosBrutos
     .map((a) => obj(a))
     .filter((a): a is Bruto => a !== null)
-    .map((a) => ({ type: str(a.type) ?? "file", url: str(a.url) ?? "" }))
-    .filter((a) => a.url.length > 0);
+    .map((a) => ({ type: str(a.type) ?? "file", url: str(a.url) ?? "" }));
+  const attachments = anexos.filter((a) => a.url.length > 0);
+  const text = str(m.text);
+  // #7381: sem texto nem link, ainda há um arquivo anunciado. O ingest já
+  // sabe gravar esse caso como mídia indisponível, sem inventar um corpo.
+  const anexoSemLink =
+    attachments.length === 0 && !text?.trim() && anexos[0]
+      ? { type: anexos[0].type }
+      : undefined;
 
   const saida = str(m.direction) === "outgoing";
 
@@ -268,8 +275,9 @@ export function parseZernioInbound(payload: unknown): ZernioInboundMessage | nul
     conversationId,
     externalId,
     accountId: str(obj(p.account)?.id) ?? str(obj(p.account)?.accountId) ?? str(p.accountId),
-    text: str(m.text),
+    text,
     attachments,
+    ...(anexoSemLink ? { anexoSemLink } : {}),
     sentAt: str(m.sentAt),
     // ─── De quem é o CONTATO, e por que depende da direção ─────────────────
     //

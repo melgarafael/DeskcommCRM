@@ -7,8 +7,13 @@ operador) precisa entrar com conta Google, GitHub ou Facebook desde 24/08/2023
 ([blog do Jitsi](https://jitsi.org/blog/authentication-on-meet-jit-si/)); num
 servidor próprio, a regra é a dele.
 
-A feature nasce **desligada**. Sem `JITSI_SERVER_URL` no `.env`, o botão não
-renderiza: a tela fica igual a de antes, sem aviso e sem erro (`lib/video/jitsi.ts`).
+A feature nasce **desligada**. Liga-se em **Admin › Recursos opcionais › Servidor**
+(`/admin/sistema?aba=servidor`): a chave liga e desliga na hora, e o campo troca o
+endereço do servidor. Sem linha salva na tela vale o `JITSI_SERVER_URL` do `.env`;
+sem nenhum dos dois, o botão não renderiza (`lib/video/servidor.ts`).
+
+A mesma linha mostra **Sem resposta** quando o servidor configurado não abre uma
+sala. Desligar guarda o endereço, e o botão some para todas as empresas até religar.
 
 ## Para que serve, medido
 
@@ -111,7 +116,7 @@ trava que não se aplicou.
 
 ### Por que a URL vem de runtime
 
-`JITSI_SERVER_URL` entra no payload do `<PublicEnvScript/>` e é lida por
+O endereço em vigor (tela, com `JITSI_SERVER_URL` como piso) entra no payload do `<PublicEnvScript/>` e é lida por
 `window.__PUBLIC_ENV__` — **não** por `NEXT_PUBLIC_*`. É a mesma razão da marca
 e do DSN do Sentry: quem dá hospedagem roda uma imagem **pré-buildada** e o
 valor do `next build` seria o errado. O defeito que ensinou a regra está no
@@ -130,18 +135,16 @@ passa pelo Zod de novo.
 ## Onde aparece para o dono do servidor
 
 `lib/recursos-opcionais/catalogo.ts` — linha **Videochamada (Jitsi Meet)**,
-nível `servidor`, ao lado de "Chamada de voz pelo WhatsApp". Desligado por
-padrão; `lib/recursos-opcionais/estado.ts` marca como ligado quando
-`JITSI_SERVER_URL` resolve para uma origem `http(s)`. O mesmo valor que liga o
-botão é o que a tela de Recursos opcionais mostra, então não há como as duas
-telas discordarem.
+nível `servidor`. `lib/recursos-opcionais/estado.ts` lê o mesmo
+`videochamadaDaInstalacao()` que liga o botão e ainda pergunta ao servidor se ele
+abre uma sala, então a tela de Recursos opcionais e a conversa não discordam.
 
 ## Limitações declaradas (não são acidentes)
 
 - **Sem gravação.** Nada é gravado, arquivado nem indexado. Não há `record`.
 - **Sem moderação/JWT do lado do Jitsi.** No servidor público, o moderador
   entra com conta, mas qualquer convidado com o link entra (e o link está no histórico da conversa). Quem precisa de
-  trava aponta `JITSI_SERVER_URL` para servidor próprio com JWT — a env aceita
+  trava aponta o endereço para servidor próprio com JWT — o campo aceita
   qualquer origem; o que muda é o endereço, não o desenho do produto.
 - **Não é videochamada do WhatsApp.** A Cloud API não expõe chamada de vídeo;
   o caminho aqui é link de navegador, que é o que o canal já entrega bem.
@@ -171,8 +174,8 @@ telas discordarem.
    `video-bloqueio`), testes em `tests/unit/videochamada-jitsi.test.ts`
    (servidor, `EH_HTTP`, prefixo `sala-`, aleatoriedade) e
    `tests/unit/videochamada-botao.test.tsx` (nova aba, janela, bloqueio).
-7. Configuração: uma env opcional (`JITSI_SERVER_URL`), validada e lida em
-   runtime; vazio = feature off. Nenhuma credencial, nenhum token.
+7. Configuração: chave e endereço em `platform_config`, pela tela; a env
+   opcional `JITSI_SERVER_URL` é o piso. Nenhuma credencial, nenhum token.
 8. Continuidade: o atendimento IA/humano, a busca na conversa e os demais
    botões do cabeçalho não mudam; o link é uma mensagem como outra qualquer.
 9. Retorno: falha de envio mostra "Não consegui enviar o link. Copie e cole na
@@ -186,6 +189,8 @@ telas discordarem.
 - `components/inbox/VideoCallButton.tsx` — botão, dialog, janela, copiar/enviar.
 - `components/inbox/ConversationHeader.tsx` — montagem, `bloqueio` e `encerrada`.
 - `lib/inbox/motivo-do-envio-bloqueado.ts` — os textos de bloqueio, os mesmos do composer.
+- `lib/video/servidor.ts` — chave, endereço e verificação do servidor.
+- `app/admin/(protected)/sistema/_videochamada.tsx` + `app/actions/settings/updateVideochamada.ts` — a tela.
 - `lib/env.ts` — `JITSI_SERVER_URL` validada (`.refine().catch()`).
 - `lib/recursos-opcionais/{catalogo,estado}.ts` — a linha no catálogo.
 - `app/public-env-script.tsx` + `types/public-env.d.ts` — injeção em runtime.

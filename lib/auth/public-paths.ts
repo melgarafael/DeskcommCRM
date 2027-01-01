@@ -178,6 +178,12 @@ export const PUBLIC_PATHS: RegExp[] = [
   // método é a própria rota, como sempre foi.
   /^\/api\/v1\/agenda\/agendamentos$/,
   /^\/api\/v1\/conversations\/open-with-contact$/,
+  // A LIGAÇÃO FEITA QUE NINGUÉM ATENDEU, avisada por um sistema de voz de fora
+  // do CRM. Só Bearer `dsk_…` com escopo `mcp:write`, resolvido por
+  // `lib/api/auth-dual.ts` DENTRO da rota
+  // (`app/api/v1/voice/ligacao-feita-nao-atendida/route.ts`), que recusa a
+  // sessão. Âncora `$`: nenhum irmão de `/api/v1/voice` entra de carona.
+  /^\/api\/v1\/voice\/ligacao-feita-nao-atendida$/,
   // CRIAÇÃO DE RASCUNHO SUGERIDO SERVER-TO-SERVER (issue #1611). Mesma
   // dualidade da linha acima: sessão OU Bearer `dsk_…` com escopo `mcp:write`,
   // resolvida por `lib/api/auth-dual.ts` DENTRO da rota
@@ -258,6 +264,11 @@ export const PUBLIC_PATHS: RegExp[] = [
   // este caminho exato: `/api/v1/extensions/` tem irmãos de sessão (`[id]/segredo`, `install`, etc.) que
   // não podem nascer públicos de carona.
   /^\/api\/v1\/extensions\/token$/,
+  // EXECUTOR DOS TRABALHADORES DE IA (módulo opcional): o contêiner não tem cookie. A identidade é o
+  // `TRABALHADORES_SECRET`, conferido DENTRO de cada rota (`lib/trabalhadores/executor-porta.ts`) em
+  // tempo constante. Só os sete caminhos do protocolo.
+  /^\/api\/v1\/trabalhadores\/executor\/(estado|reivindicar|sinal|encerrar)$/,
+  /^\/api\/v1\/trabalhadores\/executor\/modelo\/(anthropic\/v1\/messages(\/count_tokens)?|openai\/v1\/responses)$/,
   // LEITURA DOS EVENTOS DO MÓDULO `connected` (spec 33, F5). Mesma identidade da busca de token: assinatura
   // HMAC `X-Module-*`, conferida DENTRO da rota (`app/api/v1/extensions/events/route.ts`), mais a
   // autorização do par organização × instalação pelo banco. Só este caminho exato, pelo mesmo motivo.

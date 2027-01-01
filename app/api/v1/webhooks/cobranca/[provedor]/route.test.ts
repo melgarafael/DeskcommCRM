@@ -195,6 +195,17 @@ describe("webhook da cobrança", () => {
     expect(doLog("insert")).toHaveLength(1);
   });
 
+  it("⭐ Polar também assina cada aviso: cliente desconhecido grava o ponteiro, sem passar pelo balde de desconhecidos", async () => {
+    h.sinal = { eventoId: "polar_evt_1", tipo: "subscription.updated", clienteRef: "cli_polar_1" };
+    m.dona = null;
+    h.permitido = false;
+    expect((await pedido("polar")).status).toBe(200);
+    expect(h.baldes).toEqual([]);
+    expect(gravado()).toMatchObject({ provider: "polar", external_id: "polar_evt_1", organization_id: null });
+    expect(argumentos(doLog("update")[0]!, "update")?.[0]).toMatchObject({ status: "error", error_message: "cliente_desconhecido" });
+    expect(emits()).toEqual([]);
+  });
+
   it("⭐ a leitura da empresa falha: 500 com o ponteiro received e o motivo, o erro no log, e sem emitir", async () => {
     m.erroDona = true;
     expect((await pedido()).status).toBe(500);
