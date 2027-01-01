@@ -178,7 +178,7 @@ export const agendaTipo: Operacao<AgendaTipo> = {
             ...(item.depois as z.infer<typeof camposSchema> & { is_active: boolean }),
             id: idDoItem(item, "tipo"),
           })
-        : await alterarTipoDeAgendamento(ctx.admin, ator, { ...(item.depois as Campos), id: item.alvo_id as string });
+        : await trocarSeNinguemMexeu(ctx, item.alvo_id as string, item.antes ?? {}, item.depois, "mudou_desde_a_previa");
     if (!r.ok) throw recusar(ctx, r);
     return reciboDoTipo(item, r.data.id);
   },
@@ -196,15 +196,29 @@ export const agendaTipo: Operacao<AgendaTipo> = {
   },
 
   async reverter(ctx, _proposta, item) {
-    const r = await alterarTipoDeAgendamento(
-      ctx.admin,
-      { organizationId: ctx.orgId, actor: atorDe(ctx), apiTokenId: null },
-      { ...(item.antes as Campos), id: item.alvo_id as string },
-    );
+    const r = await trocarSeNinguemMexeu(ctx, item.alvo_id as string, item.depois, item.antes ?? {}, "mudou_desde_a_aplicacao");
     if (!r.ok) throw recusar(ctx, r);
     return { alvo_tipo: "tipo_de_agendamento", alvo_id: r.data.id, detalhe: { antes: item.depois } };
   },
 };
+
+/** A edição salva na tela entre a conferência e esta gravação fica: compara os valores, e grava só sobre a linha que leu. */
+async function trocarSeNinguemMexeu(
+  ctx: CtxOperacao, id: string, de: Record<string, unknown>, para: Record<string, unknown>,
+  motivo: "mudou_desde_a_previa" | "mudou_desde_a_aplicacao",
+) {
+  const mexeram = () => new ApiError(409, "state_conflict", { motivo }, ctx.requestId);
+  const linha = await lerLinha<Record<string, unknown> & { updated_at: string }>(ctx, "calendar_event_types", id, `${COLUNAS_DO_TIPO}, updated_at`);
+  if (linha && !mesmosValores(linha, de)) throw mexeram();
+  const r = await alterarTipoDeAgendamento(
+    ctx.admin,
+    { organizationId: ctx.orgId, actor: atorDe(ctx), apiTokenId: null },
+    { ...(para as Campos), id },
+    linha?.updated_at,
+  );
+  if (!r.ok && r.code === "state_conflict") throw mexeram();
+  return r;
+}
 
 const reciboDoTipo = (item: { antes: Record<string, unknown> | null }, id: string): Recibo => ({
   alvo_tipo: "tipo_de_agendamento",
