@@ -7,7 +7,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { avancarEnsaios, criarEnsaio, type MotorDoEnsaio } from "@/lib/trabalhadores/ensaio/ensaio";
 import { SERVICOS } from "@/lib/trabalhadores/ferramentas/ligacao";
 import type { CtxDoTrabalhador } from "@/lib/trabalhadores/ferramentas/servicos";
-import type { QuemPropoe } from "@/lib/trabalhadores/propostas/criar";
+import { proporMudanca, type QuemPropoe } from "@/lib/trabalhadores/propostas/criar";
 
 import { bancoDasOperacoes } from "../support/operacoes-pg";
 import { agenteNoAr, decidir, pedir, pessoaDe, propondo, versaoDoAgente } from "../support/propostas-pg";
@@ -100,6 +100,18 @@ async function naFila() {
   await pedirTeste(p.t, { proposta_id: p.proposta });
   await encerrar(p.t);
   await rodar();
+  expect(await execucoes(p.tarefa)).toEqual(["concluida", "na_fila"]);
+  return p;
+}
+/** A pessoa pausa enquanto testa e retoma depois: a volta entra na fila pelo botão, e não pelo aviso do teste. */
+async function retomada(antesDeRetomar: (tarefaId: string) => Promise<unknown> = async () => null) {
+  const p = await comProposta();
+  await pedirTeste(p.t, { proposta_id: p.proposta });
+  await encerrar(p.t);
+  await mudar(e, p.tarefa, "pausar");
+  await rodar();
+  await antesDeRetomar(p.tarefa);
+  await mudar(e, p.tarefa, "retomar");
   expect(await execucoes(p.tarefa)).toEqual(["concluida", "na_fila"]);
   return p;
 }
@@ -391,16 +403,45 @@ describe("não volta", () => {
     expect((await reivindicarSempre()).tarefa_id).toBe(tarefa);
   });
 
+  it("pausada e retomada depois do teste: aprovar também tira a volta da fila", async () => {
+    const { tarefa, proposta: id } = await retomada();
+    await decidir(admin, e.org, id, dono, "aprovar");
+    expect([await estado(tarefa), await execucoes(tarefa)]).toEqual(["em_revisao", ["concluida", "cancelada"]]);
+    expect(await reivindicar()).toBeNull();
+  });
+
+  it("pausada e retomada depois do teste: quem pediu perde o acesso, e a proposta e a medição ficam", async () => {
+    const { tarefa, proposta: id } = await retomada();
+    const medicao = await medir(tarefa, id);
+    await SEM_ACESSO();
+    for (let n = 0; n < 3; n += 1) await varrer();
+    expect([await estado(tarefa), await proposta(id), await avaliacao(medicao)]).toEqual(["em_revisao", "em_revisao", "agendada"]);
+    expect(await execucoes(tarefa)).toEqual(["concluida", "cancelada/autor_sem_acesso"]);
+  });
+
+  it("retomada com um pedido de ajuste por ler não é volta do teste: a decisão não a tira da fila", async () => {
+    const { tarefa, proposta: id } = await retomada((t) => comentar(e, t, "pedido_de_ajuste"));
+    expect(await liberada(tarefa)).toEqual([]);
+    await decidir(admin, e.org, id, dono, "rejeitar");
+    expect(await execucoes(tarefa)).toEqual(["concluida", "na_fila"]);
+    expect((await reivindicarSempre()).tarefa_id).toBe(tarefa);
+  });
+
   it("decidir com a volta já rodando: ela termina, e não prepara outra proposta no lugar da decidida", async () => {
     const { tarefa, proposta: id } = await naFila();
     const volta = await reivindicarSempre();
     const quem = { orgId: e.org, tarefaId: tarefa, execucaoId: volta.execucao_id, trabalhadorId: e.trabalhador, autor: e.autor, funcoes: ["treinador"], autonomia: 4, requestId: "r" } as QuemPropoe;
-    const outra = (texto: string) => pedir(admin, quem, "agente.alterar", { agent_id: a.agente, instrucoes: { anexar_ao_final: texto } });
+    const outra = (texto: string, substituiId?: string) => proporMudanca(admin, pool, quem, {
+      operacao: "agente.alterar", conteudo: { agent_id: a.agente, instrucoes: { anexar_ao_final: texto } }, titulo: "Mudança fictícia", justificativa: null, substituiId });
     // Controle: antes da decisão, ela ainda pode preparar.
-    await outra("Entrega em três dias.");
+    const emRevisao = await outra("Entrega em três dias.");
     await decidir(admin, e.org, id, dono, "rejeitar");
     await expect(outra("Entrega em quatro dias.")).rejects.toMatchObject({ codigo: "proposta_ja_decidida" });
+    await expect(outra("Entrega em quatro dias.", id)).rejects.toMatchObject({ codigo: "proposta_ja_decidida" });
     expect(await valor("select count(*)::int from public.trabalhadores_propostas where tarefa_id = $1", [tarefa])).toBe(2);
+    // A outra proposta da tarefa ainda espera decisão: essa ela pode trocar.
+    const trocada = await outra("Entrega em seis dias.", emRevisao.id);
+    expect([await proposta(emRevisao.id), await proposta(trocada.id)]).toEqual(["substituida", "em_revisao"]);
     // A pessoa pede outra coisa: aí ela pode.
     await comentar(e, tarefa, "pedido_de_ajuste");
     await outra("Entrega em cinco dias.");

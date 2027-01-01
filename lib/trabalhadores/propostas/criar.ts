@@ -138,7 +138,6 @@ export async function proporMudanca(
     const situacao = await travarTarefa(db, quem.orgId, quem.tarefaId);
     await exigirLigada(db, quem.orgId);
     if (["concluida", "falhou", "cancelada"].includes(situacao)) throw new RecusaDeProposta("tarefa_encerrada");
-    if (await decididaEnquantoLia(db, quem.orgId, quem)) throw new RecusaDeProposta("proposta_ja_decidida");
     const { rows: anteriores } = await db.query<{ id: string }>(
       `select id from public.trabalhadores_propostas
         where organization_id = $1 and tarefa_id = $2
@@ -147,6 +146,8 @@ export async function proporMudanca(
         order by created_at desc limit 1`,
       [quem.orgId, quem.tarefaId, pedido.substituiId ?? null, operacao.chave],
     );
+    // Trocar uma que ainda espera decisão, ou que voltou para ajuste, continua valendo.
+    if (!anteriores[0] && (await decididaEnquantoLia(db, quem.orgId, quem))) throw new RecusaDeProposta("proposta_ja_decidida");
     if (pedido.substituiId && !anteriores[0]) throw new RecusaDeProposta("proposta_inexistente");
     // A tarefa que corrige um achado já diz de onde a proposta nasceu, mesmo que o trabalhador não repita.
     const { rows: origem } = await db.query<{ id: string }>(

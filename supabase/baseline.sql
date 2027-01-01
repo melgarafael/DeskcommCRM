@@ -105691,6 +105691,7 @@ declare
   v_trabalhador uuid;
   v_dependencia text;
   v_pendencia text;
+  v_nova uuid;
 begin
   perform pg_advisory_xact_lock(hashtext('trabalhadores_fila'));
   if not public.fn_trabalhadores_autor_vale(p_org, p_autor) then raise exception 'trabalhadores_autor_sem_acesso'; end if;
@@ -105741,7 +105742,14 @@ begin
        where organization_id = p_org and id = p_tarefa;
     elsif v_tarefa.situacao = 'pausada' and not public.fn_trabalhadores_filhas_abertas(p_org, p_tarefa)
           and public.fn_trabalhadores_pedido_novo(p_org, p_tarefa) then
-      perform public.fn_trabalhadores_enfileirar(p_org, p_tarefa, p_autor);
+      v_nova := public.fn_trabalhadores_enfileirar(p_org, p_tarefa, p_autor);
+      -- Sem recado da pessoa por ler, ela volta só pelo teste que terminou durante a pausa.
+      if not exists (select 1 from public.trabalhadores_comentarios
+                      where organization_id = p_org and tarefa_id = p_tarefa and tipo in ('resposta', 'pedido_de_ajuste')
+                        and created_at > (select max(iniciada_em) from public.trabalhadores_execucoes
+                                           where organization_id = p_org and tarefa_id = p_tarefa)) then
+        perform public.fn_trabalhadores_evento(p_org, p_tarefa, v_nova, 'tarefa_liberada', 'servidor', null, '{"motivo": "teste_terminou"}');
+      end if;
     elsif v_tarefa.situacao = 'pausada' and (v_pendencia is not null or (
             select situacao from public.trabalhadores_execucoes where organization_id = p_org and tarefa_id = p_tarefa and iniciada_em is not null
              order by tentativa desc limit 1) = 'concluida') then

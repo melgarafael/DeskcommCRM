@@ -1,4 +1,4 @@
--- manifest: **Trabalhadores: a tarefa volta sozinha quando o teste que o trabalhador pediu termina.** Hoje o teste roda depois da execução e ninguém lê o resultado. `fn_trabalhadores_teste_pedido` (nova) lê a marca `volta` que o aplicativo grava em `ensaio_iniciado`; com teste aberto, `fn_trabalhadores_pendencia` segura a tarefa em `acompanhando` (e a mãe com ela), por 24 horas no máximo; `fn_trabalhadores_entregou` aceita a execução que parou para esperar o teste, menos a que deixou análise pela metade; `fn_trabalhadores_pedido_novo`, `fn_trabalhadores_acordar` e `fn_trabalhadores_assentar` abrem uma execução por teste terminado, e `fn_trabalhadores_so_o_teste` (nova) reconhece essa execução: `fn_trabalhadores_decidir` a tira da fila quando a pessoa decide, `fn_trabalhadores_fechar` a encerra sem cancelar a tarefa, a proposta nem a medição, e `fn_trabalhadores_varrer` recolhe a tarefa em revisão com teste por ler. `fn_trabalhadores_rotina_proxima` deixa de tirar a espera pelo login quando alguém muda o horário ou o fuso da rotina, o que fechava e reabria o aviso. Sem tabela, coluna nem linha mudada; evento sem a marca vale como antes. Parte das versões da 9860. O baseline traz as mesmas funções no bloco do módulo.
+-- manifest: **Trabalhadores: a tarefa volta sozinha quando o teste que o trabalhador pediu termina.** Hoje o teste roda depois da execução e ninguém lê o resultado. `fn_trabalhadores_teste_pedido` (nova) lê a marca `volta` que o aplicativo grava em `ensaio_iniciado`; com teste aberto, `fn_trabalhadores_pendencia` segura a tarefa em `acompanhando` (e a mãe com ela), por 24 horas no máximo; `fn_trabalhadores_entregou` aceita a execução que parou para esperar o teste, menos a que deixou análise pela metade; `fn_trabalhadores_pedido_novo`, `fn_trabalhadores_acordar` e `fn_trabalhadores_assentar` abrem uma execução por teste terminado, e `fn_trabalhadores_so_o_teste` (nova) reconhece essa execução: `fn_trabalhadores_decidir` a tira da fila quando a pessoa decide, `fn_trabalhadores_fechar` a encerra sem cancelar a tarefa, a proposta nem a medição, e `fn_trabalhadores_varrer` recolhe a tarefa em revisão com teste por ler. `fn_trabalhadores_mudar` marca do mesmo jeito a volta que a pessoa abre ao retomar uma tarefa pausada. `fn_trabalhadores_rotina_proxima` deixa de tirar a espera pelo login quando alguém muda o horário ou o fuso da rotina, o que fechava e reabria o aviso. Sem tabela, coluna nem linha mudada; evento sem a marca vale como antes. Parte das versões da 9860. O baseline traz as mesmas funções no bloco do módulo.
 
 -- O teste que o trabalhador pediu nesta tarefa e que o traz de volta. 'aberto': ainda compara. 'por_ler': terminou depois que a
 -- última execução começou, e ninguém leu. Só conta o pedido que o aplicativo marcou com `volta`; o de uma pessoa não tem a marca.
@@ -306,6 +306,111 @@ begin
 end;
 $f$;
 revoke execute on function public.fn_trabalhadores_entregou(uuid, uuid) from public, anon, authenticated, service_role;
+
+create or replace function public.fn_trabalhadores_mudar(p_org uuid, p_tarefa uuid, p_acao text, p_autor uuid)
+returns text language plpgsql security definer set search_path = public, pg_temp as $f$
+declare
+  v_tarefa record;
+  v_execucao record;
+  v_trabalhador uuid;
+  v_dependencia text;
+  v_pendencia text;
+  v_nova uuid;
+begin
+  perform pg_advisory_xact_lock(hashtext('trabalhadores_fila'));
+  if not public.fn_trabalhadores_autor_vale(p_org, p_autor) then raise exception 'trabalhadores_autor_sem_acesso'; end if;
+  perform public.fn_trabalhadores_travar(p_org, p_tarefa);
+  select situacao, motivo, trabalhador_id, tipo into v_tarefa from public.trabalhadores_tarefas where organization_id = p_org and id = p_tarefa;
+  if not found then raise exception 'trabalhadores_tarefa_inexistente'; end if;
+  if v_tarefa.situacao in ('concluida', 'cancelada') or (v_tarefa.situacao = 'falhou' and p_acao = 'cancelar') then
+    raise exception 'trabalhadores_tarefa_encerrada';
+  end if;
+  select id, situacao into v_execucao from public.trabalhadores_execucoes
+   where organization_id = p_org and tarefa_id = p_tarefa and situacao in ('na_fila', 'rodando', 'parando');
+
+  if p_acao = 'pausar' then
+    if v_tarefa.situacao in ('falhou', 'pausada') then raise exception 'trabalhadores_acao_indisponivel'; end if;
+    -- Pausada, ela já não espera a vez: o motivo da espera sai.
+    update public.trabalhadores_tarefas set situacao = 'pausada', motivo = case situacao when 'na_fila' then null else motivo end
+     where organization_id = p_org and id = p_tarefa;
+    if v_execucao.situacao = 'na_fila' then
+      perform public.fn_trabalhadores_fechar(p_org, v_execucao.id, 'cancelada', 'cancelada_pela_pessoa');
+    elsif v_execucao.situacao = 'rodando' then
+      update public.trabalhadores_execucoes set situacao = 'parando', motivo_falha = 'cancelada_pela_pessoa'
+       where organization_id = p_org and id = v_execucao.id;
+    end if;
+    perform public.fn_trabalhadores_evento(p_org, p_tarefa, null, 'tarefa_pausada', 'pessoa', p_autor);
+
+  elsif p_acao = 'retomar' then
+    if v_tarefa.situacao not in ('pausada', 'falhou')
+       and not (v_tarefa.situacao = 'bloqueada' and v_tarefa.motivo is not distinct from 'dependencia_falhou') then
+      raise exception 'trabalhadores_acao_indisponivel';
+    end if;
+    if v_execucao.situacao = 'parando' then raise exception 'trabalhadores_ainda_parando'; end if;
+    if public.fn_trabalhadores_limite_apagado(p_org, p_tarefa) then raise exception 'trabalhadores_limite_apagado'; end if;
+    if v_tarefa.tipo <> 'contribuir' then
+      perform public.fn_trabalhadores_conferir_titular(p_org, v_tarefa.trabalhador_id, p_autor);
+      perform public.fn_trabalhadores_conferir_responsaveis(p_org, p_tarefa);
+    end if;
+    if v_tarefa.situacao = 'bloqueada' then
+      -- Quem retoma uma tarefa bloqueada por falha de outra decidiu seguir sem ela, daqui em diante.
+      update public.trabalhadores_dependencias d set dispensada_em = now() from public.trabalhadores_tarefas o
+       where d.organization_id = p_org and d.tarefa_id = p_tarefa and d.dispensada_em is null
+         and o.organization_id = d.organization_id and o.id = d.depende_de_id and o.situacao in ('falhou', 'cancelada');
+    end if;
+    v_dependencia := public.fn_trabalhadores_dependencia(p_org, p_tarefa);
+    v_pendencia := public.fn_trabalhadores_pendencia(p_org, p_tarefa);
+    if v_tarefa.situacao <> 'falhou' and v_dependencia is not null then
+      update public.trabalhadores_tarefas
+         set situacao = 'bloqueada', motivo = case v_dependencia when 'dependencia_falhou' then v_dependencia end
+       where organization_id = p_org and id = p_tarefa;
+    elsif v_tarefa.situacao = 'pausada' and not public.fn_trabalhadores_filhas_abertas(p_org, p_tarefa)
+          and public.fn_trabalhadores_pedido_novo(p_org, p_tarefa) then
+      v_nova := public.fn_trabalhadores_enfileirar(p_org, p_tarefa, p_autor);
+      -- Sem recado da pessoa por ler, ela volta só pelo teste que terminou durante a pausa.
+      if not exists (select 1 from public.trabalhadores_comentarios
+                      where organization_id = p_org and tarefa_id = p_tarefa and tipo in ('resposta', 'pedido_de_ajuste')
+                        and created_at > (select max(iniciada_em) from public.trabalhadores_execucoes
+                                           where organization_id = p_org and tarefa_id = p_tarefa)) then
+        perform public.fn_trabalhadores_evento(p_org, p_tarefa, v_nova, 'tarefa_liberada', 'servidor', null, '{"motivo": "teste_terminou"}');
+      end if;
+    elsif v_tarefa.situacao = 'pausada' and (v_pendencia is not null or (
+            select situacao from public.trabalhadores_execucoes where organization_id = p_org and tarefa_id = p_tarefa and iniciada_em is not null
+             order by tentativa desc limit 1) = 'concluida') then
+      -- O trabalho ficou pronto enquanto ela estava pausada: não há o que refazer.
+      update public.trabalhadores_tarefas set situacao = coalesce(v_pendencia, 'em_execucao'), motivo = null
+       where organization_id = p_org and id = p_tarefa;
+      perform public.fn_trabalhadores_assentar(p_org, p_tarefa, p_autor);
+    else
+      perform public.fn_trabalhadores_enfileirar(p_org, p_tarefa, p_autor);
+    end if;
+    perform public.fn_trabalhadores_evento(p_org, p_tarefa, null, 'tarefa_retomada', 'pessoa', p_autor);
+
+  elsif p_acao = 'cancelar' then
+    perform public.fn_trabalhadores_cancelar(p_org, public.fn_trabalhadores_arvore(p_org, p_tarefa), p_tarefa, 'cancelada_pela_pessoa', p_autor);
+
+  elsif p_acao ~ '^atribuir:[0-9a-fA-F-]{36}$' then
+    v_trabalhador := substr(p_acao, 10)::uuid;
+    if v_execucao.situacao in ('rodando', 'parando') then raise exception 'trabalhadores_em_execucao'; end if;
+    if not exists (select 1 from public.trabalhadores_equipe
+                    where organization_id = p_org and id = v_trabalhador and situacao = 'ativo' and arquivado_em is null) then
+      raise exception 'trabalhadores_trabalhador_indisponivel';
+    end if;
+    if v_tarefa.tipo <> 'contribuir' then perform public.fn_trabalhadores_conferir_titular(p_org, v_trabalhador, p_autor); end if;
+    -- Quem escolheu o trabalhador responde pela vez que ainda não começou.
+    update public.trabalhadores_execucoes set autor = p_autor where organization_id = p_org and id = v_execucao.id;
+    update public.trabalhadores_tarefas set trabalhador_id = v_trabalhador, motivo = case situacao when 'na_fila' then null else motivo end
+     where organization_id = p_org and id = p_tarefa;
+    perform public.fn_trabalhadores_evento(p_org, p_tarefa, null, 'tarefa_atribuida', 'pessoa', p_autor,
+      jsonb_build_object('trabalhador_id', v_trabalhador));
+  else
+    raise exception 'trabalhadores_acao_invalida';
+  end if;
+  return (select situacao from public.trabalhadores_tarefas where organization_id = p_org and id = p_tarefa);
+end;
+$f$;
+revoke execute on function public.fn_trabalhadores_mudar(uuid, uuid, text, uuid) from public, anon, authenticated;
+grant execute on function public.fn_trabalhadores_mudar(uuid, uuid, text, uuid) to service_role;
 
 -- O que ninguém veio encerrar. Um registro com problema não impede os outros.
 create or replace function public.fn_trabalhadores_varrer()
