@@ -111,7 +111,7 @@ Os testes de correção contam nos mesmos limites. Antes de cada chamada, o CRM 
 
 A base de conhecimento é cadastrada por você, em **Agente de IA › Ver tudo em IA › Conhecimento**. O trabalhador não cadastra texto nem arquivo. Se quer um agente que responda com a sua tabela de preços, cadastre a tabela, espere ela ficar pronta e peça ao trabalhador para usar esse material no agente. A proposta mostra o nome de cada material, e a ligação só vale depois que você aprovar.
 
-O trabalhador liga o material ao criar um agente ou em um agente que já está no ar. Se o agente foi criado e ainda não foi publicado, marque você na tela dele, em **O que ele consulta antes de responder**.
+O trabalhador liga o material ao criar um agente ou ao mudar um que já existe. Você também pode marcar na tela do agente, em **O que ele consulta antes de responder**. Se o agente nunca foi publicado, a mudança que você aprova fica no rascunho dele, e o atendimento só muda quando você publicar. Antes de aprovar, dá para testar a mudança: o teste compara o rascunho de agora com a versão nova.
 
 Para preparar o material, o CRM precisa de uma chave da OpenAI, da OpenRouter ou do Google. Sem nenhuma delas, marque o material na tela do agente e, em **Como ele consulta esse material**, escolha **Leitura direta**.
 
@@ -133,6 +133,12 @@ Quando a equipe prepara uma mudança, ela aparece em **Aprovações** com o ante
 - **Aprovar e aplicar** tudo, ou desmarcar itens e aplicar só uma parte;
 - **Pedir ajuste**, escrevendo o que mudar;
 - **Rejeitar**.
+
+Quando a mudança coloca clientes em uma sequência, o quadro **O que o cliente vai receber** mostra o texto de cada mensagem, a espera entre elas e o número por onde saem, com quantos clientes em cada um. Quando é a IA que escreve na hora, aparece a orientação que ela recebe. Se um modelo não puder sair pelo número, a tela diz que a sequência para ali. Em número oficial, a tela também avisa que texto que não é modelo aprovado só sai até 24 horas depois da última mensagem do cliente. Passado esse prazo, a mensagem não chega e a sequência pode parar ali.
+
+Se a sequência ou um modelo mudar antes de o primeiro cliente entrar, a proposta é refeita para você ler de novo. Se mudar com o lote já em andamento, quem ainda não entrou fica de fora. Se um número mudar ou cair, só quem sairia por ele fica de fora. O cliente que passou a ser atendido por outro número também fica, sozinho. Quem ficou de fora precisa de uma proposta nova.
+
+O texto do modelo é lido na hora do envio, que pode ser dias depois: se alguém editar o modelo depois da aprovação, sai o texto novo.
 
 A proposta espera 72 horas. Depois disso, peça uma nova. Algumas mudanças só um administrador pode aprovar.
 

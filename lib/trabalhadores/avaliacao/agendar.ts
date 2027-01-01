@@ -30,6 +30,7 @@ interface Proposta {
   operacao: ChaveDeOperacao;
   situacao: SituacaoDaProposta;
   conteudo: unknown;
+  base: { versao_publicada?: string | null } | null;
 }
 interface Alvo extends AlvoDaAvaliacao {
   lead_id: string;
@@ -38,14 +39,17 @@ interface Alvo extends AlvoDaAvaliacao {
 const lerProposta = (admin: SupabaseClient, orgId: string, id: string) =>
   ler<Proposta | null>(
     "proposta",
-    admin.from("trabalhadores_propostas").select("id, tarefa_id, operacao, situacao, conteudo").eq("organization_id", orgId).eq("id", id).maybeSingle(),
+    admin.from("trabalhadores_propostas").select("id, tarefa_id, operacao, situacao, conteudo, base").eq("organization_id", orgId).eq("id", id).maybeSingle(),
   );
+
+/** Só mudou o rascunho de um agente nunca publicado: no atendimento não há o que medir. */
+const soNoRascunho = (p: Proposta): boolean => p.base?.versao_publicada === null;
 
 /** Chamar quando a proposta termina de ser aplicada. Repetir não agenda de novo. Devolve quantas agendou. */
 export async function agendarAvaliacoes(admin: SupabaseClient, orgId: string, propostaId: string): Promise<number> {
   const proposta = await lerProposta(admin, orgId, propostaId);
   if (!proposta || !["aplicada", "aplicada_em_parte"].includes(proposta.situacao)) return 0;
-  const aMedir = A_MEDIR[proposta.operacao] ?? [];
+  const aMedir = soNoRascunho(proposta) ? [] : (A_MEDIR[proposta.operacao] ?? []);
   if (aMedir.length === 0 || (await lerTarefa(admin, orgId, proposta.tarefa_id)).situacao === "cancelada") return 0;
   const semGrupo = (await grupoDe(admin, orgId, await itensAplicados(admin, orgId, propostaId))).length === 0;
   let agendadas = 0;
@@ -74,6 +78,9 @@ export async function avaliar(
       throw new RecusaDaAnalise("proposta_inexistente", "Esta proposta não faz parte desta tarefa.");
     }
     await exigirNoRecorte(ctx, proposta.conteudo, { quemSaiu: "ignora" });
+    if (soNoRascunho(proposta)) {
+      throw new RecusaDaAnalise("so_no_rascunho", "Esta mudança ficou no rascunho de um agente que não estava no ar. Ela não mudou o atendimento, e não há o que medir.");
+    }
   }
   const { avaliacao } = await agendar(admin, orgId, {
     tarefaId, execucaoId, propostaId: proposta_id ?? null, indicador, dias, agora: ctx.agora?.() ?? new Date(),

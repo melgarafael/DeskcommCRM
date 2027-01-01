@@ -105,6 +105,15 @@ describe("enrollFollowupFlow", () => {
     expect(result.ok).toBe(true);
   });
 
+  it("versão esperada: entra quando é a publicada, e recusa sem gravar nem abrir atendimento quando é outra", async () => {
+    const db = fakeDb({ id: POINTER, organization_id: ORG, status: "active", active_version_id: VERSION });
+    const inscrever = (versaoEsperada: string) =>
+      enrollFollowupFlow(db as never, { organizationId: ORG, pointerId: POINTER, contactId: CONTACT, actorUserId: null, requestId: "r1", versaoEsperada });
+    expect(await inscrever(randomUUID())).toMatchObject({ ok: false, code: "flow_version_changed", status: 409 });
+    expect(db.chamadas).toEqual({ inserts: 0, rpcs: 0 });
+    expect((await inscrever(VERSION)).ok).toBe(true);
+  });
+
   it("recusa fluxo que não está publicado", async () => {
     const db = fakeDb({
       id: POINTER,

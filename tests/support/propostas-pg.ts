@@ -22,8 +22,21 @@ export async function agenteNoAr(org: string, autor: string, prompt = "Atenda co
   return { agente, versao, canal, modelo };
 }
 
+/** Como fica depois de `agente.criar` e de uma pessoa escolher o número: pausado e só com o rascunho. */
+export async function agenteNuncaPublicado(org: string, autor: string, prompt = "Atenda com educação e tire dúvidas da loja.") {
+  const [agente, rascunho, canal] = [randomUUID(), randomUUID(), randomUUID()];
+  const modelo = await valor<string>("select model_id from public.ai_models where provider = 'anthropic' and deprecated_at is null order by model_id limit 1");
+  await pool.query(
+    `insert into public.channel_sessions (id, organization_id, waha_session_name, status, webhook_secret_encrypted) values ($1, $2, $3, 'WORKING', '\\x00')`,
+    [canal, org, `agente-${canal}`],
+  );
+  await pool.query("insert into public.ai_agents (id, organization_id, name, system_prompt, paused_at) values ($1, $2, 'Pós-venda', $3, now())", [agente, org, prompt]);
+  await versaoDoAgente({ org, agente, id: rascunho, numero: 1, prompt, modelo, canal, autor, status: "draft" });
+  return { agente, rascunho, canal, modelo };
+}
+
 export const versaoDoAgente = (v: {
-  org: string; agente: string; id: string; numero: number; prompt: string; modelo: string; canal: string; autor: string; status: string;
+  org: string; agente: string; id: string; numero: number; prompt: string; modelo: string; canal: string | null; autor: string; status: string;
 }) =>
   pool.query(
     `insert into public.ai_agent_versions (id, organization_id, agent_id, version_number, system_prompt, provider, model, channel_session_id, status, created_by)
