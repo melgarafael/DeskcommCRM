@@ -1231,7 +1231,9 @@ function PipelineEditor({
         diasDigitados < DIAS_MINIMO_DO_RECORTE ||
         diasDigitados > DIAS_MAXIMO_DO_RECORTE)
     ) {
-      toast.error(t("Escolha de 1 a 3650 dias para esconder os negócios encerrados do quadro."));
+      toast.error(
+        t("Escolha de 1 a 3650 dias para esconder os negócios encerrados do quadro e da Lista."),
+      );
       return;
     }
 
@@ -1694,12 +1696,12 @@ function PipelineEditor({
             checked={ocultarEncerrados}
             onChange={(e) => setOcultarEncerrados(e.target.checked)}
           />
-          {t("Esconder do quadro os negócios encerrados há mais de")}
+          {t("Esconder do quadro e da Lista os negócios encerrados há mais de")}
           <Input
             type="number"
             min={DIAS_MINIMO_DO_RECORTE}
             max={DIAS_MAXIMO_DO_RECORTE}
-            aria-label={t("Dias de encerrado para esconder do quadro")}
+            aria-label={t("Dias de encerrado para esconder do quadro e da Lista")}
             className="h-8 w-20 text-xs"
             disabled={!ocultarEncerrados}
             value={diasDosEncerrados}
@@ -1709,7 +1711,7 @@ function PipelineEditor({
         </label>
         <p className="text-xs text-muted-foreground">
           {t(
-            "Negócios abertos nunca são escondidos, e negócios encerrados sem data de encerramento ficam no quadro. Nada é apagado ou arquivado: desligar a opção traz todos de volta.",
+            "Negócios abertos nunca são escondidos, e negócios encerrados sem data de encerramento ficam no quadro e na Lista. Nada é apagado ou arquivado: desligar a opção traz todos de volta.",
           )}
         </p>
       </div>

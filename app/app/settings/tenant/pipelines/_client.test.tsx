@@ -1396,9 +1396,11 @@ describe("o recorte de encerrados antigos do quadro (#2995)", () => {
   });
 
   const caixa = () =>
-    screen.getByRole("checkbox", { name: /Esconder do quadro os negócios encerrados/i });
+    screen.getByRole("checkbox", { name: /Esconder do quadro e da Lista os negócios encerrados/i });
   const campoDeDias = () =>
-    screen.getByLabelText(/Dias de encerrado para esconder do quadro/i) as HTMLInputElement;
+    screen.getByLabelText(
+      /Dias de encerrado para esconder do quadro e da Lista/i,
+    ) as HTMLInputElement;
   const salvar = () =>
     fireEvent.click(screen.getByRole("button", { name: /Salvar vocabulário e campos/i }));
 
