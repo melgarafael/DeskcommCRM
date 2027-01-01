@@ -1096,6 +1096,11 @@ function PipelineEditor({
   // enquanto a pessoa cola; "Importar" o transforma em opções e o limpa.
   const [csvDeOpcoes, setCsvDeOpcoes] = useState<Record<string, string>>({});
   const [fields, setFields] = useState<CustomFieldDef[]>(camposDoFunil(pipeline.settings));
+  // Qual seletor "Mostrar só quando" está aberto (`campo-condição`). A lista de
+  // campos de cada seletor é a lista inteira, e o Radix monta o conteúdo de um
+  // seletor FECHADO também: com 100 campos eram ~10 mil itens montados para
+  // abrir o editor. Só o aberto monta a lista.
+  const [condicaoAberta, setCondicaoAberta] = useState<string | null>(null);
   /**
    * OS ATALHOS DO CARD (#3487) — os botões que abrem outro sistema com o dado
    * do cliente. O estado nasce do que está GRAVADO (não de uma lista vazia):
@@ -2151,6 +2156,8 @@ function PipelineEditor({
                 <div key={ci} className="flex flex-wrap items-center gap-2 text-xs">
                   <Select
                     value={condicao.campo || SEM_CONDICAO}
+                    open={condicaoAberta === `${i}-${ci}`}
+                    onOpenChange={(aberto) => setCondicaoAberta(aberto ? `${i}-${ci}` : null)}
                     onValueChange={(campo) => {
                       const next = [...fields];
                       next[i] = {
@@ -2166,17 +2173,23 @@ function PipelineEditor({
                     <SelectTrigger
                       aria-label={`${t("Campo da condição")} ${f.label || i + 1} ${ci + 1}`}
                     >
-                      <SelectValue placeholder={t("Sempre mostrar")} />
+                      {/* O rótulo vem daqui, e não do item: fechado, o item não existe. */}
+                      <SelectValue placeholder={t("Sempre mostrar")}>
+                        {condicao.campo
+                          ? fields.find((o) => o.key === condicao.campo)?.label || condicao.campo
+                          : t("Sempre mostrar")}
+                      </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value={SEM_CONDICAO}>{t("Sempre mostrar")}</SelectItem>
-                      {fields
-                        .filter((outra, j) => j !== i && outra.key.trim().length > 0)
-                        .map((outra) => (
-                          <SelectItem key={outra.key} value={outra.key}>
-                            {outra.label || outra.key}
-                          </SelectItem>
-                        ))}
+                      {condicaoAberta === `${i}-${ci}` &&
+                        fields
+                          .filter((outra, j) => j !== i && outra.key.trim().length > 0)
+                          .map((outra) => (
+                            <SelectItem key={outra.key} value={outra.key}>
+                              {outra.label || outra.key}
+                            </SelectItem>
+                          ))}
                     </SelectContent>
                   </Select>
                   {condicao.campo && (
