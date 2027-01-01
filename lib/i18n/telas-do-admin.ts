@@ -6,6 +6,22 @@
  * `traducoes/fr.json` e `traducoes/uk.json`.
  */
 export const TEXTOS_TELAS_DO_ADMIN = {
+  "Empresas que já existem ficam isentas até você escolher quem passa a pagar.": {
+    es: "Las empresas que ya existen quedan exentas hasta que elijas quién pasa a pagar.",
+    en: "Existing companies stay exempt until you choose who starts paying.",
+  },
+  "A consulta em massa sai do número da empresa e pode fazer o WhatsApp bloqueá-lo.": {
+    es: "La consulta masiva sale del número de la empresa y puede hacer que WhatsApp lo bloquee.",
+    en: "Bulk lookups go out from the company's number and can get it blocked by WhatsApp.",
+  },
+  "A senha do outro banco fica guardada neste servidor.": {
+    es: "La contraseña de la otra base queda guardada en este servidor.",
+    en: "The other database's password is stored on this server.",
+  },
+  "A imagem é publicada de verdade, e quem pediu para não ser incomodado pode vê-la.": {
+    es: "La imagen se publica de verdad, y quien pidió no ser molestado puede verla.",
+    en: "The image is really published, and people who asked not to be contacted may see it.",
+  },
   "Esta configuração não pode ser alterada por aqui.": {
     es: "Esta configuración no se puede cambiar desde aquí.",
     en: "This setting can't be changed here.",
