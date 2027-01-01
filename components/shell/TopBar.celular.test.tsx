@@ -26,6 +26,7 @@
  * de acessibilidade. A prova de pixel é a medição de bancada por
  * `getBoundingClientRect` em viewport emulado, registrada no corpo do PR.
  */
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -58,6 +59,10 @@ vi.mock("@/lib/i18n/IdiomaProvider", () => ({
 vi.mock("@/lib/theme", () => ({
   useTheme: () => ({ theme: "light", setTheme: vi.fn() }),
 }));
+// Pedido que nunca responde: o ícone de recados existe (ou não) pelo que o
+// SERVIDOR disse ao layout, antes de qualquer resposta desta rota.
+const pedidos = vi.hoisted(() => ({ get: vi.fn((_rota: string) => new Promise<never>(() => {})) }));
+vi.mock("@/lib/api/client", () => ({ apiClient: { get: pedidos.get, post: vi.fn(), patch: vi.fn() } }));
 vi.mock("react-hotkeys-hook", () => ({ useHotkeys: vi.fn() }));
 vi.mock("@/components/shell/CommandPalette", () => ({ CommandPalette: () => null }));
 // O seletor de idioma é vizinho do tema no menu do usuário; o que este arquivo
@@ -131,6 +136,44 @@ describe("o topo do celular em 320px", () => {
     // cabe e a issue manda preservar.
     expect(c).not.toContain("hidden");
     expect(c).not.toContain("sm:hidden");
+    // Sem recados o corte de 412px não existe: o topo de quem atende fica como era.
+    expect(c).not.toContain("max-[411px]:hidden");
+  });
+
+  it("sem recados (quem atende, ou o canal dormente): nenhum ícone, nenhuma gaveta, nenhum pedido", () => {
+    render(<TopBar />);
+    expect(document.getElementById("icone-de-recados")).toBeNull();
+    expect(screen.queryByRole("button", { name: /[Rr]ecados/ })).toBeNull();
+    expect(pedidos.get.mock.calls.filter(([rota]) => String(rota).includes("/recados"))).toEqual([]);
+  });
+
+  /**
+   * COM o ícone de recados (só o dono da instalação), o grupo da direita ganha
+   * 44px + 8px de vão. A conta de 360px, que fechava com 1px de folga, deixa de
+   * fechar — então o tema cede o lugar ao ícone até 411px, e o ícone é quem
+   * some abaixo de 360px. De 412px para cima cabem os dois.
+   */
+  it("com recados: o tema cede o lugar até 411px, e o ícone some abaixo de 360px", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <TopBar recados />
+      </QueryClientProvider>,
+    );
+    const tema = classes(screen.getByRole("button", { name: /^Tema:/ }));
+    expect(tema).toContain("max-[411px]:hidden");
+    expect(tema).not.toContain("max-[359px]:hidden");
+    expect(tema).not.toContain("hidden");
+
+    const icone = screen.getByRole("button", { name: "Recados da equipe que mantém este sistema" });
+    expect(icone.id).toBe("icone-de-recados");
+    const c = classes(icone);
+    expect(c).toContain("max-[359px]:hidden");
+    expect(c).not.toContain("hidden");
+    // Mesmo alvo do sino: 44px no toque, 36px de `lg` para cima.
+    expect(c).toEqual(expect.arrayContaining(["h-11", "w-11", "lg:h-9", "lg:w-9"]));
+    // Ao lado do sino, no mesmo grupo.
+    expect(icone.parentElement).toBe(screen.getByTestId("alerts-bell").parentElement);
+    expect(pedidos.get).toHaveBeenCalledWith("/api/v1/system/recados");
   });
 
   it("o grupo da direita é `shrink-0` e não cresce sobre a busca", () => {

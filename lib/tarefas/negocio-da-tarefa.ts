@@ -8,13 +8,10 @@
  * do TOKEN o cliente é a service role, que contorna a RLS por desenho, e o
  * embed devolveria o título de QUALQUER negócio apontado por `lead_id`.
  *
- * `crm_tasks.lead_id` é uma chave estrangeira simples (migration 0210): a
- * conferência de chave estrangeira do Postgres não passa pela RLS, então uma
- * tarefa de uma organização pode apontar para o negócio de outra. Com o embed
- * e a service role, o título desse negócio sairia na resposta — vazamento
- * entre organizações por uma consulta que nenhum `.eq("organization_id")` da
- * rota alcança, porque o filtro está na tabela de fora e a junção é do
- * PostgREST.
+ * O banco garante que o negócio de `crm_tasks.lead_id` é da organização da
+ * tarefa (gatilho da migration 9796). A leitura filtra a organização mesmo
+ * assim: a junção do embed é do PostgREST, e nenhum `.eq("organization_id")` da
+ * rota a alcança.
  *
  * ─── O remédio ──────────────────────────────────────────────────────────────
  *
@@ -34,7 +31,7 @@ import type { NegocioDaTarefa, Tarefa } from "@/lib/tarefas/tipos";
 
 /** As colunas que a tela lê, sem o negócio embutido. */
 export const COLUNAS_DA_TAREFA =
-  "id, organization_id, title, description, due_date, priority, status, lead_id, contact_id, demanda_id, assigned_to, created_by, recurrence, recurrence_source_id, created_at, updated_at";
+  "id, organization_id, title, description, due_date, priority, status, task_type, lead_id, contact_id, demanda_id, assigned_to, created_by, recurrence, recurrence_source_id, created_at, updated_at";
 
 /**
  * Quantos ids de negócio vão em cada consulta. Os ids viajam na URL do

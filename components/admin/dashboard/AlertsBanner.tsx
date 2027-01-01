@@ -13,27 +13,22 @@ export function AlertsBanner({ alerts }: AlertsBannerProps) {
   const t = useT();
   if (alerts.length === 0) {
     return (
-      <Card>
-        <CardContent className="flex items-center gap-3 py-5">
-          <CheckCircle className="h-5 w-5 text-emerald-500 shrink-0" />
-          <p className="text-sm text-muted-foreground">
-            {t("Nenhum alerta crítico no momento. Tudo certo!")}
-          </p>
-        </CardContent>
-      </Card>
+      // Uma linha, e não um cartão: a ausência de alerta não disputa a atenção com os
+      // números de cima. Ela existe para o silêncio não parecer falha de leitura.
+      <p className="flex items-center gap-2 text-sm text-text-muted">
+        <CheckCircle size={16} className="shrink-0 text-success-fg" aria-hidden />
+        {t("Nenhum alerta aberto nas empresas.")}
+      </p>
     );
   }
 
   const hasCritical = alerts.some((a) => a.severity === "critical");
-  const visible = alerts.slice(0, 10);
 
   return (
     <Card>
       <CardHeader className="pb-2">
         <CardTitle className="flex items-center gap-2 text-base">
-          <Warning
-            className={`h-4 w-4 ${hasCritical ? "text-red-500" : "text-amber-500"}`}
-          />
+          <Warning className={`h-4 w-4 ${hasCritical ? "text-error-fg" : "text-warning-fg"}`} />
           {t("Alertas ativos")}
           <span className="ml-auto text-xs font-normal text-muted-foreground">
             {alerts.length} {alerts.length === 1 ? t("alerta") : t("alertas")}
@@ -41,16 +36,11 @@ export function AlertsBanner({ alerts }: AlertsBannerProps) {
         </CardTitle>
       </CardHeader>
       <CardContent className="p-0">
-        <div className="max-h-80 overflow-y-auto divide-y divide-border">
-          {visible.map((alert) => (
+        <div className="max-h-80 divide-y divide-border overflow-y-auto">
+          {alerts.map((alert) => (
             <AlertItem key={alert.id} alert={alert} />
           ))}
         </div>
-        {alerts.length > 10 && (
-          <p className="px-3 py-2 text-xs text-muted-foreground border-t">
-            +{alerts.length - 10} {t("alertas adicionais")}
-          </p>
-        )}
       </CardContent>
     </Card>
   );

@@ -9,6 +9,7 @@
  */
 import { audit } from "@/lib/audit";
 import { metadataDoModulo } from "@/lib/audit/ator-modulo";
+import { contextoParaAuditoria } from "./protocolo/contexto";
 import type { McpContext } from "./types";
 
 interface AuditMcpToolCallInput {
@@ -68,6 +69,8 @@ interface AuditMcpToolCallInput {
    * a uma tool que redija os próprios args (`redigirParaAuditoria`).
    */
   termo?: string;
+  /** O recurso que a chamada mudou, quando ela diz qual: é o que leva da chave ao compromisso. */
+  recurso?: { type: string; id: string };
   /**
    * A ligação de onde a chamada veio, quando quem chama é o agente de VOZ
    * (`workers/voice-agent/agenda-da-voz.ts`). Vai em `metadata.voice_call_id`:
@@ -99,7 +102,7 @@ function redactArgs(args: Record<string, unknown>): Record<string, unknown> {
 }
 
 export async function auditMcpToolCall(input: AuditMcpToolCallInput): Promise<void> {
-  const { ctx, toolName, args, durationMs, success, errorMessage, resultSummary, resultBytes, desfecho, motivo, termo, conexao, chamadaDeVoz } =
+  const { ctx, toolName, args, durationMs, success, errorMessage, resultSummary, resultBytes, desfecho, motivo, termo, conexao, recurso, chamadaDeVoz } =
     input;
 
   const metadata: Record<string, unknown> = {
@@ -131,6 +134,11 @@ export async function auditMcpToolCall(input: AuditMcpToolCallInput): Promise<vo
   if (ctx.actor.type === "ai_agent" && ctx.actor.api_token_id) {
     metadata.actor_api_token_id = ctx.actor.api_token_id;
   }
+  // A chave não é segredo e só dura 24 h em `idempotency_keys`: aqui ela continua achável.
+  if (ctx.idempotencyKey) metadata.idempotency_key = ctx.idempotencyKey;
+  if (recurso) metadata.resource = recurso;
+  // Chamada de outro produto pelo Protocolo DeskLabs: quem pediu, por causa de quê e a quantos saltos.
+  if (ctx.protocolo) Object.assign(metadata, contextoParaAuditoria(ctx.protocolo));
   // Módulo conectado: o token vai em `actor_api_token_id` e o módulo em `metadata.module`.
   Object.assign(metadata, metadataDoModulo(ctx.actor));
 

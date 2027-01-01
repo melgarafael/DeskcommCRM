@@ -15,10 +15,9 @@
 import { audit } from "@/lib/audit";
 import { bufToBytea, encryptKey } from "@/lib/crypto/aes_gcm";
 import type { createAdminClient } from "@/lib/supabase/admin";
+import { nomeDoEndpoint } from "@/lib/voip/tronco-da-organizacao";
 
-export function nomeDoEndpoint(organizationId: string): string {
-  return `org-${organizationId}-trunk-endpoint`;
-}
+export { nomeDoEndpoint };
 
 export type ResultadoDeGuardarTrunk =
   | { ok: true }

@@ -162,3 +162,25 @@ export function toolPartsAsText(messages: ModelMessage[], maxResultTokens?: numb
   }
   return out;
 }
+
+/**
+ * Tira SÓ o raciocínio da fita, para reenviá-la numa chamada cuja lista de `tools` difere
+ * da que a gerou (a correção do turno mudo acrescenta `finish_without_reply`).
+ *
+ * Por quê: o bloco de raciocínio é assinado contra a conversa em que nasceu (system + tools +
+ * prefixo). Reenviado com outra lista de ferramentas, a Anthropic recusa com HTTP 400
+ * ("Invalid signature in thinking block ... The tools list differs"), o job tenta de novo e
+ * morre. Tool-call e tool-result ficam como estão: a correção TEM ferramentas.
+ */
+export function semRaciocinio(messages: ModelMessage[]): ModelMessage[] {
+  const out: ModelMessage[] = [];
+  for (const m of messages) {
+    if (m.role !== 'assistant' || !Array.isArray(m.content)) {
+      out.push(m);
+      continue;
+    }
+    const content = m.content.filter((part) => part.type !== 'reasoning' && part.type !== 'reasoning-file');
+    if (content.length > 0) out.push({ ...m, content });
+  }
+  return out;
+}

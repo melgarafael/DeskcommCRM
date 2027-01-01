@@ -16,10 +16,12 @@ import { criarProximaSemDerrubar } from "@/lib/tarefas/recorrencia";
 import { conferirResponsavel } from "@/lib/tarefas/responsavel";
 import {
   PRIORIDADES_DA_TAREFA,
+  TIPOS_DA_TAREFA,
   SITUACOES_DA_TAREFA,
   type Tarefa,
 } from "@/lib/tarefas/tipos";
 import type { McpToolDefinition } from "../types";
+import { falhaInterna } from "../falha-interna";
 
 const VINCULO_INEXISTENTE = "O negócio, o contato ou a demanda vinculada não existe.";
 
@@ -62,6 +64,7 @@ const createInputShape = {
   description: z.string().max(5000, "Descrição deve ter no máximo 5000 caracteres").optional(),
   due_date: z.string().datetime({ offset: true }).optional(),
   priority: z.enum(PRIORIDADES_DA_TAREFA).default("medium"),
+  task_type: z.enum(TIPOS_DA_TAREFA).optional(),
   contact_id: z.string().uuid("contact_id deve ser UUID válido").optional(),
   lead_id: z.string().uuid("lead_id deve ser UUID válido").optional(),
   demanda_id: z.string().uuid("demanda_id deve ser UUID válido").optional(),
@@ -120,6 +123,7 @@ export const crmCreateTask: McpToolDefinition<typeof createInputShape> = {
         description: input.description ?? null,
         due_date: input.due_date ?? null,
         priority: input.priority,
+        task_type: input.task_type ?? null,
         contact_id: input.contact_id ?? null,
         lead_id: input.lead_id ?? null,
         demanda_id: input.demanda_id ?? null,
@@ -128,7 +132,7 @@ export const crmCreateTask: McpToolDefinition<typeof createInputShape> = {
         created_by: ctx.actor.type === "user" ? ctx.actor.id : null,
       })
       .select(
-        "id, organization_id, title, description, due_date, priority, status, lead_id, contact_id, demanda_id, assigned_to, created_by, created_at, updated_at",
+        "id, organization_id, title, description, due_date, priority, status, task_type, lead_id, contact_id, demanda_id, assigned_to, created_by, created_at, updated_at",
       )
       .single();
 
@@ -136,7 +140,7 @@ export const crmCreateTask: McpToolDefinition<typeof createInputShape> = {
       if (error.code === "23503") {
         throw new Error(VINCULO_INEXISTENTE);
       }
-      throw new Error(`Erro ao salvar a tarefa: ${error.message}`);
+      throw new Error(`Erro ao salvar a tarefa: ${falhaInterna(ctx, "crm_create_task", error)}`);
     }
 
     // 4. Registro de auditoria
@@ -166,6 +170,7 @@ export const crmCreateTask: McpToolDefinition<typeof createInputShape> = {
 
 const listInputShape = {
   status: z.enum(SITUACOES_DA_TAREFA).optional(),
+  task_type: z.enum(TIPOS_DA_TAREFA).optional(),
   assigned_to: z.union([z.literal("me"), z.literal("ninguem"), z.string().uuid()]).optional(),
   contact_id: z.string().uuid("contact_id deve ser UUID válido").optional(),
   lead_id: z.string().uuid("lead_id deve ser UUID válido").optional(),
@@ -183,16 +188,20 @@ export const crmListTasks: McpToolDefinition<typeof listInputShape> = {
   category: "read",
   requiresRole: "viewer",
   requiresScope: "mcp:read",
+  camposDeFiltro: ["assigned_to", "contact_id", "lead_id", "demanda_id"],
   handler: async (input, ctx) => {
     let query = ctx.supabase
       .from("crm_tasks")
       .select(
-        "id, organization_id, title, description, due_date, priority, status, lead_id, contact_id, demanda_id, assigned_to, created_by, created_at, updated_at, lead:crm_leads(id, title)",
+        "id, organization_id, title, description, due_date, priority, status, task_type, lead_id, contact_id, demanda_id, assigned_to, created_by, created_at, updated_at, lead:crm_leads(id, title)",
       )
       .eq("organization_id", ctx.organizationId);
 
     if (input.status) {
       query = query.eq("status", input.status);
+    }
+    if (input.task_type) {
+      query = query.eq("task_type", input.task_type);
     }
     if (input.assigned_to) {
       if (input.assigned_to === "me") {
@@ -234,7 +243,7 @@ export const crmListTasks: McpToolDefinition<typeof listInputShape> = {
 
     const { data, error } = await query;
     if (error) {
-      throw new Error(`Erro ao listar tarefas: ${error.message}`);
+      throw new Error(`Erro ao listar tarefas: ${falhaInterna(ctx, "crm_list_tasks", error)}`);
     }
 
     return { tasks: data ?? [] };
@@ -247,6 +256,7 @@ const updateInputShape = {
   description: z.string().max(5000).nullable().optional(),
   due_date: z.string().datetime({ offset: true }).nullable().optional(),
   priority: z.enum(PRIORIDADES_DA_TAREFA).optional(),
+  task_type: z.enum(TIPOS_DA_TAREFA).nullable().optional(),
   status: z.enum(SITUACOES_DA_TAREFA).optional(),
   assigned_to: z.string().uuid("assigned_to deve ser UUID válido").nullable().optional(),
   contact_id: z.string().uuid("contact_id deve ser UUID válido").nullable().optional(),
@@ -317,7 +327,7 @@ export const crmUpdateTask: McpToolDefinition<typeof updateInputShape> = {
       .eq("organization_id", ctx.organizationId)
       .maybeSingle();
     if (erroDaLeitura) {
-      throw new Error(`Erro ao ler a tarefa: ${erroDaLeitura.message}`);
+      throw new Error(`Erro ao ler a tarefa: ${falhaInterna(ctx, "crm_update_task.ler", erroDaLeitura)}`);
     }
     if (!antes) {
       throw new Error("Tarefa não encontrada nesta organização.");
@@ -334,7 +344,7 @@ export const crmUpdateTask: McpToolDefinition<typeof updateInputShape> = {
       .eq("id", task_id)
       .eq("organization_id", ctx.organizationId)
       .select(
-        "id, organization_id, title, description, due_date, priority, status, lead_id, contact_id, demanda_id, assigned_to, created_by, created_at, updated_at, recurrence_source_id",
+        "id, organization_id, title, description, due_date, priority, status, task_type, lead_id, contact_id, demanda_id, assigned_to, created_by, created_at, updated_at, recurrence_source_id",
       )
       .maybeSingle();
 
@@ -342,7 +352,7 @@ export const crmUpdateTask: McpToolDefinition<typeof updateInputShape> = {
       if (error.code === "23503") {
         throw new Error(VINCULO_INEXISTENTE);
       }
-      throw new Error(`Erro ao atualizar a tarefa: ${error.message}`);
+      throw new Error(`Erro ao atualizar a tarefa: ${falhaInterna(ctx, "crm_update_task.gravar", error)}`);
     }
 
     if (!data) {

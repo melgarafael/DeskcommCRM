@@ -249,6 +249,8 @@ Cada instalação traz os scripts em `hostgator-setup-kit/`:
 | `bash reset-mfa.sh` | Remove a verificação em duas etapas de quem perdeu o aparelho |
 | `bash healthcheck.sh` | Diagnóstico da instalação |
 
+Tem cliente usando o sistema? Antes de atualizar, leia [Atualizar com cliente no ar](ATUALIZANDO.md#atualizar-com-cliente-no-ar): quanto esperar, como escolher a versão e como voltar.
+
 O `reset-mfa.sh` é o que você mais vai usar: a verificação em duas etapas é obrigatória para administradores, e trocar de celular sem salvar os códigos de recuperação é a chamada de suporte mais comum.
 
 ---

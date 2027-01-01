@@ -158,8 +158,9 @@ explicitamente as funções provisionadoras, e o invariante confere o resultado 
 
 Tabela criada fora do baseline não recebe sozinha as proteções que ele aplica ao catálogo. Por isso a
 função provisionadora termina, **na mesma transação**, chamando as rotinas de proteção:
-RLS ligada, `revoke all … from anon`, isolamento por organização e as policies restritivas que
-valem para sessão de suporte. Essas rotinas saem do laço do baseline para funções sem parâmetro,
+RLS ligada, `revoke all … from anon`, isolamento por organização, leitura pela sessão com escrita só
+do servidor e as policies restritivas que valem para sessão de suporte. O módulo cuja tabela a sessão
+grava liga a RLS e declara policy e `grant` dentro da própria provisionadora. Essas rotinas saem do laço do baseline para funções sem parâmetro,
 chamadas pelo baseline e pela provisionadora. A prova de que a tabela recém-provisionada está
 protegida é feita **logo depois de provisionar**, sem reaplicar o baseline.
 

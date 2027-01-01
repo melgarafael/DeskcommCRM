@@ -61,6 +61,7 @@ async function propsDaInbox() {
     painelRecolhidoInicial?: boolean;
     layoutDeExtensao?: string | null;
     assinaHumanos?: boolean;
+    agoraInicial?: string;
   }>;
   return el.props;
 }
@@ -68,6 +69,7 @@ async function propsDaInbox() {
 beforeEach(() => {
   h.cookie = undefined;
   h.settings = {};
+  vi.useRealTimers();
 });
 
 describe("Inbox — o cookie do painel do contato em três estados", () => {
@@ -97,5 +99,17 @@ describe("Inbox — a assinatura dos atendentes chega ao compositor", () => {
   it("ligada: assinaHumanos = true", async () => {
     h.settings = { assinatura_mensagens: { humanos: true, ia: false } };
     expect((await propsDaInbox()).assinaHumanos).toBe(true);
+  });
+});
+
+// #6512: o primeiro render da Inbox usa o instante em que o SERVIDOR pintou a
+// página, e só esta página o entrega. Sem a prop, `useAgoraDaTela` cai no
+// relógio de quem renderiza e o React #418 volta — com todos os testes de
+// componente verdes, porque eles passam o `agora` à mão.
+describe("Inbox — o instante do servidor chega ao primeiro render", () => {
+  it("agoraInicial = o relógio do servidor no momento da resposta", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-17T15:00:00.000Z"));
+    expect((await propsDaInbox()).agoraInicial).toBe("2026-12-17T15:00:00.000Z");
   });
 });

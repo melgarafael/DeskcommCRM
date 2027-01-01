@@ -29,6 +29,7 @@
  * Confira com: pnpm vitest run tests/unit/admin-avisa-sem-smtp.test.tsx
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen } from "@testing-library/react";
 
 type LinhaSmtp = {
@@ -41,9 +42,7 @@ type LinhaSmtp = {
   from_name: string | null;
 };
 type RespostaBanco =
-  | { data: LinhaSmtp | null; error: null }
-  | { data: null; error: { message: string } }
-  | "lanca";
+  { data: LinhaSmtp | null; error: null } | { data: null; error: { message: string } } | "lanca";
 
 const LINHA_COM_SMTP: LinhaSmtp = {
   smtp_host: "smtp.revenda.com.br",
@@ -107,11 +106,14 @@ import { ThemeProvider } from "@/lib/theme";
 async function montarPainelDoAdmin() {
   const semSmtp = await instalacaoSemSmtp();
   render(
-    <ThemeProvider>
-      <AdminShell userEmail="dono@revenda.test" semSmtp={semSmtp}>
-        <p>conteúdo da tela</p>
-      </AdminShell>
-    </ThemeProvider>,
+    // Na tela, quem provê o cliente de consultas é `app/providers.tsx` (a busca usa).
+    <QueryClientProvider client={new QueryClient()}>
+      <ThemeProvider>
+        <AdminShell userEmail="dono@revenda.test" semSmtp={semSmtp}>
+          <p>conteúdo da tela</p>
+        </AdminShell>
+      </ThemeProvider>
+    </QueryClientProvider>,
   );
 }
 

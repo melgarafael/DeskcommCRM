@@ -238,14 +238,24 @@ export function Comandas({
           />
         ) : null}
 
-        <AtendimentosSemComanda
-          pendentes={pendentes.data ?? []}
-          formas={formas.data ?? []}
-          moeda={moedaDaOrg}
-          podeLancar={podeLancar}
-          pendenteDeEnvio={faturarLote.isPending || pendentes.isFetching}
-          onFaturar={(corpo) => faturarLote.mutate(corpo)}
-        />
+        {podeLancar && pendentes.isError ? (
+          <section className="space-y-2 rounded-md border border-border p-3">
+            <h2 className="text-sm font-semibold">{t("Atendimentos sem comanda")}</h2>
+            <p role="alert" className="text-sm">{t("Não consegui carregar os dados agora.")}</p>
+            <Button variant="outline" onClick={() => void pendentes.refetch()} disabled={pendentes.isFetching}>
+              {t("Tentar novamente")}
+            </Button>
+          </section>
+        ) : (
+          <AtendimentosSemComanda
+            pendentes={pendentes.data ?? []}
+            formas={formas.data ?? []}
+            moeda={moedaDaOrg}
+            podeLancar={podeLancar}
+            pendenteDeEnvio={faturarLote.isPending || pendentes.isFetching}
+            onFaturar={(corpo) => faturarLote.mutate(corpo)}
+          />
+        )}
       </section>
 
       <section className="min-h-0 overflow-y-auto rounded-md border border-border p-3">
@@ -325,7 +335,7 @@ export function Comandas({
                 // nasce na moeda da organização (#2160), então as duas coincidem;
                 // uma comanda de antes da troca de moeda continua lida na dela.
                 moeda={moeda}
-                onIncluir={(corpo) => incluirItem.mutate(corpo)}
+                onIncluir={(corpo, onSuccess) => incluirItem.mutate(corpo, { onSuccess })}
                 pendente={incluirItem.isPending}
               />
             ) : null}
@@ -341,7 +351,10 @@ export function Comandas({
             ) : null}
 
             {comanda.status === "finalized" && !comanda.reversed_at && podeEstornar ? (
-              <Estorno onEstornar={(reason) => estornar.mutate({ reason })} pendente={estornar.isPending} />
+              <Estorno
+                onEstornar={(reason, onSuccess) => estornar.mutate({ reason }, { onSuccess })}
+                pendente={estornar.isPending}
+              />
             ) : null}
           </div>
         )}
@@ -349,6 +362,8 @@ export function Comandas({
     </div>
   );
 }
+
+const ITEM_VAZIO = { descricao: "", preco: "", precoManual: false, tipoId: "" };
 
 function FormularioDeItem({
   tipos,
@@ -359,19 +374,18 @@ function FormularioDeItem({
   tipos: Tipo[];
   /** A moeda em que o preço é digitado (#3367) — a da comanda aberta. */
   moeda: string;
-  onIncluir: (corpo: Record<string, unknown>) => void;
+  onIncluir: (corpo: Record<string, unknown>, onSuccess: () => void) => void;
   pendente: boolean;
 }) {
   const t = useT();
-  const [descricao, setDescricao] = useState("");
-  const [preco, setPreco] = useState({ valor: "", manual: false });
-  const [tipoId, setTipoId] = useState("");
+  const [rascunho, setRascunho] = useState(ITEM_VAZIO);
+  const { descricao, preco, tipoId } = rascunho;
 
   // O preço é digitado na moeda da comanda e convertido AQUI. `parseReaisToCents`
   // lê o separador pela régua dessa moeda (#3367) e devolve null no que não é
   // dinheiro, e o botão fica desabilitado — em vez de mandar `NaN` para uma rota
   // que lança venda.
-  const cents = parseReaisToCents(preco.valor, moeda);
+  const cents = parseReaisToCents(preco, moeda);
   const podeIncluir = descricao.trim().length > 0 && cents !== null && !pendente;
 
   return (
@@ -385,10 +399,10 @@ function FormularioDeItem({
           unit_price_cents: cents,
           event_type_id: tipoId || null,
           quantity: 1,
+        }, () => {
+          // Clear the submitted draft only after confirmation. Keep edits made in flight.
+          setRascunho((atual) => atual === rascunho ? ITEM_VAZIO : atual);
         });
-        setDescricao("");
-        setPreco({ valor: "", manual: false });
-        setTipoId("");
       }}
     >
       <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -397,18 +411,18 @@ function FormularioDeItem({
           value={tipoId}
           data-testid="item-servico"
           onChange={(e) => {
-            setTipoId(e.target.value);
-            // A descrição acompanha o serviço escolhido, e continua editável: o
-            // que vai para a linha da venda é o TEXTO, congelado, porque o nome
-            // do serviço muda e a venda de ontem não.
-            const escolhido = tipos.find((x) => x.id === e.target.value);
-            if (escolhido?.name) setDescricao(escolhido.name);
-            // The suggested price belongs to the service. Only an amount
-            // entered by the operator should survive a change of service.
-            if (!preco.manual) {
-              const padrao = escolhido?.default_price_cents;
-              setPreco({ valor: padrao == null ? "" : (padrao / 100).toFixed(2), manual: false });
-            }
+            const escolhidoId = e.target.value;
+            const escolhido = tipos.find((x) => x.id === escolhidoId);
+            const padrao = escolhido?.default_price_cents;
+            const sugerido = padrao == null ? "" : (padrao / 100).toFixed(2);
+            // The service supplies an editable description and price suggestion.
+            // A manually entered price survives service changes.
+            setRascunho((atual) => ({
+              ...atual,
+              tipoId: escolhidoId,
+              descricao: escolhido?.name || atual.descricao,
+              preco: atual.precoManual ? atual.preco : sugerido,
+            }));
           }}
           className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
         >
@@ -426,7 +440,10 @@ function FormularioDeItem({
         <input
           value={descricao}
           data-testid="item-descricao"
-          onChange={(e) => setDescricao(e.target.value)}
+          onChange={(e) => {
+            const texto = e.target.value;
+            setRascunho((atual) => ({ ...atual, descricao: texto }));
+          }}
           className="rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
         />
       </label>
@@ -434,13 +451,13 @@ function FormularioDeItem({
       <label className="flex flex-col gap-1 text-xs text-text-muted">
         {t("Valor")}
         <input
-          value={preco.valor}
+          value={preco}
           inputMode="decimal"
           placeholder="0,00"
           data-testid="item-valor"
           onChange={(e) => {
             const valor = e.target.value;
-            setPreco({ valor, manual: valor.trim() !== "" });
+            setRascunho((atual) => ({ ...atual, preco: valor, precoManual: valor.trim() !== "" }));
           }}
           className="w-28 rounded-md border border-border bg-surface-elevated p-2 text-sm text-text"
         />
@@ -547,7 +564,7 @@ function Estorno({
   onEstornar,
   pendente,
 }: {
-  onEstornar: (motivo: string) => void;
+  onEstornar: (motivo: string, onSuccess: () => void) => void;
   pendente: boolean;
 }) {
   const t = useT();
@@ -558,9 +575,10 @@ function Estorno({
       className="flex flex-wrap items-end gap-2 border-t border-border pt-3"
       onSubmit={(e) => {
         e.preventDefault();
-        if (motivo.trim().length < 3) return;
-        onEstornar(motivo.trim());
-        setMotivo("");
+        if (pendente || motivo.trim().length < 3) return;
+        onEstornar(motivo.trim(), () => {
+          setMotivo((atual) => atual === motivo ? "" : atual);
+        });
       }}
     >
       <label className="flex flex-1 flex-col gap-1 text-xs text-text-muted">

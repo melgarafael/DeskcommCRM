@@ -425,6 +425,44 @@ describe("opt-out", () => {
     });
   });
 
+  it.each([
+    "Ele não para de me ligar",
+    "essa loja nao para de me mandar mensagem",
+    "essa empresa nao para de me mandar mensagem, que saco",
+    "sua empresa nao para de me mandar mensagem",
+    "seu robo nao para de mandar msg",
+    "esse bot nao para de me mandar mensagem",
+    "essa ia nao para de me mandar mensagem",
+    "a lia nao para de me mandar mensagem",
+    "a atendente nao para de me ligar",
+    "o vendedor nao para de me ligar",
+    "esse numero nao para de me mandar mensagem",
+    "esse zap nao para de mandar msg",
+    "ela nao para de me mandar msg",
+    "Não para de me mandar mensagem por favor",
+    "Meu marido pediu pra parar de mandar mensagem",
+    "ele não para de mandar mensagem",
+    "minha sogra não para de mandar mensagem",
+    "o cliente não para de mandar mensagem pra gente",
+    "esse cliente não para de ligar aqui",
+    "esse cliente não para de mandar mensagem no meu zap",
+    "o paciente não para de mandar mensagem pra nós",
+    "esse cliente não para de mandar mensagem, resolve comigo",
+    "esse lead não para de ligar, fala conosco",
+    // doc 552: não afrouxa a saída em nenhum caminho que hoje bloqueia
+    "Esse cliente não para de mandar mensagem",
+  ])("#6807: negação e relato antes de “parar de” bloqueiam NA INGESTÃO, sem agente: %s", async (texto) => {
+    // A faixa ambígua (parar de responder e chamar uma pessoa) só existe no turno
+    // do agente. Sem agente, pausado, em modo externo ou em resposta de campanha,
+    // o único efeito de opt-out é este bloqueio — se ele não sai aqui, quem pediu
+    // para sair continua recebendo.
+    await rodar({ texto });
+    expect(ultimoUpdate, `não bloqueou "${texto}"`).toMatchObject({
+      is_blocked: true,
+      blocked_reason: "stop_keyword",
+    });
+  });
+
   it("mensagem sem texto não bloqueia ninguém", async () => {
     await rodar({ texto: null });
     expect(sequencia).not.toContain("update:contacts");

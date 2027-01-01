@@ -16,21 +16,25 @@ const FRASES: Readonly<Record<string, Partial<Record<Idioma, string>>>> = {
     es: "Guion principal",
     en: "Main script",
     fr: "Scénario principal",
+    uk: "Основний сценарій",
   },
   "Negócio entrou em": {
     es: "Negocio entró en",
     en: "Deal entered",
     fr: "L'affaire est entrée à l'étape",
+    uk: "Угода перейшла на етап",
   },
   "O cliente demonstrou irritação na conversa": {
     es: "El cliente mostró molestia en la conversación",
     en: "The client showed irritation in the conversation",
     fr: "Le client s'est montré agacé pendant la conversation",
+    uk: "Клієнт виявив роздратування в розмові",
   },
   "(percebido pelo Jev)": {
     es: "(detectado por Jev)",
     en: "(detected by Jev)",
     fr: "(perçu par Jev)",
+    uk: "(помітив Jev)",
   },
 };
 

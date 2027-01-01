@@ -66,6 +66,7 @@ import { defsDoPadraoDoFunil } from "@/lib/leads/padrao-do-campo";
 import { ESCOPO_CONTATOS_ESCRITA } from "@/lib/api/escopos-do-token";
 import { exigeEscopoDoTokenDeIntegracao } from "../escopo-do-token";
 import type { McpContext, McpToolDefinition } from "../types";
+import { falhaInterna } from "../falha-interna";
 
 /** A função do banco que mescla `custom_fields` numa instrução só. */
 export const FUNCAO_DE_MESCLA = "fn_contato_anotar_campos";
@@ -194,7 +195,7 @@ export const crmSaveLeadDiagnosis: McpToolDefinition<typeof diagnosticoShape> = 
       .eq("organization_id", ctx.organizationId)
       .eq("id", input.contact_id)
       .maybeSingle();
-    if (error) throw new Error(`contacts: ${error.message}`);
+    if (error) throw new Error(`contacts: ${falhaInterna(ctx, "crm_save_lead_diagnosis.contato", error)}`);
     if (!contato) return recusa("contato_nao_encontrado");
     const ficha = contato as {
       is_anonymized: boolean | null;
@@ -234,7 +235,7 @@ export const crmSaveLeadDiagnosis: McpToolDefinition<typeof diagnosticoShape> = 
       p_campos: plano.campos,
       p_remover: plano.remover,
     });
-    if (rpcError) throw new Error(`${FUNCAO_DE_MESCLA}: ${rpcError.message}`);
+    if (rpcError) throw new Error(`${FUNCAO_DE_MESCLA}: ${falhaInterna(ctx, FUNCAO_DE_MESCLA, rpcError)}`);
     // Nulo = a linha não casou DENTRO da instrução: o contato foi anonimizado
     // (ou removido) entre a leitura acima e a gravação.
     if (gravado === null || gravado === undefined) return recusa("contato_anonimizado");

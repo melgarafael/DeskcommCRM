@@ -22,12 +22,18 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { Aviso } from "@/components/ui/aviso";
+import { Badge } from "@/components/ui/badge";
+import { CabecalhoDaTela } from "@/components/ui/cabecalho-da-tela";
+import { CampoParaCopiar } from "@/components/ui/campo-para-copiar";
+import { Field, FieldRow } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { GrupoDeAjustes } from "@/components/ui/linha-de-ajuste";
 import { useT } from "@/hooks/i18n/useT";
-import { MENSAGEM_DA_RECUSA_DE_ESCRITA, ehRecusaDeEscrita } from "@/lib/auth/recusa-de-escrita-de-admin";
-import { copyToClipboard } from "@/lib/clipboard";
+import {
+  MENSAGEM_DA_RECUSA_DE_ESCRITA,
+  ehRecusaDeEscrita,
+} from "@/lib/auth/recusa-de-escrita-de-admin";
 
 interface Props {
   /**
@@ -85,13 +91,17 @@ export function FormularioDaMeta({
     if (ehRecusaDeEscrita(r.error)) return t(MENSAGEM_DA_RECUSA_DE_ESCRITA[r.error]);
     switch (r.error) {
       case "invalid_input":
-        return t("A chave parece incompleta. Copie de novo do painel da Meta — ela tem 32 caracteres.");
+        return t(
+          "A chave parece incompleta. Copie de novo do painel da Meta — ela tem 32 caracteres.",
+        );
       case "app_secret_obrigatorio":
         return t("Cadastre a chave secreta do aplicativo primeiro. Sem ela o token não vale.");
       case "nada_para_salvar":
         return t("Nada mudou. Digite uma chave nova para substituir a atual.");
       case "leitura_do_app_falhou":
-        return t("Não consegui conferir o que já está gravado, então nada foi alterado. Tente de novo em instantes.");
+        return t(
+          "Não consegui conferir o que já está gravado, então nada foi alterado. Tente de novo em instantes.",
+        );
       default:
         // Cifra indisponível ou erro do banco: o texto da action diz qual, e
         // quem administra o servidor precisa dele para agir. Nada foi gravado.
@@ -124,7 +134,9 @@ export function FormularioDaMeta({
         config_id: embedded.config_id.trim(),
       });
       if (!r.ok && r.error === "embedded_invalido") {
-        toast.error(t("O App ID e o Configuration ID são só números. Copie de novo do painel da Meta."));
+        toast.error(
+          t("O App ID e o Configuration ID são só números. Copie de novo do painel da Meta."),
+        );
         return;
       }
       aoGravar(r, t("Conexão pelo Facebook salva."));
@@ -138,201 +150,231 @@ export function FormularioDaMeta({
     });
   }
 
-  async function copiar(valor: string) {
-    if (await copyToClipboard(valor)) toast.success(t("Copiado."));
-    else toast.error(t("Não deu para copiar. Selecione o texto e copie à mão."));
-  }
+  const configurado = (temSegredoSalvo && temTokenSalvo) || temNoAmbiente;
 
   return (
-    <div className="mx-auto flex max-w-2xl flex-col gap-6 p-6">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">{t("API Oficial da Meta desta instalação")}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {t("É com estas duas informações que o sistema confere que cada mensagem recebida pelo número oficial veio mesmo da Meta. Elas valem para a instalação inteira — cada empresa conecta o próprio número depois, em Conexões.")}
-        </p>
-      </header>
+    <div className="space-y-6">
+      <CabecalhoDaTela
+        titulo={t("API Oficial da Meta desta instalação")}
+        descricao={t(
+          "Confere que cada mensagem do número oficial veio mesmo da Meta. Depois, cada empresa conecta o próprio número em Conexões.",
+        )}
+        estado={
+          leituraFalhou ? null : (
+            <Badge variant={configurado ? "success" : "neutral"}>
+              {configurado ? t("Configurado") : t("Não configurado")}
+            </Badge>
+          )
+        }
+      />
 
       {leituraFalhou ? (
-        <p
-          role="alert"
-          className="rounded-md border border-warning/40 bg-warning-bg p-3 text-xs leading-4 text-text-muted"
-        >
-          {t("Não deu para ler a configuração salva agora, então o que aparece abaixo pode não ser o que está valendo. Recarregue a página antes de trocar qualquer coisa.")}
-        </p>
+        <Aviso tom="erro">
+          {t(
+            "Não deu para ler a configuração salva agora, então o que aparece abaixo pode não ser o que está valendo. Recarregue a página antes de trocar qualquer coisa.",
+          )}
+        </Aviso>
+      ) : null}
+      {temNoAmbiente ? (
+        <Aviso data-testid="meta-tem-no-ambiente">
+          {t(
+            "O ambiente do servidor já tem a chave e o token. O que você salvar aqui passa a valer no lugar deles, e o token desta tela é o que precisa estar no painel da Meta.",
+          )}
+        </Aviso>
       ) : null}
 
-      <Card className="flex flex-col gap-4 p-4">
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="meta-app-secret">{t("Chave secreta do aplicativo")}</Label>
-          <Input
-            id="meta-app-secret"
-            data-testid="meta-app-secret"
-            type="password"
-            autoComplete="off"
-            value={chave}
-            onChange={(e) => setChave(e.target.value)}
-            placeholder={temSegredoSalvo ? t("••••••••  (já cadastrada)") : t("32 letras e números")}
-          />
-          <p className="text-xs text-muted-foreground">
-            {temSegredoSalvo
-              ? t("Já existe uma chave cadastrada. Deixe em branco para mantê-la, ou digite uma nova para substituir.")
-              : t("Fica no painel da Meta, em Configurações do app › Básico. Ela é guardada cifrada e nunca volta a aparecer nesta tela.")}
-          </p>
-        </div>
-
-        {temNoAmbiente ? (
-          <p
-            data-testid="meta-tem-no-ambiente"
-            className="rounded-md border border-border bg-muted/30 p-3 text-xs text-muted-foreground"
+      <GrupoDeAjustes
+        titulo={t("Chave do aplicativo")}
+        rodape={
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="text-text-muted">
+              {atualizadoEm
+                ? `${t("Última alteração em")} ${atualizadoEm}.`
+                : t("Nunca configurado por aqui.")}
+            </span>
+            <Button data-testid="meta-salvar" disabled={!podeSalvar || ocupado} onClick={salvar}>
+              {ocupado ? t("Salvando…") : t("Salvar")}
+            </Button>
+          </div>
+        }
+      >
+        <div className="px-5 py-4">
+          <Field
+            label={t("Chave secreta do aplicativo")}
+            description={
+              temSegredoSalvo
+                ? t(
+                    "Já existe uma chave cadastrada. Deixe em branco para mantê-la, ou digite uma nova para substituir.",
+                  )
+                : t(
+                    "Fica no painel da Meta, em Configurações do app › Básico. Ela é guardada cifrada e nunca volta a aparecer nesta tela.",
+                  )
+            }
           >
-            {t("Esta instalação já tem a chave e o token no arquivo de configuração do servidor. O que você salvar aqui passa a valer no lugar deles — e, a partir daí, é o token desta tela que precisa estar colado no painel da Meta.")}
-          </p>
-        ) : null}
-
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-xs text-muted-foreground">
-            {atualizadoEm
-              ? `${t("Última alteração em")} ${atualizadoEm}.`
-              : t("Nunca configurado por aqui.")}
-          </span>
-          <Button data-testid="meta-salvar" disabled={!podeSalvar || ocupado} onClick={salvar}>
-            {ocupado ? t("Salvando…") : t("Salvar")}
-          </Button>
+            <Input
+              id="meta-app-secret"
+              data-testid="meta-app-secret"
+              type="password"
+              autoComplete="off"
+              value={chave}
+              onChange={(e) => setChave(e.target.value)}
+              placeholder={
+                temSegredoSalvo ? t("••••••••  (já cadastrada)") : t("32 letras e números")
+              }
+            />
+          </Field>
         </div>
-      </Card>
+      </GrupoDeAjustes>
 
-      <Card className="flex flex-col gap-4 p-4">
-        <div className="flex flex-col gap-1">
-          <h2 className="font-medium">{t("Token de verificação")}</h2>
-          <p className="text-sm text-muted-foreground" data-testid="meta-token-estado">
+      <GrupoDeAjustes
+        titulo={t("Token de verificação")}
+        descricao={
+          <span data-testid="meta-token-estado">
             {temTokenSalvo && tokenGeradoEm
               ? `${t("Gerado em")} ${tokenGeradoEm}.`
               : temTokenSalvo
                 ? t("Já existe um token gerado.")
-                : t("Ainda não existe. Ele é criado pelo sistema na primeira vez que você salva a chave secreta — ninguém precisa inventar nada.")}
-          </p>
-        </div>
-
-        {tokenNovo ? (
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="meta-token-gerado">{t("Seu token de verificação")}</Label>
-            <div className="flex items-center gap-2">
-              <Input
-                id="meta-token-gerado"
-                data-testid="meta-token-gerado"
-                readOnly
-                value={tokenNovo}
-                className="font-mono text-xs"
-                onFocus={(e) => e.currentTarget.select()}
-              />
+                : t("Ainda não existe. O sistema cria o token quando você salva a chave secreta.")}
+          </span>
+        }
+        rodape={
+          temSegredoSalvo ? (
+            <div className="flex justify-end">
               <Button
                 variant="outline"
-                data-testid="meta-copiar-token"
-                onClick={() => void copiar(tokenNovo)}
+                data-testid="meta-gerar-token"
+                disabled={ocupado}
+                // Sem token gravado não há o que derrubar: gera direto. Com token,
+                // a troca invalida o que está colado na Meta e pede confirmação.
+                onClick={() => (temTokenSalvo ? setConfirmandoTroca(true) : gerarToken())}
               >
-                {t("Copiar")}
+                {temTokenSalvo ? t("Gerar novo token") : t("Gerar token")}
               </Button>
             </div>
-            <p className="rounded-md border border-warning/40 bg-warning-bg p-3 text-xs leading-4 text-text-muted">
-              <strong className="font-semibold text-text">{t("Copie agora.")}</strong>{" "}
-              {t("Por segurança, ele não aparece de novo depois que você sair desta página. Se perder, é só gerar outro aqui.")}
-            </p>
-          </div>
-        ) : null}
+          ) : null
+        }
+      >
+        <div className="space-y-4 px-5 py-4 text-sm text-text-muted">
+          {tokenNovo ? (
+            <>
+              <Aviso tom="atencao" titulo={t("Copie agora.")}>
+                {t(
+                  "Por segurança, ele não aparece de novo depois que você sair desta página. Se perder, é só gerar outro aqui.",
+                )}
+              </Aviso>
+              <CampoParaCopiar
+                id="meta-token-gerado"
+                data-testid="meta-token-gerado"
+                testidDoBotao="meta-copiar-token"
+                label={t("Seu token de verificação")}
+                valor={tokenNovo}
+              />
+            </>
+          ) : null}
+          <ol className="list-decimal space-y-1.5 pl-5">
+            <li>{t("No painel da Meta, abra WhatsApp › Configuração › Webhook.")}</li>
+            <li>{t("Em “Verificar token”, cole este token.")}</li>
+            <li>
+              {t(
+                "Em “URL de callback”, cole o endereço do número, que aparece em Conexões depois de conectá-lo.",
+              )}{" "}
+              {/* Outra aba de propósito: o token recém-gerado vive só nesta página. */}
+              <Link
+                href="/app/connections?aba=oficial"
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="meta-abrir-conexoes"
+                className="font-medium text-accent hover:underline"
+              >
+                {t("Abrir Conexões em outra aba")}
+              </Link>
+            </li>
+          </ol>
+        </div>
+      </GrupoDeAjustes>
 
-        <p className="text-xs text-muted-foreground">
-          {t("No painel da Meta, em WhatsApp › Configuração › Webhook, este token vai no campo “Verificar token”. O outro campo, “URL de callback”, é de cada número: ele aparece em Conexões › API Oficial (Meta), depois que o número é conectado. Abra Conexões em outra aba, para não perder o token desta página.")}{" "}
-          {/*
-            Outra aba de propósito: o token recém-gerado vive só nesta página, e
-            a URL de callback só em Conexões. Na mesma aba a pessoa perde o token
-            no caminho — e copiar a URL depois sobrescreve a área de transferência.
-          */}
-          <Link
-            href="/app/connections?aba=oficial"
-            target="_blank"
-            rel="noopener noreferrer"
-            data-testid="meta-abrir-conexoes"
-            className="font-medium text-foreground underline underline-offset-2"
-          >
-            {t("Abrir Conexões em outra aba")}
-          </Link>
-        </p>
-
-        {temSegredoSalvo ? (
+      <GrupoDeAjustes
+        data-testid="meta-embedded-signup"
+        titulo={t("Conexão pelo Facebook (Embedded Signup)")}
+        descricao={
+          <>
+            {t(
+              "Opcional, para quem tem o app aprovado como Tech Provider. A empresa conecta o número numa janela da Meta, sem copiar token.",
+            )}{" "}
+            <a
+              href="https://developers.facebook.com/docs/whatsapp/solution-providers/get-started-for-tech-providers"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="meta-tech-provider"
+              className="font-medium text-accent hover:underline"
+            >
+              {t("O que é um Tech Provider")}
+            </a>
+          </>
+        }
+        rodape={
           <div className="flex justify-end">
             <Button
-              variant="outline"
-              data-testid="meta-gerar-token"
-              disabled={ocupado}
-              // Sem token gravado não há o que derrubar: gera direto. Com token,
-              // a troca invalida o que está colado na Meta e pede confirmação.
-              onClick={() => (temTokenSalvo ? setConfirmandoTroca(true) : gerarToken())}
+              data-testid="meta-salvar-embedded"
+              disabled={!podeSalvarEmbedded || ocupado}
+              onClick={salvarEmbedded}
             >
-              {temTokenSalvo ? t("Gerar novo token") : t("Gerar token")}
+              {ocupado ? t("Salvando…") : t("Salvar")}
             </Button>
           </div>
-        ) : null}
-      </Card>
-
-      <Card className="flex flex-col gap-4 p-4" data-testid="meta-embedded-signup">
-        <div className="flex flex-col gap-1">
-          <h2 className="font-medium">{t("Conexão pelo Facebook (Embedded Signup)")}</h2>
-          <p className="text-sm text-muted-foreground">
-            {t("Para quem tem o app aprovado como Tech Provider. Com estes dois campos e a chave secreta acima, aparece em Conexões › API Oficial o botão “Conectar com o Facebook”: a empresa escolhe o número numa janela da Meta, sem copiar token nenhum.")}
-          </p>
+        }
+      >
+        <div className="space-y-4 px-5 py-4">
+          {!temSegredoSalvo ? (
+            <Aviso tom="atencao">
+              {t("O botão só aparece com a chave secreta do aplicativo, acima, cadastrada.")}
+            </Aviso>
+          ) : null}
+          <FieldRow>
+            <Field
+              label={t("App ID (ID do aplicativo)")}
+              description={t(
+                "No painel da Meta, em Configurações do app › Básico, no topo da página.",
+              )}
+            >
+              <Input
+                id="meta-app-id"
+                data-testid="meta-app-id"
+                inputMode="numeric"
+                autoComplete="off"
+                value={embedded.app_id}
+                onChange={(e) => setEmbedded((v) => ({ ...v, app_id: e.target.value }))}
+                placeholder="1899991748030546"
+              />
+            </Field>
+            <Field
+              label={t("Configuration ID (ID da configuração)")}
+              description={t(
+                "No painel da Meta, em Login do Facebook para Empresas › Configurações, a configuração do WhatsApp Embedded Signup.",
+              )}
+            >
+              <Input
+                id="meta-config-id"
+                data-testid="meta-config-id"
+                inputMode="numeric"
+                autoComplete="off"
+                value={embedded.config_id}
+                onChange={(e) => setEmbedded((v) => ({ ...v, config_id: e.target.value }))}
+                placeholder="123456789012345"
+              />
+            </Field>
+          </FieldRow>
         </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="meta-app-id">{t("App ID (ID do aplicativo)")}</Label>
-          <Input
-            id="meta-app-id"
-            data-testid="meta-app-id"
-            inputMode="numeric"
-            autoComplete="off"
-            value={embedded.app_id}
-            onChange={(e) => setEmbedded((v) => ({ ...v, app_id: e.target.value }))}
-            placeholder="1899991748030546"
-          />
-          <p className="text-xs text-muted-foreground">
-            {t("No painel da Meta, em Configurações do app › Básico, no topo da página.")}
-          </p>
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="meta-config-id">{t("Configuration ID (ID da configuração)")}</Label>
-          <Input
-            id="meta-config-id"
-            data-testid="meta-config-id"
-            inputMode="numeric"
-            autoComplete="off"
-            value={embedded.config_id}
-            onChange={(e) => setEmbedded((v) => ({ ...v, config_id: e.target.value }))}
-            placeholder="123456789012345"
-          />
-          <p className="text-xs text-muted-foreground">
-            {t("No painel da Meta, em Login do Facebook para Empresas › Configurações, a configuração do WhatsApp Embedded Signup.")}
-          </p>
-        </div>
-        {!temSegredoSalvo ? (
-          <p className="text-xs text-destructive">
-            {t("Cadastre também a chave secreta do aplicativo acima — sem ela o botão não aparece.")}
-          </p>
-        ) : null}
-        <div className="flex justify-end">
-          <Button
-            data-testid="meta-salvar-embedded"
-            disabled={!podeSalvarEmbedded || ocupado}
-            onClick={salvarEmbedded}
-          >
-            {ocupado ? t("Salvando…") : t("Salvar")}
-          </Button>
-        </div>
-      </Card>
+      </GrupoDeAjustes>
 
       <AlertDialog open={confirmandoTroca} onOpenChange={setConfirmandoTroca}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t("Gerar um novo token de verificação?")}</AlertDialogTitle>
             <AlertDialogDescription>
-              {t("O token atual deixa de valer na hora. As mensagens que já chegam continuam chegando, porque elas são conferidas pela chave secreta. O que muda: a Meta só consegue confirmar o endereço do webhook de novo depois que você colar o token novo no painel dela.")}
+              {t(
+                "O token atual deixa de valer na hora. As mensagens que já chegam continuam chegando, porque elas são conferidas pela chave secreta. O que muda: a Meta só consegue confirmar o endereço do webhook de novo depois que você colar o token novo no painel dela.",
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

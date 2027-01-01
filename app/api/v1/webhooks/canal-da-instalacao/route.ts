@@ -32,6 +32,7 @@
 import { randomUUID } from "node:crypto";
 import type { NextRequest } from "next/server";
 
+import { lerCorpoComTeto, TETO_DO_AVISO_DE_CANAL } from "@/lib/api/corpo-com-teto";
 import { fail, ok } from "@/lib/api/wrappers";
 import { resolverEntradaDaInstalacao } from "@/lib/channels/entrada-da-instalacao";
 import { logger } from "@/lib/logger";
@@ -44,7 +45,9 @@ export const runtime = "nodejs";
 
 export async function POST(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
-  const rawBody = await req.text();
+  const lido = await lerCorpoComTeto(req, TETO_DO_AVISO_DE_CANAL, { requestId });
+  if (!lido.ok) return lido.response;
+  const rawBody = await lido.corpo.text();
   const admin = createAdminClient();
 
   let entrada: Awaited<ReturnType<typeof resolverEntradaDaInstalacao>>;

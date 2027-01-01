@@ -163,13 +163,6 @@ const ISENCOES: Record<string, { data: string; motivo: string }> = {
       "`organization_id` aqui esconderia os clientes que a agência gerencia em outras " +
       "organizações — que é o produto.",
   },
-  "app/api/v1/webhook-sources/[id]/events/route.ts:webhook_events_log": {
-    data: "2026-12-07",
-    motivo:
-      "O histórico é lido por `webhook_path_token`, e o token sai de uma fonte que a " +
-      'linha 32 confere com `.eq("organization_id", activeOrg.orgId)` antes; a ' +
-      "consulta abaixo herda esse escopo pelo token, que é único por instalação.",
-  },
   "app/api/v1/webhooks/waha/route.ts:channel_sessions": {
     data: "2026-12-07",
     motivo:

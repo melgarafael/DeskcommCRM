@@ -5,6 +5,7 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { env } from "@/lib/env";
+import { conversaForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { llmEdgeConfigFromEnv } from "@/lib/agent-engine/edge/llm/credentials";
 import { normalizarChaveDeOrcamento } from "@/lib/agent-engine/edge/llm/orcamento";
 import { LlmBudgetExceededError, LlmProviderUnknownError, LlmModelNotEnabledError } from "@/lib/agent-engine/edge/llm/run-model-call";
@@ -15,7 +16,9 @@ import { montarTranscricao, sugerirValoresDaConversa } from "@/lib/propostas/pre
 import { orcamentoDeIaDisponivel } from "@/lib/propostas/orcamento-de-ia-disponivel";
 import { sePropostasDesligadas } from "@/lib/propostas/porta";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { semLinkNemCodigo } from "@/lib/messaging/ponteiro-da-cobranca";
 
 export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ id: string }> };
@@ -34,8 +37,10 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
   const t = (texto: string) => traduzir(texto, authz.user.idioma);
   const { id } = await ctx.params;
   const admin = createAdminClient();
+  const sessao = await createClient();
 
-  const { data: proposta } = await admin
+  // Lida com o cliente de quem pede: a proposta segue a visibilidade do negócio e da conversa.
+  const { data: proposta } = await sessao
     .from("crm_proposals")
     .select("*")
     .eq("organization_id", authz.org.orgId)
@@ -60,15 +65,28 @@ export async function POST(_req: NextRequest, ctx: Ctx): Promise<Response> {
     return ok({ disponivel: true, motivo: null, sugestoes: [] }, { requestId });
   }
 
+  // Sem alcançar a conversa, não há de onde sugerir: a mesma resposta de quem não tem conversa.
+  const foraDoAlcance = await conversaForaDoAlcance(
+    sessao,
+    { organizationId: authz.org.orgId, actor: { type: "user", id: authz.user.id } },
+    p.conversation_id,
+    { requestId, t },
+  );
+  if (foraDoAlcance) {
+    return foraDoAlcance.status === 404
+      ? ok({ disponivel: true, motivo: null, sugestoes: [] }, { requestId })
+      : foraDoAlcance;
+  }
+
   const { data: mensagens } = await admin
     .from("messages")
-    .select("direction, body")
+    .select("direction, body, metadata")
     .eq("organization_id", authz.org.orgId)
     .eq("conversation_id", p.conversation_id)
     .in("direction", ["inbound", "outbound"])
     .order("sent_at", { ascending: false })
     .limit(LIMITE_DE_MENSAGENS);
-  const transcricao = montarTranscricao(((mensagens ?? []) as Array<{ direction: string; body: string | null }>).slice().reverse());
+  const transcricao = montarTranscricao(((mensagens ?? []) as Array<{ direction: string; body: string | null; metadata: unknown }>).map((m) => ({ direction: m.direction, body: m.body && semLinkNemCodigo(m.body, m.metadata) })).reverse());
 
   try {
     const sugestoes = await sugerirValoresDaConversa({

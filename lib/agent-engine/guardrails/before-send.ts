@@ -1,3 +1,4 @@
+import { afirmaQueMarcouUk, anunciaVerificacaoDeAgendaUk } from './ucraniano';
 import { comercialExigeHumano, contemAssuntoComercialNaSaida, restricaoComercialBarra, trechoComercialNaSaida } from '@/lib/escalacao/assunto-comercial';
 import { assertAgentOperationPg, type AgentOperationContext } from '@/lib/ai/agents/operation';
 import { assertApprovedReplyPg, type ApprovedReplyContext } from '@/lib/ai/replies/delivery';
@@ -265,6 +266,8 @@ export interface GateContext {
   promise: {
     table: PromiseTable | null;
     versionId?: string;
+    /** `organizations.currency`: liga a leitura das moedas cujo sinal colide com texto comum (PEN). */
+    moeda?: string;
   };
   /**
    * Resultado da camada SEMÂNTICA de promessa (F4-02), classificado ASSÍNCRONO na carga do
@@ -648,7 +651,11 @@ export const promiseGate: Gate = {
   name: 'promise',
   evaluate: (ctx) => {
     if (ctx.promise.table === null) return { pass: true };
-    const decision = decidePromise({ candidate: ctx.body, table: ctx.promise.table });
+    const decision = decidePromise({
+      candidate: ctx.body,
+      table: ctx.promise.table,
+      ...(ctx.promise.moeda !== undefined ? { moedaDaOrg: ctx.promise.moeda } : {}),
+    });
     return decision.allow
       ? { pass: true }
       : {
@@ -1135,7 +1142,7 @@ function semAcento(texto: string): string {
  */
 export function anunciaVerificacaoDeAgenda(body: string): boolean {
   const b = semAcento(body);
-  return AGENDA_STALL_PATTERN.test(b) || AGENDA_STALL_VER_PATTERN.test(b);
+  return AGENDA_STALL_PATTERN.test(b) || AGENDA_STALL_VER_PATTERN.test(b) || anunciaVerificacaoDeAgendaUk(body);
 }
 
 /**
@@ -1177,7 +1184,8 @@ export const agendaStallGate: Gate = {
     const stall = anunciaVerificacaoDeAgenda(ctx.body);
     const confirmedSemChecar =
       AGENDA_CONFIRMED_PATTERN.test(bodySemAcento) ||
-      AGENDA_CONFIRMADO_INVERTIDO_PATTERN.test(bodySemAcento);
+      AGENDA_CONFIRMADO_INVERTIDO_PATTERN.test(bodySemAcento) ||
+      afirmaQueMarcouUk(ctx.body);
     if (!stall && !confirmedSemChecar) return { pass: true };
     return {
       pass: false,
@@ -1789,6 +1797,8 @@ export interface RunBeforeSendArgs {
    * diário (`recordSend`) continua valendo — o aviso é uma mensagem de verdade.
    */
   enforceSpinning?: boolean;
+  /** O texto leva link ou código de pagamento: o veto entra na linha do tempo sem ele. */
+  corpoForaDoRastro?: boolean;
   /**
    * Arma o `agendaStallGate` para ESTA tentativa — ver `GateContext.agenda`. Ausente = gate
    * no-op (retrocompatível com todo caller que não conhece agenda, ex.: `followup-turn.ts`).
@@ -2181,6 +2191,7 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
       promise: {
         table: promise?.table ?? null,
         ...(promise?.versionId !== undefined ? { versionId: promise.versionId } : {}),
+        ...(promise?.moeda !== undefined ? { moeda: promise.moeda } : {}),
       },
       semanticPromise,
       factualClaim,
@@ -2263,7 +2274,7 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
             agentId: args.agentId ?? null,
             // O texto e o trecho vão SÓ na linha da timeline: o rastro da cadeia
             // (`persistTrace`) segue sem corpo e sem trecho (Spec 34, C7).
-            textoBarrado: bodyDoModelo,
+            ...(args.corpoForaDoRastro ? {} : { textoBarrado: bodyDoModelo }),
             trecho: veto.gate === 'commercial_restriction' ? trechoComercialNaSaida(bodyDoModelo) : null,
           });
           if (!r.routed) {

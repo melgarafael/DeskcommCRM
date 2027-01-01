@@ -43,7 +43,8 @@ vi.mock("@/lib/supabase/server", () => ({
           estado.eqs.push([coluna, valor]);
           return cadeia;
         },
-        maybeSingle: async () => ({ data: estado.mensagem, error: null }),
+        // A mesma linha serve à mensagem e à conversa dela.
+        maybeSingle: async () => ({ data: estado.mensagem && { conversation_id: "conversa-1", ...estado.mensagem }, error: null }),
       };
       return cadeia;
     },

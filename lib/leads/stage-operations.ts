@@ -21,7 +21,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { ApiError } from "@/lib/api/types";
+import { ApiError, FalhaExplicada } from "@/lib/api/types";
 import { normalizarCorDaEtapa } from "@/lib/leads/cor-da-etapa";
 import type { Actor } from "@/lib/api/handlers/types";
 import { audit } from "@/lib/audit";
@@ -287,7 +287,7 @@ export interface EtapaCriada {
  */
 export async function criarEtapa(
   deps: DepsDeEtapa,
-  input: { pipelineId: string; nome: string; expected_duration_hours?: number | null },
+  input: { id?: string; pipelineId: string; nome: string; expected_duration_hours?: number | null },
 ): Promise<EtapaCriada> {
   const name = input.nome.trim();
   const etapas = await funilOuNadaFeito(deps, input.pipelineId);
@@ -310,6 +310,7 @@ export async function criarEtapa(
 
   const autoria = autoriaDaMudanca(deps.actor);
   const row = {
+    ...(input.id ? { id: input.id } : {}),
     organization_id: deps.organizationId,
     pipeline_id: input.pipelineId,
     name,
@@ -738,7 +739,7 @@ export async function arquivarEtapa(
       }
       // O texto do Postgres vai em `details`, não colado na frase: a mensagem é
       // o que a tela mostra ao dono da clínica.
-      throw new ApiError(
+      throw new FalhaExplicada(
         500,
         "internal_error",
         { erro: error.message },

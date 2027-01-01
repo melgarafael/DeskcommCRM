@@ -19,6 +19,10 @@
  *   9. uma entrega sem `chegada` → 422, e a aba Conexão lista o recibo recusado
  *      com "chegada: obrigatório".
  *
+ * No meio do caminho, com o painel em INGLÊS: a lista de hotéis vazia (passo 3b)
+ * e com o hotel (10) (#6809), e na ficha do negócio da reserva a recusa do motivo
+ * com 1 letra (11) (#6763).
+ *
  * ⚠️ Instalar é da INSTALAÇÃO e não se desfaz (como em `honorarios-instalar-e-pagar`).
  * Ligar é da EMPRESA: o `afterAll` desliga, para as specs seguintes da parte não
  * verem o menu da hotelaria, e apaga pelo service role o hotel, as reservas, os
@@ -33,10 +37,12 @@ import { createClient } from "@supabase/supabase-js";
 import { expect, test } from "./helpers/test";
 
 import { carregarEnvLocal } from "../../scripts/lib/env-de-teste";
+import { trocarIdiomaPelaTela } from "./helpers/idioma";
 import { lerCreds, loginComoDono } from "./helpers/login-admin";
 import { afirmarDonoDoServidor } from "./utils/precondicao";
 
 const EVIDENCIA = path.join(process.cwd(), "evidence/hotelaria");
+const EVIDENCIA_EM_INGLES = path.join(process.cwd(), "evidence/hoteis-e-recusa-em-ingles");
 const CREDS_PATH = path.join(process.cwd(), ".e2e-creds.json");
 
 const env = carregarEnvLocal();
@@ -119,6 +125,20 @@ test.describe("Hotelaria: instalar, ligar, cadastrar o hotel e receber a reserva
     orgId = (JSON.parse(fs.readFileSync(CREDS_PATH, "utf8")) as { org_id: string }).org_id;
   });
 
+  // O dono é o mesmo em toda a suíte. Falha com o painel em inglês não pode deixar
+  // a conta assim para as specs seguintes; direto no banco, como em
+  // `i18n-espanhol-na-tela`. `null` é como a conta nasce do seed.
+  test.afterAll(async () => {
+    const email = lerCreds().users.dono!.email;
+    const { data } = await admin.auth.admin.listUsers({ page: 1, perPage: 200 });
+    const dono = data?.users.find((u) => u.email === email);
+    if (!dono) throw new Error(`restauração: não achei ${email} para devolver o idioma`);
+    const { error } = await admin.auth.admin.updateUserById(dono.id, {
+      user_metadata: { ...dono.user_metadata, locale: null },
+    });
+    if (error) throw new Error(`restauração do idioma falhou: ${error.message}`);
+  });
+
   test.afterAll(async () => {
     if (conversaId) await admin.from("conversations").delete().eq("organization_id", orgId).eq("id", conversaId);
     if (!orgId) return;
@@ -175,6 +195,19 @@ test.describe("Hotelaria: instalar, ligar, cadastrar o hotel e receber a reserva
     if ((await interruptor.getAttribute("aria-checked")) !== "true") await interruptor.click();
     await expect(page.getByRole("link", { name: "Abrir hotéis" }), "o interruptor não ligou").toBeVisible({ timeout: 15_000 });
 
+    // 3b. A lista vazia, em inglês (#6809). Volta ao português para o resto do caminho.
+    await page.goto("/app/hotelaria/hoteis");
+    await trocarIdiomaPelaTela(page, "en");
+    const conteudo = page.getByRole("main");
+    await expect(conteudo.getByRole("heading", { name: "Hotels", exact: true })).toBeVisible();
+    await expect(conteudo.getByText("No hotels registered yet.", { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(
+      conteudo.getByText("Register the first hotel to receive the reservations from its system.", { exact: true }),
+    ).toBeVisible();
+    await page.screenshot({ path: path.join(EVIDENCIA_EM_INGLES, "01-lista-vazia.png"), animations: "disabled" });
+    await trocarIdiomaPelaTela(page, "pt-BR");
+    await page.goto("/app/settings/hotelaria");
+
     // 4. Cadastrar o hotel; endereço e segredo lidos da tela.
     await page.getByRole("link", { name: "Abrir hotéis" }).click();
     await expect(page).toHaveURL(/\/app\/hotelaria\/hoteis/);
@@ -223,10 +256,12 @@ test.describe("Hotelaria: instalar, ligar, cadastrar o hotel e receber a reserva
     const reservaId = corpo1.data.recibos[0]!.reserva_id!;
     const { data: linhaDaReserva } = await admin
       .from("hotelaria_reservas")
-      .select("contact_id")
+      .select("contact_id, lead_id")
       .eq("organization_id", orgId)
       .eq("id", reservaId)
       .single();
+    const leadId = (linhaDaReserva as { lead_id: string | null } | null)?.lead_id;
+    expect(leadId, "a reserva não ganhou card no funil").toBeTruthy();
     const contatoId = (linhaDaReserva as { contact_id: string | null } | null)?.contact_id;
     expect(contatoId, "a reserva com telefone não ganhou contato").toBeTruthy();
     const { data: sessao } = await admin
@@ -284,5 +319,25 @@ test.describe("Hotelaria: instalar, ligar, cadastrar o hotel e receber a reserva
     await expect(linhaRecusada, "a aba Conexão não lista a entrega recusada").toBeVisible({ timeout: 30_000 });
     await expect(linhaRecusada).toContainText("Recusado");
     await page.screenshot({ path: path.join(EVIDENCIA, "04-recebimento-recusado.png"), animations: "disabled", fullPage: true });
+
+    // 10. A lista com o hotel, em inglês (#6809). A entrega recusada do passo 9 é
+    //     o que põe a conexão em falha — UMA falha, e por isso no singular
+    //     (#7445): o plural com 1 era o defeito, e esta linha o aceitava.
+    await page.goto("/app/hotelaria/hoteis");
+    await trocarIdiomaPelaTela(page, "en");
+    const linhaDoHotel = page.getByRole("row").filter({ hasText: HOTEL });
+    await expect(linhaDoHotel).toContainText(/Failing for 1 attempt(?!s)/, { timeout: 30_000 });
+    await expect(page.getByRole("main").getByRole("heading", { name: "Hotels", exact: true })).toBeVisible();
+    await page.screenshot({ path: path.join(EVIDENCIA_EM_INGLES, "02-lista-com-hotel.png"), animations: "disabled" });
+
+    // 11. A recusa do motivo com 1 letra, na ficha do negócio da reserva (#6763).
+    await page.goto(`/app/leads/${leadId}/pagina`);
+    const classificacao = page.getByTestId("classificacao-comercial");
+    await classificacao.getByRole("button", { name: "Mark as non-commercial" }).click({ timeout: 30_000 });
+    await classificacao.getByRole("textbox").fill("x");
+    await expect(classificacao.getByRole("status")).toHaveText("The reason needs at least 3 characters.");
+    await classificacao.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(EVIDENCIA_EM_INGLES, "03-recusa-do-motivo.png"), animations: "disabled" });
+    await trocarIdiomaPelaTela(page, "pt-BR");
   });
 });

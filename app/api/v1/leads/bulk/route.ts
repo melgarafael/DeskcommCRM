@@ -75,6 +75,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     role: roleDoLote,
     scope: "mcp:write",
     ...(acaoDoLote === "delete" ? { tokenRole: "manager" as const } : {}),
+    leituraSemPessoal: true,
   });
   if (!authz.ok) return authz.response;
   const teto = await tetoDeEscritaDoToken(authz, "leads_bulk", requestId);
@@ -147,7 +148,8 @@ export async function POST(req: NextRequest): Promise<Response> {
   // `lost_reason` entra no select por causa da decisão de perda (issue #917): o
   // motivo que o negócio JÁ tem é metade da pergunta "esta escrita o deixa perdido
   // sem motivo?" — e perguntar card a card depois custaria N consultas.
-  // `status` e `pipeline_id` (já vinha) respondem a OUTRA pergunta, a da
+  // O `status` é a outra metade: motivo gravado só vale para quem está perdido.
+  // `status` e `pipeline_id` (já vinha) respondem também à pergunta da
   // retomada (issue #1538): o lote não pode reabrir um negócio encerrado num
   // funil `novo_negocio`, e sem o `status` não há como saber quem ficaria.
   const { data: scoped } = await supabase
@@ -182,8 +184,9 @@ export async function POST(req: NextRequest): Promise<Response> {
       // derruba o lote inteiro com 23514, e o operador recebia 500 sem saber qual
       // card ofendeu. A decisão é a mesma das outras rotas de movimento — e a
       // resposta também: recusa de negócio, nomeando os cards, ANTES de o banco
-      // tentar. Card que já tem motivo passa: trocar de "Perdido" para outra
-      // etapa de perda não é uma perda nova.
+      // tentar. Card que JÁ está perdido passa com o motivo dele: trocar de
+      // "Perdido" para outra etapa de perda não é uma perda nova. O reaberto não
+      // passa: o motivo que ele guarda é o da perda anterior.
       const { data: etapaDeDestino, error: etapaErr } = await supabase
         .from("crm_stages")
         .select("id, name, pipeline_id, is_lost, is_won")
@@ -221,6 +224,7 @@ export async function POST(req: NextRequest): Promise<Response> {
           etapaDeDestino,
           motivo: motivoDoLote,
           motivoAtual: linha.lost_reason ?? null,
+          statusAtual: linha.status ?? null,
           idioma,
         });
         if (!veredito.ok) {
@@ -439,21 +443,18 @@ export async function POST(req: NextRequest): Promise<Response> {
       // O contato vai na linha: é por ele que a anonimização (LGPD) alcança o
       // histórico de um negócio apagado (migration 9466).
       const contatoDoCard = new Map(visible.map((l) => [l.id, l.contact_id ?? null]));
-      const motivoDoCard = new Map(visible.map((l) => [l.id, l.lost_reason ?? null]));
       // Perda NOVA é a que a etapa de destino fecha AGORA: etapa de perda e card
       // que não estava perdido. Quem já estava perdido só troca de etapa.
       const ehPerdaNova = (row: LeadMovidoEmLote) =>
         etapaDePerda(etapaDeDestino) && statusDoCard.get(row.lead_id) !== "lost";
-      // O motivo que a linha cita é o que FICOU na coluna: o do lote quando ele
-      // veio, senão o que o card já tinha (card reaberto que se perde de novo
-      // sem motivo novo — a coluna não muda).
-      const motivoQueFicou = (row: LeadMovidoEmLote) =>
-        (motivoDoLote ?? "").trim() || (motivoDoCard.get(row.lead_id) ?? "").trim();
+      // Perda nova só chega aqui com o motivo do lote: sem ele, a decisão acima
+      // já recusou, inclusive a do card reaberto que guarda um motivo antigo.
+      const motivoDaPerdaNova = (motivoDoLote ?? "").trim();
 
       await Promise.all(
         movidos.map(async (row) => {
           const perdaNova = ehPerdaNova(row);
-          const motivo = perdaNova ? motivoQueFicou(row) : "";
+          const motivo = perdaNova ? motivoDaPerdaNova : "";
           const r = await emitLeadActivity(supabase, {
             organizationId,
             leadId: row.lead_id,
@@ -463,10 +464,11 @@ export async function POST(req: NextRequest): Promise<Response> {
             // fonte de `lib/metrics/taxa-da-etapa.ts` e da rota `win-rates`
             // (#1753) — "aterrissar numa etapa de ganho ou de PERDA" é o que
             // conta o negócio como encerrado, e o lote é um dos caminhos
-            // listados lá. Trocar por `demand_closed` (o tipo da `/lose`)
-            // tiraria do funil a passagem de todo negócio perdido em lote. O
-            // que a #2887 cobra da timeline é o MOTIVO — e ele vai no `reason`,
-            // por card.
+            // listados lá. O `demand_closed` da `/lose` também conta
+            // (`lib/metrics/passagem-de-etapa.ts`), mas o lote move para
+            // qualquer etapa, e o tipo dele não muda com o destino. O que a
+            // #2887 cobra da timeline é o MOTIVO — e ele vai no `reason`, por
+            // card.
             type: "stage_changed",
             sourceModule: "crm",
             sourceId: row.lead_id,

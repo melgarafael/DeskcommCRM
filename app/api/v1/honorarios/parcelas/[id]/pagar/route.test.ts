@@ -255,7 +255,7 @@ describe("POST /api/v1/honorarios/parcelas/[id]/pagar", () => {
     );
     vi.mocked(comIdempotencia).mockImplementationOnce(async (entrada) => ({
       tipo: "executou",
-      ...(await entrada.executar()),
+      ...(await entrada.executar(undefined as never)),
     }) as never);
 
     const { POST } = await import("./route");

@@ -30,9 +30,12 @@ const FRASES_DA_CONVERSA: Record<string, string> = {
  * ponytail: lista do que barrar — cobre as formas que os escritores de hoje
  * produzem. Forma nova de texto cru (outro esquema de URL, host sem porta)
  * passa; o conserto é dar frase ao código do adapter, não alongar esta lista.
+ *
+ * No host e na linha de stack, o trecho fixo (`:porta`, ` at `) é lido primeiro
+ * e o que vem antes dele se confere para trás: cada caractere é lido uma vez.
  */
 const SINAL_DE_TEXTO_CRU =
-  /https?:\/\/|[Ff]etch failed|\bE[A-Z_]{4,}\b|\b\d{1,3}(?:\.\d{1,3}){3}\b|\b[A-Za-z][\w.-]*:\d{2,5}\b|^[a-z0-9]+_[a-z0-9_]+|\n\s+at\s/;
+  /https?:\/\/|[Ff]etch failed|\bE[A-Z_]{4,}\b|\b\d{1,3}(?:\.\d{1,3}){3}\b|:(?<=\b[A-Za-z][\w.-]*:)\d{2,5}\b|^[a-z0-9]+_[a-z0-9_]+|\sat\s(?<=\n\s+at\s)/;
 
 /**
  * O MOTIVO de uma mensagem que ficou `failed`, na frase que a pessoa lê — o

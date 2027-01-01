@@ -1,4 +1,9 @@
 export const TEXTOS_PAINEL_GOOGLE_ADS = {
+  "Verificar contagem": { es: "Verificar recuento", en: "Check counting setting" },
+  "Esta ação conta “Uma” por clique. Para receber conversões com gbraid ou wbraid, mude a contagem para “Todas” no Google Ads.": { es: "Esta acción cuenta «Una» por clic. Para recibir conversiones con gbraid o wbraid, cambia el recuento a «Todas» en Google Ads.", en: "This action counts “One” conversion per click. To receive conversions with gbraid or wbraid, change Count to “Every” in Google Ads." },
+  "Confira a contagem no Google Ads. Para cliques com gbraid ou wbraid, escolha “Todas”.": { es: "Comprueba el recuento en Google Ads. Para clics con gbraid o wbraid, elige «Todas».", en: "Check the counting setting in Google Ads. For clicks with gbraid or wbraid, choose “Every”." },
+  "Contagem no Google Ads definida como “Todas”.": { es: "El recuento en Google Ads está configurado como «Todas».", en: "Count is set to “Every” in Google Ads." },
+  "O Google recusou este envio porque a ação contava “Uma” por clique. No Google Ads, mude a contagem dessa ação para “Todas”. Depois, clique em “Verificar ou tentar novamente”.": { es: "Google rechazó el envío porque la acción contaba «Una» por clic. En Google Ads, cambia el recuento de esta acción a «Todas». Luego, haz clic en «Verificar o volver a intentar».", en: "Google rejected this submission because the action counted “One” conversion per click. In Google Ads, change Count for this action to “Every”. Then click “Verify or try again”." },
   "Solicite acesso de produção à Google Ads API no projeto Google Cloud usado na autorização.": { es: "Solicita acceso de producción a la API de Google Ads en el proyecto de Google Cloud usado para la autorización.", en: "Request production access to the Google Ads API in the Google Cloud project used for authorization." },
   "Escolha uma conta de anunciante à qual este login do Google tenha acesso.": { es: "Elige una cuenta publicitaria a la que este usuario de Google tenga acceso.", en: "Choose an ad account this Google login can access." },
   "Configure o cliente OAuth do Google Ads para consultar campanhas.": { es: "Configura el cliente OAuth de Google Ads para consultar campañas.", en: "Configure the Google Ads OAuth client to access campaigns." },
@@ -56,7 +61,7 @@ export const TEXTOS_PAINEL_GOOGLE_ADS = {
   "Negócios atribuídos": { es: "Negocios atribuidos", en: "Attributed deals" },
   "Criados no período": { es: "Creados en el periodo", en: "Created in the period" },
   "Marcados como ganhos": { es: "Marcados como ganados", en: "Marked as won" },
-  "Taxa de ganho": { es: "Tasa de cierre", en: "Win rate" },
+  "Taxa de ganho": { es: "Tasa de éxito", en: "Win rate" },
   "Ganhos ÷ atribuídos": { es: "Ganados ÷ atribuidos", en: "Won ÷ attributed" },
   "Valor ganho": { es: "Valor ganado", en: "Won value" },
   "Valor dos ganhos no CRM": { es: "Valor de los negocios ganados en el CRM", en: "Value of won CRM deals" },

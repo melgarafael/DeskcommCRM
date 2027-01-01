@@ -173,7 +173,11 @@ item "worker  : ${IMG_WORKER:-(não encontrado)}${CRIADA_WORKER:+   ${D}imagem d
 if [ -z "$IMG_WORKER" ]; then
   printf '\n%s⚠ Não achei o contêiner do worker.%s\n' "$Y" "$Z"
   printf '  Ou a stack está parada, ou esta instalação não tem o agente de IA.\n'
-  printf '  Suba com: docker compose -f %s up -d   e rode este diagnóstico de novo.\n' "$COMPOSE_FILE"
+  if [ -f .deskcomm-acesso-pendente ]; then
+    printf '  Uma restauração espera a conferência do banco: não suba à mão, rode o update.sh --to <a versão instalada> --force.\n'
+  else
+    printf '  Suba com: docker compose -f %s up -d   e rode este diagnóstico de novo.\n' "$COMPOSE_FILE"
+  fi
   exit 2
 fi
 

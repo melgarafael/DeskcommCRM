@@ -257,8 +257,8 @@ export async function requireRole(min: Role, opts: RequireRoleOpts = {}): Promis
   }
 
   if (user.is_platform_admin && !user.support && allowPlatformAdmin !== false) {
-    if (allowPlatformAdmin === "leitura") return { ok: true, user, org };
-    if (user.platform_admin_scope === "full") {
+    // Ler e escrever pelo poder de plataforma pedem o mesmo segundo fator.
+    if (allowPlatformAdmin === "leitura" || user.platform_admin_scope === "full") {
       // O alvo pode vir do path (`organizationId`), não do cookie: onde quem
       // pede não é admin, é o poder de plataforma que autoriza, e dispositivo
       // confiável não o abre — só o código provado nesta sessão.

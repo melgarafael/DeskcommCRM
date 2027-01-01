@@ -285,11 +285,12 @@ describe("9104: o admin da organização não grava a credencial do número ofic
     ).toContain("LINHAS:1");
   });
 
+  // A credencial vai literal: a sessão não lê a coluna (9790).
   it("CONTROLE: reescrever o MESMO valor não é alteração", () => {
     expect(
       comoAdminNoOficial(`
         update public.channel_sessions
-           set meta_token_encrypted = meta_token_encrypted, meta_phone_number_id = meta_phone_number_id,
+           set meta_token_encrypted = '\\x01'::bytea, meta_phone_number_id = meta_phone_number_id,
                meta_waba_id = meta_waba_id
          where id = '${CANAL_OFICIAL}'`),
     ).toContain("LINHAS:1");

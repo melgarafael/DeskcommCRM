@@ -431,7 +431,9 @@ export async function DELETE(
   if (await mfaEmDivida()) return fail("mfa_required", "Confirme a verificação em duas etapas.", 403, { requestId });
 
   const supabase = await createClient();
-  const { data: session } = await supabase
+  // Pelo cliente de serviço: a credencial do número não é legível pela sessão. O papel
+  // (admin) já foi conferido e a organização é a da sessão.
+  const { data: session } = await createAdminClient()
     .from("channel_sessions")
     .select(
       "id, provider, waha_session_name, display_name, phone_number, meta_phone_number_id, meta_token_encrypted, zernio_credencial_da_instalacao",

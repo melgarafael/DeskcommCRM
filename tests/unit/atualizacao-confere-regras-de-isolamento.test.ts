@@ -288,6 +288,17 @@ describe.skipIf(!temAwk)("recriar o que falta: o comando INTEIRO, nunca o nome",
     expect(saida.trim()).toBe("");
   });
 
+  it("passagens: recria a leitura resolvida uma vez por consulta, não a antiga linha a linha", () => {
+    const baseline = fs.readFileSync(path.join(RAIZ, "supabase", "baseline.sql"), "utf8");
+    const saida = recria(baseline, [
+      "tenant_isolation_passagens_de_atendimento_select|passagens_de_atendimento",
+    ]);
+    expect(saida.match(/create policy/g)).toHaveLength(1);
+    expect(saida).toContain("for select to authenticated");
+    expect(saida).toContain("fn_conversation_scope()");
+    expect(saida).not.toContain("fn_can_view_conversation");
+  });
+
   it("CONTROLE: nada faltando devolve vazio", () => {
     expect(recria(`create policy "a1" on public.a for select using (true);\n`, []).trim()).toBe("");
   });
@@ -559,7 +570,10 @@ describe.skipIf(!temAwk)("recriar o que falta: o comando INTEIRO, nunca o nome",
       // do caso anterior não é prova de nada nele. Por isso a guarda é falha, e
       // não `return`: sonda vazia tem de aparecer como vermelho. Era exatamente
       // isso que a sonda presa ao baseline do dia escondia.
-      expect(hostil, "nenhum locale deste host embaralhou a sonda sintética").toBeDefined();
+      expect(
+        hostil,
+        "nenhum locale deste host embaralhou a sonda sintética — rode este arquivo no contêiner Linux documentado em CONTRIBUTING.en.md#preflight-on-macos (PT: CONTRIBUTING.md#preflight-no-macos)",
+      ).toBeDefined();
       if (!hostil) return; // o expect acima já derrubou o caso; aqui é só o tipo
 
       const r = comparar(SONDA.esperadas, SONDA.existentes, "sort -u", semPin(linhaDeComparacao()), hostil);

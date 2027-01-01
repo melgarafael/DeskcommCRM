@@ -2,7 +2,7 @@
  * Épico Operação Visível (F3) — GET: propostas do flywheel da org para a tela
  * do agente (pendentes e aplicadas; a UI mostra o diff e o botão de aplicar).
  *
- * Sessão OU token de integração (Spec 33, R1): o token precisa de `config:read`
+ * Sessão (`manager`, o papel da tela) OU token de integração (Spec 33, R1): o token precisa de `config:read`
  * e de papel admin (`tokenRole`). A organização sai de `authz.organizationId`
  * (linha do token, nunca do path), e no ramo do token o cliente é a service
  * role: o `organization_id` de cada consulta abaixo é a única barreira.
@@ -37,7 +37,7 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
   const authz = await resolveAuthDual(req, {
     requestId,
     resource: "flywheel_proposals",
-    role: "agent",
+    role: "manager",
     scope: "config:read",
     tokenRole: "admin",
   });
@@ -76,6 +76,8 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
       "id, run_id, dataset, type, target, content, evidence, proposed_at, applied_at, applied_version_id, applied_by",
     )
     .eq("organization_id", organizationId)
+    // Descartada na fila dos trabalhadores: já foi decidida.
+    .is("evidence->>descartada_em", null)
     .order("proposed_at", { ascending: false })
     .limit(limit);
   if (status === "pending") query = query.is("applied_at", null);

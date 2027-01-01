@@ -143,6 +143,13 @@ interface Props {
    * MOUSE e o Enter do teclado continuam abrindo: lá quem marca é a caixa.
    */
   emModoSelecao?: boolean;
+  /**
+   * O instante da tela (#6512), do layout por prop: o primeiro render tem de
+   * bater com o HTML do servidor, então o relógio do navegador não decide
+   * "Aguardando há…" nem a hora do canto antes de hidratar. Ausente = relógio
+   * local (teste que renderiza a linha sozinha).
+   */
+  agora?: Date;
 }
 
 /**
@@ -217,11 +224,12 @@ function initials(name: string | null | undefined, fallback: string): string {
 function waitingLabel(
   conversation: ConversationWithContact,
   t: (texto: string) => string = (texto) => texto, locale: Locale,
+  agora: Date = new Date(),
 ): string {
   // O texto mora em `rotuloDaEspera`, ao lado da régua (`esperaDaConversa`):
   // enquanto ele era escrito aqui, privado, a pílula só podia ser provada
   // renderizando a linha inteira — e a #990 ficou sem teste vermelho por isso.
-  return rotuloDaEspera(esperaDaConversa(conversation), new Date(), t, locale);
+  return rotuloDaEspera(esperaDaConversa(conversation), agora, t, locale);
 }
 
 export function ConversationListItem({
@@ -242,9 +250,13 @@ export function ConversationListItem({
   termoDaBusca = "",
   onToqueLongo,
   emModoSelecao = false,
+  agora: agoraDaTela,
 }: Props) {
   const localeDaData = useLocaleDeData();
   const t = useT();
+  // #6512: o relógio vem do layout (instante do servidor na hidratação, do
+  // navegador depois); só sem a prop — linha isolada em teste — usa o local.
+  const agora = agoraDaTela ?? new Date();
   const c = conversation.contacts ?? null;
   const displayName = rotuloParaAEquipe(c, t);
   const phoneFallback = c?.phone_number ? phoneForDisplay(c.phone_number) : "??";
@@ -291,7 +303,7 @@ export function ConversationListItem({
   const horaDaOrdem = naFila
     ? esperaDaConversa(conversation)
     : conversation.last_message_at;
-  const time = relativeTime(horaDaOrdem, localeDaData);
+  const time = relativeTime(horaDaOrdem, localeDaData, agora);
   const unread = conversation.unread_count_for_assignee ?? 0;
 
   /**
@@ -469,7 +481,7 @@ export function ConversationListItem({
           data-testid={`selecao-em-lote-${conversation.id}`}
           onClick={() => onAlternarSelecao(conversation.id)}
           className={cn(
-            "mt-3 ml-2 flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border transition-[opacity,background-color]",
+            "ds-alvo-44-na-selecao mt-3 ml-2 flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border transition-[opacity,background-color]",
             // SÓ AO PASSAR O PONTEIRO OU NO MODO SELEÇÃO (#5472, revisto no
             // #5589): a caixa em todo cartão de celular dava à lista o peso de
             // formulário que a fatia 2 tirou. As saídas continuam sendo foco de
@@ -573,7 +585,7 @@ export function ConversationListItem({
               {localeDaData?.code === "fr" ? (queuePosition === 1 ? "er" : "e") : "º"}
             </span>
             <span className="text-xs text-text-muted">
-              {waitingLabel(conversation, t, localeDaData)}
+              {waitingLabel(conversation, t, localeDaData, agora)}
             </span>
           </div>
         )}

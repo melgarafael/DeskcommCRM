@@ -120,7 +120,7 @@ describe("sendTurnMessage — voz (Fase 6a)", () => {
 
     await sendTurnMessage(db, cfg, {
       ...baseInput,
-      voz: { textoOriginal: "Texto original 🎉", apiKey: "sk", voiceId: "v1", upload },
+      voz: { textoOriginal: "Texto original 🎉", motivo: "escolha_do_agente", apiKey: "sk", voiceId: "v1", upload },
     });
 
     expect(resolverCaminhoDeVozMock).toHaveBeenCalledWith(
@@ -147,7 +147,7 @@ describe("sendTurnMessage — voz (Fase 6a)", () => {
     // então o custo precisa entrar no orçamento. `jobId` incluso: achado na
     // revisão — sem ele o rollup de custo POR EXECUÇÃO nunca via esta linha.
     expect(registrarCustoDeVozMock).toHaveBeenCalledWith(
-      expect.objectContaining({ organizationId: "org1", jobId: "job1", caracteres: 20 }),
+      expect.objectContaining({ organizationId: "org1", jobId: "job1", caracteres: 20, motivo: "escolha_do_agente" }),
     );
   });
 
@@ -163,7 +163,7 @@ describe("sendTurnMessage — voz (Fase 6a)", () => {
 
     await sendTurnMessage(dbComJob(), cfg, {
       ...baseInput,
-      voz: { textoOriginal: "Hola", apiKey: "sk", voiceId: "v1", formato: "ogg_opus", upload },
+      voz: { textoOriginal: "Hola", motivo: "escolha_do_agente", apiKey: "sk", voiceId: "v1", formato: "ogg_opus", upload },
     });
 
     expect(resolverCaminhoDeVozMock).toHaveBeenCalledWith(
@@ -187,7 +187,7 @@ describe("sendTurnMessage — voz (Fase 6a)", () => {
     const db = dbComJob();
     await sendTurnMessage(db, cfg, {
       ...baseInput,
-      voz: { textoOriginal: "x", apiKey: "sk", voiceId: "v1", upload: vi.fn() },
+      voz: { textoOriginal: "x", motivo: "escolha_do_agente", apiKey: "sk", voiceId: "v1", upload: vi.fn() },
     });
     expect(registrarCustoDeVozMock).not.toHaveBeenCalled();
   });
@@ -199,7 +199,7 @@ describe("sendTurnMessage — voz (Fase 6a)", () => {
     const db = dbComJob();
     const r = await sendTurnMessage(db, cfg, {
       ...baseInput,
-      voz: { textoOriginal: "x", apiKey: "sk", voiceId: "v1", upload: vi.fn() },
+      voz: { textoOriginal: "x", motivo: "escolha_do_agente", apiKey: "sk", voiceId: "v1", upload: vi.fn() },
     });
     expect(r).toEqual({ kind: "already_sent", idempotencyKey: "ledger-1", crmMessageId: "msg-antiga" });
     expect(sendMessageHandlerMock).not.toHaveBeenCalled();
@@ -212,7 +212,7 @@ describe("sendTurnMessage — voz (Fase 6a)", () => {
     const db = dbComJob();
     const r = await sendTurnMessage(db, cfg, {
       ...baseInput,
-      voz: { textoOriginal: "x", apiKey: "sk", voiceId: "v1", upload: vi.fn() },
+      voz: { textoOriginal: "x", motivo: "escolha_do_agente", apiKey: "sk", voiceId: "v1", upload: vi.fn() },
     });
     expect(r).toEqual({ kind: "blocked", idempotencyKey: "ledger-1" });
     expect(sendMessageHandlerMock).not.toHaveBeenCalled();
@@ -230,7 +230,7 @@ describe("sendTurnMessage — voz (Fase 6a)", () => {
 
     await sendTurnMessage(db, cfg, {
       ...baseInput,
-      voz: { textoOriginal: "x", apiKey: "sk", voiceId: "v1", upload: vi.fn() },
+      voz: { textoOriginal: "x", motivo: "escolha_do_agente", apiKey: "sk", voiceId: "v1", upload: vi.fn() },
     });
 
     expect(sendMessageHandlerMock).toHaveBeenCalledTimes(1);

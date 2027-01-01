@@ -49,34 +49,54 @@
  */
 import { comIdempotencia } from "@/lib/api/idempotency";
 import { ApiError } from "@/lib/api/types";
+import { mensagemIncerta } from "@/lib/channels/falha-de-envio";
+import { FRASES_DE_FALHA } from "@/lib/channels/frases-de-falha";
+import { identidadeDoEnvioComChave } from "@/lib/messaging/identidade-do-envio";
 import type { McpContext } from "./types";
+
+/** O que a chave acrescenta ao contexto do envio: vazio sem chave. */
+type IdentidadeDoEnvio = Awaited<ReturnType<typeof identidadeDoEnvioComChave>>;
+
+/** O aviso que vai na resposta quando o canal não confirmou o envio. */
+export function avisoDeEnvioIncerto(mensagem: { status?: string | null; error_code?: string | null }) {
+  return mensagemIncerta(mensagem)
+    ? { resultado_incerto: true as const, mensagem: FRASES_DE_FALHA.envio_incerto! }
+    : {};
+}
 
 /** O status que o recibo guarda: o das ferramentas, que respondem sempre 200. */
 const STATUS_DO_RECIBO = 200;
 
 export async function enviarComChave<T extends Record<string, unknown>>(entrada: {
-  ctx: Pick<McpContext, "supabase" | "organizationId" | "requestId">;
+  ctx: Pick<McpContext, "organizationId" | "requestId" | "supabase">;
   /** A tag do recibo; a mesma de antes desta mudança, para cada ferramenta. */
   endpoint: string;
   /** Os argumentos da ferramenta como CHEGARAM, com ou sem `idempotency_key`. */
   argumentos: { idempotency_key?: string } & Record<string, unknown>;
   /** O efeito inteiro: freio, abertura, envio. Só roda para quem reservar a chave. */
-  executar: () => Promise<T>;
+  executar: (identidade: IdentidadeDoEnvio) => Promise<T>;
 }): Promise<T | (T & { deduplicated: true })> {
   const { ctx, endpoint, argumentos, executar } = entrada;
   const { idempotency_key: chave, ...pedido } = argumentos;
 
   // Sem chave, o caminho é o de sempre: executa, sem recibo nenhum.
-  if (!chave) return executar();
+  if (!chave) return executar({});
 
   const desfecho = await comIdempotencia<T>({
-    db: ctx.supabase,
     // Do token, nunca dos argumentos: `ctx` é resolvido pelo servidor MCP.
     organizationId: ctx.organizationId,
     endpoint,
     chave,
     corpo: pedido,
-    executar: async () => ({ resposta: await executar(), status: STATUS_DO_RECIBO }),
+    executar: async () => {
+      const identidade = await identidadeDoEnvioComChave(ctx.supabase, {
+        organizationId: ctx.organizationId,
+        endpoint,
+        chave,
+        corpo: pedido,
+      });
+      return { resposta: await executar(identidade), status: STATUS_DO_RECIBO };
+    },
   });
 
   switch (desfecho.tipo) {

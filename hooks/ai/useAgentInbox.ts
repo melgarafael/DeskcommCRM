@@ -1,6 +1,7 @@
 "use client";
 import { usePermission } from "@/hooks/auth/AuthProvider";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useConsultaDepoisDeMontar } from "@/hooks/ui/useDepoisDeMontar";
 import { apiClient } from "@/lib/api/client";
 import type { AgentInboxSeverity } from "@/lib/ai/agent-inbox-copy";
 import type { DestinoDoAviso } from "@/lib/ai/inbox-destino";
@@ -25,6 +26,10 @@ export interface AgentInboxItem {
 export interface AgentInboxData {
   items: AgentInboxItem[];
   open_count: number;
+  /** Há mais abertos do que os examinados: a contagem é um piso. */
+  open_count_parcial?: boolean;
+  /** Ainda há avisos mais antigos por examinar (peça com um `alcance` maior). */
+  mais_antigos?: boolean;
 }
 
 /**
@@ -37,19 +42,20 @@ export interface AgentInboxData {
  * é o defeito da #3147: consulta desabilitada, lista sem dado e a tela
  * imprimindo "Nenhum aviso em aberto" para quem não pode ver aviso nenhum.
  */
-export function useAgentInbox(status: "open" | "resolved" = "open") {
+export function useAgentInbox(status: "open" | "resolved" = "open", alcance = 1) {
   const podeConsultar = usePermission("ai.inbox.view");
-  const consulta = useQuery({
+  // A casca busca os avisos antes de a página hidratar (ver `useConsultaDepoisDeMontar`).
+  const consulta = useConsultaDepoisDeMontar(useQuery({
     enabled: podeConsultar,
-    queryKey: ["agent-inbox", status],
+    queryKey: alcance > 1 ? ["agent-inbox", status, alcance] : ["agent-inbox", status],
     // 30 s: é esta leitura que toca o som da etapa que avisa e do pedido de
     // pessoa (`useSonsDaCentral`) — um minuto de atraso num pedido de pessoa pesa.
     refetchInterval: 30_000,
     queryFn: () =>
       apiClient
-        .get<{ data: AgentInboxData }>(`/api/v1/ai/inbox?status=${status}`)
+        .get<{ data: AgentInboxData }>(`/api/v1/ai/inbox?status=${status}${alcance > 1 ? `&alcance=${alcance}` : ""}`)
         .then((r) => r.data),
-  });
+  }), podeConsultar);
   return { ...consulta, podeConsultar };
 }
 

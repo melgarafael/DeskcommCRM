@@ -103,7 +103,7 @@ function colunaSql(coluna: string): string {
 }
 
 /**
- * Colunas calculadas do PostgREST — funções `f(tabela)` (migration 9765) que
+ * Colunas calculadas do PostgREST — funções `f(tabela)` (migrations 9765, 9798 e 9804) que
  * não existem como coluna física. O PostgREST as expõe como coluna e aceita
  * `.eq("contato_pessoal", false)`; aqui é preciso emitir a chamada da função
  * sobre a linha, senão o Postgres responde "column ... does not exist".
@@ -113,6 +113,13 @@ const COLUNAS_CALCULADAS: Readonly<Record<string, ReadonlySet<string>>> = {
   conversations: new Set(["contato_pessoal", "contato_dono_pessoal"]),
   crm_leads: new Set(["contato_pessoal"]),
   voice_calls: new Set(["contato_pessoal"]),
+  crm_proposals: new Set(["contato_pessoal"]),
+  crm_tasks: new Set(["contato_pessoal"]),
+  demandas: new Set(["contato_pessoal"]),
+  followup_enrollments: new Set(["contato_pessoal"]),
+  cron_jobs: new Set(["contato_pessoal"]),
+  crm_lead_activities: new Set(["contato_pessoal"]),
+  people: new Set(["contato_pessoal"]),
 };
 
 function nomeBaseDaColuna(coluna: string): string {
@@ -184,11 +191,16 @@ interface Embed {
   /** `null` = embed REVERSO: a FK mora na tabela embutida e aponta para a externa. */
   colunaFk: string | null;
   colunas: string;
+  /** `alias:tabela!restricao(colunas)`: a FK dita pelo nome, com alias livre. */
+  porNome?: { tabela: string; restricao: string };
 }
 
 function lerEmbed(pedaco: string): Embed | null {
-  const m = /^\s*([A-Za-z0-9_]+)\s*:\s*([A-Za-z0-9_]+)\s*\(([^]*)\)\s*$/.exec(pedaco);
+  // `!inner` só tira a linha sem correspondente: quem filtra pela embutida (`alias.coluna`) já a perde no `where`.
+  const m = /^\s*([A-Za-z0-9_]+)\s*:\s*([A-Za-z0-9_]+)(?:!inner)?\s*\(([^]*)\)\s*$/.exec(pedaco);
   if (m) return { alias: m[1]!, colunaFk: m[2]!, colunas: m[3]! };
+  const n = /^\s*([A-Za-z0-9_]+)\s*:\s*([A-Za-z0-9_]+)!([A-Za-z0-9_]+)\s*\(([^]*)\)\s*$/.exec(pedaco);
+  if (n) return { alias: n[1]!, colunaFk: null, colunas: n[4]!, porNome: { tabela: n[2]!, restricao: n[3]! } };
   // `crm_lead_scores(ai_probability)` lido a partir de `crm_leads`: a tabela
   // embutida é a dona da FK. O PostgREST acha a coluna pelo catálogo; aqui
   // também (`fksReversas`), e o embed só é to-one quando essa coluna é única.
@@ -200,6 +212,11 @@ function embedSql(e: Embed, aliasExterno: string, fkReversa: ReadonlyMap<string,
   const cols = fatiarNoTopo(e.colunas)
     .map((c) => `"${c.trim()}"`)
     .join(", ");
+  if (e.porNome) {
+    const { tabela, restricao } = e.porNome;
+    const local = fkReversa.get(restricao) ?? naoImplementado(`embed por FK que não existe ou não aponta para id: ${restricao}`);
+    return `(select to_jsonb(emb) from (select ${cols} from public."${tabela}" where "id" = ${aliasExterno}."${local}") emb) as "${e.alias}"`;
+  }
   const onde =
     e.colunaFk === null
       ? `"${fkReversa.get(e.alias) ?? naoImplementado(`embed reverso sem FK única: ${e.alias}`)}" = ${aliasExterno}."id"`
@@ -217,6 +234,22 @@ async function fksReversas(pool: pg.Pool, tabela: string, colunas: string): Prom
   for (const pedaco of fatiarNoTopo(colunas)) {
     const e = lerEmbed(pedaco);
     if (!e || e.colunaFk !== null) continue;
+    if (e.porNome) {
+      // Da FK composta, a coluna que aponta para `id`: as outras são a organização.
+      const { rows } = await pool.query<{ coluna: string }>(
+        `select l.attname as coluna
+           from pg_constraint c
+           cross join lateral unnest(c.conkey, c.confkey) as par(daqui, dela)
+           join pg_attribute l on l.attrelid = c.conrelid and l.attnum = par.daqui
+           join pg_attribute r on r.attrelid = c.confrelid and r.attnum = par.dela
+          where c.contype = 'f' and c.conname = $1 and r.attname = 'id'
+            and c.conrelid = ('public.' || quote_ident($2))::regclass
+            and c.confrelid = ('public.' || quote_ident($3))::regclass`,
+        [e.porNome.restricao, tabela, e.porNome.tabela],
+      );
+      if (rows.length === 1) mapa.set(e.porNome.restricao, rows[0]!.coluna);
+      continue;
+    }
     const { rows } = await pool.query<{ coluna: string }>(
       `select a.attname as coluna
          from pg_constraint c
@@ -234,22 +267,25 @@ async function fksReversas(pool: pg.Pool, tabela: string, colunas: string): Prom
 }
 
 /**
- * Projeção do `select`, já com os embeds traduzidos. Devolve também se houve
- * embed: quando há, o FROM precisa de alias para a subquery poder apontar para
+ * Projeção do `select`, já com os embeds e as colunas calculadas traduzidos. Devolve
+ * também se houve um dos dois: quando há, o FROM precisa de alias para a subquery poder apontar para
  * a coluna de FK da linha externa.
  */
 function projecaoSql(
   colunas: string,
   aliasExterno: string,
   fkReversa: ReadonlyMap<string, string>,
+  calculadas: ReadonlySet<string> = new Set(),
 ): { sql: string; temEmbed: boolean } {
   if (colunas.trim() === "*") return { sql: "*", temEmbed: false };
   let temEmbed = false;
   const sql = fatiarNoTopo(colunas)
     .map((pedaco) => {
       const embed = lerEmbed(pedaco);
-      if (!embed) return itemDeProjecaoSql(pedaco);
+      const calculada = pedaco.trim();
+      if (!embed && !calculadas.has(calculada)) return itemDeProjecaoSql(pedaco);
       temEmbed = true;
+      if (!embed) return `public.${calculada}(${aliasExterno}) as "${calculada}"`;
       return embedSql(embed, aliasExterno, fkReversa);
     })
     .join(", ");
@@ -323,6 +359,15 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
     }
     if (operador === "eq") {
       this.filtros.push(["<>", coluna, valor]);
+      return this;
+    }
+    // `.not(col, "cs", {...})` — negação de `@>` em JSONB, como o PostgREST
+    // faz para "não contém este par". Nasceu com a recusa de LGPD (#6741):
+    // o where do update precisa rejeitar `{"aprovacao_manual": true}` sem
+    // descartar o payload que não tem a chave (que o `<>` descartaria por
+    // causa do nulo).
+    if (operador === "cs") {
+      this.filtros.push(["not @>", coluna, typeof valor === "string" ? valor : JSON.stringify(valor)]);
       return this;
     }
     // `.not(col, "is", null)` — nasceu pela cascata de LGPD (0497), que só
@@ -400,14 +445,19 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
     return this;
   }
 
-  /** Presentes para ESTOURAR: o código que os usar precisa de implementação real. */
-  neq(): never {
-    return naoImplementado("neq");
+  /**
+   * `neq` na LEITURA — nasceu pelo #6717: `organizacoesQueTiveramALoja` exclui
+   * a organização que tem a loja hoje. Como no PostgREST, `<>` descarta a linha
+   * com a coluna nula.
+   */
+  neq(coluna: string, valor: unknown): this {
+    this.filtros.push(["<>", coluna, valor]);
+    return this;
   }
 
   private montar(contagem = false): { texto: string; valores: unknown[] } {
     const valores: unknown[] = [];
-    const projecao = projecaoSql(this.colunas, "linha", this.fkReversa);
+    const projecao = projecaoSql(this.colunas, "linha", this.fkReversa, COLUNAS_CALCULADAS[this.tabela]);
     // Coluna calculada é função f(linha): precisa do alias da linha.
     const temCalculada = this.filtros.some(
       ([, c]) => COLUNAS_CALCULADAS[this.tabela]?.has(nomeBaseDaColuna(c)) ?? false,
@@ -417,6 +467,10 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
     const colunaRef = (c: string): string => {
       const base = nomeBaseDaColuna(c);
       if (COLUNAS_CALCULADAS[this.tabela]?.has(base)) return `public.${base}(${referenciaLinha})`;
+      // `organizations.status`: filtro na embutida por `alias:coluna_fk!inner(...)`.
+      const [alias, coluna] = c.split(".");
+      const embed = coluna ? fatiarNoTopo(this.colunas).map(lerEmbed).find((e) => e?.colunaFk && e.alias === alias) : null;
+      if (embed) return `(select "${coluna}" from public."${alias}" where "id" = linha."${embed.colunaFk}")`;
       return colunaSql(c);
     };
     const onde = this.filtros.map(([op, c, v]) => {
@@ -426,6 +480,7 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
       valores.push(v);
       // `= any` recebe o array inteiro num placeholder só; os demais operadores
       // são infixos comuns.
+      if (op === "not @>") return `not (${colunaRef(c)} @> $${valores.length}::jsonb)`;
       if (op === "= any") return `${colunaRef(c)} = any($${valores.length})`;
       if (op === "not = any") return `not (${colunaRef(c)} = any($${valores.length}))`;
       return `${colunaRef(c)} ${op} $${valores.length}`;
@@ -633,6 +688,8 @@ class AtualizacaoPg<T> implements PromiseLike<RespostaFalsa<unknown>> {
   }
 
   lte(coluna: string, valor: unknown): this { this.filtros.push(["<=", coluna, valor]); return this; }
+  /** `.neq()` na ESCRITA — o claim do export worker (`status <> completed/refused`, #6680). */
+  neq(coluna: string, valor: unknown): this { this.filtros.push(["<>", coluna, valor]); return this; }
   or(expressao: string): this { this.ous.push(ouTemporal(expressao)); return this; }
   /** `.in(coluna, lista)` na ESCRITA — a guarda de estado da rota do art. 12.º (só pedido aberto). */
   in(coluna: string, valores: unknown): this {
@@ -663,6 +720,12 @@ class AtualizacaoPg<T> implements PromiseLike<RespostaFalsa<unknown>> {
       this.filtros.push(["<>", coluna, valor]);
       return this;
     }
+    // `.not(col, "cs", {...})` — "não contém este par" em JSONB; ver a irmã na
+    // leitura acima e a recusa de LGPD (#6741).
+    if (operador === "cs") {
+      this.filtros.push(["not @>", coluna, typeof valor === "string" ? valor : JSON.stringify(valor)]);
+      return this;
+    }
     // `.not(col, "is", null)` — nasceu pela cascata de LGPD (0497), que só
     // apaga a transcrição de mensagem que AINDA a tem. Um `is not` que não
     // filtrasse faria a varredura parecer idempotente sem ser.
@@ -686,6 +749,7 @@ class AtualizacaoPg<T> implements PromiseLike<RespostaFalsa<unknown>> {
       if (op === "is") return `${colunaSql(c)} is ${literalDeIs(v)}`;
       if (op === "is not") return `${colunaSql(c)} is not ${literalDeIs(v)}`;
       valores.push(v);
+      if (op === "not @>") return `not (${colunaSql(c)} @> $${valores.length}::jsonb)`;
       if (op === "not = any") return `not (${colunaSql(c)} = any($${valores.length}))`;
       if (op === "= any") return `${colunaSql(c)} = any($${valores.length})`;
       return `${colunaSql(c)} ${op} $${valores.length}`;

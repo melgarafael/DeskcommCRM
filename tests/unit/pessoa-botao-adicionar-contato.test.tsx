@@ -7,7 +7,7 @@
  * e-mail) já ligado à pessoa. Sem esse piso (visualizador), nenhum dos dois
  * botões aparece.
  */
-import { createElement } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
@@ -17,7 +17,7 @@ const auth = vi.hoisted(() => ({ role: "agent" }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
   useAuth: () => ({
     user: { id: "u-1", is_platform_admin: false, support: false },
-    activeOrg: { id: "o-1", role: auth.role },
+    activeOrg: { orgId: "o-1", role: auth.role },
   }),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
@@ -26,8 +26,13 @@ import { PersonDetailClient } from "@/app/app/people/[id]/_client";
 import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 
 function montar(locale: "pt-BR" | "es" = "pt-BR") {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
-    createElement(IdiomaProvider, { locale, children: <PersonDetailClient id="p-1" /> }),
+    <QueryClientProvider client={client}>
+      <IdiomaProvider locale={locale}>
+        <PersonDetailClient id="p-1" />
+      </IdiomaProvider>
+    </QueryClientProvider>,
   );
 }
 
@@ -35,12 +40,11 @@ beforeEach(() => {
   auth.role = "agent";
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => ({
-      ok: true,
-      json: async () => ({
+    vi.fn(async () =>
+      Response.json({
         data: { person: { id: "p-1", full_name: "Ana Teste", email: null }, companies: [], contacts: [] },
       }),
-    })),
+    ),
   );
 });
 

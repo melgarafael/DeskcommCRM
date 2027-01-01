@@ -141,8 +141,13 @@ describe("a pausa da IA é a consequência, e está aninhada na proteção", () 
   // `ehRespostaManual`, a mesma do ramo da conversa nova.
   it("e só para mensagem de SAÍDA que é resposta de uma pessoa", () => {
     const chamada = ingest.indexOf("await pausarIaPorAtendimentoManual(");
-    const trecho = ingest.slice(ingest.lastIndexOf("if (", chamada), chamada);
-    expect(trecho).toMatch(/^if \(ehRespostaManual\(msg\)\)/);
+    // #6779: entre a régua e a pausa só cabem comentários e UMA guarda, nomeada —
+    // a opção da conexão de não pausar antes da primeira resposta. Qualquer outra
+    // condição no meio reprova.
+    const trecho = ingest.slice(ingest.lastIndexOf("if (ehRespostaManual(msg))", chamada), chamada);
+    expect(trecho).toMatch(
+      /^if \(ehRespostaManual\(msg\)\) \{\s*(?:\/\/.*\n\s*)*(?:pausaPulada = await pularPausaDaConexaoAntesDaPrimeiraResposta\(admin, \{[^}]*\}\);\s*if \(!pausaPulada\) \{\s*(?:\/\/.*\n\s*)*)?$/,
+    );
     const regua = ingest.slice(ingest.indexOf("function ehRespostaManual("));
     expect(regua.slice(0, regua.indexOf("\n}"))).toMatch(/msg\.direction === "outbound"/);
   });

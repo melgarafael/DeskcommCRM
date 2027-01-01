@@ -35,6 +35,13 @@ vi.mock("@/lib/logger", () => ({
   logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
 
+// O INSERT condicionado da proposta vai pela porta SQL (`@/lib/db`), não pelo
+// PostgREST — aqui a porta é dublada e o SQL/parâmetros são inspecionados.
+const portaDoBanco = vi.hoisted(() => ({ queryOne: vi.fn() }));
+vi.mock("@/lib/db", () => ({
+  portaDaAplicacao: () => ({ queryOne: portaDoBanco.queryOne }),
+}));
+
 import { lerBaseUrlDaCredencial } from "@/lib/ai/credenciais/guardar";
 import { registrarWebhookDaSessao } from "@/lib/channels/meta/webhook-da-sessao";
 import { vencePropostasDeDado } from "@/lib/contacts/proposta-de-dado";
@@ -327,15 +334,16 @@ describe("lerBaseUrlDaCredencial — o SELECT preso ao tenant", () => {
   });
 });
 
-describe("propoeReativacao — leituras e insert presos ao tenant", () => {
+describe("propoeReativacao — leituras presas ao tenant e insert condicionado com ela", () => {
   const bancoComNegocio = () =>
     bancoFalso({
-      crm_leads: [{ id: LEAD, organization_id: ORG, contact_id: CONTATO }],
+      crm_leads: [{ id: LEAD, organization_id: ORG, contact_id: CONTATO, status: "open" }],
       crm_lead_reactivations: [],
     });
 
   it("lê o negócio e a proposta viva pela organização, e grava a proposta com ela", async () => {
     const banco = bancoComNegocio();
+    portaDoBanco.queryOne.mockResolvedValue({ id: "proposta-1" });
 
     const proposta = await propoeReativacao(banco.cliente, {
       organizationId: ORG,
@@ -354,8 +362,13 @@ describe("propoeReativacao — leituras e insert presos ao tenant", () => {
     expect(valoresDe(leituraDaViva, "organization_id")).toEqual([ORG]);
     expect(valoresDe(leituraDaViva, "status")).toEqual(["pending"]);
 
-    const insert = chamadaUnica(banco, "crm_lead_reactivations", "insert");
-    expect(insert.patch).toMatchObject({ lead_id: LEAD, organization_id: ORG });
+    // O INSERT é o condicionado da porta SQL: negócio `open` do MESMO tenant,
+    // com o organizationId e o leadId recebidos nos parâmetros vinculados.
+    expect(chamadasDe(banco, "crm_lead_reactivations", "insert")).toHaveLength(0);
+    const [sql, parametros] = portaDoBanco.queryOne.mock.calls[0] as [string, unknown[]];
+    expect(sql).toContain("l.organization_id = $2::uuid");
+    expect(sql).toContain("l.status = 'open'");
+    expect(parametros.slice(0, 2)).toEqual([LEAD, ORG]);
   });
 
   it("negócio de OUTRA organização não vira proposta", async () => {
@@ -369,6 +382,7 @@ describe("propoeReativacao — leituras e insert presos ao tenant", () => {
 
     expect(proposta).toBeNull();
     expect(chamadasDe(banco, "crm_lead_reactivations", "insert")).toHaveLength(0);
+    expect(portaDoBanco.queryOne).not.toHaveBeenCalled();
   });
 });
 

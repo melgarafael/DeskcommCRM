@@ -20,6 +20,9 @@ const activeOrgRef: { current: ActiveOrg | null } = {
   current: { orgId: "org-1", name: "Org", role: "admin", visibility_mode: "all" },
 };
 
+vi.mock("@/hooks/inbox/useMinhasNaoLidas", () => ({
+  useMinhasNaoLidas: () => ({ data: 0 }),
+}));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
   useAuth: () => ({ activeOrg: activeOrgRef.current }),
 }));

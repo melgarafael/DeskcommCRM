@@ -10,6 +10,8 @@ import type { FlowGraph, FlowNode } from "@/lib/followup/graph-schema";
 import type { FollowupFlowSurface } from "@/lib/followup/api-schemas";
 import type { RFNode, RFNodeData } from "@/lib/followup/graph-mappers";
 import { Trash } from "@/lib/ui/icons";
+import { CapacidadesDoSeletor } from "@/components/variaveis/SeletorDeVariavel";
+import { useCapacidadesLigadas } from "@/hooks/auth/AuthProvider";
 import { useT } from "@/hooks/i18n/useT";
 import { etapasPorFunil, nomeDaEtapa, useEtapasDeGatilho } from "@/hooks/followup/useEtapasDeGatilho";
 
@@ -66,6 +68,7 @@ export function NodeConfigPanel({
   onSettingsChange,
 }: Props) {
   const t = useT();
+  const capacidadesLigadas = useCapacidadesLigadas();
   const type = node.type as FlowNode["type"];
   const visual = NODE_VISUALS[type];
   const Icon = visual.icon;
@@ -157,7 +160,9 @@ export function NodeConfigPanel({
           <SkillForm config={node.data.config as ConfigOf<"skill">} onChange={(config) => onChange({ config })} />
         )}
         {type === "action" && (
-          <ActionForm config={node.data.config as ConfigOf<"action">} onChange={(config) => onChange({ config })} />
+          <CapacidadesDoSeletor.Provider value={capacidadesLigadas}>
+            <ActionForm config={node.data.config as ConfigOf<"action">} onChange={(config) => onChange({ config })} />
+          </CapacidadesDoSeletor.Provider>
         )}
         {type === "internal_task" && (
           <InternalTaskForm

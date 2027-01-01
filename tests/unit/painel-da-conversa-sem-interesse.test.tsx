@@ -42,6 +42,7 @@ const cenario = vi.hoisted(() => ({
 // do painel a desligam da mesma forma.
 vi.mock("@/components/inbox/TarefasDaDemanda", () => ({ TarefasDaDemanda: () => null }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useModulosLigados: () => [],
   useAuth: () => ({
     user: { id: "u-eu", role: cenario.papel, support: cenario.suporte, is_platform_admin: false },
     activeOrg: { orgId: "00000000-0000-4000-8000-0000000005bb", name: "Org", role: cenario.papel },

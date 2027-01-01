@@ -26,6 +26,13 @@ function lotesDe(texto: string, opcoes?: Parameters<typeof dividirEmLotes>[1]) {
 }
 
 describe("dividirEmLotes", () => {
+  it("rejects an unclosed field before sending even the first complete batch", () => {
+    const text = 'nome,telefone,obs\nAna,11999990001,ok\nBia,11999990002,"texto\nLeo,11999990003,ok';
+    expect(dividirEmLotes(text, { linhasPorLote: 1 })).toEqual({
+      erro: "O CSV terminou com aspas abertas. Feche as aspas do campo e tente novamente.",
+    });
+  });
+
   it("1.201 linhas viram lotes de 500, 500 e 201, cada um com o cabeçalho", () => {
     const r = lotesDe(planilha(1201));
     expect(r.totalDeLinhas).toBe(1201);

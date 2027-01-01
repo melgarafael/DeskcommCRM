@@ -9,6 +9,7 @@ import { useT } from "@/hooks/i18n/useT";
 import { useUltimasCompras } from "@/hooks/contacts/useUltimasCompras";
 import type { CompraDoContato } from "@/lib/leads/compras-do-contato";
 import { rotuloDaRecorrencia } from "@/lib/leads/valor-recorrente";
+import { MOEDA_PADRAO, formatValorDoNegocio } from "@/lib/money";
 import { ArrowRight } from "@/lib/ui/icons";
 
 /**
@@ -70,7 +71,7 @@ export function UltimasCompras({
           const recorrente = rotuloDaRecorrencia(
             compra.recurring_value_cents,
             compra.recurring_period,
-            compra.currency ?? "BRL",
+            compra.currency ?? MOEDA_PADRAO,
             { sufixo: t("/mês") },
           );
           return (
@@ -84,7 +85,12 @@ export function UltimasCompras({
                 {compra.title}
               </span>
               <span className="shrink-0 tabular-nums text-muted-foreground" data-testid="compra-valor">
-                {formatMoney(compra.value_cents, compra.currency)}
+                {/* A MOEDA escolhe a escrita, como na mensalidade ao lado e no
+                    card do funil (lib/money.ts; doc 597): o idioma do painel é
+                    `es` sem país e escreveria real e peso como na Espanha. */}
+                {compra.value_cents == null
+                  ? "—"
+                  : formatValorDoNegocio(compra.value_cents, compra.currency ?? MOEDA_PADRAO)}
                 {recorrente && (
                   <span data-testid="compra-recorrente" className="ml-1">
                     + {recorrente}
@@ -140,14 +146,4 @@ export function UltimasComprasDoContato({ contactId }: { contactId: string }) {
       onTentarDeNovo={() => void q.refetch()}
     />
   );
-}
-
-function formatMoney(cents: number | null, currency: string | null): string {
-  if (cents == null) return "—";
-  const cur = currency ?? "BRL";
-  try {
-    return new Intl.NumberFormat("pt-BR", { style: "currency", currency: cur }).format(cents / 100);
-  } catch {
-    return `${(cents / 100).toFixed(2)} ${cur}`;
-  }
 }

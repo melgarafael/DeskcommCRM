@@ -56,6 +56,7 @@ import { NiveisDaOrigem } from "@/components/contacts/NiveisDaOrigem";
 import { PropostasDeDado } from "@/components/contacts/PropostasDeDado";
 import { RoteirosDoContato } from "@/components/contacts/RoteirosDoContato";
 import { UltimasComprasDoContato } from "@/components/contacts/UltimasCompras";
+import { CobrancasDoCliente } from "@/components/pagamentos/CobrancasDoCliente";
 import { ConversaNoDossie } from "@/components/kanban/ConversaNoDossie";
 import { nomeDoContato, rotuloParaAEquipe } from "@/lib/contacts/rotulo-do-contato";
 import { ORIGEM_AGENDA_DO_CELULAR, origemDoContato } from "@/lib/leads/origem-do-contato";
@@ -109,6 +110,9 @@ export function ContactDetailClient({
   // Juntar com outra ficha (spec 31, PR A): gestor, mesmo gate da fusão. Fica
   // antes dos early returns pelo mesmo motivo dos hooks acima.
   const podeJuntar = roleAtLeast(activeOrg?.role, "manager");
+  // Editar cadastro exige `agent+` (PATCH /api/v1/contacts/[id]); quem só
+  // visualiza (viewer) não vê o botão nem monta o diálogo (#7424).
+  const podeEditarContato = roleAtLeast(activeOrg?.role, "agent");
   const [juntarOpen, setJuntarOpen] = useState(false);
   // Desfazer o descadastro é o override da regra W-02 — só admin, e auditado.
   // O hook fica ANTES dos early returns: chamá-lo depois mudaria a ordem dos
@@ -441,10 +445,12 @@ export function ContactDetailClient({
                 <span>{t("Juntar com outra ficha")}</span>
               </Button>
             )}
-            <Button variant="outline" onClick={() => setEditOpen(true)} className="shrink-0">
-              <PencilSimple size={16} weight="bold" aria-hidden />
-              <span>{t("Editar")}</span>
-            </Button>
+            {podeEditarContato && (
+              <Button variant="outline" onClick={() => setEditOpen(true)} className="shrink-0">
+                <PencilSimple size={16} weight="bold" aria-hidden />
+                <span>{t("Editar")}</span>
+              </Button>
+            )}
             {/* O caminho de SAÍDA para a agenda do aparelho (#5011). ÍCONE com
                 nome acessível, e não rótulo: a barra da ficha já tem seis
                 botões rotulados e o sétimo empurrava o `<h1>` do nome para
@@ -714,8 +720,9 @@ export function ContactDetailClient({
               na ficha do contato — negócios ganhos em todos os funis, com data,
               título, valor, campos escolhidos pela organização e atalho. */}
           {!contact.is_anonymized && (
-            <div className="mt-4">
+            <div className="mt-4 space-y-4">
               <UltimasComprasDoContato contactId={contactId} />
+              <CobrancasDoCliente contactId={contactId} />
             </div>
           )}
           {/*
@@ -830,15 +837,17 @@ export function ContactDetailClient({
         )}
       </Tabs>
 
-      <EditContactDialog
-        contact={contact}
-        open={editOpen}
-        onOpenChange={setEditOpen}
-        customFieldDefs={camposDoContato}
-        funilDosCampos={pipelineQuery.data?.pipeline ?? null}
-        vocabulario={vocabularioDeEtiquetas.data}
-        canonicalTags={canonicalTags}
-      />
+      {podeEditarContato && !contact.is_anonymized && user.support?.access_mode !== "support_readonly" && (
+        <EditContactDialog
+          contact={contact}
+          open={editOpen}
+          onOpenChange={setEditOpen}
+          customFieldDefs={camposDoContato}
+          funilDosCampos={pipelineQuery.data?.pipeline ?? null}
+          vocabulario={vocabularioDeEtiquetas.data}
+          canonicalTags={canonicalTags}
+        />
+      )}
       <AnonymizeDialog contactId={contactId} open={anonOpen} onOpenChange={setAnonOpen} />
       {podeJuntar && (
         <JuntarComOutraFicha

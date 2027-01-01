@@ -37,10 +37,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  */
 
 import { audit } from "@/lib/audit";
-import { ApiError } from "@/lib/api/types";
+import { ApiError, FalhaExplicada } from "@/lib/api/types";
 import { pedirSatisfacaoAoEncerrar } from "@/lib/atendimento/satisfacao";
 import { logger } from "@/lib/logger";
 import { RECUSA_DO_ATENDIMENTO_AUTOMATIZADO } from "@/lib/lgpd/recusa-registrada";
+import { COLUNAS_DA_MARCA, marcaPermite } from "@/lib/inbox/pessoal";
 import { conversaSemMensagemDireta } from "@/lib/inbox/travas-do-composer";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
 import { roleAtLeast } from "@/lib/auth/types";
@@ -58,13 +59,10 @@ import {
   usaEncerramentoSeguro,
   type OpcoesEncerramentoSeguro,
 } from "@/lib/conversations/encerramento-seguro";
+import { MOTIVO_PAUSA_HUMANA, MOTIVO_PAUSA_INTEGRACAO } from "@/lib/conversations/motivos-de-pausa";
 
 /** O mesmo literal do handoff: `bot_silenced_until > now()` é sempre verdadeiro. */
 export const SILENCIO_DURAVEL = "infinity";
-
-/** O motivo canônico (português; quem traduz é a LEITURA da timeline). */
-export const MOTIVO_PAUSA_HUMANA = "Automático pausado pelo atendente";
-export const MOTIVO_PAUSA_INTEGRACAO = "Automático pausado pela integração";
 
 /** O ctx do handler, e nada além: é ele que as rotas e as tools montam. */
 export type CtxDoComando = Pick<
@@ -93,7 +91,7 @@ async function lerConversa(
   const { data, error } = await supabase
     .from("conversations")
     .select(
-      "id, organization_id, contact_id, channel_session_id, status, assigned_to_user_id, assignee_kind, service_revision, bot_silenced_until, metadata",
+      `id, organization_id, contact_id, channel_session_id, status, assigned_to_user_id, assignee_kind, service_revision, bot_silenced_until, metadata, ${COLUNAS_DA_MARCA}`,
     )
     .eq("id", conversationId)
     // ⚠️ O FILTRO DE ORGANIZAÇÃO É A ÚNICA BARREIRA no caminho do token: com
@@ -102,7 +100,10 @@ async function lerConversa(
     .eq("organization_id", ctx.organization_id)
     .maybeSingle();
   if (error) throw new ApiError(500, "internal_error", undefined, ctx.requestId, error.message);
-  if (!data) throw new ApiError(404, "not_found", undefined, ctx.requestId, "Conversa não encontrada.");
+  // Contato pessoal: só o dono da marca comanda a conversa, e o token nunca.
+  if (!data || !marcaPermite(ctx.actor, data)) {
+    throw new ApiError(404, "not_found", undefined, ctx.requestId, "Conversa não encontrada.");
+  }
   return data as unknown as LinhaDaConversa;
 }
 
@@ -348,7 +349,7 @@ export async function retomarIaHandler(
         );
       }
       if (resultado.erro === "contact_state_unreadable") {
-        throw new ApiError(
+        throw new FalhaExplicada(
           500,
           "internal_error",
           undefined,
@@ -356,7 +357,7 @@ export async function retomarIaHandler(
           "Não foi possível conferir o contato desta conversa — nada foi alterado. Tente de novo.",
         );
       }
-      throw new ApiError(
+      throw new FalhaExplicada(
         500,
         "internal_error",
         undefined,

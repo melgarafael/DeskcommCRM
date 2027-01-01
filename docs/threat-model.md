@@ -269,6 +269,14 @@ Não avaliado por falta de execução/instância:
 - Escopo do service role key no Supabase e rotação de chaves.
 - Efetividade do `beforeSend` do Sentry contra PII real.
 
+### T9 — Recado remoto exibido a todas as instalações 🟠 INFERIDO (impacto), MITIGADO por desenho
+
+O canal de recados (`lib/recados/`) mostra a quem administra cada instalação o conteúdo de um arquivo público (`raw.githubusercontent.com/melgarafael/recados`). **A raiz de confiança é o ambiente de assinatura e o histórico do produto.** Push no repositório de recados sozinho não publica nada: o arquivo precisa de assinatura Ed25519 de uma chave embutida na imagem (`lib/recados/chaves.ts`), ou da chave que quem opera o servidor puser em `RECADOS_CHAVE_PUBLICA`, que substitui as embutidas. O que um recado consegue fazer é limitado por regras compiladas no produto: links só para a lista fechada de endereços (`lib/recados/destinos.ts`), aviso crítico só para tela interna, validade obrigatória de no máximo 90 dias, no máximo 3 oportunidades e 10 avisos, texto puro. Mudar essas regras exige uma versão nova do produto, publicada pela mesma conta e pela mesma esteira (`.github/workflows/publish-image.yml:21-24`) que já publicam a imagem. Por isso o canal não cria uma raiz nova: ele acrescenta a **urgência** de um conteúdo que chega sem ninguém atualizar. As defesas: revogação só pela chave reserva, piso anti-replay (arquivo mais velho que o último aceito não vale, seja de quem for a assinatura), nada mostrado depois de 72 h sem confirmação, e nada buscado antes da estreia nem com a chave geral desligada.
+
+**Estado:** o produto traz as chaves do mantenedor, uma de uso e uma de reserva (`grep -n -A3 "CHAVES_EMBUTIDAS:" lib/recados/chaves.ts`), então a superfície acima existe em toda instalação que não desligou o canal. A impressão digital de cada chave está presa em `lib/recados/quem-ve.test.ts`: trocar uma chave reprova o teste e aparece na revisão.
+
+**Ressalva:** quem compromete o ambiente de assinatura publica um recado válido em até 6 h, com texto à escolha e com link apenas para os destinos já permitidos. A cerimônia de chaves e o isolamento desse ambiente não estão no CI. A verificação com a chave **real** só é exercitada pelo `scripts/recados/conferir.ts`. A lista fechada não foi testada contra redirecionador aberto no host do parceiro.
+
 ---
 
 ## 3. Sumário de prioridade

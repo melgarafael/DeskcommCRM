@@ -18,6 +18,7 @@ import { type NextRequest } from "next/server";
 
 import { ok, fail } from "@/lib/api/wrappers";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
+import { semLinhasPessoais } from "@/lib/inbox/contato-e-pessoal";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { traduzir } from "@/lib/i18n/dicionario";
 
@@ -48,12 +49,16 @@ export async function GET(req: NextRequest): Promise<Response> {
     .select("id, lead_id, expires_at")
     .eq("organization_id", organizationId)
     .eq("status", "pending")
+    // Vencida que a varredura ainda não alcançou não se oferece: decidir daria 409.
+    .gt("expires_at", new Date().toISOString())
     .order("expires_at", { ascending: true });
   if (error) return fail("internal_error", error.message, 500, { requestId });
 
-  const items: ReactivationLive[] = (
-    (data ?? []) as Array<{ id: string; lead_id: string; expires_at: string }>
-  ).map((r) => ({ lead_id: r.lead_id, proposal_id: r.id, expires_at: r.expires_at }));
+  const lidas = (data ?? []) as Array<{ id: string; lead_id: string; expires_at: string }>;
+  // Por token, a retomada de negócio de contato pessoal não sai.
+  const linhas =
+    authz.via === "token" ? await semLinhasPessoais(organizationId, lidas, { lead_id: "crm_leads" }) : lidas;
+  const items: ReactivationLive[] = linhas.map((r) => ({ lead_id: r.lead_id, proposal_id: r.id, expires_at: r.expires_at }));
 
   return ok({ items }, { requestId });
 }

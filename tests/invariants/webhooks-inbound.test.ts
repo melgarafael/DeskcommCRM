@@ -260,10 +260,17 @@ function reqCtx(token: string) {
 }
 
 function jsonReq(token: string, body: Record<string, unknown>, headers: Record<string, string> = {}) {
+  const rawBody = JSON.stringify(body);
+  // A fonte Respondi da org A tem segredo (#6607: a concessão do formulário só
+  // vale de fonte com assinatura), então o envio para ela chega assinado.
+  const assinatura: Record<string, string> =
+    token === TOKEN_RESPONDI
+      ? { "x-deskcomm-signature": createHmac("sha256", SECRET).update(rawBody).digest("hex") }
+      : {};
   return new NextRequest(`http://localhost/api/v1/webhooks/in/${token}`, {
     method: "POST",
-    body: JSON.stringify(body),
-    headers: { "content-type": "application/json", ...headers },
+    body: rawBody,
+    headers: { "content-type": "application/json", ...assinatura, ...headers },
   });
 }
 
@@ -366,8 +373,8 @@ beforeAll(() => {
       values ('${WHIN_SOURCE_SECRET}', '${GOV_ORG}', 'Secret source', '${TOKEN_SECRET}', '${GOV_PIPELINE}', '${GOV_STAGE}', public.fn_encrypt_oauth('${SECRET}'))
       on conflict do nothing;
     insert into public.webhook_sources
-      (id, organization_id, name, path_token, default_pipeline_id, default_stage_id)
-      values ('${WHIN_SOURCE_RESPONDI}', '${GOV_ORG}', 'Respondi — Decola Aí Imobiliário', '${TOKEN_RESPONDI}', '${GOV_PIPELINE}', '${GOV_STAGE}')
+      (id, organization_id, name, path_token, default_pipeline_id, default_stage_id, secret_encrypted)
+      values ('${WHIN_SOURCE_RESPONDI}', '${GOV_ORG}', 'Respondi — Decola Aí Imobiliário', '${TOKEN_RESPONDI}', '${GOV_PIPELINE}', '${GOV_STAGE}', public.fn_encrypt_oauth('${SECRET}'))
       on conflict do nothing;
     insert into public.organizations (id, slug, legal_name, display_name)
       values ('${WHIN_ORG_B}', 'gov-inv-whin-org-b', 'Gov Invariant Webhooks-In Org B', 'Gov Inv Whin B')
@@ -783,10 +790,15 @@ describe("POST /api/v1/webhooks/in/[token] — Respondi (payload aninhado, achad
     };
     // Controle: o envio regravou o que ele afirma.
     expect(consent.marketing.declined_at).toBeTruthy();
-    // A regra: a recusa do titular saiu como entrou.
+    // A regra: a recusa do titular saiu como entrou, com o número que o banco gravou nela (9844).
     expect(consent.automated_service).toEqual({
       declined_at: "2026-12-17T12:00:00Z",
       source: "formulario:teste",
+      declined_phone: "+5515988880041",
+      declined_wa_lid: null,
+      declined_phone_origem: "na_recusa",
+      declined_extra_phones: [],
+      declined_extra_lids: [],
     });
     expect(depois.force_human).toBe(true);
   });
@@ -844,6 +856,22 @@ describe("POST /api/v1/webhooks/in/[token] — Respondi (payload aninhado, achad
     expect(consent.marketing.granted_at).toBeNull();
     // O ponto do caso: SEM carimbo de recusa.
     expect(consent.marketing.declined_at ?? null).toBeNull();
+  });
+
+  it("caso 3f — fonte SEM assinatura: o \"sim\" fica no negócio, e o contato não recebe a concessão (#6607)", async () => {
+    // A fonte Respondi da org B não tem segredo. A recusa grava de qualquer
+    // fonte; a concessão, só de fonte com assinatura, a mesma régua da entrada
+    // genérica.
+    const payload = respondiPayload("resp-int-sem-assinatura-0033", "55 15988880033", "maria.exemplo+0033@example.com");
+    const res = await POST(jsonReq(TOKEN_RESPONDI_B, payload), reqCtx(TOKEN_RESPONDI_B));
+    expect(res.status).toBe(200);
+    const leadId = ((await res.json()) as { data: { lead_id: string } }).data.lead_id;
+
+    const lead = rows(`select * from public.crm_leads where id = '${leadId}'`)[0]!;
+    expect((lead.custom_fields as Record<string, unknown>).consent_marketing_status).toBe("granted");
+    const contact = rows(`select consent from public.contacts where id = '${lead.contact_id}'`)[0]!;
+    const consent = contact.consent as { marketing?: { granted_at?: string | null } } | null;
+    expect(consent?.marketing?.granted_at ?? null).toBeNull();
   });
 
   it("caso 4 — compatibilidade: o botão interno 'Enviar lead de teste' (payload genérico) continua funcionando sem passar pelo caminho Respondi", async () => {

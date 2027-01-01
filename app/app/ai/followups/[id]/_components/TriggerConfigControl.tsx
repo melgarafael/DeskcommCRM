@@ -20,6 +20,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { useModulosLigados } from "@/hooks/auth/AuthProvider";
 import { useUpdateTriggerConfig } from "@/hooks/followup/useFollowupFlow";
 import { ROTULO_DO_GATILHO, type TipoDeGatilhoDaTela } from "@/lib/followup/rotulo-do-gatilho";
 import { etapasPorFunil, nomeDaEtapa, useEtapasDeGatilho } from "@/hooks/followup/useEtapasDeGatilho";
@@ -153,7 +154,9 @@ function parseTriggerConfig(raw: Record<string, unknown>): TriggerFormState {
                 ? "webhook"
                 : raw.kind === "lead_created"
                   ? "lead_created"
-                  : "manual";
+                  : raw.kind === "payment_link_sent"
+                    ? "payment_link_sent"
+                    : "manual";
   const params =
     (raw.params as {
       threshold_minutes?: number;
@@ -234,6 +237,7 @@ function toTriggerConfig(form: TriggerFormState): Record<string, unknown> {
   // Sem `params`: não há o que casar. Todo caso aberto da organização dispara
   // todo fluxo armado assim.
   if (form.kind === "case_opened") return { kind: "case_opened", ...cancelOnReply };
+  if (form.kind === "payment_link_sent") return { kind: "payment_link_sent", ...cancelOnReply };
   if (form.kind === "webhook") return { kind: "webhook", ...cancelOnReply };
   if (form.kind === "lead_created") {
     // #4587 — o filtro do card. Vazio NÃO vira `params: {}`: sem filtro o
@@ -339,6 +343,7 @@ function summaryLabel(
       : `${t("Gatilho")}: ${t("Etapa do funil")}`;
   }
   if (cfg.kind === "case_opened") return `${t("Gatilho")}: ${t("quando o agente pede ajuda")}`;
+  if (cfg.kind === "payment_link_sent") return `${t("Gatilho")}: ${t("Cobrança enviada")}`;
   if (cfg.kind === "webhook") return t("Disparado por uma automação em Webhooks");
   // #4587 — o rótulo diz o que está escolhido: um fluxo «Lead criado» com
   // filtro e um sem filtro fazem coisas diferentes, e é o botão fechado que o
@@ -367,6 +372,7 @@ interface Props {
 
 export function TriggerConfigControl({ flowId, triggerConfig }: Props) {
   const t = useT();
+  const modulosLigados = useModulosLigados();
   const update = useUpdateTriggerConfig(flowId);
   const [open, setOpen] = useState(false);
   const [saved, setSaved] = useState<TriggerFormState>(() => parseTriggerConfig(triggerConfig));
@@ -498,6 +504,9 @@ export function TriggerConfigControl({ flowId, triggerConfig }: Props) {
                 <SelectItem value="case_opened">{t(KIND_LABEL.case_opened)}</SelectItem>
                 <SelectItem value="inbound_after_silence">{t(KIND_LABEL.inbound_after_silence)}</SelectItem>
                 <SelectItem value="lead_created">{t(KIND_LABEL.lead_created)}</SelectItem>
+                {(modulosLigados.includes("link_de_pagamento") || form.kind === "payment_link_sent") && (
+                  <SelectItem value="payment_link_sent">{t(KIND_LABEL.payment_link_sent)}</SelectItem>
+                )}
                 <SelectItem value="webhook">{t(KIND_LABEL.webhook)}</SelectItem>
               </SelectContent>
             </Select>
@@ -564,6 +573,14 @@ export function TriggerConfigControl({ flowId, triggerConfig }: Props) {
               <p className="text-xs text-muted-foreground">
                 {t("Se o caso for resolvido antes, o follow-up é cancelado sozinho.")}
               </p>
+            </div>
+          )}
+
+          {form.kind === "payment_link_sent" && (
+            <div className="space-y-2 text-xs text-muted-foreground" data-testid="trigger-cobranca">
+              <p>{t("O fluxo começa quando uma cobrança chega ao cliente pela conversa, e termina sozinho quando ela é paga, cancelada ou vence.")}</p>
+              <p>{t("Um cliente só fica em um fluxo por vez: se ele já estiver em outro, este não começa. Encerrar a conversa também encerra o fluxo.")}</p>
+              <p>{t("As mensagens daqui não levam o link. Para um lembrete garantido, com o link, ligue o lembrete em Configurações › Receber pagamentos.")}</p>
             </div>
           )}
 

@@ -217,6 +217,7 @@ describe("crm_list_leads: só os negócios do contato do turno, filtrados antes 
 
 describe("crm_get_lead: uma recusa só para outro cliente e para inexistente", () => {
   const tabelas = () => ({
+    contacts: [DE_OUTRO_CLIENTE, DA_CONVERSA].map((id) => ({ id, organization_id: ORG, is_personal: false })),
     crm_leads: [negocio(NEGOCIO_DE_B, DE_OUTRO_CLIENTE), negocio(NEGOCIO_DO_TURNO, DA_CONVERSA)],
   });
 

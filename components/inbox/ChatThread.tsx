@@ -3,7 +3,7 @@
 import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
 
 import type { Locale } from "date-fns";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useT } from "@/hooks/i18n/useT";
 import { format, isToday, isYesterday } from "date-fns";
@@ -13,6 +13,7 @@ import { MessageBubble } from "./MessageBubble";
 import { separarReacoes } from "@/lib/inbox/reacoes-no-fio";
 import { semBaloesVazios } from "@/lib/inbox/baloes-vazios";
 import { termoSemAcento } from "@/lib/inbox/termo-de-busca";
+import { CartaoDaCobranca, useCobrancasDoFio } from "@/components/pagamentos/CartaoDaCobranca";
 import { NoteCard } from "./NoteCard";
 import { PassagemCard } from "./PassagemCard";
 import { useThreadAutoScroll } from "@/hooks/inbox/useThreadAutoScroll";
@@ -37,6 +38,8 @@ interface Props {
   onFalhaDaLeitura?: (err: unknown) => void;
   searchTerm?: string;
   provider?: string | null;
+  /** O instante da tela (#6512), do layout; ausente = relógio local. */
+  agora?: Date;
   /** Escolher uma mensagem para responder. Sobe até o composer. */
   onResponder?: (m: Message) => void;
   /** Escolher uma mensagem para encaminhar a outra conversa (#2835). */
@@ -122,6 +125,7 @@ export function ChatThread({
   contatoRecusaEnvio = false,
   searchTerm = "",
   soNaCaixa = false,
+  agora,
 }: Props) {
   const localeDaData = useLocaleDeData();
   const t = useT();
@@ -190,6 +194,7 @@ export function ChatThread({
    * melhor que segurar a conversa esperando por um texto de enfeite.
    */
   const porId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
+  const cobrancas = useCobrancasDoFio(conversationId, messages);
 
   const cartoes: CartaoDaPassagem[] = useMemo(
     () =>
@@ -456,9 +461,10 @@ export function ChatThread({
                   }
                 />
               ) : (
+                <Fragment key={`msg-${item.data.id}`}>
                 <MessageBubble
-                  key={`msg-${item.data.id}`}
                   message={item.data}
+                  agora={agora}
                   searchMatch={resultados.has(item.data.id)}
                   debugCitations={debugCitations}
                   destacada={citadaDestacada === item.data.id}
@@ -497,6 +503,8 @@ export function ChatThread({
                     : undefined}
                   podeReenviarDeOutros={canManage}
                 />
+                {cobrancas.has(item.data.id) && <CartaoDaCobranca cobranca={cobrancas.get(item.data.id)!} />}
+                </Fragment>
               ),
             )}
           </div>

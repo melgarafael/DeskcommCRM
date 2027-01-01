@@ -27,6 +27,7 @@ import { type NextRequest } from "next/server";
 
 import { fail, ok } from "@/lib/api/wrappers";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
+import { conversaForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { traduzir } from "@/lib/i18n/dicionario";
 import {
   avaliarRitmoDaConversa,
@@ -60,13 +61,13 @@ export async function GET(req: NextRequest, { params }: RouteParams): Promise<Re
   // A conversa é confirmada com o cliente da SESSÃO (a RLS decide o que existe
   // para quem pergunta); a contagem é da CONEXÃO, então ela usa o admin — toda
   // consulta filtra `organization_id`, como em `depsDoRitmo`.
-  const { data: conversa } = await authz.supabase
-    .from("conversations")
-    .select("id")
-    .eq("id", id)
-    .eq("organization_id", organizationId)
-    .maybeSingle();
-  if (!conversa) return fail("not_found", t("Conversa não encontrada."), 404, { requestId });
+  const foraDoAlcance = await conversaForaDoAlcance(
+    authz.supabase,
+    { organizationId, actor: authz.actor },
+    id,
+    { requestId, t },
+  );
+  if (foraDoAlcance) return foraDoAlcance;
 
   try {
     const ritmo = await avaliarRitmoDaConversa(depsDoRitmoDeConversasNovas(createAdminClient()), {

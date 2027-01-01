@@ -11,6 +11,7 @@
  * chegando para uma consulta que não existe custa a confiança, e não tem
  * desfazer.
  */
+import { ptBR } from "date-fns/locale";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -21,6 +22,7 @@ import {
   type LinhaDeAgendamento,
   type LinhaDeEventoExterno,
 } from "@/lib/agenda/ocupados";
+import { formatarDesdeDaConexao } from "@/lib/agenda/rotulo-de-defasagem";
 import { SITUACOES_DO_AGENDAMENTO } from "@/lib/agenda/tipos";
 
 const jan = (h: number) => new Date(`2026-03-09T${String(h).padStart(2, "0")}:00:00Z`);
@@ -36,12 +38,16 @@ const externo = (
   status: string,
   situacaoDaConexao: string,
   h = 15,
+  conexao: Partial<
+    Pick<LinhaDeEventoExterno, "conexaoId" | "provedor" | "ultimaSincronizacao">
+  > = {},
 ): LinhaDeEventoExterno => ({
   starts_at: jan(h).toISOString(),
   ends_at: jan(h + 1).toISOString(),
   transparency,
   status,
   situacaoDaConexao,
+  ...conexao,
 });
 
 describe("agendamentos do próprio CRM", () => {
@@ -122,7 +128,9 @@ describe("a conexão expirada — DECISÃO 3.2, na versão corrigida", () => {
     // Falha fechada na ação, aberta na informação: a tela precisa poder dizer
     // "sua agenda do Google desconectou; estes horários podem estar defasados".
     const r = ocupadosDoDono([], [externo("opaque", "confirmed", "token_expired")]);
-    expect(r.fontesDefasadas).toEqual(["token_expired"]);
+    expect(r.fontesDefasadas).toEqual([
+      { conexaoId: null, situacao: "token_expired", nome: "Google", desde: null },
+    ]);
   });
 
   it("conexão saudável não gera aviso de defasagem", () => {
@@ -130,13 +138,186 @@ describe("a conexão expirada — DECISÃO 3.2, na versão corrigida", () => {
     expect(r.fontesDefasadas).toEqual([]);
   });
 
-  it("a mesma situação em dois eventos aparece UMA vez no aviso", () => {
+  it("UMA conexão identificada sai com nome e desde em ISO", () => {
     const r = ocupadosDoDono(
       [],
-      [externo("opaque", "confirmed", "token_expired", 15), externo("opaque", "confirmed", "token_expired", 17)],
+      [
+        externo("opaque", "confirmed", "error", 15, {
+          conexaoId: "c-ana",
+          provedor: "google_calendar",
+          ultimaSincronizacao: "2026-03-09T10:00:00Z",
+        }),
+      ],
+    );
+    expect(r.fontesDefasadas).toEqual([
+      {
+        conexaoId: "c-ana",
+        situacao: "error",
+        nome: "Google",
+        desde: "2026-03-09T10:00:00.000Z",
+      },
+    ]);
+  });
+
+  it("DUAS conexões em error contam DOIS avisos — a identidade é a conexão, não a situação", () => {
+    // A sabotagem que este caso prende: voltar a deduplicar por situação (um
+    // Set de `SituacaoDaConexao`) colapsa as duas em um item e mente no plural.
+    const r = ocupadosDoDono(
+      [],
+      [
+        externo("opaque", "confirmed", "error", 15, {
+          conexaoId: "c-ana",
+          provedor: "google_calendar",
+          ultimaSincronizacao: "2026-03-09T10:00:00Z",
+        }),
+        externo("opaque", "confirmed", "error", 16, {
+          conexaoId: "c-bia",
+          provedor: "google_calendar",
+          ultimaSincronizacao: "2026-03-08T18:00:00Z",
+        }),
+      ],
     );
     expect(r.ocupados).toHaveLength(2);
-    expect(r.fontesDefasadas).toEqual(["token_expired"]);
+    expect(r.fontesDefasadas).toEqual([
+      {
+        conexaoId: "c-ana",
+        situacao: "error",
+        nome: "Google",
+        desde: "2026-03-09T10:00:00.000Z",
+      },
+      {
+        conexaoId: "c-bia",
+        situacao: "error",
+        nome: "Google",
+        desde: "2026-03-08T18:00:00.000Z",
+      },
+    ]);
+  });
+
+  it("sem conexão identificada NÃO inventa nome nem data: Google e null", () => {
+    const r = ocupadosDoDono(
+      [],
+      [
+        externo("opaque", "confirmed", "token_expired", 15, {
+          conexaoId: null,
+          provedor: null,
+          ultimaSincronizacao: "2026-03-09T10:00:00Z",
+        }),
+      ],
+    );
+    expect(r.fontesDefasadas).toEqual([
+      { conexaoId: null, situacao: "token_expired", nome: "Google", desde: null },
+    ]);
+  });
+
+  it("conexão do Outlook é nomeada Microsoft, nunca Google", () => {
+    // A função devolve agendas dos dois provedores; um rótulo fixo `Google`
+    // mandaria a pessoa reconectar a conta errada.
+    const r = ocupadosDoDono(
+      [],
+      [
+        externo("opaque", "confirmed", "error", 15, {
+          conexaoId: "c-outlook",
+          provedor: "microsoft_calendar",
+          ultimaSincronizacao: "2026-03-09T10:00:00Z",
+        }),
+        externo("opaque", "confirmed", "error", 16, {
+          conexaoId: "c-google",
+          provedor: "google_calendar",
+          ultimaSincronizacao: "2026-03-09T11:00:00Z",
+        }),
+      ],
+    );
+    expect(r.fontesDefasadas.map((f) => [f.conexaoId, f.nome])).toEqual([
+      ["c-outlook", "Microsoft"],
+      ["c-google", "Google"],
+    ]);
+  });
+
+  it("conexão identificada que nunca sincronizou mantém o nome e `desde: null`", () => {
+    const r = ocupadosDoDono(
+      [],
+      [
+        externo("opaque", "confirmed", "error", 15, {
+          conexaoId: "c-ana",
+          provedor: "google_calendar",
+          ultimaSincronizacao: null,
+        }),
+      ],
+    );
+    expect(r.fontesDefasadas).toEqual([
+      { conexaoId: "c-ana", situacao: "error", nome: "Google", desde: null },
+    ]);
+  });
+
+  it("a MESMA conexão em dois eventos aparece UMA vez no aviso", () => {
+    const r = ocupadosDoDono(
+      [],
+      [
+        externo("opaque", "confirmed", "token_expired", 15, {
+          conexaoId: "c-ana",
+          provedor: "google_calendar",
+          ultimaSincronizacao: "2026-03-09T10:00:00Z",
+        }),
+        externo("opaque", "confirmed", "token_expired", 17, {
+          conexaoId: "c-ana",
+          provedor: "google_calendar",
+          ultimaSincronizacao: "2026-03-09T10:00:00Z",
+        }),
+      ],
+    );
+    expect(r.ocupados).toHaveLength(2);
+    expect(r.fontesDefasadas).toEqual([
+      {
+        conexaoId: "c-ana",
+        situacao: "token_expired",
+        nome: "Google",
+        desde: "2026-03-09T10:00:00.000Z",
+      },
+    ]);
+  });
+});
+
+describe("o `desde` do aviso vira texto humano, nunca ISO cru", () => {
+  const agora = new Date(2026, 2, 9, 20, 0);
+  const t = (chave: string) => chave;
+
+  it("hoje e ontem usam hora curta no idioma pedido", () => {
+    const hoje = new Date(2026, 2, 9, 18, 30).toISOString();
+    const ontem = new Date(2026, 2, 8, 18, 30).toISOString();
+    expect(formatarDesdeDaConexao(hoje, agora, ptBR, t)).toBe("hoje às 18:30");
+    expect(formatarDesdeDaConexao(ontem, agora, ptBR, t)).toBe("ontem às 18:30");
+  });
+
+  it("data mais antiga sai em formato curto localizado, sem ISO", () => {
+    const antiga = new Date(2026, 2, 5, 14, 5).toISOString();
+    const rotulo = formatarDesdeDaConexao(antiga, agora, ptBR, t);
+    expect(rotulo).not.toContain("T");
+    expect(rotulo).not.toBe(antiga);
+    expect(rotulo).toContain("05/03/2026");
+  });
+
+  it("com `fuso`, hora e hoje/ontem saem no fuso da agenda, não no da máquina", () => {
+    // 14:30Z = 23:30 do dia 9 em Tóquio; o agora (15:00Z) já é o dia 10 lá.
+    // Pelo relógio da máquina (UTC ou São Paulo) seria "hoje às 14:30/11:30".
+    const agoraZ = new Date("2026-03-09T15:00:00.000Z");
+    expect(formatarDesdeDaConexao("2026-03-09T14:30:00.000Z", agoraZ, ptBR, t, "Asia/Tokyo")).toBe(
+      "ontem às 23:30",
+    );
+    expect(formatarDesdeDaConexao("2026-03-09T21:30:00.000Z", new Date("2026-03-09T23:00:00.000Z"), ptBR, t, "America/Sao_Paulo")).toBe(
+      "hoje às 18:30",
+    );
+  });
+
+  it("nunca sincronizada cai na chave traduzida `algum tempo`, não no literal", () => {
+    const chamadas: string[] = [];
+    expect(
+      formatarDesdeDaConexao(null, agora, ptBR, (chave) => {
+        chamadas.push(chave);
+        return `[${chave}]`;
+      }),
+    ).toBe("[algum tempo]");
+    expect(chamadas).toEqual(["algum tempo"]);
   });
 });
 

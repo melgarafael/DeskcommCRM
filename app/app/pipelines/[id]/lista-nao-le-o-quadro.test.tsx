@@ -219,4 +219,13 @@ describe("a aba Lista abre sem pagar a leitura do quadro", () => {
     expect(screen.getByTestId("lista-do-funil")).toBeTruthy();
     expect(chamadas("/board")).toHaveLength(0);
   });
+
+  it("o `?lead=` do endereço vai para a página da Lista, como já vai para o quadro", async () => {
+    busca.atual = "visao=lista&lead=l-77";
+    montar();
+
+    await screen.findByTestId("lista-do-funil");
+    await waitFor(() => expect(chamadas("/leads?").length).toBeGreaterThan(0));
+    expect(String(chamadas("/leads?")[0]?.[0])).toContain("lead=l-77");
+  });
 });

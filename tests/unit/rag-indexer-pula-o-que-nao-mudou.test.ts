@@ -28,6 +28,7 @@ vi.mock("@/lib/ai/embed", () => ({
 vi.mock("@/lib/ai/embeddings/chave", () => ({
   resolverChaveDeEmbedding: vi.fn(),
   FamiliaDaBaseIlegivelError: class FamiliaDaBaseIlegivelError extends Error {},
+  BindingDeEmbeddingIlegivelError: class BindingDeEmbeddingIlegivelError extends Error {},
   // O par real, copiado: o módulo real puxa env e banco no import.
   modeloDeEmbedding: (provedor: string) =>
     provedor === "google" ? "google/gemini-embedding-001" : "openai/text-embedding-3-small",

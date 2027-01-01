@@ -311,6 +311,17 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
     };
   }
 
+  // Recusado por uma pessoa (#6680): o evento que já estava na fila não apaga
+  // nada. Sem esta guarda, o claim abaixo (`.eq("status", req.status)`) levava
+  // o pedido recusado a `processing` e o anonimizava.
+  if (req.status === "refused") {
+    return {
+      consumer_key: "lgpd-redact-worker.v1",
+      status: "skipped",
+      detail: "refused",
+    };
+  }
+
   const wrongType = !(
     req.request_type === "redact" || req.request_type === "store_redact"
   );
@@ -749,6 +760,30 @@ export async function processLgpdRedact(event: EventRow): Promise<HandlerResult>
           status: "ok",
           detail: `pending_review_${motivo}`,
         };
+      }
+
+      // MARCA DE EXECUÇÃO (#6741, opção B): gravada DEPOIS da trava e ANTES do
+      // primeiro efeito colateral. A passada que parou na trava acima não
+      // chega aqui; a passada que vai desconectar a integração ou anonimizar
+      // pedidos deixa este fato no banco. A recusa confere a coluna no where
+      // do update (`execucao_iniciada_em is null`): pedido marcado não é mais
+      // recusável, mesmo que o retry seguinte caia na trava e sobrescreva o
+      // `error_message`. Se a marca não gravar, a passada para ANTES de
+      // qualquer efeito — nunca executa sem marca.
+      const { data: marcado, error: erroAoMarcar } = await admin
+        .from("lgpd_requests")
+        .update({ execucao_iniciada_em: new Date().toISOString() })
+        .eq("organization_id", orgId)
+        .eq("id", requestId)
+        .eq("status", "processing")
+        .eq("attempts", nextAttempts)
+        .select("id");
+      if (erroAoMarcar || !marcado?.length) {
+        throw new Error(
+          erroAoMarcar
+            ? `marca_de_execucao_falhou: ${erroAoMarcar.message}`
+            : "marca_de_execucao_sem_linha",
+        );
       }
 
       // A integração sai primeiro: sem credencial, nenhum pedido novo da loja

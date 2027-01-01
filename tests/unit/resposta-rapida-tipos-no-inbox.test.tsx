@@ -68,6 +68,7 @@ vi.mock("@/lib/api/client", () => ({
   },
 }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
+  useCapacidadesLigadas: () => [],
   usePermission: () => true,
   usePaisDaOrgAtiva: () => null,
 }));

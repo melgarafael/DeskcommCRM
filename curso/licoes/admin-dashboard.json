@@ -136,7 +136,7 @@
         {
           "id": "p1",
           "titulo": "A lista de alertas",
-          "texto": "Abaixo dos cartões fica \"Alertas ativos\". Cada linha é um alerta, e a mesma empresa pode aparecer em mais de uma linha, e o número no canto diz quantos alertas foram encontrados (a conta vai até 20). Os críticos vêm primeiro; depois, os mais recentes. A lista mostra até 10 linhas e avisa quantos ficaram de fora. Quando não há nada, aparece \"Nenhum alerta crítico no momento. Tudo certo!\".",
+          "texto": "Abaixo dos cartões fica \"Alertas ativos\". Cada linha é um alerta, e a mesma empresa pode aparecer em mais de uma linha, e o número no canto diz quantos alertas foram encontrados (a conta vai até 20). Os críticos vêm primeiro; depois, os mais recentes. A lista mostra até 10 linhas e avisa quantos ficaram de fora. Quando não há nada, uma linha discreta diz \"Nenhum alerta aberto nas empresas.\".",
           "rota": "/admin/dashboard",
           "antes": [],
           "destaques": [

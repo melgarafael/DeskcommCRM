@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState, useSyncExternalStore } from "react";
 import { useT } from "@/hooks/i18n/useT";
 import {
   Dialog,
@@ -54,6 +54,15 @@ interface LoseLeadDialogProps {
 
 const MAX_LEN = 500;
 
+// Abaixo de `sm`: a mesma consulta do SnoozeButton (#7299).
+const telaEstreita = "(width < 40rem)";
+
+function observarLargura(aoMudar: () => void) {
+  const consulta = window.matchMedia?.(telaEstreita);
+  consulta?.addEventListener("change", aoMudar);
+  return () => consulta?.removeEventListener("change", aoMudar);
+}
+
 export function LoseLeadDialog({
   open,
   onOpenChange,
@@ -66,6 +75,12 @@ export function LoseLeadDialog({
   leadLabel,
 }: LoseLeadDialogProps) {
   const t = useT();
+  const motivoLabelId = useId();
+  const estreita = useSyncExternalStore(
+    observarLargura,
+    () => window.matchMedia?.(telaEstreita).matches ?? false,
+    () => false,
+  );
   const [reasonCode, setReasonCode] = useState<string>("");
   const [otherText, setOtherText] = useState("");
   const mutation = useLoseLead(pipelineId);
@@ -155,38 +170,57 @@ export function LoseLeadDialog({
         </DialogHeader>
 
         <div className="grid gap-3">
-          <Label id="lost-reason-label">{t("Motivo")}</Label>
+          <Label id={motivoLabelId}>{t("Motivo")}</Label>
           {/*
-            Até uns 12 motivos cabem de uma vez numa grade que quebra linha
-            (issue #6432, fatia 1). A lista com rolagem fazia o vendedor
-            escolher o primeiro motivo visível sem ler o resto. O rótulo longo
-            quebra linha em vez de ser cortado (`whitespace-normal` +
-            `overflow-wrap:anywhere`), e o escolhido fica destacado pelo
-            `aria-pressed` do `Button` (receita `LIGADO`, a mesma dos filtros).
+            A partir de `sm`, os motivos são botões numa grade de duas colunas
+            (issue #6432, fatia 1): o vendedor lê todos antes de escolher. O
+            rótulo longo quebra linha em vez de ser cortado, e o escolhido fica
+            destacado pelo `aria-pressed` do `Button`.
+
+            No celular fica a lista compacta. Em uma coluna, doze botões de
+            44 px deixavam o bloco mais alto que a lista (681 px contra 586 px
+            em 375 px de largura), e o diálogo rolava mais.
           */}
-          <div
-            role="group"
-            aria-labelledby="lost-reason-label"
-            className="grid grid-cols-1 gap-2 sm:grid-cols-2"
-          >
-            {opcoes.map((opcao) => {
-              const escolhido = reasonCode === opcao.valor;
-              return (
+          {estreita ? (
+            <div
+              className="grid grid-cols-1 gap-1.5"
+              role="radiogroup"
+              aria-labelledby={motivoLabelId}
+            >
+              {opcoes.map((opcao) => (
+                <label
+                  key={opcao.valor}
+                  className="flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm hover:bg-accent"
+                >
+                  <input
+                    type="radio"
+                    name="lost-reason"
+                    value={opcao.valor}
+                    checked={reasonCode === opcao.valor}
+                    onChange={(e) => setReasonCode(e.target.value)}
+                  />
+                  <span>{opcao.doFunil ? opcao.valor : t(rotuloDoMotivoDePerda(opcao.valor))}</span>
+                </label>
+              ))}
+            </div>
+          ) : (
+            <div role="group" aria-labelledby={motivoLabelId} className="grid grid-cols-2 gap-2">
+              {opcoes.map((opcao) => (
                 <Button
                   key={opcao.valor}
                   type="button"
                   variant="outline"
                   size="sm"
-                  aria-pressed={escolhido}
+                  aria-pressed={reasonCode === opcao.valor}
                   data-motivo={opcao.valor}
                   onClick={() => setReasonCode(opcao.valor)}
                   className="h-auto min-h-11 min-w-0 justify-start py-2 text-left text-sm leading-snug [overflow-wrap:anywhere] whitespace-normal lg:h-auto"
                 >
                   {opcao.doFunil ? opcao.valor : t(rotuloDoMotivoDePerda(opcao.valor))}
                 </Button>
-              );
-            })}
-          </div>
+              ))}
+            </div>
+          )}
           {reasonCode === OUTRO && (
             <div className="grid gap-1.5">
               <Label htmlFor="lost-reason-other">{t("Detalhe (opcional)")}</Label>

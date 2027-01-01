@@ -7,6 +7,7 @@ import { AcervoSearch } from "./AcervoSearch";
 import { LeadEnrichment } from "./LeadEnrichment";
 import { AnuncioDoContato, type AnuncioDeOrigem, type AnuncioMaisRecente } from "./AnuncioDoContato";
 import { UltimasComprasDoContato } from "@/components/contacts/UltimasCompras";
+import { CobrancasDoCliente } from "@/components/pagamentos/CobrancasDoCliente";
 import { HospedagemDoContato } from "./HospedagemDoContato";
 import type { ProspectEnrichment } from "@/lib/prospecting/schema";
 import type { PersonalizacaoProspeccao } from "@/lib/prospecting/personalizar";
@@ -525,6 +526,13 @@ function InboxLeadEditor({
    * mesma tela de antes. `sufixo` entra traduzido porque a frase é da tela, e a
    * regra de qual texto cabe em qual periodicidade é do módulo puro.
    */
+  /**
+   * O valor ÚNICO, na mesma régua da mensalidade: a moeda escolhe a escrita
+   * (lib/money.ts; doc 597). O `formatMoney` local escrevia sempre em pt-BR, e a
+   * linha saía `US$ 1.234,56 + $1,234.56/mês`.
+   */
+  const valorUnicoDoNegocio = (l: LeadRow) =>
+    l.value_cents == null ? "—" : formatValorDoNegocio(l.value_cents, l.currency ?? MOEDA_PADRAO);
   const recorrenteDoNegocio = (l: LeadRow) =>
     rotuloDaRecorrencia(l.recurring_value_cents, l.recurring_period, l.currency ?? "BRL", {
       sufixo: t("/mês"),
@@ -553,7 +561,7 @@ function InboxLeadEditor({
                     {ondeEstaOLead(l)}
                   </div>
                   <div className="text-muted-foreground">
-                    {status(l)} · {formatMoney(l.value_cents, l.currency)}
+                    {status(l)} · {valorUnicoDoNegocio(l)}
                     {/* A MENSALIDADE ao lado do valor único (fatia 1 da #3602):
                         os dois aparecem, e o negócio de valor único fica sem
                         este trecho — nada de "/mês" inventado. */}
@@ -577,7 +585,7 @@ function InboxLeadEditor({
               negócio, que antes não mostrava valor nenhum no painel (fatia 1
               da #3602: quem atende precisa ver o contrato sem abrir o quadro). */}
           <p data-testid="inbox-lead-unico-valor">
-            {formatMoney(ativo.value_cents, ativo.currency)}
+            {valorUnicoDoNegocio(ativo)}
             {recorrenteDoNegocio(ativo) && <> + {recorrenteDoNegocio(ativo)}</>}
           </p>
           <p className={CLASSES_DE_ONDE_ESTA} title={ondeEstaOLead(ativo)}>
@@ -624,7 +632,7 @@ function InboxLeadEditor({
         leadId={ativo.id}
         pipelineId={ativo.pipeline_id}
         fieldDefs={ativo.field_defs ?? []}
-        valores={ativo.custom_fields ?? {}}
+        valores={ativo.custom_fields}
         onSalvo={onSalvo}
       />
       {/* Tudo que é FUNIL fica acima (etapa, abrir, levar, campos); o VALOR do
@@ -738,20 +746,22 @@ function ValorDoNegocio({
   const { data: vendas } = useVendasDoNegocio(lead.id);
   const temVenda = (Array.isArray(vendas) && vendas.length > 0) || lead.valor_pelas_vendas === true;
   const textoDoBanco = lead.value_cents == null ? "" : valorDoCampoDeMoeda(lead.value_cents / 100, moeda);
-  const [texto, setTexto] = useState(textoDoBanco);
-  // O valor relido entra no campo quando a pessoa não o mexeu: apagar a última
-  // venda devolve o valor digitado (decisão 2B do doc 396), e o campo volta com
-  // ELE, não com a soma que estava em memória.
+  // A saved estimate can be refreshed by the summary or by removing the last
+  // sale. Neither response should replace the operator's next draft.
+  const [salvo, setSalvo] = useState(textoDoBanco);
+  const [rascunho, setRascunho] = useState<string | null>(null);
+  const texto = rascunho ?? salvo;
   const [textoCarregado, setTextoCarregado] = useState(textoDoBanco);
   if (textoCarregado !== textoDoBanco) {
     setTextoCarregado(textoDoBanco);
-    if (texto === textoCarregado) setTexto(textoDoBanco);
+    setSalvo(textoDoBanco);
   }
   const [erro, setErro] = useState<string | null>(null);
   // O eco do quadro: dinheiro nunca é interpretado em silêncio.
   const entendido = texto.trim() === "" ? null : lerCampoDeMoeda(texto, moeda);
 
   async function salvar() {
+    if (edit.isPending) return;
     if (texto.trim() === "") {
       setErro(t("Informe o valor."));
       return;
@@ -764,8 +774,8 @@ function ValorDoNegocio({
     setErro(null);
     try {
       await edit.mutateAsync({ leadId: lead.id, patch: { value_cents: cents } });
-      // O que acabou de gravar fica escrito na régua da moeda — «R$ 1.234,56».
-      setTexto(valorDoCampoDeMoeda(cents / 100, moeda));
+      setSalvo(valorDoCampoDeMoeda(cents / 100, moeda));
+      setRascunho((current) => current === rascunho ? null : current);
       toast.success(t("Valor atualizado."));
       onSalvo();
     } catch {
@@ -788,7 +798,8 @@ function ValorDoNegocio({
           value={texto}
           aria-invalid={erro ? true : undefined}
           onChange={(e) => {
-            setTexto(e.target.value);
+            const value = e.target.value;
+            setRascunho(!edit.isPending && value === salvo ? null : value);
             setErro(null);
           }}
           onKeyDown={(e) => {
@@ -1118,15 +1129,23 @@ function CamposDoFunil({
   leadId: string;
   pipelineId: string;
   fieldDefs: CustomFieldDef[];
-  valores: Record<string, unknown>;
+  valores: Record<string, unknown> | null;
   onSalvo: () => void;
 }) {
   const t = useT();
   const edit = useEditLead(pipelineId);
-  const [customFields, setCustomFields] = useState(valores);
-  // A RÉGUA do diff (issue #2132): o valor carregado quando o painel abriu.
-  // Só o que a pessoa mudar daqui vai viajar — o merge é do servidor.
-  const [camposCarregados, setCamposCarregados] = useState(valores);
+  const [customFields, setCustomFields] = useState(valores ?? {});
+  const [camposCarregados, setCamposCarregados] = useState(valores ?? {});
+  const [valoresRecebidos, setValoresRecebidos] = useState(valores);
+
+  // A summary refresh can include edits by another operator or the agent.
+  // Adopt the latest saved values while keeping the fields edited here (#2132).
+  if (valoresRecebidos !== valores) {
+    const draft = soChavesAlteradas(camposCarregados, customFields);
+    setValoresRecebidos(valores);
+    setCamposCarregados(valores ?? {});
+    setCustomFields({ ...valores, ...draft });
+  }
 
   if (fieldDefs.length === 0) {
     return <p className="text-xs text-muted-foreground">{t("Este funil não tem campos extras.")}</p>;
@@ -1136,9 +1155,9 @@ function CamposDoFunil({
     const payload = soChavesAlteradas(camposCarregados, customFields);
     try {
       await edit.mutateAsync({ leadId, patch: { custom_fields: payload } });
-      // O que acabou de gravar vira a nova régua: o próximo salvamento não
-      // reenvia este, e uma limpeza alheia no intervalo não é atropelada.
-      setCamposCarregados({ ...customFields });
+      // Only advance the baseline for the submitted fields. A refresh or
+      // further edits may have arrived while the save was in flight.
+      setCamposCarregados((current) => ({ ...current, ...payload }));
       toast.success(t("Campos atualizados"));
       onSalvo();
     } catch {
@@ -1943,6 +1962,8 @@ export function CRMSidePanel({
     compras: contactId && !contact?.is_anonymized ? (
       <>
         <UltimasComprasDoContato contactId={contactId} />
+        {/* ponytail: as cobranças moram no bloco das compras; id próprio na lateral se alguém pedir para mover só uma. */}
+        <CobrancasDoCliente contactId={contactId} />
         <Separator />
       </>
     ) : null,

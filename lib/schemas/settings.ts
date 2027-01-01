@@ -835,6 +835,8 @@ export const contaResendDaOrganizacaoSchema = z.object({
 });
 export type ContaResendDaOrganizacaoInput = z.infer<typeof contaResendDaOrganizacaoSchema>;
 
+export const MIN_AGENDA_PENDING_EXPIRY_MINUTES = 15;
+
 /** Prazos por organização. Leitura legada degrada; escrita usa schema estrito. */
 export const agendaSettingsWriteSchema = z.strictObject({
   confirmation_delay_minutes: z.number().int().min(1).max(10080),
@@ -851,7 +853,7 @@ export const agendaSettingsWriteSchema = z.strictObject({
    * pedido. O mínimo é 15 minutos: abaixo disso a expiração corre com quem está
    * decidindo naquele instante.
    */
-  pending_expires_after_minutes: z.number().int().min(15).max(10080).default(1440),
+  pending_expires_after_minutes: z.number().int().min(MIN_AGENDA_PENDING_EXPIRY_MINUTES).max(10080).default(1440),
 }).refine(v => v.unknown_protection_minutes >= v.confirmation_delay_minutes, {message:"O prazo de proteção deve ser maior que o prazo de confirmação."});
 export const agendaSettingsSchema = agendaSettingsWriteSchema.catch({confirmation_delay_minutes:10,unknown_protection_minutes:1440,pending_expires_after_minutes:1440});
 
@@ -1019,6 +1021,21 @@ export const crmSettingsSchema = z
      * comportamento de antes. Ficha que já existe nunca é tocada.
      */
     tag_de_contato_novo: z.string().optional().catch(undefined),
+    /**
+     * `atendente_remove_pessoa_sem_contato` (doc 544, opção B; #6399): quando o
+     * ATENDENTE exclui o último contato de uma pessoa, a pessoa sai junto, como
+     * já acontece com gerente e administrador.
+     *
+     * ⚠️ NASCE DESLIGADA, e a régua é a das vizinhas: só o booleano `true` liga.
+     * Desligada vale a regra do doc 353 ("apagar segue com o Gerente"): o
+     * atendente exclui o contato e a pessoa fica. Existe para a equipe sem
+     * gerente (todos com papel de atendente), em que a pessoa sem contato não
+     * teria quem a removesse. Ligada, dá ao atendente, na prática, o poder de
+     * excluir pessoas (o texto da opção na tela diz isso; doc 544, B2). Lida por
+     * `lib/crm-b2b/pessoa-vazia.ts`, que é o único lugar que decide quem leva a
+     * pessoa junto.
+     */
+    atendente_remove_pessoa_sem_contato: z.boolean().catch(false),
   })
   .catch({
     cliente_pela_agenda: false,
@@ -1033,6 +1050,7 @@ export const crmSettingsSchema = z
     duplicados_por_nome: false,
     esconder_contatos_de_outros_vendedores: false,
     tag_de_contato_novo: undefined,
+    atendente_remove_pessoa_sem_contato: false,
   });
 
 /**
@@ -1223,6 +1241,21 @@ export function duplicadosPorNomeLigado(settings: unknown): boolean {
 }
 
 /**
+ * O ATENDENTE pode levar junto a pessoa cujo último contato ele excluiu? **Desligada
+ * por padrão**, e nunca lança (doc 544, opção B; #6399).
+ *
+ * Só o booleano `true` liga; ausente, `false`, a string `"true"` ou lixo é
+ * desligado. Gerente e administrador levam a pessoa junto com ou sem a opção.
+ */
+export function atendenteRemovePessoaSemContatoLigado(settings: unknown): boolean {
+  const crm =
+    settings && typeof settings === "object" && !Array.isArray(settings)
+      ? (settings as Record<string, unknown>).crm
+      : undefined;
+  return crmSettingsSchema.parse(crm ?? {}).atendente_remove_pessoa_sem_contato === true;
+}
+
+/**
  * A OPÇÃO "ESCONDER TAMBÉM OS CONTATOS DE OUTROS VENDEDORES" está ligada nesta
  * organização? **Desligada por padrão**, e nunca lança (#4381).
  *
@@ -1373,6 +1406,22 @@ export function limiteDoPesoDaMemoria(settings: unknown): number {
 }
 
 /**
+ * `organizations.settings.memoria_da_ia.aprovar_anotacoes_do_agente` — a anotação
+ * do agente na memória da empresa espera uma pessoa aprovar antes de valer?
+ *
+ * LIGADA por padrão: só o booleano `false` desliga; ausente ou torto é ligada.
+ * Lida por `crm_save_org_memory` (via `anotacaoEsperaAprovacao`) e pela tela
+ * Memória da IA; gravada só por `definirAprovacaoDasAnotacoes`.
+ */
+export function aprovarAnotacoesDoAgente(settings: unknown): boolean {
+  const bloco = (settings as { memoria_da_ia?: unknown } | null | undefined)?.memoria_da_ia;
+  return (
+    (bloco as { aprovar_anotacoes_do_agente?: unknown } | null | undefined)
+      ?.aprovar_anotacoes_do_agente !== false
+  );
+}
+
+/**
  * O MÓDULO DE OUVIDORIA (#3611, fatia 1) — `settings.ouvidoria`.
  *
  * A empresa LIGA o módulo para si: recebe manifestações (reclamação, denúncia,
@@ -1384,8 +1433,8 @@ export function limiteDoPesoDaMemoria(settings: unknown): number {
  *
  * ─── Por que jsonb e não coluna ──────────────────────────────────────────────
  * É preferência da organização, sem invariante que o banco prove sozinho: o
- * resto do estado do módulo (perfis autorizados, destinatários do aviso) chega
- * nas fatias seguintes e cada um é uma decisão de empresa, não uma coluna da
+ * resto do estado do módulo (o e-mail do aviso; os perfis autorizados, numa
+ * fatia seguinte) é decisão de empresa, não uma coluna da
  * manifestação. A manifestação em si é TABELA (`ouvidoria_manifestacoes`,
  * migration 9040) — protocolo, unicidade e privacidade não cabem em jsonb.
  *
@@ -1405,12 +1454,19 @@ export function limiteDoPesoDaMemoria(settings: unknown): number {
  */
 export const OUVIDORIA_CHAVE = "ouvidoria";
 
+export const emailDoAvisoSchema = z
+  .string()
+  .trim()
+  .max(254)
+  .pipe(z.union([z.literal("").transform(() => null), z.email()]));
+
 export const ouvidoriaSchema = z
   .object({
     /** A porta de ENTRADA do módulo. Ausente/`false`/lixo = desligado. */
     ativa: z.boolean().catch(false),
+    email_do_aviso: emailDoAvisoSchema.nullable().catch(null),
   })
-  .catch({ ativa: false });
+  .catch({ ativa: false, email_do_aviso: null });
 
 export type OuvidoriaDaOrganizacao = z.infer<typeof ouvidoriaSchema>;
 
@@ -1465,6 +1521,36 @@ export function hotelariaDeclarada(settings: unknown): HotelariaDaOrganizacao {
 /** A chave da EMPRESA, sozinha. O módulo da instalação é somado por quem chama. */
 export function hotelariaAtivaNaEmpresa(settings: unknown): boolean {
   return hotelariaDeclarada(settings).ativa === true;
+}
+
+/**
+ * O MÓDULO TRABALHADORES POR EMPRESA — `settings.trabalhadores`. Só o `true` EXPLÍCITO liga, como na
+ * hotelaria. Quem grava é `gravarConfiguracao` (`lib/trabalhadores/modulo-configuracao.ts`).
+ */
+export const TRABALHADORES_CHAVE = "trabalhadores";
+
+// Os números de `LIMITES` (`lib/trabalhadores/contratos.ts`), que o núcleo não importa: um teste compara.
+export const trabalhadoresSchema = z.object({
+  ativa: z.boolean().catch(false),
+  /** Tetos da empresa, somando todos os trabalhadores. */
+  execucoes_por_dia: z.number().int().min(1).max(24).catch(24),
+  custo_por_mes_centavos: z.number().int().min(100).max(100_000).catch(1000),
+  espera_longa_minutos: z.number().int().min(5).max(1440).catch(60),
+  /** Id do canal → minutos. Canal fora daqui usa `espera_longa_minutos`. */
+  espera_longa_por_canal: z.record(z.string(), z.number().int().min(5).max(1440)).catch({}),
+  espera_so_no_horario: z.boolean().catch(false),
+});
+
+export type TrabalhadoresDaOrganizacao = z.infer<typeof trabalhadoresSchema>;
+
+/** O bloco lido de `organizations.settings`. Nunca lança. */
+export function trabalhadoresDeclarados(settings: unknown): TrabalhadoresDaOrganizacao {
+  const raiz = z.record(z.string(), z.unknown()).catch({}).parse(settings);
+  return trabalhadoresSchema.parse(z.record(z.string(), z.unknown()).catch({}).parse(raiz[TRABALHADORES_CHAVE]));
+}
+
+export function trabalhadoresAtivosNaEmpresa(settings: unknown): boolean {
+  return trabalhadoresDeclarados(settings).ativa;
 }
 
 /**

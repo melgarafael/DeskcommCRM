@@ -52,6 +52,8 @@ vi.mock("@/lib/supabase/admin", () => ({
         eq: () => q,
         update: () => ((op = "update"), q),
         delete: () => ((op = "delete"), q),
+        // A conexão a excluir é lida pelo cliente de serviço: a credencial não sai para a sessão.
+        maybeSingle: async () => ({ data: h.sessao, error: null }),
         then: (ok: (r: unknown) => unknown) => {
           if (op !== "select") h.escritas.push(`admin:${op}`);
           return Promise.resolve({ count: 0, data: null, error: null }).then(ok);
@@ -70,7 +72,6 @@ vi.mock("@/lib/supabase/server", () => ({
         eq: () => q,
         update: () => ((op = "update"), q),
         delete: () => ((op = "delete"), q),
-        maybeSingle: async () => ({ data: h.sessao, error: null }),
         then: (ok: (r: unknown) => unknown) => {
           h.escritas.push(op);
           return Promise.resolve({ data: null, error: null }).then(ok);

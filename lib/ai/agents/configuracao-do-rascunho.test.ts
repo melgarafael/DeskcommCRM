@@ -35,6 +35,7 @@ const BASE = {
   followup: null,
   voz_enabled: false,
   voz_quando: "espelhar",
+  voz_max_por_conversa: null,
 } as unknown as LinhaDaVersao;
 
 describe("aplicarConfiguracoes", () => {
@@ -56,6 +57,14 @@ describe("aplicarConfiguracoes", () => {
   it("recusa dar ao assistente uma ferramenta que é só do administrador", () => {
     const r = aplicarConfiguracoes(BASE, { ferramentas_adicionar: ["crm_publish_ai_agent_version"] });
     expect(r).toMatchObject({ ok: false, motivo: "ferramenta_so_do_administrador" });
+  });
+
+  it("a recusa de um relatório de gestão não diz que ele é só do administrador", () => {
+    // `crm_get_funnel_report` pede `manager`: quem gerencia também o usa.
+    const r = aplicarConfiguracoes(BASE, { ferramentas_adicionar: ["crm_get_funnel_report"] });
+    expect(r).toMatchObject({ ok: false, motivo: "ferramenta_so_do_administrador" });
+    expect(r.ok ? "" : r.mensagem).not.toMatch(/administrator only/i);
+    expect(r.ok ? "" : r.mensagem).toContain("crm_get_funnel_report");
   });
 
   it("recusa ferramenta que não existe", () => {

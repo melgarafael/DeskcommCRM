@@ -63,6 +63,10 @@ export function BarraDeProgressoNavegacao() {
       const target = (e.target as HTMLElement)?.closest("a");
       if (!target) return;
 
+      // Nestes dois casos o endereço não muda, e nada apagaria a linha: o arquivo
+      // baixa na mesma tela, e o card do funil abre a conversa numa janela por cima.
+      if (target.hasAttribute("download") || target.dataset.abre === "chat-flutuante") return;
+
       const href = target.getAttribute("href");
       if (!href) return;
 

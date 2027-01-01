@@ -46,6 +46,12 @@ export interface ResultadoDaObservacao {
    * pior que o defeito que ele conserta.
    */
   falhasDeGravacao: number;
+  /**
+   * Propostas de reativação que o banco recusou nesta passada (ver o ⛔ na
+   * chamada de `propoeReativacao`). Contada à parte: o estado foi gravado, só a
+   * proposta não nasceu.
+   */
+  falhasDeProposta: number;
 }
 
 /**
@@ -127,6 +133,7 @@ export async function observaTravessias(
     falhasDeAtividade: 0,
     propostas: 0,
     falhasDeGravacao: 0,
+    falhasDeProposta: 0,
   };
 
   for (const e of atuais) {
@@ -185,13 +192,31 @@ export async function observaTravessias(
       // uma indisponibilidade do provedor viraria silêncio, que é a doença que
       // esta wave cura. "Sem rascunho ainda" é estado honesto; "proposta que não
       // nasceu" não é estado, é ausência.
-      const proposta = await propoeReativacao(admin, {
-        organizationId,
-        leadId: e.leadId,
-        coldHours: e.coldHours,
-        now,
-      });
-      if (proposta) r.propostas += 1;
+      //
+      // ⛔ A FALHA DO BANCO AQUI CUSTA UMA PROPOSTA, NÃO A PASSADA (#6737).
+      // `propoeReativacao` grava pela porta SQL, que LANÇA (pool esgotado,
+      // timeout). Sem este `try`, a exceção subia até o `catch` por organização
+      // da rota DEPOIS do upsert do balde: o `lead_cooled` deste negócio nunca
+      // mais saía (o próximo tick vê o balde igual), as travessias seguintes e o
+      // vencimento da org não rodavam. O `try` fica AQUI e não dentro da função
+      // porque o MCP (`lib/mcp/tools/retencao.ts`) lê o `null` dela como "já
+      // existe proposta" — lá a falha tem de subir como erro.
+      try {
+        const proposta = await propoeReativacao(admin, {
+          organizationId,
+          leadId: e.leadId,
+          coldHours: e.coldHours,
+          now,
+        });
+        if (proposta) r.propostas += 1;
+      } catch (err) {
+        r.falhasDeProposta += 1;
+        logger.error("reativacao.proposta_falhou", {
+          organizationId,
+          leadId: e.leadId,
+          motivo: err instanceof Error ? err.message : String(err),
+        });
+      }
     } else {
       r.reativaram += 1;
       // ⛔ A PROPOSTA VIVA NÃO SOBREVIVE AO RETORNO (#6517): o negócio voltou a

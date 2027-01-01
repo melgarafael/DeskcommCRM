@@ -297,3 +297,24 @@ describe("lerPlanilha — a coluna de descrição ao lado da de nome", () => {
     expect(r.produtos[0]!.descricao).toHaveLength(2000);
   });
 });
+
+describe("lerPlanilha — o número da linha é o do arquivo", () => {
+  it("linha em branco no meio não desloca o número do erro nem o do produto", () => {
+    const resultado = lerPlanilha(
+      ["codigo;nome;preco", "A1;Café;12,00", "", ";;", "A2;Chá;abc", "a1;Café moído;15,00", "A3;Leite;5,00"].join("\n"),
+    );
+    if ("erro" in resultado) throw new Error(`planilha recusada: ${resultado.erro}`);
+    expect(resultado.produtos.map((p) => [p.linha, p.codigo])).toEqual([
+      [2, "A1"],
+      [7, "A3"],
+    ]);
+    expect(resultado.erros.map((e) => e.linha)).toEqual([5, 6]);
+    expect(resultado.erros[1]!.motivo).toContain("já está na linha 2");
+  });
+
+  it("linhas em branco antes do cabeçalho também contam", () => {
+    const resultado = lerPlanilha("\n;;\ncodigo;nome;preco\nA1;Café;abc\n");
+    if ("erro" in resultado) throw new Error(`planilha recusada: ${resultado.erro}`);
+    expect(resultado.erros.map((e) => e.linha)).toEqual([4]);
+  });
+});

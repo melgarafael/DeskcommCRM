@@ -14,9 +14,11 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { z } from "zod";
 
+import { fetchNoEnderecoConferido } from "@/lib/automation/outbound-fetch";
 import { assertDestinoResolvidoSeguro } from "@/lib/automation/outbound-ip";
 import { assertSafeOutboundUrl } from "@/lib/automation/outbound-url";
-import { MAX_MEDIA_BYTES, MediaTooLargeError, type FetchedMedia } from "@/lib/messaging/media/types";
+import { lerMidiaComTeto } from "@/lib/messaging/media/ler-midia-com-teto";
+import type { FetchedMedia } from "@/lib/messaging/media/types";
 
 const API_BASE = "https://api.twilio.com/2010-04-01";
 
@@ -670,15 +672,16 @@ export async function baixarMidiaDoSms(
     if (!destino) throw new Error(`sms_media_${primeira.status}_sem_destino`);
     const absoluto = new URL(destino, url).toString();
     assertSafeOutboundUrl(absoluto);
-    await assertDestinoResolvidoSeguro(new URL(absoluto).hostname);
-    resposta = await fetchImpl(absoluto, { redirect: "error", signal: AbortSignal.timeout(TETO_DE_ESPERA_MS) });
+    const enderecos = await assertDestinoResolvidoSeguro(new URL(absoluto).hostname);
+    resposta = await fetchNoEnderecoConferido(
+      absoluto,
+      { signal: AbortSignal.timeout(TETO_DE_ESPERA_MS) },
+      enderecos,
+    );
   }
   if (!resposta.ok) throw new Error(`sms_media_${resposta.status}`);
 
-  const declarado = Number(resposta.headers.get("content-length") ?? "0");
-  if (declarado > MAX_MEDIA_BYTES) throw new MediaTooLargeError();
-  const buffer = Buffer.from(await resposta.arrayBuffer());
-  if (buffer.byteLength > MAX_MEDIA_BYTES) throw new MediaTooLargeError();
+  const buffer = await lerMidiaComTeto(resposta);
 
   const mime = resposta.headers.get("content-type")?.split(";")[0]?.trim() || hintMime || "application/octet-stream";
   return { buffer, mime };

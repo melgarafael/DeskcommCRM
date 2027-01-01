@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 
+import { STATUS_DO_AVISO } from "@/lib/ouvidoria/aviso";
+
 import { columnExists, countAs, indexExists, sql } from "./gov-helpers";
 
 /**
@@ -200,5 +202,37 @@ describe("ouvidoria_manifestacoes: a forma da tabela depois do corte de 30/10", 
       sql(`select count(*) from pg_trigger
         where tgrelid = 'public.ouvidoria_manifestacoes'::regclass and not tgisinternal;`),
     ).toBe("0");
+  });
+});
+
+describe("ouvidoria_manifestacoes: o resultado do aviso por e-mail (9852)", () => {
+  const COLUNAS = ["aviso_status", "aviso_em"];
+
+  it("quem já tinha o módulo recebe as colunas ao reaplicar, sem perder manifestação", () => {
+    sql(`alter table public.ouvidoria_manifestacoes drop column if exists aviso_status, drop column if exists aviso_em;
+      insert into public.modulos_instalados (modulo, estado) values ('ouvidoria', 'ativo') on conflict (modulo) do nothing;`);
+    const antes = sql("select count(*) from ouvidoria_manifestacoes;");
+
+    sql("select public.fn_reaplicar_modulos_instalados(); select public.fn_reaplicar_modulos_instalados();");
+
+    for (const coluna of COLUNAS) expect(columnExists("ouvidoria_manifestacoes", coluna)).toBe(true);
+    expect(sql("select count(*) from ouvidoria_manifestacoes;")).toBe(antes);
+    expect(sql("select estado from public.modulos_instalados where modulo = 'ouvidoria';")).toBe("ativo");
+    expect(sql(`select aviso_status is null from ouvidoria_manifestacoes where id = '${manA}';`)).toBe("t");
+  });
+
+  it("o banco aceita os mesmos resultados que o código grava, e só eles", () => {
+    for (const status of STATUS_DO_AVISO) {
+      sql(`update ouvidoria_manifestacoes set aviso_status = '${status}' where id = '${manA}';`);
+    }
+    expect(() =>
+      sql(`update ouvidoria_manifestacoes set aviso_status = 'talvez' where id = '${manA}';`),
+    ).toThrow(/check constraint/);
+  });
+
+  it("o resultado segue a leitura da manifestação: só o admin da própria organização", () => {
+    const consulta = `select count(*) from ouvidoria_manifestacoes where aviso_status is not null and id = '${manA}';`;
+    expect(countAs(adminA, consulta)).toBe(1);
+    for (const usuario of [agentA, viewerA, adminB]) expect(countAs(usuario, consulta)).toBe(0);
   });
 });

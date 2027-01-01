@@ -262,6 +262,59 @@ test.describe("Lote 12 — #955 o vocabulário de etiquetas", () => {
     await captura(page, "955-08-excluida");
   });
 
+  test("Nova tag cria com nome e cor antes do primeiro uso e recusa o nome repetido (#5012)", async ({ page }) => {
+    const nome = `Atacado ${SUFIXO}`;
+    const naOrganizacao = async () => {
+      const { data, error } = await admin.from("organizations").select("settings").eq("id", c.org_id).single();
+      if (error) throw new Error(`organização: ${error.message}`);
+      const tags = ((data.settings as { tags?: unknown[] } | null)?.tags ?? []) as { tag?: string; cor?: string }[];
+      return tags.filter((entrada) => entrada.tag?.toLowerCase() === nome.toLowerCase());
+    };
+    const ehOPost = (r: { url(): string; request(): { method(): string } }) =>
+      r.url().includes("/api/v1/tags/vocabulario") && r.request().method() === "POST";
+
+    await login(page, c.users.manager!.email, c.password);
+    await page.goto("/app/settings/tags");
+    expect(await naOrganizacao(), "a etiqueta não pode existir antes").toHaveLength(0);
+    try {
+      await page.getByTestId("nova-tag-abrir").click();
+      await page.getByLabel("Nome da tag").fill(nome);
+      const cartao = page.getByTestId("nova-tag");
+      await cartao.getByRole("button", { name: "Verde-água", exact: true }).click();
+      await captura(page, "5012-01-nova-tag-preenchida");
+      const [criacao] = await Promise.all([page.waitForResponse(ehOPost), page.getByTestId("nova-tag-criar").click()]);
+      expect(criacao.status()).toBe(200);
+      await expect(page.getByText(`Tag criada: ${nome}`)).toBeVisible();
+      await expect(page.getByRole("row", { name: new RegExp(nome) })).toBeVisible({ timeout: 30_000 });
+      await captura(page, "5012-02-criada-na-lista");
+      expect(await naOrganizacao()).toMatchObject([{ tag: nome, cor: "#00655a" }]);
+
+      // O editor de etiqueta do contato já a encontra, sem nenhum uso.
+      const sugestoes = await page.request.get(`/api/v1/contact-tags?busca=${encodeURIComponent(nome)}`);
+      expect(sugestoes.status()).toBe(200);
+      expect(((await sugestoes.json()) as { data: string[] }).data).toContain(nome.toLowerCase());
+
+      // Mesmo nome em outra caixa e outra cor: recusa, e a cor gravada não muda.
+      await page.getByTestId("nova-tag-abrir").click();
+      await page.getByLabel("Nome da tag").fill(nome.toUpperCase());
+      await cartao.getByRole("button", { name: "Vermelho", exact: true }).click();
+      const [recusa] = await Promise.all([page.waitForResponse(ehOPost), page.getByTestId("nova-tag-criar").click()]);
+      expect(recusa.status()).toBe(422);
+      await expect(
+        page.getByText("Essa etiqueta já existe. Para mudar a cor dela, use o botão Cor na lista."),
+      ).toBeVisible();
+      await captura(page, "5012-03-nome-repetido-recusado");
+      expect(await naOrganizacao()).toMatchObject([{ tag: nome, cor: "#00655a" }]);
+
+      await page.setViewportSize({ width: 390, height: 844 });
+      const largura = await transbordoDaPagina(page);
+      registra(`#5012 · 390px: scrollWidth=${largura.scrollWidth} clientWidth=${largura.clientWidth}`);
+      await captura(page, "5012-04-no-celular");
+    } finally {
+      await page.request.post("/api/v1/tags/vocabulario", { data: { acao: "excluir", tag: nome } });
+    }
+  });
+
   test("quem é viewer e quem é agent NÃO chega à tela", async ({ page }) => {
     for (const papel of ["viewer", "agent"] as const) {
       await page.context().clearCookies();

@@ -433,11 +433,18 @@ export async function lerReservasConfirmadasDoContato(
 }
 
 /**
- * Uma fonte por revisão, nunca as duas.
+ * O recibo do turno e, quando ela já é confiável, a agenda gravada.
  *
- * O turno que tocou na agenda fica só com o recibo: a mutação começa antes de
- * aparecer no banco, e uma leitura em voo comprovaria a reserva que está sendo
- * cancelada. Sem evidência comercial o prompt padrão não veta a confirmação
+ * Com escrita em voo, recusada ou incerta, o turno fica só com o recibo: a mutação
+ * começa antes de aparecer no banco, e uma leitura em voo comprovaria a reserva que
+ * está sendo cancelada. Quando TODAS as escritas do turno já devolveram comprovante
+ * (`todaEscritaComprovada`), o banco mostra o resultado delas, e a leitura volta a
+ * valer. Sem isso, marcar a consulta nova e cancelar a antiga no mesmo turno apagava
+ * o recibo da nova, e o aviso ao cliente era vetado com a consulta já gravada; citar
+ * outra consulta dele logo depois de marcar também. Uma escrita que comece DURANTE a
+ * leitura muda a geração, e quem chama descarta as evidências.
+ *
+ * Sem evidência comercial o prompt padrão não veta a confirmação
  * (0 de 6 no #3205), e levar a agenda trocaria o prompt de toda conversa de quem
  * tem reserva.
  */
@@ -448,6 +455,8 @@ export async function lerAgendaDaRevisao(
   turno: {
     recibos: readonly ReciboDeAgendamento[];
     geracaoDaAgenda: number;
+    /** `EfeitoDasEscrituras.todaEscritaDaAgendaComprovada()`. */
+    todaEscritaComprovada: boolean;
     temEvidenciaComercial: boolean;
     agora: Date;
   },
@@ -455,8 +464,21 @@ export async function lerAgendaDaRevisao(
   if (turno.geracaoDaAgenda === 0 && turno.temEvidenciaComercial) {
     return lerReservasConfirmadasDoContato(db, escopo, turno.agora, admin);
   }
+  const lerGravadas = turno.recibos.length > 0 && turno.todaEscritaComprovada;
+  const [conferidos, gravadas] = await Promise.all([
+    conferirRecibosDeAgendamento(admin, escopo, turno.recibos),
+    lerGravadas
+      ? // A falha desta leitura não derruba o recibo: a lista segue, avisada como parcial.
+        lerReservasConfirmadasDoContato(db, escopo, turno.agora, admin).catch(() => ({
+          evidencias: [],
+          parcial: true,
+        }))
+      : { evidencias: [], parcial: false },
+  ]);
+  const doTurno = new Set(conferidos.map((e) => e.id));
+  const todas = [...conferidos, ...gravadas.evidencias.filter((e) => !doTurno.has(e.id))];
   return {
-    evidencias: await conferirRecibosDeAgendamento(admin, escopo, turno.recibos),
-    parcial: false,
+    evidencias: todas.slice(0, MAXIMO_DE_RESERVAS_NA_REVISAO),
+    parcial: gravadas.parcial || todas.length > MAXIMO_DE_RESERVAS_NA_REVISAO,
   };
 }

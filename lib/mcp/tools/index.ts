@@ -42,11 +42,14 @@ import {
   crmLinkContactToLead,
 } from "./leads";
 import { crmGetPipelineForecast, crmListPipelines } from "./pipelines";
+// O relatório do funil num período: de gestão (papel `manager`, `apenasHumano`).
+import { crmGetFunnelReport } from "./relatorios";
 import { crmSendMaterial, crmSendWhatsappMessage } from "./messages";
 // #5836 — o upload que faltava: guarda o arquivo que o próprio integrador gerou
 // e devolve o `storage_path` que o envio acima aceita.
 import { crmUploadConversationMedia } from "./midia";
 import { crmPublishWhatsappStatus } from "./status";
+import { crmSolicitarPagamento } from "./pagamentos";
 import { crmStartConversationAndSend } from "./start-conversation";
 import {
   crmAssignConversation,
@@ -63,6 +66,8 @@ import {
   crmResumeAiAttendance,
 } from "./escalacao";
 import { crmRequestHumanHandoff } from "./handoff";
+import { crmAddLeadNote } from "./lead-note";
+import { crmUpdatePipelineLostReasons } from "./motivos-de-perda";
 import {
   crmSearchKnowledge,
   crmListKnowledgeSources,
@@ -138,8 +143,9 @@ import { crmDeleteTask } from "./tarefas-escrita";
 // Cast via `unknown` porque McpToolDefinition<TInput> nao e covariante
 // em TInput (handler usa TInput em posicao contravariante). Coletar
 // definicoes heterogeneas em array unico exige apagar o input shape no
-// nivel do array — o server core ja recebe args como `Record<string,
-// unknown>` e cada handler valida no Zod do registerTool.
+// nivel do array. Quem valida os args contra o `inputSchema` e o ponto de
+// entrada, antes do handler: `lib/mcp/server.ts` (MCP externo, estrito) e
+// `lib/ai/runtime/tools.ts` (agente interno).
 export const allTools: ReadonlyArray<McpToolDefinition> = [
   // módulo opcional `amigo` — fora do catálogo quando desligado (`deModuloDesligado`)
   ...amigoTools,
@@ -176,6 +182,7 @@ export const allTools: ReadonlyArray<McpToolDefinition> = [
   crmGetLeadAttachment,
   crmListPipelines,
   crmGetPipelineForecast,
+  crmGetFunnelReport,
   crmSearchKnowledge,
   crmListKnowledgeSources,
   crmListImprovementProposals,
@@ -183,6 +190,7 @@ export const allTools: ReadonlyArray<McpToolDefinition> = [
   crmSaveOrgMemory,
   crmListContactOrders,
   crmSearchProducts,
+  crmSolicitarPagamento,
   crmGetHonorariosContrato,
   crmListHonorariosParcelas,
   crmPrepararProposta,
@@ -230,6 +238,7 @@ export const allTools: ReadonlyArray<McpToolDefinition> = [
   // #1506 F3 — as OUTRAS pessoas do negócio: vincula/desvincula participante
   // com papel. Fica ao lado de quem escreve no card porque o vínculo é do card.
   crmLinkContactToLead,
+  crmAddLeadNote,
   crmProposeLeadFieldsFromDocument,
   // Diagnóstico da empresa na ficha do contato (decisão D7: grava direto).
   crmSaveLeadDiagnosis,
@@ -255,6 +264,7 @@ export const allTools: ReadonlyArray<McpToolDefinition> = [
   crmCreateStage,
   crmUpdateStage,
   crmArchiveStage,
+  crmUpdatePipelineLostReasons,
   crmCreateWebhookSource,
   crmSetWebhookSourceActive,
   crmSetAutomationRuleActive,

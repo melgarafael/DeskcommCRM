@@ -28,7 +28,7 @@ describe("contador de casos no menu", () => {
   });
 
   it("Casos está no menu da IA com o contador declarado", () => {
-    const ia = sidebarGroups(true, null).find((g) => g.group.id === "ia");
+    const ia = sidebarGroups(true, null, undefined, [], []).find((g) => g.group.id === "ia");
     expect(ia?.items.find((i) => i.href === "/app/ai/cases")?.contador).toBe("casos");
   });
 });

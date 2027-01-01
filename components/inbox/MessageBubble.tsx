@@ -26,6 +26,7 @@ import {
 } from "@/lib/messaging/mencoes-de-grupo";
 import { lerRemetenteDeGrupo, rotuloDoRemetente } from "@/lib/messaging/remetente-de-grupo";
 import { corDoParticipante } from "@/lib/messaging/cor-do-participante";
+import { mensagemIncerta } from "@/lib/channels/falha-de-envio";
 import { motivoDaFalhaDaMensagem } from "@/lib/inbox/motivo-da-falha";
 import { primeiroNomeDeQuemEnviou } from "@/lib/inbox/nome-no-balao";
 import { nomeDaIntegracaoDaMensagem } from "@/lib/messaging/nome-da-integracao";
@@ -90,6 +91,13 @@ function registrarReacao(emoji: string): string[] {
 
 interface Props {
   message: Message;
+  /**
+   * O instante da tela (#6512), vindo do fio/layout: o primeiro render precisa
+   * bater com o HTML do servidor, então o relógio do navegador não decide o
+   * aviso de reenvio nem a mídia antes de hidratar. Ausente = relógio local
+   * (balão isolado em teste).
+   */
+  agora?: Date;
   searchMatch?: boolean;
   debugCitations?: boolean;
   /** Escolher esta mensagem para responder "em cima" dela. */
@@ -233,6 +241,7 @@ function CitacaoDaBolha({
 
 export function MessageBubble({
   message,
+  agora: agoraDaTela,
   searchMatch = false,
   debugCitations,
   onResponder,
@@ -276,11 +285,14 @@ export function MessageBubble({
   const salvandoEdicao = useRef(false);
   const editorRef = useRef<HTMLDivElement | null>(null);
   const abrindoEdicao = useRef(false);
-  const [agora, setAgora] = useState(() => Date.now());
+  const [agoraLocal, setAgoraLocal] = useState(() => Date.now());
   useEffect(() => {
-    const timer = setInterval(() => setAgora(Date.now()), 60_000);
+    // Quem recebe `agora` por prop já é atualizado pelo dono da tela.
+    if (agoraDaTela) return;
+    const timer = setInterval(() => setAgoraLocal(Date.now()), 60_000);
     return () => clearInterval(timer);
-  }, []);
+  }, [agoraDaTela]);
+  const agora = agoraDaTela ? agoraDaTela.getTime() : agoraLocal;
   useEffect(() => {
     if (!editando) return;
     // O editor aumenta a altura da última bolha; sem rolar o fio, os botões
@@ -870,7 +882,9 @@ export function MessageBubble({
                       ? t("Trazendo o arquivo do WhatsApp…")
                       : estadoSemArquivo === "fora_do_crm"
                         ? t("Veja no WhatsApp do celular.")
-                        : t("O arquivo não está no CRM. Veja no WhatsApp do celular.")
+                        : estadoSemArquivo === "sem_link"
+                          ? undefined
+                          : t("O arquivo não está no CRM. Veja no WhatsApp do celular.")
                   }
                 />
               </div>
@@ -960,7 +974,8 @@ export function MessageBubble({
               <Tooltip>
                 <TooltipTrigger asChild>
                   <span className="inline-flex items-center gap-0.5 font-semibold text-destructive">
-                    <WarningOctagon size={10} weight="fill" aria-hidden /> {t("Falhou")}
+                    <WarningOctagon size={10} weight="fill" aria-hidden />{" "}
+                    {mensagemIncerta(message) ? t("Sem confirmação") : t("Falhou")}
                   </span>
                 </TooltipTrigger>
                 <TooltipContent>{motivoDaFalha}</TooltipContent>

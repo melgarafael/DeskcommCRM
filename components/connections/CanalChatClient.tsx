@@ -22,8 +22,11 @@ import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
 import { copyToClipboard } from "@/lib/clipboard";
 import { codigoParaColar, linkDireto } from "@/lib/channels/webchat/codigo-para-colar";
+import { paletaDaJanela } from "@/lib/channels/webchat/paleta-da-janela";
 import { TETO_ANONIMO_MAXIMO, TETO_ANONIMO_PADRAO } from "@/lib/channels/teto-do-anonimo";
+import { TETO_DIARIO_MAXIMO, TETO_DIARIO_PADRAO } from "@/lib/channels/webchat/teto-diario";
 import { useT } from "@/hooks/i18n/useT";
+import { escolheAFrente } from "@/lib/branding/contraste";
 
 /**
  * Conectar o chat no site (spec 36, F2). Só aparece quando a instalação liga o módulo
@@ -52,6 +55,10 @@ interface Config {
   titulo?: string;
   saudacao?: string;
   cor?: string;
+  /** Cor de fundo da janela; "" ou ausente = branco (`metadata.webchat.cor_de_fundo`). */
+  cor_de_fundo?: string;
+  /** CSS personalizado da janela (`metadata.webchat.css`). */
+  css?: string;
   coleta?: Partial<Record<Campo, ModoDeColeta>>;
   /** Chat pausado pela organização (`metadata.webchat.pausado`). */
   pausado?: boolean;
@@ -67,6 +74,8 @@ interface Config {
   /** Teto de respostas da IA para visitante anônimo (`metadata.webchat.teto_anonimo`).
    * 1 a 200; ausente ou inválido cai no padrão 20. */
   teto_anonimo?: number;
+  /** Teto de mensagens por dia da conexão (`metadata.webchat.teto_diario`). Ausente = 1000. */
+  teto_diario?: number;
 }
 
 interface Estado {
@@ -77,6 +86,8 @@ interface Estado {
   public_key: string | null;
   allowed_origins: string[];
   config: Config;
+  /** A instalação aplica os tetos diários (`WEBCHAT_LIMITES_DIARIOS`)? Sem isso, o campo não aparece. */
+  limites_diarios?: boolean;
 }
 
 const buscarEstado = async (): Promise<Estado> => (await apiClient.get<{ data: Estado }>(ROTA)).data;
@@ -200,11 +211,56 @@ function SemConexao({ aoAtivar }: { aoAtivar: () => Promise<unknown> }) {
   );
 }
 
+/** Nomes que o CSS mira na janela do chat. São código: não se traduzem. */
+const CLASSES_DA_JANELA =
+  ".cabecalho, .mensagens, .msg-atendente, .msg-visitante, .msg-hora, .rodape, .entrada, .coleta, .botao";
+
+/** O que o CSS da janela aceita (`PROPRIEDADES_DA_JANELA`; um teste confere que as duas listas batem). */
+const PROPRIEDADES_DA_JANELA_NA_AJUDA = "color, background-color, border-color, border-radius";
+
+const EXEMPLO_DE_CSS = `.msg-atendente {
+  background-color: #e0f2fe;
+  color: #0c4a6e;
+  border-radius: 16px;
+}`;
+
+/** Amostra das cores da janela, pela MESMA conta que o servidor usa (`paletaDaJanela`). Não aplica o CSS. */
+function PreviaDasCores({ fundo, cor }: { fundo: string; cor: string | undefined }) {
+  const t = useT();
+  const destaque = cor && CORES_HEX.test(cor) ? cor : "#1f2937";
+  const p = paletaDaJanela(fundo, destaque);
+  return (
+    <div
+      aria-hidden="true"
+      data-testid="canal-chat-previa"
+      className="flex max-w-xs flex-col gap-2 rounded-md border p-3 text-sm"
+      style={{ background: p.fundo, color: p.texto, borderColor: p.borda }}
+    >
+      <span className="max-w-[80%] self-start rounded-[10px] px-3 py-2" style={{ background: p.balao, color: p.balaoTexto }}>
+        {t("Olá! Como posso ajudar?")}
+      </span>
+      <span
+        className="max-w-[80%] self-end rounded-[10px] px-3 py-2"
+        style={{ background: destaque, color: escolheAFrente(destaque) }}
+      >
+        {t("Quero saber o preço")}
+      </span>
+      <span className="text-xs" style={{ color: p.suave }}>
+        {t("Digite sua mensagem")}
+      </span>
+    </div>
+  );
+}
+
 function ComConexao({ estado, aoMudar }: { estado: Estado; aoMudar: () => Promise<Estado> }) {
   const t = useT();
   const [titulo, setTitulo] = useState("");
   const [saudacao, setSaudacao] = useState("");
   const [cor, setCor] = useState("");
+  const fundoInicial = estado.config.cor_de_fundo ?? "";
+  const cssInicial = estado.config.css ?? "";
+  const [fundo, setFundo] = useState(fundoInicial);
+  const [css, setCss] = useState(cssInicial);
   const [coleta, setColeta] = useState<Record<Campo, ModoDeColeta>>(() => coletaAtual(estado.config));
   const [dominios, setDominios] = useState(() => estado.allowed_origins.join("\n"));
   const [ocupado, setOcupado] = useState(false);
@@ -237,6 +293,9 @@ function ComConexao({ estado, aoMudar }: { estado: Estado; aoMudar: () => Promis
   const [tetoAnonimo, setTetoAnonimo] = useState(
     tetoPreenchido ? String(estado.config.teto_anonimo) : "",
   );
+  const [tetoDiario, setTetoDiario] = useState(
+    estado.config.teto_diario !== undefined ? String(estado.config.teto_diario) : "",
+  );
 
   // Aparência: campo em branco é "não mudar". Só vai o que foi preenchido.
   const corPreenchida = cor.trim() !== "";
@@ -246,6 +305,13 @@ function ComConexao({ estado, aoMudar }: { estado: Estado; aoMudar: () => Promis
   if (saudacao.trim()) aparencia.saudacao = saudacao.trim();
   if (corPreenchida && corValida) aparencia.cor = cor.trim();
   const aparenciaMudou = Object.keys(aparencia).length > 0;
+
+  // Fundo e CSS mostram o valor salvo, e vazio é uma escolha: volta ao branco, tira a folha.
+  const fundoValido = fundo.trim() === "" || CORES_HEX.test(fundo.trim());
+  const visual: Record<string, string> = {};
+  if (fundo.trim() !== fundoInicial) visual.cor_de_fundo = fundo.trim();
+  if (css.trim() !== cssInicial) visual.css = css.trim();
+  const visualMudou = Object.keys(visual).length > 0;
 
   // Coleta: o servidor troca o objeto `coleta` inteiro, então vai sempre com os três campos.
   const coletaMudou = CAMPOS.some((campo) => coleta[campo] !== coletaAtual(estado.config)[campo]);
@@ -296,6 +362,15 @@ function ComConexao({ estado, aoMudar }: { estado: Estado; aoMudar: () => Promis
   const tetoValido = tetoBruto === "" || (tetoNumero !== null && tetoNumero >= 1 && tetoNumero <= TETO_ANONIMO_MAXIMO);
   const tetoAtual = tetoPreenchido ? (estado.config.teto_anonimo ?? null) : null;
   const tetoMudou = tetoBruto !== "" && tetoValido && tetoNumero !== tetoAtual;
+
+  // Teto diário: mesma régua do teto do anônimo. Em branco = "não mudar".
+  const diarioBruto = tetoDiario.trim();
+  const diarioNumero = /^[0-9]+$/.test(diarioBruto) ? Number(diarioBruto) : null;
+  const diarioValido =
+    diarioBruto === "" ||
+    (diarioNumero !== null && diarioNumero >= 1 && diarioNumero <= TETO_DIARIO_MAXIMO);
+  const diarioMudou =
+    diarioBruto !== "" && diarioValido && diarioNumero !== (estado.config.teto_diario ?? null);
 
   const listaDominios = linhasDeDominio(dominios);
   const dominiosMudaram = listaDominios.join("\n").toLowerCase() !== estado.allowed_origins.join("\n");
@@ -451,6 +526,74 @@ function ComConexao({ estado, aoMudar }: { estado: Estado; aoMudar: () => Promis
             disabled={ocupado || !aparenciaMudou || !corValida}
           >
             {t("Salvar aparência")}
+          </Button>
+        </div>
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <h4 className="text-sm font-medium">{t("Fundo e CSS da janela")}</h4>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="canal-chat-fundo">{t("Cor de fundo")}</Label>
+          <div className="flex items-center gap-2">
+            <input
+              type="color"
+              aria-label={t("Escolher cor de fundo")}
+              value={CORES_HEX.test(fundo) ? fundo : "#ffffff"}
+              onChange={(e) => setFundo(e.target.value)}
+              className="h-9 w-12 cursor-pointer rounded-md border border-input bg-background p-1"
+            />
+            <Input
+              id="canal-chat-fundo"
+              className="font-mono"
+              value={fundo}
+              placeholder="#ffffff"
+              onChange={(e) => setFundo(e.target.value)}
+            />
+          </div>
+          {!fundoValido && (
+            <p role="alert" className="text-xs text-destructive">
+              {t("Use o formato #rrggbb, por exemplo #1d4ed8.")}
+            </p>
+          )}
+          <p className="text-xs text-muted-foreground">
+            {t(
+              "A cor da letra se ajusta sozinha ao fundo, para o texto continuar legível. Em branco, o fundo volta a ser branco.",
+            )}
+          </p>
+        </div>
+        <PreviaDasCores fundo={fundo.trim()} cor={corPreenchida && corValida ? cor.trim() : estado.config.cor} />
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="canal-chat-css">{t("CSS personalizado da janela")}</Label>
+          <Textarea
+            id="canal-chat-css"
+            rows={6}
+            maxLength={8192}
+            spellCheck={false}
+            className="font-mono text-xs"
+            value={css}
+            placeholder={EXEMPLO_DE_CSS}
+            onChange={(e) => setCss(e.target.value)}
+            aria-describedby="canal-chat-css-ajuda"
+          />
+          <p id="canal-chat-css-ajuda" className="text-xs text-muted-foreground">
+            {t(
+              "Classes da janela: {classes}. Aceita só estas propriedades: {propriedades}. Tamanho de letra, espaçamento, posição, sombra, contorno, URL, @regras e !important ficam de fora. Se trocar uma cor aqui, confira a leitura pelo link direto. Em branco, remove.",
+            )
+              .replace("{classes}", CLASSES_DA_JANELA)
+              .replace("{propriedades}", PROPRIEDADES_DA_JANELA_NA_AJUDA)}
+          </p>
+        </div>
+        <div>
+          <Button
+            onClick={() =>
+              salvar({ config: visual }, (atualizado) => {
+                setFundo(atualizado.config.cor_de_fundo ?? "");
+                setCss(atualizado.config.css ?? "");
+              })
+            }
+            disabled={ocupado || !visualMudou || !fundoValido}
+          >
+            {t("Salvar fundo e CSS")}
           </Button>
         </div>
       </section>
@@ -692,6 +835,48 @@ function ComConexao({ estado, aoMudar }: { estado: Estado; aoMudar: () => Promis
           </Button>
         </div>
       </section>
+
+      {estado.limites_diarios && (
+        <section className="flex flex-col gap-3">
+          <h4 className="text-sm font-medium">{t("Teto de mensagens por dia")}</h4>
+          <p className="text-xs text-muted-foreground">
+            {t(
+              "Soma todos os visitantes. Protege o seu crédito de IA contra robôs: depois desse número, o chat avisa e só volta a receber no dia seguinte.",
+            )}
+          </p>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="canal-chat-teto-diario">{t("Quantas mensagens por dia")}</Label>
+            <div className="flex items-center gap-2">
+              <Input
+                id="canal-chat-teto-diario"
+                type="number"
+                min={1}
+                max={TETO_DIARIO_MAXIMO}
+                value={tetoDiario}
+                placeholder={String(TETO_DIARIO_PADRAO)}
+                onChange={(e) => setTetoDiario(e.target.value)}
+                className="w-24 font-mono"
+              />
+              <span className="text-xs text-muted-foreground">
+                {t("Deixe em branco para não mudar.")}
+              </span>
+            </div>
+            {!diarioValido && (
+              <p role="alert" className="text-xs text-destructive">
+                {t("Use um número inteiro de 1 a 10000.")}
+              </p>
+            )}
+          </div>
+          <div>
+            <Button
+              onClick={() => salvar({ config: { teto_diario: diarioNumero } })}
+              disabled={ocupado || !diarioMudou}
+            >
+              {t("Salvar teto diário")}
+            </Button>
+          </div>
+        </section>
+      )}
 
       <section className="flex flex-col gap-3">
         <h4 className="text-sm font-medium">{t("Domínios permitidos")}</h4>

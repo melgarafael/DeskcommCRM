@@ -155,6 +155,13 @@ export const LEITORES_DA_DESCRICAO: Record<string, string> = {
   // contrário, é o caminho que a tira do payload —, então não pede componente
   // novo no predicado.
   "lib/messaging/texto-retido.ts": "só mascara",
+  // Trabalhadores de IA: a execução que lê as conversas (e confere as provas da
+  // entrega) nasce com um token próprio em `api_tokens`, vivo enquanto ela roda.
+  // Foto ainda sem descrição vai como anexo não lido e entra na contagem da
+  // análise. A consulta mostra à equipe só a mensagem que serve de prova.
+  "lib/trabalhadores/analise/leitura.ts": "token vivo (o da execução)",
+  "lib/trabalhadores/analise/entrega.ts": "token vivo (o da execução)",
+  "lib/trabalhadores/analise/consulta.ts": "token vivo (o da execução que gerou a análise)",
 };
 
 /**

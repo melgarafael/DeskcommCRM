@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, startTransition } from "react";
 import { useT } from "@/hooks/i18n/useT";
+import { useAgoraDaTela } from "@/hooks/system/useAgoraDaTela";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useAuth, usePermission } from "@/hooks/auth/AuthProvider";
@@ -21,12 +22,13 @@ import {
   type ConversationsFilters,
   type ConversationWithContact,
 } from "@/hooks/inbox/useConversationsRealtime";
-import { useConversation, isNotFound } from "@/hooks/inbox/useConversation";
+import { useConversation, isNotFound, leituraRecusada } from "@/hooks/inbox/useConversation";
 import { useParticipantesDaConversa } from "@/hooks/inbox/useParticipantesDaConversa";
 import { filtrarListaProtegida, useRecuperacaoDaConversa } from "@/hooks/inbox/useRecuperacaoDaConversa";
 import { useTrocaDeOrganizacaoDaConversa } from "@/hooks/inbox/useTrocaDeOrganizacaoDaConversa";
 import { ConversationList } from "./ConversationList";
 import { CoresDosCanaisProvider } from "@/hooks/channels/useCoresDosCanais";
+import { AvisoDeCanalPausado } from "./AvisoDeCanalPausado";
 import { BarraDeAcoesEmLote } from "./BarraDeAcoesEmLote";
 import { EtiquetarConversasEmLote } from "./EtiquetarConversasEmLote";
 import { InboxFilters, type InboxFiltersValue, type InboxTab } from "./InboxFilters";
@@ -51,8 +53,25 @@ import { EncaminharDialog } from "./EncaminharDialog";
 import { useEncaminharMensagem } from "@/hooks/inbox/useEncaminharMensagem";
 import { OpenConversationProvider } from "@/hooks/notifications/OpenConversationContext";
 // ADR-05: ícone de feature sai do mapa canônico, nunca do pacote direto.
-import { CaretLeft, ChatCircle, IdentificationCard, MagnifyingGlass, X } from "@/lib/ui/icons";
+import {
+  ArrowsDownUp,
+  CaretDown,
+  CaretLeft,
+  ChatCircle,
+  ClockCounterClockwise,
+  Hourglass,
+  IdentificationCard,
+  MagnifyingGlass,
+  X,
+} from "@/lib/ui/icons";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { comandosDaFila } from "@/lib/inbox/comando-da-conversa";
@@ -273,6 +292,104 @@ function parseFilterParam(v: string | null): InboxTab {
 }
 
 /**
+ * A ORDEM DA FILA, na linha de «Filtros» (ver `ordenacao` em `InboxFilters`).
+ * No computador vira um menu à direita de «Filtros» e «Não lidos»: os dois
+ * botões não cabiam ao lado deles em 272 px. No celular seguem os dois botões
+ * de antes — lá a linha é só da ordem, e o menu custaria um toque a mais.
+ */
+function OrdemDaFila({
+  valor,
+  onEscolher,
+}: {
+  valor: "recentes" | "espera";
+  onEscolher: (ordem: "recentes" | "espera") => void;
+}) {
+  const t = useT();
+  const opcoes = [
+    ["recentes", t("Mais recentes"), ClockCounterClockwise],
+    ["espera", t("Esperando há mais tempo"), Hourglass],
+  ] as const;
+  const escolhida = opcoes.find(([v]) => v === valor) ?? opcoes[1];
+  const [, rotulo, IconeEscolhido] = escolhida;
+  return (
+    <>
+      {/* CELULAR: os dois botões de sempre, um toque só para trocar a ordem.
+          No telefone a linha é só da ordem (os filtros moram na gaveta do
+          #5465), então não há o aperto do computador que pediu o menu. */}
+      <div
+        className="flex flex-nowrap items-center gap-1 text-xs md:hidden"
+        role="group"
+        aria-label={t("Ordem da fila")}
+        data-testid="ordem-da-fila"
+      >
+        <span className="sr-only">{t("Ordem:")}</span>
+        {opcoes.map(([v, texto, Icone]) => (
+          <button
+            key={v}
+            type="button"
+            aria-pressed={valor === v}
+            aria-label={texto}
+            title={texto}
+            data-testid={`ordem-da-fila-${v}`}
+            onClick={() => onEscolher(v)}
+            className={cn(
+              "inline-flex h-8 min-w-0 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2 transition-colors",
+              "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+              valor === v
+                ? "bg-accent-soft font-medium text-accent"
+                : "text-text-muted hover:bg-surface-elevated hover:text-text",
+            )}
+          >
+            <Icone size={14} aria-hidden />
+            <span className={valor === v ? undefined : "hidden @[21rem]:inline"}>{texto}</span>
+          </button>
+        ))}
+      </div>
+      {/* COMPUTADOR: um menu à direita de «Filtros» e «Não lidos». */}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            data-testid="ordem-da-fila-menu"
+            aria-label={`${t("Ordem da fila")}: ${rotulo}`}
+            title={rotulo}
+            className="inline-flex h-8 min-w-0 items-center gap-1.5 rounded-full px-2 text-xs text-text-muted transition-colors hover:bg-surface-elevated hover:text-text focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-md:hidden"
+          >
+            {/* Na coluna de 272 px, «Filtros» e «Não lidos» deixam ~70 px: o
+                texto virava «Es…». Ali fica o ÍCONE da ordem escolhida
+                (ampulheta / relógio) — o nome inteiro segue no `aria-label` e
+                na dica —, e o texto aparece quando a linha tem folga (a linha
+                é `@container` em `InboxFilters`). */}
+            <IconeEscolhido size={14} className="shrink-0 @[22rem]:hidden" aria-hidden />
+            <ArrowsDownUp size={14} className="hidden shrink-0 @[22rem]:inline" aria-hidden />
+            <span className="hidden truncate @[22rem]:inline">{rotulo}</span>
+            <CaretDown size={11} className="shrink-0" aria-hidden />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-56">
+          <DropdownMenuRadioGroup
+            value={valor}
+            onValueChange={(v) => onEscolher(v === "recentes" ? "recentes" : "espera")}
+          >
+            {opcoes.map(([v, texto, Icone]) => (
+              <DropdownMenuRadioItem
+                key={v}
+                value={v}
+                data-testid={`ordem-da-fila-menu-${v}`}
+                className="text-xs"
+              >
+                <Icone size={14} className="mr-1.5" aria-hidden />
+                {texto}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
+  );
+}
+
+/**
  * O getter de `window.localStorage` LANÇA (`SecurityError`) quando o navegador
  * bloqueia o armazenamento do site. O `try` de `lerLarguras`/`gravarLarguras`
  * só protege `getItem`/`setItem`; o getter tem de ser lido aqui dentro.
@@ -334,6 +451,16 @@ interface InboxLayoutProps {
    * lê — e só decide se o compositor mostra «Enviar sem assinatura».
    */
   assinaHumanos?: boolean;
+  /**
+   * O instante em que o SERVIDOR pintou a Inbox, em ISO (#6512).
+   *
+   * O primeiro render usa este relógio — não o do navegador — para o HTML do
+   * servidor e a hidratação dizerem a MESMA coisa sobre a janela de 24h e o
+   * "Aguardando há…". Depois de montar, a tela passa a ler o relógio de quem
+   * está olhando (é ele que decide quando a janela vence) e segue atualizando
+   * a cada 30 s. Ausente = uso isolado/teste, começa do relógio local.
+   */
+  agoraInicial?: string | null;
 }
 
 export function InboxLayout(props: InboxLayoutProps = {}) {
@@ -349,6 +476,7 @@ function InboxNoEscopo({
   modulosDaLateral,
   abasDaInbox,
   assinaHumanos = false,
+  agoraInicial = null,
 }: InboxLayoutProps = {}) {
   const t = useT();
   const { activeOrg, user } = useAuth();
@@ -724,9 +852,19 @@ function InboxNoEscopo({
   // aí `inList` já a tem no primeiro render.
   const needsFetch = !!selectedId && !recuperando && !acessoEncerrado && (!inList || estado === "confirmada");
   const single = useConversation(selectedId, needsFetch, orgId ?? undefined);
+  // A CONVERSA ABERTA NÃO DEPENDE DE CONTINUAR NA LISTA. A busca (250 ms depois da
+  // digitação) e qualquer outro filtro trocam a lista, e a aberta pode sair dela.
+  // Até a leitura por id responder não havia objeto: a tela mostrava "Selecione
+  // uma conversa" e o Composer desmontava, perdendo o texto. A última cópia vista
+  // na lista cobre esse intervalo. Uma recusa de acesso ou sessão a DESCARTA, em
+  // vez de só escondê-la: a releitura limpa o erro e a traria de volta à tela.
+  const [ultimaVista, setUltimaVista] = useState<ConversationWithContact | null>(null);
+  const aGuardar = acessoEncerrado || leituraRecusada(single.error) ? null : inList ?? ultimaVista;
+  if (aGuardar !== ultimaVista) setUltimaVista(aGuardar);
+  const copiaDaAberta = ultimaVista?.id === selectedId ? ultimaVista : null;
   const selectedConversation: ConversationWithContact | null = recuperando || acessoEncerrado
     ? null
-    : estado === "confirmada" ? single.data ?? null : inList ?? single.data ?? null;
+    : estado === "confirmada" ? single.data ?? null : inList ?? single.data ?? copiaDaAberta;
   useEffect(() => {
     if (estado === "confirmada" && single.error) registrarFalha(single.error);
   }, [estado, single.error, registrarFalha]);
@@ -925,6 +1063,11 @@ function InboxNoEscopo({
     const query = params.toString();
     // Voltar pela história deixa a troca para o `popstate` (efeito de `idNaUrl`).
     if (navegarNoInbox(query ? `${pathname}?${query}` : pathname, selectedId, id) === "trocou") {
+      // A URL já é a de `id`: a marca acompanha, sem esperar o `useSearchParams`
+      // (que só alcança numa transição). Sem isto, voltar logo depois de abrir
+      // achava a marca ainda `null`, igual ao destino, e o `popstate` saía sem
+      // fechar — a conversa ficava presa com a URL da lista (e2e A-3/A-5).
+      ultimoIdNaUrl.current = id;
       trocarSelecao(id);
     }
   }, [selectedId, searchParams, pathname, linhaPermitida, trocarSelecao, conversasDaLista, filters.search]);
@@ -954,11 +1097,11 @@ function InboxNoEscopo({
   // A janela vence SOZINHA com a aba aberta. Sem este relógio, quem deixa o
   // inbox aberto a tarde inteira seguiria com o composer liberado numa conversa
   // que já venceu — e o bloqueio só apareceria no próximo recarregamento.
-  const [agoraJanela, setAgoraJanela] = useState(() => new Date());
-  useEffect(() => {
-    const t = setInterval(() => setAgoraJanela(new Date()), 30_000);
-    return () => clearInterval(t);
-  }, []);
+  // #6512: o primeiro render usa o instante do servidor (`agoraInicial`) e só
+  // depois de hidratar passa a ler o relógio do navegador — antes,
+  // `useState(() => new Date())` punha a hora do cliente no HTML hidratado e o
+  // React recuperava a árvore (#418) quando a distância mudava de faixa.
+  const agoraJanela = useAgoraDaTela(agoraInicial);
 
   // A janela de 24h fecha o composer, e o motivo DIZ há quanto tempo fechou.
   //
@@ -1260,13 +1403,30 @@ function InboxNoEscopo({
           colunas.lista,
         )}
       >
-        <BotaoIniciarConversa />
+        {/* CELULAR DEITADO (altura curta): o cabeçalho da lista rola dentro de
+            ~45% da altura, para a lista de conversas continuar à vista. Em
+            tela alta a regra não existe — nada muda no computador nem no
+            celular em pé.
+
+            Em CSS e não em JS (`useMediaQuery` decidiria depois da hidratação
+            e pisaria a altura antes de acertar): a régua é a mesma do
+            cabeçalho da conversa, `(max-height: 600px) and (pointer: coarse)`.
+            Com ponteiro fino (notebook de janela baixa) nada muda. */}
+        <div className="shrink-0 [@media(max-height:600px)_and_(pointer:coarse)]:max-h-[45%] [@media(max-height:600px)_and_(pointer:coarse)]:overflow-y-auto">
         <InboxFilters
+          acaoDaBusca={<BotaoIniciarConversa />}
           value={filterValue}
           onChange={setFilterValue}
           filas={filasDaOrganizacao?.data ?? []}
           abasIniciais={abasDaInbox}
+          ordenacao={
+            filterValue.tab === "unassigned" ? (
+              <OrdemDaFila valor={ordemDaFila} onEscolher={escolherOrdemDaFila} />
+            ) : undefined
+          }
         />
+        {/* #6216: a lista tira as conversas de canal pausado, e é aqui que ela diz isso. */}
+        <AvisoDeCanalPausado />
         {podeAgirEmLote && (
           <BarraDeAcoesEmLote
             quantidade={selecao.quantidade}
@@ -1288,46 +1448,13 @@ function InboxNoEscopo({
             }
           />
         )}
-        {filterValue.tab === "unassigned" && (
-          <div
-            className="flex flex-wrap items-center gap-1 border-b border-border px-3 py-1.5 text-xs"
-            role="group"
-            aria-label={t("Ordem da fila")}
-            data-testid="ordem-da-fila"
-          >
-            <span className="mr-1 text-text-muted">{t("Ordem:")}</span>
-            {(
-              [
-                ["recentes", t("Mais recentes")],
-                ["espera", t("Esperando há mais tempo")],
-              ] as const
-            ).map(([valor, rotulo]) => (
-              <button
-                key={valor}
-                type="button"
-                aria-pressed={ordemDaFila === valor}
-                data-testid={`ordem-da-fila-${valor}`}
-                onClick={() => escolherOrdemDaFila(valor)}
-                className={cn(
-                  // Mesma altura de toque dos chips "Não lidos"/"Grupos" (32 px);
-                  // o rótulo não quebra — quem quebra é a faixa, entre os botões.
-                  "h-8 shrink-0 whitespace-nowrap rounded-full px-3 transition-colors",
-                  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-                  ordemDaFila === valor
-                    ? "bg-accent-soft font-medium text-accent"
-                    : "text-text-muted hover:bg-surface-elevated hover:text-text",
-                )}
-              >
-                {rotulo}
-              </button>
-            ))}
-          </div>
-        )}
+        </div>
         <div className="min-h-0 flex-1 overflow-hidden">
           <ConversationList
             listQuery={listQ}
             contatosDaBusca={filters.search ? contatosQ : undefined}
             filters={filters}
+            agora={agoraJanela}
             selectedId={selectedId}
             onSelect={handleSelect}
             onVisibleChange={handleVisibleChange}
@@ -1459,6 +1586,7 @@ function InboxNoEscopo({
             <ConversationHeader
               key={selectedConversation.id}
               conversation={selectedConversation}
+              agora={agoraJanela}
               onAbrirConversa={handleSelect}
               onBuscar={() =>
                 buscaAberta
@@ -1499,6 +1627,7 @@ function InboxNoEscopo({
             <div className="min-h-0 flex-1 overflow-hidden">
               <ChatThread
                 conversationId={selectedConversation.id}
+                agora={agoraJanela}
                 ancoraDaRecuperacao={recuperacao.ancora}
                 onRestaurarAncora={recuperacao.soltarAncora}
                 onFalhaDaLeitura={registrarFalha}

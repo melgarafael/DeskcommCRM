@@ -163,7 +163,11 @@ describe("R8 · resposta manual pelo celular pausa a IA", () => {
     // #4749: a condição da saída mora em `ehRespostaManual`, a régua única dos
     // dois ramos. A guarda cobra as duas metades: a chamada está atrás da régua,
     // e a régua exige saída.
-    expect(fonte).toMatch(/if \(ehRespostaManual\(msg\)\)[\s\S]{0,200}pausarIaPorAtendimentoManual/);
+    // #6779: entre a régua e a chamada só cabem comentários e a opção NOMEADA da
+    // conexão (`pularPausaDaConexaoAntesDaPrimeiraResposta` + `if (!pausaPulada)`).
+    expect(fonte).toMatch(
+      /if \(ehRespostaManual\(msg\)\) \{\s*(?:\/\/.*\n\s*)*(?:pausaPulada = await pularPausaDaConexaoAntesDaPrimeiraResposta\(admin, \{[^}]*\}\);\s*if \(!pausaPulada\) \{\s*(?:\/\/.*\n\s*)*)?await pausarIaPorAtendimentoManual\(/,
+    );
     const regua = fonte.slice(fonte.indexOf("function ehRespostaManual("));
     expect(regua.slice(0, regua.indexOf("\n}"))).toMatch(/msg\.direction === "outbound"/);
   });

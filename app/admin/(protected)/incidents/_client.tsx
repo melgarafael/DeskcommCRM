@@ -1,13 +1,8 @@
 "use client";
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Aviso } from "@/components/ui/aviso";
+import { BarraDeFiltros, FiltroDeLista } from "@/components/ui/barra-de-filtros";
+import { CabecalhoDaTela } from "@/components/ui/cabecalho-da-tela";
 import {
   IncidentsTable,
   IncidentsTableSkeleton,
@@ -61,81 +56,50 @@ export function IncidentsClient() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">{t("Incidentes")}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {isLoading || isPlaceholderData
-              ? t("Carregando...")
-              : `${total} ${total !== 1 ? t("incidentes") : t("incidente")}`}
-          </p>
-        </div>
-      </div>
+      <CabecalhoDaTela
+        titulo={t("Incidentes")}
+        descricao={
+          isLoading || isPlaceholderData
+            ? t("Carregando...")
+            : `${total} ${total !== 1 ? t("incidentes") : t("incidente")}`
+        }
+      />
 
-      {/* Filters */}
-      <div className="flex flex-wrap gap-3">
-        <Select
-          value={filters.status ?? "open"}
-          onValueChange={(v) => {
+      <BarraDeFiltros
+        onLimpar={
+          (filters.severity ?? filters.tenant_id) !== undefined &&
+          (() => {
             setPagina(1);
-            setFilters((f) => ({ ...f, status: v as IncidentStatus }));
-          }}
-        >
-          <SelectTrigger className="w-[160px]">
-            <SelectValue placeholder={t("Status")} />
-          </SelectTrigger>
-          <SelectContent>
-            {STATUS_OPTIONS.map((opt) => (
-              <SelectItem key={opt.value} value={opt.value}>
-                {t(opt.label)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-
-        <Select
-          value={filters.severity ?? "all"}
-          onValueChange={(v) => {
+            setFilters((f) => ({ status: f.status }));
+          })
+        }
+      >
+        <FiltroDeLista
+          rotulo={t("Filtrar por status")}
+          valor={filters.status ?? "open"}
+          opcoes={STATUS_OPTIONS.map((o) => ({ valor: o.value, rotulo: t(o.label) }))}
+          onTrocar={(status) => {
             setPagina(1);
-            setFilters((f) => ({
-              ...f,
-              severity: v === "all" ? undefined : (v as IncidentSeverity),
-            }));
+            setFilters((f) => ({ ...f, status }));
           }}
-        >
-          <SelectTrigger className="w-[160px]">
-            <SelectValue placeholder={t("Severidade")} />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">{t("Todas severidades")}</SelectItem>
-            {SEVERITY_OPTIONS.map((opt) => (
-              <SelectItem key={opt.value} value={opt.value}>
-                {t(opt.label)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-
-        {(filters.severity ?? filters.tenant_id) && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setPagina(1);
-              setFilters((f) => ({ status: f.status }));
-            }}
-          >
-            {t("Limpar filtros")}
-          </Button>
-        )}
-      </div>
+        />
+        <FiltroDeLista
+          rotulo={t("Filtrar por severidade")}
+          todos={t("Todas severidades")}
+          valor={filters.severity}
+          opcoes={SEVERITY_OPTIONS.map((o) => ({ valor: o.value, rotulo: t(o.label) }))}
+          onTrocar={(severity) => {
+            setPagina(1);
+            setFilters((f) => ({ ...f, severity }));
+          }}
+        />
+      </BarraDeFiltros>
 
       {/* Table */}
       {isLoading || isPlaceholderData ? (
         <IncidentsTableSkeleton />
       ) : isError ? (
-        <p role="alert">{t("Erro ao carregar incidentes.")}</p>
+        <Aviso tom="erro">{t("Erro ao carregar incidentes.")}</Aviso>
       ) : (
         <IncidentsTable
           data={rows}

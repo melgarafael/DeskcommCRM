@@ -44,16 +44,19 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
+import { lerCorpoComTeto } from "@/lib/api/corpo-com-teto";
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { ipDoCliente } from "@/lib/http/ip-do-cliente";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
 import {
+  PARAMETRO_DO_LOCALIZADOR_NA_URL,
   PARAMETRO_DO_RECEBIMENTO_NA_URL,
   PARAMETRO_DO_TOKEN_NA_URL,
   verificarOrigem,
 } from "@/lib/pagamentos/assinatura";
+import { receberAvisoDaConta } from "@/lib/pagamentos/aviso-da-conta";
 import { confirmarPagamento, lerRecebimentoDoAviso } from "@/lib/pagamentos/confirmar";
 import {
   EVENTOS_QUE_ENCERRAM,
@@ -112,23 +115,21 @@ interface Contexto {
 export async function POST(req: NextRequest, ctx: Contexto) {
   const requestId = randomUUID();
   const { provedor: bruto } = await ctx.params;
-  if (!ehProvedorDeRecebimento(bruto)) {
+  const admin = createAdminClient();
+
+  // O aviso por CONTA (§8.4) chega com o localizador na query; o do modo manual
+  // (`?r=`/`?t=`) não o traz. São dois contratos, e só o manual segue abaixo.
+  const localizador = req.nextUrl.searchParams.get(PARAMETRO_DO_LOCALIZADOR_NA_URL)?.trim();
+  if (localizador) return receberAvisoDaConta(req, admin, { provedor: bruto, localizador, requestId });
+
+  if (!ehProvedorDeRecebimento(bruto) || !(await moduloLigado(admin, "link_de_pagamento"))) {
     return fail("not_found", "Not found", 404, { requestId });
   }
   const provedor = bruto;
 
-  const admin = createAdminClient();
-  if (!(await moduloLigado(admin, "link_de_pagamento"))) {
-    return fail("not_found", "Not found", 404, { requestId });
-  }
-
-  if (Number(req.headers.get("content-length") ?? "0") > LIMITE_DO_CORPO) {
-    return fail("payload_too_large", "Aviso grande demais.", 413, { requestId });
-  }
-  const corpo = await req.text();
-  if (Buffer.byteLength(corpo, "utf8") > LIMITE_DO_CORPO) {
-    return fail("payload_too_large", "Aviso grande demais.", 413, { requestId });
-  }
+  const recebido = await lerCorpoComTeto(req, LIMITE_DO_CORPO, { requestId, acimaDoTeto: "Aviso grande demais." });
+  if (!recebido.ok) return recebido.response;
+  const corpo = await recebido.corpo.text();
 
   // Lidos por NOME: o provedor devolve os parâmetros em ordem que muda.
   const recebimentoId = req.nextUrl.searchParams.get(PARAMETRO_DO_RECEBIMENTO_NA_URL);
@@ -238,9 +239,12 @@ export async function POST(req: NextRequest, ctx: Contexto) {
     return ok({ duplicado: true, status: r.status }, { requestId });
   }
 
+  const conferir = r.efeito === "a_conferir";
+  const negocio = r.efeito === "a_conferir" ? "a_conferir" : r.movido.moveu ? "movido" : r.movido.motivo;
+
   // Só quem venceu o compare-and-set chega aqui: uma linha por pagamento.
   await audit({
-    action: "pagamento.confirmado",
+    action: conferir ? "pagamento.a_conferir" : "pagamento.confirmado",
     actorUserId: null,
     organizationId: r.recebimento.organization_id,
     resourceType: "pagamento_recebimento",
@@ -252,21 +256,20 @@ export async function POST(req: NextRequest, ctx: Contexto) {
       valor_cents: r.recebimento.valor_cents,
       moeda: r.recebimento.moeda,
       lead_id: r.recebimento.lead_id,
-      negocio: r.movido.moveu ? "movido" : r.movido.motivo,
+      negocio,
     },
   });
 
   logger.info("[pagamentos.webhook] pagamento confirmado", {
     provedor,
     organization_id: r.recebimento.organization_id,
-    moveu: r.movido.moveu,
-    ...(r.movido.moveu ? {} : { motivo_do_nao_movimento: r.movido.motivo }),
+    negocio,
   });
   return ok(
     {
       recebido: true,
-      status: "paga",
-      negocio: r.movido.moveu ? "movido" : r.movido.motivo,
+      status: conferir ? "a_conferir" : "paga",
+      negocio,
     },
     { requestId },
   );

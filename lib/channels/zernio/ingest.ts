@@ -31,6 +31,7 @@ import { ehMensagemInstitucional } from "@/lib/messaging/modo-de-envio";
 import { encontrarContatoPorTelefone } from "@/lib/channels/contato-por-telefone";
 import { canonicalPhoneBR } from "@/lib/channels/phone-variants";
 import { marcarConversaComMensagem } from "@/lib/channels/marcar-conversa";
+import { buscarMensagemCitada } from "@/lib/channels/mensagem-citada";
 import { emitirTelefoneGanho } from "@/lib/contacts/telefone-ganho";
 import {
   ehCanalDeIdentidade,
@@ -46,6 +47,7 @@ import {
   type FalhaDaPausa,
   type MotivoDaPausaNaoGravada,
 } from "@/lib/escalacao/atendimento-manual";
+import { pularPausaDaConexaoAntesDaPrimeiraResposta } from "@/lib/channels/pausa-antes-da-primeira-resposta";
 import {
   ecoDaTransmissao,
   ligarEcoAoDestinatario,
@@ -72,6 +74,13 @@ export interface ZernioIngestResult {
    * pode falar por cima do atendente.
    */
   pausaDaIANaoGravada?: MotivoDaPausaNaoGravada;
+  /**
+   * A saída manual NÃO pausou a IA porque a conexão optou por não pausar antes
+   * da primeira resposta do contato (#6779). Vai no corpo arquivado do webhook:
+   * é o rastro de por que a IA falou logo depois de uma pessoa — o mesmo papel
+   * do `pausa_pulada` no audit do WhatsApp.
+   */
+  pausaPulada?: string;
 }
 
 /** Aviso durável de que a pausa da IA não foi garantida (#534). */
@@ -179,6 +188,11 @@ export async function ingestZernioInbound(
       direction: msg.direction,
       texto: msg.text,
       externalId: msg.externalId,
+      // Resposta citando o aviso de caso (#5257): o id citado casa com a entrega.
+      citacao:
+        msg.direction === "inbound" && msg.quotedExternalId
+          ? { idsDoAviso: [msg.quotedExternalId] }
+          : null,
     })
   ) {
     return { status: "ignored", reason: "numero_interno_de_aviso" };
@@ -213,6 +227,8 @@ export async function ingestZernioInbound(
     }
     /** Preenchido quando a pausa da IA falhou — sobe no resultado (#534). */
     let pausaDaIANaoGravada: MotivoDaPausaNaoGravada | undefined;
+    /** Motivo de a pausa ter sido dispensada (#6779) — sobe no resultado. */
+    let pausaPulada: string | null = null;
     if (input.socialMessage) {
       // A plataforma vai CRUA para uma coluna com CHECK. Num clone cujo banco
       // ainda não conhece esta rede, o INSERT volta 23514 — e como o provedor
@@ -257,6 +273,8 @@ export async function ingestZernioInbound(
         .update({ phone_number: telefone })
         .eq("id", existente.contact_id)
         .is("phone_number", null)
+        // A ficha anonimizada não volta a ter número (migration 9847).
+        .eq("is_anonymized", false)
         .select("id");
       if (((afetadas as { id: string }[] | null) ?? []).length > 0) {
         await emitirTelefoneGanho(admin, {
@@ -299,16 +317,26 @@ export async function ingestZernioInbound(
       // Antes, só a rede social pausava aqui, e quem respondia pelo celular no
       // WhatsApp via Zernio tinha a IA falando por cima na conversa já existente.
       if (ehRespostaManual(msg)) {
-        // #534: sem `avisar`, a falha da pausa viraria um `false` que ninguém lê.
-        await pausarIaPorAtendimentoManual(admin, {
+        // #6779: opção POR CONEXÃO — quando ligada e o contato ainda não
+        // respondeu (`last_inbound_at` nulo), a pausa é dispensada. Fora disso
+        // (ou em falha de leitura) a pausa acontece como sempre.
+        pausaPulada = await pularPausaDaConexaoAntesDaPrimeiraResposta(admin, {
           organizationId: input.organizationId,
+          channelSessionId: input.channelSessionId,
           conversationId: existente.id,
-          canal: "zernio",
-          avisar: (falha) => {
-            pausaDaIANaoGravada = falha.motivo;
-            return avisarPausaNaoGravada(falha);
-          },
         });
+        if (!pausaPulada) {
+          // #534: sem `avisar`, a falha da pausa viraria um `false` que ninguém lê.
+          await pausarIaPorAtendimentoManual(admin, {
+            organizationId: input.organizationId,
+            conversationId: existente.id,
+            canal: "zernio",
+            avisar: (falha) => {
+              pausaDaIANaoGravada = falha.motivo;
+              return avisarPausaNaoGravada(falha);
+            },
+          });
+        }
       }
     }
     if (inseridaNaExistente === "duplicate") {
@@ -319,6 +347,7 @@ export async function ingestZernioInbound(
       conversationId: existente.id,
       messageId: inseridaNaExistente,
       ...(pausaDaIANaoGravada ? { pausaDaIANaoGravada } : {}),
+      ...(pausaPulada ? { pausaPulada } : {}),
     };
   }
 
@@ -403,17 +432,28 @@ export async function ingestZernioInbound(
   // cada número novo da lista ficava com a IA calada pelo prazo do atendimento
   // manual — justamente quando as respostas chegam juntas.
   let pausaDaIANaoGravada: MotivoDaPausaNaoGravada | undefined;
+  let pausaPulada: string | null = null;
   if (ehRespostaManual(msg)) {
-    // #534: sem `avisar`, a falha da pausa viraria um `false` que ninguém lê.
-    await pausarIaPorAtendimentoManual(admin, {
+    // #6779: opção POR CONEXÃO — ligada e contato ainda sem resposta
+    // (`last_inbound_at` nulo) dispensa a pausa; qualquer outra combinação
+    // (ou falha de leitura) pausa como hoje.
+    pausaPulada = await pularPausaDaConexaoAntesDaPrimeiraResposta(admin, {
       organizationId: input.organizationId,
+      channelSessionId: input.channelSessionId,
       conversationId,
-      canal: "zernio",
-      avisar: (falha) => {
-        pausaDaIANaoGravada = falha.motivo;
-        return avisarPausaNaoGravada(falha);
-      },
     });
+    if (!pausaPulada) {
+      // #534: sem `avisar`, a falha da pausa viraria um `false` que ninguém lê.
+      await pausarIaPorAtendimentoManual(admin, {
+        organizationId: input.organizationId,
+        conversationId,
+        canal: "zernio",
+        avisar: (falha) => {
+          pausaDaIANaoGravada = falha.motivo;
+          return avisarPausaNaoGravada(falha);
+        },
+      });
+    }
   }
 
   return {
@@ -421,6 +461,7 @@ export async function ingestZernioInbound(
     conversationId,
     messageId: inserted,
     ...(pausaDaIANaoGravada ? { pausaDaIANaoGravada } : {}),
+    ...(pausaPulada ? { pausaPulada } : {}),
   };
 }
 
@@ -778,6 +819,8 @@ async function upsertContact(
       .update({ phone_number: telefone })
       .eq("id", contactId)
       .is("phone_number", null)
+      // A ficha anonimizada não volta a ter número (migration 9847).
+      .eq("is_anonymized", false)
       .select("id");
     if (((afetadas as { id: string }[] | null) ?? []).length > 0) {
       await emitirTelefoneGanho(admin, {
@@ -835,6 +878,51 @@ async function upsertConversation(
   return conversationId;
 }
 
+/**
+ * Acha a linha da mensagem que o cliente CITOU, presa à MESMA conversa (#7266).
+ *
+ * O filtro de conversa é obrigatório: a bolha mostra o TEXTO da citada, e apontar
+ * para fora exibiria outro atendimento. O de organização vai explícito porque
+ * service role não passa pela RLS. A régua é a de `resolverMensagemCitada`
+ * (`lib/waha/ingest.ts`); a busca por sufixo de lá não é precisa aqui, porque o
+ * id citado e o `external_id` vêm no mesmo formato.
+ *
+ * Nunca lança: a citação é um detalhe da mensagem, e perder a mensagem por causa
+ * dela seria pior que gravá-la solta.
+ */
+async function resolverMensagemCitada(
+  admin: SupabaseClient,
+  input: {
+    organizationId: string;
+    conversationId: string;
+    channelSessionId: string;
+    msg: ZernioInboundMessage;
+  },
+): Promise<string | null> {
+  const { msg } = input;
+  // Só a entrada: não há medição de que o evento de saída traga a citação.
+  if (msg.direction !== "inbound" || !msg.quotedExternalId) return null;
+  const avisar = (detail: string) =>
+    logger.warn("zernio.ingest: não consegui ler a mensagem citada", {
+      organization_id: input.organizationId,
+      conversation_id: input.conversationId,
+      detail,
+    });
+  try {
+    const { id, erro } = await buscarMensagemCitada(admin, {
+      organizationId: input.organizationId,
+      conversationId: input.conversationId,
+      channelSessionId: input.channelSessionId,
+      externalId: msg.quotedExternalId,
+    });
+    if (erro !== null) avisar(erro);
+    return id;
+  } catch (e) {
+    avisar(e instanceof Error ? e.message : String(e));
+    return null;
+  }
+}
+
 async function insertMessage(
   admin: SupabaseClient,
   input: {
@@ -856,6 +944,7 @@ async function insertMessage(
   // Só na entrada: eco de saída não vem de clique de ninguém.
   const anuncio =
     msg.direction === "inbound" ? metadataDoAnuncio(extrairAtribuicaoMeta(msg.referral)) : {};
+  const citadaId = await resolverMensagemCitada(admin, input);
 
   const { data, error } = await admin
     .from("messages")
@@ -865,6 +954,7 @@ async function insertMessage(
       contact_id: input.contactId,
       channel_session_id: input.channelSessionId,
       external_id: msg.externalId,
+      ...(citadaId ? { reply_to_message_id: citadaId } : {}),
       // ─── Por que a SAÍDA também entra ──────────────────────────────────
       //
       // A primeira versão descartava tudo que era `outgoing`, para não duplicar
@@ -891,7 +981,16 @@ async function insertMessage(
       // duplicada na tela.
       sent_via: eco ? "automation" : "external_device",
       status: msg.direction === "outbound" ? (msg.status ?? "sent") : "delivered",
-      type: eco ? "template" : temAnexo ? tipoDoAnexo(primeiro?.type) : msg.location ? "location" : "text",
+      // Anexo sem link leva o tipo de arquivo: como `text` sem corpo, a tela o esconderia (#7364).
+      type: eco
+        ? "template"
+        : temAnexo
+          ? tipoDoAnexo(primeiro?.type)
+          : msg.location
+            ? "location"
+            : msg.anexoSemLink
+              ? tipoDoAnexo(msg.anexoSemLink.type)
+              : "text",
       // O pino vira link do mapa no corpo: é o que o agente lê e o que a
       // prévia da conversa mostra. As coordenadas ficam no metadata para a tela.
       //
@@ -916,7 +1015,9 @@ async function insertMessage(
           ? { provider_attachments: msg.attachments }
           : msg.location
             ? { location: msg.location }
-            : {}),
+            : msg.anexoSemLink
+              ? { media_status: "sem_link" }
+              : {}),
         ...anuncio,
         ...(eco ? metadataDoEco(eco) : {}),
         ...(msg.direction === "inbound" ? ancoraCtwaDaMensagem(extrairAtribuicaoMeta(msg.referral)) : {}),
@@ -994,7 +1095,8 @@ async function ehEcoDeEnvioInstitucional(
   if (error || !Array.isArray(data)) return false;
 
   const textoDoEco = (msg.text ?? "").trim();
-  const temMidiaOuPino = msg.attachments.length > 0 || msg.location != null;
+  const temMidiaOuPino =
+    msg.attachments.length > 0 || msg.anexoSemLink !== undefined || msg.location != null;
 
   for (const linha of data) {
     const l = linha as {

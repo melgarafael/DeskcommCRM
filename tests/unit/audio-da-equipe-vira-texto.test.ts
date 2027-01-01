@@ -17,7 +17,7 @@ import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
 import type { HandlerCtx } from "@/lib/api/handlers/types";
 import { pedeTranscricaoDoAudioEnviado } from "@/lib/messaging/media/derivable";
 import type { SendMessageInput } from "@/lib/schemas";
-import { criarDubleDoHandler } from "../helpers/duble-do-handler";
+import { criarDubleDoHandler, ultimoDubleDoHandler } from "../helpers/duble-do-handler";
 
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
@@ -26,6 +26,7 @@ vi.mock("@/lib/supabase/admin", () => ({
         createSignedUrl: vi.fn(async () => ({ data: { signedUrl: "http://storage.local/a.ogg" }, error: null })),
       }),
     },
+    from: (tabela: string) => ultimoDubleDoHandler().from(tabela),
   }),
 }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => {}) }));

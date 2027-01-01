@@ -239,6 +239,11 @@ describe("o fechamento do teste soma o custo do PRÓPRIO run (#4664)", () => {
       tokens_out: 30,
       cost_cents: 4,
     });
+    expect((await resposta.json()).data).toMatchObject({
+      tokens_in: 150,
+      tokens_out: 30,
+      cost_cents: 4,
+    });
     // A chave da consulta é o run — organização e id, os dois parâmetros.
     expect(pool.consultas).toHaveLength(1);
     expect(pool.consultas[0]?.params).toEqual([ORG, RUN_A]);
@@ -323,6 +328,22 @@ describe("o fechamento do teste soma o custo do PRÓPRIO run (#4664)", () => {
       tokens_out: 0,
       cost_cents: 0,
     });
+    expect((await resposta.json()).data).toMatchObject({ tokens_in: 0, tokens_out: 0, cost_cents: 0 });
+  });
+
+  it("keeps a successful preview but omits unmeasured usage when the lookup fails", async () => {
+    const db = bancoDoRun({ [PERGUNTA_A]: RUN_A });
+    mocks.admin.mockReturnValue(db.admin);
+    mocks.pool.mockReturnValue({ query: vi.fn().mockRejectedValue(new Error("timeout")) });
+
+    const response = await POST(requisicao(PERGUNTA_A), ctx);
+    expect(response.status).toBe(200);
+    const { data } = await response.json();
+    expect(data.run_id).toBe(RUN_A);
+    for (const key of ["tokens_in", "tokens_out", "cost_cents"]) {
+      expect(data).not.toHaveProperty(key);
+      expect(fechamentoDe(db.updates, RUN_A)).not.toHaveProperty(key);
+    }
   });
 
   it("chamada de OUTRO run, no mesmo instante, não entra na soma", async () => {
@@ -340,7 +361,8 @@ describe("o fechamento do teste soma o custo do PRÓPRIO run (#4664)", () => {
     mocks.pool.mockReturnValue(pool.pool);
     mocks.admin.mockReturnValue(db.admin);
 
-    await POST(requisicao(PERGUNTA_A), ctx);
+    const response = await POST(requisicao(PERGUNTA_A), ctx);
+    expect((await response.json()).data.cost_cents).toBe(0.25);
 
     expect(fechamentoDe(db.updates, RUN_A)).toMatchObject({
       tokens_in: 10,

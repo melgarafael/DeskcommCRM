@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  BindingDeEmbeddingIlegivelError,
   FamiliaDaBaseIlegivelError,
   familiaDaBase,
   resolverChaveDeEmbedding,
@@ -33,6 +34,7 @@ vi.mock("@/lib/ai/embeddings/chave", () => ({
   resolverChaveDeEmbedding: vi.fn(),
   familiaDaBase: vi.fn(),
   FamiliaDaBaseIlegivelError: class FamiliaDaBaseIlegivelError extends Error {},
+  BindingDeEmbeddingIlegivelError: class BindingDeEmbeddingIlegivelError extends Error {},
   // Cópia da função pura: o módulo real puxa env e banco no import.
   provedorDaBase: (c: { provedor: string }) => (c.provedor === "google" ? "google" : "openai"),
 }));
@@ -239,6 +241,20 @@ describe("PUT /api/v1/ai/knowledge/provedor", () => {
 
   it("a família não pôde ser lida: 503, sem gravar, sem refazer a base", async () => {
     vi.mocked(familiaDaBase).mockRejectedValue(new FamiliaDaBaseIlegivelError(ORG_ID, "banco fora"));
+
+    const res = await chamar({ provedor: "google" });
+
+    expect(res.status).toBe(503);
+    expect((await res.json()).error.code).toBe("upstream_unavailable");
+    expect(updates).toEqual([]);
+    expect(enfileirarTodosOsMateriais).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("a escolha do painel não pôde ser lida: 503, sem gravar, sem refazer a base", async () => {
+    vi.mocked(resolverChaveDeEmbedding).mockRejectedValue(
+      new BindingDeEmbeddingIlegivelError(ORG_ID, "banco fora"),
+    );
 
     const res = await chamar({ provedor: "google" });
 

@@ -14,11 +14,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/impersonate/support", () => ({ requireSupportWrite: vi.fn(async () => null) }));
 vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/inbox/encaminhar-mensagem", () => ({ encaminharMensagem: vi.fn() }));
 
 import { ApiError } from "@/lib/api/types";
 import { requireRole } from "@/lib/auth/require-role";
 import { encaminharMensagem } from "@/lib/inbox/encaminhar-mensagem";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 import { POST } from "./route";
@@ -35,8 +37,14 @@ type Linha = Record<string, unknown>;
 
 /** As cadeias que `comIdempotencia` encadeia, sobre uma tabela em memória. */
 function bancoFalso() {
-  const linhas: Linha[] = [];
-  const from = () => {
+  const recibos: Linha[] = [];
+  // A mensagem e a conversa dela, ao alcance de quem pede.
+  const aoAlcance: Record<string, Linha[]> = {
+    messages: [{ id: MENSAGEM, organization_id: ORG_ID, conversation_id: "c1" }],
+    conversations: [{ id: "c1", organization_id: ORG_ID }],
+  };
+  const from = (tabela: string) => {
+    const linhas = aoAlcance[tabela] ?? recibos;
     const eq: Array<[string, unknown]> = [];
     let gt: [string, unknown] | null = null;
     let patch: Linha | null = null;
@@ -87,7 +95,16 @@ beforeEach(() => {
     user: { id: "u1", idioma: "pt-BR" },
     org: { orgId: ORG_ID },
   } as never);
-  vi.mocked(createClient).mockResolvedValue(bancoFalso() as never);
+  const banco = bancoFalso();
+  // O recibo é do servidor: pela sessão, tocar nele é defeito.
+  vi.mocked(createClient).mockResolvedValue({
+    ...banco,
+    from: (tabela: string) => {
+      if (tabela === "idempotency_keys") throw new Error("recibo pela sessão");
+      return banco.from(tabela);
+    },
+  } as never);
+  vi.mocked(createAdminClient).mockReturnValue(banco as never);
   mockedEncaminhar.mockResolvedValue({ id: "m-novo", status: "sent" } as never);
 });
 

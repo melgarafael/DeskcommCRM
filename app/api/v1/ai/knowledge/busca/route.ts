@@ -15,7 +15,7 @@ import {
   resolverAcervoDoAgente,
 } from "@/lib/ai/knowledge/busca";
 import { traduzir } from "@/lib/i18n/dicionario";
-import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
 
@@ -204,7 +204,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     // Telemetria de busca HUMANA: só na sessão. Token de servidor não grava aqui
     // (função logo abaixo, fora do handler — ela nunca pode derrubar a busca).
     if (authz.actor.type === "user") {
-      void registrarBuscaHumana(supabase, {
+      void registrarBuscaHumana({
         organizationId,
         hits: resultado.trechos.length,
         topScore: melhor,
@@ -263,21 +263,21 @@ export async function POST(req: NextRequest): Promise<Response> {
  * Mesma decisão do insert do agente (que é engolido de propósito lá, com o
  * `warn` encurtado para não vazar a pergunta no log — esta tabela nunca guarda
  * o texto, decisão da 0086).
+ *
+ * Grava pelo cliente de serviço: a tabela é escrita só pelo servidor, com a
+ * organização e a pessoa que `resolveAuthDual` já conferiu.
  */
-async function registrarBuscaHumana(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  p: {
-    organizationId: string;
-    hits: number;
-    topScore: number | null;
-    threshold: number;
-    fontes: string[];
-    agentId: string | null;
-    userId: string;
-  },
-): Promise<void> {
+async function registrarBuscaHumana(p: {
+  organizationId: string;
+  hits: number;
+  topScore: number | null;
+  threshold: number;
+  fontes: string[];
+  agentId: string | null;
+  userId: string;
+}): Promise<void> {
   try {
-    const { error } = await supabase.from("knowledge_searches").insert({
+    const { error } = await createAdminClient().from("knowledge_searches").insert({
       organization_id: p.organizationId,
       hits: p.hits,
       top_score: p.topScore,

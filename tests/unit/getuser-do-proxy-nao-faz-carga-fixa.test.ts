@@ -116,6 +116,15 @@ function requisicao(query: string) {
 }
 
 describe("o crachá da Fila não paga as outras contagens (#4326, item 2)", () => {
+  it("`?somente=nao_lidas` conta as minhas sem a passada das abas", async () => {
+    consultas.length = 0;
+    const resposta = await GET(requisicao("?somente=nao_lidas"));
+    const corpo = (await resposta.json()) as { data: Record<string, unknown> };
+
+    expect(Object.keys(corpo.data)).toEqual(["minhas_nao_lidas"]);
+    expect(consultas).toEqual(["channel_sessions", "conversations"]);
+  });
+
   it("`?somente=fila` responde a Fila com TRÊS consultas, e só elas", async () => {
     consultas.length = 0;
     const resposta = await GET(requisicao("?somente=fila"));
