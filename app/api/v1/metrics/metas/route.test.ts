@@ -826,4 +826,33 @@ describe("GET /api/v1/metrics/metas sem `from`: o mês no fuso da organização"
     expect(metas).toHaveLength(1);
     expect(metas[0]!.realizado).toBe(1);
   });
+
+  it("Tóquio (UTC+9): 00h30 de 01/01 lá, ainda 31/12 em UTC e em São Paulo, já é janeiro", async () => {
+    // Fuso diferente do padrão: se a rota ignorasse `organizations.timezone` e
+    // caísse em São Paulo (ou em UTC), o período seria dezembro.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-31T15:30:00.000Z"));
+    permitido();
+    const dados: Record<string, Linha[]> = {
+      ...setembro(),
+      organizations: [{ id: ORG_ID, timezone: "Asia/Tokyo" }],
+    };
+    dados.crm_metas = [meta("m1", { alvo: 10, periodo: "2027-01-01" })];
+    dados.crm_leads = [
+      // 00h10 de 01/01 em Tóquio: dentro.
+      lead("g1", { closed_at: "2026-12-31T15:10:00.000Z" }),
+      // 23h50 de 31/12 em Tóquio: dezembro, fora.
+      lead("g2", { closed_at: "2026-12-31T14:50:00.000Z" }),
+    ];
+    const { client } = fakeSupabase(dados);
+    vi.mocked(createClient).mockResolvedValue(client as never);
+
+    const { status, data } = await chamar("http://localhost/api/v1/metrics/metas");
+    expect(status).toBe(200);
+    expect(data.periodo).toBe("2027-01-01");
+    expect((data.window as { from: string }).from).toBe("2026-12-31T15:00:00.000Z");
+    const metas = data.metas as MetaNaResposta[];
+    expect(metas).toHaveLength(1);
+    expect(metas[0]!.realizado).toBe(1);
+  });
 });
