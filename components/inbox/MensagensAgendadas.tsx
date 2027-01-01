@@ -14,11 +14,11 @@
  * conversa. Repetição segue fora deste recorte.
  */
 import { useState } from "react";
-import Link from "next/link";
 import { CalendarClock, History, Plus, Users, X } from "lucide-react";
 import { toast } from "sonner";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { LinkPorPapel } from "@/components/auth/LinkPorPapel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -105,6 +105,8 @@ function rotuloDoMotivo(motivo: string | null, t: (texto: string) => string): st
     // provedor…): a causa certa está na mensagem que falhou, na conversa.
     case "envio_recusado":
       return t("o envio foi recusado; veja o motivo na mensagem, dentro da conversa");
+    case "envio_incerto":
+      return t("o canal não confirmou o envio; confira na conversa se a mensagem chegou");
     default:
       return motivo;
   }
@@ -645,9 +647,9 @@ function FormularioDeAgendamento({
           className="rounded-md border border-warning-fg p-3 text-sm text-warning-fg"
         >
           {t("Este número está em modo de teste e este contato não está na lista de teste: a mensagem agendada não vai sair. Para liberar, um administrador abre Conexões › esse número › “Configurar acesso da IA”.")}{" "}
-          <Link href="/app/connections" className="underline">
+          <LinkPorPapel href="/app/connections" className="underline">
             {t("Abrir Conexões")}
-          </Link>
+          </LinkPorPapel>
         </p>
       )}
       <div className="space-y-1">

@@ -24,6 +24,8 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { useT } from "@/hooks/i18n/useT";
+import { usePaisDaOrgAtiva } from "@/hooks/auth/AuthProvider";
+import { perfilDoPais } from "@/lib/legal/perfil-do-pais";
 import { CamposDoVinculo, VINCULO_VAZIO, type Vinculo } from "@/components/crm-b2b/CamposDoVinculo";
 
 interface EmpresaEscolhida {
@@ -44,6 +46,7 @@ function CampoEmpresa({
   onChange: (v: EmpresaEscolhida | null) => void;
 }) {
   const t = useT();
+  const registro = perfilDoPais(usePaisDaOrgAtiva()).empresa.registro;
   const [busca, setBusca] = useState("");
   const [opcoes, setOpcoes] = useState<EmpresaEscolhida[]>([]);
 
@@ -91,7 +94,9 @@ function CampoEmpresa({
       <Input
         value={busca}
         onChange={(e) => setBusca(e.target.value)}
-        placeholder={t("Buscar empresa por nome ou CNPJ")}
+        placeholder={
+          registro ? t("Buscar empresa por nome ou ЄДРПОУ") : t("Buscar empresa por nome ou CNPJ")
+        }
         autoComplete="new-password"
       />
       {opcoes.length > 0 ? (
@@ -357,12 +362,20 @@ export function PeopleListClient() {
           </DialogHeader>
           <div className="grid gap-3">
             <div className="grid gap-1.5">
-              <Label>{t("Nome completo")}</Label>
-              <Input value={fullName} onChange={(e) => setFullName(e.target.value)} />
+              <Label htmlFor="nova-pessoa-nome">{t("Nome completo")}</Label>
+              <Input
+                id="nova-pessoa-nome"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+              />
             </div>
             <div className="grid gap-1.5">
-              <Label>{t("E-mail")}</Label>
-              <Input value={email} onChange={(e) => setEmail(e.target.value)} />
+              <Label htmlFor="nova-pessoa-email">{t("E-mail")}</Label>
+              <Input
+                id="nova-pessoa-email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
             </div>
             <div className="grid gap-1.5">
               <Label>{t("Empresa (opcional)")}</Label>

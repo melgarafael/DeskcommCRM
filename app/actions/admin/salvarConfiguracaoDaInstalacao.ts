@@ -74,7 +74,7 @@ export async function salvarConfiguracaoDaInstalacao(
 
   const limpo = valor.trim();
   if (limpo.length === 0) {
-    return { ok: false, erro: "Escreva um valor, ou use “Voltar ao padrão” para limpar." };
+    return { ok: false, erro: "Escreva um valor. Para tirar o que está salvo, use o botão ao lado." };
   }
 
   const r = await gravarPelaTela(chave, limpo, {

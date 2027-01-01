@@ -10,6 +10,7 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { List } from "@/lib/ui/icons";
 import { useT } from "@/hooks/i18n/useT";
+import type { RecursoNaBusca } from "@/lib/admin/navegacao";
 import type { ModuloOpcional } from "@/lib/instalacao/modulos";
 
 interface AdminShellProps {
@@ -22,6 +23,8 @@ interface AdminShellProps {
    * admin (#2755, item 3); o padrão `false` mantém a casca como estava.
    */
   semSmtp?: boolean;
+  /** Recursos opcionais que a busca (⌘K) acha pelo nome. */
+  recursosNaBusca?: readonly RecursoNaBusca[];
   children: ReactNode;
 }
 
@@ -70,6 +73,7 @@ export function AdminShell({
   userEmail,
   modulosLigados = [],
   semSmtp = false,
+  recursosNaBusca,
   children,
 }: AdminShellProps) {
   const t = useT();
@@ -96,7 +100,11 @@ export function AdminShell({
           <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
             <SheetContent side="left" className="w-72 max-w-[85vw] gap-0 p-0 lg:hidden">
               <SheetTitle className="sr-only">{t("Menu de navegação")}</SheetTitle>
-              <AdminSidebar userEmail={userEmail} variant="mobile" modulosLigados={modulosLigados} />
+              <AdminSidebar
+                userEmail={userEmail}
+                variant="mobile"
+                modulosLigados={modulosLigados}
+              />
             </SheetContent>
           </Sheet>
           <div className="flex min-w-0 flex-1 flex-col">
@@ -104,7 +112,8 @@ export function AdminShell({
                 abaixo de `lg`, onde a sidebar fixa não está mais no DOM; agora
                 carrega também a BUSCA (⌘K), que é o que o painel não tinha e o
                 app do tenant já tinha. Ela existe nos dois tamanhos: no desktop
-                a busca fica à direita e o hambúrguer some. */}
+                é um campo no começo da barra, alinhado ao conteúdo; no celular,
+                um ícone à direita. */}
             <header className="flex h-14 items-center gap-2 border-b bg-background px-3">
               <Button
                 type="button"
@@ -119,15 +128,15 @@ export function AdminShell({
               <span className="text-sm font-semibold tracking-tight lg:hidden">
                 {t("Admin Plataforma")}
               </span>
-              <div className="ml-auto">
-                <BuscaDoAdmin modulosLigados={modulosLigados} />
+              <div className="flex max-lg:ml-auto lg:flex-1 lg:px-3">
+                <BuscaDoAdmin modulosLigados={modulosLigados} recursos={recursosNaBusca} />
               </div>
             </header>
             {/* `overflow-x-hidden` como rede de segurança — mesmo motivo do
                 `AppShell` (ver comentário lá): se algo estourar a largura, a
                 PÁGINA não rola de lado; quem precisa de scroll horizontal é
                 o componente específico, contido nele mesmo. */}
-            <main className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6">{children}</main>
+            <main className="flex-1 overflow-x-hidden overflow-y-auto p-4 sm:p-6">{children}</main>
           </div>
         </div>
       </div>

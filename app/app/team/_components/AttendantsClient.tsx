@@ -871,7 +871,7 @@ export function AttendantsClient({ canManage, organizationTimezone, setoresLigad
                             defaultValue={capacity}
                             disabled={semLimite}
                             className="h-8 w-20"
-                            aria-label={`Capacidade de ${a.name}`}
+                            aria-label={t("Capacidade de {nome}").replace("{nome}", () => a.name)}
                             onBlur={(e) => {
                               const next = Number(e.target.value);
                               if (Number.isInteger(next) && next >= 1 && next !== capacity) {
@@ -882,7 +882,7 @@ export function AttendantsClient({ canManage, organizationTimezone, setoresLigad
                           <label className="flex items-center gap-2 text-xs text-muted-foreground">
                             <Switch
                               checked={semLimite}
-                              aria-label={`Sem limite de conversas de ${a.name}`}
+                              aria-label={t("Sem limite de conversas de {nome}").replace("{nome}", () => a.name)}
                               onCheckedChange={(v) =>
                                 patch.mutate({ userId: a.userId, patch: { capacity_unlimited: v } })
                               }
@@ -944,7 +944,7 @@ export function AttendantsClient({ canManage, organizationTimezone, setoresLigad
                         <label className="mt-1.5 flex items-center gap-2 text-xs text-muted-foreground">
                           <Switch
                             checked={a.availability?.online_any_time === true}
-                            aria-label={`Recebe conversa a qualquer hora: ${a.name}`}
+                            aria-label={t("Recebe conversa a qualquer hora: {nome}").replace("{nome}", () => a.name)}
                             onCheckedChange={(v) =>
                               patch.mutate({ userId: a.userId, patch: { online_any_time: v } })
                             }
@@ -963,7 +963,7 @@ export function AttendantsClient({ canManage, organizationTimezone, setoresLigad
                       >
                         <Switch
                           checked={!!a.availability?.is_available}
-                          aria-label={`Disponibilidade de ${a.name}`}
+                          aria-label={t("Disponibilidade de {nome}").replace("{nome}", () => a.name)}
                           onCheckedChange={(v) =>
                             patch.mutate({ userId: a.userId, patch: { is_available: v } })
                           }

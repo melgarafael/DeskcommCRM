@@ -175,6 +175,13 @@ describe("manual do MCP — conteúdo dos roteiros", () => {
       expect(campo).not.toMatch(MARCA);
     }
   });
+
+  it("retrato-do-funil: distingue a troca de uma perda e aponta taxa_do_funil", () => {
+    const texto = GUIA.find((r) => r.id === "retrato-do-funil")?.texto ?? "";
+    expect(texto).not.toMatch(/`won` dividido por/);
+    expect(texto).toContain("`by_status.lost` exclui trocas de funil");
+    expect(texto).toMatch(/Taxa pela contagem do passo 3\.[^\n]*`won`[^\n]*`taxa_do_funil`/);
+  });
 });
 
 // ---------------------------------------------------------------------------

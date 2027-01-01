@@ -26,6 +26,7 @@ const CHAVE = ["crm_tasks"] as const;
 export interface FiltrosDeTarefa {
   status?: string;
   priority?: string;
+  task_type?: string;
   lead_id?: string;
   contact_id?: string;
   /** As tarefas de UMA demanda — a seção "Tarefas desta demanda" do inbox (#2818). */
@@ -46,6 +47,8 @@ export interface FiltrosDeTarefa {
    * com a origem). A tela de Tarefas pede; as outras listas, não.
    */
   com_setor?: boolean;
+  /** `true` = a rota anexa `missao_id` às tarefas criadas por uma missão, para quem pode abri-la. */
+  com_missao?: boolean;
   /**
    * Teto de linhas desta busca. Ausente = o teto da rota (500). O QUADRO pede
    * um número menor (`LIMITE_DO_QUADRO`): ele desenha todas as colunas de uma
@@ -85,6 +88,7 @@ export function useTasks(filtros: FiltrosDeTarefa = {}, opcoes: OpcoesDeTarefas 
   const params = new URLSearchParams();
   if (filtros.status) params.set("status", filtros.status);
   if (filtros.priority) params.set("priority", filtros.priority);
+  if (filtros.task_type) params.set("task_type", filtros.task_type);
   if (filtros.lead_id) params.set("lead_id", filtros.lead_id);
   if (filtros.contact_id) params.set("contact_id", filtros.contact_id);
   if (filtros.demanda_id) params.set("demanda_id", filtros.demanda_id);
@@ -93,6 +97,7 @@ export function useTasks(filtros: FiltrosDeTarefa = {}, opcoes: OpcoesDeTarefas 
   if (filtros.pipeline_id) params.set("pipeline_id", filtros.pipeline_id);
   if (filtros.sector_id) params.set("sector_id", filtros.sector_id);
   if (filtros.com_setor) params.set("com_setor", "true");
+  if (filtros.com_missao) params.set("com_missao", "true");
   if (filtros.limite) params.set("limite", String(filtros.limite));
   const qs = params.toString();
 

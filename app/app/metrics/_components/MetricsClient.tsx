@@ -3,12 +3,13 @@
 import { useT } from "@/hooks/i18n/useT";
 import { useState } from "react";
 
+import { PedirAEquipe } from "@/components/trabalhadores/PedirAEquipe";
 import { Button } from "@/components/ui/button";
 import { useAttendantMetrics, type AttendantMetric, type AttendantMetrics } from "@/hooks/metrics/useAttendantMetrics";
 import { EmptyState } from "@/components/empty/EmptyState";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatarDuracao } from "@/lib/metrics/canais";
-import type { DiasDoPeriodo, JanelaIso } from "@/lib/metrics/periodo-do-desempenho";
+import { MS_POR_DIA, datasDaJanela, type DiasDoPeriodo, type JanelaIso } from "@/lib/metrics/periodo-do-desempenho";
 import { urlDaExportacao } from "@/lib/relatorios/vendas-csv";
 import { DownloadSimple, WarningOctagon } from "@/lib/ui/icons";
 import { AtritoPanel } from "./AtritoPanel";
@@ -73,6 +74,11 @@ export function MetricsClient({ canCompare, currentUserId, fuso, funis }: Props)
   const selectedOwner = owner === ALL ? null : owner;
   const [periodo, setPeriodo] = useState<{ dias: DiasDoPeriodo; janela: JanelaIso } | null>(null);
   const [reinicio, setReinicio] = useState(0);
+  // O que a tela mostra sem datas escolhidas, em dias civis da empresa: vai no pedido à equipe de IA.
+  const [ultimos30Dias] = useState(() => {
+    const to = new Date();
+    return datasDaJanela({ from: new Date(to.getTime() - 29 * MS_POR_DIA), to }, fuso);
+  });
   const { data, isLoading, isError, isFetching, refetch } =
     useAttendantMetrics(selectedOwner, periodo?.janela ?? null, reinicio);
   const metrics = isError ? undefined : data?.data;
@@ -149,6 +155,7 @@ export function MetricsClient({ canCompare, currentUserId, fuso, funis }: Props)
             <DownloadSimple size={16} weight="bold" aria-hidden />
             <span>{t("Exportar vendas")}</span>
           </Button>
+          <PedirAEquipe de="metricas" periodo={periodo?.dias ?? ultimos30Dias} />
         </div>
       ) : null}
 

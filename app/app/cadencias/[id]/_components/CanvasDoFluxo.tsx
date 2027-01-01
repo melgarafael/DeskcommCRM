@@ -62,6 +62,7 @@ export function CanvasDoFluxo({ passos, ...props }: Props & { passos: Passo[] })
           size="icon"
           variant="secondary"
           aria-label={t("Aproximar")}
+          title={t("Aproximar")}
           onClick={() => setZoomIdx((i) => Math.min(i + 1, ZOOMS.length - 1))}
           disabled={zoomIdx === ZOOMS.length - 1}
         >
@@ -71,6 +72,7 @@ export function CanvasDoFluxo({ passos, ...props }: Props & { passos: Passo[] })
           size="icon"
           variant="secondary"
           aria-label={t("Afastar")}
+          title={t("Afastar")}
           onClick={() => setZoomIdx((i) => Math.max(i - 1, 0))}
           disabled={zoomIdx === 0}
         >
@@ -80,6 +82,7 @@ export function CanvasDoFluxo({ passos, ...props }: Props & { passos: Passo[] })
           size="icon"
           variant="ghost"
           aria-label={t("Tamanho original")}
+          title={t("Tamanho original")}
           onClick={() => setZoomIdx(3)}
         >
           <ArrowsOutSimple size={16} aria-hidden />

@@ -44,6 +44,20 @@ describe("destinos da Central", () => {
     const [sumida] = await resolverDestinosDosAvisos(leitor([]).client, ORG, "admin", [aviso("other", "number_health")]);
     expect(sumida?.destination.estado).toBe("indisponivel");
   });
+  it("o aviso da rotina dos trabalhadores leva a ela, só para a gestão, sem consultar tabela que a sessão não lê", async () => {
+    for (const papel of ["manager", "agent"] as const) {
+      const l = leitor([]);
+      const [item] = await resolverDestinosDosAvisos(l.client, ORG, papel, [aviso("other", "trabalhadores_rotina")]);
+      expect(item?.destination).toMatchObject(papel === "manager"
+        ? { estado: "disponivel", href: `/app/trabalhadores/rotinas#rotina-${ID}`, rotulo: "Abrir a rotina" }
+        : { estado: "sem_permissao" });
+      const [mudanca] = await resolverDestinosDosAvisos(l.client, ORG, papel, [aviso("other", "trabalhadores_proposta")]);
+      expect(mudanca?.destination).toMatchObject(papel === "manager"
+        ? { estado: "disponivel", href: `/app/trabalhadores/propostas/${ID}`, rotulo: "Abrir a mudança" }
+        : { estado: "sem_permissao" });
+      expect(l.queries).toEqual([]);
+    }
+  });
   it("aviso Meet abre só compromisso visível ao agente e mantém os vetos do resolvedor", async () => {
     for (const [role, rows, failure, state] of [
       ["agent", [ID], false, "disponivel"],

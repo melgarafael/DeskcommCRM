@@ -182,6 +182,10 @@ CRONS="
 # do provedor, em segundos, e a hora so pesa na regua, que conta em dias. Minuto
 # 43, longe das outras varreduras horarias. Chave desligada: sai na hora.
 43 * * * *|120|api/v1/cron/cobranca
+# O CLIENTE FINAL PAGOU? O aviso do meio de pagamento marca em segundos; esta
+# releitura cobre o aviso que não chegou e a criação sem resposta. Módulo
+# desligado ou empresa sem conta: sai na hora.
+*/10 * * * *|120|api/v1/cron/pagamentos-conferir
 # O canal mudo (doc 11, decisão B): varredura de banco, sem rede, com régua em
 # DIAS. Diária e de madrugada porque o estado que ela lê muda em dias — de 5 em
 # 5 minutos seriam 288 varreduras para nada, e o aviso chegaria na mesma hora.
@@ -212,6 +216,10 @@ CRONS="
 # regra. Não instalado, a rota sai na primeira linha; sem regra ativa do
 # gatilho, não lê reserva nenhuma. Minuto 41, fora das outras varreduras.
 41 * * * *|120|api/v1/cron/hotelaria-data-da-estadia
+# OS TRABALHADORES DE IA (módulo opcional). A cada minuto: cria as rotinas no
+# horário escolhido pela pessoa e devolve à fila a execução cujo programa parou
+# de responder. Não instalado, a rota sai na primeira linha.
+* * * * *|25|api/v1/cron/trabalhadores-relogio
 "
 
 # CRONTAB_PATH é ponto de injeção do teste (tests/shell/scheduler-entrypoint.test.sh).

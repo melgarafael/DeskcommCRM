@@ -303,6 +303,11 @@ export interface ChannelTenantScope {
 export interface OutboundEnvelope extends ChannelTenantScope {
   /** Callback interno: revalida a origem depois do preparo assíncrono e antes do transporte. */
   beforeSend?: () => Promise<void>;
+  /**
+   * `messages.id` da linha gravada antes do envio: a identidade durável desta
+   * operação. O canal que aceita id pré-gerado deriva dele o id da mensagem.
+   */
+  messageId?: string;
   /** Identificador da sessão/número no provider (WAHA: nome da sessão). */
   sessionRef: string;
   /** Endereço já resolvido por `resolveRecipient`. */
@@ -503,6 +508,21 @@ export interface ChannelAdapter {
   echoExternalIds?(input: { externalId: string; recipient: string }): string[];
 
   /**
+   * O canal TEM a mensagem deste envio? Perguntado quando a resposta do envio se
+   * perdeu. Só devolve o id com prova exata (o id derivado de `messageId`);
+   * `null` = sem prova, e o envio fica incerto. "Não achei" também é `null`: o
+   * canal pode ainda estar processando o pedido. `recusada` = o canal tem a
+   * mensagem e a marcou com ERRO: ela não foi entregue, e não é prova de envio.
+   *
+   * OPCIONAL: canal que não sabe consultar por uma identidade nossa não implementa.
+   */
+  confirmarEnvio?(input: {
+    sessionRef: string;
+    recipient: string;
+    messageId: string;
+  }): Promise<{ externalId: string; recusada?: boolean } | null>;
+
+  /**
    * A forma CANÔNICA de gravar `messages.external_id` de uma mensagem que este
    * canal acabou de aceitar — a mesma que o `unique (organization_id,
    * external_id)` usa para recusar a segunda linha.
@@ -522,7 +542,7 @@ export interface ChannelAdapter {
    * OPCIONAL: um canal cujo id já é único e simétrico não implementa, e quem
    * chama grava o `externalId` exatamente como veio.
    */
-  canonicalExternalId?(externalId: string): string;
+  canonicalExternalId?(externalId: string, recipient: string): string;
 
   /**
    * O telefone por trás de um identificador opaco, quando o canal souber.

@@ -2,12 +2,12 @@
   "id": "admin-sistema",
   "titulo": "Recursos opcionais (Admin)",
   "tela": "/admin/sistema",
-  "resumo": "O lugar onde quem instalou o sistema liga os recursos extras, decide como ele se comporta e vê o que depende do servidor, para todas as empresas de uma vez.",
+  "resumo": "O lugar onde quem instalou o sistema liga os recursos extras, decide as regras do atendimento e vê a situação do que depende do servidor, para todas as empresas de uma vez.",
   "licoes": [
     {
       "id": "conhecendo-a-tela",
       "titulo": "Conhecendo a tela de Recursos opcionais",
-      "objetivo": "Saber o que a tela de Recursos opcionais controla e reconhecer as suas três partes.",
+      "objetivo": "Saber o que a tela de Recursos opcionais controla e reconhecer as suas quatro abas.",
       "papel": "admin",
       "busca": [
         "recursos opcionais",
@@ -45,13 +45,13 @@
         },
         {
           "id": "p2",
-          "titulo": "Primeira parte: Módulos",
-          "texto": "A primeira parte, \"Módulos\", lista os recursos extras que a maioria das instalações não usa. Todos vêm desligados. Desligado, um módulo não aparece para nenhuma empresa: nem tela, nem item no menu. Cada um tem uma chave à direita, e o texto ao lado conta o que ligar abre.",
+          "titulo": "Aba Módulos",
+          "texto": "A primeira aba, \"Módulos\", lista os recursos extras que a maioria das instalações não usa. Desligado, um módulo não aparece para nenhuma empresa: nem tela, nem item no menu. Cada um tem uma chave à direita, e o texto ao lado conta o que ligar abre. No alto, a busca e o filtro ajudam a achar um módulo na lista.",
           "antes": [],
           "destaques": [
             {
               "alvo": {
-                "role": "heading",
+                "role": "tab",
                 "nome": "Módulos",
                 "exato": true
               },
@@ -65,20 +65,20 @@
                 "exato": true
               },
               "rotulo": "Chave de cada módulo",
-              "tipo": "seta"
+              "tipo": "caixa"
             }
           ]
         },
         {
           "id": "p3",
-          "titulo": "Segunda parte: Comportamento",
-          "texto": "A segunda parte, \"Comportamento\", reúne as escolhas sobre como o sistema age no dia a dia, como o que acontece quando uma empresa passa do teto de gasto com a IA. Elas ficam no quadro \"O que esta instalação faz\". A lição \"Decidir como o sistema se comporta\" explica cada uma.",
+          "titulo": "Abas Regras e Empresas",
+          "texto": "A aba \"Regras\" reúne as escolhas sobre como o atendimento se comporta, como o que acontece quando uma empresa passa do teto de gasto com a IA. A aba \"Empresas\" junta quem pode criar conta, com qual IA uma empresa nova começa e o que cada empresa pode usar.",
           "antes": [
             {
-              "acao": "rolar",
+              "acao": "click",
               "alvo": {
-                "role": "heading",
-                "nome": "Comportamento",
+                "role": "tab",
+                "nome": "Regras",
                 "exato": true
               }
             }
@@ -86,8 +86,8 @@
           "destaques": [
             {
               "alvo": {
-                "role": "heading",
-                "nome": "Comportamento",
+                "role": "tab",
+                "nome": "Regras",
                 "exato": true
               },
               "rotulo": "Como o sistema age",
@@ -95,24 +95,25 @@
             },
             {
               "alvo": {
-                "texto": "O que esta instalação faz",
+                "role": "tab",
+                "nome": "Empresas",
                 "exato": true
               },
-              "rotulo": "As escolhas do dia a dia",
+              "rotulo": "O que cada empresa usa",
               "tipo": "caixa"
             }
           ]
         },
         {
           "id": "p4",
-          "titulo": "Terceira parte: Depende do servidor",
-          "texto": "A última parte, \"Depende do servidor\", só mostra, não liga nada. São recursos que precisam de uma senha de outro serviço ou de um ajuste no servidor, como o envio de e-mail. O selo de cada linha diz se ele está \"Configurado\" ou \"Não configurado\". Quando a tela não consegue conferir, o selo diz \"Não dá para ver daqui\". Nenhuma senha aparece aqui.",
+          "titulo": "Aba Servidor",
+          "texto": "A aba \"Servidor\" mostra os recursos que precisam de outro serviço, como o envio de e-mail, a videochamada e a telefonia. O selo diz a situação de cada um: \"Configurado\", \"Não configurado\" ou \"Configurado, sem resposta\", quando o serviço está cadastrado mas não respondeu agora. Nenhuma senha aparece aqui.",
           "antes": [
             {
-              "acao": "rolar",
+              "acao": "click",
               "alvo": {
-                "role": "heading",
-                "nome": "Depende do servidor",
+                "role": "tab",
+                "nome": "Servidor",
                 "exato": true
               }
             }
@@ -120,16 +121,16 @@
           "destaques": [
             {
               "alvo": {
-                "role": "heading",
-                "nome": "Depende do servidor",
+                "role": "tab",
+                "nome": "Servidor",
                 "exato": true
               },
-              "rotulo": "Só leitura",
+              "rotulo": "O que depende de outro serviço",
               "tipo": "caixa"
             },
             {
               "alvo": {
-                "css": "li[data-recurso='email']"
+                "css": "[data-recurso='email']"
               },
               "rotulo": "Um recurso do servidor",
               "tipo": "caixa"
@@ -170,7 +171,7 @@
           "destaques": [
             {
               "alvo": {
-                "css": "div.rounded-lg.border.p-4:has(> div > label[for='modulo-propostas'])"
+                "css": "div.px-5.py-4:has(label[for='modulo-propostas'])"
               },
               "rotulo": "Propostas comerciais",
               "tipo": "caixa"
@@ -223,7 +224,7 @@
               "alvo": {
                 "texto": "Aparece no menu em:",
                 "dentro": {
-                  "css": "div.rounded-lg.border.p-4:has(> div > label[for='modulo-propostas'])"
+                  "css": "div.px-5.py-4:has(label[for='modulo-propostas'])"
                 }
               },
               "rotulo": "Onde ele aparece agora",
@@ -249,7 +250,7 @@
           "destaques": [
             {
               "alvo": {
-                "css": "div.rounded-lg.border.p-4:has(> div > label[for='modulo-cobranca'])"
+                "css": "div.px-5.py-4:has(label[for='modulo-cobranca'])"
               },
               "rotulo": "Cobrança dos seus clientes",
               "tipo": "caixa"
@@ -311,26 +312,26 @@
         {
           "id": "p5",
           "titulo": "Módulos que se instalam em outra tela",
-          "texto": "Abaixo das chaves ficam \"Honorários\" e \"Comandas\". Esses não ligam por chave: eles se instalam na tela \"Módulos\" do Admin. O selo mostra se estão ligados, e o botão \"Ajustar\" leva até lá.",
+          "texto": "No fim da aba ficam \"Honorários\" e \"Comandas\", no quadro \"Módulos com dados próprios\". Esses não ligam por chave: eles se instalam na tela \"Módulos\" do Admin. O selo mostra se estão ligados, e o botão \"Ajustar\" leva até lá.",
           "antes": [
             {
               "acao": "rolar",
               "alvo": {
-                "css": "li[data-recurso='modulo:financeiro']"
+                "css": "[data-recurso='modulo:financeiro']"
               }
             }
           ],
           "destaques": [
             {
               "alvo": {
-                "css": "li[data-recurso='modulo:honorarios']"
+                "css": "[data-recurso='modulo:honorarios']"
               },
               "rotulo": "Honorários",
               "tipo": "caixa"
             },
             {
               "alvo": {
-                "css": "li[data-recurso='modulo:financeiro']"
+                "css": "[data-recurso='modulo:financeiro']"
               },
               "rotulo": "Comandas",
               "tipo": "caixa"
@@ -341,8 +342,8 @@
     },
     {
       "id": "comportamento",
-      "titulo": "Decidir como o sistema se comporta",
-      "objetivo": "Entender as quatro escolhas de comportamento e onde ficam as que moram em outras telas.",
+      "titulo": "Decidir as regras do atendimento",
+      "objetivo": "Entender as escolhas da aba Regras e o que cada uma muda no atendimento.",
       "papel": "admin",
       "busca": [
         "proteção de gasto de IA",
@@ -355,15 +356,15 @@
       "passos": [
         {
           "id": "p1",
-          "titulo": "O quadro de comportamento",
-          "texto": "O quadro \"O que esta instalação faz\" tem quatro escolhas. Elas valem para todas as empresas daqui, com uma exceção que a lição mostra adiante. Como nos módulos, cada escolha salva na hora, sem botão de salvar, e fica registrada no item \"Audit\" do menu, com o valor de antes e o de depois.",
+          "titulo": "A aba Regras",
+          "texto": "Abra a aba \"Regras\". As escolhas dela valem para todas as empresas daqui, com uma exceção que a lição mostra adiante. Como nos módulos, cada escolha salva na hora, sem botão de salvar, e fica registrada no item \"Audit\" do menu, com o valor de antes e o de depois.",
           "rota": "/admin/sistema",
           "antes": [
             {
-              "acao": "rolar",
+              "acao": "click",
               "alvo": {
-                "role": "heading",
-                "nome": "Comportamento",
+                "role": "tab",
+                "nome": "Regras",
                 "exato": true
               }
             }
@@ -371,19 +372,20 @@
           "destaques": [
             {
               "alvo": {
-                "role": "heading",
-                "nome": "Comportamento",
+                "role": "tab",
+                "nome": "Regras",
                 "exato": true
               },
-              "rotulo": "Comportamento",
+              "rotulo": "Regras",
               "tipo": "caixa"
             },
             {
               "alvo": {
-                "texto": "O que esta instalação faz",
+                "role": "heading",
+                "nome": "Regras do atendimento",
                 "exato": true
               },
-              "rotulo": "Quatro escolhas",
+              "rotulo": "Valem para todas as empresas",
               "tipo": "caixa"
             }
           ]
@@ -447,7 +449,7 @@
           "destaques": [
             {
               "alvo": {
-                "css": "div.rounded-lg.border.p-4:has(> div > label[for='assinatura-do-webhook'])"
+                "css": "div.px-5.py-4:has(label[for='assinatura-do-webhook'])"
               },
               "rotulo": "Assinatura das mensagens",
               "tipo": "caixa"
@@ -457,7 +459,7 @@
         {
           "id": "p4",
           "titulo": "Divulgação e conferência de promessa",
-          "texto": "\"Divulgação de pagamento no atendimento\" decide o que fazer quando a primeira mensagem a um contato sai sem o aviso de que quem atende é um assistente virtual. \"Injetar\" acrescenta o aviso, e \"Vetar\" barra o envio e pede à IA para reescrever. Ela só age se a empresa tiver um texto de aviso cadastrado. Já a \"Conferência de promessa antes de enviar\", ligada, faz a IA reler cada mensagem para não prometer o que a empresa não cumpre. Ela se soma a uma conferência fixa que sempre roda, e cada releitura custa uma chamada a mais à IA. Aqui você escolhe o padrão: cada empresa pode mudar o dela no painel de segurança do agente. Aqui a divulgação está em \"Injetar\", e a conferência de promessa vem ligada de fábrica.",
+          "texto": "\"Divulgação de pagamento no atendimento\" decide o que fazer quando a IA esquece o aviso na primeira mensagem. \"Acrescenta o texto\" põe o aviso, e \"Segura o envio\" retém a mensagem até a IA reescrever. Ela só age se a empresa tiver um texto de aviso cadastrado. Já a \"Conferência de promessa antes de enviar\", ligada, faz outra IA reler cada mensagem para não prometer o que a empresa não cumpre. Ela se soma a uma conferência fixa que sempre roda, e cada releitura custa uma chamada a mais à IA. Aqui você escolhe o padrão: cada empresa pode mudar o dela no painel de segurança do agente.",
           "antes": [
             {
               "acao": "rolar",
@@ -471,14 +473,14 @@
           "destaques": [
             {
               "alvo": {
-                "css": "div.rounded-lg.border.p-4:has(> div > label[for='divulgacao-de-pagamento'])"
+                "css": "div.px-5.py-4:has(label[for='divulgacao-de-pagamento'])"
               },
               "rotulo": "Divulgação de pagamento",
               "tipo": "caixa"
             },
             {
               "alvo": {
-                "css": "div.rounded-lg.border.p-4:has(> div > label[for='promessa-semantica'])"
+                "css": "div.px-5.py-4:has(label[for='promessa-semantica'])"
               },
               "rotulo": "Conferência de promessa",
               "tipo": "caixa"
@@ -487,29 +489,33 @@
         },
         {
           "id": "p5",
-          "titulo": "Escolhas que moram em outra tela",
-          "texto": "Abaixo do quadro ficam duas escolhas da instalação que têm tela própria: \"Quem pode criar conta\" e \"Destinos internos\". O selo \"Veja na tela dele\" quer dizer que esta lista não mostra o valor. Clique em \"Ajustar\" para abrir a tela e ver ou mudar.",
+          "titulo": "O que tem tela própria",
+          "texto": "Duas escolhas da instalação têm tela própria. \"Quem pode criar conta\" está na aba \"Empresas\", e \"Destinos internos\", na aba \"Servidor\". Clique em \"Ajustar\" para abrir a tela e mudar.",
           "antes": [
             {
-              "acao": "rolar",
+              "acao": "click",
               "alvo": {
-                "css": "li[data-recurso='destinos_internos']"
+                "role": "tab",
+                "nome": "Empresas",
+                "exato": true
               }
             }
           ],
           "destaques": [
             {
               "alvo": {
-                "css": "li[data-recurso='cadastro']"
+                "css": "[data-recurso='cadastro']"
               },
               "rotulo": "Quem pode criar conta",
               "tipo": "caixa"
             },
             {
               "alvo": {
-                "css": "li[data-recurso='destinos_internos']"
+                "role": "tab",
+                "nome": "Servidor",
+                "exato": true
               },
-              "rotulo": "Destinos internos",
+              "rotulo": "Aqui ficam os destinos internos",
               "tipo": "caixa"
             }
           ]
@@ -533,20 +539,28 @@
         {
           "id": "p1",
           "titulo": "Como ler uma linha",
-          "texto": "Cada linha diz o nome do recurso e o que ele faz. Embaixo, em letra menor, aparece quem decide e se ele vem ligado ou desligado. O selo à direita é o estado agora: aqui o e-mail aparece \"Não configurado\", então convite de equipe e recuperação de senha ainda não chegam por e-mail.",
+          "texto": "Abra a aba \"Servidor\". Cada linha diz o nome do recurso, o que ele faz e, num selo ao lado do nome, como ele está agora. Aqui o e-mail aparece \"Não configurado\", então convite de equipe e recuperação de senha ainda não chegam por e-mail.",
           "rota": "/admin/sistema",
           "antes": [
             {
+              "acao": "click",
+              "alvo": {
+                "role": "tab",
+                "nome": "Servidor",
+                "exato": true
+              }
+            },
+            {
               "acao": "rolar",
               "alvo": {
-                "css": "li[data-recurso='email']"
+                "css": "[data-recurso='email']"
               }
             }
           ],
           "destaques": [
             {
               "alvo": {
-                "css": "li[data-recurso='email']"
+                "css": "[data-recurso='email']"
               },
               "rotulo": "E-mail",
               "tipo": "caixa"
@@ -584,7 +598,7 @@
               "acao": "aguardar",
               "alvo": {
                 "role": "heading",
-                "nome": "Servidor de e-mail desta instalação",
+                "nome": "E-mail da instalação",
                 "exato": true
               }
             }
@@ -593,7 +607,7 @@
             {
               "alvo": {
                 "role": "heading",
-                "nome": "Servidor de e-mail desta instalação",
+                "nome": "E-mail da instalação",
                 "exato": true
               },
               "rotulo": "A tela do recurso",
@@ -605,27 +619,35 @@
         {
           "id": "p3",
           "titulo": "Recursos sem tela",
-          "texto": "Alguns recursos não têm botão \"Ajustar\": eles só ligam no arquivo de configuração do servidor, e a linha diz o que fazer. Mostre esse texto a quem cuida do seu servidor. Depois do ajuste e de reiniciar o sistema, o selo muda para \"Configurado\". A \"Telefonia por SIP\" mostra \"Não dá para ver daqui\": ela é montada fora deste sistema, e a tela não tem como saber se está pronta. Isso não quer dizer que está desligada.",
+          "texto": "O quadro \"Ligam por variável de ambiente\" lista os recursos que não têm botão \"Ajustar\": eles ligam no ambiente do servidor, e a linha diz quais variáveis preencher. Mostre esse texto a quem cuida do seu servidor. Depois do ajuste e de reiniciar o sistema, o selo muda para \"Configurado\". Na \"Telefonia por SIP\", o sistema pergunta ao próprio serviço de telefonia se ele está respondendo, e o selo mostra a resposta.",
           "rota": "/admin/sistema",
           "antes": [
             {
+              "acao": "click",
+              "alvo": {
+                "role": "tab",
+                "nome": "Servidor",
+                "exato": true
+              }
+            },
+            {
               "acao": "rolar",
               "alvo": {
-                "css": "li[data-recurso='nuvemshop']"
+                "css": "[data-recurso='nuvemshop']"
               }
             }
           ],
           "destaques": [
             {
               "alvo": {
-                "css": "li[data-recurso='telefonia_sip']"
+                "css": "[data-recurso='telefonia_sip']"
               },
-              "rotulo": "A tela não consegue ver",
+              "rotulo": "A situação do serviço, agora",
               "tipo": "caixa"
             },
             {
               "alvo": {
-                "css": "li[data-recurso='nuvemshop']"
+                "css": "[data-recurso='nuvemshop']"
               },
               "rotulo": "Liga no servidor",
               "tipo": "caixa"
@@ -653,32 +675,27 @@
         {
           "id": "p1",
           "titulo": "O que depende de fora deste sistema",
-          "texto": "Esta tela é só leitura: ela lista o que a instalação usa e que não se configura aqui. O banco, o login e os arquivos do CRM moram no Supabase, e o painel dele fica fora do produto — nenhuma cota do Supabase tem tela aqui dentro. Quando a instalação inteira falha de uma vez, com login, mensagens e agente parados juntos, comece pelo painel do Supabase: o problema pode não ser do CRM, e sim de uma cota do plano grátis que estourou.",
+          "texto": "A aba \"Servidor\" lista o que a instalação usa e que depende de outro serviço. O banco, o login e os arquivos do CRM moram no Supabase, e o painel dele fica fora do produto — nenhuma cota do Supabase tem tela aqui dentro. Quando a instalação inteira falha de uma vez, com login, mensagens e agente parados juntos, comece pelo painel do Supabase: o problema pode não ser do CRM, e sim de uma cota do plano grátis que estourou.",
           "dica": "Quem instalou o sistema é quem tem acesso ao painel do Supabase. Se você não é essa pessoa, mostre a ela esta lição: o que se mede lá não aparece aqui.",
           "rota": "/admin/sistema",
           "antes": [
             {
-              "acao": "rolar",
+              "acao": "click",
               "alvo": {
-                "css": "#bloco-servidor"
+                "role": "tab",
+                "nome": "Servidor",
+                "exato": true
               }
             }
           ],
           "destaques": [
             {
               "alvo": {
-                "role": "heading",
-                "nome": "Depende do servidor",
+                "role": "tab",
+                "nome": "Servidor",
                 "exato": true
               },
               "rotulo": "O que depende do servidor",
-              "tipo": "caixa"
-            },
-            {
-              "alvo": {
-                "css": "#bloco-servidor + p"
-              },
-              "rotulo": "Só leitura: nada se ajusta aqui",
               "tipo": "caixa"
             }
           ]

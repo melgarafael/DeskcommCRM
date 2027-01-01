@@ -14,6 +14,7 @@
  */
 import { useMemo } from "react";
 
+import { LinkPorPapel } from "@/components/auth/LinkPorPapel";
 import { PreviaDoModelo } from "@/components/channels/PreviaDoModelo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -220,9 +221,15 @@ export function ModeloDaCampanha({
         {fonte && (
           <p className="text-sm text-muted-foreground">
             {t("Não achou o modelo?")}{" "}
-            <a href={telaDeModelos(fonte)} target="_blank" rel="noreferrer" className="underline">
+            <LinkPorPapel
+              href={telaDeModelos(fonte)}
+              target="_blank"
+              rel="noreferrer"
+              className="underline"
+              semAcesso={t("Peça a quem administra para criar ou editar modelos")}
+            >
               {t("Criar ou editar modelos")}
-            </a>
+            </LinkPorPapel>
             {" — "}
             {t("a plataforma precisa aprovar antes de ele aparecer aqui.")}
           </p>

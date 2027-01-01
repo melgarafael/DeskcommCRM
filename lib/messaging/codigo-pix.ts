@@ -28,7 +28,7 @@ export function ehCodigoPix(texto: string): boolean {
   return crc16(codigo.slice(0, -4)) === codigo.slice(-4).toUpperCase();
 }
 
-function crc16(texto: string): string {
+export function crc16(texto: string): string {
   let crc = 0xffff;
   for (const byte of new TextEncoder().encode(texto)) {
     crc ^= byte << 8;

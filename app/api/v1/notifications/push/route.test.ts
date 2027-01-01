@@ -72,7 +72,40 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 const telaBloqueada = vi.hoisted(() => ({ ler: vi.fn(async () => ({ modo: "nome", idioma: "pt-BR" })) }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ admin: true }) }));
+/** O banco como o service role o vê: todas as linhas, sem RLS. */
+const banco = vi.hoisted(() => ({
+  push_subscriptions: [] as Array<Record<string, unknown>>,
+  user_organizations: [] as Array<Record<string, unknown>>,
+  erroNoVinculo: null as { message: string } | null,
+}));
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
+    admin: true,
+    from: (tabela: "push_subscriptions" | "user_organizations") => {
+      let linhas = banco[tabela];
+      let mudanca: Record<string, unknown> | null = null;
+      const erro = tabela === "user_organizations" ? banco.erroNoVinculo : null;
+      const q = {
+        select: () => q,
+        update: (valores: Record<string, unknown>) => {
+          mudanca = valores;
+          return q;
+        },
+        eq: (c: string, v: unknown) => {
+          linhas = linhas.filter((l) => l[c] === v);
+          return q;
+        },
+        is: (c: string, v: unknown) => q.eq(c, v),
+        maybeSingle: async () => ({ data: erro ? null : (linhas[0] ?? null), error: erro }),
+        then: (resolver: (r: { error: unknown }) => unknown) => {
+          if (mudanca) for (const l of linhas) Object.assign(l, mudanca);
+          return resolver({ error: null });
+        },
+      };
+      return q;
+    },
+  }),
+}));
 vi.mock("@/lib/notifications/tela-bloqueada", () => ({ lerTelaBloqueada: telaBloqueada.ler }));
 vi.mock("@/lib/notifications/vapid", () => ({
   vapidPronto: () => estado.vapid,
@@ -529,6 +562,119 @@ describe("GET /api/v1/notifications/push", () => {
     expect(res.status).toBe(200);
     const json = (await res.json()) as { data: { conteudo: string } };
     expect(json.data.conteudo).toBe("nome");
-    expect(telaBloqueada.ler).toHaveBeenCalledWith({ admin: true }, ORG);
+    expect(telaBloqueada.ler).toHaveBeenCalledWith(expect.objectContaining({ admin: true }), ORG);
+  });
+});
+
+/**
+ * #7206 — no acompanhamento a empresa ativa é a do cliente, e o vínculo com ela
+ * acaba junto com a sessão. Uma inscrição gravada ali fica presa: a RLS a
+ * esconde do próprio dono, e cada PUT seguinte colide com ela.
+ */
+describe("em acompanhamento, o aparelho não vai para a empresa do cliente", () => {
+  const APARELHO = "https://fcm.googleapis.com/fcm/send/aparelho";
+  beforeEach(() => {
+    estado.papel.mockResolvedValue({
+      ok: true,
+      user: { id: "u-ana", idioma: "pt-BR", support: { organization_id: ORG, access_mode: "full" } },
+      org: { orgId: ORG, role: "admin" },
+    });
+  });
+
+  it("GET avisa o navegador; fora do acompanhamento, não", async () => {
+    const lerFlag = async () =>
+      ((await (await GET()).json()) as { data: { em_acompanhamento: boolean } }).data.em_acompanhamento;
+    expect(await lerFlag()).toBe(true);
+    estado.papel.mockResolvedValue({
+      ok: true,
+      user: { id: "u-ana", idioma: "pt-BR", support: null },
+      org: { orgId: ORG, role: "agent" },
+    });
+    expect(await lerFlag()).toBe(false);
+  });
+
+  it("PUT recusa com 403 e não grava", async () => {
+    const res = await PUT(inscricao(APARELHO));
+    expect(res.status).toBe(403);
+    expect(estado.upsert).not.toHaveBeenCalled();
+  });
+
+  it("PATCH sem linha anterior recusa com 403 e não grava", async () => {
+    const res = await PATCH(renovacao({ endpoint: NOVA, keys: { p256dh: "k2", auth: "a2" } }));
+    expect(res.status).toBe(403);
+    expect(estado.upsert).not.toHaveBeenCalled();
+  });
+
+  it("PATCH com linha anterior renova na empresa dela, não na do cliente", async () => {
+    estado.linhas[ANTIGA] = { organization_id: OUTRA_ORG, tipos_calados: ["handoff"] };
+    const res = await PATCH(
+      renovacao({ endpoint: NOVA, keys: { p256dh: "k2", auth: "a2" }, endpoint_antigo: ANTIGA }),
+    );
+    expect(res.status).toBe(200);
+    expect(gravado()).toMatchObject({ organization_id: OUTRA_ORG, tipos_calados: ["handoff"] });
+  });
+});
+
+/** Linhas que um acompanhamento anterior já tinha deixado na empresa do cliente (#7206). */
+describe("inscrição presa na empresa de um acompanhamento encerrado", () => {
+  const APARELHO = "https://fcm.googleapis.com/fcm/send/aparelho";
+  const RLS = {
+    code: "42501",
+    message: 'new row violates row-level security policy (USING expression) for table "push_subscriptions"',
+  };
+  const linha = () => banco.push_subscriptions[0]!;
+
+  beforeEach(() => {
+    banco.push_subscriptions = [{ endpoint: APARELHO, user_id: "u-ana", organization_id: OUTRA_ORG }];
+    banco.user_organizations = [{ user_id: "u-ana", organization_id: ORG, revoked_at: null }];
+    banco.erroNoVinculo = null;
+    // Como a RLS: o upsert só passa se a linha do endpoint é da pessoa, numa empresa dela.
+    estado.upsert.mockImplementation(async () =>
+      linha().user_id === "u-ana" && linha().organization_id === ORG ? { error: null } : { error: RLS },
+    );
+  });
+
+  it("PUT traz a linha da própria pessoa para a empresa ativa e grava", async () => {
+    const res = await PUT(inscricao(APARELHO));
+    expect(res.status).toBe(200);
+    expect(linha().organization_id).toBe(ORG);
+  });
+
+  it("PATCH do mesmo endpoint também a recupera", async () => {
+    const res = await PATCH(renovacao({ endpoint: APARELHO, keys: { p256dh: "k2", auth: "a2" } }));
+    expect(res.status).toBe(200);
+    expect(linha().organization_id).toBe(ORG);
+  });
+
+  it("linha de OUTRA pessoa não é tomada", async () => {
+    linha().user_id = "u-bia";
+    const res = await PUT(inscricao(APARELHO));
+    expect(res.status).toBe(500);
+    expect(linha()).toMatchObject({ user_id: "u-bia", organization_id: OUTRA_ORG });
+  });
+
+  it("linha numa empresa em que a pessoa TEM vínculo não é movida", async () => {
+    banco.user_organizations.push({ user_id: "u-ana", organization_id: OUTRA_ORG, revoked_at: null });
+    const res = await PUT(inscricao(APARELHO));
+    expect(res.status).toBe(500);
+    expect(linha().organization_id).toBe(OUTRA_ORG);
+  });
+
+  it("sem conseguir conferir o vínculo, não move", async () => {
+    banco.erroNoVinculo = { message: "fora do ar" };
+    const res = await PUT(inscricao(APARELHO));
+    expect(res.status).toBe(500);
+    expect(linha().organization_id).toBe(OUTRA_ORG);
+  });
+
+  it("erro do banco no PUT: frase neutra na resposta; código e texto só no log", async () => {
+    estado.upsert.mockImplementation(async () => ({ error: { code: "XX000", message: "detalhe do PUT" } }));
+    const res = await PUT(inscricao(APARELHO));
+    expect(res.status).toBe(500);
+    expect(JSON.stringify(await res.json())).not.toContain("detalhe do PUT");
+    const registro = JSON.stringify(estado.logger.error.mock.calls);
+    expect(registro).toContain("detalhe do PUT");
+    expect(registro).toContain("XX000");
+    expect(registro).not.toContain(APARELHO);
   });
 });

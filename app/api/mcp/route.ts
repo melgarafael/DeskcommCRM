@@ -21,6 +21,7 @@ import { ACESSO_NAO_VALIDADO_AGORA, extractBearer, McpAuthError, validateBearerT
 import { enderecosOAuth } from "@/lib/mcp/oauth/config";
 import { desafioBearer } from "@/lib/mcp/oauth/metadados";
 import { modulosLigados } from "@/lib/instalacao/modulos";
+import { carregarExecucaoViva, type ExecucaoViva } from "@/lib/trabalhadores/execucao-viva";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { capacidadesDaOrganizacao } from "@/lib/organizacao/capacidades";
@@ -108,12 +109,24 @@ async function handle(req: NextRequest): Promise<Response> {
 
   const transport = new WebStandardStreamableHTTPServerTransport({ maxRequestBodySize: TETO_DO_CORPO_JSON_RPC });
   const admin = createAdminClient();
+  // Token de execução de trabalhador: recusa aqui, e não com lista vazia, que o cliente leria como
+  // "este servidor não tem ferramentas". A conferência se repete em cada chamada, em `createMcpServer`.
+  let execucao: ExecucaoViva | undefined;
+  if (auth.execucaoId !== undefined) {
+    try {
+      execucao = await carregarExecucaoViva(admin, auth, auth.execucaoId, requestId);
+    } catch (err) {
+      if (err instanceof McpAuthError) return jsonRpcError(err.mcpCode, err.message, err.httpStatus, requestId);
+      throw err;
+    }
+  }
   const server = createMcpServer(
     auth,
     requestId,
     await modulosLigados(admin),
     await capacidadesDaOrganizacao(admin, auth.organizationId),
     idempotencyKey ?? undefined,
+    execucao,
   );
 
   try {

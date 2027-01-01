@@ -12,15 +12,9 @@ import { z } from "zod";
 
 import { ok, fail } from "@/lib/api/wrappers";
 import { resolveAuthDual, tetoDeEscritaDoToken } from "@/lib/api/auth-dual";
-import { audit } from "@/lib/audit";
-import {
-  ETAPAS_INICIAIS,
-  posicaoEntre,
-  slugDeFunil,
-  validarNomeDeFunil,
-  type FunilEditavel,
-} from "@/lib/pipelines/pipeline-editing";
-import { conflitoDoBanco, corpo, lerFunis } from "./_funis";
+import { ApiError } from "@/lib/api/types";
+import { criarFunil } from "@/lib/pipelines/criar-funil";
+import { corpo, lerFunis } from "./_funis";
 import { listPipelinesHandler } from "./_handler";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -63,19 +57,6 @@ const bodySchema = z
   })
   .strict();
 
-/** As etapas com que o funil nasce, já com a régua de posição do board. */
-function etapasIniciais(orgId: string, pipelineId: string) {
-  return ETAPAS_INICIAIS.map((etapa, i) => ({
-    organization_id: orgId,
-    pipeline_id: pipelineId,
-    name: etapa.name,
-    slug: etapa.slug,
-    position: (i + 1) * 1000,
-    is_won: etapa.is_won,
-    is_lost: etapa.is_lost,
-  }));
-}
-
 export async function POST(req: NextRequest): Promise<Response> {
   const supportDenied = await requireSupportWrite();
   if (supportDenied) return supportDenied;
@@ -113,82 +94,16 @@ export async function POST(req: NextRequest): Promise<Response> {
 
   const supabase = authz.supabase;
 
-  let funis: FunilEditavel[];
   try {
-    funis = await lerFunis(supabase, orgId);
-  } catch (err) {
-    return fail("internal_error", (err as Error).message, 500, { requestId });
-  }
-
-  // ⚠️ VALIDAR ANTES DE TOCAR O BANCO. O índice único é a rede de segurança, não
-  // a primeira linha: um 23505 cru não diz QUAL funil já tem esse nome.
-  const veredito = validarNomeDeFunil(name, funis, null);
-  if (!veredito.ok) return fail("unprocessable_entity", veredito.erro, 422, { requestId });
-
-  const row = {
-    organization_id: orgId,
-    name,
-    description,
-    // Arquivados entram na conta do slug: `uniq_crm_pipelines_org_slug` não é parcial.
-    slug: slugDeFunil(name, funis.map((f) => f.slug)),
-    // No fim da lista: funil novo aparecendo no meio seria a tela decidindo por
-    // quem criou. `lerFunis` vem ordenado.
-    position: posicaoEntre(funis[funis.length - 1]?.position ?? null, null),
-    // ⚠️ O PRIMEIRO FUNIL DA ORGANIZAÇÃO NASCE PADRÃO. Numa instalação onde o
-    // gatilho de seed não rodou, a org fica sem padrão nenhum — e todo lead
-    // criado sem funil escolhido não teria para onde ir. `uniq_..._org_default`
-    // é parcial, então só os ativos disputam esse lugar.
-    is_default: funis.filter((f) => !f.is_archived).length === 0,
-  };
-
-  const { data: criado, error } = await supabase
-    .from("crm_pipelines")
-    .insert(row)
-    .select("id")
-    .single();
-
-  if (error) {
-    const conflito = conflitoDoBanco(error as { code?: string }, name, requestId);
-    if (conflito) return conflito;
-    return fail("internal_error", error.message, 500, { requestId });
-  }
-  const pipelineId = (criado as { id: string }).id;
-
-  const { error: etapasErr } = await supabase
-    .from("crm_stages")
-    .insert(etapasIniciais(orgId, pipelineId));
-
-  // ⚠️ COMPENSAÇÃO, PORQUE SÃO DUAS ESCRITAS SEM TRANSAÇÃO. Um funil sem etapa é
-  // quadro morto: o board abre sem coluna nenhuma, não recebe negócio, e quem
-  // criou não tem como saber que aquilo nasceu quebrado. O funil recém-criado
-  // ainda não tem negócio, então `crm_leads_pipeline_id_fkey ON DELETE RESTRICT`
-  // não atrapalha o desfazimento. A alternativa correta-por-construção seria uma
-  // função SQL transacional — que custaria migration + apêndice no baseline para
-  // um caso que estas três linhas cobrem.
-  if (etapasErr) {
-    await supabase
-      .from("crm_pipelines")
-      .delete()
-      .eq("id", pipelineId)
-      .eq("organization_id", orgId);
-    return fail(
-      "internal_error",
-      `Não consegui criar as etapas de «${name}». Nada foi salvo — tente de novo.`,
-      500,
-      { requestId, details: { erro: etapasErr.message } },
+    await criarFunil(
+      supabase,
+      { organizationId: orgId, actor: authz.actor, apiTokenId: authz.apiTokenId ?? null, requestId },
+      { name, description },
     );
+  } catch (err) {
+    if (!(err instanceof ApiError)) throw err;
+    return fail(err.code, err.message, err.status, { requestId, details: err.details });
   }
-
-  void audit({
-    action: "pipeline.created",
-    actorUserId: authz.actor.type === "user" ? authz.actor.id : null,
-    actorApiTokenId: authz.apiTokenId ?? null,
-    organizationId: orgId,
-    resourceType: "crm_pipeline",
-    resourceId: pipelineId,
-    requestId,
-    metadata: { name, slug: row.slug, is_default: row.is_default },
-  });
 
   // Relê em vez de espelhar o que foi pedido: a tela mostra o que o banco tem.
   try {

@@ -32,7 +32,7 @@ import {
   renovar,
   revogar,
 } from "./oauth";
-import { urlDeInicioMcp, urlDoCallbackMcp } from "./enderecos";
+import { STATE_VALIDO, urlDeInicioMcp, urlDoCallbackMcp } from "./enderecos";
 import { PRAZO_DO_LINK_MINUTOS_PADRAO, validadeDoLinkMs } from "./prazo-do-link";
 import type { ServidorDoAgenteComSegredo } from "./registro";
 
@@ -130,8 +130,6 @@ function lerPedido(linha: Record<string, unknown>): PedidoLido | null {
 
 const COLUNAS_DO_PEDIDO =
   "id, organization_id, servidor_id, contact_id, conversation_id, code_verifier_encrypted, code_verifier_iv, code_verifier_tag, escopos";
-
-const STATE_VALIDO = /^[A-Za-z0-9_-]{43}$/;
 
 /** O pedido ainda utilizável (não usado, não expirado), sem consumi-lo. */
 export async function pedidoValido(supabase: ReturnType<typeof createAdminClient>, state: string): Promise<PedidoLido | null> {

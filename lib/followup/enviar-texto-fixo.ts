@@ -1,4 +1,4 @@
-import {sendWithLedger,supabaseSendLedger} from "@/lib/agent-engine/edge/crm/send-ledger";
+import {MOTIVO_DA_JANELA_DE_24H_FECHADA,MOTIVO_DO_ENVIO_INCERTO,sendWithLedger,supabaseSendLedger} from "@/lib/agent-engine/edge/crm/send-ledger";
 import { randomUUID } from "node:crypto";
 import { assertAgendaEffectSupabase } from "@/lib/agenda/efeito";
 import { AgendaDeferredError } from "@/lib/agenda/protecao-followup";
@@ -19,13 +19,58 @@ import { aJanelaRegulatoriaSeAplica } from "@/lib/channels/janela";
 import { liberaEnvioComODonoViaSupabase } from "@/lib/followup/envio-com-o-dono";
 import { criarPacingDoCanal } from "@/lib/agent-engine/pacing/ledger-supabase";
 import { adiamentoPorRitmo } from "@/lib/followup/ritmo-do-texto-fixo";
-import type { EnrollmentRow } from "@/lib/followup/node-handlers";
+import { type EnrollmentRow } from "@/lib/followup/node-handlers";
+import {
+  decidirDesfechoDoVeto,
+  normalizarPoliticaDeHandoff,
+  VETOS_DE_PESSOA,
+  VETOS_PASSAGEIROS,
+  type DesfechoDoVetoDeEnvio,
+} from "@/lib/followup/desfecho-do-veto";
 import { completeTurnForEnrollment, type TurnBridgeAdminClient } from "@/lib/followup/turn-bridge";
 import { logger } from "@/lib/logger";
 import { aplicarEnviarComo, type TipoDaMidiaEnviada } from "@/lib/messaging/media/enviar-como";
 import { resolverMidiaDoPasso } from "@/lib/followup/midia-do-passo";
 import { recusaDeMidiaForaDaJanela } from "@/lib/messaging/media/recusa-de-midia-fora-da-janela";
 import { OrgNaoOperanteError } from "@/lib/organizacao/operante";
+
+/**
+ * #7369 / #7434 — o que o veto do gate faz com o passo. Usa a mesma regra pura
+ * (`decidirDesfechoDoVeto`) que o caminho do worker (`followup-turn.ts`), para
+ * cron e worker chegarem ao mesmo estado da inscrição em todas as políticas.
+ */
+async function desfechoDoVeto(
+  admin: SupabaseClient,
+  alvo: { organizationId: string; contactId: string; enrollmentId: string },
+  motivo: string,
+): Promise<DesfechoDoVetoDeEnvio> {
+  const agora = new Date();
+  if (VETOS_PASSAGEIROS.has(motivo) || !VETOS_DE_PESSOA.has(motivo)) {
+    return decidirDesfechoDoVeto({ motivo, politica: "pause", agora });
+  }
+
+  const { data: inscricao, error } = await admin.from("followup_enrollments").select("pointer_id")
+    .eq("organization_id", alvo.organizationId).eq("id", alvo.enrollmentId).maybeSingle();
+  if (error) throw new Error(`followup_veto: ${error.message}`);
+  const { data: fluxo, error: erroDoFluxo } = await admin.from("followup_flow_pointers").select("handoff_policy")
+    .eq("organization_id", alvo.organizationId).eq("id", inscricao?.pointer_id).maybeSingle();
+  if (erroDoFluxo) throw new Error(`followup_veto: ${erroDoFluxo.message}`);
+  const politica = normalizarPoliticaDeHandoff(fluxo?.handoff_policy);
+  if (politica === "cancel") {
+    return decidirDesfechoDoVeto({ motivo, politica, agora });
+  }
+
+  const { data: conversas, error: erroDasConversas } = await admin.from("conversations").select("bot_silenced_until")
+    .eq("organization_id", alvo.organizationId).eq("contact_id", alvo.contactId);
+  if (erroDasConversas) throw new Error(`followup_veto: ${erroDasConversas.message}`);
+  // `infinity` não parseia como data e fica de fora: sem fim, vale o teto.
+  const agoraMs = agora.getTime();
+  const fins = ((conversas ?? []) as Array<{ bot_silenced_until: string | null }>)
+    .map((c) => Date.parse(c.bot_silenced_until ?? ""))
+    .filter((fim) => fim > agoraMs);
+  const fimDoSilencioMs = fins.length > 0 ? Math.max(...fins) : null;
+  return decidirDesfechoDoVeto({ motivo, politica, agora, fimDoSilencioMs });
+}
 
 function ponteSupabase(admin: SupabaseClient): TurnBridgeAdminClient {
   const base = createSupabaseAdminClient(admin);
@@ -181,7 +226,7 @@ export async function enviarTextoFixoPendente(
       // GATE DE ELEGIBILIDADE — este envio inline BYPASSA `executarTurnoDoAgente`
       // (é o atalho "sem cron e sem agent-worker"), então precisa da checagem
       // por conta própria. Mesma regra pura do drain/turno. Canal 'open' → passa.
-      // Bloqueio definitivo → o follow-up NÃO sai e o job vira `done`. Erro de
+      // Bloqueio → o follow-up NÃO sai e o desfecho volta para a inscrição. Erro de
       // leitura → job volta pra `pending` (pode ser transitório) — fail-closed:
       // não envia sem confirmar.
       const elegib = await decidirElegibilidadeDaConversaViaSupabase(admin, {
@@ -228,7 +273,13 @@ export async function enviarTextoFixoPendente(
             conversation_id: conversationId,
             motivo: elegib.motivo,
           });
-          await settle(job.organization_id,job.id,jobClaim.acquired_at,true);
+          const desfecho = await desfechoDoVeto(admin, { organizationId: job.organization_id as string, contactId, enrollmentId }, elegib.motivo);
+          await completeTurnForEnrollment(ponte, job.organization_id, enrollmentId, nodeId, desfecho, undefined, job.id, jobClaim);
+          if (desfecho.kind === "deferred") {
+            await settle(job.organization_id, job.id, jobClaim.acquired_at, false, undefined, { retryAt: desfecho.until.toISOString(), hold: true });
+          } else {
+            await settle(job.organization_id, job.id, jobClaim.acquired_at, true, elegib.motivo);
+          }
           continue;
         }
         logger.info("[followup] texto fixo liberado pela opção do fluxo — a conversa está com uma pessoa", {
@@ -390,28 +441,27 @@ export async function enviarTextoFixoPendente(
         await settle(job.organization_id, job.id, jobClaim.acquired_at, true, MOTIVO_DO_PULO);
         continue;
       }
-      // #2734 — CANAL OFICIAL, JANELA FECHADA: a mídia não pode sair (mensagem
-      // livre fora da janela é o 131047), e o texto NÃO sai sozinho no lugar dela —
-      // o cliente receberia uma legenda de imagem nenhuma. Recusa explícita, com o
-      // motivo no job; canal de QR e parceiros sem janela passam direto. Só o
-      // caminho COM mídia passa por esta régua: o texto puro mantém o contrato de antes.
-      if (midia) {
-        const recusa = await recusaDeMidiaForaDaJanela(admin, {
-          organizationId: job.organization_id as string,
-          conversationId,
-          agora: new Date(),
+      // #2734 — CANAL OFICIAL, JANELA FECHADA: mensagem livre não sai (é o 131047). Com mídia, o texto
+      // também NÃO sai sozinho no lugar dela: o cliente receberia uma legenda de imagem nenhuma. Sem
+      // mídia, vale a mesma régua do caminho do worker, com o mesmo motivo; antes, a recusa chegava só
+      // pelo aviso de status, com o passo já "enviado" e a sequência andando. Canal de QR e parceiros
+      // sem janela passam direto.
+      const recusa = await recusaDeMidiaForaDaJanela(admin, {
+        organizationId: job.organization_id as string,
+        conversationId,
+        agora: new Date(),
+      });
+      if (recusa) {
+        const motivo = midia ? recusa : MOTIVO_DA_JANELA_DE_24H_FECHADA;
+        logger.warn("[followup] passo recusado fora da janela", {
+          organization_id: job.organization_id,
+          conversation_id: conversationId,
+          motivo,
         });
-        if (recusa) {
-          logger.warn("[followup] mídia do passo recusada fora da janela", {
-            organization_id: job.organization_id,
-            conversation_id: conversationId,
-            motivo: recusa,
-          });
-          // Volta para o enrollment como `skipped`, pelo mesmo motivo da recusa de tipo acima.
-          await completeTurnForEnrollment(ponte, job.organization_id, enrollmentId, nodeId, { kind: "skipped", reason: recusa }, undefined, job.id, jobClaim);
-          await settle(job.organization_id, job.id, jobClaim.acquired_at, true, recusa);
-          continue;
-        }
+        // Volta para o enrollment como `skipped`, pelo mesmo motivo da recusa de tipo acima.
+        await completeTurnForEnrollment(ponte, job.organization_id, enrollmentId, nodeId, { kind: "skipped", reason: motivo }, undefined, job.id, jobClaim);
+        await settle(job.organization_id, job.id, jobClaim.acquired_at, true, motivo);
+        continue;
       }
       const resultado=await sendWithLedger(supabaseSendLedger(admin),{tenantId:job.organization_id,leadId:contactId,jobId:job.id,seq:1,body},async(key,messageId)=>sendMessageHandler(
         admin,
@@ -422,6 +472,12 @@ export async function enviarTextoFixoPendente(
           ? {conversation_id:conversationId,type:midia.type,body,media_url:urlDaMidia,media_mime:midia.mime,...(midia.comoNotaDeVideo?{como_nota_de_video:true}:{}),metadata:{idempotency_key:key}}
           : {conversation_id:conversationId,type:"text",body,metadata:{idempotency_key:key}}) as Parameters<typeof sendMessageHandler>[2],
       ));
+      if (resultado.kind === "failed" && resultado.incerto) {
+        // Pode ter saído: o passo termina com o motivo, e ninguém o repete.
+        await completeTurnForEnrollment(ponte, job.organization_id, enrollmentId, nodeId, { kind: "skipped", reason: MOTIVO_DO_ENVIO_INCERTO }, undefined, job.id, jobClaim);
+        await settle(job.organization_id, job.id, jobClaim.acquired_at, true, MOTIVO_DO_ENVIO_INCERTO);
+        continue;
+      }
       if(resultado.kind!=="sent" && resultado.kind!=="already_sent") throw new Error(`message_${resultado.kind}`);
       // CONTABILIZA. Sem esta linha o envio não entrava no `pacing_ledger` e o
       // agente seguia achando o número folgado — o teto protegia metade dele.

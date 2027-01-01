@@ -2,6 +2,7 @@
 
 import { useAuth } from "@/hooks/auth/AuthProvider";
 import { useConversationCounts } from "@/hooks/inbox/useConversationCounts";
+import { useMinhasNaoLidas } from "@/hooks/inbox/useMinhasNaoLidas";
 import { useT } from "@/hooks/i18n/useT";
 import { useDepoisDeMontar } from "@/hooks/ui/useDepoisDeMontar";
 import { cn } from "@/lib/utils";
@@ -9,11 +10,16 @@ import { cn } from "@/lib/utils";
 /**
  * Quantas conversas esperam uma PESSOA — o número ao lado de "Inbox" no menu.
  *
- * É a aba Fila: conversa sem dono em que o automático saiu de campo — a IA
+ * VERMELHO é a aba Fila: conversa sem dono em que o automático saiu de campo — a IA
  * passou a conversa para a equipe (cliente irritado, pedido de atendente,
  * reclamação) ou alguém a devolveu à fila. Medido numa loja (26/09/2026): a IA
  * passou duas conversas numa manhã e o dono só soube abrindo o Inbox e
  * procurando; pediu para "ver as transferências no menu".
+ *
+ * AMARELO é de quem está logado: conversas abertas dele com mensagem não lida.
+ * Só aparece quando ninguém espera na Fila — um número por vez, e o cliente sem
+ * dono vem antes. Com rodízio a Fila vive em zero, e sem o amarelo o menu não
+ * avisava nada.
  *
  * ─── Um número, uma leitura (#4326, item 2) ─────────────────────────────────
  *
@@ -37,20 +43,30 @@ export function ContadorDaFila({ compacto }: { compacto: boolean }) {
   const depoisDeMontar = useDepoisDeMontar();
   const { data } = useConversationCounts(activeOrg?.orgId ?? null, {}, { somenteFila: true });
   const esperando = data?.fila ?? data?.unassigned ?? 0;
-  if (!depoisDeMontar || !esperando) return null;
-  const rotulo =
-    esperando === 1 ? t("1 conversa esperando uma pessoa") : `${esperando} ${t("conversas esperando uma pessoa")}`;
+  // Com gente na Fila o amarelo não é desenhado, então nem é pedido.
+  const { data: minhas } = useMinhasNaoLidas(activeOrg?.orgId ?? null, {}, data !== undefined && !esperando);
+  const naoLidas = esperando ? 0 : (minhas ?? 0);
+  const numero = esperando || naoLidas;
+  if (!depoisDeMontar || !numero) return null;
+  const rotulo = esperando
+    ? esperando === 1
+      ? t("1 conversa esperando uma pessoa")
+      : `${esperando} ${t("conversas esperando uma pessoa")}`
+    : naoLidas === 1
+      ? t("1 conversa sua não lida")
+      : `${naoLidas} ${t("conversas suas não lidas")}`;
   return (
     <span
-      data-testid="contador-da-fila"
+      data-testid={esperando ? "contador-da-fila" : "contador-de-nao-lidas"}
       aria-label={rotulo}
       title={rotulo}
       className={cn(
-        "rounded-full bg-red-600 text-[10px] font-semibold leading-none text-white tabular-nums",
+        "rounded-full text-[10px] font-semibold leading-none tabular-nums",
+        esperando ? "bg-red-600 text-white" : "bg-amber-400 text-black",
         compacto ? "absolute top-1 right-1 h-2 w-2" : "ml-auto px-1.5 py-0.5",
       )}
     >
-      {compacto ? null : esperando}
+      {compacto ? null : numero}
     </span>
   );
 }

@@ -258,12 +258,17 @@ describe("confirmar o pagamento", () => {
   });
 
 
-  it("⭐ valor do aviso DIFERENTE do registrado: nada marcado, nada movido", async () => {
-    const r = await confirmarPagamento(banco.cliente as never, pedido({}, 100));
-    expect(r).toEqual({ ok: true, efeito: "valor_divergente" });
-    expect(escritas("pagamento_recebimentos")).toEqual([]);
+  it.each([
+    [100, "a_menor"],
+    [20_000, "a_maior"],
+  ])("⭐ valor do aviso DIFERENTE do registrado (%i): fica a conferir com o que entrou, e o negócio não fecha", async (valor, motivo) => {
+    const r = await confirmarPagamento(banco.cliente as never, pedido({}, valor));
+    expect(r).toMatchObject({ ok: true, efeito: "a_conferir", recebimento: { status: "a_conferir" } });
+    expect(argumentos(escritas("pagamento_recebimentos")[0]!, "update")![0]).toMatchObject({ status: "a_conferir", valor_pago_cents: valor, conferir_motivo: motivo });
     expect(escritas("crm_leads")).toEqual([]);
-    expect(cadeias("crm_lead_activities")).toEqual([]);
+    expect(escritas("agent_inbox_items")).toHaveLength(1);
+    // Aviso sem releitura não vira venda, automação nem follow-up.
+    expect(cadeias("vendas_registradas")).toEqual([]);
   });
 
   it("⭐ aviso SEM valor não prova nada: nada marcado", async () => {

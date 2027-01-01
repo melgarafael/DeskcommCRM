@@ -30,6 +30,7 @@ import {
 } from "@/lib/recursos-opcionais/catalogo";
 import { fontesDaEmpresa } from "@/lib/recursos-opcionais/estado";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { GrupoDeAjustes } from "@/components/ui/linha-de-ajuste";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Recursos opcionais" };
@@ -79,7 +80,7 @@ export default async function RecursosOpcionaisPage() {
   };
 
   return (
-    <div className="flex h-full flex-col gap-8 overflow-y-auto p-6">
+    <div className="h-full space-y-6 overflow-y-auto p-6">
       <CabecalhoDaSubTela className="space-y-1" titulo={traduzir("Recursos opcionais", idioma)} idioma={idioma}>
         <p className="max-w-2xl text-sm text-muted-foreground">
           {traduzir(
@@ -89,64 +90,50 @@ export default async function RecursosOpcionaisPage() {
         </p>
       </CabecalhoDaSubTela>
 
-      <section className="space-y-3" aria-labelledby="recursos-modulos">
-        <div className="space-y-1">
-          <h2 id="recursos-modulos" className="text-lg font-semibold">
-            {traduzir("Módulos desta instalação", idioma)}
-          </h2>
-          <p className="max-w-2xl text-sm text-muted-foreground">
-            {traduzir(
-              "Quem administra o servidor decide se eles existem aqui. Desligado, peça a essa pessoa.",
-              idioma,
-            )}
-          </p>
-        </div>
-        <ul className="space-y-3">
-          {modulos.map((r) => {
-            const estado = estadoDoRecurso(r, fontes);
-            const porta = r.modulo ? portaDoModuloNaEmpresa(r.modulo) : null;
-            return (
-              <LinhaDoRecurso
-                key={r.id}
-                recurso={r}
-                estado={estado}
-                rotuloDoEstado={
-                  estado === "ligado"
-                    ? traduzir("Disponível nesta instalação", idioma)
-                    : estado === "desligado"
-                      ? traduzir("Desligado por quem administra o servidor", idioma)
-                      : traduzir(ROTULO_DO_ESTADO[estado], idioma)
-                }
-                ajustar={
-                  estado === "ligado" && porta && (dono || ROLE_RANK[activeOrg.role] >= ROLE_RANK[porta.minRole ?? "viewer"])
-                    ? porta.href
+      <GrupoDeAjustes
+        titulo={traduzir("Módulos desta instalação", idioma)}
+        descricao={traduzir(
+          "Quem administra o servidor decide se eles existem aqui. Desligado, peça a essa pessoa.",
+          idioma,
+        )}
+      >
+        {modulos.map((r) => {
+          const estado = estadoDoRecurso(r, fontes);
+          const porta = r.modulo ? portaDoModuloNaEmpresa(r.modulo) : null;
+          return (
+            <LinhaDoRecurso
+              key={r.id}
+              recurso={r}
+              estado={estado}
+              rotuloDoEstado={
+                estado === "ligado"
+                  ? traduzir("Disponível nesta instalação", idioma)
+                  : estado === "desligado"
+                    ? traduzir("Desligado por quem administra o servidor", idioma)
+                    : traduzir(ROTULO_DO_ESTADO[estado], idioma)
+              }
+              ajustar={
+                estado === "ligado" && porta && (dono || ROLE_RANK[activeOrg.role] >= ROLE_RANK[porta.minRole ?? "viewer"])
+                  ? porta.href
+                  : // Quem administra o servidor vai direto ao interruptor, em vez de ler "peça a essa pessoa".
+                    estado === "desligado" && dono && r.href
+                    ? r.href
                     : null
-                }
-                idioma={idioma}
-              />
-            );
-          })}
-        </ul>
-      </section>
+              }
+              idioma={idioma}
+            />
+          );
+        })}
+      </GrupoDeAjustes>
 
-      <section className="space-y-3" aria-labelledby="recursos-empresa">
-        <h2 id="recursos-empresa" className="text-lg font-semibold">
-          {traduzir("Da sua empresa", idioma)}
-        </h2>
-        <ul className="space-y-3">{daEmpresa.map(linha)}</ul>
-      </section>
+      <GrupoDeAjustes titulo={traduzir("Da sua empresa", idioma)}>{daEmpresa.map(linha)}</GrupoDeAjustes>
 
-      <section className="space-y-3" aria-labelledby="recursos-agente">
-        <div className="space-y-1">
-          <h2 id="recursos-agente" className="text-lg font-semibold">
-            {traduzir("Em cada agente", idioma)}
-          </h2>
-          <p className="max-w-2xl text-sm text-muted-foreground">
-            {traduzir("Estes se ligam em cada agente, em Agente de IA › Agentes.", idioma)}
-          </p>
-        </div>
-        <ul className="space-y-3">{deCadaAgente.map(linha)}</ul>
-      </section>
+      <GrupoDeAjustes
+        titulo={traduzir("Em cada agente", idioma)}
+        descricao={traduzir("Estes se ligam em cada agente, em Agente de IA › Agentes.", idioma)}
+      >
+        {deCadaAgente.map(linha)}
+      </GrupoDeAjustes>
     </div>
   );
 }

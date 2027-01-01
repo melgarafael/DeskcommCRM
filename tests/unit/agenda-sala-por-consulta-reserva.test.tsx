@@ -54,7 +54,7 @@ const DISPONIBILIDADE = [
 describe("ReservarServicoNaConversa — escolha do lugar", () => {
   it("ao clicar num horário com free_spaces, o Lugar vem com a primeira livre e o POST envia space_id", async () => {
     AC.get
-      .mockResolvedValueOnce({ data: [{ id: "t-1", name: "Serviço", service_enabled: true }] })
+      .mockResolvedValueOnce({ data: [{ id: "t-1", name: "Serviço", is_active: true, service_enabled: true }] })
       .mockResolvedValueOnce({
         data: { fuso_da_regra: "America/Sao_Paulo", servico: { availability: DISPONIBILIDADE } },
       });
@@ -105,7 +105,7 @@ describe("ReservarServicoNaConversa — escolha do lugar", () => {
 
   it("o recibo mostra 'Lugar: <nome>' quando o serviço tem service_space_id", async () => {
     AC.get
-      .mockResolvedValueOnce({ data: [{ id: "t-1", name: "Serviço", service_enabled: true }] })
+      .mockResolvedValueOnce({ data: [{ id: "t-1", name: "Serviço", is_active: true, service_enabled: true }] })
       .mockResolvedValueOnce({
         data: { fuso_da_regra: "America/Sao_Paulo", servico: { availability: DISPONIBILIDADE } },
       });
