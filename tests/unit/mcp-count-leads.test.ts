@@ -48,6 +48,7 @@ type Counts = { all?: number; open?: number; won?: number; lost?: number };
 function makeCtx(
   counts: Counts,
   opts: {
+    perdas?: (string | null)[];
     error?: string;
     contatoDoTurno?: string;
     /** Etapas devolvidas pela tabela `crm_stages`, na ordem do quadro. */
@@ -98,6 +99,11 @@ function makeCtx(
           return Promise.resolve({ count: opts.porEtapa[etapa] ?? 0, error: null }).then(res);
         }
         const status = call.eqs.status as keyof Counts | undefined;
+        if (status === "lost" && opts.perdas) {
+          const motivo = call.ors[0]?.match(/^lost_reason\.is\.null,lost_reason\.neq\.(.+)$/)?.[1];
+          const count = opts.perdas.filter((valor) => valor !== motivo).length;
+          return Promise.resolve({ count, error: null }).then(res);
+        }
         return Promise.resolve({ count: counts[status ?? "all"] ?? 0, error: null }).then(res);
       },
     };
@@ -132,6 +138,25 @@ describe("crm_count_leads", () => {
     }
   });
 
+  it("desconta a troca só em by_status.lost e mantém a perda sem motivo (#7388)", async () => {
+    const { ctx, calls } = makeCtx(
+      { all: 4, open: 1 },
+      {
+        perdas: ["preço", null, "moved_to_another_pipeline"],
+        etapas: [STAGE],
+        porEtapa: { [STAGE]: 4 },
+      },
+    );
+    const out = await crmCountLeads.handler({ pipeline_id: PIPE, por_etapa: true }, ctx);
+    expect(out).toEqual({
+      total: 4,
+      by_status: { open: 1, won: 0, lost: 2 },
+      por_etapa: [{ stage_id: STAGE, total: 4 }],
+    });
+    expect(soLeads(calls).filter((c) => c.ors.length)).toHaveLength(1);
+    expect(await crmCountLeads.handler({ status: "lost" }, ctx)).toEqual({ total: 3 });
+  });
+
   it("com status devolve só o total e uma contagem", async () => {
     const { ctx, calls } = makeCtx({ won: 3 });
     const out = await crmCountLeads.handler({ status: "won" }, ctx);
@@ -162,7 +187,7 @@ describe("crm_count_leads", () => {
     for (const c of soLeads(calls)) {
       expect(c.eqs.contato_pessoal).toBe(false);
       expect(c.nots).toEqual([]);
-      expect(c.ors).toEqual([]);
+      expect(c.ors.join(",")).not.toContain("contact_id");
     }
     expect(calls.some((c) => c.table === "contacts")).toBe(false);
   });
@@ -243,7 +268,7 @@ describe("crm_count_leads", () => {
         // O corte de pessoal é o eq do campo calculado, em toda contagem
         // (total, status e cada etapa); o escopo do turno é o eq contact_id.
         expect(c.eqs.contato_pessoal).toBe(false);
-        expect(c.ors).toEqual([]);
+        expect(c.ors.join(",")).not.toContain("contact_id");
         expect(c.eqs.contact_id).toBe(CONTATO_TURNO);
       }
     });

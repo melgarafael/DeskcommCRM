@@ -11,6 +11,7 @@ import {
   useRevokeApiToken,
   type CreatedApiToken,
 } from "@/hooks/team/useApiTokens";
+import { ESCOPO_TAREFAS_DE_TRABALHADOR } from "@/lib/api/escopos-do-token";
 import { copyToClipboard } from "@/lib/clipboard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -45,6 +46,18 @@ import { useT } from "@/hooks/i18n/useT";
 const SCOPES: { id: string; label: string }[] = [
   { id: "mcp:read", label: "Agentes de IA podem LER o CRM (MCP)" },
   { id: "mcp:write", label: "Agentes de IA podem AGIR no CRM (MCP)" },
+  // O MENOR papel que escreve na agenda: `crm_book_appointment` e as irmãs cobram
+  // `ai_operator`, e a tela só oferecia gerente ou administrador. Uma integração
+  // que só marca horário, como a de telefonia, não precisa de nenhum dos dois.
+  // O rótulo diz o poder inteiro que um token de fora alcança com `mcp:write`. As
+  // escritas do Amigo e do Feegow também cobram `ai_operator`, mas pedem o contato
+  // do turno do agente (`amigo_scope_denied`, `feegow_revisao`): por token, nunca.
+  // O comparecimento pede ainda a caixa `agenda:attendance`.
+  {
+    id: "role:ai_operator",
+    label:
+      "Tratar o token como operador: junto de AGIR no CRM, marca, remarca, confirma e cancela compromissos na agenda, agenda e cancela retornos e põe o cliente num fluxo de retorno; com a caixa de comparecimento, registra também se o cliente compareceu (sem o poder de gerente)",
+  },
   // Sem isto o token nasce como 'agent' e as ferramentas de nível gerente
   // (criar lead, atribuir conversa) respondem "Role 'agent' insufficient".
   // O papel viaja junto dos escopos (ver lib/mcp/auth.ts) e também não
@@ -66,7 +79,7 @@ const SCOPES: { id: string; label: string }[] = [
   {
     id: "config:read",
     label:
-      "Ler a configuração do agente de IA e dos roteadores de IA (exige papel de administrador)",
+      "Ler a configuração da organização: agentes e roteadores de IA, funis, etiquetas, respostas rápidas, equipe atribuível, janelas de manutenção dos canais e modelos (exige papel de administrador)",
   },
   {
     id: "config:write",
@@ -100,17 +113,23 @@ const SCOPES: { id: string; label: string }[] = [
   // escopo existiria na rota e ninguém conseguiria concedê-lo — o mesmo defeito
   // que o #1613 e o #2052 fecharam nos escopos vizinhos.
   // O rótulo nomeia as DUAS caixas que a rota também cobra (`mcp:write` e o
-  // papel de gerente, em `despachar` de app/api/v1/agenda/agendamentos/route.ts):
+  // papel de operador, `tokenRole: "ai_operator"` em app/api/v1/agenda/agendamentos/route.ts):
   // na prova pela tela do #4523, quem marcou só esta recebeu 403 sem saber por quê.
   {
     id: "agenda:attendance",
     label:
-      "Marcar comparecimento na agenda (Realizado / Não compareceu) depois do horário, sem abrir a tela (exige também AGIR no CRM e tratar o token como gerente)",
+      "Marcar comparecimento na agenda (Realizado / Não compareceu) depois do horário, sem abrir a tela (exige também AGIR no CRM e tratar o token como operador ou gerente)",
+  },
+  {
+    id: ESCOPO_TAREFAS_DE_TRABALHADOR,
+    label:
+      "Trabalhadores de IA: criar tarefas para a equipe e acompanhar o resultado (exige também tratar o token como gerente; aprovar mudanças e conectar contas continua só na tela)",
   },
   { id: "audit:read", label: "Ler o log de auditoria" },
 ];
 
-export function ApiTokensClient() {
+/** `comTrabalhadores`: o módulo está instalado e a empresa o ligou. Sem isso, a permissão dele não teria uso. */
+export function ApiTokensClient({ comTrabalhadores = false }: { comTrabalhadores?: boolean }) {
   const tagDoIdioma = useTagDeIdioma();
   const t = useT();
   const { data, isLoading } = useApiTokens();
@@ -308,7 +327,7 @@ export function ApiTokensClient() {
             <div className="space-y-2">
               <Label>{t("Escopos")}</Label>
               <div className="flex flex-wrap gap-2">
-                {SCOPES.map((s) => (
+                {SCOPES.filter((s) => comTrabalhadores || s.id !== ESCOPO_TAREFAS_DE_TRABALHADOR).map((s) => (
                   <button
                     type="button"
                     key={s.id}

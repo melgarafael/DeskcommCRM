@@ -38,6 +38,7 @@ import { RASCUNHO_MUDOU } from "@/lib/ai/agents/mesmo-rascunho";
 import { publishAgentVersion, type PublishFail } from "@/lib/ai/agents/publish";
 import { PUBLISH_ERROR_CODES, versionCreateSchema, versionPatchSchema } from "@/lib/ai/agents/validation";
 import { escolherVersoesDaTela } from "@/lib/ai/agents/versoes-da-tela";
+import { MODELO_FORA_DO_PLANO } from "@/lib/ai/modelos-do-plano/vocabulario";
 import { toolIdAceito } from "@/lib/mcp/servidor-externo/ids";
 // Do catálogo estático, e não de `@/lib/mcp/tools`: as ferramentas do MCP que
 // editam agentes importam ESTE módulo, e o índice delas importaria a si mesmo.
@@ -268,6 +269,7 @@ export async function salvarRascunhoDaVersao(
         followup: v.followup,
         voz_enabled: v.voz_enabled,
         voz_quando: v.voz_quando,
+        voz_max_por_conversa: v.voz_max_por_conversa ?? null,
         reserve_provider: reserva.reserve_provider,
         reserve_model: reserva.reserve_model,
         status: "draft",
@@ -304,7 +306,7 @@ export async function salvarRascunhoDaVersao(
 // Publicar
 // ---------------------------------------------------------------------------
 
-function registrarPublicacao(
+export function registrarPublicacao(
   admin: SupabaseClient,
   orgId: string,
   r: { agent_id: string; version_id: string; previous_version_id: string | null; published_at: string },
@@ -328,7 +330,7 @@ function registrarPublicacao(
     });
 }
 
-function ferramentasInvalidas(toolIds: string[] | null | undefined): string[] {
+export function ferramentasInvalidas(toolIds: string[] | null | undefined): string[] {
   const validos = new Set<string>(VALID_TOOL_IDS as readonly string[]);
   return (toolIds ?? []).filter((t) => !toolIdAceito(t, validos));
 }
@@ -341,7 +343,11 @@ function ferramentasInvalidas(toolIds: string[] | null | undefined): string[] {
 function publicacaoQueNaoEntrou(
   r: PublishFail,
   args: { orgId: string; agentId: string; ator: AtorDaEdicao },
-): { ok: false; error: string } {
+): { ok: false; error: string; message?: string } {
+  // A frase vai para quem edita pelo MCP; a tela traduz pelo código.
+  if (r.code === MODELO_FORA_DO_PLANO) {
+    return { ok: false, error: r.code, message: "This model is not included in the company's plan. Keep an included model, or add the company's own AI key in IA > Credentials first." };
+  }
   if (PUBLISH_ERROR_CODES.has(r.code)) return { ok: false, error: r.code };
   logger.error("[ai_agents/edicao] a publicação não concluiu", {
     organization_id: args.orgId,
@@ -432,10 +438,13 @@ export async function publicarVersao(
  * Cria uma nova versão idêntica a `versionId` e a publica. Mesma validação de
  * ferramentas e de escopo do publicar. Se a publicação recusa, o rascunho
  * clonado é apagado — reverter não deixa lixo no Histórico.
+ *
+ * `toolIds` presente: a cópia sai com ESSAS ferramentas. É como outra tela liga ou
+ * desliga uma capacidade do agente que está no ar sem tocar no rascunho aberto.
  */
 export async function reverterParaVersao(
   admin: SupabaseClient,
-  args: { orgId: string; agentId: string; versionId: string; ator: AtorDaEdicao },
+  args: { orgId: string; agentId: string; versionId: string; ator: AtorDaEdicao; toolIds?: string[] },
 ): Promise<
   ResultadoDaEdicao<{ new_version_id: string; new_version_number: number; previous_version_id: string | null }>
 > {
@@ -457,7 +466,7 @@ export async function reverterParaVersao(
   // Leitura que não respondeu não é "versão não encontrada".
   if (erroDaLeitura) return edicaoQueNaoConcluiu(args, "reverter.ler_versao", erroDaLeitura);
   if (!origem) return { ok: false, error: "version_not_found" };
-  const src = origem as unknown as LinhaDaVersao & {
+  const src = { ...origem, ...(args.toolIds ? { tool_ids: args.toolIds } : {}) } as unknown as LinhaDaVersao & {
     reserve_provider?: string | null;
     reserve_model?: string | null;
   };
@@ -523,7 +532,7 @@ export async function reverterParaVersao(
 
   registrarPublicacao(admin, orgId, r);
   void audit({
-    action: "ai_agent.reverted",
+    action: args.toolIds ? "ai_agent.published" : "ai_agent.reverted",
     actorUserId: ator.userId,
     actorApiTokenId: ator.apiTokenId,
     organizationId: orgId,

@@ -4,6 +4,7 @@ import { AdminShell } from "@/components/admin/AdminShell";
 import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 import { modulosLigados } from "@/lib/instalacao/modulos";
 import { instalacaoSemSmtp } from "@/lib/email/estado";
+import { RECURSOS_OPCIONAIS, enderecoDoRecursoNoAdmin } from "@/lib/recursos-opcionais/catalogo";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export default async function ProtectedAdminLayout({ children }: { children: ReactNode }) {
@@ -26,9 +27,20 @@ export default async function ProtectedAdminLayout({ children }: { children: Rea
     modulosLigados(createAdminClient()),
     instalacaoSemSmtp(),
   ]);
+  // O catálogo é constante; aqui ele só vira dado simples para atravessar para o
+  // cliente (o módulo dele carrega leitores de estado que o navegador não usa).
+  const recursosNaBusca = RECURSOS_OPCIONAIS.flatMap((r) => {
+    const href = enderecoDoRecursoNoAdmin(r);
+    return href ? [{ href, label: r.nome, description: r.oQueFaz }] : [];
+  });
   return (
     <IdiomaProvider locale={locale}>
-      <AdminShell userEmail={user.email ?? ""} modulosLigados={modulos} semSmtp={semSmtp}>
+      <AdminShell
+        userEmail={user.email ?? ""}
+        modulosLigados={modulos}
+        semSmtp={semSmtp}
+        recursosNaBusca={recursosNaBusca}
+      >
         {children}
       </AdminShell>
     </IdiomaProvider>

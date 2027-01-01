@@ -20,7 +20,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { audit } from "@/lib/audit";
 import type { AuditAction } from "@/lib/audit/actions";
 import { invalidarOrg } from "@/lib/auth/cache-curto";
-import { textoDoAviso, type TextoDoAviso } from "@/lib/cobranca/avisos";
+import { textoDoAviso, type PrimeiraCobranca, type TextoDoAviso } from "@/lib/cobranca/avisos";
 import { toleranciaDias } from "@/lib/cobranca/configuracao";
 import { primeiroPagamentoConfirmado, primeiroPagamentoPendente } from "@/lib/cobranca/contratacao";
 import { enviarAvisoAosAdmins } from "@/lib/cobranca/emails";
@@ -301,7 +301,7 @@ export async function sincronizar(
         precoDoProvedor: situacao.precoCents,
         assinaturaRef: situacao.assinaturaRef,
       });
-      return { tipo: "aplicada", estado: r.estado, mudou: r.mudouEstado, acao: await aplicarRegua(admin, orgId, deps) };
+      return { tipo: "aplicada", estado: r.estado, mudou: r.mudouEstado, acao: await aplicarRegua(admin, orgId, deps, situacao.precoCents) };
     }
     if (tentativa === 2) return { tipo: "descartada" };
     linha = await lerLinha(admin, orgId);
@@ -375,6 +375,8 @@ export async function aplicarRegua(
   admin: SupabaseClient,
   orgId: string,
   deps: DependenciasDaCobranca = {},
+  /** O preço que o provedor ACABOU de devolver; `null` = esta passada só leu o banco. */
+  precoLidoCents: number | null = null,
 ): Promise<AcaoDaRegua["tipo"]> {
   const agora = (deps.agora ?? (() => new Date()))();
   const linha = await lerLinha(admin, orgId);
@@ -402,6 +404,7 @@ export async function aplicarRegua(
       ultimoAvisoEm: emData(linha.ultimo_aviso_em),
       relidaEm: emData(linha.relida_em),
       entradaPendente: primeiroPagamentoPendente(linha),
+      cobraNoCartao: linha.provedor === "polar" && precoLidoCents !== null,
       periodoPagoDesde: emData(linha.periodo_pago_desde),
     },
     { status: org.status, suspendedKind: org.suspended_kind },
@@ -496,7 +499,9 @@ export async function aplicarRegua(
       return "suspender";
     }
     case "avisar": {
-      const texto = textoDoAviso(acao.aviso, { ...contexto, data: acao.data, origem: acao.origem });
+      const cobranca =
+        acao.origem === "teste_com_cartao" && precoLidoCents !== null ? await primeiraCobranca(admin, linha, precoLidoCents, deps) : null;
+      const texto = textoDoAviso(acao.aviso, { ...contexto, data: acao.data, origem: acao.origem, cobranca });
       if (!(await registrarAviso(admin, orgId, acao.aviso, acao.debitoDesde, texto))) return "nada";
       await enviar(admin, { id: orgId, idioma }, texto, linha.link_de_pagamento);
       return "avisar";
@@ -514,6 +519,29 @@ export async function aplicarRegua(
       return "cancelar_no_provedor";
     }
   }
+}
+
+/**
+ * Quanto sai do cartão quando o teste acabar: o preço da ASSINATURA, que não muda
+ * quando o do plano é editado depois. Falhou, LANÇA: o aviso ainda não foi
+ * gravado e a próxima rodada tenta de novo — um valor errado num aviso de cobrança
+ * é pior que uma hora de atraso.
+ */
+async function primeiraCobranca(
+  admin: SupabaseClient,
+  linha: Linha,
+  precoCents: number,
+  deps: DependenciasDaCobranca,
+): Promise<PrimeiraCobranca> {
+  const { data, error } = await admin
+    .from("cobranca_planos")
+    .select("moeda")
+    .eq("id", linha.plano_agendado_id ?? linha.plano_id)
+    .maybeSingle();
+  if (error || !data) throw new Error(`cobranca: plano do aviso ilegível (${error?.code ?? "sem_plano"})`);
+  const ad = linha.provedor === null ? null : (deps.adaptador ?? adaptadorPadrao)(linha.provedor);
+  const impostoPorFora = linha.provedor_cliente_id !== null && (await ad?.impostoPorFora?.(linha.provedor_cliente_id)) === true;
+  return { precoCents, moeda: (data as { moeda: Moeda }).moeda, impostoPorFora };
 }
 
 /**

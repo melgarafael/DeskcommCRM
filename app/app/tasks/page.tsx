@@ -8,6 +8,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { escopoDaTelaDeTarefas } from "@/lib/tarefas/escopo-do-atendente";
 import { filtroInicialDaTela } from "@/lib/tarefas/preferencia-do-filtro";
+import { trabalhadoresLigados } from "@/lib/trabalhadores/modulo";
 
 import { TarefasClient } from "./_components/TarefasClient";
 
@@ -104,6 +105,7 @@ export default async function TarefasPage({
       escopoProprio={escopoProprio}
       funis={(funis ?? []) as Array<{ id: string; name: string }>}
       setoresLigados={await moduloLigado(createAdminClient(), "setores")}
+      verMissoes={ROLE_RANK[activeOrg.role] >= ROLE_RANK.manager && (await trabalhadoresLigados(createAdminClient(), activeOrg.orgId))}
     />
   );
 }

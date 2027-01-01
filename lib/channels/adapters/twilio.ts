@@ -25,6 +25,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { basePublicaConfiguradaDaInstalacao } from "@/lib/webhooks/url-publica";
 
 import { encontrarContatoPorTelefone } from "../contato-por-telefone";
+import { FalhaDeEnvioDoCanal } from "../falha-de-envio";
 import { conexaoDeSms } from "../sms/credentials";
 import { baixarMidiaDoSms, consultarNumero, enviarSms, SmsRecusado } from "../sms/twilio";
 import type { ChannelAdapter, ChannelHealth, ChannelTenantScope, OutboundEnvelope, RecipientInput } from "../types";
@@ -88,10 +89,11 @@ export const twilioAdapter: ChannelAdapter = {
         }
         if (err.motivo === "desacelerar") throw new Error(`${CODES.throttled}: ${err.message}`);
         if (err.motivo === "credencial") throw new Error(`${CODES.notConfigured}: conta de SMS recusada ou incompleta; reconecte em Conexões. ${err.message}`);
-        throw new Error(`${CODES.sendFailed}: ${err.motivo}. ${err.message}`);
+        // O fornecedor RESPONDEU: a recusa leva o status, e só o de gateway é dúvida.
+        throw new FalhaDeEnvioDoCanal(`${CODES.sendFailed}: ${err.motivo}. ${err.message}`, "transitoria", err.httpStatus || undefined);
       }
       const detalhe = err instanceof Error ? err.message : "erro_desconhecido";
-      throw new Error(`${CODES.unknownError}: ${detalhe}`.slice(0, 300));
+      throw new Error(`${CODES.unknownError}: ${detalhe}`.slice(0, 300), { cause: err });
     }
   },
 

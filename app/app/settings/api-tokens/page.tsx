@@ -6,6 +6,8 @@ import { ROLE_RANK } from "@/lib/auth/types";
 import { ApiTokensClient } from "./_components/ApiTokensClient";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { enderecosOAuth } from "@/lib/mcp/oauth/config";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { trabalhadoresLigados } from "@/lib/trabalhadores/modulo";
 
 export const dynamic = "force-dynamic";
 
@@ -43,7 +45,7 @@ export default async function ApiTokensPage() {
           {traduzir("e escolha a autenticação OAuth. Você entra com a sua conta do CRM e decide se ele só lê ou também altera dados. A conexão aparece nesta lista com \"(OAuth)\" no nome; revogar a desliga. A data em Expira é a do acesso em uso, renovado sozinho a cada hora.", idioma)}
         </p>
       </section>
-      <ApiTokensClient />
+      <ApiTokensClient comTrabalhadores={await trabalhadoresLigados(createAdminClient(), activeOrg.orgId)} />
     </div>
   );
 }

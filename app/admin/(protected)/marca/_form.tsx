@@ -8,9 +8,9 @@ import { updateBranding } from "@/app/actions/settings/updateBranding";
 import { CampoDeLogo } from "@/components/branding/CampoDeLogo";
 import { CampoDoIconeDaAba } from "@/components/branding/CampoDoIconeDaAba";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { GrupoDeAjustes } from "@/components/ui/linha-de-ajuste";
 import { cssDaMarca } from "@/lib/branding/css";
 import { ehHexValido, K, normalizarHex } from "@/lib/branding/rampa";
 import { REGUA_DO_PRODUTO } from "@/lib/branding/regua-do-produto";
@@ -118,8 +118,7 @@ export function FormularioDaMarca({
             cor: hexLimpo.length > 0 ? envelopeDeSemente(hexLimpo) : undefined,
             // O par (#2482): a segunda semente entra pelo MESMO envelope e a
             // mesma validação — o preview mostra o que o servidor vai emitir.
-            corEscura:
-              hexEscuroLimpo.length > 0 ? envelopeDeSemente(hexEscuroLimpo) : undefined,
+            corEscura: hexEscuroLimpo.length > 0 ? envelopeDeSemente(hexEscuroLimpo) : undefined,
           },
         ],
         REGUA_DO_PRODUTO,
@@ -249,18 +248,32 @@ export function FormularioDaMarca({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="max-w-3xl space-y-6">
-      <Card className="space-y-2 p-6">
-        <Label htmlFor="app_name">{t("Nome do sistema")}</Label>
-        <Input
-          id="app_name"
-          value={nome}
-          onChange={(e) => setNome(e.target.value)}
-          placeholder={nomeEmVigor}
-          maxLength={120}
-          autoComplete="off"
-        />
-        {/*
+    <>
+      <form onSubmit={handleSubmit}>
+        <GrupoDeAjustes
+          titulo={t("Nome e cor")}
+          rodape={
+            <div className="flex items-center justify-end gap-3">
+              {erroTecnico ? (
+                <span className="font-mono text-xs text-text-muted">{erroTecnico}</span>
+              ) : null}
+              <Button type="submit" disabled={isPending || !hexValido || !hexEscuroValido}>
+                {isPending ? t("Salvando…") : t("Salvar")}
+              </Button>
+            </div>
+          }
+        >
+          <div className="space-y-2 px-5 py-4">
+            <Label htmlFor="app_name">{t("Nome do sistema")}</Label>
+            <Input
+              id="app_name"
+              value={nome}
+              onChange={(e) => setNome(e.target.value)}
+              placeholder={nomeEmVigor}
+              maxLength={120}
+              autoComplete="off"
+            />
+            {/*
           Esta frase precisa ser VERDADE enquanto a dívida existir, e ela já
           envelheceu DUAS vezes. Primeiro dizia que "o menu ainda mostra o nome do
           arquivo de instalação", o que deixou de valer quando o menu passou a
@@ -289,157 +302,162 @@ export function FormularioDaMarca({
           cadastro, configuração inicial e texto legal ainda usam o valor do
           ambiente.
         */}
-        <p className="text-xs text-text-muted">
-          {t(
-            "Deixe em branco para voltar ao nome padrão. Este nome já aparece no título da aba do navegador, na tela de login, nos menus laterais, nos e-mails que o sistema envia (para as empresas que não definiram um nome próprio), no aplicativo de verificação em duas etapas e no arquivo de códigos de recuperação que o usuário baixa. Ainda NÃO chega às telas de cadastro nem às da configuração inicial: essas continuam com o nome gravado no arquivo de instalação do servidor até a próxima atualização da stack.",
-          )}
-        </p>
-      </Card>
+            <p className="text-xs text-text-muted">
+              {t(
+                "Aparece no login, no menu, na aba do navegador, nos e-mails e na verificação em duas etapas. Em branco, volta ao nome padrão. As telas de cadastro e de configuração inicial seguem o nome definido no servidor.",
+              )}
+            </p>
+          </div>
 
-      <Card className="space-y-4 p-6">
-        <div className="space-y-2">
-          <Label htmlFor="accent_hex">{t("Cor da marca")}</Label>
-          <div className="flex items-center gap-3">
-            {/* Atalho, nunca o controle principal: o seletor do navegador escolhe
+          <div className="space-y-4 px-5 py-4">
+            <div className="space-y-2">
+              <Label htmlFor="accent_hex">{t("Cor da marca")}</Label>
+              <div className="flex items-center gap-3">
+                {/* Atalho, nunca o controle principal: o seletor do navegador escolhe
                 UM pixel e não mostra o que o sistema faz com ele. Quem ensina é a
                 tira abaixo. */}
-            <label
-              className="relative h-10 w-10 shrink-0 cursor-pointer overflow-hidden rounded-sm border border-border"
-              style={{
-                backgroundColor: ehHexValido(hexLimpo)
-                  ? normalizarHex(hexLimpo)
-                  : COR_NEUTRA_DO_SELETOR,
-              }}
-            >
-              <span className="sr-only">{t("Escolher a cor visualmente")}</span>
-              <input
-                type="color"
-                value={ehHexValido(hexLimpo) ? normalizarHex(hexLimpo) : COR_NEUTRA_DO_SELETOR}
-                onChange={(e) => setHex(e.target.value)}
-                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-              />
-            </label>
-            <Input
-              id="accent_hex"
-              value={hex}
-              onChange={(e) => setHex(e.target.value)}
-              placeholder="#7a5cd6"
-              spellCheck={false}
-              autoComplete="off"
-              aria-invalid={!hexValido}
-              aria-describedby="ajuda-da-cor"
-              className="w-36 font-mono"
-            />
-            {hexLimpo.length > 0 && !hexValido ? (
-              <span className="text-sm text-error-fg">
-                {t("Use um código de cor como #7a5cd6.")}
-              </span>
-            ) : null}
-          </div>
-          <p id="ajuda-da-cor" className="text-xs text-text-muted">
-            {t("Deixe em branco para voltar à cor padrão do sistema.")}
-          </p>
-        </div>
+                <label
+                  className="relative h-10 w-10 shrink-0 cursor-pointer overflow-hidden rounded-sm border border-border"
+                  style={{
+                    backgroundColor: ehHexValido(hexLimpo)
+                      ? normalizarHex(hexLimpo)
+                      : COR_NEUTRA_DO_SELETOR,
+                  }}
+                >
+                  <span className="sr-only">{t("Escolher a cor visualmente")}</span>
+                  <input
+                    type="color"
+                    value={ehHexValido(hexLimpo) ? normalizarHex(hexLimpo) : COR_NEUTRA_DO_SELETOR}
+                    onChange={(e) => setHex(e.target.value)}
+                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  />
+                </label>
+                <Input
+                  id="accent_hex"
+                  value={hex}
+                  onChange={(e) => setHex(e.target.value)}
+                  placeholder="#7a5cd6"
+                  spellCheck={false}
+                  autoComplete="off"
+                  aria-invalid={!hexValido}
+                  aria-describedby="ajuda-da-cor"
+                  className="w-36 font-mono"
+                />
+                {hexLimpo.length > 0 && !hexValido ? (
+                  <span className="text-sm text-error-fg">
+                    {t("Use um código de cor como #7a5cd6.")}
+                  </span>
+                ) : null}
+              </div>
+              <p id="ajuda-da-cor" className="text-xs text-text-muted">
+                {t("Deixe em branco para voltar à cor padrão do sistema.")}
+              </p>
+            </div>
 
-        {/*
+            {/*
           O PAR da cor (#2482), do mesmo jeito que o logo já era par aqui em
           cima. O mesmo controle, a mesma validação, a mesma serialização — o
           que muda é só para qual tema a semente vale.
         */}
-        <div className="space-y-2">
-          <Label htmlFor="accent_dark_hex">
-            {t("Cor da marca no tema escuro (opcional)")}
-          </Label>
-          <div className="flex items-center gap-3">
-            <label
-              className="relative h-10 w-10 shrink-0 cursor-pointer overflow-hidden rounded-sm border border-border"
-              style={{
-                backgroundColor: ehHexValido(hexEscuroLimpo)
-                  ? normalizarHex(hexEscuroLimpo)
-                  : COR_NEUTRA_DO_SELETOR,
-              }}
-            >
-              <span className="sr-only">{t("Escolher a cor visualmente")}</span>
-              <input
-                type="color"
-                value={
-                  ehHexValido(hexEscuroLimpo)
-                    ? normalizarHex(hexEscuroLimpo)
-                    : COR_NEUTRA_DO_SELETOR
-                }
-                onChange={(e) => setHexEscuro(e.target.value)}
-                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-              />
-            </label>
-            <Input
-              id="accent_dark_hex"
-              value={hexEscuro}
-              onChange={(e) => setHexEscuro(e.target.value)}
-              placeholder="#7a5cd6"
-              spellCheck={false}
-              autoComplete="off"
-              aria-invalid={!hexEscuroValido}
-              aria-describedby="ajuda-da-cor-escura"
-              className="w-36 font-mono"
-            />
-            {hexEscuroLimpo.length > 0 && !hexEscuroValido ? (
-              <span className="text-sm text-error-fg">
-                {t("Use um código de cor como #7a5cd6.")}
-              </span>
-            ) : null}
-          </div>
-          <p id="ajuda-da-cor-escura" className="text-xs text-text-muted">
-            {t("Deixe em branco para os dois modos usarem a cor acima.")}
-          </p>
-        </div>
+            <div className="space-y-2">
+              <Label htmlFor="accent_dark_hex">{t("Cor da marca no tema escuro (opcional)")}</Label>
+              <div className="flex items-center gap-3">
+                <label
+                  className="relative h-10 w-10 shrink-0 cursor-pointer overflow-hidden rounded-sm border border-border"
+                  style={{
+                    backgroundColor: ehHexValido(hexEscuroLimpo)
+                      ? normalizarHex(hexEscuroLimpo)
+                      : COR_NEUTRA_DO_SELETOR,
+                  }}
+                >
+                  <span className="sr-only">{t("Escolher a cor visualmente")}</span>
+                  <input
+                    type="color"
+                    value={
+                      ehHexValido(hexEscuroLimpo)
+                        ? normalizarHex(hexEscuroLimpo)
+                        : COR_NEUTRA_DO_SELETOR
+                    }
+                    onChange={(e) => setHexEscuro(e.target.value)}
+                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  />
+                </label>
+                <Input
+                  id="accent_dark_hex"
+                  value={hexEscuro}
+                  onChange={(e) => setHexEscuro(e.target.value)}
+                  placeholder="#7a5cd6"
+                  spellCheck={false}
+                  autoComplete="off"
+                  aria-invalid={!hexEscuroValido}
+                  aria-describedby="ajuda-da-cor-escura"
+                  className="w-36 font-mono"
+                />
+                {hexEscuroLimpo.length > 0 && !hexEscuroValido ? (
+                  <span className="text-sm text-error-fg">
+                    {t("Use um código de cor como #7a5cd6.")}
+                  </span>
+                ) : null}
+              </div>
+              <p id="ajuda-da-cor-escura" className="text-xs text-text-muted">
+                {t("Deixe em branco para os dois modos usarem a cor acima.")}
+              </p>
+            </div>
 
-        {derivada ? (
-          <div className="space-y-2">
-            <p className="text-sm text-text-muted">
-              {t(
-                "A partir da sua cor o sistema monta esta escala e escolhe, dentro dela, o tom que vai nos botões:",
-              )}
-            </p>
-            <TiraDeTons tons={derivada.rampa} legenda={legenda} />
-            {/* Fato de desenho do produto, não diagnóstico desta cor: o modo
+            {derivada ? (
+              <div className="space-y-2">
+                <p className="text-sm text-text-muted">
+                  {t(
+                    "A partir da sua cor o sistema monta esta escala e escolhe, dentro dela, o tom que vai nos botões:",
+                  )}
+                </p>
+                <TiraDeTons tons={derivada.rampa} legenda={legenda} />
+                {/* Fato de desenho do produto, não diagnóstico desta cor: o modo
                 escuro parte de um tom mais claro da escala por construção. Sem
                 esta linha, ver dois tons diferentes marcados na tira parece
                 incoerência do sistema. */}
-            <p className="text-xs text-text-muted">
-              {t(
-                "No modo escuro o sistema usa naturalmente um tom mais claro da escala, para a cor não se perder no fundo escuro.",
-              )}
-            </p>
+                <p className="text-xs text-text-muted">
+                  {t(
+                    "No modo escuro o sistema usa naturalmente um tom mais claro da escala, para a cor não se perder no fundo escuro.",
+                  )}
+                </p>
+              </div>
+            ) : (
+              <p className="text-sm text-text-muted">
+                {t("Sem cor definida, o sistema usa a cor padrão dele.")}
+              </p>
+            )}
           </div>
-        ) : (
-          <p className="text-sm text-text-muted">
-            {t("Sem cor definida, o sistema usa a cor padrão dele.")}
-          </p>
-        )}
-      </Card>
+        </GrupoDeAjustes>
+      </form>
 
       {/*
         O logo em cartão PRÓPRIO, e não junto do nome: ele não passa pelo botão
         Salvar. Misturá-lo aos campos que passam ensinaria que o arquivo só vale
         depois de salvar — e a pessoa sairia da tela achando que perdeu o upload.
       */}
-      <Card className="space-y-4 p-6">
-        <CampoDeLogo
-          escopo="instalacao"
-          // Literal, nunca memoizado: a identidade deste objeto é o que diz ao
-          // campo que houve render NOVO do servidor. Ver os Props de CampoDeLogo.
-          logoDaCamada={{
-            url: gravada.logo_path ? logoEmVigor : null,
-            escuraUrl: logoEscuroEmVigor,
-          }}
-          logoHerdado={logoDoAmbiente}
-          origemDoHerdado="do arquivo de instalação do servidor"
-          nomeEmVigor={nomeEmVigor}
-        />
-        {/* Mesmo cartão do logo: também sobe na hora, sem passar pelo Salvar.
+      <GrupoDeAjustes
+        titulo={t("Logo e ícone")}
+        descricao={t("O arquivo vale assim que é enviado, sem precisar salvar.")}
+      >
+        <div className="space-y-4 px-5 py-4">
+          <CampoDeLogo
+            escopo="instalacao"
+            // Literal, nunca memoizado: a identidade deste objeto é o que diz ao
+            // campo que houve render NOVO do servidor. Ver os Props de CampoDeLogo.
+            logoDaCamada={{
+              url: gravada.logo_path ? logoEmVigor : null,
+              escuraUrl: logoEscuroEmVigor,
+            }}
+            logoHerdado={logoDoAmbiente}
+            origemDoHerdado="do arquivo de instalação do servidor"
+            nomeEmVigor={nomeEmVigor}
+          />
+          {/* Mesmo cartão do logo: também sobe na hora, sem passar pelo Salvar.
             Literal, nunca memoizado — ver o cabeçalho de CampoDoIconeDaAba. */}
-        <CampoDoIconeDaAba iconeDaCamada={{ url: iconeDaAba ?? null }} />
-      </Card>
+          <CampoDoIconeDaAba iconeDaCamada={{ url: iconeDaAba ?? null }} />
+        </div>
+      </GrupoDeAjustes>
 
       <EstadoDaMarca
         origens={origens}
@@ -451,15 +469,6 @@ export function FormularioDaMarca({
         avisos={avisos}
         seriaAplicada={serializacao.css !== null}
       />
-
-      <div className="flex items-center justify-end gap-3">
-        {erroTecnico ? (
-          <span className="font-mono text-xs text-text-muted">{erroTecnico}</span>
-        ) : null}
-        <Button type="submit" disabled={isPending || !hexValido || !hexEscuroValido}>
-          {isPending ? t("Salvando…") : t("Salvar")}
-        </Button>
-      </div>
-    </form>
+    </>
   );
 }

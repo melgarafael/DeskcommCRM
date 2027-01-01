@@ -191,11 +191,16 @@ interface Embed {
   /** `null` = embed REVERSO: a FK mora na tabela embutida e aponta para a externa. */
   colunaFk: string | null;
   colunas: string;
+  /** `alias:tabela!restricao(colunas)`: a FK dita pelo nome, com alias livre. */
+  porNome?: { tabela: string; restricao: string };
 }
 
 function lerEmbed(pedaco: string): Embed | null {
-  const m = /^\s*([A-Za-z0-9_]+)\s*:\s*([A-Za-z0-9_]+)\s*\(([^]*)\)\s*$/.exec(pedaco);
+  // `!inner` só tira a linha sem correspondente: quem filtra pela embutida (`alias.coluna`) já a perde no `where`.
+  const m = /^\s*([A-Za-z0-9_]+)\s*:\s*([A-Za-z0-9_]+)(?:!inner)?\s*\(([^]*)\)\s*$/.exec(pedaco);
   if (m) return { alias: m[1]!, colunaFk: m[2]!, colunas: m[3]! };
+  const n = /^\s*([A-Za-z0-9_]+)\s*:\s*([A-Za-z0-9_]+)!([A-Za-z0-9_]+)\s*\(([^]*)\)\s*$/.exec(pedaco);
+  if (n) return { alias: n[1]!, colunaFk: null, colunas: n[4]!, porNome: { tabela: n[2]!, restricao: n[3]! } };
   // `crm_lead_scores(ai_probability)` lido a partir de `crm_leads`: a tabela
   // embutida é a dona da FK. O PostgREST acha a coluna pelo catálogo; aqui
   // também (`fksReversas`), e o embed só é to-one quando essa coluna é única.
@@ -207,6 +212,11 @@ function embedSql(e: Embed, aliasExterno: string, fkReversa: ReadonlyMap<string,
   const cols = fatiarNoTopo(e.colunas)
     .map((c) => `"${c.trim()}"`)
     .join(", ");
+  if (e.porNome) {
+    const { tabela, restricao } = e.porNome;
+    const local = fkReversa.get(restricao) ?? naoImplementado(`embed por FK que não existe ou não aponta para id: ${restricao}`);
+    return `(select to_jsonb(emb) from (select ${cols} from public."${tabela}" where "id" = ${aliasExterno}."${local}") emb) as "${e.alias}"`;
+  }
   const onde =
     e.colunaFk === null
       ? `"${fkReversa.get(e.alias) ?? naoImplementado(`embed reverso sem FK única: ${e.alias}`)}" = ${aliasExterno}."id"`
@@ -224,6 +234,22 @@ async function fksReversas(pool: pg.Pool, tabela: string, colunas: string): Prom
   for (const pedaco of fatiarNoTopo(colunas)) {
     const e = lerEmbed(pedaco);
     if (!e || e.colunaFk !== null) continue;
+    if (e.porNome) {
+      // Da FK composta, a coluna que aponta para `id`: as outras são a organização.
+      const { rows } = await pool.query<{ coluna: string }>(
+        `select l.attname as coluna
+           from pg_constraint c
+           cross join lateral unnest(c.conkey, c.confkey) as par(daqui, dela)
+           join pg_attribute l on l.attrelid = c.conrelid and l.attnum = par.daqui
+           join pg_attribute r on r.attrelid = c.confrelid and r.attnum = par.dela
+          where c.contype = 'f' and c.conname = $1 and r.attname = 'id'
+            and c.conrelid = ('public.' || quote_ident($2))::regclass
+            and c.confrelid = ('public.' || quote_ident($3))::regclass`,
+        [e.porNome.restricao, tabela, e.porNome.tabela],
+      );
+      if (rows.length === 1) mapa.set(e.porNome.restricao, rows[0]!.coluna);
+      continue;
+    }
     const { rows } = await pool.query<{ coluna: string }>(
       `select a.attname as coluna
          from pg_constraint c
@@ -441,6 +467,10 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
     const colunaRef = (c: string): string => {
       const base = nomeBaseDaColuna(c);
       if (COLUNAS_CALCULADAS[this.tabela]?.has(base)) return `public.${base}(${referenciaLinha})`;
+      // `organizations.status`: filtro na embutida por `alias:coluna_fk!inner(...)`.
+      const [alias, coluna] = c.split(".");
+      const embed = coluna ? fatiarNoTopo(this.colunas).map(lerEmbed).find((e) => e?.colunaFk && e.alias === alias) : null;
+      if (embed) return `(select "${coluna}" from public."${alias}" where "id" = linha."${embed.colunaFk}")`;
       return colunaSql(c);
     };
     const onde = this.filtros.map(([op, c, v]) => {

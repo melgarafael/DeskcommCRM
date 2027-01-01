@@ -464,6 +464,11 @@ export const FORA_DA_LISTA: readonly { arquivo: string; motivo: string }[] = [
     motivo:
       "leitor de PLANILHA (CSV de importação), não de banco: o valor chega string e o `Date` é defensivo para quem chamar com uma célula já convertida",
   },
+  {
+    arquivo: "lib/trabalhadores/ferramentas/saida.ts",
+    motivo:
+      "percorre a resposta de uma ferramenta trocando texto e devolve o `Date` intacto; não lê a hora nem decide nada por ela",
+  },
 ];
 
 /** Onde mora código de produção. `tests/` fica de fora: lá a string é o dado. */

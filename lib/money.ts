@@ -272,7 +272,7 @@ function formatadorSemCentavosDa(moeda: string): Intl.NumberFormat {
  * pontas nunca divergirem: BRL 2, PYG e JPY 0, KWD 3. Moeda que o `Intl`
  * recusa fica em 2.
  */
-function casasDaMoeda(moeda: string): number {
+export function casasDaMoeda(moeda: string): number {
   try {
     return formatadorDa(moeda).resolvedOptions().maximumFractionDigits ?? 2;
   } catch {
@@ -502,15 +502,27 @@ export function formatSomaPorMoeda(
  * `formatCents(123450, "PEN")` → `"S/ 1,234.50"`, com 2 casas — a régua de
  * centavos vale.
  *
+ * `UAH` (hryvnia, Ucrânia): `und-UA` vira `uk-UA`, `formatCents(123450, "UAH")`
+ * → `"1 234,50 ₴"`, com 2 casas.
+ *
  * ⚠️ Servir uma moeda põe o preço dela na fala do agente de IA, e a trava de
  * promessa (`guardrails/promise/engine.ts`) só veta o preço que sabe ler.
  * `tests/unit/trava-de-preco-em-sol.test.ts` reprova moeda servida que a trava
- * não lê, com uma lista exata de exceções que hoje está VAZIA. `PEN`, `USD`,
- * `MXN` e `AOA` são lidos só na organização daquela moeda, porque `S/`, `sol`,
- * `$` e `Kz` colidem com texto comum (endereço, template `${x}`, senha, URL, o
- * `R$` do real) e `$` sozinho é dólar numa org e peso na outra.
+ * não lê, com uma lista exata de exceções que hoje está VAZIA. Fora o real e o
+ * euro, cada uma é lida só na organização daquela moeda, porque `S/`, `sol`,
+ * `$`, `Q`, `L` e `Kz` colidem com texto comum (endereço, template `${x}`, senha,
+ * URL, o `R$` do real) e `$` sozinho é dólar numa org e peso na outra.
+ *
+ * As da América hispânica (ARS, BOB, CRC, DOP, GTQ, HNL, NIO, UYU) entraram para
+ * quem se cadastra de lá: sem a moeda do país, a empresa nascia em reais. Ficam
+ * de FORA as que se escrevem sem centavos (`CLP`, `COP`, `PYG`): `formatCents` as
+ * escreve certo, mas `precoParaCentavos` e `parseReaisToCents` multiplicam por 100
+ * o que a pessoa digita, e o preço sairia cem vezes maior na tela e na fala do
+ * agente. Servi-las exige levar as casas da moeda a cada leitor antes.
  */
-export const MOEDAS_SERVIDAS = ["AOA", "BRL", "EUR", "MXN", "PEN", "USD"] as const;
+export const MOEDAS_SERVIDAS = [
+  "AOA", "ARS", "BOB", "BRL", "CRC", "DOP", "EUR", "GTQ", "HNL", "MXN", "NIO", "PEN", "UAH", "USD", "UYU",
+] as const;
 export type MoedaServida = (typeof MOEDAS_SERVIDAS)[number];
 
 /** O que o `default` da coluna grava quando ninguém escolheu. */

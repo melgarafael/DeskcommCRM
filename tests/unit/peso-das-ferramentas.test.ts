@@ -87,7 +87,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_count_conversations": { tokens: 117, motivo: "#4996 (item 2): ferramenta nova, só leitura, 1 filtro (status). Conta conversas por status sem paginar crm_list_conversations (que traz prévia de mensagem). Medido, não somado à mão" },
   "crm_list_leads": { tokens: 500, motivo: BASE },
   "crm_get_lead": { tokens: 202, motivo: BASE },
-  "crm_count_leads": { tokens: 356, motivo: "#4996: ganhou por_etapa (+31 tokens) e a descrição passou a dizer que por_etapa traz só o stage_id, em vez de 'nunca ids' (+8, pedido do mantenedor no #5192): com ele o agente conta todas as etapas de um funil numa chamada, em vez de uma chamada por etapa (ou de paginar crm_list_leads). Base: 317 da ferramenta nova (3 filtros — funil, etapa, status —, sem responsável, de propósito, para pesar menos)" },
+  "crm_count_leads": { tokens: 378, motivo: "#7567/#7388: a descrição avisa que by_status.lost exclui a troca de funil e que total, por_etapa e status=lost a incluem (+22). Antes, #4996: ganhou por_etapa (+31 tokens) e a descrição passou a dizer que por_etapa traz só o stage_id, em vez de 'nunca ids' (+8, pedido do mantenedor no #5192): com ele o agente conta todas as etapas de um funil numa chamada, em vez de uma chamada por etapa (ou de paginar crm_list_leads). Base: 317 da ferramenta nova (3 filtros — funil, etapa, status —, sem responsável, de propósito, para pesar menos)" },
   "crm_list_lead_attachments": {
     tokens: 265,
     motivo:
@@ -98,7 +98,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
     motivo:
       "#4544: a leitura devolve url_assinada de vida curta (+105) — a descrição precisa dizer QUANDO entregar o arquivo (voucher, contrato, foto de documento) e que o link EXPIRA, senão o agente promete um endereço que morre; e continua dizendo que imagem/binário NÃO é transcrito e que o teto é por chamada",
   },
-  "crm_list_pipelines": { tokens: 118, motivo: "#4667: a descrição passou a dizer que a lista traz os CAMPOS do funil (key/label/type/escopo/options[].value) e que em `custom_fields` se usa a key daí; sem isso o agente inventava a chave" },
+  "crm_list_pipelines": { tokens: 143, motivo: "+25 de `motivos_de_perda`: a escrita de perda recusa motivo fora do funil, e nenhuma leitura dizia quais ele aceita. #4667: a descrição passou a dizer que a lista traz os CAMPOS do funil (key/label/type/escopo/options[].value) e que em `custom_fields` se usa a key daí; sem isso o agente inventava a chave" },
   "crm_get_pipeline_forecast": { tokens: 299, motivo: "#4322: a descrição passou a dizer que `truncado: true` marca valores parciais quando o funil passa do teto de leitura; sem isso o agente apresenta um recorte como o total. +18 de `vencidos`, que já está somado em meses e totais; sem isso o agente soma de novo" },
   "crm_search_knowledge": { tokens: 250, motivo: BASE },
   "crm_list_knowledge_sources": { tokens: 86, motivo: BASE },
@@ -182,6 +182,7 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   // #4129 — capacidade de WIRE que envia o material da empresa como documento.
   // O peso é quase todo a descrição: é ela que ensina o integrador que o
   // arquivo NÃO é lido nem resumido. Medido na criação (2026-11-06), sem gordura.
+  "crm_solicitar_pagamento": { tokens: 379, motivo: "cobrar na conversa (ADR-0009): +15 da frase de não confirmar nem cobrar de novo quem diz que pagou (Pix da empresa não avisa). Base: 364" },
   "crm_send_material": { tokens: 407, motivo: "material da empresa no caminho de mídia (#4129), medida na criação (2026-11-06)" },
   // #5836 — a capacidade de WIRE que faltava: sobe o arquivo que o próprio
   // integrador gerou e devolve o `storage_path` do envio. O peso é a descrição
@@ -203,13 +204,14 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
   "crm_create_stage": { tokens: 212, motivo: BASE },
   "crm_update_stage": { tokens: 611, motivo: BASE },
   "crm_archive_stage": { tokens: 454, motivo: BASE },
+  "crm_update_pipeline_lost_reasons": { tokens: 316, motivo: "ferramenta nova: motivos de perda de um funil; só administrador, fora do turno do agente (`apenasHumano`); medida na criação (2026-12-30)" },
   "crm_create_webhook_source": { tokens: 363, motivo: BASE },
   "crm_set_webhook_source_active": { tokens: 199, motivo: BASE },
   "crm_set_automation_rule_active": { tokens: 232, motivo: BASE },
   "crm_schedule_followup": { tokens: 539, motivo: BASE },
-  "crm_create_task": { tokens: 736, motivo: "capacidade nova (#4838): tarefa da equipe pelo MCP, no pacote escalar; o peso é quase todo o regex que o zod gera para cada uuid e data — o mesmo das irmãs" },
-  "crm_list_tasks": { tokens: 901, motivo: "capacidade nova (#4838): tarefa da equipe pelo MCP, no pacote escalar; o peso é quase todo o regex que o zod gera para cada uuid e data — o mesmo das irmãs" },
-  "crm_update_task": { tokens: 919, motivo: "capacidade nova (#4838): tarefa da equipe pelo MCP, no pacote escalar; o peso é quase todo o regex que o zod gera para cada uuid e data — o mesmo das irmãs" },
+  "crm_create_task": { tokens: 761, motivo: "`task_type` (tipo da tarefa) entrou no esquema em 2026-12-27; capacidade nova (#4838): tarefa da equipe pelo MCP, no pacote escalar; o peso é quase todo o regex que o zod gera para cada uuid e data — o mesmo das irmãs" },
+  "crm_list_tasks": { tokens: 926, motivo: "`task_type` (tipo da tarefa) entrou no esquema em 2026-12-27; capacidade nova (#4838): tarefa da equipe pelo MCP, no pacote escalar; o peso é quase todo o regex que o zod gera para cada uuid e data — o mesmo das irmãs" },
+  "crm_update_task": { tokens: 954, motivo: "`task_type` (tipo da tarefa) entrou no esquema em 2026-12-27; capacidade nova (#4838): tarefa da equipe pelo MCP, no pacote escalar; o peso é quase todo o regex que o zod gera para cada uuid e data — o mesmo das irmãs" },
   "crm_enroll_followup_flow": { tokens: 365, motivo: BASE },
   "crm_cancel_followup": { tokens: 254, motivo: BASE },
   "crm_close_demand": { tokens: 244, motivo: BASE },
@@ -391,7 +393,16 @@ const TETO: Readonly<Record<string, { tokens: number; motivo: string }>> = {
 // mesmo peso). MEDIDO pelo próprio teste: 56458.
 // +11 da descrição de `crm_save_org_memory` (a anotação nasce pendente). MEDIDO: 56469 (2026-12-23).
 // `crm_add_lead_note` (221). MEDIDO pelo próprio teste nesta árvore: 56688.
-const TETO_TOTAL = 56688;
+// +364 de `crm_solicitar_pagamento` (ADR-0009): só entra no turno de empresa com o módulo
+// ligado, conta conectada e o agente autorizado (2026-12-29).
+// +316 de `crm_update_pipeline_lost_reasons` (só administrador) e +25 em `crm_list_pipelines`.
+// MEDIDO pelo próprio teste nesta árvore: 57393.
+// +15 em `crm_solicitar_pagamento` (quem diz que pagou não é confirmado nem cobrado de novo):
+// 57393 + 15 = 57408.
+// +22 da descrição de `crm_count_leads` (by_status.lost exclui a troca de funil, #7567/#7388).
+// MEDIDO pelo próprio teste nesta árvore: 57430.
+// +85 do `task_type` nas três ferramentas de tarefa (criar, listar, atualizar): 57430 + 85 = 57515.
+const TETO_TOTAL = 57515;
 
 const VARIANTE = "schedule_followup (com negócio)";
 

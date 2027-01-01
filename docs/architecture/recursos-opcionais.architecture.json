@@ -95,7 +95,7 @@
       "id": "telaAdmin",
       "lane": "telas",
       "label": "/admin/sistema",
-      "sublabel": "Recursos opcionais: Módulos, Comportamento, Depende do servidor",
+      "sublabel": "Recursos opcionais em abas: Módulos, Regras, Empresas, Servidor",
       "type": "ui",
       "dot": "emerald"
     },

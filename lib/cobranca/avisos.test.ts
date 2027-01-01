@@ -69,6 +69,31 @@ describe("textoDoAviso", () => {
     expect(textoDoAviso("venceu", { ...base, origem: "atraso", idioma: "es" }).titulo).toBe("No identificamos el pago del 05/10");
   });
 
+  describe("a 1ª cobrança no cartão", () => {
+    const cobranca = { precoCents: 7900, moeda: "USD" as const, impostoPorFora: false };
+    const doCartao = (idioma: "pt-BR" | "es" | "en", c = cobranca) =>
+      textoDoAviso("trial_acabando", { ...base, idioma, origem: "teste_com_cartao", cobranca: c });
+
+    it("⭐ em espanhol diz o dia por extenso, quanto sai do cartão e como cancelar", () => {
+      expect(doCartao("es")).toEqual({
+        titulo: "Tu prueba gratis termina el 5 de octubre",
+        corpo:
+          "Ese día se cobran US$79 a tu tarjeta y tu cuenta sigue funcionando sin interrupción. Si quieres cancelar, hazlo antes de esa fecha en «Plan y facturación» y no se te cobra nada.",
+        severidade: "info",
+        caminhoDoBotao: { rotulo: "Ver mi plan", caminho: "/app/settings/billing" },
+      });
+    });
+
+    it("onde o imposto é somado, o valor diz isso", () => {
+      expect(doCartao("es", { ...cobranca, impostoPorFora: true }).corpo).toContain("se cobran US$79 más impuestos a tu tarjeta");
+    });
+
+    it("português e inglês não herdam o espanhol, e centavos quebrados aparecem", () => {
+      expect(doCartao("pt-BR").titulo).toBe("Seu teste grátis termina em 5 de outubro");
+      expect(doCartao("en", { ...cobranca, precoCents: 7950 }).corpo).toContain("US$79.50 will be charged");
+    });
+  });
+
   it("⭐ #5800: o primeiro pagamento tem texto próprio e botão para o app", () => {
     const texto = textoDoAviso("primeiro_pagamento", { ...base, origem: "atraso" });
     expect(texto).toEqual({

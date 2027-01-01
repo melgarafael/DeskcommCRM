@@ -304,3 +304,44 @@ describe("módulo de TABELA × a camada por empresa (#4871)", () => {
     expect(await moduloLigado(db, "propostas", "empresa-a")).toBe(false);
   });
 });
+
+/**
+ * O PORTÃO DO MÓDULO `link_de_pagamento` ACEITA EXCEÇÃO POR EMPRESA (#4093/#4241).
+ *
+ * 1ª fatia da Entrega 1 do desenho de pagamentos na conversa (PR #6482, §8.1):
+ * o módulo `link_de_pagamento` entra em `MODULOS_POR_EMPRESA`. Antes disso, passar
+ * a empresa para `moduloLigado` era NO-OP — a empresa que desligasse o módulo
+ * continuaria vendo as telas e rotas dele. A instalação continua sendo o TETO.
+ */
+describe("portão do link_de_pagamento por empresa (#4093/#4241)", () => {
+  const instalacaoLigada = {
+    platform_config: { data: [{ chave: "MODULO_LINK_DE_PAGAMENTO", valor: "ligado" }] },
+  };
+
+  it("`link_de_pagamento` está em MODULOS_POR_EMPRESA", async () => {
+    const { MODULOS_POR_EMPRESA } = await import("./modulos");
+    expect(MODULOS_POR_EMPRESA).toContain("link_de_pagamento");
+  });
+
+  it("linha `desligado` da empresa tira o módulo; a vizinha sem linha herda a instalação", async () => {
+    const { db } = banco({
+      ...instalacaoLigada,
+      organization_modules: {
+        data: [{ organization_id: "empresa-a", modulo: "link_de_pagamento", estado: "desligado" }],
+      },
+    });
+
+    expect(await moduloLigado(db, "link_de_pagamento", "empresa-a")).toBe(false);
+    expect(await moduloLigado(db, "link_de_pagamento", "empresa-b")).toBe(true);
+  });
+
+  it("instalação desligada vence a linha `ligado` da empresa (servidor é teto)", async () => {
+    const { db } = banco({
+      organization_modules: {
+        data: [{ organization_id: "empresa-a", modulo: "link_de_pagamento", estado: "ligado" }],
+      },
+    });
+
+    expect(await moduloLigado(db, "link_de_pagamento", "empresa-a")).toBe(false);
+  });
+});

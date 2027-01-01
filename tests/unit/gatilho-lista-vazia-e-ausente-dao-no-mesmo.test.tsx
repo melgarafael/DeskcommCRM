@@ -77,6 +77,7 @@ const PUBLICADA_PELA_TELA: AgentVersionRow = {
   followup: { enabled: false, flow_pointer_ids: [] },
   voz_enabled: false,
   voz_quando: "espelhar",
+  voz_max_por_conversa: null,
   status: "published",
   published_at: "2026-12-23T12:00:00.000Z",
   superseded_at: null,

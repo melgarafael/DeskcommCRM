@@ -133,6 +133,7 @@ const ARQUIVOS = [
   "docker-compose.prod.yml",
   "docker-compose.traefik.yml",
   "docker-compose.cloudflared.yml",
+  "docker-compose.trabalhadores.yml",
 ] as const;
 
 const SERVICOS = new Map<string, Map<string, string>>(

@@ -133,6 +133,22 @@ export function janelaDoRelatorio(de: string, ate: string, tz: string): JanelaDo
 }
 
 /**
+ * O mês civil que contém `instante`, no fuso pedido: o `YYYY-MM-01` da meta e a
+ * janela `[from, to)` do mês inteiro. Modo TV e `GET /api/v1/metrics/metas` sem
+ * `from` leem daqui, para o mês da meta e o começo da janela serem os mesmos
+ * nas duas pontas. Em UTC, das 21h à meia-noite do último dia, São Paulo pedia
+ * a meta do mês seguinte.
+ */
+export function mesNoFuso(instante: Date, tz: string | null | undefined): { periodo: string; from: string; to: string } {
+  const fuso = fusoDoRelatorio(tz);
+  const mes = dataNoFuso(instante, fuso).slice(0, 7);
+  const [ano, numero] = mes.split("-").map(Number) as [number, number];
+  const ultimoDia = new Date(Date.UTC(ano, numero, 0)).getUTCDate();
+  const janela = janelaDoRelatorio(`${mes}-01`, `${mes}-${String(ultimoDia).padStart(2, "0")}`, fuso);
+  return { periodo: `${mes}-01`, from: janela.from, to: janela.to };
+}
+
+/**
  * O período PADRÃO do painel: do primeiro dia do mês corrente até hoje, no fuso
  * da organização. É a pergunta que se faz de verdade ("como está o mês"), e o
  * default é declarado na resposta (`padrao: true`) para a tela poder dizer qual

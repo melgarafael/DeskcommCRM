@@ -20,8 +20,9 @@ import {
   type Modo,
   type ProvedorDeCobranca,
 } from "@/lib/cobranca/vocabulario";
+import { ErroDoProvedor } from "@/lib/erro-do-provedor";
 
-export { PROVEDORES_DE_COBRANCA };
+export { ErroDoProvedor, PROVEDORES_DE_COBRANCA };
 export type { Modo, ProvedorDeCobranca };
 
 export interface PlanoParaProvedor {
@@ -78,20 +79,6 @@ export interface Situacao {
   readonly statusBruto: string;
 }
 
-/** Só status HTTP e código do provedor. Nunca URL, header ou corpo (vão para log/Sentry). */
-export class ErroDoProvedor extends Error {
-  override readonly name = "ErroDoProvedor";
-
-  constructor(
-    readonly status: number | null,
-    readonly codigo: string,
-    readonly transitorio: boolean,
-    readonly credencialInvalida = false,
-  ) {
-    super(`provedor ${status ?? "sem_resposta"} ${codigo}`);
-  }
-}
-
 /**
  * O `ultimo_erro` que uma leitura falha grava na assinatura. O estado fica
  * intacto em todos os casos. Chave que não serve → `credencial_invalida`;
@@ -142,6 +129,11 @@ export interface AdaptadorDeCobranca {
    */
   clienteExiste(clienteRef: string): Promise<boolean>;
   /**
+   * O país deste cliente soma o imposto POR CIMA do preço do plano? Só quem
+   * vende como comerciante registrado (Polar) sabe. Ausente = o preço é o que se cobra.
+   */
+  impostoPorFora?(clienteRef: string): Promise<boolean>;
+  /**
    * null = inválido. Corpo CRU. Tempo constante. Nunca lança.
    *
    * `url` é a URL do aviso COMO CHEGOU. Stripe e Asaas autenticam no cabeçalho e
@@ -158,6 +150,8 @@ export interface AdaptadorDeCobranca {
     trialAte: Date | null;
     urlDeVolta: string;
     chaveIdempotencia: string;
+    /** O idioma da EMPRESA (`organizations.locale`), para o checkout falar a língua dela. Quem não traduz ignora. */
+    idioma?: string | null;
   }): Promise<{ url: string; expiraEm: Date | null; assinaturaRef: string | null; sessaoId: string | null }>;
   iniciarAjusteProporcional(p: { clienteRef: string; orgId: string; plano: PlanoParaProvedor; valorCents: number; chaveIdempotencia: string; urlDeVolta: string }): Promise<{ pagamentoRef: string; url: string }>;
   lerPagamentoProporcional(pagamentoRef: string): Promise<"pendente" | "pago" | "encerrado">;

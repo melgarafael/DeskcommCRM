@@ -87,7 +87,19 @@ export const fonteInter = localFont({
   variable: "--fonte-inter",
 });
 
-/** As classes que declaram as nove custom properties no `<html>`. */
+/** Estática, em três pesos: o 700 usa o arquivo de 600. */
+export const fontePoppins = localFont({
+  src: [
+    { path: "./fonts/poppins-400-latin.woff2", weight: "400", style: "normal" },
+    { path: "./fonts/poppins-500-latin.woff2", weight: "500", style: "normal" },
+    { path: "./fonts/poppins-600-latin.woff2", weight: "600", style: "normal" },
+  ],
+  display: "swap",
+  preload: false,
+  variable: "--fonte-poppins",
+});
+
+/** As classes que declaram as custom properties no `<html>`. */
 export const VARIAVEIS_DAS_FONTES_DA_APARENCIA = [
   fonteManrope,
   fonteJakarta,
@@ -98,6 +110,7 @@ export const VARIAVEIS_DAS_FONTES_DA_APARENCIA = [
   fonteJetbrainsMono,
   fonteSora,
   fonteInter,
+  fontePoppins,
 ]
   .map((f) => f.variable)
   .join(" ");

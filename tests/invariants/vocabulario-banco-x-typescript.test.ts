@@ -49,6 +49,12 @@ const PARES: Array<{
   simbolo: string;
 }> = [
   {
+    tabela: "llm_calls",
+    coluna: "motivo_da_voz",
+    arquivo: "lib/ai/voz/motivo.ts",
+    simbolo: "MOTIVOS_DA_VOZ",
+  },
+  {
     tabela: "ad_platform_connections",
     coluna: "google_api",
     arquivo: "lib/plataformas-de-anuncio/types.ts",
@@ -302,6 +308,13 @@ const PARES: Array<{
     arquivo: "lib/tarefas/tipos.ts",
     simbolo: "SITUACOES_DA_TAREFA",
   },
+  {
+    tabela: "crm_tasks",
+    coluna: "task_type",
+    // lib/tarefas/tipos.ts → TIPOS_DA_TAREFA.
+    arquivo: "lib/tarefas/tipos.ts",
+    simbolo: "TIPOS_DA_TAREFA",
+  },
   // Módulo VoIP (0347/0348) — status fica de fora: é vocabulário de terceiro
   // (binário WaCalls, compartilhado), mapeado na API — não é 1:1 com TS aqui.
   {
@@ -513,6 +526,31 @@ const PARES: Array<{
     coluna: "status",
     arquivo: "lib/pagamentos/vocabulario.ts",
     simbolo: "SITUACOES_DO_RECEBIMENTO",
+  },
+  // Migration 9837 (ADR-0009): a cobrança do cliente final na conversa.
+  {
+    tabela: "pagamento_recebimentos",
+    coluna: "origem",
+    arquivo: "lib/pagamentos/vocabulario.ts",
+    simbolo: "ORIGENS_DO_RECEBIMENTO",
+  },
+  {
+    tabela: "pagamento_recebimentos",
+    coluna: "ao_pagar",
+    arquivo: "lib/pagamentos/vocabulario.ts",
+    simbolo: "AO_PAGAR",
+  },
+  {
+    tabela: "pagamento_recebimentos",
+    coluna: "prova",
+    arquivo: "lib/pagamentos/vocabulario.ts",
+    simbolo: "PROVAS_DO_RECEBIMENTO",
+  },
+  {
+    tabela: "pagamento_recebimentos",
+    coluna: "conferir_motivo",
+    arquivo: "lib/pagamentos/vocabulario.ts",
+    simbolo: "MOTIVOS_DE_CONFERENCIA",
   },
   {
     tabela: "cobranca_assinaturas",

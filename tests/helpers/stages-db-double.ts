@@ -429,10 +429,10 @@ function termoDoOu(bruto: string): Termo {
   }
 
   const [coluna, op, ...resto] = termo.split(".");
-  if (!coluna || !op || resto.length !== 1 || !OPS_DO_OU.has(op)) {
+  if (!coluna || !op || resto.length === 0 || !OPS_DO_OU.has(op)) {
     throw new Error(`dublê: cláusula de .or() não suportada: "${bruto}"`);
   }
-  const cru = resto[0]!;
+  const cru = resto.join(".");
   if (op === "is" && cru !== "null") {
     throw new Error(`dublê: .is("${coluna}", ...) só é suportado com null (veio "${cru}")`);
   }

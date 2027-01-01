@@ -304,6 +304,11 @@ export const AUDIT_ACTIONS = [
   // (#6739): `causa` diz por quê (sem e-mail do titular, envio falhou ou
   // e-mail não configurado). A recusa não volta atrás.
   "lgpd.refusal_notice_not_sent",
+  // A ficha nova nasceu com a recusa do atendimento por IA porque o número (ou
+  // o `lid`) dela tem a marca de quem recusou e foi anonimizado (migration
+  // 9847). Gravada pelo SQL; `resource_id` é a ficha NOVA, e o metadata não
+  // leva número, `lid`, marca nem a ficha anonimizada.
+  "lgpd.refusal_mark_matched",
   "lgpd.manually_approved",
   "webhook.hmac_invalid",
   // Uma rodada do cron `webhook-replay` que reprocessou ou desistiu de algum
@@ -855,6 +860,8 @@ export const AUDIT_ACTIONS = [
   // O passo de ver o funcionário responder antes de terminar o wizard.
   "onboarding.agente_testado",
   "onboarding.agente_teste_pulado",
+  // A faixa dos primeiros passos dispensada nesta empresa (a tela segue no menu).
+  "onboarding.guia_dispensada",
   "security.mfa_exigida",
   "security.mfa_dispensada",
   "security.mfa_desativada",
@@ -1502,12 +1509,16 @@ export const AUDIT_ACTIONS = [
   "cobranca.provedor_conectado",
   "cobranca.modo_publicado",
   "cobranca.checkout_iniciado",
+  // O dono mandou o link em aberto ao administrador da empresa (sem o endereço no metadata).
+  "cobranca.link_enviado_por_email",
   "cobranca.estado_mudou",
   "cobranca.assinatura_cancelada",
   "cobranca.org_suspensa",
   "cobranca.org_reativada",
   "cobranca.rodada",
   "cobranca.regua_salva",
+  // Os modelos que rodam com a chave da instalação (lib/ai/modelos-do-plano/regra.ts).
+  "cobranca.modelos_salvos",
   // #2609, a conferência da releitura: o preço da assinatura NO PROVEDOR
   // divergiu do preço do PLANO gravado (metadata com os DOIS números, o plano e
   // a assinatura). Detecção, não correção — o preço de quem já assinou é
@@ -1631,6 +1642,10 @@ export const AUDIT_ACTIONS = [
   // que decide se a tela de limpeza de contatos mostra "Parecidos — confira" —
   // o ato administrativo que abriu (ou fechou) essa seção para a organização.
   "crm.duplicados_por_nome_alterado",
+  // O admin ligou/desligou "Atendente pode remover a pessoa que ficou sem
+  // contato" (doc 544, #6399): muda quem leva a pessoa junto ao excluir o último
+  // contato dela.
+  "crm.atendente_remove_pessoa_sem_contato_alterado",
   // O admin ligou/desligou o aviso das transferências para atendimento humano
   // (#3784) — o mesmo número e o mesmo teto diário do Aviso de caso.
   "crm.aviso_de_transferencia_alterado",
@@ -1853,6 +1868,29 @@ export const AUDIT_ACTIONS = [
   // valor — nunca o link: a trilha é append-only e a cascata de LGPD não a alcança.
   "pagamento.link_registrado",
   "pagamento.confirmado",
+  // A conta de recebimento da empresa (ADR-0009): provedor, modo, quatro últimos e
+  // id da conta. Nunca a chave. Trocar de conta leva as duas.
+  "pagamento.conta_conectada",
+  "pagamento.conta_chave_trocada",
+  "pagamento.conta_trocada",
+  "pagamento.conta_desconectada",
+  // A cobrança criada pelo CRM na conta da empresa. Nunca link, código ou descrição.
+  "pagamento.cobranca_criada",
+  "pagamento.cobranca_cancelada",
+  // Passou do prazo combinado: encerrada no gateway pela conferência periódica.
+  "pagamento.cobranca_vencida",
+  // A equipe deu a cobrança como paga à mão; `metadata.baixa` diz por quê.
+  "pagamento.baixa_manual",
+  "pagamento.devolvido",
+  "pagamento.a_conferir",
+  "pagamento.rodada",
+  // Receber pagamentos: prazo, aviso ao cliente, e o agente freado que voltou a cobrar.
+  "pagamento.ajustes_alterados",
+  "pagamento.agente_religado",
+  // Para onde vai o Pix sem meio de pagamento: tipo e quatro últimos da chave.
+  "pagamento.chave_pix_alterada",
+  // Uma cobrança criada sem negócio ganhou um.
+  "pagamento.cobranca_ligada_ao_negocio",
   // Reação enviada pelo inbox (#4194). Sem o emoji no metadata: a trilha guarda
   // o evento, não o conteúdo — mesma regra de message.edited/revoked.
   "message.reaction_sent",
@@ -1869,6 +1907,7 @@ export const AUDIT_ACTIONS = [
   // código é o que faz a falta de UPDATE para `authenticated` na 9040 ser
   // aceitável: a única porta da escrita deixa rastro.
   "ouvidoria.status_updated",
+  "ouvidoria.aviso_por_email",
   // Doc 301 = B: alguém disparou pela Central o que a automação segurou porque
   // a IA mexeu no modo assistido. Metadata leva só ids e os tipos de ação.
   "automation.held_actions_dispatched",
@@ -1973,8 +2012,34 @@ export const AUDIT_ACTIONS = [
   // Rodadas dos robôs da hotelaria: só auditam quando houve efeito.
   "cron.hotelaria_sync",
   "cron.hotelaria_stay_date",
+  // Trabalhadores de IA: pedidos, equipe, rotinas, contas e o interruptor da empresa.
+  "trabalhadores.settings_updated",
+  "trabalhadores.task_created",
+  "trabalhadores.task_changed",
+  "trabalhadores.task_commented",
+  "trabalhadores.worker_created",
+  "trabalhadores.worker_updated",
+  "trabalhadores.worker_exported",
+  "trabalhadores.routine_created",
+  "trabalhadores.routine_updated",
+  "trabalhadores.routine_deleted",
+  "trabalhadores.account_connected",
+  "trabalhadores.account_disconnected",
+  "trabalhadores.finding_changed",
+  "trabalhadores.proposal_decided",
+  "trabalhadores.proposal_applied",
+  "trabalhadores.proposal_reverted",
+  "trabalhadores.trial_created",
+  "trabalhadores.trial_case_released",
+  "trabalhadores.contribution_registered",
+  "trabalhadores.run_started",
+  "trabalhadores.run_finished",
+  "cron.trabalhadores_clock",
   "assistant.enabled_changed",
   "assistant.history_saved",
+  "studio.space_created",
+  "studio.space_updated",
+  "studio.space_deleted",
   // #5894 — outro celular foi pareado na MESMA conexão e o aquecimento do número
   // anterior deixou de valer. Metadata leva os QUATRO últimos dígitos do número
   // que saiu e do que entrou (o suficiente para reconhecer a linha) e se a idade
@@ -2032,6 +2097,11 @@ export const AUDIT_ACTIONS = [
   // `/admin` (#7208). `metadata`: `invite_id`, `email`, `email_dispatched`,
   // `email_changed` e `revoked_invites`. A emissão segue em `member.invited`.
   "tenant.owner_invite_resent",
+  // Um sistema de voz de fora do CRM avisou que a ligação que ele FEZ para um
+  // contato não foi atendida, e o CRM publicou `voice_call.outbound_unanswered`.
+  // Topo: o token que avisou e o contato em `resource_id`; metadata: o `call_id`
+  // do sistema de voz. O aviso repetido do mesmo `call_id` não grava de novo.
+  "voice.outbound_unanswered_reported",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */

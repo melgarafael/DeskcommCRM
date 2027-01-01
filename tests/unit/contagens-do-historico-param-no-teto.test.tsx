@@ -102,6 +102,9 @@ function responder(tabela: string, registro: ConsultaRegistrada) {
   return { data: linhas.slice(0, limite), error: null, count: null };
 }
 
+vi.mock("@/hooks/inbox/useMinhasNaoLidas", () => ({
+  useMinhasNaoLidas: () => ({ data: 0 }),
+}));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     auth: {

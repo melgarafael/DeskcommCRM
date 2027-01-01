@@ -53,6 +53,8 @@ export interface EntradaDoSalvarAvisoDeAgendamento {
   lembrar_antes?: boolean;
   /** O resumo das 7h só sai em dia com agendamento (migration 9434). */
   resumo_so_com_agendamento?: boolean;
+  /** O modelo que leva o aviso pela conexão que só manda modelo (migration 9812). */
+  modelo_id?: string | null;
   /** `true` = "eu sei que esse número é um cliente meu, e quero mesmo assim". */
   confirma_contato?: boolean;
 }

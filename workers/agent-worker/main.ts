@@ -97,6 +97,10 @@ import { createOperatorTurnHandler } from "@/lib/agent-engine/agent/operator-tur
 import { createHistoryAnalysisHandler } from "@/lib/agent-engine/agent/history-analysis";
 import { completeTurnForEnrollment, createPgAdminClient } from "@/lib/followup/turn-bridge";
 import { seedPlatformPlaybook } from "@/lib/agent-engine/agent/playbook-seed";
+import {
+  GUIA_TEXTO_DE_BASE_ANTIGO,
+  lerSituacaoDoTextoDeBaseNoPool,
+} from "@/lib/instalacao/texto-de-base-da-plataforma";
 import { runCronLoop } from "@/lib/agent-engine/cron/scheduler";
 import { createPool } from "@/lib/agent-engine/db/pool";
 import {
@@ -240,6 +244,14 @@ export async function startWorker(
   const playbookSeed = await seedPlatformPlaybook(pool);
   if (playbookSeed === "seeded") {
     log.info("playbook platform seedado no boot (primeiro boot do self-host)");
+  } else {
+    const situacaoTextoDeBase = await lerSituacaoDoTextoDeBaseNoPool(pool);
+    if (situacaoTextoDeBase === "padrao_antigo" || situacaoTextoDeBase === "diferente") {
+      log.warn("playbook platform gravado difere da versão instalada", {
+        situacao: situacaoTextoDeBase,
+        guia: GUIA_TEXTO_DE_BASE_ANTIGO,
+      });
+    }
   }
 
   const bootReap = await reapExpiredJobs(pool, {

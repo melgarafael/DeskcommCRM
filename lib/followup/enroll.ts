@@ -39,7 +39,13 @@ export type EnrollFollowupInput = {
   resolveServiceBoundary?: () => Promise<ServiceBoundary>;
   pointerId: string;
   contactId: string;
-  agentId?: string;
+  /** Ausente, resolve-se pelo fluxo. `null`: quem chamou já resolveu, e nenhum agente escreve. */
+  agentId?: string | null;
+  /**
+   * O número por onde a sequência sai: a conversa e o agente são os dele. Ausente, vale a última conversa
+   * do contato, em qualquer número.
+   */
+  channelSessionId?: string;
   actorUserId: string | null;
   requestId: string;
   /**
@@ -49,6 +55,10 @@ export type EnrollFollowupInput = {
    * FUTURO — é o ritmo por número que impede a rajada de primeiras mensagens.
    */
   nextEvalAt?: Date;
+  /** A versão que uma pessoa leu e aprovou: publicada outra, a inscrição é recusada. Ausente, vale a publicada agora. */
+  versaoEsperada?: string;
+  /** A cobrança enviada que abriu o fluxo: paga ou encerrada, a inscrição para. */
+  recebimentoId?: string;
 };
 
 export type EnrollFollowupOk = { ok: true; enrollment: Record<string, unknown> };
@@ -136,6 +146,10 @@ export async function enrollFollowupFlow(
     };
   }
 
+  if (input.versaoEsperada !== undefined && pointer.active_version_id !== input.versaoEsperada) {
+    return { ok: false, code: "flow_version_changed", message: "O fluxo ganhou outra versão depois da aprovação.", status: 409 };
+  }
+
   const { data: contact, error: contactErr } = await supabase
     .from("contacts")
     .select("id, is_blocked")
@@ -173,7 +187,7 @@ export async function enrollFollowupFlow(
   // resolve do próprio pointer (agentes publicados que o habilitam) — mesmo
   // pick determinístico do silence-sweep. Sem nenhum resolvível → null (ok).
   let agentId: string | null = null;
-  if (input.agentId !== undefined) {
+  if (input.agentId) {
     const { data: agent, error: agentErr } = await supabase
       .from("ai_agents")
       .select("id")
@@ -183,12 +197,13 @@ export async function enrollFollowupFlow(
     if (agentErr) return falhaDaInscricao(input, "ai_agents", agentErr);
     if (!agent) return { ok: false, code: "not_found", message: "Agente não encontrado.", status: 404 };
     agentId = input.agentId;
-  } else {
+  } else if (input.agentId === undefined) {
     try {
       agentId = await resolveAgentForAutomaticTrigger(
         createSupabaseFollowupGateDb(supabase),
         organizationId,
         pointerId,
+        input.channelSessionId,
       );
     } catch (erro) {
       return falhaDaInscricao(input, "agente_do_fluxo", erro as { message?: string; code?: string } | null);
@@ -210,7 +225,7 @@ export async function enrollFollowupFlow(
   try {
     boundary = input.resolveServiceBoundary
       ? await input.resolveServiceBoundary()
-      : await beginServiceAtOrigin(supabase, organizationId, contactId);
+      : await beginServiceAtOrigin(supabase, organizationId, contactId, input.channelSessionId);
     if (input.resolveServiceBoundary) await assertServiceBoundarySupabase(supabase, boundary);
   } catch (erro) {
     if (ehSemCanalDeAtendimento(erro)) {
@@ -254,6 +269,7 @@ export async function enrollFollowupFlow(
       agent_id: agentId,
       service_boundary: boundary,
       conversation_id: boundary.conversation_id,
+      ...(input.recebimentoId ? { recebimento_id: input.recebimentoId } : {}),
     })
     .select(ENROLLMENT_LIST_COLUMNS)
     .single();

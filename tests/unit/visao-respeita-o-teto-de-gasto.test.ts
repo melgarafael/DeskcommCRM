@@ -87,8 +87,23 @@ const TETO_ESTOURADO = {
   gasto: "1500",
   avisado_antes: true,
 };
+// A régua dos modelos do plano (`lib/ai/modelos-do-plano/regra.ts`): a cobrança do revendedor
+// ligada e o veredito da régua, controlados por caso. O padrão é o de antes: cobrança desligada.
+const plano = vi.hoisted(() => ({
+  cobranca: false,
+  veredito: { acao: "seguir" } as { acao: "seguir" } | { acao: "avisar" | "recusar"; modelo: string },
+}));
+vi.mock("@/lib/ai/modelos-do-plano/regra", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  modeloDoPlanoNaExecucao: vi.fn(async () => plano.veredito),
+  avisarModeloForaDoPlano: vi.fn(async () => undefined),
+}));
 const poolQueryMock = vi.fn(async (sql: string) => ({
-  rows: sql.includes("fn_gasto_de_ia_do_mes") ? [TETO_ESTOURADO] : [],
+  rows: sql.includes("fn_gasto_de_ia_do_mes")
+    ? [TETO_ESTOURADO]
+    : sql.includes("fn_cobranca_ligada")
+      ? [{ ligada: plano.cobranca }]
+      : [],
 }));
 vi.mock("@/lib/agent-engine/db/pool", () => ({
   createPool: () => ({ query: poolQueryMock }),
@@ -174,6 +189,7 @@ import { PONTO_TRANSCRICAO_DE_AUDIO, PONTO_VISAO_DE_IMAGEM } from "@/lib/ai/pont
 import { deriveMediaText, type DeriveDeps } from "@/lib/messaging/media/derive";
 import { generateText } from "ai";
 import type { Env } from "@/lib/env";
+import { esquecerMemoDosModulos } from "@/lib/instalacao/modulos";
 
 const avisoInsertMock = vi.fn();
 
@@ -215,6 +231,9 @@ function statementsDoGate(trecho: string): Array<{ sql: string; params: unknown[
 
 beforeEach(() => {
   vi.clearAllMocks();
+  esquecerMemoDosModulos();
+  plano.cobranca = false;
+  plano.veredito = { acao: "seguir" };
   esquecerDestinosInternos();
   dns.resposta = [{ address: "93.184.216.34", family: 4 }];
   credencial.origemDaChave = "credencial_da_organizacao";
@@ -329,5 +348,60 @@ describe("a visão de imagem respeita o teto de gasto", () => {
     expect(texto).toBe("transcrição de mentira");
     expect(transcribeDoSvcMock).toHaveBeenCalledTimes(1);
     expect(statementsDoGate("fn_gasto_de_ia_do_mes")).toHaveLength(0);
+  });
+});
+
+describe("a mídia e o modelo fora do plano", () => {
+  function foraDoPlano(modelo: string): void {
+    plano.cobranca = true;
+    plano.veredito = { acao: "recusar", modelo };
+    credencial.origemDaChave = "chave_da_instalacao";
+  }
+
+  it("⭐ visão com modelo fora do plano: a foto não sai, e o aviso não fala em orçamento", async () => {
+    foraDoPlano("anthropic/claude-haiku-4-5");
+
+    await deriveMessageMedia(eventRow());
+    const texto = await depsDaChamada().describeImage(Buffer.from("jpeg"), "image/jpeg");
+
+    expect(texto).toBe(MARCADOR_NAO_LIDA);
+    expect(generateText).not.toHaveBeenCalled();
+    expect(factoryMock).not.toHaveBeenCalled();
+    const [recusa] = statementsDoGate("insert into llm_calls");
+    expect(recusa!.params).toEqual(expect.arrayContaining(["org1", PONTO_VISAO_DE_IMAGEM, "modelo_fora_do_plano"]));
+    expect(avisoInsertMock).toHaveBeenCalledTimes(1);
+    const aviso = avisoInsertMock.mock.calls[0]![0] as Record<string, string>;
+    expect(aviso.kind).toBe("midia_nao_lida");
+    expect(aviso.body).toContain("não está incluído no plano desta empresa");
+    expect(aviso.body).toContain("IA › Credenciais");
+    expect(aviso.body).not.toContain("limite de gasto");
+    expect(aviso.body).not.toContain("Uso de IA › Orçamento");
+  });
+
+  it("⭐ degrau 4 da transcrição com modelo fora do plano: o áudio não sai", async () => {
+    foraDoPlano("google/gemini-2.5-flash");
+    credencial.conversaGoogle = "gemini-2.5-flash";
+    bindingDaVez = null;
+    linhaDaMensagem = { ...linhaDaMensagem, type: "audio", media_mime: "audio/ogg", media_storage_path: "org1/conv1/msg1.ogg" };
+
+    await deriveMessageMedia(eventRow());
+    const texto = await depsDaChamada().transcriber.transcribe(Buffer.from("ogg"), "audio/ogg");
+
+    expect(texto).toBe(MARCADOR_NAO_LIDA);
+    expect(generateText).not.toHaveBeenCalled();
+    const aviso = avisoInsertMock.mock.calls[0]![0] as Record<string, string>;
+    expect(aviso.body).toContain("o áudio não foi enviado ao provedor");
+    expect(aviso.body).toContain("não está incluído no plano desta empresa");
+  });
+
+  it("com a chave da própria empresa, a régua nem é lida e a foto sai", async () => {
+    foraDoPlano("anthropic/claude-haiku-4-5");
+    credencial.origemDaChave = "credencial_da_organizacao";
+
+    await deriveMessageMedia(eventRow());
+    const texto = await depsDaChamada().describeImage(Buffer.from("jpeg"), "image/jpeg");
+
+    expect(texto).toBe("descrição de mentira");
+    expect(avisoInsertMock).not.toHaveBeenCalled();
   });
 });

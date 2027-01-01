@@ -11,6 +11,7 @@ import { mensagemForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { lerMencoesDeGrupo, textoComMencoesResolvidas } from "@/lib/messaging/mencoes-de-grupo";
+import { semLinkNemCodigo } from "@/lib/messaging/ponteiro-da-cobranca";
 import { previaDaMensagem } from "@/lib/messaging/previa-da-mensagem";
 
 interface Ctx { params: Promise<{ id: string }> }
@@ -75,7 +76,7 @@ async function alterar(req: NextRequest, ctx: Ctx, ocultar: boolean): Promise<Re
     // 200 e a lista segue mostrando o texto que o gestor acabou de ocultar.
     const antigoPreview = previaDaMensagem(
       // Mesma ORDEM da ingestão (#3566): contato do CRM → palavra de reserva.
-      textoComMencoesResolvidas(message.body, lerMencoesDeGrupo(message.metadata)),
+      semLinkNemCodigo(textoComMencoesResolvidas(message.body, lerMencoesDeGrupo(message.metadata)) ?? "", message.metadata),
       message.type,
     );
     await supabase.from("conversations").update({

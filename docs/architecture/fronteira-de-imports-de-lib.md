@@ -84,12 +84,23 @@ O núcleo conhece o contrato/porta do módulo para chamá-lo quando o módulo es
 | `lib/followup/atendimento.ts` | `revisao-por-km` | ao fim do fluxo, arma a próxima revisão (`revisao-por-km/pelo-fluxo`) |
 | `lib/leads/encerramento.ts` | `financeiro` | o fecho do negócio move a recorrência (`financeiro/recorrencia-do-fecho`) |
 | `lib/lgpd/export-collector.ts` | `hotelaria` | a exportação LGPD inclui a amostra de hotelaria do titular (`hotelaria/amostra-do-titular`, `hotelaria/mapeamento`) |
+| `lib/mcp/server.ts` | `trabalhadores` | a porta única do MCP oferece as ferramentas do módulo à execução de um trabalhador, confere a execução a cada chamada e redige a saída dela (`trabalhadores/execucao-viva`, `trabalhadores/ferramentas`) |
 | `lib/modulos/desvios-da-entrada.ts` | `ouvidoria` | o roteador de desvios da entrada chama a porta de ouvidoria (`ouvidoria/whatsapp`) |
 | `lib/schemas/cobranca-plano.ts` | `cobranca` | o schema de plano usa o vocabulário de assinatura (`cobranca/vocabulario`) |
 | `lib/schemas/cobranca-indicacao-repasse.ts` | `cobranca` | o schema do repasse usa a competência, o dia do pagamento e o vocabulário monetário da cobrança (`cobranca/indicacao`, `cobranca/pagamento-manual`, `cobranca/vocabulario`) |
 | `lib/schemas/tenant-creation.ts` | `agencias` | o schema de criação de empresa valida a configuração de agência (`agencias/configuracao`) |
 | `lib/schemas/webhooks.ts` | `hotelaria` | o schema de webhooks aceita os gatilhos de hotelaria (`hotelaria/gatilhos`) |
 | `lib/tenants/exclusao.ts` | `cobranca` | a exclusão da empresa sincroniza o estado da assinatura (`cobranca/sincronizar`) |
+
+### Módulo cuja pasta tem outro nome
+
+`lib/pagamentos` é o código do módulo `link_de_pagamento`: a relação é módulo → módulo, e só
+aparece aqui porque o nome da pasta não é o do módulo.
+
+| arquivo | pasta | motivo |
+|---|---|---|
+| `lib/pagamentos/adaptadores/asaas.ts` | `cobranca` | validador puro de CPF/CNPJ do pagador (`cobranca/documento`) |
+| `lib/pagamentos/pix-da-empresa.ts` | `cobranca` | o mesmo validador puro, para a chave Pix que é um CNPJ |
 
 ### Registro de handlers do event-log
 
@@ -100,6 +111,7 @@ continua morando na pasta do módulo.
 |---|---|---|
 | `lib/event-log/register-handlers.ts` | `cobranca` | registra `cobranca/sinal.handler` |
 | `lib/event-log/register-handlers.ts` | `financeiro` | registra `financeiro/comanda-do-ganho.handler` |
+| `lib/event-log/register-handlers.ts` | `ouvidoria` | registra `ouvidoria/aviso-por-email.handler` |
 | `lib/event-log/register-handlers.ts` | `propostas` | registra `propostas/aviso-no-whatsapp.handler` |
 
 ### Ferramentas MCP do próprio módulo

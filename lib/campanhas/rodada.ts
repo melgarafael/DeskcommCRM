@@ -67,6 +67,7 @@ import { rodarCampanhaEmTransmissao } from "./transmissao";
 import { escolherNumero, poolDaCampanha, type NumeroDisponivel } from "./rodizio";
 import { podeMandarAgora, proximaTentativa, type RitmoDaCampanha } from "./ritmo";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
+import { CODIGO_DO_ENVIO_INCERTO, mensagemIncerta } from "@/lib/channels/falha-de-envio";
 import { TEXTO_DA_EXCLUSAO } from "./tipos";
 
 export interface ResultadoDaRodada {
@@ -935,7 +936,9 @@ async function rodarUmaCampanha(
         sent_at: falhou ? null : agora.toISOString(),
         // O código da PLATAFORMA quando há (131050, 132015…): é ele que a tela
         // traduz em motivo e que decide se a campanha para.
-        last_error_code: falhou ? (codigoDaFalha ?? "send_failed") : null,
+        last_error_code: falhou
+          ? (codigoDaFalha ?? (mensagemIncerta(erro) ? CODIGO_DO_ENVIO_INCERTO : "send_failed"))
+          : null,
         last_error_detail: falhou ? (erro.error_message ?? null) : null,
         // O `message_id` só pode ser gravado AQUI: a coluna tem FK para
         // `messages`, e a linha da mensagem só existe depois do envio. Gravá-lo
