@@ -359,6 +359,24 @@ describe("checkout da assinatura pelo Asaas (PR 3b)", () => {
     expect((await codigo(res)).code).toBe("documento_recusado");
     expect(updates().at(-1)).toEqual({ checkout_expira_em: null });
   });
+
+  it("⭐ o Polar recusou o e-mail (domínio que não recebe mensagem): 422 email_recusado, que quem clicou resolve", async () => {
+    h.provedor = "polar";
+    h.ad.garantirCliente.mockRejectedValue(new ErroDoProvedor(422, "email_recusado", false));
+    const res = await assinar();
+    expect(res.status).toBe(422);
+    expect((await codigo(res)).code).toBe("email_recusado");
+    expect(updates().at(-1)).toEqual({ checkout_expira_em: null });
+  });
+
+  it("⭐ o e-mail já paga OUTRA empresa no Polar: 409 email_de_outra_empresa, nunca o cliente da outra", async () => {
+    h.provedor = "polar";
+    h.ad.garantirCliente.mockRejectedValue(new ErroDoProvedor(422, "email_de_outra_empresa", false));
+    const res = await assinar();
+    expect(res.status).toBe(409);
+    expect((await codigo(res)).code).toBe("email_de_outra_empresa");
+    expect(h.ad.iniciarAssinatura).not.toHaveBeenCalled();
+  });
 });
 
 describe("#2961: entrada paga e ajuste proporcional x o checkout cheio (as duas portas passam por gerarLinkDePagamento)", () => {

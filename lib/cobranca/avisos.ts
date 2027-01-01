@@ -6,8 +6,12 @@
  */
 import type { OrigemDaDivida } from "@/lib/cobranca/regua";
 import type { AvisoDaRegua } from "@/lib/cobranca/vocabulario";
+import type { Moeda } from "@/lib/cobranca/vocabulario";
+import { formatadorDeData } from "@/lib/cobranca/fuso";
+import { preencher } from "@/lib/email/templates/texto";
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
+import { formatCents } from "@/lib/money";
 
 export type AssuntoDoAviso = AvisoDaRegua | "liberada" | "primeiro_pagamento";
 
@@ -22,6 +26,20 @@ export interface TextoDoAviso {
    * para a tela do próprio aviso.
    */
   readonly caminhoDoBotao?: { rotulo: string; caminho: string };
+}
+
+/** O que será cobrado no cartão quando o teste acabar (só com `origem: "teste_com_cartao"`). */
+export interface PrimeiraCobranca {
+  readonly precoCents: number;
+  readonly moeda: Moeda;
+  readonly impostoPorFora: boolean;
+}
+
+/** `$79` se lê como pesos no México, na Argentina ou no Chile: o dólar vai escrito «US$79». */
+function valorEscrito({ precoCents, moeda }: PrimeiraCobranca): string {
+  if (moeda !== "USD") return formatCents(precoCents, moeda);
+  const valor = precoCents / 100;
+  return `US$${Number.isInteger(valor) ? valor : valor.toFixed(2)}`;
 }
 
 const FUSO_PADRAO = "America/Sao_Paulo";
@@ -44,12 +62,26 @@ export function diaEMes(data: Date, idioma: Idioma, fuso: string | null): string
 
 export function textoDoAviso(
   assunto: AssuntoDoAviso,
-  o: { data: Date | null; origem: OrigemDaDivida; idioma: Idioma; fuso: string | null },
+  o: { data: Date | null; origem: OrigemDaDivida; idioma: Idioma; fuso: string | null; cobranca?: PrimeiraCobranca | null },
 ): TextoDoAviso {
   const t = (texto: string) => traduzir(texto, o.idioma);
   const comData = (texto: string) => t(texto).replace("{data}", o.data === null ? "" : diaEMes(o.data, o.idioma, o.fuso));
   switch (assunto) {
     case "trial_acabando":
+      if (o.origem === "teste_com_cartao" && o.cobranca && o.data) {
+        const valor = valorEscrito(o.cobranca);
+        // Por extenso: é a data em que sai dinheiro do cartão, e «05/10» se lê ao contrário fora daqui.
+        const data = formatadorDeData(o.idioma, o.fuso, { day: "numeric", month: "long" }).format(o.data);
+        return {
+          titulo: preencher(t("Seu teste grátis termina em {data}"), { data }),
+          corpo: preencher(
+            t("Nesse dia, {valor} serão cobrados no seu cartão e a sua conta continua funcionando sem interrupção. Se quiser cancelar, faça isso antes dessa data em «Plano e cobrança» e nada será cobrado."),
+            { valor: o.cobranca.impostoPorFora ? preencher(t("{valor} mais impostos"), { valor }) : valor },
+          ),
+          severidade: "info",
+          caminhoDoBotao: { rotulo: t("Ver meu plano"), caminho: "/app/settings/billing" },
+        };
+      }
       return {
         titulo: comData("Seu teste grátis termina em {data}"),
         corpo: t("Assine em Plano e cobrança para continuar usando sem interrupção."),

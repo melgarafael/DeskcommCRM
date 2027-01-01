@@ -12,7 +12,10 @@
  *     NÃO espera a tolerância de D-5 quando não há cobrança em jogo (nenhuma
  *     assinatura viva no provedor): o limite é o aviso final + 48 h (#2753);
  *   - a tolerância nunca fica abaixo de 5 dias, digite o dono o que digitar;
- *   - suspensão administrativa é do dono: a régua não avisa nem reativa.
+ *   - suspensão administrativa é do dono: a régua não avisa nem reativa;
+ *   - quem já deixou o cartão sabe antes o dia e o valor da
+ *     1ª cobrança, e só na passada que acabou de ler o provedor: quem cancelou
+ *     lá não lê que vai ser cobrado.
  */
 import type { AvisoDaRegua, EstadoDaAssinatura } from "@/lib/cobranca/vocabulario";
 import { ehOperante, tipoDaSuspensao } from "@/lib/organizacao/operante";
@@ -48,6 +51,12 @@ export interface AssinaturaNaRegua {
   /** Plano com entrada paga (D-16): nunca houve teste grátis, mesmo com `trial_ate` gravado na criação. */
   readonly entradaPendente: boolean;
   /**
+   * O provedor cobra sozinho, no cartão já guardado, quando o teste acaba,
+   * e só avisa disso em inglês (o Polar) — e ele ACABOU de ser lido, com o preço.
+   * Stripe, Asaas e Efi não mudam.
+   */
+  readonly cobraNoCartao: boolean;
+  /**
    * Início do último período PAGO (#5430). Sem provedor, é o que distingue a
    * dívida de quem pagou à mão (atraso, tolerância de D-5) da de quem nunca
    * pagou nada (teste, sem tolerância).
@@ -63,8 +72,9 @@ export interface OrgNaRegua {
 /**
  * De onde vem a dívida — muda a frase do aviso E se a tolerância de D-5 vale
  * (`dividaDoTeste` em `decidirRegua`): "teste" nunca pagou nada (#2753).
+ * "teste_com_cartao" não é dívida: é o teste que vira cobrança sozinho.
  */
-export type OrigemDaDivida = "atraso" | "teste" | "cancelamento";
+export type OrigemDaDivida = "atraso" | "teste" | "teste_com_cartao" | "cancelamento";
 
 export type AcaoDaRegua =
   | { tipo: "nada" }
@@ -208,6 +218,21 @@ export function decidirRegua(
     fimDoTeste - ANTECEDENCIA_DO_FIM_DO_TESTE_MS <= t
   ) {
     return decisao({ tipo: "avisar", aviso: "trial_acabando", debitoDesde: null, data: new Date(fimDoTeste), origem: "teste" });
+  }
+  // Com o cartão guardado, o dia da cobrança é o do PROVEDOR (`proximo_vencimento`):
+  // quem assinou no meio do teste tem os dias arredondados lá, e `trial_ate` erra o dia.
+  const primeiraCobranca = a.proximoVencimento?.getTime() ?? null;
+  if (
+    estado === "trial" &&
+    a.cobraNoCartao &&
+    a.assinaturasVivas > 0 &&
+    !a.cancelaNoFim &&
+    a.ultimoAviso === null &&
+    primeiraCobranca !== null &&
+    primeiraCobranca > t &&
+    primeiraCobranca - ANTECEDENCIA_DO_FIM_DO_TESTE_MS <= t
+  ) {
+    return decisao({ tipo: "avisar", aviso: "trial_acabando", debitoDesde: null, data: new Date(primeiraCobranca), origem: "teste_com_cartao" });
   }
   return decisao(NADA);
 }

@@ -18401,5 +18401,15 @@
   "Autorização do contato para mensagens expirou": "L'autorisation du contact pour les messages a expiré",
   "Conversa assumida por um atendente humano": "Conversation reprise par un agent humain",
   "Encerrado manualmente pela equipe": "Clôturé manuellement par l'équipe",
-  "Limite máximo de etapas do fluxo atingido": "Nombre maximal d'étapes du flux atteint"
+  "Limite máximo de etapas do fluxo atingido": "Nombre maximal d'étapes du flux atteint",
+  "Token de organização do Polar": "Jeton d'organisation Polar",
+  "Ambiente do Polar": "Environnement Polar",
+  "Sandbox (teste, nenhum pagamento é real)": "Sandbox (test, aucun paiement n'est réel)",
+  "Produção (pagamentos reais)": "Production (paiements réels)",
+  "O Polar só avisa pagamentos num endereço https público (ex.: https://crm.example.com). Configure o domínio do sistema com HTTPS e volte aqui.": "Polar n'envoie les avis de paiement qu'à une adresse https publique (ex. : https://crm.example.com). Configurez le domaine du système avec HTTPS et revenez ici.",
+  "cobra o cartão em dólar todo mês e cuida dos impostos da venda (merchant of record). Serve para clientes fora do Brasil e repassa o dinheiro também a contas de fora. Planos só em USD.": "débite la carte en dollars chaque mois et s'occupe des taxes de la vente (merchant of record). Convient aux clients hors du Brésil et verse aussi l'argent sur des comptes à l'étranger. Forfaits en USD uniquement.",
+  "No Polar: configurações da organização › Access Tokens › New token, com leitura e escrita de clientes, produtos, checkouts, assinaturas, sessões de cliente e webhooks, e leitura de pedidos. Comece pelo sandbox (sandbox.polar.sh, conta separada); troque pelo token de produção quando a compra de teste der certo.": "Dans Polar : paramètres de l'organisation › Access Tokens › New token, avec lecture et écriture des clients, produits, checkouts, abonnements, sessions client et webhooks, et lecture des commandes. Commencez par le sandbox (sandbox.polar.sh, compte séparé) ; passez au jeton de production quand l'achat de test a réussi.",
+  "Nesse dia, {valor} serão cobrados no seu cartão e a sua conta continua funcionando sem interrupção. Se quiser cancelar, faça isso antes dessa data em «Plano e cobrança» e nada será cobrado.": "Ce jour-là, {valor} seront débités de votre carte et votre compte continue de fonctionner sans interruption. Pour annuler, faites-le avant cette date dans « Forfait et facturation » et rien ne sera débité.",
+  "{valor} mais impostos": "{valor} plus taxes",
+  "Ver meu plano": "Voir mon forfait"
 }

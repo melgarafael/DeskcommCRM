@@ -112,6 +112,14 @@ describe("aplicarLeitura — a dívida é monotônica", () => {
     expect(aplicarLeitura(atual({ estado: "ativa" }), situacao({ existe: true, assinaturasVivas: 1 }), AGORA).zerarAviso).toBe(false);
     expect(aplicarLeitura(atual({ estado: "trial" }), situacao(), AGORA).zerarAviso).toBe(false);
   });
+
+  it("no teste, assinar e cancelar também zeram o aviso; reler a mesma assinatura, não", () => {
+    const noTeste = situacao({ assinaturaRef: "sub-1", assinaturasVivas: 1, emTesteNoProvedorAte: AMANHA });
+    const ligada = atual({ provedorAssinaturaId: "sub-1" });
+    expect(aplicarLeitura(atual(), noTeste, AGORA).zerarAviso).toBe(true);
+    expect(aplicarLeitura(ligada, noTeste, AGORA).zerarAviso).toBe(false);
+    expect(aplicarLeitura(ligada, { ...noTeste, cancelaNoFim: true }, AGORA).zerarAviso).toBe(true);
+  });
 });
 
 describe("aplicarLeitura — período pago e plano agendado", () => {
