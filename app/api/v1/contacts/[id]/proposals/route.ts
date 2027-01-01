@@ -56,6 +56,8 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     .eq("organization_id", guard.organizationId)
     .eq("contact_id", contactId)
     .eq("status", "pending")
+    // Vencida que a varredura ainda não alcançou não se oferece: decidir daria 409.
+    .gt("expires_at", new Date().toISOString())
     .order("proposed_at", { ascending: true });
 
   if (error) return fail("internal_error", error.message, 500, { requestId });

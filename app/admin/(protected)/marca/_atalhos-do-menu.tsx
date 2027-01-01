@@ -6,11 +6,15 @@ import { toast } from "sonner";
 
 import { updateAtalhosDoMenu } from "@/app/actions/settings/updateAtalhosDoMenu";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { GrupoDeAjustes } from "@/components/ui/linha-de-ajuste";
 import { useT } from "@/hooks/i18n/useT";
-import { MAX_ATALHOS_DO_MENU, hostDoAtalho, type AtalhoDoMenu } from "@/lib/branding/atalhos-do-menu";
+import {
+  MAX_ATALHOS_DO_MENU,
+  hostDoAtalho,
+  type AtalhoDoMenu,
+} from "@/lib/branding/atalhos-do-menu";
 
 type Linha = { nome: string; url: string };
 
@@ -30,7 +34,9 @@ type Linha = { nome: string; url: string };
 export function AtalhosDoMenuDaInstalacao({ gravados }: { gravados: readonly AtalhoDoMenu[] }) {
   const t = useT();
   const router = useRouter();
-  const [linhas, setLinhas] = useState<Linha[]>(gravados.map((a) => ({ nome: a.nome, url: a.url })));
+  const [linhas, setLinhas] = useState<Linha[]>(
+    gravados.map((a) => ({ nome: a.nome, url: a.url })),
+  );
   const [erros, setErros] = useState<Record<string, string>>({});
   const [isPending, startTransition] = useTransition();
 
@@ -59,22 +65,38 @@ export function AtalhosDoMenuDaInstalacao({ gravados }: { gravados: readonly Ata
   }
 
   return (
-    <form onSubmit={salvar} className="max-w-3xl" data-testid="atalhos-do-menu">
-      <Card className="space-y-4 p-6">
-        <div className="space-y-1">
-          <h2 className="text-base font-semibold">{t("Atalhos no menu")}</h2>
-          <p className="text-sm text-text-muted">
-            {t(
-              "Até 3 links que aparecem no menu lateral de todas as empresas desta instalação e abrem em nova aba. Servem para levar ao outro sistema que você vende junto, a uma central de ajuda ou a um portal de faturas.",
-            )}
-          </p>
-        </div>
-
+    <form onSubmit={salvar} data-testid="atalhos-do-menu">
+      <GrupoDeAjustes
+        titulo={t("Atalhos no menu")}
+        descricao={t(
+          "Até 3 links no menu lateral de todas as empresas, abertos em nova aba. Servem para outro sistema seu, uma central de ajuda ou um portal de faturas.",
+        )}
+        rodape={
+          <>
+            {erros.atalhos && <p className="text-error-fg">{t(erros.atalhos)}</p>}
+            <div className="flex flex-wrap justify-between gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isPending || linhas.length >= MAX_ATALHOS_DO_MENU}
+                onClick={() => setLinhas((atual) => [...atual, { nome: "", url: "" }])}
+              >
+                {t("Adicionar atalho")}
+              </Button>
+              <Button type="submit" disabled={isPending}>
+                {isPending ? t("Salvando…") : t("Salvar atalhos")}
+              </Button>
+            </div>
+          </>
+        }
+      >
         {linhas.length === 0 && (
-          <p className="text-sm text-text-muted">{t("Nenhum atalho. O menu fica como está.")}</p>
+          <p className="px-5 py-8 text-center text-sm text-text-muted">
+            {t("Nenhum atalho. O menu fica como está.")}
+          </p>
         )}
 
-        <ol className="space-y-4">
+        <ol className="divide-y divide-border">
           {linhas.map((linha, i) => {
             const host = hostDoAtalho(linha.url.trim());
             const chaveNome = `atalhos.${i}.nome`;
@@ -82,7 +104,7 @@ export function AtalhosDoMenuDaInstalacao({ gravados }: { gravados: readonly Ata
             const erroNome = erros[chaveNome];
             const erroUrl = erros[chaveUrl];
             return (
-              <li key={i} className="space-y-2 rounded-md border p-3" data-testid={`atalho-${i}`}>
+              <li key={i} className="space-y-2 px-5 py-4" data-testid={`atalho-${i}`}>
                 <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
                   <div className="space-y-1">
                     <Label htmlFor={`atalho-${i}-nome`}>{t("Nome no menu")}</Label>
@@ -96,7 +118,7 @@ export function AtalhosDoMenuDaInstalacao({ gravados }: { gravados: readonly Ata
                       disabled={isPending}
                     />
                     {erroNome && (
-                      <p id={`atalho-${i}-nome-erro`} className="text-xs text-destructive">
+                      <p id={`atalho-${i}-nome-erro`} className="text-xs text-error-fg">
                         {t(erros[chaveNome]!)}
                       </p>
                     )}
@@ -125,7 +147,7 @@ export function AtalhosDoMenuDaInstalacao({ gravados }: { gravados: readonly Ata
                         </span>
                       )}
                     </p>
-                    {erroUrl && <p className="text-xs text-destructive">{t(erros[chaveUrl]!)}</p>}
+                    {erroUrl && <p className="text-xs text-error-fg">{t(erros[chaveUrl]!)}</p>}
                   </div>
                 </div>
                 <div className="flex justify-end">
@@ -146,23 +168,7 @@ export function AtalhosDoMenuDaInstalacao({ gravados }: { gravados: readonly Ata
             );
           })}
         </ol>
-
-        {erros.atalhos && <p className="text-sm text-destructive">{t(erros.atalhos)}</p>}
-
-        <div className="flex flex-wrap justify-between gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={isPending || linhas.length >= MAX_ATALHOS_DO_MENU}
-            onClick={() => setLinhas((atual) => [...atual, { nome: "", url: "" }])}
-          >
-            {t("Adicionar atalho")}
-          </Button>
-          <Button type="submit" disabled={isPending}>
-            {isPending ? t("Salvando…") : t("Salvar atalhos")}
-          </Button>
-        </div>
-      </Card>
+      </GrupoDeAjustes>
     </form>
   );
 }

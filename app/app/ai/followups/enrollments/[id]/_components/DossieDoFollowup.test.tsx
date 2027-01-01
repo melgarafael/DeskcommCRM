@@ -18,6 +18,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { FollowupEnrollmentDossie } from "@/hooks/followup/useFollowupEnrollment";
+import { MOTIVOS_DE_ENCERRAMENTO } from "@/lib/followup/motivos-de-encerramento";
 import type * as DateFnsLocale from "date-fns/locale";
 
 import { DossieDoFollowup } from "./DossieDoFollowup";
@@ -108,5 +109,53 @@ describe("o dossiê não lê falha do motor como contato com o cliente (#2014)",
     const desfecho = screen.getByText(/Desfecho/);
     expect(desfecho.textContent).toContain("Encerrado sem conversão");
     expect(desfecho.textContent).not.toContain("exhausted");
+  });
+});
+
+describe("motivo do encerramento legível (#7533)", () => {
+  const codigos = Object.entries(MOTIVOS_DE_ENCERRAMENTO) as Array<[string, string]>;
+
+  it.each(codigos)("traduz o código %s para frase sem exibir o código cru", (codigo, frase) => {
+    dados.data.last_error = null;
+    dados.data.outcome = null;
+    dados.data.cancel_reason = codigo;
+    try {
+      render(<DossieDoFollowup id={dados.data.id} canWrite={true} />);
+      const motivo = screen.getByText(/^Motivo:/);
+      expect(motivo.textContent).toContain(frase);
+      expect(motivo.textContent).not.toMatch(new RegExp(`\\b${codigo}\\b`));
+    } finally {
+      dados.data.cancel_reason = null;
+    }
+  });
+
+  it("preserva motivo já gravado como frase livre", () => {
+    const fraseLivre = "Cliente pediu para cancelar por telefone";
+    dados.data.last_error = null;
+    dados.data.outcome = null;
+    dados.data.cancel_reason = fraseLivre;
+    try {
+      render(<DossieDoFollowup id={dados.data.id} canWrite={true} />);
+      const motivo = screen.getByText(/^Motivo:/);
+      expect(motivo.textContent).toContain(fraseLivre);
+    } finally {
+      dados.data.cancel_reason = null;
+    }
+  });
+
+  // A nota livre do nó final vira `cancel_reason` (node-handlers.ts), então o
+  // motivo pode ser qualquer texto. Com `in`, "__proto__" casava a herança de
+  // Object e a tela tentava renderizar um objeto, derrubando o dossiê.
+  it.each(["__proto__", "constructor"])("motivo %s sai cru, sem derrubar a tela", (motivoLivre) => {
+    dados.data.last_error = null;
+    dados.data.outcome = null;
+    dados.data.cancel_reason = motivoLivre;
+    try {
+      render(<DossieDoFollowup id={dados.data.id} canWrite={true} />);
+      const motivo = screen.getByText(/^Motivo:/);
+      expect(motivo.textContent).toBe(`Motivo: ${motivoLivre}`);
+    } finally {
+      dados.data.cancel_reason = null;
+    }
   });
 });

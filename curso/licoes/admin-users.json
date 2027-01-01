@@ -276,19 +276,19 @@
           ],
           "clicar": {
             "role": "combobox",
-            "nome": "Filtrar por role"
+            "nome": "Filtrar por papel"
           }
         },
         {
           "id": "p4",
           "titulo": "Somar o filtro de papel",
-          "texto": "O segundo filtro, que começa em \"Todos os roles\", separa as pessoas pelo papel: Admin, Manager, Agente ou Viewer. Ele soma com o filtro de empresa. Aqui, empresa FisioVida e papel Admin mostram quem administra aquela clínica. Para desfazer, volte cada filtro para \"Todos os tenants\" e \"Todos os roles\".",
+          "texto": "O segundo filtro, que começa em \"Todos os papéis\", separa as pessoas pelo papel: Admin, Manager, Agente ou Viewer. Ele soma com o filtro de empresa. Aqui, empresa FisioVida e papel Admin mostram quem administra aquela clínica. Para desfazer, volte cada filtro para \"Todos os tenants\" e \"Todos os roles\".",
           "antes": [
             {
               "acao": "click",
               "alvo": {
                 "role": "combobox",
-                "nome": "Filtrar por role"
+                "nome": "Filtrar por papel"
               }
             },
             {
@@ -311,7 +311,7 @@
             {
               "alvo": {
                 "role": "combobox",
-                "nome": "Filtrar por role"
+                "nome": "Filtrar por papel"
               },
               "rotulo": "Papel escolhido",
               "tipo": "caixa"
@@ -330,7 +330,7 @@
         {
           "id": "p5",
           "titulo": "Quando ninguém aparece",
-          "texto": "Se nenhuma pessoa bate com a busca e os filtros, a lista mostra \"Nenhum usuário encontrado\". Confira se o nome está escrito certo (com acento) ou volte os filtros para \"Todos os tenants\" e \"Todos os roles\".",
+          "texto": "Se nenhuma pessoa bate com a busca e os filtros, a lista mostra \"Nenhum usuário encontrado\". Confira se o nome está escrito certo (com acento) ou volte os filtros para \"Todos os tenants\" e \"Todos os papéis\".",
           "rota": "/admin/users",
           "antes": [
             {

@@ -24,6 +24,7 @@ import { LeadDossier } from "./LeadDossier";
  * português — por isso a asserção do dicionário mora aqui, junto da tela.
  */
 
+vi.mock("@/components/pagamentos/CobrancasDoCliente", () => ({ CobrancasDoCliente: () => null }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (chave: string) => chave }));
 vi.mock("@/hooks/i18n/useLocaleDeData", () => ({ useTagDeIdioma: () => "pt-BR" }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
@@ -63,6 +64,7 @@ vi.mock("./LeadFieldsForm", () => ({ LeadFieldsForm: () => <div data-peca="campo
 vi.mock("./RevisaoDoDocumento", () => ({ RevisaoDoDocumento: () => null }));
 vi.mock("./TarefasDoNegocio", () => ({ TarefasDoNegocio: () => <div data-peca="tarefas" /> }));
 vi.mock("./PropostasDoNegocio", () => ({ PropostasDoNegocio: () => null }));
+vi.mock("./OutrosNegociosDoContato", () => ({ OutrosNegociosDoContato: () => null }));
 vi.mock("./ConversaNoDossie", () => ({ ConversaNoDossie: () => null }));
 vi.mock("./ScoreSlot", () => ({ ScoreSlot: () => null }));
 vi.mock("./OwnerBadge", () => ({ OwnerBadge: () => null }));

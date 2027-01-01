@@ -5,6 +5,7 @@ import { randomId } from "@/lib/random-id";
 import { toast } from "sonner";
 import { useT } from "@/hooks/i18n/useT";
 
+import { esquecerCodigo, lerCodigo } from "@/components/connections/codigo-em-uso";
 import { CodigoVencido, PairingOptions } from "@/components/connections/PairingOptions";
 import type { AceiteDoRiscoNoQrNaTela } from "@/lib/instalacao/aceite-do-risco-no-qr";
 import { Button } from "@/components/ui/button";
@@ -252,8 +253,17 @@ export function ConnectWhatsappClient({
   const mostrouCodigo = useRef(false);
   const receberSessao = useCallback((sessao: SessionInfo) => {
     if (sessao.status === "SCAN_QR_CODE") mostrouCodigo.current = true;
+    // Subindo, conectada ou caída: o código guardado era de outra espera e não vale mais.
+    else esquecerCodigo();
     const venceu = sessao.status === "NOT_STARTED" && mostrouCodigo.current;
     setInfo(venceu ? { ...sessao, status: "FAILED" } : sessao);
+  }, []);
+
+  // Voltou do WhatsApp com um código valendo: a escolha já foi feita, e perguntar de
+  // novo esconde o código que ela está digitando.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (lerCodigo()) setForma("qr");
   }, []);
 
   // 1) Sobe a sessão QUANDO A PESSOA ESCOLHE o código — não ao montar a tela.

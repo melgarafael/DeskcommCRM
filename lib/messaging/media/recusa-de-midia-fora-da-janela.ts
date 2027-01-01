@@ -35,6 +35,7 @@ import { canalAceitaTextoLivreAgora } from "@/lib/channels/janela";
 
 /**
  * Motivo da recusa, ou `null` quando a mídia pode sair agora.
+ * O texto fixo do follow-up usa a mesma resposta, com o motivo dele (`enviar-texto-fixo.ts`).
  *
  * `provider` e `last_inbound_at` vêm do BANCO e não de um palpite: a sessão do
  * canal e a conversa da fronteira. Ler a conversa errada (outro número do mesmo

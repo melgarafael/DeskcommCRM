@@ -10,6 +10,7 @@
  *
  * Cada `it` cai se a guarda dele for revertida.
  */
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -86,14 +87,16 @@ const ETAPAS = [
 function montarPagina() {
   return import("@/app/app/pipelines/[id]/_client").then(({ PipelinePageClient }) =>
     render(
-      <PipelinePageClient
-        pipelineId="p-1"
-        initialName="Comercial 2025"
-        role="admin"
-        funis={[]}
-        funilInicial={FUNIL_LEVE}
-        etapasIniciais={ETAPAS}
-      />,
+      <QueryClientProvider client={new QueryClient()}>
+        <PipelinePageClient
+          pipelineId="p-1"
+          initialName="Comercial 2025"
+          role="admin"
+          funis={[]}
+          funilInicial={FUNIL_LEVE}
+          etapasIniciais={ETAPAS}
+        />
+      </QueryClientProvider>,
     ),
   );
 }

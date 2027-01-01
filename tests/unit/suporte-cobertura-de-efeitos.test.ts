@@ -65,6 +65,9 @@ it("todo handler mutante do app declara guarda de suporte ou é infraestrutura i
   // autenticado pela assinatura ou pelo segredo da propriedade, sem cookie nem ator —
   // a mesma natureza de `webhooks/`. A API de reservas, que aceita sessão, tem a guarda.
   if(path==="app/api/v1/hotelaria/entrada/[token]/route.ts")continue;
+  // O executor dos Trabalhadores (módulo opcional): quem chama é o contêiner, com o segredo próprio dele
+  // conferido em tempo constante por `abrirPortaDoExecutor`, sem cookie nem ator.
+  if(/^app\/api\/v1\/trabalhadores\/executor\//.test(path))continue;
   if(path.includes("/impersonate"))continue; // início/fim autenticam a posse e têm contrato próprio
   const source=ts.createSourceFile(path,readFileSync(path,"utf8"),ts.ScriptTarget.Latest,true);
   // DUAS FORMAS de exportar um handler, e o gate precisa das duas. A varredura

@@ -7,9 +7,20 @@ import {
   salvarConfiguracaoDaInstalacao,
   voltarConfiguracaoAoPadrao,
 } from "@/app/actions/admin/salvarConfiguracaoDaInstalacao";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { InputAction } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
 import type { ChaveDaInstalacao } from "@/lib/instalacao/catalogo";
@@ -37,9 +48,11 @@ export interface LinhaDaInstalacao {
 }
 
 /**
- * De onde o valor em vigor veio. É a pergunta que o operador faz primeiro quando
- * algo não bate — "então de onde está saindo isso?" — e a tela responde sem que
- * ele precise abrir o servidor.
+ * A situação do valor em vigor — só quando ela pede atenção.
+ *
+ * Valor salvo nesta tela não ganha selo: é o esperado, e o campo já o mostra.
+ * Sobram os dois casos que mudam o que a pessoa faz: falta preencher, ou o valor
+ * vem do ambiente do servidor e salvar aqui passa por cima dele.
  */
 export function Origem({
   fonte,
@@ -48,57 +61,41 @@ export function Origem({
   fonte: "banco" | "ambiente" | "ausente";
   idioma: Idioma;
 }) {
-  const t = (s: string) => traduzir(s, idioma);
-  if (fonte === "ausente") {
-    return (
-      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-700 dark:text-amber-400">
-        <span aria-hidden className="size-1.5 rounded-full bg-amber-500" />
-        {t("Não configurado")}
-      </span>
-    );
-  }
-  if (fonte === "banco") {
-    return (
-      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
-        <span aria-hidden className="size-1.5 rounded-full bg-emerald-500" />
-        {t("Definido aqui nesta tela")}
-      </span>
-    );
-  }
-  return (
-    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-text-muted">
-      <span aria-hidden className="size-1.5 rounded-full bg-neutral-400" />
-      {t("Vem do arquivo de instalação do servidor")}
-    </span>
+  if (fonte === "banco") return null;
+  return fonte === "ausente" ? (
+    <Badge variant="warning">{traduzir("Não configurado", idioma)}</Badge>
+  ) : (
+    <Badge variant="neutral">{traduzir("Definido no servidor", idioma)}</Badge>
   );
 }
 
 export function CampoEditavel({ linha, idioma }: { linha: LinhaDaInstalacao; idioma: Idioma }) {
   const t = (s: string) => traduzir(s, idioma);
-  const [valor, setValor] = useState("");
-  const [salvando, comecar] = useTransition();
   const { definicao } = linha;
+  const ehSegredo = definicao.natureza === "segredo";
+  const [valor, setValor] = useState(linha.estado.valorVisivel ?? "");
+  const [confirmando, setConfirmando] = useState(false);
+  const [salvando, comecar] = useTransition();
   // O estado mostrado é LOCAL, inicializado pelo servidor e atualizado pelo
   // corpo da resposta de cada ação.
   //
-  // ⚠️ E NÃO HÁ `router.refresh()` DENTRO DA TRANSIÇÃO — é isso que travava.
-  // A primeira versão deste conserto aplicava `setEstado(r.estado)` e DEPOIS
-  // chamava `router.refresh()` na mesma `startTransition`. O refresh é
-  // atropelado pelos prefetches RSC da barra lateral e nunca completa; como
-  // está DENTRO da transição, ela fica pendente para sempre — e o React retém o
-  // `setEstado` junto até a transição inteira terminar. O retrato da falha no
-  // CI mostrava o campo e o botão `[disabled]` (é o `isPending`), com o estado
-  // velho na tela: a ação não falhou, ela nunca terminou. `revalidatePath` na
-  // própria ação já cuida da coerência da próxima navegação; o refresh aqui não
-  // acrescentava nada além da trava.
+  // ⚠️ E NÃO HÁ `router.refresh()` DENTRO DA TRANSIÇÃO: ele é atropelado pelos
+  // prefetches da barra lateral, nunca completa, e a transição fica pendente para
+  // sempre com o campo `[disabled]`. `revalidatePath` na própria ação já cuida da
+  // próxima navegação.
   const [estado, setEstado] = useState(linha.estado);
+  const mudou = valor.trim() !== (estado.valorVisivel ?? "");
+
+  function aplicar(novo: EstadoParaTela) {
+    setEstado(novo);
+    setValor(novo.valorVisivel ?? "");
+  }
 
   function salvar() {
     comecar(async () => {
       const r = await salvarConfiguracaoDaInstalacao(definicao.chave, valor);
       if (r.ok) {
-        setValor("");
-        setEstado(r.estado);
+        aplicar(r.estado);
         toast.success(t("Pronto, já está valendo."));
       } else {
         toast.error(t(r.erro));
@@ -106,81 +103,94 @@ export function CampoEditavel({ linha, idioma }: { linha: LinhaDaInstalacao; idi
     });
   }
 
-  function limpar() {
+  function tirar() {
+    setConfirmando(false);
     comecar(async () => {
       const r = await voltarConfiguracaoAoPadrao(definicao.chave);
       if (r.ok) {
-        setEstado(r.estado);
-        toast.success(t("Voltou para o valor do arquivo de instalação."));
+        aplicar(r.estado);
+        toast.success(
+          r.estado.configurado ? t("Voltou ao valor do servidor.") : t("Valor apagado."),
+        );
       } else {
         toast.error(t(r.erro));
       }
     });
   }
 
-  const idCampo = `config-${definicao.chave}`;
-  const idAjuda = `${idCampo}-ajuda`;
-
   return (
-    <div className="space-y-2 border-t border-border/60 py-4 first:border-t-0 first:pt-0">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <Label htmlFor={idCampo} className="text-sm font-medium">
-          {t(definicao.rotulo)}
-        </Label>
-        <Origem fonte={estado.fonte} idioma={idioma} />
-      </div>
-
-      <p id={idAjuda} className="text-sm text-text-muted">
-        {t(definicao.explicacao)}
-      </p>
-
-      {estado.configurado && (
-        <p className="text-xs text-text-muted">
-          {definicao.natureza === "segredo"
-            ? `${t("Guardado, terminando em")} ••••${estado.last4 ?? ""}`
-            : `${t("Agora:")} ${estado.valorVisivel}`}
-        </p>
-      )}
-
-      <div className="flex flex-wrap gap-2">
+    <div className="px-5 py-4">
+      <InputAction
+        id={`config-${definicao.chave}`}
+        label={
+          <span className="inline-flex flex-wrap items-center gap-2">
+            {t(definicao.rotulo)}
+            <Origem fonte={estado.fonte} idioma={idioma} />
+          </span>
+        }
+        description={t(definicao.explicacao)}
+        action={
+          <div className="flex gap-2 max-sm:[&>*]:flex-1 sm:[&>*]:h-full!">
+            {/*
+              ⚠️ IDENTIDADE POR CHAVE, e não "o primeiro Salvar da tela": este campo
+              também é desenhado em `/admin/email`, que já tem um "Salvar" antes
+              dele no DOM.
+            */}
+            <Button
+              data-testid={`salvar-${definicao.chave}`}
+              onClick={salvar}
+              disabled={salvando || valor.trim().length === 0 || !mudou}
+            >
+              {salvando ? t("Salvando…") : t("Salvar")}
+            </Button>
+            {estado.fonte === "banco" && (
+              <Button
+                data-testid={`voltar-${definicao.chave}`}
+                variant="outline"
+                onClick={() => setConfirmando(true)}
+                disabled={salvando}
+              >
+                {estado.temNoServidor ? t("Usar o do servidor") : t("Apagar")}
+              </Button>
+            )}
+          </div>
+        }
+      >
         <Input
-          id={idCampo}
-          aria-describedby={idAjuda}
-          type={definicao.natureza === "segredo" ? "password" : "text"}
+          type={ehSegredo ? "password" : "text"}
           autoComplete="off"
+          spellCheck={false}
           value={valor}
           onChange={(e) => setValor(e.target.value)}
-          placeholder={
-            estado.configurado ? t("Escreva para substituir") : t("Escreva para configurar")
-          }
-          className="min-w-0 flex-1"
+          placeholder={ehSegredo && estado.configurado ? `••••${estado.last4 ?? ""}` : undefined}
           disabled={salvando}
         />
-        {/*
-          ⚠️ IDENTIDADE POR CHAVE, e não "o primeiro Salvar da tela". Este campo
-          passou a ser desenhado também em `/admin/email`, que JÁ tem um botão
-          "Salvar" — o do servidor SMTP, e ele vem antes no DOM. Um teste (ou um
-          leitor de tela) que procure por rótulo pega o vizinho: foi o que
-          aconteceu, e o caso reprovou salvando a configuração errada.
-        */}
-        <Button
-          data-testid={`salvar-${definicao.chave}`}
-          onClick={salvar}
-          disabled={salvando || valor.trim().length === 0}
-        >
-          {t("Salvar")}
-        </Button>
-        {estado.fonte === "banco" && (
-          <Button
-            data-testid={`voltar-${definicao.chave}`}
-            variant="outline"
-            onClick={limpar}
-            disabled={salvando}
-          >
-            {t("Voltar ao padrão")}
-          </Button>
-        )}
-      </div>
+      </InputAction>
+
+      <AlertDialog open={confirmando} onOpenChange={setConfirmando}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {estado.temNoServidor ? t("Voltar ao valor do servidor?") : t("Apagar este valor?")}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {estado.temNoServidor
+                ? t(
+                    "O valor salvo nesta tela é apagado, e passa a valer o que está no ambiente do servidor.",
+                  )
+                : t(
+                    "O servidor não tem outro valor para pôr no lugar: o campo fica vazio até você preencher de novo.",
+                  )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("Cancelar")}</AlertDialogCancel>
+            <AlertDialogAction data-testid={`confirmar-voltar-${definicao.chave}`} onClick={tirar}>
+              {estado.temNoServidor ? t("Usar o do servidor") : t("Apagar")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

@@ -412,7 +412,26 @@ CODIGO_ANTES="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || git rev-par
 # Recusa (3), não falha (1): nada foi parado nem trocado, a vigília ainda não
 # foi armada, e o agente lê 3 como "nada a desfazer" — com 1 ele reiniciaria os
 # serviços e o painel diria "voltei" sem ter havido troca (doc de decisão 449).
+# Volta para uma versão que não conhece os trabalhadores de IA: eles saem agora, porque
+# depois do checkout o kit não tem mais o arquivo que os descreve. A conta conectada e a
+# escolha no .env ficam, e eles voltam sozinhos quando a versão os tiver de novo.
+if trabalhadores_ligados && ! git cat-file -e "$TARGET_TAG:$COMPOSE_TRABALHADORES" 2>/dev/null; then
+  c_ylw "  (a versão $TARGET_TAG não tem os trabalhadores de IA: eles param aqui e voltam quando você atualizar)"
+  remover_trabalhadores || true
+  # Se a volta não terminar, isto é a última coisa na tela. Mora aqui, e não em _common.sh:
+  # depois do checkout as funções são as da versão alvo, e o trabalhadores.sh não está no disco.
+  TRABALHADORES_REMOVIDOS=1
+  avisar_da_volta_incompleta() {
+    if [ -z "$TRABALHADORES_REMOVIDOS" ] || [ "$UPDATE_STATUS" = "concluído" ]; then return 0; fi
+    c_ylw "⚠ Os trabalhadores de IA estão parados: a mudança para a $TARGET_TAG não terminou. A conta conectada continua guardada."
+    c_ylw "  Eles voltam sozinhos quando você atualizar o CRM de novo:"
+    c_ylw "    bash hostgator-setup-kit/update.sh"
+  }
+  trap 'diagnostico_de_atualizacao; avisar_da_volta_incompleta' EXIT
+fi
 if ! git checkout --quiet "$TARGET_TAG" 2>&1; then
+  TRABALHADORES_REMOVIDOS=""
+  subir_trabalhadores || avisar_trabalhadores_parados
   refuse "Não consegui trocar para a versão $TARGET_TAG (parece haver mudanças locais que divergem).
      Rode 'git status' pra ver, ou peça ajuda. NÃO mexi no banco nem nos serviços — a versão atual segue no ar."
 fi
@@ -519,6 +538,10 @@ case "$DOWNLOAD_ANTECIPADO" in
     # versão do `.env`, não.
     if [ -n "$CODIGO_ANTES" ] && git checkout --quiet "$CODIGO_ANTES" 2>/dev/null; then
       CODIGO_VOLTOU="o código voltou para a versão anterior"; DE_NOVO=""
+      # As funções em memória são as da versão que não veio, e ela pode não conhecer os trabalhadores.
+      source "$KIT_DIR/_common.sh"
+      TRABALHADORES_REMOVIDOS=""
+      subir_trabalhadores || avisar_trabalhadores_parados
       # Quem já estava na tag (imagem velha, ou --force) só passa da saída de
       # "nada a atualizar" pedindo de novo do mesmo jeito.
       { [ -n "$MESMA_TAG" ] || [ -n "$FORCE" ]; } && DE_NOVO=" --force"
@@ -571,6 +594,7 @@ esac
 # maquina) nao passa por ele em todos os casos — e o desfecho seria a
 # instalacao com as pecas do banco paradas, que foi o que se mediu.
 trap restaurar_servicos EXIT INT TERM HUP
+[ -z "${TRABALHADORES_REMOVIDOS:-}" ] || trap 'restaurar_servicos; avisar_da_volta_incompleta' EXIT
 
 step "Atualizando o banco de dados"
 # O que sobrou de errado no banco, para ser repetido no FIM da execução.
@@ -624,6 +648,7 @@ if [ -f supabase/baseline.sql ]; then
   # O aviso PRIMEIRO: entre pausar e anunciar, quem estivesse com a tela aberta
   # veria o erro do navegador, que e o desfecho que esta onda existe para tirar.
   manutencao_sobe
+  parar_trabalhadores || true
   pausar_o_que_fala_com_o_banco
   # Extensões que o schema exige (idempotente; iguais ao install.sh).
   pg_container postgres:17-alpine psql "$(url_do_schema)" -c \
@@ -1170,6 +1195,8 @@ if [ -n "$ok" ]; then
   # Falhar em gravar não desfaz nada: a guarda segue caindo no sinal do
   # contêiner para arquiteturas que ainda não têm imagens publicadas.
   marcar_instalacao_feita "$TARGET_TAG" || true
+  # Depois de o CRM provar que está de pé, e sem poder desfazer isso.
+  atualizar_trabalhadores || avisar_trabalhadores_parados
   if [ -n "$BANCO_INCOMPLETO" ]; then
     c_ylw "⚠ App no ar e saudável, mas o banco NÃO terminou limpo — o que fazer está no fim desta saída."
   else

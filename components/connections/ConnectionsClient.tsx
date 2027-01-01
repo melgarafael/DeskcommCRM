@@ -28,6 +28,7 @@ import type { ChannelProvider } from "@/lib/channels/capabilities";
 import { usePacingKnobs } from "@/hooks/channels/usePacingKnobs";
 import { AntiBanSheet } from "./AntiBanSheet";
 import { GruposSheet } from "./GruposSheet";
+import { esquecerCodigo } from "./codigo-em-uso";
 import { CodigoVencido, PairingOptions } from "./PairingOptions";
 import { ChannelAcervo } from "./ChannelAcervo";
 import { ProxyDoNumero } from "./ProxyDoNumero";
@@ -1252,6 +1253,8 @@ function QrDialog({
         const s = res.data.status;
         setStatus(s);
         if (s === "SCAN_QR_CODE") setMostrouCodigo(true);
+        // Subindo, conectada ou caída: o código guardado era de outra espera e não vale mais.
+        else esquecerCodigo();
         if (s === "WORKING" && !done.current) {
           done.current = true;
           onConnected();

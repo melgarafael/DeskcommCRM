@@ -15,6 +15,7 @@ import { useCoolingLeadIds } from "@/hooks/leads/useAtRiskLeads";
 import { useReactivations } from "@/hooks/leads/useReactivations";
 import { midpoint } from "@/lib/kanban/fractional-indexing";
 import { ordenarEtapasDoFunil } from "@/lib/kanban/ordem-das-etapas";
+import { resumirResultadosPorEtapa } from "@/lib/kanban/resumo-da-busca";
 import { posicaoNoFimDaEtapa, proximoNaEtapaInteira } from "@/lib/kanban/vizinho-na-etapa";
 import { compararNaEtapa, posicaoNoTopoDaEtapa } from "@/lib/kanban/entrada-na-etapa";
 import { decideMotivoDaPerda } from "@/lib/leads/motivo-da-perda";
@@ -70,6 +71,7 @@ interface KanbanBoardProps {
    * É a razão de o funil arquivado ser abrível sem desarquivar.
    */
   somenteLeitura?: boolean;
+  buscaAtiva?: boolean;
 }
 
 function groupLeadsByStage(stages: Stage[], leads: Lead[]): Map<string, Lead[]> {
@@ -121,6 +123,7 @@ export function KanbanBoard({
   denso = false,
   corNaColuna = false,
   somenteLeitura = false,
+  buscaAtiva = false,
 }: KanbanBoardProps) {
   const t = useT();
   const useExternal = stagesProp !== undefined && leadsProp !== undefined;
@@ -239,6 +242,45 @@ export function KanbanBoard({
     return groupLeadsByStage(etapasDoQuadro, data.leads);
   }, [data, etapasDoQuadro]);
 
+  const quadroRef = useRef<HTMLDivElement>(null);
+
+  const resumoDaBusca = useMemo(
+    () => (buscaAtiva && grouped ? resumirResultadosPorEtapa(etapasDoQuadro, grouped) : null),
+    [buscaAtiva, grouped, etapasDoQuadro],
+  );
+
+  const irParaEtapa = useCallback((stageId: string) => {
+    const quadro = quadroRef.current;
+    if (!quadro) return;
+    const colunas = quadro.querySelectorAll<HTMLElement>("[data-etapa-do-quadro]");
+    let alvo: HTMLElement | null = null;
+    for (const col of colunas) {
+      if (col.dataset.etapaDoQuadro === stageId) {
+        alvo = col;
+        break;
+      }
+    }
+    if (!alvo) return;
+    const quadroRect = quadro.getBoundingClientRect();
+    const colunaRect = alvo.getBoundingClientRect();
+    const destino = Math.max(
+      0,
+      quadro.scrollLeft +
+        (colunaRect.left - quadroRect.left) -
+        (quadro.clientWidth - colunaRect.width) / 2,
+    );
+    const reduzido =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (typeof quadro.scrollTo === "function") {
+      quadro.scrollTo({ left: destino, top: 0, behavior: reduzido ? "auto" : "smooth" });
+    } else {
+      quadro.scrollLeft = destino;
+      quadro.scrollTop = 0;
+    }
+  }, []);
+
   // Um conjunto por vez, e não um card por vez: o board recebe o resultado do
   // gesto já resolvido pela coluna (um card, um intervalo, a etapa inteira). A
   // versão anterior só sabia alternar UM id, e é por isso que "selecionar tudo"
@@ -269,13 +311,12 @@ export function KanbanBoard({
     (args: MoveArgs) => {
       const etapa = dataAtual.current?.stages.find((s) => s.id === args.stageId);
       const lead = dataAtual.current?.leads.find((l) => l.id === args.leadId);
-      // O motivo na linha só vale para o card que JÁ está perdido (reordenar na
-      // coluna de perda). O reaberto volta a `open` com o `lost_reason` da perda
-      // anterior — `fn_crm_lead_close_on_stage` não o limpa —, e reaproveitá-lo
-      // gravaria a perda nova com a causa da antiga.
-      const motivoAtual =
-        lead && (lead.status === "lost" || lead.stage_id === args.stageId) ? lead.lost_reason : null;
-      if (!decideMotivoDaPerda({ etapaDeDestino: etapa, motivoAtual }).ok) {
+      const veredito = decideMotivoDaPerda({
+        etapaDeDestino: etapa,
+        motivoAtual: lead?.lost_reason ?? null,
+        statusAtual: lead?.status ?? null,
+      });
+      if (!veredito.ok) {
         setPerdaPendente(args);
         return;
       }
@@ -395,6 +436,47 @@ export function KanbanBoard({
 
   return (
     <DragDropContext onDragEnd={handleDragEnd}>
+      {resumoDaBusca && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="resumo-busca-quadro"
+          className="flex shrink-0 items-center gap-1.5 px-4 text-xs text-text-muted max-md:overflow-x-auto md:flex-wrap"
+        >
+          {resumoDaBusca.total === 0 ? (
+            <span className="py-1 font-medium">{t("Nenhum resultado para esta busca.")}</span>
+          ) : (
+            <>
+              <span className="shrink-0 whitespace-nowrap font-medium">
+                {resumoDaBusca.total === 1
+                  ? t("1 resultado em:")
+                  : t("{n} resultados em:").replace("{n}", String(resumoDaBusca.total))}
+              </span>
+              {resumoDaBusca.etapas.map(({ stage, quantidade }) => (
+                <button
+                  key={stage.id}
+                  type="button"
+                  onClick={() => irParaEtapa(stage.id)}
+                  data-testid={`resultado-busca-etapa-${stage.id}`}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-surface px-2.5 py-1 text-xs font-medium text-text transition-colors hover:border-accent hover:bg-accent/10 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {stage.color && (
+                    <span
+                      className="h-2 w-2 shrink-0 rounded-full"
+                      style={{ backgroundColor: stage.color }}
+                      aria-hidden
+                    />
+                  )}
+                  <span className="max-w-[12rem] truncate">{stage.name}</span>
+                  <span className="rounded-full bg-muted px-1.5 text-[11px] text-text-muted tabular-nums">
+                    {quantidade}
+                  </span>
+                </button>
+              ))}
+            </>
+          )}
+        </div>
+      )}
       {/* UM contêiner de rolagem só, nos dois eixos. Rolar cada coluna por
           conta própria seria o desenho "Trello", mas o @hello-pangea/dnd não
           suporta Droppable rolável dentro de outro contêiner rolável ("nested
@@ -411,6 +493,7 @@ export function KanbanBoard({
           "o quadro cabe na tela"). O respiro até os filtros vem do `gap-4` da
           página. */}
       <div
+        ref={quadroRef}
         className="flex min-h-0 flex-1 items-start gap-3 overflow-auto px-4 pb-4"
         data-quadro-do-funil
       >

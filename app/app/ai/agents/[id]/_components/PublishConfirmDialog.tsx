@@ -112,6 +112,7 @@ const ROTULO_DO_CAMPO: Record<Campo, string> = {
   followup: "Follow-up",
   voz_enabled: "Enviar nota de voz, não só texto",
   voz_quando: "Quando falar",
+  voz_max_por_conversa: "Máximo de notas de voz por conversa em 24 horas",
 };
 
 /** As opções de "Quando falar", com as frases do seletor do formulário. */

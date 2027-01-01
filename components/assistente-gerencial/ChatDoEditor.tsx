@@ -24,13 +24,17 @@ export function ChatDoEditor<T>({
   sessao,
   rascunho,
   aplicar,
+  desfazerEdicao,
   iguais,
+  aoFlutuar,
 }: {
-  superficie: "followup" | "automation";
+  superficie: "followup" | "automation" | "studio";
+  aoFlutuar?: (aberta: boolean) => void;
   id: string | null;
   sessao: SessaoDoEditor;
   rascunho: T;
-  aplicar: (valor: T) => void;
+  aplicar: (valor: T) => void | boolean;
+  desfazerEdicao?: (anterior: T) => boolean;
   iguais?: (a: T, b: T) => boolean;
 }) {
   const t = useT();
@@ -53,8 +57,15 @@ export function ChatDoEditor<T>({
   const campo = useRef<HTMLTextAreaElement>(null);
   const pedido = useRef<AbortController | null>(null);
   const montado = useRef(false);
+  useEffect(() => {
+    aoFlutuar?.(aberto && flutuante);
+  }, [aberto, flutuante, aoFlutuar]);
   const titulo =
-    superficie === "followup" ? t("Assistente do fluxo") : t("Assistente da automação");
+    superficie === "studio"
+      ? t("Assistente do Studio")
+      : superficie === "followup"
+        ? t("Assistente do fluxo")
+        : t("Assistente da automação");
 
   useEffect(() => {
     montado.current = true;
@@ -120,9 +131,13 @@ export function ChatDoEditor<T>({
     avisar("");
     try {
       const { data } = await apiClient.post<Resposta<T>>(
-        `/api/v1/assistente-gerencial/${fluxo ? "fluxo" : "automacao"}`,
+        `/api/v1/assistente-gerencial/${superficie === "studio" ? "mapa" : fluxo ? "fluxo" : "automacao"}`,
         {
-          ...(fluxo ? { flow_id: id, grafo: antes } : { regra_id: id, ...antes }),
+          ...(superficie === "studio"
+            ? { espaco_id: id, mapa: antes }
+            : fluxo
+              ? { flow_id: id, grafo: antes }
+              : { regra_id: id, ...antes }),
           organizacao_da_aba: sessao.organizacao,
           usuario_da_aba: sessao.usuario,
           mensagens: proximas,
@@ -160,20 +175,22 @@ export function ChatDoEditor<T>({
     const atual = iguais
       ? iguais(rascunho, esperado)
       : JSON.stringify(rascunho) === JSON.stringify(esperado);
-    if (!atual) {
+    const alterar = aplicada && desfazerEdicao ? desfazerEdicao : aplicar;
+    if (!atual || alterar(aplicada ? antes : depois) === false) {
       avisar(t("O rascunho mudou. Repita o pedido para usar a versão atual."));
       propor(null);
       return;
     }
-    aplicar(aplicada ? antes : depois);
     propor(aplicada ? null : { ...alteracao, aplicada: true });
     avisar(aplicada ? t("Última edição da IA desfeita.") : t("Rascunho atualizado · não salvo"));
   }
 
   const placeholder =
-    superficie === "followup"
-      ? t("Pergunte ou peça alterações no fluxo...")
-      : t("Pergunte ou peça alterações na automação...");
+    superficie === "studio"
+      ? t("Pergunte ou peça alterações no mapa...")
+      : superficie === "followup"
+        ? t("Pergunte ou peça alterações no fluxo...")
+        : t("Pergunte ou peça alterações na automação...");
   const barra =
     "mx-auto w-full max-w-[510px] rounded-2xl border border-border bg-card py-2 pr-3 pl-1 shadow-lg sm:py-3 sm:pr-4 sm:pl-2";
   const posicaoDaBarra =
@@ -260,7 +277,13 @@ export function ChatDoEditor<T>({
             className={`flex shrink-0 items-center justify-between gap-2 border-b border-border bg-card px-3 ${flutuante ? "cursor-grab touch-none py-2 select-none active:cursor-grabbing" : "py-1"}`}
           >
             <span className="flex min-w-0 items-center gap-2 text-sm font-medium text-text">
-              {!flutuante && <Robot size={18} className="hidden shrink-0 text-text-muted @min-[18rem]:block" aria-hidden />}
+              {!flutuante && (
+                <Robot
+                  size={18}
+                  className="hidden shrink-0 text-text-muted @min-[18rem]:block"
+                  aria-hidden
+                />
+              )}
               <span className="min-w-0 truncate">{titulo}</span>
             </span>
             <div className="flex shrink-0 items-center gap-1">
@@ -277,7 +300,9 @@ export function ChatDoEditor<T>({
                 className="gap-1.5 px-2 text-text-muted"
               >
                 <ArrowSquareOut size={17} aria-hidden />
-                <span className="hidden @min-[18rem]:inline">{flutuante ? t("Expandir") : t("Janela")}</span>
+                <span className="hidden @min-[18rem]:inline">
+                  {flutuante ? t("Expandir") : t("Janela")}
+                </span>
               </Button>
               <Button
                 type="button"
@@ -350,9 +375,7 @@ export function ChatDoEditor<T>({
               }}
               className="block max-h-32 min-h-[46px] w-full resize-none border-0 bg-transparent px-1 py-1 text-base leading-relaxed text-text outline-hidden placeholder:text-text-muted focus-visible:ring-0 disabled:opacity-55 md:text-sm"
             />
-            <div className="mt-1 flex items-center justify-end gap-2">
-              {envio}
-            </div>
+            <div className="mt-1 flex items-center justify-end gap-2">{envio}</div>
           </form>
         </div>
       </div>

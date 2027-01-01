@@ -84,7 +84,7 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
   {
     href: "/admin/dashboard",
     label: "Dashboard",
-    description: "Visão geral da instalação: números do dia e saúde dos serviços",
+    description: "Números do dia, alertas, uso e custo por empresa",
     group: "operacao",
     icon: Gauge,
   },
@@ -138,13 +138,6 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     description: "Quem tem poder de plataforma nesta instalação",
     group: "clientes",
     icon: ShieldCheck,
-  },
-  {
-    href: "/admin/usage",
-    label: "Usage",
-    description: "Consumo de IA e de mensagens por empresa",
-    group: "clientes",
-    icon: ChartBar,
   },
 
   // ── Canais e integrações da instalação ────────────────────────────────────
@@ -238,6 +231,99 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
     modulo: "cobranca",
   },
 ];
+
+/**
+ * O QUE ESTÁ DENTRO DAS TELAS: a aba de cada uma, com o endereço que a abre.
+ *
+ * Entra só quando a pessoa digita na busca. Sem isto, assunto que virou aba some
+ * da procura: "smtp" acharia E-mail, e "chave do WhatsApp" não acharia nada. Aba
+ * nova entra aqui junto com ela; quem cobra é
+ * `tests/unit/admin-navegacao-completude.test.ts`.
+ */
+export const ABAS_DO_ADMIN: readonly AdminDestination[] = [
+  {
+    href: "/admin/dashboard?aba=uso",
+    label: "Uso e custo",
+    description: "Dashboard: consumo de IA e de mensagens por empresa (usage)",
+    group: "operacao",
+    icon: ChartBar,
+  },
+  {
+    href: "/admin/email?aba=servico-externo",
+    label: "Serviço externo de e-mail",
+    description: "E-mail: envio pela Resend, com chave e remetente",
+    group: "canais",
+    icon: EnvelopeSimple,
+  },
+  {
+    href: "/admin/email?aba=servidor-proprio",
+    label: "Servidor próprio de e-mail",
+    description: "E-mail: SMTP, porta, usuário e senha",
+    group: "canais",
+    icon: EnvelopeSimple,
+  },
+  {
+    href: "/admin/marca?aba=aparencia",
+    label: "Tema e CSS",
+    description: "Marca: tema da plataforma e CSS personalizado",
+    group: "plataforma",
+    icon: Palette,
+  },
+  {
+    href: "/admin/marca?aba=menu",
+    label: "Atalhos no menu",
+    description: "Marca: links que aparecem no menu de todas as empresas",
+    group: "plataforma",
+    icon: Palette,
+  },
+  {
+    href: "/admin/configuracao?aba=whatsapp",
+    label: "Credenciais do WhatsApp",
+    description: "Credenciais: chaves entre o sistema e o serviço que conecta os números",
+    group: "plataforma",
+    icon: Lock,
+  },
+  {
+    href: "/admin/configuracao?aba=servidor",
+    label: "Valores do servidor",
+    description: "Credenciais: banco de dados, fila de tarefas e chaves de segurança",
+    group: "plataforma",
+    icon: Lock,
+  },
+  {
+    href: "/admin/sistema?aba=regras",
+    label: "Regras do atendimento",
+    description: "Recursos opcionais: gasto de IA, assinatura, promessas e aceite do QR Code",
+    group: "plataforma",
+    icon: Gear,
+  },
+  {
+    href: "/admin/sistema?aba=empresas",
+    label: "Recursos por empresa",
+    description: "Recursos opcionais: o que cada empresa usa e a IA das empresas novas",
+    group: "plataforma",
+    icon: Gear,
+  },
+  {
+    href: "/admin/sistema?aba=servidor",
+    label: "Integrações do servidor",
+    description: "Recursos opcionais: videochamada, telefonia, notificação, lojas e anúncios",
+    group: "plataforma",
+    icon: Gear,
+  },
+];
+
+/** Um recurso opcional, como o layout do painel o entrega à busca. */
+export interface RecursoNaBusca {
+  href: string;
+  label: string;
+  description: string;
+}
+
+/** Os recursos opcionais como destinos: levam à linha deles, não só à tela. */
+export function recursosNaBusca(recursos: readonly RecursoNaBusca[]): AdminDestination[] {
+  return recursos.map((r) => ({ ...r, group: "plataforma", icon: Gear }));
+}
 
 /**
  * O que o menu e a busca mostram: mesma lista, mesmo filtro de módulo.

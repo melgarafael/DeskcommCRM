@@ -269,8 +269,8 @@ const schema = z.object({
   //
   // Mesmo desenho de WACALLS_API_BASE_URL: NUNCA `required()`. Vazio = a
   // instalação não oferece videochamada e o botão "Vídeo" não aparece no
-  // header da conversa (esconde, nunca erro). Quem lê é `servidorDeVideo()`
-  // em `lib/video/jitsi.ts`.
+  // header da conversa (esconde, nunca erro). É o PISO: a chave e o endereço
+  // salvos em /admin/sistema vencem (`lib/video/servidor.ts`).
   //
   // `https://meet.jit.si` (público; desde 24/08/2023 quem abre a sala entra
   // com conta Google/GitHub/Facebook, o convidado não) ou o servidor próprio em
@@ -396,6 +396,9 @@ const schema = z.object({
   // só a aceita em loopback E com o próprio app em loopback: numa VPS ela é
   // ignorada, com log. Vazio = as URLs oficiais do provedor.
   COBRANCA_API_BASE_URL_TESTE: z.string().optional().default(""),
+  // O mesmo, para a conta de recebimento da EMPRESA (lib/pagamentos/instalacao.ts):
+  // outra variável porque são duas credenciais e dois dublês.
+  PAGAMENTOS_API_BASE_URL_TESTE: z.string().optional().default(""),
   // Destinos internos que o DONO DA INSTALAÇÃO autoriza (decisão 22-d, #1004):
   // IPv4 e faixas CIDR IPv4 que a saída pode alcançar mesmo sendo rede interna,
   // e só para destinos que a própria INSTALAÇÃO configura (nunca o endereço que
@@ -618,6 +621,16 @@ const schema = z.object({
    * irmãs — quem interpreta é `lib/retencao/politica.ts`. Padrão 90, piso 7.
    */
   HOTELARIA_RECEBIMENTOS_RETENCAO_DIAS: z.string().optional().default(""),
+  /**
+   * Tarefas e relatórios do Trabalhadores (módulo opcional, migration 9842).
+   * `z.string()` pela MESMA razão das irmãs. Padrão 365, piso 90.
+   */
+  TRABALHADORES_RETENCAO_DIAS: z.string().optional().default(""),
+  /**
+   * O segredo entre o app e o programa que executa as tarefas (kit `trabalhadores.sh`, que o gera).
+   * Vazio ou com menos de 32 caracteres: as rotas do executor não existem, e o app sobe normalmente.
+   */
+  TRABALHADORES_SECRET: z.string().optional().default(""),
 
   // LGPD export (S-08.04)
   LGPD_SIGNING_KEY: z.string().optional().default(""),

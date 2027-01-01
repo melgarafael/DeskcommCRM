@@ -29,6 +29,13 @@ export const HREF_MINHAS_TAREFAS = "/app/tasks?assigned_to=me";
 export const PRIORIDADES_DA_TAREFA = ["low", "medium", "high", "urgent"] as const;
 export type PrioridadeDaTarefa = (typeof PRIORIDADES_DA_TAREFA)[number];
 
+/**
+ * O TIPO da tarefa: a ação que ela pede. Opcional — nulo é "sem tipo", como
+ * toda tarefa criada antes da coluna existir. O título continua livre.
+ */
+export const TIPOS_DA_TAREFA = ["call", "meeting", "visit", "email", "whatsapp", "proposal", "other"] as const;
+export type TipoDaTarefa = (typeof TIPOS_DA_TAREFA)[number];
+
 export const SITUACOES_DA_TAREFA = ["pending", "in_progress", "done", "cancelled"] as const;
 export type SituacaoDaTarefa = (typeof SITUACOES_DA_TAREFA)[number];
 
@@ -119,6 +126,7 @@ export interface Tarefa {
   due_date: string | null;
   priority: PrioridadeDaTarefa;
   status: SituacaoDaTarefa;
+  task_type?: TipoDaTarefa | null;
   lead_id: string | null;
   contact_id: string | null;
   /**
@@ -156,6 +164,11 @@ export interface Tarefa {
    * `lib/tarefas/setor-da-tarefa.ts`.
    */
   setor?: SetorDaTarefa | null;
+  /**
+   * DERIVADO: a missão dos Trabalhadores de IA que criou a tarefa. Só vem para quem pode abri-la, quando a tela pede
+   * `?com_missao=true`.
+   */
+  missao_id?: string;
 }
 
 export interface NovaTarefa {
@@ -164,6 +177,7 @@ export interface NovaTarefa {
   due_date?: string | null;
   priority?: PrioridadeDaTarefa;
   status?: SituacaoDaTarefa;
+  task_type?: TipoDaTarefa | null;
   lead_id?: string | null;
   contact_id?: string | null;
   /** A demanda do atendimento a que a tarefa fica presa (#2818). */

@@ -65,7 +65,11 @@ import {
   type FaturacaoDoNegocio,
 } from "@/lib/leads/faturacao";
 import { moveARecorrenciaNoFecho } from "@/lib/financeiro/recorrencia-do-fecho";
-import { decideMotivoDaPerda, recusaDeMotivoDaPerdaPeloBanco } from "@/lib/leads/motivo-da-perda";
+import {
+  decideMotivoDaPerda,
+  MOTIVO_DA_TRANSFERENCIA,
+  recusaDeMotivoDaPerdaPeloBanco,
+} from "@/lib/leads/motivo-da-perda";
 import { recusaDeCopiaAbertaPeloBanco } from "@/lib/leads/copia-aberta-no-funil";
 import { motivosDaCategoria } from "@/lib/leads/motivos-de-perda-do-funil";
 import type { CreateLeadInput, UpdateLeadInput } from "@/lib/schemas";
@@ -514,7 +518,7 @@ export interface CountLeadsQuery {
 
 export interface CountLeadsResult {
   total: number;
-  /** Só quando a consulta não filtra por status: o mesmo total, aberto por status. */
+  /** Só quando a consulta não filtra por status: a troca de funil não entra em lost. */
   by_status?: { open: number; won: number; lost: number };
   /** Só com `por_etapa`: uma linha por etapa do funil, na ordem do quadro. Só ids e números. */
   por_etapa?: Array<{ stage_id: string; total: number }>;
@@ -561,6 +565,11 @@ export async function countLeadsHandler(
     if (q.pipeline_id) query = query.eq("pipeline_id", q.pipeline_id);
     if (etapa) query = query.eq("stage_id", etapa);
     if (status) query = query.eq("status", status);
+    // Só by_status.lost mede perdas. O filtro explícito continua contando os
+    // registros da lista. Um neq sozinho descartaria também as perdas sem motivo.
+    if (status === "lost" && !q.status) {
+      query = query.or(`lost_reason.is.null,lost_reason.neq.${MOTIVO_DA_TRANSFERENCIA}`);
+    }
     if (q.owner_user_id) query = query.eq("owner_user_id", q.owner_user_id);
     if (q.contact_id) query = query.eq("contact_id", q.contact_id);
     const { count, error } = await query;
@@ -1730,6 +1739,12 @@ export interface MoveLeadAdminInput {
    * (issue #1536) — espelho do `lost_reason`, mesma disciplina de escrita.
    */
   won_reason?: string | null;
+  /**
+   * O que quem decidiu viu: se o negócio já não está assim, nada é escrito e a
+   * resposta é 409. Ausentes, vale só a corrida entre a leitura e a escrita.
+   */
+  expected_updated_at?: string;
+  expected_stage_id?: string;
 }
 
 export async function moveLeadHandler(
@@ -1755,6 +1770,15 @@ export async function moveLeadHandler(
       undefined,
       ctx.requestId,
       traduzir("Lead não encontrado.", ctx.idioma ?? "pt-BR"),
+    );
+  }
+  if (input.expected_stage_id !== undefined && input.expected_stage_id !== lead.stage_id) {
+    throw new ApiError(
+      409,
+      "lead_stage_changed_concurrent",
+      undefined,
+      ctx.requestId,
+      traduzir("Lead foi modificado concorrentemente.", ctx.idioma ?? "pt-BR"),
     );
   }
   // Mover negócio de pessoal é escrita para fora da operação (spec 21, etapa 12).
@@ -1909,6 +1933,7 @@ export async function moveLeadHandler(
     etapaDeDestino: stage,
     motivo: input.lost_reason,
     motivoAtual: (lead as { lost_reason?: string | null }).lost_reason ?? null,
+    statusAtual: (lead as { status?: string }).status ?? null,
     idioma: ctx.idioma,
   });
   if (!veredito.ok) {
@@ -1935,7 +1960,9 @@ export async function moveLeadHandler(
           : {}),
       })
       .eq("id", leadId)
-      .eq("updated_at", lead.updated_at)
+      .eq("organization_id", ctx.organization_id)
+      // Quem compara é o banco: a coluna guarda microssegundos, o texto do chamador pode vir em outro fuso.
+      .eq("updated_at", input.expected_updated_at ?? lead.updated_at)
       .select("*"),
     ctx.actor,
   ).maybeSingle();

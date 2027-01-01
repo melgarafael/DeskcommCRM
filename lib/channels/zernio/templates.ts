@@ -24,7 +24,13 @@
  * `components` viaja CRU na LEITURA — é a entrada de `deriveTemplateContract`, e
  * normalizá-lo criaria o "derivado guardado" que a fase do contract_hash existe
  * para eliminar. Na ESCRITA há uma única exceção, medida contra a API e
- * documentada em `paraEscrita`: a chave `type`.
+ * documentada em `paraEscrita`: os discriminadores em minúscula.
+ *
+ * ─── API v2 (11/12/2026) ────────────────────────────────────────────────────
+ *
+ * `/v2/channels/whatsapp/{accountId}/templates`: a conta vai no CAMINHO (na v1
+ * ia na consulta e no corpo), a lista vem em páginas, e editar/apagar é pelo id
+ * da Meta de cada variante de idioma, não pelo nome — por isso `idDaVariante`.
  */
 import type {
   ChannelTemplate,
@@ -33,11 +39,14 @@ import type {
   ChannelTenantScope,
 } from "../types";
 
+import { chamarV2, detalheDoErro, marcaDaPlataforma, proximoCursor, type PaginaDaV2 } from "./api-v2";
 import { resolveZernioCreds } from "./credentials";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /** A forma que a API devolve, traduzida para o vocabulário neutro. */
 interface RawTemplate {
+  /** O id da Meta desta variante de idioma (v2). */
+  id?: string;
   name?: string;
   language?: string;
   status?: string;
@@ -59,7 +68,8 @@ function toNeutral(t: RawTemplate): ChannelTemplate {
     category: t.category ?? null,
     components: Array.isArray(t.components) ? t.components : [],
     rejectedReason: t.rejected_reason ?? t.rejectedReason ?? null,
-    parameterFormat: t.parameter_format ?? t.parameterFormat ?? null,
+    // A v2 escreve em minúscula (`named`); o contrato compara com `NAMED`.
+    parameterFormat: (t.parameter_format ?? t.parameterFormat ?? null)?.toUpperCase() ?? null,
   };
 }
 
@@ -83,7 +93,10 @@ function paraEscrita(components: unknown[]): unknown[] {
   return components.map((c) => {
     if (!c || typeof c !== "object") return c;
     const obj = c as Record<string, unknown>;
-    const normalizado = typeof obj.type === "string" ? { ...obj, type: obj.type.toLowerCase() } : obj;
+    const normalizado: Record<string, unknown> = typeof obj.type === "string" ? { ...obj, type: obj.type.toLowerCase() } : obj;
+    // A v2 discrimina também o `format` do cabeçalho (`'text' | 'image' | …`), e a
+    // tela o escreve em maiúscula como a plataforma devolve (`IMAGE`).
+    if (typeof normalizado.format === "string") normalizado.format = normalizado.format.toLowerCase();
     // O botão tem o MESMO discriminador, um nível abaixo: `QUICK_REPLY` volta
     // `400 Invalid discriminator value. Expected 'quick_reply' | 'url' | …`.
     // Medido em 02/10/2026 criando um modelo com botões pela mesma função da
@@ -117,6 +130,9 @@ async function creds(escopo: EscopoDaConta) {
   return c;
 }
 
+/** Teto de páginas da lista: 100 por página, 2.000 variantes — muito além de qualquer WABA real. */
+const PAGINAS_DA_LISTA = 20;
+
 /**
  * Chamada autenticada, com o erro da plataforma preservado.
  *
@@ -126,39 +142,64 @@ async function creds(escopo: EscopoDaConta) {
  */
 async function call<T>(
   escopo: EscopoDaConta,
-  path: string,
-  init: { method: string; body?: unknown; query?: Record<string, string> },
+  caminho: (accountId: string) => string,
+  init: {
+    method: "GET" | "POST" | "PATCH" | "DELETE";
+    body?: unknown;
+    query?: Record<string, string | undefined>;
+    idempotente?: boolean;
+  },
 ): Promise<T> {
   const c = await creds(escopo);
-  const qs = new URLSearchParams({ accountId: c.accountId, ...(init.query ?? {}) });
-  const res = await fetch(`${c.baseUrl}${path}?${qs}`, {
-    method: init.method,
-    headers: {
-      Authorization: `Bearer ${c.apiKey}`,
-      ...(init.body ? { "Content-Type": "application/json" } : {}),
-    },
-    ...(init.body ? { body: JSON.stringify({ accountId: c.accountId, ...init.body }) } : {}),
+  const r = await chamarV2<T>(c, init.method, caminho(encodeURIComponent(c.accountId)), {
+    corpo: init.body,
+    consulta: init.query,
+    idempotente: init.idempotente,
   });
-
-  const json = (await res.json().catch(() => null)) as
-    | (Record<string, unknown> & { error?: string; code?: string; success?: boolean })
-    | null;
-
-  if (!res.ok || json?.success === false) {
-    const detalhe = json?.code ? `${json.code}: ${json.error ?? ""}` : (json?.error ?? res.statusText);
-    throw new Error(`zernio_template_failed: ${res.status} ${detalhe}`.trim());
+  if (!r.ok) {
+    throw new Error(
+      `zernio_template_failed: ${r.status} ${detalheDoErro(r.erro, r.statusText)}${marcaDaPlataforma(r.erro)}`.trim(),
+    );
   }
-  return json as T;
+  return (r.json ?? {}) as T;
+}
+
+const base = (accountId: string) => `/channels/whatsapp/${accountId}/templates`;
+
+/** Todas as variantes, página a página (filtradas por nome/idioma quando dados). */
+async function listar(escopo: EscopoDaConta, filtro: { name?: string; language?: string } = {}): Promise<RawTemplate[]> {
+  const todas: RawTemplate[] = [];
+  let cursor: string | undefined;
+  for (let pagina = 0; pagina < PAGINAS_DA_LISTA; pagina++) {
+    const j = await call<PaginaDaV2<RawTemplate>>(escopo, base, {
+      method: "GET",
+      query: { limit: "100", cursor, name: filtro.name, language: filtro.language },
+    });
+    todas.push(...(Array.isArray(j.data) ? j.data : []));
+    const proximo = proximoCursor(j);
+    if (!proximo) break;
+    cursor = proximo;
+  }
+  return todas;
+}
+
+/**
+ * O id da Meta da variante `name` + `language` — a v2 edita e apaga por ele.
+ * Sem a variante, a recusa diz o mesmo que a plataforma diria (404).
+ */
+async function idDaVariante(escopo: EscopoDaConta, name: string, language: string): Promise<string> {
+  const variante = (await listar(escopo, { name, language })).find(
+    (t) => t.name === name && t.language === language && typeof t.id === "string" && t.id !== "",
+  );
+  if (!variante?.id) {
+    throw new Error(`zernio_template_failed: 404 template_not_found: ${name} (${language}) não existe nesta conta`);
+  }
+  return variante.id;
 }
 
 export const zernioTemplateOps: ChannelTemplateOps = {
   async list({ organizationId, sessionRef }): Promise<ChannelTemplate[]> {
-    const j = await call<{ templates?: RawTemplate[] }>(
-      { organizationId, sessionRef },
-      "/v1/whatsapp/templates",
-      { method: "GET" },
-    );
-    return (j.templates ?? []).map(toNeutral);
+    return (await listar({ organizationId, sessionRef })).map(toNeutral);
   },
 
   async create({ organizationId, sessionRef, draft }): Promise<ChannelTemplate> {
@@ -166,21 +207,19 @@ export const zernioTemplateOps: ChannelTemplateOps = {
     // com código. Não duplicamos a regra aqui: regra copiada é regra que
     // envelhece separado da fonte, e o custo de descobrir tarde é um erro
     // claro em vez de um erro nosso, inventado.
-    const j = await call<{ template?: RawTemplate; data?: RawTemplate }>(
-      { organizationId, sessionRef },
-      "/v1/whatsapp/templates",
-      {
-        method: "POST",
-        body: {
-          name: draft.name,
-          category: draft.category,
-          language: draft.language,
-          components: paraEscrita(draft.components),
-          ...(draft.parameterFormat ? { parameterFormat: draft.parameterFormat } : {}),
-        },
+    const j = await call<RawTemplate>({ organizationId, sessionRef }, base, {
+      method: "POST",
+      idempotente: true,
+      body: {
+        name: draft.name,
+        category: draft.category,
+        language: draft.language,
+        components: paraEscrita(draft.components),
+        // A v2 aceita `positional` | `named`, em minúscula.
+        ...(draft.parameterFormat ? { parameterFormat: draft.parameterFormat.toLowerCase() } : {}),
       },
-    );
-    return toNeutral(j.template ?? j.data ?? (j as RawTemplate));
+    });
+    return toNeutral(j);
   },
 
   /**
@@ -193,34 +232,31 @@ export const zernioTemplateOps: ChannelTemplateOps = {
    * checar `status` antes de chamar significaria adivinhar uma regra que muda
    * sem avisar, e negar uma edição que a plataforma teria aceito. O erro sobe
    * com o texto dela, que é o que diz ao operador o que fazer.
+   *
+   * A v2 não muda a CATEGORIA de um modelo existente ("name, language and
+   * category cannot change"). Pedir isso falha aqui, com o motivo, em vez de
+   * mandar um campo que ela recusaria como desconhecido.
    */
   async update({ organizationId, sessionRef, name, language, patch }): Promise<ChannelTemplate> {
-    const j = await call<{ template?: RawTemplate; data?: RawTemplate }>(
-      { organizationId, sessionRef },
-      `/v1/whatsapp/templates/${encodeURIComponent(name)}`,
-      {
-        method: "PATCH",
-        body: {
-          // Sempre, não só quando há variantes: o provedor exige com variantes e
-          // aceita sem — mandar sempre é o único caminho que nunca edita a
-          // variante errada (changelog 28/08).
-          language,
-          ...(patch.components ? { components: paraEscrita(patch.components) } : {}),
-          ...(patch.category ? { category: patch.category } : {}),
-        },
-      },
-    );
-    return toNeutral(j.template ?? j.data ?? (j as RawTemplate));
+    if (patch.category) {
+      throw new Error("zernio_template_failed: 400 category_immutable: a categoria de um modelo existente não muda");
+    }
+    const escopo = { organizationId, sessionRef };
+    // Pelo id da variante: editar pelo id nunca edita a variante errada.
+    const id = await idDaVariante(escopo, name, language);
+    const j = await call<RawTemplate>(escopo, (conta) => `${base(conta)}/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: { ...(patch.components ? { components: paraEscrita(patch.components) } : {}) },
+    });
+    return toNeutral({ name, language, ...j });
   },
 
   async remove({ organizationId, sessionRef, name, language }): Promise<void> {
-    await call<unknown>(
-      { organizationId, sessionRef },
-      `/v1/whatsapp/templates/${encodeURIComponent(name)}`,
-      // `language` SEMPRE vai: desde 28/08, DELETE por nome sem idioma apaga
-      // TODAS as variantes — e a assinatura agora obriga o chamador a escolher.
-      { method: "DELETE", query: { language } },
-    );
+    const escopo = { organizationId, sessionRef };
+    // Pelo id da variante, que é UM idioma: apagar pelo nome sem idioma apagaria
+    // todas as variantes — e a assinatura obriga o chamador a escolher.
+    const id = await idDaVariante(escopo, name, language);
+    await call<unknown>(escopo, (conta) => `${base(conta)}/${encodeURIComponent(id)}`, { method: "DELETE" });
   },
 };
 

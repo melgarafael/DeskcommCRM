@@ -307,6 +307,7 @@ const versionShapeSchema = z
     // o mesmo significado, e o default segue `espelhar`, então nenhuma versão
     // existente muda de comportamento.
     voz_quando: z.enum(["nunca", "espelhar", "sempre", "quando_pede", "agente_decide"]).default("espelhar"),
+    voz_max_por_conversa: z.number().int().min(1).max(100).nullable().optional(),
     operator_enabled: z.boolean().default(false),
     // `.nullable()` e não opcional: null é o valor que SIGNIFICA "herda o modelo
     // do Conversador". Omitir seria indistinguível de "ainda não decidi".
@@ -501,6 +502,7 @@ export type PublishErrorCode =
   | "channel_session_not_found"
   | "channel_session_offline"
   | "model_not_found"
+  | "model_requires_own_key"
   | "tool_id_invalid";
 
 export const PUBLISH_ERROR_CODES: ReadonlySet<string> = new Set<PublishErrorCode>([
@@ -517,5 +519,6 @@ export const PUBLISH_ERROR_CODES: ReadonlySet<string> = new Set<PublishErrorCode
   "channel_session_not_found",
   "channel_session_offline",
   "model_not_found",
+  "model_requires_own_key",
   "tool_id_invalid",
 ]);

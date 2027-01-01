@@ -1,9 +1,11 @@
 // app/app/leads/[id]/pagina/pagina-do-negocio.test.tsx
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PaginaDoNegocio } from "./_pagina";
+import { apiClient } from "@/lib/api/client";
 import type { Pipeline, Stage } from "@/lib/kanban/types";
 import type { Lead } from "@/lib/types/leads";
 
@@ -24,6 +26,7 @@ import type { Lead } from "@/lib/types/leads";
  * Por isso as peças são substituídas por marcadores, como em `LeadDossier.test`.
  */
 
+vi.mock("@/components/pagamentos/CobrancasDoCliente", () => ({ CobrancasDoCliente: () => null }));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (chave: string) => chave }));
 vi.mock("@/hooks/i18n/useLocaleDeData", () => ({ useTagDeIdioma: () => "pt-BR" }));
 vi.mock("@/hooks/auth/AuthProvider", () => ({
@@ -50,11 +53,6 @@ vi.mock("@/hooks/leads/useContatosRelacionados", () => ({
 }));
 vi.mock("@/hooks/inbox/useAssignableMembers", () => ({
   useAssignableMembers: () => ({ data: [{ user_id: "u1", full_name: "Ana" }] }),
-}));
-// A mutação de etapa é do quadro e tem teste próprio (`useMoveCard`); aqui ela
-// só precisa existir para o cabeçalho ser vivo.
-vi.mock("@/hooks/kanban/useMoveCard", () => ({
-  useMoveCard: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 
 vi.mock("@/components/kanban/ContatoDoNegocio", () => ({
@@ -102,18 +100,19 @@ const LEAD = {
 const ETAPAS = [
   { id: "etapa-1", name: "Novo" },
   { id: "etapa-2", name: "Negociação" },
+  { id: "etapa-perda", name: "Perdido", is_lost: true },
 ] as unknown as Stage[];
 
 const PIPELINE = { id: "funil-1", settings: {} } as unknown as Pipeline;
 
-function montar() {
+function montar(lead: Lead = LEAD) {
   // A camada de dados (react-query) é exigida pelos diálogos que a página monta
   // fechados — o motivo da perda e os campos obrigatórios.
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
       <PaginaDoNegocio
-        lead={LEAD}
+        lead={lead}
         pipeline={PIPELINE}
         etapas={ETAPAS}
         voltarHref="/app/pipelines/funil-1?tag=quente"
@@ -188,5 +187,35 @@ describe("a página do negócio (#4151)", () => {
     // marcadores); a linha do tempo tem o título da seção.
     expect(direita.querySelector('[data-peca="tarefas"]')).not.toBeNull();
     expect(within(direita).getByText("Linha do tempo")).toBeInTheDocument();
+  });
+});
+
+describe("mudar para a etapa de perda pela página", () => {
+  beforeAll(() => {
+    // O jsdom não tem estas duas, e o seletor do Radix as chama ao abrir.
+    Element.prototype.hasPointerCapture ??= () => false;
+    Element.prototype.scrollIntoView ??= () => {};
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("⭐ negócio reaberto, com o motivo da perda antiga: pede o motivo e não move", async () => {
+    const reaberto = { ...LEAD, status: "open", lost_reason: "price" } as Lead;
+    const get = vi.spyOn(apiClient, "get").mockResolvedValue({ data: reaberto });
+    const post = vi.spyOn(apiClient, "post").mockResolvedValue({ data: reaberto });
+    const user = userEvent.setup();
+    montar(reaberto);
+
+    await user.click(screen.getByRole("combobox", { name: "Etapa do funil" }));
+    await user.click(await screen.findByRole("option", { name: "Perdido" }));
+
+    // Espera a página decidir: ou a janela abre, ou o move sai.
+    await waitFor(() =>
+      expect(screen.queryAllByRole("dialog").length + post.mock.calls.length).toBeGreaterThan(0),
+    );
+    expect(get).toHaveBeenCalledWith("/api/v1/leads/lead-1");
+    expect(post.mock.calls.filter(([rota]) => rota.endsWith("/move"))).toEqual([]);
+    expect(screen.getByRole("dialog", { name: "Marcar como perdido" })).toBeInTheDocument();
   });
 });

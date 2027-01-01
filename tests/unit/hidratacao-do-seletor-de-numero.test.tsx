@@ -21,6 +21,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { hidratarComCacheCheio } from "@/tests/helpers/hidratar-com-cache";
 
 // O transporte de `useChannelSessions`: nenhuma busca sai do teste.
+vi.mock("@/hooks/inbox/useMinhasNaoLidas", () => ({
+  useMinhasNaoLidas: () => ({ data: 0 }),
+}));
 vi.mock("@/lib/api/client", () => ({ apiClient: { get: () => new Promise(() => {}) } }));
 vi.mock("@/hooks/inbox/useConversationCounts", () => ({
   useConversationCounts: () => ({ data: null }),

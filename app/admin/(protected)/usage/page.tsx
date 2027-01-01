@@ -1,7 +1,6 @@
-import { UsageClient } from "./_client";
+import { redirect } from "next/navigation";
 
-export const metadata = { title: "Uso & Custo — Admin Plataforma" };
-
+/** Uso e custo é uma aba do Dashboard; o endereço antigo segue valendo para link salvo. */
 export default function AdminUsagePage() {
-  return <UsageClient />;
+  redirect("/admin/dashboard?aba=uso");
 }

@@ -193,46 +193,6 @@
    "tipo": "role-nome"
   },
   {
-   "modulo": "admin-lgpd",
-   "licao": "filtrando-os-pedidos",
-   "passo": "p3",
-   "campo": "destaque",
-   "indice": 2,
-   "tipo": "texto"
-  },
-  {
-   "modulo": "admin-lgpd",
-   "licao": "filtrando-os-pedidos",
-   "passo": "p3",
-   "campo": "antes",
-   "indice": 1,
-   "tipo": "texto"
-  },
-  {
-   "modulo": "admin-lgpd",
-   "licao": "filtrando-os-pedidos",
-   "passo": "p3",
-   "campo": "clicar",
-   "indice": 0,
-   "tipo": "texto"
-  },
-  {
-   "modulo": "admin-lgpd",
-   "licao": "filtrando-os-pedidos",
-   "passo": "p4",
-   "campo": "antes",
-   "indice": 0,
-   "tipo": "texto"
-  },
-  {
-   "modulo": "admin-lgpd",
-   "licao": "filtrando-os-pedidos",
-   "passo": "p4",
-   "campo": "antes",
-   "indice": 4,
-   "tipo": "texto"
-  },
-  {
    "modulo": "admin-marca",
    "licao": "quando-a-cor-nao-serve",
    "passo": "p3",
@@ -1679,46 +1639,6 @@
    "campo": "destaque",
    "indice": 1,
    "tipo": "texto"
-  },
-  {
-   "modulo": "follow-ups",
-   "licao": "instalar-um-modelo",
-   "passo": "p3",
-   "campo": "destaque",
-   "indice": 0,
-   "tipo": "role-nome"
-  },
-  {
-   "modulo": "follow-ups",
-   "licao": "instalar-um-modelo",
-   "passo": "p3",
-   "campo": "antes",
-   "indice": 1,
-   "tipo": "role-nome"
-  },
-  {
-   "modulo": "follow-ups",
-   "licao": "instalar-um-modelo",
-   "passo": "p3",
-   "campo": "antes",
-   "indice": 2,
-   "tipo": "role-nome"
-  },
-  {
-   "modulo": "follow-ups",
-   "licao": "instalar-um-modelo",
-   "passo": "p3",
-   "campo": "clicar",
-   "indice": 0,
-   "tipo": "role-nome"
-  },
-  {
-   "modulo": "follow-ups",
-   "licao": "instalar-um-modelo",
-   "passo": "p4",
-   "campo": "antes",
-   "indice": 0,
-   "tipo": "role-nome"
   },
   {
    "modulo": "follow-ups",

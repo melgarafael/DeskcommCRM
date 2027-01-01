@@ -9,15 +9,12 @@ import { useAdminInbox, type AdminConversationRow } from "@/hooks/useAdminInbox"
 import { useAdminInboxRealtime } from "@/hooks/useAdminInboxRealtime";
 import { TenantBadge } from "@/components/admin/inbox/TenantBadge";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Aviso } from "@/components/ui/aviso";
+import { BarraDeFiltros, FiltroDeLista } from "@/components/ui/barra-de-filtros";
+import { Button } from "@/components/ui/button";
+import { useAdminTenantsTodos } from "@/hooks/useAdminTenants";
 import { Badge } from "@/components/ui/badge";
-import { CircleNotch, MagnifyingGlass } from "@/lib/ui/icons";
+import { CircleNotch } from "@/lib/ui/icons";
 import { cn } from "@/lib/utils";
 import { format, formatDistanceToNowStrict } from "date-fns";
 import { useT } from "@/hooks/i18n/useT";
@@ -58,7 +55,6 @@ function contactName(row: AdminConversationRow, t: (texto: string) => string): s
 // ---------------------------------------------------------------------------
 
 const STATUS_OPTIONS = [
-  { value: "all", label: "Todos" },
   { value: "pending", label: "Pendente" },
   { value: "open", label: "Aberto" },
   { value: "resolved", label: "Resolvido" },
@@ -76,30 +72,28 @@ export function InboxList() {
   const selectedId = params?.conversationId as string | undefined;
 
   const [rawSearch, setRawSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"all" | "pending" | "open" | "resolved">("all");
-  const [tenantFilter] = useState<string | undefined>(undefined);
+  const [statusFilter, setStatusFilter] = useState<"pending" | "open" | "resolved" | undefined>();
+  const [tenantFilter, setTenantFilter] = useState<string | undefined>(undefined);
 
   const debouncedSearch = useDebounced(rawSearch, 300);
 
-  // Realtime: invalidates ["admin", "inbox"] on message INSERT
-  useAdminInboxRealtime();
+  const { data: tenants = [] } = useAdminTenantsTodos();
 
   const filters = useMemo(
     () => ({
       q: debouncedSearch || undefined,
-      status: statusFilter === "all" ? undefined : statusFilter,
+      status: statusFilter,
       tenant_id: tenantFilter,
     }),
     [debouncedSearch, statusFilter, tenantFilter],
   );
 
+  useAdminInboxRealtime(filters, selectedId);
+
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading, isError } =
     useAdminInbox(filters);
 
-  const rows = useMemo(
-    () => data?.pages.flatMap((p) => p.data) ?? [],
-    [data],
-  );
+  const rows = useMemo(() => data?.pages.flatMap((p) => p.data) ?? [], [data]);
 
   const handleSelect = useCallback(
     (id: string) => {
@@ -111,37 +105,42 @@ export function InboxList() {
   return (
     <div className="flex h-full flex-col">
       {/* ── Filters ── */}
-      <div className="flex flex-col gap-2 border-b border-border p-3">
-        <div className="relative">
-          <MagnifyingGlass
-            size={14}
-            className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
-            aria-hidden
-          />
+      <div className="border-b border-border p-3">
+        <BarraDeFiltros
+          empilhada
+          onLimpar={
+            Boolean(rawSearch || statusFilter || tenantFilter) &&
+            (() => {
+              setRawSearch("");
+              setStatusFilter(undefined);
+              setTenantFilter(undefined);
+            })
+          }
+        >
           <Input
             value={rawSearch}
             onChange={(e) => setRawSearch(e.target.value)}
-            placeholder={t("Buscar mensagem...")}
-            className="h-8 pl-8 text-xs"
+            placeholder={t("Buscar nome, telefone ou mensagem")}
+            aria-label={t("Buscar conversas")}
+            maxLength={120}
           />
-        </div>
-        <Select
-          value={statusFilter}
-          onValueChange={(v) =>
-            setStatusFilter(v as "all" | "pending" | "open" | "resolved")
-          }
-        >
-          <SelectTrigger className="h-8 text-xs">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {STATUS_OPTIONS.map((opt) => (
-              <SelectItem key={opt.value} value={opt.value} className="text-xs">
-                {t(opt.label)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          <FiltroDeLista
+            className="sm:w-full"
+            rotulo={t("Filtrar por tenant")}
+            todos={t("Todos os tenants")}
+            valor={tenantFilter}
+            opcoes={tenants.map((tenant) => ({ valor: tenant.id, rotulo: tenant.display_name }))}
+            onTrocar={setTenantFilter}
+          />
+          <FiltroDeLista
+            className="sm:w-full"
+            rotulo={t("Filtrar por status")}
+            todos={t("Todos os status")}
+            valor={statusFilter}
+            opcoes={STATUS_OPTIONS.map((o) => ({ valor: o.value, rotulo: t(o.label) }))}
+            onTrocar={setStatusFilter}
+          />
+        </BarraDeFiltros>
       </div>
 
       {/* ── List ── */}
@@ -153,13 +152,13 @@ export function InboxList() {
         )}
 
         {isError && (
-          <p className="p-4 text-center text-xs text-destructive">
-            {t("Falha ao carregar conversas.")}
-          </p>
+          <div className="p-3">
+            <Aviso tom="erro">{t("Falha ao carregar conversas.")}</Aviso>
+          </div>
         )}
 
-        {!isLoading && rows.length === 0 && (
-          <p className="p-4 text-center text-xs text-muted-foreground">
+        {!isLoading && !isError && rows.length === 0 && (
+          <p className="px-4 py-8 text-center text-sm text-text-muted">
             {t("Nenhuma conversa encontrada.")}
           </p>
         )}
@@ -178,14 +177,15 @@ export function InboxList() {
               type="button"
               onClick={() => handleSelect(row.id)}
               className={cn(
-                "group flex w-full flex-col gap-1 border-b border-border px-3 py-2.5 text-left transition-colors hover:bg-accent/40",
-                isSelected && "bg-accent/60",
+                // Lista comprida: o navegador só desenha a linha que está perto da vista.
+                "group flex w-full flex-col gap-1 border-b border-border px-3 py-2.5 text-left transition-colors [contain-intrinsic-size:auto_84px] [content-visibility:auto] hover:bg-surface-elevated",
+                isSelected && "bg-accent-soft",
               )}
               aria-current={isSelected ? "true" : undefined}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="truncate text-sm font-medium">{name}</span>
-                <span className="shrink-0 text-[10px] text-muted-foreground">{time}</span>
+                <span className="shrink-0 text-xs text-muted-foreground">{time}</span>
               </div>
 
               {org && (
@@ -208,14 +208,14 @@ export function InboxList() {
 
         {hasNextPage && (
           <div className="flex justify-center p-3">
-            <button
+            <Button
               type="button"
+              variant="ghost"
               onClick={() => void fetchNextPage()}
               disabled={isFetchingNextPage}
-              className="text-xs text-muted-foreground underline-offset-2 hover:underline disabled:opacity-50"
             >
               {isFetchingNextPage ? t("Carregando…") : t("Carregar mais")}
-            </button>
+            </Button>
           </div>
         )}
       </div>

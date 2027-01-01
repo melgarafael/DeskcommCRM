@@ -523,4 +523,12 @@ describe("a tela dos funis — chegar por âncora leva até a seção", () => {
 
     expect(rolagem).not.toHaveBeenCalled();
   });
+
+  it("identifica o slug do funil como identificador técnico fixo (#6412 item 10)", () => {
+    montar();
+    const rotulo = screen.getAllByText(/Identificador técnico:/)[0]!;
+    expect(rotulo).toHaveAttribute("title", "O identificador técnico não muda ao renomear o funil.");
+    expect(within(rotulo).getByText("vendas")).toBeInTheDocument();
+    expect(screen.queryByText("/vendas")).not.toBeInTheDocument();
+  });
 });

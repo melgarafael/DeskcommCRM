@@ -45,7 +45,7 @@ vi.mock("./_handler", () => ({ sendMessageHandler: vi.fn() }));
 
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { resolveAuthDual } from "@/lib/api/auth-dual";
-import { PROVIDERS_DE_TELEFONE } from "@/lib/channels/capabilities";
+import { PROVIDERS_DE_MENSAGEM, PROVIDERS_DE_TELEFONE } from "@/lib/channels/capabilities";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getAdapter } from "@/lib/channels";
 
@@ -725,5 +725,20 @@ it("na sessão, telefone cuja conversa está fora do alcance: 409, sem abrir nem
 
   expect(res.status).toBe(409);
   expect(resolvedor.rpcs).toHaveLength(0);
+  expect(mockedSend).not.toHaveBeenCalled();
+});
+
+it.each([
+  [false, 409],
+  [true, 422],
+] as const)("telefone em canal social (escolhido: %s) recusa antes de abrir ou enviar (#7064)", async (escolhido, status) => {
+  const social = PROVIDERS_DE_MENSAGEM.find((p) => !PROVIDERS_DE_TELEFONE.some((t) => t === p));
+  const sessoes = [sessao(SESSAO, { provider: social })];
+  if (escolhido) sessoes.push(sessao(SESSAO_ESCOLHIDA));
+  autenticado({ sessoes });
+  const res = await POST(pedido(escolhido ? { ...POR_TELEFONE, channel_session_id: SESSAO } : POR_TELEFONE));
+  expect(res.status).toBe(status);
+  expect((await res.json()).error.message).toContain("telefone");
+  expect(sessaoDaConversa()).toBeUndefined();
   expect(mockedSend).not.toHaveBeenCalled();
 });

@@ -35,3 +35,5 @@ evidence
 # backup.sh os grava ao lado do código na VPS, e o `COPY . .` os levaria para
 # dentro da imagem.
 backups
+# O que o contribuidor.sh prepara, também ao lado do código.
+contribuicoes

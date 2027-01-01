@@ -28,7 +28,7 @@ import { loadChannelRoutingSettings } from "@/lib/routing/channel-policies";
 import { avisoDeQuemAtende } from "@/lib/atendimento/aviso-de-quem-atende";
 import { configAssinatura } from "@/lib/messaging/assinatura";
 import { podeAdministrarEmpresa } from "@/lib/auth/pode-administrar-empresa";
-import { regrasDeCliente, telefoneDeFichaVaziaLigado, nomeInformadoLigado, duplicadosPorNomeLigado, esconderContatosDeOutrosVendedoresLigado } from "@/lib/schemas/settings";
+import { regrasDeCliente, telefoneDeFichaVaziaLigado, nomeInformadoLigado, duplicadosPorNomeLigado, esconderContatosDeOutrosVendedoresLigado, atendenteRemovePessoaSemContatoLigado } from "@/lib/schemas/settings";
 import { AssinaturaForm } from "./_assinatura-form";
 import { AvisoDeQuemAtende } from "./_avisoDeQuemAtende";
 import { ClientePelaVenda } from "./_clientePelaVenda";
@@ -37,6 +37,7 @@ import { AtendimentoForm } from "./_form";
 import { TelefoneDeFichaVazia } from "./_telefoneDeFichaVazia";
 import { NomeInformado } from "./_nomeInformado";
 import { DuplicadosPorNome } from "./_duplicadosPorNome";
+import { AtendenteRemovePessoaSemContato } from "./_atendenteRemovePessoaSemContato";
 import { PesquisaDeSatisfacao } from "./_pesquisaDeSatisfacao";
 import {
   fecharPedidosVencidos,
@@ -106,6 +107,9 @@ export default async function AtendimentoSettingsPage() {
   const satisfacao = lerOpcaoDaSatisfacao(data?.settings);
   const admin = createAdminClient();
   const setoresLigado = await moduloLigado(admin, "setores");
+  // Doc 544 (#6399): a opção só existe para quem tem Empresas e pessoas ligado
+  // nesta empresa, e é lida pela MESMA régua que `pessoa-vazia.ts` aplica.
+  const empresasEPessoasLigado = await moduloLigado(admin, "crm_b2b", activeOrg.orgId);
   // Fila de entrada do número (ADR-0008): o seletor só existe com o módulo
   // ligado e para quem pode defini-la (admin). Sem ele, a tela não manda o
   // campo e a rota preserva a fila que já estava gravada.
@@ -170,7 +174,15 @@ export default async function AtendimentoSettingsPage() {
         ligada={duplicadosPorNome}
         idioma={idioma}
         podeMudar={podeAdministrarEmpresa(user, activeOrg)}
+        pais={activeOrg.country}
       />
+      {empresasEPessoasLigado && (
+        <AtendenteRemovePessoaSemContato
+          ligada={atendenteRemovePessoaSemContatoLigado({ crm: settings.crm })}
+          idioma={idioma}
+          podeMudar={podeAdministrarEmpresa(user, activeOrg)}
+        />
+      )}
       <PesquisaDeSatisfacao
         key={activeOrg.orgId}
         ligada={satisfacao.ligado}

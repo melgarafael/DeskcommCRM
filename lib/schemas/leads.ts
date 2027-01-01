@@ -370,7 +370,7 @@ export const bulkLeadActionSchema = z.discriminatedUnion("action", [
       /**
        * O motivo da perda, quando a etapa de destino é de perda (issue #917):
        * o lote fecha N negócios de uma vez, então UM motivo vale para todos os
-       * cards que ainda não têm um. A decisão (e a recusa de negócio) mora em
+       * cards que não estão perdidos ainda. A decisão (e a recusa de negócio) mora em
        * `lib/leads/motivo-da-perda.ts`.
        */
       lost_reason: z.string().max(500).optional(),

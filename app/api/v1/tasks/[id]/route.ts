@@ -28,7 +28,7 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { regraDeRecorrenciaSchema } from "@/lib/tarefas/recorrencia";
-import { PRIORIDADES_DA_TAREFA, SITUACOES_DA_TAREFA } from "@/lib/tarefas/tipos";
+import { PRIORIDADES_DA_TAREFA, SITUACOES_DA_TAREFA, TIPOS_DA_TAREFA } from "@/lib/tarefas/tipos";
 
 import { editarTarefaHandler, excluirTarefaHandler } from "../_handler";
 
@@ -41,6 +41,7 @@ const edicaoSchema = z
     due_date: z.string().datetime({ offset: true }).nullable().optional(),
     priority: z.enum(PRIORIDADES_DA_TAREFA).optional(),
     status: z.enum(SITUACOES_DA_TAREFA).optional(),
+    task_type: z.enum(TIPOS_DA_TAREFA).nullable().optional(),
     lead_id: z.string().uuid().nullable().optional(),
     contact_id: z.string().uuid().nullable().optional(),
     /** Vincular (`<uuid>`) e desvincular (`null`) a demanda do atendimento (#2818). */
