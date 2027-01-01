@@ -4,6 +4,7 @@ import type { PublishErrorCode } from "@/lib/followup/validate-publish";
 import type {
   Autonomia,
   CategoriaDeAchado,
+  CausaDaFalha,
   ChaveDeMetrica,
   ChaveDeOperacao,
   ClasseDeEfeito,
@@ -192,6 +193,12 @@ export const MOTIVO: Record<string, string> = {
   sem_saldo: "A chave de API está sem saldo.",
   sem_permissao: "A conta ou a chave não tem permissão para este uso.",
   erro_do_programa: "O programa de IA encontrou um erro.",
+  programa_nao_abriu: "O programa de IA não abriu no servidor.",
+  faltou_memoria: "A memória não foi suficiente, e o programa de IA foi fechado antes de terminar.",
+  fechou_sozinho: "O programa de IA fechou sozinho antes de terminar.",
+  maximo_de_voltas: "A tarefa tinha passos demais, e o programa de IA parou no limite.",
+  recurso_bloqueado: "O programa de IA tentou usar um recurso que não é permitido aqui, e a tarefa parou.",
+  erro_declarado: "O programa de IA avisou que teve um erro, mas o sistema não reconhece qual.",
   prazo_esgotado: "O tempo máximo da execução acabou.",
   sem_entrega: "A execução terminou sem entregar nada.",
   esperou_demais: "A tarefa ficou na fila por mais de 7 dias.",
@@ -346,10 +353,11 @@ export const MOTIVO: Record<string, string> = {
 };
 
 const REPETIR = "Toque em “Tentar de novo”. Se acontecer outra vez, avise quem cuida do servidor.";
+const PASSAR_O_CODIGO = "Toque em “Tentar de novo”. Se acontecer outra vez, passe o código abaixo a quem cuida do servidor.";
 const PEDIR_MENOS = "Crie outra tarefa com um pedido mais direto ou um período menor.";
 const CRIAR_OUTRA = "Se ainda precisar dela, crie outra tarefa.";
 /** O passo seguinte de uma tarefa que terminou sem o resultado. */
-export const O_QUE_FAZER: Record<MotivoDeEncerramento, string> = {
+export const O_QUE_FAZER: Record<MotivoDeEncerramento | CausaDaFalha, string> = {
   fornecedor_fora: "Espere alguns minutos e toque em “Tentar de novo”.",
   executor_caiu: REPETIR,
   sem_login: "Conecte uma conta em Configurações › Configurar trabalhadores e toque em “Tentar de novo”.",
@@ -360,6 +368,12 @@ export const O_QUE_FAZER: Record<MotivoDeEncerramento, string> = {
   sem_saldo: "Coloque saldo na conta do fornecedor da IA e toque em “Tentar de novo”.",
   sem_permissao: "Escolha outra conta ou chave para o trabalhador e toque em “Tentar de novo”.",
   erro_do_programa: REPETIR,
+  programa_nao_abriu: "Peça a quem cuida do servidor para ligar o programa de novo. Depois, toque em “Tentar de novo”.",
+  faltou_memoria: "Crie outra tarefa com um pedido mais direto ou um período menor. Se acontecer outra vez, avise quem cuida do servidor.",
+  fechou_sozinho: PASSAR_O_CODIGO,
+  maximo_de_voltas: PEDIR_MENOS,
+  recurso_bloqueado: PASSAR_O_CODIGO,
+  erro_declarado: PASSAR_O_CODIGO,
   prazo_esgotado: PEDIR_MENOS,
   sem_entrega: REPETIR,
   esperou_demais: "Veja em Configurações › Configurar trabalhadores se o programa está respondendo e crie a tarefa de novo.",
