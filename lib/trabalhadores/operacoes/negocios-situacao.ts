@@ -50,9 +50,16 @@ interface Conversa {
   bot_silenced_until: string | null;
   status: string | null;
   last_inbound_at: string | null;
+  last_message_at: string | null;
+  created_at: string;
   channel_session_id: string | null;
   is_group: boolean;
 }
+
+/** A ordem de `fn_service_begin`: última mensagem (sem nenhuma, vai por último), depois a mais nova. */
+const quando = (data: string | null) => (data ? Date.parse(data) : 0);
+const maisRecente = (a: Conversa, b: Conversa) =>
+  quando(b.last_message_at) - quando(a.last_message_at) || quando(b.created_at) - quando(a.created_at);
 
 /** Página cheia pode ter sido cortada: sem a conversa que faltou, quem respondeu entraria no lote. */
 async function emLotes<T>(ctx: CtxOperacao, tabela: string, colunas: string, coluna: string, ids: readonly string[]): Promise<T[]> {
@@ -87,7 +94,7 @@ export async function lerSituacoes(ctx: CtxOperacao, negocioIds: readonly string
     emLotes<Conversa>(
       ctx,
       "conversations",
-      "contact_id, assigned_to_user_id, assignee_kind, bot_silenced_until, status, last_inbound_at, channel_session_id, is_group",
+      "contact_id, assigned_to_user_id, assignee_kind, bot_silenced_until, status, last_inbound_at, last_message_at, created_at, channel_session_id, is_group",
       "contact_id",
       contatoIds,
     ),
@@ -134,8 +141,8 @@ export async function lerSituacoes(ctx: CtxOperacao, negocioIds: readonly string
         assumido: abertas.some(comPessoa),
         com_a_ia: abertas.some((c) => !comPessoa(c) && !silenciada(c.bot_silenced_until, agora)),
         respondeu_em: ultima?.last_inbound_at ?? null,
-        // Quem nunca escreveu: sempre o mesmo número entre os dele, para a prévia e a aplicação concordarem.
-        canal_id: (ultima ? ultima.channel_session_id : dele.flatMap((c) => c.channel_session_id ?? []).sort()[0]) ?? null,
+        // Quem nunca escreveu: o número da conversa que o atendimento retomaria.
+        canal_id: (ultima ?? dele.filter((c) => !c.is_group).sort(maisRecente)[0])?.channel_session_id ?? null,
         canais: dele.flatMap((c) => (c.is_group || !c.channel_session_id ? [] : [c.channel_session_id])),
       };
       return [situacao.id, situacao] as const;

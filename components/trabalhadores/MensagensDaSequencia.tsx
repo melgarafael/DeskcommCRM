@@ -249,8 +249,8 @@ function Passo({
       {so24h.length === 0 ? null : (
         <p className="text-warning-fg [overflow-wrap:anywhere]">
           {ativos.size === 1
-            ? t("Por este número, texto que não é modelo aprovado só sai até 24 horas depois da última mensagem do cliente. Para quem está parado há mais tempo, a mensagem não sai e a sequência para aqui.")
-            : t("Pelo número {numero}, texto que não é modelo aprovado só sai até 24 horas depois da última mensagem do cliente. Para quem está parado há mais tempo, a mensagem não sai e a sequência para aqui.")
+            ? t("Por este número, texto que não é modelo aprovado só sai até 24 horas depois da última mensagem do cliente. Para quem está parado há mais tempo, a mensagem não chega e a sequência pode parar aqui.")
+            : t("Pelo número {numero}, texto que não é modelo aprovado só sai até 24 horas depois da última mensagem do cliente. Para quem está parado há mais tempo, a mensagem não chega e a sequência pode parar aqui.")
                 .replace("{numero}", () => so24h.map((x) => nomeDoNumero(x) || t("número sem nome")).join(", "))}
         </p>
       )}

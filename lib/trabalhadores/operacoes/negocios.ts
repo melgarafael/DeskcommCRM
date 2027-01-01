@@ -456,9 +456,11 @@ export const negociosInscrever: Operacao<NegociosInscrever> = {
     const vivos = await lerContatosComInscricaoViva(ctx.admin, ctx.orgId, s.contato_id ? [s.contato_id] : []);
     const fora = foraDaSequencia(s, vivos, proposta.conteudo.canal_id);
     if (fora) return pulado(fora);
-    // A mesma conta da prévia. Sem número gravado, a mensagem sairia por um que ninguém viu.
-    const canal = proposta.conteudo.canal_id ?? s.canal_id ?? (await numeroParaConversaNova(ctx));
-    if (!canal) return { ok: false, situacao: "recusado", motivo: "service_channel_not_found" };
+    // Sem conversa, vale o número aprovado, e não o padrão de agora. Sem número gravado, sairia por um que ninguém viu.
+    const canal = proposta.conteudo.canal_id ?? s.canal_id ?? canal_id;
+    if (!canal) {
+      return { ok: false, situacao: "recusado", motivo: (await numeroParaConversaNova(ctx)) ? "mudou_desde_a_previa" : "service_channel_not_found" };
+    }
     if (canal !== canal_id) return { ok: false, situacao: "recusado", motivo: "mudou_desde_a_previa" };
     if (numeroMudou(item.antes, (await lerNumeros(ctx, [canal_id])).get(canal_id))) {
       return { ok: false, situacao: "recusado", motivo: "mudou_desde_a_previa" };

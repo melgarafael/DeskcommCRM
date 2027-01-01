@@ -2235,7 +2235,11 @@ describe("o que o cliente vai receber, antes de aprovar", () => {
       expect(await itens(id)).toEqual(["pulado/respondeu", "aplicado"]);
     });
 
-    it("sem conversa, e o número padrão da empresa mudou: só ele fica de fora", async () => {
+    const saiPor = (contato: string) => valor<string>(
+      "select c.channel_session_id from public.followup_enrollments f join public.conversations c on c.id = f.conversation_id where f.contact_id = $1", [contato],
+    );
+    /** Um cliente sem conversa; depois da prévia, outro número vira o padrão da empresa. */
+    async function padraoMudou() {
       const { fluxo, clientes: [um, dois] } = await inscricao(DOIS);
       await semConversa(um!.conversa);
       await pool.query("update public.channel_sessions set created_at = now() - interval '2 days' where id = $1", [um!.canal]);
@@ -2243,9 +2247,49 @@ describe("o que o cliente vai receber, antes de aprovar", () => {
       expect((await naTela(id)).numeros.map((n) => n.id)).toEqual([um!.canal, dois!.canal]);
       const novo = await pessoa(e.org);
       await pool.query("update public.channel_sessions set status = 'WORKING', created_at = now() - interval '3 days' where id = $1", [novo.canal]);
+      return { id, um: um! };
+    }
+
+    it("sem conversa, e o número padrão da empresa mudou: recebe pelo número que a tela mostrou", async () => {
+      const { id, um } = await padraoMudou();
+      await decidir(admin, e.org, id, gerente);
+      expect(await aplicar(id)).toMatchObject({ aplicados: 2 });
+      expect(await itens(id)).toEqual(["aplicado", "aplicado"]);
+      expect(await saiPor(um.contato)).toBe(um.canal);
+    });
+
+    it.each([["caiu", "status = 'STOPPED'"], ["foi arquivado", "archived_at = now()"]])(
+      "sem conversa, e o número que a tela mostrou %s: fica de fora, mesmo com outro no ar", async (_caso, mudanca) => {
+        const { id, um } = await padraoMudou();
+        await pool.query(`update public.channel_sessions set ${mudanca} where id = $1`, [um.canal]);
+        await decidir(admin, e.org, id, gerente);
+        expect(await aplicar(id)).toMatchObject({ aplicados: 1 });
+        expect(await itens(id)).toEqual(["recusado/mudou_desde_a_previa", "aplicado"]);
+      },
+    );
+
+    it.each([
+      ["a última mensagem decide", "now() - interval '30 days'", "now() - interval '1 day'", "now() - interval '40 days'"],
+      ["sem mensagem, a conversa mais nova decide", "null", "null", "now()"],
+    ])("nunca escreveu e tem várias conversas, %s: sai pelo número atual, e não pelo arquivado", async (_caso, msgVelha, msgNova, criadaNova) => {
+      const { fluxo, clientes: [um] } = await inscricao();
+      await semConversa(um!.conversa);
+      const grupo = await pessoa(e.org);
+      // O arquivado tem o menor identificador: por ele, a ordem errada passaria na frente.
+      const [velho, atual] = [um!.canal, (await pessoa(e.org)).canal].sort();
+      const conversa = (canal: string, mensagem: string, criada: string, deGrupo = false) => pool.query(
+        `insert into public.conversations (organization_id, contact_id, channel_session_id, last_message_at, created_at, is_group) values ($1, $2, $3, ${mensagem}, ${criada}, $4)`,
+        [e.org, um!.contato, canal, deGrupo],
+      );
+      await conversa(velho!, msgVelha, "now() - interval '35 days'");
+      await conversa(atual!, msgNova, criadaNova);
+      await conversa(grupo.canal, "now()", "now()", true);
+      await pool.query("update public.channel_sessions set archived_at = now() where id = $1", [velho]);
+      const id = await propor(fluxo, [um!.negocio]);
+      expect((await naTela(id)).numeros.map((n) => n.id)).toEqual([atual]);
       await decidir(admin, e.org, id, gerente);
       expect(await aplicar(id)).toMatchObject({ aplicados: 1 });
-      expect(await itens(id)).toEqual(["recusado/mudou_desde_a_previa", "aplicado"]);
+      expect(await saiPor(um!.contato)).toBe(atual);
     });
 
     it.each([

@@ -154,7 +154,7 @@ describe("cada tipo de passo diz a verdade", () => {
   describe("número oficial: o que não é modelo aprovado só sai em 24 horas", () => {
     const OFICIAL: NumeroDeSaida = { ...NUMERO, id: uuid(72), nome: "Oficial", telefone: null, so_modelo_apos_24h: true };
     const no = (desenho: CampoDeProposta, mais: Partial<SequenciaDaProposta> = {}) => abrir(desenho, { numeros: [OFICIAL], ...mais }, [item(OFICIAL.id)]).textContent!;
-    const FRASE = "Por este número, texto que não é modelo aprovado só sai até 24 horas depois da última mensagem do cliente. Para quem está parado há mais tempo, a mensagem não sai e a sequência para aqui.";
+    const FRASE = "Por este número, texto que não é modelo aprovado só sai até 24 horas depois da última mensagem do cliente. Para quem está parado há mais tempo, a mensagem não chega e a sequência pode parar aqui.";
     const TEXTO = grafo([texto("a", "Oi"), FIM]);
     const dele = (mais: Partial<SaidaDoModelo> = {}) => saida({ canais: [OFICIAL.id], usa_cadastro: false, ...mais });
     const SO_MODELO = grafo([MODELO_SO, FIM]);
@@ -169,11 +169,14 @@ describe("cada tipo de passo diz a verdade", () => {
       cleanup();
       expect(no(grafo([SALVA("confirm"), FIM]))).toContain(FRASE);
     });
-    it("em espanhol", () => {
+    it.each([
+      ["um número só", [OFICIAL], "Por este número, el texto"],
+      ["números misturados", [NUMERO, OFICIAL], "Por el número Oficial, el texto"],
+    ])("em espanhol, %s", (_caso, numeros, comeco) => {
       idioma.es = true;
       try {
-        render(<MensagensDaSequencia sequencia={{ fluxo_id: uuid(60), grafo: TEXTO, modelos: {}, estado_dos_modelos: "iguais", apresentacao: null, numeros: [OFICIAL] }} itens={[item(OFICIAL.id)]} decidindo />);
-        expect(document.body.textContent).toContain("solo sale hasta 24 horas después del último mensaje del cliente");
+        render(<MensagensDaSequencia sequencia={{ fluxo_id: uuid(60), grafo: TEXTO, modelos: {}, estado_dos_modelos: "iguais", apresentacao: null, numeros }} itens={numeros.map((n) => item(n.id))} decidindo />);
+        expect(document.body.textContent).toContain(`${comeco} que no es una plantilla aprobada solo sale hasta 24 horas después del último mensaje del cliente. Para quien lleva más tiempo sin escribir, el mensaje no llega y la secuencia puede detenerse aquí.`);
         expect(document.body.textContent).not.toContain("modelo aprovado");
       } finally {
         idioma.es = false;
@@ -186,7 +189,7 @@ describe("cada tipo de passo diz a verdade", () => {
       expect(no(SO_MODELO, com(dele()))).not.toContain("24 horas");
     });
     it("IA: com plano B que sai, não diz que para; com plano B recusado, diz", () => {
-      expect(no(DA_IA, com(dele()))).not.toMatch(/24 horas|a sequência para aqui/);
+      expect(no(DA_IA, com(dele()))).not.toMatch(/24 horas|a sequência (pode parar|para) aqui/);
       cleanup();
       expect(no(DA_IA, com(dele({ recusa: "nao_liberado" })))).toContain(FRASE);
     });
