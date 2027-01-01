@@ -57,7 +57,7 @@ import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { regraDeRecorrenciaSchema } from "@/lib/tarefas/recorrencia";
-import { PRIORIDADES_DA_TAREFA, SITUACOES_DA_TAREFA } from "@/lib/tarefas/tipos";
+import { PRIORIDADES_DA_TAREFA, SITUACOES_DA_TAREFA, TIPOS_DA_TAREFA } from "@/lib/tarefas/tipos";
 import { anexarMissao } from "@/lib/trabalhadores/missao-da-tarefa";
 
 import { LIMITE_MAXIMO_DA_LISTA, criarTarefaHandler, listarTarefasHandler } from "./_handler";
@@ -70,6 +70,7 @@ const criacaoSchema = z.object({
   due_date: z.string().datetime({ offset: true }).nullable().optional(),
   priority: z.enum(PRIORIDADES_DA_TAREFA).default("medium"),
   status: z.enum(SITUACOES_DA_TAREFA).default("pending"),
+  task_type: z.enum(TIPOS_DA_TAREFA).nullable().optional(),
   lead_id: z.string().uuid().nullable().optional(),
   contact_id: z.string().uuid().nullable().optional(),
   // O vínculo com o ASSUNTO do atendimento (#2818): é o que faz a tarefa
@@ -92,6 +93,7 @@ const listaSchema = z.object({
   id: z.uuid().optional(),
   status: z.enum(SITUACOES_DA_TAREFA).optional(),
   priority: z.enum(PRIORIDADES_DA_TAREFA).optional(),
+  task_type: z.enum(TIPOS_DA_TAREFA).optional(),
   lead_id: z.string().uuid().optional(),
   contact_id: z.string().uuid().optional(),
   /** As tarefas de UMA demanda — a seção "Tarefas desta demanda" do inbox. */

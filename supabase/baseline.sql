@@ -109057,6 +109057,21 @@ begin
 end
 $ligacao_feita_nao_atendida$;
 
+-- ---- tipo opcional na tarefa (migration 9822, ideia de @xofrd, #7218) ----
+-- A troca da CHECK vai num bloco só: o update.sh reaplica sem ON_ERROR_STOP e em
+-- autocommit, e um drop solto seguido de um add que falhe deixaria a coluna sem regra.
+alter table public.crm_tasks add column if not exists task_type text;
+
+do $tipo_da_tarefa$
+begin
+  alter table public.crm_tasks drop constraint if exists crm_tasks_task_type_check;
+  alter table public.crm_tasks add constraint crm_tasks_task_type_check
+    check (task_type in ('call', 'meeting', 'visit', 'email', 'whatsapp', 'proposal', 'other'));
+end
+$tipo_da_tarefa$;
+
+notify pgrst, 'reload schema';
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
