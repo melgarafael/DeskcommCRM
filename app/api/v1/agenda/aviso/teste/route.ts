@@ -104,6 +104,7 @@ export async function POST(_req: NextRequest): Promise<Response> {
       channelSessionId: cfg.channel_session_id,
       telefone: cfg.telefone_destino,
       grupo: cfg.grupo_destino,
+      modeloId: cfg.modelo_id ?? null,
       corpo: (marca) => montarTesteDoAvisoDeAgendamento({ marca: marca.nome, idioma: marca.idioma }),
     },
   );

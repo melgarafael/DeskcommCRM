@@ -109128,6 +109128,183 @@ $tipo_da_tarefa$;
 
 notify pgrst, 'reload schema';
 
+-- ---- espaços visuais do assistente (migration 9811) ----
+-- Espelho de supabase/migrations/20261225213000_9811_espacos_do_studio.sql.
+-- manifest: Adiciona os espaços visuais ao módulo opcional do assistente e separa suas conversas por pessoa.
+
+create or replace function public.fn_studio_provisionar()
+returns void language plpgsql security definer set search_path = public, pg_temp
+as $f$
+begin
+  create table if not exists public.canvas_ai_histories (
+    organization_id uuid not null references public.organizations(id) on delete cascade,
+    user_id uuid not null references auth.users(id) on delete cascade,
+    surface text not null check (surface in ('followup','automation')),
+    resource_id uuid not null,
+    messages jsonb not null check (jsonb_typeof(messages) = 'array' and jsonb_array_length(messages) <= 12),
+    expires_at timestamptz not null,
+    primary key (organization_id, user_id, surface, resource_id)
+  );
+  alter table public.canvas_ai_histories enable row level security;
+  revoke all on public.canvas_ai_histories from public, anon, authenticated;
+  grant all on public.canvas_ai_histories to service_role;
+  create index if not exists canvas_ai_histories_expiry_idx on public.canvas_ai_histories(expires_at);
+  -- Mesmo que um grant futuro seja ampliado, o histórico continua privativo da rota.
+  drop policy if exists conversa_privada on public.canvas_ai_histories;
+  create policy conversa_privada
+    on public.canvas_ai_histories as restrictive for all to authenticated
+    using (false) with check (false);
+
+  create table if not exists public.studio_spaces (
+    id uuid primary key default gen_random_uuid(),
+    organization_id uuid not null references public.organizations(id) on delete cascade,
+    created_by uuid references auth.users(id) on delete set null,
+    name text not null check (char_length(btrim(name)) between 1 and 140),
+    graph jsonb not null check (jsonb_typeof(graph) = 'object'),
+    viewport jsonb not null check (jsonb_typeof(viewport) = 'object'),
+    connection_style text not null check (connection_style in ('angular','suave','fluida')),
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+  );
+  create unique index if not exists studio_spaces_org_id_idx on public.studio_spaces(organization_id, id);
+  create index if not exists studio_spaces_recent_idx on public.studio_spaces(organization_id, updated_at desc);
+  alter table public.studio_spaces enable row level security;
+  revoke all on public.studio_spaces from public, anon, authenticated;
+  grant all on public.studio_spaces to service_role;
+  drop policy if exists espaco_pela_rota on public.studio_spaces;
+  -- O atualizador até a v1.63.0 lê cada linha como uma regra obrigatória (ver #1906).
+  create policy espaco_pela_rota
+    on public.studio_spaces as restrictive for all to authenticated
+    using (false) with check (false);
+
+  alter table public.canvas_ai_histories drop constraint if exists canvas_ai_histories_surface_check;
+  alter table public.canvas_ai_histories add constraint canvas_ai_histories_surface_check
+    check (surface in ('followup','automation','studio'));
+  -- A FK vale apenas para o Studio. Bloqueia conversas órfãs mesmo se uma resposta
+  -- chegar depois da exclusão do espaço. Não afeta os outros dois editores.
+  alter table public.canvas_ai_histories add column if not exists studio_space_id uuid
+    generated always as (case when surface = 'studio' then resource_id end) stored;
+  alter table public.canvas_ai_histories drop constraint if exists canvas_ai_histories_studio_fk;
+  alter table public.canvas_ai_histories add constraint canvas_ai_histories_studio_fk
+    foreign key (organization_id,studio_space_id) references public.studio_spaces(organization_id,id) on delete cascade;
+  perform public.fn_proteger_modulo_provisionado();
+end;
+$f$;
+revoke execute on function public.fn_studio_provisionar() from public, anon, authenticated;
+grant execute on function public.fn_studio_provisionar() to service_role;
+
+-- Atualização de instalações que já têm o módulo.
+do $atualizar$
+begin
+  if exists (select 1 from public.modulos_instalados where modulo = 'studio') then
+    perform public.fn_studio_provisionar();
+  end if;
+end;
+$atualizar$;
+
+notify pgrst, 'reload schema';
+
+-- ---- aviso de agendamento por modelo aprovado (migration 9812) ----
+-- Espelho idempotente de supabase/migrations/20270101091500_9812_aviso_de_agendamento_por_modelo.sql
+-- (o porquê inteiro está no cabeçalho de lá). Cria função: fica ANTES da VARREDURA anon (0116).
+-- 1. A coluna. Nula = texto livre, ou o modelo do aviso de caso quando a
+--    configuração usa aquele número.
+alter table public.config_aviso_de_agendamento
+  add column if not exists modelo_id uuid;
+
+-- Auto-cura antes da FK: uma linha que aponte para modelo de outra organização
+-- (só possível por escrita à mão) perde a escolha em vez de quebrar o update.
+update public.config_aviso_de_agendamento c
+   set modelo_id = null
+ where c.modelo_id is not null
+   and not exists (
+         select 1 from public.meta_templates t
+          where t.id = c.modelo_id
+            and t.organization_id = c.organization_id);
+
+-- A FK COMPOSTA da 9094: o modelo é DESTA organização, e apagar o modelo
+-- devolve a escolha a nulo sem apagar a configuração.
+do $$ begin
+  alter table public.config_aviso_de_agendamento
+    drop constraint if exists config_aviso_de_agendamento_modelo_org_fkey;
+  alter table public.config_aviso_de_agendamento add constraint config_aviso_de_agendamento_modelo_org_fkey
+    foreign key (organization_id, modelo_id)
+    references public.meta_templates(organization_id, id)
+    on delete set null (modelo_id) deferrable initially deferred;
+end $$;
+
+comment on column public.config_aviso_de_agendamento.modelo_id is
+  'Modelo aprovado (meta_templates) que leva o aviso de agendamento e o resumo das 7h quando a conexão só manda modelo fora da janela de 24 h. Uma variável só, no corpo: o aviso entra nela numa linha só. Nulo = texto livre; com usa_numero_do_aviso_de_caso, nulo = o modelo do aviso de caso. Gravado por fn_definir_modelo_do_aviso_de_agendamento (admin). Migration 9812.';
+
+-- 2. A porta de escrita. Mesmas guardas das irmãs: admin da organização,
+--    escrita de suporte permitida e MFA provado na sessão. O modelo tem que
+--    ser desta organização e da conexão que ENVIA (a própria ou a do aviso de
+--    caso) — a mesma conferência da 9094.
+create or replace function public.fn_definir_modelo_do_aviso_de_agendamento(
+  p_org uuid,
+  p_modelo uuid
+) returns uuid
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_antes uuid;
+  v_usa boolean;
+  v_channel uuid;
+begin
+  if auth.uid() is null or p_org is null
+     or not public.fn_role_at_least(p_org, 'admin')
+     or not public.fn_support_write_allowed(p_org) then
+    raise exception 'aviso_de_agendamento_forbidden' using errcode = '42501';
+  end if;
+  if not public.fn_session_mfa_proven() then
+    raise exception 'aviso_de_agendamento_mfa_required' using errcode = '42501';
+  end if;
+
+  select modelo_id, usa_numero_do_aviso_de_caso, channel_session_id
+    into v_antes, v_usa, v_channel
+    from public.config_aviso_de_agendamento
+   where organization_id = p_org
+   for update;
+  if not found then
+    raise exception 'aviso_de_agendamento_sem_config' using errcode = '22023';
+  end if;
+
+  if p_modelo is not null then
+    if v_usa then
+      select c.channel_session_id into v_channel
+        from public.config_aviso_de_caso c
+       where c.organization_id = p_org;
+    end if;
+    if v_channel is null or not exists (
+         select 1 from public.meta_templates t
+          where t.id = p_modelo
+            and t.organization_id = p_org
+            and (t.channel_session_id = v_channel
+                 or (t.channel_session_id is null and exists (
+                       select 1 from public.channel_sessions s
+                        where s.organization_id = p_org
+                          and s.id = v_channel
+                          and s.provider = 'meta_cloud'
+                          and s.meta_waba_id = t.waba_id)))) then
+      raise exception 'aviso_de_agendamento_modelo_invalido' using errcode = '22023';
+    end if;
+  end if;
+
+  update public.config_aviso_de_agendamento
+     set modelo_id      = p_modelo,
+         atualizado_por = auth.uid(),
+         updated_at     = now()
+   where organization_id = p_org;
+
+  return v_antes;
+end;
+$$;
+-- AS DUAS ORIGENS DE EXECUTE (item 9 da doutrina de migrations).
+revoke all     on function public.fn_definir_modelo_do_aviso_de_agendamento(uuid,uuid) from public, anon;
+grant  execute on function public.fn_definir_modelo_do_aviso_de_agendamento(uuid,uuid) to authenticated;
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria

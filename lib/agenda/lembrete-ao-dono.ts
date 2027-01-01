@@ -175,6 +175,7 @@ export async function aplicaLembretesAoDono(
           comeca,
           marcadoEm,
           link,
+          modeloId: cfg.modelo_id ?? null,
         });
         porDestino.push({ alvo: d.alvo, desfecho });
       } catch (err) {
@@ -207,6 +208,8 @@ async function lembraUmDestino(
     comeca: Date;
     marcadoEm: Date | null;
     link: ReturnType<typeof linkDaReuniao>;
+    /** O modelo do aviso, já resolvido (9812); só vale na conexão que não aceita texto livre. */
+    modeloId: string | null;
   },
 ): Promise<DesfechoDoAvisoDeAgendamento> {
   const { orgId, channelSessionId, fuso, agora, compromisso: c, comeca, marcadoEm, link, alvo, destino } = ctx;
@@ -269,7 +272,7 @@ async function lembraUmDestino(
     link: link.url,
     linkPendente: link.estado === "pendente",
   });
-  return await entrega_(deps, { orgId, channelSessionId, destino, entrega, agora, body });
+  return await entrega_(deps, { orgId, channelSessionId, destino, entrega, agora, body, modeloId: ctx.modeloId });
 }
 
 // ---------------------------------------------------------------------------

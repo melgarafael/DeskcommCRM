@@ -1150,6 +1150,9 @@ describe("receber a análise", () => {
       expect(resposta).toBe("execucao_encerrada: Esta execução já terminou. Encerre.");
       // A entrega em texto passa pela mesma porta.
       expect(await erro(entregar({ ...t, organization_id: e.org, tarefa_id: ctx.tarefaId }))).toBe("trabalhadores_execucao_encerrada");
+      // A que ainda estava parando solta a vaga, e a tarefa fica como a pessoa deixou.
+      await encerrar(t);
+      expect(await tarefa(ctx.tarefaId)).toBe(fim);
     });
 
     it("pausada com a execução ainda parando, a entrega entra e o marco anda", async () => {
