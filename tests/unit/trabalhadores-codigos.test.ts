@@ -248,7 +248,13 @@ describe("toda frase que chega à tela existe em espanhol", () => {
       ...achar(servidor, /\bt\("([^"]+)"\)/g),
       ...DE_OUTRAS_PARTES.frases,
     ],
-    "definições e ressalvas dos números": [...Object.values(DEFINICAO).map((d) => d.texto), ...Object.values(RESSALVA)],
+    "definições e ressalvas dos números": [
+      ...Object.values(DEFINICAO).map((d) => d.texto),
+      ...Object.values(RESSALVA),
+      // Trocadas no código, mas a medição antiga guarda a frase pronta.
+      "Parte do grupo saiu do cadastro antes da medição.",
+      "Não foi possível calcular este número depois da mudança.",
+    ],
   };
   it.each(Object.entries(frases))("%s", (_, lista) => {
     expect(lista.length).toBeGreaterThan(10);

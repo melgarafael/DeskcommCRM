@@ -1194,6 +1194,7 @@ export const TEXTOS_TRABALHADORES = {
   "Prepara uma operação inicial com funil de imóveis, visitas, atendente e retorno depois da visita. Você vê tudo antes, e a operação só é criada depois que você aprovar.": { es: "Prepara una operación inicial con embudo de inmuebles, visitas, asistente y seguimiento después de la visita. Lo ves todo antes, y la operación solo se crea después de que la apruebes." },
   "Não sabemos o preço do modelo de IA deste teste, e sem ele o limite de gasto não funciona. Escolha outro.": { es: "No sabemos el precio del modelo de IA de esta prueba, y sin él el límite de gasto no funciona. Elige otro." },
   "O valor reservado para esta tarefa já foi usado.": { es: "El valor reservado para esta tarea ya se usó." },
+  "Não foi possível calcular este número depois da mudança.": { es: "No fue posible calcular este número después del cambio." },
   "Não foi possível calcular este número.": { es: "No fue posible calcular este número." },
   "Resultado depois da mudança": { es: "Resultado después del cambio" },
   "Resultado da medição": { es: "Resultado de la medición" },
