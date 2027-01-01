@@ -913,6 +913,37 @@ with contextlib.redirect_stderr(erros):
                 assert cab["Authorization"] == f"Bearer {SEGREDO_DA_INSTALACAO}" and cab["X-Trabalhadores-Protocolo"] == "1"
 
     @caso
+    def e1_causa_da_falha():
+        def encerrar(nome, aviso, situacao=None, **crm):
+            p = subir("causa-" + nome, aberta=False, crm=crm_falso(trabalho(), **crm))
+            prog = Programa(p)
+            prog.pronto()
+            prog("proxima")
+            p.passe.situacao = situacao
+            assert prog("fim", {**fim("erro_do_programa"), **aviso})[0] == 200
+            return encerrou(p), p
+
+        base = {"execucao_id": EXECUCAO, "posse_id": POSSE, "motivo": "erro_do_programa"}
+        sozinho = {"causa": "fechou_sozinho", "numero": 137}
+        assert encerrar("sozinho", sozinho)[0] == {**base, **sozinho}
+        assert encerrar("antigo", {})[0] == base  # um iniciar.py que ainda não diz a causa
+        # fora da lista vira o genérico, e o texto não chega ao CRM nem ao registro
+        for i, ruim in enumerate([{"causa": "SEGREDO do cliente", "numero": 1}, {"causa": ["fechou_sozinho"], "numero": 1}, {"causa": None, "numero": "SEGREDO"}]):
+            corpo, p = encerrar(f"ruim{i}", ruim)
+            assert corpo == base and "SEGREDO" not in p.saida.getvalue(), ruim
+        assert encerrar("numero", {"causa": "fechou_sozinho", "numero": "SEGREDO"})[0] == {**base, "causa": "fechou_sozinho", "numero": None}
+        # o erro que o programa declarou leva a resposta do fornecedor, e o que ela já explica não leva causa
+        declarado = {"causa": "erro_declarado", "numero": None}
+        assert encerrar("declarado", declarado, 400)[0] == {**base, "causa": "erro_declarado", "numero": 400}
+        assert encerrar("explicado", declarado, 529)[0] == {**base, "motivo": "fornecedor_fora"}
+        # o CRM de antes não conhece o campo: recusa, e a vaga volta sem ele; fora do ar é outra coisa, e a causa fica
+        corpo, p = encerrar("crm-antigo", sozinho, encerrar=lambda c: (422, {}, {}) if "causa" in c else {"situacao": "falhou"})
+        assert corpo == base and len(p.crm_falso.da("encerrar")) == 2
+        vezes = []
+        fora = lambda _: vezes.append(1) or ((503, {}, {}) if len(vezes) < 3 else {"situacao": "falhou"})
+        assert encerrar("crm-fora", sozinho, encerrar=fora)[0] == {**base, **sozinho} and len(vezes) == 3
+
+    @caso
     def e2_sem_execucao_nada_passa():
         p = subir("ocioso", aberta=False)
         assert connect("api.anthropic.com:443", p) == 403

@@ -213,6 +213,10 @@ function OQueFaltaDeVoce({ tarefa: x }: { tarefa: TarefaDetalhe }) {
   const naConfiguracao = x.falta
     ? x.falta === "programa_parado" || x.falta === "sem_conta"
     : x.motivo === "limite_do_dia" || x.motivo === "limite_do_mes";
+  const causa = x.motivo === "erro_do_programa" ? x.execucoes.at(-1)?.causa : null;
+  const falha = causa?.codigo ?? x.motivo;
+  // Só quando a frase não basta para resolver. Nos outros motivos, ela já diz o que fazer.
+  const comCodigo = x.motivo === "erro_do_programa" || x.motivo === "sem_entrega";
   return (
     <>
       {perguntas.map((p) => (
@@ -258,7 +262,12 @@ function OQueFaltaDeVoce({ tarefa: x }: { tarefa: TarefaDetalhe }) {
       ) : null}
       {x.situacao === "falhou" && !apagado(x.pedido) ? (
         <Aviso tom="erro" titulo={t("A tarefa não foi concluída.")}>
-          {`${motivo(x.motivo)} ${t(oQueFazer(x.motivo))}`}
+          {`${motivo(falha)} ${t(oQueFazer(falha))}`}
+          {comCodigo ? (
+            <p className="mt-2 text-xs">
+              {t("Código para o suporte: {codigo}").replace("{codigo}", [falha, causa?.numero].filter((p) => p != null).join("-"))}
+            </p>
+          ) : null}
         </Aviso>
       ) : null}
       {x.situacao === "cancelada" && x.motivo && !apagado(x.pedido) ? (
@@ -680,7 +689,7 @@ function Consumo({ tarefa: x }: { tarefa: TarefaDetalhe }) {
                           .replace("{b}", numero(e.teto_de_chamadas, t, tag))}`
                       : null}
                   </p>
-                  {e.motivo ? <p className="text-xs text-text-muted">{motivo(e.motivo)}</p> : null}
+                  {e.motivo ? <p className="text-xs text-text-muted">{motivo(e.causa?.codigo ?? e.motivo)}</p> : null}
                 </li>
               ))}
             </ul>

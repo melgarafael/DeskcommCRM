@@ -14,6 +14,7 @@ import {
   criarTarefaSchema,
   type Autonomia,
   type CategoriaDeAchado,
+  type CausaDaFalha,
   type ChaveDeMetrica,
   type ChaveDeOperacao,
   type ClasseDeEfeito,
@@ -185,6 +186,8 @@ export interface ExecucaoDaTarefa {
   tentativa: number;
   situacao: SituacaoDaExecucao;
   motivo: MotivoDeEncerramento | null;
+  /** Só em `erro_do_programa`, e só quando o executor soube dizer. O número é o código de saída ou a resposta do fornecedor. */
+  causa: { codigo: CausaDaFalha; numero: number | null } | null;
   programa: Programa | null;
   modalidade: Modalidade | null;
   modelo: string | null;

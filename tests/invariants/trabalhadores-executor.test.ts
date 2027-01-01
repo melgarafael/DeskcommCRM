@@ -42,6 +42,7 @@ import { allTools } from "@/lib/mcp/tools";
 import type { TrabalhoDoExecutor } from "@/lib/trabalhadores/contratos";
 import { avancarEnsaios, TETOS_DO_ENSAIO, type MotorDoEnsaio } from "@/lib/trabalhadores/ensaio/ensaio";
 import { AVISO_DO_PEDIDO_DELEGADO } from "@/lib/trabalhadores/ferramentas/saida";
+import { detalheDaTarefa } from "@/lib/trabalhadores/tarefas";
 import { emitirTokenDaExecucao } from "@/lib/trabalhadores/token";
 
 import { agenteNoAr } from "../support/propostas-pg";
@@ -132,6 +133,27 @@ describe("uma execução", () => {
     const filha = (await pedirTrabalho())!;
     expect(filha.pedido).toContain("Parte fictícia");
     expect(filha.pedido.indexOf(AVISO_DO_PEDIDO_DELEGADO)).toBe(0);
+  });
+  it("a causa da falha chega à tarefa em código, e nada fora da lista é guardado", async () => {
+    const falhar = async (aviso: object, antes?: (t: TrabalhoDoExecutor, id: string) => Promise<unknown>) => {
+      const id = await criar(e);
+      const t = (await pedirTrabalho())!;
+      await antes?.(t, id);
+      expect((await chamar(rEncerrar, { ...posseDe(t), motivo: "erro_do_programa", ...aviso })).status).toBe(200);
+      const d = await detalheDaTarefa(bancoDoNucleo(pool), e.org, id, { papelDeAdmin: true, porToken: false });
+      const avisos = await valor("select coalesce(jsonb_agg(dados), '[]') from public.trabalhadores_eventos where tarefa_id = $1 and tipo = 'aviso'", [id]);
+      return [d.motivo, d.execucoes.at(-1)!.causa, avisos];
+    };
+    expect(await falhar({ causa: "fechou_sozinho", numero: 137 })).toEqual([
+      "erro_do_programa", { codigo: "fechou_sozinho", numero: 137 }, [{ motivo: "fechou_sozinho", numero: 137 }],
+    ]);
+    expect(await falhar({ causa: "faltou_memoria", numero: null })).toEqual(["erro_do_programa", { codigo: "faltou_memoria", numero: null }, [{ motivo: "faltou_memoria" }]]);
+    for (const aviso of [{}, { causa: "a cliente Maria reclamou", numero: 1 }, { causa: "codigo_do_futuro" }]) {
+      expect(await falhar(aviso)).toEqual(["erro_do_programa", null, []]);
+    }
+    // A causa só explica o motivo genérico, e quem entregou não falhou.
+    expect(await falhar({ motivo: "login_vencido", causa: "erro_declarado" })).toEqual(["login_vencido", null, []]);
+    expect((await falhar({ causa: "fechou_sozinho", numero: 1 }, (t, id) => entregar({ ...t, organization_id: e.org, tarefa_id: id } as never))).slice(1)).toEqual([null, []]);
   });
   it("recebe o trabalho completo, com acesso só dela, e termina", async () => {
     const id = await criar(e, { criterio: "Três motivos com prova" });

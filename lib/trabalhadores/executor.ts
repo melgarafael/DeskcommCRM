@@ -189,14 +189,14 @@ async function preparar(admin: SupabaseClient, r: Reivindicado, requestId: strin
 async function usoQueVale(
   admin: SupabaseClient,
   e: { execucao_id: string; posse_id: string; uso?: UsoDoExecutor },
-): Promise<{ orgId: string; uso: UsoDoExecutor | null } | null> {
-  const linha = await ler<{ organization_id: string; modalidade: Modalidade } | null>(
-    admin.from("trabalhadores_execucoes").select("organization_id, modalidade").eq("id", e.execucao_id).eq("posse_id", e.posse_id).maybeSingle(),
+): Promise<{ orgId: string; tarefaId: string; uso: UsoDoExecutor | null } | null> {
+  const linha = await ler<{ organization_id: string; tarefa_id: string; modalidade: Modalidade } | null>(
+    admin.from("trabalhadores_execucoes").select("organization_id, tarefa_id, modalidade").eq("id", e.execucao_id).eq("posse_id", e.posse_id).maybeSingle(),
     "trabalhadores_execucoes",
   );
   if (!linha) return null;
   const uso = !e.uso || linha.modalidade === "chave" ? null : { ...e.uso, custo_microdolares: null };
-  return { orgId: linha.organization_id, uso };
+  return { orgId: linha.organization_id, tarefaId: linha.tarefa_id, uso };
 }
 
 export async function receberSinal(admin: SupabaseClient, e: z.output<typeof sinalSchema>): Promise<"continue" | "pare"> {
@@ -214,7 +214,18 @@ export async function receberFim(admin: SupabaseClient, e: z.output<typeof encer
     }),
   );
   const situacao = await encerrar(admin, e, e.motivo, dela.uso);
-  auditar("trabalhadores.run_finished", dela.orgId, e.execucao_id, requestId, { situacao, motivo: e.motivo });
+  if (situacao === "falhou" && e.motivo === "erro_do_programa" && e.causa) {
+    // A execução já terminou: sem a causa, a tela mostra o motivo genérico.
+    await chamar(admin, "fn_trabalhadores_evento", {
+      p_org: dela.orgId, p_tarefa: dela.tarefaId, p_execucao: e.execucao_id, p_tipo: "aviso", p_ator: "servidor", p_ator_id: null,
+      p_dados: { motivo: e.causa, numero: e.numero },
+    }).catch((erro: unknown) =>
+      logger.error("[trabalhadores.executor] a causa da falha não foi guardada", {
+        request_id: requestId, execucao_id: e.execucao_id, error: erro instanceof Error ? erro.message.slice(0, 300) : "desconhecido",
+      }),
+    );
+  }
+  auditar("trabalhadores.run_finished", dela.orgId, e.execucao_id, requestId, { situacao, motivo: e.motivo, causa: e.causa, numero: e.numero });
   return situacao;
 }
 

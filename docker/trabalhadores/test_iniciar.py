@@ -34,7 +34,10 @@ if sys.argv[-1] in ("logout", "--claudeai", "--device-auth"): sys.exit(0)
 p = json.loads(sys.stdin.read().split("\\n\\nEsta tarefa")[0])
 for l in p["linhas"]: print(l if isinstance(l, str) else json.dumps(l), flush=True)
 if p.get("neto"): print(json.dumps({{"neto": subprocess.Popen(["sleep", "60"]).pid}}), flush=True)
-time.sleep(p.get("dorme", 0)); sys.exit(p.get("codigo", 0))
+for _ in range(p.get("reclama_mb", 0)): sys.stderr.write(p["reclama"] * (2**20 // len(p["reclama"])))
+time.sleep(p.get("dorme", 0))
+if p.get("morre"): os.kill(os.getpid(), p["morre"])
+sys.exit(p.get("codigo", 0))
 """
 SOMA = hashlib.sha256(FALSO.encode()).hexdigest()
 adaptadores.lista = lambda: {p: ("9.9", "x", "x", SOMA, "x") for p in adaptadores.ADAPTADORES}
@@ -105,6 +108,61 @@ for modalidade, erro, motivo in [("conta", "authentication_failed", "login_venci
                                  ("chave", "rate_limit", "fornecedor_fora")]:
     fim, *_ = rodar("claude_code", modalidade=modalidade, linhas=[{"type": "assistant", "error": erro}, {**FIM, "is_error": True}], codigo=1)
     assert fim["motivo"] == motivo, (modalidade, erro, fim)
+
+# a causa da falha: um código da lista e um número, e nada do que o programa escreveu
+VOLTAS = {"type": "result", "subtype": "error_max_turns", "is_error": False}
+CAIU = {"type": "turn.failed", "error": {"message": "SEGREDO-NO-ERRO"}}
+mortes = tmp / "memory.events"
+iniciar.MORTES_POR_MEMORIA = mortes
+
+
+def causa(programa, **t):
+    fim, *_ = rodar(programa, **t)
+    assert "SEGREDO" not in json.dumps(fim), fim
+    return fim["motivo"], fim.get("causa"), fim.get("numero")
+
+
+assert causa("claude_code", linhas=[], codigo=7) == ("erro_do_programa", "fechou_sozinho", 7)
+assert causa("codex", linhas=[], morre=9) == ("erro_do_programa", "fechou_sozinho", 137)  # sem como saber que foi a memória
+assert causa("claude_code", linhas=[VOLTAS]) == ("erro_do_programa", "maximo_de_voltas", None)
+assert causa("claude_code", linhas=[{"type": "assistant", "error": "SEGREDO"}, {**FIM, "is_error": True}], codigo=1) == ("erro_do_programa", "erro_declarado", None)
+assert causa("codex", linhas=[CAIU], codigo=1) == ("erro_do_programa", "erro_declarado", None)
+assert causa("codex", linhas=[{"type": "item.started", "item": {"type": "web_search"}}], dorme=30) == ("erro_do_programa", "recurso_bloqueado", None)
+# o que já tem motivo próprio, e o que terminou sem reclamar, não ganha causa
+assert causa("codex", linhas=[{"type": "error", "message": "usage limit"}], codigo=1) == ("limite_do_plano", None, None)
+assert causa("claude_code", linhas=[FIM]) == (None, None, None)
+
+
+# a contagem de mortes por memória do contêiner sobe durante a execução
+class Enche(Controle):
+    def pedir(self, rota, corpo=None):
+        mortes.write_text("low 0\noom 3\noom_kill 3\noom_group_kill 0\n")
+        return super().pedir(rota, corpo)
+
+
+def com_memoria(**pedido):
+    mortes.write_text("low 0\noom 2\noom_kill 2\noom_group_kill 0\n")
+    a, c = adaptador("claude_code"), Enche()
+    iniciar.executar(a, c, trabalho(linhas=[], dorme=0.5, **pedido))
+    return c.pedidos[-1][1].get("causa")
+
+
+assert com_memoria(morre=9) == "faltou_memoria"
+assert com_memoria(codigo=1) == "fechou_sozinho"  # morreu outro processo, não o programa
+mortes.write_text("oom_kill 3\n")
+assert causa("claude_code", linhas=[], morre=9)[1] == "fechou_sozinho"  # a morte por memória foi antes desta execução
+
+# a saída de erro não trava o programa nem sai daqui
+for programa in adaptadores.ADAPTADORES:
+    fim, _, _, durou = rodar(programa, linhas=[], reclama="SEGREDO-NO-ERRO ", reclama_mb=20, codigo=3)
+    assert (fim["causa"], fim["numero"]) == ("fechou_sozinho", 3) and durou < 15 and "SEGREDO" not in json.dumps(fim), fim
+
+# o programa sumiu ou não pode abrir entre a conferência e a execução
+a, c = adaptador("codex"), Controle()
+a.binario.chmod(0o644)
+iniciar.executar(a, c, trabalho())
+a.binario.chmod(0o755)
+assert c.pedidos == [("fim", {"motivo": "erro_do_programa", "uso": None, "limite_ate": None, "causa": "programa_nao_abriu", "numero": None})]
 
 # limite do plano, e o uso pago à parte que viria depois dele: encerra na hora, com a data de volta
 for info in ({"status": "rejected", "resetsAt": 123}, {"status": "allowed", "isUsingOverage": True, "resetsAt": 123}):
