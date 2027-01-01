@@ -17,7 +17,7 @@
  * `organization_id`, então uma meta cadastrada na org do vizinho NÃO aparece —
  * é o mesmo eixo que o invariante de RLS mede em banco de verdade.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 import { requireRole } from "@/lib/auth/require-role";
@@ -148,6 +148,10 @@ function fakeSupabase(dados: Record<string, Linha[]>, erroEm?: string) {
           data: ((resposta.data as Linha[] | null) ?? []).slice(inicio, fim + 1),
         });
       };
+      builder.maybeSingle = () => {
+        const resposta = executar();
+        return Promise.resolve({ ...resposta, data: (resposta.data as Linha[] | null)?.[0] ?? null });
+      };
       builder.then = (
         ok?: (v: Resposta) => unknown,
         erro?: (e: unknown) => unknown,
@@ -243,7 +247,33 @@ beforeEach(() => {
   vi.mocked(moedaDaOrganizacao).mockResolvedValue("BRL");
 });
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe("GET /api/v1/metrics/metas", () => {
+  // 00:18 UTC de 1º de janeiro: 21:18 de 31/12 em São Paulo, 09:18 de 1º/01 em Tóquio.
+  it.each([
+    ["America/Sao_Paulo", "2026-12-01", "2026-12-01T03:00:00.000Z"],
+    ["Asia/Tokyo", "2027-01-01", "2026-12-31T15:00:00.000Z"],
+  ])("sem janela, na virada do mês, o mês corrente é o da organização (%s)", async (fuso, periodo, inicio) => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-01-01T00:18:00.000Z") });
+    permitido();
+    const { client } = fakeSupabase({
+      organizations: [{ id: ORG_VIZINHA, timezone: "UTC" }, { id: ORG_ID, timezone: fuso }],
+      crm_metas: [meta("dez", { periodo: "2026-12-01", alvo: 12 }), meta("jan", { periodo: "2027-01-01", alvo: 1 })],
+      crm_leads: [lead("g1", { closed_at: "2027-01-01T00:10:00.000Z" })],
+    });
+    vi.mocked(createClient).mockResolvedValue(client as never);
+
+    const { status, data } = await chamar("http://localhost/api/v1/metrics/metas");
+    expect(status).toBe(200);
+    expect(data.periodo).toBe(periodo);
+    expect(data.window).toEqual({ from: inicio, to: "2027-01-01T00:18:00.000Z" });
+    const metas = data.metas as MetaNaResposta[];
+    expect(metas.map((m) => [m.alvo, m.realizado])).toEqual([[periodo === "2026-12-01" ? 12 : 1, 1]]);
+  });
+
   it("com meta: devolve alvo, realizado da janela, percentual e quanto falta", async () => {
     permitido();
     const { consultas, client } = fakeSupabase(setembro());
