@@ -1221,6 +1221,18 @@ describe("processNode — repeat", () => {
     expect(result).toMatchObject({ kind: "advance", next_node_id: "corpo", repeat: { index: 1, total: 2 } });
   });
 
+  it("starts the repeat body for a positive zero-padded reply", () => {
+    const result = processNode({
+      node: repeatNode(),
+      edges,
+      enrollment: enrollment(),
+      lead: lead(),
+      clock,
+      lastInboundBody: "002",
+    });
+    expect(result).toMatchObject({ kind: "advance", next_node_id: "corpo", repeat: { index: 1, total: 2 } });
+  });
+
   it("zero filhos vai direto para acabou", () => {
     const result = processNode({
       node: repeatNode(),
