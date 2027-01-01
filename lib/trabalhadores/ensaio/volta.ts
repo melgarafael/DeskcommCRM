@@ -60,12 +60,15 @@ export async function travar(db: Db, orgId: string, tarefas: string[]): Promise<
  */
 export async function quemEspera(db: Db, orgId: string, ensaioId: string): Promise<string[]> {
   const { rows } = await db.query<{ tarefa_id: string }>(
-    `select distinct v.tarefa_id from public.trabalhadores_ensaios n
+    // `offset 0`: uma busca por tarefa, sempre. Como junção, o banco às vezes lia os eventos da empresa inteira.
+    `select t.id as tarefa_id from public.trabalhadores_ensaios n
        join public.trabalhadores_tarefas dona on dona.organization_id = n.organization_id and dona.id = n.tarefa_id
        join public.trabalhadores_tarefas t on t.organization_id = dona.organization_id and t.raiz_id = dona.raiz_id
-       join public.trabalhadores_eventos v on v.organization_id = t.organization_id and v.tarefa_id = t.id
-      where n.organization_id = $1 and n.id = $2 and v.tipo = 'ensaio_iniciado' and v.dados ->> 'volta' = 'true'
-        and v.dados ->> 'ensaio_id' = n.id::text order by v.tarefa_id`,
+      where n.organization_id = $1 and n.id = $2 and exists (
+        select 1 from public.trabalhadores_eventos v
+         where v.organization_id = t.organization_id and v.tarefa_id = t.id and v.tipo = 'ensaio_iniciado'
+           and v.dados ->> 'volta' = 'true' and v.dados ->> 'ensaio_id' = n.id::text offset 0)
+      order by t.id`,
     [orgId, ensaioId],
   );
   return rows.map((r) => r.tarefa_id);
