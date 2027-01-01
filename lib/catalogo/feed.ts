@@ -378,7 +378,17 @@ const ENVELOPES = ["itens", "items", "produtos", "products", "data"];
  * — só quando a sigla é a MOEDA DA ORGANIZAÇÃO. Descartar outra sigla gravaria
  * `29.90 USD` como R$ 29,90 numa loja em reais. Falha fechado para o resto.
  */
-function precoDoFeed(entrada: string, moeda: string | undefined): number | null {
+function precoDoFeed(valor: unknown, moeda: string | undefined): number | null {
+  // A JSON number has no thousands separators. Require a round trip through
+  // whole cents so 0.29 survives floating-point noise and 19.999 is rejected.
+  if (typeof valor === "number") {
+    const centavos = Math.round(valor * 100);
+    return valor >= 0 && Number.isSafeInteger(centavos) && centavos / 100 === valor
+      ? centavos
+      : null;
+  }
+
+  const entrada = textoNormalizado(valor);
   const direto = precoParaCentavos(entrada);
   if (direto !== null) return direto;
   const sigla = /^(?:([A-Z]{3})\s+(.+)|(.+?)\s+([A-Z]{3}))$/i.exec(entrada.trim());
@@ -577,19 +587,21 @@ export function planejarRodada(registros: readonly unknown[], opcoes: OpcoesDoPl
       return;
     }
 
-    const precoBruto = textoNormalizado(campos.get("preco"));
+    const precoBruto = campos.get("preco");
     const precoPromoCents =
       precoPromocional !== null && promocaoVigente(janelaDaPromocao, opcoes.agora ?? new Date())
         ? precoDoFeed(precoPromocional, opcoes.moeda)
         : null;
-    const preco_cents = precoPromoCents ?? (precoEmCentavos ? lerPrecoEmCentavos(precoBruto) : precoDoFeed(precoBruto, opcoes.moeda));
+    const preco_cents = precoPromoCents ?? (precoEmCentavos
+      ? lerPrecoEmCentavos(textoNormalizado(precoBruto))
+      : precoDoFeed(precoBruto, opcoes.moeda));
     if (preco_cents === null) {
       const motivo = precoEmCentavos
         ? t('preço em centavos inválido ("{valor}") — use um número inteiro não negativo')
         : t('preço não reconhecido ("{valor}") — escreva assim: 5.499,00');
       plano.errosPorItem.push({
         referencia: idExterno,
-        motivo: motivo.replace("{valor}", () => precoBruto),
+        motivo: motivo.replace("{valor}", () => textoNormalizado(precoBruto)),
       });
       return;
     }
