@@ -578,12 +578,12 @@ function Editor({
               </div>
 
               <div className="space-y-1">
-                <Label>{t("Prioridade")}</Label>
+                <Label htmlFor={`passo-prioridade-${indice}`}>{t("Prioridade")}</Label>
                 <Select
                   value={passo.prioridade}
                   onValueChange={(v) => mudarPasso(indice, { prioridade: v as PrioridadeDaTarefa })}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id={`passo-prioridade-${indice}`}>
                     <SelectValue placeholder={rotuloDaPrioridade(t, passo.prioridade)} />
                   </SelectTrigger>
                   <SelectContent>
@@ -597,7 +597,7 @@ function Editor({
               </div>
 
               <div className="space-y-1">
-                <Label>{t("Atribuir a")}</Label>
+                <Label htmlFor={`passo-atribuir-a-${indice}`}>{t("Atribuir a")}</Label>
                 <Select
                   value={
                     typeof passo.atribuir_a === "object" ? passo.atribuir_a.usuario_id : "dono_do_lead"
@@ -608,7 +608,7 @@ function Editor({
                     })
                   }
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id={`passo-atribuir-a-${indice}`}>
                     <SelectValue placeholder={t("Dono do negócio")} />
                   </SelectTrigger>
                   <SelectContent>
