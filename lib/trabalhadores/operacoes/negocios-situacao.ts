@@ -134,7 +134,8 @@ export async function lerSituacoes(ctx: CtxOperacao, negocioIds: readonly string
         assumido: abertas.some(comPessoa),
         com_a_ia: abertas.some((c) => !comPessoa(c) && !silenciada(c.bot_silenced_until, agora)),
         respondeu_em: ultima?.last_inbound_at ?? null,
-        canal_id: (ultima ?? dele[0])?.channel_session_id ?? null,
+        // Quem nunca escreveu: sempre o mesmo número entre os dele, para a prévia e a aplicação concordarem.
+        canal_id: (ultima ? ultima.channel_session_id : dele.flatMap((c) => c.channel_session_id ?? []).sort()[0]) ?? null,
         canais: dele.flatMap((c) => (c.is_group || !c.channel_session_id ? [] : [c.channel_session_id])),
       };
       return [situacao.id, situacao] as const;

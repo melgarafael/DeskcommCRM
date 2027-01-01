@@ -148,16 +148,20 @@ interface Numero {
   nome: string | null;
   telefone: string | null;
   conectado: boolean;
+  so_modelo_apos_24h: boolean;
 }
 
 export async function lerNumeros(ctx: Ctx, ids: readonly string[]): Promise<Map<string, Numero>> {
-  const linhas = await linhasDe<{ id: string; display_name: string | null; phone_number: string | null; status: string; archived_at: string | null }>(
-    ctx, "channel_sessions", "id, display_name, phone_number, status, archived_at", "id", [...new Set(ids)],
+  const linhas = await linhasDe<{ id: string; display_name: string | null; phone_number: string | null; status: string; archived_at: string | null; provider: string | null }>(
+    ctx, "channel_sessions", "id, display_name, phone_number, status, archived_at, provider", "id", [...new Set(ids)],
   );
   return new Map(
     linhas.map((l) => [
       l.id,
-      { id: l.id, nome: l.display_name || null, telefone: l.phone_number || null, conectado: l.status === STATUS_SAUDAVEL && l.archived_at === null },
+      {
+        id: l.id, nome: l.display_name || null, telefone: l.phone_number || null,
+        conectado: l.status === STATUS_SAUDAVEL && l.archived_at === null, so_modelo_apos_24h: aJanelaRegulatoriaSeAplica(l.provider),
+      },
     ]),
   );
 }
@@ -209,6 +213,7 @@ export async function lerSequenciaDaProposta(
         nome: n?.nome ?? null,
         telefone: n?.telefone ?? null,
         conectado: n?.conectado ?? false,
+        so_modelo_apos_24h: n?.so_modelo_apos_24h ?? false,
         mudou: p.itens.some((i) => canal(i) === id && numeroMudou(i.antes, n)),
       };
     }),

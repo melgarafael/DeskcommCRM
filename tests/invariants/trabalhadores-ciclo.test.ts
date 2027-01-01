@@ -2003,8 +2003,8 @@ describe("o que o cliente vai receber, antes de aprovar", () => {
       b: { tipo: "pronto", saidas: [{ canais: clientes.map((c) => c.canal), texto: "Seu orçamento vale até sexta.", arquivos: [], recusa: null, usa_cadastro: false }] },
     });
     expect(s.numeros).toEqual([
-      { id: clientes[0]!.canal, nome: "Loja Centro", telefone: "+5511900000001", conectado: true, mudou: false },
-      { id: clientes[1]!.canal, nome: "Loja Norte", telefone: "+5511900000002", conectado: true, mudou: false },
+      { id: clientes[0]!.canal, nome: "Loja Centro", telefone: "+5511900000001", conectado: true, so_modelo_apos_24h: false, mudou: false },
+      { id: clientes[1]!.canal, nome: "Loja Norte", telefone: "+5511900000002", conectado: true, so_modelo_apos_24h: false, mudou: false },
     ]);
     // O texto não é copiado para a proposta: ele vem da versão, que não muda.
     const gravado = await valor<string>(
@@ -2068,7 +2068,7 @@ describe("o que o cliente vai receber, antes de aprovar", () => {
     const cliente = await pessoa(e.org);
     const { fluxo } = await inscricao();
     const { id } = await pedir(admin, await propondo(e), "negocios.inscrever", { negocio_ids: [cliente.negocio], fluxo_id: fluxo });
-    expect((await naTela(id)).numeros).toEqual([{ id: cliente.canal, nome: null, telefone: null, conectado: false, mudou: false }]);
+    expect((await naTela(id)).numeros).toEqual([{ id: cliente.canal, nome: null, telefone: null, conectado: false, so_modelo_apos_24h: false, mudou: false }]);
     await decidir(admin, e.org, id, gerente);
     expect(await aplicar(id)).toMatchObject({ aplicados: 1 });
   });
@@ -2210,6 +2210,69 @@ describe("o que o cliente vai receber, antes de aprovar", () => {
     const r = await recusa(aplicar(id));
     expect(r.codigo).toBe("mudou_desde_a_previa");
     expect((await naTela(r.detalhes!.nova_proposta_id as string)).estado_dos_modelos).toBe("iguais");
+  });
+
+  it("a tela sabe que o número é oficial, e não qual é o provedor", async () => {
+    const { id } = await comAprovado(1, ([canal]) =>
+      pool.query("update public.channel_sessions set provider = 'meta_cloud', meta_phone_number_id = 'numero-ficticio-2', meta_waba_id = 'conta-0' where id = $1", [canal]), {});
+    const { numeros } = await naTela(id);
+    expect(numeros).toMatchObject([{ so_modelo_apos_24h: true }]);
+    expect(JSON.stringify(numeros)).not.toContain("meta_cloud");
+  });
+
+  describe("cliente que troca de número", () => {
+    const DOIS = [{ nome: "Loja Centro", telefone: null }, { nome: "Loja Norte", telefone: null }];
+    const semConversa = (conversa: string) => pool.query("delete from public.conversations where id = $1", [conversa]);
+    const arquivar = (quando: string) => pool.query(`update public.channel_sessions set archived_at = ${quando} where organization_id = $1`, [e.org]);
+    const propor = async (fluxo: string, negocio_ids: string[]) => (await pedir(admin, await propondo(e), "negocios.inscrever", { negocio_ids, fluxo_id: fluxo })).id;
+
+    it("escreveu por um número que não estava na proposta: só ele fica de fora", async () => {
+      const { id, clientes: [um] } = await inscricao(DOIS);
+      const outro = await pessoa(e.org);
+      await pool.query("insert into public.conversations (organization_id, contact_id, channel_session_id, last_inbound_at) values ($1, $2, $3, now())", [e.org, um!.contato, outro.canal]);
+      await decidir(admin, e.org, id, gerente);
+      expect(await aplicar(id)).toMatchObject({ aplicados: 1 });
+      expect(await itens(id)).toEqual(["pulado/respondeu", "aplicado"]);
+    });
+
+    it("sem conversa, e o número padrão da empresa mudou: só ele fica de fora", async () => {
+      const { fluxo, clientes: [um, dois] } = await inscricao(DOIS);
+      await semConversa(um!.conversa);
+      await pool.query("update public.channel_sessions set created_at = now() - interval '2 days' where id = $1", [um!.canal]);
+      const id = await propor(fluxo, [um!.negocio, dois!.negocio]);
+      expect((await naTela(id)).numeros.map((n) => n.id)).toEqual([um!.canal, dois!.canal]);
+      const novo = await pessoa(e.org);
+      await pool.query("update public.channel_sessions set status = 'WORKING', created_at = now() - interval '3 days' where id = $1", [novo.canal]);
+      await decidir(admin, e.org, id, gerente);
+      expect(await aplicar(id)).toMatchObject({ aplicados: 1 });
+      expect(await itens(id)).toEqual(["recusado/mudou_desde_a_previa", "aplicado"]);
+    });
+
+    it.each([
+      ["conectado depois", "null", "mudou_desde_a_previa"],
+      ["que continua faltando", "now()", "service_channel_not_found"],
+    ])("sem número na prévia, %s: ninguém entra por um número que não foi lido", async (_caso, depois, motivo) => {
+      const { fluxo, clientes: [um] } = await inscricao();
+      await semConversa(um!.conversa);
+      await arquivar("now()");
+      const id = await propor(fluxo, [um!.negocio]);
+      expect(await valor<string | null>("select depois ->> 'canal_id' from public.trabalhadores_itens where proposta_id = $1", [id])).toBeNull();
+      await arquivar(depois);
+      await decidir(admin, e.org, id, gerente);
+      await aplicar(id);
+      expect(await itens(id)).toEqual([`recusado/${motivo}`]);
+      expect(await inscritos()).toBe(0);
+    });
+
+    it("um trocou de número, e o modelo mudou no número que ficou: a proposta inteira é refeita", async () => {
+      const { id, modelo, clientes: [um] } = await inscricao(DOIS);
+      const outro = await pessoa(e.org);
+      await pool.query("insert into public.conversations (organization_id, contact_id, channel_session_id, last_inbound_at) values ($1, $2, $3, now())", [e.org, um!.contato, outro.canal]);
+      await pool.query("update public.message_templates set body = 'Última chance!' where id = $1", [modelo]);
+      await decidir(admin, e.org, id, gerente);
+      expect((await recusa(aplicar(id))).codigo).toBe("mudou_desde_a_previa");
+      expect(await inscritos()).toBe(0);
+    });
   });
 
   it("a apresentação da empresa vem quando está configurada", async () => {

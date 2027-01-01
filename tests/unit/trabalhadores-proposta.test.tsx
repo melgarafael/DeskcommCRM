@@ -293,7 +293,7 @@ describe("um lote do mesmo tipo", () => {
 });
 
 describe("colocar clientes em uma sequência", () => {
-  const numero = { id: uuid(70), nome: "Loja Centro", telefone: null, conectado: true, mudou: false };
+  const numero = { id: uuid(70), nome: "Loja Centro", telefone: null, conectado: true, so_modelo_apos_24h: false, mudou: false };
   const no = (id: string, type: string, config: CampoDeProposta) => ({ id, type, label: id, position: { x: 0, y: 0 }, config });
   const sequencia = {
     fluxo_id: uuid(60),

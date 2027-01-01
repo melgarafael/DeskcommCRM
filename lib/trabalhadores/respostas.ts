@@ -730,6 +730,8 @@ export interface NumeroDeSaida {
   nome: string | null;
   telefone: string | null;
   conectado: boolean;
+  /** Número oficial: o que não é modelo aprovado só sai até 24 horas depois da última mensagem do cliente. */
+  so_modelo_apos_24h: boolean;
   /** Trocou de telefone ou caiu depois que a proposta foi preparada. */
   mudou: boolean;
 }

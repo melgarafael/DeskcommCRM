@@ -41,6 +41,19 @@ export function passosEmOrdem({ nodes, edges }: FlowGraph): FlowNode[] {
   return [...ordem.values()].filter((n) => n.type !== "trigger");
 }
 
+/** Por este número, o passo escreve algo que não é modelo aprovado e não tem um modelo para pôr no lugar? */
+function escreveTextoLivre(n: FlowNode, canal: string, s: SequenciaDaProposta): boolean {
+  if (!escreve(n)) return false;
+  if (n.type !== "action" || n.config.mode === "text") return true;
+  const id = n.config.mode === "template" ? n.config.template_id : n.config.fallback_template_id;
+  if (!id) return true;
+  // Sem o texto dos modelos na mão, a tela já diz que eles não aparecem.
+  if (s.estado_dos_modelos !== "iguais") return false;
+  const modelo = s.modelos[n.id];
+  const sai = modelo?.saidas.some((x) => x.canais.includes(canal) && !x.recusa) ?? false;
+  return n.config.mode === "template" ? sai && modelo?.tipo === "pronto" : !sai;
+}
+
 type Ligacoes = FlowGraph["edges"];
 function alcanca(edges: Ligacoes, de: string): Set<string> {
   const vistos = new Set<string>();
@@ -201,6 +214,8 @@ function Passo({
   // O motor pula a mensagem que só existe para perguntar o que o cadastro já tem.
   const podePular = n.type === "action" && seguinte?.type === "match_reply" && seguinte.config.save_to && ["skip", "confirm"].includes(seguinte.config.if_exists ?? "");
   const lugar = passos.indexOf(n);
+  const { sequencia, ativos } = modelo;
+  const so24h = sequencia.numeros.filter((x) => x.so_modelo_apos_24h && ativos.has(x.id) && escreveTextoLivre(n, x.id, sequencia));
   const volta = (alvo: string) => passos.findIndex((x) => x.id === alvo) <= lugar && alcanca(edges, alvo).has(n.id);
   const passo = (id: string) => t("passo {n}").replace("{n}", String(passos.findIndex((x) => x.id === id) + 1));
   const saidas = edges.filter((e) => e.source === n.id);
@@ -230,6 +245,14 @@ function Passo({
           ) : null}
           <Valor valor={configNaTela(n, nodes, passo)} campo="passo" />
         </>
+      )}
+      {so24h.length === 0 ? null : (
+        <p className="text-warning-fg [overflow-wrap:anywhere]">
+          {ativos.size === 1
+            ? t("Por este número, texto que não é modelo aprovado só sai até 24 horas depois da última mensagem do cliente. Para quem está parado há mais tempo, a mensagem não sai e a sequência para aqui.")
+            : t("Pelo número {numero}, texto que não é modelo aprovado só sai até 24 horas depois da última mensagem do cliente. Para quem está parado há mais tempo, a mensagem não sai e a sequência para aqui.")
+                .replace("{numero}", () => so24h.map((x) => nomeDoNumero(x) || t("número sem nome")).join(", "))}
+        </p>
       )}
       {podePular ? <p>{t("Não sai para quem já tem no cadastro a informação que o passo seguinte pede.")}</p> : null}
       {escreve(n) && vezes !== 1 ? (

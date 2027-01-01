@@ -3,7 +3,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { CampoDeProposta, NumeroDeSaida, RecusaDoModelo, SaidaDoModelo, SequenciaDaProposta } from "@/lib/trabalhadores/respostas";
 
-vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
+const idioma = vi.hoisted(() => ({ es: false }));
+vi.mock("@/hooks/i18n/useT", async () => {
+  const { TEXTOS_TRABALHADORES } = await import("@/lib/i18n/trabalhadores");
+  const es: Record<string, { es: string } | undefined> = TEXTOS_TRABALHADORES;
+  return { useT: () => (s: string) => (idioma.es ? (es[s]?.es ?? s) : s) };
+});
 vi.mock("@/hooks/auth/AuthProvider", () => ({ useAuth: () => ({ activeOrg: { orgId: "o1", timezone: "America/Sao_Paulo", role: "admin" } }) }));
 
 import { MensagensDaSequencia, escreve } from "@/components/trabalhadores/MensagensDaSequencia";
@@ -31,7 +36,7 @@ function grafo(passos: readonly Passo[], ligacoes?: Array<[string, string, Confi
     edges: pares.map(([source, target, condition], i) => ({ id: `l${i}`, source, target, priority: 0, condition: condition ?? { type: "always" } })),
   };
 }
-const NUMERO: NumeroDeSaida = { id: uuid(70), nome: "Loja Centro", telefone: "+5511900000001", conectado: true, mudou: false };
+const NUMERO: NumeroDeSaida = { id: uuid(70), nome: "Loja Centro", telefone: "+5511900000001", conectado: true, so_modelo_apos_24h: false, mudou: false };
 const item = (canal: string | null = NUMERO.id, situacao: "pendente" | "pulado" = "pendente") => ({ situacao, depois: { canal_id: canal } });
 
 function abrir(desenho: CampoDeProposta, mais: Partial<SequenciaDaProposta> = {}, itens = [item()], decidindo = true) {
@@ -93,6 +98,7 @@ describe("cada tipo de passo diz a verdade", () => {
   });
 
   const MODELO = grafo([["a", "action", { mode: "template", template_id: uuid(80), template_values: { "1": { kind: "contact_name" } } }], texto("b", "Depois"), FIM]);
+  const MODELO_SO: Passo = ["a", "action", { mode: "template", template_id: uuid(80) }];
   const DA_IA = grafo([["a", "action", { mode: "ai_message", prompt_hint: "Retome.", fallback_template_id: uuid(81) }], FIM]);
   const saida = (mais: Partial<SaidaDoModelo> = {}): SaidaDoModelo => ({ canais: [NUMERO.id], texto: "Olá {{1}}, seu orçamento está pronto.", arquivos: [], recusa: null, usa_cadastro: true, ...mais });
   const com = (...saidas: SaidaDoModelo[]) => ({ modelos: { a: { tipo: "aprovado" as const, saidas } } });
@@ -143,6 +149,53 @@ describe("cada tipo de passo diz a verdade", () => {
     expect(antiga).not.toContain("mudou depois");
     cleanup();
     expect(abrir(MODELO, { estado_dos_modelos: "mudaram" }, [item()], false).textContent).not.toMatch(/Se você aprovar|proposta nova/);
+  });
+
+  describe("número oficial: o que não é modelo aprovado só sai em 24 horas", () => {
+    const OFICIAL: NumeroDeSaida = { ...NUMERO, id: uuid(72), nome: "Oficial", telefone: null, so_modelo_apos_24h: true };
+    const no = (desenho: CampoDeProposta, mais: Partial<SequenciaDaProposta> = {}) => abrir(desenho, { numeros: [OFICIAL], ...mais }, [item(OFICIAL.id)]).textContent!;
+    const FRASE = "Por este número, texto que não é modelo aprovado só sai até 24 horas depois da última mensagem do cliente. Para quem está parado há mais tempo, a mensagem não sai e a sequência para aqui.";
+    const TEXTO = grafo([texto("a", "Oi"), FIM]);
+    const dele = (mais: Partial<SaidaDoModelo> = {}) => saida({ canais: [OFICIAL.id], usa_cadastro: false, ...mais });
+    const SO_MODELO = grafo([MODELO_SO, FIM]);
+
+    it("texto fixo, resposta pronta, IA sem plano B e pergunta de confirmação: avisa", () => {
+      const pronto = { modelos: { a: { tipo: "pronto" as const, saidas: [dele()] } } };
+      expect(no(TEXTO)).toContain(FRASE);
+      cleanup();
+      expect(no(SO_MODELO, pronto)).toContain(FRASE);
+      cleanup();
+      expect(no(grafo([["a", "action", { mode: "ai_message", prompt_hint: "Retome." }], FIM]))).toContain(FRASE);
+      cleanup();
+      expect(no(grafo([SALVA("confirm"), FIM]))).toContain(FRASE);
+    });
+    it("em espanhol", () => {
+      idioma.es = true;
+      try {
+        render(<MensagensDaSequencia sequencia={{ fluxo_id: uuid(60), grafo: TEXTO, modelos: {}, estado_dos_modelos: "iguais", apresentacao: null, numeros: [OFICIAL] }} itens={[item(OFICIAL.id)]} decidindo />);
+        expect(document.body.textContent).toContain("solo sale hasta 24 horas después del último mensaje del cliente");
+        expect(document.body.textContent).not.toContain("modelo aprovado");
+      } finally {
+        idioma.es = false;
+      }
+    });
+    it("número por QR code não mostra", () => {
+      expect(abrir(TEXTO).textContent).not.toContain("24 horas");
+    });
+    it("só modelo aprovado não mostra", () => {
+      expect(no(SO_MODELO, com(dele()))).not.toContain("24 horas");
+    });
+    it("IA: com plano B que sai, não diz que para; com plano B recusado, diz", () => {
+      expect(no(DA_IA, com(dele()))).not.toMatch(/24 horas|a sequência para aqui/);
+      cleanup();
+      expect(no(DA_IA, com(dele({ recusa: "nao_liberado" })))).toContain(FRASE);
+    });
+    it("números misturados: diz qual é, e só enquanto alguém marcado sai por ele", () => {
+      const mais = { numeros: [NUMERO, OFICIAL] };
+      expect(abrir(TEXTO, mais, [item(), item(OFICIAL.id)]).textContent).toContain("Pelo número Oficial, texto que não é modelo aprovado");
+      cleanup();
+      expect(abrir(TEXTO, mais, [item(), item(OFICIAL.id, "pulado")]).textContent).not.toContain("24 horas");
+    });
   });
 
   const SALVA = (if_exists: string): Passo => [
@@ -213,7 +266,7 @@ describe("cada tipo de passo diz a verdade", () => {
 
 describe("por onde sai", () => {
   const simples = grafo([texto("a", "Oi"), FIM]);
-  const OUTRO: NumeroDeSaida = { id: uuid(71), nome: null, telefone: "+5511900000002", conectado: false, mudou: false };
+  const OUTRO: NumeroDeSaida = { id: uuid(71), nome: null, telefone: "+5511900000002", conectado: false, so_modelo_apos_24h: false, mudou: false };
 
   it("cada número com o nome e quantos clientes; quem ficou de fora não conta", () => {
     const visto = abrir(simples, { numeros: [NUMERO, OUTRO] }, [item(), item(), item(OUTRO.id), item(OUTRO.id, "pulado")]).textContent!;
