@@ -217,7 +217,8 @@ export const servicosDoBanco = {
       achado_de_origem: origem === "achado" && !redigido_em ? await achadoDeOrigem(ctx, origem_id as string) : null,
       execucao: {
         tentativa: execucao?.tentativa ?? null,
-        prazo_em: execucao?.prazo_em ?? null,
+        // Quem trabalha não tem relógio: a hora do fim, sozinha, não diz quanto falta.
+        minutos_restantes: execucao?.prazo_em ? Math.max(0, Math.floor((Date.parse(execucao.prazo_em as string) - Date.now()) / 60_000)) : null,
         chamadas_restantes: Math.max(0, Number(execucao?.teto_de_chamadas ?? 0) - Number(execucao?.chamadas ?? 0)),
         ponto: execucao?.ponto ? { texto_do_cliente: execucao.ponto } : null,
       },
