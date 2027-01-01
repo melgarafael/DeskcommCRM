@@ -55,6 +55,10 @@ vi.mock("@/lib/audit", () => ({ audit: (...args: unknown[]) => auditou(...args) 
 
 /** O banco que o handler do cron enxerga nesta rodada. */
 let bancoDoCron: { cliente: ClienteDaCascata } | null = null;
+/** A poda dos tokens temporários (#7415) tem teste próprio; aqui ela não acha nada. */
+vi.mock("@/app/api/v1/cron/data-retention/tokens-temporarios", () => ({
+  podarTokensTemporarios: async () => ({ apagados: 0, mantidos: 0, temResto: false, erro: null }),
+}));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => {
     const cascata = bancoDoCron?.cliente as unknown as { from: (t: string) => unknown };

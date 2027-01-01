@@ -2,7 +2,7 @@
  * A pessoa fala por cima e a IA se cala: o áudio que já estava na fila não toca, o que ainda
  * chegar daquela fala também não, e a API fica sabendo até onde ela foi ouvida.
  *
- * SABOTAGEM: tirar o `calarParaOuvir()` do `speech_started` derruba os dois primeiros casos.
+ * SABOTAGEM: tirar o `calarParaOuvir()` do `speech_started` derruba cinco dos sete casos.
  */
 import { EventEmitter } from "node:events";
 import type { Socket } from "node:net";
@@ -97,6 +97,17 @@ describe("a pessoa interrompe a IA", () => {
     evento({ type: "response.done" });
     evento({ type: "input_audio_buffer.speech_started" });
     expect(truncados()).toEqual([]);
+  });
+
+  it("falar por cima da despedida não derruba a ligação antes de ela terminar", () => {
+    evento({ type: "response.done", response: { output: [{ type: "function_call", name: "encerrar_chamada" }] } });
+    evento({ type: "input_audio_buffer.speech_started" });
+    vi.advanceTimersByTime(400);
+    expect(quadrosComSom(socket)).toBe(30);
+    expect(socket.end).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1_000);
+    expect(quadrosComSom(socket)).toBe(50);
+    expect(socket.end).toHaveBeenCalled();
   });
 
   describe("a API recusa o corte por guardar menos áudio do que mandou", () => {

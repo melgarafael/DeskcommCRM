@@ -23,6 +23,7 @@ import { randomUUID } from "node:crypto";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { mensagemIncerta } from "@/lib/channels/falha-de-envio";
 import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
 import { criarPacingDoCanal } from "@/lib/agent-engine/pacing/ledger-supabase";
 import { beginServiceAtOrigin } from "@/lib/atendimento/origem";
@@ -305,7 +306,11 @@ export function portaSupabase(admin: SB): PortaDoEncaixe {
           { conversation_id: boundary.conversation_id, type: "text", body: texto },
         );
         // `queued` conta como saída: o motor reenvia quando o canal volta.
-        const saiu = desfechoDoEnvio(MODULO, mensagem as unknown as MensagemEnviada).status !== "failed";
+        // Sem confirmação do canal também conta: a pessoa pode ter recebido o
+        // convite, e soltar a vaga a ofereceria a outra. O prazo da oferta decide.
+        const saiu =
+          mensagemIncerta(mensagem) ||
+          desfechoDoEnvio(MODULO, mensagem as unknown as MensagemEnviada).status !== "failed";
         if (saiu) await (await criarPacingDoCanal(admin)).registraEnvio(organizationId, sessao, new Date());
         return saiu;
       } catch (erro) {

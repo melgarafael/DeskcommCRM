@@ -292,6 +292,9 @@ export const CURATED_FIELDS: Record<TriggerEvent, CuratedField[]> = {
   // #4365 — as condições são as do CONTATO: quem monta a regra quer filtrar
   // QUEM ligou (tags, nome), e o fato em si (a ligação perdida) já é o gatilho.
   "voice_call.missed": CONTACT_FIELDS,
+  // A ligação feita que ninguém atendeu: mesma régua da recebida, as condições
+  // são do contato que a empresa tentou alcançar.
+  "voice_call.outbound_unanswered": CONTACT_FIELDS,
   // A nota é a condição própria do gatilho ("só nota 4 ou 5", "só nota até 2"):
   // é ela que separa o pedido de avaliação pública da tarefa para o gestor.
   "satisfaction.rated": [...CONTACT_FIELDS, { value: "event.nota", label: "Nota (1 a 5)", op: "gte" }],
@@ -924,6 +927,18 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
                 ))}
               </SelectContent>
             </Select>
+
+            {/* O gatilho fica oferecido a toda organização (quem avisa é um
+                sistema de voz de fora, que o CRM não enxerga antes do primeiro
+                aviso). A frase diz do que ele depende, para a regra montada
+                sem esse sistema não parecer quebrada. */}
+            {triggerEvent === "voice_call.outbound_unanswered" ? (
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  "Só dispara quando um sistema de voz conectado ao CRM avisa que uma ligação feita por ele não foi atendida.",
+                )}
+              </p>
+            ) : null}
 
             {ehGatilhoDeNovoContato ? (
               <div className="space-y-1 rounded-sm border border-border p-3">

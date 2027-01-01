@@ -8,7 +8,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger } from "@/lib/logger";
 
 import { avisarSobreConta, resolverAvisoDaConta } from "./avisos";
-import { COLUNAS_DA_COBRANCA, TABELA_DE_COBRANCAS, FalhaDaCobranca, type Cobranca } from "./cobranca";
+import { COLUNAS_DA_COBRANCA, TABELA_DE_COBRANCAS, FalhaDaCobranca, pelaChaveDaEmpresa, type Cobranca } from "./cobranca";
+import { calendarioDaEmpresa } from "./dia";
 
 export const CANCELAMENTOS_QUE_FREIAM = 3;
 export const JANELA_DO_FREIO_MS = 7 * 86_400_000;
@@ -25,14 +26,19 @@ export async function agenteFreado(admin: SupabaseClient, organizationId: string
   return data === null || (data as { cobranca_freada_em: string | null }).cobranca_freada_em !== null;
 }
 
+/** O Pix da empresa não vence sozinho: cancelar depois do prazo é arrumar a lista, não reprovar o agente. */
+const pelaChaveNoPrazo = (c: Cobranca, diaDe: (instante: Date) => string) => pelaChaveDaEmpresa(c) && c.vence_em !== null && c.cancelada_em !== null && diaDe(new Date(c.cancelada_em)) <= c.vence_em;
 /** Só conta o que a IA cobrou sozinha, em conta de verdade: sugestão aprovada é decisão da pessoa, e quem experimenta cancela. */
-export const contaParaOFreio = (c: Cobranca) => c.origem === "ia" && c.criado_por_user_id === null && c.criado_por_agente_id !== null && c.provedor_ref !== null && c.conta?.mode !== "teste";
+const contaParaOFreio = (c: Cobranca, diaDe: (instante: Date) => string) =>
+  c.origem === "ia" && c.criado_por_user_id === null && c.criado_por_agente_id !== null && (c.provedor_ref !== null || pelaChaveNoPrazo(c, diaDe)) && c.conta?.mode !== "teste";
 
 /** Chamada depois que uma PESSOA cancelou. Nunca lança: a cobrança já foi cancelada. */
 export async function pesarCancelamento(admin: SupabaseClient, c: Cobranca): Promise<void> {
-  if (!contaParaOFreio(c)) return;
-  const agentId = c.criado_por_agente_id!;
+  const agentId = c.criado_por_agente_id;
+  if (agentId === null) return;
   try {
+    const diaDe = await calendarioDaEmpresa(admin, c.organization_id);
+    if (!contaParaOFreio(c, diaDe)) return;
     const { data } = await admin.from("ai_agents").select("name, cobranca_freada_em, cobranca_religada_em").eq("organization_id", c.organization_id).eq("id", agentId).maybeSingle();
     const agente = data as { name: string; cobranca_freada_em: string | null; cobranca_religada_em: string | null } | null;
     if (!agente || agente.cobranca_freada_em !== null) return;
@@ -43,12 +49,11 @@ export async function pesarCancelamento(admin: SupabaseClient, c: Cobranca): Pro
       .eq("organization_id", c.organization_id)
       .eq("criado_por_agente_id", agentId)
       .is("criado_por_user_id", null)
-      .not("provedor_ref", "is", null)
       .not("cancelada_por_user_id", "is", null)
       .eq("status", "cancelada")
       .gte("cancelada_em", desde);
     if (error) throw new FalhaDaCobranca("cancelamentos ilegíveis", error.code);
-    if (((cancelamentos ?? []) as unknown as Cobranca[]).filter(contaParaOFreio).length < CANCELAMENTOS_QUE_FREIAM) return;
+    if (((cancelamentos ?? []) as unknown as Cobranca[]).filter((x) => contaParaOFreio(x, diaDe)).length < CANCELAMENTOS_QUE_FREIAM) return;
     const { data: freado, error: erroDoFreio } = await admin
       .from("ai_agents")
       .update({ cobranca_freada_em: new Date().toISOString() })

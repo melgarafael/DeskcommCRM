@@ -135,7 +135,7 @@ test("escolher o molde, criar a empresa e ver a IA copiada — pela tela", async
   await page.waitForURL(/\/app(\/|$)/, { timeout: 60_000 });
 
   // ── 1. Sem molde: a tela diz que nada é copiado ─────────────────────────
-  await page.goto("/admin/sistema");
+  await page.goto("/admin/sistema?aba=empresas");
   const cartao = page.getByTestId("molde-de-ia");
   await expect(cartao.getByText("IA das empresas novas", { exact: true })).toBeVisible();
   await expect(page.getByTestId("resumo-do-molde")).toContainText(

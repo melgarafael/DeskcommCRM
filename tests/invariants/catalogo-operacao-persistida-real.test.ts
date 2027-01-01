@@ -165,7 +165,11 @@ describe("estado original de catálogo no banco real",()=>{
     const f=await fixture();await resolveAndSnapshotCatalogPresentation(pool,input(f));
     const r=await replayInNewProcess(f,mode);
     expect(r.result.changed,JSON.stringify(r.result)+"\n"+r.child.stderr).toBe(true);expect(r.posts).toHaveLength(1);
-    expect(r.child.code).toBe(2);expect(r.result.ok).toBe(false);
+    // A anonimização deixa a ficha com a equipe (`force_human`, migration 9847):
+    // a sequência para na guarda de handoff entre os itens, como quando alguém
+    // assume a conversa, e sai sem erro. O resto continua: só a primeira bolha.
+    if(mode==="lgpd"){expect(r.child.code,JSON.stringify(r.result)).toBe(0);expect(r.result).toMatchObject({ok:true,error:null});}
+    else{expect(r.child.code).toBe(2);expect(r.result.ok).toBe(false);}
     if(["revision","mode","lease"].includes(mode))expect(r.result.error).toBe("service_boundary_stale");
     if(mode==="pause")expect((await persisted(f)).status).toBe("pending");
     if(mode==="lgpd")expect((await persisted(f)).catalog_presentation_snapshot).toBeNull();

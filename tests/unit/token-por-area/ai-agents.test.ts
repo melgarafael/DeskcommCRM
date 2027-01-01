@@ -142,6 +142,8 @@ const SEM_ORGANIZACAO = [
   // model_id + preços). Não é filha de organização nenhuma — baseline.sql:1180.
   // A reconciliação lê dele o modelo escolhido, e é a única consulta sem o filtro.
   "ai_models",
+  // `modulos_instalados`: quais módulos a INSTALAÇÃO tem. Aplicar uma melhoria pergunta pelos Trabalhadores.
+  "modulos_instalados",
   // `platform_config`: chave/valor da INSTALAÇÃO, sem `organization_id`. Publicar e testar uma versão
   // leem dela a lista de modelos que o plano inclui (`COBRANCA_MODELOS_DE_IA`,
   // `lib/ai/modelos-do-plano/regra.ts`), uma decisão do dono da instalação, igual para toda empresa.

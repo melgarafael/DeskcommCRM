@@ -15,6 +15,8 @@ import { AssistenteMensagem } from "./AssistenteMensagem";
 import { useJanelaAssistenteCanvas } from "./useJanelaAssistenteCanvas";
 import { useVagaDoAssistente } from "./VagaDoAssistente";
 
+import { pedidoEmMaos } from "@/components/trabalhadores/pedidoEmMaos";
+import { TarefasDoAssistente } from "@/components/trabalhadores/TarefasDoAssistente";
 import { RevisaoDoPrazo } from "./RevisaoDoPrazo";
 import type { PropostaDePrazo } from "@/lib/assistente-gerencial/prazo-da-tarefa";
 import { RevisaoDaTarefa } from "./RevisaoDaTarefa";
@@ -78,9 +80,12 @@ const ALTURA_DA_JANELA = `min(630px, calc(100dvh - ${BASE} - 5rem))`;
 export function AssistenteFlutuante({
   organizacao,
   usuario,
+  temEquipe = false,
 }: {
   organizacao: string;
   usuario: string;
+  /** Módulo de trabalhadores ligado e pessoa gerente: a resposta pode virar tarefa da equipe. */
+  temEquipe?: boolean;
 }) {
   const t = useT();
   const tagIdioma = useTagDeIdioma();
@@ -89,6 +94,16 @@ export function AssistenteFlutuante({
   const idDaInbox = pathname === "/app/inbox" ? parametros?.get("id") : null;
   const conversaAtual = idDaInbox && uuid.test(idDaInbox) ? idDaInbox : null;
   const { aberta, alternar, painelRef, posicao, iniciarArraste } = useJanelaAssistenteCanvas();
+  /** Quem é esta conversa para as tarefas que saem dela. Outra conversa, outro id. */
+  const [idDaConversa, trocarConversa] = useState(randomId);
+  // O link de volta da tarefa: abre a janela com o que saiu daquela conversa, sem mexer na que está em curso.
+  const pedida = parametros?.get("assistente");
+  const voltando = temEquipe && pedida && uuid.test(pedida) ? pedida : null;
+  const [aberturaPedida, atenderAbertura] = useState<string | null>(null);
+  if (voltando !== aberturaPedida) {
+    atenderAbertura(voltando);
+    if (voltando && !aberta) alternar();
+  }
   const [ampliada, ampliar] = useState(false);
   const [texto, escrever] = useState("");
   const [historico, conversar] = useState<Mensagem[]>([]);
@@ -122,6 +137,10 @@ export function AssistenteFlutuante({
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [historico, aberta]);
+  // Quem veio pelo link quer as tarefas daquela conversa, que ficam no começo.
+  useEffect(() => {
+    if (voltando && log.current) log.current.scrollTop = 0;
+  }, [voltando]);
   function abrir(event: MouseEvent<HTMLElement>) {
     origem.current = event.currentTarget;
     alternar();
@@ -131,11 +150,23 @@ export function AssistenteFlutuante({
     ampliar(false);
     alternar();
   }
+  /** Leva a pergunta como a pessoa escreveu. A conversa aberta vai como ligação, para o texto sumir com ela. */
+  const ultimaPergunta = historico.findLast((m) => m.role === "user");
+  function passarParaEquipe() {
+    pedidoEmMaos.texto = ultimaPergunta?.content ?? "";
+    pedidoEmMaos.assistente = {
+      id: idDaConversa,
+      caminho: ultimaPergunta?.caminho ?? pathname ?? "/app",
+      ...(ultimaPergunta?.conversa ? { conversa_id: ultimaPergunta.conversa } : {}),
+    };
+    fechar();
+  }
   useEffect(() => {
     if (expiraEm === null) return;
     const timer = window.setTimeout(
       () => {
         conversar([]);
+        trocarConversa(randomId());
         expirar(null);
       },
       Math.max(0, expiraEm - Date.now()),
@@ -239,6 +270,7 @@ export function AssistenteFlutuante({
       if (!controller.signal.aborted) aguardar(false);
     }
   }
+  if (pathname?.startsWith("/app/assistente/")) return null;
   return (
     <>
       {aberta && (
@@ -282,6 +314,7 @@ export function AssistenteFlutuante({
                 disabled={ocupado}
                 onClick={() => {
                   conversar([]);
+                  trocarConversa(randomId());
                   expirar(null);
                   escrever("");
                   avisar("");
@@ -312,6 +345,14 @@ export function AssistenteFlutuante({
               aria-live="polite"
               className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 py-3 sm:px-4"
             >
+              {voltando && voltando !== idDaConversa ? (
+                <>
+                  <p className="text-sm text-text-muted">
+                    {t("Esta é uma conversa antiga, e as mensagens dela não ficam guardadas. Aqui estão as tarefas que saíram dela.")}
+                  </p>
+                  <TarefasDoAssistente conversa={voltando} aoAbrir={fechar} />
+                </>
+              ) : null}
               {historico.map((m, i) => (
                 <AssistenteMensagem
                   key={i}
@@ -406,6 +447,16 @@ export function AssistenteFlutuante({
                           />
                         )}
                         {m.vinculo && <p className="text-sm break-words">{m.vinculo}</p>}
+                        {temEquipe && !ocupado && i === historico.length - 1 && !m.recibo && !m.proposta && !m.revisao && (
+                          <Button asChild variant="outline" size="sm" className="mt-2 min-h-11">
+                            <Link
+                              href={`/app/trabalhadores/nova?tipo=investigar${m.conversa ? `&vinculo=conversa&alvo=${m.conversa}` : ""}`}
+                              onClick={passarParaEquipe}
+                            >
+                              {t("Passar para a equipe de IA")}
+                            </Link>
+                          </Button>
+                        )}
                         {m.recibo && (
                           <Link className="underline" href="/app/tasks">
                             {t("Tarefas")}
@@ -508,6 +559,7 @@ export function AssistenteFlutuante({
                   }
                 />
               ))}
+              {temEquipe ? <TarefasDoAssistente conversa={idDaConversa} aoAbrir={fechar} /> : null}
             </div>
             <div className="shrink-0 px-2 pt-2 pb-3">
               {ocupado && (

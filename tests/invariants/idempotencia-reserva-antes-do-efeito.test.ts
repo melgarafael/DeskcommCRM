@@ -245,4 +245,39 @@ describe("idempotência — a reserva fecha a corrida (banco real)", () => {
     expect(desfecho).toEqual({ tipo: "conflito" });
     expect(efeitos).toBe(0);
   });
+
+  it("7. a 1ª que termina depois de perder a reserva não escreve na linha, e a recusa da 2ª não afirma que nada foi feito", async () => {
+    const chave = randomUUID();
+    servidor.db = pgComoSupabase(pool);
+    const comum = { organizationId: ORG, endpoint: ENDPOINT, chave, corpo: CORPO };
+    let efeitos = 0;
+    let terminar = () => {};
+    const primeira = comIdempotencia<{ id: string }>({
+      ...comum,
+      agora: () => new Date(Date.now() - JANELA_DA_RESERVA_MS - 1000),
+      executar: () => {
+        efeitos += 1;
+        return new Promise((ok) => (terminar = () => ok({ resposta: { id: "t-7" }, status: 201 })));
+      },
+    });
+    await vi.waitFor(() => expect(efeitos).toBe(1));
+
+    await expect(
+      comIdempotencia({
+        ...comum,
+        exigeReserva: true,
+        recusaQueEncerra: () => ({ resposta: { codigo: "ocupado" }, status: 422 }),
+        executar: async (reserva) => {
+          terminar();
+          await primeira;
+          const { rows } = await pool.query(`select status_code, expires_at from public.idempotency_keys where key = $1`, [chave]);
+          expect(rows).toEqual([{ status_code: null, expires_at: new Date(reserva.expiraEm) }]);
+          throw new Error("ocupado");
+        },
+      }),
+    ).rejects.toThrow("ocupado");
+
+    const { rows } = await pool.query(`select status_code, response_body from public.idempotency_keys where key = $1`, [chave]);
+    expect(rows).toEqual([{ status_code: null, response_body: null }]);
+  });
 });

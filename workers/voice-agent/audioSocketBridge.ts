@@ -1173,6 +1173,8 @@ export class AudioSocketCallBridge {
    * ouviu; sem ele, a IA acha que disse tudo.
    */
   private calarParaOuvir() {
+    // Já se despedindo: esvaziar a fila aqui desligaria na hora, no meio da frase.
+    if (this.endCallRequested) return;
     const cortadas = this.falasNaFila.filter((f) => f.itemId !== "" && f.tocado < f.recebido);
     const emGeracao = this.respostaEmAndamento ? this.falasNaFila.at(-1) : undefined;
     if (emGeracao?.itemId) this.falasCortadas.add(emGeracao.itemId);

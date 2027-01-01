@@ -7,7 +7,7 @@
  * acima de `max_rows = 1000` (`supabase/config.toml`), a lista voltava cortada
  * SEM aviso — as empresas além do corte voltavam a disparar/avançar/ingerir.
  *
- * Este arquivo mede por AST/texto que NENHUM dos cinco chamadores monta essa
+ * Este arquivo mede por AST/texto que NENHUM dos chamadores monta essa
  * lista: manda embutir o status da org no próprio `select` (join no banco) e
  * decidir com `ehOperante`, ou usar a régua SQL `fn_org_operante` no worker. É
  * VERMELHO no código que veio com o #1987 (todos usavam `idsDeOrgsParadas` +
@@ -29,6 +29,7 @@ const CHAMADORES = [
   "lib/relogio/executar.ts",
   "app/api/v1/cron/agenda-reminder/route.ts",
   "app/api/v1/cron/kb-conversations-batch/route.ts",
+  "lib/trabalhadores/avaliacao/medir.ts",
 ] as const;
 
 /** O anti-padrão que a issue #2015 quer ver fora dos chamadores. */
@@ -48,6 +49,7 @@ const EXIGIDO: Record<(typeof CHAMADORES)[number], RegExp[]> = {
   "lib/relogio/executar.ts": [EMBED_INNER, FILTRO_NO_BANCO, /\behOperante\(/],
   "app/api/v1/cron/agenda-reminder/route.ts": [EMBED_INNER, FILTRO_NO_BANCO, /\behOperante\(/],
   "app/api/v1/cron/kb-conversations-batch/route.ts": [EMBED_INNER, FILTRO_NO_BANCO, /\behOperante\(/],
+  "lib/trabalhadores/avaliacao/medir.ts": [EMBED_INNER, FILTRO_NO_BANCO, /\behOperante\(/],
 };
 
 function fonteDe(rel: string): string {

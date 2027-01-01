@@ -5,11 +5,9 @@
  * ─── Por que a pergunta é esta, e não "o módulo está ligado?" ─────────────────
  *
  * "Telefonia ligada" na INSTALAÇÃO é o profile `telefonia` do `COMPOSE_PROFILES`,
- * lido pelo Docker quando os contêineres sobem. O aplicativo NÃO enxerga isso
- * (`lib/recursos-opcionais/catalogo.ts`, `telefonia_sip`: `ler: () => "nao_verificado"`),
- * e inventar uma variável de ambiente aqui acertaria na máquina de
- * desenvolvimento e erraria no self-host — o defeito que a issue pede para não
- * reproduzir.
+ * lido pelo Docker quando os contêineres sobem. O aplicativo só sabe se o
+ * Asterisk responde (é o que `/admin/sistema` mostra), e isso não diz se ESTA
+ * organização usa telefone.
  *
  * O que o app enxerga é o que a ORGANIZAÇÃO tem, por QUALQUER um dos caminhos
  * que a main de fato usa para ligar — e não só o tronco salvo na tela:

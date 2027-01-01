@@ -9,6 +9,9 @@ import {
   type AssinaturaDoCard,
   type PlanoDoCard,
 } from "@/components/admin/tenants/CardDeCobranca";
+import { emailDoAdminDaEmpresa } from "@/lib/cobranca/emails";
+import { enderecoDeEmail } from "@/lib/email/envio-da-organizacao";
+import { emailConfigurado } from "@/lib/email/roteador";
 import { ModelosDaEmpresa } from "@/components/admin/cobranca/ModelosDeIa";
 import { catalogoDaInstalacao, modelosExtras, modelosLiberados } from "@/lib/ai/modelos-do-plano/regra";
 import { provedorDaInstalacao } from "@/lib/cobranca/configuracao";
@@ -168,7 +171,7 @@ async function lerCobrancaDoTenant(orgId: string) {
   if (!z.string().uuid().safeParse(orgId).success) return null;
   const admin = createAdminClient();
   if (!(await moduloLigado(admin, "cobranca"))) return null;
-  const [planos, assinatura, org, daInstalacao, incluidos] = await Promise.all([
+  const [planos, assinatura, org, daInstalacao, incluidos, podeEnviarPorEmail] = await Promise.all([
     admin.from("cobranca_planos").select("id, nome, arquivado_em").order("nome"),
     admin
       .from("cobranca_assinaturas")
@@ -184,6 +187,10 @@ async function lerCobrancaDoTenant(orgId: string) {
       .maybeSingle(),
     provedorDaInstalacao(),
     modelosLiberados(),
+    // Só decide se o botão aparece: leitura que falha esconde o botão, nunca a página.
+    Promise.all([emailConfigurado(), emailDoAdminDaEmpresa(admin, orgId)])
+      .then(([configurado, email]) => configurado && enderecoDeEmail(email) !== null)
+      .catch(() => false),
   ]);
   if (planos.error || assinatura.error || org.error) {
     throw new Error(
@@ -202,6 +209,7 @@ async function lerCobrancaDoTenant(orgId: string) {
       (assinatura.data?.provedor ?? daInstalacao) as ProvedorDeCobranca | null,
       clienteNoProvedor !== null,
     ),
+    podeEnviarPorEmail,
     documentoDoCadastro: sugestaoDoCadastro(org.data?.cnpj ?? null),
     suspensaPorCobranca:
       org.data?.status === "suspended" && org.data?.suspended_kind === "cobranca",

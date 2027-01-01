@@ -217,15 +217,18 @@ describe("#5021 — o contador do orçamento é do período, não da vida da org
     const inicio = inicioDoMesEmSaoPaulo(new Date());
     const dentro = (horas: number) => new Date(inicio.getTime() + horas * 60 * 60 * 1000).toISOString();
     const diaDoPeriodo = inicio.toISOString().slice(0, 10);
+    // Pelo fuso da organização, como o produto: `date_trunc(now())` é UTC e, das 21h às 24h do último
+    // dia do mês em São Paulo, chamava de "mês passado" o mês corrente dela.
+    const mesPassado = inicioDoMesEmSaoPaulo(new Date(inicio.getTime() - 24 * 60 * 60 * 1000)).toISOString().slice(0, 10);
 
     // Contador "velho": o de uma organização que nunca reiniciou (o estado que o
     // gatilho deixa hoje em qualquer instalação com mais de um mês de uso).
     sql(`
       insert into public.ai_budgets (organization_id, current_month_consumed_cents, current_period_start)
-      values ('${ORG_CONTADOR}'::uuid, 900, (date_trunc('month', now()) - interval '1 month')::date)
+      values ('${ORG_CONTADOR}'::uuid, 900, '${mesPassado}'::date)
       on conflict (organization_id) do update
         set current_month_consumed_cents = 900,
-            current_period_start = (date_trunc('month', now()) - interval '1 month')::date;
+            current_period_start = '${mesPassado}'::date;
     `);
 
     chamada(ORG_CONTADOR, 100, dentro(1));
@@ -256,7 +259,7 @@ describe("#5021 — o contador do orçamento é do período, não da vida da org
     sql(`
       update public.ai_budgets
          set current_month_consumed_cents = 12345,
-             current_period_start = (date_trunc('month', now()) - interval '1 month')::date
+             current_period_start = '${mesPassado}'::date
        where organization_id = '${ORG_CONTADOR}'::uuid;
     `);
     chamada(ORG_CONTADOR, 10, dentro(3));

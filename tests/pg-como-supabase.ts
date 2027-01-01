@@ -196,7 +196,8 @@ interface Embed {
 }
 
 function lerEmbed(pedaco: string): Embed | null {
-  const m = /^\s*([A-Za-z0-9_]+)\s*:\s*([A-Za-z0-9_]+)\s*\(([^]*)\)\s*$/.exec(pedaco);
+  // `!inner` só tira a linha sem correspondente: quem filtra pela embutida (`alias.coluna`) já a perde no `where`.
+  const m = /^\s*([A-Za-z0-9_]+)\s*:\s*([A-Za-z0-9_]+)(?:!inner)?\s*\(([^]*)\)\s*$/.exec(pedaco);
   if (m) return { alias: m[1]!, colunaFk: m[2]!, colunas: m[3]! };
   const n = /^\s*([A-Za-z0-9_]+)\s*:\s*([A-Za-z0-9_]+)!([A-Za-z0-9_]+)\s*\(([^]*)\)\s*$/.exec(pedaco);
   if (n) return { alias: n[1]!, colunaFk: null, colunas: n[4]!, porNome: { tabela: n[2]!, restricao: n[3]! } };
@@ -466,6 +467,10 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
     const colunaRef = (c: string): string => {
       const base = nomeBaseDaColuna(c);
       if (COLUNAS_CALCULADAS[this.tabela]?.has(base)) return `public.${base}(${referenciaLinha})`;
+      // `organizations.status`: filtro na embutida por `alias:coluna_fk!inner(...)`.
+      const [alias, coluna] = c.split(".");
+      const embed = coluna ? fatiarNoTopo(this.colunas).map(lerEmbed).find((e) => e?.colunaFk && e.alias === alias) : null;
+      if (embed) return `(select "${coluna}" from public."${alias}" where "id" = linha."${embed.colunaFk}")`;
       return colunaSql(c);
     };
     const onde = this.filtros.map(([op, c, v]) => {

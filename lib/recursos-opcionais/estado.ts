@@ -26,11 +26,15 @@ import { isConfigured as nuvemshopConfigurada } from "@/lib/nuvemshop/config";
 import { googleAdsEstaConfigurado } from "@/lib/plataformas-de-anuncio/google/config";
 import { getWacallsClient } from "@/lib/wacalls/client";
 import { telefoniaEmUso } from "@/lib/telefonia/em-uso";
-import { resolveServidorDeVideo } from "@/lib/video/jitsi";
+import { servidorDeVideoResponde, videochamadaDaInstalacao } from "@/lib/video/servidor";
+import { asteriskNoAr } from "@/lib/voip/asterisk-no-ar";
 
-import type { FontesDeEstado } from "./catalogo";
+import type { DeteccaoDoServidor, FontesDeEstado } from "./catalogo";
 
-async function detectar(id: string, ler: () => boolean | Promise<boolean>): Promise<[string, boolean | null]> {
+async function detectar(
+  id: string,
+  ler: () => DeteccaoDoServidor | Promise<DeteccaoDoServidor>,
+): Promise<[string, DeteccaoDoServidor]> {
   try {
     return [id, await ler()];
   } catch (erro) {
@@ -43,7 +47,7 @@ async function detectar(id: string, ler: () => boolean | Promise<boolean>): Prom
 }
 
 /** O que o servidor tem configurado, por `id` do catálogo. */
-export async function detectarServidor(): Promise<Record<string, boolean | null>> {
+export async function detectarServidor(): Promise<Record<string, DeteccaoDoServidor>> {
   const pares = await Promise.all([
     detectar("email", emailConfigurado),
     detectar("google_agenda", googleEstaConfigurado),
@@ -54,12 +58,18 @@ export async function detectarServidor(): Promise<Record<string, boolean | null>
     }),
     detectar("graph_parceiro", () => canalGraphParceiroLigado()),
     detectar("voz_whatsapp", () => getWacallsClient() !== null),
-    // Mesma régua do botão: liga quando o self-hoster apontou a origem da
-    // sala. Com a validação do Zod, uma URL fora de http(s) volta `""`, então
-    // o catálogo mostra "desligado" — coerente com a tela, que não mostra o
-    // botão. Reusa `resolveServidorDeVideo` (não `servidorDeVideo()`) para não
-    // depender de `window` num arquivo de servidor.
-    detectar("videochamada_jitsi", () => resolveServidorDeVideo(env.JITSI_SERVER_URL) !== null),
+    // Serviço de fora do app: configurado não basta, ele precisa responder. Sem o
+    // "sem resposta" a lista dizia "Configurado" com toda sala abrindo em erro.
+    detectar("videochamada_jitsi", async () => {
+      const { ligada, endereco } = await videochamadaDaInstalacao();
+      if (!ligada || !endereco) return false;
+      return (await servidorDeVideoResponde(endereco)) || "sem_resposta";
+    }),
+    detectar("telefonia_sip", async () => {
+      const { ARI_URL, ARI_USERNAME, ARI_PASSWORD } = process.env;
+      if (!ARI_URL || !ARI_USERNAME || !ARI_PASSWORD) return false;
+      return (await asteriskNoAr()) || "sem_resposta";
+    }),
     detectar("nuvemshop", nuvemshopConfigurada),
     detectar("google_ads", () => googleAdsEstaConfigurado()),
     detectar("web_push", vapidPronto),

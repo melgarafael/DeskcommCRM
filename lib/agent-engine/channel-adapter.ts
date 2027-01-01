@@ -1,4 +1,5 @@
 import type { FormatoDaVoz } from '@/lib/ai/voz/formato';
+import type { MotivoDaVoz } from '@/lib/ai/voz/motivo';
 import type { AgentOperationContext } from '@/lib/ai/agents/operation';
 import type { JobClaim } from './queue/claim';
 // Tipo SÓ (erased no build): o vocabulário de mídia do passo automático vem da
@@ -67,6 +68,7 @@ export interface ChannelSendInput {
    */
   voz?: {
     textoOriginal: string;
+    motivo: MotivoDaVoz;
     apiKey: string;
     voiceId: string;
     modelId?: string;
@@ -156,9 +158,10 @@ export type ChannelSendResult =
   /**
    * o canal registrou a mensagem como falha. `permanente` = recusa definitiva
    * deste conteúdo (4xx do provedor): o turno encerra sem retry. Ausente/false =
-   * transitória: o retry consome tentativa, como sempre.
+   * transitória: o retry consome tentativa, como sempre. `incerto` (sempre com
+   * `permanente`) = o canal não confirmou e a mensagem pode ter saído.
    */
-  | { kind: 'failed'; idempotencyKey: string; messageId: string | null; permanente?: boolean }
+  | { kind: 'failed'; idempotencyKey: string; messageId: string | null; permanente?: boolean; incerto?: true }
   /** transporte/tool indisponível (transiente) — o job re-tenta com a MESMA key */
   | { kind: 'unavailable'; reason: string };
 

@@ -1,3 +1,4 @@
+import { pedeHumanoUk } from "./pedido-de-humano-ucraniano";
 import { guardServiceEffect } from "@/lib/atendimento/fronteira-server";
 /**
  * Handoff humano como cidadão de 1ª classe (F4-06; blueprint 5.5 — escalação humana
@@ -115,7 +116,7 @@ const HUMAN_HANDOFF_PATTERNS: readonly RegExp[] = [
 export function detectHumanHandoffRequest(message: string): boolean {
   if (message.trim() === '') return false;
   const normalized = normalize(message);
-  return HUMAN_HANDOFF_PATTERNS.some((re) => re.test(normalized));
+  return HUMAN_HANDOFF_PATTERNS.some((re) => re.test(normalized)) || pedeHumanoUk(message);
 }
 
 /**

@@ -464,6 +464,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               key={`${activeOrg.orgId}:${user.id}`}
               organizacao={activeOrg.orgId}
               usuario={user.id}
+              temEquipe={activeOrg.capacidades_ligadas.includes("trabalhadores")}
             />
           )}
       </TelefoneProvider>

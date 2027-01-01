@@ -111,9 +111,11 @@ test.describe("Painel de configuração da instalação", () => {
         page.getByRole("heading", { name: /configuração da instalação/i }),
       ).toBeVisible();
 
-      // O grupo de e-mail vem PRIMEIRO: é o que falta em toda instalação nova.
-      const primeiroGrupo = page.getByRole("heading", { level: 2 }).first();
-      await expect(primeiroGrupo).toHaveText(/e-mail/i);
+      // Os contatos vêm PRIMEIRO, com o caminho para o envio de e-mail na mesma aba.
+      await expect(page.getByRole("tab", { name: "Contatos", exact: true })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
 
       // ⚠️ A CHAVE DO SERVIÇO EXTERNO NÃO MORA MAIS AQUI (DEC-009, opção A):
       // ela foi para `/admin/email`, ao lado do servidor próprio. O que esta
@@ -132,6 +134,7 @@ test.describe("Painel de configuração da instalação", () => {
       ).toBeVisible();
       await ponteiro.click();
       await expect(page).toHaveURL(/\/admin\/email/);
+      await page.getByRole("tab", { name: "Serviço externo", exact: true }).click();
       await expect(
         page.locator("#config-RESEND_API_KEY"),
         "o caminho levou a uma tela que não tem a chave — o ponteiro estaria mentindo",
@@ -143,7 +146,7 @@ test.describe("Painel de configuração da instalação", () => {
     }) => {
       // Na tela de E-MAIL desde o DEC-009 — mesmo campo, mesma ação de servidor,
       // mesma linha do banco; o que mudou foi o lugar.
-      await page.goto("/admin/email");
+      await page.goto("/admin/email?aba=servico-externo");
 
       const campo = page.locator("#config-RESEND_API_KEY");
       await campo.fill(CHAVE_DE_TESTE);
@@ -155,14 +158,12 @@ test.describe("Painel de configuração da instalação", () => {
       // A confirmação é em português de gente, não "operação concluída".
       await expect(page.getByText(/já está valendo/i)).toBeVisible({ timeout: 15_000 });
 
-      // Depois de salvar, a origem passa a dizer que foi definido AQUI.
-      await expect(
-        page.getByText(/definido aqui nesta tela/i).first(),
-        "a tela não passou a declarar a nova origem do valor",
-      ).toBeVisible();
+      // Valor salvo aqui é o esperado: o selo some e nasce o botão que o tira.
+      await expect(page.getByTestId("voltar-RESEND_API_KEY")).toBeVisible();
 
-      // Os 4 últimos identificam a chave sem revelá-la.
-      await expect(page.getByText(new RegExp(`••••${CHAVE_DE_TESTE.slice(-4)}`))).toBeVisible();
+      // Os 4 últimos identificam a chave sem revelá-la, dentro do próprio campo.
+      await expect(campo).toHaveAttribute("placeholder", `••••${CHAVE_DE_TESTE.slice(-4)}`);
+      await expect(campo).toHaveValue("");
 
       // ⚠️ O CASO QUE MAIS IMPORTA: o segredo inteiro NÃO pode estar no documento.
       // Varre o HTML servido, não o campo — um vazamento por propriedade de
@@ -175,7 +176,7 @@ test.describe("Painel de configuração da instalação", () => {
     });
 
     test("o que não dá para editar não oferece campo — mostra o motivo", async ({ page }) => {
-      await page.goto("/admin/configuracao");
+      await page.goto("/admin/configuracao?aba=servidor");
 
       // Chave de partida: aparece (a pessoa precisa saber que existe), mas sem
       // campo de texto. Campo que aceita e ignora é pior que campo ausente.
@@ -185,20 +186,22 @@ test.describe("Painel de configuração da instalação", () => {
         "chave de partida não pode ter campo editável",
       ).toHaveCount(0);
 
-      // E o porquê está a um clique, em português.
+      // E o porquê está a um clique, em português — num <details>, cujo <summary>
+      // não tem papel de botão na árvore de acessibilidade.
       await page
-        .getByRole("button", { name: /necessária para o sistema ligar/i })
+        .locator("summary", { hasText: /necessária para o sistema ligar/i })
         .first()
         .click();
       await expect(page.getByText(/trancar a chave dentro do cofre/i)).toBeVisible();
     });
 
-    test("voltar ao padrão devolve a palavra ao arquivo de instalação", async ({ page }) => {
-      await page.goto("/admin/email");
+    test("apagar o valor da tela pede confirmação e devolve a palavra ao servidor", async ({ page }) => {
+      await page.goto("/admin/email?aba=servico-externo");
 
       const voltar = page.getByTestId("voltar-RESEND_API_KEY");
       await expect(voltar, "sem valor definido na tela não há o que reverter").toBeVisible();
       await voltar.click();
+      await page.getByTestId("confirmar-voltar-RESEND_API_KEY").click();
 
       // ⚠️ Verifica o EFEITO, não a mensagem. A primeira versão esperava o texto
       // do aviso de sucesso e reprovou por tempo esgotado — um aviso é efêmero
@@ -210,17 +213,16 @@ test.describe("Painel de configuração da instalação", () => {
         page.locator("#config-RESEND_API_KEY"),
         "a tela não recarregou depois de voltar ao padrão",
       ).toBeVisible({ timeout: 15_000 });
-      await expect(
-        page.getByText(/definido aqui nesta tela/i),
-        "a origem continuou dizendo que o valor foi definido na tela",
-      ).toHaveCount(0, { timeout: 15_000 });
+      await expect(voltar, "a tela continuou dizendo que há valor salvo nela").toHaveCount(0, {
+        timeout: 15_000,
+      });
     });
 
     // AS DUAS TELAS, e não só a minha: o campo do serviço externo passou a ser
     // desenhado em `/admin/email` pelo mesmo componente, e um campo que cabe
     // numa tela pode não caber na outra — a de e-mail tem largura própria
     // (`max-w-2xl`) e já vinha com os campos do servidor SMTP.
-    for (const tela of ["/admin/configuracao", "/admin/email"]) {
+    for (const tela of ["/admin/configuracao", "/admin/configuracao?aba=servidor", "/admin/email"]) {
       test(`a tela é usável em ${tela}: sem rolagem lateral, sem botão fora da vista`, async ({
         page,
       }) => {

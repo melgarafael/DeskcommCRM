@@ -18,6 +18,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sendMessageHandler } from '@/app/api/v1/messages/_handler';
 import { corpoDoEnvio } from '@/lib/agent-engine/edge/crm/send-message';
 import type { HandlerCtx } from '@/lib/api/handlers/types';
+import { FRASES_DE_FALHA } from '@/lib/channels/frases-de-falha';
 import { deriveActor } from '@/lib/mcp/auth';
 import type { SendMessageInput } from '@/lib/schemas';
 import { criarDubleDoHandler, ultimoDubleDoHandler } from '@/tests/helpers/duble-do-handler';
@@ -401,22 +402,21 @@ describe('sendMessageHandler — os 6 desfechos do envio', () => {
     expect(body.session).toBe('default');
   });
 
-  it('6. envio lança: failed/waha_error com a mensagem do erro', async () => {
+  it('6. envio recusado: failed/waha_error com a mensagem do erro', async () => {
     wahaConfigured(true);
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('boom', { status: 500 })));
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('boom', { status: 503 })));
 
     const msg = await sendMessageHandler(dubleDo(conversationRow()), ctx, textInput());
 
     expect(msg.status).toBe('failed');
     expect(msg.error_code).toBe('waha_error');
-    expect(msg.error_message).toBe('waha_500');
+    expect(msg.error_message).toBe('waha_503');
     expect(msg.external_id).toBeNull();
   });
 
-  // Task 7: o fallback de `error_message` quando o throw NÃO é um `Error`. O
-  // valor vai para o banco, então trocá-lo é mudança de comportamento — ele saiu
-  // do literal no handler para `adapter.codes`, com o mesmo texto.
-  it('6c. throw que não é Error: error_message vem de adapter.codes.unknownError', async () => {
+  // O texto gravado é lido na tela (proposta, cobrança): na dúvida ele é a frase,
+  // e o erro cru fica só no log.
+  it('6c. throw que não é Error: dúvida, com a frase da tela e não o código do adapter', async () => {
     wahaConfigured(true);
     vi.stubGlobal(
       'fetch',
@@ -428,8 +428,9 @@ describe('sendMessageHandler — os 6 desfechos do envio', () => {
     const msg = await sendMessageHandler(dubleDo(conversationRow()), ctx, textInput());
 
     expect(msg.status).toBe('failed');
-    expect(msg.error_code).toBe('waha_error');
-    expect(msg.error_message).toBe('waha_unknown');
+    // O pedido já tinha saído e o erro não diz nada: pode ter chegado ao cliente.
+    expect(msg.error_code).toBe('envio_incerto');
+    expect(msg.error_message).toBe(FRASES_DE_FALHA.envio_incerto);
   });
 
   // Task 6: o canal sai do banco (`channel_sessions.provider`, migration 0087) e

@@ -22,8 +22,8 @@
  *   - sem marcador nenhum (mensagem ao vivo cujo arquivo a plataforma não
  *     entregou) — o mesmo caso do anterior: não está aqui.
  *
- *   - `sem_link` (#7364): a rede social mandou o anexo sem o link dele. O aviso é
- *     o genérico, porque a conversa não é do WhatsApp.
+ *   - `sem_link` (#7364, #7381): o canal mandou o anexo sem o link dele.
+ *     O aviso genérico indica que a mídia não está disponível.
  *
  * `expired` NÃO entra: a retenção tem o aviso próprio, com os dias configurados
  * (migration 0557), e é o `MessageBubble` que o desenha. As duas réguas são
@@ -59,7 +59,7 @@ type MensagemComMidia = Pick<Message, "type" | "media_url" | "media_storage_path
  * - `fora_do_crm`: existe, mas fora daqui — a importação não traz esse tipo.
  * - `sem_arquivo`: o arquivo não vem mais (canal recusou, tentativas esgotadas,
  *   falha definitiva do worker, ou nenhum marcador e nenhum arquivo).
- * - `sem_link`: Instagram ou Facebook mandou o anexo sem link.
+ * - `sem_link`: o canal mandou o anexo sem link.
  */
 export type EstadoDaMidiaAusente = "trazendo" | "fora_do_crm" | "sem_arquivo" | "sem_link";
 

@@ -318,6 +318,12 @@ const PROVA_DE_MODULO: Record<string, { readonly arquivo: string; readonly razao
       "leem zero; authenticated e anon sem insert/update/delete (escrita só pelo service_role); " +
       "protocolo único POR organização e forma fechada cobrada por CHECK.",
   },
+  studio_spaces: {
+    arquivo: "tests/invariants/studio-espacos.test.ts",
+    razao:
+      "Gestores usam as rotas do módulo. A tabela recusa acesso direto de anon e authenticated. " +
+      "A chave composta impede uma conversa de outra empresa e a exclusão preserva os demais editores.",
+  },
   canvas_ai_histories: {
     arquivo: "tests/invariants/assistente-historico-dos-editores.test.ts",
     razao:
@@ -369,6 +375,101 @@ const PROVA_DE_MODULO: Record<string, { readonly arquivo: string; readonly razao
     arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
     razao:
       "Duas empresas semeadas: o texto da correção é negado a todos os papéis da sessão e a anon; service_role lê e grava as linhas das duas empresas no mesmo arquivo.",
+  },
+  trabalhadores_equipe_revisoes: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: o histórico da configuração, com instruções da empresa, é negado a todos os papéis da sessão nos quatro comandos.",
+  },
+  trabalhadores_contas: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: quem ligou qual conta, e em que situação ela está, é negado à sessão nos quatro comandos; a tela lê pelo servidor.",
+  },
+  trabalhadores_disparos: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: a sessão não lê nem grava, e o disparo não aponta para rotina de outra empresa (chave composta, 23503).",
+  },
+  trabalhadores_vinculos: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: o alvo de outra empresa é recusado na criação e na troca, e a sessão recebe permission denied nos quatro comandos.",
+  },
+  trabalhadores_dependencias: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: a tarefa não depende de tarefa de outra empresa (chave composta, 23503), e a sessão não lê nem grava.",
+  },
+  trabalhadores_comentarios: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: a conversa entre a pessoa e o trabalhador é negada à sessão, e não entra em tarefa de outra empresa (23503).",
+  },
+  trabalhadores_eventos: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: o registro do que o trabalhador fez é negado à sessão nos quatro comandos e recusa texto livre por regra do banco.",
+  },
+  trabalhadores_selecao: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: a lista de conversas a ler é negada à sessão, e conversa de outra empresa é recusada mesmo pelo servidor.",
+  },
+  trabalhadores_marcos: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: até onde cada conversa foi lida é negado à sessão, e conversa de outra empresa é recusada mesmo pelo servidor.",
+  },
+  trabalhadores_entregas: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: o texto entregue pode falar de clientes: permission denied nos quatro comandos para todos os papéis e anon.",
+  },
+  trabalhadores_propostas: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: o conteúdo proposto é negado à sessão nos quatro comandos; a tela recebe pelo servidor, já conferido.",
+  },
+  trabalhadores_itens: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: o antes e o depois de cada item são negados à sessão, e o alvo de outra empresa é recusado (23503).",
+  },
+  trabalhadores_decisoes: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: negada à sessão, e nem o servidor altera ou apaga: só lê e acrescenta (permission denied em update e delete).",
+  },
+  trabalhadores_ensaios: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: o ensaio é negado à sessão nos quatro comandos, e o agente de outra empresa é recusado (23503).",
+  },
+  trabalhadores_ensaio_casos: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: a pergunta fictícia do caso é negada à sessão, e a conversa de origem de outra empresa é recusada (23503).",
+  },
+  trabalhadores_avaliacoes: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: o resultado medido é negado à sessão nos quatro comandos, em todos os papéis e em anon.",
+  },
+  trabalhadores_avaliacao_alvos: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: quem está no grupo medido é negado à sessão, e contato de outra empresa não entra (chave composta, 23503).",
+  },
+  trabalhadores_negocios_anteriores: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: de quem o negócio era é negado à sessão nos quatro comandos, em todos os papéis e em anon.",
+  },
+  trabalhadores_metricas: {
+    arquivo: "tests/invariants/trabalhadores-isolamento.test.ts",
+    razao:
+      "Duas empresas semeadas: o número citado pela análise é negado à sessão, e não entra em tarefa de outra empresa (23503).",
   },
 };
 

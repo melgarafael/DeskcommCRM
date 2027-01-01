@@ -49,7 +49,12 @@ export interface PassoDoChecklist {
   href: string | null;
 }
 
-const CHAVE_DO_PROVEDOR: Record<ProvedorDeCobranca, string> = { stripe: "STRIPE_SECRET_KEY", asaas: "ASAAS_API_KEY", efi: "EFI_CLIENT" };
+const CHAVE_DO_PROVEDOR: Record<ProvedorDeCobranca, string> = {
+  stripe: "STRIPE_SECRET_KEY",
+  asaas: "ASAAS_API_KEY",
+  efi: "EFI_CLIENT",
+  polar: "POLAR_ACCESS_TOKEN",
+};
 
 export async function lerVisaoGeral(admin: SupabaseClient): Promise<DadosDaVisaoGeral> {
   const provedor = await provedorDaInstalacao();

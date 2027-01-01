@@ -76,6 +76,8 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
       "id, run_id, dataset, type, target, content, evidence, proposed_at, applied_at, applied_version_id, applied_by",
     )
     .eq("organization_id", organizationId)
+    // Descartada na fila dos trabalhadores: já foi decidida.
+    .is("evidence->>descartada_em", null)
     .order("proposed_at", { ascending: false })
     .limit(limit);
   if (status === "pending") query = query.is("applied_at", null);

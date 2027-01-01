@@ -1161,6 +1161,7 @@ export type Database = {
           trigger_config: NonNullable<Json>;
           version_number: number;
           video_frames_enabled: boolean;
+          voz_max_por_conversa: number | null;
         };
         ComputedFields: never;
         Insert: {
@@ -1205,6 +1206,7 @@ export type Database = {
           trigger_config?: NonNullable<Json>;
           version_number: number;
           video_frames_enabled?: boolean;
+          voz_max_por_conversa?: number | null;
         };
         Update: {
           agent_id?: string;
@@ -1248,6 +1250,7 @@ export type Database = {
           trigger_config?: NonNullable<Json>;
           version_number?: number;
           video_frames_enabled?: boolean;
+          voz_max_por_conversa?: number | null;
         };
         Relationships: [
           {
@@ -6390,6 +6393,7 @@ export type Database = {
           criado_por: string | null;
           ligado: boolean;
           lembrar_antes: boolean;
+          modelo_id: string | null;
           organization_id: string;
           resumo_so_com_agendamento: boolean;
           telefone_destino: string | null;
@@ -6404,6 +6408,7 @@ export type Database = {
           criado_por?: string | null;
           ligado?: boolean;
           lembrar_antes?: boolean;
+          modelo_id?: string | null;
           organization_id: string;
           resumo_so_com_agendamento?: boolean;
           telefone_destino?: string | null;
@@ -6417,6 +6422,7 @@ export type Database = {
           criado_por?: string | null;
           ligado?: boolean;
           lembrar_antes?: boolean;
+          modelo_id?: string | null;
           organization_id?: string;
           resumo_so_com_agendamento?: boolean;
           telefone_destino?: string | null;
@@ -11210,6 +11216,39 @@ export type Database = {
           },
         ];
       };
+      lgpd_marcas_da_recusa_da_ia: {
+        Row: {
+          chave: string;
+          created_at: string;
+          marca: string;
+          organization_id: string;
+          origem: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          chave: string;
+          created_at?: string;
+          marca: string;
+          organization_id: string;
+          origem?: string;
+        };
+        Update: {
+          chave?: string;
+          created_at?: string;
+          marca?: string;
+          organization_id?: string;
+          origem?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "lgpd_marcas_da_recusa_da_ia_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       lgpd_marcas_de_apagamento: {
         Row: {
           created_at: string;
@@ -11360,6 +11399,7 @@ export type Database = {
           legacy_invocation_id: string | null;
           model: string;
           motivo_da_queda: string | null;
+          motivo_da_voz: string | null;
           organization_id: string;
           origem_da_escolha: string | null;
           output_tokens: number;
@@ -11395,6 +11435,7 @@ export type Database = {
           legacy_invocation_id?: string | null;
           model: string;
           motivo_da_queda?: string | null;
+          motivo_da_voz?: string | null;
           organization_id: string;
           origem_da_escolha?: string | null;
           output_tokens?: number;
@@ -11429,6 +11470,7 @@ export type Database = {
           legacy_invocation_id?: string | null;
           model?: string;
           motivo_da_queda?: string | null;
+          motivo_da_voz?: string | null;
           organization_id?: string;
           origem_da_escolha?: string | null;
           output_tokens?: number;
@@ -12955,6 +12997,8 @@ export type Database = {
       };
       ouvidoria_manifestacoes: {
         Row: {
+          aviso_em: string | null;
+          aviso_status: string | null;
           canal: string;
           contact_id: string | null;
           created_at: string;
@@ -12967,6 +13011,8 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          aviso_em?: string | null;
+          aviso_status?: string | null;
           canal: string;
           contact_id?: string | null;
           created_at?: string;
@@ -12978,6 +13024,8 @@ export type Database = {
           updated_at?: string;
         };
         Update: {
+          aviso_em?: string | null;
+          aviso_status?: string | null;
           canal?: string;
           contact_id?: string | null;
           created_at?: string;
@@ -16646,12 +16694,20 @@ export type Database = {
         Returns: Json;
       };
       fn_agencia_pode_gerir: { Args: { p_agencia: string }; Returns: boolean };
+      fn_agenda_com_recibo: {
+        Args: { p_args: Json; p_efeito: string; p_org: string; p_recibo: Json };
+        Returns: Json;
+      };
       fn_agenda_conexoes_google_do_dono: {
         Args: { p_org: string; p_owner: string };
         Returns: {
           last_sync_at: string;
           status: string;
         }[];
+      };
+      fn_agenda_grava_recibo: {
+        Args: { p_corpo: Json; p_org: string; p_recibo: Json };
+        Returns: undefined;
       };
       fn_agenda_minutes: {
         Args: { p_default: number; p_key: string; p_settings: Json };
@@ -17199,6 +17255,13 @@ export type Database = {
           p_org: string;
         };
         Returns: boolean;
+      };
+      fn_definir_modelo_do_aviso_de_agendamento: {
+        Args: {
+          p_modelo: string | null;
+          p_org: string;
+        };
+        Returns: string | null;
       };
       fn_definir_resumo_do_aviso_de_agendamento: {
         Args: {

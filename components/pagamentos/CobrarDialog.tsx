@@ -15,6 +15,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
+import { FRASES_DE_FALHA } from "@/lib/channels/frases-de-falha";
 import { formatCents, parseReaisToCents } from "@/lib/money";
 import type { AoPagar } from "@/lib/pagamentos/vocabulario";
 import { randomId } from "@/lib/random-id";
@@ -36,7 +37,7 @@ export interface Preparo {
 }
 interface Resposta {
   cobranca: CobrancaDaTela;
-  entrega: { enviada: boolean } | null;
+  entrega: { enviada: boolean; incerta?: boolean } | null;
 }
 
 /** Montado só enquanto aberto: cada abertura é um pedido novo, com chave própria. */
@@ -130,6 +131,7 @@ function Formulario({ conversationId, preparo, onClose, sugestao }: { conversati
       if (data.cobranca.status === "criando") return setFase("criando");
       if (data.entrega?.enviada) toast.success(t("Cobrança enviada."));
       else if (soCriar) toast.success(t("Cobrança criada. Copie o link em Pagamentos de clientes."));
+      else if (data.entrega?.incerta) toast.warning(t(FRASES_DE_FALHA.envio_incerto!));
       else toast.warning(t("A cobrança foi criada, mas a mensagem não saiu. Copie o link em Pagamentos de clientes."));
       onClose();
     } catch (e) {

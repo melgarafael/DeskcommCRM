@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { proximaAberturaDoFollowup } from "@/lib/agent-engine/agent/janela-de-followup";
+import type { PacingKnobs } from "@/lib/agent-engine/pacing/defaults";
 import { janelaDeEnvioAberta, proximaAberturaDaJanela } from "@/lib/agent-engine/pacing/engine";
 import { knobsDoCanal } from "@/lib/automation/janela-do-canal";
 import { fusoUtilizavel } from "@/lib/tempo/fusos";
@@ -202,6 +203,22 @@ export async function decidirAdiamentoPorJanela(
     fuso = fusoUtilizavel((org as { timezone?: string | null } | null)?.timezone);
   }
 
+  return comporAdiamento(agora, { knobs, followup, fuso });
+}
+
+/** O que as duas réguas leram: `knobs` nulo = sem canal; `fuso` nulo = sem agente, logo sem faixa. */
+export interface ReguasDeHorario {
+  knobs: PacingKnobs | null;
+  followup: unknown | null;
+  fuso: string | null;
+}
+
+/** A conta das duas réguas, sem banco: a simulação de tempo de um retorno usa esta mesma, com `rng` parado. */
+export function comporAdiamento(
+  agora: Date,
+  { knobs, followup, fuso }: ReguasDeHorario,
+  rng: () => number = Math.random,
+): AdiamentoPorJanela | null {
   let instante = agora;
   let motivo: string | null = null;
   let antesDaAberturaDoCanal = agora;
@@ -221,7 +238,7 @@ export async function decidirAdiamentoPorJanela(
     if (motivo === null) return null;
     const until =
       motivo === "outside_window" && knobs !== null
-        ? proximaAberturaDaJanela(antesDaAberturaDoCanal, knobs)
+        ? proximaAberturaDaJanela(antesDaAberturaDoCanal, knobs, false, rng)
         : instante;
     return { until, reason: motivo };
   }

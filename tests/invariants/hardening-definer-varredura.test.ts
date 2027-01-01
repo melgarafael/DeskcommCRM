@@ -251,6 +251,17 @@ const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
       "as recusas.",
   },
   {
+    fn: "fn_agenda_grava_recibo(uuid,jsonb,jsonb)",
+    razao:
+      "app/api/v1/agenda/agendamentos/_handler.ts passa o client da sessão a fn_agenda_com_recibo " +
+      "(invoker: a escrita da agenda segue sob a RLS de quem chama), e é ela que chama esta. É " +
+      "definer porque o recibo da chave é do servidor, e a sessão pode não ter privilégio na " +
+      "tabela dele. auth.uid() exige papel agent em p_org (fn_role_at_least); só os dois endpoints " +
+      "da agenda, e só a linha que ainda é reserva com o expires_at exato de quem reservou. " +
+      "tests/invariants/agenda-efeito-com-recibo.test.ts prova a sessão de quem atende, a " +
+      "organização alheia, o endpoint alheio e o bilhete de outra tentativa.",
+  },
+  {
     fn: "fn_agenda_settings(uuid,jsonb)",
     razao:
       "PATCH app/api/v1/agenda/configuracao/route.ts chama com createClient " +
@@ -393,6 +404,18 @@ const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
       "lembrete: auth.uid(), fn_role_at_least(p_org,'admin'), fn_support_write_allowed(p_org) " +
       "e fn_session_mfa_proven(); só atualiza a linha da organização pedida e recusa quem " +
       "ainda não tem configuração. Prova: tests/invariants/resumo-so-com-agendamento-escrita.test.ts.",
+  },
+  {
+    fn: "fn_definir_modelo_do_aviso_de_agendamento(uuid,uuid)",
+    razao:
+      "A porta de escrita de `config_aviso_de_agendamento.modelo_id` (migration 9812): o " +
+      "modelo aprovado que leva o aviso quando a conexão só manda modelo. PUT " +
+      "app/api/v1/agenda/aviso/route.ts chama com createClient da sessão, depois de " +
+      "fn_definir_aviso_de_agendamento. Mesmas guardas das irmãs: auth.uid(), " +
+      "fn_role_at_least(p_org,'admin'), fn_support_write_allowed(p_org) e fn_session_mfa_proven(); " +
+      "só aceita modelo DA organização e da conexão que leva o aviso, só atualiza a linha da " +
+      "organização pedida e recusa quem ainda não tem configuração. Prova: " +
+      "tests/invariants/aviso-de-agendamento-por-modelo-escrita.test.ts.",
   },
   {
     fn: "fn_definir_aviso_de_agendamento(uuid,boolean,uuid,text,boolean,boolean,text)",

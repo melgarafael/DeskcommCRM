@@ -503,3 +503,46 @@ test.describe("a 390 px", () => {
     await foto(page, "08-celular-cobrar");
   });
 });
+
+// Por último: desconecta a conta que os testes acima usam.
+test("[P0] sem conta conectada, a IA cobra pela chave Pix da empresa", async ({ page }) => {
+  test.setTimeout(180_000);
+  // Conversa nova: na do teste da IA uma pessoa já assumiu, e o agente se cala.
+  const agente = await db.from("ai_agents").select("id").eq("organization_id", org).eq("name", "Lia da prova").single();
+  if (agente.error) throw agente.error;
+  const contato = await inserir("contacts", { organization_id: org, name: "Cliente do Pix", display_name: "Cliente do Pix", phone_number: "+5511999907266" });
+  const comIa = await inserir("conversations", {
+    organization_id: org, contact_id: contato, channel_session_id: canal, status: "ai_handling", service_started_at: new Date(Date.now() - 60_000).toISOString(), active_ai_agent_id: agente.data.id,
+  });
+  const c = { org, contato, conversa: comIa, canal };
+  await inserir("catalog_products", { organization_id: org, codigo: "RET", nome: "Retorno da consulta", preco_cents: 5_500, controla_estoque: false });
+  await entrar(page, pessoa.email);
+
+  await test.step("desconecta a conta pela tela; a permissão dos agentes continua lá", async () => {
+    await page.goto("/app/settings/pagamentos");
+    await page.getByRole("button", { name: "Desconectar a conta" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Desconectar", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Conectar o Asaas" })).toBeVisible();
+    await expect(page.getByTestId("agentes-que-cobram").getByText("Cobra pela conversa")).toBeVisible();
+    await foto(page, "20-ia-sem-conta-com-chave");
+  });
+
+  await test.step("o cliente pede e recebe só o código, sem CPF; a equipe é avisada para conferir", async () => {
+    const antes = recebidos.length;
+    const noAsaas = gateway.cobrancas.size;
+    const r = await turnoQueCobra(c, "Quero pagar o retorno", { o_que: "itens", itens: [{ codigo: "RET", quantidade: 1 }] }, "Estou enviando o código para você.");
+    expect(r).toMatchObject({ situacao: "a_caminho", valor_cents: 5_500 });
+    const novas = recebidos.slice(antes);
+    expect(novas).toHaveLength(3);
+    expect(novas[0]).not.toMatch(/https?:/);
+    expect(ehCodigoPix(novas[1]!)).toBe(true);
+    expect(novas[1]).toContain("540555.00");
+    expect(JSON.stringify(r)).not.toContain(novas[1]!);
+    expect(gateway.cobrancas.size).toBe(noAsaas);
+    const avisos = await db.from("agent_inbox_items").select("title").eq("organization_id", org).like("title", "A IA cobrou%");
+    expect(avisos.data).toHaveLength(1);
+    await page.goto(`/app/inbox?id=${c.conversa}`);
+    await expect(cartoes(page).filter({ hasText: "55,00" }).getByText("Confirmação manual", { exact: true })).toBeVisible();
+    await foto(page, "21-ia-cobrou-pela-chave");
+  });
+});

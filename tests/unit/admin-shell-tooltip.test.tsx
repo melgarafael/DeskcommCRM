@@ -37,6 +37,7 @@
  * `AdminShell.tsx` deixa o primeiro caso vermelho, nos dois valores de e-mail.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen } from "@testing-library/react";
 
 import { AdminShell } from "@/components/admin/AdminShell";
@@ -92,11 +93,13 @@ describe("AdminShell", () => {
       // não existe em produção: montada fora dos providers da raiz.
       expect(() =>
         render(
-          <ThemeProvider>
-            <AdminShell userEmail={userEmail}>
-              <UsaTooltipSemProviderProprio />
-            </AdminShell>
-          </ThemeProvider>,
+          <QueryClientProvider client={new QueryClient()}>
+            <ThemeProvider>
+              <AdminShell userEmail={userEmail}>
+                <UsaTooltipSemProviderProprio />
+              </AdminShell>
+            </ThemeProvider>
+          </QueryClientProvider>,
         ),
       ).not.toThrow();
 
