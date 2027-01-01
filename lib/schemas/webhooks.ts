@@ -236,6 +236,19 @@ export const ENTIDADE_ESPERADA_POR_GATILHO = {
 
 export type GatilhoDeAutomacao = keyof typeof ENTIDADE_ESPERADA_POR_GATILHO;
 
+/**
+ * O gatilho NUNCA traz negócio: o motor não põe `lead` no contexto dele, então
+ * "dono do negócio" não aponta para ninguém (#7581). Mensagem fica de fora
+ * porque traz o negócio aberto do contato, e `pagamento.*` porque traz o da
+ * cobrança. Quem decide é o `buildContext` do motor: o teste compara os dois
+ * gatilho a gatilho.
+ */
+export function gatilhoSemNegocio(gatilho: string | null | undefined): boolean {
+  if (!gatilho || gatilho.startsWith("pagamento.")) return false;
+  const entidade = (ENTIDADE_ESPERADA_POR_GATILHO as Record<string, string | undefined>)[gatilho];
+  return entidade !== undefined && entidade !== "crm_lead" && entidade !== "message";
+}
+
 /** Os dois gatilhos de caso — o recorte que a ação consulta. */
 export const GATILHOS_DE_CASO = ["ai.case_opened", "ai.case_closed"] as const;
 

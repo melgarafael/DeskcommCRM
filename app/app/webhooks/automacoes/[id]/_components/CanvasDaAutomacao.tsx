@@ -76,7 +76,7 @@ import {
   type ProblemaDoDesenho,
   type RegraGravada,
 } from "@/lib/automation/desenho-da-regra";
-import { defaultActionConfig } from "@/app/app/webhooks/_components/ActionConfigForm";
+import { acaoNovaParaOGatilho, defaultActionConfig } from "@/app/app/webhooks/_components/ActionConfigForm";
 import { ACTION_LABELS, type ActionType } from "@/app/app/webhooks/_components/labels";
 
 import { CaixaDaAutomacao, type NoDaAutomacao } from "./CaixaDaAutomacao";
@@ -263,7 +263,7 @@ export function CanvasDaAutomacao({ regra, sessaoIA }: Props) {
               id,
               type: "acao",
               position: posicao ?? { x: 0, y: 0 },
-              data: { kind: "acao", acao: defaultActionConfig(tipo) as unknown as AcaoDaRegra },
+              data: { kind: "acao", acao: acaoNovaParaOGatilho(defaultActionConfig(tipo), evento) as unknown as AcaoDaRegra },
             };
       setNoSelecionado(id);
       setLigacaoSelecionada(null);
@@ -415,6 +415,8 @@ export function CanvasDaAutomacao({ regra, sessaoIA }: Props) {
                 return { ...n, data: { ...n.data, evento: novo, tela: { ...n.data.tela, fonte: novo === "lead.created" ? n.data.tela.fonte : null } } };
               }
               if (n.data.kind === "condicoes") return { ...n, data: { ...n.data, linhas: [] } };
+              // Na regra já salva a ação fica como está, e o formulário avisa (#7581).
+              if (n.data.kind === "acao" && !regra) return { ...n, data: { ...n.data, acao: acaoNovaParaOGatilho(n.data.acao, novo) } };
               return n;
             }),
           );

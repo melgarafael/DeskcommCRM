@@ -21739,6 +21739,15 @@ export const DICIONARIO: Traducoes = {
   "A tarefa não foi criada: o evento que disparou a regra não trouxe um lead nem um contato para pendurar nela.": {
     es: "La tarea no se creó: el evento que disparó la regla no trajo un lead ni un contacto donde colgarla.",
   },
+  "A tarefa não foi criada: a regra entrega ao dono do negócio, e este evento não trouxe nenhum negócio. Abra a automação e, em “Atribuir a”, escolha o dono da carteira do contato ou uma pessoa da equipe.": {
+    es: "La tarea no se creó: la regla la entrega al dueño del negocio, y este evento no trajo ningún negocio. Abre la automatización y, en “Asignar a”, elige el dueño de la cartera del contacto o una persona del equipo.",
+  },
+  "A tarefa não foi criada: a regra entrega ao dono da carteira, e este contato não tem um. Defina o dono na ficha do contato ou escolha uma pessoa da equipe na automação.": {
+    es: "La tarea no se creó: la regla la entrega al dueño de la cartera, y este contacto no tiene uno. Define el dueño en la ficha del contacto o elige una persona del equipo en la automatización.",
+  },
+  "Este gatilho não traz um negócio, então a tarefa não seria criada. Escolha o dono da carteira do contato ou uma pessoa da equipe.": {
+    es: "Este disparador no trae un negocio, así que la tarea no se crearía. Elige el dueño de la cartera del contacto o una persona del equipo.",
+  },
   "A tarefa não foi criada: a pessoa escolhida como responsável não ficou resolvida para esta tarefa. Escolha outro responsável na automação.": {
     es: "La tarea no se creó: la persona elegida como responsable no quedó resuelta para esta tarea. Elige otro responsable en la automatización.",
   },
