@@ -20,10 +20,9 @@ import type { PainelDoDia as Painel } from "@/lib/agenda/painel-do-dia";
  * também escrevesse obrigaria quem só quer olhar o dia a ter permissão de
  * escrita.
  *
- * O dia vem do pai (`diaLocalISO(ancora, fusoDaAgenda)`) e a rota o recorta no
- * fuso da ORGANIZAÇÃO — a mesma régua da grade. `percentual === null` significa
- * "não há reserva para dividir" e é mostrado como "—"; zero por cento é outra
- * coisa (há reservas, nenhuma confirmada) e aparece como 0%.
+ * The parent passes the grid's calendar date. The API interprets this date
+ * in the organization's time zone. A null percentage means there are no
+ * reservations and displays as “—”. A zero means none are confirmed.
  */
 export function PainelDoDia({ dia, fuso }: { dia: string; fuso: string }) {
   const t = useT();

@@ -150,6 +150,11 @@ vi.mock("@/lib/agenda/vinculo-da-marcacao", () => ({
   }),
 }));
 
+vi.mock("@/components/agenda/ReservasColetivas", () => ({ ReservasColetivas: () => null }));
+vi.mock("@/components/agenda/PainelDoDia", () => ({
+  PainelDoDia: ({ dia }: { dia: string }) => <span data-testid="daily-summary">{dia}</span>,
+}));
+
 /** Stub do painel: imprime a pessoa resolvida e oferece o confirmar. */
 vi.mock("@/components/agenda/PainelDeMarcacao", () => ({
   PainelDeMarcacao: (props: {
@@ -216,10 +221,12 @@ function montar({
   pessoas = [ANA, BRUNO],
   agendamentos = AGENDAMENTOS,
   podeMarcar = true,
+  servicoColetivo = false,
 }: {
   pessoas?: Pessoa[];
   agendamentos?: Agendamento[];
   podeMarcar?: boolean;
+  servicoColetivo?: boolean;
 } = {}) {
   estado.pessoas = pessoas.map((p) => ({ id: p.id, nome: p.nome, trilha: p.trilha }));
   const cliente = new QueryClient({
@@ -234,7 +241,7 @@ function montar({
         usuarioId="u-eu"
         googleConfigurado={false}
         faltaNoGoogle={[]}
-        tiposIniciais={TIPOS}
+        tiposIniciais={TIPOS.map((tipo) => ({ ...tipo, servicoColetivo }))}
         agendamentosIniciais={agendamentos}
         podeMarcar={podeMarcar}
       />
@@ -254,6 +261,19 @@ describe("Agenda across time zones", () => {
       de: "2026-09-13T03:00:00.000Z",
       ate: "2026-09-20T03:00:00.000Z",
     });
+  });
+
+  it("keeps the daily summary on the same date as the booked day column", async () => {
+    vi.stubEnv("TZ", "Pacific/Kiritimati");
+    estado.inicio = "2026-09-27T01:00:00.000Z";
+    montar({ servicoColetivo: true });
+    await userEvent.click(screen.getByTestId("visao-dia"));
+    await userEvent.click(screen.getByTestId("novo-agendamento"));
+    await userEvent.click(screen.getByTestId("painel-confirmar"));
+    await userEvent.keyboard("{Escape}");
+
+    expect(screen.queryByTestId("coluna-dia-2026-09-26")).toBeTruthy();
+    expect(screen.getByTestId("daily-summary").textContent).toBe("2026-09-26");
   });
 
   it.each(["Ver na agenda", "Escape"])("returns to the booked week with %s", async (action) => {
