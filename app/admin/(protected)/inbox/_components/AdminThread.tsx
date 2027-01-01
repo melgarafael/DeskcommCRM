@@ -22,6 +22,17 @@ const STATUS_VARIANT: Record<string, "default" | "secondary" | "outline" | "dest
   closed: "outline",
 };
 
+/** O nome que a pessoa lê; `claimed`/`ai_handling`/`closed`/`archived` são a grafia nova do mesmo estado. */
+const ROTULO_DO_STATUS: Record<string, string> = {
+  pending: "Pendente",
+  open: "Aberto",
+  resolved: "Resolvido",
+  claimed: "Em atendimento",
+  ai_handling: "Com a IA",
+  closed: "Encerrado",
+  archived: "Arquivado",
+};
+
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
@@ -72,38 +83,41 @@ export function AdminThreadClient({ conversationId }: Props) {
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
               <span className="truncate text-sm font-semibold">{contactName}</span>
-              <Badge variant={statusVariant} className="h-5 px-2 text-[10px] capitalize">
-                {conversation.status}
+              <Badge variant={statusVariant} className="h-5 px-2">
+                {t(ROTULO_DO_STATUS[conversation.status] ?? conversation.status)}
               </Badge>
             </div>
             {organization && (
               <div className="mt-0.5">
-                <TenantBadge
-                  name={organization.display_name}
-                  slug={organization.slug}
-                  size="sm"
-                />
+                <TenantBadge name={organization.display_name} slug={organization.slug} size="sm" />
               </div>
             )}
           </div>
         </div>
 
-        {/* Messages */}
-        <div className="flex-1 overflow-y-auto py-2">
-          {fio.falas.length === 0 ? (
-            <p className="p-4 text-center text-xs text-muted-foreground">
-              {t("Sem mensagens nesta conversa.")}
-            </p>
-          ) : (
-            // Sem `viewerUserId` de propósito: quem lê aqui é o super-admin da
-            // plataforma, olhando a conversa de OUTRA organização. Nenhuma
-            // mensagem é dele, então "Você" seria falso em todas — sem o id, o
-            // balão rotula "Atendente", que é o que o dado sustenta.
-            // A reação não é balão: vira marca no alvo, como no fio da Inbox.
-            fio.falas.map((msg) => (
-              <MessageBubble key={msg.id} message={msg} reacoes={fio.reacoesPorAlvo.get(msg.id)} />
-            ))
-          )}
+        {/* `flex-col-reverse`: a conversa abre na última mensagem e acompanha a que chega,
+            sem efeito de rolagem. O `mb-auto` mantém a conversa curta no alto. */}
+        <div className="flex flex-1 flex-col-reverse overflow-y-auto py-2">
+          <div className="mb-auto">
+            {fio.falas.length === 0 ? (
+              <p className="p-4 text-center text-xs text-muted-foreground">
+                {t("Sem mensagens nesta conversa.")}
+              </p>
+            ) : (
+              // Sem `viewerUserId` de propósito: quem lê aqui é o super-admin da
+              // plataforma, olhando a conversa de OUTRA organização. Nenhuma
+              // mensagem é dele, então "Você" seria falso em todas — sem o id, o
+              // balão rotula "Atendente", que é o que o dado sustenta.
+              // A reação não é balão: vira marca no alvo, como no fio da Inbox.
+              fio.falas.map((msg) => (
+                <MessageBubble
+                  key={msg.id}
+                  message={msg}
+                  reacoes={fio.reacoesPorAlvo.get(msg.id)}
+                />
+              ))
+            )}
+          </div>
         </div>
 
         {/* Composer — disabled (read-only) */}

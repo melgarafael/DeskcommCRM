@@ -54,14 +54,14 @@
           "destaques": [
             {
               "alvo": {
-                "css": "div.rounded-lg.border.p-4:has(> div > label[for='so-convite'])"
+                "css": "div.px-5.py-4:has(label[for='so-convite'])"
               },
               "rotulo": "Só com convite",
               "tipo": "caixa"
             },
             {
               "alvo": {
-                "css": "div.rounded-lg.border.p-4:has(> div > label[for='com-aprovacao'])"
+                "css": "div.px-5.py-4:has(label[for='com-aprovacao'])"
               },
               "rotulo": "Você aprova cada empresa",
               "tipo": "caixa"
@@ -136,7 +136,7 @@
         {
           "id": "p2",
           "titulo": "O que muda com a chave ligada",
-          "texto": "Ligada, a chave fica colorida e o texto muda: quem abrir a tela de cadastro sem convite vê o aviso \"Cadastro apenas por convite\" e um botão \"Entrar\", que leva ao login, no lugar do formulário. A chave \"Cadastro com aprovação\" fica apagada, porque não há ninguém sem convite para aprovar. O quadro amarelo de baixo lembra que isso vale até para você: se um dia precisar de uma conta nova, ela também terá de vir por convite.",
+          "texto": "Ligada, a chave fica colorida e o texto muda: quem abrir a tela de cadastro sem convite vê o aviso \"Cadastro apenas por convite\" e um botão \"Entrar\", que leva ao login, no lugar do formulário. A chave \"Cadastro com aprovação\" fica apagada, porque não há ninguém sem convite para aprovar. O aviso amarelo no alto lembra que isso vale até para você: se um dia precisar de uma conta nova, ela também terá de vir por convite.",
           "dica": "Convide as pessoas pela tela \"Equipe\", em Configurações, antes de precisar.",
           "antes": [
             {
@@ -150,7 +150,7 @@
             {
               "acao": "aguardar",
               "alvo": {
-                "texto": "a única porta de entrada é o convite",
+                "texto": "O convite é a única entrada, inclusive para você",
                 "exato": false
               }
             },
@@ -162,14 +162,14 @@
           "destaques": [
             {
               "alvo": {
-                "css": "div.rounded-lg.border.p-4:has(> div > label[for='so-convite'])"
+                "css": "div.px-5.py-4:has(label[for='so-convite'])"
               },
               "rotulo": "Ligado: só com convite",
               "tipo": "caixa"
             },
             {
               "alvo": {
-                "texto": "a única porta de entrada é o convite",
+                "texto": "O convite é a única entrada, inclusive para você",
                 "exato": false
               },
               "rotulo": "Vale até para você",
@@ -221,7 +221,7 @@
           "destaques": [
             {
               "alvo": {
-                "css": "div.rounded-lg.border.p-4:has(> div > label[for='so-convite'])"
+                "css": "div.px-5.py-4:has(label[for='so-convite'])"
               },
               "rotulo": "Desligado: cadastro aberto",
               "tipo": "caixa"
@@ -295,14 +295,14 @@
           "destaques": [
             {
               "alvo": {
-                "css": "div.rounded-lg.border.p-4:has(> div > label[for='com-aprovacao'])"
+                "css": "div.px-5.py-4:has(label[for='com-aprovacao'])"
               },
               "rotulo": "Ligado: você aprova",
               "tipo": "caixa"
             },
             {
               "alvo": {
-                "css": "div.rounded-lg.border.bg-surface:has(> div > div:text-is('Pedidos aguardando aprovação'))"
+                "css": "div.bg-surface:has(> div > h2:text-is('Pedidos aguardando aprovação'))"
               },
               "rotulo": "Pedidos esperando você",
               "tipo": "caixa"
@@ -318,7 +318,7 @@
           "destaques": [
             {
               "alvo": {
-                "css": "div.rounded-lg.border.p-4:has(p:text-is('Nutrir Nutrição Clínica'))"
+                "css": "div.px-5.py-4:has(p:text-is('Nutrir Nutrição Clínica'))"
               },
               "rotulo": "Um pedido",
               "tipo": "caixa"
@@ -329,7 +329,7 @@
                 "nome": "Aprovar",
                 "exato": true,
                 "dentro": {
-                  "css": "div.rounded-lg.border.p-4:has(p:text-is('Nutrir Nutrição Clínica'))"
+                  "css": "div.px-5.py-4:has(p:text-is('Nutrir Nutrição Clínica'))"
                 }
               },
               "rotulo": "Cria a empresa",
@@ -341,7 +341,7 @@
                 "nome": "Recusar",
                 "exato": true,
                 "dentro": {
-                  "css": "div.rounded-lg.border.p-4:has(p:text-is('Nutrir Nutrição Clínica'))"
+                  "css": "div.px-5.py-4:has(p:text-is('Nutrir Nutrição Clínica'))"
                 }
               },
               "rotulo": "Nega de vez",
@@ -361,7 +361,7 @@
                 "nome": "Recusar",
                 "exato": true,
                 "dentro": {
-                  "css": "div.rounded-lg.border.p-4:has(p:text-is('OdontoVita Sorrisos'))"
+                  "css": "div.px-5.py-4:has(p:text-is('OdontoVita Sorrisos'))"
                 }
               }
             },
@@ -373,7 +373,7 @@
           "destaques": [
             {
               "alvo": {
-                "css": "div.rounded-lg.border.bg-surface:has(> div > div:text-is('Pedidos aguardando aprovação'))"
+                "css": "div.bg-surface:has(> div > h2:text-is('Pedidos aguardando aprovação'))"
               },
               "rotulo": "Sobraram dois pedidos",
               "tipo": "caixa"
@@ -408,7 +408,7 @@
           "destaques": [
             {
               "alvo": {
-                "css": "div.rounded-lg.border.p-4:has(> div > label[for='com-aprovacao'])"
+                "css": "div.px-5.py-4:has(label[for='com-aprovacao'])"
               },
               "rotulo": "Desligado: cadastro aberto",
               "tipo": "caixa"

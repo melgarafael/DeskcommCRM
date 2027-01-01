@@ -1,13 +1,13 @@
 {
   "id": "admin-usage",
   "titulo": "Usage (Admin)",
-  "tela": "/admin/usage",
+  "tela": "/admin/dashboard",
   "resumo": "Quanto cada empresa do servidor conversou e gastou com IA, dia a dia e somado, para você saber quem usa mais e quanto custa.",
   "licoes": [
     {
       "id": "conhecendo-a-tela",
       "titulo": "Conhecendo a tela de uso",
-      "objetivo": "Abrir a tela \"Usage\" do Admin e ler os três gráficos de consumo da instalação.",
+      "objetivo": "Abrir a aba \"Uso e custo\" do Dashboard e ler os três gráficos de consumo da instalação.",
       "papel": "admin",
       "busca": [
         "consumo de ia",
@@ -22,24 +22,24 @@
         {
           "id": "p1",
           "titulo": "Onde fica o consumo",
-          "texto": "No Admin, o item \"Usage\" do menu (a palavra inglesa para \"uso\") abre a tela \"Uso & Custo\". Ela mostra quanto as empresas da instalação conversaram e quanto gastaram com IA. A tela junta todas as empresas do servidor, e não só a sua. No Admin, cada empresa se chama \"tenant\".",
+          "texto": "No Admin, abra o \"Dashboard\" e clique na aba \"Uso e custo\". Ela mostra quanto as empresas da instalação conversaram e quanto gastaram com IA. A tela junta todas as empresas do servidor, e não só a sua. No Admin, cada empresa se chama \"tenant\".",
           "dica": "Só quem é administrador da plataforma entra no Admin. Para um atendente ou gerente de uma empresa, esta área não abre. A faixa amarela \"Sem SMTP configurado\", no alto, é um aviso geral do Admin: o envio de e-mails ainda não está configurado. O item \"E-mail\" do menu leva ao ajuste.",
-          "rota": "/admin/usage",
+          "rota": "/admin/dashboard?aba=uso",
           "antes": [],
           "destaques": [
             {
               "alvo": {
                 "role": "link",
-                "nome": "Usage",
+                "nome": "Dashboard",
                 "exato": true
               },
-              "rotulo": "Usage no menu do Admin",
+              "rotulo": "Dashboard no menu do Admin",
               "tipo": "caixa"
             },
             {
               "alvo": {
-                "role": "heading",
-                "nome": "Uso & Custo",
+                "role": "tab",
+                "nome": "Uso e custo",
                 "exato": true
               },
               "rotulo": "Consumo de todas as empresas",
@@ -143,7 +143,7 @@
           "id": "p1",
           "titulo": "A tabela por empresa",
           "texto": "Abaixo dos gráficos fica \"Uso por tenant\": uma linha por empresa da instalação, com os números do período escolhido. Embaixo do nome vem o identificador curto da empresa no sistema. A empresa que mais gasta com IA vem primeiro; em caso de empate, a que tem mais mensagens.",
-          "rota": "/admin/usage",
+          "rota": "/admin/dashboard?aba=uso",
           "antes": [
             {
               "acao": "rolar",
@@ -292,7 +292,7 @@
           "id": "p1",
           "titulo": "Abrindo os períodos",
           "texto": "Clique no período, no canto direito, para ver as opções: \"Últimos 7 dias\", \"Últimos 30 dias\" e \"Últimos 90 dias\".",
-          "rota": "/admin/usage",
+          "rota": "/admin/dashboard?aba=uso",
           "antes": [
             {
               "acao": "click",

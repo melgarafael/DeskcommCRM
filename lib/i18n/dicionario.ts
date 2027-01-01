@@ -61,6 +61,7 @@ import { TEXTOS_PLANOS_DO_OPERADOR } from "./planos-do-operador";
 import { TEXTOS_ASSISTENTES_CANVAS } from "./assistentes-canvas";
 import { TEXTOS_PAREAMENTO_DE_VOZ } from "./pareamento-de-voz";
 import { TEXTOS_RECADOS } from "./recados";
+import { TEXTOS_TELAS_DO_ADMIN } from "./telas-do-admin";
 import { TEXTOS_PAGAMENTOS } from "./pagamentos";
 
 /** `pt-BR` não aparece: é a chave. Só o que DIFERE precisa de linha. */
@@ -260,6 +261,8 @@ export const DICIONARIO: Traducoes = {
   ...TEXTOS_PAREAMENTO_DE_VOZ,
   // O canal de recados: faixa do topo, ícone, gaveta e Configurações › Recados.
   ...TEXTOS_RECADOS,
+  // As telas do administrador da instalação (/admin/*).
+  ...TEXTOS_TELAS_DO_ADMIN,
   ...TEXTOS_PAGAMENTOS,
   ...TEXTOS_ASSISTENTES_CANVAS,
   ...TEXTOS_PLANOS_DO_OPERADOR,
@@ -14668,8 +14671,6 @@ export const DICIONARIO: Traducoes = {
   "Tags": { es: "Etiquetas" },
 
   // ─── Agenda interativa (PR #382, entrou pela main durante este PR) ───
-  "Cole exatamente isto em “URIs de redirecionamento autorizados”, na tela de credenciais do Google Cloud.": { es: "Pega exactamente esto en “URIs de redirección autorizados”, en la pantalla de credenciales de Google Cloud." },
-  "ID do cliente": { es: "ID de cliente" },
   "Horários livres de": { es: "Horarios libres de" },
   "{hora}h": { es: "{hora}h" },
   "Você ainda não publicou seus horários de atendimento.": { es: "Todavía no has publicado tus horarios de atención." },
@@ -22068,7 +22069,7 @@ export const DICIONARIO: Traducoes = {
   "O uso de IA do plano acabou": { es: "Se agotó el uso de IA del plan" },
   // ─── Cobrança do revendedor — módulo (PR 2) ───
   "Cobrança dos seus clientes": { es: "Cobro a tus clientes" },
-  "Você cria planos e cobra as empresas desta instalação, com teste grátis e suspensão de quem não paga.": { es: "Creas planes y cobras a las empresas de esta instalación, con prueba gratis y suspensión de quien no paga." },
+  "Você cria planos e cobra as empresas desta instalação, com teste grátis e suspensão de quem não paga. Quem já existe fica isento até você escolher.": { es: "Creas planes y cobras a las empresas de esta instalación, con prueba gratis y suspensión de quien no paga. Quien ya existe queda exento hasta que elijas." },
   "Ligado, você cria planos e cobra as empresas hospedadas aqui, com teste grátis e suspensão automática de quem não paga. Empresas que já existem ficam isentas; você escolhe quem passa a pagar. Desligado, os limites dos planos deixam de valer e as empresas suspensas por falta de pagamento são liberadas; nada é cancelado no provedor de pagamento.": { es: "Activado, creas planes y cobras a las empresas alojadas aquí, con prueba gratis y suspensión automática de quien no paga. Las empresas que ya existen quedan exentas; tú eliges quién pasa a pagar. Desactivado, los límites de los planes dejan de valer y las empresas suspendidas por falta de pago quedan liberadas; nada se cancela en el proveedor de pago." },
   "Empresas suspensas por falta de pagamento que serão liberadas ao desligar:": { es: "Empresas suspendidas por falta de pago que se liberarán al desactivar:" },
   "Não deu para contar as empresas suspensas por falta de pagamento. Desligar libera todas.": { es: "No se pudo contar las empresas suspendidas por falta de pago. Desactivar libera a todas." },

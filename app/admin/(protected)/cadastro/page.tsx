@@ -6,6 +6,9 @@ import { modoDeCadastro } from "@/lib/auth/politica-de-cadastro";
 import { listPendingRegistrationRequests } from "@/lib/auth/registration-requests";
 import { traduzir } from "@/lib/i18n/dicionario";
 
+import { Aviso } from "@/components/ui/aviso";
+import { CabecalhoDaTela } from "@/components/ui/cabecalho-da-tela";
+
 import { FormularioDeCadastro } from "./_form";
 import { PedidosPendentes } from "./_pedidos";
 
@@ -59,46 +62,37 @@ export default async function Page() {
 
   return (
     <div className="space-y-6">
-      <div className="space-y-1">
-        <h1 className="text-2xl font-semibold tracking-tight">
-          {traduzir("Cadastro", usuario.idioma)}
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          {traduzir("Quem pode criar uma conta nesta instalação.", usuario.idioma)}
-        </p>
-      </div>
+      <CabecalhoDaTela
+        titulo={traduzir("Cadastro", usuario.idioma)}
+        descricao={traduzir("Quem pode criar uma conta nesta instalação.", usuario.idioma)}
+      />
       {aviso && (
-        <div
-          role="status"
-          className="rounded-md border border-amber-300/60 bg-amber-50 px-4 py-3 text-sm dark:border-amber-500/30 dark:bg-amber-950/20"
+        <Aviso
+          tom="atencao"
+          titulo={traduzir("A troca de modo ainda não chegou ao servidor.", usuario.idioma)}
         >
-          <p className="font-medium">
-            {traduzir("A troca de modo ainda não chegou ao servidor.", usuario.idioma)}
-          </p>
           {kitSincroniza ? (
             <>
-              <p className="mt-1">
+              <p>
                 {traduzir(
                   "A troca só vale para o cadastro direto depois da próxima atualização do servidor: o CRM já segue o modo novo, mas o GoTrue da VPS continua com o modo anterior. Esta tela só avisa — nada é corrigido aqui.",
                   usuario.idioma,
                 )}
               </p>
-              <p className="mt-2">
-                {traduzir("Para aplicar agora, rode isto na VPS:", usuario.idioma)}
-              </p>
-              <code className="mt-1 block overflow-x-auto rounded-md bg-muted px-3 py-2 font-mono text-xs">
+              <p>{traduzir("Para aplicar agora, rode isto na VPS:", usuario.idioma)}</p>
+              <code className="block overflow-x-auto rounded-md bg-surface px-3 py-2 font-mono text-xs">
                 bash hostgator-setup-kit/update.sh
               </code>
             </>
           ) : (
             <>
-              <p className="mt-1">
+              <p>
                 {traduzir(
                   "Com o Supabase separado, o cadastro direto não acompanha a troca sozinho: o CRM já segue o modo novo, mas o Supabase continua com o modo anterior. Esta tela só avisa — nada é corrigido aqui.",
                   usuario.idioma,
                 )}
               </p>
-              <p className="mt-2">
+              <p>
                 {modo === "so_convite"
                   ? traduzir(
                       'No painel do Supabase, em Authentication → Sign In / Up, desligue "Allow new users to sign up".',
@@ -109,15 +103,13 @@ export default async function Page() {
                       usuario.idioma,
                     )}
               </p>
-              <p className="mt-2">
-                {traduzir("Em GoTrue próprio, a chave equivalente é:", usuario.idioma)}
-              </p>
-              <code className="mt-1 block overflow-x-auto rounded-md bg-muted px-3 py-2 font-mono text-xs">
+              <p>{traduzir("Em GoTrue próprio, a chave equivalente é:", usuario.idioma)}</p>
+              <code className="block overflow-x-auto rounded-md bg-surface px-3 py-2 font-mono text-xs">
                 DISABLE_SIGNUP={alvoDoGoTrue}
               </code>
             </>
           )}
-        </div>
+        </Aviso>
       )}
       <FormularioDeCadastro modoInicial={modo} />
       {pedidos && <PedidosPendentes pedidos={pedidos} />}

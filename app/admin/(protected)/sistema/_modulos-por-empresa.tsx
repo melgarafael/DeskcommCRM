@@ -4,8 +4,8 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
 import { updateModuloDaEmpresa } from "@/app/actions/settings/updateModuloDaEmpresa";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
+import { GrupoDeAjustes, LinhaDeAjuste } from "@/components/ui/linha-de-ajuste";
 import {
   Select,
   SelectContent,
@@ -14,7 +14,10 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useT } from "@/hooks/i18n/useT";
-import { MENSAGEM_DA_RECUSA_DE_ESCRITA, ehRecusaDeEscrita } from "@/lib/auth/recusa-de-escrita-de-admin";
+import {
+  MENSAGEM_DA_RECUSA_DE_ESCRITA,
+  ehRecusaDeEscrita,
+} from "@/lib/auth/recusa-de-escrita-de-admin";
 import type {
   EmpresaDosModulos,
   EstadoDoModuloNaEmpresa,
@@ -38,7 +41,7 @@ const NENHUMA = "nenhuma";
  *   - `Desligado`: a empresa não tem, mesmo com a instalação ligada. E NADA é
  *     apagado: os dados do módulo continuam lá e voltam ao religar.
  *
- * A instalação é TETO: módulo desligado em "Módulos" acima não se liga para
+ * A instalação é TETO: módulo desligado na aba Módulos não se liga para
  * ninguém, e a linha explica isso em vez de oferecer um interruptor que não faz
  * nada (`bloqueadoPelaInstalacao`).
  *
@@ -68,7 +71,10 @@ export function FormularioDeModulosPorEmpresa({
   function trocarEmpresa(valor: string) {
     const alvo = valor === NENHUMA ? null : valor;
     startTroca(() => {
-      router.push(alvo ? `/admin/sistema?empresa=${alvo}#modulos-por-empresa` : "/admin/sistema#modulos-por-empresa");
+      router.push(
+        alvo ? `/admin/sistema?aba=empresas&empresa=${alvo}` : "/admin/sistema?aba=empresas",
+        { scroll: false },
+      );
     });
   }
 
@@ -89,7 +95,7 @@ export function FormularioDeModulosPorEmpresa({
             ehRecusaDeEscrita(r.error)
               ? MENSAGEM_DA_RECUSA_DE_ESCRITA[r.error]
               : r.error === "modulo_desligado_na_instalacao"
-                ? "Este módulo está desligado nesta instalação. Ligue-o em “Módulos”, acima, antes de dar a alguma empresa."
+                ? "Este módulo está desligado nesta instalação. Ligue-o na aba Módulos antes de dar a alguma empresa."
                 : r.error === "organizacao_inexistente"
                   ? "Esta empresa não existe mais. Recarregue a página."
                   : r.error === "modulo_ainda_nao_disponivel"
@@ -102,39 +108,54 @@ export function FormularioDeModulosPorEmpresa({
   }
 
   return (
-    <Card id="modulos-por-empresa" data-testid="modulos-por-empresa">
-      <CardHeader>
-        <CardTitle>{t("Módulos por empresa")}</CardTitle>
-        <CardDescription>
-          {t(
-            "Aqui você abre a exceção de UMA empresa sobre o que está ligado acima. Quem ficar em “Herdar” segue a instalação — e desligar não apaga nada: o que a empresa já tem volta ao religar.",
-          )}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-4 rounded-lg border p-4">
-          <div className="min-w-0 flex-1 space-y-1">
-            <Label htmlFor="empresa-dos-modulos" className="text-base">
-              {t("Empresa")}
-            </Label>
-            <p className="text-sm text-muted-foreground">
-              {t("O módulo ligado acima continua valendo para todas; aqui você abre exceções.")}
+    <GrupoDeAjustes
+      id="modulos-por-empresa"
+      data-testid="modulos-por-empresa"
+      titulo={t("Módulos por empresa")}
+      descricao={t(
+        "Tire um módulo de uma empresa sem mexer nas outras. Quem fica em “Herdar da instalação” acompanha a aba Módulos.",
+      )}
+      rodape={
+        modulos !== null || erro ? (
+          <>
+            {erro && (
+              <p className="text-error-fg" role="alert">
+                {erro}
+              </p>
+            )}
+            <p className="text-text-muted">
+              {t(
+                "Desligar tira o módulo do menu desta empresa, mas uma rotina interna ainda pode usá-lo. Cobrança dos seus clientes, login do Codex, Honorários e Comandas têm tela própria e não entram aqui.",
+              )}
             </p>
-          </div>
+          </>
+        ) : null
+      }
+    >
+      <LinhaDeAjuste
+        controleLargo
+        rotulo={t("Empresa")}
+        htmlFor="empresa-dos-modulos"
+        descricao={
+          empresas === null ? (
+            <p className="text-error-fg" role="alert">
+              {t("Não deu para ler a lista de empresas agora. Recarregue a página em instantes.")}
+            </p>
+          ) : (
+            t("Escolha a empresa para ver e mudar os módulos dela.")
+          )
+        }
+        controle={
           <Select
             value={empresaId ?? NENHUMA}
             onValueChange={trocarEmpresa}
             disabled={trocandoDeEmpresa || empresas === null}
           >
-            <SelectTrigger
-              id="empresa-dos-modulos"
-              className="w-full sm:w-[280px]"
-              aria-label={t("Empresa")}
-            >
+            <SelectTrigger id="empresa-dos-modulos" className="sm:w-72" aria-label={t("Empresa")}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={NENHUMA}>{t("Nenhuma (só o padrão da instalação)")}</SelectItem>
+              <SelectItem value={NENHUMA}>{t("Escolha uma empresa")}</SelectItem>
               {(empresas ?? []).map((e) => (
                 <SelectItem key={e.id} value={e.id}>
                   {e.ativa ? e.nome : `${e.nome} (${t("não está ativa")})`}
@@ -142,90 +163,64 @@ export function FormularioDeModulosPorEmpresa({
               ))}
             </SelectContent>
           </Select>
-        </div>
+        }
+      />
 
-        {empresas === null && (
-          <p className="text-sm text-destructive" role="alert">
-            {t("Não deu para ler a lista de empresas agora. Recarregue a página em instantes.")}
-          </p>
-        )}
+      {empresaId !== null && modulos === null && (
+        <p className="px-5 py-4 text-sm text-error-fg" role="alert">
+          {t("Não deu para ler os módulos desta empresa agora. Recarregue a página em instantes.")}
+        </p>
+      )}
 
-        {empresaId !== null && modulos === null && (
-          <p className="text-sm text-destructive" role="alert">
-            {t("Não deu para ler os módulos desta empresa agora. Recarregue a página em instantes.")}
-          </p>
-        )}
-
-        {modulos !== null && (
-          <ul className="space-y-3">
-            {MODULOS_NA_TELA.filter((linha) => modulos.some((m) => m.modulo === linha.modulo)).map((linha) => {
-              const m = modulos.find((x) => x.modulo === linha.modulo);
-              if (!m) return null;
-              const estado = estados.get(m.modulo) ?? m.estado;
-              return (
-                <li
-                  key={m.modulo}
-                  className="flex flex-wrap items-start justify-between gap-4 rounded-lg border p-4"
-                  data-testid={`modulo-da-empresa-${m.modulo}`}
+      {modulos !== null &&
+        MODULOS_NA_TELA.map((linha) => {
+          const m = modulos.find((x) => x.modulo === linha.modulo);
+          if (!m) return null;
+          const estado = estados.get(m.modulo) ?? m.estado;
+          return (
+            <LinhaDeAjuste
+              key={m.modulo}
+              controleLargo
+              data-testid={`modulo-da-empresa-${m.modulo}`}
+              rotulo={t(linha.rotulo)}
+              htmlFor={`empresa-${m.modulo}`}
+              estado={
+                m.bloqueadoPelaInstalacao ? (
+                  <Badge variant="neutral">{t("Desligado nesta instalação")}</Badge>
+                ) : estado === "desligado" ? (
+                  <Badge variant="warning">{t("Desligado para esta empresa")}</Badge>
+                ) : null
+              }
+              descricao={
+                m.bloqueadoPelaInstalacao
+                  ? t("Para usar, ligue primeiro na aba Módulos.")
+                  : estado === "desligado"
+                    ? t("Nada foi apagado: os dados voltam quando você religar.")
+                    : undefined
+              }
+              controle={
+                <Select
+                  value={estado}
+                  onValueChange={(valor) => trocar(m.modulo, valor)}
+                  disabled={pendente || m.bloqueadoPelaInstalacao}
                 >
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <Label htmlFor={`empresa-${m.modulo}`} className="text-base">
-                      {t(linha.rotulo)}
-                    </Label>
-                    <p className="text-sm text-muted-foreground">
-                      {m.bloqueadoPelaInstalacao
-                        ? t(
-                            "Desligado nesta instalação: nenhuma empresa tem este módulo, e não dá para ligá-lo só para uma. Ligue-o em “Módulos”, acima.",
-                          )
-                        : estado === "herda"
-                          ? t("Herdando a instalação: é o que vale hoje para esta empresa.")
-                          : estado === "ligado"
-                            ? t("Ligado — igual a herdar: a empresa tem o módulo porque a instalação o tem. Não muda nada para as outras empresas.")
-                            : t("Desligado para esta empresa. Nenhum dado foi apagado.")}
-                    </p>
-                  </div>
-                  <Select
-                    value={estado}
-                    onValueChange={(valor) => trocar(m.modulo, valor)}
-                    disabled={pendente || m.bloqueadoPelaInstalacao}
+                  <SelectTrigger
+                    id={`empresa-${m.modulo}`}
+                    className="sm:w-56"
+                    aria-label={t(linha.rotulo)}
                   >
-                    <SelectTrigger
-                      id={`empresa-${m.modulo}`}
-                      className="w-full sm:w-[200px]"
-                      aria-label={t(linha.rotulo)}
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="herda">{t("Herdar da instalação")}</SelectItem>
-                      <SelectItem value="ligado">{t("Ligado")}</SelectItem>
-                      <SelectItem value="desligado">{t("Desligado")}</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-
-        <p className="text-xs text-muted-foreground">
-          {t(
-            "Desligar aqui esconde a porta do módulo no menu desta empresa. A recusa nas rotas, no agente e nos trabalhos de fundo chega módulo a módulo; até lá, um módulo desligado pode continuar sendo usado por rotina interna.",
-          )}
-        </p>
-
-        <p className="text-xs text-muted-foreground">
-          {t(
-            "Cobrança dos seus clientes, login do Codex, Honorários e Financeiro não entram aqui: os dois primeiros são decisão só desta instalação, e os dois últimos são módulos de tabela, com tela própria.",
-          )}
-        </p>
-
-        {erro && (
-          <p className="text-sm text-destructive" role="alert">
-            {erro}
-          </p>
-        )}
-      </CardContent>
-    </Card>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="herda">{t("Herdar da instalação")}</SelectItem>
+                    <SelectItem value="ligado">{t("Ligado")}</SelectItem>
+                    <SelectItem value="desligado">{t("Desligado")}</SelectItem>
+                  </SelectContent>
+                </Select>
+              }
+            />
+          );
+        })}
+    </GrupoDeAjustes>
   );
 }

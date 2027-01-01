@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { NextRequest } from "next/server";
@@ -14,7 +15,7 @@ import { ROLE_RANK } from "@/lib/auth/types";
 import { trabalhadoresDeclarados } from "@/lib/schemas/settings";
 import { RecusaDaAnalise } from "@/lib/trabalhadores/analise/banco";
 import { codigoDeLigar } from "@/lib/trabalhadores/contas-codigo";
-import { FUNCOES, LIMITES, MODOS_DE_LEITURA } from "@/lib/trabalhadores/contratos";
+import { CAUSAS_DA_FALHA, encerrarSchema, FUNCOES, LIMITES, MODOS_DE_LEITURA, MOTIVOS_DO_EXECUTOR } from "@/lib/trabalhadores/contratos";
 import { instrucoesDoTrabalho, pedidoDoTrabalho, type Trabalho } from "@/lib/trabalhadores/executor-instrucoes";
 import { caberNaVerba, custoEmMicrodolares, medidor, pegarAVez } from "@/lib/trabalhadores/executor-repasse";
 import { contagens, ENTRADA_FIXA, estimarEntrada, guardarContagem } from "@/lib/trabalhadores/executor-repasse-entrada";
@@ -148,6 +149,23 @@ describe("regras do pedido de modelo", () => {
   it("a lista de recursos é a mesma do porteiro", () => {
     const bloco = /^BETAS = \{([^}]+)\}/m.exec(porteiro)![1]!;
     expect([...BETAS].sort()).toEqual([...bloco.matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort());
+  });
+  it("os motivos e as causas da falha são os mesmos do porteiro", () => {
+    for (const [nome, daqui] of [["MOTIVOS", MOTIVOS_DO_EXECUTOR], ["CAUSAS", CAUSAS_DA_FALHA]] as const) {
+      const bloco = new RegExp(`^${nome} = \\(([^)]+)\\)`, "m").exec(porteiro)![1]!;
+      expect([...bloco.matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort()).toEqual([...daqui].sort());
+    }
+  });
+  it("aviso do fim: causa fora da lista vira o genérico, sem recusar o aviso; executor antigo não manda nenhuma", () => {
+    const ids = { execucao_id: randomUUID(), posse_id: randomUUID(), motivo: "erro_do_programa" };
+    const ler = (mais: object) => {
+      const { causa, numero } = encerrarSchema.parse({ ...ids, ...mais });
+      return [causa, numero];
+    };
+    expect(ler({})).toEqual([null, null]);
+    expect(ler({ causa: "fechou_sozinho", numero: 137 })).toEqual(["fechou_sozinho", 137]);
+    for (const causa of ["a cliente Maria reclamou", "constructor", 5, {}]) expect(ler({ causa, numero: 1 })[0]).toBeNull();
+    for (const numero of ["texto", -1, 1.5, 1e9]) expect(ler({ causa: "erro_declarado", numero })).toEqual(["erro_declarado", null]);
   });
   it("chave repetida em qualquer nível é recusada; texto com aspas e dois-pontos não confunde", () => {
     expect(recusa(() => lerPedido('{"a":1,"a":2}'))).toBe(400);
