@@ -189,6 +189,7 @@ describe("ContactsTable — a lixeira segue o papel (issue #7390)", () => {
     // visualizador desde a #7424, então não serve mais de controle).
     expect(screen.getByText("Web Speed")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Excluir contato/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Iniciar conversa/ })).toBeNull();
   });
 
   it("quem o servidor deixa excluir continua vendo a lixeira", () => {
@@ -196,6 +197,7 @@ describe("ContactsTable — a lixeira segue o papel (issue #7390)", () => {
       papelAtivo = papel;
       renderTabela();
       expect(screen.getByRole("button", { name: "Excluir contato Web Speed" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Iniciar conversa/ })).toBeInTheDocument();
       cleanup();
     }
   });

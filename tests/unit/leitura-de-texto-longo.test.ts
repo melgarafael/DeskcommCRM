@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 
 import { entidades } from "@/lib/agent-engine/agent/abertura/comparar-fechamentos";
 import { detectHumanHandoffRequest, ehMenuDeOpcoesNumeradas } from "@/lib/agent-engine/agent/human-handoff";
+import { extractPromises } from "@/lib/agent-engine/guardrails/promise/engine";
 import { checkoutLabel } from "@/lib/agent-engine/agent/operator-catalog-match";
 import { versionCreateSchema } from "@/lib/ai/agents/validation";
 import { anonymize, buildPiiPatterns, detectResidualPii } from "@/lib/ai/anonymize";
@@ -145,6 +146,12 @@ describe("e-mail na conversa que vai para o acervo", () => {
   ])("o custo acompanha o tamanho: %s", (_caso, texto) => {
     esperaCrescimentoLinear((t) => anonymize(t), texto);
     esperaCrescimentoLinear((t) => detectResidualPii(t), texto);
+  });
+});
+
+describe("desconto em ucraniano", () => {
+  it("o custo acompanha o tamanho: a palavra repetida sem número", () => {
+    esperaCrescimentoLinear((t) => extractPromises(t, "UAH"), (n) => "знижк".repeat(n / 5));
   });
 });
 

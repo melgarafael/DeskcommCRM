@@ -69,7 +69,12 @@ export async function POST(req: NextRequest): Promise<Response> {
   }
 
   try {
-    const resultado = await executarTickDoRelogio();
+    const resultado = await executarTickDoRelogio([
+      {
+        id: "trabalhadores-relogio",
+        rodar: async (admin) => (await import("@/lib/trabalhadores/relogio")).baterRelogio(admin, requestId),
+      },
+    ]);
     if (resultado.mexeu) {
       const user = porSegredo ? null : await loadAuthUser();
       void audit({

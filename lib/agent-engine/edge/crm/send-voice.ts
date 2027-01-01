@@ -27,6 +27,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { bodyHash, resolverChaveDoLedger, type Intent, type LedgerStore } from "./send-ledger";
 import { mimeDoCaminhoDeVoz } from "@/lib/ai/voz/formato";
+import type { MotivoDaVoz } from "@/lib/ai/voz/motivo";
 import { sintetizarVoz, type SintetizarVozInput } from "@/lib/ai/voz/sintetizar";
 import { custoDeVozCents } from "@/lib/agent-engine/edge/llm/pricing";
 import { logger } from "@/lib/logger";
@@ -155,6 +156,7 @@ export function registrarCustoDeVoz(params: {
   jobId: string | null;
   caracteres: number;
   modelId: string;
+  motivo: MotivoDaVoz | null;
 }): void {
   queueMicrotask(() => {
     void (async () => {
@@ -168,6 +170,7 @@ export function registrarCustoDeVoz(params: {
           input_tokens: 0,
           output_tokens: 0,
           cost_cents: custoDeVozCents(params.caracteres),
+          motivo_da_voz: params.motivo,
         });
         if (error) {
           logger.warn("[send-voice] custo de síntese não gravado em llm_calls", {

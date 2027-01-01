@@ -89,7 +89,7 @@ export function CompanyDetailClient({ id }: Props) {
   // Presente só onde o número da empresa não é CNPJ (Ucrânia).
   const empresaDoPais = perfilDoPais(activeOrg?.country).empresa;
   const registro = empresaDoPais.registro;
-  const [tipo, setTipo] = useState<TipoDeEmpresa>("legal_entity");
+  const [tipo, setTipo] = useState<TipoDeEmpresa | null>(null);
   const [data, setData] = useState<{
     company: Record<string, unknown>;
     people: Array<Record<string, unknown>>;
@@ -130,7 +130,7 @@ export function CompanyDetailClient({ id }: Props) {
   function abrirEdicao() {
     if (!data) return;
     setForm(formularioDaEmpresa(data.company));
-    setTipo(tipoDeEmpresa(data.company.legal_nature) ?? "legal_entity");
+    setTipo(tipoDeEmpresa(data.company.legal_nature));
     setEditError(null);
     setEditOpen(true);
   }
@@ -142,7 +142,8 @@ export function CompanyDetailClient({ id }: Props) {
     // handler grava como coluna nula.
     const body: Record<string, unknown> = {};
     for (const campo of CAMPOS) body[campo] = form[campo] === "" ? null : form[campo];
-    if (registro) body.legal_nature = tipo;
+    // Sem tipo escolhido, o servidor aceita qualquer documento do país.
+    if (registro && tipo) body.legal_nature = tipo;
     const res = await fetch(`/api/v1/companies/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -577,7 +578,9 @@ export function CompanyDetailClient({ id }: Props) {
               <Label>{registro ? empresaDoPais.rotuloNumero : "CNPJ"}</Label>
               <Input
                 value={form.cnpj}
-                placeholder={registro ? registro.exemplo(tipo) : "00.000.000/0000-00"}
+                placeholder={
+                  registro ? (tipo ? registro.exemplo(tipo) : undefined) : "00.000.000/0000-00"
+                }
                 maxLength={32}
                 onChange={(e) => setForm({ ...form, cnpj: e.target.value })}
               />

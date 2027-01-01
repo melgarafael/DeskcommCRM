@@ -43,6 +43,10 @@ vi.mock("@/lib/audit", () => ({ audit: (...args: unknown[]) => auditou(...args) 
 
 /** Quanto cada função devolve no handler HTTP; o resto devolve 0. */
 let apagadasPorFuncao: Record<string, number> = {};
+/** A poda dos tokens temporários (#7415) tem teste próprio; aqui ela não acha nada. */
+vi.mock("@/app/api/v1/cron/data-retention/tokens-temporarios", () => ({
+  podarTokensTemporarios: async () => ({ apagados: 0, mantidos: 0, temResto: false, erro: null }),
+}));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     rpc: async (nome: string) => ({ data: apagadasPorFuncao[nome] ?? 0, error: null }),

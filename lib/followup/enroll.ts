@@ -39,7 +39,13 @@ export type EnrollFollowupInput = {
   resolveServiceBoundary?: () => Promise<ServiceBoundary>;
   pointerId: string;
   contactId: string;
-  agentId?: string;
+  /** Ausente, resolve-se pelo fluxo. `null`: quem chamou já resolveu, e nenhum agente escreve. */
+  agentId?: string | null;
+  /**
+   * O número por onde a sequência sai: a conversa e o agente são os dele. Ausente, vale a última conversa
+   * do contato, em qualquer número.
+   */
+  channelSessionId?: string;
   actorUserId: string | null;
   requestId: string;
   /**
@@ -175,7 +181,7 @@ export async function enrollFollowupFlow(
   // resolve do próprio pointer (agentes publicados que o habilitam) — mesmo
   // pick determinístico do silence-sweep. Sem nenhum resolvível → null (ok).
   let agentId: string | null = null;
-  if (input.agentId !== undefined) {
+  if (input.agentId) {
     const { data: agent, error: agentErr } = await supabase
       .from("ai_agents")
       .select("id")
@@ -185,12 +191,13 @@ export async function enrollFollowupFlow(
     if (agentErr) return falhaDaInscricao(input, "ai_agents", agentErr);
     if (!agent) return { ok: false, code: "not_found", message: "Agente não encontrado.", status: 404 };
     agentId = input.agentId;
-  } else {
+  } else if (input.agentId === undefined) {
     try {
       agentId = await resolveAgentForAutomaticTrigger(
         createSupabaseFollowupGateDb(supabase),
         organizationId,
         pointerId,
+        input.channelSessionId,
       );
     } catch (erro) {
       return falhaDaInscricao(input, "agente_do_fluxo", erro as { message?: string; code?: string } | null);
@@ -212,7 +219,7 @@ export async function enrollFollowupFlow(
   try {
     boundary = input.resolveServiceBoundary
       ? await input.resolveServiceBoundary()
-      : await beginServiceAtOrigin(supabase, organizationId, contactId);
+      : await beginServiceAtOrigin(supabase, organizationId, contactId, input.channelSessionId);
     if (input.resolveServiceBoundary) await assertServiceBoundarySupabase(supabase, boundary);
   } catch (erro) {
     if (ehSemCanalDeAtendimento(erro)) {

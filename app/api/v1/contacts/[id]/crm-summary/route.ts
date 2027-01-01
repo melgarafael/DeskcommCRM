@@ -316,7 +316,7 @@ async function responderCrmSummary(
       activities: linhas.map(({ actor_api_token_id: _token, ...a }) => {
         const token = tokenDaAtividade({ actor_api_token_id: _token });
         // Leitura feita: só o token que EXISTE nesta organização vira
-        // "Integração" (o app só revoga token, nunca apaga a linha; id que não
+        // "Integração" (o app só revoga token de integração, nunca apaga a linha; id que não
         // casa é de outra empresa ou não é de token nenhum, e segue o rótulo do
         // ator). Leitura caída: a linha diz que foi um token, só falta o nome,
         // então "Integração" sem nome.
