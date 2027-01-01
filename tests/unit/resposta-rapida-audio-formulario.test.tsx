@@ -52,6 +52,7 @@ vi.mock("@/hooks/templates/useUploadTemplateMedia", () => ({
 }));
 
 import { TemplateFormDialog } from "@/app/app/templates/_components/TemplateFormDialog";
+import { MOTIVO_RESPOSTA_RAPIDA_SEM_CONTEUDO } from "@/lib/inbox/resposta-rapida";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const TPL = "22222222-2222-4222-8222-222222222222";
@@ -93,6 +94,33 @@ describe("resposta rápida de áudio: o formulário não cria o que a rota vai r
    * criar, criação preservada quando falta confirmação, áudio novo antes do PATCH que
    * tira o antigo —, só a navegação até o campo.
    */
+  it("does not create a voice-only reply from a superseded file after rejecting its replacement", () => {
+    abrir(null);
+    fireEvent.change(screen.getByLabelText("Título"), { target: { value: "Welcome" } });
+    h.post.mockResolvedValue({ data: { id: TPL } });
+    escolherAudio(arquivo("first.ogg", "audio/ogg"));
+    escolherAudio(arquivo("replacement.m4a", "audio/mp4"));
+    fireEvent.submit(screen.getByLabelText("Título").closest("form")!);
+
+    expect(h.alerta).toHaveBeenLastCalledWith(MOTIVO_RESPOSTA_RAPIDA_SEM_CONTEUDO);
+    expect(h.post).not.toHaveBeenCalled();
+    expect(h.upload).not.toHaveBeenCalled();
+  });
+
+  it("preserves the saved audio after an oversized replacement supersedes a pending file", async () => {
+    abrir({ id: TPL, title: "Voice", body: "", shortcut: null, owner_user_id: "u1", midias: [audio(1)] });
+    h.upload.mockResolvedValue([audio(2)]);
+    escolherAudio(arquivo("first.ogg", "audio/ogg"));
+    const large = arquivo("large.ogg", "audio/ogg");
+    Object.defineProperty(large, "size", { value: 17 * 1024 * 1024 });
+    escolherAudio(large);
+    fireEvent.click(screen.getByRole("button", { name: /^salvar$/i }));
+
+    await waitFor(() => expect(h.patch).toHaveBeenCalledTimes(1));
+    expect(h.upload).not.toHaveBeenCalled();
+    expect(h.patch.mock.calls[0]![1]).toMatchObject({ midias_esperadas: [audio(1)] });
+  });
+
   it("(a) M4A é recusado na escolha: nenhum template é criado", async () => {
     abrir(null);
     fireEvent.change(screen.getByLabelText("Título"), { target: { value: "Boas-vindas" } });

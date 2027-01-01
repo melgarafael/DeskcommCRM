@@ -261,28 +261,31 @@ export function TemplateFormDialog({ open, onOpenChange, canShare, template, gru
     if (aceitas.length) setNovas((atual) => [...atual, ...aceitas]);
   }
 
-  function escolherAudio(lista: FileList | null) {
-    const file = lista?.[0] ?? null;
+  function escolherAudio(input: HTMLInputElement) {
+    const file = input.files?.[0] ?? null;
     if (!file) {
       setArquivo(null);
       return;
     }
+    // A rejected replacement must not leave a previous pick queued for upload.
+    function recusar(motivo: string) {
+      input.value = "";
+      setArquivo(null);
+      toast.error(motivo);
+    }
     // Aviso antes do upload; quem decide é a rota, pelos bytes. O teto é o do
     // ÁUDIO (16 MB), não o da imagem.
     if (!/^audio\//.test(file.type)) {
-      toast.error(t("O arquivo precisa ser de áudio."));
-      return;
+      return recusar(t("O arquivo precisa ser de áudio."));
     }
     // M4A (o padrão do gravador do iPhone e do Mac) e WebM a rota recusa com
     // 415. Recusar AQUI, antes de o template existir, é o que impede a criação
     // de deixar uma resposta rápida sem o conteúdo que o operador escolheu.
     if (/^audio\/(mp4|x-m4a|m4a|webm)$/.test(file.type)) {
-      toast.error(t("O áudio precisa ser OGG, MP3, AAC, AMR ou WAV."));
-      return;
+      return recusar(t("O áudio precisa ser OGG, MP3, AAC, AMR ou WAV."));
     }
     if (file.size > TAMANHO_MAXIMO_DO_AUDIO) {
-      toast.error(t("O áudio precisa ter até 16 MB."));
-      return;
+      return recusar(t("O áudio precisa ter até 16 MB."));
     }
     setArquivo(file);
   }
@@ -564,7 +567,7 @@ export function TemplateFormDialog({ open, onOpenChange, canShare, template, gru
                 id="tpl-audio"
                 type="file"
                 accept=".ogg,.opus,.mp3,.aac,.amr,.wav"
-                onChange={(e) => escolherAudio(e.target.files)}
+                onChange={(e) => escolherAudio(e.currentTarget)}
               />
               {/* A prévia do áudio ATUAL sai da mesma rota das imagens (por
                   posição): é o arquivo que o recurso já tem em `midias`. */}
