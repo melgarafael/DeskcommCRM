@@ -93,6 +93,31 @@ describe("o que o trabalhador lê", () => {
     const comAFrase = FERRAMENTAS_DO_TRABALHADOR.filter((f) => f.description.includes(SEM_DADO_DE_CLIENTE)).map((f) => f.name);
     expect(comAFrase).toEqual(["trabalho_prever", "trabalho_propor"]);
   });
+  it("quem só observa não recebe ordem de propor; os outros níveis, sim", () => {
+    for (const funcao of ["treinador", "operador"] as const) {
+      expect(instrucoesDoTrabalho({ ...trabalho, funcoes: [funcao] })).not.toMatch(/trabalho_propor|trabalho_ensaiar/);
+      expect(instrucoesDoTrabalho({ ...trabalho, funcoes: [funcao], autonomia: 2 })).toContain("trabalho_propor");
+    }
+  });
+  it("só o Coordenador pode encerrar sem concluir", () => {
+    expect(instrucoesDoTrabalho({ ...trabalho, funcoes: ["coordenador"], autonomia: 2 })).toContain("delegou nesta execução, encerre sem concluir. Se não, termine sempre");
+    expect(instrucoesDoTrabalho(trabalho)).toContain("- Termine sempre com");
+    expect(instrucoesDoTrabalho(trabalho)).not.toContain("sem concluir");
+  });
+  it("tarefa pronta que fala em conversas ou dúvidas é de quem sabe ler conversa", () => {
+    const falam = listarModelos((t) => t).filter((m) => m.tarefas_sugeridas.some((x) => /conversas|dúvidas/i.test(x.pedido)));
+    expect(falam.map((m) => m.id)).toEqual(["analista"]);
+    for (const m of falam) expect(ferramentasDasFuncoes(m.funcoes), m.id).toContain("trabalho_ler_conversa");
+    // Quem prepara a mudança não lê as conversas que vão avaliá-la.
+    expect(listarModelos((t) => t).filter((m) => m.funcoes.includes("treinador") && m.funcoes.includes("analista"))).toEqual([]);
+  });
+  it("quem não tem como propor não recebe ordem de propor, em autonomia nenhuma", () => {
+    for (const funcao of ["coordenador", "analista", "testador"] as const)
+      for (const autonomia of [2, 3, 4] as const) expect(instrucoesDoTrabalho({ ...trabalho, funcoes: [funcao], autonomia })).not.toMatch(/proponha mudança|Você propõe/);
+  });
+  it("o dia de hoje é o da empresa, não o do servidor", () => {
+    expect(pedidoDoTrabalho(trabalho, "America/Sao_Paulo", new Date("2026-01-13T01:00:00Z"))).toContain("Hoje é 2026-01-12 (fuso America/Sao_Paulo).");
+  });
   it("o período sai em dias da empresa, com o último dia incluído", () => {
     expect(pedidoDoTrabalho(trabalho, "America/Sao_Paulo")).toContain("de 2026-01-05 a 2026-01-11");
   });
