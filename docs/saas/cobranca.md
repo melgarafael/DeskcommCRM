@@ -119,7 +119,7 @@ Aba **Planos**:
 | Dias de teste grátis | De 0 a 90; o padrão é 14. **0 = entrada paga:** a empresa que nasce nesse plano fica suspensa até o provedor confirmar o primeiro pagamento |
 | Máximo de pessoas | Vazio = sem limite |
 | Máximo de números conectados | Vazio = sem limite |
-| Teto de uso de IA por mês (US$) | Só para a empresa que usa a chave de IA da instalação. Com a chave da própria empresa (BYOK), não se aplica |
+| Teto de uso de IA por mês (US$) | O gasto com as duas chaves entra na soma do mês. Ao atingir o teto, só param as chamadas com a chave da instalação |
 
 - **Salvar plano** grava. Depois, no plano que quem se cadastra sozinho deve ganhar, clique em
   **Usar no cadastro** (o plano padrão).
@@ -140,6 +140,16 @@ Aba **Planos**:
 
 ### Modelos de IA nos planos
 
+**Qual chave o agente usa?** A cada chamada, o sistema verifica o provedor do modelo escolhido.
+Se a empresa tem uma chave própria (BYOK) ativa e validada para esse provedor, o agente usa essa
+chave. Caso contrário, usa a chave da instalação para o mesmo provedor, se disponível.
+Não é preciso esgotar uma chave para começar a usar a outra.
+
+**Exemplo com teto de US$ 10 por mês.** A empresa cadastrou uma chave da Anthropic e usa a
+OpenAI com a chave da instalação. Neste mês, gastou US$ 7 com a Anthropic e US$ 3 com a OpenAI.
+A soma atingiu o teto de US$ 10. Até virar o mês, o plano bloqueia as próximas chamadas à
+OpenAI com a chave da instalação. As chamadas à Anthropic com a chave da empresa continuam.
+
 A lista **Modelos de IA incluídos nos planos** (em **Cobrança › Planos**) é **única para todos os
 planos**. Ela controla quais modelos as empresas podem escolher usando a chave de IA da sua
 instalação:
@@ -154,9 +164,9 @@ instalação:
   (sem chave própria) é recusado.
 - **Três saídas quando uma empresa precisa de outro modelo:**
   1. Escolher um modelo da lista incluída nos planos.
-  2. A própria empresa cadastrar a chave dela (BYOK) daquele provedor — nesse caso, a lista do plano
-     não bloqueia e o teto não trava o que roda com a chave dela. O gasto, porém, soma no mês: numa
-     empresa que usa as duas chaves, o teto chega antes para o que roda com a sua.
+  2. A empresa cadastrar uma chave própria daquele provedor. Com essa chave, ela pode usar
+     modelos fora da lista. O gasto entra na soma do mês, mas o teto do plano não bloqueia
+     essas chamadas.
   3. Você liberar o modelo só para aquela empresa em **Empresas › [Empresa]**, no quadro
      **Modelos de IA só para esta empresa**. A sua chave paga e o gasto entra no teto de uso de IA
      do plano dela (com um modelo mais caro, o teto chega antes).
