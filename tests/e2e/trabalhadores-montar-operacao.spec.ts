@@ -110,6 +110,28 @@ test("da empresa vazia à operação montada", async ({ page }) => {
   await page.goto(`/app/ai/agents/${agente!.id}`);
   await expect(page.getByTestId(`base-${material}`)).toBeChecked();
   await fotografar(page, "1-material-ligado");
+
+  // O time corrige o agente que acabou de criar, e a mudança fica no rascunho: publicar segue sendo ato de pessoa.
+  const ajuste = await pedirPelaTela(page, { pedido: "Avise o prazo de resposta nas instruções do agente.", tipo: "Preparar mudanças" });
+  await trabalhar(async (e) => {
+    await e.usar("trabalho_ver");
+    await e.usar("trabalho_propor", {
+      operacao: "agente.alterar",
+      titulo: "Avisar o prazo de resposta",
+      justificativa: "As instruções não dizem em quanto tempo a clínica responde.",
+      conteudo: { agent_id: agente!.id, instrucoes: { anexar_ao_final: "Avise que a clínica responde em até um dia." } },
+    });
+  });
+  const [mudanca] = await lerLinhas("trabalhadores_propostas", c.org, "id", { tarefa_id: ajuste });
+  await abrirProposta(page, mudanca!.id as string);
+  await expect(tela.getByText("Nada muda no atendimento até uma pessoa publicar.").first()).toBeVisible();
+  await fotografar(page, "1-ajuste-no-rascunho");
+  await tela.getByRole("button", { name: "Aprovar e aplicar", exact: true }).click();
+  await expect(tela.getByText("Aplicada", { exact: true })).toBeVisible({ timeout: 60_000 });
+  const versoes = await lerLinhas("ai_agent_versions", c.org, "system_prompt, status", { agent_id: agente!.id });
+  expect(versoes).toHaveLength(1);
+  expect(versoes[0]).toMatchObject({ status: "draft", system_prompt: expect.stringContaining("responde em até um dia") });
+  expect((await lerLinhas("ai_agents", c.org, "published_version_id", { id: agente!.id }))[0]).toEqual({ published_version_id: null });
   await page.goto("/app/ai/followups");
   await expect(tela.getByText("Quis marcar e não marcou").first()).toBeVisible();
   await expect(tela.getByRole("link", { name: "Pedir à equipe de IA" })).toBeVisible();

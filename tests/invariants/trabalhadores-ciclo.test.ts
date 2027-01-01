@@ -31,7 +31,7 @@ import { lerProposta, RecusaDeProposta } from "@/lib/trabalhadores/propostas/com
 import { detalharLinha, listarFila } from "@/lib/trabalhadores/propostas/fila";
 
 import { bancoDasOperacoes } from "../support/operacoes-pg";
-import { agenteNoAr, decidir, pedir, pessoaDe, propondo, versaoDoAgente } from "../support/propostas-pg";
+import { agenteNoAr, agenteNuncaPublicado, decidir, pedir, pessoaDe, propondo, versaoDoAgente } from "../support/propostas-pg";
 import { abrirEmpresa, eventos, instalar, linhas, mudar, pessoa, pool, valor, varrer, type Empresa } from "./trabalhadores-apoio";
 
 /** O ciclo inteiro de uma proposta contra o Postgres real: do pedido do trabalhador até desfazer. Só dados fictícios. */
@@ -274,6 +274,142 @@ describe("a tarefa da equipe guarda a missão que a criou", () => {
     expect(await vinculos((await abrirEmpresa()).org)).toEqual([null, null, null, null]);
     await pool.query("update public.organizations set settings = jsonb_set(settings, '{trabalhadores,ativa}', 'false') where id = $1", [e.org]);
     expect(await vinculos()).toEqual([null, null, null, null]);
+  });
+});
+
+describe("agente que nunca foi publicado", () => {
+  const ORIGINAL = "Atenda com educação e tire dúvidas da loja.";
+  let a: Awaited<ReturnType<typeof agenteNuncaPublicado>>;
+  beforeEach(async () => {
+    a = await agenteNuncaPublicado(e.org, dono.userId);
+  });
+  /** Todas as versões do agente e o ponteiro: o que prova que nada foi ao ar. */
+  const estado = async () => ({
+    no_ar: await valor<string | null>("select published_version_id from public.ai_agents where id = $1", [a.agente]),
+    versoes: await linhas<Record<string, unknown>>("select id, status, system_prompt from public.ai_agent_versions where agent_id = $1 order by version_number", [a.agente]),
+  });
+  const soRascunho = (system_prompt: string) => ({ no_ar: null, versoes: [{ id: a.rascunho, status: "draft", system_prompt }] });
+  const editar = (coluna: string, novo: unknown) => pool.query(`update public.ai_agent_versions set ${coluna} = $2 where id = $1`, [a.rascunho, novo]);
+  const publicar = () => pool.query("select * from public.fn_publish_ai_agent_version($1, $2, $3, true, null)", [e.org, a.agente, a.rascunho]);
+  const aprovada = async (conteudo: unknown = trocarPrompt(a.agente)) => {
+    const { id } = await pedir(admin, await propondo(e), "agente.alterar", conteudo);
+    await decidir(admin, e.org, id, dono);
+    return id;
+  };
+
+  it("a mudança aprovada fica no rascunho, a prévia diz isso, nada é publicado nem medido, e desfazer devolve o rascunho", async () => {
+    const { id } = await pedir(admin, await propondo(e), "agente.alterar", trocarPrompt(a.agente));
+    const tela = await detalharLinha(admin, pool, e.org, id, dono);
+    expect(tela.efeitos).toEqual([expect.objectContaining({ classe: "so_no_rascunho", descricao: "agente_muda_so_no_rascunho" })]);
+    expect(tela.itens[0]).toMatchObject({ acao: "alterar", antes: { system_prompt: ORIGINAL }, depois: { system_prompt: expect.stringContaining("dois dias") } });
+    await decidir(admin, e.org, id, dono);
+    expect(await estado()).toEqual(soRascunho(ORIGINAL));
+
+    for (let vez = 0; vez < 2; vez += 1) {
+      expect(await aplicar(id)).toMatchObject({ situacao: "aplicada", aplicados: 1 });
+      expect(await estado()).toEqual(soRascunho(expect.stringContaining("dois dias") as never));
+    }
+    expect(await valor("select count(*)::int from public.trabalhadores_avaliacoes where proposta_id = $1", [id])).toBe(0);
+    const acoes = () => vi.mocked(audit).mock.calls.map(([x]) => x.action as string).filter((x) => x.startsWith("ai_agent."));
+    expect(acoes()).toEqual(["ai_agent.version_updated"]);
+    const recibo = () => valor("select recibo from public.trabalhadores_itens where proposta_id = $1", [id]);
+    expect(await recibo()).toMatchObject({ alvo_id: a.agente, detalhe: { rascunho_id: a.rascunho } });
+
+    expect(await reverterProposta(admin, pool, alvo(id), dono)).toMatchObject({ situacao: "revertida" });
+    expect(await estado()).toEqual(soRascunho(ORIGINAL));
+    expect(acoes()).toEqual(["ai_agent.version_updated", "ai_agent.version_updated"]);
+  });
+
+  it("parte do rascunho mais novo e troca só o que a pessoa viu", async () => {
+    const novo = randomUUID();
+    await versaoDoAgente({ org: e.org, agente: a.agente, id: novo, numero: 2, prompt: "Rascunho mais novo da loja fictícia.", modelo: a.modelo, canal: null, autor: dono.userId, status: "draft" });
+    await pool.query("update public.ai_agent_versions set max_steps = 7, multimodal_input = false where id = $1", [novo]);
+    const linha = () => valor<Record<string, unknown>>("select to_jsonb(v) from public.ai_agent_versions v where id = $1", [novo]);
+    const antes = await linha();
+    const id = await aprovada({ agent_id: a.agente, configuracoes: { ver_imagens: false, palavras_para_humano: ["gerente"] } });
+    await aplicar(id);
+    expect(await linha()).toEqual({ ...antes, image_vision_enabled: false, handoff_keywords: ["gerente"] });
+    expect((await estado()).versoes[0]).toMatchObject({ id: a.rascunho, system_prompt: ORIGINAL });
+    await reverterProposta(admin, pool, alvo(id), dono);
+    expect(await linha()).toEqual(antes);
+  });
+
+  it.each([
+    ["editou o mesmo texto", () => editar("system_prompt", "Texto que uma pessoa acabou de escrever.")],
+    ["editou outro campo", () => editar("max_steps", 9)],
+    ["abriu outro rascunho", () => versaoDoAgente({ org: e.org, agente: a.agente, id: randomUUID(), numero: 2, prompt: "Outro rascunho de uma pessoa.", modelo: a.modelo, canal: null, autor: dono.userId, status: "draft" })],
+  ])("alguém %s depois da aprovação: não passa por cima e refaz a proposta", async (_nome, mexer) => {
+    // Texto inteiro novo: a prévia refeita daria o mesmo resultado, e só a base denuncia a edição.
+    const id = await aprovada({ agent_id: a.agente, instrucoes: { novo_prompt: "Texto inteiro novo, escrito pelo trabalhador fictício." } });
+    await mexer();
+    const humano = await estado();
+    const r = await recusa(aplicar(id));
+    expect(r.codigo).toBe("mudou_desde_a_previa");
+    expect((r.detalhes!.diferencas as Array<{ codigo: string }>).map((d) => d.codigo)).toContain("rascunho");
+    expect(await estado()).toEqual(humano);
+    expect(await situacao(id)).toBe("substituida");
+  });
+
+  it("alguém publicou depois da aprovação: a refeita diz que agora muda o atendimento, e pede outra aprovação", async () => {
+    const id = await aprovada();
+    await publicar();
+    const r = await recusa(aplicar(id));
+    expect(r.codigo).toBe("mudou_desde_a_previa");
+    expect((await publicada(a.agente)).system_prompt).toBe(ORIGINAL);
+    const nova = await detalharLinha(admin, pool, e.org, r.detalhes!.nova_proposta_id as string, dono);
+    expect(nova).toMatchObject({ situacao: "em_revisao", efeitos: [{ classe: "muda_atendimento_da_ia", descricao: "agente_passa_a_responder_assim" }] });
+  });
+
+  it("a própria gravação recusa quem mexeu entre a conferência e ela, e nunca publica", async () => {
+    const id = await aprovada();
+    const p = (await lerProposta(admin, e.org, id))!;
+    const ctx = { admin, orgId: e.org, ator: { userId: dono.userId }, requestId: "r" };
+    const { agenteAlterar } = await import("@/lib/trabalhadores/operacoes/agente");
+    const gravar = () => agenteAlterar.aplicar(ctx, p as never, p.itens[0]!).then(() => "gravou", (erro: { details?: { motivo?: string } }) => erro.details?.motivo);
+    await editar("max_steps", 9);
+    expect(await gravar()).toBe("mudou_desde_a_previa");
+    await publicar();
+    expect(await gravar()).toBe("mudou_desde_a_previa");
+    expect((await publicada(a.agente)).system_prompt).toBe(ORIGINAL);
+    // O caminho que publica também não aceita esta proposta.
+    const { publicarConferido } = await import("@/lib/ai/agents/publicar-conferido");
+    const { versaoCandidata } = await import("@/lib/trabalhadores/operacoes/agente");
+    const pedido = { ...versaoCandidata(ctx, p, p.itens[0]!), requestId: "r", acao: "ai_agent.published" as const };
+    expect(await publicarConferido(pool, admin, pedido)).toEqual({ ok: false, codigo: "mudou_desde_a_previa" });
+  });
+
+  it.each([
+    ["editou", async () => void (await editar("max_steps", 9))],
+    ["publicou", async () => void (await publicar())],
+  ])("alguém %s o rascunho depois de aplicar: desfazer não apaga nem publica nada", async (_nome, mexer) => {
+    const id = await aprovada();
+    await aplicar(id);
+    await mexer();
+    const humano = await estado();
+    expect((await recusa(reverterProposta(admin, pool, alvo(id), dono))).codigo).toBe("mudou_desde_a_aplicacao");
+    expect(await estado()).toEqual(humano);
+  });
+
+  it("queda depois de gravar: acha o que entrou; com edição de alguém por cima, diz que não dá para saber", async () => {
+    const { agenteAlterar } = await import("@/lib/trabalhadores/operacoes/agente");
+    const ctx = { admin, orgId: e.org, ator: { userId: dono.userId }, requestId: "r" };
+    const p = (await lerProposta(admin, e.org, await aprovada()))!;
+    const item = p.itens[0]!;
+    expect([await agenteAlterar.localizar(ctx, p as never, item), await agenteAlterar.noAr!(ctx, p as never, item)]).toEqual([null, "nada"]);
+    await agenteAlterar.aplicar(ctx, p as never, item);
+    expect(await agenteAlterar.localizar(ctx, p as never, item)).toEqual({ alvo_tipo: "agente", alvo_id: a.agente, versao: 1, detalhe: { rascunho_id: a.rascunho } });
+    await editar("max_steps", 9);
+    expect([await agenteAlterar.localizar(ctx, p as never, item), await agenteAlterar.noAr!(ctx, p as never, item)]).toEqual([null, "nao_da_para_saber"]);
+  });
+
+  it("voltar a uma versão anterior continua pedindo versão publicada; sem rascunho nenhum, alterar também; o de outra empresa não aparece", async () => {
+    const impedimentos = async (operacao: string, conteudo: unknown, de = e) =>
+      ((await recusa(pedir(admin, await propondo(de), operacao, conteudo))).detalhes!.impedimentos as Array<{ codigo: string }>).map((i) => i.codigo);
+    expect(await impedimentos("agente.reverter", { agent_id: a.agente, versao_id: a.rascunho })).toEqual(["agente_sem_versao_publicada"]);
+    expect(await impedimentos("agente.alterar", trocarPrompt(a.agente), await abrirEmpresa())).toEqual(["agente_nao_encontrado"]);
+    await editar("status", "archived");
+    expect(await impedimentos("agente.alterar", trocarPrompt(a.agente))).toEqual(["agente_sem_rascunho"]);
+    expect(await impedimentos("agente.reverter", { agent_id: a.agente, versao_id: a.rascunho })).toEqual(["agente_sem_versao_publicada"]);
   });
 });
 

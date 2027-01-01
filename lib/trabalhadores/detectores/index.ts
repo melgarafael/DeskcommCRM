@@ -65,7 +65,7 @@ async function emLotes<T>(onde: string, ...args: Parameters<typeof buscaEmLotes<
 interface ItemAplicado {
   alvo_id: string | null;
   aplicado_em: string | null;
-  recibo: { alvo_id?: string | null; detalhe?: { versao_id?: string } } | null;
+  recibo: { alvo_id?: string | null; detalhe?: { versao_id?: string; rascunho_id?: string } } | null;
 }
 /** Mudança feita por um trabalhador no mesmo momento: é efeito dele, não acontecimento novo. */
 const perto = (a: string | null, b: string) => a !== null && Math.abs(Date.parse(a) - Date.parse(b)) <= 5 * MINUTO_MS;
@@ -213,9 +213,10 @@ const versaoPublicada: Fatos = async (c) => {
       .eq("organization_id", orgId).eq("alvo_tipo", "agente").not("recibo", "is", null)
       .order("created_at", { ascending: false }).order("id").range(de, ate),
   );
+  // Quem só mexeu no rascunho não publicou: a publicação é de uma pessoa, mesmo logo depois.
   const nossa = (v: { id: string; agent_id: string; published_at: string }) =>
-    itens.some((i) =>
-      i.recibo?.detalhe?.versao_id === v.id || ((i.alvo_id ?? i.recibo?.alvo_id) === v.agent_id && perto(i.aplicado_em, v.published_at)));
+    itens.some((i) => !i.recibo?.detalhe?.rascunho_id && (
+      i.recibo?.detalhe?.versao_id === v.id || ((i.alvo_id ?? i.recibo?.alvo_id) === v.agent_id && perto(i.aplicado_em, v.published_at))));
   // O canal é do agente, e o funil, da versão: os dois ids são conferidos.
   const limitada = c.recorte.pipeline_id || c.recorte.canal_id;
   const fora = limitada ? await agentesForaDoRecorte(c, versoes.flatMap((v) => [v.agent_id, v.id]), c.recorte) : new Set<string>();

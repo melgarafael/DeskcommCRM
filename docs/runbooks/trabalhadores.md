@@ -111,7 +111,7 @@ Os testes de correção contam nos mesmos limites. Antes de cada chamada, o CRM 
 
 A base de conhecimento é cadastrada por você, em **Agente de IA › Ver tudo em IA › Conhecimento**. O trabalhador não cadastra texto nem arquivo. Se quer um agente que responda com a sua tabela de preços, cadastre a tabela, espere ela ficar pronta e peça ao trabalhador para usar esse material no agente. A proposta mostra o nome de cada material, e a ligação só vale depois que você aprovar.
 
-O trabalhador liga o material ao criar um agente ou em um agente que já está no ar. Se o agente foi criado e ainda não foi publicado, marque você na tela dele, em **O que ele consulta antes de responder**.
+O trabalhador liga o material ao criar um agente ou ao mudar um que já existe. Você também pode marcar na tela do agente, em **O que ele consulta antes de responder**. Se o agente nunca foi publicado, a mudança que você aprova fica no rascunho dele, e o atendimento só muda quando você publicar. Antes de aprovar, dá para testar a mudança: o teste compara o rascunho de agora com a versão nova.
 
 Para preparar o material, o CRM precisa de uma chave da OpenAI, da OpenRouter ou do Google. Sem nenhuma delas, marque o material na tela do agente e, em **Como ele consulta esse material**, escolha **Leitura direta**.
 

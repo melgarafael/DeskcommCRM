@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 
 import { pgComoSupabase } from "../pg-como-supabase";
 import { db as banco, falar, gravar, responder, semGatilhos } from "../support/analise-apoio";
-import { agenteNoAr, versaoDoAgente } from "../support/propostas-pg";
+import { agenteNoAr, agenteNuncaPublicado, versaoDoAgente } from "../support/propostas-pg";
 import {
   abrirEmpresa, contratar, criar, encerrar, instalar, linhas, pessoa, pool, reivindicarSempre, valor, type Empresa, type Trabalho,
 } from "./trabalhadores-apoio";
@@ -193,7 +193,11 @@ describe("a configuração e os negócios", () => {
     expect((await p.usar("trabalho_ver_configuracao", { alvo: "agente" })).agentes).toMatchObject([{ id: agente, published_version_id: versao }]);
     const detalhe = await p.usar("trabalho_ver_configuracao", { alvo: "agente", id: agente });
     expect(detalhe).toMatchObject({ versoes: [{ id: versao, version_number: 1 }], configuracao: { system_prompt: expect.stringContaining("Atenda") } });
+    expect(detalhe).toMatchObject({ configuracao_de: "versao_no_ar" });
     expect(JSON.stringify(detalhe)).not.toContain("credential");
+    const novo = await agenteNuncaPublicado(p.e.org, p.e.autor, "Rascunho fictício do pós-venda.");
+    expect(await p.usar("trabalho_ver_configuracao", { alvo: "agente", id: novo.agente }))
+      .toMatchObject({ configuracao_de: "rascunho", configuracao: { system_prompt: "Rascunho fictício do pós-venda." } });
     expect(await p.usar("trabalho_ver_configuracao", { alvo: "agente", id: alheio.agente })).toMatchObject({ erro: "configuracao_inexistente" });
     expect(await p.usar("trabalho_ver_configuracao", { alvo: "funil", id: funil })).toMatchObject({ id: funil, etapas: [expect.anything()] });
     expect(await p.usar("trabalho_ver_configuracao", { alvo: "memoria", id: nota })).toMatchObject({ body: { texto_do_cliente: "Trate por você." } });

@@ -237,7 +237,7 @@ export const FERRAMENTAS_DO_TRABALHADOR: readonly FerramentaDoTrabalhador[] = [
     name: "trabalho_ver_configuracao",
     description:
       "Como a empresa está configurada hoje: agente, funil, agenda, retorno, memória ou conhecimento. Sem id, a lista; com id, " +
-      "o detalhe. O alvo operacao lista as mudanças que você pode propor e, com operacao, o formato do conteúdo dela.",
+      "o detalhe. Agente que nunca foi publicado mostra o rascunho. O alvo operacao lista as mudanças que você pode propor e, com operacao, o formato do conteúdo dela.",
     funcoes: ["treinador", "operador"],
     inputSchema: { alvo: z.enum(ALVOS_DE_CONFIGURACAO), id: z.uuid().optional(), operacao: z.enum(OPERACOES).optional() },
     servico: "verConfiguracao",
@@ -319,7 +319,7 @@ export const FERRAMENTAS_DO_TRABALHADOR: readonly FerramentaDoTrabalhador[] = [
   definir({
     name: "trabalho_ensaiar",
     description:
-      "Compara a versão atual do agente com a proposta, nas mesmas perguntas, sem falar com ninguém. Gasta crédito de IA da " +
+      "Compara a versão atual do agente (o rascunho, se ele nunca foi publicado) com a proposta, nas mesmas perguntas, sem falar com ninguém. Gasta crédito de IA da " +
       "empresa. Mande proposta_id, ou agent_id com versao_candidata_id. As conversas que provam o achado de origem e outras do agente " +
       "entram sozinhas. Em casos, escreva até 6 perguntas suas, com a resposta esperada; nao_pode_piorar protege o que já funciona: se " +
       "piorar, a mudança não pode ser aprovada. O seu teste informa; só o pedido por uma pessoa volta a permitir a aprovação. Não copie nome, telefone nem outro dado de cliente. Resultado em trabalho_ver_ensaio.",

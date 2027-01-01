@@ -270,6 +270,7 @@ export const MOTIVO: Record<string, string> = {
   recusado_na_hora: "O sistema recusou a mudança na hora de aplicar.",
   depende_do_funil: "O funil do qual este item depende não foi criado.",
   agente_nao_encontrado: "O agente não existe mais.",
+  agente_sem_rascunho: "O agente não tem versão no ar nem rascunho para mudar. Abra o agente, salve um rascunho e peça de novo.",
   agente_sem_versao_publicada: "O agente ainda não tem uma versão no ar. A primeira publicação é feita por uma pessoa.",
   agente_recusado: "A configuração do agente não foi aceita.",
   nao_encontrado: "O item não existe mais.",
@@ -581,6 +582,7 @@ export const EFEITO: Record<ClasseDeEfeito, string> = {
   saida_futura: "Pode enviar mensagem depois",
   dispara_automacao: "Dispara automação",
   muda_atendimento_da_ia: "Muda o atendimento da IA",
+  so_no_rascunho: "Só muda o rascunho",
   gasta_credito: "Gasta crédito",
   aviso_interno: "Avisa a equipe",
   sistema_externo: "Mexe em outro sistema",
@@ -681,6 +683,7 @@ export const FALTA_PARA_COMECAR: Record<FaltaParaComecar, string> = {
 /** O que cada código de consequência quer dizer. `{n}` é a quantidade, quando dá para contar. */
 export const CONSEQUENCIA: Record<string, string> = {
   agente_passa_a_responder_assim: "O agente passa a responder os clientes desta forma.",
+  agente_muda_so_no_rascunho: "A mudança fica no rascunho do agente. Nada muda no atendimento até uma pessoa publicar.",
   todos_os_agentes_passam_a_seguir: "Todos os agentes passam a seguir esta regra.",
   numero_que_pode_ser_telefone: "O texto traz um número que pode ser um telefone. Confira se ele não é de um cliente.",
   agente_da_etapa: "Quem entrar nesta etapa pode passar a ser atendido por outro agente.",
@@ -856,6 +859,7 @@ export const CAMPO: Record<string, string> = {
   depois: "Conteúdo",
   conteudo: "Conteúdo da proposta",
   versao_publicada: "Versão no ar",
+  rascunho: "Rascunho do agente",
   copiar_de: "Versão copiada",
   canal: "Número de WhatsApp",
   impressao_da_nova: "Conteúdo da versão nova",

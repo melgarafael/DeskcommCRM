@@ -476,6 +476,14 @@ describe("avaliação depois da mudança", () => {
     await expect(avaliar(ctx, { indicador: "responderam_no_grupo", dias: 2 })).rejects.toMatchObject({ codigo: "sem_grupo" });
     const alheia = await aplicada(e, await criar(e), [await pessoa(e.org)], APLICADA);
     await expect(avaliar(ctx, { proposta_id: alheia, indicador: "responderam_no_grupo", dias: 2 })).rejects.toMatchObject({ codigo: "proposta_inexistente" });
+    // Só mudou o rascunho de agente nunca publicado: não há atendimento a medir. A que foi ao ar segue medida.
+    const mudanca = (versao_publicada: string | null) =>
+      aplicada(e, ctx.tarefaId, [], APLICADA, { operacao: "agente.alterar", base: JSON.stringify({ versao_publicada }) });
+    const noRascunho = await mudanca(null);
+    await expect(avaliar(ctx, { proposta_id: noRascunho, indicador: "clientes_aguardando", dias: 2 })).rejects.toMatchObject({ codigo: "so_no_rascunho" });
+    expect(await agendarAvaliacoes(db, e.org, noRascunho)).toBe(0);
+    expect(await linhas("select 1 from public.trabalhadores_avaliacoes where proposta_id = $1", [noRascunho])).toEqual([]);
+    await expect(avaliar(ctx, { proposta_id: await mudanca(randomUUID()), indicador: "clientes_aguardando", dias: 2 })).resolves.toHaveProperty("avaliacao_id");
     const r = await avaliar(ctx, { indicador: "clientes_aguardando", dias: 3 });
     expect(r).toMatchObject({ grupo_total: 0, medir_em: expect.stringContaining("2026-03-23T15:00:00") });
     expect((await avaliar(ctx, { indicador: "clientes_aguardando", dias: 3 })).avaliacao_id).toBe(r.avaliacao_id);
@@ -684,5 +692,17 @@ describe("detectores", () => {
       aplicado_em: "2026-03-18T12:00:20Z", recibo: JSON.stringify({ alvo_tipo: "agente", alvo_id: nossa.agente, detalhe: { versao_id: nossa.versao } }),
     });
     expect((await r.detectar()).map((d) => d.vinculos)).toEqual([[{ tipo: "versao_de_agente", alvo_id: deGente.versao }]]);
+  });
+
+  it("rascunho ajustado por trabalhador e publicado por uma pessoa dispara a rotina, mesmo logo depois", async () => {
+    const e = await abrirEmpresa();
+    const r = await rotina(e, "versao_publicada");
+    const v = await publicarVersao(e, "2026-03-18T12:00:00Z");
+    const proposta = await aplicada(e, await criar(e), [], AGORA, { operacao: "agente.alterar" });
+    await gravar("trabalhadores_itens", {
+      organization_id: e.org, proposta_id: proposta, ordem: 1, alvo_tipo: "agente", alvo_id: v.agente, acao: "alterar", situacao: "aplicado",
+      aplicado_em: "2026-03-18T11:59:00Z", recibo: JSON.stringify({ alvo_tipo: "agente", alvo_id: v.agente, detalhe: { rascunho_id: v.versao } }),
+    });
+    expect((await r.detectar()).map((d) => d.vinculos)).toEqual([[{ tipo: "versao_de_agente", alvo_id: v.versao }]]);
   });
 });
