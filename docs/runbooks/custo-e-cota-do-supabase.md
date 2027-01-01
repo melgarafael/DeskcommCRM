@@ -356,6 +356,10 @@ e os demais). **`true` em qualquer um significa que o teto por invocação foi a
 seguinte** — normal na primeira poda de uma instalação antiga, e nada a fazer
 além de esperar (ou disparar o `curl` acima algumas vezes).
 
+Os tokens temporários que o agente cria a cada execução saem um dia depois de vencer.
+Ficam os que a auditoria ou outro registro ainda cita (`tokens_temporarios_mantidos`),
+para não perder quem fez o quê; eles saem depois que a auditoria vence.
+
 ### 4.2. As alavancas, e o que cada uma custa
 
 Todas são opcionais e vivem no `.env`; os defaults funcionam sem editar nada.

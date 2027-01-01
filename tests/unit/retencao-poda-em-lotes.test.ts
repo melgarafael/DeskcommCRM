@@ -74,6 +74,10 @@ let tabelasLidas: string[] = [];
 let rascunhosApagados: Array<{ id: string }> = [];
 /** As funções que o handler chamou pelo `rpc`. */
 let funcoesChamadas: string[] = [];
+/** A poda dos tokens temporários (#7415) tem teste próprio; aqui ela não acha nada. */
+vi.mock("@/app/api/v1/cron/data-retention/tokens-temporarios", () => ({
+  podarTokensTemporarios: async () => ({ apagados: 0, mantidos: 0, temResto: false, erro: null }),
+}));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     rpc: async (nome: string) => {

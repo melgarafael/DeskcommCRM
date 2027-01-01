@@ -1,3 +1,4 @@
+import { Aviso } from "@/components/ui/aviso";
 import { traduzir } from "@/lib/i18n/dicionario";
 import type { Idioma } from "@/lib/i18n/idiomas";
 import type { SituacaoDoTextoDeBase } from "@/lib/instalacao/texto-de-base-da-plataforma";
@@ -30,12 +31,8 @@ export function AvisoTextoDeBase({
         );
 
   return (
-    <aside
-      role="status"
-      className="space-y-1 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-sm"
-    >
-      <p className="font-medium">{titulo}</p>
-      <p className="text-muted-foreground">{corpo}</p>
-    </aside>
+    <Aviso tom="atencao" titulo={titulo}>
+      <p>{corpo}</p>
+    </Aviso>
   );
 }

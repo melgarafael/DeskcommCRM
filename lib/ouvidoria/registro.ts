@@ -17,9 +17,7 @@
  * WhatsApp) chama; ela não conhece canal nenhum, não fala HTTP e não decide
  * quem pode falar com quem.
  *
- * Fica FORA, declarado no PR: fluxo de conversa pelo WhatsApp, anexos,
- * notificação por e-mail, tela de gestão e a configuração de PERFIS
- * autorizados. Enquanto a configuração de perfis não existe, a leitura é de
+ * Fica FORA: anexos e a configuração de PERFIS autorizados. Enquanto a configuração de perfis não existe, a leitura é de
  * `admin` para cima — a mais restritiva das opções que a issue lista.
  *
  * ─── Três garantias que este arquivo existe para provar ─────────────────────
@@ -55,7 +53,9 @@ import { z } from "zod";
 
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
-import { ouvidoriaLigada } from "@/lib/schemas/settings";
+import { ouvidoriaDeclarada } from "@/lib/schemas/settings";
+
+import { pedirAvisoPorEmail } from "./aviso";
 
 /** Os canais que a fatia 1 aceita — os mesmos do CHECK da migration 9040. */
 export const CANAIS_DA_OUVIDORIA = [
@@ -152,7 +152,7 @@ function objeto(v: unknown): Record<string, unknown> | null {
  */
 async function moduloAceitaRegistro(
   deps: DepsDaOuvidoria,
-): Promise<{ aceita: boolean; falhou: boolean }> {
+): Promise<{ aceita: boolean; avisa: boolean; falhou: boolean }> {
   const { data, error } = await deps.supabase
     .from("organizations")
     .select("settings")
@@ -164,10 +164,11 @@ async function moduloAceitaRegistro(
       organization_id: deps.organizationId,
       error: error.message,
     });
-    return { aceita: false, falhou: true };
+    return { aceita: false, avisa: false, falhou: true };
   }
 
-  return { aceita: ouvidoriaLigada(objeto(data)?.settings), falhou: false };
+  const { ativa, email_do_aviso } = ouvidoriaDeclarada(objeto(data)?.settings);
+  return { aceita: ativa, avisa: email_do_aviso !== null, falhou: false };
 }
 
 /** O contato, se veio, tem de ser DESTA organização. */
@@ -239,6 +240,7 @@ export async function registrarManifestacao(
         texto: lido.data.texto,
         contact_id: contactId,
         status: "recebida",
+        ...(ativacao.avisa ? { aviso_status: "pendente" } : {}),
       })
       .select("id, protocolo, status, created_at")
       .single();
@@ -246,6 +248,7 @@ export async function registrarManifestacao(
     if (!error) {
       const linha = objeto(data);
       if (!linha) return { ok: false, erro: "erro_ao_gravar" };
+      if (ativacao.avisa) await pedirAvisoPorEmail(deps.supabase, deps.organizationId, String(linha.id));
       return {
         ok: true,
         manifestacao: {

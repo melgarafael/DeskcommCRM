@@ -18,9 +18,18 @@ vi.mock("@/lib/auth/require-role", () => ({ requireRole: vi.fn() }));
 vi.mock("@/lib/contacts/dispensar-par", () => ({ dispensarParDeContatos: vi.fn() }));
 vi.mock("@/lib/agent-engine/db/request-pool", () => ({ getRequestPool: () => ({}) }));
 vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
-// resolveAuthDual abre o cliente de sessão (cookies) depois de requireRole; a rota
-// não usa esse cliente (a gravação vai pelo pool), então é um objeto vazio.
-vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn(async () => ({})) }));
+const paisAtual = vi.hoisted(() => ({ valor: "BR" as string | null }));
+vi.mock("@/lib/supabase/server", () => ({
+  createClient: vi.fn(async () => ({
+    from: () => ({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => ({ data: { country: paisAtual.valor }, error: null }),
+        }),
+      }),
+    }),
+  })),
+}));
 
 const ORG_SESSAO = "22222222-2222-4222-8222-222222222222";
 const ORG_OUTRA = "33333333-3333-4333-8333-333333333333";
@@ -43,6 +52,7 @@ async function chamar(corpo: unknown): Promise<Response> {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  paisAtual.valor = "BR";
   vi.mocked(requireRole).mockResolvedValue({
     ok: true,
     user: { id: USER_ID } as never,
@@ -86,6 +96,18 @@ describe("POST /contacts/duplicates/dismiss: quem pode e o que é validado", () 
     expect(res.status).toBe(422);
     expect(json.error.code).toBe("not_dismissable");
     expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("usa o rótulo do documento do país da organização na recusa 422 (#7546)", async () => {
+    vi.mocked(dispensarParDeContatos).mockResolvedValue({ ok: false, motivo: "par_forte" });
+    paisAtual.valor = "PT";
+
+    const res = await chamar({ contact_ids: [A, B] });
+    const json = (await res.json()) as { error: { message: string } };
+
+    expect(res.status).toBe(422);
+    expect(json.error.message).toContain("mesmo NIF");
+    expect(json.error.message).not.toContain("CPF");
   });
 });
 

@@ -48,6 +48,8 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { IDIOMA_PADRAO } from "@/lib/i18n/idiomas";
 import { lerMetasDoMes } from "@/lib/metrics/metas-do-mes";
+import { fusoDaOrganizacao } from "@/lib/propostas/data-no-fuso";
+import { mesNoFuso } from "@/lib/relatorios/janela";
 
 export const dynamic = "force-dynamic";
 
@@ -99,9 +101,20 @@ export async function GET(req: NextRequest): Promise<Response> {
   }
 
   const to = parsed.data.to ? new Date(parsed.data.to) : new Date();
-  const from = parsed.data.from
-    ? new Date(parsed.data.from)
-    : new Date(Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), 1));
+  // O mês vem do TEXTO da janela quando ela foi pedida (a string carrega o fuso
+  // de quem pediu). Sem `from`, é o mês do fuso da ORGANIZAÇÃO, nunca o de UTC:
+  // em UTC, das 21h à meia-noite do último dia, São Paulo pedia a meta do mês
+  // seguinte e a janela começava às 21h do último dia do mês anterior.
+  let from: Date;
+  let periodo: string;
+  if (parsed.data.from) {
+    from = new Date(parsed.data.from);
+    periodo = primeiroDiaDoMes(parsed.data.from);
+  } else {
+    const mes = mesNoFuso(to, await fusoDaOrganizacao(authz.supabase, authz.organizationId));
+    from = new Date(mes.from);
+    periodo = mes.periodo;
+  }
   if (from.getTime() >= to.getTime()) {
     return fail("validation_failed", t("Janela inválida: 'from' deve ser anterior a 'to'."), 422, {
       requestId,
@@ -109,11 +122,6 @@ export async function GET(req: NextRequest): Promise<Response> {
   }
   const de = from.toISOString();
   const ate = to.toISOString();
-  // O mês vem do TEXTO da janela quando ela foi pedida (a string carrega o fuso
-  // de quem pediu); sem `from`, cai no mês corrente do servidor.
-  const periodo = parsed.data.from
-    ? primeiroDiaDoMes(parsed.data.from)
-    : `${de.slice(0, 7)}-01`;
 
   const resultado = await lerMetasDoMes({
     supabase: authz.supabase,

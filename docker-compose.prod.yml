@@ -343,7 +343,7 @@ services:
       # efeito quando a empresa liga "Bloquear chamadas recebidas" em
       # Configurações › Segurança — aí ela é recusada na hora
       # (lib/organizacao/bloqueio-de-chamadas.ts). Desligado, o evento é ignorado.
-      WHATSAPP_HOOK_EVENTS: "message.any,message.ack,message.edited,message.revoked,message.reaction,session.status,state.change,call.received"
+      WHATSAPP_HOOK_EVENTS: "message.any,message.ack,message.ack.group,message.edited,message.revoked,message.reaction,session.status,state.change,call.received"
       # Nome EXATO da doc do WAHA (events#hmac-authentication): WHATSAPP_HOOK_HMAC
       # não existe nele — sem o _KEY ele ignora e nunca assina.
       WHATSAPP_HOOK_HMAC_KEY: ${WAHA_HMAC_SECRET}

@@ -1433,8 +1433,8 @@ export function aprovarAnotacoesDoAgente(settings: unknown): boolean {
  *
  * ─── Por que jsonb e não coluna ──────────────────────────────────────────────
  * É preferência da organização, sem invariante que o banco prove sozinho: o
- * resto do estado do módulo (perfis autorizados, destinatários do aviso) chega
- * nas fatias seguintes e cada um é uma decisão de empresa, não uma coluna da
+ * resto do estado do módulo (o e-mail do aviso; os perfis autorizados, numa
+ * fatia seguinte) é decisão de empresa, não uma coluna da
  * manifestação. A manifestação em si é TABELA (`ouvidoria_manifestacoes`,
  * migration 9040) — protocolo, unicidade e privacidade não cabem em jsonb.
  *
@@ -1454,12 +1454,19 @@ export function aprovarAnotacoesDoAgente(settings: unknown): boolean {
  */
 export const OUVIDORIA_CHAVE = "ouvidoria";
 
+export const emailDoAvisoSchema = z
+  .string()
+  .trim()
+  .max(254)
+  .pipe(z.union([z.literal("").transform(() => null), z.email()]));
+
 export const ouvidoriaSchema = z
   .object({
     /** A porta de ENTRADA do módulo. Ausente/`false`/lixo = desligado. */
     ativa: z.boolean().catch(false),
+    email_do_aviso: emailDoAvisoSchema.nullable().catch(null),
   })
-  .catch({ ativa: false });
+  .catch({ ativa: false, email_do_aviso: null });
 
 export type OuvidoriaDaOrganizacao = z.infer<typeof ouvidoriaSchema>;
 
