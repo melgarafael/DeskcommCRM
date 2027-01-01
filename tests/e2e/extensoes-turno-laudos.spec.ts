@@ -100,10 +100,15 @@ test("TL01–TL07: aceite do turno e laudos atravessam UI, banco, handler e SDKs
       if (error) throw new Error(error.message);
       return data;
     };
+    // O cartão remonta quando a revisão muda, e o que foi mexido antes da recarga se perde: a chave
+    // volta ao valor do servidor e "Salvar" fica desabilitado até o fim do teste. O banco confirma
+    // antes da tela. A frase sai do cartão no clique e só volta depois da recarga.
+    const cartaoRecarregado = () => expect(page.getByText("Configuração salva.", { exact: true })).toBeVisible();
     const salvar = async () => {
       const resposta = page.waitForResponse((r) => r.request().method() === "PUT" && r.url().endsWith(configuracao()));
       await page.getByTestId(`extension-save-${instalacao}`).click();
       expect((await resposta).status()).toBe(200);
+      await cartaoRecarregado();
       await expect(page.getByTestId(`extension-save-${instalacao}`)).toBeDisabled();
     };
     const gerir = async () => { await page.goto("/app/extensions"); await page.getByRole("tab", { name: "Instaladas" }).click(); };
@@ -177,6 +182,7 @@ test("TL01–TL07: aceite do turno e laudos atravessam UI, banco, handler e SDKs
       expect(await semAceite.json()).toMatchObject({ error: { code: "extension_permission_not_accepted" } });
       await page.getByTestId(`extension-accept-permissions-${instalacao}`).click();
       await expect.poll(vinculo).toMatchObject({ enabled: false, accepted_permissions: ["turn.send", "turn.handoff"] });
+      await cartaoRecarregado();
       await expect(page.getByRole("button", { name: "Autorizar contexto desta conversa", exact: true })).toBeVisible();
       await page.getByTestId(`extension-enabled-${instalacao}`).click(); await salvar();
       expect(await vinculo()).toMatchObject({ enabled: true, accepted_permissions: ["turn.send", "turn.handoff"] });
@@ -269,6 +275,7 @@ test("TL01–TL07: aceite do turno e laudos atravessam UI, banco, handler e SDKs
       // perguntando categoria apesar do marcador no seu próprio OUTBOUND.
       await page.getByTestId(`extension-accept-permissions-${instalacao}`).click();
       await expect.poll(() => vinculo(atores.organizacaoB)).toMatchObject({ accepted_permissions: ["turn.send", "turn.handoff"] });
+      await cartaoRecarregado();
       await page.getByTestId(`extension-enabled-${instalacao}`).click(); await salvar();
       const semLeitura = await turnos!.novaConversa("openai", atores.organizacaoB);
       await turnos!.mensagem(semLeitura, SAIDA_COM_CONTEXTO, "outbound");

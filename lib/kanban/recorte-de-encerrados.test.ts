@@ -12,6 +12,7 @@ import {
   DIAS_MAXIMO_DO_RECORTE,
   DIAS_MINIMO_DO_RECORTE,
   diasDeRecorte,
+  filtroDeEncerradosAntigos,
   recortaEncerradosAntigos,
 } from "@/lib/kanban/recorte-de-encerrados";
 
@@ -91,5 +92,25 @@ describe("recortaEncerradosAntigos — as três réguas", () => {
     const devolvida = recortaEncerradosAntigos(quadro, null, AGORA);
     expect(devolvida).not.toBe(quadro);
     expect(devolvida).toEqual(quadro);
+  });
+});
+
+describe("filtroDeEncerradosAntigos: a mesma régua, para a consulta que pagina", () => {
+  it("aberto, sem data e encerrado dentro do prazo ficam", () => {
+    expect(filtroDeEncerradosAntigos(30, AGORA)).toBe(
+      `status.eq.open,closed_at.is.null,closed_at.gte.${ha(30)}`,
+    );
+  });
+
+  it("o negócio pedido pelo link entra como exceção", () => {
+    expect(filtroDeEncerradosAntigos(30, AGORA, "n-1")).toBe(
+      `status.eq.open,closed_at.is.null,closed_at.gte.${ha(30)},id.eq.n-1`,
+    );
+  });
+
+  it("desligado ou fora da faixa não filtra", () => {
+    expect(filtroDeEncerradosAntigos(null, AGORA, "n-1")).toBeNull();
+    expect(filtroDeEncerradosAntigos(0, AGORA)).toBeNull();
+    expect(filtroDeEncerradosAntigos(DIAS_MAXIMO_DO_RECORTE + 1, AGORA)).toBeNull();
   });
 });

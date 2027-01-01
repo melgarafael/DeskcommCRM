@@ -108954,6 +108954,49 @@ update storage.buckets
    ]
  where id = 'crm-materiais';
 
+-- ---- A ligação feita que ninguém atendeu, uma vez por ligação (migration 9824) ----
+-- Espelho de supabase/migrations/20270101043500_9824_ligacao_feita_nao_atendida_uma_vez.sql.
+-- Um bloco DO só: a duplicata sai e o índice nasce juntos. Um clone que rodou a
+-- rota antes do índice pode ter o mesmo call_id duas vezes; sem apagar antes, o
+-- `create unique index` falharia e o update.sh (sem ON_ERROR_STOP) seguiria sem a
+-- guarda. Fica a linha mais antiga de cada ligação. Não cria função.
+do $ligacao_feita_nao_atendida$
+begin
+  delete from public.event_log e
+   using (
+     select id, row_number() over (
+              partition by organization_id, payload ->> 'call_id'
+              order by created_at, id) as n
+       from public.event_log
+      where event_type = 'voice_call.outbound_unanswered'
+        and payload ->> 'call_id' is not null
+   ) r
+   where e.id = r.id and r.n > 1;
+
+  create unique index if not exists event_log_ligacao_feita_nao_atendida_unica
+    on public.event_log (organization_id, (payload ->> 'call_id'))
+    where event_type = 'voice_call.outbound_unanswered';
+
+  comment on index public.event_log_ligacao_feita_nao_atendida_unica is
+    'Uma linha de voice_call.outbound_unanswered por ligação (payload.call_id) e organização: o aviso repetido pelo sistema de voz não dispara a automação duas vezes.';
+end
+$ligacao_feita_nao_atendida$;
+
+-- ---- tipo opcional na tarefa (migration 9822, ideia de @xofrd, #7218) ----
+-- A troca da CHECK vai num bloco só: o update.sh reaplica sem ON_ERROR_STOP e em
+-- autocommit, e um drop solto seguido de um add que falhe deixaria a coluna sem regra.
+alter table public.crm_tasks add column if not exists task_type text;
+
+do $tipo_da_tarefa$
+begin
+  alter table public.crm_tasks drop constraint if exists crm_tasks_task_type_check;
+  alter table public.crm_tasks add constraint crm_tasks_task_type_check
+    check (task_type in ('call', 'meeting', 'visit', 'email', 'whatsapp', 'proposal', 'other'));
+end
+$tipo_da_tarefa$;
+
+notify pgrst, 'reload schema';
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
