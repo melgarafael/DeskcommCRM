@@ -164,7 +164,7 @@ const JANELA_DO_NOME_VISTO_MS = 90 * 24 * 60 * 60 * 1000;
  *
  * Quem usa: a menção recebida (`lib/grupos/ingest.ts`) e a enviada
  * (`app/api/v1/messages/_handler.ts`), para as duas bolhas mostrarem o mesmo
- * nome. O menu de quem mencionar ainda não (#7250).
+ * nome. O menu de quem mencionar usa `completarMembrosPeloQueOGrupoJaViu` (#7250).
  */
 export async function completarPeloQueOGrupoJaViu(
   db: SupabaseClient,
@@ -220,6 +220,81 @@ export async function completarPeloQueOGrupoJaViu(
     });
     return [...participantes];
   }
+
+  // O telefone de quem escreveu volta aos contatos: o nome do CRM vence o de perfil.
+  const vistos = [...vistoPorLid];
+  const pelosTelefones = await rotularParticipantes(
+    db,
+    org,
+    vistos.map(([, v]) => ({ lid: null, phone: v.phone, name: null })),
+  );
+  const nomePorLid = new Map(vistos.map(([lid, v], i) => [lid, pelosTelefones[i]?.name ?? v.name]));
+
+  return participantes.map((m) => {
+    if (m.name !== null || m.lid === null) return m;
+    const nome = nomePorLid.get(m.lid);
+    return nome ? { ...m, name: nome } : m;
+  });
+}
+
+/**
+ * Versão em lote de `completarPeloQueOGrupoJaViu` para o menu de quem mencionar
+ * (#7250). Um grupo pode ter até 1024 participantes, então a busca usa a RPC
+ * `fn_grupo_remetentes_vistos` (`DISTINCT ON` por LID ordenado por `sent_at desc`),
+ * evitando tanto o teto de 10 pessoas quanto centenas de consultas individuais.
+ *
+ * A precedência é idêntica à das bolhas: contato do CRM primeiro (incluindo
+ * quando só o telefone visto no `group_sender` casa com um contato), nome de
+ * perfil legível visto no grupo nos últimos 90 dias depois, `null` por último.
+ * Falha de leitura não lança: o menu continua funcionando com o que já tem.
+ */
+export async function completarMembrosPeloQueOGrupoJaViu(
+  db: SupabaseClient,
+  org: string,
+  conversationId: string,
+  participantes: readonly RemetenteDeGrupo[],
+): Promise<RemetenteDeGrupo[]> {
+  const lidsPendentes = new Set(
+    participantes.filter((m) => m.name === null && m.lid !== null).map((m) => m.lid as string),
+  );
+  if (lidsPendentes.size === 0) return [...participantes];
+
+  const desde = new Date(Date.now() - JANELA_DO_NOME_VISTO_MS).toISOString();
+  const vistoPorLid = new Map<string, { name: string | null; phone: string | null }>();
+  try {
+    const { data, error } = await db.rpc("fn_grupo_remetentes_vistos", {
+      p_organization_id: org,
+      p_conversation_id: conversationId,
+      p_desde: desde,
+    });
+    if (error) {
+      logger.warn("[grupos] nomes vistos no grupo não lidos", {
+        organization_id: org,
+        conversation_id: conversationId,
+        causa: error.message,
+      });
+      return [...participantes];
+    }
+    for (const linha of (data ?? []) as Array<{ lid: string | null; group_sender: unknown }>) {
+      if (!linha.lid || !lidsPendentes.has(linha.lid)) continue;
+      const r = remetenteDeGrupoSchema.safeParse(linha.group_sender);
+      if (!r.success) continue;
+      const nome = r.data.name?.trim() ?? "";
+      const legivel = NOME_LEGIVEL.test(nome) ? nome : null;
+      if (legivel !== null || r.data.phone !== null) {
+        vistoPorLid.set(linha.lid, { name: legivel, phone: r.data.phone });
+      }
+    }
+  } catch (err) {
+    logger.warn("[grupos] nomes vistos no grupo não lidos", {
+      organization_id: org,
+      conversation_id: conversationId,
+      causa: err instanceof Error ? err.message : "unknown",
+    });
+    return [...participantes];
+  }
+
+  if (vistoPorLid.size === 0) return [...participantes];
 
   // O telefone de quem escreveu volta aos contatos: o nome do CRM vence o de perfil.
   const vistos = [...vistoPorLid];

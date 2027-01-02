@@ -4,9 +4,10 @@
  *
  * A lista vem do transporte, ao vivo, e não de uma tabela nossa: quem entrou ou
  * saiu do grupo pelo celular aparece (ou some) na próxima abertura do menu, sem
- * sincronização a manter. O nome de cada um é o do contato no CRM, pela mesma
- * régua da menção recebida (`rotularParticipantes`); quem não é contato vem com
- * `name: null`, e a tela mostra o telefone.
+ * sincronização a manter. O nome segue a mesma ordem das bolhas de menção:
+ * contato do CRM primeiro (`rotularParticipantes`), nome de perfil visto no
+ * grupo nos últimos 90 dias depois (`completarMembrosPeloQueOGrupoJaViu`, #7250),
+ * e telefone por último (`name: null`).
  *
  * O próprio número da conexão fica de fora: mencionar a si mesmo não notifica
  * ninguém, e o item só confundiria a lista.
@@ -26,7 +27,10 @@ import { requireRole } from "@/lib/auth/require-role";
 import { CHANNEL_SESSION_REF_COLUMNS, getAdapter, resolveSessionRef, type ChannelSessionRef } from "@/lib/channels";
 import { canalMencionaEmGrupo } from "@/lib/channels/mencao-em-grupo";
 import type { ChannelProvider } from "@/lib/channels/types";
-import { rotularParticipantes } from "@/lib/grupos/rotulos-de-participantes";
+import {
+  completarMembrosPeloQueOGrupoJaViu,
+  rotularParticipantes,
+} from "@/lib/grupos/rotulos-de-participantes";
 import { conversaForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { logger } from "@/lib/logger";
@@ -125,8 +129,14 @@ export async function GET(_req: NextRequest, ctx: Context): Promise<Response> {
     organizationId,
     outros.map((p) => ({ lid: p.lid, phone: p.phone, name: null })),
   );
+  const comNomesVistos = await completarMembrosPeloQueOGrupoJaViu(
+    supabase,
+    organizationId,
+    id,
+    rotulados,
+  );
   const membros: MembroDoGrupo[] = outros
-    .map((p, i) => ({ jid: p.jid, lid: p.lid, phone: p.phone, name: rotulados[i]?.name ?? null }))
+    .map((p, i) => ({ jid: p.jid, lid: p.lid, phone: p.phone, name: comNomesVistos[i]?.name ?? null }))
     .sort(ordemDaLista);
 
   return ok(membros, { requestId });
