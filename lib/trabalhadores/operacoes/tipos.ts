@@ -111,5 +111,9 @@ export interface Operacao<C = unknown> {
    * pode ter mudado o mesmo dado no meio. Sem isto, não reconhecer é não estar no ar.
    */
   noAr?(ctx: CtxOperacao, proposta: PropostaGravada<C>, item: ItemDaProposta): Promise<OQueEstaNoAr>;
+  /**
+   * Recusar com `mudou_desde_a_aplicacao` afirma que NADA foi gravado: o item volta a "aplicado" sem conferir o que está no ar.
+   * Quem já gravou uma parte não pode recusar com esse código.
+   */
   reverter?(ctx: CtxOperacao, proposta: PropostaGravada<C>, item: ItemDaProposta): Promise<Recibo>;
 }

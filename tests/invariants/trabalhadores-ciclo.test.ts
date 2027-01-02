@@ -841,6 +841,14 @@ describe("desfazer uma sequência com rascunho", () => {
     expect((await ponteiro(fluxo)).rascunho).toContain("Texto proposto");
     return { id: troca.id, fluxo, antes };
   }
+  /** Espera até outra conexão estar parada NESTA: uma trava qualquer do banco não conta. */
+  const alguemEspera = async (editor: pg.PoolClient) => {
+    const { pid } = (await editor.query<{ pid: number }>("select pg_backend_pid() as pid")).rows[0]!;
+    await vi.waitFor(
+      async () => expect(await valor<number>("select count(*)::int from pg_stat_activity where $1::int = any(pg_blocking_pids(pid))", [pid])).toBeGreaterThan(0),
+      { timeout: 10_000 },
+    );
+  };
   const SALVAR = "update public.followup_flow_pointers set draft_graph = replace(draft_graph::text, 'Texto proposto', 'Rascunho da equipe')::jsonb, updated_at = clock_timestamp() where id = $1";
 
   it("sem edição depois, volta tudo; com edição, volta o resto e o rascunho da equipe fica", async () => {
@@ -866,7 +874,7 @@ describe("desfazer uma sequência com rascunho", () => {
       await editor.query("begin");
       await editor.query(SALVAR, [c.fluxo]);
       const desfazendo = recusa(reverterProposta(admin, pool, alvo(c.id), gerente));
-      await vi.waitFor(async () => expect(await valor<number>("select count(*)::int from pg_locks where not granted")).toBeGreaterThan(0), { timeout: 10_000 });
+      await alguemEspera(editor);
       await editor.query("commit");
       expect((await desfazendo).codigo).toBe("mudou_desde_a_aplicacao");
     } finally {
@@ -884,7 +892,7 @@ describe("desfazer uma sequência com rascunho", () => {
         await editor.query("begin");
         await editor.query("update public.calendar_event_types set duration_minutes = $2 where id = $1", [tipo, minutos]);
         const fazendo = fazer();
-        await vi.waitFor(async () => expect(await valor<number>("select count(*)::int from pg_locks where not granted")).toBeGreaterThan(0), { timeout: 10_000 });
+        await alguemEspera(editor);
         await editor.query("commit");
         return await fazendo;
       } finally {
