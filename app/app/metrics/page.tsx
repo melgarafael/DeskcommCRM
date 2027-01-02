@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
@@ -14,6 +15,7 @@ import { nomesDosAtendentes } from "@/lib/users/nome-do-atendente";
 import { AbrirModoTv } from "./_components/AbrirModoTv";
 import { MetricsClient } from "./_components/MetricsClient";
 import { ModoTvDoDesempenho } from "./_components/ModoTvDoDesempenho";
+import { PrazosDoFunil } from "./_components/PrazosDoFunil";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Desempenho" };
@@ -32,7 +34,7 @@ export const metadata: Metadata = { title: "Desempenho" };
 export default async function MetricsPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ modo?: string | string[] }>;
+  searchParams?: Promise<{ modo?: string | string[]; funil?: string | string[] }>;
 }) {
   const user = await requireAuth();
   const activeOrg = await resolveActiveOrg(user);
@@ -41,6 +43,7 @@ export default async function MetricsPage({
 
   const parametros = searchParams ? await searchParams : undefined;
   const modo = Array.isArray(parametros?.modo) ? parametros?.modo[0] : parametros?.modo;
+  const funilPedido = Array.isArray(parametros?.funil) ? parametros?.funil[0] : parametros?.funil;
 
   if (modo === "tv") {
     if (!activeOrg) redirect("/app");
@@ -123,12 +126,21 @@ export default async function MetricsPage({
       </header>
 
       {canRead ? (
-        <MetricsClient
-          canCompare={canCompare}
-          currentUserId={user.id}
-          fuso={fusoUtilizavel(activeOrg.timezone)}
-          funis={funis}
-        />
+        <>
+          <Suspense fallback={null}>
+            <PrazosDoFunil
+              organizationId={activeOrg.orgId}
+              funilPedido={funilPedido}
+              idioma={idioma}
+            />
+          </Suspense>
+          <MetricsClient
+            canCompare={canCompare}
+            currentUserId={user.id}
+            fuso={fusoUtilizavel(activeOrg.timezone)}
+            funis={funis}
+          />
+        </>
       ) : (
         <p className="text-sm text-muted-foreground">
           {t("Você não tem permissão para consultar as métricas de desempenho.")}

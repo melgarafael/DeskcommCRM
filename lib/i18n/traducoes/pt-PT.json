@@ -596,5 +596,11 @@
   "Venda registrada.": "Venda registada.",
   "A venda entra no painel de vendas na hora, em qualquer etapa do card.": "A venda entra no painel de vendas de imediato, em qualquer etapa do card.",
   "Registrar": "Registar",
-  "Nenhuma venda registrada neste negócio.": "Nenhuma venda registada neste negócio."
+  "Nenhuma venda registrada neste negócio.": "Nenhuma venda registada neste negócio.",
+  "Prazo estourado": "Prazo ultrapassado",
+  "Tarefa atrasada": "Tarefa em atraso",
+  "Estourado": "Ultrapassado",
+  "Valor dos negócios abertos": "Valor dos negócios em aberto",
+  "Prazo na etapa": "Prazo na fase",
+  "Mediana na etapa": "Mediana na fase"
 }
