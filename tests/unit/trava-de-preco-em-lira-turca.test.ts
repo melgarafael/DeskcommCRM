@@ -74,14 +74,11 @@ describe("a trava de preço na organização em lira turca", () => {
     ]);
   });
 
-  it.each(["500 TL 2 adet", "500 TL 3 gün içinde", "500,-TL 1 yıl garantili"])("não lê segundo preço em %s", (texto) => {
-    expect(extractPromises(texto, "TRY")).toEqual([{ kind: "price", moeda: "TRY", value: 50000 }]);
-  });
-
   it.each([
     ["S24 ₺ 1", 100],
     ["Paket A2 TL 100", 10000],
     ["500 ₺ 3 gün içinde", 300],
+    ["500 TL 2 adet", 200],
     ["500 try", 50000],
     ["try 49,90", 4990],
   ])("na dúvida lê o preço: %s", (texto, value) => {
@@ -95,6 +92,11 @@ describe("a trava de preço na organização em lira turca", () => {
     "Model 2024 ₺1 ay",
     "Model 2024 ₺ 1 adet",
     "Model 2024 ₺ 1 ay",
+    "Model 2024 ₺ 1 taksit",
+    "Model 2024 TL 1 adet",
+    "Model 2024 TRY 1 ay",
+    "Model 2024\nTL 1 adet",
+    "Model 2024\n\nTL 1 ay",
   ])(
     "não deixa um número antes do sinal esconder o preço abaixo do piso: %s",
     (candidate) => {
@@ -161,6 +163,8 @@ describe("a trava de preço na organização em lira turca", () => {
     "Halı 1.250  TL 80 cm",
     "Halı 1.250\nTL 80 cm",
     "Halı 1.250,-  TL 80 cm",
+    "Halı 1.250 ,- TL 80 cm",
+    "Halı 2 bin,- TL 80 cm",
   ])("o sinal já usado no material da empresa não dá lastro ao número seguinte: %j", (material) => {
     const lastro = lastroDoContexto({
       moedaDaOrg: "TRY",

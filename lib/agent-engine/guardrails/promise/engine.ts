@@ -78,9 +78,7 @@ const MULT = '([\\u0020\\u00a0\\u202f]?(?:[Mm]ilh(?:ões|oes|ão|ao)|[Mm]ill(?:o
 // O turco conta o milhar em "bin" e o milhão em "milyon" ("2 bin TL"); só a org em lira os lê.
 const MULTIPLICADOR_TR = '[Mm][İIi][Ll][Yy][Oo][Nn]|[Bb][İIi][Nn]|[Kk]';
 const MULT_TR = `([\\u0020\\u00a0\\u202f]?(?:${MULTIPLICADOR_TR})(?![\\p{L}\\p{N}-]))?`;
-// O que se conta depois de um preço em lira: parcela, unidade, prazo.
-const PARCELA_TR = '[Tt][Aa][Kk][Ss][İIi](?:[Tt]\\p{L}*|[Dd][Eeİi])';
-const CONTAGEM_TR = '[Aa][Dd][Ee][Tt]|[Gg][Üü][Nn]|[Aa][Yy]|[Yy][Iıİi][Ll]|[Hh][Aa][Ff][Tt][Aa]|[Ss][Aa][Aa][Tt]|[Kk][İIi][Şş][İIi]';
+const PARCELA_TR = '[Tt][Aa][Kk][Ss][İIi](?:[Tt]\\p{L}*|[Dd][Eeİi])(?!\\p{L})';
 const fator = (mult: string | undefined): number => (!mult ? 1 : /m[iİ]l[hly]/i.test(mult) ? 1_000_000 : 1000);
 const RE_PRICE_RS = new RegExp(`R\\$(?:\\s|\\p{Extended_Pictographic}|\\uFE0F|\\u200D)*${MONEY}${MULT}`, 'giu');
 const RE_PRICE_REAIS = new RegExp(`${MONEY}${MULT}\\s*(?:reais|real)\\b`, 'giu');
@@ -158,21 +156,23 @@ const precosDaOrg = (antes: string, depois: string, numero: string, mult = MULT)
 // ponytail: valor por extenso ("beş yüz TL") não é lido, como em nenhuma outra moeda; e em
 // "2 bin 500 TL" só o último grupo é lido, o que erra para VETAR.
 const SINAL_TR = `(?:₺|${caixaLivre('TL|TRY')})`;
-// Um número solto logo antes do sinal ("1.250 TL", "2 BİN TL", "500,-TL"). "S24" não é. A
-// gramática do multiplicador e do espaço é a do leitor de sufixo: o que ele consome, isto vê.
-const NUMERO_ANTES_TR = `(?<=(?<![\\p{L}\\p{N}.,])(?:${NUMERO})(?:[\\u0020\\u00a0\\u202f]?(?:${MULTIPLICADOR_TR})|[.,]-)?\\s*)`;
-const sinalTrComoPrefixo = (ignorar: string): string =>
-  `(?!${NUMERO_ANTES_TR}(?:${ignorar}))(?:₺|${codigo(caixaLivre('TL|TRY'))})`;
-// Na mensagem que a trava julga, e no que o cliente escreve, a dúvida lê os dois números. O de
-// depois só é ignorado quando vem separado e é contagem de parcela ("1.000 TL 3 taksit"), ou de
-// unidade e prazo depois de TL/TRY ("500 TL 2 adet"). O ₺ vem tanto antes como depois do valor:
-// em "Model 2024 ₺ 1 adet" o 1 é lido.
+// O sinal depois de um número costuma ser dele ("1.250 TL"), mas também abre o seguinte
+// ("Model 2024 TL 1"). As duas leituras erram para lados opostos, e cada lado do texto tem a sua.
+const ESPACO_TR = '[\\u0020\\u00a0\\u202f]';
+const sinalTrComoPrefixo = (ignorar: string): string => `(?!${ignorar})(?:₺|${codigo(caixaLivre('TL|TRY'))})`;
+// Na mensagem que a trava julga, e no que o cliente escreve, na dúvida lê o preço. A única
+// exceção é a frase corriqueira "1.000 TL 3 taksit": número antes e, na mesma linha, de 2 a 39
+// parcelas depois. "500 TL 2 adet" pede reescrita, que é o lado barato.
 const SINAL_TR_NA_DUVIDA = sinalTrComoPrefixo(
-  `(?:${SINAL_TR}\\s+\\d{1,3}\\s*(?:${PARCELA_TR})|${caixaLivre('TL|TRY')}\\s+\\d{1,3}\\s*(?:${CONTAGEM_TR}))(?!\\p{L})`,
+  `(?=${SINAL_TR}${ESPACO_TR}+(?:[2-9]|[1-3]\\d)${ESPACO_TR}*(?:${PARCELA_TR}))` +
+    `(?<=\\p{N}(?:${ESPACO_TR}?(?:${MULTIPLICADOR_TR})|[.,]-)?${ESPACO_TR}?)`,
 );
-// No texto da EMPRESA, que dá lastro, o sinal já usado pelo número anterior não vale de novo:
-// "Halı 1.250 TL 80 cm" não autoriza 80 TL.
-const SINAL_TR_DA_EMPRESA = sinalTrComoPrefixo(`${SINAL_TR}(?!\\p{N})`);
+// No texto da EMPRESA, que dá lastro, qualquer número antes fica com o sinal, seja qual for a
+// pontuação entre eles: "Halı 1.250 TL 80 cm" não autoriza 80 TL. Colado no número seguinte
+// ("Paket 2 ₺100"), o sinal é prefixo.
+const SINAL_TR_DA_EMPRESA = sinalTrComoPrefixo(
+  `(?=${SINAL_TR}(?!\\p{N}))(?<=\\p{N}[\\s.,\\-]*(?:(?:${MULTIPLICADOR_TR})[\\s.,\\-]*)?)`,
+);
 const precosEmLira = (antes: string): RegExp[] =>
   precosDaOrg(
     antes,
