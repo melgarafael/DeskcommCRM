@@ -55,7 +55,10 @@ const chamadas = (nome: string) => rpc.mock.calls.filter(([n]) => n === nome);
 beforeEach(() => {
   vi.clearAllMocks();
   respostas = {
-    fn_definir_aviso_de_agendamento: { data: { trocou_numero: false, antes_ligado: true }, error: null },
+    fn_definir_aviso_de_agendamento: {
+      data: { trocou_numero: false, antes_ligado: true },
+      error: null,
+    },
     fn_definir_resumo_do_aviso_de_agendamento: { data: false, error: null },
   };
   vi.mocked(requireRole).mockResolvedValue({
@@ -113,11 +116,22 @@ describe("PUT /api/v1/agenda/aviso — resumo só com agendamento", () => {
     expect(r.status).toBe(403);
     const corpo = (await r.json()) as { error: { code: string } };
     expect(corpo.error.code).toBe("mfa_required");
-    expect(audit).not.toHaveBeenCalled();
+    // A porta principal já gravou antes da recusa do resumo; audita a mutação parcial (#7593).
+    expect(audit).toHaveBeenCalledTimes(1);
+    const meta = vi.mocked(audit).mock.calls[0]![0].metadata as Record<string, unknown>;
+    expect(meta).toMatchObject({
+      parcial: true,
+      etapa_recusada: "resumo_so_com_agendamento",
+      erro_codigo: "mfa_required",
+    });
+    expect(meta).not.toHaveProperty("depois_resumo_so_com_agendamento");
   });
 
   it("erro desconhecido da porta é 500 sem vazar a mensagem do banco", async () => {
-    respostas.fn_definir_resumo_do_aviso_de_agendamento = { data: null, error: { message: "boom interno" } };
+    respostas.fn_definir_resumo_do_aviso_de_agendamento = {
+      data: null,
+      error: { message: "boom interno" },
+    };
     const r = await put({ ...BASE, resumo_so_com_agendamento: false });
     expect(r.status).toBe(500);
     expect(JSON.stringify(await r.json())).not.toContain("boom interno");
