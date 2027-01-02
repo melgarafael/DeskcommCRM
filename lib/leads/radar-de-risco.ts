@@ -1,5 +1,6 @@
 import { protecaoAgendaSupabase, type ProtecaoAgenda } from "@/lib/agenda/protecao-followup";
 import { buscaEmLotes } from "@/lib/supabase/em-lotes";
+import { serveComoConversaDoCliente } from "@/lib/channels/conversa-do-cliente";
 import { STATUS_QUE_MORREM } from "@/lib/followup/saida-da-etapa";
 import type { Role } from "@/lib/auth/types";
 /**
@@ -247,7 +248,7 @@ export async function carregaRadarDeRisco(
 
   // Follow-ups agendados no futuro por contato (mais próximo primeiro) — "em voo".
   const followupByContact = new Map<string, string>();
-  // Uma conversa por contato (qualquer serve para o deep-link do inbox) + assignee.
+  // Uma conversa por contato para o deep-link do inbox + assignee.
   const convByContact = new Map<string, { id: string; assignee_kind: "user" | "ai" | null }>();
   const nameByContact = new Map<string, string | null>();
 
@@ -282,9 +283,12 @@ export async function carregaRadarDeRisco(
       buscaEmLotes(contactsForLabels, (lote) =>
         admin
           .from("conversations")
-          .select("id, contact_id, assignee_kind")
+          .select("id, contact_id, assignee_kind, provider_conversation_id, last_inbound_at, channel_sessions:channel_session_id(provider)")
           .eq("organization_id", organizationId)
-          .in("contact_id", lote),
+          .in("contact_id", lote)
+          // Fica com o contato a mais recente que serve, e não a primeira que o
+          // banco devolver (#7066).
+          .order("last_message_at", { ascending: false, nullsFirst: false }),
       ),
       buscaEmLotes(contactsForLabels, (lote) =>
         admin
@@ -310,6 +314,7 @@ export async function carregaRadarDeRisco(
       if (!prev || e.next_eval_at < prev) followupByContact.set(e.contact_id, e.next_eval_at);
     }
     for (const c of convs.data) {
+      if (!serveComoConversaDoCliente(c)) continue;
       if (!convByContact.has(c.contact_id)) {
         convByContact.set(c.contact_id, { id: c.id, assignee_kind: c.assignee_kind ?? null });
       }
