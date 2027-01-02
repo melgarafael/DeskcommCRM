@@ -151,6 +151,29 @@ const precosDaOrg = (antes: string, depois: string, numero: string, mult = MULT)
     'gu',
   ),
 ];
+// Na conversa a lira se escreve também por extenso e flexionada ("500 lira", "500 liraya",
+// "500 Türk lirası") e no formato de etiqueta ("500,-TL").
+// ponytail: valor por extenso ("beş yüz TL") não é lido, como em nenhuma outra moeda; e em
+// "2 bin 500 TL" só o último grupo é lido, o que erra para VETAR.
+const SINAL_TR = `(?:₺|${caixaLivre('TL|TRY')})`;
+// Um número solto logo antes do sinal ("1.250 TL", "2 bin TL", "500,-TL"). "S24" não é.
+const NUMERO_ANTES_TR = `(?<=(?<![\\p{L}\\p{N}.,])(?:${NUMERO})(?:[Kk]|[\\u0020\\u00a0\\u202f]?(?:[Bb]in|[Mm]ilyon)|[.,]-)?[\\u0020\\u00a0\\u202f]?)`;
+const sinalTrComoPrefixo = (ignorarQuando: string): string =>
+  `(?!${NUMERO_ANTES_TR}${SINAL_TR}${ignorarQuando})(?:₺|${codigo(caixaLivre('TL|TRY'))})`;
+// Na mensagem que a trava julga, e no que o cliente escreve, a dúvida lê os dois números: o
+// segundo só é ignorado se vier separado e for claramente contagem ou prazo ("1.000 TL 3 taksit").
+const SINAL_TR_NA_DUVIDA = sinalTrComoPrefixo(`\\s+\\d{1,3}\\s*(?:${CONTAGEM_TR})(?!\\p{L})`);
+// No texto da EMPRESA, que dá lastro, o sinal já usado pelo número anterior não vale de novo:
+// "Halı 1.250 TL 80 cm" não autoriza 80 TL.
+const SINAL_TR_DA_EMPRESA = sinalTrComoPrefixo('(?!\\p{N})');
+const precosEmLira = (antes: string): RegExp[] =>
+  precosDaOrg(
+    antes,
+    `(?:[.,]-\\s*)?(?:${SINAL_TR}|(?:[Tt][Üü][Rr][Kk]\\s+)?[Ll][İIi][Rr][Aa]\\p{L}*)`,
+    NUMERO_COM_MILHAR_POR_ESPACO,
+    MULT_TR,
+  );
+const RE_PRICE_TRY_DA_EMPRESA = precosEmLira(SINAL_TR_DA_EMPRESA);
 const RE_PRICE_DA_ORG = {
   USD: precosDaOrg(
     `${codigo(caixaLivre('USD'))}|${cifraSemCodigo('MXN|MX|MN|R')}`,
@@ -204,19 +227,7 @@ const RE_PRICE_DA_ORG = {
     NUMERO,
   ),
   NIO: precosDaOrg(codigo(`${caixaLivre('NIO')}|C\\$`), `${caixaLivre('NIO')}|[Cc][óo]rdobas?`, NUMERO),
-  // Na conversa a lira se escreve também por extenso e flexionada ("500 lira", "500 liraya",
-  // "500 Türk lirası") e no formato de etiqueta ("500,-TL").
-  // Em "1.000 TL 3 taksit" o sinal é do 1.000, e o 3 não é preço. O prefixo só é ignorado quando
-  // vem um número antes E o de depois é claramente contagem ou prazo. Na dúvida, lê os dois: em
-  // "Model 2024 ₺ 1" o preço é 1.
-  // ponytail: valor por extenso ("beş yüz TL") não é lido, como em nenhuma outra moeda; e em
-  // "2 bin 500 TL" só o último grupo é lido, o que erra para VETAR.
-  TRY: precosDaOrg(
-    `(?:(?<!(?:\\p{N}|\\p{N}[Kk]|[Bb]in|[Mm]ilyon|[.,]-)[\\u0020\\u00a0\\u202f]?)|(?!(?:₺|${caixaLivre('TL|TRY')})\\s*\\d{1,3}\\s*(?:${CONTAGEM_TR})(?!\\p{L})))(?:₺|${codigo(caixaLivre('TL|TRY'))})`,
-    `(?:[.,]-\\s*)?(?:₺|${caixaLivre('TL|TRY')}|(?:[Tt][Üü][Rr][Kk]\\s+)?[Ll][İIi][Rr][Aa]\\p{L}*)`,
-    NUMERO_COM_MILHAR_POR_ESPACO,
-    MULT_TR,
-  ),
+  TRY: precosEmLira(SINAL_TR_NA_DUVIDA),
 };
 // Hryvnia, só na org em UAH: "1500 грн", "1 500 ₴", "450 гривень", "₴450", "2 тис. грн". O
 // milhar é espaço. Numa faixa ("від 500 до 700 грн") as duas pontas são preço: o piso vale
@@ -377,7 +388,7 @@ export function normalizarParaLeitura(texto: string): string {
 }
 
 /** Todos os valores estruturados detectados na mensagem candidata (determinístico). */
-export function extractPromises(texto: string, moedaDaOrg?: string): DetectedPromise[] {
+export function extractPromises(texto: string, moedaDaOrg?: string, daEmpresa = false): DetectedPromise[] {
   // O numeral especial é procurado ANTES do NFKC, que o apagaria.
   const semFormato = texto.replace(/\p{Cf}/gu, '');
   const body = normalizarParaLeitura(texto);
@@ -406,7 +417,7 @@ export function extractPromises(texto: string, moedaDaOrg?: string): DetectedPro
     const daOrg: number[] = [];
     for (const [i, t] of leituras.entries()) {
       const achados: number[] = [];
-      for (const re of RE_PRICE_DA_ORG[moedaDaOrg])
+      for (const re of daEmpresa && moedaDaOrg === 'TRY' ? RE_PRICE_TRY_DA_EMPRESA : RE_PRICE_DA_ORG[moedaDaOrg])
         achados.push(...collect(re, t, (m) => {
           const c = parseReaisToCents(m[1] ?? '', moedaDaOrg);
           return c === null ? -1 : c * fator(m[2]);

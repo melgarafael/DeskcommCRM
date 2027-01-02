@@ -87,10 +87,13 @@ describe("a trava de preço na organização em lira turca", () => {
     expect(extractPromises(texto, "TRY")).toContainEqual({ kind: "price", moeda: "TRY", value });
   });
 
-  it("não deixa um número antes do sinal esconder o preço abaixo do piso", () => {
-    const table = { minPriceCents: 100000 };
-    expect(decidePromise({ candidate: "Model 2024 ₺ 1", moedaDaOrg: "TRY", table }).allow).toBe(false);
-  });
+  it.each(["Model 2024 ₺ 1", "Paket 2 ₺1 adet", "S24 ₺ 1 adet", "Model 2024 ₺1 ay"])(
+    "não deixa um número antes do sinal esconder o preço abaixo do piso: %s",
+    (candidate) => {
+      const table = { minPriceCents: 100000 };
+      expect(decidePromise({ candidate, moedaDaOrg: "TRY", table }).allow).toBe(false);
+    },
+  );
 
   it("lê o percentual fracionado e não toma o KDV por desconto", () => {
     expect(extractPromises("%12,5 indirim", "TRY")).toEqual([{ kind: "discount", value: 12.5 }]);
@@ -141,5 +144,21 @@ describe("a trava de preço na organização em lira turca", () => {
     const resposta = "Confirmado por 1.250 TL.";
     expect(concessoesSemLastro(resposta, lastro("Travertino"))).toEqual(["price:TRY:125000"]);
     expect(concessoesSemLastro(resposta, lastro("Travertino ₺1.250,00"))).toEqual([]);
+  });
+
+  it("o sinal já usado no material da empresa não dá lastro ao número seguinte", () => {
+    const lastro = lastroDoContexto({
+      moedaDaOrg: "TRY",
+      materialDaOrganizacao: ["Halı 1.250 TL 80 cm"],
+      contexto: {
+        contact: { name: "Deniz", phone: null, email: null, tags: [], is_blocked: false },
+        messages: [{ direction: "inbound", body: "80 TL olur mu?", sent_at: "2026-12-20T10:00:00+03:00" }],
+        last_proposal: null,
+      },
+      atual: { texto: null, remetente: null },
+      memoriaDoModelo: [],
+    });
+    expect(concessoesSemLastro("Confirmado por 80 TL.", lastro)).toEqual(["price:TRY:8000"]);
+    expect(concessoesSemLastro("Confirmado por 1.250 TL.", lastro)).toEqual([]);
   });
 });
