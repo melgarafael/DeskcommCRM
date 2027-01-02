@@ -194,6 +194,10 @@ export const AUDIT_ACTIONS = [
   "conversation.ai_paused_by_token",
   "conversation.ai_resumed_by_token",
   "conversation.closed_by_token",
+  // O cliente parou de responder e o prazo da empresa venceu: uma linha por
+  // conversa encerrada (com o prazo) e uma por rodada do cron com efeito.
+  "conversation.closed_by_inactivity",
+  "conversation.inactivity_close_run",
   "conversation.reopened",
   "conversation.reopened_by_token",
   // Ligar a IA numa conversa que tem dono, sem soltar o dono (#3967), é decisão
@@ -1839,6 +1843,8 @@ export const AUDIT_ACTIONS = [
   // ligada, mudou a janela ou o texto em `organizations.settings.satisfacao`.
   // metadata só com o `ligado` — o texto é configuração, não dado de cliente.
   "settings.satisfacao_alterada",
+  // Encerrar por inatividade: quem ligou ou desligou, e com que prazo.
+  "settings.inactivity_close_updated",
   // #4023: a resposta do cliente à pesquisa virou a NOTA do pedido.
   // `resource_id` = a conversa; metadata com o pedido e se a conversa voltou a
   // ficar encerrada — nunca a nota nem o texto, que são do cliente.
