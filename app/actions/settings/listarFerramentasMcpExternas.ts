@@ -95,7 +95,7 @@ export async function listarFerramentasMcpExternas(): Promise<ResultadoDaListage
     // declarou só admite a marca `escrita`. O inverso (recusar a marca `escrita`
     // de quem declarou leitura) seria tirar do administrador o direito de não
     // confiar na declaração de um sistema alheio.
-    const marcas: MarcaRemota[] = declarada ? ["leitura", "escrita"] : ["escrita"];
+    const marcas: MarcaRemota[] = declarada ? ["leitura", "resposta_pronta", "escrita"] : ["escrita"];
     return {
       nome: ferramenta.name,
       descricao: ferramenta.description ?? null,

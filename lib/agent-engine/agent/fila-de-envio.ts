@@ -1,5 +1,7 @@
 import type { ToolSet } from 'ai';
 
+import { ENVIAR_RESPOSTA_PRONTA } from './resposta-pronta';
+
 /**
  * AS MENSAGENS DE UM PASSO SAEM NA ORDEM EM QUE O MODELO AS ESCREVEU.
  *
@@ -56,6 +58,7 @@ export const FERRAMENTAS_QUE_FALAM_COM_O_CLIENTE = [
   'send_template',
   'present_catalog_items',
   'request_human_handoff',
+  ENVIAR_RESPOSTA_PRONTA,
   // Entrega a cobrança. Em série, a segunda chamada da mesma mensagem acha a primeira já gravada.
   'crm_solicitar_pagamento',
 ] as const;

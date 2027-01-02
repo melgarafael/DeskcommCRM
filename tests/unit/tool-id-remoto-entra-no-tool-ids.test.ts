@@ -183,7 +183,7 @@ describe("o editor do agente lista o que o servidor remoto oferece", () => {
     expect(await listarFerramentasMcpExternas()).toEqual({ ok: false, error: "sem_servidor" });
   });
 
-  it("devolve os dois ids da DECLARADA e só o de escrita na não declarada", async () => {
+  it("devolve os três ids da DECLARADA e só o de escrita na não declarada", async () => {
     const resultado = await listarFerramentasMcpExternas();
     expect(resultado.ok).toBe(true);
     if (!resultado.ok) return;
@@ -194,6 +194,7 @@ describe("o editor do agente lista o que o servidor remoto oferece", () => {
     const [consultar, cancelar] = resultado.ferramentas;
     expect(consultar!.ids).toEqual([
       "mcp_externo:leitura:erp_consultar",
+      "mcp_externo:resposta_pronta:erp_consultar",
       "mcp_externo:escrita:erp_consultar",
     ]);
     expect(consultar!.declaradaLeitura).toBe(true);
@@ -210,7 +211,7 @@ describe("o editor do agente lista o que o servidor remoto oferece", () => {
     }
   });
 
-  it("só a ferramenta que o servidor DECLAROU oferece a marca `leitura`", async () => {
+  it("só a ferramenta que o servidor DECLAROU oferece as marcas de leitura", async () => {
     const resultado = await listarFerramentasMcpExternas();
     expect(resultado.ok).toBe(true);
     if (!resultado.ok) return;
@@ -219,6 +220,7 @@ describe("o editor do agente lista o que o servidor remoto oferece", () => {
     // saindo pela porta do editor, junto da marca que o administrador escolhe.
     expect(ids.filter((id) => lerToolIdRemoto(id)?.leitura)).toEqual([
       "mcp_externo:leitura:erp_consultar",
+      "mcp_externo:resposta_pronta:erp_consultar",
     ]);
   });
 });

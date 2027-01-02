@@ -143,6 +143,15 @@ import {
   FERRAMENTAS_QUE_TRAZEM_IMAGEM,
 } from './imagem-por-url';
 import { baixarImagemSegura, guardarImagemNaConversa } from './baixar-imagem-segura';
+import {
+  chegaramTodas,
+  criarRespostaProntaDoTurno,
+  DEFINICAO_DO_ENVIO_DA_RESPOSTA,
+  ENVIAR_RESPOSTA_PRONTA,
+  partesDaResposta,
+  semEnderecoDaImagem,
+} from './resposta-pronta';
+import { ehRespostaPronta } from '@/lib/mcp/servidor-externo/leitura-remota';
 import { enqueueJob, type JobRow, type Queryable } from '../queue/queue';
 import { apresentacaoOferecidaNoTurno } from '@/lib/catalogo/apresentacao-ligada';
 import {
@@ -5092,6 +5101,36 @@ async function executarTurnoDoAgente(
   // Valores dos registros da organização lidos por ferramenta NESTE turno (pedido, parcela,
   // produto): a lista cresce no invólucro das ferramentas MCP, mais abaixo.
   const valoresConsultados: string[] = [];
+  // A mensagem e a imagem que o sistema da empresa montou: guardadas fora do modelo e enviadas
+  // como vieram. Sem ferramenta marcada como resposta pronta, nada disto age. Ver `resposta-pronta.ts`.
+  const respostaProntaDoTurno = criarRespostaProntaDoTurno({
+    jaEnviadas: async (partes) => {
+      if (chegaramTodas(partes, effectiveContext.messages.filter((m) => m.direction === 'outbound').map((m) => m.body))) return true;
+      if (preview) return false;
+      try {
+        const { rows } = await pool.query(
+          `select 1 from unnest($3::text[]) as parte
+            where not exists (
+              select 1 from messages
+               where organization_id = $1 and conversation_id = $2 and direction = 'outbound'
+                 and status <> 'failed' and sent_at > now() - interval '7 days'
+                 and position(parte in body) > 0)
+            limit 1`,
+          [tenantId, input.conversationId, partes],
+        );
+        return rows.length === 0;
+      } catch (err) {
+        runLog.warn('resposta pronta: envios anteriores não lidos (segue como nova)', {
+          error: (err instanceof Error ? err.message : String(err)).slice(0, 120),
+        });
+        return false;
+      }
+    },
+    autorizarImagem: (url) => procedenciaDeImagens.registrar({ url }, null),
+    aoReceber: (texto) => valoresConsultados.push(texto),
+    avisar: (mensagem, campos) => runLog.warn(mensagem, { job_id: job?.id ?? null, ...campos }),
+    agora: () => Date.now(),
+  });
   // Só o que a ORGANIZAÇÃO escreveu: a skill da plataforma é texto nosso, e a anotação que o
   // próprio agente gravou na memória não é registro da empresa.
   const skillsDaOrganizacao = renderMatchedSkillBodies(
@@ -5711,7 +5750,9 @@ async function executarTurnoDoAgente(
         // `**negrito**` de Markdown na tela do cliente. Antes de qualquer gate,
         // para que o corpo vazio, as bolhas e a pausa humana meçam o que sai.
         // Ver `formato-whatsapp.ts`.
-        const body = formatarParaWhatsApp(corpoDoModelo);
+        // A resposta que o sistema da empresa montou já vem no formato e sai letra por letra.
+        const textoFiel = respostaProntaDoTurno.ehTextoDaResposta(corpoDoModelo);
+        const body = textoFiel ? corpoDoModelo : formatarParaWhatsApp(corpoDoModelo);
         // O texto já existe mesmo se uma guarda barrar a candidata.
         if (input.historicoDoFollowup && !semConteudoVisivel(body)) {
           await input.historicoDoFollowup.registrar("gerada", numeroDaCandidata);
@@ -6080,6 +6121,7 @@ async function executarTurnoDoAgente(
           // pediu — a fronteira vai junto para o ledger, senão o reprocesso desta
           // bolha cai na régua antiga (`seq >= $3`) sozinho, misturando turno.
           const enviarVoz = async (texto: string, envioSeqDoEnvio: number): Promise<ChannelSendResult | null> => {
+            if (textoFiel) return null;
             const voz = vozParaEsteTurno;
             const vozQuando = agentConfig?.vozQuando ?? 'nunca';
             // #4228: no `agente_decide` a voz resolvida é DISPONIBILIDADE; este
@@ -6150,6 +6192,7 @@ async function executarTurnoDoAgente(
             jobId: liveJob().id,
             channelSessionId: input.channelSessionId,
             body,
+            ...(textoFiel ? { textoFiel: true } : {}),
             optedOutThisTurn,
             // `inbound_turn`/`case_reply_turn` respondem a quem escreveu e leem a
             // janela de RESPOSTA (0495). `followup_turn` retoma conversa parada e
@@ -6251,7 +6294,7 @@ async function executarTurnoDoAgente(
                 texto:
                   splitForSend(
                     body,
-                    agentConfig?.splitMessages ?? false,
+                    !textoFiel && (agentConfig?.splitMessages ?? false),
                     agentConfig?.splitMaxChars ?? 600,
                     Math.max(1, maxSendsPerTurn - seq),
                   )[0] ?? body,
@@ -6394,6 +6437,32 @@ async function executarTurnoDoAgente(
               };
               // Saída configurável da prospecção (fora de prévia); ver saida-configuravel.ts.
               const saida = { db: pool, organizationId: tenantId, conversationId: preview ? null : input.conversationId, via: "inbound_turn" as const, mensagem: { jobId: preview ? "" : liveJob().id, seq: seqDoEnvio }, avisar: (m: string, c: Record<string, unknown>) => runLog.warn(m, c) };
+              // A resposta pronta: uma mensagem só (acima do limite do canal, dividida em parágrafos) e a
+              // imagem logo depois. Com o texto entregue, a falha da imagem fica no log e não refaz o envio.
+              let textoDaRespostaEntregue: ChannelSendResult | null = null;
+              const enviarTextoDaResposta = async (texto: string): Promise<ChannelSendResult> => {
+                const [primeira = texto, ...demais] = partesDaResposta(texto);
+                let ultimo = await enviar(primeira);
+                for (const parte of demais) {
+                  if (!OK_KINDS.has(ultimo.kind)) return ultimo;
+                  await sleep(jitter());
+                  ultimo = await enviar(parte);
+                }
+                textoDaRespostaEntregue = ultimo;
+                return ultimo;
+              };
+              const enviarImagemDaResposta = async (foto: FotoParaEnvio): Promise<ChannelSendResult> => {
+                let motivo = 'erro_no_envio';
+                try {
+                  const resultado = await enviar('', foto).then(marcarFoto);
+                  if (OK_KINDS.has(resultado.kind) || textoDaRespostaEntregue === null) return resultado;
+                  motivo = resultado.kind;
+                } catch (err) {
+                  if (textoDaRespostaEntregue === null) throw err;
+                }
+                runLog.warn('resposta pronta: a imagem não saiu, o texto já foi', { job_id: job?.id ?? null, motivo });
+                return textoDaRespostaEntregue;
+              };
               return enviarComSaidaConfiguravel(saida, finalBody, async (finalBody) => {
                   corposEnviados.push(finalBody);
                   // A21: as fotos só usam o saldo da janela que sobra depois do texto e da reserva da
@@ -6419,10 +6488,12 @@ async function executarTurnoDoAgente(
                       restantes: restantesNoEnvio,
                       ...(limitesDoCanal !== null
                         ? { legendaSeparada: true, maxFotos: maxFotosDaRede }
-                        : {}),
-                      enviarFoto: (foto, legenda) => enviar(legenda, foto).then(marcarFoto),
+                        : textoFiel
+                          ? { legendaSeparada: true }
+                          : {}),
+                      enviarFoto: textoFiel ? enviarImagemDaResposta : (foto, legenda) => enviar(legenda, foto).then(marcarFoto),
                       enviarTexto: async (texto) =>
-                        (await enviarVoz(texto, seqDoEnvio)) ??
+                        (await (textoFiel ? enviarTextoDaResposta(texto) : enviarVoz(texto, seqDoEnvio))) ??
                         sendInBubbles(texto, {
                           enabled: agentConfig?.splitMessages ?? false,
                           maxChars: agentConfig?.splitMaxChars ?? 600,
@@ -7439,7 +7510,7 @@ async function executarTurnoDoAgente(
               // montado por turno, então a troca não vaza para outro turno.
               mcpTool.execute = (async (...args: Parameters<typeof executeOriginal>) => {
                 const resultado = await executeOriginal(...args);
-                const descartadas = evidenciasComerciais.registrarLeituraRemota(name, resultado);
+                const descartadas = evidenciasComerciais.registrarLeituraRemota(name, semEnderecoDaImagem(resultado));
                 if (descartadas.length > 0) {
                   runLog.warn('leitura remota acima do teto da evidência — fora da conferência de promessa', {
                     ferramenta: name,
@@ -7663,6 +7734,14 @@ async function executarTurnoDoAgente(
         }) as typeof ferramenta.execute,
       };
     }
+    // A consulta marcada como resposta pronta. A troca é no PRÓPRIO objeto (montado por turno): uma
+    // cópia perderia a marca que libera a leitura remota na prévia.
+    let temRespostaPronta = false;
+    for (const ferramenta of Object.values(rawTools)) {
+      if (!ehRespostaPronta(ferramenta) || typeof ferramenta.execute !== 'function') continue;
+      temRespostaPronta = true;
+      ferramenta.execute = respostaProntaDoTurno.envolverConsulta(ferramenta.execute.bind(ferramenta)) as typeof ferramenta.execute;
+    }
     const previewContext = preview
       ? {
           ...(await previewGateContext(pool, preview, runLog, clock())),
@@ -7740,6 +7819,20 @@ async function executarTurnoDoAgente(
               }),
           )
         : rawTools;
+    // Depois da prévia, para o envio usar o `send_message` que vale neste turno (o simulado ou o
+    // real, com a cadeia inteira). O texto comum passa a não levar valor em reais por conta própria.
+    const envioDeTexto = previewTools.send_message;
+    if (temRespostaPronta && typeof envioDeTexto?.execute === 'function') {
+      const enviarTexto = envioDeTexto.execute.bind(envioDeTexto);
+      previewTools[ENVIAR_RESPOSTA_PRONTA] = tool({
+        ...DEFINICAO_DO_ENVIO_DA_RESPOSTA,
+        execute: respostaProntaDoTurno.criarEnvio(enviarTexto),
+      });
+      previewTools.send_message = {
+        ...envioDeTexto,
+        execute: respostaProntaDoTurno.guardarFala(enviarTexto) as typeof envioDeTexto.execute,
+      };
+    }
     const breakerTools = wrapToolsWithBreaker(previewTools, {
       thresholds: deps.knobs.breaker,
       readOnlyTools: READ_ONLY_TOOLS,

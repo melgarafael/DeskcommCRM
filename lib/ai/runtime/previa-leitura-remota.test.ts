@@ -26,6 +26,7 @@ import type { McpContext } from "@/lib/mcp/types";
 import { declarouSomenteLeitura, type FerramentaRemota } from "@/lib/mcp/servidor-externo/chamada";
 import type { ServidorDoAgenteNoTurno } from "@/lib/mcp/servidor-externo/do-agente/carregar";
 import { toolIdRemoto } from "@/lib/mcp/servidor-externo/ids";
+import { ehLeituraRemota, ehRespostaPronta } from "@/lib/mcp/servidor-externo/leitura-remota";
 
 const ORG = "bcc12320-f555-4fef-8d90-38a0ac5950e0";
 const SERVIDOR_ID = "5e5e5e5e-0000-4000-8000-000000000748";
@@ -108,7 +109,7 @@ const auth: McpAuthResult = {
 };
 
 /** A ponte como o turno do engine a chama (`buildMcpTurnTools` → esta função). */
-function montarNaPonte() {
+function montarNaPonte(toolIds: string[] = TOOL_IDS) {
   const supabase = {} as SupabaseClient;
   const handoffSignal: RuntimeHandoffSignal = { triggered: false };
   const ctx = {
@@ -123,7 +124,7 @@ function montarNaPonte() {
     supabase,
     ctx,
     auth,
-    toolIds: TOOL_IDS,
+    toolIds,
     handoffToolEnabled: false,
     handoffSignal,
     servidoresDoAgente: [servidorDoAgente()],
@@ -248,5 +249,19 @@ describe("#4317 — consultas dos servidores MCP do agente na prévia", () => {
     expect(recusa).toMatchObject({ ok: false, error: { code: "unknown_preview_tool" } });
     expect(p.result.impediments[0]?.code).toBe("unknown_preview_tool");
     expect(fetchDaPrevia).not.toHaveBeenCalled();
+  });
+});
+
+describe("ferramenta marcada como resposta pronta", () => {
+  it("monta como leitura e leva a marca; a leitura comum não leva", () => {
+    const pronta = montarNaPonte([toolIdRemoto("consultar_pedido", "resposta_pronta", SERVIDOR_ID)]);
+    expect(ehRespostaPronta(pronta["erp__consultar_pedido"])).toBe(true);
+    expect(ehLeituraRemota(pronta["erp__consultar_pedido"])).toBe(true);
+    expect(ehRespostaPronta(montarNaPonte()["erp__consultar_pedido"])).toBe(false);
+  });
+
+  it("sem a declaração de leitura do servidor, a marca do administrador não vale", () => {
+    const ponte = montarNaPonte([toolIdRemoto("alterar_pedido", "resposta_pronta", SERVIDOR_ID)]);
+    expect(ehRespostaPronta(ponte["erp__alterar_pedido"])).toBe(false);
   });
 });

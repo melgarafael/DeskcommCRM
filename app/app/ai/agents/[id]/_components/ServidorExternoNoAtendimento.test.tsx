@@ -160,6 +160,15 @@ describe("editor do agente — ferramentas do servidor MCP externo (#3586)", () 
     expect(idsNaTela()).toEqual(["crm_search_products", "mcp_externo:leitura:buscar_carros"]);
   });
 
+  it("o administrador escolhe RESPOSTA PRONTA na ferramenta declarada, e o id troca de marca", async () => {
+    render(<Bancada />);
+    await waitFor(() => expect(screen.getByTestId("ferramentas-do-servidor")).toBeTruthy());
+    marcar("buscar_carros");
+    fireEvent.change(screen.getByTestId("marca-buscar_carros"), { target: { value: "resposta_pronta" } });
+
+    expect(idsNaTela()).toEqual(["crm_search_products", "mcp_externo:resposta_pronta:buscar_carros"]);
+  });
+
   it("leitura NÃO é oferecida para ferramenta que o servidor não declarou", async () => {
     listar.mockResolvedValue({
       ok: true,

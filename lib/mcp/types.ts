@@ -169,6 +169,8 @@ export interface McpToolDefinition<TInput extends z.ZodRawShape = z.ZodRawShape>
     conexao: string;
     /** `true` só quando a configuração da organização liberou ESTE nome nesta conexão. */
     escritaLiberada: boolean;
+    /** Leitura que o administrador marcou como "Resposta pronta" (`servidor-externo/ids.ts`). */
+    respostaPronta?: true;
   };
   /**
    * O que a tool DECLARA quando a resposta é um vazio que NÃO é sucesso.

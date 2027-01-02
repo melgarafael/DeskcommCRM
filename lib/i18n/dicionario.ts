@@ -21545,6 +21545,8 @@ export const DICIONARIO: Traducoes = {
   "Marca desta ferramenta": { es: "Marca de esta herramienta" },
   "Leitura": { es: "Lectura" },
   "Escrita": { es: "Escritura" },
+  "Resposta pronta": { es: "Respuesta lista" },
+  "O texto e a imagem que ela devolver saem como o sistema enviou, sem a IA reescrever.": { es: "El texto y la imagen que devuelva salen como los envió el sistema, sin que la IA los reescriba." },
   "O servidor não anuncia mais estas ferramentas marcadas": {
     es: "El servidor ya no anuncia estas herramientas marcadas",
   },

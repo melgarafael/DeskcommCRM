@@ -667,3 +667,37 @@ com o destino configurado o negócio nasceu apontando para um item inexistente. 
   `indisponivel`, e o agente passa para a equipe.
 - Os textos que o modelo lê (descrição de `referencia_externa` e a recusa de formato) não trazem
   mais número de exemplo.
+
+## Resposta pronta de servidor MCP externo (30/12/2026)
+
+`imagem_url` depende de o modelo copiar o endereço e escrever o texto. Quando o sistema da empresa já devolve a
+mensagem inteira e a imagem, isso muda o que o cliente lê. `resposta-pronta.ts` cobre esse caso, só para a ferramenta
+que o administrador marcou como "Resposta pronta" no agente (`mcp_externo:resposta_pronta:<nome>` ou, em servidor do
+agente, `mcp_externo:<servidor_id>:resposta_pronta:<nome>`). A marca só vale em ferramenta que o servidor declara
+`readOnlyHint: true`, e nenhuma ferramenta nasce com ela.
+
+O que a ferramenta devolve em `structuredContent`:
+
+```json
+{ "resposta_pronta": { "texto": "mensagem completa", "imagem": "https://…/arquivo.png?token=…", "imagem_pendente": false } }
+```
+
+`imagem` e `imagem_pendente` são opcionais. Sem `texto`, o resultado segue como leitura comum.
+
+- **O modelo não recebe o texto nem o endereço.** O turno guarda os dois; o modelo vê que a resposta existe e chama
+  `enviar_resposta_pronta`, sem argumento de texto. Outro campo do resultado igual a um dos dois também é retirado. O
+  endereço assinado não vai para o log, para o rastro (`ai_agent_runs.tool_calls`) nem para a conferência de promessa.
+- **Envio.** É o `send_message` do turno, com a cadeia `before_send` inteira. O texto fiel não passa por formatação,
+  ajuste de estilo, voz nem bolhas; acima de 4096 caracteres divide entre parágrafos. A imagem sai depois, sem legenda.
+- **Imagem.** https, `.png`, assinada e não vencida; o download segue as regras da R4. Se falhar em qualquer ponto, o
+  texto sai sozinho. `imagem_pendente` dispara uma segunda consulta em paralelo.
+- **Sem repetir.** Consulta igual no mesmo turno usa o resultado que já veio; texto já enviado na conversa nos últimos
+  7 dias só sai de novo se o cliente pedir. Texto que sai dividido é reconhecido parte por parte.
+- **Valor em reais** em `send_message` é recusado no turno com resposta pronta. Na segunda tentativa sai a própria resposta.
+- **Detalhe dos valores.** A mesma consulta pode trazer, em outro campo de texto, o detalhamento do total (por exemplo,
+  quanto cabe a cada contrato). Com a resposta já recebida pelo cliente, `send_message` aceita os valores desses textos,
+  além dos da própria resposta. Valor que não veio na consulta continua recusado, inclusive o total dividido pelo modelo.
+  A conferência é por valor: ela não verifica a que item cada valor foi atribuído.
+- Aviso de IA (`disclosure`) e saída configurável continuam podendo acrescentar texto antes ou depois dela.
+- Modo assistido: o rascunho leva o texto fiel; a imagem não vai junto, como na R4.
+
