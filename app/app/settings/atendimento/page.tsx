@@ -37,8 +37,10 @@ import { AtendimentoForm } from "./_form";
 import { TelefoneDeFichaVazia } from "./_telefoneDeFichaVazia";
 import { NomeInformado } from "./_nomeInformado";
 import { DuplicadosPorNome } from "./_duplicadosPorNome";
+import { MensagemDeEncerramento } from "./_mensagemDeEncerramento";
 import { AtendenteRemovePessoaSemContato } from "./_atendenteRemovePessoaSemContato";
 import { PesquisaDeSatisfacao } from "./_pesquisaDeSatisfacao";
+import { mensagemDeEncerramento } from "@/lib/atendimento/mensagem-de-encerramento";
 import {
   fecharPedidosVencidos,
   lerOpcaoDaSatisfacao,
@@ -105,6 +107,7 @@ export default async function AtendimentoSettingsPage() {
   // (`lerOpcaoDaSatisfacao`), e o resultado pela MESMA função da rota
   // `/api/v1/metrics/satisfacao`, com a varredura de vencidos antes.
   const satisfacao = lerOpcaoDaSatisfacao(data?.settings);
+  const encerramento = mensagemDeEncerramento(data?.settings);
   const admin = createAdminClient();
   const setoresLigado = await moduloLigado(admin, "setores");
   // Doc 544 (#6399): a opção só existe para quem tem Empresas e pessoas ligado
@@ -175,6 +178,11 @@ export default async function AtendimentoSettingsPage() {
         idioma={idioma}
         podeMudar={podeAdministrarEmpresa(user, activeOrg)}
         pais={activeOrg.country}
+      />
+      <MensagemDeEncerramento
+        ativo={encerramento?.ativo ?? false}
+        texto={encerramento?.texto ?? null}
+        podeMudar={podeAdministrarEmpresa(user, activeOrg)}
       />
       {empresasEPessoasLigado && (
         <AtendenteRemovePessoaSemContato
