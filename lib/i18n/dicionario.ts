@@ -7619,6 +7619,9 @@ export const DICIONARIO: Traducoes = {
   "Erro de rede ao iniciar impersonate": { es: "Error de red al iniciar el impersonate" },
   "Impersonate indisponível": { es: "Impersonate no disponible" },
   "Acompanhar": { es: "Dar seguimiento" },
+  "Leitura comercial": { es: "Lectura comercial" },
+  "Oportunidade": { es: "Oportunidad" },
+  "Insuficiente": { es: "Insuficiente" },
   "Acompanhe": { es: "Da seguimiento a" },
   "Acompanhar organização": { es: "Dar seguimiento a la organización" },
   "Iniciar acompanhamento?": { es: "¿Iniciar seguimiento?" },
@@ -14288,6 +14291,24 @@ export const DICIONARIO: Traducoes = {
   "Sem anúncio": { es: "Sin anuncio" },
   "Nenhum contato novo no período.": { es: "Ningún contacto nuevo en el período." },
   "Erro ao carregar os contatos novos.": { es: "Error al cargar los contactos nuevos." },
+  // #6424 (fatia 1) — visão "Entradas por anúncio" em Leads por origem.
+  "Entradas por anúncio": { es: "Entradas por anuncio" },
+  "Cliques de anúncio que viraram conversa no período. Contato novo e contato que já existia contam igual.": {
+    es: "Clics de anuncio que se convirtieron en conversación en el período. El contacto nuevo y el contacto que ya existía cuentan igual.",
+  },
+  "Mostrando {mostradas} de {total} entradas por anúncio.": {
+    es: "Mostrando {mostradas} de {total} entradas por anuncio.",
+  },
+  "Não foi possível carregar as entradas por anúncio.": { es: "No fue posible cargar las entradas por anuncio." },
+  "Data do clique": { es: "Fecha del clic" },
+  "já era contato": { es: "ya era contacto" },
+  "Campanha:": { es: "Campaña:" },
+  "Nenhum clique de anúncio virou conversa neste período.": {
+    es: "Ningún clic de anuncio se convirtió en conversación en este período.",
+  },
+  "A anonimização de um contato apaga os cliques dele; por isso um mês fechado pode diminuir.": {
+    es: "La anonimización de un contacto borra sus clics; por eso un mes cerrado puede disminuir.",
+  },
   // #6316 — conversão por anúncio e campanha no mesmo cartão.
   "Conversão por anúncio e campanha": { es: "Conversión por anuncio y campaña" },
   "Por anúncio": { es: "Por anuncio" },
@@ -15299,6 +15320,9 @@ export const DICIONARIO: Traducoes = {
   "Falha ao carregar conexões/knobs.": { es: "No se pudieron cargar las conexiones/knobs." },
   "Falha ao carregar o caso.": { es: "No se pudo cargar el caso." },
   "Falha ao carregar o radar.": { es: "No se pudo cargar el radar." },
+  "Falha ao carregar a leitura comercial.": {
+    es: "No se pudo cargar la lectura comercial.",
+  },
   "Falha ao carregar os avisos.": { es: "No se pudieron cargar los avisos." },
   "Falha ao carregar os casos.": { es: "No se pudieron cargar los casos." },
   "Falha ao decifrar credential.": { es: "No se pudo descifrar la credencial." },

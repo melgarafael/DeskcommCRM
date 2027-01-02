@@ -9,6 +9,9 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useClaimConversation } from "@/hooks/inbox/useClaimConversation";
 import { useAtRiskLeads, type AtRiskLead } from "@/hooks/leads/useAtRiskLeads";
+import { useLeituraComercial } from "@/hooks/leads/useLeituraComercial";
+import { LeituraComercialDoNegocio } from "@/components/kanban/LeituraComercialDoNegocio";
+import type { LeituraComercial } from "@/lib/leads/leitura-comercial";
 import type { RiskBucket } from "@/lib/leads/risk-radar";
 import {
   ArrowRight,
@@ -57,6 +60,9 @@ export function destinoDaDemandaSemPasso(demanda: {
 export function RiskRadarList() {
   const t = useT();
   const { data, isLoading } = useAtRiskLeads();
+  // A leitura comercial por negócio: motivos onde o risco do radar já aparece.
+  const { itens: leiturasComerciais } = useLeituraComercial();
+  const leituraPorLead = new Map(leiturasComerciais.map((l) => [l.lead_id, l]));
 
   if (isLoading) {
     return (
@@ -208,14 +214,14 @@ export function RiskRadarList() {
 
       <ul className="divide-y divide-border rounded-lg border border-border">
         {data.items.map((lead) => (
-          <RadarRow key={lead.id} lead={lead} />
+          <RadarRow key={lead.id} lead={lead} leitura={leituraPorLead.get(lead.id) ?? null} />
         ))}
       </ul>
     </div>
   );
 }
 
-function RadarRow({ lead }: { lead: AtRiskLead }) {
+function RadarRow({ lead, leitura }: { lead: AtRiskLead; leitura?: LeituraComercial | null }) {
   const t = useT();
   const meta = RISK_META[lead.risk as Exclude<RiskBucket, "em_dia">] ?? RISK_META.em_risco;
   // Sem conversa não há inbox para abrir: o destino é o QUADRO do funil onde o
@@ -295,6 +301,7 @@ function RadarRow({ lead }: { lead: AtRiskLead }) {
               {t("Sem próximo passo agendado")}
             </p>
           )}
+          {leitura ? <LeituraComercialDoNegocio leitura={leitura} compacto /> : null}
         </div>
       </Link>
       {/* No celular a seta some, então sem compromisso nem "Assumir" a faixa de

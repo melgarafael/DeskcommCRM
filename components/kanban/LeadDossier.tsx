@@ -24,7 +24,9 @@ import { ConversasDosNumeros } from "./ConversasDosNumeros";
 import { LeadFieldsForm, type ControleDosCamposDoNegocio } from "./LeadFieldsForm";
 import { RevisaoDoDocumento } from "./RevisaoDoDocumento";
 import { ScoreSlot } from "./ScoreSlot";
+import { LeituraComercialDoNegocio } from "./LeituraComercialDoNegocio";
 import { ClassificacaoComercial } from "./ClassificacaoComercial";
+import { useLeituraComercial } from "@/hooks/leads/useLeituraComercial";
 import { LeadTimeline } from "./LeadTimeline";
 import { PropostasDoNegocio } from "./PropostasDoNegocio";
 import { TarefasDoNegocio } from "./TarefasDoNegocio";
@@ -189,6 +191,12 @@ export function LeadDossier({
   // continua lendo a prop — é ela que diz quando buscar a linha do tempo.
   const emFoco = naPagina || open;
   const timeline = useLeadTimeline(emFoco ? lead.id : null, lead.contact_id);
+  // A leitura comercial do negócio (gestor): motivos onde a nota já aparece.
+  // Pede só ESTE negócio: a lista da organização tem teto e deixaria de fora
+  // justamente quem teve atividade recente.
+  const { itens: leiturasComerciais } = useLeituraComercial(emFoco ? lead.id : null);
+  const leituraComercial =
+    leiturasComerciais.find((leitura) => leitura.lead_id === lead.id) ?? null;
   /**
    * As pessoas relacionadas, aqui, para decidir se a seção dos números existe
    * (#3669). O hook é o MESMO que `ContatoDoNegocio` usa — a chave de cache é
@@ -610,6 +618,7 @@ export function LeadDossier({
             {lead.title}
           </h1>
           {cabecalhoVivo}
+          {leituraComercial ? <LeituraComercialDoNegocio leitura={leituraComercial} /> : null}
           {carimboDoScore}
         </header>
 
@@ -682,6 +691,7 @@ export function LeadDossier({
         </SheetHeader>
 
         {cabecalhoVivo}
+        {leituraComercial ? <LeituraComercialDoNegocio leitura={leituraComercial} /> : null}
         {carimboDoScore}
         {anotacoesDoCliente}
         {atalhosDoNegocio}
