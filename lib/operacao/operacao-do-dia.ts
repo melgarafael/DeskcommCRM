@@ -21,6 +21,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { literalDeArray } from "@/lib/supabase/literal-de-array";
 import { redigirMensagemDoProvedor } from "@/lib/agent-engine/edge/llm/run-model-call";
 import { lerAvisosEmJanelas } from "@/lib/ai/avisos-em-janelas";
 import { STATUS_ENCERRADOS_LISTA } from "@/lib/inbox/comando-da-conversa";
@@ -166,15 +167,7 @@ function exigir<T>(etapa: string, r: { data: unknown; error: { message: string }
   return (r.data ?? ([] as unknown)) as T;
 }
 
-/**
- * O literal de array do Postgres com cada etiqueta entre aspas. O supabase-js
- * junta um array por vírgula SEM aspas, e uma etiqueta configurada com espaço,
- * vírgula ou chave quebraria o filtro (ou casaria outra coisa).
- */
-export function literalDeArray(valores: readonly string[]): string {
-  const aspas = (v: string) => `"${v.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
-  return `{${valores.map(aspas).join(",")}}`;
-}
+export { literalDeArray };
 
 function pedacos<T>(lista: readonly T[], tamanho = 200): T[][] {
   const out: T[][] = [];
