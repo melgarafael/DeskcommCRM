@@ -13,6 +13,7 @@ import {
   type Autonomia,
   type Funcao,
 } from "../contratos";
+import { MONITORADOS_POR_ANALISE, type AchadoMonitorado, type AchadoRecusado } from "../analise/retorno-da-equipe";
 import { casoEscritoSchema, PERGUNTAS_POR_ENSAIO } from "../respostas";
 import { conversaDaTarefa, conversasAoAlcance, negociosAoAlcance, recorteDaTarefa, SEM_LIMITE } from "./alcance";
 import { definir, TODAS_AS_FUNCOES, type FerramentaDoTrabalhador } from "./definir";
@@ -26,6 +27,17 @@ export { ESCOPO_DE_AGIR, type FerramentaDoTrabalhador } from "./definir";
 const texto = (max: number, min = 1) => z.string().trim().min(min).max(max);
 const conteudo = z.record(z.string(), z.unknown()).describe("O conteúdo da operação, no formato que trabalho_ver_configuracao devolve com alvo operacao e a operacao escolhida.");
 const ITENS_NA_PREVIA = 50;
+
+const O_QUE_FAZER_COM_RECUSADOS =
+  "Uma pessoa da empresa disse que estes achados não conferem, e por quê. Não quer dizer que o problema não exista: confira de novo antes de " +
+  "repetir um deles, e só repita com prova nova, que chegou depois das mensagens_ja_citadas. Se o problema for real, entregue.";
+const O_QUE_FAZER_COM_MONITORADOS =
+  "Uma pessoa pediu para vigiar estes achados. Responda sobre cada um ao entregar. Se apareceu de novo, entregue um achado da mesma categoria, com " +
+  "prova que chegou depois das mensagens_ja_citadas, e ponha o id em monitorados_que_apareceram, dentro dele. Se não apareceu no que você leu, ponha o id em monitorados_que_nao_apareceram.";
+const achadoAnterior = (a: AchadoRecusado | AchadoMonitorado) => ({
+  ...("motivo" in a ? { por_que_nao_confere: textoDoCliente(a.motivo) } : { id: a.id }),
+  categoria: a.categoria, titulo: textoDoCliente(a.titulo), explicacao: textoDoCliente(a.explicacao), mensagens_ja_citadas: a.mensagens,
+});
 
 /** O modelo lê hora local; o banco e a tela, o instante. */
 function noRelogioDaEmpresa({ inicio, fuso, com_numero, resposta_encerra, trechos }: RetornoNoTempo) {
@@ -155,16 +167,28 @@ export const FERRAMENTAS_DO_TRABALHADOR: readonly FerramentaDoTrabalhador[] = [
 
   definir({
     name: "trabalho_conversas_proximas",
-    description: "As próximas conversas desta tarefa que ainda faltam ler, e a cobertura até agora. Chame de novo até acabar.",
+    description:
+      "As próximas conversas desta tarefa que ainda faltam ler, e a cobertura até agora. Chame de novo até acabar. Só no primeiro " +
+      "lote, antes de você ler, podem vir ja_recusados, achados que a empresa disse que não conferem, e em_monitoramento, os que ela " +
+      "pediu para vigiar. Guarde as duas listas até entregar: elas só se repetem com listas: true.",
     funcoes: ["analista"],
-    inputSchema: { limite: z.number().int().min(1).max(LIMITES.conversasPorLote).default(LIMITES.conversasPorLote) },
+    inputSchema: {
+      limite: z.number().int().min(1).max(LIMITES.conversasPorLote).default(LIMITES.conversasPorLote),
+      listas: z.boolean().default(false).describe("true traz de novo ja_recusados e em_monitoramento, como estão agora."),
+    },
     servico: "conversasProximas",
-    auditar: ["limite"],
+    auditar: ["limite", "listas"],
     executar: async (proximas, e, ctx) => {
-      const lote = await proximas(ctx, e);
+      const { recusados, monitorados, ...lote } = await proximas(ctx, e);
       // O funil e o canal já valeram ao escolher as conversas (`prepararSelecao`); aqui, só quem deixou de poder ser visto.
       const visiveis = await conversasAoAlcance(ctx, lote.conversas.map((c) => c.conversation_id), SEM_LIMITE);
-      return { ...lote, conversas: lote.conversas.filter((c) => visiveis.has(c.conversation_id)) };
+      return {
+        ...lote,
+        conversas: lote.conversas.filter((c) => visiveis.has(c.conversation_id)),
+        ...(recusados.length + monitorados.length > 0 ? { aviso: AVISO_DE_DADO } : {}),
+        ...(recusados.length > 0 ? { ja_recusados: { o_que_fazer: O_QUE_FAZER_COM_RECUSADOS, achados: recusados.map(achadoAnterior) } } : {}),
+        ...(monitorados.length > 0 ? { em_monitoramento: { o_que_fazer: O_QUE_FAZER_COM_MONITORADOS, achados: monitorados.map(achadoAnterior) } } : {}),
+      };
     },
   }),
   definir({
@@ -209,7 +233,8 @@ export const FERRAMENTAS_DO_TRABALHADOR: readonly FerramentaDoTrabalhador[] = [
       "Entrega a análise: resumo, ids das métricas usadas e achados. Todo achado leva prova, com o id da conversa e da mensagem " +
       "que você leu. Número no texto só como {{metrica:ID}}, com o id de trabalho_metrica (exemplo: \"Foram {{metrica:ID}} " +
       "atendimentos.\"); número digitado, por extenso ou estimado é recusado, salvo o que está na mensagem citada como prova. " +
-      "Não ponha nome, telefone nem e-mail de cliente no texto.",
+      "Não ponha nome, telefone nem e-mail de cliente no texto. Diga de cada achado de em_monitoramento se apareceu de novo: o id vai em " +
+      "monitorados_que_apareceram, dentro do achado que o prova, ou em monitorados_que_nao_apareceram.",
     funcoes: ["analista"],
     category: "write",
     inputSchema: {
@@ -223,13 +248,15 @@ export const FERRAMENTAS_DO_TRABALHADOR: readonly FerramentaDoTrabalhador[] = [
             titulo: texto(200, 3),
             explicacao: texto(2000, 3),
             provas: z.array(z.strictObject({ conversation_id: z.uuid(), message_id: z.uuid() })).min(1).max(20),
+            monitorados_que_apareceram: z.array(z.uuid()).max(MONITORADOS_POR_ANALISE).default([]),
           }),
         )
         .max(40)
         .default([]),
+      monitorados_que_nao_apareceram: z.array(z.uuid()).max(MONITORADOS_POR_ANALISE).default([]),
     },
     servico: "entregarAnalise",
-    auditar: ["metricas"],
+    auditar: ["metricas", "monitorados_que_nao_apareceram"],
     executar: (entregar, e, ctx) => entregar(ctx, e),
   }),
 

@@ -89,18 +89,48 @@ test("contínua: só a conversa que chegou depois", async ({ page }) => {
   expect(await pedirEAbrir(page, "continua", "entregam no sábado")).toBe(1);
   await expect(page.getByRole("main").getByText("1 de 1 conversas com novidade foram lidas inteiras.")).toBeVisible();
   await fotografar(page, "2-continua");
-  // Só uma pessoa encerra o achado, e a tela continua dizendo isso depois de recarregar, inclusive no celular.
+  const original = page.url();
   await page.setViewportSize({ width: 390, height: 844 });
   const tela = page.getByRole("main");
+  const semSobra = async () =>
+    expect(await page.evaluate(() => Math.max(...[document.documentElement, document.querySelector("main")!].map((p) => p.scrollWidth - p.clientWidth)))).toBeLessThanOrEqual(0);
+  // Sem rotina, monitorar não promete o que não vai acontecer.
   await tela.getByRole("button", { name: "Monitorar" }).click();
   await expect(tela.getByText("Monitorando", { exact: true })).toBeVisible();
+  await expect(tela.getByText("Nada vai vigiar isto até alguém pedir outra análise", { exact: false })).toBeVisible();
+  await semSobra();
+  await fotografar(page, "2-celular-monitorando");
+
+  // A análise seguinte não o viu: a tela diz em quantas conversas com novidade se procurou, e não quantas releu.
+  // O corte fica três minutos atrás: a mensagem precisa ser mais velha que isso, e mais nova que o corte da análise anterior.
+  await abrirConversa(c, canal, "Cliente fictício satisfeito", [{ de: "cliente", texto: "Obrigado pela ajuda!", ha: 3.02 }]);
+  await pedirEAbrir(page, "completa", "frase que ninguém disse");
+  await page.goto(original);
+  await expect(tela.getByText(/^Não apareceu na única conversa com mensagem nova lida na análise de .+ Isso não quer dizer que acabou\./)).toBeVisible();
+  await expect(tela.getByText("Monitorando", { exact: true })).toBeVisible();
+  await semSobra();
+  await fotografar(page, "2-celular-nao-apareceu");
+
+  // A outra o viu: o achado volta a pedir atenção, e cada análise leva à outra.
+  await abrirConversa(c, canal, "Cliente fictício de volta", [{ de: "cliente", texto: "Vocês entregam no domingo?", ha: 3.02 }]);
+  await pedirEAbrir(page, "completa", "entregam no domingo");
+  await expect(tela.getByText("Alguém pediu para monitorar isto em outra análise", { exact: false })).toBeVisible();
+  await semSobra();
+  await fotografar(page, "2-celular-analise-que-viu");
+  await tela.getByRole("link", { name: "Ver a análise anterior" }).click();
+  await page.waitForURL(original);
+  await expect(tela.getByText("Apareceu de novo", { exact: true })).toBeVisible();
+  await expect(tela.getByText("Monitorando", { exact: true })).toHaveCount(0);
+  await semSobra();
+  await fotografar(page, "2-celular-apareceu-de-novo");
+
+  // Só uma pessoa encerra o achado, e a tela continua dizendo isso depois de recarregar, inclusive no celular.
   await tela.getByRole("button", { name: "Marcar como resolvido" }).click();
   await expect(tela.getByText("Resolvido", { exact: true })).toBeVisible();
   await page.reload();
   await expect(tela.getByText("Resolvido", { exact: true })).toBeVisible();
   await expect(tela.getByRole("button", { name: "Marcar como resolvido" })).toHaveCount(0);
   expect(await lerLinhas("trabalhadores_achados", c.org, "situacao", { situacao: "resolvido" })).toHaveLength(1);
-  const sobra = await page.evaluate(() => Math.max(...[document.documentElement, document.querySelector("main")!].map((p) => p.scrollWidth - p.clientWidth)));
-  expect(sobra).toBeLessThanOrEqual(0);
+  await semSobra();
   await fotografar(page, "2-celular-resolvido");
 });

@@ -7,6 +7,7 @@ import { LIMITES, TAREFA_ENCERRADA, type CategoriaDeAchado, type SituacaoDaTaref
 import type { AchadoMudou, PedidoSobreAchado } from "../respostas";
 import { ler, RecusaDaAnalise } from "./banco";
 import { idDaTarefaDaEquipe } from "./consulta";
+import { temEmailOuTelefone } from "./texto";
 
 interface Quem {
   admin: SupabaseClient;
@@ -52,6 +53,9 @@ export async function agirNoAchado({ admin, orgId, autor, requestId }: Quem, ach
 
   switch (pedido.acao) {
     case "confere":
+      if (pedido.texto && temEmailOuTelefone(pedido.texto)) {
+        throw new RecusaDaAnalise("dado_de_contato", "Tire telefone, e-mail e números longos da explicação: ela vai para as próximas análises.");
+      }
       await ler(
         "resposta sobre o achado",
         admin.from("trabalhadores_correcoes").upsert(
@@ -59,6 +63,8 @@ export async function agirNoAchado({ admin, orgId, autor, requestId }: Quem, ach
             organization_id: orgId, achado_id: achadoId, autor, confere: pedido.confere === true, texto: pedido.texto ?? null,
             // Resposta nova no lugar de uma que tinha sido apagada.
             redigida_em: null,
+            // Quem muda de resposta respondeu agora: a validade da correção conta desta data.
+            created_at: new Date().toISOString(),
           },
           { onConflict: "organization_id,achado_id,autor" },
         ),

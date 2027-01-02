@@ -251,6 +251,7 @@ function Achado({ achado: a }: { achado: AchadoDaAnalise }) {
         <div className="flex flex-wrap gap-2">
           <Badge variant="neutral">{t(CATEGORIA[a.categoria])}</Badge>
           {a.situacao !== "novo" ? <Badge variant="info">{t(SITUACAO_DO_ACHADO[a.situacao])}</Badge> : null}
+          {a.situacao === "novo" && a.monitoramento?.ultima?.apareceu ? <Badge variant="warning">{t("Apareceu de novo")}</Badge> : null}
         </div>
         <h3 className="font-semibold [overflow-wrap:anywhere]">{titulo(a.titulo)}</h3>
         {!apagado(a.texto) ? <p className="text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{a.texto}</p> : null}
@@ -273,6 +274,7 @@ function Achado({ achado: a }: { achado: AchadoDaAnalise }) {
             {t("Você corrigiu")}: {a.correcao}
           </p>
         ) : null}
+        <Monitoramento achado={a} />
       </div>
 
       {a.provas.length > 0 ? (
@@ -385,6 +387,52 @@ function Achado({ achado: a }: { achado: AchadoDaAnalise }) {
         ) : null}
       </div>
     </Card>
+  );
+}
+
+/** O que já se procurou e o que vai ser procurado: "monitorando" sozinho prometeria uma vigia que pode não existir. */
+function Monitoramento({ achado: a }: { achado: AchadoDaAnalise }) {
+  const { t, tag, fuso } = useFormato();
+  const ultima = a.monitoramento?.ultima;
+  const frase = ultima?.apareceu
+    ? t("Apareceu de novo na análise de {quando}.")
+    : ultima?.conversas === 1
+      ? t("Não apareceu na única conversa com mensagem nova lida na análise de {quando}. Isso não quer dizer que acabou.")
+      : t("Não apareceu nas {n} conversas com mensagem nova lidas na análise de {quando}. Isso não quer dizer que acabou.");
+  const procura = ultima && frase.replace("{n}", ultima.conversas.toLocaleString(tag)).replace("{quando}", dataHora(ultima.em, tag, fuso));
+  const anteriores = a.analises_anteriores ?? [];
+  const ver = (id: string, rotulo: string) => (
+    <Link key={id} href={`/app/trabalhadores/analises/${id}`} className="underline underline-offset-4">
+      {rotulo}
+    </Link>
+  );
+  return (
+    <>
+      {anteriores.length > 0 ? (
+        <p className="flex flex-wrap gap-x-2 text-sm">
+          <span>{t("Alguém pediu para monitorar isto em outra análise, e apareceu de novo.")}</span>
+          {anteriores.map((id, i) => ver(id, `${t("Ver a análise anterior")}${anteriores.length > 1 ? ` (${i + 1})` : ""}`))}
+        </p>
+      ) : null}
+      {ultima ? (
+        <p className="text-sm">
+          {procura} {ver(ultima.analise_id, t("Ver essa análise"))}
+        </p>
+      ) : null}
+      {/* Com o texto apagado, nenhuma análise recebe o achado, nem se alguém pedir. */}
+      {a.situacao === "monitorando" && a.monitoramento && !apagado(a.texto) ? (
+        a.monitoramento.tem_rotina ? (
+          <p className="text-sm text-text-muted">{t("Há uma rotina que pode ler estas conversas. As próximas análises dela procuram isto nas mensagens novas.")}</p>
+        ) : (
+          <p className="text-sm text-warning-fg">
+            {t("Nada vai vigiar isto até alguém pedir outra análise: nenhuma rotina ligada pode ler estas conversas.")}{" "}
+            <Link href="/app/trabalhadores/rotinas" className="underline underline-offset-4">
+              {t("Abrir as rotinas")}
+            </Link>
+          </p>
+        )
+      ) : null}
+    </>
   );
 }
 

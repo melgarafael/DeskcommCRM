@@ -916,6 +916,60 @@ describe("Análise", () => {
     await waitFor(() => expect(s.enviadas("post", "/achados")[0]!.corpo).toEqual({ acao: "resolver" }));
   });
 
+  it("monitorar avisa na hora que nada vigia sem rotina; com rotina, diz que as próximas análises procuram", async () => {
+    const a = analise();
+    const com = (campos: object) => s.responder(`get ${caminho}`, { data: { ...a, achados: [{ ...a.achados[0]!, ...campos }] } });
+    const aviso = /^Nada vai vigiar isto até alguém pedir outra análise/;
+    com({});
+    s.responder("post /achados", { data: { id: uuid(4), situacao: "monitorando", tarefa_id: null } });
+    montar(<Analise id={uuid(3)} />);
+    const monitorar = await screen.findByRole("button", { name: "Monitorar" });
+    expect(screen.queryByText(aviso)).toBeNull();
+    com({ situacao: "monitorando", monitoramento: { ultima: null, tem_rotina: false } });
+    fireEvent.click(monitorar);
+    await screen.findByText(aviso);
+    expect(screen.getByRole("link", { name: "Abrir as rotinas" }).getAttribute("href")).toBe("/app/trabalhadores/rotinas");
+    cleanup();
+    com({ situacao: "monitorando", monitoramento: { ultima: null, tem_rotina: true } });
+    montar(<Analise id={uuid(3)} />);
+    await screen.findByText(/^Há uma rotina que pode ler estas conversas/);
+    expect(screen.queryByText(aviso)).toBeNull();
+    // Com o texto apagado, nem uma análise pedida o procura.
+    cleanup();
+    com({ texto: "[redigido]", situacao: "monitorando", monitoramento: { ultima: null, tem_rotina: false } });
+    montar(<Analise id={uuid(3)} />);
+    await screen.findByText("Monitorando");
+    expect(screen.queryByText(aviso)).toBeNull();
+  });
+
+  it.each([
+    [{ apareceu: false, conversas: 1240 }, /^Não apareceu nas 1\.240 conversas com mensagem nova lidas na análise de .*21.*\. Isso não quer dizer que acabou\./],
+    [{ apareceu: false, conversas: 1 }, /^Não apareceu na única conversa com mensagem nova lida na análise de .*21.*\. Isso não quer dizer que acabou\./],
+    [{ apareceu: true, conversas: 8 }, /^Apareceu de novo na análise de .*21/],
+  ])("o monitorado mostra a última procura, com link (%o)", async (campos, frase) => {
+    const a = analise();
+    const ultima = { analise_id: uuid(80), em: "2026-12-21T12:00:00Z", ...campos };
+    const situacao = campos.apareceu ? "novo" : "monitorando";
+    s.responder(`get ${caminho}`, { data: { ...a, achados: [{ ...a.achados[0]!, situacao, monitoramento: { ultima, tem_rotina: true } }] } });
+    montar(<Analise id={uuid(3)} />);
+    const p = await screen.findByText(frase);
+    expect(p.textContent).not.toContain("{");
+    expect(within(p).getByRole("link").getAttribute("href")).toBe(`/app/trabalhadores/analises/${uuid(80)}`);
+    expect(screen.queryByText("Apareceu de novo") !== null).toBe(campos.apareceu);
+  });
+
+  it("o achado que trouxe de volta monitorados leva a cada análise anterior", async () => {
+    const a = analise();
+    s.responder(`get ${caminho}`, { data: { ...a, achados: [{ ...a.achados[0]!, analises_anteriores: [uuid(81)] }] } });
+    montar(<Analise id={uuid(3)} />);
+    expect((await screen.findByRole("link", { name: "Ver a análise anterior" })).getAttribute("href")).toBe(`/app/trabalhadores/analises/${uuid(81)}`);
+    cleanup();
+    s.responder(`get ${caminho}`, { data: { ...a, achados: [{ ...a.achados[0]!, analises_anteriores: [uuid(81), uuid(82)] }] } });
+    montar(<Analise id={uuid(3)} />);
+    const links = await screen.findAllByRole("link", { name: /^Ver a análise anterior \(\d\)$/ });
+    expect(links.map((l) => l.getAttribute("href"))).toEqual([81, 82].map((n) => `/app/trabalhadores/analises/${uuid(n)}`));
+  });
+
   it("dizer que não confere exige a correção", async () => {
     s.responder(`get ${caminho}`, { data: analise() });
     s.responder("post /achados", { data: { id: uuid(4), situacao: "novo", tarefa_id: null } });

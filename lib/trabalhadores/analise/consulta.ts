@@ -9,6 +9,7 @@ import type { Cobertura, RetratoDeMetrica, SituacaoDaLeitura } from "../contrato
 import type { AchadoDaAnalise, AnaliseDetalhe, ConversaDaAnalise, MensagemDaProva, ProvaDoAchado } from "../respostas";
 import { fusoDaEmpresa, ler, lerTarefa } from "./banco";
 import { quemFalou } from "./leitura";
+import { monitoramentoDe, type RespostaSobreMonitorado } from "./retorno-da-equipe";
 import { versoesConhecidas, type VersaoDoAgente } from "./versao";
 
 /** `versao_do_agente` nula = o achado não cita fala da IA. */
@@ -84,7 +85,7 @@ export async function lerAnalise(
       "trabalhador da tarefa",
       admin.from("trabalhadores_tarefas").select("trabalhador_id").eq("organization_id", orgId).eq("id", tarefaId).single(),
     ),
-    ler<{ titulo: string; redigido_em: string | null; conteudo: { metricas?: string[] } | null } | null>(
+    ler<{ titulo: string; redigido_em: string | null; conteudo: { metricas?: string[]; monitorados?: RespostaSobreMonitorado[] } | null } | null>(
       "entrega",
       admin
         .from("trabalhadores_entregas").select("titulo, redigido_em, conteudo")
@@ -110,6 +111,17 @@ export async function lerAnalise(
           .eq("organization_id", orgId).eq("tarefa_id", tarefaId).in("id", ids).order("calculado_em"),
       )
     : [];
+  const apareceram = (entrega?.conteudo?.monitorados ?? []).filter((m) => m.apareceu_em !== null);
+  const anteriores = apareceram.length
+    ? await ler<{ id: string; relatorio_id: string }[]>(
+        "achados monitorados",
+        admin.from("trabalhadores_achados").select("id, relatorio_id").eq("organization_id", orgId).in("id", apareceram.map((m) => m.achado_id)),
+      )
+    : [];
+  const analisesAnteriores = (achadoId: string) => {
+    const monitorados = apareceram.filter((m) => m.apareceu_em === achadoId).map((m) => m.achado_id);
+    return [...new Set(anteriores.filter((a) => monitorados.includes(a.id)).map((a) => a.relatorio_id))];
+  };
   return {
     id,
     tarefa_id: tarefaId,
@@ -126,7 +138,7 @@ export async function lerAnalise(
       parciais: 0, nao_lidas: relatorio.conversas_no_periodo - relatorio.conversas_lidas, so_texto: true, anexos_nao_lidos: null,
     },
     metricas,
-    achados,
+    achados: achados.map((a) => ({ ...a, analises_anteriores: analisesAnteriores(a.id) })),
     criada_em: relatorio.created_at,
   };
 }
@@ -134,7 +146,7 @@ export async function lerAnalise(
 /** O achado dá uma tarefa só à equipe, e é por este id que a tela a encontra. */
 export const idDaTarefaDaEquipe = (achadoId: string): string => uuidV5("tarefa_da_equipe", achadoId);
 
-interface AchadoLido extends Omit<AchadoDaAnalise, "proposta_para_testar" | "texto" | "confere" | "correcao" | "provas" | "versao_do_agente"> {
+interface AchadoLido extends Omit<AchadoDaAnalise, "proposta_para_testar" | "texto" | "confere" | "correcao" | "provas" | "versao_do_agente" | "monitoramento" | "analises_anteriores"> {
   versao_do_agente: string | null;
   explicacao: string;
   redigido_em: string | null;
@@ -198,6 +210,10 @@ async function lerAchados(admin: SupabaseClient, orgId: string, userId: string, 
       .eq("organization_id", orgId).eq("operacao", "agente.alterar").eq("situacao", "em_revisao").in("achado_id", ids)
       .order("created_at", { ascending: false }),
   );
+  const monitoramento = await monitoramentoDe(admin, orgId, achados.map(({ id, situacao, redigido_em }) => {
+    const conversas = provas.data.filter((p) => p.achado_id === id).map((p) => p.conversation_id);
+    return { id, situacao, conversas: redigido_em || conversas.includes(null) ? null : conversas.flatMap((c) => c ?? []) };
+  }));
   const agora = Date.now();
 
   return achados.map(({ explicacao, redigido_em, versao_do_agente, ...a }) => {
@@ -214,6 +230,7 @@ async function lerAchados(admin: SupabaseClient, orgId: string, userId: string, 
       versao_do_agente: citaIa || versao_do_agente ? versaoDe(versao_do_agente) : null,
       proposta_para_testar:
         correcoes.find((c) => c.achado_id === a.id && (c.valida_ate === null || Date.parse(c.valida_ate) > agora))?.id ?? null,
+      monitoramento: monitoramento.get(a.id) ?? null,
       provas: agruparProvas(provas.data.filter((p) => p.achado_id === a.id), porId, nomes),
     };
   });

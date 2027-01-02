@@ -476,10 +476,17 @@ export const disse = (m: unknown, trecho: string) => JSON.stringify(m).includes(
 
 /** Lê, uma por uma e até o fim, todas as conversas que o servidor separou para esta tarefa. */
 export async function lerTudo(e: Execucao): Promise<Leitura[]> {
+  return (await lerComRetorno(e)).lidas;
+}
+/** O mesmo, com os achados que alguém pediu para vigiar, que a entrega precisa responder. */
+async function lerComRetorno(e: Execucao): Promise<{ lidas: Leitura[]; monitorados: string[] }> {
   const lidas: Leitura[] = [];
+  let monitorados: string[] | undefined;
   for (;;) {
-    const lote = await e.usar<{ conversas: { conversation_id: string }[] }>("trabalho_conversas_proximas");
-    if (lote.conversas.length === 0) return lidas;
+    const lote = await e.usar<{ conversas: { conversation_id: string }[]; em_monitoramento?: { achados: { id: string }[] } }>("trabalho_conversas_proximas");
+    // Só vêm no primeiro lote.
+    monitorados ??= (lote.em_monitoramento?.achados ?? []).map((a) => a.id);
+    if (lote.conversas.length === 0) return { lidas, monitorados };
     for (const { conversation_id } of lote.conversas) {
       const mensagens: MensagemLida[] = [];
       for (let terminou = false; !terminou; ) {
@@ -493,9 +500,12 @@ export async function lerTudo(e: Execucao): Promise<Leitura[]> {
   }
 }
 
-/** Lê, mede e entrega. O achado cita a primeira conversa que terminou com o cliente dizendo `trecho`, sem resposta. */
+/**
+ * Lê, mede e entrega. O achado cita a primeira conversa que terminou com o cliente dizendo `trecho`, sem resposta, e é ele que
+ * traz de volta o que estava em monitoramento. Sem achado, nada apareceu.
+ */
 export async function analisar(e: Execucao, titulo: string, trecho: string): Promise<Leitura[]> {
-  const lidas = await lerTudo(e);
+  const { lidas, monitorados } = await lerComRetorno(e);
   const { id: metrica } = await e.usar<{ id: string }>("trabalho_metrica", { metrica: "atendimentos" });
   const prova = lidas.flatMap((l) =>
     l.mensagens.slice(-1).filter((m) => disse(m, trecho)).map((m) => ({ conversation_id: l.conversation_id, message_id: m.id })),
@@ -511,9 +521,11 @@ export async function analisar(e: Execucao, titulo: string, trecho: string): Pro
             titulo: "Parcelamento sem resposta",
             explicacao: "O cliente perguntou se dá para parcelar e ninguém respondeu.",
             provas: [prova],
+            monitorados_que_apareceram: monitorados,
           },
         ]
       : [],
+    monitorados_que_nao_apareceram: prova ? [] : monitorados,
   });
   return lidas;
 }

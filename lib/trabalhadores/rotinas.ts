@@ -87,7 +87,7 @@ function gatilhoDaLinha(l: LinhaDaRotina): Gatilho {
   return { gatilho: "evento", evento: l.evento!, parametros };
 }
 
-const recorteDaLinha = ({ parametros: { canal_id, pipeline_id } }: Pick<LinhaDaRotina, "parametros">) => ({
+export const recorteDaLinha = ({ parametros: { canal_id, pipeline_id } }: Pick<LinhaDaRotina, "parametros">) => ({
   canal_id: typeof canal_id === "string" ? canal_id : null,
   pipeline_id: typeof pipeline_id === "string" ? pipeline_id : null,
 });
@@ -424,7 +424,9 @@ export async function simularRotina(admin: SupabaseClient, orgId: string, id: st
 }
 
 /** As mesmas recusas de `fn_trabalhadores_rodar_rotina`, sem gravar o disparo. */
-async function impedimento(admin: SupabaseClient, orgId: string, r: LinhaDaRotina): Promise<string | null> {
+export async function impedimento(
+  admin: SupabaseClient, orgId: string, r: Pick<LinhaDaRotina, "id" | "situacao" | "motivo_pausa" | "criada_por" | "trabalhador_id" | "parametros">,
+): Promise<string | null> {
   if (r.situacao !== "ativa") return "rotina_pausada";
   if (r.motivo_pausa === "login_vencido") return "login_vencido";
   const autorVale = await chamar<boolean>(admin, "fn_trabalhadores_autor_vale", { p_org: orgId, p_autor: r.criada_por });

@@ -860,7 +860,17 @@ export interface AchadoDaAnalise {
   versao_do_agente: VersaoDoAgente | null;
   /** A correção que já pode ser testada nas conversas deste achado. */
   proposta_para_testar?: string | null;
+  /** Só no achado que está, ou já esteve, em monitoramento. */
+  monitoramento?: MonitoramentoDoAchado | null;
+  /** Este achado traz de volta os que a pessoa pediu para monitorar: as análises em que foram apontados. */
+  analises_anteriores?: string[];
   provas: ProvaDoAchado[];
+}
+export interface MonitoramentoDoAchado {
+  /** A análise mais nova que o procurou. `conversas`: em quantas ela leu mensagem nova. */
+  ultima: { analise_id: string; em: string; apareceu: boolean; conversas: number } | null;
+  /** Há rotina ligada que pode ler estas conversas. Sem ela, ninguém procura até alguém pedir outra análise. */
+  tem_rotina: boolean;
 }
 /** GET /analises/[id] */
 export interface AnaliseDetalhe {

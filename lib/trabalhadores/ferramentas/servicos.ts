@@ -15,6 +15,7 @@ import type {
   Prioridade,
   ModoDeLeitura,
 } from "../contratos";
+import type { AchadoMonitorado, AchadoRecusado } from "../analise/retorno-da-equipe";
 import type { RetornoNoTempo } from "../operacoes/retorno-no-tempo";
 import type { Previsao } from "../operacoes/tipos";
 import type { CasoEscrito, EnsaioDetalhe } from "../respostas";
@@ -76,6 +77,9 @@ export interface LoteDeConversas {
   conversas: { conversation_id: string; ordem: number; mensagens: number | null; ja_lidas: number }[];
   cobertura: Cobertura;
   tem_mais: boolean;
+  /** O que a equipe respondeu às análises anteriores. Texto de cliente, como o da conversa. */
+  recusados: AchadoRecusado[];
+  monitorados: AchadoMonitorado[];
 }
 
 export interface AnaliseEntregue {
@@ -87,7 +91,9 @@ export interface AnaliseEntregue {
     titulo: string;
     explicacao: string;
     provas: { conversation_id: string; message_id: string }[];
+    monitorados_que_apareceram: string[];
   }[];
+  monitorados_que_nao_apareceram: string[];
 }
 
 export const ALVOS_DE_CONFIGURACAO = [
@@ -162,7 +168,7 @@ export interface ServicosDoTrabalhador {
 
   // Análise e métricas
   /** As conversas da seleção desta tarefa que ainda faltam ler. Na primeira chamada, congela a seleção. */
-  conversasProximas(ctx: CtxDoTrabalhador, e: { limite: number }): Promise<LoteDeConversas>;
+  conversasProximas(ctx: CtxDoTrabalhador, e: { limite: number; listas: boolean }): Promise<LoteDeConversas>;
   /** Continua de onde esta tarefa parou; `do_inicio` relê desde o começo do trecho da tarefa. */
   lerConversa(ctx: CtxDoTrabalhador, e: { conversation_id: string; do_inicio: boolean }): Promise<PaginaDeConversa>;
   /** Calcula no servidor e grava em `trabalhadores_metricas`. Sem datas, usa o período da tarefa. */

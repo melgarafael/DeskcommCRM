@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { buscaEmLotes } from "@/lib/supabase/em-lotes";
-import { lerPaginado } from "@/lib/supabase/pagina";
+import { lerPaginado, lerPaginadoEmLotes } from "@/lib/supabase/pagina";
 import { SITUACOES_ABERTAS_DA_TAREFA } from "@/lib/tarefas/tipos";
 
 import type { CategoriaDeAchado, Cobertura, RetratoDeMetrica } from "../contratos";
@@ -12,6 +12,7 @@ import { calcularCobertura, leiturasDaTarefa } from "./leitura";
 import {
   antesDoMarco, depoisDe, impressaoDe, mensagensDaTarefa, mensagensLegiveis, pontosDe, vemDepois, type Ponto, type Vista,
 } from "./mensagens";
+import { ehNova, lerMonitorados, marcosDe, MONITORADOS_POR_ANALISE, pedirAtencao, type Marco, type RespostaSobreMonitorado } from "./retorno-da-equipe";
 import { comValores, metricasCitadas, problemaDoTexto } from "./texto";
 import { prepararSelecao } from "./universo";
 
@@ -20,12 +21,16 @@ export interface AnaliseEnviada {
   resumo: string;
   metricas: string[];
   achados: AchadoEnviado[];
+  /** Os achados em monitoramento que esta análise procurou e não viu. */
+  monitorados_que_nao_apareceram?: string[];
 }
 export interface AchadoEnviado {
   categoria: CategoriaDeAchado;
   titulo: string;
   explicacao: string;
   provas: { conversation_id: string; message_id: string }[];
+  /** Os achados em monitoramento que apareceram de novo neste. */
+  monitorados_que_apareceram?: string[];
 }
 export interface AnaliseGravada {
   analise_id: string;
@@ -45,15 +50,22 @@ const O_QUE_FAZER = {
   houve_resposta_depois: "houve resposta depois do período desta análise; retire o achado",
   ja_tem_proximo_passo: "já existe tarefa, horário marcado ou sequência de retorno para este cliente; retire o achado",
   sem_transferencia: "esta conversa não foi passada para uma pessoa; retire o achado",
+  monitorado_inexistente: "este id não é de um achado em monitoramento que esta tarefa alcança; use os de em_monitoramento, que trabalho_conversas_proximas devolve com listas: true",
+  monitorado_repetido: "responda uma vez só sobre cada achado em monitoramento",
+  sem_prova_nova: "para dizer que apareceu de novo, cite mensagem que chegou depois do que as análises dele já leram; se não há, ponha o id em monitorados_que_nao_apareceram",
+  monitorado_de_outra_categoria: "o achado que traz de volta um monitorado precisa ter a mesma categoria dele",
+  // Sem os ids: quem não tem a lista precisa pedi-la, e não responder sobre o que não viu.
+  monitorado_sem_resposta: "falta dizer, de algum achado em em_monitoramento, se apareceu de novo; peça a lista de agora em trabalho_conversas_proximas com listas: true, confira no que você leu e responda sobre cada um",
 } as const;
 interface Problema {
   onde: string;
   codigo: keyof typeof O_QUE_FAZER;
-  /** Id da mensagem que contradiz o achado. */
+  /** Id da mensagem que contradiz o achado, ou do achado em monitoramento de que se fala. */
   veja?: string;
 }
 
 interface Citada extends Ponto {
+  sent_at: string;
   conversation_id: string;
   contact_id: string;
   direction: string;
@@ -106,6 +118,10 @@ export async function entregarAnalise(ctx: CtxDaExecucao, enviada: AnaliseEnviad
     conferirTexto(`texto do ${onde}`, achado.explicacao, fala);
     if (provas.length > 0) problemas.push(...(await contradicoes(ctx, tarefa, achado.categoria, provas)).map((p) => ({ onde, ...p })));
   }
+  const monitorados = await lerMonitorados(ctx);
+  const marcos = await marcosDe(admin, orgId, monitorados);
+  const procuradas = await conversasComNovidade(ctx, tarefa, lidas, marcos);
+  problemas.push(...problemasDoMonitoramento(enviada, citadas, monitorados, marcos, procuradas));
   if (problemas.length > 0) {
     throw new RecusaDaAnalise(
       "analise_recusada",
@@ -114,6 +130,16 @@ export async function entregarAnalise(ctx: CtxDaExecucao, enviada: AnaliseEnviad
   }
 
   const versoes = await versoesDoAgente(admin, orgId, [...citadas.values()].filter((m) => m.sent_via === "ai").map((m) => m.id));
+  const resposta = (id: string, apareceu_em: string | null): RespostaSobreMonitorado[] => {
+    const conversas = procuradas.get(id.toLowerCase()) ?? 0;
+    return conversas > 0 ? [{ achado_id: id.toLowerCase(), apareceu_em, conversas }] : [];
+  };
+  const respostas = [
+    // Sem mensagem nova, ninguém procurou, diga a IA o que disser: fica anotado só que a vez dele passou.
+    ...monitorados.slice(0, MONITORADOS_POR_ANALISE).filter((m) => !procuradas.get(m.achado.id))
+      .map((m): RespostaSobreMonitorado => ({ achado_id: m.achado.id, apareceu_em: null, conversas: 0 })),
+    ...(enviada.monitorados_que_nao_apareceram ?? []).flatMap((m) => resposta(m, null)),
+  ];
   const analiseId = await gravarRelatorio(ctx, tarefa, cobertura, comValores(enviada.resumo, retratos));
   try {
     for (const [i, achado] of enviada.achados.entries()) {
@@ -128,6 +154,7 @@ export async function entregarAnalise(ctx: CtxDaExecucao, enviada: AnaliseEnviad
           })
           .select("id").single(),
       );
+      respostas.push(...(achado.monitorados_que_apareceram ?? []).flatMap((m) => resposta(m, id)));
       const provas = new Map(achado.provas.map((p) => [p.message_id, p]));
       await ler(
         "provas",
@@ -143,7 +170,8 @@ export async function entregarAnalise(ctx: CtxDaExecucao, enviada: AnaliseEnviad
       "entrega",
       admin.from("trabalhadores_entregas").insert({
         organization_id: orgId, tarefa_id: tarefaId, execucao_id: execucaoId, tipo: "analise", titulo: comValores(enviada.titulo, retratos),
-        resumo: comValores(enviada.resumo, retratos), ref_id: analiseId, conteudo: { metricas: idsDeMetrica },
+        resumo: comValores(enviada.resumo, retratos), ref_id: analiseId,
+        conteudo: { metricas: idsDeMetrica, ...(respostas.length > 0 ? { monitorados: respostas } : {}) },
       }),
     );
   } catch (erro) {
@@ -151,10 +179,11 @@ export async function entregarAnalise(ctx: CtxDaExecucao, enviada: AnaliseEnviad
     throw erro;
   }
   // Depois da entrega: se isto falhar, a próxima rodada relê; nunca o contrário.
-  await avancarMarcos(ctx, tarefa);
+  await pedirAtencao(admin, orgId, respostas);
   await registrarEvento(admin, orgId, tarefaId, execucaoId, "entrega_criada", {
     tipo: "analise", ref_id: analiseId, achados: enviada.achados.length,
   });
+  await avancarMarcos(ctx, tarefa);
   return { analise_id: analiseId, achados: enviada.achados.length, cobertura };
 }
 
@@ -170,18 +199,85 @@ async function jaEntregue(ctx: CtxDaExecucao): Promise<AnaliseGravada | null> {
   const relatorio = await relatorioDaExecucao(ctx);
   if (!relatorio) return null;
   const { admin, orgId } = ctx;
-  const entrega = await ler<{ id: string } | null>(
+  const entrega = await ler<{ conteudo: { monitorados?: RespostaSobreMonitorado[] } | null } | null>(
     "entrega",
     admin
-      .from("trabalhadores_entregas").select("id")
+      .from("trabalhadores_entregas").select("conteudo")
       .eq("organization_id", orgId).eq("tipo", "analise").eq("ref_id", relatorio.id).maybeSingle(),
   );
   if (!entrega) return null;
+  // A primeira pode ter caído logo depois de gravar. O evento vem em seguida: com ele, quem voltou a monitorar foi a pessoa.
+  const avisada = await ler<unknown[]>(
+    "evento da entrega",
+    admin
+      .from("trabalhadores_eventos").select("id")
+      .eq("organization_id", orgId).eq("tarefa_id", ctx.tarefaId).eq("execucao_id", ctx.execucaoId).eq("tipo", "entrega_criada")
+      .eq("dados->>ref_id", relatorio.id).limit(1),
+  );
+  if (avisada.length === 0) await pedirAtencao(admin, orgId, entrega.conteudo?.monitorados ?? []);
   const achados = await ler<{ id: string }[]>(
     "achados",
     admin.from("trabalhadores_achados").select("id").eq("organization_id", orgId).eq("relatorio_id", relatorio.id),
   );
   return { analise_id: relatorio.id, achados: achados.length, cobertura: relatorio.cobertura };
+}
+
+/** O que foi dito dos achados em monitoramento: só os que esta tarefa recebeu, um por um, e reaparição só com mensagem nova. */
+function problemasDoMonitoramento(
+  enviada: AnaliseEnviada, citadas: ReadonlyMap<string, Citada>, monitorados: Awaited<ReturnType<typeof lerMonitorados>>,
+  marcos: ReadonlyMap<string, Marco>, procuradas: ReadonlyMap<string, number>,
+): Problema[] {
+  const problemas: Problema[] = [];
+  const respondidos = new Set<string>();
+  const responder = (onde: string, bruto: string) => {
+    const id = bruto.toLowerCase();
+    const achado = monitorados.find((m) => m.achado.id === id)?.achado;
+    if (!achado) problemas.push({ onde, codigo: "monitorado_inexistente", veja: id });
+    else if (respondidos.has(id)) problemas.push({ onde, codigo: "monitorado_repetido", veja: id });
+    respondidos.add(id);
+    return achado;
+  };
+  for (const [i, { categoria, monitorados_que_apareceram: ids = [], provas }] of enviada.achados.entries()) {
+    const onde = `achado ${i + 1}`;
+    for (const id of ids) {
+      const monitorado = responder(onde, id);
+      if (!monitorado) continue;
+      if (monitorado.categoria !== categoria) problemas.push({ onde, codigo: "monitorado_de_outra_categoria", veja: monitorado.id });
+      const marco = marcos.get(monitorado.id);
+      const nova = marco && provas.some((p) => {
+        const citada = citadas.get(p.message_id);
+        return citada && ehNova(citada, marco);
+      });
+      if (!nova) problemas.push({ onde, codigo: "sem_prova_nova", veja: monitorado.id });
+    }
+  }
+  for (const id of enviada.monitorados_que_nao_apareceram ?? []) responder("monitorados_que_nao_apareceram", id);
+  const falta = monitorados.slice(0, MONITORADOS_POR_ANALISE)
+    .some(({ achado: { id } }) => !respondidos.has(id) && (procuradas.get(id) ?? 0) > 0);
+  if (falta) problemas.push({ onde: "monitoramento", codigo: "monitorado_sem_resposta" });
+  return problemas;
+}
+
+/** Em quantas conversas esta tarefa leu mensagem que pode ser "de novo", por achado em monitoramento. */
+async function conversasComNovidade(
+  ctx: CtxDaExecucao, tarefa: TarefaDaAnalise, conversas: string[], marcos: ReadonlyMap<string, Marco>,
+): Promise<Map<string, number>> {
+  const { admin, orgId } = ctx;
+  const origens = [...marcos.values()].flatMap((m) => m.origens);
+  if (conversas.length === 0 || origens.length === 0) return new Map();
+  const menor = (datas: string[]) => datas.reduce((a, b) => (a < b ? a : b));
+  // Folga para todos de uma vez: quem decide é `ehNova`, achado por achado.
+  const talvez = `created_at.gte.${menor(origens.map((o) => o.corte_em))},sent_at.gte.${menor(origens.map((o) => o.periodo_fim))}`;
+  // ponytail: passando de 5 mil mensagens novas por cem conversas, a conta fica para menos. Mais que isso pede a conta no banco.
+  const { linhas, erro } = await lerPaginadoEmLotes<Ponto & { conversation_id: string; sent_at: string }>(conversas, (lote, de, ate, contarTudo) =>
+    mensagensDaTarefa(admin, orgId, tarefa, "id, created_at, sent_at, conversation_id", contarTudo)
+      .in("conversation_id", lote).or(talvez).order("created_at").order("id").range(de, ate)
+      .returns<(Ponto & { conversation_id: string; sent_at: string })[]>(),
+  );
+  if (erro) throw new Error(`mensagens novas: ${erro}`);
+  const lida = await trechosLidos(ctx, [...new Set(linhas.map((m) => m.conversation_id))]);
+  const lidas = linhas.filter(lida);
+  return new Map([...marcos].map(([id, marco]) => [id, new Set(lidas.filter((m) => ehNova(m, marco)).map((m) => m.conversation_id)).size]));
 }
 
 /** Relatório sem entrega há mais que isso é sobra de queda, não gravação em andamento. */
@@ -211,26 +307,32 @@ async function gravarRelatorio(ctx: CtxDaExecucao, tarefa: TarefaDaAnalise, cobe
 
 /** Das citadas, as que alguma execução DESTA tarefa leu: dentro do trecho entregue e legíveis para ela. */
 async function mensagensLidas(
-  { admin, orgId, tarefaId }: CtxDaExecucao,
+  ctx: CtxDaExecucao,
   tarefa: TarefaDaAnalise,
   provas: { conversation_id: string; message_id: string }[],
 ): Promise<Map<string, Citada>> {
+  const { admin, orgId } = ctx;
   const ids = [...new Set(provas.map((p) => p.message_id))];
   const { data, error } = await buscaEmLotes<Citada>(ids, (lote) =>
     mensagensDaTarefa(
-      admin, orgId, tarefa, "id, created_at, conversation_id, contact_id, direction, sent_via, body, media_derived_text",
+      admin, orgId, tarefa, "id, created_at, sent_at, conversation_id, contact_id, direction, sent_via, body, media_derived_text",
     ).in("id", lote).returns<Citada[]>(),
   );
   if (error) throw new Error(`provas: ${error.message}`);
-  const leituras = await leiturasDaTarefa(admin, orgId, tarefaId, [...new Set(data.map((m) => m.conversation_id))]);
+  const lida = await trechosLidos(ctx, [...new Set(data.map((m) => m.conversation_id))]);
+  return new Map(data.filter(lida).map((m) => [m.id, m]));
+}
+
+/** Se a mensagem está num trecho que alguma execução desta tarefa recebeu. */
+async function trechosLidos({ admin, orgId, tarefaId }: CtxDaExecucao, conversas: string[]) {
+  const leituras = await leiturasDaTarefa(admin, orgId, tarefaId, conversas);
   const pontos = await pontosDe(admin, orgId, leituras.flatMap((l) => [l.primeira_id, l.ultima_id]).filter((id) => id !== null));
-  const lida = (m: Citada) =>
+  return (m: Ponto & { conversation_id: string }) =>
     leituras.some((l) => {
       const de = l.primeira_id && pontos.get(l.primeira_id);
       const ate = l.ultima_id && pontos.get(l.ultima_id);
       return l.conversation_id === m.conversation_id && de && ate && !vemDepois(de, m) && !vemDepois(m, ate);
     });
-  return new Map(data.filter(lida).map((m) => [m.id, m]));
 }
 
 async function retratosDaTarefa({ admin, orgId, tarefaId }: CtxDaExecucao, ids: string[]): Promise<Map<string, RetratoDeMetrica>> {

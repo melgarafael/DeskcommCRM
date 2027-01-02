@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import type { ModoDeLeitura } from "../contratos";
 import { ler, type TarefaDaAnalise } from "./banco";
 
 /**
@@ -25,6 +26,11 @@ export function mensagensDaTarefa(admin: SupabaseClient, orgId: string, tarefa: 
     ? consulta
     : consulta.gte("sent_at", tarefa.periodo_inicio).lt("sent_at", tarefa.periodo_fim);
 }
+
+/** Os limites de cima de `mensagensDaTarefa`, ao contrário: a mensagem veio depois do que a tarefa podia ler. */
+export const veioDepoisDe = (
+  tarefa: { corte_em: string; periodo_fim: string; modo_de_leitura: ModoDeLeitura }, m: { created_at: string; sent_at: string },
+): boolean => m.created_at >= tarefa.corte_em || (tarefa.modo_de_leitura !== "continua" && m.sent_at >= tarefa.periodo_fim);
 
 /** Posição de uma mensagem. O carimbo fica como texto do banco: `Date` perderia os microssegundos. */
 export interface Ponto {

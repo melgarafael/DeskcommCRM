@@ -11,6 +11,7 @@ import {
   contar, conversasDosVinculos, ler, lerTarefa, RecusaDaAnalise, registrarEvento, type CtxDaExecucao, type TarefaDaAnalise, vinculosDaLeitura,
 } from "./banco";
 import { depoisDe, ID_ZERO, mensagensDaTarefa, mensagensLegiveis, pontosDe, vemDepois, type Ponto } from "./mensagens";
+import { retornoDaEquipe, type AchadoMonitorado, type AchadoRecusado } from "./retorno-da-equipe";
 import { FOLGA_MS, prepararSelecao } from "./universo";
 
 export const MENSAGENS_POR_PAGINA = 50;
@@ -38,10 +39,13 @@ export interface ProximasConversas {
   conversas: { conversation_id: string; ordem: number; mensagens: number | null; ja_lidas: number }[];
   cobertura: Cobertura;
   tem_mais: boolean;
+  /** O que a equipe respondeu às análises anteriores. Depois que a execução começa a ler, só com `listas`. */
+  recusados: AchadoRecusado[];
+  monitorados: AchadoMonitorado[];
 }
 
 /** O que falta ler, sempre do começo da fila: quem caiu no meio recebe de novo as mesmas. */
-export async function conversasProximas(ctx: CtxDaExecucao, { limite }: { limite: number }): Promise<ProximasConversas> {
+export async function conversasProximas(ctx: CtxDaExecucao, { limite, listas }: { limite: number; listas?: boolean }): Promise<ProximasConversas> {
   await prepararSelecao(ctx);
   const { admin, orgId, tarefaId } = ctx;
   const quantas = Math.min(limite, LIMITES.conversasPorLote);
@@ -67,6 +71,7 @@ export async function conversasProximas(ctx: CtxDaExecucao, { limite }: { limite
     conversas: lote.map((l) => ({ conversation_id: l.conversation_id, ordem: l.ordem, mensagens: null, ja_lidas: l.mensagens_lidas })),
     cobertura: await calcularCobertura(admin, orgId, tarefaId),
     tem_mais: linhas.length > quantas,
+    ...(await retornoDaEquipe(ctx, listas)),
   };
 }
 
