@@ -68,7 +68,9 @@ async function fase1(): Promise<void> {
 
   // ── Aviso de pagamento: cria, confere o segredo e apaga ──────────────
   const url = `https://example.com/api/v1/webhooks/cobranca/polar-smoke-${randomUUID().slice(0, 8)}`;
-  const aviso = await adaptador.prepararWebhook(url);
+  // O Polar não usa o e-mail do dono (só o Asaas usa) e nunca devolve o ramo `manual`.
+  const aviso = await adaptador.prepararWebhook(url, "smoke-polar@example.com");
+  if ("manual" in aviso) falha("o Polar devolveu o ramo manual; esperado o aviso criado pela API");
   if (!aviso.segredo.startsWith("whsec_")) falha("o segredo do aviso não começa com whsec_");
   const chaves = chavesDoSegredo(aviso.segredo);
   ok(`aviso criado; o segredo dá ${chaves.length} chave(s) (padrão ${chaves.length === 2 ? "novo + legado" : "só legado"})`);
