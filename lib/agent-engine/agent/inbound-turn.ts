@@ -447,6 +447,11 @@ import {
   type JailbreakClassifierKnobs,
   type JailbreakLevel,
 } from '../guardrails/jailbreak/classifier';
+import {
+  classifySemProposito,
+  type SemPropositoLevel,
+} from '../guardrails/sem-proposito/classifier';
+import { registrarVereditoSemProposito } from './conversa-sem-proposito';
 import { camadaLigada, lerCamadasDaOrg } from '../guardrails/camadas-da-org';
 import {
   nivelFinalDaManipulacao,
@@ -6171,6 +6176,10 @@ async function executarTurnoDoAgente(
                   // só existe interlocutor a julgar quando o turno responde a uma
                   // mensagem recebida. A amostra é da conversa; o gate lê sob o lock.
                   interlocutorAutomatico: { conversationId: input.conversationId },
+                  // Conversa sem propósito: o MESMO armamento do teto e pela mesma
+                  // razão — só existe mensagem recebida a julgar quando o turno
+                  // responde a ela. A contagem de vereditos é lida sob o lock.
+                  semProposito: { conversationId: input.conversationId },
                 }
               : {}),
             // ponytail: channel_sessions.daily_message_limit do CRM ainda não é lido
@@ -7843,7 +7852,7 @@ async function executarTurnoDoAgente(
       ultimaMensagemDoCliente: skillSignal,
     });
     const inicioDosClassificadores = performance.now();
-    const [stageResultado, jailbreakVerdict, manipulacaoDoJev] = await Promise.all([
+    const [stageResultado, jailbreakVerdict, manipulacaoDoJev, semPropositoVerdict] = await Promise.all([
       deps.knobs.stageClassifier !== undefined && vaiClassificar.estagio
         ? classifyStage(
             pool,
@@ -7893,6 +7902,27 @@ async function executarTurnoDoAgente(
           )
         : Promise.resolve(null),
       perguntaAoJev,
+      // Conversa sem propósito: a mensagem é só brincadeira/provocação/sem
+      // intenção real? Mesmo formato dos outros dois auxiliares (modelo barato,
+      // em paralelo, budget checado no seam). O veredito alto é contado abaixo;
+      // o silêncio da conversa é decidido pelo gate na hora do envio.
+      vaiClassificar.semProposito
+        ? classifySemProposito(
+            pool,
+            deps.llmCfg,
+            {
+              ...rastroDaChamadaDoTurno({
+                tenantId,
+                leadId: leadId || null,
+                jobId: job?.id,
+                agentConfig,
+                preview,
+              }),
+            },
+            { message: skillSignal },
+            { registry: deps.registry, log: runLog },
+          )
+        : Promise.resolve(null),
     ]).catch(async (err: unknown) => {
       // O teto de orçamento derruba o classificador de sempre (`LlmBudgetExceededError`
       // sobe para a escolta do turno), mas não o Jev (R8): a chamada dele já saiu
@@ -7924,6 +7954,37 @@ async function executarTurnoDoAgente(
       jailbreakVerdict === null || jailbreakVerdict.falhou ? null : jailbreakVerdict.level,
       jailbreakLevel,
     );
+
+    // Conversa sem propósito — conta o veredito ALTO em `conversations.metadata`
+    // (janela de 24 h, negócio sem avanço) e registra no trace. Só o turno da
+    // mensagem NOVA, em produção: prévia não grava nada e follow-up não tem
+    // mensagem nova. A recompensa pelo padrão (`gate no envio -> aviso na Central
+    // + conversa pausada`) mora do outro lado, na cadeia `before_send`.
+    let semPropositoLevel: SemPropositoLevel = semPropositoVerdict?.level ?? 'none';
+    if (semPropositoVerdict?.falhou === true) semPropositoLevel = 'none';
+    if (semPropositoVerdict !== null && semPropositoLevel !== 'none') {
+      // trace do turno: só nível (o `reason` pode ecoar a mensagem — PII fora de log).
+      runLog.warn('sem_proposito: sinal detectado na mensagem do lead', {
+        sem_proposito_level: semPropositoLevel,
+      });
+    }
+    if (semPropositoVerdict !== null && !preview && job?.kind === 'inbound_turn') {
+      const conta = await registrarVereditoSemProposito(pool, {
+        organizationId: tenantId,
+        conversationId: input.conversationId,
+        level: semPropositoLevel,
+        falhou: semPropositoVerdict.falhou === true,
+        estagio: currentStage,
+        now: clock(),
+        log: runLog,
+      });
+      if (conta.encerrar) {
+        runLog.info('sem_proposito: veredito repetido — a próxima resposta será vetada', {
+          conversation_id: input.conversationId,
+          vereditos: conta.vereditos,
+        });
+      }
+    }
 
     // Spec 16 §4: a projeção arma quando NENHUMA ferramenta de catálogo entrou —
     // é exatamente o turno em que os ids do contexto não têm uso, e portanto o

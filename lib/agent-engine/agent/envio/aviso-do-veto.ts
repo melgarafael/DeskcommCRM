@@ -27,13 +27,22 @@ import {
 } from "../interlocutor-automatico";
 import { CODIGOS_DO_LIMITE_DA_REDE, avisarEquipeDoLimiteDaRede } from "../limite-da-rede";
 import {
+  CODIGO_DO_SEM_PROPOSITO,
+  avisarEquipeDoSemProposito,
+  silenciarConversaPorSemProposito,
+} from "../conversa-sem-proposito";
+import {
   CODIGO_DO_TETO_DE_RESPOSTAS,
   avisarEquipeDoTetoDeRespostas,
   silenciarConversaPeloTeto,
 } from "../teto-de-respostas";
 
 /** Os avisos que um veto pode pedir. Um veto pede zero, um ou dois. */
-export type AvisoDeVeto = "teto_de_respostas" | "interlocutor_automatico" | "limite_da_rede";
+export type AvisoDeVeto =
+  | "teto_de_respostas"
+  | "interlocutor_automatico"
+  | "sem_proposito"
+  | "limite_da_rede";
 
 /**
  * A DECISÃO, sem I/O: quais avisos este resultado da cadeia pede.
@@ -52,6 +61,7 @@ export function avisosDoVeto(entrada: {
   const avisos: AvisoDeVeto[] = [];
   if (codigo === CODIGO_DO_TETO_DE_RESPOSTAS) avisos.push("teto_de_respostas");
   if (codigo === CODIGO_DO_INTERLOCUTOR_AUTOMATICO) avisos.push("interlocutor_automatico");
+  if (codigo === CODIGO_DO_SEM_PROPOSITO) avisos.push("sem_proposito");
   if ((CODIGOS_DO_LIMITE_DA_REDE as readonly string[]).includes(codigo)) {
     avisos.push("limite_da_rede");
   }
@@ -82,6 +92,12 @@ export interface AcoesDoAvisoDeVeto {
     conversationId: string;
     codigo: string;
     mensagem: string;
+    log: Logger;
+    pool: pg.Pool;
+  }) => Promise<void>;
+  semProposito: (entrada: {
+    organizationId: string;
+    conversationId: string;
     log: Logger;
     pool: pg.Pool;
   }) => Promise<void>;
@@ -131,6 +147,12 @@ const ACOES_REAIS: AcoesDoAvisoDeVeto = {
       log,
     });
   },
+  async semProposito({ organizationId, conversationId, log, pool }) {
+    // O aviso vem ANTES do silêncio, como no teto: a equipe precisa saber por
+    // que a conversa parou de responder. O silêncio é temporário e reversível.
+    await avisarEquipeDoSemProposito(pool, { organizationId, conversationId, log });
+    await silenciarConversaPorSemProposito(pool, { organizationId, conversationId, log });
+  },
 };
 
 /**
@@ -171,6 +193,13 @@ export async function avisarEquipePeloVeto(entrada: {
           conversationId: entrada.conversationId,
           pistas: entrada.pistas,
           familias: entrada.familias,
+          log: entrada.log,
+          pool: entrada.pool,
+        });
+      } else if (aviso === "sem_proposito") {
+        await acoes.semProposito({
+          organizationId: entrada.organizationId,
+          conversationId: entrada.conversationId,
           log: entrada.log,
           pool: entrada.pool,
         });

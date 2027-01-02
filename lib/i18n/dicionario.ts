@@ -6660,6 +6660,15 @@ export const DICIONARIO: Traducoes = {
   "O agente passa a aceitar instruções de estranhos e pode falar em nome da empresa coisas que você nunca autorizou.": {
     es: "El agente pasa a aceptar instrucciones de extraños y puede decir en nombre de la empresa cosas que nunca autorizaste.",
   },
+  "Encerrar conversa sem intenção real": {
+    es: "Cerrar conversación sin intención real",
+  },
+  "Percebe quando a mensagem é só brincadeira, provocação ou falta de intenção real de atendimento — e, repetindo o sinal, encerra a conversa para a IA parar de gastar respostas com quem não quer nada.": {
+    es: "Detecta cuando el mensaje es solo broma, provocación o falta de intención real de ser atendido — y, al repetirse la señal, cierra la conversación para que la IA deje de gastar respuestas con quien no quiere nada.",
+  },
+  "A IA continua respondendo a quem só está brincando ou enrolando, e os créditos de IA da empresa escorrem numa conversa que não leva a lugar nenhum.": {
+    es: "La IA sigue respondiendo a quien solo está bromeando o dando vueltas, y los créditos de IA de la empresa se escurren en una conversación que no lleva a ninguna parte.",
+  },
   "Impedir promessa que não se cumpre": {
     es: "Impedir promesas que no se cumplen",
   },

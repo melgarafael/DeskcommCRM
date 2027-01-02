@@ -95,6 +95,13 @@ import {
   interlocutorAutomaticoGate,
 } from '../agent/interlocutor-automatico';
 import type { QuadroDoInterlocutor } from '../agent/interlocutor-automatico';
+// Conversa sem propósito: a mensagem recebida não tem intenção real de atendimento.
+// Mora em `agent/` pelo mesmo motivo das duas irmãs — a conta é da CONVERSA.
+import {
+  carregarSemPropositoDaConversa,
+  semPropositoGate,
+} from '../agent/conversa-sem-proposito';
+import type { SemPropositoDaConversa } from '../agent/conversa-sem-proposito';
 // Limite de resposta que a REDE impõe (A21, TikTok: 48 h, 10 mensagens, 2 para a
 // equipe). Mora ao lado do teto vizinho, pelo mesmo motivo: a conta é da conversa.
 import {
@@ -251,6 +258,15 @@ export interface GateContext {
    * campo ausente.
    */
   interlocutorAutomatico?: QuadroDoInterlocutor;
+  /**
+   * Conversa sem propósito: quantos vereditos altos desta conversa estão dentro
+   * da janela de 24 h (o classificador de entrada decidiu que a mensagem é só
+   * brincadeira/provocação/sem intenção real). **OPCIONAL, ausente = DESARMADO**
+   * — mesma regra do `tetoDeRespostas` e do `interlocutorAutomatico`: só o
+   * `send_message` do turno de entrada arma. `vereditos: null` = leitura falhou
+   * (passa com `skipped: 'nao_conferido'`).
+   */
+  semProposito?: SemPropositoDaConversa;
   /**
    * O limite de resposta que a REDE da sessão impõe (A21). **AUSENTE = a rede não
    * tem limite próprio medido** (WhatsApp, Instagram, Facebook): o gate registra
@@ -1520,7 +1536,12 @@ const spinningGate: Gate = {
 // mesmo molde, cadência de robô) e cala a conversa com aviso na Central. Desarmado por default;
 // só o turno de entrada arma. O teto conta a CONTAGEM, o limite da rede conta a REDE e este lê o
 // CONTEÚDO recebido — réguas independentes.
-export const BEFORE_SEND_CHAIN_VERSION = 16;
+// v17: insere `semPropositoGate` entre `interlocutor_automatico` e `spinning` — a
+// mensagem recebida não tem intenção real de atendimento (só brincadeira/provocação):
+// o classificador de entrada conta o veredito alto em `conversations.metadata` e o gate
+// veta a resposta quando o padrão se repete (2 em 24 h, negócio sem avanço). Armado só
+// pelo turno de entrada. As irmãs cortam o abuso mecânico; esta lê o CONTEÚDO da pessoa.
+export const BEFORE_SEND_CHAIN_VERSION = 17;
 
 /**
  * Gate 6.3 — CONFERÊNCIA DE FATO (#2231): a afirmação de FATO da resposta
@@ -1567,6 +1588,9 @@ export const factualClaimGate: Gate = {
  *   (3.6) interlocutor_automatico — as mensagens RECEBIDAS nesta conversa têm cara de
  *         atendimento automático: menu repetido, mesma mensagem, mesmo molde,
  *         cadência de robô (#4590, item 2);
+ *   (3.7) sem_proposito — a mensagem recebida é só brincadeira/provocação/sem intenção
+ *         real de atendimento, e o veredito alto se repete (2 em 24 h) num negócio
+ *         que não avançou: a resposta é vetada e a conversa é pausada;
  *   (4) spinning — template idêntico em massa (F2-12);
  *   (5) promise — validação determinística de preço/desconto/parcelamento (F4-01);
  *   (5.5) concessao_sem_lastro — valor ou concessão afirmados como condição que só o cliente trouxe;
@@ -1594,6 +1618,7 @@ export const BEFORE_SEND_GATES: readonly Gate[] = [
   tetoDeRespostasGate,
   limiteDaRedeGate,
   interlocutorAutomaticoGate,
+  semPropositoGate,
   spinningGate,
   promiseGate,
   concessaoSemLastroGate,
@@ -1709,6 +1734,12 @@ export interface RunBeforeSendArgs {
    * onde tirar a amostra.
    */
   interlocutorAutomatico?: { conversationId: string };
+  /**
+   * Arma o `semPropositoGate`: a contagem de vereditos altos desta conversa é
+   * lida sob o MESMO lock do número. AUSENTE (default) = no-op; só o
+   * `send_message` do turno de entrada passa isto, junto do `tetoDeRespostas`.
+   */
+  semProposito?: { conversationId: string };
   now: Date;
   /** injeções de teste (jitter determinístico + espera sem relógio real). */
   rng?: () => number;
@@ -2124,6 +2155,18 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
             log: args.log,
           })
         : undefined;
+    // Conversa sem propósito: a contagem de vereditos, lida sob o MESMO lock do
+    // número (`conversations.metadata`). Nunca lança — leitura falha vira
+    // `vereditos: null` e o gate passa com `nao_conferido`.
+    const semProposito =
+      args.semProposito !== undefined
+        ? await carregarSemPropositoDaConversa(client, {
+            organizationId: args.tenantId,
+            conversationId: args.semProposito.conversationId,
+            now: args.now,
+            log: args.log,
+          })
+        : undefined;
     // A21 — o limite que a REDE impõe à resposta (TikTok), lido SOB o mesmo lock. Rede sem
     // limite medido devolve `undefined` depois de UMA leitura da sessão: nenhum outro canal
     // paga mais que isso.
@@ -2186,6 +2229,7 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
       ...(args.chaveDeRepeticao !== undefined ? { chaveDeRepeticao: args.chaveDeRepeticao } : {}),
       ...(respostasDaConversa !== undefined ? { tetoDeRespostas: respostasDaConversa } : {}),
       ...(quadroDoInterlocutor !== undefined ? { interlocutorAutomatico: quadroDoInterlocutor } : {}),
+      ...(semProposito !== undefined ? { semProposito } : {}),
       ...(limiteDaRede !== undefined ? { limiteDaRede } : {}),
       ...(args.enforceSpinning === false ? { spinningEnforced: false as const } : {}),
       promise: {

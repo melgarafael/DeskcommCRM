@@ -47,6 +47,12 @@ describe("a decisão do aviso é pura", () => {
     ).toEqual(["interlocutor_automatico"]);
   });
 
+  it("veto da conversa sem propósito pede o aviso dela", () => {
+    expect(
+      avisosDoVeto({ status: "vetoed", codigo: "sem_proposito", isPreview: false }),
+    ).toEqual(["sem_proposito"]);
+  });
+
   it.each(["janela_da_rede_fechada", "teto_da_rede", "reserva_da_equipe"])(
     "veto de limite da rede (%s) pede o aviso da rede",
     (codigo) => {
@@ -74,6 +80,7 @@ describe("o executor faz o que a decisão diz — e só isso", () => {
       teto: vi.fn(async () => {}),
       interlocutor: vi.fn(async () => {}),
       limiteDaRede: vi.fn(async () => {}),
+      semProposito: vi.fn(async () => {}),
     } satisfies AcoesDoAvisoDeVeto;
   }
 
@@ -115,6 +122,15 @@ describe("o executor faz o que a decisão diz — e só isso", () => {
       acoes: a,
     });
     expect(a.interlocutor).toHaveBeenCalledWith(expect.objectContaining({ pistas: 3 }));
+  });
+
+  it("aviso da conversa sem propósito aciona só a dele", async () => {
+    const a = acoes();
+    await avisarEquipePeloVeto({ ...base, codigo: "sem_proposito", avisos: ["sem_proposito"], acoes: a });
+    expect(a.semProposito).toHaveBeenCalledTimes(1);
+    expect(a.teto).not.toHaveBeenCalled();
+    expect(a.interlocutor).not.toHaveBeenCalled();
+    expect(a.limiteDaRede).not.toHaveBeenCalled();
   });
 });
 
