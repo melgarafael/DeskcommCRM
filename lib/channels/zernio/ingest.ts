@@ -1161,7 +1161,7 @@ function mimeDoAnexo(tipo: string | undefined): string | null {
  * `messages.type` da mensagem, fora o eco de transmissão. A linha gravada e a
  * prévia da lista leem daqui, para não discordarem sobre o que chegou (#7573).
  */
-function tipoDaMensagem(msg: ZernioInboundMessage): string {
+export function tipoDaMensagem(msg: ZernioInboundMessage): string {
   if (msg.attachments.length > 0) return tipoDoAnexo(msg.attachments[0]?.type);
   if (msg.location) return "location";
   if (msg.anexoSemLink) return tipoDoAnexo(msg.anexoSemLink.type);

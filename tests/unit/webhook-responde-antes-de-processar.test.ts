@@ -603,6 +603,20 @@ describe("o cron reprocessa a entrada aceita que ficou no meio", () => {
     expect(arquivo()[0]).toMatchObject({ status: "processed", error_message: "vencida_efeitos_sem_ia" });
   });
 
+  it("vencida só com mídia: a lista mostra o tipo, como na ingestão, e não «Sem mensagens» (#7573)", async () => {
+    const agora = new Date();
+    semearMensagemNoCrm();
+    const l = linhaAceita(agora, VENCIDA, { texto: "" });
+    const corpo = mensagem("wamid.SINTETICO", "");
+    corpo.message.attachments = [{ type: "image", url: "https://cdn.exemplo.test/foto.jpg" }] as never;
+    Object.assign(l, { raw_body: JSON.stringify(corpo), payload_parsed: corpo });
+
+    await reprocessarEntradasAceitas(admin as never, agora);
+
+    const carimbo = rpcs.chamadas.find((c) => c.fn === "fn_mark_conversation_message");
+    expect(carimbo?.args.p_preview).toBe("Imagem");
+  });
+
   it("quem já estava bloqueado não ganha segunda auditoria", async () => {
     const agora = new Date();
     semearMensagemNoCrm();
