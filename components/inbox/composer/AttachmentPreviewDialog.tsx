@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useImperativeHandle, useMemo, useState, type Ref } from "react";
+import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
 
 import { Button } from "@/components/ui/button";
@@ -68,6 +69,7 @@ export function AttachmentPreviewDialog({
   onRemove,
 }: Props) {
   const t = useT();
+  const tagIdioma = useTagDeIdioma();
   const [caption, setCaption] = useState(legendaInicial ?? "");
   useImperativeHandle(ref, () => ({ lerLegenda: () => caption }), [caption]);
   // A legenda é reposta NA MESMA renderização em que a fila muda, e não num
@@ -149,7 +151,7 @@ export function AttachmentPreviewDialog({
               <FileText size={28} weight="duotone" className="text-primary" aria-hidden />
               <div className="text-sm">
                 <p className="font-medium">{capa.file.name}</p>
-                <p className="text-xs text-muted-foreground">{formatBytes(capa.file.size)}</p>
+                <p className="text-xs text-muted-foreground">{formatBytes(capa.file.size, tagIdioma)}</p>
               </div>
             </div>
           )}

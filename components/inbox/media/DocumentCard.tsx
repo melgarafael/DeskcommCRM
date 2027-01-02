@@ -1,4 +1,5 @@
 "use client";
+import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
 import { DownloadSimple, FileText } from "@/lib/ui/icons";
 import { cn } from "@/lib/utils";
@@ -43,11 +44,12 @@ export function DocumentCard({
   src,
 }: Props) {
   const t = useT();
+  const tagIdioma = useTagDeIdioma();
   const nome = fileName?.trim() || null;
   const extensao = extensaoDoDocumento(mime, storagePath);
   const label =
     nome ?? (extensao ? t("Documento {ext}").replace("{ext}", extensao) : t("Documento"));
-  const tamanho = formatBytes(sizeBytes);
+  const tamanho = formatBytes(sizeBytes, tagIdioma);
   return (
     <div
       className={cn(
