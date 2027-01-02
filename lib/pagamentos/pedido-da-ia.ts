@@ -11,6 +11,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { Actor } from "@/lib/api/handlers/types";
+import { canalGuardaAnexoDoCliente } from "@/lib/channels/capabilities";
 import { comercialExigeHumanoViaSupabase } from "@/lib/escalacao/assunto-comercial";
 import { idiomaDoAviso } from "@/lib/i18n/idioma-do-aviso";
 import { logger } from "@/lib/logger";
@@ -100,11 +101,11 @@ interface Resolvido {
   soSugere: boolean;
 }
 
-/** O pedido com o que a conversa diz do canal. */
-type PedidoNoCanal = PedidoDaIa & { porTelefone: boolean };
+/** O pedido com o que a conversa diz do canal: `comprovanteAqui` = o canal guarda o arquivo do cliente. */
+type PedidoNoCanal = PedidoDaIa & { comprovanteAqui: boolean };
 
 export async function solicitarPagamento(admin: SupabaseClient, pedidoDaIa: PedidoDaIa): Promise<RespostaAoModelo> {
-  let p: PedidoNoCanal = { ...pedidoDaIa, porTelefone: true };
+  let p: PedidoNoCanal = { ...pedidoDaIa, comprovanteAqui: true };
   if (await comercialExigeHumanoViaSupabase(admin, p.organizationId)) {
     return recusa("valores_com_a_equipe", "Nesta empresa, valores e negociação são com a equipe. " + COM_A_EQUIPE);
   }
@@ -117,7 +118,7 @@ export async function solicitarPagamento(admin: SupabaseClient, pedidoDaIa: Pedi
   // tem preço no catálogo, que é público. Proposta mostraria o total de outra pessoa.
   if (!entrega.porTelefone && p.oque.tipo !== "itens") return recusa("canal_sem_numero", "Neste canal a cobrança é feita pela equipe. " + COM_A_EQUIPE);
 
-  p = { ...p, porTelefone: entrega.porTelefone };
+  p = { ...p, comprovanteAqui: canalGuardaAnexoDoCliente(entrega.provider) };
 
   // Uma cobrança por mensagem do cliente: a reexecução do turno cai na mesma chave.
   const pedidaNa = await ultimaDoCliente(admin, p);
@@ -339,7 +340,7 @@ async function abertaIgual(admin: SupabaseClient, p: PedidoDaIa, r: Resolvido): 
 async function entregarAoCliente(admin: SupabaseClient, p: PedidoNoCanal, c: Cobranca): Promise<RespostaAoModelo> {
   const valor = formatCents(c.valor_cents, c.moeda);
   if (c.status !== "pendente") return recusa("cobranca_encerrada", `A cobrança de ${valor} pedida nesta mensagem não está mais aberta. ${COM_A_EQUIPE}`);
-  const textos = mensagensDaCobranca(c, await idiomaDoAviso(admin, p.organizationId), p.porTelefone);
+  const textos = mensagensDaCobranca(c, await idiomaDoAviso(admin, p.organizationId), p.comprovanteAqui);
   let saiu = false;
   try {
     saiu = textos.length > 0 && (await p.entregar(c.id, textos));

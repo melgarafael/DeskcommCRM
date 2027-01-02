@@ -55,6 +55,8 @@ export interface ConversaDaCobranca {
   channelSessionId: string | null;
   /** O canal identifica a pessoa pelo número. */
   porTelefone: boolean;
+  /** O provider da conexão da conversa; `null` = conversa sem canal. */
+  provider: string | null;
 }
 
 interface LinhaDaConversa {
@@ -92,6 +94,7 @@ export async function prepararEntrega(
     impedimento: await impedimentoDaConversa(admin, p, c),
     channelSessionId: c.channel_session_id,
     porTelefone: (PROVIDERS_DE_TELEFONE as readonly string[]).includes(c.channel_sessions?.provider ?? ""),
+    provider: c.channel_sessions?.provider ?? null,
   };
 }
 
@@ -124,7 +127,7 @@ const DIA_CIVIL = (dia: string, idioma: Idioma) =>
 
 /**
  * As mensagens da cobrança, na ordem. Puro: o código que não confere não entra.
- * `comprovanteAqui: false` = o canal não recebe arquivo do cliente (chat do site).
+ * `comprovanteAqui: false` = o canal não guarda arquivo do cliente (chat do site, Telegram).
  */
 export const mensagensDaCobranca = (c: Cobranca, idioma: Idioma, comprovanteAqui = true): string[] =>
   montar(c, idioma, traduzir(c.vence_em ? "{descricao}: {valor}, para pagar até {dia}." : "{descricao}: {valor}.", idioma), comprovanteAqui);

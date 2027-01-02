@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { tabelasEmMemoria } from "@/tests/helpers/tabelas-em-memoria";
 
 import { emOrdemDeEscrita } from "@/lib/agent-engine/agent/fila-de-envio";
+import { CHANNEL_PROVIDER_SOCIAL, DEFAULT_CHANNEL_PROVIDER } from "@/lib/channels/capabilities";
 import { ErroDoProvedor } from "@/lib/erro-do-provedor";
 import { ehCodigoPix } from "@/lib/messaging/codigo-pix";
 
@@ -14,7 +15,7 @@ const h = vi.hoisted(() => ({
   comHumano: false,
   semConta: false,
   avisos: [] as { titulo: string }[],
-  entrega: { contactId: "contato-1", impedimento: null as string | null, channelSessionId: "canal-1", porTelefone: true },
+  entrega: { contactId: "contato-1", impedimento: null as string | null, channelSessionId: "canal-1", porTelefone: true, provider: null as string | null },
 }));
 vi.mock("@/lib/audit", () => ({ audit: async () => {} }));
 vi.mock("@/lib/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
@@ -70,7 +71,7 @@ beforeEach(() => {
   h.semConta = false;
   CONTA.linha.mode = "producao";
   h.avisos.length = 0;
-  h.entrega = { contactId: "contato-1", impedimento: null, channelSessionId: "canal-1", porTelefone: true };
+  h.entrega = { contactId: "contato-1", impedimento: null, channelSessionId: "canal-1", porTelefone: true, provider: DEFAULT_CHANNEL_PROVIDER };
   banco = tabelasEmMemoria(
     {
       organizations: [{ id: ORG, timezone: "UTC", settings: { pagamentos: { prazo_dias: 3 } } }],
@@ -353,13 +354,20 @@ describe("pela chave Pix da empresa", () => {
     expect(h.avisos.map((a) => a.titulo)).toEqual(["A IA cobrou {valor} pela chave Pix da empresa"]);
   });
 
-  it.each([[true], [false]])("com telefone = %s: sai o código do item, e só pede o comprovante ali onde dá para mandar", async (porTelefone) => {
+  // O pedido do comprovante segue o canal que GUARDA o arquivo, não o número: o Instagram
+  // não tem número e guarda o anexo; o chat do site não tem número e só recebe texto.
+  it.each([
+    [DEFAULT_CHANNEL_PROVIDER, true, true],
+    [CHANNEL_PROVIDER_SOCIAL, false, true],
+    ["webchat", false, false],
+  ])("%s: sai o código do item, e só pede o comprovante onde o canal guarda o arquivo", async (provider, porTelefone, pedeComprovante) => {
     h.semConta = true;
     h.entrega.porTelefone = porTelefone;
+    h.entrega.provider = provider;
     comChave();
     expect(await pedir(itens(), { documento: null })).toMatchObject({ situacao: "a_caminho", valor_cents: 15_000 });
     expect(ehCodigoPix(entregues[0]![1]!)).toBe(true);
-    expect(entregues[0]![0]!.includes("mande o comprovante por aqui")).toBe(porTelefone);
+    expect(entregues[0]![0]!.includes("mande o comprovante por aqui")).toBe(pedeComprovante);
   });
 
   it("sem conta, o valor combinado continua com uma pessoa", async () => {
