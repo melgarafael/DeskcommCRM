@@ -70,6 +70,8 @@ CRONS="
 # turno de IA não tem checkpoint nem nota, e nada mais no produto a lê.
 */10 * * * *|60|api/v1/cron/nota-da-equipe
 */5 * * * *|60|api/v1/cron/rodizio-devolucao
+# Encerrar por inatividade: desligado de fábrica; sem empresa com a opção ligada, sai no portão.
+*/5 * * * *|60|api/v1/cron/encerrar-inatividade
 # A FOTO GUARDADA SEM DESCRIÇÃO (MEDIA_VISION_WITHOUT_READER=defer). De 5 em 5
 # minutos: é o prazo para um follow-up, um rascunho ou uma integração passar a ver
 # a descrição da foto que chegou quando a empresa ainda não tinha quem a lesse.

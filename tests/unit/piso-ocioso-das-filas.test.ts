@@ -123,6 +123,7 @@ const CASOS: Caso[] = [
   { rota: "storage-redaction", recurso: "redacao_de_storage", prova: () => estado.podaDaFilaDeRedacao },
   { rota: "handoff-devolucao", recurso: "devolucao_de_handoff", prova: () => estado.consultas.organizations ?? 0 },
   { rota: "rodizio-devolucao", recurso: "devolucao_ao_rodizio", prova: () => estado.consultas.organizations ?? 0 },
+  { rota: "encerrar-inatividade", recurso: "encerramento_por_inatividade", prova: () => estado.consultas.organizations ?? 0 },
   { rota: "channel-health", recurso: "canal_vigiado", prova: () => estado.consultas.channel_sessions ?? 0 },
   { rota: "mcp-oauth-revogacao", recurso: "mcp_a_revogar", prova: () => estado.revogacaoDeMcp },
   { rota: "task-reminder", recurso: "lembrete_de_tarefa", prova: () => estado.consultas.crm_tasks ?? 0 },

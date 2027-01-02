@@ -535,6 +535,32 @@ describe("PR 01 — Encerramento Seguro Condicional (REST + Handler + MCP)", () 
     expect(estado.conversation.status).toBe("open");
   });
 
+  it("14b. Encerramento por inatividade audita como tal, sem pessoa e sem token", async () => {
+    await fecharConversaHandler(
+      createAdminClient() as never,
+      {
+        organization_id: ORG_A,
+        actor: { type: "webhook_source", id: "cron:encerrar-inatividade" },
+        requestId: "req-cron",
+      },
+      CONV_ID,
+      {
+        safeClose: true,
+        expectedRevision: estado.conversation.service_revision,
+        expectedLastInboundAt: estado.conversation.last_inbound_at,
+        porInatividade: { minutos: 30 },
+      },
+    );
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "conversation.closed_by_inactivity",
+        actorUserId: null,
+        actorApiTokenId: null,
+        metadata: expect.objectContaining({ apos_minutos: 30 }),
+      }),
+    );
+  });
+
   it("15. Regressão: fechamento manual legado (sem safe_close) continua usando fn_service_status", async () => {
     const res = await chamarRota({ expected_revision: 3 });
     const json = (await res.json()) as { data: { status: string; service_revision: number } };

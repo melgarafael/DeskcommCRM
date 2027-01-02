@@ -483,7 +483,14 @@ export async function fecharConversaHandler(
   supabase: SupabaseClient,
   ctx: CtxDoComando,
   conversationId: string,
-  opcoes: OpcoesEncerramentoSeguro & { devolverAoAutomatico?: boolean } = {},
+  opcoes: OpcoesEncerramentoSeguro & {
+    devolverAoAutomatico?: boolean;
+    /**
+     * Só o cron `encerrar-inatividade` passa. Muda a AUTORIA da auditoria: não
+     * foi pessoa nem token, e o id do ator do cron não é um uuid de token.
+     */
+    porInatividade?: { minutos: number };
+  } = {},
 ): Promise<ResultadoDoFechamento> {
   const conv = await lerConversa(supabase, ctx, conversationId);
 
@@ -519,9 +526,15 @@ export async function fecharConversaHandler(
       };
     }
 
-    const autor = autorDoAudit(ctx);
+    const autor = opcoes.porInatividade
+      ? { actorUserId: null, actorApiTokenId: null }
+      : autorDoAudit(ctx);
     await audit({
-      action: ctx.actor.type === "user" ? "conversation.closed" : "conversation.closed_by_token",
+      action: opcoes.porInatividade
+        ? "conversation.closed_by_inactivity"
+        : ctx.actor.type === "user"
+          ? "conversation.closed"
+          : "conversation.closed_by_token",
       actorUserId: autor.actorUserId,
       actorApiTokenId: autor.actorApiTokenId,
       organizationId: conv.organization_id,
@@ -530,6 +543,7 @@ export async function fecharConversaHandler(
       requestId: ctx.requestId,
       metadata: {
         safe_close: true,
+        ...(opcoes.porInatividade ? { apos_minutos: opcoes.porInatividade.minutos } : {}),
         ...(opcoes.idempotencyKey ? { idempotency_key: opcoes.idempotencyKey } : {}),
       },
     });

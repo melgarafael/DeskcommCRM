@@ -38,7 +38,9 @@ import { TelefoneDeFichaVazia } from "./_telefoneDeFichaVazia";
 import { NomeInformado } from "./_nomeInformado";
 import { DuplicadosPorNome } from "./_duplicadosPorNome";
 import { AtendenteRemovePessoaSemContato } from "./_atendenteRemovePessoaSemContato";
+import { EncerramentoPorInatividade } from "./_encerramentoPorInatividade";
 import { PesquisaDeSatisfacao } from "./_pesquisaDeSatisfacao";
+import { encerramentoPorInatividade, MINUTOS_SUGERIDOS } from "@/lib/atendimento/encerramento-por-inatividade";
 import {
   fecharPedidosVencidos,
   lerOpcaoDaSatisfacao,
@@ -105,6 +107,7 @@ export default async function AtendimentoSettingsPage() {
   // (`lerOpcaoDaSatisfacao`), e o resultado pela MESMA função da rota
   // `/api/v1/metrics/satisfacao`, com a varredura de vencidos antes.
   const satisfacao = lerOpcaoDaSatisfacao(data?.settings);
+  const inatividade = encerramentoPorInatividade(data?.settings);
   const admin = createAdminClient();
   const setoresLigado = await moduloLigado(admin, "setores");
   // Doc 544 (#6399): a opção só existe para quem tem Empresas e pessoas ligado
@@ -183,6 +186,11 @@ export default async function AtendimentoSettingsPage() {
           podeMudar={podeAdministrarEmpresa(user, activeOrg)}
         />
       )}
+      <EncerramentoPorInatividade
+        ativo={inatividade?.ativo ?? false}
+        minutos={inatividade?.minutos ?? MINUTOS_SUGERIDOS}
+        podeMudar={podeAdministrarEmpresa(user, activeOrg)}
+      />
       <PesquisaDeSatisfacao
         key={activeOrg.orgId}
         ligada={satisfacao.ligado}
