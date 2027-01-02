@@ -30,10 +30,10 @@ const ITENS_NA_PREVIA = 50;
 
 const O_QUE_FAZER_COM_RECUSADOS =
   "Uma pessoa da empresa disse que estes achados não conferem, e por quê. Não quer dizer que o problema não exista: confira de novo antes de " +
-  "repetir um deles, e só repita com prova nova, que não esteja em mensagens_ja_citadas. Se o problema for real, entregue.";
+  "repetir um deles, e só repita com prova nova, que chegou depois das mensagens_ja_citadas. Se o problema for real, entregue.";
 const O_QUE_FAZER_COM_MONITORADOS =
-  "Uma pessoa pediu para vigiar estes achados. Responda sobre cada um ao entregar. Se apareceu de novo, entregue um achado com prova mais nova que " +
-  "mensagens_ja_citadas e ponha o id em monitorados_que_apareceram, dentro dele. Se não apareceu no que você leu, ponha o id em monitorados_que_nao_apareceram.";
+  "Uma pessoa pediu para vigiar estes achados. Responda sobre cada um ao entregar. Se apareceu de novo, entregue um achado da mesma categoria, com " +
+  "prova que chegou depois das mensagens_ja_citadas, e ponha o id em monitorados_que_apareceram, dentro dele. Se não apareceu no que você leu, ponha o id em monitorados_que_nao_apareceram.";
 const achadoAnterior = (a: AchadoRecusado | AchadoMonitorado) => ({
   ...("motivo" in a ? { por_que_nao_confere: textoDoCliente(a.motivo) } : { id: a.id }),
   categoria: a.categoria, titulo: textoDoCliente(a.titulo), explicacao: textoDoCliente(a.explicacao), mensagens_ja_citadas: a.mensagens,
@@ -168,8 +168,9 @@ export const FERRAMENTAS_DO_TRABALHADOR: readonly FerramentaDoTrabalhador[] = [
   definir({
     name: "trabalho_conversas_proximas",
     description:
-      "As próximas conversas desta tarefa que ainda faltam ler, e a cobertura até agora. Chame de novo até acabar. Em ja_recusados " +
-      "vêm achados que a empresa disse que não conferem; em em_monitoramento, os que ela pediu para vigiar.",
+      "As próximas conversas desta tarefa que ainda faltam ler, e a cobertura até agora. Chame de novo até acabar. Só no primeiro " +
+      "lote, antes de você ler, podem vir ja_recusados, achados que a empresa disse que não conferem, e em_monitoramento, os que ela " +
+      "pediu para vigiar. Guarde as duas listas até entregar: elas não se repetem.",
     funcoes: ["analista"],
     inputSchema: { limite: z.number().int().min(1).max(LIMITES.conversasPorLote).default(LIMITES.conversasPorLote) },
     servico: "conversasProximas",

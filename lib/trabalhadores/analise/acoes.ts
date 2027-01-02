@@ -7,6 +7,7 @@ import { LIMITES, TAREFA_ENCERRADA, type CategoriaDeAchado, type SituacaoDaTaref
 import type { AchadoMudou, PedidoSobreAchado } from "../respostas";
 import { ler, RecusaDaAnalise } from "./banco";
 import { idDaTarefaDaEquipe } from "./consulta";
+import { temEmailOuTelefone } from "./texto";
 
 interface Quem {
   admin: SupabaseClient;
@@ -52,6 +53,9 @@ export async function agirNoAchado({ admin, orgId, autor, requestId }: Quem, ach
 
   switch (pedido.acao) {
     case "confere":
+      if (pedido.texto && temEmailOuTelefone(pedido.texto)) {
+        throw new RecusaDaAnalise("dado_de_contato", "Tire telefone, e-mail e números longos da explicação: ela vai para as próximas análises.");
+      }
       await ler(
         "resposta sobre o achado",
         admin.from("trabalhadores_correcoes").upsert(

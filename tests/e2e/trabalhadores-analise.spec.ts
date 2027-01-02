@@ -101,17 +101,18 @@ test("contínua: só a conversa que chegou depois", async ({ page }) => {
   await semSobra();
   await fotografar(page, "2-celular-monitorando");
 
-  // A análise seguinte não o viu: a tela diz em quantas conversas se procurou.
-  await abrirConversa(c, canal, "Cliente fictício satisfeito", [{ de: "cliente", texto: "Obrigado pela ajuda!", ha: 4 }]);
+  // A análise seguinte não o viu: a tela diz em quantas conversas com novidade se procurou, e não quantas releu.
+  // O corte fica três minutos atrás: a mensagem precisa ser mais velha que isso, e mais nova que o corte da análise anterior.
+  await abrirConversa(c, canal, "Cliente fictício satisfeito", [{ de: "cliente", texto: "Obrigado pela ajuda!", ha: 3.02 }]);
   await pedirEAbrir(page, "completa", "frase que ninguém disse");
   await page.goto(original);
-  await expect(tela.getByText(/^Não apareceu nas \d+ conversas lidas na análise de .+ Isso não quer dizer que acabou\./)).toBeVisible();
+  await expect(tela.getByText(/^Não apareceu na única conversa com mensagem nova lida na análise de .+ Isso não quer dizer que acabou\./)).toBeVisible();
   await expect(tela.getByText("Monitorando", { exact: true })).toBeVisible();
   await semSobra();
   await fotografar(page, "2-celular-nao-apareceu");
 
   // A outra o viu: o achado volta a pedir atenção, e cada análise leva à outra.
-  await abrirConversa(c, canal, "Cliente fictício de volta", [{ de: "cliente", texto: "Vocês entregam no domingo?", ha: 4 }]);
+  await abrirConversa(c, canal, "Cliente fictício de volta", [{ de: "cliente", texto: "Vocês entregam no domingo?", ha: 3.02 }]);
   await pedirEAbrir(page, "completa", "entregam no domingo");
   await expect(tela.getByText("Alguém pediu para monitorar isto em outra análise", { exact: false })).toBeVisible();
   await semSobra();

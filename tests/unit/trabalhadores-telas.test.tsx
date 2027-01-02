@@ -901,13 +901,19 @@ describe("Análise", () => {
     cleanup();
     com({ situacao: "monitorando", monitoramento: { ultima: null, tem_rotina: true } });
     montar(<Analise id={uuid(3)} />);
-    await screen.findByText(/^Há uma rotina que lê estas conversas/);
+    await screen.findByText(/^Há uma rotina que pode ler estas conversas/);
+    expect(screen.queryByText(aviso)).toBeNull();
+    // Com o texto apagado, nem uma análise pedida o procura.
+    cleanup();
+    com({ texto: "[redigido]", situacao: "monitorando", monitoramento: { ultima: null, tem_rotina: false } });
+    montar(<Analise id={uuid(3)} />);
+    await screen.findByText("Monitorando");
     expect(screen.queryByText(aviso)).toBeNull();
   });
 
   it.each([
-    [{ apareceu: false, conversas: 1240 }, /^Não apareceu nas 1\.240 conversas lidas na análise de .*21.*\. Isso não quer dizer que acabou\./],
-    [{ apareceu: false, conversas: 1 }, /^Não apareceu na única conversa lida na análise de .*21.*\. Isso não quer dizer que acabou\./],
+    [{ apareceu: false, conversas: 1240 }, /^Não apareceu nas 1\.240 conversas com mensagem nova lidas na análise de .*21.*\. Isso não quer dizer que acabou\./],
+    [{ apareceu: false, conversas: 1 }, /^Não apareceu na única conversa com mensagem nova lida na análise de .*21.*\. Isso não quer dizer que acabou\./],
     [{ apareceu: true, conversas: 8 }, /^Apareceu de novo na análise de .*21/],
   ])("o monitorado mostra a última procura, com link (%o)", async (campos, frase) => {
     const a = analise();
@@ -921,11 +927,16 @@ describe("Análise", () => {
     expect(screen.queryByText("Apareceu de novo") !== null).toBe(campos.apareceu);
   });
 
-  it("o achado que trouxe de volta um monitorado leva à análise anterior", async () => {
+  it("o achado que trouxe de volta monitorados leva a cada análise anterior", async () => {
     const a = analise();
-    s.responder(`get ${caminho}`, { data: { ...a, achados: [{ ...a.achados[0]!, analise_anterior_id: uuid(81) }] } });
+    s.responder(`get ${caminho}`, { data: { ...a, achados: [{ ...a.achados[0]!, analises_anteriores: [uuid(81)] }] } });
     montar(<Analise id={uuid(3)} />);
     expect((await screen.findByRole("link", { name: "Ver a análise anterior" })).getAttribute("href")).toBe(`/app/trabalhadores/analises/${uuid(81)}`);
+    cleanup();
+    s.responder(`get ${caminho}`, { data: { ...a, achados: [{ ...a.achados[0]!, analises_anteriores: [uuid(81), uuid(82)] }] } });
+    montar(<Analise id={uuid(3)} />);
+    const links = await screen.findAllByRole("link", { name: /^Ver a análise anterior \(\d\)$/ });
+    expect(links.map((l) => l.getAttribute("href"))).toEqual([81, 82].map((n) => `/app/trabalhadores/analises/${uuid(n)}`));
   });
 
   it("dizer que não confere exige a correção", async () => {

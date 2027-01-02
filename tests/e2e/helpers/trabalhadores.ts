@@ -481,9 +481,12 @@ export async function lerTudo(e: Execucao): Promise<Leitura[]> {
 /** O mesmo, com os achados que alguém pediu para vigiar, que a entrega precisa responder. */
 async function lerComRetorno(e: Execucao): Promise<{ lidas: Leitura[]; monitorados: string[] }> {
   const lidas: Leitura[] = [];
+  let monitorados: string[] | undefined;
   for (;;) {
     const lote = await e.usar<{ conversas: { conversation_id: string }[]; em_monitoramento?: { achados: { id: string }[] } }>("trabalho_conversas_proximas");
-    if (lote.conversas.length === 0) return { lidas, monitorados: (lote.em_monitoramento?.achados ?? []).map((a) => a.id) };
+    // Só vêm no primeiro lote.
+    monitorados ??= (lote.em_monitoramento?.achados ?? []).map((a) => a.id);
+    if (lote.conversas.length === 0) return { lidas, monitorados };
     for (const { conversation_id } of lote.conversas) {
       const mensagens: MensagemLida[] = [];
       for (let terminou = false; !terminou; ) {

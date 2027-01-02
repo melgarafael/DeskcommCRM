@@ -128,12 +128,14 @@ Não escreva nome, telefone nem outros dados de clientes no pedido.
 
 ### O que a equipe faz com a sua resposta
 
-- **Isso confere?** Se você tocar em **Não** e escrever o que está errado, as próximas análises da empresa recebem a sua explicação e conferem de novo antes de repetir aquele achado. Ele ainda pode voltar, se houver prova nova. Vão as dez correções mais recentes, dos últimos 90 dias. Se outra pessoa disse que o mesmo achado confere, ele não conta como recusado.
-- **Monitorar**: cada análise seguinte que puder ler aquelas conversas procura o problema de novo e responde. Se ele voltou, o achado mostra **Apareceu de novo**, com o link, e volta a pedir atenção. Se não voltou, a tela diz em quantas conversas se procurou, o que não prova que acabou.
+- **Isso confere?** Se você tocar em **Não** e escrever o que está errado, as próximas análises da empresa recebem a sua explicação e conferem de novo antes de repetir aquele achado. Ele ainda pode voltar, se houver prova nova. Vão as dez correções mais recentes, dos últimos 90 dias. Se outra pessoa disse que o mesmo achado confere, ele não conta como recusado. Não escreva telefone nem e-mail na explicação: a tela recusa.
+- **Monitorar**: cada análise seguinte que puder ler aquelas conversas procura o problema de novo e responde. Se ele voltou, o achado mostra **Apareceu de novo**, com o link, e volta a pedir atenção. Se não voltou, a tela diz em quantas conversas com mensagem nova se procurou, o que não prova que acabou. Mensagem que uma análise anterior já podia ler não conta.
 
-Monitorar não cria rotina. Sem uma rotina ligada que leia aquelas conversas, a tela avisa que nada vai vigiar até alguém pedir outra análise.
+Monitorar não cria rotina. Sem uma rotina ligada que possa ler aquelas conversas, a tela avisa que nada vai vigiar até alguém pedir outra análise.
 
-Cada análise procura até 20 achados monitorados. Se houver mais, os procurados há mais tempo vêm primeiro.
+Cada análise procura até 20 achados monitorados, escolhidos entre os 200 mais novos: desses, os procurados há mais tempo vêm primeiro.
+
+Apagar os dados de um cliente também apaga o texto das análises que receberam achados das conversas dele.
 
 ## Aprovar e desfazer
 

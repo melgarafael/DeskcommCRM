@@ -397,19 +397,21 @@ function Monitoramento({ achado: a }: { achado: AchadoDaAnalise }) {
   const frase = ultima?.apareceu
     ? t("Apareceu de novo na análise de {quando}.")
     : ultima?.conversas === 1
-      ? t("Não apareceu na única conversa lida na análise de {quando}. Isso não quer dizer que acabou.")
-      : t("Não apareceu nas {n} conversas lidas na análise de {quando}. Isso não quer dizer que acabou.");
+      ? t("Não apareceu na única conversa com mensagem nova lida na análise de {quando}. Isso não quer dizer que acabou.")
+      : t("Não apareceu nas {n} conversas com mensagem nova lidas na análise de {quando}. Isso não quer dizer que acabou.");
   const procura = ultima && frase.replace("{n}", ultima.conversas.toLocaleString(tag)).replace("{quando}", dataHora(ultima.em, tag, fuso));
+  const anteriores = a.analises_anteriores ?? [];
   const ver = (id: string, rotulo: string) => (
-    <Link href={`/app/trabalhadores/analises/${id}`} className="underline underline-offset-4">
+    <Link key={id} href={`/app/trabalhadores/analises/${id}`} className="underline underline-offset-4">
       {rotulo}
     </Link>
   );
   return (
     <>
-      {a.analise_anterior_id ? (
-        <p className="text-sm">
-          {t("Alguém pediu para monitorar isto em outra análise, e apareceu de novo.")} {ver(a.analise_anterior_id, t("Ver a análise anterior"))}
+      {anteriores.length > 0 ? (
+        <p className="flex flex-wrap gap-x-2 text-sm">
+          <span>{t("Alguém pediu para monitorar isto em outra análise, e apareceu de novo.")}</span>
+          {anteriores.map((id, i) => ver(id, `${t("Ver a análise anterior")}${anteriores.length > 1 ? ` (${i + 1})` : ""}`))}
         </p>
       ) : null}
       {ultima ? (
@@ -417,12 +419,13 @@ function Monitoramento({ achado: a }: { achado: AchadoDaAnalise }) {
           {procura} {ver(ultima.analise_id, t("Ver essa análise"))}
         </p>
       ) : null}
-      {a.situacao === "monitorando" && a.monitoramento ? (
+      {/* Com o texto apagado, nenhuma análise recebe o achado, nem se alguém pedir. */}
+      {a.situacao === "monitorando" && a.monitoramento && !apagado(a.texto) ? (
         a.monitoramento.tem_rotina ? (
-          <p className="text-sm text-text-muted">{t("Há uma rotina que lê estas conversas. As próximas análises dela procuram isto de novo.")}</p>
+          <p className="text-sm text-text-muted">{t("Há uma rotina que pode ler estas conversas. As próximas análises dela procuram isto nas mensagens novas.")}</p>
         ) : (
           <p className="text-sm text-warning-fg">
-            {t("Nada vai vigiar isto até alguém pedir outra análise: nenhuma rotina ligada lê estas conversas.")}{" "}
+            {t("Nada vai vigiar isto até alguém pedir outra análise: nenhuma rotina ligada pode ler estas conversas.")}{" "}
             <Link href="/app/trabalhadores/rotinas" className="underline underline-offset-4">
               {t("Abrir as rotinas")}
             </Link>

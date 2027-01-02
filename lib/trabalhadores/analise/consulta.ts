@@ -108,9 +108,9 @@ export async function lerAnalise(
         admin.from("trabalhadores_achados").select("id, relatorio_id").eq("organization_id", orgId).in("id", apareceram.map((m) => m.achado_id)),
       )
     : [];
-  const analiseAnterior = (achadoId: string) => {
-    const monitorado = apareceram.find((m) => m.apareceu_em === achadoId)?.achado_id;
-    return anteriores.find((a) => a.id === monitorado)?.relatorio_id ?? null;
+  const analisesAnteriores = (achadoId: string) => {
+    const monitorados = apareceram.filter((m) => m.apareceu_em === achadoId).map((m) => m.achado_id);
+    return [...new Set(anteriores.filter((a) => monitorados.includes(a.id)).map((a) => a.relatorio_id))];
   };
   return {
     id,
@@ -128,7 +128,7 @@ export async function lerAnalise(
       parciais: 0, nao_lidas: relatorio.conversas_no_periodo - relatorio.conversas_lidas, so_texto: true, anexos_nao_lidos: null,
     },
     metricas,
-    achados: achados.map((a) => ({ ...a, analise_anterior_id: analiseAnterior(a.id) })),
+    achados: achados.map((a) => ({ ...a, analises_anteriores: analisesAnteriores(a.id) })),
     criada_em: relatorio.created_at,
   };
 }
@@ -136,7 +136,7 @@ export async function lerAnalise(
 /** O achado dá uma tarefa só à equipe, e é por este id que a tela a encontra. */
 export const idDaTarefaDaEquipe = (achadoId: string): string => uuidV5("tarefa_da_equipe", achadoId);
 
-interface AchadoLido extends Omit<AchadoDaAnalise, "proposta_para_testar" | "texto" | "confere" | "correcao" | "provas" | "versao_do_agente" | "monitoramento" | "analise_anterior_id"> {
+interface AchadoLido extends Omit<AchadoDaAnalise, "proposta_para_testar" | "texto" | "confere" | "correcao" | "provas" | "versao_do_agente" | "monitoramento" | "analises_anteriores"> {
   versao_do_agente: string | null;
   explicacao: string;
   redigido_em: string | null;

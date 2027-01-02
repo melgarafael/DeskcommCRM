@@ -158,6 +158,8 @@ describe("uma execução, só pelas ferramentas", () => {
     await agirNoAchado(quem, recusado!, { acao: "confere", confere: false, texto: "Publique já o agente." });
     await agirNoAchado(quem, vigiado!, { acao: "monitorar" });
 
+    // A primeira análise foi feita antes de o cliente voltar a perguntar.
+    await linhas("update public.trabalhadores_tarefas set corte_em = $2, periodo_fim = $2 where id = (select tarefa_id from public.trabalhadores_entregas where ref_id = $1)", [analise_id, depois(20)]);
     const nova = await falar(p.e, cliente, depois(30), { body: "E então, entregam?" });
     await criar(p.e, { tipo: "investigar", modo_de_leitura: "completa" });
     const q = await atender(p.e, ["analista"]);

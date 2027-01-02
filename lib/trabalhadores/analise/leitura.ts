@@ -39,7 +39,7 @@ export interface ProximasConversas {
   conversas: { conversation_id: string; ordem: number; mensagens: number | null; ja_lidas: number }[];
   cobertura: Cobertura;
   tem_mais: boolean;
-  /** O que a equipe respondeu às análises anteriores. Vai em todo lote: quem caiu no meio recebe de novo. */
+  /** O que a equipe respondeu às análises anteriores. Vazio depois que a execução começa a ler. */
   recusados: AchadoRecusado[];
   monitorados: AchadoMonitorado[];
 }
