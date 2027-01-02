@@ -82,6 +82,14 @@ export interface OpcoesDoDubleDoHandler {
    * revogado, leitura caída): o rótulo cai para "Integração".
    */
   tokenName?: string | null;
+  /**
+   * Inscrições de follow-up do contato — a cadência que a fala do humano pausa
+   * (#6430, decisão A). `ponteiros` dizem o `handoff_policy` de cada fluxo
+   * (ausente = `pause`, o default da coluna, como no PostgREST real).
+   */
+  enrollments?: LinhaDoDuble[];
+  /** `followup_flow_pointers`: `id`, `handoff_policy` … lidos junto da cadência. */
+  ponteiros?: LinhaDoDuble[];
 }
 
 export interface RetornoDoDubleDoHandler {
@@ -186,7 +194,7 @@ export function criarDubleDoHandler(
   opcoes: OpcoesDoDubleDoHandler,
 ): RetornoDoDubleDoHandler {
   const capturas: CapturasDoDubleDoHandler = {
-    patches: { conversations: [], messages: [], contacts: [] },
+    patches: { conversations: [], messages: [], contacts: [], followup_enrollments: [] },
     filtros: {
       conversations: [],
       messages: [],
@@ -196,8 +204,10 @@ export function criarDubleDoHandler(
       organizations: [],
       calendar_appointments: [],
       api_tokens: [],
+      followup_enrollments: [],
+      followup_flow_pointers: [],
     },
-    inserts: { messages: [] },
+    inserts: { messages: [], followup_enrollment_events: [] },
     selects: {
       conversations: [],
       messages: [],
@@ -206,6 +216,8 @@ export function criarDubleDoHandler(
       organizations: [],
       ai_agents: [],
       api_tokens: [],
+      contacts: [],
+      followup_enrollments: [],
     },
     rpcs: [],
   };
@@ -295,6 +307,113 @@ export function criarDubleDoHandler(
           }),
         };
         return cadeia;
+      }
+
+      if (tabela === "followup_enrollments") {
+        // A cadência do contato (#6430): `select` filtra o que a leitura pede,
+        // `update` é aplicado nas linhas e capturado em `capturas.patches` para
+        // o teste medir o patch (status/next_eval_at/claimed_until/updated_at).
+        const cadencia = (opcoes.enrollments ?? []).map((r) => ({ ...r }));
+        const filtra = (
+          eqs: Array<[string, unknown]>,
+          listas: Array<[string, unknown[]]>,
+        ) => (linha: LinhaDoDuble) =>
+          eqs.every(([c, v]) => linha[c] === v) && listas.every(([c, vs]) => vs.includes(linha[c]));
+        return {
+          select: (colunas = "") => {
+            capturas.selects.followup_enrollments = capturas.selects.followup_enrollments ?? [];
+            capturas.selects.followup_enrollments.push(colunas);
+            const eqs: Array<[string, unknown]> = [];
+            const listas: Array<[string, unknown[]]> = [];
+            const cadeia = {
+              eq: (coluna: string, valor: unknown) => {
+                eqs.push([coluna, valor]);
+                capturas.filtros.followup_enrollments!.push({ coluna, valor });
+                return cadeia;
+              },
+              in: (coluna: string, valores: unknown[]) => {
+                listas.push([coluna, valores]);
+                capturas.filtros.followup_enrollments!.push({ coluna, valor: valores });
+                return cadeia;
+              },
+              then: (
+                resolve: (v: { data: LinhaDoDuble[]; error: null }) => unknown,
+                reject?: (e: unknown) => unknown,
+              ) =>
+                Promise.resolve({
+                  data: cadencia.filter(filtra(eqs, listas)).map((r) => ({ ...r })),
+                  error: null,
+                }).then(resolve, reject),
+            };
+            return cadeia;
+          },
+          update: (patch: LinhaDoDuble) => {
+            capturas.patches.followup_enrollments!.push(patch);
+            const eqs: Array<[string, unknown]> = [];
+            const cadeia = {
+              eq: (coluna: string, valor: unknown) => {
+                eqs.push([coluna, valor]);
+                capturas.filtros.followup_enrollments!.push({ coluna, valor });
+                return cadeia;
+              },
+              then: (
+                resolve: (v: { error: null }) => unknown,
+                reject?: (e: unknown) => unknown,
+              ) => {
+                for (const linha of cadencia.filter(filtra(eqs, []))) Object.assign(linha, patch);
+                return Promise.resolve({ error: null }).then(resolve, reject);
+              },
+            };
+            return cadeia;
+          },
+        };
+      }
+
+      if (tabela === "followup_flow_pointers") {
+        // `handoff_policy` de cada fluxo (ausente = `pause`, default da coluna).
+        const ponteiros = opcoes.ponteiros ?? [];
+        const eqs: Array<[string, unknown]> = [];
+        const listas: Array<[string, unknown[]]> = [];
+        const cadeia = {
+          select: () => cadeia,
+          eq: (coluna: string, valor: unknown) => {
+            eqs.push([coluna, valor]);
+            capturas.filtros.followup_flow_pointers!.push({ coluna, valor });
+            return cadeia;
+          },
+          in: (coluna: string, valores: unknown[]) => {
+            listas.push([coluna, valores]);
+            capturas.filtros.followup_flow_pointers!.push({ coluna, valor: valores });
+            return cadeia;
+          },
+          then: (
+            resolve: (v: { data: LinhaDoDuble[]; error: null }) => unknown,
+            reject?: (e: unknown) => unknown,
+          ) =>
+            Promise.resolve({
+              data: ponteiros.filter(
+                (l) =>
+                  eqs.every(([c, v]) => l[c] === v) && listas.every(([c, vs]) => vs.includes(l[c])),
+              ),
+              error: null,
+            }).then(resolve, reject),
+        };
+        return cadeia;
+      }
+
+      if (tabela === "followup_enrollment_events") {
+        // A trilha idempotente da pausa (`handoff_paused`).
+        return {
+          insert: (row: LinhaDoDuble) => {
+            capturas.inserts.followup_enrollment_events!.push(row);
+            return {
+              then: (
+                resolve: (v: { error: null }) => unknown,
+                reject?: (e: unknown) => unknown,
+              ) => Promise.resolve({ error: null }).then(resolve, reject),
+            };
+          },
+        };
       }
 
       if (tabela === "meta_templates") {
@@ -416,27 +535,47 @@ export function criarDubleDoHandler(
             return cadeiaAguardavel("contacts", capturas);
           },
           // A leitura de nomes (#5879): `eq` + `in` + `is` + `limit`, filtrando
-          // as linhas de `opcoes.contatos` como o PostgREST filtraria.
-          select: () => {
+          // as linhas de `opcoes.contatos` como o PostgREST faria. `maybeSingle`
+          // e `then` existem porque a pausa da cadência (#6430) lê o telefone
+          // do contato por aqui (`idsDoContatoEGemeos`).
+          select: (colunas = "") => {
+            capturas.selects.contacts!.push(colunas);
             const eqs: Array<[string, unknown]> = [];
-            let dentro: [string, unknown[]] | null = null;
+            const dentro: Array<[string, unknown[]]> = [];
+            const nulos: string[] = [];
+            const filtra = (linha: LinhaDoDuble) =>
+              eqs.every(([c, v]) => linha[c] === v) &&
+              dentro.every(([c, vs]) => vs.includes(linha[c])) &&
+              nulos.every((c) => linha[c] === null || linha[c] === undefined);
             const leitura = {
               eq: (coluna: string, valor: unknown) => {
                 eqs.push([coluna, valor]);
                 return leitura;
               },
               in: (coluna: string, valores: unknown[]) => {
-                dentro = [coluna, valores];
+                dentro.push([coluna, valores]);
                 return leitura;
               },
-              is: () => leitura,
-              limit: async () => ({
-                data: (opcoes.contatos ?? []).filter(
-                  (linha) =>
-                    eqs.every(([c, v]) => linha[c] === v) && (!dentro || dentro[1].includes(linha[dentro[0]])),
-                ),
+              is: (coluna: string, valor: unknown) => {
+                if (valor === null) nulos.push(coluna);
+                return leitura;
+              },
+              limit: async (n = 0) => ({
+                data: (opcoes.contatos ?? []).filter(filtra).slice(0, n || undefined),
                 error: null,
               }),
+              maybeSingle: async () => ({
+                data: (opcoes.contatos ?? []).find(filtra) ?? null,
+                error: null,
+              }),
+              then: (
+                resolve: (v: { data: LinhaDoDuble[]; error: null }) => unknown,
+                reject?: (e: unknown) => unknown,
+              ) =>
+                Promise.resolve({
+                  data: (opcoes.contatos ?? []).filter(filtra),
+                  error: null,
+                }).then(resolve, reject),
             };
             return leitura;
           },

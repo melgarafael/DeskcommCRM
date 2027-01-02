@@ -631,15 +631,72 @@ async function acordarPorInbound(
   );
 }
 
-// ---- reação 2: ai.handoff_triggered (aberto) -------------------------------
+// ---- a MESMA regra para o handoff formal e para a fala do humano (#6430) ---
 
 /**
+ * PASSAGEM PARA HUMANO — a regra ÚNICA, usada pelos dois caminhos:
+ *
+ *   1. `reactToHandoffOpen` (handoff FORMAL da IA, `ai.handoff_triggered`),
+ *      logo abaixo; e
+ *   2. `pausarCadenciasPelaFalaHumana` (uma pessoa da equipe enviou mensagem
+ *      ao contato pelo CRM, `app/api/v1/messages/_handler.ts`), decisão A do
+ *      mantenedor na #6430: em vez de TRAVAR o Atendente, a fala dele pausa a
+ *      cadência daquele contato — como já acontece na passagem formal.
+ *
  * Escopo deliberadamente por CONTATO, não por conversa: `LiveEnrollmentRef`
  * não carrega `conversation_id` (um contato pode ter enrollments vivos sem
  * conversa associada — gatilho manual/silêncio) e um handoff numa conversa
  * pausa TODOS os fluxos vivos do contato, não só um vinculado àquela
  * conversa específica — o humano está atendendo a PESSOA, não um canal.
+ *
+ * `escopo` compõe a chave de idempotência (o id do evento de origem no
+ * handoff formal; o id da mensagem humana na fala da equipe), para o mesmo
+ * fato nunca pausar duas vezes e uma fala NOVA depois de uma retomada poder
+ * pausar de novo.
  */
+async function pausarCadenciasPorPassagemParaHumano(
+  db: ReactivityAdminClient,
+  input: { organizationId: string; contactId: string; escopo: string; clock: () => Date },
+): Promise<number> {
+  const live = await db.loadLiveEnrollmentsForContact(input.organizationId, input.contactId);
+  let reacted = 0;
+  for (const e of live) {
+    if (e.handoff_policy === "allow") continue;
+
+    if (e.handoff_policy === "cancel") {
+      const key = `${input.escopo}:${e.id}:reactivity_handoff_cancel`;
+      const applied = await applyStep(
+        db,
+        input.organizationId,
+        e,
+        key,
+        "reactivity_handoff_cancel",
+        { reason: "handoff_triggered" },
+        cancelPatch(input.clock, "handoff", "handoff_triggered"),
+      );
+      if (applied) reacted++;
+      continue;
+    }
+
+    // 'pause' — anti-Tomik: paused_handoff SÓ existe com consumidor capaz de
+    // retomar (`ai.handoff_resolved`, `reactToHandoffClose` abaixo).
+    const key = `${input.escopo}:${e.id}:handoff_paused`;
+    const applied = await applyStep(
+      db,
+      input.organizationId,
+      e,
+      key,
+      "handoff_paused",
+      { prior_status: e.status },
+      { status: "paused_handoff", next_eval_at: null, claimed_until: null, updated_at: input.clock().toISOString() },
+    );
+    if (applied) reacted++;
+  }
+  return reacted;
+}
+
+// ---- reação 2: ai.handoff_triggered (aberto) -------------------------------
+
 async function reactToHandoffOpen(
   db: ReactivityAdminClient,
   clock: () => Date,
@@ -652,41 +709,39 @@ async function reactToHandoffOpen(
     strOrNull(row.payload.contact_id) ?? (await db.loadConversationContactId(row.organization_id, conversationId));
   if (!contactId) return { matched: true, reacted: 0 };
 
-  const live = await db.loadLiveEnrollmentsForContact(row.organization_id, contactId);
-  let reacted = 0;
-  for (const e of live) {
-    if (e.handoff_policy === "allow") continue;
-
-    if (e.handoff_policy === "cancel") {
-      const key = `reactivity:${row.id}:${e.id}:reactivity_handoff_cancel`;
-      const applied = await applyStep(
-        db,
-        row.organization_id,
-        e,
-        key,
-        "reactivity_handoff_cancel",
-        { reason: "handoff_triggered" },
-        cancelPatch(clock, "handoff", "handoff_triggered"),
-      );
-      if (applied) reacted++;
-      continue;
-    }
-
-    // 'pause' — anti-Tomik: paused_handoff SÓ existe com este consumidor
-    // (ai.handoff_resolved, reactToHandoffClose abaixo) capaz de retomar.
-    const key = `reactivity:${row.id}:${e.id}:handoff_paused`;
-    const applied = await applyStep(
-      db,
-      row.organization_id,
-      e,
-      key,
-      "handoff_paused",
-      { prior_status: e.status },
-      { status: "paused_handoff", next_eval_at: null, claimed_until: null, updated_at: clock().toISOString() },
-    );
-    if (applied) reacted++;
-  }
+  const reacted = await pausarCadenciasPorPassagemParaHumano(db, {
+    organizationId: row.organization_id,
+    contactId,
+    escopo: `reactivity:${row.id}`,
+    clock,
+  });
   return { matched: true, reacted };
+}
+
+/**
+ * A FALA DO HUMANO PAUSA A CADÊNCIA DAQUELE CONTATO (#6430, decisão A do
+ * mantenedor no CR do #6545).
+ *
+ * Em vez de recusar o envio e a movimentação do card do Atendente enquanto a
+ * IA conduz a retomada, quem escreve ao contato pelo CRM pausa a cadência
+ * viva dele — a MESMA regra da passagem formal da IA (`ai.handoff_triggered`),
+ * inclusive a `handoff_policy` do fluxo. A resposta pela tela e o envio em
+ * nome de uma pessoa entram aqui; a IA, a automação e o sistema não (a
+ * cadência é deles). Falha nesta pausa não derruba o envio: quem chama
+ * registra o aviso.
+ */
+export async function pausarCadenciasPelaFalaHumana(
+  admin: SupabaseClient,
+  input: { organizationId: string; contactId: string | null | undefined; messageId?: string | null; agora?: Date },
+): Promise<number> {
+  if (!input.contactId) return 0;
+  const db = createSupabaseReactivityClient(admin);
+  return pausarCadenciasPorPassagemParaHumano(db, {
+    organizationId: input.organizationId,
+    contactId: input.contactId,
+    escopo: `fala-humana:${input.messageId ?? "sem-id"}`,
+    clock: () => input.agora ?? new Date(),
+  });
 }
 
 // ---- reação 3: ai.handoff_resolved (fechado) -------------------------------
