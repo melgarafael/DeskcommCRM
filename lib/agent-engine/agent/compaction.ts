@@ -37,7 +37,7 @@ import {
   type LeadContextMessage,
 } from '../edge/crm/get-lead-context';
 import { applySaveLeadNote } from './lead-notes';
-import { falaDoMotor, type Idioma } from './idioma-do-turno';
+import { falaSoEmTurco, type Idioma } from './idioma-do-turno';
 
 /** Knobs da compaction (env COMPACTION_*; defaults conservadores no .env.example). */
 export interface CompactionKnobs {
@@ -117,15 +117,15 @@ function extractJson(text: string): unknown {
  * (nunca o transcript integral) e o que carrega compromissos/objeções/estágio ao próximo turno.
  */
 export function renderCompactedSummary(c: CompactionOutput, idioma: Idioma = 'pt-BR'): string {
-  const textoDoTurno = (texto: string) => falaDoMotor(texto, idioma === 'tr' ? idioma : 'pt-BR');
+  const linha = (frase: string, texto: string) => falaSoEmTurco(frase, idioma, { texto });
   const parts: string[] = [];
   const summary = c.rolling_summary.trim();
   if (summary) parts.push(summary);
-  if (c.stage) parts.push(textoDoTurno('Estágio do funil: {texto}.').replace('{texto}', () => c.stage!));
-  if (c.commitments.length > 0) parts.push(textoDoTurno('Compromissos: {texto}.').replace('{texto}', () => c.commitments.join('; ')));
-  if (c.objections.length > 0) parts.push(textoDoTurno('Objeções do lead: {texto}.').replace('{texto}', () => c.objections.join('; ')));
+  if (c.stage) parts.push(linha('Estágio do funil: {texto}.', c.stage));
+  if (c.commitments.length > 0) parts.push(linha('Compromissos: {texto}.', c.commitments.join('; ')));
+  if (c.objections.length > 0) parts.push(linha('Objeções do lead: {texto}.', c.objections.join('; ')));
   if (c.personal_data.length > 0)
-    parts.push(textoDoTurno('Dados pessoais citados: {texto}.').replace('{texto}', () => c.personal_data.join('; ')));
+    parts.push(linha('Dados pessoais citados: {texto}.', c.personal_data.join('; ')));
   return parts.length > 0 ? parts.join('\n') : '—';
 }
 
@@ -152,10 +152,10 @@ function buildTranscriptMessage(
   idioma: Idioma,
 ): string {
   return [
-    falaDoMotor('## Resumo acumulado até aqui', idioma),
+    falaSoEmTurco('## Resumo acumulado até aqui', idioma),
     previousSummary.trim() || '—',
     '',
-    falaDoMotor('## Conversa a processar (transcript)', idioma),
+    falaSoEmTurco('## Conversa a processar (transcript)', idioma),
     JSON.stringify(context),
     '',
     instruction,
@@ -204,7 +204,7 @@ async function runFlush(
           content: buildTranscriptMessage(
             args.context,
             args.previousSummary,
-            falaDoMotor(FLUSH_INSTRUCTION, args.idioma),
+            falaSoEmTurco(FLUSH_INSTRUCTION, args.idioma),
             args.idioma,
           ),
         },
@@ -272,7 +272,7 @@ export async function maybeCompact(
     noteSink?: (note: { headline: string; body: string }) => void;
   },
 ): Promise<CompactionOutput | null> {
-  const idioma: Idioma = args.idioma === 'tr' ? args.idioma : 'pt-BR';
+  const idioma = args.idioma ?? 'pt-BR';
   if (args.context.messages.length < args.knobs.triggerMessages) {
     return null;
   }
@@ -314,7 +314,7 @@ export async function maybeCompact(
           content: buildTranscriptMessage(
             args.context,
             args.previousSummary,
-            falaDoMotor(COMPACTION_INSTRUCTION, idioma),
+            falaSoEmTurco(COMPACTION_INSTRUCTION, idioma),
             idioma,
           ),
         },
