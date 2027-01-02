@@ -38,6 +38,7 @@ import { adaptador, modoDoProvedor } from "@/lib/cobranca/provedores";
 import { baseDeTesteDaCobranca } from "@/lib/cobranca/provedores/base-de-teste";
 import { ErroDoProvedor } from "@/lib/cobranca/provedores/contrato";
 import { credencialDaChave } from "@/lib/cobranca/provedores/efi";
+import { credencialDoPolar } from "@/lib/cobranca/provedores/polar";
 import { aplicarRegua } from "@/lib/cobranca/sincronizar";
 import { urlDoWebhookDaCobranca } from "@/lib/cobranca/url";
 import { PROVEDORES_DE_COBRANCA, type ProvedorDeCobranca } from "@/lib/cobranca/vocabulario";
@@ -62,6 +63,7 @@ const CREDENCIAIS: Record<ProvedorDeCobranca, { chave: string; segredo: string }
   stripe: { chave: "STRIPE_SECRET_KEY", segredo: "STRIPE_WEBHOOK_SECRET" },
   asaas: { chave: "ASAAS_API_KEY", segredo: "ASAAS_WEBHOOK_TOKEN" },
   efi: { chave: "EFI_CLIENT", segredo: "EFI_WEBHOOK_TOKEN" },
+  polar: { chave: "POLAR_ACCESS_TOKEN", segredo: "POLAR_WEBHOOK_SECRET" },
 };
 
 type MotivoDaRecusa = "chave_invalida" | "sem_permissao" | "provedor_fora" | "modo_divergente";
@@ -84,6 +86,12 @@ const MOTIVO_DA_RECUSA: Record<ProvedorDeCobranca, Record<MotivoDaRecusa, string
     sem_permissao: "Esta aplicação do Efi não tem a API de Cobranças habilitada. No painel do Efi, edite a aplicação e ative a API de Cobranças.",
     provedor_fora: "O Efi não respondeu. Tente de novo em alguns minutos.",
     modo_divergente: "Com o endereço de teste ligado, só vale a credencial de homologação (comece com teste:).",
+  },
+  polar: {
+    chave_invalida: "O Polar não aceitou este token. Confira se copiou o token inteiro e se ele é do ambiente escolhido: o token do sandbox não vale em produção, e o de produção não vale no sandbox.",
+    sem_permissao: "Este token do Polar não tem as permissões da cobrança. Crie outro token de organização marcando leitura e escrita de clientes, produtos, checkouts, assinaturas, sessões de cliente e webhooks, e leitura de pedidos.",
+    provedor_fora: "O Polar não respondeu. Tente de novo em alguns minutos.",
+    modo_divergente: "Com o endereço de teste ligado, só vale o token do sandbox do Polar.",
   },
 };
 
@@ -115,6 +123,14 @@ export async function POST(req: NextRequest) {
     return fail(
       "chave_recusada",
       "A credencial do Efi vai no formato ambiente:client_id:client_secret — por exemplo teste:1a2b3c4d5e6f:9f8e7d6c5b4a. O ambiente é teste (homologação) ou producao.",
+      422,
+      { requestId, details: { motivo: "chave_formato_invalido" } },
+    );
+  }
+  if (provedor === "polar" && credencialDoPolar(chave) === null) {
+    return fail(
+      "chave_recusada",
+      "O token do Polar é o token de ORGANIZAÇÃO, que começa com polar_oat_. Crie um nas configurações da organização no Polar, em Access Tokens, e cole aqui.",
       422,
       { requestId, details: { motivo: "chave_formato_invalido" } },
     );

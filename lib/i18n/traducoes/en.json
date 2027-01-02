@@ -17014,5 +17014,15 @@
   "Limite máximo de etapas do fluxo atingido": "Maximum number of flow steps reached",
   "{media} de 5 · 1 resposta": "{media} out of 5 · 1 response",
   "1 resultado em:": "1 result in:",
-  "{n} resultados em:": "{n} results in:"
+  "{n} resultados em:": "{n} results in:",
+  "Token de organização do Polar": "Polar organization token",
+  "Ambiente do Polar": "Polar environment",
+  "Sandbox (teste, nenhum pagamento é real)": "Sandbox (test, no payment is real)",
+  "Produção (pagamentos reais)": "Production (real payments)",
+  "O Polar só avisa pagamentos num endereço https público (ex.: https://crm.example.com). Configure o domínio do sistema com HTTPS e volte aqui.": "Polar only sends payment notices to a public https address (e.g. https://crm.example.com). Set up the system domain with HTTPS and come back here.",
+  "cobra o cartão em dólar todo mês e cuida dos impostos da venda (merchant of record). Serve para clientes fora do Brasil e repassa o dinheiro também a contas de fora. Planos só em USD.": "charges the card in dollars every month and handles the sales taxes (merchant of record). Works for customers outside Brazil and also pays out to accounts abroad. Plans in USD only.",
+  "No Polar: configurações da organização › Access Tokens › New token, com leitura e escrita de clientes, produtos, checkouts, assinaturas, sessões de cliente e webhooks, e leitura de pedidos. Comece pelo sandbox (sandbox.polar.sh, conta separada); troque pelo token de produção quando a compra de teste der certo.": "In Polar: organization settings › Access Tokens › New token, with read and write access to customers, products, checkouts, subscriptions, customer sessions and webhooks, and read access to orders. Start with the sandbox (sandbox.polar.sh, a separate account); switch to the production token once the test purchase works.",
+  "Nesse dia, {valor} serão cobrados no seu cartão e a sua conta continua funcionando sem interrupção. Se quiser cancelar, faça isso antes dessa data em «Plano e cobrança» e nada será cobrado.": "On that day, {valor} will be charged to your card and your account keeps working without interruption. If you want to cancel, do it before that date in “Plan and billing” and nothing will be charged.",
+  "{valor} mais impostos": "{valor} plus tax",
+  "Ver meu plano": "View my plan"
 }

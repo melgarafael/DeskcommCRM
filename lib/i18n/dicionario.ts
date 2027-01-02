@@ -20276,6 +20276,19 @@ export const DICIONARIO: Traducoes = {
   "Troque a chave, o ambiente ou o fluxo de retorno.": { es: "Cambia la clave, el entorno o el flujo de retorno." },
   "Chave de API do Asaas": { es: "Clave de API de Asaas" },
   "Credencial do Efi": { es: "Credencial de Efi" },
+  "Token de organização do Polar": { es: "Token de organización de Polar" },
+  "Ambiente do Polar": { es: "Entorno de Polar" },
+  "Sandbox (teste, nenhum pagamento é real)": { es: "Sandbox (prueba, ningún pago es real)" },
+  "Produção (pagamentos reais)": { es: "Producción (pagos reales)" },
+  "O Polar só avisa pagamentos num endereço https público (ex.: https://crm.example.com). Configure o domínio do sistema com HTTPS e volte aqui.": {
+    es: "Polar solo avisa pagos en una dirección https pública (ej.: https://crm.example.com). Configura el dominio del sistema con HTTPS y vuelve aquí.",
+  },
+  "cobra o cartão em dólar todo mês e cuida dos impostos da venda (merchant of record). Serve para clientes fora do Brasil e repassa o dinheiro também a contas de fora. Planos só em USD.": {
+    es: "cobra la tarjeta en dólares todos los meses y se encarga de los impuestos de la venta (merchant of record). Sirve para clientes fuera de Brasil y también paga a cuentas del exterior. Planes solo en USD.",
+  },
+  "No Polar: configurações da organização › Access Tokens › New token, com leitura e escrita de clientes, produtos, checkouts, assinaturas, sessões de cliente e webhooks, e leitura de pedidos. Comece pelo sandbox (sandbox.polar.sh, conta separada); troque pelo token de produção quando a compra de teste der certo.": {
+    es: "En Polar: configuración de la organización › Access Tokens › New token, con lectura y escritura de clientes, productos, checkouts, suscripciones, sesiones de cliente y webhooks, y lectura de pedidos. Empieza por el sandbox (sandbox.polar.sh, cuenta aparte) y cambia al token de producción cuando la compra de prueba salga bien.",
+  },
   "O aviso de pagamento no Efi": { es: "El aviso de pago en Efi" },
   "boleto recorrente com link de pagamento do próprio Efi, que também aceita Pix e cartão na página dele. Pede a credencial da aplicação (Client-Id e Client-Secret).": {
     es: "boleto recurrente con enlace de pago del propio Efi, que también acepta Pix y tarjeta en su página. Pide la credencial de la aplicación (Client-Id y Client-Secret).",
@@ -22401,6 +22414,9 @@ export const DICIONARIO: Traducoes = {
   "Confere que um aviso de pagamento veio mesmo da Stripe. É criado sozinho quando você conecta a chave.": { es: "Comprueba que un aviso de pago vino realmente de Stripe. Se crea solo cuando conectas la clave." },
   // ─── Cobrança do revendedor — avisos da régua (PR 3a) ───
   "Seu teste grátis termina em {data}": { es: "Tu prueba gratis termina el {data}" },
+  "Nesse dia, {valor} serão cobrados no seu cartão e a sua conta continua funcionando sem interrupção. Se quiser cancelar, faça isso antes dessa data em «Plano e cobrança» e nada será cobrado.": { es: "Ese día se cobran {valor} a tu tarjeta y tu cuenta sigue funcionando sin interrupción. Si quieres cancelar, hazlo antes de esa fecha en «Plan y facturación» y no se te cobra nada." },
+  "{valor} mais impostos": { es: "{valor} más impuestos" },
+  "Ver meu plano": { es: "Ver mi plan" },
   "Assine em Plano e cobrança para continuar usando sem interrupção.": { es: "Suscríbete en Plan y facturación para seguir usando sin interrupción." },
   "Seu teste grátis acabou em {data}": { es: "Tu prueba gratis terminó el {data}" },
   "Assine em Plano e cobrança para continuar usando. Sem a assinatura, a conta é suspensa em alguns dias.": { es: "Suscríbete en Plan y facturación para seguir usando. Sin la suscripción, la cuenta se suspende en unos días." },
@@ -22620,6 +22636,8 @@ export const DICIONARIO: Traducoes = {
   "Vai direto para o Asaas, que emite a cobrança neste documento; não fica guardado neste sistema. Confira antes de assinar: para trocar depois, fale com quem administra o sistema.": { es: "Va directo a Asaas, que emite el cobro con este documento; no queda guardado en este sistema. Revísalo antes de suscribirte: para cambiarlo después, habla con quien administra el sistema." },
   "Confira o CPF ou CNPJ: os dígitos não batem.": { es: "Revisa el CPF o CNPJ: los dígitos no coinciden." },
   "Informe o CPF ou CNPJ de quem paga.": { es: "Informa el CPF o CNPJ de quien paga." },
+  "O provedor de pagamento não aceitou o seu e-mail: o domínio dele precisa receber mensagens. Troque o e-mail da sua conta e tente de novo.": { es: "El proveedor de pago no aceptó el correo de la cuenta: el dominio tiene que recibir mensajes. Con otro correo en la cuenta, se puede intentar de nuevo." },
+  "Este e-mail já assina outra empresa no provedor de pagamento. Peça a outra pessoa que administra esta empresa para assinar, com o e-mail dela.": { es: "Este correo ya paga otra empresa en el proveedor de pago. La suscripción de esta empresa la tiene que hacer otra persona que la administre, con su propio correo." },
   "O provedor de pagamento não aceitou este CPF ou CNPJ. Confira o número ou informe outro documento.": { es: "El proveedor de pago no aceptó este CPF o CNPJ. Revisa el número o informa otro documento." },
   "Regularize o pagamento antes de trocar de plano.": { es: "Regulariza el pago antes de cambiar de plan." },
   "A mensalidade de agora ainda não foi paga. Pague em \"Pagar agora\" e troque de plano depois que o pagamento for confirmado (Pix: minutos; boleto: até 1 dia útil).": { es: "La mensualidad actual aún no está pagada. Paga en \"Pagar ahora\" y cambia de plan después de que se confirme el pago (Pix: minutos; boleto: hasta 1 día hábil)." },

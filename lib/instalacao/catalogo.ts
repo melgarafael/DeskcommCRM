@@ -265,6 +265,26 @@ export const CATALOGO_DA_INSTALACAO: readonly ChaveDaInstalacao[] = [
     telaDona: "cobranca",
   },
   {
+    chave: "POLAR_ACCESS_TOKEN",
+    rotulo: "Token do Polar",
+    explicacao:
+      "O token de organização do Polar (começa com polar_oat_), precedido do ambiente: teste (sandbox) ou producao. Sandbox e produção são contas separadas no Polar, cada uma com o seu token.",
+    grupo: "integracao",
+    natureza: "segredo",
+    controle: "edita",
+    telaDona: "cobranca",
+  },
+  {
+    chave: "POLAR_WEBHOOK_SECRET",
+    rotulo: "Segredo dos avisos de pagamento do Polar",
+    explicacao:
+      "Confere que um aviso de pagamento veio mesmo do Polar. É criado quando você conecta o token: o sistema cadastra o aviso no Polar sozinho.",
+    grupo: "integracao",
+    natureza: "segredo",
+    controle: "edita",
+    telaDona: "cobranca",
+  },
+  {
     chave: "EFI_WEBHOOK_TOKEN",
     rotulo: "Token dos avisos de pagamento do Efi",
     explicacao:

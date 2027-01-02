@@ -47,15 +47,17 @@ describe("uma chave da instalação mora numa tela só", () => {
       .sort();
     // #4056: o Efi Bank traz o par dele (EFI_CLIENT e EFI_WEBHOOK_TOKEN) para a
     // mesma tela — provedor novo entra no contrato que já existe, sem tela nova.
+    // O Polar (POLAR_ACCESS_TOKEN e POLAR_WEBHOOK_SECRET) entrou do mesmo jeito.
     expect(daCobranca).toEqual([
       "ASAAS_API_KEY", "ASAAS_WEBHOOK_TOKEN", "COBRANCA_COMISSAO_INDICACAO_PERCENTUAL",
       "COBRANCA_MODELOS_DE_IA", "COBRANCA_PROVEDOR", "COBRANCA_TOLERANCIA_DIAS",
-      "EFI_CLIENT", "EFI_WEBHOOK_TOKEN", "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET",
+      "EFI_CLIENT", "EFI_WEBHOOK_TOKEN", "POLAR_ACCESS_TOKEN", "POLAR_WEBHOOK_SECRET",
+      "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET",
     ]);
-    // As seis credenciais são segredo: cifradas no banco, a tela vê só os 4 últimos.
+    // As oito credenciais são segredo: cifradas no banco, a tela vê só os 4 últimos.
     for (const chave of [
       "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "ASAAS_API_KEY", "ASAAS_WEBHOOK_TOKEN",
-      "EFI_CLIENT", "EFI_WEBHOOK_TOKEN",
+      "EFI_CLIENT", "EFI_WEBHOOK_TOKEN", "POLAR_ACCESS_TOKEN", "POLAR_WEBHOOK_SECRET",
     ]) {
       expect(acharChave(chave)?.natureza, chave).toBe("segredo");
     }

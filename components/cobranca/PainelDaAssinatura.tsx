@@ -85,6 +85,8 @@ function situacaoDaAssinatura(
   switch (a.estado) {
     case "trial":
       if (!a.trial_ate) return t(ROTULO_DO_ESTADO.trial);
+      // Cancelou durante o teste: não há 1ª cobrança a caminho, e dizer que há assusta quem acabou de cancelar.
+      if (a.cancela_no_fim) return `${t("Cancelada, acesso até")} ${dia(a.trial_ate)}`;
       return `${t("Teste grátis até")} ${dia(a.trial_ate)}${a.assinaturas_vivas > 0 ? ` · ${t("1ª cobrança agendada")}` : ""}`;
     case "ativa":
       return a.cancela_no_fim && a.proximo_vencimento ? `${t("Cancelada, acesso até")} ${dia(a.proximo_vencimento)}` : t(ROTULO_DO_ESTADO.ativa);

@@ -17,7 +17,7 @@ vi.mock("@/lib/cobranca/configuracao", () => ({ toleranciaDias: async () => 7 })
 
 import { ErroDoProvedor } from "@/lib/cobranca/provedores/contrato";
 
-import { sincronizar, type DependenciasDaCobranca } from "./sincronizar";
+import { aplicarRegua, sincronizar, type DependenciasDaCobranca } from "./sincronizar";
 
 const ORG = "bbbbbbbb-0000-4000-8000-000000000001";
 const AGORA = new Date("2026-10-10T12:00:00Z");
@@ -569,4 +569,54 @@ it("inadimplência real já suspensa envia uma vez quando a deduplicação conce
   expect(enviarAviso).toHaveBeenCalledOnce();
   expect(rpcs("fn_cobranca_registrar_aviso")).toHaveLength(2);
   expect(rpcs("fn_reativar_organizacao")).toEqual([]);
+});
+
+describe("teste com cartão no Polar", () => {
+  const FIM = new Date("2026-10-13T10:00:00Z");
+  const noTeste = (p: Partial<Situacao> = {}) =>
+    situacao({ existe: false, jaPagou: false, proximoVencimento: FIM, emTesteNoProvedorAte: FIM, periodoPagoDesde: null, statusBruto: "trialing", precoCents: 7900, ...p });
+  const impostoPorFora = vi.fn<NonNullable<AdaptadorDeCobranca["impostoPorFora"]>>();
+  const rodarNoPolar = () =>
+    sincronizar(banco.cliente as never, ORG, {
+      ...deps(),
+      adaptador: () => ({ lerSituacao: ler, cancelarNoFim, impostoPorFora } as unknown as AdaptadorDeCobranca),
+    });
+
+  beforeEach(() => {
+    impostoPorFora.mockResolvedValue(false);
+    m.linha = { ...LINHA, provedor: "polar", estado: "trial", trial_ate: FIM.toISOString(), periodo_pago_desde: null };
+    // O preço do plano foi editado depois: quem já assinou segue pagando o dele.
+    m.plano = { preco_cents: 9900, moeda: "USD" };
+    m.org = { ...m.org, locale: "es", timezone: "America/Asuncion" };
+    ler.mockResolvedValue(noTeste());
+  });
+
+  it("⭐ a 3 dias da cobrança: Central e e-mail, no idioma da empresa, com o preço da assinatura dela", async () => {
+    expect(await rodarNoPolar()).toMatchObject({ estado: "trial", acao: "avisar" });
+    expect(rpcs("fn_cobranca_registrar_aviso")[0]?.args).toMatchObject({
+      p_aviso: "trial_acabando", p_severidade: "info", p_titulo: "Tu prueba gratis termina el 13 de octubre",
+    });
+    const texto = enviarAviso.mock.calls[0]?.[2] as { corpo: string };
+    expect(texto.corpo).toContain("se cobran US$79 a tu tarjeta");
+  });
+
+  it("passada que só leu o banco não promete valor nenhum: espera a próxima leitura do provedor", async () => {
+    expect(await aplicarRegua(banco.cliente as never, ORG, deps())).toBe("nada");
+    expect(enviarAviso).not.toHaveBeenCalled();
+  });
+
+  it("quem acabou de cancelar não lê que será cobrado, e o aviso velho sai da Central", async () => {
+    m.linha = { ...m.linha, ultimo_aviso: "trial_acabando", ultimo_aviso_em: ha(5) };
+    ler.mockResolvedValue(noTeste({ cancelaNoFim: true }));
+    expect(await rodarNoPolar()).toMatchObject({ acao: "nada" });
+    expect(enviarAviso).not.toHaveBeenCalled();
+    expect(banco.cadeias.some((c) => c.tabela === "agent_inbox_items" && operacao(c) === "update")).toBe(true);
+  });
+
+  it("não deu para saber do imposto: nada é gravado nem enviado, a próxima rodada tenta de novo", async () => {
+    impostoPorFora.mockRejectedValue(new ErroDoProvedor(503, "fora", true));
+    await expect(rodarNoPolar()).rejects.toBeInstanceOf(ErroDoProvedor);
+    expect(rpcs("fn_cobranca_registrar_aviso")).toEqual([]);
+    expect(enviarAviso).not.toHaveBeenCalled();
+  });
 });
