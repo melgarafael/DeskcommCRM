@@ -11,6 +11,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { Actor } from "@/lib/api/handlers/types";
+import { canalGuardaAnexoDoCliente } from "@/lib/channels/capabilities";
 import { comercialExigeHumanoViaSupabase } from "@/lib/escalacao/assunto-comercial";
 import { idiomaDoAviso } from "@/lib/i18n/idioma-do-aviso";
 import { logger } from "@/lib/logger";
@@ -100,7 +101,11 @@ interface Resolvido {
   soSugere: boolean;
 }
 
-export async function solicitarPagamento(admin: SupabaseClient, p: PedidoDaIa): Promise<RespostaAoModelo> {
+/** O pedido com o que a conversa diz do canal: `comprovanteAqui` = o canal guarda o arquivo do cliente. */
+type PedidoNoCanal = PedidoDaIa & { comprovanteAqui: boolean };
+
+export async function solicitarPagamento(admin: SupabaseClient, pedidoDaIa: PedidoDaIa): Promise<RespostaAoModelo> {
+  let p: PedidoNoCanal = { ...pedidoDaIa, comprovanteAqui: true };
   if (await comercialExigeHumanoViaSupabase(admin, p.organizationId)) {
     return recusa("valores_com_a_equipe", "Nesta empresa, valores e negociação são com a equipe. " + COM_A_EQUIPE);
   }
@@ -109,8 +114,11 @@ export async function solicitarPagamento(admin: SupabaseClient, p: PedidoDaIa): 
   const entrega = await prepararEntrega(admin, { organizationId: p.organizationId, conversationId: p.conversationId, userId: null });
   if (!entrega || entrega.contactId !== p.contactId) return recusa("fora_da_conversa", "Só dá para cobrar o cliente desta conversa.");
   if (entrega.impedimento) return recusa(entrega.impedimento, `Não dá para cobrar aqui: ${FRASE_DO_IMPEDIMENTO[entrega.impedimento]} ${COM_A_EQUIPE}`);
-  // ponytail: só canal que identifica a pessoa pelo número; vira escolha por canal quando uma empresa pedir.
-  if (!entrega.porTelefone) return recusa("canal_sem_numero", "Neste canal a cobrança é feita pela equipe. " + COM_A_EQUIPE);
+  // Sem número, quem escreve é um visitante que ninguém identificou: no chat do site só sai o que
+  // tem preço no catálogo, que é público. Proposta mostraria o total de outra pessoa.
+  if (!entrega.porTelefone && p.oque.tipo !== "itens") return recusa("canal_sem_numero", "Neste canal a cobrança é feita pela equipe. " + COM_A_EQUIPE);
+
+  p = { ...p, comprovanteAqui: canalGuardaAnexoDoCliente(entrega.provider) };
 
   // Uma cobrança por mensagem do cliente: a reexecução do turno cai na mesma chave.
   const pedidaNa = await ultimaDoCliente(admin, p);
@@ -222,7 +230,7 @@ async function ultimaDoCliente(admin: SupabaseClient, p: PedidoDaIa): Promise<st
   return (data as { id: string } | null)?.id ?? null;
 }
 
-async function resolver(admin: SupabaseClient, p: PedidoDaIa): Promise<Resolvido | RespostaAoModelo> {
+async function resolver(admin: SupabaseClient, p: PedidoNoCanal): Promise<Resolvido | RespostaAoModelo> {
   if (p.oque.tipo === "valor_combinado") {
     return { valorCents: p.oque.valorCents, descricao: p.oque.descricao, leadId: undefined, propostaId: null, soSugere: true };
   }
@@ -257,7 +265,7 @@ async function daLoja(admin: SupabaseClient, organizationId: string, itens: read
   return { valorCents, descricao: nomes.join(", ").slice(0, 200), leadId: undefined, propostaId: null, soSugere: false };
 }
 
-async function daProposta(admin: SupabaseClient, p: PedidoDaIa): Promise<Resolvido | RespostaAoModelo> {
+async function daProposta(admin: SupabaseClient, p: PedidoNoCanal): Promise<Resolvido | RespostaAoModelo> {
   const { data, error } = await admin
     .from("crm_proposals")
     .select("id, lead_id, titulo, total_cents, moeda, lead:crm_leads!inner(status)")
@@ -329,10 +337,10 @@ async function abertaIgual(admin: SupabaseClient, p: PedidoDaIa, r: Resolvido): 
   return (data as unknown as Cobranca | null) ?? null;
 }
 
-async function entregarAoCliente(admin: SupabaseClient, p: PedidoDaIa, c: Cobranca): Promise<RespostaAoModelo> {
+async function entregarAoCliente(admin: SupabaseClient, p: PedidoNoCanal, c: Cobranca): Promise<RespostaAoModelo> {
   const valor = formatCents(c.valor_cents, c.moeda);
   if (c.status !== "pendente") return recusa("cobranca_encerrada", `A cobrança de ${valor} pedida nesta mensagem não está mais aberta. ${COM_A_EQUIPE}`);
-  const textos = mensagensDaCobranca(c, await idiomaDoAviso(admin, p.organizationId));
+  const textos = mensagensDaCobranca(c, await idiomaDoAviso(admin, p.organizationId), p.comprovanteAqui);
   let saiu = false;
   try {
     saiu = textos.length > 0 && (await p.entregar(c.id, textos));
