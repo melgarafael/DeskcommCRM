@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import pg from "pg";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 
@@ -25,6 +27,7 @@ import type * as Audiencia from "@/lib/campanhas/consulta-de-audiencia";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import type { Funcao } from "@/lib/trabalhadores/contratos";
 import { FERRAMENTAS_DO_TRABALHADOR } from "@/lib/trabalhadores/ferramentas";
+import { avancarEnsaios, type MotorDoEnsaio } from "@/lib/trabalhadores/ensaio/ensaio";
 import { aplicarProposta } from "@/lib/trabalhadores/propostas/aplicar";
 import { ferramentasDaExecucao } from "@/lib/trabalhadores/perfis";
 import { emitirTokenDaExecucao } from "@/lib/trabalhadores/token";
@@ -53,6 +56,18 @@ beforeAll(async () => {
 afterAll(() => pool.end());
 
 type Saida = Record<string, unknown>;
+
+/** Quem responde e julga pela IA no teste. */
+const motor = {
+  responder: async () => ({
+    ok: true,
+    data: {
+      run_id: randomUUID(), status: "ok", final_text: "Resposta fictícia", tool_calls: [], guardrails: { passou: true }, stub: false,
+      cost_cents: 1, tokens_in: 100, tokens_out: 20,
+    },
+  }),
+  julgar: async () => ({ resultado: "melhor", motivo: "mais_clara", custo_microdolares: 500 }),
+} as unknown as MotorDoEnsaio;
 
 /** A próxima execução da fila, com o acesso que o servidor dá às funções de quem a pegou. */
 async function atender(org: string, autor: string) {
@@ -171,15 +186,23 @@ it("a analista acha, a treinadora propõe, o testador ensaia, o operador prepara
 
   // ── o testador compara enquanto a mudança espera a pessoa ──
   const testador = await pegar(teste, ["trabalho_ensaiar", "trabalho_ver_ensaio"], ["trabalho_propor", "trabalho_ver_configuracao", "crm_list_pipelines"]);
-  const { ensaio_id } = await testador.usar("trabalho_ensaiar", {
+  const { ensaio_id, volta_com_o_resultado } = await testador.usar("trabalho_ensaiar", {
     proposta_id: mudanca.proposta_id, casos: [{ pergunta: "Entregam no bairro ao lado?", esperado: "Dizer que sim.", nao_pode_piorar: false }],
   });
   expect(await testador.usar("trabalho_ver_ensaio", { ensaio_id })).toMatchObject({ id: ensaio_id, situacao: "na_fila" });
-  await testador.usar("trabalho_concluir", { titulo: "Teste pedido", resumo: "As perguntas de entrega estão na comparação." });
   await encerrar(testador.t);
   expect(await valor("select tarefa_id from public.trabalhadores_ensaios where id = $1", [ensaio_id])).toBe(correcao);
   expect(await valor("select published_version_id from public.ai_agents where id = $1", [agente])).toBe(versao);
-  await pool.query("update public.trabalhadores_ensaios set situacao = 'concluido' where id = $1", [ensaio_id]);
+  // Ele para sem concluir e só termina depois de ler: até lá, o lote que depende dele também espera.
+  expect(volta_com_o_resultado).toBe(true);
+  expect(await situacaoDa(teste)).toBe("acompanhando");
+  for (let i = 0; i < 12 && (await avancarEnsaios(paraDecidir, pool, "r", motor)) > 0; i += 1);
+  expect(await situacaoDa(teste)).toBe("na_fila");
+  const deVolta = await pegar(teste, ["trabalho_ensaiar", "trabalho_ver_ensaio"], ["trabalho_propor", "trabalho_ver_configuracao", "crm_list_pipelines"]);
+  expect(await deVolta.usar("trabalho_ver")).toMatchObject({ testes: [{ ensaio_id, situacao: "concluido" }] });
+  await deVolta.usar("trabalho_concluir", { titulo: "Teste lido", resumo: "A comparação terminou." });
+  await encerrar(deVolta.t);
+  expect(await situacaoDa(teste)).toBe("concluida");
 
   // ── a pessoa aprova; só então o lote é liberado ──
   const aprovar = async (id: string) => {

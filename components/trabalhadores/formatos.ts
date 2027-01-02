@@ -136,7 +136,7 @@ export function proximoPasso(x: Pick<TarefaResumo, "situacao" | "tipo" | "motivo
     case "falhou":
       return t(oQueFazer(x.motivo));
     case "acompanhando":
-      return t("O sistema mede o resultado quando o prazo chegar");
+      return t("Nada a fazer: a tarefa segue sozinha quando o resultado sair");
     default:
       return null;
   }

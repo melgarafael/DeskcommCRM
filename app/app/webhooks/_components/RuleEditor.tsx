@@ -91,7 +91,7 @@ import {
   type ActionType,
 } from "./labels";
 import { useCapacidadesLigadas, useModulosLigados } from "@/hooks/auth/AuthProvider";
-import { ActionConfigForm, defaultActionConfig, type ActionItem } from "./ActionConfigForm";
+import { ActionConfigForm, acaoNovaParaOGatilho, defaultActionConfig, type ActionItem } from "./ActionConfigForm";
 import { EtapaDeQualquerFunil } from "./EtapaDeQualquerFunil";
 import { FunilDaCondicao, HotelDaCondicao } from "./ValoresDeCondicao";
 import { ValorDaCondicaoDoContato } from "./CondicaoDoContato";
@@ -694,7 +694,7 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
   };
 
   const addAction = (type: ActionType) => {
-    setActions((prev) => [...prev, defaultActionConfig(type)]);
+    setActions((prev) => [...prev, acaoNovaParaOGatilho(defaultActionConfig(type), triggerEvent)]);
   };
 
   const removeAction = (idx: number) => {
@@ -910,6 +910,7 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
               value={triggerEvent}
               onValueChange={(v) => {
                 setTriggerEvent(v as TriggerEvent);
+                if (!isEdit) setActions((prev) => prev.map((a) => acaoNovaParaOGatilho(a, v)));
                 setConditions([]);
                 setModoDasCondicoes("todas");
                 setAdvancedRows({});

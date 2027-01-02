@@ -53,6 +53,30 @@ const existente = (over: Partial<ProdutoDoCatalogo> = {}): ProdutoDoCatalogo => 
 const feedDe = (itens: unknown[]): string => JSON.stringify(itens);
 
 describe("planejarFeed: o plano da rodada", () => {
+  it("rejects fractional cents in JSON numbers while preserving formatted text prices", () => {
+    const resultado = planejarFeed({
+      conteudo: feedDe([
+        { id: "SKU-1", nome: "Fone Bluetooth", price: 19.999 },
+        { id: "SKU-2", nome: "Cabo", price: 0.0001 },
+        { id: "SKU-3", nome: "Amostra", price: 0 },
+        { id: "SKU-4", nome: "Etiqueta", price: 0.29 },
+        { id: "SKU-5", nome: "Carregador", price: 39.9 },
+        { id: "SKU-6", nome: "Notebook", price: "19.999" },
+      ]),
+      formato: "json",
+      existentes: [existente()],
+    });
+
+    expect(resultado.ok).toBe(true);
+    if (!resultado.ok) return;
+    expect(resultado.plano.atualizar).toEqual([]);
+    expect(resultado.plano.desativar).toEqual([]);
+    expect(resultado.plano.errosPorItem.map((erro) => erro.referencia)).toEqual(["SKU-1", "SKU-2"]);
+    expect(resultado.plano.criar.map((produto) => produto.preco_cents)).toEqual([
+      0, 29, 3990, 1_999_900,
+    ]);
+  });
+
   it.each(["preco_cents", "preco em centavos"])("preserves minor units supplied in %s", (chave) => {
     const conteudo = feedDe([
       { id: "SKU-1", nome: "Fone Bluetooth", [chave]: 8990 },

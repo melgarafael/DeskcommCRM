@@ -39,6 +39,7 @@ import { lerConfigDoJev } from "@/lib/ai/decisao/config";
 import { capacidadesLigadas, type CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
 import { assumirPreencheCarteira, conversaFicaComQuemAtendeu } from "@/lib/schemas/routing";
 import { avisoDeQuemAtende } from "@/lib/atendimento/aviso-de-quem-atende";
+import { encerramentoPorInatividade } from "@/lib/atendimento/encerramento-por-inatividade";
 import { configAssinatura } from "@/lib/messaging/assinatura";
 import { regraDaOrganizacao } from "@/lib/agenda/colegas-na-agenda";
 
@@ -649,6 +650,16 @@ const DA_EMPRESA: RecursoOpcional[] = [
       const c = configAssinatura(s);
       return c.humanos || c.ia;
     }),
+  },
+  {
+    id: "encerramento_por_inatividade",
+    nome: "Encerrar por inatividade",
+    oQueFaz: "Encerra o atendimento quando o cliente para de responder pelo tempo que a empresa escolher.",
+    nivel: "organizacao",
+    padrao: "desligado",
+    quemDecide: "admin",
+    href: "/app/settings/atendimento",
+    ler: peloSettings((s) => encerramentoPorInatividade(s)?.ativo === true),
   },
   {
     id: "aviso_de_quem_atende",

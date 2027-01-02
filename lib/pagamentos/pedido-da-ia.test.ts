@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { tabelasEmMemoria } from "@/tests/helpers/tabelas-em-memoria";
 
 import { emOrdemDeEscrita } from "@/lib/agent-engine/agent/fila-de-envio";
+import { CHANNEL_PROVIDER_SOCIAL, DEFAULT_CHANNEL_PROVIDER } from "@/lib/channels/capabilities";
 import { ErroDoProvedor } from "@/lib/erro-do-provedor";
 import { ehCodigoPix } from "@/lib/messaging/codigo-pix";
 
@@ -14,7 +15,7 @@ const h = vi.hoisted(() => ({
   comHumano: false,
   semConta: false,
   avisos: [] as { titulo: string }[],
-  entrega: { contactId: "contato-1", impedimento: null as string | null, channelSessionId: "canal-1", porTelefone: true },
+  entrega: { contactId: "contato-1", impedimento: null as string | null, channelSessionId: "canal-1", porTelefone: true, provider: null as string | null },
 }));
 vi.mock("@/lib/audit", () => ({ audit: async () => {} }));
 vi.mock("@/lib/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
@@ -70,7 +71,7 @@ beforeEach(() => {
   h.semConta = false;
   CONTA.linha.mode = "producao";
   h.avisos.length = 0;
-  h.entrega = { contactId: "contato-1", impedimento: null, channelSessionId: "canal-1", porTelefone: true };
+  h.entrega = { contactId: "contato-1", impedimento: null, channelSessionId: "canal-1", porTelefone: true, provider: DEFAULT_CHANNEL_PROVIDER };
   banco = tabelasEmMemoria(
     {
       organizations: [{ id: ORG, timezone: "UTC", settings: { pagamentos: { prazo_dias: 3 } } }],
@@ -144,12 +145,21 @@ describe("quando não cobra", () => {
   it.each([
     ["valores_com_a_equipe", () => void (h.comHumano = true)],
     ["conversa_de_grupo", () => void (h.entrega.impedimento = "conversa_de_grupo")],
-    ["canal_sem_numero", () => void (h.entrega.porTelefone = false)],
     ["fora_da_conversa", () => void (h.entrega.contactId = "contato-2")],
     ["sem_pedido", () => void (banco.tabelas.messages!.length = 0)],
   ])("%s", async (motivo, preparar) => {
     preparar();
     expect(await pedir(itens())).toMatchObject({ permitido: false, motivo });
+    expect(linhas()).toHaveLength(0);
+  });
+
+  it("no chat do site, sem número, proposta e valor combinado ficam com a equipe", async () => {
+    h.entrega.porTelefone = false;
+    banco.tabelas.crm_proposals!.push({ id: "prop-1", organization_id: ORG, contact_id: "contato-1", status: "aceita", lead_id: "lead-1", titulo: "Reforma", total_cents: 90_000, moeda: "BRL", lead: { status: "open" } });
+    const r = await pedir({ tipo: "proposta_aceita" });
+    expect(r).toMatchObject({ permitido: false, motivo: "canal_sem_numero" });
+    expect(JSON.stringify(r)).not.toContain("900");
+    expect(await pedir(combinado)).toMatchObject({ permitido: false, motivo: "canal_sem_numero" });
     expect(linhas()).toHaveLength(0);
   });
 
@@ -342,6 +352,22 @@ describe("pela chave Pix da empresa", () => {
     expect(entregues[0]![0]).not.toContain("https://");
     expect(ehCodigoPix(entregues[0]![1]!)).toBe(true);
     expect(h.avisos.map((a) => a.titulo)).toEqual(["A IA cobrou {valor} pela chave Pix da empresa"]);
+  });
+
+  // O pedido do comprovante segue o canal que GUARDA o arquivo, não o número: o Instagram
+  // não tem número e guarda o anexo; o chat do site não tem número e só recebe texto.
+  it.each([
+    [DEFAULT_CHANNEL_PROVIDER, true, true],
+    [CHANNEL_PROVIDER_SOCIAL, false, true],
+    ["webchat", false, false],
+  ])("%s: sai o código do item, e só pede o comprovante onde o canal guarda o arquivo", async (provider, porTelefone, pedeComprovante) => {
+    h.semConta = true;
+    h.entrega.porTelefone = porTelefone;
+    h.entrega.provider = provider;
+    comChave();
+    expect(await pedir(itens(), { documento: null })).toMatchObject({ situacao: "a_caminho", valor_cents: 15_000 });
+    expect(ehCodigoPix(entregues[0]![1]!)).toBe(true);
+    expect(entregues[0]![0]!.includes("mande o comprovante por aqui")).toBe(pedeComprovante);
   });
 
   it("sem conta, o valor combinado continua com uma pessoa", async () => {

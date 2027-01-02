@@ -38,6 +38,10 @@ export const PUBLIC_PATHS: RegExp[] = [
   // acima — vem de outro site, o cookie Strict não viaja, e a rota é só a ponte
   // para um destino FIXO (`app/cobranca/volta/route.ts`), sem efeito.
   /^\/cobranca\/volta$/,
+  // Compra pelo site do revendedor, antes de existir conta: `/comprar` só redireciona
+  // ao checkout e `/compra` é a volta dele. A prova é o pagamento, relido no provedor.
+  /^\/comprar$/,
+  /^\/compra$/,
   /^\/403$/,
   /^\/admin\/forbidden$/,
   /^\/404$/,

@@ -446,17 +446,26 @@ export function CompaniesListClient() {
           <div className="grid max-h-[60vh] gap-3 overflow-y-auto py-2 pr-1">
             {registro ? <CampoTipoDeEmpresa valor={tipo} onChange={setTipo} /> : null}
             <div className="grid gap-1.5">
-              <Label>{t("Razão social")}</Label>
-              <Input value={legalName} onChange={(e) => setLegalName(e.target.value)} />
+              <Label htmlFor="nova-empresa-razao-social">{t("Razão social")}</Label>
+              <Input
+                id="nova-empresa-razao-social"
+                value={legalName}
+                onChange={(e) => setLegalName(e.target.value)}
+              />
             </div>
             <div className="grid gap-1.5">
-              <Label>{t("Nome fantasia")}</Label>
-              <Input value={tradeName} onChange={(e) => setTradeName(e.target.value)} />
+              <Label htmlFor="nova-empresa-nome-fantasia">{t("Nome fantasia")}</Label>
+              <Input
+                id="nova-empresa-nome-fantasia"
+                value={tradeName}
+                onChange={(e) => setTradeName(e.target.value)}
+              />
             </div>
             <div className="grid gap-1.5">
-              <Label>{registro ? empresaDoPais.rotuloNumero : "CNPJ"}</Label>
+              <Label htmlFor="nova-empresa-cnpj">{registro ? empresaDoPais.rotuloNumero : "CNPJ"}</Label>
               <div className="flex gap-2">
                 <Input
+                  id="nova-empresa-cnpj"
                   value={cnpj}
                   onChange={(e) => {
                     cancelarConsulta();
@@ -481,8 +490,9 @@ export function CompaniesListClient() {
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="grid gap-1.5">
-                <Label>{t("E-mail")}</Label>
+                <Label htmlFor="nova-empresa-email">{t("E-mail")}</Label>
                 <Input
+                  id="nova-empresa-email"
                   type="email"
                   value={email}
                   maxLength={254}
@@ -490,36 +500,49 @@ export function CompaniesListClient() {
                 />
               </div>
               <div className="grid gap-1.5">
-                <Label>{t("Telefone")}</Label>
-                <Input value={phone} maxLength={40} onChange={(e) => setPhone(e.target.value)} />
+                <Label htmlFor="nova-empresa-telefone">{t("Telefone")}</Label>
+                <Input
+                  id="nova-empresa-telefone"
+                  value={phone}
+                  maxLength={40}
+                  onChange={(e) => setPhone(e.target.value)}
+                />
               </div>
             </div>
             <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
               <div className="grid gap-1.5">
-                <Label>{t("Rua")}</Label>
+                <Label htmlFor="nova-empresa-rua">{t("Rua")}</Label>
                 <Input
+                  id="nova-empresa-rua"
                   value={street}
                   maxLength={300}
                   onChange={(e) => setStreet(e.target.value)}
                 />
               </div>
               <div className="grid gap-1.5">
-                <Label>{t("Número")}</Label>
-                <Input value={number} maxLength={40} onChange={(e) => setNumber(e.target.value)} />
+                <Label htmlFor="nova-empresa-numero">{t("Número")}</Label>
+                <Input
+                  id="nova-empresa-numero"
+                  value={number}
+                  maxLength={40}
+                  onChange={(e) => setNumber(e.target.value)}
+                />
               </div>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="grid gap-1.5">
-                <Label>{t("Complemento")}</Label>
+                <Label htmlFor="nova-empresa-complemento">{t("Complemento")}</Label>
                 <Input
+                  id="nova-empresa-complemento"
                   value={complement}
                   maxLength={120}
                   onChange={(e) => setComplement(e.target.value)}
                 />
               </div>
               <div className="grid gap-1.5">
-                <Label>{t("Bairro")}</Label>
+                <Label htmlFor="nova-empresa-bairro">{t("Bairro")}</Label>
                 <Input
+                  id="nova-empresa-bairro"
                   value={district}
                   maxLength={120}
                   onChange={(e) => setDistrict(e.target.value)}
@@ -528,13 +551,19 @@ export function CompaniesListClient() {
             </div>
             <div className="grid gap-3 sm:grid-cols-[1fr_5rem_9rem]">
               <div className="grid gap-1.5">
-                <Label>{t("Cidade")}</Label>
-                <Input value={city} maxLength={120} onChange={(e) => setCity(e.target.value)} />
+                <Label htmlFor="nova-empresa-cidade">{t("Cidade")}</Label>
+                <Input
+                  id="nova-empresa-cidade"
+                  value={city}
+                  maxLength={120}
+                  onChange={(e) => setCity(e.target.value)}
+                />
               </div>
               {registro ? null : (
                 <div className="grid gap-1.5">
-                  <Label>UF</Label>
+                  <Label htmlFor="nova-empresa-uf">UF</Label>
                   <Input
+                    id="nova-empresa-uf"
                     value={state}
                     maxLength={2}
                     onChange={(e) => setState(e.target.value)}
@@ -542,8 +571,9 @@ export function CompaniesListClient() {
                 </div>
               )}
               <div className="grid gap-1.5">
-                <Label>{registro ? t(registro.rotuloCodigoPostal) : "CEP"}</Label>
+                <Label htmlFor="nova-empresa-cep">{registro ? t(registro.rotuloCodigoPostal) : "CEP"}</Label>
                 <Input
+                  id="nova-empresa-cep"
                   value={zipCode}
                   maxLength={16}
                   onChange={(e) => setZipCode(e.target.value)}

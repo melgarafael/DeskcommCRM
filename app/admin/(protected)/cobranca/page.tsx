@@ -5,6 +5,7 @@ import { catalogoDaInstalacao, modelosLiberados } from "@/lib/ai/modelos-do-plan
 import { requirePlatformAdmin } from "@/lib/auth/requirePlatformAdmin";
 import { enderecoDaDocumentacao } from "@/lib/branding";
 import { marcaDaSaida } from "@/lib/branding/saida";
+import { linkDeCompra } from "@/lib/cobranca/compra-direta";
 import { toleranciaDias } from "@/lib/cobranca/configuracao";
 import { diaNoFuso, listarRepasses, relatorioDasIndicacoes } from "@/lib/cobranca/indicacao";
 import { lerPercentualDeIndicacao } from "@/lib/cobranca/percentual-de-comissao";
@@ -60,7 +61,7 @@ export default async function CobrancaPage({
   // O percentual da instalação vira `bps` nas duas leituras (#6442). A leitura
   // do percentual começa junto com as outras; o relatório espera por ela.
   const leituraDoPercentual = lerPercentualDeIndicacao();
-  const [planos, clientes, visao, tolerancia, indicacoes, repasses, liberados, modelos, instalacao] = await Promise.all([
+  const [planos, clientes, visao, tolerancia, indicacoes, repasses, liberados, modelos, instalacao, linkDaCompra] = await Promise.all([
     admin.from("cobranca_planos").select(COLUNAS_DO_PLANO).order("nome"),
     lerClientesDaPagina(admin, paginaPedida, tamanho),
     lerVisaoGeral(admin),
@@ -72,6 +73,7 @@ export default async function CobrancaPage({
     modelosLiberados(),
     catalogoDaInstalacao(admin),
     marcaDaSaida(null),
+    linkDeCompra(admin),
   ]);
   const percentualDeComissao = (await leituraDoPercentual).percentual;
   if (planos.error || clientes.error) {
@@ -118,7 +120,7 @@ export default async function CobrancaPage({
           regua: <ReguaDaCobranca tolerancia={tolerancia} />,
           planos: (
             <div className="space-y-4">
-              <PlanosDaInstalacao planos={lista} />
+              <PlanosDaInstalacao planos={lista} linkDeCompra={linkDaCompra} />
               <ModelosDosPlanos
                 modelos={modelos}
                 atuais={liberados}

@@ -4,6 +4,7 @@ import type pg from "pg";
 import { logger } from "@/lib/logger";
 
 import { LIMITES, type Autonomia, type Funcao } from "../contratos";
+import { decididaEnquantoLia } from "../ensaio/volta";
 import { operacaoDe } from "../operacoes";
 import type { Operacao, Previsao } from "../operacoes/tipos";
 import { auditar, emTransacao, impressaoDaProposta, ler, RecusaDeProposta, temEfeitoDesconhecido } from "./comum";
@@ -145,6 +146,8 @@ export async function proporMudanca(
         order by created_at desc limit 1`,
       [quem.orgId, quem.tarefaId, pedido.substituiId ?? null, operacao.chave],
     );
+    // Trocar uma que ainda espera decisão, ou que voltou para ajuste, continua valendo.
+    if (!anteriores[0] && (await decididaEnquantoLia(db, quem.orgId, quem))) throw new RecusaDeProposta("proposta_ja_decidida");
     if (pedido.substituiId && !anteriores[0]) throw new RecusaDeProposta("proposta_inexistente");
     // A tarefa que corrige um achado já diz de onde a proposta nasceu, mesmo que o trabalhador não repita.
     const { rows: origem } = await db.query<{ id: string }>(

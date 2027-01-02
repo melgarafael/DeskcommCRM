@@ -132,7 +132,7 @@ function bancoFalso(
           ? { data: null, error: { message: "offline" } }
           : { data: { direction: ultimaMensagem }, error: null };
       }
-      if (tabela === "conversations") return { data: { channel_session_id: CANAL }, error: null };
+      if (tabela === "conversations") return { data: { channel_session_id: CANAL, last_inbound_at: new Date().toISOString() }, error: null };
       if (tabela === "organizations") return { data: { settings: {} }, error: null };
       if (tabela !== "channel_sessions") return { data: { id: "contato-1" }, error: null };
       // Canal em modo de teste com ESTE número na lista: é o estado em que a

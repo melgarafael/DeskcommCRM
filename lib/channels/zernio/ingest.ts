@@ -27,6 +27,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger } from "@/lib/logger";
 import { audit } from "@/lib/audit";
 import { corpoDaLocalizacao } from "@/lib/messaging/localizacao";
+import { previaDaMensagem } from "@/lib/messaging/previa-da-mensagem";
 import { ehMensagemInstitucional } from "@/lib/messaging/modo-de-envio";
 import { encontrarContatoPorTelefone } from "@/lib/channels/contato-por-telefone";
 import { canonicalPhoneBR } from "@/lib/channels/phone-variants";
@@ -683,7 +684,8 @@ async function marcarConversa(
     organizationId,
     conversationId,
     direction: msg.direction,
-    preview: (msg.text ?? "").slice(0, 200),
+    // Mídia sem texto mostra o tipo; vazio aqui vira "Sem mensagens" na lista (#7573).
+    preview: previaDaMensagem(msg.text, tipoDaMensagem(msg)),
     // `sentAt` do provider quando existe: a ordem da lista e o cálculo da janela
     // têm que usar a hora em que o cliente ESCREVEU, não a hora em que o webhook
     // chegou — numa reentrega atrasada as duas diferem por horas.
@@ -982,15 +984,7 @@ async function insertMessage(
       sent_via: eco ? "automation" : "external_device",
       status: msg.direction === "outbound" ? (msg.status ?? "sent") : "delivered",
       // Anexo sem link leva o tipo de arquivo: como `text` sem corpo, a tela o esconderia (#7364).
-      type: eco
-        ? "template"
-        : temAnexo
-          ? tipoDoAnexo(primeiro?.type)
-          : msg.location
-            ? "location"
-            : msg.anexoSemLink
-              ? tipoDoAnexo(msg.anexoSemLink.type)
-              : "text",
+      type: eco ? "template" : tipoDaMensagem(msg),
       // O pino vira link do mapa no corpo: é o que o agente lê e o que a
       // prévia da conversa mostra. As coordenadas ficam no metadata para a tela.
       //
@@ -1161,6 +1155,17 @@ function mimeDoAnexo(tipo: string | undefined): string | null {
     default:
       return null;
   }
+}
+
+/**
+ * `messages.type` da mensagem, fora o eco de transmissão. A linha gravada e a
+ * prévia da lista leem daqui, para não discordarem sobre o que chegou (#7573).
+ */
+export function tipoDaMensagem(msg: ZernioInboundMessage): string {
+  if (msg.attachments.length > 0) return tipoDoAnexo(msg.attachments[0]?.type);
+  if (msg.location) return "location";
+  if (msg.anexoSemLink) return tipoDoAnexo(msg.anexoSemLink.type);
+  return "text";
 }
 
 /** Tipo do anexo do provider → vocabulário de `messages.type`. */

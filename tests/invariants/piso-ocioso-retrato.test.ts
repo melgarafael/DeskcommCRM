@@ -47,6 +47,7 @@ const FILAS: RecursoDoCron[] = [
   "lembrete_de_tarefa",
   "lembrete_de_agenda",
   "roteamento",
+  "encerramento_por_inatividade",
 ];
 
 async function leitura(recurso: RecursoDoCron): Promise<boolean> {
@@ -247,6 +248,25 @@ describe("retrato do piso ocioso contra o baseline", () => {
     } finally {
       await apagar(processandoPreso);
     }
+  });
+
+  it("só a opção LIGADA em organização ativa acorda o encerramento por inatividade", async () => {
+    const caso = async (status: string, ativo: boolean): Promise<boolean> => {
+      const id = randomUUID();
+      await semFk(
+        `insert into organizations (id, slug, legal_name, display_name, status, settings)
+         values ($1, $2, 'Inatividade', 'Inatividade', $3, $4::jsonb)`,
+        [id, `inatividade-${id}`, status, JSON.stringify({ encerramento_por_inatividade: { ativo, minutos: 30 } })],
+      );
+      try {
+        return await leitura("encerramento_por_inatividade");
+      } finally {
+        await pool.query("delete from organizations where id = $1", [id]);
+      }
+    };
+    expect(await caso("active", true)).toBe(true);
+    expect(await caso("active", false)).toBe(false);
+    expect(await caso("suspended", true)).toBe(false);
   });
 
   it("pedido de autorização MCP vencido há mais de um dia mantém a revogação acordada", async () => {

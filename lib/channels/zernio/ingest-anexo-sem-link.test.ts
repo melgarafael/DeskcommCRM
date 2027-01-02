@@ -8,6 +8,7 @@ import type * as Transmissao from "@/lib/campanhas/transmissao";
 // #7381: payloads sintéticos, passando pelo mesmo ingest usado pelo webhook.
 let gravadas: Record<string, unknown>[] = [];
 let eventos: string[] = [];
+let previas: string[] = [];
 
 function chain(tabela: string, op: string): Record<string, unknown> {
   const proxy: Record<string, unknown> = new Proxy(
@@ -49,7 +50,11 @@ const admin = {
 } as never;
 
 vi.mock("@/lib/channels/pos-entrada", () => ({ aplicarEfeitosPosEntrada: vi.fn(async () => {}) }));
-vi.mock("@/lib/channels/marcar-conversa", () => ({ marcarConversaComMensagem: vi.fn(async () => {}) }));
+vi.mock("@/lib/channels/marcar-conversa", () => ({
+  marcarConversaComMensagem: vi.fn(async (_admin: unknown, args: { preview: string }) => {
+    previas.push(args.preview);
+  }),
+}));
 vi.mock("@/lib/channels/pausa-antes-da-primeira-resposta", () => ({
   pularPausaDaConexaoAntesDaPrimeiraResposta: vi.fn(async () => null),
 }));
@@ -90,6 +95,7 @@ const BOA = { type: "image", url: "https://cdn.example/foto.jpg" };
 beforeEach(() => {
   gravadas = [];
   eventos = [];
+  previas = [];
 });
 
 describe.each([false, true])("anexos WhatsApp sem link (saída = %s)", (saida) => {
@@ -132,5 +138,34 @@ describe.each([false, true])("anexos WhatsApp sem link (saída = %s)", (saida) =
     await ingerir(saida, { attachments: [null, false] });
     expect(gravadas[0]).toMatchObject({ type: "text", body: null });
     expect(gravadas[0]?.metadata).not.toHaveProperty("media_status");
+  });
+});
+
+// #7573: a lista mostrava "Sem mensagens" para a conversa que só recebeu mídia.
+describe.each([false, true])("prévia da conversa na lista (saída = %s)", (saida) => {
+  it.each([
+    ["image", "Imagem"],
+    ["audio", "Áudio"],
+    ["video", "Vídeo"],
+    ["sticker", "Figurinha"],
+    ["file", "Documento"],
+  ])("mídia com link e sem texto mostra o tipo (%s)", async (type, rotulo) => {
+    await ingerir(saida, { attachments: [{ type, url: "https://cdn.example/arquivo" }] });
+    expect(previas).toEqual([rotulo]);
+  });
+
+  it("mídia sem link também mostra o tipo", async () => {
+    await ingerir(saida, { attachments: [{ type: "audio" }] });
+    expect(previas).toEqual(["Áudio"]);
+  });
+
+  it("legenda e texto continuam sendo a prévia", async () => {
+    await ingerir(saida, { text: "olha", attachments: [BOA] });
+    expect(previas).toEqual(["olha"]);
+  });
+
+  it("mensagem sem texto nem mídia não ganha rótulo inventado", async () => {
+    await ingerir(saida, { attachments: [] });
+    expect(previas).toEqual([""]);
   });
 });

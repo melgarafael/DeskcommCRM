@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   abrirEmpresa, comentar, contratar, criar, encerrar, entregar, erro, eventos, execucoes, instalar, ligarConta, linhas, membro, mudar, perguntar,
@@ -411,6 +411,51 @@ describe("Trabalhadores: pausar, retomar, cancelar e atribuir", () => {
   });
 });
 
+describe("Trabalhadores: entregar e cancelar ao mesmo tempo, em duas conexões", () => {
+  const ENTREGA = `insert into public.trabalhadores_entregas (organization_id, tarefa_id, execucao_id, tipo, titulo, resumo, conteudo)
+    values ($1, $2, $3, 'texto', 'Entrega fictícia', 'Resumo fictício', '{"texto": "fictício"}')`;
+  const CANCELA = "select public.fn_trabalhadores_mudar($1, $2, 'cancelar', $3)";
+  /** O primeiro faz e segura; o segundo chega e espera por ele; o primeiro confirma. Devolve como acabou o segundo. */
+  async function disputar(primeiro: [string, unknown[]], segundo: [string, unknown[]]): Promise<string> {
+    const [um, dois] = [await pool.connect(), await pool.connect()];
+    try {
+      await um.query("begin");
+      await um.query(...primeiro);
+      const pid = (await dois.query("select pg_backend_pid() as pid")).rows[0].pid as number;
+      const fim = dois.query(...segundo).then(() => "passou", (e: Error) => e.message);
+      await vi.waitFor(async () => expect(await valor("select cardinality(pg_blocking_pids($1))", [pid])).toBe(1), { timeout: 10_000 });
+      await um.query("commit");
+      return await fim;
+    } finally {
+      // Um caso que falha no meio não deixa a trava para o seguinte.
+      await um.query("rollback");
+      um.release();
+      dois.release();
+    }
+  }
+  const comExecucao = async () => {
+    const e = await abrirEmpresa();
+    const id = await criar(e);
+    const t = await reivindicarSempre();
+    const entregas = () => valor<number>("select count(*)::int from public.trabalhadores_entregas where tarefa_id = $1", [id]);
+    return { id, t, entregas, entrega: [ENTREGA, [e.org, id, t.execucao_id]] as [string, unknown[]], cancela: [CANCELA, [e.org, id, e.autor]] as [string, unknown[]] };
+  };
+
+  it("quem cancela chega primeiro: a entrega espera e é recusada", async () => {
+    const { id, t, entregas, entrega, cancela } = await comExecucao();
+    expect(await disputar(cancela, entrega)).toBe("trabalhadores_execucao_encerrada");
+    await encerrar(t);
+    expect([await entregas(), await tarefa(id)]).toEqual([0, "cancelada/cancelada_pela_pessoa"]);
+  });
+
+  it("a entrega chega primeiro: quem cancela espera, ela fica guardada e a tarefa sai cancelada", async () => {
+    const { id, t, entregas, entrega, cancela } = await comExecucao();
+    expect(await disputar(entrega, cancela)).toBe("passou");
+    await encerrar(t);
+    expect([await entregas(), await tarefa(id)]).toEqual([1, "cancelada/cancelada_pela_pessoa"]);
+  });
+});
+
 describe("Trabalhadores: a filha nunca tem mais que a mãe", () => {
   const delegar = (e: Empresa, t: Trabalho, dados = {}) =>
     criar(e, { tarefa_mae_id: t.tarefa_id, execucao_mae_id: t.execucao_id, ...dados });
@@ -653,7 +698,7 @@ describe("Trabalhadores: registro", () => {
           and not has_function_privilege('service_role', p.oid, 'execute') order by 1`);
     expect(internas.map((l) => l.nome.replace("fn_trabalhadores_", ""))).toEqual([
       "alvo_recusado", "arvore", "assentar", "cancelar", "casos", "comprometido", "conferir_responsaveis", "conferir_titular", "conferir_verba", "copias", "dependencia", "encerrar_tarefa", "enfileirar",
-      "entregou", "fechar", "fechar_proposta", "fichas", "filhas_abertas", "gasto_do_mes", "gravar_uso", "ligacoes", "limite_apagado", "login_vencido", "papel", "pedido_novo", "pendencia", "pessoa_entrou", "por_negocio", "quem_decidiu", "raizes_acima", "recebem", "redigir_casos", "redigir_copias", "refazer_limpeza", "responsaveis", "rodar_rotina", "soltar_copias", "teto", "travar",
+      "entregou", "fechar", "fechar_proposta", "fichas", "filhas_abertas", "gasto_do_mes", "gravar_uso", "ligacoes", "limite_apagado", "login_vencido", "papel", "pedido_novo", "pendencia", "pessoa_entrou", "por_negocio", "quem_decidiu", "raizes_acima", "recebem", "redigir_casos", "redigir_copias", "refazer_limpeza", "responsaveis", "rodar_rotina", "so_o_teste", "soltar_copias", "teste_pedido", "teto", "travar",
     ]);
     const gatilhos = await valor(
       `select count(*)::int from pg_proc where proname like '%trabalhadores%' and prorettype = 'trigger'::regtype

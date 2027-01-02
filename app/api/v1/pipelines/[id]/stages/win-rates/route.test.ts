@@ -457,6 +457,40 @@ describe("GET /api/v1/pipelines/[id]/stages/win-rates", () => {
     expect(bloco.truncado).toBe(false);
   });
 
+  it.each([
+    { total: 600, maxRows: 500, amostra: 600, truncado: false },
+    { total: 1000, maxRows: 1000, amostra: 1000, truncado: false },
+    { total: 1001, maxRows: 500, amostra: 1000, truncado: true },
+    { total: 800, maxRows: 80, amostra: 800, truncado: false },
+    { total: 801, maxRows: 80, amostra: 800, truncado: true },
+  ])("measures current stage times for $total deals with max_rows=$maxRows", async ({
+    total, maxRows, amostra, truncado,
+  }) => {
+    authOk();
+    const db = makeDb({ stages: funil(), maxRows });
+    // Reverse insertion order so an unordered read cannot pass by accident.
+    for (let i = total; i > 0; i--) {
+      db.tabelas.crm_leads.push({
+        ...negocio(String(i).padStart(4, "0"), i <= 500 ? "e1" : "e2"),
+        stage_changed_at: instante(2),
+        created_at: instante(3),
+      });
+    }
+
+    const { GET } = await import("./route");
+    const res = await GET(reqGet(), ctx);
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.tempo_na_etapa).toMatchObject({
+      amostra,
+      limite: 1000,
+      truncado,
+      etapas: [
+        { etapa_id: "e1", quantidade: 500 },
+        { etapa_id: "e2", quantidade: amostra - 500 },
+      ],
+    });
+  });
+
   it("funil só com ganho e perda não lê crm_leads e devolve o bloco vazio", async () => {
     authOk();
     const db = makeDb({

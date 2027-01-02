@@ -67,9 +67,9 @@ describe("create_task: atribuir_a = dono_da_carteira", () => {
     expect(criar.mock.calls[0]?.[1]).toMatchObject({ atribuirA: { usuario_id: DONO }, contactId: "c-1", leadId: null });
   });
 
-  it("contato sem dono: skipped sem_dono, e nada é gravado", async () => {
+  it("contato sem dono: skipped com motivo próprio, e nada é gravado", async () => {
     const r = await getAction("create_task")!.execute(comContato({ id: "c-1", carteira_user_id: null }), CARTEIRA);
-    expect(r).toEqual({ type: "create_task", status: "skipped", detail: { reason: "sem_dono" } });
+    expect(r).toEqual({ type: "create_task", status: "skipped", detail: { reason: "contato_sem_carteira" } });
     expect(criar).not.toHaveBeenCalled();
   });
 
@@ -81,7 +81,15 @@ describe("create_task: atribuir_a = dono_da_carteira", () => {
 
   it("dono_do_lead segue igual: não lê a carteira do contato", async () => {
     criar.mockResolvedValue({ ok: true, tarefa_id: "t-2", assigned_to: null });
-    await getAction("create_task")!.execute(comContato({ id: "c-1", carteira_user_id: DONO }), CONFIG);
+    const comNegocio = { ...ctx(), context: { lead: { id: "lead-1" }, contact: { id: "c-1", carteira_user_id: DONO } } };
+    await getAction("create_task")!.execute(comNegocio, CONFIG);
     expect(criar.mock.calls[0]?.[1]).toMatchObject({ atribuirA: "dono_do_lead" });
+  });
+
+  // #7581: ligação, compromisso, caso… não trazem negócio, e a regra salva não muda sozinha.
+  it("dono_do_lead sem negócio no evento: diz o motivo e não troca o responsável", async () => {
+    const r = await getAction("create_task")!.execute(comContato({ id: "c-1", carteira_user_id: DONO }), CONFIG);
+    expect(r).toEqual({ type: "create_task", status: "skipped", detail: { reason: "tarefa_sem_negocio" } });
+    expect(criar).not.toHaveBeenCalled();
   });
 });

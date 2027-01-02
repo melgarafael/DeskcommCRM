@@ -29,6 +29,7 @@ import type { ServiceBoundary } from "@/lib/atendimento/fronteira";
 import { adiarAteAJanelaAbrir } from "@/lib/automation/janela-do-canal";
 import { checkDailyLimit, espacarEnvio } from "@/lib/automation/throttle";
 import { reportarEnvio, type MensagemEnviada } from "@/lib/automation/desfecho-do-envio";
+import { recusarForaDaJanela } from "@/lib/automation/recusa-fora-da-janela";
 import { dadosDoFormularioDoContexto } from "@/lib/automation/dados-do-formulario";
 import { checarGuardasDeContatoParaIANaSessao } from "@/lib/automation/guarda-do-contato";
 import { sendMessageHandler } from "@/app/api/v1/messages/_handler";
@@ -192,6 +193,9 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
   let texto: string;
   try {
     await assertAgendaEffectSupabase(ctx.admin, contextoDeEnvio);
+    // #7583: antes do modelo, para não pagar por um texto que o canal não entrega.
+    const recusa = await recusarForaDaJanela(ctx, TIPO, boundary.conversation_id);
+    if (recusa) return recusa;
     const gerado = await gerarAbordagemDeFormulario(pool, llmEdgeConfigFromEnv(env), {
       tenantId: ctx.organizationId,
       agentId,

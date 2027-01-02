@@ -50,7 +50,7 @@ interface Conversa {
   last_outbound_at: string | null;
 }
 
-type Filtro = { col: string; op: "eq" | "gte" | "lt" | "is"; valor: unknown };
+type Filtro = { col: string; op: "eq" | "neq" | "gte" | "lt" | "is"; valor: unknown };
 
 let tabela: Conversa[];
 let leituras: Array<{
@@ -65,6 +65,7 @@ let chamadasDeRpc: Array<{ nome: string; p_org: string | undefined }>;
 /** Compara como o Postgres: instante, quando a coluna é data; senão texto. */
 function casada(valor: unknown, alvo: unknown, op: Filtro["op"]): boolean {
   if (op === "is") return (valor ?? null) === alvo;
+  if (op === "neq" && alvo === "{}") return Array.isArray(valor) && valor.length > 0;
   const a = Date.parse(String(valor));
   const b = Date.parse(String(alvo));
   const ehData = !Number.isNaN(a) && !Number.isNaN(b);
@@ -124,6 +125,10 @@ function clientFalso(maxRows = 1_000) {
         },
         eq(col: string, valor: unknown) {
           filtros.push({ col, op: "eq", valor });
+          return cadeia;
+        },
+        neq(col: string, valor: unknown) {
+          filtros.push({ col, op: "neq", valor });
           return cadeia;
         },
         gte(col: string, valor: unknown) {
@@ -510,6 +515,34 @@ describe("a janela é do fuso de quem lê, e o pedido é validado", () => {
 });
 
 describe("a leitura não soma página parcial como se fosse o total", () => {
+  it("keeps the only tagged conversation when ten newer pages have no tags", async () => {
+    const tagged: Conversa = {
+      id: "tagged",
+      organization_id: ORG,
+      tags: ["dúvida"],
+      status: "open",
+      created_at: "2026-09-01T12:00:00Z",
+      service_started_at: "2026-09-01T12:00:00Z",
+      awaiting_since: null,
+      last_outbound_at: null,
+    };
+    tabela = [
+      tagged,
+      ...Array.from({ length: 10 }, (_, index) => ({
+        ...tagged,
+        id: "untagged-" + index,
+        tags: [],
+        service_started_at: "2026-09-02T12:00:00Z",
+      })),
+    ];
+    vi.mocked(createClient).mockResolvedValue(clientFalso(1) as never);
+
+    const { data } = await relatorio("?de=2026-09-01&ate=2026-09-30");
+
+    expect(data).toMatchObject({ total_etiquetagens: 1, sem_dados: false, truncado: false });
+    expect(leituras).toHaveLength(1);
+  });
+
   it("includes every conversation when PostgREST returns pages below the requested size", async () => {
     tabela = Array.from({ length: 235 }, (_, index) => ({
       id: `short-page-${index}`,

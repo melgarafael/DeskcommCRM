@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { sql } from "./gov-helpers";
+import { lastLine, sql } from "./gov-helpers";
 
 /**
  * QUEM FOI APAGADO A PEDIDO NÃO VOLTA PELA IMPORTAÇÃO DO HISTÓRICO (migration 0741, doc 186).
@@ -293,18 +293,46 @@ describe("a marca cobre o e-mail, o telefone sem DDI e responde desde quando (mi
   });
 
   it("a data da marca é o fim do dia em UTC, e a pergunta compara com >=", () => {
-    expect(
-      sql(`
-        select bool_and(created_at = date_trunc('day', now(), 'UTC') + interval '1 day')
-          from public.lgpd_marcas_de_apagamento where organization_id = '${ORG_E}';
-      `),
-    ).toBe("t");
-    // Aviso de antes, do próprio dia (falha fechada) e do fim exato do dia: anterior.
-    expect(desde(ORG_E, "now() - interval '30 days'", "11955443322", null)).toBe("t");
-    expect(desde(ORG_E, "now() + interval '1 minute'", null, "bia.email@exemplo.com")).toBe("t");
-    expect(desde(ORG_E, "date_trunc('day', now(), 'UTC') + interval '1 day'", "11955443322", null)).toBe("t");
-    // Aviso do dia seguinte: compra nova.
-    expect(desde(ORG_E, "date_trunc('day', now(), 'UTC') + interval '1 day 1 second'", "11955443322", null)).toBe("f");
+    // Anonimizar e perguntar na MESMA transação: `now()` é o instante em que ela começou,
+    // então a virada do dia não separa a marca da conferência. Os avisos são medidos a
+    // partir do fim daquele dia, e não do relógio: às 23:59, "daqui a 1 minuto" já é amanhã.
+    // A sessão acaba sem commit, e nada disto fica gravado.
+    const org = "0741a000-0000-4000-8000-000000000012";
+    const contato = "0741a000-2222-4000-8000-000000000012";
+    const fimDoDia = "date_trunc('day', now(), 'UTC') + interval '1 day'";
+    const pergunta = (referencia: string, telefone: string, email: string) =>
+      `public.fn_lgpd_titular_apagado_desde('${org}', ${referencia}, ${telefone}, ${email})`;
+    const telefone = "'11955440012'";
+    const email = "'data@exemplo.com'";
+    const saida = sql(`
+      begin;
+      insert into public.organizations (id, slug, legal_name, display_name)
+        values ('${org}', 'marca-apagamento-data', 'Marca Data', 'Marca Data');
+      insert into public.contacts (id, organization_id, name, phone_number, email)
+        values ('${contato}', '${org}', 'Data', '+5511955440012', ${email});
+      select public.fn_lgpd_cascade_redact_contact('${org}', '${contato}', gen_random_uuid());
+      select json_build_object(
+        'marcas', (select count(*) from public.lgpd_marcas_de_apagamento where organization_id = '${org}'),
+        'data_no_fim_do_dia', (select bool_and(created_at = ${fimDoDia})
+                                 from public.lgpd_marcas_de_apagamento where organization_id = '${org}'),
+        'de_antes', ${pergunta("now() - interval '30 days'", telefone, "null")},
+        'do_proprio_instante', ${pergunta("now()", telefone, "null")},
+        'do_ultimo_segundo_do_dia', ${pergunta(`${fimDoDia} - interval '1 second'`, "null", email)},
+        'do_fim_exato_do_dia', ${pergunta(fimDoDia, telefone, "null")},
+        'do_dia_seguinte', ${pergunta(`${fimDoDia} + interval '1 second'`, telefone, "null")}
+      );
+    `);
+    expect(JSON.parse(lastLine(saida))).toEqual({
+      marcas: 2,
+      data_no_fim_do_dia: true,
+      // Aviso de antes, do próprio dia (falha fechada) e do fim exato do dia: anterior.
+      de_antes: true,
+      do_proprio_instante: true,
+      do_ultimo_segundo_do_dia: true,
+      do_fim_exato_do_dia: true,
+      // Aviso do dia seguinte: compra nova.
+      do_dia_seguinte: false,
+    });
   });
 
   it("a anonimização trava a organização ANTES de alterar a ficha", () => {

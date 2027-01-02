@@ -262,6 +262,8 @@ export const MODULOS_NA_TELA: ReadonlyArray<{
   id: string;
   rotulo: string;
   descricao: string;
+  /** O que pesa na decisão de ligar. Fica sempre à vista; `descricao` fica recolhida. */
+  antesDeLigar?: string;
   /**
    * Onde o módulo aparece quando ele NÃO cria porta no menu do CRM. Só os que
    * não têm porta declaram; para os outros, `OndeAparece` lê o caminho do
@@ -290,6 +292,7 @@ export const MODULOS_NA_TELA: ReadonlyArray<{
     modulo: "banco_externo",
     id: "modulo-banco-externo",
     rotulo: "Banco de dados externo",
+    antesDeLigar: "A senha do outro banco fica guardada neste servidor.",
     descricao:
       "Ligado, cada empresa pode conectar o banco de outro sistema (um ERP, outro CRM) para o agente consultar. Isso guarda a senha daquele banco neste servidor e abre conexão com ele. Desligado, a tela, o menu e as ferramentas do agente somem.",
   },
@@ -318,6 +321,7 @@ export const MODULOS_NA_TELA: ReadonlyArray<{
     modulo: "cobranca",
     id: "modulo-cobranca",
     rotulo: "Cobrança dos seus clientes",
+    antesDeLigar: "Empresas que já existem ficam isentas até você escolher quem passa a pagar.",
     descricao:
       "Ligado, você cria planos e cobra as empresas hospedadas aqui, com teste grátis e suspensão automática de quem não paga. Empresas que já existem ficam isentas; você escolhe quem passa a pagar. Desligado, os limites dos planos deixam de valer e as empresas suspensas por falta de pagamento são liberadas; nada é cancelado no provedor de pagamento.",
     foraDoMenu: "Não cria porta no menu do CRM: a tela é Cobrança, aqui no Admin.",
@@ -353,6 +357,7 @@ export const MODULOS_NA_TELA: ReadonlyArray<{
     modulo: "conferir_whatsapp",
     id: "modulo-conferir-whatsapp",
     rotulo: "Conferir WhatsApp na prospecção",
+    antesDeLigar: "A consulta em massa sai do número da empresa e pode fazer o WhatsApp bloqueá-lo.",
     descricao:
       "Ligado, a prospecção pergunta ao WhatsApp, pela conexão por QR da empresa, se cada telefone achado numa busca tem conta, e quem não tem sai da abordagem. A pergunta sai do número da empresa, para todo telefone achado, a qualquer hora; consulta em massa assim pode chamar a atenção do WhatsApp e arriscar o número. Desligado, nada é consultado e a abordagem segue como antes.",
     foraDoMenu: "Não cria porta no menu do CRM: a conferência aparece na lista de empresas em",
@@ -378,6 +383,7 @@ export const MODULOS_NA_TELA: ReadonlyArray<{
     modulo: "status_whatsapp",
     id: "modulo-status-whatsapp",
     rotulo: "Status do WhatsApp por integração",
+    antesDeLigar: "A imagem é publicada de verdade, e quem pediu para não ser incomodado pode vê-la.",
     descricao:
       "Ligado, um sistema conectado ao servidor MCP com token de escrita pode publicar uma imagem no Status de um número conectado por QR Code. A imagem sai de verdade e some em 24 horas. Numa lista de contatos, quem pediu para não ser incomodado fica de fora. Para todos os contatos, a conexão precisa guardar o histórico, e quem vê é decidido pelo WhatsApp, inclusive quem pediu para não ser incomodado. Desligado, a ferramenta some.",
     foraDoMenu:
@@ -729,9 +735,10 @@ export function FormularioDeModulos({
               foraDoMenu={m.foraDoMenu ? t(m.foraDoMenu) : undefined}
               painelEm={m.painelEm}
             />
+            {m.antesDeLigar ? <p className="text-sm text-text">{t(m.antesDeLigar)}</p> : null}
             {resumos[m.modulo] ? (
               <details className="text-sm text-text-muted">
-                <summary className="w-fit cursor-pointer rounded-sm text-accent hover:underline">
+                <summary className="w-fit cursor-pointer rounded-sm py-1.5 text-accent hover:underline">
                   {t("O que muda ao ligar e desligar")}
                 </summary>
                 <p className="max-w-3xl pt-1">{t(m.descricao)}</p>

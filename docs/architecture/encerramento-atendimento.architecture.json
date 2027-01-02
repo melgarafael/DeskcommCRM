@@ -42,6 +42,13 @@
       "label": "close/reopen CAS, safe_close condicional e encerramento explícito da demanda"
     },
     {
+      "id": "inatividade",
+      "lane": "service",
+      "col": 1,
+      "type": "backend",
+      "label": "Cron encerrar-inatividade — prazo de settings.encerramento_por_inatividade, desligado de fábrica"
+    },
+    {
       "id": "inbound",
       "lane": "db",
       "col": 3,
@@ -106,6 +113,16 @@
     }
   ],
   "edges": [
+    {
+      "from": "inatividade",
+      "to": "commands",
+      "label": "safe_close com a revisão e a última inbound lidas; 409 deixa a conversa aberta"
+    },
+    {
+      "from": "job",
+      "to": "inatividade",
+      "label": "follow-up, retorno, turno ou mensagem agendada seguram o encerramento"
+    },
     {
       "from": "inbox",
       "to": "commands",

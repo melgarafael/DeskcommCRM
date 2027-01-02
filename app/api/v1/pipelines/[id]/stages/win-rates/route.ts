@@ -72,13 +72,7 @@ const DIAS_MAXIMOS = 3650;
 const TAMANHO_DA_PAGINA = 1000;
 const PAGINAS_MAXIMAS = 10;
 
-/**
- * Teto da leitura dos negócios que estão NA etapa agora (#2032). O PostgREST
- * corta resposta em `max_rows` (1000) sem erro, então o teto é o próprio
- * max_rows e o corte VIAJA NA RESPOSTA (`truncado`): mediana calculada sobre
- * recorte calado seria pior que mediana nenhuma — mesma régua do bloco
- * `truncado` de cima.
- */
+/** Maximum sample for current stage times (#2032), independent of PostgREST max_rows. */
 const LIMITE_DE_NEGOCIOS = 1000;
 
 /** Uma etapa medida na ETAPA ATUAL — a linha do bloco `tempo_na_etapa`. */
@@ -226,34 +220,37 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   // este recorte, consumiriam o teto de 1000 antes das etapas abertas. Funil sem
   // coluna de espera não tem o que ler (e `.in` vazio não vai ao PostgREST).
   const etapasDeEspera = etapas.filter((e) => !e.is_won && !e.is_lost).map((e) => e.id);
-  const { data: negocios, error: erroNegocios } = etapasDeEspera.length
-    ? await supabase
-        .from("crm_leads")
-        .select("stage_id, stage_changed_at, created_at")
-        .eq("organization_id", authz.organizationId)
-        .eq("pipeline_id", id)
-        .in("stage_id", etapasDeEspera)
-        .limit(LIMITE_DE_NEGOCIOS)
-    : { data: [], error: null };
-  if (erroNegocios) {
-    return fail("internal_error", t("Falha ao ler os negócios das etapas."), 500, { requestId });
+  const negocios: LeadEmMedicao[] = [];
+  let fimDosNegocios = etapasDeEspera.length === 0;
+  // A short page may just reflect max_rows. Read up to one extra row to
+  // distinguish exactly 1,000 deals from a partial sample without counting
+  // the entire pipeline. Allow a final probe after the last full page.
+  for (let pagina = 0; !fimDosNegocios && pagina <= PAGINAS_MAXIMAS; pagina++) {
+    const apenasVerificarFim = pagina === PAGINAS_MAXIMAS;
+    const { data, error } = await supabase
+      .from("crm_leads")
+      .select("stage_id, stage_changed_at, created_at")
+      .eq("organization_id", authz.organizationId)
+      .eq("pipeline_id", id)
+      .in("stage_id", etapasDeEspera)
+      .order("id")
+      .range(negocios.length, apenasVerificarFim ? negocios.length : LIMITE_DE_NEGOCIOS);
+    if (error) {
+      return fail("internal_error", t("Falha ao ler os negócios das etapas."), 500, { requestId });
+    }
+    fimDosNegocios = !data?.length;
+    if (apenasVerificarFim) break;
+    negocios.push(...(data ?? []));
+    if (negocios.length > LIMITE_DE_NEGOCIOS) break;
   }
 
   const idsDasEtapas = new Set(etapasDeEspera);
   // `created_at` é NOT NULL na tabela e `stage_changed_at` tem default + backfill
   // desde a 0071; `last_activity_at` NÃO entra na projeção — a rota nem o pede,
   // então não existe caminho por onde a última atividade vire tempo de etapa.
-  const emMedicao: LeadEmMedicao[] = ((negocios ?? []) as Array<{
-    stage_id: string | null;
-    stage_changed_at: string | null;
-    created_at: string;
-  }>)
-    .filter((n) => typeof n.stage_id === "string" && idsDasEtapas.has(n.stage_id))
-    .map((n) => ({
-      stage_id: n.stage_id,
-      stage_changed_at: n.stage_changed_at,
-      created_at: n.created_at,
-    }));
+  const emMedicao = negocios
+    .slice(0, LIMITE_DE_NEGOCIOS)
+    .filter((n) => typeof n.stage_id === "string" && idsDasEtapas.has(n.stage_id));
 
   // Um só relógio: `janela.fim` é o instante que a resposta já declara como
   // «agora», e duas chamadas de `new Date()` mediriam a mesma tela duas vezes.
@@ -271,7 +268,7 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   const tempo: BlocoDeTempo = {
     ...blocoVazio(),
     amostra: emMedicao.length,
-    truncado: (negocios ?? []).length >= LIMITE_DE_NEGOCIOS,
+    truncado: !fimDosNegocios,
     etapas: medicoes,
   };
 

@@ -29,6 +29,28 @@ describe("contact-card", () => {
     expect(resolveSharedContact({ type: "contact", body: "BEGIN:VCARD\nEND:VCARD", metadata: {} })).toBeNull();
   });
 
+  it("keeps all digits when the shared number continues on another line", () => {
+    const body = [
+      "BEGIN:VCARD",
+      "VERSION:3.0",
+      "FN:Maria Silva",
+      "item1.TEL;TYPE=CELL,VOICE:+551199988",
+      "\t7766",
+      "TEL;TYPE=WORK:+551133334444",
+      "END:VCARD",
+    ].join("\r\n");
+
+    expect(resolveSharedContact({ type: "contact", body, metadata: {} })).toEqual({
+      name: "Maria Silva",
+      phone_number: "+5511999887766",
+    });
+  });
+
+  it("removes only the folding space before unescaping a name", () => {
+    const body = "BEGIN:VCARD\nFN:Silva\\\n , Maria\n  Oliveira\nTEL:+5511999887766\nEND:VCARD";
+    expect(parseVcard(body)?.name).toBe("Silva, Maria Oliveira");
+  });
+
   it("sharedContactFromMetadata lê objeto gravado", () => {
     const c = sharedContactFromMetadata({
       shared_contact: { contact_id: "abc", name: "João", phone_number: "+5511888777666" },

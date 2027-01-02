@@ -216,9 +216,9 @@ export function AgendaDePausa({ canais }: { canais: CanalDaLista[] }) {
             </p>
           )}
           <div className="grid gap-1.5">
-            <Label>{t("Escopo")}</Label>
+            <Label htmlFor="agenda-escopo">{t("Escopo")}</Label>
             <Select value={escopo} onValueChange={setEscopo}>
-              <SelectTrigger>
+              <SelectTrigger id="agenda-escopo">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

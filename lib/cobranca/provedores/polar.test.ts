@@ -367,6 +367,46 @@ describe("iniciarAssinatura: produto privado do plano + checkout", () => {
     expect(chamadas.at(-1)!.corpo).not.toHaveProperty("locale");
   });
 
+  it("⭐ compra direta: checkout SEM cliente, com os dias do plano, a marca e o {CHECKOUT_ID} cru na volta", async () => {
+    const { adaptador, chamadas } = montar({ "GET /products/": lista([produto()]), "POST /checkouts/": { status: 201, corpo: checkoutAberto } });
+    await adaptador.compraDireta!.iniciar({ plano: PLANO, trialDias: 7, urlDeVolta: "https://crm.exemplo/compra", idioma: "es", ip: "190.0.0.1" });
+    const corpo = chamadas.at(-1)!.corpo as Record<string, unknown>;
+    expect(corpo).toMatchObject({
+      success_url: "https://crm.exemplo/compra?checkout_id={CHECKOUT_ID}",
+      metadata: { compra_direta: "1", plano_id: PLANO_ID, cobranca_do_revendedor: MARCA, idioma: "es" },
+      allow_trial: true, trial_interval: "day", trial_interval_count: 7, locale: "es", customer_ip_address: "190.0.0.1",
+    });
+    expect(corpo).not.toHaveProperty("customer_id");
+  });
+
+  it("⭐ compra direta: o clique do anúncio vai nos metadados e nunca troca as chaves do sistema", async () => {
+    const { adaptador, chamadas } = montar({ "GET /products/": lista([produto()]), "POST /checkouts/": { status: 201, corpo: checkoutAberto } });
+    await adaptador.compraDireta!.iniciar({
+      plano: PLANO, trialDias: 7, urlDeVolta: "https://crm.exemplo/compra", idioma: null, ip: null,
+      rastro: { meta_fbc: "fb.1.1.clique", navegador: "Mozilla/5.0", plano_id: "outro", compra_direta: "0" },
+    });
+    expect((chamadas.at(-1)!.corpo as { metadata: unknown }).metadata).toEqual({
+      meta_fbc: "fb.1.1.clique", navegador: "Mozilla/5.0", compra_direta: "1", plano_id: PLANO_ID, cobranca_do_revendedor: MARCA,
+    });
+  });
+
+  it("⭐ compra direta: lê só o que é desta instalação, e pago = succeeded", async () => {
+    const id = "aaaaaaaa-0000-4000-8000-00000000000a";
+    const doPolar = (extra: Record<string, unknown> = {}) => ({
+      ...checkoutAberto, id, status: "succeeded", customer_id: "cli-1", customer_email: "ana@loja.com", customer_name: null,
+      customer_billing_address: { country: "MX" }, metadata: { compra_direta: "1", plano_id: PLANO_ID, cobranca_do_revendedor: MARCA, idioma: "es" }, ...extra,
+    });
+    const ler = async (corpo: unknown) =>
+      montar({ [`GET /checkouts/${id}`]: { corpo }, "GET /customers/cli-1": { corpo: { id: "cli-1", external_id: null } } }).adaptador.compraDireta!.ler(id);
+    expect(await ler(doPolar())).toEqual({ situacao: "paga", planoId: PLANO_ID, idioma: "es", clienteRef: "cli-1", email: "ana@loja.com", nome: null, pais: "MX", organizacao: null });
+    expect(await ler(doPolar({ status: "open", customer_id: null }))).toMatchObject({ situacao: "pendente" });
+    expect(await ler(doPolar({ status: "confirmed" }))).toMatchObject({ situacao: "pendente" });
+    expect(await ler(doPolar({ status: "expired" }))).toMatchObject({ situacao: "encerrada" });
+    expect(await ler(doPolar({ metadata: { compra_direta: "1", plano_id: PLANO_ID, cobranca_do_revendedor: "outra" } }))).toBeNull();
+    expect(await ler(doPolar({ metadata: { organization_id: "x" } }))).toBeNull();
+    expect(await montar({}).adaptador.compraDireta!.ler("nao-e-uuid")).toBeNull();
+  });
+
   it("plano fora de USD é recusado antes de tocar no Polar", async () => {
     const { adaptador, chamadas } = montar({ "GET /products/": lista([]) });
     await expect(adaptador.iniciarAssinatura({ ...base, plano: { ...PLANO, moeda: "BRL" } })).rejects.toMatchObject({ codigo: "moeda_nao_suportada" });
@@ -639,6 +679,15 @@ describe("aviso: assinatura Standard Webhooks", () => {
   it("corpo assinado que não é JSON → null, sem lançar", () => {
     const corpo = "não é json";
     expect(verificarWebhookPolar(corpo, cabecalhos(`v1,${assinar(padrao, "msg_abc", TS, corpo)}`), SEGREDO, AGORA)).toBeNull();
+  });
+
+  it("⭐ aviso de compra direta traz o CHECKOUT: do próprio checkout ou da assinatura que nasceu dele", () => {
+    const ler = (corpo: string) => verificarWebhookPolar(corpo, cabecalhos(`v1,${assinar(padrao, "msg_abc", TS, corpo)}`), SEGREDO, AGORA);
+    const metadata = { compra_direta: "1" };
+    expect(ler(JSON.stringify({ type: "checkout.updated", data: { id: CHECKOUT, customer_id: null, metadata } }))).toMatchObject({ compraDiretaRef: CHECKOUT, clienteRef: null });
+    expect(ler(JSON.stringify({ type: "subscription.created", data: { id: "sub-1", customer_id: CLIENTE, checkout_id: CHECKOUT, metadata } }))).toMatchObject({ compraDiretaRef: CHECKOUT, clienteRef: CLIENTE });
+    // Assinatura feita pelo painel da empresa: segue o caminho de sempre.
+    expect(ler(JSON.stringify({ type: "subscription.created", data: { id: "sub-1", customer_id: CLIENTE, checkout_id: CHECKOUT, metadata: { organization_id: "x" } } }))).not.toHaveProperty("compraDiretaRef");
   });
 
   it("evento de cliente: o próprio id é o cliente; evento sem cliente → clienteRef null", () => {

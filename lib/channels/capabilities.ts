@@ -746,6 +746,20 @@ export function ingestaoLeCitacaoDoAviso(provider: string | null | undefined): b
 }
 
 /**
+ * A INGESTÃO desta conexão guarda o arquivo que o CLIENTE manda (um comprovante,
+ * por exemplo)? Como a vizinha acima, é do nosso ingestor, não do canal. Ficam de
+ * fora o bot do Telegram, cuja v1 descarta mídia (`lib/channels/bot/webhook.ts`,
+ * "Mídia ... A v1 não a persiste"), e o chat do site, cuja rota só recebe texto
+ * (`app/api/v1/webchat/mensagens/route.ts`). Telefone e redes sociais com mensagem
+ * direta guardam o anexo.
+ * Não é a presença de `fetchInboundMedia`: o datafy é canal de telefone e não o
+ * implementa, e aquela regra tiraria o pedido de comprovante de um WhatsApp.
+ */
+export function canalGuardaAnexoDoCliente(provider: string | null | undefined): boolean {
+  return transportaMensagem(provider) && provider !== "telegram" && provider !== "webchat";
+}
+
+/**
  * Figurinha e nota de vídeo do canal (`lib/messaging/media/enviar-como.ts`).
  * Fail-closed como as vizinhas: provider fora da matriz, ou que não transporta
  * mensagem, não entrega nenhuma das duas — e aí o arquivo sai como imagem ou

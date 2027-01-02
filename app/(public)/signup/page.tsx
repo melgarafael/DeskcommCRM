@@ -13,6 +13,7 @@ import { idiomaDoVisitante } from "@/lib/i18n/idiomaAnonimo";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { lerCadastroNaTela, planoInicialDoSeletor, planosNaMoedaDoLink } from "@/lib/cobranca/cadastro";
+import { compraDiretaDisponivel } from "@/lib/cobranca/compra-direta";
 import { selecionarPlanoDoLink } from "@/lib/cobranca/selecao-do-link";
 import { tituloDaTelaPublica } from "@/lib/i18n/titulo-da-tela-publica";
 
@@ -87,6 +88,7 @@ export default async function SignupPage({
   const soPorConvite = modo === "so_convite";
 
   if (soPorConvite) {
+    const podeComprar = await compraDiretaDisponivel(createAdminClient());
     return (
       <div className="space-y-6 text-center">
         <div className="space-y-2">
@@ -103,7 +105,17 @@ export default async function SignupPage({
                 )}
           </p>
         </div>
-        <Button asChild className="w-full">
+        {/* Cadastro fechado com venda pelo site: quem chega aqui sem convite tem por onde
+            entrar. `<a>` e não `<Link>`: o prefetch abriria checkouts sozinho. */}
+        {podeComprar && (
+          <div className="space-y-2 rounded-md border p-4">
+            <p className="text-sm">{t("Quer usar o sistema na sua empresa?")}</p>
+            <Button asChild className="w-full">
+              <a href="/comprar">{t("Começar meu teste grátis")}</a>
+            </Button>
+          </div>
+        )}
+        <Button asChild variant={podeComprar ? "outline" : "default"} className="w-full">
           <Link href="/login">{t("Entrar")}</Link>
         </Button>
       </div>

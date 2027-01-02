@@ -322,7 +322,9 @@ export const FERRAMENTAS_DO_TRABALHADOR: readonly FerramentaDoTrabalhador[] = [
       "Compara a versão atual do agente (o rascunho, se ele nunca foi publicado) com a proposta, nas mesmas perguntas, sem falar com ninguém. Gasta crédito de IA da " +
       "empresa. Mande proposta_id, ou agent_id com versao_candidata_id. As conversas que provam o achado de origem e outras do agente " +
       "entram sozinhas. Em casos, escreva até 6 perguntas suas, com a resposta esperada; nao_pode_piorar protege o que já funciona: se " +
-      "piorar, a mudança não pode ser aprovada. O seu teste informa; só o pedido por uma pessoa volta a permitir a aprovação. Não copie nome, telefone nem outro dado de cliente. Resultado em trabalho_ver_ensaio.",
+      "piorar, a mudança não pode ser aprovada. O seu teste informa; só o pedido por uma pessoa volta a permitir a aprovação. Não copie nome, telefone nem outro dado de cliente. O teste roda " +
+      "depois desta execução: com volta_com_o_resultado verdadeiro, encerre sem concluir, e você volta quando ele terminar, com o resultado em " +
+      "trabalho_ver_ensaio. Com falso, conclua agora e diga que o teste ficou rodando.",
     funcoes: ["treinador", "testador"],
     category: "write",
     inputSchema: {

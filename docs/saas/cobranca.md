@@ -163,7 +163,7 @@ Aba **Planos**:
 | Dias de teste grátis | De 0 a 90; o padrão é 14. **0 = entrada paga:** a empresa que nasce nesse plano fica suspensa até o provedor confirmar o primeiro pagamento |
 | Máximo de pessoas | Vazio = sem limite |
 | Máximo de números conectados | Vazio = sem limite |
-| Teto de uso de IA por mês (US$) | Só para a empresa que usa a chave de IA da instalação. Com a chave da própria empresa (BYOK), não se aplica |
+| Teto de uso de IA por mês (US$) | O gasto com as duas chaves entra na soma do mês. Ao atingir o teto, só param as chamadas com a chave da instalação |
 
 - **Salvar plano** grava. Depois, no plano que quem se cadastra sozinho deve ganhar, clique em
   **Usar no cadastro** (o plano padrão).
@@ -184,6 +184,16 @@ Aba **Planos**:
 
 ### Modelos de IA nos planos
 
+**Qual chave o agente usa?** A cada chamada, o sistema verifica o provedor do modelo escolhido.
+Se a empresa tem uma chave própria (BYOK) ativa e validada para esse provedor, o agente usa essa
+chave. Caso contrário, usa a chave da instalação para o mesmo provedor, se disponível.
+Não é preciso esgotar uma chave para começar a usar a outra.
+
+**Exemplo com teto de US$ 10 por mês.** A empresa cadastrou uma chave da Anthropic e usa a
+OpenAI com a chave da instalação. Neste mês, gastou US$ 7 com a Anthropic e US$ 3 com a OpenAI.
+A soma atingiu o teto de US$ 10. Até virar o mês, o plano bloqueia as próximas chamadas à
+OpenAI com a chave da instalação. As chamadas à Anthropic com a chave da empresa continuam.
+
 A lista **Modelos de IA incluídos nos planos** (em **Cobrança › Planos**) é **única para todos os
 planos**. Ela controla quais modelos as empresas podem escolher usando a chave de IA da sua
 instalação:
@@ -198,9 +208,9 @@ instalação:
   (sem chave própria) é recusado.
 - **Três saídas quando uma empresa precisa de outro modelo:**
   1. Escolher um modelo da lista incluída nos planos.
-  2. A própria empresa cadastrar a chave dela (BYOK) daquele provedor — nesse caso, a lista do plano
-     não bloqueia e o teto não trava o que roda com a chave dela. O gasto, porém, soma no mês: numa
-     empresa que usa as duas chaves, o teto chega antes para o que roda com a sua.
+  2. A empresa cadastrar uma chave própria daquele provedor. Com essa chave, ela pode usar
+     modelos fora da lista. O gasto entra na soma do mês, mas o teto do plano não bloqueia
+     essas chamadas.
   3. Você liberar o modelo só para aquela empresa em **Empresas › [Empresa]**, no quadro
      **Modelos de IA só para esta empresa**. A sua chave paga e o gasto entra no teto de uso de IA
      do plano dela (com um modelo mais caro, o teto chega antes).
@@ -224,6 +234,40 @@ em **Cobrança › Planos**. O botão copia o endereço absoluto do cadastro com
 arquivado, que são os únicos que o cadastro aceita. Quem abre o link cai em `/signup` com o plano já marcado no
 seletor; o próprio `?plano=` escolhe a moeda do plano, então não é preciso juntar `?moeda=` —
 `/signup?moeda=USD` continua servindo para filtrar pela moeda sem escolher plano.
+
+## Vender pelo seu site, antes do cadastro (Polar)
+
+Com o **Polar** conectado, o botão do seu site pode ir **direto ao pagamento**. A pessoa põe o cartão,
+começa o teste grátis do plano e a conta nasce sozinha:
+
+1. Em **Planos**, deixe o plano **visível às empresas** e clique em **Copiar link de compra**. É esse
+   link que vai no botão do site. Se houver um só plano visível (ou um padrão visível), basta
+   `https://SEU-DOMINIO/comprar`.
+2. Quem clica cai no checkout do Polar, no idioma do navegador, com os dias de teste do plano. No teste
+   nada é cobrado no dia: a primeira cobrança sai quando ele acaba, se a pessoa não cancelar.
+3. Com o cartão confirmado, o sistema cria a empresa (idioma, moeda e fuso pelo país do pagamento),
+   liga a assinatura e manda um **e-mail para criar a senha**. A pessoa entra e cai no assistente que
+   conecta o WhatsApp e monta o atendente.
+
+O que saber:
+
+- **Pagar não abre a conta sozinho.** O Polar não confere se o e-mail digitado é mesmo de quem pagou,
+  então a entrada é sempre pelo e-mail. Se ele não sair (instalação sem e-mail configurado), a tela
+  manda a pessoa para **Criar minha senha**.
+- **Fechou a aba depois de pagar?** O aviso do Polar cria a conta do mesmo jeito.
+- **O e-mail já tem conta aqui:** o sistema não cria outra empresa nem liga o pagamento sozinho. O aviso
+  aparece como erro na **Visão geral**. Para ligar, no Polar, abra o cliente e ponha em **External ID**
+  o id da empresa (está no endereço do painel dela, em Tenants); depois, reenvie o aviso da assinatura
+  em **Settings › Webhooks**.
+- **Só quer entrar quem paga?** Ponha o cadastro em **só por convite**: a tela de cadastro passa a
+  oferecer **Começar meu teste grátis**, que leva ao pagamento.
+- **Só plano visível se compra por link.** O que está em "Só você atribui" responde que o link não está
+  disponível, mesmo com o id certo.
+- **Anuncia na Meta?** O pagamento acontece no Polar, então o pixel do seu site só vê o clique no botão.
+  Acrescente ao link os cookies do pixel, `?fbc=<_fbc>&fbp=<_fbp>` (ou `&fbc=…` se o link já tem
+  `?plano=`): eles seguem nos metadados da assinatura e das faturas do Polar (`meta_fbc`, `meta_fbp` e
+  `navegador`). Com um webhook do Polar apontado para o seu site, você avisa a Meta do teste iniciado e
+  da primeira cobrança, ligados ao anúncio certo. Sem esses parâmetros, nada da pessoa é guardado.
 
 ## Testar e publicar
 
@@ -347,7 +391,8 @@ está **Em dia**: no teste grátis, em atraso ou cancelada. Empresa isenta não 
   link não expira pela API, então a troca espera ele ser pago ou vencer.
 - **Não crie link de checkout fixo por plano no painel do provedor** (no Polar, *Checkout Links*):
   ele não diz qual empresa pagou, e o sistema não tem como liberá-la sozinho. O link certo é o
-  que o sistema gera, um por empresa.
+  que o sistema gera, um por empresa. Para vender a quem ainda não tem conta, use o **Copiar link
+  de compra** (seção acima).
 - **O link gerado com a chave de teste morre ao publicar.** Gere de novo depois de trocar pela
   chave de produção.
 - **Quem paga pela Stripe volta para a tela de login** do sistema, e não para uma página de
