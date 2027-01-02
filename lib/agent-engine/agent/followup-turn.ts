@@ -199,6 +199,11 @@ export const followupTurnPayloadSchema = z
     template_values: variaveisDoModeloSchema.optional(),
     /** action mode `ai_message` — modelo aprovado que sai no lugar da IA com a janela de 24 h fechada. */
     fallback_template_id: z.string().uuid().optional(),
+    /**
+     * #6130 — quantas bolhas do passo já saíram pelos jobs anteriores. Gravado
+     * por `rescheduleReentry`; ausente = nenhuma.
+     */
+    bolhas_ja_entregues: z.number().int().min(0).optional(),
     volta_index: z.number().int().optional(),
     volta_total: z.number().int().optional(),
     classes: z.array(z.string()).optional(),
@@ -800,6 +805,13 @@ export function createFollowupTurnHandler(deps: FollowupTurnDeps) {
  * O que aconteceu com um envio sem LLM. `deferred` carrega o INSTANTE porque
  * quem recebe precisa dele: sem a data, "adiado" e "some" são a mesma coisa
  * para o enrollment.
+ *
+ * A PAUSA NO MEIO DO PASSO (#6130) NÃO É UM QUARTO ESTADO. O envio que para no
+ * meio volta como `deferred` com a MESMA `reason` do portão do começo do passo
+ * (`pessoa_no_comando`); o que não cabe nele — a bolha interrompida e o fato de o
+ * job adiado ser o MESMO, e não um de id novo — sai por `aoPararNoMeio`, fora do
+ * tipo. Assim a cerca de desfecho terminal continua valendo: três estados, nenhum
+ * deles novo, e o `complete()` do enrollment nunca recebe um quarto valor.
  */
 // `reason` do `skipped` só quando a causa tem frase própria; sem ela, vale o texto genérico.
 type EnvioFixoDesfecho =
@@ -1201,6 +1213,18 @@ async function runFlowDrivenTurn(
         return;
       }
       // Texto do operador: sem camada semântica (ver o cabeçalho de sendFixedOutbound).
+      /**
+       * #6130 — A BOLHA INTERROMPIDA NÃO VIRA UM QUARTO DESFECHO.
+       *
+       * O envio que para no meio devolve `deferred` (o estado que já existe) e
+       * registra AQUI a bolha em que parou: é o que a leitura do ramo precisa
+       * para reagendar o MESMO job e logar quantas saíram. A caixa (e não um
+       * `let` solto) é de propósito: `let` atribuído só dentro do `send` da
+       * cadeia é estreitado para `null` pelo TypeScript, e o `!== null` vira
+       * `never` — o erro que aparece como "property does not exist on type never".
+       */
+      const paradaDoPasso: { atual: { until: Date; bolhasEnviadas: number } | null } = { atual: null };
+      const lerParadaDoPasso = (): { until: Date; bolhasEnviadas: number } | null => paradaDoPasso.atual;
       let desfecho: EnvioFixoDesfecho;
       try {
         desfecho = await sendFixedOutbound(
@@ -1213,6 +1237,9 @@ async function runFlowDrivenTurn(
           // passo de uma redação só: o envio segue sem escolha, como antes.
           passo.tipo === 'texto' ? passo.variacoes : undefined,
           passo.tipo === 'texto' && passo.textoAntesDoAudio === true,
+          (pausa) => {
+            paradaDoPasso.atual = pausa;
+          },
         );
       } catch (err) {
         // #3813 — CORRIDA: o compromisso nasceu entre a leitura acima e o
@@ -1242,10 +1269,44 @@ async function runFlowDrivenTurn(
       // motivo falso, porque o worker estava vivo e o envio só esperava a
       // janela abrir. Uma noite de sábado com domingo fechado (33h) já passava
       // do orçamento na `main`; a faixa de envio por agente chega a 159h.
+      const pausaDoPasso = lerParadaDoPasso();
       if (desfecho.kind === 'sent') {
         await complete(pool, { jobId:job.id,jobClaim:claimOfJob(job), organizationId: target.tenantId, enrollmentId, nodeId, result: { kind: 'sent' } });
       } else if (desfecho.kind === 'skipped') {
         await complete(pool,{jobId:job.id,jobClaim:claimOfJob(job),organizationId:target.tenantId,enrollmentId,nodeId,result:{kind:'skipped',reason:desfecho.reason ?? 'O envio foi recusado pelas regras do atendimento.'}});
+      } else if (pausaDoPasso !== null) {
+        // #6130 — A PAUSA NO MEIO DO PASSO: o que já saiu fica, o resto NÃO sai.
+        //
+        // Três escolhas, e cada uma fecha um jeito de o defeito voltar:
+        //
+        // 1. `deferred` para o ENROLLMENT, com a mesma `reason` do portão do
+        //    começo (`pessoa_no_comando`): o passo não avança, `steps_taken` não
+        //    sobe, `next_eval_at` vai para a reconferência e o evento
+        //    `action_deferred` é prova de vida do dead-man. `skipped` CANCELARIA
+        //    a inscrição — pausa não é recusa do fluxo. O desfecho continua sendo
+        //    um dos TRÊS do tipo: a pausa lê a mesma régua do portão, e a cerca
+        //    de desfecho terminal não abre exceção.
+        // 2. `rescheduleJob`, e não `rescheduleReentry`: o job adiado é o MESMO,
+        //    sem gastar tentativa. O cron de reagendamento criaria um job de id
+        //    novo, e a identidade do ledger é `(job_id, seq)` — a bolha 1 seria
+        //    reenviada ao cliente na retomada, que é o defeito oposto.
+        // 3. `JobSettledError`: o job já saiu de 'running' por decisão do run, e
+        //    o worker não deve concluí-lo nem re-tentá-lo (mesmo contrato de
+        //    `devolverJobPeloTetoDoDia`).
+        const agora = clock();
+        await complete(pool,{jobId:job.id,jobClaim:claimOfJob(job),organizationId:target.tenantId,enrollmentId,nodeId,result:{kind:'deferred',until:pausaDoPasso.until,reason:'pessoa_no_comando',janelaRegulatoria:false}});
+        const reenfileirado = await rescheduleJob(pool, job.id, ctx.workerId, {
+          delayMs: Math.max(pausaDoPasso.until.getTime() - agora.getTime(), 1_000),
+          reason: 'pausa da IA no meio do passo — as bolhas restantes esperam a reconferência',
+          acquiredAt: carimboExigido(claimOfJob(job)),
+        });
+        runLog.info('passo do fluxo adiado no meio — as bolhas restantes não saem enquanto a IA estiver pausada', {
+          bolhas_enviadas: pausaDoPasso.bolhasEnviadas,
+          reconferir_em: pausaDoPasso.until.toISOString(),
+          reenfileirado: reenfileirado !== null,
+          node_id: nodeId,
+        });
+        throw new JobSettledError('pausa da IA no meio do passo — job adiado, sem retentativa');
       } else {
         await complete(pool,{jobId:job.id,jobClaim:claimOfJob(job),organizationId:target.tenantId,enrollmentId,nodeId,result:{kind:'deferred',until:desfecho.until,reason:desfecho.reason,janelaRegulatoria:desfecho.janelaRegulatoria}});
       }
@@ -1951,6 +2012,15 @@ async function sendFixedOutbound(
   variacoes?: readonly string[],
   /** #5277 — ver `PassoSemIa.textoAntesDoAudio`. */
   textoAntesDoAudio = false,
+  /**
+   * #6130 — O PASSO QUE PAROU NO MEIO, FORA DO TIPO DO DESFECHO.
+   *
+   * A pausa da IA no meio de um passo multi-bolha devolve o `deferred` que já
+   * existe (mesma `reason` do portão do começo), mas o job adiado é o MESMO e a
+   * bolha interrompida é informação de quem chamou — não cabem nos três estados
+   * da cerca de desfecho terminal. Por isso sai por aqui, e só quando parou.
+   */
+  aoPararNoMeio?: (pausa: { until: Date; bolhasEnviadas: number }) => void,
 ): Promise<EnvioFixoDesfecho> {
   const { tenantId, leadId, channelSessionId, conversationId } = target;
   const runLog = withFields(deps.log, { job_id: job.id, tenant_id: tenantId, lead_id: leadId });
@@ -2122,7 +2192,15 @@ async function sendFixedOutbound(
             ...(efetivo.comoNotaDeVideo ? { comoNotaDeVideo: true as const } : {}),
           };
         });
-  const textoVaiAoCliente = bolhasDoPasso(body, midiasQueChegamAoCliente, textoAntesDoAudio).some(
+  // #6130 — o passo adiado depois de entregar bolhas volta num job de id novo,
+  // que o ledger `(job_id, seq)` não liga ao anterior: só as que faltam contam.
+  const jaEntregues = bolhasJaEntregues(job.payload);
+  const bolhasQueFaltam = bolhasDoPasso(body, midiasQueChegamAoCliente, textoAntesDoAudio).slice(jaEntregues);
+  if (bolhasQueFaltam.length === 0) {
+    runLog.info('envio fixo concluído — todas as bolhas saíram antes do adiamento', { bolhas_enviadas: jaEntregues });
+    return { kind: 'sent' };
+  }
+  const textoVaiAoCliente = bolhasQueFaltam.some(
     (bolha) => bolha.body.trim() !== '' && (bolha.media === undefined || midiaAceitaLegenda(bolha.media)),
   );
   let corpo = body;
@@ -2142,6 +2220,100 @@ async function sendFixedOutbound(
     }
   }
 
+  /**
+   * #6130 — A PARADA NO MEIO DO PASSO VOLTA POR AQUI, NÃO PELO `send`.
+   *
+   * O laço das bolhas roda dentro do `send` da cadeia de guardrails: o que ele
+   * `return`a é o resultado do ENVIO, não o desfecho do passo. Então a parada
+   * fica registrada nesta variável e é devolvida logo depois da cadeia — antes
+   * de qualquer leitura do veto, porque a pausa não é veto: é espera.
+   */
+  type ParadaNoMeio =
+    | { tipo: 'adiada'; until: Date; bolhasEnviadas: number }
+    | { tipo: 'cancelada'; bolhasEnviadas: number };
+  /**
+   * A caixa (e não um `let` solto) é deliberada: variável só atribuída dentro do
+   * `send` da cadeia é estreitada para `null` pelo TypeScript, e o `!== null` da
+   * leitura depois da cadeia vira `never` — o typecheck quebra com "property does
+   * not exist on type never". A leitura passa por uma função tipada, que devolve
+   * o tipo declarado.
+   */
+  const estadoDaParada: { atual: ParadaNoMeio | null } = { atual: null };
+  const lerParadaNoMeio = (): ParadaNoMeio | null => estadoDaParada.atual;
+
+  type BolhaDoPasso = ReturnType<typeof bolhasDoPasso>[number];
+  /**
+   * #6130 — A PAUSA DA IA PODE CHEGAR NO MEIO DO PASSO.
+   *
+   * O portão do começo do turno/passo é uma FOTOGRAFIA: ele responde
+   * "posso falar?" antes da primeira bolha. Um passo com várias mídias
+   * emite uma bolha por arquivo, com o throttle + jitter do número entre
+   * elas — segundos em que a IA pode ser pausada sem ninguém assumir a
+   * conversa. Até aqui, a única régua reconferida a cada bolha era a da vez do
+   * turno (`requireCurrentAutonomousTurn`), que vê revogação e devolução ao
+   * automático, NÃO o silêncio: o passo terminava de sair depois da pausa.
+   *
+   * A reconferência usa a MESMA função do portão do passo
+   * (`aplicarPessoaNoComandoAoTurno`), e não uma segunda cópia da regra: é ela
+   * que conhece a `handoff_policy` do fluxo (`pause` adia, `cancel` encerra) e a
+   * opção "enviar mesmo com a conversa atribuída" (#3974) — que libera SÓ a
+   * posse, nunca `force_human`/`ai_opt_out`/contato interno nem a pausa sem dono.
+   * Uma cópia crua de `isLeadInHandoff` aqui cortaria os fluxos que pediram para
+   * enviar com dono.
+   *
+   * Só há o que interromper quando o passo emite MAIS DE UMA bolha: no passo de
+   * uma bolha o portão do começo e o do envio são o mesmo instante, e não se paga
+   * a leitura duas vezes. Fora de fluxo (job sem inscrição/nó) não existe
+   * `handoff_policy` a consultar, e o portão do começo já cobre o caso.
+   *
+   * O resultado NÃO sai por `return` de dentro do `send` da cadeia: o que ele
+   * devolve vai para os guardrails, não para `sendFixedOutbound`. A parada fica
+   * registrada em `estadoDaParada` e quem a devolve é o próprio
+   * `sendFixedOutbound`, depois da cadeia.
+   */
+  const enrollmentDoPasso =
+    typeof job.payload.followup_enrollment_id === 'string'
+      ? job.payload.followup_enrollment_id
+      : null;
+  const nodeDoPasso = typeof job.payload.node_id === 'string' ? job.payload.node_id : null;
+  const pausaAntesDaBolha = async (
+    bolhas: readonly BolhaDoPasso[],
+    indice: number,
+  ): Promise<boolean> => {
+    if (bolhas.length < 2 || enrollmentDoPasso === null || nodeDoPasso === null) return false;
+    const pessoa = await aplicarPessoaNoComandoAoTurno(
+      pool,
+      {
+        organizationId: tenantId,
+        enrollmentId: enrollmentDoPasso,
+        nodeId: nodeDoPasso,
+        contactId: leadId,
+        // O passo manda texto pronto (corpo do operador ou modelo aprovado):
+        // é o caso em que a opção #3974 vale, a mesma leitura do portão.
+        passoDeTexto: true,
+      },
+      clock(),
+    );
+    if (pessoa === null) return false;
+    if (pessoa.kind === 'cancelada') {
+      estadoDaParada.atual = { tipo: 'cancelada', bolhasEnviadas: indice };
+      runLog.info('passo do fluxo encerrado no meio — a política de handoff manda cancelar', {
+        bolhas_enviadas: indice,
+        bolhas_do_passo: bolhas.length,
+        node_id: nodeDoPasso,
+      });
+      return true;
+    }
+    estadoDaParada.atual = { tipo: 'adiada', until: pessoa.ate, bolhasEnviadas: indice };
+    runLog.info('passo do fluxo interrompido no meio — a IA está pausada sem ninguém assumir', {
+      bolhas_enviadas: indice,
+      bolhas_do_passo: bolhas.length,
+      reconferir_em: pessoa.ate.toISOString(),
+      node_id: nodeDoPasso,
+    });
+    return true;
+  };
+
   const chain = await runBeforeSend({
     pool,
     log: runLog,
@@ -2152,7 +2324,15 @@ async function sendFixedOutbound(
     body: corpo,
     // #5475 — quando o texto não sai (áudio, figurinha, nota de vídeo), a chave
     // é o arquivo; nos demais a cadeia usa o `body` final.
-    ...(textoVaiAoCliente ? {} : { chaveDeRepeticao: chaveDaCopia({ body: corpo, midia: midiasQueChegamAoCliente[0] }) }),
+    // #6130 — na retomada, o texto que já saiu não pode colidir com ele mesmo.
+    ...(textoVaiAoCliente
+      ? {}
+      : {
+          chaveDeRepeticao:
+            jaEntregues > 0
+              ? chaveDaCopia({ body: `[arquivo] ${bolhasQueFaltam[0]?.media?.url ?? ''}`, midia: bolhasQueFaltam[0]?.media })
+              : chaveDaCopia({ body: corpo, midia: midiasQueChegamAoCliente[0] }),
+        }),
     optedOutThisTurn,
     crmDailyLimit: null,
     now: clock(),
@@ -2180,7 +2360,8 @@ async function sendFixedOutbound(
           db: pool,
           organizationId: tenantId,
           // template (modelo) não conta nem leva: o corpo aprovado pelo canal não se altera.
-          conversationId: modelo === undefined ? conversationId : null,
+          // Retomada (#6130): a mensagem já foi contada quando a 1ª bolha saiu.
+          conversationId: jaEntregues > 0 ? null : modelo === undefined ? conversationId : null,
           via: "followup",
           // A mesma intenção do `channel.send` abaixo: o `queued` lança no `switch`
           // mais abaixo e o retry genérico da fila re-roda este job (gasta tentativa).
@@ -2206,10 +2387,25 @@ async function sendFixedOutbound(
           const dormir = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
           let ultimo: Awaited<ReturnType<typeof channel.send>> | undefined;
           for (let indice = 0; indice < bolhas.length; indice += 1) {
+            if (indice < jaEntregues) continue;
             const bolha = bolhas[indice]!;
-            if (indice > 0 && pausaEntreBolhas !== null) {
+            if (indice > jaEntregues && pausaEntreBolhas !== null) {
               await dormir(
                 pausaEntreBolhas.throttleMs + Math.floor(Math.random() * pausaEntreBolhas.jitterMaxMs),
+              );
+            }
+            // Conferida DEPOIS da pausa anti-ban e imediatamente antes do envio:
+            // a pausa que chega durante o throttle também vale.
+            if (await pausaAntesDaBolha(bolhas, indice)) {
+              // Nada saiu nesta bolha. A cadeia recebe um resultado benigno
+              // (`ultimo`) porque o passo JÁ entregou as anteriores; quem corta
+              // de verdade é o `sendFixedOutbound`, depois da cadeia.
+              return (
+                ultimo ?? {
+                  kind: 'already_sent' as const,
+                  idempotencyKey: `pausa:${job.id}:${indice + 1}`,
+                  messageId: null,
+                }
               );
             }
             ultimo = await channel.send({
@@ -2239,6 +2435,26 @@ async function sendFixedOutbound(
         },
       ),
   });
+
+  // #6130 — A PAUSA NO MEIO DO PASSO, ANTES DE QUALQUER LEITURA DO VETO.
+  // A bolha interrompida não é veto: as anteriores já saíram e as seguintes só
+  // esperam a reconferência. Ler o veto primeiro devolveria o passo ao caminho
+  // de `skipped` (que CANCELA a inscrição) ou de re-tentativa (que faria o
+  // passo terminar quando a pausa acabar).
+  const paradaNoMeio = lerParadaNoMeio();
+  if (paradaNoMeio !== null) {
+    if (paradaNoMeio.tipo === 'cancelada') return { kind: 'skipped' };
+    // A bolha interrompida vai para quem chamou (o job adiado é o MESMO, sem
+    // gastar tentativa) e o desfecho volta como `deferred` — um dos três estados
+    // do tipo, com a `reason` do portão do começo do passo.
+    aoPararNoMeio?.({ until: paradaNoMeio.until, bolhasEnviadas: paradaNoMeio.bolhasEnviadas });
+    return {
+      kind: 'deferred',
+      until: paradaNoMeio.until,
+      reason: 'pessoa_no_comando',
+      janelaRegulatoria: false,
+    };
+  }
 
   if (chain.status === 'vetoed') {
     if (chain.code === 'outside_window' && chain.nextAllowedAt !== undefined) {
@@ -2424,6 +2640,10 @@ async function aberturaDaJanelaDeDisparo(
  * de origem: dois runs do MESMO job (retry pós-crash) criam UM só cron. staggerWindowMs
  * 0 de propósito — o jitter anti-ban já está embutido em `at` (nextAllowedAt do gate),
  * não é um número novo escondido.
+ *
+ * #6130 — O CRON CRIA UM JOB DE ID NOVO, e a identidade do ledger é `(job_id, seq)`:
+ * sem aviso, o job novo reenviaria as bolhas que este já entregou. Todo adiamento
+ * passa por aqui, então é aqui que o payload leva quantas já saíram.
  * ponytail: check-then-insert é seguro porque o followup_turn de um lead roda numa lane
  * serializada (F2-03) e o retry é sequencial; se um dia rodar concorrente por lead, vira
  * unique index parcial em (tenant_id, lead_id, payload->>'reschedule_of').
@@ -2440,11 +2660,65 @@ async function rescheduleReentry(
   if (rowCount !== null && rowCount > 0) {
     return; // já re-agendado para este job (idempotência)
   }
+  const entregues = await contarBolhasEntregues(pool, input);
   await scheduleCronJob(pool, input.tenantId, {
     leadId: input.leadId,
     spec: { kind: 'at', at: input.at },
     jobKind: 'followup_turn',
-    payload: { ...input.payload, reschedule_of: input.jobId },
+    payload: {
+      ...input.payload,
+      reschedule_of: input.jobId,
+      ...(entregues > 0 ? { bolhas_ja_entregues: entregues } : {}),
+    },
     staggerWindowMs: 0,
   });
+}
+
+/** `bolhas_ja_entregues` do payload; qualquer outra coisa vale zero. */
+function bolhasJaEntregues(payload: Record<string, unknown>): number {
+  const n = payload.bolhas_ja_entregues;
+  return typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : 0;
+}
+
+/**
+ * Quantas bolhas do passo já saíram: as dos jobs anteriores (payload) mais as
+ * deste, contadas em sequência no ledger.
+ *
+ * A `messages` decide porque um crash entre o envio e o ledger deixa a linha em
+ * `requested` com a mensagem já entregue (a PK dela é a chave do ledger, como em
+ * `reconcileAcceptedSend`).
+ *
+ * `queued` só conta quando o job novo repetiria o que já saiu ou ainda vai sair:
+ *  - com `external_id`, ou sem marca de espera: o provedor pode já a ter;
+ *  - texto em canal com `waha_session_name`: o vigia (`redriveQueued`) a manda;
+ *  - o canal pediu para desacelerar: `reenvio-desacelerado.handler.ts` a manda.
+ * As outras ninguém reenvia (canal oficial, mídia, adiada pela agenda): contá-las
+ * concluiria o passo sem o cliente receber.
+ */
+export async function contarBolhasEntregues(
+  pool: pg.Pool,
+  input: { tenantId: string; jobId: string; payload: Record<string, unknown> },
+): Promise<number> {
+  const { rows } = await pool.query<{ seq: number }>(
+    `select l.seq from send_ledger l
+       left join messages m on m.organization_id = l.organization_id and m.id = l.id
+       left join channel_sessions s on s.organization_id = m.organization_id and s.id = m.channel_session_id
+      where l.organization_id = $1 and l.job_id = $2
+        and (
+          l.status = 'accepted'
+          or m.status in ('sent', 'delivered', 'read')
+          or (m.status = 'queued' and (
+            m.external_id is not null
+            or (m.metadata->>'queued_reason' is null and m.metadata->>'adiado_sem_envio' is null)
+            or (m.metadata->>'queued_reason' is not null and m.type = 'text' and m.body is not null
+                and s.waha_session_name is not null)
+            or (right(m.metadata->>'queued_reason', 10) = '_throttled' and m.sent_via in ('ai', 'user'))
+          ))
+        )
+      order by l.seq`,
+    [input.tenantId, input.jobId],
+  );
+  let entregues = bolhasJaEntregues(input.payload);
+  for (const { seq } of rows) if (Number(seq) === entregues + 1) entregues += 1;
+  return entregues;
 }
