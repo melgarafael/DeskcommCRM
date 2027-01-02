@@ -37,6 +37,12 @@ function payload(p: Partial<WahaPayload>): WahaPayload {
 }
 
 describe("previewFromMessage — prévia de vCard na lista da Inbox (#2742)", () => {
+  it("shows the entire folded contact name in the conversation preview", () => {
+    const vcard = VCARD.replace("Maria Silva", "Maria Sil\r\n va");
+    const p = payload({ _data: { message: { contactMessage: { vcard } } } });
+    expect(previewFromMessage(p)).toBe("Contato: Maria Silva");
+  });
+
   it("NOWEB sem body: lê o vCard do contactMessage e mostra o nome, não [contact]", () => {
     const p = payload({
       id: "false_5511968914004_3EB0CCC",

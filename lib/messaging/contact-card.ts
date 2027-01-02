@@ -49,9 +49,11 @@ export function desescaparTextoDeVcard(valor: string): string {
 /** Extrai nome e telefone de um vCard em texto (mensagem inbound). */
 export function parseVcard(body: string | null | undefined): SharedContact | null {
   if (!body?.includes("BEGIN:VCARD")) return null;
-  const fn = body.match(VCARD_FN)?.[1]?.trim() ?? null;
+  // Unfold before reading properties. Only the first space or tab marks a continuation.
+  const unfolded = body.replace(/\r?\n[ \t]/g, "");
+  const fn = unfolded.match(VCARD_FN)?.[1]?.trim() ?? null;
   const name = fn === null ? null : desescaparTextoDeVcard(fn);
-  const telRaw = Array.from(body.matchAll(VCARD_TEL), (m) => m[1]).find(Boolean)?.trim() ?? null;
+  const telRaw = Array.from(unfolded.matchAll(VCARD_TEL), (m) => m[1]).find(Boolean)?.trim() ?? null;
   if (!name && !telRaw) return null;
   const phone = telRaw ? normalizePhoneForDisplay(telRaw) : "";
   if (!name && !phone) return null;
