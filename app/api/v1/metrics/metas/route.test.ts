@@ -132,6 +132,11 @@ function fakeSupabase(dados: Record<string, Linha[]>, erroEm?: string) {
         );
         return builder;
       };
+      builder.lte = (coluna: string, valor: unknown) => {
+        registro.filtros.push([`${coluna} <=`, valor]);
+        filtros.push((l) => String(l[coluna]) <= String(valor));
+        return builder;
+      };
       // A partir da #3602 a rota faz uma leitura PAGINADA própria (as duas
       // parcelas do período): `.order()` e `.range()` precisam existir aqui com
       // a régua do servidor — `range` fatia o dataset e o `count` continua
@@ -854,5 +859,197 @@ describe("GET /api/v1/metrics/metas sem `from`: o mês no fuso da organização"
     const metas = data.metas as MetaNaResposta[];
     expect(metas).toHaveLength(1);
     expect(metas[0]!.realizado).toBe(1);
+  });
+});
+
+/**
+ * A venda registrada na meta em VALOR: conta pelo dia dela, como no Painel de
+ * vendas. Setembro em São Paulo, meta de R$ 10.000, com a conta feita à mão:
+ *
+ *   A: ganho em agosto, vendeu R$ 5.000 em 10/08 e R$ 3.000 em 12/09
+ *   B: ainda aberto, vendeu R$ 2.000 em 30/09
+ *   C: ganho em setembro por R$ 1.000, sem venda registrada
+ *   D: ganho em setembro, vendeu R$ 4.000 em 01/09 e R$ 1.500 em 01/10
+ *
+ *   setembro = 3.000 + 2.000 + 1.000 + 4.000 = R$ 10.000
+ */
+describe("GET /api/v1/metrics/metas: a venda registrada na meta em valor", () => {
+  const url = (de: string, ate: string) => `http://localhost/api/v1/metrics/metas?from=${de}&to=${ate}`;
+  const SETEMBRO = url("2026-09-01T03:00:00.000Z", "2026-10-01T03:00:00.000Z");
+  const AGOSTO = url("2026-08-01T03:00:00.000Z", "2026-09-01T03:00:00.000Z");
+
+  function venda(id: string, lead_id: string | null, data: string, valor_cents: number, parcial: Linha = {}): Linha {
+    return {
+      id,
+      organization_id: ORG_ID,
+      lead_id,
+      contact_id: "c1",
+      data,
+      valor_cents,
+      currency: "BRL",
+      created_by: "quem-registrou",
+      ...parcial,
+    };
+  }
+
+  function exemplo(): Record<string, Linha[]> {
+    return {
+      organizations: [{ id: ORG_ID, timezone: "America/Sao_Paulo" }],
+      crm_metas: [
+        meta("set", { indicador: "valor_vendido", alvo: 10_000_00 }),
+        meta("ago", { indicador: "valor_vendido", alvo: 10_000_00, periodo: "2026-08-01" }),
+      ],
+      crm_pipelines: [{ id: "f1", name: "Comercial", organization_id: ORG_ID }],
+      contacts: [{ id: "c1", organization_id: ORG_ID }],
+      crm_leads: [
+        // O valor do card é a soma das vendas dele, como o gatilho da 9450 grava.
+        lead("A", {
+          closed_at: "2026-08-10T15:00:00.000Z",
+          value_cents: 8_000_00,
+          valor_pelas_vendas: true,
+          owner_user_id: "u1",
+          pipeline_id: "f1",
+        }),
+        lead("B", {
+          status: "open",
+          closed_at: null,
+          value_cents: 2_000_00,
+          valor_pelas_vendas: true,
+          owner_user_id: "u2",
+        }),
+        lead("C", { closed_at: "2026-09-20T15:00:00.000Z", value_cents: 1_000_00, owner_user_id: "u1" }),
+        lead("D", {
+          closed_at: "2026-09-01T15:00:00.000Z",
+          value_cents: 5_500_00,
+          valor_pelas_vendas: true,
+          owner_user_id: "u2",
+          pipeline_id: "f1",
+        }),
+      ],
+      vendas_registradas: [
+        venda("a1", "A", "2026-08-10", 5_000_00),
+        venda("a2", "A", "2026-09-12", 3_000_00),
+        venda("b1", "B", "2026-09-30", 2_000_00),
+        venda("d1", "D", "2026-09-01", 4_000_00),
+        venda("d2", "D", "2026-10-01", 1_500_00),
+      ],
+    };
+  }
+
+  async function ler(dados: Record<string, Linha[]>, pedido = SETEMBRO, erroEm?: string) {
+    permitido();
+    const { client, consultas } = fakeSupabase(dados, erroEm);
+    vi.mocked(createClient).mockResolvedValue(client as never);
+    const { status, data } = await chamar(pedido);
+    const metas = (data?.metas ?? []) as Array<MetaNaResposta & { id: string; realizado_truncado: boolean }>;
+    return { status, consultas, metas, realizado: Object.fromEntries(metas.map((m) => [m.id, m.realizado])) };
+  }
+
+  it("cada venda conta no mês dela, em qualquer etapa, e o ganho com venda não conta de novo", async () => {
+    const { metas } = await ler(exemplo());
+    expect(metas[0]).toMatchObject({ realizado: 10_000_00, percentual: 100, falta: 0, atingida: true });
+  });
+
+  it("a recompra de setembro não muda a meta de agosto, que já fechou", async () => {
+    expect((await ler(exemplo(), AGOSTO)).realizado).toEqual({ ago: 5_000_00 });
+  });
+
+  it("a venda é do responsável pelo negócio e do funil dele", async () => {
+    const dados = exemplo();
+    dados.crm_metas = [
+      meta("u1", { indicador: "valor_vendido", alvo: 1, vendedor_id: "u1" }),
+      meta("u2", { indicador: "valor_vendido", alvo: 1, vendedor_id: "u2" }),
+      meta("f1", { indicador: "valor_vendido", alvo: 1, pipeline_id: "f1" }),
+      meta("quem-registrou", { indicador: "valor_vendido", alvo: 1, vendedor_id: "quem-registrou" }),
+    ];
+    // Sem negócio, a venda é de quem a registrou e não tem funil.
+    dados.vendas_registradas!.push(venda("s1", null, "2026-09-15", 700_00));
+    expect((await ler(dados)).realizado).toEqual({
+      u1: 4_000_00,
+      u2: 6_000_00,
+      f1: 7_000_00,
+      "quem-registrou": 700_00,
+    });
+  });
+
+  it("fica de fora a venda de negócio ou de contato que quem pede não lê, e a de outra moeda", async () => {
+    const dados = exemplo();
+    dados.vendas_registradas!.push(
+      venda("x1", "negocio-escondido", "2026-09-15", 900_00),
+      venda("x2", null, "2026-09-15", 900_00, { contact_id: "contato-escondido" }),
+      venda("x3", "A", "2026-09-15", 900_00, { currency: "USD" }),
+      venda("x4", "A", "2026-09-15", 900_00, { organization_id: ORG_VIZINHA }),
+    );
+    expect((await ler(dados)).realizado).toEqual({ set: 10_000_00 });
+  });
+
+  it("lê além da primeira página, e diz quando a leitura parou no teto", async () => {
+    const dados = exemplo();
+    const muitas = (n: number) => Array.from({ length: n }, (_, i) => venda(`m${i}`, "B", "2026-09-15", 1_00));
+    dados.vendas_registradas = muitas(1_200);
+    expect((await ler(dados)).metas[0]).toMatchObject({ realizado: 2_200_00, realizado_truncado: false });
+    dados.vendas_registradas = muitas(5_001);
+    expect((await ler(dados)).metas[0]).toMatchObject({ realizado: 6_000_00, realizado_truncado: true });
+  });
+
+  it("a meta por quantidade continua contando negócios ganhos, sem ler as vendas", async () => {
+    const dados = exemplo();
+    dados.crm_metas = [meta("q", { alvo: 10 })];
+    const { realizado, consultas } = await ler(dados);
+    expect(realizado).toEqual({ q: 2 });
+    expect(consultas.some((c) => c.tabela === "vendas_registradas")).toBe(false);
+  });
+
+  it.each(["vendas_registradas", "contacts"])("falha ao ler %s é erro, nunca uma meta menor", async (tabela) => {
+    const dados = exemplo();
+    dados.vendas_registradas!.push(venda("s1", null, "2026-09-15", 700_00));
+    expect((await ler(dados, SETEMBRO, tabela)).status).toBe(500);
+  });
+});
+
+/**
+ * Triagem #7603: aparelho num fuso diferente do da organização (São Paulo).
+ * A janela vem do mês LOCAL do aparelho; uma venda registrada tem de cair em
+ * UM mês só — nunca em dois meses seguidos.
+ */
+describe("triagem #7603: venda registrada com o aparelho em outro fuso", () => {
+  const u = (de: string, ate: string) =>
+    `http://localhost/api/v1/metrics/metas?from=${encodeURIComponent(de)}&to=${encodeURIComponent(ate)}`;
+  function dados(periodos: string[], data: string): Record<string, Linha[]> {
+    return {
+      organizations: [{ id: ORG_ID, timezone: "America/Sao_Paulo" }],
+      crm_metas: periodos.map((p) => meta(p, { indicador: "valor_vendido", alvo: 1_000_00, periodo: p })),
+      crm_pipelines: [],
+      contacts: [{ id: "c1", organization_id: ORG_ID }],
+      crm_leads: [lead("B", { status: "open", closed_at: null, value_cents: 100_00, valor_pelas_vendas: true })],
+      vendas_registradas: [
+        { id: "v1", organization_id: ORG_ID, lead_id: "B", contact_id: "c1", data, valor_cents: 100_00, currency: "BRL", created_by: null },
+      ],
+    };
+  }
+  async function realizado(d: Record<string, Linha[]>, url: string) {
+    permitido();
+    const { client } = fakeSupabase(d);
+    vi.mocked(createClient).mockResolvedValue(client as never);
+    const { data } = await chamar(url);
+    return ((data?.metas ?? []) as Array<{ realizado: number }>).map((m) => m.realizado);
+  }
+
+  it("Manaus (UTC-4): a venda de 01/02 conta em fevereiro e NÃO em janeiro", async () => {
+    const jan = await realizado(dados(["2027-01-01"], "2027-02-01"), u("2027-01-01T00:00:00-04:00", "2027-02-01T00:00:00-04:00"));
+    const fev = await realizado(dados(["2027-02-01"], "2027-02-01"), u("2027-02-01T00:00:00-04:00", "2027-03-01T00:00:00-04:00"));
+    expect({ jan, fev }).toEqual({ jan: [0], fev: [100_00] });
+  });
+
+  it("Lisboa (UTC+0), virada do ano: a venda de 31/12 conta em dezembro e NÃO em janeiro", async () => {
+    const dez = await realizado(dados(["2026-12-01"], "2026-12-31"), u("2026-12-01T00:00:00+00:00", "2027-01-01T00:00:00+00:00"));
+    const jan = await realizado(dados(["2027-01-01"], "2026-12-31"), u("2027-01-01T00:00:00+00:00", "2027-02-01T00:00:00+00:00"));
+    expect({ dez, jan }).toEqual({ dez: [100_00], jan: [0] });
+  });
+
+  it("controle: aparelho em São Paulo, a venda de 31/12 às 22h (dia 31) fica em dezembro", async () => {
+    const dez = await realizado(dados(["2026-12-01"], "2026-12-31"), u("2026-12-01T00:00:00-03:00", "2027-01-01T00:00:00-03:00"));
+    const jan = await realizado(dados(["2027-01-01"], "2026-12-31"), u("2027-01-01T00:00:00-03:00", "2027-02-01T00:00:00-03:00"));
+    expect({ dez, jan }).toEqual({ dez: [100_00], jan: [0] });
   });
 });

@@ -18,6 +18,14 @@
  * da janela derruba o teste, em vez de passar calada por causa de um `where`
  * que alguém já tinha escrito.
  *
+ * ─── Venda registrada conta pelo dia dela (a régua do Painel de vendas) ────
+ *
+ * Com venda registrada, `value_cents` é a soma de TODAS as vendas do negócio
+ * (gatilho da 9450), de qualquer data: somá-lo no mês do ganho levaria a
+ * recompra de dezembro para a meta de novembro. Por isso o negócio com
+ * `valor_pelas_vendas` não entra pelo valor do card; entram as vendas dele, cada
+ * uma no seu dia e em qualquer etapa. Ganho sem venda registrada segue igual.
+ *
  * ─── Valor nulo ou zero NÃO é venda de R$ 0 ────────────────────────────────
  *
  * Quem não preenche valor no card é a maioria. Somar `null` como zero não muda
@@ -60,6 +68,18 @@ export interface NegocioDaMeta {
   owner_user_id?: string | null;
   currency?: string | null;
   value_cents?: number | null;
+  /** O valor do card é a soma das vendas registradas: quem conta são elas. */
+  valor_pelas_vendas?: boolean | null;
+}
+
+/** Uma venda registrada com o dia JÁ dentro da janela (quem lê o banco recorta). */
+export interface VendaDaMeta {
+  valor_cents: number;
+  currency: string;
+  /** O funil do negócio dela; `null` na venda ligada só ao contato. */
+  pipeline_id: string | null;
+  /** O responsável pelo negócio; sem negócio, quem registrou a venda. */
+  vendedor_id: string | null;
 }
 
 export interface JanelaDaMeta {
@@ -70,16 +90,17 @@ export interface JanelaDaMeta {
 export interface ValorRealizado {
   /** Soma em centavos da moeda da organização. Piso quando `truncado`. */
   centavos: number;
-  /** Quantos negócios efetivamente somaram valor (> 0). */
+  /** Quantos negócios ou vendas registradas efetivamente somaram valor (> 0). */
   negocios_com_valor: number;
   /** Ganhos da janela sem valor medido: `null`, zero ou negativo. */
   ignorados_sem_valor: number;
-  /** Ganhos da janela em OUTRA moeda (não entram na soma). */
+  /** Ganhos e vendas da janela em OUTRA moeda (não entram na soma). */
   ignorados_outra_moeda: number;
 }
 
 /**
- * Soma o realizado em valor dos negócios GANHOS fechados dentro da janela.
+ * Soma o realizado em valor: as vendas registradas da janela e os negócios
+ * GANHOS fechados nela que não têm venda registrada.
  *
  * `pipelineId` recorta o funil da meta (o filtro por funil é a fatia seguinte;
  * se a meta tem funil gravado, ela é respeitada aqui de graça). `vendedorId`
@@ -87,12 +108,13 @@ export interface ValorRealizado {
  */
 export function somarValorRealizado(params: {
   negocios: readonly NegocioDaMeta[];
+  vendas?: readonly VendaDaMeta[];
   janela: JanelaDaMeta;
   moeda: string;
   pipelineId?: string | null;
   vendedorId?: string | null;
 }): ValorRealizado {
-  const { negocios, janela, moeda, pipelineId, vendedorId } = params;
+  const { negocios, vendas = [], janela, moeda, pipelineId, vendedorId } = params;
   const de = Date.parse(janela.from);
   const ate = Date.parse(janela.to);
 
@@ -102,7 +124,7 @@ export function somarValorRealizado(params: {
   let outraMoeda = 0;
 
   for (const negocio of negocios) {
-    if (negocio.status !== "won") continue;
+    if (negocio.status !== "won" || negocio.valor_pelas_vendas) continue;
     if (!negocio.closed_at) continue;
     const fechadoEm = Date.parse(negocio.closed_at);
     // A MESMA régua da contagem: `[from, to)`, limite de cima exclusivo.
@@ -123,6 +145,17 @@ export function somarValorRealizado(params: {
       continue;
     }
     centavos += valor;
+    negociosComValor += 1;
+  }
+
+  for (const venda of vendas) {
+    if (pipelineId && venda.pipeline_id !== pipelineId) continue;
+    if (vendedorId && venda.vendedor_id !== vendedorId) continue;
+    if (venda.currency !== moeda) {
+      outraMoeda += 1;
+      continue;
+    }
+    centavos += venda.valor_cents;
     negociosComValor += 1;
   }
 
