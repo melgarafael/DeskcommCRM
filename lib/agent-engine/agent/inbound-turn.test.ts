@@ -29,6 +29,7 @@ import { jsonSchema, tool } from 'ai';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { serializeStablePrefix } from '@/lib/agent-engine/edge/llm/stable-prefix';
+import { StaleServiceBoundaryError } from '@/lib/atendimento/fronteira';
 import {
   AUTORIA_SYSTEM_BLOCK,
   BLOCOS_FIXOS_DA_PLATAFORMA,
@@ -54,7 +55,28 @@ const modeloFake = vi.hoisted(() => ({
   textoDaResposta: "O endereço é Rua X, 10 — você prefere manhã, tarde ou noite?",
   resultadoFerramenta: null as unknown,
   aoEntrarNaCadeia: null as null | (() => void),
+  respostasAgentTurn: [] as Array<Record<string, unknown>>,
 }));
+
+const casosFake = vi.hoisted(() => ({
+  openCase: vi.fn(),
+}));
+
+vi.mock("./human-cases", async (importOriginal) => {
+  const original = await importOriginal<Record<string, unknown>>();
+  return {
+    ...original,
+    openCase: casosFake.openCase,
+  };
+});
+
+vi.mock("@/lib/leads/handoff-stage-move", async (importOriginal) => {
+  const original = await importOriginal<Record<string, unknown>>();
+  return {
+    ...original,
+    moverLeadParaEtapaDeHandoff: vi.fn(async () => ({ moveu: false, motivo: "indisponivel" })),
+  };
+});
 
 vi.mock("@/lib/agent-engine/edge/llm/run-model-call", async (importOriginal) => {
   const original = await importOriginal<Record<string, unknown>>();
@@ -71,6 +93,10 @@ vi.mock("@/lib/agent-engine/edge/llm/run-model-call", async (importOriginal) => 
         },
       ) => {
         modeloFake.chamadas.push({ purpose: input.purpose, mensagens: input.messages });
+        if (input.purpose === "agent_turn") {
+          const roteirizada = modeloFake.respostasAgentTurn.shift();
+          if (roteirizada !== undefined) return roteirizada;
+        }
         const send = input.tools?.send_message;
         if (
           input.purpose === "agent_turn" &&
@@ -313,6 +339,7 @@ async function rodarTurno(
   banco: ReturnType<typeof bancoFingido>,
   job: ReturnType<typeof jobDoTurno>,
   conversa = CONVERSA,
+  agente: Partial<typeof AGENTE> = {},
 ) {
   const aberturas: string[] = [];
   await runAgentTurn(
@@ -345,7 +372,7 @@ async function rodarTurno(
     { workerId: "w" },
     {
       resolvedAgent: {
-        config: { ...AGENTE },
+        config: { ...AGENTE, ...agente },
         routerId: null,
         intentName: null,
         confidence: null,
@@ -386,7 +413,82 @@ beforeEach(() => {
   modeloFake.invocouFerramenta = 0;
   modeloFake.resultadoFerramenta = null;
   modeloFake.aoEntrarNaCadeia = null;
+  modeloFake.respostasAgentTurn.length = 0;
+  casosFake.openCase.mockReset();
   canalFalso.send.mockClear();
+});
+
+/** Resposta do dublê de `runModelCall` (mesmo formato do retorno padrão). */
+function respostaDoModelo(result: Record<string, unknown>) {
+  return {
+    result,
+    callId: "c1",
+    provider: "fake",
+    model: "fake",
+    usage: {
+      inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+      outputTokens: { total: 1, text: 1, reasoning: 0 },
+    },
+    costCents: 0,
+    latencyMs: 0,
+    origem: "fake",
+    avisos: [],
+  };
+}
+
+/** Turno que gastou todos os passos só em ferramentas, sem `send_message`. */
+function passosNoTeto(quantidade: number) {
+  return respostaDoModelo({
+    text: "",
+    finishReason: "tool-calls",
+    steps: Array.from({ length: quantidade }, () => ({})),
+    responseMessages: [],
+  });
+}
+
+describe("turno e correção no teto sem envio com openCase na fronteira obsoleta (#6470)", () => {
+  it("repete openCase UMA vez quando ele lança service_boundary_stale e abre o caso", async () => {
+    const m1 = mensagem(MENSAGEM, "Onde fica essa clínica?", 60);
+    const marcas = new Map<string, Date>([[JOB, new Date(AGORA.getTime() - 30_000)]]);
+    const banco = bancoFingido([m1], marcas);
+    casosFake.openCase
+      .mockRejectedValueOnce(new StaleServiceBoundaryError())
+      .mockResolvedValueOnce({ ok: true, caseId: "caso-6470" });
+    // 1ª chamada: turno usa os 8 passos; 2ª: correção usa os 6 passos — nenhuma envia.
+    modeloFake.respostasAgentTurn.push(passosNoTeto(8), passosNoTeto(6));
+
+    await rodarTurno(banco, jobDoTurno(JOB, MENSAGEM, marcas.get(JOB)!), CONVERSA, {
+      casesEnabled: true,
+    });
+
+    expect(casosFake.openCase).toHaveBeenCalledTimes(2);
+    expect(canalFalso.send).not.toHaveBeenCalled();
+    // O caso abriu na repetição: não vira aviso de "caso não abriu".
+    expect(
+      banco.consultas.filter((c) => c.sql.includes("insert into agent_inbox_items")),
+    ).toHaveLength(0);
+  });
+
+  it("se a repetição também falhar, a Central recebe o aviso do turno mudo", async () => {
+    const m1 = mensagem(MENSAGEM, "Onde fica essa clínica?", 60);
+    const marcas = new Map<string, Date>([[JOB, new Date(AGORA.getTime() - 30_000)]]);
+    const banco = bancoFingido([m1], marcas);
+    casosFake.openCase
+      .mockRejectedValueOnce(new Error("service_boundary_stale"))
+      .mockRejectedValueOnce(new Error("service_boundary_stale"));
+    modeloFake.respostasAgentTurn.push(passosNoTeto(8), passosNoTeto(6));
+
+    await rodarTurno(banco, jobDoTurno(JOB, MENSAGEM, marcas.get(JOB)!), CONVERSA, {
+      casesEnabled: true,
+    });
+
+    expect(casosFake.openCase).toHaveBeenCalledTimes(2);
+    const avisos = banco.consultas.filter((c) => c.sql.includes("insert into agent_inbox_items"));
+    expect(avisos).toHaveLength(1);
+    expect(avisos[0]?.params[1]).toBe("other");
+    expect(avisos[0]?.params[5]).toBe("conversation");
+    expect(avisos[0]?.params[6]).toBe(CONVERSA);
+  });
 });
 
 describe("o turno em voo descarta antes da 1ª bolha quando o cliente escreve de novo (#6477)", () => {
