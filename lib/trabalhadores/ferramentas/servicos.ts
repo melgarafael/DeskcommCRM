@@ -188,6 +188,8 @@ export interface ServicosDoTrabalhador {
   }): Promise<PropostaCriada>;
   ensaiar(ctx: CtxDoTrabalhador, e: ({ proposta_id: string } | { agent_id: string; versao_candidata_id: string }) & { casos?: CasoEscrito[] }): Promise<{
     ensaio_id: string;
+    /** Falso: a tarefa já voltou o máximo de vezes, e o resultado deste teste não a acorda. */
+    volta_com_o_resultado: boolean;
     situacao: (typeof SITUACOES_DO_ENSAIO)[number];
   }>;
   /** Só ensaio desta tarefa, da mesma árvore de tarefas ou de proposta dela. */

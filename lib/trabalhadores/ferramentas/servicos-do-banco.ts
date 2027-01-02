@@ -201,6 +201,26 @@ export const servicosDoBanco = {
       await ctx.admin.from("trabalhadores_dependencias").select("depende_de_id").eq("organization_id", ctx.orgId).eq("tarefa_id", ctx.tarefaId).limit(20),
     ).map((d) => d.depende_de_id as string);
     const propostas = await propostasDe(ctx, [ctx.tarefaId]);
+    const pedidos = lista(
+      await ctx.admin
+        .from("trabalhadores_eventos")
+        .select("dados")
+        .eq("organization_id", ctx.orgId)
+        .eq("tarefa_id", ctx.tarefaId)
+        .eq("tipo", "ensaio_iniciado")
+        .order("seq", { ascending: false })
+        .limit(5),
+    ).map((v) => (v.dados as Linha).ensaio_id as string);
+    const testes = pedidos.length === 0
+      ? []
+      : lista(
+          await ctx.admin
+            .from("trabalhadores_ensaios")
+            .select("id, proposta_id, situacao, placar")
+            .eq("organization_id", ctx.orgId)
+            .in("id", pedidos)
+            .order("created_at", { ascending: false }),
+        );
     const decisoes = propostas.length === 0
       ? []
       : lista(
@@ -230,6 +250,7 @@ export const servicosDoBanco = {
       ),
       entregas: await entregasDe(ctx, [ctx.tarefaId]),
       propostas: propostas.map((p) => ({ ...p, decisoes: decisoes.filter((d) => d.proposta_id === p.id) })),
+      testes: testes.map(({ id, ...teste }) => ({ ensaio_id: id, ...teste })),
       depende_de: await doQueDepende(ctx, dependencias),
     };
   },

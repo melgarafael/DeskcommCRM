@@ -9,7 +9,7 @@ import { abrirEmpresa, criar, encerrar, entregar, pessoa, pool, reivindicarSempr
 /** MÓDULO `trabalhadores`: quem já tinha as nove tabelas da 9842, com linhas, chega ao mesmo lugar de quem instala agora. */
 const migration = (final: string) =>
   readFileSync(`supabase/migrations/${readdirSync("supabase/migrations").find((f) => f.endsWith(final))}`, "utf8");
-const FORMA_NOVA = migration("_trabalhadores_v2.sql") + migration("_trabalhadores_espera_e_analise_completa.sql");
+const FORMA_NOVA = migration("_trabalhadores_v2.sql") + migration("_trabalhadores_espera_e_analise_completa.sql") + migration("_trabalhadores_volta_com_o_teste.sql");
 const id = (n: number) => `7ab30000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const json = (consulta: string) => JSON.parse(lastLine(sql(`select coalesce(jsonb_agg(to_jsonb(x)), '[]') from (${consulta}) x;`))) as unknown[];
 

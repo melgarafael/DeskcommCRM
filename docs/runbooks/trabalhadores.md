@@ -109,6 +109,8 @@ Uma tarefa também pode ter o próprio gasto máximo, em **Nova tarefa › Mais 
 
 Os testes de correção contam nos mesmos limites. Antes de cada chamada, o CRM separa o máximo que ela pode custar. Por isso, perto do limite, uma tarefa pode parar com um pouco de valor sobrando.
 
+Quando o próprio trabalhador pede um teste, ele para e a tarefa volta sozinha quando o teste termina, para ele ler o resultado. Isso gasta mais uma execução, dentro dos mesmos limites, e acontece até três vezes por tarefa. Enquanto espera, a tarefa mostra **Esperando o teste terminar.** Se houver uma proposta aberta, você pode decidir sem esperar: depois da sua decisão, a tarefa não volta por causa do teste. Se ela já estava na fila para ler o resultado, sai da fila. Se o trabalhador já estava lendo, ele termina, mas não prepara outra proposta no lugar da que você decidiu. Só pode trocar outra proposta da mesma tarefa que ainda espere a sua decisão. Vale o mesmo se você pausou a tarefa durante o teste e a retomou depois. O teste que você pede pela tela não acorda o trabalhador.
+
 A base de conhecimento é cadastrada por você, em **Agente de IA › Ver tudo em IA › Conhecimento**. O trabalhador não cadastra texto nem arquivo. Se quer um agente que responda com a sua tabela de preços, cadastre a tabela, espere ela ficar pronta e peça ao trabalhador para usar esse material no agente. A proposta mostra o nome de cada material, e a ligação só vale depois que você aprovar.
 
 O trabalhador liga o material ao criar um agente ou ao mudar um que já existe. Você também pode marcar na tela do agente, em **O que ele consulta antes de responder**. Se o agente nunca foi publicado, a mudança que você aprova fica no rascunho dele, e o atendimento só muda quando você publicar. Antes de aprovar, dá para testar a mudança: o teste compara o rascunho de agora com a versão nova.
@@ -186,6 +188,7 @@ bash hostgator-setup-kit/trabalhadores.sh situacao
 | O programa está parado ou não abriu | Rode `bash hostgator-setup-kit/trabalhadores.sh ligar claude` (ou `codex`) |
 | A tarefa diz que o limite do dia ou do mês foi atingido | Espere virar o dia ou o mês, ou aumente o limite |
 | O CRM não está respondendo ao programa | Confira se o CRM abre no navegador e se **Trabalhadores de IA** está instalado, em **Modo administrador › Módulos**. Depois rode `bash hostgator-setup-kit/trabalhadores.sh ligar claude` (ou `codex`), que refaz a ligação entre os dois |
+| A tarefa mostra **Esperando o teste terminar.** há mais de uma hora | O teste parou. O CRM o encerra em cerca de uma hora e a tarefa volta sozinha. Se nem isso acontecer, ela sai da espera em 24 horas; confira então se os trabalhadores continuam ligados na empresa |
 | A tarefa não sai da fila e nada acima aparece | Confira se o programa ligado é o da sua chave: `ligar claude` para a Anthropic, `ligar codex` para a OpenAI |
 
 ### O código para o suporte
