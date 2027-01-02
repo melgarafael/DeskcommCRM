@@ -17,7 +17,7 @@ import {
   semBlocosDeScript,
   semTags,
   temDescricaoLonga,
-  temLinkComHrefHttp,
+  temLinkInseguroQueCarrega,
 } from "@/lib/prospecting/leitura-do-html";
 import { montarChecklist, type ItemDoRaioX, type RaioXDoSite } from "@/lib/prospecting/site-classify";
 import { auditarSite, textoVisivel, type VerificadorDeHost } from "@/lib/prospecting/site-fetch";
@@ -33,7 +33,18 @@ const antigo = {
     /<meta[^>]+content=["'](.*?)["\'][^>]+name=["']description["']/is.exec(h)?.[1] ?? null,
   descricaoLonga: (h: string) =>
     /<meta[^>]+name=["']description["\'][^>]+content=["'](.{30,})["']/i.test(h),
-  conteudoMisto: (h: string) => /(?:\ssrc=["']http:\/\/|<link[^>]+href=["']http:\/\/)/i.test(h),
+  // Não é mais a expressão anterior: `<link>` só conta quando o `rel` faz o navegador
+  // baixar o endereço. Forma ingênua da regra, para comparar com a leitura linear.
+  conteudoMisto: (h: string) =>
+    /\ssrc=["']http:\/\//i.test(h) ||
+    [...h.matchAll(/<link[^>]+/gi)].some(
+      ([tag]) =>
+        /href=["']http:\/\//i.test(tag.slice(6)) &&
+        (/\srel=["']?([^"'>]*)/i.exec(tag)?.[1] ?? "")
+          .toLowerCase()
+          .split(/\s+/)
+          .some((rel) => ["stylesheet", "icon", "preload", "manifest"].includes(rel)),
+    ),
 };
 
 // ─── cópia da implementação anterior de site-fetch.ts / site-classify.ts ─────
@@ -180,6 +191,7 @@ describe("leitura do HTML: mesmo resultado da leitura anterior", () => {
     ' content="', " content='", "content=\"", "abcdefghijklmnopqrstuvwxyz0123456789",
     "<title", "</title>", "<TITLE>", "<script", "</script>", "<style>", "</STYLE>", "<noscript", "</noscript>",
     "<h1", "<h2>", "</h1>", "</H2>", "<link", ' href="http://', " href='HTTP://",
+    ' rel="stylesheet"', " rel='profile'", " rel=icon",
   ];
   function sorteio(semente: number) {
     let s = semente;
@@ -202,7 +214,7 @@ describe("leitura do HTML: mesmo resultado da leitura anterior", () => {
       expect({ ...ctx, r: descricaoComNomeAntes(h) }).toEqual({ ...ctx, r: antigo.nomeAntes(h) });
       expect({ ...ctx, r: descricaoComConteudoAntes(h) }).toEqual({ ...ctx, r: antigo.conteudoAntes(h) });
       expect({ ...ctx, r: temDescricaoLonga(h) }).toEqual({ ...ctx, r: antigo.descricaoLonga(h) });
-      expect({ ...ctx, r: /\ssrc=["']http:\/\//i.test(h) || temLinkComHrefHttp(h) }).toEqual({
+      expect({ ...ctx, r: /\ssrc=["']http:\/\//i.test(h) || temLinkInseguroQueCarrega(h) }).toEqual({
         ...ctx,
         r: antigo.conteudoMisto(h),
       });
@@ -228,6 +240,8 @@ describe("leitura do HTML: tempo proporcional ao tamanho da página", () => {
     "meta com conteúdo repetido": repetir('<meta content="x" '),
     "meta com nome e conteúdo repetidos": repetir('<meta name="description" content="'),
     "link sem >": repetir("<link "),
+    "link inseguro com rel repetido": repetir('<link rel="profile" href="http://x/">'),
+    "link inseguro com rel repetido e sem >": repetir('<link rel="x href="http://x/" '),
   };
   for (const [nome, html] of Object.entries(FORMAS)) {
     it(`lê página grande e malformada em tempo proporcional ao tamanho (${nome})`, async () => {

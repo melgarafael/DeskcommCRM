@@ -67,6 +67,40 @@ export function ehMelhoria(codigo: string): boolean {
   return codigo.startsWith("falta-");
 }
 
+/**
+ * Construtor cujo ENDEREÇO é o do site: a empresa não tem domínio próprio
+ * (`clinica.wixsite.com`). Distingue do construtor achado só no HTML, que pode
+ * estar num domínio da empresa.
+ */
+export function construtorNoEndereco(urlFinal: string | null | undefined): string | null {
+  const urlMinuscula = (urlFinal || "").toLowerCase();
+  return CONSTRUTORES_POR_URL.find(([assinatura]) => urlMinuscula.includes(assinatura))?.[1] ?? null;
+}
+
+/**
+ * OBSERVAÇÃO: é fato, mas não é defeito do site. Aparece na tela e não
+ * classifica, não pontua nem vai para a mensagem.
+ *
+ * - `construtor-*` com domínio próprio: a ferramenta escolhida não diz se o site
+ *   é ruim. Sem domínio próprio (`construtorNoEndereco`) continua defeito.
+ * - `sem-atualizacao*`: sai só do ano no rodapé, que fica velho em site mantido.
+ */
+export function ehObservacao(codigo: string, urlFinal: string | null | undefined): boolean {
+  if (codigo.startsWith("sem-atualizacao")) return true;
+  return codigo.startsWith("construtor-") && construtorNoEndereco(urlFinal) === null;
+}
+
+/** Separa o que se mediu em defeito e observação. Usada pela auditoria e pela leitura do gravado. */
+export function separarObservacoes(
+  codigos: readonly string[],
+  urlFinal: string | null | undefined,
+): { problemas: string[]; observacoes: string[] } {
+  return {
+    problemas: codigos.filter((c) => !ehObservacao(c, urlFinal)),
+    observacoes: codigos.filter((c) => ehObservacao(c, urlFinal)),
+  };
+}
+
 /** Os problemas que a MEDIÇÃO sustenta — o resto é melhoria e não classifica. */
 export function problemasMedidos(problemas: readonly string[]): string[] {
   return problemas.filter((p) => !ehMelhoria(p));
@@ -207,10 +241,8 @@ export function ehSemSite(url: string | null | undefined): boolean {
  * quando várias assinaturas casam (medido: `wix.com` triga 3 de uma vez).
  */
 export function detectarConstrutor(urlFinal: string, html: string): string | null {
-  const urlMinuscula = (urlFinal || "").toLowerCase();
-  for (const [assinatura, nome] of CONSTRUTORES_POR_URL) {
-    if (urlMinuscula.includes(assinatura)) return nome;
-  }
+  const noEndereco = construtorNoEndereco(urlFinal);
+  if (noEndereco) return noEndereco;
   const htmlMinusculo = (html || "").toLowerCase();
   for (const [assinatura, nome] of CONSTRUTORES_POR_HTML) {
     if (htmlMinusculo.includes(assinatura)) return nome;
@@ -389,6 +421,8 @@ export interface SiteEnrichment {
   ver: 1;
   classe: ClasseDeSite;
   problemas: string[];
+  /** Fatos que não são defeito (`ehObservacao`). Ausente em veredito antigo ou quando não há. */
+  observacoes?: string[];
   checklist: RaioXDoSite;
   final_url: string | null;
   http_status: number | null;

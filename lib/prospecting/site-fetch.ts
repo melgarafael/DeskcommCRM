@@ -36,6 +36,7 @@ import {
   hostDeSite,
   MINIMO_CHARS_PAGINA_REAL,
   montarChecklist,
+  separarObservacoes,
   statusBloqueiaMedicao,
   vereditoPuro,
   type ErroDeRede,
@@ -48,7 +49,7 @@ import {
   descricaoComNomeAntes,
   semBlocosDeScript,
   semTags,
-  temLinkComHrefHttp,
+  temLinkInseguroQueCarrega,
 } from "@/lib/prospecting/leitura-do-html";
 import { LIMITE_TENTATIVAS } from "@/lib/prospecting/site-efetivo";
 
@@ -446,13 +447,14 @@ export async function auditarSite(
       // redireciona) e a copy não pode afirmar o que não é.
       problemas.push((await httpsAbre(busca.finalUrl, fetchFn, verificar)) ? "http-sem-redirecionar" : "sem-https");
     }
-    else if (/\ssrc=["']http:\/\//i.test(html) || temLinkComHrefHttp(html)) problemas.push("conteudo-misto");
+    else if (/\ssrc=["']http:\/\//i.test(html) || temLinkInseguroQueCarrega(html)) problemas.push("conteudo-misto");
     if (!minusculo.includes("viewport")) problemas.push("nao-mobile");
     if (html.trim().length < MINIMO_CHARS_PAGINA_REAL) problemas.push("quase-vazia");
     const construtor = detectarConstrutor(busca.finalUrl, html);
     if (construtor) problemas.push(`construtor-${construtor}`);
     const parado = anoDesatualizado(html);
     if (parado) problemas.push(parado);
+    const separados = separarObservacoes(problemas, busca.finalUrl);
 
     // Construtor que monta a página por JavaScript entrega um HTML quase vazio:
     // o que "não achamos" ali não é falta do site, é falta de renderização
@@ -470,11 +472,12 @@ export async function auditarSite(
       semSite: false,
       erro,
       urlFinal: busca.finalUrl,
-      problemas,
+      problemas: separados.problemas,
     });
 
     return {
-      ver: 1, classe, problemas,
+      ver: 1, classe, problemas: separados.problemas,
+      ...(separados.observacoes.length > 0 ? { observacoes: separados.observacoes } : {}),
       checklist, final_url: busca.finalUrl.slice(0, 500),
       http_status: busca.status, tempo_ms: busca.ms,
       conteudo_resumo: montarResumo(html), pagespeed: null, verificado_em: agoraIso,

@@ -22,6 +22,7 @@ import {
 export interface AuditoriaDoSiteDados {
   classe: ClasseDeSite;
   problemas: string[];
+  observacoes?: string[];
   checklist: { tem: string[]; falta: string[]; inconclusivo?: boolean };
   provisorio?: boolean;
   /** Quando o veredito foi medido (ISO). Ausente em dado antigo: a data não aparece. */
@@ -120,6 +121,16 @@ export function AuditoriaDoSite({
             <li key={problema}>{descreverProblema(problema, t)}</li>
           ))}
         </ul>
+      )}
+      {(site.observacoes ?? []).length > 0 && (
+        <div className="text-xs">
+          <h5 className="text-muted-foreground">{t("Observações (não são defeito e não entram na mensagem)")}</h5>
+          <ul className="mt-1 list-disc space-y-1 pl-4">
+            {(site.observacoes ?? []).map((observacao) => (
+              <li key={observacao}>{descreverProblema(observacao, t)}</li>
+            ))}
+          </ul>
+        </div>
       )}
       {site.checklist?.inconclusivo === true && (
         <p className="text-xs text-muted-foreground">

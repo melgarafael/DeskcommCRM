@@ -235,13 +235,37 @@ export function temDescricaoLonga(html: string): boolean {
   return false;
 }
 
-/** Igual a `/<link[^>]+href=["']http:\/\//i.test(html)`. */
-export function temLinkComHrefHttp(html: string): boolean {
+/**
+ * Os `rel` de `<link>` que fazem o navegador BAIXAR o endereço. Os outros
+ * (`profile`, `canonical`, `alternate`, `pingback`, `shortlink`…) só apontam:
+ * `http://` ali não é conteúdo misto. `<link rel="profile"
+ * href="http://gmpg.org/xfn/11">` vem de fábrica em muitos temas de WordPress.
+ */
+const REL_QUE_CARREGA = new Set([
+  "stylesheet",
+  "icon",
+  "apple-touch-icon",
+  "apple-touch-icon-precomposed",
+  "mask-icon",
+  "preload",
+  "modulepreload",
+  "prefetch",
+  "manifest",
+]);
+
+function relQueCarrega(tag: string): boolean {
+  // Uma busca só e sem trecho que possa falhar depois do `rel=`: custo linear.
+  const rel = /\srel=["']?([^"'>]*)/i.exec(tag)?.[1] ?? "";
+  return rel.toLowerCase().split(/\s+/).some((valor) => REL_QUE_CARREGA.has(valor));
+}
+
+/** Há `<link>` que carrega um recurso por `http://`? */
+export function temLinkInseguroQueCarrega(html: string): boolean {
   const hrefs = posicoes(html, /href=["']http:\/\//gi);
   if (hrefs.length === 0) return false;
   const gts = posicoes(html, />/g);
   return regioes(html, /<link/gi, gts).some(([inicio, fim]) => {
     const href = primeiroDesde(hrefs, inicio + DEPOIS_DA_ABERTURA);
-    return href !== -1 && href < fim;
+    return href !== -1 && href < fim && relQueCarrega(html.slice(inicio, fim));
   });
 }

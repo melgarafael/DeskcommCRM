@@ -36,3 +36,23 @@ describe("complemento das ofertas no componente real da auditoria", () => {
     for (const rotulo of screen.getAllByText("Só rede social", { exact: true })) expect(rotulo).toBeVisible();
   });
 });
+
+describe("observações da auditoria", () => {
+  const comObservacoes = (observacoes?: string[]) =>
+    render(<AuditoriaDoSite
+      site={{ classe: "site-ok", problemas: [], observacoes, checklist: { tem: [], falta: [] } }}
+      nota={null} numAvaliacoes={null} temInstagram={false} ofertas={["site"]}
+      nicho="Clínicas" status="new"
+    />);
+
+  it("aparecem separadas dos problemas", () => {
+    comObservacoes(["construtor-Wix"]);
+    expect(screen.getByText("Observações (não são defeito e não entram na mensagem)")).toBeVisible();
+    expect(screen.getByText(/construtor pronto/)).toBeVisible();
+  });
+
+  it("sem observação, o bloco não aparece", () => {
+    comObservacoes();
+    expect(screen.queryByText(/^Observações/)).toBeNull();
+  });
+});

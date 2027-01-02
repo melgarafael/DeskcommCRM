@@ -90,6 +90,7 @@ interface SiteEnrichment {
   classe: "agregador" | "sem-site" | "site-ok" | "site-ruim" | "ssl-invalido" | "fora-do-ar";
   // "sem-site": website nulo/vazio (nunca faz fetch)
   problemas: string[];      // ex: ["sem-https","nao-mobile","construtor-Wix"] — vocabulário fechado (§3.3)
+  observacoes?: string[];   // fatos que não são defeito (§3.3); ausente quando não há
   checklist: { tem: string[]; falta: string[] };  // raio-X: whatsapp,tel,mailto,social,mapa,fotos,titulo,description,favicon
   final_url: string | null; // URL após redirects (máx 500)
   http_status: number | null;
@@ -124,6 +125,8 @@ interface SiteEnrichment {
 ### 3.3 Vocabulário fechado de problemas (o que a tela e a IA podem dizer)
 
 `sem-https, ssl-invalido, fora-do-ar, dns-morto, http-{status}, nao-mobile, lento, quase-vazia, construtor-{Wix,Canva,...}, sem-atualizacao-desde-{ano}, conteudo-misto, falta-{whatsapp,tel,mailto,social,mapa,fotos,titulo,description,favicon}`. Nada fora desta lista chega à tela nem ao prompt — é a cerca contra IA inventando diagnóstico.
+
+**Observação não é defeito.** Dois códigos podem sair em `observacoes`, e não em `problemas` (`ehObservacao`, `site-classify.ts`): `construtor-*` quando o site está em domínio próprio (no endereço do construtor, como `clinica.wixsite.com`, continua defeito) e `sem-atualizacao-desde-*`, que só lê o ano do rodapé. Observação aparece na tela, mas não muda a classe nem a prioridade e não entra na mensagem. `conteudo-misto` só conta `<link>` cujo `rel` faz o navegador baixar o endereço (folha de estilo, ícone, preload…); `rel="profile"`, `canonical` e afins apenas apontam.
 
 Os domínios das assinaturas (agregadores, construtores) viajam no código que embarca: estão declarados na catraca de marca (`branding.test.ts`, categoria `RECONHECIMENTO` com decisão escrita — nunca chamados, nunca exibidos). Assinatura nova de construtor/agregador exige a linha na lista, ou o teste reprova.
 
