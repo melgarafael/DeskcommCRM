@@ -77,6 +77,8 @@ const MONEY = '(\\d{1,3}(?:\\.\\d{3})+(?:,\\d{1,2}(?!\\d))?|\\d+(?:,\\d{1,2}(?!\
 const MULT = '([\\u0020\\u00a0\\u202f]?(?:[Mm]ilh(?:ões|oes|ão|ao)|[Mm]ill(?:ones|ón|on)|[Mm]il|[Kk])(?![\\p{L}\\p{N}-]))?';
 // O turco conta o milhar em "bin" e o milhão em "milyon" ("2 bin TL"); só a org em lira os lê.
 const MULT_TR = '([\\u0020\\u00a0\\u202f]?(?:[Mm][İIi][Ll][Yy][Oo][Nn]|[Bb][İIi][Nn]|[Kk])(?![\\p{L}\\p{N}-]))?';
+// O que se conta depois de um preço em lira: parcela, unidade, prazo.
+const CONTAGEM_TR = '[Tt][Aa][Kk][Ss][İIi](?:[Tt]\\p{L}*|[Dd][Eeİi])|[Aa][Dd][Ee][Tt]|[Gg][Üü][Nn]|[Aa][Yy]|[Yy][Iıİi][Ll]|[Hh][Aa][Ff][Tt][Aa]|[Ss][Aa][Aa][Tt]|[Kk][İIi][Şş][İIi]';
 const fator = (mult: string | undefined): number => (!mult ? 1 : /m[iİ]l[hly]/i.test(mult) ? 1_000_000 : 1000);
 const RE_PRICE_RS = new RegExp(`R\\$(?:\\s|\\p{Extended_Pictographic}|\\uFE0F|\\u200D)*${MONEY}${MULT}`, 'giu');
 const RE_PRICE_REAIS = new RegExp(`${MONEY}${MULT}\\s*(?:reais|real)\\b`, 'giu');
@@ -204,14 +206,14 @@ const RE_PRICE_DA_ORG = {
   NIO: precosDaOrg(codigo(`${caixaLivre('NIO')}|C\\$`), `${caixaLivre('NIO')}|[Cc][óo]rdobas?`, NUMERO),
   // Na conversa a lira se escreve também por extenso e flexionada ("500 lira", "500 liraya",
   // "500 Türk lirası") e no formato de etiqueta ("500,-TL").
-  // O sinal que vem DEPOIS de um número é dele: em "1.000 TL 3 taksit" o 3 não é preço. Colado
-  // ao número seguinte ("Paket 2 ₺100") ele volta a valer como prefixo.
-  // `TRY` só maiúsculo: "try 3" é inglês.
+  // Em "1.000 TL 3 taksit" o sinal é do 1.000, e o 3 não é preço. O prefixo só é ignorado quando
+  // vem um número antes E o de depois é claramente contagem ou prazo. Na dúvida, lê os dois: em
+  // "Model 2024 ₺ 1" o preço é 1.
   // ponytail: valor por extenso ("beş yüz TL") não é lido, como em nenhuma outra moeda; e em
   // "2 bin 500 TL" só o último grupo é lido, o que erra para VETAR.
   TRY: precosDaOrg(
-    `(?:(?<!(?:\\p{N}|\\p{N}[Kk]|[Bb]in|[Mm]ilyon|[.,]-)[\\u0020\\u00a0\\u202f]?)|(?=(?:₺|[Tt][Ll]|TRY)\\p{N}))(?:₺|${codigo('[Tt][Ll]|TRY')})`,
-    `(?:[.,]-\\s*)?(?:₺|[Tt][Ll]|TRY|(?:[Tt][Üü][Rr][Kk]\\s+)?[Ll][İIi][Rr][Aa]\\p{L}*)`,
+    `(?:(?<!(?:\\p{N}|\\p{N}[Kk]|[Bb]in|[Mm]ilyon|[.,]-)[\\u0020\\u00a0\\u202f]?)|(?!(?:₺|${caixaLivre('TL|TRY')})\\s*\\d{1,3}\\s*(?:${CONTAGEM_TR})(?!\\p{L})))(?:₺|${codigo(caixaLivre('TL|TRY'))})`,
+    `(?:[.,]-\\s*)?(?:₺|${caixaLivre('TL|TRY')}|(?:[Tt][Üü][Rr][Kk]\\s+)?[Ll][İIi][Rr][Aa]\\p{L}*)`,
     NUMERO_COM_MILHAR_POR_ESPACO,
     MULT_TR,
   ),
@@ -249,7 +251,7 @@ const MARCADOR_DA_ORG: Partial<Record<MoedaLidaSoNaOrg, RegExp>> = {
   GTQ: /(?<!\p{L})(?:Q|gtq|GTQ|[Qq]uetzal(?:es)?)(?!\p{L})/u,
   HNL: /(?<!\p{L})(?:L|[Ll]ps|LPS|hnl|HNL|[Ll]empiras?)(?!\p{L})/u,
   NIO: /(?<!\p{L})(?:nio|c[óo]rdobas?)(?!\p{L})/iu,
-  TRY: /₺|(?<!\p{L})(?:[Tt][Ll]|TRY|[Ll][İIi][Rr][Aa]\p{L}*)(?!\p{L})/u,
+  TRY: /₺|(?<!\p{L})(?:tl|try|l[iİ]ra\p{L}*)(?!\p{L})/iu,
 };
 // Centavos por extenso ou `¢` ("99¢", "99 cents", "50 centavos", "50 centésimos" no Uruguai): o
 // número já é o valor em centavos.
