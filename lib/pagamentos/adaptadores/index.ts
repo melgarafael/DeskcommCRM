@@ -3,11 +3,13 @@
  * `organization_payment_gateways.provider` mora aqui (o banco confere só a
  * forma). Gateway novo: um arquivo nesta pasta, uma linha aqui e um teste.
  */
+import { adaptadorAppmax } from "./appmax";
 import { adaptadorAsaas } from "./asaas";
 import type { AdaptadorDeRecebimento } from "./porta";
 
 export const ADAPTADORES_DE_RECEBIMENTO: Readonly<Record<string, AdaptadorDeRecebimento>> = Object.freeze({
   asaas: adaptadorAsaas,
+  appmax: adaptadorAppmax,
 });
 
 /** `null` se o gateway gravado na conta não existe neste servidor. */
