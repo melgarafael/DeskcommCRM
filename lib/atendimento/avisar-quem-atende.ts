@@ -120,9 +120,8 @@ export async function avisarQuemAtende(p: PedidoDeAviso): Promise<{ enviado: boo
     if (STATUS_ENCERRADOS.includes(conversa.status)) return desfecho(false, "conversa_encerrada");
     if (!conversa.last_inbound_at) return desfecho(false, "cliente_nunca_escreveu");
     const agora = p.agora ?? new Date();
-    // O envio só recusa a janela fechada para token e agente de IA. Sem esta
-    // conferência, o texto iria à plataforma, voltaria `failed` e a espera do
-    // cliente na Fila seria encerrada sem ele ter recebido nada.
+    // O envio também recusa a janela fechada; conferir antes dá a este aviso o
+    // desfecho com nome, em vez de um erro no log.
     if (
       !canalAceitaTextoLivreAgora(
         conversa.channel_sessions?.provider,

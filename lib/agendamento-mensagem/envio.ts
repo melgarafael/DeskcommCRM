@@ -3,7 +3,8 @@
  *
  * Usa o mesmo `sendMessageHandler` das campanhas e das automações: a guarda de
  * organização suspensa, o contato que pediu para não receber (`is_blocked`), a
- * janela do canal oficial e a auditoria do envio valem aqui também.
+ * janela de 24 h do canal oficial (`janela_fechada`, #7583) e a auditoria do
+ * envio valem aqui também.
  *
  * O desfecho é `encaminhada`, nunca "enviada": o handler devolve a linha de
  * `messages`, e ela pode estar em `queued` esperando o canal. Quem diz se saiu é

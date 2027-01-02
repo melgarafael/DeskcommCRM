@@ -1001,15 +1001,18 @@ export async function sendMessageHandler(
   // e a recusa chegava DEPOIS, pelo webhook de status: quem integra registrava
   // "cobrança enviada" e o cliente nunca recebia.
   //
-  // Só quem chega POR TOKEN (`api_token` e `ai_agent`): a tela já barre o
-  // composer (components/inbox/InboxLayout.tsx, mesma régua) e o agente de IA
-  // tem o gate 3.5 da cadeia `before_send`. Os dois — operador e regra de
-  // automação — seguem com o contrato de antes; a issue é sobre quem integra.
+  // Vale para quem chega por token (`api_token` e `ai_agent`) e para todo envio
+  // automático (`webhook_source`, #7583): automação, mensagem agendada, convite
+  // de encaixe. O operador fica de fora porque a tela já barra o composer com a
+  // mesma régua (components/inbox/InboxLayout.tsx). Modelo aprovado sempre passa,
+  // e o aviso à equipe (`notify_team`) nem chega aqui: tem transporte próprio.
   //
   // `estadoDaJanela` é a MESMA régua da tela (lib/channels/janela.ts): um só
   // lugar decide o que é "janela fechada", e é ele que a tela já trata.
   if (
-    (ctx.actor.type === "api_token" || ctx.actor.type === "ai_agent") &&
+    (ctx.actor.type === "api_token" ||
+      ctx.actor.type === "ai_agent" ||
+      ctx.actor.type === "webhook_source") &&
     input.type !== "template"
   ) {
     const janela = estadoDaJanela(

@@ -50,6 +50,7 @@ vi.mock("@/lib/agenda/efeito", () => ({
 }));
 vi.mock("@/lib/automation/desfecho-do-envio", () => ({
   reportarEnvio: (...args: unknown[]) => reportarEnvio(...args),
+  avisarEnvioQueFalhou: vi.fn(async () => undefined),
 }));
 vi.mock("@/lib/agent-engine/db/request-pool", () => ({ getRequestPool: () => ({}) }));
 
@@ -294,7 +295,7 @@ describe("send_whatsapp_message — os tipos novos saem pela MESMA cadeia do #28
       );
 
       expect(r.status, media_url).toBe("failed");
-      expect(String(r.error), media_url).toMatch(/janela de 24 horas/i);
+      expect(String(r.error), media_url).toBe("janela_fechada");
       expect(sendMessageHandler, media_url).not.toHaveBeenCalled();
       expect(espacarEnvio, media_url).not.toHaveBeenCalled();
     }

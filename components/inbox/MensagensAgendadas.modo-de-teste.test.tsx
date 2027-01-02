@@ -102,3 +102,18 @@ describe("envio_recusado no Relatório", () => {
     expect(traduzir(FRASE_DA_RECUSA, "es")).not.toBe(FRASE_DA_RECUSA);
   });
 });
+
+describe("janela_fechada no Relatório (#7583)", () => {
+  const FRASE = "o cliente não escreveu nas últimas 24 horas; fora desse prazo, só um modelo aprovado pode sair";
+
+  it("mostra o motivo em frase, sem o código", async () => {
+    abrir({ lista: [{ ...linha, status: "falhou", motivo: "janela_fechada" }] });
+    fireEvent.click(await screen.findByRole("button", { name: "Relatório" }));
+    expect(await screen.findByText(new RegExp(FRASE))).toBeInTheDocument();
+    expect(screen.queryByText(/janela_fechada/)).toBeNull();
+  });
+
+  it("a frase existe em espanhol", () => {
+    expect(traduzir(FRASE, "es")).not.toBe(FRASE);
+  });
+});
