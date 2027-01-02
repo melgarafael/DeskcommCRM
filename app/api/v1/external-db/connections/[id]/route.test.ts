@@ -130,6 +130,10 @@ describe("PATCH /api/v1/external-db/connections/:id", () => {
     const atualizacoes = adminComMotor("woocommerce_api");
     expect((await editar({ password: "cs_0123456789" })).status).toBe(422);
     expect((await editar({ database_name: "/../wp-admin" })).status).toBe(422);
+    // Pasta sem barra passa na regra do Oracle: o motor tem de ser lido mesmo assim.
+    expect((await editar({ database_name: "wp-admin" })).status).toBe(422);
+    // O endereço passa pela mesma régua de domínio do cadastro.
+    expect((await editar({ host: "loja exemplo" })).status).toBe(422);
     expect(atualizacoes).toHaveLength(0);
 
     const res = await editar({ username: "ck_0123456789", password: "cs_0123456789" });

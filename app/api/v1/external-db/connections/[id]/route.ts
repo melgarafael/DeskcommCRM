@@ -21,7 +21,7 @@ import { requireRole } from "@/lib/auth/require-role";
 import { cifrarSenha } from "@/lib/external-db/credenciais";
 import { fecharPool } from "@/lib/external-db/drivers";
 import { validarHostDeBanco } from "@/lib/external-db/guardas";
-import { colunasDaChave, PASTA_DA_LOJA } from "@/lib/external-db/loja-woocommerce";
+import { colunasDaChave, enderecoDaLojaValido, PASTA_DA_LOJA } from "@/lib/external-db/loja-woocommerce";
 import {
   atualizarConexaoSchema,
   MENSAGEM_CHAVE_DA_LOJA,
@@ -143,7 +143,8 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   if (
     input.username !== undefined ||
     input.password !== undefined ||
-    (input.database_name !== undefined && !SERVICE_NAME_ORACLE.test(input.database_name))
+    input.database_name !== undefined ||
+    input.host !== undefined
   ) {
     const { data: gravada, error: erroDoMotor } = await admin
       .from("external_db_connections")
@@ -173,6 +174,9 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
   const patch: Record<string, unknown> = { ...campos };
   if (motor === "woocommerce_api") {
     if (input.database_name !== undefined && !PASTA_DA_LOJA.test(input.database_name)) {
+      return campoInvalido("host", MENSAGEM_ENDERECO_DA_LOJA);
+    }
+    if (input.host !== undefined && !enderecoDaLojaValido({ host: input.host, port: 443, database_name: "/" })) {
       return campoInvalido("host", MENSAGEM_ENDERECO_DA_LOJA);
     }
     if (input.username !== undefined || password !== undefined) {
