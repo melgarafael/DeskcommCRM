@@ -1,7 +1,6 @@
-import { capacidadesDaOrganizacao, empresaHabilitouAssistente } from "@/lib/organizacao/capacidades";
+import { capacidadesDaOrganizacao } from "@/lib/organizacao/capacidades";
 import { custoDoAssistente } from "@/lib/assistente-gerencial/custo";
 import { ehPontoDoAssistente } from "@/lib/assistente-gerencial/pontos";
-import { moduloLigado } from "@/lib/instalacao/modulos";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import {
   MENSAGEM_PROVEDOR_DESLIGADO,
@@ -254,8 +253,8 @@ export async function GET(): Promise<Response> {
     binding: bindings.get(PONTO_TRANSCRICAO_DE_AUDIO) ?? null,
   });
 
-  const assistenteLigado = empresaHabilitouAssistente(orgRes.data?.settings)
-    && await moduloLigado(createAdminClient(), "studio", org.orgId);
+  const assistenteLigado = (await capacidadesDaOrganizacao(createAdminClient(), org.orgId))
+    .includes("assistente_do_crm");
   // O serviço compatível escolhido para o material que o motor não pode
   // cumprir (chave apagada, desativada ou não validada): a MESMA pergunta que o
   // indexador faz, para a tela não anunciar uma escolha que está parada.

@@ -19,6 +19,7 @@ import { canalGraphParceiroLigado } from "@/lib/channels/graph-parceiro/credenti
 import { appDaMeta } from "@/lib/channels/meta/app";
 import { emailConfigurado } from "@/lib/email/roteador";
 import { env } from "@/lib/env";
+import { lerPoliticaAssistente } from "@/lib/instalacao/politica-assistente";
 import { modulosLigados } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
 import { vapidPronto } from "@/lib/notifications/vapid";
@@ -80,7 +81,7 @@ export async function detectarServidor(): Promise<Record<string, DeteccaoDoServi
 
 /** Fontes da tela da empresa. `organizationId` vem da SESSÃO, nunca da requisição. */
 export async function fontesDaEmpresa(db: SupabaseClient, organizationId: string): Promise<FontesDeEstado> {
-  const [modulos, settings, telefonia] = await Promise.all([
+  const [modulos, settings, telefonia, ativacao] = await Promise.all([
     // ponytail: `modulosLigados` falha fechada (erro de banco = nenhum módulo) e não
     // distingue "desligado" de "não li". Para a tela que só informa, isso vira
     // "desligado"; separar os dois pede mudar o contrato dele, e não é deste PR.
@@ -104,6 +105,7 @@ export async function fontesDaEmpresa(db: SupabaseClient, organizationId: string
     // #1290: o mesmo sinal que o menu usa para mostrar Chamadas. Em paralelo,
     // então a tela de Recursos opcionais não paga uma espera a mais.
     telefoniaEmUso(db, organizationId),
+    lerPoliticaAssistente(db),
   ]);
-  return { modulos, settings, telefonia, servidor: {} };
+  return { modulos, settings, telefonia, politicaAssistente: ativacao?.politica ?? null, servidor: {} };
 }

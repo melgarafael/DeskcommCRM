@@ -29,6 +29,7 @@ import { cssDaAparenciaDaOrganizacao } from "@/lib/aparencia/css";
 import { env } from "@/lib/env";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { lerPoliticaAssistente } from "@/lib/instalacao/politica-assistente";
 import { modulosLigados } from "@/lib/instalacao/modulos";
 import { capacidadesLigadas } from "@/lib/organizacao/capacidades";
 import { modulosNaTela } from "@/lib/extensions/modulos-na-tela";
@@ -169,7 +170,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
      *    aplica. Vigiado por
      *    `tests/unit/faixa-respeita-os-canais-do-atendente.test.tsx`.
      */
-    const [orgRes, conexoes, isEnrolled, mfaRequired, modulos, telefonia, redeSocial, recebimento, conectados, atalhosLidos] = await Promise.all([
+    const [orgRes, conexoes, isEnrolled, mfaRequired, modulos, telefonia, redeSocial, recebimento, ativacao, conectados, atalhosLidos] = await Promise.all([
       admin
         .from("organizations")
         .select("onboarded_at, status, settings, timezone")
@@ -196,6 +197,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       redeSocialEmUso(daSessao, activeOrg.orgId),
       // ADR-0009: conta de recebimento ativa — decide se "Cobrar" aparece na conversa.
       recebimentoConectado(daSessao, activeOrg.orgId),
+      lerPoliticaAssistente(admin),
       // Módulos CONECTADOS desta organização (Spec 33, F4): alimenta o grupo "Módulos" do menu e
       // o ⌘K. Uma vez por requisição, no mesmo `Promise.all`. Lado seguro: erro vira lista vazia
       // e o CRM segue inteiro.
@@ -280,7 +282,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       cliente_pela_venda: clientePelaVendaLigado(orgRow?.settings),
       modulos_ligados: modulos,
       // Mesma linha de `settings` já lida acima — nenhuma consulta a mais.
-      capacidades_ligadas: capacidadesLigadas(orgRow?.settings, modulos, telefonia, redeSocial, recebimento),
+      capacidades_ligadas: capacidadesLigadas(orgRow?.settings, modulos, telefonia, redeSocial, recebimento, ativacao?.politica ?? null),
       // Só slug e título descem ao navegador; o endereço do serviço fica no servidor.
       modulos_conectados: conectados.map((m) => ({ slug: m.slug, titulo: m.titulo })),
     };

@@ -19,6 +19,11 @@
 import type { ReactElement, ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+// Carrega a árvore uma vez na coleta. Cada cenário continua executando o layout
+// e consultando os canais com a sessão e a política daquele caso.
+import { ConexaoCaidaBanner } from "@/components/app/ConexaoCaidaBanner";
+import AppLayout from "@/app/app/layout";
+
 const ORG = "org-1";
 
 /** O canal do próprio atendente, e o do outro setor — os dois caídos. */
@@ -147,9 +152,6 @@ type Caida = { id: string; apelido: string; status: string };
 
 /** Executa o layout de verdade e devolve o payload que chegou à faixa. */
 async function payloadDaFaixa(orgId: string): Promise<Caida[] | null> {
-  const { ConexaoCaidaBanner } = await import("@/components/app/ConexaoCaidaBanner");
-  const { default: AppLayout } = await import("@/app/app/layout");
-
   const arvore = (await AppLayout({ children: null })) as ReactElement;
   const faixa = achar(arvore, ConexaoCaidaBanner) as ReactElement<{ caidas: Caida[] }> | null;
   if (!faixa) return null;

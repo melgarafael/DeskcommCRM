@@ -159,6 +159,21 @@ describe("o catálogo de recursos opcionais não deixa recurso de fora", () => {
 describe("o estado nunca lança e nunca inventa 'desligado'", () => {
   const vazio: FontesDeEstado = { modulos: [], settings: {}, servidor: {}, telefonia: false };
 
+  it("o assistente acompanha a escolha da instalação, a suspensão e as falhas de leitura", () => {
+    const recurso = RECURSOS_OPCIONAIS.find((r) => r.capacidade === "assistente_do_crm")!;
+    const fontes: FontesDeEstado = { ...vazio, modulos: ["studio"], politicaAssistente: "todas" };
+    expect(estadoDoRecurso(recurso, fontes)).toBe("ligado");
+    expect(estadoDoRecurso(recurso, {
+      ...fontes, settings: { assistente_do_crm: { enabled: false } },
+    })).toBe("desligado");
+    expect(estadoDoRecurso(recurso, { ...fontes, modulos: [] })).toBe("desligado");
+    expect(estadoDoRecurso(recurso, { ...fontes, politicaAssistente: null })).toBe("nao_lido");
+    expect(estadoDoRecurso(recurso, { ...fontes, politicaAssistente: "individual" })).toBe("desligado");
+    expect(estadoDoRecurso(recurso, {
+      ...fontes, politicaAssistente: "desligado", settings: { assistente_do_crm: { enabled: true } },
+    })).toBe("desligado");
+  });
+
   it("fonte que não respondeu vira 'não consegui ler', nunca 'desligado'", () => {
     const semLeitura: FontesDeEstado = { modulos: null, settings: null, servidor: {}, telefonia: null };
     const conversa = RECURSOS_OPCIONAIS.find((r) => r.id === "conversa_fica_com_quem_atendeu")!;

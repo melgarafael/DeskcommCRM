@@ -1,4 +1,5 @@
 import { AssistenteDaEmpresaForm } from "./_assistente";
+import { lerPoliticaAssistente } from "@/lib/instalacao/politica-assistente";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
@@ -20,7 +21,7 @@ import { InterfaceDaEmpresaForm } from "./_interface";
 import { PerfisDoTextoRetidoForm } from "./_permissoes";
 import { perfisDoTextoRetido } from "@/lib/messaging/texto-retido";
 import { camposDoNegocioDosFunis } from "@/lib/leads/compras-do-contato";
-import { capacidadesLigadas } from "@/lib/organizacao/capacidades";
+import { capacidadesLigadas, empresaHabilitouAssistente } from "@/lib/organizacao/capacidades";
 
 export const dynamic = "force-dynamic";
 
@@ -69,7 +70,11 @@ export default async function TenantSettingsPage() {
   const camposDeCompra = camposDoNegocioDosFunis(funis ?? []);
 
   const row = (data ?? null) as OrgRow | null;
-  const ofereceAssistente = row && (await moduloLigado(createAdminClient(), "studio", activeOrg.orgId));
+  const admin = createAdminClient();
+  const [ofereceAssistente, ativacao] = await Promise.all([
+    moduloLigado(admin, "studio", activeOrg.orgId),
+    lerPoliticaAssistente(admin),
+  ]);
   const idioma = user.idioma;
   // O bloco lido pela MESMA função que o relatório lê (`art15DoControlador`):
   // o que a tela mostra é o que o PDF vai imprimir, inclusive o `null` de quem
@@ -124,12 +129,23 @@ export default async function TenantSettingsPage() {
           camposDeCompra={camposDeCompra}
         />
       )}
-      {ofereceAssistente && (
-        <AssistenteDaEmpresaForm
-          key={activeOrg.orgId}
-          organizacao={activeOrg.orgId}
-          habilitado={capacidadesLigadas(row.settings, ["studio"]).includes("assistente_do_crm")}
-        />
+      {row && ofereceAssistente && (
+        !ativacao || ativacao.politica === "desligado" ? (
+          <p className="text-sm text-text-muted">
+            {traduzir(
+              !ativacao
+                ? "Não foi possível verificar a ativação do assistente."
+                : "Assistente do CRM desligado pela administração para todas as empresas.",
+              idioma,
+            )}
+          </p>
+        ) : (
+          <AssistenteDaEmpresaForm
+            key={`${activeOrg.orgId}-${ativacao.politica}`}
+            organizacao={activeOrg.orgId}
+            habilitado={empresaHabilitouAssistente(row.settings, ativacao.politica)}
+          />
+        )
       )}
       {row && <InboxDaEmpresaForm initial={row.interface_settings} />}
       {/* Permissões (#4500): quem pode revelar o texto de uma mensagem que o

@@ -36,6 +36,7 @@ import { NAV_CATALOG, type NavMetadata } from "@/lib/navigation/catalogo";
 import { vendaPeloCanalLigada } from "@/lib/conversoes/venda-pelo-canal";
 import { bloqueioDeChamadasLigado } from "@/lib/organizacao/bloqueio-de-chamadas";
 import { lerConfigDoJev } from "@/lib/ai/decisao/config";
+import type { PoliticaAssistente } from "@/lib/instalacao/politica-assistente";
 import { capacidadesLigadas, type CapacidadeDaOrganizacao } from "@/lib/organizacao/capacidades";
 import { assumirPreencheCarteira, conversaFicaComQuemAtendeu } from "@/lib/schemas/routing";
 import { avisoDeQuemAtende } from "@/lib/atendimento/aviso-de-quem-atende";
@@ -68,6 +69,7 @@ export type QuemDecide = "dono_do_servidor" | "admin" | "manager";
 
 /** O que as leituras precisam. `null` = aquela fonte não respondeu. */
 export interface FontesDeEstado {
+  politicaAssistente?: PoliticaAssistente | null;
   modulos: readonly ModuloOpcional[] | null;
   /** `organizations.settings` da empresa ativa. */
   settings: Record<string, unknown> | null;
@@ -533,7 +535,9 @@ const DA_EMPRESA: RecursoOpcional[] = [
     capacidade: "assistente_do_crm",
     ler: (f) => {
       if (f.settings === null || f.modulos === null) return "nao_lido";
-      return capacidadesLigadas(f.settings, f.modulos).includes("assistente_do_crm") ? "ligado" : "desligado";
+      if (f.politicaAssistente === null) return "nao_lido";
+      return capacidadesLigadas(f.settings, f.modulos, false, false, false, f.politicaAssistente)
+        .includes("assistente_do_crm") ? "ligado" : "desligado";
     },
   },
   // `href: null` até a tela de configuração da hotelaria existir (T6 do plano

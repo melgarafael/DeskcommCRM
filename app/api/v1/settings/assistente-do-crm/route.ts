@@ -1,3 +1,4 @@
+import { lerPoliticaAssistente } from "@/lib/instalacao/politica-assistente";
 import { moduloLigado } from "@/lib/instalacao/modulos";
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
@@ -34,6 +35,10 @@ export async function PATCH(req: NextRequest): Promise<Response> {
     return fail("conflict", t("A organização mudou. Reabra a tela."), 409, { requestId });
   if (!(await moduloLigado(db, "studio", orgId)))
     return fail("not_found", t("O módulo não está instalado."), 404, { requestId });
+  const ativacao = await lerPoliticaAssistente(db);
+  if (!ativacao) return fail("internal_error", t("Falha ao salvar."), 500, { requestId });
+  if (ativacao.politica === "desligado")
+    return fail("conflict", t("A ativação é definida pela administração da instalação."), 409, { requestId });
   const { enabled } = parsed.data;
   // A função escreve só a chave da empresa e devolve o valor relido do registro.
   const salvo = await db.rpc("fn_studio_configurar_empresa", {

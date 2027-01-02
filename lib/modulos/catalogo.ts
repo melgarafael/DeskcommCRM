@@ -106,7 +106,7 @@ export const CATALOGO_DE_MODULOS: readonly ModuloCatalogo[] = [
   {
     slug: "studio",
     nome: "Assistente do CRM",
-    descricao: "Permite que cada empresa habilite a IA nos editores de follow-up e automação.",
+    descricao: "Disponibiliza a conversa com a IA, a ajuda nos editores e a sugestão de funil no primeiro acesso.",
   },
 ];
 

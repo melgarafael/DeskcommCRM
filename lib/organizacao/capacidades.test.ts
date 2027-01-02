@@ -112,6 +112,15 @@ function dbQueDevolve(
 }
 
 describe("capacidadesDaOrganizacao — falha fechada", () => {
+  it("sem o módulo do assistente, não consulta a política global de IA", async () => {
+    const { db, eq } = dbQueDevolve({
+      data: { settings: { assistente_do_crm: { enabled: true } } },
+      error: null,
+    });
+    expect(await capacidadesDaOrganizacao(db, "org-1")).not.toContain("assistente_do_crm");
+    expect(eq).not.toHaveBeenCalledWith("chave", "ASSISTENTE_CRM_ATIVACAO");
+  });
+
   it("lê a linha da própria organização", async () => {
     const { db, from, eq } = dbQueDevolve({ data: { settings: { proposals: { enabled: true } } }, error: null });
     expect(await capacidadesDaOrganizacao(db, "org-1")).toEqual(["propostas"]);

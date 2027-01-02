@@ -31,6 +31,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { lerPoliticaAssistente, type PoliticaAssistente } from "@/lib/instalacao/politica-assistente";
 import { redeSocialEmUso } from "@/lib/channels/social/em-uso";
 import { modulosLigados, type ModuloOpcional } from "@/lib/instalacao/modulos";
 import { logger } from "@/lib/logger";
@@ -183,8 +184,15 @@ function objeto(v: unknown): Record<string, unknown> | null {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 }
 
-export function empresaHabilitouAssistente(settings: unknown): boolean {
-  return objeto(objeto(settings)?.assistente_do_crm)?.enabled === true;
+export function empresaHabilitouAssistente(
+  settings: unknown,
+  politica: PoliticaAssistente | null = "individual",
+): boolean {
+  const empresa = objeto(settings);
+  if (!empresa) return false;
+  const escolha = objeto(empresa.assistente_do_crm)?.enabled;
+  // A instalação fornece o padrão. Uma recusa explícita continua valendo.
+  return politica === "todas" ? escolha !== false : politica === "individual" && escolha === true;
 }
 
 /**
@@ -204,9 +212,10 @@ export function capacidadesLigadas(
   telefoniaEmUsoDaOrganizacao = false,
   redeSocialConectada = false,
   contaDeRecebimentoAtiva = false,
+  politica: PoliticaAssistente | null = "individual",
 ): CapacidadeDaOrganizacao[] {
   const daEmpresa: CapacidadeDaOrganizacao[] = [];
-  if (empresaHabilitouAssistente(settings) && modulos.includes("studio")) {
+  if (modulos.includes("studio") && empresaHabilitouAssistente(settings, politica)) {
     daEmpresa.push("assistente_do_crm");
   }
   const propostas = objeto(objeto(settings)?.proposals);
@@ -271,7 +280,16 @@ export async function capacidadesDaOrganizacao(
       });
       return [];
     }
-    return capacidadesLigadas((data as { settings?: unknown } | null)?.settings, modulos, telefonia, redeSocial, recebimento);
+    // A política global só tem efeito com o módulo disponível na instalação.
+    const ativacao = modulos.includes("studio") ? await lerPoliticaAssistente(db) : null;
+    return capacidadesLigadas(
+      (data as { settings?: unknown } | null)?.settings,
+      modulos,
+      telefonia,
+      redeSocial,
+      recebimento,
+      ativacao?.politica ?? null,
+    );
   } catch (erro) {
     logger.warn("capacidades da organização: leitura falhou — tratando todas como desligadas", {
       organization_id: organizationId,

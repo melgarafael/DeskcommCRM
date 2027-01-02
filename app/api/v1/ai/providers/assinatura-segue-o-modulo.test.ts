@@ -18,7 +18,8 @@ const banco = vi.hoisted(() => ({
   /** `ligado` / `desligado` / `erro` — o estado de `platform_config` visto pelo admin. */
   modulo: "desligado" as "ligado" | "desligado" | "erro",
   studio: false,
-  optIn: false,
+  optIn: false as boolean | undefined,
+  politica: null as string | null,
   credenciais: [] as Array<Record<string, unknown>>,
   gravacoes: [] as Array<{ tabela: string; payload: unknown }>,
 }));
@@ -51,11 +52,11 @@ vi.mock("@/lib/supabase/admin", () => ({
     from: (tabela: string) => {
       if (tabela === "platform_config") {
         if (banco.modulo === "erro") throw new Error("banco fora do ar");
-        return cadeia(tabela, [{ chave: "MODULO_LOGIN_CODEX", valor: banco.modulo }], null);
+        return cadeia(tabela, [{ chave: "MODULO_LOGIN_CODEX", valor: banco.modulo }], banco.politica ? { valor: banco.politica } : null);
       }
       if (tabela === "modulos_instalados") return cadeia(tabela, banco.studio ? [{ modulo: "studio" }] : [], null);
       // `organizations` — o PATCH do padrão.
-      return cadeia(tabela, [], { settings: { assistente_do_crm: { enabled: banco.optIn } } });
+      return cadeia(tabela, [], { settings: banco.optIn === undefined ? {} : { assistente_do_crm: { enabled: banco.optIn } } });
     },
   }),
 }));
@@ -63,7 +64,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (tabela: string) => {
-      if (tabela === "organizations") return cadeia(tabela, [], { settings: { assistente_do_crm: { enabled: banco.optIn } } });
+      if (tabela === "organizations") return cadeia(tabela, [], { settings: banco.optIn === undefined ? {} : { assistente_do_crm: { enabled: banco.optIn } } });
       if (tabela === "ai_provider_credentials") return cadeia(tabela, banco.credenciais, null);
       if (tabela === "ai_models") {
         return cadeia(tabela, [], { model_id: "gpt-5.5", supports_tools: true, supports_vision: false });
@@ -114,6 +115,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   banco.studio = false;
   banco.optIn = false;
+  banco.politica = null;
   banco.gravacoes = [];
   banco.credenciais = [
     { id: "c1", provider: "anthropic", label: "a", api_key_last4: "c0de", validated_at: "2026-10-01T00:00:00Z", is_active: true },
@@ -180,12 +182,22 @@ describe("módulo login_codex ligado — igual a antes", () => {
   });
 });
 
-describe.each([[true, false], [false, true], [true, true]])(
-  "painel do assistente com módulo=%s e ativação da empresa=%s", (studio, optIn) => {
+describe.each([
+  [true, false, null, false],
+  [false, true, null, false],
+  [true, true, null, true],
+  [true, false, "todas", false],
+  [true, undefined, "todas", true],
+  [true, true, "todas", true],
+  [true, undefined, null, false],
+  [false, true, "todas", false],
+  [true, true, "desligado", false],
+] as const)(
+  "painel do assistente com módulo=%s, empresa=%s e política=%s", (studio, optIn, politica, ativo) => {
     it("aplica a mesma permissão na leitura de custo, na listagem e na gravação", async () => {
       banco.studio = studio;
       banco.optIn = optIn;
-      const ativo = studio && optIn;
+      banco.politica = politica;
       const res = await GET();
       expect(res.status).toBe(200);
       const { data } = await res.json();
