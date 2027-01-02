@@ -17,7 +17,7 @@
  *  (d) passo sem anexo continua gerando config sem `media_url` nem
  *      `media_storage_path` (o passo de texto puro de antes).
  */
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ActionForm } from "./ActionForm";
@@ -75,6 +75,15 @@ function escolher(arquivo: File) {
   fireEvent.change(input, { target: { files: [arquivo] } });
 }
 
+function startUpload() {
+  const pending = Promise.withResolvers<Response>();
+  fetchFalso.mockReturnValueOnce(pending.promise);
+  escolher(new File(["image"], "oferta.png", { type: "image/png" }));
+  return () => act(async () => {
+    pending.resolve(respostaJson({ data: { midia: { storage_path: STORAGE_PATH } } }, 201));
+  });
+}
+
 beforeEach(() => {
   onChange = vi.fn();
   fetchFalso = vi.fn(async () =>
@@ -114,6 +123,43 @@ describe("#5277 — upload do anexo no passo do follow-up", () => {
     // A URL assinada NÃO vai para o grafo: ela morre antes do disparo.
     expect(config.media_url).toBeUndefined();
     expect(config.body).toBe("Olha a oferta");
+  });
+
+  it("attaches the file to the latest message and variations edited during upload", async () => {
+    renderizar({ variacoes: ["Outra oferta"] });
+    const finish = startUpload();
+    fireEvent.change(screen.getByLabelText("Texto enviado ao contato"), { target: { value: "Oferta de hoje" } });
+    fireEvent.change(screen.getByLabelText("Redação 2"), { target: { value: "Só hoje" } });
+    await finish();
+
+    expect(onChange).toHaveBeenLastCalledWith({
+      mode: "text",
+      body: "Oferta de hoje",
+      variacoes: ["Só hoje"],
+      media_storage_path: STORAGE_PATH,
+      media_name: "oferta.png",
+    });
+  });
+
+  it("keeps a replacement URL pasted before the upload finishes", async () => {
+    renderizar();
+    const finish = startUpload();
+    const link = "https://cdn.exemplo.com/novo.pdf";
+    fireEvent.change(screen.getByLabelText("ou cole o link de um arquivo que já está publicado"), {
+      target: { value: link },
+    });
+    await finish();
+
+    expect(onChange).toHaveBeenLastCalledWith({ mode: "text", body: "Olha a oferta", media_url: link });
+  });
+
+  it("does not write a late upload into the graph after leaving the step", async () => {
+    const { unmount } = renderizar();
+    const finish = startUpload();
+    unmount();
+    await finish();
+
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it("arquivo grande demais: recusa na TELA, com o teto do tipo, e nada sobe", async () => {
