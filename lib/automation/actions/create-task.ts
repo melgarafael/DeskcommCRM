@@ -26,8 +26,8 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
 
   // A32: "dono da carteira" = o dono do CONTATO (`carteira_user_id`), que vem na linha do contato do
   // contexto (já filtrada pela organização). Vira um responsável fixo antes de gravar, então
-  // `criarTarefaInterna` não sabe que a opção existe. Contato sem dono: recusa por `sem_dono`,
-  // a mesma resposta de "dono do negócio" sem negócio — nunca inventa um responsável.
+  // `criarTarefaInterna` não sabe que a opção existe. Contato sem dono: recusa com motivo próprio,
+  // e nunca inventa um responsável.
   const atribuirA =
     config.atribuir_a === "dono_da_carteira"
       ? typeof contact?.carteira_user_id === "string" && contact.carteira_user_id
@@ -41,6 +41,7 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
   const anexarAPendente = config.anexar_a_pendente === true;
 
   if (config.atribuir_a === "dono_da_carteira" && !atribuirA && titulo && prioridade && venceEmDias !== null) {
+    if (contact) return { type: "create_task", status: "skipped", detail: { reason: "contato_sem_carteira" } };
     return { type: "create_task", status: "skipped", detail: { reason: "sem_dono" } };
   }
   if (!titulo || venceEmDias === null || !atribuirA || !prioridade) {
@@ -48,6 +49,11 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
   }
   if (!lead && !contact) {
     return { type: "create_task", status: "skipped", detail: { reason: "no_target" } };
+  }
+  // O evento não trouxe negócio (ligação, compromisso, caso…): não há de quem ser
+  // dono. Código próprio, para a Atividade dizer o que trocar na regra (#7581).
+  if (atribuirA === "dono_do_lead" && !lead) {
+    return { type: "create_task", status: "skipped", detail: { reason: "tarefa_sem_negocio" } };
   }
 
   const resultado = await criarTarefaInterna(portaDaAplicacao(), {

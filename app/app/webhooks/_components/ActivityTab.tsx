@@ -289,6 +289,12 @@ const MOTIVO_DA_PARADA: Record<string, string> = {
     "A tarefa não foi criada: o evento que disparou a regra não trouxe um lead nem um contato para pendurar nela.",
   sem_dono:
     "A tarefa não foi criada: a pessoa escolhida como responsável não ficou resolvida para esta tarefa. Escolha outro responsável na automação.",
+  /* #7581 — os dois jeitos de a regra apontar para um dono que não existe. Nascem
+     em lib/automation/actions/create-task.ts como `detail.reason`. */
+  tarefa_sem_negocio:
+    "A tarefa não foi criada: a regra entrega ao dono do negócio, e este evento não trouxe nenhum negócio. Abra a automação e, em “Atribuir a”, escolha o dono da carteira do contato ou uma pessoa da equipe.",
+  contato_sem_carteira:
+    "A tarefa não foi criada: a regra entrega ao dono da carteira, e este contato não tem um. Defina o dono na ficha do contato ou escolha uma pessoa da equipe na automação.",
   titulo_vazio:
     "A tarefa não foi criada: o título ficou vazio depois de preencher os campos do texto. Escreva um título que não dependa só de dado que faltou.",
   falha:
