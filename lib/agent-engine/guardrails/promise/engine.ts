@@ -200,6 +200,11 @@ const RE_PRICE_DA_ORG = {
     NUMERO,
   ),
   NIO: precosDaOrg(codigo(`${caixaLivre('NIO')}|C\\$`), `${caixaLivre('NIO')}|[Cc][óo]rdobas?`, NUMERO),
+  TRY: precosDaOrg(
+    `₺|${codigo(caixaLivre('TL|TRY'))}`,
+    `₺|${caixaLivre('TL|TRY')}`,
+    NUMERO_COM_MILHAR_POR_ESPACO,
+  ),
 };
 // Hryvnia, só na org em UAH: "1500 грн", "1 500 ₴", "450 гривень", "₴450", "2 тис. грн". O
 // milhar é espaço. Numa faixa ("від 500 до 700 грн") as duas pontas são preço: o piso vale
@@ -234,6 +239,7 @@ const MARCADOR_DA_ORG: Partial<Record<MoedaLidaSoNaOrg, RegExp>> = {
   GTQ: /(?<!\p{L})(?:Q|gtq|GTQ|[Qq]uetzal(?:es)?)(?!\p{L})/u,
   HNL: /(?<!\p{L})(?:L|[Ll]ps|LPS|hnl|HNL|[Ll]empiras?)(?!\p{L})/u,
   NIO: /(?<!\p{L})(?:nio|c[óo]rdobas?)(?!\p{L})/iu,
+  TRY: /₺|(?<!\p{L})(?:tl|try)(?!\p{L})/iu,
 };
 // Centavos por extenso ou `¢` ("99¢", "99 cents", "50 centavos", "50 centésimos" no Uruguai): o
 // número já é o valor em centavos.
