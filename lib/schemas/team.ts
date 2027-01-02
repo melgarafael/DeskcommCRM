@@ -6,10 +6,31 @@
  * with the DB constraint when adding/removing roles.
  */
 import { z } from "zod";
+import { PAPEIS_ATRIBUIVEIS } from "@/lib/auth/types";
 import { interfaceSettingsSchema, interfaceTemDestino } from "@/lib/navigation/interface";
 
+/**
+ * Os QUATRO valores do CHECK de `user_organizations.role`. Espelho do banco:
+ * `tests/invariants/vocabulario-banco-x-typescript.test.ts` compara esta lista
+ * com o CHECK, então ela não encolhe quando a TELA encolhe.
+ */
 export const ROLES = ["viewer", "agent", "manager", "admin"] as const;
 export type Role = (typeof ROLES)[number];
+
+/**
+ * O que as rotas que CONCEDEM papel aceitam (#6103) — Atendente e
+ * Administrador, a lista de `PAPEIS_ATRIBUIVEIS`.
+ *
+ * A recusa é aqui, no schema, e não no seletor da tela: convite, criação de
+ * pessoa e troca de papel passam todos por ele, e é isso que faz "a Equipe
+ * oferece dois papéis" valer também para quem chama a API direto. Os quatro
+ * valores de `ROLES` seguem aceitos na LEITURA e na ACEITAÇÃO de convite já
+ * emitido — quem é Gerente hoje não perde o vínculo nem o link que já recebeu.
+ */
+export const papelConcedivelSchema = z.enum(PAPEIS_ATRIBUIVEIS, {
+  message:
+    "A Equipe oferece dois papéis: Atendente e Administrador. Gerente e Somente leitura continuam valendo para quem já tem o papel, mas não se concedem mais.",
+});
 
 export const inviteMemberSchema = z.object({
   invitations: z
@@ -17,7 +38,7 @@ export const inviteMemberSchema = z.object({
       z
         .object({
           email: z.string().email(),
-          role: z.enum(ROLES),
+          role: papelConcedivelSchema,
           interface_settings: interfaceSettingsSchema.optional(),
         })
         .refine((v) => !v.interface_settings || interfaceTemDestino(v.interface_settings, v.role), {
@@ -46,7 +67,7 @@ export const createTeamUserSchema = z
   .object({
     full_name: z.string().trim().min(2, "Informe o nome da pessoa").max(120),
     email: z.string().email("Email inválido"),
-    role: z.enum(ROLES),
+    role: papelConcedivelSchema,
     interface_settings: interfaceSettingsSchema.optional(),
   })
   .strict()
@@ -62,7 +83,7 @@ export const acceptInviteSchema = z.object({
 export type AcceptInviteInput = z.infer<typeof acceptInviteSchema>;
 
 export const changeRoleSchema = z.object({
-  role: z.enum(ROLES),
+  role: papelConcedivelSchema,
 });
 export type ChangeRoleInput = z.infer<typeof changeRoleSchema>;
 

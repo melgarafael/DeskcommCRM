@@ -110,15 +110,15 @@ describe("TeamMembersClient — seletor de papel (G2-02)", () => {
     const trigger = await screen.findByRole("combobox", { name: /Papel de Agente/i });
     expect(trigger).toHaveTextContent("Atendente");
     await user.click(trigger);
-    await user.click(await screen.findByRole("option", { name: "Gerente" }));
+    await user.click(await screen.findByRole("option", { name: "Administrador" }));
 
     // Otimista: UI já mostra o novo papel ANTES da resposta do PATCH.
-    await waitFor(() => expect(trigger).toHaveTextContent("Gerente"));
+    await waitFor(() => expect(trigger).toHaveTextContent("Administrador"));
     expect(apiClient.patch).toHaveBeenCalledWith(`/api/v1/team/${AGENT_ID}`, {
-      role: "manager",
+      role: "admin",
     });
 
-    resolvePatch({ data: { user_id: AGENT_ID, role: "manager" } });
+    resolvePatch({ data: { user_id: AGENT_ID, role: "admin" } });
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Papel atualizado."));
   });
 
@@ -138,7 +138,7 @@ describe("TeamMembersClient — seletor de papel (G2-02)", () => {
 
     const trigger = await screen.findByRole("combobox", { name: /Papel de Agente/i });
     await user.click(trigger);
-    await user.click(await screen.findByRole("option", { name: "Somente leitura" }));
+    await user.click(await screen.findByRole("option", { name: "Administrador" }));
 
     // Rollback: volta ao papel original após o erro.
     await waitFor(() => expect(trigger).toHaveTextContent("Atendente"));
@@ -155,6 +155,50 @@ describe("TeamMembersClient — revogar acesso", () => {
     await user.click(await screen.findByRole("menuitem", { name: "Revogar acesso" }));
     expect(await screen.findByRole("dialog")).toHaveTextContent(
       "Os contatos pessoais dessa pessoa ficam sem dono: gerente e administrador poderão desmarcá-los, e as conversas voltam a aparecer para a equipe.",
+    );
+  });
+});
+
+/**
+ * #6103 — a Equipe oferece DOIS papéis. O seletor é a metade visível da
+ * decisão; a outra metade (a rota recusar `manager`/`viewer`) está em
+ * `app/api/v1/team/[user_id]/route.test.ts`.
+ */
+describe("TeamMembersClient — papéis oferecidos (#6103)", () => {
+  it("a linha do Atendente oferece dois papéis, e Gerente não é um deles", async () => {
+    const user = userEvent.setup();
+    renderClient();
+
+    const trigger = await screen.findByRole("combobox", { name: /Papel de Agente/i });
+    await user.click(trigger);
+
+    const opcoes = (await screen.findAllByRole("option")).map((o) => o.textContent?.trim());
+    expect(opcoes).toEqual(["Atendente", "Administrador"]);
+    expect(screen.queryByRole("option", { name: "Gerente" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Somente leitura" })).not.toBeInTheDocument();
+  });
+
+  it("quem JÁ é Gerente continua vendo o papel atual no seletor, e pode ser levado a Administrador", async () => {
+    const rows = members();
+    rows[1]!.role = "manager";
+    vi.mocked(apiClient.get).mockResolvedValue({ data: rows });
+    vi.mocked(apiClient.patch).mockResolvedValue({ data: { user_id: AGENT_ID, role: "admin" } });
+
+    const user = userEvent.setup();
+    renderClient();
+
+    const trigger = await screen.findByRole("combobox", { name: /Papel de Agente/i });
+    expect(trigger).toHaveTextContent("Gerente");
+    await user.click(trigger);
+
+    // O papel legado aparece como o valor ATUAL — nada muda sozinho —, mas a
+    // única saída oferecida é um dos dois papéis da Equipe.
+    const opcoes = (await screen.findAllByRole("option")).map((o) => o.textContent?.trim());
+    expect(opcoes).toEqual(["Gerente", "Atendente", "Administrador"]);
+
+    await user.click(screen.getByRole("option", { name: "Administrador" }));
+    await waitFor(() =>
+      expect(apiClient.patch).toHaveBeenCalledWith(`/api/v1/team/${AGENT_ID}`, { role: "admin" }),
     );
   });
 });

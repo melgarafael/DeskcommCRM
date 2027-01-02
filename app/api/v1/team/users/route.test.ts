@@ -287,13 +287,13 @@ describe("POST /api/v1/team/users — criar sem convite (#3876)", () => {
   });
 
   it("o vínculo nasce marcado, com papel, interface e autoria do admin", async () => {
-    const res = await POST(pedido({ interface_settings: { preset: "simplificada" }, role: "manager" }));
+    const res = await POST(pedido({ interface_settings: { preset: "simplificada" }, role: "admin" }));
     expect(res.status).toBe(201);
     const admin = h.admin as ReturnType<typeof adminFake>;
     expect(admin.insercao.payload).toMatchObject({
       organization_id: ORG,
       user_id: NOVO_ID,
-      role: "manager",
+      role: "admin",
       interface_settings: { preset: "simplificada" },
       invited_by: ADMIN_ID,
       senha_provisoria: true,

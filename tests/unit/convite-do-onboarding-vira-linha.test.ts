@@ -369,12 +369,12 @@ describe("convite do onboarding vira linha em team_invites", () => {
   it("com e-mail configurado o convite sai e a linha nasce como enviada", async () => {
     estado.emailOk = true;
 
-    await convidarNoOnboarding({ invitations: [{ email: EMAIL, role: "manager" }] });
+    await convidarNoOnboarding({ invitations: [{ email: EMAIL, role: "admin" }] });
 
     expect(estado.team_invites).toHaveLength(1);
     expect(estado.team_invites[0]).toMatchObject({
       email: EMAIL,
-      role: "manager",
+      role: "admin",
       email_dispatched: true,
     });
     const membros = await abaMembros();

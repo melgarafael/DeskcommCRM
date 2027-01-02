@@ -20,8 +20,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { ROLES, type Role } from "@/lib/schemas/team";
-import { rotuloDoPapel } from "@/lib/auth/types";
+import { PAPEIS_ATRIBUIVEIS, rotuloDoPapel, type PapelAtribuivel } from "@/lib/auth/types";
 import { descreverMotivoDaFalha } from "./motivo-da-falha";
 import { ApiError } from "@/lib/api/types";
 
@@ -34,7 +33,7 @@ export function InviteForm() {
   const t = useT();
   const [emailsRaw, setEmailsRaw] = useState("");
   const [settings, setSettings] = useState(INTERFACE_COMPLETA);
-  const [role, setRole] = useState<Role>("agent");
+  const [role, setRole] = useState<PapelAtribuivel>("agent");
   const [result, setResult] = useState<ResultState | null>(null);
   const [limiteDoPlano, setLimiteDoPlano] = useState<string | null>(null);
   const invite = useInviteMembers();
@@ -88,12 +87,12 @@ export function InviteForm() {
         </div>
         <div className="space-y-2">
           <Label htmlFor="role">{t("Papel")}</Label>
-          <Select value={role} onValueChange={(v) => setRole(v as Role)}>
+          <Select value={role} onValueChange={(v) => setRole(v as PapelAtribuivel)}>
             <SelectTrigger id="role">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {ROLES.map((r) => (
+              {PAPEIS_ATRIBUIVEIS.map((r) => (
                 <SelectItem key={r} value={r}>
                   {t(rotuloDoPapel(r))}
                 </SelectItem>

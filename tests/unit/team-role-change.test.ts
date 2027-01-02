@@ -134,23 +134,23 @@ describe("PATCH /api/v1/team/[user_id] — guard de último admin", () => {
     const state = stubState({ adminCount: 2 });
     adminSession(state);
     const { PATCH } = await import("@/app/api/v1/team/[user_id]/route");
-    const res = await PATCH(patchReq("manager"), params);
+    const res = await PATCH(patchReq("agent"), params);
     expect(res.status).toBe(200);
     const body = (await res.json()) as { data: { user_id: string; role: string } };
-    expect(body.data).toMatchObject({ user_id: TARGET_ID, role: "manager" });
+    expect(body.data).toMatchObject({ user_id: TARGET_ID, role: "agent" });
     expect(state.updates).toHaveLength(1);
-    expect(state.updates[0]).toMatchObject({ role: "manager" });
+    expect(state.updates[0]).toMatchObject({ role: "agent" });
   });
 });
 
 describe("PATCH /api/v1/team/[user_id] — audit team.role_changed", () => {
   it("mudança audita action='team.role_changed' com actor e antes/depois", async () => {
     const state = stubState({
-      target: { id: MEMBERSHIP_ID, user_id: TARGET_ID, role: "agent", revoked_at: null },
+      target: { id: MEMBERSHIP_ID, user_id: TARGET_ID, role: "manager", revoked_at: null },
     });
     adminSession(state);
     const { PATCH } = await import("@/app/api/v1/team/[user_id]/route");
-    const res = await PATCH(patchReq("manager"), params);
+    const res = await PATCH(patchReq("agent"), params);
     expect(res.status).toBe(200);
     const entry = vi
       .mocked(audit)
@@ -165,8 +165,8 @@ describe("PATCH /api/v1/team/[user_id] — audit team.role_changed", () => {
       resourceId: MEMBERSHIP_ID,
       metadata: {
         target_user_id: TARGET_ID,
-        old_role: "agent",
-        new_role: "manager",
+        old_role: "manager",
+        new_role: "agent",
       },
     });
   });
@@ -185,12 +185,25 @@ describe("PATCH /api/v1/team/[user_id] — validação Zod", () => {
   });
 });
 
+describe("PATCH /api/v1/team/[user_id] — só os dois papéis da Equipe (#6103)", () => {
+  it.each(["manager", "viewer"])("%s não se concede mais → 422, sem write", async (papel) => {
+    const state = stubState();
+    adminSession(state);
+    const { PATCH } = await import("@/app/api/v1/team/[user_id]/route");
+    const res = await PATCH(patchReq(papel), params);
+    expect(res.status).toBe(422);
+    const body = (await res.json()) as { error: { code: string } };
+    expect(body.error.code).toBe("validation_error");
+    expect(state.updates).toHaveLength(0);
+  });
+});
+
 describe("PATCH /api/v1/team/[user_id]/role — alias compartilha a mesma lógica", () => {
   it("último admin também é protegido via alias /role", async () => {
     const state = stubState({ adminCount: 1 });
     adminSession(state);
     const { PATCH } = await import("@/app/api/v1/team/[user_id]/role/route");
-    const res = await PATCH(patchReq("viewer"), params);
+    const res = await PATCH(patchReq("agent"), params);
     expect(res.status).toBe(409);
     expect(state.updates).toHaveLength(0);
   });

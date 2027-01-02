@@ -42,10 +42,24 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { ROLES, type Role } from "@/lib/schemas/team";
-import { rotuloDoPapel } from "@/lib/auth/types";
+import type { Role } from "@/lib/schemas/team";
+import { PAPEIS_ATRIBUIVEIS, rotuloDoPapel } from "@/lib/auth/types";
 import { DotsThree } from "@/lib/ui/icons";
 import { rotuloDoMembro } from "@/lib/users/rotulo-do-atendente";
+
+/**
+ * As opções de papel da LINHA (#6103).
+ *
+ * O papel atual entra na lista mesmo quando ele já não é oferecido: quem é
+ * Gerente ou Somente leitura continua com o vínculo e o vê no seletor até
+ * alguém trocar — nada muda sozinho. O que ele deixa de ser é CONCEDÍVEL: a
+ * rota recusa `manager`/`viewer` (`papelConcedivelSchema`), então a lista
+ * daqui é a mesma que o servidor aceita, com o papel legado como visita.
+ */
+function opcoesDePapel(atual: string): string[] {
+  const oferecido = PAPEIS_ATRIBUIVEIS.some((p) => p === atual);
+  return oferecido ? [...PAPEIS_ATRIBUIVEIS] : [atual, ...PAPEIS_ATRIBUIVEIS];
+}
 
 interface Props {
   currentUserId: string;
@@ -164,7 +178,7 @@ export function TeamMembersClient({ currentUserId, canManage, interfaceDaEmpresa
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        {ROLES.map((r) => (
+                        {opcoesDePapel(m.role).map((r) => (
                           <SelectItem key={r} value={r}>
                             {t(rotuloDoPapel(r))}
                           </SelectItem>
