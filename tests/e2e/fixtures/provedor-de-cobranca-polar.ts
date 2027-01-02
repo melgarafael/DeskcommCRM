@@ -33,15 +33,19 @@ interface ProdutoPolar {
   metadata: Record<string, string>; prices: PrecoPolar[]; created_at: string;
 }
 interface CheckoutPolar {
-  id: string; status: "open" | "confirmed" | "succeeded" | "expired" | "failed"; customer_id: string; product_id: string;
+  id: string; status: "open" | "confirmed" | "succeeded" | "expired" | "failed"; customer_id: string | null; product_id: string;
   valor: number; moeda: string; success_url: string; return_url: string | null; trial_dias: number;
   metadata: Record<string, unknown>; expires_at: string; created_at: string;
+  /** Compra direta: só existe depois do pagamento (medido no sandbox em 22/12/2026). */
+  customer_email: string | null;
 }
 export interface AssinaturaPolar {
   id: string; customer_id: string; product_id: string; status: string; amount: number; currency: string;
   created_at: string; current_period_start: string; current_period_end: string; trial_end: string | null;
   cancel_at_period_end: boolean; ends_at: string | null; ended_at: string | null; past_due_at: string | null;
   pending_update: { product_id: string } | null;
+  /** O Polar copia o metadata do checkout e aponta para ele. */
+  checkout_id: string; metadata: Record<string, unknown>;
 }
 interface PedidoPolar { id: string; customer_id: string; subscription_id: string | null; total_amount: number; paid: boolean; created_at: string }
 interface EndpointPolar { id: string; url: string; name: string; secret: string; events: string[]; api_version: string }
@@ -58,6 +62,7 @@ export interface DublePolar {
   /** Quantos avisos estão cadastrados (o conectar de novo tem de deixar um só). */
   quantosWebhooks(): number;
   clienteDaOrg(orgId: string): string | null;
+  clientePorEmail(email: string): string | null;
   produtosDoPlano(planoId: string): readonly { id: string; name: string; visibility: string; preco: number; moeda: string }[];
   assinaturasDe(cliente: string): readonly AssinaturaPolar[];
   /** Encerra o teste grátis e paga a 1ª renovação. */
@@ -68,7 +73,7 @@ export interface DublePolar {
 
 export interface DialetoPolar {
   api(req: IncomingMessage, res: ServerResponse, url: URL, bruto: string): Promise<void>;
-  pagina(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void>;
+  pagina(req: IncomingMessage, res: ServerResponse, url: URL, bruto: string): Promise<void>;
   readonly controle: DublePolar;
 }
 
@@ -114,6 +119,7 @@ export function criarDialetoPolar(baseAtual: () => string): DialetoPolar {
   const objCheckout = (c: CheckoutPolar) => ({
     id: c.id, status: c.status, url: `${baseAtual()}/polar-checkout/${c.id}`, expires_at: c.expires_at, created_at: c.created_at,
     customer_id: c.customer_id, product_id: c.product_id, amount: c.valor, currency: c.moeda, success_url: c.success_url, metadata: c.metadata,
+    customer_email: c.customer_email, customer_name: null, customer_billing_address: { country: "MX" },
   });
   const objPedido = (o: PedidoPolar) => ({ ...o, status: o.paid ? "paid" : "pending", currency: "usd" });
   const objEndpoint = (e: EndpointPolar) => ({ id: e.id, url: e.url, name: e.name, format: "raw", events: e.events, secret: e.secret, created_at: iso(Date.now()) });
@@ -145,14 +151,24 @@ export function criarDialetoPolar(baseAtual: () => string): DialetoPolar {
     return { id: randomUUID(), amount_type: "fixed", is_archived: false, price_currency: p.price_currency, price_amount: p.price_amount };
   }
 
-  async function pagarCheckout(c: CheckoutPolar): Promise<void> {
+  async function pagarCheckout(c: CheckoutPolar, email: string | null = null): Promise<void> {
     const produto = produtos.get(c.product_id);
     if (!produto) throw new Error(`checkout ${c.id} sem produto`);
     const agora = Date.now();
+    if (c.customer_id === null) {
+      // Sem cliente: ele nasce no pagamento, com o e-mail digitado (o mesmo e-mail reusa o cliente).
+      if (!email) throw new Error(`checkout ${c.id} sem e-mail`);
+      const existente = [...clientes.values()].find((x) => x.email === email);
+      const novo: ClientePolar = existente ?? { id: randomUUID(), email, name: "", external_id: null, metadata: {}, created_at: iso(agora) };
+      clientes.set(novo.id, novo);
+      c.customer_id = novo.id;
+      c.customer_email = email;
+    }
+    const cliente = c.customer_id;
     c.status = "succeeded";
     if (produto.recurring_interval === null) {
       // Avulso (ajuste proporcional): só o pedido pago.
-      const o: PedidoPolar = { id: randomUUID(), customer_id: c.customer_id, subscription_id: null, total_amount: c.valor, paid: true, created_at: iso(agora) };
+      const o: PedidoPolar = { id: randomUUID(), customer_id: cliente, subscription_id: null, total_amount: c.valor, paid: true, created_at: iso(agora) };
       pedidos.set(o.id, o);
       await enviar("checkout.updated", objCheckout(c));
       await enviar("order.paid", objPedido(o));
@@ -161,15 +177,16 @@ export function criarDialetoPolar(baseAtual: () => string): DialetoPolar {
     const periodo = (produto.recurring_interval === "year" ? 365 : 30) * DIA_MS;
     const fimDoTeste = c.trial_dias > 0 ? agora + c.trial_dias * DIA_MS : null;
     const a: AssinaturaPolar = {
-      id: randomUUID(), customer_id: c.customer_id, product_id: produto.id, status: fimDoTeste ? "trialing" : "active",
+      id: randomUUID(), customer_id: cliente, product_id: produto.id, status: fimDoTeste ? "trialing" : "active",
       amount: c.valor, currency: c.moeda, created_at: iso(agora), current_period_start: iso(agora),
       current_period_end: iso(fimDoTeste ?? agora + periodo), trial_end: fimDoTeste ? iso(fimDoTeste) : null,
       cancel_at_period_end: false, ends_at: null, ended_at: null, past_due_at: null, pending_update: null,
+      checkout_id: c.id, metadata: c.metadata,
     };
     assinaturas.set(a.id, a);
     // Com teste grátis, o Polar emite um pedido de US$ 0 PAGO (billing_reason subscription_create,
     // medido no sandbox em 21/12/2026): ele não pode contar como pagamento.
-    const o: PedidoPolar = { id: randomUUID(), customer_id: c.customer_id, subscription_id: a.id, total_amount: fimDoTeste ? 0 : c.valor, paid: true, created_at: iso(agora) };
+    const o: PedidoPolar = { id: randomUUID(), customer_id: cliente, subscription_id: a.id, total_amount: fimDoTeste ? 0 : c.valor, paid: true, created_at: iso(agora) };
     pedidos.set(o.id, o);
     await enviar("checkout.updated", objCheckout(c));
     await enviar("subscription.created", a);
@@ -273,7 +290,8 @@ export function criarDialetoPolar(baseAtual: () => string): DialetoPolar {
       const produto = produtos.get(ids[0] ?? "");
       const cliente = clientes.get(String(corpo?.customer_id ?? ""));
       if (!produto) return invalido(res, "products", "produto inexistente");
-      if (!cliente) return invalido(res, "customer_id", "cliente inexistente");
+      const direta = corpo?.customer_id === undefined && (corpo?.metadata as Record<string, unknown> | undefined)?.compra_direta === "1";
+      if (!cliente && !direta) return invalido(res, "customer_id", "cliente inexistente");
       if (typeof corpo?.success_url !== "string") return invalido(res, "success_url", "obrigatório");
       const avulso = (corpo?.prices as Record<string, unknown> | undefined)?.[produto.id];
       const preco = avulso === undefined ? precoEmVigor(produto) : precoDoCorpo(avulso);
@@ -281,11 +299,12 @@ export function criarDialetoPolar(baseAtual: () => string): DialetoPolar {
       const comTeste = corpo?.allow_trial === true && corpo?.trial_interval === "day" && typeof corpo?.trial_interval_count === "number";
       const agora = Date.now();
       const c: CheckoutPolar = {
-        id: randomUUID(), status: "open", customer_id: cliente.id, product_id: produto.id, valor: preco.price_amount, moeda: preco.price_currency,
+        id: randomUUID(), status: "open", customer_id: cliente?.id ?? null, customer_email: cliente?.email ?? null, product_id: produto.id, valor: preco.price_amount, moeda: preco.price_currency,
         success_url: corpo.success_url, return_url: typeof corpo?.return_url === "string" ? corpo.return_url : null,
         trial_dias: comTeste ? Number(corpo?.trial_interval_count) : 0, metadata: (corpo?.metadata as Record<string, unknown>) ?? {},
         expires_at: iso(agora + DIA_MS), created_at: iso(agora),
       };
+      c.success_url = c.success_url.replace("{CHECKOUT_ID}", c.id);
       checkouts.set(c.id, c);
       return json(res, 201, objCheckout(c));
     }
@@ -354,14 +373,15 @@ export function criarDialetoPolar(baseAtual: () => string): DialetoPolar {
     return json(res, 404, { error: "ResourceNotFound", detail: `rota desconhecida do dublê: ${metodo} ${p}` });
   }
 
-  async function paginaHumana(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+  async function paginaHumana(req: IncomingMessage, res: ServerResponse, url: URL, bruto: string): Promise<void> {
     let achado = /^\/polar-checkout\/([0-9a-f-]{36})(\/pagar)?$/.exec(url.pathname);
     if (achado) {
       const c = checkouts.get(achado[1] ?? "");
       if (!c) return pagina(res, 404, "Checkout não encontrado", "");
       if (req.method === "POST" && achado[2]) {
         if (c.status !== "open") return pagina(res, 409, "Checkout encerrado", `<p>Status: ${escapar(c.status)}</p>`);
-        await pagarCheckout(c);
+        const enviado = new URLSearchParams(bruto).get("email");
+        await pagarCheckout(c, enviado);
         res.writeHead(303, { location: c.success_url });
         res.end();
         return;
@@ -369,7 +389,7 @@ export function criarDialetoPolar(baseAtual: () => string): DialetoPolar {
       const produto = produtos.get(c.product_id);
       const teste = c.trial_dias > 0 ? `<p>${c.trial_dias} dias grátis, depois ${dolares(c.valor)}.</p>` : `<p>${dolares(c.valor)}</p>`;
       return pagina(res, 200, "Checkout de teste do Polar",
-        `<p>${escapar(produto?.name ?? "")}</p>${teste}<form method="post" action="/polar-checkout/${c.id}/pagar"><button type="submit">Pagar com cartão de teste do Polar</button></form>`);
+        `<p>${escapar(produto?.name ?? "")}</p>${teste}<form method="post" action="/polar-checkout/${c.id}/pagar">${c.customer_id === null ? '<label>E-mail <input type="email" name="email" required></label>' : ""}<button type="submit">Pagar com cartão de teste do Polar</button></form>`);
     }
     achado = /^\/polar-portal\/([0-9a-f-]{36})$/.exec(url.pathname);
     if (achado) {
@@ -387,6 +407,7 @@ export function criarDialetoPolar(baseAtual: () => string): DialetoPolar {
     segredoDoWebhook: () => endpoints.at(-1)?.secret ?? null,
     eventosDoWebhook: () => endpoints.at(-1)?.events ?? [],
     quantosWebhooks: () => endpoints.length,
+    clientePorEmail: (email) => [...clientes.values()].find((c) => c.email === email)?.id ?? null,
     clienteDaOrg: (orgId) => [...clientes.values()].find((c) => c.external_id === orgId)?.id ?? null,
     produtosDoPlano: (planoId) =>
       [...produtos.values()]

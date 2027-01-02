@@ -118,6 +118,7 @@ describe("a lista sem area tem precedencia e nunca ganha area", () => {
     "settings/api-tokens/[id]",
     "settings/assinatura",
     "settings/aviso-de-quem-atende",
+    "settings/encerramento-por-inatividade",
     "settings/art15",
     "team/invite",
     "team/invites/[id]",

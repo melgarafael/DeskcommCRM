@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CompaniesListClient } from "./_client";
 
@@ -118,5 +118,41 @@ describe("CNPJ lookup in the new company dialog", () => {
     await user.click(screen.getByRole("button", { name: "Consultar CNPJ" }));
     expect(await screen.findByDisplayValue("Known company")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+});
+
+describe("rótulos do diálogo Nova empresa", () => {
+  it("clicar em cada rótulo leva ao seu campo", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ data: [], meta: { total: 0 } })),
+    );
+    const user = userEvent.setup();
+    render(<CompaniesListClient />);
+    await user.click(screen.getByRole("button", { name: "Nova empresa" }));
+    const dialogo = within(screen.getByRole("dialog"));
+
+    const rotulos = [
+      "Razão social",
+      "Nome fantasia",
+      "CNPJ",
+      "E-mail",
+      "Telefone",
+      "Rua",
+      "Número",
+      "Complemento",
+      "Bairro",
+      "Cidade",
+      "UF",
+      "CEP",
+    ];
+    const campos = new Set<HTMLElement>();
+    for (const rotulo of rotulos) {
+      const campo = dialogo.getByRole("textbox", { name: rotulo });
+      await user.click(dialogo.getByText(rotulo, { selector: "label" }));
+      expect(campo).toHaveFocus();
+      campos.add(campo);
+    }
+    expect(campos.size).toBe(rotulos.length);
   });
 });

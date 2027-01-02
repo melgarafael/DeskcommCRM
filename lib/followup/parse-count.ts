@@ -22,12 +22,8 @@ export function parseReplyCount(body: string | null | undefined, maxCount: numbe
   if (body == null) return null;
   const texto = body.trim().toLowerCase();
   if (texto.length === 0) return null;
-  const digitos = texto.match(/\d{1,2}/);
-  if (digitos) {
-    const n = Number.parseInt(digitos[0]!, 10);
-    if (!Number.isFinite(n) || n < 0) return null;
-    return Math.min(n, maxCount);
-  }
+  const digitos = texto.match(/\d+/);
+  if (digitos) return Math.min(Number(digitos[0]), maxCount);
   for (const [rx, n] of PALAVRAS) {
     if (rx.test(texto)) return Math.min(n, maxCount);
   }

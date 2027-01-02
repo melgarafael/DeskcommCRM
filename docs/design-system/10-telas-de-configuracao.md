@@ -47,6 +47,7 @@ parecer de um produto diferente. Quem cobra é
 ## Texto
 
 - A descrição diz o que muda para quem usa. Uma ou duas frases.
+- Texto que pesa na decisão (custo, risco, quem é afetado) nunca fica recolhido.
 - Instrução com ordem é lista numerada, com os nomes que aparecem no outro painel.
 - Link é botão com verbo ("Configurar"), não frase com seta no fim.
 - Cor só por token (`warning-bg`, `error-fg`). `amber-50` e `blue-200` não

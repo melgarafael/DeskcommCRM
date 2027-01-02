@@ -274,7 +274,8 @@ describe("#4023 — conversa encerrada, pergunta feita, o cliente responde '5'",
 });
 
 describe("Inbound messages during an open satisfaction survey", () => {
-  it.each(["15", "25", "35", "45", "55"])("keeps %s in the conversation", async (text) => {
+  const nonRatings = ["15", "25", "35", "45", "55", "1️⃣5️⃣", "🔟5", "0️⃣", "6️⃣", "quero 4️⃣ caixas"];
+  it.each(nonRatings)("keeps %s in the conversation", async (text) => {
     await rodar(text);
 
     expect(atualizacoesDoPedido).toEqual([]);
@@ -282,6 +283,18 @@ describe("Inbound messages during an open satisfaction survey", () => {
     expect(reencerramentos()).toHaveLength(0);
     expect(demandasEncerradas()).toHaveLength(0);
     expect(turnosPedidos()).toHaveLength(1);
+  });
+
+  it.each([
+    ["5️⃣", 5],
+    ["4\u20E3", 4],
+    ["nota: 3️⃣ 👍", 3],
+  ] as const)("records %s as a rating without starting another turn", async (text, rating) => {
+    await rodar(text);
+
+    expect(atualizacoesDoPedido).toEqual([expect.objectContaining({ status: "respondida", nota: rating })]);
+    expect(reencerramentos()).toHaveLength(1);
+    expect(turnosPedidos()).toHaveLength(0);
   });
 
   it("still accepts an explicit rating out of five", async () => {

@@ -44,6 +44,7 @@ import { TEXTOS_APARENCIA } from "./aparencia";
 import { TEXTOS_ATALHOS_EXTERNOS } from "./atalhos-externos";
 import { TEXTOS_FERRAMENTAS_EXTERNAS } from "./ferramentas-externas";
 import { TEXTOS_PROSPECCAO_ARQUIVO_DA_ABORDAGEM } from "./prospeccao-arquivo-da-abordagem";
+import { TEXTOS_COMPRA_DIRETA } from "./compra-direta";
 import { TEXTOS_GUIA_DE_INICIO } from "./guia-de-inicio";
 import { TEXTOS_CONTRATACAO } from "./contratacao";
 import { TEXTOS_MODELOS_DO_PLANO } from "./modelos-do-plano";
@@ -243,6 +244,7 @@ export const DICIONARIO: Traducoes = {
   "A conexão pelo Facebook não está configurada nesta instalação. Quem administra cadastra o App ID, o Configuration ID e a chave secreta em Admin › API Oficial (Meta).": { es: "La conexión por Facebook no está configurada en esta instalación. Quien administra registra el App ID, el Configuration ID y la clave secreta en Admin › API Oficial (Meta)." },
   "A Meta não aceitou a conexão:": { es: "Meta no aceptó la conexión:" },
   ...TEXTOS_CONTRATACAO,
+  ...TEXTOS_COMPRA_DIRETA,
   ...TEXTOS_GUIA_DE_INICIO,
   ...TEXTOS_MODELOS_DO_PLANO,
   ...TEXTOS_INDICACAO,
@@ -15134,6 +15136,15 @@ export const DICIONARIO: Traducoes = {
   "De 1 a 5, como você avalia este atendimento? Responda só com o número.": {
     es: "Del 1 al 5, ¿cómo calificas esta atención? Responde solo con el número.",
   },
+  // ─── Encerrar por inatividade ───
+  "Encerrar por inatividade": { es: "Cerrar por inactividad" },
+  "Ligada, o atendimento é encerrado quando o cliente não responde à última mensagem dentro do prazo. Vale para conversas sem atendente responsável, com mensagens a partir de quando a opção foi ligada. Se o cliente voltar a escrever, a conversa reabre.": { es: "Activada, la atención se cierra cuando el cliente no responde al último mensaje dentro del plazo. Vale para conversaciones sin agente responsable, con mensajes a partir de cuando se activó la opción. Si el cliente vuelve a escribir, la conversación se reabre." },
+  "Não encerra grupos, conversas que esperam uma pessoa, nem as que têm follow-up em andamento, retorno ou mensagem agendada, caso, proposta ou tarefa em aberto.": { es: "No cierra grupos, conversaciones que esperan a una persona, ni las que tienen un follow-up en curso, un retorno o mensaje programado, o un caso, propuesta o tarea abiertos." },
+  "Minutos sem resposta do cliente": { es: "Minutos sin respuesta del cliente" },
+  "Informe um número inteiro de 5 a 10080 minutos.": { es: "Indica un número entero de 5 a 10080 minutos." },
+  "A verificação roda a cada 5 minutos. Se você usa follow-up por silêncio, escolha um prazo maior que o dele: conversa encerrada não entra no follow-up.": { es: "La verificación se ejecuta cada 5 minutos. Si usas follow-up por silencio, elige un plazo mayor que el suyo: una conversación cerrada no entra en el follow-up." },
+  "Salvar encerramento por inatividade": { es: "Guardar cierre por inactividad" },
+  "Encerra o atendimento quando o cliente para de responder pelo tempo que a empresa escolher.": { es: "Cierra la atención cuando el cliente deja de responder durante el tiempo que elija la empresa." },
   "Pesquisa de satisfação ao encerrar": {
     es: "Encuesta de satisfacción al cerrar",
   },

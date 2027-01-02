@@ -43,6 +43,7 @@ import {
 } from "@/lib/conversas/exporta-pdf";
 import { conversaForaDoAlcance } from "@/lib/inbox/conversa-ao-alcance";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { lerPaginado } from "@/lib/supabase/pagina";
 import { createClient } from "@/lib/supabase/server";
 import { nomesDosAtendentes } from "@/lib/users/nome-do-atendente";
 
@@ -54,6 +55,8 @@ export const dynamic = "force-dynamic";
 const TETO_POR_USUARIO = 5;
 const TETO_POR_ORGANIZACAO = 20;
 const JANELA_SEGUNDOS = 60;
+// Bound round trips even on installations with very low PostgREST row limits.
+const PAGINAS_POR_REGIAO = 10;
 
 interface RouteCtx {
   params: Promise<{ id: string }>;
@@ -116,14 +119,28 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
   }
   if (!conversa) return fail("not_found", t("Conversa não encontrada."), 404, { requestId });
 
-  // Mensagem importada pode ter sido gravada muito depois do envio. Cada
-  // região oferece até limite + 1 candidatos pelo instante que o PDF exibe.
-  const mensagensDaConversa = () =>
-    supabase
-      .from("messages")
-      .select(COLUNAS_DA_MENSAGEM)
-      .eq("organization_id", authz.org.orgId)
-      .eq("conversation_id", id);
+  // Imported messages can arrive long after they were sent. Read each timeline
+  // separately, keeping one extra candidate to detect a truncated PDF.
+  const mensagensDaConversa = (campo: "sent_at" | "created_at") =>
+    lerPaginado<MensagemParaPdf>(async (inicio, fim, contar) => {
+      const consulta = supabase
+        .from("messages")
+        .select(COLUNAS_DA_MENSAGEM, contar ? { count: "exact" } : undefined)
+        .eq("organization_id", authz.org.orgId)
+        .eq("conversation_id", id);
+      const regiao = campo === "sent_at"
+        ? consulta.not("sent_at", "is", null)
+        : consulta.is("sent_at", null);
+      const { data, error, count } = await regiao
+        .order(campo, { ascending: false })
+        .order("id", { ascending: false })
+        .range(inicio, Math.min(fim, LIMITE_DE_MENSAGENS));
+      return {
+        data: data as unknown as MensagemParaPdf[] | null,
+        error,
+        count: Math.min(count ?? Infinity, LIMITE_DE_MENSAGENS + 1),
+      };
+    }, PAGINAS_POR_REGIAO);
   const [contato, semEnvio] = await Promise.all([
     conversa.contact_id
       ? supabase
@@ -133,33 +150,22 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
           .eq("id", conversa.contact_id)
           .maybeSingle()
       : Promise.resolve({ data: null, error: null }),
-    mensagensDaConversa()
-      .is("sent_at", null)
-      .order("created_at", { ascending: false })
-      .order("id", { ascending: false })
-      .limit(LIMITE_DE_MENSAGENS + 1),
+    mensagensDaConversa("created_at"),
   ]);
   if (contato.error) {
     return fail("internal_error", t("Erro ao ler o contato."), 500, { requestId });
   }
-  if (semEnvio.error) {
+  if (semEnvio.erro !== null || semEnvio.truncado) {
     return fail("internal_error", t("Erro ao ler as mensagens."), 500, { requestId });
   }
 
   // A confirmação de envio pode mover a linha de uma região para a outra.
   // Lê as enviadas depois e conserva uma cópia por ID, preferindo a confirmada.
-  const comEnvio = await mensagensDaConversa()
-    .not("sent_at", "is", null)
-    .order("sent_at", { ascending: false })
-    .order("id", { ascending: false })
-    .limit(LIMITE_DE_MENSAGENS + 1);
-  if (comEnvio.error) {
+  const comEnvio = await mensagensDaConversa("sent_at");
+  if (comEnvio.erro !== null || comEnvio.truncado) {
     return fail("internal_error", t("Erro ao ler as mensagens."), 500, { requestId });
   }
-  const candidatas = [
-    ...(semEnvio.data ?? []),
-    ...(comEnvio.data ?? []),
-  ] as unknown as MensagemParaPdf[];
+  const candidatas = [...semEnvio.linhas, ...comEnvio.linhas];
   const unicas = new Map(candidatas.map((mensagem) => [mensagem.id, mensagem]));
   const lidas = mensagensEmOrdemCronologica([...unicas.values()]);
   const truncada = lidas.length > LIMITE_DE_MENSAGENS;

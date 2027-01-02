@@ -31,6 +31,7 @@
  * é decisão de produto registrada na issue — não um furo. O caso está escrito
  * aqui para que ninguém o "conserte" achando que é bug.
  */
+import { createClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
 
 import { listContactsHandler } from "@/app/api/v1/contacts/_handler";
@@ -427,6 +428,27 @@ const OR_SINGULAR = String.raw`tags.cs."{\"vip\"}",tags_do_contato.cs."{\"vip\"}
 const OR_DE_CONTATOS_E = String.raw`tags.ov."{\"vip\"}",tags.ov."{\"orcamento\"}"`;
 
 describe("o handler monta a expressão certa, nos DOIS modos", () => {
+  it.each([
+    { tag: ["Rio, Sul"], expected: 'cs.{"rio, sul"}' },
+    { tag: ["Rio, Sul", "vip"], expected: 'cs.{"rio, sul","vip"}' },
+    { tag: ['Canal "A"', "null"], expected: String.raw`cs.{"canal \"a\"","null"}` },
+  ])("keeps each contact tag intact in the PostgREST request for $tag", async ({ tag, expected }) => {
+    const filters: string[] = [];
+    const client = createClient("https://example.test", "test", {
+      global: {
+        fetch: async (input) => {
+          const url = new URL(input instanceof Request ? input.url : input);
+          filters.push(...url.searchParams.getAll("tags"));
+          return Response.json([]);
+        },
+      },
+    });
+
+    await listContactsHandler(client, ctxDoHandler, { limit: 25, tag });
+
+    expect(filters).toEqual([expected]);
+  });
+
   it("conversas, modo E: um `or=` só, com `cs` e as DUAS etiquetas num literal", async () => {
     const { client, chamadas } = supabaseQueRegistra();
     await listConversationsHandler(client, ctxDoHandler, {
@@ -467,7 +489,7 @@ describe("o handler monta a expressão certa, nos DOIS modos", () => {
       modo: "e",
     } as never);
     const contem = chamadas.filter((c) => c.metodo === "contains" && c.args[0] === "tags");
-    expect(contem.map((c) => c.args[1])).toEqual([["vip", "orcamento"]]);
+    expect(contem.map((c) => c.args[1])).toEqual(['{"vip","orcamento"}']);
     // Um `or=` com `tags.ov` aqui seria o OU com o nome do E.
     expect(orsDaConsulta(chamadas)).not.toContain(OR_DE_CONTATOS_E);
   });
@@ -486,10 +508,10 @@ describe("o handler monta a expressão certa, nos DOIS modos", () => {
     expect(contem).toEqual([]);
   });
 
-  it("contatos, uma etiqueta só: `contains` com lista de um, byte a byte o de antes", async () => {
+  it("uses a single array element for one contact tag", async () => {
     const { client, chamadas } = supabaseQueRegistra();
     await listContactsHandler(client, ctxDoHandler, { limit: 25, tag: ["vip"] } as never);
     const contem = chamadas.filter((c) => c.metodo === "contains" && c.args[0] === "tags");
-    expect(contem.map((c) => c.args[1])).toEqual([["vip"]]);
+    expect(contem.map((c) => c.args[1])).toEqual(['{"vip"}']);
   });
 });
