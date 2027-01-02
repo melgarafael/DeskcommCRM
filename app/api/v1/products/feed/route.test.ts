@@ -291,6 +291,31 @@ describe("POST /api/v1/products/feed — dry_run", () => {
 });
 
 describe("POST /api/v1/products/feed — aplicar", () => {
+  it("keeps the existing price when a JSON number contains a fraction of a cent", async () => {
+    const { POST } = await import("./route");
+    estado.produtos = [existente];
+    const itens = [
+      { id: "SKU-1", nome: "Fone Bluetooth", preco: 19.999 },
+      { id: "SKU-2", nome: "Carregador", preco: 29.99 },
+    ];
+
+    const res = await POST(pedido({ itens, dry_run: false }));
+
+    expect(res.status).toBe(200);
+    expect(estado.escritas.filter((e) => e.tabela === "catalog_products")).toEqual([
+      expect.objectContaining({
+        tipo: "insert",
+        valor: expect.objectContaining({ id_externo: "SKU-2", preco_cents: 2999 }),
+      }),
+    ]);
+    expect(await res.json()).toMatchObject({
+      data: {
+        resumo: { criados: 1, atualizados: 0, desativados: 0, erros: 1 },
+        itens: { erros: [{ referencia: "SKU-1", motivo: expect.stringContaining("19.999") }] },
+      },
+    });
+  });
+
   it("writes feed prices already expressed in cents without scaling them again", async () => {
     const { POST } = await import("./route");
     const itens = [
