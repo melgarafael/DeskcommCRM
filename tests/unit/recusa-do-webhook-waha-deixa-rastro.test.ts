@@ -135,6 +135,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
@@ -235,13 +236,15 @@ describe.each(ROTAS)("rota $nome", ({ chamar, nivelDoEstagio1 }) => {
       expect(despachados).toHaveLength(0);
     });
 
-    it("evento dentro do contrato segue `received`, sem mensagem de erro", async () => {
+    it.each([false, true])("entrada válida é arquivada conforme o modo de contenção (%s)", async (contencao) => {
+      vi.stubEnv("WAHA_INGESTAO_REPLICA_UNICA", String(contencao));
       const res = await chamar(EVENTO_VALIDO);
 
       expect(res.status).toBe(200);
       expect(arquivados).toHaveLength(1);
-      expect(arquivados[0]?.status).toBe("received");
-      expect(arquivados[0]?.error_message ?? null).toBeNull();
+      expect(arquivados[0]?.status).toBe(contencao ? "error" : "received");
+      if (contencao) expect(arquivados[0]?.error_message).toMatch(/^transitoria:/);
+      else expect(arquivados[0]?.error_message).toBeNull();
       // O estágio 1 de cada rota é LOOSE: o dispatch recebe o corpo inteiro,
       // sem campo perdido no caminho.
       expect(despachados).toEqual([EVENTO_VALIDO]);
