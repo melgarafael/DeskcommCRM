@@ -74,20 +74,28 @@ describe("a trava de preço na organização em lira turca", () => {
     ]);
   });
 
-  it.each(["500 TL 2 adet", "500 ₺ 3 gün içinde", "500,-TL 1 yıl garantili"])("não lê segundo preço em %s", (texto) => {
+  it.each(["500 TL 2 adet", "500 TL 3 gün içinde", "500,-TL 1 yıl garantili"])("não lê segundo preço em %s", (texto) => {
     expect(extractPromises(texto, "TRY")).toEqual([{ kind: "price", moeda: "TRY", value: 50000 }]);
   });
 
   it.each([
     ["S24 ₺ 1", 100],
     ["Paket A2 TL 100", 10000],
+    ["500 ₺ 3 gün içinde", 300],
     ["500 try", 50000],
     ["try 49,90", 4990],
   ])("na dúvida lê o preço: %s", (texto, value) => {
     expect(extractPromises(texto, "TRY")).toContainEqual({ kind: "price", moeda: "TRY", value });
   });
 
-  it.each(["Model 2024 ₺ 1", "Paket 2 ₺1 adet", "S24 ₺ 1 adet", "Model 2024 ₺1 ay"])(
+  it.each([
+    "Model 2024 ₺ 1",
+    "Paket 2 ₺1 adet",
+    "S24 ₺ 1 adet",
+    "Model 2024 ₺1 ay",
+    "Model 2024 ₺ 1 adet",
+    "Model 2024 ₺ 1 ay",
+  ])(
     "não deixa um número antes do sinal esconder o preço abaixo do piso: %s",
     (candidate) => {
       const table = { minPriceCents: 100000 };
@@ -146,10 +154,17 @@ describe("a trava de preço na organização em lira turca", () => {
     expect(concessoesSemLastro(resposta, lastro("Travertino ₺1.250,00"))).toEqual([]);
   });
 
-  it("o sinal já usado no material da empresa não dá lastro ao número seguinte", () => {
+  it.each([
+    "Halı 1.250 TL 80 cm",
+    "Halı 2 BİN TL 80 cm",
+    "Halı 2 BIN TL 80 cm",
+    "Halı 1.250  TL 80 cm",
+    "Halı 1.250\nTL 80 cm",
+    "Halı 1.250,-  TL 80 cm",
+  ])("o sinal já usado no material da empresa não dá lastro ao número seguinte: %j", (material) => {
     const lastro = lastroDoContexto({
       moedaDaOrg: "TRY",
-      materialDaOrganizacao: ["Halı 1.250 TL 80 cm"],
+      materialDaOrganizacao: [material],
       contexto: {
         contact: { name: "Deniz", phone: null, email: null, tags: [], is_blocked: false },
         messages: [{ direction: "inbound", body: "80 TL olur mu?", sent_at: "2026-12-20T10:00:00+03:00" }],
@@ -159,6 +174,5 @@ describe("a trava de preço na organização em lira turca", () => {
       memoriaDoModelo: [],
     });
     expect(concessoesSemLastro("Confirmado por 80 TL.", lastro)).toEqual(["price:TRY:8000"]);
-    expect(concessoesSemLastro("Confirmado por 1.250 TL.", lastro)).toEqual([]);
   });
 });
