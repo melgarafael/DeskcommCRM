@@ -1,5 +1,6 @@
 import type { Queryable } from "@/lib/agent-engine/queue/queue";
 import { ROTULOS_DAS_OFERTAS, campaignConfigSchema } from "./schema";
+import { aberturaSoCumprimenta } from "./saida-da-abordagem";
 
 /** Trusted operator criteria; scraped websites never become system instructions. */
 export async function prospectingConversationContext(
@@ -32,11 +33,8 @@ export async function prospectingConversationContext(
   // Nos modos atrasados, enquanto a saída ainda não foi oferecida, a abertura
   // não é comercial: só cumprimente e confirme o contato. A instrução de saída
   // é acrescida pelo sistema na mensagem certa — o agente não a escreve.
-  if (
-    linha &&
-    c.exit_offer === "second_message" &&
-    linha.exit_offered_at === null
-  ) {
+  // Com a frase DESLIGADA (#5819) não há "modo atrasado": a abertura é normal.
+  if (linha && aberturaSoCumprimenta(c) && linha.exit_offered_at === null) {
     fraseSaida =
       "\n\nAntes da mensagem que leva a instrução de saída, não apresente serviço, preço nem proposta: apresente-se e peça permissão. O sistema acrescenta a instrução de saída sozinho; não a escreva.";
   }

@@ -932,3 +932,58 @@ describe("POST /api/v1/prospecting resume enfileira as empresas adicionadas (#43
     expect(deps.enfileirar).not.toHaveBeenCalled();
   });
 });
+
+describe("POST /api/v1/prospecting start: a trilha diz quando a campanha sai sem a frase (#5819)", () => {
+  const ORG = "99999999-9999-4999-8999-999999999999";
+  const CONFIG = {
+    agent_id: ID,
+    channel_session_id: ID,
+    pipeline_id: ID,
+    stage_id: ID,
+    qualified_stage_id: ID,
+    instruction: "Apresente a clínica com educação.",
+    qualification: "Tem interesse em agendar avaliação.",
+    legal_basis_ref: "legítimo interesse, registro 1",
+  };
+
+  function iniciar(config: Record<string, unknown>) {
+    return new NextRequest("http://localhost/api/v1/prospecting", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "start", id: ID, config }),
+    });
+  }
+
+  beforeEach(() => {
+    deps.activate.mockResolvedValue({ started: true });
+    vi.mocked(requireRole).mockResolvedValue({
+      ok: true,
+      user: { id: "u-1", idioma: "pt" },
+      org: { orgId: ORG },
+    } as never);
+  });
+
+  it("desligada: o metadata registra sem_frase_de_saida", async () => {
+    const res = await POST(iniciar({ ...CONFIG, incluir_frase_de_saida: false }));
+    expect(res.status).toBe(200);
+    expect(vi.mocked(audit)).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "prospecting.changed",
+        organizationId: ORG,
+        resourceId: ID,
+        metadata: { operation: "start", sem_frase_de_saida: true },
+      }),
+    );
+  });
+
+  it.each([
+    ["ausente", CONFIG],
+    ["ligada", { ...CONFIG, incluir_frase_de_saida: true }],
+  ])("%s: o metadata segue só com a operação", async (_nome, config) => {
+    const res = await POST(iniciar(config));
+    expect(res.status).toBe(200);
+    expect(vi.mocked(audit)).toHaveBeenCalledWith(
+      expect.objectContaining({ metadata: { operation: "start" } }),
+    );
+  });
+});
