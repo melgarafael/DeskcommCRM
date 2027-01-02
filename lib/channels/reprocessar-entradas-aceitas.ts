@@ -44,6 +44,7 @@ import {
   MENSAGEM_DO_NUMERO_OFICIAL_SEM_ATENDIMENTO,
 } from "@/lib/event-log/aviso-de-evento-morto";
 import { logger } from "@/lib/logger";
+import { previaDaMensagem } from "@/lib/messaging/previa-da-mensagem";
 import { ehPedidoDeOptOut } from "@/lib/opt-out/deteccao";
 import type { createAdminClient } from "@/lib/supabase/admin";
 
@@ -52,7 +53,7 @@ import { processarEntradaAceita, registrarFalhaDaEntrada } from "./entrada-aceit
 import { CANAIS_QUE_RESPONDEM_ANTES, mensagemDaEntradaAceita, type InboundWebhookInput } from "./inbound";
 import { aplicarEfeitosDaRecuperacao, aplicarOptOutPendente, type EntradaDaRecuperacao } from "./pos-entrada";
 import { MAX_TENTATIVAS, type ResultadoDoReplay } from "./reprocessar-arquivo-de-webhook";
-import { contatoConhecidoDaEntrada, despachoJaPedido } from "./zernio/ingest";
+import { contatoConhecidoDaEntrada, despachoJaPedido, tipoDaMensagem } from "./zernio/ingest";
 import type { ZernioInboundMessage } from "./zernio/webhook";
 
 /** Folga para o `after()` da própria requisição terminar antes. */
@@ -256,7 +257,8 @@ async function rodarEfeitosSemIa(
     requestId: `entrada-vencida:${linha.id}`,
     origem: ORIGEM_DOS_EFEITOS,
     enviadaEm: gravada.sent_at,
-    previa: (msg.text ?? "").slice(0, 200),
+    // A mesma prévia da ingestão: só mídia mostra o tipo, não "Sem mensagens" (#7573).
+    previa: previaDaMensagem(msg.text, tipoDaMensagem(msg)),
   };
   await aplicarOptOutPendente(admin, entrada);
   await aplicarEfeitosDaRecuperacao(admin, { ...entrada, optOutJaTratado: true });
