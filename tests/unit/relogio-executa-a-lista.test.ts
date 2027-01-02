@@ -98,7 +98,7 @@ describe("a rota do agendador bate o mesmo relógio", () => {
   it("com o módulo, deixa de fora a empresa parada; sem ele, sai na primeira pergunta", async () => {
     m.passo.mockResolvedValue(3);
     const feita = await agendador(pedido());
-    expect((await feita.json()).data).toEqual({ feitos: { varrer: 0, contas: 0, agendar: 0, detectar: 0, ensaios: 3 } });
+    expect((await feita.json()).data).toEqual({ feitos: { silencio: 0, varrer: 0, contas: 0, agendar: 0, detectar: 0, ensaios: 3 } });
     expect(m.rpc).toHaveBeenCalledWith("fn_trabalhadores_agendar", { p_fora: ["empresa-parada"] });
     expect(m.audit).toHaveBeenCalledTimes(1);
 

@@ -32,10 +32,10 @@ describe("o relógio com tudo ligado", () => {
     expect(Object.keys(DETECTORES).sort()).toEqual([...EVENTOS_DE_ROTINA].sort());
   });
 
-  it("varre primeiro e roda propostas, avaliações e ensaios", async () => {
-    expect(PASSOS[0]!.nome).toBe("varrer");
+  it("libera a vaga primeiro e roda propostas, avaliações e ensaios", async () => {
+    expect(PASSOS.slice(0, 2).map((p) => p.nome)).toEqual(["silencio", "varrer"]);
     expect(await rodarRelogio(vazio as never, ["parada"], "req")).toEqual({
-      feitos: { varrer: 1, contas: 0, agendar: 0, detectar: 0, propostas: 3, avaliacoes: 4, ensaios: 5 },
+      feitos: { silencio: 0, varrer: 1, contas: 0, agendar: 0, detectar: 0, propostas: 3, avaliacoes: 4, ensaios: 5 },
       falharam: [],
     });
     expect(feito.propostas).toHaveBeenCalledWith(vazio, "pool", "req");
@@ -47,6 +47,6 @@ describe("o relógio com tudo ligado", () => {
     feito[nome].mockRejectedValueOnce(new Error("fictício"));
     const r = await rodarRelogio(vazio as never, [], "req");
     expect(r.falharam).toEqual([nome]);
-    expect(Object.keys(r.feitos)).toHaveLength(6);
+    expect(Object.keys(r.feitos)).toHaveLength(7);
   });
 });

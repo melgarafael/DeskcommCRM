@@ -261,7 +261,7 @@
       "id": "relogio",
       "lane": "servidor",
       "label": "Relógio",
-      "sublabel": "app/api/v1/cron/trabalhadores-relogio · lib/trabalhadores/relogio.ts · varre primeiro; cada passo é isolado",
+      "sublabel": "app/api/v1/cron/trabalhadores-relogio · lib/trabalhadores/relogio.ts · primeiro libera a vaga de quem parou de avisar; cada passo é isolado",
       "type": "route"
     },
     {
@@ -687,7 +687,7 @@
       "id": "e52",
       "from": "relogio",
       "to": "fila",
-      "label": "varre o que passou do prazo"
+      "label": "varre o que passou do prazo ou parou de avisar"
     },
     {
       "id": "e53",
