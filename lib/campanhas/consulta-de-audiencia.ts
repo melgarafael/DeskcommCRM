@@ -293,6 +293,7 @@ export async function buscarCandidatos(
           .select(COLUNAS_DO_CONTATO + colunasDeContato + ", created_at")
           .eq("organization_id", organizationId)
           .eq("kind", "person")
+          .is("is_merged_into", null)
           .in("id", lote);
         return { data: (pagina ?? null) as unknown as LinhaDeContato[] | null, error: erro };
       },
