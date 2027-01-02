@@ -6,6 +6,7 @@ import { instanteDe, partesNoFuso } from "@/lib/agenda/fuso";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { requireRole } from "@/lib/auth/require-role";
 import type { Database } from "@/lib/database.types";
+import { literalDeArray } from "@/lib/supabase/literal-de-array";
 import { createClient } from "@/lib/supabase/server";
 import { geracoesDoPlano } from "./chaves-de-criacao";
 import { assinarPlano } from "./assinatura-do-plano";
@@ -73,7 +74,7 @@ export async function selecionar(
       alvos.push({ id: alvo.id, nome: nomeDoContato(alvo) ?? "", versao: alvo.updated_at });
     }
   } else {
-    let consulta = busca().contains("tags", [grupo.etiqueta]);
+    let consulta = busca().contains("tags", literalDeArray([grupo.etiqueta]));
     if (grupo.dia_do_cadastro) {
       const dia = grupo.dia_do_cadastro;
       const seguinte = new Date(Date.parse(dia) + 86400000).toISOString().slice(0, 10);

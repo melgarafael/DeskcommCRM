@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
+import { createClient as clienteReal } from "@supabase/supabase-js";
 import { beforeEach, expect, it, vi } from "vitest";
 import { requireRole } from "@/lib/auth/require-role";
 import { createClient } from "@/lib/supabase/server";
@@ -8,7 +9,7 @@ import { POST as abrir } from "@/app/api/v1/leads/route";
 import { POST as criar } from "@/app/api/v1/tasks/route";
 import { assinarPlano, chaveDoPasso, planoValido } from "./assinatura-do-plano";
 import { avancar } from "./executar-plano";
-import { proporPlano, regraInterna, type ContextoPlano } from "./preparar-plano";
+import { proporPlano, regraInterna, selecionar, type ContextoPlano } from "./preparar-plano";
 import { confirmacaoDePasso, type PedidoDePlano } from "./plano";
 import { assistenteHabilitado } from "./habilitado";
 
@@ -444,4 +445,21 @@ it("seleção por etiqueta usa o nome do perfil e recusa apelido privado ou iden
   expect((await propor(pedido)).plano).toBeUndefined();
   expect((await propor(pedido)).plano).toBeUndefined();
   expect(contacts.select).toHaveBeenCalledWith("id,name,display_name,updated_at");
+});
+
+it("seleção por etiqueta mantém a vírgula dentro do nome da etiqueta", async () => {
+  // Lista crua no `.contains` vira `cs.{rio, sul}`: duas etiquetas, `rio` E `sul` (#7660).
+  const filtros: string[] = [];
+  const db = clienteReal("https://example.test", "test", {
+    global: {
+      fetch: async (input) => {
+        const u = new URL(input instanceof Request ? input.url : input);
+        filtros.push(...u.searchParams.getAll("tags"));
+        return Response.json([pessoa]);
+      },
+    },
+  }) as unknown as ContextoPlano["db"];
+  const grupo = { por: "etiqueta", etiqueta: "rio, sul", dia_do_cadastro: null } as const;
+  await selecionar({ org, usuario, requestId, db }, grupo, "America/Sao_Paulo");
+  expect(filtros).toEqual(['cs.{"rio, sul"}']);
 });

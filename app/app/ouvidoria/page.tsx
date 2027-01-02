@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 
 import { listarManifestacoesDaOuvidoria } from "@/app/actions/ouvidoria/listar-manifestacoes";
+import { ultimaPagina } from "@/lib/catalogo/busca-da-tela";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { acessoDaOuvidoria } from "@/lib/ouvidoria/acesso";
 import { statusPedido } from "@/lib/ouvidoria/tela";
@@ -9,7 +10,7 @@ import { ouvidoriaDeclarada } from "@/lib/schemas/settings";
 import { createClient } from "@/lib/supabase/server";
 
 import { EntradaDaOuvidoria } from "./_entrada";
-import { TabelaDeManifestacoes } from "./_tabela";
+import { enderecoDaLista, TabelaDeManifestacoes } from "./_tabela";
 
 /**
  * A TELA DA OUVIDORIA (#3611, fatia 3) — a lista de manifestações.
@@ -62,6 +63,14 @@ export default async function OuvidoriaPage({
     }),
     supabase.from("organizations").select("settings").eq("id", acesso.org.orgId).maybeSingle(),
   ]);
+
+  // A status change can empty the last page. At the exact boundary we
+  // still have a count. Beyond it, PGRST103 gives us no count, so start at 1.
+  if (resultado.ok && resultado.pagina.manifestacoes.length === 0) {
+    const { pagina, total, porPagina } = resultado.pagina;
+    const ultima = ultimaPagina(total, porPagina);
+    if (pagina > ultima) redirect(enderecoDaLista(status, ultima));
+  }
 
   const { ativa, email_do_aviso } = ouvidoriaDeclarada(organizacao?.settings);
 

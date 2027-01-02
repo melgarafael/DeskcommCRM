@@ -120,6 +120,12 @@ function NovaInscricao() {
     queryFn: async () =>
       (await apiClient.get<{ data: Contato[] }>(`/api/v1/contacts?search=${encodeURIComponent(busca.trim())}&limit=8`)).data,
   });
+  const contatoVisivel = contatos?.some((contato) => contato.id === contatoId) ?? false;
+
+  function escolherContato(id: string) {
+    setContatoId(id);
+    setConsentimento(false);
+  }
 
   const inscrever = useMutation({
     mutationFn: () =>
@@ -130,8 +136,7 @@ function NovaInscricao() {
       }),
     onSuccess: () => {
       setBusca("");
-      setContatoId("");
-      setConsentimento(false);
+      escolherContato("");
       void qc.invalidateQueries({ queryKey: CHAVE });
     },
     onError: (erro) => showApiError(erro),
@@ -142,13 +147,21 @@ function NovaInscricao() {
       <h2 className="text-sm font-semibold">{t("Inscrever na lista")}</h2>
       <div className="space-y-1">
         <Label htmlFor="espera_busca">{t("Contato")}</Label>
-        <Input id="espera_busca" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder={t("Nome ou telefone")} />
+        <Input
+          id="espera_busca"
+          value={busca}
+          onChange={(e) => {
+            setBusca(e.target.value);
+            escolherContato("");
+          }}
+          placeholder={t("Nome ou telefone")}
+        />
         {(contatos ?? []).length > 0 ? (
           <select
             aria-label={t("Contato")}
             className="min-h-11 w-full rounded-md border border-border bg-background px-2 text-sm"
             value={contatoId}
-            onChange={(e) => setContatoId(e.target.value)}
+            onChange={(e) => escolherContato(e.target.value)}
           >
             <option value="">{t("Escolha o contato")}</option>
             {(contatos ?? []).map((c) => (
@@ -184,14 +197,15 @@ function NovaInscricao() {
           id="espera_consentimento"
           type="checkbox"
           className="mt-1 size-4"
-          checked={consentimento}
+          checked={contatoVisivel && consentimento}
+          disabled={!contatoVisivel}
           onChange={(e) => setConsentimento(e.target.checked)}
         />
         <Label htmlFor="espera_consentimento">{t("A pessoa aceitou ser avisada quando abrir uma vaga")}</Label>
       </div>
       <Button
         onClick={() => inscrever.mutate()}
-        disabled={!contatoId || !tipoId || !consentimento || inscrever.isPending}
+        disabled={!contatoVisivel || !tipoId || !consentimento || inscrever.isPending}
       >
         {t("Inscrever")}
       </Button>

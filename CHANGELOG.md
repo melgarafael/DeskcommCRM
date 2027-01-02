@@ -8,6 +8,143 @@ Se você roda o DeskcommCRM numa VPS, **leia a seção da versão para a qual es
 
 ## [Não lançado]
 
+## [1.187.0] — 2027-01-02
+
+### Adicionado
+
+- **Quem deixou o cartão recebe, 3 dias antes, o dia e o valor da primeira cobrança** No teste grátis com cartão pelo Polar, o único aviso de que a cobrança estava chegando era o do próprio Polar, sempre em inglês. Agora o sistema manda o seu, no idioma da empresa e também na Central: o dia, o valor (com «mais impostos» nos países em que o Polar os soma ao preço) e como cancelar. Quem já cancelou não o recebe. Com ele no ar, dá para desligar o do Polar em Settings › Customer Notifications.
+
+  Contribuição de @jmpo (#7354).
+
+- **O agente cobra nos canais sem número o que tem preço no catálogo** O agente autorizado em Receber pagamentos agora também envia o código Pix no chat do site, no Telegram e nas redes sociais com mensagem direta (hoje Instagram, Facebook e TikTok), usando a conta conectada ou a chave Pix da empresa. Ali ele cobra só produto com preço cadastrado: proposta aceita e valor combinado continuam com a equipe, porque quem escreve nesses canais não é identificado pelo número. O pedido para mandar o comprovante só sai onde o cliente consegue mandar arquivo: nas redes sociais sai, no chat do site e no Telegram não.
+
+  Contribuição de @seax-trophy (#7631).
+
+- **A cobrança dos seus clientes aceita o Polar, com cartão em dólar** Em Cobrança › Conexão, o campo Provedor ganhou o **Polar**, para quem vende a empresas fora do Brasil e cobra em dólar. Conecta-se com o token de organização do Polar (`polar_oat_`) e um campo **Ambiente** (Sandbox ou Produção), porque os dois tokens começam igual. O sistema cadastra sozinho o aviso de pagamento no Polar, cria um produto privado por plano no primeiro «Assinar», leva o teste grátis do plano como período de teste do Polar e abre o portal do cliente do Polar em «Gerenciar pagamento». Com o Polar conectado, só se cria plano em dólar. A troca de plano vale na renovação seguinte, e com um link de pagamento em aberto a troca espera ele ser pago ou vencer (24 h), porque o Polar não expira link pela API. Não há nada a fazer na VPS além de atualizar; quem não usa o Polar não vê diferença. Depois que a instalação receber o primeiro aviso do Polar, não volte para uma versão anterior à 1.187.0: a volta aplica a regra antiga do banco, que não aceita o Polar, e para no meio.
+
+  Contribuição de @jmpo (#7354).
+
+- **Vender pelo seu site com o Polar, com a conta nascendo do pagamento** Quem revende o sistema com o Polar conectado ganha um link de compra por plano para pôr no botão do site: em Cobrança › Planos, **Copiar link de compra**. A pessoa vai direto ao pagamento, começa o teste grátis com o cartão já cadastrado, e o sistema cria a empresa dela, liga a assinatura e manda o e-mail para criar a senha. Com o cadastro só por convite, a tela de cadastro passa a oferecer esse caminho. Quem anuncia na Meta pode acrescentar ao link os cookies do pixel (`?fbc=…&fbp=…`), que seguem até a assinatura no Polar. Nada muda enquanto ninguém usar o link.
+
+  Contribuição de @jmpo (#7367).
+
+- **O atendimento pode ser encerrado sozinho quando o cliente para de responder** Em Configurações › Distribuição de atendimento há uma opção nova, desligada de fábrica: "Encerrar por inatividade". Ligada, a conversa sem atendente responsável é encerrada quando o cliente não responde à última mensagem dentro do prazo escolhido, de 5 minutos a 7 dias. Se ele voltar a escrever, a conversa reabre. Vale só para conversas com mensagens a partir de quando a opção foi ligada, então a fila antiga não fecha de uma vez. Ficam abertas as conversas em grupo, as que esperam uma pessoa e as que têm follow-up, retorno ou mensagem agendada, caso, proposta ou tarefa em aberto. Se a pesquisa de satisfação estiver ligada, ela sai também nesse encerramento.
+
+  Contribuição de @tdressano (#7635).
+
+### Alterado
+
+- **O aviso que pesa na decisão de ligar um módulo fica sempre à vista** Em Administração › Recursos opcionais, quatro módulos mostram o risco ou a consequência ao lado do botão, sem precisar abrir "O que muda ao ligar e desligar": Cobrança dos seus clientes, Conferir WhatsApp na prospecção, Status do WhatsApp por integração e Banco de dados externo.
+
+  Contribuição de @seax-trophy (#7632).
+
+### Corrigido
+
+- **Clicar no nome de um campo dos guardrails agora leva ao campo** Em Agente › Guardrails, clicar no nome de um campo de uma regra agora coloca o cursor no campo correspondente.
+
+  Primeira contribuição de @ibrahimhemaa (#7628, a partir da #7484). Boas-vindas!
+
+- **A lista do Inbox mostra o tipo da mídia nas conversas do Zernio** Uma foto, um áudio ou um documento sem texto, recebido pelo Zernio, deixava a
+  conversa como "Sem mensagens" na lista. Agora a lista mostra "Imagem", "Áudio"
+  ou "Documento", como nos outros canais. Conversa antiga se acerta na próxima
+  mensagem.
+
+- **A tarefa criada por um gatilho sem negócio tem para quem ir** Gatilhos como ligação não atendida, falta ao compromisso e aniversário não trazem
+  um negócio. Neles, a ação "Criar tarefa" sugeria o "Dono do negócio", e a tarefa
+  nunca era criada. Agora a tela sugere o dono da carteira do contato.
+
+  Regra já salva não muda sozinha: ao abri-la, a tela avisa o que trocar, e a aba
+  Atividade diz por que a tarefa não foi criada.
+
+- **Aviso de agendamento valida o modelo antes de gravar e audita mutações parciais** `PUT /api/v1/agenda/aviso` agora confere `modelo_id` contra a conexão de destino antes da gravação principal (impedindo, no caso medido, trocar de conexão deixando o modelo antigo salvo com erro 422) e registra a entrada em `api_audit_log` quando uma etapa posterior recusa, marcando `parcial: true`, `etapa_recusada` e `erro_codigo`.
+
+  Contribuição de @volkan-creator (#7605, a partir da #7593).
+
+- **Quem cancela durante o teste grátis não vê mais «1ª cobrança agendada»** Em «Plano e cobrança», cancelar a assinatura no meio do teste grátis deixava a linha da situação dizendo «Teste grátis até {data} · 1ª cobrança agendada», mesmo sem cobrança nenhuma a caminho. Agora ela diz «Cancelada, acesso até {data}», como já acontecia fora do teste.
+
+  Contribuição de @jmpo (#7354).
+
+- **Rótulos de funil e estágio ligados aos seletores em Nova fonte** Em Webhooks › Receber dados, na janela "Nova fonte", clicar em "Funil de entrada" ou "Estágio de entrada" agora leva ao seletor, e o leitor de tela diz o nome de cada um.
+
+  Primeira contribuição de @gauribarve3 (#7591, a partir da #7587). Boas-vindas!
+
+- **O catálogo avisa quando um preço no feed JSON tem fração de centavo** Se a integração mandar um preço numérico com mais de duas casas decimais, a
+  sincronização avisa qual item precisa de correção e preserva o preço cadastrado.
+  Os demais produtos continuam entrando normalmente.
+
+  Contribuição de @samirhvbr (#7606).
+
+- **O filtro de Contatos respeita vírgulas e aspas no nome da etiqueta** Ao filtrar ou exportar contatos, uma etiqueta como “Rio, Sul” volta a valer como uma só. Antes, o filtro podia deixar de fora os contatos certos e trazer quem tinha “Rio” e “Sul” em separado.
+
+  Contribuição de @samirhvbr (#7611).
+
+- **Automação, mensagem agendada e convite de encaixe não dizem mais que enviaram o que o WhatsApp oficial recusa** Em número oficial do WhatsApp, só um modelo aprovado pode sair quando o cliente está há mais de 24 horas sem escrever. A automação "Enviar WhatsApp", a "Mensagem escrita pela IA" e a mensagem agendada tentavam mesmo assim e apareciam como enviadas, sem o cliente receber nada. Agora elas não saem, e a tela diz o motivo. Nas automações, a Central de avisos também mostra, e a IA nem chega a escrever o texto, então não há gasto. Na lista de espera, a vaga não fica mais reservada para quem não pode receber o convite: ela passa para a próxima pessoa. O envio por modelo aprovado, o aviso interno à equipe e os números conectados por QR continuam como antes. O mesmo prazo vale para Instagram, Messenger e TikTok, que não têm modelo aprovado.
+
+- **Clicar em "Escopo" na pausa agendada agora leva ao seletor** Em Conexões, na janela "Agendar pausa", o nome "Escopo" agora está ligado ao seletor: clicar nele leva ao campo, e o leitor de tela diz para que ele serve.
+
+  Primeira contribuição de @emmanuelboniface (#7630, a partir da #7600). Boas-vindas!
+
+- **O passo Repetir do follow-up lê a quantidade inteira da resposta** O passo Repetir usava só os dois primeiros algarismos da resposta. Com isso, uma resposta de 002 encerrava o passo sem nenhuma volta, e 100 virava 10. Agora o fluxo lê a quantidade inteira e respeita o máximo de voltas que você configurou.
+
+  Contribuição de @samirhvbr (#7608).
+
+- **Recados, pagamentos e primeiro acesso aparecem em francês com o painel em francês** Com o painel em francês, as telas de recados, de pagamentos de clientes, de primeiro acesso e algumas outras ainda misturavam português. Os textos que já tinham inglês ganharam a tradução francesa. Em português e nos outros idiomas nada muda.
+
+  Contribuição de @rapyogo (#7496).
+
+- **Cartões de contato com nome ou telefone dividido em várias linhas** A Caixa de Entrada agora reúne as partes do nome e do telefone quando o celular divide um campo do cartão em várias linhas. Assim, a prévia mostra o nome completo e tocar no cartão usa o número inteiro.
+
+  Contribuição de @samirhvbr (#7610).
+
+- **Instalações personalizadas mostram as notas de atualização** O painel de atualização exibe os avisos e as notas da versão disponível em
+  instalações personalizadas. O painel mantém a orientação de conciliar as
+  alterações próprias antes de trocar as imagens.
+
+  Contribuição de @michael-da-turbojet (#7623).
+
+- **O PDF da conversa reúne as mensagens mesmo quando o servidor entrega páginas menores** Em instalações com limite menor de resultados por consulta, o histórico podia sair incompleto sem aviso. A exportação agora busca as próximas páginas e mantém o aviso quando a conversa passa das 500 mensagens do arquivo.
+
+  Contribuição de @samirhvbr (#7618).
+
+- **A pesquisa de satisfação reconhece a nota enviada como emoji numérico** Quando o cliente responde à pesquisa com uma tecla de 1️⃣ a 5️⃣, a nota entra
+  no resultado sem chamar o agente. Números com vários dígitos continuam na
+  conversa, mesmo quando incluem o emoji 🔟.
+
+  Contribuição de @samirhvbr (#7613).
+
+- **Em Planos de tarefa, clicar em "Prioridade" ou "Atribuir a" leva ao seletor daquele passo** Ao criar ou editar um plano de tarefas, os nomes "Prioridade" e "Atribuir a" de cada passo agora estão ligados aos seus seletores: clicar no nome leva ao seletor, e o leitor de tela diz qual é qual.
+
+  Primeira contribuição de @lschiaffino (#7597, a partir da #7588). Boas-vindas!
+
+- **Conversas sem etiqueta deixam de ocupar o limite do relatório por etiqueta** O relatório agora conta apenas conversas com etiqueta no limite de leitura. Antes, em períodos movimentados, conversas sem etiqueta podiam fazer o relatório aparecer vazio mesmo quando havia atendimentos com etiqueta no período.
+
+  Contribuição de @samirhvbr (#7607).
+
+- **Em Empresas, clicar no rótulo do formulário "Nova empresa" leva ao campo** No formulário "Nova empresa", clicar no nome de um campo, como "Razão social" ou
+  "CNPJ", agora coloca o cursor nele, e leitores de tela anunciam o nome de cada um.
+
+  Primeira contribuição de @lucasppinheiro (#7634). Boas-vindas!
+
+- **O tempo na etapa indica quando a amostra está incompleta** O editor do funil agora reúne os negócios mesmo quando o banco devolve poucos
+  por vez. O aviso de amostra limitada só aparece se ainda houver negócios de
+  fora do cálculo.
+
+  Contribuição de @samirhvbr (#7616).
+
+- **A mudança de um trabalhador não passa por cima da sua edição no tipo de agendamento** Se alguém salvasse um tipo de agendamento no mesmo instante em que uma mudança aprovada de um trabalhador de IA era gravada ou desfeita, a edição da pessoa podia ser perdida sem aviso. Agora a edição da pessoa fica, e a proposta avisa que alguém mudou o tipo.
+
+- **O trabalhador de IA volta sozinho quando o teste que ele pediu termina** Antes, quando um trabalhador pedia para testar uma mudança, o teste terminava depois e ninguém lia o resultado: a tarefa ficava parada ou falhava. Agora ela mostra que está esperando o teste e volta sozinha quando ele acaba, para o trabalhador concluir, ajustar a proposta ou contar o que piorou. Se o teste falhar, ele também volta e diz isso. Você pode decidir a proposta sem esperar, e a sua decisão vale. Cada tarefa volta no máximo três vezes, dentro dos limites de gasto que você já definiu. Também foi corrigido o aviso para reconectar a conta: mudar o horário de uma rotina que espera a conta não fecha nem repete mais o aviso.
+
+- **Studio visual e cobrança pelo Polar em ucraniano** Quem usa o CRM em ucraniano via em português o Studio visual, a cobrança pelo
+  Polar e alguns avisos recentes. Todos estão traduzidos.
+
+  Contribuição de @alikkis (#7624).
+
+- **Módulo Trabalhadores em ucraniano** Quem usa o CRM em ucraniano via em português todas as telas dos Trabalhadores
+  de IA. Elas estão traduzidas, e o módulo aparece no menu como «ШІ-працівники».
+
+  Contribuição de @alikkis (#7625).
+
 ## [1.186.0] — 2027-01-01
 
 ### ⚠️ Requer atenção
@@ -27404,7 +27541,8 @@ Primeira versão marcada do DeskcommCRM. O projeto vinha sendo desenvolvido publ
 
 - **Node 22 é obrigatório para desenvolvimento.** A suíte de invariantes instancia o cliente do Supabase, que exige o `WebSocket` global — nativo apenas a partir do Node 22. Isso não afeta quem apenas hospeda: a VPS roda a imagem pronta.
 
-[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.186.0...HEAD
+[Não lançado]: https://github.com/melgarafael/DeskcommCRM/compare/v1.187.0...HEAD
+[1.187.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.186.0...v1.187.0
 [1.186.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.185.0...v1.186.0
 [1.185.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.184.0...v1.185.0
 [1.184.0]: https://github.com/melgarafael/DeskcommCRM/compare/v1.183.0...v1.184.0
