@@ -42,6 +42,14 @@ if command -v docker >/dev/null && docker compose version >/dev/null 2>&1; then
   (cd "$T/loja-a" && TRAEFIK_ROTA=minha DOMAIN=x.test docker compose -f base.yml -f docker-compose.traefik.yml config 2>/dev/null) > "$T/rota.out"
   check "docker: TRAEFIK_ROTA nomeia rota, serviço e middlewares" \
     bash -c "grep -q 'routers.minha-http.service: minha' '$T/rota.out' && grep -q 'routers.minha.middlewares: minha-compress' '$T/rota.out' && ! grep -q 'routers.loja-a' '$T/rota.out'"
+  # Troca de domínio: o endereço anterior atende os webhooks e leva as páginas ao novo.
+  (cd "$T/loja-a" && DOMAIN_ANTERIOR=velho.test DOMAIN=novo.test docker compose -f base.yml -f docker-compose.traefik.yml config 2>/dev/null) > "$T/anterior.out"
+  check "docker: o endereço anterior atende só /api, com o webhook do WAHA fechado" \
+    bash -c "grep -q 'routers.loja-a-anterior-api.rule: Host(.velho.test.) && PathPrefix(./api/.)' '$T/anterior.out' && grep -q 'routers.loja-a-anterior-waha-block.middlewares: loja-a-deny' '$T/anterior.out'"
+  check "docker: as páginas do endereço anterior vão para o novo" \
+    bash -c "grep -qF 'loja-a-anterior.redirectregex.regex: ^https?://velho.test/(.*)' '$T/anterior.out' && grep -qF 'redirectregex.replacement: https://novo.test/' '$T/anterior.out'"
+  check "docker: sem DOMAIN_ANTERIOR nenhuma página é redirecionada" \
+    bash -c "grep -qF 'redirectregex.regex: ^https?://sem-endereco-anterior.invalid/(.*)' '$T/loja-a.out' && grep -q 'routers.loja-a-anterior.rule: Host(.x.test.)' '$T/loja-a.out'"
 else
   echo "- docker indisponível: prova de ponta pulada"
 fi
