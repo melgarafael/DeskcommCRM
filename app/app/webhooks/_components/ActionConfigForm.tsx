@@ -579,6 +579,9 @@ function SendEmailForm({
 }>) {
   const t = useT();
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
+  // #7601: um id por envio, para dois "Enviar e-mail" na mesma regra não
+  // ligarem o nome ao campo do outro.
+  const campo = React.useId();
   const { data: membros } = useAssignableMembers(true);
   const pipeline = useDefaultPipeline(true);
   const atalhos: AtalhoDeVariavel[] = [
@@ -608,7 +611,7 @@ function SendEmailForm({
     <div className="space-y-2">
       <div className="grid gap-2 sm:grid-cols-2">
         <div className="space-y-1">
-          <Label>{t("Destinatário")}</Label>
+          <Label htmlFor={`${campo}-destinatario`}>{t("Destinatário")}</Label>
           <Select
             value={config.destinatario}
             onValueChange={(v) =>
@@ -618,7 +621,7 @@ function SendEmailForm({
               })
             }
           >
-            <SelectTrigger>
+            <SelectTrigger id={`${campo}-destinatario`}>
               <SelectValue placeholder={t("Escolha quem recebe")} />
             </SelectTrigger>
             <SelectContent>
@@ -630,8 +633,9 @@ function SendEmailForm({
           </Select>
         </div>
         <div className="space-y-1">
-          <Label>{t("Assunto")}</Label>
+          <Label htmlFor={`${campo}-assunto`}>{t("Assunto")}</Label>
           <Input
+            id={`${campo}-assunto`}
             value={config.assunto}
             onChange={(e) => onChange({ ...config, assunto: e.target.value })}
             placeholder={t("Sua viagem para {{destino}}")}
@@ -640,8 +644,9 @@ function SendEmailForm({
       </div>
       {config.destinatario === "fixo" ? (
         <div className="space-y-1">
-          <Label>{t("Endereço de e-mail")}</Label>
+          <Label htmlFor={`${campo}-email-fixo`}>{t("Endereço de e-mail")}</Label>
           <Input
+            id={`${campo}-email-fixo`}
             value={config.email_fixo}
             onChange={(e) => onChange({ ...config, email_fixo: e.target.value })}
             placeholder="nome@empresa.com"
@@ -653,12 +658,12 @@ function SendEmailForm({
       ) : null}
       {config.destinatario === "membro_da_equipe" ? (
         <div className="space-y-1">
-          <Label>{t("Pessoa da equipe")}</Label>
+          <Label htmlFor={`${campo}-membro`}>{t("Pessoa da equipe")}</Label>
           <Select
             value={config.membro_id}
             onValueChange={(v) => onChange({ ...config, membro_id: v })}
           >
-            <SelectTrigger>
+            <SelectTrigger id={`${campo}-membro`}>
               <SelectValue placeholder={t("Escolha quem recebe")} />
             </SelectTrigger>
             <SelectContent>
@@ -678,10 +683,11 @@ function SendEmailForm({
       ) : null}
       <div className="space-y-1">
         <div className="flex items-center justify-between gap-2">
-          <Label>{t("Corpo do e-mail")}</Label>
+          <Label htmlFor={`${campo}-corpo`}>{t("Corpo do e-mail")}</Label>
           <SeletorDeVariavel fonte="automacao" onInserir={insertVar} extras={atalhos} />
         </div>
         <Textarea
+          id={`${campo}-corpo`}
           ref={textareaRef}
           rows={5}
           value={config.corpo}
@@ -691,9 +697,9 @@ function SendEmailForm({
         <PreviaComValores texto={config.corpo} fonte="automacao" />
       </div>
       <div className="space-y-1">
-        <Label>{t("Formato do corpo")}</Label>
+        <Label htmlFor={`${campo}-formato`}>{t("Formato do corpo")}</Label>
         <Select value={config.formato || "texto"} onValueChange={(v) => onChange({ ...config, formato: v })}>
-          <SelectTrigger>
+          <SelectTrigger id={`${campo}-formato`}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
