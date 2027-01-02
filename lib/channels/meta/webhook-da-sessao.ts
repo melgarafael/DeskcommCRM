@@ -20,6 +20,8 @@
  * como ausência de schema (log de aviso), não como erro de produto: o desfecho
  * ainda volta para a resposta da rota, que é onde o operador o vê.
  */
+import type { SupabaseClient } from "@supabase/supabase-js";
+
 import { appDaMeta } from "@/lib/channels/meta/app";
 import {
   registrarWebhookDoNumero,
@@ -49,6 +51,44 @@ function ehColunaDoDesfechoAusente(mensagem: string | null | undefined): boolean
   return (mensagem ?? "").includes("meta_webhook_override");
 }
 
+/**
+ * Grava o desfecho nas colunas da 0311. Não lança. Serve às duas formas de fazer a
+ * entrega chegar: o registro na Meta, logo abaixo, e o serviço de conexão
+ * (`lib/channels/servico-de-conexao/entrega.ts`). A tela lê as duas no mesmo lugar.
+ */
+export async function gravarDesfechoDoWebhook(input: {
+  admin: SupabaseClient;
+  organizationId: string;
+  channelSessionId: string;
+  requestId?: string;
+  desfecho: DesfechoDoWebhookDaSessao;
+}): Promise<void> {
+  const { desfecho } = input;
+  const { error } = await input.admin
+    .from("channel_sessions")
+    .update({
+      meta_webhook_override_uri: desfecho.url,
+      meta_webhook_override_erro: desfecho.erro,
+      meta_webhook_override_em: desfecho.em,
+    })
+    .eq("id", input.channelSessionId)
+    .eq("organization_id", input.organizationId);
+
+  if (!error) return;
+  if (ehColunaDoDesfechoAusente(error.message)) {
+    logger.warn(
+      "migration 0311 não aplicada: o desfecho do webhook não foi gravado (a rota devolve o estado na resposta)",
+      { requestId: input.requestId, channelSessionId: input.channelSessionId },
+    );
+    return;
+  }
+  logger.error("falha ao gravar o desfecho do webhook da sessão", {
+    requestId: input.requestId,
+    channelSessionId: input.channelSessionId,
+    erro: error.message,
+  });
+}
+
 export async function registrarWebhookDaSessao(input: {
   admin: ReturnType<typeof createAdminClient>;
   organizationId: string;
@@ -62,31 +102,14 @@ export async function registrarWebhookDaSessao(input: {
 }): Promise<DesfechoDoWebhookDaSessao> {
   const em = new Date().toISOString();
 
-  const gravar = async (desfecho: DesfechoDoWebhookDaSessao): Promise<void> => {
-    const { error } = await input.admin
-      .from("channel_sessions")
-      .update({
-        meta_webhook_override_uri: desfecho.url,
-        meta_webhook_override_erro: desfecho.erro,
-        meta_webhook_override_em: desfecho.em,
-      })
-      .eq("id", input.channelSessionId)
-      .eq("organization_id", input.organizationId);
-
-    if (!error) return;
-    if (ehColunaDoDesfechoAusente(error.message)) {
-      logger.warn(
-        "migration 0311 não aplicada: o desfecho do webhook não foi gravado (a rota devolve o estado na resposta)",
-        { requestId: input.requestId, channelSessionId: input.channelSessionId },
-      );
-      return;
-    }
-    logger.error("falha ao gravar o desfecho do webhook da sessão", {
-      requestId: input.requestId,
+  const gravar = (desfecho: DesfechoDoWebhookDaSessao): Promise<void> =>
+    gravarDesfechoDoWebhook({
+      admin: input.admin,
+      organizationId: input.organizationId,
       channelSessionId: input.channelSessionId,
-      erro: error.message,
+      requestId: input.requestId,
+      desfecho,
     });
-  };
 
   const token = await decryptWebhookSecret(input.admin, input.tokenCifrado);
   if (!token) {

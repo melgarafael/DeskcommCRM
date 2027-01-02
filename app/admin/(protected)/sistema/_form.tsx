@@ -496,6 +496,15 @@ export const MODULOS_NA_TELA: ReadonlyArray<{
     painelEm: "/app/connections",
   },
   {
+    modulo: "conexao_por_servico",
+    id: "modulo-conexao-por-servico",
+    rotulo: "Número oficial por serviço de conexão",
+    descricao:
+      "Ligado, a aba API Oficial de Conexões ganha mais uma forma de conectar: a empresa conecta o número num serviço que é Tech Provider da Meta e cola aqui a chave da conta dela, sem criar app na Meta. O número pode continuar no app WhatsApp Business do celular. O serviço é de terceiro e pago por quem o usa, e as mensagens recebidas passam pelos servidores dele antes de chegar aqui; as enviadas vão direto para a Meta. Desligado, a opção some e ninguém conecta um número novo por ela; um número já conectado segue atendendo.",
+    foraDoMenu: "Não cria porta no menu do CRM: ele libera um cartão na aba API Oficial, em",
+    painelEm: "/app/connections",
+  },
+  {
     modulo: "yampi",
     id: "modulo-yampi",
     rotulo: "Conector nativo Yampi",

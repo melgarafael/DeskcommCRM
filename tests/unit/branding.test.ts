@@ -1185,6 +1185,11 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     motivo:
       "API do fornecedor do canal de SMS (#4415): destino do envio e da sonda de saúde do número (`lib/channels/sms/twilio.ts`). Fixo de propósito, como o do canal parceiro: é o único endereço da API, e instalação que conecta SMS não configura host nenhum.",
   },
+  "easycoexistence.com": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "API do serviço de conexão do canal oficial (`lib/channels/servico-de-conexao/api.ts`): de onde vem o token do número e onde se aponta a entrega dele, mais o link de cadastro na tela. Fixo de propósito: é o único endereço do serviço — e só é chamado numa instalação que liga o módulo `conexao_por_servico`.",
+  },
   // ── painel do fornecedor: texto de tela apontando para o endereço DELE ────
   "platform.openai.com": {
     categoria: "CONSOLE",

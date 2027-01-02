@@ -17,6 +17,7 @@ import { copyToClipboard } from "@/lib/clipboard";
 import { useT } from "@/hooks/i18n/useT";
 import { ChannelAiAccess } from "./ChannelAiAccess";
 import { ConectarPeloFacebook } from "./ConectarPeloFacebook";
+import { ConectarPorServico } from "./ConectarPorServico";
 import { ParaIntegrar } from "./ParaIntegrar";
 
 /** Campo somente-leitura com botão de copiar — o que o operador cola na Meta. */
@@ -125,6 +126,31 @@ export function CanalOficialClient() {
       ) : null}
       {estado?.channel_session_id && <ChannelAiAccess channelId={estado.channel_session_id} />}
 
+      {/* O número que veio pelo serviço de conexão não tem o que colar na Meta: quem
+          entrega é o serviço. O que a tela deve é dizer se está chegando ou não. */}
+      {estado?.entregaPeloServico ? (
+        <Card className="flex flex-col gap-2 p-4" data-testid="entrega-pelo-servico">
+          <h2 className="font-medium">{t("Recebimento das mensagens")}</h2>
+          {estado.webhookRegistro?.registrado ? (
+            <p className="text-sm text-muted-foreground">
+              {t("As mensagens chegam pelo serviço de conexão, assinadas com um segredo só deste número. Não há nada para colar no painel da Meta. Se a conta no serviço for suspensa, elas param de chegar.")}
+            </p>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-3">
+              <Badge
+                variant="outline"
+                className="border-amber-500/60 font-normal text-amber-700 dark:text-amber-400"
+              >
+                {t("Ainda não recebe")}
+              </Badge>
+              <span className="text-sm">
+                {estado.webhookRegistro?.erro ?? t("o registro ainda não foi feito")}
+              </span>
+            </div>
+          )}
+        </Card>
+      ) : null}
+
       {estado?.webhook ? (
         <Card className="flex flex-col gap-3 p-4">
           <div>
@@ -224,7 +250,7 @@ export function CanalOficialClient() {
         </Card>
       ) : null}
 
-      {estado?.connected ? (
+      {estado?.connected && !estado.entregaPeloServico ? (
         <ParaIntegrar
           campos={[
             { rotulo: t("Endpoint da API"), valor: estado.endpoint ?? null },
@@ -262,6 +288,15 @@ export function CanalOficialClient() {
           configId={estado.embeddedSignup.configId}
           graphVersion={estado.embeddedSignup.graphVersion}
           conectado={Boolean(estado.connected)}
+        />
+      ) : null}
+
+      {estado?.servicoDeConexao ? (
+        <ConectarPorServico
+          rotulo={estado.servicoDeConexao.rotulo}
+          urlDeCadastro={estado.servicoDeConexao.urlDeCadastro}
+          conectado={Boolean(estado.connected)}
+          phoneNumberIdAtual={estado.phoneNumberId}
         />
       ) : null}
 

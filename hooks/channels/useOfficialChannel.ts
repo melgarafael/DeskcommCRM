@@ -3,6 +3,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { apiClient } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/types";
+import type { OrigemDaConexaoOficial } from "@/lib/channels/meta/origem-da-conexao";
+import type { NumeroNoServico } from "@/lib/channels/servico-de-conexao/api";
 
 export interface OfficialChannelState {
   /**
@@ -11,6 +14,13 @@ export interface OfficialChannelState {
    * não aparece.
    */
   embeddedSignup?: { appId: string; configId: string; graphVersion: string } | null;
+  /**
+   * O serviço de conexão que esta instalação oferece (módulo `conexao_por_servico`).
+   * `null`/ausente = módulo desligado, e o cartão não aparece.
+   */
+  servicoDeConexao?: { rotulo: string; urlDeCadastro: string } | null;
+  /** As mensagens DESTE número chegam pelo serviço: não há webhook para colar na Meta. */
+  entregaPeloServico?: boolean;
   channel_session_id?: string | null;
   connected: boolean;
   /** Existe token gravado? O token em si NUNCA volta — ver a rota. */
@@ -24,12 +34,13 @@ export interface OfficialChannelState {
   status: string | null;
   /**
    * DE ONDE veio a conexão (#4074): `embedded_signup` = janela da Meta com o app
-   * da instalação; `token_manual` = credencial colada na aba. `inferida` marca
+   * da instalação; `token_manual` = credencial colada na aba; a terceira = o serviço
+   * de conexão. `inferida` marca
    * as linhas anteriores à migration 9328, que só podiam ser manuais. `null` =
    * coluna ausente ou valor desconhecido — a tela não inventa rótulo.
    */
   origem?: {
-    valor: "embedded_signup" | "token_manual";
+    valor: OrigemDaConexaoOficial;
     rotulo: string;
     inferida: boolean;
   } | null;
@@ -117,6 +128,51 @@ export function useConnectOfficialEmbeddedSignup() {
         input,
       ),
     onError: showApiError,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["official-channel"] });
+    },
+  });
+}
+
+/** Os números da conta no serviço de conexão. A chave vai no corpo e não é guardada. */
+export function useNumerosDoServico() {
+  return useMutation({
+    mutationFn: async (chave: string) =>
+      apiClient.post<{ data: { numeros: NumeroNoServico[] } }>("/api/v1/channels/official/connection-service", {
+        acao: "listar",
+        chave,
+      }),
+    onError: showApiError,
+  });
+}
+
+/** O número já entrega noutro sistema — a resposta que pede confirmação, e não um erro. */
+export function entregaEmOutroSistema(err: unknown): string | null {
+  if (!(err instanceof ApiError) || err.code !== "state_conflict") return null;
+  const atual = err.details?.entrega_atual;
+  return typeof atual === "string" ? atual : null;
+}
+
+export function useConectarPeloServico() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { chave: string; numero: string; substituir_entrega: boolean }) =>
+      apiClient.post<{
+        data: {
+          displayName: string;
+          phoneNumber: string | null;
+          webhookRegistro: { registrado: boolean; erro: string | null } | null;
+        };
+      }>(
+        "/api/v1/channels/official/connection-service",
+        { acao: "conectar", ...input },
+        // São até cinco chamadas em sequência, ao serviço e à Meta. Desistir antes não
+        // cancela nada no servidor: só esconde da tela se conectou ou não.
+        { timeoutMs: 90_000 },
+      ),
+    onError: (err) => {
+      if (entregaEmOutroSistema(err) === null) showApiError(err);
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["official-channel"] });
     },

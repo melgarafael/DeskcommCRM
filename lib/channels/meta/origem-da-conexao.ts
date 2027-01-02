@@ -41,22 +41,29 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logger } from "@/lib/logger";
 
-/** O vocabulário gravado em `channel_sessions.meta_connection_origin` (9328). */
-export const ORIGENS_DA_CONEXAO_OFICIAL = ["embedded_signup", "token_manual"] as const;
+/** O vocabulário gravado em `channel_sessions.meta_connection_origin` (9328, 9827). */
+export const ORIGENS_DA_CONEXAO_OFICIAL = ["embedded_signup", "token_manual", "easycoexistence"] as const;
 
 export type OrigemDaConexaoOficial = (typeof ORIGENS_DA_CONEXAO_OFICIAL)[number];
 
 /**
- * As duas portas, nomeadas para quem grava. A rota manual usa a constante dela —
+ * As portas, nomeadas para quem grava. A rota manual usa a constante dela —
  * origem vinda do corpo do request NÃO é aceita em lugar nenhum: procedência que
  * o cliente escolhe não é procedência.
  */
 export const ORIGEM_DO_EMBEDDED_SIGNUP: OrigemDaConexaoOficial = "embedded_signup";
 export const ORIGEM_DO_TOKEN_MANUAL: OrigemDaConexaoOficial = "token_manual";
+/**
+ * O número foi conectado num serviço que é Tech Provider da Meta, e o token veio
+ * pela API dele. Não é só rótulo: é esta origem que faz o webhook aceitar a
+ * assinatura do serviço (`lib/channels/servico-de-conexao/entrega.ts`).
+ */
+export const ORIGEM_DO_SERVICO_DE_CONEXAO: OrigemDaConexaoOficial = "easycoexistence";
 
 export const ROTULOS_DA_ORIGEM: Record<OrigemDaConexaoOficial, string> = {
   embedded_signup: "Embedded Signup da Meta",
   token_manual: "token colado à mão",
+  easycoexistence: "easyCoexistence",
 };
 
 export type LeituraDaOrigem =
