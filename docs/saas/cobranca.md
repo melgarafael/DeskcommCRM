@@ -235,6 +235,40 @@ arquivado, que são os únicos que o cadastro aceita. Quem abre o link cai em `/
 seletor; o próprio `?plano=` escolhe a moeda do plano, então não é preciso juntar `?moeda=` —
 `/signup?moeda=USD` continua servindo para filtrar pela moeda sem escolher plano.
 
+## Vender pelo seu site, antes do cadastro (Polar)
+
+Com o **Polar** conectado, o botão do seu site pode ir **direto ao pagamento**. A pessoa põe o cartão,
+começa o teste grátis do plano e a conta nasce sozinha:
+
+1. Em **Planos**, deixe o plano **visível às empresas** e clique em **Copiar link de compra**. É esse
+   link que vai no botão do site. Se houver um só plano visível (ou um padrão visível), basta
+   `https://SEU-DOMINIO/comprar`.
+2. Quem clica cai no checkout do Polar, no idioma do navegador, com os dias de teste do plano. No teste
+   nada é cobrado no dia: a primeira cobrança sai quando ele acaba, se a pessoa não cancelar.
+3. Com o cartão confirmado, o sistema cria a empresa (idioma, moeda e fuso pelo país do pagamento),
+   liga a assinatura e manda um **e-mail para criar a senha**. A pessoa entra e cai no assistente que
+   conecta o WhatsApp e monta o atendente.
+
+O que saber:
+
+- **Pagar não abre a conta sozinho.** O Polar não confere se o e-mail digitado é mesmo de quem pagou,
+  então a entrada é sempre pelo e-mail. Se ele não sair (instalação sem e-mail configurado), a tela
+  manda a pessoa para **Criar minha senha**.
+- **Fechou a aba depois de pagar?** O aviso do Polar cria a conta do mesmo jeito.
+- **O e-mail já tem conta aqui:** o sistema não cria outra empresa nem liga o pagamento sozinho. O aviso
+  aparece como erro na **Visão geral**. Para ligar, no Polar, abra o cliente e ponha em **External ID**
+  o id da empresa (está no endereço do painel dela, em Tenants); depois, reenvie o aviso da assinatura
+  em **Settings › Webhooks**.
+- **Só quer entrar quem paga?** Ponha o cadastro em **só por convite**: a tela de cadastro passa a
+  oferecer **Começar meu teste grátis**, que leva ao pagamento.
+- **Só plano visível se compra por link.** O que está em "Só você atribui" responde que o link não está
+  disponível, mesmo com o id certo.
+- **Anuncia na Meta?** O pagamento acontece no Polar, então o pixel do seu site só vê o clique no botão.
+  Acrescente ao link os cookies do pixel, `?fbc=<_fbc>&fbp=<_fbp>` (ou `&fbc=…` se o link já tem
+  `?plano=`): eles seguem nos metadados da assinatura e das faturas do Polar (`meta_fbc`, `meta_fbp` e
+  `navegador`). Com um webhook do Polar apontado para o seu site, você avisa a Meta do teste iniciado e
+  da primeira cobrança, ligados ao anúncio certo. Sem esses parâmetros, nada da pessoa é guardado.
+
 ## Testar e publicar
 
 1. Crie uma empresa de teste com outro e-mail seu e, em **Plano de cobrança**, escolha um plano.
@@ -357,7 +391,8 @@ está **Em dia**: no teste grátis, em atraso ou cancelada. Empresa isenta não 
   link não expira pela API, então a troca espera ele ser pago ou vencer.
 - **Não crie link de checkout fixo por plano no painel do provedor** (no Polar, *Checkout Links*):
   ele não diz qual empresa pagou, e o sistema não tem como liberá-la sozinho. O link certo é o
-  que o sistema gera, um por empresa.
+  que o sistema gera, um por empresa. Para vender a quem ainda não tem conta, use o **Copiar link
+  de compra** (seção acima).
 - **O link gerado com a chave de teste morre ao publicar.** Gere de novo depois de trocar pela
   chave de produção.
 - **Quem paga pela Stripe volta para a tela de login** do sistema, e não para uma página de

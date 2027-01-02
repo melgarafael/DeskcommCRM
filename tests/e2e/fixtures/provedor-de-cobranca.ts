@@ -453,7 +453,7 @@ export async function subirProvedorDeCobranca(opcoes: { porta: number }): Promis
       const bruto = await lerCorpo(req);
       if (url.pathname.startsWith("/v1/")) return api(req, res, url, bruto);
       if (url.pathname.startsWith("/polar/v1/")) return polar.api(req, res, url, bruto);
-      if (url.pathname.startsWith("/polar-checkout/") || url.pathname.startsWith("/polar-portal/")) return polar.pagina(req, res, url);
+      if (url.pathname.startsWith("/polar-checkout/") || url.pathname.startsWith("/polar-portal/")) return polar.pagina(req, res, url, bruto);
       if (url.pathname.startsWith("/v3/")) return asaas.api(req, res, url, bruto);
       if (url.pathname.startsWith("/i/")) return asaas.pagina(req, res, url);
       return paginas(req, res, url);

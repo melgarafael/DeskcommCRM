@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useT } from "@/hooks/i18n/useT";
 import { apiClient } from "@/lib/api/client";
+import { copyToClipboard } from "@/lib/clipboard";
 import { cadastroExigeEscolhaDePlano } from "@/lib/cobranca/cadastro";
 import { MOEDAS, type Intervalo, type Moeda } from "@/lib/cobranca/vocabulario";
 import { useIdioma } from "@/lib/i18n/IdiomaProvider";
@@ -87,7 +88,11 @@ function camposDe(p: PlanoDaTela): Campos {
  * arquivar e marcar o plano do cadastro. Quem recusa de verdade é a rota (e o
  * CHECK); o formulário só evita a ida e volta no erro óbvio.
  */
-export function PlanosDaInstalacao({ planos }: { planos: readonly PlanoDaTela[] }) {
+export function PlanosDaInstalacao({ planos, linkDeCompra = null }: {
+  planos: readonly PlanoDaTela[];
+  /** `/comprar` desta instalação, quando o provedor conectado vende antes do cadastro. */
+  linkDeCompra?: string | null;
+}) {
   const t = useT();
   const idioma = useIdioma();
   const router = useRouter();
@@ -255,6 +260,19 @@ export function PlanosDaInstalacao({ planos }: { planos: readonly PlanoDaTela[] 
                   {!p.arquivado_em && (
                     <Button size="sm" variant="outline" onClick={() => mudar(p.id, { oferecido_ao_cliente: !p.oferecido_ao_cliente })}>
                       {p.oferecido_ao_cliente ? t("Esconder das empresas") : t("Mostrar às empresas")}
+                    </Button>
+                  )}
+                  {linkDeCompra && p.oferecido_ao_cliente && !p.arquivado_em && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={async () => {
+                        const link = `${linkDeCompra}?plano=${p.id}`;
+                        if (await copyToClipboard(link)) toast.success(t("Link copiado. Quem abrir vai direto ao pagamento, e a conta nasce sozinha."));
+                        else toast.message(link);
+                      }}
+                    >
+                      {t("Copiar link de compra")}
                     </Button>
                   )}
                   <Button size="sm" variant="outline" onClick={() => mudar(p.id, { arquivado: !p.arquivado_em })}>

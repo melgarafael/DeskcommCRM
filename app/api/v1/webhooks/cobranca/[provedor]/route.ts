@@ -21,6 +21,7 @@ import { lerCorpoComTeto } from "@/lib/api/corpo-com-teto";
 import { fail, ok } from "@/lib/api/wrappers";
 import { segredoDoWebhook } from "@/lib/cobranca/configuracao";
 import { ipDoCliente } from "@/lib/http/ip-do-cliente";
+import { concluirCompraDireta, type ResultadoDaCompra } from "@/lib/cobranca/compra-direta";
 import { adaptador } from "@/lib/cobranca/provedores";
 import type { SinalDoWebhook } from "@/lib/cobranca/provedores/contrato";
 import { PROVEDORES_DE_COBRANCA, type ProvedorDeCobranca } from "@/lib/cobranca/vocabulario";
@@ -126,7 +127,7 @@ export async function POST(req: NextRequest, { params }: Rota) {
       });
     }
   }
-  const org = dona?.organization_id ?? null;
+  let org = dona?.organization_id ?? null;
   if (!org && !PROVEDORES_QUE_ASSINAM.has(provedor)) {
     // Stripe e Polar assinam cada aviso (com carimbo de hora). Asaas e Efi autenticam por token ESTÁTICO:
     // vazado, ele autentica avisos de clientes que não existem, e cada um viraria
@@ -153,6 +154,24 @@ export async function POST(req: NextRequest, { params }: Rota) {
   const linha = await gravarPonteiro(admin, provedor, sinal, assinatura);
   if (linha === "erro") return fail("internal_error", "Não foi possível registrar o aviso.", 500, { requestId });
   if (linha.status === "processed") return ok({ duplicado: true }, { requestId });
+  if (!org && sinal.compraDiretaRef) {
+    // Compra pelo site (`/comprar`): a empresa ainda não existe, e é este aviso que
+    // a cria para quem fechou a aba antes de voltar. Falha devolve 503: o provedor
+    // reentrega, e a linha segue `received`.
+    let compra: ResultadoDaCompra;
+    try {
+      compra = await concluirCompraDireta(admin, { checkoutRef: sinal.compraDiretaRef, requestId });
+    } catch (e) {
+      logger.error("cobranca.compra_direta.nao_concluida", { provedor, erro: e instanceof Error ? e.message.slice(0, 200) : "desconhecido" });
+      return fail("unavailable", "Tente de novo em instantes.", 503, { requestId });
+    }
+    if (compra.tipo === "pronta") org = compra.organizationId;
+    else if (compra.tipo !== "email_ja_tem_conta") {
+      // Checkout aberto, abandonado ou recusado: ninguém pagou, então não é "aviso sem empresa".
+      await admin.from("webhook_events_log").update({ status: "processed", processed_at: agora }).eq("id", linha.id).is("organization_id", null);
+      return ok({ ignorado: `compra_${compra.tipo}` }, { requestId });
+    }
+  }
   if (!org) {
     await admin
       .from("webhook_events_log")
